@@ -4,6 +4,7 @@ import {KART_LENGTH, kartBodyWidth, kartPassingRoom} from './racingDimensions.mj
 import { stepDrift, stepBoostPads, stepSlipstream } from './arcadeRules.mjs';
 import {KARTS,defaultKartForSlot} from './vehicleCatalog.mjs';
 import {localBattleRival,localTrackRival,rivalDefensiveSide,rivalAllowsBoost,rivalMayStartPass,rivalCornerCorrection} from './localRaceRivals.mjs';
+import {rivalPace} from './rivalPace.mjs';
 import {planRacecraft,aiRecoveryPose} from './racecraft.mjs';
 import {createRaceTelemetry,recordTimingGate,stepRaceTelemetry} from './raceTelemetry.mjs';
 export {KARTS};
@@ -256,8 +257,9 @@ export function aiInput(r, track, time, difficulty = 'street', racers = [], opti
   const role=options?.localTrackRivals===true&&!options?.localBattleRivals
     ? localTrackRival(r,track.id) : localBattleRival(r,options?.localBattleRivals);
   const localCircuit=options?.localTrackRivals===true&&!options?.localBattleRivals;
+  const pace=role&&localCircuit&&difficulty==='pro'?rivalPace(track,n,r,role):null;
   const tactics=planRacecraft(r,{...n,width:n.width??track.width},racers,time,rivalDefensiveSide(role,track,n,r.speed),
-    !localCircuit||rivalMayStartPass(role,track,n,r.speed),localCircuit&&role==='sprinter');
+    !localCircuit||rivalMayStartPass(role,track,n,r.speed),localCircuit&&role==='sprinter',pace?.lane);
   const {lane,blocked}=tactics;
   const aiLane = (r.aiLane ?? n.lane) + (lane - (r.aiLane ?? n.lane)) * .055;
   const turn = wrapAngle(
@@ -267,7 +269,7 @@ export function aiInput(r, track, time, difficulty = 'street', racers = [], opti
     ) - r.yaw
   );
   // Look far enough ahead to brake from the faster straight-line pace.
-  let safeSpeed = cornerSpeedLimit(track, n, Math.max(45, r.speed * r.speed / 40 + 16)) *
+  let safeSpeed = pace?.speed ?? cornerSpeedLimit(track, n, Math.max(45, r.speed * r.speed / 40 + 16)) *
     ({ rookie: 1.05, street: 1.14, pro: 1.22 }[difficulty] || 1.14);
   for (const bump of roadBumps(track)) {
     const dx = bump.x - r.x, dz = bump.z - r.z, ahead = dx * s + dz * c;
@@ -295,7 +297,8 @@ export function aiInput(r, track, time, difficulty = 'street', racers = [], opti
       !braking && tactics.boostSafe && !(r.turbo > .2) && Math.abs(turn) < 0.11 &&
       safeSpeed > 31 &&
       r.boost > (difficulty === 'pro' ? 12 : 28) &&
-      difficulty !== 'rookie' && rivalAllowsBoost(role,track,n,r)
+      difficulty !== 'rookie' && rivalAllowsBoost(role,track,n,r) &&
+      (!pace||pace.runway>24||r.speed<18)
   };
 }
 // Positive input steers visually RIGHT in a chase camera looking along +Z.

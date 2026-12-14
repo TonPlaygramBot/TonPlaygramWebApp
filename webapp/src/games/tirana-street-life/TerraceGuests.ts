@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
+import {shopOpen} from './retailClock';
 import {aim,reach} from '../shared/seatedRig';
 import {groundHeight} from '../tirana-east/terrainCore.mjs';
 import {hash} from '../tirana-city-completion/placementCore.mjs';
@@ -133,14 +134,14 @@ export class TerraceGuests {
  constructor(){
   this.group.name='Terrace · seated guests';this.group.visible=false;
  }
- update(sites:Set<CafeTerraceSite>,viewer:{x:number;z:number},battery:boolean){
+ update(sites:Set<CafeTerraceSite>,viewer:{x:number;z:number},battery:boolean,minute?:number){
   if(this.dead)return;
   const d=(t:CafeTerraceSite)=>Math.hypot(t.x-viewer.x,t.z-viewer.z);
   // Keep the same seats as the camera pans instead of jumping to each nearest table.
   const previous=this.target;
   if(battery)this.target=undefined;
-  else if(!this.target||!sites.has(this.target)||d(this.target)>27)
-   this.target=[...sites].find(t=>d(t)<22);
+  else if(!this.target||!sites.has(this.target)||d(this.target)>27||shopOpen(this.target.id,minute)===false)
+   this.target=[...sites].find(t=>d(t)<22&&shopOpen(t.id,minute)!==false);
   const site=this.target;
   this.group.visible=!!site;
   if(!site)return;

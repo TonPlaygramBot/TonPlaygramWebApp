@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {SHOP_PAVING,SHOP_LANDINGS,SHOP_PLANTERS} from '../webapp/src/games/tirana-street-life/shopPavingData.mjs';
+import {SHOP_PAVING,SHOP_LANDINGS,SHOP_SHOULDERS,SHOP_PLANTERS} from '../webapp/src/games/tirana-street-life/shopPavingData.mjs';
 import {WORLD} from '../webapp/src/games/tiranastreets/shared/world.mjs';
 import {bounds,inside,spatialIndex,distance} from '../webapp/src/games/tirana-city-completion/placementCore.mjs';
 import {CITY_COMPLETION} from '../webapp/src/games/tirana-city-completion/data.mjs';
@@ -41,7 +41,7 @@ test('paving triangles face upward and remain outside roads, parks, water and pa
  ].map(p=>({p}));
  rings.push(...CITY_COMPLETION.greenAreas,...CITY_COMPLETION.parking);
  const masks=spatialIndex(rings,v=>bounds(v.p),32);
- for(const [x,z,,,,,patches] of [...SHOP_PAVING,...SHOP_LANDINGS]){
+ for(const [x,z,,,,,patches] of [...SHOP_PAVING,...SHOP_LANDINGS,...SHOP_SHOULDERS]){
   const near=masks(x,z,15);
   for(const [p,,tris] of patches){
    for(let i=0;i<tris.length;i+=3){
@@ -101,4 +101,52 @@ test('terracotta pots leave the door clear and their support square remains on t
    assert.ok(inside(dx+u*c+v*s,dz-u*s+v*c,rings[0],rings.slice(1)));
   assert.ok(SHOP_PLANTERS.slice(i+1).every(([a,b])=>Math.hypot(a-x,b-z)>.798));
  }
+});
+
+test('short thresholds preserve a continuous passage at the rendered door without duplicating landings',async()=>{
+ const [{STREET_LIFE},{ADDITIONAL_COMMERCIAL_FRONTAGES},{ARTERIAL_FRONTAGES},{LOCAL_SHOPS},
+   {NEIGHBOURHOOD},{windowPlan},{buildStreetModel}]=await Promise.all([
+    import('../webapp/src/games/tirana-street-life/registry.mjs'),
+    import('../webapp/src/games/tirana-street-life/additionalCommercialFrontages.mjs'),
+    import('../webapp/src/games/tirana-street-life/arterialFrontageData.mjs'),
+    import('../webapp/src/games/tirana-street-life/districtShops.mjs'),
+    import('../webapp/src/games/tirana-neighbourhood/data.mjs'),
+    import('../webapp/src/games/tirana-street-life/shopWindows.mjs'),
+    import('../webapp/src/games/tirana-street-life/streetModels.mjs')
+ ]);
+ const doors=new Map();
+ for(const f of [...STREET_LIFE.storefronts,...ADDITIONAL_COMMERCIAL_FRONTAGES,...ARTERIAL_FRONTAGES,...LOCAL_SHOPS,...NEIGHBOURHOOD.storefronts]){
+  doors.set([+f.x.toFixed(3),+f.z.toFixed(3)].join(','),f);
+ }
+ const seen=new Set([...SHOP_PAVING,...SHOP_LANDINGS].map(([x,z])=>[x,z].join(',')));
+ assert.equal(SHOP_SHOULDERS.length,75);
+ let short=0;
+ for(const [x,z,yaw,d,slope,high,patches] of SHOP_SHOULDERS){
+  const key=[x,z].join(','),f=doors.get(key);
+  assert.ok(f&&!seen.has(key),key);
+  seen.add(key);
+  const centre=NEIGHBOURHOOD.storefronts.includes(f)?f.width*.26:
+    ARTERIAL_FRONTAGES.includes(f)||LOCAL_SHOPS.includes(f)?0:
+    windowPlan(f,buildStreetModel(f,'storefront').parts).panes.at(-1).x;
+  assert.ok(high===0||high===1);
+  assert.equal(patches.length,1);
+  const [p,holes,tris]=patches[0],points=[];
+  assert.ok(tris.length>0&&tris.length%3===0&&tris.every(i=>i>=0&&i<p.length/2));
+  for(let i=0;i<p.length;i+=2){
+   const u=(Math.cos(yaw)*p[i]-Math.sin(yaw)*p[i+1])*.001;
+   const v=(Math.sin(yaw)*p[i]+Math.cos(yaw)*p[i+1])*.001;
+   assert.ok(v>=-.163&&v<=d-u*slope+.005,key);
+   points.push([u,v]);
+  }
+  const rings=[0,...holes].map((i,k)=>points.slice(i,holes[k]));
+  const joint=d-centre*slope;
+  assert.ok(joint>=.149&&joint<=1.481);
+  const stub=joint<=1.021&&points.filter(([u,v])=>Math.abs(v-d+u*slope)<.004).length>=2;
+  if(stub)short++;
+  for(const u of [centre-.32,centre,centre+.32]){
+   for(const v of (stub?[.14,.5,.86].map(t=>t*(d-u*slope)):[.2,.49,.76]))
+    assert.ok(inside(u,v,rings[0],rings.slice(1)),key);
+  }
+ }
+ assert.ok(short>=66);
 });

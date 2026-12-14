@@ -52,7 +52,7 @@ function edge(distance, velocity) {
 }
 
 /** @returns {Contact | null} */
-function trace(s, from, to, r, authorId) {
+function trace(s, from, to, r, authorId, camera = false) {
   const x = from.x, y = from.y ?? 1, z = from.z;
   const dx = to.x - x, dy = (to.y ?? 1) - y, dz = to.z - z;
   let t = edge(y - r, -dy);
@@ -62,13 +62,13 @@ function trace(s, from, to, r, authorId) {
   let nx = 0, nz = 0;
   // Free Protest's left verge is outside the walking strip. Turi's central
   // ray and token sweeps share the wider boundary, but movement, separation
-  // and camera probes retain their normal limits.
+  // and contact probes retain their normal limits. The camera tests solids.
   const verge = authorId === -1 && !!s.duel?.van &&
     ((s.player?.x ?? x)-vanBay.x)**2 + ((s.player?.z ?? z)-vanBay.z)**2 < supportRange**2;
   const side = Math.min(edge(8.7 - r - x, dx), edge((verge ? 14.5 : 8.7) - r + x, -dx));
   const wall = Math.min(side,
     edge(3 - r - z, dz), edge(72 - r + z, -dz));
-  if (wall < t) {
+  if (!camera && wall < t) {
     t = wall; material = 'wall';
     if (wall === side) nx = Math.sign(dx);
     else nz = Math.sign(dz);
@@ -143,7 +143,7 @@ function trace(s, from, to, r, authorId) {
   }
 
   let van = false;
-  if (verge && Math.min(x, x+dx) - r < -8.7) {
+  if ((verge || camera && s.duel?.van) && Math.min(x, x+dx) - r < -8.7) {
     const {x:bx,z:bz,yaw,halfWidth:w,halfDepth:d,height} = vanBay;
     const c = Math.cos(yaw), sn = Math.sin(yaw);
     const u = (x-bx)*c - (z-bz)*sn, v = (x-bx)*sn + (z-bz)*c;
@@ -232,4 +232,10 @@ export function sweep(s, from, to, radius = 0, authorId = -1) {
 // transient and do not hide the destination of a team interaction.
 export function clearPath(s, from, to) {
   return trace(s, from, to, 0, null) === null;
+}
+
+// The invisible bounds of a gathering control simulation only. The lens
+// can follow Turi beyond them without losing the solid vehicle/panel tests.
+export function cameraBlocked(s,from,to,radius) {
+  return trace(s,from,to,radius,null,true)!==null;
 }

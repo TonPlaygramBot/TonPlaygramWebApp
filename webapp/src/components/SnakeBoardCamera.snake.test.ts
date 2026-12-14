@@ -87,8 +87,8 @@ it('rests the whole pyramid inside the felt and supports each rising tile withou
   const layers = board.platformGroup.children.slice(0, 5).map(mesh => new THREE.Box3().setFromObject(mesh));
   expect(layers[0].min.y).toBeCloseTo(table.surfaceY, 6);
   const width = layers[0].getSize(new THREE.Vector3()).x / sizes.unitsPerMetre;
-  expect(width).toBeGreaterThan(0.55);
-  expect(width).toBeLessThan(0.62);
+  expect(width).toBeGreaterThan(0.63);
+  expect(width).toBeLessThan(0.65);
   for (const x of [layers[0].min.x, layers[0].max.x]) for (const z of [layers[0].min.z, layers[0].max.z]) {
     const direction = new THREE.Vector3(x, 0, z);
     expect(direction.length() + 0.04).toBeLessThan(table.getInnerRadius(direction.clone().normalize()));
@@ -144,5 +144,58 @@ it('separates all four reserves from the die and preserves space for four pawns 
   expect(pieces).toHaveLength(4);
   for (const [index, piece] of pieces.entries()) {
     for (const other of pieces.slice(index+1)) expect(piece.intersectsBox(other)).toBe(false);
+  }
+});
+
+it.each([2,3,4])('rolls into the active lane and passes the settled die clear of the pyramid with %i players', async count => {
+  const { createSnakeDicePass, SNAKE_DICE_PASS_MS } = await import('../utils/snakeDicePass');
+  const { createSnakeDiceRollAnimation, getDiceOrientationQuaternion } = await import('./SnakeBoard3D');
+  const { LUDO_DICE_PRESENTATION_MS } = await import('../utils/ludoDiceMotion');
+  const { board, root } = scene();
+  root.position.y = sizes.tableHeight + sizes.boardFootRise;
+  const seatAnchors = Array.from({ length: count }, (_, i) => {
+    const anchor = new THREE.Object3D();
+    anchor.position.set(0, 1, sizes.chairRadius).applyAxisAngle(THREE.Object3D.DEFAULT_UP, i * Math.PI * 2/count);
+    return anchor;
+  });
+  const tableInfo = { radius: sizes.tableRadius * sizes.tableVisualScale, surfaceY: sizes.tableHeight };
+  const layout = (index:number) => computeDiceThrowLayout({ ...board, seatAnchors, tableInfo }, index, 1);
+  const die = board.diceSet[0];
+  const pyramid = new THREE.Box3().setFromObject(board.platformGroup);
+  for (let source = 0; source < count; source++) {
+    const {basePositions:[home],bouncePoints:[landing]} = layout(source);
+    const receiver = layout((source + count - 1) % count).basePositions[0];
+    expect(home.length() - landing.length()).toBeGreaterThan(0.07);
+    die.position.copy(home);
+    const motion = createSnakeDiceRollAnimation([die],{
+      startedAt: 0, actor: null, basePositions:[landing], values:[4], rollId: source,
+      visibility: {update(){}, dispose(){}}
+    });
+    // A slow frame can skip release and both bounces.
+    motion.update(LUDO_DICE_PRESENTATION_MS);
+    expect(die.position.distanceTo(landing)).toBeLessThan(1e-6);
+    const world = die.getWorldPosition(new THREE.Vector3());
+    expect(world.clone().setY(0).normalize().dot(seatAnchors[source].position.clone().setY(0).normalize())).toBeCloseTo(1,6);
+    const face = getDiceOrientationQuaternion(4);
+    expect(die.quaternion.angleTo(face)).toBeLessThan(1e-6);
+    motion.update(LUDO_DICE_PRESENTATION_MS+749);
+    expect(die.position.distanceTo(landing)).toBeLessThan(1e-6);
+    const pass = createSnakeDicePass(die,receiver,9000);
+    for (let i=0;i<=32;i++){
+      const finished=pass.update(9000+i*SNAKE_DICE_PASS_MS/32);
+      expect(finished).toBe(i===32);
+      expect(die.quaternion.angleTo(face)).toBeLessThan(1e-6);
+      const position=die.getWorldPosition(new THREE.Vector3());
+      expect(pyramid.distanceToPoint(position)).toBeGreaterThan(sizes.diceSize*sizes.boardScale*.72);
+      expect(Math.hypot(position.x,position.z)).toBeLessThan(tableInfo.radius);
+    }
+    expect(die.position.distanceTo(receiver)).toBeLessThan(1e-6);
+    die.position.copy(landing);
+    const reduced=createSnakeDicePass(die,receiver,9000,true);
+    reduced.update(9010);
+    expect(die.position.equals(landing)).toBe(true);
+    expect(reduced.update(10900)).toBe(true);
+    expect(die.position.equals(receiver)).toBe(true);
+    motion.dispose();
   }
 });

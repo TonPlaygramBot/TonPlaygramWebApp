@@ -107,7 +107,7 @@ export class OutdoorCafeLayer {
   }
   return pair;
  }
- update(viewer:View,battery:boolean){
+ update(viewer:View,battery:boolean,minute?:number){
   if(this.dead)return;
   const near=this.near(viewer,battery?72:128,battery?10:CAP);
   if(!this.distant&&near.length)this.load();
@@ -152,7 +152,7 @@ export class OutdoorCafeLayer {
    if(this.decks.visible)this.decks.computeBoundingSphere();
   }
   this.closeSites=detailed;this.midSites=medium;
-  this.guests?.update(detailed,viewer,battery);
+  this.guests?.update(detailed,viewer,battery,minute);
   const flush=(pair:Batches,key:number)=>{
    for(const mesh of [pair.body,pair.trim]){
     mesh.visible=mesh.count>0;

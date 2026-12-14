@@ -1,4 +1,5 @@
 import type { Result } from './renderer';
+import type {RaceTelemetry} from './raceTelemetry.mjs';
 export interface StreetLoadout {
   kart: string;
   driver: 'turi' | 'helmet';
@@ -11,10 +12,23 @@ export interface StreetCareer {
   completed: Record<string, boolean>;
   best: Record<string, number>;
   tasks: Record<string, string[]>;
+  challenges: Record<string,string>;
   xp: number;
   loadout: StreetLoadout;
 }
+export type Series='series'|'return'|'cup';
+export interface StageConfig {
+  id:string;
+  name:string;
+  series?:Series;
+  number?:number;
+  target?:number;
+  requires?:string|null;
+}
 export interface StreetStage {
+  series:Series;
+  requires?:string|null;
+  challenge:{id:string;label:string;goal:number;unit:string};
   id: string;
   name: string;
   number: number;
@@ -26,7 +40,7 @@ export const STREET_CAREER_KEY: string;
 export const DRIVER_STYLES: string[];
 export const CAREER_PAINTS: string[];
 export function careerStages(
-  tracks: { id: string; name: string }[]
+  tracks: StageConfig[]
 ): StreetStage[];
 export function normalizeStreetCareer(
   value: unknown,
@@ -49,7 +63,7 @@ export function stageUnlocked(
 ): boolean;
 export function finishStreetStage(
   profile: StreetCareer,
-  tracks: { id: string; name: string }[],
+  tracks: StageConfig[],
   karts: { id: string }[],
   id: string,
   result: Result
@@ -63,3 +77,4 @@ export function equipCareerSupply(
   racer: unknown,
   kind: string
 ): boolean;
+export function challengeProgress(stage:StreetStage,telemetry?:RaceTelemetry):{amount:number;met:boolean};

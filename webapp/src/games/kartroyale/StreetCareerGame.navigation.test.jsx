@@ -172,3 +172,56 @@ it('keeps keyboard driving and Escape pause available after using the HUD', asyn
   expect(harness.game.pause).toHaveBeenLastCalledWith(true);
   expect(harness.game.input.throttle).not.toBe(true);
 });
+
+it('browses City Cup, races for a live goal, and resumes the correct independent round', async()=>{
+  await press(host.querySelectorAll('.sc-series button')[2]);
+  expect(host.querySelectorAll('.sc-stages article')).toHaveLength(6);
+  expect(host.querySelector('.sc-selected h2').textContent).toContain('Llagami');
+  await press(label('Next circuit'));
+  expect(host.querySelector('.sc-cta').disabled).toBe(true);
+  await press(label('Previous circuit'));
+  harness.game.setDrivingLine=vi.fn();
+  harness.game.queueRecovery=vi.fn();
+  await press(host.querySelector('.sc-cta'));
+  expect(harness.game.startStreetCareer).toHaveBeenCalledWith('cup-llagami','pro',expect.any(Object));
+  expect(harness.game.setDrivingLine).toHaveBeenCalledWith('corners');
+  await act(async()=>harness.frame({time:1,speed:36,telemetry:{topSpeed:36},playerId:'you',racers:[{id:'you'}]}));
+  expect(host.querySelector('.sc-skill').dataset.met).toBe('true');
+  expect(host.querySelector('.sc-drive-line').textContent).toContain('130 km/h');
+  await press(label('Recover kart'));
+  expect(harness.game.queueRecovery).toHaveBeenCalledOnce();
+  await press(label('Pause race'));
+  await press(button('Full'));
+  expect(harness.game.setDrivingLine).toHaveBeenLastCalledWith('full');
+  await press(button('RESTART RACE'));
+  expect(harness.game.startStreetCareer).toHaveBeenCalledTimes(2);
+  expect(localStorage.getItem(STREET_CAREER_KEY)).toBeNull();
+  await act(async()=>harness.finish({
+    playerId:'you',trackId:'cup-llagami',
+    racers:[{id:'you',finished:true,finishTime:76,health:100,telemetry:{topSpeed:36}}]
+  }));
+  const saved=JSON.parse(localStorage.getItem(STREET_CAREER_KEY));
+  expect(saved.completed).toEqual({'cup-llagami':true});
+  expect(saved.challenges).toEqual({'cup-llagami':'speed'});
+  expect(host.querySelector('.sc-selected h2').textContent).toContain('Babë Rexha');
+  expect(host.querySelector('.sc-summary').textContent).toContain('Skill earned');
+  await press(button('Retry'));
+  expect(harness.game.startStreetCareer).toHaveBeenLastCalledWith('cup-llagami','pro',expect.any(Object));
+});
+
+it('unlocks reverse starts per cleared street stage and displays the right map',async()=>{
+  const before=host.querySelector('.sc-selected polyline').getAttribute('points');
+  await press(host.querySelectorAll('.sc-series button')[1]);
+  expect(host.querySelector('.sc-cta').disabled).toBe(true);
+  expect(host.querySelector('.sc-selected polyline').getAttribute('points')).not.toEqual(before);
+  await press(host.querySelectorAll('.sc-series button')[0]);
+  await press(host.querySelector('.sc-cta'));
+  await act(async()=>harness.finish({
+    playerId:'you',trackId:TRACKS[0].id,
+    racers:[{id:'you',finished:true,finishTime:110,health:99}]
+  }));
+  await press(host.querySelectorAll('.sc-series button')[1]);
+  expect(host.querySelector('.sc-cta').disabled).toBe(false);
+  await press(host.querySelector('.sc-cta'));
+  expect(harness.game.startStreetCareer).toHaveBeenLastCalledWith('return-'+TRACKS[0].id,'pro',expect.any(Object));
+});

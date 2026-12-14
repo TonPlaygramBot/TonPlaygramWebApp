@@ -1,9 +1,10 @@
 // Rules for computer entrants inside Tirana 27's local 3D arcade match.
 // Uses virtual game distances, the existing character controller and pickup state.
+import {FootTraffic} from './royaleFootTraffic.mjs';
 import {RoyaleTrail} from './royaleTrail.mjs';
 import {RoyaleRelays} from './royaleRelay.mjs';
 import {RingCompass} from './royaleWalk.mjs';
-import {EntrantRoutes,separateHeading,travelToRing} from './royaleTravel.mjs';
+import {EntrantRoutes,RingEntries,travelToRing} from './royaleTravel.mjs';
 import {BuddyTrail,createRunner,exploreGoal,resetAfterContest,runnerPace,startRunnerTick} from './royaleEntrants.mjs';
 const profiles=Object.freeze([
  {id:'collector',pace:3.4,scan:52,engage:19,delay:1.35,zoneLead:1.8,patrol:.38},
@@ -133,9 +134,8 @@ function retreatPoint(floor,bot,opponent,opponentHeight,arena,cars){
 
 // Reuse the game's swept movement: one straight attempt, up to five alternates
 // only on contact. Keep the successful side briefly so it does not oscillate.
-function moveToward(floor,bot,point,stride,now,neighbors){
+function moveToward(floor,bot,point,stride,now,heading){
  const escaping=now<(bot.escapeUntil??0);
- const heading=separateHeading(bot,Math.atan2(point.z-bot.z,point.x-bot.x),neighbors);
  const attempt=offset=>{
   const q={x:bot.x,z:bot.z,y:bot.y};
   floor.move(q,Math.cos(heading+offset)*stride,Math.sin(heading+offset)*stride,1.78,.28);
@@ -149,16 +149,32 @@ function moveToward(floor,bot,point,stride,now,neighbors){
   }
  }
  const straight=attempt(0);
- if(gap(bot,straight)>stride*.2&&gap(straight,point)<gap(bot,point)-stride*.16){bot.detour=0;return straight;}
- if(bot.detour&&now<bot.detourUntil){
-  const preferred=attempt(bot.detour);
-  if(gap(preferred,bot)>stride*.18)return preferred;
+ const length=gap(bot,straight),dist=gap(bot,point);
+ const progress=dist-gap(straight,point);
+ const clear=length>stride*.94;
+ if(progress>stride*.16&&(clear||progress>stride*.64||!bot.detour)){
+  bot.detour=0;
+  return straight;
  }
+ // Hold the actual direction of the previous completed step. A relative
+ // offset changes as the goal bearing changes and can send the character
+ // immediately back around the very same corner.
+ const prior=bot.detour&&now<bot.detourUntil;
+ if(prior){
+  const preferred=attempt(bot.tangent-heading);
+  if(gap(preferred,bot)>stride*.36)return preferred;
+ }
+ let last=null;
  for(let i=0;i<DETOUR_RADIANS.length;i++){
   const offset=DETOUR_RADIANS[(i+(bot.side??0))%DETOUR_RADIANS.length];
   const q=attempt(offset);
-  if(gap(q,bot)>stride*.18){bot.detour=offset;bot.detourUntil=now+.85;return q;}
+  if(gap(q,bot)<=stride*.25)continue;
+  const tangent=Math.atan2(q.z-bot.z,q.x-bot.x);
+  if(prior&&Math.cos(tangent-bot.tangent)<-.4){last??=q;continue;}
+  bot.detour=offset;bot.tangent=tangent;bot.detourUntil=now+1.18;
+  return q;
  }
+ if(last)return last;
  return straight;
 }
 export const ROYALE_ACTOR_KIND='royale-opponent';
@@ -180,23 +196,47 @@ function duoNearbyPoint(world,anchor){
 }
 const cueMargin=radius=>Math.min(6,radius*.25);
 const RENDEZVOUS_TURNS=[0,Math.PI/3,-Math.PI/3,Math.PI];
-function buddyGoal(ally,player,arena,world,checkpoint){
+function buddyGoal(ally,player,arena,world,checkpoint,motion,cars){
  // The ally follows the local avatar when idle, but keeps personal space and
  // avoids trying to match the avatar's roof/vehicle height.
  if(gap(player,arena.center)>arena.radius-cueMargin(arena.radius))return null;
- if(checkpoint)return {type:'buddy',point:checkpoint};
+ if(checkpoint)return {type:'buddy',point:checkpoint,navigation:'trail'};
  const separation=gap(ally,player);
  const spacing=Math.min(4,arena.radius*.42);
- if(separation<spacing+1&&separation>=1.25)return {type:'buddy',point:{x:ally.x,z:ally.z}};
+ const linked=motion.active&&Math.abs(motion.y-ally.y)<1.2;
+ const visible=linked&&separation<14&&world.clear(raised(ally),raised(motion),cars());
+ const speed=Math.hypot(motion.vx,motion.vz);
+ if(visible&&speed>1.05&&arena.radius>9){
+  const fx=motion.vx/speed,fz=motion.vz/speed;
+  const preferred=ally.runner.lane??(fx*(ally.z-player.z)-fz*(ally.x-player.x)<0?-1:1);
+  // Follow one shoulder while the partner is moving. Switch sides only
+  // if the chosen slot becomes unavailable, then fall back to single file.
+  for(const lane of [preferred,-preferred,0]){
+   const back=lane?1.6:2.7;
+   const x=player.x-fx*back-fz*lane*1.85,z=player.z-fz*back+fx*lane*1.85;
+   if(Math.hypot(x-arena.center.x,z-arena.center.z)>arena.radius-2)continue;
+   const y=world.surface(x,z,motion.y+.28);
+   if(!Number.isFinite(y)||Math.abs(y-motion.y)>.6)continue;
+   const point={x,y:y+.08,z};
+   if(!world.clearance(point,1.78,.36)||!world.clear(raised(motion),raised(point),cars()))continue;
+   if(lane)ally.runner.lane=lane;
+   return {type:'buddy',point,navigation:lane?'pace':'trail',pace:speed};
+  }
+ }
+ if(separation<spacing+1&&separation>=1.25&&visible)
+  return {type:'buddy',point:{x:ally.x,z:ally.z},wait:true};
  const bearing=Math.atan2(ally.z-player.z,ally.x-player.x)+(ally.buddyTurn??0)*.69;
  // An invalid preferred seat used to pin the ally in place forever, since
  // a zero-length goal never counted as blocked. Test a short arc of alternatives.
  for(const turn of RENDEZVOUS_TURNS){
-  const x=player.x+Math.cos(bearing+turn)*spacing,z=player.z+Math.sin(bearing+turn)*spacing;
+  const range=linked&&!visible&&separation<spacing+1?1.6:spacing;
+  const x=player.x+Math.cos(bearing+turn)*range,z=player.z+Math.sin(bearing+turn)*range;
   if(Math.hypot(x-arena.center.x,z-arena.center.z)>arena.radius-Math.min(2,cueMargin(arena.radius)))continue;
   const y=world.surface(x,z,-Infinity);
   if(!Number.isFinite(y)||!world.clearance({x,z,y:y+.08},1.78,.36))continue;
-  return {type:'buddy',point:{x,z}};
+  // Never report a successful meetup across a wall or on another floor.
+  if(linked&&separation<spacing+1&&!world.clear(raised(motion),raised({x,z},y),cars()))continue;
+  return {type:'buddy',point:{x,z},navigation:linked&&!visible&&separation<spacing+1?'route':null};
  }
  return {type:'buddy',point:{x:ally.x,z:ally.z},resting:true};
 }
@@ -275,9 +315,18 @@ const samePickupLevel=(bot,p)=>!Number.isFinite(bot.y)||!Number.isFinite(p.y)||M
 function inZoneTransition(bot,profile,arena){
  // Scale both thresholds during the final close. A constant 6 m inset
  // would otherwise trap every contestant in return mode in the 5 m ring.
- const pad=6+(arena.shrinkSpeed??0)*(profile.zoneLead??0);
+ // Leave extra time for a winding street or slower recovery pace.
+ const reserve=(bot.runner?.tired?2:0)+(bot.runner?.route?.points||bot.wallRun?1.5:0);
+ const pad=6+(arena.shrinkSpeed??0)*((profile.zoneLead??0)+reserve);
  const padding=Math.min(pad,arena.radius*.25)+(bot.zoneCommitted?Math.min(3.5,arena.radius*.12):0);
  if(gap(bot,arena.center)>arena.radius-padding)return true;
+ // Account for the far side of a moving circle before a long run.
+ // A tired runner or one currently following a bend needs a longer lead.
+ if(arena.outlook&&arena.radius>20&&arena.outlook.radius<arena.radius){
+  const extra=2+(profile.zoneLead??0)+reserve;
+  const release=bot.zoneCommitted?Math.min(4.5,arena.outlook.radius*.16):0;
+  if(gap(bot,arena.outlook)>arena.outlook.radius-Math.min(extra,arena.outlook.radius*.2)-release)return true;
+ }
  // The ring also translates. Start a little earlier on the receding edge.
  return !!arena.future&&gap(bot,arena.future)>arena.future.radius-Math.min(4,arena.future.radius*.16);
 }
@@ -316,6 +365,8 @@ export class RoyaleMatch3D{
   this.relays=new RoyaleRelays();
   this.compass=new RingCompass();
   this.routes=new EntrantRoutes();
+  this.entries=new RingEntries();
+  this.footTraffic=new FootTraffic();
   this.buddyTrail=mode==='duo'?new BuddyTrail():null;
   this.sim=sim;this.mode=mode==='duo'?'duo':'solo';this.ally=null;this.center={x:anchor.x,z:anchor.z};this.avatars=avatars;
   const seed=Number.isFinite(zoneSeed)?zoneSeed:Math.floor(Math.random()*0x100000000);
@@ -358,8 +409,10 @@ export class RoyaleMatch3D{
   const {x,z,radius}=this.zone(),center={x,z},arena={center,radius,shrinkSpeed:this.time>=INITIAL_ZONE_WAIT&&radius>this.finale.radius?ZONE_SHRINK_PER_SECOND:
    hasShowdown(this.finale)&&this.time>=SHOWDOWN_AT&&radius>SHOWDOWN_RADIUS?SHOWDOWN_RATE:0};
   arena.future=zoneProgress(this.center,this.finale,this.time+3.5);
+  arena.outlook=zoneProgress(this.center,this.finale,this.time+8);
   if(gap(p,center)>radius-cueMargin(radius))this.allyCueUntil=0;
   this.buddyTrail?.record(sim,this.time);
+  const localMotion=this.footTraffic.sample(bots,sim,elapsed);
   // Only the existing isolated preview's entities participate.
   const actors=[...bots,p],rivals=this.ally?bots.filter(b=>b!==this.ally):bots;const floor=sim.world;
   for(const b of bots){
@@ -375,6 +428,7 @@ export class RoyaleMatch3D{
   const playerPursuits=reservePlayerPursuits(rivals,p,sim.body,arena,this.time);
   for(let i=0;i<bots.length;i++){
    const b=bots[i],isAlly=b===this.ally,profile=isAlly?DUO_PROFILE:profiles[i%profiles.length];
+   b.royaleGlance=0;b.royaleNavigation=null;
    if(b.health<=0){b.speed=0;b.motion='idle';b.royaleExertion='rest';b.anim='idle';continue;}
    startRunnerTick(b,elapsed);
    b.speed=0;b.motion='idle';b.anim='idle';
@@ -404,7 +458,7 @@ export class RoyaleMatch3D{
    if(isAlly&&p.health>0&&goal.type!=='zone'){
     const checkpoint=this.buddyTrail.follow(b,p,arena,this.relays.view,called);
     if(goal.type==='roam'||b.runner.regroup){
-     const follow=buddyGoal(b,p,arena,floor,checkpoint);
+     const follow=buddyGoal(b,p,arena,floor,checkpoint,localMotion,()=>cars??=sim.cars());
      if(follow){goal=follow;if(called)b.retreat=null;}
     }
    }
@@ -415,7 +469,11 @@ export class RoyaleMatch3D{
     goal=exploreGoal(b,profile,arena,floor,this.time);
    }
    b.zoneCommitted=goal.type==='zone';
-   if(!b.zoneCommitted)b.zoneRepath=0;
+   if(!b.zoneCommitted){
+    b.zoneRepath=0;b.runner.entry=null;
+   }else{
+    goal.point=this.entries.choose(b,goal.point,arena,floor,()=>cars??=sim.cars(),this.time);
+   }
    const lostPoints=b.previousHealth!==undefined&&b.health<=b.previousHealth-TAG_POINTS/2;
    b.previousHealth=b.health;
    if(goal.type==='zone'||this.time>=(b.retreatUntil??0))b.retreat=null;
@@ -430,6 +488,7 @@ export class RoyaleMatch3D{
    if(lostPoints)b.recoverUntil=Math.max(b.recoverUntil??0,this.time+.24+(i%3)*.06);
    if(b.retreat)goal={type:'retreat',point:b.retreat};
    b.goal=goal;
+   b.royaleNavigation=goal.navigation??null;
    const {point,type}=goal,d=gap(b,point);
    b.royaleIntent=goal.resting||resetting&&type==='roam'?'recover':type==='buddy'&&b.runner.regroup?'regroup':type;
    if(goal.resting)b.royaleExertion='recover';
@@ -462,9 +521,10 @@ export class RoyaleMatch3D{
      if(point===p){this.playerTagTimes.push(this.time);playerTagSources.push(b);}
      tags.set(point,(tags.get(point)||0)+TAG_POINTS);
     }
-   }else if(d<(type==='retreat'?.55:type==='zone'?Math.min(1.9,radius*.1):type==='buddy'?.85:1.9)&&type!=='contest'&&type!=='pickup'){
+   }else if(d<(type==='retreat'?.55:type==='zone'?Math.min(1.9,radius*.1):type==='buddy'?(goal.pace ? .22 : .85):1.9)&&type!=='contest'&&type!=='pickup'){
     // Hold the reached game position until the retreat window ends.
     if(type!=='retreat'){
+     if(type==='buddy'&&goal.wait)face(b,Math.atan2(p.x-b.x,p.z-b.z),elapsed);
      if(type==='roam'&&!goal.resting)b.turn=(b.turn+1)%16;
     }
     else {
@@ -476,24 +536,36 @@ export class RoyaleMatch3D{
     if(b.goalKey!==goalKey){b.wallRun=null;b.goalKey=goalKey;b.blocked=0;b.detour=0;b.escapeUntil=0;}
     const x0=b.x,z0=b.z;
     const waypoint=this.routes.waypoint(b,point,goalKey,this.time,floor,()=>cars??=sim.cars());
-    if(waypoint===b){b.royaleExertion='rest';continue;}
+    if(waypoint===b){b.royaleExertion='rest';b.royaleNavigation='route';continue;}
+    if(waypoint)b.royaleNavigation='route';
     const destination=waypoint??point;
-    const {effort,stride}=runnerPace(b,profile,type,waypoint?gap(b,destination):d,this.time,elapsed,opening&&this.time<OPENING_EXPLORE_SECONDS);
+    const {effort,stride:desired}=runnerPace(b,profile,type,waypoint?gap(b,destination):d,this.time,elapsed,opening&&this.time<OPENING_EXPLORE_SECONDS);
+    // Adapt to a walking teammate instead of sprinting and stopping every other tick.
+    const paced=goal.pace&&!waypoint?Math.min(desired,(goal.pace+Math.max(0,d-1))*elapsed):desired;
+    const {heading,stride}=this.footTraffic.plan(i,destination,paced,floor,()=>cars??=sim.cars());
     const inbound=type==='zone'||type==='buddy'||!!waypoint;
     const q=inbound&&!(this.time<b.escapeUntil)
-      ?travelToRing(floor,b,destination,stride,this.time,bots)
-      :moveToward(floor,b,destination,stride,this.time,bots);
+      ?travelToRing(floor,b,destination,stride,this.time,bots,heading)
+      :moveToward(floor,b,destination,stride,this.time,heading);
     // Never turn a world correction, bad height or unsafe cue into a stride.
     const distance=gap(q,b);
     const valid=distance<=stride+.04&&Math.abs(q.y-b.y)<=1.2&&
      !(called&&type==='buddy'&&gap(q,center)>radius-Math.min(2,cueMargin(radius)));
     const moved=valid?distance:0;
+    const travelAngle=Math.atan2(q.x-x0,q.z-z0);
+    // An abrupt reversal from a moving gait plants the feet for one
+    // decision. Keep moving through ordinary curves and gentle detours.
+    if(moved>.06&&b.runner.lastSpeed>.8&&type!=='retreat'&&Math.cos(travelAngle-b.heading)<-.53){
+     face(b,travelAngle,elapsed);
+     b.royaleNavigation='pivot';
+     continue;
+    }
     const progressed=valid&&(gap(b,destination)-gap(q,destination)>stride*.12||
      inbound&&b.wallRun&&moved>stride*.4||this.time<(b.escapeUntil??0)&&moved>stride*.18);
     b.blocked=progressed?0:(b.blocked??0)+1;
     if(moved>.015){
-     b.x=q.x;b.z=q.z;b.y=q.y;face(b,Math.atan2(q.x-x0,q.z-z0),elapsed);
-     b.speed=moved/elapsed;b.motion='walk';b.royaleExertion=effort;
+     b.x=q.x;b.z=q.z;b.y=q.y;face(b,travelAngle,elapsed);
+     b.speed=moved/elapsed;b.motion='walk';b.royaleExertion=goal.pace&&b.speed<2.5&&effort!=='recover'?'walk':effort;
      b.anim=(effort==='run'||effort==='burst')&&b.speed>2.5?'run':'walk';
     }
     if(b.blocked===4&&type!=='buddy')b.escapeUntil=this.time+.54;
@@ -591,7 +663,7 @@ export class RoyaleMatch3D{
   return {trail:this.trail.view,relay:this.relays.view,relayCount:this.relays.count,relayShares:this.relays.shared,
    mode:this.mode,remaining:opponentsRemaining+Number(p.health>0)+Number(!!ally&&ally.health>0),
    opponentsRemaining,ally:ally?{id:ally.id,health:ally.health,x:ally.x,z:ally.z,y:ally.y,
-    intent:ally.royaleIntent,effort:ally.royaleExertion,stamina:ally.royaleStamina,
+    intent:ally.royaleIntent,effort:ally.royaleExertion,stamina:ally.royaleStamina,navigation:ally.royaleNavigation,
     blocked:ally.blocked>=2||!!ally.goal?.resting&&ally.goal.type==='buddy'}:null,allyCue:this.allyCueState(),
    result:this.result,winnerId:this.winnerId,playerEliminated:p.health<=0,playerExit:this.playerExit,elapsed:this.time};
  }

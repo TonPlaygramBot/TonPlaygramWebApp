@@ -47,6 +47,10 @@ describe('Battle Royale Duo and pause map',()=>{
   show({...ally,intent:'buddy',blocked:true},{...signal,canCall:false,cooldown:2.8});
   expect(node.textContent).toContain('Finding a route');
   click('3s');
+  for(const [kind,label] of [['pace','Keeping pace'],['yield','Making room'],['trail','Following trail'],['route','Finding a route']]){
+   show({...ally,intent:'buddy',navigation:kind},signal);
+   expect(node.textContent).toContain(label);
+  }
   expect(call).toHaveBeenCalledTimes(1);
   show({...ally,health:0},signal);
   expect(node.textContent).toBe('');

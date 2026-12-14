@@ -1,6 +1,7 @@
 // The player and all agents use the march's local street coordinates. The caller
 // advances this plain data on the campaign clock, including during camera changes.
 import { regroupState, stepRegroup } from './regroup.mjs';
+import { passingState, readPassing } from './pedestrianFlow.mjs';
 import { conditionStride } from './recovery.mjs';
 import { marchRhythm, rhythmGoal, stepRhythm } from './crowdRhythm.mjs';
 import { keepInLane, shieldReadiness } from './streetLayout.mjs';
@@ -77,7 +78,7 @@ export function createCrowd(count = 60, seed = 27, tension = 45, district = 0, f
       stamina: 75 + random() * 25, morale: 60 + random() * 30,
       tension: scale(tension + (random() - .5) * 18), resolve: 70 + random() * 30,
       state: /** @type {CrowdState} */ ('idle'), stateTime: 0,
-      ...volunteerState(), ...regroupState(),
+      ...volunteerState(), ...regroupState(), passing:passingState(),
       frontRow: /** @type {number | undefined} */ (undefined), part: '',
       scattered:false, returning:false, scatter:0, pauseStep:0, returnDelay:0,
       shield: 0, wet: 0, distress: 0, balance: 100, touching: false,
@@ -380,9 +381,14 @@ function move(a, frame, dt) {
   const contact = frame.blockers?.contact;
   const linked = a.paired && !fallen && !waiting && contact?.marcherPhase==='hold' &&
     (a.id===contact.attendingId || a.id===contact.marcherId);
-  a.vx += (dx * step + (linked ? contact.stepX : 0) - a.vx) * blend;
-  a.vz += (dz * step + (linked ? contact.stepZ : 0) - a.vz) * blend;
-  if ((linked || diverted || waiting || a.careRest || light || bay || visiting || a.scattered || a.relocating || a.stance) && frame.blockers) limitStep(a,frame.blockers,dt);
+  const plan=a.passing;
+  const passing=step && plan.remaining && !diverted && !a.surge && !a.closing && !a.stance
+    ? Math.min(1,plan.remaining*6) : 0;
+  const forward=step*(1-passing*plan.brake);
+  const lateral=passing*Math.min(1.28,gap*step*.72);
+  a.vx += (dx * forward + lateral*plan.offsetX + (linked ? contact.stepX : 0) - a.vx) * blend;
+  a.vz += (dz * forward + lateral*plan.offsetZ + (linked ? contact.stepZ : 0) - a.vz) * blend;
+  if ((passing || linked || diverted || waiting || a.careRest || light || bay || visiting || a.scattered || a.relocating || a.stance) && frame.blockers) limitStep(a,frame.blockers,dt);
   a.x += a.vx * dt;
   a.z += a.vz * dt;
   constrain(a, frame);
@@ -633,6 +639,7 @@ export function stepCrowd(crowd, frame, dt) {
   if (free) {
     stepRegroup(crowd,frame,dt,nearbyActors,openContact);
     stepBarrier(crowd,frame,dt);
+    readPassing(crowd,frame,dt,nearbyActors,openContact);
   }
   heads.fill(-1);
   metrics.contacts = metrics.nearby = metrics.stumbles = metrics.tension = metrics.meanMorale = 0;

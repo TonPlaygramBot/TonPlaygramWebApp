@@ -1,6 +1,6 @@
 import * as T from 'three';
 import type {WindowPlan} from './shopWindows.mjs';
-import {doorHours} from './shopHours';
+import {doorHours,schedules} from './shopHours';
 import {drawGlassAtlas,glassAtlasSize as size} from './shopGlassArt';
 
 let shared:T.CanvasTexture|undefined, users=0;
@@ -62,7 +62,7 @@ export class ShopLettering{
     this.atlas.setXYZW(i,u/size,1-(v+dv)/size,du/size,dv/size);
   }
 
-  add(id:string,plan:WindowPlan,parent:T.Matrix4,distance:number,battery:boolean){
+  add(id:string,plan:WindowPlan,parent:T.Matrix4,distance:number,battery:boolean,open?:boolean){
     if(this.dead||distance>(battery?14:28)||plan.panes.length<2||this.mesh.count>(battery?14:46))return;
     const hours=doorHours.get(id),slot=plan.etching;
     if(slot===undefined&&hours===undefined)return;
@@ -84,6 +84,13 @@ export class ShopLettering{
     }
     if(hours!==undefined&&door.w*scale>.51){
       const width=Math.min(.405,door.w*scale*(door.split ? .37 : .50));
+      // Fit the status above the weekly hours, on the same door leaf.
+      // Leave a slot for the timetable when the batch reaches its limit.
+      if(open!==undefined&&schedules.length<=144&&this.mesh.count<(battery?15:47)){
+        const w=width*1.14;
+        this.put(door,parent,w/scale,w*76/208,door.x+(door.split ? .25*door.w : 0),door.y+.57,
+          open?0:208,1452,208,76);
+      }
       this.put(door,parent,width/scale,width*76/96,door.x+(door.split ? .25*door.w : 0),door.y+.266,
         hours%16*96,768+Math.floor(hours/16)*76,96,76);
     }

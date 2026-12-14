@@ -5,6 +5,7 @@ import {recoveryWait} from './raceNavigation.mjs';
 import {CityRelief} from '../tirana-east/CityRelief';
 import {LOCAL_RACING_DIFFICULTY} from './localRacingPolicy';
 import {firstBattleEvent,secondBattleEvent,createBattleDriftMeter,DRIFT_BATTLE_MISSION_ID,FIRST_BATTLE_COURSE_ID,FIRST_BATTLE_MISSION_ID} from './battleCareerClassic.mjs';
+import {makeCareerCourse} from './careerCourses.mjs';
 import {careerSupplies,equipCareerSupply} from './streetCareer.mjs';
 import { RaceItemEffects } from './RaceItemEffects';
 import { LudoImpactVisuals } from '../tiranastreets-november/LudoImpactVisuals';
@@ -1130,7 +1131,7 @@ export class KartRenderer {
       && (firstBattleEvent(battleCareerMission,id)||secondBattleEvent(battleCareerMission,id)) ? battleCareerMission : undefined;
     this.ghostRecorder=null;
     this.cityJob=null;
-    this.track = freeRoam?{...makeTrack(id),terrainMode:'regional'}:makeTrack(id);
+    this.track = freeRoam?{...makeTrack(id),terrainMode:'regional'}:careerLoadout?makeCareerCourse(id):makeTrack(id);
     this.battleDriftMeter=this.battleCareerMission===DRIFT_BATTLE_MISSION_ID?createBattleDriftMeter(this.track):undefined;
     this.freeDriving=freeRoam?freeRoamWorld():null;
     this.me = 'you';
@@ -1299,9 +1300,9 @@ export class KartRenderer {
   private drivingLine?:DrivingLineLayer;
   private lineMode:LineMode='off';
   setDrivingLine(mode:LineMode){
-    // Only a local, ordinary grid owns circuitPace. Keep other races and
-    // recorded-line practice independent, including a change from pause.
-    if(!this.circuitPace||!this.canRecordLocalHighlights()||
+    // Career uses the same arrows without recording solo pace, ghosts or highlights.
+    const career=this.streetSupplies&&!this.network&&!this.freeDriving&&!this.combat&&!this.practice;
+    if((!career&&(!this.circuitPace||!this.canRecordLocalHighlights()))||
       (this.state!=='countdown'&&this.state!=='racing'))return;
     this.lineMode=mode;
     if(mode==='off')this.releaseDrivingLine();
@@ -1745,7 +1746,7 @@ export class KartRenderer {
                 this.time,
                 this.difficulty,
                 this.battleCareerMission ? LOCAL_BATTLE_RIVALS
-                  : !this.timeTrial&&!this.captainDuel&&!this.streetSupplies&&!this.combat&&!this.actionCareer
+                  : !this.timeTrial&&!this.captainDuel&&!this.combat&&!this.actionCareer
                     ? LOCAL_TRACK_RIVALS : LOCAL_POLISH
               );
             if(this.nightShowdown&&!this.network&&me){

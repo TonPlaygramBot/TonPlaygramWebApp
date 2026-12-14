@@ -6,6 +6,7 @@ import React, {
   useState
 } from 'react';
 import * as THREE from 'three';
+import { createTablePlayers, fitSeatModel } from './shared/tablePlayers.js';
 import { applyTuriSeatedPose } from '../../games/shared/turiSeatedPose.js';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -92,13 +93,13 @@ const DEFAULT_FRAME_RATE_ID = 'fhd60';
 
 const MODEL_SCALE = 0.75;
 const CHARACTER_PROPORTION_SCALE = 1.82;
-const ENABLE_3D_HUMAN_CHARACTERS = false;
+// Archived remote skins have incompatible pivots. The local Texas roster runs independently.
+const ENABLE_LEGACY_CHARACTER_SKINS = false;
 // Voice commentary is deliberately unavailable in Murlan. Keeping the guard
 // false also prevents speech listeners or synthesis work from being started.
 const ENABLE_VOICE_COMMENTARY = false;
 const ARENA_GROWTH = 1.45; // expanded arena footprint for wider walkways
 const CHAIR_SIZE_SCALE = 1.14;
-const CHAIR_HEIGHT_TRIM_SCALE = 0.96;
 const ARENA_PROP_SCALE = 1;
 const HUMAN_CHARACTER_EXTRA_OUTWARD_OFFSET = 0.62; // nudge seated humans just a bit closer to the table on portrait mobile framing.
 const HUMAN_CHARACTER_EXTRA_LOWER_OFFSET = 0.18; // seat humans lower so hips/legs rest properly on the chair cushion.
@@ -1475,7 +1476,7 @@ const CUSTOMIZATION_SECTIONS = [
   { key: 'tableFinish', label: 'Table Finish', options: MURLAN_TABLE_FINISHES },
   { key: 'cards', label: 'Cards', options: CARD_THEMES },
   { key: 'stools', label: 'Stools', options: STOOL_THEMES },
-  ...(ENABLE_3D_HUMAN_CHARACTERS
+  ...(ENABLE_LEGACY_CHARACTER_SKINS
     ? [{ key: 'characters', label: '3D Players', options: MURLAN_CHARACTER_THEMES }]
     : [])
 ];
@@ -2958,20 +2959,15 @@ const HUMAN_HAND_TABLE_EDGE_MARGIN = CARD_H * 0.04;
 const HUMAN_HAND_EXTRA_INWARD_PULL = 0.2 * MODEL_SCALE;
 const AI_HAND_TABLE_EDGE_MARGIN = CARD_H * 0.2;
 const HAND_CARDS_INWARD_BIAS = 0.18 * MODEL_SCALE;
-const COMMUNITY_CARD_TOP_TILT = THREE.MathUtils.degToRad(12);
+const COMMUNITY_CARD_TOP_TILT = 0;
 const COMMUNITY_CARD_SCALE = 1.14;
 const COMMUNITY_CARD_SPACING = HUMAN_HAND_CARD_SPACING * 0.2;
 const COMMUNITY_CARD_MAX_SPREAD = COMMUNITY_CARD_SPACING * 12;
-const COMMUNITY_CARD_BOTTOM_LOCK_Y_OFFSET = Math.sin(COMMUNITY_CARD_TOP_TILT) * CARD_H * 0.5;
-const COMMUNITY_CARD_FAN_ARC_LIFT = 0;
 const COMMUNITY_CARD_CLOSER_TO_HUMAN = -0.08 * MODEL_SCALE;
-const COMMUNITY_CARD_BOTTOM_SHIFT_Y = -0.028 * MODEL_SCALE;
 const COMMUNITY_CARD_LEFT_SHIFT = 0;
-const COMMUNITY_CARD_DIRECTIONAL_LIFT = 0;
 const COMMUNITY_CARD_SIDE_ORIENTATION_YAW = 0;
-const COMMUNITY_CARD_STRAIGHT_FLUSH_RIGHT_DROP = 0.048 * MODEL_SCALE;
 const TABLE_PLAY_LIFT_ARC = 0.058 * MODEL_SCALE;
-const PRECISE_CARD_PLACE_DURATION_MS = 1680;
+const PRECISE_CARD_PLACE_DURATION_MS = 960;
 const PRECISE_CARD_PICKUP_LIFT = 0.072 * MODEL_SCALE;
 const PRECISE_CARD_PICKUP_PORTION = 0.34;
 const PRECISE_CARD_SETTLE_SLIDE = 0.045 * MODEL_SCALE;
@@ -4360,7 +4356,10 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
     const three = threeStateRef.current;
     if (!three.scene) return;
 
-    const previous = prevStateRef.current;
+    // The commentary effect has already advanced prevStateRef by this point.
+    // Compare against the last hand actually displayed in this scene.
+    const previous = three.renderedState;
+    three.renderedState = state;
     const selectionSet = new Set(selection);
     const handsVisible = new Set();
     const tableSet = new Set(state.tableCards.map((card) => card.id));
@@ -4393,14 +4392,9 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
         const layerIndex = isHumanCard ? cards.length - 1 - cardIdx : cardIdx;
         applyHandCardLayering(mesh, isHumanCard, layerIndex);
         const isSideSeat = seat?.handVariant === 'side';
-        const backLogoVariant = isHumanCard
-          ? 'default'
-          : seat?.handVariant === 'top'
-            ? 'top'
-            : seat?.handVariant === 'side'
-              ? 'sideGift'
-              : 'side';
-        setBackLogoOrientation(mesh, backLogoVariant);
+        // The new fans face each seated actor. The visible back is always
+        // the geometry's -Z face, with the same upright UVs on every seat.
+        setBackLogoOrientation(mesh, isHumanCard ? 'default' : 'top');
         mesh.visible = true;
         updateCardFace(mesh, isHumanCard ? 'front' : 'back');
         handsVisible.add(card.id);
@@ -4480,7 +4474,8 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
           PLAYER_HAND_UP_LIFT_ONE_CARD -
           PLAYER_HAND_LOWER_OFFSET;
         if (isHumanCard && selectionSet.has(card.id)) target.y += HUMAN_SELECTION_OFFSET;
-        mesh.scale.setScalar(isHumanCard ? HUMAN_HAND_CARD_SCALE : AI_HAND_CARD_SCALE);
+        const grip = three.people?.slot(idx, cardIdx, cards.length, target);
+        mesh.scale.setScalar(grip?.scale ?? (isHumanCard ? HUMAN_HAND_CARD_SCALE : AI_HAND_CARD_SCALE));
         const handLookTarget = target.clone().addScaledVector(forward, 2.4 * MODEL_SCALE);
         setCommunityCardLegibility(mesh, false);
         const previousPlayer = previous?.players?.[idx];
@@ -4499,16 +4494,17 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
           target,
           handLookTarget,
           {
-            face: isHumanCard ? 'front' : 'back',
-            yawY: fanYaw,
-            pitchX:
+            // Grip points the hidden face toward its owner until the wrist turns.
+            face: grip || isHumanCard ? 'front' : 'back',
+            yawY: grip ? 0 : fanYaw,
+            pitchX: grip ? -0.08 :
               centerWeight * HUMAN_HAND_BOTTOM_INWARD_TILT_X +
               (aiHandVariant === 'side'
                 ? AI_SIDE_HAND_GRIP_PITCH_X
                 : aiHandVariant === 'top'
                   ? AI_TOP_HAND_GRIP_PITCH_X
                   : 0),
-            rollZ:
+            rollZ: grip ? grip.roll :
               !isHumanCard && aiHandVariant === 'side'
                 ? AI_SIDE_HAND_GRIP_ROLL_Z * Math.sign(forward?.x || 1)
                 : 0
@@ -4541,21 +4537,24 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
     }
     const communityLookTarget = humanSeat?.focus?.clone().addScaledVector(humanSeat.forward, 2.4 * MODEL_SCALE)
       ?? tableLookBase.clone();
-    const shouldSlopeCommunityCards = false;
     const orderedTableCards = [...state.tableCards].reverse();
     const actionPlayerIndex = Number.isInteger(state.lastAction?.playerIndex) ? state.lastAction.playerIndex : null;
     const actionPlayer = actionPlayerIndex != null ? state.players[actionPlayerIndex] : null;
     const isPlayAction = state.lastAction?.type === 'PLAY' && actionPlayer;
     const actionCardIdSet = new Set((state.lastAction?.cards ?? []).map((played) => played?.id).filter(Boolean));
+    const playStart = performance.now();
     orderedTableCards.forEach((card, idx) => {
       const entry = cardMap.get(card.id);
       if (!entry) return;
       const mesh = entry.mesh;
       mesh.visible = true;
+      // A selection-only React render must not restart a flight that is in progress.
+      if (!immediate && mesh.userData.animation?.move && previous?.lastActionId === state.lastActionId) return;
       const tableLayerIndex = tableCount - 1 - idx;
-      applyTableCardLayering(mesh, tableLayerIndex, 8);
-      mesh.scale.setScalar(COMMUNITY_CARD_SCALE);
       updateCardFace(mesh, 'front');
+      applyTableCardLayering(mesh, tableLayerIndex, 8);
+      const handScale = mesh.scale.x;
+      mesh.scale.setScalar(COMMUNITY_CARD_SCALE);
       setCommunityCardLegibility(mesh, true);
       const target = tableAnchor.clone();
       const { normalizedOffset } = calcFanCardPose(tableCount, idx);
@@ -4566,15 +4565,16 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
       } else {
         target.x += lateralOffset + COMMUNITY_CARD_LEFT_SHIFT;
       }
-      target.y += 0.075 * MODEL_SCALE + COMMUNITY_CARD_BOTTOM_LOCK_Y_OFFSET + COMMUNITY_CARD_FAN_ARC_LIFT + COMMUNITY_CARD_BOTTOM_SHIFT_Y + COMMUNITY_CARD_DIRECTIONAL_LIFT;
-      if (shouldSlopeCommunityCards) {
-        target.y += -normalizedOffset * COMMUNITY_CARD_STRAIGHT_FLUSH_RIGHT_DROP;
-      }
+      target.y = tableAnchor.y - CARD_SURFACE_OFFSET + CARD_D * COMMUNITY_CARD_SCALE * (0.5 + tableLayerIndex);
       const wasInAnyHand = previous?.players?.some((prevPlayer) =>
         prevPlayer?.hand?.some((prevCard) => prevCard.id === card.id)
       );
       const shouldPrecisionPlacePlayedCard =
         !immediate && isPlayAction && actionCardIdSet.has(card.id) && wasInAnyHand;
+      const move = shouldPrecisionPlacePlayedCard && three.people?.begin(
+        actionPlayerIndex, mesh.position.clone(), target, playStart,
+        PRECISE_CARD_PLACE_DURATION_MS, idx - (tableCount-1)/2
+      );
       setMeshPosition(
         mesh,
         target,
@@ -4592,6 +4592,17 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
           settlePortion: shouldPrecisionPlacePlayedCard ? PRECISE_CARD_SETTLE_PORTION : 0
         }
       );
+      const animation = mesh.userData.animation;
+      if (move && animation) {
+        animation.move = move;
+        animation.start = playStart;
+        animation.handScale = handScale;
+        animation.gripRotation = mesh.quaternion.clone();
+        animation.landingRotation = new THREE.Quaternion().setFromEuler(
+          new THREE.Euler(-Math.PI / 2 + COMMUNITY_CARD_TOP_TILT, communityFanYaw, 0)
+        );
+        mesh.scale.setScalar(handScale);
+      }
     });
 
     const pileRightAxis = humanSeat?.right?.clone()?.normalize?.() ?? new THREE.Vector3(1, 0, 0);
@@ -4810,7 +4821,8 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
           chair.remove(previous);
         }
         const clone = chairBuild.chairTemplate.clone(true);
-        if (!clone.userData.arenaChair) clone.scale.y *= CHAIR_HEIGHT_TRIM_SCALE;
+        if (!clone.userData.arenaChair) fitSeatModel(clone, TABLE_HEIGHT, chair.scale);
+        chair.position.y = ARENA_GROUND_Y;
         chair.add(clone);
         chair.userData.chairModel = clone;
       });
@@ -4823,7 +4835,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
       if (!threeReady) return;
       const store = threeStateRef.current;
       if (!store?.seatConfigs?.length) return;
-      if (!ENABLE_3D_HUMAN_CHARACTERS) {
+      if (!ENABLE_LEGACY_CHARACTER_SKINS) {
         store.characterInstances?.forEach((entry) => {
           if (!entry) return;
           entry.parent?.remove(entry);
@@ -4905,7 +4917,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
       const stoolTheme = STOOL_THEMES[safe.stools] ?? STOOL_THEMES[0];
       const outfitTheme = OUTFIT_THEMES[safe.outfit] ?? OUTFIT_THEMES[0];
       const cardTheme = CARD_THEMES[safe.cards] ?? CARD_THEMES[0];
-      const characterTheme = ENABLE_3D_HUMAN_CHARACTERS
+      const characterTheme = ENABLE_LEGACY_CHARACTER_SKINS
       ? MURLAN_CHARACTER_THEMES[safe.characters] ?? MURLAN_CHARACTER_THEMES[0]
       : null;
       const tableTheme = TABLE_THEMES[safe.tables] ?? TABLE_THEMES[0];
@@ -4946,7 +4958,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
         } else {
           applyChairThemeMaterials(three, stoolTheme);
         }
-        if (ENABLE_3D_HUMAN_CHARACTERS && characterTheme) {
+        if (ENABLE_LEGACY_CHARACTER_SKINS && characterTheme) {
           const currentPlayers = gameStateRef.current?.players ?? players;
           const rosterHumanSeatIndex = currentPlayers.findIndex((player) => player?.isHuman);
           const expectedCharacterRoster = buildSeatCharacterThemeRoster(
@@ -5474,6 +5486,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
     const action = gameState?.lastAction;
     if (!action || !Number.isInteger(action.playerIndex)) return;
     const store = threeStateRef.current;
+    store.people?.gesture(action.playerIndex, action.type, performance.now());
     const rig = store.characterRigs?.get(action.playerIndex);
     if (!rig) return;
     runCharacterAction(store, rig, action);
@@ -5597,7 +5610,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
 
       const currentAppearance = normalizeAppearance(appearanceRef.current);
       const stoolTheme = STOOL_THEMES[currentAppearance.stools] ?? STOOL_THEMES[0];
-      const characterTheme = ENABLE_3D_HUMAN_CHARACTERS
+      const characterTheme = ENABLE_LEGACY_CHARACTER_SKINS
       ? MURLAN_CHARACTER_THEMES[currentAppearance.characters] ?? MURLAN_CHARACTER_THEMES[0]
       : null;
       const cardTheme = CARD_THEMES[currentAppearance.cards] ?? CARD_THEMES[0];
@@ -5714,8 +5727,8 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
           CHAIR_VISUAL_SCALE
         );
         const chairModel = chairTemplate.clone(true);
+        if (!chairModel.userData.arenaChair) fitSeatModel(chairModel, TABLE_HEIGHT, chair.scale);
         chair.add(chairModel);
-        if (!chairModel.userData.arenaChair) chairModel.scale.y *= CHAIR_HEIGHT_TRIM_SCALE;
         chair.userData.chairModel = chairModel;
         threeStateRef.current.chairInstances.push(chair);
 
@@ -5730,9 +5743,9 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
             ? AI_CHAIR_RADIUS + HUMAN_CHAIR_EXTRA_OUTWARD_OFFSET
             : AI_CHAIR_RADIUS) * CHAIR_SEAT_INWARD_FACTOR;
         const isSideSeatOnScreen = !isHumanSeat && Math.abs(Math.cos(angle)) > 0.45;
-        const seatRadius = isSideSeatOnScreen
-          ? Math.max(baseSeatRadius - SIDE_PLAYER_SEAT_INWARD_OFFSET, 0.1)
-          : baseSeatRadius;
+        // Leave the touch hand and camera anchored at their original radius.
+        // The other seats follow the footprint of the actual cushion.
+        const seatRadius = isHumanSeat ? baseSeatRadius : activeTableRadius + 0.37 * TABLE_HEIGHT / 0.76;
         const x = Math.cos(angle) * seatRadius * TABLE_HORIZONTAL_SHRINK;
         const z = Math.sin(angle) * seatRadius;
         const chairBaseHeight = CHAIR_BASE_HEIGHT - 0.04 * MODEL_SCALE;
@@ -5783,8 +5796,12 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
       const humanSeatIndex = players.findIndex((player) => player?.isHuman);
       const humanSeatConfig = humanSeatIndex >= 0 ? seatConfigs[humanSeatIndex] : null;
 
+      threeStateRef.current.people = createTablePlayers({
+        kind: 'murlan', parent: arenaGroup, chairs: seatConfigs.map(seat => seat.chair),
+        human: humanSeatIndex, tableHeight: TABLE_HEIGHT
+      });
       let initialCharacterRoster = [];
-      if (ENABLE_3D_HUMAN_CHARACTERS && characterTheme) {
+      if (ENABLE_LEGACY_CHARACTER_SKINS && characterTheme) {
         try {
           initialCharacterRoster = buildSeatCharacterThemeRoster(
             characterTheme,
@@ -5839,7 +5856,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
 
       threeStateRef.current.outfitParts = [];
       threeStateRef.current.appearance = { ...currentAppearance };
-      threeStateRef.current.characterThemeId = ENABLE_3D_HUMAN_CHARACTERS && characterTheme ? characterThemeRosterSignature(initialCharacterRoster) : null;
+      threeStateRef.current.characterThemeId = ENABLE_LEGACY_CHARACTER_SKINS && characterTheme ? characterThemeRosterSignature(initialCharacterRoster) : null;
 
       spotTarget.position.set(0, TABLE_HEIGHT + 0.2 * MODEL_SCALE, 0);
       spot.target.updateMatrixWorld();
@@ -5980,6 +5997,16 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
           store.animations = list.filter((anim) => {
             if (anim.cancelled) return false;
             const progress = (time - anim.start) / anim.duration;
+            if (anim.move) {
+              const t = THREE.MathUtils.clamp(progress, 0, 1);
+              store.people.place(anim.move, t, anim.mesh.position);
+              const turn = THREE.MathUtils.smoothstep(t, .31, .89);
+              anim.mesh.quaternion.slerpQuaternions(anim.gripRotation, anim.landingRotation, turn);
+              anim.mesh.scale.setScalar(THREE.MathUtils.lerp(anim.handScale, COMMUNITY_CARD_SCALE, turn));
+              if (t < 1) return true;
+              anim.mesh.userData.animation = null;
+              return false;
+            }
             if (progress <= 0) {
               anim.mesh.position.copy(anim.from);
               orientMesh(anim.mesh, anim.lookTarget, anim.orientation);
@@ -6046,6 +6073,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
           stepAnimations(time);
           controls.update();
           enforceRotationOnlyCamera();
+          threeStateRef.current.people?.update(time, camera, gameStateRef.current.activePlayer);
           updateSeatAnchors();
           renderer.render(scene, camera);
         }
@@ -6108,11 +6136,13 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
       if (mount && dom && dom.parentElement === mount) {
         mount.removeChild(dom);
       }
+      store.people?.dispose();
       renderer?.dispose?.();
       cardGeometry?.dispose?.();
       store.cardMap.forEach(({ mesh }) => {
         const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
         const mats = new Set(list.filter(Boolean));
+        mesh.userData.backLogoOrientedTexture?.dispose?.();
         const { frontMaterial, backMaterial, hiddenMaterial } = mesh.userData ?? {};
         [frontMaterial, backMaterial, hiddenMaterial].forEach((mat) => {
           if (mat) mats.add(mat);
@@ -7558,7 +7588,8 @@ function applyHandCardLayering(mesh, isHumanCard, stackOrder = 0) {
   const orderBase = isHumanCard ? 16 : 4;
   mesh.renderOrder = orderBase + stackOrder;
 
-  const shouldForceRenderOrder = true;
+  const shouldForceRenderOrder = isHumanCard;
+  mesh.userData.forceTableRenderOrder = undefined;
   if (mesh.userData?.forceHandRenderOrder === shouldForceRenderOrder) return;
   mesh.userData.forceHandRenderOrder = shouldForceRenderOrder;
 
@@ -7575,7 +7606,8 @@ function applyTableCardLayering(mesh, stackOrder = 0, orderBase = 8) {
   if (!mesh?.isMesh) return;
   mesh.renderOrder = orderBase + stackOrder;
 
-  const shouldForceRenderOrder = true;
+  const shouldForceRenderOrder = false;
+  mesh.userData.forceHandRenderOrder = undefined;
   if (mesh.userData?.forceTableRenderOrder === shouldForceRenderOrder) return;
   mesh.userData.forceTableRenderOrder = shouldForceRenderOrder;
 

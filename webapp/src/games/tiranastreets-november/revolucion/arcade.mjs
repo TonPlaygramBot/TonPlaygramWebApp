@@ -309,7 +309,7 @@ export function arcadeCamera(s) {
   const yaw = view?.yaw ?? s.duel.yaw, pitch = view?.pitch ?? s.duel.pitch;
   const x = Math.sin(yaw)*Math.cos(pitch), z = -Math.cos(yaw)*Math.cos(pitch), y = Math.sin(pitch);
   const eye = {x:s.player.x, y:1.605, z:s.player.z};
-  const reach = isFirst(s) ? 0 : 3.05 / (view?.zoom || 1);
+  const reach = isFirst(s) ? 0 : Math.max(2.45,3.05 / (view?.zoom || 1));
   const end = {x:eye.x+x*24, y:eye.y+y*24, z:eye.z+z*24};
   const center = sweep(s,eye,end,0,-1) ?? end;
   const shoulder = Math.min(1,reach*.4);
@@ -318,9 +318,8 @@ export function arcadeCamera(s) {
     y:Math.max(.5,eye.y - reach*y + .86*shoulder),
     z:eye.z - reach*z + shoulder*Math.sin(yaw)
   };
-  const block = reach ? sweep(s,eye,back,.18,null) : null;
-  const ratio = block ? Math.max(0, block.t-.06) : 1;
-  return { eye, back, center, x, y, z, ratio, reach, yaw, pitch };
+  // The renderer resolves occlusion once, after bob and camera offsets.
+  return { eye, back, center, x, y, z, reach, yaw, pitch };
 }
 
 function objective(s, blocked) {

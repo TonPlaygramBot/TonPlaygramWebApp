@@ -2,12 +2,12 @@ import * as T from 'three';
 import {pavementHeight,SIDEWALK_HEIGHT} from '../tiranastreets/shared/streetLayout.mjs';
 import {shopPlanterGeometry} from './outdoorCafeGeometry';
 import {nearbyIndex} from './streetModels.mjs';
-import {SHOP_PAVING,SHOP_LANDINGS,SHOP_PLANTERS,type Joint} from './shopPavingData.mjs';
+import {SHOP_PAVING,SHOP_LANDINGS,SHOP_SHOULDERS,SHOP_PLANTERS,type Joint} from './shopPavingData.mjs';
 
 type Planter={x:number;z:number;yaw:number};
 type Site={x:number;z:number;row:Joint;finish:number;pot?:Planter};
 type Table={x:number;z:number;yaw:number};
-const allRows=[...SHOP_PAVING,...SHOP_LANDINGS];
+const allRows=[...SHOP_PAVING,...SHOP_LANDINGS,...SHOP_SHOULDERS];
 
 // Use the same ramp for the mesh and the furniture above it.
 function ramp(u:number,v:number,row:Joint){

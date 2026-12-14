@@ -108,6 +108,15 @@ function network() {
   })));
 }
 
+// Keep this read-only. Entering the existing open street session creates
+// the network; a camera query must never build it or modify the route.
+export function clearDistrictView(index,from,to,pad) {
+  if (!openNetwork || !districts[index]) return true;
+  const d=districts[index], c=Math.cos(d.yaw), s=Math.sin(d.yaw);
+  return openNetwork.cameraClear(d.x+c*from.x+s*from.z,d.z-s*from.x+c*from.z,
+    d.x+c*to.x+s*to.z,d.z-s*to.x+c*to.z,pad);
+}
+
 export function openParking() {
   return network().parking;
 }

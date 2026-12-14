@@ -19,7 +19,7 @@ export function aiRecoveryPose(r,near,track,racers){
 }
 /** Evaluate both passing lanes before committing. Every rival sees the same
  * pre-step field; no player-distance speed boost or teleporting catch-up. */
-export function planRacecraft(r,near,racers,time,defensiveSide=0,allowNewPass=true,seekTow=false){
+export function planRacecraft(r,near,racers,time,defensiveSide=0,allowNewPass=true,seekTow=false,preferredLane){
  const room=kartPassingRoom(near.width,r.bodyWidth),s=Math.sin(near.yaw),c=Math.cos(near.yaw);
  const traffic=racers.filter(o=>o!==r&&!o.finished&&!o.retired&&!o.disconnected).map(o=>{
   const dx=o.x-r.x,dz=o.z-r.z;
@@ -52,7 +52,7 @@ export function planRacecraft(r,near,racers,time,defensiveSide=0,allowNewPass=tr
   }
   return cost;
  };
- let lane=clamp((r.slot%2?1:-1)*Math.min(room,.65),-room,room),commit=r.aiPassUntil||0;
+ let lane=clamp(preferredLane??(r.slot%2?1:-1)*Math.min(room,.65),-room,room),commit=r.aiPassUntil||0;
  if(commit>time){
   lane=clamp(r.aiPassLane??current,-room,room);
   // Hysteresis must never make the AI insist on a pass after the gap closes.

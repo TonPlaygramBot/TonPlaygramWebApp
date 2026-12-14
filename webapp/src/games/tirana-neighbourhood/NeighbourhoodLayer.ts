@@ -137,6 +137,7 @@ export class NeighbourhoodLayer {
   this.covers?.end();
   this.labels.update(seconds,viewer,battery,true,this.kits);
  }
+ setRetailTime(hour:number,weekday:number){this.labels.setRetailTime(hour,weekday);}
  setNightRetail(){this.labels.setNightRetail();}
  retire(){this.dead=true;this.labels.retire();this.oldTown.retire();}
  dispose(){if(this.disposed)return;this.disposed=true;this.retire();this.labels.dispose();this.covers?.dispose();this.mapped.dispose();this.parkFurniture.dispose();this.oldTown.dispose();this.geometries.forEach(g=>g.dispose());this.materials.forEach(m=>m.dispose());new Set(this.textures.values()).forEach(t=>t.dispose());this.group.clear();this.group.removeFromParent();}

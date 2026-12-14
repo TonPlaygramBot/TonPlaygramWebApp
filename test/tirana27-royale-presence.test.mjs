@@ -89,6 +89,26 @@ for(const asset of ROYALE_HUMANS) test(asset.label+' keeps its bind pose, stable
   assert.ok(high-low>.025);
   assert.ok(start.angleTo(bones.get('head').quaternion)>.008);
   assert.ok(animation.presence.fatigue>.9);
+  // Exercise both abrupt braking and a stationary turn on every imported
+  // skeleton. A pose update can move bones, but never the simulation root.
+  let maxBrake=0,maxPivot=0,footClearance=0;
+  for(let i=0;i<44;i++){
+    const run=i<10,turn=i>=10&&i<29;
+    bot.anim=run?'run':'idle';
+    bot.royaleExertion=run?'run':'rest';
+    bot.royaleNavigation=turn?'pivot':run?null:'yield';
+    bot.royaleGlance=run||turn?0:.57;
+    animation.royaleTravel(0,run?.15:0,Math.min(1.8,Math.max(0,i-10)*.1),1/30,false);
+    animation.update(bot,2+i/30,1/30,run?4.5:0,0);
+    maxBrake=Math.max(maxBrake,animation.presence.brake);
+    maxPivot=Math.max(maxPivot,animation.presence.pivot);
+    if(turn)footClearance=Math.max(footClearance,Math.abs(loc('leftfoot').y-loc('rightfoot').y));
+    for(const key of ['leftfoot','rightfoot','hips','head','lefthand','righthand'])
+      assert.ok(loc(key).toArray().every(Number.isFinite),key);
+    assert.deepEqual(root.position.toArray(),[0,0,0]);
+  }
+  assert.ok(maxBrake>.8&&maxPivot>.9&&animation.presence.yield>.95);
+  assert.ok(footClearance>.02,'turning transfers support to the other foot');
   animation.dispose();
   assert.equal(root.getObjectByName('Royale · ankle endpoint'),undefined);
   restore();restore();

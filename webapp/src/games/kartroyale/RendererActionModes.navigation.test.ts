@@ -370,3 +370,25 @@ it('shows one bounded racing line ahead of the local kart and releases it on cha
  game.followCircuitPace();game.setDrivingLine('full');
  expect(game.drivingLine).toBeUndefined();
 });
+
+it('routes independent Career events through the full local rival policy and releases the racing line',async()=>{
+ const sim=await import('./simulation.mjs');
+ const tick=vi.spyOn(sim,'stepRace');
+ const loadout={driver:'turi',ammo:'single',shield:'single'};
+ for(const id of ['cup-llagami','return-tirana-brryli']){
+  game.startStreetCareer(id,'pro',loadout);
+  expect(game.track.id).toBe(id);
+  game.setDrivingLine('corners');
+  expect(game.drivingLine.mesh.parent).toBe(game.world);
+  expect(game.circuitPace).toBeFalsy();
+  game.state='racing';game.countdown=0;advance(.2);
+  expect(tick.mock.lastCall?.[5]).toEqual({localTrackRivals:true,localSteeringPolish:true});
+  expect(game.racers.filter((r:any)=>r.ai)).toHaveLength(5);
+  game.racers[0].finished=true;advance(.1);
+  expect(finish.mock.lastCall?.[0]).toMatchObject({trackId:id,online:false});
+  expect(game.drivingLine).toBeUndefined();
+  game.showGarage();
+ }
+ expect(sim.TRACKS).toHaveLength(20);
+ tick.mockRestore();
+});

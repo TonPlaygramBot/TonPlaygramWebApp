@@ -656,7 +656,10 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       pose.phase = (pose.phase + (retreat ? -step : step) + phases) % phases;
       if (!pose.slot) {
         const rally = a.duel?.reach ? .64 : pose.rally;
-        batches.add(a,pose.colour,floor,pitch+.84*down,roll+.22*down,pose.stride,rally,pose.phase,yaw,calm,cue,pose.x,pose.z);
+        // The distant atlas can lean and turn without another morph key.
+        const shift=calm || travelling || !cue.active ? 0 : 1;
+        batches.add(a,pose.colour,floor,pitch+.84*down-.18*shift*cue.nod,roll+.22*down+.05*shift*cue.lean,
+          pose.stride,rally,pose.phase,yaw+.18*shift*cue.glance,calm,cue,pose.x,pose.z);
         shadows.push(pose);
         continue;
       }

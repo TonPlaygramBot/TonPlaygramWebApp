@@ -12,6 +12,8 @@ export class RoyalePresence {
     this.phase=this.seed*tau;
     this.side=0;this.forward=1;this.gaze=0;this.fatigue=0;this.strength=0;
     this.breath=this.phase;this.turn=0;
+    this.pivot=0;this.shift=0;this.previousSpeed=undefined;
+    this.brake=0;this.push=0;this.yield=0;this.pivotPhase=this.phase;
   }
 
   travel(dx,dz,heading,dt,snap) {
@@ -19,6 +21,8 @@ export class RoyalePresence {
     const blend=1-Math.exp(-dt*16);
     if(snap) {
       this.side=0;this.forward=1;this.turn=0;
+      this.previousSpeed=undefined;this.pivot=0;this.shift=0;
+      this.brake=0;this.push=0;this.yield=0;this.strength=0;this.gaze=0;
     } else if(length>.0001) {
       const x=dx/length,z=dz/length;
       const s=Math.sin(heading),c=Math.cos(heading);
@@ -32,6 +36,18 @@ export class RoyalePresence {
   }
 
   step(n,speed,time,dt,low) {
+    // Deceleration loads the hips before the rear foot catches up. Only
+    // measured movement contributes and the impulse decays at rest.
+    const change=speed-(this.previousSpeed??speed);
+    this.previousSpeed=speed;
+    this.brake=clamp(this.brake*Math.exp(-dt*7)-change*.23,0,1);
+    this.push=clamp(this.push*Math.exp(-dt*6)+change*.19,0,1);
+    const navigating=n.royaleNavigation;
+    this.yield=MathUtils.damp(this.yield,navigating==='yield'?1:navigating==='pass'?.6:0,10,dt);
+    const pivoting=navigating==='pivot'?1:clamp((Math.abs(this.turn)-.7)*.38,0,1);
+    this.pivot=MathUtils.damp(this.pivot,pivoting*(1-clamp(speed/1.7,0,1))*(1-low),12,dt);
+    this.pivotPhase=(this.pivotPhase+dt*(7+Math.abs(this.turn))*this.pivot)%tau;
+    this.shift=Math.cos(this.pivotPhase)*this.pivot;
     const tired=n.royaleExertion==='recover'||n.royaleIntent==='recover'
       ?1:Number.isFinite(n.royaleStamina)?clamp((48-n.royaleStamina)/50,0,.82):0;
     this.fatigue=MathUtils.damp(this.fatigue,tired,4.8,dt);
@@ -43,7 +59,8 @@ export class RoyalePresence {
     this.inhale=Math.sin(this.breath);
     const scan=n.royaleIntent==='search' ? .5 : n.royaleIntent==='regroup' ? .34 : .21;
     const idle=Math.sin(time*1.48+this.seed*24)*scan*(1-.77*this.strength);
-    const look=n.anim==='aim'?0:clamp(idle+this.turn*.077+this.side*this.strength*.12,-.57,.57);
+    const glance=Number.isFinite(n.royaleGlance)?clamp(n.royaleGlance,-.65,.65):0;
+    const look=n.anim==='aim'?0:clamp(idle+this.turn*.077+this.side*this.strength*.12+glance,-.67,.67);
     this.gaze=MathUtils.damp(this.gaze,look,7,dt);
     this.low=low;
   }
@@ -96,14 +113,17 @@ export class RoyalePose {
   upper(m,native) {
     const drive=m.strength*(native ? .37 : 1),stride=Math.cos(m.phase)*drive;
     const heave=m.inhale*(.013+m.fatigue*.035);
-    const lean=.23*m.fatigue+.14*m.low+.09*m.pace;
-    this.twist(this.hips,0,-.117*stride,.034*stride);
-    this.twist(this.spine,lean+heave,.275*stride+m.gaze*.28,-.052*stride-.022*m.turn);
+    const lean=.23*m.fatigue+.14*m.low+.09*m.pace-.10*m.brake+.09*m.push+.08*m.yield;
+    const swivel=m.pivot*clamp(m.turn*.057,-.18,.18);
+    this.twist(this.hips,0,-.117*stride-swivel,.034*stride+.04*m.shift);
+    this.twist(this.spine,lean+heave,.275*stride+m.gaze*.28+swivel*.65,-.052*stride-.022*m.turn-.055*m.shift);
     this.twist(this.head,-lean*.55-heave*.73+.12*m.fatigue,m.gaze-.126*stride,.009*m.turn);
     if(this.hips&&!native) {
       const hip=this.hips.bone;
       const p=this.root.worldToLocal(hip.getWorldPosition(this.position));
-      p.x+=.018*stride;
+      p.x+=.018*stride-.032*m.shift;
+      p.z-=.048*m.brake;
+      p.y-=.067*m.brake+.033*m.push+.044*m.pivot+.042*m.yield;
       p.y+=.006*m.inhale-.035*m.fatigue-(.036+.029*Math.cos(m.phase*2))*drive;
       hip.position.copy(hip.parent.worldToLocal(this.root.localToWorld(p)));
     }
@@ -115,11 +135,16 @@ export class RoyalePose {
     const sign=side==='left'?1:-1;
     const swing=Math.cos(m.phase)*sign*m.strength;
     const lift=Math.max(0,-Math.sin(m.phase)*sign)*m.strength;
-    const length=(.245+.183*m.pace)*(1-.48*m.low);
+    const step=Math.max(0,sign*m.shift);
+    const length=(.245+.183*m.pace)*(1-.48*m.low)*(1-.32*m.yield);
     foot.copy(rest);
     foot.x=sign*Math.max(.055,Math.abs(rest.x)+.034*m.low+sign*swing*length*m.side*.60);
     foot.z+=swing*length*m.forward+.125*m.low*sign;
-    foot.y+=clearance+lift*(.115+m.pace*.183);
+    // An in-place turn alternates support between the shoes. Only the
+    // free foot lifts, then aligns with the body before the next stride.
+    foot.x+=sign*(.045*m.yield+.03*step+.025*m.brake);
+    foot.z+=sign*(.102*m.brake-.078*m.pivot*clamp(m.turn*.35,-1,1));
+    foot.y+=clearance+lift*(.115+m.pace*.183)+.092*step;
     const {bone,chain,rest:neutral,axis}=ankle;
     solveHumanoidLimb(this.root,chain,side,this.root.localToWorld(foot),true);
     const end=chain.get(side+'foot');
@@ -134,7 +159,9 @@ export class RoyalePose {
     const drive=m.strength*(1-m.low*.38);
     const swing=sign*Math.cos(m.phase)*drive;
     out.copy(arm.shoulder);
-    out.x+=sign*(.041+.023*m.low-.044*m.fatigue);
+    out.x+=sign*(.041+.023*m.low-.044*m.fatigue+.105*m.brake+.061*m.pivot);
+    out.y+=.145*m.yield+.092*m.brake+.06*m.push;
+    out.z+=.1*m.brake+.11*m.yield-.083*sign*m.shift;
     out.y-=arm.length*(.89-.47*m.pace-.125*m.low+.145*swing);
     out.z+=.062+.115*m.pace+.14*m.fatigue+.11*m.low-swing*(.15+.14*m.pace)+.015*m.inhale;
   }

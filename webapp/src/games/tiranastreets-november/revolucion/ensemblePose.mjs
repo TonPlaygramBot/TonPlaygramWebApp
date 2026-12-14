@@ -83,7 +83,7 @@ export function panelFrame(out, state, calm, lateral, signal = 0, carry = 0) {
 export function streetPose() {
   return {
     active:false, warn:0, advance:0, cover:0, retreat:0, fatigue:0, breath:0, beacon:0,
-    pair:0, held:0, reach:0, effort:0, tug:0, span:0, yaw:0
+    pair:0, held:0, reach:0, effort:0, tug:0, span:0, yaw:0, glance:0, nod:0, lean:0
   };
 }
 
@@ -136,6 +136,10 @@ export function sampleStreetPose(out, a, agents, contact, elapsed, dt, calm, bea
   const energy = Math.min(a.stamina ?? 100,v?.stamina ?? 100);
   out.fatigue = calm || busy ? 0 : smooth((48-energy)/40);
   out.breath = out.fatigue*Math.sin(elapsed*4.8+a.id*2.4);
-  out.active = Math.max(out.warn,out.advance,out.cover,out.retreat,out.fatigue,out.pair,out.held,out.beacon)>.01;
+  const flow = calm || busy || a.held || a.touching || a.stance || out.beacon || v?.guard ? null : a.passing;
+  out.glance=flow?.glance ?? 0;
+  out.nod=flow?.nod ?? 0;
+  out.lean=flow?.lean ?? 0;
+  out.active = Math.max(Math.abs(out.glance),out.nod,Math.abs(out.lean),out.warn,out.advance,out.cover,out.retreat,out.fatigue,out.pair,out.held,out.beacon)>.01;
   return out;
 }

@@ -25,9 +25,9 @@ export function separateHeading(bot,heading,neighbors){
  return heading+Math.max(-.75,Math.min(.75,steer));
 }
 
-export function travelToRing(floor,bot,goal,stride,now,neighbors){
+export function travelToRing(floor,bot,goal,stride,now,neighbors,plannedHeading){
  const d=gap(bot,goal),heading=Math.atan2(goal.z-bot.z,goal.x-bot.x);
- const angle=separateHeading(bot,heading,neighbors);
+ const angle=plannedHeading??separateHeading(bot,heading,neighbors);
  const straight=step(floor,bot,angle,stride);
  // A blocked diagonal slide can appear to make progress but moves back
  // along the obstruction. Leave the tangent only on a clear stride.
@@ -114,5 +114,41 @@ export class EntrantRoutes{
   }
   // Briefly look around at the actual blocked position, never snap to a node.
   return bot;
+ }
+}
+
+// A committed runner chooses an entry on a walkable surface inside the
+// future ring. Hold that choice while it remains suitable. The local route
+// checker can then work on one destination even as the centre translates.
+export class RingEntries {
+ lastCheck=-1;
+ choose(bot,requested,arena,world,cars,now){
+  const runner=bot.runner,aim=arena.outlook??arena.future??{...arena.center,radius:arena.radius};
+  const plan=runner.entry;
+  if(plan&&plan.until>now&&plan.repath===bot.zoneRepath&&
+   gap(bot,plan.point)>1.4&&gap(aim,plan.point)<aim.radius-.6&&Math.abs(plan.level-bot.y)<1.2)
+   return plan.point;
+  if(this.lastCheck===now||arena.radius<8||now<(runner.nextEntry??0))return requested;
+  // At most one fan per decision across all entrants. The final few metres
+  // retain the close-quarters movement and personal spacing rules.
+  this.lastCheck=now;
+  runner.nextEntry=now+.8;
+  const angle=Math.atan2(requested.z-arena.center.z,requested.x-arena.center.x);
+  const radius=aim.radius*(aim.radius<20?.38:.54);
+  const side=bot.side===1?1:-1;
+  let best=null;
+  for(const offset of [0,side*.52,-side*.52]){
+   const x=aim.x+Math.cos(angle+offset)*radius,z=aim.z+Math.sin(angle+offset)*radius;
+   const floor=world.surface(x,z,-Infinity);
+   if(!Number.isFinite(floor)||!world.clearance({x,y:floor+.08,z},1.78,.36))continue;
+   const point={x,z};
+   best??=point;
+   if(world.clear({x:bot.x,y:bot.y+1,z:bot.z},{x,y:floor+1,z},cars())){
+    best=point;
+    break;
+   }
+  }
+  if(best)runner.entry={point:best,until:now+3.4,level:bot.y,repath:bot.zoneRepath};
+  return best??requested;
  }
 }

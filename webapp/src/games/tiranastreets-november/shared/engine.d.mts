@@ -107,6 +107,7 @@ export type NPC = Point & {
   health: number;
   weapon: string | null;
   anim?: string;
+  lookYaw?: number;
   unit?: string;
   forceCharacter?: string;
   squadId?: string;

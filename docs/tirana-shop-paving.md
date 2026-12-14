@@ -35,3 +35,9 @@ The same generator identifies 330 possible terracotta pots at the outer jamb of 
 Near tables the renderer samples the actual ramp triangles and the game's sidewalk profile under the platform. It uses one height for the chairs, parasol, deck and seated visitors. In the unblocked city this raises 74 of 258 groups above their previous level. All placement checks run when generating the data or creating the scene. The existing collision, pedestrian navigation and vehicle rules are unchanged.
 
 For regression checks run the commands above and inspect Mulliri at (−151.502, 314.095), Bar Kafe Moni at (462.41, −159.523) and New Bulevard at (−149.564, −984.139). The shared game map and the terrace record are the location sources. No street photography was added.
+
+## Narrow entrances
+
+The final pass keeps the existing 1,806 street connections, 898 landings and 330 planter candidates. It adds 75 short paved sections on previously unresolved frontages. Nine are small landings and 66 bridge narrow gaps by projecting from the entrance toward an existing pavement edge. This brings the total to 2,779 of 3,232 eligible records. The remaining 453 include entrances already over pavement and positions where clearance is uncertain.
+
+The generator uses the window plan's last pane for a regular shop door, the offset entrance for a neighbourhood kit and the centre for axial shops. It reserves the original polygons first, retains the same road, park, tree, wall and water exclusions, and requires passage on three lines across the door at three depths. These are inferred fills from the existing game map. They do not add collision or routing data. See [shop schedules](tirana-shop-hours.md) for the separate storefront presentation.

@@ -1,0 +1,348 @@
+import * as T from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { TURI_MODEL_URL } from '../../../config/playerCharacter.js';
+import { solveHumanoidLimb } from '../../../games/tiranastreets/street-career/humanoidRig.mjs';
+import { createOpponent, texasModels } from './texasOpponents.js';
+import { releaseModel } from './texasSeatAssets.js';
+
+// Murlan and Domino use the same local opponents and wardrobe as Texas.
+// An independent chair frame keeps the non-uniform furniture scale out of IK.
+const opponents = [
+  { id: 'rpm-current-domino', model: 'chess', build: 0.94, shirt: 0x83acdf, trim: 0x9ab8f2 },
+  {
+    id: 'rpm-67d411-domino',
+    model: 'man',
+    build: 0.93,
+    shirt: 0x982b52,
+    trim: 0xe8bd73,
+    hair: 0x241711,
+    skin: 0xc78f68
+  },
+  {
+    id: 'rpm-67f433-domino',
+    model: 'woman',
+    build: 0.92,
+    shirt: 0xe5c491,
+    trim: 0x355478,
+    hair: 0xa56732,
+    skin: 0xe0b18d
+  }
+];
+const local = { id: 'turi', model: 'turi', build: 1, preserveMaterials: true };
+const v = () => new T.Vector3();
+const q = () => new T.Quaternion();
+const step = (t, a, b) => T.MathUtils.smoothstep(t, a, b);
+const release = 0.48;
+const grip = 0.2;
+const land = 0.89;
+
+// The actor and the real in-game piece share this timeline. No duplicate
+// meshes, hidden card faces or completion callbacks are needed.
+export function placementPoint(move, t, out) {
+  const { from, pick, launch, to, slide, arc } = move;
+  if (t <= grip) return out.lerpVectors(from, pick, step(t, 0, grip));
+  if (t < release) {
+    const u = step(t, grip, release);
+    out.lerpVectors(pick, launch, u);
+    out.y += Math.sin(u * Math.PI) * arc * 0.6;
+    return out;
+  }
+  if (t < land) {
+    const u = (t - release) / (land - release);
+    out.lerpVectors(launch, slide, u);
+    out.y += 4 * u * (1 - u) * arc;
+    return out;
+  }
+  return out.lerpVectors(slide, to, step(t, land, 1));
+}
+
+// Orient the knuckles along a table-space direction after each elbow solve.
+// Compute axes from bind data to support the different hands on the four skins.
+function armFor(root, bones, side, frame) {
+  const hand = bones.get(side + 'hand'),
+    knuckle = bones.get(side + 'handmiddle1');
+  const dir = knuckle ? hand.worldToLocal(knuckle.getWorldPosition(v())).normalize() : null;
+  const joints = ['arm', 'forearm', 'hand'].map((key) => bones.get(side + key));
+  const rests = joints.map((j) => j.quaternion.clone().normalize());
+  const fingers = [];
+  for (const f of ['thumb', 'index', 'middle', 'ring', 'pinky']) {
+    for (let i = 1; i <= 3; i++) {
+      const joint = bones.get(side + 'hand' + f + i);
+      if (joint)
+        fingers.push({
+          joint,
+          angle: joint.rotation.x,
+          curl: f === 'thumb' ? 0.085 : i === 1 ? 0.12 : 0.25
+        });
+    }
+  }
+  const target = v(),
+    direction = v(),
+    parent = q(),
+    delta = q(),
+    world = q();
+  return (contact, axis, curl) => {
+    for (let i = 0; i < joints.length; i++) joints[i].quaternion.copy(rests[i]);
+    target.copy(contact).addScaledVector(axis, -0.094);
+    solveHumanoidLimb(root, bones, side, frame.localToWorld(target));
+    if (dir) {
+      hand.getWorldQuaternion(world);
+      direction.copy(dir).applyQuaternion(world);
+      target.copy(axis).transformDirection(frame.matrixWorld);
+      world.premultiply(delta.setFromUnitVectors(direction, target));
+      hand.quaternion
+        .copy(hand.parent.getWorldQuaternion(parent).invert().multiply(world))
+        .normalize();
+    }
+    for (const f of fingers) f.joint.rotation.x = f.angle + f.curl * curl;
+  };
+}
+
+function poseActor(entry, tile) {
+  const { root, bones } = entry.actor;
+  const { frame, index } = entry;
+  const head = bones.get('head'),
+    spine = bones.get('spine');
+  const baseHead = head.rotation.clone(),
+    baseSpine = spine.rotation.clone();
+  const left = armFor(root, bones, 'left', frame),
+    right = armFor(root, bones, 'right', frame);
+  const leftAxis = new T.Vector3(-0.72, 0.42, 0.48).normalize();
+  const rightAxis = new T.Vector3(0.72, 0.42, 0.48).normalize();
+  const launchAxis = new T.Vector3(0.22, -0.35, 0.9).normalize();
+  const rest = v(),
+    point = v(),
+    gripTarget = v(),
+    dir = v();
+  const slot = tile ? 0.392 : 0.306;
+  const height = tile ? 0.394 : 0.373;
+  return (now, active, still) => {
+    const move = entry.action;
+    const phase = move ? T.MathUtils.clamp((now - move.at) / move.duration, 0, 1) : 0;
+    const reach = move && !still ? step(phase, 0, 0.42) * (1 - step(phase, 0.56, 1)) : 0;
+    const holding = move && !still ? step(phase, 0.08, grip) * (1 - step(phase, release, 0.58)) : 0;
+    const breathing = still ? 0 : Math.sin(now * 0.0019 + index * 2) * 0.012;
+    const pass = move?.type === 'PASS';
+    const play = move?.type === 'PLAY';
+    const side = entry.isLocal ? -1 : 1;
+    head.rotation.x = baseHead.x + 0.24 + breathing - (active ? 0.075 : 0) - 0.115 * reach;
+    head.rotation.y =
+      baseHead.y +
+      (still ? 0 : 0.085 * Math.sin(now * 0.00076 + index * 1.3)) +
+      0.12 * reach * side;
+    spine.rotation.x = baseSpine.x + 0.093 + breathing + (active ? 0.046 : 0) + 0.2 * reach;
+    spine.rotation.y = baseSpine.y + 0.096 * reach;
+    // The left hand braces the fan or the end of the rack. The right hand
+    // travels to the selected piece, carries it, then opens on release.
+    left(rest.set(entry.span, height, slot), leftAxis, 0.8);
+    rest.set(-entry.span, height, slot);
+    point.copy(rest);
+    if (play && !still) {
+      if (phase < grip) {
+        point.lerp(gripTarget.copy(move.pick).applyMatrix4(entry.inverse), step(phase, 0, grip));
+      } else {
+        placementPoint(move, Math.min(phase, release), point).applyMatrix4(entry.inverse);
+        point.lerp(rest, step(phase, 0.55, 1));
+      }
+      const touch = step(phase, 0, grip) * (1 - step(phase, 0.55, 1));
+      point.y -= (tile ? 0.018 : 0.046) * touch;
+      point.z -= (tile ? 0.037 : 0.018) * touch;
+    } else if (move && !still) {
+      point.y += (pass ? -0.057 : 0.087) * reach;
+      point.z += (pass ? 0.09 : 0.128) * reach;
+    }
+    dir
+      .copy(rightAxis)
+      .lerp(launchAxis, step(phase, grip, release) * (1 - step(phase, 0.62, 1)))
+      .normalize();
+    right(point, dir, 0.47 + holding * 0.88 - reach * 0.28);
+    if (phase >= 1) entry.action = null;
+  };
+}
+
+// Legacy GLBs have arbitrary origins. Fit detached models to the same
+// cushion height and horizontal centre as a procedural arena chair.
+export function fitSeatModel(chair, tableHeight, wrapperScale = { x: 1, y: 1, z: 1 }) {
+  const bounds = new T.Box3().setFromObject(chair);
+  const centre = bounds.getCenter(v());
+  const probe = new T.Raycaster(
+    new T.Vector3(centre.x, bounds.max.y + 1, centre.z + (bounds.max.z - centre.z) * 0.18),
+    new T.Vector3(0, -1, 0)
+  );
+  const pad = probe
+    .intersectObject(chair, true)
+    .find((hit) => hit.point.y < T.MathUtils.lerp(bounds.min.y, bounds.max.y, 0.7));
+  const height = pad ? pad.point.y - bounds.min.y : (bounds.max.y - bounds.min.y) * 0.42;
+  const scale = (0.46 * tableHeight) / 0.76 / Math.max(height, 0.12);
+  const factor = new T.Vector3(
+    scale / wrapperScale.x,
+    scale / wrapperScale.y,
+    scale / wrapperScale.z
+  );
+  chair.scale.multiply(factor);
+  chair.position.sub(centre.setY(bounds.min.y)).multiply(factor);
+}
+
+export function createTablePlayers({
+  parent,
+  chairs,
+  human,
+  tableHeight,
+  kind,
+  deferLocal = true,
+  load = async (url) => (await new GLTFLoader().loadAsync(url)).scene,
+  motion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')
+}) {
+  const tile = kind === 'domino',
+    unit = tableHeight / 0.76;
+  let closed = false,
+    opponent = 0;
+  const sources = [];
+  const seats = chairs.map((chair, index) => {
+    const isLocal = index === human;
+    const theme = isLocal ? local : opponents[opponent++ % opponents.length];
+    const frame = new T.Group();
+    frame.name = 'Table player · ' + index;
+    frame.position.copy(chair.position);
+    frame.position.y = unit * 0.46;
+    frame.quaternion.copy(chair.quaternion);
+    frame.scale.setScalar(unit);
+    frame.updateMatrix();
+    parent.add(frame);
+    const entry = {
+      index,
+      frame,
+      isLocal,
+      inverse: frame.matrix.clone().invert(),
+      span: 0.105,
+      action: null,
+      last: -1
+    };
+    entry.mount = () =>
+      load(isLocal ? TURI_MODEL_URL : texasModels[theme.model])
+        .then((source) => {
+          if (closed) {
+            releaseModel(source);
+            return;
+          }
+          sources.push(source);
+          const actor = createOpponent(source, theme, {
+            scale: 1,
+            inward: -0.042,
+            pelvisLift: isLocal ? 0.189 : 0.108
+          });
+          entry.actor = actor;
+          frame.add(actor.root);
+          // Refit the legs to a 46 cm cushion. Solve in world space even when
+          // the parent has moved to the centre of an arena.
+          const target = v();
+          for (const side of ['left', 'right']) {
+            const sign = side === 'left' ? 1 : -1;
+            target.set(sign * 0.125, -0.36, 0.39);
+            solveHumanoidLimb(actor.root, actor.bones, side, frame.localToWorld(target), true);
+            const foot = actor.bones.get(side + 'foot'),
+              toe = actor.bones.get(side + 'toebase');
+            if (foot && toe) {
+              const axis = toe.getWorldPosition(v()).sub(foot.getWorldPosition(v())).normalize();
+              const goal = target.set(0, -0.44, 1).transformDirection(frame.matrixWorld);
+              const turn = q()
+                .setFromUnitVectors(axis, goal)
+                .multiply(foot.getWorldQuaternion(q()));
+              foot.quaternion.copy(foot.parent.getWorldQuaternion(q()).invert().multiply(turn));
+            }
+          }
+          entry.pose = poseActor(entry, tile);
+          entry.pose(0, false, true);
+          return actor;
+        })
+        .catch((error) => {
+          if (!closed) console.warn('Seated character unavailable', theme.id, error);
+        });
+    // Avoid fetching Turi for a first-person seat behind the portrait camera.
+    if (!isLocal || !deferLocal) entry.ready = entry.mount();
+    return entry;
+  });
+  const eye = v();
+  function update(now, camera, current, overhead = false) {
+    if (closed) return;
+    if (camera) parent.worldToLocal(camera.getWorldPosition(eye));
+    const tick = Math.floor(now * 0.024);
+    for (const seat of seats) {
+      const { frame } = seat;
+      // The portrait self-view owns a large touch hand. Hide a near-side
+      // body while looking through it, including when orbiting the table.
+      const depth = eye.x * frame.position.x + eye.z * frame.position.z;
+      frame.visible =
+        !overhead &&
+        (!camera ||
+          depth < 0.76 * Math.hypot(eye.x, eye.z) * Math.hypot(frame.position.x, frame.position.z));
+      if (frame.visible && !seat.ready) seat.ready = seat.mount();
+      if (!seat.pose || !frame.visible || (!seat.action && tick === seat.last)) continue;
+      seat.last = tick;
+      seat.pose(now, current === seat.index, !!motion?.matches);
+    }
+  }
+  function slot(index, i, count, out) {
+    const seat = seats[index];
+    if (!seat || seat.isLocal) return null;
+    const s = count > 1 ? i / (count - 1) - 0.5 : 0;
+    const span = tile ? Math.min(0.63, (count - 1) * 0.094) : Math.min(0.266, (count - 1) * 0.027);
+    seat.span = tile ? Math.max(0.064, span * 0.5 + 0.055) : Math.max(0.06, span * 0.45);
+    out.set(s * span, tile ? 0.394 : 0.422 - s * s * 0.092, tile ? 0.475 : 0.345 + 0.004 * i);
+    out.applyMatrix4(seat.frame.matrix);
+    return {
+      roll: tile ? 0 : -s * 0.88,
+      scale: unit * (tile ? Math.min(0.71, 4.72 / Math.max(1, count - 1)) : 0.41)
+    };
+  }
+  function gesture(index, type, at) {
+    const seat = seats[index];
+    if (seat && type !== 'PLAY') seat.action = { type, at, duration: type === 'PASS' ? 680 : 810 };
+  }
+  function begin(index, from, to, at, duration, offset = 0) {
+    const seat = seats[index];
+    if (!seat || closed || motion?.matches || (seat.isLocal && !seat.frame.visible)) return null;
+    // Keep an oversized touch card or the far end of a long rack within
+    // the visible reach of the wrist before the carry starts.
+    const pick = from.clone().applyMatrix4(seat.inverse);
+    pick.x = T.MathUtils.clamp(pick.x, -0.28, 0.185);
+    pick.y = T.MathUtils.clamp(pick.y, 0.4, 0.468);
+    pick.z = T.MathUtils.clamp(pick.z, 0.32, 0.466);
+    pick.applyMatrix4(seat.frame.matrix);
+    const launch = new T.Vector3(-0.06 + offset * 0.029, tile ? 0.428 : 0.495, 0.562).applyMatrix4(
+      seat.frame.matrix
+    );
+    const slide = to
+      .clone()
+      .addScaledVector(v().subVectors(launch, to).setY(0).normalize(), tile ? 0.048 : 0.088);
+    const move = {
+      type: 'PLAY',
+      at,
+      duration,
+      from,
+      pick,
+      launch,
+      to,
+      slide,
+      arc: unit * (tile ? 0.066 : 0.116)
+    };
+    if (!seat.action || seat.action.at !== at) seat.action = move;
+    return move;
+  }
+  function dispose() {
+    if (closed) return;
+    closed = true;
+    releaseModel(...sources, ...seats.map((s) => s.frame));
+    sources.length = 0;
+    seats.length = 0;
+  }
+  return {
+    update,
+    slot,
+    gesture,
+    begin,
+    dispose,
+    ready: Promise.all(seats.map((s) => s.ready)),
+    place: placementPoint
+  };
+}

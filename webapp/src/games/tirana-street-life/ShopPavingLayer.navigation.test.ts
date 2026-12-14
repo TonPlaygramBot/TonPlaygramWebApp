@@ -1,7 +1,7 @@
 import {it,expect,vi} from 'vitest';
 import {ShopPavingLayer} from './ShopPavingLayer';
 import {SIDEWALK_HEIGHT} from '../tiranastreets/shared/streetLayout.mjs';
-import {SHOP_PAVING,SHOP_LANDINGS,SHOP_PLANTERS} from './shopPavingData.mjs';
+import {SHOP_PAVING,SHOP_LANDINGS,SHOP_SHOULDERS,SHOP_PLANTERS} from './shopPavingData.mjs';
 
 const viewer={x:342,z:-150};
 it('streams one reusable buffer, raised connections and well skirts and releases them once',()=>{
@@ -34,7 +34,7 @@ it('reserves the entire shop pad when checking the kart track',()=>{
  const blocked=vi.fn(()=>true),layer=new ShopPavingLayer(blocked);
  layer.update(viewer,false);
  expect(layer.mesh.visible).toBe(false);
- const all=[...SHOP_PAVING,...SHOP_LANDINGS];
+ const all=[...SHOP_PAVING,...SHOP_LANDINGS,...SHOP_SHOULDERS];
  expect(blocked).toHaveBeenCalledTimes(all.length);
  const calls=blocked.mock.calls as unknown as number[][];
  const covered=all.every(([x,z,,,,,patches],i)=>{

@@ -166,6 +166,10 @@ export class WorldEnhancements extends ExistingEnhancements {
   bindBuildings(root: T.Object3D, excluded: readonly T.Object3D[] = []) {
     this.streets.bindBuildings(root, [this.group, ...excluded]);
   }
+  setRetailTime(hour:number,weekday=2) {
+    this.streetLife.setRetailTime(hour,weekday);
+    this.neighbourhood.setRetailTime(hour,weekday);
+  }
   setNightRetail() {
     this.boulevardLights.setNight(1);
     this.streetLife.setNightRetail();

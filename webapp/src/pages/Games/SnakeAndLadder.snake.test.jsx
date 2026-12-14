@@ -4,6 +4,7 @@ import { BrowserRouter } from 'react-router-dom';
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import SnakeAndLadder from './SnakeAndLadder';
 import { SNAKE_DICE_READ_MS } from '../../utils/snakeDiceInteraction';
+import { SNAKE_DICE_PASS_MS } from '../../utils/snakeDicePass';
 import { LUDO_DICE_PRESENTATION_MS, LUDO_DICE_TIMING } from '../../utils/ludoDiceMotion';
 import { setGameMuted } from '../../utils/sound.js';
 import { SNAKE_FINAL_TILE as FINAL_TILE } from '../../../../lib/snakeRules.js';
@@ -361,4 +362,69 @@ it('uses the Ludo sound checkbox semantics while preserving the Snake match', as
   await act(async()=>sound.click());
   expect(testState.board.soundEnabled).toBe(true);
   expect(testState.board.players.map(player => player.position)).toEqual(positions);
+});
+
+it('keeps the result by the roller and defers the handoff to the real online turn, even after a wrong hint', async () => {
+  window.history.replaceState({}, '', '/games/snake?table=snake-3&capacity=3');
+  await act(async () => root.render(<BrowserRouter><SnakeAndLadder /></BrowserRouter>));
+  const state = {roomId:'snake-3',status:'playing',currentPlayerId:'p2',maxPlayers:3,players:[
+    {playerId:'p2',name:'Anna',position:0},{playerId:'p1',name:'You',position:0},{playerId:'p3',name:'Joe',position:0}
+  ]};
+  await emit('snakeState',state);
+  await emit('diceRolled',{playerId:'p2',dice:[4],nextPlayerId:'p3'});
+  const seat = id => testState.board.players.find(p=>p.id===id).seatIndex;
+  expect(testState.board.diceEvent.seatIndex).toBe(seat('p2'));
+  expect(testState.board.diceEvent.receiverSeatIndex).toBe(seat('p3'));
+  await emit('turnChanged',{playerId:'p1'});
+  await emit('turnUpdate',{playerId:'p1'});
+  await emit('snakeState',{...state,currentPlayerId:'p1'});
+  const roll = () => host.querySelector('.snake-roll-button');
+  const label = () => host.querySelector('.snake-die-reading');
+  await act(async () => vi.advanceTimersByTimeAsync(LUDO_DICE_PRESENTATION_MS));
+  expect(testState.board.diceEvent.phase).toBe('end');
+  expect(label().hidden).toBe(false);
+  expect(label().textContent).toBe('4');
+  await act(async () => vi.advanceTimersByTimeAsync(SNAKE_DICE_READ_MS-1));
+  expect(testState.board.diceEvent.phase).toBe('end');
+  await act(async () => vi.advanceTimersByTimeAsync(1));
+  expect(testState.board.diceEvent).toMatchObject({phase:'pass', seatIndex:seat('p2'),toSeat:seat('p1'), values:[4]});
+  expect(label().hidden).toBe(true);
+  expect(roll().disabled).toBe(true);
+  await act(async () => vi.advanceTimersByTimeAsync(SNAKE_DICE_PASS_MS-1));
+  expect(roll().disabled).toBe(true);
+  await act(async () => vi.advanceTimersByTimeAsync(1));
+  expect(roll().disabled).toBe(false);
+  expect(host.querySelector('[aria-label="Rolled 4"]')).toBeNull();
+});
+
+it('queues a rapid second online throw behind the completed pass and keeps a six with its owner', async () => {
+  window.history.replaceState({}, '', '/games/snake?table=snake-2&capacity=2');
+  await act(async () => root.render(<BrowserRouter><SnakeAndLadder /></BrowserRouter>));
+  const state = {roomId:'snake-2',status:'playing',currentPlayerId:'p1',maxPlayers:2,players:[
+    {playerId:'p1',name:'You',position:0},{playerId:'p2',name:'Anna',position:0}
+  ]};
+  await emit('snakeState',state);
+  await emit('diceRolled',{playerId:'p1',dice:[2]});
+  await emit('turnChanged',{playerId:'p2'});
+  await emit('diceRolled',{playerId:'p2',dice:[6]});
+  await emit('turnChanged',{playerId:'p2'});
+  await act(async () => vi.advanceTimersByTimeAsync(LUDO_DICE_PRESENTATION_MS+SNAKE_DICE_READ_MS+1));
+  expect(testState.board.diceEvent).toMatchObject({phase:'pass',values:[2],toSeat:1});
+  await act(async () => vi.advanceTimersByTimeAsync(SNAKE_DICE_PASS_MS));
+  expect(testState.board.diceEvent).toMatchObject({phase:'start',values:[6],seatIndex:1});
+  await act(async () => vi.advanceTimersByTimeAsync(LUDO_DICE_PRESENTATION_MS+SNAKE_DICE_READ_MS+20));
+  expect(testState.board.currentTurn).toBe(1);
+  expect(testState.board.diceEvent).toMatchObject({phase:'end',values:[6],seatIndex:1});
+});
+
+it('passes a missed local entry in local turn order after displaying its face', async () => {
+  window.history.replaceState({}, '', '/games/snake?ai=3');
+  await act(async () => root.render(<BrowserRouter><SnakeAndLadder /></BrowserRouter>));
+  vi.spyOn(crypto,'getRandomValues').mockImplementation(array => {array[0]=1;return array;});
+  await act(async () => host.querySelector('.snake-roll-button').click());
+  await act(async () => vi.advanceTimersByTimeAsync(LUDO_DICE_PRESENTATION_MS+SNAKE_DICE_READ_MS-1));
+  expect(testState.board.diceEvent).toMatchObject({phase:'end',seatIndex:0,values:[2]});
+  await act(async () => vi.advanceTimersByTimeAsync(5));
+  expect(testState.board.diceEvent).toMatchObject({phase:'pass',seatIndex:0,toSeat:3,values:[2]});
+  expect(testState.board.currentTurn).toBe(3);
 });

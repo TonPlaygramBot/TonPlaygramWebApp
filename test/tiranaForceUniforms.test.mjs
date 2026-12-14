@@ -7,7 +7,7 @@ import {GLTFLoader} from '../webapp/node_modules/three/examples/jsm/loaders/GLTF
 
 const temp = new URL('../webapp/node_modules/.cache/uniform-test/', import.meta.url);
 mkdirSync(temp, {recursive:true});
-buildSync({stdin:{contents:"export {prepareForceUniform} from './forceUniformMaterials'; export {createForceLOD} from './forceLOD';",resolveDir:fileURLToPath(new URL('../webapp/src/games/tiranastreets/',import.meta.url)),loader:'ts'},outfile:fileURLToPath(new URL('uniforms.mjs',temp)),bundle:true,platform:'node',format:'esm',external:['three','three/*'],logLevel:'silent'});
+buildSync({stdin:{contents:"export {prepareForceUniform} from './forceUniformMaterials'; export {createForceLOD} from './forceLOD';",resolveDir:fileURLToPath(new URL('../webapp/src/games/tiranastreets-november/',import.meta.url)),loader:'ts'},outfile:fileURLToPath(new URL('uniforms.mjs',temp)),bundle:true,platform:'node',format:'esm',external:['three','three/*'],logLevel:'silent'});
 const {prepareForceUniform, createForceLOD} = await import(new URL('uniforms.mjs',temp));
 const originalBitmap=globalThis.createImageBitmap, originalSelf=globalThis.self;
 globalThis.self=globalThis;
@@ -62,4 +62,26 @@ test('all three unit label strips render as matte fabric, leaving their names an
       assert.ok(labels>0,`${id} has its original lettering`);
     }finally{dispose(gltf);}
   }
+});
+
+test('patrol reflective band ends tuck into the vest and remain attached on repeated loads',async()=>{
+  const gltf=await load('patrol_officer');
+  try{
+    let mesh;
+    gltf.scene.traverse(o=>{if(o.isSkinnedMesh&&o.material.name==='Reflective marking')mesh=o;});
+    const p=mesh.geometry.attributes.position,skin=mesh.geometry.attributes.skinWeight;
+    const before=p.array.slice();
+    prepareForceUniform(gltf.scene,'patrol_officer');
+    let corrected=0;
+    for(let i=0;i<p.count;i++)if(p.getZ(i)!==before[3*i+2]){
+      assert.ok(Math.abs(p.getZ(i))<.16);
+      assert.equal(p.getY(i),before[3*i+1]);
+      corrected++;
+    }
+    assert.equal(corrected,16);
+    assert.equal(mesh.geometry.attributes.skinWeight,skin);
+    const after=p.array.slice();
+    prepareForceUniform(gltf.scene,'patrol_officer');
+    assert.deepEqual(p.array,after);
+  }finally{dispose(gltf);}
 });

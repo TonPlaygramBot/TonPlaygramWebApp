@@ -9,7 +9,7 @@ export type RoyaleWalkGuide={
 };
 export type RoyaleZoneBrief={cutoff?:number|null;phase:'waiting'|'closing'|'final'|'showdown-wait'|'showdown';seconds:number;final:{x:number;z:number;radius:number};outside:boolean;roundSeconds?:number;walk?:RoyaleWalkGuide|null};
 export type RoyaleAlly={id:string;health:number;x:number;z:number;y:number;
- intent:string;effort:string;stamina:number;blocked:boolean};
+ intent:string;effort:string;stamina:number;blocked:boolean;navigation?:'pivot'|'pace'|'route'|'pass'|'yield'|'trail'|null};
 export class RoyaleMatch3D{
  constructor(sim:StreetSimulation,anchor:{x:number;z:number},options?:{seatCount?:number;avatars?:readonly string[];openingSeconds?:number;zoneSeed?:number;mode?:'solo'|'duo'});
  onPlayerEliminatedBy?:(bot:NPC)=>void;
