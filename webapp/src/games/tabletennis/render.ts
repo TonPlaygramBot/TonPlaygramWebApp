@@ -57,6 +57,8 @@ export class TableTennisRenderer {
   seat: Seat = 0;
   arena: ReturnType<typeof buildArena>;
   private venue?: ReturnType<typeof installTonPlayGramArena>;
+  private currentMatch?: MatchState;
+  private currentLab?: ReturnLab | null;
 
   constructor(
     private host: HTMLElement,
@@ -108,7 +110,22 @@ export class TableTennisRenderer {
     this.stage.add(this.arena.root);
     if (this.renderer instanceof THREE.WebGLRenderer) {
       this.venue = installTonPlayGramArena(this.scene, this.renderer, {
-        game: 'Table Tennis Royal', radius: FRONT_ROW_RADIUS, unitsPerMetre: 1, floorY: -0.01
+        game: 'Table Tennis Royal', radius: FRONT_ROW_RADIUS, unitsPerMetre: 1, floorY: -0.01,
+        readout: show => {
+          const frame = this.currentMatch, lab = this.currentLab;
+          if (!frame) return;
+          if (lab) return show('BALLS', lab.attempts.length, 'PTS', lab.total);
+          if (frame.practice) return show('DRILL', frame.practice.score, 'GOAL', frame.practice.drill.goal);
+          const { games, points, server } = frame.score;
+          const winner = frame.winner;
+          const local = this.seat, other = 1 - local;
+          if (winner !== null) {
+            show(winner === local ? 'WIN' : 'YOU', games[local],
+              winner === other ? 'WIN' : 'RIVAL', games[other], winner === local ? 0 : 1);
+          } else {
+            show('YOU', points[local], 'RIVAL', points[other], server === local ? 0 : 1);
+          }
+        }
       });
     }
     this.table();
@@ -400,6 +417,8 @@ export class TableTennisRenderer {
   draw(s: MatchState, seat: Seat, playing: boolean, lab?: ReturnLab | null) {
     if (this.dead) return;
     this.seat = seat;
+    this.currentMatch = s;
+    this.currentLab = lab;
     this.stage.rotation.y = side(seat, s) < 0 ? Math.PI : 0;
     this.stage.updateWorldMatrix(true, false);
     const localPlayer = this.stage.localToWorld(
@@ -537,6 +556,8 @@ export class TableTennisRenderer {
         part.arms?.dispose();
       }
     this.venue?.dispose();
+    this.currentMatch = undefined;
+    this.currentLab = undefined;
     this.disposeObject(this.scene);
     this.renderer.dispose();
     this.renderer.domElement.remove();

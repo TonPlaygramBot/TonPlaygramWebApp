@@ -17,6 +17,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { arenaChairStyle, buildArenaChair } from '../../games/shared/arenaFurniture.js';
 import { installTonPlayGramArena } from '../../games/shared/tonPlayGramArena.js';
+import { duelReadout } from '../../games/shared/arenaReadout.js';
 import { applyRendererSRGB, applySRGBColorSpace } from '../../utils/colorSpace.js';
 import {
   createMurlanStyleTable,
@@ -8129,6 +8130,12 @@ function Chess3D({
     arena.environmentFloorY = environmentFloorY;
     shadowCatcher.position.y = environmentFloorY + 0.002;
     const venue = installTonPlayGramArena(scene, renderer, {
+      readout(show) {
+        if (isReplayingRef.current) return show('MOVE', '↻', 'REPLAY', '●');
+        const ui = uiRef.current;
+        duelReadout(show, 'WHITE', 'BLACK', ui.turnWhite ? 0 : 1,
+          ui.draw ? 'draw' : ui.winner === 'White' ? 0 : ui.winner === 'Black' ? 1 : null);
+      },
       game: 'Chess Battle Royal',
       radius: TABLE_RADIUS * 2.2,
       unitsPerMetre: TABLE_HEIGHT / 0.76,

@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { arenaChairStyle, buildArenaChair } from '../../games/shared/arenaFurniture.js';
 import { installTonPlayGramArena } from '../../games/shared/tonPlayGramArena.js';
+import { duelReadout } from '../../games/shared/arenaReadout.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
@@ -1260,6 +1261,11 @@ export default function FourInRowRoyal() {
     scene.add(key);
 
     const venue = installTonPlayGramArena(scene, renderer, {
+      readout(show) {
+        const end = winnerRef.current;
+        duelReadout(show, 'YOU', 'RIVAL', turnRef.current === 'player' ? 0 : 1,
+          end === 'player' ? 0 : end === 'ai' ? 1 : end);
+      },
       game: 'Four in Row Royal',
       radius: TABLE_RADIUS * 2.25 * ARENA_VISUAL_SCALE,
       unitsPerMetre: (TABLE_HEIGHT * ARENA_VISUAL_SCALE) / 0.76,

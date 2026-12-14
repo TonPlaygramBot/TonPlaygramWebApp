@@ -22,6 +22,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { installTonPlayGramArena } from '../../games/shared/tonPlayGramArena.js';
+import { cueReadout } from '../../games/shared/arenaReadout.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { PoolRoyalePowerSlider } from '../../../../pool-royale-power-slider.js';
@@ -19546,6 +19547,9 @@ const shotPowerRef = useRef(0);
       // the table, tripod cameras and players. The table owns the direct lights.
       const roomDepth = TABLE.H * 3.05;
       arena = installTonPlayGramArena(scene, renderer, {
+        readout: show => cueReadout(show, frameRef.current, localSeatRef.current,
+          activeVariantRef.current?.id === 'albanian61', replayPlaybackRef.current,
+          isTraining && trainingModeRef.current === 'solo'),
         game: 'Pool Royale',
         radius: roomDepth / 2,
         unitsPerMetre: (TABLE_Y - floorY) / 0.78,

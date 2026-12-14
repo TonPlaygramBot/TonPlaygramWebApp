@@ -11,6 +11,7 @@ import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { arenaChairStyle, buildArenaChair } from '../../games/shared/arenaFurniture.js';
 import { installTonPlayGramArena } from '../../games/shared/tonPlayGramArena.js';
+import { duelReadout } from '../../games/shared/arenaReadout.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import {
   applyRendererSRGB,
@@ -2075,6 +2076,12 @@ export default function CheckersBattleRoyal() {
     mount.appendChild(renderer.domElement);
 
     const venue = installTonPlayGramArena(scene, renderer, {
+      readout(show) {
+        if (replayControllerRef.current?.isActive()) return show('MOVE', '↻', 'REPLAY', '●');
+        const end = gameOverRef.current;
+        duelReadout(show, 'LIGHT', 'DARK', turnRef.current === 'light' ? 0 : 1,
+          end === 'light' ? 0 : end === 'dark' ? 1 : end);
+      },
       game: 'Checkers Battle Royal',
       radius: TABLE_RADIUS * 2.15,
       unitsPerMetre: (TABLE_HEIGHT - CHECKERS_TABLE_BASE_FLOOR_Y) / 0.76,

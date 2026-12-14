@@ -1,4 +1,5 @@
 import { floorMap, ribbonMap } from './arenaGraphics.js';
+import { createArenaReadout } from './arenaReadout.js';
 import { arenaFinish } from './arenaFinish.js';
 
 const TAU = Math.PI * 2;
@@ -161,13 +162,15 @@ function tierLamp(quad,theta,warm) {
   }
 }
 
-function tribune(T,material,angle,id,seats,unit) {
+function tribune(T,material,angle,id,seats,unit,live) {
   const {band,mesh,quad,wash}=batch(T);
   const half=TAU/16, a=angle-half,b=angle+half;
   // Perimeter fascia with a recessed toe kick and two fine LED edges.
   band(5.38,0,.13,a,b,0x081729,0x216065);
   band(5.38,.13,.025,a,b,0x50ffe4);
-  band(5.38,.155,.52,a,b,0xffffff,0xffffff,id%2,5.38);
+  // Face the upper readout down the main axes. Between them a lower
+  // readout helps angled cameras without placing anything on the table.
+  band(5.38,.155,.52,a,b,0xffffff,0xffffff,live?(id%2?3:1):id%2,5.38);
   band(5.38,.675,.036,a,b,0x76fbe7);
   band(5.38,.711,0,a,b,0x537888,0x162333,-1,5.56);
   // Visible aisle treads alternate with vertical risers. Each seat has its
@@ -225,7 +228,7 @@ function tribune(T,material,angle,id,seats,unit) {
     band(9.42,1.53,6.03,t,t+.014,0x0a1221,0x1a2e48,-1,9.42,1);
   }
   band(9.29,3.04,.12,a,b,0x146870,0x8fffee,-1,9.22);
-  band(9.22,3.16,1.04,a,b,0xffffff,0xffffff,id%2?3:2);
+  band(9.22,3.16,1.04,a,b,0xffffff,0xffffff,live?(id%2?2:3):(id%2?3:2));
   band(9.22,4.2,.05,a,b,0xffbf6a,0xfff0c4,-1,9.21);
   band(9.21,4.25,1.26,a,b,0x765236,0x0b1526);
   for(let j=0;j<9;j++){
@@ -259,8 +262,9 @@ function tribune(T,material,angle,id,seats,unit) {
   return mesh(material,'Terrace '+(id+1));
 }
 
-export function buildBowl(T,game,root,tableSize,unit=1) {
+export function buildBowl(T,game,root,tableSize,unit=1,live=false) {
   const art=ribbonMap(T,game), surface=floorMap(T,game,tableSize);
+  const readout=live?createArenaReadout(art):null;
   const finish=arenaFinish(T,tableSize);
   const material=finish.architecture(art);
   const floor=new T.Mesh(new T.CircleGeometry(5.6,96),finish.floor(surface));
@@ -271,7 +275,7 @@ export function buildBowl(T,game,root,tableSize,unit=1) {
   const stands=[],seats=[];
   for(let i=0;i<8;i++){
     const angle=TAU*i/8;
-    const section=tribune(T,material,angle,i,seats,unit);
+    const section=tribune(T,material,angle,i,seats,unit,!!readout);
     stands.push({section,x:Math.sin(angle),z:-Math.cos(angle)});
     root.add(section);
   }
@@ -297,7 +301,7 @@ export function buildBowl(T,game,root,tableSize,unit=1) {
   const roof=ceiling.mesh(material,'Suspended lighting');
   root.add(roof);
   const pieces=[floor,roof,...stands.map(s=>s.section)];
-  return {seats,celebration:finish.celebration,view(eye,age) {
+  return {seats,readout,celebration:finish.celebration,view(eye,age) {
     finish.update(age);
     roof.visible=eye.y<6.42;
     for(const {section,x,z} of stands)section.visible=eye.x*x+eye.z*z<4.8;
