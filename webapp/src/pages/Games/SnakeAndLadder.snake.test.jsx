@@ -13,7 +13,11 @@ const testState = vi.hoisted(() => ({ handlers: new Map(), events: [], board: nu
 vi.mock('../../utils/socket.js', () => ({ socket: {
   on: (name, handler) => { if (!testState.handlers.has(name)) testState.handlers.set(name, new Set()); testState.handlers.get(name).add(handler); },
   off: (name, handler) => testState.handlers.get(name)?.delete(handler),
-  emit: (...args) => testState.events.push(args), io: { on() {}, off() {} }
+  emit: (...args) => testState.events.push(args),
+  io: {
+    on: (name, handler) => testState.handlers.set('manager:' + name, new Set([handler])),
+    off: (name, handler) => testState.handlers.get('manager:' + name)?.delete(handler)
+  }
 } }));
 vi.mock('../../utils/telegram.js', () => ({ getPlayerId: () => 'p1', getTelegramId: () => null, ensureAccountId: async () => 'p1' }));
 vi.mock('../../utils/api.js', async (original) => ({ ...(await original()),
@@ -459,4 +463,134 @@ it('does not restore a spent reward or obsolete route when HTTP finishes behind 
   expect(testState.board.diceCells).toEqual({});
   expect(testState.board.snakes).toEqual({ 12: 7 });
   expect(testState.board.ladders).toEqual({ 4: 9 });
+});
+
+async function openOnlineBoard() {
+  window.history.replaceState({}, '', '/games/snake?table=snake-2&capacity=2');
+  await act(async () => root.render(<BrowserRouter><SnakeAndLadder /></BrowserRouter>));
+  const notice = document.querySelector('[role="dialog"]');
+  if (notice) await act(async () => buttonWithText('Close', notice).click());
+  return {
+    roomId: 'snake-2', status: 'playing', currentPlayerId: 'p1', maxPlayers: 2,
+    players: [{ playerId: 'p1', name: 'Ada', position: 0 }, { playerId: 'p2', name: 'Arben', position: 0 }]
+  };
+}
+const rollButton = () => host.querySelector('.snake-roll-button');
+const sent = name => testState.events.filter(([event]) => event === name).length;
+
+it('never gives the first seat a roll just because the online roster is full', async () => {
+  const state = await openOnlineBoard();
+  await emit('currentPlayers', state.players);
+  await emit('gameStarted', {});
+  expect(rollButton().disabled).toBe(true);
+  await act(async () => testState.board.onDiceTap());
+  expect(sent('rollDice')).toBe(0);
+  await emit('snakeState', { ...state, currentPlayerId: 'p2' });
+  expect(testState.board.currentTurn).toBe(1);
+  expect(rollButton().disabled).toBe(true);
+  await emit('turnChanged', { playerId: 'p1' });
+  expect(rollButton().disabled).toBe(false);
+});
+
+it('waits for the actual owner after reconnect, even with a queued stale snapshot and rejoin notices', async () => {
+  const state = await openOnlineBoard();
+  await emit('snakeState', state);
+  await emit('diceRolled', { playerId: 'p1', dice: [6] });
+  await emit('turnChanged', { playerId: 'p1' });
+  await emit('snakeState', state); // buffered behind the throw
+  await emit('disconnect');
+  await emit('manager:reconnect');
+  await emit('connect');
+  await emit('playerRejoined', { playerId: 'p1' });
+  await act(async () => vi.advanceTimersByTimeAsync(LUDO_DICE_PRESENTATION_MS + SNAKE_DICE_READ_MS + 50));
+  expect(rollButton().disabled).toBe(true);
+  await emit('snakeState', { ...state, roomId: 'snake-elsewhere' });
+  await emit('snakeState', { ...state, currentPlayerId: 'missing' });
+  expect(rollButton().disabled).toBe(true);
+  await emit('snakeState', { ...state, players: [{ ...state.players[0], disconnected: true }, state.players[1]] });
+  await act(async () => testState.board.onDiceTap());
+  expect(sent('rollDice')).toBe(0);
+  await emit('snakeState', state);
+  expect(rollButton().disabled).toBe(false);
+  await act(async () => { testState.board.onDiceTap(); rollButton().click(); });
+  expect(sent('rollDice')).toBe(1);
+});
+
+it('uses the player ID over a stale seat index, and never plays an unknown roll from seat zero', async () => {
+  const state = await openOnlineBoard();
+  await emit('snakeState', state);
+  await emit('turnUpdate', { playerId: 'p2', seatIndex: 0 });
+  expect(testState.board.currentTurn).toBe(1);
+  expect(rollButton().disabled).toBe(true);
+  await emit('diceRolled', { playerId: 'gone', dice: [4] });
+  expect(testState.board.diceEvent).toBeFalsy();
+  expect(sent('snakeSyncRequest')).toBe(1);
+});
+
+it('gives each bonus throw its own response timeout and never resends a roll on resync', async () => {
+  const state = await openOnlineBoard();
+  await emit('snakeState', state);
+  await act(async () => rollButton().click());
+  await emit('diceRolled', { playerId: 'p1', dice: [6] });
+  await emit('turnChanged', { playerId: 'p1' });
+  await act(async () => vi.advanceTimersByTimeAsync(7900));
+  expect(rollButton().disabled).toBe(false);
+  await act(async () => testState.board.onDiceTap());
+  expect(sent('rollDice')).toBe(2);
+  await act(async () => vi.advanceTimersByTimeAsync(7999));
+  expect(sent('snakeSyncRequest')).toBe(0);
+  await act(async () => vi.advanceTimersByTimeAsync(1));
+  expect(sent('snakeSyncRequest')).toBe(1);
+  expect(rollButton().disabled).toBe(true);
+  await emit('snakeState', state);
+  expect(rollButton().disabled).toBe(false);
+  expect(host.querySelector('[aria-label="Turn controls"]').textContent).toContain('Your turn');
+  expect(sent('rollDice')).toBe(2);
+});
+
+it('counts online time from receipt of the turn, not the end of the throw and handoff', async () => {
+  const state = { ...await openOnlineBoard(), currentPlayerId: 'p2' };
+  await emit('snakeState', state);
+  await emit('diceRolled', { playerId: 'p2', dice: [2] });
+  await emit('turnChanged', { playerId: 'p1' });
+  await emit('snakeState', { ...state, currentPlayerId: 'p1' });
+  const elapsed = LUDO_DICE_PRESENTATION_MS + SNAKE_DICE_READ_MS + SNAKE_DICE_PASS_MS;
+  await act(async () => vi.advanceTimersByTimeAsync(elapsed));
+  const seconds = () => Number.parseInt(rollButton().querySelector('.snake-turn-seconds')?.textContent, 10);
+  expect(rollButton().disabled).toBe(false);
+  expect(seconds()).toBe(Math.ceil(15 - elapsed / 1000));
+  await act(async () => vi.advanceTimersByTimeAsync(2000));
+  await emit('turnUpdate', { playerId: 'p1' });
+  await emit('snakeState', { ...state, currentPlayerId: 'p1' });
+  expect(seconds()).toBe(Math.ceil(15 - elapsed / 1000) - 2);
+});
+
+it('keeps the owner and local seat attached to identities when presence reorders the roster', async () => {
+  const state = await openOnlineBoard();
+  await emit('snakeState', { ...state, currentPlayerId: 'p2' });
+  await emit('currentPlayers', [...state.players].reverse());
+  expect(testState.board.currentTurn).toBe(0);
+  expect(testState.board.players[1]).toMatchObject({ id: 'p1', seatIndex: 0 });
+  expect(rollButton().disabled).toBe(true);
+  await emit('turnChanged', { playerId: 'p1' });
+  expect(testState.board.currentTurn).toBe(1);
+  expect(rollButton().disabled).toBe(false);
+  await emit('currentPlayers', state.players);
+  expect(testState.board.currentTurn).toBe(0);
+  expect(rollButton().disabled).toBe(false);
+});
+
+it('keeps a pending roll locked when a duplicate turn or lobby refresh arrives', async () => {
+  const state = await openOnlineBoard();
+  await emit('snakeState', state);
+  await act(async () => rollButton().click());
+  await emit('turnUpdate', { playerId: 'p1' });
+  await emit('snakeState', state);
+  expect(rollButton().disabled).toBe(true);
+  await act(async () => testState.board.onDiceTap());
+  expect(sent('rollDice')).toBe(1);
+  await emit('diceRolled', { playerId: 'p1', dice: [6] });
+  await emit('turnChanged', { playerId: 'p1' });
+  await act(async () => vi.advanceTimersByTimeAsync(LUDO_DICE_PRESENTATION_MS + SNAKE_DICE_READ_MS + 1));
+  expect(rollButton().disabled).toBe(false);
 });

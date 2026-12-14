@@ -196,6 +196,8 @@ const resolveSeatLayout = (count) => {
   return SEAT_LAYOUTS[clamped] || SEAT_LAYOUTS[DEFAULT_CAPACITY];
 };
 
+const samePlayer = (a, b) => a != null && b != null && String(a) === String(b);
+
 const computeSeatAssignments = (players, selfId) => {
   if (!Array.isArray(players) || players.length === 0) return new Map();
   const layout = resolveSeatLayout(players.length);
@@ -205,7 +207,7 @@ const computeSeatAssignments = (players, selfId) => {
     seats.push(last + 1);
   }
   const order = [];
-  const selfIndex = selfId ? players.findIndex((p) => p.id === selfId) : -1;
+  const selfIndex = players.findIndex((p) => samePlayer(p.id, selfId));
   if (selfIndex >= 0) order.push(selfIndex);
   players.forEach((_, index) => {
     if (index !== selfIndex) order.push(index);
@@ -1109,16 +1111,6 @@ export default function SnakeAndLadder() {
     return () => clearInterval(t);
   }, [accountId]);
 
-  useEffect(() => {
-    const onDisc = () => setConnectionLost(true);
-    const onRec = () => setConnectionLost(false);
-    socket.on('disconnect', onDisc);
-    socket.io.on('reconnect', onRec);
-    return () => {
-      socket.off('disconnect', onDisc);
-      socket.io.off('reconnect', onRec);
-    };
-  }, []);
   const [pos, setPos] = useState(0);
   const [highlight, setHighlight] = useState(null); // { cell: number, type: string }
   const [trail, setTrail] = useState([]);
@@ -1192,7 +1184,8 @@ export default function SnakeAndLadder() {
   const [aiTokenShapes, setAiTokenShapes] = useState([]);
   const [playerColors, setPlayerColors] = useState([]);
   const [, setRollColor] = useState('#fff');
-  const [currentTurn, setCurrentTurn] = useState(0); // 0 = player
+  const [localTurn, setLocalTurn] = useState(0); // 0 = player
+  const [onlineTurn, setOnlineTurn] = useState(null);
   const [ranking, setRanking] = useState([]);
   const [turnOrder, setTurnOrder] = useState([]);
   const [initialRolls, setInitialRolls] = useState([]);
@@ -1213,6 +1206,11 @@ export default function SnakeAndLadder() {
   const [isMultiplayer, setIsMultiplayer] = useState(false);
   const [watchOnly, setWatchOnly] = useState(false);
   const [mpPlayers, setMpPlayers] = useState([]);
+  // The server owns online turns. Presence updates can reorder or temporarily
+  // omit seats, so a stored roster index (especially 0 at startup) is unsafe.
+  const onlineDeadline = onlineTurn?.endsAt;
+  const onlineTurnIndex = mpPlayers.findIndex(player => samePlayer(player.id, onlineTurn?.id));
+  const currentTurn = isMultiplayer ? (onlineTurnIndex >= 0 ? onlineTurnIndex : null) : localTurn;
   const normalizedAppearance = useMemo(() => normalizeAppearance(appearance), [appearance]);
   const appearanceKey = useMemo(() => buildAppearanceKey(appearance), [appearance]);
   const resolvedAppearance = useMemo(() => resolveAppearance(appearance), [appearance]);
@@ -1271,18 +1269,13 @@ export default function SnakeAndLadder() {
   );
   const updateMpPlayers = useCallback(
     (updater, capacityValue) => {
-      setMpPlayers((prev) => {
-        const base = Array.isArray(prev) ? prev : [];
-        const next = typeof updater === 'function' ? updater(base) : updater;
-        if (!Array.isArray(next)) {
-          playersRef.current = base;
-          refreshPlayersNeeded(base, capacityValue);
-          return base;
-        }
-        playersRef.current = next;
-        refreshPlayersNeeded(next, capacityValue);
-        return next;
-      });
+      // Consecutive socket events can arrive before the next React render.
+      // Resolve an immediately following turn against this exact roster.
+      const next = typeof updater === 'function' ? updater(playersRef.current) : updater;
+      if (!Array.isArray(next)) return;
+      playersRef.current = next;
+      setMpPlayers(next);
+      refreshPlayersNeeded(next, capacityValue);
     },
     [refreshPlayersNeeded]
   );
@@ -1306,7 +1299,9 @@ export default function SnakeAndLadder() {
   const [showWatchWelcome, setShowWatchWelcome] = useState(false);
 
   const diceRollerDivRef = useRef(null);
-  const rollRequestRef = useRef(false);
+  // Lock both the 3D die and the HUD synchronously. A pending request is
+  // replaced by its presentation, then cleared by the next confirmed turn.
+  const rollLockRef = useRef(null);
   const mountedRef = useRef(true);
   const scheduledRef = useRef(new Set());
   const scheduleTimeout = useCallback((callback, delay) => {
@@ -1384,8 +1379,16 @@ export default function SnakeAndLadder() {
 
   // The throw always stays with its owner. Wait for movement and the
   // authoritative next turn before giving the die to another visual seat.
-  const advanceDiceTurn = useCallback((index, visualSeat = index) => {
-    setCurrentTurn(index);
+  const advanceDiceTurn = useCallback((index, visualSeat = index, ownerId = null, announcedAt = null) => {
+    if (ownerId == null) {
+      setLocalTurn(index);
+    } else {
+      // The server starts its 15-second clock when it announces the owner.
+      // The following snapshot and legacy turnUpdate aren't fresh turns.
+      const endsAt = (announcedAt ?? Date.now()) + TURN_TIME * 1000;
+      setOnlineTurn(previous => announcedAt == null && samePlayer(previous?.id, ownerId)
+        ? previous : { id: ownerId, endsAt });
+    }
     const settled = activeDiceBoardRollRef.current;
     if (settled?.phase !== 'end' || settled.seatIndex === visualSeat) return;
     const pass = { ...settled, phase: 'pass', toSeat: visualSeat, startedAt: performance.now() };
@@ -1772,18 +1775,36 @@ export default function SnakeAndLadder() {
       }
     };
 
+    let connection = 0;
+    let disposed = false;
+    const disconnected = () => {
+      connection += 1;
+      setConnectionLost(true);
+      setOnlineTurn(null);
+      rollLockRef.current = null;
+    };
+    const requestState = () => {
+      rollLockRef.current = null;
+      setConnectionLost(true);
+      setOnlineTurn(null);
+      if (!watchOnly) socket.emit('snakeSyncRequest', { tableId, accountId: myAccountId });
+    };
     const presentation = createSnakePresentationQueue(() => {
       setMoving(false);
       setRollingIndex(null);
-      rollRequestRef.current = false;
-      socket.emit('snakeSyncRequest', { tableId, accountId: myAccountId });
+      requestState();
     });
-    const orderedEvents = new Set(['diceRolled', 'movePlayer', 'snakeOrLadder', 'playerReset', 'turnChanged', 'turnUpdate', 'gameWon', 'snakeState', 'diceCellsUpdate']);
+    const orderedEvents = new Set(['diceRolled', 'movePlayer', 'snakeOrLadder', 'playerReset', 'turnChanged', 'turnUpdate', 'snakeState', 'diceCellsUpdate']);
     const subscriptions = [];
+    const enqueue = (handler, payload) => {
+      // A snapshot received before disconnect can still be waiting behind
+      // several seconds of animation. It cannot confirm a new connection.
+      const receivedOn = connection;
+      const receivedAt = Date.now();
+      return presentation.enqueue(() => receivedOn === connection ? handler(payload, receivedAt) : undefined);
+    };
     const listen = (event, handler) => {
-      const listener = orderedEvents.has(event)
-        ? (payload) => presentation.enqueue(() => handler(payload))
-        : handler;
+      const listener = orderedEvents.has(event) ? (payload) => enqueue(handler, payload) : handler;
       subscriptions.push([event, listener]);
       socket.on(event, listener);
     };
@@ -1794,22 +1815,22 @@ export default function SnakeAndLadder() {
       const name = joinedName || `Player`;
       const photoUrl = avatar || '/assets/icons/profile.svg';
       updateMpPlayers((p) => {
-        if (p.some((pl) => pl.id === playerId)) {
+        if (p.some((pl) => samePlayer(pl.id, playerId))) {
           return p;
         }
-        return [...p, { id: playerId, name, photoUrl, position: 0 }];
+        return [...p, { id: playerId, name, photoUrl, position: 0, connected: true }];
       }, maxPlayers);
     };
     const onLeft = ({ playerId, maxPlayers }) => {
       handleCapacity(maxPlayers);
       updateMpPlayers((p) => {
-        const leaving = p.find((pl) => pl.id === playerId);
-        const arr = p.filter((pl) => pl.id !== playerId);
+        const leaving = p.find((pl) => samePlayer(pl.id, playerId));
+        const arr = p.filter((pl) => !samePlayer(pl.id, playerId));
         if (leaving && !ranking.some((r) => r.name === leaving.name)) {
           setRanking((r) => [...r, { name: leaving.name, photoUrl: leaving.photoUrl, amount: 0 }]);
         }
         if (leaving) {
-          if (playerId === myAccountId) {
+          if (samePlayer(playerId, myAccountId)) {
             setForfeitMsg(true);
           } else if (arr.length === 1 && tableCapacityRef.current === 2) {
             setLeftWinner(leaving.name);
@@ -1822,13 +1843,13 @@ export default function SnakeAndLadder() {
       }, maxPlayers);
     };
     const onMove = ({ playerId, from = 0, to }) => new Promise((resolve) => {
-      const playerIndex = playersRef.current.findIndex((p) => p.id === playerId);
+      const playerIndex = playersRef.current.findIndex((p) => samePlayer(p.id, playerId));
       if (playerIndex < 0 || !Number.isFinite(to) || to < from) return resolve();
       setMoving(true);
       setTurnMessage(`${playersRef.current[playerIndex]?.name || 'Player'} moves to ${to}`);
       const updatePosition = (position) => {
-        updateMpPlayers((players) => players.map((p) => p.id === playerId ? { ...p, position } : p));
-        if (playerId === myAccountId) setPos(position);
+        updateMpPlayers((players) => players.map((p) => samePlayer(p.id, playerId) ? { ...p, position } : p));
+        if (samePlayer(playerId, myAccountId)) setPos(position);
       };
       const ctx = {
         updatePosition, setHighlight, setTrail, muted: isGameMuted(),
@@ -1847,7 +1868,7 @@ export default function SnakeAndLadder() {
       });
     });
     const onSnakeOrLadder = ({ playerId, from, to }) => new Promise((resolve) => {
-      const playerIndex = playersRef.current.findIndex((p) => p.id === playerId);
+      const playerIndex = playersRef.current.findIndex((p) => samePlayer(p.id, playerId));
       if (playerIndex < 0) return resolve();
       const type = to > from ? 'ladder' : 'snake';
       setMoving(true);
@@ -1856,8 +1877,8 @@ export default function SnakeAndLadder() {
       const sound = type === 'ladder' ? ladderSoundRef.current : snakeSoundRef.current;
       if (sound && !isGameMuted()) { sound.currentTime = 0; sound.play().catch(() => {}); }
       const finish = () => {
-        updateMpPlayers((players) => players.map((p) => p.id === playerId ? { ...p, position: to } : p));
-        if (playerId === myAccountId) setPos(to);
+        updateMpPlayers((players) => players.map((p) => samePlayer(p.id, playerId) ? { ...p, position: to } : p));
+        if (samePlayer(playerId, myAccountId)) setPos(to);
         setHighlight({ cell: to, type });
         setMoving(false);
         resolve();
@@ -1865,65 +1886,44 @@ export default function SnakeAndLadder() {
       if (!requestSlideAnimation({ playerIndex, from, to, type, onComplete: finish })) finish();
     });
     const onReset = ({ playerId }) => {
-      if (!playersRef.current.some((player) => player.id === playerId)) return;
+      if (!playersRef.current.some((player) => samePlayer(player.id, playerId))) return;
       updateMpPlayers((players) =>
-        players.map((player) => player.id === playerId ? { ...player, position: 0 } : player)
+        players.map((player) => samePlayer(player.id, playerId) ? { ...player, position: 0 } : player)
       );
-      if (playerId === myAccountId) setPos(0);
+      if (samePlayer(playerId, myAccountId)) setPos(0);
     };
     const resolveTurnIndex = ({ playerId, seatIndex, currentTurn: currentTurnPayload }) => {
       const players = playersRef.current;
       const totalPlayers = players.length;
       if (totalPlayers <= 0) return -1;
 
-      const resolveByPlayerId = (candidate) => {
-        if (candidate == null) return -1;
-        const asString = String(candidate);
-        return players.findIndex((pl) => String(pl.id) === asString);
-      };
+      const resolveByPlayerId = id => players.findIndex(player => samePlayer(player.id, id));
 
-      const idxById = resolveByPlayerId(playerId);
-      const normalizeIndex = (candidate) => {
-        if (!Number.isInteger(candidate)) return -1;
-        if (candidate >= 0 && candidate < totalPlayers) return candidate;
-        if (candidate > 0 && candidate - 1 < totalPlayers) return candidate - 1;
-        return -1;
-      };
-
-      if (idxById >= 0) {
-        const seatNormalized = normalizeIndex(seatIndex);
-        if (seatNormalized === idxById) return idxById;
-        const currentTurnNormalized = normalizeIndex(currentTurnPayload);
-        if (currentTurnNormalized === idxById) return idxById;
+      // Prefer an explicit ID even when a delayed seat hint points elsewhere.
+      // Only legacy messages without one may use a numeric seat.
+      if (playerId != null) return resolveByPlayerId(playerId);
+      for (const candidate of [seatIndex, currentTurnPayload]) {
+        if (Number.isInteger(candidate) && candidate >= 0 && candidate < totalPlayers) return candidate;
       }
-
-      const seatIndexResolved = normalizeIndex(seatIndex);
-      if (seatIndexResolved >= 0) return seatIndexResolved;
-
-      const currentTurnResolved = normalizeIndex(currentTurnPayload);
-      if (currentTurnResolved >= 0) return currentTurnResolved;
-
-      const currentTurnById = resolveByPlayerId(currentTurnPayload);
-      if (currentTurnById >= 0) return currentTurnById;
-
-      if (idxById >= 0) return idxById;
-      const numericFromPlayerId = normalizeIndex(playerId);
-      if (numericFromPlayerId >= 0) return numericFromPlayerId;
-      return resolveByPlayerId(seatIndex);
+      return resolveByPlayerId(currentTurnPayload ?? seatIndex);
     };
 
-    const onTurn = ({ playerId, seatIndex, currentTurn: currentTurnPayload }) => {
+    const onTurn = ({ playerId, seatIndex, currentTurn: currentTurnPayload }, announcedAt) => {
       const idx = resolveTurnIndex({ playerId, seatIndex, currentTurn: currentTurnPayload });
-      if (idx < 0) return;
-      advanceDiceTurn(idx, computeSeatAssignments(playersRef.current, myAccountId).get(idx) ?? idx);
+      if (idx < 0) return requestState();
+      const owner = playersRef.current[idx];
+      // Presence refreshes and duplicate turn notices aren't roll responses.
+      if (samePlayer(rollLockRef.current?.ownerId, owner.id)) return;
+      const seat = computeSeatAssignments(playersRef.current, myAccountId).get(idx) ?? idx;
+      advanceDiceTurn(idx, seat, owner.id, announcedAt);
       setDiceCount(1);
       setMoving(false);
       setRollingIndex(null);
       setPlayerAutoRolling(false);
-      rollRequestRef.current = false;
+      rollLockRef.current = null;
       setPendingExtraRoll(false);
       setRollCooldown(0);
-      setTurnMessage(playersRef.current[idx]?.id === myAccountId ? 'Your turn' : `${playersRef.current[idx]?.name || 'Opponent'}’s turn`);
+      setTurnMessage(samePlayer(owner.id, myAccountId) ? 'Your turn' : `${owner.name || 'Opponent'}’s turn`);
     };
     const onStarted = () => {
       setSetupPhase(false);
@@ -1942,10 +1942,10 @@ export default function SnakeAndLadder() {
       }
       const serverValues = normalizeAuthoritativeDiceValues(dice ?? value, 1);
       if (!serverValues.length) return;
-      const rollerIndex = resolveTurnIndex({ playerId: playerId ?? rollerAccountId });
-      const seatIndex = Math.max(0, rollerIndex);
+      const seatIndex = resolveTurnIndex({ playerId: playerId ?? rollerAccountId });
+      if (seatIndex < 0) return requestState();
       const rollId = ++diceRollIdRef.current;
-      rollRequestRef.current = true;
+      rollLockRef.current = { presenting: rollId };
       setRollingIndex(seatIndex);
       setMoving(true);
       setTurnMessage(`${playersRef.current[seatIndex]?.name || 'Player'} rolling…`);
@@ -2050,6 +2050,8 @@ export default function SnakeAndLadder() {
         setLadders(board.ladders);
       }
       if (state.diceCells) updateLiveBonuses(state.diceCells);
+      const finished = state.status === 'finished' || state.finished;
+      if (!Array.isArray(state.players) && !finished) return;
       if (Array.isArray(state.players)) {
         const roster = state.players.map((player) => ({
           id: player.playerId ?? player.id,
@@ -2059,65 +2061,73 @@ export default function SnakeAndLadder() {
           connected: !player.disconnected
         }));
         updateMpPlayers(roster, state.maxPlayers);
-        const local = roster.find((player) => String(player.id) === String(myAccountId));
+        const local = roster.find(player => samePlayer(player.id, myAccountId));
         if (local) setPos(local.position);
-        const turnIndex = roster.findIndex(
-          (player) => String(player.id) === String(state.currentPlayerId)
-        );
-        if (turnIndex >= 0) {
-          if (state.status === 'finished' || state.finished) setCurrentTurn(turnIndex);
-          else advanceDiceTurn(turnIndex, computeSeatAssignments(roster, myAccountId).get(turnIndex) ?? turnIndex);
+        const turnIndex = roster.findIndex(player => samePlayer(player.id, state.currentPlayerId));
+        const owner = roster[turnIndex];
+        if (!finished && state.status === 'playing' && owner?.connected && (watchOnly || local?.connected)) {
+          if (samePlayer(rollLockRef.current?.ownerId, owner.id)) return;
+          advanceDiceTurn(turnIndex, computeSeatAssignments(roster, myAccountId).get(turnIndex) ?? turnIndex, owner.id);
+          setTurnMessage(samePlayer(owner.id, myAccountId) ? 'Your turn' : `${owner.name}’s turn`);
+          setConnectionLost(false);
+        } else {
+          setOnlineTurn(null);
+          if (!finished && state.status === 'playing') setConnectionLost(true);
         }
       }
-      if (state.status === 'playing' || state.status === 'finished') {
+      if (state.status === 'playing' || finished) {
         setSetupPhase(false);
         setWaitingForPlayers(false);
       }
-      if (state.status === 'finished' || state.finished) setGameOver(true);
-      setConnectionLost(false);
+      if (finished) {
+        setGameOver(true);
+        setConnectionLost(false);
+      }
       setMoving(false);
       setRollingIndex(null);
-      rollRequestRef.current = false;
+      rollLockRef.current = null;
     };
 
     const restoreSession = () => {
+      const requestedOn = connection;
       if (watchOnly) {
         socket.emit('watchRoom', { roomId: tableId });
         return;
       }
       socket.emit('register', { playerId: myAccountId }, (registered) => {
-        if (registered?.success === false) return;
+        if (disposed || requestedOn !== connection || registered?.success === false) return;
         socket.emit(
           'joinRoom',
           { roomId: tableId, playerId: myAccountId, name, avatar: photoUrl },
           (joined) => {
-            if (joined?.state) onSnakeState(joined.state);
+            if (disposed || requestedOn !== connection) return;
+            if (joined?.state) enqueue(onSnakeState, joined.state);
             socket.emit('snakeSyncRequest', { tableId, accountId: myAccountId });
           }
         );
       });
     };
 
+    listen('disconnect', disconnected);
     listen('playerJoined', onJoined);
     listen('playerLeft', onLeft);
     listen('playerDisconnected', ({ playerId, maxPlayers }) => {
       handleCapacity(maxPlayers);
-      updateMpPlayers((list) => list.map((player) => player.id === playerId ? { ...player, connected: false } : player));
-      if (playerId === myAccountId) {
-        setConnectionLost(true);
+      updateMpPlayers((list) => list.map((player) => samePlayer(player.id, playerId) ? { ...player, connected: false } : player));
+      if (samePlayer(playerId, myAccountId)) {
+        disconnected();
       } else if (tableCapacityRef.current > 2) {
-        const name = playersRef.current.find((p) => p.id === playerId)?.name || playerId;
+        const name = playersRef.current.find((p) => samePlayer(p.id, playerId))?.name || playerId;
         setDisconnectMsg(`${name} disconnected`);
         scheduleTimeout(() => setDisconnectMsg(null), 3000);
       }
     });
     listen('playerRejoined', ({ playerId, maxPlayers }) => {
       handleCapacity(maxPlayers);
-      updateMpPlayers((list) => list.map((player) => player.id === playerId ? { ...player, connected: true } : player));
-      if (playerId === myAccountId) {
-        setConnectionLost(false);
-      } else if (tableCapacityRef.current > 2) {
-        const name = playersRef.current.find((p) => p.id === playerId)?.name || playerId;
+      updateMpPlayers((list) => list.map((player) => samePlayer(player.id, playerId) ? { ...player, connected: true } : player));
+      // A presence notice does not tell us whose turn it is.
+      if (!samePlayer(playerId, myAccountId) && tableCapacityRef.current > 2) {
+        const name = playersRef.current.find((p) => samePlayer(p.id, playerId))?.name || playerId;
         setDisconnectMsg(`${name} rejoined`);
         scheduleTimeout(() => setDisconnectMsg(null), 3000);
       }
@@ -2147,7 +2157,7 @@ export default function SnakeAndLadder() {
     listen('gameStart', onStarted);
     listen('gameStarted', onStarted);
     listen('diceRolled', onRolled);
-    listen('gameWon', onWon);
+    listen('gameWon', payload => presentation.enqueue(() => onWon(payload)));
     listen('currentPlayers', onCurrentPlayers);
     listen('snakeState', onSnakeState);
     listen('connect', restoreSession);
@@ -2198,6 +2208,8 @@ export default function SnakeAndLadder() {
 
 
     return () => {
+      disposed = true;
+      rollLockRef.current = null;
       presentation.dispose();
       subscriptions.forEach(([event, listener]) => socket.off(event, listener));
       if (watchOnly) {
@@ -2261,7 +2273,7 @@ export default function SnakeAndLadder() {
     }
     setPos(p);
     setAiPositions(aiPos);
-    setCurrentTurn(turn);
+    setLocalTurn(turn);
     setDiceCount(playerDiceCounts[turn] ?? 1);
     setRanking(rank);
     setGameOver(over);
@@ -2302,7 +2314,7 @@ export default function SnakeAndLadder() {
           }
           setPos(data.pos ?? 0);
           setAiPositions(data.aiPositions ?? Array(ai).fill(0));
-          setCurrentTurn(data.currentTurn ?? 0);
+          setLocalTurn(data.currentTurn ?? 0);
           setDiceCount(playerDiceCounts[data.currentTurn ?? 0] ?? 1);
           setDiceCells(data.diceCells ?? {});
           const { snakes: storedSnakes, ladders: storedLadders } = sanitizeStoredJumps(data.snakes ?? {}, data.ladders ?? {});
@@ -2736,12 +2748,12 @@ export default function SnakeAndLadder() {
   };
 
   useEffect(() => {
-    if (waitingForPlayers || !setupPhase || aiPositions.length !== ai) return;
+    if (isMultiplayer || waitingForPlayers || !setupPhase || aiPositions.length !== ai) return;
     const total = ai + 1;
     if (total === 1) {
       setSetupPhase(false);
       setTurnMessage('Your turn');
-      setCurrentTurn(0);
+      setLocalTurn(0);
       setDiceCount(playerDiceCounts[0] ?? 1);
       return;
     }
@@ -2771,7 +2783,7 @@ export default function SnakeAndLadder() {
         scheduleTimeout(() => {
           setSetupPhase(false);
           setDiceVisible(true);
-          setCurrentTurn(first.index);
+          setLocalTurn(first.index);
           setDiceCount(playerDiceCounts[first.index] ?? 1);
         }, 2000);
         return;
@@ -2783,7 +2795,7 @@ export default function SnakeAndLadder() {
       scheduleTimeout(() => rollNext(idx + 1), 1000);
     };
     rollNext(0);
-  }, [ai, aiPositions, setupPhase]);
+  }, [ai, aiPositions, setupPhase, isMultiplayer]);
 
 
   useEffect(() => {
@@ -2796,17 +2808,19 @@ export default function SnakeAndLadder() {
 
   const waitingForLocalPass = passingDie && !isMultiplayer;
   useEffect(() => {
-    if (setupPhase || gameOver || moving || rollingIndex != null || waitingForPlayers || watchOnly || waitingForLocalPass) return;
+    if (currentTurn == null || setupPhase || gameOver || moving || rollingIndex != null || waitingForPlayers || watchOnly || waitingForLocalPass) return;
 
     const myIndex = isMultiplayer
-      ? mpPlayers.findIndex((p) => p.id === accountId)
+      ? mpPlayers.findIndex((p) => samePlayer(p.id, accountId))
       : 0;
 
+    turnEndRef.current = isMultiplayer ? onlineDeadline : Date.now() + TURN_TIME * 1000;
+    const remainingAtStart = Math.max(0, (turnEndRef.current - Date.now()) / 1000);
+    prevTimeLeftRef.current = remainingAtStart;
+    setTimeLeft(remainingAtStart);
+    if (timerRef.current) clearInterval(timerRef.current);
+
     if (currentTurn !== myIndex) {
-      turnEndRef.current = Date.now() + TURN_TIME * 1000;
-      prevTimeLeftRef.current = TURN_TIME;
-      setTimeLeft(TURN_TIME);
-      if (timerRef.current) clearInterval(timerRef.current);
       timerRef.current = setInterval(() => {
         const remaining = Math.max(
           0,
@@ -2831,11 +2845,6 @@ export default function SnakeAndLadder() {
       };
     }
 
-    const limit = TURN_TIME;
-    turnEndRef.current = Date.now() + limit * 1000;
-    prevTimeLeftRef.current = limit;
-    setTimeLeft(limit);
-    if (timerRef.current) clearInterval(timerRef.current);
     if (timerSoundRef.current) timerSoundRef.current.pause();
     timerRef.current = setInterval(() => {
       const remaining = Math.max(
@@ -2869,7 +2878,7 @@ export default function SnakeAndLadder() {
       clearInterval(timerRef.current);
       timerSoundRef.current?.pause();
     };
-  }, [currentTurn, setupPhase, gameOver, moving, rollingIndex, isMultiplayer, accountId, waitingForPlayers, watchOnly, waitingForLocalPass]);
+  }, [currentTurn, setupPhase, gameOver, moving, rollingIndex, isMultiplayer, accountId, waitingForPlayers, watchOnly, waitingForLocalPass, onlineDeadline]);
 
   // Periodically refresh the component state to avoid freezes
   useEffect(() => {
@@ -2894,7 +2903,7 @@ export default function SnakeAndLadder() {
   const players = isMultiplayer
     ? mpPlayers.map((p, i) => ({
         id: p.id,
-        name: p.id === accountId ? 'You' : getPlayerName(i),
+        name: samePlayer(p.id, accountId) ? 'You' : getPlayerName(i),
         position: p.position,
         photoUrl: p.photoUrl || '/assets/icons/profile.svg',
         type: 'normal',
@@ -2927,7 +2936,7 @@ export default function SnakeAndLadder() {
       ];
 
   const computedIndex = isMultiplayer
-    ? mpPlayers.findIndex((p) => p.id === accountId)
+    ? mpPlayers.findIndex((p) => samePlayer(p.id, accountId))
     : 0;
   const myPlayerIndex = computedIndex >= 0 ? computedIndex : null;
   const hasLocalExtraRoll = pendingExtraRoll;
@@ -2941,7 +2950,7 @@ export default function SnakeAndLadder() {
     isMyTurnForRoll &&
     !movementBlocksRoll &&
     !setupPhase &&
-    (!isMultiplayer || !connectionLost) &&
+    (!isMultiplayer || (!connectionLost && mpPlayers[myPlayerIndex]?.connected)) &&
     rollReady &&
     !gameOver &&
     (players[myPlayerIndex ?? 0]?.position ?? 0) < FINAL_TILE &&
@@ -2962,17 +2971,22 @@ export default function SnakeAndLadder() {
 
 
   const handleRollButtonClick = useCallback(() => {
-    if (!canRoll || rollRequestRef.current) return;
+    if (!canRoll || rollLockRef.current) return;
     playGameHaptic('press');
     if (isMultiplayer) {
-      rollRequestRef.current = true;
+      // A six may give us another throw before this request's timeout.
+      // Only its own pending request may start recovery.
+      const request = { ownerId: accountId };
+      rollLockRef.current = request;
       setRollingIndex(myPlayerIndex);
       setTurnMessage('Waiting for the die…');
       if (timerRef.current) clearInterval(timerRef.current);
       activeDiceBoardRollRef.current = null;
       socket.emit('rollDice');
       scheduleTimeout(() => {
-        if (rollRequestRef.current && !activeDiceBoardRollRef.current?.id) {
+        if (rollLockRef.current === request) {
+          rollLockRef.current = null;
+          setOnlineTurn(null);
           setTurnMessage('Reconnecting…');
           setConnectionLost(true);
           socket.emit('snakeSyncRequest', { tableId, accountId });
@@ -3363,7 +3377,7 @@ export default function SnakeAndLadder() {
       <div className="pointer-events-auto">
         {(() => {
           const myIdx = isMultiplayer
-            ? mpPlayers.findIndex((p) => p.id === accountId)
+            ? mpPlayers.findIndex((p) => samePlayer(p.id, accountId))
             : 0;
           return (
             <GiftPopup
@@ -3504,7 +3518,7 @@ export default function SnakeAndLadder() {
           canRoll={canRoll}
           rolling={rollingIndex != null || playerAutoRolling}
           moving={moving || passingDie}
-          waiting={waitingForPlayers}
+          waiting={waitingForPlayers || currentTurn == null}
           setup={setupPhase}
           offline={isMultiplayer && connectionLost}
           finished={(players[myPlayerIndex ?? 0]?.position ?? 0) >= FINAL_TILE}
