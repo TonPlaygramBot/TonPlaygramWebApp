@@ -95,6 +95,7 @@ export function RoyaleMapBreak({map,ally,signal,y,resume}:{
      {map.supply&&<span style={{color:'#ffdc96'}}>◆ Supply</span>}
     </div>
     {ally&&signal&&<RoyaleDuo ally={ally} signal={signal} player={{x,z,y}}/>}
+    <small>Double-tap the scenery to level the camera.</small>
     <button type="button" className="tsc-map-resume" onClick={resume}>Resume</button>
    </div>
   </div>

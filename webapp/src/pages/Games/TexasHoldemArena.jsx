@@ -3377,6 +3377,7 @@ function TexasHoldemArena({ search, onSceneError }) {
     const initialAppearance = enforceShapeForPlayers(initialAppearanceRaw, effectivePlayerCount);
     let disposed = false;
     const venue = installTonPlayGramArena(scene, renderer, {
+      focusObject: () => threeRef.current?.turnIndicator,
       readout: show => pokerReadout(show, gameStateRef.current),
       game: 'Texas Hold’em', radius: ARENA_WALL_INNER_RADIUS, floorY: 0,
       unitsPerMetre: TEXAS_DOMINO_CHARACTER_PROPORTION_SCALE,

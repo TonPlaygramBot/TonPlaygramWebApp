@@ -185,3 +185,34 @@ a tap on release. The focused checks run with these commands.
 node --test --test-isolation=none test/arenaFramePacer.node.mjs test/ludoBoardGestures.node.mjs
 npm run test:navigation --prefix webapp -- games/shared/tonPlayGramArena games/shared/arena boardPointer fourInRowPointer
 ```
+
+## Audience attention during play
+
+The optional `focusObject` callback supplies the public object currently visible
+on the playing surface. The arena samples its world transform at most once per
+24 Hz crowd tick, in the same coordinates as the audience. Each head turns
+according to the seat, eye height and one of three easing times. The original
+instanced mesh, portrait atlas, applause animation and joint upload are reused.
+Hidden and detached objects release the audience's attention. Reduced motion
+leaves the spectator poses stationary and skips the callback.
+
+| Game | What the spectators follow |
+| --- | --- |
+| Air Hockey | Puck |
+| Pool Royale and Snooker Royal | Cue ball |
+| Texas Hold’em | Active seat marker |
+| Murlan Royale and Domino Royal | Played card or domino during placement |
+| Chess Battle Royal and Checkers Battle Royal | Last chess piece or checker in motion |
+| Four in Row Royal | Falling chip |
+| Ludo Battle Royal | Moving token or die |
+| Snake & Ladder | Sliding token or first die |
+
+Checkers now shares the fractional frame scheduler. The landing particles
+use their starting point and the elapsed fraction of their lifetime, so the
+same move on a slow display travels the same distance as on a fast one.
+
+For a local WebGL inspection the shared venue was rendered from a fixed
+960 × 648 spectator camera with a separate focus marker at cue-ball height.
+Both revisions drew 30 of 240 fans in the near view, with six calls for
+the venue. This comparison covers the isolated arena. It does not measure
+full-game performance on a phone.

@@ -12,7 +12,7 @@ import {todiVenues,kingsTrim} from './todiVenues.mjs';
 import {drawTodiSign} from './todiSigns';
 import {CoffeeCounterLayer} from './CoffeeCounterLayer';
 import {coffeeCounters,counterTrim,type Counter} from './coffeeCounters.mjs';
-import {shopOpen,weekMinute,shutterTravel} from './retailClock';
+import {shopOpen,weekMinute,shutterTravel,signPower} from './retailClock';
 import {ShopWindowLayer} from './ShopWindowLayer';
 import {shopTrim,windowPlan, type WindowPlan} from './shopWindows.mjs';
 import {reviewedMyslymModels} from './reviewedMyslymFronts.mjs';
@@ -355,11 +355,14 @@ export class StreetLifeLayer {
   this.signMaterial.userData.environmentLight='business';
   this.signMaterial.userData.nightIntensity=1.4;
   this.signMaterial.onBeforeCompile=shader=>{
-   shader.vertexShader='attribute vec4 instanceAtlas;\n'+shader.vertexShader;
-   shader.vertexShader=shader.vertexShader.replace('#include <uv_vertex>','#include <uv_vertex>\n#ifdef USE_MAP\nvMapUv=vMapUv*instanceAtlas.zw+instanceAtlas.xy;\n#endif\n#ifdef USE_EMISSIVEMAP\nvEmissiveMapUv=vEmissiveMapUv*instanceAtlas.zw+instanceAtlas.xy;\n#endif');
+   shader.vertexShader='attribute vec4 instanceAtlas; attribute float instanceShopPower; varying float vShopPower;\n'+shader.vertexShader;
+   shader.vertexShader=shader.vertexShader.replace('#include <uv_vertex>','#include <uv_vertex>\nvShopPower=instanceShopPower;\n#ifdef USE_MAP\nvMapUv=vMapUv*instanceAtlas.zw+instanceAtlas.xy;\n#endif\n#ifdef USE_EMISSIVEMAP\nvEmissiveMapUv=vEmissiveMapUv*instanceAtlas.zw+instanceAtlas.xy;\n#endif');
+   shader.fragmentShader='varying float vShopPower;\n'+shader.fragmentShader.replace(
+    '#include <emissivemap_fragment>','#include <emissivemap_fragment>\ntotalEmissiveRadiance*=vShopPower;');
   };
-  this.signMaterial.customProgramCacheKey=()=> 'tirana-street-atlas-v1';
+  this.signMaterial.customProgramCacheKey=()=> 'tirana-street-atlas-v2';
   const geometry=new T.PlaneGeometry(1,1);geometry.setAttribute('instanceAtlas',new T.InstancedBufferAttribute(new Float32Array(384*4),4).setUsage(T.DynamicDrawUsage));
+  geometry.setAttribute('instanceShopPower',new T.InstancedBufferAttribute(new Float32Array(384),1).setUsage(T.DynamicDrawUsage));
   this.labels=new T.InstancedMesh(geometry,this.signMaterial,384);this.labels.count=0;this.labels.frustumCulled=false;this.labels.instanceMatrix.setUsage(T.DynamicDrawUsage);this.group.add(this.labels);
   this.near=nearbyIndex(models);if(arterial.length)this.nearArterial=nearbyIndex(arterial);
   this.group.userData={coffeeCounters:counters?.size??0,foodWindows,arterialFrontages:arterial.length,reviewedFrontages:reviewedFronts.length,storefronts:stores.length,stops:data.stops.length,fuel:data.fuel.length,authoredEntrances,regionalMarketCount,facadeBillboards:models.filter(m=>m.type==='facade-billboard').map(m=>FACADE_BILLBOARD_PROVENANCE.find(p=>p.id===m.id)),accuracy:'OSM locations and names; original approximate exteriors. Advertising locations authored.'};
@@ -447,6 +450,7 @@ export class StreetLifeLayer {
   if(this.surface)this.surface.count=0;
   if(this.awning)this.awning.count=0;
   this.cloth?.begin();
+  const power=this.labels.geometry.getAttribute('instanceShopPower') as T.InstancedBufferAttribute;
   const uv=this.labels.geometry.getAttribute('instanceAtlas') as T.InstancedBufferAttribute;
   if(this.west)this.west.visible=false;
   for(const model of selected){
@@ -454,6 +458,7 @@ export class StreetLifeLayer {
    const height=groundHeight(model.x,model.z)+.12;
    this.parent.position.set(model.x,height,model.z);this.parent.rotation.set(0,model.yaw,0);this.parent.updateMatrix();
    const open=model.display?shopOpen(model.id,this.retailMinute):undefined;
+   const travel=shutterTravel(model.id,this.retailMinute,open,this.minuteFraction);
    if(model.counter&&open!==false)this.counters?.add(model.counter,this.parent.matrix,distance,battery);
    if(model.display && (!model.kit || loadedKits?.has(model.kit.name))){
     // Blender inserts follow NeighbourhoodLayer's ground transform and scale.
@@ -463,8 +468,7 @@ export class StreetLifeLayer {
      this.parent.updateMatrix();
     }
     if(model.projecting)this.projecting?.add(model.projecting,this.parent.matrix,distance,battery,open);
-    this.windows?.add(model.display,this.parent.matrix,distance,battery,open,
-     shutterTravel(model.id,this.retailMinute,open,this.minuteFraction));
+    this.windows?.add(model.display,this.parent.matrix,distance,battery,open,travel);
     this.lettering?.add(model.id,model.display,this.parent.matrix,distance,battery,open);
     if(model.kit){
      this.parent.position.y=height;
@@ -516,6 +520,7 @@ export class StreetLifeLayer {
     else this.dummy.scale.fromArray(s.s);
     this.dummy.rotation.set(0,s.yaw,tile?.turned?Math.PI/2:0);this.dummy.updateMatrix();
     this.labels.setMatrixAt(n,this.dummy.matrix.premultiply(this.parent.matrix));
+    power.setX(n,s.poster?1:signPower(open,travel));
     if(tile)uv.setXYZW(n,...tile.uv);
     else {
      const u=this.posters.u/this.columns,v=this.posters.v/this.rows;
@@ -554,7 +559,7 @@ export class StreetLifeLayer {
   if(this.awning)uploadRetailBatch(this.awning);
   if(this.surface)uploadRetailBatch(this.surface,this.surface.geometry.getAttribute('instanceSurface') as T.InstancedBufferAttribute);
   this.meshes.forEach(m=>uploadRetailBatch(m));
-  uploadRetailBatch(this.labels,uv);
+  uploadRetailBatch(this.labels,uv,power);
  }
  retire(){this.dead=true;}
  dispose(){if(this.disposed)return;this.disposed=true;this.dead=true;this.brandRequests.clear();this.requestedBrands.clear();this.group.removeFromParent();this.windows?.dispose();this.lettering?.dispose();this.counters?.dispose();this.tradeSigns?.dispose();this.outdoorCafes?.dispose();this.shopPaving?.dispose();

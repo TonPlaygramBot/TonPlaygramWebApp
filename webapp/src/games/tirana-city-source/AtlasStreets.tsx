@@ -4,17 +4,19 @@ import {atlasResults,placeIndex,selectedPath,streetLabels,streetPoint} from './s
 import './atlasStreets.css';
 
 type Point={x:number;z:number};
+const distanceText=(d:number)=>d<1000?Math.round(d)+' m':(d/1000).toFixed(1)+' km';
 type View=Point & {w:number;h:number};
 type SearchProps={
  list:AtlasPlace[];
  index:StreetIndex|null;
+ group?:string;
  anchor:Point;
  select:(place:AtlasPlace)=>void;
 };
 
 // Keep results beside the input on phones. The list below the map stays
 // available for browsing, editing favourites and switching activities.
-export function AtlasSearch({list,index,anchor,select}:SearchProps){
+export function AtlasSearch({list,index,anchor,select,group}:SearchProps){
  const [query,setQuery]=useState(''),[limit,setLimit]=useState(12);
  const field=useRef<HTMLInputElement>(null);
  const rows=useMemo(()=>placeIndex(list),[list]);
@@ -26,7 +28,7 @@ export function AtlasSearch({list,index,anchor,select}:SearchProps){
  };
  return <div className="ts-map-search">
   <input ref={field} type="search" value={query} maxLength={80} autoComplete="off" enterKeyHint="search"
-   placeholder={index?'Search streets, places or ATMs':'Search favourites'} aria-label="Search Tirana places"
+   placeholder={group?'Search '+group.toLowerCase()+' by name or street':index?'Search streets, places or ATMs':'Search favourites'} aria-label="Search Tirana places"
    onChange={e=>{setQuery(e.target.value);setLimit(12);}}
    onKeyDown={e=>{
     if(e.key==='Enter'&&!e.nativeEvent.isComposing&&active){
@@ -37,7 +39,9 @@ export function AtlasSearch({list,index,anchor,select}:SearchProps){
    }}/>
   {active&&<div className="tr-street-results" aria-label="Search results" role="region">
    {matches.slice(0,limit).map((p,i)=><button type="button" key={p.id||i} onClick={()=>choose(p)}>
-     <span>{p.name}</span>{p.id?.startsWith('street:')&&<small>Street</small>}
+     <span>{p.name}{p.retail&&<small className="tr-shop-address">{p.group}{p.street&&' · '+p.street}</small>}</span>
+     {p.id?.startsWith('street:')&&<small>Street</small>}
+     {p.retail&&<small>{distanceText(Math.hypot(p.x-anchor.x,p.z-anchor.z))}</small>}
    </button>)}
    {matches.length>limit&&<button type="button" onClick={()=>setLimit(n=>n+12)}>More results</button>}
    {!matches.length&&<p role="status">No matches. Try a shorter name.</p>}
@@ -69,7 +73,7 @@ export const AtlasStreets=memo(function AtlasStreets({index,roads,view,width,sel
 });
 
 export function mapPick(p:Point,scale:number,pins:AtlasPlace[],places:AtlasPlace[],street?:Street,label?:Street){
- const pin=pins.find(q=>Math.hypot(q.x-p.x,q.z-p.z)<10*scale);
+ const pin=pins.find(q=>Math.hypot(q.x-p.x,q.z-p.z)<(q.retail?12:10)*scale);
  if(pin)return pin;
  if(label)return streetPoint(label,p);
  if(street){

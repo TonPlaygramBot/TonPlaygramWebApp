@@ -1,10 +1,10 @@
 type Point={x:number;z:number};
-export type AtlasPlace=Point & {name:string;id?:string;available?:boolean};
+export type AtlasPlace=Point & {name:string;id?:string;available?:boolean;retail?:string;keywords?:string;street?:string;group?:string};
 export type Road={a:readonly number[];b:readonly number[];w:number;walk:boolean;name:string};
 export type AtlasWorld={roads:readonly Road[];bounds:readonly number[]};
 export type Street={name:string;key:string;segments:Road[]};
 export type StreetIndex={names:Map<string,Street>;keys:Map<string,Street>};
-type PlaceRow<P>={point:P;text:string};
+type PlaceRow<P>={point:P;text:string;details?:string};
 export function searchText(name:string):string;
 export function streetIndex(world:AtlasWorld):StreetIndex;
 export function selectedStreet(index:StreetIndex,p?:AtlasPlace|null):Street|undefined;

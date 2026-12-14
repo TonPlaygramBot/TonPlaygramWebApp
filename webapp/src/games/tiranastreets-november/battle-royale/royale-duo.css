@@ -1,5 +1,6 @@
-.tsc.tsc-royale > .tsc-header:has(>button + button){
- grid-template-columns:minmax(0,1fr) auto auto;
+.tsc.tsc-royale > .tsc-header > .tsc-royale-camera{
+ flex-direction:column;gap:2px;padding:4px 7px;font-size:9px;line-height:1.1;
+ font-weight:700;letter-spacing:.05em;color:#c6f5e3;min-width:48px;
 }
 .tsc-royale .tsc-duo-link{
  display:grid;align-items:center;gap:4px;box-sizing:border-box;pointer-events:none;

@@ -4,12 +4,12 @@
 
 A follow-up to the [Nëntëkatëshet review](tirana-nine-storey-shopfronts.md).
 The shared Tirana 27 and Racing renderer now uses local colours, lettering,
-trim and selected cloth finishes for 43 existing bays. The game keeps the
+trim and selected cloth finishes for 61 existing bays. The game keeps the
 original tenant, road, facade orientation, door, collision and opening hours.
 The shopfronts and text are drawn procedurally. No photos, new image
 requests, imported logos or new map points are involved.
 
-The 35 street-level photographs linked below are by **IrdiIs** on
+The first 35 street-level photographs linked below are by **IrdiIs** on
 [Panoramax](https://panoramax.xyz/), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/),
 8 February to 25 March 2026. Google Street View required a CAPTCHA and
 could not be used as evidence. The photos are visual references. We estimated
@@ -32,7 +32,7 @@ Across the in-bounds arterial and district inventory, 423 named boards on
 144 named streets use the physical board aspect ratio to correct stretched
 type. The 633 standard frames gain small recessed edge and door details in
 the existing close range batch. The other 60 have custom western trims.
-These figures describe procedural coverage, not individual photo matches.
+The figures measure the coverage of procedural details.
 The two sets of improvements overlap. Camera distance and track exclusions
 still determine what is visible. No roads, pavements or parcels were moved.
 
@@ -100,3 +100,68 @@ Shop | Street or area | Host | Panoramax | Visible details and limits
 [Pizza Hut](https://www.openstreetmap.org/node/11667270313) | Rruga Milan Shuflaj | 561653692 | [2026-02-13](https://panoramax.xyz/#pic=fe62cf3f-43fc-4e22-95dc-593402f4cdbb) | Corner shop with white Pizza Hut script on charcoal and a broad red band over the glazing. The start of the name is partly obscured by a tree.
 [Tirana Cycles](https://www.openstreetmap.org/node/11194357648) | Rruga Mine Peza | 576872659 | [2026-02-13](https://panoramax.xyz/#pic=17758234-8859-4af8-a470-9a1113250e39) | TIRANA CYCLE in tall pale capitals across a dark reflective panel, with a green mark on the left above a roller shutter. The last letter is unclear.
 [dilvin](https://www.openstreetmap.org/node/11194375456) | Rruga Mine Peza | 576872659 | [2026-02-13](https://panoramax.xyz/#pic=df044fe7-69f1-4b23-af9f-96bf6f605a18) | Clearly legible lowercase white dilvin sign on a black ribbed panel above a broad glazed fashion display.
+
+## Additional street surveys
+
+The next 18 bays use visual cues from 16 street photographs by **IrdiIs** on
+[Panoramax](https://panoramax.xyz/) under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+The dates below are capture dates. Colours are estimates under the light in each photograph.
+For Mulliri and Past'el, small projecting or vertical signs inform the palette of
+the existing horizontal fascia. The observations do not establish the dimensions
+of the whole building. Digitalb keeps its current opening and clearances.
+Unlabelled streets remain blank in the business directory.
+
+| Street in game | Shop | Map record | Street photograph | Reference cues |
+| --- | --- | --- | --- | --- |
+| Rruga Don Bosko | Someg | [4603925344](https://www.openstreetmap.org/node/4603925344) | [2026-02-22](https://panoramax.xyz/#pic=18d10906-8f4e-4570-8a75-02833070e944) | White SOMEG and smaller bakery lettering on a charcoal corner fascia above warmly lit windows, with a pharmacy cross farther down Don Bosko. |
+| Rruga Don Bosko | Golden Day | [4602213930](https://www.openstreetmap.org/node/4602213930) | [2026-02-22](https://panoramax.xyz/#pic=1c2066ff-806c-4a03-82d3-c5e866c0f65b) | Golden Day in illuminated gold letters on a near-black sign with a short lit underline, opposite the yellow supermarket below Vizion Plus. |
+| Rruga Don Bosko | Fish Time | [5527361816](https://www.openstreetmap.org/node/5527361816) | [2026-02-22](https://panoramax.xyz/#pic=63e7cc73-73fc-47fb-8098-405bd6189300) | Cyan-white italic FISH TIME lettering above a violet strip on a dark fascia beside the red Porkito sign. |
+| — | Porkito | [13938507205](https://www.openstreetmap.org/node/13938507205) | [2026-02-22](https://panoramax.xyz/#pic=52bc3f6a-c26b-46b6-8870-7711a9b53711) | Rounded glowing red Porkito lettering on a pale fascia immediately beside the violet strip of Fish Time. |
+| — | Trinity | [6905101625](https://www.openstreetmap.org/node/6905101625) | [2026-02-13](https://panoramax.xyz/#pic=12932179-238f-4c0c-b3c6-470e5ea2345f) | Silver italic Trinity lettering with a red flower on black above a yellow doorway, beside an ivy-covered wall and menu. |
+| Rruga e Barrikadave | Intermedica | [7783418506](https://www.openstreetmap.org/node/7783418506) | [2026-02-18](https://panoramax.xyz/#pic=1c2e4807-ebc6-44cf-8a7e-4a99998a4bb2) | Raised pale turquoise INTERMEDICA letters repeated across two sides of blue-green glazing below silver louvres, with a circular cross emblem. |
+| Rruga e Barrikadave | The corner | [7791420184](https://www.openstreetmap.org/node/7791420184) | [2026-02-17](https://panoramax.xyz/#pic=a4f90e45-0426-4a01-b051-be377dcd6cab) | Light Corner letters under a faded wine-coloured scalloped awning beside a vertical tobacco sign at the crossing. Cream exchange and blue awnings follow. |
+| Rruga Xhanfize Keko | Neptun | [4928682124](https://www.openstreetmap.org/node/4928682124) | [2026-03-05](https://panoramax.xyz/#pic=7d11d49c-a82f-4674-aa3e-862e20990f6f) | Bold white NEPTUN with a red underline on a deep blue panel beside horizontal silver slats below blue glazing. |
+| Rruga Kujtim Laro | Vodafone | [6806537476](https://www.openstreetmap.org/node/6806537476) | [2026-02-13](https://panoramax.xyz/#pic=37cd92b3-c085-4727-b6e2-4dd09e29d4a9) | White lowercase vodafone on a red fascia and a lighter red fabric awning between a produce stall and Phone.al. |
+| Rruga Xhanfize Keko | Rossmann & Lala | [6812457394](https://www.openstreetmap.org/node/6812457394) | [2026-03-05](https://panoramax.xyz/#pic=7655310f-4a62-4e32-a5de-3abcfc312d25) | Red ROSSMANN & LALA capitals on a pale fascia with red entry framing beneath a separate purple upper-storey banner. |
+| Rruga e Elbasanit | Sibuej | [5243428553](https://www.openstreetmap.org/node/5243428553) | [2026-03-04](https://panoramax.xyz/#pic=c82469cf-35d4-4955-8916-7ae750929f6c) | Raised white SIBUEJ and smaller fast-food lettering on a black rectangular panel above a narrow red trim, below a large upper-storey advert. |
+| Rruga e Elbasanit | Digitalb | [5419136500](https://www.openstreetmap.org/node/5419136500) | [2026-02-16](https://panoramax.xyz/#pic=e7427969-0fd8-4ab6-854a-496d2655a1d0) | White Digitalb lettering and emblem on a red fascia between a pink shop and a closed grey tobacco shutter. |
+| Rruga e Elbasanit | Exchange | [5419136498](https://www.openstreetmap.org/node/5419136498) | [2026-02-16](https://panoramax.xyz/#pic=e7427969-0fd8-4ab6-854a-496d2655a1d0) | Gold EXCHANGE on a dark grey fascia immediately beside the tobacco shutter and opposite the red brick building. The one-way sign partially covers the first letter. |
+| Rruga e Elbasanit | Daja | [5419157098](https://www.openstreetmap.org/node/5419157098) | [2026-03-04](https://panoramax.xyz/#pic=faab1c8d-8db3-4750-b764-39e232166a72) | White DAJA and green FARMACI in relief on charcoal beside a lit pharmacy cross. A parking sign partially overlaps the lettering. |
+| Rruga e Elbasanit | Deutsch Color | [5323958538](https://www.openstreetmap.org/node/5323958538) | [2026-03-04](https://panoramax.xyz/#pic=2e360a02-0338-4e08-884d-756992257716) | Black DEUTSCH and yellow COLOR on a black inset across a bright yellow fascia at the end of the block. A pharmacy cross projects at the left edge. |
+| Rruga e Elbasanit | Mulliri | [9164480826](https://www.openstreetmap.org/node/9164480826) | [2026-03-04](https://panoramax.xyz/#pic=2e360a02-0338-4e08-884d-756992257716) | A round projecting Mulliri Vjeter sign in brown on cream to the right of the trees, adjacent to horizontal timber slats with diamond details. Large fascia not visible. |
+| Rruga e Kavajës | Past'el | [12497087163](https://www.openstreetmap.org/node/12497087163) | [2026-02-13](https://panoramax.xyz/#pic=390e670f-05a6-4af6-9e20-56a84c551e1c) | Vertical white Past lettering and round black-and-white Past’el emblems on a dark pier under the green Garden Shopping sign. Lower letters partly hidden by parked vehicles. |
+| Rruga Reshit Petrela | Argjendari | [7788408029](https://www.openstreetmap.org/node/7788408029) | [2026-02-15](https://panoramax.xyz/#pic=fe400522-9d7d-4456-9a27-8eed3de1df1e) | Yellow ARGJENDARI on the dark fascia and curved Argjendari lettering on the glass beside a bright blue pharmacy cross. |
+
+## Finding the shops in the games
+
+Open the full city map in Tirana 27 or Racing. Search for a name, type or
+street, for example `One Dibres` or `farmaci Elbasanit`. Under Places, select
+a category to see its markers. Tap the category again to return to the
+unfiltered search. Distance is measured in a straight line. Routes depend
+on the game presenting the map. Saved places keep their user-entered
+name and coordinates when the directory is reloaded.
+
+The current directory has 3,001 named locations. Of those, 2,097 carry a
+street name, covering 398 distinct street labels. The other 904 can still
+be found by name or type. These counts reflect the game data. Only the
+61 shopfront finishes listed here have this specific photo review.
+
+| Category | Locations |
+| --- | ---: |
+| Cafés | 575 |
+| Food | 679 |
+| Markets | 508 |
+| Health | 279 |
+| Shopping | 589 |
+| Services | 371 |
+
+The directory uses the same reviewed sites and building anchors as the
+renderer. It suppresses duplicate tenants and separately mapped financial
+services. The atlas keeps the bank and ATM layer. Each category shows up to
+18 spaced markers plus the selection. Locations hidden by this spacing
+remain searchable. Panning changes the local list without moving the shops.
+
+Where a shop has a display and recorded hours, the sign backlight follows
+its simulated shutter. Unknown hours and posters retain their normal light.
+Only the emissive term varies. The signs use one extra float per instance
+in their existing batch. The game clock and its schedules are for gameplay.

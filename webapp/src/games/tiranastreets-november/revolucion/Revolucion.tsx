@@ -839,7 +839,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
           <p>While walking, face the passing Lancia and tap Ngjyros (F) three times for a four-second sprint boost. Hold Rezisto (H) during an arrest. Find the builder’s glove to clear the three mist pockets. A blue or violet cue marks a moving capsule. With the glove, tap Kap kapsulën as it arrives or Merr kapsulën inside its ring. Turn the camera and tap Lësho kapsulën for a sprint bonus. F also works.</p></>}
           {kitHelp}
           <GearBar equipped={view.equipped} armor={view.armor} detailed />
-          <p>V cycles cameras. Drag or use I J K L to look around. Pinch or use + / − to zoom. Spectator moves the camera independently.</p>
+          <p>V cycles cameras. Drag or use I J K L to look around. Pinch or use + / − to zoom. Double-tap the scenery to restore camera tilt and zoom. Spectator moves the camera independently.</p>
           <button className="rv-primary" onClick={start}><Play size={18} /> Resume</button>
         </>}
         {phase==='result' && board && <button type="button" className="rv-primary" lang="sq"

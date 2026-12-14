@@ -16,6 +16,8 @@ import {touchAction} from '../touchActions';
 import {WORLD} from '../shared/world.mjs';
 import {ROYALE_ORBIT} from './royaleInsertion.mjs';
 import {MovementStick} from '../MovementStick';
+import {StreetLook} from '../CameraSurface';
+import {Camera} from 'lucide-react';
 import {captureCityPointer} from '../captureCityPointer';
 import '../street-career/street-career.css';
 import './royale-city.css';
@@ -77,7 +79,7 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
  },[queuedKit,view?.ready,started,error,matchMode]);
  const pick=(index:number,id:string)=>setLoadout(current=>canPickRoyaleItem(current,index,id)
    ?current.map((item,slot)=>slot===index?id:item):current);
- const press=(a:'gas'|'brake'|'reverse'|'fire'|'chute-left'|'chute-right'|'look')=>({
+ const press=(a:'gas'|'brake'|'reverse'|'fire'|'chute-left'|'chute-right')=>({
   onPointerDown:(e:React.PointerEvent<HTMLElement>)=>{
    if(e.pointerType==='mouse'&&e.button!==0)return;
    const input=runtime.current?.input;
@@ -126,6 +128,7 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
  const map=view?.royaleZone&&player?{zone:view.royaleZone,player,roads:WORLD.roads,brief:view.royaleZoneBrief,
   supply:view.royaleSupply,ally:view.royale?.ally,relay:view.royale?.relay}:undefined;
  const onFoot=!!(view?.royale&&player&&!car);
+ const camera=car?view?.settings.drivingView:view?.settings.walkingView;
  const action=(id:string)=>view?.actions.find(a=>a.id===id&&a.visible);
  const primary=action(player?.weapon?'fire':'punch'), reload=action('reload');
  const jump=action('jump'),crouch=action('crouch');
@@ -134,6 +137,11 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
   aria-label="Tirana 27 · Battle Royale VS AI">
   <div ref={root} className="tsc-world"/>
   <header className="tsc-header"><strong>TIRANA 27 <small>{`BATTLE ROYALE · ${matchMode.toUpperCase()} VS AI${view?.royaleWeather?` · ${view.royaleWeather.toUpperCase()}`:''}`}</small></strong>
+   {activeMatch&&camera&&!view?.royaleGlide&&<button type="button" className="tsc-royale-camera"
+    aria-label={`Change ${car?'driving':'walking'} camera view · ${camera}`} aria-keyshortcuts="N"
+    onClick={()=>runtime.current?.action('camera')}>
+    <Camera size={16} aria-hidden="true"/>{camera==='shoulder'?'3P':camera==='eyes'?'1P':camera.toUpperCase()}
+   </button>}
    {activeMatch&&map&&<button type="button" aria-label="Pause and open map" onClick={()=>runtime.current?.pause()}>Map</button>}
    <button type="button" onClick={onExit}>Leave match</button></header>
   {!view?.ready&&!error&&!graphicsError&&<div className="tsc-loading" role="status">{message}…</div>}
@@ -226,11 +234,12 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
    </div>
   </section>}
   {started&&view?.ready&&!view.paused&&!gameOver&&!graphicsError&&<>
-   <div className="tsc-look" aria-label="Drag to look" {...press('look')} onContextMenu={e=>e.preventDefault()}/>
+   {runtime.current&&<StreetLook input={runtime.current.input}
+    mode={view.royaleGlide?'glide':car?'drive-'+camera:camera??'walk'} reset={()=>runtime.current?.levelCamera()}/>}
    {view.royaleGlide?<div className="tsc-chute-hands" aria-label="Parachute steering">
     <button type="button" aria-label="Hold left parachute control" {...press('chute-left')}>LEFT</button>
     <button type="button" aria-label="Hold right parachute control" {...press('chute-right')}>RIGHT</button>
-   </div>:<MovementStick className="tsc-stick" label="Move or steer" disabled={false} deadzone={view.settings.joystickDeadzone}
+   </div>:<MovementStick fastInput className="tsc-stick" label="Move or steer" disabled={false} deadzone={view.settings.joystickDeadzone}
     claim={(id,x,y)=>runtime.current?.input.pointerDown(id,'move',x,y)??false}
     release={id=>runtime.current?.input.pointerUp(id)}
     move={(x,y)=>{if(runtime.current){runtime.current.input.touch.x=x;runtime.current.input.touch.y=y;}}}>

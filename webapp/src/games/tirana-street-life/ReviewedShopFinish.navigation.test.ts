@@ -108,7 +108,9 @@ it('emits each observed sign once across street, kit, district and regional mark
    }
   }
   expect(observedShops.filter(r=>!found.has(r.id)).map(r=>r.name)).toEqual([]);
-  expect(found.size).toBe(43);
+  expect(observedShops.slice(0,43).every(s=>found.has(s.id))).toBe(true);
+  expect(observedShops.slice(43)).toHaveLength(18);
+  expect(found.size).toBe(61);
  }finally{
   for(const layer of layers)layer.dispose();
   images.mockRestore();canvas.mockRestore();vi.unstubAllGlobals();

@@ -255,3 +255,47 @@ test('each palm ends in four separate tapered fingertips mirrored across both fo
     }
   } finally { crowd.dispose(); }
 });
+
+test('fans follow play with bounded, staggered head turns without moving their seats or hands',()=>{
+  const row=Array.from({length:6},()=>({x:0,y:.72,z:-6,yaw:0}));
+  const fans=createArenaSpectators(THREE,row);
+  const idle=createArenaSpectators(THREE,row);
+  const target=new THREE.Vector3(2,.8,0);
+  const sample=vi.fn(()=>target);
+  const [mesh]=fans.group.children;
+  const pose=mesh.geometry.attributes.gesture;
+  const stable=idle.group.children[0].geometry.attributes.gesture;
+  const placements=mesh.instanceMatrix.array.slice();
+  function tick(frame,reduced=false){
+    fans.update(frame/24,0,reduced,null,null,sample);
+    idle.update(frame/24,0,reduced);
+  }
+  try{
+    tick(1);
+    const first=pose.getY(0);
+    expect(first).toBeLessThan(.2);
+    for(let i=2;i<=24;i++)tick(i);
+    expect(sample).toHaveBeenCalledTimes(24);
+    tick(24);
+    expect(sample).toHaveBeenCalledTimes(24);
+    for(let i=0;i<row.length;i++){
+      expect(pose.getY(i)).toBeGreaterThan(.25);
+      const start=i*16;
+      // Keep portrait, applause and the original instance transform.
+      expect(pose.data.array.slice(start+3,start+16)).toEqual(stable.data.array.slice(start+3,start+16));
+    }
+    const pitch=()=>Math.asin(pose.getX(0))+Math.asin(pose.getZ(0));
+    const low=pitch();
+    target.set(-2,2.6,0);
+    tick(25);
+    expect(pose.getY(0)).toBeGreaterThan(0);
+    expect(pose.getY(0)).toBeLessThan(pose.getY(2));
+    for(let i=26;i<=48;i++)tick(i);
+    expect(pitch()).toBeGreaterThan(low+.19);
+    for(let i=0;i<row.length;i++)expect(pose.getY(i)).toBeLessThan(-.25);
+    expect(mesh.instanceMatrix.array).toEqual(placements);
+    tick(49,true);
+    expect(pose.data.array).toEqual(stable.data.array);
+    expect(sample).toHaveBeenCalledTimes(48);
+  }finally{fans.dispose();idle.dispose();}
+});

@@ -8131,6 +8131,7 @@ function Chess3D({
     arena.environmentFloorY = environmentFloorY;
     shadowCatcher.position.y = environmentFloorY + 0.002;
     const venue = installTonPlayGramArena(scene, renderer, {
+      focusObject: () => lastMoveRef.current?.pieceMesh,
       readout(show) {
         if (isReplayingRef.current) return show('MOVE', '↻', 'REPLAY', '●');
         const ui = uiRef.current;

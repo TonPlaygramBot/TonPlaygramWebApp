@@ -1,5 +1,13 @@
 import type { Input, MatchState, Seat } from './engine.js';
-import { BALL_RADIUS, GRAVITY, bounceVelocity, groundTime } from './court.js';
+import {
+  BALL_RADIUS,
+  CONTACT_RADIUS,
+  GRAVITY,
+  HALF_LENGTH,
+  HALF_WIDTH,
+  bounceVelocity,
+  groundTime
+} from './court.js';
 
 const clamp = (v: number, lo: number, hi: number) =>
   Math.max(lo, Math.min(hi, v));
@@ -52,6 +60,34 @@ export function predictIntercept(s: MatchState, seat: Seat, speed: number) {
   return fallback;
 }
 
+/** Decide at the same interval as footwork. The actual bounce still owns
+ * the point. A marginal ball, or one already bounced, is always contested. */
+export function leaveWideBall(s: MatchState) {
+  const b = s.ball;
+  if (b.serve || b.bounces || b.vz >= 0) return false;
+  const t = groundTime(b);
+  const margin = CONTACT_RADIUS + [0.8, 0.42, 0.22][s.config.difficulty];
+  return (
+    Math.abs(b.x + b.vx * t) > HALF_WIDTH + margin ||
+    -(b.z + b.vz * t) > HALF_LENGTH + margin
+  );
+}
+
+/** Cover the midpoint between possible replies down either singles line.
+ * Anchor the split step to the outgoing landing once, so a crosscourt ball
+ * does not first drag the hitter back towards their original sideline. */
+export function recoverAfterShot(s: MatchState) {
+  const p = s.players[1],
+    b = s.ball;
+  const t = groundTime(b);
+  const x = clamp(b.x + b.vx * t, -HALF_WIDTH, HALF_WIDTH);
+  const z = clamp(b.z + b.vz * t, 0, HALF_LENGTH);
+  const approach = !b.serve && b.spin < 0 && z < 4.5 && p.stamina > 0.4;
+  const depth = approach ? 6.6 : b.spin < 0 ? 8.2 : 10.5;
+  p.targetX = (x * (HALF_LENGTH - depth)) / (z + HALF_LENGTH);
+  p.targetZ = -depth;
+}
+
 /** Position-aware tactics with bounded, seeded execution error. */
 export function planAiShot(s: MatchState, noise: number, serve = false): Input {
   const d = s.config.difficulty,
@@ -60,6 +96,7 @@ export function planAiShot(s: MatchState, noise: number, serve = false): Input {
   const input: Input = {
     ...s.inputs[1],
     direction: null,
+    placement: null,
     depth: 0.8,
     power: [0.48, 0.68, 0.88][d],
     shot: 'topspin'
@@ -97,6 +134,12 @@ export function planAiShot(s: MatchState, noise: number, serve = false): Input {
     input.shot = 'slice';
     input.power *= 0.8;
     input.aim *= 0.75;
+  } else if (d > 0 && s.ball.y > 1.25 && Math.abs(p.z) < 9 && p.stamina > 0.4) {
+    // A high short ball permits a flat drive. Keep some sideline clearance.
+    input.shot = 'flat';
+    input.aim *= 0.94;
+    input.power = d === 2 ? 0.98 : 0.79;
+    input.depth = 0.78;
   }
   return input;
 }

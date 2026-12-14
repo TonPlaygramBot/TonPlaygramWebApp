@@ -1093,6 +1093,7 @@ export default function AirHockey3D({
       // to its fitted feet without changing the table or pointer plane.
       const fittedSize = model.table.boundingBox.getSize(new THREE.Vector3());
       venue = installTonPlayGramArena(scene, renderer, {
+        focusObject: () => puck,
         game: 'Air Hockey',
         readout(show) {
           const { left, right } = scoreRef.current;

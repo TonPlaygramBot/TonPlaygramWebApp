@@ -101,13 +101,13 @@ export function paintShopFace(c:CanvasRenderingContext2D,x:number,y:number,s:Sho
   c.scale(scale,1);
   c.textAlign='center';c.textBaseline='middle';
   const edge=p?.edge??s.fg;
-  if(p?.stripe){
-    c.fillStyle=edge;c.fillRect(-120/scale,-22,240/scale,4);
+  if(p?.stripe||p?.underline){
+    c.fillStyle=edge;c.fillRect(-120/scale,p.underline?18:-22,240/scale,4);
   }
   const subtitle=p?.subtitle;
   const size=subtitle?26:34;
-  const script=p?.style==='script';
-  c.font=script?'italic bold '+size+'px Georgia, serif':(p?.style==='light'?'500 ':'bold ')+size+'px Arial, sans-serif';
+  const weight=p?.style==='light'?'500 ':p?.style==='italic'?'italic bold ':'bold ';
+  c.font=p?.style==='script'?'italic bold '+size+'px Georgia, serif':weight+size+'px Arial, sans-serif';
   const text=p?.caps?s.text.toLocaleUpperCase('sq'):s.text;
   const emblem=p?.style==='cross'||p?.style==='clock';
   const room=2*half-(emblem?40:0);

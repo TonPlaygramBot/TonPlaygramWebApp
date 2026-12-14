@@ -585,6 +585,7 @@ export function createArenaSpectators(THREE, seats, unit = 1, roomUnit = unit, c
     const contact=Math.asin((.17+.022*build-.026)/.321);
     return {contact,portrait, phase:next()*6.283, pace:.75+.63*next(), lean:-.026+.296*next(),
       style:Math.floor(next()*7), delay:next()*.41, direction:next()<.5 ? 1 : -1,
+      eyeY:y+.72*unit*height, rightX:Math.cos(yaw), forwardX:Math.sin(yaw),
       lookX:Math.max(-.53, Math.min(.53,(-x*Math.cos(yaw)+z*Math.sin(yaw))/distance)),
       lookY:Math.max(-.39, Math.min(.05,-(y-.11*unit)/distance))};
   });
@@ -594,8 +595,35 @@ export function createArenaSpectators(THREE, seats, unit = 1, roomUnit = unit, c
     data[offset] = Math.cos(radians);
     data[offset+1] = Math.sin(radians);
   }
+  // Three response speeds give nearby fans different reaction times. Only
+  // these three points need easing. Every visible fan resolves its own gaze
+  // from its original seat, even when frustum culling rearranges draw slots.
+  const attention=[.09,.16,.24].map(lag=>({lag,point:new THREE.Vector3(),weight:0}));
+  let sampledFrame;
+  function follow(frame,watch,reduced) {
+    if(reduced||!watch) {
+      for(const track of attention)track.weight=0;
+      sampledFrame=undefined;
+      return;
+    }
+    if(frame===sampledFrame)return;
+    const target=watch();
+    const dt=Math.min(3,Math.max(1,frame-(sampledFrame??frame)))/24;
+    sampledFrame=frame;
+    for(const track of attention){
+      const mix=1-Math.exp(-dt/track.lag);
+      if(target) {
+        if(track.weight===0)track.point.copy(target);
+        else track.point.lerp(target,mix);
+        track.weight+=(1-track.weight)*mix;
+      }else{
+        track.weight*=1-mix;
+        if(track.weight<.002)track.weight=0;
+      }
+    }
+  }
   let lastFrame, stopped = false, disposed = false, visibility;
-  function update(seconds=0, cheer=0, reduced=false, camera, world) {
+  function update(seconds=0, cheer=0, reduced=false, camera, world, watch) {
     if (disposed) return;
     if(camera && world && !visibility)visibility=createAudienceVisibility(THREE,seats,unit,mesh,palette);
     const repack=visibility?.select(camera,world);
@@ -607,9 +635,10 @@ export function createArenaSpectators(THREE, seats, unit = 1, roomUnit = unit, c
     material.uniforms.showTime.value = time;
     material.uniforms.response.value = reduced ? 0 : cheer;
     if(!mesh.count)return;
+    follow(frame,watch,reduced);
     for (let i=0; i<mesh.count; i++) {
       const index=visibility ? visibility.slots[i] : i;
-      const {contact,portrait,phase,pace,lean,style,delay,direction,lookX,lookY}=roster[index];
+      const {contact,portrait,phase,pace,lean,style,delay,direction,lookX,lookY,eyeY,rightX,forwardX}=roster[index];
       const at=i*stride, cycle=phase+time*pace;
       data[at+3]=portrait;
       const pulse=reduced ? 0 : Math.max(0, Math.min(1,(cheer-delay)/(1-delay)));
@@ -625,12 +654,21 @@ export function createArenaSpectators(THREE, seats, unit = 1, roomUnit = unit, c
         ? Math.max(0,Math.min(1,2.3*Math.sin(cycle*.65)-.82))*(1.-response) : 0;
       // Most people watch the centre, with a brief look to a neighbour
       // between points. A response brings attention back to the table.
-      const glance = reduced ? 0 : Math.max(0,Math.min(1,6*Math.sin(cycle*.69+phase)-4.8))*(1.-response);
+      const {point,weight}=attention[index%3];
+      let yaw=lookX, pitch=lookY;
+      if(weight>0) {
+        const dx=point.x-seats[index].x, dz=point.z-seats[index].z;
+        const turn=Math.atan2(dx*rightX-dz*forwardX,dx*forwardX+dz*rightX);
+        const tilt=Math.atan2(point.y-eyeY,Math.max(unit,Math.hypot(dx,dz)));
+        yaw+=weight*(Math.max(-.61,Math.min(.61,turn))-lookX);
+        pitch+=weight*(Math.max(-.57,Math.min(.31,tilt))-lookY);
+      }
+      const glance = reduced ? 0 : Math.max(0,Math.min(1,6*Math.sin(cycle*.69+phase)-4.8))*(1.-response)*(1-.91*weight);
       const breath = .012*Math.sin(cycle*1.52);
       const posture = lean+breath+.093*attentive-(.123+.045*Math.sin(cycle*5))*response;
       data[at]=Math.sin(-posture);
-      data[at+1]=Math.sin(lookX+.077*Math.sin(.55*cycle)+(.031+.48*glance)*direction);
-      data[at+2]=Math.sin(posture+lookY*(1.-glance)+.025*Math.sin(1.18*cycle)-.071*clap*applause+.073*response);
+      data[at+1]=Math.sin(yaw+(.077*Math.sin(.55*cycle)+.031*direction)*(1-.63*weight)+.48*glance*direction);
+      data[at+2]=Math.sin(posture+pitch*(1.-glance)+.025*Math.sin(1.18*cycle)-.071*clap*applause+.073*response);
       for(let j=0;j<2;j++) {
         const side=j ? 1 : -1;
         const wave=style>=2 && style!==5 && (style===2 || side===direction)

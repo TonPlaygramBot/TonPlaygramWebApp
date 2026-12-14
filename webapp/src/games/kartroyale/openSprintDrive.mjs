@@ -16,16 +16,32 @@ export function createOpenSprintSampler(course) {
     distance+=length;
     return s;
   });
+  function indexAt(at){
+    let lo=0,hi=segments.length;
+    while(lo+1<hi){
+      const mid=(lo+hi)>>1;
+      if(segments[mid].distance<=at)lo=mid;else hi=mid;
+    }
+    return lo;
+  }
   return Object.freeze({
     length:distance,
+    // Lock the search to the active leg. Parallel streets beyond a missed
+    // checkpoint must never pull either race progress or guidance forwards.
+    project(x,z,from,to,roadOnly=false){
+      let best=Infinity,metres=from;
+      for(let i=indexAt(from);i<segments.length&&segments[i].distance<=to;i++){
+        const {a,b,width,length,distance}=segments[i],ux=(b[0]-a[0])/length,uz=(b[1]-a[1])/length;
+        const d=clamp((x-a[0])*ux+(z-a[1])*uz,Math.max(0,from-distance),Math.min(length,to-distance));
+        const sideways=Math.hypot(x-a[0]-ux*d,z-a[1]-uz*d);
+        if((roadOnly&&sideways>width/2+1.5)||sideways>=best)continue;
+        best=sideways;metres=distance+d;
+      }
+      return metres;
+    },
     sample(metres) {
       if(!Number.isFinite(metres))throw Error('Invalid open distance');
-      const at=clamp(metres,0,distance);
-      let lo=0,hi=segments.length;
-      while(lo+1<hi){
-        const mid=(lo+hi)>>1;
-        if(segments[mid].distance<=at)lo=mid;else hi=mid;
-      }
+      const at=clamp(metres,0,distance),lo=indexAt(at);
       const {a,b,width,yaw,length,distance:start}=segments[lo],t=at===distance?1:clamp((at-start)/length,0,1);
       return {x:t===1?b[0]:a[0]+(b[0]-a[0])*t,z:t===1?b[1]:a[1]+(b[1]-a[1])*t,yaw,width,index:lo,distance:at};
     }

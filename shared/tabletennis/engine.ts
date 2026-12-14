@@ -369,9 +369,34 @@ function resetPoint(s: MatchState) {
   });
   clearSwings(s);
 }
+// Use the existing two-bounce serve solver for AI singles, including after
+// changing ends. Give the receiver a mix of short, deep and body serves.
+function planServe(s: MatchState): Input {
+  const d = s.config.difficulty;
+  const roll = rand(s);
+  const receiver = s.players[0].x;
+  const lane =
+    Math.abs(receiver) > 0.17 && d > 0
+      ? -Math.sign(receiver)
+      : roll < 0.5
+        ? -1
+        : 1;
+  const x =
+    Math.abs(roll - 0.5) < 0.09
+      ? receiver * 0.65
+      : lane * [0.24, 0.39, 0.54][d];
+  const depth = rand(s) < 0.4 ? 0.53 : 0.91 + 0.11 * d;
+  return {
+    ...neutralInput(),
+    target: { x, z: depth * side(0, s) }
+  };
+}
 function toss(s: MatchState) {
   const seat = s.score.server;
-  s.serveInput = structuredClone(s.players[seat].queuedInput || s.inputs[seat]);
+  s.serveInput =
+    seat === 1 && s.config.ai && s.practice?.drill.kind !== 'defend'
+      ? planServe(s)
+      : structuredClone(s.players[seat].queuedInput || s.inputs[seat]);
   s.phase = 'toss';
   s.phaseAt = s.time;
   s.ball.vy = 2.15;
@@ -485,8 +510,8 @@ function shot(s: MatchState, seat: Seat) {
   const depth =
     i.shot === 'backspin' ? 0.35 + power * 0.45 : 0.45 + power * 0.65;
   const x =
-    i.target?.x ??
-    i.aim * (i.shot === 'smash' ? 0.65 : 0.61) + (ai ? s.aiError : 0);
+    (i.target?.x ?? i.aim * (i.shot === 'smash' ? 0.65 : 0.61)) +
+    (ai ? s.aiError : 0);
   const z = i.target?.z ?? -side(seat, s) * depth;
   const heading = i.target ? null : i.direction;
   // Intersect the swipe ray with the chosen depth. A shallow sideways swipe
@@ -606,6 +631,68 @@ function contact(s: MatchState, c: Contact) {
     );
   }
 }
+function shortAngle(s: MatchState) {
+  return (
+    s.rally >= 4 &&
+    s.config.difficulty > 0 &&
+    Math.abs(s.ball.x) > 0.35 &&
+    Math.abs(s.ball.z) < 1.24 &&
+    s.aiAim > 0.53
+  );
+}
+
+// On a rising ball, wait briefly for a stronger contact only while the
+// projected point remains within reach. Never risk losing a fast wide ball
+// or waiting for an apex outside the playable area.
+function waitForRise(s: MatchState) {
+  const b = s.ball,
+    p = s.players[1];
+  if (s.config.difficulty === 0 || b.vy <= 0 || b.y >= 1.12 || shortAngle(s))
+    return false;
+  const t = Math.min(0.065, b.vy / gravity(b));
+  const z = (b.z + b.vz * t) * side(1, s);
+  return (
+    t > 1 / 240 && z > 0.8 && z < 1.72 && Math.abs(p.x - (b.x + b.vx * t)) < 0.3
+  );
+}
+
+// Select once at contact. aiAim and aiError are drawn once per incoming
+// stroke, so waiting for a better height never rolls a new execution error.
+function planReturn(s: MatchState) {
+  const b = s.ball,
+    p = s.players[1],
+    other = s.players[0];
+  const d = s.config.difficulty,
+    input = s.inputs[1];
+  const stretched = Math.abs(p.x - b.x) > 0.29;
+  // When the receiver has centred, vary between the wings and playing
+  // behind their recovery. A ball met wide opens up the short diagonal.
+  const open =
+    Math.abs(other.x) > 0.13 ? -Math.sign(other.x) : s.aiAim < 0 ? -1 : 1;
+  input.direction = null;
+  input.target = null;
+  input.aim = d === 0 ? s.aiAim : open * (d === 2 ? 0.92 : 0.68);
+  input.power = [0.3, 0.55, 0.85][d];
+  if (stretched || (b.y < 1 && (b.spin < 0 || Math.abs(other.z) > 1.92))) {
+    input.shot = 'backspin';
+    input.aim *= stretched ? 0.58 : 0.88;
+    input.power *= 0.65;
+  } else if (b.y >= 1.12 && d === 2) {
+    input.shot = 'smash';
+  } else if (shortAngle(s)) {
+    input.shot = 'backspin';
+    input.power = d === 2 ? 0.62 : 0.45;
+    input.target = {
+      x: -Math.sign(b.x) * (d === 2 ? 0.71 : 0.67),
+      z: side(0, s) * (0.15 + 0.14 * (s.aiAim - 0.53))
+    };
+  } else if (b.y > 0.9 && (b.vy <= 0 || s.aiAim < -0.42)) {
+    input.shot = 'drive';
+  } else {
+    input.shot = 'topspin';
+  }
+}
+
 function movePlayers(s: MatchState, dt: number) {
   const b = s.ball;
   for (const seat of [0, 1] as Seat[]) {
@@ -614,21 +701,11 @@ function movePlayers(s: MatchState, dt: number) {
       ai = seat === 1 && s.config.ai;
     const incoming = b.last !== seat && s.phase === 'rally',
       sign = side(seat, s);
-    if (ai) {
-      const other = s.players[0];
-      input.aim =
-        s.config.difficulty === 2 ? (other.x > 0 ? -0.92 : 0.92) : s.aiAim;
-      input.direction = null;
-      input.power = [0.3, 0.55, 0.85][s.config.difficulty];
-      input.shot =
-        b.y > 1.12 && s.config.difficulty === 2
-          ? 'smash'
-          : s.rally % 4 === 0
-            ? 'backspin'
-            : 'topspin';
-    }
+    // Reaction time applies to the approach and the swing, including
+    // balls already travelling directly towards the waiting paddle.
+    if (ai && incoming && s.time < s.aiThink) continue;
     let target = input.moveX ?? p.x;
-    if ((ai && s.time >= s.aiThink) || (!ai && input.assist)) {
+    if (ai || input.assist) {
       const t = Math.max(0, Math.min(0.45, (sign * 1.22 - b.z) / (b.vz || 1)));
       target = incoming ? b.x + b.vx * t : 0;
     }
@@ -656,7 +733,13 @@ function movePlayers(s: MatchState, dt: number) {
       Math.abs(p.x - b.x) <
         0.37 + (seat === 0 ? (s.config.upgrades[2] || 0) * 0.025 : 0)
     ) {
-      if (b.bounces === 1 && (ai || input.autoHit || queued)) shot(s, seat);
+      if (b.bounces === 1 && (ai || input.autoHit || queued)) {
+        if (ai) {
+          if (waitForRise(s)) continue;
+          planReturn(s);
+        }
+        shot(s, seat);
+      }
       // Early gestures are buffered; the paddle only strikes after a legal bounce.
     }
   }

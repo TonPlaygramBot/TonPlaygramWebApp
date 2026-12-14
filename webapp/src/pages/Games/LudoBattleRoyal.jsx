@@ -9261,6 +9261,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
 
     arenaRef.current = {
       venue: installTonPlayGramArena(scene, renderer, {
+        focusObject: () => stateRef.current?.animation?.token ?? diceRef.current,
         readout: show => ludoReadout(show, stateRef.current, GOAL_PROGRESS),
         game: 'Ludo Battle Royal',
         radius: TABLE_RADIUS * 2.25,

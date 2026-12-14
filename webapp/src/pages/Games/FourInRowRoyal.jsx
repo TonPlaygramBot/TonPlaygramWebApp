@@ -1261,6 +1261,7 @@ export default function FourInRowRoyal() {
     scene.add(key);
 
     const venue = installTonPlayGramArena(scene, renderer, {
+      focusObject: () => fallingPiecesRef.current[0]?.mesh,
       readout(show) {
         const end = winnerRef.current;
         duelReadout(show, 'YOU', 'RIVAL', turnRef.current === 'player' ? 0 : 1,

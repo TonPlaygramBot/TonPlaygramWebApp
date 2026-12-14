@@ -5505,6 +5505,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
       const floorRadius = Math.max(innerHalfWidth, innerHalfDepth) * 1.35;
       // Keep the scoreboard just inside the front row and the card camera bounds unchanged.
       venue = installTonPlayGramArena(scene, renderer, {
+        focusObject: () => threeStateRef.current.animations.find(a => a.played && !a.cancelled)?.mesh,
         readout(show) {
           const state = gameStateRef.current;
           const turn = state?.activePlayer;

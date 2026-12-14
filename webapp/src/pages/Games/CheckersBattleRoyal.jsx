@@ -10,6 +10,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { arenaChairStyle, buildArenaChair } from '../../games/shared/arenaFurniture.js';
+import { createArenaFramePacer } from '../../games/shared/arenaFramePacer.js';
 import { installTonPlayGramArena } from '../../games/shared/tonPlayGramArena.js';
 import { duelReadout } from '../../games/shared/arenaReadout.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
@@ -522,6 +523,7 @@ const animateSmokePuff = (group, tile, position, activeAnimationsRef) => {
     activeAnimationsRef.current.push({
       type: 'smoke',
       object: sphere,
+      origin: sphere.position.clone(),
       startedAt: performance.now(),
       duration: 300 + Math.random() * 170,
       driftX: (Math.random() - 0.5) * tile * 0.35,
@@ -2076,6 +2078,7 @@ export default function CheckersBattleRoyal() {
     mount.appendChild(renderer.domElement);
 
     const venue = installTonPlayGramArena(scene, renderer, {
+      focusObject: () => activeAnimationsRef.current.find(a => a.type === 'move' && a.mesh.visible)?.mesh,
       readout(show) {
         if (replayControllerRef.current?.isActive()) return show('MOVE', '↻', 'REPLAY', '●');
         const end = gameOverRef.current;
@@ -2659,12 +2662,12 @@ export default function CheckersBattleRoyal() {
     window.addEventListener('resize', onResize);
 
     let raf = 0;
-    let previousFrameAt = performance.now();
+    const framePacer = createArenaFramePacer();
     const loop = (now = performance.now()) => {
       raf = requestAnimationFrame(loop);
       const maxFps = Math.max(30, graphicsProfile?.maxFps || 60);
       const minFrameMs = 1000 / maxFps;
-      if (now - previousFrameAt < minFrameMs) return;
+      if (framePacer.take(now, minFrameMs) === null) return;
       const animations = activeAnimationsRef.current;
       if (!animations.some((animation) => animation.type === 'move') && pendingHumanInstallRef.current) {
         const install = pendingHumanInstallRef.current;
@@ -2706,9 +2709,11 @@ export default function CheckersBattleRoyal() {
               if (!animations.some((queued) => queued.type === 'move')) setIsAnimating(false);
             }
           } else if (anim.type === 'smoke') {
-            anim.object.position.y += (anim.lift / anim.duration) * minFrameMs;
-            anim.object.position.x += (anim.driftX / anim.duration) * minFrameMs;
-            anim.object.position.z += (anim.driftZ / anim.duration) * minFrameMs;
+            anim.object.position.set(
+              anim.origin.x + anim.driftX * t,
+              anim.origin.y + anim.lift * t,
+              anim.origin.z + anim.driftZ * t
+            );
             const scale = 1 + t * anim.scale;
             anim.object.scale.setScalar(scale);
             if (anim.object.material) {
@@ -2722,7 +2727,6 @@ export default function CheckersBattleRoyal() {
           }
         }
       }
-      previousFrameAt = now;
       if (viewModeRef.current === '3d') {
         applyBottomPlayerFaceCamera(camera, playerFaceLookRef.current);
       } else {
