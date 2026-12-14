@@ -7,7 +7,8 @@ import {promenadeSeat,riverLantern,bankPatch} from './lanaBankModels';
 type Viewer={x:number;z:number};
 type Feature=Viewer&{yaw:number;y:number;seed:number};
 type Veto=(x:number,z:number,pad:number)=>boolean;
-const index=(items:Feature[])=>nearbyIndex(items,48);
+const index=(items:Feature[],cellSize:number)=>nearbyIndex(items,cellSize);
+const benchRange=122,lampRange=186;
 
 type BankTree=CanopyTree&{baseOffset?:number};
 const roots=new Map(LANA_TRUNK_LEVELS);
@@ -32,7 +33,7 @@ function makePool(){
   const lamp=new T.MeshStandardMaterial({color:0xfff2d6,emissive:0xffd296,emissiveIntensity:0,roughness:.35});
   const batch=(name:string,geo:T.BufferGeometry,material:T.MeshStandardMaterial,n:number)=>{
     const mesh=new T.InstancedMesh(geo,material,n);
-    mesh.name=name;mesh.count=0;mesh.frustumCulled=false;mesh.receiveShadow=true;
+    mesh.name=name;mesh.count=0;mesh.visible=false;mesh.frustumCulled=false;mesh.receiveShadow=true;
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
     return mesh;
   };
@@ -42,7 +43,58 @@ function makePool(){
   const shrubs=batch('Lana · broadleaf shrubs',bankPatch(true),leaves,36);
   const grass=batch('Lana · meadow clumps',bankPatch(false),leaves,60);
   seats.castShadow=lamps.castShadow=true;
-  return {seats,lamps,lenses,grass,shrubs,lamp,materials:[painted,leaves,lamp],meshes:[seats,lamps,lenses,grass,shrubs]};
+  const matrix=new T.Matrix4(),scale=new T.Vector3(),tint=new T.Color();
+
+  // The index returns the same immutable features in distance order. Crossing
+  // between two fixtures can change their order without changing the geometry.
+  function stream(meshes:T.InstancedMesh[],planting=false){
+    const active=new Set<Feature>();
+    return (rows:Feature[])=>{
+      if(rows.length===active.size&&rows.every(row=>active.has(row)))return;
+      active.clear();
+      for(let i=0;i<rows.length;i++){
+        const row=rows[i],seed=row.seed;
+        active.add(row);
+        matrix.makeRotationY(row.yaw);
+        if(planting){
+          // Scale only along the tangent and height of the planted slope.
+          matrix.scale(scale.set(.65+(seed%13)*.04,.86+(seed%7)*.039,1));
+          tint.setRGB(.87+(seed%15)*.021,.83+(seed%11)*.032,.76+(seed%9)*.036);
+        }
+        matrix.setPosition(row.x,row.y,row.z);
+        for(const mesh of meshes){
+          mesh.setMatrixAt(i,matrix);
+          if(planting)mesh.setColorAt(i,tint);
+        }
+      }
+      for(const mesh of meshes){
+        mesh.count=rows.length;
+        mesh.visible=mesh.count>0;
+        if(!mesh.visible)continue;
+        for(const attribute of [mesh.instanceMatrix,mesh.instanceColor]){
+          if(!attribute)continue;
+          attribute.clearUpdateRanges();
+          attribute.addUpdateRange(0,mesh.count*attribute.itemSize);
+          attribute.needsUpdate=true;
+        }
+      }
+    };
+  }
+  const setBenches=stream([seats]),setLamps=stream([lamps,lenses]);
+  const setShrubs=stream([shrubs],true),setGrass=stream([grass],true);
+  const bushes:Feature[]=[],clumps:Feature[]=[];
+  function update(benches:Feature[],lanterns:Feature[],plants:Feature[],battery:boolean){
+    setBenches(benches);
+    setLamps(lanterns);
+    bushes.length=clumps.length=0;
+    for(const plant of plants){
+      if(plant.seed%5<2&&bushes.length<(battery?15:36))bushes.push(plant);
+      else if(clumps.length<60)clumps.push(plant);
+    }
+    setShrubs(bushes);
+    setGrass(clumps);
+  }
+  return {update,lamp,materials:[painted,leaves,lamp],meshes:[seats,lamps,lenses,grass,shrubs]};
 }
 
 export class LanaBanks {
@@ -51,9 +103,8 @@ export class LanaBanks {
   private readonly lamps:ReturnType<typeof index>;
   private readonly plantings:ReturnType<typeof index>;
   private pool?:ReturnType<typeof makePool>;
-  private matrix=new T.Matrix4();
-  private scale=new T.Vector3();
-  private tint=new T.Color();
+  private viewerX=Infinity;
+  private viewerZ=Infinity;
   private last=-Infinity;
   private previous?:boolean;
   private dead=false;
@@ -61,44 +112,38 @@ export class LanaBanks {
   constructor(blocked?:Veto){
     this.group.name='Tirana · banks of the Lana';
     this.group.visible=false;
-    const furniture=(kind:string)=>index(LANA_VERGE.filter(([k,x,z])=>k===kind&&!blocked?.(x,z,1.4))
-      .map(([,x,z,yaw])=>({x,z,yaw,y:0,seed:0})));
-    this.seats=furniture('bench');this.lamps=furniture('lamp');
-    this.plantings=index(LANA_PLANTS.filter(([x,z])=>!blocked?.(x,z,1.72)).map(([x,z,y,yaw,seed])=>({x,z,y,yaw,seed})));
+    // Widely spaced benches and lamps only need a 3×3 search. The much
+    // denser planting strip retains its fine bins.
+    const furniture=(kind:string,range:number)=>index(LANA_VERGE.filter(([k,x,z])=>k===kind&&!blocked?.(x,z,1.4))
+      .map(([,x,z,yaw])=>({x,z,yaw,y:0,seed:0})),range);
+    this.seats=furniture('bench',benchRange);this.lamps=furniture('lamp',lampRange);
+    this.plantings=index(LANA_PLANTS.filter(([x,z])=>!blocked?.(x,z,1.72)).map(([x,z,y,yaw,seed])=>({x,z,y,yaw,seed})),48);
   }
   update(time:number,p?:Viewer,battery=false,night=0){
     if(this.dead||!p)return;
+    if(!Number.isSafeInteger(Math.floor(p.x))||!Number.isSafeInteger(Math.floor(p.z))){
+      this.previous=undefined;this.group.visible=false;return;
+    }
     const intensity=Math.min(1,Math.max(0,night))*3.6;
     if(this.pool)this.pool.lamp.emissiveIntensity=intensity;
-    if(this.previous===battery&&time>=this.last&&time-this.last<.23)return;
+    if(this.previous===battery&&time>=this.last){
+      const moved=(p.x-this.viewerX)**2+(p.z-this.viewerZ)**2;
+      // Keep the normal cadence during continuous movement. A jump between
+      // viewpoints must switch banks even when the simulation clock is paused.
+      if(moved===0||(time-this.last<.23&&moved<12*12))return;
+    }
+    this.viewerX=p.x;this.viewerZ=p.z;
     this.previous=battery;this.last=time;
-    const seats=this.seats(p,battery?58:122,battery?5:10),lamps=this.lamps(p,battery?100:186,battery?7:14);
+    const seats=this.seats(p,battery?58:benchRange,battery?5:10),lamps=this.lamps(p,battery?100:lampRange,battery?7:14);
     const plants=this.plantings(p,battery?61:124,battery?46:96);
     this.group.visible=!!(seats.length+lamps.length+plants.length);
-    if(!this.group.visible)return;
-    if(!this.pool){this.pool=makePool();this.group.add(...this.pool.meshes);}
-    const pool=this.pool;
-    pool.lamp.emissiveIntensity=intensity;
-    for(const mesh of pool.meshes)mesh.count=0;
-    const add=(mesh:T.InstancedMesh,s:Feature,x=1,y=1)=>{
-      this.matrix.makeRotationY(s.yaw).scale(this.scale.set(x,y,1)).setPosition(s.x,s.y,s.z);
-      mesh.setMatrixAt(mesh.count++,this.matrix);
-    };
-    for(const seat of seats)add(pool.seats,seat);
-    for(const lamp of lamps){add(pool.lamps,lamp);add(pool.lenses,lamp);}
-    for(const s of plants){
-      const bush=s.seed%5<2&&pool.shrubs.count<(battery?15:36);
-      const mesh=bush?pool.shrubs:pool.grass;
-      if(mesh.count>=(bush?36:60))continue;
-      // Vary the width along the tangent so leaves remain rooted in the slope.
-      const width=.65+(s.seed%13)*.04;
-      add(mesh,s,width,.86+(s.seed%7)*.039);
-      mesh.setColorAt(mesh.count-1,this.tint.setRGB(.87+(s.seed%15)*.021,.83+(s.seed%11)*.032,.76+(s.seed%9)*.036));
+    if(!this.pool){
+      if(!this.group.visible)return;
+      this.pool=makePool();
+      this.pool.lamp.emissiveIntensity=intensity;
+      this.group.add(...this.pool.meshes);
     }
-    for(const mesh of pool.meshes){
-      mesh.instanceMatrix.needsUpdate=true;
-      if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
-    }
+    this.pool.update(seats,lamps,plants,battery);
   }
   retire(){this.dead=true;this.group.visible=false;}
   dispose(){

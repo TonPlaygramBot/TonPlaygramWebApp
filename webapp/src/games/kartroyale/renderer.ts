@@ -1714,6 +1714,7 @@ export class KartRenderer {
     } else {
       if (!this.paused && (this.state !== 'finished'||this.localReplay)) this.motionTime += dt;
       this.wetRoad?.update(this.motionTime,!this.reducedMotion&&this.quality!=='performance');
+      const beforePhysics=this.time;
       if (!this.paused) {
         if (this.state === 'countdown' && !this.network) {
           this.countdown -= dt;
@@ -1872,7 +1873,11 @@ export class KartRenderer {
         // Knocked-out combat karts leave a bounded explosion effect. They are
         // absent from collision too, so no intact ghost wreck remains visible.
         v.visible = !r.disconnected && !(this.combat && r.retired);
-        const smooth = 1 - Math.exp(-dt * (this.network ? 16 : 22));
+        // Recovery is a discontinuity, even when several physics steps
+        // run before this frame. Don't sweep the kart or camera through traffic.
+        const rejoined=!this.network&&!replayFrame&&r.recoveryAt>beforePhysics&&r.recoveryAt<=this.time;
+        if(rejoined&&r.id===this.me)this.chase.reset();
+        const smooth = rejoined?1:1 - Math.exp(-dt * (this.network ? 16 : 22));
         this.vector.set(r.x, 0.13+(r.groundY||0)+(r.jumpHeight||0), r.z);
         v.position.lerp(this.vector, smooth);
         v.rotation.y += wrapAngle(r.yaw - v.rotation.y) * smooth;
@@ -1883,7 +1888,7 @@ export class KartRenderer {
           now,visualRacers
         );
         const rig=this.rigs.get(v);
-        if(rig)this.contacts?.add(r,v,rig.axles,rig.motion,tracing,this.quality==='performance');
+        if(rig)this.contacts?.add(r,v,rig.axles,rig.motion,tracing&&!rejoined,this.quality==='performance');
       }
       this.contacts?.end();
       const me = visualRacers.find((r) => r.id === this.me);

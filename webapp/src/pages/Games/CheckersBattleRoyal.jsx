@@ -1,4 +1,7 @@
 import { TURI_CHARACTER } from '../../config/playerCharacter.js';
+import {
+  addCheckersHints, bindCheckersPointer, checkersSurfaceY, pickCheckerCell
+} from '../../games/checkers/checkersBoardInput.js';
 import { fitCheckersTable } from '../../games/checkers/checkersTableFit.ts';
 import { createSeatedHumanModelLibrary } from '../../games/chess/seatedHumanModel.js';
 import { createCheckersHumanActor, updateCheckersHumanMove, idleCheckersHuman, disposeCheckersHuman, setCheckersHumanView, checkersSeatForSide, checkersPortraitFov, CHECKERS_HUMAN_CAMERA_TARGET_HEIGHT, PHYSICAL_MOVE_DURATION_MS } from '../../games/checkers/checkersHumanActors.ts';
@@ -57,7 +60,7 @@ import { socket } from '../../utils/socket.js';
 import { canControlCheckersTurn } from './shared/checkersTurnControl.js';
 import { createInitialBoard as createInitial, cloneBoard as copyBoard, normalizeBoard } from '../../../../shared/checkersRules.js';
 import { applyMoveToBoard, getMovesForSide, searchBestMove } from './shared/checkersAi.js';
-import { createCheckersReplay, isCheckersTap, nextCheckersAnimationStart } from './shared/checkersPresentation.js';
+import { createCheckersReplay, nextCheckersAnimationStart } from './shared/checkersPresentation.js';
 
 const SIZE = 8;
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -270,8 +273,6 @@ function playCheckersFeedback(audio, volumeMultiplier = 1) {
 
 const MOVE_SOUND_URL = '/assets/sounds/domino-pieces-1-32112 (mp3cut.net).mp3';
 const CAPTURE_SOUND_VOLUME_MULTIPLIER = 0.72;
-const MOUSE_PICK_RADIUS_IN_TILES = 0.58;
-const TOUCH_PICK_RADIUS_IN_TILES = 0.74;
 
 const getBottomPlayerFaceCameraPosition = () => {
   const radius = Math.max(
@@ -322,10 +323,12 @@ const applyBottomPlayerFaceCamera = (camera, look = { yaw: 0, pitch: 0 }) => {
 };
 const CHECKER_PIECE_SCALE = 0.92;
 // Keep chips seated directly on the board surface in portrait view.
-const CHECKER_PIECE_SURFACE_OFFSET_MULTIPLIER = 0.012;
+const CHECKER_CHIP_HEIGHT = 0.206 * CHECKER_PIECE_SCALE;
+const CHECKER_PIECE_SURFACE_OFFSET_MULTIPLIER = CHECKER_CHIP_HEIGHT / 2;
 const CHECKER_BOARD_PIECE_BASE_HEIGHT_OFFSET = 0.022;
 const CHECKERS_HIGHLIGHT_COLORS = Object.freeze({
-  selection: '#ff8e6e',
+  selection: '#fde047',
+  forced: '#ff8e6e',
   move: '#7ef9a1',
   capture: '#ff8e6e'
 });
@@ -420,7 +423,7 @@ const createCheckerMesh = ({
     new THREE.CylinderGeometry(
       tile * 0.368 * CHECKER_PIECE_SCALE,
       tile * 0.338 * CHECKER_PIECE_SCALE,
-      tile * 0.206 * CHECKER_PIECE_SCALE,
+      tile * CHECKER_CHIP_HEIGHT,
       64,
       1,
       false
@@ -1351,7 +1354,6 @@ export default function CheckersBattleRoyal() {
   const highlightGroupRef = useRef(null);
   const moveSoundRef = useRef(null);
   const captureSoundRef = useRef(null);
-  const pointerDownRef = useRef(null);
   const pendingMoveRef = useRef(null);
   const lastAppliedMoveSeqRef = useRef(-1);
   const turnRef = useRef('light');
@@ -1397,6 +1399,8 @@ export default function CheckersBattleRoyal() {
     );
   });
   const [showGift, setShowGift] = useState(false);
+  const boardCoveredRef = useRef(false);
+  boardCoveredRef.current = configOpen || showGift;
   const [canReplay, setCanReplay] = useState(false);
   const [isAnimating, setIsAnimating] = useState(false);
   const [arenaError, setArenaError] = useState(null);
@@ -1992,58 +1996,29 @@ export default function CheckersBattleRoyal() {
     renderCapturedPieces();
   }, [renderCapturedPieces]);
 
-  const renderHighlights = useMemo(
-    () => () => {
-      const group = highlightGroupRef.current;
-      if (!group) return;
-      disposeGroupMeshes(group);
-      group.clear();
-      const selected = selectedRef.current;
-      if (!selected) return;
-      const board = boardRef.current;
-      const { x, y, z, tile } = boardOriginRef.current;
-      const toPosition = (r, c) =>
-        new THREE.Vector3(
-          x + (c - 3.5) * tile,
-          y + tile * 0.02,
-          z + (r - 3.5) * tile
-        );
-      const sideMoves = getMovesForSide(board, turnRef.current, rulesStateRef.current.requiredFrom);
-      const forcedCaptures = sideMoves.filter((move) => move.capture);
-      const allowedMoves = forcedCaptures.length
-        ? forcedCaptures
-            .filter(
-              (move) => move.from.r === selected.r && move.from.c === selected.c
-            )
-            .map(({ r, c, capture }) => ({ r, c, capture }))
-        : sideMoves
-            .filter(
-              (move) => move.from.r === selected.r && move.from.c === selected.c
-            )
-            .map(({ r, c, capture }) => ({ r, c, capture }));
-      allowedMoves.forEach((move) => {
-        const isCapture = Array.isArray(move.capture);
-        const marker = new THREE.Mesh(
-          new THREE.CylinderGeometry(
-            tile * 0.26,
-            tile * 0.26,
-            Math.max(0.06, tile * 0.03),
-            20
-          ),
-          new THREE.MeshBasicMaterial({
-            color: isCapture
-              ? CHECKERS_HIGHLIGHT_COLORS.capture
-              : CHECKERS_HIGHLIGHT_COLORS.move,
-            transparent: true,
-            opacity: 0.9
-          })
-        );
-        marker.position.copy(toPosition(move.r, move.c));
-        group.add(marker);
-      });
-    },
-    []
-  );
+  const activeBoard = useCallback(() => {
+    const { enabled, synced, side } = onlineRef.current;
+    const { winner, draw } = rulesStateRef.current;
+    if (boardCoveredRef.current || gameOverRef.current || winner || draw || pendingMoveRef.current ||
+        (enabled && !synced) || replayControllerRef.current.isActive() ||
+        activeAnimationsRef.current.some((anim) => anim.type === 'move')) return null;
+    return canControlCheckersTurn({ isOnlineGame: enabled, activeTurn: turnRef.current, playerSide: side })
+      ? boardRef.current : null;
+  }, []);
+
+  const renderHighlights = useCallback(() => {
+    const group = highlightGroupRef.current;
+    if (!group) return;
+    disposeGroupMeshes(group);
+    group.clear();
+    const board = activeBoard();
+    if (!board) return;
+    const moves = getMovesForSide(board, turnRef.current, rulesStateRef.current.requiredFrom);
+    addCheckersHints(group, boardOriginRef.current, moves, selectedRef.current, CHECKERS_HIGHLIGHT_COLORS);
+  }, [activeBoard]);
+
+  // Restore the correct turn's hints only once the last jump has landed.
+  useEffect(renderHighlights, [renderHighlights, turn, gameOver, isAnimating, onlineStatus, configOpen, showGift]);
 
   useEffect(() => {
     const mount = mountRef.current;
@@ -2171,27 +2146,11 @@ export default function CheckersBattleRoyal() {
       Math.min(1, getGameVolume() * CAPTURE_SOUND_VOLUME_MULTIPLIER)
     );
 
-    const pickTiles = [];
-    const raycaster = new THREE.Raycaster();
-    const pointer = new THREE.Vector2();
-
     const applyMove = (r, c) => {
-      if (gameOverRef.current || rulesStateRef.current.winner || rulesStateRef.current.draw || pendingMoveRef.current ||
-          replayControllerRef.current.isActive() || activeAnimationsRef.current.some((anim) => anim.type === 'move')) return;
+      const board = activeBoard();
+      if (!board) return;
       const isOnlineGame = onlineRef.current.enabled;
-      if (isOnlineGame && !onlineRef.current.synced) return;
       const activeTurn = turnRef.current;
-      if (
-        !canControlCheckersTurn({
-          isOnlineGame,
-          activeTurn,
-          playerSide: onlineRef.current.side
-        })
-      ) {
-        setStatus('Waiting for opponent move…');
-        return;
-      }
-      const board = boardRef.current;
       const selected = selectedRef.current;
       const sideMoves = getMovesForSide(board, activeTurn, rulesStateRef.current.requiredFrom);
       if (!sideMoves.length) {
@@ -2205,30 +2164,26 @@ export default function CheckersBattleRoyal() {
 
       const piece = board[r][c];
       if (piece && piece.side === activeTurn) {
-        const forcedCaptures = sideMoves.filter((move) => move.capture);
-        if (
-          forcedCaptures.length &&
-          !forcedCaptures.some((move) => move.from.r === r && move.from.c === c)
-        ) {
-          setStatus(
-            'Capture is mandatory. Choose a highlighted capturing piece.'
-          );
+        // The rules engine has already applied compulsory jumps. Never
+        // select a blocked chip or lose a mandatory multi-jump selection.
+        const choices = sideMoves.filter(({ from }) => from.r === r && from.c === c);
+        if (!choices.length) {
+          selectedRef.current = rulesStateRef.current.requiredFrom || null;
+          renderHighlights();
+          setStatus(sideMoves.some(move => move.capture)
+            ? 'Capture is mandatory. Choose a highlighted capturing piece.'
+            : 'That piece is blocked. Choose a different piece.');
           return;
         }
         selectedRef.current = { r, c };
         renderHighlights();
+        setStatus(choices[0].capture ? 'Tap a highlighted square to capture.' : 'Tap a highlighted square to move.');
         return;
       }
       if (!selected) return;
-      const forcedCaptures = sideMoves.filter((move) => move.capture);
-      const legalMoves = forcedCaptures.length
-        ? forcedCaptures.filter(
-            (move) => move.from.r === selected.r && move.from.c === selected.c
-          )
-        : sideMoves.filter(
-            (move) => move.from.r === selected.r && move.from.c === selected.c
-          );
-      const move = legalMoves.find((m) => m.r === r && m.c === c);
+      const move = sideMoves.find((m) =>
+        m.from.r === selected.r && m.from.c === selected.c && m.r === r && m.c === c
+      );
       if (!move) return;
       if (isOnlineGame && onlineRef.current.tableId) {
         const clientMoveId = `${onlineRef.current.accountId || 'guest'}-${Date.now()}-${Math.random()
@@ -2343,80 +2298,7 @@ export default function CheckersBattleRoyal() {
       renderHighlights();
     };
 
-    const resolveBoardCellFromEvent = (event, isTouchPointer) => {
-      const rect = renderer.domElement.getBoundingClientRect();
-      pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-      pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
-      raycaster.setFromCamera(pointer, camera);
-
-      const boardOrigin = boardOriginRef.current;
-      if (boardOrigin) {
-        const boardPlane = new THREE.Plane(
-          new THREE.Vector3(0, 1, 0),
-          -boardOrigin.y
-        );
-        const worldPoint = new THREE.Vector3();
-        const hitOnPlane = raycaster.ray.intersectPlane(boardPlane, worldPoint);
-        if (hitOnPlane) {
-          const localC =
-            (worldPoint.x - boardOrigin.x) / boardOrigin.tile + 3.5;
-          const localR =
-            (worldPoint.z - boardOrigin.z) / boardOrigin.tile + 3.5;
-          const nearestC = Math.round(localC);
-          const nearestR = Math.round(localR);
-          const pickRadius = isTouchPointer
-            ? TOUCH_PICK_RADIUS_IN_TILES
-            : MOUSE_PICK_RADIUS_IN_TILES;
-          if (
-            nearestR >= 0 &&
-            nearestR < SIZE &&
-            nearestC >= 0 &&
-            nearestC < SIZE &&
-            Math.abs(localR - nearestR) <= pickRadius &&
-            Math.abs(localC - nearestC) <= pickRadius
-          ) {
-            return { r: nearestR, c: nearestC };
-          }
-        }
-      }
-
-      const hit = raycaster.intersectObjects(pickTiles, false)[0];
-      if (hit?.object?.userData) {
-        return { r: hit.object.userData.r, c: hit.object.userData.c };
-      }
-      return null;
-    };
-
-    const onPointerDown = (event) => {
-      if (!event.isPrimary) { pointerDownRef.current = null; return; }
-      if (event.pointerType === 'mouse' && event.button !== 0) return;
-      pointerDownRef.current = {
-        id: event.pointerId,
-        x: event.clientX,
-        y: event.clientY,
-        at: performance.now(),
-        pointerType: event.pointerType || 'mouse',
-        lookDragged: false
-      };
-      renderer.domElement.setPointerCapture?.(event.pointerId);
-
-    };
-
-    const onPointerMove = (event) => {
-      const pointerDown = pointerDownRef.current;
-      if (
-        !pointerDown ||
-        pointerDown.id !== event.pointerId ||
-        viewModeRef.current !== '3d'
-      ) {
-        return;
-      }
-      const dx = event.clientX - (pointerDown.lastX ?? pointerDown.x);
-      const dy = event.clientY - (pointerDown.lastY ?? pointerDown.y);
-      pointerDown.lastX = event.clientX;
-      pointerDown.lastY = event.clientY;
-      if (!pointerDown.lookDragged && Math.hypot(event.clientX - pointerDown.x, event.clientY - pointerDown.y) <= 12) return;
-      pointerDown.lookDragged = true;
+    const lookAround = (dx, dy) => {
       const look = playerFaceLookRef.current;
       look.yaw = clamp(
         look.yaw + dx * PLAYER_FACE_CAMERA_LOOK_DRAG_SPEED,
@@ -2431,47 +2313,7 @@ export default function CheckersBattleRoyal() {
       applyBottomPlayerFaceCamera(camera, look);
     };
 
-    const onPointerCancel = (event) => {
-      const pointerDown = pointerDownRef.current;
-      if (!pointerDown || pointerDown.id !== event.pointerId) return;
-      pointerDownRef.current = null;
-    };
-
-    const onPointerUp = (event) => {
-      const pointerDown = pointerDownRef.current;
-      pointerDownRef.current = null;
-      if (!pointerDown || pointerDown.id !== event.pointerId) return;
-      renderer.domElement.releasePointerCapture?.(event.pointerId);
-      if (!isCheckersTap(pointerDown, { x: event.clientX, y: event.clientY, at: performance.now() })) return;
-      const isTouchPointer = pointerDown.pointerType === 'touch' || pointerDown.pointerType === 'pen';
-      const cell = resolveBoardCellFromEvent(event, isTouchPointer);
-      if (cell) applyMove(cell.r, cell.c);
-    };
-
     const buildSceneAssets = async () => {
-      const pickMaterial = new THREE.MeshBasicMaterial({ visible: false });
-      const setupPickTiles = () => {
-        const { x, y, z, tile } = boardOriginRef.current;
-        pickTiles.forEach((pick) => { scene.remove(pick); pick.geometry.dispose(); });
-        pickTiles.length = 0;
-        for (let r = 0; r < SIZE; r += 1) {
-          for (let c = 0; c < SIZE; c += 1) {
-            const pick = new THREE.Mesh(
-              new THREE.BoxGeometry(tile * 0.94, 0.25, tile * 0.94),
-              pickMaterial
-            );
-            pick.position.set(
-              x + (c - 3.5) * tile,
-              y + 0.16,
-              z + (r - 3.5) * tile
-            );
-            pick.userData = { r, c };
-            pickTiles.push(pick);
-            scene.add(pick);
-          }
-        }
-      };
-
       const addVisibleBoardBase = () => {
         const boardBase = new THREE.Group();
         // The immediate board has no decorative rim. Align its tiles and top
@@ -2532,7 +2374,6 @@ export default function CheckersBattleRoyal() {
         chairs: chairsRef.current
       });
 
-      setupPickTiles();
       renderPiecesRef.current();
       renderCapturedPiecesRef.current();
       renderHighlights();
@@ -2628,8 +2469,11 @@ export default function CheckersBattleRoyal() {
 
 
       if (sceneDisposed) return;
-      boardOriginRef.current.tile = resolveCheckersPlayableTileSize(gltfBoardRef.current || proceduralBoard);
-      setupPickTiles();
+      if (gltfBoardRef.current) {
+        const tile = resolveCheckersPlayableTileSize(gltfBoardRef.current);
+        const y = checkersSurfaceY(gltfBoardRef.current, tile, boardOriginRef.current.y);
+        boardOriginRef.current = { x: 0, y, z: 0, tile };
+      }
       renderPiecesRef.current();
       renderCapturedPiecesRef.current();
       renderHighlights();
@@ -2653,12 +2497,18 @@ export default function CheckersBattleRoyal() {
     };
 
     renderer.domElement.style.touchAction = 'none';
-    renderer.domElement.addEventListener('pointerdown', onPointerDown, {
-      passive: true
+    const unbindPointer = bindCheckersPointer(renderer.domElement, {
+      activeBoard,
+      surface: () => boardOriginRef.current,
+      view: () => viewModeRef.current,
+      look: lookAround,
+      tap(event) {
+        const cell = pickCheckerCell(
+          event, renderer.domElement.getBoundingClientRect(), camera, piecesGroup, boardOriginRef.current
+        );
+        if (cell) applyMove(cell.r, cell.c);
+      }
     });
-    renderer.domElement.addEventListener('pointermove', onPointerMove);
-    renderer.domElement.addEventListener('pointerup', onPointerUp);
-    renderer.domElement.addEventListener('pointercancel', onPointerCancel);
     window.addEventListener('resize', onResize);
 
     let raf = 0;
@@ -2746,13 +2596,10 @@ export default function CheckersBattleRoyal() {
       sceneRef.current = null;
       chairLoadRequestRef.current += 1;
       replayControllerRef.current.cancel();
+      unbindPointer();
       controls.dispose();
       cancelAnimationFrame(raf);
       window.removeEventListener('resize', onResize);
-      renderer.domElement.removeEventListener('pointerdown', onPointerDown);
-      renderer.domElement.removeEventListener('pointermove', onPointerMove);
-      renderer.domElement.removeEventListener('pointerup', onPointerUp);
-      renderer.domElement.removeEventListener('pointercancel', onPointerCancel);
       disposeGroupMeshes(piecesGroupRef.current);
       piecesGroupRef.current?.clear?.();
       disposeGroupMeshes(capturedPiecesGroupRef.current);
@@ -2776,7 +2623,7 @@ export default function CheckersBattleRoyal() {
       cameraRef.current = null;
       controlsRef.current = null;
     };
-  }, [graphicsProfile, rebuildChairs]);
+  }, [graphicsProfile, rebuildChairs, activeBoard, renderHighlights]);
 
   useEffect(() => {
     const isOnlineGame = mode === 'online';
@@ -2884,9 +2731,9 @@ export default function CheckersBattleRoyal() {
         dark: Array.from({ length: Math.max(0, 12 - remaining.light) }, () => ({ side: 'light', king: false }))
       });
       renderPiecesRef.current();
-      renderHighlights();
       const matchStarted = remotePlayers.length === 2 && remotePlayers.some((player) => player.side === 'light') && remotePlayers.some((player) => player.side === 'dark');
       onlineRef.current.synced = matchStarted;
+      renderHighlights();
       setOnlineStatus(matchStarted ? 'in-game' : 'waiting');
       const myTurn = (remoteTurn === 'dark' ? 'dark' : 'light') === onlineRef.current.side;
       setStatus(!matchStarted ? 'Waiting for an opponent…' : draw ? 'Match drawn.' : winner ? 'Match complete.' : myTurn ? (requiredFrom ? 'Continue capturing with the selected piece.' : 'Your turn. Captures are compulsory.') : 'Waiting for opponent move…');
@@ -3316,7 +3163,10 @@ export default function CheckersBattleRoyal() {
   const replayLastMove = () => {
     if (!replayStateRef.current || pendingMoveRef.current || aiBusyRef.current ||
         rulesStateRef.current.requiredFrom || activeAnimationsRef.current.some((anim) => anim.type === 'move')) return;
-    replayControllerRef.current.play(replayStateRef.current.beforeBoard, () => renderPiecesRef.current());
+    replayControllerRef.current.play(replayStateRef.current.beforeBoard, () => {
+      renderPiecesRef.current();
+      renderHighlights();
+    });
   };
 
   const optionButton = (active) =>

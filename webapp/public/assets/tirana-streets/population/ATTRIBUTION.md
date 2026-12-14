@@ -18,3 +18,5 @@ Original human source: https://threejs.org/examples/models/gltf/readyplayer.me.g
 Creator/platform: Ready Player Me. These models are not CC0. The original metadata and existing project permissions apply to these derivatives; see `webapp/public/assets/table-tennis/CREDITS.md`. This change grants no additional licence.
 
 `bus-occupants.glb` is a derivative of the two Ready Player Me variants `citizen-0.glb` and `citizen-1.glb` above, under the same terms. It uses seated driver and passenger poses, decimated meshes, vertex colours sampled from the original materials and separate head meshes. Rebuild from `webapp` with Node 24 using `node scripts/tirana/bakeBusOccupants.mjs`. Nearby street NPCs use the eight rigged assets above.
+
+`street-readers.glb` uses the same two Ready Player Me source characters and terms as `bus-occupants.glb`. Rebuild the outdoor seated poses, page geometry and sampled colours with `node scripts/tirana/bakeBusOccupants.mjs --public-seats` from `webapp/` under Node 24. The book is procedural.

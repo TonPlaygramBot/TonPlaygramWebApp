@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
-import { createMatch } from '../shared/tabletennis/engine.js';
+import { advance, createMatch, queuedReturn, setInput, side } from '../shared/tabletennis/engine.js';
 import {
   careerResult,
   freshCareer,
@@ -220,4 +220,30 @@ test('the 15 drills progress through placement, defense and points at each stop'
     ...career,
     bestRally: 10
   });
+});
+
+test('local return marker stays on the selected half and spin animation follows the committed shot', () => {
+  for (const seat of [0, 1])
+    for (const endsSwapped of [true, false]) {
+      const server = 1 - seat;
+      const s = createMatch({ ai: false, firstServer: server });
+      s.endsSwapped = s.score.endsSwapped = endsSwapped;
+      s.ball.z = side(server, s) * 1.58;
+      s.players.forEach((p, i) => { p.z = side(i, s) * 1.7; });
+      setInput(s, server, { swing: 1, power: 0.1, autoHit: false });
+      advance(s, 1 / 240);
+      const sign = side(seat, s);
+      const target = { x: 0.32 * sign, z: -0.7 * sign };
+      setInput(s, seat, { swing: 1, shot: 'backspin', target, autoHit: true });
+      setInput(s, seat, { swing: 1, shot: 'drive', target: null });
+      assert.deepEqual(queuedReturn(s, seat).target, target);
+      assert.equal(queuedReturn(s, server), null);
+      const yaw = sign > 0 ? Math.PI : 0;
+      for (let i = 0; i < 480 && s.rally < 2; i++) advance(s, 1 / 240);
+      assert.equal(s.ball.spin, -0.75);
+      assert.equal(queuedReturn(s, seat), null);
+      assert.equal(humanPose(s, seat, yaw).action, 'backhand');
+      advance(s, 0.1);
+      assert.equal(humanPose(s, seat, yaw).action, 'backhand');
+    }
 });

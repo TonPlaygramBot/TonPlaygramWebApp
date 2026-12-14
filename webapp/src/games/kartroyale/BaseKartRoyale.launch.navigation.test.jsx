@@ -296,6 +296,14 @@ it('shows the current kart above rivals, a turn cue and a one-shot recovery cont
   await act(async()=>harness.game.onFrame({...frame,time:13,racers:[{...me,recoveryAt:10,velocityYaw:Math.PI}]}));
   expect(recover.disabled).toBe(false);
   expect(cue.textContent).toContain('Wrong way');
+  await act(async()=>harness.game.onFrame({...frame,time:14,drivingCue:'brake',
+    racers:[{...me,rejoin:{until:15.6,blocked:true}}]}));
+  expect(recover.disabled).toBe(false);
+  expect(cue.textContent).toBe('Traffic · retry');
+  await act(async()=>harness.game.onFrame({...frame,time:14.2,drivingCue:'lift',
+    racers:[{...me,recoveryAt:14.1,speed:0,rejoin:{until:15.5,lane:2,back:0}}]}));
+  expect(recover.disabled).toBe(true);
+  expect(cue.textContent).toBe('Rejoined right');
  }finally{await act(async()=>root.unmount());host.remove();}
 });
 

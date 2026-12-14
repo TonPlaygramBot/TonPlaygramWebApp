@@ -112,8 +112,9 @@ it('emits each observed sign once across street, kit, district and regional mark
   expect(observedShops.slice(0,43).every(s=>found.has(s.id))).toBe(true);
   expect(observedShops.slice(43,61).every(s=>found.has(s.id))).toBe(true);
   expect(observedShops.slice(61,78)).toHaveLength(17);
-  expect(observedShops.slice(78)).toHaveLength(13);
-  expect(found.size).toBe(91);
+  expect(observedShops.slice(78,91)).toHaveLength(13);
+  expect(observedShops.slice(91)).toHaveLength(15);
+  expect(found.size).toBe(106);
  }finally{
   for(const layer of layers)layer.dispose();
   images.mockRestore();canvas.mockRestore();vi.unstubAllGlobals();

@@ -1,3 +1,4 @@
+import {fitMarketCounter} from './ShopCounters';
 import {uploadRetailBatch} from '../tirana-street-life/retailBatches';
 import {reviewedRetailSites} from '../tirana-street-life/reviewedRetailSites.mjs';
 import {ShopAwnings,cafeFascia,finishCafeArms} from '../tirana-street-life/ShopAwnings';
@@ -32,6 +33,7 @@ export class NeighbourhoodLayer {
  readonly group=new T.Group();
  readonly mapped:MappedNeighbourhood;
  private parkFurniture:ParkFurniture;
+ get publicSeats(){return this.parkFurniture.seats;}
  private oldTown:OldTownPublicRealmLayer;
  private districtSites:ReturnType<typeof districtTwoSites>;
  private district?:T.Group;
@@ -93,6 +95,7 @@ export class NeighbourhoodLayer {
     });
     const instances:T.InstancedMesh[]=[];
     for(const [material,geos] of parts){const geo=mergeGeometries(geos,false);geos.forEach(g=>g.dispose());if(!geo)throw Error('Kit merge failed');
+     if(asset==='market')fitMarketCounter(geo,material.name);
      if(asset==='cafe'&&material.name==='Red canvas'&&cafeFascia(geo)){
        // The fascia stays on its original mesh. The matching cloth batch
        // has the same 48 slots as the kit, including its distant instances.

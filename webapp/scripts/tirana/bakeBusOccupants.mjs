@@ -45,20 +45,47 @@ async function citizen(index){
  return {scene,images};
 }
 
+// Use the same source rig and sampling for the outdoor poses. Only the
+// outerwear is recoloured per instance, keeping skin and paper independent.
+const outdoors=process.argv.includes('--public-seats');
+
+function book(){
+ const parts=[];
+ const panel=(colour,w,h,d,x,y,z,side)=>{
+  const g=new T.BoxGeometry(w,h,d).deleteAttribute('uv');
+  const rgb=new Uint8Array(g.attributes.position.count*3),ink=new T.Color(colour).multiplyScalar(255);
+  for(let i=0;i<rgb.length;i+=3)ink.toArray(rgb,i);
+  g.setAttribute('color',new T.BufferAttribute(rgb,3,true));
+  // The reader faces local +Z. Open pages fold back towards the hands.
+  parts.push(g.translate(x,y,z).rotateY(side*.23).rotateX(.73).translate(0,.246,.371));
+ };
+ for(const side of [-1,1]){
+  panel(0x235777,.164,.224,.008,side*.082,0,.013,side);
+  panel(0xfff0cd,.157,.214,.017,side*.079,0,0,side);
+  for(let i=0;i<10;i++){
+   const w=i%4===3?.067:.113;
+   panel(0x616775,w,.003,.001,side*.08,.076-i*.016,-.009,side);
+  }
+ }
+ panel(0x173950,.018,.223,.016,0,0,.013,0);
+ return parts;
+}
+
 function fit(scene,driver){
+ const reading=outdoors&&driver;
  const root=new T.Group();root.add(scene);
  scene.scale.multiplyScalar(1.71/new T.Box3().setFromObject(scene).getSize(v()).y);
  scene.position.sub(scene.getObjectByName('Hips').getWorldPosition(v()));
  for(const arm of ['Left','Right']){
   const sign=arm==='Left'?1:-1,x=sign*.104;
-  reach(root,[arm+'UpLeg',arm+'Leg',arm+'Foot'],v(x,-.34,.43),v(x,.06,.72));
+  reach(root,[arm+'UpLeg',arm+'Leg',arm+'Foot'],outdoors?v(x,-.496,.352):v(x,-.34,.43),v(x,outdoors?-.04:.06,.72));
   const foot=scene.getObjectByName(arm+'Foot');
-  aim(root,foot,scene.getObjectByName(arm+'ToeBase'),foot.getWorldPosition(v()).add(v(0,-.04,.18)));
-  const target=driver?v(sign*.225,.491,.292):v(sign*.13,.087,.23);
+  aim(root,foot,scene.getObjectByName(arm+'ToeBase'),foot.getWorldPosition(v()).add(v(0,outdoors ? -.125 : -.04,.18)));
+  const target=reading?v(sign*.165,.202,.307):driver?v(sign*.225,.491,.292):v(sign*.13,.087,.23);
   reach(root,[arm+'Arm',arm+'ForeArm',arm+'Hand'],target,v(sign*.35,0,.105));
   const hand=scene.getObjectByName(arm+'Hand');
-  aim(root,hand,scene.getObjectByName(arm+'HandMiddle1'),target.clone().add(driver?v(-sign*.026,.051,.079):v(-sign*.055,-.022,.076)));
-  if(driver){
+  aim(root,hand,scene.getObjectByName(arm+'HandMiddle1'),target.clone().add(reading?v(-sign*.035,.058,.06):driver?v(-sign*.026,.051,.079):v(-sign*.055,-.022,.076)));
+  if(driver&&!reading){
    // Wrap each finger over the rim and inwards towards the palm.
    for(const finger of ['Index','Middle','Ring','Pinky']){
     const bones=[1,2,3,4].map(i=>scene.getObjectByName(arm+'Hand'+finger+i));
@@ -93,6 +120,20 @@ function paintMesh(mesh,images,budget){
    tint.setRGB(data[j]/255,data[j+1]/255,data[j+2]/255,T.SRGBColorSpace);
   }else tint.copy(mesh.material.color);
   if(mesh.name==='Wolf3D_Outfit_Top')tint.setHex(0xffffff);
+  if(outdoors){
+   // The source uses skin-coloured fabric across the legs. Separate the
+   // trouser and sock material from exposed hands, preserving fold shading.
+   if(mesh.name==='Wolf3D_Outfit_Bottom'){
+    const value=.58+1.3*tint.g;
+    tint.setHex(0x394655).multiplyScalar(value);
+   }
+   if(mesh.name==='Wolf3D_Body'&&point.y<-.25)tint.setHex(0x212933);
+   if(mesh.name==='Wolf3D_Outfit_Footwear')tint.setHex(0x282327);
+   if(mesh.name==='Wolf3D_Outfit_Top'&&x<.15&&y>1.33&&z>.046){
+    // Retain the lapels and recessed collar instead of a flat colour.
+    tint.multiplyScalar(x<.047&&z>.065 ? .57 : .85);
+   }
+  }
   if(mesh.name==='Wolf3D_Head'){
    const line=1.745+.45*z-.24*x+.012*Math.sin(32*z);
    tint.lerp(hair,T.MathUtils.smoothstep(y,line-.006,line+.012));
@@ -122,8 +163,14 @@ for(const index of [0,1]){
  const {scene,images}=await citizen(index);
  fit(scene,index===1);
  const part=(name,count)=>paintMesh(scene.getObjectByName(name),images,count);
- install(index?'Pilot':'Rider',[part('Wolf3D_Body',index?1050:380),part('Wolf3D_Outfit_Bottom',340),part('Wolf3D_Outfit_Footwear',160)]);
- install(index?'Uniform':'Jacket',[part('Wolf3D_Outfit_Top',540)]);
+ if(outdoors){
+  install(index?'Reading':'Waiting',[part('Wolf3D_Body',1100),part('Wolf3D_Outfit_Bottom',580),
+   part('Wolf3D_Outfit_Footwear',310),...(index?book():[])]);
+  install(index?'ReaderCoat':'Coat',[part('Wolf3D_Outfit_Top',850)]);
+ }else{
+  install(index?'Pilot':'Rider',[part('Wolf3D_Body',index?1050:380),part('Wolf3D_Outfit_Bottom',340),part('Wolf3D_Outfit_Footwear',160)]);
+  install(index?'Uniform':'Jacket',[part('Wolf3D_Outfit_Top',540)]);
+ }
  const head=[part('Wolf3D_Head',970),part('EyeLeft',58),part('EyeRight',58)];
  const beard=scene.getObjectByName('Wolf3D_Beard');
  if(beard)head.push(paintMesh(beard,images,110));
@@ -134,4 +181,4 @@ globalThis.FileReader=class {
  async readAsArrayBuffer(blob){this.result=await blob.arrayBuffer();this.onloadend();}
 };
 const data=await new GLTFExporter().parseAsync(output,{binary:true});
-await writeFile(new URL('bus-occupants.glb',folder),new Uint8Array(data));
+await writeFile(new URL(outdoors?'street-readers.glb':'bus-occupants.glb',folder),new Uint8Array(data));

@@ -3,8 +3,8 @@
 export type ShopPaint = {
   id:string;host:string;name:string;x:number;z:number;yaw:number;width:number;
   bg:string;fg:string;edge:string;canvas?:string;mark?:string;
-  style?:'cross'|'clock'|'outline'|'script'|'light'|'italic'|'optics'|'flower';
-  label?:string;subtitle?:string;caps?:boolean;stripe?:boolean;underline?:boolean;accent?:boolean;split?:number;accentAt?:number;
+  style?:'cross'|'clock'|'outline'|'script'|'light'|'italic'|'optics'|'flower'|'curl'|'roundel'|'one'|'oval';
+  label?:string;subtitle?:string;caps?:boolean;stripe?:boolean;outline?:boolean;underline?:boolean;accent?:boolean;split?:number;accentAt?:number;
 };
 
 export const observedShops:readonly ShopPaint[] = [
@@ -288,4 +288,50 @@ export const observedShops:readonly ShopPaint[] = [
   {id:"arterial/node/6841113815",host:"685128636",name:"Chlò",
     x:358.73,z:-662.949,yaw:-1.938,width:4.15,
     bg:"#e2dcd0",fg:"#463834",edge:"#bbb099",style:"light"},
+  // Fresku, Qyteti Studenti, Blloku, Elbasanit and the ring road.
+  {id:"node/6806581242",host:"725980211",name:"Alna",
+    x:3073.423616,z:-2072.966895,yaw:-3.127534,width:5,
+    bg:"#dbd8cf",fg:"#aa3742",edge:"#402929",style:"script",outline:true},
+  {id:"node/8039908385",host:"398520899",name:"Sushi Dragon",
+    x:811.46718,z:634.423242,yaw:0.41397,width:4.523186,
+    bg:"#30292e",fg:"#ff9194",edge:"#ebdeda",caps:true,style:"curl"},
+  {id:"commercial-frontage/node/12122764210",host:"404081116",name:"Cotonella",
+    x:-213.681,z:589.806,yaw:0.223,width:4.8,
+    bg:"#282325",fg:"#fff7eb",edge:"#474142",caps:true},
+  {id:"commercial-frontage/node/12122764207",host:"404081111",name:"Sensation",
+    x:-158.723,z:576.061,yaw:0.226,width:4.8,
+    bg:"#302b2f",fg:"#fff6ef",edge:"#595256",style:"script",underline:true},
+  {id:"commercial-frontage/node/6810072931",host:"575662890",name:"Vodafone",
+    x:667.897,z:890.973,yaw:2.299,width:4.036,
+    bg:"#b73748",fg:"#fff9f6",edge:"#922636",label:"vodafone",style:"roundel"},
+  {id:"commercial-frontage/node/9128749737",host:"575662890",name:"One",
+    x:673.01,z:898.551,yaw:2.328,width:2.779,
+    bg:"#633b79",fg:"#faf3ef",edge:"#e29430",label:"one",style:"one"},
+  {id:"node/12071372066",host:"404081113",name:"coco",
+    x:-189.014,z:507.235,yaw:-2.939,width:4.8,
+    bg:"#d3bdac",fg:"#2e2b2e",edge:"#a6947d",style:"light"},
+  {id:"commercial-frontage/node/12122764209",host:"404081116",name:"Senso Unico",
+    x:-208.736,z:588.686,yaw:0.223,width:4.8,
+    bg:"#bb7b4e",fg:"#312925",edge:"#995d39",caps:true},
+  {id:"commercial-frontage/node/12122764214",host:"404081116",name:"Jardin",
+    x:-233.566,z:594.312,yaw:0.223,width:4.8,
+    bg:"#d3c9bd",fg:"#433931",edge:"#a29887",caps:true,style:"light"},
+  {id:"node/4790114623",host:"551320357",name:"Beautyline",
+    x:577.94,z:256.946,yaw:-1.816,width:4.8,
+    bg:"#97353b",fg:"#faf5ef",edge:"#732b30",label:"beautyline",style:"light"},
+  {id:"node/5327509547",host:"551320361",name:"Aurora",
+    x:552.179,z:292.831,yaw:-1.829,width:4.8,
+    bg:"#2c2426",fg:"#deaf67",edge:"#8e4140",style:"script",subtitle:"FAST FOOD"},
+  {id:"commercial-frontage/node/12122764215",host:"404081116",name:"Dou Dou",
+    x:-241.265,z:596.057,yaw:0.223,width:4.8,
+    bg:"#b2a18d",fg:"#fff6e9",edge:"#776657",label:"dou",style:"oval"},
+  {id:"node/12122764216",host:"404081116",name:"Delirium",
+    x:-247.601,z:597.483,yaw:0.223,width:4.8,
+    bg:"#d0cbca",fg:"#242227",edge:"#827d7a",caps:true,style:"light"},
+  {id:"commercial-frontage/node/10905557190",host:"229660867",name:"Infiniti Office",
+    x:-332.927,z:-929.269,yaw:0.235,width:4.8,
+    bg:"#183e87",fg:"#f3f5fe",edge:"#466ab0",label:"KANCELARI",subtitle:"Infiniti"},
+  {id:"commercial-frontage/node/5807155979",host:"934087925",name:"One",
+    x:-265.208,z:-936.583,yaw:0.289,width:4.8,
+    bg:"#56375f",fg:"#fff7fa",edge:"#ec922e",label:"one",style:"one"},
 ];

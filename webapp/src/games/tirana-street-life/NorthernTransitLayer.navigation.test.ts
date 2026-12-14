@@ -81,14 +81,17 @@ test('actual sites stay within five draws and fixed batch allocations, including
   const meshes = layer.group.children.filter(m=>m instanceof T.InstancedMesh);
   expect(meshes).toHaveLength(5);
   const maxima = [0,0,0,0,0];
+  const seats=new Set<number>();
   let seconds=0;
   for(const battery of [false,true]) for(const [,x,z] of TRANSIT_SITES) {
     layer.update(seconds++,{x,z},battery);
+    for(const seat of layer.seats)seats.add(seat.id);
     meshes.forEach((m,i)=>{
       expect(m.count).toBeLessThanOrEqual(m.instanceMatrix.count);
       maxima[i]=Math.max(maxima[i],m.count);
     });
   }
+  expect(seats).toEqual(new Set(TRANSIT_SITES.filter(row=>row[4]==='shelter'&&row[7]).map(row=>row[0])));
   expect(maxima.every(n=>n>0)).toBe(true);
   const spy=vi.fn();
   for(const m of meshes)m.geometry.addEventListener('dispose',spy);
@@ -354,4 +357,20 @@ test('shelter headers carry simulated time across midnight without uploading the
     expect(texture.version).toBe(revision);
     expect(text).not.toHaveBeenCalled();
   }finally{layer.dispose();}
+});
+
+test('one raised platform spans partial pavement at the pharmacy and at three road bends',()=>{
+  canvas();
+  const layer=new NorthernTransitLayer();
+  for(const [time,id] of [2619377176,5295609242,5340962800,7798115485].entries()){
+    const row=TRANSIT_SITES.find(r=>r[0]===id)!;
+    const [,x,z]=row;
+    expect(row[10]).toBe(.23);
+    layer.update(time,{x,z},false);
+    if(row[7]){
+      const seat=layer.seats.find(s=>s.id===id)!;
+      expect(seat.y-groundHeight(x,z)).toBeCloseTo(.23+.486);
+    }
+  }
+  layer.dispose();
 });

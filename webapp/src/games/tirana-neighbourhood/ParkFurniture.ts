@@ -1,3 +1,4 @@
+import type {PublicSeat} from '../tirana-street-life/SeatedResidents';
 import * as T from 'three';
 import {ribbonExclusion} from '../tirana-street-detail/roadDetailCore.mjs';
 import type {StreetDetailOptions} from '../tirana-street-detail/StreetDetailLayer';
@@ -13,6 +14,7 @@ const sites=BENCHES.map(([id,x,z,yaw,width,style,pavement])=>({
 /** Shared city benches. The original nearby cap and race clearance are
  * unchanged. Every selected seat can appear on the first visible frame. */
 export class ParkFurniture {
+  readonly seats:PublicSeat[]=[];
   readonly group=new T.Group();
   private near:ReturnType<typeof nearbyIndex<(typeof sites)[number]>>;
   private meshes=new Map<number,T.InstancedMesh>();
@@ -44,9 +46,14 @@ export class ParkFurniture {
     if(this.dead)return;
     const points=this.near(viewer,battery?110:200,battery?24:48);
     for(const mesh of this.meshes.values())mesh.count=0;
+    this.seats.length=0;
     for(const p of points){
       const mesh=this.kit(p.style);
       this.pose.position.set(p.x,groundHeight(p.x,p.z)+p.pavement,p.z);
+      if(p.width>=1.35){
+        const top=p.style===2||p.style===3?.483:.478;
+        this.seats.push({id:p.id,x:p.x,y:this.pose.position.y+top,z:p.z,yaw:p.yaw+Math.PI,shelter:false});
+      }
       this.pose.rotation.set(0,p.yaw,0);
       this.pose.scale.set(p.width/BENCH_WIDTH,1,1);
       this.pose.updateMatrix();

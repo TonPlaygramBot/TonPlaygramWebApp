@@ -12,7 +12,7 @@ const city=vi.hoisted(()=>({
   buildings:[],landmarks:[],parks:[],areas:[],water:[],
   roads:[
     {a:[-1000,-300],b:[-1000,1100],w:8},
-    {a:[-1000,1100],b:[400,1100],w:8},
+    {a:[-1000,1100],b:[400,1100],w:8,name:'Rruga e Tregut'},
     {a:[400,1100],b:[400,-240],w:8},
   ]
 }));
@@ -127,6 +127,100 @@ describe.each([['original',Original],['Career',Career]])('%s map',(_,MapComponen
     expect(lines.every(l=>l.getAttribute('points')===route.map(p=>p.x+','+p.z).join(' '))).toBe(true);
     press('Show full route');
     expect(endpoint()).toBeNull();
+  });
+  it('inspects each mapped turn and final walk without changing the destination, active task or local zoom',()=>{
+    const onDestination=vi.fn();
+    const task={name:'Delivery',point:destination,followStopId:destination.id};
+    const driver={...route[0],heading:0,carId:'kart'};
+    mount({route,destination,player:driver,task,onDestination});
+    clickText('Tasks');clickText('Show task');
+    press('Zoom in');
+    const browsing=frame();
+    const preview=()=>node.querySelector('[aria-label="Route preview"]');
+    const marker=()=>svg().querySelector('[aria-label="Previewed step"]');
+    function checkStep(p,instruction,text){
+      const [x,z,w,h]=frame();
+      expect(x+w/2).toBeCloseTo(p.x);
+      expect(z+h/2).toBeCloseTo(p.z);
+      expect(marker().getAttribute('transform')).toContain('translate('+p.x+' '+p.z+')');
+      expect(preview().querySelector('strong').textContent).toBe(instruction);
+      expect(preview().textContent).toContain(text);
+    }
+    press('Preview route steps');
+    expect(button('Previous route step').disabled).toBe(true);
+    checkStep(route[1],'Turn left','Rruga e Tregut');
+    expect(preview().textContent).toContain('Step 1 of 4 · 1.4 km');
+    expect(marker().getAttribute('transform')).toContain('rotate(90)');
+    press('Next route step');
+    checkStep(route[2],'Turn left','Head north');
+    expect(marker().getAttribute('transform')).toContain('rotate(0)');
+    press('Next route step');
+    checkStep(route[3],'Park, then walk','Saved café');
+    press('Next route step');
+    checkStep(destination,'Destination','Saved café');
+    expect(button('Next route step').disabled).toBe(true);
+    press('Previous route step');
+    checkStep(route[3],'Park, then walk','Saved café');
+    press('Exit route preview');
+    expect(preview()).toBeNull();
+    expect(marker()).toBeNull();
+    expect(frame()).toEqual(browsing);
+    expect(onDestination).not.toHaveBeenCalled();
+    clickText('Set destination');
+    const [pin,owner]=onDestination.mock.calls[0];
+    expect(pin.name).toBe('Delivery');
+    expect(owner).toBe(MapComponent===Career?destination.id:undefined);
+  });
+  it('keeps a preview through resize and equivalent routes, resets stale turns and lets a manual drag take over',()=>{
+    const walker={...route[0],heading:0};
+    const trip={route,destination,player:walker};
+    mount(trip);
+    press('Show full route');press('Preview route steps');press('Next route step');
+    rect={...rect,width:520,height:230};act(()=>resize());
+    mount({...trip,route:route.map(p=>({...p}))});
+    expect(node.textContent).toContain('Step 2 of 4');
+    const [x,z,w,h]=frame();
+    expect(w/h).toBeCloseTo(520/230);
+    expect(x+w/2).toBeCloseTo(route[2].x);
+    expect(z+h/2).toBeCloseTo(route[2].z);
+    press('Exit route preview');
+    expect(button('Return to player')).toBeTruthy();
+    press('Preview route steps');
+    mount({...trip,route:route.slice(2)});
+    expect(button('Exit route preview')).toBeNull();
+    expect(frame()[2]).toBe(900);
+    press('Preview route steps');
+    touch('down',1,130,225);touch('up',1,210,225);
+    expect(button('Exit route preview')).toBeNull();
+    const manual=frame();
+    mount({...trip,route:[...trip.route]});
+    expect(frame()).toEqual(manual);
+    press('Preview route steps');
+    mount({...trip,route:[],destination:null});
+    expect(button('Exit route preview')).toBeNull();
+    expect(button('Preview route steps')).toBeNull();
+    expect(svg().querySelector('[aria-label="Previewed step"]')).toBeNull();
+  });
+  it('previews the rejoin point, skips completed turns and never offers steps for unavailable routes or arrival',()=>{
+    const walker={x:-980,z:200,heading:0};
+    mount({route,destination,player:walker});
+    press('Preview route steps');
+    expect(node.textContent).toContain('Rejoin route');
+    expect(node.textContent).toContain('Step 1 of 5 · 20 m');
+    const [x,z,w,h]=frame();
+    expect(x+w/2).toBeCloseTo(-1000);
+    expect(z+h/2).toBeCloseTo(200);
+    mount({route,destination,player:{x:100,z:1100,heading:0}});
+    expect(button('Exit route preview')).toBeNull();
+    press('Preview route steps');
+    expect(node.textContent).toContain('Step 1 of 3 · 300 m');
+    mount({route,destination,player:{...destination,heading:0}});
+    expect(button('Preview route steps')).toBeNull();
+    expect(node.textContent).toContain('You have arrived');
+    mount({route:[],destination});
+    expect(button('Preview route steps')).toBeNull();
+    mount({route,destination,player:{...walker,aircraftId:'aircraft'}});
+    expect(button('Preview route steps')).toBeNull();
   });
   it('consumes a fast swipe on release without placing a pin and still supports tap-to-route',()=>{
     const onDestination=vi.fn();

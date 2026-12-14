@@ -1,9 +1,13 @@
-import {useEffect, useRef, useState, type KeyboardEvent, type PointerEvent} from 'react';
+import {useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent} from 'react';
 import {constrainView, fitView, inBounds, panView, screenPoint, zoomView, type Point, type View} from './mapCore.mjs';
 
-type Trip = {player?:Point; destination?:Point|null; route:Point[]};
+import {mapDirections, type RouteStep} from './navigationGuidance.mjs';
+
+type Trip = {player?:Point & {speed?:number;carId?:string|null;aircraftId?:string|null}; destination?:Point|null; route:Point[]};
 type Pixel = {x:number; y:number};
-type Frame = {view:View; mode:'local'|'city'|'route'};
+type Browse = {view:View; mode:'local'|'city'|'route'};
+type Frame = Browse | {view:View; mode:'step'; step:RouteStep; goal:Point; previous:Browse};
+const samePoint = (a:Point,b?:Point|null)=>a.x===b?.x && a.z===b?.z;
 type Gesture = {view:View; start:Pixel[]; dragged:boolean; label?:string};
 type Contact = PointerEvent<SVGSVGElement>;
 type Size = {width:number; height:number};
@@ -35,7 +39,9 @@ export function routeView({route,player,destination}:Trip,{width,height}:Size,bo
 }
 
 export function useMapViewport(bounds:readonly number[],trip:Trip){
-  const {player}=trip;
+  const {player,destination,route}=trip;
+  const {guidance,steps}=useMemo(()=>mapDirections(route,player,player?.aircraftId?null:destination,player?.carId?'drive':'walk'),
+    [route,player?.x,player?.z,player?.speed,player?.aircraftId,player?.carId,destination?.x,destination?.z]);
   const svg=useRef<SVGSVGElement>(null);
   const [frame,setFrame]=useState<Frame>(()=>player
     ? {mode:'local',view:{x:player.x-450,z:player.z-450,w:900,h:900}}
@@ -48,7 +54,10 @@ export function useMapViewport(bounds:readonly number[],trip:Trip){
   const gesture=useRef<Gesture|null>(null);
   const latest=useRef(trip);
   latest.current=trip;
-  function change(next:View,kind:Frame['mode']='local'){
+  const index=frame.mode==='step' && samePoint(frame.goal,destination)
+    ? steps.findIndex(s=>samePoint(s.point,frame.step.point)&&s.direction===frame.step.direction&&s.instruction===frame.step.instruction)
+    : -1;
+  function change(next:View,kind:Browse['mode']='local'){
     if(kind==='local')localWidth.current=Math.min(900,next.w);
     live.current={mode:kind,view:next};
     setFrame(live.current);
@@ -76,6 +85,34 @@ export function useMapViewport(bounds:readonly number[],trip:Trip){
     const h=w*size.current.height/size.current.width;
     change(constrainView({x:point.x-w/2,z:point.z-h/2,w,h},bounds));
   }
+  // Inspecting a turn is temporary. Keep the active destination, task pin
+  // and player's local zoom independent from the inspected route vertex.
+  function showStep(i:number){
+    const step=steps[i];
+    if(!step||!destination||!inBounds(step.point,bounds))return;
+    cancel();
+    const current=live.current;
+    const previous=current.mode==='step'?current.previous:current;
+    const w=180,h=w*size.current.height/size.current.width;
+    const view=constrainView({x:step.point.x-w/2,z:step.point.z-h/2,w,h},bounds);
+    live.current={mode:'step',goal:destination,step,view,previous};
+    setFrame(live.current);
+  }
+  function exitPreview(){
+    const current=live.current;
+    if(current.mode!=='step')return;
+    if(current.previous.mode==='route'&&route.length)return showRoute();
+    if(current.previous.mode==='city')return fit(bounds);
+    focus(centre(current.previous.view),current.previous.view.w);
+  }
+  // If the player passes the previewed junction or a new route removes it,
+  // don't leave them looking at a stale turn in a different neighbourhood.
+  useEffect(()=>{
+    if(frame.mode==='step'&&index<0){
+      if(player)focus(player,localWidth.current);
+      else fit(bounds);
+    }
+  },[frame.mode,index]);
   function zoom(factor:number,anchor=centre(live.current.view)){
     cancel();
     change(zoomView(live.current.view,factor,anchor,bounds));
@@ -100,6 +137,12 @@ export function useMapViewport(bounds:readonly number[],trip:Trip){
       setWidth(width);
       if(live.current.mode==='city')return fit(bounds);
       if(live.current.mode==='route')return showRoute();
+      if(live.current.mode==='step'){
+        const {step,view:{w}}=live.current,h=w*height/width;
+        live.current={...live.current,view:constrainView({x:step.point.x-w/2,z:step.point.z-h/2,w,h},bounds)};
+        setFrame(live.current);
+        return;
+      }
       const current=live.current.view;
       const h=current.w*height/width;
       change(constrainView({...current,z:current.z+(current.h-h)/2,h},bounds));
@@ -173,7 +216,9 @@ export function useMapViewport(bounds:readonly number[],trip:Trip){
     if(!r.width||!r.height||e.clientX<r.left||e.clientY<r.top||
       e.clientX>r.left+r.width||e.clientY>r.top+r.height)return;
     const point=screenPoint(live.current.view,{x:e.clientX,y:e.clientY},r);
-    if(inBounds(point,bounds))return {point,label:g.label,scale:live.current.view.w/r.width};
+    if(!inBounds(point,bounds))return;
+    if(live.current.mode==='step')change(live.current.view);
+    return {point,label:g.label,scale:live.current.view.w/r.width};
   }
   function key(e:KeyboardEvent<SVGSVGElement>){
     if(e.key==='+'||e.key==='=')zoom(1.4);
@@ -186,7 +231,8 @@ export function useMapViewport(bounds:readonly number[],trip:Trip){
     }else return;
     e.preventDefault();
   }
-  return {view:frame.view,width,svg,zoom,fit,showRoute,returnToPlayer:frame.mode==='route'&&!!player,
+  const preview={guidance,steps,index,step:steps[index],showStep,exitPreview};
+  return {preview,view:frame.view,width,svg,zoom,fit,showRoute,returnToPlayer:frame.mode==='route'&&!!player,
     centrePlayer:()=>{if(player)focus(player,localWidth.current);},
     selectPoint:(p:Point)=>focus(p,Math.min(live.current.view.w,360)),
     finish,events:{onPointerDown:down,onPointerMove:move,onPointerCancel:finish,onLostPointerCapture:finish,onKeyDown:key}};

@@ -4,7 +4,7 @@
 
 A follow-up to the [Nëntëkatëshet review](tirana-nine-storey-shopfronts.md).
 The shared Tirana 27 and Racing renderer now uses local colours, lettering,
-trim and selected cloth finishes for 91 existing bays. The game keeps the
+trim and selected cloth finishes for 106 existing bays. The game keeps the
 original tenant, road, facade orientation, door, collision and opening hours.
 The shopfronts and text are drawn procedurally. No photos, new image
 requests, imported logos or new map points are involved.
@@ -144,7 +144,7 @@ name and coordinates when the directory is reloaded.
 The current directory has 3,001 named locations. Of those, 2,097 carry a
 street name, covering 398 distinct street labels. The other 904 can still
 be found by name or type. These counts reflect the game data. Only the
-91 shopfront finishes listed here have this specific photo review.
+106 shopfront finishes listed here have this specific photo review.
 
 | Category | Locations |
 | --- | ---: |
@@ -234,3 +234,54 @@ were excluded. The photographs establish the appearance at capture time.
 | — | Neranxi | [9128749831](https://www.openstreetmap.org/node/9128749831) | [2023-10-29](https://panoramax.xyz/#pic=e15c815c-d148-420b-91c3-d90f21598079) | Deep blue NERANXI with a red initial emblem on cream slats above green ORGANIC MARKET. Earlier photo by Robot8A in October 2023. |
 | — | Mon cheri | [13004788916](https://www.openstreetmap.org/node/13004788916) | [2026-02-11](https://panoramax.xyz/#pic=97b64ba1-2038-4f9f-96ee-bd2153ae6030) | Deep red raised Mon Chéri script repeated around the white tiled corner above black framing at a pedestrian crossing. |
 | Rruga e Dibrës | Chlò | [6841113815](https://www.openstreetmap.org/node/6841113815) | [2026-02-13](https://panoramax.xyz/#pic=6c75ac83-dfbe-41d1-bcdb-e1baf92dcb66) | Dark narrow Chlò on a small cream moulded portal in the older low row, beside a brick doorway. An air-conditioner projects over the left edge. |
+
+## Fresku, Qyteti Studenti, Blloku, Elbasanit and the ring road
+
+The 15 ground-floor faces below follow [Panoramax](https://panoramax.xyz/)
+street photographs by **IrdiIs** from February and March 2026, licensed
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+Lettering, marks and colours are hand-drawn approximations from the street.
+The references establish the appearance on the dates linked. They do not
+verify exact entrance coordinates or the full width of the facade. The
+existing map anchors, curb clearance and window openings remain in use.
+The upper-floor salon above a separate pet shop was excluded.
+
+| Street in game | Shop | Map record | Street photograph | Reference cues |
+| --- | --- | --- | --- | --- |
+| Rruga Sotir Caci | Alna | [6806581242](https://www.openstreetmap.org/node/6806581242) | [2026-02-20](https://panoramax.xyz/#pic=5026cc41-e1d4-46bb-9fbd-3ce8431d1539) | Red Alna script with a dark outline above sand-coloured awnings next door to Barber Class. Vertical white ALN lettering also visible below. |
+| Rruga Pjetër Budi | Sushi Dragon | [8039908385](https://www.openstreetmap.org/node/8039908385) | [2026-02-24](https://panoramax.xyz/#pic=7ddd92b0-d6c3-4240-bff2-cf78e2fde3e5) | Large salmon SUSHI DRAGON on a black board over a recessed entrance in the brick corner building. A light curled mark separates the words. |
+| Rruga Brigada VIII | Cotonella | [12122764210](https://www.openstreetmap.org/node/12122764210) | [2026-02-27](https://panoramax.xyz/#pic=95653598-80ac-4db7-a337-452d2bf6f5f4) | Raised white COTONELLA on black above striped fabric just to the left of the wood-tone Senso Unico sign. |
+| Rruga Brigada VIII | Sensation | [12122764207](https://www.openstreetmap.org/node/12122764207) | [2026-02-27](https://panoramax.xyz/#pic=98af3051-9003-4fa6-839a-33cc3518b697) | White handwritten Sensation with horizontal rules and small pale type on a deep charcoal projecting awning next to a yellow frame. |
+| Rruga e Elbasanit | Vodafone | [6810072931](https://www.openstreetmap.org/node/6810072931) | [2026-02-16](https://panoramax.xyz/#pic=58833763-ba99-4f52-ae85-2d0950463de8) | White lowercase vodafone with the white circular mark on a red fascia, directly adjacent to the purple One shop. The red board continues beyond frame. |
+| Rruga e Elbasanit | One | [9128749737](https://www.openstreetmap.org/node/9128749737) | [2026-02-16](https://panoramax.xyz/#pic=58833763-ba99-4f52-ae85-2d0950463de8) | Purple panel with white one and orange accent, plus a square projecting mark. Sits immediately between Vodafone and the black storefront with a green sign. |
+| Bulevardi Bajram Curri | coco | [12071372066](https://www.openstreetmap.org/node/12071372066) | [2026-02-12](https://panoramax.xyz/#pic=d8952e65-9de2-4c7b-acba-ace062ab070a) | Raised black lowercase coco on a cream stone frontage above narrow black framing, immediately beside a faded brown awning. |
+| Rruga Brigada VIII | Senso Unico | [12122764209](https://www.openstreetmap.org/node/12122764209) | [2026-02-27](https://panoramax.xyz/#pic=95653598-80ac-4db7-a337-452d2bf6f5f4) | Dark raised SENSO UNICO lettering on a warm wood-coloured panel, next to Cotonella. A tree trunk partly obscures the first word. |
+| Rruga Brigada VIII | Jardin | [12122764214](https://www.openstreetmap.org/node/12122764214) | [2026-02-27](https://panoramax.xyz/#pic=48993c3b-10f9-41ef-bdcd-44caf704c544) | Thin dark capitals spelling JARDIN repeated along the valance of the pale canopy above warm lights. A white car partly covers the nearest bay. |
+| Bulevardi Bajram Curri | Beautyline | [4790114623](https://www.openstreetmap.org/node/4790114623) | [2026-02-27](https://panoramax.xyz/#pic=9004c965-7e4f-41a9-b3f7-b914550a043d) | White lowercase beautyline on a narrow red fascia beside Credins Bank and a deep brown awning. The right edge is partly covered. |
+| Bulevardi Bajram Curri | Aurora | [5327509547](https://www.openstreetmap.org/node/5327509547) | [2026-02-27](https://panoramax.xyz/#pic=fb7f1c7a-03f0-4440-9c19-32af7a7cd1a4) | Gold script Aurora over smaller outlined Fast Food on a very dark sign with a light chef graphic to the left, just past the spice shop. Branches partially obscure the sign. |
+| Rruga Brigada VIII | Dou Dou | [12122764215](https://www.openstreetmap.org/node/12122764215) | [2026-02-27](https://panoramax.xyz/#pic=151ec15c-7bbf-489a-a188-c278e7199d28) | Pale handwritten dou over dou on an oval taupe panel against a pale horizontal band, directly to the right of DELIRIUM. |
+| Rruga Vaso Pasha | Delirium | [12122764216](https://www.openstreetmap.org/node/12122764216) | [2026-02-27](https://panoramax.xyz/#pic=151ec15c-7bbf-489a-a188-c278e7199d28) | Tall dark raised DELIRIUM on pale cladding with small shadows, beside the pale oval dou dou sign near the end of the Brigada VIII block. |
+| — | Infiniti Office | [10905557190](https://www.openstreetmap.org/node/10905557190) | [2026-03-02](https://panoramax.xyz/#pic=4a3bcf6b-3ecd-46cc-b4fd-a19777a858cf) | Tall white KANCELARI and smaller Infiniti on a blue panel. White dots continue down the blue side pillars, next to dark glazing under a tall ribbon of windows. |
+| Rruga Asim Vokshi | One | [5807155979](https://www.openstreetmap.org/node/5807155979) | [2026-02-22](https://panoramax.xyz/#pic=0fe27a57-ca38-46ab-b74e-ee6994c41adf) | Illuminated purple One fascia over an orange and violet window graphic next to a dark green board on a rounded corner block. The white and orange mark is clearer in daylight. |
+
+### Keeping the bakery entrance clear
+
+The Alna view in Fresku exposed a second issue shared by stores using the
+Blender market kit. The four timber trays and their stock now occupy the left
+display bay. Their bases reach the bottom of the kit. A separate detail
+layer draws the bread shelf and products above the trays, within the same
+bay. The right pane, door pull and sign keep their original positions.
+The display is generic game scenery. The photographs document the signs.
+
+### Waiting passengers and park readers
+
+The street, transit and neighbourhood layers pass the seats they actually
+draw to one population layer in both games. Their source coordinates,
+pavement offsets, race exclusions and selection limits remain authoritative.
+People are ambient game details. Observations of real individuals are not
+used. Nearby people share six instanced body parts and one contact shadow
+batch. The daytime limit is eight people within 48 metres, or three within
+26 metres on battery. The evening selection is smaller. Benches are empty
+from 23:00 until 05:00 game time. Reduced motion disables the glances.
+See the population attribution file for the two character sources and bake
+command. No external requests are needed for the book or its pages.

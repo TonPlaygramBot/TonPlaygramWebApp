@@ -77,6 +77,7 @@ export interface Racer {
   driftCharge: number;
   hop: number;
   recoveryAt: number;
+  rejoin?:{until:number;blocked?:boolean;lane?:number;back?:number};
   boostEvent: number;
   slipstream: number;
   draftCooldown: number;

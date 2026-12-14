@@ -1,4 +1,4 @@
-import {ArrowUp,CornerUpLeft,CornerUpRight,Flag,Milestone,Split} from 'lucide-react';
+import {ArrowUp,CornerUpLeft,CornerUpRight,Flag,Milestone,RotateCcw,Split} from 'lucide-react';
 import type {Frame} from './renderer';
 import {routeCue} from './raceNavigation.mjs';
 import './routeReadout.css';
@@ -6,10 +6,10 @@ import './routeReadout.css';
 export function RouteReadout({frame}:{frame:Frame|null}){
   const cue=routeCue(frame);
   if(!cue)return null;
-  const Glyph=cue.direction==='left'?CornerUpLeft:cue.direction==='right'?CornerUpRight:
+  const Glyph=cue.kind==='rejoin'?RotateCcw:cue.direction==='left'?CornerUpLeft:cue.direction==='right'?CornerUpRight:
     cue.rotation!==undefined?ArrowUp:cue.kind==='finish'?Flag:cue.kind==='fork'?Split:
     Milestone;
-  const action=cue.kind==='wrong'||cue.kind==='off'||cue.kind==='finish'?undefined:
+  const action=cue.kind==='rejoin'||cue.kind==='wrong'||cue.kind==='off'||cue.kind==='finish'?undefined:
     frame?.drivingCue??(cue.lift?'lift':undefined);
   const distance=cue.metres;
   const text=distance===undefined?'':distance>=1000?(distance/1000).toFixed(1)+' km':

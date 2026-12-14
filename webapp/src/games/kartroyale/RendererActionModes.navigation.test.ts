@@ -488,3 +488,22 @@ it('mounts the optional line on the live city sprint and hides it on a missed ga
  expect(game.drivingLine).toBeUndefined();
  expect(mesh.parent).toBeNull();
 },60000);
+
+it('presents a recovered kart and its chase camera at the new pose on the very first rendered frame',()=>{
+ game.startLocal('tirana-prokop-mima','pro');
+ game.countdown=0;game.state='racing';
+ const me=game.racers[0],v=game.visuals.get(me.id);
+ // Simulate a spun kart whose old display pose is well off the landing line.
+ v.position.set(me.x+14,0,me.z+10);v.rotation.y=me.yaw+Math.PI;
+ const reset=vi.spyOn(game.chase,'reset');
+ game.queueRecovery();
+ advance(.05);
+ expect(me.recoveryAt).toBeGreaterThan(0);
+ expect(v.position.x).toBeCloseTo(me.x,5);
+ expect(v.position.z).toBeCloseTo(me.z,5);
+ expect(Math.cos(v.rotation.y-me.yaw)).toBeCloseTo(1,5);
+ expect(game.camera.position.distanceTo(v.position)).toBeLessThan(10);
+ expect(reset).toHaveBeenCalledOnce();
+ advance(.1);
+ expect(reset).toHaveBeenCalledOnce();
+});
