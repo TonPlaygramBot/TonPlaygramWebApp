@@ -4,6 +4,7 @@ import {
   ComboType,
   DEFAULT_CONFIG,
   detectCombo,
+  legalCombosFromHand,
   canBeat,
   playTurn,
   aiChooseAction,
@@ -219,4 +220,44 @@ test('bomb finishing hand passes lead', () => {
   playTurn(state, { type: 'PLAY', cards: bomb });
   assert.equal(state.players[0].finished, true);
   assert.equal(state.turn.activePlayer, 1);
+});
+
+test('Murlan · group and run enumeration matches exhaustive play including tie order', () => {
+  function exhaustive(hand, table, config) {
+    const moves = [];
+    function visit(start, picked) {
+      for (let i = start; i < hand.length; i++) {
+        const cards = [...picked, hand[i]];
+        const combo = detectCombo(cards, config);
+        if (combo && canBeat(combo, table, config)) moves.push(combo);
+        visit(i + 1, cards);
+      }
+    }
+    visit(0, []);
+    return moves.sort((a, b) => a.strength - b.strength);
+  }
+  const examples = [
+    [card('6','♦'),card('4','♠'),card('5','♠'),card('6','♠'),card('3','♠'),card('7','♠'),card('8','♦'),card('JB'),card('JR')],
+    [card('4','♦'),card('4','♥'),card('Q','♥'),card('Q','♦'),card('4','♠'),card('2','♥'),card('4','♣'),card('JB')],
+    [card('Q'),card('10'),card('9'),card('A'),card('J'),card('K'),card('2'),card('7'),card('8')]
+  ];
+  for (const overrides of [
+    {}, { enableFiveCard: true }, { USE_JOKER_AS_WILD: true },
+    { STRAIGHTS_REQUIRE_SAME_SUIT: true }, { MIN_STRAIGHT_LENGTH: 3 },
+    { enableFiveCard: true, USE_JOKER_AS_WILD: true, bombBeatsEverything: false }
+  ]) {
+    const config = { ...DEFAULT_CONFIG, ...overrides };
+    for (const table of [null, detectCombo([card('3'), card('3')])]) {
+      for (const hand of examples) {
+        assert.deepEqual(legalCombosFromHand(hand, table, config), exhaustive(hand, table, config));
+      }
+    }
+  }
+});
+
+test('Murlan · the AI includes the actual lowest available spade even when a larger combo would omit it', () => {
+  const held = [card('3','♦'), card('4','♥'), card('5','♠'), card('A','♦'), card('A','♥'), card('A','♠')];
+  const opening = resolveOpeningCard([{ hand: held }]);
+  const action = aiChooseAction(held, null, DEFAULT_CONFIG, opening);
+  assert.deepEqual(action.cards, [held[2]]);
 });

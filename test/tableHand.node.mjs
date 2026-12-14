@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { DEFAULT_CONFIG, legalCombosFromHand, detectCombo } from '../lib/murlan.js';
 import * as T from '../webapp/node_modules/three/build/three.module.js';
 import { bindHandStroke, createMurlanHand } from '../webapp/src/pages/Games/shared/murlanHand.js';
 
@@ -253,35 +254,45 @@ test('Murlan keeps ranks hidden before dealing and ignores picks while a card tr
     });
   };
   assert.equal(pick(), null);
-  fan.update(camera, parent, 800);
+  assert.equal(fan.update(camera, parent, 800), false);
   assert.equal(mesh.visible, true);
   assert.equal(pick(), null);
-  fan.update(camera, parent, 1000);
+  assert.equal(fan.update(camera, parent, 1000), true);
   assert.equal(pick(), 'tag');
   fan.reset();
   motion.matches = true;
   fan.add(mesh, false, true, 300, 1000);
-  fan.update(camera, parent, 1001);
+  assert.equal(fan.update(camera, parent, 1001), true);
   assert.equal(pick(), 'tag');
 });
 
 test('Domino locks controls during a placement, permits passing on an empty stock and unlocks after recovery', () => {
-  const code = ['hasPendingDominoAction', 'refreshTurnControls']
+  const code = [
+    'hasPendingDominoAction',
+    'dominoTurnAction',
+    'canPlayAny',
+    'enableDominoControl',
+    'refreshTurnControls'
+  ]
     .map((n) => source(domino, n))
     .join('\n');
   const setup = new Function(`
   let gameFinished=false, contextLost=false,current=0,human=0,pendingTurnAdvanceTimeout=null;
-  const drawAnimations=[],placementAnimations=[],boneyard=[{}],btnDraw={setAttribute(){}},btnPass={};
-  const setControlEnabled=value=>btnDraw.disabled=btnPass.disabled=!value;
+  const drawAnimations=[],placementAnimations=[],boneyard=[{}],btnDraw={setAttribute(){}},btnPass={setAttribute(){}};
+  const ends={L:{v:6},R:{v:0}},hand=[{a:1,b:2}],players=[{hand}];
+  const updateDominoRack=()=>{};
   ${code}
-  return {drawAnimations,placementAnimations,boneyard,btnDraw,btnPass,refreshTurnControls,setTurn:n=>current=n,setTimeout:n=>pendingTurnAdvanceTimeout=n};
+  return {drawAnimations,placementAnimations,boneyard,btnDraw,btnPass,hand,refreshTurnControls,setTurn:n=>current=n,setTimeout:n=>pendingTurnAdvanceTimeout=n};
  `)();
   const expect = (draw, pass) => {
     setup.refreshTurnControls();
     assert.equal(!setup.btnDraw.disabled, draw);
     assert.equal(!setup.btnPass.disabled, pass);
   };
-  expect(true, true);
+  expect(true, false);
+  setup.hand.push({ a: 0, b: 3 });
+  expect(false, false);
+  setup.hand.pop();
   setup.drawAnimations.push({});
   expect(false, false);
   setup.drawAnimations.pop();
@@ -297,6 +308,8 @@ test('Domino locks controls during a placement, permits passing on an empty stoc
   expect(false, false);
   setup.setTurn(0);
   expect(false, true);
+  setup.hand.push({ a: 2, b: 6 });
+  expect(false, false);
 });
 
 test('Domino · a fresh left marker can be tapped before the next render and a hidden tile cannot intercept', () => {
@@ -366,4 +379,218 @@ test('Domino · the opposite face stays clear and both side badges stay on scree
     assert.ok(place(-100, rect, 3) >= rect.left + 50);
     assert.ok(place(width + 100, rect, 1) <= rect.left + rect.width - 50);
   }
+});
+
+test('Domino · drag, pinch, capture loss, cancellation and a changed object must never play a tile', () => {
+  const bind = new Function(source(domino, 'bindDominoGestures') + '\nreturn bindDominoGestures')();
+  const canvas = new EventTarget();
+  const captured = new Set(),
+    picks = [],
+    zoom = [],
+    drags = [];
+  canvas.setPointerCapture = (id) => captured.add(id);
+  canvas.hasPointerCapture = (id) => captured.has(id);
+  canvas.releasePointerCapture = (id) => captured.delete(id);
+  const controller = new AbortController();
+  const tap = (type, x, id = 7) =>
+    canvas.dispatchEvent(
+      Object.assign(new Event(type), {
+        clientX: x,
+        clientY: 10,
+        pointerId: id,
+        button: 0
+      })
+    );
+  let object = {};
+  const reset = bind(
+    canvas,
+    () => object,
+    (p) => picks.push(p),
+    (dx) => drags.push(dx),
+    (dz) => zoom.push(dz),
+    controller.signal
+  );
+  tap('pointerdown', 0);
+  assert.equal(picks.length, 0);
+  tap('pointerup', 5);
+  assert.deepEqual(picks, [object]);
+  tap('pointerdown', 10);
+  tap('pointerup', 50);
+  tap('pointerdown', 10);
+  tap('pointermove', 36);
+  tap('pointerup', 10);
+  assert.deepEqual(drags, [26]);
+  tap('pointerdown', 12);
+  tap('pointerdown', 112, 8);
+  tap('pointermove', 152, 8);
+  tap('pointermove', 17);
+  tap('pointerup', 152, 8);
+  tap('pointerup', 12);
+  assert.deepEqual(zoom, [40, -5]);
+  assert.deepEqual(drags, [26]);
+  for (const event of ['pointercancel', 'lostpointercapture']) {
+    tap('pointerdown', 12);
+    tap(event, 12);
+    tap('pointerup', 12);
+  }
+  tap('pointerdown', 20);
+  object = {};
+  tap('pointerup', 20);
+  tap('pointerdown', 20);
+  reset();
+  tap('pointerup', 20);
+  tap('pointerdown', 20);
+  controller.abort();
+  tap('pointerup', 20);
+  assert.equal(picks.length, 1);
+  assert.equal(captured.size, 0);
+});
+
+test('Domino · a forced draw stops at the first playable tile, updates once and blocks a second draw or pass', () => {
+  const fns = [
+    'hasPendingDominoAction',
+    'canPlayAny',
+    'validSidesFor',
+    'dominoTurnAction',
+    'drawDominoHand',
+    'drawTileFromStock',
+    'passDominoHand'
+  ]
+    .map((s) => source(domino, s))
+    .join('\n');
+  const api = new Function(`
+    let selectedTile=null, gameFinished=false, contextLost=false, current=0, human=0, pendingTurnAdvanceTimeout=null;
+    const ends={L:{v:0},R:{v:6}},hand=[{a:4,b:4}],players=[{hand}];
+    const drawAnimations=[],placementAnimations=[],boneyard=[{a:5,b:6},{a:0,b:3},{a:1,b:2}];
+    const calls=[],SFX={drawTile:()=>calls.push('sound'),pass:()=>calls.push('pass')};
+    const getBoneyardTopWorld=()=>({}),renderBoneyardStack=()=>{},isValidTile=()=>true;
+    const refreshTurnControls=()=>{},setStatus=()=>{},clearMarkers=()=>{};
+    const renderHands=()=>calls.push('drawn'),emitDominoOnlineState=e=>calls.push(e);
+    const schedulePassTurnAdvance=()=>{pendingTurnAdvanceTimeout=4;};
+    const spawnDrawAnimation=()=>drawAnimations.push(hand.at(-1));
+    ${fns}
+    return {calls,hand,boneyard,drawAnimations,drawDominoHand,passDominoHand,dominoTurnAction};
+  `)();
+  api.passDominoHand();
+  assert.deepEqual(api.calls, []);
+  api.drawDominoHand();
+  api.drawDominoHand();
+  api.passDominoHand();
+  assert.deepEqual(api.calls, ['drawn', 'sound', 'draw']);
+  assert.deepEqual(api.drawAnimations, [
+    { a: 1, b: 2 },
+    { a: 0, b: 3 }
+  ]);
+  assert.deepEqual(api.boneyard, [{ a: 5, b: 6 }]);
+  api.drawAnimations.length = 0;
+  assert.equal(api.dominoTurnAction(), 'play');
+  api.drawDominoHand();
+  api.hand.pop();
+  api.boneyard.length = 0;
+  api.passDominoHand();
+  api.passDominoHand();
+  assert.deepEqual(api.calls, ['drawn', 'sound', 'draw', 'pass']);
+});
+
+test('Murlan · a final coalesced pointerup selects intermediate cards', () => {
+  const canvas = new EventTarget();
+  canvas.setPointerCapture = () => {};
+  canvas.hasPointerCapture = () => false;
+  const selected = new Set();
+  const targets = ['a', 'b', 'c'].map((cardId) => ({ userData: { cardId } }));
+  const dispose = bindHandStroke(
+    canvas,
+    () => ({ targets, selected: [] }),
+    (e) => e.id,
+    (ids) => ids.forEach((id) => selected.add(id))
+  );
+  for (const [type, id] of [
+    ['pointerdown', 'a'],
+    ['pointerup', 'c']
+  ]) {
+    canvas.dispatchEvent(Object.assign(new Event(type), { pointerId: 4, button: 0, id }));
+  }
+  assert.deepEqual([...selected], ['a', 'b', 'c']);
+  dispose();
+});
+
+test('Murlan · hints cycle only legal opening cards, never play them and report no move', () => {
+  const hint = new Function(
+    'GAME_CONFIG',
+    'legalCombosFromHand',
+    source(murlan, 'nextMurlanHint') + '\nreturn nextMurlanHint'
+  )(DEFAULT_CONFIG, legalCombosFromHand);
+  const cards = [
+    { rank: '3', suit: '♥', id: 'a' },
+    { rank: '4', suit: '♠', id: 'b' },
+    { rank: '4', suit: '♥', id: 'c' }
+  ];
+  const state = {
+    activePlayer: 0,
+    players: [{ hand: cards }],
+    firstMove: true,
+    openingCard: cards[1],
+    tableCombo: null
+  };
+  assert.deepEqual(hint(state, []), [cards[1]]);
+  assert.deepEqual(hint(state, ['b']), [cards[1], cards[2]]);
+  assert.deepEqual(hint(state, ['b', 'c']), [cards[1]]);
+  assert.equal(state.players[0].hand.length, 3);
+  state.firstMove = false;
+  state.tableCombo = detectCombo([{ rank: 'JR', suit: '' }]);
+  assert.deepEqual(hint(state, []), []);
+});
+
+test('Domino · side badges and the far seat stay clear of play while panning', () => {
+  const x = new Function(source(domino, 'seatedBadgeX') + '\nreturn seatedBadgeX')();
+  const y = new Function(source(domino, 'seatedBadgeY') + '\nreturn seatedBadgeY')();
+  const rect = { left: 6, top: 13, width: 378, height: 818 };
+  assert.ok(x(33, rect, 2) - 50 > 33 + 20);
+  assert.ok(y(425, rect, 3) + 42 < 395);
+  assert.ok(y(415, rect, 1) + 42 < 395);
+  assert.equal(y(189, rect, 2), 189);
+});
+
+test('Domino · button labels follow the real endpoint after a bend or a camera turn', () => {
+  const camera = new T.PerspectiveCamera(60, 0.5, 0.01, 15);
+  camera.position.set(0, 0, 2);
+  const markers = {};
+  for (const name of ['L', 'R']) {
+    markers[name] = new T.Group();
+    markers[name].add(new T.Object3D());
+  }
+  const buttons = [{ dataset: {} }, { dataset: {} }];
+  const label = new Function(
+    'THREE',
+    'markers',
+    'camera',
+    'endButtons',
+    `
+    const selectedTile={a:0,b:6}, ends={L:{v:6},R:{v:0}};
+    ${source(domino, 'labelDominoEnds')}
+    return labelDominoEnds;
+  `
+  )(T, markers, camera, buttons);
+  markers.L.position.x = 0.3;
+  label();
+  assert.deepEqual(
+    buttons.map((b) => b.dataset.side),
+    ['1', '-1']
+  );
+  assert.deepEqual(
+    buttons.map((b) => b.textContent),
+    ['Left · 0', 'Right · 6']
+  );
+  markers.L.position.y = 0.6;
+  label();
+  assert.deepEqual(
+    buttons.map((b) => b.textContent),
+    ['Top · 6', 'Bottom · 0']
+  );
+  markers.R = null;
+  label();
+  assert.deepEqual(
+    buttons.map((b) => b.textContent),
+    ['Cancel', 'Play · 6']
+  );
 });

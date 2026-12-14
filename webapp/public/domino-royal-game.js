@@ -1373,7 +1373,7 @@ renderer.domElement.addEventListener(
       const zoomScale = 1 + event.deltaY * CAMERA_3D_ZOOM_WHEEL_FACTOR;
       const boundedZoom = THREE.MathUtils.clamp(zoomScale, 0.88, 1.14);
       applyCameraZoomScale(boundedZoom);
-      cameraHasUserControl = true;
+      cameraHasUserControl = false;
       return;
     }
     cameraHasUserControl = true;
@@ -1412,7 +1412,7 @@ function applyThreeDZoomFromPinch(deltaDistance = 0) {
   const zoomScale = 1 - deltaDistance * CAMERA_3D_ZOOM_PINCH_FACTOR;
   const boundedZoom = THREE.MathUtils.clamp(zoomScale, 0.9, 1.12);
   applyCameraZoomScale(boundedZoom);
-  cameraHasUserControl = true;
+  cameraHasUserControl = false;
 }
 
 function getViewportMetrics() {
@@ -1708,12 +1708,14 @@ function setCameraViewMode(mode = VIEW_MODES.threeD) {
   positionCameraForViewport({ force: true });
   updateViewToggleLabel();
   renderHands();
+  labelDominoEnds();
 }
 
 function handleCameraLookDrag(deltaX = 0, deltaY = 0) {
   if (cameraViewMode !== VIEW_MODES.threeD) {
     return;
   }
+  cameraHasUserControl = false;
   cameraLookYaw = THREE.MathUtils.clamp(
     cameraLookYaw + deltaX * CAMERA_LOOK_YAW_DRAG_FACTOR,
     -CAMERA_LOOK_YAW_LIMIT,
@@ -5774,8 +5776,16 @@ function anchorSelfVideoToBottomSeat() {
 // Seat 2 faces the camera, including when the network match has two players.
 function seatedBadgeX(projectedX, rect, slot) {
   const radius = Math.min(50, rect.width * 0.15);
-  const offset = slot === 3 ? 76 : -76;
+  const facingLeftEdge = slot === 2 && projectedX - rect.left < radius + 70;
+  const offset = slot === 3 || facingLeftEdge ? 76 : -76;
   return Math.max(rect.left + radius, Math.min(rect.left + rect.width - radius, projectedX + offset));
+}
+
+function seatedBadgeY(projectedY, rect, slot) {
+  // Off-screen side chairs project onto the felt when the camera rotates.
+  // Keep those labels on the rail, above the playable ends of the chain.
+  if (slot === 2) return projectedY;
+  return Math.min(projectedY, rect.top + rect.height * 0.336);
 }
 
 function updateSeatBadgePositions() {
@@ -5809,7 +5819,9 @@ function updateSeatBadgePositions() {
       x = humanSeatBadgeAnchor.x;
       y = humanSeatBadgeAnchor.y;
     } else if (cameraViewMode === VIEW_MODES.threeD && seatedPlayers) {
-      x = seatedBadgeX(projectedX, rect, visualSeat(idx));
+      const slot = visualSeat(idx);
+      x = seatedBadgeX(projectedX, rect, slot);
+      y = seatedBadgeY(projectedY, rect, slot);
     }
     badge.style.left = `${x}px`;
     badge.style.top = `${y}px`;
@@ -8505,13 +8517,18 @@ function makeDomino(
 const statusEl = document.getElementById('status');
 const btnDraw = document.getElementById('draw');
 const btnPass = document.getElementById('pass');
-const setControlEnabled = (enabled) => {
-  [btnDraw, btnPass].forEach((btn) => {
-    if (!btn) return;
-    btn.disabled = !enabled;
-    btn.setAttribute('aria-disabled', enabled ? 'false' : 'true');
-  });
-};
+const rackChoice = document.getElementById('rackChoice');
+const endButtons = [document.getElementById('playEndA'), document.getElementById('playEndB')];
+function enableDominoControl(control, enabled) {
+  if (!control) return;
+  control.disabled = !enabled;
+  control.setAttribute('aria-disabled', String(!enabled));
+}
+function setControlEnabled(enabled) {
+  for (const control of [btnDraw, btnPass, rackChoice, ...endButtons]) {
+    enableDominoControl(control, enabled);
+  }
+}
 setControlEnabled(false);
 const btnRules = document.getElementById('btnRules');
 const viewToggle = document.getElementById('viewToggle');
@@ -9051,12 +9068,85 @@ function hasPendingDominoAction() {
   return Boolean(pendingTurnAdvanceTimeout || placementAnimations.length || drawAnimations.length);
 }
 
+// Use the same legal actions for the rail, keyboard and canvas. A matching
+// tile must be played before drawing. Only an exhausted stock permits passing.
+function dominoTurnAction() {
+  if (gameFinished || contextLost || current !== human || !ends ||
+      !players[human]?.hand.length || hasPendingDominoAction()) return 'wait';
+  if (canPlayAny(players[human].hand)) return 'play';
+  return boneyard.length ? 'draw' : 'pass';
+}
+
 function refreshTurnControls() {
-  setControlEnabled(!gameFinished && !contextLost && current === human && !hasPendingDominoAction());
-  if (btnDraw && !boneyard.length) {
-    btnDraw.disabled = true;
-    btnDraw.setAttribute('aria-disabled', 'true');
+  const action = dominoTurnAction();
+  enableDominoControl(btnDraw, action === 'draw');
+  enableDominoControl(btnPass, action === 'pass');
+  updateDominoRack(action);
+}
+
+function updateDominoRack(action) {
+  const hand = players[human]?.hand || [];
+  const ready = action === 'play';
+  const choosing = Boolean(ready && selectedTile && hand.includes(selectedTile));
+  if (btnDraw) {
+    btnDraw.hidden = choosing;
+    btnDraw.textContent = 'Draw · ' + boneyard.length;
   }
+  if (btnPass) btnPass.hidden = choosing;
+  if (rackChoice) {
+    enableDominoControl(rackChoice, ready);
+    const options = [new Option(choosing ? 'Clear tile' : 'Your tiles', '')];
+    // Only expose the local rack, after the deal. Values identify tiles
+    // across a re-sort or a delayed change event from a native picker.
+    if (ready) {
+      for (const tile of hand) {
+        const option = new Option(tile.a + ' – ' + tile.b, tileKey(tile));
+        const sides = validSidesFor(tile);
+        option.disabled = !sides.L && !sides.R;
+        option.selected = tile === selectedTile;
+        options.push(option);
+      }
+    }
+    rackChoice.replaceChildren(...options);
+  }
+  for (const button of endButtons) {
+    if (!button) continue;
+    button.hidden = !choosing;
+    enableDominoControl(button, choosing);
+  }
+  if (choosing) {
+    labelDominoEnds();
+    setStatus('Choose an end for ' + selectedTile.a + ' – ' + selectedTile.b);
+  } else if (ready) {
+    setStatus('Your turn · Match ' + (ends.L.v === ends.R.v ? ends.L.v : ends.L.v + ' or ' + ends.R.v));
+  } else if (action === 'draw') {
+    setStatus('No match · Draw a tile');
+  } else if (action === 'pass') {
+    setStatus('No match · Pass this turn');
+  }
+}
+
+// The logical L end initially grows towards screen right. After a bend,
+// use the two projected markers to name and position the actual choices.
+function labelDominoEnds() {
+  const [a, b] = endButtons;
+  if (!a || !b || !selectedTile || !ends) return;
+  const label = (button, side, name) => {
+    button.dataset.side = String(side);
+    button.textContent = name + (side ? ' · ' + (side < 0 ? ends.L.v : ends.R.v) : '');
+  };
+  if (!markers.L || !markers.R) {
+    label(a, 0, 'Cancel');
+    label(b, markers.L ? -1 : 1, 'Play');
+    return;
+  }
+  camera.updateWorldMatrix(true, false);
+  const project = marker => marker.children[0].getWorldPosition(new THREE.Vector3()).project(camera);
+  const delta = project(markers.L).sub(project(markers.R));
+  const horizontal = Math.abs(delta.x) * camera.aspect >= Math.abs(delta.y);
+  const first = (horizontal ? delta.x < 0 : delta.y > 0) ? -1 : 1;
+  label(a, first, horizontal ? 'Left' : 'Top');
+  label(b, -first, horizontal ? 'Right' : 'Bottom');
 }
 
 function spawnOpeningShuffleAnimation() {
@@ -10127,38 +10217,6 @@ const updateRaycasterThreshold = () => {
       : RAYCAST_THRESHOLD.normal;
 };
 updateRaycasterThreshold();
-const activePointers = new Set();
-const activePointerPositions = new Map();
-const pinchZoomState = {
-  distance: null,
-  mode: null
-};
-const cameraLookPointerState = {
-  pointerId: null,
-  lastX: 0,
-  lastY: 0
-};
-function assignCameraLookPointerFromActivePointers(excludedPointerId = null) {
-  if (cameraViewMode !== VIEW_MODES.threeD) {
-    return;
-  }
-  for (const pointerId of activePointers) {
-    if (pointerId === excludedPointerId) {
-      continue;
-    }
-    const point = activePointerPositions.get(pointerId);
-    if (!point) {
-      continue;
-    }
-    cameraLookPointerState.pointerId = pointerId;
-    cameraLookPointerState.lastX = point.x;
-    cameraLookPointerState.lastY = point.y;
-    return;
-  }
-  cameraLookPointerState.pointerId = null;
-  cameraLookPointerState.lastX = 0;
-  cameraLookPointerState.lastY = 0;
-}
 function findPickRoot(o) {
   let n = o;
   while (n) {
@@ -10184,221 +10242,176 @@ function pickDominoTarget(ray, camera, pointer, handMeshes, markers, seat) {
   return hit ? findPickRoot(hit.object) : null;
 }
 
+function clearDominoSelection() {
+  selectedTile = null;
+  clearSelectedHighlight();
+  clearMarkers();
+  refreshTurnControls();
+}
+
 function humanPickTile(obj) {
   const tile = obj.userData.tile;
   const { L, R } = validSidesFor(tile);
   if (selectedTile === tile || (!L && !R)) {
-    selectedTile = null;
-    clearSelectedHighlight();
-    clearMarkers();
-    setStatus(L || R ? 'Select a tile' : 'Match either end of the chain');
+    clearDominoSelection();
+    if (!L && !R) setStatus('Match either end of the chain');
     return;
   }
   selectedTile = tile;
   applySelectedHighlight(obj);
   showMarkersFor(tile);
-  setStatus('Pick a side (tap marker)');
+  refreshTurnControls();
 }
 
-renderer.domElement.addEventListener('pointerdown', (ev) => {
-  activePointers.add(ev.pointerId);
-  activePointerPositions.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
-  if (ev.pointerType === 'touch' && activePointers.size > 1) {
-    pinchZoomState.distance = null;
-    pinchZoomState.mode = cameraViewMode;
-  }
-  if (
-    cameraViewMode === VIEW_MODES.threeD &&
-    activePointers.size === 1 &&
-    cameraLookPointerState.pointerId == null
-  ) {
-    cameraLookPointerState.pointerId = ev.pointerId;
-    cameraLookPointerState.lastX = ev.clientX;
-    cameraLookPointerState.lastY = ev.clientY;
-  }
-  if (gameFinished || current !== human || hasPendingDominoAction()) return;
-  updateRaycasterThreshold();
-  if (ev.pointerType === 'touch' && activePointers.size > 1) {
-    return;
-  }
-  // FIX: use the exact canvas size (rect) for the NDC coordinates
-  const rect = renderer.domElement.getBoundingClientRect();
-  const x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
-  const y = -(((ev.clientY - rect.top) / rect.height) * 2 - 1);
-  pointer.set(x, y);
-  const obj = pickDominoTarget(raycaster, camera, pointer, activeHandMeshes, markers, human);
-  if (!obj) return;
-  if (obj.userData && obj.userData.owner === human) {
-    humanPickTile(obj);
-    return;
-  }
-  if (obj.userData && obj.userData.marker && selectedTile) {
-    const side = obj.userData.side;
-    const idx = players[human].hand.indexOf(selectedTile);
-    let playedPlacement = null;
-    if (idx >= 0) {
-      const [picked] = players[human].hand.splice(idx, 1);
-      const placement = placeOnBoard(picked, side, { animate: true });
-      if (!placement.success) {
-        players[human].hand.splice(idx, 0, picked);
-        selectedTile = picked;
-        clearMarkers();
-        renderHands();
-        showMarkersFor(selectedTile);
-        return;
-      }
-      playedPlacement = placement;
-      runDominoCharacterAction(human, 'PLAY');
-      emitDominoOnlineState('play');
-    }
-    selectedTile = null;
-    clearMarkers();
+function playDominoEnd(side) {
+  if (dominoTurnAction() !== 'play' || !selectedTile || (side !== -1 && side !== 1)) return;
+  const hand = players[human].hand;
+  const index = hand.indexOf(selectedTile);
+  if (index < 0 || !validSidesFor(selectedTile)[side < 0 ? 'L' : 'R']) return;
+  const [picked] = hand.splice(index, 1);
+  const placement = placeOnBoard(picked, side, { animate: true });
+  if (!placement.success) {
+    hand.splice(index, 0, picked);
     renderHands();
-    scheduleTurnAdvanceAfterPlacement(playedPlacement?.segment);
+    showMarkersFor(picked);
+    refreshTurnControls();
     return;
   }
-});
-renderer.domElement.addEventListener('pointermove', (ev) => {
-  if (activePointers.has(ev.pointerId)) {
-    activePointerPositions.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
-  }
+  selectedTile = null;
+  clearMarkers();
+  runDominoCharacterAction(human, 'PLAY');
+  emitDominoOnlineState('play');
+  renderHands();
+  scheduleTurnAdvanceAfterPlacement(placement.segment);
+  refreshTurnControls();
+  setStatus('Playing ' + picked.a + ' – ' + picked.b);
+}
 
-  if (cameraViewMode === VIEW_MODES.twoD && ev.pointerType === 'touch') {
-    const touchPoints = [];
-    for (const pointerId of activePointers) {
-      const point = activePointerPositions.get(pointerId);
-      if (point) {
-        touchPoints.push(point);
-      }
-      if (touchPoints.length === 2) {
-        break;
-      }
+rackChoice?.addEventListener('change', () => {
+  if (dominoTurnAction() !== 'play') return;
+  if (!rackChoice.value) return clearDominoSelection();
+  const tile = players[human].hand.find(t => tileKey(t) === rackChoice.value);
+  if (tile?.mesh && selectedTile !== tile) humanPickTile(tile.mesh);
+}, { signal: listenerSignal });
+
+for (const button of endButtons) {
+  button?.addEventListener('click', () => {
+    if (button.disabled || button.hidden || !selectedTile) return;
+    const side = Number(button.dataset.side);
+    if (side === 0) clearDominoSelection();
+    else playDominoEnd(side);
+  }, { signal: listenerSignal });
+}
+
+function getDominoPointerTarget(event) {
+  if (dominoTurnAction() !== 'play') return null;
+  const rect = renderer.domElement.getBoundingClientRect();
+  const x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+  const y = 1 - ((event.clientY - rect.top) / rect.height) * 2;
+  if (Math.abs(x) > 1 || Math.abs(y) > 1) return null;
+  pointer.set(x, y);
+  return pickDominoTarget(raycaster, camera, pointer, activeHandMeshes, markers, human);
+}
+
+// Never commit a move on pointerdown. A contact may turn into a camera
+// drag, a pinch or a cancelled gesture. Check the object again on release.
+function bindDominoGestures(canvas, pick, commit, look, zoom, signal) {
+  const contacts = new Map();
+  let tap = null;
+  function down(e) {
+    if (e.button !== 0) return;
+    canvas.setPointerCapture?.(e.pointerId);
+    const point = { x: e.clientX, y: e.clientY };
+    contacts.set(e.pointerId, point);
+    tap = contacts.size === 1 ? { ...point, id: e.pointerId, target: pick(e) } : null;
+  }
+  function near(e) {
+    return tap?.id === e.pointerId && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) <= 9;
+  }
+  function move(e) {
+    const point = contacts.get(e.pointerId);
+    if (!point || near(e)) return;
+    tap = null;
+    const dx = e.clientX - point.x, dy = e.clientY - point.y;
+    point.x = e.clientX;
+    point.y = e.clientY;
+    if (contacts.size === 1) look(dx, dy);
+    if (contacts.size === 2) {
+      const [a, b] = contacts.values();
+      const other = point === a ? b : a;
+      const x = point.x - other.x, y = point.y - other.y;
+      zoom(Math.hypot(x, y) - Math.hypot(x - dx, y - dy));
     }
-    if (touchPoints.length === 2) {
-      const [first, second] = touchPoints;
-      const currentDistance = Math.hypot(
-        second.x - first.x,
-        second.y - first.y
-      );
-      if (Number.isFinite(pinchZoomState.distance)) {
-        applyTopDownZoomFromPinch(currentDistance - pinchZoomState.distance);
-      }
-      pinchZoomState.distance = currentDistance;
-      pinchZoomState.mode = VIEW_MODES.twoD;
-    } else {
-      pinchZoomState.distance = null;
-      pinchZoomState.mode = null;
+  }
+  function end(e) {
+    if (!contacts.delete(e.pointerId)) return;
+    const target = e.type === 'pointerup' && near(e) && tap.target;
+    tap = null;
+    if (canvas.hasPointerCapture?.(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+    if (target && pick(e) === target) commit(target);
+  }
+  function reset() {
+    tap = null;
+    for (const id of contacts.keys()) {
+      if (canvas.hasPointerCapture?.(id)) canvas.releasePointerCapture(id);
     }
+    contacts.clear();
   }
+  for (const [type, handler] of Object.entries({
+    pointerdown: down, pointermove: move, pointerup: end, pointercancel: end, lostpointercapture: end
+  })) canvas.addEventListener(type, handler, { signal });
+  signal.addEventListener('abort', reset, { once: true });
+  return reset;
+}
 
-  if (cameraViewMode === VIEW_MODES.threeD && ev.pointerType === 'touch') {
-    const touchPoints = [];
-    for (const pointerId of activePointers) {
-      const point = activePointerPositions.get(pointerId);
-      if (point) {
-        touchPoints.push(point);
-      }
-      if (touchPoints.length === 2) {
-        break;
-      }
-    }
-    if (touchPoints.length === 2) {
-      const [first, second] = touchPoints;
-      const currentDistance = Math.hypot(
-        second.x - first.x,
-        second.y - first.y
-      );
-      pinchZoomState.distance = currentDistance;
-      pinchZoomState.mode = VIEW_MODES.threeD;
-    } else {
-      pinchZoomState.distance = null;
-      pinchZoomState.mode = null;
-    }
-  }
+const resetDominoGesture = bindDominoGestures(
+  renderer.domElement, getDominoPointerTarget,
+  obj => {
+    if (obj.userData.owner === human) humanPickTile(obj);
+    else if (obj.userData.marker) playDominoEnd(obj.userData.side);
+  },
+  handleCameraLookDrag,
+  delta => {
+    if (cameraViewMode === VIEW_MODES.threeD) applyThreeDZoomFromPinch(delta);
+    else applyTopDownZoomFromPinch(delta);
+  },
+  listenerSignal
+);
+window.addEventListener('blur', resetDominoGesture, { signal: listenerSignal });
 
-  if (
-    cameraViewMode !== VIEW_MODES.threeD ||
-    cameraLookPointerState.pointerId !== ev.pointerId
-  ) {
-    return;
-  }
-  const deltaX = ev.clientX - cameraLookPointerState.lastX;
-  const deltaY = ev.clientY - cameraLookPointerState.lastY;
-  cameraLookPointerState.lastX = ev.clientX;
-  cameraLookPointerState.lastY = ev.clientY;
-  handleCameraLookDrag(deltaX, deltaY);
-});
-
-renderer.domElement.addEventListener('pointerup', (ev) => {
-  activePointers.delete(ev.pointerId);
-  activePointerPositions.delete(ev.pointerId);
-  if (activePointers.size < 2) {
-    pinchZoomState.distance = null;
-    pinchZoomState.mode = null;
-  }
-  if (cameraLookPointerState.pointerId === ev.pointerId) {
-    assignCameraLookPointerFromActivePointers(ev.pointerId);
-  }
-});
-renderer.domElement.addEventListener('pointercancel', (ev) => {
-  activePointers.delete(ev.pointerId);
-  activePointerPositions.delete(ev.pointerId);
-  if (activePointers.size < 2) {
-    pinchZoomState.distance = null;
-    pinchZoomState.mode = null;
-  }
-  if (cameraLookPointerState.pointerId === ev.pointerId) {
-    assignCameraLookPointerFromActivePointers(ev.pointerId);
-  }
-});
-renderer.domElement.addEventListener('pointerleave', (ev) => {
-  activePointers.delete(ev.pointerId);
-  activePointerPositions.delete(ev.pointerId);
-  if (activePointers.size < 2) {
-    pinchZoomState.distance = null;
-    pinchZoomState.mode = null;
-  }
-  if (cameraLookPointerState.pointerId === ev.pointerId) {
-    assignCameraLookPointerFromActivePointers(ev.pointerId);
-  }
-});
-
-if (btnDraw) {
-  btnDraw.addEventListener('click', () => {
-  if (current !== human || gameFinished || hasPendingDominoAction()) return;
-  let drewTile = false;
+function drawDominoHand() {
+  if (dominoTurnAction() !== 'draw') return;
+  const hand = players[human].hand;
+  const initialCount = hand.length;
   while (boneyard.length) {
     const startWorld = getBoneyardTopWorld();
-    const t = drawTileFromStock();
-    if (!t) break;
-    players[human].hand.push(t);
+    const tile = drawTileFromStock();
+    if (!tile) break;
+    hand.push(tile);
     spawnDrawAnimation(startWorld, human);
-    drewTile = true;
-    const canL = t.a === ends?.L?.v || t.b === ends?.L?.v;
-    const canR = t.a === ends?.R?.v || t.b === ends?.R?.v;
-    if (canL || canR) break;
+    const { L, R } = validSidesFor(tile);
+    if (L || R) break;
   }
+  if (hand.length === initialCount) return;
   clearMarkers();
   selectedTile = null;
   renderHands();
-  if (drewTile) {
-    SFX.drawTile();
-    refreshTurnControls();
-    emitDominoOnlineState('draw');
-  }
-  });
-}
-if (btnPass) {
-  btnPass.addEventListener('click', () => {
-  if (current === human && !gameFinished && !hasPendingDominoAction()) {
-    clearMarkers();
-    selectedTile = null;
-    SFX.pass();
-    schedulePassTurnAdvance(human);
-  }
-  });
+  SFX.drawTile();
+  setStatus('Drawing · ' + (hand.length - initialCount));
+  refreshTurnControls();
+  emitDominoOnlineState('draw');
 }
 
+function passDominoHand() {
+  if (dominoTurnAction() !== 'pass') return;
+  clearMarkers();
+  selectedTile = null;
+  SFX.pass();
+  schedulePassTurnAdvance(human);
+  setStatus('Passing this turn');
+}
+btnDraw?.addEventListener('click', drawDominoHand, { signal: listenerSignal });
+btnPass?.addEventListener('click', passDominoHand, { signal: listenerSignal });
 
 function stripRuntimeTile(tile) {
   const clean = canonTile(tile) || tile;
@@ -10769,7 +10782,8 @@ function updateInteractivity() {
     renderChain();
     return;
   }
-  setStatus(`Turn: Player ${current + 1}`);
+  if (current !== human) setStatus(`Turn · Player ${current + 1}`);
+  else if (drawAnimations.length) setStatus('Dealing…');
   clearAllPassBubbles();
   renderHands();
   renderChain();
@@ -11651,10 +11665,12 @@ function onResize() {
     positionCameraForViewport({force: cameraViewMode === VIEW_MODES.threeD});
   }
   updateSeatBadgePositions();
+  labelDominoEnds();
   updateLeaderboardVisibility();
 }
 
 function onVisibilityChange() {
+  resetDominoGesture();
   slowFrameAccumulatorMs = 0;
 }
 
