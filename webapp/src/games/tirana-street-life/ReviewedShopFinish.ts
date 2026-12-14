@@ -1,0 +1,134 @@
+import type {StreetPart, StreetSign} from './streetModels.mjs';
+import type {Cover} from './awningPlan';
+import {observedShops, type ShopPaint} from './observedShops';
+
+type Site = {id:string;buildingId:string;name:string|null;x:number;z:number;yaw:number;width:number};
+export type ShopFace = StreetSign & {
+  plain?:boolean;arcade?:string;caption?:string;frontage?:boolean;
+  observed?:ShopPaint;fitted?:boolean;
+};
+type Model = {type:string;parts:StreetPart[];signs:ShopFace[];trim?:StreetPart[];cover?:Cover};
+const profiles = new Map(observedShops.map(row=>[row.id,row]));
+const hex=(s:string)=>Number('0x'+s.slice(1));
+
+// A verified sign belongs to one revision of one shopfront. In particular,
+// do not transfer a chain's lettering to a tenant on the next block.
+export function observedAt(site:Site){
+  const row=profiles.get(site.id);
+  if(row && site.name===row.name && site.buildingId===row.host &&
+    Math.abs(site.x-row.x)<.001 && Math.abs(site.z-row.z)<.001 &&
+    Math.abs(site.yaw-row.yaw)<.0001 && Math.abs(site.width-row.width)<.001)return row;
+}
+
+function box(color:number,x:number,y:number,z:number,w:number,h:number,d:number):StreetPart{
+  return {shape:'box',color,p:[x,y,z],s:[w,h,d]};
+}
+
+// Detail the standard three-pane kit without moving its glass or entry.
+// All parts stay inside the original .15 m front plane. Western kits
+// already have their own stone joints, trim and lighting.
+function fitShopFrame(model:Model,w:number,finish?:ShopPaint){
+  const backing=model.parts.find(p=>p.p[1]===2.62&&p.s[1]===.38);
+  if(!backing||w<2.4)return;
+  const trim=model.trim??=[];
+  const edge=finish?hex(finish.edge):backing.color;
+  const span=backing.s[0];
+  // Recessed fascia with a folded top drip edge, shadow and corner returns.
+  trim.push(box(edge,0,2.794,.118,span,.032,.044),
+    box(0x25282a,0,2.446,.119,span,.026,.037));
+  for(const side of [-1,1]){
+    trim.push(box(edge,side*(span-.036)/2,2.62,.115,.036,.32,.024));
+    // The jamb feet and lock plates sit on the outer sections of the
+    // two uprights. No panel crosses the entrance or its pull handles.
+    const x=side*w*.117;
+    trim.push(box(0x434848,x,.31,.147,.057,.18,.006),
+      box(0xaaa89d,x,1.085,.147,.038,.126,.006));
+  }
+}
+
+export function finishShop(site:Site,model:Model,labelsOnly=false){
+  const paint=observedAt(site);
+  const sign=model.signs[0];
+  if(model.type==='arterial-storefront'){
+    fitShopFrame(model,site.width,paint);
+    if(sign?.plain&&sign.frontage&&!sign.caption&&!sign.arcade)sign.fitted=true;
+  }
+  if(!paint||!sign||sign.arcade||sign.text!==site.name||sign.yaw!==0)return;
+  const [x,y,z]=sign.p;
+  const bg=hex(paint.bg),edge=hex(paint.edge);
+  const panel=model.parts.find(p=>p.shape==='box'&&p.p[1]===y&&p.s[0]>=sign.s[0]&&p.s[1]>=sign.s[1]);
+  if(panel)panel.color=bg;
+  sign.text=paint.label??paint.name;
+  sign.observed=paint;
+  sign.plain=true;
+  sign.bg=paint.bg;sign.fg=paint.fg;
+  delete sign.caption;
+  if(labelsOnly){
+    // GLB materials are shared across all instances. Use the existing
+    // label batch to face just this branch without tinting the whole kit.
+    const w=Math.min(site.width-.04,sign.s[0]+.09),h=sign.s[1]+.082;
+    model.parts.push(box(bg,x,y,z-.027,w,h,.04),
+      box(edge,x,y+h/2-.013,z-.01,w,.026,.014));
+  }else if(model.type==='storefront'&&panel){
+    const trim=model.trim??=[];
+    for(const side of [-1,1])trim.push(box(edge,x,y+side*(panel.s[1]-.038)/2,z-.008,
+      Math.min(site.width-.03,panel.s[0]),.026,.014));
+    for(const p of model.parts){
+      if(p.p[1]===1.5&&p.s[0]===.062)p.color=edge;
+    }
+  }else if(model.type==='arterial-storefront'){
+    for(const p of model.parts)if(p.s[0]===.049&&p.p[1]===1.28)p.color=edge;
+  }
+  if(paint.canvas&&model.cover){
+    const color=hex(paint.canvas);
+    for(const cloth of model.cover.spans){cloth.color=color;cloth.pattern=0;}
+    for(const part of model.cover.replace)if(part.pitch===.12||part.s[0]>site.width*.65)part.color=color;
+  }
+}
+
+// Atlas coordinates are logical pixels. The physical board can be three
+// times wider than its cell. Compensate before measuring and clipping text.
+export function boardScale([w,h]:number[]){
+  const aspect=w/h;
+  return Number.isFinite(aspect)&&aspect>0 ? (256/48)*(.95/.94)/aspect : 1;
+}
+
+export function paintShopFace(c:CanvasRenderingContext2D,x:number,y:number,s:ShopFace){
+  const p=s.observed;
+  const scale=boardScale(s.s),half=116/scale;
+  c.save();
+  c.translate(x+128,y+24);
+  c.scale(scale,1);
+  c.textAlign='center';c.textBaseline='middle';
+  const edge=p?.edge??s.fg;
+  if(p?.stripe){
+    c.fillStyle=edge;c.fillRect(-120/scale,-22,240/scale,4);
+  }
+  const subtitle=p?.subtitle;
+  const size=subtitle?26:34;
+  const script=p?.style==='script';
+  c.font=script?'italic bold '+size+'px Georgia, serif':(p?.style==='light'?'500 ':'bold ')+size+'px Arial, sans-serif';
+  const text=p?.caps?s.text.toLocaleUpperCase('sq'):s.text;
+  const emblem=p?.style==='cross'||p?.style==='clock';
+  const room=2*half-(emblem?40:0);
+  const label=Math.min(room,c.measureText(text).width);
+  const centre=emblem?19:0;
+  if(emblem){
+    const u=-label/2-6;
+    c.fillStyle=c.strokeStyle=p.mark??edge;
+    if(p.style==='cross'){
+      c.fillRect(u-12,-4,24,8);c.fillRect(u-4,-12,8,24);
+    }else{
+      c.lineWidth=2.6;c.beginPath();c.arc(u,0,13,0,Math.PI*2);c.stroke();
+      c.beginPath();c.moveTo(u,-9);c.lineTo(u,0);c.lineTo(u+7,4);c.stroke();
+    }
+  }
+  if(p?.style==='outline'){
+    c.lineJoin='round';c.lineWidth=3;c.strokeStyle=edge;c.strokeText(text,centre,0,room);
+  }
+  c.fillStyle=(!emblem&&p?.mark)||s.fg;c.fillText(text,centre,subtitle?-6:0,room);
+  if(subtitle){
+    c.fillStyle=s.fg;c.font='bold 11px Arial, sans-serif';c.fillText(subtitle,centre,12,room);
+  }
+  c.restore();
+}

@@ -84,6 +84,10 @@ test('candidate inventory covers usable service panes on all five existing shop 
   // district-specific fittings. Do not count them twice.
   assert.deepEqual(workshops,[22,18,12,9,7,12,7,16]);
   assert.equal(workshopStreets.size,61);
-  assert.equal(rails.size,1756+158);
+  // The Ali Demi market recovered on the reviewed footprint adds one
+  // existing business to the original set of service windows.
+  assert.equal(MARKET_FRONTAGE_WIDTHS.get('node/11678989436'),4.6);
+  assert.ok(rails.has('node/11678989436'),'Bio Ju on Rruga Ali Demi');
+  assert.equal(rails.size,1756+158+1);
   assert.equal(streets.size,307+14);
 });
