@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {delijorgjiFrontage,isDelijorgjiStreetFace} from './DelijorgjiFrontage';
 import type {ReferenceProfile} from './profiles.mjs';
 import type {FacadeEdge} from './sourceCore.mjs';
 
@@ -8,7 +9,7 @@ type Wall=(e:FacadeEdge,color:number,u:number,y:number,w:number,h:number,d:numbe
 
 /** Batched facade details; colours and bay spacing are photo interpretations.
  * No per-window materials, textures, lights or animation loops. */
-export function landmarkDetails(profile:ReferenceProfile,edges:FacadeEdge[],height:number,add:Add,box:Box,wall:Wall,centre:{x:number;z:number}) {
+export function landmarkDetails(profile:ReferenceProfile,edges:FacadeEdge[],height:number,add:Add,box:Box,wall:Wall,centre:{x:number;z:number}, buildingId?:string) {
  const style=profile.style;
  if(style==='intercontinental'){
   const storey=height/33,podium=storey*3;
@@ -60,6 +61,10 @@ export function landmarkDetails(profile:ReferenceProfile,edges:FacadeEdge[],heig
  for(const e of edges){
   wall(e,white,e.length/2,height-.14,e.length,.28,.36,.09);
   if(e.length<1)continue;
+  if(style==='delijorgji'&&isDelijorgjiStreetFace(buildingId,e)){
+   delijorgjiFrontage(e,height,white,add,wall);
+   continue;
+  }
   if(style==='stadium'){
    // Eight-sided low shell and separate tower use the same red ceramic fins.
    for(let y=2;y<height-1;y+=4.4){

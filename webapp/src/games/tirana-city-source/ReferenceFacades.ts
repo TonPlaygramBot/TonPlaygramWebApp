@@ -16,6 +16,7 @@ import { facadeEdges, type FacadeEdge } from './sourceCore.mjs';
 import { landmarkBuildings } from './landmarkCatalog.mjs';
 import { civicBuildingDetails } from './CivicBuildingDetails';
 import { landmarkDetails } from './LandmarkDetails';
+import {DELIJORGJI_BRICK,delijorgjiBrickTexture} from './DelijorgjiFrontage';
 import {ROGNER_RED} from './RognerRoof';
 import {hotelMunicipalEntrances} from './HotelMunicipalEntrances';
 import {NEIGHBOURHOOD_REFERENCE_PROFILES} from './neighbourhoodProfiles.mjs';
@@ -120,7 +121,7 @@ export class ReferenceFacades {
       const centre={x:b.p.reduce((s,p)=>s+p[0],0)/b.p.length,z:b.p.reduce((s,p)=>s+p[1],0)/b.p.length};
       const corner=profile.style==='qemal-stafa-corner';
       if(corner)qemalCornerDetails(b,edges,wall);
-      const detailed=corner||centralArchitecture(profile,edges,height,add)||pyramidKioskDetails(profile,edges,wall)||vila31Details(profile,edges,height,wall)||westernFacadeDetails(profile,edges,height,add,wall)||cityBusinessDetails(profile,edges,height,add,wall)||businessBuildingDetails(profile,edges,height,add,wall)||neighbourhoodBuildingDetails(profile,edges,height,add,wall)||civicBuildingDetails(profile,edges,height,b.p,b.holes??[],add,box,wall)||landmarkDetails(profile,edges,height,add,box,wall,centre);
+      const detailed=corner||centralArchitecture(profile,edges,height,add)||pyramidKioskDetails(profile,edges,wall)||vila31Details(profile,edges,height,wall)||westernFacadeDetails(profile,edges,height,add,wall)||cityBusinessDetails(profile,edges,height,add,wall)||businessBuildingDetails(profile,edges,height,add,wall)||neighbourhoodBuildingDetails(profile,edges,height,add,wall)||civicBuildingDetails(profile,edges,height,b.p,b.holes??[],add,box,wall)||landmarkDetails(profile,edges,height,add,box,wall,centre,b.id);
       const municipalFacade=hotelMunicipalEntrances(profile,edges,add,wall,height);
       if(profile.style==='stadium'&&b.holes?.length){
         const hole=b.holes[0],pitch=new T.Shape(hole.map(p=>new T.Vector2(p[0],-p[1])));
@@ -252,7 +253,11 @@ export class ReferenceFacades {
       for(const [color,geometries] of parts){
         const geometry=mergeGeometries(geometries,false);geometries.forEach(g=>g.dispose());if(!geometry)continue;
         const glass=[MARKET_GLAZING,0x28434a,0x345663,0x354349,0x48605f,0x435c68,0x425864].includes(color);
-        if(!this.materials.has(color))this.materials.set(color,new T.MeshStandardMaterial({color,roughness:glass?.33:.88,metalness:glass?.22:0}));
+        if(!this.materials.has(color)){
+          const brick=color===DELIJORGJI_BRICK;
+          this.materials.set(color,new T.MeshStandardMaterial({color:brick?0xffffff:color,
+            map:brick?delijorgjiBrickTexture():null,roughness:glass?.33:.88,metalness:glass?.22:0}));
+        }
         const material=this.materials.get(color)!;
         if(color===ROGNER_RED){
           material.emissive.setHex(ROGNER_RED);material.emissiveIntensity=.48;
@@ -284,5 +289,5 @@ export class ReferenceFacades {
     }
     for(const entry of this.entries)entry.group.visible=Math.hypot(entry.x-viewer.x,entry.z-viewer.z)<2400;
   }
-  dispose(){if(this.disposed)return;this.disposed=true;this.opera?.grain.dispose();this.podium?.dispose();this.mosque?.dispose();this.parliament?.dispose();this.group.removeFromParent();this.group.traverse(o=>{if(o instanceof T.Mesh||o instanceof T.LineSegments){o.geometry.dispose();if(o instanceof T.LineSegments)(o.material as T.Material).dispose();}});this.materials.forEach(m=>m.dispose());this.group.clear();}
+  dispose(){if(this.disposed)return;this.disposed=true;this.opera?.grain.dispose();this.podium?.dispose();this.mosque?.dispose();this.parliament?.dispose();this.group.removeFromParent();this.group.traverse(o=>{if(o instanceof T.Mesh||o instanceof T.LineSegments){o.geometry.dispose();if(o instanceof T.LineSegments)(o.material as T.Material).dispose();}});this.materials.forEach(m=>{m.map?.dispose();m.dispose();});this.group.clear();}
 }
