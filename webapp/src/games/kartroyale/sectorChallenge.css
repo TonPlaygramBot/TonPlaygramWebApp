@@ -1,4 +1,4 @@
-.kr-app .rr-trace .rr-practice-start{display:flex;align-items:center;justify-content:space-between;padding:11px 14px;background:#bcf776;color:#0a2224;border:0;border-radius:12px;width:100%;min-height:44px;font-size:14px;font-weight:900;margin-top:8px}
+:is(.kr-app,.street-career) .rr-trace .rr-practice-start{display:flex;align-items:center;justify-content:space-between;padding:11px 14px;background:#bcf776;color:#0a2224;border:0;border-radius:12px;width:100%;min-height:44px;font-size:14px;font-weight:900;margin-top:8px}
 .rr-practice-start span{display:flex;align-items:center;gap:7px;font-variant-numeric:tabular-nums;font-size:12px}
 .rr-remake .rr-sector-panel.rr-practice-coach{align-items:center;gap:3px;top:102px;font-size:11px;max-width:224px;margin:auto;background:#081728e6;border:1px solid #abdaef4a;border-radius:12px;padding:7px;box-shadow:0 3px 10px #0004}
 .rr-practice-coach>div{width:100%;height:4px;background:#244958;border-radius:8px;overflow:hidden}

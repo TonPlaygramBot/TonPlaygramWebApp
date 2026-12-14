@@ -4,7 +4,11 @@ import { KartRenderer, type Frame, type Result } from './renderer';
 import { KartAudio } from './audio';
 import { KartControls } from './KartControls';
 import { KARTS } from './simulation.mjs';
-import { CAREER_COURSES } from './careerCourses.mjs';
+import { CAREER_COURSES, makeCareerCourse } from './careerCourses.mjs';
+import { finishCareerTiming, timingPreference, type TimingReport } from './careerTiming.mjs';
+import { TimingOption, TimingDebrief, CareerSplit } from './CareerSplitPanel';
+import { PracticeReport, SectorHud, type Attempt } from './SectorChallenge';
+import type { RecordedLap } from './ghostLap.mjs';
 import { DrivingLineControl, drivingLineKey, readDrivingLine } from './DrivingLineControl';
 import { CareerInRace, CareerLeague, nextEvent, RecoverButton, stages } from './CareerLeague';
 import { createHeldRaceInput } from './heldRaceInput.mjs';
@@ -45,7 +49,11 @@ export function StreetCareerGame({ onExit }: { onExit: () => void }) {
   const [racing, setRacing] = useState(false),
     [paused, setPaused] = useState(false),
     [suppliesOpen, setSuppliesOpen] = useState(false),
-    [summary, setSummary] = useState<{id:string;title:string;detail:string}|null>(null),
+    [summary, setSummary] = useState<{id:string;title:string;detail:string;report:TimingReport|null}|null>(null),
+    [practice,setPractice] = useState<Attempt|null>(null),
+    [ghost,setGhost] = useState(()=>{
+      try { return storage()?.getItem(timingPreference)==='on'; } catch { return false; }
+    }),
     [selected,select] = useState(()=>nextEvent(profile,'series')),
     [line, setLine] = useState(readDrivingLine),
     [muted, setMuted] = useState(false),
@@ -71,7 +79,9 @@ export function StreetCareerGame({ onExit }: { onExit: () => void }) {
   const persist = (next: typeof profile) => {
     profileRef.current = next;
     setProfile(next);
-    setSaved(saveStreetCareer(storage(), next));
+    const saved=saveStreetCareer(storage(), next);
+    setSaved(saved);
+    return saved;
   };
   useEffect(() => {
     let alive = true;
@@ -103,9 +113,12 @@ export function StreetCareerGame({ onExit }: { onExit: () => void }) {
           const me = result.racers.find(r=>r.id===result.playerId);
           const place = me?.finished ? 'P'+(result.racers.indexOf(me)+1)+' · '+formatTime(me.finishTime) : 'DNF';
           const challenge = !profileRef.current.challenges[stage.id] && out.profile.challenges[stage.id];
-          persist(out.profile);
+          const stored=persist(out.profile);
+          const report=result.lapGhost
+            ? finishCareerTiming(stored?storage():undefined,makeCareerCourse(stage.id),out.profile.loadout.kart,result)
+            : null;
           setSummary({
-            id:stage.id,
+            id:stage.id,report,
             title:`${out.completed ? 'Stage completed' : 'Stage not cleared'} · +${out.bonus} career XP`,
             detail:`${stage.name} · ${place}${challenge?' · Skill earned':''}`
           });
@@ -232,6 +245,7 @@ export function StreetCareerGame({ onExit }: { onExit: () => void }) {
         profileRef.current.loadout
       );
       engine.current!.setDrivingLine?.(line);
+      if(ghost)engine.current!.enableCareerGhost();
       select(stage);
       setRacing(true);
     } catch (e) {
@@ -248,6 +262,44 @@ export function StreetCareerGame({ onExit }: { onExit: () => void }) {
     setRacing(false);
     setPaused(false);
     pausedRef.current = false;
+  };
+  const practise = (entry:RecordedLap,sector:number) => {
+    const game=engine.current;
+    if(!game || !summary?.report?.entries.includes(entry))return false;
+    const started=game.startSectorPractice(entry,sector,report=>{
+      if(engine.current!==game)return;
+      clear();
+      audio.current?.silence();
+      done.current=true;
+      setPractice(prev=>prev&&{...prev,report,best:report.outcome==='finished'
+        ?Math.min(prev.best??Infinity,report.elapsed):prev.best});
+    });
+    if(!started)return false;
+    clear();
+    audio.current?.unlock();
+    active.current=null;
+    done.current=false;
+    pausedRef.current=false;
+    setPaused(false);
+    setSuppliesOpen(false);
+    setHud(null);
+    setPractice(prev=>{
+      const same=prev?.entry===entry && prev.sector===sector;
+      return {entry,sector,attempts:same?prev.attempts+1:1,best:same?prev.best:undefined};
+    });
+    setRacing(true);
+    return true;
+  };
+  const backFromPractice=()=>{
+    done.current=true;
+    pausedRef.current=false;
+    engine.current?.endSectorPractice();
+    clear();
+    audio.current?.silence();
+    setPaused(false);
+    setHud(null);
+    setPractice(null);
+    setRacing(false);
   };
   const hold = (id: string, key: string, value: number | boolean) => {
     if (done.current || pausedRef.current) return;
@@ -266,7 +318,7 @@ export function StreetCareerGame({ onExit }: { onExit: () => void }) {
   };
   const supplyCount = (hud?.careerSupplies?.rocket ?? 0) + (hud?.careerSupplies?.shield ?? 0);
   return (
-    <main className="street-career" aria-label="Tirana Racing Streets career">
+    <main className="street-career" data-practice={!!practice} aria-label="Tirana Racing Streets career">
       <div className="sc-canvas" ref={host} />
       {!racing && (
         <header>
@@ -282,7 +334,9 @@ export function StreetCareerGame({ onExit }: { onExit: () => void }) {
           {error}
         </p>
       )}
-      {!racing ? (
+      {practice?.report ? (
+        <PracticeReport attempt={practice} start={practise} back={backFromPractice}/>
+      ) : !racing ? (
         <section className="sc-board">
           <div className="sc-progress-line">
             <span>{Object.keys(profile.completed).length}/{stages.length} races cleared</span>
@@ -298,7 +352,13 @@ export function StreetCareerGame({ onExit }: { onExit: () => void }) {
             <div><strong>{summary.title}</strong><span>{summary.detail}</span></div>
             <button onClick={()=>start(summary.id)} disabled={!ready}>Retry</button>
           </div>}
+          {summary?.report&&<TimingDebrief report={summary.report}
+            circuit={stages.find(s=>s.id===summary.id)!.name} practice={practise}/>}
           <CareerLeague selected={selected} select={select} ready={ready} profile={profile} start={start}/>
+          <TimingOption enabled={ghost} kart={profile.loadout.kart} id={selected.id} toggle={()=>{
+            setGhost(!ghost);
+            try { storage()?.setItem(timingPreference,ghost?'off':'on'); } catch { /* Session only */ }
+          }}/>
           <details>
           <summary>Driver & kart · {profile.loadout.driver==='turi'?'Turi':'Helmet'} · {KARTS.find(k=>k.id===profile.loadout.kart)?.name}</summary>
           <fieldset>
@@ -411,12 +471,15 @@ export function StreetCareerGame({ onExit }: { onExit: () => void }) {
             <div className="sc-race-progress">
               <strong>{hud?.countdown
                 ? `START ${hud.countdown}`
+                : practice ? `S${practice.sector} · RUN ${practice.attempts}`
                 : `LAP ${hud?.lap || 1}/3 · P${hud?.position || 1}`}</strong>
-              <span>{formatTime(hud?.time || 0)} · <abbr title="Kart condition">{Math.round(hud?.health ?? 100)}%</abbr></span>
+              {practice
+                ? <span>{formatTime(hud?.practice?.elapsed||0)} · Target {formatTime(practice.entry.ghost.sectors[practice.sector-1])}</span>
+                : <span>{formatTime(hud?.time || 0)} · <abbr title="Kart condition">{Math.round(hud?.health ?? 100)}%</abbr></span>}
             </div>
             {!paused && (
               <div className="sc-race-actions">
-                <button
+                {!practice&&<button
                   className="sc-icon-button"
                   type="button"
                   aria-label="Race supplies"
@@ -426,14 +489,16 @@ export function StreetCareerGame({ onExit }: { onExit: () => void }) {
                   onClick={() => setSuppliesOpen(!suppliesOpen)}
                 >
                   <Package size={17} aria-hidden="true" /> <span>{supplyCount}</span>
-                </button>
+                </button>}
                 <button className="sc-icon-button" type="button" aria-label="Pause race" title="Pause race" onClick={() => pause(true)}>
                   <Pause size={18} aria-hidden="true" />
                 </button>
               </div>
             )}
-            {!paused&&!suppliesOpen&&<>
+            {practice&&!paused&&!hud?.countdown&&hud?.practice&&<SectorHud live={hud.practice}/>}
+            {!practice&&!paused&&!suppliesOpen&&<>
               <CareerInRace stage={selected} frame={hud}/>
+              <CareerSplit frame={hud}/>
               <RecoverButton frame={hud} recover={()=>engine.current?.queueRecovery()}/>
             </>}
             <div id="sc-race-supplies" className="sc-supplies" hidden={!suppliesOpen || paused}>
@@ -467,7 +532,7 @@ export function StreetCareerGame({ onExit }: { onExit: () => void }) {
           />
           {paused && (
             <section className="sc-pause" aria-label="Career paused">
-              <h2>Paused · {stages.find((stage) => stage.id === active.current)?.name}</h2>
+              <h2>Paused · {practice?'Sector '+practice.sector:selected.name}</h2>
               <button onClick={() => pause(false)}>CONTINUE</button>
               <div className="sc-pause-options">
                 <button onClick={() => {
@@ -484,15 +549,17 @@ export function StreetCareerGame({ onExit }: { onExit: () => void }) {
                   {muted ? 'UNMUTE' : 'MUTE'}
                 </button>
               </div>
+              {practice?<button onClick={()=>practise(practice.entry,practice.sector)}>RESTART SECTOR</button>:<>
               <DrivingLineControl mode={line} select={mode=>{
                 setLine(mode);
                 engine.current?.setDrivingLine?.(mode);
                 try { storage()?.setItem(drivingLineKey,mode); } catch { /* Session preference */ }
               }}/>
               <button onClick={()=>{ done.current=true; start(selected.id); }}>RESTART RACE</button>
-              <button onClick={board}>RETURN TO CAREER</button>
+              </>}
+              <button onClick={practice?backFromPractice:board}>{practice?'BACK TO RESULTS':'RETURN TO CAREER'}</button>
               <button onClick={exit}>EXIT TO GARAGE</button>
-              <p>Leaving an unfinished race earns no stage rewards.</p>
+              <p>{practice?'Sector practice keeps your race results and XP unchanged.':'Leaving an unfinished race earns no stage rewards.'}</p>
             </section>
           )}
         </>

@@ -392,3 +392,35 @@ it('routes independent Career events through the full local rival policy and rel
  expect(sim.TRACKS).toHaveLength(20);
  tick.mockRestore();
 });
+
+it('records a private Career benchmark and split clock without writing an abandoned lap to disk', async()=>{
+ const {careerArchive,careerGhostKey}=await import('./careerTiming.mjs');
+ const loadout={driver:'turi',ammo:'single',shield:'single'};
+ game.startLocal('tirana-brryli','pro');
+ game.enableCareerGhost();expect(game.ghostRecorder).toBeNull();
+ game.startStreetCareer('cup-llagami','pro',loadout);
+ const me=game.racers[0],key=careerGhostKey(game.track,game.kartId);
+ const ghost={version:1,time:40,sectors:[10,10,10,10],samples:[[0,me.x+10,me.z,0,1],[40,me.x+50,me.z,.5,3]]};
+ const original=JSON.stringify([{key,ghost}]);
+ localStorage.setItem(careerArchive,original);
+ try {
+  game.enableCareerGhost();const kart=game.ghostVisual;
+  game.enableCareerGhost();expect(game.ghostVisual).toBe(kart);
+  expect(game.ghostRecorder.key).toBe(key);
+  expect(game.racers).toHaveLength(6);
+  game.countdown=0;game.state='racing';game.time=21;
+  me.lap=1;me.lapStartedAt=1;me.telemetry.sectors=[9,10.5];
+  advance(.2);
+  expect(frame.mock.lastCall?.[0]).toMatchObject({lapGhost:true,personalBest:40,splitDelta:-.5});
+  expect(kart.visible).toBe(true);
+  me.telemetry.valid=false;advance(.2);
+  expect(frame.mock.lastCall?.[0].splitDelta).toBeNull();
+  game.showGarage();
+  expect(kart.parent).toBeNull();
+  expect(game.ghostRecorder).toBeNull();
+  expect(game.ghostMemory.size).toBe(0);
+  game.startStreetCareer('return-tirana-brryli','pro',loadout);
+  game.enableCareerGhost();expect(game.ghostRecorder.best).toBeNull();
+  expect(localStorage.getItem(careerArchive)).toBe(original);
+ } finally {localStorage.removeItem(careerArchive);}
+});
