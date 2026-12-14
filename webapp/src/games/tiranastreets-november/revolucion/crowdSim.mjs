@@ -1,5 +1,6 @@
 // The player and all agents use the march's local street coordinates. The caller
 // advances this plain data on the campaign clock, including during camera changes.
+import { officerMotion, stepOfficerMotion, returnStride } from './officerMotion.mjs';
 import { regroupState, stepRegroup } from './regroup.mjs';
 import { passingState, readPassing } from './pedestrianFlow.mjs';
 import { conditionStride } from './recovery.mjs';
@@ -72,6 +73,7 @@ export function createCrowd(count = 60, seed = 27, tension = 45, district = 0, f
       lightStep: /** @type {import('./crowdLights.mjs').LightStep | undefined} */ (undefined),
       duel: /** @type {import('./arcade.mjs').ArcadePose | undefined} */ (undefined),
       unit: /** @type {CrowdUnit} */ (unit), side, offset, depth, swayWidth: police ? layout.sway : .87,
+      motion:free && police ? officerMotion(id,x,z) : undefined,
       postX:offset, postDepth:depth, stance:0,
       x, z, vx: 0, vz: 0, yaw: police ? Math.PI : 0,
       goal: { x, z }, phase: random() * Math.PI * 2, pace: 1.45 + random() * 1.15,
@@ -384,7 +386,7 @@ function move(a, frame, dt) {
   const plan=a.passing;
   const passing=step && plan.remaining && !diverted && !a.surge && !a.closing && !a.stance
     ? Math.min(1,plan.remaining*6) : 0;
-  const forward=step*(1-passing*plan.brake);
+  const forward=step*(1-passing*plan.brake)*(a.motion ? returnStride(a,contact) : 1);
   const lateral=passing*Math.min(1.28,gap*step*.72);
   a.vx += (dx * forward + lateral*plan.offsetX + (linked ? contact.stepX : 0) - a.vx) * blend;
   a.vz += (dz * forward + lateral*plan.offsetZ + (linked ? contact.stepZ : 0) - a.vz) * blend;
@@ -697,6 +699,7 @@ export function stepCrowd(crowd, frame, dt) {
     meetPlayer(a, frame, metrics, responder, dt);
     constrain(a, frame);
     react(a, frame, dt);
+    if (a.motion) stepOfficerMotion(a,frame.blockers?.contact,dt,frame.player);
     if (a.patient!==noPatient && !a.divert) {
       const turn=a.assistYaw-a.yaw;
       a.yaw+=Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-16*dt));

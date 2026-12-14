@@ -106,9 +106,10 @@ function bakeBody(actor: Person | Officer) {
   body.computeVertexNormals();
   const shapes = [];
   for (let i = 0; i < phases; i++) {
-    // Police time is relative, scaled by the mixer. Civilian time is absolute.
+    // Keep walk samples aligned with each simulation identity on LOD changes.
     const interval = actor.walkDuration / phases;
-    actor.animate(civilian ? interval * i : interval / 1.7, 1, 0);
+    if (civilian) actor.animate(interval*i,1,0);
+    else actor.animate(interval/1.7,1,0,0,false,i/phases);
     shapes.push(pose());
   }
   actor.animate(civilian ? 1 : .5, 0, 1);
@@ -225,7 +226,8 @@ function createBatches(scene: THREE.Group, people: Person[], officers: Officer[]
       }
       if (!calm) {
         pitch += .076*cue.tug-.084*cue.fatigue-.03*cue.breath-.098*cue.advance-.094*cue.held;
-        roll += .064*cue.effort;
+        pitch += -.18*cue.sprint-.053*cue.brace+.086*cue.unwind-.084*cue.settle;
+        roll += .064*cue.effort+.072*cue.pivot-.042*cue.lateral;
       }
       transform.rotation.set(pitch,yaw,roll,'YXZ');
       transform.scale.setScalar(a.faction === 'marcher' ? .96 + .015 * (a.id % 7) : 1);
@@ -251,7 +253,7 @@ function createBatches(scene: THREE.Group, people: Person[], officers: Officer[]
         const budget = 1-.39*stride;
         const contact = (duel?.reach ?? 0)*budget;
         const warn = Math.max(cue.warn,cue.pair)*(budget-contact);
-        const retreat = Math.max(cue.retreat,.8*cue.cover)*(budget-contact-warn);
+        const retreat = Math.max(cue.retreat,.8*cue.cover,.76*cue.unwind)*(budget-contact-warn);
         weights[startJoin] = warn;
         weights[startJoin+1] = contact;
         weights[startJoin+2] = retreat;
@@ -597,6 +599,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       }
       const cue = pose.street;
       if (s.mode === 'free' && !travelling) sampleStreetPose(cue,a,s.crowd.agents,march.contact,march.elapsed,dt,calm,pose.beacon);
+      else if (travelling && a.motion) sampleStreetPose(cue,a,live,undefined,march.elapsed,dt,calm);
       else cue.yaw = ensembleYaw(a);
       const involved = !travelling && (a.id === march.contact?.ownerId || a.id === march.contact?.releasedId || cue.pair || cue.held);
       const waterFall = (a.slipAge ?? -1) >= 0 ? 1.3-a.slipAge : 0;
@@ -645,7 +648,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
         roll += .04*eyes;
       }
       const speed = Math.min(1,Math.hypot(a.vx,a.vz)/1.75);
-      pose.stride = damp(pose.stride,speed*(1-fall-down),12,dt);
+      pose.stride = a.motion ? a.motion.stride*(1-fall-down) : damp(pose.stride,speed*(1-fall-down),12,dt);
       const chanting = a.part ? (calm ? .72 : frontBeat(a,march.elapsed)) : 1;
       pose.rally = damp(pose.rally,a.state === 'chant' ? chanting : press ? .62 : 0,8,dt);
       // Outcomes can move an officer backward while the shield is still
@@ -653,7 +656,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       const retreat = a.faction === 'police' && !!(bracing || a.duel?.yieldTime || cue.retreat > .01) &&
         a.vx*Math.sin(yaw)+a.vz*Math.cos(yaw) > .12;
       const step = dt * (2.2 + 3.4*pose.stride);
-      pose.phase = (pose.phase + (retreat ? -step : step) + phases) % phases;
+      pose.phase = a.motion ? a.motion.cycle*phases : (pose.phase + (retreat ? -step : step) + phases) % phases;
       if (!pose.slot) {
         const rally = a.duel?.reach ? .64 : pose.rally;
         // The distant atlas can lean and turn without another morph key.
@@ -697,7 +700,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
           actor.animate(march.elapsed,pose.stride,pose.rally*handsFree,-1,.57*Math.max(fall,flinch,press*handsFree),
             hideProp,Math.max(a.aiding,.9*steadying),eyes,hurt);
         }
-        else actor.animate(entry.elapsed,pose.stride,Math.max(a.shield,flinch,press),0,retreat);
+        else actor.animate(entry.elapsed,pose.stride,Math.max(a.shield,flinch,press),0,retreat,a.motion?.cycle);
         entry.hideProp = hideProp;
         entry.elapsed = 0;
       }
@@ -729,9 +732,10 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
         // Thin the farthest rows progressively, keeping both factions.
         const d = bounds.center.distanceTo(camera.position);
         if (d > 235 || (d>80 && (a.id*37%100) > Math.max(14,100-(d-80)*.78))) continue;
-        const stride = Math.min(1,Math.hypot(a.vx,a.vz)/1.75);
+        const stride = a.motion?.stride ?? Math.min(1,Math.hypot(a.vx,a.vz)/1.75);
+        const phase = a.motion ? a.motion.cycle*phases : (a.phase+march.elapsed*4)%phases;
         batches.add(a,colour(a.id),street.y,0,0,stride,a.state==='chant' ? .9 : 0,
-          (a.phase+march.elapsed*4)%phases,a.yaw+street.yaw,calm,distantCue,x,z);
+          phase,a.yaw+street.yaw,calm,distantCue,x,z);
         remaining--;
       }
     }

@@ -310,11 +310,13 @@ export async function loadPolice(signal = new AbortController().signal) {
         pose.update(0,0,0);
         return {
           group, arcade:extra.arcade, walkDuration: walk.duration,
-          animate(dt: number, stride: number, alert = 0, surrender = 0, retreat = false) {
+          animate(dt: number, stride: number, alert = 0, surrender = 0, retreat = false, cycle?: number) {
             extra.restore();
             const weight = THREE.MathUtils.clamp(stride * 3, 0, 1);
             stand.setEffectiveWeight(1 - weight);
-            step.setEffectiveWeight(weight).setEffectiveTimeScale((retreat ? -1 : 1) * (.5 + 1.2 * stride));
+            // Absolute cycle belongs to the actor, never the borrowed rig.
+            if (cycle != null) step.time=cycle*walk.duration;
+            step.setEffectiveWeight(weight).setEffectiveTimeScale(cycle != null ? 0 : (retreat ? -1 : 1) * (.5 + 1.2 * stride));
             pose.reset();
             mixer.update(dt);
             pose.update(dt,stride,alert,surrender);

@@ -225,6 +225,70 @@ it('caps all batches under load, reuses the meshes and frees every resource once
   for (const spy of release) expect(spy).toHaveBeenCalledTimes(1);
 });
 
+it('animates a spherical bloom, delayed twin rings and a falling crown at the same contact', () => {
+  const pulse = { ...effect('nova'), y: 3 };
+  s.duel.effects.push(pulse);
+  const sample = (id: number, age: number) => {
+    Object.assign(pulse, { id, age });
+    const before = { ...pulse };
+    fx.update(s, false);
+    expect(pulse).toEqual(before);
+    expect(origin(pool('Firelight')).toArray()).toEqual([pulse.x,pulse.y,pulse.z]);
+    const chips = pool('Stardust');
+    const dots = Array.from({length:chips.count}, (_, i) => {
+      const p = new T.Matrix4();
+      chips.getMatrixAt(i,p);
+      return new T.Vector3().setFromMatrixPosition(p).sub(pulse);
+    });
+    const meanY = dots.reduce((sum,p) => sum+p.y,0)/dots.length;
+    return {dots,meanY};
+  };
+  const sphere = sample(3,.23);
+  const radii = sphere.dots.map(p => p.clone().sub(new T.Vector3(0,sphere.meanY,0)).length());
+  expect(Math.max(...radii)-Math.min(...radii)).toBeLessThan(.001);
+  expect(sample(4,.08).dots).toHaveLength(12);
+  const rings = sample(4,.23);
+  expect(rings.dots).toHaveLength(24);
+  expect(rings.dots[0].length()).toBeGreaterThan(rings.dots[1].length());
+  expect(sample(5,.23).meanY).toBeGreaterThan(sphere.meanY+.25);
+  const ribbons = pool('Firelight');
+  const strip = data(ribbons);
+  let curves = 0;
+  for (let i = 0; i < strip.length; i += 16) {
+    if (strip[i+6] === 4 && strip[i+4] > 0) curves++;
+  }
+  expect(curves).toBe(24);
+  expect(ribbons.geometry.attributes.position.count).toBeGreaterThan(4);
+  expect(sample(5,.54).meanY).toBeLessThan(sphere.meanY-.25);
+  expect(sample(4,.23)).toEqual(rings);
+  fx.update(s,true);
+  expect(pool('Stardust').count).toBe(0);
+  expect(pool('Firelight').count).toBe(2);
+});
+
+it('animates rising ember trails on the zone clock and drops them in reduced motion', () => {
+  s.duel.zones.push({ ...zone });
+  const trails = (calm = false) => {
+    fx.update(s,calm);
+    const lights = data(pool('Firelight'));
+    // Streaks store their tail in column one and their head in column four.
+    const ys = [];
+    for (let i=0;i<lights.length;i+=16) {
+      if (lights[i+6] !== 4) continue;
+      expect(lights[i+13]).toBeGreaterThan(lights[i+1]);
+      ys.push(lights[i+13]);
+    }
+    return ys;
+  };
+  const first = trails();
+  expect(first).toHaveLength(6);
+  s.elapsed += .1;
+  expect(trails()).toEqual(first);
+  s.duel.zones[0].age += .1;
+  expect(trails()).not.toEqual(first);
+  expect(trails(true)).toEqual([]);
+});
+
 it('starts on crowd grips without Turi selecting an item, then shows one copy in flight', () => {
   const state = begin(0,false,preset('free'));
   const crowd = state.session!.crowd.agents.filter((a): a is CrowdAgent & {duel: NonNullable<CrowdAgent['duel']>} =>

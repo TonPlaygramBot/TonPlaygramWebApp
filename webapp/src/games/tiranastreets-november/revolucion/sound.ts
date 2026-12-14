@@ -140,6 +140,19 @@ function arcadeClip(ctx: AudioContext, noise: AudioBuffer, texture: string) {
       sweep(at,817 + (j*523 + 285*variant)%948,205,.006,level*.23);
     }
   }
+  // Short, darkening reflections from two sides of the street and a
+  // distant wall. Walk backwards so these are copies of the direct sound.
+  // No delay line or reverb node survives an interruption.
+  function reflections(scale: number) {
+    const first = Math.round(.057*scale*rate);
+    const second = Math.round(.109*scale*rate);
+    const last = Math.round(.183*scale*rate);
+    for (let i=data.length-1; i>=first+1; i--) {
+      data[i] += .105*(data[i-first]+data[i-first-1]);
+      if (i>second+2) data[i] += .064*(data[i-second]+data[i-second-3]);
+      if (i>last+5) data[i] += .036*(data[i-last]+data[i-last-6]);
+    }
+  }
   if (whistle >= 0) {
     const hz = 632 + 167*whistle;
     sweep(0,147,223,.024,.51);
@@ -150,14 +163,27 @@ function arcadeClip(ctx: AudioContext, noise: AudioBuffer, texture: string) {
     crackle(.014,.114,4,.27,whistle);
   } else if (pop >= 0) {
     rustle(.79,.034,.91);
-    sweep(0,103,281,.058,.49);
-    sweep(.005,218,197,.049,.23);
+    sweep(0,103+16*pop,281,.058,.49);
+    sweep(.005,218+23*pop,197,.049,.23);
     brush(.015,.23,.48,.014,.23);
-    if (pop === 1) {
+    // Follow the three Nova silhouettes in surgeFX. Body, answer and
+    // falling shimmer are all part of the cached buffer, not extra voices.
+    if (pop === 0) {
+      sweep(.012,78,62,.092,.32);
+      brush(.033,.28,.38,.021,.11);
+    } else if (pop === 1) {
       sweep(.092,163,211,.045,.35);
       brush(.086,.035,.8,.05,.97);
+      sweep(.094,322,62,.037,.19);
+    } else {
+      for (let i=0;i<5;i++) {
+        const at = .074+.046*i;
+        sweep(at,1690-201*i,184,.021,.096);
+        brush(at,.065,.25,.27,.91);
+      }
     }
     crackle(.025,.309,8+3*pop,.61,pop);
+    reflections(.79+.11*pop);
   } else switch (texture) {
     case 'shield':
       // A flexible, hollow panel and the lighter rattle of its handle.
@@ -222,6 +248,9 @@ function arcadeClip(ctx: AudioContext, noise: AudioBuffer, texture: string) {
       sweep(.007,54,187,.209,.74);
       sweep(.009,108,374,.163,.35);
       sweep(.012,216,201,.121,.24);
+      // A late, low chest tone under the bright glass attack.
+      sweep(.045,84,53,.183,.28);
+      sweep(.066,167,39,.138,.18);
       brush(.014,.312,1.31,.009,.17);
       sweep(.09,69,37,.17,.17);
       sweep(.167,134,14,.126,.11);
@@ -235,6 +264,7 @@ function arcadeClip(ctx: AudioContext, noise: AudioBuffer, texture: string) {
         sweep(at,hz,.011*hz,.042+.013*(i%3),level);
         sweep(at+.002,hz*.69,-24,.036,level*.63);
       }
+      reflections(1.47);
       for (let i=0; i<data.length; i++) {
         const tail = Math.min(1,(data.length-1-i)/(.055*rate));
         data[i] = Math.tanh(1.36*data[i])*tail;
@@ -245,6 +275,11 @@ function arcadeClip(ctx: AudioContext, noise: AudioBuffer, texture: string) {
       sweep(0, 1625, 19, .11, .28);
       sweep(.002, 2399, 12, .13, .17);
       sweep(.01, 3102, 0, .06, .08);
+      crackle(.008,.168,11,.45);
+      for (let i=0;i<6;i++) {
+        sweep(.031+.014*i*i,2521+(i*701)%1349,24,.032,.13/(1+.39*i));
+      }
+      reflections(.84);
       break;
     case 'wall':
       sweep(0, 222, 71, .049, .37);
@@ -496,21 +531,31 @@ export class MarchAudio {
         // Modest fixed detune avoids identical, phase-aligned repetitions
         // when several simulated contacts arrive in a single draw.
         const pitch = 1 + (((event.id ?? 2)*17 % 9)-4)*.012;
-        this.playArcade(ctx, this.master, this.noise, textures, slots, gain, pitch, pan);
+        this.playArcade(ctx, this.master, this.noise, textures, slots, gain, pitch, pan, volume);
       }
     }
     duel.sounds.length = 0;
   }
 
   private playArcade(ctx: AudioContext, master: GainNode, noise: AudioBuffer, textures: string[],
-    slots: number, gain: number, pitch: number, pan?: number) {
+    slots: number, gain: number, pitch: number, pan?: number, proximity = 1) {
     const bus = ctx.createGain();
     bus.gain.value = gain;
+    // Use unboosted distance gain for perspective, even for the player's
+    // lifted cues. Share one low pass across the material and effect layers.
+    const air = proximity < .64 ? ctx.createBiquadFilter?.() : null;
+    if (air) {
+      air.type = 'lowpass';
+      air.frequency.value = Math.min(.46*ctx.sampleRate, 1600 + 23500*proximity);
+      air.Q.value = -3;
+      bus.connect(air);
+    }
+    const output = air ?? bus;
     const stereo = pan == null ? null : ctx.createStereoPanner?.();
     if (stereo) {
       stereo.pan.value = pan ?? 0;
-      bus.connect(stereo).connect(master);
-    } else bus.connect(master);
+      output.connect(stereo).connect(master);
+    } else output.connect(master);
     let playing = 0;
     for (let i=0;i<textures.length && i<slots;i++) {
       const texture = textures[i];
@@ -531,6 +576,7 @@ export class MarchAudio {
         source.disconnect();
         if (--playing===0) {
           bus.disconnect();
+          air?.disconnect();
           stereo?.disconnect();
         }
       };
