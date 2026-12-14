@@ -149,3 +149,39 @@ Twelve WebGL hosts supply a small `readout(show)` callback. It reads the current
 - Domino and Murlan show the active seat and remaining hand size. Texas Hold’em shows the hand number and stage. The panels receive no card identities.
 
 The renderer skips canvas painting and texture upload for unchanged values. While all score strips are outside the submitted ranges, the callback waits. It reads current scores before the first returning frame. The callback shares the existing render and disposal hooks. Run `npm run test:navigation --prefix webapp -- arenaReadout tonPlayGramArena` to check seat mapping, replay, scoring, cached draws, hidden arenas and cleanup.
+
+## Mobile rendering and input
+
+Texas Hold’em, Murlan, Ludo, Chess, Air Hockey, Pool and Snooker use
+`createArenaFramePacer` to retain fractional display intervals across draws.
+A return value of zero draws the first frame. A return value of `null` skips
+the draw. A long pause discards excess elapsed time. Pool and Snooker run
+physics and network updates independently of the drawing cap and use a fresh
+clock for each replay.
+
+With ten seconds of synthetic 90 Hz callbacks and a 60 fps cap, the previous
+elapsed-time threshold allowed 450 draws and the deadline scheduler allows
+600. At 120 Hz with a 90 fps cap the respective counts are 600 and 900.
+These counts measure scheduling only. Device frame rates depend on the cost
+of each frame.
+
+The arena restores its GPU reflection texture when WebGL returns, preserving
+the current game, spectators and any environment replacement made by the host.
+Three releases the arena's GL handles during the loss event, before a new
+context can receive invalid deletion calls. The canvas pixels, pending logo
+decode and CPU geometry survive. In a local Chromium SwiftShader run with
+`WEBGL_lose_context`, the Snooker Royal arena kept 240 seats and its score.
+After restoring the context and again after disposal, `getError()` returned
+`NO_ERROR`. A failed lighting bake leaves the host lighting in place. On a real device,
+check glossy rails and pieces before and after a context loss and verify that
+the active turn survives. Games that remount on loss retain their own reset
+policy.
+
+Ludo claims a board press before OrbitControls and releases the camera on
+pointer cancellation, focus loss or page hide. Chess and Four in Row commit
+a tap on release. The focused checks run with these commands.
+
+```sh
+node --test --test-isolation=none test/arenaFramePacer.node.mjs test/ludoBoardGestures.node.mjs
+npm run test:navigation --prefix webapp -- games/shared/tonPlayGramArena games/shared/arena boardPointer fourInRowPointer
+```

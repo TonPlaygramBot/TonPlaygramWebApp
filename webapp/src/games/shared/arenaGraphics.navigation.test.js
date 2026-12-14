@@ -1,6 +1,6 @@
 import {afterEach, expect, test, vi} from 'vitest';
 import * as T from 'three';
-import {floorMap, ribbonMap, TPG_ICON} from './arenaGraphics.js';
+import {floorMap, releaseArenaTexture, ribbonMap, TPG_ICON} from './arenaGraphics.js';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -34,6 +34,8 @@ test('one shared TPG decode paints the mounted ribbons and floor, ignoring a ret
   expect(pool[0][0] * 11.2 / 1024).toBeGreaterThan(1.78 / 2);
   expect(pool[0][1] * 11.2 / 1024).toBeGreaterThan(3.57 / 2);
   expect(pool[0][1] / pool[0][0]).toBeCloseTo(1.9, 1);
+  // Context loss releases the banner's GPU data before its logo finishes.
+  releaseArenaTexture(banner);
   retired.dispose();
   expect(images).toHaveLength(1);
   expect(images[0].src).toBe(TPG_ICON);

@@ -6,6 +6,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { installTonPlayGramArena } from '../../games/shared/tonPlayGramArena.js';
+import { createArenaFramePacer } from '../../games/shared/arenaFramePacer.js';
 import { pokerReadout } from '../../games/shared/arenaReadout.js';
 import { finishTexasControlTap, movedOffTexasControl } from './texasControlTap.mjs';
 import { createTexasTuriSeat } from './shared/texasTuriSeat.js';
@@ -2706,7 +2707,6 @@ function TexasHoldemArena({ search, onSceneError }) {
   const soundsRef = useRef({});
   const potDisplayRef = useRef(0);
   const potTargetRef = useRef(0);
-  const lastFrameRef = useRef(null);
   const showdownAnimationRef = useRef({
     handId: null,
     active: false,
@@ -4168,22 +4168,16 @@ function TexasHoldemArena({ search, onSceneError }) {
     window.addEventListener('resize', handleResize);
     handleResize();
 
+    const frames = createArenaFramePacer();
     const animate = (time) => {
       const three = threeRef.current;
       if (!three) {
         animationRef.current = requestAnimationFrame(animate);
         return;
       }
-      if (lastFrameRef.current == null) {
-        lastFrameRef.current = time;
-      }
-      const frameTiming = frameTimingRef.current;
-      const targetFrameTime = frameTiming?.targetMs ?? 1000 / 60;
-      const maxFrameTime = frameTiming?.maxMs ?? targetFrameTime * FRAME_TIME_CATCH_UP_MULTIPLIER;
-      const deltaMs = time - lastFrameRef.current;
-      if (deltaMs >= targetFrameTime - 0.5) {
-        const appliedMs = Math.min(deltaMs, maxFrameTime);
-        lastFrameRef.current = time - Math.max(0, deltaMs - appliedMs);
+      const timing = frameTimingRef.current;
+      const appliedMs = frames.take(time, timing.targetMs, timing.maxMs);
+      if (appliedMs !== null) {
         const deltaSeconds = Math.max(0, Math.min(0.1, appliedMs / 1000));
         three.chipFactory.update(deltaSeconds);
         if (transitionFrame === null) applyHeadOrientation();
@@ -4209,7 +4203,6 @@ function TexasHoldemArena({ search, onSceneError }) {
         communityFocusTimeoutRef.current = null;
       }
       communityRevealHoldUntilRef.current = 0;
-      lastFrameRef.current = null;
       element.removeEventListener('pointerdown', handlePointerDown);
       element.removeEventListener('pointermove', handlePointerMove);
       element.removeEventListener('pointerup', handlePointerUp);

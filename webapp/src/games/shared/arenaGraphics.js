@@ -2,6 +2,13 @@
 // pending decode and never hold up the first playable frame.
 export const TPG_ICON = '/assets/icons/file_00000000362481f7978631c42572193f.png';
 let pending;
+// A texture can be uploaded again after a lost context. Only its final
+// disposal should cancel an outstanding logo decode.
+const reuploading = new WeakSet();
+export function releaseArenaTexture(texture) {
+  reuploading.add(texture);
+  try { texture.dispose(); } finally { reuploading.delete(texture); }
+}
 function applyLogo(texture, ctx, marks) {
   if (!marks.length || typeof Image === 'undefined') return;
   const job = pending || {icon:new Image(), clients:0};
@@ -9,7 +16,7 @@ function applyLogo(texture, ctx, marks) {
   job.clients++;
   let attached = true;
   const detach = () => {
-    if (!attached) return;
+    if (!attached || reuploading.has(texture)) return;
     attached = false;
     // A webview can suspend a decode indefinitely when a game is closed.
     // Once its last texture retires the next venue can start a fresh job.

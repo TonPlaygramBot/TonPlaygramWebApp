@@ -1,12 +1,16 @@
 // A camera drag and a tap share one canvas. Touch devices can synthesize a
-// click after touchend, so only commit through the owning pointer's release.
-export function bindBoardPointer(canvas, { start, move, end, tap }) {
+// click after touchend. Select squares on release by default. Ludo already
+// acts on press, so it must keep that contact until release even on multi-touch.
+export function bindBoardPointer(canvas, { start, move, end, tap, claimOnPress = false }) {
+  const doc = canvas.ownerDocument;
+  const win = doc.defaultView;
+  const capture = {capture: claimOnPress, passive: false};
   let gesture = null;
   const moved = event => Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) > gesture.slop;
 
   function finish(event) {
     const { id, dragged, ownsCapture } = gesture;
-    const isTap = event && !dragged && !moved(event);
+    const isTap = !claimOnPress && event && !dragged && !moved(event);
     gesture = null;
     if (ownsCapture && canvas.hasPointerCapture?.(id)) canvas.releasePointerCapture(id);
     end(event);
@@ -19,21 +23,32 @@ export function bindBoardPointer(canvas, { start, move, end, tap }) {
   function down(event) {
     if (gesture) {
       // Leave the pinch itself to OrbitControls.
-      if (gesture.id !== event.pointerId) cancel();
+      if (!claimOnPress && gesture.id !== event.pointerId) cancel();
       return;
     }
     if (event.isPrimary === false || event.button !== 0) return;
+    // A custom drag can disable OrbitControls in the capture phase. Let
+    // unclaimed presses through without ever acquiring pointer capture.
+    if (claimOnPress && !start(event)) return;
     gesture = {
       id: event.pointerId, x: event.clientX, y: event.clientY,
       slop: event.pointerType === 'touch' ? 10 : 5, dragged: false,
       ownsCapture: !canvas.hasPointerCapture?.(event.pointerId)
     };
-    if (gesture.ownsCapture) canvas.setPointerCapture?.(event.pointerId);
-    start(event);
+    if (gesture.ownsCapture) {
+      try {
+        canvas.setPointerCapture?.(event.pointerId);
+      } catch {
+        // A WebView switching focus can already have dropped this touch.
+        // Window release and cancellation handlers still close the gesture.
+        gesture.ownsCapture = false;
+      }
+    }
+    if (!claimOnPress) start(event);
   }
   function drag(event) {
     if (!gesture || event.pointerId !== gesture.id) return;
-    if (!gesture.dragged && !moved(event)) return;
+    if (!claimOnPress && !gesture.dragged && !moved(event)) return;
     gesture.dragged = true;
     move(event);
   }
@@ -43,23 +58,25 @@ export function bindBoardPointer(canvas, { start, move, end, tap }) {
   function interrupted(event) {
     if (gesture && event.pointerId === gesture.id) cancel();
   }
-  const visibility = () => { if (document.hidden) cancel(); };
+  const visibility = () => { if (doc.hidden) cancel(); };
 
-  canvas.addEventListener('pointerdown', down);
+  canvas.addEventListener('pointerdown', down, capture);
   canvas.addEventListener('pointermove', drag);
   canvas.addEventListener('lostpointercapture', interrupted);
-  window.addEventListener('pointerup', up);
-  window.addEventListener('pointercancel', interrupted);
-  window.addEventListener('blur', cancel);
-  document.addEventListener('visibilitychange', visibility);
+  win.addEventListener('pointerup', up, capture);
+  win.addEventListener('pointercancel', interrupted, capture);
+  win.addEventListener('blur', cancel);
+  win.addEventListener('pagehide', cancel);
+  doc.addEventListener('visibilitychange', visibility);
   return () => {
     cancel();
-    canvas.removeEventListener('pointerdown', down);
+    canvas.removeEventListener('pointerdown', down, capture);
     canvas.removeEventListener('pointermove', drag);
     canvas.removeEventListener('lostpointercapture', interrupted);
-    window.removeEventListener('pointerup', up);
-    window.removeEventListener('pointercancel', interrupted);
-    window.removeEventListener('blur', cancel);
-    document.removeEventListener('visibilitychange', visibility);
+    win.removeEventListener('pointerup', up, capture);
+    win.removeEventListener('pointercancel', interrupted, capture);
+    win.removeEventListener('blur', cancel);
+    win.removeEventListener('pagehide', cancel);
+    doc.removeEventListener('visibilitychange', visibility);
   };
 }

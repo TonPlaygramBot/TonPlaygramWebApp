@@ -273,3 +273,73 @@ test('side galleries without tier floods preserve their own illumination',()=>{
     expect(fans.uniforms.celebration).toBeUndefined();
   }finally{venue.dispose();}
 });
+
+test('a restored canvas rebuilds GPU house lights once and keeps the same audience', () => {
+  const scene = new T.Scene();
+  const original = scene.environment = new T.Texture();
+  const canvas = document.createElement('canvas');
+  const targets = [];
+  const three = {...T, PMREMGenerator:class {
+    fromScene() {
+      const target = {texture:new T.Texture(), dispose:vi.fn()};
+      targets.push(target);
+      return target;
+    }
+    dispose() {}
+  }};
+  const venue = installTonPlayGramArena(scene, {isWebGLRenderer:true, domElement:canvas}, {three});
+  const lose = () => canvas.dispatchEvent(new Event('webglcontextlost', {cancelable:true}));
+  const restore = () => canvas.dispatchEvent(new Event('webglcontextrestored'));
+  const guest=new T.Mesh();
+  venue.group.add(guest);
+  const disposeGuest=vi.spyOn(guest.geometry,'dispose');
+  expect(lose()).toBe(false);
+  expect(lose()).toBe(false);
+  expect(targets[0].dispose).toHaveBeenCalledTimes(1);
+  expect(disposeGuest).not.toHaveBeenCalled();
+  expect(scene.environment).toBe(original);
+  guest.removeFromParent();
+  guest.geometry.dispose();guest.material.dispose();
+  restore();
+  restore();
+  expect(scene.environment).toBe(targets[1].texture);
+  expect(targets[0].dispose).toHaveBeenCalledTimes(1);
+  expect(scene.children).toEqual([venue.group]);
+  venue.dispose();
+  expect(scene.environment).toBe(original);
+  expect(targets[1].dispose).toHaveBeenCalledTimes(1);
+  expect(lose()).toBe(true);
+  restore();
+  expect(targets).toHaveLength(2);
+});
+
+test('failed lighting bake preserves host GL state and a later host override', () => {
+  const scene = new T.Scene();
+  const original = scene.environment = new T.Texture();
+  const canvas = document.createElement('canvas');
+  const renderer = {isWebGLRenderer:true, domElement:canvas, getRenderTarget:()=>null,
+    setRenderTarget:vi.fn(), autoClear:true, toneMapping:5, xr:{enabled:true}};
+  const dispose = vi.fn();
+  const warn = vi.spyOn(console,'warn').mockImplementation(()=>{});
+  const three = {...T, PMREMGenerator:class {
+    fromScene() {
+      renderer.autoClear=false;
+      renderer.toneMapping=0;
+      renderer.xr.enabled=false;
+      throw new Error('Allocation failed');
+    }
+    dispose() { dispose(); }
+  }};
+  const venue = installTonPlayGramArena(scene, renderer, {three});
+  draw(scene, 0, 2, 3);
+  expect(scene.environment).toBe(original);
+  expect(renderer).toMatchObject({autoClear:true, toneMapping:5, xr:{enabled:true}});
+  expect(renderer.setRenderTarget).toHaveBeenCalledWith(null,undefined,undefined);
+  const replacement = scene.environment = new T.Texture();
+  canvas.dispatchEvent(new Event('webglcontextlost'));
+  canvas.dispatchEvent(new Event('webglcontextrestored'));
+  venue.dispose();
+  expect(warn).toHaveBeenCalledTimes(1);
+  expect(dispose).toHaveBeenCalledTimes(1);
+  expect(scene.environment).toBe(replacement);
+});

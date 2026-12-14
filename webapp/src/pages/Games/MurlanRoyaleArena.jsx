@@ -19,6 +19,7 @@ import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { arenaChairStyle, buildArenaChair } from '../../games/shared/arenaFurniture.js';
 import { installTonPlayGramArena } from '../../games/shared/tonPlayGramArena.js';
+import { createArenaFramePacer } from '../../games/shared/arenaFramePacer.js';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { applyRendererSRGB, applySRGBColorSpace } from '../../utils/colorSpace.js';
 import { ARENA_CAMERA_DEFAULTS, buildArenaCameraConfig } from '../../utils/arenaCameraConfig.js';
@@ -5416,7 +5417,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
     let venue = null;
     let removeHandStroke = null;
     let disposed = false;
-    let lastRenderTime = performance.now();
+    const frames = createArenaFramePacer();
 
     const setup = async () => {
       renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
@@ -5943,14 +5944,8 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
       };
 
       const animate = (time) => {
-        const frameTiming = frameTimingRef.current;
-        const targetFrameTime = frameTiming?.targetMs ?? 1000 / 60;
-        const maxFrameTime =
-          frameTiming?.maxMs ?? targetFrameTime * FRAME_TIME_CATCH_UP_MULTIPLIER;
-        const delta = time - lastRenderTime;
-        if (delta >= targetFrameTime - 0.5) {
-          const appliedDelta = Math.min(delta, maxFrameTime);
-          lastRenderTime = time - Math.max(0, delta - appliedDelta);
+        const timing = frameTimingRef.current;
+        if (frames.take(time, timing.targetMs, timing.maxMs) !== null) {
           stepAnimations(time);
           controls.update();
           enforceRotationOnlyCamera();

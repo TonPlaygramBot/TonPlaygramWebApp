@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { releaseArenaTexture } from './arenaGraphics.js';
 import { buildBowl, buildGalleries } from './arenaBowl.js';
 import { createArenaSpectators } from './arenaSpectators.js';
 
@@ -38,13 +39,26 @@ function houseLights(T,renderer) {
     emit(side*8,3,-3,.05,2,3,4.3,5.7,6.4);
     emit(side*8,3,3,.05,2,3,5.1,5.1,5.1);
   }
-  const pmrem=new T.PMREMGenerator(renderer);
+  const previousTarget=renderer.getRenderTarget?.();
+  const face=renderer.getActiveCubeFace?.(), level=renderer.getActiveMipmapLevel?.();
+  const {autoClear,toneMapping}=renderer, xrEnabled=renderer.xr?.enabled;
+  let pmrem;
   try {
+    pmrem=new T.PMREMGenerator(renderer);
     return pmrem.fromScene(studio,.03);
+  } catch(error) {
+    // Three restores these after a successful bake. Leave the game playable
+    // with its original lights if a mobile GPU cannot allocate the target.
+    renderer.autoClear=autoClear;
+    renderer.toneMapping=toneMapping;
+    if(renderer.xr)renderer.xr.enabled=xrEnabled;
+    renderer.setRenderTarget?.(previousTarget,face,level);
+    console.warn('TonPlayGram Arena could not bake reflections',error);
+    return null;
   } finally {
     shell.dispose();
     for(const m of lamps)m.dispose();
-    pmrem.dispose();
+    pmrem?.dispose();
   }
 }
 
@@ -79,20 +93,67 @@ export function installTonPlayGramArena(scene,renderer,options={}) {
     group.add(fill,key,key.target);
   }
   // Game input rays never hit the concourse or the floor.
-  group.traverse(object=>{if(object.isMesh)object.raycast=()=>{};});
+  // Only the meshes built here belong to the arena. A host game may add
+  // its own children to the group after installation.
+  const meshes=[];
+  group.traverse(object=>{
+    if(!object.isMesh)return;
+    object.raycast=()=>{};
+    meshes.push(object);
+  });
   const previous=scene.onBeforeRender;
   const oldMap=scene.environment,oldBackground=scene.background;
   const bg=new T.Color(0x091523);
-  const target=houseLights(T,renderer);
+  const canvas=renderer?.isWebGLRenderer?renderer.domElement:null;
+  let lost=!!renderer?.getContext?.()?.isContextLost?.();
+  let target=lost?null:houseLights(T,renderer);
   if(target)scene.environment=target.texture;
   scene.background=bg;
   scene.add(group);
   const reduced=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
   let disposed=false, seconds=0, last=0, cheerAt=-10;
+  // The PMREM exists only on the GPU. Three re-creates its renderer first,
+  // then we can restore this arena without restarting the game or its camera.
+  function contextLost(event) {
+    event.preventDefault();
+    if(lost||disposed)return;
+    lost=true;
+    last=0;
+    // Release Three's old GL listeners while the context is still lost.
+    // After restore, deleting an old handle raises INVALID_OPERATION.
+    // CPU geometry, canvas pixels and the audience state all survive.
+    if(target&&scene.environment===target.texture)scene.environment=oldMap;
+    target?.dispose();
+    target=null;
+    const resources=new Set();
+    for(const mesh of meshes){
+      if(mesh.isInstancedMesh)resources.add(mesh);
+      resources.add(mesh.geometry);
+      const material=mesh.material;
+      resources.add(material);
+      if(material.map)resources.add(material.map);
+      for(const uniform of Object.values(material.uniforms??{})){
+        if(uniform.value?.isTexture)resources.add(uniform.value);
+      }
+    }
+    for(const resource of resources){
+      if(resource.isTexture)releaseArenaTexture(resource);
+      else resource.dispose();
+    }
+  }
+  function contextRestored() {
+    if(disposed||!lost)return;
+    lost=false;
+    if(scene.environment!==oldMap)return;
+    target=houseLights(T,renderer);
+    scene.environment=target?.texture??oldMap;
+  }
+  canvas?.addEventListener?.('webglcontextlost',contextLost);
+  canvas?.addEventListener?.('webglcontextrestored',contextRestored);
   const inverse=new T.Matrix4();
   const before=function(...args) {
     previous?.apply(this,args);
-    if(disposed||!group.visible)return;
+    if(disposed||lost||!group.visible)return;
     const camera=args[2];
     inverse.copy(group.matrixWorld).invert();
     crowd.eye.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(inverse);
@@ -111,6 +172,8 @@ export function installTonPlayGramArena(scene,renderer,options={}) {
   },dispose(){
     if(disposed)return;
     disposed=true;
+    canvas?.removeEventListener?.('webglcontextlost',contextLost);
+    canvas?.removeEventListener?.('webglcontextrestored',contextRestored);
     if(scene.onBeforeRender===before)scene.onBeforeRender=previous;
     if(scene.background===bg)scene.background=oldBackground;
     if(target&&scene.environment===target.texture)scene.environment=oldMap;
