@@ -57,7 +57,7 @@
 .tsc-royale-flight { display:grid; grid-template-columns:minmax(0,1fr) auto; }
 .tsc-drop-planner {
  grid-column:1/-1; width:min(100%,210px); justify-self:center; display:block;
- aspect-ratio:100/72; height:auto; pointer-events:auto; touch-action:manipulation;
+ aspect-ratio:100/72; height:auto; pointer-events:auto; touch-action:none; user-select:none;
  background:#23383f; border:1px solid #a6c4cf60; border-radius:7px; cursor:crosshair;
 }
 .tsc-chute-hands {

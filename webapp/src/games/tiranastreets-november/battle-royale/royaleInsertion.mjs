@@ -36,15 +36,19 @@ export function selectRoyaleDropTarget(route,u,v){
  // rather than growing their collision footprint or snapping to another location.
  const roof=y-ground>=MIN_ROOF_RISE;
  if(roof&&!stableRoof(route.world,target.x,target.z,y))return false;
- // Only accept a pin with an actual reachable door window still ahead.
- let best=Infinity,releaseAt=null;
- for(let t=Math.max(OPEN,route.elapsed);t<=ROYALE_ORBIT.seconds;t+=.2){
+ // Test the nearest viable windows first. Scanning in flight order paid
+ // for another rooftop sweep each time the aircraft got a little closer.
+ const landing={...target,y,...(roof?{roof:true}:{})},windows=[];
+ for(let t=Math.max(OPEN,route.elapsed);;t=Math.min(t+.2,ROYALE_ORBIT.seconds)){
   const at={...course(t/ROYALE_ORBIT.seconds),y:route.y-3};
   const dist=Math.hypot(at.x-target.x,at.z-target.z);
-  if(dist<best&&launchAt(route.world,at)&&canGlideTo(at,{...target,y})&&hasGlideCorridor(route.world,at,{...target,y})){best=dist;releaseAt=t;}
+  if(canGlideTo(at,landing))windows.push({at,dist,t});
+  if(t>=ROYALE_ORBIT.seconds)break;
  }
- if(releaseAt===null)return false;
- route.target={...target,y,...(roof?{roof:true}:{})};route.releaseAt=releaseAt;
+ windows.sort((a,b)=>a.dist-b.dist);
+ const best=windows.find(({at})=>launchAt(route.world,at)&&hasGlideCorridor(route.world,at,landing));
+ if(!best)return false;
+ route.target=landing;route.releaseAt=best.t;
  return true;
 }
 function canGlideTo(at,target){
@@ -82,15 +86,22 @@ export function sampleRoyaleInsertion(route){
  const progress=clamp(route.elapsed/ROYALE_ORBIT.seconds,0,1);
  const {x,z,dx,dz}=course(progress),v=Math.hypot(dx,dz),fx=dx/v,fz=dz/v;
  const launch={x,y:route.y-3,z};
+ const inRange=!route.target||(canGlideTo(launch,route.target)&&hasGlideCorridor(route.world,launch,route.target));
+ const canJump=!route.released&&route.elapsed>=OPEN&&inRange&&!!launchAt(route.world,launch);
+ const dropSeconds=route.target&&route.releaseAt!=null?Math.max(0,Math.ceil(route.releaseAt-route.elapsed)):undefined;
  return {x,y:route.y,z,fx,fz,heading:Math.atan2(-fx,-fz),progress,
   secondsLeft:Math.max(0,Math.ceil(ROYALE_ORBIT.seconds-route.elapsed)),
-  target:route.target,
-  inRange:!route.target||canGlideTo(launch,route.target),
-  canJump:!route.released&&route.elapsed>=OPEN&&(!route.target||canGlideTo(launch,route.target))&&!!launchAt(route.world,launch),
-  autoJump:!route.released&&(progress>=1||(route.releaseAt!=null&&route.elapsed>=route.releaseAt&&!!launchAt(route.world,launch)&&!!route.target&&canGlideTo(launch,route.target)))};
+  target:route.target,inRange,canJump,dropSeconds,
+  autoJump:!route.released&&(progress>=1||(dropSeconds===0&&canJump))};
 }
 export function advanceRoyaleInsertion(route,dt){
- if(!route.released&&finite(dt)&&dt>0)route.elapsed=Math.min(ROYALE_ORBIT.seconds,route.elapsed+Math.min(dt,DELTA_LIMIT));
+ if(!route.released&&finite(dt)&&dt>0){
+  const next=Math.min(ROYALE_ORBIT.seconds,route.elapsed+Math.min(dt,DELTA_LIMIT));
+  // Sample the exact chosen door window even on slow frames. If that
+  // window became blocked, subsequent ticks continue around the orbit.
+  const t=route.releaseAt;
+  route.elapsed=route.target&&t!=null&&route.elapsed<t&&t<=next?t:next;
+ }
  return sampleRoyaleInsertion(route);
 }
 export function releaseRoyaleInsertion(route,sim){

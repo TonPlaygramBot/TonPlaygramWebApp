@@ -179,6 +179,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   const [demo, setDemo] = useState<TankReading[]>([]);
   const [loading, setLoading] = useState('Loading Turi and the Tirana map');
   const [reload, setReload] = useState(0);
+  const afterLoad = useRef<Phase>('briefing');
   const [muted, setMuted] = useState(false);
   const [motion,setMotion] = useState({ bob:false, shake:false });
   const [quality, setQuality] = useState(readStreetQuality);
@@ -231,7 +232,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         });
         if (signal.aborted) return street.dispose();
         scene.current = street;
-        setPhase('briefing');
+        setPhase(afterLoad.current);
       } catch (error) {
         if (signal.aborted) return;
         console.error('Revolucion scene failed to load', error);
@@ -260,6 +261,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   }
 
   function pause() {
+    setBrowsing(false);
     resistance.current.tap = resistance.current.held = false;
     cancelArcade(march);
     if (march.tour?.ride) march.tour.ride.rear=false;
@@ -276,6 +278,16 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
     setRun(null);
     setAttempt(n => n + 1);
     setPhase('briefing');
+  }
+
+  // A lost WebGL context invalidates GPU resources, not the current walk.
+  // Freeze inputs just as on pause and leave resumption to the player.
+  function retryStreet() {
+    if (march.session) pause();
+    afterLoad.current = !march.session ? 'briefing' : march.outcome ? 'result' : 'paused';
+    setLoading('Loading Turi and the Tirana map');
+    setPhase('loading');
+    setReload(n => n + 1);
   }
 
   useEffect(() => {
@@ -532,17 +544,20 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
 
   useEffect(() => {
     if (!playing) return;
+    const hidden = () => { if (document.hidden) pause(); };
+    window.addEventListener('blur', pause);
+    window.addEventListener('pagehide', pause);
+    document.addEventListener('visibilitychange', hidden);
+    function detachLifecycle() {
+      window.removeEventListener('blur', pause);
+      window.removeEventListener('pagehide', pause);
+      document.removeEventListener('visibilitychange', hidden);
+    }
     if (browsing) {
       cancelArcade(march);
       resumeMapAudio.current = true;
       audio.enable(false);
-      const hide = () => { if (document.hidden) pause(); };
-      window.addEventListener('blur',pause);
-      document.addEventListener('visibilitychange',hide);
-      return () => {
-        window.removeEventListener('blur',pause);
-        document.removeEventListener('visibilitychange',hide);
-      };
+      return detachLifecycle;
     }
     if (resumeMapAudio.current) {
       resumeMapAudio.current = false;
@@ -646,16 +661,12 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         commandArcade(march,{type:e.code === 'Enter' ? 'up' : 'guardOff'});
       if (press.current === e.code) releaseDisplay();
     };
-    const hidden = () => { if (document.hidden) pause(); };
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
-    window.addEventListener('blur', pause);
-    document.addEventListener('visibilitychange', hidden);
     return () => {
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', up);
-      window.removeEventListener('blur', pause);
-      document.removeEventListener('visibilitychange', hidden);
+      detachLifecycle();
       keys.current.clear();
       resistance.current.tap = resistance.current.held = false;
       controls.current = {};
@@ -843,12 +854,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
     {phase === 'error' && <section className="rv-overlay"><div className="rv-panel" role="alert">
       <h2>Couldn’t load Tirana</h2>
       <p>Check your connection and make sure WebGL is available in this browser.</p>
-      <button className="rv-primary" onClick={() => {
-        setAttempt(n => n + 1);
-        setLoading('Loading Turi and the Tirana map');
-        setPhase('loading');
-        setReload(n => n + 1);
-      }}>Try again</button>
+      <button className="rv-primary" onClick={retryStreet}>Try again</button>
       {lobby}
     </div></section>}
     <a className="rv-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a>

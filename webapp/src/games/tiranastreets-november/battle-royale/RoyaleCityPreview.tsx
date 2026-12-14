@@ -8,7 +8,8 @@ import {RelayReadout} from './RelayReadout';
 import {RoyaleSprint,RoyaleTrailReview} from './RoyaleTrail';
 import {SECOND_WIND,STRIDE_METERS} from './royaleTrail.mjs';
 import {RoyaleMiniMap} from './RoyaleMiniMap';
-import {RoyaleDuo,RoyaleMapBreak} from './RoyaleDuo';
+import {RoyaleDuo,RoyaleMapBreak,nearestStreet} from './RoyaleDuo';
+import {RoyaleDropPlanner} from './RoyaleDropPlanner';
 import {CarriedWeaponHud} from '../CarriedWeaponHud';
 import {WEAPON_BY_ID} from '../shared/weapons.mjs';
 import {touchAction} from '../touchActions';
@@ -20,7 +21,7 @@ import '../street-career/street-career.css';
 import './royale-city.css';
 import './royale-replay.css';
 
-const dropUv=(x:number,z:number)=>[.5+(x-ROYALE_ORBIT.x)/(2*ROYALE_ORBIT.rx),.5+(z-ROYALE_ORBIT.z)/(2*ROYALE_ORBIT.rz)];
+const dropUv=(x:number,z:number)=>[.5+(x-ROYALE_ORBIT.x)/(2*ROYALE_ORBIT.rx),.5+(z-ROYALE_ORBIT.z)/(2*ROYALE_ORBIT.rz)] as const;
 function cityPlannerRoads(){
  const lines:string[]=[];
  for(const {a,b,walk,tunnel} of WORLD.roads){
@@ -103,7 +104,8 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
  const flight=view?.insertion;
  const inFlight=!!flight;
  const roads=useMemo(()=>inFlight?cityPlannerRoads():'',[inFlight]);
- const plane=flight?dropUv(flight.x,flight.z):[.5,.5];
+ const target=flight?.target;
+ const street=useMemo(()=>target?nearestStreet(WORLD.roads,target.x,target.z):'',[target]);
  const pin=flight?.target?dropUv(flight.target.x,flight.target.z):null;
  const roofPin=flight?.target?.roof===true;
  const gameOver=!!(view?.royale?.playerEliminated||view?.royale?.result);
@@ -182,8 +184,9 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
   {started&&!graphicsError&&view?.insertion&&<section className="tsc-royale-flight" aria-label="Flight over central Tirana">
    <div><strong>Flight over Tirana</strong><small>Choose where to jump · {view.insertion.secondsLeft}s</small>
     <progress aria-label="Flight progress" value={view.insertion.progress} max={1}/>
-    <small role="status">{dropNotice||'Tap the planner to place a landing pin'}</small>
-    {pin&&<small>{roofPin?'Rooftop pin':'Landing pin'} · {view.insertion.inRange?'In range: jump or wait for auto-release':'Waiting to come into range'}</small>}
+    <small role="status">{dropNotice||'Tap or drag to place a landing pin'}</small>
+    {pin&&<small>{roofPin?'Rooftop':'Landing'}{street?' near '+street:''} · {view.insertion.canJump?'Clear':'Wait'}
+     {view.insertion.dropSeconds?' · Auto in '+view.insertion.dropSeconds+'s':''}</small>}
    </div>
    <div className="tsc-royale-flight-buttons">
     <button type="button" disabled={!view.insertion.canJump} onClick={()=>{
@@ -191,24 +194,8 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
     }}>Jump</button>
     {pin&&<button type="button" onClick={()=>{runtime.current?.clearRoyaleDropTarget();setDropNotice('');}}>Clear pin</button>}
    </div>
-   <svg className="tsc-drop-planner" viewBox="0 0 100 72" role="group" aria-label="Tirana landing map · use arrows to position the pin"
-    tabIndex={0} onClick={event=>{
-     const box=event.currentTarget.getBoundingClientRect();
-     if(box.width>0&&box.height>0)selectDrop((event.clientX-box.left)/box.width,(event.clientY-box.top)/box.height);
-    }} onKeyDown={event=>{
-     const deltas:Record<string,number[]>={ArrowUp:[0,-.07],ArrowDown:[0,.07],ArrowLeft:[-.07,0],ArrowRight:[.07,0],Enter:[0,0],' ':[0,0]};
-     const delta=deltas[event.key];if(!delta)return;
-     event.preventDefault();
-     selectDrop((pin?.[0]??.5)+delta[0],(pin?.[1]??.5)+delta[1]);
-    }}>
-    <ellipse cx="50" cy="36" rx="49" ry="35" fill="none" stroke="#a6c4cf" strokeDasharray="2 2" />
-    <path d={roads} stroke="#7e9ea7" opacity=".62" strokeWidth=".38" fill="none" />
-    <text x="2" y="7" fill="#eef5e8" fontSize="4">N ↑</text>
-    <circle cx={100*plane[0]} cy={72*plane[1]} r="3" fill="#fff" />
-    {pin&&(roofPin
-      ?<rect x={100*pin[0]-3.5} y={72*pin[1]-3.5} width="7" height="7" rx="1" fill="#8fdbf0" stroke="#fff" />
-      :<circle cx={100*pin[0]} cy={72*pin[1]} r="4" fill="#fbac5c" stroke="#fff" />)}
-   </svg>
+   <RoyaleDropPlanner roads={roads} plane={dropUv(view.insertion.x,view.insertion.z)} pin={pin}
+    roof={roofPin} ready={view.insertion.canJump} select={selectDrop}/>
   </section>}
   {view?.royaleGlide&&!view.paused&&!graphicsError&&<aside className="tsc-royale-glide" aria-label="Parachute controls">
    <strong>{view.royaleGlide.altitude} m</strong> · One hand steers · Hold both to slow down

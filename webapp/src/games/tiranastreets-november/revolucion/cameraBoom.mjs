@@ -5,6 +5,13 @@ import { clearDistrictView } from './cityWalk.mjs';
 // Only the reach eases on leaving a wall. Rotating or releasing the stick
 // must never add trailing yaw, and zoom must never move the eye into Turi.
 export const minimumBoom = 2.45;
+// A circular lift has infinite slope at the equator. Join the upper
+// hemisphere to a level boom with a tangent parabola outside the sphere
+// so a tiny pinch or one step by a wall cannot jerk the eye upwards.
+const joinHeight=.85;
+const joinDepth=Math.sqrt(minimumBoom**2-joinHeight**2);
+const blendWidth=2*joinHeight**2/joinDepth;
+const levelDepth=joinDepth+blendWidth;
 
 export function createCameraBoom() {
   const pivot={x:0,y:1.605,z:0}, probe={x:0,y:0,z:0};
@@ -43,11 +50,12 @@ export function createCameraBoom() {
       probe.z=pivot.z+dz*scale;
       const height=dy*scale;
       const depth=horizontal*scale;
-      const lift=Math.sqrt(Math.max(0,minimumBoom**2-depth**2));
+      const lift=depth<=joinDepth ? Math.sqrt(minimumBoom**2-depth**2) :
+        joinHeight*Math.max(0,(levelDepth-depth)/blendWidth)**2;
       // Even when looking upward, cross the horizontal plane *before*
       // moving into the exclusion radius. No sign flip in the elevation.
-      const room=Math.min(1,Math.max(0,(depth-minimumBoom)/.42));
-      probe.y=pivot.y+(height<0 && depth>=minimumBoom ? height*room : Math.max(height,lift));
+      const room=Math.min(1,Math.max(0,(depth-levelDepth)/.42));
+      probe.y=pivot.y+(height<0 && depth>=levelDepth ? height*room : Math.max(height,lift));
       return (walking || !cameraBlocked(march,pivot,probe,pad)) &&
         clearDistrictView(district,pivot,probe,pad);
     }

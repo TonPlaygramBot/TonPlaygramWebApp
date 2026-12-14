@@ -139,6 +139,44 @@ test('Free Protest uses the same street, pauses the whole clock and resets witho
   expect(localStorage.getItem(saveKey)).toBe(save);
 });
 
+test('pagehide during movement parks the clock and clears held keys on resume', async () => {
+  const state = await launchFree();
+  key('KeyW');
+  await frame();
+  act(() => window.dispatchEvent(new Event('pagehide')));
+  const { elapsed, player: {vz} } = state;
+  expect(vz).toBeLessThan(-1);
+  await frame(6000);
+  expect(state.elapsed).toBe(elapsed);
+  click('.rv-live-pause .rv-primary');
+  await frame();
+  expect(state.elapsed).toBeCloseTo(elapsed + .1);
+  // Let existing momentum decay exactly as it does after keyup.
+  expect(state.player.vz).toBeCloseTo(vz * Math.exp(-12 * .1));
+});
+
+test('context loss and retry replace the renderer once and restore the same walk paused', async () => {
+  const state = await launchFree();
+  key('KeyW');
+  await frame();
+  const elapsed = state.elapsed;
+  const canvas = document.createElement('canvas');
+  host.querySelector('.rv-world').append(canvas);
+  act(() => canvas.dispatchEvent(new Event('webglcontextlost')));
+  click('[role="alert"] .rv-primary');
+  expect(street.dispose).toHaveBeenCalledOnce();
+  street.dispose.mockClear(); // afterEach verifies disposal of the replacement.
+  await frame(2500);
+  await frame();
+  expect(last()).toBe(state);
+  expect(state.elapsed).toBe(elapsed);
+  expect(localStorage.getItem(saveKey)).toBe(save);
+  click('.rv-live-pause .rv-primary');
+  await frame();
+  expect(last()).toBe(state);
+  expect(state.elapsed).toBeCloseTo(elapsed + .1);
+});
+
 test('changing resolution redraws the same paused street without advancing or restarting it', async () => {
   const state = await launchFree();
   expect(street.draw.mock.calls.at(-1)[5]).toBe('auto');
