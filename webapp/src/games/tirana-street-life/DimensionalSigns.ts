@@ -1,3 +1,4 @@
+import {reviewedRetailSites} from './reviewedRetailSites.mjs';
 import {BIG_LONDON_TENANT} from '../tirana-tabakeve/bigLondonFacade';
 import {pointInUrbanBounds} from '../tiranastreets/shared/urbanBounds.mjs';
 import * as T from 'three';
@@ -52,7 +53,7 @@ export class DimensionalSigns{
  constructor(suppressBigLondon=false){
   this.group.name='Tirana:raised-identity-signs';
   const seen=new Set<string>();
-  for(const s of [...STREET_LIFE.storefronts,...NEIGHBOURHOOD.storefronts,...BUSINESS_SIGNS] as any[]){
+  for(const s of [...reviewedRetailSites([...STREET_LIFE.storefronts,...NEIGHBOURHOOD.storefronts]),...BUSINESS_SIGNS] as any[]){
    if(suppressBigLondon&&s.id===BIG_LONDON_TENANT)continue;
    const ref=signReferenceFor(s.name);if(!pointInUrbanBounds(s,4)||!ref||!available.has(ref.id)||seen.has(s.id))continue;
    seen.add(s.id);this.sites.push({id:s.id,brand:ref.id,x:s.x,z:s.z,yaw:s.yaw||0,

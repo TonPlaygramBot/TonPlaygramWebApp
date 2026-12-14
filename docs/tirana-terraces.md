@@ -1,8 +1,12 @@
 # Outdoor seating across Tirana
 
-The shared street layer indexes 258 table groups across 126 distinct businesses in the unblocked city. This count includes 24 central groups, 199 groups for 67 other game facades, and 35 single tables at independently mapped venues. Three of the 202 district candidates yield to existing fixtures in this configuration. Special garden models and takeaway counters are separate. Each business retains a consistent chair design and parasol colour.
+## Access review on the shared map
 
-The district dataset retains the first 122 table positions. Additional placements first try the empty side of an entrance, then further rows. The maximum is four groups per business. A pedestrian path, steep surface, existing bench, shop door or intervening building rules out an extension. Thirty-five named ground-level businesses outside the storefront registry have explicit outdoor seating tags and an unobstructed source point. Only a single table is placed at each of those nodes. The game does not add an inferred sign or building at those locations.
+The previous placement check protected the centre of a façade. Standard food shops put their door at 30% of the opening width to the right of that centre. The neighbourhood model uses a 1.04 m offset on its 4 m kit, scaled by the storefront width. Arterial models have a middle door. The compiler and full game renderer now use the appropriate entrance for each family. The largest table assembly, canopy and deck fit inside a 1.05 m radius. We reserve a 1.20 m passage for 2.65 m in front of the shop and a 1.20 m strip along the road mask, including bend extensions. These distances are game constraints.
+
+Of 259 previously active ordinary table groups, 106 intersected the revised clearance envelopes, including 23 on the inner pavement. Such an intersection signals a placement risk, not necessarily a physical mesh intersection. Mon Cheri (node 7791466843) and Dorgen (node 10101347147) now use the free side of the entrance. The point for Dua (node 10101347145) lies inside the restored building and no longer gets its own outdoor table. The patio tag on Mulliri i vjeter (node 4527199791) is insufficient evidence for kerbside furniture.
+
+After regenerating with the current business records, the district table registry contains 131 candidates at 61 venues and 31 independent points. The default map renders 185 groups at 117 venues, with 25 central groups, 129 from the district registry and 31 independent tables. Two district candidates lose priority to existing fixtures. A moved or removed district opening invalidates its previous table positions. Both games recheck the current buildings, entrances, pavement, competing fixtures and race exclusions before showing a group. Custom gardens, counters and authored terrace models are separate.
 
 ## Close views
 
@@ -14,11 +18,11 @@ Two nearby seated visitors reuse the existing [population models and licence](..
 
 The [Geofabrik Albania extract](https://download.geofabrik.de/europe/albania.html) of 12 December 2026 is © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL 1.0. The extract timestamp and SHA-256 are in `outdoorRows.mjs`. Each facade row records the game shop ID, public OSM element and version, host building ID, table centre, orientation, facade centre and facade clearance. An outdoor seating tag supports the presence of seating. The table count, street-facing layout, fittings and colours are game art. A seat could actually be in a rear courtyard.
 
-Join by OSM element, name and amenity. Drop incompatible levels, private sites and mismatched tenants. The offline compiler checks building, street, walkway, door, tree, street fixture and river clearances. Course-specific exclusions and competing tables and counters are checked at scene creation. The separate [awning census](tirana-shop-awnings.md) also includes businesses without a confirmed seating area.
+Join by OSM element, current name and amenity after applying the retail review. Drop incompatible levels, private sites and mismatched tenants. The offline compiler checks building, street, walkway, door, tree, street fixture and river clearances. Course-specific exclusions and competing tables and counters are checked at scene creation. The separate [awning census](tirana-shop-awnings.md) also includes businesses without a confirmed seating area.
 
 | Inspection point | Facade centre in game metres (x, z) |
 | --- | --- |
-| Mulliri i vjeter | −151.50, 314.10 |
+| Dorgen | 257.67, −170.09 |
 | Bar Kafe Moni | 462.41, −159.52 |
 | Sophie, near Pazari i Ri | 451.27, −274.71 |
 | New Bulevard | −149.56, −984.14 |
@@ -32,5 +36,5 @@ Run from the project root with Python 3.11+, pyosmium and Node 24. Regenerate th
 python3 webapp/scripts/tirana/extract_outdoor.py albania.osm.pbf > /tmp/tirana-terraces.json
 node webapp/scripts/tirana/compileTerraces.mjs /tmp/tirana-terraces.json
 node --test test/tiranaDistrictTerraces.test.mjs
-npm run test:navigation --prefix webapp -- OutdoorCafeLayer OutdoorCafeModel ShopAwnings
+npm run test:navigation --prefix webapp -- coffeeCounters.navigation OutdoorCafeLayer OutdoorCafeModel ShopAwnings
 ```

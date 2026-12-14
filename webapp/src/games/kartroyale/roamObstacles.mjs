@@ -4,7 +4,7 @@ import {clearRoadSegment} from '../tiranastreets/shared/streetSafety.mjs';
 import {HYDROGRAPHY} from '../tirana-environment/hydrography.mjs';
 import {riverRing} from '../tirana-environment/riverShapeCore.mjs';
 import {bridgeRailSections} from '../tirana-environment/infrastructureCore.mjs';
-import {LAMPS} from '../tirana-environment/urbanLampRegistry.mjs';
+import {LAMPS,LIT_LAMP_IDS} from '../tirana-environment/urbanLampRegistry.mjs';
 import {CANOPY_TREES} from '../tirana-street-life/canopyRegistry.mjs';
 import {MATURE_TREE_IDS,FUEL_CANOPY_IDS} from '../tirana-street-life/registry.mjs';
 import {MAPPED_TREES} from '../tirana-city-source/registry.mjs';
@@ -21,7 +21,8 @@ export function drivingWorldData(){
     waterPolygons:[...HYDROGRAPHY.paths.map(p=>({outer:riverRing(p),holes:[]})),
       ...WORLD.water.filter(Array.isArray).map(outer=>({outer,holes:[]}))],
     obstacles:[...CITY_GROUND_RAILINGS.map(r=>({a:r.a,b:r.b,radius:r.river ? .055 : .105,height:r.river ? 1.16 : .87,material:'metal'})),
-      ...STREET_SOLIDS.map(p=>{
+      // A live mapped pole already has a full-height cylinder below.
+      ...STREET_SOLIDS.filter(p=>p.name!=='street_lamp'||!LIT_LAMP_IDS.has(p.id)).map(p=>{
         const [x0,z0,x1,z1]=p.box,c=Math.cos(p.yaw||0),s=Math.sin(p.yaw||0);
         return {outer:[[x0,z0],[x1,z0],[x1,z1],[x0,z1]].map(([x,z])=>[p.x+c*x+s*z,p.z-s*x+c*z]),
           material:p.name==='mapped_tree_trunk'?'tree':p.name==='stone_planter'?'concrete':'metal',

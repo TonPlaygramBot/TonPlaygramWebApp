@@ -1,3 +1,4 @@
+import {CENTRAL_RELATION_SHELLS} from '../../tirana-city-source/centralRelationShells.mjs';
 import {pikLotiUpperParts} from '../../tirana-tabakeve/pikLotiVolume.mjs';
 import {petroGorenjeUpperParts} from '../../tirana-tabakeve/petroGorenjeUpperParts.mjs';
 import {OSM_NORTH_WEST_ROOF_INFILL} from '../../tirana-city-source/osmNorthWestRoofInfill.mjs';
@@ -31,3 +32,4 @@ WORLD.buildings.push(...OSM_SOUTH_NEIGHBOUR_ROOF_INFILL);
 
 // Raised apartment volume only; retain the original ground-level shell.
 WORLD.buildings.push(...petroGorenjeUpperParts(WORLD.buildings),...pikLotiUpperParts(WORLD.buildings));
+WORLD.buildings.push(...CENTRAL_RELATION_SHELLS);

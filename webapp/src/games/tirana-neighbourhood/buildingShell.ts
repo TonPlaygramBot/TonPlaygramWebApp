@@ -1,4 +1,4 @@
-import {resolveConstruction} from './constructionStatus.mjs';
+import {buildingSurfaceUV} from '../tirana-environment/buildingSurfaceUV.mjs';
 import {UPPER_WALL,UPPER_ONLY,upperWallEligible,streetLevelFit} from './upperWallFinish';
 import {lowRiseFinish} from './lowRiseFacade';
 import {facadeFinish} from './upperFacade';
@@ -6,13 +6,13 @@ import {buildingGround} from '../tirana-east/terrainCore.mjs';
 import * as T from 'three';
 import {CITY_FACADE_HILLSIDE_PLASTER,cityBuildingFacadeClass} from './facadePhotomaterials';
 import {kodraPlasterWall} from './kodraPriftit.mjs';
-import {sourceBuildingColour,windowRows} from './buildingAppearance';
+import {resolveExterior,sourceBuildingColour,windowRows} from './buildingAppearance';
 import {housingProfile} from '../tirana-east/housingCore.mjs';
 import {cityFacadeCharacter} from './districtFacadeCharacter.mjs';
 import {wallWindowProjection,windowVertex} from './wallWindows.mjs';
 /** Direct footprint walls/roofs: no extrusion objects, window planes or trim boxes. */
 export function appendBuildingShell(b:any,positions:number[],colors:number[],facades?:number[],windows?:number[]){
- b=resolveConstruction(b);
+ b=resolveExterior(b);
  const outer=b.p.map((p:number[])=>new T.Vector2(p[0],p[1]));
  const holes=(b.holes||[]).map((ring:number[][])=>ring.map(p=>new T.Vector2(p[0],p[1])));
  const faces=T.ShapeUtils.triangulateShape(outer,holes);
@@ -56,6 +56,10 @@ export function shellGeometry(positions:number[],colors:number[],facades?:number
  if(facades)geo.setAttribute('cityFacadeClass',new T.Uint8BufferAttribute(facades,1));
  if(windows)geo.setAttribute('cityWindow',new T.Uint16BufferAttribute(windows,4,true));
  geo.computeVertexNormals();const p=geo.getAttribute('position'),n=geo.getAttribute('normal'),uv=new Float32Array(p.count*2);
- for(let i=0;i<p.count;i++){uv[i*2]=(Math.abs(n.getX(i))>.5?p.getZ(i):p.getX(i))/4;uv[i*2+1]=(Math.abs(n.getY(i))>.5?p.getZ(i):p.getY(i))/4;}
+ // Match the actual tangent even along oblique or courtyard walls.
+ for(let i=0;i<p.count;i++){
+  const [u,v]=buildingSurfaceUV(p.getX(i),p.getY(i),p.getZ(i),n.getX(i),n.getY(i),n.getZ(i));
+  uv[i*2]=u;uv[i*2+1]=v;
+ }
  geo.setAttribute('uv',new T.BufferAttribute(uv,2));geo.computeBoundingSphere();return geo;
 }

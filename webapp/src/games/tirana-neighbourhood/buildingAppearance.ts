@@ -1,14 +1,39 @@
+import {EXTERIOR_FIELDS,EXTERIOR_REVISIONS} from './exteriorRevisions.mjs';
+import {resolveConstruction} from './constructionStatus.mjs';
 import {mappedApartmentWindowRows} from './mappedApartmentWindowRows.mjs';
 import {canStyleBuilding,districtFinish} from './districtBuildingPalette.mjs';
 import {housingProfile} from '../tirana-east/housingCore.mjs';
 import * as T from 'three';
+/** Render-only updates for exact, ordered OSM outlines. A later map edit
+ * to a wall, a roof or a footprint invalidates the review automatically. */
+export function resolveExterior(b:any) {
+ const review=EXTERIOR_REVISIONS[b.id];
+ if(!review||!b.tags||b.holes?.length||b.p?.length*2!==review.cm.length||
+    EXTERIOR_FIELDS.some(k=>b.tags[k]!==review.previous[k])||
+    b.p.some(([x,z]:number[],i:number)=>Math.round(x*100)!==review.cm[i*2]||Math.round(z*100)!==review.cm[i*2+1]))
+   return resolveConstruction(b);
+ const tags={...b.tags};
+ for(const key of EXTERIOR_FIELDS)delete tags[key];
+ Object.assign(tags,review.current);
+ return {...b,tags,siteUnderConstruction:tags.building==='construction'};
+}
+
+export function taggedRoofColour(b:any) {
+ const value=String(b.tags?.['roof:colour']||'').trim().toLowerCase();
+ return /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/.test(value)||Object.hasOwn(T.Color.NAMES,value) ? new T.Color(value) : null;
+}
+
 /** Use explicit source finishes before the neutral, estimated game palette. */
 export function sourceBuildingColour(b:any,districtWalls=true){
- const value=String(b.tags?.['building:colour']||'').trim().toLowerCase();
+ if(!districtWalls){
+  const roof=taggedRoofColour(b);
+  if(roof)return roof;
+ }
+ const value=districtWalls?String(b.tags?.['building:colour']||'').trim().toLowerCase():'';
  if(/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/.test(value)||Object.hasOwn(T.Color.NAMES,value))return new T.Color(value);
- const material=b.tags?.['building:material'];
+ const material=districtWalls&&b.tags?.['building:material'];
  const finishes:Record<string,number>={brick:0xa57361,stone:0xc7bca5,concrete:0xb9b8ae,glass:0x557886,metal:0x9babae,steel:0x9ba2a5};
- if(finishes[material])return new T.Color(finishes[material]);
+ if(Object.hasOwn(finishes,material))return new T.Color(finishes[material]);
  if(b.siteUnderConstruction)return new T.Color(districtWalls?0x716e68:0xb2aba0);
  const housing=housingProfile(b);if(housing)return new T.Color(housing.colour);
  const seed=Array.from(String(b.id)).reduce((n,c)=>n+c.charCodeAt(0),0);
@@ -23,7 +48,16 @@ export function firstWindowHeight(b:any){
  return Math.max((b.minHeight||0)+1.55,education||b.h<4.5?1.55:4.7);
 }
 /** Mapped storey counts determine spacing; terrain elevation never eats floors. */
+const noGenericWindows=new Set(['roof','ruins','bridge','shed','greenhouse','garage','construction']);
 export function windowRows(b:any){
+ // Keep the entrance tier on the reviewed shop relations clear for street
+ // furniture. Never assume a greenhouse or outdoor canopy is a house.
+ if(noGenericWindows.has(b.tags?.building)||b.tags?.construction||
+    b.tags?.['building:material']==='plastic_sheeting')return [];
+ const rows=wallRows(b);
+ return b.reviewedCentralRelation ? rows.slice(1) : rows;
+}
+function wallRows(b:any){
  const apartmentRows=mappedApartmentWindowRows(b);if(apartmentRows)return apartmentRows;
  const low=Math.max(0,b.minHeight||0),height=b.h-low;
  const levels=Number(b.tags?.['building:levels']??b.visualLevels),minimum=Number(b.tags?.['building:min_level']||0);

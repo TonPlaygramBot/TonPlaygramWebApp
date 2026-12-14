@@ -1,3 +1,4 @@
+import {reviewedRetailSites} from '../tirana-street-life/reviewedRetailSites.mjs';
 import * as T from 'three';
 import {EAST} from './data.mjs';
 import {NEIGHBOURHOOD} from '../tirana-neighbourhood/data.mjs';
@@ -9,7 +10,7 @@ import {groundHeight} from './terrainCore.mjs';
 export class EasternDistricts {
  readonly group=new T.Group();private walls=new T.MeshStandardMaterial({vertexColors:true,roughness:.85});private glass=new T.MeshStandardMaterial({color:0x3e6470,roughness:.3});
  private buildings:MappedBuildingCells;private signs:StreetLifeLayer;private stalls:Record<string,T.InstancedMesh>={};private material=new T.MeshStandardMaterial({vertexColors:true,roughness:.7});private last=-Infinity;
- private shops=[...NEIGHBOURHOOD.storefronts,...EAST.storefronts].filter((s:any)=>['supermarket','greengrocer','convenience','marketplace'].includes(s.shop||s.kind));
+ private shops=reviewedRetailSites([...NEIGHBOURHOOD.storefronts,...EAST.storefronts]).filter((s:any)=>['supermarket','greengrocer','convenience','marketplace'].includes(s.shop||s.kind));
  constructor(){this.group.name='Tirana:eastern-neighbourhoods-and-fresh-markets';this.buildings=new MappedBuildingCells(EAST.buildings,this.walls,this.glass,false);this.signs=new StreetLifeLayer({storefronts:EAST.storefronts,stops:[],fuel:[],advertising:[]} as any,{},true);this.group.add(this.buildings.group,this.signs.group);
   for(const kind of ['produce','supermarket']){const m=new T.InstancedMesh(modelGeometry(kind),this.material,48);m.count=0;m.frustumCulled=false;m.receiveShadow=true;this.stalls[kind]=m;this.group.add(m);}
  }

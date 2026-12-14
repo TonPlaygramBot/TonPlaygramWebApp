@@ -7,7 +7,7 @@ const oak=0x995d3b, walnut=0x53342c, brass=0xd7aa67, iron=0x302c2c;
 const porcelain=0xfff1ce, lamp=0xffdb86, stripe=0x8a4730;
 const greens=[0x337349,0x6f9644,0x789336,0x336140,0x507c30];
 
-// All variants share a two-seat footprint. Coordinates are local to the
+// Both variants are mounted above the pavement. Coordinates are local to the
 // reviewed display pane. Never extend into the right-hand door opening.
 export function coffeeGeometry(bakery:boolean) {
   const pieces:T.BufferGeometry[]=[];
@@ -33,10 +33,12 @@ export function coffeeGeometry(bakery:boolean) {
   const oval=(x:number,y:number,z:number,w:number,h:number,d:number,color:number,roll=0,pitch=0)=>
     part(new T.SphereGeometry(1,7,5).scale(w,h,d),color,x,y,z,roll,pitch);
 
-  // Ribbed timber over a recessed plinth, shadow line and rolled brass edge.
-  box(0,.42,.467,2.08,1.01,.347,walnut);
-  for(let i=-10;i<=10;i++){
-    box(i*.096,.455,.655,.086,.925,.056,[oak,0xad7042,0x85502f,0x905332][(i+10)%4]);
+  // A food window alone gives no evidence for kerbside stools. Keep
+  // the tableware on the display ledge, with no extra ground furniture.
+  box(0,.89,.467,2.08,.09,.347,walnut);
+  for(const side of [-1,1]){
+    box(side*.8,.744,.34,.062,.315,.052,iron);
+    part(new T.BoxGeometry(.052,.393,.052),brass,side*.8,.735,.497,0,Math.PI*.25);
   }
   box(0,.935,.51,2.16,.076,.457,walnut);
   box(0,.983,.514,2.18,.035,.449,bakery?0xe3d8b9:oak);
@@ -44,14 +46,6 @@ export function coffeeGeometry(bakery:boolean) {
   box(0,.89,.692,2,.018,.015,lamp);
   for(const side of [-1,1]){
     const x=side*.48;
-    // Compact metal bistro stools. Leave open space under the rim.
-    for(const u of [-1,1])for(const v of [-1,1]){
-      part(new T.CylinderGeometry(.014,.019,.793,6),iron,x+u*.122,.268,1.014+v*.117,u*.095,-v*.088);
-    }
-    turned(x,.666,1.014,.2,.189,.044,oak,14);
-    turned(x,.644,1.014,.187,.187,.017,brass,14);
-    turned(x,.702,1.014,.172,.187,.046,bakery?stripe:0x23594c,14);
-    part(new T.TorusGeometry(.174,.013,5,12),brass,x,.237,1.014,0,Math.PI/2);
     // Copper downlights hang from the wall, even on a shop without an awning.
     const arm=side*.675;
     box(arm,2.538,.485,.035,.035,.39,iron);

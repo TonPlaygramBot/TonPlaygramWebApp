@@ -1,4 +1,4 @@
-import {resolveConstruction} from './constructionStatus.mjs';
+import {buildingSurfaceUV} from '../tirana-environment/buildingSurfaceUV.mjs';
 import {siteFormwork} from './siteFormwork';
 import {upperWallEligible,streetLevelFit,parapetTrim} from './upperWallFinish';
 import {lowRiseFinish} from './lowRiseFacade';
@@ -11,7 +11,7 @@ import * as T from 'three';
 import {CellWorkQueue} from './cellWorkQueue.mjs';
 import {installFacadePhotomaterials} from './facadePhotomaterials';
 import {appendBuildingShell,shellGeometry} from './buildingShell';
-import {sourceBuildingColour,windowRows} from './buildingAppearance';
+import {resolveExterior,sourceBuildingColour,windowRows,taggedRoofColour} from './buildingAppearance';
 import {gorenjeBalconyParts} from './gorenjeBalconyParts.mjs';
 import {regionalWindowBayDimensions,regionalWindowHeight} from './wallWindows.mjs';
 import {cityFacadeCharacter} from './districtFacadeCharacter.mjs';
@@ -124,7 +124,7 @@ export class MappedBuildingCells {
   const siteParts:T.BufferGeometry[]=[];
   const windowPositions:number[]=[],windowNormals:number[]=[],windowUvs:number[]=[],bayCodes:number[]=[];
   for(const source of buildings){
-   const original=resolveConstruction(source);
+   const original=resolveExterior(source);
    const base=buildingGround(original),b={...original,h:original.h+base,minHeight:(original.minHeight||0)+base};
    if(!detailOnly){
    const shape=new T.Shape(b.p.map((p:number[])=>new T.Vector2(p[0],-p[1])));
@@ -134,7 +134,7 @@ export class MappedBuildingCells {
    const wallColor=sourceBuildingColour(b),roofColor=sourceBuildingColour(b,false);
    const colors=new Float32Array(pos.count*3);
    for(let i=0;i<pos.count;i++){
-    uv.setXY(i,(Math.abs(normal.getX(i))>.5?pos.getZ(i):pos.getX(i))/4,Math.abs(normal.getY(i))>.5?pos.getZ(i)/4:pos.getY(i)/4);
+    uv.setXY(i,...buildingSurfaceUV(pos.getX(i),pos.getY(i),pos.getZ(i),normal.getX(i),normal.getY(i),normal.getZ(i)));
     const horizontal=Math.abs(normal.getY(i))>.5;
     const shade=horizontal?.72:.84+.16*Math.min(1,(pos.getY(i)-(b.minHeight||0))/2.2);
     const color=horizontal?roofColor:wallColor;
@@ -152,10 +152,17 @@ export class MappedBuildingCells {
     const work=siteFormwork(b);if(work)siteParts.push(work);
     continue;
    }
-   if(b.tags?.building==='construction'||b.tags?.construction)continue;
-   const roof=surfaceGeometry([b.p,...(b.holes??[])],b.h+.018,3).toNonIndexed();roofs.push(roof);
+   if(b.tags?.building==='construction'||b.tags?.construction||
+      b.tags?.building==='roof'||b.tags?.building==='ruins'||b.tags?.building==='bridge')continue;
+   // A generic concrete overlay used to hide the source-coloured cap at
+   // close range. Keep the cap itself visible for explicitly tagged roofs.
+   if(!taggedRoofColour(original)){
+    const roof=surfaceGeometry([b.p,...(b.holes??[])],b.h+.018,3);
+    roofs.push(roof.toNonIndexed());roof.dispose();
+   }
    const coping=this.photoFacades && upperWallEligible(original);
-   for(const edge of facadeEdges(b.p)){
+   const shapeTag=b.tags?.['roof:shape']||b.roofShape;
+   if(!shapeTag||shapeTag==='flat')for(const edge of facadeEdges(b.p)){
      if(edge.length<1)continue;
      if(coping){roofs.push(parapetTrim(edge,b.h));continue;}
      const trim=new T.BoxGeometry(edge.length,.32,.18).rotateY(-Math.atan2(edge.uz,edge.ux)).translate((edge.a[0]+edge.b[0])/2,b.h+.16,(edge.a[1]+edge.b[1])/2).toNonIndexed();

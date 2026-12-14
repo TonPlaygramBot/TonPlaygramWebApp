@@ -6,3 +6,6 @@ export function nearbyIndex<T extends {x:number;z:number}>(items:T[],cellSize?:n
 export function districtFrontageStyle(site:unknown):'petro'|'lana'|'blloku'|'myslym'|'westCorridor'|'dibra'|'northCorridor'|'eastCorridor'|'market'|'promenade'|'castle'|'bush'|'villas'|null;
 
 export function retailSurfaceEligible(site:unknown,type:string):boolean;
+export function retailDoor(site:{width:number;shop?:string|null;kind:string}):{
+ civic:boolean;medical:boolean;grocery:boolean;centerDoor:boolean;doorX:number;doorW:number;
+};

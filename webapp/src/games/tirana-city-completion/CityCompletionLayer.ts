@@ -1,3 +1,5 @@
+import {keepInferredTree,keepLampCollider} from '../tirana-environment/fixturePlacement.mjs';
+import {keepStaticFixture} from '../tirana-environment/urbanLampRegistry.mjs';
 import {LitterBinDetail,DUMPSTER_DETAIL} from './LitterBinDetail';
 import {todiWasteRestorations} from './todiWasteRestorations.mjs';
 import {pointInUrbanBounds} from '../tiranastreets/shared/urbanBounds.mjs';
@@ -31,17 +33,22 @@ export class CityCompletionLayer {
  private fixtures:Nearby<Fixture>;private bays:Nearby<Point&{yaw:number;w:number;d:number}>;private arrowPoints:Nearby<Point&{yaw:number}>;
  private activeLenses:{id:string;index:number;lit:number}[]=[];
  private selected:Fixture[]=[];private rows=1;private color=new T.Color();
- constructor(options:TreeLayerOptions={},data=CITY_COMPLETION,private readonly controls?:SoloSignalPresentation, readTree?:(tree:CanopyTree)=>CanopyTree){
+ constructor(options:TreeLayerOptions & {standalone?:boolean}={},data=CITY_COMPLETION,private readonly controls?:SoloSignalPresentation, readTree?:(tree:CanopyTree)=>CanopyTree){
   this.group.name='Tirana:mapped-city-completion';
   this.group.add(this.litterDetail.group,this.dumpsterDetail.group);
   const trackExclusion=options.track?ribbonExclusion(options.track):()=>false;
   const exclusion=(x:number,z:number,r:number)=>!pointInUrbanBounds({x,z},r)||trackExclusion(x,z,r);
   const controlPoints=controls?.fixtures||[];
   const restoredWaste=data===CITY_COMPLETION?todiWasteRestorations(data.fixtures,exclusion):[];
-  const fixtures=[...restoredWaste,...data.fixtures.filter(p=>!controls||p.kind!=='traffic_signals'||!controlPoints.some(s=>
+  // The standalone catalogue has no UrbanLighting pass.
+  const keepFixture=options.standalone?keepLampCollider:keepStaticFixture;
+  const fixtures=[...restoredWaste,...data.fixtures
+    .filter(p=>data!==CITY_COMPLETION||keepFixture(p))
+    .filter(p=>!controls||p.kind!=='traffic_signals'||!controlPoints.some(s=>
     s.id===p.id||Math.hypot(s.point[0]-p.point[0],s.point[1]-p.point[1])<9)),...controlPoints].filter(p=>!exclusion(p.x,p.z,p.kind==='waste_container'?1.2:.5));
   this.fixtures=nearbyIndex(fixtures);
-  this.trees=new MatureTreeLayer(readTree?data.trees.map(readTree):data.trees,options);this.group.add(this.trees.group);
+  const trees=data===CITY_COMPLETION?data.trees.filter(keepInferredTree):data.trees;
+  this.trees=new MatureTreeLayer(readTree?trees.map(readTree):trees,options);this.group.add(this.trees.group);
   this.bays=nearbyIndex(data.parking.flatMap(p=>p.bays).filter(p=>!exclusion(p.x,p.z,Math.hypot(p.w,p.d)/2)));
   this.arrowPoints=nearbyIndex(data.arrows.filter(p=>!exclusion(p.x,p.z,2)));
   const model=(kind:string)=>['speed','stop','give_way','parking'].includes(kind)?'sign_pole':kind==='direction'?'direction_pole':kind;
@@ -76,7 +83,7 @@ export class CityCompletionLayer {
   const arrowCanvas=document.createElement('canvas');arrowCanvas.width=128;arrowCanvas.height=256;const ac=arrowCanvas.getContext('2d')!;ac.fillStyle='#f0eee4';ac.beginPath();ac.moveTo(64,8);ac.lineTo(114,90);ac.lineTo(79,81);ac.lineTo(79,242);ac.lineTo(49,242);ac.lineTo(49,81);ac.lineTo(14,90);ac.closePath();ac.fill();
   this.arrowTexture=new T.CanvasTexture(arrowCanvas);this.arrowTexture.colorSpace=T.SRGBColorSpace;
   this.arrows=new T.InstancedMesh(new T.PlaneGeometry(1,1).rotateX(-Math.PI/2).rotateY(Math.PI),new T.MeshStandardMaterial({map:this.arrowTexture,alphaTest:.4,roughness:.95,polygonOffset:true,polygonOffsetFactor:-3}),160);this.arrows.count=0;this.arrows.frustumCulled=false;this.arrows.receiveShadow=true;this.group.add(this.arrows);
-  this.group.userData={source:data.source,trees:data.trees.length,fixtures:fixtures.length,parkingAreas:data.parking.length,accuracy:'Mapped locations; authored models and estimated bay layout. See source coverage report.'};
+  this.group.userData={source:data.source,trees:trees.length,fixtures:fixtures.length,parkingAreas:data.parking.length,accuracy:'Mapped locations; authored models and estimated bay layout. See source coverage report.'};
  }
  private key(p:Fixture){return p.kind+'|'+(p.text||'');}
  private matrix(x:number,y:number,z:number,yaw=0,sx=1,sy=1,sz=1){this.dummy.position.set(x,y,z);this.dummy.rotation.set(0,yaw,0);this.dummy.scale.set(sx,sy,sz);this.dummy.updateMatrix();return this.dummy.matrix;}

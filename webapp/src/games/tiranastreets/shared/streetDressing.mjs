@@ -1,3 +1,4 @@
+import {keepInferredTree, keepLampCollider, keepStreetObject} from '../../tirana-environment/fixturePlacement.mjs';
 import { WORLD } from './world.mjs';
 import {BUS_STOPS} from '../../tirana-street-life/transitData.mjs';
 import {CITY_COMPLETION} from '../../tirana-city-completion/data.mjs';
@@ -14,9 +15,9 @@ import { RIVER_SEGMENTS, freeLandscape, nearBridge } from './landscape.mjs';
 
 // Original city dressing, not a claim that each fixture exists at this OSM location.
 // The same footprints are consumed by the scene and the authoritative simulation.
-export const STREET_PROPS = [];
+const candidates = [];
 const placedProps = pointSpacing();
-const addProp = p => { STREET_PROPS.push(p); placedProps.add(p); };
+const addProp = p => { candidates.push(p); placedProps.add(p); };
 // Keep the exact water-width test; eliminate full river scans per footprint sample.
 const riversNear = spatialIndex(RIVER_SEGMENTS, r => [
   Math.min(r.a[0], r.b[0]) - r.width / 2 - 1, Math.min(r.a[1], r.b[1]) - r.width / 2 - 1,
@@ -116,6 +117,13 @@ for (const s of SIGNALS)
     if (!onCarriageway(p.x, p.z, 0.08) && freeLandscape(p.x, p.z))
       addProp(p);
   }
+// Resolve conflicts only after the original spacing pass. Removing a
+// blocked object must not cause a previously rejected one to appear.
+export const STREET_PROPS = candidates.filter(keepStreetObject);
+export const streetPropCandidates = () => candidates.flatMap(p => {
+  const size = dimensions[p.name];
+  return size ? [{...p, radius:Math.hypot(...size)}] : [];
+});
 export const STREET_SOLIDS = [];
 for (const p of STREET_PROPS) {
   if (!dimensions[p.name]) continue;
@@ -148,11 +156,12 @@ for (const stop of BUS_STOPS) {
 // The new mapped fixtures use the same local-box collider as existing street
 // furniture. Leaves and overhead signboards never become invisible walls.
 for(const p of CITY_COMPLETION.fixtures){
+ if(!keepLampCollider(p))continue;
  const size=p.kind==='waste_container'?[.76,.52]:p.kind==='litter_bin'?[.33,.31]:[.09,.09];
  if(p.kind==='direction')for(const x of [-.72,.72])STREET_SOLIDS.push({...p,name:p.kind,box:[x-.06,-.06,x+.06,.06]});
  else STREET_SOLIDS.push({...p,name:p.kind,box:[-size[0],-size[1],size[0],size[1]]});
 }
-for(const p of CITY_COMPLETION.trees)STREET_SOLIDS.push({...p,yaw:0,name:'mapped_tree_trunk',box:[-.19,-.19,.19,.19]});
+for(const p of CITY_COMPLETION.trees)if(keepInferredTree(p))STREET_SOLIDS.push({...p,yaw:0,name:'mapped_tree_trunk',box:[-.19,-.19,.19,.19]});
 const cells = new Map();
 for (const s of STREET_SOLIDS)
   for (let x = Math.floor((s.x - 5) / 32); x <= Math.floor((s.x + 5) / 32); x++)

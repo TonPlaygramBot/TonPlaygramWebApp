@@ -1,4 +1,4 @@
-import {attachedSide,CrossingSlopes,CurbBatch,CURB_STYLE,PATH_LEVEL} from './sidewalkLevels';
+import {CrossingSlopes,CurbBatch,CURB_STYLE,PATH_LEVEL} from './sidewalkLevels';
 import {SIDEWALK_HEIGHT} from '../tiranastreets/shared/streetLayout.mjs';
 import {STREET_DETAILS} from '../tirana-street-detail/sharedRoadDetails.mjs';
 import {CITY_RADIUS, CITY_CACHE, runCityWork} from '../tiranastreets/renderSettings';
@@ -10,12 +10,12 @@ import {appendStreetStrip,samplePaving} from './streetSampling';
 import {CellWorkQueue} from './cellWorkQueue.mjs';
 import {EnvironmentMaterials} from '../tirana-environment/EnvironmentMaterials';
 import {WORLD} from '../tiranastreets/shared/world.mjs';
-import {cutChannels,surfaceGeometry} from '../tirana-environment/riverGeometry';
-import {roadBendCaps,roadRing,generatedPavingRing,splitRoadCells,clipRingToBounds,type Road} from '../tirana-environment/roadSurfaceCore.mjs';
+import {surfaceGeometry} from '../tirana-environment/riverGeometry';
+import {roadBendCaps,roadRing,splitRoadCells,type Road} from '../tirana-environment/roadSurfaceCore.mjs';
 import {asphaltFinish,ASPHALT_WEAR_GLSL,streetWearBands,warpAsphaltUV} from '../tirana-environment/asphaltWear.mjs';
-import {alignPavement,pavementFinish,pavementFrame,PAVEMENT_FINISH_GLSL} from '../tirana-environment/pavementFinish.mjs';
+import {alignPavement,pavementFinish,PAVEMENT_FINISH_GLSL} from '../tirana-environment/pavementFinish.mjs';
 import {URBAN_ASPHALT} from '../tirana-environment/urbanDaylight.mjs';
-import {cutRoads,prepareRoadSurfaceIndex} from '../tirana-environment/roadSurfaceRegistry';
+import {pavingCell,prepareRoadSurfaceIndex} from '../tirana-environment/roadSurfaceRegistry';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 type Cell={key:string;x:number;z:number;roads:Road[];bounds:number[];root?:T.Group;paving?:T.Mesh;used?:number};
 type District={key:string;roads:Road[];bounds:number[];root?:T.Group;used:number};
@@ -536,9 +536,6 @@ export class UrbanRoadCells {
   const root=new T.Group();root.name=`Pavement detail ${cell.key}`;
   cell.root=root;this.group.add(root);this.cache.add(cell);root.visible=this.visible.has(cell);
  }
- private clip(ring:number[][],cell:Cell){
-  const clipped=clipRingToBounds(ring,cell.bounds);return clipped.length>=3?[[clipped]]:[];
- }
  // Visible geometry for the shared presentation-height sampler. Only
  // corridorMaterial profile 1 (codes 32–63) is an attached sidewalk top.
  raisedPavingAt(x:number,z:number):T.BufferGeometry|undefined {
@@ -551,34 +548,25 @@ export class UrbanRoadCells {
    prepareRoadSurfaceIndex();
    const sides=new CurbBatch(cell.bounds,PAVEMENT_REPEAT_METRES,
     this.slopes??=new CrossingSlopes(WORLD.roads,STREET_DETAILS.decals));
-   for(const r of cell.roads){
-    // InfrastructureLayer owns elevated bridge sidewalks and pedestrian decks.
-    const ring=generatedPavingRing(r,this.bends);
-    if(ring){
-     const frame=pavementFrame(r),base=streetSurfaceStyle(r,true),projection=streetProjection(r,base);
-     for(const polygon of this.clip(ring,cell))for(const dry of cutChannels(polygon[0],polygon.slice(1)))
-      for(const cleared of cutRoads(dry)){
-       const first=cleared[0][0];
-       const right=projection&&first?first[0]*projection.x+first[1]*projection.z+projection.bias>0:undefined;
-       const raised=attachedSide(frame,right);
-       const geometry=drapeGeometry(surfaceGeometry(cleared,raised?SIDEWALK_HEIGHT:PATH_LEVEL,PAVEMENT_REPEAT_METRES),PAVEMENT_REPEAT_METRES);
-       if(cleared[0].every(p=>urbanDistance(p[0],p[1])===0))samplePaving(geometry,PAVEMENT_REPEAT_METRES);
-       if(raised&&projection)sides.add(geometry,r.w,projection);
-       const pos=geometry.getAttribute('position'),styles=new Uint8Array(pos.count*2);
-       const style=pavementFinish(r,base,right);
-       for(let v=0;v<pos.count;v++){
-        styles[2*v]=style;
-        let encoded=127;
-        if(projection){
-         const u=pos.getX(v)*projection.x+pos.getZ(v)*projection.z+projection.bias;
-         encoded=r.walk?127+127*u:Math.min(127,24*r.w*(Math.abs(u)-1));
-        }
-        styles[2*v+1]=Math.round(Math.max(0,Math.min(254,encoded)));
-       }
-       if(frame)alignPavement(frame,projection,pos,geometry.getAttribute('uv'),styles,PAVEMENT_REPEAT_METRES);
-       geometry.setAttribute('corridorMaterial',new T.BufferAttribute(styles,2));parts.push(geometry);
-      }
+   for(const item of pavingCell(cell,this.bends)){
+    if(!item){yield;continue;}
+    const {r,polygon:cleared,frame,base,projection,right,raised}=item;
+    const geometry=drapeGeometry(surfaceGeometry(cleared,raised?SIDEWALK_HEIGHT:PATH_LEVEL,PAVEMENT_REPEAT_METRES),PAVEMENT_REPEAT_METRES);
+    if(cleared[0].every(p=>urbanDistance(p[0],p[1])===0))samplePaving(geometry,PAVEMENT_REPEAT_METRES);
+    if(raised&&projection)sides.add(geometry,r.w,projection);
+    const pos=geometry.getAttribute('position'),styles=new Uint8Array(pos.count*2);
+    const style=pavementFinish(r,base,right);
+    for(let v=0;v<pos.count;v++){
+     styles[2*v]=style;
+     let encoded=127;
+     if(projection){
+      const u=pos.getX(v)*projection.x+pos.getZ(v)*projection.z+projection.bias;
+      encoded=r.walk?127+127*u:Math.min(127,24*r.w*(Math.abs(u)-1));
+     }
+     styles[2*v+1]=Math.round(Math.max(0,Math.min(254,encoded)));
     }
+    if(frame)alignPavement(frame,projection,pos,geometry.getAttribute('uv'),styles,PAVEMENT_REPEAT_METRES);
+    geometry.setAttribute('corridorMaterial',new T.BufferAttribute(styles,2));parts.push(geometry);
     yield;
    }
    if(cell.root){

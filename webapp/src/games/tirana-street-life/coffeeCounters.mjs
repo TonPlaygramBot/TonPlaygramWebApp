@@ -28,7 +28,7 @@ export function coffeeCounters(stores,{clear,blocked,avoid,walks}){
     if(avoid(point.x,point.z,1.25) || blocked?.(point.x,point.z,1.25) ||
        [...sites.values()].some(q=>Math.hypot(q.x-point.x,q.z-point.z)<2.6))continue;
     // The five overlapping disks enclose all furniture. A second row
-    // reserves an unobstructed strip across the front of the stools.
+    // reserves an unobstructed strip across the front of the display.
     let fits=true;
     for(const u of [-.9,-.45,0,.45,.9]){
       const near=at(u,.81);

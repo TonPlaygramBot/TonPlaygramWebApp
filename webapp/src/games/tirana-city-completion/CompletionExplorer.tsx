@@ -25,7 +25,7 @@ export default function CompletionExplorer({views,loadBuilding}:{views:ReviewVie
   const scene=new T.Scene();scene.background=new T.Color('#bed1d8');scene.fog=new T.Fog('#bed1d8',220,640);
   const camera=new T.PerspectiveCamera(48,1,.1,1000),controls=new OrbitControls(camera,renderer.domElement);controls.enablePan=false;controls.minDistance=6;controls.maxDistance=150;controls.maxPolarAngle=Math.PI*.49;
   scene.add(new T.HemisphereLight(0xe0f0f6,0x7a7666,2.4));const sun=new T.DirectionalLight(0xffead0,3);sun.position.set(-60,100,40);scene.add(sun);
-  const layer=new CityCompletionLayer(),facades=new FacadeCompletionLayer(WORLD.buildings),trees=new MatureTreeLayer(STREET_LIFE.trees);
+  const layer=new CityCompletionLayer({standalone:true}),facades=new FacadeCompletionLayer(WORLD.buildings),trees=new MatureTreeLayer(STREET_LIFE.trees);
   scene.add(layer.group,facades.group,trees.group);
   const wall=new T.MeshStandardMaterial({vertexColors:true,roughness:.9}),glass=new T.MeshStandardMaterial({color:0x365761,roughness:.3,metalness:.3});
   const shellBuilder=new MappedBuildingCells([],wall,glass,false),models=new Map<string,T.Group>(),pending=new Set<string>();

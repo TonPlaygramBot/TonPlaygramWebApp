@@ -21,6 +21,11 @@ export const REFERENCE_BUILDINGS = Object.freeze({
     credit:'Visual reference only; no photographs redistributed',
     features:'Beige pale plaster, repeated recessed balconies and narrow dark railings with occasional awnings. Authored composition; dates and per-bay details not surveyed.'
   }])),
+  '682795211':{name:'Këndi i Rrugës Qemal Stafa',style:'qemal-stafa-corner',category:'storefront',
+    site:'qemal-stafa-corner',streetLifeCompatible:true,color:0xbeb4a9,trim:0x49494f,floor:3.2,window:1.46,photo:null,
+    date:'2026-02-13',source:'https://panoramax.xyz/#pic=38a69f68-5961-45b6-8c00-c477e61f3d3d',
+    credit:'Visual reference by IrdiIs, CC BY-SA 4.0, via Panoramax. No image redistributed.',
+    features:'Dark corner glazing and banded graphite piers above the shops. Extents and pane sizes estimated. Upper floors retain ordinary city bays.'},
   [MARKET_ID]:{name:'Pazari i Ri · Tregu i fruta-perimeve',style:'pazari-pavilion',category:'market',streetLifeCompatible:true,site:'pazari-pavilion',
     color:0x40494b,trim:0x657170,floor:4.7,window:0,photo:null,
     date:'2017 realised project, checked 2026-11-27',

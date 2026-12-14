@@ -10,3 +10,6 @@ export function splitRoadCells(roads:Road[],size?:number,caps?:BendCaps):Map<str
 export function clipRingToBounds(ring:number[][],box:number[]):number[][];
 
 export function generatedPavingRing(road:Road,caps?:BendCaps):number[][]|null;
+export function isConvex(ring:number[][]):boolean;
+export function signedArea(ring:number[][]):number;
+export function subtractConvex(subject:number[][],mask:number[][]):number[][][];

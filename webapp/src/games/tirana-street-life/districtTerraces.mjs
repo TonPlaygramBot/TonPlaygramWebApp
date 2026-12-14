@@ -19,9 +19,10 @@ export function courtyardTerraces(blocked,terraces=[],counters=[]){
  return result;
 }
 
-export function districtTerraces(blocked,terraces=[],counters=[]){
+export function districtTerraces(blocked,terraces=[],counters=[],matches){
  const result=[];
  for(const [id,,,buildingId,x,z,yaw,frontX,frontZ,width] of OUTDOOR_ROWS){
+  if(matches&&!matches(id,buildingId,frontX,frontZ,yaw))continue;
   if(blocked?.(frontX,frontZ,width)||blocked?.(x,z,RADIUS))continue;
   if(occupied(x,z,terraces,counters))continue;
   result.push({id,buildingId,x,z,yaw,scale:TABLE_SCALE,radius:RADIUS});
