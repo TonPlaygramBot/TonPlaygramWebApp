@@ -14,8 +14,13 @@ const render=()=>act(async()=>root.render(<NavigationGuidance {...props}/>));
 it('renders the upcoming visible-right turn with route distance, destination and ETA',async()=>{
  await render();expect(host.querySelector('[aria-label="Route guidance"]')).toBeTruthy();
  expect(host.querySelector('strong').textContent).toBe('Turn right · 60 m');expect(host.textContent).toContain('Arsenal 24');expect(host.textContent).toContain('160 m remaining · about 1 min');
- expect(host.querySelector('[aria-hidden="true"]').textContent).toBe('↱');
+ const icon=()=>host.querySelector('svg.ts-navigation-arrow[aria-hidden="true"]');
+ expect(icon().dataset.direction).toBe('right');
+ const right=icon().querySelector('path').getAttribute('d');
+ expect(right).toContain('H20');
  props.route=[{x:0,z:100},{x:0,z:0},{x:-100,z:0}];props.destination={x:-100,z:0,name:'City bank'};await render();
+ expect(icon().dataset.direction).toBe('left');
+ expect(icon().querySelector('path').getAttribute('d')).toContain('H4');
  expect(host.querySelector('strong').textContent).toBe('Turn left · 60 m');expect(host.textContent).toContain('City bank');
 });
 

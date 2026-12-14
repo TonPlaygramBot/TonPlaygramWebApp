@@ -518,6 +518,7 @@ export function StreetCareerGame({ onExit }: { onExit: () => void }) {
             </div>
           </section>
           <KartControls
+            showPickups={!practice}
             hold={hold}
             release={release}
             disabled={paused}

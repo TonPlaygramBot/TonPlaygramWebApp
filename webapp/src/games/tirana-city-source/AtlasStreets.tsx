@@ -49,27 +49,80 @@ export function AtlasSearch({list,index,anchor,select,group}:SearchProps){
  </div>;
 }
 
+// As with street names, work in screen pixels. Keep the dots selectable
+// even when neither side of a landmark has room for the full caption.
+type Landmark=Point & {name:string};
+export function landmarkLabels(landmarks:Landmark[],view:View,width:number,occupied:Point[],route:Point[]){
+ const labels:(Landmark & {label:string})[]=[];
+ if(view.w>=1100||width<=0||view.w<=0)return labels;
+ const scale=view.w/width,height=view.h/scale;
+ const px=(p:Point)=>({x:(p.x-view.x)/scale,y:(p.z-view.z)/scale});
+ const reserved=[
+  {l:width-62,r:width,t:0,b:211},{l:0,r:50,t:0,b:46},{l:0,r:104,t:height-55,b:height}
+ ];
+ for(const point of occupied){
+  const {x,y}=px(point);
+  reserved.push({l:x-14,r:x+14,t:y-14,b:y+14});
+ }
+ const visible=landmarks.filter(p=>p.x>=view.x&&p.x<=view.x+view.w&&p.z>=view.z&&p.z<=view.z+view.h);
+ for(const p of visible){
+  const {x,y}=px(p);
+  reserved.push({l:x-5,r:x+5,t:y-5,b:y+5});
+ }
+ // Slice each route leg to the narrow vertical band behind a candidate.
+ const line=route.map(px);
+ function crosses(l:number,r:number,t:number,b:number){
+  for(let i=1;i<line.length;i++){
+   const a=line[i-1],z=line[i],dy=z.y-a.y;
+   if(Math.max(a.y,z.y)<t||Math.min(a.y,z.y)>b)continue;
+   const at=(y:number)=>a.x+(z.x-a.x)*Math.min(1,Math.max(0,(y-a.y)/dy));
+   const x0=dy?at(t):a.x,x1=dy?at(b):z.x;
+   if(Math.max(x0,x1)>=l&&Math.min(x0,x1)<=r)return true;
+  }
+  return false;
+ }
+ for(const p of visible){
+  const {x,y}=px(p),w=p.name.length*7.4+4;
+  for(const l of [x+7,x-w-7]){
+   const r=l+w,t=y-20,b=y-3;
+   if(l<3||t<3||r>width-3||b>height-3)continue;
+   if(reserved.some(o=>o.r>l&&o.l<r&&o.t<b&&o.b>t)||crosses(l-4,r+4,t-4,b+4))continue;
+   reserved.push({l,r,t,b});
+   labels.push({name:p.name,label:p.name,x:view.x+(l+2)*scale,z:p.z-7*scale});
+   break;
+  }
+ }
+ return labels;
+}
+
 type StreetLayerProps={
  index:StreetIndex; roads:Road[]; view:View; width:number; selected?:Street;
- landmarks:(Point & {name:string})[];pins:Point[]; player?:Point;marker:Point|null;
+ landmarks:Landmark[];pins:Point[];route?:Point[]; player?:Point;marker:Point|null;
 };
-export const AtlasStreets=memo(function AtlasStreets({index,roads,view,width,selected,landmarks,pins,player,marker}:StreetLayerProps){
+export const AtlasStreets=memo(function AtlasStreets({index,roads,view,width,selected,landmarks,pins,player,marker,route}:StreetLayerProps){
  // Keep the label layout stable during small changes in player position.
  const step=view.w/width*8;
  const px=player?Math.round(player.x/step)*step:undefined;
  const pz=player?Math.round(player.z/step)*step:undefined;
- const labels=useMemo(()=>streetLabels(index,roads,view,width,[
-  ...pins,...landmarks.map(p=>({...p,label:view.w<1100?p.name:undefined})),
-  ...(px!==undefined&&pz!==undefined?[{x:px,z:pz}]:[]),...(marker?[marker]:[])
- ]),[index,roads,view,width,landmarks,pins,px,pz,marker?.x,marker?.z]);
+ const {labels,places}=useMemo(()=>{
+  const obstacles=[...pins,...(px!==undefined&&pz!==undefined?[{x:px,z:pz}]:[]),...(marker?[marker]:[])];
+  const places=landmarkLabels(landmarks,view,width,obstacles,route??[]);
+  const labels=streetLabels(index,roads,view,width,[...obstacles,...landmarks,...places]);
+  return {labels,places};
+ },[index,roads,view,width,landmarks,pins,px,pz,marker?.x,marker?.z,route]);
  const d=useMemo(()=>selected&&selectedPath(selected),[selected]);
  const scale=view.w/width;
- return <g pointerEvents="none" aria-hidden="true" className="tr-street-labels">
+ return <>
+  <g aria-hidden="true" pointerEvents="none" className="tr-landmark-labels">
+   {places.map(p=><text key={p.x+':'+p.z} x={p.x} y={p.z} fontSize={11*scale} fill="#fff"
+     stroke="#112631" strokeWidth={3*scale} paintOrder="stroke" strokeLinejoin="round">{p.name}</text>)}
+  </g>
+  <g pointerEvents="none" aria-hidden="true" className="tr-street-labels">
    {d&&<path d={d} stroke="#53e6ef" fill="none" strokeWidth={5*scale} strokeLinecap="round"/>}
    {labels.map(p=><text key={p.name} data-street={p.name} pointerEvents="bounding-box" textAnchor="middle" dominantBaseline="central" fontWeight={650}
     fill={p.name===selected?.name?'#8dfaff':'#f6faf9'} stroke="#122733" strokeWidth={3.2*scale} paintOrder="stroke"
     strokeLinejoin="round" fontSize={11*scale} transform={`translate(${p.x} ${p.z}) rotate(${p.rotation})`}>{p.label}</text>)}
- </g>;
+ </g></>;
 });
 
 export function mapPick(p:Point,scale:number,pins:AtlasPlace[],places:AtlasPlace[],street?:Street,label?:Street){

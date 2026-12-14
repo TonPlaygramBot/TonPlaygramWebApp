@@ -12,7 +12,6 @@ export class TransitDisplay {
   private readonly strip=new T.BoxGeometry(.025,.064,1.21);
   private readonly light=new T.MeshBasicMaterial({toneMapped:false});
   private last='';
-  private name='';
   constructor(root:T.Group,rear?:T.Object3D){
     this.canvas.width=384;this.canvas.height=60;
     this.texture.colorSpace=T.SRGBColorSpace;
@@ -28,8 +27,11 @@ export class TransitDisplay {
   }
   update(bus:Car,time:number){
     const phase=busVisit(bus,time);
-    this.name=bus.stopTarget?.name||(phase==='route'||phase==='off'?'':this.name);
-    const text=(this.name||bus.routeName||'Tiranë').toUpperCase();
+    // A bus may enter the camera after its doors open, or be reused after
+    // a restart. The simulation owns the platform name for the entire visit.
+    const station=phase==='approach'?bus.stopTarget?.name:
+      phase==='open'||phase==='opening'||phase==='closing'?bus.berthedAt:undefined;
+    const text=(station||bus.routeName||'Tiranë').toUpperCase();
     if(text!==this.last){
       const ctx=this.canvas.getContext('2d');
       if(ctx){

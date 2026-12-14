@@ -73,7 +73,7 @@ export function courtCue(
   if (state.ball.last === own)
     return assist
       ? 'Recovering · watch your opponent'
-      : 'Drag to recover into position';
+      : 'Drag to recover on the left pad';
   return 'Ball incoming · tap the far court or swipe to return';
 }
 

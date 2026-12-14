@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { DEFAULT_CONFIG, legalCombosFromHand, detectCombo } from '../lib/murlan.js';
 import * as T from '../webapp/node_modules/three/build/three.module.js';
+import { RoundedBoxGeometry } from '../webapp/node_modules/three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { bindHandStroke, createMurlanHand } from '../webapp/src/pages/Games/shared/murlanHand.js';
 
 const murlan = readFileSync(
@@ -593,4 +594,196 @@ test('Domino · button labels follow the real endpoint after a bend or a camera 
     buttons.map((b) => b.textContent),
     ['Cancel', 'Play · 6']
   );
+});
+
+function touchFixture() {
+  const win = new EventTarget();
+  const doc = Object.assign(new EventTarget(), { defaultView: win });
+  const held = new Set();
+  const canvas = Object.assign(new EventTarget(), {
+    ownerDocument: doc,
+    setPointerCapture: id => held.add(id),
+    hasPointerCapture: id => held.has(id),
+    releasePointerCapture: id => held.delete(id)
+  });
+  const send = (type, clientX, clientY = 0, pointerId = 1, target = canvas) => {
+    target.dispatchEvent(Object.assign(new Event(type), {
+      clientX, clientY, pointerId, isPrimary: pointerId === 1, button: 0, pointerType: 'touch'
+    }));
+  };
+  return { win, doc, canvas, held, send };
+}
+
+for (const [width, height] of [[360, 800], [390, 844], [430, 932], [844, 390]]) {
+  test(`Murlan ${width}×${height} · lifting a card cannot select the one under a stationary finger`, () => {
+    const rect = { width, height, left: 13, top: 21 };
+    const camera = new T.PerspectiveCamera(48, width / height, 0.1, 100);
+    const arena = new T.Group();
+    const fan = createMurlanHand(W, H, 1.08, { matches: false });
+    fan.resize(width, height, 24);
+    const targets = Array.from({ length: 14 }, (_, i) => {
+      const mesh = new T.Object3D();
+      mesh.userData.cardId = 'c' + i;
+      mesh.renderOrder = 16 + i;
+      arena.add(mesh);
+      return mesh;
+    });
+    const selected = new Set();
+    function update(time) {
+      fan.reset();
+      for (const mesh of targets) fan.add(mesh, selected.has(mesh.userData.cardId), false, 0, time);
+      fan.update(camera, arena, time);
+    }
+    const { send, canvas } = touchFixture();
+    const hit = (event, selectionTargets, frame) => picker({ event, rect, camera, selectionTargets, frame });
+    const dispose = bindHandStroke(
+      canvas, () => ({ targets, selected: [...selected] }), hit,
+      (ids, add) => ids.forEach(id => add ? selected.add(id) : selected.delete(id))
+    );
+    update(10);
+    const p = targets[6].localToWorld(new T.Vector3(-W * 0.42, -H * 0.4, D / 2)).project(camera);
+    const x = rect.left + width * (p.x + 1) / 2, y = rect.top + height * (1 - p.y) / 2;
+    send('pointerdown', x, y);
+    assert.deepEqual([...selected], ['c6']);
+    update(210);
+    // Confirm the animated fan did uncover a different card at this pixel.
+    assert.equal(hit({ clientX: x, clientY: y }, targets), 'c5');
+    // Move past tap slop while staying inside the original projected card.
+    send('pointermove', x, y + 6);
+    send('pointerup', x, y);
+    assert.deepEqual([...selected], ['c6']);
+    // A fresh contact must use the current fan.
+    send('pointerdown', x, y);
+    send('pointerup', x, y);
+    assert.deepEqual([...selected], ['c6', 'c5']);
+    dispose();
+  });
+}
+
+test('Murlan · swipes visit each index once and never cross turns, hidden views or lost capture', () => {
+  const { send, doc, win, canvas, held } = touchFixture();
+  const targets = ['A', 'B', 'C', 'D', 'E'].map(cardId => ({ userData: { cardId } }));
+  let turn = 1;
+  const visits = [];
+  const dispose = bindHandStroke(canvas,
+    () => ({ targets, turn, selected: [] }),
+    e => targets[Math.floor(e.clientX / 16)].userData.cardId,
+    ids => visits.push(...ids));
+  send('pointerdown', 15);
+  send('pointermove', 17);
+  send('pointerup', 18);
+  assert.deepEqual(visits, ['A'], 'a three-pixel wobble is not a swipe');
+  visits.length = 0;
+  send('pointerdown', 32);
+  send('pointermove', 0);
+  send('pointermove', 64);
+  send('pointerup', 16);
+  assert.deepEqual(visits, ['C', 'A', 'B', 'D', 'E']);
+  for (const interrupt of [
+    () => turn++,
+    () => send('blur', 0, 0, 1, win),
+    () => { doc.hidden = true; send('visibilitychange', 0, 0, 1, doc); doc.hidden = false; },
+    () => send('pointerup', 64, 0, 1, win),
+    () => send('lostpointercapture'),
+    () => send('webglcontextlost'),
+    () => dispose.cancel()
+  ]) {
+    visits.length = 0;
+    send('pointerdown', 0);
+    interrupt();
+    send('pointerup', 64);
+    assert.deepEqual(visits, ['A']);
+    assert.equal(held.size, 0);
+  }
+  visits.length = 0;
+  send('pointerdown', 2, 0, 2);
+  canvas.setPointerCapture = () => { throw new Error('detached'); };
+  send('pointerdown', 0);
+  send('pointerup', 32);
+  assert.deepEqual(visits, []);
+  dispose();
+});
+
+test('Domino · only the actual end plates, not their outlines, can commit a move', () => {
+  const { makeMarker, pick } = new Function('THREE', 'RoundedBoxGeometry', `
+    const DOMINO_LENGTH = 0.16, DOMINO_WIDTH = 0.08, CLOTH_TOP = 0;
+    const markerMat = new THREE.MeshStandardMaterial();
+    ${source(domino, 'makeMarker')}
+    ${source(domino, 'findPickRoot')}
+    ${source(domino, 'pickDominoTarget')}
+    return {makeMarker, pick: pickDominoTarget};
+  `)(T, RoundedBoxGeometry);
+  const camera = new T.PerspectiveCamera(45, 390 / 844, 0.01, 100);
+  camera.position.set(0, 2, 0.001);
+  camera.lookAt(0, 0, 0);
+  const ray = new T.Raycaster();
+  const markers = { L: makeMarker(), R: makeMarker() };
+  for (const [side, marker] of [[-1, markers.L], [1, markers.R]]) {
+    marker.userData.side = side;
+    marker.position.x = side * 0.2;
+    assert.ok(marker.children.some(m => m.isLineSegments));
+  }
+  const at = x => pick(ray, camera, new T.Vector2(x, 0), [], markers, 0);
+  assert.equal(at(-0.52), markers.L);
+  assert.equal(at(0.52), markers.R);
+  for (const empty of [-0.9, -0.15, 0, 0.18, 0.9]) assert.equal(at(empty), null);
+  markers.L.children[0].visible = false;
+  assert.equal(at(-0.52), null);
+});
+
+test('Domino · a physical tile outranks adjacent touch padding in upright and flat views', () => {
+  const { makeDomino, pick } = new Function('THREE', 'RoundedBoxGeometry', `
+    const DOMINO_WORLD_SCALE = 1, DOMINO_BODY_SEGMENTS = 2;
+    const porcelainMat = new THREE.MeshStandardMaterial(), accentMat = porcelainMat, dominoStyleProfile = {};
+    ${['isValidTile', 'canonTile', 'roundedRectAbs', 'addAccentPerimeter', 'makeDomino', 'findPickRoot', 'pickDominoTarget']
+      .map(name => source(domino, name)).join('\n')}
+    return {makeDomino, pick: pickDominoTarget};
+  `)(T, RoundedBoxGeometry);
+  const camera = new T.PerspectiveCamera(45, 390 / 844, 0.01, 100);
+  const ray = new T.Raycaster();
+  for (const flat of [true, false]) {
+    const rack = [-1, 1].map(sign => {
+      const tile = makeDomino(1, 4, { flat, faceUp: false });
+      tile.userData.owner = 0;
+      tile.position.x = sign * 0.05;
+      return tile;
+    });
+    camera.position.set(0, flat ? 2 : 0, flat ? 0.001 : 2);
+    camera.lookAt(0, 0, 0);
+    const at = x => pick(ray, camera, new T.Vector2(x, 0), rack, {}, 0);
+    assert.equal(at(-0.007), rack[0]);
+    assert.equal(at(0.007), rack[1]);
+    assert.equal(at(0.27), rack[1], 'a slight miss receives edge padding');
+    assert.equal(at(0.34), null);
+    assert.equal(at(0.6), null);
+  }
+});
+
+test('Domino · after a pinch the last finger cannot pan, and cancellation releases both contacts', () => {
+  const bind = new Function(source(domino, 'bindDominoGestures') + '\nreturn bindDominoGestures')();
+  const { send, win, canvas, held } = touchFixture();
+  const moves = [], rolls = [], zoom = [], target = {};
+  const controller = new AbortController();
+  bind(canvas, () => target, tile => rolls.push(tile), dx => moves.push(dx),
+    delta => zoom.push(delta), controller.signal);
+  send('pointerdown', 20, 10);
+  send('pointerdown', 120, 10, 2);
+  send('pointermove', 160, 10, 2);
+  send('pointerup', 160, 10, 2);
+  send('pointermove', 55, 10);
+  send('pointerup', 55, 10);
+  assert.deepEqual(zoom, [40]);
+  assert.deepEqual(moves, []);
+  for (const interrupt of ['pointercancel', 'lostpointercapture', 'webglcontextlost', 'blur', 'pointerup']) {
+    send('pointerdown', 20, 10);
+    send('pointerdown', 40, 10, 2);
+    send(interrupt, 40, 10, 2, ['blur', 'pointerup'].includes(interrupt) ? win : canvas);
+    assert.equal(held.size, 0);
+    send('pointerup', 20, 10);
+  }
+  assert.deepEqual(rolls, []);
+  send('pointerdown', 10, 10);
+  send('pointerup', 10, 10);
+  assert.deepEqual(rolls, [target]);
+  controller.abort();
 });

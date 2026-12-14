@@ -6,3 +6,8 @@ export function createHeldRaceInput(): {
   clear():void;
   read():Input;
 };
+
+export type Pedal = 'throttle'|'coast'|'brake';
+type PedalLayout = {left:number;brake:number;gas:number;top:number;slack:number};
+export function pedalLayout(brake?:Pick<DOMRect,'left'|'right'>,gas?:Pick<DOMRect,'left'|'right'|'top'>):PedalLayout|null;
+export function pedalAt(layout:PedalLayout|null,held:Pedal,x:number,y:number):Pedal;

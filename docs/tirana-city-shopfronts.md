@@ -4,7 +4,7 @@
 
 A follow-up to the [Nëntëkatëshet review](tirana-nine-storey-shopfronts.md).
 The shared Tirana 27 and Racing renderer now uses local colours, lettering,
-trim and selected cloth finishes for 78 existing bays. The game keeps the
+trim and selected cloth finishes for 91 existing bays. The game keeps the
 original tenant, road, facade orientation, door, collision and opening hours.
 The shopfronts and text are drawn procedurally. No photos, new image
 requests, imported logos or new map points are involved.
@@ -144,7 +144,7 @@ name and coordinates when the directory is reloaded.
 The current directory has 3,001 named locations. Of those, 2,097 carry a
 street name, covering 398 distinct street labels. The other 904 can still
 be found by name or type. These counts reflect the game data. Only the
-78 shopfront finishes listed here have this specific photo review.
+91 shopfront finishes listed here have this specific photo review.
 
 | Category | Locations |
 | --- | ---: |
@@ -207,3 +207,30 @@ and entrance alone. The 71 remaining sites keep their standalone Blender
 stalls. This uses exact site IDs so neighbouring shops on a single block
 can still have different models. The count refers to mapped game records.
 The visual check at Esseal used the same 3D camera before and after.
+
+## Don Bosko, Wilson, Kavajës and Dibrës
+
+The 13 signs below use [Panoramax](https://panoramax.xyz/) street photographs by
+**IrdiIs** (February 2026) and **Robot8A** (Neranxi, October 2023),
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+The colours, lettering and small marks are estimates for the existing panels.
+The source notes include surrounding objects for identification. The model
+keeps its existing openings, canopy spans and flat sign faces, even where the
+photo shows a curved corner. Upper storey signs and ambiguous orientations
+were excluded. The photographs establish the appearance at capture time.
+
+| Street in game | Shop | Map record | Street photograph | Reference cues |
+| --- | --- | --- | --- | --- |
+| Rruga Don Bosko | Big Market | [11541727690](https://www.openstreetmap.org/node/11541727690) | [2026-02-22](https://panoramax.xyz/#pic=63e7cc73-73fc-47fb-8098-405bd6189300) | Red BIG and blue market on a pale sign directly to the right of Fish Time with a red glow over the door. The latter part is less sharp. |
+| Rruga Don Bosko | Big Gjiro | [4603856736](https://www.openstreetmap.org/node/4603856736) | [2026-02-22](https://panoramax.xyz/#pic=70631e92-291e-4c34-875b-0d2562ef8ee6) | Luminous red-orange BIG and green GJIRO above a white line of text, on the brick frontage next to the bend. A tree stands to its left. |
+| Rruga Sami Frashëri | Sophie caffe & snacks | [4477201915](https://www.openstreetmap.org/node/4477201915) | [2026-02-27](https://panoramax.xyz/#pic=25de8292-655d-4756-8e63-01263c4c4f64) | White SOPHIE CAFFE capitals on a black canopy with a tree obscuring the beginning, beside the crossing at Wilson. The snacks suffix is not visible. |
+| Rruga Mine Peza | Idea Farm | [11107198647](https://www.openstreetmap.org/node/11107198647) | [2026-02-13](https://panoramax.xyz/#pic=5f05fb8a-a26f-418b-b196-be0bb89a11e0) | White Idea Farm over FARMACI and a fine green rule on black, with a green pharmacy cross. Sky Tour is immediately next door. |
+| Rruga Myslym Shyri | Max Optika | [4742866723](https://www.openstreetmap.org/node/4742866723) | [2026-02-13](https://panoramax.xyz/#pic=3cf6f44c-ed42-494f-804e-3e79960f5e0f) | Lowercase white max optika lettering with a red loop between words on a dark curved fascia, repeated on the side. Green ALBA cross alongside. |
+| Rruga e Kavajës | Conad | [11418593422](https://www.openstreetmap.org/node/11418593422) | [2026-02-13](https://panoramax.xyz/#pic=6bb9c78d-7a13-40ce-bd40-24dfecc1a3f5) | Raised red CONAD with a yellow flower on a white panel beside the green shopping centre sign on the terracotta building. A tree partly obscures the lettering. |
+| — | Delibros | [13972050928](https://www.openstreetmap.org/node/13972050928) | [2026-02-13](https://panoramax.xyz/#pic=9c7ca529-7736-4b69-8db7-6bec320ace9e) | Raised pale DELIBROS caps over a ribbed green band, wood-coloured flanking panels and a red Vodafone sign to the left. |
+| — | Bosco Restaurant | [11745271980](https://www.openstreetmap.org/node/11745271980) | [2026-02-17](https://panoramax.xyz/#pic=b9f88b13-67c6-4728-bed1-1795576e621b) | Raised gold BOSCO with a red circle at the first O and small black RESTAURANT below on a muted olive-grey wall. Three black awnings span the frontage immediately beyond Big Market. |
+| — | Safeti | [12992137266](https://www.openstreetmap.org/node/12992137266) | [2026-02-15](https://panoramax.xyz/#pic=6ebe5ba0-49a1-4121-bc8e-912a53aae058) | White MARKET SAFETI on the blue corner panel and long strip over the glazed door between a blue doorway and Autoservis Erditi. Small lettering, both faces visible. |
+| Rruga Don Bosko | Klarisa Market | [9128751930](https://www.openstreetmap.org/node/9128751930) | [2026-02-18](https://panoramax.xyz/#pic=c8b304dc-6b10-4ee0-bc57-e05284e0ba3e) | Pale Market, smaller name ending in risa and red-yellow symbol on an olive yellow band below VIZION PLUS. The start of the name is behind a post. Also seen from the opposite side in don149. |
+| — | Neranxi | [9128749831](https://www.openstreetmap.org/node/9128749831) | [2023-10-29](https://panoramax.xyz/#pic=e15c815c-d148-420b-91c3-d90f21598079) | Deep blue NERANXI with a red initial emblem on cream slats above green ORGANIC MARKET. Earlier photo by Robot8A in October 2023. |
+| — | Mon cheri | [13004788916](https://www.openstreetmap.org/node/13004788916) | [2026-02-11](https://panoramax.xyz/#pic=97b64ba1-2038-4f9f-96ee-bd2153ae6030) | Deep red raised Mon Chéri script repeated around the white tiled corner above black framing at a pedestrian crossing. |
+| Rruga e Dibrës | Chlò | [6841113815](https://www.openstreetmap.org/node/6841113815) | [2026-02-13](https://panoramax.xyz/#pic=6c75ac83-dfbe-41d1-bcdb-e1baf92dcb66) | Dark narrow Chlò on a small cream moulded portal in the older low row, beside a brick doorway. An air-conditioner projects over the left edge. |

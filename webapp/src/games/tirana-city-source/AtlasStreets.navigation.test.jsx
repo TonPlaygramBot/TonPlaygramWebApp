@@ -1,7 +1,7 @@
 import React,{act} from 'react';
 import {createRoot} from 'react-dom/client';
 import {beforeEach,afterEach,it,expect,vi} from 'vitest';
-import {AtlasSearch,AtlasStreets,mapPick} from './AtlasStreets';
+import {AtlasSearch,AtlasStreets,landmarkLabels,mapPick} from './AtlasStreets';
 import {streetIndex} from './streetAtlas.mjs';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT=true;
@@ -114,3 +114,18 @@ it('separates both sides of Piramida in the bus filter and hands an onward stop 
  await choose('L11');
  expect(pins()).not.toContain('Piramida');
 },60000);
+
+it('keeps dense landmark names clear of each other, route legs, marker pins and the zoom column',()=>{
+ const view={x:0,z:0,w:360,h:360}, centre={name:'Qendra',x:140,z:120};
+ const place=(list,pins=[],route=[])=>landmarkLabels(list,view,360,pins,route);
+ const labels=place([centre,{...centre,x:141,name:'Opera'},{...centre,x:142,name:'Banka'}]);
+ expect(labels).toHaveLength(2);
+ expect(labels[0].x).toBeGreaterThan(centre.x);
+ expect(labels[1].x).toBeLessThan(centre.x-40);
+ expect(place([centre],[{x:180,z:109}])[0].x).toBeLessThan(centre.x);
+ expect(place([centre],[],[{x:0,z:110},{x:359,z:110}])).toEqual([]);
+ expect(place([centre],[],[{x:190,z:200},{x:160,z:45}])[0].x).toBeLessThan(centre.x);
+ expect(place([{...centre,x:282}])[0].x).toBeLessThan(282);
+ expect(place([{...centre,x:8,z:35}])).toEqual([]);
+ expect(place([centre],[],[{x:0,z:300},{x:240,z:300}])).toHaveLength(1);
+});

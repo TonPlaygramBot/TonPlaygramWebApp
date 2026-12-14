@@ -17,4 +17,4 @@ Original human source: https://threejs.org/examples/models/gltf/readyplayer.me.g
 
 Creator/platform: Ready Player Me. These models are not CC0. The original metadata and existing project permissions apply to these derivatives; see `webapp/public/assets/table-tennis/CREDITS.md`. This change grants no additional licence.
 
-Bus occupants use lightweight seated meshes with varied skin tones, head proportions and clothing to bound mobile rendering cost. Nearby street NPCs use the eight rigged assets above.
+`bus-occupants.glb` is a derivative of the two Ready Player Me variants `citizen-0.glb` and `citizen-1.glb` above, under the same terms. It uses seated driver and passenger poses, decimated meshes, vertex colours sampled from the original materials and separate head meshes. Rebuild from `webapp` with Node 24 using `node scripts/tirana/bakeBusOccupants.mjs`. Nearby street NPCs use the eight rigged assets above.

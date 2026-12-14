@@ -1,3 +1,5 @@
+import {observedAt} from './ReviewedShopFinish';
+import {withVerifiedNeighbourhoodStorefront} from '../tirana-neighbourhood/verifiedStorefrontAnchors.mjs';
 import {automaticBusinessPanel} from '../tirana-city-source/entranceCore.mjs';
 import {reviewedRetailSites} from './reviewedRetailSites.mjs';
 import {BIG_LONDON_TENANT} from '../tirana-tabakeve/bigLondonFacade';
@@ -56,6 +58,9 @@ export class DimensionalSigns{
   const seen=new Set<string>();
   for(const s of [...reviewedRetailSites([...STREET_LIFE.storefronts,...NEIGHBOURHOOD.storefronts]),...BUSINESS_SIGNS.filter(automaticBusinessPanel)] as any[]){
    if(suppressBigLondon&&s.id===BIG_LONDON_TENANT)continue;
+   // A photo-matched fascia owns its lettering. A generic chain logo in
+   // front of it would cover the name, especially on single-storey shops.
+   if(observedAt(withVerifiedNeighbourhoodStorefront(s)))continue;
    const ref=signReferenceFor(s.name);if(!pointInUrbanBounds(s,4)||!ref||!available.has(ref.id)||seen.has(s.id))continue;
    seen.add(s.id);this.sites.push({id:s.id,brand:ref.id,x:s.x,z:s.z,yaw:s.yaw||0,
     width:s.width||4.5,height:s.signHeight||.46,y:s.mountHeight||3.21,

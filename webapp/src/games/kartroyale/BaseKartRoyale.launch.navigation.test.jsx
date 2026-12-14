@@ -37,6 +37,7 @@ it('opens the real garage, prepares only the shown circuit and starts an AI race
   await act(async()=>launch.click());
   expect(harness.game.startLocal).toHaveBeenCalledWith(firstTrack,'pro',false);
   expect(harness.game.enableLapGhost).not.toHaveBeenCalled();
+  expect(host.querySelector('.kart-item')).not.toBeNull();
  }finally{await act(async()=>root.unmount());host.remove();}
  expect(harness.game.destroy).toHaveBeenCalledOnce();
 });
@@ -428,6 +429,8 @@ it('opens the recorded local lap comparison, resets both clocks and closes witho
   expect(host.querySelector('dialog [role=alert]').textContent).toContain('another lap');
   await click('.rr-practice-start');
   expect(harness.game.startSectorPractice).toHaveBeenLastCalledWith(recordedLaps[1],2,expect.any(Function));
+  expect(host.querySelector('.kart-item')).toBeNull();
+  expect(host.querySelector('.kart-gas')).not.toBeNull();
   expect(host.querySelector('dialog')).toBeNull();
   const practice={sector:2,target:2,elapsed:1,delta:-.25,remaining:30,progress:.5,targetSpeed:20,limit:30,lift:true};
   await act(async()=>harness.game.onFrame({playerId:'me',racers:[{id:'me',x:0,z:0,yaw:0,nextGate:2}],
@@ -510,4 +513,27 @@ it('persists the local racing line and allows changing it during a paused AI rac
   expect(harness.game.setDrivingLine).toHaveBeenLastCalledWith('off');
   expect(localStorage.getItem('racingRoyal.drivingLine')).toBe('off');
  }finally{await act(async()=>root.unmount());host.remove();localStorage.clear();}
+});
+
+it('launches City Sprint with a driving-only touch panel and checkpoint controls',async()=>{
+ localStorage.clear();
+ const host=document.createElement('div');document.body.append(host);
+ const root=createRoot(host),routes={direct:{},alternate:{}};
+ // This checks the live launch and HUD. Geometry is covered by racingCityBranchSprint.
+ vi.doMock('./aliDemiAstirSprint.mjs',()=>({loadAliDemiAstirSprint:()=>({routes})}));
+ try{
+  await act(async()=>root.render(<BaseKartRoyale/>));
+  harness.game.startBranchSprint=vi.fn();
+  const start=[...host.querySelectorAll('button')].find(button=>button.textContent.includes('START CITY SPRINT'));
+  await act(async()=>{start.click();await import('./aliDemiAstirSprint.mjs');});
+  expect(harness.game.startBranchSprint).toHaveBeenCalledWith(routes);
+  expect(host.querySelector('.kart-item')).toBeNull();
+  expect(host.querySelector('.kart-gas')).not.toBeNull();
+  expect(host.querySelector('.kart-brake')).not.toBeNull();
+  expect(host.querySelector('.rr-key-hint').textContent).not.toContain('PICKUP');
+  expect(host.querySelector('.rr-recover').title).toContain('last checkpoint');
+ }finally{
+  vi.doUnmock('./aliDemiAstirSprint.mjs');
+  await act(async()=>root.unmount());host.remove();localStorage.clear();
+ }
 });

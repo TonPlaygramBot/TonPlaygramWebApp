@@ -5,6 +5,7 @@ import {NEIGHBOURHOOD} from '../tirana-neighbourhood/data.mjs';
 import {MARKET_FRONTAGE_WIDTHS} from '../tirana-neighbourhood/marketFrontagesData.mjs';
 import {withVerifiedNeighbourhoodStorefront} from '../tirana-neighbourhood/verifiedStorefrontAnchors.mjs';
 import {pointInUrbanBounds} from '../tiranastreets/shared/urbanBounds.mjs';
+import {DimensionalSigns} from './DimensionalSigns';
 import {StreetLifeLayer} from './StreetLifeLayer';
 import {ARTERIAL_FRONTAGES} from './arterialFrontageData.mjs';
 import {LOCAL_SHOPS} from './districtShops.mjs';
@@ -110,8 +111,9 @@ it('emits each observed sign once across street, kit, district and regional mark
   expect(observedShops.filter(r=>!found.has(r.id)).map(r=>r.name)).toEqual([]);
   expect(observedShops.slice(0,43).every(s=>found.has(s.id))).toBe(true);
   expect(observedShops.slice(43,61).every(s=>found.has(s.id))).toBe(true);
-  expect(observedShops.slice(61)).toHaveLength(17);
-  expect(found.size).toBe(78);
+  expect(observedShops.slice(61,78)).toHaveLength(17);
+  expect(observedShops.slice(78)).toHaveLength(13);
+  expect(found.size).toBe(91);
  }finally{
   for(const layer of layers)layer.dispose();
   images.mockRestore();canvas.mockRestore();vi.unstubAllGlobals();
@@ -130,3 +132,16 @@ it('gives each recovered market one facade while retaining standalone produce an
  expect(markets.filter(s=>MARKET_FRONTAGE_WIDTHS.has(s.id)).length).toBeGreaterThan(280);
  for(const site of markets)expect(ids.has(site.id),site.id).toBe(!MARKET_FRONTAGE_WIDTHS.has(site.id));
 },60000);
+
+
+it('leaves the verified branch lettering unobscured and keeps raised signs on other branches',()=>{
+ const relief=new DimensionalSigns();
+ try{
+  const sites=(relief as unknown as {sites:{id:string;brand:string}[]}).sites;
+  const ids=new Set(sites.map(site=>site.id));
+  expect(ids.has('node/11541727690')).toBe(false);
+  expect(ids.has('node/4477201915')).toBe(false);
+  expect(sites.some(site=>site.brand==='big-market')).toBe(true);
+  expect(sites.some(site=>site.brand==='sophie')).toBe(true);
+ }finally{relief.dispose();}
+});
