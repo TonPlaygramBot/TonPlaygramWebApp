@@ -4,6 +4,7 @@ export type BendCaps = WeakMap<Road, [number,number,number?]>;
 export function roadBendSteps(roads:Road[],exclusions?:ReadonlySet<string>):Generator<undefined,BendCaps>;
 export function roadBendCaps(roads:Road[],exclusions?:ReadonlySet<string>):BendCaps;
 export function roadRing(road:Road,width?:number,extension?:number,caps?:BendCaps):number[][]|null;
+export function roadSurfaceMasks(roads:Road[],size?:number):Record<'carriageway'|'plaza'|'grass',(polygon:Polygon)=>Polygon[]>;
 export function roadSurfaceIndex(roads:Road[],size?:number,options?:{groundOnly?:boolean;includePaving?:boolean}):(polygon:Polygon)=>Polygon[];
 export function bounds(ring:number[][]):number[];
 export function splitRoadCells(roads:Road[],size?:number,caps?:BendCaps):Map<string,{key:string;x:number;z:number;roads:Road[];bounds:number[]}>;

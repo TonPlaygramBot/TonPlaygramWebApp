@@ -104,40 +104,70 @@ export function roadRing(road, width = road.w, extension = .06, caps) {
   return ring;
 }
 
-/** Index the complete carriageway, including neighbouring cells and bridges.
- * Walkways and building aprons subtract this same mask. No map points move. */
-export function roadSurfaceIndex(roads, size = 64, {groundOnly=false, includePaving=false} = {}) {
+// The widest apron adds 2.5 m on one side. Bend caps extend at most
+// 1.9 m along the road. Their sum bounds either world axis.
+const maskPad=width=>width/2+2.5+1.9;
+
+/** One broad phase for the static city. A plaza and a sidewalk share the
+ * exact carriageway shape but disagree about bridges. Grass also yields to
+ * footways and aprons. Materialize the two shapes only in queried cells. */
+export function roadSurfaceMasks(roads, size = 64) {
   const bins = new Map(), caps = roadBendCaps(roads);
-  for (const road of roads) {
-    if (road.tunnel || ((groundOnly || includePaving) && road.bridge)) continue;
-    const pavement = includePaving ? generatedPavingRing(road,caps) : null;
-    if (road.walk && !pavement) continue;
-    const ring = pavement || roadRing(road, road.w + .04, .1,caps);
-    if (!ring) continue;
-    const item = {ring:snapRing(ring), bounds: bounds(ring)};
-    const [x0,z0,x1,z1] = item.bounds;
+  for (let i=0;i<roads.length;i++) {
+    const {a,b,w,tunnel}=roads[i];
+    if(tunnel||!Number.isFinite(w))continue;
+    const pad=maskPad(w);
+    const x0=Math.min(a[0],b[0])-pad,z0=Math.min(a[1],b[1])-pad;
+    const x1=Math.max(a[0],b[0])+pad,z1=Math.max(a[1],b[1])+pad;
     for (let x=Math.floor(x0/size);x<=Math.floor(x1/size);x++)
       for (let z=Math.floor(z0/size);z<=Math.floor(z1/size);z++) {
         const key=`${x}:${z}`;
-        if (!bins.has(key)) bins.set(key, []);
-        bins.get(key).push(item);
+        const bin=bins.get(key);
+        if(bin)bin.push(i);else bins.set(key,[i]);
       }
   }
-  return polygon => {
+  const asphalt=new Array(roads.length),paving=new Array(roads.length);
+  function makeMask(road,includePaving){
+    const pavement=includePaving?generatedPavingRing(road,caps):null;
+    if(road.walk&&!pavement)return null;
+    const ring=pavement||roadRing(road,road.w+.04,.1,caps);
+    return ring?{ring:snapRing(ring),bounds:bounds(ring)}:null;
+  }
+  function cut(polygon,groundOnly,includePaving) {
     if (!polygon?.length) return [];
-    const [x0,z0,x1,z1] = bounds(polygon[0]), candidates = new Set();
+    const [x0,z0,x1,z1] = bounds(polygon[0]), candidates = [];
+    const cache=includePaving?paving:asphalt;
     for(let x=Math.floor(x0/size);x<=Math.floor(x1/size);x++)
-      for(let z=Math.floor(z0/size);z<=Math.floor(z1/size);z++)
-        for(const item of bins.get(`${x}:${z}`)||[])
-          if(item.bounds[0]<=x1&&item.bounds[2]>=x0&&item.bounds[1]<=z1&&item.bounds[3]>=z0)candidates.add(item);
-    if(!candidates.size)return [polygon];
+      for(let z=Math.floor(z0/size);z<=Math.floor(z1/size);z++){
+        const bin=bins.get(`${x}:${z}`);
+        if(!bin)continue;
+        for(const i of bin){
+          const road=roads[i];
+          if((groundOnly&&road.bridge)||(!includePaving&&road.walk))continue;
+          if(cache[i]===undefined){
+            const {a,b,w}=road,pad=maskPad(w);
+            if(Math.min(a[0],b[0])-pad>x1||Math.max(a[0],b[0])+pad<x0||
+               Math.min(a[1],b[1])-pad>z1||Math.max(a[1],b[1])+pad<z0)continue;
+            cache[i]=makeMask(road,includePaving);
+          }
+          const item=cache[i];
+          if(!item)continue;
+          const [a,b,c,d]=item.bounds;
+          if(a>x1||c<x0||b>z1||d<z0)continue;
+          // Padded bounds can reach earlier cells. Emit once at the first
+          // shared exact cell to keep the order of convex subtractions.
+          if(Math.floor(Math.max(a,x0)/size)===x&&
+             Math.floor(Math.max(b,z0)/size)===z)candidates.push(item);
+        }
+      }
+    if(!candidates.length)return [polygon];
     if(polygon.length===1&&isConvex(polygon[0])){
       let parts=[polygon[0]];
       for(const item of candidates){parts=parts.flatMap(part=>subtractConvex(part,item.ring));if(!parts.length)break;}
       return parts.map(ring=>[ring]);
     }
     const snapped=polygon.map(snapRing).filter(r=>r.length>=3);if(!snapped.length)return [];
-    const masks=[...candidates].map(c=>[c.ring]);
+    const masks=candidates.map(c=>[c.ring]);
     try{return clipping.difference(snapped,...masks);}
     catch{
       // Coincident OSM edges can upset a multi-mask sweep. Sequential clipping
@@ -146,7 +176,18 @@ export function roadSurfaceIndex(roads, size = 64, {groundOnly=false, includePav
       for(const mask of masks){if(!result.length)break;result=clipping.difference(result,mask);}
       return result;
     }
+  }
+  return {
+    carriageway:polygon=>cut(polygon,false,false),
+    plaza:polygon=>cut(polygon,true,false),
+    grass:polygon=>cut(polygon,true,true)
   };
+}
+
+/** Standalone networks own their own masks, including custom cell sizes. */
+export function roadSurfaceIndex(roads, size = 64, {groundOnly=false, includePaving=false} = {}) {
+  const masks=roadSurfaceMasks(roads,size);
+  return includePaving?masks.grass:groundOnly?masks.plaza:masks.carriageway;
 }
 
 export function bounds(ring) {
