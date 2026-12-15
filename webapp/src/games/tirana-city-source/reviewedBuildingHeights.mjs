@@ -13,7 +13,23 @@ export const REVIEWED_BUILDING_HEIGHTS=Object.freeze({
  '1210631491':{previous:3.2,anchor:[-1086.29,1355.7],vertices:7,version:4,levels:7,
   method:'levels',label:'Rruga Medar Shtylla 40',evidence:'building:levels=7 on the same apartment footprint and address'},
  '1512253127':{previous:3.2,anchor:[2370.06,106.24],vertices:6,version:5,levels:8,
-  method:'levels',label:'Shkalla 7, 8 Rezidenca Kadiu',evidence:'building:levels=8 on the same named staircase pair, retained earlier outline'}
+  method:'levels',label:'Shkalla 7, 8 Rezidenca Kadiu',evidence:'building:levels=8 on the same named staircase pair, retained earlier outline'},
+ '1170406861':{previous:3.2,anchor:[-1231.99,213.36],vertices:6,levels:4,
+  method:'photo',label:'Kavajës shop row at the bus stop',evidence:'Four distinct tiers at the Tris Optics end',
+  photo:'https://panoramax.xyz/#pic=3c7c7eb6-9e61-4179-a16f-b9b69c5d67a5',use:'apartments',wall:0xe1d3c6,
+  cm:[-123199,21336,-124021,19313,-118055,16887,-117532,18175,-122746,20294,-122446,21031]},
+ '1170406860':{previous:3.2,anchor:[-1252.16,232.26],vertices:5,levels:4,
+  method:'photo',label:'EHW and red neighbouring sign on Muhamet Gjollesha',evidence:'Ground-floor shops and three tiers of windows and green balconies on pink plaster',
+  photo:'https://panoramax.xyz/#pic=5caa57e2-0c92-4990-8a5e-d657bce55230',use:'apartments',wall:0xdda3b6,
+  cm:[-125216,23226,-122086,22044,-122446,21031,-123199,21336,-125604,22201]},
+ '1170406859':{previous:3.2,anchor:[-1304.59,226.65],vertices:8,levels:6,
+  method:'photo',label:'One and Vodafone on the opposite corner',evidence:'Ground-floor shops with five distinct upper rows of windows and balconies',
+  photo:'https://panoramax.xyz/#pic=d5ac402b-fe59-4f7b-b3ab-fed083302fda',use:'apartments',wall:0xce92ac,
+  cm:[-130459,22665,-130281,22587,-130364,22399,-129697,22104,-129616,22284,-128948,21988,-128502,22996,-130016,23667]},
+ '1170406862':{previous:3.2,anchor:[-1264.43,144.7],vertices:4,levels:5,
+  method:'photo',label:'Diamond Dental',evidence:'Ground level, three blue advertising bands separated by dark horizontal frames, then one upper glazed tier beneath a flat roofline',
+  photo:'https://panoramax.xyz/#pic=a26ea632-ce22-40b9-8378-fd9a1f27989f',use:'retail',wall:0x445461,
+  cm:[-126443,14470,-126068,15485,-127414,15982,-127789,14968]}
 });
 
 export function reviewedBuildingHeight(b){
@@ -25,7 +41,12 @@ export function reviewedBuildingHeight(b){
  const height=b.tags?.height,levels=b.tags?.['building:levels'];
  if(row.previous===1?height!=='1'||levels!=='8':height!=null||levels!=null)return b;
  if(row.method==='name'&&b.name!==row.label)return b;
+ if(row.method==='photo'){
+  if(b.tags?.building!==row.use||b.heightSource!=='unknown'||b.levels!=null||b.holes?.length||
+     b.p.some(([x,z],i)=>Math.round(x*100)!==row.cm[i*2]||Math.round(z*100)!==row.cm[i*2+1]))return b;
+  b={...b,reviewedWall:row.wall};
+ }
  return {...b,originalHeight:b.h,h:row.levels*32/10,visualLevels:row.levels,
   heightBasis:row.evidence+' · '+row.levels+' × 3.2 m visual estimate',
-  visualHeightSource:'https://www.openstreetmap.org/way/'+b.id+'/history/'+row.version};
+  visualHeightSource:row.photo??'https://www.openstreetmap.org/way/'+b.id+'/history/'+row.version};
 }

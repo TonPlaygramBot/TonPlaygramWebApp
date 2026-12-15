@@ -13,6 +13,7 @@ import {CellWorkQueue} from './cellWorkQueue.mjs';
 import {sourceSurfaceClass,installFacadePhotomaterials} from './facadePhotomaterials';
 import {appendBuildingShell,shellGeometry,type ShellBatch} from './buildingShell';
 import {allRoof,resolveExterior,sourceBuildingColour,windowRows,taggedRoofColour} from './buildingAppearance';
+import {kavajaFrontage} from './kavajaFrontage.mjs';
 import {gorenjeBalconyParts} from './gorenjeBalconyParts.mjs';
 import {regionalWindowBayDimensions,regionalWindowHeight} from './wallWindows.mjs';
 import {cityFacadeCharacter} from './districtFacadeCharacter.mjs';
@@ -247,7 +248,8 @@ export class MappedBuildingCells {
    const finish=this.photoFacades ? facadeFinish(original,character,storeys[0]) || lowRiseFinish(original,storeys) : 0;
    const street=coping && storeys.length>1 && (finish&16) && streetLevelFit(original);
    for(const edge of edges){
-    for(const part of gorenjeBalconyParts(original,edge,storeys)){
+    const details=original.reviewedWall!=null?kavajaFrontage(original,edge,storeys):gorenjeBalconyParts(original,edge,storeys);
+    for(const part of details){
      const box=new T.BoxGeometry(part.w,part.h,part.d);
      const trim=box.toNonIndexed();box.dispose();
      trim.rotateY(edge.yaw).translate(edge.a[0]+edge.ux*part.u+edge.nx*part.z,base+part.y,edge.a[1]+edge.uz*part.u+edge.nz*part.z);
@@ -289,7 +291,7 @@ export class MappedBuildingCells {
   }
   if(balconyTrim.length){
    const geo=combine(balconyTrim);
-   const mesh=new T.Mesh(geo,this.balconyMaterial);mesh.receiveShadow=true;mesh.name='Petro Nini street balconies';group.add(mesh);
+   const mesh=new T.Mesh(geo,this.balconyMaterial);mesh.receiveShadow=true;mesh.name='Tirana street balconies and window bands';group.add(mesh);
   }
   return group;
  }

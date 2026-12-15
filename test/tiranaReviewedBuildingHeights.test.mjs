@@ -55,3 +55,43 @@ test('Tahir Sinani exception only applies to the documented conflicting height a
   assert.equal(reviewedBuildingHeight(other),other);
  }
 });
+
+test('Kavajës photo estimates apply only to the exact four mapped footprints and retain shop clearance', async () => {
+ const {NEIGHBOURHOOD}=await import('../webapp/src/games/tirana-neighbourhood/data.mjs');
+ const {facadeEdges}=await import('../webapp/src/games/tirana-city-source/sourceCore.mjs');
+ const {kavajaFrontage}=await import('../webapp/src/games/tirana-neighbourhood/kavajaFrontage.mjs');
+ const observations=[['1170406859',6,1],['1170406860',4,1],['1170406861',4,1],['1170406862',5,3]];
+ for (const [id,count,fronts] of observations){
+  const source=NEIGHBOURHOOD.buildings.find(row=>row.id===id);
+  assert.equal(source.h,3.2);
+  const b=reviewedBuildingHeight(source);
+  assert.equal(b.h,count*32/10,id);
+  assert.equal(b.visualLevels,count);
+  assert.equal(b.heightSource,'unknown');
+  assert.match(b.visualHeightSource,/^https:\/\/panoramax\.xyz\/#pic=/);
+  assert.equal(b.p,source.p);
+  assert.equal(b.tags,source.tags);
+  assert.equal(reviewedBuildingHeight(b),b);
+  const rows=Array.from({length:count},(_,i)=>({y:(i+.52)*3.2}));
+  const faces=facadeEdges(b.p);
+  const details=faces.map(edge=>kavajaFrontage(b,edge,rows));
+  assert.equal(details.filter(parts=>parts.length).length,fronts);
+  for (const [i,parts] of details.entries()){
+   assert.deepEqual(kavajaFrontage(source,faces[i],rows),[]);
+   for (const part of parts){
+    assert.ok(part.w>0&&part.h>0&&part.d>0);
+    assert.ok(part.u-part.w/2>=0&&part.u+part.w/2<=faces[i].length);
+    assert.ok(part.y-part.h/2>3.2);
+    assert.ok(part.y+part.h/2<=b.h+.05);
+    assert.ok(part.z+part.d/2<1);
+   }
+  }
+  const changed=source.p.map(([x,z],i)=>[x+(i===1 ? .01 : 0),z]);
+  for (const patch of [{p:changed},{holes:[[]]},{levels:8},{heightSource:'height'},
+   {tags:{...source.tags,building:'yes'}},{tags:{...source.tags,'building:levels':'4'}},
+   {tags:{...source.tags,height:'14.8'}}]){
+   const updated={...source,...patch};
+   assert.equal(reviewedBuildingHeight(updated),updated);
+  }
+ }
+});
