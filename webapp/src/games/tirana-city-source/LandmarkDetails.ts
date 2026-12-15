@@ -1,6 +1,7 @@
 import * as T from 'three';
 import type {ReferenceProfile} from './profiles.mjs';
 import type {FacadeEdge} from './sourceCore.mjs';
+import {plazaExterior,toptaniExterior} from './ToptaniFronts';
 
 type Add=(color:number,geometry:T.BufferGeometry)=>void;
 type Box=(color:number,x:number,y:number,z:number,w:number,h:number,d:number,yaw?:number)=>void;
@@ -32,30 +33,9 @@ export function landmarkDetails(profile:ReferenceProfile,edges:FacadeEdge[],heig
   }
   return true;
  }
- if(style==='downtown-one'){
-  const storey=height/37,long=Math.max(...edges.map(e=>e.length));
-  // The published design's relief is interpreted at facade scale; no survey
-  // or exact apartment-by-apartment bay pattern is claimed.
-  const widths=[1,2,3,3,4,3,4,3,2,3,2,1];
-  for(const e of edges){
-   if(e.length<2)continue;
-   wall(e,0x355565,e.length/2,height/2,e.length-.12,height-.2,.08,.05);
-   const columns=Math.max(1,Math.floor(e.length/3)),bay=e.length/columns;
-   for(let floor=0;floor<37;floor++){
-    const y=(floor+.5)*storey;wall(e,profile.trim,e.length/2,(floor+1)*storey,e.length,.16,.12,.13);
-    for(let j=0;j<columns;j++){
-     const u=(j+.5)*bay;wall(e,profile.trim,j*bay,y,.1,storey,.1,.15);
-     const band=Math.floor((floor-5)/2),width=widths[band]||0;
-     if(e.length>long*.8&&Math.abs(j-(columns-1)/2)<width/2){
-      wall(e,profile.trim,u,y,bay*.92,storey*.92,1.05,.55);
-      wall(e,0x3f6370,u,y,bay*.82,storey*.76,.08,1.12);
-     }
-    }
-   }
-  }
-  return true;
- }
- if(!['grand','mangalem','delijorgji','studenti','studenti-renovated','teg','qtu','ring','toptani','sky','sheraton','stadium','plaza','congress'].includes(style))return false;
+ if(style==='toptani'){toptaniExterior(edges,height,add,wall);return true;}
+ if(style==='plaza'){plazaExterior(edges,height,add,wall);return true;}
+ if(!['grand','mangalem','delijorgji','studenti','studenti-renovated','teg','qtu','ring','sky','sheraton','stadium','congress'].includes(style))return false;
  const glass=0x365867,white=profile.trim;
  for(const e of edges){
   wall(e,white,e.length/2,height-.14,e.length,.28,.36,.09);
@@ -89,20 +69,11 @@ export function landmarkDetails(profile:ReferenceProfile,edges:FacadeEdge[],heig
    }
    continue;
   }
-  if(['teg','toptani'].includes(style)){
-   const pitch=style==='toptani'?5:7;
-   for(let y=2;y<height-1;y+=style==='toptani'?6:4){
-    if(style==='toptani'){
-     for(let u=pitch/2;u<e.length;u+=pitch){
-      wall(e,glass,u,y+1.2,Math.min(3.8,e.length-.4),4.3,.14,.15);
-      wall(e,white,u,y-.95,4.4,.23,.8,.4);
-      for(let i=0;i<3;i++)wall(e,0xbac5c0,u-1.4+i*1.25,y+1.2,.5,4.3,.12,.29);
-     }
-    }else{
-     wall(e,0x55595b,e.length/2,y,e.length,.55,.12,.1);
-     if(y<3)wall(e,glass,e.length/2,y,e.length-.4,3.2,.1,.19);
-     for(let u=4;u<e.length;u+=8)wall(e,white,u,height/2,.16,height-.3,.15,.22);
-    }
+  if(style==='teg'){
+   for(let y=2;y<height-1;y+=4){
+    wall(e,0x55595b,e.length/2,y,e.length,.55,.12,.1);
+    if(y<3)wall(e,glass,e.length/2,y,e.length-.4,3.2,.1,.19);
+    for(let u=4;u<e.length;u+=8)wall(e,white,u,height/2,.16,height-.3,.15,.22);
    }
    continue;
   }
@@ -134,8 +105,8 @@ export function landmarkDetails(profile:ReferenceProfile,edges:FacadeEdge[],heig
    wall(e,white,e.length/2,height-.3,e.length,.6,1.9,.65);
    continue;
   }
-  const floor=style==='plaza'?3.4:3.2;
-  const pitch=style==='plaza'?2.8:style==='mangalem'?3.6:3.8;
+  const floor=3.2;
+  const pitch=style==='mangalem'?3.6:3.8;
   const count=Math.max(1,Math.floor(e.length/pitch));
   for(let y=1.8;y<height-.9;y+=floor){
    if(['grand','delijorgji','sheraton'].includes(style))wall(e,white,e.length/2,y-1.2,e.length,.35,.24,.22);
@@ -157,10 +128,6 @@ export function landmarkDetails(profile:ReferenceProfile,edges:FacadeEdge[],heig
      wall(e,white,u,y-1,w+1.1,.18,1.3,.63);
      wall(e,0x647270,u,y-.5,w+1,.075,.06,1.22);
      for(let k=0;k<5;k++)wall(e,0x647270,u-(w+.8)/2+k*(w+.8)/4,y-.72,.025,.44,.05,1.22);
-    }
-    if(style==='plaza'){
-     wall(e,white,u-w/2-.26,y,.34,3.4,.62,.4);
-     wall(e,white,u,y-1.15,w+.65,.7,.65,.4);
     }
    }
   }
