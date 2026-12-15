@@ -2,6 +2,7 @@
 export const HALF_WIDTH = 4.115;
 export const HALF_LENGTH = 11.885;
 export const SERVICE = 6.4;
+export const NET_HALF_WIDTH = 5.6;
 export const CENTRE_LINE_HALF = 0.025;
 export const GRAVITY = 14;
 // The live ball is enlarged for phone visibility. Calls use its physical footprint.

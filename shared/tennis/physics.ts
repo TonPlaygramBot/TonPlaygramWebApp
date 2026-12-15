@@ -1,6 +1,7 @@
 import {
   BALL_RADIUS,
   GRAVITY,
+  NET_HALF_WIDTH,
   groundTime,
   bounceVelocity,
   type Impact
@@ -73,7 +74,7 @@ export function advanceBall(
     if (net > 1e-9 && net <= travel) {
       const x = b.x + b.vx * net;
       const y = b.y + b.vy * net - (GRAVITY * net * net) / 2;
-      if (Math.abs(x) < 5.6 && y < 0.98 + BALL_RADIUS) {
+      if (Math.abs(x) < NET_HALF_WIDTH && y < 0.98 + BALL_RADIUS) {
         fly(b, net);
         elapsed += net;
         remaining -= net;

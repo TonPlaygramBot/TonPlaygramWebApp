@@ -3,6 +3,7 @@ import {
   GRAVITY,
   HALF_WIDTH,
   HALF_LENGTH,
+  NET_HALF_WIDTH,
   REVIEW_SECONDS,
   courtPlacement,
   groundTime,
@@ -137,6 +138,8 @@ export const neutralInput = (): Input => ({
   assist: true
 });
 const SWING_WINDOW = 0.85;
+const MIN_CONTACT_DEPTH = 0.7;
+const MAX_RETURN_DELAY = 1.8;
 const TOSS_SECONDS = 0.6;
 
 export function canQueueSwing(s: MatchState, seat: Seat) {
@@ -491,7 +494,11 @@ function trajectory(s: MatchState, seat: Seat, input: Input, isServe: boolean) {
   if (shot === 'lob') flight = Math.max(flight, 2.15 - power * 0.45);
   // Increase the arc, not horizontal speed, when a soft touch needs net clearance.
   const netFraction = -b.z / dz;
-  if (netFraction > 0 && netFraction < 1) {
+  if (
+    netFraction > 0 &&
+    netFraction < 1 &&
+    Math.abs(b.x + dx * netFraction) < NET_HALF_WIDTH
+  ) {
     const netY = 1.16 + (shot === 'topspin' ? 0.28 : 0.08);
     const baseY = b.y * (1 - netFraction) + BALL_RADIUS * netFraction;
     const clearFlight = Math.sqrt(
@@ -500,7 +507,10 @@ function trajectory(s: MatchState, seat: Seat, input: Input, isServe: boolean) {
         (2 * (netY - baseY)) / (GRAVITY * netFraction * (1 - netFraction))
       )
     );
-    flight = Math.max(flight, clearFlight);
+    // As a swipe's endpoint approaches the net, the required arc tends to
+    // infinity. Limit automatic lift to the three-second intercept horizon.
+    // A genuinely slower stroke keeps its natural flight time.
+    flight = Math.max(flight, Math.min(clearFlight, 3));
   }
   b.vx = dx / flight;
   b.vz = dz / flight;
@@ -537,9 +547,9 @@ function trajectory(s: MatchState, seat: Seat, input: Input, isServe: boolean) {
           : 'Rally';
   emit(s, isServe ? 'serve' : 'hit', seat, shot);
 }
-// Do not spend the return buffer while a high lob is still above racket
-// height. A volley that is already playable uses the regular window. This
-// changes only the expiry of a deliberate input, never its contact checks.
+// Preserve at least half the swing window after the ball enters the
+// receiver's playable half. A high lob needs the full window on descent.
+// This changes only the expiry of a deliberate input, never contact checks.
 export function returnDelay(s: MatchState, seat: Seat) {
   if (s.phase === 'toss') return Math.max(0, TOSS_SECONDS - (s.time - s.phaseAt));
   const b = s.ball;
@@ -548,11 +558,12 @@ export function returnDelay(s: MatchState, seat: Seat) {
   if (b.serve) return floor;
   const speed = b.vz * side(seat);
   if (speed <= 0) return 0;
-  const entry = Math.max(0, (0.7 - b.z * side(seat)) / speed);
-  if (entry >= floor || b.y + b.vy * entry - GRAVITY * entry * entry / 2 <= 2.7)
-    return 0;
+  const entry = Math.max(0, (MIN_CONTACT_DEPTH - b.z * side(seat)) / speed);
+  if (entry >= floor) return 0;
+  if (b.y + b.vy * entry - GRAVITY * entry * entry / 2 <= 2.7)
+    return clamp(entry - SWING_WINDOW / 2, 0, MAX_RETURN_DELAY);
   const descent = (b.vy + Math.sqrt(b.vy * b.vy + 2 * GRAVITY * (b.y - 2.7))) / GRAVITY;
-  return Math.min(1.8, floor, descent);
+  return Math.min(MAX_RETURN_DELAY, floor, descent);
 }
 
 export function setInput(s: MatchState, seat: Seat, input: Input) {
@@ -649,7 +660,7 @@ function movePlayers(s: MatchState, dt: number) {
       incoming &&
       p.queued >= s.time &&
       (s.ball.bounces > 0 || !s.ball.serve) &&
-      s.ball.z * sign > 0.7 &&
+      s.ball.z * sign > MIN_CONTACT_DEPTH &&
       s.ball.y > 0.22 &&
       (!ai || s.ball.y >= 0.7 || s.ball.vy < 0) &&
       s.ball.y < 2.7 &&
