@@ -15,6 +15,7 @@ export const warningWeight = risk => smooth(risk / (warningTime / arrestTime * .
 // Sample both participants from the same encounter. An input pulse carries
 // the recoil, while the slower transfer continues through the sustained
 // hold. With reduced motion, keep the held pose and skip secondary beats.
+/** @param {{id:number, hold:number, press:number, turn:number, finish:number}} [previous] */
 export function contestFrame(out, contact, role, calm, previous = undefined) {
   out.hold = out.press = out.turn = out.release = out.finish = 0;
   if (!contact || !role) return out;
