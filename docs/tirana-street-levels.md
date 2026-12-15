@@ -38,7 +38,15 @@ Run from the repository root. The first test checks source safety and the second
 compares close and distant geometry, window rows and all three world exports.
 
 ```sh
-node --test test/tiranaStreetLevels.test.mjs
+node --test --test-isolation=none test/tiranaStreetLevels.test.mjs test/tiranaAdditionalStreetLevels.test.mjs
 npm run test:navigation --prefix webapp -- reviewedBuildingHeights --minWorkers=1 --maxWorkers=1
 node webapp/scripts/audit-tirana-mapped-heights.mjs
 ```
+
+## City-wide cross-check, pass 109
+
+Together with the [northern](tirana-north-levels.md) and [southern](tirana-south-levels.md) observations, the 20 corrected shells gain 84 visible upper storeys over the former single-level placeholders. The neighbourhood detail pass skips dedicated façade profiles and active construction shells. This prevents a second apartment grid from covering the tall windows at Çollakët.
+
+The [mapped height audit](tirana-reviewed-building-heights.md) now agrees on all 34,090 building IDs, outlines and heights across the three game exports. Running it with the 12 December 2026 Geofabrik data matched 33,857 IDs, including 4,306 entries with positive numeric height or level data. No matching shell at or below 3.2 m contradicted a mapped height above 3.2 m or a floor count above one. This check cannot identify a missing upper storey on an untagged building.
+
+The audit still finds 28,657 records with the exact unknown-height placeholder label. Among 131 unmatched ways with vertical data, 112 overlapped existing footprints, 18 were building parts and [the remaining one](tirana-citywide-current-osm-crosscheck.md) lacked independent confirmation. The six [new construction outlines](tirana-construction-status.md) come from the separate works review and have no numeric vertical tags.

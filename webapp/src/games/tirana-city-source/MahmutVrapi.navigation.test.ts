@@ -31,3 +31,14 @@ for(const [game,world] of [['Tirana 27',streets],['Racing',racing]] as const){
     }finally{view.dispose();}
   });
 }
+
+it('keeps the regional apartment kit off the hall and unfinished buildings while retaining its neighbours', async()=>{
+  const {RegionalArchitecture}=await import('../tirana-regional-detail/RegionalArchitecture');
+  const hall=streets.buildings.find(b=>b.id===id)!;
+  const regular={...hall,id:'ordinary',tags:{building:'yes'}};
+  const unfinished={...regular,id:'work',siteUnderConstruction:true};
+  const layer=new RegionalArchitecture([hall,regular,unfinished]);
+  try{
+    expect(layer.group.userData.coverage).toEqual({'depo-ujit':1});
+  }finally{layer.dispose();}
+});
