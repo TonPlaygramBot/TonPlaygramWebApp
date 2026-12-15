@@ -134,3 +134,47 @@ test('each local rival can clear a stopped driver on every mapped circuit',async
   }
  }
 });
+
+test('a moving pass keeps braking until the chassis clears the leader and respects closing traffic',()=>{
+ const me=driver('ai-1',25,25),player=driver('you',33,12);
+ Object.assign(me,{aiLane:1.9,aiPassLane:1.9,aiPassUntil:6});
+ const choice=aiInput(me,course,5,'pro',[me,player],options);
+ assert.equal(choice.brake,true);
+ assert.equal(choice.boost,false);
+ assert.ok(choice.steer>0);
+ Object.assign(me,{aiLane:0,aiPassUntil:0});
+ const rear=driver('closing',17,40,-2);
+ const blocked=aiInput(me,course,5,'pro',[me,player,rear],options);
+ assert.ok(blocked.aiPassLane< -1.7);
+ assert.equal(blocked.brake,true);
+ assert.equal(blocked.boost,false);
+});
+
+test('all five local rivals can pass a moving kart on mapped 6.2 m streets',async()=>{
+ const {makeTrack}=await import('./simulation.mjs');
+ // Straight sections measured in metres from each start. The widest
+ // rivals (slots 3 and 5) used to brake indefinitely beside the leader.
+ for(const [id,at] of [['tirana-sulejman-delvina',994],['tirana-riza-abazi',458],
+   ['tirana-brryli',576],['tirana-kastriot-feska',502]]){
+  const track=makeTrack(id),start=sampleCircuitDistance(track,at),ahead=sampleCircuitDistance(track,at+13);
+  assert.equal(track.points[start.index].width,6.2);
+  for(let slot=1;slot<=5;slot++){
+   const me=createRacer(track,'ai-'+slot,'AI',slot,true,start);
+   const player=createRacer(track,'you','Driver',0,false,ahead);
+   me.speed=25;player.speed=12;
+   let distance=-13,closest=Infinity;
+   for(let tick=1;tick<=150&&distance<=3;tick++){
+    player.input={throttle:player.speed<12};
+    advance([me,player],tick,track);
+    const dx=me.x-player.x,dz=me.z-player.z;
+    distance=dx*Math.sin(start.yaw)+dz*Math.cos(start.yaw);
+    closest=Math.min(closest,Math.hypot(dx,dz));
+   }
+   const msg=id+' slot '+slot;
+   assert.ok(distance>3,msg+' stayed behind');
+   assert.ok(closest>(me.bodyWidth+player.bodyWidth)/2+.2,msg+' squeezed the driver');
+   assert.equal(me.impactId+player.impactId,0,msg);
+   assert.ok(me.recoveryAt<0&&player.recoveryAt<0,msg);
+  }
+ }
+});
