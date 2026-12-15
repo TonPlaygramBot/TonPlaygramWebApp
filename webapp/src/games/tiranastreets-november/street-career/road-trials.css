@@ -35,3 +35,9 @@
 }
 .tsc-trial-status span {overflow:hidden; text-overflow:ellipsis}
 .tsc-trials li small[data-behind=true],.tsc-trial-status span[data-behind=true] {color:#ffcb97}
+.tsc-trial-ghost {background:#0b2633; border-radius:10px; padding:7px 10px 0; color:#bde4ff}
+.tsc-trial-ghost>div {display:flex; align-items:center; justify-content:space-between; gap:6px}
+.tsc-trial-ghost time {white-space:nowrap}
+.tsc .tsc-trial-ghost button {min-height:44px; padding:5px 9px; font-weight:700; white-space:nowrap}
+.tsc .tsc-trial-ghost button[aria-pressed=true] {background:#93d5ff; color:#092638; border-color:transparent}
+.tsc .tsc-trial-ghost input[type=range] {width:100%; max-width:none; height:44px; margin:0; accent-color:#74caff; display:block}

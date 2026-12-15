@@ -1,6 +1,6 @@
 import type {Player,Point} from '../shared/engine.mjs';
 export type TrialId='pyramid'|'toptani';
-export type TrialCommand=TrialId|'cancel'|'track';
+export type TrialCommand=TrialId|'cancel'|'track'|'ghost';
 export type TrialGate=Point&{name:string;radius:number};
 export type TrialCourse={
   id:TrialId;name:string;metres:number;gold:number;silver:number;gates:readonly TrialGate[];
@@ -18,6 +18,10 @@ export class RoadTrials {
   active:TrialRun|null;
   result:TrialResult|null;
   readonly target:TrialGate|undefined;
+  readonly showGhost:boolean;
+  toggleGhost():void;
+  sessionLap(id:TrialId):import('./trialGhost.mjs').SessionLap|undefined;
+  ghostPose():import('./trialGhost.mjs').GhostPose|null;
   start(id:TrialId):boolean;
   cancel():boolean;
   task():{name:string;detail:string;point:TrialGate&{id:string};followStopId:string}|undefined;

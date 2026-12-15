@@ -139,6 +139,11 @@ export class StreetCareerRuntime {
   trialAction(command:TrialCommand) {
     const sim=this.simulation, trials=sim.roadTrials;
     if(!trials||sim.dispatch?.active||!this.canManageRoutes())return false;
+    if(command==='ghost'){
+      trials.toggleGhost();
+      this.emit();
+      return true;
+    }
     if(command==='cancel'){
       if(!trials.cancel())return false;
       if(this.followedStop?.activity==='trial')this.setDestination(null);

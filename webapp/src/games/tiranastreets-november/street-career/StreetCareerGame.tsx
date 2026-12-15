@@ -562,7 +562,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                     {journalPage==='jobs'&&trials&&!board?.active&&!mission&&!view.profile.active&&!view.economy.robbery&&
                       <RoadTrialBoard trials={trials} onSelect={choice=>{
                         if(!runtime.current?.trialAction(choice))return false;
-                        if(choice!=='cancel')setPanel(null);
+                        if(choice!=='cancel'&&choice!=='ghost')setPanel(null);
                         return true;
                       }}/>}
                     {journalPage==='jobs'&&board&&!trials?.active&&!mission&&!view.profile.active&&!view.economy.robbery&&
