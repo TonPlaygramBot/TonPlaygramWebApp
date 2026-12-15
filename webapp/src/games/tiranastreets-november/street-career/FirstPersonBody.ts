@@ -27,14 +27,16 @@ import {
 import { direction3 } from './spatialCore.mjs';
 import { carPoint, vehicleAnchors, steeringWheelContacts, steeringWheelAngle, STEERING_WHEEL_AXIS } from './vehicleCore.mjs';
 import {driverUp,driverDirection} from '../shared/driverView.mjs';
-import {solveHumanoidGrip,humanoidPalmPoint,poseHumanoidFist,calibrateHumanoidFist,turiFistWeight,mapTuriHandAnatomy,correctTuriWalkFingers} from './humanoidHands.mjs';
+import {blendTuriFreeHand,solveHumanoidGrip,humanoidPalmPoint,poseHumanoidFist,calibrateHumanoidFist,turiFistWeight,mapTuriHandAnatomy,correctTuriWalkFingers} from './humanoidHands.mjs';
 import {canonicalHumanoidBone, humanoidBones, headBoneIndices, solveHumanoidLimb, HumanoidLegPose} from './humanoidRig.mjs';
 import {groundMotion,groundCadence,stridePhase,turiGroundCadence,type GroundMotion} from './groundMotion.mjs';
+import {TuriMotionFade} from './turiMotionFade';
 import {TuriLookImpact,usesTuriLookImpact} from './turiLookImpact.mjs';
+import {TuriLowPose} from './turiLowPose';
 import {TuriWristPose} from './turiWristPose';
 import {TuriArmTransition} from './turiArmTransition';
 import {TuriVaultPresentation} from './turiVaultPresentation.mjs';
-import {sampleTuriPunch} from './turiMeleePresentation.mjs';
+import {easeTuriWristTarget,poseTuriMelee,sampleTuriPunch} from './turiMeleePresentation.mjs';
 import type {TuriJumpPresentation} from './turiJumpPresentation.mjs';
 const v = new T.Vector3(),
   q = new T.Quaternion();
@@ -136,7 +138,7 @@ export class FirstPersonBody {
   private actor?: Actor;
   private bones = new Map<string, T.Bone>();
   private rests = new Map<T.Bone, T.Quaternion>();
-  private readonly armClipPose = new Map<T.Bone,T.Quaternion>();
+  private readonly clipPose = new Map<T.Bone,T.Quaternion>();
   private readonly heldStride = new T.Vector3();
   private readonly careerHandGait:RoyaleAuthoredGait={kind:'walk',phase:0,mix:1,weight:0};
   private readonly contactPalm = new T.Vector3();
@@ -146,6 +148,7 @@ export class FirstPersonBody {
   private readonly carryPalm = new T.Vector3();
   private legPose?: HumanoidLegPose;
   private turiLookImpact?: TuriLookImpact;
+  private lowPose?: TuriLowPose;
   private turiWrists?: TuriWristPose;
   private turiArms?: TuriArmTransition;
   private turiVault?: TuriVaultPresentation;
@@ -169,6 +172,7 @@ export class FirstPersonBody {
   private moving = false;
   private groundPose?: GroundMotion;
   private activeMotion?: T.AnimationAction;
+  private readonly turiMotionFade = new TuriMotionFade();
   private motionActions: T.AnimationAction[] = [];
   private freeArmClips = new Set<T.AnimationAction>();
   private airBlend = 0;
@@ -226,20 +230,12 @@ export class FirstPersonBody {
     const useTuriRig=actor.model === 'local-player' && usesTuriLookImpact(actor.group);
     const rigBones=humanoidBones(actor.group);
     this.bones = useTuriRig ? mapTuriHandAnatomy(rigBones) : rigBones;
-    this.armClipPose.clear();
-    if(useTuriRig)for(const side of ['left','right']){
-      const shoulder=this.bones.get(side+'shoulder');
-      shoulder?.traverse(node=>{
-        if(node instanceof T.Bone)this.armClipPose.set(node,node.quaternion.clone());
-      });
-      for(let parent=shoulder?.parent;parent instanceof T.Bone;parent=parent.parent)
-        this.armClipPose.set(parent,parent.quaternion.clone());
-    }
-    // The additive neck and head turns also need the clip sample on pause.
-    if(useTuriRig)for(const part of ['neck','head']){
-      const bone=this.bones.get(part);
-      if(bone)this.armClipPose.set(bone,bone.quaternion.clone());
-    }
+    this.lowPose = useTuriRig ? new TuriLowPose(actor.group,this.bones) : undefined;
+    this.clipPose.clear();
+    // Three skips unchanged tracks when paused. Save the full unmodified
+    // sample, including both knees, ankles and toes, before applying IK.
+    if(useTuriRig) for(const bone of this.bones.values())
+      this.clipPose.set(bone,bone.quaternion.clone());
     this.rests.clear();
     actor.group.traverse((o) => {
       if (o instanceof T.Bone) {
@@ -459,18 +455,26 @@ export class FirstPersonBody {
     const moving = this.moving,
       motion = moving ? (this.running ? (p.weapon && p.weapon!=='punch' ? 'Run_Shoot' : 'Run') : 'Walk') : p.weapon && p.weapon!=='punch' ? (b.aim ? 'Idle_Gun_Pointing' : 'Idle_Gun') : 'Idle';
     const next = actor.clips?.[motion] || (moving ? (this.running ? actor.run || actor.walk : actor.walk || actor.run) : actor.idle);
-    if (next !== this.activeMotion) {
-      const previous = this.activeMotion;
-      const preserveStride = moving && /walk|run|sprint/i.test(previous?.getClip().name || '');
-      const phase = preserveStride && previous ? stridePhase(previous.time,previous.getClip().duration) : 0;
-      for (const action of this.motionActions)
-        if (action !== next) action?.fadeOut(.18);
-      if (next) {
-        next.reset();
-        next.time = phase * next.getClip().duration;
-        next.fadeIn(.18).play();
+    const previous = this.activeMotion;
+    // The shipped model uses the same base clips while carrying items.
+    // Only a genuinely different authored clip needs its own fade path.
+    if (this.turiLookImpact && next && (next===actor.idle || next===actor.walk || next===actor.run) &&
+        (!previous || previous===actor.idle || previous===actor.walk || previous===actor.run)) {
+      this.activeMotion=this.turiMotionFade.advance(this.motionActions,previous,next,dt);
+    } else {
+      this.turiMotionFade.finish(this.motionActions,previous);
+      if (next !== previous) {
+        const preserveStride = moving && /walk|run|sprint/i.test(previous?.getClip().name || '');
+        const phase = preserveStride && previous ? stridePhase(previous.time,previous.getClip().duration) : 0;
+        for (const action of this.motionActions)
+          if (action !== next) action?.fadeOut(.18);
+        if (next) {
+          next.reset();
+          next.time = phase * next.getClip().duration;
+          next.fadeIn(.18).play();
+        }
+        this.activeMotion = next;
       }
-      this.activeMotion = next;
     }
     this.motion = motion;
     // Scale the walk/run clip, not the mixer's clock: fading must take the same
@@ -493,13 +497,11 @@ export class FirstPersonBody {
       action.setEffectiveTimeScale(moving && locomotion ? (unarmed ? authoredCadence ?? groundCadence(speed,runningClip) :
         T.MathUtils.clamp(speed / (runningClip ? 5.4 : 1.45), .15, 2.3)) : 1);
     }
-    // Three skips writing unchanged mixer samples. On a paused frame the
-    // bind reset above would otherwise pull both wrists back into the rest
-    // pose. Keep the arm chain's last clip sample, before procedural poses.
+    // Avoid accumulating the previous frame’s procedural offsets on pause.
     if(dt===0)
-      for(const [bone,pose] of this.armClipPose)bone.quaternion.copy(pose);
+      for(const [bone,pose] of this.clipPose)bone.quaternion.copy(pose);
     actor.mixer?.update(dt);
-    for(const [bone,pose] of this.armClipPose)pose.copy(bone.quaternion);
+    for(const [bone,pose] of this.clipPose)pose.copy(bone.quaternion);
     if(this.turiArms && actor.walk?.enabled && actor.walk.isScheduled())
       correctTuriWalkFingers(this.bones,actor.walk.getEffectiveWeight());
     if(firstPerson && !car && !craft && !glide && !seated && !down && b.grounded && b.interaction==='free')
@@ -516,16 +518,20 @@ export class FirstPersonBody {
           .copy(this.rests.get(bone)!)
           .multiply(q.setFromEuler(new T.Euler(x, y, z)));
     };
-    const crouch = b.crouched,
-      // The motor already eases the eye height. Use that same transition for
-      // the pelvis, so the player's body does not pop a half metre in one frame.
-      crouchBlend = T.MathUtils.clamp((1.62-b.eye)/.68, 0, 1);
+    const crouch = b.crouched;
+    const onGround = !car && !seated && !down && !craft && !glide && !p.aircraftId &&
+      b.grounded && b.interaction === 'free' && p.health > 0;
+    const eyeBlend = T.MathUtils.clamp((1.62-b.eye)/.68,0,1);
+    const crouchBlend = this.lowPose?.lower(crouch,dt,eyeBlend,onGround && !firstPerson) ?? eyeBlend;
+    const plant = onGround && this.custodyDown <= .001 ? this.lowPose : undefined;
     const hips = this.bones.get('hips');
     if (hips) {
       const shift = car || seated ? -.52 : -.52*Math.max(crouchBlend,this.custodyDown*.83);
       root.position.y += shift;
     }
-    if (crouchBlend > .001 || this.custodyDown > .001 || car || seated) {
+    if (plant && crouchBlend > .001) {
+      plant.plant(crouchBlend,b.gait,royale ? 0 : travelSpeed,strideX,strideZ,b.y);
+    } else if (crouchBlend > .001 || this.custodyDown > .001 || car || seated) {
       const blend=car||seated?1:Math.max(crouchBlend,this.custodyDown*.83);
       set('leftupleg', (car ? -1.35 : -1.3)*blend);
       set('rightupleg', (car ? -1.35 : -1.3)*blend);
@@ -543,7 +549,7 @@ export class FirstPersonBody {
     // collision displacement, not speed requested by input, drives cadence.
     this.royaleGait=advanceRoyaleAuthoredGait(this.royaleGait,travelSpeed,crouch,travelSpeed>8.25,dt,
       royale&&!!this.turiLookImpact&&!car&&!craft&&!glide&&!seated&&!down&&b.grounded&&
-      b.interaction==='free'&&!b.action&&p.health>0);
+      b.interaction==='free'&&(!b.action || (unarmed && (b.action.kind==='kick' || b.action.kind==='punch')))&&p.health>0);
     if(this.royaleGait)for(const side of ['left','right'] as const){
       const rest=this.turiJumpFeet.get(side),bone=this.bones.get(side+'foot');
       if(!rest||!bone)continue;
@@ -551,6 +557,7 @@ export class FirstPersonBody {
       const target=this.royaleFootTarget.copy(rest).add(offset);
       target.x=rest.x>0?Math.max(.04,target.x):Math.min(-.04,target.x);
       target.y+=.52*crouchBlend;
+      if(plant && crouchBlend>0)target.z=T.MathUtils.lerp(target.z,.215+T.MathUtils.clamp(offset.z,-.105,.105),crouchBlend);
       offset.copy(bone.getWorldPosition(offset));
       this.royaleFootTarget.copy(root.localToWorld(target));
       offset.lerp(this.royaleFootTarget,this.royaleGait.weight*(crouch?.82:.66));
@@ -573,7 +580,7 @@ export class FirstPersonBody {
       blendLeg('rightleg', .24 + .21 * this.ascentBlend);
     }
     // The optional authored samples never postpone city startup or replace the
-    // texture/rig. Only third-person Turi uses them; existing poses are fallback.
+    // texture/rig. Career keeps the procedural fallback in first person.
     const useAuthoredJump=!!this.turiLookImpact&&(!firstPerson||royale)&&!glide&&!car&&!p.aircraftId&&!down&&!seated&&
       p.health>0&&b.interaction==='free'&&!b.crouched&&!b.action;
     if(useAuthoredJump&&!this.turiJumpLoading){
@@ -583,7 +590,7 @@ export class FirstPersonBody {
         if(!this.dead&&this.actor===actor)this.turiJump=new TuriJumpPresentation(actor.group,bones,feet);
       }).catch(()=>{/* The existing procedural jump remains available. */});
     }
-    this.turiJump?.update(useAuthoredJump,b.grounded,b.vy,dt);
+    this.turiJump?.update(useAuthoredJump,b.grounded,b.vy,dt,travelSpeed);
     const traversal=royale&&!!this.turiLookImpact&&!car&&!craft&&!down&&!seated&&p.health>0&&(!!glide||b.interaction==='free')&&!b.action;
     const landing=this.royaleLanding.sample({enabled:traversal,time,dt,grounded:b.grounded,gliding:!!glide,landUntil:b.landUntil});
     const athletic=this.royaleAthletic.sample({enabled:traversal,time,grounded:b.grounded,
@@ -617,7 +624,7 @@ export class FirstPersonBody {
     const forward = direction3(b.yaw, b.pitch),
       right = new T.Vector3(Math.cos(b.yaw), 0, -Math.sin(b.yaw)),
       eye = new T.Vector3(p.x, b.y + b.eye, p.z);
-    if (crouchBlend > .001 && !car) {
+    if (!plant && crouchBlend > .001 && !car) {
       for (const side of ['left', 'right'] as const) {
         set(side + 'upleg', 0);
         set(side + 'leg', 0);
@@ -633,7 +640,13 @@ export class FirstPersonBody {
         armPose(root, this.bones, side, point, true);
       }
     }
-    if (a?.kind === 'kick') {
+    const meleeWeight=this.turiLookImpact && unarmed && !car && !craft && !glide && !p.aircraftId &&
+      b.grounded && !b.crouched && b.interaction==='free' && p.health>0 &&
+      (a?.kind==='kick' || a?.kind==='punch') && typeof a.active==='number'
+      ? poseTuriMelee(root,this.bones,a.kind,phase,a.active/a.duration,a.kind==='kick' ? a.hand!==0 : !!a.hand,dt,
+          firstPerson ? undefined : this.turiLookImpact.posture)
+      : null;
+    if (a?.kind === 'kick' && meleeWeight===null) {
       set('rightupleg', 0);
       set('rightleg', 0);
       set('rightfoot', 0);
@@ -694,6 +707,9 @@ export class FirstPersonBody {
     } else if (b.guard) {
       left = local(-0.13, -0.08, 0.3);
       r = local(0.13, -0.08, 0.3);
+    } else if (a?.kind === 'kick' && meleeWeight!==null) {
+      left.lerp(local(a.hand===0 ? -.285 : -.19,-.14,.29),meleeWeight);
+      r.lerp(local(a.hand===0 ? .19 : .285,-.14,.29),meleeWeight);
     } else if (a?.kind === 'punch') {
       // Turi's existing visible hand motion eases in and settles back in both
       // camera views. The action's actual state and timing remain untouched.
@@ -707,6 +723,10 @@ export class FirstPersonBody {
       if(punch) {
         left.lerp(local(...punch.left),punch.weight);
         r.lerp(local(...punch.right),punch.weight);
+        if(meleeWeight!==null){
+          easeTuriWristTarget(this.bones,'left',left);
+          easeTuriWristTarget(this.bones,'right',r);
+        }
       }
     } else if(p.weapon==='punch') {
       left=local(-.18,-.18,.3);r=local(.18,-.18,.3);
@@ -935,15 +955,21 @@ export class FirstPersonBody {
       }
       if(!solved){
         armPose(root,this.bones,side,target);
-        if(fistAmount>0)poseHumanoidFist(root,this.bones,side,fistAmount);
+        const gesture = meleeWeight !== null || b.guard || p.weapon==='punch';
+        const relax = !a && !gesture && !pickup && !armed && plant && crouchBlend>0;
+        const posed = (gesture || relax) && this.turiLookImpact && !armed && !car && !glide &&
+          blendTuriFreeHand(this.bones,side,relax ? .18 : a?.kind==='kick' ? .79 : fistAmount,
+            relax ? crouchBlend : meleeWeight===null ? 1 : T.MathUtils.smoothstep(swing,0,.48));
+        if(!posed && fistAmount>0)poseHumanoidFist(root,this.bones,side,fistAmount);
       }
     }
     // Finger joints for gripping hands are posed in measured anatomical space.
     // Keep the relaxed reload hand open instead of leaving a clenched fist.
     if(reload&&!solveProp&&!car&&!glide)for(const [name,bone] of this.bones)
       if(/^lefthand(index|middle|ring|pinky|thumb)/.test(name))bone.quaternion.copy(this.rests.get(bone)!);
-    if(royale&&a?.kind==='vault'&&!car&&!craft&&!glide&&!p.aircraftId&&!down&&!seated&&p.health>0)
-      this.turiVault?.update(a,time,unarmed);
+    // During a vault the motor clears travelX/Z and retains the entry speed.
+    if((royale||!firstPerson)&&a?.kind==='vault'&&!car&&!craft&&!glide&&!p.aircraftId&&!down&&!seated&&p.health>0)
+      this.turiVault?.update(a,time,unarmed,p.speed);
     this.turiLookImpact?.update({
       enabled: !firstPerson && !car && !p.aircraftId && p.health > 0 && !down && !seated &&
         !b.aim && (!a || (unarmed && a.kind === 'punch')) && !b.guard &&
@@ -986,6 +1012,8 @@ export class FirstPersonBody {
         }
       }else this.turiArms.reset();
     }
+    this.lowPose?.relax(onGround && !firstPerson && !royale && unarmed && !a && !b.guard &&
+      !b.aim && !p.arrest && replayImpactAge===undefined, !!b.resting, b.y, dt, moving || !crouch);
     if (config) void this.loadWeapon(p.weapon, config.model,true);
     const current = display ?? this.models.get(p.weapon);
     if (this.mounted!==current) {

@@ -1,5 +1,5 @@
 import {Vector3, MathUtils} from 'three';
-import {solveHumanoidLimb} from './humanoidRig.mjs';
+import {approachRun,TuriTraversalPose} from './turiTraversalPose.mjs';
 import samples from './turiJumpSamples.mjs';
 
 const clamp = value => MathUtils.clamp(value,0,1);
@@ -8,7 +8,7 @@ const stable = samples.land.frames.at(-1);
 
 export function sampleJumpFoot(phase,progress,side,out) {
   const clip=samples[phase];
-  if(!clip)return false;
+  if(!clip||!Number.isFinite(progress))return false;
   const frame=clamp(progress)*(clip.frames.length-1),n=Math.floor(frame),mix=frame-n;
   const a=clip.frames[n],b=clip.frames[Math.min(n+1,clip.frames.length-1)];
   const off=side==='left'?0:3;
@@ -20,44 +20,94 @@ export function sampleJumpFoot(phase,progress,side,out) {
 /** Takes the existing grounded state as truth, never writes to the simulation. */
 export class JumpPresentationClock {
   constructor(){this.reset();}
-  reset(){this.seenGround=false;this.air=0;this.land=Infinity;}
-  update(grounded,vy,dt){
+  reset(){this.seenGround=false;this.air=0;this.land=Infinity;this.speed=0;this.run=0;this.launch=false;}
+  update(grounded,vy,dt,speed=0){
+    const elapsed=Number.isFinite(dt)?Math.max(0,dt):0;
+    if(!Number.isFinite(vy))vy=0;
     if(grounded){
       this.seenGround=true;
-      if(this.air>.065)this.land=0;
-      this.air=0;this.land+=dt;
-      if(this.land>=.25)return null;
-      return {kind:'land',time:this.land/.25,weight:.9*(1-smooth(this.land/.25))};
+      this.speed=Number.isFinite(speed)?speed:0;
+      this.land=this.air>.065?0:this.land+elapsed;
+      this.air=0;
+      const time=this.land/(.25-.08*this.run);
+      if(time>=1)return null;
+      return {kind:'land',time,weight:1-smooth(time),extend:1};
     }
     if(!this.seenGround)return null;
-    this.land=Infinity;this.air+=dt;
-    if(this.air<.12&&vy>0) return {kind:'takeoff',time:.46+.54*this.air/.12,weight:smooth(this.air/.075)*.9};
-    return {kind:'air',time:clamp(.28-vy*.07),weight:.9};
+    if(!this.air){
+      this.launch=vy>0;
+      this.run=this.launch?approachRun(this.speed):0;
+    }
+    this.land=Infinity;this.air+=elapsed;
+    const weight=smooth(this.air/(.14-.045*this.run));
+    const rise=this.air/(.15-.03*this.run);
+    if(this.launch&&rise<1&&vy>0)return {kind:'takeoff',time:.46+.54*rise,weight,extend:0};
+    // Reach for the ground before contact, using measured descent rather than
+    // assuming that the launch and landing surfaces have the same elevation.
+    return {kind:'air',time:clamp(.28-vy*.07),weight,extend:this.launch?MathUtils.smoothstep(-vy,1.4,5.5):1};
   }
 }
 
 export class TuriJumpPresentation {
   constructor(root,bones,restFeet){
-    this.root=root;this.bones=bones;this.clock=new JumpPresentationClock();
-    this.goals=new Map();this.blended=new Map();
-    this.pos=new Vector3();this.offset=new Vector3();this.target=new Vector3();
-    root.updateMatrixWorld(true);
-    for(const [side,foot] of restFeet){this.goals.set(side,foot.clone());this.blended.set(side,new Vector3());}
-  }
-  update(enabled,grounded,vy,dt){
-    if(!enabled){this.clock.reset();for(const value of this.blended.values())value.set(0,0,0);return;}
-    const motion=this.clock.update(grounded,vy,dt);
-    if(!motion){for(const value of this.blended.values())value.set(0,0,0);return;}
-    if(this.goals.size!==2)return;
-    for(const [side,rest] of this.goals){
-      const foot=this.bones.get(side+'foot');
-      this.root.worldToLocal(foot.getWorldPosition(this.pos));
-      if(!sampleJumpFoot(motion.kind,motion.time,side,this.offset))continue;
-      const offset=this.blended.get(side).lerp(this.offset,1-Math.exp(-dt*15));
-      this.target.copy(rest).add(offset);
-      if(grounded)this.target.y=Math.max(this.target.y,rest.y-.015);
-      this.pos.lerp(this.target,motion.weight);
-      solveHumanoidLimb(this.root,this.bones,side,this.root.localToWorld(this.pos),true);
+    this.clock=new JumpPresentationClock();
+    this.pose=new TuriTraversalPose(root,bones);
+    this.goals=new Map(restFeet);
+    this.offset=new Vector3();this.target=new Vector3();this.airStart=new Vector3();
+    this.lastStep=[];
+    for(const side of this.goals.keys())for(const part of ['upleg','leg','foot']){
+      const joint=bones.get(side+part);
+      if(joint)this.lastStep.push({joint,previous:joint.quaternion.clone()});
     }
+    this.lead=this.approach='right';
+  }
+  rememberStride(){
+    for(const {joint,previous} of this.lastStep)previous.copy(joint.quaternion);
+    this.approach=this.pose.leadingFoot();
+  }
+  update(enabled,grounded,vy,dt,speed=0){
+    if(!enabled){this.clock.reset();return;}
+    if(!grounded&&!this.clock.air)this.lead=this.approach;
+    const motion=this.clock.update(grounded,vy,dt,speed);
+    if(this.goals.size!==2||this.lastStep.length!==6)return;
+    if(!motion){
+      if(grounded)this.rememberStride();
+      return;
+    }
+    if(!grounded&&motion.weight<1){
+      // Leave the actual stride, including the trailing heel. The procedural
+      // fallback has already started to pull both legs towards its rest pose.
+      for(const {joint,previous} of this.lastStep)joint.quaternion.copy(previous);
+    }
+    const run=this.clock.run;
+    for(const [side,rest] of this.goals){
+      const lead=side===this.lead;
+      const donor=lead?'right':'left';
+      if(!sampleJumpFoot(motion.kind,motion.time,donor,this.offset))continue;
+      if(motion.kind==='takeoff'&&motion.time>.78){
+        sampleJumpFoot('air',0,donor,this.airStart);
+        this.offset.lerp(this.airStart,smooth((motion.time-.78)/.22));
+      }
+      const sign=side==='left'?1:-1;
+      const offset=this.offset;
+      if(this.lead==='left')offset.x*=-1;
+      const swing=1-motion.extend;
+      const landing=grounded?1-smooth(motion.time):1;
+      // The landing donor measures feet relative to a dropping pelvis. Its
+      // common vertical excursion is compression, not a second airborne hop.
+      // Keep the support foot planted while the trailing heel rolls down.
+      const compression=grounded?Math.max(0,offset.y):0;
+      const stride=lead ? .095+.085*run : -.07-.10*run;
+      const contactY=lead?0:run*.07*landing;
+      const tuck=offset.y*(.74+.45*run)+(lead ? .10*run : 0);
+      this.target.set(
+        rest.x+offset.x*.65*swing-sign*run*.025,
+        rest.y+MathUtils.lerp(contactY,tuck,swing),
+        rest.z+MathUtils.lerp(stride*landing-(lead?compression*.09:0),offset.z*(.78+.62*run),swing)
+      );
+      const pitch=lead ? .09*swing : MathUtils.lerp(.25*run*landing,.34+.25*run,swing);
+      this.pose.solve(side,true,this.target,motion.weight,pitch);
+    }
+    if(grounded)this.rememberStride();
   }
 }

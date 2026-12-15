@@ -1,12 +1,13 @@
 import { MathUtils, Quaternion, Vector3 } from 'three';
-import { solveHumanoidLimb } from './humanoidRig.mjs';
+import { approachRun, TuriTraversalPose } from './turiTraversalPose.mjs';
 import frames from './turiVaultSamples.mjs';
 
 const smooth = x=>x*x*(3-2*x);
-export function vaultPresentationWeight(action, time){
+export function vaultPresentationWeight(action,time,speed=0){
   if(action?.kind!=='vault'||!Number.isFinite(action.start)||!Number.isFinite(action.duration)||action.duration<=0||!Number.isFinite(time))return 0;
   const phase=(time-action.start)/action.duration;
-  return smooth(MathUtils.clamp(Math.min(phase/.15,(1-phase)/.2),0,1))*.95;
+  const run=approachRun(speed);
+  return smooth(MathUtils.clamp(Math.min(phase/(.29-.04*run),(1-phase)/(.27+.05*run)),0,1))*.95;
 }
 
 export function sampleVaultLimb(phase,side,leg,out){
@@ -23,15 +24,27 @@ export function sampleVaultLimb(phase,side,leg,out){
 export class TuriVaultPresentation{
   constructor(root,bones){
     this.root=root;this.bones=bones;
-    this.hipsPosition=new Vector3();this.from=new Vector3();this.target=new Vector3();
+    this.pose=new TuriTraversalPose(root,bones);
+    this.hipsPosition=new Vector3();this.target=new Vector3();
     this.parentRotation=new Quaternion();this.lean=new Quaternion();this.lateral=new Vector3(1,0,0);
   }
-  update(action,time,handsFree=true){
-    const weight=vaultPresentationWeight(action,time);
+  update(action,time,handsFree=true,speed=0){
+    const root=this.root;
+    if(action?.kind!=='vault')return false;
+    if(this.start!==action.start){
+      this.start=action.start;
+      this.speed=speed;
+      this.mirror=this.pose.leadingFoot()==='left';
+    }
+    const weight=vaultPresentationWeight(action,time,this.speed);
     const hips=this.bones.get('hips'),spine=this.bones.get('spine');
     if(weight===0||!hips||!spine?.parent)return false;
-    const phase=(time-action.start)/action.duration;
-    const root=this.root;
+    const run=approachRun(this.speed);
+    const progress=(time-action.start)/action.duration;
+    // The donor loops back to its climbing start. Stay inside its clearance
+    // and descent frames so the trailing leg never rewinds before touchdown.
+    // A running approach clears the lip earlier and releases into the stride.
+    const phase=.10+.72*progress+.085*run*Math.sin(Math.PI*progress);
     // Move the shoulders with the climb. The body remains centered on its
     // simulation root, and the first-person camera does not inherit this lean.
     // Keep the donor’s change of torso pitch, but cap its deepest tuck to
@@ -41,21 +54,24 @@ export class TuriVaultPresentation{
     if(handsFree)spine.quaternion.premultiply(this.lean.setFromAxisAngle(
       this.lateral.set(1,0,0).applyQuaternion(root.getWorldQuaternion(this.parentRotation))
         .applyQuaternion(spine.parent.getWorldQuaternion(this.parentRotation).invert()),
-      weight*MathUtils.clamp(pitch,0,.42)
+      weight*MathUtils.clamp(pitch,0,.30+.12*run)
     ));
     spine.updateWorldMatrix(false,true);
     root.worldToLocal(hips.getWorldPosition(this.hipsPosition));
     for(const leg of [false,true])for(const side of ['left','right']){
       if(!handsFree&&!leg)continue;
-      const endpoint=this.bones.get(side+(leg?'foot':'hand'));
-      if(!endpoint||!sampleVaultLimb(phase,side,leg,this.target))continue;
+      const source=this.mirror?(side==='left'?'right':'left'):side;
+      if(!sampleVaultLimb(phase,source,leg,this.target))continue;
+      if(this.mirror)this.target.x*=-1;
       // Root local +Z faces forward for both models. Use smaller wrist
       // offsets on Turi and keep the soles above the capsule’s ground plane.
-      this.target.multiplyScalar(leg?.86:.8).add(this.hipsPosition);
-      if(leg)this.target.y=Math.max(.11,this.target.y);
-      endpoint.getWorldPosition(this.from);
-      this.from.lerp(root.localToWorld(this.target),weight);
-      solveHumanoidLimb(root,this.bones,side,this.from,leg);
+      this.target.multiplyScalar(leg ? .86 : .8);
+      this.target.z*=.86+.26*run;
+      this.target.add(this.hipsPosition);
+      // The vault motor already supplies the rise. Only part of the donor's
+      // full metre climb is needed to fold the legs over a low obstacle.
+      if(leg)this.target.y=MathUtils.lerp(.15,Math.max(.15,this.target.y),.63+.09*run);
+      this.pose.solve(side,leg,this.target,weight,.36*Math.sin(Math.PI*progress));
     }
     return true;
   }

@@ -33,7 +33,7 @@ async function avatar(){
   };
   for(let i=0;i<30;i++)frame();
   const hand=(side:string)=>bones.get(side+'hand')!.getWorldPosition(new T.Vector3());
-  return {rig,body,player,frame,hand,now:()=>time};
+  return {actor,rig,body,player,frame,hand,now:()=>time};
 }
 
 test('Turi eases out of idle, freezes mid-transition and resumes the live clip after interruption',async()=>{
@@ -101,5 +101,24 @@ test('Royale pickup blends the left arm alone and can be cancelled without snapp
     body.wall=0;
     frame(1/60,true,pickup);
     expect(hand('left').distanceTo(reach)).toBeLessThan(.09);
+  }finally{rig.dispose();}
+});
+
+test('carried items preserve the current mixture on a fast Walk to Run interruption',async()=>{
+  const {actor,rig,body,player,frame}=await avatar();
+  try {
+    player.weapon=ROYALE_DEFAULT_LOADOUT[0];
+    for(let i=0;i<15;i++)frame();
+    player.speed=2;
+    body.travelZ=-2;
+    for(let i=0;i<6;i++)frame();
+    const idle=actor.idle!.getEffectiveWeight();
+    expect(idle).toBeGreaterThan(0);
+    expect(idle).toBeLessThan(.6);
+    player.speed=5;
+    body.travelZ=-5;
+    frame();
+    expect(actor.idle!.getEffectiveWeight()).toBeLessThan(idle);
+    expect([actor.idle!,actor.walk!,actor.run!].reduce((sum,clip)=>sum+clip.getEffectiveWeight(),0)).toBeCloseTo(1,6);
   }finally{rig.dispose();}
 });

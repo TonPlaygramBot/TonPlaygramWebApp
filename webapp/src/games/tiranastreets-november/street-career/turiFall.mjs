@@ -14,8 +14,19 @@ const angles=[
 
 export const fallSeconds=.42;
 
-export class TuriFall {
-  constructor(root,bones) {
+// A controlled sit and recline uses the same measured support points as
+// the fall, but rests the palms behind the hips and leaves one knee raised.
+const restAngles=[
+  ['hips',-.35,-1.57],['spine',.07,.015],['spine1',.045,.01],['spine2',.06,.015],
+  ['neck',.09,.045],['head',.06,.055],
+  ['leftupleg',-2.37,-.56],['leftleg',1.86,1.08],['leftfoot',.84,-.36],
+  ['rightupleg',-2.26,-.06],['rightleg',1.70,.12],['rightfoot',.89,.14],
+  ['leftshoulder',0,0],['leftarm',.52,.32],['leftforearm',-.28,-.15],['lefthand',-.38,-.12],
+  ['rightshoulder',0,0],['rightarm',.59,.31],['rightforearm',-.25,-.14],['righthand',-.42,-.12]
+];
+
+class GroundPose {
+  constructor(root,bones,keys) {
     this.root=root;
     this.hips=bones.get('hips');
     this.joints=[];
@@ -23,7 +34,7 @@ export class TuriFall {
     this.target=new Quaternion();
     const axis=new Vector3(1,0,0).applyQuaternion(root.getWorldQuaternion(new Quaternion()));
     const inverse=new Quaternion();
-    for(const [key,bend,rest] of angles){
+    for(const [key,bend,rest] of keys){
       const bone=bones.get(key);
       if(!bone?.parent)continue;
       const local=axis.clone().applyQuaternion(bone.parent.getWorldQuaternion(inverse).invert());
@@ -36,12 +47,8 @@ export class TuriFall {
       .map(([key,radius])=>[bones.get(key),radius,key.endsWith('foot')]).filter(([bone])=>bone);
   }
 
-  apply(age,groundY) {
-    if(!this.hips || !Number.isFinite(groundY))return;
-    const bend=MathUtils.smoothstep(age,0,.24);
-    const settle=MathUtils.smoothstep(age,.19,fallSeconds);
-    this.root.visible=true;
-    if(!bend)return;
+  project(bend,settle,groundY) {
+    if(!this.hips || !Number.isFinite(groundY) || !bend)return;
     for(const {bone,bent,settled} of this.joints) {
       this.target.slerpQuaternions(bent,settled,settle);
       bone.quaternion.slerp(this.target,bend);
@@ -55,5 +62,21 @@ export class TuriFall {
       lift=Math.max(lift,groundY+sole-bone.getWorldPosition(this.point).y);
     }
     this.root.position.y+=lift*MathUtils.smoothstep(bend,0,.35);
+  }
+}
+
+export class TuriFall extends GroundPose {
+  constructor(root,bones){ super(root,bones,angles); }
+  apply(age,groundY) {
+    if(!this.hips || !Number.isFinite(groundY))return;
+    this.root.visible=true;
+    this.project(MathUtils.smoothstep(age,0,.24),MathUtils.smoothstep(age,.19,fallSeconds),groundY);
+  }
+}
+
+export class TuriRest extends GroundPose {
+  constructor(root,bones){ super(root,bones,restAngles); }
+  apply(age,groundY) {
+    this.project(MathUtils.smoothstep(age,0,.56),MathUtils.smoothstep(age,.51,1.16),groundY);
   }
 }
