@@ -9,7 +9,7 @@ import React, {
   useState
 } from 'react';
 import * as THREE from 'three';
-import { royalCameraBlendFromDrag } from './shared/royalCameraControls.ts';
+import { royalAimView, royalCameraBlendFromDrag } from './shared/royalCameraControls.ts';
 import polygonClipping from 'polygon-clipping';
 import * as BufferGeometryUtils from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -13909,6 +13909,7 @@ const shotPowerRef = useRef(0);
   const pocketSwitchIntentRef = useRef(null);
   const lastPocketBallRef = useRef(null);
   const cameraBlendRef = useRef(ACTION_CAMERA_START_BLEND);
+  const activeHumanCueViewRef = useRef(null);
   const lowViewSlideRef = useRef(0);
   const initialCuePhi = THREE.MathUtils.clamp(
     CUE_VIEW_MIN_PHI + CUE_VIEW_PHI_LIFT * 0.5,
@@ -16342,10 +16343,14 @@ const shotPowerRef = useRef(0);
 
         const humanShotCamera = new SnookerRoyalShotCamera();
         const humanEyeCamera = camera.clone();
+        const SCALE = BALL_R / 0.0525;
+        const cueLen = 1.5 * SCALE * CUE_LENGTH_MULTIPLIER;
         const opponentBroadcastCamera = camera.clone();
         const resolveActiveHumanEyePose = () => {
           const pose = humanShotCamera.resolve({
-            eye: null,
+            // During a stroke the controller owns a frozen view, even on a scratch.
+            eye: shootingRef.current || cueAnimating ||
+              frameRef.current?.activePlayer !== localSeatRef.current ? null : activeHumanCueViewRef.current,
             localTurn: (shootingRef.current || cueAnimating
               ? characterShotShooter
               : frameRef.current?.activePlayer ?? 'A') === localSeatRef.current,
@@ -16400,6 +16405,12 @@ const shotPowerRef = useRef(0);
 
         const updateCamera = () => {
           const replayPlaybackActive = Boolean(replayPlaybackRef.current);
+          activeHumanCueViewRef.current =
+            cameraBlendRef.current < .94 && !shootingRef.current && !replayPlaybackActive &&
+            !topViewRef.current && !lookModeRef.current && !cueGalleryStateRef.current?.active &&
+            !inHandPlacementModeRef.current && frameRef.current?.activePlayer === localSeatRef.current
+              ? royalAimView(cueRef.current, aimDirRef.current, world, cueLen, BALL_R)
+              : null;
           let renderCamera = camera;
           let lookTarget = null;
           let broadcastArgs = {
@@ -19626,8 +19637,6 @@ const shotPowerRef = useRef(0);
       chalkAreaRef.current = chalkPrecisionArea;
 
       // Cue stick behind cueball
-      const SCALE = BALL_R / 0.0525;
-      const cueLen = 1.5 * SCALE * CUE_LENGTH_MULTIPLIER;
       const cueStick = new THREE.Group();
       const cueBody = new THREE.Group();
       cueStick.add(cueBody);
