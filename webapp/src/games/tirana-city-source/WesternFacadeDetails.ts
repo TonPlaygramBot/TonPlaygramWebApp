@@ -53,7 +53,7 @@ function marinajRoofSign(edges:FacadeEdge[],height:number,add:Add){
 /** Returns true when the authored model owns all facade layers for this shell.
  * Geometry is simple and batched by the existing reference facade renderer. */
 export function westernFacadeDetails(p:ReferenceProfile,edges:FacadeEdge[],height:number,add:Add,wall:Wall){
- if(p.style==='western-square-21')return square21(p,edges,height,wall);
+ if(p.style==='western-square-21')return square21(p,edges,height,add,wall);
  if(!['western-arrows','western-marinaj','western-kristal'].includes(p.style))return false;
  if(p.style==='western-marinaj')marinajRoofSign(edges,height,add);
  for(const e of edges){
@@ -127,26 +127,44 @@ export function westernFacadeDetails(p:ReferenceProfile,edges:FacadeEdge[],heigh
 }
 
 
-// A small material palette and batched facade geometry preserve the two
-// mapped courtyard outlines. No external photo surfaces or collisions.
-function square21(p:ReferenceProfile,edges:FacadeEdge[],height:number,wall:Wall){
+// The XPLAN 2025 reference shows vertical planting across the contrasting
+// cladding. Fit each strip into a joint between the existing window bays.
+function plantedJoint(e:FacadeEdge,u:number,floors:number,floor:number,trim:number,add:Add,wall:Wall){
+ const bottom=2*floor,top=floors*floor-.36;
+ wall(e,DARK_GLASS,u,(bottom+top)/2,1.22,top-bottom,.23,.16);
+ for(const side of [-1,1])wall(e,trim,u+side*.61,(bottom+top)/2,.07,top-bottom,.49,.33);
+ const crown=(g:T.BufferGeometry,color:number,shift:number,y:number,depth:number)=>{
+  add(color,g.rotateY(e.yaw).translate(e.a[0]+e.ux*(u+shift)+e.nx*depth,y,e.a[1]+e.uz*(u+shift)+e.nz*depth));
+ };
+ for(let r=2;r<floors;r++){
+  const y=r*floor,side=r%2?1:-1;
+  wall(e,trim,u,y+.14,1.15,.28,.56,.51);
+  crown(new T.IcosahedronGeometry(1,0).scale(.53,.94,.32),0x53644a,0,y+1.01,.54);
+  crown(new T.OctahedronGeometry(1).scale(.29,.78,.24),0x77915a,side*.24,y+1.64,.56);
+  crown(new T.OctahedronGeometry(1).scale(.27,.59,.18),0x40583c,-side*.21,y+.34,.79);
+ }
+}
+
+function square21(p:ReferenceProfile,edges:FacadeEdge[],height:number,add:Add,wall:Wall){
  const floors=Math.max(4,Math.round(height/p.floor)),floor=height/floors;
  for(const e of edges){
   if(e.length<6)continue;
   const bays=Math.max(1,Math.min(12,Math.floor(e.length/3.6))),pitch=e.length/bays;
-  const street=e.nz<-.7, base=floor*1.6;
+  // Both 64.5 m fronts face Kavajës. Shorter parallel returns face the courtyard.
+  const street=e.nz<-.9&&Math.abs(e.length-64.5)<.1, base=floor*1.6;
   wall(e,DARK_GLASS,e.length/2,base*.5,e.length-.15,base-.15,.07,.1);
   wall(e,p.trim,e.length/2,base,e.length,.24,.26,.17);
   wall(e,p.trim,e.length/2,height-.22,e.length,.24,.23,.12);
+  if(street){
+   wall(e,p.trim,e.length/2,floor,e.length-.15,.13,.23,.19);
+   for(let j=3;j<bays;j+=3)plantedJoint(e,j*pitch,floors,floor,p.trim,add,wall);
+  }
   for(let j=0;j<bays;j++){
-   const u=(j+.5)*pitch,leader=(j+Math.round(e.x))%5===0;
+   const u=(j+.5)*pitch;
    const wing=(Math.floor(j/3)+Math.round(Math.abs(e.z)))%3;
    const pigment=[0xd8d0c1,0xa38a73,0xb0b0a4][wing];
    wall(e,pigment,u,(height+base)/2,pitch-.04,height-base-.11,.052,.078);
-   wall(e,p.trim,u,base*.47,.07,base*.9,.04,.21);
-   if(leader&&street) {
-    for(let r=3;r<floors;r+=2)wall(e,0x53644a,u-pitch*.36,(r+.27)*floor,.36,.54,.22,.28);
-   }
+   wall(e,p.trim,u,base*.47,.07,base*.9,street?.24:.04,.21);
    for(let r=2;r<floors;r++){
     const y=(r+.51)*floor;
     wall(e,j%4?GLASS:DARK_GLASS,u,y,pitch*.66,floor*.62,.05,.17);
