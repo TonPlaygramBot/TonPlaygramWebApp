@@ -1,3 +1,4 @@
+import {grassSurface} from './grassSurface';
 import * as T from 'three';
 
 type Surface = {
@@ -60,6 +61,7 @@ export class EnvironmentMaterials {
   apply(material: T.MeshStandardMaterial, asset: string, legacy = false) {
     material.userData.environmentSurface = true;
     material.normalScale.set(.35, .35);
+    if(asset==='grass_path_2')grassSurface(material);
     if (!this.loadTextures || this.dead) return;
     const base = `/assets/tirana-streets/${legacy ? 'materials' : 'environment'}/`;
     for (const [suffix, key] of [['diff', 'map'], ['nor_gl', 'normalMap'], ['rough', 'roughnessMap']] as const) {

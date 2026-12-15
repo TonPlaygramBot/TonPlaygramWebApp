@@ -105,7 +105,6 @@ export function AppDownloadPanel({ app }) {
           </div>
         </div>
 
-        <AndroidLauncherDownload />
         <div className="flex flex-wrap gap-x-3 gap-y-1 text-sm text-slate-300">
           {totalBytes > 0 && <span>{formatBytes(totalBytes)} total</span>}
           {pack?.assetCount > 0 && <span>{pack.assetCount.toLocaleString()} files</span>}
@@ -174,6 +173,7 @@ export function AppDownloadPanel({ app }) {
           </div>
         )}
 
+        <AndroidLauncherDownload />
 
         <p className="text-sm leading-5 text-slate-400">Saved files reduce repeat loading. Game performance depends on your device. Online matches, accounts and live content still need internet.</p>
         <details className="border-t border-white/10 pt-3 text-sm text-slate-400">

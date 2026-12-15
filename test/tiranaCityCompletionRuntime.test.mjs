@@ -29,6 +29,8 @@ test('all photo-reviewed shells keep their own upper trim and never acquire a se
   '400651071','1010185352','1196135047','1196135182',
   '471736071','1243582165','725969177','725983913','726180756',
   '1188700754','725980211','443666780',
+  '1210708942',
+  '651919188',
   '462428113','462428112','1264125166','443666789']);
  const raw=api.NEIGHBOURHOOD.buildings.filter(b=>ids.has(b.id));
  const active=api.WORLD.buildings.filter(b=>ids.has(b.id));

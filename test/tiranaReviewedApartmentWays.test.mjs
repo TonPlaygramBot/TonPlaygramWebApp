@@ -17,6 +17,7 @@ import {RESIDENTIAL_FRONTAGE_PANELS} from '../webapp/src/games/tirana-environmen
 import {ORDINARY_BOUNDARY_PANELS} from '../webapp/src/games/tirana-environment/mappedOrdinaryBoundaryData.mjs';
 
 import {REVIEWED_ROOF_SITES as compact} from '../webapp/src/games/tirana-city-source/reviewedRoofSites.mjs';
+import {BOUNDARY_INFILL} from '../webapp/src/games/tirana-environment/mappedBoundaryInfill.mjs';
 import {BOUNDARY_EXTENSIONS} from '../webapp/src/games/tirana-environment/mappedBoundaryExtensions.mjs';
 import {wallWindowProjection} from '../webapp/src/games/tirana-neighbourhood/wallWindows.mjs';
 import {CANOPY_TREES} from '../webapp/src/games/tirana-street-life/canopyRegistry.mjs';
@@ -54,7 +55,8 @@ test('each world includes the three source contours once with strictly visual he
 
 test('compact roof sites retain their source rows and use a local scale without assigning storeys',()=>{
   assert.deepEqual(compact.map(b=>b.sourceRow),[
-    174864,91659,216173,115711,134561,33841,138055,143559,229006,192397,132270,204358
+    174864,91659,216173,115711,134561,33841,138055,143559,229006,192397,132270,204358,
+    97549,24462,186735,146222,171287,217407,116914,141578
   ]);
   const nearby=spatialIndex(november.buildings.filter(a=>
     ['yes','house','detached','residential','villa'].includes(a.tags?.building)&&
@@ -83,6 +85,21 @@ test('compact roof sites retain their source rows and use a local scale without 
   }
 });
 
+test('eastern sites retain the source position, ring and scale around Njësia 2',()=>{
+  for(const [row,x,z,area] of [
+    [97549,1124,124,102],[24462,1442,212,105],[186735,1733,167,159],[146222,1874,220,173],
+    [171287,1951,1148,172],[217407,2075,961,123],[116914,2233,1140,136],[141578,2438,1038,123]
+  ]){
+    const site=compact.find(b=>b.sourceRow===row);
+    assert.equal(site.sourceTile,'120233322');
+    const {p}=site;
+    assert.equal(Math.round(p.reduce((sum,v)=>sum+v[0],0)/p.length),x);
+    assert.equal(Math.round(p.reduce((sum,v)=>sum+v[1],0)/p.length),z);
+    assert.equal(Math.round(Math.abs(edges(p).reduce((s,[[a,b],[c,d]])=>s+a*d-b*c,0))/2),area);
+    assert.equal(new Set(p.map(q=>q.join(','))).size,p.length);
+  }
+});
+
 test('reviewed footprints clear existing buildings, streets, paths, water, parks and all urban circuits',()=>{
   const near=(items,geometry)=>spatialIndex(items,r=>bounds(geometry(r)));
   const buildings=near(november.buildings,b=>b.p);
@@ -105,7 +122,7 @@ test('reviewed footprints clear existing buildings, streets, paths, water, parks
 
 test('new contours stay clear of yard entrances, railings and boundary panels',()=>{
   const mapped=[...CLIPPED_WALL_PANELS,...ORDINARY_BOUNDARY_PANELS,...RESIDENTIAL_AREA_BOUNDARY_PANELS,
-    ...RESIDENTIAL_FRONTAGE_PANELS,...RESIDENTIAL_RETURN_PANELS,...BOUNDARY_EXTENSIONS];
+    ...RESIDENTIAL_FRONTAGE_PANELS,...RESIDENTIAL_RETURN_PANELS,...BOUNDARY_EXTENSIONS,...BOUNDARY_INFILL];
   const rows=[...RESIDENTIAL_YARD_ROWS,...YARD_INFILL_ROWS,...mapped.map(row=>row.slice(2))];
   for(const {p,id} of reviewed){
     const [x,z,u,v]=bounds(p);

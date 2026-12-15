@@ -172,3 +172,46 @@ ground elevation.
 | Muhamed Deliu | 3360, 2.8, −2191 | 3386, 9, −2232 | 43° |
 | Sadik Hoxha | 2502, 45, 711 | 2532, 5, 734 | 50° |
 | Gjollesha, second angle | −1362, 6, 1 | −1332, 8, −17 | 48° |
+
+## Petro Nini Luarasi near Administrative Unit 2
+
+The [apartment building on way 651919188 v6](https://www.openstreetmap.org/way/651919188/history/6)
+stands between Vath Koreshi and the unnamed eastern access road
+[467502294](https://www.openstreetmap.org/way/467502294). Its eleven corners
+match the 12 December 2026 Geofabrik extract to the centimetre. The
+[corner shops on way 728217060 v5](https://www.openstreetmap.org/way/728217060/history/5)
+occupy their own low footprint. The two outlines share a 7.31 m wall.
+
+[Approach](https://panoramax.xyz/#pic=3ff489fe-443e-49b6-8116-dfafb6aff421),
+[front](https://panoramax.xyz/#pic=30de61ee-ee34-430f-9e1a-5de2ac38d037)
+and [turn](https://panoramax.xyz/#pic=7a152c12-5a12-43ee-8046-8e23ff994d8d)
+views show a light glazed enclosure, two shades and a dark glazed upper bay
+above ground level. The roof line leaves the frame, so five storeys is the
+visible minimum. The 16 m visual model uses the common 3.2 m estimate per
+tier. Its north face has a stack of enclosed bays, blind masonry to the
+sides and narrow pale bands. The model leaves the shopfronts, municipal
+office and road geometry intact.
+
+At the Zonja Çurre turn, the eight vertices of
+[way 1210708942 v2](https://www.openstreetmap.org/way/1210708942/history/2)
+also match the December extract. Both the [approach](https://panoramax.xyz/#pic=52ec0b9f-04d4-4253-a032-4de57f5c344d)
+and [closer view](https://panoramax.xyz/#pic=15fcfbcb-b901-4790-b904-3d850c36f57f)
+from 27 February 2026 show the same end wall to the right of the pale
+shop block. Its ground windows and five upper rows around the corner
+correspond to the barred, shaded, glazed, open and shaded bays on the end
+wall. The visual estimate is 19.2 m. Only that end wall receives the
+offset balcony treatment. The pale building to its left retains its
+earlier height.
+
+Isolated 900 × 540 WebGL checks use the same daylight and camera before and
+after each correction. Heights below are relative to the building base.
+
+| View | Camera | Target | Vertical field of view |
+| --- | --- | --- | ---: |
+| Off Vath Koreshi | 881.8, 2.7, 223.3 | 872, 7.9, 240 | 50° |
+| Zonja Çurre | 1100, 2.7, 157.5 | 1055, 9.4, 140 | 31° |
+
+Photographs by IrdiIs on Panoramax, 27 February and 4 March 2026,
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+The game contains no copies of these photos. Map data © OpenStreetMap
+contributors, ODbL.

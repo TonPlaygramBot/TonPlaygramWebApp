@@ -65,6 +65,20 @@ export class ParkGroundCover {
           this.source=g.scene;
           this.meshes=models.map((m,i)=>{
             const model=m as T.Mesh;
+            // Thin leaves transmit light through their backs. A sky-facing
+            // component keeps the double-sided cards from reading as black.
+            if(model.material instanceof T.MeshStandardMaterial){
+              model.material.customProgramCacheKey=()=> 'tirana-park-blades-v1';
+              model.material.onBeforeCompile=shader=>{
+                shader.fragmentShader=shader.fragmentShader
+                  .replace('#include <color_fragment>',`
+                    diffuseColor.rgb = .58*diffuseColor.rgb + vec3(.060,.109,.029);
+                    #include <color_fragment>`)
+                  .replace('#include <normal_fragment_begin>',`
+                    #include <normal_fragment_begin>
+                    normal = normalize(mix(normal,viewMatrix[1].xyz,.72));`);
+              };
+            }
             const mesh=new T.InstancedMesh(model.geometry,model.material,LIMITS[i]);
             mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
             mesh.count=0;mesh.receiveShadow=true;this.group.add(mesh);
@@ -90,12 +104,16 @@ export class ParkGroundCover {
         const patch=nearby.find(p=>x>=p.minX+margin&&x<=p.maxX-margin&&z>=p.minZ+margin&&z<=p.maxZ-margin&&
           insideRing([x,z],p.rings[0])&&!p.rings.slice(1).some(h=>insideRing([x,z],h))&&!p.rings.some(h=>closeToEdge(x,z,h,margin)));
         if(!patch||this.blocked(x,z,margin))continue;
+        // Irregular stands and short mown gaps stay fixed as the camera moves.
+        const cover=.5+.27*Math.sin(.97*x+.81*z)+.23*Math.cos(1.37*z-.64*x);
+        if(n!==3&&random(ix,iz,782)>.41+.75*cover)continue;
         const variation=random(ix,iz,355), fade=Math.min(1,(radius-distance)/5);
-        const horizontal=(n===3?1.9+variation:4.4+variation*1.2)*fade;
+        const growth=(.35+.65*cover)*(.65+.55*variation);
+        const horizontal=(n===3?1.9+variation:3.7+growth*1.6)*fade;
         d.position.set(x,patch.y-.003,z);d.rotation.y=random(ix,iz,487)*Math.PI*2;
-        d.scale.set(horizontal,(n===3?2.6+variation:1.35+variation*1.4)*fade,horizontal);d.updateMatrix();
-        const brightness=.74+variation*.24;
-        tint.setRGB(brightness,brightness,brightness);
+        d.scale.set(horizontal,(n===3?2.6+variation:2.1*growth)*fade,horizontal);d.updateMatrix();
+        const brightness=.78+variation*.38;
+        tint.setRGB((1.5-.66*cover)*brightness,brightness,.9*brightness);
         this.meshes[n].setMatrixAt(counts[n],d.matrix);
         this.meshes[n].setColorAt(counts[n]++,tint);
       }

@@ -18,13 +18,13 @@ spec.loader.exec_module(boundaries)
 geo = boundaries.W
 
 
-def extract(source):
+def extract(source, frontage=False, reach=120):
     if hashlib.sha256(source.read_bytes()).hexdigest() != DECEMBER:
         raise ValueError('Unexpected Geofabrik Albania snapshot')
     archive = boundaries.read_pin(boundaries.ROOT / 'assets-source/tirana-urban')
     # Only mapped fences or walls qualify. The wider context includes the far
     # sides of longer blocks. All previous exclusions and openings still apply.
-    batch = boundaries.prepare(archive, boundaries.PIN, residential_returns=True, return_context=120)
+    batch = boundaries.prepare(archive, boundaries.PIN, residential_frontage=frontage, residential_returns=not frontage, return_context=reach)
     candidates = {r[0] for r in batch['rows']}
     ways = {w['id']: w for w in archive['elements'] if w['type'] == 'way' and w['id'] in candidates}
     refs = {n for way in ways.values() for n in way['nodes']}
@@ -71,7 +71,10 @@ def extract(source):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--outer', action='store_true', help='Include the far sides of larger blocks')
+    mode.add_argument('--frontage', action='store_true', help='Check spans next to housing and along street frontages')
     parser.add_argument('source', type=Path)
     parser.add_argument('target', type=Path)
     args = parser.parse_args()
-    args.target.write_text(json.dumps(extract(args.source), separators=(',', ':')))
+    args.target.write_text(json.dumps(extract(args.source, args.frontage, 300 if args.outer else 120), separators=(',', ':')))

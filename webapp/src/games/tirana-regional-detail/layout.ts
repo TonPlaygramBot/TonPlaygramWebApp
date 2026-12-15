@@ -42,6 +42,9 @@ export function buildingDetails(b: any, overlapsShop?: ShopOpening): Detail[] {
     for(let floor=0;floor<floors;floor++)for(let col=0;col<bays;col++){
       const u=(col+.5)*e.length/bays,y=step*floor+Math.min(1.65,step*.52);
       if(y+.95>b.h)continue;
+      // Bespoke two-storey glazing also owns its upper sill, balcony
+      // and AC space. Ordinary ground-floor tenants keep the upper grid.
+      if(floor>0&&overlapsShop?.upper?.(b.id,e.a[0]+e.ux*u,e.a[1]+e.uz*u,e.nx,e.nz,2.1))continue;
       // Include the projecting 1.80 m sill. The same column upstairs
       // still owns its full window, balcony and air conditioner.
       if(!dressed&&(floor>0||!reserved(u,1.8)))place('window',u,y);

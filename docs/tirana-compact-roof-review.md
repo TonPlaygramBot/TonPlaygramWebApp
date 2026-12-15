@@ -23,6 +23,25 @@ After screening 33,879 compact outlines for conflicts, the review compared 22 sh
 | 132270 | Rruga Ali Mema | 114 | 18/97982/145530 | 9.6 |
 | 204358 | Rruga Sali Nivica | 134 | 18/97969/145518 | 6.4 |
 
+## Eastern review from Njësia 2
+
+The reference point is [Njësia Administrative Nr. 2](https://tirana.al/njesia-administrative/njesia-nr-2/info), Rruga Petro Nini Luarasi, former Shtëpia e Rinisë. The [mapped node](https://www.openstreetmap.org/node/10950616148) lies inside [way 1227869701](https://www.openstreetmap.org/way/1227869701). The existing municipal model stays in place. Distances below are straight-line distances from its mapped point (955.63, 183.59) to each outline’s mean vertex position. The search extends east and southeast beyond the immediate neighbourhood.
+
+The second pass, also on 2026-12-15, uses the same source tile and checks the map with the first twelve contours already in place. Eight more small sites have corresponding roof forms in Esri World Imagery. Image dates remain unknown. Four of the new sites use the lowest neighbourhood estimate of 3.2 m. These are unverified visual proxies. Their actual heights and storey counts remain open.
+
+| Source row | Nearby street | Outline m² | Esri zoom / row / column | Visual height m | Distance m |
+|---:|---|---:|---|---:|---:|
+| 97549 | Rruga Petro Nini Luarasi | 102 | 19/195937/291026 | 6.4 | 178 |
+| 24462 | Rruga Sali Nivica | 105 | 19/195939/291032 | 3.2 | 487 |
+| 186735 | Rruga Sali Nivica | 159 | 19/195938/291037 | 6.4 | 778 |
+| 146222 | Rruga Idriz Dollaku | 173 | 19/195939/291039 | 9.6 | 919 |
+| 171287 | Rruga Fuat Toptani | 172 | 19/195955/291041 | 3.2 | 1386 |
+| 217407 | Rruga Haki Gjici | 123 | 19/195952/291043 | 3.2 | 1363 |
+| 116914 | Rruga Irfan Tërshana | 136 | 19/195955/291046 | 3.2 | 1596 |
+| 141578 | Rruga Fuat Toptani | 123 | 19/195953/291049 | 6.4 | 1710 |
+
+A separate local check against [Geofabrik Albania](https://download.geofabrik.de/europe/albania.html) from 2026-12-12 found conflicts at candidate 232823 with apartment way 1576299930 and service way 1576299932, and at 22079 with apartment way 1590845134 and its paths. Those sites remain excluded. The closest candidate at 56 m (47830) also remains excluded because its roof is difficult to separate from its neighbours. The accepted contours preserve mapped road, path, tree, yard, gate and boundary clearances.
+
 ## Scale and safeguards
 
 Heights are visual estimates based on the median of the five closest nearby low-rise buildings with explicit storey counts in the source map (© [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL 1.0). The comparison uses unnamed whole buildings up to 12.81 m tagged `house`, `detached`, `villa`, `residential` or `yes`, within 110 m by polygon separation. The game uses 3.2 m per reference level. The generic `building=yes` classification enables default window bays and only indicates that the contour is a building. No level, use, roof type or construction date is assigned to the new sites.

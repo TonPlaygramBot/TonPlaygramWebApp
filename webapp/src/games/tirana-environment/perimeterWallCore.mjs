@@ -47,9 +47,9 @@ export function wallWorldMask(world){
   cached.set(world,clear);return clear;
 }
 // Recover the safe portions of mapped rows that touch a clearance boundary.
-function splitClearRow(a,b,clear){
+export function splitClearRow(a,b,clear){
   if(clear(a,b))return [[a,b]];
-  if(clear.fullyBlocked(a,b))return [];
+  if(clear.fullyBlocked?.(a,b))return [];
   const dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);
   const bins=Math.ceil(len/.4);
   const at=t=>[a[0]+dx*t,a[1]+dz*t];

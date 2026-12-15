@@ -50,14 +50,14 @@ export default function WelcomeAirdropPreview({ compact = false }) {
   const complete = data && REWARDS.filter(key => data[key] === 'claimed').length;
   return (
     <section id={compact ? undefined : 'airdrop'} tabIndex={compact ? undefined : -1}
-      className="launch-card launch-airdrop" aria-label="Welcome Bonus" aria-busy={!!(loading || pending)}>
-      <header>
-        <span className="launch-icon"><Gift size={21} aria-hidden /></span>
-        <h2>Welcome airdrop</h2>
-        <span className={'launch-tag' + (open ? ' is-open' : '')}>
-          {loading ? 'Checking…' : labels[data?.status] || 'Unavailable'}
-        </span>
-      </header>
+      className="hub-section app-theme-panel launch-airdrop" aria-label="Welcome Bonus" aria-busy={!!(loading || pending)}>
+      <div className="hub-section-title">
+        <Gift size={20} aria-hidden="true" />
+        <div>
+          <h2>Welcome Bonus</h2>
+          <p><strong>{loading ? 'Checking…' : labels[data?.status] || 'Unavailable'}</strong></p>
+        </div>
+      </div>
       {error && (
         <div role="alert">
           <p>{problems[error] || (uncertain ? 'We could not confirm this claim. Check your balance and refresh before trying again.' : 'Could not check the airdrop. Check your connection and try again.')}</p>
@@ -106,7 +106,16 @@ export default function WelcomeAirdropPreview({ compact = false }) {
           )}
         </>
       )}
-      {compact && <Link to="/earn#airdrop" className="launch-action">{verified && complete < 2 ? 'Check my rewards' : 'View airdrop'} <ArrowRight size={16} aria-hidden /></Link>}
+      {compact ? (
+        <nav className="hub-jump-links" aria-label="Welcome Bonus details">
+          <Link to="/earn#airdrop">{verified && complete < 2 ? 'Check my rewards' : 'See campaign details'}</Link>
+        </nav>
+      ) : (
+        <nav className="hub-jump-links" aria-label="Explore Earn">
+          <Link to="#mining">Mining</Link>
+          <Link to="#tasks">Tasks</Link>
+        </nav>
+      )}
     </section>
   );
 }

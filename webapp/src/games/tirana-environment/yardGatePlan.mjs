@@ -1,3 +1,7 @@
+// Four distinct metal profiles let the distant instanced box keep its
+// cutouts without a second material, texture, vertex attribute or draw.
+export const DISTANT_IRON=Object.freeze({bars:.068,lattice:.070,pickets:.059,cross:.062});
+
 // A planted corner and a pedestrian door cannot share one side of a plot.
 // Keep the garden's original four seeded draws and pass the final state on
 // to its foliage generator so existing gardens stay in exactly the same place.

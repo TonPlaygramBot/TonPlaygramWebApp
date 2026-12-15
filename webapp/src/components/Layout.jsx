@@ -403,7 +403,6 @@ export default function Layout({ children }) {
   const isLobby = location.pathname.includes('/lobby');
 
   const showFooter = !location.pathname.startsWith('/games/');
-  const compactHeader = ['/', '/presale', '/earn', '/wallet', '/airdrop', '/referral', '/profile'].includes(location.pathname);
   const showHeader =
     (!location.pathname.startsWith('/games/') || isLobby);
 
@@ -440,17 +439,17 @@ export default function Layout({ children }) {
       className="flex flex-col text-text relative overflow-hidden"
       style={{ minHeight: "var(--tg-viewport-stable-height, var(--app-viewport-stable-height, var(--app-viewport-height, 100dvh)))" }}
     >
-      {showHeader && location.pathname !== '/' && (
+      {showHeader && (
         <header className="w-full bg-surface border-b-2 border-accent flex justify-center py-0.5">
           <img
             src="/assets/icons/file_00000000efd081f78539cff614489f91.png"
             alt="TonPlaygram logo"
-            className={compactHeader ? 'h-[88px] w-auto' : 'h-[190px]'}
+            className="h-[190px]"
           />
         </header>
       )}
       <main
-        className={`flex-grow ${compactHeader ? 'account-pages' : ''} ${
+        className={`flex-grow ${
           showNavbar
             ? isLobby
               ? 'w-full p-4 pb-28'

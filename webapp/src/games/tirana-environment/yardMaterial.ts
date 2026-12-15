@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {DISTANT_IRON} from './yardGatePlan.mjs';
 
 const side = 128;
 let grains: Uint8Array | undefined;
@@ -71,7 +72,15 @@ const face = /* glsl */ `
   float lockSize = min(distance(yardSize,vec3(.079,.156,.095)),
                        distance(yardSize,vec3(.099,.190,.049)));
   float lockFace = (1.-step(.001,lockSize))*step(.9,abs(normal.z));
-  vYardFinish = vec4(yardLevel,mineral,glass,pillar-lockFace);
+  // Only the broad faces of a distant gate or railing have openings.
+  // Retain solid end faces to close the three-dimensional frames.
+  float profile = 0.;
+  // Near trim uses some of these gauges too, but is always narrow.
+  if(abs(normal.z)>.9 && min(yardSize.x,yardSize.y)>.16){
+    vec4 depths = vec4(${DISTANT_IRON.bars},${DISTANT_IRON.lattice},${DISTANT_IRON.pickets},${DISTANT_IRON.cross});
+    profile = dot(1.-step(vec4(.0001),abs(depths-yardSize.z)),vec4(1.,2.,3.,4.));
+  }
+  vYardFinish = vec4(yardLevel,mineral-profile,glass,pillar-lockFace);
 `;
 
 const surface = /* glsl */ `
@@ -80,10 +89,33 @@ const surface = /* glsl */ `
   vec4 aggregate = texture2D(map,mat2(1.54,.74,-.74,1.54)*yardMetres);
   float patchTone = texture2D(map,mat2(.154,.073,-.126,.301)*yardMetres).g;
   float runs = texture2D(map,mat2(1.85,.18,0.,.14)*yardMetres).g;
-  float stone = vYardFinish.y;
+  float stone = max(0.,vYardFinish.y);
   vec2 edge = (vec2(.5)-abs(vMapUv-.5))*vYardFace.zw;
   float boundary = min(edge.x,edge.y);
   float pixel = max(fwidth(yardMetres).x,fwidth(yardMetres).y);
+  // Preserve the openwork at the detail switch, including the top
+  // rail, side stiles, bay posts and solid kick plate of an open leaf.
+  float profile = -vYardFinish.y;
+  if(profile>.5){
+    bool leaf = profile>2.5;
+    bool crossed = leaf ? profile>3.5 : profile>1.5;
+    vec2 size = vYardFace.zw;
+    float foot = leaf ? .31*(size.y+.079) : 0.;
+    float bays = leaf ? 1. : ceil(size.x/3.14);
+    float bay = size.x/bays;
+    float x = fract(vMapUv.x*bays)*bay;
+    float y = vMapUv.y*size.y-foot;
+    float h = size.y-foot;
+    if(y>.029 && y<h-.053 && min(x,bay-x)>(leaf ? .073 : .107)){
+      float bars = crossed ? (leaf ? 1. : max(1.,floor(bay/.748+.5)))
+                           : (leaf ? 6. : max(1.,floor((bay-.206)/.28+.5)));
+      float pitch = bay/bars;
+      float u = fract(x/pitch);
+      float gap = crossed ? abs(abs(u-.5)-abs(y/h-.5))*pitch*h/length(vec2(pitch,h))
+                          : abs(fract(u+(leaf ? .5 : 0.))-.5)*pitch;
+      if(gap>.018+min(.016,pixel*.28))discard;
+    }
+  }
   float close = 1.-smoothstep(.012,.058,pixel);
   float glint = close*(1.-smoothstep(.001,.007+pixel*.45,boundary));
   float underCap = 1.-smoothstep(.005,.082,(1.-vMapUv.y)*vYardFace.w);
@@ -138,7 +170,7 @@ export function yardMaterial(): T.MeshStandardMaterial {
   material.userData.environmentSurface=true;
   material.userData.environmentLight='street';
   material.userData.nightIntensity=1.5;
-  material.customProgramCacheKey=()=>'tirana-yard-weathering-v2';
+  material.customProgramCacheKey=()=>'tirana-yard-weathering-v3';
   material.onBeforeCompile = shader=>{
     shader.vertexShader=shader.vertexShader
       .replace('#include <common>','#include <common>\n'+varyings)

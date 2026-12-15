@@ -1,38 +1,15 @@
-/* Scope the launch pages so game canvases keep their own controls and theme. */
-.launch-pair { display:grid; gap:14px; grid-template-columns:minmax(0,1fr); }
-.launch-card,.launch-more {
+/* Live reward controls inherit the original Home and Earn panels. */
+.launch-airdrop, .launch-list {
   --accent:var(--app-accent,#54ddec);
   --line:color-mix(in srgb,currentColor 15%,transparent);
   --muted:color-mix(in srgb,currentColor 79%,transparent);
   min-width:0;
-  padding:17px;
-  border-radius:22px;
-  border:1px solid var(--line);
-  background:var(--app-surface,#101e36);
-  color:var(--app-text,#f8fafc);
-  font-size:14px;
-  line-height:1.5;
   overflow-wrap:anywhere;
-  scroll-margin-top:16px;
 }
-.launch-card > header,.launch-list li,.launch-card summary,.launch-signin,
-.launch-account-line,.launch-account-line a,.launch-card .launch-done {
-  display:flex;
-  align-items:center;
-  gap:10px;
-}
-.launch-card h2 { flex:1; font-size:17px; line-height:1.16; font-weight:800; letter-spacing:-.02em; }
-.launch-card h3 { font-size:16px; font-weight:750; margin-top:18px; }
-.launch-card p { margin:10px 0; color:var(--muted); }
-.launch-card p strong,.launch-card p a { color:var(--app-text,#fff); font-weight:750; }
-.launch-card p a { text-decoration:underline; text-underline-offset:3px; }
-.launch-card .launch-note { font-size:13px; }
-.launch-icon,.launch-profile { display:grid; place-items:center; width:36px; height:36px; flex-shrink:0; background:color-mix(in srgb,var(--accent) 13%,transparent); color:var(--accent); border-radius:12px; }
-.launch-tag { padding:4px 9px; border-radius:999px; background:color-mix(in srgb,#ffb136 13%,transparent); font-size:12px; font-weight:700; }
-.launch-tag.is-open,.launch-done { background:color-mix(in srgb,#34d399 16%,transparent); }
-.launch-card .launch-done { padding:6px; border-radius:10px; gap:4px; font-size:12px; }
-.launch-airdrop { background:linear-gradient(115deg,color-mix(in srgb,var(--accent) 9%,transparent),transparent),var(--app-surface,#101e36); }
-.launch-action,.launch-retry,.launch-links a,.launch-signin button {
+.launch-airdrop .launch-note { color:var(--muted); font-size:13px; }
+.launch-list li, .launch-done { display:flex; align-items:center; gap:10px; }
+.launch-done { background:color-mix(in srgb,#34d399 16%,transparent); padding:6px; border-radius:10px; gap:4px; font-size:12px; }
+.launch-action,.launch-retry {
   display:inline-flex; min-height:44px; justify-content:center; align-items:center; gap:6px;
   font-size:13px; font-weight:700; line-height:1.25; text-align:center;
   text-decoration:none; border-radius:13px;
@@ -46,79 +23,10 @@
 .launch-list li > :first-child:not(svg),.launch-list li > div { flex:1; }
 .launch-list small { display:block; font-size:12px; color:var(--muted); }
 .launch-list .launch-action { padding-inline:11px; }
-.launch-card progress { width:100%; height:7px; accent-color:var(--accent); }
-.launch-links { display:flex; gap:6px; flex-wrap:wrap; margin-top:9px; }
-.launch-links a { flex:1 1 68px; padding:6px; border:1px solid color-mix(in srgb,currentColor 20%,transparent); background:color-mix(in srgb,currentColor 5%,transparent); font-size:12px; }
-.launch-links a:hover,.launch-card summary:hover { text-decoration:underline; }
-.launch-card summary,.launch-more summary { font-weight:700; cursor:pointer; min-height:44px; font-size:13px; }
-.launch-card summary::after { content:'+'; margin-left:auto; font-size:18px; }
-.launch-card details[open] summary::after { content:'−'; }
-.launch-more summary { line-height:44px; }
-.launch-more { padding-block:6px; }
-.launch-signin { flex-wrap:wrap; }
-.launch-home { background:radial-gradient(ellipse at 70% 0%,color-mix(in srgb,var(--accent) 14%,transparent),transparent 68%),var(--app-surface,#101e36); padding-bottom:10px; }
-.launch-home h1 { font-size:clamp(24px,6.5vw,34px); font-weight:900; line-height:1.24; letter-spacing:-.045em; padding-right:34px; }
-.launch-home p { margin-top:4px; }
-.launch-shortcuts { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:7px; margin:16px 0; }
-.launch-shortcuts a { border-radius:16px; font-weight:700; min-height:74px; border:1px solid var(--line); font-size:13px; display:flex; flex-direction:column; justify-content:center; align-items:center; gap:6px; background:color-mix(in srgb,var(--accent) 7%,transparent); }
-.launch-shortcuts a svg { color:var(--accent); }
-.launch-shortcuts a:hover { border-color:var(--accent); }
-.launch-account-line { border-top:1px solid var(--line); padding-top:9px; font-size:12px; gap:7px; }
-.launch-account-line a,.launch-account-line button { min-height:44px; gap:2px; font-weight:650; }
-.launch-account-line > :nth-child(2) { flex:1; line-height:1.25; }
-.launch-account-line .launch-profile { justify-content:center; }
-.launch-profile img { width:36px; height:36px; object-fit:cover; border-radius:12px; }
-.launch-card :focus-visible,.launch-links a:focus-visible { outline:2px solid currentColor; outline-offset:3px; }
-.earn-page .hub-section-title p,.earn-page .hub-hero p { color:var(--app-text,#fff); font-size:13px; }
+.launch-airdrop progress { width:100%; height:7px; accent-color:var(--accent); }
+.launch-airdrop .launch-retry { background:transparent; color:inherit; padding:6px 2px; }
+.launch-airdrop .launch-retry:hover { text-decoration:underline; }
+.launch-airdrop :focus-visible { outline:2px solid currentColor; outline-offset:3px; }
 .earn-page { grid-template-columns:minmax(0,1fr); }
-@media(min-width:720px) {
-  .launch-pair { grid-template-columns:repeat(2,minmax(0,1fr)); }
-  .launch-card { padding:22px; }
-}
-@media(max-width:390px) {
-  .launch-card { padding:13px; }
-  .launch-card > header { gap:7px; }
-  .launch-card h2 { font-size:16px; }
-  .launch-icon { width:30px; height:32px; }
-  .launch-account-line a:not(.launch-profile) svg { display:none; }
-  .launch-links a { font-size:12px; }
-}
-.launch-list li .launch-invite { display:grid; flex:0 1 94px; min-width:76px; justify-items:center; }
+.launch-list li .launch-invite { display:grid; flex:0 1 94px; min-width:76px; justify-items:center; gap:2px; }
 .launch-invite input { min-height:44px; max-width:100%; border-radius:6px; color:#10253c; }
-
-/* Keep the game typeface in the games. Account numbers and fee details
-   need mixed case and tabular figures, including in Telegram WebView. */
-.account-pages,.app-bottom-nav {
-  font-family:system-ui,-apple-system,"Segoe UI",sans-serif;
-  font-weight:450;
-  font-variant-numeric:tabular-nums;
-  -webkit-text-stroke-width:0;
-}
-.account-pages :is(h1,h2,h3,p,button,input,a,small,strong,span,label,summary),
-.app-bottom-nav :is(a,span) {
-  -webkit-text-stroke-width:0;
-  text-shadow:none;
-}
-.account-pages .launch-card :is(h1,h2,h3) { color:inherit; }
-.account-pages .launch-card .launch-retry { background:transparent; color:inherit; padding:6px 2px; }
-.account-pages .launch-card .launch-retry:hover { text-decoration:underline; }
-.account-pages .launch-card .launch-action { font-weight:750; }
-.account-pages .launch-invite { gap:2px; }
-.account-pages .launch-home { margin-top:0; }
-.launch-brand { display:flex; gap:10px; align-items:center; }
-.launch-brand img { width:clamp(46px,15vw,70px); height:auto; flex:none; }
-.launch-brand h1 { line-height:1.14; font-size:clamp(21px,6vw,30px); }
-.launch-brand p { font-size:13px; margin:5px 0 0; }
-.account-pages .theme-picker { top:max(12px,env(safe-area-inset-top)); right:12px; margin-right:12px; }
-.account-pages .theme-picker__trigger { width:44px; height:44px; box-shadow:none; color:var(--app-text,#fff); }
-.account-pages .launch-account-line a:nth-last-child(-n+2) { font-size:12px; padding:0 3px; }
-.account-pages .launch-account-line a:nth-child(2) { color:inherit; font-size:13px; }
-.account-pages .launch-shortcuts a { color:inherit; }
-.account-pages .launch-links a { color:inherit; }
-.app-bottom-nav a { font-weight:650; font-size:11px; }
-@media(max-width:390px) {
-  .launch-brand { gap:8px; padding-right:31px; }
-  .launch-brand h1 { padding-right:0; }
-  .launch-brand p { font-size:12px; }
-  .account-pages .earn-page { padding:2px 0 22px; }
-}
