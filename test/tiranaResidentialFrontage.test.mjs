@@ -11,6 +11,8 @@ import {ORDINARY_BOUNDARY_PANELS} from '../webapp/src/games/tirana-environment/m
 import {RESIDENTIAL_AREA_BOUNDARY_PANELS} from '../webapp/src/games/tirana-environment/mappedResidentialAreaBoundaryData.mjs';
 import {RESIDENTIAL_FRONTAGE_SOURCE as source,RESIDENTIAL_FRONTAGE_PANELS as rows} from '../webapp/src/games/tirana-environment/mappedResidentialFrontageData.mjs';
 import {RESIDENTIAL_RETURN_SOURCE as returns,RESIDENTIAL_RETURN_PANELS as extra} from '../webapp/src/games/tirana-environment/mappedResidentialReturnData.mjs';
+import {PITCH_FENCES} from '../webapp/src/games/tirana-environment/mappedPitchFences.mjs';
+import {COURTS} from '../webapp/src/games/tirana-environment/courtSites.mjs';
 import {buildWallCells,wallSegmentDistance} from '../webapp/src/games/tirana-environment/perimeterWallCore.mjs';
 import {BOUNDARY_INFILL} from '../webapp/src/games/tirana-environment/mappedBoundaryInfill.mjs';
 import {BOUNDARY_EXTENSIONS} from '../webapp/src/games/tirana-environment/mappedBoundaryExtensions.mjs';
@@ -135,8 +137,43 @@ test('verified infill keeps older spans, corner clearances and gate approaches i
   assert.deepEqual([ids.size,length.toFixed(2),local],[19,'981.46',4]);
 });
 
+test('Ali Demi pitch fences stay outside the playing areas, with an open end and all earlier panels retained',()=>{
+  const earlier=[...previous,...rows,...extra,...BOUNDARY_EXTENSIONS,...BOUNDARY_INFILL];
+  const merged=cells([...earlier,...PITCH_FENCES],streets);
+  assert.equal(total(merged),1934+34);
+  assert.ok(total(merged)<=returns.limits.cityTotal);
+  const pitches=cells(PITCH_FENCES,streets);
+  assert.equal(pitches.size,4);
+  const counts=new Map();
+  let length=0;
+  for(const [key,list] of pitches){
+    assert.ok(merged.get(key).length<=returns.limits.perCell);
+    for(const p of list){
+      assert.equal(conflictsWithExisting(p.a,p.b,p.depth,earlier),false);
+      assert.equal(p.surveyedHeight,false);
+      assert.equal(p.style,'wire-mesh');
+      assert.ok([0,1,2].includes(p.edgeIndex),'leave the western end open');
+      const court=COURTS.find(c=>c.way===p.id);
+      assert.equal(court.sport,'soccer');
+      const {x,z,w,d,yaw}=court;
+      const side=p.edgeIndex!==1;
+      // Both endpoints must be beyond the same side of the separately
+      // fitted court rectangle. This also clears the nets behind the goals.
+      const offsets=[p.a,p.b].map(([a,b])=>side
+        ? (a-x)*Math.cos(yaw)-(b-z)*Math.sin(yaw)
+        : (a-x)*Math.sin(yaw)+(b-z)*Math.cos(yaw));
+      assert.ok(offsets[0]*offsets[1]>0);
+      assert.ok(offsets.every(t=>Math.abs(t)>=(side?w:d)/2+p.depth/2));
+      counts.set(p.id,(counts.get(p.id)??0)+1);
+      length+=p.len;
+    }
+  }
+  assert.deepEqual(counts,new Map([[382264779,17],[1123612795,17]]));
+  assert.equal(length.toFixed(2),'233.53');
+});
+
 test('frontage stays clear of kiosks, gate aprons, existing railings, pedestrian paths and all racing triangles',()=>{
-  const all=[...rows,...extra,...BOUNDARY_EXTENSIONS,...BOUNDARY_INFILL];
+  const all=[...rows,...extra,...BOUNDARY_EXTENSIONS,...BOUNDARY_INFILL,...PITCH_FENCES];
   const tracks=TRACKS.map(t=>makeTrack(t.id)),clear=fixtureClearance(tracks);
   for(const world of [streets,racing]){
     const panels=[...cells(all,world).values()].flat();

@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {FENCE_RAILS,POST_TOP,POST_WIDTH,postCenter} from './fenceProfile.mjs';
+import {FENCE_RAILS,POST_TOP,POST_WIDTH,postCenter,wireLattice} from './fenceProfile.mjs';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type {FenceStyle} from './fenceVisualArt';
 
@@ -28,7 +28,9 @@ export function wallFinish(style:StoneStyle){
   const width=256,height=128, pixels=new Uint8Array(width*height*4);
   const stone=style==='stone', concrete=style==='concrete';
   const course=stone ? 16 : concrete ? 48 : 12;
-  const block=stone ? 54 : concrete ? 128 : 39;
+  // Eight whole bricks across the tile. The half-block shift must land
+  // on a texel, otherwise every second course loses all vertical joints.
+  const block=stone ? 54 : concrete ? 128 : width/8;
   const hash=(x:number,y:number)=>((Math.imul(x+71,374761393)^Math.imul(y+49,668265263))>>>8)/16777216;
   for(let y=0;y<height;y++)for(let x=0;x<width;x++){
     const row=Math.floor(y/course);
@@ -110,32 +112,6 @@ export function wallUnit(style:StoneStyle){
   return finish();
 }
 
-// Thin, double-faced criss-cross wire strips clipped *inside* the supports.
-// Solid cubes per diamond would multiply the triangle budget on long runs.
-function lattice(){
-  const positions:number[]=[],indices:number[]=[];
-  for(const dir of [-1,1])for(let i=0;i<15;i++){
-    const intercept=-.531+.151*i;
-    const left=Math.max(-.45,(.176-intercept)/1.22);
-    const right=Math.min(.45,(.894-intercept)/1.22);
-    if(left>=right)continue;
-    const index=positions.length/3;
-    for(const face of [-1,1]){
-      for(const x of [left,right])for(const offset of [-.004,.004])
-        positions.push(dir*x,intercept+1.22*x+offset,dir*.047+face*.002);
-      const n=face===-1 ? index : index+4;
-      if(dir===face)indices.push(n,n+2,n+1,n+2,n+3,n+1);
-      else indices.push(n,n+1,n+2,n+2,n+1,n+3);
-    }
-  }
-  const mesh=new T.BufferGeometry();
-  mesh.setAttribute('position',new T.Float32BufferAttribute(positions,3));
-  mesh.setAttribute('uv',new T.BufferAttribute(new Float32Array(positions.length/3*2),2));
-  mesh.setIndex(indices);
-  mesh.computeVertexNormals();
-  return mesh;
-}
-
 // Folded finials on four flat facets. The lower end is buried in the
 // crossbar so its two hidden triangles can go towards the peak instead.
 // Split the normals at each crease without creating any extra draw calls.
@@ -172,7 +148,7 @@ export function fenceCloseUp(style:FenceStyle){
   box(...lower,wire?.87:.77);
   box(...upper,wire?1.13:timber?.77:.81);
   if(wire){
-    add(lattice(),1.36);
+    add(wireLattice(true),1.36);
   }else if(timber){
     for(let i=0;i<7;i++){
       const x=-.39+i*.78/6, h=.688+.021*(i%3);

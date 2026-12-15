@@ -10,6 +10,7 @@ import {RESIDENTIAL_AREA_BOUNDARY_PANELS} from './mappedResidentialAreaBoundaryD
 import {RESIDENTIAL_RETURN_PANELS} from './mappedResidentialReturnData.mjs';
 import {RESIDENTIAL_FRONTAGE_PANELS} from './mappedResidentialFrontageData.mjs';
 import {ORDINARY_BOUNDARY_PANELS} from './mappedOrdinaryBoundaryData.mjs';
+import {PITCH_FENCES} from './mappedPitchFences.mjs';
 import {BOUNDARY_INFILL} from './mappedBoundaryInfill.mjs';
 import {BOUNDARY_EXTENSIONS} from './mappedBoundaryExtensions.mjs';
 import {buildWallCells,wallVisibleKeys,WALL_CELL,type WallPanel} from './perimeterWallCore.mjs';
@@ -94,7 +95,7 @@ export class MappedPerimeterWalls {
     const panels=[
       ...CLIPPED_WALL_PANELS,...ORDINARY_BOUNDARY_PANELS,
       ...RESIDENTIAL_AREA_BOUNDARY_PANELS,...RESIDENTIAL_FRONTAGE_PANELS,...RESIDENTIAL_RETURN_PANELS,
-      ...BOUNDARY_EXTENSIONS,...BOUNDARY_INFILL
+      ...BOUNDARY_EXTENSIONS,...BOUNDARY_INFILL,...PITCH_FENCES
     ];
     this.cells=buildWallCells(panels,world,options.track?ribbonExclusion(options.track):undefined,{preclipped:true});
     for(const rows of this.cells.values())for(const p of rows){

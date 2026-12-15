@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {FENCE_RAILS,POST_TOP,POST_WIDTH,postCenter} from './fenceProfile.mjs';
+import {FENCE_RAILS,POST_TOP,POST_WIDTH,postCenter,wireLattice} from './fenceProfile.mjs';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export const FENCE_STYLES = ['metal-rail','wire-mesh','wood-rail'] as const;
@@ -28,13 +28,6 @@ const metal:(detail:boolean)=>Part[]=detail=>{
   }
   return p;
 };
-const mesh:(detail:boolean)=>Part[]=detail=>{
-  const p=frame('wire-mesh');
-  const n=detail?11:6;
-  for(let i=0;i<n;i++)p.push([-.42+i*(.84/(n-1)),.533,0,.008,.726,.16]);
-  for(const y of detail?[.34,.48,.62,.76]:[.40,.65])p.push([0,y,0,.92,.008,.16]);
-  return p;
-};
 const wood=(detail:boolean):Part[]=>{
   const p=frame('wood-rail');
   const n=detail?5:3;
@@ -45,7 +38,9 @@ const wood=(detail:boolean):Part[]=>{
 /** Artist-authored repeating modules, not a claim about a surveyed individual
  * fence. Return separate reusable near/far geometry only; no collider. */
 export function fenceUnitGeometry(style:FenceStyle,detail:boolean):T.BufferGeometry {
-  const parts=(style==='wire-mesh'?mesh:style==='wood-rail'?wood:metal)(detail).map(make);
+  const frameParts=style==='wire-mesh'?frame(style):(style==='wood-rail'?wood:metal)(detail);
+  const parts:T.BufferGeometry[]=frameParts.map(make);
+  if(style==='wire-mesh')parts.push(wireLattice(detail));
   const out=mergeGeometries(parts);
   for(const p of parts)p.dispose();
   if(!out)throw Error('Unable to merge fence art');

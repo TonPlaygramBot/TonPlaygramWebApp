@@ -1,4 +1,4 @@
-"""Check September barrier spans against the pinned December Albania extract.
+"""Check September barrier spans or source new pitch fences from the pinned December Albania extract.
 
 python webapp/scripts/extract-tirana-boundary-extensions.py albania.osm.pbf candidates.json
 """
@@ -18,14 +18,22 @@ spec.loader.exec_module(boundaries)
 geo = boundaries.W
 
 
-def extract(source, frontage=False, reach=120):
+# The two courts already rendered in Ali Demi. Neither was tagged as a
+# fence in September and one footprint changed, so never reuse old corners.
+PITCHES = {382264779: 7, 1123612795: 2}
+
+
+def extract(source, frontage=False, reach=120, pitches=False):
     if hashlib.sha256(source.read_bytes()).hexdigest() != DECEMBER:
         raise ValueError('Unexpected Geofabrik Albania snapshot')
     archive = boundaries.read_pin(boundaries.ROOT / 'assets-source/tirana-urban')
     # Only mapped fences or walls qualify. The wider context includes the far
     # sides of longer blocks. All previous exclusions and openings still apply.
-    batch = boundaries.prepare(archive, boundaries.PIN, residential_frontage=frontage, residential_returns=not frontage, return_context=reach)
-    candidates = {r[0] for r in batch['rows']}
+    new_ways, new_nodes = {}, {}
+    candidates = set()
+    if not pitches:
+        batch = boundaries.prepare(archive, boundaries.PIN, residential_frontage=frontage, residential_returns=not frontage, return_context=reach)
+        candidates = {r[0] for r in batch['rows']}
     ways = {w['id']: w for w in archive['elements'] if w['type'] == 'way' and w['id'] in candidates}
     refs = {n for way in ways.values() for n in way['nodes']}
     nodes = {n['id']: n for n in archive['elements'] if n['type'] == 'node' and n['id'] in refs}
@@ -39,6 +47,19 @@ def extract(source, frontage=False, reach=120):
                 p = geo.project({'lat': feature.location.lat, 'lon': feature.location.lon})
                 width = geo.metres(tags.get('width') or tags.get('maxwidth'), .6, 12) or 3.2
                 openings[next(geo.grid_bins(p, p))].append((p, width))
+            continue
+        if pitches:
+            if feature.id not in PITCHES:
+                continue
+            if (feature.version != PITCHES[feature.id] or tags.get('barrier') != 'fence'
+                    or tags.get('sport') != 'soccer' or tags.get('leisure') != 'pitch'):
+                raise ValueError('Unreviewed pitch boundary')
+            refs = [n.ref for n in feature.nodes]
+            new_ways[feature.id] = dict(id=feature.id, type='way', nodes=refs, tags=dict(tags))
+            for i, n in enumerate(feature.nodes):
+                new_nodes[n.ref] = dict(id=n.ref, type='node', lat=n.lat, lon=n.lon)
+                if i:
+                    matches[feature.id, i-1] = tags.get('fence_type')
             continue
         old = ways.get(feature.id)
         if not old or old['nodes'] != [n.ref for n in feature.nodes]:
@@ -54,6 +75,21 @@ def extract(source, frontage=False, reach=120):
             if aligned[i] and aligned[i+1]:
                 matches[feature.id, i] = tags.get('fence_type')
 
+    if pitches:
+        if new_ways.keys() != PITCHES.keys():
+            raise ValueError('Missing reviewed pitch')
+        # Keep the original streets, exclusions and tagged entrances. Use
+        # synthetic node IDs solely to isolate the updated court geometry.
+        for way in new_ways.values():
+            way['nodes'] = [-n for n in way['nodes']]
+        for node in new_nodes.values():
+            node['id'] *= -1
+        archive['elements'] = [e for e in archive['elements'] if e['type'] != 'way' or e['id'] not in PITCHES]
+        installed = {e['id'] for e in archive['elements'] if e['type'] == 'way'
+                     and e['tags'].get('barrier') in ('fence', 'wall')}
+        archive['elements'].extend(new_nodes.values())
+        archive['elements'].extend(new_ways.values())
+        batch = boundaries.prepare(archive, boundaries.PIN, installed, residential_frontage=True)
     rows = []
     for row in batch['rows']:
         edge = tuple(row[:2])
@@ -72,9 +108,10 @@ def extract(source, frontage=False, reach=120):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--pitches', action='store_true', help='Use December-only fence tags on the two Ali Demi pitches')
     mode.add_argument('--outer', action='store_true', help='Include the far sides of larger blocks')
     mode.add_argument('--frontage', action='store_true', help='Check spans next to housing and along street frontages')
     parser.add_argument('source', type=Path)
     parser.add_argument('target', type=Path)
     args = parser.parse_args()
-    args.target.write_text(json.dumps(extract(args.source, args.frontage, 300 if args.outer else 120), separators=(',', ':')))
+    args.target.write_text(json.dumps(extract(args.source, args.frontage, 300 if args.outer else 120, args.pitches), separators=(',', ':')))
