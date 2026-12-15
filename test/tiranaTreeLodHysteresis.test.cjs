@@ -34,7 +34,7 @@ async function makeCanopy(trees){
 const trunk=(id,x,shape='upright')=>Object.freeze({id,x,z:0,height:12,crown:8,shape,seed:1,zone:'test'});
 
 test('fallback buffers reserve only eligible silhouettes and retain the upright default for unknown profiles',async()=>{
- const layer=await makeCanopy([trunk('a',12),trunk('b',95,'other'),trunk('c',270,'column'),trunk('excluded',10,'umbrella')]);
+ const layer=await makeCanopy([trunk('a',12),trunk('b',95,'other'),{...trunk('c',270,'column'),baseOffset:.12},trunk('excluded',10,'umbrella')]);
  try{
   assert.equal(layer.batches.length,6);
   for(const {shape,wood,leaves} of layer.batches){
@@ -44,10 +44,15 @@ test('fallback buffers reserve only eligible silhouettes and retain the upright 
   for(const [x,battery] of [[0,false],[0,true],[600,false]]){
    layer.update(0,{x,z:0},battery,true);
    assert.equal(layer.batches.reduce((sum,b)=>sum+b.wood.count,0),3);
-   for(const {wood,leaves} of layer.batches){
+   for(const {shape,wood,leaves} of layer.batches){
     assert.ok(wood.count<=wood.instanceMatrix.count);
     assert.equal(wood.count,leaves.count);
-    for(let i=0;i<wood.count;i++)assert.equal(wood.instanceMatrix.array[i*16+13],Math.fround(4.12));
+    // Only the column tree has a raised planting bed above the mocked 4 m terrain.
+    const base=shape==='column'?Math.fround(4.12):4;
+    for(let i=0;i<wood.count;i++){
+     assert.equal(wood.instanceMatrix.array[i*16+13],base);
+     assert.equal(leaves.instanceMatrix.array[i*16+13],base);
+    }
    }
   }
  }finally{layer.dispose();}

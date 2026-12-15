@@ -1,3 +1,4 @@
+import {groundHeight} from '../tirana-east/terrainCore.mjs';
 import {fixtureBase,type PavingSource} from '../tirana-neighbourhood/raisedPaving';
 import {keepInferredTree,keepLampCollider} from '../tirana-environment/fixturePlacement.mjs';
 import {keepStaticFixture} from '../tirana-environment/urbanLampRegistry.mjs';
@@ -18,6 +19,22 @@ export type SoloSignalPresentation = {
 };
 type Nearby<A>=(p:Point,radius:number,limit:number)=>A[];
 type Batch={meshes:T.InstancedMesh[];near:Nearby<Point&{y?:number;yaw?:number;scale?:number}>;capacity:number};
+
+// Normalise the baked root once, then shade the lower leaves in the
+// existing batch. Local height keeps the tint stable in all viewing angles.
+function prepareShrub(geometry:T.BufferGeometry){
+ geometry.computeBoundingBox();
+ const {min,max}=geometry.boundingBox!;
+ const span=max.y-min.y;
+ geometry.translate(0,-min.y,0);
+ const position=geometry.getAttribute('position');
+ const tint=new T.Uint8BufferAttribute(new Uint8Array(position.count*3),3,true);
+ for(let i=0;i<position.count;i++){
+  const light=T.MathUtils.smoothstep(position.getY(i)/span,0,.85);
+  tint.setXYZ(i,.46+.54*light,.54+.46*light,.50+.44*light);
+ }
+ geometry.setAttribute('color',tint);
+}
 
 /** Source-derived missing city fixtures. Hard visible-instance budgets, one
  * shared sign atlas, and no runtime API calls or per-object texture downloads. */
@@ -59,6 +76,10 @@ export class CityCompletionLayer {
    const capacity=name==='shrub'?220:96;
    const meshes=bakedParts(name).map(p=>{
     if(!this.materials.has(p.material))this.materials.set(p.material,bakedMaterial(p.material));
+    if(name==='shrub'){
+     prepareShrub(p.geometry);
+     this.materials.get(p.material)!.vertexColors=true;
+    }
     const mesh=new T.InstancedMesh(p.geometry,this.materials.get(p.material)!,capacity);mesh.count=0;mesh.frustumCulled=false;mesh.receiveShadow=true;mesh.castShadow=name!=='shrub';mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);this.group.add(mesh);return mesh;
    });
    this.batches.set(name,{meshes,capacity,near:nearbyIndex(name==='shrub'?data.shrubs.filter(p=>!exclusion(p.x,p.z,1)):fixtures.filter(p=>model(p.kind)===name))});
@@ -120,7 +141,8 @@ export class CityCompletionLayer {
    for(const p of points){
     if(upgraded?.has(p))continue;
     const scale=p.scale||1;
-    const y=(mounted.get(p)??p.y??.065)-toe*scale;
+    // Shrub roots meet the terrain underneath the decorative grass.
+    const y=(mounted.get(p)??p.y??groundHeight(p.x,p.z))-toe*scale;
     const m=this.matrix(p.x,y,p.z,p.yaw||0,scale,scale,scale);
     for(const mesh of b.meshes)mesh.setMatrixAt(n,m);
     n++;

@@ -456,9 +456,10 @@ export function cafeDeckGeometry(){
 
 // Planted pots for storefronts. The lip, soil and leaves share a single
 // vertex-colour material and fit the 58 cm clearance square in the importer.
+export const planterFoot={radius:.117,sides:12} as const;
 export function shopPlanterGeometry(){
  const pot=new Surface();
- pot.turned(0x9e553c,0,0,[[.117,0],[.129,.038],[.131,.066],[.168,.306],[.181,.31],[.184,.361],[.158,.37]],12);
+ pot.turned(0x9e553c,0,0,[[planterFoot.radius,0],[.129,.038],[.131,.066],[.168,.306],[.181,.31],[.184,.361],[.158,.37]],planterFoot.sides);
  pot.turned(0x643e2c,0,0,[[.158,.37],[.153,.335],[0,.335]],12);
  pot.turned(0xcb8d68,0,0,[[.164,.259],[.167,.27]],12);
  for(let i=0;i<44;i++){

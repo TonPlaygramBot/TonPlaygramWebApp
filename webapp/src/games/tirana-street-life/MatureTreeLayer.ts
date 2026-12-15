@@ -23,8 +23,10 @@ const maxTrees=6000,treeRadius=2200,treeMargin=80;
 // 64 m cells. Keep one private row per static trunk instead. A camera pan or
 // a late model load changes visibility, but never changes this distance order.
 function treeIndex(trees:Tree[]){
+ // Soil continues underneath the walk and grass meshes. Trunks start at
+ // terrain level in every LOD, except for explicitly seated bank trees.
  const rows=trees.map(({id,x,z,baseOffset,height,crown,shape,zone,seed},order)=>({
-  id,x,z,baseOffset,height,crown,shape,zone,seed,y:groundHeight(x,z)+(baseOffset??.12),
+  id,x,z,baseOffset,height,crown,shape,zone,seed,y:groundHeight(x,z)+(baseOffset??0),
   extent:Math.hypot(crown,height)/2,order,distance:0
  }));
  const candidates:typeof rows=[],hits:typeof rows=[];
@@ -280,7 +282,14 @@ function treeGeometry(shape:string,detail:boolean,leafSprays:boolean){
  const line=(a:number[],b:number[],r1:number,r2:number)=>{
   const start=new T.Vector3().fromArray(a),end=new T.Vector3().fromArray(b),direction=end.clone().sub(start);
   const geo=new T.CylinderGeometry(r2,r1,direction.length(),detail?7:5,1);
-  geo.applyQuaternion(new T.Quaternion().setFromUnitVectors(new T.Vector3(0,1,0),direction.clone().normalize()));geo.translate(...start.add(end).multiplyScalar(.5).toArray() as [number,number,number]);wood.push(geo);
+  geo.applyQuaternion(new T.Quaternion().setFromUnitVectors(new T.Vector3(0,1,0),direction.clone().normalize()));geo.translate(...start.add(end).multiplyScalar(.5).toArray() as [number,number,number]);
+  if(a[1]===0){
+   // The leaning lower trunk tilts its cylinder end cap. Seat the entire
+   // bottom ring, including its centre, before the instance height scales it.
+   const p=geo.getAttribute('position');
+   for(let i=0;i<p.count;i++)if(p.getY(i)<b[1]*.5)p.setY(i,0);
+  }
+  wood.push(geo);
  };
  line([0,0,0],[.018,trunkTop*.53,-.025],.045,.03);line([.018,trunkTop*.53,-.025],[.065,trunkTop,.015],.03,.011);
  const clusters=umbrella?12:column?14:garden?13:17;
