@@ -10,6 +10,7 @@ let api;
 try{
  const file=join(temp,'runtime.mjs');
  await build({stdin:{contents:`
+  export {beginCityFrame} from './src/games/tiranastreets/renderSettings';
   export * as T from 'three';
   export {CityCompletionLayer} from './src/games/tirana-city-completion/CityCompletionLayer';
   export {FacadeCompletionLayer} from './src/games/tirana-city-completion/FacadeCompletionLayer';
@@ -23,13 +24,14 @@ try{
 }finally{await rm(temp,{recursive:true,force:true});}
 const {T,CityCompletionLayer,FacadeCompletionLayer,CITY_COMPLETION:C}=api;
 globalThis.document={createElement:()=>({width:0,height:0,getContext:()=>new Proxy({},{get:(o,k)=>o[k]??(()=>{}),set:(o,k,v)=>(o[k]=v,true)})})};
-test('the eight reviewed Kavaja shells keep their own upper trim and never acquire a second generic facade',()=>{
+test('all thirteen photo-reviewed shells keep their own upper trim and never acquire a second generic facade',()=>{
  const ids=new Set(['1170406859','1170406860','1170406861','1170406862',
-  '400651071','1010185352','1196135047','1196135182']);
+  '400651071','1010185352','1196135047','1196135182',
+  '471736071','1243582165','725969177','725983913','726180756']);
  const raw=api.NEIGHBOURHOOD.buildings.filter(b=>ids.has(b.id));
  const active=api.WORLD.buildings.filter(b=>ids.has(b.id));
- assert.equal(raw.length,8);
- assert.equal(active.length,8);
+ assert.equal(raw.length,ids.size);
+ assert.equal(active.length,ids.size);
  const extras=new FacadeCompletionLayer(raw,active);
  const wall=new T.MeshStandardMaterial(),glass=new T.MeshStandardMaterial();
  const cells=new api.MappedBuildingCells(raw,wall,glass,true,false);
@@ -65,6 +67,9 @@ test('nearby Kavaja trim loads after local walls but before distant shells on bo
     };
    }
    const frame=()=>{
+    // The actual renderer starts a new CPU budget before each frame,
+    // including when the active queue changes from shell to detail.
+    api.beginCityFrame();
     const count=calls.length;
     layer.update({x:-1320,z:120},battery);
     assert.equal(calls.length,count+1);

@@ -38,7 +38,7 @@ test.before(async()=>{
    './lowRiseRelief':load('tirana-neighbourhood/lowRiseRelief.ts',{})
   }),
   './districtFacadeCharacter.mjs':await import('../webapp/src/games/tirana-neighbourhood/districtFacadeCharacter.mjs'),
-  './kavajaFrontage.mjs':await import('../webapp/src/games/tirana-neighbourhood/kavajaFrontage.mjs'),
+  './reviewedFrontage.mjs':await import('../webapp/src/games/tirana-neighbourhood/reviewedFrontage.mjs'),
   './gorenjeBalconyParts.mjs':await import('../webapp/src/games/tirana-neighbourhood/gorenjeBalconyParts.mjs'),
   '../tirana-city-source/neighbourhoodProfiles.mjs':{OBSERVED_HEIGHTS:{}}
  };

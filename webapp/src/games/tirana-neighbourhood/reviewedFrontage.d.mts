@@ -1,4 +1,4 @@
-export function kavajaFrontage(
+export function reviewedFrontage(
  building:{id:string;h:number;p:readonly number[][];reviewedWall?:number;visualLevels?:number},
  edge:{a:readonly number[];length:number},
  rows:ReadonlyArray<{y:number}>

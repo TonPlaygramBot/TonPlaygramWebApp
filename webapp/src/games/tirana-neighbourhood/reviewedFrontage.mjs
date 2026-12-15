@@ -1,10 +1,10 @@
 import {regionalWindowBayDimensions} from './wallWindows.mjs';
 import {cityFacadeCharacter} from './districtFacadeCharacter.mjs';
 
-// Kavajës and 21 Dhjetori. The exact archived footprint and use are checked
+// The exact archived footprint and use are checked
 // by reviewedBuildingHeight before any of these visual parts can be drawn.
 // See docs/tirana-reviewed-building-heights.md for photographic references.
-export function kavajaFrontage(building, edge, rows) {
+export function reviewedFrontage(building, edge, rows) {
  const parts=[];
  if(building.reviewedWall==null||rows.length!==building.visualLevels)return parts;
  const start=building.p.indexOf(edge.a);
@@ -16,7 +16,12 @@ export function kavajaFrontage(building, edge, rows) {
  const bank=building.id==='1010185352'&&(start===1||start===2);
  const sport=building.id==='1196135047'&&(start===4||start===5);
  const ochre=building.id==='1196135182'&&start===2;
- if(clinic||bank||sport||ochre){
+ const optik=building.id==='471736071'&&(start===2||start===3);
+ const royal=building.id==='1243582165'&&(start===2||start===1);
+ const livida=building.id==='725969177'&&start===3;
+ const one=building.id==='725983913'&&(start===8||start===0);
+ const bora=building.id==='726180756'&&start===2;
+ if(clinic||bank||sport||ochre||optik||royal||livida||one||bora){
   // Match the window centres of the shared near and far building meshes.
   const {columns}=regionalWindowBayDimensions(length,cityFacadeCharacter(building));
   if(!columns)return parts;
@@ -32,6 +37,62 @@ export function kavajaFrontage(building, edge, rows) {
    add(u,y,.28,.85,.52,.42,frame);
    for(let k=-1;k<=1;k++)add(u,y+k*.115,.5,.55,.045,.035,0x76777a);
   };
+  // Dibrës rows on opposite sides of Ibrahim Buzhiqi and the blocks on
+  // Bardhyl, Arkitekt Kasemi and Ali Demi. Leave every shop bay free.
+  if(optik||royal||livida||one||bora){
+   const dark=0x4d5150, eaves=optik||royal?0x714338:dark;
+   band(building.h-.13,.26,.22,.62,eaves);
+   const top=building.h-.28;
+   const upright=(u,w,d,color)=>add(u,(top+3.34)/2,d,w,top-3.34,.11,color);
+   const enclosed=(u,y,w,color)=>{
+    add(u,y-.02,.29,w,2.91,.57,color);
+    add(u,y,.61,w-.27,1.85,.1,frame);
+    add(u,y,.68,w-.48,1.64,.08,glass);
+    for(const dx of [-1,1])add(u+dx*(w-.42)/6,y,.74,.07,1.67,.06,frame);
+    add(u,y-1,.38,w+.06,.1,.8,eaves);
+   };
+   if(livida){
+    for(let col=0;col<=columns;col++)upright(.12+(length-.24)*col/columns,.21,.13,dark);
+   }
+   for(let i=1;i<rows.length;i++){
+    const y=rows[i].y;
+    if(livida)band(y-1.4,.11,.21,.25,dark);
+    for(let col=0;col<columns;col++){
+     const u=(col+.5)*pitch,w=pitch*.87;
+     if(livida){
+      if(col%3!==2){
+       balcony(u,y,w,0xe0d9cf);
+       add(u,y-.89,.89,w*.72,.13,.04,0x878884);
+      }else if(i%2===0)cooler(u+pitch*.3,y-.97);
+     }else if(one){
+      if(col%3===0){
+       if((col+i)%3===1)balcony(u,y,w,0xbf956c);
+       else enclosed(u,y,w,0xb6967b);
+      }else if(col%3===2){
+       add(u,y+.57,.14,1.58,.59,.09,frame);
+       if(i===1||i===3)cooler(u-.88,y-1);
+      }
+     }else if(bora){
+      if(col%3===1)enclosed(u,y,w,0xa79988);
+      else {
+       if((col+i)%3)add(u,y+.56,.13,1.53,.5,.08,frame);
+       if(col%3===0&&i%2===0)cooler(u+.9,y-.92);
+      }
+     }else {
+      const corner=royal?(start===2?0:columns-1):(start===2?columns-1:0);
+      if(col===corner||start===2&&col%4===1){
+       const brick=royal?0xc68466:0xd49876;
+       enclosed(u,y,w,brick);
+       for(let j=0;j<3;j++)add(u,y-1.17+j*.13,.59,w-.05,.026,.03,0xaa7257);
+      }else if(start===2&&col%4===2){
+       balcony(u,y,w,optik?0xc79178:0xa1846f);
+       if(i===1)cooler(u,y-.87);
+      }
+     }
+    }
+   }
+   return parts;
+  }
   band(building.h-.13,.12,.21,.31,frame);
   if(bank){
    // Two different street fronts share the pink corner. The upper fascia
