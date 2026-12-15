@@ -1,10 +1,31 @@
 import {ArrowUp,CornerUpLeft,CornerUpRight,Flag,Milestone,RotateCcw,Split} from 'lucide-react';
-import type {Frame} from './renderer';
+import type {Frame,OpenSprintStatus} from './renderer';
 import {routeCue} from './raceNavigation.mjs';
 import './routeReadout.css';
 
+function SplitReadout({sprint}:{sprint:OpenSprintStatus}){
+  const {choices,forkDistance}=sprint;
+  if(!choices||forkDistance===undefined)return null;
+  const open=forkDistance===0;
+  return <aside className="rr-city-fork" aria-label="Karl Topia route split">
+    <strong><Split aria-hidden size={14}/> Karl Topia
+      <b>{open?'Cross a gate':Math.ceil(forkDistance)+' m'}</b>
+    </strong>
+    {choices.map(({route,rotation,label,metres})=>{
+      const Icon=open?ArrowUp:rotation<0?CornerUpLeft:CornerUpRight;
+      return <span key={route} data-route={route}>
+        <Icon size={16} strokeWidth={2.6} aria-hidden style={open?{transform:`rotate(${rotation}deg)`}:undefined}/>
+        {label}
+        <b>{open?Math.ceil(metres)+' m':(metres/1000).toFixed(2)+' km'}</b>
+      </span>;
+    })}
+  </aside>;
+}
+
 export function RouteReadout({frame}:{frame:Frame|null}){
   const cue=routeCue(frame);
+  if(!cue&&frame?.openSprint?.choices&&!frame.countdown&&!frame.retired)
+    return <SplitReadout sprint={frame.openSprint}/>;
   if(!cue)return null;
   const Glyph=cue.kind==='rejoin'?RotateCcw:cue.direction==='left'?CornerUpLeft:cue.direction==='right'?CornerUpRight:
     cue.rotation!==undefined?ArrowUp:cue.kind==='finish'?Flag:cue.kind==='fork'?Split:

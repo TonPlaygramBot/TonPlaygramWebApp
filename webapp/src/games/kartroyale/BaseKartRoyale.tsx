@@ -1352,9 +1352,6 @@ export default function KartRoyale({
             <button className="kr-icon" aria-label="Pause menu" onClick={()=>setModal('pause')}><Pause size={22}/></button>
           </div>
           <div className="rr-map">{sprintActive?<SprintMap frame={hud}/>:<CircuitMap id={trackId} frame={hud}/>}</div>
-          {sprintActive&&hud?.openSprint?.forkDistance!==undefined&&<aside className="rr-city-fork" role="status">
-            <strong>Karl Topia route split</strong><span><i/> Dritan Hoxha · 7.02 km</span><span><i/> Rruga e Kavajës · 7.22 km</span>
-          </aside>}
           <button className="rr-camera" aria-label={`Switch to ${cameraMode==='driver'?'chase':'driver'} camera`} onClick={()=>setCameraMode(v=>v==='driver'?'chase':'driver')}><Camera size={18}/></button>
           <button type="button" className="rr-recover" aria-label={practice?'End sector attempt':'Recover kart on track'} aria-keyshortcuts="T"
             disabled={!canRecover} title={practice?'End sector attempt':sprintActive?'Return to the last checkpoint':'Recover kart · invalidates the current lap'}
