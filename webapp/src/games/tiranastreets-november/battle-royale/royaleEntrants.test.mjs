@@ -268,3 +268,101 @@ test('blocked destinations get shorter alternatives and exhausted checks respect
  assert.equal(checks,count);
  assert.notEqual(exploreGoal(bot,profile,arena,world,2).point,blocked.point);
 });
+
+test('a vehicle moving onto the next bend cancels it and the runner finds another checked path',()=>{
+ const {world}=simFixture(),routes=new EntrantRoutes(),cars=[];
+ const bot={...origin,y:.08,side:1,runner:createRunner(68,1)};
+ const step=now=>routes.waypoint(bot,{x:9,z:0},'zone',now,world,()=>cars);
+
+ assert.equal(step(0),null);
+ const first=step(1.8);
+ assert.ok(first&&first!==bot);
+ // The vehicle misses the centre line but overlaps the runner's body.
+ // Visibility alone would repeatedly generate the same invalid path.
+ const vehicle={...first,z:first.z+.6,w:.9,d:.9};
+ cars.push(vehicle);
+ const attempts=routes.attempts;
+ assert.equal(step(1.95),null);
+ assert.equal(bot.runner.route.points,null);
+ assert.equal(step(2.4),null);
+ assert.equal(routes.attempts,attempts);
+ let replacement;
+ for(let i=0;i<6;i++){
+  const before=routes.attempts;
+  const next=step(2.7+i*.15);
+  assert.ok(routes.attempts-before<=4);
+  if(next&&next!==bot){replacement=next;break;}
+ }
+ assert.ok(replacement&&gap(vehicle,replacement)>.9);
+ assert.deepEqual([bot.x,bot.z],[0,0]);
+});
+
+test('progress at a bend renews its timeout, while stalling releases it before route expiry',()=>{
+ const {world,cars}=simFixture(),routes=new EntrantRoutes();
+ const bot={...origin,y:.08,side:1,runner:createRunner(68,1)};
+ const step=now=>routes.waypoint(bot,{x:9,z:0},'buddy',now,world,cars);
+ step(0);
+ const first=step(1.8);
+ bot.x=.5;
+ assert.equal(step(2.5),first);
+ assert.equal(step(3.2),first);
+ bot.x=first.x;
+ const next=step(3.35);
+ assert.ok(next&&next!==first);
+ assert.equal(step(4.1),next);
+ assert.equal(step(4.4),null);
+ assert.equal(bot.runner.route.points,null);
+ assert.ok(4.4<bot.runner.route.until);
+ // Resuming normal walking cancels the early retry.
+ bot.x+=.8;
+ assert.equal(step(5.15),null);
+ assert.equal(routes.completed,1);
+});
+
+test('cached ring entry respects cars at the same elevation and keeps a bridge above traffic',()=>{
+ const sim=simFixture(),entries=new RingEntries(),cars=[];
+ const arena={center:origin,radius:50};
+ const bot={x:52,z:0,y:.08,side:1,runner:createRunner(68,1)};
+ const requested={x:22,z:0};
+ const choose=now=>entries.choose(bot,requested,arena,sim.world,()=>cars,now);
+ const first=choose(0);
+ assert.notEqual(first,requested);
+ cars.push({x:first.x,z:first.z+.1,w:2,d:4});
+ assert.equal(choose(.15),requested);
+ assert.equal(bot.runner.entry,null);
+ const next=choose(.9);
+ assert.ok(next!==requested&&gap(next,first)>3);
+ // StreetWorld only returns a raised deck when it is below the query limit.
+ // Both the ground-level car and the upper entrant share its footprint.
+ sim.world.surface=(_x,z,below=Infinity)=>Math.abs(z)<2&&5<=below?5:0;
+ bot.runner=createRunner(68,1);
+ const lower=new RingEntries().choose(bot,requested,arena,sim.world,()=>cars,0);
+ assert.equal(lower.y,0);
+ assert.ok(gap(lower,first)>3);
+ const upper=new RingEntries();
+ bot.runner=createRunner(68,1);
+ bot.y=5;
+ const bridge=upper.choose(bot,requested,arena,sim.world,()=>cars,0);
+ assert.equal(bridge.y,5);
+ assert.equal(upper.choose(bot,requested,arena,sim.world,()=>cars,.15),bridge);
+});
+
+test('solo and Duo recompute an occupied zone destination in the active match loop',()=>{
+ for(const mode of ['solo','duo']){
+  const {sim,match,tick}=game({mode});
+  const bot=match.bots[0];
+  const zone=match.zone();
+  Object.assign(bot,{x:zone.x+zone.radius-1,z:zone.z});
+  tick();
+  assert.equal(bot.goal.type,'zone');
+  const entry=bot.runner.entry.point;
+  assert.equal(bot.goal.point,entry);
+  sim.cars=()=>[{x:entry.x,z:entry.z,w:2,d:4}];
+  const before={x:bot.x,z:bot.z};
+  tick();
+  assert.equal(bot.goal.type,'zone');
+  assert.notEqual(bot.goal.point,entry);
+  assert.equal(bot.runner.entry,null);
+  assert.ok(gap(before,bot)<1.5);
+ }
+});
