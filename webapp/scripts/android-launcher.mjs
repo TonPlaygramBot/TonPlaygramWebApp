@@ -7,6 +7,9 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const manifestPath = 'pwa/game-packs/tonplaygram-app.json';
 const mediaList = 'pwa/game-packs/android-media.txt';
 const readJson = async file => JSON.parse(await readFile(file, 'utf8'));
+const gameMedia = /^\/assets\/(?:tirana-streets|tirana-city-game|kart-royale|snooker-royal|pool-royale|chess-tokens|table-tennis)\//;
+const mediaExtension = /\.(?:jpe?g|png|webp|avif|glb|bin|ktx2|dds|basis)$/i;
+const gameMediaThreshold = 128 * 1024;
 
 // The app manifest remains complete. WebView can request these exact media
 // paths from its HTTPS origin. All entry points, scripts and maps stay local.
@@ -15,17 +18,37 @@ function launcherMedia(manifest) {
     throw new Error('Build the complete app before preparing the Android launcher.');
   }
   const media = new Map();
+  let externalCount = 0;
   for (const asset of manifest.assets) {
     const url = decodeURIComponent(asset.url);
-    if (!/^\/assets\/external\/.+\.(?:jpe?g|png|webp|avif|glb|bin|ktx2|dds|basis)$/i.test(url)) continue;
-    if (/[\\\r\n?#]/.test(url) || path.posix.normalize(url) !== url ||
-        asset.sourceUrl !== asset.url || !/^[a-f0-9]{64}$/.test(asset.sha256) || !(asset.size > 0)) {
+    const external = url.startsWith('/assets/external/') && mediaExtension.test(url);
+    // Only large game resources join the remote list. Keep app icons, sounds,
+    // map data, decoders, scripts and every unrecognized directory in the APK.
+    const largeGameAsset = gameMedia.test(url) && asset.size >= gameMediaThreshold &&
+      (mediaExtension.test(url) || /\.gltf$/i.test(url));
+    if (!external && !largeGameAsset) continue;
+    if (/[\\\r\n?#]/.test(url) || url.includes('..') || path.posix.normalize(url) !== url ||
+        url.split('/').map(encodeURIComponent).join('/') !== asset.url || media.has(url) ||
+        asset.sourceUrl !== asset.url || !/^[a-f0-9]{64}$/.test(asset.sha256) ||
+        !Number.isSafeInteger(asset.size) || asset.size <= 0) {
       throw new Error(`Invalid Android media entry: ${asset.url}`);
     }
+    if (external) externalCount++;
     media.set(url, asset);
   }
-  if (!media.size) throw new Error('No external media found in the complete application manifest.');
+  if (!externalCount) throw new Error('No external media found in the complete application manifest.');
   return media;
+}
+
+export function inspectLauncher(manifest) {
+  const media = launcherMedia(manifest);
+  const totals = { bundledBytes: 0, externalBytes: 0, gameMediaBytes: 0, streamedFiles: media.size };
+  for (const asset of manifest.assets) {
+    if (!media.has(decodeURIComponent(asset.url))) totals.bundledBytes += asset.size;
+    else if (asset.url.startsWith('/assets/external/')) totals.externalBytes += asset.size;
+    else totals.gameMediaBytes += asset.size;
+  }
+  return totals;
 }
 
 export async function stageLauncher(distDir, stageDir) {
@@ -66,7 +89,9 @@ export async function verifyHostedMedia(assetsDir, fetchImpl = fetch) {
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
-  if (process.argv.includes('--check-host')) {
+  if (process.argv.includes('--inspect')) {
+    console.info(inspectLauncher(await readJson(path.join(root, 'dist', manifestPath))));
+  } else if (process.argv.includes('--check-host')) {
     const count = await verifyHostedMedia(path.join(root, 'android/app/src/main/assets'));
     console.info(`Matched ${count} media hashes in the hosted manifest.`);
   } else {

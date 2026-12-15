@@ -34,8 +34,8 @@ public class MainActivity extends BridgeActivity {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 Uri url = request.getUrl();
-                if (!request.isForMainFrame() && "https".equals(url.getScheme())
-                        && origin.equals("https://" + url.getEncodedAuthority())
+                if (LauncherRoutes.sameOriginSubrequest(request.isForMainFrame(), origin,
+                        url.getScheme(), url.getEncodedAuthority())
                         && LauncherRoutes.useNetwork(request.getMethod(), url.getPath(), media)) {
                     // Let WebView load the original same-origin URL, including range requests.
                     return null;

@@ -22,6 +22,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -40,13 +42,18 @@ jobs:
         uses: android-actions/setup-android@v3
 
       - name: Install Android 16 SDK
-        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+        run: sdkmanager "platforms;android-36" "build-tools;35.0.0" "build-tools;36.0.0"
 
       - name: Install dependencies
         run: npm ci --ignore-scripts
 
+      - name: Check launcher media and app manifests
+        run: node --test ../test/androidLauncher.node.mjs ../test/appPackManifest.node.mjs
+
       - name: Build and synchronize Android launcher
-        run: npm run android:sync:launcher
+        run: |
+          npm run android:sync:launcher
+          node scripts/android-launcher.mjs --inspect
 
       - name: Build debug APK
         run: |
@@ -54,12 +61,24 @@ jobs:
           chmod +x gradlew
           ./gradlew testDebugUnitTest assembleDebug
 
+      - name: Verify APK signature and bundled media list
+        run: |
+          set -euo pipefail
+          cd android/app/build/outputs/apk/debug
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose app-debug.apk
+          list=assets/public/pwa/game-packs/android-media.txt
+          unzip -p app-debug.apk "$list" | cmp - "../../../../src/main/$list"
+          sha256sum app-debug.apk > app-debug.apk.sha256
+
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
           name: TonPlaygram-debug-apk
-          path: webapp/android/app/build/outputs/apk/debug/*.apk
+          path: |
+            webapp/android/app/build/outputs/apk/debug/app-debug.apk
+            webapp/android/app/build/outputs/apk/debug/app-debug.apk.sha256
           if-no-files-found: error
+          compression-level: 0
 
       # Store releases use android-store-release.yml and the protected
       # mobile-store-release environment; debug CI never creates a release APK.
