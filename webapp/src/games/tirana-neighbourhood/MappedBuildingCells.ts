@@ -12,7 +12,7 @@ import * as T from 'three';
 import {CellWorkQueue} from './cellWorkQueue.mjs';
 import {sourceSurfaceClass,installFacadePhotomaterials} from './facadePhotomaterials';
 import {appendBuildingShell,shellGeometry,type ShellBatch} from './buildingShell';
-import {allRoof,resolveExterior,sourceBuildingColour,windowRows,taggedRoofColour} from './buildingAppearance';
+import {allRoof,resolveExterior,sourceBuildingColour,splitRestaurant,windowRows,taggedRoofColour} from './buildingAppearance';
 import {reviewedFrontage} from './reviewedFrontage.mjs';
 import {gorenjeBalconyParts} from './gorenjeBalconyParts.mjs';
 import {regionalWindowBayDimensions,regionalWindowHeight} from './wallWindows.mjs';
@@ -199,9 +199,12 @@ export class MappedBuildingCells {
   const copingPositions:number[]=[],copingNormals:number[]=[],copingUvs:number[]=[];
   const indices:number[]=[],pane=indexGlass?indexedPane:expandedPane;
   const windowPositions:number[]=[],windowNormals:number[]=[],windowUvs:number[]=[],bayCodes:number[]=[];
+  // Only expand the short batch containing a stepped building. Both tiers
+  // keep their original ground plane even when their outlines differ.
+  if(buildings.some(b=>b.id==='1264125166'))buildings=buildings.flatMap(b=>splitRestaurant(b)??b);
   for(const source of buildings){
    const original=resolveExterior(source);
-   const base=buildingGround(original),b={...original,h:original.h+base,minHeight:(original.minHeight||0)+base};
+   const base=buildingGround(original.foundation??original),b={...original,h:original.h+base,minHeight:(original.minHeight||0)+base};
    if(!detailOnly){
    const shape=new T.Shape(b.p.map((p:number[])=>new T.Vector2(p[0],-p[1])));
    for(const h of b.holes??[])shape.holes.push(new T.Path(h.map((p:number[])=>new T.Vector2(p[0],-p[1]))));

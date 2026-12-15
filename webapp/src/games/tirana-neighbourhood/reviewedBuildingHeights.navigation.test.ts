@@ -13,7 +13,9 @@ test('reviewed regional shells, visible storeys, collision and distant silhouett
  const rawBuildings=[...NEIGHBOURHOOD.buildings,...EAST.buildings];
  for(const [id,height,levels] of [['838247433',25.6,8],['1210631491',22.4,7],['1512253127',25.6,8],
   ['383063109',6.4,2],['456810062',6.4,2],['474922329',12.8,4],['726001462',6.4,2],['1248895609',6.4,2],
-  ['1188700754',25.6,8],['725980211',25.6,8],['443666780',22.4,7]] as const){
+  ['1188700754',25.6,8],['725980211',25.6,8],['443666780',22.4,7],
+  ['462428113',16,5],['462428112',16,5],['1264125166',6.4,2],['443666789',19.2,6],
+  ['713119300',6.4,2],['56015578',9.6,3],['1211063208',9.6,3],['1241934700',12.8,4]] as const){
   const raw=rawBuildings.find(b=>b.id===id);
   expect(raw.h).toBe(id==='838247433'?1:3.2);
   const wall=new THREE.MeshStandardMaterial(),glass=new THREE.MeshStandardMaterial();
@@ -32,11 +34,20 @@ test('reviewed regional shells, visible storeys, collision and distant silhouett
   const close=cells.build([near]);
   function checkTop(root:THREE.Object3D){
    let top=-Infinity;
+   const corners=raw.p.map(()=>-Infinity);
    root.traverse(o=>{
     if(!(o instanceof THREE.Mesh)||o.material!==wall)return;
     o.geometry.computeBoundingBox();
     top=Math.max(top,o.geometry.boundingBox.max.y);
+    if(id==='1264125166'){
+     const pos=o.geometry.getAttribute('position');
+     for(let i=0;i<pos.count;i++)raw.p.forEach(([x,z]:number[],j:number)=>{
+      if(Math.hypot(x-pos.getX(i),z-pos.getZ(i))<.001)corners[j]=Math.max(corners[j],pos.getY(i));
+     });
+    }
    });
+   // The central room is higher than all four corners of the restaurant.
+   if(id==='1264125166')for(const y of corners)expect(y-buildingGround(raw)).toBeCloseTo(3.2,4);
    expect(top-buildingGround(raw)).toBeCloseTo(height,4);
   }
   try{

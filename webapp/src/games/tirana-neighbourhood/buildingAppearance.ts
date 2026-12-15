@@ -4,6 +4,18 @@ import {mappedApartmentWindowRows} from './mappedApartmentWindowRows.mjs';
 import {canStyleBuilding,districtFinish} from './districtBuildingPalette.mjs';
 import {housingProfile} from '../tirana-east/housingCore.mjs';
 import * as T from 'three';
+// Bosco has a low wing at each end. Keep the original footprint for the
+// shop and for world queries. Only the rendered upper volume steps in.
+// reviewedWall is set only for a matching source outline and height.
+export function splitRestaurant(b:any){
+ if(b.id!=='1264125166'||b.reviewedWall==null||b.visualLevels!==2)return;
+ const [a,c,d,e]=b.p;
+ const point=(l:number[],r:number[],t:number)=>[l[0]+(r[0]-l[0])*t,l[1]+(r[1]-l[1])*t];
+ // Approximate proportions from the Don Bosko street photograph.
+ const upper=[point(a,c,.24),point(a,c,.86),point(e,d,.86),point(e,d,.24)];
+ return [{...b,h:b.h/2,visualLevels:1},{...b,foundation:b,p:upper,minHeight:b.h/2,visualLevels:1}];
+}
+
 /** Render-only updates for exact, ordered OSM outlines. A later map edit
  * to a wall, a roof or a footprint invalidates the review automatically. */
 export function resolveExterior(b:any) {

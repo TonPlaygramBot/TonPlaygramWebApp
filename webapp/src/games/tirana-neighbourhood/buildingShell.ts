@@ -7,7 +7,7 @@ import {buildingGround} from '../tirana-east/terrainCore.mjs';
 import * as T from 'three';
 import {CITY_FACADE_HILLSIDE_PLASTER,cityBuildingFacadeClass,sourceSurfaceClass} from './facadePhotomaterials';
 import {kodraPlasterWall} from './kodraPriftit.mjs';
-import {resolveExterior,sourceBuildingColour,windowRows} from './buildingAppearance';
+import {resolveExterior,sourceBuildingColour,splitRestaurant,windowRows} from './buildingAppearance';
 import {houseFace,houseGrid,housingProfile,mappedHouseRoof} from '../tirana-east/housingCore.mjs';
 import {cityFacadeCharacter} from './districtFacadeCharacter.mjs';
 import {wallWindowProjection,windowVertex} from './wallWindows.mjs';
@@ -19,13 +19,18 @@ const short=(v:number)=>Math.round(32767*v);
 const channel=(v:number)=>Math.round(65535*v);
 
 /** Direct footprint walls/roofs: no extrusion objects, window planes or trim boxes. */
-export function appendBuildingShell(b:any,positions:number[],colors:number[],facades?:number[],windows?:number[],partyWalls?:PartyWalls,batch?:ShellBatch){
+export function appendBuildingShell(b:any,positions:number[],colors:number[],facades?:number[],windows?:number[],partyWalls?:PartyWalls,batch?:ShellBatch,base=buildingGround(b)){
+ const tiers=splitRestaurant(b);
+ if(tiers){
+  for(const tier of tiers)appendBuildingShell(tier,positions,colors,facades,windows,partyWalls,batch,base);
+  return;
+ }
  b=resolveExterior(b);
  const outer=b.p.map((p:number[])=>new T.Vector2(p[0],p[1]));
  const holes=(b.holes||[]).map((ring:number[][])=>ring.map(p=>new T.Vector2(p[0],p[1])));
  const faces=T.ShapeUtils.triangulateShape(outer,holes);
  const points=[...outer,...holes.flat()];
- const base=buildingGround(b),low=base+(b.minHeight||0),high=base+Math.max((b.minHeight||0)+.1,b.h);
+ const low=base+(b.minHeight||0),high=base+Math.max((b.minHeight||0)+.1,b.h);
  const wallColor=sourceBuildingColour(b),roofColor=sourceBuildingColour(b,false);
  const wallFacade=facades ? sourceSurfaceClass(b)||(kodraPlasterWall(b)?CITY_FACADE_HILLSIDE_PLASTER:cityBuildingFacadeClass(b)) : 0;
  const roofFacade=facades ? sourceSurfaceClass(b,true):0;

@@ -18,7 +18,7 @@ Keep the existing authored tower heights. In particular the revised outline of 8
 
 ## Coverage and limits
 
-29,684 shells were at or below 3.2 m before this review and 29,680 remain in that range. This includes genuinely low structures. **28,709** still carry the unknown-height placeholder. Neither street names nor neighboring heights establish their actual dimensions.
+The initial review reduced the number of shells at or below 3.2 m from 29,684 to 29,680. This includes genuinely low structures. That review counted **28,709** unknown-height placeholders in its original scope. Neither street names nor neighboring heights establish their actual dimensions.
 
 The [Geofabrik Albania extract](https://download.geofabrik.de/europe/albania.html) dated 2026-12-12T21:21:21Z matched 33,844 active IDs. 4,302 had a positive numeric height or storey count. No matched shell at or below 3.2 m now has more than one mapped storey or a mapped height above 3.2 m. This check excludes nonnumeric tags.
 
@@ -108,7 +108,7 @@ The game uses original geometry and colours only.
 
 ## East Tirana and the Fresku approaches, 15 December 2026
 
-The current map has 34,064 unique building IDs including [three additional footprints](tirana-apartment-way-review.md). [Five other buildings](tirana-occupied-levels.md) use minimum heights from mapped interior levels.
+The preceding review at `f6d9bcc` had 34,064 unique building IDs including [three additional footprints](tirana-apartment-way-review.md). [Five other buildings](tirana-occupied-levels.md) use minimum heights from mapped interior levels.
 
 The three apartment outlines below still lack height and floor tags in the 12 December Geofabrik Albania extract. Data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL 1.0. We matched each corner to an existing game shop, counted the tiers up to the roof edge and checked another view. Heights include the street storey at the shared game scale. These estimates describe the visible front, with one height per footprint. They do not establish hidden roof setbacks, exact paint colours or the current state of the street.
 
@@ -134,3 +134,41 @@ Use the high quality preset and a 900 × 540 viewport. In the local CityRenderer
 | Petro Nini Luarasi, raised | 1037, 20, 206 | 1028, 7.2, 158 | 41° |
 
 Check the browser console as well as the images. The base build 9e8c8bf produced a fragment compilation failure for both apartment pane materials when the shared night lighting hook attempted to call a missing GLSL function. Both paths now import the same definition as the distant facade.
+
+
+## Muhamet Gjollesha, Don Bosko and Fresku, 15 December 2026
+
+The two Streets worlds and Racing each load 34,076 distinct IDs after adding
+[12 roof-confirmed footprints](tirana-compact-roof-review.md). Eight older
+footprints previously used 3.2 m despite visible upper levels. Four use
+[additional indoor evidence](tirana-occupied-levels.md) and four use the
+photographs below. Heights in metres follow the 3.2 m convention. The visible
+window pattern, shades, colours and offsets are visual estimates.
+
+| OSM way and site | Height in game | Panoramax by IrdiIs | Visible evidence used |
+| --- | ---: | --- | --- |
+| [462428113 v6](https://www.openstreetmap.org/way/462428113/history/6), Mulliri | 16 m | [24 February 2026](https://panoramax.xyz/#pic=5246208d-75ca-4122-982d-91b6bf97ea97) and [approach](https://panoramax.xyz/#pic=ec10bc0e-176c-494b-a375-c7733ca3a20f) | Shop and four upper rows. Both exposed fronts show stacked balconies with enclosed and open sections. |
+| [462428112 v6](https://www.openstreetmap.org/way/462428112/history/6), Sophie | 16 m | [24 February 2026](https://panoramax.xyz/#pic=5246208d-75ca-4122-982d-91b6bf97ea97) | Four upper levels along the long frontage with canopies. Leave the blind return free of upper windows and omit the temporary advertisement. |
+| [1264125166 v1](https://www.openstreetmap.org/way/1264125166/history/1), Bosco Restaurant | 6.4 m | [17 February 2026](https://panoramax.xyz/#pic=91079d6c-68ac-48bc-a504-1bd36a4efa3a) | Low wings flanking a narrower glazed room with three dark window grids, the left grid narrower. Both render paths use the same foundation and setbacks. World queries retain one bounding height over the original footprint. |
+| [443666789 v7](https://www.openstreetmap.org/way/443666789/history/7), Big Market on Muhamed Deliu | 19.2 m | [20 February 2026](https://panoramax.xyz/#pic=c46be08c-59b2-48c7-acfc-510bc53c20be) | Store, tall glazed level, striped balcony level, pale row, blue band, upper window row. Exclude the narrow roof trim. |
+
+The 12 December Geofabrik extract matches the first three retained rings to
+the centimetre. On Muhamed Deliu the same mapped operator and street remain
+but the later twelve-point way extends up to 13.5 m beyond the retained
+four-point ring. The review keeps the game's existing corners so the shops,
+road and adjoining buildings stay aligned. Recheck the extension separately
+against adjacent map geometry before adopting it. The visual trim is tied to
+the exact retained coordinates. A changed ring or a new height or levels tag
+invalidates the estimate.
+
+For repeatable comparisons with `f6d9bcc`, use the high preset, clear sky at
+14:48 and a 900 × 540 viewport. Coordinates are relative to the target's
+ground elevation.
+
+| View | Camera | Target | Vertical field of view |
+| --- | --- | --- | ---: |
+| Muhamet Gjollesha | −1363, 2.3, −59 | −1333, 7.45, −27 | 46° |
+| Don Bosko | −1238, 2.4, −1041 | −1191, 4, −1052 | 29° |
+| Muhamed Deliu | 3360, 2.8, −2191 | 3386, 9, −2232 | 43° |
+| Sadik Hoxha | 2502, 45, 711 | 2532, 5, 734 | 50° |
+| Gjollesha, second angle | −1362, 6, 1 | −1332, 8, −17 | 48° |
