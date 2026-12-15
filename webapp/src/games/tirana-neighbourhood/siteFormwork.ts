@@ -2,7 +2,7 @@ import * as T from 'three';
 import {facadeEdges} from '../tirana-city-source/sourceCore.mjs';
 
 type Point = [number,number,number];
-type Site = {id:string; p:number[][]; h:number; minHeight?:number; siteUnderConstruction?:boolean};
+type Site = {id:string; p:number[][]; h:number; minHeight?:number; siteUnderConstruction?:boolean; gateEdge?:number};
 const palette = new Map<number,T.Color>();
 const paletteColour = (hex:number)=>{
   if (!palette.has(hex)) palette.set(hex,new T.Color(hex));
@@ -23,7 +23,11 @@ export function siteFormwork(site:Site) {
     positions.push(...a,...b,...c,...a,...c,...d);
     for(let i=0;i<6;i++) colours.push(r*shade,g*shade,blue*shade);
   }
-  const edges=facadeEdges(site.p).filter(e=>e.length>=1.6).sort((a,b)=>b.length-a.length);
+  // For newly reviewed footprints, put the detailed gate on the side
+  // facing the nearest named street. Retain the longest side elsewhere.
+  const front=site.gateEdge===undefined ? undefined : site.p[site.gateEdge];
+  const edges=facadeEdges(site.p).filter(e=>e.length>=1.6)
+    .sort((a,b)=>Number(b.a===front)-Number(a.a===front)||b.length-a.length);
   let remaining=44;
   for(const [index,e] of edges.entries()){
     if(!remaining) break;
@@ -56,7 +60,7 @@ export function siteFormwork(site:Site) {
       const variant=(seed+index+3*i)%5;
       const gate=i===Math.floor(count/2);
       beam(end-.16,i===count-1?end-.012:end+.15,.03,top,.094,concrete);
-      // Keep the longest elevation fully detailed. On the returns retain
+      // Keep the front elevation fully detailed. On the returns retain
       // the structural rhythm without modeling every rib and mortar joint.
       if(index>0){
         const infill=variant===0 || variant===3;
@@ -93,8 +97,8 @@ export function siteFormwork(site:Site) {
       const folds=Math.min(18,Math.ceil(span/.3));
       for(let j=1;j<folds;j++){
         const x=start+span*j/folds;
-        panel(x-.023,x,.04,h,.119,gate?0x263637:0x445960);
-        panel(x,x+.02,.04,h,.119,gate?0x526365:0x839493);
+        quad(p(x-.023,.04,.113),p(x,.04,.119),p(x,h,.119),p(x-.023,h,.113),gate?0x263637:0x445960);
+        quad(p(x,.04,.119),p(x+.02,.04,.113),p(x+.02,h,.113),p(x,h,.119),gate?0x526365:0x839493);
       }
       panel(start+.01,end-.01,h-.063,h,.122,0xb8c2c1);
       if(gate){
@@ -104,6 +108,12 @@ export function siteFormwork(site:Site) {
         for(let x=start+.14;x<Math.min(end-.39,start+9);x+=.36){
           quad(p(x,h-.46,.128),p(x+.14,h-.46,.128),p(x+.28,h-.3,.128),p(x+.14,h-.3,.128),0x2b2f33);
         }
+        // Galvanised hinges and a sliding bolt, kept inside the trim budget.
+        for(const x of [start+.07,end-.07])for(const y of [.32,h-.66]){
+          beam(x-.04,x+.04,y,y+.18,.127,0x98a5a5);
+        }
+        panel(centre-.21,centre+.21,.88,1.03,.124,0x202b2f);
+        beam(centre-.16,centre+.14,.93,.98,.128,0xc2ccca);
       }
     }
   }

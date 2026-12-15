@@ -17,12 +17,14 @@ import {RESIDENTIAL_FRONTAGE_PANELS} from '../webapp/src/games/tirana-environmen
 import {ORDINARY_BOUNDARY_PANELS} from '../webapp/src/games/tirana-environment/mappedOrdinaryBoundaryData.mjs';
 
 import {REVIEWED_ROOF_SITES as compact} from '../webapp/src/games/tirana-city-source/reviewedRoofSites.mjs';
+import {REVIEWED_WORK_SITES as works} from '../webapp/src/games/tirana-neighbourhood/reviewedWorkSites.mjs';
+import {frontage} from '../webapp/src/games/tirana-city-source/sourceCore.mjs';
 import {BOUNDARY_INFILL} from '../webapp/src/games/tirana-environment/mappedBoundaryInfill.mjs';
 import {BOUNDARY_EXTENSIONS} from '../webapp/src/games/tirana-environment/mappedBoundaryExtensions.mjs';
 import {wallWindowProjection} from '../webapp/src/games/tirana-neighbourhood/wallWindows.mjs';
 import {CANOPY_TREES} from '../webapp/src/games/tirana-street-life/canopyRegistry.mjs';
 
-const reviewed=[...added,...compact];
+const reviewed=[...added,...compact,...works];
 const edges=p=>p.map((q,i)=>[q,p[(i+1)%p.length]]);
 function distanceToEdge(p,a,b){
   if(inside(...a,p)||inside(...b,p))return 0;
@@ -32,6 +34,26 @@ function distanceToRing(p,q){
   if(inside(...p[0],q))return 0;
   return Math.min(...edges(q).map(([c,d])=>distanceToEdge(p,c,d)));
 }
+
+test('construction uses each work footprint once, with street-facing trim and no inferred storeys',()=>{
+  assert.deepEqual(works.map(b=>b.id),['1567931236','1568006555','1572364113','1572445870','1576453673','1576453674']);
+  for(const b of works){
+    for(const world of [streets,november,racing]){
+      assert.deepEqual(world.buildings.filter(other=>other.id===b.id),[b]);
+      assert.equal(world.buildings.some(other=>other.id===b.constructionArea),false);
+    }
+    assert.deepEqual(b.tags,{building:'construction'});
+    assert.equal(b.heightSource,'visual_estimate');
+    assert.equal(b.levels,undefined);
+    assert.equal(b.p[b.gateEdge],frontage({footprint:b.p},november.roads).a);
+    const [x,z,u,v]=bounds(b.p);
+    for(const tree of CANOPY_TREES){
+      if(tree.x<x-1||tree.x>u+1||tree.z<z-1||tree.z>v+1)continue;
+      const point=[tree.x,tree.z];
+      assert.ok(distanceToEdge(b.p,point,point)>=1,b.id);
+    }
+  }
+});
 
 test('each world includes the three source contours once with strictly visual height estimates',()=>{
   assert.deepEqual(added.map(b=>[b.id,b.sourceVersion,b.p.length]),[
