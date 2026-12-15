@@ -2,7 +2,7 @@ import {
   BALL_RADIUS, GRAVITY, canQueueSwing, reviewActive, shotPlan, side,
   type Input, type MatchState, type Seat
 } from './engine';
-import { groundTime, lineCall } from '../../../../shared/tennis/court';
+import { NET_HALF_WIDTH, groundTime, lineCall } from '../../../../shared/tennis/court';
 
 export type Point = { x: number; z: number };
 
@@ -18,7 +18,7 @@ export function incomingBounce(state: MatchState, seat: Seat) {
   if (state.phase !== 'rally' || b.bounces || b.last === seat ||
       reviewActive(state) || b.vz * side(seat) <= 0) return null;
   const t = groundTime(b), net = -b.z / b.vz;
-  if (net > 0 && net <= t && Math.abs(b.x + b.vx * net) < 5.6 &&
+  if (net > 0 && net <= t && Math.abs(b.x + b.vx * net) < NET_HALF_WIDTH &&
       b.y + b.vy * net - GRAVITY * net * net / 2 < .98 + BALL_RADIUS) return null;
   const x = b.x + b.vx * t, z = b.z + b.vz * t;
   if (z * side(seat) <= 0 || !Number.isFinite(x + z + t)) return null;

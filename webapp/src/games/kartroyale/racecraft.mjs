@@ -163,9 +163,18 @@ export function planRacecraft(r,near,racers,time,defensiveSide=0,allowNewPass=tr
   // Predict a short cut-in using the actual velocity direction, not just heading.
   const heading=(o.velocityYaw??o.yaw)-near.yaw;
   const predictedLane=o.speed>5&&Math.cos(heading)>.8?lane-Math.sin(heading)*o.speed*.45:lane;
-  return {other:o,ahead:dx*s+dz*c,lane,predictedLane,
+  // On a 6.2 m straight a wide kart has 1.87 m of passing room. The
+  // usual lane-change buffer can consume all of that even when both karts
+  // run parallel. Measure their actual tyres, keeping a 15 cm margin.
+  // Keep the full buffer for cut-ins, rear traffic and the standing grid.
+  const ahead=dx*s+dz*c;
+  const parallel=circuit&&time>=1&&ahead>0&&ahead<32&&o.speed>=3&&!o.airborne&&!r.airborne&&
+    Math.cos(heading)>.995&&Math.abs(predictedLane-lane)<.35;
+  const width=parallel?footprintRadius(o,c,-s)+footprintRadius(r,c,-s)+.15:
+    ((r.bodyWidth||KART_WIDTH)+(o.bodyWidth||KART_WIDTH))*.5+.35;
+  return {other:o,ahead,lane,predictedLane,
    gap:((r.bodyLength||KART_LENGTH)+(o.bodyLength||KART_LENGTH))*.5,
-   width:((r.bodyWidth||KART_WIDTH)+(o.bodyWidth||KART_WIDTH))*.5+.35};
+   width,parallel};
  }).filter(o=>o.ahead> -Math.max(10,o.gap + 2.5 + (o.other.speed-r.speed)*.7) && o.ahead<55);
  if(circuit){
   const pass=slowPass(r,near,circuit,racers,traffic,time,room);
@@ -237,13 +246,16 @@ export function planRacecraft(r,near,racers,time,defensiveSide=0,allowNewPass=tr
  }
  let speedLimit=Infinity,blocked=false,boostSafe=!towing;
  for(const o of traffic){
-  if(o.ahead<=0||Math.min(Math.abs(o.lane-current),Math.abs(o.predictedLane-current))>=o.width)continue;
+  // The smoothed steering target can be a metre ahead of the chassis
+  // during turn-in, or never quite reach the edge of the lane.
+  const occupiedLane=o.parallel?near.lane:current;
+  if(o.ahead<=0||Math.min(Math.abs(o.lane-occupiedLane),Math.abs(o.predictedLane-occupiedLane))>=o.width)continue;
   const free=Math.max(0,o.ahead-o.gap-1.0);
   const closing=Math.max(0,r.speed-o.other.speed);
   if(free<8+closing*.8)boostSafe=false;
   // Prediction reserves nitro; only an occupied lane can command a full stop.
   // Treating a possible cut-in as a stopped obstacle deadlocks tight hairpins.
-  if(Math.abs(o.lane-current)>=o.width)continue;
+  if(Math.abs(o.lane-occupiedLane)>=o.width)continue;
   // In a tight hairpin the road tangent can already point back along the
   // entry queue. A stationary kart behind the rear bumper may then project
   // just ahead into our *intended* lane. Keep its lane reserved, but let the

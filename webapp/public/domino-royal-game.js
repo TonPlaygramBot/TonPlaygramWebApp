@@ -1598,14 +1598,26 @@ function positionCameraForViewport({ force = false } = {}) {
   controls.update();
 }
 
-function updateTurnCameraFocus() {
-  if (cameraHasUserControl) {
-    return;
+function getTurnSeatTarget(index, target) {
+  const focusSeat = seatBasisForIndex(visualSeat(index));
+  const focusCenter = getActiveCameraTarget();
+  const isSideSeat = Math.abs(focusSeat.position.x) > Math.abs(focusSeat.position.z);
+  // Stay near the centre on the local turn so the opposite face remains
+  // visible. The old large downward tilt only framed the table and chair.
+  const seatWeight = createTablePlayers
+    ? (isSideSeat ? 0.69 : 0.115)
+    : CAMERA_TURN_SEAT_WEIGHT + (isSideSeat ? CAMERA_TURN_SIDE_SEAT_EXTRA_WEIGHT : 0);
+  target.copy(focusCenter).lerp(focusSeat.position, seatWeight);
+  if (isSideSeat) {
+    target.x +=
+      Math.sign(focusSeat.position.x || 0) * CAMERA_TURN_SIDE_SEAT_SCREEN_OFFSET;
   }
+  target.y = TABLE_HEIGHT + CAMERA_TARGET_LIFT + CAMERA_TARGET_EXTRA * 0.5;
+  return target;
+}
 
-  if (cameraViewMode === VIEW_MODES.twoD) {
-    return;
-  }
+function updateTurnCameraFocus() {
+  if (cameraHasUserControl || cameraViewMode === VIEW_MODES.twoD) return;
 
   if (!Number.isInteger(current)) {
     turnFocusTarget.copy(getActiveCameraTarget());
@@ -1614,21 +1626,7 @@ function updateTurnCameraFocus() {
     return;
   }
 
-  const focusSeat = seatBasisForIndex(visualSeat(current));
-  const focusCenter = getActiveCameraTarget();
-  const isSideSeat = Math.abs(focusSeat.position.x) > Math.abs(focusSeat.position.z);
-  // Stay near the centre on the local turn so the opposite face remains
-  // visible. The old large downward tilt only framed the table and chair.
-  const seatWeight = createTablePlayers
-    ? (isSideSeat ? 0.69 : 0.115)
-    : CAMERA_TURN_SEAT_WEIGHT + (isSideSeat ? CAMERA_TURN_SIDE_SEAT_EXTRA_WEIGHT : 0);
-  turnSeatTarget.copy(focusCenter).lerp(focusSeat.position, seatWeight);
-  if (isSideSeat) {
-    turnSeatTarget.x +=
-      Math.sign(focusSeat.position.x || 0) * CAMERA_TURN_SIDE_SEAT_SCREEN_OFFSET;
-  }
-  turnSeatTarget.y = TABLE_HEIGHT + CAMERA_TARGET_LIFT + CAMERA_TARGET_EXTRA * 0.5;
-
+  getTurnSeatTarget(current, turnSeatTarget);
   const now = performance.now();
   if (now < turnDominoFocusUntil) {
     turnFocusTarget.copy(turnDominoTarget);
@@ -4486,8 +4484,8 @@ scene.add(arenaG);
 // reflection target in the same Three namespace as the public runtime.
 const placementAnimations = [];
 const venue = installTonPlayGramArena(scene, renderer, {
-  focusObject: () => placementAnimations[0]?.mesh,
   three: THREE, game: 'Domino Royal', radius: TABLE_RADIUS * 2.85, floorY: -.01,
+  focusObject: () => placementAnimations[0]?.mesh,
   readout(show) {
     const won = gameFinished ? winnerIndex ?? lastHandWinnerIndex : null;
     if (gameFinished && won == null) return show('ROUND', 'END', 'WIN', '–');
@@ -5563,6 +5561,7 @@ const seatBadges = [];
 let humanSeatBadgeAnchor = null;
 const HUMAN_SEAT_BADGE_BOTTOM_OFFSET = 82;
 const HUMAN_SEAT_BADGE_LEFT_OFFSET = -6;
+const LANDSCAPE_BADGE_INSET = 60;
 const seatOverlay = document.createElement('div');
 seatOverlay.id = 'seatOverlay';
 document.body.appendChild(seatOverlay);
@@ -5814,8 +5813,10 @@ function updateSeatBadgePositions() {
     let x = projectedX;
     let y = projectedY;
     if (idx === human) {
-      const anchorX =
-        rect.left + rect.width * 0.5 + HUMAN_SEAT_BADGE_LEFT_OFFSET;
+      // In landscape the rack occupies the usual badge and selfie position.
+      const anchorX = rect.left + (rect.width > rect.height
+        ? LANDSCAPE_BADGE_INSET
+        : rect.width * 0.5 + HUMAN_SEAT_BADGE_LEFT_OFFSET);
       const anchorY = rect.top + rect.height - HUMAN_SEAT_BADGE_BOTTOM_OFFSET;
       if (!humanSeatBadgeAnchor) humanSeatBadgeAnchor = { x: anchorX, y: anchorY };
       humanSeatBadgeAnchor.x = anchorX;
@@ -8894,6 +8895,65 @@ function computeHandSlotPosition(
   return new THREE.Vector3(x0 + outwardX + offset, handY, z0 + outwardZ);
 }
 
+// Fit the physical rack to the local turn, even when it is being dealt
+// during a camera sweep. Keep the usual spacing until a stock draw would
+// clip the end tiles, then centre two rows above the action buttons.
+function fitLocalDominoRack(hand, railY, rightEdge) {
+  if (!hand?.length || cameraViewMode !== VIEW_MODES.threeD) return;
+  const view = new THREE.PerspectiveCamera(camera.fov, camera.aspect, camera.near, camera.far);
+  const eye = view.position.copy(getSeatedCameraLockedPosition());
+  view.lookAt(getTurnSeatTarget(human, new THREE.Vector3()));
+  view.updateMatrixWorld();
+  const center = computeHandSlotPosition(human, 0, 1);
+  const width = DOMINO_WIDTH * HUMAN_PLAYER_HAND_TILE_SCALE;
+  const step = computeHandSlotPosition(human, 1, 2).x * 2;
+  // Intersect the screen-space button edge with the upright rack plane.
+  const atHeight = ndcY => {
+    const p = new THREE.Vector3(0, ndcY, 0).unproject(view);
+    return eye.y + (p.y - eye.y) * (center.z - eye.z) / (p.z - eye.z);
+  };
+  const floor = atHeight(railY);
+  const ceiling = atHeight(-0.12); // Reserve the upper 56% of the canvas for play.
+  const pitch = width * 2.26; // Each upright tile is twice as tall as it is wide.
+  // The upper front corners are closest to the seated camera.
+  const top = Math.min(ceiling, Math.max(center.y + pitch, floor + 2 * pitch));
+  const front = new THREE.Vector3(1, top, center.z + width * 0.1).project(view);
+  const availableWidth = 2 * rightEdge / front.x;
+  const rows = step * hand.length > availableWidth ? 2 : 1;
+  const columns = Math.ceil(hand.length / rows);
+  const scale = Math.min(
+    1,
+    availableWidth / (columns * step),
+    Math.max(0.6, (ceiling - floor) / (rows * pitch))
+  );
+  const y = Math.max(center.y, floor + rows * pitch * scale / 2);
+  hand.forEach((tile, i) => {
+    if (!tile.mesh) return;
+    const row = Math.floor(i / columns);
+    const count = row ? hand.length - columns : columns;
+    const x = i % columns - (count - 1) / 2;
+    // On rotation, retarget a draw without restarting it or moving its
+    // in-flight mesh. A selected tile keeps its mesh and highlight too.
+    const draw = drawAnimations.find(anim => anim.tile === tile);
+    const size = draw?.endScale ?? tile.mesh.scale;
+    const position = draw?.end ?? tile.mesh.position;
+    size.multiplyScalar(width * scale / size.x);
+    position.set(x * step * scale, y + ((rows - 1) / 2 - row) * pitch * scale, center.z);
+  });
+}
+
+function layoutLocalDominoRack() {
+  if (cameraViewMode !== VIEW_MODES.threeD) return;
+  const rect = renderer.domElement.getBoundingClientRect();
+  const rail = document.getElementById('railControls')?.getBoundingClientRect();
+  if (!rect.width || !rect.height || !rail?.height) return;
+  // Leave three percent on either edge, or space for the landscape badge.
+  const gutter = rect.width > rect.height ? LANDSCAPE_BADGE_INSET * 2 : 0;
+  const rightEdge = THREE.MathUtils.clamp(1 - 2 * gutter / rect.width, 0.5, 0.94);
+  const railY = 1 - 2 * (rail.top - rect.top - 8) / rect.height;
+  fitLocalDominoRack(players[human]?.hand, railY, rightEdge);
+}
+
 function renderHands() {
   clearSelectedHighlight();
   activeHandMeshes.forEach((mesh) => {
@@ -8947,6 +9007,7 @@ function renderHands() {
       }
     });
   });
+  layoutLocalDominoRack();
   updateLeaderboardCard();
   refreshAllDominoCharacterRacks();
 }
@@ -11694,6 +11755,7 @@ function onResize() {
   } else {
     positionCameraForViewport({force: cameraViewMode === VIEW_MODES.threeD});
   }
+  layoutLocalDominoRack();
   updateSeatBadgePositions();
   labelDominoEnds();
   updateLeaderboardVisibility();

@@ -15,17 +15,27 @@ function helper(name){return block('function '+name+'(', '\n}')+'\n}';}
 const mount=new Function('THREE','N','local','width','height',[
   block('const MODEL_SCALE =','function normalizeAvatarSource'),
   block('const TABLE_PLAYFIELD_SIDE_EXPANSION =',';')+';',
+  block('const LANDSCAPE_BADGE_INSET =',';')+';',
   block('const TABLE_OUTER_RADIUS =','(function buildTable()'),
   block('const SCALE = MODEL_SCALE *','function getTileSpanAlongChain'),
-  'human=local; const createTablePlayers=true,controls={target:CAMERA_TARGET.clone()};let current=human;',
+  'human=local; const createTablePlayers=true,controls={target:CAMERA_TARGET.clone()},drawAnimations=[];let current=human;',
   'const camera=new THREE.PerspectiveCamera(CAMERA_FOV,width/height,CAMERA_NEAR,CAMERA_FAR);',
   'function getViewportMetrics(){return {isPortrait:width<height}}',
+  `const players=[], rail={height:56}, canvas={width:width*.97,height:height*.97,top:height*.015};
+  const renderer={domElement:{getBoundingClientRect:()=>canvas}};
+  const document={getElementById:id=>id==='railControls' ? {getBoundingClientRect:()=>rail} : null};`,
   block('const turnFocusTarget =',"controls.addEventListener('start'"),
   ...['seatBasisForAngle','seatBasisForIndex','visualSeat','getActiveCameraConstraints',
     'getActiveCameraTarget','computeDesiredCameraPosition','clampCameraPosition',
-    'getSeatedCameraLockedPosition','applySeatedCameraLookAtTarget','updateTurnCameraFocus',
-    'layoutSeat','computeHandSlotPosition'].map(helper),
-  `return {visualSeat,camera,focus(i){
+    'getSeatedCameraLockedPosition','applySeatedCameraLookAtTarget','getTurnSeatTarget','updateTurnCameraFocus',
+    'layoutSeat','computeHandSlotPosition','fitLocalDominoRack','layoutLocalDominoRack',
+    'findPickRoot','pickDominoTarget'].map(helper),
+  `return {visualSeat,camera,drawAnimations,pick:pickDominoTarget,
+  fit(hand,railTop){
+    players[human]={hand};
+    rail.top=railTop;
+    layoutLocalDominoRack();
+  },focus(i){
     current=i;
     for(let k=0;k<140;k++)updateTurnCameraFocus();
     camera.updateMatrixWorld();
@@ -43,6 +53,65 @@ test('Domino places the correct touch rack on every local seat and a lone oppone
     if(n===2)assert.equal(visualSeat(1-local),2);
     assert.ok(rack(0).x<0&&rack(6).x>0&&rack(0).z>0);
   }
+});
+
+function makeHand(count, owner) {
+  const body = new T.BoxGeometry(1, 2, .22);
+  return Array.from({length:count}, () => {
+    const mesh = new T.Mesh(body);
+    mesh.scale.z = .016 / .22 / .1;
+    mesh.userData.owner = owner;
+    return {mesh};
+  });
+}
+
+test('a forced draw keeps both rows above the buttons and each physical tile tappable', () => {
+  for (const [w,h,rail] of [
+    [320,568,373],[360,800,605],[390,844,649],[390,844,615],[430,932,737],[844,390,330]
+  ]) {
+    for (const local of [0,1]) {
+      const {camera,focus,pick,fit} = mount(T,2,local,w,h);
+      focus(local);
+      for (const count of [1,7,8,9,10,12,15,21]) {
+        const hand = makeHand(count,local);
+        fit(hand,rail);
+        const meshes = hand.map(t=>t.mesh);
+        const rows = new Set(meshes.map(m=>m.position.y));
+        if (count === 7 || w > h) assert.equal(rows.size,1);
+        if (count === 12 && w === 390) assert.equal(rows.size,2);
+        for (const mesh of meshes) {
+          const point = mesh.position.clone().project(camera);
+          const hit = pick(new T.Raycaster(),camera,point,meshes,{},local);
+          assert.equal(hit?.uuid,mesh.uuid);
+          for (const x of [-.5,.5]) for (const y of [-1,1]) {
+            const face = mesh.localToWorld(new T.Vector3(x,y,.11)).project(camera);
+            const screenY = h * (.5 - .485 * face.y);
+            if (w>h) assert.ok((face.x + 1) * w * .485 > 110, 'clear of the selfie and seat name');
+            assert.ok(Math.abs(face.x)<.98 && screenY < rail && screenY > h*.53,
+              [w,h,count,face.x,screenY].join(','));
+          }
+        }
+      }
+    }
+  }
+});
+
+test('rotation retargets the pending draw without moving the airborne tile or replacing the hand', () => {
+  const phone = mount(T,2,0,390,844);
+  const wide = mount(T,2,0,844,390);
+  const hand = makeHand(13,0);
+  const tile = hand.at(-1);
+  const draw = {tile,end:new T.Vector3(),endScale:tile.mesh.scale.clone()};
+  phone.drawAnimations.push(draw);
+  wide.drawAnimations.push(draw);
+  phone.fit(hand,649);
+  assert.ok(draw.end.y < hand[0].mesh.position.y);
+  wide.fit(hand,330);
+  assert.equal(draw.end.y,hand[0].mesh.position.y);
+  assert.equal(draw.end.x,-hand[0].mesh.position.x);
+  assert.deepEqual(draw.endScale,hand[0].mesh.scale);
+  assert.equal(tile.mesh.position.length(),0);
+  assert.equal(tile.mesh.scale.x,1);
 });
 
 test('the seated view contains both ends of the local hand and the opposite face',()=>{

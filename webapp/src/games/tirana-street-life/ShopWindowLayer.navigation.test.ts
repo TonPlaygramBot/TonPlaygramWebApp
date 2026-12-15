@@ -349,3 +349,44 @@ it('defers workshop stock until a nearby shop is visible, separates its page and
     expect(revoke).toHaveBeenCalledTimes(1);
   }finally{vi.useRealTimers();vi.unstubAllGlobals();}
 });
+
+it('shares the service page on approach and reserves only the fixed panes, even at the last slot',()=>{
+  vi.useFakeTimers();
+  const create=vi.fn(()=>'blob:service'),revoke=vi.fn();
+  const img=new Image();
+  const request=vi.spyOn(T.ImageLoader.prototype,'load').mockImplementation(()=>new Image());
+  const street=layer(),district=layer();
+  const plan=windowPlan({id:'mapped',buildingId:'25',kind:'bureau_de_change',width:4})!;
+  const show=(target:ShopWindowLayer,distance:number,open=true)=>{
+    target.begin();
+    target.add({...plan,palette:3},origin,distance,true,open);
+    target.end();
+    return target.mesh.geometry.attributes.windowDisplay;
+  };
+  show(street,5);
+  request.mock.calls[0][1]!(new Image());
+  vi.stubGlobal('URL',class extends URL {static createObjectURL=create;static revokeObjectURL=revoke;});
+  vi.stubGlobal('Image',class {constructor(){return img;}});
+  try{
+    show(street,4,false);show(district,22);vi.runAllTimers();
+    expect(create).not.toHaveBeenCalled();
+    show(street,4);show(district,4);vi.runAllTimers();
+    expect(create).toHaveBeenCalledTimes(1);
+    img.onload!(new Event('load'));
+    for(const target of [street,district]){
+      const display=show(target,4);
+      expect(display.getX(0)).toBe(128);
+      expect(display.getX(1)).toBe(0);
+      expect(show(target,22).getX(0)).toBe(0);
+      expect(show(target,4,false).getX(0)).toBe(0);
+    }
+    const shader={...T.ShaderLib.standard,uniforms:{}} as T.WebGLProgramParametersWithUniforms;
+    street.mesh.material.onBeforeCompile(shader,{} as T.WebGLRenderer);
+    expect(shader.uniforms.shopService.value.image).toBe(img);
+    expect(shader.uniforms.shopWorkshop.value).toBeNull();
+    const free=vi.spyOn(shader.uniforms.shopService.value,'dispose');
+    street.dispose();expect(free).not.toHaveBeenCalled();
+    district.dispose();expect(free).toHaveBeenCalledTimes(1);
+    expect(revoke).toHaveBeenCalledTimes(1);
+  }finally{vi.useRealTimers();vi.unstubAllGlobals();}
+});

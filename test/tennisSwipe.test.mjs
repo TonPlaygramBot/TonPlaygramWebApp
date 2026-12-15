@@ -13,8 +13,11 @@ import {
   neutralInput,
   setInput,
   advance,
+  shotPlan,
+  stepMatch,
   side
 } from '../shared/tennis/engine.js';
+import { groundTime } from '../shared/tennis/court.js';
 import { advanceBall } from '../shared/tennis/physics.js';
 
 function swipe(duration, width = 390, samples = 12, delay = 0) {
@@ -151,6 +154,123 @@ function firstBounce(state) {
   assert.ok(impact, 'the shot bounces within five seconds');
   return impact;
 }
+
+// Mirror a live rally around the net so both players start the same distance
+// from contact. Launch through the real swing path, including aim and spin.
+function rallyShot(seat, x, z, input) {
+  const s = createMatch({ ai: false });
+  s.phase = 'rally';
+  s.time = 1;
+  const sign = side(seat);
+  const contact = { x: x * sign, z: z * sign };
+  Object.assign(s.players[seat], { x: contact.x, z: Math.max(1.8, z) * sign });
+  Object.assign(s.players[1 - seat], { x: -1.08 * sign, z: -10.6 * sign });
+  Object.assign(s.ball, contact, {
+    y: 1.2,
+    last: 1 - seat,
+    serve: false,
+    bounces: 1
+  });
+  setInput(s, seat, { ...neutralInput(), ...input, swing: 1 });
+  stepMatch(s);
+  assert.equal(s.ball.last, seat);
+  return s;
+}
+
+test('one early return survives the approach of reachable drives, topspin and slices', () => {
+  const misses = { flat: 0, topspin: 0, slice: 0 };
+  for (const shot of Object.keys(misses))
+    for (const power of [0.1, 0.3, 0.55, 0.7, 1])
+      for (const x of [-3.4, -1, 1, 3.4])
+        for (const z of [4, 7, 10, 12])
+          for (const aim of [-1, -0.7, 0, 0.7, 1]) {
+            const seat = z < 8 ? 0 : 1;
+            const s = rallyShot(seat, x, z, {
+              shot,
+              power,
+              aim: aim * side(seat)
+            });
+            setInput(s, 1 - seat, {
+              ...neutralInput(),
+              swing: 1,
+              shot: 'slice'
+            });
+            for (
+              let i = 0;
+              i < 360 && s.phase === 'rally' && s.ball.last === seat;
+              i++
+            )
+              stepMatch(s);
+            if (s.ball.last === seat) misses[shot]++;
+            else assert.equal(s.events.at(-1).label, 'slice');
+          }
+  assert.deepEqual(misses, { flat: 0, topspin: 0, slice: 0 });
+});
+
+test('a queued return still needs a player in reach and cannot carry into the next point', () => {
+  for (const seat of [0, 1]) {
+    const s = rallyShot(seat, 3.4, 12, { shot: 'slice', power: 0.1 });
+    const receiver = s.players[1 - seat];
+    receiver.x = receiver.targetX = 5.2 * side(seat);
+    receiver.z = receiver.targetZ = -13.3 * side(seat);
+    setInput(s, 1 - seat, { ...neutralInput(), assist: false, swing: 1 });
+    for (let i = 0; i < 600 && s.phase === 'rally'; i++) stepMatch(s);
+    assert.equal(s.lastPoint, seat);
+    assert.equal(s.players[1 - seat].queuedInput, null);
+    assert.equal(s.events.filter((e) => e.type === 'hit').length, 1);
+  }
+});
+
+// Find the angle for a shallow landing using the engine's maximum travel
+// distance at this power, then play that direction as a normal stroke.
+function shallowSwipe(seat, x, z, beyondNet, depth) {
+  const sign = side(seat);
+  const origin = { x: x * sign, z: z * sign };
+  const input = {
+    ...neutralInput(),
+    power: 0.1,
+    depth,
+    direction: { x: -sign, z: -0.01 * sign }
+  };
+  const { length } = shotPlan(
+    createMatch({ ai: false }),
+    seat,
+    input,
+    false,
+    origin
+  );
+  const dz = z + beyondNet;
+  const direction = {
+    x: -Math.sqrt(length ** 2 - dz ** 2) * sign,
+    z: -dz * sign
+  };
+  return rallyShot(seat, x, z, { ...input, direction });
+}
+
+test('a wide swipe landing just beyond the net cannot stall play with an extreme arc', () => {
+  for (const seat of [0, 1]) {
+    const s = shallowSwipe(seat, 3.6, 12, 0.001);
+    const flight = groundTime(s.ball);
+    assert.ok(
+      Math.abs(s.ball.z + s.ball.vz * flight + side(seat) * 0.001) < 1e-8
+    );
+    assert.ok(flight < 2, 'no automatic lift outside the net posts');
+    for (let i = 0; i < 400 && s.phase === 'rally'; i++) stepMatch(s);
+    assert.equal(s.lastPoint, 1 - seat);
+    assert.equal(s.pointCount, 1);
+    assert.match(s.message, /^Out/);
+  }
+});
+
+test('a low volley just inside the post can still hit the net when clearance needs an extreme arc', () => {
+  for (const seat of [0, 1]) {
+    const s = shallowSwipe(seat, 0, 0.71, 0.008, 0);
+    assert.ok(groundTime(s.ball) <= 3.001);
+    for (let i = 0; i < 400 && s.phase === 'rally'; i++) stepMatch(s);
+    assert.equal(s.lastPoint, 1 - seat);
+    assert.match(s.message, /^Net/);
+  }
+});
 
 test('a forward swipe reaches the selected depth at each in-court angle on either end', () => {
   for (const seat of [0, 1]) {

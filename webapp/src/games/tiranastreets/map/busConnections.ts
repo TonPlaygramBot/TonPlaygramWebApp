@@ -2,7 +2,7 @@ import {platformDirectory,type Platform} from '../../tirana-street-life/platform
 
 type Point={x:number;z:number};
 type Near={stop:Platform;distance:number};
-type Link={
+export type Link={
   board:Near;
   exit:Near;
   ref:string;
@@ -10,6 +10,23 @@ type Link={
   relation:number;
   mappedStops:number;
 };
+
+export type BusJourney={
+  ref:string;
+  to:string;
+  stops:Platform[];
+  start:Point;
+  target:Point;
+};
+
+// The directory retains only known platforms in travel order. Slice the
+// exact service we matched, stopping at this exit even on loop services.
+export function busJourney({board,exit,ref,to,relation,mappedStops}:Link,start:Point,target:Point):BusJourney{
+  const {byNode}=platformDirectory();
+  const service=board.stop.lines.find(line=>line.relation===relation)!;
+  const between=service.onward.slice(0,mappedStops-1).map(node=>byNode.get(node)!);
+  return {ref,to,stops:[board.stop,...between,exit.stop],start:{x:start.x,z:start.z},target};
+}
 
 export const BUS_ACCESS_METRES=450;
 const gap=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.z-b.z);

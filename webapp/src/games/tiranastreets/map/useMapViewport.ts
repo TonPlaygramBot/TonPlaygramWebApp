@@ -1,12 +1,14 @@
 import {useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent} from 'react';
 import {constrainView, fitView, inBounds, panView, screenPoint, zoomView, type Point, type View} from './mapCore.mjs';
 
+import type {BusJourney} from './busConnections';
 import {mapDirections, type RouteStep} from './navigationGuidance.mjs';
 
 type Trip = {player?:Point & {speed?:number;carId?:string|null;aircraftId?:string|null}; destination?:Point|null; route:Point[]};
 type Pixel = {x:number; y:number};
 type Browse = {view:View; mode:'local'|'city'|'route'};
-type Frame = Browse | {view:View; mode:'step'; step:RouteStep; goal:Point; previous:Browse};
+type BusFrame={view:View; mode:'bus'; journey:BusJourney; index:number; previous:Browse};
+type Frame = Browse | BusFrame | {view:View; mode:'step'; step:RouteStep; goal:Point; previous:Browse};
 const samePoint = (a:Point,b?:Point|null)=>a.x===b?.x && a.z===b?.z;
 type Gesture = {view:View; start:Pixel[]; dragged:boolean; label?:string};
 type Contact = PointerEvent<SVGSVGElement>;
@@ -36,6 +38,28 @@ export function routeView({route,player,destination}:Trip,{width,height}:Size,bo
     z:(top+bottom-(height+padTop-padBottom)*scale)/2,
     w:width*scale,h:height*scale
   };
+}
+
+// Fit verified platforms only. This uses the route framing margins without
+// turning the gaps between bus stops into inferred street geometry.
+function busView({start,target,stops}:BusJourney,index:number,size:Size,bounds:readonly number[]){
+  if(index<0)return routeView({player:start,destination:target,route:stops},size,bounds);
+  const point=stops[index];
+  if(!point||!inBounds(point,bounds))return;
+  const w=180,h=w*size.height/size.width;
+  return constrainView({x:point.x-w/2,z:point.z-h/2,w,h},bounds);
+}
+
+function visibleStops({journey:{stops},index}:BusFrame,scale:number){
+  // Short distances between stops can hide a number. Prioritize the focused
+  // stop and both ends. Every platform stays available in the ordered list.
+  const visible:number[]=[];
+  for(const i of new Set([index,0,stops.length-1,...stops.keys()])){
+    if(i<0)continue;
+    const p=stops[i];
+    if(!visible.some(j=>Math.hypot(stops[j].x-p.x,stops[j].z-p.z)<scale*31))visible.push(i);
+  }
+  return visible;
 }
 
 export function useMapViewport(bounds:readonly number[],trip:Trip){
@@ -92,15 +116,24 @@ export function useMapViewport(bounds:readonly number[],trip:Trip){
     if(!step||!destination||!inBounds(step.point,bounds))return;
     cancel();
     const current=live.current;
-    const previous=current.mode==='step'?current.previous:current;
+    const previous='previous' in current?current.previous:current;
     const w=180,h=w*size.current.height/size.current.width;
     const view=constrainView({x:step.point.x-w/2,z:step.point.z-h/2,w,h},bounds);
     live.current={mode:'step',goal:destination,step,view,previous};
     setFrame(live.current);
   }
+  function showBus(journey:BusJourney,index=-1){
+    const view=busView(journey,index,size.current,bounds);
+    if(!view)return;
+    cancel();
+    const current=live.current;
+    const previous='previous' in current?current.previous:current;
+    live.current={mode:'bus',journey,index,view,previous};
+    setFrame(live.current);
+  }
   function exitPreview(){
     const current=live.current;
-    if(current.mode!=='step')return;
+    if(!('previous' in current))return;
     if(current.previous.mode==='route'&&route.length)return showRoute();
     if(current.previous.mode==='city')return fit(bounds);
     focus(centre(current.previous.view),current.previous.view.w);
@@ -137,6 +170,7 @@ export function useMapViewport(bounds:readonly number[],trip:Trip){
       setWidth(width);
       if(live.current.mode==='city')return fit(bounds);
       if(live.current.mode==='route')return showRoute();
+      if(live.current.mode==='bus')return showBus(live.current.journey,live.current.index);
       if(live.current.mode==='step'){
         const {step,view:{w}}=live.current,h=w*height/width;
         live.current={...live.current,view:constrainView({x:step.point.x-w/2,z:step.point.z-h/2,w,h},bounds)};
@@ -217,7 +251,17 @@ export function useMapViewport(bounds:readonly number[],trip:Trip){
       e.clientX>r.left+r.width||e.clientY>r.top+r.height)return;
     const point=screenPoint(live.current.view,{x:e.clientX,y:e.clientY},r);
     if(!inBounds(point,bounds))return;
-    if(live.current.mode==='step')change(live.current.view);
+    if(live.current.mode==='bus'){
+      const frame=live.current,scale=frame.view.w/r.width;
+      const {stops}=frame.journey;
+      const distance=(i:number)=>Math.hypot(point.x-stops[i].x,point.z-stops[i].z);
+      const hit=visibleStops(frame,scale).sort((a,b)=>distance(a)-distance(b))[0];
+      if(distance(hit)<=21*scale){
+        showBus(frame.journey,frame.index===hit?-1:hit);
+        return;
+      }
+    }
+    if('previous' in live.current)change(live.current.view);
     return {point,label:g.label,scale:live.current.view.w/r.width};
   }
   function key(e:KeyboardEvent<SVGSVGElement>){
@@ -232,7 +276,16 @@ export function useMapViewport(bounds:readonly number[],trip:Trip){
     e.preventDefault();
   }
   const preview={guidance,steps,index,step:steps[index],showStep,exitPreview};
-  return {preview,view:frame.view,width,svg,zoom,fit,showRoute,returnToPlayer:frame.mode==='route'&&!!player,
+  // Bus choices can be far down a scrolling phone panel. Bring the map
+  // back into view once per chosen line, without jumping on stop taps.
+  const journey=frame.mode==='bus'?frame.journey:null;
+  useEffect(()=>{
+    if(journey)svg.current?.parentElement?.scrollIntoView?.({block:'start'});
+  },[journey]);
+  const busPreview=frame.mode==='bus'?{
+    journey:frame.journey,index:frame.index,visible:visibleStops(frame,frame.view.w/width),showBus,exitPreview
+  }:null;
+  return {preview,busPreview,showBus,view:frame.view,width,svg,zoom,fit,showRoute,returnToPlayer:frame.mode==='route'&&!!player,
     centrePlayer:()=>{if(player)focus(player,localWidth.current);},
     selectPoint:(p:Point)=>focus(p,Math.min(live.current.view.w,360)),
     finish,events:{onPointerDown:down,onPointerMove:move,onPointerCancel:finish,onLostPointerCapture:finish,onKeyDown:key}};

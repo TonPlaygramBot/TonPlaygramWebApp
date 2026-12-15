@@ -110,14 +110,30 @@ export function paintShopFace(c:CanvasRenderingContext2D,x:number,y:number,s:Sho
   c.font=p?.style==='serif'?'bold '+size+'px Georgia, serif':p?.style==='script'?'italic bold '+size+'px Georgia, serif':weight+size+'px Arial, sans-serif';
   const text=p?.caps?s.text.toLocaleUpperCase('sq'):s.text;
   const emblem=p?.style==='cross'||p?.style==='clock'||p?.style==='flower'||p?.style==='roundel'||p?.style==='crown'||p?.style==='medallion'||
-    p?.style==='wave'||p?.style==='photo'||p?.style==='tree';
-  const room=2*half-(emblem?40:0);
+    p?.style==='wave'||p?.style==='photo'||p?.style==='tree'||p?.style==='phone'||p?.style==='angle';
+  const room=2*half-(emblem?40:p?.bookends?64:0);
   const label=Math.min(room,c.measureText(text).width+(p?.style==='tree'?42:0));
   const centre=emblem?19:0;
+  if(p?.bookends){
+    c.strokeStyle=s.fg;c.lineWidth=2;
+    for(const side of [-1,1]){
+      const x=side*(label/2+16);
+      c.beginPath();c.arc(x,0,11,0,2*Math.PI);c.stroke();
+      c.beginPath();c.arc(x,0,7,0,2*Math.PI);c.stroke();
+    }
+  }
   if(emblem){
     const u=-label/2-6;
     c.fillStyle=c.strokeStyle=p.mark??edge;
-    if(p.style==='wave'){
+    if(p.style==='phone'){
+      c.strokeStyle=s.fg;c.lineWidth=2.5;c.strokeRect(u-9,-16,18,32);
+      c.fillStyle=s.fg;c.fillRect(u-3,10,6,2);
+    }else if(p.style==='angle'){
+      c.fillRect(u-13,-12,22,19);
+      c.strokeStyle=s.fg;c.lineWidth=5;
+      c.beginPath();c.moveTo(u+8,-12);c.lineTo(u-4,1);c.lineTo(u+9,15);c.stroke();
+      c.fillStyle=s.fg;c.fillRect(u-9,-8,5,25);
+    }else if(p.style==='wave'){
       c.lineWidth=3;c.strokeStyle=s.fg;
       for(const h of [-6,0,6]){
         c.beginPath();c.moveTo(u-14,h);
@@ -205,14 +221,16 @@ export function paintShopFace(c:CanvasRenderingContext2D,x:number,y:number,s:Sho
   }else if(p?.split){
     // Both runs share one measured baseline, also on narrow shop bays.
     const a=text.slice(0,p.split),b=text.slice(p.split);
-    const aw=c.measureText(a).width,bw=c.measureText(b).width;
+    const aw=c.measureText(a).width,firstFont=c.font;
+    if(p.smallTail)c.font='bold 24px Arial, sans-serif';
+    const bw=c.measureText(b).width,secondFont=c.font;
     const stretch=Math.min(1,room/Math.max(1,aw+bw));
     c.save();c.translate(centre,subtitle?-6:0);c.scale(stretch,1);
-    c.fillText(a,-bw/2,0);
-    c.fillStyle=edge;c.fillText(b,aw/2,0);c.restore();
-  }else c.fillText(text,centre,subtitle?-6:0,room);
+    c.font=firstFont;c.fillText(a,-bw/2,0);
+    c.font=secondFont;c.fillStyle=edge;c.fillText(b,aw/2,p.smallTail?3:0);c.restore();
+  }else c.fillText(text,centre,subtitle?(p?.overline?6:-6):0,room);
   if(subtitle){
-    c.fillStyle=p?.accent?edge:s.fg;c.font='bold 11px Arial, sans-serif';c.fillText(subtitle,centre,12,room);
+    c.fillStyle=p?.accent?edge:s.fg;c.font='bold 11px Arial, sans-serif';c.fillText(subtitle,centre,p?.overline?-12:12,room);
   }
   c.restore();
 }
