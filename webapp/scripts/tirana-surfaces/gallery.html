@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="sq"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tirana 27 · Krahasimi i grafikës</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#f6f5eb;background:#111b1b;font:16px/1.45 system-ui,sans-serif}
+main{max-width:1160px;padding:clamp(12px,3vw,44px);margin:auto;display:grid;grid-template-columns:minmax(270px,1fr) 2fr;gap:3vw}
+h1{font-size:clamp(30px,4vw,54px);line-height:1;letter-spacing:-.05em;margin:16px 0}
+h2{font-weight:600;font-size:23px;margin:0}small,.muted{color:#afc1be}
+strong{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:#e8ce87}
+nav{display:flex;flex-wrap:wrap;gap:6px;padding:16px 0}
+button{border:1px solid #46605e;background:transparent;color:inherit;border-radius:100px;min-height:40px;padding:6px 12px;font:inherit;font-size:14px;cursor:pointer}
+button:hover{border-color:#eed893}button[aria-pressed=true]{background:#efdb9f;color:#0c2421;border-color:transparent;font-weight:600}
+#pair{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:start;position:relative}
+figure{position:relative;margin:0}img{width:100%;height:auto;display:block;border-radius:8px}
+figcaption{position:absolute;top:10px;left:10px;background:#0c1615df;padding:5px 10px;font-size:13px;font-weight:600;border-radius:5px}
+figure+figure figcaption{left:auto;right:10px;color:#efd584}
+#pair.slide{max-width:390px;margin:auto;display:block;touch-action:pan-y;cursor:ew-resize;user-select:none}
+.slide figure+figure{position:absolute;inset:0;clip-path:inset(0 0 0 var(--p,50%))}
+.slide:after{content:"";position:absolute;top:0;height:100%;left:var(--p,50%);border-left:2px solid #f8dc93;pointer-events:none}
+input{width:100%;accent-color:#efdb9f;margin:13px auto;max-width:390px;height:26px;display:block}input[hidden]{display:none}
+#meta{font-variant-numeric:tabular-nums;color:#e8ce87;margin:.25em 0}
+aside{align-self:start}footer{grid-column:1/-1;border-top:1px solid #344b49;padding-top:16px}
+p{margin:.65em 0}#mode{margin-bottom:12px}#samples{font-size:14px}
+@media(max-width:740px){main{display:block}h1{margin:9px 0;font-size:32px}header p{display:none}nav{padding:10px 0;gap:4px}
+button{font-size:13px;padding:4px 9px;min-height:36px}h2{font-size:20px}#note{font-size:14px;min-height:2.9em;margin-top:.3em}
+#meta{font-size:13px}#mode{float:right;margin:0}footer{margin-top:18px;font-size:14px}#pair{gap:6px;clear:both}}
+</style>
+<main><aside><header><strong>TonPlayGram · Tirana 27</strong><h1>Drita dhe materialet</h1>
+<p class="muted">Pamje të motorit 3D në të njëjtin pozicion, orë dhe cilësi.</p></header>
+<nav aria-label="Vendet"></nav>
+<button id="mode">Rrëshqit krahasimin</button>
+<div aria-live="polite"><h2></h2><div id="meta"></div><p id="note"></p></div>
+</aside>
+<section>
+<div id="pair">
+<figure><img width="390" height="844" draggable="false" alt=""><figcaption>Para</figcaption></figure>
+<figure><img width="390" height="844" draggable="false" alt=""><figcaption>Pas</figcaption></figure>
+</div>
+<input id="split" type="range" value="50" aria-label="Sa nga pamja fillestare të shfaqet" hidden>
+</section>
+<footer><div id="samples"></div>
+<p class="muted">Secila pamje vjen nga WebGL në Chromium me SwiftShader, me cilësi të lartë dhe ekran 390 × 844. Matjet përfshijnë pritjen e përfundimit të vizatimit. Ngarkesa e procesorit ndryshon. Galaxy S25 Ultra dhe Telegram WebView nuk janë testuar.</p>
+<small>Tirana 27 shfaq vetëm qytetin. Racing përdor kamerën e shoferit. Burimi i hartës © OpenStreetMap contributors · ODbL.</small></footer>
+</main>
+<script>
+const views=/*CAPTURES*/[];
+const q=s=>document.querySelector(s);
+const pair=q('#pair'),split=q('#split'),mode=q('#mode'),nav=q('nav');
+function show(v){
+ for (const btn of nav.children) btn.setAttribute('aria-pressed',btn.textContent===v.title);
+ q('h2').textContent=v.title;
+ q('#meta').textContent=(v.clock==='day'?'Ditë':v.clock+' · Kthjellët')+'  /  390 × 844';
+ q('#note').textContent=v.note;
+ q('#samples').textContent='Mediana e 4 kuadrove në këtë pamje · Para '+v.stats[0]+' ms   /   Pas '+v.stats[1]+' ms';
+ pair.querySelectorAll('img').forEach((img,i)=>{img.alt=v.title+(i?', pas':', para');img.src=v.photos[i]});
+}
+for (const v of views){const btn=document.createElement('button');btn.textContent=v.title;btn.onclick=()=>show(v);nav.append(btn)}
+mode.onclick=()=>{
+ const sliding=pair.classList.toggle('slide');
+ split.hidden=!sliding;
+ mode.textContent=sliding?'Krah për krah':'Rrëshqit krahasimin';
+};
+split.oninput=()=>pair.style.setProperty('--p',split.value+'%');
+function drag(e){
+ if(split.hidden)return;
+ const rect=pair.getBoundingClientRect();
+ split.value=(e.clientX-rect.left)*100/rect.width;split.oninput();
+}
+pair.onpointerdown=e=>{if(!split.hidden){pair.setPointerCapture(e.pointerId);drag(e)}};
+pair.onpointermove=e=>{if(pair.hasPointerCapture(e.pointerId))drag(e)};
+show(views[0]);
+</script></html>
