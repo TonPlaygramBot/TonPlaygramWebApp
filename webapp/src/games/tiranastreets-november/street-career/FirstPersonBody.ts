@@ -8,6 +8,7 @@ import {advanceRoyaleHeldStride,royaleHeldMotion} from './royaleHeldMotion.mjs';
 import {sampleRoyalePickup} from './royalePickupMotion.mjs';
 import { cosmeticSocket, seatCosmeticProp, supportHandRelease } from './heldItemPresentation.mjs';
 import * as T from 'three';
+import { ForegroundFrame } from './ForegroundFrame';
 import {royaleParachuteGrip} from '../battle-royale/royaleParachutePose.mjs';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { Actor } from '../cityBaseRenderer';
@@ -114,6 +115,15 @@ export function maskHead(root: T.Object3D) {
 }
 const armPose = solveHumanoidLimb;
 export class FirstPersonBody {
+  private readonly foreground = new ForegroundFrame();
+  private frameDisplay(camera:T.PerspectiveCamera) {
+    const model=this.models.get(this.equipped);
+    if (!this.firstPerson || !this.heldViewId || !this.weapon.visible || !this.actor || !model) {
+      this.foreground.clear();
+      return;
+    }
+    this.foreground.update(camera,this.actor.group,this.weapon,model,this.heldAim);
+  }
   private custodyDown = 0;
   readonly weapon = new T.Group();
   readonly errors: string[] = [];
@@ -156,8 +166,8 @@ export class FirstPersonBody {
   private legTarget = new T.Quaternion();
   private legEuler = new T.Euler();
   private previousYaw?: number;
-  private royaleHeldId?:string;
-  private royaleAim=0;
+  private heldViewId?:string;
+  private heldAim=0;
   private royaleLanding=new RoyaleLandingCue();
   private royaleAthletic=new RoyaleAthleticCue();
   private royaleGait?:RoyaleAuthoredGait;
@@ -165,7 +175,7 @@ export class FirstPersonBody {
   private royaleFootTarget=new T.Vector3();
   private muzzle = new T.Mesh(
     new T.ConeGeometry(0.035, 0.12, 6),
-    new T.MeshBasicMaterial({ color: 0xffe5a6 })
+    new T.MeshBasicMaterial({ color: 0xffe5a6, transparent:true, depthWrite:false, blending:T.AdditiveBlending })
   );
   constructor(private scene: T.Scene) {
     this.weapon.name = 'first-person-held-weapon';
@@ -175,10 +185,12 @@ export class FirstPersonBody {
     this.muzzle.visible = false;
     this.weapon.add(this.muzzle);
   }
-  setEyeView(firstPerson: boolean) {
+  setEyeView(firstPerson: boolean, camera:T.PerspectiveCamera) {
     if(this.actor)this.bind(this.actor,firstPerson);
+    this.frameDisplay(camera);
   }
   private bind(actor: Actor, firstPerson: boolean) {
+    if (!firstPerson || this.actor!==actor) this.foreground.clear();
     if (this.actor === actor) {
       if (this.firstPerson !== firstPerson) {
         this.release?.();
@@ -189,7 +201,7 @@ export class FirstPersonBody {
     }
     this.release?.();
     this.actor = actor;
-    this.royaleHeldId=undefined;
+    this.heldViewId=undefined;
     this.royaleLanding.reset();
     this.royaleAthletic.reset();
     this.royaleGait=undefined;
@@ -311,6 +323,7 @@ export class FirstPersonBody {
         }
       });
       if (source !== prepared) releaseBatchedSourceGeometry(source);
+      this.foreground.measure(wrapper);
       this.models.set(id, wrapper);
       this.retryAt.delete(id);this.attempts.delete(id);
       for(let i=this.errors.length-1;i>=0;i--)if(this.errors[i].startsWith(`Held weapon ${id}:`))this.errors.splice(i,1);
@@ -576,11 +589,11 @@ export class FirstPersonBody {
     const pocketThrow = isPocketWeapon(p.weapon) && config?.category === 'throwable';
     const meleeProp = armed && config?.category === 'melee';
     const fitHands = armed && !!config && config.category !== 'drone' && config.category !== 'explosive' && config.category !== 'equipment';
-    const viewBlend=royale&&firstPerson&&!car&&!glide&&armed&&['sidearm','rifle','shotgun','smg','marksman'].includes(config?.category??'')
-      ? royaleHeldMotion(p.weapon,this.royaleAim,b.aim,reload?phase:undefined,dt,this.royaleHeldId!==p.weapon)
+    const viewBlend=firstPerson&&!car&&!glide&&armed&&['sidearm','rifle','shotgun','smg','marksman'].includes(config?.category??'')
+      ? royaleHeldMotion(p.weapon,this.heldAim,b.aim,reload?phase:undefined,dt,this.heldViewId!==p.weapon)
       : undefined;
-    this.royaleHeldId=viewBlend?p.weapon:undefined;
-    this.royaleAim=viewBlend?.aim??0;
+    this.heldViewId=viewBlend?p.weapon:undefined;
+    this.heldAim=viewBlend?.aim??0;
     const releaseSupport = reload ? (viewBlend?.reload??supportHandRelease(phase)) : 0;
     if(viewBlend&&config?.category==='sidearm'&&b.interaction==='free'&&p.health>0){
       applyRoyaleAuthoredMotion(root,this.bones,{time,aim:viewBlend.aim,
@@ -765,8 +778,10 @@ export class FirstPersonBody {
           ? { inward:this.supportInward.set(0,0,-1).applyQuaternion(weaponRotation),
               meters:Math.min(.25,pose.anchors.length*.28)*(1-releaseSupport) }
           : undefined;
-        solved=solveHumanoidGrip(root,this.bones,side,target,along,normal,
-          frame.curl*(side==='left'?1-Math.max(solveProp?releaseSupport:0,pickup?.release??0):1),visualReach);
+        const strength=frame.curl*(side==='left'?1-Math.max(solveProp?releaseSupport:0,pickup?.release??0):1);
+        const useRestPose=viewBlend && this.turiLookImpact;
+        solved=solveHumanoidGrip(root,this.bones,side,target,along,normal,useRestPose?0:strength,visualReach);
+        if (solved && useRestPose) poseHumanoidFist(root,this.bones,side,strength,this.rests);
         if(solveProp&&solved&&side==='right'){
           humanoidPalmPoint(this.bones,side,this.contactPalm);
           seatCosmeticProp(weaponOrigin,rightAnchor,weaponRotation,this.contactPalm,this.contactScratch);
@@ -818,12 +833,14 @@ export class FirstPersonBody {
       pose.anchors.muzzle.y,
       pose.anchors.muzzle.z
     );
+    const progress=(time-p.nextShot+(config?.interval || .1))/.05;
     this.muzzle.visible =
       config?.category !== 'melee' && config?.category !== 'throwable' &&
-      time < p.nextShot &&
-      time >= p.nextShot - (config?.interval || 0.1) &&
-      time < p.nextShot - (config?.interval || 0.1) + 0.05;
-    if (firstPerson && b.aim && pose.anchors.zoom>1 && !reload && wall===0) this.weapon.visible=false;
+      time < p.nextShot && progress >= 0 && progress < 1;
+    if (this.muzzle.visible) {
+      this.muzzle.material.opacity=(1-progress)**2;
+      this.muzzle.scale.setScalar(1-.5*progress);
+    }
     this.gait = b.gait;
   }
   syncLoot(
@@ -865,6 +882,7 @@ export class FirstPersonBody {
     for (const root of this.drops.values()) root.removeFromParent();
     this.drops.clear();
     this.release?.();
+    this.foreground.clear();
     this.weapon.removeFromParent();
     disposeWeaponResources([...this.models.values()]);
     this.models.clear();

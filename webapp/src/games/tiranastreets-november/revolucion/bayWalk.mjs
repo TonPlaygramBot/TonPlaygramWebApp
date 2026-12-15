@@ -1,4 +1,5 @@
 import { sweep } from './arcadePhysics.mjs';
+import { bayWeight } from './crowdLayout.mjs';
 
 // Choose existing identities once, without using the event director's
 // random sequence. Small street groups always retain at least one FNSH
@@ -47,7 +48,7 @@ export function visitBay(a, frame) {
   for (let i=0; i<frame.trucks.length; i++) {
     const t = frame.trucks[i];
     if (t.state !== 'parked' || t.visible === false || t.offStreet || t.x*side < 7 ||
-        Math.abs(t.z-a.z) > 16) continue;
+        Math.abs(t.z-a.z) > 16 || !bayWeight(frame.focus,t)) continue;
     const distance = Math.abs(t.z-frame.focus.z) - (previous === i ? 2 : 0);
     if (distance < best) {
       best = distance;

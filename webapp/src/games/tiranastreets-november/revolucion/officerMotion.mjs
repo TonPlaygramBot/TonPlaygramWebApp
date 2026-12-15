@@ -111,9 +111,12 @@ export function officerCue(out,a,c,elapsed,calm) {
       out.glance=.36*ramp(m.age/.54)*Math.sin(beat)*ramp((Math.cos(beat*.53)+.34)*1.4);
     }
   }
-  if (m.tracking && (a.id===c?.ownerId || !pair && out.unwind)) {
+  // A confirmed release has its own arm gesture. Keep the same heading
+  // fade even when that gesture suppresses the ordinary arm animation.
+  const heading = a.id===c?.releasedId ? m.unwind : out.unwind;
+  if (m.tracking && (a.id===c?.ownerId || !pair && heading)) {
     const diff=m.facing-out.yaw;
-    out.yaw+=Math.atan2(Math.sin(diff),Math.cos(diff))*(pair ? out.warn : out.unwind);
+    out.yaw+=Math.atan2(Math.sin(diff),Math.cos(diff))*(pair ? out.warn : heading);
   }
   out.active ||= Math.max(out.gait,out.sprint,out.brace,out.settle,out.unwind,Math.abs(out.glance))>.01;
 }

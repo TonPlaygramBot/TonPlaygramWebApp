@@ -89,6 +89,22 @@ test('only the current owner turns to acknowledge a moving player, then unwinds 
   assert.equal(sample().yaw,a.yaw);
 });
 
+test('a confirmed separation keeps the tracked heading while the release gesture owns the arms',()=>{
+  const {a,c,sample}=patrol();
+  const player={x:a.x-1,z:a.z+1};
+  Object.assign(c,{ownerId:a.id,risk:.74});
+  a.duel.reach=1;
+  for (let i=0;i<30;i++) stepOfficerMotion(a,c,tick,player);
+  const facing=sample().yaw;
+  Object.assign(c,{ownerId:-1,releasedId:a.id,respite:1,risk:0});
+  a.duel.reach=0;
+  stepOfficerMotion(a,c,tick,player);
+  assert.ok(Math.abs(sample().yaw-facing)<.01);
+  assert.equal(sample().unwind,0,'do not add a second arm gesture');
+  for (let i=0;i<60;i++) stepOfficerMotion(a,c,tick,player);
+  assert.equal(sample().yaw,a.yaw);
+});
+
 for (const actor of ['ownerId','attendingId']) test(actor+' alone eases out of contact and only for an ordinary return',()=>{
   const {a,b,c,m,sample,walk}=patrol();
   const key=actor==='ownerId'?'risk':'marcherRisk';

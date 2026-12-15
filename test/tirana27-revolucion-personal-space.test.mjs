@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { begin, step } from '../webapp/src/games/tiranastreets-november/revolucion/campaign.mjs';
 import { preset } from '../webapp/src/games/tiranastreets-november/revolucion/session.mjs';
+import { arrestTime, liveContact, warningTime } from '../webapp/src/games/tiranastreets-november/revolucion/contact.mjs';
 import { openContact } from '../webapp/src/games/tiranastreets-november/revolucion/crowdSim.mjs';
 import { fixedClock, tick } from '../webapp/src/games/tiranastreets-november/revolucion/fixedClock.mjs';
 
@@ -78,6 +79,37 @@ test('continuous forward contact offers a warning, a resist window and one outco
   }
 });
 
+test('a sustained approach from spawn can finish or break free after the full warning',()=>{
+  // Keep the live street and its scheduled events running. Previously the
+  // first interruption routinely cancelled even an unopposed hold.
+  const s = begin(0,false,{...preset('free'),seed:9});
+  const c = s.contact;
+  for (let i=0;i<300 && !c.risk;i++) step(s,forward,tick);
+  assert.equal(c.phase,'warn');
+  assert.ok(c.pressedIn && !c.contested);
+  const owner = c.ownerId, started = s.elapsed - tick;
+  for (let i=1;i<Math.ceil(warningTime/tick);i++) {
+    assert.equal(c.phase,'warn');
+    step(s,idle,tick);
+  }
+  assert.equal(c.phase,'reach');
+  const escape = structuredClone(s);
+  for (let i=0;i<120 && escape.contact.risk;i++) {
+    step(escape,{...idle,resistHeld:true},tick);
+  }
+  assert.equal(escape.outcome,'');
+  assert.equal(escape.contact.releasedId,owner);
+  assert.ok(escape.contact.respite>0 && !escape.contact.risk);
+  for (let i=0;i<120 && !s.outcome;i++) {
+    assert.equal(c.ownerId,owner);
+    step(s,idle,tick);
+  }
+  assert.equal(c.phase,'hold');
+  assert.equal(s.outcome,'arrested');
+  assert.ok(s.elapsed-started < arrestTime);
+  assert.equal(s.events.filter(e=>e==='lose').length,1);
+});
+
 test('all three groups release on separation and a brief brush never starts a warning',()=>{
   for (const unit of ['fnsh','shqiponjat','operacionalja']) {
     const {s,a,c} = near(unit);
@@ -133,7 +165,11 @@ test('a held crowd contact belongs to one pair and is cancelled by an intervenin
   assert.equal(s.contact.attendingId,-1);
   assert.equal(officer.contactId,b.id);
   assert.ok(Math.abs(officer.contactTime-.25)<1e-6);
-  press(b,12);
+  // A continuous .36 second encounter qualifies on the 22nd tick even
+  // if it falls between the crowd's six-tick decision intervals.
+  press(b,6);
+  assert.equal(s.contact.attendingId,-1);
+  press(b,1);
   assert.equal(s.contact.attendingId,officer.id);
   assert.equal(s.contact.marcherId,b.id);
   assert.ok(s.contact.marcherRisk>0 && officer.paired && b.paired);
@@ -147,4 +183,25 @@ test('a held crowd contact belongs to one pair and is cancelled by an intervenin
   assert.equal(openContact(s,officer,b),false);
   officer.level = 3;
   assert.equal(openContact(s,officer,b),true);
+});
+
+test('a nearer neighbour from a different encounter cannot inherit the contact on a surge',()=>{
+  const s = gathering();
+  const officer = s.duel.actors.find(a=>a.unit==='fnsh');
+  const [other,partner] = s.duel.actors.filter(a=>a.faction==='marcher' && !a.helper);
+  for (const actor of s.duel.actors) actor.visible = [officer,other,partner].includes(actor);
+  Object.assign(officer,{x:0,z:-24,yaw:Math.PI});
+  Object.assign(partner,{x:0,z:-23.2});
+  Object.assign(other,{x:1.2,z:-24});
+  step(s,idle,tick);
+  assert.equal(officer.contactId,partner.id);
+  // Collision resolution can change distances after sensing. A touch
+  // flag on another passer-by alone is not evidence of a shared pair.
+  Object.assign(other,{x:officer.x+.78,z:officer.z,touching:true});
+  s.session.director.event='clash';
+  s.session.crowd.tick=6;
+  liveContact(s,tick);
+  assert.equal(s.contact.attendingId,officer.id);
+  assert.equal(s.contact.marcherId,partner.id);
+  assert.ok(!other.paired);
 });

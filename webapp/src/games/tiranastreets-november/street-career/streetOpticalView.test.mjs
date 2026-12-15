@@ -8,8 +8,8 @@ const rifle={weapon:'polyAssaultRifle01Attack',inventory:{scope4x:{}}};
 const sniper={weapon:'dragunovAttack',inventory:{}};
 test('virtual irons, native scope and an installed game optic agree with held-prop visibility',()=>{
  assert.deepEqual(streetOpticalView(pistol,aim),{mode:'iron',zoom:1,hideHeldProp:false});
- assert.deepEqual(streetOpticalView(rifle,aim),{mode:'scope',zoom:4,hideHeldProp:true});
- assert.deepEqual(streetOpticalView(sniper,aim),{mode:'scope',zoom:4,hideHeldProp:true});
+ assert.deepEqual(streetOpticalView(rifle,aim),{mode:'scope',zoom:4,hideHeldProp:false});
+ assert.deepEqual(streetOpticalView(sniper,aim),{mode:'scope',zoom:4,hideHeldProp:false});
 });
 test('vehicle transitions, interrupted aim and unavailable sight never zoom',()=>{
  const none={mode:'none',zoom:1,hideHeldProp:false};

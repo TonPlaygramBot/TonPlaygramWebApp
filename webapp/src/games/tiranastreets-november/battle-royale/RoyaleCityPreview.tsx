@@ -16,7 +16,9 @@ import {touchAction} from '../touchActions';
 import {WORLD} from '../shared/world.mjs';
 import {ROYALE_ORBIT} from './royaleInsertion.mjs';
 import {MovementStick} from '../MovementStick';
-import {StreetLook} from '../CameraSurface';
+import {CameraFrame,StreetLook,cameraViewLabel} from '../CameraSurface';
+import {CameraOverlay} from '../OpticalSight';
+import {streetOpticalView} from '../street-career/streetOpticalView.mjs';
 import {Camera} from 'lucide-react';
 import {captureCityPointer} from '../captureCityPointer';
 import '../street-career/street-career.css';
@@ -135,12 +137,18 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
  const interact=view?.actions.find(a=>a.id==='interact'&&a.visible&&a.enabled&&['vehicle','exit','loot'].includes(a.kind||''));
  return <main className={`tsc tsc-royale ${car?'is-driving':'is-on-foot'}${view?.settings.leftHanded?' is-left-handed':''}`} style={{'--action-size':`${view?.settings.buttonSize??54}px`,'--control-opacity':view?.settings.opacity??.85} as CSSProperties}
   aria-label="Tirana 27 · Battle Royale VS AI">
-  <div ref={root} className="tsc-world"/>
+  <CameraFrame mount={root}>
+   {started&&view?.ready&&!view.paused&&!gameOver&&!view.royaleReplay&&!graphicsError&&runtime.current&&<StreetLook input={runtime.current.input}
+    mode={view.royaleGlide?'glide':car?'drive-'+camera:camera??'walk'} reset={()=>runtime.current?.levelCamera()}/>}
+   {activeMatch&&view?.ready&&onFoot&&!view.royaleGlide&&<CameraOverlay
+    view={streetOpticalView(player,view.body,runtime.current?.simulation?.access)}
+    compact={!!view.body.aim}/>}
+  </CameraFrame>
   <header className="tsc-header"><strong>TIRANA 27 <small>{`BATTLE ROYALE · ${matchMode.toUpperCase()} VS AI${view?.royaleWeather?` · ${view.royaleWeather.toUpperCase()}`:''}`}</small></strong>
    {activeMatch&&camera&&!view?.royaleGlide&&<button type="button" className="tsc-royale-camera"
     aria-label={`Change ${car?'driving':'walking'} camera view · ${camera}`} aria-keyshortcuts="N"
     onClick={()=>runtime.current?.action('camera')}>
-    <Camera size={16} aria-hidden="true"/>{camera==='shoulder'?'3P':camera==='eyes'?'1P':camera.toUpperCase()}
+    <Camera size={16} aria-hidden="true"/>{cameraViewLabel(camera)}
    </button>}
    {activeMatch&&map&&<button type="button" aria-label="Pause and open map" onClick={()=>runtime.current?.pause()}>Map</button>}
    <button type="button" onClick={onExit}>Leave match</button></header>
@@ -234,8 +242,6 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
    </div>
   </section>}
   {started&&view?.ready&&!view.paused&&!gameOver&&!graphicsError&&<>
-   {runtime.current&&<StreetLook input={runtime.current.input}
-    mode={view.royaleGlide?'glide':car?'drive-'+camera:camera??'walk'} reset={()=>runtime.current?.levelCamera()}/>}
    {view.royaleGlide?<div className="tsc-chute-hands" aria-label="Parachute steering">
     <button type="button" aria-label="Hold left parachute control" {...press('chute-left')}>LEFT</button>
     <button type="button" aria-label="Hold right parachute control" {...press('chute-right')}>RIGHT</button>
@@ -259,7 +265,6 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
       })}
       onSelect={id=>runtime.current?.action(`equip:${id}`)??false}
       onAssign={(index,id)=>runtime.current?.carryWeapon(index,id)??false}/>
-    {player.weapon&&<div className={'tsc-reticle'+(view.body.aim?' is-aim':'')} aria-hidden="true"><i/><i/></div>}
     <div className="tsc-actions" aria-label="Battle Royale controls">
       {jump&&<button type="button" className="tsc-slot-jump" disabled={!jump.enabled}
         {...touchAction(()=>runtime.current?.action('jump'),jump.enabled)}>{jump.label}</button>}

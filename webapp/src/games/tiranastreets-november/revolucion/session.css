@@ -83,7 +83,7 @@
   border: 0;
   --ink-color: var(--mint);
 }
-.rv-live-score meter:last-of-type { --ink-color: #ff655e; }
+.rv-live-score .rv-tension { --ink-color: #ff655e; }
 .rv-live-score meter::-webkit-meter-bar { border: none; background: none; }
 .rv-live-score meter::-webkit-meter-optimum-value { background: var(--ink-color); }
 .rv-live-score meter::-moz-meter-bar { background: var(--ink-color); }

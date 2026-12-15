@@ -10,7 +10,7 @@ export function streetOpticalView(player,body,access,inVehicle=false) {
   if(access?.binoculars)return binoculars;
   if(!player.weapon||player.weapon==='punch'||!body.aim||body.action||!(body.wall>=.8))return normal;
   const zoom=equipmentZoom(player);
-  return zoom>1?{mode:'scope',zoom,hideHeldProp:true}:iron;
+  return zoom>1?{mode:'scope',zoom,hideHeldProp:false}:iron;
 }
 
 // Keep zoom targets and sensitivity intact; shorten only the local Royale

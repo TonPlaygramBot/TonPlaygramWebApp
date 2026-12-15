@@ -32,7 +32,7 @@ import { cheerStatus, cheerBeats, cheerBonus } from './cheer.mjs';
 import { artDuration, liveArtKinds, type ArtKind } from './artActions.mjs';
 import './revolucion.css';
 import { fixedClock } from './fixedClock.mjs';
-import { nextCamera, cameraInput, turnCamera } from './sessionCamera.mjs';
+import { nextCamera, cameraInput, resetCameraFraming, turnCamera } from './sessionCamera.mjs';
 import { modes, preset, type SessionConfig } from './session.mjs';
 import { Setup, LiveHUD, sessionHUD, ballAvailable, type EventKey } from './SessionUI';
 import './originalGear.css';
@@ -204,6 +204,13 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   const [view, setView] = useState(() => hud(march));
   const { chapter } = march;
   const playing = phase === 'playing', won = view.outcome === 'win';
+  // Paused rendering normally sleeps. Refresh a single frame if the
+  // player restores the view, without restarting the simulation clock.
+  const pausedView = phase === 'paused' ? view.live : null;
+  const pausedTitle = pausedView?.city?.walking ? view.ride?.street || 'Tirana' : pausedView?.event;
+  const camera = pausedView && march.session?.camera;
+  const framing = camera && { ...camera };
+  if (framing) resetCameraFraming(framing);
   const board=view.live?.city?.contest;
   const cityResult=phase==='result' && board?.winner && !board.acknowledged;
   const scene = useRef<Awaited<ReturnType<typeof createStreet>>>();
@@ -403,7 +410,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       cancelAnimationFrame(ticket);
       window.removeEventListener('resize', resize);
     };
-  }, [audio, march, phase, playing, browsing, previewRows, previewTruck, tick, quality]);
+  }, [audio, march, phase, playing, browsing, previewRows, previewTruck, tick, quality, pausedView]);
 
   useEffect(() => {
     if (phase !== 'preview') return;
@@ -718,8 +725,6 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
     <p lang="sq">3, 4 dhe 5 zgjedhin Gurin, Flakën dhe Fishekzjarrët. Për shfaqjet artistike hap Kit ose përdor Shift me të njëjtat taste. 6 zgjedh Laser, 7 Llastiqe me guralecë dhe B brohoritjen me shkopin e mbledhur.</p>
     <p lang="sq">Kit · Z për prekje, X për gurin, C për llastiqen me guralecë, G për Bloom, Y për fishekzjarrët dhe N për Flakën. Tërhiq Vepro për drejtimin. Me tastierë përdor Enter për veprimin, R për mbrojtje, Q për shmangie dhe T për ta hequr pajisjen.</p>
     <p lang="sq">Kur ke vend në inventar, afrohu te rrathët me ngjyrë për të marrë furnizime. Gjatë arrestimit prek ose mbaj Rezisto (H).</p>
-    <label><input type="checkbox" checked={motion.shake} onChange={e => setMotion({...motion,shake:e.target.checked})}/> Contact shake</label>
-    <label><input type="checkbox" checked={motion.bob} onChange={e => setMotion({...motion,bob:e.target.checked})}/> Head bob</label>
   </div>;
   return <main className="rv" data-kit-active={kit} aria-label="Tirana 27 Revolucion">
     <div ref={host} className="rv-world" role="img" aria-label={previewTruck
@@ -820,15 +825,32 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
     {(phase === 'paused' || phase === 'result') && march.session && view.live && <section className="rv-overlay">
       <div className="rv-panel rv-live-pause">
         <div className="rv-kicker">{modes.free} · {phase === 'paused' ? 'Paused' : view.outcome === 'arrested' ? 'Encounter ended' : 'Gathering ended'}</div>
-        <h2>{cityResult ? won ? 'Protestuesit fituan Tiranën' : 'Policia fitoi Tiranën' : phase === 'paused' ? view.live.event : view.outcome === 'arrested' ? 'Turi was arrested' : won ? 'Gathering complete' : view.outcome === 'dispersed' ? 'The crowd dispersed' : 'Time ran out'}</h2>
+        <h2>{cityResult ? won ? 'Protestuesit fituan Tiranën' : 'Policia fitoi Tiranën' : phase === 'paused' ? pausedTitle : view.outcome === 'arrested' ? 'Turi was arrested' : won ? 'Gathering complete' : view.outcome === 'dispersed' ? 'The crowd dispersed' : 'Time ran out'}</h2>
         {cityResult && view.outcome==='arrested' && <p lang="sq">Turi u arrestua.</p>}
         {board && <p lang="sq" className="rv-city-total">Protestuesit {view.live.city!.completed.length} · {board.police.length} Policia</p>}
-        <p>{view.live.rounds} calls · {view.live.score} passes · {view.live.tension}% tension</p>
+        {pausedView?.city?.walking ? <p>Health {pausedView.health} · Stamina {pausedView.stamina}</p> :
+          <p>{view.live.rounds} calls · {view.live.score} passes · {view.live.tension}% tension{view.live.pressure > 0 && ' · ' + view.live.pressure + '% pressure'}</p>}
         {phase === 'paused' && <>
-          {march.session.mode === 'free' && <div className="rv-kit-help">
-            <label><input type="checkbox" name="sharp" checked={quality === 'sharp'}
-              onChange={e => setQuality(saveStreetQuality(e.target.checked ? 'sharp' : 'auto'))}/> Sharp resolution</label>
-          </div>}
+          <div className="rv-resume-row">
+            <button className="rv-primary" onClick={start}><Play size={18} /> Resume</button>
+            {camera && framing && <button type="button" className="rv-reset-view" aria-describedby="rv-reset-tip"
+              disabled={camera.pitch === framing.pitch && camera.zoom === framing.zoom}
+              onClick={() => { resetCameraFraming(camera); setView(hud(march)); }}>
+              <RotateCcw size={16} aria-hidden="true" /> Reset view
+            </button>}
+          </div>
+          <p id="rv-reset-tip">Drag to look and pinch to zoom. Double-tap the scenery to reset tilt and zoom without changing direction.</p>
+          {view.live.care && view.live.recovering && <p lang="sq" className="rv-care">{view.live.care}</p>}
+          <div className="rv-kit-help">
+            {march.session.mode === 'free' && <label><input type="checkbox" name="sharp" checked={quality === 'sharp'}
+              onChange={e => setQuality(saveStreetQuality(e.target.checked ? 'sharp' : 'auto'))}/> Sharp resolution</label>}
+            <label><input type="checkbox" checked={motion.shake} onChange={e => setMotion({...motion,shake:e.target.checked})}/> Contact shake</label>
+            <label><input type="checkbox" checked={motion.bob} onChange={e => setMotion({...motion,bob:e.target.checked})}/> Head bob</label>
+          </div>
+          <details className="rv-instructions">
+          <summary>Controls and objectives</summary>
+          <p>V cycles cameras. Use I J K L to look around and + / − to zoom. Spectator moves the camera independently.</p>
+          <p>Tension tracks the whole gathering. Pressure shows how crowded it is around Turi. For first aid, follow the arrow to Parku Rinia and stand still for two seconds.</p>
           {board && <p lang="sq">Pala e parë që fiton {board.goal} zona fiton Tiranën. Mbaje grupin pranë rrethit. Kur njëra palë tërhiqet, tjetra fiton terren. Nëse Turi rrëzohet pa shëndet, humbet vendosmërinë ose arrestohet, policia fiton zonën e hapur.</p>}
           <p>Tap Drive kart or press M near a kart. Steer with the stick or A/D. Use Gas or W to accelerate, S to reverse, Space to brake and R for a rear view. Park with M to rejoin a gathering.</p>
           <p>Push the stick fully forward to sprint. Follow the arrow to the ring. Tap Push in contact. During an arrest, tap or hold Rezisto (H) to break free.</p>
@@ -839,8 +861,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
           <p>While walking, face the passing Lancia and tap Ngjyros (F) three times for a four-second sprint boost. Hold Rezisto (H) during an arrest. Find the builder’s glove to clear the three mist pockets. A blue or violet cue marks a moving capsule. With the glove, tap Kap kapsulën as it arrives or Merr kapsulën inside its ring. Turn the camera and tap Lësho kapsulën for a sprint bonus. F also works.</p></>}
           {kitHelp}
           <GearBar equipped={view.equipped} armor={view.armor} detailed />
-          <p>V cycles cameras. Drag or use I J K L to look around. Pinch or use + / − to zoom. Double-tap the scenery to restore camera tilt and zoom. Spectator moves the camera independently.</p>
-          <button className="rv-primary" onClick={start}><Play size={18} /> Resume</button>
+          </details>
         </>}
         {phase==='result' && board && <button type="button" className="rv-primary" lang="sq"
           onClick={()=>{ if (continueTour(march)) { setView(hud(march)); start(); } }}>

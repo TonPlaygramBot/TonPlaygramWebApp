@@ -101,3 +101,50 @@ it.each([['first',-.1],['follow',-.45],['overview',-1.36],['spectator',-.62]])(
   tap(event,243);
   expect(camera).toMatchObject({kind,yaw:1.4,x:5,z:-15,detached:true,pitch,zoom:1});
  });
+
+it('rebases on an embedded viewport resize but ignores the initial observer notification',()=>{
+ let notify;
+ const observe=vi.fn(),disconnect=vi.fn();
+ vi.stubGlobal('ResizeObserver',class{
+  constructor(callback){notify=callback;}
+  observe=observe;
+  disconnect=disconnect;
+ });
+ try{
+  const send=render();
+  const el=host.firstElementChild;
+  let box={width:390,height:844};
+  el.getBoundingClientRect=()=>box;
+  expect(observe).toHaveBeenCalledWith(el);
+  send('down',4,140,300,10);
+  notify();
+  send('move',4,155,290,12);
+  box={width:780,height:360};
+  notify();
+  send('rawupdate',4,460,118,14);
+  send('move',4,461,120,16);
+  send('up',4,462,120,17);
+  expect(turn.mock.calls).toEqual([[15,-10],[1,2],[1,0]]);
+  tap(send,100);
+  box={width:480,height:360};notify();
+  tap(send,180);
+  expect(level).not.toHaveBeenCalled();
+  act(()=>root.render(null));
+  expect(disconnect).toHaveBeenCalledOnce();
+ }finally{vi.unstubAllGlobals();}
+});
+
+it('resets the touch origin as soon as orientation changes, before window resize',()=>{
+ const send=render();
+ send('down',1,20,210,1);
+ if(window.screen.orientation?.dispatchEvent)window.screen.orientation.dispatchEvent(new Event('change'));
+ else window.dispatchEvent(new Event('orientationchange'));
+ send('move',1,480,90,2);
+ send('move',1,475,96,3);
+ expect(turn.mock.calls).toEqual([[-5,6]]);
+ host.firstElementChild.releasePointerCapture.mockImplementationOnce(()=>{throw new DOMException('contact was lost');});
+ window.dispatchEvent(new Event('blur'));
+ send('up',1,480,180,4);
+ expect(turn).toHaveBeenCalledOnce();
+ expect(input.pointerDown(2,'look',0,0)).toBe(true);
+});

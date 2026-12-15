@@ -2,6 +2,9 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { begin } from './campaign.mjs';
+import { AID_POST } from './aidPost.mjs';
+import { toLocal } from './cityWalk.mjs';
+import { stepRecovery } from './recovery.mjs';
 import { stepTraffic } from './cityTraffic.mjs';
 import { walkOut } from './cityTour.mjs';
 import { preset } from './session.mjs';
@@ -180,4 +183,59 @@ test('the approach cue takes precedence, while the walking HUD links an injured 
   expect(host.querySelector('.rv-live-score [role=status]').textContent).toContain('Rinia');
   expect(host.querySelector('.rv-live-alert')).toBeNull();
   expect(host.querySelector('.rv-stick')).toBeTruthy();
+});
+
+test('the compact score distinguishes local pressure from district tension and clears on leaving',()=>{
+  const s=begin(0,false,preset('free'));
+  s.session.camera.kind='first';
+  s.session.tension=84;
+  const pressure=()=>host.querySelector('[aria-label="Crowd pressure"]');
+  show(s);
+  expect(pressure()).toBeNull();
+  for (const n of [.15,.67,1,.31]) {
+    s.session.crowd.metrics.pressure=n;
+    show(s);
+    expect(pressure()?.getAttribute('aria-valuenow')).toBe(String(Math.round(n*100)));
+    expect(host.querySelector('.rv-live-score').textContent).toContain('Tension 84%');
+    expect(host.querySelector('.rv-stats-toggle').getAttribute('aria-expanded')).toBe('false');
+  }
+  act(()=>host.querySelector('.rv-stats-toggle').click());
+  expect(host.querySelectorAll('[aria-label="Crowd pressure"]')).toHaveLength(1);
+  s.session.camera.kind='spectator';
+  show(s);
+  expect(pressure()).toBeNull();
+  s.session.camera.kind='first';
+  walkOut(s);
+  show(s);
+  expect(pressure()).toBeNull();
+});
+
+test('care remains readable alongside a priority alert and follows actual treatment progress',()=>{
+  const s=begin(0,false,{...preset('free'),district:2});
+  s.session.camera.kind='first';
+  s.contact.approachId=0;
+  s.duel.player.health=72;
+  show(s);
+  const care=()=>host.querySelector('.rv-live-score .rv-care');
+  expect(host.querySelector('.rv-live-alert').textContent).toContain('po afrohet');
+  expect(care()?.textContent).toContain('Rinia');
+  const direction=care().querySelector('svg').style.transform;
+  s.session.camera.yaw+=Math.PI/2;
+  show(s);
+  expect(care().querySelector('svg').style.transform).not.toBe(direction);
+  s.contact.risk=.3;
+  show(s);
+  expect(care()).toBeNull();
+  s.contact.risk=0;
+  walkOut(s);
+  Object.assign(s.player,toLocal(2,AID_POST),{vx:0,vz:0});
+  stepRecovery(s,1);
+  show(s);
+  expect(care().textContent).toContain('50%');
+  expect(care().getAttribute('aria-live')).toBe('off');
+  stepRecovery(s,1);
+  show(s);
+  expect(care().textContent).toContain('Ndihma u dha');
+  expect(care().getAttribute('aria-live')).toBe('polite');
+  expect(host.querySelector('.rv-live-alert')).toBeNull();
 });

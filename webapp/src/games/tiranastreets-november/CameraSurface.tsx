@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useRef, type PointerEvent} from 'react';
+import {useEffect, useMemo, useRef, type PointerEvent, type ReactNode, type Ref} from 'react';
 import {captureCityPointer} from './captureCityPointer';
 import {isNewSample, useEarlySamples, type LastSample, type PointerSample} from './pointerSamples';
 import type {StreetInput} from './street-career/StreetInput';
@@ -18,21 +18,40 @@ type Props = {
   reset:()=>void;
 };
 
+export function cameraViewLabel(mode:string){
+  if(mode==='shoulder')return '3P';
+  if(mode==='eyes')return '1P';
+  return mode.toUpperCase();
+}
+
+// Keep the renderer's mount separate from React children. The canvas,
+// gesture surface and passive camera UI share one full-bleed rectangle.
+export function CameraFrame({mount,children}:{mount:Ref<HTMLDivElement>;children:ReactNode}){
+  return <div className="tsc-camera-frame">
+    <div ref={mount} className="tsc-world"/>
+    {children}
+  </div>;
+}
+
 // Only contacts starting on the free surface belong to this gesture.
 // A thumb on the stick, pedals or another button keeps its own capture.
 export function CameraSurface({className,owner,mode,label,claim,release,drag,zoom,reset}:Props){
   const surface=useRef<HTMLDivElement>(null);
   const gesture=useMemo(()=>({
-    contacts:new Map<number,Contact>(),screen:{span:0,portrait:false,calm:false},
+    contacts:new Map<number,Contact>(),screen:{span:0,portrait:false,calm:false},width:0,height:0,
     start:null as Tap|null,previous:null as Tap|null
   }),[owner,mode]);
   const {contacts,screen}=gesture;
   function measure(){
-    const box=surface.current!.getBoundingClientRect();
+    const box=surface.current?.getBoundingClientRect();
+    if(!box)return false;
     const w=box.width||window.innerWidth,h=box.height||window.innerHeight;
+    const changed=w!==gesture.width||h!==gesture.height;
+    gesture.width=w;gesture.height=h;
     screen.span=Math.min(w,h);
     screen.portrait=h>w;
     screen.calm=!!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    return changed;
   }
   function cancelTaps(){gesture.start=gesture.previous=null;}
 
@@ -43,17 +62,27 @@ export function CameraSurface({className,owner,mode,label,claim,release,drag,zoo
       for(const id of contacts.keys()){
         contacts.delete(id);
         release?.(id);
-        if(el.hasPointerCapture?.(id))el.releasePointerCapture(id);
+        // WebViews can already have discarded the contact on rotation.
+        try{if(el.hasPointerCapture?.(id))el.releasePointerCapture(id);}
+        catch{/* The input owner was released above. */}
       }
     }
-    function resize(){
+    function rebase(){
       cancelTaps();
-      if(!contacts.size)return;
-      measure();
       // Rotation changes the origin. Rebase every finger before calculating
       // any new distance, including when a pinch falls back to one finger.
       for(const point of contacts.values())point.rebase=true;
     }
+    function resize(){measure();rebase();}
+    // A split-screen resize or webview chrome change need not dispatch a
+    // window resize. Ignore the observer's first unchanged notification.
+    const observer=typeof ResizeObserver==='undefined'?null:new ResizeObserver(()=>{
+      if(measure())rebase();
+    });
+    observer?.observe(el);
+    const orientation=window.screen?.orientation;
+    orientation?.addEventListener?.('change',resize);
+    if(!orientation?.addEventListener)window.addEventListener('orientationchange',resize);
     function wheel(event:WheelEvent){
       event.preventDefault();
       cancelTaps();
@@ -66,6 +95,9 @@ export function CameraSurface({className,owner,mode,label,claim,release,drag,zoo
     window.addEventListener('pagehide',clear);
     document.addEventListener('visibilitychange',clear);
     return ()=>{
+      observer?.disconnect();
+      orientation?.removeEventListener?.('change',resize);
+      window.removeEventListener('orientationchange',resize);
       clear();
       el.removeEventListener('wheel',wheel);
       window.removeEventListener('resize',resize);

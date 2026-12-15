@@ -29,6 +29,13 @@ export function officerCount(count, district = 0) {
   return Math.round(crowdCount(count) * crowdLayout(district).share);
 }
 
+// The back of the moving gathering will pass the parked vehicle next.
+// Release both kinds of temporary bay visit before their walking goals
+// would strand somebody in the middle of the march.
+export function bayWeight(focus, truck) {
+  return Math.max(0,Math.min(1,(focus.z-truck.z-.75)/2));
+}
+
 // Keep all original identifiers, headcounts and FNSH totals. Free Protest
 // has a separate Operacionalja cast on the walk between gatherings.
 export function gatheringUnit(layout, index, free) {

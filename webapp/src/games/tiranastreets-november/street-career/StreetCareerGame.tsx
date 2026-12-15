@@ -8,11 +8,11 @@ import {firstShiftPrompt} from './firstShiftPrompt.mjs';
 import {MissionReadout} from '../MissionReadout';
 import {GraphicsControl} from '../GraphicsControl';
 import {MovementStick} from '../MovementStick';
-import {StreetLook} from '../CameraSurface';
+import {CameraFrame,StreetLook,cameraViewLabel} from '../CameraSurface';
 import {DEFAULT_SETTINGS} from './settings';
 import {CityStatusHud} from './CityStatusHud';
 import {ArrowDown, ArrowUp, Crosshair, Hand, Map as MapIcon, Menu as MenuIcon, RotateCw, Shield, Zap} from 'lucide-react';
-import {OpticalSight} from '../OpticalSight';
+import {CameraOverlay} from '../OpticalSight';
 import {touchAction} from '../touchActions';
 import {captureCityPointer} from '../captureCityPointer';
 import {
@@ -282,14 +282,17 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
       }
       aria-label="Tirana 27 city campaign"
     >
-      <div ref={root} className="tsc-world" />
-      {view?.ready&&!view.paused&&!panel&&!failure&&view.arcadeCue&&
-        <span key={view.arcadeCue.id} className={`tsc-arcade-cue tsc-arcade-cue-${view.arcadeCue.kind}`} aria-hidden="true"/>}
-      {view?.ready&&!view.paused&&!panel&&!failure&&runtime.current&&<StreetLook
-        input={runtime.current.input}
-        mode={flying?'aircraft-'+runtime.current.simulation.flight.view:riding?'ski':
-          driving?'drive-'+view.settings.drivingView:view.settings.walkingView}
-        reset={()=>runtime.current?.levelCamera()}/>}
+      <CameraFrame mount={root}>
+        {view?.ready&&!view.paused&&!panel&&!failure&&view.arcadeCue&&
+          <span key={view.arcadeCue.id} className={`tsc-arcade-cue tsc-arcade-cue-${view.arcadeCue.kind}`} aria-hidden="true"/>}
+        {view?.ready&&!view.paused&&!panel&&!failure&&runtime.current&&<StreetLook
+          input={runtime.current.input}
+          mode={flying?'aircraft-'+runtime.current.simulation.flight.view:riding?'ski':
+            driving?'drive-'+view.settings.drivingView:view.settings.walkingView}
+          reset={()=>runtime.current?.levelCamera()}/>}
+        {view?.ready&&p&&objective&&!view.paused&&!panel&&!failure&&!riding&&
+          <CameraOverlay view={sight} compact={!!view.body.aim}/>}
+      </CameraFrame>
       <header className="tsc-header">
         <strong>TIRANA 27<small>{storyPreview?'STORY PREVIEW':mission?.operation?'CITY OPERATION':'CITY CAMPAIGN'}</small></strong>
         <nav className="tsc-header-actions" aria-label="City controls">
@@ -399,8 +402,8 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
           </div>
           {(driving||riding) && <output className="tsc-speedometer" aria-label="Vehicle speed"><strong>{Math.round(Math.abs(p.speed)*3.6)}</strong><span>km/h</span><small>{p.speed<-.5?'R':Math.abs(p.speed)<.5?'N':'D'}</small></output>}
           <nav className="tsc-tools" aria-label="Camera controls">
-            {!riding&&<button aria-label={flying?'Change aircraft camera view':driving?'Change driving camera view':'Change walking camera view'} onClick={()=>runtime.current?.cycleCamera()}>
-              CAMERA · {(flying?runtime.current?.simulation.flight.view||'pilot':driving?view.settings.drivingView:view.settings.walkingView).toUpperCase()}
+            {!riding&&<button type="button" aria-keyshortcuts="N" aria-label={flying?'Change aircraft camera view':driving?'Change driving camera view':'Change walking camera view'} onClick={()=>runtime.current?.cycleCamera()}>
+              CAMERA · {cameraViewLabel(flying?runtime.current?.simulation.flight.view||'pilot':driving?view.settings.drivingView:view.settings.walkingView)}
             </button>}
           </nav>
           {flying&&aircraft&&runtime.current&&<FlightInstruments aircraft={aircraft} lock={runtime.current.simulation.flight.lock}/>}
@@ -429,13 +432,6 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
               {...touchAction(()=>{runtime.current?.action('sprint');})}>SPRINT {view.body.sprint?'ON':'OFF'}</button>}
             {flying&&<small className="tsc-flight-stick-hint">STEER · {aircraft?.kind==='jet'?'THROTTLE':'FORWARD / BACK'}</small>}
           </MovementStick>
-          {!riding&&(sight.hideHeldProp ? <OpticalSight zoom={sight.zoom} mode={sight.mode==='binoculars'?'binoculars':'scope'}/> : <div
-            className={'tsc-reticle' + (view.body.aim ? ' is-aim' : '')}
-            aria-label="Aim reticle"
-          >
-            <i />
-            <i />
-          </div>)}
           {p.arrest && p.arrest.phase!=='pursuit' && <div className={'tsc-custody tsc-custody-'+p.arrest.phase} role="status">
             <strong>{view.body.notice}</strong><span>{p.arrest.phase==='spray'?'Mund të lëvizësh ose të përdorësh grushtin dhe shkelmin':p.arrest.destination?.name??'Rajoni i zonës'}</span>
             <progress aria-label="Arrest sequence" max="5" value={['spray','down','backup','escort','transport'].indexOf(p.arrest.phase)+1}/>

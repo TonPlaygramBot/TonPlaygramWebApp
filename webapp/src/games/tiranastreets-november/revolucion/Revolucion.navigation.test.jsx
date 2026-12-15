@@ -597,7 +597,10 @@ test('Free Protest walks to another gathering, joins it and restarts at the sele
   expect(s.duel.player.selected).toBeNull();
   expect(s.art).toBeNull();
   expect(u.item.phase).toBe('loose');
+  const streetName=host.querySelector('.rv-live-score strong').textContent;
   click('[aria-label="Pause"]');
+  expect(host.querySelector('.rv-live-pause h2').textContent).toBe(streetName);
+  expect(host.querySelector('.rv-live-pause').textContent).toContain('Health '+Math.ceil(s.duel.player.health));
   const paused = { ...s.player };
   await frame(1000);
   expect(s.player).toEqual(paused);
@@ -889,6 +892,48 @@ test('first person keeps the scoreboard compact until details are requested',asy
   expect(host.querySelector('.rv-live-score [aria-label="Tension"]')).toBeTruthy();
   click('.rv-stats-toggle');
   expect(toggle.getAttribute('aria-expanded')).toBe('false');
+});
+
+test.each([true,false])('pause puts Resume first and resets framing without moving the player, reduced motion %s',async reduce=>{
+  vi.stubGlobal('matchMedia',vi.fn(()=>({matches:reduce})));
+  const s=await launchFree();
+  key('KeyV');
+  await frame();
+  const camera=s.session.camera;
+  const startPitch=camera.pitch;
+  const surface=host.querySelector('.rv-view-drag');
+  surface.setPointerCapture=vi.fn();
+  surface.getBoundingClientRect=()=>({width:390,height:844});
+  for (const [type,x,y] of [['pointerdown',80,330],['pointerup',158,290]]) {
+    const event=new MouseEvent(type,{bubbles:true,clientX:x,clientY:y});
+    Object.defineProperty(event,'pointerId',{value:7});
+    surface.dispatchEvent(event);
+  }
+  surface.dispatchEvent(new WheelEvent('wheel',{deltaY:-100}));
+  expect(camera.zoom).toBeGreaterThan(1);
+  expect(camera.pitch).toBeGreaterThan(startPitch);
+  const yaw=camera.yaw;
+  expect(yaw).toBeCloseTo(reduce ? .5 : .75);
+  const elapsed=s.elapsed;
+  click('[aria-label="Pause"]');
+  await frame();
+  const panel=host.querySelector('.rv-live-pause');
+  expect(panel.querySelector('input,button,summary').textContent).toContain('Resume');
+  expect(panel.querySelector('details')?.open).toBe(false);
+  const draws=street.draw.mock.calls.length;
+  const player={...s.player};
+  click('.rv-reset-view');
+  await frame();
+  expect(camera).toMatchObject({kind:'first',yaw,pitch:startPitch,zoom:1});
+  expect(street.draw.mock.calls.length).toBe(draws+1);
+  expect(frames.size).toBe(0);
+  expect(s.elapsed).toBe(elapsed);
+  expect(s.player).toEqual(player);
+  expect(panel.querySelector('.rv-reset-view').disabled).toBe(true);
+  click('.rv-live-pause .rv-primary');
+  await frame();
+  expect(last()).toBe(s);
+  expect(camera.zoom).toBe(1);
 });
 
 test('Reportazh follows the actual travel controls, suspends with the map, publishes and survives a restart', async () => {
