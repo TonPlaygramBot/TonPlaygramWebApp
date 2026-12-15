@@ -25,7 +25,7 @@ import SocialPostDetails from './pages/SocialPostDetails.jsx';
 import LegalPage from './pages/LegalPage.jsx';
 import DeleteAccount from './pages/DeleteAccount.jsx';
 import Layout from './components/Layout.jsx';
-import GameRouteBoundary from './components/GameRouteBoundary.jsx';
+import GameRouteBoundary, { MissingPage } from './components/GameRouteBoundary.jsx';
 import BackNavigationProvider from './components/BackNavigationProvider.jsx';
 import TonConnectSync from './components/TonConnectSync.jsx';
 import GameLiveAvatarOverlay from './components/GameLiveAvatarOverlay.jsx';
@@ -493,6 +493,7 @@ export default function App() {
                 path="/tools/store-thumb/poolroyale/table-finish/:finishId"
                 element={<StoreThumbnailStudioPoolRoyale />}
               />
+              <Route path="*" element={<MissingPage />} />
             </Routes>
           </GameRouteBoundary>
         </Layout>

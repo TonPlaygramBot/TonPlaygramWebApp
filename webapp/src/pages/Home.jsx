@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 
 import ProjectAchievementsCard from '../components/ProjectAchievementsCard.jsx';
-import PwaDownloadFrame from '../components/PwaDownloadFrame.jsx';
+import HomeGamesCard from '../components/HomeGamesCard.jsx';
+import useAppDownload from '../hooks/useAppDownload.js';
+import { AppDownloadPanel } from '../components/PwaDownloadFrame.jsx';
 import ThemePicker from '../components/ThemePicker.jsx';
 import HomeIntroduction from '../components/HomeIntroduction.jsx';
 import WelcomeAirdropPreview from '../components/WelcomeAirdropPreview.jsx';
@@ -51,6 +53,7 @@ const getStoredWalletAddress = () => {
 };
 
 export default function Home() {
+  const appDownload = useAppDownload();
   const [status, setStatus] = useState('checking');
   const [photoUrl, setPhotoUrl] = useState(loadAvatar() || '');
   const {
@@ -177,6 +180,7 @@ export default function Home() {
     <div className="home-page app-theme-page space-y-4">
       <ThemePicker />
       <HomeIntroduction />
+      <HomeGamesCard downloadStatus={appDownload.status} />
       <HomePresaleStatus />
       <WelcomeAirdropPreview compact />
       <div className="flex flex-col items-center">
@@ -467,7 +471,7 @@ export default function Home() {
         <span className="text-teal-200" aria-hidden="true">↗</span>
       </a>
       <PlatformHelpAgentCard />
-      <PwaDownloadFrame />
+      <AppDownloadPanel app={appDownload} />
     </div>
   );
 }

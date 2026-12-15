@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { Search, X } from 'lucide-react';
+import { Search, Star, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import useTelegramBackButton from '../hooks/useTelegramBackButton.js';
 import GameTransactionsCard from '../components/GameTransactionsCard.jsx';
 import LeaderboardCard from '../components/LeaderboardCard.jsx';
 import useAppDownload from '../hooks/useAppDownload.js';
+import useFavouriteGames from '../hooks/useFavouriteGames.js';
+import '../components/favouriteGames.css';
 import gamesCatalog from '../config/gamesCatalog.js';
 import { getGameThumbnail } from '../config/gameAssets.js';
 import {
@@ -38,10 +40,14 @@ const searchIndex = gamesCatalog.map((game) => searchText(
 export default function Games() {
   useTelegramBackButton();
   const [query, setQuery] = useState('');
+  const [onlyFavourites, setOnlyFavourites] = useState(false);
+  const { favourites, toggle, sessionOnly } = useFavouriteGames();
   const input = useRef(null);
   const grid = useRef(null);
   const terms = searchText(query).split(' ');
-  const results = gamesCatalog.filter((_, i) => terms.every((term) => searchIndex[i].includes(term)));
+  const results = gamesCatalog.filter((game, i) =>
+    (!onlyFavourites || favourites.includes(game)) && terms.every((term) => searchIndex[i].includes(term))
+  );
   const [readinessMap, setReadinessMap] = useState(ONLINE_READINESS_BY_GAME);
   const { status: downloadStatus } = useAppDownload();
   const appReady = ['installed', 'update-available'].includes(downloadStatus);
@@ -100,7 +106,17 @@ export default function Games() {
           </button>
         )}
       </form>
-      {!results.length && (
+      <div className="tpg-filters" role="group" aria-label="Game filters">
+        <button type="button" aria-pressed={!onlyFavourites} onClick={() => setOnlyFavourites(false)}>All games</button>
+        <button type="button" aria-pressed={onlyFavourites} onClick={() => setOnlyFavourites(true)}>
+          <Star size={16} aria-hidden="true" fill={onlyFavourites ? 'currentColor' : 'none'} />
+          Favourites ({favourites.length})
+        </button>
+      </div>
+      {sessionOnly && <p role="status" style={catalogText} className="text-sm">Favourites are available for this session only.</p>}
+      {onlyFavourites && !favourites.length ? (
+        <p style={catalogText} className="py-5 text-center text-subtext">Tap the star on a game to add a shortcut on Home.</p>
+      ) : !results.length && (
         <p style={catalogText} className="py-5 text-center font-normal text-subtext">No games found. Try a different name or mode.</p>
       )}
       <div ref={grid} style={catalogText} className="grid grid-cols-2 gap-3 font-normal sm:grid-cols-3">
@@ -112,7 +128,8 @@ export default function Games() {
           const badgeTone =
             BADGE_STYLES[readiness.label] || BADGE_STYLES['Coming Soon'];
           const packRequired = REQUIRE_GAME_PACKS && game.offlinePack !== false && !appReady;
-          const cardClass = `group relative flex w-full flex-col overflow-hidden rounded-2xl border bg-surface/90 text-left shadow-lg transition hover:-translate-y-0.5 hover:border-primary/60 ${game.featured ? 'col-span-2 sm:col-span-1 border-lime-400/40' : 'border-border'}`;
+          const pinned = favourites.includes(game);
+          const cardClass = `group relative flex h-full w-full flex-col overflow-hidden rounded-2xl border bg-surface/90 text-left shadow-lg transition hover:-translate-y-0.5 hover:border-primary/60 ${game.featured ? 'border-lime-400/40' : 'border-border'}`;
           const cardContent = (
             <>
               <div
@@ -141,28 +158,23 @@ export default function Games() {
                   {game.name}
                 </span>
               </div>
-              <div className="flex flex-1 flex-col items-center px-2 py-3 text-center">
-                <p className="text-xs text-subtext line-clamp-2">
+              <div className="flex flex-1 flex-col items-center px-2 pb-3 pt-2 text-center">
+                <p className="text-xs text-slate-200">
                   {game.description}
                 </p>
                 {game.modes && (
-                  <div className="mt-2 flex flex-wrap justify-center gap-2">
-                    {game.modes.map((mode) => (
-                      <span
-                        key={mode}
-                        className="rounded bg-lime-400/10 px-2 py-1 text-[10px] font-semibold text-lime-200"
-                      >
-                        {mode}
-                      </span>
-                    ))}
-                  </div>
+                  <p className="mt-1 text-[11px] font-semibold leading-4 text-lime-200">
+                    {game.modes.join(' · ')}
+                  </p>
                 )}
-                <span
-                  className={`mt-2 mb-2 inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${badgeTone}`}
-                >
-                  {readiness.label}
-                </span>
-                <span style={catalogText} className="mt-auto inline-flex items-center rounded-full bg-primary/15 px-2 py-1 text-xs font-semibold text-primary">
+                <div className="mt-auto pt-2">
+                  <span
+                    className={`mb-2 inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${badgeTone}`}
+                  >
+                    {readiness.label}
+                  </span>
+                </div>
+                <span style={catalogText} className="inline-flex items-center rounded-full bg-primary/15 px-2 py-1 text-xs font-semibold text-primary">
                   {packRequired ? 'Download app on Home' : game.launchLabel || 'Enter Lobby'}
                 </span>
               </div>
@@ -170,14 +182,19 @@ export default function Games() {
           );
 
           return (
-            <Link
-              key={game.slug}
-              to={packRequired ? `/?returnTo=${encodeURIComponent(game.route)}#app-download` : game.route}
-              reloadDocument={!packRequired && Boolean(game.standalone)}
-              className={cardClass}
-            >
-              {cardContent}
-            </Link>
+            <div key={game.slug} className={game.featured ? 'relative col-span-2 sm:col-span-1' : 'relative'}>
+              <Link
+                to={packRequired ? `/?returnTo=${encodeURIComponent(game.route)}#app-download` : game.route}
+                reloadDocument={!packRequired && Boolean(game.standalone)}
+                className={cardClass}
+              >
+                {cardContent}
+              </Link>
+              <button type="button" className="tpg-pin" aria-label={`Favourite ${game.name}`}
+                aria-pressed={pinned} onClick={() => toggle(game.slug)}>
+                <Star size={19} aria-hidden="true" fill={pinned ? 'currentColor' : 'none'} />
+              </button>
+            </div>
           );
         })}
       </div>

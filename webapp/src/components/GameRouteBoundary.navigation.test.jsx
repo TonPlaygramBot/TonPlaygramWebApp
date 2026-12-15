@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import gamesCatalog from '../config/gamesCatalog.js';
-import GameRouteBoundary from './GameRouteBoundary.jsx';
+import GameRouteBoundary, { MissingPage } from './GameRouteBoundary.jsx';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 let host, root, navigate;
@@ -114,4 +114,40 @@ it('preserves live game state on query changes and leaves unrelated pages alone'
   expect(host.textContent).toBe('1');
   await act(async () => navigate('/wallet'));
   expect(host.textContent).toBe('Wallet');
+});
+
+it('lets an offline or failed app page return Home without reloading the session', async () => {
+  const pending = pendingGame();
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  await open('/wallet?private=secret', (
+    <Routes>
+      <Route path="/wallet" element={pending.element} />
+      <Route path="/" element={<p>Home ready</p>} />
+    </Routes>
+  ));
+  expect(host.textContent).toContain('Loading TonPlayGram');
+  act(() => vi.advanceTimersByTime(8000));
+  expect(host.textContent).toContain('Still loading');
+  await act(async () => pending.reject(new Error('internal error')));
+  expect(host.querySelector('[role="alert"]')).toBeTruthy();
+  expect(host.textContent).not.toMatch(/secret|internal error/);
+  expect(host.querySelector('a').getAttribute('href')).toBe('/');
+  await act(async () => host.querySelector('a').click());
+  expect(host.textContent).toBe('Home ready');
+});
+
+it('offers reload instead of an ineffective same-page link if Home fails', async () => {
+  const pending = pendingGame();
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  await open('/', pending.element);
+  await act(async () => pending.reject(new Error('chunk failed')));
+  expect(host.querySelector('a')).toBeNull();
+  expect(host.querySelector('button').textContent).toBe('Reload page');
+});
+
+it('sends stale game links to the lobby and other missing links Home', async () => {
+  await open('/games/removed/play', <Routes><Route path="*" element={<MissingPage />} /></Routes>);
+  expect(host.querySelector('a').getAttribute('href')).toBe('/games');
+  await act(async () => navigate('/bad-address'));
+  expect(host.querySelector('a').getAttribute('href')).toBe('/');
 });
