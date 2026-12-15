@@ -1,3 +1,4 @@
+import {PlayerLocation,FollowMarker} from '../../tiranastreets/map/PlayerLocation';
 import {CrossStreets,CrossStreetLines} from '../../tiranastreets/map/CrossStreets';
 import {junctionSearch,streetJunctions} from '../../tiranastreets/map/streetJunctions.mjs';
 import {BusMarkers,BusOptions,BusPreview} from '../../tiranastreets/map/BusOptions';
@@ -89,7 +90,7 @@ export function CityMap(props:Props) {
 function ExplorerMap(props:Props) {
   const {player,destination,onDestination}=props;
   const [layer,setLayer]=useState<'map'|'satellite'|'relief'>('map'),[imageryError,setImageryError]=useState(false);
-  const {preview,busPreview,showBus,view,width,svg,zoom,fit,showRoute,returnToPlayer,selectPoint,centrePlayer,finish,events}=useMapViewport(ATLAS_BOUNDS,props);
+  const {preview,busPreview,showBus,following,toggleFollow,view,width,svg,zoom,fit,showRoute,returnToPlayer,selectPoint,centrePlayer,finish,events}=useMapViewport(ATLAS_BOUNDS,props);
   const [selected,setSelected]=useState<Place|null>(destination||null),[tab,setTab]=useState('places');
   // Route ownership is selection intent, never a property of a saved place.
   const [followStopId,setFollowStopId]=useState<string>();
@@ -196,6 +197,7 @@ function ExplorerMap(props:Props) {
         {!retail.group&&<BankPins pins={cashPins} scale={scale} filter={pinFilter}/>}
         {(retail.group||retail.activePin)&&<ShopPins pins={retail.pins} selected={retail.activePin} scale={scale}/>}
         {tab==='nearby'&&<NearbyPins nearby={nearby} scale={scale}/>}
+        {following&&player&&<FollowMarker player={player} scale={scale}/>}
         <Markers {...props} route={busPreview?[]:props.route} scale={scale}/>
         {selected&&inBounds(selected,ATLAS_BOUNDS)&&<circle cx={selected.x} cy={selected.z} r={11*scale} fill="none" stroke="#fff" strokeWidth={2*scale}/>}
         {busPreview&&<BusMarkers preview={busPreview} scale={scale}/>}
@@ -206,6 +208,9 @@ function ExplorerMap(props:Props) {
       {layer==='relief'&&<TerrainKey/>}
       <span className="ts-map-scale">{Math.round(scale*70)} m<i aria-hidden="true"/></span>
     </div>
+    {player&&inBounds(player,ATLAS_BOUNDS)&&!busPreview&&!preview.step&&
+      <PlayerLocation player={player} streets={streets} roads={(geometryIndex??=createIndex()).road}
+        following={following} toggle={toggleFollow}/>}
     {busPreview&&<BusPreview preview={busPreview} select={select} nearby={stop=>{
       nearby.setPin(stop);setTab('nearby');selectPoint(stop);
     }}/>}
