@@ -86,9 +86,9 @@ export class DistantBroadleafLayer {
       .replace('#include <common>','#include <common>\nvarying vec2 vCrownUv;')
       .replace('#include <uv_vertex>',`#include <uv_vertex>
        vCrownUv=uv*.5+vec2(0.,${profile.atlas?'.5':'0.'});
-       #ifdef USE_INSTANCING_COLOR
-         vCrownUv.x+=.5*step(.932,instanceColor.r);
-       #endif`);
+       // Match the source view. A spreading tree uses a stable side per
+       // planting position as its source cutout has a single view.
+       vCrownUv.x+=${profile.atlas?'treeTile.x':'.5*step(.5,fract(instanceMatrix[3].x*.371))'};`);
     shader.fragmentShader=shader.fragmentShader
       .replace('#include <common>','#include <common>\nuniform sampler2D crownMap; varying vec2 vCrownUv;')
       .replace('#include <map_fragment>',`#ifdef USE_MAP
@@ -114,7 +114,7 @@ export class DistantBroadleafLayer {
       if(diffuseColor.a<foliageCutoff)discard;
      #endif`);
   };
-  this.material.customProgramCacheKey=()=>'tirana-tree-card-v3-'+Number(!!profile.atlas)+'-'+Number(!!crown);
+  this.material.customProgramCacheKey=()=>'tirana-tree-card-v4-'+Number(!!profile.atlas)+'-'+Number(!!crown);
   this.mesh=new T.InstancedMesh(geometry,this.material,profile.capacity);
   this.mesh.name='Tirana:source-'+profile.id+'-distance';
   this.mesh.count=0;this.mesh.frustumCulled=false;
@@ -165,6 +165,7 @@ export class DistantBroadleafLayer {
   }
   this.mesh.setMatrixAt(i,this.dummy.matrix);
   this.color.setScalar(.88+((Math.abs(tree.seed)%7)/7)*.12);
+  if(tree.tint)this.color.multiply(tree.tint);
   this.mesh.setColorAt(i,this.color);
   return true;
  }

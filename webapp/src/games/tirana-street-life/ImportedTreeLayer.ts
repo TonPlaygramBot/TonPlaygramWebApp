@@ -1,9 +1,10 @@
 import * as T from 'three';
+import {foldLeafCards,lightLeafCards,finishPlaneBark} from './leafCardShape';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {updateActiveTreeInstances} from './DistantBroadleafLayer';
 import {disposeWeaponResources} from '../tiranastreets/weaponModelResources';
 
-export type ImportedTree = {x:number; y?:number; z:number; height:number; crown:number; seed:number; shape:string};
+export type ImportedTree = {x:number; y?:number; z:number; height:number; crown:number; seed:number; shape:string; zone?:string; tint?:T.Color};
 type SourceLoader = () => Promise<T.Group>;
 /** Close-range glTF canopy. Keep every original mesh/material/UV attribute, with
  * shared instanced geometry rather than cloning a full scene for each trunk.
@@ -13,6 +14,8 @@ export class ImportedTreeLayer {
  private source?: T.Group;
  private meshes:T.InstancedMesh[] = [];
  private dead=false;
+ private leafParts=new Set<T.InstancedMesh>();
+ private restoreLeafMap?:()=>void;
  private pending=false;
  private failed=false;
  private normalizer=new T.Matrix4();
@@ -24,7 +27,7 @@ export class ImportedTreeLayer {
  constructor(private loadSource:SourceLoader=async()=>
   (await new GLTFLoader().loadAsync(this.sourcePath)).scene,
   private sourcePath='/assets/tirana-streets/city-realism/urban-tree.glb',
-  private shapes:readonly string[]=['garden','umbrella']){
+  private shapes:readonly string[]=['garden','umbrella'],private planeDetails?:{twig:T.Texture;grain:T.Texture}){
   this.group.name='Tirana:imported-close-canopy';
  }
  get ready(){return this.meshes.length>0&&!this.dead;}
@@ -56,6 +59,23 @@ export class ImportedTreeLayer {
    this.normalizer.makeScale(1/diameter,1/size.y,1/diameter).multiply(new T.Matrix4().makeTranslation(-center.x,-bounds.min.y,-center.z));
    for(const part of parts){
     const mesh=new T.InstancedMesh(part.geometry,part.material,this.capacity);
+    const material=part.material;
+    if(material instanceof T.MeshStandardMaterial&&material.name==='Tree_Bark'&&this.planeDetails){
+     finishPlaneBark(material,this.planeDetails.grain);
+    }
+    if(material instanceof T.MeshStandardMaterial&&/leaves$/i.test(material.name)){
+     this.leafParts.add(mesh);
+     if(material.name==='Tree_Leaves'&&this.planeDetails){
+      // The plane asset has a low-resolution dot mask. Reuse the close
+      // twig map for shadow/depth passes too, and return the original map
+      // for disposal by the prototype owner at teardown.
+      const map=material.map;
+      this.restoreLeafMap=()=>{material.map=map;};
+      material.map=this.planeDetails.twig;
+      lightLeafCards(material);
+      foldLeafCards(part.geometry,diameter,size.y);
+     }
+    }
     mesh.name=part.name;mesh.count=0;mesh.frustumCulled=false;mesh.castShadow=true;mesh.receiveShadow=true;
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
     this.transforms.push(this.normalizer.clone().multiply(part.matrixWorld));
@@ -64,6 +84,7 @@ export class ImportedTreeLayer {
    this.group.userData.status='ready';
   }).catch(error=>{
    this.failed=true;this.group.userData.status='fallback';
+   this.restoreLeafMap?.();this.restoreLeafMap=undefined;
    if(this.source){disposeWeaponResources([this.source]);this.source=undefined;}
    if(!this.dead)console.warn('Tirana close canopy unavailable; retaining existing trees',error);
   }).finally(()=>{this.pending=false;});
@@ -76,12 +97,14 @@ export class ImportedTreeLayer {
   this.dummy.rotation.set(0,tree.seed*2.399,0);
   this.dummy.scale.set(tree.crown,tree.height,tree.crown);this.dummy.updateMatrix();
   this.meshes.forEach((mesh,i)=>{this.matrix.multiplyMatrices(this.dummy.matrix,this.transforms[i]);mesh.setMatrixAt(this.count,this.matrix);mesh.count=this.count+1;mesh.castShadow=!battery;});
+  if(tree.tint)for(const mesh of this.leafParts)mesh.setColorAt(this.count,tree.tint);
   this.count++;return true;
  }
  end(){for(const mesh of this.meshes)updateActiveTreeInstances(mesh);this.group.userData.visibleTrees=this.count;}
  dispose(){
   if(this.dead)return;this.dead=true;
   // Instanced attributes are owned here; prototype geometry/textures only once.
+  this.restoreLeafMap?.();this.restoreLeafMap=undefined;this.leafParts.clear();
   for(const mesh of this.meshes)mesh.dispose();
   if(this.source)disposeWeaponResources([this.source]);this.source=undefined;
   this.meshes=[];this.transforms=[];this.group.clear();this.group.removeFromParent();
