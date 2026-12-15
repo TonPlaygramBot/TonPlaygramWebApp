@@ -23,12 +23,13 @@ try{
 }finally{await rm(temp,{recursive:true,force:true});}
 const {T,CityCompletionLayer,FacadeCompletionLayer,CITY_COMPLETION:C}=api;
 globalThis.document={createElement:()=>({width:0,height:0,getContext:()=>new Proxy({},{get:(o,k)=>o[k]??(()=>{}),set:(o,k,v)=>(o[k]=v,true)})})};
-test('the four reviewed Kavaja shells keep their own upper trim and never acquire a second generic facade',()=>{
- const ids=new Set(['1170406859','1170406860','1170406861','1170406862']);
+test('the eight reviewed Kavaja shells keep their own upper trim and never acquire a second generic facade',()=>{
+ const ids=new Set(['1170406859','1170406860','1170406861','1170406862',
+  '400651071','1010185352','1196135047','1196135182']);
  const raw=api.NEIGHBOURHOOD.buildings.filter(b=>ids.has(b.id));
  const active=api.WORLD.buildings.filter(b=>ids.has(b.id));
- assert.equal(raw.length,4);
- assert.equal(active.length,4);
+ assert.equal(raw.length,8);
+ assert.equal(active.length,8);
  const extras=new FacadeCompletionLayer(raw,active);
  const wall=new T.MeshStandardMaterial(),glass=new T.MeshStandardMaterial();
  const cells=new api.MappedBuildingCells(raw,wall,glass,true,false);

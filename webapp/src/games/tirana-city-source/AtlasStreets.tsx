@@ -1,6 +1,6 @@
 import {memo,useMemo,useRef,useState} from 'react';
 import type {AtlasPlace,StreetIndex,Road,Street} from './streetAtlas.mjs';
-import {atlasResults,placeIndex,selectedPath,streetLabels,streetPoint} from './streetAtlas.mjs';
+import {atlasResults,placeIndex,searchText,selectedPath,streetLabels,streetPoint} from './streetAtlas.mjs';
 import './atlasStreets.css';
 
 type Point={x:number;z:number};
@@ -12,22 +12,39 @@ type SearchProps={
  group?:string;
  anchor:Point;
  select:(place:AtlasPlace)=>void;
+ findJunctions?:(query:string,anchor:Point)=>{places:AtlasPlace[];hint:string}|null;
+ distanceOrigin?:string;
 };
 
 // Keep results beside the input on phones. The list below the map stays
 // available for browsing, editing favourites and switching activities.
-export function AtlasSearch({list,index,anchor,select,group}:SearchProps){
+export function AtlasSearch({list,index,anchor,select,group,findJunctions,distanceOrigin}:SearchProps){
  const [query,setQuery]=useState(''),[limit,setLimit]=useState(12);
  const field=useRef<HTMLInputElement>(null);
  const rows=useMemo(()=>placeIndex(list),[list]);
  const active=!!query.trim();
- const matches=useMemo(()=>active?atlasResults(index,rows,query,anchor,limit+1):[],
-   [index,rows,query,anchor.x,anchor.z,limit,active]);
+ const junctions=useMemo(()=>{
+   if(!index||!active||!findJunctions)return null;
+   const results=findJunctions(query,anchor);
+   if(!results)return null;
+   // Land&co and Left & Right Hostel both start with part of a street
+   // name. Preserve literal place searches that include a separator.
+   const text=searchText(query);
+   const literal=rows.some(row=>(row.text===text||(!results.places.length&&row.text.startsWith(text)))&&
+     /[&×@]|\s[xX]\s/.test(row.point.name));
+   return literal?null:results;
+ },[index,rows,findJunctions,query,anchor.x,anchor.z,active]);
+ const matches=useMemo(()=>junctions?.places??(active?atlasResults(index,rows,query,anchor,limit+1):[]),
+   [index,rows,query,anchor.x,anchor.z,limit,active,junctions]);
+ const firstStreet=index&&findJunctions&&!junctions&&matches[0]?.id?.startsWith('street:')?matches[0]:null;
+ const addCrossStreet=(name:string)=>{
+   setQuery(name+' & ');setLimit(12);field.current?.focus();
+ };
  const choose=(p:AtlasPlace)=>{
   setQuery('');field.current?.blur();select(p);
  };
  return <div className="ts-map-search">
-  <input ref={field} type="search" value={query} maxLength={80} autoComplete="off" enterKeyHint="search"
+  <input ref={field} type="search" value={query} maxLength={index&&findJunctions?170:80} autoComplete="off" enterKeyHint="search"
    placeholder={group==='Buses'?'Search stops, lines or destinations':group?'Search '+group.toLowerCase()+' by name or street':index?'Search streets, places or ATMs':'Search favourites'} aria-label="Search Tirana places"
    onChange={e=>{setQuery(e.target.value);setLimit(12);}}
    onKeyDown={e=>{
@@ -38,13 +55,23 @@ export function AtlasSearch({list,index,anchor,select,group}:SearchProps){
     }
    }}/>
   {active&&<div className="tr-street-results" aria-label="Search results" role="region">
-   {matches.slice(0,limit).map((p,i)=><button type="button" key={p.id||i} onClick={()=>choose(p)}>
+   {junctions&&<p className="ts-junction-hint" role="status">{junctions.hint}
+     {distanceOrigin&&matches.length>0&&' from '+distanceOrigin}
+   </p>}
+   {matches.slice(0,limit).map((p,i)=>{
+    const result=<button type="button" key={p.id||i} onClick={()=>choose(p)}>
      <span>{p.name}{(p.retail||p.bus)&&<small className="tr-shop-address">{p.group}{p.street&&' · '+p.street}</small>}</span>
-     {p.id?.startsWith('street:')&&<small>Street</small>}
-     {(p.retail||p.bus)&&<small>{distanceText(Math.hypot(p.x-anchor.x,p.z-anchor.z))}</small>}
-   </button>)}
+     {!junctions&&p.id?.startsWith('street:')&&<small>Street</small>}
+     {(junctions||p.retail||p.bus)&&<small>{distanceText(Math.hypot(p.x-anchor.x,p.z-anchor.z))}</small>}
+    </button>;
+    if(i!==0||!firstStreet)return result;
+    return <div key={p.id} className="ts-junction-choice">
+      {result}
+      <button type="button" aria-label="Add a cross street" onClick={()=>addCrossStreet(p.name)}>+ Cross street</button>
+    </div>;
+   })}
    {matches.length>limit&&<button type="button" onClick={()=>setLimit(n=>n+12)}>More results</button>}
-   {!matches.length&&<p role="status">No matches. Try a shorter name.</p>}
+   {!junctions&&!matches.length&&<p role="status">No matches. Try a shorter name.</p>}
   </div>}
  </div>;
 }

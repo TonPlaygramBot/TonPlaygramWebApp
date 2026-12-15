@@ -339,10 +339,12 @@
   margin-top: 3px;
 }
 .tr-game .tr-upgrade {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr auto 2.25em;
+  gap: 6px;
   width: 100%;
   align-items: center;
-  justify-content: space-between;
+  text-align: left;
   color: #ecf1e8;
   padding: 9px 12px;
   min-height: 40px;
@@ -351,7 +353,17 @@
   margin-top: 4px;
   font-size: 13px;
 }
-.tr-game .tr-upgrade span {
+.tr-game .tr-upgrade small {
+  display: block;
+}
+.tr-game .tr-upgrade:disabled {
+  opacity: 0.8;
+  background: transparent;
+}
+.tr-game .tr-upgrade b {
+  text-align: right;
+}
+.tr-game .tr-upgrade .tr-upgrade-level {
   color: #dfff4f;
   letter-spacing: 5px;
 }

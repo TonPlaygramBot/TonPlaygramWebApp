@@ -1,19 +1,32 @@
 import { isGamePackDownloadActive, GAME_PACK_CHANGE_EVENT } from '../pwa/gamePackManager.js';
 
+const WORKER_READY = 'tonplaygram-worker-ready';
+let workerReady = false;
+
+// BrowserRouter writes the URL synchronously. Check this tab's actual route
+// even before React effects run. Racing can start inside /lobby itself.
+export function isGameSessionPath(pathname) {
+  return /^\/games\/[^/]/i.test(pathname) &&
+    !/^\/games\/transactions(?:\/|$)/i.test(pathname) &&
+    !/\/results\/?$/i.test(pathname);
+}
+
+// The controller may change while React is still mounting. Keep the event
+// until a safe reload, and coalesce it with any pending build notification.
+export function requestWorkerReload() {
+  workerReady = true;
+  window.dispatchEvent(new Event(WORKER_READY));
+}
+
 export function createAppReloadScheduler({ onReload, onUpdating }) {
   let pending = false;
   let disposed = false;
   let timer;
-  const blocked = () => {
-    if (isGamePackDownloadActive('tonplaygram-app')) return true;
-    try {
-      return localStorage.getItem('tonplaygram-game-active') === 'true';
-    } catch {
-      return false;
-    }
-  };
+  const blocked = () => isGameSessionPath(window.location.pathname) ||
+    isGamePackDownloadActive('tonplaygram-app');
+
   const reconcile = () => {
-    if (!pending || disposed) return;
+    if (disposed || (!pending && !workerReady)) return;
     if (blocked()) {
       clearTimeout(timer);
       timer = undefined;
@@ -24,33 +37,34 @@ export function createAppReloadScheduler({ onReload, onUpdating }) {
     onUpdating(true);
     timer = setTimeout(() => {
       timer = undefined;
-      // A game can start during the update animation.
       if (blocked()) {
         onUpdating(false);
         return;
       }
-      pending = false;
-      try {
-        localStorage.removeItem('tonplaygram-update-pending');
-      } catch {}
+      pending = workerReady = false;
       onReload();
     }, 750);
   };
-  window.addEventListener(GAME_PACK_CHANGE_EVENT, reconcile);
-  window.addEventListener('tonplaygram-game-ended', reconcile);
+  const events = [GAME_PACK_CHANGE_EVENT, 'tonplaygram-game-activity', WORKER_READY];
+  for (const name of events) window.addEventListener(name, reconcile);
+  reconcile();
   return {
     request() {
       pending = true;
-      try {
-        localStorage.setItem('tonplaygram-update-pending', '1');
-      } catch {}
       reconcile();
+    },
+    cancel() {
+      pending = false;
+      if (!workerReady && timer !== undefined) {
+        clearTimeout(timer);
+        timer = undefined;
+        onUpdating(false);
+      }
     },
     dispose() {
       disposed = true;
       clearTimeout(timer);
-      window.removeEventListener(GAME_PACK_CHANGE_EVENT, reconcile);
-      window.removeEventListener('tonplaygram-game-ended', reconcile);
+      for (const name of events) window.removeEventListener(name, reconcile);
     }
   };
 }

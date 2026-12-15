@@ -96,6 +96,38 @@ describe.each([['original',Original],['Career',Career]])('%s map',(_,MapComponen
     });
     if(submit)act(()=>field.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true})));
   }
+  it('offers a second street in search and routes only after confirming the exact shared endpoint',()=>{
+    const onDestination=vi.fn();
+    mount({player:{...player,x:80,z:900},destination,route,onDestination});
+    const start=frame();
+    search('Search Tirana places','rr e tregut');
+    press('Add a cross street');
+    const input=node.querySelector('[aria-label="Search Tirana places"]');
+    expect(input.value).toBe('Rruga e Tregut & ');
+    expect(document.activeElement).toBe(input);
+    expect(node.querySelector('[aria-label="Search results"]').textContent).toContain('from you');
+    expect(frame()).toEqual(start);
+    search('Search Tirana places','rr e tregut & no such road',true);
+    expect(node.textContent).toContain('No mapped junction');
+    expect(frame()).toEqual(start);
+    expect(selected().value).toBe(destination.name);
+    search('Search Tirana places','rr e tregut & rr e larte',true);
+    expect(input.value).toBe('');
+    expect(selected().value).toBe('Rruga e Tregut × Rruga e Lartë');
+    expect(svg().querySelector('[aria-label="Selected cross street"]')).toBeTruthy();
+    expect(onDestination).not.toHaveBeenCalled();
+    clickText('Route');
+    expect(onDestination.mock.calls[0][0]).toMatchObject({x:-1000,z:1100,id:'street:rruga e tregut@-1000.0,1100.0'});
+  });
+  it('uses a read-only map centre for junction suggestions and accepts the reverse direction',()=>{
+    mount({player:undefined});
+    search('Search Tirana places','e larte × e tregut');
+    const results=node.querySelector('[aria-label="Search results"]');
+    expect(results.textContent).toContain('from map centre');
+    act(()=>results.querySelector('button').click());
+    expect(selected().value).toBe('Rruga e Lartë × Rruga e Tregut');
+    expect([...node.querySelectorAll('button')].some(b=>b.textContent==='Route')).toBe(false);
+  });
   it('filters cross streets with local abbreviations and chooses an exact junction before routing',()=>{
     const onDestination=vi.fn();
     mount({player:{...player,x:80,z:900},destination,route,onDestination});

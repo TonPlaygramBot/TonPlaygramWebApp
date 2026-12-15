@@ -19,3 +19,14 @@
 .ts-explorer-map .ts-cross-list .tr-street-results small{color:#ffcf92}
 .ts-explorer-map .ts-cross-list button[aria-current]{background:#255063}
 .ts-explorer-map .ts-cross-list button:focus-visible{outline-offset:-3px}
+
+.ts-explorer-map .ts-junction-choice{display:flex;align-items:stretch}
+.ts-explorer-map .ts-junction-choice button:first-child{min-width:0}
+.ts-explorer-map .ts-junction-choice button:last-child{
+  flex-shrink:0;width:auto;background:#183f48;color:#ffd193;
+  border-left:1px solid #39545c;font-weight:650;font-size:12px
+}
+.ts-explorer-map .tr-street-results .ts-junction-hint{
+  margin:0;padding:8px 12px;color:#ffd193;font:600 12px/1.4 system-ui;
+  overflow-wrap:anywhere;background:#183f48
+}

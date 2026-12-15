@@ -1,5 +1,5 @@
 import {CrossStreets,CrossStreetLines} from './CrossStreets';
-import {streetJunctions} from './streetJunctions.mjs';
+import {junctionSearch,streetJunctions} from './streetJunctions.mjs';
 import {BusMarkers,BusOptions,BusPreview} from './BusOptions';
 import {MapRoute} from './MapRoute';
 import {useMapViewport} from './useMapViewport';
@@ -116,6 +116,7 @@ function ExplorerMap(props:Props) {
   const obstacles=useMemo(()=>[...(busPreview?.journey.stops??[]),...pins,...favorites,...economyPlaces,...(origin?[origin]:[])],[pins,favorites,origin,busPreview?.journey]);
   const found=tab==='favorites'?favorites:retail.group?retail.visible.slice(0,40):places.slice(0,40);
   const streets=useMemo(()=>streetIndex(WORLD),[]);
+  const findJunctions=useMemo(()=>junctionSearch(streets,cells=>(geometryIndex??=createIndex()).road(cells)),[streets]);
   const activeStreet=selectedStreet(streets,selected);
   const junctions=activeStreet?streetJunctions(streets,activeStreet,(geometryIndex??=createIndex()).road):[];
   // Allow only the tiny projection round-off of a reloaded saved pin.
@@ -152,7 +153,8 @@ function ExplorerMap(props:Props) {
   return <div className="ts-explorer-map">
     <NavigationGuidance preview={preview} roads={visibleRoads} route={props.route} player={player} destination={destination} onClear={onDestination?clearRoute:undefined}/>
     <AtlasSearch key={tab+retail.group+(retail.group==='Buses'?retail.line:'')} group={retail.group} index={tab==='favorites'||retail.group?null:streets}
-      list={tab==='favorites'?retail.saved:retail.search}
+      list={tab==='favorites'?retail.saved:retail.search} findJunctions={findJunctions}
+      distanceOrigin={origin?.name|| (player?'you':'map centre')}
       anchor={origin??player??{x:view.x+view.w/2,z:view.z+view.h/2}} select={select}/>
     <div className="ts-map-tabs ts-map-layers" role="group" aria-label="Map view"><button aria-pressed={layer==='map'} onClick={()=>setLayer('map')}>Map</button><button aria-pressed={layer==='satellite'} onClick={()=>{setImageryError(false);setLayer('satellite');}}>Satellite</button><button aria-pressed={layer==='relief'} onClick={()=>setLayer('relief')}>Relief</button>
       {props.route.length>0

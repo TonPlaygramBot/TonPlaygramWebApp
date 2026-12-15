@@ -29,7 +29,23 @@ export const REVIEWED_BUILDING_HEIGHTS=Object.freeze({
  '1170406862':{previous:3.2,anchor:[-1264.43,144.7],vertices:4,levels:5,
   method:'photo',label:'Diamond Dental',evidence:'Ground level, three blue advertising bands separated by dark horizontal frames, then one upper glazed tier beneath a flat roofline',
   photo:'https://panoramax.xyz/#pic=a26ea632-ce22-40b9-8378-fd9a1f27989f',use:'retail',wall:0x445461,
-  cm:[-126443,14470,-126068,15485,-127414,15982,-127789,14968]}
+  cm:[-126443,14470,-126068,15485,-127414,15982,-127789,14968]},
+ '400651071':{previous:3.2,anchor:[-1162.9,161.78],vertices:5,levels:3,
+  method:'photo',label:'Kavajës clinic at Poliklinika Nr. 9',evidence:'Two upper rows above the clinic entrance, with a straight cornice',
+  photo:'https://panoramax.xyz/#pic=c321625a-4718-4624-ba16-e319c2c5cdac',use:'yes',wall:0xbdaab2,
+  cm:[-116290,16178,-114176,15307,-112301,14533,-111927,15442,-115914,17088]},
+ '1010185352':{previous:3.2,anchor:[-1323.82,177.74],vertices:6,levels:6,
+  method:'photo',label:'Raiffeisen Bank at 21 Dhjetori',evidence:'The junction frontage has a yellow bank fascia and five upper rows',
+  photo:'https://panoramax.xyz/#pic=bfdfaedf-77f7-4f2e-90c5-852754673832',use:'yes',wall:0xe9b0ce,
+  cm:[-132382,17774,-131025,17225,-130422,18712,-132168,19420,-132495,18613,-132106,18455]},
+ '1196135047':{previous:3.2,anchor:[-1203.2,130.71],vertices:7,levels:4,
+  method:'photo',label:'Atlete.Gjermane21 and SIGAL on Kavajës',evidence:'A ground shop row and three upper window rows beneath the flat roof edge',
+  photo:'https://panoramax.xyz/#pic=4877950f-db0f-439b-81c2-e846e5c94b62',use:'apartments',wall:0xf3efe2,
+  cm:[-120320,13071,-123500,14428,-123688,13987,-125634,14818,-124971,16373,-122285,15226,-119845,14186]},
+ '1196135182':{previous:3.2,anchor:[-1139.31,103.77],vertices:4,levels:4,
+  method:'photo',label:'Ochre apartments at the Poliklinika Nr. 9 bus stop',evidence:'Street shops and three rows of windows to a straight roof edge, seen at the west end',
+  photo:'https://panoramax.xyz/#pic=636a10e4-b74e-4613-a66b-4edcd5f38393',use:'apartments',wall:0xdfb474,
+  cm:[-113931,10377,-118787,12387,-118311,13535,-113455,11527]}
 });
 
 export function reviewedBuildingHeight(b){

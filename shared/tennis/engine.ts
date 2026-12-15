@@ -141,6 +141,8 @@ const SWING_WINDOW = 0.85;
 const MIN_CONTACT_DEPTH = 0.7;
 const MAX_RETURN_DELAY = 1.8;
 const TOSS_SECONDS = 0.6;
+const MIN_POWER = 0.1;
+export const TRAINING_GAIN = { speed: 0.35, power: 0.05, reach: 0.1 } as const;
 
 export function canQueueSwing(s: MatchState, seat: Seat) {
   return (
@@ -442,7 +444,7 @@ export function shotPlan(
 ) {
   const sign = side(seat),
     ai = seat === 1 && s.config.ai,
-    power = clamp(input.power, 0.1, 1),
+    power = clamp(input.power, MIN_POWER, 1),
     shot = isServe ? 'flat' : input.shot;
   const b = isServe
     ? { x: s.players[seat].x, z: s.players[seat].z - 0.5 * sign }
@@ -487,9 +489,17 @@ function trajectory(s: MatchState, seat: Seat, input: Input, isServe: boolean) {
   }
   const spread = ai && !isServe ? random(s) - 0.5 : 0;
   const { power, shot, length, dx, dz } = shotPlan(s, seat, input, isServe, b, spread);
-  const pace =
+  const basePace =
     (shot === 'lob' ? 7.5 : shot === 'slice' ? 8.5 : 9) +
     power * (isServe ? 11 : 16);
+  // Power training raises the available pace without moving the planned
+  // bounce. Scale with effort so a soft tap and a high lob keep their touch.
+  const rank =
+    s.drill && s.config.ai && seat === 0 && shot !== 'lob'
+      ? clamp(s.config.upgrades[1] || 0, 0, 3)
+      : 0;
+  const effort = (power - MIN_POWER) / (1 - MIN_POWER);
+  const pace = basePace * (1 + rank * TRAINING_GAIN.power * effort);
   let flight = Math.max(0.65, length / pace);
   if (shot === 'lob') flight = Math.max(flight, 2.15 - power * 0.45);
   // Increase the arc, not horizontal speed, when a soft touch needs net clearance.
@@ -589,7 +599,11 @@ export function setInput(s: MatchState, seat: Seat, input: Input) {
     placement: input.placement
       ? courtPlacement(input.placement.x, input.placement.z, seat)
       : null,
-    power: clamp(Number.isFinite(input.power) ? input.power : 0.1, 0.1, 1),
+    power: clamp(
+      Number.isFinite(input.power) ? input.power : MIN_POWER,
+      MIN_POWER,
+      1
+    ),
     direction:
       rawDirection && norm > 0.001
         ? { x: rawDirection.x / norm, z: rawDirection.z / norm }
@@ -623,7 +637,7 @@ function movePlayers(s: MatchState, dt: number) {
     if (s.phase !== 'rally' && (seat === s.score.server || assisted)) continue;
     let speed = ai
       ? aiSpeed(s.config.difficulty)
-      : 7.2 + (s.config.upgrades[0] || 0) * 0.35;
+      : 7.2 + (s.config.upgrades[0] || 0) * TRAINING_GAIN.speed;
     if (incoming && assisted && (!ai || s.time >= s.aiThink)) {
       if (ai) s.aiThink = s.time + [0.28, 0.16, 0.085][s.config.difficulty];
       if (ai && leaveWideBall(s)) {
@@ -666,7 +680,7 @@ function movePlayers(s: MatchState, dt: number) {
       s.ball.y < 2.7 &&
       Math.hypot(p.x - s.ball.x, p.z - s.ball.z) <
         (ai ? 1.85 : 2.05) +
-          (seat === 0 ? (s.config.upgrades[2] || 0) * 0.1 : 0)
+          (seat === 0 ? (s.config.upgrades[2] || 0) * TRAINING_GAIN.reach : 0)
     ) {
       const input = ai
         ? planAiShot(s, random(s) * 2 - 1)

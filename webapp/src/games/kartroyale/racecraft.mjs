@@ -153,6 +153,28 @@ function slowPass(r,near,track,racers,traffic,time,room){
  }
 }
 
+const PASS_SECONDS=1.35;
+
+// On a shallow bend a driver holding the wheel straight can drift across
+// one passing lane even though the two karts are currently parallel.
+// Compare the leader's projected position with the road at the end of
+// our lane change. Keep the ordinary short-horizon checks on sharp turns.
+function passingLaneForecast(track,near,leader){
+ const other=leader.other;
+ if(!leader.parallel||Math.abs(other.yawRate||0)>.1)return;
+ const travel=other.speed*PASS_SECONDS;
+ const end=pointAhead(track,near,leader.ahead+travel);
+ const heading=other.velocityYaw??other.yaw;
+ if(Math.cos(end.yaw-heading)<.995)return;
+ const x=other.x+Math.sin(heading)*travel,z=other.z+Math.cos(heading)*travel;
+ const projected=(z-end.z)*Math.sin(end.yaw)-(x-end.x)*Math.cos(end.yaw);
+ // Ignore centimetre-scale map jitter and a heading that would already
+ // put the driver off the road by then.
+ if(Math.abs(projected)<.05||Math.abs(projected-leader.lane)<.05||
+    Math.abs(projected)>(track.points[end.index].width??track.width)/2)return;
+ return projected;
+}
+
 /** Evaluate both passing lanes before committing. Every rival sees the same
  * pre-step field; no player-distance speed boost or teleporting catch-up. */
 export function planRacecraft(r,near,racers,time,defensiveSide=0,allowNewPass=true,seekTow=false,preferredLane,circuit){
@@ -221,14 +243,20 @@ export function planRacecraft(r,near,racers,time,defensiveSide=0,allowNewPass=tr
     !leader.other.airborne && !leader.other.braking && Math.cos(leader.other.yaw-r.yaw)>.97 &&
     Math.abs(leader.lane-leader.predictedLane)<.9 && laneCost(leader.lane)<80;
  if(towing)lane=clamp(leader.lane,-room,room);
- else if(leader&&leader.other.speed<r.speed+2){
+ else if(allowNewPass&&commit<=time&&leader&&leader.other.speed<r.speed+2){
   // Include a modest clearance lane: on wide roads a safe pass need not swerve
   // all the way to the barrier. Stable sorting supplies deterministic ties.
   const clearance=leader.width+.3;
   const candidates=[clamp(leader.lane-clearance,-room,room),clamp(leader.lane+clearance,-room,room),-room,room,0];
-  const choices=[...new Set(candidates)].map(candidate=>({lane:candidate,cost:laneCost(candidate)}))
-   .sort((a,b)=>a.cost-b.cost);
-  if(allowNewPass&&commit<=time&&choices[0].cost<18){lane=choices[0].lane;commit=time+1.35;}
+  const forecast=passingLaneForecast(circuit,near,leader);
+  const choices=[...new Set(candidates)].map(candidate=>{
+   // This is a preference between viable lines. The existing swept-path
+   // checks still veto a blocked lane or an approaching rear kart.
+   // Prefer a side without pushing the chosen line closer to the kerb.
+   const loss=forecast===undefined?0:Math.max(0,forecast*Math.sign(candidate-leader.lane));
+   return {lane:candidate,cost:laneCost(candidate)+loss};
+  }).sort((a,b)=>a.cost-b.cost);
+  if(choices[0].cost<18){lane=choices[0].lane;commit=time+PASS_SECONDS;}
  }
  // A rival may establish an inside line ahead of a bend when the
  // trailing kart is still back. Never move across an overlapping/closing

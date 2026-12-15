@@ -37,6 +37,18 @@ it('commits a projected pin on Enter, defers IME input and clears the mobile res
  expect(host.querySelector('.tr-street-results')).toBeNull();
 });
 
+it('retains literal business names containing a junction separator',async()=>{
+ const places=['Land&co','Left & Right Hostel'].map((name,i)=>({id:'shop'+i,name,x:i,z:90}));
+ const findJunctions=()=>({places:[],hint:'No mapped junction.'});
+ await act(async()=>root.render(<AtlasSearch index={index} list={places} anchor={{x:0,z:0}}
+  select={select} findJunctions={findJunctions}/>));
+ for(const [i,query] of ['Land&co','left & right'].entries()){
+  const field=await search(query);
+  await act(async()=>field.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true})));
+  expect(select).toHaveBeenLastCalledWith(places[i]);
+ }
+});
+
 it('paginates local results, resets on a new query and dismisses without selecting',async()=>{
  await render();
  const field=await search('bankomat');

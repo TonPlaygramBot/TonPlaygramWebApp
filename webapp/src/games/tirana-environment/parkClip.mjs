@@ -1,4 +1,6 @@
 import clipping from 'polygon-clipping';
+import {roadCorridor} from './surfaceCore.mjs';
+import {trackSurfaceTriangles} from '../kartroyale/tyreBarrierCore.mjs';
 
 function closed(ring) {
   const first=ring[0],last=ring.at(-1);
@@ -24,14 +26,82 @@ function snapRing(ring) {
   return new Set(out.map(p=>p.join(','))).size>=3?closed(out):null;
 }
 
-export function clipParkSurfaces(parkRings, cutRings) {
-  const cuts=cutRings.filter(p=>p.length>=3).map(p=>({ring:closed(p),box:bounds(p)}));
-  const polygons=[],failures=[];
-  let retries=0;
+// Index the small park set. Assign masks in source order so coincident
+// edges enter the sweep in the same order as a full catalogue scan.
+function parkMasks(parkRings,cutRings,roads,failures) {
+  const parks=[],bins=new Map(),cell=128;
+  let west=Infinity,north=Infinity,east=-Infinity,south=-Infinity;
   for(const [index,ring] of parkRings.entries()){
     if(ring.length<3)continue;
     const [x,z,xx,zz]=bounds(ring);
-    const nearby=cuts.filter(({box:[a,b,c,d]})=>a<=xx&&b<=zz&&c>=x&&d>=z).map(({ring})=>ring);
+    if(!Number.isFinite(x+z+xx+zz)){
+      failures.push({index,message:'Invalid park bounds'});
+      continue;
+    }
+    const park={index,ring,x,z,xx,zz,nearby:[],last:0};
+    parks.push(park);
+    west=Math.min(west,x);north=Math.min(north,z);
+    east=Math.max(east,xx);south=Math.max(south,zz);
+    for(let i=Math.floor(x/cell);i<=Math.floor(xx/cell);i++)
+      for(let j=Math.floor(z/cell);j<=Math.floor(zz/cell);j++){
+        const key=i*65536+j,bin=bins.get(key);
+        if(bin)bin.push(park);else bins.set(key,[park]);
+      }
+  }
+  if(!parks.length)return parks;
+  let stamp=0;
+  function add(ring) {
+    if(!ring||ring.length<3)return;
+    const [x,z,xx,zz]=bounds(ring);
+    if(x>east||z>south||xx<west||zz<north)return;
+    stamp++;
+    let mask;
+    for(let i=Math.floor(Math.max(west,x)/cell);i<=Math.floor(Math.min(east,xx)/cell);i++)
+      for(let j=Math.floor(Math.max(north,z)/cell);j<=Math.floor(Math.min(south,zz)/cell);j++){
+        const bin=bins.get(i*65536+j);
+        if(!bin)continue;
+        for(const park of bin){
+          if(park.last===stamp)continue;
+          park.last=stamp;
+          if(x<=park.xx&&z<=park.zz&&xx>=park.x&&zz>=park.z)park.nearby.push(mask??=closed(ring));
+        }
+      }
+  }
+  for(const ring of cutRings)add(ring);
+  // A road's padded endpoints conservatively bound its rotated corridor.
+  // Only construct the five-point mask where a park could actually need it.
+  for(const road of roads){
+    const {a,b,w}=road,pad=road.walk?.2:2.5,reach=w/2+pad;
+    if(!a||!b||Math.max(a[0],b[0])+reach<west||Math.min(a[0],b[0])-reach>east||
+       Math.max(a[1],b[1])+reach<north||Math.min(a[1],b[1])-reach>south)continue;
+    add(roadCorridor(road,pad));
+  }
+  return parks;
+}
+
+// The same course exclusion applies to ordinary parks and the square's
+// planting islands. Support both coordinate pairs and variable-width points.
+export function parkTrackCuts(track) {
+  if(!track)return [];
+  const point=p=>Array.isArray(p)?p:[p.x,p.z];
+  const {points,width}=track;
+  const cuts=points.map((a,i)=>{
+    const b=points[(i+1)%points.length];
+    return roadCorridor({a:point(a),b:point(b),w:Math.max(a.width||width,b.width||width)},1);
+  }).filter(Boolean);
+  // The padded rectangles end at the centreline vertices. Keep the actual
+  // joined road triangles clear at the outside of bends as well.
+  if(points.length>=3){
+    const path=points.map(p=>Array.isArray(p)?{x:p[0],z:p[1]}:p);
+    cuts.push(...trackSurfaceTriangles({points:path,width}));
+  }
+  return cuts;
+}
+
+export function clipParkSurfaces(parkRings, cutRings, roads=[]) {
+  const polygons=[],failures=[];
+  let retries=0;
+  for(const {index,ring,nearby} of parkMasks(parkRings,cutRings,roads,failures)){
     const park=closed(ring);
     if(!nearby.length){polygons.push([park]);continue;}
     try {

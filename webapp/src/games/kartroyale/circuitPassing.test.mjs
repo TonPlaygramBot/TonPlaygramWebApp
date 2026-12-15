@@ -216,3 +216,36 @@ test('rivals straighten for mapped jumps and defer late passes until they land',
   assert.ok(passed>=3,id+' should still allow clean overtakes');
  }
 });
+
+test('a gentle bend does not send passing rivals weaving behind a steady driver',async()=>{
+ const {makeTrack}=await import('./simulation.mjs');
+ // Both directions of curvature. The two karts start parallel, but the
+ // leader holding a steady heading occupies one side as the road turns.
+ for(const [id,at,side] of [['tirana-don-bosko',4,1],['tirana-prokop-mima',488,-1],
+   ['tirana-riza-abazi',278,1],['tirana-nesheraku',1136,-1]]){
+  const track=makeTrack(id),start=sampleCircuitDistance(track,at),ahead=sampleCircuitDistance(track,at+13);
+  for(let slot=1;slot<=5;slot++){
+   const msg=id+' slot '+slot;
+   const me=createRacer(track,'ai-'+slot,'AI',slot,true,start);
+   const player=createRacer(track,'you','Driver',0,false,ahead);
+   me.speed=25;player.speed=12;
+   const choose=pack=>aiInput(me,track,5,'pro',pack,options);
+   assert.ok(choose([me,player]).aiPassLane*side>1.7,msg+' chose the closing side');
+   // Yield the preferred side to a faster kart approaching from behind.
+   const rear=createRacer(track,'closing','Rival',0,false,sampleCircuitDistance(track,at-8));
+   rear.x-=Math.cos(start.yaw)*side*2;rear.z+=Math.sin(start.yaw)*side*2;rear.speed=40;
+   assert.ok(choose([me,player,rear]).aiPassLane*side<=0,msg+' cut off the rear kart');
+   let gap=-13;
+   for(let tick=1;tick<=150&&gap<=3;tick++){
+    player.input={throttle:player.speed<12};
+    advance([me,player],tick,track);
+    const dx=me.x-player.x,dz=me.z-player.z;
+    gap=dx*Math.sin(start.yaw)+dz*Math.cos(start.yaw);
+    assert.ok(nearestPoint(track,me.x,me.z,me.index).lane*side>-.2,msg+' switched sides');
+    assert.ok(Math.hypot(dx,dz)>1.8,msg+' squeezed the driver');
+   }
+   assert.ok(gap>3&&me.recoveryAt<0,msg);
+   assert.equal(me.impactId+player.impactId,0,msg);
+  }
+ }
+});

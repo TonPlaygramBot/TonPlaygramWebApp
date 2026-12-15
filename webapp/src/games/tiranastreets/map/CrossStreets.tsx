@@ -1,6 +1,6 @@
 import {useMemo,useState} from 'react';
 import {searchText,selectedPath,type Street,type AtlasPlace} from '../../tirana-city-source/streetAtlas.mjs';
-import type {Junction} from './streetJunctions.mjs';
+import {junctionPlace,type Junction} from './streetJunctions.mjs';
 import {formatRouteDistance} from './navigationGuidance.mjs';
 import './crossStreets.css';
 
@@ -34,10 +34,9 @@ export function CrossStreets({street,selected,junctions,current,select,routeTo}:
     }).sort((a,b)=>a.distance-b.distance);
   },[junctions,selected.x,selected.z,query]);
 
-  function choose({point:{x,z},name}:typeof rows[number]){
+  function choose({point}:typeof rows[number]){
     setOpen(false);setQuery('');
-    select({x,z,name:(street.name+' × '+name).slice(0,80),
-      id:street.key+'@'+x.toFixed(1)+','+z.toFixed(1),available:true});
+    select(junctionPlace(street,point));
   }
 
   return <section className="ts-cross-streets" aria-label="Street pin">

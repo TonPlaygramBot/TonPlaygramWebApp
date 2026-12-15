@@ -39,6 +39,7 @@ import {
   reviewActive,
   setInput,
   side,
+  TRAINING_GAIN,
   Input,
   MatchState,
   Seat,
@@ -56,6 +57,12 @@ import {
   RoomSnapshot,
   TOUR
 } from './career';
+
+const TRAINING = [
+  { name: 'Speed', gain: `+${TRAINING_GAIN.speed} m/s` },
+  { name: 'Power', gain: `Up to ${TRAINING_GAIN.power * 100}% more pace` },
+  { name: 'Reach', gain: `+${TRAINING_GAIN.reach * 100} cm` }
+];
 
 function ForwardIcon() {
   return (
@@ -1256,21 +1263,28 @@ export default function TennisGame({
             <h3>
               Train your player <small>2 points per upgrade</small>
             </h3>
-            {['Speed', 'Power', 'Reach'].map((name, i) => (
+            {TRAINING.map(({ name, gain }, i) => (
               <Button
                 key={name}
                 className="tr-upgrade"
+                aria-label={`${name}, level ${career.upgrades[i]} of 3. ${gain} per level`}
                 disabled={busy || career.credits < 2 || career.upgrades[i] >= 3}
                 onClick={() => train(i)}
               >
-                {name}
                 <span>
+                  {name}
+                  <small>{gain} per level</small>
+                </span>
+                <span className="tr-upgrade-level">
                   {'●'.repeat(career.upgrades[i])}
                   {'○'.repeat(3 - career.upgrades[i])}
                 </span>
-                <b>+</b>
+                <b>{career.upgrades[i] >= 3 ? 'Max' : '+'}</b>
               </Button>
             ))}
+            <small className="tr-save-note">
+              Power scales with your swing. Soft taps and lobs keep their usual pace.
+            </small>
           </div>
           {inline && (
             <small className="tr-save-note">

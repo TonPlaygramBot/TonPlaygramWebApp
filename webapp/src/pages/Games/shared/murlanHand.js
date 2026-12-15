@@ -1,5 +1,7 @@
 import * as T from 'three';
 
+const FAN_CROWN = 9;
+
 // The same physical meshes are used in the player's hand and on the table.
 // Lay out in CSS pixels, then transform the fan back into arena space.
 export function fanMetrics(width, height, count, inset = 0) {
@@ -35,6 +37,10 @@ export function createMurlanHand(
     height = h;
     inset = bottom;
     metrics = null;
+    // Reserve room up to the highest raised card, including the fan's
+    // crown and a small gap for the rotated corners and front face.
+    const layout = fanMetrics(w, h, 1, bottom);
+    return Math.ceil(layout.bottom + layout.cardWidth * cardH / cardW + layout.raise + FAN_CROWN + 8);
   }
   function reset() {
     fan.length = 0;
@@ -80,7 +86,7 @@ export function createMurlanHand(
       const blend = reduce?.matches ? 1 : 1 - Math.exp(-Math.max(0, now - item.last) / 48);
       item.last = now;
       item.level += ((item.selected ? 1 : 0) - item.level) * blend;
-      const rise = raise * item.level + 9 * (1 - edge * edge);
+      const rise = raise * item.level + FAN_CROWN * (1 - edge * edge);
       target
         .set(
           offset * spacing * px,
