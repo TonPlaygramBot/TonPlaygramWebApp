@@ -1,4 +1,5 @@
 import {grassSurface} from './grassSurface';
+import {MedianPlanting} from './MedianPlanting';
 import {MappedCourts,overCourt} from './MappedCourts';
 import {overParkApron} from './parkAprons';
 import * as T from 'three';
@@ -19,6 +20,7 @@ export class GroundDetailLayer {
   readonly group=new T.Group();private dead=false;private disposed=false;private textures=new Set<T.Texture>();private source?:T.Group;
   private readonly cover:ParkGroundCover;
   private readonly courts:MappedCourts;
+  private readonly median:MedianPlanting;
   private cells:{mesh:T.Object3D;x:number;z:number}[]=[];
   constructor(world:any,options:StreetDetailOptions={},errors:string[]=[]){
     this.group.name='Tirana:mapped-park-ground-and-stone-paving';this.group.userData={references:PAVING_REFERENCES,accuracy:'Existing OSM area boundaries; authored textures and vegetation infill'};
@@ -33,6 +35,8 @@ export class GroundDetailLayer {
     const add=(polygons:Polygon[],y:number,material:T.Material)=>{for(const p of polygons){const geo=make(p,y),mesh=new T.Mesh(geo,material);mesh.receiveShadow=true;this.group.add(mesh);}};
     const grass=new T.MeshStandardMaterial({color:'#83916c',roughness:1,polygonOffset:true,polygonOffsetFactor:-1});
     const trackBlocked=options.track?ribbonExclusion(options.track):()=>false;
+    this.median=new MedianPlanting(world.roads??[],trackBlocked);
+    this.group.add(this.median.group);
     this.courts=new MappedCourts(trackBlocked);
     this.group.add(this.courts.group);
     this.cover=new ParkGroundCover(errors,(x,z,r)=>trackBlocked(x,z,r)||overParkApron(x,z,r)||overCourt(x,z,r));
@@ -105,8 +109,8 @@ export class GroundDetailLayer {
       new GLTFLoader().load('/assets/tirana-streets/street-furniture.glb',g=>{if(this.dead){this.release(g.scene);return;}this.source=g.scene;g.scene.visible=false;this.group.add(g.scene);const tree=g.scene.getObjectByName('tree');if(!tree){errors.push('Existing tree model unavailable');return;}tree.updateWorldMatrix(true,true);const d=new T.Object3D();tree.traverse(o=>{if(!(o instanceof T.Mesh))return;const instance=new T.InstancedMesh(o.geometry,o.material,points.length);points.forEach((p,i)=>{d.position.set(p.x,.03,p.z);d.scale.setScalar(p.scale);d.rotation.y=i*2.399;d.updateMatrix();instance.setMatrixAt(i,new T.Matrix4().multiplyMatrices(d.matrix,o.matrixWorld));});instance.computeBoundingSphere();this.group.add(instance);});},undefined,()=>{if(!this.dead)errors.push('Existing park-tree glTF failed to load');});
     }
   }
-  update(viewer?:{x:number;z:number},battery=false){if(this.dead)return;this.cover.update(viewer,battery);if(viewer)this.courts.update(viewer,battery);}
-  retire(){this.dead=true;this.cover.retire();}
+  update(viewer?:{x:number;z:number},battery=false){if(this.dead)return;this.cover.update(viewer,battery);if(viewer){this.courts.update(viewer,battery);this.median.update(viewer,battery);}}
+  retire(){this.dead=true;this.cover.retire();this.median.group.visible=false;}
   private release(root:T.Object3D){const g=new Set<T.BufferGeometry>(),m=new Set<T.Material>(),t=new Set<T.Texture>();root.traverse(o=>{if(o instanceof T.Mesh){g.add(o.geometry);for(const mat of Array.isArray(o.material)?o.material:[o.material]){m.add(mat);for(const v of Object.values(mat))if(v instanceof T.Texture)t.add(v);}}});g.forEach(x=>x.dispose());m.forEach(x=>x.dispose());t.forEach(x=>x.dispose());}
-  dispose(){if(this.disposed)return;this.disposed=true;this.retire();this.courts.dispose();this.cover.dispose();this.release(this.group);for(const t of this.textures)t.dispose();this.group.removeFromParent();}
+  dispose(){if(this.disposed)return;this.disposed=true;this.retire();this.median.dispose();this.courts.dispose();this.cover.dispose();this.release(this.group);for(const t of this.textures)t.dispose();this.group.removeFromParent();}
 }
