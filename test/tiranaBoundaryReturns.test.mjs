@@ -1,25 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {registerHooks} from 'node:module';
+import {MappedPerimeterWalls} from './fixtures/tiranaBoundaryFixture.mjs';
 import * as T from '../webapp/node_modules/three/build/three.module.js';
 import {CLIPPED_WALL_PANELS} from '../webapp/src/games/tirana-environment/clippedPerimeterWallData.mjs';
 import {ORDINARY_BOUNDARY_PANELS} from '../webapp/src/games/tirana-environment/mappedOrdinaryBoundaryData.mjs';
 import {RESIDENTIAL_AREA_BOUNDARY_PANELS} from '../webapp/src/games/tirana-environment/mappedResidentialAreaBoundaryData.mjs';
 import {RESIDENTIAL_FRONTAGE_PANELS} from '../webapp/src/games/tirana-environment/mappedResidentialFrontageData.mjs';
 import {RESIDENTIAL_RETURN_PANELS} from '../webapp/src/games/tirana-environment/mappedResidentialReturnData.mjs';
+import {COURTYARD_PANELS} from '../webapp/src/games/tirana-environment/mappedCourtyardPanels.mjs';
 import {PITCH_FENCES} from '../webapp/src/games/tirana-environment/mappedPitchFences.mjs';
 import {BOUNDARY_INFILL} from '../webapp/src/games/tirana-environment/mappedBoundaryInfill.mjs';
 import {BOUNDARY_EXTENSIONS} from '../webapp/src/games/tirana-environment/mappedBoundaryExtensions.mjs';
 
 const rows=[...CLIPPED_WALL_PANELS,...ORDINARY_BOUNDARY_PANELS,...RESIDENTIAL_AREA_BOUNDARY_PANELS,
-  ...RESIDENTIAL_FRONTAGE_PANELS,...RESIDENTIAL_RETURN_PANELS,...BOUNDARY_EXTENSIONS,...BOUNDARY_INFILL,...PITCH_FENCES];
+  ...RESIDENTIAL_FRONTAGE_PANELS,...RESIDENTIAL_RETURN_PANELS,...BOUNDARY_EXTENSIONS,...BOUNDARY_INFILL,...PITCH_FENCES,...COURTYARD_PANELS];
 const key=(x,z)=>x+','+z;
-const entry=new URL('../webapp/src/games/tirana-environment/MappedPerimeterWalls.ts',import.meta.url);
-const hooks=registerHooks({resolve(id,context,next){
-  if(context.parentURL===entry.href && ['./fenceVisualArt','./perimeterFinishes'].includes(id))id+='.ts';
-  return next(id,context);
-}});
-const {MappedPerimeterWalls}=await import(entry.href).finally(()=>hooks.deregister());
+
 const fixture=()=>new MappedPerimeterWalls({roads:[],buildings:[],water:[]});
 
 test('Dritan Hoxha and Llazi Miho transfer only verified railing tags, preserving every mapped span',()=>{
@@ -57,6 +53,8 @@ test('corner posts fill only exact two-way joins and fit inside the approved end
   const additions=new Set(BOUNDARY_EXTENSIONS.map(r=>r.slice(0,6).join(',')));
   const infill=new Set(BOUNDARY_INFILL.map(r=>r.slice(0,6).join(',')));
   const pitches=new Set(PITCH_FENCES.map(r=>r[0]));
+  const courtyardIds=new Set(COURTYARD_PANELS.map(r=>r[0]));
+  let courtyardCorners=0;
   let crossCell=0,added=0,filled=0,filledAcross=0,pitchCorners=0,pitchAcross=0,disposals=0;
   try{
     layer.cornerGeometry.addEventListener('dispose',()=>disposals++);
@@ -79,7 +77,9 @@ test('corner posts fill only exact two-way joins and fit inside the approved end
         seen.add(k);
         const pair=ends.get(k);
         assert.equal(pair.length,2);
-        if(pitches.has(pair[0].p.id)){
+        if(courtyardIds.has(pair[0].p.id)){
+          courtyardCorners++;
+        }else if(pitches.has(pair[0].p.id)){
           pitchCorners++;
           if(pair[0].cell!==pair[1].cell)pitchAcross++;
         }else if(pair.some(({p})=>infill.has([p.id,p.edgeIndex,...p.a,...p.b].join(',')))){
@@ -104,7 +104,8 @@ test('corner posts fill only exact two-way joins and fit inside the approved end
     assert.equal(ends.get(shared).length,3);
     assert.equal(seen.has(shared),false);
     assert.deepEqual([pitchCorners,pitchAcross],[3,1]);
-    assert.deepEqual([seen.size-added-filled-pitchCorners,crossCell-filledAcross-pitchAcross,added,filled,filledAcross],[142,11,22,12,2]);
+    assert.equal(courtyardCorners,8);
+    assert.deepEqual([seen.size-added-filled-pitchCorners-courtyardCorners,crossCell-filledAcross-pitchAcross,added,filled,filledAcross],[142,11,22,12,2]);
     layer.update({x:50000,z:50000});
     assert.equal(layer.group.children.length,0);
     assert.equal(disposals,0);

@@ -1,3 +1,4 @@
+import {REVIEWED_WORK_SITES} from '../../tirana-neighbourhood/reviewedWorkSites.mjs';
 import {REVIEWED_APARTMENT_WAYS} from '../../tirana-city-source/reviewedApartmentWays.mjs';
 import {REVIEWED_ROOF_SITES} from '../../tirana-city-source/reviewedRoofSites.mjs';
 import {CENTRAL_RELATION_SHELLS} from '../../tirana-city-source/centralRelationShells.mjs';
@@ -29,4 +30,4 @@ WORLD.buildings.push(...OSM_SOUTH_NEIGHBOUR_ROOF_INFILL);
 // Raised apartment volume only; retain the original ground-level shell.
 WORLD.buildings.push(...petroGorenjeUpperParts(WORLD.buildings),...pikLotiUpperParts(WORLD.buildings));
 WORLD.buildings.push(...CENTRAL_RELATION_SHELLS);
-WORLD.buildings.push(...REVIEWED_APARTMENT_WAYS,...REVIEWED_ROOF_SITES);
+WORLD.buildings.push(...REVIEWED_APARTMENT_WAYS,...REVIEWED_ROOF_SITES,...REVIEWED_WORK_SITES);

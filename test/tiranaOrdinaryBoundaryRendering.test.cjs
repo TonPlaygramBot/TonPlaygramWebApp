@@ -1,16 +1,12 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const path=require('node:path');
-const {createRequire}=require('node:module');
+const courtyards=import('../webapp/src/games/tirana-environment/mappedCourtyardPanels.mjs');
 const pitches=import('../webapp/src/games/tirana-environment/mappedPitchFences.mjs');
 const infill=import('../webapp/src/games/tirana-environment/mappedBoundaryInfill.mjs');
-const web=createRequire(path.resolve(__dirname,'../webapp/package.json'));
+const fixture=import('./fixtures/tiranaBoundaryFixture.mjs');
 
 test('ordinary wall and fence cells stream both map variants with separate material and LOD',async()=>{
- const esbuild=web('esbuild');
- const fixture=await esbuild.build({entryPoints:[path.resolve(__dirname,'../webapp/src/games/tirana-environment/MappedPerimeterWalls.ts')],
-  platform:'node',format:'esm',bundle:true,write:false,logLevel:'silent'});
- const {MappedPerimeterWalls}=await import('data:text/javascript;base64,'+Buffer.from(fixture.outputFiles[0].text).toString('base64'));
+ const {MappedPerimeterWalls}=await fixture;
  const [{WORLD:streets},{WORLD:racing},{TRACKS,makeTrack}]=await Promise.all([
   import('../webapp/src/games/tiranastreets-november/shared/world.mjs'),
   import('../webapp/src/games/kartroyale/racingWorld.mjs'),import('../webapp/src/games/kartroyale/simulation.mjs')]);
@@ -27,9 +23,11 @@ test('ordinary wall and fence cells stream both map variants with separate mater
   const fresh=panels.filter(p=>members.has([p.id,p.edgeIndex,...p.a,...p.b].join(':')));
   const {BOUNDARY_INFILL}=await infill;
   const {PITCH_FENCES}=await pitches;
+  const {COURTYARD_PANELS}=await courtyards;
+  assert.equal(COURTYARD_PANELS.length,55);
   assert.equal(PITCH_FENCES.length,34);
   assert.equal(BOUNDARY_INFILL.length,149);
-  assert.equal(panels.length-fresh.length-BOUNDARY_EXTENSIONS.length-BOUNDARY_INFILL.length-PITCH_FENCES.length,978,'pre-existing inventory');
+  assert.equal(panels.length-fresh.length-BOUNDARY_EXTENSIONS.length-BOUNDARY_INFILL.length-PITCH_FENCES.length-COURTYARD_PANELS.length,978,'pre-existing inventory');
   assert.equal(fresh.length,RESIDENTIAL_FRONTAGE_PANELS.length+RESIDENTIAL_RETURN_PANELS.length,'frontage supplement retained');
   const seen=new Set();
   for(const [key,panels] of layer.cells){
@@ -53,10 +51,7 @@ test('ordinary wall and fence cells stream both map variants with separate mater
 
 
 test('each new source panel has visible cell geometry in both maps',async()=>{
- const esbuild=web('esbuild');
- const fixture=await esbuild.build({entryPoints:[path.resolve(__dirname,'../webapp/src/games/tirana-environment/MappedPerimeterWalls.ts')],
-  platform:'node',format:'esm',bundle:true,write:false,logLevel:'silent'});
- const {MappedPerimeterWalls}=await import('data:text/javascript;base64,'+Buffer.from(fixture.outputFiles[0].text).toString('base64'));
+ const {MappedPerimeterWalls}=await fixture;
  const [{WORLD:streets},{WORLD:racing},{TRACKS,makeTrack},{RESIDENTIAL_AREA_BOUNDARY_PANELS:additions}]=await Promise.all([
   import('../webapp/src/games/tiranastreets-november/shared/world.mjs'),
   import('../webapp/src/games/kartroyale/racingWorld.mjs'),import('../webapp/src/games/kartroyale/simulation.mjs'),
@@ -79,6 +74,9 @@ test('each new source panel has visible cell geometry in both maps',async()=>{
  const {PITCH_FENCES}=await pitches;
  for(const [id,_edge,ax,az,bx,bz] of PITCH_FENCES)expected.add(edgeKey(id,[ax,az],[bx,bz]));
  assert.equal(expected.size,74+RESIDENTIAL_FRONTAGE_PANELS.length+RESIDENTIAL_RETURN_PANELS.length+190+149+34);
+ const {COURTYARD_PANELS}=await courtyards;
+ for(const [id,_edge,ax,az,bx,bz] of COURTYARD_PANELS)expected.add(edgeKey(id,[ax,az],[bx,bz]));
+ assert.equal(expected.size,74+RESIDENTIAL_FRONTAGE_PANELS.length+RESIDENTIAL_RETURN_PANELS.length+190+149+34+55);
  for(const [name,world] of [['streets',streets],['racing',racing]]){
   const layer=new MappedPerimeterWalls(world,name==='racing'?{track:makeTrack(TRACKS[0].id)}:{});
   const seen=new Set();

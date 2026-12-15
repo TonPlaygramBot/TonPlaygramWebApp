@@ -1,3 +1,4 @@
+import { NEIGHBOURHOOD_REFERENCE_PROFILES } from '../tirana-city-source/neighbourhoodProfiles.mjs';
 import * as T from 'three';
 import { WORLD } from '../tiranastreets/shared/world.mjs';
 import { NEIGHBOURHOOD } from '../tirana-neighbourhood/data.mjs';
@@ -22,8 +23,11 @@ export class RegionalArchitecture {
   private loadKit:()=>Promise<{KIT:Kit}>;
   constructor(buildings:any[]=WORLD.buildings,loadKit=()=>import('./kitData'),private readonly overlapsShop?:ShopOpening){
     this.loadKit=loadKit;this.group.name='Tirana:regional-Blender-details';this.group.userData.assetErrors=[];
-    const skip=new Set([...HERO_IDS,...COMPLETED_BUILDING_IDS,...AGED_HOUSING.map(b=>b.id)]);
-    const sites=buildings.filter(b=>!skip.has(b.id)&&!b.part&&b.h>2&&b.p?.length>=3).map(b=>{
+    // The shared landmark renderer supplies its own glazing. Adding a regional
+    // apartment grid over it puts windows and pipes through the authored wall.
+    const skip=new Set([...HERO_IDS,...COMPLETED_BUILDING_IDS,...AGED_HOUSING.map(b=>b.id),
+      ...Object.keys(NEIGHBOURHOOD_REFERENCE_PROFILES)]);
+    const sites=buildings.filter(b=>!skip.has(String(b.id))&&!b.siteUnderConstruction&&!b.part&&b.h>2&&b.p?.length>=3).map(b=>{
       const x=b.p.reduce((s:number,p:number[])=>s+p[0]/b.p.length,0),z=b.p.reduce((s:number,p:number[])=>s+p[1]/b.p.length,0);
       return {x,z,b,region:regionAt(x,z)};
     }).filter(s=>s.region);

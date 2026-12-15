@@ -98,8 +98,12 @@ export function paintYard(row:readonly number[], near:boolean, box:Box):void {
     if (collar) put((start+end)/2,base+.22*(top-base),0,w,.033,.05,enamel);
     for (let i=0;i<n;i++) {
       const x = start+(i+.5)*w/n;
-      const crest = i===center || !gate && w>2.45 && Math.abs(i-center)===3;
-      const tip = top+.059+(crest ? .039 : 0);
+      // A shallow bow in the return's forged tips. Keep the crossbar
+      // straight and mirror both crowns on even picket counts.
+      const radius=Math.abs(i-(n-1)*.5);
+      const crest = gate ? i===center : radius<=.5 || w>2.45 && radius===3;
+      const bow = !gate && n>=4 ? .03*(1-(2*radius/(n-1))**2) : 0;
+      const tip = top+(crest ? .098 : .047+bow);
       put(x,(base+tip)/2,0,.038,tip-base,.035,iron);
       if (collar && i===center) put(x,base+.22*(top-base),0,.09,.09,.066,brass,Math.PI/4);
       if (crest) put(x,tip,0,.055,.055,.058,hash&1 ? brass : enamel,Math.PI/4);
@@ -127,22 +131,20 @@ export function paintYard(row:readonly number[], near:boolean, box:Box):void {
     put(x,base/2,0,width,base,.194,stucco);
     if (wall) put(x,(base+top)/2,0,width,top-base,.254,tile);
     else if (slats && !near) put(x,(top+base)/2,0,width,top-base,.054,enamel);
-    else if (simple) {
-      // Use the same single proxy as the old top rail but extend it
-      // down to the plinth so the distant material can retain the grille.
+    else if (!near) {
+      // The distant material cuts the same bars or diamonds into the
+      // side and rear spans as on the two sides of a driveway. Its bay
+      // posts replace the old pair of isolated uprights on long returns.
       const tangent=top+.0265;
       put(x,(base+tangent)/2,0,width,tangent-base,lattice ? DISTANT_IRON.lattice : DISTANT_IRON.bars,iron);
-    } else put(x,top,0,width,near ? .053 : .078,.071,iron);
+    } else put(x,top,0,width,.053,.071,iron);
     // Keep the two leaves visible in the existing nine-instance far
     // budget. At distance the outer piers merge into their wall panels,
     // and the pedestrian door includes its own pair of jambs.
     if (!simple || (gateSide<0 && wicket?.side!==1)) post(left,gateSide<0,gateSide>=0);
     if (!simple || (gateSide>0 && wicket?.side!==-1)) post(right,gateSide>0,gateSide<=0);
     if (!near) {
-      if (!gateSide && !wall && !slats) {
-        put(x,base,0,width,.065,.227,cap);
-        for (const u of [-.2,.2]) put(x+width*u,(base+top)/2,0,.099,top-base,.12,iron);
-      }
+      if (!gateSide && !wall && !slats) put(x,base,0,width,.065,.227,cap);
       return;
     }
     if (wall) plaster(left,right,gateSide);

@@ -64,7 +64,7 @@ This does not establish the current status or facade of every diplomatic tenant.
 | City-wide coverage | Central map only; US embassy and other sites fall outside its boundary | A separate map/navigation/collision expansion with reviewed source geometry |
 | Kosova School | City states three above-ground floors plus basement; corrected from four visible floors to an estimated 9.6 m above-ground shell | Confirm metric height and sloping basement ground level |
 | Building massing | Most heights remain existing game estimates; facade bay spacing is authored | Measured heights, setbacks, roof forms and building-part footprints |
-| Tirana International Hotel | Existing 21 m estimate is visibly too low for the photographed tower | Review tower/podium building parts and surveyed dimensions together; don't extrude the entire podium into a tower |
+| Tirana International Hotel | [Mapped 56 m tower and three-level podium](tirana-international-hotel.md) now render separately | Confirm the estimated 11.2 m podium height and rear elevations |
 | Palace of Culture | Retains prior 18 m visual override; raw 50 m OSM tag is suspect | Independent dimensional confirmation |
 | Rogner | Reusable reference is monochrome; hue is estimated | Current color reference and elevations |
 | Cycling | Tagged alignments are mapped; missing widths, offsets and paint are estimates | Check current lane widths, intersections, barriers, colors and direction markings on the ground |
@@ -95,3 +95,13 @@ tiles, videos or extracted 3D assets are shipped. Reference photos are dated
 Reference photos and licenses are in
 `webapp/public/assets/tirana-streets/references/ATTRIBUTION.md`; flag provenance is
 in `flags/sources.json`. OSM derivative license information is beside the data.
+
+## Xhamia Mahmut Vrapi on Rruga Pjetër Budi
+
+The hall near Çollakët follows the six retained [OSM way 473973388](https://www.openstreetmap.org/way/473973388) vertices, also present in the Albania extract dated 12 December 2026. The entrance is at the chamfer at game coordinates `[2974.74,743.92]`. Two Panoramax views by IrdiIs dated 9 March 2026 show [the pale hall with narrow glazing](https://panoramax.xyz/#pic=accd055b-ef6b-4f44-9eb9-7ca885ecfe85) and [the grey dome and light minaret with a dark spire](https://panoramax.xyz/#pic=adf21e74-e44f-4564-a1e7-2719de49ec37). Photos are references only, licensed CC BY-SA 4.0. Geography © OpenStreetMap contributors, ODbL.
+
+The 6.8 m hall and roughly 22.6 m total silhouette are visual estimates. They do not establish a storey count. Roof geometry is conditional on an exact footprint match and stays out of the collision layer. The hidden elevations are simplified.
+
+### Street-level height checks
+
+[Street sample](tirana-street-levels.md), [northern blocks](tirana-north-levels.md) and [southern blocks](tirana-south-levels.md) identify each pair of street views. These observations provide lower bounds only. The same guard checks the source height, use, complete footprint and vertical tags before any of the three shared worlds uses a visual estimate.

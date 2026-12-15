@@ -11,6 +11,7 @@ import {ORDINARY_BOUNDARY_PANELS} from '../webapp/src/games/tirana-environment/m
 import {RESIDENTIAL_AREA_BOUNDARY_PANELS} from '../webapp/src/games/tirana-environment/mappedResidentialAreaBoundaryData.mjs';
 import {RESIDENTIAL_FRONTAGE_SOURCE as source,RESIDENTIAL_FRONTAGE_PANELS as rows} from '../webapp/src/games/tirana-environment/mappedResidentialFrontageData.mjs';
 import {RESIDENTIAL_RETURN_SOURCE as returns,RESIDENTIAL_RETURN_PANELS as extra} from '../webapp/src/games/tirana-environment/mappedResidentialReturnData.mjs';
+import {COURTYARD_PANELS} from '../webapp/src/games/tirana-environment/mappedCourtyardPanels.mjs';
 import {PITCH_FENCES} from '../webapp/src/games/tirana-environment/mappedPitchFences.mjs';
 import {COURTS} from '../webapp/src/games/tirana-environment/courtSites.mjs';
 import {buildWallCells,wallSegmentDistance} from '../webapp/src/games/tirana-environment/perimeterWallCore.mjs';
@@ -173,7 +174,7 @@ test('Ali Demi pitch fences stay outside the playing areas, with an open end and
 });
 
 test('frontage stays clear of kiosks, gate aprons, existing railings, pedestrian paths and all racing triangles',()=>{
-  const all=[...rows,...extra,...BOUNDARY_EXTENSIONS,...BOUNDARY_INFILL,...PITCH_FENCES];
+  const all=[...rows,...extra,...BOUNDARY_EXTENSIONS,...BOUNDARY_INFILL,...PITCH_FENCES,...COURTYARD_PANELS];
   const tracks=TRACKS.map(t=>makeTrack(t.id)),clear=fixtureClearance(tracks);
   for(const world of [streets,racing]){
     const panels=[...cells(all,world).values()].flat();
@@ -184,4 +185,34 @@ test('frontage stays clear of kiosks, gate aprons, existing railings, pedestrian
     assert.equal(total(cells(all,racing,track)),all.length);
     assert.ok(all.every(r=>!stripTouchesTrack(r.slice(2,4),r.slice(4,6),r[7]+.055,track)));
   }
+});
+
+test('December courtyard panels add only new ways and preserve explicitly mapped low railings',()=>{
+  const earlier=[...previous,...rows,...extra,...BOUNDARY_EXTENSIONS,...BOUNDARY_INFILL,...PITCH_FENCES];
+  const used=new Set(earlier.map(r=>r[0]));
+  const merged=cells([...earlier,...COURTYARD_PANELS],streets);
+  assert.equal(total(merged),1968+55);
+  assert.ok(total(merged)<=returns.limits.cityTotal);
+  const panels=cells(COURTYARD_PANELS,streets);
+  assert.equal(panels.size,15);
+  const near=spatialIndex(YARD_INFILL_ROWS,r=>bounds([r.slice(0,2),r.slice(2,4)]));
+  const counts=new Map(), ways=new Set();
+  let metres=0;
+  for(const [key,list] of panels){
+    assert.ok(merged.get(key).length<=returns.limits.perCell);
+    for(const p of list){
+      ways.add(p.id);
+      assert.ok(!used.has(p.id));
+      assert.ok(!conflictsWithExisting(p.a,p.b,p.depth,earlier));
+      const railing=[1292681654,1572032208].includes(p.id);
+      assert.equal(p.surveyedHeight,railing);
+      if(railing)assert.deepEqual([p.style,p.height],['metal-rail',1]);
+      counts.set(p.style,(counts.get(p.style)??0)+1);
+      metres+=p.len;
+      for(const y of near(p.x,p.z,p.len/2+4))
+        assert.ok(wallSegmentDistance(p.a,p.b,y.slice(0,2),y.slice(2,4))>=(y[6]?3:.9)+(p.depth+.055)/2);
+    }
+  }
+  assert.deepEqual([ways.size,metres.toFixed(2)],[9,'293.67']);
+  assert.deepEqual(Object.fromEntries(counts),{'metal-rail':13,'wire-mesh':25,masonry:17});
 });

@@ -94,6 +94,21 @@ function moduleParts(){
   return {add,box,finish};
 }
 
+// Two mirrored half-caps form one weathered coping stone or folded
+// metal cover. The top slopes back on three sides. Keep the shared seam
+// at the exact bay endpoint, even on the shortest clipped return.
+function pierCap(side:number,width:number,top:number,height:number){
+  const cap=new T.BoxGeometry(width,height,1).translate(postCenter(side,width),top-height/2,0);
+  const p=cap.attributes.position;
+  for(let i=0;i<p.count;i++){
+    if(p.getY(i)<top-height/2)continue;
+    p.setX(i,side*.5+(p.getX(i)-side*.5)*.72);
+    p.setZ(i,p.getZ(i)*.72);
+  }
+  cap.computeVertexNormals();
+  return cap;
+}
+
 /** Adjacent half-piers meet at the actual end of each bay. Projecting
  * courses stop at the original coping envelope, even beside a clipped gate. */
 export function wallUnit(style:StoneStyle){
@@ -107,7 +122,7 @@ export function wallUnit(style:StoneStyle){
   for(const side of [-1,1]){
     box(side*.475,.461,0,.05,.922,.948,.94);
     box(side*.471,.926,0,.058,.034,.972,.72);
-    box(side*.466,.971,0,.068,.058,1,1.12);
+    add(pierCap(side,.068,1,.058),1.12);
   }
   return finish();
 }
@@ -142,7 +157,7 @@ export function fenceCloseUp(style:FenceStyle){
     box(postCenter(side,POST_WIDTH),.48,0,POST_WIDTH,.96,.73,1);
     box(postCenter(side,.063),.056,0,.063,.112,.94,1.47);
     box(postCenter(side,.059),.946,0,.059,.03,.92,.62);
-    box(postCenter(side,.064),POST_TOP-.015,0,.064,.03,1,1.42);
+    add(pierCap(side,.064,POST_TOP,.03),1.42);
   }
   const [lower,upper]=FENCE_RAILS[style];
   box(...lower,wire?.87:.77);

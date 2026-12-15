@@ -11,6 +11,7 @@ import {RESIDENTIAL_AREA_BOUNDARY_PANELS} from './mappedResidentialAreaBoundaryD
 import {RESIDENTIAL_RETURN_PANELS} from './mappedResidentialReturnData.mjs';
 import {RESIDENTIAL_FRONTAGE_PANELS} from './mappedResidentialFrontageData.mjs';
 import {ORDINARY_BOUNDARY_PANELS} from './mappedOrdinaryBoundaryData.mjs';
+import {COURTYARD_PANELS} from './mappedCourtyardPanels.mjs';
 import {PITCH_FENCES} from './mappedPitchFences.mjs';
 import {BOUNDARY_INFILL} from './mappedBoundaryInfill.mjs';
 import {BOUNDARY_EXTENSIONS} from './mappedBoundaryExtensions.mjs';
@@ -97,7 +98,7 @@ export class MappedPerimeterWalls {
     const panels=[
       ...CLIPPED_WALL_PANELS,...ORDINARY_BOUNDARY_PANELS,
       ...RESIDENTIAL_AREA_BOUNDARY_PANELS,...RESIDENTIAL_FRONTAGE_PANELS,...RESIDENTIAL_RETURN_PANELS,
-      ...BOUNDARY_EXTENSIONS,...BOUNDARY_INFILL,...PITCH_FENCES
+      ...BOUNDARY_EXTENSIONS,...BOUNDARY_INFILL,...PITCH_FENCES,...COURTYARD_PANELS
     ];
     const excluded=options.track?ribbonExclusion(options.track):undefined;
     this.kalaja=new KalajaGate(world,excluded);
