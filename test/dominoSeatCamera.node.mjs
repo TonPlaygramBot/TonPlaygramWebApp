@@ -21,16 +21,37 @@ const mount=new Function('THREE','N','local','width','height',[
   'human=local; const createTablePlayers=true,controls={target:CAMERA_TARGET.clone()},drawAnimations=[];let current=human;',
   'const camera=new THREE.PerspectiveCamera(CAMERA_FOV,width/height,CAMERA_NEAR,CAMERA_FAR);',
   'function getViewportMetrics(){return {isPortrait:width<height}}',
-  `const players=[], rail={height:56}, canvas={width:width*.97,height:height*.97,top:height*.015};
+  `const players=[], rail={height:56}, status={bottom:51}, canvas={width:width*.97,height:height*.97,top:height*.015};
   const renderer={domElement:{getBoundingClientRect:()=>canvas}};
-  const document={getElementById:id=>id==='railControls' ? {getBoundingClientRect:()=>rail} : null};`,
+  const document={getElementById:id=>({getBoundingClientRect:()=>id==='railControls'?rail:status})};
+  function fitCamera(){camera.aspect=canvas.width/canvas.height;camera.updateProjectionMatrix();}
+  controls.update=()=>camera.lookAt(controls.target);`,
   block('const turnFocusTarget =',"controls.addEventListener('start'"),
   ...['seatBasisForAngle','seatBasisForIndex','visualSeat','getActiveCameraConstraints',
     'getActiveCameraTarget','computeDesiredCameraPosition','clampCameraPosition',
     'getSeatedCameraLockedPosition','applySeatedCameraLookAtTarget','getTurnSeatTarget','updateTurnCameraFocus',
+    'fitTopDownCamera','getTopDownFramingOffset','computeTopDownCameraPosition','topDownRackScale',
+    'positionCameraForViewport','applyCameraConstraints','getDesiredCameraPosition','applyCameraZoomScale',
     'layoutSeat','computeHandSlotPosition','fitLocalDominoRack','layoutLocalDominoRack',
     'findPickRoot','pickDominoTarget'].map(helper),
   `return {visualSeat,camera,drawAnimations,pick:pickDominoTarget,
+  view(mode,railTop){
+    cameraViewMode=mode;
+    rail.top=railTop;
+    positionCameraForViewport({force:true});
+    camera.updateMatrixWorld();
+  },
+  flatRack(hand){
+    const scale=topDownRackScale(hand.length);
+    hand.forEach(({mesh},i)=>{
+      mesh.position.copy(computeHandSlotPosition(human,i,hand.length));
+      mesh.scale.set(DOMINO_WIDTH,DOMINO_LENGTH/2,DOMINO_WIDTH).multiplyScalar(scale);
+      mesh.rotation.x=-Math.PI/2;
+      mesh.updateMatrixWorld();
+    });
+  },
+  rimTop:RIM_TOP, markerEdge:XMAX+DOMINO_LENGTH/2, surface:CHAIN_TILE_Y,
+  zoom:applyCameraZoomScale,
   fit(hand,railTop){
     players[human]={hand};
     rail.top=railTop;
@@ -64,6 +85,45 @@ function makeHand(count, owner) {
     return {mesh};
   });
 }
+
+test('overhead fits both end markers, keeps the flat hand above the rim and restores seated framing', () => {
+  for (const [w,h,rail] of [[320,568,373],[390,844,649],[390,844,615],[430,932,737],[844,390,330],[667,320,240]]) {
+    const local=1;
+    const {view,camera,flatRack,pick,rimTop,markerEdge,surface,zoom}=mount(T,2,local,w,h);
+    const original = camera.projectionMatrix.clone();
+    view('2d',rail);
+    const fits = point => {
+      const {x,y}=point.project(camera);
+      const screenY = h * (.5 - .485*y);
+      assert.ok(Math.abs(x)<1 && screenY>51 && screenY<rail, [w,h,x,screenY].join(','));
+    };
+    for (const x of [-markerEdge,markerEdge]) for (const z of [-markerEdge,markerEdge]) {
+      fits(new T.Vector3(x,surface,z));
+    }
+    for (const count of [1,7,12,21]) {
+      const hand=makeHand(count,local);
+      flatRack(hand);
+      const meshes=hand.map(t=>t.mesh);
+      let previous=-Infinity;
+      for (const mesh of meshes) {
+        const box=new T.Box3().setFromObject(mesh);
+        assert.ok(box.min.y>rimTop && box.min.x>previous);
+        previous=box.max.x;
+        fits(box.min);
+        fits(box.max);
+        const pointer=mesh.position.clone().project(camera);
+        assert.equal(pick(new T.Raycaster(),camera,pointer,meshes,{},local),mesh);
+      }
+    }
+    const fitted=camera.position.clone();
+    zoom(.75);
+    assert.ok(camera.position.y<fitted.y);
+    zoom(1/.75);
+    assert.ok(camera.position.distanceTo(fitted)<1e-6);
+    view('3d',rail);
+    camera.projectionMatrix.elements.forEach((v,i)=>assert.ok(Math.abs(v-original.elements[i])<1e-10));
+  }
+});
 
 test('a forced draw keeps both rows above the buttons and each physical tile tappable', () => {
   for (const [w,h,rail] of [

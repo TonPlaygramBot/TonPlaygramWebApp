@@ -1079,6 +1079,8 @@ const CAMERA_TARGET = new THREE.Vector3(
   0
 );
 const CAMERA_TOPDOWN_RADIUS = CAMERA_REFERENCE_TABLE_RADIUS * 2.35;
+let topDownRadius = CAMERA_TOPDOWN_RADIUS;
+let topDownBadgeY = 0;
 const CAMERA_TOPDOWN_MIN_RADIUS = CAMERA_REFERENCE_TABLE_RADIUS * 1.2;
 const CAMERA_TOPDOWN_MAX_RADIUS = CAMERA_REFERENCE_TABLE_RADIUS * 3.6;
 const CAMERA_TOPDOWN_MIN_POLAR = THREE.MathUtils.degToRad(2);
@@ -1479,12 +1481,35 @@ function getActiveCameraTarget() {
   return CAMERA_TARGET.clone();
 }
 
-function computeTopDownCameraPosition(target = CAMERA_TARGET) {
-  const lift = Math.max(
-    TABLE_HEIGHT + CAMERA_TARGET_EXTRA,
-    CAMERA_TOPDOWN_RADIUS
+function fitTopDownCamera() {
+  if (camera.view?.enabled) camera.clearViewOffset();
+  if (cameraViewMode !== VIEW_MODES.twoD) return;
+  const rect = renderer.domElement.getBoundingClientRect();
+  const rail = document.getElementById('railControls')?.getBoundingClientRect();
+  const status = document.getElementById('status')?.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  const top = Math.max(0, (status?.bottom ?? rect.top) - rect.top) + 8;
+  const bottom = Math.min(rect.height, (rail?.top ?? rect.bottom) - rect.top) - 8;
+  if (bottom <= top) return;
+  topDownBadgeY = rect.top + top + 34;
+
+  // Keep both end markers and the *whole* local rack in view. Use the
+  // largest tile size so the camera stays still while drawing or playing.
+  const rack = computeHandSlotPosition(human, 0, 1);
+  const extent = rack.z + DOMINO_LENGTH * topDownRackScale(1) / 2;
+  const slope = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  topDownRadius = Math.max(
+    CAMERA_TOPDOWN_RADIUS,
+    CLOTH_RADIUS * rect.height / (rect.width * slope),
+    extent * rect.height / ((bottom - top) * slope)
   );
-  return target.clone().add(new THREE.Vector3(0, lift, 0.0001));
+  // Offset the projection, keeping the aim and pointer rays on the table.
+  const offset = (rect.height - top - bottom) / 2;
+  camera.setViewOffset(rect.width, rect.height, 0, offset, rect.width, rect.height);
+}
+
+function computeTopDownCameraPosition(target = CAMERA_TARGET) {
+  return target.clone().add(new THREE.Vector3(0, topDownRadius, 0.0001));
 }
 
 function getActiveCameraConstraints() {
@@ -1493,7 +1518,7 @@ function getActiveCameraConstraints() {
       minPolar: CAMERA_TOPDOWN_MIN_POLAR,
       maxPolar: CAMERA_TOPDOWN_MAX_POLAR,
       minRadius: CAMERA_TOPDOWN_MIN_RADIUS,
-      maxRadius: CAMERA_TOPDOWN_MAX_RADIUS
+      maxRadius: Math.max(CAMERA_TOPDOWN_MAX_RADIUS, topDownRadius)
     };
   }
 
@@ -1566,6 +1591,7 @@ function clampCameraPosition(position, target = getActiveCameraTarget()) {
 
 function positionCameraForViewport({ force = false } = {}) {
   fitCamera();
+  fitTopDownCamera();
   applyCameraConstraints();
   const target = getActiveCameraTarget();
   const desiredPosition = getDesiredCameraPosition(target);
@@ -1705,7 +1731,6 @@ function setCameraViewMode(mode = VIEW_MODES.threeD) {
   cameraHasUserControl = false;
   cameraLookYaw = 0;
   cameraLookPitch = 0;
-  applyCameraConstraints();
   positionCameraForViewport({ force: true });
   updateViewToggleLabel();
   renderHands();
@@ -5827,6 +5852,11 @@ function updateSeatBadgePositions() {
       const slot = visualSeat(idx);
       x = seatedBadgeX(projectedX, rect, slot);
       y = seatedBadgeY(projectedY, rect, slot);
+    } else if (cameraViewMode === VIEW_MODES.twoD && visualSeat(idx) === 2) {
+      // The far chair can project directly under the turn prompt. On short
+      // screens put its badge beside the table, clear of the far chain.
+      y = Math.max(projectedY, topDownBadgeY);
+      if (rect.width > rect.height) x = rect.left + rect.width * 0.3;
     }
     badge.style.left = `${x}px`;
     badge.style.top = `${y}px`;
@@ -6053,6 +6083,9 @@ const CLOTH_RADIUS = TABLE_OUTER_RADIUS * 0.72;
 const TABLE_TOP_DEPTH = 0.06 * MODEL_SCALE * TABLE_HEIGHT_SCALE;
 const RIM_THICK = 0.08 * MODEL_SCALE;
 const TABLE_BASE_Y = TABLE_HEIGHT - TABLE_TOP_DEPTH;
+const RIM_BASE_Y = TABLE_BASE_Y + TABLE_TOP_DEPTH * 0.55;
+const RIM_BEVEL = RIM_THICK * 0.45;
+const RIM_TOP = RIM_BASE_Y + RIM_THICK + RIM_BEVEL;
 const CLOTH_TOP = TABLE_HEIGHT;
 const RAIL_TOP = CLOTH_TOP + 0.04 * MODEL_SCALE;
 
@@ -6097,13 +6130,13 @@ const RAIL_TOP = CLOTH_TOP + 0.04 * MODEL_SCALE;
   const rimGeo = new THREE.ExtrudeGeometry(rimShape, {
     depth: RIM_THICK,
     bevelEnabled: true,
-    bevelThickness: RIM_THICK * 0.45,
+    bevelThickness: RIM_BEVEL,
     bevelSize: RIM_THICK * 0.42,
     bevelSegments: 6
   });
   rimGeo.rotateX(-Math.PI / 2);
   const rimMesh = new THREE.Mesh(rimGeo, tableMaterials.rim);
-  rimMesh.position.y = TABLE_BASE_Y + TABLE_TOP_DEPTH * 0.55;
+  rimMesh.position.y = RIM_BASE_Y;
   rimMesh.castShadow = true;
   rimMesh.receiveShadow = true;
   proceduralTableG.add(rimMesh);
@@ -6165,6 +6198,7 @@ const DOMINO_HAND_GAP = DOMINO_WIDTH + DOMINO_CHAIN_GAP;
 // the bottom player's hand anchor stays fixed.
 const PLAYER_HAND_TILE_SCALE = 0.9;
 const HUMAN_PLAYER_HAND_TILE_SCALE = 0.74;
+const TOP_DOWN_RACK_SPACING = 1.1;
 const PLAYER_HAND_GAP_SCALE = 0.5;
 const PLAYER_HAND_MIN_GAP_SCALE = 0.76;
 const PLAYER_HAND_OPPONENT_MIN_GAP_SCALE = 0.8;
@@ -8813,6 +8847,12 @@ function layoutSeat(idx) {
   return seats[visualSeat(idx)];
 }
 
+// The flat rack is farther from the overhead camera than the upright rack
+// is from the seated camera. Give it a consistent gap even after long draws.
+function topDownRackScale(count) {
+  return Math.min(1.8, 2 * XMAX / (count * DOMINO_WIDTH * TOP_DOWN_RACK_SPACING));
+}
+
 function computeHandSlotPosition(
   seatIndex,
   slotIndex,
@@ -8823,7 +8863,17 @@ function computeHandSlotPosition(
   const isHuman = seatIndex === human;
   const visual = visualSeat(seatIndex);
   const isSide = visual === 1 || visual === 3;
-  const openFlat = isTopDown && isHuman;
+  const safeCount = Math.max(1, handCount | 0);
+  const safeSlot = THREE.MathUtils.clamp(slotIndex | 0, 0, safeCount - 1);
+  if (isTopDown && isHuman) {
+    const width = DOMINO_WIDTH * topDownRackScale(safeCount);
+    return new THREE.Vector3(
+      x0 + (safeSlot - (safeCount - 1) / 2) * width * TOP_DOWN_RACK_SPACING,
+      // Keep the underside of the 0.22-thick tile clear of the raised rim.
+      RIM_TOP + width * 0.11 + DOMINO_LIFT_OFFSET,
+      z0 + PLAYER_HAND_OUTWARD_OFFSET + PLAYER_HAND_OPPONENT_OUTWARD_EXTRA
+    );
+  }
 
   const EDGE_SPAN = CLOTH_RADIUS - 0.28;
   const BASE_GAP = DOMINO_HAND_GAP;
@@ -8833,17 +8883,12 @@ function computeHandSlotPosition(
   const MIN_GAP = DOMINO_LENGTH * 0.82 * minGapScale;
   const MAX_SPAN = Math.max(0, EDGE_SPAN * 2 - DOMINO_LENGTH * 0.6);
 
-  const gapBase =
-    (openFlat ? BASE_GAP * 1.04 : BASE_GAP * 0.94) * PLAYER_HAND_GAP_SCALE;
+  const gapBase = BASE_GAP * 0.94 * PLAYER_HAND_GAP_SCALE;
   const handVerticalDrop = isHuman ? 0 : PLAYER_HAND_CENTER_VERTICAL_DROP;
-  const handY = openFlat
-    ? CLOTH_TOP + 0.016
-    : HAND_Y + PLAYER_HAND_VERTICAL_RAISE - handVerticalDrop +
-      (isHuman ? 0 : PLAYER_HAND_OPPONENT_VERTICAL_EXTRA);
-  const safeCount = Math.max(1, handCount | 0);
-  const safeSlot = THREE.MathUtils.clamp(slotIndex | 0, 0, safeCount - 1);
+  const handY = HAND_Y + PLAYER_HAND_VERTICAL_RAISE - handVerticalDrop +
+    (isHuman ? 0 : PLAYER_HAND_OPPONENT_VERTICAL_EXTRA);
   const seatLength = Math.hypot(x0, z0) || 1;
-  const handOutwardOffset = isHuman && !openFlat
+  const handOutwardOffset = isHuman
     ? HUMAN_PLAYER_HAND_OUTWARD_OFFSET
     : PLAYER_HAND_OUTWARD_OFFSET + PLAYER_HAND_OPPONENT_OUTWARD_EXTRA +
       (visual === 2 ? PLAYER_HAND_TOP_OUTWARD_EXTRA : 0) +
@@ -8876,10 +8921,9 @@ function computeHandSlotPosition(
   }
 
   const baseOffset = safeCount > 1 ? start + gap * safeSlot : 0;
-  const offset =
-    isHuman && !openFlat ? baseOffset * HUMAN_BOTTOM_HAND_GAP_SCALE : baseOffset;
+  const offset = isHuman ? baseOffset * HUMAN_BOTTOM_HAND_GAP_SCALE : baseOffset;
 
-  if (isHuman && !openFlat) {
+  if (isHuman) {
     const handAnchorZ = z0 + HUMAN_HAND_OUTWARD_OFFSET;
     const humanExtraOutwardX = (x0 / seatLength) * HUMAN_BOTTOM_EXTRA_OUTWARD;
     const humanExtraOutwardZ = (z0 / seatLength) * HUMAN_BOTTOM_EXTRA_OUTWARD;
@@ -8975,18 +9019,18 @@ function renderHands() {
       revealAllHands || isHuman || (gameFinished && pi === winnerIndex);
     const count = p.hand.length;
     const openFlat = isTopDown && isHuman;
-    const openFaceUpHand = isTopDown && isHuman;
 
     p.hand.forEach((h, hi) => {
       const m = makeDomino(h.a, h.b, {
         flat: openFlat,
-        faceUp: faceUp || openFaceUpHand
+        faceUp
       });
       const slotPosition = computeHandSlotPosition(pi, hi, count, {
         isTopDown
       });
       const grip = !isTopDown && seatedPlayers?.slot(pi, hi, count, slotPosition);
-      const scale = grip ? grip.scale : (isHuman ? HUMAN_PLAYER_HAND_TILE_SCALE : PLAYER_HAND_TILE_SCALE);
+      const scale = openFlat ? topDownRackScale(count)
+        : grip ? grip.scale : (isHuman ? HUMAN_PLAYER_HAND_TILE_SCALE : PLAYER_HAND_TILE_SCALE);
       m.scale.multiplyScalar(scale);
       m.position.copy(slotPosition);
       const yawTowardCenter = Math.atan2(-x0, -z0);
