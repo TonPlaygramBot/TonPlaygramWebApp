@@ -119,3 +119,75 @@ test('streamed near piers preserve every mapped endpoint, the far shell and the 
   layer.dispose();layer.dispose();
   assert.equal(shared.size,0);
 });
+
+test('fence half-posts join at the clipped edge and retain both rails through a detail switch',()=>{
+  const material=new T.MeshBasicMaterial();
+  for(const style of FENCE_STYLES){
+    const near=fenceCloseUp(style),far=fenceUnitGeometry(style,false);
+    try{
+      const corners=g=>{
+        const p=g.attributes.position,result=new Set();
+        for(let i=0;i<p.count;i++){
+          if(Math.abs(Math.abs(p.getX(i))-.46)>1e-6)continue;
+          result.add([p.getX(i),p.getY(i),p.getZ(i)].map(v=>v.toFixed(5)).join(','));
+        }
+        return result;
+      };
+      const rails=corners(near);
+      assert.equal(rails.size,16,style);
+      // The distant wire-mesh also has horizontal strands of the same
+      // width. They must not replace either of the two structural rails.
+      const farCorners=corners(far);
+      for(const point of rails)assert.ok(farCorners.has(point),style+' rail corner '+point);
+      assert.equal(near.boundingBox.max.y,far.boundingBox.max.y);
+      for(const g of [near,far]){
+        const mesh=new T.Mesh(g,material);
+        for(const sign of [-1,1]){
+          const line=new T.Raycaster(new T.Vector3(sign,.5,0),new T.Vector3(-sign,0,0));
+          const hit=line.intersectObject(mesh,false)[0];
+          assert.equal(hit.point.x,sign*.5,style+' post meets the bay endpoint');
+        }
+      }
+    }finally{near.dispose();far.dispose();}
+  }
+  material.dispose();
+});
+
+test('every mapped fence bay stays on its original segment in both streamed meshes',t=>{
+  const layer=new MappedPerimeterWalls({roads:[],buildings:[],water:[]});
+  const matrix=new T.Matrix4();
+  let runs=0,bays=0,seams=0;
+  try{
+    for(const [key,panels] of layer.cells){
+      const styles=new Set(panels.filter(p=>FENCE_STYLES.includes(p.style)).map(p=>p.style));
+      if(!styles.size)continue;
+      const cell=layer.load(key,panels);
+      const {x,z}=cell.root.position;
+      for(const style of styles){
+        const near=cell.near.find(m=>m.name===style+':near');
+        const far=cell.far.find(m=>m.name===style+':far');
+        let index=0;
+        for(const p of panels.filter(p=>p.style===style)){
+          const count=Math.ceil(p.len/1.85);
+          runs++;bays+=count;seams+=count-1;
+          for(let i=0;i<count;i++,index++){
+            for(const mesh of [near,far]){
+              mesh.getMatrixAt(index,matrix);
+              const m=matrix.elements;
+              for(const end of [0,1]){
+                const fraction=(i+end)/count;
+                const dx=x+m[12]+m[0]*(end-.5)-p.a[0]-(p.b[0]-p.a[0])*fraction;
+                const dz=z+m[14]+m[2]*(end-.5)-p.a[1]-(p.b[1]-p.a[1])*fraction;
+                assert.ok(Math.hypot(dx,dz)<.0001,style+' segment '+p.id);
+              }
+            }
+          }
+        }
+        assert.equal(index,near.count);
+        assert.equal(index,far.count);
+      }
+    }
+    assert.ok(runs>0&&seams>0);
+    t.diagnostic(JSON.stringify({runs,bays,seams}));
+  }finally{layer.dispose();}
+});
