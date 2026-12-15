@@ -1,0 +1,21 @@
+.ts-explorer-map .ts-cross-streets{
+  background:#113743;border:1px solid #346471;border-radius:10px;overflow-wrap:anywhere
+}
+.ts-explorer-map .ts-cross-streets .tr-street-pick{border:0}
+.ts-explorer-map .tr-street-pick .ts-cross-name{display:block;color:#ffcf92;margin-top:3px}
+.ts-explorer-map .ts-cross-toggle{
+  width:100%;display:flex;justify-content:space-between;align-items:center;gap:6px;
+  background:#0d2c39;border:0;border-top:1px solid #346471;border-radius:0 0 10px 10px;
+  font-weight:650;color:#f4f8fa
+}
+.ts-explorer-map .ts-cross-toggle span{color:#ffcf92;font-size:12px}
+.ts-explorer-map .ts-cross-toggle[aria-expanded=true]{border-radius:0}
+.ts-cross-list{padding:8px 10px 10px}
+.ts-explorer-map .ts-cross-list input{
+  width:100%;box-sizing:border-box;margin-bottom:6px;background:#0b2430;font-size:16px
+}
+.ts-cross-list input::placeholder{color:#b7c7cc}
+.ts-cross-list>small{color:#c6e0e7;font-size:11px}
+.ts-explorer-map .ts-cross-list .tr-street-results small{color:#ffcf92}
+.ts-explorer-map .ts-cross-list button[aria-current]{background:#255063}
+.ts-explorer-map .ts-cross-list button:focus-visible{outline-offset:-3px}
