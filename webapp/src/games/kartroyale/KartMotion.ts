@@ -2,17 +2,21 @@ import {RACE_ITEM_RULES} from './raceItems.mjs';
 import type { Racer } from './simulation.mjs';
 
 type Spring = { position:number; velocity:number };
+type WheelCentre = Readonly<{ x:number; z:number }>;
 const clamp=(n:number,a:number,b:number)=>Math.max(a,Math.min(b,n));
 const number=(value:number|undefined,fallback=0)=>Number.isFinite(value)?value!:fallback;
 /** Signed contact-patch roll. Drives only the rendered axle, not grip or physics. */
-export function kartWheelRate(r:Racer,index:number,steer:number,radius:number){
+export function kartWheelRate(r:Racer,index:number,steer:number,radius:number,centre?:WheelCentre){
   const speed=clamp(number(r.speed),-80,80);
   const yaw=number(r.yaw), movement=number(r.velocityYaw,yaw), angle=movement-yaw;
-  const track=clamp(number(r.bodyWidth,1.48)*.43,.38,.82);
-  const side=index%2===0?1:-1, front=index<2;
+  const front=index<2;
+  // The fitted model's +X is left, +Z is forward. Use each contact's own
+  // offset for the local velocity of the rotating chassis.
+  const x=centre?.x ?? (index%2===0?1:-1)*clamp(number(r.bodyWidth,1.48)*.43,.38,.82);
+  const z=centre?.z ?? (front?1:-1)*clamp(number(r.bodyLength,2)*.29,.42,.82);
   const yawRate=clamp(number(r.yawRate),-5,5);
-  const forward=speed*Math.cos(angle)-side*track*yawRate;
-  const lateral=speed*Math.sin(angle)+yawRate*(front?1:-1)*clamp(number(r.bodyLength,2)*.29,.42,.82);
+  const forward=speed*Math.cos(angle)-x*yawRate;
+  const lateral=speed*Math.sin(angle)+z*yawRate;
   const rolling=front?forward*Math.cos(steer)+lateral*Math.sin(steer):forward;
   const brake=Boolean(r.braking)?clamp((-number(r.acceleration)-4)/22,0,.75):0;
   const throttle=clamp(number(r.throttle),0,1);
@@ -37,7 +41,7 @@ export class KartMotion {
   // Motion shared by the seat, wheels, exhaust and steering pivots.
   lift=0; deckPitch=0; tumble=0;
   pitch=0; roll=0; height=0; wheelSpin=0; leftSteer=0; rightSteer=0; boost=0;
-  update(r:Racer,dt:number,radius=.28,reduced=false) {
+  update(r:Racer,dt:number,radius=.28,reduced=false,axles?:readonly WheelCentre[]) {
     dt=clamp(Number.isFinite(dt)?dt:0,0,.1);
     if(dt===0)return;
     const speed=Number.isFinite(r.speed)?r.speed:0;
@@ -79,22 +83,35 @@ export class KartMotion {
     const smooth=1-Math.exp(-dt*16);
     this.steering+=(clamp(r.steering||0,-1,1)-this.steering)*smooth;
     this.brake+=(Number(Boolean(r.braking))-this.brake)*smooth;
-    this.throttle+=(clamp(r.throttle||0,0,1)-this.throttle)*smooth;
-    const rack=-this.steering*(.67-Math.min(1,Math.abs(speed)/30)*.16);
-    // Inside wheel takes a tighter path. Both angles derive from the same input as the driver's hands.
-    this.leftSteer=rack*(rack>0?1.12:.90);this.rightSteer=rack*(rack<0?1.12:.90);
+    const throttle=clamp(number(r.throttle),0,1);
+    this.throttle+=(throttle-this.throttle)*smooth;
+    const track=axles?.length===4?Math.max(.6,axles[0].x-axles[1].x):clamp(number(r.bodyWidth,1.48)*.83,.8,1.5);
+    const base=axles?.length===4?Math.max(.7,axles[0].z-axles[2].z):clamp(number(r.bodyLength,2)*.67,1,2);
+    // Ackermann steering. Keep the original inside lock and aim both wheel
+    // normals at the same turn centre on the line through the rear axle.
+    const inner=-this.steering*(.67-Math.min(1,Math.abs(speed)/30)*.16)*1.12;
+    const sin=Math.sin(inner);
+    const outer=Math.atan2(base*sin,base*Math.cos(inner)+track*Math.abs(sin));
+    this.leftSteer=inner>0?inner:outer;
+    this.rightSteer=inner>0?outer:inner;
+    const aerial=airborne&&!reduced;
+    const damping=aerial?(r.braking?5:.85):22;
+    const follow=-Math.expm1(-dt*damping);
+    const stationary=!airborne&&Math.abs(speed)<.01&&Math.abs(number(r.yawRate))<.01;
     for(let i=0;i<4;i++){
       const steer=i===0?this.leftSteer:i===1?this.rightSteer:0;
-      const rolling=kartWheelRate(r,i,steer,radius);
-      const current=reduced?speed/Math.max(.1,number(radius,.28)):this.initialized?this.wheelRates[i]:rolling;
-      // Free wheels coast in flight rather than following instantaneous body
-      // speed. Rear torque is only a little airborne spin, never a speed buff.
-      const aerial=r.airborne===true&&!reduced;
-      const drive=aerial&&i>=2&&!r.braking?this.throttle*24:0;
-      const target=aerial?drive:reduced?speed/Math.max(.1,number(radius,.28)):rolling;
-      const follow=1-Math.exp(-dt*(aerial?(r.braking?5:.85):22));
+      const rolling=reduced?speed/Math.max(.1,number(radius,.28)):kartWheelRate(r,i,steer,radius,axles?.[i]);
+      // Airborne rear wheels get a little torque. On the road a stopped
+      // kart or a direction reversal must not keep spinning the old way.
+      const drive=i>=2&&!r.braking?throttle*24:0;
+      const target=aerial?drive:stationary?0:rolling;
+      const previous=this.initialized?this.wheelRates[i]:rolling;
+      const current=reduced||stationary||(!aerial&&previous*target<0)?target:previous;
       this.wheelRates[i]=current+(target-current)*follow;
-      this.wheelAngles[i]=(this.wheelAngles[i]+this.wheelRates[i]*dt)%(Math.PI*2);
+      // Integrate the exponential rate over the whole frame. Sampling only
+      // the final rate lost more wheel travel on slower displays.
+      const rotation=target*dt+(current-target)*follow/damping;
+      this.wheelAngles[i]=(this.wheelAngles[i]+rotation)%(Math.PI*2);
       // Clear of the ramp the unloaded tyres hang below the axles. At
       // touchdown they regain the contact patch before the sprung body settles.
       // A crest can be 27 cm high and pass under one axle in a few
@@ -129,8 +146,8 @@ export class KartMotion {
     // free to work over the first few centimetres of road displacement.
     const [fl,fr,rl,rr]=this.wheelTravel;
     const crest=!airborne&&!reduced&&!!r.suspension;
-    const axlePitch=Math.atan((rl+rr-fl-fr)/(2*clamp(number(r.bodyLength,2)*.67,1,2)));
-    const axleRoll=Math.atan((fl+rl-fr-rr)/(2*clamp(number(r.bodyWidth,1.48)*.83,.8,1.5)));
+    const axlePitch=Math.atan((rl+rr-fl-fr)/(2*base));
+    const axleRoll=Math.atan((fl+rl-fr-rr)/(2*track));
     const deck=(fl+fr+rl+rr)*.25;
     const bodyPitch=spring(this.pitchSpring,pitch);
     const bodyRoll=spring(this.rollSpring,roll);

@@ -64,8 +64,10 @@ test('faster AI completes three ordered laps on every circuit',()=>{
 });
 test('suspension converges across frame rates and reduced motion keeps the body quiet',async()=>{
   const {default:ts}=await import('../webapp/node_modules/typescript/lib/typescript.js');
-  const source=readFileSync(new URL('../webapp/src/games/kartroyale/KartMotion.ts',import.meta.url),'utf8');
-  const code=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ES2022}}).outputText;
+  const file=new URL('../webapp/src/games/kartroyale/KartMotion.ts',import.meta.url);
+  // Data URLs lack a parent directory for the motion module's runtime import.
+  const code=ts.transpileModule(readFileSync(file,'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ES2022}}).outputText
+    .replace("'./raceItems.mjs'",JSON.stringify(new URL('./raceItems.mjs',file).href));
   const {KartMotion}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
   const r=make();Object.assign(r,{speed:40,steering:.8,yawRate:.7,acceleration:20,throttle:1});
   const poses=[30,60,120].map(fps=>{const pose=new KartMotion();for(let i=0;i<fps*3;i++)pose.update(r,1/fps);return pose;});
