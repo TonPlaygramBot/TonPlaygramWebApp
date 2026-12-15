@@ -1,6 +1,13 @@
 // The same projected storey grid drives the close glass and the plaster behind
 // it. The colour treatment preserves the existing district grain and lighting.
 export const upperWallReliefGLSL = `
+// Both mouldings end .075 of a storey below their opening. Contact starts
+// at that underside, feathers down the wall and fades on subpixel ledges.
+float tiranaSillContact(float below,float span,float pixel) {
+  float contact=smoothstep(.064-pixel,.082+pixel,below)
+    *(1.-smoothstep(.084,.164+pixel,below));
+  return span*contact*(1.-smoothstep(.018,.06,pixel));
+}
 // Cut stone base in running bond, upper drip mould, pale jambs and a
 // shaded underside. Work in the projected grid so the relief stops exactly
 // at the first slab on both short and tall blocks.
@@ -23,9 +30,14 @@ vec3 streetWallRelief(vec3 plaster,vec2 bay,vec2 pane,vec2 aa,float seed) {
   float rim=max(outer.x,outer.y);
   float edge=max(aa.x,aa.y);
   float jamb=trimStrip(rim-.038,.034,edge);
-  float ledge=trimStrip(cell.y+pane.y+.05,.025,aa.y)*trimStrip(cell.x,pane.x+.09,aa.x);
+  float span=trimStrip(cell.x,pane.x+.09,aa.x);
+  float ledge=trimStrip(cell.y+pane.y+.05,.025,aa.y)*span;
   wall=mix(wall,plaster*1.29,max(max(jamb,ledge),max(lip,cap)));
   wall*=1.-.27*shadow-.19*trimStrip(rim-.081,.008,edge)-.27*trimStrip(bay.y-.897,.016,aa.y);
+  // Only eligible street bays have a footing. Use the local storey
+  // coordinate so this never repeats on a balcony or a split upper wall.
+  float footing=base*(1.-smoothstep(.0,.15+aa.y,bay.y));
+  wall*=1.-.22*footing-.24*tiranaSillContact(-cell.y-pane.y,span,edge);
   return wall;
 }
 vec3 upperWallRelief(vec3 plaster,vec2 bay,float y,float floors,vec2 pane,vec2 aa,float seed) {
@@ -91,14 +103,15 @@ vec3 upperWallRelief(vec3 plaster,vec2 bay,float y,float floors,vec2 pane,vec2 a
   float moulding=trimStrip(rim-.032,.031,pixel);
   wall=mix(wall,plaster*1.23,moulding*.9);
   float jamb=trimStrip(rim-.071,.008,pixel);
-  float sill=trimStrip(cell.y+pane.y+.056,.019,aa.y)
-    *(1.-smoothstep(.065,.092+aa.x,outside.x));
+  float span=1.-smoothstep(.065,.092+aa.x,outside.x);
+  float sill=trimStrip(cell.y+pane.y+.056,.019,aa.y)*span;
   // Rain streaks drain from the outer corners of projecting sills.
   // The wash fades before it reaches the head of the next window.
   float trail=trimStrip(outside.x-.064,.012,aa.x)+.38*trimStrip(outside.x-.023,.006,aa.x);
   float below=1.-smoothstep(-pane.y-.12,-pane.y-.05,cell.y);
   float runoff=trail*below*smoothstep(.026,.174,cell.y+.5);
   wall*=1.-.22*jamb+.26*sill-.24*runoff*detail;
+  wall*=1.-.24*tiranaSillContact(-cell.y-pane.y,span,pixel);
   // Slab edges and top cornice. Height is the local wall fraction, so
   // identical profiles stay aligned on sloping terrain and oblique faces.
   float top=(1.-y)*floors;

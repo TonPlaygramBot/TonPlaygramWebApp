@@ -28,19 +28,29 @@ export const streetPaneCode=(finish:number,column:number)=>1+(finish*13+column*2
 /** Upper-floor relief on the existing panes. No extra maps or draw calls.
  * The alpha returned here is exposed glass, also used for room lighting. */
 export const upperPaneGLSL = `
-// Interpolated normals already account for rotated instances. A flat-shaded
-// host has no vNormal and gets the straight-on version of the reveal.
+// The existing key light follows the sky. Expand this at the pane call,
+// after Three has declared the scene lights. No new uniforms or cubemap.
 #ifdef FLAT_SHADED
-  #define TIRANA_SIGHT vec3(0.,0.,1.)
+  #define TIRANA_SIGHT vec4(0.,0.,1.,0.)
 #else
-  #define TIRANA_SIGHT tiranaSight(vViewPosition, vNormal, mat3(viewMatrix))
+  #if NUM_DIR_LIGHTS > 0
+    #define TIRANA_SKY_KEY (directionalLights[0].direction * min(1.,directionalLights[0].color.g))
+  #else
+    #define TIRANA_SKY_KEY vec3(0.)
+  #endif
+  #define TIRANA_SIGHT tiranaSight(vViewPosition, vNormal, mat3(viewMatrix), TIRANA_SKY_KEY)
 #endif
-vec3 tiranaSight(vec3 toEye, vec3 normalView, mat3 worldToView) {
-  vec3 sight = normalize(toEye) * worldToView;
-  vec3 outward = normalize(normalView) * worldToView;
-  return vec3(dot(sight.xz,vec2(outward.z,-outward.x)), sight.y, abs(dot(outward,sight)));
+vec4 tiranaSight(vec3 toEye, vec3 normalView, mat3 worldToView, vec3 skyKey) {
+  // Work in view space. The world-up column keeps the reflected horizon
+  // level under camera roll, including on rotated Racing instances.
+  vec3 up = worldToView[1];
+  vec3 eye = normalize(toEye);
+  vec3 outward = normalize(normalView);
+  float facing = dot(eye,outward);
+  vec3 reflected = 2.*facing*outward-eye;
+  return vec4(dot(eye,cross(up,outward)), dot(eye,up), abs(facing), max(0.,dot(reflected,skyKey)));
 }
-vec4 tiranaPane(vec2 uvPane, vec2 pixel, float style, float seed, vec3 glassBase, vec3 sight) {
+vec4 tiranaPane(vec2 uvPane, vec2 pixel, float style, float seed, vec3 glassBase, vec4 sight) {
   bool slim = style == 3. || style == 5.;
   vec3 framePaint = slim ? vec3(.047,.063,.068) : vec3(.53,.505,.446);
   vec3 slats = style == 2. ? vec3(.135,.212,.18) :
@@ -52,9 +62,14 @@ vec4 tiranaPane(vec2 uvPane, vec2 pixel, float style, float seed, vec3 glassBase
   float crossbar = min(abs(uvPane.x-.5),abs(uvPane.y-.753));
   float openGlass = smoothstep(rim-aa,rim+aa,gap)
                   * smoothstep(.018-aa,.018+aa,crossbar);
-  // Light on the lower sill, darker upper jamb, sky falling off toward street.
-  float sky = smoothstep(.24,.72,uvPane.y - .20 * sight.y);
-  vec3 tint = glassBase * (.45 + .014*seed) + vec3(.048,.081,.108)*sky;
+  // A continuous cool sky across storeys, with a broad warmer lobe on
+  // the sun-facing glass. Leave a little of the local pane gradient.
+  float sky = smoothstep(-.14,.27,-sight.y+.35*(uvPane.y-.5));
+  vec3 skyTint = mix(vec3(.059,.077,.087),vec3(.045,.086,.123),smoothstep(.04,.76,-sight.y));
+  float glow = sight.w*sight.w;
+  skyTint += vec3(.048,.035,.017)*glow*glow;
+  float grazing = 1.-clamp(sight.z,0.,1.);
+  vec3 tint = glassBase*(.45+.014*seed) + skyTint*sky*(.9+grazing*grazing);
   // Fixed outer frame, recessed glazing and a deeper curtain track. The
   // jamb on the far side of the opening becomes visible when passing a flat.
   float nearby = 1.-smoothstep(.024,.09,aa);
@@ -65,9 +80,9 @@ vec4 tiranaPane(vec2 uvPane, vec2 pixel, float style, float seed, vec3 glassBase
   float exposed = smoothstep(rim-aa,rim+aa,min(lip.x,lip.y));
   float transom = smoothstep(.018-aa,.018+aa,abs(inset.y-.753));
   float ceiling = smoothstep(.76-aa,.83+aa,room.y);
-  float grazing = 1.-clamp(sight.z,0.,1.);
-  tint *= 1.-.28*nearby*ceiling;
-  tint += vec3(.052,.089,.112)*grazing*grazing*sky;
+  // Soft contact inside the recessed frame, moving with the far reveal.
+  float seal = 1.-smoothstep(rim-aa,rim+.073+aa,min(lip.x,lip.y));
+  tint *= 1.-nearby*(.28*ceiling+.22*seal);
   float draw = fract(seed*.28125);
   float curtain = 0.;
   if (!slim && draw > .26) {
@@ -114,7 +129,7 @@ export function installUpperGlass(material: MeshStandardMaterial, lightUpperOnly
   // windows. Register the batch for atmosphere updates but mask those ribbons.
   if (lightUpperOnly) material.userData.environmentWindow = true;
   const previous = material.onBeforeCompile, key = material.customProgramCacheKey();
-  material.customProgramCacheKey = () => key + ':tirana-upper-glass-v3:' + lightUpperOnly;
+  material.customProgramCacheKey = () => key + ':tirana-upper-glass-v4:' + lightUpperOnly;
   material.onBeforeCompile = (shader, renderer) => {
     previous.call(material, shader, renderer);
     shader.vertexShader = shader.vertexShader

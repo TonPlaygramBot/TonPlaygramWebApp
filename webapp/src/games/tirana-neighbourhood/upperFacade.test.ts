@@ -1,6 +1,7 @@
 import {expect, test} from 'vitest';
 import * as T from 'three';
-import {facadeFinish, installUpperGlass, paneCode} from './upperFacade';
+import {facadeFinish, installUpperGlass, paneCode, upperPaneGLSL} from './upperFacade';
+import {upperWallReliefGLSL} from './upperWallRelief';
 import {appendBuildingShell} from './buildingShell';
 import {MappedBuildingCells} from './MappedBuildingCells';
 import {applyWindowLighting} from '../tirana-environment/windowLighting';
@@ -72,12 +73,33 @@ test('view-dependent reveals use the same sight convention on city quads and str
   for (const material of [wall,glass]) {
     const shader = {...T.ShaderLib.standard, uniforms:{}};
     material.onBeforeCompile(shader as Parameters<typeof material.onBeforeCompile>[0],{} as T.WebGLRenderer);
-    expect(shader.fragmentShader).toContain('tiranaSight(vViewPosition, vNormal, mat3(viewMatrix))');
+    expect(shader.fragmentShader).toContain('tiranaSight(vViewPosition, vNormal, mat3(viewMatrix), TIRANA_SKY_KEY)');
     expect(shader.fragmentShader).toContain('vec2 room = inset - slope');
-    expect(shader.fragmentShader).toContain(',TIRANA_SIGHT);');
+    // The light array only exists after Three's light declarations. In
+    // particular, injecting an early global reference breaks both games.
+    const lights=shader.fragmentShader.indexOf('#include <lights_pars_begin>');
+    expect(lights).toBeGreaterThan(0);
+    expect(shader.fragmentShader.indexOf(',TIRANA_SIGHT);')).toBeGreaterThan(lights);
     expect(shader.fragmentShader).toContain('openGlass*exposed');
     expect(shader.fragmentShader).toContain('#ifdef FLAT_SHADED');
   }
   atlas.dispose();
   glass.dispose(); wall.dispose();
+});
+
+test('glass uses the existing key light with unlit and flat-shaded fallbacks',()=>{
+  expect(upperPaneGLSL).toMatch(/#if NUM_DIR_LIGHTS > 0\s+#define TIRANA_SKY_KEY .*directionalLights\[0\]\.direction/);
+  expect(upperPaneGLSL).toMatch(/#else\s+#define TIRANA_SKY_KEY vec3\(0\.\)/);
+  expect(upperPaneGLSL).toMatch(/#ifdef FLAT_SHADED\s+#define TIRANA_SIGHT vec4\(0\.,0\.,1\.,0\.\)/);
+  expect(upperPaneGLSL).toContain('dot(reflected,skyKey)');
+  expect(upperPaneGLSL).toContain('dot(eye,up)');
+  expect(upperPaneGLSL+upperWallReliefGLSL).not.toMatch(/\b(?:uniform|varying|attribute|sampler\w*|texture\w*)\b/);
+});
+
+test('the shared sill shadow fades before distant bays and only the street tier has a footing',()=>{
+  const [contact,street,upper]=upperWallReliefGLSL.split(/vec3 (?:streetWallRelief|upperWallRelief)\(/);
+  expect(contact).toContain('1.-smoothstep(.018,.06,pixel)');
+  expect(street).toContain('footing=base*');
+  expect(upper).not.toContain('footing');
+  for(const tier of [street,upper])expect(tier).toContain('tiranaSillContact(-cell.y-pane.y,span,');
 });
