@@ -1,7 +1,7 @@
 // @vitest-environment node
 import {expect,it} from 'vitest';
 import {streetIndex,type Road} from '../../tirana-city-source/streetAtlas.mjs';
-import {streetJunctions} from './streetJunctions.mjs';
+import {junctionSearch,streetJunctions} from './streetJunctions.mjs';
 
 function road(name:string,a:number[],b:number[],extra:object={}):Road{
   return {name,a,b,walk:false,w:5,...extra};
@@ -40,4 +40,29 @@ it('rejects coincident but unrelated nodes, crossings in the middle, private and
   const index=streetIndex(world);
   const points=streetJunctions(index,index.keys.get('A')!,()=>world.roads);
   expect(points).toEqual([{x:10,z:0,streets:[index.keys.get('Public')]}]);
+});
+
+it('matches one cross street at a time and keeps each side of a divided road in distance order',()=>{
+  const world={bounds:[-20,-20,20,20],roads:[
+    road('Rruga e Lartë',[0,0],[10,0]),
+    road('Bulevardi Qendror',[0,0],[0,-10]),
+    road('Rruga Hoxha Tahsin',[0,0],[-5,-5]),
+    road('Bulevardi Qendror',[10,0],[10,-10]),
+    road('Bulevardi i Ri',[5,-5],[5,5]),
+    road('Rruga e Lartë e Re',[5,-5],[20,-5])
+  ]};
+  const lookup=junctionSearch(streetIndex(world),()=>world.roads);
+  const player={x:12,z:-2};
+  const hits=(query:string)=>lookup(query,player)!.places;
+  expect(hits('rr. e larte & blv. qendror').map(p=>p.x)).toEqual([10,0]);
+  expect(hits('qendror × e lartë').map(p=>p.x)).toEqual([10,0]);
+  expect(hits('e larte @ hoxha tahsim')[0].name).toBe('Rruga e Lartë × Rruga Hoxha Tahsin');
+  expect(hits('blv x rr e larte').map(p=>p.x)).toEqual([10,0]);
+  expect(hits('e larte &')).toHaveLength(2);
+  expect(hits('e larte & qendror hoxha')).toEqual([]);
+  expect(hits('e larte & blv i ri')).toEqual([]);
+  expect(hits('e larte & e larte')).toEqual([]);
+  expect(lookup('H&M',player)).toBeNull();
+  expect(lookup('Café & Grill',player)).toBeNull();
+  expect(lookup('Rruga e Lartë',player)).toBeNull();
 });
