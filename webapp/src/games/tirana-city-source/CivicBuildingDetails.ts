@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {exteriorFrontage} from './entranceCore.mjs';
+import {stPaulExterior} from './StPaulExterior';
 import {kryeministriaFront} from './KryeministriaFront';
 import type {ReferenceProfile} from './profiles.mjs';
 import type {FacadeEdge} from './sourceCore.mjs';
@@ -15,6 +16,7 @@ const STYLES=new Set(['orthodox-annex','st-paul','namazgja','prime-minister','pr
 export function civicBuildingDetails(p:ReferenceProfile,edges:FacadeEdge[],height:number,polygon:number[][],holes:number[][][],add:Add,box:Box,wall:Wall):boolean {
  if(!STYLES.has(p.style))return false;
  const style=p.style,h=p.shellHeight??height;
+ if(style==='st-paul'&&stPaulExterior(edges,h,add))return true;
  const xs=polygon.map(v=>v[0]),zs=polygon.map(v=>v[1]);
  const minX=Math.min(...xs),maxX=Math.max(...xs),minZ=Math.min(...zs),maxZ=Math.max(...zs);
  const cx=(minX+maxX)/2,cz=(minZ+maxZ)/2,width=maxX-minX,depth=maxZ-minZ;

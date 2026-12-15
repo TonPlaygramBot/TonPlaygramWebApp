@@ -2,11 +2,13 @@ import * as T from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {disposeWeaponResources} from '../tiranastreets/weaponModelResources';
 import {blenderGroup} from '../tirana-landmark-rebuild/geometry';
+import {namazgjaStonework} from './NamazgjaStonework';
 import {mosqueShell} from './MosqueShell';
 /** Complete exterior masses are immediate; Blender detail is optional to entry.
  * Failed downloads retain the shell and retry without suspending the game. */
 export class BlenderMosque {
   private root=new T.Group();private far=mosqueShell();private near?:T.Group;
+  private screens?:ReturnType<typeof namazgjaStonework>;
   private pending=false;private dead=false;private retryAt=0;
   private farPending=false;private farReady=false;private farRetryAt=0;
   constructor(host:T.Group,polygon:number[][]){
@@ -30,6 +32,12 @@ export class BlenderMosque {
         previous.removeFromParent();disposeWeaponResources([previous]);
       }).catch(()=>{this.farRetryAt=performance.now()+30000;}).finally(()=>{this.farPending=false;});
     }
+    const ornament=distance<(battery?135:280);
+    if(ornament&&!this.screens){
+      this.screens=namazgjaStonework();
+      this.root.add(this.screens);
+    }
+    if(this.screens)this.screens.visible=ornament;
     const close=!battery&&distance<280;
     this.far.visible=!close||!this.near;if(this.near)this.near.visible=close;
     if(!close||this.pending||this.near||performance.now()<this.retryAt)return;
@@ -41,5 +49,5 @@ export class BlenderMosque {
       scene.visible=false;this.near=scene;this.root.add(scene);
     }).catch(()=>{this.retryAt=performance.now()+30000;}).finally(()=>{this.pending=false;});
   }
-  dispose(){this.dead=true;this.root.removeFromParent();disposeWeaponResources([this.root]);this.root.clear();}
+  dispose(){this.dead=true;this.root.removeFromParent();disposeWeaponResources([this.root]);this.root.clear();this.screens=undefined;}
 }
