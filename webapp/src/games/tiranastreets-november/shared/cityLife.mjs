@@ -250,7 +250,11 @@ export function lifeAction(state, p, action) {
     const w = WEAPON_BY_ID.get(p.weapon),
       inv = p.inventory[p.weapon];
     if (w && inv && inv.ammo < w.magazine && inv.reserve > 0 && !p.reloadAt) {
-      p.reloadAt = state.elapsed + w.reload;
+      // The local HUD, character pose and inventory all read this deadline.
+      // Keep the authored durations for network sessions and other actors.
+      const local = (state.mode === 'solo' || state.mode === 'royale-local-3d') &&
+        state.players?.local === p;
+      p.reloadAt = state.elapsed + w.reload * (local ? .8 : 1);
       emit(state, "reload", p, p, p.id);
     }
     return true;

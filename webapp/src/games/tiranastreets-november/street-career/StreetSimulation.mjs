@@ -801,6 +801,11 @@ export class StreetSimulation {
         this.arrest.locked || !!b.action ||
         b.interaction === 'entering' ||
         b.interaction === 'exiting' || !!this.access.travel;
+    // A timed upper-body animation can coexist with locomotion. Do not
+    // bypass pause, interaction or movement-specific restrictions.
+    const canMoveDuringAction = !dead && !this.paused && !driving && !this.arrest.locked &&
+      !this.arrest.resisting && !this.access.travel && b.interaction === 'free' &&
+      b.action?.kind === 'reload';
     const reason = dead
       ? 'Run ended'
       : this.paused
@@ -818,7 +823,8 @@ export class StreetSimulation {
       mode = 'tap',
       priority = 10
     ) => {
-      const disabledReason = reason || (this.arrest.resisting && !['sprint','punch','kick'].includes(id) ? 'Përballja po vazhdon' : '') || blocked;
+      const moving = canMoveDuringAction && (id === 'sprint' || id === 'crouch');
+      const disabledReason = (!moving && reason) || (this.arrest.resisting && !['sprint','punch','kick'].includes(id) ? 'Përballja po vazhdon' : '') || blocked;
       return {
       id,
       label,
