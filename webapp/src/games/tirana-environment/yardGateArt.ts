@@ -93,13 +93,33 @@ export function yardGateGeometry(detail:boolean):BufferGeometry {
     bar(.318,.402,.634,.721,.439,iron);
     bar(.328,.392,.652,.662,.447,brass);
     for(const y of [.128,.802])bar(.161,.255,y-.021,y+.021,.113,edge);
-    bar(-.48,-.443,.486,.56,.142,brass);
+    // One U-shaped casting through the stile, with a clear grip on both
+    // faces. Join the three sections at mitres without internal faces.
+    const grip=(y:number):Point[]=>[
+      [-.49,y,.318],[-.345,y,.318],[-.345,y,.227],[-.46,y,.227],
+      [-.46,y,-.227],[-.345,y,-.227],[-.345,y,-.318],[-.49,y,-.318]
+    ];
+    const lower=grip(.519),upper=grip(.541);
+    for(let i=0;i<8;i++){
+      const j=(i+1)%8;
+      face(lower[i],lower[j],upper[j],upper[i],brass);
+    }
+    for(const [a,b,c,d] of [[0,1,2,3],[0,3,4,7],[4,5,6,7]]){
+      face(upper[a],upper[b],upper[c],upper[d],brass);
+      face(lower[d],lower[c],lower[b],lower[a],brass);
+    }
 
     bar(-.5,-.463,.047,.897,.096,iron);
     bar(.163,.2,.047,.897,.096,iron);
-    bar(-.463,.163,.047,.072,.084,edge);
-    bar(-.463,.163,.403,.427,.084,edge);
-    bar(-.463,.163,.874,.897,.084,edge);
+    // Rail ends are buried in the stiles. Reuse those triangles for
+    // the two grips while staying inside the original mesh budget.
+    for(const [lo,hi] of [[.047,.072],[.403,.427],[.874,.897]]){
+      const a=section(-.463,.163,lo,.084),b=section(-.463,.163,hi,.084);
+      face(a[0],a[1],b[1],b[0],edge);
+      face(a[2],a[3],b[3],b[2],edge);
+      face(a[3],a[2],a[1],a[0],edge);
+      face(...b,edge);
+    }
     for(let i=-2;i<=2;i++){
       const x=-.15+i*.104;
       bar(x-.009,x+.009,.427,.874,.032,iron,false);
