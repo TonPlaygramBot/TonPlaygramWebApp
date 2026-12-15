@@ -9,6 +9,7 @@ import {appendWindowFront} from './yardScreens';
 import {createYardGarden} from './yardGarden';
 import {appendGateArbour} from './gateArbour';
 import {paintYard} from './YardArt';
+import {onYardGrade} from './yardGrade';
 import {yardGateGeometry} from './yardGateArt';
 import {RESIDENTIAL_YARD_ROWS} from './residentialYardData.mjs';
 
@@ -82,21 +83,6 @@ function cutsTrack([ax,az,bx,bz,,,gate,,dx=0,dz=0]:Row, excluded:Exclusion) {
   return false;
 }
 
-// CityRelief lifts each vertex after instancing. Subdivide long horizontal
-// plinths and rails so their ends follow the same grade as the intervening
-// uprights without adding duplicate decorative posts at artificial seams.
-function onGrade(box:Box):Box {
-  return (x,y,z,w,h,d,yaw,color,roll=0)=>{
-    if (w<=3 || roll) return box(x,y,z,w,h,d,yaw,color,roll);
-    const n=Math.ceil(w/3), step=w/n;
-    const ux=Math.cos(yaw), uz=-Math.sin(yaw);
-    for(let i=0;i<n;i++){
-      const along=(i+.5)*step-w*.5;
-      box(x+ux*along,y,z+uz*along,step,h,d,yaw,color);
-    }
-  };
-}
-
 // Compact entrances have no inward swing room. Each folded leaf sits
 // entirely on its own flank, with the pier facing the clear opening.
 function paintBoundary(row:Row, near:boolean, box:Box, gates:Row[]) {
@@ -108,11 +94,13 @@ function paintBoundary(row:Row, near:boolean, box:Box, gates:Row[]) {
   gates.push(row);
   // Let the end post of the painted wall meet the iron stile. The short
   // gate-only rows reserve the full span for the folded panels.
-  const run=flank-leafWidth+.027;
+  // Allow 5 mm for the wall's end-post reveal and 1 mm of contact.
+  // A larger overlap can bury the brass handle in the post.
+  const run=flank-leafWidth+.006;
   if(run<.7){
     // The masonry between the existing corner and the folded leaf can
     // be too narrow for a regular panel. Keep the cut stone on its flank.
-    if(run<.08)return;
+    if(run<.04)return;
     const t=run*.5/length,yaw=Math.atan2(az-bz,bx-ax);
     for(const u of [t,1-t]){
       const x=ax+u*(bx-ax),z=az+u*(bz-az);
@@ -201,7 +189,7 @@ export class ResidentialYards {
     };
     const sites:RoofSite[]=[];
     const gates:Row[]=[];
-    const boundaryBox=onGrade(box);
+    const wallBox=onYardGrade(box,near),boundaryBox=onYardGrade(box,near,3);
     // The fabric and shutters share the near garden's double-sided vertex
     // colour batch. One material, even when the plot has no shrubs.
     const detail:number[]=[], colours:number[]=[];
@@ -210,7 +198,7 @@ export class ResidentialYards {
         paintBoundary(row,near,boundaryBox,gates);
         continue;
       }
-      paintYard(row,near,box);
+      paintYard(row,near,wallBox);
       if (!row[6]) continue;
       const house=this.homes.get(row[7]);
       if (house) {
