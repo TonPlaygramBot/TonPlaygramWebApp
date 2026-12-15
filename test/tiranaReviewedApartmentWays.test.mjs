@@ -16,6 +16,12 @@ import {RESIDENTIAL_RETURN_PANELS} from '../webapp/src/games/tirana-environment/
 import {RESIDENTIAL_FRONTAGE_PANELS} from '../webapp/src/games/tirana-environment/mappedResidentialFrontageData.mjs';
 import {ORDINARY_BOUNDARY_PANELS} from '../webapp/src/games/tirana-environment/mappedOrdinaryBoundaryData.mjs';
 
+import {REVIEWED_ROOF_SITES as compact} from '../webapp/src/games/tirana-city-source/reviewedRoofSites.mjs';
+import {BOUNDARY_EXTENSIONS} from '../webapp/src/games/tirana-environment/mappedBoundaryExtensions.mjs';
+import {wallWindowProjection} from '../webapp/src/games/tirana-neighbourhood/wallWindows.mjs';
+import {CANOPY_TREES} from '../webapp/src/games/tirana-street-life/canopyRegistry.mjs';
+
+const reviewed=[...added,...compact];
 const edges=p=>p.map((q,i)=>[q,p[(i+1)%p.length]]);
 function distanceToEdge(p,a,b){
   if(inside(...a,p)||inside(...b,p))return 0;
@@ -46,13 +52,44 @@ test('each world includes the three source contours once with strictly visual he
   }
 });
 
-test('apartment footprints clear existing buildings, streets, paths, water, parks and all urban circuits',()=>{
+test('compact roof sites retain their source rows and use a local scale without assigning storeys',()=>{
+  assert.deepEqual(compact.map(b=>b.sourceRow),[
+    174864,91659,216173,115711,134561,33841,138055,143559,229006,192397,132270,204358
+  ]);
+  const nearby=spatialIndex(november.buildings.filter(a=>
+    ['yes','house','detached','residential','villa'].includes(a.tags?.building)&&
+    +a.tags?.['building:levels']>0&&!a.part&&!a.name&&a.h<=12.81),a=>bounds(a.p));
+  const trees=spatialIndex(CANOPY_TREES,t=>[t.x,t.z,t.x,t.z]);
+  for(const b of compact){
+    const {p,id}=b;
+    for(const world of [streets,november,racing]){
+      assert.deepEqual(world.buildings.filter(other=>other.id===id),[b]);
+    }
+    assert.equal(b.heightSource,'visual_estimate');
+    assert.equal(AGED_HOUSING_IDS.has(id),false);
+    assert.equal(b.levels,undefined);
+    assert.deepEqual(b.tags,{building:'yes'});
+    const longest=Math.max(...edges(p).map(([[a,b],[c,d]])=>Math.hypot(a-c,b-d)));
+    assert.ok(wallWindowProjection(b,[{y:1.6,height:1.65}],longest)?.columns>0,id);
+    const [x,z,u,v]=bounds(p);
+    const levels=nearby(x,z,135).map(a=>[distanceToRing(p,a.p),+a.tags['building:levels']])
+      .filter(([distance])=>distance<=110).sort(([a],[b])=>a-b).slice(0,5).map(([,level])=>level);
+    assert.equal(levels.length,5,id);
+    assert.ok(Math.abs(levels.sort((a,b)=>a-b)[2]*3.2-b.h)<1e-6,id);
+    for(const tree of trees(x,z,Math.max(u-x,v-z)+2)){
+      const trunk=[tree.x,tree.z];
+      assert.ok(distanceToEdge(p,trunk,trunk)>=1,id);
+    }
+  }
+});
+
+test('reviewed footprints clear existing buildings, streets, paths, water, parks and all urban circuits',()=>{
   const near=(items,geometry)=>spatialIndex(items,r=>bounds(geometry(r)));
   const buildings=near(november.buildings,b=>b.p);
   const roads=near(november.roads,r=>[r.a,r.b]);
   const surfaces=[...november.parks,...november.areas,...november.water.filter(Array.isArray),
     ...november.waterAreas.flatMap(a=>a.polygons.map(p=>p.outer))];
-  for(const {p,id} of added){
+  for(const {p,id} of reviewed){
     const [x,z,u,v]=bounds(p),box=[x,z,Math.max(u-x,v-z)+30];
     for(const b of buildings(...box))if(b.id!==id)assert.ok(distanceToRing(p,b.p)>=3.5,b.id);
     for(const r of roads(...box))assert.ok(distanceToEdge(p,r.a,r.b)>=Math.max(8,r.w/2+5),r.name);
@@ -68,13 +105,13 @@ test('apartment footprints clear existing buildings, streets, paths, water, park
 
 test('new contours stay clear of yard entrances, railings and boundary panels',()=>{
   const mapped=[...CLIPPED_WALL_PANELS,...ORDINARY_BOUNDARY_PANELS,...RESIDENTIAL_AREA_BOUNDARY_PANELS,
-    ...RESIDENTIAL_FRONTAGE_PANELS,...RESIDENTIAL_RETURN_PANELS];
+    ...RESIDENTIAL_FRONTAGE_PANELS,...RESIDENTIAL_RETURN_PANELS,...BOUNDARY_EXTENSIONS];
   const rows=[...RESIDENTIAL_YARD_ROWS,...YARD_INFILL_ROWS,...mapped.map(row=>row.slice(2))];
-  for(const {p} of added){
+  for(const {p,id} of reviewed){
     const [x,z,u,v]=bounds(p);
     for(const [a,b,c,d] of rows){
       if(Math.max(a,c)<x-2||Math.min(a,c)>u+2||Math.max(b,d)<z-2||Math.min(b,d)>v+2)continue;
-      assert.ok(distanceToEdge(p,[a,b],[c,d])>=2);
+      assert.ok(distanceToEdge(p,[a,b],[c,d])>=2,id);
     }
   }
 });
