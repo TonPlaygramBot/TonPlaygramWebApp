@@ -6,10 +6,11 @@ export type WaterPath = {id: string; line: number[][]; width: number; lana?: boo
 export const WATER_LEVEL = -2.85;
 export const BED_LEVEL = -3.35;
 export const BANK_LEVEL = .025;
-import {BANK_WIDTH, offsetRiver, riverRing} from './riverShapeCore.mjs';
-export {BANK_WIDTH, offsetRiver, riverRing};
+import {BANK_WIDTH, riverDisplayProfile} from './riverShapeCore.mjs';
+export {BANK_WIDTH};
 
 export const WATER_PATHS: WaterPath[] = HYDROGRAPHY.paths;
+export const {offsetRiver,riverRing}=riverDisplayProfile(WATER_PATHS);
 export const CHANNEL_RINGS = WATER_PATHS.map(p => riverRing(p));
 const boundsOf = (p: number[][]) => [Math.min(...p.map(v=>v[0])),Math.min(...p.map(v=>v[1])),Math.max(...p.map(v=>v[0])),Math.max(...p.map(v=>v[1]))];
 const channelBounds = CHANNEL_RINGS.map(boundsOf);

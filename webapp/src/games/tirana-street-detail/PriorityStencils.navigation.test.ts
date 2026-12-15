@@ -2,7 +2,7 @@ import {afterEach,expect,it,vi} from 'vitest';
 import * as T from 'three';
 import {paintBatches} from './PriorityStencils';
 import {StreetDetailLayer} from './StreetDetailLayer';
-import type {Decal} from './roadDetailCore.mjs';
+import {buildRoadDetails,type Decal} from './roadDetailCore.mjs';
 
 afterEach(()=>vi.restoreAllMocks());
 
@@ -12,9 +12,51 @@ const giveWay={...stop,kind:'yield-stencil',node:'g',x:150};
 const crossing=(node:string,x:number)=>[-3,-2,-1,1,2,3].map(delta=>({
   kind:'node-zebra',x:x+delta,z:0,w:.44,d:2.7,node,yaw:0
 }));
-const layerFor=(decals:Decal[])=>new StreetDetailLayer({roads:[],buildings:[]},{
+const layerFor=(decals:readonly Decal[])=>new StreetDetailLayer({roads:[],buildings:[]},{
   cycles:[],posts:[],decals,accuracy:'fixture'
 },[],{textureSize:1024});
+
+const signal={x:-131.295,z:206.0844,yaw:-1.3648272053064745,width:9.3};
+const counts=(layer:StreetDetailLayer)=>['crossing-bed','zebra','stop'].map(kind=>
+  (layer.group.getObjectByName('Street paint:'+kind) as T.InstancedMesh|undefined)?.count??0);
+
+it('keeps the three signal paint batches together across both view radii, preserving the FPS owner',()=>{
+  // The first Myslym Shyri approach is diagonal to the streaming grid.
+  const details=buildRoadDetails({roads:[]},{signals:[signal]});
+  const bed=details.decals.find(p=>p.kind==='crossing-bed')!;
+  const at=(d:number)=>({x:bed.x+Math.cos(signal.yaw)*d,z:bed.z-Math.sin(signal.yaw)*d});
+  for(const profile of ['street','racing','fps'] as const){
+    const layer=new StreetDetailLayer({roads:[]},details,[],{profile});
+    try{
+      const all=profile==='fps'?[1,0,0]:[1,10,1];
+      layer.update(1,at(99.8),true);expect(counts(layer)).toEqual(all);
+      layer.update(2,at(100.2),true);expect(counts(layer)).toEqual([0,0,0]);
+      layer.update(3,at(-219.8));expect(counts(layer)).toEqual(all);
+      layer.update(4,at(-220.2));expect(counts(layer)).toEqual([0,0,0]);
+    }finally{layer.dispose();}
+  }
+});
+
+it('a clipped signal stripe removes its approach only, including the bed and stop line',()=>{
+  const signals=[signal,{...signal,x:signal.x+30}];
+  const original=buildRoadDetails({roads:[]},{signals});
+  const last=original.decals.filter(p=>p.signal===0&&p.kind==='zebra').at(-1)!;
+  const clip=(x:number,z:number)=>Math.hypot(x-last.x,z-last.z)<.01;
+  const other=original.decals.filter(p=>p.signal===1);
+  expect(other).toHaveLength(12);
+  expect(buildRoadDetails({roads:[]},{signals,exclude:clip}).decals).toEqual(other);
+  const groups=paintBatches(original.decals,[],clip);
+  expect([...groups.values()].flat()).toEqual(other);
+});
+
+it('does not admit extra signal beds or stop lines when another full run exceeds the battery stripe budget',()=>{
+  const signals=Array.from({length:48},(_,x)=>({x,z:0,width:8.8,yaw:0}));
+  const layer=layerFor(buildRoadDetails({roads:[]},{signals}).decals);
+  try{
+    layer.update(1,{x:0,z:0},true);expect(counts(layer)).toEqual([44,396,44]);
+    layer.update(2,{x:0,z:0});expect(counts(layer)).toEqual([48,432,48]);
+  }finally{layer.dispose();}
+});
 
 it('cuts all bars at a grazing race ribbon, without removing a second run from the same way',()=>{
   const bars=[...crossing('one',50),...crossing('two',81)]

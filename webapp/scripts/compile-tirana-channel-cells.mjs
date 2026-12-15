@@ -5,10 +5,11 @@ import {gzipSync} from 'node:zlib';
 import clipping from 'polygon-clipping';
 import {ShapeUtils,Vector2} from 'three';
 import {HYDROGRAPHY} from '../src/games/tirana-environment/hydrography.mjs';
-import {riverRing} from '../src/games/tirana-environment/riverShapeCore.mjs';
+import {riverDisplayProfile} from '../src/games/tirana-environment/riverShapeCore.mjs';
 import {CITY_GRID} from '../src/games/tirana-east/cityTerrain.mjs';
 
 const step=CITY_GRID.step, span=16*step,blocks=new Map();
+const {riverRing}=riverDisplayProfile(HYDROGRAPHY.paths);
 for(const path of HYDROGRAPHY.paths){
   const ring=riverRing(path);
   // Neighbouring OSM ways end on the same cross-section. Let their openings

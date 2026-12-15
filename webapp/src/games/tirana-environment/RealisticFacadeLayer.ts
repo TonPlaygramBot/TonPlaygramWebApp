@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
-import {realisticFacadeLayout,selectRealisticFacades,type FacadeBuilding} from './realisticFacadeLayout.mjs';
+import {MIN_FACADE_EDGE,realisticFacadeLayout,selectRealisticFacades,type FacadeBuilding} from './realisticFacadeLayout.mjs';
 const ASSET='/assets/tirana-streets/facade-modules/facade-modules.glb';
 const MODULES={window:'window_small_01',alternate:'window_small_03',large:'window_large_01',door:'door_small_02'} as const;
 type Batch={mesh:T.InstancedMesh;local:T.Matrix4;variant:string};
@@ -93,8 +93,18 @@ export function updateFacadeShell(geometry:T.BufferGeometry,ranges:FacadeShellRa
   for(const range of ranges){
     if(active.has(range.id)&&!saved.has(range.id)){
       saved.set(range.id,new Float32Array(positions.array.slice(range.start*3,(range.start+range.count)*3)));
-      for(let i=range.start;i<range.start+range.count;i++)if(Math.abs(normals.getY(i))<.5){
-        positions.setXYZ(i,positions.getX(i)-normals.getX(i)*.30,positions.getY(i),positions.getZ(i)-normals.getZ(i)*.30);
+      // FpsCity merges extrusion triangles before grouping the shell by
+      // material. Both triangles of a side span its full horizontal edge.
+      // Keep short returns in place since no GLB module covers them.
+      for(let i=range.start;i<range.start+range.count;i+=3){
+        const x0=positions.getX(i),x1=positions.getX(i+1),x2=positions.getX(i+2);
+        const z0=positions.getZ(i),z1=positions.getZ(i+1),z2=positions.getZ(i+2);
+        const dx=Math.max(x0,x1,x2)-Math.min(x0,x1,x2);
+        const dz=Math.max(z0,z1,z2)-Math.min(z0,z1,z2);
+        if(dx*dx+dz*dz<MIN_FACADE_EDGE*MIN_FACADE_EDGE)continue;
+        for(let j=i;j<i+3;j++)if(Math.abs(normals.getY(j))<.5){
+          positions.setXYZ(j,positions.getX(j)-normals.getX(j)*.30,positions.getY(j),positions.getZ(j)-normals.getZ(j)*.30);
+        }
       }
       changed=true;
     }else if(!active.has(range.id)&&saved.has(range.id)){

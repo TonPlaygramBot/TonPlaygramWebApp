@@ -1,5 +1,5 @@
 import {roadBandGeometry} from './RoadBandGeometry';
-import {crossingKey,paintBatches,priorityTexture} from './PriorityStencils';
+import {crossingKey,paintBatches,priorityTexture,signalPaint} from './PriorityStencils';
 import {CentralCycleways} from './CentralCycleways';
 import {GuideSigns} from './GuideSigns';
 import {UrbanSigns} from './UrbanSigns';
@@ -10,7 +10,7 @@ import {buildFinishGltf,finishSVG,bicycleSVG,surfaceUV} from './finishAssets.mjs
 import {ribbonExclusion,streetDetailProfile,type RoadDetails,type Decal,type Post} from './roadDetailCore.mjs';
 export type StreetDetailOptions={profile?:'fps'|'street'|'racing';textureSize?:1024|2048; stableParkSurfaces?:boolean; useBasePaving?:boolean;track?:{points:readonly any[];width:number}};
 type Nearby<A>=(viewer:{x:number;z:number},radius:number,limit:number)=>A[];
-type Batch={kind:string;mesh:T.InstancedMesh;near:Nearby<Decal>;caps?:T.InstancedBufferAttribute};
+type Batch={kind:string;mesh:T.InstancedMesh;near?:Nearby<Decal>;caps?:T.InstancedBufferAttribute};
 function nearbyIndex<A extends {x:number;z:number}>(items:readonly A[]):Nearby<A>{
   // Preserve source order for ties. Cell coordinates are in Tirana's
   // local metre frame, with well under 65536 bins per axis.
@@ -58,6 +58,31 @@ function nearbyRuns(items:readonly Decal[]):Nearby<Decal>{
       result.push(...r.bars);
     }
     return result;
+  };
+}
+// Signal paint uses three separate materials. Select all three from the
+// centre of the bed, preserving the existing draw and per-batch budgets.
+function nearbySignals(paint:Map<string,Decal[]>){
+  const runs=new Map<string|number|Decal,{x:number;z:number;parts:Decal[];bars:number}>();
+  for(const kind of signalPaint)for(const p of paint.get(kind)??[]){
+    const key=p.signal??p;
+    let run=runs.get(key);
+    if(!run)runs.set(key,run={x:p.x,z:p.z,parts:[],bars:0});
+    run.parts.push(p);
+    if(kind==='zebra')run.bars++;
+  }
+  const near=nearbyIndex(Array.from(runs.values()));
+  const selected=new Map(signalPaint.map(kind=>[kind,[] as Decal[]]));
+  return (viewer:{x:number;z:number},radius:number,limit:number)=>{
+    for(const batch of selected.values())batch.length=0;
+    const bars=selected.get('zebra')!;
+    // One bed and one stop line per approach. Only the stripe batch
+    // can reach its limit before the number of selected approaches.
+    for(const run of near(viewer,radius,limit)){
+      if(bars.length+run.bars>limit)break;
+      for(const p of run.parts)selected.get(p.kind)!.push(p);
+    }
+    return selected;
   };
 }
 // Actual street metres, independent of batch slot, district, time and
@@ -125,6 +150,7 @@ export class StreetDetailLayer {
   private targets:{root:T.Object3D;excluded:readonly T.Object3D[]}[]=[];private upgraded=new WeakSet<T.Mesh>();
   private corners:Set<string>;private profile:'fps'|'street'|'racing';
   private signs:(JunctionNames|UrbanSigns|GuideSigns)[]=[];
+  private readonly signals:ReturnType<typeof nearbySignals>;
   private readonly cycling:CentralCycleways;
   private glyph?:T.Texture;
   constructor(world:any,details:RoadDetails,private errors:string[]=[],options:StreetDetailOptions={}){
@@ -146,6 +172,7 @@ export class StreetDetailLayer {
     if(controls.length)this.signs.push(new UrbanSigns(nearbyIndex(controls)));
     for(const signs of this.signs)this.group.add(signs.group);
     const paint=paintBatches(details.decals,streetDetailProfile(this.profile).skipPaint,blockedByRace);
+    this.signals=nearbySignals(paint);
     // The original race ribbon, barrier and start-grid take priority. City props
     // never sit inside that driveable ribbon and do not alter race collision.
     this.posts=details.posts.filter(p=>offTrack(p.x,p.z,1));this.nearPosts=nearbyIndex(this.posts);
@@ -170,7 +197,8 @@ export class StreetDetailLayer {
       const mesh=new T.InstancedMesh(geometry,material,Math.min(1200,items.length));
       mesh.name=`Street paint:${kind}`;mesh.count=0;mesh.receiveShadow=true;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);mesh.frustumCulled=false;
       const caps=kind==='edge'||kind==='cycle-edge'||kind==='cycle-bed'?joinPaint(mesh,material):undefined;
-      this.batches.push({kind,mesh,caps,near:kind==='mapped-zebra'?nearbyRuns(items):nearbyIndex(items)});this.group.add(mesh);
+      const near=signalPaint.includes(kind)?undefined:kind==='mapped-zebra'?nearbyRuns(items):nearbyIndex(items);
+      this.batches.push({kind,mesh,caps,near});this.group.add(mesh);
     }
     this.cycling=new CentralCycleways(world,{...details,decals:crossingPaint},blockedByRace,streetDetailProfile(this.profile).roadY);
     this.group.add(this.cycling.group);
@@ -225,7 +253,10 @@ export class StreetDetailLayer {
     this.cycling.select(viewer,battery);
     for(const signs of this.signs)signs.update(viewer,battery);
     const radius=battery?100:220,profile=streetDetailProfile(this.profile),base=profile.roadY;
-    for(const b of this.batches){const visible=b.near(viewer,radius,Math.min(b.mesh.instanceMatrix.count,battery?400:1200));let n=0;
+    const limit=battery?400:1200,signals=this.signals(viewer,radius,limit);
+    for(const b of this.batches){
+      const visible=b.near?b.near(viewer,radius,Math.min(b.mesh.instanceMatrix.count,limit)):signals.get(b.kind)!;
+      let n=0;
       const y=base+(b.kind==='road-bump'||b.kind==='rumble-strip' ? .002 :
         b.kind==='crossing-bed' ? .01 : b.kind==='cycle-bed' ? .011 : .016);
       for(const p of visible){

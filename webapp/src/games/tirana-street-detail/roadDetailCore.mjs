@@ -108,11 +108,19 @@ export function buildRoadDetails(world,{signals=[],river=[],exclude=()=>false,in
   const decals=[],posts=[],keys=new Set(),cycles=[];
   const add=(kind,x,z,w,d,yaw,extra={})=>{if(![x,z,w,d,yaw].every(finite)||w<=0||d<=0||exclude(x,z,Math.hypot(w,d)/2))return;decals.push({kind,x,z,w,d,yaw,...extra});};
   // Preserve the exact existing SIGNALS crosswalk layout in the two city modes.
-  for(const s of masks){
+  for(const [index,s] of masks.entries()){
     const ux=Math.sin(s.yaw),uz=Math.cos(s.yaw),rx=uz,rz=-ux;
-    add('crossing-bed',s.x-ux*2.1,s.z-uz*2.1,s.width-.4,2.7,s.yaw);
-    for(let d=-s.width/2+.4;d<s.width/2-.2;d+=.95)add('zebra',s.x+rx*d-ux*2.1,s.z+rz*d-uz*2.1,.48,2.6,s.yaw);
-    add('stop',s.x+rx*s.width*.25+ux*.75,s.z+rz*s.width*.25+uz*.75,s.width/2-.3,.28,s.yaw);
+    // Each approach has its own crossing, including at multi-arm junctions.
+    // An excluded bar must not leave a partial run at the shop boundary.
+    const before=decals.length,part={signal:s.id??index};
+    let expected=2;
+    add('crossing-bed',s.x-ux*2.1,s.z-uz*2.1,s.width-.4,2.7,s.yaw,part);
+    for(let d=-s.width/2+.4;d<s.width/2-.2;d+=.95){
+      add('zebra',s.x+rx*d-ux*2.1,s.z+rz*d-uz*2.1,.48,2.6,s.yaw,part);
+      expected++;
+    }
+    add('stop',s.x+rx*s.width*.25+ux*.75,s.z+rz*s.width*.25+uz*.75,s.width/2-.3,.28,s.yaw,part);
+    if(decals.length-before!==expected)decals.length=before;
   }
   const boulevardPaint=mappedBoulevardZebras(world.origin,roadNear,blocked,occupied);
   for(const {kind,x,z,w,d,yaw,evidence} of boulevardPaint)add(kind,x,z,w,d,yaw,{evidence});
