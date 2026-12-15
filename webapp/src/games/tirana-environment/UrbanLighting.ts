@@ -67,11 +67,56 @@ function lampMetalwork(base:boolean) {
  return geometry;
 }
 
+type Lamp=(typeof LAMPS)[number];
+const crownCapacity=Math.min(24,LAMPS.filter(p=>p.style==='lana-boulevard-crown').length);
+
+/** Fixtures are static. Keep their GPU slots when the viewer changes the
+ * nearest-first ordering. Only newcomers and rows displaced by a shrinking
+ * draw count need new transforms. A lamp can own several pieces per mesh. */
+class LampBatch {
+ readonly selected=new Set<Lamp>();
+ private slots:(Lamp|undefined)[]=[];
+ constructor(private parts:[T.InstancedMesh,number][]){}
+ commit(draw:(lamp:Lamp,slot:number)=>void){
+  const count=this.selected.size;
+  this.slots.length=count;
+  for(let i=0;i<count;i++){
+   const lamp=this.slots[i];
+   if(lamp&&!this.selected.delete(lamp))this.slots[i]=undefined;
+  }
+  let first=count,slot=0;
+  for(const lamp of this.selected){
+   while(this.slots[slot])slot++;
+   this.slots[slot]=lamp;
+   if(slot<first)first=slot;
+   draw(lamp,slot++);
+  }
+  this.selected.clear();
+  for(const [mesh,stride] of this.parts){
+   mesh.count=count*stride;
+   mesh.visible=count>0;
+   if(first===count)continue;
+   // Several simulation ticks can run before Three uploads the buffer.
+   // Retain earlier writes in a single bounded range until that draw.
+   const attr=mesh.instanceMatrix,step=stride*attr.itemSize;
+   let start=first*step,end=slot*step;
+   for(const range of attr.updateRanges){
+    start=Math.min(start,range.start);
+    end=Math.max(end,range.start+range.count);
+   }
+   attr.clearUpdateRanges();
+   attr.addUpdateRange(start,Math.min(end,count*step)-start);
+   attr.needsUpdate=true;
+  }
+ }
+ clear(){this.slots.length=0;this.selected.clear();}
+}
+
 /** A fixed light pool bounds shader cost. Lamps and bulbs are instanced; only
  * nearby fixtures illuminate surfaces, with no per-lamp shadow maps. */
 export class UrbanLighting {
  readonly group=new T.Group();
- private near=nearbyIndex(LAMPS);
+ private near:ReturnType<typeof nearbyIndex<Lamp>>;
  private shops=nearbyIndex([...STREET_LIFE.storefronts,...NEIGHBOURHOOD.storefronts,...BUSINESS_SIGNS]);
  private unit=new T.BoxGeometry(1,1,1);
  private tapered=new T.CylinderGeometry(.35,.5,1,8);
@@ -84,77 +129,116 @@ export class UrbanLighting {
  private collars=new T.InstancedMesh(lampMetalwork(true),this.trimMetal,32);
  private curvedArms=new T.InstancedMesh(lampMetalwork(false),this.trimMetal,32);
  private crownSteel=new T.MeshStandardMaterial({color:0x9aa5a8,metalness:.68,roughness:.42});
- private crownShafts=new T.InstancedMesh(this.tapered,this.crownSteel,24);
- private crownArms=new T.InstancedMesh(this.unit,this.crownSteel,24*16);
- private crownHeads=new T.InstancedMesh(new T.SphereGeometry(.5,10,6),this.steel,24*8);
- private crownBulbs=new T.InstancedMesh(this.unit,this.bulb,24*8);
+ private crownShafts=new T.InstancedMesh(this.tapered,this.crownSteel,crownCapacity);
+ private crownArms=new T.InstancedMesh(this.unit,this.crownSteel,crownCapacity*16);
+ private crownHeads=new T.InstancedMesh(new T.SphereGeometry(.5,10,6),this.steel,crownCapacity*8);
+ private crownBulbs=new T.InstancedMesh(this.unit,this.bulb,crownCapacity*8);
+ private stems=new LampBatch([[this.shafts,1],[this.bulbs,1]]);
+ private bases=new LampBatch([[this.collars,1]]);
+ private closeArms=new LampBatch([[this.curvedArms,1]]);
+ private farArms=new LampBatch([[this.poles,2]]);
+ private crowns=new LampBatch([[this.crownShafts,1],[this.crownArms,16],[this.crownHeads,8],[this.crownBulbs,8]]);
  private lights=Array.from({length:8},()=>new T.PointLight(0xffdfb1,0,night.streetRange,2));
  private shopLights=Array.from({length:2},()=>new T.PointLight(0xffdda9,0,night.shopRange,2));
  private dummy=new T.Object3D();private last=-Infinity;private dead=false;
+ private lastX=Infinity;private lastZ=Infinity;private lastBattery?:boolean;
+ private emitters:Lamp[]=[];
+ private heights=new Map<Lamp,number>();
  constructor(blocked?: (x:number,z:number,pad:number)=>boolean){
-  if(blocked)this.near=nearbyIndex(LAMPS.filter(p=>!blocked(p.x,p.z,.15)));
+  this.near=nearbyIndex(blocked?LAMPS.filter(p=>!blocked(p.x,p.z,.15)):LAMPS);
   this.group.name='Tirana:street-and-business-lighting';
   this.group.userData={lampCount:LAMPS.length,placement:'Map nodes first; estimated road lighting retained where not mapped',maxLocalLights:10};
   this.bulb.userData.environmentLight='street';this.bulb.userData.nightIntensity=3.2;
   this.collars.name='Lamp pedestals';this.curvedArms.name='Curved LED street arms';
   this.collars.receiveShadow=true;this.curvedArms.receiveShadow=true;
   this.shafts.name='Tapered street lamp poles';this.poles.name='Street lamp arms and housings';this.bulbs.name='Street lamp luminaires';
-  for(const m of [this.collars,this.curvedArms,this.shafts,this.poles,this.bulbs,this.crownShafts,this.crownArms,this.crownHeads,this.crownBulbs]){m.count=0;m.frustumCulled=false;m.instanceMatrix.setUsage(T.DynamicDrawUsage);this.group.add(m);}
+  for(const m of [this.collars,this.curvedArms,this.shafts,this.poles,this.bulbs,this.crownShafts,this.crownArms,this.crownHeads,this.crownBulbs]){m.count=0;m.visible=false;m.frustumCulled=false;m.instanceMatrix.setUsage(T.DynamicDrawUsage);this.group.add(m);}
   this.shafts.castShadow=true;this.shafts.receiveShadow=true;this.poles.receiveShadow=true;
   for(const light of this.lights){light.userData.environmentLight='street';light.userData.nightIntensity=night.streetIntensity;this.group.add(light);}
   for(const light of this.shopLights){light.userData.environmentLight='business';light.userData.nightIntensity=night.shopIntensity;this.group.add(light);}
  }
- update(viewer:{x:number;z:number},seconds:number,battery=false,environment?:{night?:number;daylight?:number;hour?:number}){
-  if(this.dead)return;
-  if(seconds>=this.last&&seconds-this.last<.3){if(environment)this.applyLampLevel(environment);return;}
-  this.last=seconds;
-  const selected=this.near(viewer,battery?200:480,battery?90:280);this.shafts.count=0;this.poles.count=0;this.bulbs.count=0;
-  this.collars.count=0;this.curvedArms.count=0;
-  this.crownShafts.count=0;this.crownArms.count=0;this.crownHeads.count=0;this.crownBulbs.count=0;
-  const box=(mesh:T.InstancedMesh,x:number,y:number,z:number,w:number,h:number,d:number,yaw:number,tilt=0)=>{
-   this.dummy.position.set(x,y,z);this.dummy.scale.set(w,h,d);this.dummy.rotation.set(0,yaw,tilt,'YXZ');this.dummy.updateMatrix();mesh.setMatrixAt(mesh.count++,this.dummy.matrix);
-  };
+ private base(p:Lamp){
+  const known=this.heights.get(p);
+  if(known!==undefined)return known;
+  // Keep terrain sampling shared by the base, arm, shaft and emitter, bounded
+  // to two full views even when driving across the entire city.
+  if(this.heights.size>=2*this.shafts.instanceMatrix.count)this.heights.clear();
+  const y=groundHeight(p.x,p.z);
+  this.heights.set(p,y);
+  return y;
+ }
+ private streamFixtures(selected:Lamp[],viewer:{x:number;z:number},battery:boolean){
+  const detail=battery?48:90,limit=battery?12:32;
   for(const p of selected){
-   const nx=Math.cos(p.yaw),nz=-Math.sin(p.yaw),base=groundHeight(p.x,p.z);
-   const near=this.collars.count<(battery?12:32)&&(p.x-viewer.x)**2+(p.z-viewer.z)**2<(battery?48:90)**2;
-   if(near){
-    const width=p.style==='lana-boulevard-crown'?1.44:1;
-    box(this.collars,p.x,base,p.z,width,1,width,p.yaw);
+   const near=this.bases.selected.size<limit&&(p.x-viewer.x)**2+(p.z-viewer.z)**2<detail*detail;
+   if(near)this.bases.selected.add(p);
+   if(p.style==='lana-boulevard-crown'&&this.crowns.selected.size<crownCapacity){
+    this.crowns.selected.add(p);
+   }else{
+    this.stems.selected.add(p);
+    (near?this.closeArms:this.farArms).selected.add(p);
    }
-   if(p.style==='lana-boulevard-crown'&&this.crownShafts.count<24){
-    const h=p.height;
-    box(this.crownShafts,p.x,base+h/2+.03,p.z,.25,h,.25,0);
-    for(let i=0;i<8;i++){
-      const yaw=p.yaw+i*Math.PI/4, x=Math.cos(yaw),z=-Math.sin(yaw);
-      box(this.crownArms,p.x+x*.49,base+h+.17,p.z+z*.49,1.07,.066,.066,yaw,.28);
-      box(this.crownArms,p.x+x*.83,base+h+.32,p.z+z*.83,.31,.04,.04,yaw,.12);
-      box(this.crownHeads,p.x+x*1.13,base+h+.33,p.z+z*1.13,.48,.11,.26,yaw);
-      box(this.crownBulbs,p.x+x*1.13,base+h+.273,p.z+z*1.13,.22,.014,.13,yaw);
-    }
-    continue;
-   }
-   const h=p.height||6.4;
-   box(this.shafts,p.x,base+h/2+.03,p.z,.17,h,.17,0);
-   if(near)box(this.curvedArms,p.x,base+h,p.z,1,1,1,p.yaw);
-   else{
-    box(this.poles,p.x+nx*.7,base+h-.04,p.z+nz*.7,1.5,.085,.085,p.yaw);
-    box(this.poles,p.x+nx*1.35,base+h-.10,p.z+nz*1.35,.62,.12,.28,p.yaw);
-   }
-   box(this.bulbs,p.x+nx*1.35,base+h-.17,p.z+nz*1.35,.51,.018,.22,p.yaw);
   }
-  for(const mesh of [this.collars,this.curvedArms,this.shafts,this.poles,this.bulbs,this.crownShafts,this.crownArms,this.crownHeads,this.crownBulbs])mesh.instanceMatrix.needsUpdate=true;this.shafts.castShadow=!battery;
-  this.lights.forEach((light,i)=>{
-   const p=selected[i],strength=p&&i<(battery?2:8)?localLampStrength(Math.hypot(p.x-viewer.x,p.z-viewer.z)):0;
-   light.userData.lightAvailable=strength>0;light.userData.nightIntensity=night.streetIntensity*strength;
-   if(!strength)light.intensity=0;
-   if(p){
-    const crown=p.style==='lana-boulevard-crown';
-    const reach=crown?0:1.35;
-    light.position.set(p.x+Math.cos(p.yaw)*reach,groundHeight(p.x,p.z)+(crown?p.height:(p.height||6.4)-.35),p.z-Math.sin(p.yaw)*reach);
+  const box=(mesh:T.InstancedMesh,slot:number,x:number,y:number,z:number,w:number,h:number,d:number,yaw:number,tilt=0)=>{
+   this.dummy.position.set(x,y,z);this.dummy.scale.set(w,h,d);this.dummy.rotation.set(0,yaw,tilt,'YXZ');
+   this.dummy.updateMatrix();mesh.setMatrixAt(slot,this.dummy.matrix);
+  };
+  this.bases.commit((p,i)=>{
+   const width=p.style==='lana-boulevard-crown'?1.44:1;
+   box(this.collars,i,p.x,this.base(p),p.z,width,1,width,p.yaw);
+  });
+  this.stems.commit((p,i)=>{
+   const h=p.height||6.4,base=this.base(p);
+   box(this.shafts,i,p.x,base+h/2+.03,p.z,.17,h,.17,0);
+   box(this.bulbs,i,p.x+Math.cos(p.yaw)*1.35,base+h-.17,p.z-Math.sin(p.yaw)*1.35,.51,.018,.22,p.yaw);
+  });
+  this.closeArms.commit((p,i)=>{
+   box(this.curvedArms,i,p.x,this.base(p)+(p.height||6.4),p.z,1,1,1,p.yaw);
+  });
+  this.farArms.commit((p,i)=>{
+   const nx=Math.cos(p.yaw),nz=-Math.sin(p.yaw),top=this.base(p)+(p.height||6.4);
+   box(this.poles,i*2,p.x+nx*.7,top-.04,p.z+nz*.7,1.5,.085,.085,p.yaw);
+   box(this.poles,i*2+1,p.x+nx*1.35,top-.10,p.z+nz*1.35,.62,.12,.28,p.yaw);
+  });
+  this.crowns.commit((p,slot)=>{
+   const base=this.base(p),h=p.height;
+   box(this.crownShafts,slot,p.x,base+h/2+.03,p.z,.25,h,.25,0);
+   for(let i=0;i<8;i++){
+    const yaw=p.yaw+i*Math.PI/4,x=Math.cos(yaw),z=-Math.sin(yaw),index=slot*8+i;
+    box(this.crownArms,index*2,p.x+x*.49,base+h+.17,p.z+z*.49,1.07,.066,.066,yaw,.28);
+    box(this.crownArms,index*2+1,p.x+x*.83,base+h+.32,p.z+z*.83,.31,.04,.04,yaw,.12);
+    box(this.crownHeads,index,p.x+x*1.13,base+h+.33,p.z+z*1.13,.48,.11,.26,yaw);
+    box(this.crownBulbs,index,p.x+x*1.13,base+h+.273,p.z+z*1.13,.22,.014,.13,yaw);
    }
   });
-  const shops=this.shops(viewer,35,battery?1:2);
-  this.shopLights.forEach((light,i)=>{const p=shops[i];light.userData.lightAvailable=!!p;if(!p)light.intensity=0;if(p)light.position.set(p.x+Math.sin(p.yaw)*.9,groundHeight(p.x,p.z)+2.3,p.z+Math.cos(p.yaw)*.9);});
+  this.shafts.castShadow=!battery;
+ }
+ update(viewer:{x:number;z:number},seconds:number,battery=false,environment?:{night?:number;daylight?:number;hour?:number}){
+  if(this.dead||!Number.isFinite(viewer.x)||!Number.isFinite(viewer.z))return;
+  const moved2=(viewer.x-this.lastX)**2+(viewer.z-this.lastZ)**2;
+  // Refresh immediately after a camera cut, restart or quality change.
+  if(battery!==this.lastBattery||seconds<this.last||moved2>=9*9||moved2>0&&seconds-this.last>=.3){
+   this.last=seconds;this.lastX=viewer.x;this.lastZ=viewer.z;this.lastBattery=battery;
+   const selected=this.near(viewer,battery?200:480,battery?90:280);
+   this.streamFixtures(selected,viewer,battery);
+   this.lights.forEach((light,i)=>{
+    const p=selected[i];
+    if(p&&this.emitters[i]!==p){
+     const crown=p.style==='lana-boulevard-crown',reach=crown?0:1.35;
+     light.position.set(p.x+Math.cos(p.yaw)*reach,this.base(p)+(crown?p.height:(p.height||6.4)-.35),p.z-Math.sin(p.yaw)*reach);
+    }
+   });
+   this.emitters=selected.slice(0,this.lights.length);
+   const shops=this.shops(viewer,35,battery?1:2);
+   this.shopLights.forEach((light,i)=>{const p=shops[i];light.userData.lightAvailable=!!p;if(!p)light.intensity=0;if(p)light.position.set(p.x+Math.sin(p.yaw)*.9,groundHeight(p.x,p.z)+2.3,p.z+Math.cos(p.yaw)*.9);});
+  }
+  // The small light pool follows the viewer between geometry refreshes.
+  for(let i=0;i<this.lights.length;i++){
+   const light=this.lights[i],p=this.emitters[i];
+   const strength=p&&i<(battery?2:8)?localLampStrength(Math.hypot(p.x-viewer.x,p.z-viewer.z)):0;
+   light.userData.lightAvailable=strength>0;light.userData.nightIntensity=night.streetIntensity*strength;
+   if(!strength)light.intensity=0;
+  }
   if(environment)this.applyLampLevel(environment);
  }
  /** November owns these emitters. Do not wait for the generic scene scan. */
@@ -164,5 +248,13 @@ export class UrbanLighting {
   for(const light of this.lights)light.intensity=light.userData.lightAvailable===true?street*light.userData.nightIntensity:0;
   for(const light of this.shopLights)light.intensity=light.userData.lightAvailable===true?business*light.userData.nightIntensity:0;
  }
- dispose(){if(this.dead)return;this.dead=true;for(const mesh of [this.collars,this.curvedArms,this.shafts,this.poles,this.bulbs,this.crownShafts,this.crownArms,this.crownHeads,this.crownBulbs])mesh.dispose();this.curvedArms.geometry.dispose();this.collars.geometry.dispose();this.trimMetal.dispose();this.crownHeads.geometry.dispose();this.crownSteel.dispose();this.unit.dispose();this.tapered.dispose();this.steel.dispose();this.bulb.dispose();this.group.removeFromParent();this.group.clear();}
+ dispose(){
+  if(this.dead)return;
+  this.dead=true;
+  this.heights.clear();this.emitters.length=0;
+  for(const batch of [this.stems,this.bases,this.closeArms,this.farArms,this.crowns])batch.clear();
+  for(const mesh of [this.collars,this.curvedArms,this.shafts,this.poles,this.bulbs,this.crownShafts,this.crownArms,this.crownHeads,this.crownBulbs])mesh.dispose();
+  this.curvedArms.geometry.dispose();this.collars.geometry.dispose();this.trimMetal.dispose();this.crownHeads.geometry.dispose();this.crownSteel.dispose();
+  this.unit.dispose();this.tapered.dispose();this.steel.dispose();this.bulb.dispose();this.group.removeFromParent();this.group.clear();
+ }
 }

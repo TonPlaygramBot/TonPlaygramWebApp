@@ -4,6 +4,7 @@ import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {CityMap as Original} from './CityMapCore';
 import {CityMap as Career} from '../../tiranastreets-november/map/CityMapCore';
 import {buildMapGraph,findMapRoute} from './mapCore.mjs';
+import {ACCESSIBLE_PLATFORMS} from '../../tirana-street-life/transitBoards.mjs';
 
 // Keep the actual map components, routing, street picking and SVG controls.
 // A small connected street fixture avoids rebuilding the 3D city on every test.
@@ -20,17 +21,28 @@ vi.mock('../shared/world.mjs',()=>({WORLD:city}));
 vi.mock('../../tiranastreets-november/shared/world.mjs',()=>({WORLD:city}));
 vi.mock('../../tirana-neighbourhood/data.mjs',()=>({NEIGHBOURHOOD:{water:[],places:[],districts:[]}}));
 vi.mock('../../tirana-east/data.mjs',()=>({EAST:{places:[],districts:[]}}));
-vi.mock('../../tirana-city-source/bankServiceData.mjs',()=>({BANK_SERVICES:[]}));
+// Keep the unmarked swipe area on the west test road clear. Use the real
+// bank directory within 400 m of the two service search centres.
+vi.mock('../../tirana-city-source/bankServiceData.mjs',async importOriginal=>{
+  const {BANK_SERVICES}=await importOriginal();
+  return {BANK_SERVICES:BANK_SERVICES.filter(p=>Math.hypot(p.x-55,p.z-520)<400||
+    Math.hypot(p.x-226.51,p.z+214.458)<400)};
+});
 vi.mock('../../tiranastreets-november/soloCivilianLandmarks.mjs',()=>({balletSchoolMapPlace:()=>null}));
 vi.mock('../../tirana-east/TerrainMap',()=>({TerrainReading:()=>null,TerrainMap:()=>null,TerrainCredit:()=>null,TerrainKey:()=>null}));
 vi.mock('../street-career/cityEconomyCatalog.mjs',()=>({cityEconomySites:()=>[]}));
 vi.mock('../../tiranastreets-november/street-career/cityEconomyCatalog.mjs',()=>({cityEconomySites:()=>[]}));
 // Load the same published stop rows without the unrelated tree registry.
 vi.mock('../../tirana-street-life/registry.mjs',()=>import('../../tirana-street-life/streetLifeData.mjs'));
-vi.mock('../../tirana-city-source/ShopAtlas',()=>({
-  ShopFilters:()=>null,ShopDetails:()=>null,
-  useShopAtlas:()=>({pins:[],byId:new Map(),search:[]})
-}));
+vi.mock('../../tirana-city-source/ShopAtlas',async()=>{
+  // Isolate the map from shop rendering while retaining real café coordinates.
+  const {STREET_LIFE}=await import('../../tirana-street-life/streetLifeData.mjs');
+  const byId=new Map(STREET_LIFE.storefronts.filter(s=>s.kind==='cafe'&&s.name).map(s=>[
+    'retail:'+s.id,{id:'retail:'+s.id,retail:s.id,name:s.name,street:s.street,x:s.x,z:s.z,group:'Cafés'}
+  ]));
+  return {ShopFilters:()=>null,ShopDetails:()=>null,
+    useShopAtlas:()=>({pins:[],byId,search:[]})};
+});
 
 const player={x:-1020,z:-300,heading:0};
 const destination={id:'shop',name:'Saved café',x:422,z:-240};
@@ -274,6 +286,96 @@ describe.each([['original',Original],['Career',Career]])('%s map',(_,MapComponen
     expect(node.querySelector('section[aria-label="Bus connections"]')).toBeNull();
     mount({destination:pin,player:undefined});
     expect(button('Bus options')).toBeNull();
+  });
+  const nearbyRows=()=>[...node.querySelectorAll('.ts-nearby-row')];
+  function category(value){
+    const list=node.querySelector('select[aria-label="Nearby category"]');
+    act(()=>{list.value=value;list.dispatchEvent(new Event('change',{bubbles:true}));});
+  }
+  const nine={name:'9 Katëshet',x:226.51,z:-214.458};
+  const pyramid={x:55,z:520,heading:0};
+  it('ranks ATM-enabled banks and independent machines by pin or player and routes only on Go',()=>{
+    const onDestination=vi.fn();
+    mount({player:pyramid,destination:nine,onDestination});
+    clickText('Nearby');
+    category('atm');
+    expect(nearbyRows()).toHaveLength(6);
+    expect(nearbyRows()[0].textContent).toContain('OTP Bank · ATM on site');
+    expect(nearbyRows()[0].textContent).toContain('37 m');
+    expect(nearbyRows()[1].textContent).toContain('ATM · BKT');
+    press('Find services near selected pin');
+    const [x,z,w,h]=frame();
+    expect(x+w/2).toBeCloseTo(nine.x);
+    expect(z+h/2).toBeCloseTo(nine.z);
+    expect(nearbyRows()[0].textContent).toContain('Intesa Sanpaolo · ATM on site');
+    expect(nearbyRows()[0].textContent).toContain('40 m');
+    const ranked=nearbyRows().map(r=>r.textContent);
+    act(()=>nearbyRows()[2].querySelector('button').click());
+    expect(nearbyRows().map(r=>r.textContent)).toEqual(ranked);
+    expect(selected().value.toLowerCase()).toContain('credins');
+    expect(node.querySelector('[aria-label="Search origin at 9 Katëshet"]')).toBeTruthy();
+    expect(onDestination).not.toHaveBeenCalled();
+    act(()=>nearbyRows()[0].querySelector('button:last-child').click());
+    expect(onDestination.mock.calls).toHaveLength(1);
+    expect(onDestination.mock.calls[0][0]).toMatchObject({id:'node/4568853152',category:'bank',atm:true});
+    expect(onDestination.mock.calls[0][1]).toBeUndefined();
+    clickText('Near me');
+    expect(nearbyRows()[0].textContent).toContain('OTP Bank');
+    expect(frame()[0]+frame()[2]/2).toBeCloseTo(pyramid.x);
+  });
+  it('links numbered storefronts to matching results, retaining rankings even when a marker is suppressed',()=>{
+    const onDestination=vi.fn();
+    mount({player:pyramid,destination:nine,onDestination});
+    clickText('Nearby');press('Find services near selected pin');category('Cafés');
+    const marker=()=>svg().querySelector('[aria-label="Nearby results"] g');
+    expect(marker().querySelector('text').textContent).toBe('1');
+    expect(marker().querySelector('title').textContent).toBe('Dorgen');
+    expect(nearbyRows()[0].textContent).toContain('54 m · Rruga Ismail Ndroqi');
+    const [x,z,w,h]=frame();
+    const px=rect.left+(257.673-x)*rect.width/w,py=rect.top+(-170.09-z)*rect.height/h;
+    touch('down',1,px,py);touch('up',1,px,py);
+    expect(selected().value).toBe('Dorgen');
+    expect(onDestination).not.toHaveBeenCalled();
+    expect(nearbyRows()[0].textContent).toContain('Dorgen');
+    expect(nearbyRows()[0].textContent).toContain('54 m');
+    press('Find services near selected pin');
+    expect(nearbyRows()[0].textContent).toContain('0 m');
+    expect(marker()?.querySelector('title')?.textContent).not.toBe('Dorgen');
+    act(()=>nearbyRows()[0].querySelector('button:last-child').click());
+    expect(onDestination.mock.calls[0][0]).toMatchObject({id:'retail:node/10101347147',x:257.673,z:-170.09});
+    clickText('Places');
+    expect(svg().querySelector('[aria-label="Nearby results"]')).toBeNull();
+    expect(node.querySelector('select[aria-label="Nearby category"]')).toBeNull();
+  });
+  it('keeps both Piramida platforms and limits accessibility search to explicitly tagged stops',()=>{
+    const onDestination=vi.fn();
+    mount({player:pyramid,onDestination});
+    clickText('Nearby');category('bus');
+    expect(button('Find services near selected pin').disabled).toBe(true);
+    expect(nearbyRows()[0].textContent).toContain('Piramida');
+    expect(nearbyRows()[0].textContent).toContain('TEG');
+    expect(nearbyRows()[1].textContent).toContain('Barrikadat');
+    category('accessible');
+    expect(nearbyRows().length).toBeGreaterThan(0);
+    for(const row of nearbyRows()){
+      expect(row.textContent).toContain('Accessible');
+      act(()=>row.querySelector('button:last-child').click());
+    }
+    for(const [stop] of onDestination.mock.calls){
+      expect(ACCESSIBLE_PLATFORMS.has(stop.node)).toBe(true);
+    }
+  });
+  it('browses around a pin in a read-only atlas and never starts navigation without a player',()=>{
+    const onDestination=vi.fn();
+    mount({player:undefined,destination:nine,onDestination});
+    clickText('Nearby');
+    expect(nearbyRows()).toHaveLength(0);
+    press('Find services near selected pin');category('bank');
+    expect(nearbyRows()).toHaveLength(6);
+    expect(nearbyRows().every(row=>row.querySelector('button:last-child').disabled)).toBe(true);
+    act(()=>nearbyRows()[0].querySelector('button').click());
+    expect(selected().value).toContain('Intesa');
+    expect(onDestination).not.toHaveBeenCalled();
   });
   it('consumes a fast swipe on release without placing a pin and still supports tap-to-route',()=>{
     const onDestination=vi.fn();

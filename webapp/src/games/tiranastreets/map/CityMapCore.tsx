@@ -19,7 +19,7 @@ import {inBounds, readFavorites, writeFavorites, MAX_FAVORITES} from './mapCore.
 import './map.css';
 import {NavigationGuidance,PreviewMarker} from './NavigationGuidance';
 import {cityEconomySites} from '../street-career/cityEconomyCatalog.mjs';
-import {nearbyServices,formatRouteDistance} from './navigationGuidance.mjs';
+import {NearbyControls,NearbyPins,NearbyResults,useNearbyServices} from './NearbyServices';
 import {SatelliteLayer, SatelliteCredit} from './SatelliteLayer';
 import {atlasPin} from './atlasExtent.mjs';
 import {civicSites,referenceLinks,unproject,REFERENCES,project} from '../../tirana-expansion/geography.mjs';
@@ -79,7 +79,6 @@ export function CityMap(props:Props) {
 function ExplorerMap(props:Props) {
   const {player,destination,onDestination}=props;
   const [layer,setLayer]=useState<'map'|'satellite'|'relief'>('map'),[imageryError,setImageryError]=useState(false);
-  const [serviceFilter,setServiceFilter]=useState('all');
   const {preview,view,width,svg,zoom,fit,showRoute,returnToPlayer,selectPoint,centrePlayer,finish,events}=useMapViewport(ATLAS_BOUNDS,props);
   const [selected,setSelected]=useState<Place|null>(destination||null),[tab,setTab]=useState('places');
   const [favorites,setFavorites]=useState<Place[]>(()=>readFavorites(storage(),WORLD)),[saveMessage,setSaveMessage]=useState('');
@@ -101,18 +100,18 @@ function ExplorerMap(props:Props) {
     return [...shops.map(s=>({id:s.id||`shop:${s.x}:${s.z}`,name:`Weapons · ${s.name}`,x:s.x,z:s.z+3,available:true,category:'weapon' as const})),...economyPlaces];
   },[props.state?.shops,props.state?.shop]);
   const places=useMemo<Place[]>(()=>[...services,...basePlaces.filter(p=>!services.some(s=>s.id===p.id)),...mappedBankPlaces],[services,basePlaces]);
-  const nearest=nearbyServices<Place>([...services,...mappedBankPlaces].filter(p=>serviceFilter==='all'||p.category===serviceFilter||
-    (serviceFilter==='atm'&&p.atm)),player,6);
-  const pinFilter=tab==='nearby'?serviceFilter:'all';
   const retail=useShopAtlas(WORLD,places,favorites,tab,view,width,WORLD.landmarks,player,selected);
+  const nearby=useNearbyServices(tab==='nearby',services,retail.byId,player,selected,view,width,WORLD.landmarks);
+  const {pinFilter}=nearby;
   // A fitted trip prioritises the route. The Nearby tab always restores services.
   const focusRoute=(returnToPlayer||!!preview.step)&&tab!=='nearby';
-  const cashPins=useMemo(()=>focusRoute?[]:bankPins(view,view.w/width,pinFilter),[view,width,pinFilter,focusRoute]);
+  const cashPins=useMemo(()=>focusRoute||nearby.directory?[]:bankPins(view,view.w/width,pinFilter),[view,width,pinFilter,focusRoute,nearby.directory]);
   const pins=useMemo(()=>{
-    const visible=retail.group?retail.pins:cashPins;
+    const visible=nearby.directory?nearby.pins:retail.group?retail.pins:cashPins;
     return retail.activePin?[retail.activePin,...visible]:visible;
-  },[retail.group,retail.pins,retail.activePin,cashPins]);
-  const obstacles=useMemo(()=>[...pins,...favorites,...economyPlaces],[pins,favorites]);
+  },[retail.group,retail.pins,retail.activePin,cashPins,nearby.directory,nearby.pins]);
+  const origin=tab==='nearby'?nearby.pin:null;
+  const obstacles=useMemo(()=>[...pins,...favorites,...economyPlaces,...(origin?[origin]:[])],[pins,favorites,origin]);
   const found=tab==='favorites'?favorites:retail.group?retail.visible.slice(0,40):places.slice(0,40);
   const streets=useMemo(()=>streetIndex(WORLD),[]);
   const activeStreet=selectedStreet(streets,selected);
@@ -131,7 +130,8 @@ function ExplorerMap(props:Props) {
     const picked=finish(event);
     if(!picked)return;
     const label=picked.label?streets.keys.get(picked.label):undefined;
-    const options=retail.group?[...WORLD.landmarks,...services]:places;
+    // Hidden bank or store results should not capture taps on a filtered map.
+    const options=retail.group||nearby.directory?[...WORLD.landmarks,...services]:places;
     setSelected(atlasPin(mapPick(picked.point,picked.scale,pins,options,activeStreet,label),WORLD.bounds));
   };
   const save=()=>{
@@ -148,7 +148,7 @@ function ExplorerMap(props:Props) {
     <NavigationGuidance preview={preview} roads={visibleRoads} route={props.route} player={player} destination={destination} onClear={onDestination?clearRoute:undefined}/>
     <AtlasSearch key={tab+retail.group+(retail.group==='Buses'?retail.line:'')} group={retail.group} index={tab==='favorites'||retail.group?null:streets}
       list={tab==='favorites'?retail.saved:retail.search}
-      anchor={player??{x:view.x+view.w/2,z:view.z+view.h/2}} select={select}/>
+      anchor={origin??player??{x:view.x+view.w/2,z:view.z+view.h/2}} select={select}/>
     <div className="ts-map-tabs ts-map-layers" role="group" aria-label="Map view"><button aria-pressed={layer==='map'} onClick={()=>setLayer('map')}>Map</button><button aria-pressed={layer==='satellite'} onClick={()=>{setImageryError(false);setLayer('satellite');}}>Satellite</button><button aria-pressed={layer==='relief'} onClick={()=>setLayer('relief')}>Relief</button>
       {props.route.length>0
         ? <button type="button" className="ts-fit-route" onClick={returnToPlayer?centrePlayer:showRoute}
@@ -159,6 +159,7 @@ function ExplorerMap(props:Props) {
     </div>
     <div className="ts-map-tabs" role="tablist" aria-label="Map activities">{['places','nearby','favorites','jobs','tasks'].map(t=><button key={t} role="tab" aria-selected={tab===t} onClick={()=>setTab(t)}>{t==='favorites'?`Favorites (${favorites.length})`:t[0].toUpperCase()+t.slice(1)}</button>)}</div>
     {tab==='places'&&<ShopFilters group={retail.group} choose={retail.choose} line={retail.line} setLine={retail.setLine}/>}
+    {tab==='nearby'&&<NearbyControls nearby={nearby} focus={selectPoint} centre={centrePlayer}/>}
     <div className="ts-map-viewport">
       <svg ref={svg} viewBox={`${view.x} ${view.z} ${view.w} ${view.h}`} preserveAspectRatio="none" role="application" aria-label="Interactive Tirana map. Drag to pan, pinch or use plus and minus to zoom. Tap to drop a pin." tabIndex={0}
         {...events} onPointerUp={up}>
@@ -171,6 +172,7 @@ function ExplorerMap(props:Props) {
         {favorites.filter(p=>inBounds(p,ATLAS_BOUNDS)).map(p=><text key={p.id} x={p.x} y={p.z} textAnchor="middle" fontSize={17*scale} fill="#ffe19b">★</text>)}
         {!retail.group&&<BankPins pins={cashPins} scale={scale} filter={pinFilter}/>}
         {(retail.group||retail.activePin)&&<ShopPins pins={retail.pins} selected={retail.activePin} scale={scale}/>}
+        {tab==='nearby'&&<NearbyPins nearby={nearby} scale={scale}/>}
         <Markers {...props} scale={scale}/>
         {selected&&inBounds(selected,ATLAS_BOUNDS)&&<circle cx={selected.x} cy={selected.z} r={11*scale} fill="none" stroke="#fff" strokeWidth={2*scale}/>}
         {preview.step&&<PreviewMarker step={preview.step} scale={scale}/>}
@@ -180,6 +182,7 @@ function ExplorerMap(props:Props) {
       {layer==='relief'&&<TerrainKey/>}
       <span className="ts-map-scale">{Math.round(scale*70)} m<i aria-hidden="true"/></span>
     </div>
+    {tab==='nearby'&&<NearbyResults nearby={nearby} select={select} routeTo={onDestination}/>}
     {activeStreet&&selected&&<div className="tr-street-pick">
       <div><strong>{activeStreet.name}</strong><small>Tap the blue line to move your pin.</small></div>
       {onDestination&&player&&selected.available!==false&&<button disabled={!selected.name.trim()} onClick={()=>onDestination(selected)}>Route</button>}
@@ -188,11 +191,6 @@ function ExplorerMap(props:Props) {
       player={player} target={selected} select={select} routeTo={onDestination}/>}
     {layer==='relief'&&<TerrainCredit/>}
     {layer==='satellite'&&<SatelliteCredit failed={imageryError}/>}
-    {tab==='nearby'&&<section className="ts-map-nearby" aria-label="Nearby services">
-      <div className="ts-map-tabs" role="group" aria-label="Service type">{[['all','All'],['weapon','Weapons'],['bank','Banks'],['atm','ATMs'],['property','Homes']].map(([key,label])=><button key={key} aria-pressed={serviceFilter===key} onClick={()=>setServiceFilter(key)}>{label}</button>)}</div>
-      {nearest.map(place=><div key={place.id}><button onClick={()=>select(place)}><strong>{place.name}</strong><small>{formatRouteDistance(place.distance)} away</small></button><button disabled={!onDestination} onClick={()=>{select(place);onDestination?.(place);}} aria-label={`Navigate to ${place.name}`}>Go</button></div>)}
-      {!nearest.length&&<p>{player?'No services of this type nearby.':'Enter the city to find nearby services.'}</p>}
-    </section>}
     {tab==='jobs'&&<div className="ts-map-jobs" role="tabpanel" aria-label="Jobs">{props.jobs?.map(job=><article key={job.id}><strong>{job.name}</strong><small>{job.active?'In progress':job.completed?'Completed · replay available':job.available?'Available':'Complete earlier jobs to unlock'}</small><p>{job.detail}</p><div><button disabled={!job.point} onClick={()=>job.point&&select({...job.point,name:job.name,id:job.id})}>Show location</button><button disabled={!job.available||job.active||!props.onStartJob||props.jobs?.some(j=>j.active)} onClick={()=>props.onStartJob?.(job.id)}>{job.active?'Active':job.completed?'Replay':'Start job'}</button></div></article>)}{!props.jobs?.length&&<p>Jobs are available in Street Career.</p>}</div>}
     {tab==='tasks'&&<div className="ts-map-jobs" role="tabpanel" aria-label="Tasks">{props.task?<article><strong>{props.task.name}</strong><p>{props.task.detail}</p><button disabled={!props.task.point} onClick={()=>props.task?.point&&select({...props.task.point,name:props.task.name})}>Show task</button></article>:<p>No active task. Choose a job to get started.</p>}</div>}
     {selected&&<section className="ts-map-selection" aria-label="Selected place">

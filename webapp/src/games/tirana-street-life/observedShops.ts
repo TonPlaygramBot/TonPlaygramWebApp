@@ -3,7 +3,7 @@
 export type ShopPaint = {
   id:string;host:string;name:string;x:number;z:number;yaw:number;width:number;
   bg:string;fg:string;edge:string;canvas?:string;mark?:string;
-  style?:'cross'|'clock'|'outline'|'script'|'light'|'italic'|'optics'|'flower'|'curl'|'roundel'|'one'|'oval'|'crown'|'medallion';
+  style?:'cross'|'clock'|'outline'|'script'|'light'|'italic'|'optics'|'flower'|'curl'|'roundel'|'one'|'oval'|'crown'|'medallion'|'ellipse'|'serif'|'tree'|'photo'|'wave';
   label?:string;subtitle?:string;caps?:boolean;stripe?:boolean;outline?:boolean;underline?:boolean;accent?:boolean;split?:number;accentAt?:number;
 };
 
@@ -365,4 +365,35 @@ export const observedShops:readonly ShopPaint[] = [
   {id:"node/13938485799",host:"400645218",name:"Pure Perfume",
     x:-188.582,z:917.289,yaw:-1.359,width:4.8,
     bg:"#252830",fg:"#f3c68d",edge:"#b88e66",style:"script"},
+  // Vaso Pasha, Myslym Shyri, Elbasanit, Dibrës, Kavajës and Mine Peza.
+  {id:"node/13938507231",host:"400645219",name:"Cihan Hair Palace",
+    x:-196.719,z:832.062,yaw:-2.936,width:4.8,
+    bg:"#23242a",fg:"#ddb875",edge:"#eeede4",label:"CIHAN",subtitle:"Hair Palace",accent:true},
+  {id:"commercial-frontage/node/13938507237",host:"400645208",name:"Chicnest",
+    x:-217.955,z:845.212,yaw:1.783,width:4.8,
+    bg:"#17191d",fg:"#e6e1d7",edge:"#918f87",caps:true,style:"light"},
+  {id:"node/4191934275",host:"405309602",name:"Hagel",
+    x:-259.187,z:244.085,yaw:-2.889,width:4.8,
+    bg:"#ddd4c2",fg:"#773733",edge:"#827974",caps:true,style:"light"},
+  {id:"commercial-frontage/node/13448111097",host:"914341567",name:"Premium Mobile Store",
+    x:1349.197,z:-396.928,yaw:0.466,width:4.8,
+    bg:"#392c26",fg:"#ffc266",edge:"#c77d34",label:"premium",subtitle:"mobile",underline:true},
+  {id:"node/2713944531",host:"575662891",name:"Elinikon",
+    x:650.715,z:872.383,yaw:2.275,width:4.8,
+    bg:"#25282b",fg:"#efe2bf",edge:"#b8a472",caps:true,style:"ellipse",mark:"#372f2b",canvas:"#25282b"},
+  {id:"commercial-frontage/node/4717361804",host:"551243325",name:"Papirus",
+    x:812.803,z:960.808,yaw:2.713,width:4.8,
+    bg:"#26282e",fg:"#efefe8",edge:"#a7aaab",caps:true,style:"serif"},
+  {id:"node/6841113813",host:"675567869",name:"Pronatyra MD",
+    x:403.749072,z:-753.554063,yaw:-1.961185,width:5,
+    bg:"#24753b",fg:"#f8fae5",edge:"#e0bf59",style:"tree",label:"Pronatyra"},
+  {id:"commercial-frontage/node/7788408030",host:"818024144",name:"Auto aksesorë",
+    x:-76.443,z:-960.961,yaw:-2.685,width:4.25,
+    bg:"#d6ac77",fg:"#56331f",edge:"#372217",label:"AUTO AKSESOR"},
+  {id:"arterial/node/11495576827",host:"1196135047",name:"Atlete.Gjermane21",
+    x:-1214.524,z:148.853,yaw:0.403,width:4.15,
+    bg:"#211d1e",fg:"#f6ede5",edge:"#c45257",label:"atlete.gjermane",style:"photo"},
+  {id:"commercial-frontage/node/10960664798",host:"475694868",name:"Ujësjellës Kanalizime Tiranë Sh.a.",
+    x:-396.928,z:-314.259,yaw:-0.741,width:4.8,
+    bg:"#119cc6",fg:"#eff9fa",edge:"#076389",label:"UKT",style:"wave"},
 ];

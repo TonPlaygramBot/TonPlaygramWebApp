@@ -4,7 +4,7 @@
 
 A follow-up to the [Nëntëkatëshet review](tirana-nine-storey-shopfronts.md).
 The shared Tirana 27 and Racing renderer now uses local colours, lettering,
-trim and selected cloth finishes for 116 existing bays. The game keeps the
+trim and selected cloth finishes for 126 existing bays. The game keeps the
 original tenant, road, facade orientation, door, collision and opening hours.
 The shopfronts and text are drawn procedurally. No photos, new image
 requests, imported logos or new map points are involved.
@@ -144,7 +144,7 @@ name and coordinates when the directory is reloaded.
 The current directory has 3,001 named locations. Of those, 2,097 carry a
 street name, covering 398 distinct street labels. The other 904 can still
 be found by name or type. These counts reflect the game data. Only the
-116 shopfront finishes listed here have this specific photo review.
+126 shopfront finishes listed here have this specific photo review.
 
 | Category | Locations |
 | --- | ---: |
@@ -308,3 +308,26 @@ the pair was used. Parking plates alone were excluded.
 | Rruga e Elbasanit | Mon Cheri coffee shop | [4557811617](https://www.openstreetmap.org/node/4557811617) | [2026-02-27](https://panoramax.xyz/#pic=fbc9d4b7-c90c-496f-b119-b17876a7d343) | Pale Mon Cheri Coffee Shop script with a dark red outline along the burgundy awning above a raised terrace and amber lamps. |
 | Rruga e Durrësit | Zen diamond | [9128749469](https://www.openstreetmap.org/node/9128749469) | [2026-02-13](https://panoramax.xyz/#pic=d7ea4994-3877-4b49-b4f7-8a4f72abcabe) | Angular white ZEN letters above a small red diamond strip on both faces of a charcoal corner fascia under a yellow apartment block. |
 | Rruga Vaso Pasha | Pure Perfume | [13938485799](https://www.openstreetmap.org/node/13938485799) | [2026-02-27](https://panoramax.xyz/#pic=f1ce0f4e-4e64-4fea-8ef8-5fac0313878e) | Illuminated warm gold Pure Perfume script on a dark fascia beside helma blloku, with recessed warm lights underneath. |
+
+## Ten signs from nine street photographs
+
+These views by **IrdiIs** on [Panoramax](https://panoramax.xyz/) were captured
+in February 2026 and published under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+The artwork is drawn locally. It approximates the visible lettering, shapes
+and colours on the original shop bays. Projecting signs are interpreted on
+the existing fascia to preserve sidewalk clearance. A dash means the site
+has no street label in the game. These observations do not verify current
+tenancy or building dimensions.
+
+| Street in game | Shop | Map record | Street photograph | Reference cues |
+| --- | --- | --- | --- | --- |
+| Rruga Vaso Pasha | Cihan Hair Palace | [13938507231](https://www.openstreetmap.org/node/13938507231) | [2026-02-27](https://panoramax.xyz/#pic=fabd77f0-7a6e-473f-812e-a00f16ae2fa6) | Projecting dark sign with interlocked gold CIHAN capitals above a separate white Hair Palace line. |
+| Rruga Vaso Pasha | Chicnest | [13938507237](https://www.openstreetmap.org/node/13938507237) | [2026-02-27](https://panoramax.xyz/#pic=fabd77f0-7a6e-473f-812e-a00f16ae2fa6) | Thin pale CHICNEST capitals on a reflective black panel beside the lime Crocs letters and near a green pharmacy cross. |
+| Rruga Myslym Shyri | Hagel | [4191934275](https://www.openstreetmap.org/node/4191934275) | [2026-02-13](https://panoramax.xyz/#pic=f7b0ab6f-6c4a-4c5b-a08f-ae5361ac0ad7) | Narrow dark red HAGEL letters on a light panel under a continuous dark lintel and tall windows next to a yellow PLANET sign. |
+| — | Premium Mobile Store | [13448111097](https://www.openstreetmap.org/node/13448111097) | [2026-02-18](https://panoramax.xyz/#pic=d6e23312-f2c6-4ada-ad2d-ce792509e7ca) | Raised amber premium and smaller mobile lettering with a stepped light strip on a dark brown fascia, next to the white 3D Grafi lettering. |
+| Rruga e Elbasanit | Elinikon | [2713944531](https://www.openstreetmap.org/node/2713944531) | [2026-02-16](https://panoramax.xyz/#pic=2134b124-4a18-4217-b43a-5b55f42128c2) | Cream oval panel with dark ELINIKON capitals on a graphite canopy above large glass panes near a zebra crossing. |
+| Rruga e Elbasanit | Papirus | [4717361804](https://www.openstreetmap.org/node/4717361804) | [2026-02-16](https://panoramax.xyz/#pic=754ce478-e95f-462a-998e-7772f8b28be9) | White serif PAPIRUS letters on the dark angled band turning into the KANCELARI fascia beside the orange shop. |
+| Rruga e Dibrës | Pronatyra MD | [6841113813](https://www.openstreetmap.org/node/6841113813) | [2026-02-15](https://panoramax.xyz/#pic=7f652045-63e7-4023-aed2-323f84990acf) | White tree and Pronatyra lettering plus a yellow framed MD block on a green projecting sign above stacked green strips. |
+| — | Auto aksesorë | [7788408030](https://www.openstreetmap.org/node/7788408030) | [2026-02-22](https://panoramax.xyz/#pic=18a949cd-d57d-465a-a5e6-64dcd8d49498) | Dark AUTO AKSESOR lettering on a warm tan board above a narrow window displaying wheel covers beside a shuttered shop. |
+| Rruga e Kavajës | Atlete.Gjermane21 | [11495576827](https://www.openstreetmap.org/node/11495576827) | [2026-02-13](https://panoramax.xyz/#pic=2848efbb-7be8-4acc-87d6-4384a7471e5e) | White atlete.gjermane lettering beside a small pink social icon on a black panel, with a yellow vertical strip by the glass. |
+| Rruga Mine Peza | Ujësjellës Kanalizime Tiranë Sh.a. | [10960664798](https://www.openstreetmap.org/node/10960664798) | [2026-02-13](https://panoramax.xyz/#pic=0f62c124-4bf1-47ac-8e97-a31c560f1e2c) | White wave symbol and UKT on a bright blue projecting square beneath the taller blue panel by the shop entrance. |

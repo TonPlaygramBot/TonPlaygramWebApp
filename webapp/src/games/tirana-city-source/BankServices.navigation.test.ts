@@ -53,7 +53,21 @@ it('streams one bounded batch at wall positions, respects the ribbon and frees t
   expect(box.min.z).toBeGreaterThan(0);
   expect(box.max.x).toBeLessThanOrEqual(.41);
   const map=(mesh.material as MeshStandardMaterial).map!;
+  const light=(mesh.material as MeshStandardMaterial).emissiveMap!;
+  expect(light.source).toBe(map.source);
+  expect(light.channel).toBe(1);
+  const uv=mesh.geometry.getAttribute('uv'), glow=mesh.geometry.getAttribute('uv1');
+  expect(uv.count).toBeLessThan(5000);
+  const lit=new Set<number>();
+  for(let i=0;i<uv.count;i++){
+   const u=glow.getX(i),v=glow.getY(i);
+   if(u===uv.getX(i)&&v===uv.getY(i))lit.add(i);
+   else expect([u,v]).toEqual([488/512,1-488/512]);
+  }
+  // The two triangles of each of the three luminous panels.
+  expect(lit.size).toBe(18);
   const release=vi.spyOn(map,'dispose');
+  const releaseLight=vi.spyOn(light,'dispose');
   layer.update(60,{x:1e5,z:1e5});
   expect(mesh.visible).toBe(false);
   layer.retire();
@@ -62,5 +76,6 @@ it('streams one bounded batch at wall positions, respects the ribbon and frees t
   layer.dispose();layer.dispose();
   expect(group.children).toHaveLength(0);
   expect(release).toHaveBeenCalledTimes(1);
+  expect(releaseLight).toHaveBeenCalledTimes(1);
  }finally{layer.dispose();race.dispose();mock.mockRestore();}
 });

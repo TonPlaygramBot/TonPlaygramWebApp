@@ -1,0 +1,30 @@
+.ts-explorer-map .ts-nearby-controls{
+  display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:5px;
+}
+.ts-explorer-map .ts-nearby-controls button,.ts-nearby-controls select{
+  min-height:44px;border-radius:10px;padding:6px 10px;font:600 12px system-ui;
+}
+.ts-nearby-controls select{
+  min-width:0;width:100%;color:#eff6ef;background:#21353d;border:1px solid #50616a;
+}
+.ts-nearby-controls select:focus-visible{outline:3px solid #d8fa69;outline-offset:2px}
+.ts-explorer-map .ts-nearby-controls button[aria-pressed=true]{
+  border-color:#8cf2ec;color:#8cf2ec;background:#17363f;
+}
+.ts-nearby-results>small{color:#abebfa;font-size:12px;overflow-wrap:anywhere}
+.ts-nearby-results>div{
+  display:grid;gap:5px;max-height:min(29dvh,260px);margin-top:6px;
+  overflow-y:auto;overscroll-behavior:contain;
+}
+.ts-nearby-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px}
+.ts-explorer-map .ts-nearby-row button:first-child{
+  display:flex;align-items:center;gap:9px;text-align:left;min-width:0;overflow-wrap:anywhere;
+}
+.ts-explorer-map .ts-nearby-row button:last-child{
+  min-width:48px;color:#d8fa69;background:#193529;font-weight:700;
+}
+.ts-nearby-row b{
+  flex:none;display:grid;place-items:center;border-radius:50%;
+  width:22px;height:22px;color:#102732;background:#8cf2ec;font:700 12px system-ui;
+}
+.ts-nearby-row small{display:block;margin-top:2px;color:#d1e4df;font:11px/1.35 system-ui}
