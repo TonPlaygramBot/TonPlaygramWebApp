@@ -10,7 +10,9 @@ import {KARTS,createRacer,equipKart,stepRace,STEP,RACE_LIMIT} from '../webapp/sr
 import {courseRoadSurface,buildingClearance} from '../webapp/src/games/kartroyale/raceCourse.mjs';
 import {circuitSides} from '../webapp/src/games/kartroyale/trackEdges.mjs';
 import {normaliseVehicleDimensions} from '../webapp/src/games/kartroyale/vehicleAssetConfig.mjs';
-import {KART_LENGTH,DRIVER_HEIGHT,kartBodyWidth} from '../webapp/src/games/kartroyale/racingDimensions.mjs';
+import {FUTURE_KART_BY_ID} from '../webapp/src/games/kartroyale/futureKartConcepts.mjs';
+import {buildFutureKart} from '../webapp/src/games/kartroyale/futureKartModel.mjs';
+import {KART_LENGTH,KART_WIDTH,DRIVER_HEIGHT,kartBodyWidth} from '../webapp/src/games/kartroyale/racingDimensions.mjs';
 
 const key=(a,b)=>[a.join(','),b.join(',')].sort().join('|');
 const roads=new Map(WORLD.roads.map(r=>[key(r.a,r.b),r]));
@@ -50,18 +52,37 @@ test('rounded main-road surfaces have room for two real karts and remain inside 
   }
 });
 
-test('all fitted GLB widths agree with shared collision and AI footprints',async()=>{
+async function loadKart(id){
+  if(FUTURE_KART_BY_ID.has(id))return [buildFutureKart(id),buildFutureKart(id,true)];
+  const b=readFileSync(new URL(`../webapp/public/assets/kart-royale/karts/${id}.glb`,import.meta.url));
+  const {scene}=await new GLTFLoader().parseAsync(b.buffer.slice(b.byteOffset,b.byteOffset+b.length),'');
+  return [scene];
+}
+
+test('all fitted GLB widths and procedural karts agree with shared collision and AI footprints',async()=>{
   assert.equal(DRIVER_HEIGHT,1.76);
-  for(const kart of KARTS){
-    const b=readFileSync(new URL(`../webapp/public/assets/kart-royale/karts/${kart.id}.glb`,import.meta.url));
-    const {scene}=await new GLTFLoader().parseAsync(b.buffer.slice(b.byteOffset,b.byteOffset+b.length),'');
-    const bounds=new T.Box3().setFromObject(scene),fit=normaliseVehicleDimensions({min:bounds.min.toArray(),max:bounds.max.toArray()});
-    scene.scale.setScalar(fit.scale);scene.position.set(...fit.offset);
-    const size=new T.Box3().setFromObject(scene).getSize(new T.Vector3());
-    const racer=equipKart(createRacer(makeTrack(),'you','You'),kart.id);
-    assert.ok(Math.abs(size.z-KART_LENGTH)<1e-6);
-    assert.ok(racer.bodyWidth>=size.x&&racer.bodyWidth-size.x<.011,kart.id+' footprint misses visible tyres');
-    assert.equal(racer.bodyWidth,kartBodyWidth(kart.id));
+  const track=makeTrack();
+  for(const {id} of KARTS){
+    const racer=equipKart(createRacer(track,'you','You'),id);
+    assert.equal(racer.bodyWidth,kartBodyWidth(id));
+    for(const scene of await loadKart(id)){
+      const bounds=new T.Box3().setFromObject(scene),fit=normaliseVehicleDimensions({min:bounds.min.toArray(),max:bounds.max.toArray()});
+      scene.scale.setScalar(fit.scale);scene.position.set(...fit.offset);
+      const fitted=new T.Box3().setFromObject(scene);
+      const size=fitted.getSize(new T.Vector3());
+      assert.ok(Math.abs(size.z-KART_LENGTH)<1e-6,id+' length');
+      if(FUTURE_KART_BY_ID.has(id)){
+        // The procedural fleet shares a class width. Keep each outer tyre
+        // inside the collision box with at most 3 cm of space on either side.
+        assert.equal(racer.bodyWidth,KART_WIDTH);
+        for(const edge of [-fitted.min.x,fitted.max.x]){
+          const gap=racer.bodyWidth/2-edge;
+          assert.ok(gap>=0&&gap<=.03,id+' side clearance '+gap);
+        }
+      }else{
+        assert.ok(racer.bodyWidth>=size.x&&racer.bodyWidth-size.x<.011,id+' footprint misses visible tyres');
+      }
+    }
   }
 });
 

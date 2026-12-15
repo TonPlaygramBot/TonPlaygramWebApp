@@ -30,6 +30,31 @@ const racer = (id = 'a', slot = 0) => {
 };
 const energy = (rs) => rs.reduce((s, r) => s + r.speed * r.speed, 0);
 
+// Measured closed street loops in the v2 authoring data, before corner
+// rounding. The original 1,800 m ceiling described the retired v1 layouts.
+const sourceMetres = {
+  'tirana-prokop-mima': 1071.17,
+  'tirana-myslym-shyri': 1253.19,
+  'tirana-sulejman-delvina': 1247.34,
+  'tirana-kavaja-center': 1453.01,
+  'tirana-zogu-pare': 652.20,
+  'tirana-gurakuqi': 1170.66,
+  'tirana-riza-abazi': 1696.71,
+  'tirana-sadik-petrela': 1397.80,
+  'tirana-marie-kraja': 972.80,
+  'tirana-nesheraku': 2514.01,
+  'tirana-kavaja-gjollesha': 538.86,
+  'tirana-gjollesha-lana': 2172.30,
+  'tirana-kastriot-feska': 830.39,
+  'tirana-brryli': 618.15,
+  'tirana-andrea-kushi': 2482.09,
+  'tirana-shqiponja': 1828.56,
+  'tirana-riglata': 1080.40,
+  'tirana-pese-maji': 1780.70,
+  'tirana-vangjel-noti': 2288.92,
+  'tirana-don-bosko': 599.49
+};
+
 test('city circuits are available and retain closed, unique mapped street paths', () => {
   assert.deepEqual(
     TRACKS.map((t) => t.id),
@@ -55,7 +80,15 @@ test('city circuits are available and retain closed, unique mapped street paths'
     );
     const track = makeTrack(route.id);
     assert.ok(track.points.length >= 360 && track.points.length % 4 === 0);
-    assert.ok(track.length > 500 && track.length < 1800);
+    assert.equal(Number(route.length.toFixed(2)), sourceMetres[route.id], route.id);
+    const lap = track.points.reduce((total, p, i, points) => {
+      const q = points[(i + 1) % points.length];
+      return total + Math.hypot(q.x - p.x, q.z - p.z);
+    }, 0);
+    assert.ok(Math.abs(track.length - lap) < 1e-6, route.id + ' lap distance');
+    // The v2 corner curves shorten each full lap by less than two metres.
+    const trimmed = route.length - lap;
+    assert.ok(trimmed >= 0 && trimmed < 2, route.id + ' corner rounding');
     for (const p of track.points)
       assert.ok(
         Number.isFinite(p.x) && Number.isFinite(p.z) && Number.isFinite(p.yaw)
