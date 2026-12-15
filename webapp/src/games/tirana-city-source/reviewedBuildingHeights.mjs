@@ -1,3 +1,6 @@
+import {REVIEWED_NORTH_LEVELS} from './reviewedNorthLevels.mjs';
+import {REVIEWED_SOUTH_LEVELS} from './reviewedSouthLevels.mjs';
+import {REVIEWED_STREET_LEVELS} from './reviewedStreetLevels.mjs';
 import {PHOTO_CHECKED_OCCUPANCY,REVIEWED_INDOOR_LEVELS} from './reviewedIndoorLevels.mjs';
 // © OpenStreetMap contributors, ODbL 1.0. Reviewed against the archived
 // September centre and Geofabrik Albania 2026-12-12T21:21:21Z. See
@@ -6,6 +9,9 @@ import {PHOTO_CHECKED_OCCUPANCY,REVIEWED_INDOOR_LEVELS} from './reviewedIndoorLe
 // never a general rule for parsing an address, entrance or house number.
 export const REVIEWED_BUILDING_HEIGHTS=Object.freeze({
  ...REVIEWED_INDOOR_LEVELS,
+ ...REVIEWED_STREET_LEVELS,
+ ...REVIEWED_SOUTH_LEVELS,
+ ...REVIEWED_NORTH_LEVELS,
  ...PHOTO_CHECKED_OCCUPANCY,
  '404972899':{previous:12,anchor:[288.24,-222.82],vertices:65,version:4,levels:17,
   method:'name',label:'17 katëshi',evidence:'Mapped apartment name “17 katëshi”, no numeric height or levels tag'},
@@ -118,12 +124,12 @@ export function reviewedBuildingHeight(b){
  const height=b.tags?.height,levels=b.tags?.['building:levels'];
  if(row.previous===1?height!=='1'||levels!=='8':height!=null||levels!=null)return b;
  if(row.method==='name'&&b.name!==row.label)return b;
- if(row.method==='photo'||row.method==='occupancy'){
+ if(row.method==='photo'||row.method==='occupancy'||row.method==='street'){
   if(b.tags?.building!==row.use||b.heightSource!=='unknown'||b.levels!=null||b.holes?.length||
      b.p.some(([x,z],i)=>Math.round(x*100)!==row.cm[i*2]||Math.round(z*100)!==row.cm[i*2+1]))return b;
   if(row.method==='photo')b={...b,reviewedWall:row.wall};
   else if(b.roofHeight!=null||b.tags?.['building:part']!=null||b.tags?.['building:min_level']!=null||
-          b.tags?.min_height!=null||b.tags?.['roof:levels']!=null||b.polygons?.length)return b;
+          b.tags?.min_height!=null||b.tags?.['roof:levels']!=null||b.tags?.['roof:height']!=null||b.polygons?.length)return b;
  }
  const source=row.method==='occupancy'&&!row.photo
   ? 'https://www.openstreetmap.org/node/'+row.nodes[0][0]+'/history/'+row.nodes[0][1]
