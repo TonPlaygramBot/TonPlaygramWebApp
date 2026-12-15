@@ -35,7 +35,8 @@ import {
 import { FLAG_EMOJIS } from '../../utils/flagEmojis.js';
 import { AVATARS } from '../../components/AvatarPickerModal.jsx';
 import { getAvatarUrl } from '../../utils/avatarUtils.js';
-import BottomLeftIcons from '../../components/BottomLeftIcons.jsx';
+import TexasTurnControls from './shared/TexasTurnControls.jsx';
+import { useTexasTurn } from './shared/useTexasTurn.js';
 import {
   TABLE_WOOD_OPTIONS,
   TABLE_CLOTH_OPTIONS,
@@ -2426,6 +2427,12 @@ function cloneState(state) {
   };
 }
 
+function applyLocalAction(previous, action, amount) {
+  const next = cloneState(previous);
+  performPlayerAction(next, action, amount ?? next.minRaise);
+  return next.pendingActionAdvance ? next : previous;
+}
+
 function TexasHoldemArena({ search, onSceneError }) {
   useGameOrientation('landscape');
   const mountRef = useRef(null);
@@ -2496,13 +2503,9 @@ function TexasHoldemArena({ search, onSceneError }) {
   });
   const gameStateRef = useRef(null);
   const prevStateRef = useRef(null);
-  const [uiState, setUiState] = useState({
-    availableActions: [],
-    toCall: 0,
-    canRaise: false,
-    maxRaise: 0,
-    minRaise: 0
-  });
+  const { turnKey, isHumanTurn, turnCountdown, handleAction } = useTexasTurn(
+    gameState, setGameState, applyLocalAction, TURN_DURATION
+  );
   const [showInfo, setShowInfo] = useState(false);
   const [showGift, setShowGift] = useState(false);
   const [showTopUp, setShowTopUp] = useState(false);
@@ -2559,7 +2562,6 @@ function TexasHoldemArena({ search, onSceneError }) {
       return { ...DEFAULT_APPEARANCE };
     }
   });
-  const [turnCountdown, setTurnCountdown] = useState(TURN_DURATION);
   const appearanceRef = useRef(appearance);
   const ensureAppearanceUnlocked = useCallback(
     (value = DEFAULT_APPEARANCE) => {
@@ -2703,7 +2705,6 @@ function TexasHoldemArena({ search, onSceneError }) {
   }, [frameRateId]);
   const [configOpen, setConfigOpen] = useState(false);
   const timerRef = useRef(null);
-  const turnIntervalRef = useRef(null);
   const soundsRef = useRef({});
   const potDisplayRef = useRef(0);
   const potTargetRef = useRef(0);
@@ -4765,33 +4766,16 @@ function TexasHoldemArena({ search, onSceneError }) {
       };
     }
     const actor = gameState.players[gameState.actionIndex];
-    const human = gameState.players.find((p) => p.isHuman);
-    const humanToCall = human ? Math.max(0, gameState.currentBet - human.bet) : 0;
-    const humanMaxRaise = human ? Math.max(0, human.chips - humanToCall) : 0;
-    const humanMinRaise = human ? Math.min(humanMaxRaise, gameState.minRaise) : 0;
-    const humanCanRaise = Boolean(human && humanMaxRaise > 0 && !human.folded && !human.allIn);
-    if (actor?.isHuman) {
-      const canCheck = humanToCall === 0;
-      const actions = [];
-      actions.push({ id: 'fold', label: 'Fold' });
-      if (canCheck) {
-        actions.push({ id: 'check', label: 'Check' });
-      } else {
-        actions.push({ id: 'call', label: `Call ${Math.round(humanToCall)} ${currencyLabel(gameState.token)}` });
-      }
-      setUiState({ availableActions: actions, toCall: humanToCall, canRaise: humanCanRaise, maxRaise: humanMaxRaise, minRaise: humanMinRaise });
-    } else {
-      setUiState({ availableActions: [], toCall: humanToCall, canRaise: humanCanRaise, maxRaise: humanMaxRaise, minRaise: humanMinRaise });
-      if (!actor?.isHuman && !actor?.isOnlineRemote) {
-        const thinkDelay = AI_ACTION_DELAY_MS + Math.round(Math.random() * AI_ACTION_DELAY_JITTER_MS);
-        timerRef.current = setTimeout(() => {
-          setGameState((prev) => {
-            const next = cloneState(prev);
-            performAiAction(next);
-            return next;
-          });
-        }, thinkDelay);
-      }
+    if (actor && !actor.isHuman && !actor.isOnlineRemote) {
+      const thinkDelay = AI_ACTION_DELAY_MS + Math.round(Math.random() * AI_ACTION_DELAY_JITTER_MS);
+      timerRef.current = setTimeout(() => {
+        setGameState((prev) => {
+          if (prev !== gameState) return prev;
+          const next = cloneState(prev);
+          performAiAction(next);
+          return next;
+        });
+      }, thinkDelay);
     }
     return () => {
       if (timerRef.current) {
@@ -4853,17 +4837,6 @@ function TexasHoldemArena({ search, onSceneError }) {
     onlineStateRef.current.hydrated = true;
   }, [gameState, onlineContext]);
 
-  const handleAction = useCallback((id, raiseAmount) => {
-    setGameState((prev) => {
-      const next = cloneState(prev);
-      const actingPlayer = next.players[next.actionIndex];
-      if (next.stage === 'showdown' || !actingPlayer?.isHuman || actingPlayer.folded) return next;
-      const amount = raiseAmount ?? next.minRaise;
-      performPlayerAction(next, id, amount);
-      return next;
-    });
-  }, []);
-
   const handleTopUp = useCallback(async () => {
     const amount = Math.max(1, Math.round(Number(topUpAmount) || 0));
     const accountId = onlineContext.accountId || resolvedAccountId;
@@ -4891,13 +4864,11 @@ function TexasHoldemArena({ search, onSceneError }) {
     }
   }, [onlineContext, resolvedAccountId, topUpAmount, topUpBusy]);
 
-  const actor = gameState.players[gameState.actionIndex];
   const humanPlayer = useMemo(() => gameState.players.find((p) => p.isHuman), [gameState.players]);
   const humanPlayerIndex = useMemo(
     () => gameState.players.findIndex((p) => p.isHuman),
     [gameState.players]
   );
-  const isHumanTurn = actor?.id === humanPlayer?.id;
   const countdownProgress = Math.min(1, Math.max(0, turnCountdown / TURN_DURATION));
   const toCall = humanPlayer ? Math.max(0, gameState.currentBet - humanPlayer.bet) : 0;
   const sliderMax = humanPlayer ? Math.max(0, humanPlayer.chips - toCall) : 0;
@@ -4908,16 +4879,13 @@ function TexasHoldemArena({ search, onSceneError }) {
     [chipSelection]
   );
   const effectiveRaise = chipTotal > 0 ? chipTotal : sliderValue;
-  const sliderVisible = Boolean(humanPlayer) && isHumanTurn && gameState.stage !== 'showdown';
+  const sliderVisible = isHumanTurn;
   const sliderInteractive = sliderVisible && sliderMax > 0 && !humanPlayer?.folded && !humanPlayer?.allIn;
   const sliderEnabled = Boolean(isHumanTurn && sliderInteractive && (toCall > 0 || sliderMax > 0));
   const raisePreview = sliderVisible ? Math.min(sliderMax, effectiveRaise) : 0;
   const finalRaise = sliderMax > 0 ? Math.min(sliderMax, Math.max(raisePreview, defaultRaise)) : 0;
-  const overlayAllInDisabled = !sliderEnabled || sliderMax <= 0;
   const undoDisabled = !sliderInteractive || chipSelection.length === 0;
-  const sliderLabel = toCall > 0 ? 'Raise' : 'Bet';
   const sliderDisplayValue = sliderVisible ? Math.round(Math.min(sliderMax, sliderValue)) : 0;
-  const overlayConfirmDisabled = !sliderEnabled || (sliderMax > 0 && finalRaise <= 0);
   const chatAvatar = humanPlayer?.avatar || '/assets/icons/profile.svg';
   const seatAnchors = useMemo(() => buildSeatAnchors(gameState.players.length), [gameState.players.length]);
 
@@ -4932,7 +4900,7 @@ function TexasHoldemArena({ search, onSceneError }) {
       const player = gameState.players?.[idx];
       if (!label?.userData?.update || !player) return;
       const highlight =
-        gameState.stage !== 'showdown' && idx === actionIdx && !player.folded && !player.allIn && Number.isFinite(actionIdx);
+        turnKey != null && idx === actionIdx && !player.folded && !player.allIn && Number.isFinite(actionIdx);
       const labelAvatar = player.isHuman ? player.avatar || seat.lastAvatar : player.flag || player.avatar || seat.lastAvatar;
       seat.lastAvatar = labelAvatar;
       label.userData.update(
@@ -4946,70 +4914,7 @@ function TexasHoldemArena({ search, onSceneError }) {
       );
       label.userData.texture.needsUpdate = true;
     });
-  }, [countdownProgress, gameState, turnCountdown]);
-
-  const renderAvatarTimer = useCallback(
-    (avatarSrc, size = 56) => {
-      const rotation = countdownProgress * 360;
-      return (
-        <div
-          className="relative inline-flex items-center justify-center rounded-full"
-          style={{
-            width: size,
-            height: size,
-            background: `conic-gradient(#fbbf24 ${rotation}deg, rgba(255,255,255,0.12) ${rotation}deg 360deg)`,
-            padding: Math.max(2, size * 0.08)
-          }}
-        >
-          <div className="absolute inset-[10%] rounded-full bg-black/80" />
-          {avatarSrc ? (
-            <img
-              src={avatarSrc}
-              alt="player avatar"
-              className="relative h-full w-full rounded-full object-cover border border-white/25 shadow-inner"
-            />
-          ) : (
-            <div className="relative h-full w-full rounded-full bg-slate-600/50" />
-          )}
-          <div className="absolute inset-0 flex items-center justify-center text-[0.65rem] font-semibold text-white drop-shadow-sm">
-            {Math.max(0, Math.ceil(turnCountdown))}s
-          </div>
-        </div>
-      );
-    },
-    [countdownProgress, turnCountdown]
-  );
-
-  useEffect(() => {
-    if (turnIntervalRef.current) {
-      clearInterval(turnIntervalRef.current);
-      turnIntervalRef.current = null;
-    }
-    setTurnCountdown(TURN_DURATION);
-    if (gameState.stage === 'showdown') return undefined;
-    const currentActor = gameState.players?.[gameState.actionIndex];
-    if (!currentActor) return undefined;
-    const startedAt = Date.now();
-    turnIntervalRef.current = setInterval(() => {
-      const elapsed = Math.floor((Date.now() - startedAt) / 1000);
-      const remaining = Math.max(0, TURN_DURATION - elapsed);
-      setTurnCountdown(remaining);
-      if (remaining <= 0) {
-        clearInterval(turnIntervalRef.current);
-        turnIntervalRef.current = null;
-        if (currentActor.isHuman) {
-          const fallbackAction = toCall > 0 ? 'fold' : 'check';
-          handleAction(fallbackAction);
-        }
-      }
-    }, 1000);
-    return () => {
-      if (turnIntervalRef.current) {
-        clearInterval(turnIntervalRef.current);
-        turnIntervalRef.current = null;
-      }
-    };
-  }, [gameState.stage, gameState.actionIndex, gameState.players, handleAction, toCall]);
+  }, [countdownProgress, gameState, turnCountdown, turnKey]);
 
   useEffect(() => {
     if (!sliderVisible) {
@@ -5176,20 +5081,6 @@ function TexasHoldemArena({ search, onSceneError }) {
   return (
     <div className="relative w-full h-full">
       <div ref={mountRef} className="absolute inset-0" />
-      <button
-        type="button"
-        data-self-player="true"
-        onClick={triggerLiveAvatarVideo}
-        aria-label="Turn on live avatar video"
-        className="fixed bottom-[calc(env(safe-area-inset-bottom,0px)+1rem)] left-1/2 z-[17] -translate-x-1/2 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
-      >
-        <div
-          className="seat-badge-core flex h-14 w-14 items-center justify-center overflow-hidden rounded-full border-2 border-emerald-300 bg-slate-950 shadow-xl"
-        >
-          {humanPlayer?.avatar ? <img src={humanPlayer.avatar} alt="You" className="h-full w-full object-cover" /> : <span>🙂</span>}
-        </div>
-      </button>
-      <button type="button" onClick={() => setShowTopUp(true)} className="fixed bottom-[calc(env(safe-area-inset-bottom,0px)+1.4rem)] right-3 z-20 rounded-full border border-emerald-200/50 bg-emerald-500 px-3 py-2 text-xs font-black text-slate-950 shadow-xl" aria-label="Top up poker chips from TPC account">+ TPC</button>
       {showTopUp ? (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-4 pb-[calc(env(safe-area-inset-bottom,0px)+1rem)]" role="dialog" aria-modal="true" aria-label="Top up table chips">
           <div className="w-full max-w-sm rounded-3xl border border-emerald-300/30 bg-slate-950 p-5 text-white shadow-2xl">
@@ -5201,7 +5092,7 @@ function TexasHoldemArena({ search, onSceneError }) {
           </div>
         </div>
       ) : null}
-      <div className="fixed z-20 left-[calc(0.2rem+env(safe-area-inset-left,0px))] bottom-[calc(env(safe-area-inset-bottom,0px)+8.9rem)] landscape:left-[calc(0.2rem+env(safe-area-inset-left,0px))] landscape:bottom-[calc(env(safe-area-inset-bottom,0px)+8.9rem)]">
+      <div className="texas-menu fixed z-20 left-[calc(0.2rem+env(safe-area-inset-left,0px))]">
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -5229,7 +5120,7 @@ function TexasHoldemArena({ search, onSceneError }) {
           </button>
         </div>
       {configOpen && (
-        <div className="pointer-events-auto absolute left-0 bottom-[calc(100%+0.5rem)] w-72 max-w-[80vw] max-h-[80vh] overflow-y-auto rounded-2xl border border-white/15 bg-black/80 p-4 text-xs text-white shadow-2xl backdrop-blur pr-1">
+        <div className="pointer-events-auto texas-menu-panel absolute left-0 bottom-[calc(100%+0.5rem)] w-72 max-w-[80vw] overflow-y-auto rounded-2xl border border-white/15 bg-black/80 p-4 text-xs text-white shadow-2xl backdrop-blur pr-1">
           <div className="flex items-center justify-between gap-3">
             <div>
               <p className="text-[10px] uppercase tracking-[0.4em] text-sky-200/80">Table Setup</p>
@@ -5339,128 +5230,29 @@ function TexasHoldemArena({ search, onSceneError }) {
           />
         ))}
       </div>
-      <div
-        data-self-player="true"
-        className="absolute bottom-20 left-1/2 z-20 flex -translate-x-1/2 justify-center pointer-events-auto landscape:left-[calc(env(safe-area-inset-left,0px)+5.45rem)] landscape:bottom-[calc(env(safe-area-inset-bottom,0px)+2.45rem)] landscape:translate-x-0"
-      >
-        <div className="flex items-center space-x-3 rounded-full bg-white/10 px-4 py-3 text-xs shadow-lg backdrop-blur">
-          {humanPlayer?.avatar &&
-            (isHumanTurn ? (
-              renderAvatarTimer(humanPlayer.avatar, 44)
-            ) : (
-              <img src={humanPlayer.avatar} alt="player avatar" className="h-10 w-10 rounded-full object-cover" />
-            ))}
-          <div className="flex flex-col leading-tight text-white text-center">
-            <span className="text-sm font-semibold drop-shadow-md">{humanPlayer?.name || 'You'}</span>
-            <span className="text-[0.74rem] text-white/80">
-              {Math.round(humanPlayer?.chips ?? 0)} {currencyLabel(gameState.token)}
-            </span>
-          </div>
-        </div>
-      </div>
-      {sliderVisible && (
-        <div className="pointer-events-auto absolute right-2 bottom-32 z-10 flex flex-col items-center gap-3 text-white landscape:bottom-[calc(env(safe-area-inset-bottom,0px)+0.1rem)] sm:right-6 sm:bottom-36 sm:landscape:bottom-[calc(env(safe-area-inset-bottom,0px)+0.35rem)]">
-          <div className="flex flex-col items-center gap-3">
-            <input
-              type="range"
-              min={0}
-              max={Math.round(sliderMax)}
-              step={1}
-              value={sliderDisplayValue}
-              onChange={(event) => {
-                const next = Math.max(0, Math.min(sliderMax, Number(event.target.value)));
-                setChipSelection([]);
-                setSliderValue(next);
-              }}
-              className="h-52 w-10 cursor-pointer appearance-none bg-transparent"
-              style={{ writingMode: 'bt-lr', WebkitAppearance: 'slider-vertical' }}
-            />
-            <button
-              type="button"
-              onClick={handleRaiseConfirm}
-              disabled={overlayConfirmDisabled}
-              className={`w-full rounded-lg px-4 py-2 text-sm font-semibold uppercase tracking-wide text-white shadow-lg transition focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-300 ${
-                overlayConfirmDisabled ? 'bg-blue-900/50 text-white/40 shadow-none' : 'bg-blue-600/90 hover:bg-blue-500'
-              }`}
-            >
-              {sliderLabel}
-            </button>
-          </div>
-          <div className="flex flex-col items-center gap-1 text-center">
-            <span className="text-[0.6rem] uppercase tracking-[0.4em] text-white/60">{sliderLabel}</span>
-            <span className="text-xl font-semibold drop-shadow-md">
-              {Math.round(finalRaise)} {currencyLabel(gameState.token)}
-            </span>
-            {toCall > 0 && (
-              <span className="text-[0.65rem] text-white/60">To call {Math.round(toCall)} {currencyLabel(gameState.token)}</span>
-            )}
-            {minRaiseAmount > 0 && (
-              <span className="text-[0.65rem] text-white/60">Min raise {Math.round(minRaiseAmount)} {currencyLabel(gameState.token)}</span>
-            )}
-            <span className="text-[0.65rem] text-white/70">Stack {Math.round(sliderMax)} {currencyLabel(gameState.token)}</span>
-          </div>
-        </div>
-      )}
-      <div className="pointer-events-auto">
-
-        <BottomLeftIcons
-          onGift={() => setShowGift(true)}
-          showInfo={false}
-          showMute={false}
-          order={['gift']}
-          className="fixed right-[0.45rem] bottom-[calc(env(safe-area-inset-bottom,0px)+5.3rem)] landscape:left-auto landscape:right-[0.45rem] landscape:bottom-[calc(env(safe-area-inset-bottom,0px)+5.3rem)] flex flex-col gap-2.5 z-20"
-          buttonClassName="flex h-[3.15rem] w-[3.15rem] flex-col items-center justify-center gap-1 rounded-[14px] border border-white/20 bg-transparent p-0 text-white shadow-[0_6px_12px_rgba(0,0,0,0.25)]"
-          iconClassName="text-lg leading-none"
-          labelClassName="text-[0.6rem] font-extrabold uppercase tracking-[0.08em]"
-        />
-
-        <BottomLeftIcons
-          showInfo={false}
-          showGift={false}
-          order={['mute']}
-          className="fixed left-[0.2rem] bottom-[calc(env(safe-area-inset-bottom,0px)+1.6rem)] landscape:left-[0.2rem] landscape:right-auto landscape:top-auto landscape:bottom-[calc(env(safe-area-inset-bottom,0px)+1.6rem)] flex flex-col gap-2.5 z-20"
-          buttonClassName="flex h-[3.15rem] w-[3.15rem] flex-col items-center justify-center gap-1 rounded-[14px] border border-white/20 bg-transparent p-0 text-white shadow-[0_6px_12px_rgba(0,0,0,0.25)]"
-          iconClassName="text-lg leading-none"
-          labelClassName="text-[0.6rem] font-extrabold uppercase tracking-[0.08em]"
-        />
-      </div>
-      {actor?.isHuman && gameState.stage !== 'showdown' && (
-        <div className="absolute bottom-7 left-1/2 -translate-x-1/2 flex items-center justify-center gap-3">
-          <button
-            type="button"
-            onClick={handleUndoChip}
-            disabled={undoDisabled}
-            className={`px-5 py-2 rounded-lg font-semibold uppercase tracking-wide text-white shadow-lg transition focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200 ${
-              undoDisabled
-                ? 'bg-amber-900/40 text-white/40 shadow-none'
-                : 'bg-amber-500/90 hover:bg-amber-400'
-            }`}
-          >
-            Undo
-          </button>
-          {uiState.availableActions.map((action) => (
-            <button
-              key={action.id}
-              onClick={() => handleAction(action.id)}
-              className="px-5 py-2 rounded-lg bg-blue-600/90 text-white font-semibold shadow-lg"
-            >
-              {action.label}
-            </button>
-          ))}
-          <button
-            type="button"
-            onClick={handleAllIn}
-            disabled={overlayAllInDisabled}
-            className={`px-5 py-2 rounded-lg font-semibold uppercase tracking-wide text-white shadow-lg transition focus:outline-none focus-visible:ring-2 focus-visible:ring-red-300 ${
-              overlayAllInDisabled
-                ? 'bg-red-900/50 text-white/40 shadow-none'
-                : 'bg-red-600/90 hover:bg-red-500'
-            }`}
-          >
-            All-in
-          </button>
-        </div>
-      )}
+      <TexasTurnControls
+        player={humanPlayer}
+        unit={currencyLabel(gameState.token)}
+        turn={isHumanTurn ? turnKey : null}
+        seconds={turnCountdown}
+        toCall={toCall}
+        minRaise={minRaiseAmount}
+        maxRaise={sliderMax}
+        sliderValue={sliderDisplayValue}
+        raiseAmount={finalRaise}
+        undoDisabled={undoDisabled}
+        onAction={handleAction}
+        onRaise={handleRaiseConfirm}
+        onAllIn={handleAllIn}
+        onUndo={handleUndoChip}
+        onSlide={value => {
+          setChipSelection([]);
+          setSliderValue(Math.max(0, Math.min(sliderMax, value)));
+        }}
+        onVideo={triggerLiveAvatarVideo}
+        onGift={() => setShowGift(true)}
+        onTopUp={() => setShowTopUp(true)}
+      />
       <div className="pointer-events-auto">
         <InfoPopup
           open={showInfo}

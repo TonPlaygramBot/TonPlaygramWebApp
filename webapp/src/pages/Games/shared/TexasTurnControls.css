@@ -1,0 +1,104 @@
+/* Keep the utility bar at a fixed height when the turn changes, so a second
+   tap on the disappearing action row cannot open video or top-up instead. */
+.texas-hud {
+  position: absolute;
+  z-index: 18;
+  left: calc(env(safe-area-inset-left, 0px) + 6px);
+  right: calc(env(safe-area-inset-right, 0px) + 6px);
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 6px);
+  margin: auto;
+  max-width: 456px;
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 5px;
+  color: white;
+  font-size: 13px;
+  line-height: 1.1;
+  pointer-events: none;
+}
+.texas-player, .texas-turn {
+  min-width: 0;
+  background: rgba(4, 16, 26, .93);
+  border: 1px solid rgba(222, 237, 255, .19);
+  border-radius: 16px;
+  padding: 4px;
+  pointer-events: auto;
+}
+.texas-player, .texas-tools, .texas-sizing, .texas-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.texas-hud button {
+  color: inherit;
+  background: #192c40;
+  border: 1px solid rgba(222, 237, 255, .16);
+  font-family: inherit;
+  font-size: inherit;
+  line-height: 1.1;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 1px 4px;
+  border-radius: 11px;
+  font-weight: 700;
+  touch-action: manipulation;
+}
+.texas-hud button:focus-visible { outline: 2px solid white; outline-offset: -2px; }
+.texas-hud button:disabled { opacity: .45; }
+.texas-hud button:active:not(:disabled) { filter: brightness(1.24); }
+.texas-hud .texas-video { border-radius: 50%; padding: 0; }
+.texas-video .seat-badge-core, .texas-video img {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  object-fit: cover;
+  box-shadow: 0 0 0 1px #53cfac;
+}
+.texas-identity { flex: 1; min-width: 0; }
+.texas-identity > * { display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.texas-identity span { font-size: 11px; color: #afcfdb; margin-top: 3px; }
+.texas-tools { gap: 1px; }
+.texas-tool-symbol { font-size: 17px; }
+.texas-tool-label, .texas-hud small { font-size: 10px; }
+.texas-clock { font-weight: bold; font-variant-numeric: tabular-nums; color: #fce58b; }
+.texas-clock[data-urgent="true"] { color: #fca5a5; }
+.texas-hud .texas-funds { background: #104434; color: #88f5ca; font-size: 11px; white-space: nowrap; }
+.texas-sizing { gap: 10px; padding: 0 4px 4px 0; }
+.texas-sizing button { background: #304052; }
+.texas-range { position: relative; flex: 1; min-width: 0; }
+.texas-range input { display: block; margin: 0; width: 100%; height: 44px; accent-color: #65daca; touch-action: none; }
+.texas-range div {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+  color: #bbd6e0;
+  font-size: 10px;
+  pointer-events: none;
+}
+.texas-actions button { flex: 1; min-width: 0; overflow-wrap: anywhere; min-height: 46px; }
+.texas-actions .texas-fold { background: #384a5c; flex: .75; }
+.texas-actions .texas-call { background: #204a86; flex: 1.2; }
+.texas-actions .texas-raise { background: #087260; flex: 1.2; }
+.texas-actions .texas-all { background: #8b3043; flex: .8; }
+.texas-menu { bottom: calc(env(safe-area-inset-bottom, 0px) + 178px); }
+.texas-menu-panel { max-height: max(100px, calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 242px)); }
+@media (orientation: landscape) and (min-width: 600px) {
+  .texas-hud {
+    max-width: 960px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+    align-items: end;
+  }
+  .texas-menu { bottom: calc(env(safe-area-inset-bottom, 0px) + 68px); }
+  .texas-menu-panel { max-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 132px); }
+}
