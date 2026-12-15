@@ -56,12 +56,13 @@ test('Tahir Sinani exception only applies to the documented conflicting height a
  }
 });
 
-test('Kavajës photo estimates apply only to the exact eight mapped footprints and retain shop clearance', async () => {
+test('Tirana photo estimates apply only to the exact thirteen mapped footprints and retain shop clearance', async () => {
  const {NEIGHBOURHOOD}=await import('../webapp/src/games/tirana-neighbourhood/data.mjs');
  const {facadeEdges}=await import('../webapp/src/games/tirana-city-source/sourceCore.mjs');
- const {kavajaFrontage}=await import('../webapp/src/games/tirana-neighbourhood/kavajaFrontage.mjs');
+ const {reviewedFrontage}=await import('../webapp/src/games/tirana-neighbourhood/reviewedFrontage.mjs');
  const observations=[['1170406859',6,1],['1170406860',4,1],['1170406861',4,1],['1170406862',5,3],
-  ['400651071',3,2],['1010185352',6,2],['1196135047',4,2],['1196135182',4,1]];
+  ['400651071',3,2],['1010185352',6,2],['1196135047',4,2],['1196135182',4,1],
+  ['471736071',3,2],['1243582165',3,2],['725969177',5,1],['725983913',5,2],['726180756',5,1]];
  for (const [id,count,fronts] of observations){
   const source=NEIGHBOURHOOD.buildings.find(row=>row.id===id);
   assert.equal(source.h,3.2);
@@ -75,10 +76,10 @@ test('Kavajës photo estimates apply only to the exact eight mapped footprints a
   assert.equal(reviewedBuildingHeight(b),b);
   const rows=Array.from({length:count},(_,i)=>({y:(i+.52)*3.2}));
   const faces=facadeEdges(b.p);
-  const details=faces.map(edge=>kavajaFrontage(b,edge,rows));
+  const details=faces.map(edge=>reviewedFrontage(b,edge,rows));
   assert.equal(details.filter(parts=>parts.length).length,fronts);
   for (const [i,parts] of details.entries()){
-   assert.deepEqual(kavajaFrontage(source,faces[i],rows),[]);
+   assert.deepEqual(reviewedFrontage(source,faces[i],rows),[]);
    for (const part of parts){
     assert.ok(part.w>0&&part.h>0&&part.d>0);
     assert.ok(part.u-part.w/2>=0&&part.u+part.w/2<=faces[i].length);

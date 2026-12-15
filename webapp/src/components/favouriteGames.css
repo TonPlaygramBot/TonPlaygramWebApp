@@ -64,3 +64,28 @@
   outline:2px solid #fff;
   outline-offset:1px;
 }
+.tpg-catalog-controls {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:6px;
+}
+.tpg-catalog-controls select {
+  flex:1 0 88px;
+  min-width:0;
+  max-width:140px;
+  height:44px;
+  color:#e2e8f0;
+  background-color:#0b1529;
+  border:1px solid #3c5068;
+  border-radius:22px;
+  padding:0 7px;
+  font-weight:600;
+  font-size:14px;
+}
+.tpg-catalog-controls select:focus-visible {outline:2px solid #fff;outline-offset:1px}
+@media(max-width:480px) {
+  .tpg-filters,.tpg-filters button {gap:4px}
+  .tpg-filters button {padding:0 10px;font-size:13px}
+  .tpg-catalog-controls select {font-size:13px}
+}

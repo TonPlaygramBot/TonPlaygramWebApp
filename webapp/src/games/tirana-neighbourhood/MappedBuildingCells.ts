@@ -13,7 +13,7 @@ import {CellWorkQueue} from './cellWorkQueue.mjs';
 import {sourceSurfaceClass,installFacadePhotomaterials} from './facadePhotomaterials';
 import {appendBuildingShell,shellGeometry,type ShellBatch} from './buildingShell';
 import {allRoof,resolveExterior,sourceBuildingColour,windowRows,taggedRoofColour} from './buildingAppearance';
-import {kavajaFrontage} from './kavajaFrontage.mjs';
+import {reviewedFrontage} from './reviewedFrontage.mjs';
 import {gorenjeBalconyParts} from './gorenjeBalconyParts.mjs';
 import {regionalWindowBayDimensions,regionalWindowHeight} from './wallWindows.mjs';
 import {cityFacadeCharacter} from './districtFacadeCharacter.mjs';
@@ -253,7 +253,7 @@ export class MappedBuildingCells {
    const finish=this.photoFacades ? facadeFinish(original,character,storeys[0]) || lowRiseFinish(original,storeys) : 0;
    const street=coping && storeys.length>1 && (finish&16) && streetLevelFit(original);
    for(const edge of edges){
-    const details=original.reviewedWall!=null?kavajaFrontage(original,edge,storeys):gorenjeBalconyParts(original,edge,storeys);
+    const details=original.reviewedWall!=null?reviewedFrontage(original,edge,storeys):gorenjeBalconyParts(original,edge,storeys);
     for(const part of details){
      const box=new T.BoxGeometry(part.w,part.h,part.d);
      const trim=box.toNonIndexed();box.dispose();

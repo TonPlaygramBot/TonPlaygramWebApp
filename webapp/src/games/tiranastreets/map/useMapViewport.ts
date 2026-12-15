@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent} from 'react';
+import {useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent} from 'react';
 import {constrainView, fitView, inBounds, panView, screenPoint, zoomView, type Point, type View} from './mapCore.mjs';
 
 import type {BusJourney} from './busConnections';
@@ -6,7 +6,7 @@ import {mapDirections, type RouteStep} from './navigationGuidance.mjs';
 
 type Trip = {player?:Point & {speed?:number;carId?:string|null;aircraftId?:string|null}; destination?:Point|null; route:Point[]};
 type Pixel = {x:number; y:number};
-type Browse = {view:View; mode:'local'|'city'|'route'};
+type Browse = {view:View; mode:'local'|'city'|'route'|'follow'};
 type BusFrame={view:View; mode:'bus'; journey:BusJourney; index:number; previous:Browse};
 type Frame = Browse | BusFrame | {view:View; mode:'step'; step:RouteStep; goal:Point; previous:Browse};
 const samePoint = (a:Point,b?:Point|null)=>a.x===b?.x && a.z===b?.z;
@@ -82,7 +82,7 @@ export function useMapViewport(bounds:readonly number[],trip:Trip){
     ? steps.findIndex(s=>samePoint(s.point,frame.step.point)&&s.direction===frame.step.direction&&s.instruction===frame.step.instruction)
     : -1;
   function change(next:View,kind:Browse['mode']='local'){
-    if(kind==='local')localWidth.current=Math.min(900,next.w);
+    if(kind==='local'||kind==='follow')localWidth.current=Math.min(900,next.w);
     live.current={mode:kind,view:next};
     setFrame(live.current);
   }
@@ -103,12 +103,32 @@ export function useMapViewport(bounds:readonly number[],trip:Trip){
     cancel();
     change(next,'route');
   }
-  function focus(point:Point,w:number){
+  function focus(point:Point,w:number,mode:'local'|'follow'='local'){
     if(!inBounds(point,bounds))return;
     cancel();
     const h=w*size.current.height/size.current.width;
-    change(constrainView({x:point.x-w/2,z:point.z-h/2,w,h},bounds));
+    change(constrainView({x:point.x-w/2,z:point.z-h/2,w,h},bounds),mode);
   }
+  function toggleFollow(){
+    if(live.current.mode==='follow')change(live.current.view);
+    else if(player)focus(player,Math.min(localWidth.current,360),'follow');
+  }
+  // Derive the frame from the same snapshot as the arrow. This avoids a
+  // paint with a stale centre and a second city render for every update.
+  const following=frame.mode==='follow'&&!!player&&inBounds(player,bounds);
+  const trackedView=useMemo(()=>{
+    if(!following||!player)return frame.view;
+    const {w,h}=frame.view;
+    return constrainView({x:player.x-w/2,z:player.z-h/2,w,h},bounds);
+  },[following,player?.x,player?.z,frame.view,bounds]);
+  // Freeze the coordinate system between pointer down and up. A moving
+  // snapshot must never take over a drag or move the road under a tap.
+  const view=following&&pointers.size?live.current.view:trackedView;
+  useLayoutEffect(()=>{
+    if(live.current.mode!=='follow')return;
+    if(!following)change(live.current.view);
+    else live.current={mode:'follow',view};
+  },[following,view]);
   // Inspecting a turn is temporary. Keep the active destination, task pin
   // and player's local zoom independent from the inspected route vertex.
   function showStep(i:number){
@@ -134,6 +154,8 @@ export function useMapViewport(bounds:readonly number[],trip:Trip){
   function exitPreview(){
     const current=live.current;
     if(!('previous' in current))return;
+    if(current.previous.mode==='follow'&&player&&inBounds(player,bounds))
+      return focus(player,current.previous.view.w,'follow');
     if(current.previous.mode==='route'&&route.length)return showRoute();
     if(current.previous.mode==='city')return fit(bounds);
     focus(centre(current.previous.view),current.previous.view.w);
@@ -142,13 +164,17 @@ export function useMapViewport(bounds:readonly number[],trip:Trip){
   // don't leave them looking at a stale turn in a different neighbourhood.
   useEffect(()=>{
     if(frame.mode==='step'&&index<0){
-      if(player)focus(player,localWidth.current);
+      if(frame.previous.mode==='follow')exitPreview();
+      else if(player)focus(player,localWidth.current);
       else fit(bounds);
     }
   },[frame.mode,index]);
-  function zoom(factor:number,anchor=centre(live.current.view)){
+  function zoom(factor:number,anchor?:Point){
     cancel();
-    change(zoomView(live.current.view,factor,anchor,bounds));
+    const current=live.current;
+    const next=zoomView(current.view,factor,anchor??centre(current.view),bounds);
+    if(!anchor&&current.mode==='follow'&&player)return focus(player,next.w,'follow');
+    change(next);
   }
   useEffect(()=>{
     if(live.current.mode!=='route'||pointers.size)return;
@@ -168,6 +194,8 @@ export function useMapViewport(bounds:readonly number[],trip:Trip){
       cancel(el);
       size.current={width,height};
       setWidth(width);
+      if(live.current.mode==='follow'&&latest.current.player)
+        return focus(latest.current.player,live.current.view.w,'follow');
       if(live.current.mode==='city')return fit(bounds);
       if(live.current.mode==='route')return showRoute();
       if(live.current.mode==='bus')return showBus(live.current.journey,live.current.index);
@@ -245,7 +273,10 @@ export function useMapViewport(bounds:readonly number[],trip:Trip){
     // Rebase the remaining finger. A pinch can continue panning but cannot
     // turn into a tap on a street label as either finger lifts.
     gesture.current=pointers.size?{view:live.current.view,start:[...pointers.values()],dragged:true}:null;
-    if(!g||g.dragged||e.type!=='pointerup')return;
+    if(!g||g.dragged||e.type!=='pointerup'){
+      if(!pointers.size&&live.current.mode==='follow'&&player)focus(player,live.current.view.w,'follow');
+      return;
+    }
     const r=e.currentTarget.getBoundingClientRect();
     if(!r.width||!r.height||e.clientX<r.left||e.clientY<r.top||
       e.clientX>r.left+r.width||e.clientY>r.top+r.height)return;
@@ -261,7 +292,7 @@ export function useMapViewport(bounds:readonly number[],trip:Trip){
         return;
       }
     }
-    if('previous' in live.current)change(live.current.view);
+    if('previous' in live.current||live.current.mode==='follow')change(live.current.view);
     return {point,label:g.label,scale:live.current.view.w/r.width};
   }
   function key(e:KeyboardEvent<SVGSVGElement>){
@@ -285,8 +316,8 @@ export function useMapViewport(bounds:readonly number[],trip:Trip){
   const busPreview=frame.mode==='bus'?{
     journey:frame.journey,index:frame.index,visible:visibleStops(frame,frame.view.w/width),showBus,exitPreview
   }:null;
-  return {preview,busPreview,showBus,view:frame.view,width,svg,zoom,fit,showRoute,returnToPlayer:frame.mode==='route'&&!!player,
-    centrePlayer:()=>{if(player)focus(player,localWidth.current);},
+  return {preview,busPreview,showBus,following,toggleFollow,view,width,svg,zoom,fit,showRoute,returnToPlayer:frame.mode==='route'&&!!player,
+    centrePlayer:()=>{if(player)focus(player,localWidth.current,following?'follow':'local');},
     selectPoint:(p:Point)=>focus(p,Math.min(live.current.view.w,360)),
     finish,events:{onPointerDown:down,onPointerMove:move,onPointerCancel:finish,onLostPointerCapture:finish,onKeyDown:key}};
 }

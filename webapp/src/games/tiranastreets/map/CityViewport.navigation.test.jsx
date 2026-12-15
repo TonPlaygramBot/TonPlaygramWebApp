@@ -16,6 +16,9 @@ const city=vi.hoisted(()=>({
     {a:[-1000,-300],b:[-1000,1100],w:8,name:'Rruga e Lartë'},
     {a:[-1000,1100],b:[400,1100],w:8,name:'Rruga e Tregut'},
     {a:[400,1100],b:[400,-240],w:8},
+    // These share a name with a public road but are ineligible in the atlas.
+    {a:[-1020,-300],b:[-1020,0],w:4,name:'Rruga e Tregut',access:'private'},
+    {a:[400,-60],b:[400,80],w:4,name:'Rruga e Tregut',tunnel:true},
   ]
 }));
 vi.mock('../shared/world.mjs',()=>({WORLD:city}));
@@ -158,6 +161,119 @@ describe.each([['original',Original],['Career',Career]])('%s map',(_,MapComponen
     search('Search Tirana places','rr e larte',true);
     expect(selected().value).toBe('Rruga e Lartë');
     expect(svg().querySelector('[aria-label="Selected cross street"]')).toBeNull();
+  });
+  const tracked=()=>button('Follow me')?.getAttribute('aria-pressed')==='true';
+  const location=()=>node.querySelector('[aria-label="Your location"]');
+  function expectCentre(p){
+    const [x,z,w,h]=frame();
+    expect(x+w/2).toBeCloseTo(p.x);
+    expect(z+h/2).toBeCloseTo(p.z);
+  }
+  it('tracks a moving player at the chosen zoom, including through rotation, while leaving the destination alone',()=>{
+    const onDestination=vi.fn();
+    const trip={destination,route,onDestination};
+    mount(trip);
+    expect(tracked()).toBe(false);
+    expect(location().textContent).toContain('Rruga e Lartë');
+    expect(location().textContent).toContain('20 m · Facing N');
+    const start=frame();
+    const driver={x:-980,z:380,heading:-Math.PI/2,carId:'kart'};
+    mount({...trip,player:driver});
+    expect(frame()).toEqual(start);
+    expect(location().textContent).toContain('Facing E');
+    press('Follow me');press('Zoom in');
+    expect(frame()[2]).toBeCloseTo(240);
+    expectCentre(driver);
+    const moved={...driver,x:0,z:1094,heading:Math.PI/2};
+    mount({...trip,player:moved});
+    expectCentre(moved);
+    expect(tracked()).toBe(true);
+    expect(svg().querySelector('[aria-label="Following player"]').getAttribute('transform')).toContain('translate(0 1094)');
+    expect(location().textContent).toContain('Rruga e Tregut');
+    expect(location().textContent).toContain('6 m · Facing W');
+    rect={...rect,width:620,height:250};act(()=>resize());
+    expect(frame()[2]).toBeCloseTo(240);
+    expectCentre(moved);
+    press('Zoom out');press('Centre on player');
+    expect(tracked()).toBe(true);
+    expectCentre(moved);
+    press('Follow me');
+    expect(tracked()).toBe(false);
+    mount({...trip,player:driver});
+    expectCentre(moved);
+    expect(selected().value).toBe(destination.name);
+    expect(onDestination).not.toHaveBeenCalled();
+  });
+  it('keeps a read-only racing map usable without a destination and releases tracking on a swipe or missing snapshot',()=>{
+    const racing={route:[...route,route[0]]};
+    mount(racing);press('Follow me');
+    const before=frame(),moved={x:400,z:20,heading:Math.PI};
+    touch('down',4,110,220);
+    mount({...racing,player:moved});
+    expect(frame()).toEqual(before);
+    touch('up',4,185,230);
+    expect(tracked()).toBe(false);
+    expect(location().textContent).toContain('No named street nearby');
+    expect(selected()).toBeNull();
+    const manual=frame();
+    mount({...racing,player:player});
+    expect(frame()).toEqual(manual);
+    press('Follow me');
+    touch('down',5,110,220);mount({...racing,player:moved});touch('cancel',5,110,220);
+    expectCentre(moved);
+    expect(tracked()).toBe(true);
+    mount({...racing,player:undefined});
+    expect(location()).toBeNull();
+    mount(racing);
+    expect(tracked()).toBe(false);
+    expectCentre(moved);
+  });
+  it('reads the actual player position off-screen and excludes private or tunnel segments with a public name',()=>{
+    mount();
+    search('Search Tirana places','rr e tregut & e larte',true);
+    expectCentre({x:-1000,z:1100});
+    expect(location().textContent).toContain('Rruga e Lartë');
+    expect(location().textContent).toContain('20 m');
+    mount({player:{x:400,z:0,heading:0}});
+    expectCentre({x:-1000,z:1100});
+    expect(location().textContent).toContain('No named street nearby');
+    press('Follow me');
+    expectCentre({x:400,z:0});
+    expect(location().textContent).toContain('No named street nearby');
+    expect(selected().value).toBe('Rruga e Tregut × Rruga e Lartë');
+  });
+  it('suspends tracking while inspecting turns and resumes on the latest position without losing the task',()=>{
+    const onDestination=vi.fn();
+    const trip={route,destination,onDestination,task:{name:'Delivery',point:destination,followStopId:'market-task'}};
+    mount({...trip,player:{...route[0],heading:0}});
+    clickText('Tasks');clickText('Show task');press('Follow me');press('Zoom in');
+    press('Preview route steps');
+    expect(location()).toBeNull();
+    const moved={x:-1000,z:380,heading:0};
+    mount({...trip,player:moved});
+    expectCentre(route[1]);
+    press('Exit route preview');
+    expect(tracked()).toBe(true);
+    expectCentre(moved);
+    expect(frame()[2]).toBe(240);
+    expect(onDestination).not.toHaveBeenCalled();
+    clickText('Set destination');
+    expect(onDestination.mock.calls[0][1]).toBe(MapComponent===Career?'market-task':undefined);
+    search('Search Tirana places','rr e tregut',true);
+    expect(tracked()).toBe(false);
+  });
+  it('resumes follow from a bus preview without replacing the active pin',()=>{
+    const from={x:55,z:520,heading:0};
+    const pin={x:226.51,z:-214.458,name:'9 Katëshet'};
+    mount({player:from,destination:pin});
+    press('Follow me');press('Bus options');press('Preview stops on L2 toward Barrikadat');
+    expect(location()).toBeNull();
+    const moved={...from,x:75,z:435};
+    mount({player:moved,destination:pin});
+    press('Exit bus preview');
+    expect(tracked()).toBe(true);
+    expectCentre(moved);
+    expect(selected().value).toBe(pin.name);
   });
   it('frames every mapped bend, the pin and the player through rotation, preserving local zoom',()=>{
     const onDestination=vi.fn();

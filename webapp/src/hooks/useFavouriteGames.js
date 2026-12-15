@@ -64,5 +64,5 @@ export default function useFavouriteGames() {
     }
     window.dispatchEvent(new Event(change));
   }
-  return { favourites: slugs.map(slug => gameBySlug.get(slug)), toggle, sessionOnly: temporary.has(key) };
+  return { scope: key, favourites: slugs.map(slug => gameBySlug.get(slug)), toggle, sessionOnly: temporary.has(key) };
 }

@@ -40,7 +40,7 @@ const surfaces={
  }),
  './kodraPriftit.mjs':require('../webapp/src/games/tirana-neighbourhood/kodraPriftit.mjs'),
  './districtFacadeCharacter.mjs':{},'./wallWindows.mjs':wallWindows,
- './siteFormwork':{},'./kavajaFrontage.mjs':require('../webapp/src/games/tirana-neighbourhood/kavajaFrontage.mjs'),
+ './siteFormwork':{},'./reviewedFrontage.mjs':require('../webapp/src/games/tirana-neighbourhood/reviewedFrontage.mjs'),
   './gorenjeBalconyParts.mjs':{},
  '../tirana-city-source/neighbourhoodProfiles.mjs':{OBSERVED_HEIGHTS:{}},
  '../tiranastreets/shared/rooftopSiteConfig.mjs':{DEDICATED_ACCESS_BUILDING_IDS:new Set(),ROOFTOP_HEIGHT_ESTIMATES:{}}

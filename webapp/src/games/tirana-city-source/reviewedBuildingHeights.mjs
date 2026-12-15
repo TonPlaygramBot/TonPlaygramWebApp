@@ -45,7 +45,27 @@ export const REVIEWED_BUILDING_HEIGHTS=Object.freeze({
  '1196135182':{previous:3.2,anchor:[-1139.31,103.77],vertices:4,levels:4,
   method:'photo',label:'Ochre apartments at the Poliklinika Nr. 9 bus stop',evidence:'Street shops and three rows of windows to a straight roof edge, seen at the west end',
   photo:'https://panoramax.xyz/#pic=636a10e4-b74e-4613-a66b-4edcd5f38393',use:'apartments',wall:0xdfb474,
-  cm:[-113931,10377,-118787,12387,-118311,13535,-113455,11527]}
+  cm:[-113931,10377,-118787,12387,-118311,13535,-113455,11527]},
+ '471736071':{previous:3.2,anchor:[513.06,-1093.32],vertices:4,levels:3,
+  method:'photo',label:'Optik-A, London 2 and Kasara on Rruga e Dibrës',evidence:'Two upper window and balcony rows above the shops',
+  photo:'https://panoramax.xyz/#pic=37ad365a-4108-4f53-bc5e-ec5356b553ef',use:'yes',wall:0xe6b473,
+  cm:[51306,-109332,53361,-112893,54392,-112311,52318,-108634]},
+ '1243582165':{previous:3.2,anchor:[493.62,-1057.13],vertices:4,levels:3,
+  method:'photo',label:'Brick corner by the ROYAL sign on Rruga e Dibrës',evidence:'Two window rows rise above the black shop sign to dark projecting eaves',
+  photo:'https://panoramax.xyz/#pic=7dcea620-265e-49d2-9a79-84b0b4416346',use:'apartments',wall:0xdab699,
+  cm:[49362,-105713,50893,-108399,52154,-107756,50812,-104999]},
+ '725969177':{previous:3.2,anchor:[1167.85,-752.22],vertices:6,levels:5,
+  method:'photo',label:'Farmaci Livida on Rruga Bardhyl',evidence:'Four rows of open balconies over the shops beneath a dark roof edge',
+  photo:'https://panoramax.xyz/#pic=66818faf-8312-4abe-a28f-fc5c420fd516',use:'residential',wall:0xccc3ad,
+  cm:[116785,-75222,117456,-75544,117753,-75699,117951,-75837,119942,-71837,118861,-71282]},
+ '725983913':{previous:3.2,anchor:[1247.58,-676.84],vertices:9,levels:5,
+  method:'photo',label:'Brick apartments at the One corner on Rruga Arkitekt Kasemi',evidence:'Four upper rows above shops',
+  photo:'https://panoramax.xyz/#pic=95e93791-0ff2-44fe-b127-dc09425c9a60',use:'residential',wall:0xc7a47a,
+  cm:[124758,-67684,124403,-68426,125514,-68973,125987,-69241,126235,-68799,125777,-68542,125504,-68403,127723,-63710,126849,-63293]},
+ '726180756':{previous:3.2,anchor:[1253.27,-7.02],vertices:4,levels:5,
+  method:'photo',label:'Farmaci Bora on Rruga Ali Demi',evidence:'Ground-floor shops and four upper rows visible at the west end under shallow eaves',
+  photo:'https://panoramax.xyz/#pic=1500873c-2673-4735-8296-4dc5d4a1c927',use:'apartments',wall:0xb4a698,
+  cm:[125327,-702,130032,-1390,130182,-365,125478,324]}
 });
 
 export function reviewedBuildingHeight(b){

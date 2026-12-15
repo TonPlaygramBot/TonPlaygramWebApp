@@ -282,8 +282,9 @@ export function aiInput(r, track, time, difficulty = 'street', racers = [], opti
     ) - r.yaw
   );
   // Aim directly at the committed lane, then unwind the rack early.
-  // A small sideways velocity at takeoff can carry a kart past the kerb.
-  const aligning=Number.isFinite(ramp)&&!tactics.slowPass&&tactics.aiPassUntil>time;
+  // Sideways momentum near another kart or a ramp can spoil the pass.
+  const aligning=(tactics.holdPassingLine&&Math.cos(n.yaw-p.yaw)>.995)||
+    (Number.isFinite(ramp)&&!tactics.slowPass&&tactics.aiPassUntil>time);
   if(aligning){
     turn=2*wrapAngle(n.yaw-r.yaw)-Math.atan2(lane-n.lane,2+r.speed*.1)-r.yawRate*.25;
   }

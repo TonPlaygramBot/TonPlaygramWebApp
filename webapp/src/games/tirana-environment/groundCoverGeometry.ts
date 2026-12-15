@@ -1,24 +1,19 @@
 import {refineSurface} from '../tirana-east/refineSurface';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import {WORLD} from '../tiranastreets/shared/world.mjs';
 import {drapeGeometry} from '../tirana-east/drapeGeometry';
-import {roadSurfaceIndex} from './roadSurfaceCore.mjs';
+import {cityRoadMasks} from './cityRoadMasks';
 import {cutChannels,surfaceGeometry} from './riverGeometry';
 
 type Cover = 'grass' | 'plaza';
-let grassMask:ReturnType<typeof roadSurfaceIndex>|undefined;
-let plazaMask:ReturnType<typeof roadSurfaceIndex>|undefined;
 
 export function groundPavingMask(){
-  return grassMask??=roadSurfaceIndex(WORLD.roads,64,{groundOnly:true,includePaving:true});
+  return cityRoadMasks().grass;
 }
 
 /** Grass yields to pavement; plazas yield to asphalt. Elevated bridge
  * geometry and underground tunnels do not cut holes in the ground cover. */
 export function groundCoverGeometry(outline:number[][],kind:Cover){
-  const cut=kind==='grass'
-    ? groundPavingMask()
-    : (plazaMask??=roadSurfaceIndex(WORLD.roads,64,{groundOnly:true}));
+  const cut=cityRoadMasks()[kind];
   const pieces=cutChannels(outline).flatMap(rings=>cut(rings));
   const geometries=pieces
     .filter(rings=>rings[0]?.length>=3)

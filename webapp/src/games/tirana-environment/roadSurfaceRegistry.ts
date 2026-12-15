@@ -1,12 +1,12 @@
 import {WORLD} from '../tiranastreets/shared/world.mjs';
-import {roadSurfaceIndex, generatedPavingRing, clipRingToBounds, type BendCaps, type Polygon, type Road} from './roadSurfaceCore.mjs';
+import {generatedPavingRing, clipRingToBounds, type BendCaps, type Polygon, type Road} from './roadSurfaceCore.mjs';
+import {cityRoadMasks} from './cityRoadMasks';
 import {PavingMasks, PavingPartition} from './pavingPartition';
 import {cutChannels} from './riverGeometry';
 import {pavementFrame} from './pavementFinish.mjs';
 import {streetSurfaceStyle, streetProjection, reviewedSurface} from '../tirana-neighbourhood/streetCorridorMaterial.mjs';
 import {attachedSide} from '../tirana-neighbourhood/sidewalkLevels';
-let index:ReturnType<typeof roadSurfaceIndex>|undefined;
-export function prepareRoadSurfaceIndex(){return index??=roadSurfaceIndex(WORLD.roads);}
+export function prepareRoadSurfaceIndex(){return cityRoadMasks().carriageway;}
 export function cutRoads(polygon:Polygon){return prepareRoadSurfaceIndex()(polygon);}
 
 type Cell={roads:Road[],bounds:number[]};

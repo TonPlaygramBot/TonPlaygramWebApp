@@ -3,6 +3,8 @@ const gamesCatalog = [
     name: 'Table Tennis Royal',
     route: '/games/tabletennisroyal/lobby',
     slug: 'tabletennisroyal',
+    category: 'Sports',
+    keywords: 'ping pong pingpong tenis tavoline',
     image: '/assets/icons/table-tennis-royal.svg',
     modes: ['Career drills', 'Return Lab'],
     description:
@@ -12,6 +14,8 @@ const gamesCatalog = [
     name: 'Tennis Royal',
     route: '/games/tennisroyal/lobby',
     slug: 'tennisroyal',
+    category: 'Sports',
+    keywords: 'tenis fushe career',
     image: '/assets/icons/tennis-royal.svg',
     description: '3D tennis, arcade training drills and same-stake online matches.'
   },
@@ -19,6 +23,8 @@ const gamesCatalog = [
     name: 'Tirana Racing Streets',
     route: '/games/kartroyale/lobby',
     slug: 'kartroyale',
+    category: 'City',
+    keywords: 'karting go kart gara makina me gara',
     image: '/assets/kart-royale/cover.webp',
     badge: 'Beta',
     modes: ['VS AI', 'TPG Multiplayer', 'Local Career'],
@@ -29,6 +35,8 @@ const gamesCatalog = [
     name: 'Tirana 27',
     route: '/games/tiranastreets/lobby',
     slug: 'tiranastreets',
+    category: 'City',
+    keywords: 'tiranës rrugët qytet free protest',
     image: '/assets/tirana-city-game/tirana-27-cover.svg',
     badge: 'Beta',
     multiplayer: false,
@@ -41,6 +49,8 @@ const gamesCatalog = [
     name: "Texas Hold'em",
     route: '/games/texasholdem/lobby',
     slug: 'texasholdem',
+    category: 'Cards',
+    keywords: 'letra texas hold em',
     image: '/assets/icons/Texas%20holdem%20poker%20game%20logo.png',
     description: 'High-stakes poker tables with quick matchmaking.'
   },
@@ -48,6 +58,8 @@ const gamesCatalog = [
     name: 'Domino Royal 3D',
     route: '/games/domino-royal/lobby',
     slug: 'domino-royal',
+    category: 'Board',
+    keywords: 'dominoes gurë',
     image: '/assets/icons/Domino%20battle%20Royal%20logo.png',
     description: 'Classic domino strategy with modern 3D flair.'
   },
@@ -55,6 +67,8 @@ const gamesCatalog = [
     name: 'Pool Royale',
     route: '/games/poolroyale/lobby',
     slug: 'poolroyale',
+    category: 'Sports',
+    keywords: 'bilardo billiards 8 ball 8ball',
     image: '/assets/icons/pool-royale.svg',
     description: 'Rack up and run the table in stylish arenas.'
   },
@@ -62,6 +76,8 @@ const gamesCatalog = [
     name: 'Snooker Royal',
     route: '/games/snookerroyale/lobby',
     slug: 'snookerroyale',
+    category: 'Sports',
+    keywords: 'bilardo billiards snuker',
     image: '/assets/icons/file_00000000123071f4a91766ac58320bce.png',
     description: 'Precision snooker battles with competitive stakes.'
   },
@@ -69,6 +85,8 @@ const gamesCatalog = [
     name: 'Air Hockey',
     route: '/games/airhockey/lobby',
     slug: 'airhockey',
+    category: 'Sports',
+    keywords: 'hokej',
     image: '/assets/icons/Air%20hockey%20game%20logo.png',
     description: 'Lightning puck duels with neon energy.'
   },
@@ -76,6 +94,8 @@ const gamesCatalog = [
     name: 'Snake & Ladder',
     route: '/games/snake/lobby',
     slug: 'snake',
+    category: 'Board',
+    keywords: 'snakes and ladders gjarpër shkallë gjarpërinjtë dhe shkallët',
     image: '/assets/icons/Snake%20and%20ladder%20game%20logo.png',
     description: 'Race to the top with quick dice rolls.'
   },
@@ -83,6 +103,8 @@ const gamesCatalog = [
     name: 'Murlan Royale',
     route: '/games/murlanroyale/lobby',
     slug: 'murlanroyale',
+    category: 'Cards',
+    keywords: 'murlani letra',
     image: '/assets/icons/Murlan%20Royal%20logo.png',
     description: 'Card-based tactics with a competitive twist.'
   },
@@ -90,6 +112,8 @@ const gamesCatalog = [
     name: 'Chess Battle Royal',
     route: '/games/chessbattleroyal/lobby',
     slug: 'chessbattleroyal',
+    category: 'Board',
+    keywords: 'shahu',
     image: '/assets/icons/Chess%20battle%20Royal%20logo.png',
     description: 'Strategic chess showdowns with royal flair.'
   },
@@ -98,6 +122,8 @@ const gamesCatalog = [
     name: 'Checkers Battle Royal',
     route: '/games/checkersbattleroyal/lobby',
     slug: 'checkersbattleroyal',
+    category: 'Board',
+    keywords: 'dama damë draughts',
     image: '/assets/icons/Checkersbattleroyallogo.png',
     description: 'Classic checkers duels with royal 3D presentation.'
   },
@@ -106,6 +132,8 @@ const gamesCatalog = [
     name: '4 in a Row',
     route: '/games/fourinrowroyale/lobby',
     slug: 'fourinrowroyale',
+    category: 'Board',
+    keywords: 'four in a row connect 4 katër në rresht',
     image: '/assets/icons/four-in-row-royale.svg',
     description:
       'Vertical 4 in a Row strategy on the shared Battle Royal 3D arena.'
@@ -115,6 +143,8 @@ const gamesCatalog = [
     name: 'Ludo Battle Royal',
     route: '/games/ludobattleroyal/lobby',
     slug: 'ludobattleroyal',
+    category: 'Board',
+    keywords: 'ludo zare mos u nxeh',
     image: '/assets/icons/Ludo%20battle%20Royal%20game%20logo.png',
     description: 'Classic ludo chaos in a battle royale lobby.'
   }

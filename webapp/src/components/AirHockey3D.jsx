@@ -20,7 +20,7 @@ import {
 import { AIR_HOCKEY_CUSTOMIZATION } from '../config/airHockeyInventoryConfig.js';
 import { AIR_HOCKEY_DIMENSIONS, SOURCE_FIELD, loadAirHockeyModel, fitAirHockeyPiece, disposeAirHockeyModel } from './airHockey/model';
 import { AirHockeyControls, AirHockeySettingsSheet } from './airHockey/AirHockeyControls';
-import { resolveAirHockeyRails } from './airHockey/collisions';
+import { createMalletMotion, resolveAirHockeyRails } from './airHockey/collisions';
 import { createMatchRelay } from './airHockey/matchRelay.mjs';
 import { createAirHockeyTableSounds } from './airHockey/tableSounds.mjs';
 import {
@@ -1263,7 +1263,8 @@ export default function AirHockey3D({
       if (!modelLoaded || !isLowerHalfTouch(event.clientY)) return;
       if (event.cancelable) event.preventDefault();
       const { x, z } = touchToXZ(event.clientX, event.clientY);
-      you.position.set(x, 0, z);
+      playerMotion.target.x = x;
+      playerMotion.target.z = z;
       relay?.guestMove(performance.now(), x, z);
     };
 
@@ -1272,53 +1273,36 @@ export default function AirHockey3D({
 
     const SPEED_BOOST = 1.25;
     const PUCK_SPEED_TUNING = 0.82;
-    const HIT_FORCE = 0.5 * SPEED_SCALE * SPEED_BOOST * PUCK_SPEED_TUNING;
     const MAX_SPEED = 0.095 * SPEED_SCALE * SPEED_BOOST * PUCK_SPEED_TUNING;
     const SERVE_SPEED = 0.055 * SPEED_SCALE * SPEED_BOOST * PUCK_SPEED_TUNING;
     const GOAL_RESET_DELAY = 1500;
+    const DEAD_PUCK_SECONDS = 2.5;
+    let stalledFor = 0;
+    const playerMotion = createMalletMotion(you.position, PLAYFIELD, MALLET_RADIUS, PUCK_RADIUS, MAX_SPEED);
+    const opponentMotion = createMalletMotion(aiMallet.position, PLAYFIELD, MALLET_RADIUS, PUCK_RADIUS, MAX_SPEED);
 
     const servePuck = (towardTop = false) => {
       S.vel.set(0, 0, towardTop ? -SERVE_SPEED : SERVE_SPEED);
       playWhistle();
     };
 
-    const handleCollision = (mallet, isPlayer = false) => {
-      const dx = puck.position.x - mallet.position.x;
-      const dz = puck.position.z - mallet.position.z;
-      const d2 = dx * dx + dz * dz;
-      const collideRadius = MALLET_RADIUS + PUCK_RADIUS * 0.8;
-      if (d2 < collideRadius * collideRadius) {
-        lastTouchRef.current = isPlayer ? 'player' : 'ai';
-        const distance = Math.max(Math.sqrt(d2), 1e-6);
-        const overlap = collideRadius - distance;
-        const normal = new THREE.Vector3(dx / distance, 0, dz / distance);
-
-        puck.position.x += normal.x * overlap;
-        puck.position.z += normal.z * overlap;
-
-        const directionalForce = HIT_FORCE * (isPlayer ? 1.2 : 1);
-        S.vel.addScaledVector(normal, directionalForce);
-
-        if (isPlayer) {
-          const guardOffset = MALLET_RADIUS + PUCK_RADIUS * 0.2;
-          puck.position.z = Math.min(puck.position.z, mallet.position.z - guardOffset);
-          if (S.vel.z > 0) {
-            S.vel.z = -Math.abs(S.vel.z);
-          }
-        }
-
-        const alongNormal = S.vel.dot(normal);
-        if (alongNormal < SERVE_SPEED * 0.4) {
-          S.vel.addScaledVector(normal, SERVE_SPEED * 0.4 - alongNormal);
-        }
-
-        playHit();
-      }
+    const handleCollision = (motion, side) => {
+      if (!motion.strike(puck.position, S.vel)) return;
+      lastTouchRef.current = side;
+      playHit();
     };
 
+    let aiStrikeSide = 0;
     const aiUpdate = (dt) => {
       const guardLine = -MALLET_RADIUS;
       const defensiveZ = -PLAYFIELD.h * 0.36;
+      // A centred mallet would return every straight serve to the idle
+      // player's centre forever. Pick the open side once per approach.
+      if (puck.position.z >= guardLine) aiStrikeSide = 0;
+      else if (!aiStrikeSide) {
+        const { left, right } = scoreRef.current;
+        aiStrikeSide = Math.sign(you.position.x) || ((left + right) % 2 ? -1 : 1);
+      }
       const targetZ =
         puck.position.z < guardLine
           ? clamp(
@@ -1328,20 +1312,22 @@ export default function AirHockey3D({
             )
           : defensiveZ;
       const targetX = clamp(
-        puck.position.x,
+        puck.position.x + aiStrikeSide * MALLET_RADIUS * 0.16,
         -PLAYFIELD.w / 2 + MALLET_RADIUS,
         PLAYFIELD.w / 2 - MALLET_RADIUS
       );
       const chaseSpeed = 3.4;
-      aiMallet.position.x += (targetX - aiMallet.position.x) * chaseSpeed * dt;
-      aiMallet.position.z += (targetZ - aiMallet.position.z) * chaseSpeed * dt;
+      opponentMotion.target.x = aiMallet.position.x + (targetX - aiMallet.position.x) * chaseSpeed * dt;
+      opponentMotion.target.z = aiMallet.position.z + (targetZ - aiMallet.position.z) * chaseSpeed * dt;
     };
 
     const reset = (towardTop = false, shouldServe = true, spawnZ = 0) => {
       puck.position.set(0, PUCK_HEIGHT / 2, spawnZ);
       S.vel.set(0, 0, 0);
-      you.position.set(0, 0, PLAYFIELD.h * 0.42);
-      aiMallet.position.set(0, 0, -PLAYFIELD.h * 0.36);
+      playerMotion.reset(0, PLAYFIELD.h * 0.42);
+      opponentMotion.reset(0, -PLAYFIELD.h * 0.36);
+      aiStrikeSide = 0;
+      stalledFor = 0;
       lastTouchRef.current = null;
       if (shouldServe) {
         servePuck(towardTop);
@@ -1379,6 +1365,11 @@ export default function AirHockey3D({
       }
 
       if (online && seatIndex === 1) {
+        // Predict the local mallet with the same motion limit as the host.
+        while (physicsAccumulatorRef.current >= AIR_HOCKEY_FIXED_STEP_SECONDS) {
+          playerMotion.move(AIR_HOCKEY_FIXED_STEP_SECONDS * 60);
+          physicsAccumulatorRef.current -= AIR_HOCKEY_FIXED_STEP_SECONDS;
+        }
         const snapshot = onlineSyncRef.current.snapshot;
         if (snapshot) {
           puck.position.x += (-Number(snapshot.puck?.x || 0) - puck.position.x) * 0.65;
@@ -1410,13 +1401,10 @@ export default function AirHockey3D({
 
       if (online && seatIndex === 0 && onlineSyncRef.current.remoteInput) {
         const remote = onlineSyncRef.current.remoteInput;
-        aiMallet.position.x += (clamp(remote.x, -PLAYFIELD.w / 2 + MALLET_RADIUS, PLAYFIELD.w / 2 - MALLET_RADIUS) - aiMallet.position.x) * 0.8;
-        aiMallet.position.z += (clamp(remote.z, -PLAYFIELD.h / 2 + MALLET_RADIUS, -MALLET_RADIUS) - aiMallet.position.z) * 0.8;
+        opponentMotion.target.x = clamp(remote.x, -PLAYFIELD.w / 2 + MALLET_RADIUS, PLAYFIELD.w / 2 - MALLET_RADIUS);
+        opponentMotion.target.z = clamp(remote.z, -PLAYFIELD.h / 2 + MALLET_RADIUS, -MALLET_RADIUS);
       }
 
-      // Keep the puck at centre during the goal celebration. A mallet can
-      // otherwise knock it into play before the serve, even on the scoring tick.
-      if (restartTimeoutRef.current != null) physicsAccumulatorRef.current = 0;
       let physicsSteps = 0;
       while (
         physicsAccumulatorRef.current >= AIR_HOCKEY_FIXED_STEP_SECONDS &&
@@ -1425,6 +1413,15 @@ export default function AirHockey3D({
       ) {
         const dt = AIR_HOCKEY_FIXED_STEP_SECONDS;
         const nominalFrameScale = dt * 60;
+        physicsAccumulatorRef.current -= dt;
+        physicsSteps += 1;
+        playerMotion.move(nominalFrameScale);
+        // Let both players reposition during the celebration but keep
+        // the puck at centre until the next serve.
+        if (restartTimeoutRef.current != null) {
+          if (online) opponentMotion.move(nominalFrameScale);
+          continue;
+        }
         puck.position.x += S.vel.x * nominalFrameScale;
         puck.position.z += S.vel.z * nominalFrameScale;
         S.vel.multiplyScalar(Math.pow(S.friction, nominalFrameScale));
@@ -1449,10 +1446,16 @@ export default function AirHockey3D({
           playHit();
         }
         if (!online) aiUpdate(dt);
-        handleCollision(you, true);
-        handleCollision(aiMallet);
-        physicsAccumulatorRef.current -= AIR_HOCKEY_FIXED_STEP_SECONDS;
-        physicsSteps += 1;
+        opponentMotion.move(nominalFrameScale);
+        handleCollision(playerMotion, 'player');
+        handleCollision(opponentMotion, 'ai');
+
+        // A puck wedged between a mallet and both corner rails has no exit.
+        // Restart without a goal if it cannot travel one radius in 2.5 s.
+        stalledFor = S.vel.length() * 60 * DEAD_PUCK_SECONDS < PUCK_RADIUS
+          ? stalledFor + dt
+          : 0;
+        if (stalledFor >= DEAD_PUCK_SECONDS) reset(puck.position.z > 0);
       }
       relay?.publishHost(timestamp, gameOverRef.current, readState);
       renderer.render(scene, camera);

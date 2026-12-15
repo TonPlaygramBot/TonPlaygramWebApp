@@ -24,6 +24,7 @@ function Browser() {
   navigate = useNavigate();
   return <Routes>
     <Route path="/games" element={<Games />} />
+    <Route path="/games/:slug/lobby" element={<p>Lobby</p>} />
     <Route path="/" element={<HomeGamesCard downloadStatus="installed" />} />
   </Routes>;
 }
@@ -118,4 +119,85 @@ it('preserves a shortcut between pages if device storage is full', async () => {
   await visit('/games');
   click(star('Tirana 27'));
   expect(host.textContent).not.toContain('session only');
+});
+
+function search(text) {
+  const input = host.querySelector('input[type="search"]');
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, text);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+function chooseType(type) {
+  const select = host.querySelector('select[aria-label="Game type"]');
+  act(() => {
+    select.value = type;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+}
+
+it('exposes every game in exactly one type and combines type, search and favourites', () => {
+  const seen = [];
+  for (const type of ['Board', 'Cards', 'City', 'Sports']) {
+    chooseType(type);
+    expect(links().length).toBeGreaterThan(0);
+    seen.push(...links());
+  }
+  expect(seen.sort()).toEqual(catalog.map(game => game.route).sort());
+  search('bilardo');
+  expect(links()).toEqual(['/games/poolroyale/lobby', '/games/snookerroyale/lobby']);
+  click(star('Snooker Royal'));
+  filter();
+  expect(links()).toEqual(['/games/snookerroyale/lobby']);
+  chooseType('Board');
+  expect(links()).toHaveLength(0);
+  click([...host.querySelectorAll('button')].find(b => b.textContent === 'Show all games'));
+  expect(links()).toHaveLength(catalog.length);
+  expect(star('Snooker Royal').getAttribute('aria-pressed')).toBe('true');
+});
+
+it('finds the catalogue by type, common spelling and Albanian searches', () => {
+  for (const [query, slug] of [
+    ['ping pong','tabletennisroyal'],['tenis fushe','tennisroyal'],['gara','kartroyale'],
+    ['rruget e tiranes','tiranastreets'],['hold em','texasholdem'],['dominoes','domino-royal'],
+    ['8 ball','poolroyale'],['snuker','snookerroyale'],['hokej','airhockey'],
+    ['snakes and ladders','snake'],['murlani','murlanroyale'],['shah','chessbattleroyal'],
+    ['damë','checkersbattleroyal'],['kater ne rresht','fourinrowroyale'],['mos u nxeh','ludobattleroyal']
+  ]) {
+    search(query);
+    expect(links(), query).toEqual(['/games/' + slug + '/lobby']);
+  }
+});
+
+it('restores the chosen game and filters on Back and starts fresh on a new visit', async () => {
+  chooseType('City');
+  search('tirana');
+  click(star('Tirana 27'));
+  filter();
+  const scroll = vi.fn();
+  const original = HTMLElement.prototype.scrollIntoView;
+  HTMLElement.prototype.scrollIntoView = scroll;
+  try {
+    click(host.querySelector('a[data-game="tiranastreets"]'));
+    await visit(-1);
+    expect(links()).toEqual(['/games/tiranastreets/lobby']);
+    expect(host.querySelector('select').value).toBe('City');
+    expect(host.querySelector('input').value).toBe('tirana');
+    expect(scroll).toHaveBeenCalledWith({ block: 'nearest' });
+    await visit('/');
+    await visit('/games');
+    expect(links()).toHaveLength(catalog.length);
+  } finally {
+    if (original) HTMLElement.prototype.scrollIntoView = original;
+    else delete HTMLElement.prototype.scrollIntoView;
+  }
+});
+
+it('never restores a previous profile’s search when returning to the same entry', async () => {
+  search('murlani');
+  click(host.querySelector('a[data-game="murlanroyale"]'));
+  player.id = 'bravo';
+  await visit(-1);
+  expect(host.querySelector('input').value).toBe('');
+  expect(links()).toHaveLength(catalog.length);
 });

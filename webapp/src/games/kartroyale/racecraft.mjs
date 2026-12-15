@@ -153,7 +153,7 @@ function slowPass(r,near,track,racers,traffic,time,room){
  }
 }
 
-const PASS_SECONDS=1.35;
+const PASS_SECONDS=1.35, PASS_MARGIN=.15, TRAFFIC_LOOKAHEAD=.45;
 
 // On a shallow bend a driver holding the wheel straight can drift across
 // one passing lane even though the two karts are currently parallel.
@@ -184,7 +184,7 @@ export function planRacecraft(r,near,racers,time,defensiveSide=0,allowNewPass=tr
   const lane=near.lane-dx*c+dz*s;
   // Predict a short cut-in using the actual velocity direction, not just heading.
   const heading=(o.velocityYaw??o.yaw)-near.yaw;
-  const predictedLane=o.speed>5&&Math.cos(heading)>.8?lane-Math.sin(heading)*o.speed*.45:lane;
+  const predictedLane=o.speed>5&&Math.cos(heading)>.8?lane-Math.sin(heading)*o.speed*TRAFFIC_LOOKAHEAD:lane;
   // On a 6.2 m straight a wide kart has 1.87 m of passing room. The
   // usual lane-change buffer can consume all of that even when both karts
   // run parallel. Measure their actual tyres, keeping a 15 cm margin.
@@ -192,7 +192,7 @@ export function planRacecraft(r,near,racers,time,defensiveSide=0,allowNewPass=tr
   const ahead=dx*s+dz*c;
   const parallel=circuit&&time>=1&&ahead>0&&ahead<32&&o.speed>=3&&!o.airborne&&!r.airborne&&
     Math.cos(heading)>.995&&Math.abs(predictedLane-lane)<.35;
-  const width=parallel?footprintRadius(o,c,-s)+footprintRadius(r,c,-s)+.15:
+  const width=parallel?footprintRadius(o,c,-s)+footprintRadius(r,c,-s)+PASS_MARGIN:
     ((r.bodyWidth||KART_WIDTH)+(o.bodyWidth||KART_WIDTH))*.5+.35;
   return {other:o,ahead,lane,predictedLane,
    gap:((r.bodyLength||KART_LENGTH)+(o.bodyLength||KART_LENGTH))*.5,
@@ -210,9 +210,10 @@ export function planRacecraft(r,near,racers,time,defensiveSide=0,allowNewPass=tr
  const leader=traffic.filter(o=>o.ahead>0&&Math.abs(o.lane-current)<o.width).sort((a,b)=>a.ahead-b.ahead)[0];
  // Evaluate the swept lane-change corridor, not only the destination lane.
  // A fast rival can cover several metres while our steering rack blends over.
- const laneCost=candidate=>{
+ const laneCost=(candidate,beside)=>{
   let cost=Math.abs(candidate-current)*.25;
   for(const o of traffic){
+   if(o===beside)continue;
    const low=Math.min(current,candidate)-o.width,high=Math.max(current,candidate)+o.width;
    const crossing=o.lane>=low&&o.lane<=high;
    const predictedCrossing=Math.min(o.lane,o.predictedLane)<=high &&
@@ -276,6 +277,27 @@ export function planRacecraft(r,near,racers,time,defensiveSide=0,allowNewPass=tr
     Math.abs(o.lane-current)>=o.width&&Math.abs(o.lane-lane)<o.width);
   if(mergingBehind||laneCost(lane)>=80)lane=current;
  }
+ // At a narrowing, the intended lane can be inside the passing margin
+ // even when the tyres have cleared the leader. Do not steer back across
+ // that kart just because the initial pass commitment has expired.
+ let alongside;
+ if(circuit&&r.aiPassUntil>Math.max(0,time-PASS_SECONDS)&&Math.cos(near.yaw-r.yaw)>.98){
+  for(const car of traffic){
+   if(!car.parallel||car.ahead>car.gap+5||car.other.speed>r.speed+2)continue;
+   const side=Math.sign(current-car.lane),tyres=car.width-PASS_MARGIN;
+   const gap=(near.lane-car.lane)*side;
+   if(gap<tyres||gap>car.width+.3||Math.abs(current-car.lane)<tyres)continue;
+   // Keep at least 30 cm of the usual 45 cm shoulder allowance and
+   // stay inside the edge assist threshold. Yield to other traffic.
+   const limit=Math.min(2.2,room+PASS_MARGIN,near.width*.32-.05);
+   const target=clamp(car.lane+side*(car.width+PASS_MARGIN),-limit,limit);
+   if(Math.abs(target-current)>.3)continue;
+   if(laneCost(target,car)>=18)continue;
+   lane=target;
+   alongside=car;
+   break;
+  }
+ }
  let speedLimit=Infinity,blocked=false,boostSafe=!towing;
  for(const o of traffic){
   // The smoothed steering target can be a metre ahead of the chassis
@@ -303,9 +325,19 @@ export function planRacecraft(r,near,racers,time,defensiveSide=0,allowNewPass=tr
   }
   if(free<closing*.5+closing*closing/48+1.5){
    speedLimit=Math.min(speedLimit,Math.max(0,o.other.speed)+Math.max(0,free-1)*.65);
-   if(free<1.1)blocked=true;
+   // When the tyres are clear and staying clear, match the other
+   // kart's pace instead of braking to a standstill alongside it.
+   if(free<1.1){
+    if(o===alongside){
+     const side=Math.sign(near.lane-o.lane);
+     const next=near.lane-Math.sin((r.velocityYaw??r.yaw)-near.yaw)*r.speed*TRAFFIC_LOOKAHEAD;
+     if(Math.abs(near.lane-o.lane)>o.width-PASS_MARGIN/2&&
+        (next-o.predictedLane)*side>o.width-PASS_MARGIN)continue;
+    }
+    blocked=true;
+   }
   }
  }
  if(jumping)lane=current;
- return {lane,aiPassLane:lane,aiPassUntil:commit,speedLimit,blocked,boostSafe};
+ return {lane,aiPassLane:lane,aiPassUntil:commit,speedLimit,blocked,boostSafe,holdPassingLine:!!alongside};
 }

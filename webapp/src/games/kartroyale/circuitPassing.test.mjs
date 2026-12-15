@@ -249,3 +249,49 @@ test('a gentle bend does not send passing rivals weaving behind a steady driver'
   }
  }
 });
+
+test('rivals hold tyre clearance through a narrowing after the pass timer expires',async()=>{
+ const {makeTrack}=await import('./simulation.mjs');
+ // Both stretches narrow to 5.89 m as the karts draw level. Check
+ // actual chassis clearance, including light rubs below the impact cue.
+ for(const [id,at] of [['tirana-myslym-shyri',916],['tirana-don-bosko',390]]){
+  const track=makeTrack(id),start=sampleCircuitDistance(track,at),ahead=sampleCircuitDistance(track,at+17);
+  for(let slot=1;slot<=5;slot++){
+   const msg=id+' slot '+slot;
+   const me=createRacer(track,'ai-'+slot,'AI',slot,true,start);
+   const player=createRacer(track,'you','Driver',0,false,ahead);
+   me.speed=30;player.speed=16;
+   let gap=-17;
+   for(let tick=1;tick<=165&&gap<=3;tick++){
+    player.input={throttle:player.speed<16};
+    advance([me,player],tick,track);
+    const dx=me.x-player.x,dz=me.z-player.z,d=Math.hypot(dx,dz);
+    gap=dx*Math.sin(start.yaw)+dz*Math.cos(start.yaw);
+    const reach=footprintRadius(me,dx/d,dz/d)+footprintRadius(player,dx/d,dz/d);
+    assert.ok(d>reach+.05,msg+' touched the driver');
+    const n=nearestPoint(track,me.x,me.z,me.index);
+    assert.ok(n.distance+footprintRadius(me,Math.cos(n.yaw),-Math.sin(n.yaw))<n.width/2-.1,msg+' brushed the kerb');
+    assert.ok(me.speed>12,msg+' stopped alongside the driver');
+   }
+   assert.ok(gap>3&&me.recoveryAt<0,msg);
+   assert.equal(me.impactId+player.impactId,0,msg);
+  }
+ }
+});
+
+test('a recently committed rival matches pace only when the tyres and the adjacent lane stay clear',()=>{
+ const track={...course,width:5.89};
+ const me=driver('ai-1',25,16,-1.67),player=driver('you',26,16);
+ Object.assign(me,{aiLane:1.75,aiPassLane:1.75,aiPassUntil:4.9});
+ const choose=(traffic,time=5)=>aiInput(me,track,time,'pro',[me,...traffic],options);
+ const steady=choose([player]);
+ assert.deepEqual([steady.brake,steady.throttle,steady.boost],[false,false,false]);
+ assert.ok(steady.aiPassLane>1.75&&steady.steer>0);
+ assert.equal(choose([player],8).brake,true,'an old pass does not change ordinary braking');
+ assert.equal(choose([player,driver('closing',17,34,-2)]).brake,true,'another kart needs the gap');
+ assert.equal(choose([{...player,velocityYaw:-.035}]).brake,true,'driver is moving across');
+ assert.equal(choose([{...player,speed:12}]).brake,true,'driver is slowing');
+ assert.equal(aiInput(me,track,5,'pro',[me,player]).brake,true,'online policy is unchanged');
+ me.velocityYaw=.04;
+ assert.equal(choose([player]).brake,true,'the rival is drifting inward');
+});
