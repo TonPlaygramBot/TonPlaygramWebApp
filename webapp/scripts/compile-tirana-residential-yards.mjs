@@ -10,6 +10,7 @@ import {CITY_GROUND_RAILINGS,RIVER_PATHS} from '../src/games/tiranastreets/share
 import {paths} from '../src/games/tiranastreets-november/revolucion/cityWalk.mjs';
 import {TRACKS,makeTrack} from '../src/games/kartroyale/simulation.mjs';
 import {trackSurfaceTriangles} from '../src/games/kartroyale/tyreBarrierCore.mjs';
+import {REVIEWED_ROOF_SITES} from '../src/games/tirana-city-source/reviewedRoofSites.mjs';
 import {INSTITUTION_BUILDING_IDS} from '../src/games/tirana-city-source/registry.mjs';
 import {HERO_IDS} from '../src/games/tirana-neighbourhood/assets.mjs';
 import {NEIGHBOURHOOD} from '../src/games/tirana-neighbourhood/data.mjs';
@@ -53,6 +54,9 @@ export function yardConstraints() {
   const storefronts = [...STREET_LIFE.storefronts,...ADDITIONAL_COMMERCIAL_FRONTAGES,...NEIGHBOURHOOD.storefronts];
   const ids = [...INSTITUTION_BUILDING_IDS,...BUSINESS_SIGN_BUILDING_IDS,...ARTERIAL_FRONTAGE_HOSTS,
     ...HERO_IDS,...AGED_HOUSING_IDS,...COMPLETED_BUILDING_IDS,...Object.keys(NEIGHBOURHOOD_REFERENCE_PROFILES),
+    // The reviewed roofs have no confirmed use. building=yes is
+    // for the default window renderer. Keep each outline in the world mask.
+    ...REVIEWED_ROOF_SITES.map(b=>b.id),
     ...PLAYABLE_FOYERS.keys(),...NEIGHBOURHOOD.places.map(p=>p.buildingId),
     ...storefronts.map(s=>s.buildingId)];
   for (const {point:p,tags:t} of NEIGHBOURHOOD.places) {
