@@ -552,6 +552,23 @@ it('launches City Sprint with a driving-only touch panel and checkpoint controls
   expect(host.querySelector('.kart-brake')).not.toBeNull();
   expect(host.querySelector('.rr-key-hint').textContent).not.toContain('PICKUP');
   expect(host.querySelector('.rr-recover').title).toContain('last checkpoint');
+  const frame={track:{points:[]},playerId:'you',time:100,speed:22,position:1,lapTime:0,
+   racers:[{id:'you',x:0,z:0,yaw:0,speed:22}],boost:30,slipstream:0,driftCharge:0};
+  const openSprint={route:null,branched:true,target:{x:2,z:18},targetAlternates:[{x:-5,z:17}],current:23,total:43};
+  const choices=[
+   {route:'direct',label:'Dritan Hoxha',rotation:15,metres:18},
+   {route:'alternate',label:'Rruga e Kavajës',rotation:-28,metres:19}
+  ];
+  await act(async()=>harness.game.onFrame({...frame,openSprint:{...openSprint,forkDistance:0,choices}}));
+  const split=host.querySelector('.rr-city-fork');
+  expect(split.textContent).toContain('Cross a gate');
+  expect(split.querySelector('[data-route="direct"] svg').style.transform).toBe('rotate(15deg)');
+  expect(split.querySelector('[data-route="alternate"] svg').style.transform).toBe('rotate(-28deg)');
+  expect(split.querySelector('[data-route="alternate"] b').textContent).toBe('19 m');
+  await act(async()=>harness.game.onFrame({...frame,time:101,
+    openSprint:{...openSprint,guide:{kind:'off',label:'Missed gate',rotation:170}}}));
+  expect(host.querySelector('.rr-city-fork')).toBeNull();
+  expect(host.querySelector('[aria-label="Route guidance"]').textContent).toBe('Missed gate');
  }finally{
   vi.doUnmock('./aliDemiAstirSprint.mjs');
   await act(async()=>root.unmount());host.remove();localStorage.clear();

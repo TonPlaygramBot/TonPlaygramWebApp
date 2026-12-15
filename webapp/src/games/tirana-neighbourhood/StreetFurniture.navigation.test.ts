@@ -71,3 +71,56 @@ it('swaps close lamp metalwork for the distant fixture without duplicating heads
   layer.dispose();layer.dispose();
   expect(release).toHaveBeenCalledTimes(1);
 });
+
+it('keeps static lamp transforms on the GPU while time, light and nearest-first ordering change',()=>{
+  const layer=new UrbanLighting();
+  const meshes=layer.group.children.filter((n):n is T.InstancedMesh=>n instanceof T.InstancedMesh);
+  const lamps=layer.group.children.filter((n):n is T.PointLight=>n instanceof T.PointLight);
+  const versions=()=>meshes.map(m=>m.instanceMatrix.version);
+  try{
+    layer.update({x:0,z:0},0,false,{night:0,daylight:1,hour:12});
+    const first=versions();
+    expect(lamps[0].intensity).toBe(0);
+    for(let i=1;i<=60;i++)layer.update({x:0,z:0},i/3,false,{night:1,daylight:0,hour:23});
+    expect(versions()).toEqual(first);
+    expect(lamps[0].intensity).toBeGreaterThan(0);
+    const initial=lamps[0].position.x;
+    // The closest emitter changes, while the same 32 poles remain detailed.
+    layer.update({x:12,z:0},21,false,{night:1});
+    expect(versions()).toEqual(first);
+    expect(lamps[0].position.x-initial).toBeCloseTo(12);
+  }finally{layer.dispose();}
+});
+
+it('streams changed slots before a draw and handles cuts, battery changes and restart',()=>{
+  const layer=new UrbanLighting(pointX=>pointX===7);
+  const mesh=(name:string)=>layer.group.getObjectByName(name) as T.InstancedMesh;
+  const bases=mesh('Lamp pedestals'),poles=mesh('Tapered street lamp poles');
+  const xs=()=>Array.from({length:bases.count},(_,i)=>bases.instanceMatrix.array[16*i+12]).sort((a,b)=>a-b);
+  try{
+    layer.update({x:0,z:0},5,true);
+    expect(xs()).toEqual([0,1,2,3,4,5,6,8,9,10,11,12]);
+    bases.instanceMatrix.clearUpdateRanges();
+    const unchanged=poles.instanceMatrix.version;
+    layer.update({x:9,z:0},5.01,true);
+    layer.update({x:10,z:0},5.4,true);
+    expect(poles.instanceMatrix.version).toBe(unchanged);
+    expect(bases.instanceMatrix.updateRanges).toHaveLength(1);
+    const range=bases.instanceMatrix.updateRanges[0];
+    expect(range.start).toBe(0);
+    expect(range.count).toBeGreaterThanOrEqual(3*16);
+    expect(range.count).toBeLessThan(12*16);
+    layer.update({x:39,z:0},5.41,true);
+    expect(xs()).toEqual(Array.from({length:12},(_,i)=>28+i));
+    layer.update({x:39,z:0},5.42,false);
+    expect(bases.count).toBe(32);
+    layer.update({x:39,z:0},5.43,true);
+    expect(xs()).toEqual(Array.from({length:12},(_,i)=>28+i));
+    layer.update({x:32,z:0},0,true);
+    expect(xs()).toContain(27);
+    layer.update({x:9900,z:0},.01,true);
+    expect(bases.count).toBe(0);
+    layer.update({x:0,z:0},.02,true);
+    expect(xs()).toEqual([0,1,2,3,4,5,6,8,9,10,11,12]);
+  }finally{layer.dispose();}
+});

@@ -9,7 +9,7 @@ import React, {
   useState
 } from 'react';
 import * as THREE from 'three';
-import { royalCameraBlendFromDrag, captureRoyalPlayerView } from './shared/royalCameraControls.ts';
+import { royalAimView, royalCameraBlendFromDrag, captureRoyalPlayerView } from './shared/royalCameraControls.ts';
 import { poolRoyalHudLayout, POOL_SPIN_DIAMETER_PX, POOL_AVATAR_SIZE_PX, poolRoyalUiScale, poolRoyalSpinHudBottom } from './poolRoyalHudLayout.js';
 import { PoolRoyalPocketLights } from './shared/poolRoyalPocketLights.ts';
 import { createShowoodTableGeometry, closestPointOnPoolCushion, raycastPoolCushions, projectPoolBallFromCushions, groundShowoodTableLegs } from './shared/poolRoyaleShowoodGeometry.js';
@@ -15536,6 +15536,9 @@ function PoolRoyaleGame({
 
   useEffect(() => {
     if (isTopDownView) {
+      // The look toggle is hidden overhead. Do not carry its frozen aim in.
+      lookModeRef.current = false;
+      setIsLookMode(false);
       topViewLockedRef.current = true;
       topViewControlsRef.current.enter?.(false, { variant: isRailOverheadView ? 'rail' : 'top' });
     } else {
@@ -16854,6 +16857,7 @@ const shotPowerRef = useRef(0);
   const pocketSwitchIntentRef = useRef(null);
   const lastPocketBallRef = useRef(null);
   const cameraBlendRef = useRef(ACTION_CAMERA_START_BLEND);
+  const activeHumanCueViewRef = useRef(null);
   const lowViewSlideRef = useRef(0);
   const initialCuePhi = THREE.MathUtils.clamp(
     CUE_VIEW_MIN_PHI + CUE_VIEW_PHI_LIFT * 0.5,
@@ -20072,9 +20076,13 @@ const shotPowerRef = useRef(0);
 
         const humanShotCamera = new PoolRoyalShotCamera();
         const humanEyeCamera = camera.clone();
+        const SCALE = BALL_R / 0.0525;
+        const cueLen = 1.5 * SCALE * CUE_LENGTH_MULTIPLIER;
         const resolveActiveHumanEyePose = () => {
           const pose = humanShotCamera.resolve({
-            eye: null,
+            // During a stroke the controller owns a frozen view, even on a scratch.
+            eye: shootingRef.current || cueStrokeStateRef.current ||
+              frameRef.current?.activePlayer !== localSeatRef.current ? null : activeHumanCueViewRef.current,
             localTurn: (shootingRef.current || cueStrokeStateRef.current
               ? characterShotShooterRef.current
               : frameRef.current?.activePlayer ?? 'A') === localSeatRef.current,
@@ -20302,6 +20310,12 @@ const shotPowerRef = useRef(0);
 
         const updateCamera = () => {
           const replayPlaybackActive = Boolean(replayPlaybackRef.current);
+          activeHumanCueViewRef.current =
+            cameraBlendRef.current < .94 && !shootingRef.current && !replayPlaybackActive &&
+            !topViewRef.current && !lookModeRef.current && !cueGalleryStateRef.current?.active &&
+            !inHandPlacementModeRef.current && frameRef.current?.activePlayer === localSeatRef.current
+              ? royalAimView(cueRef.current, aimDirRef.current, world, cueLen, BALL_R)
+              : null;
           let renderCamera = camera;
           let lookTarget = null;
           let broadcastArgs = {
@@ -22984,6 +22998,12 @@ const shotPowerRef = useRef(0);
 
         const exitTopView = (immediate = false, { preserveLock = false } = {}) => {
           if (!topViewRef.current) return;
+          // The standing view derives the cue from the orbit direction on
+          // every frame. Restore that direction before fit updates the camera.
+          const aim = aimDirRef.current;
+          if (!shooting && hudRef.current?.turn === 0 && aim.lengthSq() > 1e-6) {
+            sph.theta = Math.atan2(aim.x, aim.y) + Math.PI;
+          }
           topViewRef.current = false;
           if (!preserveLock) {
             topViewLockedRef.current = false;
@@ -23261,14 +23281,83 @@ const shotPowerRef = useRef(0);
             pickOrbitFocus(e);
           }
         };
-        dom.addEventListener('mousedown', down);
-        dom.addEventListener('mousemove', move);
-        window.addEventListener('mouseup', up);
-        dom.addEventListener('touchstart', down, { passive: true });
-        dom.addEventListener('touchmove', move, { passive: true });
-        window.addEventListener('touchend', up);
-        window.addEventListener('touchcancel', cancelCameraDrag);
-        window.addEventListener('blur', cancelCameraDrag);
+        // Keep a table gesture with its starting camera and its one pointer.
+        // The cue-ball placement and spin controls have their own owners.
+        const tableGestureView = () => {
+          const hud = hudRef.current;
+          if (shooting || replayPlaybackRef.current || cueStrokeStateRef.current ||
+              inHandDragRef.current.active || (hud?.inHand && inHandPlacementModeRef.current)) return null;
+          if (cueGalleryStateRef.current?.active) return 'gallery';
+          if (hud?.turn !== 0 || hud.over) return null;
+          if (topViewRef.current && topViewLockedRef.current) {
+            return overheadBroadcastVariantRef.current === 'rail'
+              ? railOverheadSideRef.current : 'top';
+          }
+          return lookModeRef.current ? 'look' : 'orbit';
+        };
+        const pointers = typeof window.PointerEvent === 'function';
+        let detachTablePointer = null;
+        let gestureView = null;
+        const cancelTableGesture = () => {
+          detachTablePointer?.();
+          detachTablePointer = null;
+          gestureView = null;
+          cancelCameraDrag();
+        };
+        const moveTableGesture = (event) => {
+          if (!gestureView) return;
+          if (gestureView !== tableGestureView() || event.touches?.length > 1) {
+            cancelTableGesture();
+            return;
+          }
+          move(event);
+        };
+        const finishTableGesture = (event) => {
+          if (!gestureView) return;
+          if (!event || gestureView !== tableGestureView()) {
+            cancelTableGesture();
+            return;
+          }
+          detachTablePointer = null;
+          gestureView = null;
+          // A tap has no move event. Browsers can also coalesce the last
+          // drag sample, so use the actual release on the rendered table.
+          const point = event.changedTouches?.[0] ?? event;
+          if (drag.on && Number.isFinite(point.clientX) && Number.isFinite(point.clientY) &&
+              (topViewLockedRef.current || point.clientX !== drag.x || point.clientY !== drag.y)) {
+            move(point);
+          }
+          up(event);
+        };
+        const startTableGesture = (event) => {
+          if (gestureView) {
+            cancelTableGesture();
+            return;
+          }
+          if (event.isPrimary === false || (event.button != null && event.button !== 0) ||
+              event.touches?.length > 1 || !tableGestureView()) return;
+          down(event);
+          if (!drag.on && !galleryDrag.active && !cueLiftRef.current.active) return;
+          gestureView = tableGestureView();
+          if (pointers) {
+            event.preventDefault();
+            detachTablePointer = trackCuePointer(
+              dom, event.pointerId, moveTableGesture, finishTableGesture
+            );
+          }
+        };
+        if (pointers) {
+          dom.addEventListener('pointerdown', startTableGesture);
+        } else {
+          dom.addEventListener('mousedown', startTableGesture);
+          dom.addEventListener('mousemove', moveTableGesture);
+          window.addEventListener('mouseup', finishTableGesture);
+          dom.addEventListener('touchstart', startTableGesture, { passive: true });
+          dom.addEventListener('touchmove', moveTableGesture, { passive: true });
+          window.addEventListener('touchend', finishTableGesture);
+          window.addEventListener('touchcancel', cancelTableGesture);
+          window.addEventListener('blur', cancelTableGesture);
+        }
         const keyRot = (e) => {
           if (topViewRef.current && !topViewLockedRef.current) {
             exitTopView(true, { preserveLock: true });
@@ -23811,8 +23900,6 @@ const shotPowerRef = useRef(0);
       chalkAreaRef.current = chalkPrecisionArea;
 
       // Cue stick behind cueball
-      const SCALE = BALL_R / 0.0525;
-      const cueLen = 1.5 * SCALE * CUE_LENGTH_MULTIPLIER;
       const cueStick = new THREE.Group();
       const cueBody = new THREE.Group();
       cueStick.add(cueBody);
@@ -24213,10 +24300,10 @@ const shotPowerRef = useRef(0);
         if (!cueBall?.active) return false;
         const tablePoint = project(ev);
         if (!tablePoint) return false;
-        const dir = tablePoint
-          .clone()
-          .sub(new THREE.Vector2(cueBall.pos.x, cueBall.pos.y));
-        if (dir.lengthSq() < 1e-6) return false;
+        const dir = tablePoint.sub(cueBall.pos);
+        // Inside the cue ball the direction is ambiguous. Ignore finger
+        // jitter there rather than reversing a prepared shot.
+        if (dir.lengthSq() <= BALL_R * BALL_R) return false;
         dir.normalize();
         aimDirRef.current.copy(dir);
         cameraUpdateRef.current?.();
@@ -30815,14 +30902,19 @@ const shotPowerRef = useRef(0);
           renderer.domElement.removeEventListener('webglcontextlost', handleContextLost, false);
           renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored, false);
         }
-        dom.removeEventListener('mousedown', down);
-        dom.removeEventListener('mousemove', move);
-        window.removeEventListener('mouseup', up);
-        dom.removeEventListener('touchstart', down);
-        dom.removeEventListener('touchmove', move);
-        window.removeEventListener('touchend', up);
-        window.removeEventListener('touchcancel', cancelCameraDrag);
-        window.removeEventListener('blur', cancelCameraDrag);
+        cancelTableGesture();
+        if (pointers) {
+          dom.removeEventListener('pointerdown', startTableGesture);
+        } else {
+          dom.removeEventListener('mousedown', startTableGesture);
+          dom.removeEventListener('mousemove', moveTableGesture);
+          window.removeEventListener('mouseup', finishTableGesture);
+          dom.removeEventListener('touchstart', startTableGesture);
+          dom.removeEventListener('touchmove', moveTableGesture);
+          window.removeEventListener('touchend', finishTableGesture);
+          window.removeEventListener('touchcancel', cancelTableGesture);
+          window.removeEventListener('blur', cancelTableGesture);
+        }
         window.removeEventListener('keydown', keyRot);
         dom.removeEventListener('pointerdown', handleInHandDown);
         detachPlacement?.();

@@ -1,6 +1,6 @@
 import type {LineCue,LineMode} from './drivingLine.mjs';
 import {DrivingLineLayer} from './DrivingLineLayer';
-import {sprintGuidance,type SprintGuide} from './sprintGuidance.mjs';
+import {sprintGuidance,sprintSplit,type SprintChoice,type SprintGuide} from './sprintGuidance.mjs';
 import {createCircuitPace,type PaceTrace,type PaceGap,type RecordEntry} from './circuitBook.mjs';
 import {recoveryWait} from './raceNavigation.mjs';
 import {CityRelief} from '../tirana-east/CityRelief';
@@ -99,6 +99,7 @@ export interface OpenSprintStatus {
   branches?:readonly (readonly {x:number;z:number}[])[];
   targetAlternates?:readonly {x:number;z:number}[];
   forkDistance?:number;
+  choices?:SprintChoice[];
   guide?:SprintGuide['cue'];
   current:number;
   total:number;
@@ -863,10 +864,8 @@ export class KartRenderer {
     if(this.branchSprint){
       const event=this.branchSprint,driver=event.drivers[0],t=driver.timing;
       const [target,...others]=driver.gates;
-      const me=driver.racer, distance=Math.hypot(me.x-event.plan.fork.x,me.z-event.plan.fork.z);
-      const warning=guide?.kind==='off'||guide?.kind==='wrong';
-      const forkDistance=!t.route&&!warning&&distance<155?distance:undefined;
-      return {route:t.route,branched:true,branches:event.lines,forkDistance,guide,
+      const split=sprintSplit(event.plan,driver,guide);
+      return {route:t.route,branched:true,branches:event.lines,...split,guide,
         current:t.nextGate,total:driver.total,target:target?{x:target.x,z:target.z}:null,
         targetAlternates:others.map(g=>({x:g.x,z:g.z}))};
     }

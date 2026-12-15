@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import {createOpenSprintSampler} from './openSprintDrive.mjs';
 import {createCityBranchDriver,planCityBranchSprint,cityBranchUpcoming,cityBranchGateCount} from './cityBranchSprint.mjs';
 import {loadAliDemiAstirSprint} from './aliDemiAstirSprint.mjs';
-import {sprintGuidance,visitSprintLine} from './sprintGuidance.mjs';
+import {sprintGuidance,sprintSplit,visitSprintLine} from './sprintGuidance.mjs';
 import {routeCue} from './raceNavigation.mjs';
 import {MAX_LINE_MARKERS} from './drivingLine.mjs';
 
@@ -109,4 +109,86 @@ for(const id of ['direct','alternate'])test('physical gate selection and finish 
   if(sampler.length-at<10)assert.equal(guide.cue.label,'Finish');
  }
  assert.ok(atFork&&seenBranch&&turns>10);
+});
+
+function splitDriver(id,offset,nextGate=plan.commonGates.length){
+ const timing={route:null,nextGate};
+ const racer={id:'me',...plan.samplers[id].sample(plan.fork.distance+offset),speed:25};
+ return {racer,timing,gates:cityBranchUpcoming(plan,timing),
+  total:cityBranchGateCount(plan,null),samplerFor:key=>plan.samplers[key??'direct']};
+}
+
+test('Karl Topia preview uses road metres remaining, with a distinct direction for each arm',()=>{
+ const next=plan.commonGates.length-1;
+ const driver=splitDriver('direct',-60,next);
+ const options=sprintSplit(plan,driver,sprintGuidance(plan,driver).cue);
+ assert.ok(Math.abs(options.forkDistance-60)<.001);
+ const [a,b]=options.choices;
+ assert.ok(a.rotation>0&&b.rotation<0);
+ assert.equal(a.label,'Dritan Hoxha');
+ assert.equal(b.label,'Rruga e Kavajës');
+ for(const arm of options.choices){
+  const distance=plan.samplers[arm.route].length-plan.fork.distance+60;
+  assert.ok(Math.abs(arm.metres-distance)<.001);
+ }
+ // A mandatory gate, corner or warning still takes precedence.
+ assert.equal(sprintSplit(plan,splitDriver('direct',-120,next-1),{kind:'gate',metres:40}),undefined);
+ for(const kind of ['corner','off','wrong'])
+  assert.equal(sprintSplit(plan,driver,{kind,metres:5}),undefined);
+});
+
+test('both arrows point through their actual gates as the driver turns, without picking a route',()=>{
+ for(const id of ['direct','alternate']){
+  for(let d=-5;d<18;d+=.25){
+   const driver=splitDriver(id,d);
+   assert.equal(sprintGuidance(plan,driver),null);
+   for(const heading of [-3.13,-1.2,0,1.2,3.13]){
+    driver.racer.yaw=heading;
+    const split=sprintSplit(plan,driver);
+    assert.equal(split.forkDistance,0);
+    for(const arm of split.choices){
+     const target=plan.variant[arm.route].choice,yaw=heading-arm.rotation*Math.PI/180;
+     assert.ok(Math.abs(driver.racer.x+Math.sin(yaw)*arm.metres-target.x)<1e-6);
+     assert.ok(Math.abs(driver.racer.z+Math.cos(yaw)*arm.metres-target.z)<1e-6);
+    }
+    assert.equal(driver.timing.route,null);
+   }
+  }
+ }
+});
+
+test('leaving the split or driving backwards suppresses choice cards until the driver returns',()=>{
+ const driver=splitDriver('direct',3);
+ driver.racer.speed=-10;
+ const wrong=sprintGuidance(plan,driver);
+ assert.equal(wrong.cue.kind,'wrong');
+ assert.equal(sprintSplit(plan,driver,wrong.cue),undefined);
+ driver.racer.speed=10;
+ driver.racer.x+=50;
+ const lost=sprintGuidance(plan,driver);
+ assert.equal(lost.cue.label,'Rejoin split');
+ assert.equal(sprintSplit(plan,driver,lost.cue),undefined);
+ driver.racer.x-=50;
+ assert.equal(sprintGuidance(plan,driver),null);
+ assert.equal(sprintSplit(plan,driver).choices.length,2);
+ driver.timing.route='direct';
+ assert.equal(sprintSplit(plan,driver),undefined);
+});
+
+for(const id of ['direct','alternate'])test('a missed '+id+' split is actionable even after both 3D gates leave view',()=>{
+ const gate=plan.variant[id].choice;
+ for(const extra of [1,10,100,240]){
+  const driver=splitDriver(id,gate.distance-plan.fork.distance+extra);
+  const guide=sprintGuidance(plan,driver);
+  assert.equal(guide?.cue.label,'Missed gate',id+' overshoot '+extra);
+  assert.equal(guide.line,undefined);
+  const {racer}=driver;
+  const cue=routeCue({playerId:racer.id,racers:[racer],openSprint:{
+   guide:guide.cue,target:plan.targets[0],targetAlternates:[plan.targets[1]]}});
+  assert.equal(cue.label,'Missed gate');
+  const target=plan.samplers.direct.sample(plan.commonGates.at(-1).distance);
+  const yaw=racer.yaw-cue.rotation*Math.PI/180;
+  assert.ok(Math.cos(yaw-Math.atan2(target.x-racer.x,target.z-racer.z))>.999);
+  assert.equal(driver.timing.route,null);
+ }
 });

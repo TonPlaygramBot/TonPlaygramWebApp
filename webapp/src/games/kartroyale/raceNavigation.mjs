@@ -67,6 +67,7 @@ export function routeCue(frame){
   if(sprint){
     // No artificial closing segment on a point-to-point race. Preserve
     // both legitimate route choices rather than pointing at only one.
+    if(sprint.guide?.kind==='off'||sprint.guide?.kind==='wrong')return sprint.guide;
     if(sprint.forkDistance!==undefined||!sprint.target)return null;
     if(sprint.targetAlternates?.length)return {kind:'fork',label:'Choose route'};
     if(sprint.guide)return sprint.guide;

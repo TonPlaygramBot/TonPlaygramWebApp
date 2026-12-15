@@ -484,6 +484,29 @@ it('mounts the optional line on the live city sprint and hides it on a missed ga
  advance(.2);
  expect(mesh.visible).toBe(false);
  expect(frame.mock.lastCall?.[0].openSprint.guide.label).toBe('Missed gate');
+ // Step the real driver through every common timing plane. Only physically
+ // crossing a branch gate can select that road, including after a miss.
+ const driver=game.branchSprint.drivers[0],me=driver.racer;
+ const cross=(g:typeof gate,offset=0)=>{
+  const yaw=Math.atan2(g.dx,g.dz);
+  Object.assign(me,{x:g.x-g.dx*.05-g.dz*offset,z:g.z-g.dz*.05+g.dx*offset,
+    yaw,velocityYaw:yaw,speed:10});
+  driver.step({throttle:true});
+ };
+ for(const g of plan.commonGates)cross(g);
+ advance(.15);
+ expect(frame.mock.lastCall?.[0].openSprint.choices).toHaveLength(2);
+ const choice=plan.variant.alternate.choice;
+ cross(choice,choice.halfWidth+.4);
+ advance(.15);
+ const missed=frame.mock.lastCall?.[0].openSprint;
+ expect(missed.guide.label).toBe('Missed gate');
+ expect(missed.route).toBeNull();
+ expect(missed.choices).toBeUndefined();
+ cross(choice);
+ advance(.15);
+ expect(frame.mock.lastCall?.[0].openSprint.route).toBe('alternate');
+ expect(frame.mock.lastCall?.[0].openSprint.choices).toBeUndefined();
  game.showGarage();
  expect(game.drivingLine).toBeUndefined();
  expect(mesh.parent).toBeNull();
