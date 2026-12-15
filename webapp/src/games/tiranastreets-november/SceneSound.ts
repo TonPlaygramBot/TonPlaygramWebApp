@@ -1,7 +1,8 @@
 export type SoundPoint = { x: number; y?: number; z: number };
 import {LUDO_CAPTURE_MISSILE_LAUNCH_SOUND_URL,LUDO_CAPTURE_MISSILE_IMPACT_SOUND_URL} from '../../utils/ludoSfx.js';
-import {CITY_MIX_AUDIO_FILES, cityMixClip, worldCityCue, localCityCue, type MotorMix} from './cityMixAudio.mjs';
+import {CITY_MIX_AUDIO_FILES, cityMixClip, worldCityCue, type MotorMix} from './cityMixAudio.mjs';
 import {gameAudioLayers, type GameAudioLayer} from './gameAudioLayers.mjs';
+import {WATER_FOLEY, wetSole} from './recordedFootsteps.mjs';
 import {STREET_AUDIO_FILES, recordedStreetClip} from './recordedStreetAudio.mjs';
 import {AMBIENCE_SAMPLE_RATE,FOLEY_SAMPLE_RATE,FOLEY_VARIANTS,streetFoleyKey,synthesizeFoley,synthesizeStreetBed} from './streetFoley.mjs';
 type BedName = 'city' | 'river' | 'rolling';
@@ -40,7 +41,8 @@ export class SceneSound {
   private foleySequence = new Map<string, number>();
   private recent: RecentCue[] = [];
   private progress?: { start: number; until: number; swept: boolean };
-  private footSide = -1;
+  private footTake = 0;
+  private wetRequested = false;
   get activeVoices() { return this.voices.size; }
   async unlock() {
     if (this.disposed) return;
@@ -218,7 +220,7 @@ export class SceneSound {
     this.foleySequence.set(key,take+1);
     return true;
   }
-  playAction(cue: string, level: number, at?: SoundPoint, layer?: GameAudioLayer, group?: VoiceGroup) {
+  playAction(cue: string, level: number, at?: SoundPoint, layer?: Omit<GameAudioLayer,'cue'|'level'>, group?: VoiceGroup) {
     const buffer = this.recordings.get('game-cues');
     // Distinct surface takes sharing a clip advance independently.
     const key = 'action-bank:' + cue + ':' + (layer?.cutoff ?? ''), take = this.foleySequence.get(key) || 0;
@@ -248,34 +250,97 @@ export class SceneSound {
     this.recent.length = 0;
     this.lastMetalFoley = -Infinity;
     this.progress = undefined;
-    this.footSide = -1;
+    this.footTake = 0;
     this.release('progress');
     this.release('step');
   }
+  // The existing local street-art bank starts with two isolated water
+  // recordings. Load it only on wet ground, never on every boot or step.
+  async prepareWetTerrain() {
+    const context = this.context;
+    if (!context || this.paused || this.disposed || !this.gain || this.wetRequested) return;
+    this.wetRequested = true;
+    const {signal} = this.sampleAbort;
+    try {
+      const response = await fetch(WATER_FOLEY,{signal});
+      if (!response.ok || signal.aborted) return;
+      const bank = await context.decodeAudioData(await response.arrayBuffer());
+      if (!signal.aborted && this.context === context && bank.duration >= 1.34)
+        this.recordings.set('water',bank);
+    } catch { /* Keep the original stone and grain recordings on failure. */ }
+  }
+  // One shared L/R sequence follows Turi across surface changes. Decode
+  // misses stay silent rather than injecting noise or banking a late event.
+  private shoe(key: string, level: number, offset = 0) {
+    const take = this.footTake;
+    const clip = recordedStreetClip(key,take);
+    const bank = clip && this.recordings.get(clip.bank);
+    if (!clip || !bank || clip.start + clip.duration > bank.duration + .001) return false;
+    const pan = take % 2 ? .13 : -.13;
+    if (!this.playBuffer(bank,undefined,level*clip.gain,clip.cutoff ?? 13500,clip,
+      {group:'step',pan,offset})) return false;
+    this.footTake = (take + 1) % 6;
+    return true;
+  }
   footfall(key: string, level: number) {
-    if (this.paused || this.disposed || !this.gain) return;
-    const side = this.footSide;
-    this.footSide *= -1;
-    this.foley(key,undefined,level,{group:'step',pan:side*.13});
-    if (this.voices.size >= this.maxVoices - 4) return;
-    // The recorded pavement and wet step share a bank. Give the latter
-    // its own water texture, with a short grit tail on softer surfaces.
+    const take = this.footTake;
+    if (!this.shoe(key,level) || this.voices.size >= this.maxVoices - 4) return;
     const wet = key === 'step-wet';
-    const amount = wet ? .63 : key === 'step-soft' ? .41 : .21;
-    this.foley(wet ? 'shoe-splash' : 'shoe-scuff',undefined,amount*level,
-      {group:'step',offset:.028,pan:side*.19,endPan:side*.32});
+    const pan = take % 2 ? .19 : -.19;
+    const placement: Placement = {group:'step',offset:.028,pan,endPan:pan*1.55};
+    if (wet) {
+      if (!this.wetRequested) void this.prepareWetTerrain();
+      const water = this.recordings.get('water');
+      if (water) {
+        this.playBuffer(water,undefined,.53*level,9500,wetSole(take),placement);
+        return;
+      }
+    }
+    // The tail of a different take from the same foot contains sole
+    // friction. Omit the heel transient to keep a single audible contact.
+    const grain = this.recordings.get(key === 'step-paved' ? 'stone' : 'sand');
+    const start = ((take+2)%6)*.6+.155;
+    if (grain && start+.17 <= grain.duration)
+      this.playBuffer(grain,undefined,level*(key === 'step-soft' ? .33 : .22),8700,
+        {start,duration:.17},placement);
+  }
+  landing(key: string, speed: number) {
+    if (this.paused || this.disposed || !this.gain) return;
+    this.release('step');
+    const first = this.footTake;
+    this.footfall(key,.98);
+    // At rest the other boot settles in quick succession. On a running
+    // landing it belongs to the next stride, not a second landing sound.
+    if (first !== this.footTake && speed < 2 && this.voices.size < this.maxVoices - 4)
+      this.shoe(key,.59,.067);
   }
   lift() {
     this.release('step');
-    this.foley('cloth-lift',undefined,.42,{pan:-.15,endPan:.12});
+    this.playAction('motion-cloth',.55,undefined,undefined,'step');
   }
   private actionMarker(ready: boolean) {
-    const cue = ready ? localCityCue('reload-complete') : worldCityCue('reload');
-    this.foley(ready ? 'ui-ready' : 'ui-open',undefined,ready ? .43 : .36,
-      {group:'progress',pan:ready ? .11 : -.11});
-    if (cue && this.voices.size < this.maxVoices - 4) {
-      this.playAction(cue.cue,cue.level*.78,undefined,{...cue,duration:.19,cutoff:7400},'progress');
+    const bank = this.recordings.get('game-cues');
+    const clip = cityMixClip(ready ? 'action-latch' : 'action-click');
+    const pan = ready ? .11 : -.11;
+    if (bank && clip && clip.start + .19 <= bank.duration) {
+      // The original gesture is audible once. The quieter layer is actual
+      // fabric motion, not another copy of the click or a UI tone.
+      this.playBuffer(bank,undefined,ready ? .32 : .56,8200,{start:clip.start,duration:.19},
+        {group:'progress',pan});
+      if (this.voices.size < this.maxVoices - 4)
+        this.playAction('motion-cloth',.25,undefined,
+          {duration:.2,offset:.018,cutoff:6300},'progress');
+      return;
     }
+    // Maintain the existing accessible timing cue on clients without MP3.
+    this.foley(ready ? 'ui-ready' : 'ui-open',undefined,ready ? .43 : .36,{group:'progress',pan});
+  }
+  private actionSweep() {
+    const bank = this.recordings.get('game-cues'), clip = cityMixClip('motion-cloth');
+    const placement: Placement = {pan:-.32,endPan:.32,group:'progress'};
+    if (bank && clip && clip.start + .24 <= bank.duration)
+      this.playBuffer(bank,undefined,.52,8200,{start:clip.start,duration:.24},placement);
+    else this.foley('ui-sweep',undefined,.38,placement);
   }
   // A presentation clock only. No timer predicts a successful completion:
   // the simulation must send its actual ready marker for the current run.
@@ -299,7 +364,7 @@ export class SceneSound {
     if (!current || current.swept || now-current.start < (current.until-current.start)*.5) return;
     current.swept = true;
     if (current.until-now >= .24 && now-current.start >= .2 && this.voices.size < this.maxVoices - 4) {
-      this.foley('ui-sweep',undefined,.38,{pan:-.32,endPan:.32,group:'progress'});
+      this.actionSweep();
     }
   }
   private repeated(group: string, point: EventPoint, now: number) {
@@ -344,6 +409,22 @@ export class SceneSound {
     }
     const action = !primary && worldCityCue(kind,at?.hitKind);
     if (action && this.playAction(action.cue,action.level,at)) return;
+    // A gesture itself only moves fabric and air. Use the existing separate
+    // contact marker to trigger a recorded impact when one actually occurs.
+    if (kind === 'punch' || kind === 'kick') {
+      const kick = kind === 'kick';
+      this.playAction('motion-cloth',.46,at);
+      if (this.voices.size < this.maxVoices - 4)
+        this.playAction('motion-swish',kick ? .23 : .19,at,
+          {duration:.18,offset:kick ? .15 : .052,rate:kick ? .92 : 1.06});
+      return;
+    }
+    if (kind === 'melee-hit' || kind === 'block') {
+      this.playAction('action-pop',kind === 'block' ? .32 : .49,at,
+        {duration:.24,cutoff:kind === 'block' ? 1800 : 3500});
+      return;
+    }
+    if (kind === 'land' && !at) { this.landing('step-paved',0); return; }
     if (kind === 'vehicle-disabled') { this.foley('crash-light',at,.33); return; }
     if(kind==='pepper-spray'){this.burst(.85,1600,.14,'bandpass',at);return;}
     const foley = kind === 'door-close' || kind === 'ignition' ? kind : streetFoleyKey(kind, at?.severity);
