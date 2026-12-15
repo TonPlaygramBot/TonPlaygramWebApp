@@ -1,6 +1,6 @@
 import { assist, createCondition, tickCondition } from './recovery.mjs';
 import { dressFront } from './crowdRhythm.mjs';
-import { clearPath } from './arcadePhysics.mjs';
+import { clearPath, clearPathAtLevel } from './arcadePhysics.mjs';
 import { hasBonus } from './gear.mjs';
 import { mistRadius } from './mistLight.mjs';
 import { createPress, stepPress } from './newsroom.mjs';
@@ -91,65 +91,80 @@ export function patient(s,key) {
   return key===-1 ? field.player : key<0 ? field.press.crew[-key-2] : s.session.crowd.agents[key];
 }
 
-const available=h=>h.patient===noPatient && canVolunteer(h);
 function canVolunteer(h) {
-  return !h.held && !h.paired && !h.injury && h.slipAge<0 && h.state!=='stumble' &&
+  return !h.held && !h.paired && !h.injury && !h.condition?.remaining && !h.duel?.withdraw &&
+    h.slipAge<0 && h.state!=='stumble' &&
     h.state!=='recover' && !h.duel?.fall && !h.duel?.stun && !h.divert && !h.hidden &&
     h.visible!==false && !h.duel?.action;
 }
 
-// Compare the whole team at once, not whichever helper gets a turn first.
-// There are at most four volunteers. Reconsider only unreserved patients
-// every six ticks, preserving any existing continuous treatment.
-function dispatch(s,individual=-1) {
+function routeCost(s,h,p,radius) {
+  const d2=squareDistance(h,p);
+  return d2<=radius**2 && Math.abs((h.level??0)-(p.level??0))<=.35 &&
+    clearPathAtLevel(s,h,p) ? d2 : Infinity;
+}
+
+// A helper with a choice of routes must not leave somebody stranded behind
+// a wall by taking the only patient their neighbour can reach. For each
+// subset of volunteers (at most 16), keep the cheapest set of visits. Fill
+// as many requests as possible, then apply distance and urgency priorities.
+function dispatch(s) {
   const {crowd,field}=s.session;
-  let key, worker, best;
+  const team=field.helpers, count=team.length;
+  let free=0;
+  for (let i=0;i<count;i++) {
+    const h=crowd.agents[team[i]];
+    if (h.patient===noPatient && canVolunteer(h)) free|=1<<i;
+  }
+  if (!free) return;
+
+  const costs=new Float64Array(1<<count).fill(Infinity);
+  const visits=new Int16Array(costs.length*count);
+  const route=new Float64Array(count);
+  costs[0]=0;
   function consider(p,id) {
     if (!eligible(p) || p.assigned!==-1) return;
-    for (const number of field.helpers) {
-      const h=crowd.agents[number];
-      if (individual>=0 && number!==individual) continue;
-      if (!available(h) || Math.abs((h.level??0)-(p.level??0))>.35) continue;
-      const d2=squareDistance(h,p);
-      const score=d2-(id===-1?180:p.injury?8:0);
-      if (d2>20*20 || score>=best || !clearPath(s,h,p)) continue;
-      worker=h;
-      best=score;
-      key=id;
+    const urgency=id===-1 ? 180 : p.injury ? 8 : 0;
+    // Probe a route only once, regardless of how many plans include it.
+    for (let i=0;i<count;i++) if (free & (1<<i)) {
+      route[i]=routeCost(s,crowd.agents[team[i]],p,20)-urgency;
+    }
+    // Descending masks ensure a newly added patient is never used twice.
+    for (let mask=free;mask>0;mask=(mask-1)&free) {
+      for (let i=0;i<count;i++) {
+        const bit=1<<i, previous=mask^bit;
+        if (!(mask&bit)) continue;
+        const cost=costs[previous]+route[i];
+        if (cost>=costs[mask]) continue;
+        costs[mask]=cost;
+        visits.copyWithin(mask*count,previous*count,(previous+1)*count);
+        visits[mask*count+i]=id;
+      }
     }
   }
-  for (let pass=0;pass<field.helpers.length;pass++) {
-    worker=undefined;
-    best=Infinity;
-    consider(field.player,-1);
-    for (const a of crowd.agents) if (a.side>0) consider(a,a.id);
-    for (let i=0;i<field.press.crew.length;i++) consider(field.press.crew[i],-2-i);
-    if (!worker) break;
-    worker.patient=key;
-    patient(s,key).assigned=worker.id;
-    if (individual>=0) return;
+  consider(field.player,-1);
+  for (const a of crowd.agents) if (a.side>0) consider(a,a.id);
+  for (let i=0;i<field.press.crew.length;i++) consider(field.press.crew[i],-2-i);
+  let best=0, served=0;
+  for (let mask=1;mask<=free;mask++) {
+    if (costs[mask]===Infinity) continue;
+    let size=0;
+    for (let bits=mask;bits;bits&=bits-1) size++;
+    if (size>served || (size===served && costs[mask]<costs[best])) {
+      best=mask;
+      served=size;
+    }
+  }
+  for (let i=0;i<count;i++) if (best & (1<<i)) {
+    const h=crowd.agents[team[i]];
+    h.patient=visits[best*count+i];
+    patient(s,h.patient).assigned=h.id;
   }
 }
 
 function help(s,h,dt) {
   const field=s.session.field;
-  let p=patient(s,h.patient);
-  if (!canVolunteer(h)) {
-    release(h,p);
-    return;
-  }
-  if (p && (!eligible(p) || p.assigned!==h.id || squareDistance(h,p)>22**2 ||
-      Math.abs((h.level??0)-(p.level??0))>.35 || !clearPath(s,h,p))) {
-    release(h,p);
-    p=undefined;
-  }
-  // During a moving wave each volunteer checks their own immediate route
-  // on a staggered tick, maintaining support without stopping the march.
-  if (!p && field.mobile && (s.session.crowd.tick+h.id)%6===0) {
-    dispatch(s,h.id);
-    p=patient(s,h.patient);
-  }
-  if (!p) return;
+  const p=patient(s,h.patient);
   const dx=h.x-p.x,dz=h.z-p.z,d=Math.hypot(dx,dz);
   h.helpingGoal.x=p.x+dx*.91/(d||1);
   h.helpingGoal.z=p.z+dz*.91/(d||1);
@@ -252,8 +267,19 @@ export function stepField(s,dt,effects) {
   // Finish one uninterrupted visit on the move after a group cue, then
   // resume coordinated stationary treatment once the street has settled.
   f.mobile=u.director.event==='disperse' || !!wave.id && s.elapsed<Math.max(wave.until,wave.hold)+visitTime;
-  if (!f.mobile && u.crowd.tick%6===0) dispatch(s);
-  for (const id of f.helpers) help(s,u.crowd.agents[id],dt);
+  // Release interrupted visits before the next team decision. Keep valid
+  // pairs together even when the march changes from moving to stationary.
+  for (const id of f.helpers) {
+    const h=u.crowd.agents[id];
+    if (h.patient===noPatient) continue;
+    const p=patient(s,h.patient);
+    if (!canVolunteer(h) || !eligible(p) || p.assigned!==id || routeCost(s,h,p,22)===Infinity) release(h,p);
+  }
+  if (u.crowd.tick%6===0) dispatch(s);
+  for (const id of f.helpers) {
+    const h=u.crowd.agents[id];
+    if (h.patient!==noPatient) help(s,h,dt);
+  }
 }
 
 export function aidLabel(s) {

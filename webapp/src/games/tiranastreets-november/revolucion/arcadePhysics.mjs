@@ -234,6 +234,12 @@ export function clearPath(s, from, to) {
   return trace(s, from, to, 0, null) === null;
 }
 
+// A visit and ordinary body contact sample the same height above the street.
+export function clearPathAtLevel(s,a,b) {
+  if (!a.level && !b.level) return clearPath(s,a,b);
+  return clearPath(s, {x:a.x,y:(a.level ?? 0)+1,z:a.z}, {x:b.x,y:(b.level ?? 0)+1,z:b.z});
+}
+
 // The invisible bounds of a gathering control simulation only. The lens
 // can follow Turi beyond them without losing the solid vehicle/panel tests.
 export function cameraBlocked(s,from,to,radius) {

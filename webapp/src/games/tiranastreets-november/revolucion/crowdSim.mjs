@@ -10,7 +10,7 @@ import { keepInLane, shieldReadiness } from './streetLayout.mjs';
 import { avoidWave, noPatient, volunteerState } from './fieldTeams.mjs';
 import { keepByVan } from './newsroom.mjs';
 import { waterContact } from './waterCycle.mjs';
-import { clearPath } from './arcadePhysics.mjs';
+import { clearPathAtLevel } from './arcadePhysics.mjs';
 import { readLightCues, lightTarget, limitStep } from './crowdLights.mjs';
 import { assignPosts, bayWeight, crowdCount, crowdLayout, gatheringUnit, officerCount } from './crowdLayout.mjs';
 import { lineWeight } from './responseBeat.mjs';
@@ -440,8 +440,7 @@ export function openContact(s, a, b) {
   if (a.hidden || b.hidden || a.visible === false || b.visible === false ||
       Math.abs((a.level ?? 0) - (b.level ?? 0)) >= .38) return false;
   if (!s?.duel) return true;
-  if (!a.level && !b.level) return clearPath(s,a,b);
-  return clearPath(s, {x:a.x,y:(a.level ?? 0)+1,z:a.z}, {x:b.x,y:(b.level ?? 0)+1,z:b.z});
+  return clearPathAtLevel(s,a,b);
 }
 
 function collide(a, b, dt, metrics, blockers, free) {
