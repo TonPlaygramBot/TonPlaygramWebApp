@@ -47,3 +47,51 @@ test('actual mature layer combines both LOD budgets and preserves unsupported sp
   layer.retire();layer.update(4,{x:1000,z:0},true,true);assert.equal(layer.group.userData.importedTrunks,3);
  }finally{layer.dispose();}
 });
+
+test('all fallback crowns meet their trunks even before distance textures resolve',()=>{
+ const shapes=['umbrella','garden','upright','column'];
+ const layer=fixture(shapes.map((shape,i)=>({...tree(shape,370+i,shape),height:14,crown:10.6})));
+ try{
+  layer.update(0,{x:0,z:0});
+  const far=layer.batches.filter(b=>b.lod===2);
+  assert.equal(far.length,4);
+  for(const {shape,wood,leaves} of far){
+   assert.equal(wood.count,1);
+   const trunk=wood.geometry,canopy=leaves.geometry;
+   const triangles=g=>(g.index?.count??g.attributes.position.count)/3;
+   assert.ok(triangles(trunk)+triangles(canopy)<=30);
+   trunk.computeBoundingBox();
+   assert.ok(Math.abs(trunk.boundingBox.min.y)<1e-6);
+   // Test the actual underside on the trunk axis, not the canopy bounds.
+   const material=new T.MeshBasicMaterial({side:T.DoubleSide});
+   const ray=new T.Raycaster(new T.Vector3(),new T.Vector3(0,1,0));
+   const hit=ray.intersectObject(new T.Mesh(canopy,material))[0];
+   material.dispose();
+   assert.ok(hit&&hit.distance<trunk.boundingBox.max.y,shape);
+  }
+ }finally{layer.dispose();}
+});
+
+test('near and medium trunks use one tapered base, bounded wood, and a disposable bark map',()=>{
+ const layer=fixture([tree('one',12,'umbrella')]);
+ const batches=layer.batches.filter(b=>b.lod<2);
+ const map=batches[0].wood.material.map;
+ let released=0;
+ map.addEventListener('dispose',()=>released++);
+ try{
+  assert.equal(batches.length,2);
+  // The red channel must not overflow into dark cyan spots on the bark.
+  const pixels=map.image.data;
+  for(let i=0;i<pixels.length;i+=4)assert.ok(pixels[i]>=pixels[i+1]);
+  for(const {wood,lod} of batches){
+   assert.equal(wood.material.map,map);
+   const g=wood.geometry,p=g.attributes.position;
+   const sides=lod===0?7:5;
+   assert.ok(g.index.count/3<=(2+12)*4*sides);
+   const radius=i=>Math.hypot(p.getX(i),p.getZ(i));
+   assert.ok(radius(4*(sides+1))>radius(3*(sides+1)));
+   for(let i=0;i<p.count;i++)assert.ok(Number.isFinite(p.getX(i)+p.getY(i)+p.getZ(i)));
+  }
+ }finally{layer.dispose();layer.dispose();}
+ assert.equal(released,1);
+});

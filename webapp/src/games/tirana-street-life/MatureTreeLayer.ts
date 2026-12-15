@@ -84,6 +84,7 @@ function treeIndex(trees:Tree[]){
 export class MatureTreeLayer {
  readonly group=new T.Group();private disposed=false;private dead=false;private last=-Infinity;
  private crown?:CrownFoliage;
+ private readonly bark=barkGrain();
  private distanceIds?:Set<string>;
  private distanceLayers?:DistantBroadleafLayer[];private distanceReady?:number;private eye=new T.Vector3();
  private imported:ImportedTreeLayer;private importedReady=false;
@@ -132,7 +133,7 @@ export class MatureTreeLayer {
    }
    this.texture=new T.CanvasTexture(canvas);this.texture.colorSpace=T.SRGBColorSpace;
   }
-  const wood=new T.MeshStandardMaterial({color:0x8b8170,roughness:1});
+  const wood=new T.MeshStandardMaterial({color:0x978b78,map:this.bark,roughness:1});
   const leafNear=new T.MeshStandardMaterial({map:this.texture,color:this.crown?0xf7ffe6:0x71815b,roughness:.94,alphaTest:this.crown?.24:.45,side:T.DoubleSide});
   const leafFar=new T.MeshStandardMaterial({color:0x526945,roughness:1,flatShading:true});this.materials.push(wood,leafNear,leafFar);
   // Each trunk can occupy at most one slot in its shape's LOD. Preserve the
@@ -272,32 +273,89 @@ export class MatureTreeLayer {
   }
  }
  retire(){this.dead=true;}
- dispose(){if(this.disposed)return;this.disposed=true;this.dead=true;this.distanceLayers?.forEach(layer=>layer.dispose());this.imported.dispose();this.mediumImported.dispose();this.plane?.dispose();this.mediumIds.clear();this.group.removeFromParent();this.batches.forEach(b=>{b.wood.dispose();b.leaves.dispose();b.wood.geometry.dispose();b.leaves.geometry.dispose();});this.materials.forEach(m=>m.dispose());if(this.crown)this.crown.dispose();else this.texture.dispose();this.group.clear();}
+ dispose(){if(this.disposed)return;this.disposed=true;this.dead=true;this.distanceLayers?.forEach(layer=>layer.dispose());this.imported.dispose();this.mediumImported.dispose();this.plane?.dispose();this.mediumIds.clear();this.group.removeFromParent();this.batches.forEach(b=>{b.wood.dispose();b.leaves.dispose();b.wood.geometry.dispose();b.leaves.geometry.dispose();});this.bark.dispose();this.materials.forEach(m=>m.dispose());if(this.crown)this.crown.dispose();else this.texture.dispose();this.group.clear();}
+}
+
+// Four tapered sections share each ring. The bottom is slightly flared,
+// and the upper trunk bends into the crown instead of two capped tubes
+// crossing at a sharp angle. Keep one continuous UV along the bark.
+function treeWood(height:number,centres:number[][],detail:boolean){
+ const sides=detail?7:5;
+ const trunk=new T.CylinderGeometry(1,1,1,sides,4,true);
+ const p=trunk.getAttribute('position'),uv=trunk.getAttribute('uv');
+ const rings=[
+  [.065,height,.015,.004],[.036,height*.75,-.01,.022],
+  [.018,height*.53,-.025,.03],[.004,.11,-.006,.038],[0,0,0,.055]
+ ];
+ for(let i=0;i<p.count;i++){
+  const [x,y,z,r]=rings[Math.floor(i/(sides+1))];
+  const radius=r*(1+.13*Math.cos(3*uv.getX(i)*Math.PI*2));
+  p.setXYZ(i,x+radius*p.getX(i),y,z+radius*p.getZ(i));
+  uv.setY(i,y*3);
+ }
+ trunk.computeVertexNormals();
+ // Average duplicate seam normals without welding the UV seam.
+ const n=trunk.getAttribute('normal'),sum=new T.Vector3(),end=new T.Vector3();
+ for(let a=0;a<p.count;a+=sides+1){
+  const b=a+sides;
+  sum.fromBufferAttribute(n,a).add(end.fromBufferAttribute(n,b)).normalize();
+  for(const j of [a,b])n.setXYZ(j,sum.x,sum.y,sum.z);
+ }
+ const pieces=[trunk];
+ for(let i=0;i<centres.length;i++){
+  const [x,y,z]=centres[i];
+  // Vary branch origins along the same centreline as the trunk. Keep
+  // the first ring inside the trunk and the second bend inside the crown.
+  const level=Math.min(.72,y*.77/height)*(.79+.21*hash(i+2));
+  const k=level<.53?3:2,low=rings[k],high=rings[k-1];
+  const t=(level*height-low[1])/(high[1]-low[1]);
+  const start=new T.Vector3(low[0]+(high[0]-low[0])*t,level*height,low[2]+(high[2]-low[2])*t);
+  const tip=new T.Vector3(x*.92,y,z*.92),dir=tip.clone().sub(start);
+  // Two open spans use the former cap triangles for the elbow.
+  const limb=new T.CylinderGeometry(.002,.012,dir.length(),sides,2,true);
+  limb.applyQuaternion(new T.Quaternion().setFromUnitVectors(new T.Vector3(0,1,0),dir.clone().normalize()));
+  const mid=start.lerp(tip,.5);
+  limb.translate(mid.x,mid.y,mid.z);
+  const q=limb.getAttribute('position');
+  for(let j=sides+1;j<2*(sides+1);j++)q.setXYZ(j,q.getX(j)+dir.x*.11,q.getY(j)-dir.y*.11,q.getZ(j)+dir.z*.11);
+  limb.computeVertexNormals();
+  pieces.push(limb);
+ }
+ const wood=mergeGeometries(pieces)!;
+ for(const piece of pieces)piece.dispose();
+ return wood;
+}
+
+// Small, repeatable grain for the generated meshes only. Shared by all four
+// species and their detail levels, mipmapped to avoid grain shimmer in motion.
+function barkGrain(){
+ const width=64,height=128,bytes=new Uint8Array(width*height*4);
+ for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+  const v=y*Math.PI*2/height;
+  const u=x+.9*Math.sin(v*2+x*.1)+.46*Math.sin(v*5+x*.3);
+  const stripe=Math.floor(u*.5),rough=hash((stripe+32)%32+19);
+  const furrow=Math.max(0,1-Math.abs(u-2*stripe-1)*2.4);
+  const shade=Math.min(1,.77+rough*.21-.28*furrow+.14*(hash(y*width+x)-.5));
+  const i=4*(y*width+x);
+  bytes[i]=Math.round(249*shade);bytes[i+1]=Math.round(242*shade);bytes[i+2]=Math.round(225*shade);bytes[i+3]=255;
+ }
+ const texture=new T.DataTexture(bytes,width,height);
+ texture.wrapS=texture.wrapT=T.RepeatWrapping;
+ texture.generateMipmaps=true;texture.minFilter=T.LinearMipmapLinearFilter;texture.magFilter=T.LinearFilter;texture.needsUpdate=true;
+ return texture;
 }
 
 function treeGeometry(shape:string,detail:boolean,leafSprays:boolean){
- const wood:T.BufferGeometry[]=[],leaves:T.BufferGeometry[]=[];
+ const leaves:T.BufferGeometry[]=[];
  const umbrella=shape==='umbrella',column=shape==='column',garden=shape==='garden';
  const trunkTop=umbrella?.77:column?.8:garden?.49:.64;
- const line=(a:number[],b:number[],r1:number,r2:number)=>{
-  const start=new T.Vector3().fromArray(a),end=new T.Vector3().fromArray(b),direction=end.clone().sub(start);
-  const geo=new T.CylinderGeometry(r2,r1,direction.length(),detail?7:5,1);
-  geo.applyQuaternion(new T.Quaternion().setFromUnitVectors(new T.Vector3(0,1,0),direction.clone().normalize()));geo.translate(...start.add(end).multiplyScalar(.5).toArray() as [number,number,number]);
-  if(a[1]===0){
-   // The leaning lower trunk tilts its cylinder end cap. Seat the entire
-   // bottom ring, including its centre, before the instance height scales it.
-   const p=geo.getAttribute('position');
-   for(let i=0;i<p.count;i++)if(p.getY(i)<b[1]*.5)p.setY(i,0);
-  }
-  wood.push(geo);
- };
- line([0,0,0],[.018,trunkTop*.53,-.025],.045,.03);line([.018,trunkTop*.53,-.025],[.065,trunkTop,.015],.03,.011);
  const clusters=umbrella?12:column?14:garden?13:17;
+ const centres:number[][]=[];
  for(let i=0;i<clusters;i++){
   const a=i*2.399,spread=column?.17:umbrella?.34:.24;
   const radial=spread*(.55+hash(i+20)*.6),x=Math.cos(a)*radial,z=Math.sin(a)*radial;
   const y=umbrella?.81+hash(i+31)*.1:column?.35+i/clusters*.57:garden?.46+hash(i+31)*.4:.43+i/clusters*.49;
-  line([.025,trunkTop*.62,0],[x*.8,y-.04,z*.8],.012,.003);
+  centres.push([x,y,z]);
   const rx=column?.19:umbrella?.22:.23,ry=umbrella?.09:column?.11:.18;
   if(detail){
    for(let j=0;j<18;j++){
@@ -318,13 +376,18 @@ function treeGeometry(shape:string,detail:boolean,leafSprays:boolean){
   }
  }
  const merge=(geos:T.BufferGeometry[])=>{const out=mergeGeometries(geos)!;geos.forEach(g=>g.dispose());return out;};
- return {wood:merge(wood),leaves:merge(leaves)};
+ return {wood:treeWood(trunkTop,centres,detail),leaves:merge(leaves)};
 }
 
 /** 30 triangles per distant tree instead of hundreds of crown/branch triangles. */
 function distantTreeGeometry(shape:string){
  const column=shape==='column',umbrella=shape==='umbrella';
- const wood=new T.CylinderGeometry(.018,.035,.62,5).translate(0,.31,0);
+ // The old fixed .62 trunk ended below the .73 underside of an
+ // umbrella crown. Use the lowest point of this actual mesh, including
+ // the polyhedron's reduced vertical span, and bury the tip inside it.
  const leaves=new T.IcosahedronGeometry(1,0).scale(column?.2:.48,umbrella?.13:.32,column?.2:.43).translate(0,umbrella?.84:.7,0);
+ leaves.computeBoundingBox();
+ const top=Math.max(.62,leaves.boundingBox!.min.y+.055);
+ const wood=new T.CylinderGeometry(.018,.035,top,5,1,true).translate(0,top*.5,0);
  return {wood,leaves};
 }
