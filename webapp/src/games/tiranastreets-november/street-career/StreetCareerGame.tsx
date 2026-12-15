@@ -200,6 +200,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
     if (storyPreview) return;
     if (runtime.current?.start(id, difficulty)) setPanel(null);
   };
+  const failure = error || view?.graphicsError;
   const pointer = useStreetButtons(view?.ready && !view.paused && !panel && !failure
     ? runtime.current?.input : undefined);
   const board=runtime.current?.simulation.dispatch;
@@ -212,7 +213,6 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
   const primary = view?.actions.find(
     (a) => a.id === 'fire' || a.id === 'punch'
   );
-  const failure = error || view?.graphicsError;
   const p = view?.state.players.local,
     flying = !!p?.aircraftId,
     aircraft = flying ? (p?.aircraftId === view?.state.jet?.id ? view?.state.jet : view?.state.helicopters?.find(a=>a.id===p?.aircraftId)) : undefined,
