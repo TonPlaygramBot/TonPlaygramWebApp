@@ -1,8 +1,9 @@
 import {expect,test} from 'vitest';
 import {Box3,BoxGeometry,Group,Mesh,MeshStandardMaterial,Vector3} from 'three';
 import {AvatarCarry,legacyDisplayModel,shadeAvatarArtwork} from './AvatarCarry';
+import {avatarArtwork,finishArtwork,finishSlot} from './avatarArtwork';
 
-const channels=(a:AvatarCarry)=>[a.turn,a.tilt,a.sway,a.lift,a.release,a.entry];
+const channels=(a:AvatarCarry)=>[a.turn,a.tilt,a.sway,a.lift,a.release,a.entry,a.fingers];
 
 test('the first-person gesture follows the action clock across render rates and comes to rest',()=>{
   for (const compact of [false,true]) {
@@ -41,7 +42,7 @@ test('interruption eases to neutral, pauses retain the display, and switching cl
   expect(pose.entry).toBe(0);
   pose.sample('c',.56,true,.01);
   pose.reset();
-  expect(channels(pose)).toEqual([0,0,0,0,0,0]);
+  expect(channels(pose)).toEqual([0,0,0,0,0,0,0]);
 });
 
 test('animated palm targets stay distinct and never write back into the shared pose',()=>{
@@ -107,4 +108,65 @@ test('the authored luminous overlay is suppressed only on the duplicate artwork'
   mesh.geometry.dispose();
   material.dispose();
   map.dispose();
+});
+
+test('the hand takes a curved return path with fingers leading the movement',()=>{
+  const pose=new AvatarCarry();
+  for (const compact of [false,true]) {
+    pose.sample('a',0,compact,.01);
+    const start=pose.hand.clone();
+    pose.sample('a',.15,compact,.01);
+    expect(pose.fingers).toBeGreaterThan(pose.release);
+    const down=pose.sample('a',.4,compact,.01).hand.clone();
+    const rising=pose.sample('a',.65,compact,.01).hand.clone();
+    expect(down.x).toBeLessThan(rising.x);
+    expect(down.y).toBeLessThan(rising.y);
+    expect(down.z).toBeLessThan(rising.z);
+    expect(pose.sample('a',1,compact,.01).hand.distanceTo(start)).toBeLessThan(1e-7);
+    expect(pose.fingers).toBe(0);
+  }
+});
+
+
+test('display aliases share credited art without affecting unknown and reserved names',()=>{
+  for(const name of ['polyPistol01Attack','polyRevolver01Attack','polyRevolver02Attack',
+                     'polySmg01Attack','polyAssaultRifle01Attack']){
+    expect(avatarArtwork(name)).not.toBe(name);
+    expect(avatarArtwork(avatarArtwork(name))).toBe(avatarArtwork(name));
+  }
+  for (const name of ['','constructor','toString','unused']) expect(avatarArtwork(name)).toBe(name);
+});
+
+test('the fallback finish bakes once, preserving existing colour buffers and material maps',()=>{
+  const asset=new Group();
+  const part=new Mesh(new BoxGeometry(),new MeshStandardMaterial({name:'Wood'}));
+  asset.add(part);
+  finishArtwork(asset,'/unrelated.glb');
+  expect(part.material.vertexColors).toBe(false);
+  const path='/imported/polyShotgun01Attack.glb';
+  finishArtwork(asset,path);
+  const tint=part.geometry.getAttribute('color');
+  expect(tint.normalized).toBe(true);
+  expect(tint.count).toBe(part.geometry.getAttribute('position').count);
+  expect(new Set(tint.array).size).toBeGreaterThan(4);
+  expect(part.material.vertexColors).toBe(true);
+  finishArtwork(asset,path);
+  expect(part.geometry.getAttribute('color')).toBe(tint);
+  part.geometry.dispose();
+  part.material.dispose();
+});
+
+test('alternate colours do not overwrite the cached source, texture or geometry',()=>{
+  const source=new Group(), original=new Mesh(new BoxGeometry(),new MeshStandardMaterial());
+  source.add(original,original.clone());
+  const local=source.clone(true);
+  finishSlot(local,'polyRevolver02Attack');
+  const [first,second]=local.children as Mesh<BoxGeometry,MeshStandardMaterial>[];
+  expect(first.material).toBe(second.material);
+  expect(first.geometry).toBe(original.geometry);
+  expect(first.material.color.getHex()).not.toBe(original.material.color.getHex());
+  expect(original.material.color.getHex()).toBe(0xffffff);
+  first.material.dispose();
+  original.material.dispose();
+  original.geometry.dispose();
 });

@@ -31,6 +31,57 @@ const pulse = (t, attack, tail) => t < 0 ? 0 :
   Math.min(1, t / attack) * Math.exp(-t / tail);
 const hash = (str) => Array.from(str).reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619), 2166136261);
 
+// Small reusable mono takes. The UI uses two plucked notes with an airy
+// transition. Shoes and cloth use a moving band of noise with short grains.
+const accents = Object.freeze({
+  'ui-open': .15, 'ui-sweep': .24, 'ui-ready': .23,
+  'shoe-scuff': .16, 'shoe-splash': .215, 'cloth-lift': .26
+});
+function synthesizeAccent(key,v) {
+  const rate = FOLEY_SAMPLE_RATE;
+  const n = Math.round(rate * accents[key]);
+  const samples = new Float32Array(n);
+  const random = randomGenerator(hash(key) ^ Math.imul(v+1,0x85ebca6b));
+  const ready = key==='ui-ready', chime = ready || key==='ui-open';
+  const wet = key==='shoe-splash', scuff = key==='shoe-scuff';
+  const f = (ready ? 660 : 440) * (1 + (v-1)*.007);
+  const grainCount = wet ? 8 : scuff ? 13 : 0;
+  let bright = 0, dark = 0;
+  for(let i=0;i<n;i++) {
+    const t = i/rate, x = i/(n-1);
+    const sweep = Math.sin(Math.PI*x);
+    const color = wet ? .72 : scuff ? .39 : .1+.32*sweep;
+    bright += color * (random()-bright);
+    dark += (scuff ? .055 : .13) * (bright-dark);
+    const air = bright-dark;
+    let sample;
+    if (chime) {
+      const note = Math.sin(2*Math.PI*f*t) * pulse(t,.003,.044);
+      const high = Math.sin(3*Math.PI*f*t) * pulse(t-(ready ? .049 : .014),.004,.047);
+      sample = .32*note + (ready ? .29 : .16)*high + .22*air*pulse(t,.002,.018);
+    } else if (wet || scuff) {
+      sample = air*(wet ? .69 : .47)*pulse(t,.009,.078);
+    } else {
+      const fold = .82+.18*Math.cos(2*Math.PI*(11+v)*t);
+      sample = air*fold*sweep*sweep*(key==='cloth-lift' ? .86 : .66);
+    }
+    samples[i] = sample*Math.min(1,(n-i-1)/(.022*rate));
+  }
+  // Scatter little water drops or sole grains inside the same buffer so a
+  // brisk run doesn't allocate a Web Audio voice for every speck of detail.
+  for(let j=0;j<grainCount;j++) {
+    const start = Math.floor(n*(.08+.55*(1+random())*.5));
+    const hz = wet ? 950+random()*540 : 180+random()*70;
+    const length = Math.round(rate*(wet ? .031 : .011));
+    for(let i=0;i<length;i++) {
+      const t=i/rate;
+      const grain=wet ? Math.sin(2*Math.PI*hz*t*(1+9*t)) : random();
+      samples[start+i] += grain*.065*Math.sin(Math.PI*i/length)**2;
+    }
+  }
+  return samples;
+}
+
 export function streetFoleyKey(kind, severity) {
   if (kind === 'crash') return Number.isFinite(severity) && severity < 11 ? 'crash-light' : 'crash-heavy';
   if (kind === 'step') return 'step-paved';
@@ -54,10 +105,11 @@ export function streetStep(soundDistance, speed, dt, { grounded, onFoot, paved, 
 }
 
 export function synthesizeFoley(key, variant = 0) {
+  const v = Number.isInteger(variant) ? ((variant % FOLEY_VARIANTS) + FOLEY_VARIANTS) % FOLEY_VARIANTS : 0;
+  if (Object.hasOwn(accents,key)) return synthesizeAccent(key,v);
   const profile = clips[key];
   if (!profile) return null;
   const [duration, decay, bodyHz, bodyGain, colorHz, texture] = profile;
-  const v = Number.isInteger(variant) ? ((variant % FOLEY_VARIANTS) + FOLEY_VARIANTS) % FOLEY_VARIANTS : 0;
   const random = randomGenerator(hash(key) ^ Math.imul(v + 1, 0x85ebca6b));
   const n = Math.ceil((duration + (v - 1) * .012) * FOLEY_SAMPLE_RATE);
   const samples = new Float32Array(n);

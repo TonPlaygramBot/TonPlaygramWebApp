@@ -53,11 +53,34 @@ export function travelToRing(floor,bot,goal,stride,now,neighbors,plannedHeading)
  return straight;
 }
 
+// Fixed roster order let the first few blocked runners repeatedly exhaust
+// the budget. A map keeps requests in arrival order while their timestamps
+// refresh. Expire inactive requests without reordering the simulation.
+class ProbeOrder{
+ #waiting=new Map();
+ claim(runner,now,busy){
+  if(!busy){
+   for(const [next,last] of this.#waiting){
+    if(now-last>.30){this.#waiting.delete(next);continue;}
+    if(next!==runner)busy=true;
+    break;
+   }
+  }
+  if(busy){
+   this.#waiting.set(runner,now);
+   return false;
+  }
+  this.#waiting.delete(runner);
+  return true;
+ }
+}
+
 // Reuse the same checked street segments as the player's ring compass, only
 // when repeated tangent steering has failed. One entrant may advance a plan
 // per match update, sharing four candidate edges across the whole roster.
 const simulationClock=()=>0;
 export class EntrantRoutes{
+ #order=new ProbeOrder();
  active=null;
  attempts=0;
  completed=0;
@@ -79,14 +102,15 @@ export class EntrantRoutes{
   }
   if(d<state.best-.5){state.best=d;state.since=now;}
   if(this.active&&now-this.active.last>.3)this.active=null;
-  if(this.active&&this.active.state!==state)return null;
-  if(!this.active){
-   if(now-state.since<1.7||d<2.7||now<(r.probeAfter??0)||this.lastAdvance===now)return null;
+  if(this.active?.state!==state){
+   if(now-state.since<1.7||d<2.7||now<(r.probeAfter??0))return null;
+   if(!this.#order.claim(r,now,this.active!==null||this.lastAdvance===now))return null;
    const origin={x:bot.x,y:bot.y,z:bot.z};
    const target={x:goal.x,z:goal.z,radius:3};
    this.active={state,plan:new ReturnRoute(origin,target,now,bot.side?1:-1),last:now};
    r.probeAfter=now+4;
   }
+  if(this.lastAdvance===now)return bot;
   const {plan}=this.active;
   if(!plan.current(bot,goal,now)||now-plan.time>1.25){
    this.active=null;
@@ -121,6 +145,7 @@ export class EntrantRoutes{
 // future ring. Hold that choice while it remains suitable. The local route
 // checker can then work on one destination even as the centre translates.
 export class RingEntries {
+ #order=new ProbeOrder();
  lastCheck=-1;
  choose(bot,requested,arena,world,cars,now){
   const runner=bot.runner,aim=arena.outlook??arena.future??{...arena.center,radius:arena.radius};
@@ -128,7 +153,8 @@ export class RingEntries {
   if(plan&&plan.until>now&&plan.repath===bot.zoneRepath&&
    gap(bot,plan.point)>1.4&&gap(aim,plan.point)<aim.radius-.6&&Math.abs(plan.level-bot.y)<1.2)
    return plan.point;
-  if(this.lastCheck===now||arena.radius<8||now<(runner.nextEntry??0))return requested;
+  if(arena.radius<8||now<(runner.nextEntry??0))return requested;
+  if(!this.#order.claim(runner,now,this.lastCheck===now))return requested;
   // At most one fan per decision across all entrants. The final few metres
   // retain the close-quarters movement and personal spacing rules.
   this.lastCheck=now;

@@ -12,6 +12,7 @@ export class AvatarCarry {
   sway=0;
   lift=0;
   release=0;
+  fingers=0;
   readonly hand=new Vector3();
   readonly palm=new Vector3();
   readonly other=new Vector3();
@@ -23,7 +24,7 @@ export class AvatarCarry {
   reset() {
     this.previous=undefined;
     this.entry=this.entryTime=0;
-    this.turn=this.tilt=this.sway=this.lift=this.release=0;
+    this.turn=this.tilt=this.sway=this.lift=this.release=this.fingers=0;
     this.hand.set(0,0,0);
   }
 
@@ -49,8 +50,13 @@ export class AvatarCarry {
     this.sway+=(-.062*swing+.011*settle-this.sway)*mix;
     this.lift+=((compact?.046:.06)*swing-.012*settle-this.lift)*mix;
     this.release+=(open-this.release)*mix;
-    this.hand.x+=(-.105-.065*down-this.hand.x)*mix;
-    this.hand.y+=(-.17-.092*down+.048*settle-this.hand.y)*mix;
+    // The fingers soften first. Arc the wrist back through the frame on
+    // its own curve instead of reversing a straight downward movement.
+    const arc=windowWeight(t,.21,.48,.5,.81);
+    const sweep=windowWeight(t,.45,.63,.69,.89);
+    this.fingers+=(windowWeight(t,.03,.29,.5,.83)-this.fingers)*mix;
+    this.hand.x+=(-.105-(compact?.04:.064)*down-.027*arc+.022*sweep-this.hand.x)*mix;
+    this.hand.y+=(-.17-(compact?.076:.092)*down+.034*sweep+.038*settle-this.hand.y)*mix;
     this.hand.z+=(.36+.106*windowWeight(t,.42,.55,.62,.85)-this.hand.z)*mix;
     return this;
   }

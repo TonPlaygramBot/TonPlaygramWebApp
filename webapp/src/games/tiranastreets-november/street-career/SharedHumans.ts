@@ -7,7 +7,7 @@ import {clone} from 'three/examples/jsm/utils/SkeletonUtils.js';
 import {LivingVisuals} from '../livingVisuals';
 import type {NPC, Point} from '../shared/engine.mjs';
 import {ROYALE_CROUCH_DEPTH,stepRoyaleGroundMotion,stepRoyaleWeightTransfer} from '../battle-royale/royaleGroundMotion.mjs';
-import {ROYALE_HUMANS} from '../battle-royale/royaleHumanRoster.mjs';
+import {ROYALE_CATALOGUE,ROYALE_HUMANS} from '../battle-royale/royaleHumanRoster.mjs';
 import {nearbyHumans, actorRole, stableActorHash, type HumanAsset} from './humanRoster.mjs';
 
 import {chooseSharedHuman, type SharedAsset} from './sharedCastCore.mjs';
@@ -151,7 +151,7 @@ export class SharedHumans {
     for(const n of selected){
       const role=actorRole(n.kind);
       const royale=n.kind==='royale-opponent';
-      let asset=royale?(ROYALE_HUMANS.find(a=>a.id===n.avatarId)??ROYALE_HUMANS[stableActorHash(n.id)%ROYALE_HUMANS.length]):n.kind==='civilian'||n.kind==='dealer'||n.kind==='gang'
+      let asset=royale?(ROYALE_CATALOGUE.find(a=>a.id===n.avatarId)??ROYALE_HUMANS[stableActorHash(n.id)%ROYALE_HUMANS.length]):n.kind==='civilian'||n.kind==='dealer'||n.kind==='gang'
         ? this.cast.find(a=>a.id===`tirana-citizen-${stableActorHash(n.id)%8}`)||chooseSharedHuman(n,available)
         : chooseSharedHuman(n,available);
       this.request(asset);
@@ -159,7 +159,7 @@ export class SharedHumans {
       // Keep a loaded actor during a slow request, but allow the requested
       // original to replace a temporary fallback as soon as it is available.
       if(!this.sources.has(asset.url)){
-        const pool=royale?ROYALE_HUMANS:this.cast;
+        const pool=royale?ROYALE_CATALOGUE:this.cast;
         const fallback=shown&&shown.role===role?pool.find(a=>a.id===shown.asset):undefined;
         if(fallback)asset=fallback;
         else if(this.failed.has(asset.url))asset=pool.find(a=>a.url.startsWith('/')&&a.roles.includes(role)&&this.sources.has(a.url))||asset;
@@ -177,12 +177,15 @@ export class SharedHumans {
       a.root.position.x+=(n.x-a.root.position.x)*alpha;a.root.position.z+=(n.z-a.root.position.z)*alpha;
       // Animate the displacement actually shown, including stops at obstacles.
       // A teleport/resume is placement, never a half-second sprint animation.
-      const measured=n.health<=0?0:discontinuity?Math.min(10,Math.abs(n.speed||0)):elapsed>0?Math.min(10,Math.hypot(a.root.position.x-previousX,a.root.position.z-previousZ)/elapsed):a.gaitSpeed;
+      const travelled=Math.hypot(a.root.position.x-previousX,a.root.position.z-previousZ);
+      const measured=n.health<=0?0:discontinuity?Math.min(10,Math.abs(n.speed||0)):elapsed>0?Math.min(10,travelled/elapsed):a.gaitSpeed;
+      if(n.kind==='civilian')a.animation.pedestrianTravel(elapsed>0?travelled:0,discontinuity,this.calm?.matches);
       a.gaitSpeed+=(measured-a.gaitSpeed)*(discontinuity?1:1-Math.exp(-elapsed*18));a.placed=true;
       if(royale)a.royaleCrouch=stepRoyaleGroundMotion(a.royaleCrouch,n.anim,elapsed,discontinuity);
       const floor=n.y??groundHeight(a.root.position.x,a.root.position.z);
       const oldOffset=royale?a.royaleStanceOffset:0;
-      const offset=royale ? .009-ROYALE_CROUCH_DEPTH*a.royaleCrouch : n.motion==='cycle'?-.18:n.anim==='cover'||n.anim==='crouch'?-.24:.06;
+      const citizen=n.kind==='civilian'&&a.asset.startsWith('tirana-citizen-');
+      const offset=royale ? .009-ROYALE_CROUCH_DEPTH*a.royaleCrouch : n.motion==='cycle'?-.18:n.anim==='cover'||n.anim==='crouch'?-.24:citizen?.009:.06;
       // Smooth terrain/position independently: the stance offset and skeletal
       // foot compensation must use the same blend weight on this frame.
       const floorStart=a.root.position.y-oldOffset;

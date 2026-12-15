@@ -15,6 +15,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { Actor } from '../cityBaseRenderer';
 import type { Player, Car } from '../shared/engine.mjs';
 import type { BodyState } from './StreetSimulation.mjs';
+import { avatarArtwork, finishArtwork, finishSlot } from './avatarArtwork';
 import { weaponModelUrl } from '../livingVisuals';
 import {calibrateWeaponModel, hideAuthoredWeaponHands} from '../weaponCalibration';
 import { WEAPON_BY_ID } from '../shared/weapons.mjs';
@@ -147,6 +148,7 @@ export class FirstPersonBody {
   private retryAt = new Map<string,number>();
   private attempts = new Map<string,number>();
   private models = new Map<string, T.Group>();
+  private readonly sharedArt = new Map<string,T.Group>();
   private loading = new Set<string>();
   private requests = new Map<string, Promise<void>>();
   private dead = false;
@@ -305,8 +307,19 @@ export class FirstPersonBody {
       // floating mesh. Reuse the intact starter art for this avatar loader.
       // The inventory, world asset registry and save ids stay unchanged.
       const artwork = id==='fpsGunAttack' || id==='shotgunBlastAttack' ? 'polyShotgun01Attack' : model;
-      const url = new URL(weaponModelUrl(artwork), window.location.href),
-        response = await fetch(url, { signal: abort.signal,cache:this.attempts.has(id)?'reload':'default' });
+      const preferred = avatarArtwork(artwork);
+      const variant = this.attempts.has(id) ? artwork : preferred;
+      const url = new URL(weaponModelUrl(variant), window.location.href);
+      const key = url.pathname+'|'+weaponAnchors(id).length;
+      const reusable=this.sharedArt.get(key);
+      if(reusable) {
+        const local=reusable.clone(true);
+        finishSlot(local,id);
+        this.foreground.measure(local);
+        this.models.set(id,local);
+        return;
+      }
+      const response = await fetch(url, { signal: abort.signal,cache:this.attempts.has(id)?'reload':'default' });
       if (!response.ok) throw Error('HTTP ' + response.status);
       const bytes = await response.arrayBuffer();
       clearTimeout(timer); // CPU/GPU decoding is not a failed network transfer.
@@ -324,7 +337,9 @@ export class FirstPersonBody {
       hideAuthoredWeaponHands(source, url.href);
       prepared = prepareWeaponScene(source);
       shadeAvatarArtwork(prepared,url.pathname);
+      finishArtwork(prepared,url.pathname);
       const wrapper = calibrateWeaponModel(prepared, url.href, weaponAnchors(id).length);
+      if (url.pathname.endsWith('/living/shotgun.glb')) wrapper.userData.longPortraitArt = true;
       wrapper.traverse((o) => {
         if (o instanceof T.Mesh) {
           o.castShadow = false;
@@ -339,6 +354,12 @@ export class FirstPersonBody {
       if (display) this.displayModels.set(id,display);
       this.foreground.measure(display ?? wrapper);
       this.models.set(id, wrapper);
+      // The hidden original skin is never rendered or animated. The
+      // local rig supplies the hands. Cache an unmounted, neutral clone.
+      if (/\/(?:shotgun|smith|makarovAttack|vityazAttack|adaptiveCombatRifleAttack)\.glb$/.test(url.pathname)) {
+        if (!this.sharedArt.has(key)) this.sharedArt.set(key,wrapper.clone(true));
+        finishSlot(wrapper,id);
+      }
       this.retryAt.delete(id);this.attempts.delete(id);
       for(let i=this.errors.length-1;i>=0;i--)if(this.errors[i].startsWith(`Held weapon ${id}:`))this.errors.splice(i,1);
     } catch (e) {
@@ -826,7 +847,7 @@ export class FirstPersonBody {
           ? { inward:this.supportInward.set(0,0,-1).applyQuaternion(weaponRotation),
               meters:Math.min(.25,pose.anchors.length*.28)*(1-releaseSupport) }
           : undefined;
-        const strength=frame.curl*(side==='left'?1-Math.max(solveProp?releaseSupport:0,pickup?.release??0):1);
+        const strength=frame.curl*(side==='left'?1-Math.max(solveProp?(carry?.fingers??releaseSupport):0,pickup?.release??0):1);
         const useRestPose=viewBlend && this.turiLookImpact;
         solved=solveHumanoidGrip(root,this.bones,side,target,along,normal,useRestPose?0:strength,visualReach);
         if (solved && useRestPose) poseHumanoidFist(root,this.bones,side,strength,this.rests);
@@ -933,8 +954,9 @@ export class FirstPersonBody {
     this.release?.();
     this.foreground.clear();
     this.weapon.removeFromParent();
-    disposeWeaponResources([...this.models.values()]);
+    disposeWeaponResources([...this.models.values(), ...this.sharedArt.values()]);
     this.models.clear();
+    this.sharedArt.clear();
     this.displayModels.clear();
     this.mounted?.removeFromParent();
     this.mounted=undefined;

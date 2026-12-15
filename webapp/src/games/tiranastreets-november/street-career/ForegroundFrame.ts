@@ -89,6 +89,15 @@ export class ForegroundFrame {
     const tall=Math.min(1,Math.max(0,(excess-.045)/.055));
     this.transform.elements[9]=tangent*(.065+.165*tall)*weight;
     this.transform.elements[13]=-excess*scale;
+    // For the long textured avatar art, the near plane used to slice
+    // through the bottom of the silhouette. Shear only the colour pass
+    // down around a point in front of the avatar. Leave clip depth,
+    // camera, world and the centre of the screen intact.
+    if (model.userData.longPortraitArt) {
+      const drop = Math.max(0, camera.near - .03) * tangent * 1.27;
+      this.transform.elements[13]-=drop;
+      this.transform.elements[9]-=drop / .82;
+    }
     this.transform.premultiply(this.basis).multiply(this.inverse);
   }
 }

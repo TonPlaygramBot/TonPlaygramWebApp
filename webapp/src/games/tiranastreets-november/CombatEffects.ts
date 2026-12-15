@@ -8,14 +8,24 @@ import {roadCrashVisuals} from './roadCrashVisuals.mjs';
 import {arcadeBlastFrame} from './street-career/arcadeActionCue.mjs';
 type Point = {x:number;y:number;z:number};
 type Event = {id:number;kind:string;x:number;y?:number;z:number;toX:number;toY?:number;toZ:number;radius?:number;severity?:number;ejectX?:number;ejectY?:number;ejectZ?:number;weapon?:string;hitKind?:string;nx?:number;ny?:number;nz?:number;floorY?:number};
-type Landing = {x:number;z:number;slopeX:number;slopeZ:number};
+type Landing = {x:number;z:number;slopeX:number;slopeZ:number;primary:boolean};
+const finishes={
+  wall:   {chip:0xc3ad90, haze:0xd2baa1, spread:.78,  lift:1.18, size:.032, life:.43},
+  ground: {chip:0x6a6964, haze:0x958f84, spread:1.38, lift:.78,  size:.037, life:.48},
+  car:    {chip:0x9eafc0, haze:0xffdfa8, spread:.68,  lift:1.42, size:.021, life:.3},
+  glass:  {chip:0xb7e0e9, haze:0xd9fcff, spread:1.18, lift:1.35, size:.048, life:1.12}
+};
+type Finish=keyof typeof finishes;
+type Fragment={phase:'fall'|'bounce'|'roll';remaining:number};
 type Particle = {
   p:T.Vector3;v:T.Vector3;age:number;life:number;size:number;spin:number;floor:number;kind:number;
   trace?:{from:T.Vector3;distance:number};rendered?:boolean;caseLength?:number;
-  landing?:Landing;settled?:boolean;sampledFloor?:boolean
+  landing?:Landing;settled?:boolean;finish?:Finish;fragment?:Fragment
 };
 type Pool = {mesh:T.InstancedMesh;alpha:T.InstancedBufferAttribute;items:Particle[];free:Particle[];capacity:number};
 const flat=(_x:number,_z:number)=>0;
+const rollDuration=.14;
+const fallTime=(height:number,rise:number)=>(rise+Math.sqrt(rise*rise+19.62*Math.max(0,height)))/9.81;
 
 /** Bounded instanced particles and ground traces. Simulation owns damage;
  * these reusable pools never create a mesh/material for an individual shot. */
@@ -28,6 +38,11 @@ export class CombatEffects {
   private pools:Pool[]=[];
   private transform=new T.Object3D();
   private color=new T.Color();
+  private contactNormal=new T.Vector3();
+  private tangent=new T.Vector3();
+  private bitangent=new T.Vector3();
+  private velocity=new T.Vector3();
+  private viewRotation=new T.Quaternion();
   private lastEvent=0;
   private emission=0;
   private readonly blastRingGeometry=new T.RingGeometry(.88,1,24).rotateX(-Math.PI/2);
@@ -80,7 +95,8 @@ export class CombatEffects {
   private particle(kind:number,at:Point,v:Point,life:number,size:number,floor=0) {
     const pool=this.pools[kind],p=pool.free.pop()??pool.items.shift()!;
     p.p.set(at.x,at.y,at.z);p.v.set(v.x,v.y,v.z);p.age=0;p.life=life;p.size=size;p.spin=Math.random()*Math.PI*2;p.floor=floor;p.rendered=false;p.caseLength=undefined;
-    p.settled=p.sampledFloor=false;
+    p.settled=false;p.finish=undefined;
+    if(p.fragment){p.fragment.phase='fall';p.fragment.remaining=-1;}
     pool.items.push(p);
     return p;
   }
@@ -99,22 +115,59 @@ export class CombatEffects {
     // the same .24 upper limit used by the walking presentation.
     return Math.max(base+Math.max(.09,offset),Math.min(base+.24,walk));
   }
-  private settleFleck(p:Particle){
-    if(p.v.y>=0 || p.p.y>=p.floor+.28)return;
-    // At most one sidewalk lookup per descent, never while at rest.
-    if(this.paving&&!p.sampledFloor){
-      const surface=this.visibleFloor(p.p.x,p.p.z,0);
-      if(Number.isFinite(surface))p.floor=surface;
-      p.sampledFloor=true;
+  // Split only at the two visible contacts. Carry the rest of the frame
+  // into the next animation phase, even on slow displays.
+  private advanceFragment(p:Particle,dt:number,reduced:boolean){
+    const fleck=p.kind===3, clearance=p.size*(fleck?.8:.45);
+    const f=p.fragment??={phase:'fall',remaining:-1};
+    if(reduced){
+      if(fleck&&this.paving){
+        const y=this.visibleFloor(p.p.x,p.p.z,0);
+        if(Number.isFinite(y))p.floor=y;
+      }
+      p.p.y=p.floor+clearance;p.v.setScalar(0);p.settled=true;
+      return;
     }
-    const rest=p.floor+p.size*.8;
-    if(p.p.y>rest)return;
-    p.p.y=rest;
-    p.settled=this.reducedMotion?.matches||p.v.y> -1.6;
-    if(p.settled)p.v.setScalar(0);
-    else{
-      p.v.set(p.v.x*.36,-p.v.y*.19,p.v.z*.36);
-      p.sampledFloor=false;
+    while(dt>0){
+      if(f.phase==='roll'){
+        const step=Math.min(dt,f.remaining);
+        // Translation already has the current velocity. The angular
+        // velocity starts at 8 and slows by the same fraction.
+        const travelTime=step*(1-.5*step/f.remaining);
+        p.p.addScaledVector(p.v,travelTime);
+        p.spin+=travelTime*8*f.remaining/rollDuration;
+        p.v.multiplyScalar(1-step/f.remaining);
+        f.remaining-=step;
+        if(f.remaining<=1e-8)p.settled=true;
+        return;
+      }
+      if(f.remaining<0){
+        // Look up the visible sidewalk at the expected landing, once per
+        // descent. Other debris already has the contact surface's floor.
+        if(fleck&&this.paving){
+          const time=fallTime(p.p.y-p.floor-clearance,p.v.y);
+          const y=this.visibleFloor(p.p.x+p.v.x*time,p.p.z+p.v.z*time,0);
+          if(Number.isFinite(y))p.floor=y;
+        }
+        f.remaining=fallTime(p.p.y-p.floor-clearance,p.v.y);
+      }
+      const step=Math.min(dt,f.remaining);
+      p.p.addScaledVector(p.v,step);
+      p.p.y-=4.905*step*step;p.v.y-=9.81*step;
+      p.spin+=step*(f.phase==='bounce'?8:fleck?13:6+p.size*90);
+      dt-=step;f.remaining-=step;
+      if(f.remaining>1e-8)return;
+      p.p.y=p.floor+clearance;
+      if(f.phase==='fall'&&p.v.y< -1.6){
+        f.phase='bounce';f.remaining=-1;
+        p.v.set(p.v.x*.36,-p.v.y*.19,p.v.z*.36);
+      }else if(fleck){
+        f.phase='roll';f.remaining=rollDuration;
+        p.v.set(p.v.x*.48,0,p.v.z*.48);
+      }else{
+        p.v.setScalar(0);p.settled=true;
+        return;
+      }
     }
   }
   /** A short tapered stroke from a confirmed avatar event. Compute landing
@@ -141,26 +194,46 @@ export class CombatEffects {
         this.bloodMarks.add(x,y,z,size,angle,slopeX,slopeZ);
         continue;
       }
-      const rise=.12+i*.21,life=(rise+Math.sqrt(rise*rise+19.62*(at.y-y)))/9.81;
+      const rise=.12+i*.21,life=fallTime(at.y-y,rise);
       const p=this.particle(6,at,{x:ux*distance/life,y:rise,z:uz*distance/life},life,size/3,y);
       p.spin=angle;
-      const landing=p.landing??={x:0,z:0,slopeX:0,slopeZ:0};
-      landing.x=x;landing.z=z;landing.slopeX=slopeX;landing.slopeZ=slopeZ;
+      const landing=p.landing??={x:0,z:0,slopeX:0,slopeZ:0,primary:false};
+      landing.x=x;landing.z=z;landing.slopeX=slopeX;landing.slopeZ=slopeZ;landing.primary=i===0;
     }
   }
   /** A material-aware, surface-directed impact burst; marks are owned by
    * SurfaceImpactMarks, which anchors moving vehicle panels correctly. */
   surfaceHit(at:Point,normal:Point={x:0,y:1,z:0},kind='wall',floor=0){
     if(![at.x,at.y,at.z,normal.x,normal.y,normal.z,floor].every(Number.isFinite))return;
-    const length=Math.hypot(normal.x,normal.y,normal.z)||1;
-    if(kind==='glass'){
-      // Angular lightweight shards fall and bounce; no new geometry per hit.
-      for(let i=0;i<9;i++)this.particle(7,at,{x:normal.x/length*(.7+Math.random()*1.5)+(Math.random()-.5)*1.1,y:normal.y/length*1.2+.4+Math.random()*1.1,z:normal.z/length*(.7+Math.random()*1.5)+(Math.random()-.5)*1.1},.55+Math.random()*.85,.025+Math.random()*.055,floor);
+    const finish:Finish=kind==='glass'||kind==='car'||kind==='ground'?kind:'wall';
+    const style=finishes[finish],v=this.velocity;
+    if(this.reducedMotion?.matches){
+      const cue=this.particle(5,at,v.setScalar(0),.35,.14,floor);
+      cue.finish=finish;cue.settled=true;
       return;
     }
-    for(let i=0;i<4;i++)this.particle(2,at,{x:normal.x/length*(.7+Math.random())+(Math.random()-.5),y:normal.y/length*1.4+Math.random(),z:normal.z/length*(.7+Math.random())+(Math.random()-.5)},.25+Math.random()*.15,kind==='car'?.017:.03,floor);
-    if(kind==='car')this.particle(0,at,{x:normal.x*.2,y:normal.y*.2,z:normal.z*.2},.06,.12,floor);
-    else this.particle(5,at,{x:normal.x*.2,y:.3+Math.max(0,normal.y)*.2,z:normal.z*.2},.45,.17,floor);
+    // Spread in the tangent plane, keeping every chip on the visible
+    // side of the surface, even at steep slopes and rounded panels.
+    const n=this.contactNormal.set(normal.x,normal.y,normal.z).normalize();
+    if(!n.lengthSq())n.set(0,1,0);
+    const side=this.tangent;
+    if(Math.abs(n.y)>.95)side.set(1,0,0);else side.set(0,1,0);
+    side.cross(n).normalize();
+    const up=this.bitangent.crossVectors(n,side);
+    const glass=finish==='glass',count=glass?9:4,start=Math.random()*Math.PI*2;
+    for(let i=0;i<count;i++){
+      const angle=start+i*2*Math.PI/count;
+      const radial=style.spread*(.55+Math.random()*.6);
+      v.copy(n).multiplyScalar(style.lift*(.72+.55*Math.random()));
+      v.addScaledVector(side,Math.cos(angle)*radial);
+      v.addScaledVector(up,Math.sin(angle)*radial+(Math.abs(n.y)<.95?.55:0));
+      this.particle(glass?7:2,at,v,style.life*(.72+Math.random()*.48),style.size*(.7+Math.random()*.7),floor).finish=finish;
+    }
+    if(glass)return;
+    const glint=finish==='car';
+    v.copy(n).multiplyScalar(.18);
+    if(!glint)v.y+=finish==='ground'?.16:.34;
+    this.particle(glint?0:5,at,v,glint?.085:.48,glint?.12:.17,floor).finish=finish;
   }
   shot(from:Point,to:Point,floor=0,ejection?:Point,weapon?:string) {
     const d=new T.Vector3(to.x-from.x,to.y-from.y,to.z-from.z),length=d.length();d.normalize();
@@ -259,13 +332,14 @@ export class CombatEffects {
     };visit(scene);
   }
   update(dt:number,camera:T.Camera,fires:Point[]=[],missiles:(Point&{id?:number;direction?:Point})[]=[],battery=false) {
+    if(!Number.isFinite(dt)||dt<=0)return;
+    const reduced=!!this.reducedMotion?.matches;
     for(const ring of this.blastRings){
-      ring.age+=Math.max(0,dt);
-      const frame=battery||this.reducedMotion?.matches?null:arcadeBlastFrame(ring.age);
+      ring.age+=dt;
+      const frame=battery||reduced?null:arcadeBlastFrame(ring.age);
       ring.mesh.visible=!!frame;
       if(frame){ring.mesh.scale.setScalar(frame.scale);ring.mesh.material.opacity=frame.opacity;}
     }
-    if(!Number.isFinite(dt)||dt<=0)return;
     for(let i=this.dustQueue.length-1;i>=0;i--){const q=this.dustQueue[i];q.delay-=dt;if(q.delay<=0){if(q.delay> -4.5)this.dust(q.at,q.radius,q.floor);this.dustQueue.splice(i,1);}}
     const ids=new Set<number>();
     for(const [index,missile]of missiles.slice(0,8).entries()){
@@ -290,23 +364,30 @@ export class CombatEffects {
     }
     for(let k=0;k<this.pools.length;k++){
       const pool=this.pools[k];
-      for(let i=pool.items.length-1;i>=0;i--){const p=pool.items[i];const step=p.rendered?dt:0;p.age+=step;
+      if(k===6&&pool.items.length)this.viewRotation.copy(camera.quaternion).invert();
+      for(let i=pool.items.length-1;i>=0;i--){
+        const p=pool.items[i],step=p.rendered||p.finish||k===3||k===6?dt:0;
+        p.age+=step;
+        if(reduced&&(p.finish||k===6)&&!p.settled)p.age=p.life;
         // Visibility only limits GPU submissions. Every live slot ages, including
         // particles omitted by battery mode, so hidden effects cannot accumulate.
         p.rendered=true;
         if(p.age>=p.life){
-          if(k===6&&p.landing){
+          if(k===6&&p.landing&&(!reduced||p.landing.primary)){
             const {x,z,slopeX,slopeZ}=p.landing;
             this.bloodMarks.add(x,p.floor,z,p.size*3,p.spin,slopeX,slopeZ);
           }
           pool.items.splice(i,1);pool.free.push(p);continue;
         }
         if(p.settled)continue;
-        if(k===1||k===5){const blend=1-Math.exp(-step*.25);p.v.x+=(.22-p.v.x)*blend;p.v.z+=(.12-p.v.z)*blend;}
-        if(k!==4){p.p.addScaledVector(p.v,step);if(k===2||k===3||k===6||k===7){p.p.y-=4.905*step*step;p.v.y-=9.81*step;if(k!==6)p.spin+=step*5;}}
-        if(k===2||k===3||k===7)p.v.multiplyScalar(Math.exp(-step*.22));
-        if(k===3)this.settleFleck(p);
-        if((k===2||k===7)&&p.p.y<p.floor+.03){p.p.y=p.floor+.03;p.v.y=Math.abs(p.v.y)*.22;p.v.x*=.7;p.v.z*=.7;}
+        if(k===3||p.finish&&(k===2||k===7)){
+          this.advanceFragment(p,step,reduced);
+          continue;
+        }
+        if(k===1||k===5&&!p.finish){const blend=1-Math.exp(-step*.25);p.v.x+=(.22-p.v.x)*blend;p.v.z+=(.12-p.v.z)*blend;}
+        if(k!==4){p.p.addScaledVector(p.v,step);if(k===2||k===6){p.p.y-=4.905*step*step;p.v.y-=9.81*step;if(k!==6)p.spin+=step*5;}}
+        if(k===2)p.v.multiplyScalar(Math.exp(-step*.22));
+        if(k===2&&p.p.y<p.floor+.03){p.p.y=p.floor+.03;p.v.y=Math.abs(p.v.y)*.22;p.v.x*=.7;p.v.z*=.7;}
       }
       const budget=battery?Math.ceil(pool.capacity*.55):pool.capacity,range=k===7?(battery?40:75):k===6?(battery?40:75):k===3?(battery?35:65):(battery?160:300);
       let count=0;
@@ -315,22 +396,38 @@ export class CombatEffects {
         if(p.p.distanceToSquared(camera.position)>range*range)continue;
         this.transform.position.copy(p.p);
         this.transform.quaternion.copy(camera.quaternion);
-        if(k<2||k===5)this.transform.scale.setScalar(p.size*(1+t*(k===0?1.3:2.5)));
+        if(k<2||k===5)this.transform.scale.setScalar(p.settled?p.size:p.size*(1+t*(k===0?1.3:2.5)));
         else if(k===3){
-          if(p.settled)this.transform.rotation.set(0,p.spin,0);
-          else this.transform.rotation.set(p.spin,p.spin*.7,p.spin*.3);
+          const tilt=p.settled?0:p.fragment?.phase==='roll'?p.fragment.remaining/rollDuration:1;
+          this.transform.rotation.set(Math.sin(p.spin)*tilt,p.spin*.7,Math.cos(p.spin)*tilt);
           this.transform.scale.set(p.size*1.35,p.size*1.35,p.caseLength??p.size*2.8);
         }
-        else if(k===6)this.transform.scale.set(p.size,p.size*1.5,1);
+        else if(k===6){
+          // Project motion into the view plane. The soft cue rounds out
+          // near the apex and follows the arc without adding trail meshes.
+          const v=this.velocity.copy(p.v).applyQuaternion(this.viewRotation);
+          const stretch=1+Math.min(.95,Math.hypot(v.x,v.y)*.23);
+          this.transform.rotateZ(Math.atan2(-v.x,v.y));
+          this.transform.scale.set(p.size/Math.sqrt(stretch),p.size*stretch,1);
+        }
         else if(k===4){
           const span=tracerSpan(p.trace!.distance,Math.max(p.age,Math.min(dt,p.life,1/60)));this.trailDirection.copy(p.v).normalize();
           this.transform.position.copy(p.trace!.from).addScaledVector(this.trailDirection,span.center);
           this.transform.quaternion.setFromUnitVectors(this.trailUp,this.trailDirection);
           this.transform.scale.set(p.size,p.size,span.length);
         }
-        else{this.transform.rotation.set(p.spin,p.spin*.7,p.spin*.3);this.transform.scale.set(p.size,p.size,k===7?p.size*.6:p.size);}
+        else if(p.finish){
+          if(p.settled)this.transform.rotation.set(-Math.PI/2,0,p.spin);
+          else this.transform.rotation.set(p.spin,p.spin*.7,p.spin*.3);
+          const sliver=p.finish==='car'||p.finish==='glass';
+          this.transform.scale.set(p.size*(sliver?1.45:1),p.size*.72,p.size*(sliver?.26:.7));
+        }
+        else{this.transform.rotation.set(p.spin,p.spin*.7,p.spin*.3);this.transform.scale.setScalar(p.size);}
         this.transform.updateMatrix();pool.mesh.setMatrixAt(count,this.transform.matrix);
-        this.color.set(k===0?(t<.25?0xffedbc:t<.65?0xffa336:0xb13912):k===1?0x555559:k===2?0x82796b:k===3?0xe4b858:k===5?0xa79a84:k===6?0xb72a36:k===7?0xc3e6ee:0xffd794);
+        if(p.finish){
+          const style=finishes[p.finish];
+          this.color.set(k===2||k===7?style.chip:style.haze);
+        }else this.color.set(k===0?(t<.25?0xffedbc:t<.65?0xffa336:0xb13912):k===1?0x555559:k===2?0x82796b:k===3?0xe4b858:k===5?0xa79a84:k===6?0xb72a36:0xffd794);
         const alpha=k===3?Math.min(1,(1-t)*3):k===6?1-.45*t:k===4?Math.max(.3,1-t):(1-t)*(k===1||k===5?.45:k===7?.78:1);
         pool.mesh.setColorAt(count,this.color);pool.alpha.setX(count,alpha);count++;
       }

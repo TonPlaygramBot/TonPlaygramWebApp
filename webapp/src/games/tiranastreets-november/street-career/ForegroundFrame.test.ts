@@ -145,3 +145,26 @@ test('the display copy follows camera changes and a pending swap unmounts the ol
   expect(release).toHaveBeenCalledTimes(1);
   expect(cache.displayModels.size).toBe(0);
 });
+
+test('long portrait art leaves the bottom of frame before the near plane without changing world depth',()=>{
+  for(const [w,h] of [[360,800],[390,844],[430,932]]){
+    const camera=new T.PerspectiveCamera(57,w/h,.15,600);
+    camera.updateMatrixWorld(true);
+    const frame=new ForegroundFrame(), prop=new T.Mesh(), hand=new T.Mesh();
+    prop.userData.longPortraitArt=true;
+    prop.position.set(0,-.04,-.151);
+    hand.position.copy(prop.position);
+    prop.updateMatrixWorld();hand.updateMatrixWorld();
+    const ordinary=prop.position.clone().project(camera);
+    frame.update(camera,hand,prop,prop,1);
+    const displayed=drawPoint(prop,camera);
+    expect(displayed.distanceTo(drawPoint(hand,camera))).toBeLessThan(1e-8);
+    expect(displayed.z).toBeCloseTo(ordinary.z,8);
+    expect(displayed.y).toBeLessThan(-1);
+    prop.position.set(0,0,-.82);
+    prop.updateMatrixWorld();
+    expect(drawPoint(prop,camera).y).toBeCloseTo(-.065,7);
+    frame.clear();
+    expect(drawPoint(hand,camera).distanceTo(ordinary)).toBeLessThan(1e-8);
+  }
+});

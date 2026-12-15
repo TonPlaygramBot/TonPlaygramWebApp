@@ -77,7 +77,8 @@ export function exploreGoal(bot,profile,arena,world,now){
  const r=bot.runner;
  const {center,radius}=arena;
  let stop=r.waypoint;
- if(stop&&((!stop.failed&&gap(bot,stop)<1.9)||now>=stop.until||gap(stop,center)>radius*.84||stop.turn!==bot.turn)){
+ if(stop&&(now>=stop.until||stop.turn!==bot.turn||
+    !stop.failed&&(gap(bot,stop)<1.9||gap(stop,center)>radius*.84))){
   r.lastStop=stop;
   stop=r.waypoint=null;
  }
@@ -88,13 +89,24 @@ export function exploreGoal(bot,profile,arena,world,now){
  if(!stop){
   const angle=r.heading+turn*(++r.visit);
   const band=clamp(profile.patrol+.12*Math.sin(angle*3),.2,.72);
+  // Use the personal band for direction. Walking to the opposite side of
+  // a large ring before the stop expires is often impossible. Leave time
+  // for bends, pivots and the slower pace of a tired runner.
+  const seconds=5.5+r.stride*2;
+  const reach=seconds*profile.pace*r.pace*(r.tired?.55:.68);
   for(let k=0;k<3;k++){
    const a=angle+turn*k;
-   const x=center.x+Math.cos(a)*radius*band,z=center.z+Math.sin(a)*radius*band;
-   if(r.lastStop&&Math.hypot(x-r.lastStop.x,z-r.lastStop.z)<Math.min(5,radius*.5))continue;
+   const dx=center.x+Math.cos(a)*radius*band-bot.x,dz=center.z+Math.sin(a)*radius*band-bot.z;
+   const distance=Math.hypot(dx,dz);
+   if(distance<1.95)continue;
+   // The last two candidates also try shorter walks on a cluttered block.
+   const scale=Math.min(1,reach*(1-k*.25)/distance);
+   const x=bot.x+dx*scale,z=bot.z+dz*scale;
+   if(Math.hypot(x-center.x,z-center.z)>radius*.84)continue;
+   if(r.lastStop&&!r.lastStop.failed&&Math.hypot(x-r.lastStop.x,z-r.lastStop.z)<Math.min(5,radius*.5))continue;
    const y=world.surface(x,z,-Infinity);
    if(!Number.isFinite(y)||!world.clearance({x,z,y:y+.08},1.78,.36))continue;
-   stop={x,z,turn:bot.turn,until:now+5.5+r.stride*2};
+   stop={x,z,turn:bot.turn,until:now+seconds};
    break;
   }
   // Back off for one tick group on a fully obstructed map.
@@ -126,19 +138,22 @@ export class BuddyTrail{
   while(this.#steps.length&&(this.#steps.length>18||this.#steps[0].until<now))this.#steps.shift();
  }
 
- follow(ally,player,arena,rendezvous,called){
+ follow(ally,player,arena,rendezvous,called,canJoin){
   const r=ally.runner;
   const d=gap(ally,player);
   const available=gap(player,arena.center)<=arena.radius-Math.min(6,arena.radius*.25);
   r.regroup=!!rendezvous||available&&(called||d>(r.regroup?6:player.health<40?10:17));
-  if(rendezvous||!r.regroup||d<1.25)return null;
-  if(d<=7||this.#steps.length<3)return null;
-  // A second pass through the same corner must use the newest exit.
-  const i=this.#steps.findLastIndex(step=>gap(ally,step)<3.1&&Math.abs(ally.y-step.y)<1.2);
-  if(i<0)return null;
-  for(let j=i+1;j<this.#steps.length;j++){
-   const step=this.#steps[j];
-   if(gap(ally,step)>2.2&&gap(step,player)>2&&gap(step,arena.center)<arena.radius-1)return step;
+  if(rendezvous||!r.regroup||d<1.25||this.#steps.length<3)return null;
+  // The teammate may be metres away but on the other side of a corner.
+  // Keep following the recorded bend until there is a direct way back.
+  if(d<=7&&(!canJoin||canJoin(player)))return null;
+  let checks=0;
+  for(let j=this.#steps.length-1;j>=0;j--){
+   const step=this.#steps[j],distance=gap(ally,step);
+   if(distance>(d<=7?4.5:5.5)||distance<(d<=7?1.1:2.2)||Math.abs(ally.y-step.y)>=1.2||
+      gap(step,player)<=2||gap(step,arena.center)>=arena.radius-1)continue;
+   if(!canJoin||canJoin(step))return step;
+   if(++checks===3)break;
   }
   return null;
  }

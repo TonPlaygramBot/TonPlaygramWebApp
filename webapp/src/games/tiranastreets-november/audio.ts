@@ -11,7 +11,9 @@ import { pavementHeight } from './shared/streetLayout.mjs';
 export class CityAudio {
   readonly sound = new SceneSound();
   private seen = 0;
-  private lastReloadCue: number | undefined;
+  private readyMarker: number | undefined;
+  private wasGrounded = false;
+  private lastLift = -Infinity;
   private carDoor: { id: string; combustion: boolean } | null | undefined;
 
   private footstep = 0;
@@ -43,22 +45,34 @@ export class CityAudio {
   city(state: State, p: Player, dt: number, cameraYaw = p.heading, grounded = true, eyeY = 0) {
     if (state.effectSeq < this.seen) {
       this.seen = 0; this.footstep = 0;
-      this.lastReloadCue = undefined;
+      this.readyMarker = undefined; this.wasGrounded = false; this.lastLift = -Infinity;
       this.sound.resetTimeline();
     }
     this.sound.setListener({ x: p.x, y: eyeY, z: p.z }, cameraYaw);
+    let actionStart: number | undefined;
     for (const event of state.effects) {
       if (event.id <= this.seen) continue;
       this.seen = event.id;
       if ((event.kind === 'reload' || event.kind === 'purchase') && event.owner !== p.id) continue;
+      if (event.kind === 'reload') { actionStart = event.at; continue; }
       this.sound.event(event.kind, event, event.owner === p.id);
     }
     const onFoot = !p.carId && !p.aircraftId && p.health > 0;
+    this.sound.actionProgress(state.elapsed, onFoot ? p.reloadAt : 0,
+      actionStart, onFoot ? this.readyMarker : undefined);
+    this.readyMarker = undefined;
+    // The tutorial reports only the first jump. Listen to the actual
+    // ground transition on subsequent ones, skipping spawns and vehicles.
+    if (onFoot && !grounded && this.wasGrounded && state.elapsed-this.lastLift > .3) {
+      this.lastLift = state.elapsed;
+      this.sound.lift();
+    }
+    this.wasGrounded = onFoot && grounded;
     const step = streetStep(this.footstep, p.speed, dt, {
       grounded, onFoot, paved: onFoot && grounded && pavementHeight(p.x,p.z) > .08, rain: this.rain
     });
     this.footstep = step.next;
-    if (step.key) this.sound.foley(step.key, undefined, step.gain);
+    if (step.key) this.sound.footfall(step.key,step.gain);
     const response = closestAudibleResponse(p, state.units);
     const siren = response ? this.sound.spatial(response.unit) : null;
     const cabin = p.carId ? .60 : 1;
@@ -89,15 +103,16 @@ export class CityAudio {
     this.sound.ambience('river', mix.riverGain, mix.riverCutoff);
   }
   street(kind: string, now: number) {
+    if (kind==='reload-complete') {
+      // Simulation substeps arrive before the shared effect stream.
+      // Consume the marker once when both clocks have been reconciled.
+      if (uniqueCityCue(this.readyMarker,now)) this.readyMarker=now;
+      return;
+    }
     const action=localCityCue(kind);
     if(action){
-      if(kind==='reload-complete'){
-        if(!uniqueCityCue(this.lastReloadCue,now))return;
-        this.lastReloadCue=now;
-      }
       if(!this.sound.playAction(action.cue,action.level)){
-        if(kind==='reload-complete')this.sound.tone(185,.09,.09,120);
-        else this.sound.burst(.2,1300,.08,'lowpass');
+        this.sound.foley('cloth-lift',undefined,.4,{pan:-.16,endPan:.18});
       }
       return;
     }
@@ -105,6 +120,9 @@ export class CityAudio {
     if(['door','punch','kick','land','block','melee-hit','loot','objective'].includes(kind))this.sound.event(kind);
   }
   cue(success = true) { this.sound.tone(success ? 660 : 220, .25, .12, success ? 990 : 110); }
-  suspend() { this.lastReloadCue=undefined; this.sound.suspend(); this.footstep = 0; this.ambienceAt = -Infinity; }
+  suspend() {
+    this.readyMarker=undefined; this.wasGrounded=false; this.lastLift=-Infinity;
+    this.sound.suspend(); this.footstep = 0; this.ambienceAt = -Infinity;
+  }
   destroy() { this.sound.dispose(); }
 }

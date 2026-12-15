@@ -4,7 +4,9 @@ import {RELAY_RADIUS,canShareRelay} from './royaleRelay.mjs';
 
 const gap=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const eyes=q=>({x:q.x,y:q.y+1,z:q.z});
-const around=[0,.87,-.87,Math.PI];
+// A curb or small enclosed plaza can block every stop on a single arc.
+// Keep alternate distances inside the existing shared-recovery radius.
+const around=[[0,4],[.87,4],[-.87,4],[Math.PI,4],[0,5.5],[0,2.5]];
 const safe=(q,ring,margin)=>gap(q,ring)<=ring.radius-margin;
 
 function groundAt(world,x,z,y){
@@ -40,14 +42,19 @@ export class DuoLink {
   if(canShareRelay(ally,relay,world,cars())&&gap(ally,motion)>1.25)
    return {type:'buddy',point:{x:ally.x,z:ally.z},wait:true,aid:near?'sharing':'ready'};
   const bearing=Math.atan2(ally.z-relay.z,ally.x-relay.x);
-  for(const turn of around){
-   const x=relay.x+Math.cos(bearing+turn)*4,z=relay.z+Math.sin(bearing+turn)*4;
+  let detour=null;
+  for(const [turn,radius] of around){
+   const x=relay.x+Math.cos(bearing+turn)*radius,z=relay.z+Math.sin(bearing+turn)*radius;
    const point=groundAt(world,x,z,relay.y);
    if(!point||!safe(point,arena.future,1.8)||gap(point,motion)<1.35||
      !world.clear(eyes(point),eyes(relay),cars()))continue;
-   return {type:'buddy',point,aid:'joining'};
+   const goal={type:'buddy',point,aid:'joining'};
+   // Prefer a direct approach. If every slot needs a bend, the shared
+   // route checker can still try the first valid one.
+   if(world.clear(eyes(ally),eyes(point),cars()))return goal;
+   detour??=goal;
   }
-  return null;
+  return detour;
  }
 
  // Meet the returning player on the safe side of the next closing ring.
