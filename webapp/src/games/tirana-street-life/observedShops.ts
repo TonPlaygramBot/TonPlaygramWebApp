@@ -1,16 +1,17 @@
 import {eastSigns} from './eastSigns';
 import {lanaBays} from './lanaBays';
 import {elbasanBays} from './elbasanBays';
+import {branchSigns} from './branchSigns';
 
 // © OpenStreetMap contributors. Placement guards use the final, reviewed
 // local coordinates. Observations and photo credits in docs/tirana-city-shopfronts.md.
 export type ShopPaint = {
   id:string;host:string;name:string;x:number;z:number;yaw:number;width:number;
   bg:string;fg:string;edge:string;canvas?:string;mark?:string;
-  style?:'cross'|'clock'|'outline'|'script'|'light'|'italic'|'optics'|'flower'|'curl'|'roundel'|'one'|'oval'|'crown'|'medallion'|'ellipse'|'serif'|'tree'|'photo'|'wave'|'phone'|'angle';
+  style?:'cross'|'clock'|'outline'|'script'|'light'|'italic'|'optics'|'flower'|'curl'|'roundel'|'one'|'oval'|'crown'|'medallion'|'ellipse'|'serif'|'tree'|'photo'|'wave'|'phone'|'angle'|'fold'|'spectacles';
   label?:string;subtitle?:string;caps?:boolean;stripe?:boolean;outline?:boolean;underline?:boolean;accent?:boolean|string;split?:number;accentAt?:number;
   panels?:readonly string[];badge?:string;
-  overline?:boolean;smallTail?:boolean;bookends?:boolean;
+  overline?:boolean;smallTail?:boolean;scriptTail?:boolean;frame?:string;keyline?:string;bookends?:boolean;
 };
 
 export const observedShops:readonly ShopPaint[] = [
@@ -442,4 +443,5 @@ export const observedShops:readonly ShopPaint[] = [
   ...lanaBays,
   ...eastSigns,
   ...elbasanBays,
+  ...branchSigns,
 ];
