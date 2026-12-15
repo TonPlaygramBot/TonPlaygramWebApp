@@ -42,6 +42,9 @@ export class ParkFurniture {
   private originZ=Infinity;
   private candidates:{bench:Bench;distance:number}[]=[];
   private material=new T.MeshStandardMaterial({vertexColors:true,roughness:.77});
+  // Both painted metal kits already have their own instance batches. Give
+  // their slats a satin reflection without polishing the timber or stone.
+  private enamel=new T.MeshStandardMaterial({vertexColors:true,metalness:.12,roughness:.37});
   private dead=false;
   private pose=new T.Object3D();
   private tone=new T.Color();
@@ -57,8 +60,10 @@ export class ParkFurniture {
   private kit(style:number){
     const existing=this.batches.get(style);
     if(existing)return existing;
-    const mesh=new T.InstancedMesh(benchKit(style),this.material,48);
-    mesh.name='Mapped bench · '+BENCH_FINISHES[style];
+    const finish=BENCH_FINISHES[style];
+    const metal=finish==='metal'||finish==='metal-flat';
+    const mesh=new T.InstancedMesh(benchKit(style),metal?this.enamel:this.material,48);
+    mesh.name='Mapped bench · '+finish;
     mesh.count=0;mesh.frustumCulled=false;mesh.receiveShadow=true;
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
     const batch:Batch={mesh,slots:[],selected:new Set()};
@@ -130,7 +135,7 @@ export class ParkFurniture {
     if(this.dead)return;
     this.dead=true;
     for(const {mesh} of this.batches.values()){mesh.geometry.dispose();mesh.dispose();}
-    this.material.dispose();
+    this.material.dispose();this.enamel.dispose();
     this.candidates.length=0;this.seats.length=0;
     this.batches.clear();this.group.clear();this.group.removeFromParent();
   }

@@ -7,6 +7,11 @@ import {LAMPS} from './urbanLampRegistry.mjs';
 import {groundHeight} from '../tirana-east/terrainCore.mjs';
 import {localLampStrength,urbanLightLevel,URBAN_NIGHT_LAMPS as night} from './urbanLightingCore.mjs';
 
+// The graphite powder coat covers the shaft and housing. Keep its colour
+// and highlight width continuous as the detailed arm replaces the box.
+const graphite=0x425259;
+const powderCoat={metalness:.16,roughness:.41};
+
 // Two reusable close-up kits. All parts share a single metal material.
 // Head coordinates are relative to the existing pole top and bulb centre.
 function lampMetalwork(base:boolean) {
@@ -17,14 +22,17 @@ function lampMetalwork(base:boolean) {
   for(let i=0;i<p.count;i++){
    positions.push(p.getX(i),p.getY(i),p.getZ(i));
    normals.push(n.getX(i),n.getY(i),n.getZ(i));
-   const light=.9+n.getY(i)*.1;
+   // Baked contact shade at the pavement and under the rolled lips.
+   // A vertical housing face retains the distant fixture's exact tint.
+   const contact=base?.7+.3*T.MathUtils.smoothstep(p.getY(i),.02,.32):1;
+   const light=contact*(1+.16*n.getY(i));
    colours.push(c.r*light,c.g*light,c.b*light);
   }
   if(g.index)for(let i=0;i<g.index.count;i++)indices.push(start+g.index.getX(i));
   else for(let i=0;i<p.count;i++)indices.push(start+i);
   g.dispose();
  }
- const graphite=0x39484e,zinc=0x95a2a4,edge=0xcad3cf;
+ const zinc=0x95a2a4,edge=0xcad3cf;
  function box(x:number,y:number,z:number,w:number,h:number,d:number,colour:number){
   add(new T.BoxGeometry(w,h,d).translate(x,y,z),colour);
  }
@@ -120,12 +128,12 @@ export class UrbanLighting {
  private shops=nearbyIndex([...STREET_LIFE.storefronts,...NEIGHBOURHOOD.storefronts,...BUSINESS_SIGNS]);
  private unit=new T.BoxGeometry(1,1,1);
  private tapered=new T.CylinderGeometry(.35,.5,1,8);
- private steel=new T.MeshStandardMaterial({color:0x424b4f,metalness:.72,roughness:.42});
+ private steel=new T.MeshStandardMaterial({color:graphite,...powderCoat});
  private bulb=new T.MeshStandardMaterial({color:0xffecd2,emissive:0xffdeb2,emissiveIntensity:0,roughness:.3});
  private shafts=new T.InstancedMesh(this.tapered,this.steel,280);
  private poles=new T.InstancedMesh(this.unit,this.steel,560);
  private bulbs=new T.InstancedMesh(this.unit,this.bulb,280);
- private trimMetal=new T.MeshStandardMaterial({vertexColors:true,metalness:.5,roughness:.47});
+ private trimMetal=new T.MeshStandardMaterial({vertexColors:true,...powderCoat});
  private collars=new T.InstancedMesh(lampMetalwork(true),this.trimMetal,32);
  private curvedArms=new T.InstancedMesh(lampMetalwork(false),this.trimMetal,32);
  private crownSteel=new T.MeshStandardMaterial({color:0x9aa5a8,metalness:.68,roughness:.42});

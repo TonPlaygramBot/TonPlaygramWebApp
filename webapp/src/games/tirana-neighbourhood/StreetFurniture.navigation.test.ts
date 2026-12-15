@@ -54,6 +54,56 @@ it('shows a seat immediately at its mapped height and heading, respects the race
   race.dispose();
 });
 
+it('uses a shared satin finish only on the two painted bench profiles',()=>{
+  const layer=new ParkFurniture();
+  const surfaces=BENCH_FINISHES.map((finish,index)=>{
+    const [,x,z]=BENCHES.find(row=>row[5]===index)!;
+    layer.update({x,z},false);
+    const mesh=layer.group.getObjectByName('Mapped bench · '+finish) as T.InstancedMesh;
+    expect(mesh.count).toBeGreaterThan(0);
+    return mesh.material as T.MeshStandardMaterial;
+  });
+  const [wood,flatWood,stone,flatStone,metal,flatMetal]=surfaces;
+  expect(new Set([wood,flatWood,stone,flatStone]).size).toBe(1);
+  expect(metal).toBe(flatMetal);
+  expect(metal.roughness).toBeLessThan(wood.roughness);
+  expect(metal.metalness).toBeGreaterThan(wood.metalness);
+  expect(metal.map).toBeNull();
+  expect(metal.vertexColors).toBe(true);
+  expect(layer.group.children).toHaveLength(BENCH_FINISHES.length);
+  const release=vi.spyOn(metal,'dispose');
+  layer.dispose();layer.dispose();
+  expect(release).toHaveBeenCalledTimes(1);
+});
+
+it('keeps graphite faces and reflections consistent across street lamp detail levels',()=>{
+  const layer=new UrbanLighting();
+  const mesh=(name:string)=>layer.group.getObjectByName(name) as T.InstancedMesh<T.BufferGeometry,T.MeshStandardMaterial>;
+  try{
+    const near=mesh('Curved LED street arms'),far=mesh('Street lamp arms and housings');
+    const pedestal=mesh('Lamp pedestals');
+    expect(pedestal.material).toBe(near.material);
+    expect(near.material.metalness).toBe(far.material.metalness);
+    expect(near.material.roughness).toBe(far.material.roughness);
+    expect(far.material.metalness).toBeLessThan(.3);
+    const {position,normal,color}=near.geometry.attributes;
+    let checked=0;
+    for(let i=0;i<position.count;i++){
+      // Outermost sides of the existing rectangular graphite housing.
+      if(Math.abs(position.getZ(i))<.15||Math.abs(normal.getZ(i))<.99)continue;
+      const tint=new T.Color().fromBufferAttribute(color,i).multiply(near.material.color);
+      expect(tint.getHex()).toBe(far.material.color.getHex());
+      checked++;
+    }
+    expect(checked).toBeGreaterThan(0);
+    const base=pedestal.geometry.attributes;
+    // Two ends of the same tapered graphite skirt.
+    const end=(y:number)=>Array.from({length:base.position.count},(_,i)=>i).find(i=>
+      Math.abs(base.position.getY(i)-y)<.001&&Math.abs(base.normal.getY(i))<.05)!;
+    expect(base.color.getY(end(.02))).toBeLessThan(base.color.getY(end(.34)));
+  }finally{layer.dispose();}
+});
+
 it('swaps close lamp metalwork for the distant fixture without duplicating heads or adding emitters',()=>{
   const layer=new UrbanLighting();
   const count=(name:string)=>(layer.group.getObjectByName(name) as T.InstancedMesh).count;
