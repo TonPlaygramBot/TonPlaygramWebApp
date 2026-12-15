@@ -116,38 +116,65 @@ function canBackUp(r,near,track,racers,lead){
  return true;
 }
 
+// Keep the standard corner planner for turns sharper than about 24 degrees.
+const SLOW_PASS_MIN_COS=.91;
+
+// A stopped kart can look a full lane off-centre from the approaching
+// kart's tangent. Locate each stopped driver on its own piece of road,
+// including the neighbours that can block one or both ways around it.
+function stoppedPosition(r,near,track,car){
+ const {other}=car;
+ if(car.ahead< -6||car.ahead>=28||Math.abs(other.speed)>=3||other.airborne)return car;
+ // Parallel streets, overpasses and hairpin exits aren't the same lane.
+ if(!track.points[other.index]||Math.abs((other.groundY||0)-(r.groundY||0))>2.5)return car;
+ const station=circuitDistance(track,other);
+ const gap=station-circuitDistance(track,near);
+ const ahead=gap-Math.round(gap/track.length)*track.length;
+ if(Math.abs(ahead-car.ahead)>2)return car;
+ const p=sampleCircuitDistance(track,station);
+ if(Math.cos(p.yaw-near.yaw)<SLOW_PASS_MIN_COS)return car;
+ const lane=(other.z-p.z)*Math.sin(p.yaw)-(other.x-p.x)*Math.cos(p.yaw);
+ return {...car,lane,ahead,predictedLane:lane,roadYaw:p.yaw};
+}
+
 // A stopped driver needs a complete, low-speed pass. The smoothed aim lane
 // can clear the obstacle several metres before the actual front wheels do.
 function slowPass(r,near,track,racers,traffic,time,room){
  // Allow the standing grid to launch before treating slow karts as stopped.
- if(time<1||Math.cos(r.yaw-near.yaw)<.78)return;
+ if(time<1||Math.cos(r.yaw-near.yaw)<.78||!traffic.some(o=>Math.abs(o.other.speed)<3))return;
  const passing=r.aiPassUntil>time;
+ const field=traffic.map(car=>stoppedPosition(r,near,track,car));
  let obstacle;
- for(const car of traffic){
-  if(car.ahead<=(passing?-4:0)||car.ahead>=26||Math.abs(car.other.speed)>=3||car.other.airborne||
+ for(const car of field){
+  if(car.roadYaw===undefined||car.ahead<=(passing?-4:0)||car.ahead>=26||
      Math.abs(car.lane-near.lane)>car.width+(passing?1:0))continue;
-  // Parallel streets, overpasses and hairpin exits aren't the same lane.
-  if(!track.points[car.other.index]||Math.abs((car.other.groundY||0)-(r.groundY||0))>2.5)continue;
-  const gap=circuitDistance(track,car.other)-circuitDistance(track,near)-car.ahead;
-  if(Math.abs(gap-Math.round(gap/track.length)*track.length)>2)continue;
   if(!obstacle||Math.abs(car.ahead)<Math.abs(obstacle.ahead))obstacle=car;
  }
  if(!obstacle)return;
  const distance=Math.max(6,obstacle.ahead+4);
- for(const ahead of [distance/2,distance]){
+ let bend=0;
+ for(const ahead of [distance/2,Math.max(0,obstacle.ahead),distance]){
   const p=pointAhead(track,near,ahead);
-  if(Math.cos(p.yaw-near.yaw)<.994)return;
+  if(Math.cos(p.yaw-near.yaw)<SLOW_PASS_MIN_COS)return;
+  const turn=Math.sin(p.yaw-near.yaw);
+  if(Math.abs(turn)>Math.abs(bend))bend=turn;
   room=Math.min(room,kartPassingRoom(track.points[p.index].width??track.width,r.bodyWidth));
  }
- const clearance=footprintRadius(obstacle.other,Math.cos(near.yaw),-Math.sin(near.yaw))+
+ // Match the narrowing allowance used on moving passes. Keep 30 cm of
+ // shoulder, including on the 5.89 m stretches between intersections.
+ room=Math.min(2.2,room+PASS_MARGIN);
+ const clearance=footprintRadius(obstacle.other,Math.cos(obstacle.roadYaw),-Math.sin(obstacle.roadYaw))+
    (r.bodyWidth||KART_WIDTH)*.5+.18;
  const preferred=passing?r.aiPassLane:near.lane;
- const side=preferred>=obstacle.lane?1:-1;
+ // From directly behind, the outside line needs less steering to pull out.
+ // Keep the chosen side once alongside, even if the road changes direction.
+ const side=Math.abs(preferred-obstacle.lane)<.12&&Math.abs(bend)>.05?Math.sign(bend):
+   preferred>=obstacle.lane?1:-1;
  for(const sign of [side,-side]){
   const lane=clamp(obstacle.lane+sign*(clearance+.25),-room,room);
   if((lane-obstacle.lane)*sign<clearance)continue;
   // Don't cross a side-by-side driver or cut off a faster kart from behind.
-  if(traffic.some(o=>o!==obstacle&&o.ahead<distance+3&&
+  if(field.some(o=>o!==obstacle&&o.ahead<distance+3&&
     o.ahead+Math.max(0,o.other.speed-r.speed)*.8> -o.gap-2.5&&
     Math.min(o.lane,o.predictedLane)<Math.max(near.lane,lane)+o.width&&
     Math.max(o.lane,o.predictedLane)>Math.min(near.lane,lane)-o.width))continue;
@@ -161,7 +188,8 @@ function slowPass(r,near,track,racers,traffic,time,room){
    return {lane:near.lane,aiPassLane:lane,aiPassUntil:time+.4,speedLimit:0,
      blocked:true,boostSafe:false,slowPass:true,reverse};
   }
-  const speedLimit=gap>=clearance?13:Math.max(6,obstacle.ahead-.5);
+  // Wait until the other kart falls behind before accelerating out.
+  const speedLimit=gap<clearance?Math.max(6,obstacle.ahead-.5):obstacle.ahead>0?8:13;
   return {lane,aiPassLane:lane,aiPassUntil:time+.4,speedLimit,blocked:false,boostSafe:false,slowPass:true};
  }
  // No exit this frame. Abandon the old pass commitment and queue on
