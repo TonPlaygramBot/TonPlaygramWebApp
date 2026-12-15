@@ -45,6 +45,7 @@ export function facadeModules(b,{allowEstimatedHeight=false,overlapsShop}={}){
   const offset=apartmentRows ? .065 : 0;
   for(const [floor,row] of rows.entries())for(let j=0;j<columns;j++){
    const u=(j+.5)*e.length/columns,x=e.a[0]+e.ux*u+e.nx*offset,z=e.a[1]+e.uz*u+e.nz*offset;
+   if(overlapsShop?.upper?.(b.id,x,z,e.nx,e.nz,1.80*scaleX))continue;
    const y=datum+row.y;
    const base={x,z,y,yaw:Math.atan2(e.nx,e.nz),buildingId:b.id};
    const balcony=residential&&e.length>11&&j%3===1&&(seed+i)%3!==0;

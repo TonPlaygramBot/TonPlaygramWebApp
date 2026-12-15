@@ -117,10 +117,10 @@ export class WorldEnhancements extends ExistingEnhancements {
     // Both close-detail kits must agree on who owns a ground-floor bay.
     // Do not reserve a window where the active race already excluded the shop.
     const raceRibbon=options.track?ribbonExclusion(options.track):undefined;
-    const overlapsShop=storefrontOpenings([...STREET_LIFE.storefronts,...ADDITIONAL_COMMERCIAL_FRONTAGES,
-      ...ARTERIAL_FRONTAGES,...LOCAL_SHOPS,...NEIGHBOURHOOD.storefronts,...kavajeShops(),...nineShops().filter(s=>s.kind!=='building-sign')],raceRibbon);
-    this.regionalArchitecture=new RegionalArchitecture(undefined,undefined,overlapsShop);
     this.tabakeve=new TabakeveQuarterLayer(options);
+    const overlapsShop=this.tabakeve.shopClearance(storefrontOpenings([...STREET_LIFE.storefronts,...ADDITIONAL_COMMERCIAL_FRONTAGES,
+      ...ARTERIAL_FRONTAGES,...LOCAL_SHOPS,...NEIGHBOURHOOD.storefronts,...kavajeShops(),...nineShops().filter(s=>s.kind!=='building-sign')],raceRibbon));
+    this.regionalArchitecture=new RegionalArchitecture(undefined,undefined,overlapsShop);
     this.cullFarTrees=!!options.cullFarTrees;
     this.buildingBrands=new BuildingBrandLayer(options);
     this.tradeDetails=new StreetLifeLayer({storefronts:reviewedRetailSites(NEIGHBOURHOOD.storefronts).map(withVerifiedNeighbourhoodStorefront).filter(s=>(!this.tabakeve.ownsLamce||s.id!==LAMCE_ID)&&(!this.tabakeve.ownsLejLaj||s.id!==LEJ_LAJ_ID)).filter(s=>['hairdresser','bakery','cafe','fast_food'].includes(s.shop||s.kind)||/barber|berber|hair/i.test(s.name)),stops:[],fuel:[],advertising:[]} as any,options,false,true);

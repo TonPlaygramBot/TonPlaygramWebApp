@@ -5,7 +5,7 @@ import {lejLajFrontage} from './lejLajFrontage.mjs';
 import {mountPikLotiFacade} from './pikLotiFacade';
 import {PIK_LOTI_ID} from './pikLotiVolume.mjs';
 import {mountLamceFrontage} from './lamceFrontage';
-import {BIG_LONDON_BUILDING,mountBigLondonFacade} from './bigLondonFacade';
+import {BIG_LONDON_BUILDING,bigLondonClearance,mountBigLondonFacade} from './bigLondonFacade';
 import {mountTabakeveMasonry} from './tabakeveMasonry';
 import {createQuarterCassetteSample} from './shutterCassetteSample';
 import * as T from 'three';
@@ -31,6 +31,7 @@ export class TabakeveQuarterLayer {
  readonly ownsLejLaj:boolean;
  readonly ownsVjosa:boolean;
  get ownsLamce(){return this.lamce!==undefined;}
+ shopClearance(ordinary:Parameters<typeof bigLondonClearance>[1]){return bigLondonClearance(this.bigLondon,ordinary);}
  get ownsBigLondon(){return this.bigLondon!==undefined;}
  private residential:EastBalconies;
  private masonry?: ReturnType<typeof mountTabakeveMasonry>;
@@ -250,7 +251,6 @@ export class TabakeveQuarterLayer {
       box(u,base+.536,.130,.057,.126,.011,i%3===0?0x617688:i%3===1?0x546571:0x788e93);
      }
     }
-    box(0,base+.42,.125,.033,.32,.055,0x364246);
     box(0,base+.97,.149,width-.15,.046,.052,0x343d41);
    }
    if(vjosa){
@@ -261,26 +261,61 @@ export class TabakeveQuarterLayer {
     box(0,base+glazing*.47,.122,.036,glazing*.89,.065,0x39382f);
     box(0,base+glazing*.74,.152,width-.52,.041,.055,0x3b3a2e);
     for(const x of [-.085,.085])
-     box(x,base+.82,.19,.018,.175,.044,0x998b6b);
+     {
+      for(const y of [.747,.893])box(x,base+y,.124,.018,.018,.115,0x634e3a);
+      box(x,base+.82,.19,.018,.175,.044,0x998b6b);
+     }
     // Lower glass is shaded; retain the original amber/olive upper panes.
     for(const x of [-width*.30,width*.30])
      box(x,base+.31,.101,width*.24,.28,.021,0x524b38);
     // Contrast makes the lower entry legible without raising it to the apron.
     for(const side of [-1,1])box(side*(width*.5-.145),base+glazing*.50,.19,.29,glazing,.34,0x2e2b28);
    }
+   if(reveal){
+    // Keep the recorded bays and tread coordinates. The earlier central
+    // grip at Celular did not meet its descending flight. Match the other
+    // stepped displays too. Byrektore has no exposed flight and Vjosa
+    // retains its double-door kit.
+    const frame=vjosa?0x292823:0x434748;
+    const tall=bay.elevation!=='basement';
+    const stepped=bay.name!=='BYREKTORE'&&!vjosa;
+    const entry=tall?-1:1;
+    for(const col of [-1,0,1]){
+     const x=col*width/3,w=width/3-.082;
+     if(stepped&&col===entry){
+      const u=x-entry*(w/2-.093);
+      const y=base+Math.min(.84,glazing*.58);
+      for(const d of [-.091,.091])box(u,y+d,.111,.025,.023,.09,frame);
+      box(u,y,.159,.028,.204,.03,0xdbcbae);
+      box(x,base+.080,.087,w,.115,.051,frame);
+     }
+     if(!vjosa&&bay.name!=='Celular.al'){
+      box(x,base+glazing*.79,.078,w,.029,.036,0xa2aea9);
+      box(x,base+glazing*.89,.072,w,.15*glazing,.021,0x728483);
+     }
+    }
+    box(0,base+.016,.086,width,.032,.13,frame);
+    box(0,top-.39,.088,width,.044,.135,frame);
+    box(0,top-.012,.08,width,.026,.195,frame);
+   }
    const y=i*slot;
    ctx.fillStyle=hex(bay.fascia);ctx.fillRect(0,y,512,slot);
    ctx.fillStyle=hex(bay.lettering);ctx.textAlign='center';ctx.textBaseline='middle';
    ctx.font='bold 42px system-ui,sans-serif';ctx.fillText(bay.name,256,y+slot/2,465);
    const lowShared=bay.name==='BYREKTORE'||bay.name==='SWISS ECO CLEANING';
-   const labelWidth=lej?width*.57:lowShared?width*.62:width-.09;
-   const labelX=lej?-width*.14:lowShared?width*.17:0;
-   const labelY=top-(!bay.style&&base>.5?.43:.17);
+   // The office rail projects across the left of each lower sign.
+   // Keep the lettering entirely in the unobstructed right-hand part.
+   const labelWidth=lej?width*.57:lowShared?width*.50:width-.09;
+   const labelX=lej?-width*.14:lowShared?width*.23:0;
+   const labelY=top-(reveal?.19:.17);
    const geo=new T.PlaneGeometry(labelWidth,.30),uv=geo.getAttribute('uv');
    for(let j=0;j<uv.count;j++)uv.setY(j,1-(y+slot-2-(slot-4)*uv.getY(j))/512);
    const board=new T.Mesh(geo,signMaterial);
-   board.position.set(labelX,labelY-bay.y,.157+reveal);
-   box(labelX,labelY,.10,labelWidth+.06,.35,.085,bay.fascia);
+   board.position.set(labelX,labelY-bay.y,(reveal?.146:.157)+reveal);
+   // Reach back to the reveal. Previously the back of each board
+   // floated 57.5 mm forward, most visible from the next shop.
+   if(reveal)box(labelX,labelY,.069,labelWidth+.06,.35,.147,bay.fascia);
+   else box(labelX,labelY,.10,labelWidth+.06,.35,.085,bay.fascia);
    const trim=mergeGeometries(parts)!;parts.forEach(g=>g.dispose());
    group.add(new T.Mesh(trim,structureMaterial),board);target.add(group);
   });

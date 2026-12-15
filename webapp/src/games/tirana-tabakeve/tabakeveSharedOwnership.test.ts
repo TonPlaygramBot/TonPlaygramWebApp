@@ -5,9 +5,16 @@ import {BRIDGE} from './quarterCore.mjs';
 import {TabakeveQuarterLayer} from './TabakeveQuarterLayer';
 import {TABAKEVE_MASONRY_URL} from './tabakeveMasonry';
 
+function stubDrawingContext(){
+ return vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockImplementation(
+  () => new Proxy({} as CanvasRenderingContext2D, {
+   get: (target, key) => Reflect.has(target, key) ? Reflect.get(target, key) : () => {}
+  })
+ );
+}
+
 it('shares one visible-only masonry mount and keeps the race ribbon exclusion',async()=>{
- const context=vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockImplementation(
-  (()=>new Proxy({}, {get:(o,key)=>Reflect.has(o,key)?Reflect.get(o,key):()=>{}})) as typeof HTMLCanvasElement.prototype.getContext);
+ const context=stubDrawingContext();
  const load=vi.spyOn(T.TextureLoader.prototype,'loadAsync').mockImplementation(async()=>new T.Texture());
  const clear=new TabakeveQuarterLayer({profile:'fps'});
  const blocked=new TabakeveQuarterLayer({profile:'fps',track:{width:9,points:[
@@ -28,12 +35,15 @@ it('shares one visible-only masonry mount and keeps the race ribbon exclusion',a
 });
 
 it('shows the same detailed bakery in both render profiles and excludes a crossing race ribbon',()=>{
- const context=vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockImplementation(
-  (()=>new Proxy({}, {get:(o,key)=>Reflect.has(o,key)?Reflect.get(o,key):()=>{}})) as typeof HTMLCanvasElement.prototype.getContext);
+ const context=stubDrawingContext();
  const street=new TabakeveQuarterLayer({profile:'street'});
  const clear=new TabakeveQuarterLayer({profile:'fps',track:{width:9,points:[{x:850,z:310},{x:1080,z:310}]}});
- const covered=new TabakeveQuarterLayer({profile:'fps',track:{width:9,points:[{x:850,z:237},{x:1080,z:237}]}});
+ // The reviewed opposite-market frontage sits at z=223.87. The
+ // retired z=237 fixture misses the shop by more than the ribbon pad.
+ const {x,z}=street.group.getObjectByName('BYREKTORE')!.position;
+ const covered=new TabakeveQuarterLayer({profile:'fps',track:{width:9,points:[{x:x-25,z},{x:x+25,z}]}});
  try{
+  expect(z).toBeCloseTo(223.87,2);
   const bakery=street.group.getObjectByName('BYREKTORE')!;
   for(const layer of [street,clear,covered])layer.update(0,{x:940,z:229});
   expect(bakery.userData.elevation).toBe('basement');
