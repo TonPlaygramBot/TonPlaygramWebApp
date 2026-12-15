@@ -1,4 +1,4 @@
-import {yardGatePlan} from './yardGatePlan.mjs';
+import {yardGatePlan,DISTANT_IRON} from './yardGatePlan.mjs';
 
 type Box = (x:number,y:number,z:number,w:number,h:number,d:number,yaw:number,color:number,roll?:number)=>void;
 
@@ -127,7 +127,12 @@ export function paintYard(row:readonly number[], near:boolean, box:Box):void {
     put(x,base/2,0,width,base,.194,stucco);
     if (wall) put(x,(base+top)/2,0,width,top-base,.254,tile);
     else if (slats && !near) put(x,(top+base)/2,0,width,top-base,.054,enamel);
-    else put(x,top,0,width,near ? .053 : .078,.071,iron);
+    else if (simple) {
+      // Use the same single proxy as the old top rail but extend it
+      // down to the plinth so the distant material can retain the grille.
+      const tangent=top+.0265;
+      put(x,(base+tangent)/2,0,width,tangent-base,lattice ? DISTANT_IRON.lattice : DISTANT_IRON.bars,iron);
+    } else put(x,top,0,width,near ? .053 : .078,.071,iron);
     // Keep the two leaves visible in the existing nine-instance far
     // budget. At distance the outer piers merge into their wall panels,
     // and the pedestrian door includes its own pair of jambs.
@@ -177,9 +182,10 @@ export function paintYard(row:readonly number[], near:boolean, box:Box):void {
     }
     const x = width/2;
     if (!near) {
-      // A shorter silhouette retains the open ironwork's transparency.
-      const rise = wall || slats ? high : middle+.075;
-      plate(x,(rise+low)/2,width,rise-low,.061,enamel);
+      // The detailed hinge straps disappear here. Extend the hinge
+      // end into its support, including the shallower wicket jamb.
+      const depth=wall || slats ? .061 : lattice ? DISTANT_IRON.cross : DISTANT_IRON.pickets;
+      plate(x-.034,(high+low)/2,width+.068,high-low,depth,enamel);
       return;
     }
     plate(x,high,width,.065,.067,iron);
