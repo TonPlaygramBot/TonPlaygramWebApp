@@ -12,6 +12,7 @@ import {RESIDENTIAL_AREA_BOUNDARY_PANELS} from '../webapp/src/games/tirana-envir
 import {RESIDENTIAL_FRONTAGE_SOURCE as source,RESIDENTIAL_FRONTAGE_PANELS as rows} from '../webapp/src/games/tirana-environment/mappedResidentialFrontageData.mjs';
 import {RESIDENTIAL_RETURN_SOURCE as returns,RESIDENTIAL_RETURN_PANELS as extra} from '../webapp/src/games/tirana-environment/mappedResidentialReturnData.mjs';
 import {buildWallCells,wallSegmentDistance} from '../webapp/src/games/tirana-environment/perimeterWallCore.mjs';
+import {BOUNDARY_INFILL} from '../webapp/src/games/tirana-environment/mappedBoundaryInfill.mjs';
 import {BOUNDARY_EXTENSIONS} from '../webapp/src/games/tirana-environment/mappedBoundaryExtensions.mjs';
 import {YARD_INFILL_ROWS} from '../webapp/src/games/tirana-environment/yardInfillData.mjs';
 import {bounds,spatialIndex} from '../webapp/src/games/tirana-city-completion/placementCore.mjs';
@@ -114,8 +115,28 @@ test('corroborated extensions clear infill gates and preserve existing panels an
   assert.deepEqual([ids.size,[...ids].filter(id=>!old.has(id)).length,metres.toFixed(2)],[31,16,'1273.55']);
 });
 
+test('verified infill keeps older spans, corner clearances and gate approaches intact',()=>{
+  const earlier=[...previous,...rows,...extra,...BOUNDARY_EXTENSIONS];
+  const prior=cells(earlier,streets),merged=cells([...earlier,...BOUNDARY_INFILL],streets);
+  assert.equal(total(merged),1595+190+149);
+  assert.ok(total(merged)<=returns.limits.cityTotal);
+  for(const [key,list] of merged)assert.ok(list.length<=Math.max(returns.limits.perCell,prior.get(key)?.length??0));
+  const near=spatialIndex(YARD_INFILL_ROWS,r=>bounds([r.slice(0,2),r.slice(2,4)]));
+  const ids=new Set();
+  let length=0,local=0;
+  for(const p of [...cells(BOUNDARY_INFILL,streets).values()].flat()){
+    assert.equal(conflictsWithExisting(p.a,p.b,p.depth,earlier),false);
+    if(Math.hypot(p.x-959.78,p.z-181.98)<800)local++;
+    ids.add(p.id);
+    length+=p.len;
+    for(const y of near(p.x,p.z,p.len/2+4))
+      assert.ok(wallSegmentDistance(p.a,p.b,y.slice(0,2),y.slice(2,4))>=(y[6]?3:.9)+(p.depth+.055)/2);
+  }
+  assert.deepEqual([ids.size,length.toFixed(2),local],[19,'981.46',4]);
+});
+
 test('frontage stays clear of kiosks, gate aprons, existing railings, pedestrian paths and all racing triangles',()=>{
-  const all=[...rows,...extra,...BOUNDARY_EXTENSIONS];
+  const all=[...rows,...extra,...BOUNDARY_EXTENSIONS,...BOUNDARY_INFILL];
   const tracks=TRACKS.map(t=>makeTrack(t.id)),clear=fixtureClearance(tracks);
   for(const world of [streets,racing]){
     const panels=[...cells(all,world).values()].flat();

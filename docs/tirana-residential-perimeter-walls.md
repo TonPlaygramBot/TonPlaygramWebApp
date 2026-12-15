@@ -84,3 +84,21 @@ python3 webapp/scripts/extract-tirana-boundary-extensions.py albania.osm.pbf /tm
 node webapp/scripts/compile-tirana-boundary-extensions.mjs /tmp/tirana-boundary-extensions.json
 node --test test/tiranaBoundaryReturns.test.mjs test/tiranaResidentialFrontage.test.mjs test/tiranaOrdinaryBoundaryRendering.test.cjs
 ```
+
+## Additional frontages and returns (pass 106)
+
+The two OSM snapshots and licence above apply here too. The infill compiler takes a reviewed list of 19 matching ways, including the far sides of larger blocks up to 300 m from a residential or living street. Where a fixture covers part of a way, the compiler reuses the panel splitter and checks the rounded endpoints again against both city layouts, existing boundaries, gate approaches, pedestrian paths and the 20 stock race courses. Earlier panels take precedence. The game reads the resulting table once, alongside the other mapped panels.
+
+There are 149 additional spans across 29 streaming cells, totalling 981.46 m. Walls account for 46 spans (293.70 m) and fences for 103 (687.76 m). These add 12 eligible corner connections, two across cell boundaries. Only 11 spans have an explicit height. The others use estimated heights. These are mapped boundaries, including recreation edges. They do not establish ownership or exact property lines.
+
+The 800 m sample around the Minibashkia nr. 2 reference (game coordinates 959.78, 181.98) contains four added panel centres near Bulevardi Zhan d’Ark, totalling 24.57 m. Candidates on Todi Shkurti failed clearance and were left out. Other review examples include masonry near Rruga Agim Quarri (way 1230006290), fencing by the pitch near Haki Gjici (467502381) and the 1.2 m fence near Dervish Hima (1181041051).
+
+Run the following after generating the preceding table, using the same pinned extract.
+
+```sh
+python3 webapp/scripts/extract-tirana-boundary-extensions.py --frontage albania.osm.pbf /tmp/close.json
+python3 webapp/scripts/extract-tirana-boundary-extensions.py --outer albania.osm.pbf /tmp/outer.json
+node webapp/scripts/compile-tirana-boundary-extensions.mjs --infill /tmp/outer.json /tmp/close.json
+node --test --test-isolation=none test/tiranaBoundaryReturns.test.mjs test/tiranaBoundaryFinishes.test.mjs test/tiranaResidentialFrontage.test.mjs test/tiranaOrdinaryBoundaryRendering.test.cjs
+python3 test/tirana_ordinary_boundary_source_test.py
+```
