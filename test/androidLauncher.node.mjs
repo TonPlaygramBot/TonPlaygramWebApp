@@ -126,3 +126,19 @@ test('launcher download streams into place only after verification and preserves
   assert.deepEqual(await readFile(target), apk);
   assert.deepEqual(await readdir(root), ['public']);
 });
+
+test('offline staging cannot reintroduce retired environments or wall fixtures', async t => {
+  const dir = await temp(t);
+  const catalog = path.join(dir, 'dist/pwa/game-packs');
+  const stage = path.join(dir, 'staged');
+  await mkdir(catalog, { recursive: true });
+  const url = '/assets/external/road.jpg';
+  const asset = { url, sourceUrl: url, size: 5, sha256: sha('image') };
+  for (const retired of ['/ProtestVideo/library.json', '/assets/vendor/sky.exr', '/assets/gallery/hall.HDR']) {
+    await writeFile(path.join(catalog, 'tonplaygram-app.json'), JSON.stringify({
+      id: 'tonplaygram-app', assets: [asset, { url: retired }]
+    }));
+    await assert.rejects(stageLauncher(path.join(dir, 'dist'), stage), /Retired assets/);
+    await assert.rejects(readFile(path.join(stage, 'pwa/game-packs/android-media.txt')), { code: 'ENOENT' });
+  }
+});

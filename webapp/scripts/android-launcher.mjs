@@ -1,3 +1,4 @@
+import { arenaAssetFilter } from './external-assets/retired-environments.mjs';
 import { execFileSync } from 'node:child_process';
 import { cp, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -52,7 +53,17 @@ export function inspectLauncher(manifest) {
 }
 
 export async function stageLauncher(distDir, stageDir) {
-  const media = launcherMedia(await readJson(path.join(distDir, manifestPath)));
+  const manifest = await readJson(path.join(distDir, manifestPath));
+  const media = launcherMedia(manifest);
+  // An offline staging job can bypass Vite's public asset filter. Reject an
+  // unfiltered manifest before copying instead of desynchronizing its hashes.
+  const { exclude, copies } = await arenaAssetFilter(distDir);
+  if (copies.size || manifest.assets.some(asset => {
+    const file = decodeURIComponent(asset.url).slice(1);
+    return /^ProtestVideo\//i.test(file) || exclude(file);
+  })) {
+    throw new Error('Retired assets in Android input. Rebuild the filtered web distribution first.');
+  }
   await cp(distDir, stageDir, {
     recursive: true,
     filter: file => {
