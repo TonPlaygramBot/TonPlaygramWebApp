@@ -1,7 +1,14 @@
 import { fetchTelegramInfo } from "./api.js";
 
+// Capacitor may hydrate initDataUnsafe from an old deep link or Preferences.
+// Keep the shim for Back/navigation, but never select an account from its hints.
+export function isUnsignedNativeTelegram() {
+  if (typeof window === 'undefined' || window.Telegram?.WebApp?.initData) return false;
+  return Boolean(window.__TONPLAYGRAM_BRIDGE__ || window.Capacitor?.isNativePlatform?.());
+}
+
 export function isTelegramWebView() {
-  if (typeof window === 'undefined') return false;
+  if (typeof window === 'undefined' || isUnsignedNativeTelegram()) return false;
 
   const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
   if (ua.includes('Telegram')) return true;
@@ -31,7 +38,7 @@ function parseTelegramId(value) {
 }
 
 function getRuntimeTelegramId() {
-  if (typeof window === 'undefined') return null;
+  if (typeof window === 'undefined' || isUnsignedNativeTelegram()) return null;
   const tgId = window?.Telegram?.WebApp?.initDataUnsafe?.user?.id;
   const telegramId = parseTelegramId(tgId);
   if (telegramId != null) return telegramId;
@@ -151,7 +158,12 @@ export function getPlayerId() {
   if (googleId) {
     const perGoogleKey = accountIdGoogleStorageKey(googleId);
     let googleScopedId = localStorage.getItem(perGoogleKey);
-    if (!googleScopedId && globalId && !hasAnyScopedAccountIds(localStorage)) {
+    const native = isUnsignedNativeTelegram();
+    const owner = localStorage.getItem('accountOwnerKey');
+    const sameOwner = owner === `google:${googleId}`;
+    const legacy = !googleScopedId && !hasAnyScopedAccountIds(localStorage) &&
+      (!native || (!owner && !cachedTelegramId));
+    if (globalId && ((native && sameOwner) || legacy)) {
       googleScopedId = globalId;
       localStorage.setItem(perGoogleKey, googleScopedId);
     }
@@ -178,10 +190,12 @@ export async function ensureAccountId() {
 
 export function getTpcAccountId() {
   if (typeof window === 'undefined') return null;
+  if (isUnsignedNativeTelegram() && getGoogleIdFromStorage(localStorage)) return getPlayerId();
   return localStorage.getItem('accountId') || getPlayerId();
 }
 
 export function getTelegramUsername() {
+  if (isUnsignedNativeTelegram()) return '';
   if (typeof window !== 'undefined') {
     const name = window?.Telegram?.WebApp?.initDataUnsafe?.user?.username;
     if (name) return name;
@@ -192,6 +206,7 @@ export function getTelegramUsername() {
 }
 
 export function getTelegramFirstName() {
+  if (isUnsignedNativeTelegram()) return '';
   if (typeof window !== 'undefined') {
     const first = window?.Telegram?.WebApp?.initDataUnsafe?.user?.first_name;
     if (first) return first;
@@ -202,6 +217,7 @@ export function getTelegramFirstName() {
 }
 
 export function getTelegramLastName() {
+  if (isUnsignedNativeTelegram()) return '';
   if (typeof window !== 'undefined') {
     const last = window?.Telegram?.WebApp?.initDataUnsafe?.user?.last_name;
     if (last) return last;
@@ -212,6 +228,7 @@ export function getTelegramLastName() {
 }
 
 export function getTelegramUserData() {
+  if (isUnsignedNativeTelegram()) return null;
   if (typeof window !== 'undefined') {
     const user = window?.Telegram?.WebApp?.initDataUnsafe?.user;
     if (user) return user;
@@ -228,6 +245,7 @@ export function getTelegramUserData() {
 }
 
 export function getTelegramPhotoUrl() {
+  if (isUnsignedNativeTelegram()) return '';
   if (typeof window !== 'undefined') {
     const photo = window?.Telegram?.WebApp?.initDataUnsafe?.user?.photo_url;
     if (photo) {

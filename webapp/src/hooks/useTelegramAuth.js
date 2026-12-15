@@ -1,19 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
 import { socket } from '../utils/socket.js';
 import { createAccount } from '../utils/api.js';
-import { ensureAccountId, isTelegramWebView } from '../utils/telegram.js';
-import { loadGoogleProfile } from '../utils/google.js';
+import { ensureAccountId, isTelegramWebView, isUnsignedNativeTelegram } from '../utils/telegram.js';
+import { loadGoogleCredential, loadGoogleProfile } from '../utils/google.js';
 
 export default function useTelegramAuth() {
   const [googleProfile, setGoogleProfile] = useState(() => loadGoogleProfile());
   const registeredTelegramId = useRef(null);
+  const nativeGoogleReady = Boolean(googleProfile?.id && isUnsignedNativeTelegram() && loadGoogleCredential());
 
   useEffect(() => {
     const refresh = () => setGoogleProfile(loadGoogleProfile());
     window.addEventListener('googleProfileUpdated', refresh);
+    window.addEventListener('social-auth-changed', refresh);
     window.addEventListener('storage', refresh);
     return () => {
       window.removeEventListener('googleProfileUpdated', refresh);
+      window.removeEventListener('social-auth-changed', refresh);
       window.removeEventListener('storage', refresh);
     };
   }, []);
@@ -50,6 +53,7 @@ export default function useTelegramAuth() {
     const readTelegramUser = () => {
       const webApp = window?.Telegram?.WebApp;
       webApp?.ready?.();
+      if (isUnsignedNativeTelegram()) return undefined;
       return webApp?.initDataUnsafe?.user;
     };
 
@@ -78,6 +82,17 @@ export default function useTelegramAuth() {
       };
     }
 
+    if (isUnsignedNativeTelegram() && googleProfile?.id) {
+      // Let the server resolve this Google session before registering a socket.
+      // The previous device owner may still be stored in the global accountId.
+      if (!nativeGoogleReady) return undefined;
+      createAccount(undefined, googleProfile).then(result => {
+        if (stopped || result?.error || !result?.accountId) return;
+        socket.emit('register', { tpcAccountNumber: result.accountId });
+      }).catch(err => console.error('Failed to create account', err));
+      return () => { stopped = true; };
+    }
+
     {
       const acc = localStorage.getItem('accountId');
       (async () => {
@@ -97,5 +112,5 @@ export default function useTelegramAuth() {
       })();
     }
     return undefined;
-  }, [googleProfile?.id]);
+  }, [googleProfile?.id, nativeGoogleReady]);
 }
