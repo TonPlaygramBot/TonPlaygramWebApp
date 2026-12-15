@@ -21,6 +21,41 @@ const from={x:0,y:0,z:0}, to={x:0,y:0,z:0};
 const playerId=-2;
 export const yieldingToPlayer=plan=>plan.other===playerId;
 
+// Streamed pedestrians can be boxed in on both sides, so there may be
+// no full sidestep available. Open a gap gradually before the visitor's
+// next step. Move only the walker, never the visitor or the camera.
+export function clearFootpath(a,street,dt,clear) {
+  if (a.side<=0 || busy(a) || needsSpace(a) || a.careRest) return;
+  const p=street.player, dx=a.x-p.x, dz=a.z-p.z;
+  const d2=dx*dx+dz*dz;
+  if (d2>4**2) return;
+  const speed=Math.hypot(p.vx,p.vz);
+  let x,z,gap;
+  if (speed>.48) {
+    const along=(dx*p.vx+dz*p.vz)/speed;
+    if (along<-.1) return;
+    const across=(dx*p.vz-dz*p.vx)/speed;
+    // Widen the opening over the last .43 s of approach. Reach full
+    // width a tick early since the visitor moves between crowd samples.
+    const lead=Math.max(0,along-speed*dt)/Math.max(1,speed*.43);
+    gap=.82*(1-lead*lead)-Math.abs(across);
+    const side=Math.sign(across) || a.passing.side || (a.id%2 ? 1 : -1);
+    x=side*p.vz/speed;
+    z=-side*p.vx/speed;
+  } else {
+    const distance=Math.sqrt(d2);
+    gap=.82-distance;
+    x=distance ? dx/distance : a.id%2 ? 1 : -1;
+    z=distance ? dz/distance : 0;
+  }
+  if (gap<=0 || !clear(street,a,p)) return;
+  const shift=Math.min(gap,dt*2.8);
+  a.x+=x*shift;
+  a.z+=z*shift;
+  a.vx+=x*shift*6;
+  a.vz+=z*shift*6;
+}
+
 function room(a,world,x,z) {
   from.x=a.x;
   from.z=a.z;
@@ -80,8 +115,10 @@ function makeRoom(a,p,crowd,world,nearby,clear) {
   };
   if (occupied) side=0;
   else if (!fits(side)) {
-    // Don't reverse through the same person halfway into a sidestep.
-    side=(!continuing || !plan.side) && fits(-side) ? -side : 0;
+    // A gap on the far shoulder can require stepping directly across
+    // someone else's path. Keep any separation already gained.
+    const canCross=speed<=.48 || Math.abs(across)<.1;
+    side=canCross && (!continuing || !plan.side) && fits(-side) ? -side : 0;
   }
   if (!continuing) plan.progress=0;
   plan.lane='';
@@ -235,6 +272,8 @@ function select(a,crowd,world,nearby,clear) {
 
 export function readPassing(crowd,frame,dt,nearby,clear) {
   const world=frame.blockers;
+  const street=frame.pedestrian ?? world;
+  const walker=frame.pedestrian?.player ?? frame.player;
   for (const a of crowd.agents) {
     const plan=a.passing;
     const free=!busy(a) && !needsSpace(a) && !a.helper && !a.stance && !a.surge &&
@@ -242,12 +281,17 @@ export function readPassing(crowd,frame,dt,nearby,clear) {
       world?.contact?.approachId!==a.id && !a.duel?.yieldTime;
     if (!free || !plan.remaining || !crowd.tick) plan.remaining=0;
     else plan.remaining=Math.max(0,plan.remaining-dt);
-    if (free && crowd.tick && (crowd.tick+a.id)%6===0 &&
-        !makeRoom(a,frame.player,crowd,world,nearby,clear)) select(a,crowd,world,nearby,clear);
+    // Nearby streamed districts run at 15 Hz. Check the visitor each
+    // sample so a sprint cannot cross several metres between decisions.
+    const due=(crowd.tick+a.id)%6===0;
+    if (free && crowd.tick && (due || frame.pedestrian)) {
+      const yielding=makeRoom(a,walker,crowd,street,nearby,clear);
+      if (due && !yielding) select(a,crowd,world,nearby,clear);
+    }
     const player=yieldingToPlayer(plan);
-    const b=player ? frame.player : crowd.agents[plan.other];
+    const b=player ? walker : crowd.agents[plan.other];
     if (plan.remaining && (!b || b.hidden || b.visible===false || b.held ||
-        (a.x-b.x)**2+(a.z-b.z)**2>(player ? 6**2 : 3.6**2) || !clear(world,a,b))) plan.remaining=0;
+        (a.x-b.x)**2+(a.z-b.z)**2>(player ? 6**2 : 3.6**2) || !clear(player ? street : world,a,b))) plan.remaining=0;
     if (!plan.remaining) {
       plan.task='walk';
       plan.lane='';

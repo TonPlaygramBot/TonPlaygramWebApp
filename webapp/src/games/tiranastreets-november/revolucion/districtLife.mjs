@@ -101,11 +101,11 @@ export function resumeGathering(next, record) {
   for (const truck of next.trucks) truck.lastRound = -1;
 }
 
-// Free-roaming passers do not trigger live input, progression or remote
-// contact. This off-lane sample keeps the real crowd solver and spatial grid.
+// Keep the live player absent from the interaction and scoring systems.
+// A pedestrian on a marked walk is visible only to the passing solver.
 const absent = Object.freeze({ x:0, z:50, vx:0, vz:0 });
 const dry = Object.freeze([]);
-function advance(record, time, delta, visitor, driving) {
+function advance(record, time, delta, visitor, driving, pedestrian) {
   const { crowd, director, trucks } = record;
   moveTrucks(trucks,delta);
   if (record.patrolAge>=0) record.patrolAge += delta;
@@ -127,7 +127,7 @@ function advance(record, time, delta, visitor, driving) {
     a.vx -= shift * visitor.dz;
     a.vz += shift * visitor.dx;
   }
-  stepCrowd(crowd,{mode:'free',stage:0,player:absent,camera:visitor,trucks,hazards:dry,
+  stepCrowd(crowd,{mode:'free',stage:0,player:absent,camera:visitor,pedestrian,trucks,hazards:dry,
     focus:director.focus,event:director.event,tension:record.tension,time},delta);
   direct(record,undefined,delta);
 }
@@ -155,12 +155,23 @@ export function stepDistricts(s, dt) {
     record.pending += dt;
     const interval = distance<28 ? 1/15 : distance<92 ? 1/8 : 1/5;
     if (record.pending+1e-8 < interval) continue;
+    let pedestrian;
     if (driving) {
       const yaw = t.ride.parked[t.ride.active].yaw - d.yaw;
       visitor.dx = -Math.sin(yaw);
       visitor.dz = -Math.cos(yaw);
+    } else if (t.walking && distance<16 && s.session.camera.kind!=='spectator') {
+      // Distance is to the centreline. Include both the edge of the
+      // walking strip (8.7 m) and a full passing approach (6 m).
+      // Position and velocity must agree on the local street axes even
+      // before the visitor joins and switches their own district frame.
+      const angle=districts[t.district].yaw-d.yaw;
+      const c=Math.cos(angle), sn=Math.sin(angle), {vx,vz}=s.player;
+      pedestrian={session:record,trucks:record.trucks,player:{
+        x:visitor.x,z:visitor.z,level:visitor.y+t.y,vx:c*vx+sn*vz,vz:c*vz-sn*vx
+      }};
     }
-    advance(record,s.elapsed,record.pending,visitor,driving);
+    advance(record,s.elapsed,record.pending,visitor,driving,pedestrian);
     record.pending = 0;
   }
 }

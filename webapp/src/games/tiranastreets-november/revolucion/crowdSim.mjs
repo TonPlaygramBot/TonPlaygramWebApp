@@ -3,7 +3,7 @@
 import { officerMotion, stepOfficerMotion, returnStride } from './officerMotion.mjs';
 import { marcherGait, stepMarcherGait } from './marcherGait.mjs';
 import { regroupState, stepRegroup } from './regroup.mjs';
-import { passingState, readPassing, yieldingToPlayer } from './pedestrianFlow.mjs';
+import { clearFootpath, passingState, readPassing, yieldingToPlayer } from './pedestrianFlow.mjs';
 import { conditionStride } from './recovery.mjs';
 import { marchRhythm, rhythmGoal, stepRhythm } from './crowdRhythm.mjs';
 import { keepInLane, shieldReadiness } from './streetLayout.mjs';
@@ -439,7 +439,7 @@ function notice(a, other, distance, touching = false) {
 export function openContact(s, a, b) {
   if (a.hidden || b.hidden || a.visible === false || b.visible === false ||
       Math.abs((a.level ?? 0) - (b.level ?? 0)) >= .38) return false;
-  if (!s?.duel) return true;
+  if (!s?.duel && !s?.trucks) return true;
   return clearPathAtLevel(s,a,b);
 }
 
@@ -715,6 +715,7 @@ export function stepCrowd(crowd, frame, dt) {
       }
     }
     meetPlayer(a, frame, metrics, responder, dt);
+    if (frame.pedestrian) clearFootpath(a,frame.pedestrian,dt,openContact);
     constrain(a, frame);
     react(a, frame, dt);
     if (a.motion) stepOfficerMotion(a,frame.blockers?.contact,dt,frame.player);
