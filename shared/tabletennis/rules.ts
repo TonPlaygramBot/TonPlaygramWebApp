@@ -7,6 +7,7 @@ export const NET_HEIGHT = 0.1525,
   NET_POST_OUTSIDE = 0.1525,
   BALL_RADIUS = 0.02,
   GRAVITY = 9.81;
+export const NET_CONTACT_X = HALF_WIDTH + NET_POST_OUTSIDE + BALL_RADIUS;
 export const TABLE_RESTITUTION = Math.sqrt(23 / 30),
   TABLE_GRIP = 0.94;
 export const opponent = (seat: Seat): Seat => (seat === 0 ? 1 : 0);

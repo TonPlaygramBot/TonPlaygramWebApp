@@ -5,7 +5,7 @@ import {
   HALF_LENGTH as L,
   TABLE_HEIGHT as H,
   NET_HEIGHT,
-  NET_POST_OUTSIDE,
+  NET_CONTACT_X,
   TABLE_RESTITUTION,
   TABLE_GRIP
 } from './rules.js';
@@ -124,7 +124,7 @@ export function advanceBall(
     if (net > 1e-8 && net <= time) {
       const p = at(b, net, g);
       if (
-        Math.abs(p.x) <= W + NET_POST_OUTSIDE + R &&
+        Math.abs(p.x) <= NET_CONTACT_X &&
         p.y + R >= H &&
         p.y - R <= H + NET_HEIGHT
       ) {

@@ -133,6 +133,121 @@ test('228 serve combinations: both seats, both ends, full power range and modest
           );
         }
 });
+function shortServe(server, swapped, startX, x, depth, ai = false) {
+  const s = createMatch({ ai, firstServer: server });
+  s.endsSwapped = s.score.endsSwapped = swapped;
+  const sign = side(server, s);
+  s.ball.z = 1.58 * sign;
+  s.players.forEach((player, seat) => {
+    player.z = side(seat, s) * 1.7;
+    s.inputs[seat].autoHit = false;
+  });
+  s.players[server].x = startX * sign;
+  setInput(s, server, {
+    swing: 1,
+    power: 0.1,
+    target: { x: x * sign, z: -depth * sign }
+  });
+  advance(s, 1 / 240);
+  assert.equal(s.phase, 'toss');
+  return s;
+}
+
+test('short serves are playable after both bounces by either receiver and the AI', () => {
+  const depths = [
+    0.02, 0.025, 0.04, 0.08, 0.1, 0.115, 0.12, 0.13, 0.14, 0.15, 0.2, 0.3
+  ];
+  for (const [server, ai] of [
+    [0, false],
+    [1, false],
+    [0, true]
+  ])
+    for (const swapped of [false, true])
+      for (const startX of [-0.45, 0, 0.45])
+        for (const x of [-0.3, -0.15, 0, 0.15, 0.3])
+          for (const depth of depths) {
+            const s = shortServe(server, swapped, startX, x, depth, ai);
+            const receiver = 1 - server;
+            if (!ai)
+              setInput(s, receiver, {
+                swing: 1,
+                shot: 'topspin',
+                turnId: s.turnId
+              });
+            for (let i = 0; i < 1200 && s.phase !== 'point' && s.rally < 2; i++)
+              advance(s, 1 / 240);
+            assert.equal(
+              s.rally,
+              2,
+              JSON.stringify({ server, ai, swapped, startX, x, depth })
+            );
+            assert.deepEqual(
+              s.events.map((e) => e.type),
+              ['serve', 'hit', 'bounce', 'bounce', 'hit']
+            );
+            assert.equal(s.ball.last, receiver);
+            assert.equal(s.pointCount, 0);
+            if (!ai) assert.equal(s.events.at(-1).label, 'topspin');
+            const p = s.players[receiver];
+            assert.ok(
+              Math.abs(p.hitZ - p.z) < 1 && Math.abs(p.hitX - p.x) < 0.37
+            );
+            if (depth >= 0.13) assert.ok(Math.abs(p.hitZ) > 0.78);
+          }
+});
+
+test('returning a short serve still requires a swing and lateral and forward reach', () => {
+  for (const input of [
+    null,
+    { moveX: 1.12, moveZ: -1.55 },
+    { moveX: 0, moveZ: -2.27 }
+  ]) {
+    const s = shortServe(0, false, 0, 0, 0.02);
+    if (input) setInput(s, 1, { ...input, swing: 1, assist: false });
+    for (let i = 0; i < 1200 && s.phase !== 'point'; i++) advance(s, 1 / 240);
+    assert.equal(s.lastPoint, 0);
+    assert.equal(s.message, 'Second bounce');
+    assert.equal(s.players[1].queuedInput, null);
+  }
+});
+
+test('a nearly sideways swipe resolves at normal pace outside and inside the net posts', () => {
+  for (const seat of [0, 1])
+    for (const outside of [true, false]) {
+      const sign = side(seat);
+      const x = outside ? 0 : 1.4 * sign;
+      const z = outside ? 1.2 : 0.79;
+      const s = rally({
+        last: 1 - seat,
+        x,
+        z: z * sign,
+        y: 0.98,
+        vy: 0,
+        bounces: 1
+      });
+      Object.assign(s.players[seat], {
+        x: outside ? 0 : 1.1 * sign,
+        z: 1.55 * sign
+      });
+      // The shallowest ray uses twice the depth to aim a 10% backspin stroke.
+      // Choose an endpoint 0.1 mm beyond the net without altering the pace.
+      const length = 2 * (z + 0.395);
+      const dz = z + 0.0001;
+      const direction = {
+        x: -sign * Math.sqrt(length ** 2 - dz ** 2),
+        z: -sign * dz
+      };
+      setInput(s, seat, { swing: 1, shot: 'backspin', power: 0.1, direction });
+      advance(s, 1 / 240);
+      assert.equal(s.ball.last, seat);
+      assert.ok(Math.abs(Math.hypot(s.ball.vx, s.ball.vz) - 3.2) < 1e-8);
+      for (let i = 0; i < 480 && s.phase === 'rally'; i++) advance(s, 1 / 240);
+      assert.equal(s.ball.netTouch, !outside);
+      assert.equal(s.lastPoint, 1 - seat);
+      assert.equal(s.pointCount, 1);
+    }
+});
+
 test('return pace grows with swipe power for every stroke and preserves the supplied heading', () => {
   for (const seat of [0, 1])
     for (const shot of ['drive', 'topspin', 'backspin', 'smash']) {
@@ -168,7 +283,7 @@ test('placed serves and returns bounce at the tapped spot from either end', () =
     for (const swapped of [false, true])
       for (const serve of [true, false])
         for (const x of [-0.72, 0.2, 0.72])
-          for (const depth of [0.025, 0.42, 0.85, 1.35]) {
+          for (const depth of [0.02, 0.025, 0.42, 0.85, 1.35]) {
             const s = createMatch({ ai: false, firstServer: seat });
             s.endsSwapped = s.score.endsSwapped = swapped;
             const sign = side(seat, s);
