@@ -5,6 +5,7 @@ import {loadPlayerModelBytes,discardPlayerModelBytes} from './playerModelBytes.m
 import {prepareTuriPortrait} from './turiPortrait.mjs';
 import {OrbitControls} from 'three/examples/jsm/controls/OrbitControls.js';
 import {normalizePlayableHuman} from './street-career/humanoidRig.mjs';
+import {createTuriPosture} from './street-career/turiPosture.mjs';
 import {prepareTuriWardrobe,type TuriOutfit} from './turiWardrobe.mjs';
 import {disposeWeaponResources} from './weaponModelResources';
 export type PreviewState = {url:string;ready:boolean;message:string;assetFailed?:boolean};
@@ -19,6 +20,7 @@ export function PlayerPreview({url,label,outfit='original',onState}:{url:string|
     const root=host.current,abort=new AbortController();
     let closed=false,contextLost=false,frame=0,model:T.Object3D|undefined,mixer:T.AnimationMixer|undefined,renderer:T.WebGLRenderer|undefined;
     const scene=new T.Scene();scene.background=new T.Color('#15232b');
+    let posture:ReturnType<typeof createTuriPosture>;
     const camera=new T.PerspectiveCamera(34,1,.05,30);camera.position.set(0,1.05,3.6);
     const loader=new HumanModelLoader();let releaseMaterials:(()=>void)|undefined;
     const clock=new T.Clock();let controls:OrbitControls|undefined,observer:ResizeObserver|undefined;
@@ -42,7 +44,16 @@ export function PlayerPreview({url,label,outfit='original',onState}:{url:string|
       controls.minDistance=2.4;controls.maxDistance=5;controls.minPolarAngle=Math.PI*.22;controls.maxPolarAngle=Math.PI*.62;
       const resize=()=>{const width=root.clientWidth||320,height=root.clientHeight||330;camera.aspect=width/height;camera.updateProjectionMatrix();renderer?.setSize(width,height,false);};
       observer=new ResizeObserver(resize);observer.observe(root);resize();
-      const render=()=>{if(closed)return;frame=requestAnimationFrame(render);if(document.hidden||!root.getClientRects().length)return;const dt=Math.min(.05,clock.getDelta());mixer?.update(dt);controls?.update();renderer?.render(scene,camera);};render();
+      const render=()=>{
+        if(closed)return;
+        frame=requestAnimationFrame(render);
+        if(document.hidden||!root.getClientRects().length)return;
+        const dt=Math.min(.05,clock.getDelta());
+        mixer?.update(dt);
+        posture?.settleNeck();
+        controls?.update();
+        renderer?.render(scene,camera);
+      };render();
       void (async()=>{
         const bytes=await loadPlayerModelBytes(url,{signal:abort.signal});if(closed)return;
         const gltf=await loader.parseAsync(bytes,new URL('.',new URL(url,window.location.href)).href).catch(error=>{discardPlayerModelBytes(url);throw error;});
@@ -50,6 +61,7 @@ export function PlayerPreview({url,label,outfit='original',onState}:{url:string|
         try{model=normalizePlayableHuman(gltf.scene);}catch(error){disposeWeaponResources([gltf.scene]);throw error;}
         releaseMaterials=prepareTuriPortrait(model,{maxAnisotropy:renderer!.capabilities.getMaxAnisotropy()});
         wardrobe.current=prepareTuriWardrobe(model,outfitRef.current);
+        posture=createTuriPosture(model);
         scene.add(model);
         const idle=gltf.animations.find(clip=>/idle/i.test(clip.name));
         if(idle){mixer=new T.AnimationMixer(model);mixer.clipAction(idle).play();}
