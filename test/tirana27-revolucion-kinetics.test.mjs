@@ -101,3 +101,27 @@ test('Turi and the owner sample one contest, with no accumulating drift or resid
   c.respite = .18;
   assert.ok(sample(false)[0].distanceTo(rest)<1e-7);
 });
+
+test('Turi keeps a continuous hand pose on separation and settles at the arrest outcome',async()=>{
+  const {rig,read}=await skin('players/turi.glb','turi');
+  const contact=startContact(0,{z:-5});
+  function sample(fields) {
+    Object.assign(contact,fields);
+    rig.arcade({},false,contact);
+    return read('righthand');
+  }
+  const rest=sample({});
+  const warning=sample({ownerId:5,risk:.15});
+  const early=sample({ownerId:-1,risk:0,releasedId:5,respite:1});
+  assert.ok(warning.distanceTo(early)<1e-6,'early separation cannot invent a full hold');
+  sample({respite:0,releasedId:-1});
+  const hold=sample({ownerId:5,risk:.74});
+  const start=sample({ownerId:-1,risk:0,releasedId:5,respite:1});
+  const next=sample({respite:.99});
+  assert.ok(start.distanceTo(hold)<.035);
+  assert.ok(start.distanceTo(next)<.035);
+  assert.ok(sample({respite:.4}).distanceTo(rest)<1e-6);
+  const final=sample({ownerId:5,risk:1,releasedId:-1,respite:0});
+  assert.ok(final.y<hold.y-.1);
+  assert.deepEqual(sample({}),final);
+});

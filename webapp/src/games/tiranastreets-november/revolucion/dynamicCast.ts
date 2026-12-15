@@ -251,7 +251,7 @@ function createBatches(scene: THREE.Group, people: Person[], officers: Officer[]
         // Keep some of the gait visible. A single budget leaves a convex
         // blend when a warning turns into a reach between rendered frames.
         const budget = 1-.39*stride;
-        const contact = (duel?.reach ?? 0)*budget;
+        const contact = Math.max(duel?.reach ?? 0,cue.reach)*budget;
         const warn = Math.max(cue.warn,cue.pair)*(budget-contact);
         const retreat = Math.max(cue.retreat,.8*cue.cover,.76*cue.unwind)*(budget-contact-warn);
         weights[startJoin] = warn;
@@ -544,10 +544,11 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       // even in a dense cluster with many closer bystanders.
       const contact = travelling ? undefined : march.contact;
       const involved = contact && (a.id === contact.ownerId || a.id === contact.approachId || a.id === contact.releasedId ||
-        a.id === contact.attendingId || a.id === contact.marcherId);
+        a.id === contact.attendingId || a.id === contact.marcherId || pose.street.partnerId>=0);
       // During a release or block prefer a real IK rig over an idle neighbour.
       // Never allocate beyond the existing tier budget on a busy street.
-      const performing = a.duel?.action || a.duel?.panelHit || a.duel?.yieldTime;
+      const performing = a.duel?.action || a.duel?.panelHit || a.duel?.yieldTime ||
+        a.state==='stumble' || a.state==='recover' || a.slipAge>=0 || a.duel?.fall;
       // The single visible emitter borrows a normal FNSH slot even in
       // overview. Keep the eight-key atlas and the existing rig budget.
       pose.beacon = !travelling && a.unit === 'fnsh' ? starGesture(march.duel?.light,a.id) : 0;
@@ -605,7 +606,8 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       const waterFall = (a.slipAge ?? -1) >= 0 ? 1.3-a.slipAge : 0;
       const steadying = a.supportFor>=0 && !a.duel?.action && !involved && !waterFall ?
         smoothstep(a.together,0,.34) : 0;
-      const engaged = !!involved || !!cue.beacon || posing(a.duel) || !!a.duel?.panelHit ||
+      const stumbling = a.state === 'stumble' || a.state === 'recover';
+      const engaged = stumbling || !!involved || !!cue.beacon || posing(a.duel) || !!a.duel?.panelHit ||
         !!(a.aiding || a.eyeSting || a.injury || waterFall || a.receiving || steadying || a.careRest);
       const down = calm ? 0 : fallPose(waterFall || a.duel?.fall);
       const fall = calm || down ? 0 : a.state === 'stumble' ? smoothstep(a.stateTime,0,.42) :
@@ -618,8 +620,11 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
         const r = (.94 + (calm ? 0 : .07 * Math.sin(glow*6))) * Math.min(1,glow*3);
         rings.setMatrixAt(rings.count++,ringMatrix.makeScale(r,1,r).setPosition(pose.x,floor+.046,pose.z));
       }
-      let pitch = calm ? 0 : .18*flinch - .105*press + .23*fall;
-      let roll = calm ? 0 : (a.id%2 ? -1 : 1) * (.09*flinch + .15*fall);
+      // The skeletal fall already bends the torso and plants the feet.
+      // Tilting its parent a second time drives one shoe into the ground.
+      const tip = pose.slot?.actor.arcade ? 0 : fall;
+      let pitch = calm ? 0 : .18*flinch - .105*press + .23*tip;
+      let roll = calm ? 0 : (a.id%2 ? -1 : 1) * (.09*flinch + .15*tip);
       if (!calm && s.mode === 'free' && a.duel?.reaction && !a.duel.panelHit) {
         // Detailed bodies already take the impact through the spine and
         // legs. Apply the same local direction to the distant silhouette.
@@ -697,7 +702,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       if (engaged || entry.elapsed >= interval || fall || flinch || entry.hideProp !== hideProp) {
         if ('seed' in actor) {
           const handsFree = a.duel?.action ? 1-joinWeight(a.duel.action) : 1-Math.max(cue.pair,cue.held);
-          actor.animate(march.elapsed,pose.stride,pose.rally*handsFree,-1,.57*Math.max(fall,flinch,press*handsFree),
+          actor.animate(march.elapsed,pose.stride,pose.rally*handsFree,-1,.57*Math.max(tip,flinch,press*handsFree),
             hideProp,Math.max(a.aiding,.9*steadying),eyes,hurt);
         }
         else actor.animate(entry.elapsed,pose.stride,Math.max(a.shield,flinch,press),0,retreat,a.motion?.cycle);
@@ -709,8 +714,12 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       if (waterFall && !calm && actor.arcade) {
         actor.arcade({...a.duel,fall:waterFall},calm);
       } else if (fall && actor.arcade) {
-        const remaining = a.state === 'stumble' ? 1.3 - .39*Math.min(1,a.stateTime/.42) :
-          .68 * (1 - Math.max(0,a.stateTime-.08)/.74);
+        // Travel through the low part of the clip (.91 to .68) during
+        // the pause before rising, even as the simulation resets stateTime.
+        const t = a.stateTime;
+        const remaining = a.state === 'stumble' ?
+          1.3 - .39*Math.min(1,t/.42) - .115*smoothstep(t,.42,.52) :
+          .68*(1 - Math.max(0,t-.08)/.74) + .115*(1-smoothstep(t,0,.08));
         actor.arcade({...a.duel,fall:remaining},calm);
       } else {
         actor.arcade?.(a.duel,calm,travelling ? undefined : march.contact,a.id,cue);

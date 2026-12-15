@@ -1,7 +1,9 @@
 /* Keep navigation, mission information and thumb controls in separate bands. */
 .tsc { position:fixed; inset:0; isolation:isolate; background:#10232c; color:#f1f4e8; font:14px/1.45 system-ui,sans-serif; --hud-top:calc(112px + env(safe-area-inset-top,0px)); }
 .tsc *, .tsc *::before, .tsc *::after { box-sizing:border-box; }
-.tsc-world,.tsc-look { position:absolute; inset:0; }
+.tsc-camera-frame,.tsc-world,.tsc-look { position:absolute; inset:0; padding:0; margin:0; border:0; }
+.tsc-camera-frame { overflow:hidden; }
+.tsc-camera-frame .tsc-look { -webkit-touch-callout:none; }
 .tsc-world canvas { display:block; width:100%; height:100%; }
 .tsc-look { z-index:1; touch-action:none; }
 .tsc button,.tsc select { font:inherit; color:inherit; background:#18333de8; border:1px solid #67858a; border-radius:12px; min-height:48px; padding:10px 12px; touch-action:manipulation; }
@@ -46,9 +48,9 @@
 .tsc.is-driving .tsc-actions { grid-template-rows:48px repeat(2,var(--action-size)); }
 .tsc.is-flying .tsc-slot-crouch { grid-area:4/1/5/3; }
 .tsc-reticle { position:absolute; left:50%; top:50%; z-index:2; width:14px; height:14px; transform:translate(-50%,-50%); pointer-events:none; filter:drop-shadow(0 1px 2px #000); }
-.tsc-reticle i { position:absolute; background:#f4f9df; }
-.tsc-reticle i:first-child { width:14px; height:2px; top:6px; }
-.tsc-reticle i:last-child { height:14px; width:2px; left:6px; }
+.tsc-reticle i { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); background:#f4f9df; }
+.tsc-reticle i:first-child { width:14px; height:2px; }
+.tsc-reticle i:last-child { height:14px; width:2px; }
 .tsc-reticle.is-aim { transform:translate(-50%,-50%) scale(.55); }
 .tsc>footer { position:absolute; z-index:2; bottom:calc(6px + env(safe-area-inset-bottom,0px)); left:8px; right:8px; text-align:center; font-size:9px; line-height:1.5; pointer-events:none; text-shadow:0 1px 4px #000; }
 .tsc>footer small { display:block; font-size:10px; }
@@ -237,6 +239,16 @@
 }
 @media(prefers-reduced-motion:reduce){.tsc-arcade-cue{animation:none;opacity:.32;}}
 
+
+/* On short landscape screens the portrait control stack reaches the
+   header. Use the vacant trailing column, clear of the central controls. */
+@media (orientation:landscape) and (min-width:480px) and (max-height:520px) {
+  .tsc:not(.tsc-royale) .tsc-tools {
+    left:auto; right:max(10px,env(safe-area-inset-right,0px)); bottom:auto;
+    top:calc(8px + env(safe-area-inset-top,0px)); pointer-events:none;
+  }
+  .tsc:not(.tsc-royale) .tsc-tools button { pointer-events:auto; min-width:72px; }
+}
 
 /* Portrait thumb deck. Inherit the player's button-size setting; do not
    change pointer capture, weapon selection or the header's centerline. */

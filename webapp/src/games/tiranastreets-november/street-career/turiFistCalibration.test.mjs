@@ -92,3 +92,20 @@ for(const side of ['left','right'])test('Turi '+side+' palm faces its contact no
  const normal=p('index1').sub(p('pinky1')).cross(along).normalize().multiplyScalar(out);
  assert.ok(normal.dot(desired)>.99,'mirrored anatomical palm faces away from its contact');
 });
+
+for (const side of ['left','right']) test('first-person '+side+' finger pose is independent of the previous animation clip',()=>{
+ const {root,bones:raw}=turiBind();
+ const bones=mapTuriHandAnatomy(raw);
+ assert.ok(calibrateHumanoidFist(bones,side));
+ const rest=new Map(Array.from(bones.values(),b=>[b,b.quaternion.clone()]));
+ const joints=['thumb',...fingers].flatMap(finger=>[1,2,3].map(i=>bones.get(side+'hand'+finger+i)));
+ poseHumanoidFist(root,bones,side,.8,rest);
+ const expected=joints.map(joint=>joint.quaternion.clone());
+ assert.ok(expected.every((q,i)=>q.angleTo(rest.get(joints[i]))>.01));
+ for (const joint of joints) joint.rotateX(.47);
+ root.updateMatrixWorld(true);
+ poseHumanoidFist(root,bones,side,.8,rest);
+ for (const [i,joint] of joints.entries()) assert.ok(joint.quaternion.angleTo(expected[i])<1e-6);
+ poseHumanoidFist(root,bones,side,0,rest);
+ for (const joint of joints) assert.ok(joint.quaternion.angleTo(rest.get(joint))<1e-6);
+});

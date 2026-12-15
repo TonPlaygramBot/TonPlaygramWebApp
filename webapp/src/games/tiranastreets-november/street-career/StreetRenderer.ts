@@ -367,7 +367,6 @@ export class StreetRenderer extends CityRenderer {
         }
       }
     }
-    if(!car&&!aircraft&&!craft)this.bodyRig.setEyeView(!glide&&(this.eyeView||this.cameraInsidePlayer));
     const d = car?driverDirection(car,this.yaw,this.pitch):direction3(this.yaw, this.pitch);
     if(car&&this.vehicleView==='cockpit'){const up=driverUp(car);this.camera.up.set(up.x,up.y,up.z);}
     if(car&&this.vehicleView==='cockpit')this.camera.lookAt(
@@ -389,6 +388,8 @@ export class StreetRenderer extends CityRenderer {
     // need not rebuild its projection matrix every rendered frame.
     if (this.camera.fov !== previousFov || this.camera.near !== previousNear)
       this.camera.updateProjectionMatrix();
+    if (!car && !aircraft && !craft)
+      this.bodyRig.setEyeView(!glide && (this.eyeView || this.cameraInsidePlayer), this.camera);
     return true;
   }
   protected override presentVehicle(

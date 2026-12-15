@@ -1,8 +1,36 @@
-/* Optical view is the live scene, centered on the same camera ray as hit tests. */
-.optical-sight{position:absolute;inset:0;pointer-events:none;z-index:2;display:grid;place-items:center;overflow:hidden}
-.optical-sight-lens{width:min(80vw,68vh);aspect-ratio:1;border:5px solid #111a;box-shadow:0 0 0 120vmax #05080bea,inset 0 0 16px #111b;border-radius:50%;position:relative;overflow:hidden}
-.optical-sight-lens i,.optical-sight-lens b{position:absolute;background:#10131be6}
-.optical-sight-lens i{height:1px;left:0;right:0;top:50%}
-.optical-sight-lens b{width:1px;top:0;bottom:0;left:50%}
-.optical-sight>span{position:absolute;top:calc(50% + min(40vw,34vh) + 8px);color:white;font-size:12px}
-.optical-sight--binoculars .optical-sight-lens{border-radius:44% 44% 46% 46% / 48% 48% 52% 52%}
+/* The live camera frame can be smaller than the browser viewport. Use
+   its actual dimensions, keeping the zoom label outside the centred grid. */
+.optical-sight {
+  position:absolute; inset:0; pointer-events:none; z-index:2;
+  display:grid; grid-template:100% / 100%; place-items:center;
+  overflow:hidden; container-type:size;
+}
+.optical-sight--scope {
+  background:radial-gradient(ellipse closest-side, transparent 58%, #07101917 95%, #07101955 170%);
+}
+.optical-sight-lens {
+  position:relative; box-sizing:border-box; aspect-ratio:1;
+  width:min(80vw,68vh); width:min(80cqw,68cqh);
+  border:3px solid #0a131b99; border-radius:50%; overflow:hidden;
+  box-shadow:0 0 0 1px #e0f4ff40,inset 0 0 14px #06111b4a;
+}
+.optical-sight-lens i,.optical-sight-lens b {
+  position:absolute; background:#10131be6; left:50%; top:50%; transform:translate(-50%,-50%);
+}
+.optical-sight-lens i { height:1px; width:100%; }
+.optical-sight-lens b { width:1px; height:100%; }
+.optical-sight>span {
+  position:absolute; left:50%; transform:translateX(-50%);
+  top:calc(50% + min(40vw,34vh) + 8px); top:calc(50% + min(40cqw,34cqh) + 8px);
+  color:#f4f9f4; font:600 12px/1.2 system-ui; font-variant-numeric:tabular-nums;
+  background:#0b1a23b8; border:1px solid #e0f4ff40; border-radius:6px; padding:3px 7px;
+}
+.optical-sight--scope>span {
+  top:auto;
+  bottom:calc(50% + min(40vw,34vh) + 8px);
+  bottom:calc(50% + min(40cqw,34cqh) + 8px);
+}
+.optical-sight--binoculars .optical-sight-lens {
+  border-radius:44% 44% 46% 46% / 48% 48% 52% 52%;
+  box-shadow:0 0 0 120vmax #05080bea,inset 0 0 16px #111b;
+}

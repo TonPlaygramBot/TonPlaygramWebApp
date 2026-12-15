@@ -11,7 +11,7 @@ import { keepByVan } from './newsroom.mjs';
 import { waterContact } from './waterCycle.mjs';
 import { clearPath } from './arcadePhysics.mjs';
 import { readLightCues, lightTarget, limitStep } from './crowdLights.mjs';
-import { assignPosts, crowdCount, crowdLayout, gatheringUnit, officerCount } from './crowdLayout.mjs';
+import { assignPosts, bayWeight, crowdCount, crowdLayout, gatheringUnit, officerCount } from './crowdLayout.mjs';
 import { lineWeight } from './responseBeat.mjs';
 import { chooseVisitors, visitBay } from './bayWalk.mjs';
 export { crowdCount, officerCount };
@@ -174,6 +174,7 @@ function decide(a, frame, distance2, dt, free) {
   // front of each crowd steps forward at once. The rest leave a gap, even
   // after the first arcade turn and while the shared destination moves.
   const chorus = frame.blockers?.duel?.chorus;
+  const engaged = frame.blockers?.duel?.engaged;
   const grouped = free && police && !a.dispersing && event !== 'calm';
   if (!grouped && a.duel?.brain) a.duel.brain.stepAt = -10;
   const reply = grouped ? lineWeight(a,time) : 0;
@@ -182,7 +183,10 @@ function decide(a, frame, distance2, dt, free) {
   if (free && chorus?.until > time && chorus.contacts >= 2 && a.closing &&
       a.danger < 2.1 && a.challenge && a.duel?.brain) a.duel.brain.followUntil = chorus.until + .85;
   const follow = free && a.duel?.brain?.followUntil > time && a.challenge;
-  const close = !a.scattered && !a.helper && !a.injury && !a.eyeSting && !a.dispersing && event !== 'calm' && (event === 'clash' || a.tension > 72 ||
+  // A random individual offset alone does not turn a quiet opening into
+  // a surge. Keep the high-tension gathering and explicit event cues.
+  const tense = a.tension > 72 && (!free || engaged || frame.tension > 72);
+  const close = !a.scattered && !a.helper && !a.injury && !a.eyeSting && !a.dispersing && event !== 'calm' && (event === 'clash' || tense ||
     follow || free && chorus?.until > time && chorus.contacts >= 2);
   a.closing = close && (!free || a.depth < 1.1 && a.balance > 25 && a.stamina > 25 &&
     !a.duel?.rejoin && !a.regroup && (reply > .5 || Math.cos(1.45*a.offset + .58*time) > .13));
@@ -193,14 +197,16 @@ function decide(a, frame, distance2, dt, free) {
   // reopens progressively behind the few actors with a contact animation.
   // Once a gathering is active the extra space persists between calls.
   // In a quiet gathering, keep the field crews' original arrival paths.
-  const engaged = frame.blockers?.duel?.engaged;
   const active = engaged || event==='march' || event==='chant' || event==='clash' || event==='arrival';
   const margin = free && !police && !a.closing && !a.dispersing && active && event!=='calm'
     ? (event==='march' ? 1.32 : .97) + .26*sway : 0;
   // The group briefly takes a firmer step without chasing a moving actor.
   // Retain the quiet gap, independent slot width and normal body solver.
   const gap = a.dispersing ? 4.4 + 1.7 * sway : a.closing ? -.24 : event === 'calm' ? 3.35 : spacing - reply*.81;
-  const swayWidth = a.swayWidth*(1-.64*reply);
+  // While travelling, sway within half a slot. Adjacent marchers keep
+  // their own cadence without swapping paths every few steps.
+  const marching = margin && event==='march' && !a.scattered;
+  const swayWidth = a.swayWidth*(1-.64*reply)*(marching ? .5 : 1);
   const joining = event === 'arrival' && a.id % 4 === 1;
   const lane = a.offset * (joining ? .43 : spread);
   a.goal.x = clamp(focus.x + lane + swayWidth * sway, -8.3, 8.3);
@@ -225,11 +231,12 @@ function decide(a, frame, distance2, dt, free) {
   if (free && a.fleetSlot>=0 && !a.paired && !a.injury && !a.dispersing &&
       !a.eyeSting && !a.relocating && !a.duel?.action && !a.duel?.reach) {
     const truck=frame.trucks[a.fleetSlot];
-    if (truck && !truck.offStreet && (truck.state==='parked' || truck.state==='flow')) {
+    const weight=truck && !truck.offStreet && truck.visible!==false ? bayWeight(focus,truck) : 0;
+    if (weight && (truck.state==='parked' || truck.state==='flow')) {
       // Parked vehicles are part of the gathering. Keep a nearby actor
       // within its lane. Departures, service and returns get a clear bay.
-      a.goal.x = Math.sign(truck.x)*(4.84+.16*sway);
-      a.goal.z = clamp(truck.z+.36*sway,-69.7,2.8);
+      a.goal.x += (Math.sign(truck.x)*(4.84+.16*sway)-a.goal.x)*weight;
+      a.goal.z += (clamp(truck.z+.36*sway,-69.7,2.8)-a.goal.z)*weight;
       a.closing = false;
     }
   }
@@ -307,7 +314,7 @@ function respond(a, dt, busy) {
   }
 }
 
-function move(a, frame, dt) {
+function move(a, frame, dt, free) {
   const duel = a.duel;
   const intent = duel?.brain;
   const fallen = a.state === 'stumble' || a.state === 'recover' || duel?.fall > 0 || duel?.stun > 0;
@@ -357,9 +364,9 @@ function move(a, frame, dt) {
   }
   // Use the last completed neighbourhood sample. A bystander slows and
   // steps out of personal space instead of crowding an existing encounter.
-  if (a.side>0 && (frame.mode==='free' || frame.blockers?.session?.mode==='free') &&
-      a.danger<2 && !a.closing && !a.surge && !a.paired && !diverted && !light &&
-      !a.relocating && !a.dispersing && !a.duel?.action && !a.duel?.reach) {
+  const bystander = free && a.side>0 && !a.closing && !a.surge && !a.paired && !diverted && !light &&
+    !a.relocating && !a.dispersing && !duel?.action && !duel?.reach;
+  if (bystander && a.danger<2) {
     const ux=a.x-a.nearX, uz=a.z-a.nearZ;
     const d=Math.hypot(ux,uz);
     if (d>.001 && d<2) {
@@ -369,7 +376,13 @@ function move(a, frame, dt) {
     }
   }
   const gap = Math.sqrt(dx * dx + dz * dz);
-  const pace = a.pace * (a.dispersing ? 1.38 + a.scatter*.29 : a.returning ? 1.24 : a.surge ? 1.28 : 1) * (.55 + .0045 * a.stamina);
+  let pace = a.pace * (a.dispersing ? 1.38 + a.scatter*.29 : a.returning ? 1.24 : a.surge ? 1.28 : 1) * (.55 + .0045 * a.stamina);
+  // The moving focus can outpace a slow walker. Let them catch up at a
+  // brisk walk and ease back to their own pace before reaching the slot.
+  if (bystander && frame.event==='march' && target===a.goal && a.danger>=2 && !a.scattered &&
+      !a.helper && !a.injury && !a.eyeSting && !duel?.yieldTime && a.stamina>35) {
+    pace+=Math.max(0,2.25-pace)*clamp((gap-1.25)/2,0,1);
+  }
   const speed = a.divert>0 ? 1.45 : a.patient!==noPatient ? 1.75 :
     duel?.slow > 0 || a.eyeSting>0 || a.injury>0 ? .46 :
     frame.blockers?.contact?.approachId===a.id ? 1.34 : conditionStride(a.condition);
@@ -672,7 +685,7 @@ export function stepCrowd(crowd, frame, dt) {
       a.slipAge=-1;
     }
     senseStreet(a, frame, dt);
-    move(a, frame, dt);
+    move(a, frame, dt, free);
     a.danger = 10;
     a.challenge = false;
     // At most one actor answers a player call. The rest interact with

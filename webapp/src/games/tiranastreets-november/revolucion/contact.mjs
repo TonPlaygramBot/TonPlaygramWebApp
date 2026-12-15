@@ -480,8 +480,18 @@ function crowdAttempt(s, dt) {
     a.state !== 'stumble' && a.state !== 'recover' && !unavailable(a.duel) && !a.duel.action;
   let a = agents[c.attendingId], p = agents[c.marcherId];
   if (c.attendingId < 0) {
-    if (!u.crowd.metrics.contacts || u.crowd.tick % 6) return;
+    // A sustained contact can cross its threshold and part again between
+    // two AI updates. Sample the live contact on the same simulation tick.
+    if (!u.crowd.metrics.contacts || (!free && u.crowd.tick % 6)) return;
     let best = 1.15 ** 2;
+    const consider = (officer, other) => {
+      if (other?.faction !== 'marcher' || !other.touching || !available(other)) return;
+      const d = (officer.x-other.x)**2+(officer.z-other.z)**2;
+      if (d >= best || !validPair(s,officer,other)) return;
+      a = officer;
+      p = other;
+      best = d;
+    };
     for (const officer of agents) {
       if (officer.faction !== 'police' || officer.id === c.ownerId || officer.id === c.approachId || officer.id === c.releasedId ||
           officer.id === c.replyId || officer.id === u.crowd.metrics.pushedId || officer.duel.painted || !officer.touching ||
@@ -492,16 +502,13 @@ function crowdAttempt(s, dt) {
       const local = s.duel.engaged && (officer.duel.brain?.pressure || u.tension >= 48 && officer.tension >= 55);
       if (!tense && !local && !sustained) continue;
       if (!s.duel.engaged && !sustained && officer.unit !== 'fnsh') continue;
-      if (free && (officer.stamina < 22 || officer.duel.brain?.ward?.active || officer.duel.rejoin > 0)) continue;
-      nearbyActors(u.crowd,officer,1.15, other => {
-        if (other.faction !== 'marcher' || !other.touching || !available(other)) return;
-        if (sustained && !tense && !local && other.id !== officer.contactId) return;
-        const d = (officer.x-other.x)**2+(officer.z-other.z)**2;
-        if (d >= best || !validPair(s,officer,other)) return;
-        a = officer;
-        p = other;
-        best = d;
-      });
+      if (free) {
+        if (officer.playerPress || officer.stamina < 22 || officer.duel.brain?.ward?.active || officer.duel.rejoin > 0) continue;
+        // Two neighbours can both be touching different people. Only the
+        // actual partner recorded by crowd movement owns this contact.
+        const other = agents[officer.contactId];
+        if (other?.id === officer.contactId) consider(officer,other);
+      } else nearbyActors(u.crowd,officer,1.15, other => consider(officer,other));
     }
     if (!p) return;
     c.attending = c.attendingId = a.id;
@@ -659,15 +666,21 @@ function facePlayer(s, a, dt) {
 
 function advanceContact(s, officer, owner, dt) {
   const c = s.contact;
-  const rate = (c.contested ? 1.24 : 1) * (c.braced ? .62 : 1);
+  // A sustained forward press has already established continuous contact.
+  // Keep the full warning and ordinary resist effort, then use the same
+  // tempo as a repeated push. Only the time beyond the warning speeds up.
+  const elapsed = dt * (c.braced ? .62 : 1);
+  const warningLeft = Math.max(0, warningTime - c.risk * arrestTime);
+  const contested = c.contested ? elapsed : c.pressedIn ? Math.max(0, elapsed - warningLeft) : 0;
+  const advance = elapsed + .24 * contested;
   // Warnings can start while the actor is still walking. Require actual
   // contact before counting the first reach frame, even across a long tick.
-  if (c.alert && c.risk * arrestTime + dt * rate >= warningTime &&
+  if (c.alert && c.risk * arrestTime + advance >= warningTime &&
       Math.hypot(officer.x-s.player.x,officer.z-s.player.z) > 1.24) return releasePlayer(c);
   if (resist(s, officer, dt)) return;
   c.officer = owner;
   c.ownerId = officer.id;
-  c.risk = clamp01(c.risk + dt * rate / arrestTime);
+  c.risk = clamp01(c.risk + advance / arrestTime);
   c.phase = phase(officer, c.risk);
   if (s.session?.mode==='free') {
     // Only the validated pair shares a motion beat. Integrate velocity

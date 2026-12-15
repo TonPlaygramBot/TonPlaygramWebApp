@@ -540,3 +540,89 @@ test('officer and marcher glance around a passing neighbour, then release their 
     assert.deepEqual(head.quaternion.toArray(),idle.toArray());
   }
 });
+
+test('the street stumble keeps real feet planted and continues through the first recovery frame',async()=>{
+  const make=await source('albanian-forces/glb/fnsh_officer.glb');
+  const citizen=await source('living/operator.glb');
+  const officers=['fnsh','shqiponjat','operacionalja'].map(unit=>make(unit));
+  const people=Array.from({length:8},(_,i)=>citizen('civilian',i));
+  const scene=new T.Group();
+  scene.rotation.y=.81;
+  scene.position.set(74,1.2,-15);
+  for (const actor of [...officers,...people]) {
+    scene.add(actor.group);
+    attachRig(actor,'seed' in actor?'marcher':'police');
+    // Freeze the underlying walk clip at a non-symmetric stance. Only the
+    // additional street pose should move the feet between samples.
+    actor.animate(.36);
+    actor.animate=()=>{};
+  }
+  const session=startSession(preset('free'));
+  const agents=session.crowd.agents;
+  const pair=[agents.find(a=>a.unit==='fnsh'),agents.find(a=>a.faction==='marcher')];
+  for (const a of agents) Object.assign(a,{x:80,z:60});
+  pair.forEach((a,i)=>Object.assign(a,{x:i,z:1,yaw:.61,duel:pose(0),frontRow:undefined}));
+  const camera=new T.PerspectiveCamera(62,.45,.01,260);
+  camera.position.set(0,3,3);
+  const cast=createDynamicCast(scene,people,officers);
+  const march={elapsed:1,player:{x:0,z:0,vx:0,vz:0},session};
+  function sample(state,stateTime,calm=false) {
+    for (const a of pair) Object.assign(a,{state,stateTime});
+    cast.draw(march,camera,0,0,calm);
+    return [officers[0],people[0]].map(({group},i)=>{
+      assert.ok(group.visible);
+      const point=name=>group.getObjectByName(name).getWorldPosition(new T.Vector3());
+      return {head:point(i?'Head':'head'),feet:['L','R'].map(s=>point((i?'Foot':'foot')+s))};
+    });
+  }
+  const idle=sample('idle',0), down=sample('stumble',.5199), rise=sample('recover',0);
+  const reduced=sample('recover',0,true), end=sample('recover',.85);
+  cast.dispose();
+  for (const [i,base] of idle.entries()) {
+    const drift=Math.max(...base.feet.map((p,j)=>Math.abs(p.y-down[i].feet[j].y)));
+    const jump=down[i].head.distanceTo(rise[i].head);
+    assert.ok(drift<.005,'sole height changed by '+drift);
+    assert.ok(jump<.007,'head jumped by '+jump);
+    assert.ok(base.head.y-down[i].head.y>.4);
+    assert.ok(base.head.distanceTo(end[i].head)<1e-6);
+    assert.ok(base.head.distanceTo(reduced[i].head)<1e-6);
+  }
+});
+
+test('the two NPC rigs separate continuously when the completed detention clears the contact IDs',async()=>{
+  const make=await source('albanian-forces/glb/fnsh_officer.glb');
+  const citizen=await source('living/operator.glb');
+  const left=make('fnsh'), right=citizen('civilian',3);
+  const police=attachRig(left,'police'), marcher=attachRig(right,'marcher');
+  const {a,p,c,agents}=livePair(), hand=streetPose(), response=streetPose();
+  left.animate(.2);
+  right.animate(.5);
+  const sample=time=>{
+    sampleStreetPose(hand,a,agents,c,time,0,false);
+    sampleStreetPose(response,p,agents,c,time,0,false);
+    left.arcade(a.duel,false,c,a.id,hand);
+    right.arcade(p.duel,false,c,p.id,response);
+    return [police('wristR'),marcher('WristL'),marcher('WristR')];
+  };
+  Object.assign(c,{attendingId:0,marcherId:1,marcherRisk:.999,marcherEffort:.8});
+  a.duel.reach=1;
+  let before=sample(1);
+  Object.assign(c,{attendingId:-1,marcherId:-1,marcherRisk:0,marcherEffort:0});
+  Object.assign(p,{held:true,heldTime:4.6,yaw:.4});
+  a.duel.reach=0;
+  let max=0;
+  for (let i=1;i<=30;i++) {
+    const time=1+i/60;
+    const yaw=response.yaw;
+    const next=sample(time);
+    max=Math.max(max,...next.map((point,j)=>point.distanceTo(before[j])));
+    assert.ok(Math.abs(response.yaw-yaw)<.21);
+    assert.ok(Math.abs(response.held+response.pair-1)<1e-6);
+    assert.deepEqual(sample(time),next,'re-sampling on pause cannot advance the pose');
+    before=next;
+  }
+  assert.ok(max<.08,'largest frame displacement '+max);
+  assert.ok(before[1].distanceTo(before[2])<.28);
+  assert.equal(response.yaw,p.yaw);
+  assert.equal(response.pair,0);
+});

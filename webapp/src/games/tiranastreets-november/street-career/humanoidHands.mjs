@@ -101,6 +101,7 @@ export function solveHumanoidGrip(root,bones,side,target,along,normal,curl=1,vis
 export function curlHumanoidFingers(root,bones,side,normal,curl=1){
  const s=gripScratch(bones.get(side+'hand')||root);
  const amount=T.MathUtils.clamp(curl,0,1);
+ if (!amount) return;
  for(const [number,finger] of ['thumb','index','middle','ring','pinky'].entries())for(let segment=1;segment<=3;segment++){
   const joint=bones.get(`${side}hand${finger}${segment}`);if(!joint?.parent)continue;
   const child=joint.children.find(o=>o.isBone);if(!child)continue;
@@ -157,7 +158,7 @@ export function calibrateHumanoidFist(bones,side){
  return true;
 }
 
-export function poseHumanoidFist(root,bones,side,amount=1){
+export function poseHumanoidFist(root,bones,side,amount=1,displayRest){
  const wrist=bones.get(side+'hand'),middle=bones.get(side+'handmiddle1'),index=bones.get(side+'handindex1'),little=bones.get(side+'handpinky1');
  if(!wrist||!middle||!index||!little)return;
  const s=gripScratch(root);
@@ -169,7 +170,18 @@ export function poseHumanoidFist(root,bones,side,amount=1){
   curlHumanoidFingers(root,bones,side,s.normal,amount);
   return;
  }
- const strength=T.MathUtils.clamp(Number.isFinite(amount)?amount:0,0,1);
+ // The first-person layer starts at the authored rest pose. Otherwise
+ // fingers inherit whatever curl is still fading out of the previous clip.
+ // The existing additive gesture keeps its smaller range on top of a clip.
+ if (displayRest) {
+  for (const finger of Object.keys(fistBends)) for (let segment=1;segment<=3;segment++) {
+   const joint=bones.get(side+'hand'+finger+segment);
+   const rotation=displayRest.get(joint);
+   if (rotation) joint.quaternion.copy(rotation);
+  }
+  wrist.updateWorldMatrix(false,true);
+ }
+ const strength=T.MathUtils.clamp(Number.isFinite(amount)?amount:0,0,1)*(displayRest?1.8:1);
  if(!strength)return;
 
  wrist.getWorldQuaternion(s.world);

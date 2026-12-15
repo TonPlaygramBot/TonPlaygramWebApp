@@ -70,15 +70,20 @@ export function sessionHUD(s: March) {
     ? {count:r.members.length,contacts:r.contacts,blocks:r.blocks} : null;
   const marchers = agents.reduce((n, agent) => agent.faction === 'marcher' ? n + 1 : n, 0);
   const attached = u.camera.kind !== 'overview' && u.camera.kind !== 'spectator';
+  const aid = aidLabel(s);
   const dx = u.target.x - s.player.x, dz = u.target.z - s.player.z;
   return {
     wave:waveNotice(s), approaching: s.contact.approachId>=0,
     unit: agents[s.contact.approachId]?.unit, health:Math.ceil(s.duel.player.health),
     sight:attached && s.feedback.veil>.25, unsteady:attached && u.camera.arcade && u.camera.focusLoad>.25,
-    care:aidLabel(s) || recoveryLabel(s), assisted:u.field?.assisted??0, chorus, contact: s.contact.risk > 0 || (!!s.tour?.walking && (s.contact.distress > 0 || s.contact.marcherRisk > 0)),
+    care:aid || recoveryLabel(s), assisted:u.field?.assisted??0, chorus,
+    recovering:!!(aid || s.tour?.care?.remaining || s.tour?.care?.thanks || s.duel.player.health < 100),
+    contact: s.contact.risk > 0 || (!!s.tour?.walking && (s.contact.distress > 0 || s.contact.marcherRisk > 0)),
     report: reportReadings(s), city: cityReadings(s), traffic: s.tour?.walking ? trafficReadings(s) : null, stars: starStatus(s), light: lightReadings(s),
     equipped: { ...s.equipped }, armor: s.armor, boost: Math.ceil(s.boost),
     zoom: u.camera.zoom, sprinting: !!s.sprinting, kit: s.duel.player.selected, tags: s.duel.score,
+    pressure: attached && !s.tour?.walking ? Math.round(metrics.pressure * 100) : 0,
+    regrouping: rhythm.phase==='return' && !s.tour?.walking,
     mode: u.mode, event: rhythm.phase==='spread' ? 'Shpërndarje' :
       rhythm.phase==='return' ? `Rigrupim · ${rhythm.returned}/${rhythm.participants}` :
       eventNames[u.director.event as EventKey], tension: Math.round(u.tension),
@@ -166,7 +171,13 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
   const board=v.city?.contest;
   const approach = !v.approaching ? '' : v.unit==='shqiponjat' ? 'Shqiponjat po afrohen' :
     v.unit==='operacionalja' ? 'Operacionalja po afrohet' : 'FNSH po afrohet';
-  const alert = v.wave || approach || exposure || (v.warning ? 'Water wave' : v.message || v.care || (v.wet ? 'Wet' : ''));
+  // Keep directions in the scorecard during recovery so transient messages
+  // cannot replace them. A nearby aid post alone stays a low-priority hint.
+  const care = v.care && !v.contact && (walking || v.recovering) ?
+    <small className="rv-care" lang="sq" role="status" aria-live={v.care.endsWith('%') ? 'off' : 'polite'}>
+      <CareCue label={v.care}/>
+    </small> : null;
+  const alert = v.wave || approach || exposure || (v.warning ? 'Water wave' : v.message || (!care && v.care) || (v.wet ? 'Wet' : ''));
   return <section className="rv-hud rv-live" data-report={!!v.report?.lens} data-camera={v.camera} data-walking={!!walking} data-sprint={v.sprinting}>
     <SessionLook camera={camera} />
     {v.report?.lens && <Viewfinder report={v.report}/>}
@@ -174,7 +185,7 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
     <div className="rv-live-top">
       <div className="rv-live-score">
         <div>
-          <button type="button" className="rv-stats-toggle" aria-expanded={detail} aria-label="Statistikat e zonës"
+          <button type="button" className="rv-stats-toggle" aria-expanded={detail} data-regrouping={v.regrouping} aria-label="Statistikat e zonës"
             onClick={() => setExpanded(!detail)}>
             <strong title={walking ? street : undefined}>{walking ? street || 'Tirana' : v.event}</strong>
             <time>{Math.floor(v.seconds/60)}:{String(v.seconds%60).padStart(2,'0')}</time>
@@ -194,7 +205,7 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
             <span>{v.boost ? 'Sprint +' + v.boost + ' s' : 'Energji ' + v.stamina}</span>
             <meter aria-label="Energji" value={v.stamina} min={0} max={100} />
           </div>}
-          {v.care && !v.contact ? <small lang="sq" role="status"><CareCue label={v.care}/></small> :
+          {care ??
             <small lang="sq">{v.city!.completed.length+(board?.police.length??0)}/7 tubime të përfunduara</small>}
           {traffic && <StreetEncounter car={traffic} />}
           {detail && v.mode==='free' && !v.contact && !spectator && Object.values(v.equipped).some(Boolean) &&
@@ -208,12 +219,18 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
           <div><span>Chants · {v.rounds}</span><span>Passes · {v.score}</span></div>
           <meter min={0} max={1} value={v.progress} aria-label="Call progress" />
         </>}
+        {(detail || v.pressure > 0) && <div className="rv-crowd-state">
+          <span>Tension {v.tension}%</span>
+          {v.pressure > 0 ? <span role="meter" aria-label="Crowd pressure" aria-valuemin={0} aria-valuemax={100}
+            aria-valuenow={v.pressure}>Pressure {v.pressure}%</span> :
+            <small>{v.contacts} {v.contacts === 1 ? "contact" : "contacts"}</small>}
+        </div>}
         {detail && <>
-        <div><span>Tension {v.tension}%</span><small>{v.contacts} {v.contacts === 1 ? "contact" : "contacts"}</small></div>
-        <meter min={0} max={100} value={v.tension} aria-label="Tension" />
-        <small lang="sq">{v.marchers} Protestues · {v.officers} Policë{!board && v.retreat > 0 && ' · ↩ ' + v.retreat}</small>
+        <meter className="rv-tension" min={0} max={100} value={v.tension} aria-label="Tension" />
+        {!care && <small lang="sq">{v.marchers} Protestues · {v.officers} Policë{!board && v.retreat > 0 && ' · ↩ ' + v.retreat}</small>}
         {board && !board.owner && (board.marchAway>0 || board.policeAway>0) && <small className="rv-returning" lang="sq">Në rikuperim · {board.marchAway} / {board.policeAway}</small>}
         </>}
+        {care}
         {v.chorus && <div className="rv-chorus" lang="sq">
           <span>+{v.chorus.count} në grup</span>
           <span aria-label="Kontakte dhe bllokime">{v.chorus.contacts} prekje · {v.chorus.blocks} pritje</span>
@@ -226,7 +243,8 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
       </div>
       <div className="rv-live-tools">
         {tools}
-        <button className="rv-back" onClick={changeCamera} aria-label={'Camera · ' + cameras[v.camera]}><Camera size={16}/>{cameras[v.camera]}</button>
+        <button className="rv-back" onClick={changeCamera} aria-label={'Camera · ' + cameras[v.camera]}
+          aria-keyshortcuts="V" title="Switch camera (V)"><Camera size={16}/>{cameras[v.camera]}</button>
         {!walking && v.mode === 'sandbox' && <button className="rv-back" aria-expanded={events} onClick={() => show(!events)}>
           {events ? <X size={16}/> : <CloudFog size={16}/>}Events
         </button>}

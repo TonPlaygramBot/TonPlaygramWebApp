@@ -15,14 +15,22 @@ export const warningWeight = risk => smooth(risk / (warningTime / arrestTime * .
 // Sample both participants from the same encounter. An input pulse carries
 // the recoil, while the slower transfer continues through the sustained
 // hold. With reduced motion, keep the held pose and skip secondary beats.
-export function contestFrame(out, contact, role, calm) {
-  out.hold = out.press = out.turn = out.release = 0;
+export function contestFrame(out, contact, role, calm, previous = undefined) {
+  out.hold = out.press = out.turn = out.release = out.finish = 0;
   if (!contact || !role) return out;
   const player = role === 'player' || role === 'owner';
   if (player && contact.ownerId < 0) {
     if (!calm && contact.releasedId >= 0 && contact.respite > 0) {
       const age = (1-contact.respite)*respiteTime;
-      out.release = smooth(age/.14) * smooth((.55-age)/.41);
+      // A separation may start during the warning or at full extension.
+      // Carry the last visible pose through the opening of the hands.
+      const from = previous?.id===contact.releasedId ? previous : null;
+      const open = smooth(age/.14), fade = smooth((.55-age)/.41);
+      out.hold = fade * (open+(1-open)*(from?.hold ?? 1));
+      out.press = (1-open)*(from?.press ?? .24);
+      out.turn = (1-open)*(from?.turn ?? 0);
+      out.finish = (1-open)*(from?.finish ?? 0);
+      out.release = open * fade;
     }
     return out;
   }
@@ -31,12 +39,20 @@ export function contestFrame(out, contact, role, calm) {
   const warning = warningTime/arrestTime;
   const progress = Math.min(1,Math.max(0,(risk-warning)/(1-warning)));
   out.hold = smooth((risk-warning)/.34);
-  if (calm) return out;
-  const pulse = player && contact.resistance > 0 ?
+  out.finish = player ? smooth((risk-.84)/.16) : 0;
+  const pulse = !calm && player && contact.resistance > 0 ?
     Math.sin(Math.PI*smooth(contact.pressAge/resistRepeat))*(.46+.54*contact.resistance) : 0;
   const strain = player ? Math.max(contact.tug || 0,pulse) : contact.marcherTug || 0;
-  out.press = Math.max(pulse, out.hold * (.24 + .76*strain));
-  out.turn = out.hold * Math.sin(progress*3*Math.PI) * (.32+.68*strain);
+  const effort = calm ? 0 : 1-out.finish;
+  out.press = effort * Math.max(pulse, out.hold * (.24 + .76*strain));
+  out.turn = effort * out.hold * Math.sin(progress*3*Math.PI) * (.32+.68*strain);
+  if (previous && role==='player') {
+    previous.id=contact.ownerId;
+    previous.hold=out.hold;
+    previous.press=out.press;
+    previous.turn=out.turn;
+    previous.finish=out.finish;
+  }
   return out;
 }
 
@@ -84,6 +100,7 @@ export function panelFrame(out, state, calm, lateral, signal = 0, carry = 0) {
 export function streetPose() {
   return {
     sprint:0,gait:0,cycle:0,brace:0,unwind:0,settle:0,pivot:0,lateral:0,
+    partnerId:-1, pairTime:0, pairYaw:0, pairEffort:0,
     active:false, warn:0, advance:0, cover:0, retreat:0, fatigue:0, breath:0, beacon:0,
     pair:0, held:0, reach:0, effort:0, tug:0, span:0, yaw:0, glance:0, nod:0, lean:0
   };
@@ -103,13 +120,19 @@ export function sampleStreetPose(out, a, agents, contact, elapsed, dt, calm, bea
   const risk = partner ? contact.marcherRisk : 0;
   const officerReach = officer ? v?.reach : partner?.duel?.reach;
   const attention = warningWeight(risk);
-  out.pair = attention;
-  out.reach = attention * (officerReach || 0);
-  out.effort = out.reach * (contact?.marcherEffort || 0);
-  out.tug = calm ? 0 : out.reach * (contact?.marcherTug || 0);
-  out.held = a.held ? smooth(a.heldTime/.35) : 0;
+  // Completion clears both IDs at once. Only a confirmed detention carries
+  // the last shared pose into the exit. Cancelling, falling or borrowing a
+  // rig for a different actor must never start an arrest animation.
+  const continuing = !calm && !partner && !owner && out.partnerId>=0 &&
+    a.state!=='stumble' && a.state!=='recover' && !(a.slipAge>=0) &&
+    !v?.action && !v?.fall && (officer ? agents?.[out.partnerId]?.held : a.held);
+  const exit = continuing ? 1-smooth((elapsed-out.pairTime)/.36) : 0;
+  out.pair = attention || exit;
+  out.reach = exit || attention * (officerReach || 0);
+  out.effort = out.reach * (exit ? out.pairEffort : contact?.marcherEffort || 0);
+  out.tug = calm || exit ? 0 : out.reach * (contact?.marcherTug || 0);
+  out.held = a.held ? smooth(a.heldTime/.35)*(1-exit) : 0;
   out.yaw = ensembleYaw(a);
-  out.span = 0;
   if (partner && attention) {
     // Both bodies look at the same contact. Limit the wrist targets to
     // the rig's reach instead of scaling bones if the two drift apart.
@@ -117,9 +140,18 @@ export function sampleStreetPose(out, a, agents, contact, elapsed, dt, calm, bea
     const turn = Math.atan2(x,z)-out.yaw;
     out.yaw += Math.atan2(Math.sin(turn),Math.cos(turn))*attention;
     out.span = Math.min(.59,Math.max(.27,.5*Math.hypot(x,z)));
+    out.partnerId = out.reach ? partner.id : -1;
+    out.pairTime = elapsed;
+    out.pairYaw = out.yaw;
+    out.pairEffort = out.effort;
+  } else if (exit) {
+    const turn = out.pairYaw-out.yaw;
+    out.yaw += Math.atan2(Math.sin(turn),Math.cos(turn))*exit;
+  } else {
+    out.partnerId = -1;
+    out.span = 0;
   }
-  // The only history needed is the short fade between discrete intentions.
-  // Use dt rather than a fixed fraction per frame so a paused cast holds.
+  // Ease discrete intentions with dt so a paused cast holds.
   const blend = 1-Math.exp(-13*dt);
   const busy = !!(v?.action || v?.fall || v?.stun || v?.panelHit || partner ||
     owner || a.id===contact?.releasedId);

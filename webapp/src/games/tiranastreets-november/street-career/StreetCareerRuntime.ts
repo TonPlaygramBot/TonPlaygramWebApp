@@ -440,6 +440,9 @@ export class StreetCareerRuntime {
     if(!this.royalePreview||!this.ready||this.disposed||this.royaleMatch||this.royaleInsertion||this.royaleAnchor)return false;
     const route=createRoyaleInsertion(this.simulation.world);if(!route)return false;
     if(!applyRoyaleStarter(this.simulation.player,loadout))return false;
+    // The picker commits after preview loading, and insertion skips body updates.
+    // Start just the active model now so its transfer can overlap the flight.
+    void this.renderer.bodyRig.prepare(this.simulation.player.weapon);
     this.renderer.setRoyaleWeather(weatherRound);
     this.royaleQueueMode=mode==='duo'?'duo':'solo';
     this.weeklyRoyaleRun=this.royaleQueueMode==='solo'?newRoyaleWeeklyRun('vs-ai'):undefined;
