@@ -29,7 +29,7 @@ export class TuriMomentum {
   }
 
   // Called on the freshly sampled clip, including when the clock is paused.
-  update(enabled: boolean, x: number, z: number, dt: number) {
+  update(enabled: boolean, x: number, z: number, dt: number, pushOff=0) {
     if (this.chain.length !== shares.length) return;
     const speed = Math.hypot(x,z);
     if (!enabled || !Number.isFinite(speed) || !Number.isFinite(dt)) {
@@ -53,7 +53,10 @@ export class TuriMomentum {
     const dx = this.fastX-this.slowX, dz = this.fastZ-this.slowZ;
     const change = Math.hypot(dx,dz);
     if (change < .002) return;
-    const lean = .14*Math.tanh(change*.32);
+    // During the first step, drive the shoulders over the loaded leg.
+    // A cancelled start or a turn stops contributing as acceleration turns away.
+    const forward=speed>0 ? Math.max(0,(dx*x+dz*z)/(change*speed)) : 0;
+    const lean = .14*Math.tanh(change*.32)+.17*pushOff*forward;
     // World up crossed with the change in velocity, converted to the
     // parent frame at each joint. Hips and both foot paths stay untouched.
     this.chain[0].parent!.getWorldQuaternion(this.parent);

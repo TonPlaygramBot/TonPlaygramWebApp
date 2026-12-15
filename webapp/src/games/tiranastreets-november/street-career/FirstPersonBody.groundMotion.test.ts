@@ -104,8 +104,7 @@ test('Career and Royale Turi keep the live stride during an interrupted walk, ru
   }
 },20000);
 
-test.each([[false,60,74,'left'],[true,30,30,'right']] as const)(
-  'Hija loads a planted boot, steps into idle and pushes off on reversal (Royale %s, %s Hz)',async(royale,hz,runFrames,lead)=>{
+async function groundStride(royale:boolean,hz:number){
   const gltf=await loadHija();
   const group=normalizePlayableHuman(gltf.scene),bones=humanoidBones(group);
   const mixer=new T.AnimationMixer(group);
@@ -118,7 +117,7 @@ test.each([[false,60,74,'left'],[true,30,30,'right']] as const)(
   body.y=2;
   const point=(name:string)=>bones.get(name)!.getWorldPosition(new T.Vector3());
   let time=0,velocity=0;
-  const frame=(target:number,delta=dt)=>{
+  const frame=(target:number,delta=dt,firstPerson=false)=>{
     const change=(target?motor.accel:motor.brake)*delta;
     velocity+=T.MathUtils.clamp(target-velocity,-change,change);
     body.travelX=-Math.sin(body.yaw)*velocity;
@@ -127,13 +126,56 @@ test.each([[false,60,74,'left'],[true,30,30,'right']] as const)(
     player.x+=body.travelX*delta;
     player.z+=body.travelZ*delta;
     time+=delta;
-    rig.update(actor,player,body,time,delta,undefined,false,undefined,undefined,royale);
+    rig.update(actor,player,body,time,delta,undefined,firstPerson,undefined,undefined,royale);
     expect(group.position.toArray()).toEqual([player.x,body.y,player.z]);
   };
+  const dispose=()=>{rig.dispose();mixer.stopAllAction();};
+  return {motor,group,body,player,point,frame,dt,dispose,setVelocity:(next:number)=>{velocity=next;}};
+}
+
+test.each([[false,60,7],[true,30,3]] as const)(
+  'Hija drives the first stride off a stationary rear toe (Royale %s, %s Hz)',async(royale,hz,frames)=>{
+  const {motor,body,player,point,frame,dispose}=await groundStride(royale,hz);
+  try{
+    for(let i=0;i<25;i++)frame(0);
+    const rear=point('righttoebase'),heel=point('rightfoot');
+    const forward=new T.Vector3(-Math.sin(body.yaw),0,-Math.cos(body.yaw));
+    const reach=(bone:string)=>point(bone).sub(new T.Vector3(player.x,body.y,player.z)).dot(forward);
+    const standing=point('hips').y;
+    for(let i=0;i<frames;i++){
+      frame(motor.run);
+      expect(point('righttoebase').distanceTo(rear)).toBeLessThan(.004);
+    }
+    expect(point('rightfoot').y-heel.y).toBeGreaterThan(.07);
+    expect(standing-point('hips').y).toBeGreaterThan(.065);
+    expect(reach('leftleg')).toBeGreaterThan(.35);
+    expect(reach('head')).toBeGreaterThan(.13);
+    expect(point('lefttoebase').y-body.y).toBeGreaterThan(.17);
+    const joints=['leftleg','rightfoot','righttoebase','hips','head'];
+    const paused=joints.map(point);
+    for(let i=0;i<5;i++)frame(motor.run,0);
+    joints.forEach((key,i)=>expect(point(key).distanceTo(paused[i])).toBeLessThan(1e-5));
+    for(let i=0;i<hz*.27;i++)frame(motor.run);
+    expect(point('righttoebase').distanceTo(rear)).toBeGreaterThan(.9);
+    expect(point('hips').y-body.y).toBeGreaterThan(.90);
+
+    // The camera can cut in the middle of the next push-off. Even a
+    // zero-time cut must return the unshifted pelvis to the eye view.
+    for(let i=0;i<hz;i++)frame(0);
+    for(let i=0;i<frames;i++)frame(motor.sprint);
+    expect(point('hips').y-body.y).toBeLessThan(.87);
+    frame(motor.sprint,0,true);
+    expect(point('hips').y-body.y).toBeGreaterThan(.9);
+  }finally{dispose();}
+},20000);
+
+test.each([[false,60,74,'left'],[true,30,30,'right']] as const)(
+  'Hija loads a planted boot, steps into idle and pushes off on reversal (Royale %s, %s Hz)',async(royale,hz,runFrames,lead)=>{
+  const {motor,group,body,player,point,frame,dt,dispose,setVelocity}=await groundStride(royale,hz);
   try{
     for(let i=0;i<25;i++)frame(0);
     for(let i=0;i<runFrames;i++)frame(motor.run);
-    while(velocity>0)frame(0);
+    while(player.speed>0)frame(0);
     const support=lead+'toebase',swing=lead==='right'?'lefttoebase':'righttoebase';
     const planted=point(support),loaded=point('hips');
     expect(planted.y-body.y).toBeGreaterThan(.03);
@@ -158,7 +200,7 @@ test.each([[false,60,74,'left'],[true,30,30,'right']] as const)(
 
     for(let i=0;i<hz;i++)frame(motor.run);
     const initial=group.quaternion.clone();
-    while(velocity>0)frame(-motor.run);
+    for(let i=0;i<Math.ceil(motor.run/(motor.accel*dt));i++)frame(-motor.run);
     expect(group.quaternion.angleTo(initial)).toBeLessThan(16*dt);
     for(let i=0;i<hz*.45;i++)frame(-motor.run);
     expect(group.quaternion.angleTo(initial)).toBeCloseTo(Math.PI,2);
@@ -167,16 +209,16 @@ test.each([[false,60,74,'left'],[true,30,30,'right']] as const)(
     // Sprint into a blocked move, then warp while the foot is planted.
     // A reused player object must not leave its boot pointing at the old site.
     body.yaw+=Math.PI;
-    velocity=-velocity;
+    setVelocity(motor.run);
     for(let i=0;i<hz*.4;i++)frame(motor.sprint);
-    velocity=0;
+    setVelocity(0);
     for(let i=0;i<hz*.15;i++)frame(0);
     expect(point('hips').y-body.y).toBeLessThan(.85);
     player.x+=10;
     frame(0,0);
     expect(point('hips').y-body.y).toBeGreaterThan(.895);
     for(const foot of [support,swing])expect(Math.abs(point(foot).x-player.x)).toBeLessThan(.6);
-  }finally{rig.dispose();mixer.stopAllAction();}
+  }finally{dispose();}
 },20000);
 
 test.each([[false,0],[false,MOTOR.run],[true,0],[true,MOTOR.run]] as const)(

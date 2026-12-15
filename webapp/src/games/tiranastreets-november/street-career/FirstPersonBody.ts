@@ -33,7 +33,7 @@ import {groundMotion,groundCadence,stridePhase,turiGroundCadence,type GroundMoti
 import {TuriMotionFade} from './turiMotionFade';
 import {TuriLookImpact,usesTuriLookImpact} from './turiLookImpact.mjs';
 import {TuriMomentum} from './turiMomentum';
-import {TuriBrakeStep} from './turiBrakeStep';
+import {TuriGroundSteps} from './turiGroundSteps';
 import {TuriPivot} from './turiPivot';
 import {TuriLowPose} from './turiLowPose';
 import {TuriStance} from './turiStance';
@@ -154,7 +154,7 @@ export class FirstPersonBody {
   private turiLookImpact?: TuriLookImpact;
   private momentum?: TuriMomentum;
   private pivot?: TuriPivot;
-  private brakeStep?: TuriBrakeStep;
+  private groundSteps?: TuriGroundSteps;
   private pivotPlayer?: Player;
   private lowPose?: TuriLowPose;
   private turiWrists?: TuriWristPose;
@@ -228,7 +228,7 @@ export class FirstPersonBody {
       return;
     }
     this.release?.();
-    this.brakeStep?.restore();
+    this.groundSteps?.restore();
     this.actor = actor;
     this.carry.reset();
     this.heldViewId=undefined;
@@ -242,7 +242,7 @@ export class FirstPersonBody {
     this.bones = useTuriRig ? mapTuriHandAnatomy(rigBones) : rigBones;
     this.lowPose = useTuriRig ? new TuriLowPose(actor.group,this.bones) : undefined;
     this.pivot = useTuriRig ? new TuriPivot(actor.group,this.bones) : undefined;
-    this.brakeStep = useTuriRig ? new TuriBrakeStep(actor.group,this.bones) : undefined;
+    this.groundSteps = useTuriRig ? new TuriGroundSteps(actor.group,this.bones) : undefined;
     this.momentum = useTuriRig ? new TuriMomentum(this.bones) : undefined;
     this.clipPose.clear();
     // Three skips unchanged tracks when paused. Save the full unmodified
@@ -466,7 +466,7 @@ export class FirstPersonBody {
       this.airBlend<.002 && this.custodyDown<.001 && time>=b.landUntil &&
       (pickupAt===undefined || time-pickupAt>.6);
     const travelSpeed=Math.hypot(b.travelX,b.travelZ);
-    const follow=this.brakeStep?.advance(freeTurn,travelSpeed,this.previousYaw ?? targetYaw,followYaw,dt) ?? followYaw;
+    const follow=this.groundSteps?.advance(freeTurn,travelSpeed,this.previousYaw ?? targetYaw,followYaw,dt) ?? followYaw;
     const yaw = this.pivot?.advance(freeTurn && !this.groundPose.moving,freeTurn && this.groundPose.moving,
       this.previousYaw ?? targetYaw,targetYaw,follow,dt) ?? follow;
     root.rotation.set(0, yaw, 0);
@@ -597,7 +597,7 @@ export class FirstPersonBody {
       offset.lerp(this.royaleFootTarget,this.royaleGait.weight*(crouch?.82:.66));
       solveHumanoidLimb(root,this.bones,side,offset,true);
     }
-    this.brakeStep?.pose();
+    const pushOff=this.groundSteps?.pose();
     this.pivot?.pose();
     const airborne = !craft && !car && !seated && !down && !b.grounded;
     this.airBlend = T.MathUtils.damp(this.airBlend, Number(airborne), airborne ? 28 : 14, dt);
@@ -946,7 +946,7 @@ export class FirstPersonBody {
     this.momentum?.update(!!plant && unarmed && !firstPerson && !b.aim && !b.guard && !a &&
       !pickup && !crouch && crouchBlend < .001 && !b.resting && !landing && this.airBlend < .002 &&
       (!p.arrest || p.arrest.phase==='pursuit') && replayImpactAge===undefined,
-      b.travelX,b.travelZ,dt);
+      b.travelX,b.travelZ,dt,pushOff);
     if (!authoredArms||pickup) for(const side of ['right','left'] as const){
       if(authoredArms&&side==='right')continue;
       const target=side==='left'?left:r;
@@ -1125,7 +1125,7 @@ export class FirstPersonBody {
   }
   dispose() {
     this.dead = true;
-    this.brakeStep?.restore();
+    this.groundSteps?.restore();
     for (const abort of this.aborts) abort.abort();
     this.aborts.clear();
     for (const root of this.drops.values()) root.removeFromParent();
