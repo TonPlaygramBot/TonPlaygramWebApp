@@ -1,3 +1,4 @@
+import {streetPlinthGLSL} from './streetPlinth';
 import {upperWallReliefGLSL} from './upperWallRelief';
 import {lowRiseReliefGLSL} from './lowRiseRelief';
 import {upperPaneGLSL} from './upperFacade';
@@ -72,7 +73,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
   const responseReady = {value: 0};
   const oldCompile = material.onBeforeCompile;
   const oldKey = material.customProgramCacheKey;
-  material.customProgramCacheKey = () => oldKey.call(material) + ':civilian-facade-response-bays-v13';
+  material.customProgramCacheKey = () => oldKey.call(material) + ':civilian-facade-response-bays-v14';
   material.onBeforeCompile = (shader, renderer) => {
     oldCompile.call(material, shader, renderer);
     shader.uniforms.cityFacadeAtlas = atlas;
@@ -83,7 +84,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
       .replace('#include <common>', '#include <common>\nattribute float cityFacadeClass;\nattribute vec4 cityWindow;\nvarying vec4 vCityFacade;\nvarying vec4 vCityWindow;\nvarying vec2 vCityWindowSize;')
       .replace('#include <uv_vertex>', '#include <uv_vertex>\nvCityFacade = vec4(uv, mod(cityFacadeClass,16.), step(2.5,cityWindow.y * 128.)+2.*floor(cityFacadeClass/16.));\nfloat cityMeta = floor(cityWindow.z*65535.+.5);\nvCityWindow = vec4(cityWindow.xy * vec2(24.,128.) - vec2(0.,2.),floor(cityMeta/512.),mod(cityMeta,512.));\nfloat baySize = floor(cityWindow.w * 65535. + .5);\nvCityWindowSize = vec2(floor(baySize / 256.), mod(baySize, 256.)) / 510.;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D cityFacadeAtlas;\nuniform float cityFacadeAtlasReady;\nuniform sampler2D cityFacadeResponse;\nuniform float cityFacadeResponseReady;\nvarying vec4 vCityFacade;\nvarying vec4 vCityWindow;\nvarying vec2 vCityWindowSize;\n' + upperPaneGLSL + lowRiseReliefGLSL + upperWallReliefGLSL)
+      .replace('#include <common>', '#include <common>\nuniform sampler2D cityFacadeAtlas;\nuniform float cityFacadeAtlasReady;\nuniform sampler2D cityFacadeResponse;\nuniform float cityFacadeResponseReady;\nvarying vec4 vCityFacade;\nvarying vec4 vCityWindow;\nvarying vec2 vCityWindowSize;\n' + streetPlinthGLSL + upperPaneGLSL + lowRiseReliefGLSL + upperWallReliefGLSL)
       .replace('#include <map_fragment>', `
         // Keep the standard texture sample and its derivatives coherent.
         // Only recorded surfaces bypass the shared warm plaster and grain.
@@ -149,6 +150,17 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
         float packedFinish = floor(vCityWindow.w+.5);
         bool entryFace = packedFinish > .5 && packedFinish < 12.5;
         bool doorway = entryFace && vCityWindow.y < 1. && floor(vCityWindow.x)+1. == packedFinish;
+        // The map encodes floor index relative to each wall's footing. Restrict
+        // the shared skirt to regular ground rows on ordinary civilian shells.
+        // Covered party walls have no projected row. Keep their plain finish.
+        float exposedPane = 0.;
+        if (sourceFinish>=4. && sourceFinish<=6. && packedFinish>=32. && packedFinish<256.
+            && vCityFacade.w<1.5 && mod(packedFinish,32.)>=16.
+            && vCityWindow.z>.5 && vCityWindow.y>-.1 && vCityWindow.y<.2) {
+          diffuseColor.rgb = tiranaPlinth(diffuseColor.rgb,
+            vec2(vCityFacade.x*4.,(vCityWindow.y+.02)*3.2),
+            vec2((abs(wallDx.x)+abs(wallDy.x))*4.,aa.y*3.2));
+        }
         if (vCityWindow.z > .5 && vCityWindow.y > 0. && vCityWindow.y < vCityWindow.z && !doorway) {
           vec2 cell = fract(vCityWindow.xy);
           vec2 d = abs(cell - .5);
@@ -157,9 +169,11 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
           float detail = 1. - smoothstep(.08,.32,max(aa.x,aa.y));
           float coverage = aperture.x * aperture.y * detail;
           responseWeight *= 1.0-coverage;
+
           // Original, metric facade art. At distance the bay collapses into
           // a single aperture; sill, jambs and reflections fade before they shimmer.
           float closeDetail = (1. - smoothstep(.027,.115,max(aa.x,aa.y))) * (1.0 - smoothstep(30.0,130.0,length(vViewPosition)));
+          exposedPane = coverage * closeDetail;
           vec2 frameWidth = min(vCityWindowSize * vec2(.16,.12), vec2(.024,.023));
           vec2 revealSize = vCityWindowSize + frameWidth;
           vec2 surround = 1. - smoothstep(revealSize-edgeAA,revealSize+edgeAA,d);
@@ -212,6 +226,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
                 float paneDetail = (1.-smoothstep(.035,.15,max(aa.x*scale.x,aa.y*scale.y)))
                                   *(1.-smoothstep(30.,130.,length(vViewPosition)));
                 transmission = mix(1.,pane.a,paneDetail);
+                exposedPane *= transmission;
               }
             }
             if (roomsOn) projectedLight = tiranaRoomLight(style*32.+seed)*coverage*transmission;
@@ -226,15 +241,19 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
           roughnessFactor = abs(sourceFinish-10.)<.5 ? .17 : abs(sourceFinish-11.)<.5 ? .39 :
                             abs(sourceFinish-12.)<.5 ? .82 : abs(sourceFinish-13.)<.5 ? .57 : .78;
         }
+        // A projected window shares the wall draw, not its plaster response.
+        roughnessFactor = mix(roughnessFactor, .31, exposedPane);
       `)
       .replace('#include <metalnessmap_fragment>', `
         #include <metalnessmap_fragment>
         if (taggedExterior) metalnessFactor = abs(sourceFinish-11.)<.5 ? .63 : 0.;
+        metalnessFactor *= 1.-exposedPane;
       `)
       .replace('#include <normal_fragment_maps>', `
         vec3 surfaceNormal = normal;
         #include <normal_fragment_maps>
         if (taggedExterior) normal = surfaceNormal;
+        else if (exposedPane > .0) normal = normalize(mix(normal,surfaceNormal,exposedPane));
         vec3 q0 = dFdx(-vViewPosition), q1 = dFdy(-vViewPosition);
         if (responseWeight > 0.0) {
           vec3 q1Perp = cross(q1, normal), q0Perp = cross(normal, q0);

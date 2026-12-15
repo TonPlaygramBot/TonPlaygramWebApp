@@ -3,6 +3,7 @@ import {coversCrossing} from '../tirana-street-detail/sharedRoadDetails.mjs';
 import {facadeFinish,installUpperGlass,paneCode} from '../tirana-neighbourhood/upperFacade';
 import {cityFacadeCharacter} from '../tirana-neighbourhood/districtFacadeCharacter.mjs';
 import {windowBayDimensions} from '../tirana-neighbourhood/wallWindows.mjs';
+import {installStreetPlinth} from '../tirana-neighbourhood/streetPlinth';
 import {colorCentralFacade} from '../tirana-neighbourhood/districtFacadeTint';
 import * as T from 'three';
 import {applyWindowLighting} from '../tirana-environment/windowLighting';
@@ -211,6 +212,7 @@ export class FpsCity {
       const material = this.surfaceMaterials.create('plastered_wall_02', color, true);
       material.normalScale.set(.18, .18);
       material.vertexColors = true;
+      installStreetPlinth(material);
       this.materials.set(key, material);
     }
     return this.materials.get(key)!;

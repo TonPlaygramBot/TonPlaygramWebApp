@@ -6,6 +6,7 @@ import {facadeTextureUV,facadeTextureVariant} from '../tirana-environment/buildi
 import {cityFacadeCharacter} from '../tirana-neighbourhood/districtFacadeCharacter.mjs';
 import {windowBayDimensions} from '../tirana-neighbourhood/wallWindows.mjs';
 import {facadeEdges} from '../tirana-city-source/sourceCore.mjs';
+import {installStreetPlinth} from '../tirana-neighbourhood/streetPlinth';
 import {colorCentralFacade} from '../tirana-neighbourhood/districtFacadeTint';
 import {StreetBasketVisuals} from './streetBasketVisuals.mjs';
 import {aliDemiFurnitureVisible, buildAliDemiFurniture} from './aliDemiFurniture.mjs';
@@ -431,6 +432,7 @@ export class CityRenderer {
     for (const [key, bucket] of buckets) {
       bucket.geos.forEach((geos, i) => {
         const material = this.material(colors[i], {vertexColors: true});
+        if(key==='city')installStreetPlinth(material);
         this.shellMaterials.push(material);
         if (key === "city" && geos.length) this.soloBackgroundMaterials[i] = material;
         const mesh = this.merged(geos, material, bucket.group);

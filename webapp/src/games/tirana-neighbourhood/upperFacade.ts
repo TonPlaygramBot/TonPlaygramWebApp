@@ -98,6 +98,14 @@ vec4 tiranaPane(vec2 uvPane, vec2 pixel, float style, float seed, vec3 glassBase
     tint *= 1.-.56*rod;
     curtain=max(curtain,fabric);
   }
+  // Thin gasket, inner bevel and a faint second glint just inside the glass.
+  // The near reflection slides independently of the fixed outer frame.
+  float reveal = min(lip.x,lip.y)-rim;
+  float shadow = 1.-smoothstep(.002,.054+aa,reveal);
+  float bevel = 1.-smoothstep(.003,.009+aa,abs(reveal-.012));
+  float glint = 1.-smoothstep(.02,.055+aa,abs(inset.x-.128-.19*sight.x+.055*inset.y));
+  tint *= 1.-nearby*(.41*shadow+.18*(1.-smoothstep(.0,.064,1.-inset.y-rim)));
+  tint += nearby*(.072*bevel*step(.5,inset.y)+vec3(.025,.042,.06)*glint*sky)*(1.-curtain*.62);
   // Tinted overlight and a narrow shadow cast by the crosspiece.
   tint *= 1. - .24*(1.-transom)*nearby;
   tint = mix(framePaint*(.35+.23*step(.5,inset.y)),tint,exposed);
@@ -124,7 +132,7 @@ export function installUpperGlass(material: MeshStandardMaterial, lightUpperOnly
   // windows. Register the batch for atmosphere updates but mask those ribbons.
   if (lightUpperOnly) material.userData.environmentWindow = true;
   const previous = material.onBeforeCompile, key = material.customProgramCacheKey();
-  material.customProgramCacheKey = () => key + ':tirana-upper-glass-v4:' + lightUpperOnly;
+  material.customProgramCacheKey = () => key + ':tirana-upper-glass-v5:' + lightUpperOnly;
   material.onBeforeCompile = (shader, renderer) => {
     previous.call(material, shader, renderer);
     shader.vertexShader = shader.vertexShader
