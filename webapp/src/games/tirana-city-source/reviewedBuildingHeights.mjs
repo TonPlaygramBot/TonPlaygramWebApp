@@ -1,4 +1,4 @@
-import {REVIEWED_INDOOR_LEVELS} from './reviewedIndoorLevels.mjs';
+import {PHOTO_CHECKED_OCCUPANCY,REVIEWED_INDOOR_LEVELS} from './reviewedIndoorLevels.mjs';
 // © OpenStreetMap contributors, ODbL 1.0. Reviewed against the archived
 // September centre and Geofabrik Albania 2026-12-12T21:21:21Z. See
 // docs/tirana-reviewed-building-heights.md for retained / newer outlines.
@@ -6,6 +6,7 @@ import {REVIEWED_INDOOR_LEVELS} from './reviewedIndoorLevels.mjs';
 // never a general rule for parsing an address, entrance or house number.
 export const REVIEWED_BUILDING_HEIGHTS=Object.freeze({
  ...REVIEWED_INDOOR_LEVELS,
+ ...PHOTO_CHECKED_OCCUPANCY,
  '404972899':{previous:12,anchor:[288.24,-222.82],vertices:65,version:4,levels:17,
   method:'name',label:'17 katëshi',evidence:'Mapped apartment name “17 katëshi”, no numeric height or levels tag'},
  '405763973':{previous:3,anchor:[-471.67,134.13],vertices:8,version:6,levels:3,
@@ -98,7 +99,7 @@ export function reviewedBuildingHeight(b){
   else if(b.roofHeight!=null||b.tags?.['building:part']!=null||b.tags?.['building:min_level']!=null||
           b.tags?.min_height!=null||b.tags?.['roof:levels']!=null||b.polygons?.length)return b;
  }
- const source=row.method==='occupancy'
+ const source=row.method==='occupancy'&&!row.photo
   ? 'https://www.openstreetmap.org/node/'+row.nodes[0][0]+'/history/'+row.nodes[0][1]
   : row.photo??'https://www.openstreetmap.org/way/'+b.id+'/history/'+row.version;
  return {...b,originalHeight:b.h,h:row.levels*32/10,visualLevels:row.levels,

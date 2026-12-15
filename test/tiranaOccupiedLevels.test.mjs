@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {NEIGHBOURHOOD} from '../webapp/src/games/tirana-neighbourhood/data.mjs';
 import {insidePolygon} from '../webapp/src/games/tiranastreets-november/shared/engine.mjs';
 import {WORLD} from '../webapp/src/games/tiranastreets-november/shared/world.mjs';
-import {REVIEWED_INDOOR_LEVELS} from '../webapp/src/games/tirana-city-source/reviewedIndoorLevels.mjs';
+import {PHOTO_CHECKED_OCCUPANCY,REVIEWED_INDOOR_LEVELS} from '../webapp/src/games/tirana-city-source/reviewedIndoorLevels.mjs';
 import {reviewedBuildingHeight} from '../webapp/src/games/tirana-city-source/reviewedBuildingHeights.mjs';
 
 test('every indoor witness is inside one retained shell and only above-ground storeys contribute to its minimum',()=>{
@@ -37,7 +37,7 @@ test('every indoor witness is inside one retained shell and only above-ground st
 });
 
 test('a changed outline, new tags, multipart geometry or a real height always supersedes the occupancy estimate',()=>{
- for(const id of Object.keys(REVIEWED_INDOOR_LEVELS)){
+ for(const id of Object.keys({...REVIEWED_INDOOR_LEVELS,...PHOTO_CHECKED_OCCUPANCY})){
   const raw=NEIGHBOURHOOD.buildings.find(b=>b.id===id);
   const moved=raw.p.map(([x,z],i)=>[x,z+(i===1?.01:0)]);
   for(const patch of [{p:moved},{part:true},{polygons:[raw.p]},{holes:[raw.p]},{minHeight:1},{roofHeight:1},
@@ -48,4 +48,33 @@ test('a changed outline, new tags, multipart geometry or a real height always su
    assert.equal(reviewedBuildingHeight(changed),changed);
   }
  }
+});
+
+test('street imagery limits the height where the mapped indoor floor could imply additional hidden rows',()=>{
+ const tiers={'713119300':2,'56015578':3,'1211063208':3,'1241934700':4};
+ const checked=new Set();
+ for(const [id,count] of Object.entries(tiers)){
+  const row=PHOTO_CHECKED_OCCUPANCY[id];
+  const raw=NEIGHBOURHOOD.buildings.find(b=>b.id===id);
+  const b=reviewedBuildingHeight(raw);
+  assert.equal(b.originalHeight,3.2);
+  assert.equal(b.tags,raw.tags);
+  assert.equal(b.p,raw.p);
+  assert.equal(b.heightSource,'unknown');
+  assert.equal(b.visualLevels,count);
+  assert.equal(b.h,count*32/10);
+  assert.equal(b.visualHeightSource,row.photo);
+  assert.match(row.photo,/^https:\/\/panoramax\.xyz\/#pic=[a-f0-9-]{36}$/);
+  assert.equal(reviewedBuildingHeight(b),b);
+  assert.equal(WORLD.buildings.find(o=>o.id===id).h,b.h);
+  assert.ok(count<=1+Math.max(...row.nodes.map(n=>n[2])));
+  for(const [node,version,level,x,z] of row.nodes){
+   assert.ok(Number.isInteger(node)&&version>0&&Number.isInteger(level)&&!checked.has(node));
+   checked.add(node);
+   const matches=WORLD.buildings.filter(o=>insidePolygon(x,z,o.p)&&!o.holes?.some(h=>insidePolygon(x,z,h)));
+   assert.deepEqual(matches.map(o=>o.id),[id],String(node));
+  }
+ }
+ assert.equal(checked.size,7);
+ assert.deepEqual(PHOTO_CHECKED_OCCUPANCY['713119300'].nodes.map(n=>n[2]),[1,1,0,0]);
 });

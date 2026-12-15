@@ -39,3 +39,32 @@ classification. A changed outline, vertical evidence, building use or previous
 height override prevents reapplication. Recheck the point evidence when
 refreshing the extract. The overlay neither creates floor-by-floor interiors
 nor moves storefronts.
+
+## Four additional footprints checked against street photographs
+
+These entries use the same dated OSM extract, projection and 3.2 m visual
+storey spacing. Their seven point records are stored separately under
+`PHOTO_CHECKED_OCCUPANCY`. On these four outlines, a street photograph
+provides an independent check on the presence of upper levels. The street
+views are by **IrdiIs**, supplied via Panoramax under
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+Only observations and links are retained. The views date from February
+2026 and cannot establish later alterations.
+
+The count is deliberately conservative. A local floor label can count
+the ground floor differently from OSM. Where the camera cuts off the roof
+or the adjoining wings have different heights, the model represents only
+the lower count supported by the two sources. Neither the level of the
+highest shop nor the number of windows establishes an exact roof elevation.
+
+| Retained OSM outline | Evidence | Modelled minimum |
+| --- | --- | ---: |
+| [Start Pizza and Stela, v3](https://www.openstreetmap.org/way/713119300/history/3) | Two shop records specify [G](https://www.openstreetmap.org/node/14006607477/history/1) and [G](https://www.openstreetmap.org/node/14006607478/history/1) with level 0. [Start Pizza](https://www.openstreetmap.org/node/14006607475/history/1) and [Stela](https://www.openstreetmap.org/node/14006607479/history/1) specify floor 1 on that same outline. The [15 February approach](https://panoramax.xyz/#pic=5894498a-9cfb-45de-b171-44d09fde678b) shows the low balcony frontage between taller buildings. The two tiers come from the address records. | 2 storeys, 6.4 m |
+| [Rruga Sami Frashëri, v6](https://www.openstreetmap.org/way/56015578/history/6) | [Office node](https://www.openstreetmap.org/node/3889414303/history/5) with level 4. The [27 February approach](https://panoramax.xyz/#pic=8f30141f-224e-4bba-81cd-dff5ba9aebfd) and [nearer view](https://panoramax.xyz/#pic=9f0ad765-6518-4542-9854-e3d0c0ad319b) show two upper window rows above the office entrance by the vertical green fins. The roof is cropped. | 3 storeys, 9.6 m |
+| [Rruga Kastriotët, v3](https://www.openstreetmap.org/way/1211063208/history/3) | [Indoor node at level 2](https://www.openstreetmap.org/node/11945328078/history/1). [22 February northwest view](https://panoramax.xyz/#pic=a28dcd6d-7791-492c-ae8c-2a6f9c0a9ddf) and [reverse approach](https://panoramax.xyz/#pic=f7a1fdba-e22d-4638-a12b-7e03bdc0a7da) show multiple rows on a curved glazed corner and different wings. Their precise height changes are unresolved. The taller glazed section does not determine the height of the whole footprint. | 3 storeys, 9.6 m |
+| [Frederik Shiroka by Muhamet Gjollesha, v2](https://www.openstreetmap.org/way/1241934700/history/2) | [Office node at level 4](https://www.openstreetmap.org/node/11784787868/history/1). The [24 February long view](https://panoramax.xyz/#pic=6c53c16e-7662-4bf6-b7e5-b56f81cfe555) shows three window rows over the street frontage at the brick end on the left. [Further along](https://panoramax.xyz/#pic=209c58e7-ddd4-4ea8-bcde-616be0eaf759), trees obscure part of the frontage. | 4 storeys, 12.8 m |
+
+Parking entrance markers designated as multi-storey do not establish the
+above-ground floor count of an adjoining building. The Selvia corner also
+remains pending because the upper-level point could not be associated
+confidently with one of several attached facades in the available views.
