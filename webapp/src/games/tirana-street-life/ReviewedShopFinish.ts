@@ -4,7 +4,7 @@ import type {Cover} from './awningPlan';
 import {observedShops, type ShopPaint} from './observedShops';
 import {fitLanaShop} from './lanaBays';
 
-type Site = {id:string;buildingId:string;name:string|null;x:number;z:number;yaw:number;width:number};
+type Site = {street?:string;id:string;buildingId:string;name:string|null;x:number;z:number;yaw:number;width:number};
 export type ShopFace = StreetSign & {
   plain?:boolean;arcade?:string;caption?:string;frontage?:boolean;
   observed?:ShopPaint;fitted?:boolean;
@@ -55,6 +55,11 @@ export function finishShop(site:Site,model:Model,labelsOnly=false){
     fitShopFrame(model,site.width,paint);
     if(sign?.plain&&sign.frontage&&!sign.caption&&!sign.arcade)sign.fitted=true;
   }
+  // Preserve the original name, palette and trade caption while fitting
+  // the words to these especially long boards viewed at walking distance.
+  if(!labelsOnly&&!paint&&model.type==='storefront'&&sign?.frontage&&sign.caption&&
+    sign.text===site.name&&sign.yaw===0&&!sign.arcade&&
+    (site.street==='Kalaja e Tiranës'||site.street==='Shëtitorja Murat Toptani'))sign.fitted=true;
   if(!labelsOnly)fitEastShop(site,model,paint);
   if(!labelsOnly)fitLanaShop(model,site,paint);
   if(!paint||!sign||sign.arcade||sign.text!==site.name||sign.yaw!==0)return;
@@ -101,6 +106,13 @@ export function paintShopFace(c:CanvasRenderingContext2D,x:number,y:number,s:Sho
   const p=s.observed;
   const scale=boardScale(s.s),half=116/scale;
   c.save();
+  // Paint the cladding in tile space, then correct the letter proportions.
+  if(p?.panels?.length){
+    const span=256/p.panels.length;
+    p.panels.forEach((tone,i)=>{
+      c.fillStyle=tone;c.fillRect(x+i*span,y,span,48);
+    });
+  }
   c.translate(x+128,y+24);
   c.scale(scale,1);
   c.textAlign='center';c.textBaseline='middle';
@@ -108,16 +120,23 @@ export function paintShopFace(c:CanvasRenderingContext2D,x:number,y:number,s:Sho
   if(p?.stripe||p?.underline){
     c.fillStyle=edge;c.fillRect(-120/scale,p.underline?18:-22,240/scale,4);
   }
-  const subtitle=p?.subtitle;
+  const subtitle=p?.subtitle??s.caption;
   const size=subtitle?26:34;
   const weight=p?.style==='light'?'500 ':p?.style==='italic'?'italic bold ':'bold ';
   c.font=p?.style==='serif'?'bold '+size+'px Georgia, serif':p?.style==='script'?'italic bold '+size+'px Georgia, serif':weight+size+'px Arial, sans-serif';
   const text=p?.caps?s.text.toLocaleUpperCase('sq'):s.text;
   const emblem=p?.style==='cross'||p?.style==='clock'||p?.style==='flower'||p?.style==='roundel'||p?.style==='crown'||p?.style==='medallion'||
     p?.style==='wave'||p?.style==='photo'||p?.style==='tree'||p?.style==='phone'||p?.style==='angle';
-  const room=2*half-(emblem?40:p?.bookends?64:0);
+  const room=2*half-(emblem?40:p?.bookends?64:p?.badge?32:0);
   const label=Math.min(room,c.measureText(text).width+(p?.style==='tree'?42:0));
-  const centre=emblem?19:0;
+  const centre=emblem?19:p?.badge?-16:0;
+  if(p?.badge){
+    const cx=centre+label/2+17;
+    c.save();c.fillStyle=s.fg;
+    c.beginPath();c.arc(cx,-7,12,0,Math.PI*2);c.fill();
+    c.fillStyle='#fff9ec';c.font='bold 9px Arial, sans-serif';
+    c.fillText(p.badge,cx,-7,20);c.restore();
+  }
   if(p?.bookends){
     c.strokeStyle=s.fg;c.lineWidth=2;
     for(const side of [-1,1]){
@@ -234,7 +253,8 @@ export function paintShopFace(c:CanvasRenderingContext2D,x:number,y:number,s:Sho
     c.font=secondFont;c.fillStyle=edge;c.fillText(b,aw/2,p.smallTail?3:0);c.restore();
   }else c.fillText(text,centre,subtitle?(p?.overline?6:-6):0,room);
   if(subtitle){
-    c.fillStyle=p?.accent?edge:s.fg;c.font='bold 11px Arial, sans-serif';c.fillText(subtitle,centre,p?.overline?-12:12,room);
+    c.fillStyle=typeof p?.accent==='string'?p.accent:p?.accent?edge:s.fg;
+    c.font='bold 11px Arial, sans-serif';c.fillText(subtitle,centre,p?.overline?-12:12,room);
   }
   c.restore();
 }

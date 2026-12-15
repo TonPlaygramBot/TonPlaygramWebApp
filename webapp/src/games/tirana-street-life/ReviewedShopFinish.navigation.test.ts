@@ -13,6 +13,7 @@ import {arterialFrontageModel} from './arterialFrontageModel.mjs';
 import {reviewedRetailSites} from './reviewedRetailSites.mjs';
 import {eastSigns} from './eastSigns';
 import {lanaBays} from './lanaBays';
+import {elbasanBays} from './elbasanBays';
 import {observedShops} from './observedShops';
 import {boardScale,finishShop,observedAt,type ShopFace} from './ReviewedShopFinish';
 import {signSlots} from './NineShopFinish';
@@ -119,8 +120,8 @@ it('emits each observed sign once across street, kit, district and regional mark
   expect(observedShops.slice(106,116)).toHaveLength(10);
   expect(observedShops.slice(116,126)).toHaveLength(10);
   expect(observedShops.slice(126,138)).toHaveLength(12);
-  expect(observedShops.slice(138)).toEqual([...lanaBays,...eastSigns]);
-  expect(found.size).toBe(138+lanaBays.length+eastSigns.length);
+  expect(observedShops.slice(138)).toEqual([...lanaBays,...eastSigns,...elbasanBays]);
+  expect(found.size).toBe(138+lanaBays.length+eastSigns.length+elbasanBays.length);
  }finally{
   for(const layer of layers)layer.dispose();
   images.mockRestore();canvas.mockRestore();vi.unstubAllGlobals();

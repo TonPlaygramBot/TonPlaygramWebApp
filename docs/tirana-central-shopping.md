@@ -5,14 +5,14 @@ the existing shop, doorway and stop positions in `streetLifeData.mjs`,
 `additionalCommercialFrontages.mjs` and `boulevardBusinesses.mjs`.
 The original OpenStreetMap contributor credits and ODbL provenance remain
 with those registries. The colours, joinery, bus pictogram and displays
-are original interpretations. No new panoramas or current tenant photos
-were used to author these finishes.
+are original interpretations. The later [courtyard and promenade update](tirana-elbasan-bays.md)
+details the dated imagery and the remaining unverified shop designs.
 
 | Existing mapped street or area | Shop bays | Close details |
 | --- | ---: | --- |
 | Rruga Xhorxh W. Bush | 8 | Bronze trim and small panes above displays |
 | Shëtitorja Murat Toptani, Abdi Toptani and 28 Nëntori | 8 | Deep green surrounds and divided upper glazing |
-| Kalaja e Tiranës | 5 | Timber lintels and short exposed joist ends |
+| Kalaja e Tiranës | 5 | Timber lintels, louvres and pale piers |
 | Rruga Luigj Gurakuqi | 17 | Green frames and striped canvas on existing food awnings |
 | Rruga Papa Gjon Pali II | 10 | Sage joinery and divided upper panes |
 

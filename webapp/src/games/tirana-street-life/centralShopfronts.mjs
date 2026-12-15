@@ -48,9 +48,21 @@ export function centralTrim(site,parts){
       box(bead,x,valance.p[1],valance.p[2]+valance.s[2]/2+.003,span,valance.s[1]-.012,.005);
     }
   }else if(style==='castle'){
-    // Short timber joist ends beneath the existing shop head.
+    // The court has pale piers and horizontal timber screens. Use the
+    // same ten close-range boxes and leave the recessed door pane clear.
+    // Reference and placement limits in docs/tirana-elbasan-bays.md.
+    const [display,entry]=glass;
     box(frame,0,2.924,.261,w-.025,.127,.126);
-    for(let i=-4;i<=4;i++)box(base,w*i*.106,2.811,.292,.079,.114,.087);
+    if(glass.length===2&&display.p[0]<0&&entry.p[0]>0){
+      const x=display.p[0],span=display.s[0]-.094;
+      const reveal=w/2-Math.max(entry.p[0]+entry.s[0]/2,span/2-x);
+      const pier=Math.min(.166,reveal-.11);
+      if(pier>0)for(const side of [-1,1])
+        box(0xe7ded0,side*(w/2-.104-pier/2),1.454,.30,pier,2.80,.065);
+      for(let i=0;i<6;i++)
+        box(i%2?0x8d4a2e:0xa75a36,x,transom+.065+i*.066,.312,span,.043,.042);
+      box(frame,x,transom+.228,.318,.046,.412,.038);
+    }
   }else{
     for(const pane of glass.slice(0,-1)){
       const x=pane.p[0],span=pane.s[0]-.066;
@@ -58,6 +70,16 @@ export function centralTrim(site,parts){
         // Small glass lights above book, gift and jewellery displays.
         box(bead,x,transom-.04,.304,span,.016,.023);
         for(const i of [-2,-1,0,1,2])box(frame,x+span*i/5,transom+.15,.301,.022,.28,.025);
+      }else if(site.street==='Shëtitorja Murat Toptani'){
+        // Align the upper café lights with the fixed panes below. Keep
+        // the display's central strip open for the existing shop decal.
+        const top=2.59;
+        for(const side of [-1,1]){
+          box(metal,x+side*span*.25,1.455,.314,.031,2.27,.03);
+          box(bead,x+side*span*.25,transom+.016,.331,.058,.039,.012);
+        }
+        box(bead,x,top,.317,span,.022,.024);
+        box(frame,x,.30,.31,span,.054,.044);
       }else if(style==='promenade'||style==='villas'){
         // Recessed, divided fanlight over the original café window.
         const count=style==='villas'?3:5;
