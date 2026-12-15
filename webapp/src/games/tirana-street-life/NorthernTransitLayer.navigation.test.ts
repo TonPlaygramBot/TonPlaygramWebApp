@@ -1,3 +1,4 @@
+import {finish} from './TransitFinish';
 import * as T from 'three';
 import {groundHeight} from "../tirana-east/terrainCore.mjs";
 import { afterEach, expect, test, vi } from 'vitest';
@@ -440,4 +441,38 @@ test('only platform beds and seat slats opt into central stop finishes',()=>{
   expect(parts.every(p=>!p.transitFinish||p.shape==='box')).toBe(true);
   const plain=buildStreetModel({...stop,shelter:false,bench:false},'stop');
   expect(plain.parts.some(p=>p.transitFinish)).toBe(false);
+});
+
+test('only mapped illuminated shelters use the two existing diffusers in the street-light batch',()=>{
+  canvas();
+  const transit=new NorthernTransitLayer();
+  const boxes=transit.group.getObjectByName('Frames, seats and posts') as T.InstancedMesh<T.BufferGeometry,T.MeshStandardMaterial>;
+  const tags=boxes.geometry.getAttribute('transitFinish');
+  const matrix=new T.Matrix4();
+  let tick=0,lit=0;
+  try{
+    for(const [id,x,z,,kind] of TRANSIT_SITES){
+      if(kind!=='shelter')continue;
+      transit.update(tick++,{x,z});
+      let count=0;
+      for(let i=0;i<boxes.count;i++){
+        if(tags.getX(i)!==finish.lamp)continue;
+        boxes.getMatrixAt(i,matrix);
+        if(Math.hypot(matrix.elements[12]-x,matrix.elements[14]-z)>1)continue;
+        expect(matrix.elements[5]).toBeCloseTo(.028);
+        count++;
+      }
+      expect(count).toBe(PLATFORMS[id]?.[1]?2:0);
+      if(count)lit++;
+    }
+    expect(lit).toBe(52);
+    expect(boxes.material.userData.environmentLight).toBe('street');
+    expect(boxes.material.emissiveIntensity).toBe(0);
+    transit.setNightRetail();
+    expect(boxes.material.emissiveIntensity).toBeGreaterThan(0);
+    const shader={vertexShader:T.ShaderLib.standard.vertexShader,fragmentShader:T.ShaderLib.standard.fragmentShader};
+    boxes.material.onBeforeCompile(shader as T.WebGLProgramParametersWithUniforms,{} as T.WebGLRenderer);
+    expect(shader.fragmentShader).toContain('totalEmissiveRadiance *= step(5.5,vFinish)');
+    expect(transit.group.children.some(part=>part instanceof T.Light)).toBe(false);
+  }finally{transit.dispose();}
 });

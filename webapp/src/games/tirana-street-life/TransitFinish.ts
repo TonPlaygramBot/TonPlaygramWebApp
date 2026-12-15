@@ -2,14 +2,20 @@ import * as T from 'three';
 
 // Tags are explicit. A shop fitting with the same dimensions as a seat must
 // never inherit wood grain or platform markings. Use the existing box draw.
-export const finish = { plain:0, deck:1, bed:2, slat:3, bin:4 } as const;
-export function transitFinish(mesh:T.InstancedMesh, base:T.MeshStandardMaterial) {
+export const finish = { plain:0, deck:1, bed:2, slat:3, bin:4, foot:5, lamp:6 } as const;
+export function transitFinish(mesh:T.InstancedMesh, base:T.MeshStandardMaterial, {shelterLamps=false} = {}) {
   const tags=new T.InstancedBufferAttribute(new Uint8Array(mesh.instanceMatrix.count),1);
   tags.setUsage(T.DynamicDrawUsage);
   mesh.geometry.setAttribute('transitFinish',tags);
   const material=base.clone();
   mesh.material=material;
-  material.customProgramCacheKey=()=> 'tirana-transit-boxes';
+  if(shelterLamps){
+    material.emissive.set('#ffe2b4');
+    material.emissiveIntensity=0;
+    material.userData.environmentLight='street';
+    material.userData.nightIntensity=.88;
+  }
+  material.customProgramCacheKey=()=> shelterLamps?'tirana-transit-lit-boxes':'tirana-transit-boxes';
   material.onBeforeCompile=shader=>{
     const varyings='varying vec3 vUnit; varying vec3 vExtent; varying float vFinish;\n';
     shader.vertexShader=varyings+'attribute float transitFinish;\n'+shader.vertexShader.replace(
@@ -58,12 +64,30 @@ export function transitFinish(mesh:T.InstancedMesh, base:T.MeshStandardMaterial)
           float bolt=length(vec2(abs(m.x)-(vExtent.x>2.?.94:.612),t));
           float head=(1.-smoothstep(.007,.01+pixel,bolt))*detail;
           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.27,.253,.223)*(.8+23.*t),head);
-        } else {
+        } else if(vFinish<4.5) {
           vec2 hole=fract(vec2(m.x+m.z,m.y)/.036)-.5;
           float slot=1.-smoothstep(.188,.28+pixel*3.,length(hole));
           diffuseColor.rgb*=1.-.68*detail*slot*step(abs(m.y),.29);
+        } else if(vFinish<5.5) {
+          // The plate extends below the pavement. Reference its upper face
+          // so the folded edge and anchor nuts stay fixed on sloping curbs.
+          float depth=.5*vExtent.y-m.y;
+          float seam=1.-smoothstep(.001,.004+pixel,abs(depth-.025));
+          diffuseColor.rgb*=1.-.48*detail*seam;
+          if(vUnit.y>.4999){
+            vec2 q=abs(m.xz)-vec2(.091,.085);
+            float nut=1.-smoothstep(.006,.008+pixel,length(q));
+            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.42,.46,.47),nut*detail);
+          }
         }
       }
+    `);
+    // Only the two physical diffusers at explicitly lit stops can emit.
+    // Keep frames, benches, litter bins and sign posts dark on this draw.
+    if(shelterLamps)shader.fragmentShader=shader.fragmentShader.replace(
+      '#include <emissivemap_fragment>',`
+      #include <emissivemap_fragment>
+      totalEmissiveRadiance *= step(5.5,vFinish);
     `);
   };
   return {tags,material};

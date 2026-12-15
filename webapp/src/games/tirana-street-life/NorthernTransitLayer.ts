@@ -6,7 +6,7 @@ import { ShelterClock } from './shelterClock';
 import { ACCESSIBLE_PLATFORMS, DESTINATIONS, ONWARD, PLATFORMS, STOP_NAMES } from './transitBoards.mjs';
 import { drawDiagram } from './transitDiagram';
 import { TaxiRankLayer } from './TaxiRankLayer';
-import { fixtureBase, topAt, type PavingSource } from '../tirana-neighbourhood/raisedPaving';
+import { fixtureContact, topAt, type PavingSource } from '../tirana-neighbourhood/raisedPaving';
 import { groundHeight } from '../tirana-east/terrainCore.mjs';
 import { nearbyIndex } from './streetModels.mjs';
 import { LINE_COLOURS, TRANSIT_SITES, type SiteRow } from './transitSites';
@@ -16,6 +16,7 @@ type Site = Point & { row: SiteRow };
 type Blocked = (x: number, z: number, radius: number) => boolean;
 const radius = { shelter: 1.96, post: .67, rack: 1.34 };
 const signLimit = 16, rackLimit = 8;
+const shoeWidth=.214, shoeDepth=.194;
 const atlasWidth=704, atlasHeight=signLimit*128;
 // A shelter's row holds a fascia, two-way destination print and schematic.
 // A post keeps a taller, unbroken route card with more room for small text.
@@ -149,7 +150,7 @@ export class NorthernTransitLayer {
     depthWrite: false, roughness: .25, metalness: .17 });
   private print = new T.MeshStandardMaterial({ roughness: .65, emissive: 0xffffff, emissiveIntensity: .08 });
   private boxes = this.batch('Frames, seats and posts', new T.BoxGeometry(), this.matte, signLimit*96);
-  private surfaces = transitFinish(this.boxes,this.matte);
+  private surfaces = transitFinish(this.boxes,this.matte,{shelterLamps:true});
   private panes = this.batch('Shelter glazing', new T.BoxGeometry(), this.glazing, signLimit * 4);
   private rods = this.batch('Cycle stands and frames', new T.CylinderGeometry(1, 1, 1, 6), this.matte, 512);
   private enamel = bicycleFinish();
@@ -215,7 +216,11 @@ export class NorthernTransitLayer {
   private clock=new ShelterClock();
   setTime(hour:number){this.clock.setTime(hour);}
 
-  setNightRetail() { this.print.emissiveIntensity = this.print.userData.nightIntensity; }
+  setNightRetail() {
+    this.print.emissiveIntensity = this.print.userData.nightIntensity;
+    const lamps=this.surfaces.material;
+    lamps.emissiveIntensity=lamps.userData.nightIntensity;
+  }
 
   private batch(name: string, geo: T.BufferGeometry, material: T.Material, count: number) {
     const m = new T.InstancedMesh(geo, material, count);
@@ -278,11 +283,31 @@ export class NorthernTransitLayer {
     this.dummy.scale.set(w,h,1);this.put(panel);
   }
 
+  // A curb can run under only one corner of a post. Fit the mounting shoe
+  // to the highest attached walk, while the print stays at its mapped level
+  // when the pavement cell arrives or retires. The shaft below reaches the
+  // terrain even on a clipped verge or a low-detail draw.
+  private postFoot(row: SiteRow, detail: boolean) {
+    const bottom=-row[10]-.01;
+    this.box(ink,0,(.575+bottom)/2,0,.15,.575-bottom,.15);
+    if(!detail)return;
+    const m=this.frame.elements;
+    let highest=-Infinity;
+    if(this.paving)for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
+      const dx=i*shoeWidth/2,dz=j*shoeDepth/2;
+      const x=m[12]+m[0]*dx+m[8]*dz,z=m[14]+m[2]*dx+m[10]*dz;
+      const y=fixtureContact(this.paving,x,z,m[13]);
+      if(y!==undefined)highest=Math.max(highest,y);
+    }
+    const top=.15+(highest===-Infinity?0:highest-m[13]);
+    this.box(0x60716e,0,(top+bottom)/2,0,shoeWidth,top-bottom,shoeDepth,this.boxes,finish.foot);
+  }
+
   private stop(row: SiteRow,slot:number,detail:boolean) {
     const data=PLATFORMS[row[0]], card=!!data?.[0].length;
     if (row[4] === 'post') {
       this.box(stainless,0,1.25,0,.085,2.5,.085);
-      this.box(ink,0,.29,0,.15,.57,.15);
+      this.postFoot(row,detail);
       this.box(ink,0,2.46,0,1.24,.56,.1);
       this.label(slot,'post-name',0,2.46,.053,1.2,.51);
       this.label(slot,'post-name',0,2.46,-.053,1.2,.51,true);
@@ -299,7 +324,6 @@ export class NorthernTransitLayer {
         }
       }
       if(detail){
-        this.box(0x60716e,0,.075,0,.214,.15,.194);
         this.box(0x384f59,0,2.189,0,1.253,.022,.141);
         for(const side of [-1,1])this.box(stainless,side*.61,2.46,0,.016,.527,.134);
       }
@@ -351,7 +375,7 @@ export class NorthernTransitLayer {
     }
     if(data?.[1])for(const x of [-.78,.78]) {
       this.box(0x526566,x,2.42,-.13,1.46,.053,.159);
-      this.box(0xfff0d7,x,2.387,-.13,1.396,.028,.116);
+      this.box(0xfff0d7,x,2.387,-.13,1.396,.028,.116,this.boxes,finish.lamp);
     }
     // Keep the full fascia ahead of the .75 m roof lip.
     this.box(ink,0,2.4,.722,3.53,.58,.084);
@@ -472,8 +496,8 @@ export class NorthernTransitLayer {
     for (const {x,z,row} of [...bus,...racks]) {
       const rack = row[4] === 'rack';
       this.frame.makeRotationY(row[3]);
-      const base=groundHeight(x,z)+(rack ? row[10] : .045);
-      this.frame.setPosition(x,row[4]==='post'?fixtureBase(this.paving,x,z,base):base,z);
+      const base=groundHeight(x,z)+(row[4]==='shelter'?.045:row[10]);
+      this.frame.setPosition(x,base,z);
       if(row[4]==='shelter'&&row[7]){
         const yaw=row[3];
         this.seats.push({id:row[0],x:x-.35*Math.sin(yaw),y:this.frame.elements[13]+row[10]-.045+.486,
