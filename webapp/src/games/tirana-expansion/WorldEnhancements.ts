@@ -141,7 +141,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.transit=new NorthernTransitLayer(raceRibbon,options.paving);
     this.group.add(this.lanaBanks.group,this.squareGardens.group,this.transit.group,this.residents.group);
     this.yards=new ResidentialYards(raceRibbon,undefined,groundWorld.buildings,YARD_INFILL_ROWS);
-    this.publicWaterPoints=new PublicWaterPointLayer(raceRibbon);
+    this.publicWaterPoints=new PublicWaterPointLayer(raceRibbon,options.paving);
     this.streetKioskPilot=new StreetKioskPilotLayer(groundWorld,NEIGHBOURHOOD.places,raceRibbon);
     this.streetKiosks=new StreetKiosks(NEIGHBOURHOOD.places,raceRibbon);
     this.group.add(this.streetKiosks.group);

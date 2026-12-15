@@ -52,3 +52,14 @@ export function topAt(geometry: BufferGeometry, x: number, z: number) {
   }
   return top;
 }
+
+// Fixtures are sampled only at the existing, throttled instance refresh.
+// A clipped corner, an unloaded tile or a different storey must not make
+// the sampled height leak onto unrelated models. topAt already includes
+// the draped terrain. CityRelief will add the presentation slope once.
+export function fixtureBase(source: PavingSource | undefined, x: number, z: number, fallback: number) {
+  const batch = source?.raisedPavingAt(x, z);
+  if (!batch) return fallback;
+  const y = topAt(batch, x, z);
+  return Math.abs(y - fallback) <= .23 ? y : fallback;
+}

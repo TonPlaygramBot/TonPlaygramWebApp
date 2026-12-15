@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import {fixtureBase,type PavingSource} from '../tirana-neighbourhood/raisedPaving';
 import {groundHeight} from '../tirana-east/terrainCore.mjs';
 import {mappedPublicWaterPoints} from './publicWaterPoints.mjs';
 
@@ -24,7 +25,7 @@ export class PublicWaterPointLayer {
  private meshes:T.InstancedMesh[]=[];
  private dummy=new T.Object3D();
  private last=-Infinity;private dead=false;
- constructor(blocked?:(x:number,z:number,pad:number)=>boolean){
+ constructor(blocked?:(x:number,z:number,pad:number)=>boolean,private readonly paving?:PavingSource){
   this.points=mappedPublicWaterPoints(blocked);
   this.group.name='Tirana: inferred appearances of mapped public water points';
   this.group.userData={eligible:this.points.length,accuracy:'Mapped source pins; noninteractive fixtures with estimated appearance'};
@@ -46,7 +47,7 @@ export class PublicWaterPointLayer {
   const nearby=this.points.map(p=>({p,d:(p.x-viewer.x)**2+(p.z-viewer.z)**2}))
    .filter(o=>o.d<(battery?85:154)**2).sort((a,b)=>a.d-b.d).slice(0,battery?6:CAP);
   for(let n=0;n<nearby.length;n++){
-   const {p}=nearby[n];this.dummy.position.set(p.x,groundHeight(p.x,p.z)+.065,p.z);
+   const {p}=nearby[n];this.dummy.position.set(p.x,fixtureBase(this.paving,p.x,p.z,groundHeight(p.x,p.z)+.065),p.z);
    this.dummy.scale.set(1,p.refill?1.08:1,1);this.dummy.updateMatrix();
    for(const mesh of this.meshes)mesh.setMatrixAt(n,this.dummy.matrix);
   }

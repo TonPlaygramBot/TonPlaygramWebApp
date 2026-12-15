@@ -6,7 +6,7 @@ import { ShelterClock } from './shelterClock';
 import { ACCESSIBLE_PLATFORMS, DESTINATIONS, ONWARD, PLATFORMS, STOP_NAMES } from './transitBoards.mjs';
 import { drawDiagram } from './transitDiagram';
 import { TaxiRankLayer } from './TaxiRankLayer';
-import { topAt, type PavingSource } from '../tirana-neighbourhood/raisedPaving';
+import { fixtureBase, topAt, type PavingSource } from '../tirana-neighbourhood/raisedPaving';
 import { groundHeight } from '../tirana-east/terrainCore.mjs';
 import { nearbyIndex } from './streetModels.mjs';
 import { LINE_COLOURS, TRANSIT_SITES, type SiteRow } from './transitSites';
@@ -472,7 +472,8 @@ export class NorthernTransitLayer {
     for (const {x,z,row} of [...bus,...racks]) {
       const rack = row[4] === 'rack';
       this.frame.makeRotationY(row[3]);
-      this.frame.setPosition(x,groundHeight(x,z)+(rack ? row[10] : .045),z);
+      const base=groundHeight(x,z)+(rack ? row[10] : .045);
+      this.frame.setPosition(x,row[4]==='post'?fixtureBase(this.paving,x,z,base):base,z);
       if(row[4]==='shelter'&&row[7]){
         const yaw=row[3];
         this.seats.push({id:row[0],x:x-.35*Math.sin(yaw),y:this.frame.elements[13]+row[10]-.045+.486,

@@ -1,6 +1,7 @@
+// @vitest-environment node
 import {readFile} from 'node:fs/promises';
 import {expect,test,vi} from 'vitest';
-import {Box3,InstancedMesh,Vector3} from 'three';
+import {Box3,InstancedMesh,Matrix4,Vector3} from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {LitterBinDetail,LITTER_BIN_URL} from './LitterBinDetail';
 
@@ -22,6 +23,16 @@ test('real GLB takes over only nearby mapped bins and stays within the draw budg
   expect(close.size).toBe(24);expect(close.has(points.at(-1)!)).toBe(false);
   const batches=layer.group.children as InstancedMesh[];
   expect(batches.length).toBe(3);expect(batches.every(b=>b.count===24)).toBe(true);
+  const raised=new Map([[points[0],.23]]);
+  layer.update(points,view,false,raised);
+  const matrix=new Matrix4();
+  const low=Math.min(...batches.map(mesh=>{
+   mesh.getMatrixAt(0,matrix);
+   mesh.geometry.computeBoundingBox();
+   return mesh.geometry.boundingBox!.clone().applyMatrix4(matrix).min.y;
+  }));
+  expect(low).toBeCloseTo(.23,2);
+  expect(points[0].y).toBe(5);
   expect(layer.update(points,view,true).size).toBe(0);expect(batches.every(b=>b.count===0)).toBe(true);
  }finally{layer.dispose();mock.mockRestore();vi.unstubAllGlobals();}
 });

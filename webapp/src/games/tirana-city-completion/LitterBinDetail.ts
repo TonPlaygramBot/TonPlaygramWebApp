@@ -52,7 +52,7 @@ export class LitterBinDetail {
   }catch{if(!this.retired())this.state='unavailable';}
  }
  private retired(){return this.state==='disposed';}
- update<P extends BinPoint>(points:readonly P[],viewer:{x:number;z:number},battery:boolean){
+ update<P extends BinPoint>(points:readonly P[],viewer:{x:number;z:number},battery:boolean,bases?:ReadonlyMap<P,number>){
   if(this.retired())return new Set<P>();
   const close=battery?[]:points.filter(p=>(p.x-viewer.x)**2+(p.z-viewer.z)**2<this.options.radius**2).slice(0,this.options.capacity);
   if(close.length&&this.state==='idle')void this.load();
@@ -60,7 +60,9 @@ export class LitterBinDetail {
   for(const mesh of this.meshes){mesh.count=detailed.size;mesh.castShadow=!battery;mesh.visible=mesh.count>0;}
   let i=0;
   for(const p of detailed){
-   this.dummy.position.set(p.x,p.y??.065,p.z);this.dummy.rotation.y=p.yaw||0;this.dummy.scale.setScalar(p.scale||1);this.dummy.updateMatrix();
+   const floor=bases?.get(p),scale=p.scale||1;
+   const y=floor===undefined ? p.y??.065 : floor-(this.options.envelope ? .015*scale : 0);
+   this.dummy.position.set(p.x,y,p.z);this.dummy.rotation.y=p.yaw||0;this.dummy.scale.setScalar(scale);this.dummy.updateMatrix();
    for(const mesh of this.meshes)mesh.setMatrixAt(i,this.dummy.matrix);
    i++;
   }
