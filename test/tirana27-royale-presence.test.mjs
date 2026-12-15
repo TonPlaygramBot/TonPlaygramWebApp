@@ -5,6 +5,7 @@ import * as T from '../webapp/node_modules/three/build/three.module.js';
 import { GLTFLoader } from '../webapp/node_modules/three/examples/jsm/loaders/GLTFLoader.js';
 import { clone } from '../webapp/node_modules/three/examples/jsm/utils/SkeletonUtils.js';
 import { fitRoyaleWardrobe } from '../webapp/src/games/tiranastreets-november/battle-royale/royaleWardrobe.mjs';
+import { stepRoyaleWeightTransfer } from '../webapp/src/games/tiranastreets-november/battle-royale/royaleGroundMotion.mjs';
 import { RoyalePresence } from '../webapp/src/games/tiranastreets-november/battle-royale/royalePresence.mjs';
 import { ROYALE_CATALOGUE, ROYALE_HUMANS, ROYALE_RESERVES } from '../webapp/src/games/tiranastreets-november/battle-royale/royaleHumanRoster.mjs';
 import { HumanoidAnimation } from '../webapp/src/games/tiranastreets-november/street-career/humanoidAnimation.mjs';
@@ -67,6 +68,52 @@ test('stride consumes rendered travel once even when skeleton ticks are skipped'
   sparse.travel(0,25,0,.03,true);
   sparse.step({},1.2,.4,.1,0);
   assert.equal(sparse.phase,stopped,'placement discards travel queued before a snap');
+});
+
+// Match updates every eight 60 Hz frames. SharedHumans damps the displayed
+// root, then filters its speed a second time before sampling the skeleton.
+function presentedRun(hz,seconds,speed,draw) {
+  const dt=1/hz,alpha=1-Math.exp(-18*dt);
+  let goal=0,z=0,filtered=0;
+  for(let i=0;i<hz*seconds;i++) {
+    if(i%(hz/7.5)===0)goal+=speed/7.5;
+    const dz=(goal-z)*alpha;
+    z+=dz;
+    filtered+=(Math.min(10,dz/dt)-filtered)*alpha;
+    draw(i+1,z,dz,dt,filtered);
+  }
+}
+
+test('a steady simulation stride survives uneven render travel and sparse pose updates',()=>{
+  for(const hz of [30,60,120])for(const speed of [1.6,4.5,6.8]){
+    const near=new RoyalePresence(71),far=new RoyalePresence(71),actor={speed,health:100};
+    const start=near.phase;
+    presentedRun(hz,2,speed,(frame,z,dz,dt,filtered)=>{
+      for(const m of [near,far])m.travel(0,dz,0,dt,false);
+      near.step(actor,filtered,frame*dt,dt,0);
+      assert.equal(near.brake+near.push,0,'steady gait must not repeatedly brake');
+      if(frame%(hz/10)!==0)return;
+      far.step(actor,filtered,frame*dt,.1,0);
+      assert.ok(Math.abs(far.phase-near.phase)<1e-9);
+      assert.ok(Math.abs(near.phase-(start+2*Math.PI*z/near.stride)%(2*Math.PI))<1e-9);
+    });
+  }
+});
+
+test('braking responds once to the actual stop, then settles without a phantom restart',()=>{
+  const m=new RoyalePresence(62);
+  presentedRun(60,1,4.5,(frame,z,dz,dt,filtered)=>{
+    m.travel(0,dz,0,dt,false);
+    m.step({speed:4.5},filtered,frame*dt,dt,0);
+  });
+  const stride=m.stride,phase=m.phase;
+  m.step({speed:0},2.9,1,0,0);
+  assert.equal(m.brake,0,'a paused pose cannot consume the stop');
+  m.step({speed:0},2.9,1,1/60,0);
+  assert.ok(m.brake>.9&&m.stride>stride*.85,'the last step keeps its reach');
+  for(let i=1;i<40;i++)m.step({speed:0},2.9-i*.05,1+i/60,1/60,0);
+  assert.ok(m.brake<.02&&m.strength<.001&&m.push===0);
+  assert.equal(m.phase,phase);
 });
 
 test('Royale response uses the match clock, including skipped poses, first sight and round resets',()=>{
@@ -148,6 +195,27 @@ for(const asset of ROYALE_CATALOGUE) test(asset.label+' keeps its bind pose, sta
       }
       assert.ok(measured>8&&peak<.004,'planted shoe drift '+peak+' at '+speed);
     }
+    // Check the actual skeleton at the live decision cadence. Both
+    // samples must be in the support interval to exclude toe-off.
+    const tilt={pitch:0,roll:0},runner={...bot,speed:4.5,anim:'run'};
+    animation.royaleTravel(0,0,0,0,true);
+    let prior,priorPhase=0,samples=0,slip=0;
+    presentedRun(60,3,runner.speed,(frame,z,dz,dt,filtered)=>{
+      root.position.z=z;
+      stepRoyaleWeightTransfer(tilt,0,dz/dt,0,dt);
+      root.rotation.set(tilt.pitch,0,tilt.roll,'YXZ');
+      animation.royaleTravel(0,dz,0,dt,false);
+      animation.update(runner,frame*dt,dt,filtered,0);
+      const foot=loc('leftfoot'),motion=animation.presence,phase=motion.phase/(2*Math.PI);
+      if(frame>60&&phase>priorPhase&&priorPhase>.04&&phase<motion.stance-.04){
+        slip+=Math.hypot(foot.x-prior.x,foot.z-prior.z);
+        samples++;
+      }
+      prior=foot;
+      priorPhase=phase;
+    });
+    assert.ok(samples>12&&slip/samples<.004,'mean ankle slip '+slip/samples);
+    root.rotation.set(0,0,0);
     root.position.z=0;
     animation.royaleTravel(0,0,0,0,true);
   }
