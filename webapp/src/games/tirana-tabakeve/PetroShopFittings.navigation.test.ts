@@ -82,7 +82,8 @@ it('seats seven opposite signs and clears the stair rails across the lower two',
    if(!upper)continue;
    const step=petroMarketSteps(upper)[0];
    board.geometry.computeBoundingBox();
-   expect(board.geometry.boundingBox!.min.x+x).toBeGreaterThan(step.x+step.w/2+.044);
+   if(bay.name==='BYREKTORE')expect(board.geometry.boundingBox!.max.x+x).toBeLessThan(step.x-step.w/2-.044);
+   else expect(board.geometry.boundingBox!.min.x+x).toBeGreaterThan(step.x+step.w/2+.044);
   }
  }finally{layer.dispose();}
 });
@@ -118,4 +119,32 @@ it('reserves both market floors without suppressing the adjoining part of the sa
   expect(race.ownsBigLondon).toBe(false);
   expect(race.shopClearance(original)).toBe(original);
  }finally{race.dispose();street.dispose();}
+});
+
+
+it('hides the descending run from straight ahead and exposes the real step tops from above',()=>{
+ const layer=new TabakeveQuarterLayer({profile:'street'});
+ const bays=petroMarketRow(NEIGHBOURHOOD);
+ const bakery=layer.group.getObjectByName('BYREKTORE')!;
+ const office=layer.group.getObjectByName('CENTURY 21 WEST')!;
+ const atlas=(bakery.children[1] as T.Mesh<T.BufferGeometry,T.MeshBasicMaterial>).material.map!;
+ const dispose=vi.spyOn(atlas,'dispose');
+ try{
+  expect((office.children[1] as T.Mesh).material).toBe((bakery.children[1] as T.Mesh).material);
+  for(const shop of [bakery,office]){
+   shop.updateWorldMatrix(true,true);
+   const bay=bays.find(b=>b.name===shop.name)!;
+   for(const step of petroMarketSteps(bay)){
+    const v=shop.localToWorld(new T.Vector3(step.x+.007,3-bay.y,step.z));
+    const ray=new T.Raycaster(v,new T.Vector3(0,-1,0));
+    const [hit]=ray.intersectObjects(shop.children);
+    expect(shop.worldToLocal(hit.point).y+bay.y).toBeCloseTo(step.top,4);
+    if(shop===bakery){
+     const [apron]=face(shop,step.x,step.top-.012-bay.y);
+     expect(shop.worldToLocal(apron.point).z).toBeGreaterThan(.96);
+    }
+   }
+  }
+ }finally{layer.dispose();}
+ expect(dispose).toHaveBeenCalledTimes(1);
 });

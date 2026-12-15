@@ -1,3 +1,4 @@
+import {createByrektorePair} from './byrektorePair';
 import {EastBalconies} from './eastBalconies';
 import {VJOSA_HOST} from './eastFronts';
 import {AGED_HOUSING_IDS} from '../tirana-city-source/housingRegistry.mjs';
@@ -98,11 +99,18 @@ export class TabakeveQuarterLayer {
    for(let i=0;i<rgb.length;i+=3){rgb[i]=c.r;rgb[i+1]=c.g;rgb[i+2]=c.b;}
    geo.setAttribute('color',new T.BufferAttribute(rgb,3));return geo;
   };
+  let pair:ReturnType<typeof createByrektorePair>|undefined;
   bays.forEach((bay,i)=>{
    const {base,height,width}=bay;
    const group=new T.Group();group.name=bay.name;
    group.userData={...bay,visualOnly:true};group.position.set(bay.x,bay.y,bay.z);
    group.rotation.y=bay.yaw;
+   if(bay.buildingId===VJOSA_HOST&&(bay.name==='BYREKTORE'||bay.name==='CENTURY 21 WEST')){
+    pair??=createByrektorePair(this.materials,this.textures);
+    pair.mount(group,bay);
+    target.add(group);
+    return;
+   }
    const parts:T.BufferGeometry[]=[];
    // This market shares its footprint with the generic ground floor.
    // A shop window box sits just outside the projected residential sill.
@@ -177,7 +185,7 @@ export class TabakeveQuarterLayer {
       parts.push(paint(rail,0x595952));
      }
      if(down){
-      // Preserve the Vjosa recessed landing; Byrektore has no visible lower flight.
+      // Preserve the Vjosa recessed landing.
       if(vjosa)box(s.x,base-.035,.14,s.w,.07,.22,0x73716b);
       box(s.x,terminal-.035,.95,s.w,.07,.074,0xbcb2a2);
       for(const side of [-1,1])box(s.x+side*(s.w/2+.06),.14,.43,.065,.28,.79,0x817a6c);
@@ -274,11 +282,11 @@ export class TabakeveQuarterLayer {
    if(reveal){
     // Keep the recorded bays and tread coordinates. The earlier central
     // grip at Celular did not meet its descending flight. Match the other
-    // stepped displays too. Byrektore has no exposed flight and Vjosa
+    // stepped displays too. Vjosa
     // retains its double-door kit.
     const frame=vjosa?0x292823:0x434748;
     const tall=bay.elevation!=='basement';
-    const stepped=bay.name!=='BYREKTORE'&&!vjosa;
+    const stepped=!vjosa;
     const entry=tall?-1:1;
     for(const col of [-1,0,1]){
      const x=col*width/3,w=width/3-.082;
@@ -302,7 +310,7 @@ export class TabakeveQuarterLayer {
    ctx.fillStyle=hex(bay.fascia);ctx.fillRect(0,y,512,slot);
    ctx.fillStyle=hex(bay.lettering);ctx.textAlign='center';ctx.textBaseline='middle';
    ctx.font='bold 42px system-ui,sans-serif';ctx.fillText(bay.name,256,y+slot/2,465);
-   const lowShared=bay.name==='BYREKTORE'||bay.name==='SWISS ECO CLEANING';
+   const lowShared=bay.name==='SWISS ECO CLEANING';
    // The office rail projects across the left of each lower sign.
    // Keep the lettering entirely in the unobstructed right-hand part.
    const labelWidth=lej?width*.57:lowShared?width*.50:width-.09;
