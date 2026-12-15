@@ -1,0 +1,7 @@
+# Universiteti i Arteve
+
+The eastern elevation of [OSM way 410277122](https://www.openstreetmap.org/way/410277122) faces Sheshi Nënë Tereza at the south end of Bulevardi Dëshmorët e Kombit. The existing [3 December 2017 night photograph by Ergys Veliu](https://commons.wikimedia.org/wiki/File:Akademia_e_arteve_Ergys_Veliu_Photography.jpg) (CC BY-SA 4.0) shows five tall openings above broad steps, a blank stone panel above them and five aligned window columns to either side. The lowest windows are short, the middle windows are taller and the upper shutters sit over projecting sills. No photograph is applied as a texture.
+
+`ArtsUniversity.ts` places the middle opening at the shared vertex of the two long east-facing edges. The four dividing piers and outer jambs project in front of a continuous dark backing, so a view across the square sees one portico. This is a shallow exterior treatment with the existing footprint, collision and 9.6 m game height. The colours, opening proportions, depths and stair dimensions are estimates. The photograph cannot establish the present finish or the rear elevations, which retain the simple three-row window pattern.
+
+For a frontal check, look from game coordinates `[177, 2.5, 1071.47]` towards `[129.97, 4.4, 1081.27]`. From `webapp`, run `npm run test:navigation -- ArtsUniversity.navigation.test.ts` to check the openings, window columns and stair treads against the rendered meshes.

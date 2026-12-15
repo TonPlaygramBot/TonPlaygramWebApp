@@ -85,9 +85,10 @@ export const REFERENCE_BUILDINGS = Object.freeze({
     source:'https://commons.wikimedia.org/wiki/File:Palacio_de_Cultura,_Tirana,_Albania,_2014-04-17,_DD_11.JPG',
     credit:'Diego Delso · CC BY-SA 3.0',features:'Pale continuous fascia and full-height square colonnade; recessed reddish panels.'},
   '236566876': {name:'Tirana International Hotel',style:'hotel',color:0xe1ded1,trim:0xf0ecdf,
-    floor:3.1,window:1.8,photo:'tirana-international-2015.jpg',date:'2015-12-06',
+    // OSM relation 14601695. The three-level podium uses the tower's mean storey height.
+    height:56,shellHeight:56*3/15,floor:56/15,window:1.8,photo:'tirana-international-2015.jpg',date:'2015-12-06',
     source:'https://commons.wikimedia.org/wiki/File:Tirana_International_Hotel_(front).JPG',
-    credit:'Leeturtle / Andis Rado · CC0 1.0',features:'Cream horizontal spandrels, blue glazing, roof nameboard and entrance canopy.'},
+    credit:'Leeturtle / Andis Rado · CC0 1.0',features:'OSM way 523969879 (56 m, 15 levels) and podium relation 14679392 (3 levels, estimated 11.2 m). Blue ribbon windows, roof nameboard, sheltered terrace and entrance canopy.'},
   '692292410':{name:'Rogner Hotel Tirana · hyrja',style:'rogner-canopy',category:'canopy',site:'rogner',
     color:0x637674,trim:0x363c3a,height:4.15,floor:4.15,window:0,photo:null,date:'OSM way v3 · 2026-12-12 extract',
     source:'https://www.openstreetmap.org/way/692292410/history/3',credit:'© OpenStreetMap contributors, ODbL 1.0',
