@@ -20,6 +20,30 @@ export function streetDetailProfile(profile){const p=PROFILES[profile];if(!p)thr
 const finite=Number.isFinite;
 const point=p=>Array.isArray(p)&&p.length>=2&&p.slice(0,2).every(finite);
 export function segmentDistance(x,z,a,b){const dx=b[0]-a[0],dz=b[1]-a[1],l=dx*dx+dz*dz,t=l?Math.max(0,Math.min(1,((x-a[0])*dx+(z-a[1])*dz)/l)):0;return Math.hypot(x-a[0]-dx*t,z-a[1]-dz*t);}
+
+// The label and its approach belong to the road. Its physical support
+// belongs on the verge, including when the cycle track uses the old apron.
+// Apply once, before indexing and race exclusions. Never edit source rows.
+export function cycleClearMount(row,tracks,paired=false){
+ const x=row[1],z=row[2];
+ let nearest,range=Infinity;
+ for(const t of tracks??[]){
+  const {a,b}=t;
+  if(x<Math.min(a[0],b[0])-3||x>Math.max(a[0],b[0])+3||
+     z<Math.min(a[1],b[1])-3||z>Math.max(a[1],b[1])+3)continue;
+  const d=segmentDistance(x,z,a,b);
+  if(d<range){range=d;nearest=t;}
+ }
+ // Twin guide posts straddle the centre of their panel by 0.86 m.
+ if(!nearest||range>nearest.width/2+(paired?1.15:.20))return {row,x,z};
+ const {a,b,side,width}=nearest;
+ const dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);
+ if(!len)return {row,x,z};
+ const nx=-dz*side/len,nz=dx*side/len;
+ const move=width/2+(paired?1.51:.46)-(x-a[0])*nx-(z-a[1])*nz;
+ return {row,x:x+move*nx,z:z+move*nz};
+}
+
 function inside(x,z,p){let yes=false;for(let i=0,j=p.length-1;i<p.length;j=i++){const a=p[i],b=p[j];if((a[1]>z)!==(b[1]>z)&&x<(b[0]-a[0])*(z-a[1])/(b[1]-a[1])+a[0])yes=!yes;}return yes;}
 const normalize=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 const freeze=a=>Object.freeze(a.map(v=>Object.freeze(v)));

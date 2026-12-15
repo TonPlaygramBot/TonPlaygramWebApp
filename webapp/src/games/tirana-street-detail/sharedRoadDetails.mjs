@@ -10,6 +10,7 @@ import {RIVER_PATHS} from '../tiranastreets/shared/landscape.mjs';
 import {buildRoadDetails,createPostCollider} from './roadDetailCore.mjs';
 import {MAPPED_CYCLING} from '../tirana-city-source/registry.mjs';
 import {cyclingDecals} from '../tirana-city-source/sourceCore.mjs';
+import {myslymTrack} from './myslymCycleway.mjs';
 import {districtCycling} from './districtCycleways.mjs';
 import {detailedPath,reconcileCycling} from './centralCycleways.mjs';
 import {dashAtCrossing,trimPaint} from './nodeZebras.mjs';
@@ -35,6 +36,8 @@ export const STREET_DETAILS={...existing,
   posts:Object.freeze([]),
   decals:Object.freeze([...existing.decals,...cyclePaint]),
   cycles,
+  // Keep projected side tracks separate from independently mapped paths.
+  sideTracks:Object.freeze(myslymTrack(WORLD.roads,cycles)),
   accuracy:'OSM cycling centrelines and side tags; missing widths and marking style are authored. Metal roadside railings retained; concrete bollards removed.'};
 export const collideDetailPosts=createPostCollider(STREET_DETAILS.posts);
 export const detailPostObstacles=(origin={x:0,z:0})=>STREET_DETAILS.posts.map(p=>({x:p.x-origin.x,z:p.z-origin.z,w:p.radius*2,d:p.radius*2,h:p.height+.23,minY:.23}));

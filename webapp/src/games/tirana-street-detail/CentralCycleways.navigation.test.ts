@@ -78,3 +78,21 @@ it('a long diagonal stays unloaded outside the real corridor, then reuses the ca
  expect(first.visible).toBe(true);
  layer.dispose();
 });
+
+it('streams right-side projections beside their source road without registering a second cycle centreline',()=>{
+ vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue(null);
+ const section={way:'way/173691260',nodes:['11072167885','4653148031'],district:true,kind:'path',oneway:1,side:1 as const,
+  width:1.38,surface:'asphalt',a:[-705.15,331.1],b:[-646.87,318.77]};
+ const world={roads:[{a:[-706,327.09],b:[-647.72,314.76],w:6.2,name:'Rruga Myslym Shyri'}],buildings:[]};
+ const layer=new CentralCycleways(world,{cycles:[],sideTracks:[section],decals:[],posts:[],accuracy:'estimated'});
+ layer.select({x:-685,z:327},false);
+ for(let i=0;i<150;i++){beginCityFrame();layer.advance(false);}
+ const group=layer.group.getObjectByName(section.way)!;
+ expect(group.userData.twoWay).toBe(false);
+ expect(group.userData.tiles).toBeGreaterThan(15);
+ expect(group.getObjectByName('Asphalt and directional paint')).toBeTruthy();
+ layer.select({x:-102,z:204},true);
+ expect(group.visible).toBe(false);
+ layer.dispose();
+ expect(layer.group.children).toHaveLength(0);
+});

@@ -13,7 +13,7 @@ export function streetFixtureClearance(roads, details, fixtures, trees, stops, b
       paths.push({a:road.a,b:road.b,r:road.w/2});
     }
   }
-  for (const lane of details.cycles) {
+  for (const lane of [...details.cycles,...(details.sideTracks??[])]) {
     if (streetLevel(lane) && lane.width>0) paths.push({a:lane.a,b:lane.b,r:lane.width/2});
   }
   const pathsNear = spatialIndex(paths, ({a,b,r}) => [

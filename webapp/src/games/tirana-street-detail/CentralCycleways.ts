@@ -74,7 +74,7 @@ export class CentralCycleways {
  private kerb?:T.BufferGeometry;
  private concrete?:T.MeshStandardMaterial;
  constructor(private world:object,private details:RoadDetails,private blocked?:Blocked,private roadY=.09){
-  this.paths=cyclePaths(details.cycles);
+  this.paths=cyclePaths(details.sideTracks?.length?[...details.cycles,...details.sideTracks]:details.cycles);
   this.group.name='Tirana: surveyed cycle paths';
  }
  private *prepare(){
