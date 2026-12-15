@@ -3,11 +3,30 @@ import { Link, useLocation } from 'react-router-dom';
 import { CircleAlert, LoaderCircle } from 'lucide-react';
 import gamesCatalog from '../config/gamesCatalog.js';
 
-function GameLoadScreen({ failed = false }) {
+function isGamePath(pathname) {
+  return /^\/games(?:\/|$)/i.test(pathname);
+}
+
+export function MissingPage() {
   const { pathname } = useLocation();
-  const slug = pathname.split('/')[2]?.toLowerCase();
+  const games = isGamePath(pathname);
+  return (
+    <section className="mx-auto max-w-sm px-5 py-12 text-center">
+      <h1 className="text-2xl font-bold">Page not found</h1>
+      <p className="my-4 text-sm">This link may be out of date.</p>
+      <Link replace to={games ? '/games' : '/'} className="inline-flex min-h-12 items-center rounded-xl bg-cyan-300 px-5 font-semibold text-slate-950 [-webkit-text-stroke:0]">
+        {games ? 'Back to games' : 'Back to Home'}
+      </Link>
+    </section>
+  );
+}
+
+function RouteLoadScreen({ failed = false }) {
+  const { pathname } = useLocation();
+  const isGame = isGamePath(pathname);
+  const slug = isGame && pathname.split('/')[2]?.toLowerCase();
   const game = gamesCatalog.find((entry) => entry.slug === slug);
-  const title = game?.name || (!slug ? 'Games Lobby' : slug === 'transactions' ? 'Game transactions' : 'Game');
+  const title = !isGame ? 'TonPlayGram' : game?.name || (!slug ? 'Games Lobby' : slug === 'transactions' ? 'Game transactions' : 'Game');
   const [slow, setSlow] = useState(false);
   const [offline, setOffline] = useState(() => navigator.onLine === false);
 
@@ -23,6 +42,11 @@ function GameLoadScreen({ failed = false }) {
       window.removeEventListener('offline', update);
     };
   }, [failed]);
+
+  // Keep the compact inline placeholder for normal non-game navigation.
+  if (!isGame && !slow && !failed && !offline) {
+    return <div role="status" className="p-4 text-center">Loading TonPlayGram…</div>;
+  }
 
   const message = offline
     ? 'You’re offline. Reconnect if this page needs a download.'
@@ -52,17 +76,17 @@ function GameLoadScreen({ failed = false }) {
               Reload page
             </button>
           )}
-          <Link className="inline-flex min-h-12 items-center rounded-xl border border-slate-500 px-5"
+          {pathname !== '/' && <Link className="inline-flex min-h-12 items-center rounded-xl border border-slate-500 px-5"
             replace to={slug ? '/games' : '/'}>
             {slug ? 'Back to games' : 'Back to Home'}
-          </Link>
+          </Link>}
         </div>
       </section>
     </div>
   );
 }
 
-class GameErrorBoundary extends Component {
+class RouteErrorBoundary extends Component {
   state = { failed: false, entry: this.props.entry };
 
   static getDerivedStateFromError() {
@@ -76,22 +100,15 @@ class GameErrorBoundary extends Component {
   }
 
   render() {
-    return this.state.failed ? <GameLoadScreen failed /> : this.props.children;
+    return this.state.failed ? <RouteLoadScreen failed /> : this.props.children;
   }
 }
 
 export default function GameRouteBoundary({ children }) {
-  const { pathname, key } = useLocation();
-  if (!/^\/games(?:\/|$)/i.test(pathname)) {
-    return (
-      <Suspense fallback={<div className="p-4 text-center">Loading TonPlaygram…</div>}>
-        {children}
-      </Suspense>
-    );
-  }
+  const { key } = useLocation();
   return (
-    <GameErrorBoundary entry={key}>
-      <Suspense fallback={<GameLoadScreen key={key} />}>{children}</Suspense>
-    </GameErrorBoundary>
+    <RouteErrorBoundary entry={key}>
+      <Suspense fallback={<RouteLoadScreen key={key} />}>{children}</Suspense>
+    </RouteErrorBoundary>
   );
 }

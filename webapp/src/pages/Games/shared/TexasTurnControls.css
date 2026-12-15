@@ -90,13 +90,17 @@
 .texas-actions .texas-call { background: #204a86; flex: 1.2; }
 .texas-actions .texas-raise { background: #087260; flex: 1.2; }
 .texas-actions .texas-all { background: #8b3043; flex: .8; }
+/* Keep the 3D hand above the menu and full turn bar even between turns. */
+.texas-viewport { scroll-padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 230px); }
 .texas-menu { bottom: calc(env(safe-area-inset-bottom, 0px) + 178px); }
 .texas-menu-panel { max-height: max(100px, calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 242px)); }
-@media (orientation: landscape) and (min-width: 600px) {
+@media (orientation: landscape) and (min-width: 520px) {
+  .texas-viewport { scroll-padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 118px); }
   .texas-hud {
     max-width: 960px;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+    /* Preserve the stack amount beside the timer on compact phones. */
+    grid-template-columns: minmax(min(286px, 55%), 1fr) minmax(0, 1.1fr);
     align-items: end;
   }
   .texas-menu { bottom: calc(env(safe-area-inset-bottom, 0px) + 68px); }

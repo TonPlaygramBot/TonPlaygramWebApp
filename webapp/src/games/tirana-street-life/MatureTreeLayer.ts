@@ -17,7 +17,7 @@ type Tree={y?:number;baseOffset?:number;id:string;x:number;z:number;shape:string
 const hash=(n:number)=>{const x=Math.sin(n*127.1+311.7)*43758.5453;return x-Math.floor(x);};
 type Batch={shape:string;lod:number;wood:T.InstancedMesh;leaves:T.InstancedMesh};
 const shapes=['upright','umbrella','column','garden'];
-const maxTrees=6000,treeRadius=2200;
+const maxTrees=6000,treeRadius=2200,treeMargin=80;
 
 // The 2.2 km canopy query covered ~4,900 of the street furniture index's
 // 64 m cells. Keep one private row per static trunk instead. A camera pan or
@@ -27,18 +27,51 @@ function treeIndex(trees:Tree[]){
   id,x,z,baseOffset,height,crown,shape,zone,seed,y:groundHeight(x,z)+(baseOffset??.12),
   extent:Math.hypot(crown,height)/2,order,distance:0
  }));
- const hits:typeof rows=[];
+ const candidates:typeof rows=[],hits:typeof rows=[];
+ const byDistance=(a:typeof rows[number],b:typeof rows[number])=>a.distance-b.distance||a.order-b.order;
+ // A walking step changes only a few ranks per tree. Bound insertion work
+ // even if the viewer crosses a dense row of trees in that step.
+ function orderAfterStep(){
+  let moves=0;
+  for(let i=1;i<hits.length;i++){
+   const row=hits[i];
+   let j=i;
+   while(j>0&&byDistance(row,hits[j-1])<0){hits[j]=hits[j-1];j--;}
+   if(j===i)continue;
+   hits[j]=row;
+   moves+=i-j;
+   if(moves>hits.length*6){hits.sort(byDistance);return;}
+  }
+ }
+ let centerX=Infinity,centerZ=Infinity;
  let lastX=Infinity,lastZ=Infinity;
  return (viewer:{x:number;z:number})=>{
   if(viewer.x===lastX&&viewer.z===lastZ)return hits;
+  const shortStep=Math.hypot(viewer.x-lastX,viewer.z-lastZ)<=2;
   lastX=viewer.x;lastZ=viewer.z;hits.length=0;
-  for(const row of rows){
-   const dx=row.x-lastX,dz=row.z-lastZ;
-   if(Math.abs(dx)>=treeRadius||Math.abs(dz)>=treeRadius)continue;
-   row.distance=Math.hypot(dx,dz);
-   if(row.distance<treeRadius)hits.push(row);
+  // Include the full margin before applying the cap. Until the viewer has
+  // moved that far no omitted trunk can enter the visible circle.
+  const refresh=Math.hypot(lastX-centerX,lastZ-centerZ)>=treeMargin;
+  if(refresh){
+   centerX=lastX;centerZ=lastZ;candidates.length=0;
+   const range=treeRadius+treeMargin;
+   for(const row of rows){
+    const dx=row.x-lastX,dz=row.z-lastZ;
+    if(dx*dx+dz*dz<=range*range)candidates.push(row);
+   }
   }
-  hits.sort((a,b)=>a.distance-b.distance||a.order-b.order);
+  let outside=0;
+  for(const row of candidates){
+   row.distance=Math.hypot(row.x-lastX,row.z-lastZ);
+   if(row.distance<treeRadius)hits.push(row);
+   else candidates[outside++]=row;
+  }
+  if(shortStep&&!refresh)orderAfterStep();
+  else hits.sort(byDistance);
+  // Newly visible trees enter at the far end. Keep the margin there and
+  // retain the entire distance order even when the draw cap trims hits.
+  if(outside)candidates.copyWithin(hits.length,0,outside);
+  for(let i=0;i<hits.length;i++)candidates[i]=hits[i];
   if(hits.length>maxTrees)hits.length=maxTrees;
   return hits;
  };

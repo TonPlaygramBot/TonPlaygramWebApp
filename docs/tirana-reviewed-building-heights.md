@@ -48,3 +48,25 @@ npm run test:navigation --prefix webapp -- reviewedBuildingHeights --minWorkers=
 ```
 
 Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL 1.0.
+
+## 21 Dhjetori and the Kavajës frontage
+
+These four archived footprints had a 3.2 m placeholder and no vertical tags.
+The level counts below include the ground floor. For the long frontage on
+the Kavajës side the value is a **visible minimum**. Its west end appears
+higher, but the available views do not establish where that change occurs.
+Heights use the existing 3.2 m per storey convention for gameplay and rendering.
+Facade colours, balcony spacing, window bands and trim are visual estimates.
+The original tags, streets and outlines remain unchanged. A new footprint,
+height, storey count or building type invalidates the corresponding estimate.
+
+Observations from street photography by **IrdiIs** on [Panoramax](https://panoramax.xyz/)
+under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+No panorama pixels are distributed with the game.
+
+| OSM building | Visible storeys | Observation | Photographs |
+| --- | --- | --- | --- |
+| [Kavajës shop row at the bus stop](https://www.openstreetmap.org/way/1170406861) | ≥4 | Four distinct tiers at the Tris Optics end. Street-level shops, the academy signage on the first upper storey, a pink balcony with pale glazing, then a higher enclosed balcony beneath the eaves. Trees obscure part of the roofline and the western corner has a higher section. Do not infer a uniform exact height. | [2026-02-13](https://panoramax.xyz/#pic=3c7c7eb6-9e61-4179-a16f-b9b69c5d67a5) · [2026-02-13](https://panoramax.xyz/#pic=bc195fdc-3682-42e3-9ceb-ae197b4101e6) · [2026-02-24](https://panoramax.xyz/#pic=13a7617a-cd72-44a4-9667-5b8803d67b75) · [2026-02-24](https://panoramax.xyz/#pic=81160deb-9d17-4301-a98a-cae5da591ece) · [2026-02-24](https://panoramax.xyz/#pic=9fbf76fb-28f7-4b44-8f1e-d7ed60451b22) |
+| [EHW and red neighbouring sign on Muhamet Gjollesha](https://www.openstreetmap.org/way/1170406860) | 4 | Ground-floor shops and three tiers of windows and green balconies on pink plaster. A straight parapet runs above the highest balcony row. Street hedging masks the bottom of the shops. | [2026-02-24](https://panoramax.xyz/#pic=5caa57e2-0c92-4990-8a5e-d657bce55230) · [2026-02-24](https://panoramax.xyz/#pic=9ff0f543-24c6-47d7-acfe-a75984773d74) |
+| [One and Vodafone on the opposite corner](https://www.openstreetmap.org/way/1170406859) | 6 | Ground-floor shops with five distinct upper rows of windows and balconies. The top glazing meets the parapet. The two perspectives establish the same pink corner building. | [2026-02-24](https://panoramax.xyz/#pic=d5ac402b-fe59-4f7b-b3ab-fed083302fda) · [2026-02-13](https://panoramax.xyz/#pic=046e5c22-9620-4e3d-8f80-97ea1cf0d6cb) · [2026-02-13](https://panoramax.xyz/#pic=68af350b-9d6f-43ae-aed3-7f5999857460) |
+| [Diamond Dental](https://www.openstreetmap.org/way/1170406862) | 5 | Ground level, three blue advertising bands separated by dark horizontal frames, then one upper glazed tier beneath a flat roofline. The beige tower behind is separate. | [2026-02-15](https://panoramax.xyz/#pic=a26ea632-ce22-40b9-8378-fd9a1f27989f) · [2026-02-15](https://panoramax.xyz/#pic=af47aa05-0e11-4169-b545-60149104a600) |

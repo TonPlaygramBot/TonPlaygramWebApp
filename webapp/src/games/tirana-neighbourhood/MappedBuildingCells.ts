@@ -13,6 +13,7 @@ import {CellWorkQueue} from './cellWorkQueue.mjs';
 import {sourceSurfaceClass,installFacadePhotomaterials} from './facadePhotomaterials';
 import {appendBuildingShell,shellGeometry,type ShellBatch} from './buildingShell';
 import {allRoof,resolveExterior,sourceBuildingColour,windowRows,taggedRoofColour} from './buildingAppearance';
+import {kavajaFrontage} from './kavajaFrontage.mjs';
 import {gorenjeBalconyParts} from './gorenjeBalconyParts.mjs';
 import {regionalWindowBayDimensions,regionalWindowHeight} from './wallWindows.mjs';
 import {cityFacadeCharacter} from './districtFacadeCharacter.mjs';
@@ -103,6 +104,8 @@ export class MappedBuildingCells {
  private dedicatedRoots:T.Group[]=[];
  private frame=0;
  private districts:District[]=[];private districtJobs=new CellWorkQueue();
+ private nearbyShells:District[]=[];
+ private detailTurn=0;
  private districtCache=new Set<District>();private selectedDistricts=new Set<District>();
  private lookup=new Map<string,Bucket>();private cached=new Set<Bucket>();private selected=new Set<Bucket>();
  private jobs=new CellWorkQueue();private viewer={x:Infinity,z:Infinity};private battery?:boolean;private dead=false;
@@ -170,10 +173,13 @@ export class MappedBuildingCells {
    d.ready=true;this.trimDistrictCache();
   }finally{if(!d.ready){if(d.root===root)this.releaseDistrict(d);else this.release(root);}}
  }
- private selectDistricts(viewer:{x:number;z:number}){
+ private selectDistricts(viewer:{x:number;z:number},detailRadius:number){
   const selected=this.districts.filter(d=>distanceToBounds(viewer,d.bounds)<=SHELL_RADIUS)
    .sort((a,b)=>distanceToBounds(viewer,a.bounds)-distanceToBounds(viewer,b.bounds));
   this.selectedDistricts=new Set(selected);
+  // A 240 m detail cell can extend 170 m from its centre. Wait until all
+  // shells under the local cells exist so trim never appears in mid-air.
+  this.nearbyShells=selected.filter(d=>distanceToBounds(viewer,d.bounds)<=detailRadius+170);
   for(const d of selected)d.used=this.frame;
   this.districtJobs.sync(selected.filter(d=>!d.ready).map(d=>({key:d.key,create:()=>this.buildDistrict(d)})));
   for(const d of this.districtCache){
@@ -247,7 +253,8 @@ export class MappedBuildingCells {
    const finish=this.photoFacades ? facadeFinish(original,character,storeys[0]) || lowRiseFinish(original,storeys) : 0;
    const street=coping && storeys.length>1 && (finish&16) && streetLevelFit(original);
    for(const edge of edges){
-    for(const part of gorenjeBalconyParts(original,edge,storeys)){
+    const details=original.reviewedWall!=null?kavajaFrontage(original,edge,storeys):gorenjeBalconyParts(original,edge,storeys);
+    for(const part of details){
      const box=new T.BoxGeometry(part.w,part.h,part.d);
      const trim=box.toNonIndexed();box.dispose();
      trim.rotateY(edge.yaw).translate(edge.a[0]+edge.ux*part.u+edge.nx*part.z,base+part.y,edge.a[1]+edge.uz*part.u+edge.nz*part.z);
@@ -289,7 +296,7 @@ export class MappedBuildingCells {
   }
   if(balconyTrim.length){
    const geo=combine(balconyTrim);
-   const mesh=new T.Mesh(geo,this.balconyMaterial);mesh.receiveShadow=true;mesh.name='Petro Nini street balconies';group.add(mesh);
+   const mesh=new T.Mesh(geo,this.balconyMaterial);mesh.receiveShadow=true;mesh.name='Tirana street balconies and window bands';group.add(mesh);
   }
   return group;
  }
@@ -315,7 +322,8 @@ export class MappedBuildingCells {
   if(this.dead)return;
   if(this.battery!==battery||Math.hypot(viewer.x-this.viewer.x,viewer.z-this.viewer.z)>45){
    this.viewer={x:viewer.x,z:viewer.z};this.battery=battery;this.frame++;
-   this.selectDistricts(viewer);
+   const detailRadius=battery?150:330;
+   this.selectDistricts(viewer,detailRadius);
    const tasks:{key:string;create:()=>Generator<void,void>}[]=[];
    const radius=battery?CITY_RADIUS.battery:CITY_RADIUS.high,selected:Bucket[]=[],distance=(b:Bucket)=>(b.x-viewer.x)**2+(b.z-viewer.z)**2;
    for(let x=Math.floor((viewer.x-radius)/240);x<=Math.floor((viewer.x+radius)/240);x++)for(let z=Math.floor((viewer.z-radius)/240);z<=Math.floor((viewer.z+radius)/240);z++){
@@ -323,7 +331,7 @@ export class MappedBuildingCells {
    }
    selected.sort((a,b)=>distance(a)-distance(b));this.selected=new Set(selected);
    for(const b of selected){b.used=this.frame;if(!b.root&&distance(b)<(battery?240:420)**2)this.coarse(b).next();}
-   for(const b of selected)if(b.root&&!b.detail&&distance(b)<(battery?150:330)**2)tasks.push({key:b.x+":"+b.z+":detail",create:()=>this.details(b)});
+   for(const b of selected)if(b.root&&!b.detail&&distance(b)<detailRadius**2)tasks.push({key:b.x+":"+b.z+":detail",create:()=>this.details(b)});
    this.jobs.sync(tasks);
    for(const b of this.cached){b.root!.visible=this.selected.has(b);if(b.detail)b.detail.traverse(o=>{if(o instanceof T.Mesh)o.castShadow=!battery&&distance(b)<240**2;});if(b.detail)b.detail.visible=distance(b)<(battery?240:420)**2;}
    const stale=[...this.cached].filter(b=>!this.selected.has(b)).sort((a,b)=>a.used-b.used);
@@ -331,8 +339,11 @@ export class MappedBuildingCells {
    // Close detail has a separate cache; distant shells retain no window meshes.
    for(const b of this.cached)if(b.detail&&distance(b)>600**2){this.release(b.detail);b.detail=undefined;}
   }
-  // Coarse coverage cannot wait behind window/roof ornament jobs.
-  runCityWork(this.districtJobs.length?this.districtJobs:this.jobs, battery);
+  // Spend at most one in five streaming slices on nearby detail while
+  // distant districts load. Both queues still share one frame allowance.
+  const detail=!this.districtJobs.length||
+   (this.jobs.length>0&&this.nearbyShells.every(d=>d.ready)&&this.detailTurn++%5===0);
+  runCityWork(detail?this.jobs:this.districtJobs,battery);
   if(this.cached.size>(battery?CITY_CACHE.battery:CITY_CACHE.high)){
    const stale=[...this.cached].filter(b=>!this.selected.has(b)).sort((a,b)=>a.used-b.used);
    while(this.cached.size>(battery?CITY_CACHE.battery:CITY_CACHE.high)&&stale.length){const b=stale.shift()!;this.release(b.root!);b.root=undefined;b.detail=undefined;this.cached.delete(b);}
@@ -347,7 +358,7 @@ export class MappedBuildingCells {
   if(this.dead)return;
   this.dead=true;
   this.facadeAtlas?.dispose();this.balconyMaterial.dispose();
-  this.districtJobs.dispose();this.jobs.dispose();this.finish.dispose();
+  this.nearbyShells=[];this.districtJobs.dispose();this.jobs.dispose();this.finish.dispose();
   for(const d of this.districtCache)this.releaseDistrict(d);
   this.districts=[];this.selectedDistricts.clear();
   for(const b of this.buckets)if(b.root)this.release(b.root);

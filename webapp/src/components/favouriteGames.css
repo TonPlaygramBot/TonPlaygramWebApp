@@ -1,0 +1,66 @@
+.tpg-favourites,.tpg-filters button,.games-page .tpg-pin {
+  font-family:system-ui,sans-serif;
+  -webkit-text-stroke:0;
+  text-shadow:none;
+}
+.tpg-favourites {
+  padding:0 12px 8px;
+  color:var(--app-text,#fff);
+  background:var(--app-surface-deep,#11192e);
+  border-radius:18px;
+  border:1px solid color-mix(in srgb,var(--app-accent,#79deff) 32%,transparent);
+}
+.tpg-favourites-heading,.tpg-favourites-heading a,.tpg-filters,.tpg-filters button {
+  display:flex;
+  align-items:center;
+  gap:7px;
+}
+.tpg-favourites-heading svg,.tpg-favourites-heading a {color:var(--app-accent,#79deff)}
+.tpg-favourites-heading a {margin-left:auto;min-height:46px;font-size:13px}
+.tpg-favourites-heading h2 {font-size:15px;font-weight:650}
+.tpg-favourites ul {
+  display:flex;
+  gap:12px;
+  overflow-x:auto;
+  overscroll-behavior-x:contain;
+  scroll-snap-type:x proximity;
+  padding:3px 3px 8px;
+  scrollbar-width:thin;
+}
+.tpg-favourites li {
+  flex:0 0 clamp(82px,calc((100% - 24px) / 3),114px);
+  scroll-snap-align:start;
+  font-size:13px;
+  font-weight:600;
+  line-height:1.25;
+  overflow-wrap:anywhere;
+}
+.tpg-favourites li a,.tpg-favourites small {display:block}
+.tpg-favourites li div {height:68px;background:var(--app-surface,#243852);border-radius:12px;overflow:hidden;margin-bottom:6px}
+.tpg-favourites img {width:100%;height:100%;object-fit:cover}
+.tpg-favourites small {margin-top:3px;color:var(--app-accent,#79deff)}
+.tpg-filters button,.games-page .tpg-pin {
+  background:#0b1529e8;
+  color:#e2e8f0;
+  font-size:14px;
+  min-height:44px;
+  min-width:44px;
+  border:1px solid #3c5068;
+  border-radius:22px;
+  font-weight:600;
+  box-shadow:none;
+}
+.tpg-filters button {padding:0 15px}
+.tpg-filters button[aria-pressed=true] {background:#baf1ff;color:#082438;border-color:#baf1ff}
+.games-page .tpg-pin {
+  display:grid;
+  place-items:center;
+  position:absolute;
+  top:5px;
+  right:5px;
+}
+.games-page .tpg-pin[aria-pressed=true] {color:#ffda79;border-color:#ffda79}
+.tpg-filters button:focus-visible,.games-page .tpg-pin:focus-visible,.tpg-favourites a:focus-visible {
+  outline:2px solid #fff;
+  outline-offset:1px;
+}

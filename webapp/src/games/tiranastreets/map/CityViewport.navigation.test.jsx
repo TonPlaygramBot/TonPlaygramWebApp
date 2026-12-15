@@ -13,7 +13,7 @@ const city=vi.hoisted(()=>({
   bounds:[-5000,-3500,3600,3100],origin:[41.3275,19.8188],
   buildings:[],landmarks:[],parks:[],areas:[],water:[],
   roads:[
-    {a:[-1000,-300],b:[-1000,1100],w:8},
+    {a:[-1000,-300],b:[-1000,1100],w:8,name:'Rruga e Lartë'},
     {a:[-1000,1100],b:[400,1100],w:8,name:'Rruga e Tregut'},
     {a:[400,1100],b:[400,-240],w:8},
   ]
@@ -88,6 +88,45 @@ describe.each([['original',Original],['Career',Career]])('%s map',(_,MapComponen
     svg().releasePointerCapture=id=>held.delete(id);
     svg().hasPointerCapture=id=>held.has(id);
   }
+  function search(label,text,submit=false){
+    const field=node.querySelector('input[aria-label="'+label+'"]');
+    act(()=>{
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,text);
+      field.dispatchEvent(new Event('input',{bubbles:true}));
+    });
+    if(submit)act(()=>field.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true})));
+  }
+  it('filters cross streets with local abbreviations and chooses an exact junction before routing',()=>{
+    const onDestination=vi.fn();
+    mount({player:{...player,x:80,z:900},destination,route,onDestination});
+    search('Search Tirana places','rr e tregut',true);
+    const start=frame();
+    press('Choose a cross street');
+    search('Filter cross streets','no such road');
+    expect(node.textContent).toContain('No matching cross streets.');
+    expect(frame()).toEqual(start);
+    search('Filter cross streets','rr e larte',true);
+    expect(selected().value).toBe('Rruga e Tregut × Rruga e Lartë');
+    expect(button('Choose a cross street').getAttribute('aria-expanded')).toBe('false');
+    expect(svg().querySelector('[aria-label="Selected cross street"]').getAttribute('d')).toBe('M-1000,-300L-1000,1100');
+    const [x,z,w,h]=frame();
+    expect([x+w/2,z+h/2]).toEqual([-1000,1100]);
+    expect(onDestination).not.toHaveBeenCalled();
+    clickText('Route');
+    expect(onDestination.mock.calls[0][0]).toMatchObject({x:-1000,z:1100,id:'street:rruga e tregut@-1000.0,1100.0'});
+    expect(onDestination.mock.calls[0][1]).toBeUndefined();
+  });
+  it('supports read-only cross-street picks and clears the highlight on a new street',()=>{
+    mount({player:{...player,x:80,z:900}});
+    search('Search Tirana places','rr e tregut',true);
+    press('Choose a cross street');
+    act(()=>node.querySelector('[aria-label="Cross street results"] button').click());
+    expect(svg().querySelector('[aria-label="Selected cross street"]')).toBeTruthy();
+    expect([...node.querySelectorAll('button')].some(b=>b.textContent==='Route')).toBe(false);
+    search('Search Tirana places','rr e larte',true);
+    expect(selected().value).toBe('Rruga e Lartë');
+    expect(svg().querySelector('[aria-label="Selected cross street"]')).toBeNull();
+  });
   it('frames every mapped bend, the pin and the player through rotation, preserving local zoom',()=>{
     const onDestination=vi.fn();
     mount({destination,route,onDestination});

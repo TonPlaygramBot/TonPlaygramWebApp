@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {STEP,aiInput,createRacer,stepRace} from './legacySimulation.mjs';
+import {STEP,aiInput,createRacer,nearestPoint,stepRace} from './legacySimulation.mjs';
+import {footprintRadius} from './collisions.mjs';
 import {sampleCircuitDistance,cornerSpeedLimit} from './circuitMetrics.mjs';
 
 const options={localTrackRivals:true,localSteeringPolish:true};
@@ -176,5 +177,42 @@ test('all five local rivals can pass a moving kart on mapped 6.2 m streets',asyn
    assert.equal(me.impactId+player.impactId,0,msg);
    assert.ok(me.recoveryAt<0&&player.recoveryAt<0,msg);
   }
+ }
+});
+
+test('rivals straighten for mapped jumps and defer late passes until they land',async()=>{
+ const {makeTrack}=await import('./simulation.mjs');
+ // A slow kart reaches the deck first. Check both a full run-up and
+ // an approach six metres nearer the lip, with insufficient turn-in.
+ for(const [id,at] of [['tirana-sadik-petrela',78],['tirana-nesheraku',1838]]){
+  let passed=0;
+  const track=makeTrack(id);
+  for(const late of [false,true])for(let slot=1;slot<=5;slot++){
+   const msg=id+' slot '+slot+(late?' short approach':'');
+   const start=sampleCircuitDistance(track,at+(late?6:0));
+   const me=createRacer(track,'ai-'+slot,'AI',slot,true,start);
+   const player=createRacer(track,'you','Driver',0,false,sampleCircuitDistance(track,start.distance+13));
+   me.speed=25;player.speed=12;
+   let launched=false,landed=false,clear=false;
+   for(let tick=1;tick<=150;tick++){
+    player.input={throttle:player.speed<12};
+    advance([me,player],tick,track);
+    const n=nearestPoint(track,me.x,me.z,me.index);
+    const tyre=footprintRadius(me,Math.cos(n.yaw),-Math.sin(n.yaw));
+    assert.ok(n.distance+tyre<n.width/2-.05,msg+' touched the barrier');
+    assert.ok(Math.hypot(me.x-player.x,me.z-player.z)>1.7,msg+' crowded the driver');
+    if(me.airborne&&!launched){
+     launched=true;
+     assert.ok(Math.abs(Math.sin(me.velocityYaw-n.yaw))<.04,msg+' launched sideways');
+     if(late)assert.ok(Math.abs(n.lane)<.3,msg+' pulled out too late');
+    }
+    if(launched&&!me.airborne)landed=true;
+    clear||=(me.x-player.x)*Math.sin(start.yaw)+(me.z-player.z)*Math.cos(start.yaw)>3;
+   }
+   assert.ok(launched&&landed&&me.recoveryAt<0,msg);
+   assert.equal(me.impactId,0,msg);
+   if(!late&&clear)passed++;
+  }
+  assert.ok(passed>=3,id+' should still allow clean overtakes');
  }
 });

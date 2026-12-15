@@ -1,3 +1,5 @@
+import {CrossStreets,CrossStreetLines} from '../../tiranastreets/map/CrossStreets';
+import {streetJunctions} from '../../tiranastreets/map/streetJunctions.mjs';
 import {BusMarkers,BusOptions,BusPreview} from '../../tiranastreets/map/BusOptions';
 import {MapRoute} from '../../tiranastreets/map/MapRoute';
 import {useMapViewport} from '../../tiranastreets/map/useMapViewport';
@@ -128,6 +130,9 @@ function ExplorerMap(props:Props) {
   const found=tab==='favorites'?favorites:retail.group?retail.visible.slice(0,40):places.slice(0,40);
   const streets=useMemo(()=>streetIndex(WORLD),[]);
   const activeStreet=selectedStreet(streets,selected);
+  const junctions=activeStreet?streetJunctions(streets,activeStreet,(geometryIndex??=createIndex()).road):[];
+  // Allow only the tiny projection round-off of a reloaded saved pin.
+  const junction=selected?junctions.find(j=>Math.hypot(j.x-selected.x,j.z-selected.z)<.0001):undefined;
   const region=mapCellWindow(view).join(',');
   const showNames=view.w/width<=4.5;
   const visibleRoads=useMemo(()=>{
@@ -181,6 +186,7 @@ function ExplorerMap(props:Props) {
         <Geometry region={region}/>
         {layer==='relief'&&<TerrainMap/>}
         {layer==='satellite'&&!imageryError&&<SatelliteLayer view={view} width={width} onError={()=>setImageryError(true)}/>}
+        {junction&&!busPreview&&<CrossStreetLines junction={junction} scale={scale}/>}
         <AtlasStreets index={streets} roads={visibleRoads} view={view} width={width} selected={activeStreet}
           landmarks={MAP_LANDMARKS} pins={obstacles} player={player} marker={preview.step?.point??selected} route={props.route}/>
         {MAP_LANDMARKS.map(p=><g key={p.id}><circle cx={p.x} cy={p.z} r={4*scale} fill="#f49268"/><title>{p.name}</title></g>)}
@@ -202,10 +208,9 @@ function ExplorerMap(props:Props) {
       nearby.setPin(stop);setTab('nearby');selectPoint(stop);
     }}/>}
     {tab==='nearby'&&<NearbyResults nearby={nearby} select={select} routeTo={onDestination}/>}
-    {activeStreet&&selected&&<div className="tr-street-pick">
-      <div><strong>{activeStreet.name}</strong><small>Tap the blue line to move your pin.</small></div>
-      {onDestination&&player&&selected.available!==false&&<button disabled={!selected.name.trim()} onClick={()=>onDestination(selected)}>Route</button>}
-    </div>}
+    {activeStreet&&selected&&<CrossStreets key={activeStreet.key} street={activeStreet} selected={selected}
+      current={junction} junctions={junctions} select={select}
+      routeTo={player&&selected.available!==false?onDestination:undefined}/>}
     {selected&&player&&<BusOptions key={selected.id+'@'+selected.x+','+selected.z}
       player={player} target={selected} select={select} showBus={showBus} routeTo={onDestination}/>}
     {layer==='relief'&&<TerrainCredit/>}

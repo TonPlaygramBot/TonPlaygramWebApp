@@ -58,7 +58,7 @@ test('cache preserves strict radius, stable ties and closest 6000 as the same vi
  const layer=await makeCanopy(trees);
  try{
   const viewer={x:0,z:0};
-  for(const x of [0,1600,-2200,0]){
+  for(const x of [0,.01,0,79.99,80,1600,1580,-2200,0]){
    viewer.x=x;
    const expected=trees.filter(t=>Math.abs(t.x-x)<2200).sort((a,b)=>Math.abs(a.x-x)-Math.abs(b.x-x)).slice(0,6000);
    const active=layer.near(viewer);
@@ -68,6 +68,42 @@ test('cache preserves strict radius, stable ties and closest 6000 as the same vi
    assert.equal(layer.batches.reduce((sum,b)=>sum+b.wood.count,0),expected.length);
   }
   assert.deepEqual(Array.from(layer.batches,b=>b.wood.instanceMatrix.count),[64,384,6000]);
+ }finally{layer.dispose();}
+});
+
+test('moving through the canopy margin keeps strict 2D distances, ties and entering trees',async()=>{
+ const trees=[
+  trunk('east',2200),trunk('west',-2200),trunk('next',2280),trunk('a',1),trunk('b',-1),
+  {...trunk('corner',1320),z:1760},
+  ...Array.from({length:300},(_,i)=>({...trunk('cluster'+i,10+i*.002),z:8}))
+ ];
+ const layer=await makeCanopy(trees);
+ try{
+  for(const [x,z] of [[0,0],[.01,0],[-.01,0],[0,0],[10,8],[11,8],[48,64],[80,0],[80.01,0],[-4410,0],[-4399,0],[0,0]]){
+   const expected=trees.map(t=>[t.id,Math.hypot(t.x-x,t.z-z)])
+    .filter(([,d])=>d<2200).sort((a,b)=>a[1]-b[1]);
+   assert.deepEqual(Array.from(layer.near({x,z}),t=>[t.id,t.distance]),expected);
+  }
+ }finally{layer.dispose();}
+});
+
+test('walking reuses the previous tree order with fewer distance reads than sorting the catalogue',async()=>{
+ const trees=Array.from({length:1500},(_,i)=>({...trunk('t'+i,(i*577)%2003-1000),z:(i*811)%2503-1251}));
+ const layer=await makeCanopy(trees);
+ try{
+  let reads=0,referenceReads=0;
+  // Count actual distance accesses without adding runtime counters or relying on timing.
+  for(const row of layer.near({x:0,z:0})){
+   let value=row.distance;
+   Object.defineProperty(row,'distance',{get(){reads++;return value;},set(d){value=d;}});
+  }
+  for(let step=1;step<=12;step++){
+   const x=step*.3,z=step*.1;
+   const ordered=trees.map(t=>({id:t.id,distance:Math.hypot(t.x-x,t.z-z)}))
+    .sort((a,b)=>{referenceReads+=2;return a.distance-b.distance;});
+   assert.deepEqual(Array.from(layer.near({x,z}),t=>t.id),ordered.map(t=>t.id));
+  }
+  assert.ok(reads<referenceReads*.5,`walking read ${reads} distances vs ${referenceReads} for a fresh sort`);
  }finally{layer.dispose();}
 });
 

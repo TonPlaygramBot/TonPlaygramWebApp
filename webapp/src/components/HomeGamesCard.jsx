@@ -1,96 +1,40 @@
 import { Link } from 'react-router-dom';
+import { ChevronRight, Star } from 'lucide-react';
 import { getGameThumbnail } from '../config/gameAssets.js';
+import useFavouriteGames from '../hooks/useFavouriteGames.js';
+import './favouriteGames.css';
 
-export default function HomeGamesCard() {
+export default function HomeGamesCard({ downloadStatus }) {
+  const { favourites } = useFavouriteGames();
+  if (!favourites.length) return null;
+  const needsDownload = import.meta.env.VITE_REQUIRE_GAME_PACKS === 'true' &&
+    !['installed', 'update-available'].includes(downloadStatus);
+
   return (
-    <div className="relative bg-surface border border-border rounded-xl p-4 space-y-2 overflow-hidden wide-card">
-      <img
-        src={getGameThumbnail('snake') || '/assets/icons/Snake%20and%20ladder%20game%20logo.png'}
-        className="background-behind-board object-cover"
-        alt=""
-        onError={(e) => {
-          e.currentTarget.style.display = 'none';
-        }}
-      />
-      <h3 className="text-lg font-bold text-center">Games</h3>
-      <div className="flex overflow-x-auto space-x-4 items-center pb-2">
-        <Link
-          to="/games/texasholdem/lobby"
-          className="flex flex-col items-center space-y-1 border border-border rounded-lg p-2 flex-shrink-0 tetris-grid-bg"
-        >
-          <img
-            src={
-              getGameThumbnail('texasholdem') ||
-              '/assets/icons/Texas%20holdem%20poker%20game%20logo.png'
-            }
-            alt=""
-            className="h-20 w-20"
-            onError={(event) => {
-              event.currentTarget.src = '/assets/icons/Texas%20holdem%20poker%20game%20logo.png';
-            }}
-          />
-          <h3 className="text-sm font-semibold text-center text-yellow-400">
-            Texas Hold'em
-          </h3>
-        </Link>
-        <Link
-          to="/games/domino-royal/lobby"
-          className="flex flex-col items-center space-y-1 border border-border rounded-lg p-2 flex-shrink-0 tetris-grid-bg"
-        >
-          <img
-            src={
-              getGameThumbnail('domino-royal') ||
-              '/assets/icons/Domino%20battle%20Royal%20logo.png'
-            }
-            alt=""
-            className="h-20 w-20"
-            onError={(event) => {
-              event.currentTarget.src = '/assets/icons/Domino%20battle%20Royal%20logo.png';
-            }}
-          />
-          <h3 className="text-sm font-semibold text-center text-yellow-400">
-            Domino Royal 3D
-          </h3>
-        </Link>
-        <Link
-          to="/games/poolroyale/lobby"
-          className="flex flex-col items-center space-y-1 border border-border rounded-lg p-2 flex-shrink-0 tetris-grid-bg"
-        >
-          <img
-            src={getGameThumbnail('poolroyale') || '/assets/icons/Pool%20Royal%20game%20logo.png'}
-            alt=""
-            className="h-20 w-20"
-            onError={(event) => {
-              event.currentTarget.src = '/assets/icons/Pool%20Royal%20game%20logo.png';
-            }}
-          />
-          <h3 className="text-sm font-semibold text-center text-yellow-400">
-            Pool Royale
-          </h3>
-        </Link>
-        <Link
-          to="/games/snake/lobby"
-          className="flex flex-col items-center space-y-1 border border-border rounded-lg p-2 flex-shrink-0 tetris-grid-bg"
-        >
-          <img
-            src={getGameThumbnail('snake') || '/assets/icons/Snake%20and%20ladder%20game%20logo.png'}
-            alt=""
-            className="h-20 w-20"
-            onError={(event) => {
-              event.currentTarget.src = '/assets/icons/Snake%20and%20ladder%20game%20logo.png';
-            }}
-          />
-          <h3 className="text-sm font-semibold text-center text-yellow-400">
-            Snake &amp; Ladder
-          </h3>
-        </Link>
+    <section className="tpg-favourites" aria-label="Favourite games">
+      <div className="tpg-favourites-heading">
+        <Star aria-hidden="true" size={17} fill="currentColor" />
+        <h2>Favourite games</h2>
+        <Link to="/games">All games <ChevronRight aria-hidden="true" size={16} /></Link>
       </div>
-      <Link
-        to="/games"
-        className="mx-auto block w-48 px-3 py-1 bg-primary hover:bg-primary-hover rounded text-white-shadow text-center"
-      >
-        Open Games
-      </Link>
-    </div>
+      <ul>
+        {favourites.map(game => {
+          const required = needsDownload && game.offlinePack !== false;
+          return (
+            <li key={game.slug}>
+              <Link to={required ? '/?returnTo=' + encodeURIComponent(game.route) + '#app-download' : game.route}
+                reloadDocument={!required && Boolean(game.standalone)}>
+                <div>
+                  <img loading="lazy" src={getGameThumbnail(game.slug) || game.image} alt=""
+                    onError={event => { event.currentTarget.hidden = true; }} />
+                </div>
+                {game.name}
+                {required && <small>Download app</small>}
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }

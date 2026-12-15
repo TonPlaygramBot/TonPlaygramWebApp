@@ -198,5 +198,25 @@
     "id": "makarovAttack",
     "source": "/assets/tirana-streets/weapons/makarovAttack.glb",
     "thumbnail": "makarovAttack.webp"
+  },
+  {
+    "id": "c4Charge",
+    "source": "/assets/tirana-streets/living/grenade.glb",
+    "thumbnail": "c4Charge.webp"
+  },
+  {
+    "id": "shahedDrone",
+    "source": "/assets/ludo/presentation/drone.glb",
+    "thumbnail": "shahedDrone.webp"
+  },
+  {
+    "id": "scope4x",
+    "source": "scripts/tirana-inventory/scope4x.svg",
+    "thumbnail": "scope4x.webp"
+  },
+  {
+    "id": "armorCarrier",
+    "source": "scripts/tirana-inventory/armorCarrier.svg",
+    "thumbnail": "armorCarrier.webp"
   }
 ]

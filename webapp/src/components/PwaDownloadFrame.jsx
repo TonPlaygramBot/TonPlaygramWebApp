@@ -17,11 +17,16 @@ const STATUS_LABELS = {
 };
 
 export default function PwaDownloadFrame() {
+  const app = useAppDownload();
+  return <AppDownloadPanel app={app} />;
+}
+
+export function AppDownloadPanel({ app }) {
   const location = useLocation();
   const sectionRef = useRef(null);
   const [installMessage, setInstallMessage] = useState('');
   const [requestError, setRequestError] = useState('');
-  const { pack, status, progress, storage, loading, error: cacheError, supported, download, cancel, refresh, remove } = useAppDownload();
+  const { pack, status, progress, storage, loading, error: cacheError, supported, download, cancel, refresh, remove } = app;
   const error = requestError || cacheError;
   const {
     installed,

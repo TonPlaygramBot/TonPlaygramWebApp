@@ -29,7 +29,7 @@ import { arenaChairStyle, buildArenaChair } from '../../games/shared/arenaFurnit
 import {
   TABLE_HEIGHT, TABLE_RADIUS, CARD_W, CARD_H, CARD_D, COMMUNITY_CARD_SCALE, CHIP_PITCH,
   seatAngle, seatSurface, holePosition, foldPosition, potPilePosition,
-  computePotAnchor, computeCommunitySlotPosition, flatOrientation,
+  computePotAnchor, computeCommunitySlotPosition, flatOrientation, frameTexasSeat, frameTexasOverhead,
   cancelCardMotion, placeCard, peekHand
 } from './shared/texasSurface.js';
 import { FLAG_EMOJIS } from '../../utils/flagEmojis.js';
@@ -3492,6 +3492,7 @@ function TexasHoldemArena({ search, onSceneError }) {
       transitionFrame = requestAnimationFrame(step);
     };
 
+    const controlsInset = () => parseFloat(getComputedStyle(mount).scrollPaddingBottom) || 0;
     const applySeatedCamera = (width, height, options = {}) => {
       if (!humanSeat) return;
       stopTransition();
@@ -3542,6 +3543,7 @@ function TexasHoldemArena({ search, onSceneError }) {
       const lookMatrix = new THREE.Matrix4();
       lookMatrix.lookAt(position, focus, WORLD_UP);
       const targetQuaternion = new THREE.Quaternion().setFromRotationMatrix(lookMatrix);
+      frameTexasSeat(camera, position, targetQuaternion, humanSeat, width, height, controlsInset());
       const targetUp = WORLD_UP.clone().applyQuaternion(targetQuaternion).normalize();
       const targetForward = focus.clone().sub(position).normalize();
       const targetRight = new THREE.Vector3().crossVectors(targetForward, targetUp).normalize();
@@ -3582,10 +3584,9 @@ function TexasHoldemArena({ search, onSceneError }) {
       const animate = Boolean(options.animate);
       const zoom = THREE.MathUtils.clamp(options.zoom ?? OVERHEAD_ZOOM_DEFAULT, OVERHEAD_ZOOM_MIN, OVERHEAD_ZOOM_MAX);
       camera.fov = CAMERA_SETTINGS.fov;
-      camera.updateProjectionMatrix();
-      const span = 2 * (TABLE_RADIUS + 0.15);
-      const height = TABLE_HEIGHT + span * zoom /
-        (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * Math.min(1, camera.aspect));
+      const { clientWidth, clientHeight } = mount;
+      if (!clientWidth || !clientHeight) return;
+      const height = frameTexasOverhead(camera, clientWidth, clientHeight, controlsInset(), zoom);
       const lateralPull = humanSeat?.forward.clone().setY(0).normalize().multiplyScalar(TABLE_RADIUS * 0.12) ??
         new THREE.Vector3();
       const targetPosition = new THREE.Vector3(lateralPull.x, height, lateralPull.z + 0.001);
@@ -4155,6 +4156,7 @@ function TexasHoldemArena({ search, onSceneError }) {
 
     const handleResize = () => {
       if (!mount || !threeRef.current) return;
+      cancelTableInput();
       const { camera: cam } = threeRef.current;
       applyRendererQuality();
       const { clientWidth, clientHeight } = mount;
@@ -5080,7 +5082,7 @@ function TexasHoldemArena({ search, onSceneError }) {
 
   return (
     <div className="relative w-full h-full">
-      <div ref={mountRef} className="absolute inset-0" />
+      <div ref={mountRef} className="texas-viewport absolute inset-0" />
       {showTopUp ? (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-4 pb-[calc(env(safe-area-inset-bottom,0px)+1rem)]" role="dialog" aria-modal="true" aria-label="Top up table chips">
           <div className="w-full max-w-sm rounded-3xl border border-emerald-300/30 bg-slate-950 p-5 text-white shadow-2xl">

@@ -15,7 +15,7 @@ try {
   const out = join(root,'webapp/public/assets/tirana-streets/weapon-thumbnails'); await mkdir(out,{recursive:true});
   const chosen=new Set(process.argv.slice(2));
   const provenance=chosen.size?JSON.parse(await readFile(join(out,'sources.json'),'utf8')):[];
-  for (const w of WEAPONS.filter(w=>w.id!=='fpsGunAttack'&&(!chosen.size||chosen.has(w.id)))) {
+  async function renderModel(w) {
     const url = weaponModelUrl(w.model), bytes = await readFile(join(root,'webapp/public',url));
     let doc, bin;
     if (bytes.toString('utf8',0,4)==='glTF') {
@@ -56,9 +56,20 @@ try {
       return `<polygon points="${f.vertices.map(p=>{const v=project(p);return `${((v[0]-cx)*scale+128).toFixed(1)},${((v[1]-cy)*scale+72).toFixed(1)}`;}).join(' ')}" fill="rgb(${rgb.join(',')})"/>`;
     }).join('');
     await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="256" height="144">${polygons}</svg>`)).webp({quality:85}).toFile(join(out,`${w.id}.webp`));
+    return url;
+  }
+  // The picker uses its own controls for these four actions.
+  const actions=new Set(['fpsGunAttack','punch','egg','tomato']);
+  for (const w of WEAPONS) {
+    if(actions.has(w.id)||(chosen.size&&!chosen.has(w.id)))continue;
+    let url;
+    if(w.category==='equipment'&&!w.model){
+      url=`scripts/tirana-inventory/${w.id}.svg`;
+      await sharp(join(root,url)).resize(256,144).webp({quality:85}).toFile(join(out,`${w.id}.webp`));
+    }else url=await renderModel(w);
     const previous=provenance.findIndex(p=>p.id===w.id);if(previous>=0)provenance.splice(previous,1);
     provenance.push({id:w.id,source:url,thumbnail:`${w.id}.webp`});
   }
   await writeFile(join(out,'sources.json'),JSON.stringify(provenance,null,2)+'\n');
-  console.log(`Rendered ${provenance.length} thumbnails from shipped weapon geometry.`);
+  console.log(`Indexed ${provenance.length} inventory thumbnails.`);
 } finally {await rm(temp,{recursive:true,force:true});}

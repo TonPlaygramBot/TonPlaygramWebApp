@@ -1,5 +1,7 @@
 export const REVIEWED_BUILDING_HEIGHTS:Readonly<Record<string,{
- previous:number;anchor:[number,number];vertices:number;version:number;levels:number;
- method:'levels'|'name';label:string;evidence:string;
-}>>;
+ previous:number;anchor:[number,number];vertices:number;levels:number;
+ label:string;evidence:string;
+} & ({method:'levels'|'name';version:number} | {
+ method:'photo';photo:string;use:string;cm:number[];wall:number;
+})>>;
 export function reviewedBuildingHeight<T extends {id:string|number;h:number}>(building:T):T;

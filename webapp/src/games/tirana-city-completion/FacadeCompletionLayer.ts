@@ -57,9 +57,11 @@ export class FacadeCompletionLayer {
   // World overlays can replace a fallback height without replacing its source
   // polygon. Read those resolved heights, but do not mount new feature IDs.
   this.civic=new CivicExteriorLayer(this.group,activeBuildings??buildings,raceRibbon);
-  const resolved=new Map<string,number>();
-  for(const b of activeBuildings??[])if(b.originalHeight!=null&&b.originalHeight!==b.h)resolved.set(String(b.id),b.h);
-  const eligible=buildings.filter(b=>!HERO_IDS.has(b.id)&&!COMPLETED_BUILDING_IDS.has(b.id)&&!AGED_HOUSING_IDS.has(b.id)&&!NEIGHBOURHOOD_REFERENCE_PROFILES[b.id]).map(b=>resolved.has(String(b.id))?{...b,h:resolved.get(String(b.id))}:b);
+  const resolved=new Map<string,{h:number;reviewedWall?:number}>();
+  for(const b of activeBuildings??[])if(b.originalHeight!=null&&b.originalHeight!==b.h)resolved.set(String(b.id),b);
+  const eligible=buildings.filter(b=>!HERO_IDS.has(b.id)&&!COMPLETED_BUILDING_IDS.has(b.id)&&!AGED_HOUSING_IDS.has(b.id)&&
+    !NEIGHBOURHOOD_REFERENCE_PROFILES[b.id]&&b.reviewedWall==null&&resolved.get(String(b.id))?.reviewedWall==null)
+   .map(b=>resolved.has(String(b.id))?{...b,h:resolved.get(String(b.id))!.h}:b);
   this.near=spatialIndex(eligible,(b:any)=>bounds(b.p));this.group.name='Tirana:Blender-near-facade-completion';
   for(const name of MODELS){
    this.batches.set(name,bakedParts(name).map(p=>{
