@@ -3,7 +3,7 @@ import { initializeRaceItems, shouldAIUseRaceItem, stepRaceItems } from './raceI
 import {KART_LENGTH, kartBodyWidth, kartPassingRoom} from './racingDimensions.mjs';
 import { stepDrift, stepBoostPads, stepSlipstream } from './arcadeRules.mjs';
 import {KARTS,defaultKartForSlot} from './vehicleCatalog.mjs';
-import {localBattleRival,localTrackRival,rivalDefensiveSide,rivalAllowsBoost,rivalMayStartPass,rivalCornerCorrection} from './localRaceRivals.mjs';
+import {localBattleRival,localTrackRival,rivalRampApproach,rivalDefensiveSide,rivalAllowsBoost,rivalMayStartPass,rivalCornerCorrection} from './localRaceRivals.mjs';
 import {rivalPace} from './rivalPace.mjs';
 import {planRacecraft,aiRecoveryPose,planLocalRecoveries} from './racecraft.mjs';
 import {createRaceTelemetry,recordTimingGate,stepRaceTelemetry} from './raceTelemetry.mjs';
@@ -258,8 +258,13 @@ export function aiInput(r, track, time, difficulty = 'street', racers = [], opti
     ? localTrackRival(r,track.id) : localBattleRival(r,options?.localBattleRivals);
   const localCircuit=options?.localTrackRivals===true&&!options?.localBattleRivals;
   const pace=role&&localCircuit&&difficulty==='pro'?rivalPace(track,n,r,role):null;
+  // A fresh pass needs room to shift across and straighten before the
+  // tyres lose grip. Let an existing pass finish its turn-in.
+  const ramp=role&&localCircuit?rivalRampApproach(track,n,r):Infinity;
+  const canPass=!localCircuit||!role||(!r.airborne&&ramp>=Math.max(20,r.speed*.8)&&
+    rivalMayStartPass(role,track,n,r.speed));
   const tactics=planRacecraft(r,{...n,width:n.width??track.width},racers,time,rivalDefensiveSide(role,track,n,r.speed),
-    !localCircuit||rivalMayStartPass(role,track,n,r.speed),localCircuit&&role==='sprinter',pace?.lane,
+    canPass,localCircuit&&role==='sprinter',pace?.lane,
     role&&localCircuit?track:undefined);
   const {lane,blocked}=tactics;
   // Check again each tick. A new arrival or the lead driver pulling away
@@ -270,12 +275,18 @@ export function aiInput(r, track, time, difficulty = 'street', racers = [], opti
   }
   // Shorter look-ahead and yaw damping line the wheels up on a narrow pass.
   const aiLane = tactics.slowPass?lane:(r.aiLane ?? n.lane) + (lane - (r.aiLane ?? n.lane)) * .055;
-  const turn = tactics.slowPass?wrapAngle(n.yaw-r.yaw-Math.atan2(lane-n.lane,2.1+r.speed*.24)-r.yawRate*.16):wrapAngle(
+  let turn = tactics.slowPass?wrapAngle(n.yaw-r.yaw-Math.atan2(lane-n.lane,2.1+r.speed*.24)-r.yawRate*.16):wrapAngle(
     Math.atan2(
       p.x - Math.cos(p.yaw) * aiLane - r.x,
       p.z + Math.sin(p.yaw) * aiLane - r.z
     ) - r.yaw
   );
+  // Aim directly at the committed lane, then unwind the rack early.
+  // A small sideways velocity at takeoff can carry a kart past the kerb.
+  const aligning=Number.isFinite(ramp)&&!tactics.slowPass&&tactics.aiPassUntil>time;
+  if(aligning){
+    turn=2*wrapAngle(n.yaw-r.yaw)-Math.atan2(lane-n.lane,2+r.speed*.1)-r.yawRate*.25;
+  }
   // Look far enough ahead to brake from the faster straight-line pace.
   let safeSpeed = pace?.speed ?? cornerSpeedLimit(track, n, Math.max(45, r.speed * r.speed / 40 + 16)) *
     ({ rookie: 1.05, street: 1.14, pro: 1.22 }[difficulty] || 1.14);
@@ -299,7 +310,7 @@ export function aiInput(r, track, time, difficulty = 'street', racers = [], opti
     throttle: accelerating,
     steer: clamp(-turn * (tactics.slowPass?5:cornerCorrection?2.75:3.6), -1, 1),
     brake: braking,
-    drift: difficulty === 'pro' && !braking && safeSpeed > 28 && (n.width ?? track.width) > 12 &&
+    drift: difficulty === 'pro' && !aligning && !braking && safeSpeed > 28 && (n.width ?? track.width) > 12 &&
       r.speed > 12 && r.speed < 27 && Math.abs(turn) > .06 && Math.abs(turn) < .16,
     boost:
       !braking && tactics.boostSafe && !(r.turbo > .2) && Math.abs(turn) < 0.11 &&

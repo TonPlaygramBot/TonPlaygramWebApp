@@ -1,4 +1,5 @@
-import {pointAhead} from './circuitMetrics.mjs';
+import {jumpRamps} from './jumpRamps.mjs';
+import {pointAhead,circuitDistance} from './circuitMetrics.mjs';
 
 // Opt-in local races only. These profiles do not
 // alter the speed envelope, item inventory, physics or racer save records.
@@ -50,4 +51,19 @@ export function rivalCornerCorrection(role,r,time,headingError,limit,blocked){
  // Brief untidy turn-in, then normal correction. Input-only: no speed
  // bonus, extra brake force, forced collision or position change.
  return (time+r.slot*.39)%1.47<.26;
+}
+
+// Use the mapped lip on this leg of the circuit, even at a parallel
+// street. jumpRamps already caches the decks used by the physics.
+export function rivalRampApproach(track,near,racer){
+ if(racer.airborne||racer.speed<=8)return Infinity;
+ const ramps=jumpRamps(track);
+ if(!ramps.length)return Infinity;
+ const at=circuitDistance(track,near);
+ for(const ramp of ramps){
+  const lip=(ramp.distance+ramp.length*.5-at+track.length)%track.length;
+  if(lip>Math.max(25,racer.speed)||Math.cos(near.yaw-ramp.yaw)<.995||Math.abs(near.lane)>ramp.width*.5)continue;
+  return lip;
+ }
+ return Infinity;
 }

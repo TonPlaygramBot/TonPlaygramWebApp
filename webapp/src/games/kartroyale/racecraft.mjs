@@ -180,7 +180,11 @@ export function planRacecraft(r,near,racers,time,defensiveSide=0,allowNewPass=tr
   const pass=slowPass(r,near,circuit,racers,traffic,time,room);
   if(pass)return pass;
  }
- const current=clamp(r.aiLane??near.lane,-room,room);
+ // While over a jump, keep the full airborne clearance and hold the
+ // physical lane. A steering target left over from takeoff can drift
+ // back towards the other kart before we have grip to change lanes.
+ const jumping=circuit&&r.airborne&&r.jumpCooldown>time;
+ const current=clamp(jumping?near.lane:r.aiLane??near.lane,-room,room);
  const leader=traffic.filter(o=>o.ahead>0&&Math.abs(o.lane-current)<o.width).sort((a,b)=>a.ahead-b.ahead)[0];
  // Evaluate the swept lane-change corridor, not only the destination lane.
  // A fast rival can cover several metres while our steering rack blends over.
@@ -248,7 +252,7 @@ export function planRacecraft(r,near,racers,time,defensiveSide=0,allowNewPass=tr
  for(const o of traffic){
   // The smoothed steering target can be a metre ahead of the chassis
   // during turn-in, or never quite reach the edge of the lane.
-  const occupiedLane=o.parallel?near.lane:current;
+  const occupiedLane=o.parallel||jumping?near.lane:current;
   if(o.ahead<=0||Math.min(Math.abs(o.lane-occupiedLane),Math.abs(o.predictedLane-occupiedLane))>=o.width)continue;
   const free=Math.max(0,o.ahead-o.gap-1.0);
   const closing=Math.max(0,r.speed-o.other.speed);
@@ -274,5 +278,6 @@ export function planRacecraft(r,near,racers,time,defensiveSide=0,allowNewPass=tr
    if(free<1.1)blocked=true;
   }
  }
+ if(jumping)lane=current;
  return {lane,aiPassLane:lane,aiPassUntil:commit,speedLimit,blocked,boostSafe};
 }
