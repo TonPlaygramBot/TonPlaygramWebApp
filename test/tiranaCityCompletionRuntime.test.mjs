@@ -45,6 +45,44 @@ test('the four reviewed Kavaja shells keep their own upper trim and never acquir
   }
  }finally{cells.dispose();wall.dispose();glass.dispose();extras.dispose();}
 });
+test('nearby Kavaja trim loads after local walls but before distant shells on both quality settings',()=>{
+ const row=api.NEIGHBOURHOOD.buildings.find(b=>b.id==='1170406861');
+ const distant=Array.from({length:256},(_,i)=>({
+  id:'distant-'+i,p:[[10,i],[16,i],[16,i+.5],[10,i+.5]],h:6
+ }));
+ for(const battery of [false,true]){
+  const wall=new T.MeshStandardMaterial(),glass=new T.MeshStandardMaterial();
+  const layer=new api.MappedBuildingCells([row,...distant],wall,glass,true,false);
+  try{
+   // One generator step at a time isolates scheduling from CPU speed.
+   const calls=[];
+   for(const queue of [layer.districtJobs,layer.jobs]){
+    const step=queue.run.bind(queue);
+    queue.run=()=>{
+     calls.push(queue===layer.jobs?'detail':'shell');
+     step(1,1,()=>0);
+    };
+   }
+   const frame=()=>{
+    const count=calls.length;
+    layer.update({x:-1320,z:120},battery);
+    assert.equal(calls.length,count+1);
+   };
+   frame();
+   assert.equal(layer.group.userData.pendingJobs,1);
+   assert.equal(calls[0],'shell');
+   while(layer.group.userData.pendingJobs&&calls.length<100)frame();
+   assert.equal(layer.group.userData.pendingJobs,0);
+   assert.equal(layer.group.userData.pendingDistricts,1);
+   const first=calls.indexOf('detail');
+   assert.ok(first>0);
+   assert.equal(calls.lastIndexOf('detail')-first,5);
+   assert.ok(layer.buckets.some(b=>b.detail?.children.length));
+   while(!layer.group.userData.ready&&calls.length<100)frame();
+   assert.equal(layer.group.userData.loadedDistricts,2);
+  }finally{layer.dispose();wall.dispose();glass.dispose();}
+ }
+});
 test('actual Blender batches remain bounded, finite and disposable across city/quality changes',()=>{
  const streets=new CityCompletionLayer(),facades=new FacadeCompletionLayer();
  const material=streets.signs.material;
