@@ -8,7 +8,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { ORIGINAL_TURI_URL, selectedPlayerUrl } from '../playerCatalog.mjs';
 import { discardPlayerModelBytes, loadPlayerModelBytes } from '../playerModelBytes.mjs';
 import { humanoidBones, normalizePlayableHuman, solveHumanoidLimb } from '../street-career/humanoidRig.mjs';
-import { prepareHumanMaterials } from '../street-career/humanMaterials.mjs';
+import { prepareTuriPortrait } from '../turiPortrait.mjs';
 import { prepareTuriWardrobe, selectedTuriOutfit } from '../turiWardrobe.mjs';
 import { disposeWeaponResources as disposeModel } from '../weaponModelResources';
 import { createGearModels } from './gearModels';
@@ -519,7 +519,7 @@ function player(gltf: GLTF, original: boolean) {
     }
   }
 
-  const release = prepareHumanMaterials(model);
+  const release = prepareTuriPortrait(model);
   prepareTuriWardrobe(model, selectedTuriOutfit());
   const { wear, displayModels } = attachGear(model, bones, original);
   model.add(inflatable, sign.group, ornament, ...cuffs);

@@ -2,7 +2,7 @@ import {useEffect,useRef} from 'react';
 import * as T from 'three';
 import {HumanModelLoader} from './HumanModelLoader';
 import {loadPlayerModelBytes,discardPlayerModelBytes} from './playerModelBytes.mjs';
-import {prepareHumanMaterials} from './street-career/humanMaterials.mjs';
+import {prepareTuriPortrait} from './turiPortrait.mjs';
 import {OrbitControls} from 'three/examples/jsm/controls/OrbitControls.js';
 import {normalizePlayableHuman} from './street-career/humanoidRig.mjs';
 import {prepareTuriWardrobe,type TuriOutfit} from './turiWardrobe.mjs';
@@ -48,7 +48,7 @@ export function PlayerPreview({url,label,outfit='original',onState}:{url:string|
         const gltf=await loader.parseAsync(bytes,new URL('.',new URL(url,window.location.href)).href).catch(error=>{discardPlayerModelBytes(url);throw error;});
         if(closed){disposeWeaponResources([gltf.scene]);return;}
         try{model=normalizePlayableHuman(gltf.scene);}catch(error){disposeWeaponResources([gltf.scene]);throw error;}
-        releaseMaterials=prepareHumanMaterials(model,{maxAnisotropy:renderer!.capabilities.getMaxAnisotropy()});
+        releaseMaterials=prepareTuriPortrait(model,{maxAnisotropy:renderer!.capabilities.getMaxAnisotropy()});
         wardrobe.current=prepareTuriWardrobe(model,outfitRef.current);
         scene.add(model);
         const idle=gltf.animations.find(clip=>/idle/i.test(clip.name));
