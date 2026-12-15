@@ -3,12 +3,14 @@ import * as T from 'three';
 import type {Decal} from './roadDetailCore.mjs';
 
 export const crossingKey=(p:Decal)=>p.node??p.evidence??p;
+export const signalPaint=['crossing-bed','zebra','stop'];
 
 // Group once at load, including race cuts. A grazing barrier invalidates the
 // whole crossing, even if it touches only the final stripe in the array.
 export function paintBatches(paint:readonly Decal[],skip:readonly string[],
   blocked?:(x:number,z:number,pad:number)=>boolean){
   const groups=new Map<string,Decal[]>(),excluded=new Set<ReturnType<typeof crossingKey>>();
+  const excludedSignals=new Set<string|number>();
   for(const p of paint){
     const run=p.kind==='way-zebra'||p.kind==='node-zebra'||p.kind==='marked-walk';
     if(run&&p.node==null)continue;
@@ -16,6 +18,7 @@ export function paintBatches(paint:readonly Decal[],skip:readonly string[],
     if(skip.includes(kind))continue;
     if(blocked?.(p.x,p.z,Math.hypot(p.w,paintDepth(p))/2)){
       if(kind==='mapped-zebra')excluded.add(crossingKey(p));
+      if(p.signal!=null)excludedSignals.add(p.signal);
       continue;
     }
     let batch=groups.get(kind);
@@ -24,6 +27,10 @@ export function paintBatches(paint:readonly Decal[],skip:readonly string[],
   }
   const bars=groups.get('mapped-zebra');
   if(bars&&excluded.size)groups.set('mapped-zebra',bars.filter(p=>!excluded.has(crossingKey(p))));
+  if(excludedSignals.size)for(const kind of signalPaint){
+    const parts=groups.get(kind);
+    if(parts)groups.set(kind,parts.filter(p=>p.signal==null||!excludedSignals.has(p.signal)));
+  }
   return groups;
 }
 
