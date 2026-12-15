@@ -4,6 +4,7 @@ import type {RoyaleInsertionSample} from '../battle-royale/royaleInsertion.mjs';
 import {LANA_SKI_Y} from './lanaJetSki.mjs';
 import { GameplayFrameStats } from './gameplayFrameStats.mjs';
 import {DispatchMarker} from './DispatchMarker';
+import {RoadTrialMarker} from './RoadTrialMarker';
 import {AliDemiPitchLayer} from './AliDemiPitchLayer';
 import {WORLD} from '../shared/world.mjs';
 import {EquipmentVisuals} from './EquipmentVisuals';
@@ -52,6 +53,7 @@ export class StreetRenderer extends CityRenderer {
     this.atmosphere.setPresentation(choice?ambient=>withRoyaleWeather(ambient,choice):undefined);
   }
   private dispatchMarker?:DispatchMarker;
+  private trialMarker?:RoadTrialMarker;
   private royaleRelayMarker?:RoyaleRelayMarker;
   setRoyaleRelay(view:RoyaleRelayView|null){
     if(view&&!this.royaleRelayMarker){
@@ -443,6 +445,11 @@ export class StreetRenderer extends CityRenderer {
       this.scene.add(this.dispatchMarker.group);
     }
     this.dispatchMarker?.update(marker,this.camera);
+    if(sim?.roadTrials?.active&&!this.trialMarker){
+      this.trialMarker=new RoadTrialMarker(groundHeight);
+      this.scene.add(this.trialMarker.group);
+    }
+    this.trialMarker?.update(sim?.roadTrials,this.camera);
     if(sim){
       this.buildingAccess.update(sim.state.elapsed,sim,this.quality==='battery'?120:320);
       if(this.effectState!==sim.state){this.combatEffects.reset();this.impactMarks.reset();this.clearWrecks();this.effectState=sim.state;this.cutCount=0;}
@@ -535,6 +542,8 @@ export class StreetRenderer extends CityRenderer {
     if (this.disposed) return;
     this.dispatchMarker?.dispose();
     this.dispatchMarker=undefined;
+    this.trialMarker?.dispose();
+    this.trialMarker=undefined;
     this.aliDemiPitches.dispose();
     this.bodyRig.dispose();
     this.royaleRelayMarker?.dispose();

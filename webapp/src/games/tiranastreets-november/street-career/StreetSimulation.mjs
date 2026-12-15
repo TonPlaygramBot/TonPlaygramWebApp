@@ -2,6 +2,7 @@ import {LanaJetSki,LANA_JET_SKI_DOCKS} from './lanaJetSki.mjs';
 import {LanaBridgeWalk} from './lanaBridgeWalk.mjs';
 import {courierArrival} from './dispatchArrival.mjs';
 import {DistrictDispatch} from './districtDispatch.mjs';
+import {RoadTrials} from './roadTrials.mjs';
 import {MarketDelivery} from './marketDelivery.mjs';
 import {BuildingAccessSimulation} from './BuildingAccessSimulation.mjs';
 import {CityEconomySimulation} from './CityEconomySimulation.mjs';
@@ -103,6 +104,7 @@ export class StreetSimulation {
     this.lanaSki = civicWalk ? new LanaJetSki(this) : null;
     this.lanaBridgeWalk = civicWalk ? new LanaBridgeWalk() : null;
     this.dispatch = civicWalk && state.mode==='solo' ? new DistrictDispatch() : null;
+    this.roadTrials = civicWalk && state.mode==='solo' ? new RoadTrials() : null;
     this.marketDelivery = civicWalk ? new MarketDelivery() : null;
     this.reneaResponse = new ReneaResponseSimulation(this);
     this.arrest = new ArrestSimulation(this);
@@ -179,6 +181,7 @@ export class StreetSimulation {
     this.lanaSki?.returnToBank();
     this.mission=MISSIONS.find(m=>m.id===id)||FREE_ROAM;
     this.dispatch?.clearReadings();
+    if(this.mission.type!=='free')this.roadTrials?.cancel();
     if(this.marketDelivery){
       this.marketDelivery.leg=null;
       const car=this.mission.type==='free'&&this.state.cars.find(c=>c.id===this.player.carId);
@@ -334,6 +337,10 @@ export class StreetSimulation {
       if(this.mission.type==='free' && this.dispatch?.active?.stage) {
         const player=this.player;
         this.dispatch.tick(dt,player,player.carId ? s.cars.find(c=>c.id===player.carId) : null);
+      }
+      if(this.mission.type==='free'&&this.roadTrials?.active) {
+        const change=this.roadTrials.tick(dt,this.player,s.elapsed);
+        if(change)this.event('road-trial',{targetId:change});
       }
       this.reneaResponse.step(dt);
     }
