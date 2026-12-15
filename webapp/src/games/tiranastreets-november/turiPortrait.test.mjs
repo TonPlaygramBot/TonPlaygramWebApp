@@ -48,6 +48,8 @@ test('the portrait correction stays on Hija’s skinned head and survives a play
   assert.ok(shader.fragmentShader.includes('#include <emissivemap_fragment>'));
   assert.equal(shader.fragmentShader.split('totalEmissiveRadiance -= bridge').length, 2);
   assert.match(shader.fragmentShader, /if \(gl_FrontFacing\) totalEmissiveRadiance \+= side \* lift/);
+  assert.match(shader.fragmentShader, /gl_FrontFacing \&\& vTuriRest.z < -0.040 \&\& vTuriRest.y < 1.536/);
+  assert.equal(shader.fragmentShader.split("nape * speckle").length, 2);
   const sleeve = {...T.ShaderLib.standard};
   const skinnedHands = actor.getObjectByName(hands.name);
   skinnedHands.material.onBeforeCompile(sleeve);
