@@ -80,3 +80,20 @@ test('house paint is normalized on the metal only at both levels of detail',()=>
     material.dispose();
   }
 });
+
+test('compact gate piers keep the same opening and depth at body height from both sides',()=>{
+  const material=new MeshBasicMaterial();
+  const gates=[true,false].map(detail=>new Mesh(yardGateGeometry(detail),material));
+  try{
+    for(const y of [.14,.5,.89]){
+      for(const [x,z,dx,dz] of [[1,0,-1,0],[.36,1,0,-1],[.36,-1,0,1]]){
+        const ray=new Raycaster(new Vector3(x,y,z),new Vector3(dx,0,dz));
+        const [near,far]=gates.map(g=>ray.intersectObject(g,false)[0].point);
+        assert.ok(near.distanceTo(far)<1e-6);
+      }
+    }
+  }finally{
+    for(const gate of gates)gate.geometry.dispose();
+    material.dispose();
+  }
+});

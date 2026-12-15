@@ -29,8 +29,9 @@ export function yardGateGeometry(detail:boolean):BufferGeometry {
     }
     indices.push(i,i+1,i+2,i,i+2,i+3);
   }
-  function band(from:Ring,to:Ring,tint:number){
+  function band(from:Ring,to:Ring,tint:number,omit=-1){
     for(let i=0;i<4;i++){
+      if(i===omit)continue;
       const j=(i+1)%4;
       face(from[i],from[j],to[j],to[i],tint);
     }
@@ -48,12 +49,27 @@ export function yardGateGeometry(detail:boolean):BufferGeometry {
     }
   }
 
+  const shaftRadius=.112, shaftDepth=.416, shoulderY=.918;
   if(!detail){
-    // The coarser ironwork keeps an open sightline at distance.
-    bar(.22,.5,0,1,.5,lime);
-    bar(-.5,.22,.047,.427,.096,iron);
-    bar(-.5,.22,.858,.897,.096,edge);
-    for(const x of [-.467,-.14,.187])bar(x-.033,x+.033,.427,.858,.09,iron,false);
+    // Preserve the opening at body height. Only the rain cap projects
+    // into the clearance at the top, as it does on the detailed pier.
+    const base=section(.36-shaftRadius,.36+shaftRadius,0,shaftDepth);
+    const shoulder=section(.36-shaftRadius,.36+shaftRadius,shoulderY,shaftDepth);
+    const cap=section(.22,.5,1,.5);
+    band(base,shoulder,lime);
+    band(shoulder,cap,stone);
+    face(...cap,coping);
+    // Spend the same 60 triangles by omitting the buried ends against
+    // the pier and the underside of the distant kick plate.
+    function beam(low:number,high:number,tint:number,underside:boolean){
+      const a=section(-.5,.36-shaftRadius,low,.096), b=section(-.5,.36-shaftRadius,high,.096);
+      band(a,b,tint,1);
+      if(underside)face(a[3],a[2],a[1],a[0],tint);
+      face(...b,tint);
+    }
+    beam(.047,.427,iron,false);
+    beam(.858,.897,edge,true);
+    for(const x of [-.467,-.15,.167])bar(x-.033,x+.033,.427,.858,.09,iron,false);
   }else{
     // The plinth, reveal and projecting rain cap share a continuous profile.
     let ring=section(.23,.49,0,.47);
@@ -64,8 +80,8 @@ export function yardGateGeometry(detail:boolean):BufferGeometry {
       ring=next;
     }
     course(.102,.13,.47,stone);
-    course(.114,.112,.416,coping);
-    course(.918,.112,.416,lime);
+    course(.114,shaftRadius,shaftDepth,coping);
+    course(shoulderY,shaftRadius,shaftDepth,lime);
     course(.926,.109,.405,stone);
     course(.946,.13,.466,stone);
     course(.971,.14,.5,lime);

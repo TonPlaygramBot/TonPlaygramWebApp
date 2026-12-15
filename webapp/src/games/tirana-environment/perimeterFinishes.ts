@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {FENCE_RAILS,POST_TOP,POST_WIDTH,postCenter} from './fenceProfile.mjs';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type {FenceStyle} from './fenceVisualArt';
 
@@ -161,18 +162,18 @@ function ironPicket(x:number,tip:number){
 export function fenceCloseUp(style:FenceStyle){
   const {box,add,finish}=moduleParts();
   const timber=style==='wood-rail',wire=style==='wire-mesh';
-  for(const x of [-.467,.467]){
-    box(x,.48,0,.045,.96,.73,1);
-    box(x,.056,0,.063,.112,.94,1.47);
-    box(x,.946,0,.059,.03,.92,.62);
-    box(x,.976,0,.064,.03,1,1.42);
+  for(const side of [-1,1]){
+    box(postCenter(side,POST_WIDTH),.48,0,POST_WIDTH,.96,.73,1);
+    box(postCenter(side,.063),.056,0,.063,.112,.94,1.47);
+    box(postCenter(side,.059),.946,0,.059,.03,.92,.62);
+    box(postCenter(side,.064),POST_TOP-.015,0,.064,.03,1,1.42);
   }
+  const [lower,upper]=FENCE_RAILS[style];
+  box(...lower,wire?.87:.77);
+  box(...upper,wire?1.13:timber?.77:.81);
   if(wire){
-    box(0,.17,0,.92,.031,.42,.87);
-    box(0,.896,0,.92,.034,.48,1.13);
     add(lattice(),1.36);
   }else if(timber){
-    for(const y of [.248,.755])box(0,y,-.121,.92,.079,.36,.77);
     for(let i=0;i<7;i++){
       const x=-.39+i*.78/6, h=.688+.021*(i%3);
       const bar=new T.BoxGeometry(.075,h,.275).translate(x,.136+h/2,.135);
@@ -183,8 +184,6 @@ export function fenceCloseUp(style:FenceStyle){
       add(bar,.92+.094*(i%3));
     }
   } else {
-    box(0,.173,0,.92,.048,.37,.77);
-    box(0,.706,-.133,.92,.035,.182,.81);
     box(0,.79,.133,.922,.019,.182,1.26);
     for(let i=0;i<10;i++){
       const x=-.39+i*.78/9;

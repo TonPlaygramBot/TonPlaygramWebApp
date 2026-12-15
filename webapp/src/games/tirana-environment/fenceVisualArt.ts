@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {FENCE_RAILS,POST_TOP,POST_WIDTH,postCenter} from './fenceProfile.mjs';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export const FENCE_STYLES = ['metal-rail','wire-mesh','wood-rail'] as const;
@@ -6,30 +7,38 @@ export type FenceStyle=(typeof FENCE_STYLES)[number];
 const styles=new Set<string>(FENCE_STYLES);
 export const isFenceStyle=(value:unknown):value is FenceStyle=>typeof value==='string'&&styles.has(value);
 
-type Part=[x:number,y:number,z:number,w:number,h:number,d:number,turn?:number];
+type Part=readonly [x:number,y:number,z:number,w:number,h:number,d:number,turn?:number];
 const make=(p:Part)=>new T.BoxGeometry(p[3],p[4],p[5]).rotateZ(p[6]??0).translate(p[0],p[1],p[2]);
-const post=(x:number):Part=>[x,.48,0,.045,.96,.76];
+function frame(style:FenceStyle,capped=false):Part[]{
+  const h=capped?.96:POST_TOP;
+  const parts:Part[]=[];
+  for(const side of [-1,1]){
+    parts.push([postCenter(side,POST_WIDTH),h/2,0,POST_WIDTH,h,.73]);
+    if(capped)parts.push([postCenter(side,.064),(POST_TOP+h)/2,0,.064,POST_TOP-h,1]);
+  }
+  parts.push(...FENCE_RAILS[style]);
+  return parts;
+}
 const metal:(detail:boolean)=>Part[]=detail=>{
-  const p:Part[]=[post(-.468),post(.468),[0,.26,0,.92,.043,.38],[0,.76,0,.92,.043,.38]];
+  const p=frame('metal-rail',detail);
   const n=detail?10:5;
   for(let i=0;i<n;i++){
-    const x=-.4+i*(.8/(n-1));
-    p.push([x,.53,0,.018,.73,.26]);
+    const x=-.39+i*(.78/(n-1));
+    p.push([x,.548,0,.018,.75,.26]);
   }
-  if(detail)for(const x of [-.468,.468])p.push([x,.974,0,.059,.032,1]);
   return p;
 };
 const mesh:(detail:boolean)=>Part[]=detail=>{
-  const p:Part[]=[post(-.468),post(.468),[0,.20,0,.92,.035,.47],[0,.88,0,.92,.035,.47]];
+  const p=frame('wire-mesh');
   const n=detail?11:6;
-  for(let i=0;i<n;i++)p.push([-.42+i*(.84/(n-1)),.53,0,.008,.66,.16]);
+  for(let i=0;i<n;i++)p.push([-.42+i*(.84/(n-1)),.533,0,.008,.726,.16]);
   for(const y of detail?[.34,.48,.62,.76]:[.40,.65])p.push([0,y,0,.92,.008,.16]);
   return p;
 };
 const wood=(detail:boolean):Part[]=>{
-  const p:Part[]=[post(-.468),post(.468),[0,.27,0,.925,.095,.48],[0,.70,0,.925,.095,.48]];
+  const p=frame('wood-rail');
   const n=detail?5:3;
-  for(let i=0;i<n;i++)p.push([-.36+i*(.72/(n-1)),.53,.04,.050,.7,.25]);
+  for(let i=0;i<n;i++)p.push([-.39+i*(.78/(n-1)),.492,.135,.075,.712,.275]);
   return p;
 };
 

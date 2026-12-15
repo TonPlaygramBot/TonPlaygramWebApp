@@ -11,6 +11,7 @@ const tile=256,cols=2,rows=Math.ceil(kinds.length/cols);
 const margin=16,side=tile-2*margin;
 const tileX=(i:number)=>tile*(i%cols)+margin;
 const tileY=(i:number)=>tile*Math.floor(i/cols)+margin;
+const metalU=1/cols; // White gutter between the first two columns.
 
 // Original vector artwork in sign-local coordinates. The metal outline is
 // in the geometry, so the back of a plate never mirrors a front pictogram.
@@ -118,7 +119,7 @@ function buildSign(kind:string,slot:number){
         uv.setXY(i,(tileX(slot)+x*side)/(tile*cols),1-(tileY(slot)+y*side)/(tile*rows));
         color.setXYZ(i,1,1,1);
       }else{
-        uv.setXY(i,.5,1-5/(rows*tile));
+        uv.setXY(i,metalU,1-5/(rows*tile));
         const k=p.getY(i)<.31&&!art ? .55 : 1;
         color.setXYZ(i,metal.r*k,metal.g*k,metal.b*k);
       }
@@ -154,6 +155,22 @@ export class UrbanSigns {
   constructor(private readonly near:Nearby){
     this.group.name='Tirana:archived pedestrian and regulatory signs';
     this.group.visible=false;
+    // Follow the same street-light schedule as the name plates. Only the
+    // enamel reflects the print. Rear plates, poles and bolts sample the
+    // centre gutter, a full margin clear of any artwork, even on the bevel.
+    this.skin.emissiveMap=this.skin.map;
+    this.skin.emissive.set(0xffffff);
+    this.skin.emissiveIntensity=.15;
+    this.skin.userData.environmentLight='street';
+    this.skin.userData.nightIntensity=.46;
+    this.skin.customProgramCacheKey=()=> 'tirana-regulatory-enamel-v1';
+    this.skin.onBeforeCompile=shader=>{
+      // Reuse the linear print colour already fetched by the diffuse pass.
+      shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>',`
+        float enamel=step(${margin/(2*tile*cols)},abs(vMapUv.x-${metalU}));
+        totalEmissiveRadiance*=diffuseColor.rgb*enamel;
+      `);
+    };
     kinds.forEach((kind,i)=>{
       const mesh=new T.InstancedMesh(buildSign(kind,i),this.skin,limit);
       mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);

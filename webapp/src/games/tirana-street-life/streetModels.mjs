@@ -119,6 +119,10 @@ export function districtFrontageStyle(site){
  }
 }
 
+// Local Z of the canvas cassette after scaling a shallow storefront.
+export const shopCanvasMount=Object.freeze({rolled:.141,open:.344});
+const shallowDepth=.62;
+
 // Share the actual game opening with outdoor furniture clearance. The
 // source point identifies the business, not the middle of a doorway.
 export function retailDoor(site){
@@ -360,7 +364,8 @@ export function buildStreetModel(site,type){
   if(centerDoor){
    for(const side of [-1,1])box(C.glass,side*(w+doorW)*.25,1.58,.265,(w-doorW)*.5-.12,medical?2.22:2.45,.026);
   }else box(C.glass,-w*.17,1.45,.265,w*.56,2.65,.026);
-  box(C.glass,doorX,1.4,surface?.199:.265,doorW,2.6,.026);
+  const doorDepth=surface?.199:.265,glassDepth=.026;
+  box(C.glass,doorX,1.4,doorDepth,doorW,2.6,glassDepth);
   if(surface)for(const x of [doorX-doorW/2+.027,doorX+doorW/2-.027])box(0x515554,x,1.42,.235,.037,2.58,.108);
   for(const x of [-w/2+.06,doorX-doorW/2,doorX+doorW/2,w/2-.06])box(frame,x,1.5,.302,.062,2.9,.062);
   if(centerDoor)box(frame,0,1.51,.307,.039,2.67,.051);
@@ -368,7 +373,13 @@ export function buildStreetModel(site,type){
   // In a doorway the existing slim threshold remains; the higher plinth belongs
   // to the display only, never across the door. Use existing draw batches.
   box(district?.base??frame,0,.095,.126,w,.1,.18);
-  box(district?.metal??C.metal,0,2.92,.13,w,.14,.17);
+  // Retain the wall edge of the lintel. Seat the near canvas rail 2 mm
+  // into its front, including shallow inserts scaled below.
+  const deployable=food||site.shop==='bakery'||site.kind==='bakery';
+  const rolled=site.shallowMount&&(deployable||use==='pastry'||use==='ice_cream');
+  const headerFront=rolled?(shopCanvasMount.rolled+.002)/shallowDepth:
+    deployable&&!site.shallowMount?shopCanvasMount.open+.002:.215;
+  box(district?.metal??C.metal,0,2.92,(.045+headerFront)/2,w,.14,headerFront-.045);
   if(district){
    const paneWidth=centerDoor?(w-doorW)*.5-.18:w*.55-.1;
    const panes=centerDoor?[-(w+doorW)*.25,(w+doorW)*.25]:[-w*.17];
@@ -379,7 +390,15 @@ export function buildStreetModel(site,type){
    }
    if(district.panels===2&&!centerDoor)box(frame,-w*.17,1.45,.29,.033,2.43,.029);
   }
-  pole(doorX+(centerDoor?doorW*.12:-doorW*.32),1.02,surface?.25:.326,.44,.013,frame);
+  // Both feet of each pull land on the actual door, even on recessed
+  // glazing or when the near trim drops out of the rendering budget.
+  const gripZ=surface?.25:.326,faceZ=doorDepth+glassDepth/2;
+  for(const side of centerDoor?[-1,1]:[-1]){
+   const x=doorX+side*doorW*(centerDoor?.12:.32);
+   pole(x,1.02,gripZ,.44,.013,frame);
+   parts.at(-1).doorPull=true;
+   for(const y of [1.064,1.416])box(C.metal,x,y,(faceZ+gripZ)/2,.027,.028,gripZ-faceZ+.004);
+  }
   if(surface){
    const paneW=centerDoor?(w-doorW)*.5-.17:w*.54-.10;
    const panes=centerDoor?[-(w+doorW)*.25,(w+doorW)*.25]:[-w*.17];
@@ -397,7 +416,7 @@ export function buildStreetModel(site,type){
   if(!centerDoor)box(frame,-w*.17,1.08,.286,w*.55-.10,.03,.012);
   if(!site.shallowMount)for(let j=0;j<3;j++){box(C.wood,-w*.32+j*w*.18,.65,.145,w*.13,.06,.15);box(j%2?0xcbb58c:0x597064,-w*.32+j*w*.18,.85,.145,w*.08,.3,.12);}
   box(0xffe1b0,0,2.72,.17,w-.22,.045,.08);
-  if(surface&&!site.shallowMount&&(food||site.shop==='bakery'||site.kind==='bakery'))parts.at(-1).awningGlow=true;
+  if(surface&&!site.shallowMount&&deployable)parts.at(-1).awningGlow=true;
   box(accent,0,3.21,.11,w+.05,.48,.2);
   sign(site.name,0,3.21,.218,w-.15,.36,mulliri?'#45372f':sophie?'#ded7c7':food?'#303d36':'#536061',mulliri?'#f26558':sophie?'#333735':'#fff6dd');
   const tradeStart=parts.length;
@@ -432,7 +451,7 @@ export function buildStreetModel(site,type){
   }
   const tradeEnd=parts.length;
   // Openable awnings on café/bakery models: not a claim about branch fabric.
-  if((food||site.shop==='bakery'||site.kind==='bakery')&&!site.shallowMount){
+  if(deployable&&!site.shallowMount){
    const reviewed=type==='storefront'?reviewedCafeAwning(site):null;
    if(reviewed){
     const width=Math.min(w-.06,reviewed.maxWidth),depth=reviewed.projection;
@@ -459,8 +478,8 @@ export function buildStreetModel(site,type){
    if(type==='storefront'&&Number.isFinite(w)&&w>=2.1)commercialDetails(site,use,box);
    // Wide rollout uses shallow inserts rather than pretending to know the
    // footprint of a real awning or blocking already narrow walking routes.
-   for(const part of parts){part.p[2]*=.62;part.s[2]*=.62;}
-   for(const face of signs)face.p[2]*=.62;
+   for(const part of parts){part.p[2]*=shallowDepth;part.s[2]*=shallowDepth;}
+   for(const face of signs)face.p[2]*=shallowDepth;
   }
   if(type==='store-detail'){parts.splice(tradeEnd);parts.splice(0,tradeStart);signs.length=0;}
  }else if(type==='stop'){

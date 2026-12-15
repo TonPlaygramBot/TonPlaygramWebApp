@@ -117,20 +117,32 @@ test('streamed boulevard pavement, curbs and crossings share one drawable and re
     expect(cell.root.children).toHaveLength(1);
     expect(geo.index).toBeNull();
     const p=geo.getAttribute('position'),codes=geo.getAttribute('corridorMaterial');
-    let lips=0,curbs=0,raised=0,bad=0,seams=0;
+    const uv=geo.getAttribute('uv'),topJoints=new Set<string>();
+    const joint=(i:number)=>[p.getX(i),p.getZ(i),uv.getX(i)].join('/');
+    let lips=0,curbs=0,raised=0,bad=0,seams=0,fronts=0,shifted=0;
     for(let i=0;i<p.count;i++){
       const s=codes.getX(i),y=p.getY(i);
       if(s>=32&&s<64){
+        topJoints.add(joint(i));
         if(y<LIP_LEVEL-.0001||y>SIDEWALK_HEIGHT+.0001)bad++;
         if(y<.116)lips++;
         if(y>.229)raised++;
       }
       if(i%3===0&&s===CURB_STYLE){
         curbs++;
+        // The first triangle spans the two upper corners of the bevel.
+        // The next strip continues both signed coordinates down the face.
+        if(uv.getY(i)===0&&uv.getY(i+2)===0&&uv.getY(i+1)*3<.02){
+          fronts++;
+          for(const j of [i,i+2]){
+            if(!topJoints.has(joint(j))||uv.getX(j)!==uv.getX(j+6))shifted++;
+          }
+        }
         if(cell.bounds.some((limit,k)=>[0,1,2].every(j=>Math.abs((k%2?p.getZ(i+j):p.getX(i+j))-limit)<.001)))seams++;
       }
     }
     expect(lips).toBeGreaterThan(0);expect(curbs).toBeGreaterThan(100);
+    expect(fronts).toBeGreaterThan(0);expect(shifted).toBe(0);
     expect(raised).toBeGreaterThan(100);expect(bad+seams).toBe(0);
     cell.root.visible=false;expect(layer.raisedPavingAt(101,322)).toBeUndefined();
     let disposed=0;geo.addEventListener('dispose',()=>disposed++);

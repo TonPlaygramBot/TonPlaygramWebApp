@@ -50,6 +50,9 @@ function pedestrianPanel(close:boolean) {
 }
 
 type Road = typeof WORLD.roads[number];
+// CityRelief samples height at vertices. A single quad can span over
+// 41 metres while the edge posts sample the terrain every 1.6 metres.
+const lanaDeckSteps=8;
 const lanaSpans=WATER_PATHS.filter(p=>p.lana).flatMap(p=>p.line.slice(1).map((b,i)=>({a:p.line[i],b,radius:p.width/2+CHANNEL_LINER_RUN})));
 
 // A bridge in the map can consist of several short road segments.
@@ -132,6 +135,9 @@ export class InfrastructureLayer {
   private bridgeFinish=new T.MeshStandardMaterial({metalness:.27,roughness:.64});
   private reflectors=new T.MeshStandardMaterial({color:0xd5cbb5,roughness:.35});
   private unit=new T.BoxGeometry(1,1,1);
+  // Keep one metric UV island and one transform for each authored span.
+  // Share the denser box across all streamed cells containing a crossing.
+  private spanUnit=new T.BoxGeometry(1,1,1,2,1,lanaDeckSteps);
   private dummy=new T.Object3D();
   private cells:Cell[]=[];
   private rails:T.InstancedMesh;
@@ -228,6 +234,7 @@ export class InfrastructureLayer {
   private build(cell:Cell){
     const {concrete,paving,wood,asphalt}=this.finishes??=bridgeMaterials(this.surfaces,this.loadAssets);
     const root=new T.Group(),batches=new Map<T.Material,T.Matrix4[]>();
+    let lanaCell=false;
     const box=(material:T.Material,x:number,y:number,z:number,w:number,h:number,d:number,yaw:number)=>{
       this.dummy.position.set(x,y,z);this.dummy.rotation.set(0,yaw,0);this.dummy.scale.set(w,h,d);this.dummy.updateMatrix();
       if(!batches.has(material))batches.set(material,[]);batches.get(material)!.push(this.dummy.matrix.clone());
@@ -251,13 +258,24 @@ export class InfrastructureLayer {
         if(!r.walk)box(paving,x+nx*side*(r.w/2+.64),.19,z+nz*side*(r.w/2+.64),1.24,.1,length,yaw);
       }
       const river=WATER_PATHS.find(p=>p.line.some((b,i)=>i>0&&segmentDistance(x,z,p.line[i-1],b)<p.width/2+8));
+      if(river?.lana)lanaCell=true;
+      // Full-length coping and stringers share the deck stations. Split
+      // only these long pieces inside the existing colour batch, keeping
+      // the many short spindles, collars and reflectors at their old cost.
+      const band=(paint:number,across:number,y:number,w:number,h:number)=>{
+        const steps=length>5 ? lanaDeckSteps : 1;
+        for(let j=0;j<steps;j++){
+          const t=(j+.5)/steps;
+          detail(paint,r.a[0]+dx*t+nx*across,y,r.a[1]+dz*t+nz*across,w,h,length/steps,yaw);
+        }
+      };
       // Metal landing strips sit entirely within these two continuous
       // shared paths, never on the parallel cycleways or over an approach.
       const timber=deck?.way===459034652,etc=deck?.way===176211265;
       if(timber||etc){
         for(const side of [-1,1]){
           const across=side*(r.w/2-.063),along=side*(length/2-.14);
-          detail(timber?0x664934:0xb0a691,x+nx*across,.174,z+nz*across,.126,.012,length,yaw);
+          band(timber?0x664934:0xb0a691,across,.174,.126,.012);
           for(const k of [-.035,.035]){
             detail(k<0?0x747b79:0x3c4343,x+dx*(along+k)/length,.176,z+dz*(along+k)/length,r.w-.26,.016,.052,yaw);
           }
@@ -326,12 +344,10 @@ export class InfrastructureLayer {
           // Overhang coping, recessed shadow course, flanged stringers
           // and cross members remain underneath the existing deck.
           for(const side of [-1,1]){
-            const fx=x+nx*side*half,fz=z+nz*side*half;
-            detail(0xbebcae,fx,.048,fz,.122,.17,length,yaw);
-            detail(0x555c58,fx,-.064,fz,.04,.045,length,yaw);
-            const sx=x+nx*side*half*.87,sz=z+nz*side*half*.87;
-            detail(0x505d5c,sx,-.599,sz,.065,.29,length,yaw);
-            detail(0x697472,sx,-.754,sz,.253,.052,length,yaw);
+            band(0xbebcae,side*half,.048,.122,.17);
+            band(0x555c58,side*half,-.064,.04,.045);
+            band(0x505d5c,side*half*.87,-.599,.065,.29);
+            band(0x697472,side*half*.87,-.754,.253,.052);
           }
           const panels=Math.min(12,Math.ceil(length/4.1));
           for(let j=0;j<panels;j++){
@@ -341,7 +357,9 @@ export class InfrastructureLayer {
         }
       }
     }
-    for(const [material,matrices] of batches){const mesh=new T.InstancedMesh(this.unit,material,matrices.length);matrices.forEach((m,i)=>mesh.setMatrixAt(i,m));mesh.computeBoundingSphere();mesh.receiveShadow=true;mesh.castShadow=material!==this.marker;
+    for(const [material,matrices] of batches){
+      const shape=lanaCell&&material.userData.bridgeRepeat ? this.spanUnit : this.unit;
+      const mesh=new T.InstancedMesh(shape,material,matrices.length);matrices.forEach((m,i)=>mesh.setMatrixAt(i,m));mesh.computeBoundingSphere();mesh.receiveShadow=true;mesh.castShadow=material!==this.marker;
       if(material===this.marker){mesh.name=this.marker.name;mesh.raycast=()=>{};}
       root.add(mesh);
     }
@@ -451,5 +469,6 @@ export class InfrastructureLayer {
     this.railRows.clear();
     for(const mesh of this.pedestrianMeshes){mesh.geometry.dispose();mesh.dispose();}
     this.pedestrianSteel.dispose();this.pedestrianBays=[];this.pedestrianMeshes=[];
+    this.spanUnit.dispose();
     this.cells.forEach(c=>this.release(c));this.rails.dispose();this.mappedGuards.dispose();this.guardGeometry.dispose();this.guardSteel.dispose();this.group.clear();this.group.removeFromParent();this.railGeometry.dispose();this.unit.dispose();this.marker.dispose();this.bridgeFinish.dispose();this.steel.dispose();this.reflectors.dispose();this.surfaces.dispose();this.finishes=undefined;this.cells=[];this.railBins.clear();}
 }

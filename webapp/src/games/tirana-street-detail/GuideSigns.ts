@@ -5,6 +5,7 @@ import type {GuideLine,GuideSignRow} from './guideSignsData.mjs';
 type Site={x:number;z:number;row:GuideSignRow};
 type Nearby=(viewer:{x:number;z:number},radius:number,limit:number)=>Site[];
 const WIDTH=512,HEIGHT=224,CAPACITY=4;
+const boardDepth=.056;
 
 // Galvanised twin posts, collars, folded back, braces and edge returns. The
 // supports never rotate to face the camera. Only the approach gets a legend.
@@ -18,11 +19,19 @@ function supportGeometry(){
   };
   const box=(x:number,y:number,z:number,w:number,h:number,d:number,color:number)=>
     part(new T.BoxGeometry(w,h,d),x,y,z,color);
-  box(0,3,0,2.82,1.26,.056,0x9aabae);
+  // Use the destination plate itself as the front of the folded shell.
+  // A second front just 5 mm behind it can share its depth value in long
+  // approaches. Keep the metal sides and rear, tucked into the folded rim.
+  const shell=new T.BoxGeometry(2.81,1.255,boardDepth);
+  const normal=shell.getAttribute('normal');
+  shell.setIndex(Array.from(shell.index!.array).filter(i=>normal.getZ(i)<.5));
+  shell.clearGroups();
+  part(shell,0,3,0,0x9aabae);
   for(const side of [-1,1]){
     const x=side*.86;
     part(new T.CylinderGeometry(.046,.058,3.45,10),x,1.735,-.14,0x8c9b9e);
-    part(new T.CylinderGeometry(.082,.118,.37,10),x,.195,-.14,0x556169);
+    // Embed the foot to the same depth as a street-name socket.
+    part(new T.CylinderGeometry(.082,.118,.46,10),x,.15,-.14,0x556169);
     part(new T.CylinderGeometry(.087,.091,.055,10),x,.375,-.14,0xa2afb1);
     part(new T.CylinderGeometry(.042,.054,.04,10),x,3.475,-.14,0x53646b);
     for(const y of [2.61,3.39])box(x,y,-.14,.112,.092,.123,0x536369);
@@ -89,7 +98,7 @@ export class GuideSigns {
         vMapUv=guideTile+(vec2(1.)+uv*vec2(510.,222.))/vec2(1024.,448.);
         vEmissiveMapUv=vMapUv;`);
     };
-    const panel=new T.PlaneGeometry(2.75,1.195).translate(0,3,.033);
+    const panel=new T.PlaneGeometry(2.75,1.195).translate(0,3,boardDepth/2);
     panel.setAttribute('guideTile',new T.InstancedBufferAttribute(new Float32Array(CAPACITY*2),2).setUsage(T.DynamicDrawUsage));
     this.supports=new T.InstancedMesh(supportGeometry(),frame,CAPACITY);
     this.faces=new T.InstancedMesh(panel,face,CAPACITY);

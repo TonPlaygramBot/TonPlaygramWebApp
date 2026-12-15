@@ -1,5 +1,6 @@
 import {afterEach,expect,it,vi} from 'vitest';
 import * as T from 'three';
+import {EnvironmentMaterialRegistry} from '../tirana-environment/EnvironmentMaterialRegistry';
 import {UrbanSigns} from './UrbanSigns';
 import {URBAN_SIGNS} from './urbanSignsData.mjs';
 
@@ -54,6 +55,39 @@ it('builds grounded three-dimensional signs with a shared atlas and a bare metal
   expect(back).toBeGreaterThan(5);
  }
  signs.dispose();
+});
+
+it('tracks street lighting once for all four kinds and limits its response to printed faces',()=>{
+ const {signs,batches}=setup();
+ const skin=batches[0].material;
+ const scene=new T.Scene();
+ scene.add(signs.group);
+ const register=vi.fn();
+ const registry=new EnvironmentMaterialRegistry(scene,register);
+ registry.update(0);
+ expect(register).toHaveBeenCalledTimes(1);
+ expect(register).toHaveBeenCalledWith(skin);
+ expect(skin.userData).toMatchObject({environmentLight:'street',nightIntensity:.46});
+ expect(skin.emissiveMap).toBe(skin.map);
+ expect(skin.emissive.getHex()).toBe(0xffffff);
+ const shader={...T.ShaderLib.standard} as Parameters<typeof skin.onBeforeCompile>[0];
+ skin.onBeforeCompile(shader,{} as T.WebGLRenderer);
+ expect(shader.fragmentShader).toContain('totalEmissiveRadiance*=diffuseColor.rgb*enamel');
+ expect(shader.fragmentShader).toContain('step(0.015625,abs(vMapUv.x-0.5))');
+ for(const {geometry} of batches){
+  const p=geometry.getAttribute('position'),uv=geometry.getAttribute('uv'),n=geometry.getAttribute('normal');
+  const mismatches=[];
+  for(let i=0;i<p.count;i++){
+   const printed=p.getZ(i)>.093&&n.getZ(i)>.999;
+   const reflects=Math.abs(uv.getX(i)-.5)>=.015625;
+   if(printed!==reflects)mismatches.push(i);
+  }
+  expect(mismatches).toEqual([]);
+ }
+ signs.dispose();
+ registry.update(3);
+ expect(registry.materials.size).toBe(0);
+ registry.dispose();
 });
 
 it('caps nearby posts, avoids repainting and disposes shared resources once',()=>{

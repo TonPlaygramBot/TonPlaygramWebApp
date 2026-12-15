@@ -115,7 +115,8 @@ function rampGeometry(geo:T.BufferGeometry,ramps:Crossing[],repeat:number){
   geo.deleteAttribute('normal');geo.computeVertexNormals();geo.computeBoundingBox();
 }
 
-type Edge={a:Point;b:Point;bevel:number};
+type PavingAxis={x:number;z:number};
+type Edge={a:Point;b:Point;bevel:number;axis?:PavingAxis};
 type Attribute=T.BufferAttribute|T.InterleavedBufferAttribute;
 // Coordinate keys cover the mapped area at sub-millimetre precision.
 const vertexKey=(p:Attribute,i:number)=>Math.round(p.getX(i)*2048)*134217728+Math.round(p.getZ(i)*2048);
@@ -129,7 +130,7 @@ export class CurbBatch {
   private vertices=new Map<number,number>();
   private edges=new Map<number,Edge>();
   constructor(private bounds:number[],private repeat:number,private slopes:CrossingSlopes){}
-  add(geo:T.BufferGeometry,width:number,projection:Projection) {
+  add(geo:T.BufferGeometry,width:number,projection:Projection,axis?:PavingAxis) {
     if(!geo.getAttribute('position').count)return;
     if(!geo.boundingBox)geo.computeBoundingBox();
     const ramps=geo.boundingBox ? this.slopes.candidates(geo.boundingBox) : [];
@@ -159,7 +160,7 @@ export class CurbBatch {
         const front=(dx*projection.z-dz*projection.x)*u<0;
         const bevel=front&&Math.abs(u-v)<.002&&Math.abs(Math.abs(u)-width/2-.02)<.002
           ? Math.max(0,Math.min(Math.abs(u),Math.abs(v))-width/2) : 0;
-        this.edges.set(key,{a,b,bevel});
+        this.edges.set(key,{a,b,bevel,axis:bevel?axis:undefined});
       }
     }
   }
@@ -170,14 +171,19 @@ export class CurbBatch {
     if(!count)return;
     const pos=new Float32Array(count*3),uv=new Float32Array(count*2);
     let i=0,budget=0;
-    for(const {a,b,bevel} of this.edges.values()){
+    for(const {a,b,bevel,axis} of this.edges.values()){
       if(++budget===384){budget=0;yield;}
       const dx=b[0]-a[0],dz=b[2]-a[2],length=Math.hypot(dx,dz);
       if(length<.005)continue;
       const nx=-dz/length,nz=dx/length;
+      // The front follows the same signed metre coordinate as the top.
+      // Recomputing it from a short clipped edge magnifies Float32 noise
+      // far from the origin and reverses stone colours on one side.
+      // End caps and returns still unwrap along their own edges.
+      const tx=axis?.x??nz,tz=axis?.z??-nx;
       const put=(p:Point,h:number,offset:number)=>{
         pos[3*i]=p[0]+nx*offset;pos[3*i+1]=p[1]-h;pos[3*i+2]=p[2]+nz*offset;
-        uv[2*i]=(p[0]*nz-p[2]*nx)/this.repeat;uv[2*i+1]=h/this.repeat;
+        uv[2*i]=(p[0]*tx+p[2]*tz)/this.repeat;uv[2*i+1]=h/this.repeat;
         i++;
       };
       const strip=(top:number,start:number,bottom:number,end:number)=>{

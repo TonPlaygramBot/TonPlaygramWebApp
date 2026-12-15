@@ -2,6 +2,9 @@ import {expect,test,vi} from 'vitest';
 import * as T from 'three';
 import {WORLD} from '../tiranastreets/shared/world.mjs';
 import {clearRoadSegment} from '../tiranastreets/shared/streetSafety.mjs';
+import {segmentDistance} from '../tiranastreets/shared/streetLayout.mjs';
+import {cityAltitude} from '../tirana-east/cityTerrain.mjs';
+import {WATER_PATHS} from './riverGeometry';
 import {bridgeRailSections,lanaBridgeDeck} from './infrastructureCore.mjs';
 import {InfrastructureLayer} from './InfrastructureLayer';
 import {EnvironmentMaterials} from './EnvironmentMaterials';
@@ -9,6 +12,82 @@ import {EnvironmentMaterials} from './EnvironmentMaterials';
 const bridges=WORLD.roads.filter(r=>lanaBridgeDeck(r));
 const wood={x:-645.965,z:563.01};
 const marker='Lana · recessed bridge markers';
+
+test('Lana curb and slab edges follow the relief beneath the visible parapet feet',()=>{
+  const layer=new InfrastructureLayer(false);
+  const lana=WATER_PATHS.filter(p=>p.lana);
+  const crossings=WORLD.roads.filter(r=>{
+    if (!r.bridge || r.tunnel) return false;
+    const x=(r.a[0]+r.b[0])/2,z=(r.a[1]+r.b[1])/2;
+    return lana.some(p=>p.line.some((v,i)=>i>0&&segmentDistance(x,z,p.line[i-1],v)<p.width/2+8));
+  });
+  const seen=new WeakSet<T.InstancedMesh>();
+  const faces:{matrix:T.Matrix4;geometry:T.BufferGeometry}[]=[];
+  const shared=new Set<T.BufferGeometry>();
+  let seconds=0,checked=0,worst=0,original=0;
+  for(const r of crossings) {
+    const dx=r.b[0]-r.a[0],dz=r.b[1]-r.a[1],length=Math.hypot(dx,dz);
+    const x=r.a[0]+dx/2,z=r.a[1]+dz/2;
+    layer.update({x,z},seconds++);
+    layer.group.traverseVisible(mesh=>{
+      if(!(mesh instanceof T.InstancedMesh)||seen.has(mesh)||!mesh.material.userData.bridgeRepeat)return;
+      seen.add(mesh);
+      for(let i=0;i<mesh.count;i++){
+        const matrix=new T.Matrix4();
+        mesh.getMatrixAt(i,matrix);
+        const y=matrix.elements[13];
+        if(Math.abs(y+.16)<.001||Math.abs(y-.19)<.001)faces.push({matrix,geometry:mesh.geometry});
+      }
+    });
+    const posts=new Set(bridgeRailSections(r,clearRoadSegment).flatMap(s=>[s.a.join(','),s.b.join(',')]));
+    if(!posts.size)continue;
+    for(const side of [-1,1]){
+      // Pedestrian posts sit on the slab, vehicle bridge posts on the curb.
+      const offset=r.walk ? 0 : side*(r.w/2+.64);
+      const face=faces.find(({matrix:{elements:m}})=>
+        Math.abs(m[13]-(r.walk?-.16:.19))<.001 &&
+        Math.hypot(m[12]-x-offset*dz/length,m[14]-z+offset*dx/length)<.002);
+      if(!face)throw Error('Missing deck at '+[x,z]);
+      const {matrix,geometry}=face;
+      shared.add(geometry);
+      const {position,normal}=geometry.attributes;
+      const edge:T.Vector3[]=[];
+      // Apply the same per-vertex lift as CityRelief to the actual box
+      // instances, then interpolate along the edge as the GPU does.
+      for(let i=0;i<position.count;i++){
+        if(normal.getY(i)<.99||position.getX(i)*side<.4999)continue;
+        const q=new T.Vector3().fromBufferAttribute(position,i).applyMatrix4(matrix);
+        q.y+=cityAltitude(q.x,q.z);
+        edge.push(q);
+      }
+      edge.sort((a,b)=>(a.x-b.x)*dx+(a.z-b.z)*dz);
+      const first=edge[0],last=edge[edge.length-1];
+      const at=(x:number,z:number,a:T.Vector3,b:T.Vector3)=>{
+        const t=((x-a.x)*dx+(z-a.z)*dz)/((b.x-a.x)*dx+(b.z-a.z)*dz);
+        return a.y+(b.y-a.y)*t;
+      };
+      for(const post of posts){
+        const [px,pz]=post.split(',').map(Number);
+        if(((px-x)*dz-(pz-z)*dx)*side<=0)continue;
+        const base=cityAltitude(px,pz)+(r.walk?.14:.24);
+        const j=edge.findIndex(q=>(q.x-px)*dx+(q.z-pz)*dz>=0);
+        const i=j<0?edge.length-1:Math.max(1,j);
+        original=Math.max(original,Math.abs(base-at(px,pz,first,last)));
+        worst=Math.max(worst,Math.abs(base-at(px,pz,edge[i-1],edge[i])));
+        checked++;
+      }
+    }
+  }
+  console.log('Lana bridge edge lift',{crossings:crossings.length,checked,original,worst});
+  expect(checked).toBeGreaterThan(2200);
+  expect(original).toBeGreaterThan(.08);
+  expect(worst).toBeLessThan(.009);
+  expect(shared.size).toBe(1);
+  const dispose=vi.fn();
+  for(const geometry of shared)geometry.addEventListener('dispose',dispose);
+  layer.dispose();layer.dispose();
+  expect(dispose).toHaveBeenCalledOnce();
+},30000);
 
 test('20 exact maps, including distinct pedestrian and cycleway finishes on the same crossing',()=>{
   expect(bridges).toHaveLength(20);

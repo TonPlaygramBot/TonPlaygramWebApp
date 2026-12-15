@@ -2,11 +2,27 @@
 import * as T from 'three';
 import {expect,it,vi} from 'vitest';
 import {groundHeight} from '../tirana-east/terrainCore.mjs';
-import {BENCH_FINISHES,BENCH_WIDTH} from './BenchKits';
+import {BENCH_FINISHES,BENCH_WIDTH,benchKit} from './BenchKits';
 import {BENCHES} from './benchSites.mjs';
 import {ParkFurniture} from './ParkFurniture';
 
 const meshes=(layer:ParkFurniture)=>layer.group.children as T.InstancedMesh[];
+
+it.each([0,4])('rests every backrest board against the face of the tilted posts (finish %i)',style=>{
+  const g=benchKit(style);
+  const p=g.getAttribute('position'),n=g.getAttribute('normal');
+  const post:number[]=[],boards:number[]=[];
+  for(let i=0;i<p.count;i++){
+    const x=Math.abs(p.getX(i)),y=p.getY(i);
+    const depth=p.getZ(i)*Math.cos(.152)-y*Math.sin(.152);
+    if(y>.88&&x>.58&&x<.65)post.push(depth);
+    if(y>.54&&x>.8&&n.getZ(i)>.95)boards.push(depth);
+  }
+  expect(post.length).toBeGreaterThan(0);
+  expect(boards).toHaveLength((style===0?3:5)*6);
+  for(const depth of boards)expect(depth).toBeCloseTo(Math.min(...post),6);
+  g.dispose();
+});
 
 // Independently select from every mapped seat. Instance order can change,
 // but the visible finish, transform, colour and resident priority must agree.
