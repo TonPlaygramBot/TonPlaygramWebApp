@@ -56,11 +56,12 @@ test('Tahir Sinani exception only applies to the documented conflicting height a
  }
 });
 
-test('Kavajës photo estimates apply only to the exact four mapped footprints and retain shop clearance', async () => {
+test('Kavajës photo estimates apply only to the exact eight mapped footprints and retain shop clearance', async () => {
  const {NEIGHBOURHOOD}=await import('../webapp/src/games/tirana-neighbourhood/data.mjs');
  const {facadeEdges}=await import('../webapp/src/games/tirana-city-source/sourceCore.mjs');
  const {kavajaFrontage}=await import('../webapp/src/games/tirana-neighbourhood/kavajaFrontage.mjs');
- const observations=[['1170406859',6,1],['1170406860',4,1],['1170406861',4,1],['1170406862',5,3]];
+ const observations=[['1170406859',6,1],['1170406860',4,1],['1170406861',4,1],['1170406862',5,3],
+  ['400651071',3,2],['1010185352',6,2],['1196135047',4,2],['1196135182',4,1]];
  for (const [id,count,fronts] of observations){
   const source=NEIGHBOURHOOD.buildings.find(row=>row.id===id);
   assert.equal(source.h,3.2);
@@ -88,7 +89,7 @@ test('Kavajës photo estimates apply only to the exact four mapped footprints an
   }
   const changed=source.p.map(([x,z],i)=>[x+(i===1 ? .01 : 0),z]);
   for (const patch of [{p:changed},{holes:[[]]},{levels:8},{heightSource:'height'},
-   {tags:{...source.tags,building:'yes'}},{tags:{...source.tags,'building:levels':'4'}},
+   {tags:{...source.tags,building:source.tags.building==='yes'?'retail':'yes'}},{tags:{...source.tags,'building:levels':'4'}},
    {tags:{...source.tags,height:'14.8'}}]){
    const updated={...source,...patch};
    assert.equal(reviewedBuildingHeight(updated),updated);
