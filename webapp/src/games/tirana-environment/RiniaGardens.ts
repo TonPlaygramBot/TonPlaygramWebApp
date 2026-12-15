@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { LANDMARK_DATA } from '../tirana-city-source/landmarkData.mjs';
 import { GardenSurface } from '../tirana-landmarks/UrbanJunctionDetails';
+import { BENCHES } from '../tirana-neighbourhood/benchSites.mjs';
 import { RINIA_BEDS, RINIA_PONDS, RINIA_SEATS, type RiniaBed } from './riniaGardens.mjs';
 
 type Blocked = (x:number, z:number, radius:number) => boolean;
@@ -73,13 +74,29 @@ function hardscape(blocked?:Blocked) {
       }
     }
   }
-  for(const [,x,z] of RINIA_SEATS){
-    if(blocked?.(x,z,1.47))continue;
-    // The three southern seats abut the path. Set the paving into the lawn.
-    const offset=z>394?.71:0;
+  // Keep the joints clear of the supports at ±.615 m. The paving shares
+  // the exact rotation of the bench instance, including at diagonal paths.
+  const columns=[-1.215,-.7,0,.7,1.215];
+  const corners=[[-1.21,-.635],[-1.21,.635],[1.21,.635],[1.21,-.635]];
+  for(const [id,x,z] of RINIA_SEATS){
+    const seat=BENCHES.find(row=>row[0]===id);
+    if(!seat)continue;
+    const c=Math.cos(seat[3]),s=Math.sin(seat[3]);
+    // On the southern path the closest seat centre is .22 m from the
+    // walkway edge. Leave .205 m of paving in front, towards local -Z.
+    const offset=z>394?.43:0;
+    if(blocked?.(x,z,Math.max(1.47,Math.hypot(1.21,.635+offset))))continue;
+    const at=(u:number,v:number,y=.083):V=>[x+c*u+s*(v+offset),y,z-s*u+c*(v+offset)];
+    // Recessed stone bed closes the exposed perimeter and the ten-mm joints.
+    const bed=corners.map(([u,v])=>at(u,v,.074));
+    stone.face(bed[0],bed[1],bed[2],bed[3],0x8d8579);
+    for(let i=0;i<4;i++){
+      const [a,b]=corners[i],[u,v]=corners[(i+1)%4];
+      stone.face(at(a,b,.01),at(u,v,.01),at(u,v),at(a,b),0x988f80);
+    }
     for(let j=0;j<4;j++)for(let i=0;i<2;i++){
-      const a=x-1.216+j*.61, b=z+offset-.64+i*.64;
-      stone.face([a,.083,b],[a,.083,b+.63],[a+.6,.083,b+.63],[a+.6,.083,b],
+      const a=columns[j]+.005,b=columns[j+1]-.005,v=-.635+i*.64;
+      stone.face(at(a,v),at(a,v+.63),at(b,v+.63),at(b,v),
         (j+i)%2?0xbfb7a7:0xcfc8ba);
       pieces++;
     }

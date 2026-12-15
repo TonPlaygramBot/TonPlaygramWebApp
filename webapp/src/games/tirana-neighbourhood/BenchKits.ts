@@ -44,19 +44,24 @@ export function benchKit(style:number) {
   }else{
     const wood=[0x9c5935,0xab6438,0xbf7945,0xae633b,0x985335];
     const colours=metal?[0x557072,0x647d7e]:wood;
+    const tilt=.152,postY=.652,postZ=.263,postDepth=.06,boardDepth=.042;
     const n=metal?8:5,pitch=.55/n;
     for(let j=0;j<n;j++){
       box(0,.457,(j+.5)*pitch-.275,BENCH_WIDTH,.042,pitch-.013,colours[j%colours.length]);
     }
+    // The backless timber seat also serves the narrow path-side pads
+    // at Rinia. Inset the legs symmetrically so the whole 150 mm plate
+    // fits within the 205 mm available from the centreline to the path.
+    const legOffset=style===1 ? .12 : .185;
     for(const side of [-1,1]){
       const x=.615*side;
-      for(const z of [-.185,.185]){
+      for(const z of [-legOffset,legOffset]){
         box(x,.022,z,.132,.044,.15,iron);
         box(x,.21,z,.058,.36,.058,iron);
       }
       box(x,.409,0,.084,.059,.54,iron);
       if(!back)continue;
-      box(x,.652,.263,.057,.495,.06,iron,.152);
+      box(x,postY,postZ,.057,.495,postDepth,iron,tilt);
       // Bent metal arms with rounded front corners, set outside the slats.
       const rail=new T.CatmullRomCurve3([
         new T.Vector3(x,.462,-.169),new T.Vector3(x,.608,-.177),
@@ -68,11 +73,14 @@ export function benchKit(style:number) {
     if(back){
       const levels=metal?5:3;
       for(let i=0;i<levels;i++){
-        const k=i/levels;
-        const y=.555+(i+.5)*.35/levels,z=.197+.054*k;
-        box(0,y,z,BENCH_WIDTH,.35/levels-.019,.042,colours[(i+2)%colours.length],.152);
+        // Each board meets the tilted post on the same plane, independent
+        // of slat count. Measure the setback along the face normal.
+        const y=.555+(i+.5)*.35/levels;
+        const z=postZ+(y-postY)*Math.tan(tilt)-(postDepth+boardDepth)/2/Math.cos(tilt);
+        box(0,y,z,BENCH_WIDTH,.35/levels-.019,boardDepth,colours[(i+2)%colours.length],tilt);
         if(!metal)for(const side of [-1,1]){
-          add(new T.CylinderGeometry(.012,.012,.012,6).rotateX(Math.PI/2).translate(side*.615,y,z-.02),0xd0c3a4);
+          add(new T.CylinderGeometry(.012,.012,.012,6).rotateX(Math.PI/2+tilt)
+            .translate(side*.615,y+Math.sin(tilt)*boardDepth/2,z-Math.cos(tilt)*boardDepth/2),0xd0c3a4);
         }
       }
     }
