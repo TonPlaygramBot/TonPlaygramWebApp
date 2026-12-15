@@ -37,3 +37,12 @@ export function downtownPlayPoint(places, buildings, clear) {
   if (!clear(site.x, site.z, PLAY_RADIUS)) return undefined;
   return site;
 }
+
+// Estimated orientation of planted strips in the garden. Fit the six
+// footprints offline against the mapped paths, pavilion, trees and seats.
+const beds=[[467.1,355.3],[472.5,346.5],[479.8,341.8],[491,337.4],[496.2,349.7],[492.6,356.8]];
+export function gardenBedCentres(places,buildings,excluded) {
+  if (!places.some(p=>p.id==='way/713797728' && p.category==='park' && p.ring?.length) ||
+      !buildings.some(b=>b.id==='1092201694')) return [];
+  return beds.filter(([x,z])=>!excluded(x,z,3.15));
+}

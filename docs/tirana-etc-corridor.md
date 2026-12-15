@@ -7,3 +7,24 @@ This shared scenic layer leaves all existing road, pedestrian navigation, collis
 - **Kënd lojërash by Downtown One:** [the developer](https://www.dt1.al/rreth-downtown-one/sherbime/?lang=en) lists an outdoor children's ground-floor playground. The separate mapped playground point [9381914388](https://www.openstreetmap.org/node/9381914388) is beside the tower. Pad extent, colors and equipment are original compact approximations, not a measured plan or a claim that the point is the operator’s facility. The feature checks walking/carriageway, footprint, and race clearance; it does not generate new assigned land or move along the street.
 
 No third-party photographs or sponsor graphics are included in this source change. Geographic anchor data © OpenStreetMap contributors (ODbL).
+
+## Bajram Curri and 7 Xhuxhat
+
+The architectural pass uses the same three footprints in Tirana 27 and Racing.
+
+- **[Downtown One](https://www.openstreetmap.org/way/1255594721)** keeps the 140 m and 37 storeys in the existing architect profile. The [MVRDV project description published on 25 March 2019](https://www.architectmagazine.com/project-gallery/downtown-one_o) describes the orientation toward Skanderbeg Square, an asymmetric relief of Albania, commercial ground floor and park. The broad façades now have paired lights inside stone surrounds. The narrow returns have slit windows. The main relief faces the square and the secondary elevation has shorter projections. Individual depths, room patterns, rear elevation and colours are estimated. No change was made to the height for the conflicting OSM tags.
+- **[Galeria ETC](https://www.openstreetmap.org/way/535208028)** has a continuous curved roof edge and wider silver ribbons. The two terracotta wings now have stacked balcony slabs and dark balustrades over their glazed base. Floor spacing, balcony count, podium extent and alignment with the existing panel are interpretations. The [contractor photographs](https://www.metalyapi.com/projects/european-trade-centre) have no known capture date.
+- **[7 Xhuxhat park](https://www.openstreetmap.org/way/713797728)** sits above the [mapped underground car park](https://www.openstreetmap.org/way/1055067751). The [unnamed footprint](https://www.openstreetmap.org/way/1092201694) has no mapped storey count. The model uses the low yellow fascia and glazed frame visible at the base of Downtown One. Matching this structure to the footprint is an interpretation. The height of 3.86 m is a visual estimate in place of an automatically assigned 21 m. No change is made to gameplay heights, car park access or the footprint.
+- Six low garden beds with slatted seats follow the orientation of the surrounding landscaped strips. The [mapped playground point](https://www.openstreetmap.org/node/9381914388) uses the shared curved slide and seesaw model. These are illustrative arrangements. The play equipment, exact layout of the beds and current state of the structure are unverified. The project uses no image tiles or photographic textures from the references.
+
+### Street references
+
+- [IrdiIs, 12 February 2026](https://panoramax.xyz/#pic=35630e48-95db-481f-9e17-5a34b85bfcb7) shows the dark ETC base and terracotta wings on the right of the eastbound camera image. [IrdiIs, 27 February 2026](https://panoramax.xyz/#pic=5b3c0895-dd81-41f4-8a4d-ce95ac63c49b) shows the pale grid and ground-floor glazing of Downtown One. Both are Panoramax photographs licensed [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+- Wikimedia Commons photographs under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). BBB2021, [8 August 2023](https://commons.wikimedia.org/wiki/File:Downtown_One_Galeria_ETC.jpg), shows the ETC balconies. BBB2021, 16 January 2025, shows the [tower face](https://commons.wikimedia.org/wiki/File:Downtown_One_Tirana_2025_2.jpg) and [park-side yellow fascia](https://commons.wikimedia.org/wiki/File:Downtown_One_Tirana_2025_5.jpg). [Ivan Ruggiero (Wikimedia), 11 June 2024](https://commons.wikimedia.org/wiki/File:Downtown_One_3.jpg), shows the narrow return, low planting and seating.
+- [Esri World Imagery](https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9), viewed 15 December 2026. Aerial context for the orientation of garden strips only. The capture date is unknown.
+
+### Verification
+
+Run `node --test test/tiranaDowntownGarden.test.mjs test/tiranaCentralArchitecture.test.mjs test/tiranaEtcCorridor.test.mjs` and `npm run test:navigation --prefix webapp -- DowntownGarden.navigation CentralArchitecture.navigation`.
+
+The tower cladding now uses four flat material batches with 5,600 triangles, replacing 2,268 individual box inputs with 27,216 triangles before merging. ETC trim has 5,946 triangles. These counts exclude the retained shell. The pavilion uses 256 trim triangles. The beds reuse one instanced geometry and the playground uses one vertex-colour mesh.
