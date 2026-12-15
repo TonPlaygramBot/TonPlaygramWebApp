@@ -34,6 +34,7 @@ import accountRoutes from './routes/account.js';
 import profileRoutes from './routes/profile.js';
 import twitterAuthRoutes from './routes/twitterAuth.js';
 import airdropRoutes from './routes/airdrop.js';
+import presaleRoutes from './routes/presale.js';
 import checkinRoutes from './routes/checkin.js';
 import rangeChallengeRoutes from './routes/rangeChallenge.js';
 import socialRoutes from './routes/social.js';
@@ -381,6 +382,7 @@ if (process.env.ENABLE_TWITTER_OAUTH === 'true') {
   app.use('/api/twitter', twitterAuthRoutes);
 }
 app.use('/api/airdrop', airdropRoutes);
+app.use('/api/presale', presaleRoutes);
 app.use('/api/checkin', checkinRoutes);
 app.use('/api/range-challenge', requireDatabase, rangeChallengeRoutes);
 app.use('/api/social', socialRoutes);
