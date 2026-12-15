@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Coins, Gift, ListChecks, Pickaxe } from 'lucide-react';
+import { Coins, ListChecks, Pickaxe } from 'lucide-react';
 import WelcomeAirdropPreview from '../components/WelcomeAirdropPreview.jsx';
 import { getTelegramId } from '../utils/telegram.js';
 import { BOT_USERNAME } from '../utils/constants.js';
@@ -29,11 +29,11 @@ export default function Earn() {
   return (
     <main className="hub-page earn-page app-theme-page">
       <header className="hub-hero">
-        <span className="hub-kicker"><Coins size={15} /> In-app rewards</span>
-        <h1>Earn TPG</h1>
-        <p>Check your welcome bonus, start mining or complete a task.</p>
-        <nav className="launch-links" aria-label="Earn sections">
-          <Link to="#airdrop"><Gift size={16} /> Airdrop</Link>
+        <span className="hub-kicker"><Coins size={15} /> Rewards centre</span>
+        <h1>Earn</h1>
+        <p>Mine TPG and complete rewarding tasks from one organised place.</p>
+        <nav className="hub-jump-links" aria-label="Earn sections">
+          <Link to="#airdrop">Welcome Bonus</Link>
           <Link to="#mining"><Pickaxe size={16} /> Mining</Link>
           <Link to="#tasks"><ListChecks size={16} /> Tasks</Link>
         </nav>
