@@ -1,20 +1,45 @@
 import * as T from 'three';
+import {lightLeafCards} from './leafCardShape';
+export {foldLeafCards,lightLeafCards} from './leafCardShape';
+import {updateActiveTreeInstances} from './DistantBroadleafLayer';
 import type {ImportedTree} from './ImportedTreeLayer';
 
 type Spray={x:number;y:number;z:number;w:number;h:number;shade:number};
 const hash=(n:number)=>{const v=Math.sin(317.51*n+73.97)*45781.26;return v-Math.floor(v);};
 
-// A set of drooping outer sprays, shoulder sprays and a broken sunlit crown.
-// Trunk coordinates, heights and spread come from the existing tree owner.
+// Colour shifts for art direction, not a botanical survey. The existing form
+// and location always win. Adjacent street trees share a palette, with a small
+// deterministic variation that follows the same trunk across all LODs.
+function palette(r:number,g:number,b:number){
+ return [0,1,2,3,4,5,6].map(i=>new T.Color(
+  r*(.88+.24*hash(i+30)),g*(.91+.18*hash(i+52)),b*(.84+.32*hash(i+6))));
+}
+const tonesByHabit={
+ upright:palette(1.04,1.02,.94),garden:palette(.84,1.01,1.13),
+ column:palette(.63,.85,1.03),umbrella:palette(.93,.96,1.09),
+ bank:palette(.82,1.04,1.23),avenue:palette(1.12,1.04,.91),
+};
+export function canopyTint(shape:string,zone:string,seed:number){
+ const palette=shape==='column'?tonesByHabit.column
+  :zone==='lana-verge'?tonesByHabit.bank
+  :zone==='boulevard'||zone==='myslym-shyri'?tonesByHabit.avenue
+  :shape==='umbrella'?tonesByHabit.umbrella:shape==='garden'?tonesByHabit.garden:tonesByHabit.upright;
+ return palette[Math.abs(Math.floor(seed))%palette.length];
+}
+
+// Alternate long and short limbs instead of distributing identical balls
+// around a spiral. Three neighbouring sprays share a branch, leaving gaps
+// at the outer edge and between the shoulders of the crown.
 export function crownSprays(upright:boolean){
  const sprays:Spray[]=[];
  for(let i=0;i<58;i++){
-  const t=i/58,a=i*2.39996+(upright?1.2:0);
-  const r=(.16+hash(61+i)*.195)*Math.sqrt(1-t*t*.95);
+  const branch=Math.floor(i/3),twig=i%3,t=branch/19;
+  const a=branch*2.39996+(upright?1.2:0)+(twig-1)*(.24+.31*hash(i));
+  const r=(.22+hash(61+branch)*.105+.033*twig)*Math.sqrt(1-t*t*.97);
   const x=r*Math.cos(a),z=r*Math.sin(a);
-  const y=(upright?.59:.44)+t*(upright?.28:.43)+(hash(i+100)-.5)*.085+.055*Math.cos(a*3);
-  const w=.098+hash(i+53)*.048,h=(upright?.082:.108)+.03*hash(i+24);
-  sprays.push({x,y:Math.min(.998-h,y),z,w,h,shade:.57+.28*t+hash(i+12)*.18});
+  const y=(upright?.565:.45)+t*(upright?.32:.43)+(hash(i+100)-.5)*.08+.052*Math.cos(a*3)-.024*(twig-1);
+  const w=.106+hash(i+53)*.05,h=(upright?.085:.104)+.034*hash(i+24);
+  sprays.push({x,y:Math.min(.998-h,y),z,w,h,shade:.59+.36*t+hash(i+12)*.22});
  }
  return sprays;
 }
@@ -28,24 +53,46 @@ function canvasTexture(size:number,paint:(ctx:CanvasRenderingContext2D)=>void){
  return texture;
 }
 
-const tones=['#283a24','#314522','#3c5029','#495f30','#566c36','#637b3d','#778948','#8c9b4f','#a2ab60'];
-// Cluster the leaves along short sprays, retaining small gaps between them.
-// The four distant views are projections of the same volumes used up close.
+const tones=['#1e3522','#284426','#36532d','#435f30','#527039','#648240','#7b944b','#94a75a','#adb964'];
+// A forked shoot with pairs of leaves attached to the twigs. Shade one
+// side of each blade at close range. At card scale paint only its silhouette.
 function leaves(ctx:CanvasRenderingContext2D,x:number,y:number,w:number,h:number,seed:number,shade:number,dense:boolean){
- const count=dense?39:9;
- for(let j=0;j<count;j++){
-  const k=seed+j*23,angle=2.4*j,rad=.18+hash(k+121)*.58;
-  const cx=x+w*Math.cos(angle)*rad,cy=y+h*Math.sin(angle)*rad;
-  const light=shade+.19*(y-cy)/h+.17*(hash(k+29)-.55);
-  for(let i=0;i<(dense?7:5);i++){
-   const t=k+i*5,a=hash(t)*Math.PI*2;
-   const size=(dense?.068:.124)+hash(t+8)*(dense?.065:.105);
-   const spread=i===0?0:dense?.143:.24;
-   const tone=Math.max(0,Math.min(8,Math.floor((light-.46)*9+(hash(t+15)-.5)*3+(i===0?-1:1))));
-   ctx.fillStyle=tones[tone];
-   ctx.beginPath();
-   ctx.ellipse(cx+Math.cos(a)*w*spread,cy+Math.sin(a)*h*spread,w*size*(i===0?1.95:1),h*size*(i===0?1.4:.55),a,0,Math.PI*2);
-   ctx.fill();
+ const arms=dense?12:6,pairs=dense?6:3,leavesPerTwig=dense?11:3;
+ const fine=dense&&typeof ctx.quadraticCurveTo==='function';
+ function stem(x1:number,y1:number,x2:number,y2:number,width:number){
+  if(!fine)return;
+  ctx.strokeStyle='#483e24';ctx.lineWidth=width;
+  ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();
+ }
+ for(let j=0;j<arms;j++){
+  const k=seed+j*121,angle=j*2.4+.27*hash(k),rad=.53+.30*hash(k+121);
+  const dx=Math.cos(angle)*w*rad,dy=Math.sin(angle)*h*rad;
+  stem(x,y,x+dx,y+dy,1.3);
+  for(let i=0;i<pairs;i++){
+   const f=(i+1)/pairs,t=k+i*19;
+   const a=angle+(i%2?1:-1)*(.67+.77*hash(t+4));
+   const tw=(dense?.1:.13)+(1-f*.53)*.21*hash(t+5);
+   const cx=x+dx*f,cy=y+dy*f;
+   stem(cx,cy,cx+w*tw*Math.cos(a),cy+h*tw*Math.sin(a),.65);
+   const light=shade+.26*(y-cy)/h+.27*(hash(t+3)-.56);
+   for(let l=0;l<leavesPerTwig;l++){
+    const s=t+l,b=a+(l%2?1:-1)*(.54+hash(s+9)*1.23);
+    const length=(dense?.056:.14)*(1+.87*hash(s+3));
+    const bx=cx+w*tw*l/leavesPerTwig*Math.cos(a),by=cy+h*tw*l/leavesPerTwig*Math.sin(a);
+    const tone=T.MathUtils.clamp(Math.floor((light-.41)*9+(hash(s+15)-.5)*4),0,8);
+    ctx.fillStyle=tones[tone];ctx.beginPath();
+    if(fine){
+     const vx=w*length*Math.cos(b),vy=h*length*Math.sin(b),midX=bx+.5*vx,midY=by+.5*vy;
+     // Lit margin and a tapered tip. The centre seam follows the blade.
+     ctx.moveTo(bx,by);ctx.quadraticCurveTo(midX-vy*.52,midY+vx*.52,bx+vx,by+vy);
+     ctx.quadraticCurveTo(midX+vy*.43,midY-vx*.43,bx,by);ctx.fill();
+     ctx.fillStyle=tones[Math.min(8,tone+1)];ctx.beginPath();ctx.moveTo(bx,by);
+     ctx.quadraticCurveTo(midX-vy*.52,midY+vx*.52,bx+vx,by+vy);
+    }else{
+     ctx.ellipse(bx,by,w*length*.64,h*length*.36,b,0,Math.PI*2);
+    }
+    ctx.fill();
+   }
   }
  }
 }
@@ -65,7 +112,8 @@ function makeMaps(){
  const atlas=canvasTexture(512,ctx=>{
   for(const upright of [true,false])for(const side of [false,true])paintView(ctx,upright,side);
  });
- const twig=canvasTexture(128,ctx=>leaves(ctx,64,64,65,65,74,.91,true));
+ const twig=canvasTexture(256,ctx=>leaves(ctx,128,128,122,122,74,.92,true));
+ twig.anisotropy=2;
  return {atlas,twig,owners:0};
 }
 let shared:ReturnType<typeof makeMaps>|undefined;
@@ -76,13 +124,13 @@ export function crownGeometry(upright:boolean){
   for(let j=0;j<3;j++){
    const theta=i*2.4+j*Math.PI/3;
    const n=vertices.length/3;
-   const pitch=(hash(i+j+33)-.5)*1.25;
+   const pitch=(hash(i*3+j+33)-.5)*1.65;
    for(const [u,v] of [[-1,-1],[1,-1],[1,1],[-1,1]]){
     const x=q.x+q.w*u*Math.cos(theta)+q.h*v*Math.sin(theta)*Math.sin(pitch);
     const y=q.y+q.h*v*Math.cos(pitch);
     const z=q.z+q.w*u*Math.sin(theta)-q.h*v*Math.cos(theta)*Math.sin(pitch);
-    vertices.push(x,y,z);uv.push(u*.5+.5,v*.5+.5);
-    const light=q.shade*(v>0?1.23:.74);
+    vertices.push(x,y,z);uv.push((j===1?-u:u)*.5+.5,v*.5+.5);
+    const light=q.shade*(v>0?1.35:.72);
     colors.push(light,light,light);
     const normal=new T.Vector3(x,.16+(y-.6)*.7,z).normalize();
     normals.push(normal.x,normal.y,normal.z);
@@ -108,7 +156,7 @@ export class CrownFoliage {
  private transform=new T.Object3D();
  private batches=new Map<boolean,T.InstancedMesh>();
  private dead=false;
- constructor(private group:T.Group){this.maps.owners++;}
+ constructor(private group:T.Group){this.maps.owners++;lightLeafCards(this.material);}
  begin(){for(const mesh of this.batches.values())mesh.count=0;}
  add(t:ImportedTree){
   if(this.dead||t.shape==='column')return;
@@ -126,14 +174,13 @@ export class CrownFoliage {
   this.transform.rotation.y=t.seed*2.399;
   this.transform.scale.set(t.crown,t.height,t.crown);
   this.transform.updateMatrix();
+  mesh.setColorAt(mesh.count,t.tint??canopyTint(t.shape,t.zone??'',t.seed));
   mesh.setMatrixAt(mesh.count++,this.transform.matrix);
  }
  end(){
   for(const mesh of this.batches.values()){
    mesh.visible=mesh.count>0;
-   if(!mesh.count)continue;
-   mesh.instanceMatrix.clearUpdateRanges();
-   mesh.instanceMatrix.addUpdateRange(0,mesh.count*16);mesh.instanceMatrix.needsUpdate=true;
+   updateActiveTreeInstances(mesh);
   }
  }
  dispose(){

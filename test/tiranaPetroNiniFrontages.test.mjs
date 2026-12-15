@@ -31,11 +31,13 @@ test('KMY and Vjosa retain existing frontage identities rather than adding dupli
  assert.equal(petroNiniFrontages({...QUARTER,storefronts:[]}),null);
 });
 
-test('no exterior descending treads at Byrektore, but Century 21 and neighboring flights stay',()=>{
+test('recessed descent to Byrektore and separate ascent to Century 21 preserve neighboring flights',()=>{
  const lower={buildingId:'651919189',elevation:'basement',base:.22,width:3.12};
- assert.deepEqual(petroMarketSteps({...lower,name:'BYREKTORE'}),[]);
- const office=petroMarketSteps({...lower,name:'CENTURY 21 WEST',elevation:'upper',base:1.45});
- assert.ok(office.length>=3&&office.every(step=>step.direction==='up'));
+ const bakery=petroMarketSteps({...lower,name:'BYREKTORE'});
+ assert.equal(bakery.length,6);
+ assert.ok(bakery.every(s=>s.direction==='down'&&s.x<0));
+ const office=petroMarketSteps({...lower,name:'CENTURY 21 WEST',elevation:'upper',base:1.80});
+ assert.ok(office.length===10&&office.every(step=>step.direction==='up'&&step.x>0));
  const restaurant=petroMarketSteps({...lower,name:'RESTORANT VJOSA',sourceId:PETRO_VJOSA_ID});
  assert.ok(restaurant.length>=3&&restaurant.every(step=>step.direction==='down'));
  assert.ok(petroMarketSteps({...lower,name:'Celular.al'}).length);

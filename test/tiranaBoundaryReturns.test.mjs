@@ -7,11 +7,12 @@ import {ORDINARY_BOUNDARY_PANELS} from '../webapp/src/games/tirana-environment/m
 import {RESIDENTIAL_AREA_BOUNDARY_PANELS} from '../webapp/src/games/tirana-environment/mappedResidentialAreaBoundaryData.mjs';
 import {RESIDENTIAL_FRONTAGE_PANELS} from '../webapp/src/games/tirana-environment/mappedResidentialFrontageData.mjs';
 import {RESIDENTIAL_RETURN_PANELS} from '../webapp/src/games/tirana-environment/mappedResidentialReturnData.mjs';
+import {PITCH_FENCES} from '../webapp/src/games/tirana-environment/mappedPitchFences.mjs';
 import {BOUNDARY_INFILL} from '../webapp/src/games/tirana-environment/mappedBoundaryInfill.mjs';
 import {BOUNDARY_EXTENSIONS} from '../webapp/src/games/tirana-environment/mappedBoundaryExtensions.mjs';
 
 const rows=[...CLIPPED_WALL_PANELS,...ORDINARY_BOUNDARY_PANELS,...RESIDENTIAL_AREA_BOUNDARY_PANELS,
-  ...RESIDENTIAL_FRONTAGE_PANELS,...RESIDENTIAL_RETURN_PANELS,...BOUNDARY_EXTENSIONS,...BOUNDARY_INFILL];
+  ...RESIDENTIAL_FRONTAGE_PANELS,...RESIDENTIAL_RETURN_PANELS,...BOUNDARY_EXTENSIONS,...BOUNDARY_INFILL,...PITCH_FENCES];
 const key=(x,z)=>x+','+z;
 const entry=new URL('../webapp/src/games/tirana-environment/MappedPerimeterWalls.ts',import.meta.url);
 const hooks=registerHooks({resolve(id,context,next){
@@ -55,7 +56,8 @@ test('corner posts fill only exact two-way joins and fit inside the approved end
   const matrix=new T.Matrix4(),v=new T.Vector3();
   const additions=new Set(BOUNDARY_EXTENSIONS.map(r=>r.slice(0,6).join(',')));
   const infill=new Set(BOUNDARY_INFILL.map(r=>r.slice(0,6).join(',')));
-  let crossCell=0,added=0,filled=0,filledAcross=0,disposals=0;
+  const pitches=new Set(PITCH_FENCES.map(r=>r[0]));
+  let crossCell=0,added=0,filled=0,filledAcross=0,pitchCorners=0,pitchAcross=0,disposals=0;
   try{
     layer.cornerGeometry.addEventListener('dispose',()=>disposals++);
     for(const [cellKey,panels] of layer.cells){
@@ -77,7 +79,10 @@ test('corner posts fill only exact two-way joins and fit inside the approved end
         seen.add(k);
         const pair=ends.get(k);
         assert.equal(pair.length,2);
-        if(pair.some(({p})=>infill.has([p.id,p.edgeIndex,...p.a,...p.b].join(',')))){
+        if(pitches.has(pair[0].p.id)){
+          pitchCorners++;
+          if(pair[0].cell!==pair[1].cell)pitchAcross++;
+        }else if(pair.some(({p})=>infill.has([p.id,p.edgeIndex,...p.a,...p.b].join(',')))){
           filled++;
           if(pair[0].cell!==pair[1].cell)filledAcross++;
         }else if(pair.some(({p})=>additions.has([p.id,p.edgeIndex,...p.a,...p.b].join(','))))added++;
@@ -93,7 +98,13 @@ test('corner posts fill only exact two-way joins and fit inside the approved end
         }
       }
     }
-    assert.deepEqual([seen.size-added-filled,crossCell-filledAcross,added,filled,filledAcross],[142,11,22,12,2]);
+    // A pre-existing fence terminates at the fourth corner. Do not
+    // duplicate a pier where three panels already share an endpoint.
+    const shared=key(1429.6661,16.7871);
+    assert.equal(ends.get(shared).length,3);
+    assert.equal(seen.has(shared),false);
+    assert.deepEqual([pitchCorners,pitchAcross],[3,1]);
+    assert.deepEqual([seen.size-added-filled-pitchCorners,crossCell-filledAcross-pitchAcross,added,filled,filledAcross],[142,11,22,12,2]);
     layer.update({x:50000,z:50000});
     assert.equal(layer.group.children.length,0);
     assert.equal(disposals,0);

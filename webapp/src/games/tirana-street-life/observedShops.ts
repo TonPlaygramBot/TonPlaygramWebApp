@@ -1,3 +1,6 @@
+import {eastSigns} from './eastSigns';
+import {lanaBays} from './lanaBays';
+
 // © OpenStreetMap contributors. Placement guards use the final, reviewed
 // local coordinates. Observations and photo credits in docs/tirana-city-shopfronts.md.
 export type ShopPaint = {
@@ -434,4 +437,6 @@ export const observedShops:readonly ShopPaint[] = [
   {id:"commercial-frontage/node/11511437387",host:"400650380",name:"UNIC",
     x:-422.768,z:1041.56,yaw:-2.94,width:4.8,
     bg:"#5b5151",fg:"#f6e6ce",edge:"#b19b89",style:"light"},
+  ...lanaBays,
+  ...eastSigns,
 ];

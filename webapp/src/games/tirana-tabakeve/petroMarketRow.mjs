@@ -26,8 +26,8 @@ export function petroMarketRow(world) {
  const rows=[
   [east,.81,2.55,.22,1.40,'Celular.al',0x264957,0xe9f3f4],
   // Leave the same 2 cm fascia break as the adjacent stacked shops.
-  [east,.49,3.12,MATCHED_RECESSED_THRESHOLD,1.21,'BYREKTORE',0xb4a99a,0x203e48],
-  [east,.49,3.30,1.45,1.70,'CENTURY 21 WEST',0x292725,0xf1e6c7],
+  [east,.49,3.12,MATCHED_RECESSED_THRESHOLD,1.56,'BYREKTORE',0x090c14,0x6cdbff],
+  [east,.49,3.30,1.80,1.35,'CENTURY 21 WEST',0x292725,0xf1e6c7],
   [east,.17,2.66,.72,2.25,'AKUAREL',0x585150,0xf0e7db],
   [west,.69,3.12,1.45,1.64,'WESTERN UNION',0x292928,0xffda50],
   [west,.69,3.00,.20,1.23,'SWISS ECO CLEANING',0x2d4953,0xf1f7f5],
@@ -74,9 +74,24 @@ export function petroMarketSteps(bay){
  if(String(bay?.buildingId)!==HOST)return [];
  const lower=bay.elevation==='basement',upper=bay.elevation==='upper'||bay.elevation==='raised';
  if(!lower&&!upper)return [];
- // This stacked frontage has no visible descending flight from the street.
- // Leave the upstairs office access and the other recessed businesses alone.
- if(lower&&bay.name==='BYREKTORE')return [];
+ // Viewed from the street, local +X is on the right. The photographs
+ // show a broad stairwell LEFT of the narrow office flight. Keep the
+ // downhill treads behind a flush approach lip, visible from above only.
+ const bakery=lower&&bay.name==='BYREKTORE';
+ const office=upper&&bay.name==='CENTURY 21 WEST';
+ if(bakery||office){
+  const x=bakery?-.47:1.085,w=bakery?1.96:.88;
+  const count=bakery?6:10,inner=bakery?.565:.462,outer=.96;
+  // Compress the hidden drop above the existing sidewalk mesh. A full
+  // basement depth here would read as an exterior wall across the door.
+  const from=bakery?bay.base:.08,to=bakery?.36:bay.base;
+  const run=(outer-inner)/count;
+  return Array.from({length:count},(_,i)=>({
+   x,w,z:bakery?inner+run*(i+.5):outer-run*(i+.5),depth:run,
+   top:i===count-1?to:from+(to-from)*(i+1)/count,
+   direction:bakery?'down':'up'
+  }));
+ }
  const vjosa=bay.sourceId===PETRO_VJOSA_ID;
  const w=vjosa?bay.width*.70:Math.min(1.28,bay.width*.40),x=vjosa?0:(lower?.24:-.24)*bay.width;
  const accessible=bay.name==='AKUAREL'&&upper;

@@ -1,4 +1,4 @@
-import {CrownFoliage} from './CrownFoliage';
+import {CrownFoliage,canopyTint,foldLeafCards,lightLeafCards} from './CrownFoliage';
 import {keepSquareTree} from '../tirana-environment/publicRealmCore.mjs';
 import {withKavajeCanopy} from './kavajeCanopy.mjs';
 import {useMediumTree,importedTreeBudget,selectImportedTree} from './treeLodPolicy.mjs';
@@ -22,12 +22,12 @@ const maxTrees=6000,treeRadius=2200,treeMargin=80;
 // The 2.2 km canopy query covered ~4,900 of the street furniture index's
 // 64 m cells. Keep one private row per static trunk instead. A camera pan or
 // a late model load changes visibility, but never changes this distance order.
-function treeIndex(trees:Tree[]){
+function treeIndex(trees:Tree[],enhanced:boolean){
  // Soil continues underneath the walk and grass meshes. Trunks start at
  // terrain level in every LOD, except for explicitly seated bank trees.
  const rows=trees.map(({id,x,z,baseOffset,height,crown,shape,zone,seed},order)=>({
   id,x,z,baseOffset,height,crown,shape,zone,seed,y:groundHeight(x,z)+(baseOffset??0),
-  extent:Math.hypot(crown,height)/2,order,distance:0
+  tint:enhanced?canopyTint(shape,zone,seed):undefined,extent:Math.hypot(crown,height)/2,order,distance:0
  }));
  const candidates:typeof rows=[],hits:typeof rows=[];
  const byDistance=(a:typeof rows[number],b:typeof rows[number])=>a.distance-b.distance||a.order-b.order;
@@ -109,17 +109,17 @@ export class MatureTreeLayer {
   this.group.name='Tirana:mature-boulevard-and-square-trees';this.group.add(this.imported.group,this.mediumImported.group);
   const blocked=options.track?ribbonExclusion(options.track):null;
   const eligible=trees.map(withKavajeCanopy).filter(t=>keepSquareTree(t)&&pointInUrbanBounds(t,Math.max(1,t.crown/2))&&(!blocked||!blocked(t.x,t.z,Math.max(.8,t.crown*.75))));
-  this.near=treeIndex(eligible);
   if(options.sourceDistantBroadleaf){
+   if(eligible.some(t=>t.shape!=='column'))this.crown=new CrownFoliage(this.group);
    if(eligible.some(t=>t.shape==='upright')){
-    this.plane=new ImportedTreeLayer(undefined,'/assets/tirana-streets/city-realism/plane-kiln-lod.glb',['upright']);
+    this.plane=new ImportedTreeLayer(undefined,'/assets/tirana-streets/city-realism/plane-kiln-lod.glb',['upright'],this.crown&&{twig:this.crown.twig,grain:this.bark});
     this.plane.group.name='Tirana:Kiln-plane-upright-3D';
     this.group.add(this.plane.group);
    }
-   if(eligible.some(t=>t.shape!=='column'))this.crown=new CrownFoliage(this.group);
    this.distanceLayers=distanceTreeProfiles(eligible,this.crown?.atlas);
    for(const layer of this.distanceLayers)this.group.add(layer.mesh);
   }
+  this.near=treeIndex(eligible,!!this.crown);
   this.group.userData={mappedTrunks:eligible.filter(t=>t.zone!=='estimated-area-canopy').length,estimatedAreaTrunks:eligible.filter(t=>t.zone==='estimated-area-canopy').length,accuracy:'Mapped trunks, interpolated rows and estimated canopy within mapped green spaces; not satellite verified'};
   // Original clustered leaf cutout. Repeated small cards leave daylight gaps;
   // opacity is tested instead of sorted transparency on mobile.
@@ -135,6 +135,7 @@ export class MatureTreeLayer {
   }
   const wood=new T.MeshStandardMaterial({color:0x978b78,map:this.bark,roughness:1});
   const leafNear=new T.MeshStandardMaterial({map:this.texture,color:this.crown?0xf7ffe6:0x71815b,roughness:.94,alphaTest:this.crown?.24:.45,side:T.DoubleSide});
+  if(this.crown)lightLeafCards(leafNear);
   const leafFar=new T.MeshStandardMaterial({color:0x526945,roughness:1,flatShading:true});this.materials.push(wood,leafNear,leafFar);
   // Each trunk can occupy at most one slot in its shape's LOD. Preserve the
   // upright fallback for unknown profiles, including supplemental race trees.
@@ -253,6 +254,7 @@ export class MatureTreeLayer {
    // darker, plain-geometry tint a second time at the 3D/card transition.
    const lightness=this.crown&&lod<2?.84:.62;
    this.color.setHSL(.235+(t.seed%5)*.008,.2+(t.seed%4)*.02,lightness+(t.seed%6)*.025);
+   if(t.tint)this.color.multiply(t.tint);
    b.leaves.setColorAt(b.leaves.count++,this.color);
   }
   this.distanceIds=nextDistanceIds;
@@ -376,7 +378,9 @@ function treeGeometry(shape:string,detail:boolean,leafSprays:boolean){
   }
  }
  const merge=(geos:T.BufferGeometry[])=>{const out=mergeGeometries(geos)!;geos.forEach(g=>g.dispose());return out;};
- return {wood:treeWood(trunkTop,centres,detail),leaves:merge(leaves)};
+ const foliage=merge(leaves);
+ if(leafSprays)foldLeafCards(foliage);
+ return {wood:treeWood(trunkTop,centres,detail),leaves:foliage};
 }
 
 /** 30 triangles per distant tree instead of hundreds of crown/branch triangles. */

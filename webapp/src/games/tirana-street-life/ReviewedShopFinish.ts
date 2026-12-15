@@ -1,6 +1,8 @@
+import {fitEastShop} from './eastShopTrim';
 import type {StreetPart, StreetSign} from './streetModels.mjs';
 import type {Cover} from './awningPlan';
 import {observedShops, type ShopPaint} from './observedShops';
+import {fitLanaShop} from './lanaBays';
 
 type Site = {id:string;buildingId:string;name:string|null;x:number;z:number;yaw:number;width:number};
 export type ShopFace = StreetSign & {
@@ -53,6 +55,8 @@ export function finishShop(site:Site,model:Model,labelsOnly=false){
     fitShopFrame(model,site.width,paint);
     if(sign?.plain&&sign.frontage&&!sign.caption&&!sign.arcade)sign.fitted=true;
   }
+  if(!labelsOnly)fitEastShop(site,model,paint);
+  if(!labelsOnly)fitLanaShop(model,site,paint);
   if(!paint||!sign||sign.arcade||sign.text!==site.name||sign.yaw!==0)return;
   const [x,y,z]=sign.p;
   const bg=hex(paint.bg),edge=hex(paint.edge);

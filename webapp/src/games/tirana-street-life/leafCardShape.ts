@@ -1,0 +1,59 @@
+import * as T from 'three';
+
+/** Bend existing four-corner leaf planes into shallow folded sprays. There
+ * are no new vertices, textures or per-frame updates. The input coordinates
+ * are either unit crown space or the upright glTF's local metre coordinates. */
+export function foldLeafCards(geometry:T.BufferGeometry,width=1,height=1){
+ const {position,normal,uv}=geometry.attributes;
+ const corner=new T.Vector3(),centre=new T.Vector3(),face=new T.Vector3();
+ if(!position||!normal||!uv||position.count%4)return;
+ for(let i=0;i<position.count;i+=4){
+  centre.set(0,0,0);
+  for(let j=i;j<i+4;j++)centre.add(corner.fromBufferAttribute(position,j));
+  centre.multiplyScalar(.25);
+  face.fromBufferAttribute(normal,i);
+  const bend=(i%8?-.17:.17)*corner.distanceTo(centre);
+  for(let j=i;j<i+4;j++){
+   const side=(uv.getX(j)-.5)*(uv.getY(j)-.5)*4;
+   corner.fromBufferAttribute(position,j).addScaledVector(face,bend*side);
+   // Keep the source profile, even at the tips of the upright plane.
+   const y=T.MathUtils.clamp(corner.y,0,height);
+   position.setXYZ(j,corner.x,y,corner.z);
+   // A spray reads as part of the crown. Flat card normals made its
+   // whole surface flash dark as the camera passed a grazing angle.
+   corner.set(corner.x/width,.11+.8*(y/height-.58),corner.z/width).normalize();
+   normal.setXYZ(j,corner.x,corner.y,corner.z);
+  }
+ }
+ geometry.boundingBox=null;geometry.boundingSphere=null;
+}
+
+/** Three normally flips the shading normal on the reverse of a double-sided
+ * triangle. A crown normal is radial and must not change with the viewer. */
+export function lightLeafCards(material:T.MeshStandardMaterial){
+ material.onBeforeCompile=shader=>{
+  shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_begin>',
+   '#include <normal_fragment_begin>\n#ifdef DOUBLE_SIDED\n normal *= faceDirection;\n#endif');
+ };
+ material.customProgramCacheKey=()=>'tirana-leaf-volume-v1';
+}
+
+// The source plane texture includes its mottled bark. Superimpose a little
+// of the same fine vertical grain used by generated trunks, darkening the
+// foot at ground contact. Reuse the existing scene-owned texture.
+export function finishPlaneBark(material:T.MeshStandardMaterial,grain:T.Texture){
+ material.onBeforeCompile=shader=>{
+  shader.uniforms.barkGrain={value:grain};
+  shader.vertexShader=shader.vertexShader
+   .replace('#include <common>','#include <common>\nvarying float trunkLight;')
+   .replace('#include <begin_vertex>','#include <begin_vertex>\ntrunkLight=.63+.42*smoothstep(0.,.74,position.y);');
+  shader.fragmentShader=shader.fragmentShader
+   .replace('#include <common>','#include <common>\nuniform sampler2D barkGrain; varying float trunkLight;')
+   .replace('#include <map_fragment>',`#include <map_fragment>
+    #ifdef USE_MAP
+     float grain=texture2D(barkGrain,vMapUv*vec2(3.,.65)).r;
+     diffuseColor.rgb*=trunkLight*(.39+.72*grain);
+    #endif`);
+ };
+ material.customProgramCacheKey=()=>'tirana-plane-bark-v1';
+}

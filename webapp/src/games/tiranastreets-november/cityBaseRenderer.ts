@@ -1299,7 +1299,7 @@ export class CityRenderer {
         this.beacon.children[1].rotation.y = this.clock;
       }
     }
-    this.referenceFacades.update(this.camera.position, this.quality === "battery");
+    this.referenceFacades.update(this.camera.position, this.quality === "battery", this.atmosphere.current.night);
     this.skanderbegBuilding.update(this.camera.position,this.quality === "battery");
     this.agedHousing.update(this.clock, this.camera.position, this.quality === "battery");
     this.urbanRoads.update(this.clock,this.camera.position,this.quality === "battery");

@@ -135,8 +135,7 @@ test('fence half-posts join at the clipped edge and retain both rails through a 
       };
       const rails=corners(near);
       assert.equal(rails.size,16,style);
-      // The distant wire-mesh also has horizontal strands of the same
-      // width. They must not replace either of the two structural rails.
+      // Both structural rails must survive every detail switch.
       const farCorners=corners(far);
       for(const point of rails)assert.ok(farCorners.has(point),style+' rail corner '+point);
       assert.equal(near.boundingBox.max.y,far.boundingBox.max.y);
@@ -190,4 +189,41 @@ test('every mapped fence bay stays on its original segment in both streamed mesh
     assert.ok(runs>0&&seams>0);
     t.diagnostic(JSON.stringify({runs,bays,seams}));
   }finally{layer.dispose();}
+});
+
+test('distant chain-link bays preserve alternate diagonal strands from both directions',()=>{
+  const near=fenceCloseUp('wire-mesh'),far=fenceUnitGeometry('wire-mesh',false);
+  function strands(mesh){
+    const p=mesh.attributes.position,found=new Set();
+    for(let i=0;i<p.count;i++){
+      const z=p.getZ(i);
+      if(Math.abs(Math.abs(z)-.049)>1e-6)continue;
+      // Reconstruct each strand centreline from its pair of strip vertices.
+      const y=(p.getY(i)+p.getY(i+1))/2;
+      const slope=Math.sign(z)*1.22;
+      found.add(slope+':'+(y-slope*p.getX(i)).toFixed(4));
+      i++;
+    }
+    return found;
+  }
+  try{
+    const full=strands(near),coarse=strands(far);
+    assert.ok(full.size>coarse.size&&coarse.size>=10);
+    for(const slope of [-1.22,1.22])assert.ok([...coarse].some(s=>s.startsWith(slope+':')));
+    for(const strand of coarse)assert.ok(full.has(strand),strand);
+    assert.ok(far.index.count/3<=112);
+  }finally{near.dispose();far.dispose();}
+});
+
+test('masonry has staggered mortar joints in every course including the repeat seam',()=>{
+  const material=wallFinish('masonry');
+  try{
+    const {data,width}=material.map.image;
+    const value=(x,y)=>data[4*(y*width+x)];
+    for(let row=0;row<8;row++){
+      const y=row*12+6;
+      for(let x=(row%2)*16;x<width;x+=32)
+        assert.ok(value(x,y)+15<value(x+1,y),'missing relief in row '+row+' at '+x);
+    }
+  }finally{material.map.dispose();material.dispose();}
 });

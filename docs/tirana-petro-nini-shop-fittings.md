@@ -51,3 +51,19 @@ bays on that wall, other faces, roofline and adjoining addresses. The
 ordinary reservation is returned unchanged for a race that excludes the kit.
 The shop test checks this case and verifies the two procedural detail layers
 independently on host 443994901.
+
+## Unit 2 correction from four owner-supplied photographs
+
+The street view, two views down into the opening and the closed shutter
+supersede the previous bakery and office treatment above. Dates and surveyed
+dimensions are unavailable. From the pavement, Century 21 West is reached up
+the right side. The bakery descends on the left behind the near edge like
+Celular.al. The drop is compressed to fit the existing pavement, with six
+short hidden treads. The two stairs are visual geometry only. No collision,
+terrain, access or shop locations changed.
+
+The blue-white outline, amber grid, closed-side shutter ribs, terracotta
+landing, red tile, condenser, office privacy film and lettering on the
+risers are original artwork derived from those views. The open view informs
+the interior. The two bays share one local 512-square sheet. No photographs
+are included in the game.

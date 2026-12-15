@@ -7,7 +7,7 @@ import {JunctionNames} from './JunctionNames';
 import * as T from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {buildFinishGltf,finishSVG,bicycleSVG,surfaceUV} from './finishAssets.mjs';
-import {ribbonExclusion,streetDetailProfile,type RoadDetails,type Decal,type Post} from './roadDetailCore.mjs';
+import {cycleClearMount,ribbonExclusion,streetDetailProfile,type RoadDetails,type Decal,type Post} from './roadDetailCore.mjs';
 export type StreetDetailOptions={profile?:'fps'|'street'|'racing';textureSize?:1024|2048; stableParkSurfaces?:boolean; useBasePaving?:boolean;track?:{points:readonly any[];width:number}};
 type Nearby<A>=(viewer:{x:number;z:number},radius:number,limit:number)=>A[];
 type Batch={kind:string;mesh:T.InstancedMesh;near?:Nearby<Decal>;caps?:T.InstancedBufferAttribute};
@@ -162,10 +162,10 @@ export class StreetDetailLayer {
     const offTrack=(x:number,z:number,pad:number)=>!blockedByRace||!blockedByRace(x,z,pad);
     // The three atlases use the same world frame and index. Reject an
     // entire mount when its widest part could reach a race barrier.
-    const sites=<R extends readonly [string,number,number,...unknown[]]>(rows:readonly R[],pad:number)=>
-      rows.filter(row=>offTrack(row[1],row[2],pad)).map(row=>({row,x:row[1],z:row[2]}));
+    const sites=<R extends readonly [string,number,number,...unknown[]]>(rows:readonly R[],pad:number,paired=false)=>
+      rows.map(row=>cycleClearMount(row,details.sideTracks,paired)).filter(p=>offTrack(p.x,p.z,pad));
     const names=sites([...(details.junctionNames??[]),...(details.streetNames??[])],1.2);
-    const guides=sites(details.guideSigns??[],1.5);
+    const guides=sites(details.guideSigns??[],1.5,true);
     const controls=sites(details.urbanSigns??[],1);
     if(names.length)this.signs.push(new JunctionNames(nearbyIndex(names)));
     if(guides.length)this.signs.push(new GuideSigns(nearbyIndex(guides)));

@@ -3,6 +3,14 @@ import {FontLoader} from 'three/examples/jsm/loaders/FontLoader.js';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import TYPEFACE from './institutionTypeface.json';
 const font=new FontLoader().parse(TYPEFACE);
+export function institutionLetters(line:string,depth=.035){
+  const g=new T.ExtrudeGeometry(font.generateShapes(line,1),{depth,bevelEnabled:false,curveSegments:2,steps:1});
+  g.computeBoundingBox();
+  const box=g.boundingBox!;
+  g.translate(-(box.max.x+box.min.x)/2,-(box.max.y+box.min.y)/2,0);
+  return g;
+}
+
 /** An authored bronze nameplate, preserving the mapped Albanian name. No
  * invented school crest. The font includes ë/ç instead of substituting '?'. */
 export function raisedInstitutionName(name:string,width:number,height:number){
@@ -16,10 +24,9 @@ export function raisedInstitutionName(name:string,width:number,height:number){
   // Never truncate the institution's identity; shrink the complete name to fit.
   const count=lines.length,parts:T.BufferGeometry[]=[];
   lines.forEach((line,i)=>{
-    const geometry=new T.ExtrudeGeometry(font.generateShapes(line,1),{depth:.035,bevelEnabled:false,curveSegments:2,steps:1});
-    geometry.computeBoundingBox();const box=geometry.boundingBox!;
+    const geometry=institutionLetters(line);
+    const box=geometry.boundingBox!;
     const scale=Math.min((width-.2)/Math.max(.1,box.max.x-box.min.x),(height-.14)/count/Math.max(.9,box.max.y-box.min.y));
-    geometry.translate(-(box.max.x+box.min.x)/2,-(box.max.y+box.min.y)/2,0);
     geometry.scale(scale,scale,1);geometry.translate(0,(count/2-i-.5)*(height-.1)/count,.043);parts.push(geometry);
   });
   if(parts.length){const geometry=mergeGeometries(parts,false)!;parts.forEach(g=>g.dispose());group.add(new T.Mesh(geometry,letters));}

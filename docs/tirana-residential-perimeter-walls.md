@@ -102,3 +102,18 @@ node webapp/scripts/compile-tirana-boundary-extensions.mjs --infill /tmp/outer.j
 node --test --test-isolation=none test/tiranaBoundaryReturns.test.mjs test/tiranaBoundaryFinishes.test.mjs test/tiranaResidentialFrontage.test.mjs test/tiranaOrdinaryBoundaryRendering.test.cjs
 python3 test/tirana_ordinary_boundary_source_test.py
 ```
+
+## Ali Demi pitches and shared finishes (pass 107)
+
+The December 12, 2026 Geofabrik Albania extract above marks both existing Ali Demi football pitches as `barrier=fence` (© OpenStreetMap contributors, ODbL 1.0). Neither September way had that tag. The compiler reads the December corners directly for [way 382264779 v7](https://www.openstreetmap.org/way/382264779/history/7) and [way 1123612795 v2](https://www.openstreetmap.org/way/1123612795/history/2). The outline of the first pitch changed between extracts. The September streets, mapped openings and exclusion areas remain in the clearance pass, along with the additional December openings.
+
+Each pitch gains 17 clipped spans. The combined 233.53 m occupy four streaming cells. The western ends stay open for access. The three new two-way corner posts include one across a cell seam. The fourth junction already has three adjoining spans. All 1,934 earlier spans remain. The wire finish and 1.4 m height are estimates. Both games use the existing visual batches without new collisions.
+
+Across the two shared maps the wire finish covers 994 spans (6.43 km) and masonry covers 475 spans (3.11 km), counting each mapped span once. The distant wire bays retain alternate strands of the near diamond pattern at 96 triangles instead of 144. Existing examples include ways 465680396 near Todi Shkurti and Mihal Grameno, 463878809 near Pjetër Budi and 1181516497 by Zhan d’Ark. The shared masonry tile now has a whole-texel half-brick offset, fixing missing vertical joints in alternating courses on walls including 1005822588 near Bajram Curri and 1195142852 near Myslym Shyri. These are material corrections. No new boundaries were inferred on those streets.
+
+Run after the previous passes, then repeat the boundary tests above.
+
+```sh
+python3 webapp/scripts/extract-tirana-boundary-extensions.py --pitches albania.osm.pbf /tmp/tirana-pitches.json
+node webapp/scripts/compile-tirana-boundary-extensions.mjs --pitches /tmp/tirana-pitches.json
+```
