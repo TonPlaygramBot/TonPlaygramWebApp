@@ -26,7 +26,10 @@ export function steerNPC(actor,goal,clear,time,cacheClear=clear){
   }
   candidates.sort((a,b)=>a.score-b.score);
   actor.walkDetour=candidates[0]||null;
-  return remember(actor.walkDetour||actor);
+  // Never store the actor itself as a waypoint. A blocked route would
+  // otherwise make the state circular and could not be saved as JSON.
+  if(!actor.walkDetour){actor.walkPlan=null;return actor;}
+  return remember(actor.walkDetour);
 }
 export function friendlyInFiringLane(shooter,target,allies,radius=.5){
   const dx=target.x-shooter.x,dz=target.z-shooter.z,length=Math.hypot(dx,dz);
