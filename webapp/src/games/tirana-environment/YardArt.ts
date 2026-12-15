@@ -35,20 +35,24 @@ export function paintYard(row:readonly number[], near:boolean, box:Box):void {
   function put(x:number,y:number,z:number,w:number,h:number,d:number,color:number,roll=0,turn=0) {
     box(ax+ux*x-uz*z,y,az+uz*x+ux*z,w,h,d,yaw+turn,color,roll);
   }
-  function post(x:number,entry:boolean) {
+  function post(x:number,entry:boolean,end=false) {
     const w = entry ? .249 : .215;
+    // Adjoining returns share their end point. The former 26.5 mm
+    // setback on either end left daylight through shallow bends below
+    // the coping. Broaden only the end shaft inside its existing cap.
+    const shaft = end ? .258 : w;
     if (!near) {
-      put(x,height/2,0,w,height,.243,stucco);
+      put(x,height/2,0,shaft,height,.243,stucco);
       return;
     }
     const h = height-.065;
-    put(x,h/2,0,w,h,.244,stucco);
+    put(x,h/2,0,shaft,h,.244,stucco);
     put(x,h+.0325,0,w+.05,.065,.303,cap);
-    if (wall || slats) put(x,.093,0,w+.02,.186,.269,stone);
+    if (wall || slats) put(x,.093,0,end ? .264 : w+.02,.186,.269,stone);
     if (wall) {
       // Fired-brick banding around the plastered pier.
-      put(x,h-.105,0,w+.013,.071,.264,tile);
-      if (!gate) put(x,h-.198,0,w+.013,.053,.264,tile);
+      put(x,h-.105,0,end ? .264 : w+.013,.071,.264,tile);
+      if (!gate) put(x,h-.198,0,end ? .264 : w+.013,.053,.264,tile);
     }
   }
   function plaster(start:number,end:number,side:number) {
@@ -127,8 +131,8 @@ export function paintYard(row:readonly number[], near:boolean, box:Box):void {
     // Keep the two leaves visible in the existing nine-instance far
     // budget. At distance the outer piers merge into their wall panels,
     // and the pedestrian door includes its own pair of jambs.
-    if (!simple || (gateSide<0 && wicket?.side!==1)) post(left,gateSide<0);
-    if (!simple || (gateSide>0 && wicket?.side!==-1)) post(right,gateSide>0);
+    if (!simple || (gateSide<0 && wicket?.side!==1)) post(left,gateSide<0,gateSide>=0);
+    if (!simple || (gateSide>0 && wicket?.side!==-1)) post(right,gateSide>0,gateSide<=0);
     if (!near) {
       if (!gateSide && !wall && !slats) {
         put(x,base,0,width,.065,.227,cap);

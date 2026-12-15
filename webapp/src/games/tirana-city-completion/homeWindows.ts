@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {facadeFinish,paneCode} from '../tirana-neighbourhood/upperFacade';
+import {facadeFinish,paneCode,roomLightGLSL} from '../tirana-neighbourhood/upperFacade';
 import type {facadeModules} from './facadeCore.mjs';
 
 type Bay=ReturnType<typeof facadeModules>[number];
@@ -109,7 +109,7 @@ export function roomGlass(m:T.MeshStandardMaterial,layout:'kit'|'housing'){
   const merged=layout==='housing';
   m.name=merged?'Tirana:aged-apartment-panes':'Tirana:apartment-panes';
   m.userData.environmentWindow=true;
-  m.customProgramCacheKey=()=>merged?'tirana-aged-apartment-panes-v1':'tirana-apartment-panes-v2';
+  m.customProgramCacheKey=()=>merged?'tirana-aged-apartment-panes-v2':'tirana-apartment-panes-v3';
   m.onBeforeCompile=shader=>{
     shader.vertexShader=shader.vertexShader
       .replace('#include <common>',`#include <common>
@@ -134,6 +134,7 @@ export function roomGlass(m:T.MeshStandardMaterial,layout:'kit'|'housing'){
         varying vec3 vTiranaPane;
         varying vec3 vRoomEye;
         ${merged?'':'#define TIRANA_KIT_ROOM'}
+        ${roomLightGLSL}
         ${flatGLSL}`)
       .replace('#include <color_fragment>',`#include <color_fragment>
         vec2 panePixel=max(fwidth(vTiranaPane.xy),vec2(.001));

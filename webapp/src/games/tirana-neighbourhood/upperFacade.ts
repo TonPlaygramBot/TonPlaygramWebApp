@@ -25,15 +25,19 @@ export function paneCode(finish: number, column: number, row: number) {
 // Style zero was reserved. Its non-zero codes identify only street panes.
 export const streetPaneCode=(finish:number,column:number)=>1+(finish*13+column*23)%31;
 
-/** Upper-floor relief on the existing panes. No extra maps or draw calls.
- * The alpha returned here is exposed glass, also used for room lighting. */
-export const upperPaneGLSL = `
+export const roomLightGLSL = `
 // Both the projected windows and physical panes receive exactly the same
 // occupancy and colour. The key is the existing 8-bit cityBay attribute.
 vec3 tiranaRoomLight(float bay) {
   float occupied = fract(bay*(bay+1.)/64.);
   return step(.42,occupied)*mix(vec3(1.,.68,.38),vec3(.78,.88,1.),step(.88,occupied));
 }
+`;
+
+/** Upper-floor relief on the existing panes. No extra maps or draw calls.
+ * The alpha returned here is exposed glass, also used for room lighting. */
+export const upperPaneGLSL = `
+${roomLightGLSL}
 // Interpolated normals already account for rotated instances. A flat-shaded
 // host has no vNormal and gets the straight-on version of the reveal.
 #ifdef FLAT_SHADED

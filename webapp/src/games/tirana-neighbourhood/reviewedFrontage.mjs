@@ -21,7 +21,11 @@ export function reviewedFrontage(building, edge, rows) {
  const livida=building.id==='725969177'&&start===3;
  const one=building.id==='725983913'&&(start===8||start===0);
  const bora=building.id==='726180756'&&start===2;
- if(clinic||bank||sport||ochre||optik||royal||livida||one||bora){
+ const rossmann=building.id==='1188700754'&&(start===0||start===1);
+ const alna=building.id==='725980211'&&(start===2||start===4||start===5);
+ const emili=building.id==='443666780'&&(start===4||start===5);
+ const east=rossmann||alna||emili;
+ if(clinic||bank||sport||ochre||optik||royal||livida||one||bora||east){
   // Match the window centres of the shared near and far building meshes.
   const {columns}=regionalWindowBayDimensions(length,cityFacadeCharacter(building));
   if(!columns)return parts;
@@ -39,8 +43,8 @@ export function reviewedFrontage(building, edge, rows) {
   };
   // Dibrës rows on opposite sides of Ibrahim Buzhiqi and the blocks on
   // Bardhyl, Arkitekt Kasemi and Ali Demi. Leave every shop bay free.
-  if(optik||royal||livida||one||bora){
-   const dark=0x4d5150, eaves=optik||royal?0x714338:dark;
+  if(optik||royal||livida||one||bora||east){
+   const dark=0x4d5150, eaves=optik||royal?0x714338:emili?0xdac2aa:dark;
    band(building.h-.13,.26,.22,.62,eaves);
    const top=building.h-.28;
    const upright=(u,w,d,color)=>add(u,(top+3.34)/2,d,w,top-3.34,.11,color);
@@ -51,6 +55,47 @@ export function reviewedFrontage(building, edge, rows) {
     for(const dx of [-1,1])add(u+dx*(w-.42)/6,y,.74,.07,1.67,.06,frame);
     add(u,y-1,.38,w+.06,.1,.8,eaves);
    };
+   if(east){
+    // Follow the existing corner reversals. These three sets of trims only
+    // occupy the photographed upper elevations, never the shop tier.
+    if(rossmann&&start===1)upright(length-.37,.7,.15,0x584f50);
+    if(alna&&start===2)upright(length-.15,.25,.14,0xb1b5b2);
+    for(let i=1;i<rows.length;i++){
+     const y=rows[i].y;
+     for(let col=0;col<columns;col++){
+      const u=(col+.5)*pitch;
+      if(rossmann){
+       if(start===0&&(col===columns-1||col===2)&&i>1){
+        balcony(u,y,pitch*.8,0xdad6d1);
+        if(i===3||i===5)add(u,y+.79,.42,pitch*.78,.16,.9,frame);
+       }else if(start===1){
+        // Dark blind next to the window, kept out of the glass itself.
+        add(u+1.23,y,.15,.58,1.56,.09,0x665d5a);
+       }
+      }else if(alna){
+       if(start===2||start===5&&col===0){
+        const w=Math.min(pitch*.92,4.85);
+        const glazed=i===2||(start===2?i===5||i===7:i===6);
+        if(glazed)enclosed(u,y,w,0xbfc3bc);
+        else balcony(u,y,w,0xbebeb2);
+       }else if(i===2||i===5||i===6)cooler(u-.86,y-1.03);
+      }else{
+       // Joined cream terraces wrap the corner over Emili. Vary the
+       // enclosed bays and canvas ledges along the long return.
+       const corner=start===4?col===columns-1:col===0;
+       if(!corner&&(start===4?col!==1:col%3!==2))continue;
+       const w=pitch*(corner ? .98 : .86);
+       if(i===4&&(corner||col%2===0))enclosed(u,y,w,0xd5c2ad);
+       else{
+        balcony(u,y,w,0xe3cfb9);
+        add(u,y-.63,.89,w,.07,.055,0x854946);
+        if(i===6||i===3&&corner)add(u,y+.8,.47,w,.13,.88,0xd1b596);
+       }
+      }
+     }
+    }
+    return parts;
+   }
    if(livida){
     for(let col=0;col<=columns;col++)upright(.12+(length-.24)*col/columns,.21,.13,dark);
    }

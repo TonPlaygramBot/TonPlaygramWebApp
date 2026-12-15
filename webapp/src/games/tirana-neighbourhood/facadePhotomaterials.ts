@@ -72,7 +72,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
   const responseReady = {value: 0};
   const oldCompile = material.onBeforeCompile;
   const oldKey = material.customProgramCacheKey;
-  material.customProgramCacheKey = () => oldKey.call(material) + ':civilian-facade-response-bays-v12';
+  material.customProgramCacheKey = () => oldKey.call(material) + ':civilian-facade-response-bays-v13';
   material.onBeforeCompile = (shader, renderer) => {
     oldCompile.call(material, shader, renderer);
     shader.uniforms.cityFacadeAtlas = atlas;
@@ -146,7 +146,10 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
         bool roomsOn = totalEmissiveRadiance.r > 0.;
         // Window lines soften before they become smaller than a pixel.
         vec2 aa = max(fwidth(vCityWindow.xy), vec2(.003));
-        if (vCityWindow.z > .5 && vCityWindow.y > 0. && vCityWindow.y < vCityWindow.z) {
+        float packedFinish = floor(vCityWindow.w+.5);
+        bool entryFace = packedFinish > .5 && packedFinish < 12.5;
+        bool doorway = entryFace && vCityWindow.y < 1. && floor(vCityWindow.x)+1. == packedFinish;
+        if (vCityWindow.z > .5 && vCityWindow.y > 0. && vCityWindow.y < vCityWindow.z && !doorway) {
           vec2 cell = fract(vCityWindow.xy);
           vec2 d = abs(cell - .5);
           vec2 edgeAA = min(aa, max(vCityWindowSize * .5, vec2(.0001)));
@@ -176,8 +179,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
           float sill = 1.-smoothstep(edgeAA.y,edgeAA.y+.018,abs(cell.y-sillY+.021));
           diffuseColor.rgb *= 1. + .11*closeDetail*sill*surround.x;
           // The ninth bit only occurs on the original single-tier shell.
-          float packedFinish = floor(vCityWindow.w+.5);
-          float finish = mod(packedFinish,256.);
+          float finish = entryFace ? 0. : mod(packedFinish,256.);
           bool streetBase=vCityFacade.w>=2. && vCityFacade.w<3.5 && vCityWindow.y<=1.;
           if(packedFinish>=256. && closeDetail>0. && coverage<1.) {
             vec3 masonry = lowRiseRelief(diffuseColor.rgb,vCityWindow.xy,vCityFacade.w,vCityWindowSize,aa,mod(finish,16.));

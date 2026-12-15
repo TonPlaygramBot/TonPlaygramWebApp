@@ -8,7 +8,7 @@ import * as T from 'three';
 import {CITY_FACADE_HILLSIDE_PLASTER,cityBuildingFacadeClass,sourceSurfaceClass} from './facadePhotomaterials';
 import {kodraPlasterWall} from './kodraPriftit.mjs';
 import {resolveExterior,sourceBuildingColour,windowRows} from './buildingAppearance';
-import {housingProfile} from '../tirana-east/housingCore.mjs';
+import {houseFace,houseGrid,housingProfile} from '../tirana-east/housingCore.mjs';
 import {cityFacadeCharacter} from './districtFacadeCharacter.mjs';
 import {wallWindowProjection,windowVertex} from './wallWindows.mjs';
 // A district batch shares roof vertices inside each ring and four vertices
@@ -29,7 +29,9 @@ export function appendBuildingShell(b:any,positions:number[],colors:number[],fac
  const wallColor=sourceBuildingColour(b),roofColor=sourceBuildingColour(b,false);
  const wallFacade=facades ? sourceSurfaceClass(b)||(kodraPlasterWall(b)?CITY_FACADE_HILLSIDE_PLASTER:cityBuildingFacadeClass(b)) : 0;
  const roofFacade=facades ? sourceSurfaceClass(b,true):0;
- const rows=windows&&!housingProfile(b)?windowRows(b):[];
+ const profile=windows?housingProfile(b):null;
+ const grid=profile&&houseGrid(b,profile);
+ const rows=windows&&!profile?windowRows(b):[];
  const character=rows.length?cityFacadeCharacter(b):null;
  const finish=facadeFinish(b,character,rows[0]) || (windows && rows.length===1 ? lowRiseFinish(b,rows) : 0);
  const articulated=finish && rows.length>1 && upperWallEligible(b)
@@ -65,14 +67,17 @@ export function appendBuildingShell(b:any,positions:number[],colors:number[],fac
    const other=index===0&&rows.length?partyWalls?.get(a):undefined;
    const first=other?firstExposedRow(rows,coveredTo(other,base)):0;
    const dx=c[0]-a[0],dz=c[1]-a[1],length=Math.hypot(dx,dz);
-   const span=first<rows.length?wallWindowProjection(b,rows,length,character,true,true):null;
+   const house=grid&&houseFace(grid,length,i===grid.front);
+   const span=house??(first<rows.length?wallWindowProjection(b,rows,length,character,true,true):null);
    // Keep the original projection and floor indices above the neighbour.
    // Split only partially covered walls, at the inter-storey boundary.
    const split=span&&first ? base+(rows[first-1].y+rows[first].y)*.5 : low;
    const uv=span?[windowVertex(span,0,split-base),windowVertex(span,1,split-base),
     windowVertex(span,1,high-base),windowVertex(span,0,high-base)]:null;
    // Keep the same four normalized shorts per vertex for projected panes.
-   if(span&&uv)for(const vertex of uv)vertex[2]=Math.min(127,span.max)*512+finish;
+   // Finish codes 1–12 are unused by the civilian pane palettes (32+).
+   // A one-based code masks the doorway on just the lowest row.
+   if(span&&uv)for(const vertex of uv)vertex[2]=Math.min(127,span.max)*512+(house?house.entry+1:finish);
    const facade=wallFacade+(span&&index===0 ? articulated : 0);
    if(batch){
     const inv=(reverse?1:-1)/(length||1),nx=dz*inv,nz=-dx*inv;

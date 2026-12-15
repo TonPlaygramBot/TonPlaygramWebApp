@@ -4,44 +4,77 @@ import {facadeEdges} from '../tirana-city-source/sourceCore.mjs';
 import {WORLD} from '../tiranastreets/shared/world.mjs';
 import {CellWorkQueue} from '../tirana-neighbourhood/cellWorkQueue.mjs';
 import {studentEntrance,residenceNumber,studentPlinth} from './studentResidences';
-import {housingProfile} from './housingCore.mjs';
+import {houseFace,houseGrid,housingProfile} from './housingCore.mjs';
 import {RURAL_HOUSE_IDS} from './ruralData.mjs';
 import {buildingGround} from './terrainCore.mjs';
 import {modelGeometry,ROOFS} from './blenderModels';
 import {ECONOMY_RESIDENCE_IDS} from '../tiranastreets/street-career/cityEconomyDefinitions.mjs';
+// The three axis-aligned house kit parts have separate rear faces for the
+// panes, frames, sill and shutters, 0–6 cm off the plaster. Seat those faces
+// 1 cm inside and leave their hidden triangles out of the streamed batch.
+// The cache contains only CPU templates. Every placed mesh owns its copy.
+const mountedParts=new Map<string,{p:number[];n:number[];c:number[]}>();
+function mountedHousePart(id:string){
+ let part=mountedParts.get(id);
+ if(!part){
+  part={p:[],n:[],c:[]};
+  const source=modelGeometry(id);
+  const p=source.getAttribute('position'),n=source.getAttribute('normal'),c=source.getAttribute('color');
+  for(let i=0;i<p.count;i+=3){
+   if(n.getZ(i)<-.999&&p.getZ(i)<=.06001)continue;
+   for(let j=i;j<i+3;j++){
+    const z=p.getZ(j);
+    part.p.push(p.getX(j),p.getY(j),z>=0&&z<=.06001?-.01:z);
+    part.n.push(n.getX(j),n.getY(j),n.getZ(j));
+    part.c.push(c.getX(j),c.getY(j),c.getZ(j));
+   }
+  }
+  source.dispose();
+  mountedParts.set(id,part);
+ }
+ return new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(part.p,3))
+  .setAttribute('normal',new T.Float32BufferAttribute(part.n,3))
+  .setAttribute('color',new T.Float32BufferAttribute(part.c,3));
+}
 export function housingGeometry(b:any){
  const profile=housingProfile(b);if(!profile)return new T.BufferGeometry();
  const parts:T.BufferGeometry[]=[],base=buildingGround(b);
- const place=(id:string,x:number,y:number,z:number,yaw=0,scale=1)=>{const g=modelGeometry(id);g.scale(scale,1,1).rotateY(yaw).translate(x,y+base,z);parts.push(g);};
+ const grid=houseGrid(b,profile);
+ const place=(id:string,x:number,y:number,z:number,yaw=0,scale=1,scaleY=1)=>{
+  const g=grid&&(id===profile.bay||id==='house-door')?mountedHousePart(id):modelGeometry(id);
+  g.scale(scale,scaleY,1).rotateY(yaw).translate(x,y+base,z);parts.push(g);
+ };
  const roof=ROOFS[b.id];if(roof)place('roof-'+b.id,roof.x,0,roof.z);
  const edges=facadeEdges(b.p),front=edges.filter(e=>e.length>4).sort((a,b)=>b.length-a.length)[0];
  const campus=profile.kind==='campus';
  const entry=campus?studentEntrance(b.id,edges):undefined;
  const doorway=entry??front;
  for(const edge of edges){
-  const cols=Math.floor(edge.length/profile.spacing);if(!cols)continue;
-  const levels=Math.max(1,Math.round(b.levels||b.h/3.2)),floor=b.h/levels;
+  const face=grid&&houseFace(grid,edge.length,edge===front);
+  const cols=face?.columns??Math.floor(edge.length/profile.spacing);if(!cols)continue;
+  const levels=grid?.levels??Math.max(1,Math.round(b.levels||b.h/3.2)),floor=b.h/levels;
   // Godina 16 has a grey ground storey beneath pale upper walls.
   if(String(b.id)==='174188545')parts.push(studentPlinth(edge,floor).translate(0,base,0));
   for(let j=0;j<levels;j++)for(let i=0;i<cols;i++){
-   const u=(i+.5)*edge.length/cols,y=j*floor+profile.windowHeight;
-   if(y+1.3>b.h)continue;
+   const u=(i+.5)*edge.length/cols,y=j*floor+(grid?.centre??profile.windowHeight);
+   if(!grid&&y+1.3>b.h)continue;
    if(j===0){
-    if(!campus&&i===Math.floor(cols/2)&&edge===front)continue;
+    if(!campus&&i===(face?.entry??Math.floor(cols/2))&&edge===front)continue;
     // An entrance can split a wall into two edges. Leave space on both
     // of them, also when an even number of bays straddles the canopy.
     if(campus&&doorway&&Math.hypot(edge.a[0]+edge.ux*u-doorway.x,
        edge.a[1]+edge.uz*u-doorway.z)<1.75+(profile.modern?1.52:.9))continue;
    }
    const bay=profile.colourful?['campus-yellow-bay','campus-red-bay','campus-green-bay'][(i+j)%3]:profile.bay;
-   place(bay,edge.a[0]+edge.ux*u+edge.nx*.04,y,edge.a[1]+edge.uz*u+edge.nz*.04,Math.atan2(edge.nx,edge.nz));
+   const offset=grid?0:.04;
+   place(bay,edge.a[0]+edge.ux*u+edge.nx*offset,y,edge.a[1]+edge.uz*u+edge.nz*offset,edge.yaw,face?.scaleX,grid?.scaleY);
    if(RURAL_HOUSE_IDS.has(String(b.id))&&edge===front&&j===1&&i%2===0&&edge.length/cols>3.2)
     place('villa-balcony',edge.a[0]+edge.ux*u,j*floor,edge.a[1]+edge.uz*u,Math.atan2(edge.nx,edge.nz));
   }
  }
  if(doorway){
   const {x,z,yaw}=doorway;
-  place(campus?'campus-entry':'house-door',x,0,z,yaw);
+  place(campus?'campus-entry':'house-door',x,0,z,yaw,1,grid?.doorScale);
   const sign=entry&&residenceNumber(b.name??'');
   if(sign)parts.push(sign.rotateY(yaw).translate(x,base,z));
  }

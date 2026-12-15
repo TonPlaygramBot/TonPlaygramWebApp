@@ -13,7 +13,21 @@ import {facadeEdges} from '../tirana-city-source/sourceCore.mjs';
 import {FacadeCompletionLayer} from './FacadeCompletionLayer';
 import {COMPLETION_MESHES} from './meshData.mjs';
 import {facadeModules} from './facadeCore.mjs';
-import {HomeWindows,roomCode} from './homeWindows';
+import {HomeWindows,roomCode,roomGlass} from './homeWindows';
+
+it.each(['kit','housing'] as const)('defines the room light before the atmosphere uses it in %s glazing',layout=>{
+  const material=roomGlass(new T.MeshStandardMaterial(),layout);
+  try {
+    applyWindowLighting(material);
+    const shader={...T.ShaderLib.standard};
+    material.onBeforeCompile(shader as Parameters<typeof material.onBeforeCompile>[0],{} as T.WebGLRenderer);
+    const fragment=shader.fragmentShader;
+    expect(fragment.match(/vec3 tiranaRoomLight\(float bay\)/g)).toHaveLength(1);
+    expect(fragment.indexOf('tiranaRoomLight(bay)')).toBeGreaterThan(fragment.indexOf('vec3 tiranaRoomLight('));
+  } finally {
+    material.dispose();
+  }
+});
 
 const b={id:'block',h:16,tags:{building:'apartments','building:levels':'5'},p:[[1020,142],[1040,142],[1040,131],[1020,131]]};
 const windows=facadeModules(b).filter(m=>m.flat);

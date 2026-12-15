@@ -11,7 +11,9 @@ import {WORLD as racing} from '../kartroyale/racingWorld.mjs';
 
 test('reviewed regional shells, visible storeys, collision and distant silhouettes agree',()=>{
  const rawBuildings=[...NEIGHBOURHOOD.buildings,...EAST.buildings];
- for(const [id,height,levels] of [['838247433',25.6,8],['1210631491',22.4,7],['1512253127',25.6,8]] as const){
+ for(const [id,height,levels] of [['838247433',25.6,8],['1210631491',22.4,7],['1512253127',25.6,8],
+  ['383063109',6.4,2],['456810062',6.4,2],['474922329',12.8,4],['726001462',6.4,2],['1248895609',6.4,2],
+  ['1188700754',25.6,8],['725980211',25.6,8],['443666780',22.4,7]] as const){
   const raw=rawBuildings.find(b=>b.id===id);
   expect(raw.h).toBe(id==='838247433'?1:3.2);
   const wall=new THREE.MeshStandardMaterial(),glass=new THREE.MeshStandardMaterial();
