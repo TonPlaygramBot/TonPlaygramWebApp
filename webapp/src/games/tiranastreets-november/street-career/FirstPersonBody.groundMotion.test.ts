@@ -266,3 +266,76 @@ test('Hija bends both knees, sits and reclines, then reverses without drifting d
     mixer.uncacheRoot(group);
   }
 });
+
+test.each([[false,60,1],[true,30,-1]] as const)(
+  'Standing Turi turns on alternating feet, keeping the support boot down (Royale %s, %s Hz)',async (royale,hz,sign)=>{
+  const gltf=await loadHija();
+  const group=normalizePlayableHuman(gltf.scene),bones=humanoidBones(group);
+  const mixer=new T.AnimationMixer(group);
+  const clips=Object.fromEntries(gltf.animations.map(clip=>[clip.name,mixer.clipAction(clip)]));
+  const actor={model:'local-player',group,mixer,clips,idle:clips.Idle,walk:clips.Walk,run:clips.Run} as Actor;
+  const player={x:3,z:-9,speed:0,health:100,lastDamage:-100,weapon:'',nextShot:0} as Player;
+  const body=createBody(),rig=new FirstPersonBody(new T.Scene());
+  body.y=2;
+  body.yaw=Math.PI;
+  let time=0;
+  const frame=(dt=1/hz,firstPerson=false)=>{
+    time+=dt;
+    rig.update(actor,player,{...body},time,dt,undefined,firstPerson,undefined,undefined,royale);
+  };
+  const foot=(side:string)=>bones.get(side+'toebase')!.getWorldPosition(new T.Vector3());
+  const lead=sign>0?'left':'right',trail=sign>0?'right':'left';
+  const heading=()=>sign*(group.rotation.y-2*Math.PI);
+  try {
+    for(let i=0;i<hz/2;i++)frame();
+    const start=[foot(lead),foot(trail)];
+    let landed:T.Vector3|undefined,lastYaw=0;
+    body.yaw+=sign*Math.PI/2;
+    for(let i=1;i<=hz/2;i++){
+      frame();
+      const a=foot(lead),b=foot(trail);
+      expect(heading()).toBeGreaterThanOrEqual(lastYaw);
+      lastYaw=heading();
+      if(i<=.20*hz)expect(b.distanceTo(start[1])).toBeLessThan(.015);
+      if(i===Math.round(.22*hz))landed=a;
+      if(landed && i<=.35*hz)expect(a.distanceTo(landed)).toBeLessThan(.002);
+      if(i===Math.round(.32*hz))expect(b.y-start[1].y).toBeGreaterThan(.08);
+      if(i===Math.round(.1*hz)){
+        expect(a.y-start[0].y).toBeGreaterThan(.08);
+        const yaw=heading();
+        frame(0);
+        expect(heading()).toBe(yaw);
+        expect(foot(lead).distanceTo(a)).toBeLessThan(1e-5);
+        expect(foot(trail).distanceTo(b)).toBeLessThan(1e-5);
+      }
+    }
+    expect(heading()).toBeCloseTo(Math.PI/2,5);
+    expect(group.position.toArray()).toEqual([player.x,body.y,player.z]);
+    body.yaw-=sign*Math.PI/2;
+    for(let i=0;i<hz*.1;i++)frame();
+    const interrupted=heading();
+    // A quick reversal can cross the whole return window between frames.
+    body.yaw+=sign*5*Math.PI/6;
+    frame();
+    expect(heading()).toBeGreaterThan(interrupted);
+    for(let i=0;i<hz*.6;i++)frame();
+    expect(heading()).toBeCloseTo(5*Math.PI/6,5);
+
+    // A tiny change across the opposite heading should keep the first step.
+    body.yaw+=sign*(Math.PI-.01);
+    for(let i=0;i<hz*.1;i++)frame();
+    const beforeWrap=heading();
+    body.yaw-=sign*(2*Math.PI-.02);
+    frame();
+    expect(heading()).toBeGreaterThan(beforeWrap);
+    frame(1/hz,true);
+    expect(group.rotation.y).toBeCloseTo(body.yaw+Math.PI,6);
+
+    // Retry keeps the loaded actor but creates a new player and body.
+    body.yaw+=sign*Math.PI/2;
+    for(let i=0;i<hz*.1;i++)frame();
+    const restored=createBody(.4);
+    rig.update(actor,{...player},restored,0,0,undefined,false,undefined,undefined,royale);
+    expect(group.rotation.y).toBeCloseTo(restored.yaw+Math.PI,6);
+  }finally{rig.dispose();mixer.stopAllAction();}
+});
