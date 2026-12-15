@@ -33,6 +33,7 @@ import {groundMotion,groundCadence,stridePhase,turiGroundCadence,type GroundMoti
 import {TuriMotionFade} from './turiMotionFade';
 import {TuriLookImpact,usesTuriLookImpact} from './turiLookImpact.mjs';
 import {TuriLowPose} from './turiLowPose';
+import {TuriStance} from './turiStance';
 import {TuriWristPose} from './turiWristPose';
 import {TuriArmTransition} from './turiArmTransition';
 import {TuriVaultPresentation} from './turiVaultPresentation.mjs';
@@ -151,6 +152,7 @@ export class FirstPersonBody {
   private lowPose?: TuriLowPose;
   private turiWrists?: TuriWristPose;
   private turiArms?: TuriArmTransition;
+  private stance?: TuriStance;
   private turiVault?: TuriVaultPresentation;
   private hasLocomotion = false;
   private release?: () => void;
@@ -247,6 +249,7 @@ export class FirstPersonBody {
       ? new TuriLookImpact(actor.group, this.bones) : undefined;
     this.turiWrists=useTuriRig ? new TuriWristPose(this.bones) : undefined;
     this.turiArms=useTuriRig ? new TuriArmTransition(this.bones) : undefined;
+    this.stance=useTuriRig ? new TuriStance(actor.group,this.bones) : undefined;
     this.turiVault=useTuriRig ? new TuriVaultPresentation(actor.group,this.bones) : undefined;
     this.turiJumpFeet=new Map();
     if(this.turiLookImpact)for(const side of ['left','right'] as const){
@@ -431,9 +434,11 @@ export class FirstPersonBody {
     root.visible = p.health > 0;
     root.position.set(p.x, b.y, p.z);
     const unarmed=!p.weapon||p.weapon==='punch';
-    const measuredGround=unarmed&&b.grounded&&!car&&(b.interaction==='free'||p.arrest?.phase==='escort')&&!b.action;
+    const gesture=!!this.stance&&unarmed&&(b.action?.kind==='punch'||b.action?.kind==='kick');
+    const facingGuard=!!this.stance&&unarmed&&(b.guard||gesture);
+    const measuredGround=unarmed&&b.grounded&&!car&&(b.interaction==='free'||p.arrest?.phase==='escort')&&(!b.action||gesture);
     this.groundPose=groundMotion(this.groundPose,{speed:p.speed,travelX:b.travelX,travelZ:b.travelZ,free:measuredGround,dt});
-    const travelYaw=!firstPerson&&this.groundPose.moving
+    const travelYaw=!firstPerson&&!facingGuard&&this.groundPose.moving
       ? Math.atan2(-b.travelX,-b.travelZ) : b.yaw;
     const targetYaw = travelYaw + Math.PI;
     const yaw = firstPerson || this.previousYaw === undefined ? targetYaw :
@@ -640,6 +645,9 @@ export class FirstPersonBody {
         armPose(root, this.bones, side, point, true);
       }
     }
+    this.stance?.update(!!plant && unarmed && !firstPerson && !b.resting && (!a||gesture) &&
+      (!p.arrest||p.arrest.phase==='pursuit') && replayImpactAge===undefined,
+      facingGuard,travelSpeed,crouchBlend,time,dt);
     const meleeWeight=this.turiLookImpact && unarmed && !car && !craft && !glide && !p.aircraftId &&
       b.grounded && !b.crouched && b.interaction==='free' && p.health>0 &&
       (a?.kind==='kick' || a?.kind==='punch') && typeof a.active==='number'
@@ -707,6 +715,7 @@ export class FirstPersonBody {
     } else if (b.guard) {
       left = local(-0.13, -0.08, 0.3);
       r = local(0.13, -0.08, 0.3);
+      if(!firstPerson && onGround)this.stance?.hands(left,r,b.eye,time);
     } else if (a?.kind === 'kick' && meleeWeight!==null) {
       left.lerp(local(a.hand===0 ? -.285 : -.19,-.14,.29),meleeWeight);
       r.lerp(local(a.hand===0 ? .19 : .285,-.14,.29),meleeWeight);
@@ -955,12 +964,14 @@ export class FirstPersonBody {
       }
       if(!solved){
         armPose(root,this.bones,side,target);
+        const guard=b.guard && onGround && !armed && !firstPerson ? this.stance : undefined;
         const gesture = meleeWeight !== null || b.guard || p.weapon==='punch';
         const relax = !a && !gesture && !pickup && !armed && plant && crouchBlend>0;
         const posed = (gesture || relax) && this.turiLookImpact && !armed && !car && !glide &&
-          blendTuriFreeHand(this.bones,side,relax ? .18 : a?.kind==='kick' ? .79 : fistAmount,
+          blendTuriFreeHand(this.bones,side,relax ? .18 : guard ? .91 : a?.kind==='kick' ? .79 : fistAmount,
             relax ? crouchBlend : meleeWeight===null ? 1 : T.MathUtils.smoothstep(swing,0,.48));
         if(!posed && fistAmount>0)poseHumanoidFist(root,this.bones,side,fistAmount);
+        if(posed)guard?.finishHand(side);
       }
     }
     // Finger joints for gripping hands are posed in measured anatomical space.
