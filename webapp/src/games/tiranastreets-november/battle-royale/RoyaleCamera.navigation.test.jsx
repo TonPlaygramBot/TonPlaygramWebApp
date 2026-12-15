@@ -32,7 +32,7 @@ it('switches between the live walking and driving camera, hiding the touch contr
  try{
   act(()=>root.render(<RoyaleCityPreview onExit={()=>{}}/>));
   const show=(patch={},carId)=>act(()=>publish({
-   state:{players:{local:{carId,health:100,x:0,z:0,inventory:{}}}},actions:[],
+   state:{elapsed:4,players:{local:{carId,health:100,x:0,z:0,inventory:{}}}},actions:[],
    settings:{walkingView:'shoulder',drivingView:'cockpit'},body:{},ready:true,...patch
   }));
   const button=()=>host.querySelector('.tsc-royale-camera');
@@ -49,6 +49,9 @@ it('switches between the live walking and driving camera, hiding the touch contr
   expect(canvas).toBeTruthy();
   expect(frame.querySelector('.tsc-look')).toBeTruthy();
   expect(frame.querySelectorAll('.tsc-reticle')).toHaveLength(1);
+  const dot=frame.querySelector('.tsc-reticle');
+  expect(dot.getAttribute('aria-hidden')).toBe('true');
+  expect(dot.childElementCount).toBe(0);
   expect(button().textContent).toBe('3P');
   show({royale,settings:{walkingView:'eyes'}});
   expect(button().textContent).toBe('1P');
@@ -57,15 +60,24 @@ it('switches between the live walking and driving camera, hiding the touch contr
   Object.assign(display,{mode:'scope',zoom:2,hideHeldProp:false});
   show({royale,settings:{walkingView:'eyes'}});
   expect(frame.querySelector('.optical-sight--scope span').textContent).toBe('2×');
-  expect(frame.querySelector('.tsc-reticle')).toBeNull();
+  expect(frame.querySelector('.tsc-reticle')).toBe(dot);
+  expect(frame.querySelectorAll('.tsc-reticle')).toHaveLength(1);
+  expect(frame.querySelector('.optical-sight-lens').childElementCount).toBe(0);
   Object.assign(display,{mode:'binoculars',zoom:5,hideHeldProp:true});
   show({royale});
   expect(frame.querySelector('.optical-sight--binoculars')).toBeTruthy();
-  expect(frame.querySelector('.optical-sight-lens i')).toBeNull();
+  expect(frame.querySelector('.tsc-reticle')).toBeNull();
   expect(frame.querySelector('.tsc-world canvas')).toBe(canvas);
   Object.assign(display,{mode:'none',zoom:1,hideHeldProp:false});
+  show({royale,body:{action:{kind:'reload',start:3,duration:2}}});
+  const status=host.querySelector('.tsc-action-status');
+  expect(status.getAttribute('aria-valuenow')).toBe('50');
+  expect(status.textContent).toBe('Reloading');
+  expect(host.querySelectorAll('.tsc-carried-count')).toHaveLength(1);
+  expect(frame.querySelectorAll('.tsc-reticle')).toHaveLength(1);
   act(()=>button().click());
   show({royale},'car-1');
+  expect(host.querySelector('.tsc-action-status')).toBeNull();
   expect(button().textContent).toBe('COCKPIT');
   expect(frame.querySelector('.tsc-reticle,.optical-sight')).toBeNull();
   act(()=>button().click());

@@ -5,6 +5,9 @@ import {gameAudioLayers, type GameAudioLayer} from './gameAudioLayers.mjs';
 import {STREET_AUDIO_FILES, recordedStreetClip} from './recordedStreetAudio.mjs';
 import {AMBIENCE_SAMPLE_RATE,FOLEY_SAMPLE_RATE,FOLEY_VARIANTS,streetFoleyKey,synthesizeFoley,synthesizeStreetBed} from './streetFoley.mjs';
 type BedName = 'city' | 'river' | 'rolling';
+type EventPoint = SoundPoint & { at?: number; owner?: string; severity?: number; hitKind?: string };
+type RecentCue = SoundPoint & { group: string; owner?: string; time: number };
+const takeRates = [1, .976, 1.032, .989, 1.015];
 type Voice = { source: AudioScheduledSourceNode; nodes: AudioNode[]; clean: () => void };
 type Loop = { source: OscillatorNode; gain: GainNode; filter: BiquadFilterNode; pan: StereoPannerNode };
 type Ambience = { source: AudioBufferSourceNode; gain: GainNode; filter: BiquadFilterNode; recorded: boolean };
@@ -32,6 +35,7 @@ export class SceneSound {
   private sampleBytes = new Map(['launch','impact'].map((key,index)=>[key,fetch([LUDO_CAPTURE_MISSILE_LAUNCH_SOUND_URL,LUDO_CAPTURE_MISSILE_IMPACT_SOUND_URL][index],{signal:this.sampleAbort.signal}).then(r=>r.ok?r.arrayBuffer():null).catch(()=>null)]));
   private foleyBuffers = new Map<string, AudioBuffer>();
   private foleySequence = new Map<string, number>();
+  private recent: RecentCue[] = [];
   get activeVoices() { return this.voices.size; }
   async unlock() {
     if (this.disposed) return;
@@ -71,21 +75,30 @@ export class SceneSound {
       this.master.gain.cancelScheduledValues(c.currentTime);
       this.master.gain.setTargetAtTime(this.paused ? 0 : this.gain * .55, c.currentTime, .025);
     }
-    if (!this.gain) this.stopVoices();
+    if (!this.gain) { this.stopVoices(); this.silenceLoops(); this.resetTimeline(); }
   }
   setListener(position: SoundPoint, yaw: number) { this.listener = { ...position }; this.yaw = yaw; }
   spatial(at?: SoundPoint) {
     if (!at) return { gain: 1, pan: 0, delay: 0 };
     const dx = at.x - this.listener.x, dz = at.z - this.listener.z;
-    const distance = Math.hypot(dx, dz, (at.y ?? 0) - (this.listener.y ?? 0));
+    // Planar city effects have no vertical coordinate. Assuming sea level
+    // makes even a nearby door sound distant in an elevated district.
+    const dy = at.y == null || this.listener.y == null ? 0 : at.y - this.listener.y;
+    const distance = Math.hypot(dx, dz, dy);
+    if (!Number.isFinite(distance)) return { gain: 0, pan: 0, delay: 0 };
     return { gain: distance > 300 ? 0 : 1 / (1 + distance * .065),
       pan: clamp((dx * Math.cos(this.yaw) - dz * Math.sin(this.yaw)) / Math.max(12, distance), -1, 1),
       delay: Math.min(.8, distance / 343) };
   }
+  private hasRoom(gain: number) {
+    // Leave space for steps, local actions and UI when a distant crowd
+    // queues many delayed transients on the same animation frame.
+    return gain > 0 && this.voices.size < this.maxVoices - (gain < .4 ? 4 : 0);
+  }
   private play(duration: number, frequency: number, volume: number, at?: SoundPoint,
     tone = false, end = frequency, type: BiquadFilterType = 'lowpass', offset = 0) {
     const c = this.context, space = this.spatial(at);
-    if (!c || !this.master || !this.noise || this.paused || this.disposed || !this.gain || c.state !== 'running' || !space.gain || this.voices.size >= this.maxVoices) return;
+    if (!c || !this.master || !this.noise || this.paused || this.disposed || !this.gain || c.state !== 'running' || !this.hasRoom(space.gain)) return;
     const source = tone ? c.createOscillator() : c.createBufferSource();
     const filter = c.createBiquadFilter(), gain = c.createGain(), pan = c.createStereoPanner();
     const now = c.currentTime + space.delay + offset;
@@ -110,11 +123,20 @@ export class SceneSound {
   private playBuffer(buffer: AudioBuffer, at?: SoundPoint, level = 1, cutoff = 18000, slice?: { start: number; duration: number }, offset = 0, rate = 1) {
     const c = this.context, space = this.spatial(at);
     if (!c || !this.master || this.paused || this.disposed || !this.gain ||
-      c.state !== 'running' || !space.gain || this.voices.size >= this.maxVoices) return false;
+      c.state !== 'running' || !this.hasRoom(space.gain)) return false;
     const source = c.createBufferSource(), gain = c.createGain(), pan = c.createStereoPanner(), filter = c.createBiquadFilter();
     source.buffer = buffer;
     source.playbackRate.value = rate;
-    gain.gain.value = level * space.gain;
+    const when = c.currentTime + space.delay + offset;
+    if (slice) {
+      // Clips can end in the middle of a sample. Fade at the actual
+      // playback time so short takes never click or bleed into the next.
+      const end = when + slice.duration / rate;
+      gain.gain.setValueAtTime(0, when);
+      gain.gain.linearRampToValueAtTime(level * space.gain, when + .002);
+      gain.gain.setValueAtTime(level * space.gain, end - .018);
+      gain.gain.linearRampToValueAtTime(0, end);
+    } else gain.gain.value = level * space.gain;
     pan.pan.value = space.pan;
     filter.type = 'lowpass';
     filter.frequency.value = Math.min(cutoff, c.sampleRate / 2);
@@ -123,7 +145,6 @@ export class SceneSound {
     voice.clean=()=>{if(!this.voices.delete(voice))return;voice.nodes.forEach(n=>n.disconnect());};
     source.onended = voice.clean;
     this.voices.add(voice);
-    const when = c.currentTime + space.delay + offset;
     if (slice) source.start(when, slice.start, slice.duration);
     else source.start(when);
     return true;
@@ -135,7 +156,7 @@ export class SceneSound {
   foley(key: string, at?: SoundPoint, level = .75) {
     const c = this.context, space = this.spatial(at);
     if (!c || this.paused || this.disposed || !this.gain || c.state !== 'running' ||
-      !space.gain || this.voices.size >= this.maxVoices) return;
+      !this.hasRoom(space.gain)) return;
     const take = this.foleySequence.get(key) || 0;
     const clip = recordedStreetClip(key, take);
     const recorded = clip && this.recordings.get(clip.bank);
@@ -158,28 +179,58 @@ export class SceneSound {
   }
   playAction(cue: string, level: number, at?: SoundPoint, layer?: GameAudioLayer) {
     const buffer = this.recordings.get('game-cues');
-    const key = 'action-bank:' + cue, take = this.foleySequence.get(key) || 0;
+    // Distinct surface takes sharing a clip advance independently.
+    const key = 'action-bank:' + cue + ':' + (layer?.cutoff ?? ''), take = this.foleySequence.get(key) || 0;
     const slice = cityMixClip(cue,take);
     if (!buffer || !slice || slice.start + slice.duration > buffer.duration + .001) return false;
     const cutoff = at ? 1350 + 11000 * Math.pow(this.spatial(at).gain,1.3) : 13000;
     const clip = layer?.duration ? {...slice, duration: Math.min(slice.duration, layer.duration)} : slice;
-    if (!this.playBuffer(buffer,at,level,Math.min(cutoff,layer?.cutoff ?? cutoff),clip,layer?.offset,layer?.rate)) return false;
+    const rate = layer ? (layer.rate ?? 1) * takeRates[take % takeRates.length] : 1;
+    if (!this.playBuffer(buffer,at,level,Math.min(cutoff,layer?.cutoff ?? cutoff),clip,layer?.offset,rate)) return false;
     this.foleySequence.set(key, take+1);
     return true;
   }
   private lastMetalFoley = -Infinity;
-  event(kind: string, at?: SoundPoint & {severity?: number; hitKind?: string}, ownAction = false) {
-    const now = this.context?.currentTime ?? 0;
+  resetTimeline() { this.recent.length = 0; this.lastMetalFoley = -Infinity; }
+  private repeated(group: string, point: EventPoint, now: number) {
+    // One world event may have several visual markers. Compare simulation
+    // times so distinct cues in a slow render frame still play separately.
+    const {x,y,z,owner} = point;
+    const time = point.at ?? now;
+    for (const cue of this.recent) {
+      if (cue.group !== group || cue.owner !== owner || time < cue.time || time - cue.time >= .045) continue;
+      if ((x-cue.x)**2 + (z-cue.z)**2 + ((y ?? 0)-(cue.y ?? 0))**2 < 1) return true;
+    }
+    if (this.recent.length >= this.maxVoices) this.recent.shift();
+    this.recent.push({group,owner,time,x,y,z});
+    return false;
+  }
+  event(kind: string, at?: EventPoint, ownAction = false) {
+    if (!this.context || this.context.state !== 'running' || !this.gain || this.paused || this.disposed) return;
+    const now = this.context.currentTime;
+    const space = this.spatial(at);
+    if (!this.hasRoom(space.gain)) return;
     const nearMetal = ownAction && now - this.lastMetalFoley >= .12;
     const mix = gameAudioLayers(kind, at?.hitKind, nearMetal);
-    const primary = mix[0];
+    const primary = mix.at(0);
+    if (kind === 'hit' && !primary) return;
+    if (at && (primary || kind === 'crash')) {
+      const group = kind === 'hit' ? 'hit:' + at.hitKind : primary?.cue ?? kind;
+      if (this.repeated(group,at,now)) return;
+    }
     if (primary && this.playAction(primary.cue,primary.level,at,primary)) {
-      for (const layer of mix.slice(1)) {
-        if (this.playAction(layer.cue,layer.level,at,layer) && kind === 'shot') this.lastMetalFoley = now;
+      const detail = mix[1];
+      if (detail && space.gain > .25 && this.voices.size < this.maxVoices - 4) {
+        const presence = clamp((space.gain - .25) * 2, 0, 1);
+        if (this.playAction(detail.cue,detail.level*presence,at,detail) && kind === 'shot') this.lastMetalFoley = now;
       }
       return;
     }
-    const action = worldCityCue(kind,at?.hitKind);
+    if (kind === 'hit' && primary) {
+      this.burst(primary.duration ?? .14,primary.cutoff ?? 2400,primary.level,'lowpass',at);
+      return;
+    }
+    const action = !primary && worldCityCue(kind,at?.hitKind);
     if (action && this.playAction(action.cue,action.level,at)) return;
     if (kind === 'vehicle-disabled') { this.foley('crash-light',at,.33); return; }
     if(kind==='pepper-spray'){this.burst(.85,1600,.14,'bandpass',at);return;}
@@ -202,7 +253,7 @@ export class SceneSound {
   }
   loop(name: string, frequency: number, volume: number, cutoff = 500, type: OscillatorType = 'sawtooth', pan = 0) {
     const c = this.context;
-    if (!c || !this.master || this.paused || this.disposed) return;
+    if (!c || !this.master || this.paused || this.disposed || !this.gain) return;
     let loop = this.loops.get(name);
     if (!loop) {
       if (volume <= 0 || this.loops.size + this.motorLoops.length >= 6) return;
@@ -245,7 +296,7 @@ export class SceneSound {
   /** Reuses the two motor voice slots. Invalid or missing assets retain existing synthesis. */
   recordedMotor(mix: MotorMix | null) {
     const c=this.context;
-    if (!c || !this.master || this.paused || this.disposed || c.state!=='running') return false;
+    if (!c || !this.master || this.paused || this.disposed || !this.gain || c.state!=='running') return false;
     if (!mix) {
       for(const layer of this.motorLoops) this.retireLayer(layer,c.currentTime);
       this.motorLoops=[];
@@ -307,12 +358,22 @@ export class SceneSound {
     loop.filter.frequency.setTargetAtTime(clamp(cutoff, 100, 2500), now, .23);
     loop.gain.gain.setTargetAtTime(clamp(volume * (loop.recorded ? 1.7 : 1), 0, loop.recorded ? .13 : .10), now, .23);
   }
-  silenceLoops() { const now = this.context?.currentTime ?? 0; this.loops.forEach(l => { l.gain.gain.cancelScheduledValues(now); l.gain.gain.setValueAtTime(0, now); }); }
+  silenceLoops() {
+    const now = this.context?.currentTime ?? 0;
+    const silence = (layer: Ambience | Loop) => {
+      layer.gain.gain.cancelScheduledValues(now);
+      layer.gain.gain.setValueAtTime(0,now);
+    };
+    this.loops.forEach(silence);
+    this.ambienceLoops.forEach(silence);
+    this.motorLoops.forEach(silence);
+    this.fadingAmbience.forEach(silence);
+  }
   private stopVoices() { for (const v of [...this.voices]) { try { v.source.stop(); } catch {} v.clean(); } }
   suspend() {
     if(this.paused)return;
-    this.paused = true; this.stopVoices(); this.silenceLoops(); this.ambienceLoops.forEach(l=>{const now=this.context?.currentTime??0;l.gain.gain.cancelScheduledValues(now);l.gain.gain.setValueAtTime(0,now);});
-    this.motorLoops.forEach(l=>{const now=this.context?.currentTime??0;l.gain.gain.cancelScheduledValues(now);l.gain.gain.setValueAtTime(0,now);});
+    this.resetTimeline();
+    this.paused = true; this.stopVoices(); this.silenceLoops();
     this.setVolume(this.gain);
     void this.context?.suspend().catch(() => {});
   }

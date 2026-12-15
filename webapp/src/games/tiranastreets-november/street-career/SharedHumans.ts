@@ -41,6 +41,7 @@ export class SharedHumans {
   private frustum=new T.Frustum();
   private projection=new T.Matrix4();
   private bounds=new T.Sphere(new T.Vector3(),2.4);
+  private calm=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
   constructor(private cast:readonly SharedAsset[]=SHARED_GAME_CAST){
     this.group.name='Tirana:shared-games-human-NPCs';
     // The selected player and starting weapon own the entry bandwidth. NPCs
@@ -188,7 +189,7 @@ export class SharedHumans {
       const floorTarget=floor+(royale?0:offset);
       a.root.position.y=floorStart+(floorTarget-floorStart)*(discontinuity?1:1-Math.exp(-elapsed*18))+(royale?offset:0);
       if(royale)a.royaleStanceOffset=offset;
-      if(n.health<=0)a.deathAt??=time;else a.deathAt=undefined;
+      if(!royale&&n.health<=0)a.deathAt??=time;else a.deathAt=undefined;
       const fall=a.deathAt===undefined?0:Math.min(1,(time-a.deathAt)/.6);
       // The Royale simulation uses atan2(dx, dz) and the normalized models
       // face +Z. Other city actors retain their original heading convention.
@@ -196,13 +197,14 @@ export class SharedHumans {
       const yaw=first||(royale&&discontinuity)?facing:a.root.rotation.y+
         Math.atan2(Math.sin(facing-a.root.rotation.y),Math.cos(facing-a.root.rotation.y))*alpha;
       if(royale)a.animation.royaleTravel(a.root.position.x-previousX,a.root.position.z-previousZ,yaw,elapsed,discontinuity);
+      const reacting=royale&&a.animation.royaleResponse(n,time,discontinuity,this.calm?.matches);
       const movingPose=royale&&n.health>0;
       if(royale)stepRoyaleWeightTransfer(a.weightTransfer,
         elapsed>0?(a.root.position.x-previousX)/elapsed:0,
         elapsed>0?(a.root.position.z-previousZ)/elapsed:0,
         yaw,elapsed,discontinuity||!movingPose);
-      // Preserve the original death roll, and apply visual momentum only to
-      // local Royale actors. Root Y and the ground/contact simulation are unchanged.
+      // Royale falls belong to the skeleton. Preserve the original root
+      // rotation for the rest of the city's actors.
       const strength=movingPose?1-.68*a.royaleCrouch:0;
       a.root.rotation.set(-Math.PI/2*fall*fall*(3-2*fall)+strength*a.weightTransfer.pitch,
         yaw,strength*a.weightTransfer.roll,movingPose?'YXZ':'XYZ');
@@ -214,8 +216,13 @@ export class SharedHumans {
       a.poseTime=discontinuity?Math.min(elapsed,1/30):Math.min(.5,a.poseTime+elapsed);
       // Keep motion and interactions immediate near the player; sample distant
       // skeletons less often while preserving every original mesh and texture.
-      if(n.anim==='hit')a.root.rotation.z=Math.sin((time-(n.hitUntil||time)+.38)*18)*.13;
-      const shouldPose=n.health>0&&(first||onScreen&&(distance<35||royale&&a.royaleCrouch>0&&a.royaleCrouch<1||a.poseTime>=(distance<90?.05:.1)));
+      if(!royale&&n.anim==='hit')a.root.rotation.z=Math.sin((time-(n.hitUntil||time)+.38)*18)*.13;
+      const responseFrame=reacting&&(first||onScreen);
+      if(responseFrame&&n.health<=0){
+        this.pose(a,n,time,a.poseTime);
+        a.poseTime=0;
+      }
+      const shouldPose=n.health>0&&(first||onScreen&&(reacting||distance<35||royale&&a.royaleCrouch>0&&a.royaleCrouch<1||a.poseTime>=(distance<90?.05:.1)));
       if(shouldPose){
         let held:HeldDisplayPose|undefined;
         if(royale&&n.weapon){

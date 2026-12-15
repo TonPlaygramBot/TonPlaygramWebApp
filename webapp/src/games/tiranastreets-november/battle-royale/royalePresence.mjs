@@ -1,8 +1,10 @@
-import {MathUtils,Quaternion,Vector3} from 'three';
+import {MathUtils,Object3D,Quaternion,Vector3} from 'three';
 import {solveHumanoidLimb} from '../street-career/humanoidRig.mjs';
+import {ROYALE_CROUCH_DEPTH} from './royaleGroundMotion.mjs';
 
 const clamp=MathUtils.clamp;
 const tau=2*Math.PI;
+const smooth=MathUtils.smoothstep;
 
 // Motion belongs to an instance, not a model template. Distances and turns
 // come from the interpolation actually presented to the camera.
@@ -15,6 +17,41 @@ export class RoyalePresence {
     this.pivot=0;this.shift=0;this.previousSpeed=undefined;
     this.brake=0;this.push=0;this.yield=0;this.pivotPhase=this.phase;
     this.brace=0;this.nod=0;this.relief=0;
+    this.health=undefined;this.hitAt=-Infinity;this.downAt=undefined;
+    this.impact=0;this.catch=0;this.drop=0;this.settle=0;
+    this.leanSide=seed%2?1:-1;
+    this.pending=false;
+  }
+
+  // Observe even frames that skip an expensive skeleton update. Royale's
+  // movement state can replace "hit" before the next rendered frame.
+  response(n,time,snap=false,calm=false) {
+    const reset=snap||this.health===undefined||time<this.sampleTime;
+    const out=n.health<=0;
+    const returning=!out && this.downAt!==undefined;
+    if(reset||returning) {
+      this.hitAt=-Infinity;
+      this.downAt=out?time-1:undefined;
+      this.pending=true;
+    } else if(out) {
+      this.downAt??=time;
+    } else if(this.health-n.health>=1 && time-this.hitAt>=.16) {
+      this.hitAt=time;
+      this.leanSide*=-1;
+    }
+    this.sampleTime=time;
+    this.health=n.health;
+    const age=out?time-this.downAt:time-this.hitAt;
+    this.active=age<(out?.86:.54);
+    const scale=calm?(out?0:.22):1;
+    this.impact=scale*smooth(age,0,.085)*(1-smooth(age,.085,.32));
+    this.catch=scale*smooth(age,.055,.23)*(1-smooth(age,.23,.54));
+    this.drop=out?(calm?1:smooth(age,.07,.57)):0;
+    this.settle=out?(calm?1:smooth(age,.30,.86)):0;
+    // Sample a single terminal frame, even if the camera was elsewhere
+    // when the motion ended. A settled actor needs no more mixer ticks.
+    this.pending ||= this.active;
+    return this.pending;
   }
 
   travel(dx,dz,heading,dt,snap) {
@@ -90,10 +127,16 @@ function joint(root,bone) {
 export class RoyalePose {
   constructor(root,rig) {
     this.root=root;
+    this.rig=rig;
     const b=rig.bones;
     this.head=joint(root,b.get('head'));
     this.spine=joint(root,b.get('spine1')??b.get('torso')??b.get('spine'));
-    this.hips=joint(root,b.get('hips'));
+    // The Operator and Polish assets branch into legs and torso above the
+    // named hips bone. Move their common parent or half the body stays up.
+    this.hips=joint(root,b.get('body')??b.get('polishbone0')??b.get('hips'));
+    this.legAxes=new Object3D();
+    this.hipCenter=new Vector3();
+    this.rightHip=new Vector3();
     this.tmp=new Quaternion();this.position=new Vector3();
     this.ankles=new Map();
     for(const side of ['left','right']) {
@@ -110,7 +153,59 @@ export class RoyalePose {
         shin.add(end);
         chain=new Map(b);chain.set(side+'foot',end);
       }
-      this.ankles.set(side,{bone,rest,chain,axis:joint(root,bone).pitch});
+      this.ankles.set(side,{bone,rest,chain,axis:joint(root,bone).pitch,
+        target:new Vector3(),rotation:new Quaternion()});
+    }
+  }
+
+  // Apply after the walk and idle clips. The hips take the weight before
+  // the torso settles back. Both shoes stay in the character's local lane,
+  // independent of world heading and the model's authored joint axes.
+  response(m) {
+    const {impact,drop,settle,leanSide:side}=m;
+    if(!this.hips||!(impact||m.catch||drop))return;
+    const root=this.root,rig=this.rig;
+    const clearance=ROYALE_CROUCH_DEPTH*m.low;
+    for(const [key,{bone,target,rotation}] of this.ankles) {
+      root.worldToLocal(bone.getWorldPosition(target));
+      bone.getWorldQuaternion(rotation);
+      const sign=key==='left'?1:-1;
+      target.lerp(this.position.set(sign*.19,rig.feet.get(key).y+clearance,.42+.09*sign*side),drop);
+    }
+    this.twist(this.hips,-.87*settle,.08*drop*side,.045*m.catch*side);
+    const hip=this.hips.bone;
+    const p=root.worldToLocal(hip.getWorldPosition(this.position));
+    p.y-=.072*m.catch;
+    p.x+=side*.036*m.catch;
+    if(drop) {
+      // The exported pivot can be well behind the pelvis. Place the
+      // midpoint of the two thigh joints instead of the model's pivot.
+      const left=rig.bones.get('leftupleg'),right=rig.bones.get('rightupleg');
+      const center=left&&right?root.worldToLocal(left.getWorldPosition(this.hipCenter)
+        .lerp(right.getWorldPosition(this.rightHip),.5)):p;
+      p.y+=(.19+clearance-center.y)*drop;
+      p.x+=(side*.04-center.x)*drop;
+      p.z+=(-.24-center.z)*drop;
+      // Bend toward the ceiling as the legs extend along the pavement.
+      root.getWorldQuaternion(this.legAxes.quaternion);
+      this.legAxes.rotateX(-1.45*drop);
+    }
+    hip.position.copy(hip.parent.worldToLocal(root.localToWorld(p)));
+    this.twist(this.spine,-.22*impact+.21*m.catch-.64*settle,
+      .22*side*impact,side*(.12*impact-.08*m.catch+.14*settle));
+    this.twist(this.head,.15*impact-.075*m.catch+.24*settle,-.12*side*m.catch,0);
+    for(const [key,{bone,target,chain,rest,rotation}] of this.ankles) {
+      solveHumanoidLimb(drop?this.legAxes:root,chain,key,root.localToWorld(target),true);
+      const end=chain.get(key+'foot');
+      if(end!==bone)bone.position.copy(bone.parent.worldToLocal(end.getWorldPosition(this.position)));
+      rotation.slerp(root.getWorldQuaternion(this.tmp).multiply(rest),drop);
+      bone.quaternion.copy(bone.parent.getWorldQuaternion(this.tmp).invert().multiply(rotation));
+      const hand=rig.bones.get(key+'hand');
+      if(!hand||!drop)continue;
+      const sign=key==='left'?1:-1;
+      root.worldToLocal(hand.getWorldPosition(target));
+      target.lerp(this.position.set(sign*(.34+.09*settle),.12+clearance,-.10-.37*settle),drop);
+      solveHumanoidLimb(root,rig.bones,key,root.localToWorld(target));
     }
   }
 

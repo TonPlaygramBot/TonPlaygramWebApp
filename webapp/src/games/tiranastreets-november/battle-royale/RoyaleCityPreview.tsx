@@ -10,7 +10,7 @@ import {SECOND_WIND,STRIDE_METERS} from './royaleTrail.mjs';
 import {RoyaleMiniMap} from './RoyaleMiniMap';
 import {RoyaleDuo,RoyaleMapBreak,nearestStreet} from './RoyaleDuo';
 import {RoyaleDropPlanner} from './RoyaleDropPlanner';
-import {CarriedWeaponHud} from '../CarriedWeaponHud';
+import {CarriedWeaponHud,actionStatus} from '../CarriedWeaponHud';
 import {WEAPON_BY_ID} from '../shared/weapons.mjs';
 import {touchAction} from '../touchActions';
 import {WORLD} from '../shared/world.mjs';
@@ -141,8 +141,7 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
    {started&&view?.ready&&!view.paused&&!gameOver&&!view.royaleReplay&&!graphicsError&&runtime.current&&<StreetLook input={runtime.current.input}
     mode={view.royaleGlide?'glide':car?'drive-'+camera:camera??'walk'} reset={()=>runtime.current?.levelCamera()}/>}
    {activeMatch&&view?.ready&&onFoot&&!view.royaleGlide&&<CameraOverlay
-    view={streetOpticalView(player,view.body,runtime.current?.simulation?.access)}
-    compact={!!view.body.aim}/>}
+    view={streetOpticalView(player,view.body,runtime.current?.simulation?.access)}/>}
   </CameraFrame>
   <header className="tsc-header"><strong>TIRANA 27 <small>{`BATTLE ROYALE · ${matchMode.toUpperCase()} VS AI${view?.royaleWeather?` · ${view.royaleWeather.toUpperCase()}`:''}`}</small></strong>
    {activeMatch&&camera&&!view?.royaleGlide&&<button type="button" className="tsc-royale-camera"
@@ -257,7 +256,8 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
     {onFoot&&action('vault')?.enabled&&<button type="button" onClick={()=>runtime.current?.action('vault')}>VAULT</button>}
    </div>}
    {onFoot&&player&&<>
-    <CarriedWeaponHud slots={player.carriedSlots||[]} active={player.weapon||''}
+    <CarriedWeaponHud status={activeMatch&&!view.royaleGlide?actionStatus(view.body.action,view.state.elapsed):undefined}
+      slots={player.carriedSlots||[]} active={player.weapon||''}
       items={Object.entries(player.inventory).flatMap(([id,ammo])=>{
         const model=WEAPON_BY_ID.get(id);
         return model&&model.category!=='equipment'?[{id,label:model.label,category:model.category,

@@ -63,6 +63,10 @@ export class HumanoidAnimation {
     this.presence.travel(dx,dz,heading,dt,snap);
   }
 
+  royaleResponse(n,time,snap,calm) {
+    return this.presence.response(n,time,snap,calm);
+  }
+
   reset(){for(const [bone,rest] of this.rests){bone.quaternion.copy(rest.q);bone.position.copy(rest.p);bone.scale.copy(rest.s);}}
 
   update(n,time,dt,speed=Math.abs(n.speed||0),royaleCrouch,heldDisplayPose) {
@@ -192,6 +196,10 @@ export class HumanoidAnimation {
         solveHumanoidLimb(this.root,rig.bones,side,this.root.localToWorld(hand));
         if(grips)poseHumanoidHandGrip(this.root,rig.gripJoint,alreadyReset,side==='left'?'L':'R',grips.pitch,1);
       }
+    }
+    if(presence?.pending){
+      for(const rig of this.rigs)rig.royale.response(presence);
+      presence.pending=presence.active;
     }
   }
 

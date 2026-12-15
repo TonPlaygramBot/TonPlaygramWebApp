@@ -14,11 +14,13 @@
   border:3px solid #0a131b99; border-radius:50%; overflow:hidden;
   box-shadow:0 0 0 1px #e0f4ff40,inset 0 0 14px #06111b4a;
 }
-.optical-sight-lens i,.optical-sight-lens b {
-  position:absolute; background:#10131be6; left:50%; top:50%; transform:translate(-50%,-50%);
+/* One high-contrast dot stays in the canvas frame across view changes. */
+.tsc-reticle {
+  position:absolute; left:50%; top:50%; z-index:2; transform:translate(-50%,-50%);
+  width:5px; height:5px; border-radius:50%; background:#fffef0;
+  box-shadow:0 0 0 1.5px #07131de6,0 1px 4px #07131d73;
+  pointer-events:none;
 }
-.optical-sight-lens i { height:1px; width:100%; }
-.optical-sight-lens b { width:1px; height:100%; }
 .optical-sight>span {
   position:absolute; left:50%; transform:translateX(-50%);
   top:calc(50% + min(40vw,34vh) + 8px); top:calc(50% + min(40cqw,34cqh) + 8px);
@@ -33,4 +35,16 @@
 .optical-sight--binoculars .optical-sight-lens {
   border-radius:44% 44% 46% 46% / 48% 48% 52% 52%;
   box-shadow:0 0 0 120vmax #05080bea,inset 0 0 16px #111b;
+}
+
+/* On short screens the space outside the rim belongs to the header. */
+@container (max-height: 560px) {
+  .tsc-royale .optical-sight--scope>span {
+    /* The match status spans the top of the lens on short screens. */
+    top:calc(50% + 8cqh);
+  }
+  .optical-sight--scope>span {
+    top:max(calc(66px + env(safe-area-inset-top,0px)),calc(50% - min(40cqw,34cqh) + 12px));
+    bottom:auto;
+  }
 }

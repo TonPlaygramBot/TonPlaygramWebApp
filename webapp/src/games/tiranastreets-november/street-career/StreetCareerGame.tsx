@@ -31,7 +31,7 @@ import { CityMap } from '../map/MapPanel';
 import { NavigationGuidance } from '../map/NavigationGuidance';
 import { StreetArsenal } from './StreetArsenal';
 import { PropertyBankPanel } from './PropertyBankPanel';
-import {CarriedWeaponHud} from '../CarriedWeaponHud';
+import {CarriedWeaponHud,actionStatus} from '../CarriedWeaponHud';
 import {FrameRateControl} from '../FrameRateControl';
 import { difficultyOf, WEAPON_BY_ID } from '../shared/weapons.mjs';
 import { wantedStars } from '../shared/cityLife.mjs';
@@ -235,6 +235,18 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
   const primary = view?.actions.find(
     (a) => a.id === 'fire' || a.id === 'punch'
   );
+  const failure = error || view?.graphicsError;
+  const p = view?.state.players.local,
+    flying = !!p?.aircraftId,
+    aircraft = flying ? (p?.aircraftId === view?.state.jet?.id ? view?.state.jet : view?.state.helicopters?.find(a=>a.id===p?.aircraftId)) : undefined,
+    driving = !!p?.carId,
+    riding = !!runtime.current?.simulation.lanaSki?.current,
+    mission = campaign.chapters.find((m) => m.id === view?.state.missionId),
+    target = operationTarget(mission, runtime.current?.simulation.job.director, view?.state.objectiveRemaining ?? mission?.enemies ?? 0) || mission?.stops[p?.index || 0];
+  const gearDisabled = !view?.ready || view.paused || !!panel || !!failure || storyPreview || !p ||
+    p.health<=0 || !!p.finished || !!p.failed || !!p.arrest && p.arrest.phase!=='pursuit';
+  const status = view && !gearDisabled && !driving && !flying && !riding
+    ? actionStatus(view.body.action,view.state.elapsed) : undefined;
   const actionButton = (id: string, slot: string) => {
     const a = view?.actions.find((a) => a.id === id && a.visible);
     const Icon = actionIcons[id];
@@ -251,18 +263,11 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
       >
         {Icon && <Icon aria-hidden="true" className="tsc-action-icon" />}
         <span>{a.label}</span>
-        {!a.enabled && a.disabledReason && <small>{a.disabledReason}</small>}
+        {!status && !a.enabled && a.disabledReason && <small>{a.disabledReason}</small>}
       </button>
     ) : null;
   };
-  const failure = error || view?.graphicsError;
-  const p = view?.state.players.local,
-    flying = !!p?.aircraftId,
-    aircraft = flying ? (p?.aircraftId === view?.state.jet?.id ? view?.state.jet : view?.state.helicopters?.find(a=>a.id===p?.aircraftId)) : undefined,
-    driving = !!p?.carId,
-    riding = !!runtime.current?.simulation.lanaSki?.current,
-    mission = campaign.chapters.find((m) => m.id === view?.state.missionId),
-    target = operationTarget(mission, runtime.current?.simulation.job.director, view?.state.objectiveRemaining ?? mission?.enemies ?? 0) || mission?.stops[p?.index || 0];
+  const notice = view?.body.notice || (!status && context && !context.enabled ? context.disabledReason : '');
   const sight = streetOpticalView(p,view?.body,runtime.current?.simulation.access,driving||flying||riding);
   const objective = view && firstShiftPrompt({
     missionId: mission?.id,
@@ -291,7 +296,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
             driving?'drive-'+view.settings.drivingView:view.settings.walkingView}
           reset={()=>runtime.current?.levelCamera()}/>}
         {view?.ready&&p&&objective&&!view.paused&&!panel&&!failure&&!riding&&
-          <CameraOverlay view={sight} compact={!!view.body.aim}/>}
+          <CameraOverlay view={sight}/>}
       </CameraFrame>
       <header className="tsc-header">
         <strong>TIRANA 27<small>{storyPreview?'STORY PREVIEW':mission?.operation?'CITY OPERATION':'CITY CAMPAIGN'}</small></strong>
@@ -396,9 +401,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
               <strong>{marketTask.phase==='park'?(driving?'Parko dhe dil nga makina':'Gjej një makinë'):'Dorëzo porosinë në këmbë'}</strong>
               <span>{Math.round(Math.hypot(p.x-marketTask.point.x,p.z-marketTask.point.z))} m deri te pika</span>
             </section>}
-            {(view.body.notice || view.actions.find(a => a.visible && !a.enabled && a.id === 'interact')?.disabledReason) && <p className="tsc-notice" role="status">
-              {view.body.notice || view.actions.find(a => a.id === 'interact')?.disabledReason}
-            </p>}
+            {notice && <p className="tsc-notice" role="status">{notice}</p>}
           </div>
           {(driving||riding) && <output className="tsc-speedometer" aria-label="Vehicle speed"><strong>{Math.round(Math.abs(p.speed)*3.6)}</strong><span>km/h</span><small>{p.speed<-.5?'R':Math.abs(p.speed)<.5?'N':'D'}</small></output>}
           <nav className="tsc-tools" aria-label="Camera controls">
@@ -411,8 +414,8 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
             onVolume={value=>runtime.current?.setRadioVolume(value)}/>}
           {!driving&&!flying&&!riding&&<AccessEquipmentControls actions={view.actions} onAction={id=>{runtime.current?.action(id);}}/>}
           {!driving && !flying && !riding && <CarriedWeaponHud
-            slots={p.carriedSlots || []} active={p.weapon || ''}
-            disabled={!view.ready || view.paused || !!panel || !!failure || storyPreview || p.health <= 0 || p.finished || p.failed || !!p.arrest && p.arrest.phase!=='pursuit'}
+            status={status} slots={p.carriedSlots || []} active={p.weapon || ''}
+            disabled={gearDisabled}
             items={Object.entries(p.inventory).flatMap(([id, ammo]) => {
               const w = WEAPON_BY_ID.get(id);
               return w && id!=='fpsGunAttack' && w.category!=='equipment' ? [{id, label: w.label, icon:({punch:'✊',egg:'🥚',tomato:'🍅'} as Record<string,string>)[id], category:w.category, thumbnail: `/assets/tirana-streets/weapon-thumbnails/${id}.webp`,
@@ -472,9 +475,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                   >
                     {primary.id==='punch' ? <Hand aria-hidden="true" className="tsc-action-icon"/> : <Crosshair aria-hidden="true" className="tsc-action-icon"/>}
                     <span>{primary.label}</span>
-                    <small>
-                      {primary.enabled ? 'hold + drag' : primary.disabledReason}
-                    </small>
+                    {!status&&<small>{primary.enabled ? 'hold + drag' : primary.disabledReason}</small>}
                   </button>
                 )}
                 {actionButton('crouch', 'crouch')}

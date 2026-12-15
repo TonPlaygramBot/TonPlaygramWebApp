@@ -1,10 +1,26 @@
 import {useEffect,useRef,useState} from 'react';
+import type {BodyState} from './street-career/StreetSimulation.mjs';
 import type {WeaponSlot} from './WeaponSwitcher';
 import {CARRY_SLOT_COUNT} from './shared/carriedLoadout.mjs';
 import './weapon-switcher.css';
 import './carried-weapon-hud.css';
 
 const hands:WeaponSlot={id:'',label:'Hands',icon:'✋'};
+
+const actionLabels=new Map([
+ ['reload','Reloading'],['vault','Vaulting'],['entering','Getting in'],
+ ['interacting','Interacting'],['equip','Switching']
+]);
+
+// Derive the strip from each published game snapshot. A pause, cancellation
+// or replacement must never leave a wall-clock animation running.
+export function actionStatus(action:BodyState['action'],elapsed:number){
+ if(!action||!Number.isFinite(action.duration)||action.duration<=0)return;
+ const label=actionLabels.get(action.kind);
+ const fraction=(elapsed-action.start)/action.duration;
+ if(!label||!(fraction>=0&&fraction<1))return;
+ return {key:action.kind+':'+action.start,label,fraction};
+}
 
 function Tile({item}:{item:WeaponSlot}){
  const [broken,setBroken]=useState(false);
@@ -13,8 +29,9 @@ function Tile({item}:{item:WeaponSlot}){
   : <span className="ts-weapon-icon" aria-hidden="true">{item.icon||'◇'}</span>;
 }
 
-export function CarriedWeaponHud({slots,items,active,disabled=false,onSelect,onAssign}:{
+export function CarriedWeaponHud({slots,items,active,disabled=false,status,onSelect,onAssign}:{
  slots:(string|null)[];items:WeaponSlot[];active:string;disabled?:boolean;
+ status?:ReturnType<typeof actionStatus>;
  onSelect:(id:string)=>boolean;onAssign:(slot:number,id:string)=>boolean;
 }){
  const [open,setOpen]=useState(false),[target,setTarget]=useState<number|null>(null),[notice,setNotice]=useState('');
@@ -50,7 +67,13 @@ export function CarriedWeaponHud({slots,items,active,disabled=false,onSelect,onA
    if(e.key==='Escape'&&open){e.preventDefault();e.stopPropagation();close();}
  }}>
   <section aria-label="Three carried slots" className="tsc-carried-panel">
-   <strong className="tsc-carried-count">Carry {shown.filter(Boolean).length}/{CARRY_SLOT_COUNT}</strong>
+   {status&&!open&&!disabled?
+    <strong key={status.key} className="tsc-carried-count tsc-action-status" role="progressbar"
+      aria-label={status.label} aria-valuenow={Math.floor(status.fraction*100)}>
+     {status.label}
+     <i aria-hidden="true" style={{transform:`scaleX(${status.fraction})`}}/>
+    </strong>:
+    <strong className="tsc-carried-count">Carry {shown.filter(Boolean).length}/{CARRY_SLOT_COUNT}</strong>}
    <div className="ts-weapon-rail" role="group" aria-label="Carry slots 1 to 3, hands, and storage">
     {shown.map((item,index)=><button key={index} type="button" aria-keyshortcuts={String(index+1)}
       aria-label={`Carry slot ${index+1}: ${item?.label||'empty'}${item?.ammo===undefined?'':`, ${item.ammo} loaded, ${item.reserve??0} reserve`}`}

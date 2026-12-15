@@ -6,6 +6,7 @@ export class HumanoidAnimation {
   readonly mixer:T.AnimationMixer;
   update(n:Partial<NPC>,time:number,dt:number,speed?:number,royaleCrouch?:number,heldDisplayPose?:HeldDisplayPose):void;
   royaleTravel(dx:number,dz:number,heading:number,dt:number,snap:boolean):void;
+  royaleResponse(n:Partial<NPC>,time:number,snap:boolean,calm?:boolean):boolean;
   reset():void;
   dispose():void;
 }
