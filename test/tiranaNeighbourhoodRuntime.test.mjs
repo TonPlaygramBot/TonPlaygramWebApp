@@ -20,7 +20,7 @@ globalThis.Image=class { set src(_value){} };
 // scaled text, icons and measured captions. Geometry assertions use real GLTF.
 globalThis.document={createElement:()=>({width:0,height:0,getContext:()=>({
  fillRect(){},fillText(){},strokeText(){},strokeRect(){},arc(){},ellipse(){},beginPath(){},
- closePath(){},bezierCurveTo(){},rect(){},clip(){},lineTo(){},moveTo(){},
+ closePath(){},bezierCurveTo(){},quadraticCurveTo(){},rect(){},clip(){},lineTo(){},moveTo(){},
  fill(){},stroke(){},drawImage(){},scale(){},save(){},translate(){},rotate(){},restore(){},
  measureText(text){return {width:text.length*12}}
 })})};
@@ -38,6 +38,9 @@ async function geometryAsset(name){
 }
 test('actual shared layer decodes Blender GLBs, places heroes, bounds instances and disposes once',async()=>{
  const start=performance.now(),layer=new NeighbourhoodLayer(),requests=[];
+ layer.setNightRetail();
+ assert.equal(layer.mapped.wall.emissiveIntensity,1.15);
+ assert.ok(layer.mapped.wall.emissive.equals(layer.mapped.glass.emissive));
  layer.loader={loadAsync(url){const p=geometryAsset(url.split('/').at(-1).replace('.glb',''));requests.push(p);return p;}};
  layer.update(0,{x:-10000,z:-10000});assert.equal(requests.length,0);
  layer.update(1,{x:1185,z:226});await Promise.all(requests);await new Promise(resolve=>setImmediate(resolve));layer.update(2,{x:1185,z:226});
