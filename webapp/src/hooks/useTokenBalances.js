@@ -1,149 +1,190 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useTonAddress } from '@tonconnect/ui-react';
 import { createAccount, getAccountBalance, getTonBalance } from '../utils/api.js';
 import { getTelegramId } from '../utils/telegram.js';
-import { useTonAddress } from '@tonconnect/ui-react';
 import { loadGoogleProfile } from '../utils/google.js';
 
-export default function useTokenBalances() {
+function readIdentity() {
   let telegramId;
   try {
     telegramId = getTelegramId();
-  } catch (err) {
-    telegramId = undefined;
+  } catch {
+    // A browser with storage disabled may have no Telegram identity.
   }
-  const [googleProfile, setGoogleProfile] = useState(() => (telegramId ? null : loadGoogleProfile()));
+  const googleProfile = telegramId ? null : loadGoogleProfile();
+  const owner = telegramId ? `telegram:${telegramId}` : googleProfile?.id ? `google:${googleProfile.id}` : '';
+  const hasTelegramAuth = Boolean(telegramId && window.Telegram?.WebApp?.initData);
+  return { telegramId, googleProfile, owner, hasTelegramAuth };
+}
 
-  const [tpcBalance, setTpcBalance] = useState(null);
-  const [tonBalance, setTonBalance] = useState(null);
-  const [tpcWalletBalance, setTpcWalletBalance] = useState(null);
-  const [externalBalanceStatus, setExternalBalanceStatus] = useState('idle');
-  const [externalBalanceError, setExternalBalanceError] = useState('');
+function readStoredWallet(owner) {
+  try {
+    const savedOwner = localStorage.getItem('accountOwnerKey');
+    if (!savedOwner || savedOwner === owner) return localStorage.getItem('walletAddress') || '';
+  } catch {
+    // A live TonConnect session can still supply the address.
+  }
+  return '';
+}
+
+function readBalance(payload) {
+  const value = payload?.balance;
+  const numeric = typeof value === 'string' && value.trim() ? Number(value) : value;
+  if (payload?.error || !Number.isFinite(numeric)) throw new Error('Balance unavailable');
+  return numeric;
+}
+
+function balanceStatus(enabled, current, value) {
+  if (!enabled) return 'idle';
+  if (!current) return 'loading';
+  return value == null ? 'error' : 'success';
+}
+
+export default function useTokenBalances() {
+  const [identity, setIdentity] = useState(readIdentity);
+  const { owner, telegramId } = identity;
+  const [storedWallet, setStoredWallet] = useState(() => readStoredWallet(owner));
+  const connectedWalletAddress = useTonAddress(true) || '';
+  const walletAddress = connectedWalletAddress || storedWallet;
+  const [inApp, setInApp] = useState(null);
+  const [external, setExternal] = useState(null);
+  const [tpcRefreshKey, setTpcRefreshKey] = useState(0);
   const [externalRefreshKey, setExternalRefreshKey] = useState(0);
-
-  const connectedWalletAddress = useTonAddress(true);
-  const [storedWalletAddress, setStoredWalletAddress] = useState(() => {
-    try {
-      return localStorage.getItem('walletAddress') || '';
-    } catch {
-      return '';
-    }
-  });
-  const walletAddress = connectedWalletAddress || storedWalletAddress;
+  const account = useRef(null);
+  const walletChange = useRef(null);
+  const refreshTpcBalance = useCallback(() => setTpcRefreshKey(key => key + 1), []);
+  const refreshExternalBalances = useCallback(() => setExternalRefreshKey(key => key + 1), []);
 
   useEffect(() => {
-    async function loadTpc() {
-      if (!telegramId && !googleProfile?.id) return;
-      try {
-        const acc = await createAccount(telegramId, googleProfile);
-        if (acc?.error) throw new Error(acc.error);
-        if (acc.walletAddress) {
-          localStorage.setItem('walletAddress', acc.walletAddress);
-        }
-        const bal = await getAccountBalance(acc.accountId);
-        if (bal?.error) throw new Error(bal.error);
-        setTpcBalance(bal.balance ?? 0);
-      } catch (err) {
-        console.error('Failed to load TPG balance:', err);
-        setTpcBalance(0);
+    walletChange.current = { connectedWalletAddress };
+  }, [connectedWalletAddress]);
+
+  useEffect(() => {
+    function syncIdentity(event) {
+      const next = readIdentity();
+      if (next.owner !== owner) {
+        setStoredWallet('');
+        setIdentity(next);
+      } else if (next.hasTelegramAuth !== identity.hasTelegramAuth ||
+          (event.type === 'googleProfileUpdated' && next.googleProfile?.id)) {
+        // The signed credentials may have arrived after the user id.
+        setIdentity(next);
       }
     }
-    loadTpc();
-  }, [telegramId, googleProfile?.id]);
-
-  useEffect(() => {
-    if (telegramId) return undefined;
-    const refresh = () => setGoogleProfile(loadGoogleProfile());
-    window.addEventListener('googleProfileUpdated', refresh);
-    window.addEventListener('storage', refresh);
-    return () => {
-      window.removeEventListener('googleProfileUpdated', refresh);
-      window.removeEventListener('storage', refresh);
+    function syncWallet() {
+      walletChange.current = { ...walletChange.current };
+      setStoredWallet(readStoredWallet(owner));
+    }
+    function syncStorage(event) {
+      if (!event.key || ['telegramId', 'googleProfile', 'googleId'].includes(event.key)) syncIdentity(event);
+      if (!event.key || event.key === 'walletAddress') syncWallet();
+    }
+    function onReturn() {
+      setStoredWallet(readStoredWallet(owner));
+      refreshExternalBalances();
+    }
+    const listeners = {
+      telegramAuthUpdated: syncIdentity,
+      googleProfileUpdated: syncIdentity,
+      tpgBalanceUpdated: event => {
+        syncIdentity(event);
+        refreshTpcBalance();
+      },
+      walletAddressUpdated: syncWallet,
+      storage: syncStorage,
+      focus: onReturn,
+      pageshow: onReturn,
     };
-  }, [telegramId]);
+    for (const [type, listener] of Object.entries(listeners)) window.addEventListener(type, listener);
+    return () => {
+      for (const [type, listener] of Object.entries(listeners)) window.removeEventListener(type, listener);
+    };
+  }, [owner, identity.hasTelegramAuth, refreshExternalBalances, refreshTpcBalance]);
 
   useEffect(() => {
-    const syncStoredWallet = () => {
+    if (!identity.owner) {
+      account.current = null;
+      return;
+    }
+    let active = true;
+    async function load() {
       try {
-        setStoredWalletAddress(localStorage.getItem('walletAddress') || '');
+        // Reward events invalidate the balance only. Never accept a balance or
+        // account id supplied by an event, or recreate the account on each claim.
+        if (account.current?.identity !== identity) {
+          const walletAtStart = walletChange.current;
+          const result = await createAccount(identity.telegramId, identity.googleProfile);
+          if (!active) return;
+          if (result?.error || !result?.accountId) throw new Error('Account unavailable');
+          account.current = { identity, id: result.accountId };
+          // A wallet connect or disconnect during the request takes precedence.
+          if (result.walletAddress && !walletAtStart.connectedWalletAddress && walletAtStart === walletChange.current) {
+            setStoredWallet(result.walletAddress);
+            try {
+              localStorage.setItem('walletAddress', result.walletAddress);
+            } catch {
+              // The current page can still show this account's wallet.
+            }
+          }
+        }
+        const balance = readBalance(await getAccountBalance(account.current.id));
+        if (active) setInApp({ identity, tpcRefreshKey, balance });
       } catch {
-        setStoredWalletAddress('');
+        if (active) setInApp({ identity, tpcRefreshKey, balance: null });
       }
-    };
-
-    window.addEventListener('storage', syncStoredWallet);
-    window.addEventListener('walletAddressUpdated', syncStoredWallet);
-    window.addEventListener('focus', syncStoredWallet);
-    window.addEventListener('pageshow', syncStoredWallet);
-
-    return () => {
-      window.removeEventListener('storage', syncStoredWallet);
-      window.removeEventListener('walletAddressUpdated', syncStoredWallet);
-      window.removeEventListener('focus', syncStoredWallet);
-      window.removeEventListener('pageshow', syncStoredWallet);
-    };
-  }, []);
+    }
+    load();
+    return () => { active = false; };
+  }, [identity, tpcRefreshKey]);
 
   useEffect(() => {
-    async function loadExternal() {
-      if (!walletAddress) {
-        setTonBalance(null);
-        setTpcWalletBalance(null);
-        setExternalBalanceStatus('idle');
-        setExternalBalanceError('');
-        return;
-      }
-      setExternalBalanceStatus('loading');
-      setExternalBalanceError('');
-      let tonLoaded = false;
+    if (!walletAddress) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    async function load() {
+      let balance;
       try {
-        const tonapiRes = await fetch(
-          `https://tonapi.io/v2/accounts/${encodeURIComponent(walletAddress)}`
+        const response = await fetch(
+          `https://tonapi.io/v2/accounts/${encodeURIComponent(walletAddress)}`,
+          { signal }
         );
-        if (!tonapiRes.ok) throw new Error(`tonapi account request failed (${tonapiRes.status})`);
-        const tonapiData = await tonapiRes.json();
-        const nanoTonBalance = Number(tonapiData?.balance ?? 0);
-        setTonBalance(Number.isFinite(nanoTonBalance) ? nanoTonBalance / 1e9 : 0);
-        tonLoaded = true;
-      } catch (err) {
-        console.error('Failed to load TON balance from tonapi:', err);
+        if (!response.ok) throw new Error('TON service unavailable');
+        balance = readBalance(await response.json()) / 1e9;
+      } catch {
+        if (signal.aborted) return;
         try {
-          const ton = await getTonBalance(walletAddress);
-          if (ton?.error) throw new Error(ton.error);
-          setTonBalance(ton.balance ?? 0);
-          tonLoaded = true;
-        } catch (fallbackErr) {
-          console.error('Failed to load TON balance from backend fallback:', fallbackErr);
-          setTonBalance(null);
-          setExternalBalanceError('Balance is temporarily unavailable.');
+          balance = readBalance(await getTonBalance(walletAddress));
+        } catch {
+          balance = null;
         }
       }
-      // Retired jetton is not TPG. Unknown external balance is not zero.
-      setTpcWalletBalance(null);
-      setExternalBalanceStatus(tonLoaded ? 'success' : 'error');
+      if (!signal.aborted) setExternal({ walletAddress, externalRefreshKey, balance });
     }
-    loadExternal();
+    load();
+    return () => controller.abort();
   }, [walletAddress, externalRefreshKey]);
 
-  useEffect(() => {
-    if (!walletAddress) return undefined;
-    const refreshOnReturn = () => setExternalRefreshKey((key) => key + 1);
-    window.addEventListener('focus', refreshOnReturn);
-    window.addEventListener('pageshow', refreshOnReturn);
-    return () => {
-      window.removeEventListener('focus', refreshOnReturn);
-      window.removeEventListener('pageshow', refreshOnReturn);
-    };
-  }, [walletAddress]);
+  // Key both results so the first render after a change cannot flash a prior
+  // account's balance before React cleans up the previous effect.
+  const currentTpc = inApp?.identity === identity && inApp.tpcRefreshKey === tpcRefreshKey;
+  const currentExternal = external?.walletAddress === walletAddress && external.externalRefreshKey === externalRefreshKey;
+  const tpcBalance = currentTpc ? inApp.balance : null;
+  const tonBalance = currentExternal ? external.balance : null;
+  const tpcBalanceStatus = balanceStatus(owner, currentTpc, tpcBalance);
+  const externalBalanceStatus = balanceStatus(walletAddress, currentExternal, tonBalance);
 
   return {
     tpcBalance,
+    tpcBalanceStatus,
+    refreshTpcBalance,
     tonBalance,
-    tpcWalletBalance,
+    tpcWalletBalance: null,
     externalTpgStatus: 'unavailable',
     telegramId,
     walletAddress,
+    connectedWalletAddress,
     externalBalanceStatus,
-    externalBalanceError,
-    refreshExternalBalances: () => setExternalRefreshKey((key) => key + 1),
+    externalBalanceError: externalBalanceStatus === 'error' ? 'Balance is temporarily unavailable.' : '',
+    refreshExternalBalances,
   };
 }

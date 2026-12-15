@@ -6,11 +6,10 @@ export default function useWalletUsdValue(tonBalance) {
   // TON-only estimate. The retired token has no supported TPG valuation.
 
   useEffect(() => {
+    let active = true;
+    setUsdValue(null);
     async function load() {
-      if (tonBalance == null) {
-        setUsdValue(null);
-        return;
-      }
+      if (tonBalance == null) return;
 
       let tonPrice = 0;
       try {
@@ -36,9 +35,10 @@ export default function useWalletUsdValue(tonBalance) {
       }
 
       const total = tonBalance * tonPrice;
-      setUsdValue(total);
+      if (active && tonPrice > 0 && Number.isFinite(total)) setUsdValue(total);
     }
     load();
+    return () => { active = false; };
   }, [tonBalance]);
 
   return usdValue;

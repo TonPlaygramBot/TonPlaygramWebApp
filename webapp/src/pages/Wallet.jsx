@@ -21,20 +21,28 @@ import LinkGoogleButton from '../components/LinkGoogleButton.jsx';
 import TonConnectButton from '../components/TonConnectButton.jsx';
 import { mergeStoreTransactions } from '../utils/storeTransactions.js';
 
-const urlParams = new URLSearchParams(window.location.search);
-const DEV_ACCOUNT_ID =
-  urlParams.get('dev') ||
-  localStorage.getItem('devAccountId') ||
-  import.meta.env.VITE_DEV_ACCOUNT_ID;
-const DEV_ACCOUNT_ID_1 = import.meta.env.VITE_DEV_ACCOUNT_ID_1;
-const DEV_ACCOUNT_ID_2 = import.meta.env.VITE_DEV_ACCOUNT_ID_2;
+// Developer reporting is limited to configured accounts. A link or a
+// browser preference must never select the source of a transfer.
 const DEV_ACCOUNTS = [
-  DEV_ACCOUNT_ID,
-  DEV_ACCOUNT_ID_1,
-  DEV_ACCOUNT_ID_2,
+  import.meta.env.VITE_DEV_ACCOUNT_ID,
+  import.meta.env.VITE_DEV_ACCOUNT_ID_1,
+  import.meta.env.VITE_DEV_ACCOUNT_ID_2
 ].filter(Boolean);
-if (urlParams.get('dev')) {
-  localStorage.setItem('devAccountId', urlParams.get('dev'));
+
+// Account and balance requests may remain pending in a suspended WebView.
+// A late response must not replace a subsequent retry.
+async function walletRead(request) {
+  let timeout;
+  try {
+    return await Promise.race([
+      request,
+      new Promise((_, reject) => {
+        timeout = setTimeout(() => reject(new Error('Wallet read expired')), 15000);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 function formatValue(value, decimals = 2) {
@@ -70,6 +78,9 @@ export default function Wallet({ hideClaim = false, accountIdOverride = '' }) {
 
   const [accountId, setAccountId] = useState('');
   const [tpcBalance, setTpcBalance] = useState(null);
+  const [balanceError, setBalanceError] = useState('');
+  const [balanceKey, setBalanceKey] = useState(0);
+  const balanceRequest = useRef(0);
   const [receiver, setReceiver] = useState('');
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
@@ -86,6 +97,29 @@ export default function Wallet({ hideClaim = false, accountIdOverride = '' }) {
   const [sortOrder, setSortOrder] = useState('desc');
   const [selectedTx, setSelectedTx] = useState(null);
   const dateInputRef = useRef(null);
+  const sendPanel = useRef(null);
+  const receivePanel = useRef(null);
+  const submitting = useRef(false);
+  const [copyMessage, setCopyMessage] = useState('');
+  const mode = !accountIdOverride && new URLSearchParams(window.location.search).get('mode');
+  useEffect(() => {
+    if (requiresAuth) return;
+    const panel = mode === 'send' ? sendPanel.current : mode === 'receive' ? receivePanel.current : null;
+    panel?.focus({ preventScroll: true });
+    panel?.scrollIntoView?.({ block: 'start' });
+  }, [mode, requiresAuth]);
+
+  useEffect(() => {
+    setConfirmOpen(false);
+    setCopyMessage('');
+  }, [accountId]);
+
+  const transfer = Number(amount);
+  const debit = transfer + Math.round(transfer * 0.02);
+  const credit = transfer - Math.round(transfer * 0.01);
+  const validTransfer = !!accountId && !!receiver.trim() && receiver.trim() !== accountId &&
+    tpcBalance != null && transfer > 0 && Number.isFinite(debit) && debit <= tpcBalance;
+
 
   useEffect(() => {
     if (connectedTonAddress) {
@@ -111,8 +145,10 @@ export default function Wallet({ hideClaim = false, accountIdOverride = '' }) {
 
   const refreshTransactions = async (id) => {
     if (!id) return;
-    const txRes = await getAccountTransactions(id);
-    const list = txRes.transactions || [];
+    const revision = balanceRequest.current;
+    const txRes = await getAccountTransactions(id).catch(() => null);
+    if (revision !== balanceRequest.current || !Array.isArray(txRes?.transactions)) return;
+    const list = txRes.transactions;
     const merged = mergeStoreTransactions(list, id);
     setTransactions(merged);
     return list;
@@ -120,51 +156,54 @@ export default function Wallet({ hideClaim = false, accountIdOverride = '' }) {
 
 
   const loadBalances = async () => {
-    const normalizedOverride = String(accountIdOverride || '').trim();
-    if (normalizedOverride) {
-      setAccountId(normalizedOverride);
-      localStorage.setItem('accountId', normalizedOverride);
-      const bal = await getAccountBalance(normalizedOverride);
-      if (bal?.error || typeof bal.balance !== 'number') {
-        console.error('Failed to load TPG balance:', bal?.error);
-        setTpcBalance(0);
-      } else {
-        setTpcBalance(bal.balance);
+    const requestId = ++balanceRequest.current;
+    setBalanceError('');
+    setTpcBalance(null);
+    let id = '';
+    try {
+      const override = String(accountIdOverride || '').trim();
+      id = override;
+      if (!id) {
+        const acc = await walletRead(createAccount(telegramId, googleProfile, undefined, tonWalletAddress));
+        if (requestId !== balanceRequest.current) return null;
+        if (acc?.error || !acc?.accountId) throw new Error('Account unavailable');
+        id = acc.accountId;
+        if (acc.walletAddress && !connectedTonAddress) {
+          localStorage.setItem('walletAddress', acc.walletAddress);
+          setTonWalletAddress(acc.walletAddress);
+        }
       }
-      return normalizedOverride;
+      setAccountId(id);
+      const result = await walletRead(getAccountBalance(id));
+      if (requestId !== balanceRequest.current) return null;
+      if (result?.error || !Number.isFinite(result?.balance)) throw new Error('Balance unavailable');
+      setTpcBalance(result.balance);
+    } catch {
+      if (requestId !== balanceRequest.current) return null;
+      if (!id) setAccountId('');
+      setBalanceError(id
+        ? 'Your TPG balance is temporarily unavailable.'
+        : 'Unable to verify your account. Check your sign-in and try again.');
     }
-
-    const devMode = urlParams.get('dev') || localStorage.getItem('devAccountId');
-    let id = devMode ? DEV_ACCOUNT_ID : '';
-    let acc;
-    if (id && devMode) {
-      acc = { accountId: id };
-    } else {
-      acc = await createAccount(telegramId, googleProfile, undefined, tonWalletAddress);
-      if (acc?.error) {
-        console.error('Failed to load account:', acc.error);
-        return null;
-      }
-      localStorage.setItem('accountId', acc.accountId);
-      if (acc.walletAddress) {
-        localStorage.setItem('walletAddress', acc.walletAddress);
-        setTonWalletAddress(acc.walletAddress);
-      }
-      id = acc.accountId;
-    }
-    setAccountId(acc.accountId || id);
-
-    const bal = await getAccountBalance(acc.accountId || id);
-    if (bal?.error || typeof bal.balance !== 'number') {
-      console.error('Failed to load TPG balance:', bal?.error);
-      setTpcBalance(0);
-    } else {
-      setTpcBalance(bal.balance);
-    }
-    return acc.accountId || id;
+    return id || null;
   };
 
   useEffect(() => {
+    const refresh = () => setBalanceKey(key => key + 1);
+    const updateGoogle = () => setGoogleProfile(loadGoogleProfile());
+    window.addEventListener('tpgBalanceUpdated', refresh);
+    window.addEventListener('telegramAuthUpdated', refresh);
+    window.addEventListener('googleProfileUpdated', updateGoogle);
+    return () => {
+      window.removeEventListener('tpgBalanceUpdated', refresh);
+      window.removeEventListener('telegramAuthUpdated', refresh);
+      window.removeEventListener('googleProfileUpdated', updateGoogle);
+    };
+  }, []);
+
+  useEffect(() => {
+    setAccountId('');
+    setTransactions([]);
     if (requiresAuth) return;
     loadBalances().then(async (id) => {
       if (id) {
@@ -181,7 +220,8 @@ export default function Wallet({ hideClaim = false, accountIdOverride = '' }) {
         }
       }
     });
-  }, [requiresAuth, accountIdOverride]);
+    return () => { balanceRequest.current++; };
+  }, [requiresAuth, accountIdOverride, telegramId, googleProfile?.id, balanceKey]);
 
   useEffect(() => {
     if (DEV_ACCOUNTS.includes(accountId)) {
@@ -197,28 +237,30 @@ export default function Wallet({ hideClaim = false, accountIdOverride = '' }) {
   }, [transactions, accountId]);
 
   const handleSendClick = () => {
-    const to = receiver.trim();
-    const amt = Number(amount);
-    if (!to || !amt) return;
-    setConfirmOpen(true);
+    if (validTransfer && !submitting.current) setConfirmOpen(true);
   };
 
   const handleSend = async () => {
     const to = receiver.trim();
     const amt = Number(amount);
-    if (!to || !amt) return;
+    if (!validTransfer || submitting.current) return;
+    submitting.current = true;
     setConfirmOpen(false);
     setSending(true);
     try {
-    const res = await sendAccountTpc(accountId, to, amt, note.trim());
+      const res = await sendAccountTpc(accountId, to, amt, note.trim());
       if (res?.error) {
         if (res.error === 'unauthorized' || res.error === 'forbidden') {
           setErrorMsg(
-            'Authorization failed. Make sure you opened this page from Telegram and that your bot token is correct.'
+            'Sign in again with the account that owns this balance.'
           );
         } else {
           setErrorMsg(res.error);
         }
+        return;
+      }
+      if (!res?.transaction) {
+        setErrorMsg('Transfer unconfirmed. Check your history before sending again.');
         return;
       }
       setReceipt(res.transaction);
@@ -241,18 +283,11 @@ export default function Wallet({ hideClaim = false, accountIdOverride = '' }) {
       console.error('Send failed', err);
       setErrorMsg('Failed to send TPG');
     } finally {
+      submitting.current = false;
       setSending(false);
     }
   };
 
-  if (requiresAuth) {
-    return (
-      <LoginOptions
-        onAuthenticated={setGoogleProfile}
-        onTonConnected={setTonWalletAddress}
-      />
-    );
-  }
   const filteredTransactions = useMemo(
     () =>
       transactions.filter((tx) => {
@@ -298,11 +333,14 @@ export default function Wallet({ hideClaim = false, accountIdOverride = '' }) {
     [filteredTransactions, sortOrder]
   );
 
-
-
-
-
-
+  if (requiresAuth) {
+    return (
+      <LoginOptions
+        onAuthenticated={setGoogleProfile}
+        onTonConnected={setTonWalletAddress}
+      />
+    );
+  }
 
   return (
     <div className="relative p-4 space-y-4 text-text wide-card">
@@ -338,7 +376,7 @@ export default function Wallet({ hideClaim = false, accountIdOverride = '' }) {
         <p className="text-xs break-all w-full text-left">
           <span className="text-white text-outline-black">Account:</span>{' '}
           <span className="text-yellow-400 text-outline-black">
-            {accountId || '...'}
+            {accountId || (balanceError ? 'Unavailable' : 'Loading…')}
           </span>
         </p>
         <div className="flex items-center space-x-1">
@@ -347,9 +385,19 @@ export default function Wallet({ hideClaim = false, accountIdOverride = '' }) {
             TPG Balance
           </span>
         </div>
-        <p className="text-xl font-medium text-yellow-400 text-outline-black">
-          {tpcBalance === null ? '...' : formatValue(tpcBalance, 2)}
-        </p>
+        <div role="status">
+          {balanceError ? (
+            <>
+              <p className="text-sm">{balanceError}</p>
+              <button type="button" className="min-h-11 font-semibold underline"
+                onClick={() => setBalanceKey(key => key + 1)}>Retry balance</button>
+            </>
+          ) : (
+            <p className="text-xl font-medium text-yellow-400 text-outline-black">
+              {tpcBalance === null ? 'Loading…' : formatValue(tpcBalance, 2)}
+            </p>
+          )}
+        </div>
         <p className="text-xs text-subtext">
           Balance is off-chain and stored within the app
         </p>
@@ -363,40 +411,45 @@ export default function Wallet({ hideClaim = false, accountIdOverride = '' }) {
 
       {/* TPG account section */}
       <div className="space-y-4">
-        <div className="prism-box p-6 space-y-3 text-center flex flex-col items-center min-h-40 wide-card mx-auto">
+        <div ref={sendPanel} role="region" aria-label="Send TPG" tabIndex={-1} className="prism-box scroll-mt-4 p-5 space-y-3 text-center flex flex-col items-center min-h-40 wide-card mx-auto">
           <label className="block font-semibold text-white text-outline-black">
             Send TPG
           </label>
           <input
             type="text"
-            placeholder="Receiver Account Number"
+            aria-label="Receiver Account Number" placeholder="Receiver Account Number"
             value={receiver}
             onChange={(e) => setReceiver(e.target.value)}
-            className="border p-1 rounded w-full max-w-xs mx-auto text-black"
+            className="border p-2 min-h-11 rounded w-full max-w-xs mx-auto text-black"
           />
           <input
             type="number"
-            placeholder="Amount"
+            aria-label="Amount" placeholder="Amount"
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
-            className="border p-1 rounded w-full max-w-xs mx-auto mt-1 text-black"
+            className="border p-2 min-h-11 rounded w-full max-w-xs mx-auto mt-1 text-black"
           />
           <input
             type="text"
-            placeholder="Note (optional)"
+            aria-label="Note (optional)" placeholder="Note (optional)"
             value={note}
             maxLength={150}
             onChange={(e) => setNote(e.target.value.slice(0, 150))}
-            className="border p-1 rounded w-full max-w-xs mx-auto mt-1 text-black"
+            className="border p-2 min-h-11 rounded w-full max-w-xs mx-auto mt-1 text-black"
           />
           <button
+            disabled={!validTransfer || sending}
             onClick={handleSendClick}
-            className="mt-1 px-3 py-1 bg-primary hover:bg-primary-hover rounded text-white-shadow"
+            className="mt-1 px-4 min-h-11 bg-primary hover:bg-primary-hover rounded disabled:opacity-50 text-white-shadow"
           >
             Send
           </button>
           <p className="text-xs text-subtext mt-1">
-            Sending TPG 2% charge will be applied.
+            {!amount ? 'Sender fee 2% · Recipient fee 1%. Fees round to whole TPG.' :
+              !Number.isFinite(debit) || transfer <= 0 ? 'Enter a positive amount.' :
+              receiver.trim() === accountId ? 'Choose a different account.' :
+              tpcBalance != null && debit > tpcBalance ? 'Insufficient balance including fees.' :
+              <>You pay {debit} TPG · They receive {credit} TPG</>}
           </p>
           {sending && (
             <div className="mt-1">
@@ -409,17 +462,27 @@ export default function Wallet({ hideClaim = false, accountIdOverride = '' }) {
           )}
         </div>
 
-      <div className="prism-box p-6 space-y-3 text-center mt-4 flex flex-col items-center wide-card mx-auto">
+      <div ref={receivePanel} role="region" aria-label="Receive TPG" tabIndex={-1} className="prism-box scroll-mt-4 p-5 space-y-3 text-center mt-4 flex flex-col items-center wide-card mx-auto">
         <label className="block font-semibold text-white text-outline-black">
           Receive TPG
         </label>
           <button
-            onClick={() => navigator.clipboard.writeText(String(accountId))}
-            className="mt-2 px-3 py-1 bg-primary hover:bg-primary-hover rounded text-white-shadow"
+            disabled={!accountId}
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(String(accountId));
+                setCopyMessage('Account number copied');
+              } catch {
+                setCopyMessage('Select the account number below to copy it.');
+              }
+            }}
+            className="mt-2 px-4 min-h-11 bg-primary hover:bg-primary-hover rounded disabled:opacity-50 text-white-shadow"
           >
             Copy Account Number
           </button>
-          <p className="text-xs text-subtext mt-1">Receive TPG 1% charge will be applied.</p>
+          {copyMessage && <p aria-live="polite">{copyMessage}</p>}
+          {accountId && <code className="select-all break-all text-xs">{accountId}</code>}
+          <p className="text-xs text-subtext mt-1">A 1% fee applies to incoming TPG.</p>
         {accountId && (
           <div className="mt-4 flex justify-center">
             <QRCode value={String(accountId)} size={100} />
@@ -523,7 +586,8 @@ export default function Wallet({ hideClaim = false, accountIdOverride = '' }) {
 
       <ConfirmPopup
         open={confirmOpen}
-        message={`Send ${Number(amount)} TPG to ${receiver.trim()}?`}
+        message={`Send ${transfer} TPG to ${receiver.trim()}? With fees, you pay ${debit} TPG and they receive ${credit} TPG.`}
+        confirmLabel="Confirm transfer" cancelLabel="Cancel"
         onConfirm={handleSend}
         onCancel={() => setConfirmOpen(false)}
       />
