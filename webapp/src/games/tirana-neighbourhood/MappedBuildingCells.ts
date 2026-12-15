@@ -126,6 +126,7 @@ export class MappedBuildingCells {
  private balconyMaterial=new T.MeshStandardMaterial({vertexColors:true,roughness:.82});
  private buckets:Bucket[]=[];
  private partyWalls:PartyWalls;
+ get adjacentWalls(){return this.partyWalls;}
  private dedicatedRoots:T.Group[]=[];
  private frame=0;
  private districts:District[]=[];private districtJobs=new CellWorkQueue();

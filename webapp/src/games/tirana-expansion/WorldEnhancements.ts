@@ -121,7 +121,10 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.tabakeve=new TabakeveQuarterLayer(options);
     const overlapsShop=this.tabakeve.shopClearance(storefrontOpenings([...STREET_LIFE.storefronts,...ADDITIONAL_COMMERCIAL_FRONTAGES,
       ...ARTERIAL_FRONTAGES,...LOCAL_SHOPS,...NEIGHBOURHOOD.storefronts,...kavajeShops(),...nineShops().filter(s=>s.kind!=='building-sign')],raceRibbon));
-    this.regionalArchitecture=new RegionalArchitecture(undefined,undefined,overlapsShop);
+    this.neighbourhood=new NeighbourhoodLayer({...options,todiSparOwned:this.tabakeve.ownsTodiSpar,lejLajOwned:this.tabakeve.ownsLejLaj,bigLondonOwned:this.tabakeve.ownsBigLondon,lamceOwned:this.tabakeve.ownsLamce,vjosaOwned:this.tabakeve.ownsVjosa});
+    // All close-up kits share the streamed shell's exact OSM edge index.
+    const adjacentWalls=this.neighbourhood.mapped.adjacentWalls;
+    this.regionalArchitecture=new RegionalArchitecture(undefined,undefined,overlapsShop,adjacentWalls);
     this.cullFarTrees=!!options.cullFarTrees;
     this.buildingBrands=new BuildingBrandLayer(options);
     this.tradeDetails=new StreetLifeLayer({storefronts:reviewedRetailSites(NEIGHBOURHOOD.storefronts).map(withVerifiedNeighbourhoodStorefront).filter(s=>(!this.tabakeve.ownsLamce||s.id!==LAMCE_ID)&&(!this.tabakeve.ownsLejLaj||s.id!==LEJ_LAJ_ID)).filter(s=>['hairdresser','bakery','cafe','fast_food'].includes(s.shop||s.kind)||/barber|berber|hair/i.test(s.name)),stops:[],fuel:[],advertising:[]} as any,options,false,true);
@@ -136,7 +139,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.cityCompletion=new CityCompletionLayer(options, undefined, options.soloSignals, options.mapTree);
     this.junctionDetails=new UrbanJunctionDetails(options.track,WORLD);
     this.group.add(this.tabakeve.group,this.monuments.group,this.junctionDetails.group);
-    this.facadeCompletion=new FacadeCompletionLayer(undefined,groundWorld.buildings,raceRibbon,overlapsShop);
+    this.facadeCompletion=new FacadeCompletionLayer(undefined,groundWorld.buildings,raceRibbon,overlapsShop,adjacentWalls);
     this.lanaBanks=new LanaBanks(raceRibbon);
     this.squareGardens=new SquareGardenLayer(raceRibbon);
     this.transit=new NorthernTransitLayer(raceRibbon,options.paving);
@@ -148,7 +151,6 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.group.add(this.streetKiosks.group);
     this.myslymKiosk=new StreetKioskPilotLayer(groundWorld,NEIGHBOURHOOD.places,raceRibbon,'myslym-shyri');
     this.group.add(this.cityCompletion.group,this.facadeCompletion.group,this.publicWaterPoints.group,this.streetKioskPilot.group,this.myslymKiosk.group);
-    this.neighbourhood=new NeighbourhoodLayer({...options,todiSparOwned:this.tabakeve.ownsTodiSpar,lejLajOwned:this.tabakeve.ownsLejLaj,bigLondonOwned:this.tabakeve.ownsBigLondon,lamceOwned:this.tabakeve.ownsLamce,vjosaOwned:this.tabakeve.ownsVjosa});
     this.streetLife=new StreetLifeLayer(undefined,options);
     const matureTrees=[...seatBankTrees(CANOPY_TREES).filter(keepRiniaTree),...SQUARE_GARDEN_TREES,...LANA_TREES,...(options.supplementalTrees??[])];
     this.kavajaRacks=new KavajaRackLayer(groundWorld,matureTrees,options);

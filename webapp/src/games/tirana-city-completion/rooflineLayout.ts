@@ -1,3 +1,4 @@
+import {coveredTo,type AdjacentWalls} from '../tirana-neighbourhood/partyWalls.mjs';
 import {buildingGround} from '../tirana-east/terrainCore.mjs';
 import {housingProfile} from '../tirana-east/housingCore.mjs';
 import {facadeEdges} from '../tirana-city-source/sourceCore.mjs';
@@ -25,7 +26,7 @@ const zinc=[0x696668,0x776858,0x6a7270,0x727d86];
 
 /** Fit the flat top already present on short mapped shells. Keep all
  * separately authored roofs and entrances, including the yard roof kit. */
-export function rooflineLayout(b:House,door?:Point,blocked?:Ribbon) {
+export function rooflineLayout(b:House,door?:Point,blocked?:Ribbon,partyWalls?:AdjacentWalls) {
   const edges:RoofEdge[]=[];
   if(!b.neighbourhood||b.eastern||b.h<3.1||b.h>4.45||b.roofShape||b.roofHeight!=null||
     !b.tags||Object.keys(b.tags).some(k=>k.startsWith('roof:'))||housingProfile(b))return edges;
@@ -37,6 +38,8 @@ export function rooflineLayout(b:House,door?:Point,blocked?:Ribbon) {
   // Existing windows on these low shells use the default four metre pitch.
   const shadeY=rows[0].y+rows[0].height*.5+.52;
   for(const [i,e] of facadeEdges(b.p).entries()){
+    const other=partyWalls?.get(e.a);
+    if(other&&coveredTo(other,datum)>0)continue;
     if(e.length<4||e.length>48||eastOwnsWall(b,e))continue;
     // A bounding circle around each short span includes both the front
     // projection and the end caps. The longer edges are divided to avoid
