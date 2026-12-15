@@ -1,6 +1,6 @@
 // @vitest-environment node
 import {expect,it,vi} from 'vitest';
-import {busConnections} from './busConnections';
+import {busConnections,busJourney} from './busConnections';
 import {platformDirectory} from '../../tirana-street-life/platformDirectory';
 import {DIAGRAM_LINES} from '../../tirana-street-life/transitDiagramData';
 
@@ -51,6 +51,17 @@ it('keeps each option on a single ordered service and respects real mapped stop 
       const first=sequence.lastIndexOf(board.node);
       expect(first).toBeGreaterThanOrEqual(0);
       expect(sequence.indexOf(exit.node,first+1)).toBeGreaterThan(first);
+      const journey=busJourney(link,start,finish);
+      expect(journey.stops[0]).toBe(board);
+      expect(journey.stops.at(-1)).toBe(exit);
+      expect(journey.stops).toHaveLength(link.mappedStops+1);
+      let cursor=first;
+      for(const stop of journey.stops.slice(1)){
+        expect(stop).toBe(byNode.get(stop.node));
+        const next=sequence.indexOf(stop.node,cursor+1);
+        expect(next).toBeGreaterThan(cursor);
+        cursor=next;
+      }
       expect(board).toBe(byNode.get(board.node));
       expect(exit).toBe(byNode.get(exit.node));
       expect(link.board.distance).toBeLessThanOrEqual(450);

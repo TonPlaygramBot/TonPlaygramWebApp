@@ -4,6 +4,7 @@ import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {CityMap as Original} from './CityMapCore';
 import {CityMap as Career} from '../../tiranastreets-november/map/CityMapCore';
 import {buildMapGraph,findMapRoute} from './mapCore.mjs';
+import {platformDirectory} from '../../tirana-street-life/platformDirectory';
 import {ACCESSIBLE_PLATFORMS} from '../../tirana-street-life/transitBoards.mjs';
 
 // Keep the actual map components, routing, street picking and SVG controls.
@@ -294,6 +295,79 @@ describe.each([['original',Original],['Career',Career]])('%s map',(_,MapComponen
   }
   const nine={name:'9 Katëshet',x:226.51,z:-214.458};
   const pyramid={x:55,z:520,heading:0};
+  it('previews only mapped stops through rotation and returns to the fitted route without changing a task',()=>{
+    const onDestination=vi.fn();
+    const task={name:'Delivery',point:nine,followStopId:'market-task'};
+    const points=[pyramid,nine];
+    mount({player:pyramid,route:points,destination:nine,task,onDestination});
+    clickText('Tasks');clickText('Show task');press('Show full route');
+    const original=frame();
+    press('Bus options');
+    const line=node.querySelector('button[aria-label^="Preview stops on L5A"]');
+    act(()=>line.click());
+    expect(button('Bus options').getAttribute('aria-expanded')).toBe('false');
+    expect(node.querySelector('[aria-label="Bus connections"]')).toBeNull();
+    const panel=()=>node.querySelector('[aria-label="Bus stop preview"]');
+    const labels=[...panel().querySelectorAll('li strong')].map(e=>e.textContent);
+    expect(labels).toEqual(['Parku Rinia','Shkolla Baletit','Muzeu Kombëtar']);
+    const pins=()=>svg().querySelector('[aria-label="Mapped bus stops"]');
+    expect(pins().querySelectorAll('title')).toHaveLength(3);
+    expect(svg().querySelector('polyline')).toBeNull();
+    const stop=platformDirectory().stops.find(p=>p.name===labels[1]&&p.lines.some(l=>l.ref==='L5A'));
+    const overview=frame();
+    const px=rect.left+(stop.x-overview[0])*rect.width/overview[2];
+    const py=rect.top+(stop.z-overview[1])*rect.height/overview[3];
+    touch('down',1,px,py);touch('up',1,px,py);
+    expect(button('Inspect stop 2, Shkolla Baletit').getAttribute('aria-pressed')).toBe('true');
+    const [x,z,w,h]=frame();
+    expect(x+w/2).toBeCloseTo(stop.x);
+    expect(z+h/2).toBeCloseTo(stop.z);
+    expect(w).toBe(180);
+    clickText('All stops');
+    expect(frame()).toEqual(overview);
+    rect={...rect,width:620,height:250};act(()=>resize());
+    expect(frame()[2]/frame()[3]).toBeCloseTo(rect.width/rect.height);
+    rect={...rect,width:320,height:365};act(()=>resize());
+    expect(frame()).toEqual(overview);
+    press('Exit bus preview');
+    expect(frame()).toEqual(original);
+    expect(panel()).toBeNull();
+    expect(pins()).toBeNull();
+    expect(svg().querySelectorAll('polyline')).toHaveLength(2);
+    expect(selected().value).toBe('Delivery');
+    expect(onDestination).not.toHaveBeenCalled();
+    clickText('Set destination');
+    expect(onDestination.mock.calls[0][1]).toBe(MapComponent===Career?'market-task':undefined);
+  });
+  it('searches for cafés from the exact bus exit without replacing a task pin or starting directions',()=>{
+    const onDestination=vi.fn();
+    const task={name:'Delivery',point:{x:218,z:-220},followStopId:'delivery'};
+    mount({player:pyramid,task,onDestination});
+    clickText('Tasks');clickText('Show task');
+    press('Bus options');press('Preview stops on L2 toward Barrikadat');
+    press('Inspect stop 2, 9 Katëshet');press('Find services near 9 Katëshet');
+    expect(node.querySelector('[aria-label="Bus stop preview"]')).toBeNull();
+    category('Cafés');
+    expect(node.querySelector('[aria-label="Nearby services"]').textContent).toContain('from 9 Katëshet');
+    expect(nearbyRows()[0].textContent).toContain('Dorgen');
+    expect(nearbyRows()[0].textContent).toContain('54 m');
+    expect(selected().value).toBe('Delivery');
+    expect(onDestination).not.toHaveBeenCalled();
+    clickText('Set destination');
+    expect(onDestination.mock.calls[0][1]).toBe(MapComponent===Career?'delivery':undefined);
+  });
+  it('lets a read-only player inspect and select the exact boarding platform',()=>{
+    mount({player:pyramid,destination:nine});
+    press('Bus options');press('Preview stops on L2 toward Barrikadat');
+    expect(button('Inspect stop 2, 9 Katëshet')).toBeTruthy();
+    press('Inspect stop 1, Piramida');
+    expect(selected().value).toBe(nine.name);
+    clickText('Select stop');
+    expect(svg().querySelector('[aria-label="Mapped bus stops"]')).toBeNull();
+    expect(selected().value).toBe('Piramida');
+    expect(frame()[0]+frame()[2]/2).toBeCloseTo(108.515);
+    expect([...node.querySelectorAll('button')].find(b=>b.textContent==='Set destination').disabled).toBe(true);
+  });
   it('ranks ATM-enabled banks and independent machines by pin or player and routes only on Go',()=>{
     const onDestination=vi.fn();
     mount({player:pyramid,destination:nine,onDestination});

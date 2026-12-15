@@ -1,4 +1,4 @@
-import {BusOptions} from './BusOptions';
+import {BusMarkers,BusOptions,BusPreview} from './BusOptions';
 import {MapRoute} from './MapRoute';
 import {useMapViewport} from './useMapViewport';
 import {retiredShopPlace} from '../../tirana-street-life/reviewedRetailSites.mjs';
@@ -79,7 +79,7 @@ export function CityMap(props:Props) {
 function ExplorerMap(props:Props) {
   const {player,destination,onDestination}=props;
   const [layer,setLayer]=useState<'map'|'satellite'|'relief'>('map'),[imageryError,setImageryError]=useState(false);
-  const {preview,view,width,svg,zoom,fit,showRoute,returnToPlayer,selectPoint,centrePlayer,finish,events}=useMapViewport(ATLAS_BOUNDS,props);
+  const {preview,busPreview,showBus,view,width,svg,zoom,fit,showRoute,returnToPlayer,selectPoint,centrePlayer,finish,events}=useMapViewport(ATLAS_BOUNDS,props);
   const [selected,setSelected]=useState<Place|null>(destination||null),[tab,setTab]=useState('places');
   const [favorites,setFavorites]=useState<Place[]>(()=>readFavorites(storage(),WORLD)),[saveMessage,setSaveMessage]=useState('');
   const basePlaces=useMemo<Place[]>(()=>{
@@ -103,15 +103,15 @@ function ExplorerMap(props:Props) {
   const retail=useShopAtlas(WORLD,places,favorites,tab,view,width,WORLD.landmarks,player,selected);
   const nearby=useNearbyServices(tab==='nearby',services,retail.byId,player,selected,view,width,WORLD.landmarks);
   const {pinFilter}=nearby;
-  // A fitted trip prioritises the route. The Nearby tab always restores services.
-  const focusRoute=(returnToPlayer||!!preview.step)&&tab!=='nearby';
+  // Keep numbered bus stops clear of unrelated bank markers during inspection.
+  const focusRoute=!!busPreview||(returnToPlayer||!!preview.step)&&tab!=='nearby';
   const cashPins=useMemo(()=>focusRoute||nearby.directory?[]:bankPins(view,view.w/width,pinFilter),[view,width,pinFilter,focusRoute,nearby.directory]);
   const pins=useMemo(()=>{
     const visible=nearby.directory?nearby.pins:retail.group?retail.pins:cashPins;
     return retail.activePin?[retail.activePin,...visible]:visible;
   },[retail.group,retail.pins,retail.activePin,cashPins,nearby.directory,nearby.pins]);
   const origin=tab==='nearby'?nearby.pin:null;
-  const obstacles=useMemo(()=>[...pins,...favorites,...economyPlaces,...(origin?[origin]:[])],[pins,favorites,origin]);
+  const obstacles=useMemo(()=>[...(busPreview?.journey.stops??[]),...pins,...favorites,...economyPlaces,...(origin?[origin]:[])],[pins,favorites,origin,busPreview?.journey]);
   const found=tab==='favorites'?favorites:retail.group?retail.visible.slice(0,40):places.slice(0,40);
   const streets=useMemo(()=>streetIndex(WORLD),[]);
   const activeStreet=selectedStreet(streets,selected);
@@ -173,8 +173,9 @@ function ExplorerMap(props:Props) {
         {!retail.group&&<BankPins pins={cashPins} scale={scale} filter={pinFilter}/>}
         {(retail.group||retail.activePin)&&<ShopPins pins={retail.pins} selected={retail.activePin} scale={scale}/>}
         {tab==='nearby'&&<NearbyPins nearby={nearby} scale={scale}/>}
-        <Markers {...props} scale={scale}/>
+        <Markers {...props} route={busPreview?[]:props.route} scale={scale}/>
         {selected&&inBounds(selected,ATLAS_BOUNDS)&&<circle cx={selected.x} cy={selected.z} r={11*scale} fill="none" stroke="#fff" strokeWidth={2*scale}/>}
+        {busPreview&&<BusMarkers preview={busPreview} scale={scale}/>}
         {preview.step&&<PreviewMarker step={preview.step} scale={scale}/>}
       </svg>
       <span className="ts-map-compass" aria-label="North is up">↑ N</span>
@@ -182,13 +183,16 @@ function ExplorerMap(props:Props) {
       {layer==='relief'&&<TerrainKey/>}
       <span className="ts-map-scale">{Math.round(scale*70)} m<i aria-hidden="true"/></span>
     </div>
+    {busPreview&&<BusPreview preview={busPreview} select={select} nearby={stop=>{
+      nearby.setPin(stop);setTab('nearby');selectPoint(stop);
+    }}/>}
     {tab==='nearby'&&<NearbyResults nearby={nearby} select={select} routeTo={onDestination}/>}
     {activeStreet&&selected&&<div className="tr-street-pick">
       <div><strong>{activeStreet.name}</strong><small>Tap the blue line to move your pin.</small></div>
       {onDestination&&player&&selected.available!==false&&<button disabled={!selected.name.trim()} onClick={()=>onDestination(selected)}>Route</button>}
     </div>}
     {selected&&player&&<BusOptions key={selected.id+'@'+selected.x+','+selected.z}
-      player={player} target={selected} select={select} routeTo={onDestination}/>}
+      player={player} target={selected} select={select} showBus={showBus} routeTo={onDestination}/>}
     {layer==='relief'&&<TerrainCredit/>}
     {layer==='satellite'&&<SatelliteCredit failed={imageryError}/>}
     {tab==='jobs'&&<div className="ts-map-jobs" role="tabpanel" aria-label="Jobs">{props.jobs?.map(job=><article key={job.id}><strong>{job.name}</strong><small>{job.active?'In progress':job.completed?'Completed · replay available':job.available?'Available':'Complete earlier jobs to unlock'}</small><p>{job.detail}</p><div><button disabled={!job.point} onClick={()=>job.point&&select({...job.point,name:job.name,id:job.id})}>Show location</button><button disabled={!job.available||job.active||!props.onStartJob||props.jobs?.some(j=>j.active)} onClick={()=>props.onStartJob?.(job.id)}>{job.active?'Active':job.completed?'Replay':'Start job'}</button></div></article>)}{!props.jobs?.length&&<p>Jobs are available in Street Career.</p>}</div>}

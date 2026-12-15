@@ -24,3 +24,28 @@
 .ts-explorer-map .ts-bus-actions button{flex:1;padding:6px 4px}
 .ts-explorer-map .ts-bus-actions button:first-child:not(:only-child){color:#102b31;background:#95e5fb;font-weight:650}
 .ts-explorer-map .ts-stop-near-pin{width:100%;margin-top:6px;text-align:left;background:#0c232e}
+
+.ts-bus-preview{padding:8px 10px}
+.ts-bus-head{display:flex;align-items:center;gap:9px;color:#abebfa}
+.ts-bus-head>div{flex:1}
+.ts-bus-preview ol{
+  margin:8px 0 0;padding:0;background:#0c232e;border-radius:8px;list-style:none;
+  max-height:min(32dvh,260px);overflow:auto;overscroll-behavior:contain;
+}
+.ts-bus-preview li{position:relative}
+.ts-bus-preview li:not(:last-child)::after{
+  content:"";position:absolute;left:20px;top:50%;height:100%;width:2px;
+  background:var(--line);pointer-events:none;
+}
+.ts-explorer-map .ts-bus-preview li button{
+  width:100%;display:flex;gap:10px;align-items:center;color:#abebfa;
+  background:transparent;border:none;padding:6px 12px 6px 8px;font-size:12px;
+}
+.ts-bus-preview li strong{flex:1;text-align:left;color:#eff6ef;font-size:13px}
+.ts-bus-preview li span{
+  z-index:1;display:grid;place-items:center;width:26px;height:26px;background:#0a222f;
+  border-radius:50%;border:3px solid var(--line);font-weight:700;color:white;box-sizing:border-box;
+}
+.ts-explorer-map .ts-bus-preview li button[aria-pressed=true]{background:#225061}
+.ts-bus-preview li button[aria-pressed=true] span{color:#102732;background:#a8edff}
+.ts-explorer-map .ts-bus-preview li button:focus-visible{outline-offset:-3px}
