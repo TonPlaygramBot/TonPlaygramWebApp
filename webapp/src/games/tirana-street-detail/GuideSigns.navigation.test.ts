@@ -54,6 +54,30 @@ it('faces signs towards oncoming drivers only and keeps both arrow rotations and
   layer.dispose();
 });
 
+it('has a single front surface across both legends, a metal back and two embedded feet',()=>{
+  const {layer,support,face}=fixture();
+  const frame=new T.Mesh(support.geometry,support.material);
+  const legend=new T.Mesh(face.geometry,face.material);
+  const ray=new T.Raycaster();
+  for(const x of [-1.37,-.31,.82,1.37])for(const y of [2.406,2.68,3.32,3.594]){
+    ray.set(new T.Vector3(x,y,165),new T.Vector3(0,0,-1));
+    const front=ray.intersectObjects([frame,legend]);
+    expect(front[0]?.object).toBe(legend);
+    // A second face inside a 24-bit depth step (about 11 mm at 165 m)
+    // competes with the artwork in both the city and racing cameras.
+    expect(front.some(hit=>hit.object===frame&&hit.distance-front[0].distance<.012)).toBe(false);
+    ray.set(new T.Vector3(x,y,-10),new T.Vector3(0,0,1));
+    const rear=ray.intersectObjects([frame,legend]);
+    expect(rear[0]?.object).toBe(frame);
+    expect(rear.some(hit=>hit.object===legend)).toBe(false);
+  }
+  for(const x of [-.86,.86]){
+    ray.set(new T.Vector3(x,-.04,1),new T.Vector3(0,0,-1));
+    expect(ray.intersectObject(frame).length).toBeGreaterThan(0);
+  }
+  layer.dispose();
+});
+
 it('updates only changed inscriptions, scales down on battery and releases the whole layer once',()=>{
   const {layer,near,support,face,print,texture}=fixture();
   layer.update({x:0,z:0},false);
