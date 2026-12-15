@@ -41,7 +41,11 @@ export class CityAudio {
     this.sound.ambience('rolling',mix.rollGain,mix.rollCutoff);
   }
   city(state: State, p: Player, dt: number, cameraYaw = p.heading, grounded = true, eyeY = 0) {
-    if (state.effectSeq < this.seen) { this.seen = 0; this.footstep = 0; }
+    if (state.effectSeq < this.seen) {
+      this.seen = 0; this.footstep = 0;
+      this.lastReloadCue = undefined;
+      this.sound.resetTimeline();
+    }
     this.sound.setListener({ x: p.x, y: eyeY, z: p.z }, cameraYaw);
     for (const event of state.effects) {
       if (event.id <= this.seen) continue;
@@ -60,11 +64,18 @@ export class CityAudio {
     const cabin = p.carId ? .60 : 1;
     this.sound.loop('siren', 650 + Math.sin(state.elapsed * 5.5) * 175,
       siren ? .044 * siren.gain * cabin : 0, p.carId ? 1050 : 1860, 'sine', siren?.pan);
-    const h = state.helicopters?.find(a=>a.pilot)||state.helicopter, j = state.jet;
-    const helicopter = h && h.pilot && (h.health ?? 1) > 0 ? this.sound.spatial(h).gain : 0;
-    const jet = j && j.pilot && (j.health ?? 1) > 0 ? this.sound.spatial(j).gain : 0;
-    this.sound.loop('rotor', 25, helicopter * (.085 + Math.sin(state.elapsed * 23) * .02), 320, 'triangle');
-    this.sound.loop('turbine', 115 + Math.abs(j?.speed ?? 0) * 2, jet * .075, 1800);
+    // One reusable rotor loop follows the loudest active aircraft. A
+    // distant first entry must not silence a nearer flyover.
+    const h = state.helicopter, j = state.jet;
+    let rotor = h?.pilot && (h.health ?? 1) > 0 ? this.sound.spatial(h) : null;
+    for (const craft of state.helicopters ?? []) {
+      if (craft === h || !craft.pilot || (craft.health ?? 1) <= 0) continue;
+      const candidate = this.sound.spatial(craft);
+      if (!rotor || candidate.gain > rotor.gain) rotor = candidate;
+    }
+    const jet = j?.pilot && (j.health ?? 1) > 0 ? this.sound.spatial(j) : null;
+    this.sound.loop('rotor', 25, (rotor?.gain ?? 0) * (.085 + Math.sin(state.elapsed * 23) * .02), 320, 'triangle', rotor?.pan);
+    this.sound.loop('turbine', 115 + Math.abs(j?.speed ?? 0) * 2, (jet?.gain ?? 0) * .075, 1800, 'sawtooth', jet?.pan);
   }
   updateSoloAmbience(state: State, p: Player, eyeY: number, weather: AmbientWeather) {
     if (state.elapsed >= this.ambienceAt && state.elapsed - this.ambienceAt < AMBIENCE_INTERVAL) return;

@@ -34,7 +34,7 @@ const hash = (str) => Array.from(str).reduce((h, c) => Math.imul(h ^ c.charCodeA
 export function streetFoleyKey(kind, severity) {
   if (kind === 'crash') return Number.isFinite(severity) && severity < 11 ? 'crash-light' : 'crash-heavy';
   if (kind === 'step') return 'step-paved';
-  if (kind === 'hit' || kind === 'melee-hit') return 'punch';
+  if (kind === 'melee-hit') return 'punch';
   return Object.hasOwn(clips, kind) ? kind : null;
 }
 

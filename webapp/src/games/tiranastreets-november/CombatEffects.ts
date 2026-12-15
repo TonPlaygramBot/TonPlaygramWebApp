@@ -1,14 +1,21 @@
 import {WEAPON_BY_ID} from './shared/weapons.mjs';
 import {LudoImpactVisuals} from './LudoImpactVisuals';
 import {CombatTraceMarks} from './CombatTraceMarks';
+import {topAt,type PavingSource} from '../tirana-neighbourhood/raisedPaving';
 import * as T from 'three';
 import {tracerSpan} from './tracerCore.mjs';
 import {roadCrashVisuals} from './roadCrashVisuals.mjs';
 import {arcadeBlastFrame} from './street-career/arcadeActionCue.mjs';
 type Point = {x:number;y:number;z:number};
 type Event = {id:number;kind:string;x:number;y?:number;z:number;toX:number;toY?:number;toZ:number;radius?:number;severity?:number;ejectX?:number;ejectY?:number;ejectZ?:number;weapon?:string;hitKind?:string;nx?:number;ny?:number;nz?:number;floorY?:number};
-type Particle = {p:T.Vector3;v:T.Vector3;age:number;life:number;size:number;spin:number;floor:number;kind:number;trace?:{from:T.Vector3;distance:number};rendered?:boolean;caseLength?:number};
+type Landing = {x:number;z:number;slopeX:number;slopeZ:number};
+type Particle = {
+  p:T.Vector3;v:T.Vector3;age:number;life:number;size:number;spin:number;floor:number;kind:number;
+  trace?:{from:T.Vector3;distance:number};rendered?:boolean;caseLength?:number;
+  landing?:Landing;settled?:boolean;sampledFloor?:boolean
+};
 type Pool = {mesh:T.InstancedMesh;alpha:T.InstancedBufferAttribute;items:Particle[];free:Particle[];capacity:number};
+const flat=(_x:number,_z:number)=>0;
 
 /** Bounded instanced particles and ground traces. Simulation owns damage;
  * these reusable pools never create a mesh/material for an individual shot. */
@@ -17,6 +24,7 @@ export class CombatEffects {
   private ludoImpact:LudoImpactVisuals;
   private bloodMarks=new CombatTraceMarks();
   private bloodEnabled=true;
+  private terrain=flat;
   private pools:Pool[]=[];
   private transform=new T.Object3D();
   private color=new T.Color();
@@ -40,7 +48,7 @@ export class CombatEffects {
   private lightTime=[0,0];
   private cuts=Array.from({length:12},()=>new T.Vector4(0,-10000,0,0));
   private patched=new Map<T.Material,{compile:T.Material['onBeforeCompile'];key:T.Material['customProgramCacheKey']}>();
-  constructor(scene:T.Scene) {
+  constructor(scene:T.Scene,private readonly paving?:PavingSource) {
     this.group.name='Tirana:combat-effects';scene.add(this.group);const impactGroup=new T.Group();impactGroup.name='Ludo missile impacts';this.group.add(impactGroup);this.ludoImpact=new LudoImpactVisuals(impactGroup);
     for(let kind=0;kind<8;kind++) {
       const capacity=kind===7?72:kind===1?120:kind===2?160:kind===3?80:kind===4?48:64;
@@ -72,18 +80,73 @@ export class CombatEffects {
   private particle(kind:number,at:Point,v:Point,life:number,size:number,floor=0) {
     const pool=this.pools[kind],p=pool.free.pop()??pool.items.shift()!;
     p.p.set(at.x,at.y,at.z);p.v.set(v.x,v.y,v.z);p.age=0;p.life=life;p.size=size;p.spin=Math.random()*Math.PI*2;p.floor=floor;p.rendered=false;p.caseLength=undefined;
+    p.settled=p.sampledFloor=false;
     pool.items.push(p);
+    return p;
   }
   setBloodEnabled(enabled:boolean){
     if(this.bloodEnabled===enabled)return;this.bloodEnabled=enabled;
     if(!enabled){const pool=this.pools[6];pool.free.push(...pool.items);pool.items.length=0;pool.mesh.count=0;this.bloodMarks.reset();}
   }
-  /** Confirmed injury only. Direction points away from the attacker; floor is
-   * the victim's support height, so rooftop hits never paint the road below. */
+  // The street mesh sits above raw terrain. Use the actual clipped walkway
+  // when present, including its sloped crossings. Never sample a whole scene.
+  private visibleFloor(x:number,z:number,offset:number){
+    const base=this.terrain(x,z);
+    if(!this.paving)return base+offset;
+    const mesh=this.paving.raisedPavingAt(x,z);
+    const walk=mesh?topAt(mesh,x,z):-Infinity;
+    // UrbanRoadCells draws the near asphalt at +.09. Walks can rise to
+    // the same .24 upper limit used by the walking presentation.
+    return Math.max(base+Math.max(.09,offset),Math.min(base+.24,walk));
+  }
+  private settleFleck(p:Particle){
+    if(p.v.y>=0 || p.p.y>=p.floor+.28)return;
+    // At most one sidewalk lookup per descent, never while at rest.
+    if(this.paving&&!p.sampledFloor){
+      const surface=this.visibleFloor(p.p.x,p.p.z,0);
+      if(Number.isFinite(surface))p.floor=surface;
+      p.sampledFloor=true;
+    }
+    const rest=p.floor+p.size*.8;
+    if(p.p.y>rest)return;
+    p.p.y=rest;
+    p.settled=this.reducedMotion?.matches||p.v.y> -1.6;
+    if(p.settled)p.v.setScalar(0);
+    else{
+      p.v.set(p.v.x*.36,-p.v.y*.19,p.v.z*.36);
+      p.sampledFloor=false;
+    }
+  }
+  /** A short tapered stroke from a confirmed avatar event. Compute landing
+   * points once so frame rate cannot change the spacing or paint a lower
+   * street through a roof. Reduced motion gets a single stationary mark. */
   blood(at:Point,direction:Point={x:0,y:.15,z:0},floor=0){
     if(!this.bloodEnabled||![at.x,at.y,at.z,floor].every(Number.isFinite))return;
-    const length=Math.hypot(direction.x,direction.y,direction.z),scale=Number.isFinite(length)&&length>1e-5?.8/length:0;
-    for(let i=0;i<5;i++)this.particle(6,at,{x:(direction.x*scale||0)+(Math.random()-.5)*.7,y:.1+Math.random()*.45,z:(direction.z*scale||0)+(Math.random()-.5)*.7},1.2,.028+Math.random()*.032,floor);
+    const length=Math.hypot(direction.x,direction.z);
+    const directed=Number.isFinite(length)&&length>1e-5&&!this.reducedMotion?.matches;
+    const ux=directed?direction.x/length:0,uz=directed?direction.z/length:0;
+    const angle=directed?Math.atan2(-uz,ux):0;
+    const offset=floor-this.terrain(at.x,at.z);
+    const street=offset>=-.01&&offset<=.12;
+    for(let i=0;i<(directed?3:1);i++){
+      const distance=.075+i*.205,size=.24*Math.pow(.65,i);
+      const x=at.x+ux*distance,z=at.z+uz*distance;
+      const y=street?this.visibleFloor(x,z,offset):floor;
+      if(!Number.isFinite(y))continue;
+      // A kerb edge is a step, not a steeply slanted surface.
+      const gx=street?(this.visibleFloor(x+.06,z,offset)-y)/.06:0;
+      const gz=street?(this.visibleFloor(x,z+.06,offset)-y)/.06:0;
+      const slopeX=Math.abs(gx)<.6?gx:0,slopeZ=Math.abs(gz)<.6?gz:0;
+      if(this.reducedMotion?.matches || at.y<=y){
+        this.bloodMarks.add(x,y,z,size,angle,slopeX,slopeZ);
+        continue;
+      }
+      const rise=.12+i*.21,life=(rise+Math.sqrt(rise*rise+19.62*(at.y-y)))/9.81;
+      const p=this.particle(6,at,{x:ux*distance/life,y:rise,z:uz*distance/life},life,size/3,y);
+      p.spin=angle;
+      const landing=p.landing??={x:0,z:0,slopeX:0,slopeZ:0};
+      landing.x=x;landing.z=z;landing.slopeX=slopeX;landing.slopeZ=slopeZ;
+    }
   }
   /** A material-aware, surface-directed impact burst; marks are owned by
    * SurfaceImpactMarks, which anchors moving vehicle panels correctly. */
@@ -135,9 +198,11 @@ export class CombatEffects {
       {x:(Math.random()-.5)*4,y:Math.random()*3,z:(Math.random()-.5)*4},2+Math.random()*3,.12+Math.random()*.38,floor);
     this.dust(at,radius,floor);
   }
-  consume(events:Event[],floor:(x:number,z:number)=>number=()=>0,surfaceFeedback=true) {
+  consume(events:Event[],floor:(x:number,z:number)=>number=flat,surfaceFeedback=true) {
+    this.terrain=floor;
     for(const e of events){
-      if(e.id<=this.lastEvent)continue;this.lastEvent=e.id;
+      if(!Number.isFinite(e.id)||e.id<=this.lastEvent)continue;
+      this.lastEvent=e.id;
       const p={x:e.x,y:e.y??floor(e.x,e.z)+1.3,z:e.z};
       if(['blast','vehicle-explosion','explosion'].includes(e.kind)){
         const ring=this.blastRings.reduce((a,b)=>a.age>=b.age?a:b);
@@ -229,12 +294,19 @@ export class CombatEffects {
         // Visibility only limits GPU submissions. Every live slot ages, including
         // particles omitted by battery mode, so hidden effects cannot accumulate.
         p.rendered=true;
-        if(p.age>=p.life){pool.items.splice(i,1);pool.free.push(p);continue;}
+        if(p.age>=p.life){
+          if(k===6&&p.landing){
+            const {x,z,slopeX,slopeZ}=p.landing;
+            this.bloodMarks.add(x,p.floor,z,p.size*3,p.spin,slopeX,slopeZ);
+          }
+          pool.items.splice(i,1);pool.free.push(p);continue;
+        }
+        if(p.settled)continue;
         if(k===1||k===5){const blend=1-Math.exp(-step*.25);p.v.x+=(.22-p.v.x)*blend;p.v.z+=(.12-p.v.z)*blend;}
-        if(k!==4){p.p.addScaledVector(p.v,step);if(k===2||k===3||k===6||k===7){p.p.y-=4.905*step*step;p.v.y-=9.81*step;p.spin+=step*5;}}
+        if(k!==4){p.p.addScaledVector(p.v,step);if(k===2||k===3||k===6||k===7){p.p.y-=4.905*step*step;p.v.y-=9.81*step;if(k!==6)p.spin+=step*5;}}
         if(k===2||k===3||k===7)p.v.multiplyScalar(Math.exp(-step*.22));
-        if(k===6&&p.p.y<=p.floor+.02){this.bloodMarks.add(p.p.x,p.floor,p.p.z,p.size*2.5);pool.items.splice(i,1);pool.free.push(p);continue;}
-        if((k===2||k===3||k===7)&&p.p.y<p.floor+.03){p.p.y=p.floor+.03;p.v.y=Math.abs(p.v.y)*.22;p.v.x*=.7;p.v.z*=.7;}
+        if(k===3)this.settleFleck(p);
+        if((k===2||k===7)&&p.p.y<p.floor+.03){p.p.y=p.floor+.03;p.v.y=Math.abs(p.v.y)*.22;p.v.x*=.7;p.v.z*=.7;}
       }
       const budget=battery?Math.ceil(pool.capacity*.55):pool.capacity,range=k===7?(battery?40:75):k===6?(battery?40:75):k===3?(battery?35:65):(battery?160:300);
       let count=0;
@@ -244,6 +316,11 @@ export class CombatEffects {
         this.transform.position.copy(p.p);
         this.transform.quaternion.copy(camera.quaternion);
         if(k<2||k===5)this.transform.scale.setScalar(p.size*(1+t*(k===0?1.3:2.5)));
+        else if(k===3){
+          if(p.settled)this.transform.rotation.set(0,p.spin,0);
+          else this.transform.rotation.set(p.spin,p.spin*.7,p.spin*.3);
+          this.transform.scale.set(p.size*1.35,p.size*1.35,p.caseLength??p.size*2.8);
+        }
         else if(k===6)this.transform.scale.set(p.size,p.size*1.5,1);
         else if(k===4){
           const span=tracerSpan(p.trace!.distance,Math.max(p.age,Math.min(dt,p.life,1/60)));this.trailDirection.copy(p.v).normalize();
@@ -251,10 +328,11 @@ export class CombatEffects {
           this.transform.quaternion.setFromUnitVectors(this.trailUp,this.trailDirection);
           this.transform.scale.set(p.size,p.size,span.length);
         }
-        else{this.transform.rotation.set(p.spin,p.spin*.7,p.spin*.3);this.transform.scale.set(p.size,p.size,k===3?p.caseLength??p.size*2.8:k===7?p.size*.6:p.size);}
+        else{this.transform.rotation.set(p.spin,p.spin*.7,p.spin*.3);this.transform.scale.set(p.size,p.size,k===7?p.size*.6:p.size);}
         this.transform.updateMatrix();pool.mesh.setMatrixAt(count,this.transform.matrix);
-        this.color.set(k===0?(t<.25?0xffedbc:t<.65?0xffa336:0xb13912):k===1?0x555559:k===2?0x82796b:k===3?0xc5a34a:k===5?0xa79a84:k===6?0x741e1b:k===7?0xc3e6ee:0xffd794);
-        pool.mesh.setColorAt(count,this.color);pool.alpha.setX(count,k===4?Math.max(.3,1-t):(1-t)*(k===1||k===5?.45:k===7?.78:1));count++;
+        this.color.set(k===0?(t<.25?0xffedbc:t<.65?0xffa336:0xb13912):k===1?0x555559:k===2?0x82796b:k===3?0xe4b858:k===5?0xa79a84:k===6?0xb72a36:k===7?0xc3e6ee:0xffd794);
+        const alpha=k===3?Math.min(1,(1-t)*3):k===6?1-.45*t:k===4?Math.max(.3,1-t):(1-t)*(k===1||k===5?.45:k===7?.78:1);
+        pool.mesh.setColorAt(count,this.color);pool.alpha.setX(count,alpha);count++;
       }
       pool.mesh.count=count;
       pool.mesh.instanceMatrix.needsUpdate=true;if(pool.mesh.instanceColor)pool.mesh.instanceColor.needsUpdate=true;pool.alpha.needsUpdate=true;
@@ -269,13 +347,13 @@ export class CombatEffects {
   reset() {
     for(const ring of this.blastRings){ring.age=Infinity;ring.mesh.visible=false;}
     this.ludoImpact.reset();
-    this.lastEvent=0;this.emission=0;this.trails.clear();this.dustQueue=[];
+    this.lastEvent=0;this.emission=0;this.trails.clear();this.dustQueue=[];this.terrain=flat;
     this.pools.forEach(p=>{p.free.push(...p.items);p.items.length=0;p.mesh.count=0;});this.bloodMarks.reset();this.cuts.forEach(c=>c.set(0,-10000,0,0));
     this.lightTime=[0,0];this.lights.forEach(l=>l.intensity=0);this.restoreMaterials();
   }
   dispose() {
     for(const {mesh} of this.blastRings)mesh.material.dispose();
     this.blastRingGeometry.dispose();
-    this.reset();this.ludoImpact.dispose();this.bloodMarks.dispose();this.group.removeFromParent();for(const p of this.pools){p.mesh.geometry.dispose();(p.mesh.material as T.Material).dispose();}
+    this.reset();this.ludoImpact.dispose();this.bloodMarks.dispose();this.group.removeFromParent();for(const p of this.pools){p.mesh.dispose();p.mesh.geometry.dispose();(p.mesh.material as T.Material).dispose();}
   }
 }

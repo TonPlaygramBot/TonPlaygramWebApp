@@ -1,5 +1,23 @@
-.tsc-carried-panel,.ts-weapon-quickhud .tsc-carried-picker{pointer-events:auto}
-.tsc-carried-count{display:block;width:max-content;margin:0 auto 2px;padding:1px 6px;border-radius:4px;background:#101e27e8;font-size:10px;line-height:13px;color:#f4f7e7}
+.ts-weapon-quickhud .tsc-carried-picker{pointer-events:auto}
+/* Only the actual row of buttons receives touches. Leave the space
+   around the count and the progress indicator free for drag-to-look. */
+.tsc-carried-panel{pointer-events:none;min-width:0}
+.tsc-carried-count {
+  display:block; width:max-content; height:20px; margin:0 auto 2px; padding:0 8px;
+  border-radius:6px; background:#101e27e8; font-size:11px; line-height:20px; color:#f4f7e7;
+}
+.tsc-action-status {
+  position:relative; overflow:hidden; min-width:94px; text-align:center;
+  line-height:17px; color:#edfff9; background:#0b242ff5;
+}
+.tsc-action-status::before,.tsc-action-status i {
+  position:absolute; inset:auto 0 0; height:3px; background:#365363;
+}
+.tsc-action-status::before { content:''; }
+.tsc-action-status i { background:#91f5d3; transform-origin:left; }
+@media (prefers-reduced-motion:no-preference) {
+  .tsc-action-status i { transition:transform 90ms linear; }
+}
 .tsc-carried-gear .ts-weapon-slot-ammo{font-size:9px;white-space:nowrap}
 .tsc-carried-replace{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin-bottom:8px;flex:none}
 .tsc-carried-replace button{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;padding-inline:5px;font-size:12px}

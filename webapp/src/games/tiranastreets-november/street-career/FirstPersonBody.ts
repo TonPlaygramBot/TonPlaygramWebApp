@@ -8,6 +8,7 @@ import {advanceRoyaleHeldStride,royaleHeldMotion} from './royaleHeldMotion.mjs';
 import {sampleRoyalePickup} from './royalePickupMotion.mjs';
 import { cosmeticSocket, seatCosmeticProp, supportHandRelease } from './heldItemPresentation.mjs';
 import * as T from 'three';
+import { AvatarCarry, legacyDisplayModel, shadeAvatarArtwork } from './AvatarCarry';
 import { ForegroundFrame } from './ForegroundFrame';
 import {royaleParachuteGrip} from '../battle-royale/royaleParachutePose.mjs';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -115,14 +116,15 @@ export function maskHead(root: T.Object3D) {
 }
 const armPose = solveHumanoidLimb;
 export class FirstPersonBody {
+  private readonly carry = new AvatarCarry();
   private readonly foreground = new ForegroundFrame();
   private frameDisplay(camera:T.PerspectiveCamera) {
-    const model=this.models.get(this.equipped);
+    const model=this.mounted;
     if (!this.firstPerson || !this.heldViewId || !this.weapon.visible || !this.actor || !model) {
       this.foreground.clear();
       return;
     }
-    this.foreground.update(camera,this.actor.group,this.weapon,model,this.heldAim);
+    this.foreground.update(camera,this.actor.group,this.weapon,model,this.heldAim,this.carry.release);
   }
   private custodyDown = 0;
   readonly weapon = new T.Group();
@@ -148,7 +150,8 @@ export class FirstPersonBody {
   private loading = new Set<string>();
   private requests = new Map<string, Promise<void>>();
   private dead = false;
-  private equipped = '';
+  private mounted?: T.Group;
+  private readonly displayModels = new Map<string,T.Group>();
   private firstPerson = true;
   private gait = 0;
   private motion = '';
@@ -201,6 +204,7 @@ export class FirstPersonBody {
     }
     this.release?.();
     this.actor = actor;
+    this.carry.reset();
     this.heldViewId=undefined;
     this.royaleLanding.reset();
     this.royaleAthletic.reset();
@@ -297,7 +301,11 @@ export class FirstPersonBody {
     this.aborts.add(abort);
     const timer = setTimeout(() => abort.abort(), 45000);
     try {
-      const url = new URL(weaponModelUrl(model), window.location.href),
+      // These aliases used an unplayed scene animation with an isolated
+      // floating mesh. Reuse the intact starter art for this avatar loader.
+      // The inventory, world asset registry and save ids stay unchanged.
+      const artwork = id==='fpsGunAttack' || id==='shotgunBlastAttack' ? 'polyShotgun01Attack' : model;
+      const url = new URL(weaponModelUrl(artwork), window.location.href),
         response = await fetch(url, { signal: abort.signal,cache:this.attempts.has(id)?'reload':'default' });
       if (!response.ok) throw Error('HTTP ' + response.status);
       const bytes = await response.arrayBuffer();
@@ -315,6 +323,7 @@ export class FirstPersonBody {
       }
       hideAuthoredWeaponHands(source, url.href);
       prepared = prepareWeaponScene(source);
+      shadeAvatarArtwork(prepared,url.pathname);
       const wrapper = calibrateWeaponModel(prepared, url.href, weaponAnchors(id).length);
       wrapper.traverse((o) => {
         if (o instanceof T.Mesh) {
@@ -323,7 +332,12 @@ export class FirstPersonBody {
         }
       });
       if (source !== prepared) releaseBatchedSourceGeometry(source);
-      this.foreground.measure(wrapper);
+      // Old catalogue proxies share two meshes sized for world props.
+      // Keep the original for pickups and third person.
+      const display = WEAPON_BY_ID.get(id)?.category==='launcher'
+        ? legacyDisplayModel(wrapper,url.pathname) : undefined;
+      if (display) this.displayModels.set(id,display);
+      this.foreground.measure(display ?? wrapper);
       this.models.set(id, wrapper);
       this.retryAt.delete(id);this.attempts.delete(id);
       for(let i=this.errors.length-1;i>=0;i--)if(this.errors[i].startsWith(`Held weapon ${id}:`))this.errors.splice(i,1);
@@ -363,7 +377,8 @@ export class FirstPersonBody {
     craft?:LanaCraft,
     glide?:{steer?:number;brake?:number},
     royale=false,
-    pickupAt?:number
+    pickupAt?:number,
+    replayImpactAge?:number
   ) {
     this.bind(actor, firstPerson);
     // Resuming a backgrounded tab should not fast-forward a stride or a blend.
@@ -589,12 +604,23 @@ export class FirstPersonBody {
     const pocketThrow = isPocketWeapon(p.weapon) && config?.category === 'throwable';
     const meleeProp = armed && config?.category === 'melee';
     const fitHands = armed && !!config && config.category !== 'drone' && config.category !== 'explosive' && config.category !== 'equipment';
-    const viewBlend=firstPerson&&!car&&!glide&&armed&&['sidearm','rifle','shotgun','smg','marksman'].includes(config?.category??'')
+    const viewBlend=firstPerson&&!car&&!glide&&armed&&['sidearm','rifle','shotgun','smg','marksman','launcher'].includes(config?.category??'')
       ? royaleHeldMotion(p.weapon,this.heldAim,b.aim,reload?phase:undefined,dt,this.heldViewId!==p.weapon)
       : undefined;
     this.heldViewId=viewBlend?p.weapon:undefined;
     this.heldAim=viewBlend?.aim??0;
-    const releaseSupport = reload ? (viewBlend?.reload??supportHandRelease(phase)) : 0;
+    const compact=config?.category==='sidearm';
+    const display=firstPerson ? this.displayModels.get(p.weapon) : undefined;
+    const carry=viewBlend ? this.carry.sample(p.weapon,reload?phase:undefined,compact,dt,this.models.has(p.weapon)) : undefined;
+    if (carry) {
+      carry.up.crossVectors(right,v.set(forward.x,forward.y,forward.z));
+      carry.contacts(pose.anchors.rightGrip,pose.anchors.leftSupport,compact);
+      if(display) {
+        carry.palm.set(-.025,-.023,0);
+        carry.other.set(.037,-.038,.075);
+      }
+    } else this.carry.reset();
+    const releaseSupport = carry?.release ?? (reload ? supportHandRelease(phase) : 0);
     if(viewBlend&&config?.category==='sidearm'&&b.interaction==='free'&&p.health>0){
       applyRoyaleAuthoredMotion(root,this.bones,{time,aim:viewBlend.aim,
         reloadPhase:reload?phase:undefined,weight:moving&&!reload?.24:1});
@@ -655,8 +681,8 @@ export class FirstPersonBody {
       r.set(contact.right.x,contact.right.y,contact.right.z);
     } else root.up.set(0,1,0);
     const weaponRotation = new T.Quaternion().setFromEuler(new T.Euler(
-      -pose.pitch + (reload ? (viewBlend?.pitch??swing*.6) : 0) + (meleeProp ? (a?.kind === 'punch' ? -.75 * swing : .2) : 0),
-      b.yaw + Math.PI, reload ? (viewBlend?.roll??swing*.25) : 0, 'YXZ'));
+      -pose.pitch + (carry?.tilt ?? (reload?swing*.6:0)) + (meleeProp ? (a?.kind === 'punch' ? -.75 * swing : .2) : 0),
+      b.yaw + Math.PI, carry?.turn ?? (reload?swing*.25:0), 'YXZ'));
     const propOrigin=pose.origin;
     if(viewBlend&&viewBlend.aim!==Number(b.aim)){
       const other=weaponPose(p,{...b,aim:!b.aim}).origin;
@@ -665,8 +691,10 @@ export class FirstPersonBody {
       propOrigin.y=T.MathUtils.lerp(propOrigin.y,other.y,w);
       propOrigin.z=T.MathUtils.lerp(propOrigin.z,other.z,w);
     }
-    const weaponOrigin = new T.Vector3(propOrigin.x, propOrigin.y - (reload ? (viewBlend?.lower??swing*.18) : 0), propOrigin.z)
+    const weaponOrigin = new T.Vector3(propOrigin.x, propOrigin.y - (reload&&!carry ? swing*.18 : 0), propOrigin.z)
       .addScaledVector(v.set(forward.x,forward.y,forward.z),-b.recoil);
+    if (display) weaponOrigin.addScaledVector(v.set(forward.x,forward.y,forward.z),.11);
+    if (carry) weaponOrigin.addScaledVector(right,carry.sway).addScaledVector(carry.up,carry.lift-.24*carry.entry);
     const heldStrideWeight=advanceRoyaleHeldStride(this.heldStride,this.royaleGait,dt,viewBlend?.aim,
       !!viewBlend&&b.grounded&&b.interaction==='free'&&!craft&&!p.aircraftId&&!a&&!b.guard&&p.health>0,
       !viewBlend||!b.grounded||!!a);
@@ -675,9 +703,11 @@ export class FirstPersonBody {
       weaponOrigin.y+=this.heldStride.y*heldStrideWeight;
       weaponOrigin.addScaledVector(v.set(forward.x,forward.y,forward.z),this.heldStride.z*heldStrideWeight);
     }
+    const palm=carry?.palm ?? pose.anchors.rightGrip;
+    const otherHand=carry?.other ?? pose.anchors.leftSupport;
     if (armed && !car) {
-      cosmeticSocket(pose.anchors.rightGrip, weaponRotation, weaponOrigin, r);
-      if (!reload) cosmeticSocket(pose.anchors.leftSupport, weaponRotation, weaponOrigin, left);
+      cosmeticSocket(palm, weaponRotation, weaponOrigin, r);
+      if (!reload) cosmeticSocket(otherHand, weaponRotation, weaponOrigin, left);
     }
     // With hands free, the supplied idle/walk/run clips already have a natural
     // arm swing. Do not force their wrists into a fixed camera-space stance,
@@ -701,14 +731,22 @@ export class FirstPersonBody {
       set(side + 'hand', 0);
     }
     const solveProp = fitHands && !car && !craft && !glide && !p.aircraftId;
-    const rightAnchor = pocketThrow ? {x:0,y:0,z:0} : pose.anchors.rightGrip;
+    const rightAnchor = pocketThrow ? {x:0,y:0,z:0} : palm;
+    // Pocket props are part of the hand animation, with no separate lens
+    // pass. Keep the resting hand inside a narrow portrait camera and turn
+    // the offset with the camera instead of sinking it when looking down.
+    const palmView=firstPerson && solveProp && (meleeProp || pocketThrow);
+    if (palmView) this.carry.up.crossVectors(right,v.set(forward.x,forward.y,forward.z));
     if(solveProp && meleeProp) {
       left = local(-.26,-.55,.06);
       if(a?.kind==='punch')r=local(.12,-.2,.3+.42*swing);
+      else if(palmView) r=local(.055,0,.34).addScaledVector(this.carry.up,-.145);
       weaponOrigin.copy(r).sub(this.contactScratch.set(rightAnchor.x,rightAnchor.y,rightAnchor.z).applyQuaternion(weaponRotation));
     }else if(solveProp && pocketThrow){
       const t=T.MathUtils.clamp(1-(p.nextShot-time)/(config?.interval||1),0,1);
-      r=local(.19,-.3,.28+Math.sin(t*Math.PI)*.3);
+      const extension=Math.sin(t*Math.PI)*.3;
+      r=palmView ? local(.056,0,.33+extension).addScaledVector(this.carry.up,-.14)
+        : local(.19,-.3,.28+extension);
       left=local(-.22,-.43,.29);
       weaponOrigin.copy(r);
     }
@@ -750,8 +788,14 @@ export class FirstPersonBody {
       if(authoredArms&&side==='right')continue;
       const target=side==='left'?left:r;
       if(solveProp && side==='left' && !meleeProp && !pocketThrow){
-        cosmeticSocket(pose.anchors.leftSupport,weaponRotation,weaponOrigin,target);
-        if(releaseSupport>0)target.lerp(local(-.19,-.45,.25),releaseSupport);
+        cosmeticSocket(otherHand,weaponRotation,weaponOrigin,target);
+        if (carry && releaseSupport>0) {
+          const offset=carry.hand;
+          const reach=this.contactScratch.copy(eye).addScaledVector(right,offset.x)
+            .addScaledVector(carry.up,offset.y)
+            .addScaledVector(v.set(forward.x,forward.y,forward.z),offset.z);
+          target.lerp(reach,releaseSupport);
+        } else if (releaseSupport>0) target.lerp(local(-.19,-.45,.25),releaseSupport);
       }
       if(pickup&&side==='left'){
         target.addScaledVector(right,pickup.x).addScaledVector(v.set(forward.x,forward.y,forward.z),pickup.z);
@@ -772,7 +816,11 @@ export class FirstPersonBody {
           new T.Vector3(-Math.sin(b.yaw),0,-Math.cos(b.yaw)),.90);
       }else if(solveProp ? side==='right'||(!meleeProp&&!pocketThrow) : armed&&!(reload&&side==='left')&&!(meleeProp&&side==='left')){
         const frame=weaponHandFrame(p.weapon,side);
-        const along=new T.Vector3(frame.along.x,frame.along.y,frame.along.z).normalize().applyQuaternion(weaponRotation);
+        // Blend the avatar's wrist with the opening fingers. Keep the
+        // knuckles from folding back over small first-person silhouettes.
+        const along=compact&&carry ? new T.Vector3(0,.34+(side==='left'?.45*releaseSupport:0),1)
+          : new T.Vector3(frame.along.x,frame.along.y,frame.along.z);
+        along.normalize().applyQuaternion(weaponRotation);
         const normal=new T.Vector3(frame.normal.x,frame.normal.y,frame.normal.z).applyQuaternion(weaponRotation);
         const visualReach=solveProp&&side==='left'&&config?.category!=='sidearm'
           ? { inward:this.supportInward.set(0,0,-1).applyQuaternion(weaponRotation),
@@ -807,19 +855,20 @@ export class FirstPersonBody {
       lookYaw: b.yaw + Math.PI,
       time,
       lastDamage: p.lastDamage,
+      health: p.health,
+      groundY: b.y,
+      replayImpactAge,
+      onFoot: !firstPerson && !car && !craft && !p.aircraftId && !glide && b.grounded &&
+        !down && !seated && (!p.arrest || p.arrest.phase === 'pursuit'),
       gesture: a?.kind === 'punch' ? { right: !!a.hand, phase } : undefined,
       dt
     });
     if (config) void this.loadWeapon(p.weapon, config.model,true);
-    if (
-      (this.equipped !== p.weapon && this.models.has(p.weapon)) ||
-      (!p.weapon && this.equipped)
-    ) {
-      for (const child of [...this.weapon.children])
-        if (child !== this.muzzle) child.removeFromParent();
-      this.equipped = p.weapon;
-      const model = this.models.get(p.weapon);
-      if (model) this.weapon.add(model);
+    const current = display ?? this.models.get(p.weapon);
+    if (this.mounted!==current) {
+      this.mounted?.removeFromParent();
+      this.mounted=current;
+      if (current) this.weapon.add(current);
     }
     this.weapon.visible =
       armed && !car && this.models.has(p.weapon) && p.health > 0;
@@ -886,6 +935,9 @@ export class FirstPersonBody {
     this.weapon.removeFromParent();
     disposeWeaponResources([...this.models.values()]);
     this.models.clear();
+    this.displayModels.clear();
+    this.mounted?.removeFromParent();
+    this.mounted=undefined;
     this.muzzle.geometry.dispose();
     this.muzzle.material.dispose();
   }

@@ -14,7 +14,11 @@ const loader = new GLTFLoader();
 loader.register(()=>({name:'SKIP_IMAGE_DECODE',loadTexture:async()=>new T.Texture()}));
 async function source(asset) {
   const bytes=await readFile(new URL('../webapp/public'+asset.url,import.meta.url));
-  return loader.parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength),'');
+  const g=await loader.parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength),'');
+  // SharedHumans validates the original skin bounds before cloning. The
+  // two imported armatures rely on those cached, transformed bounds.
+  new T.Box3().setFromObject(g.scene);
+  return g;
 }
 function instance(g) {
   const root=new T.Group(), model=clone(g.scene), facing=new T.Group(), scale=new T.Group();
@@ -45,6 +49,37 @@ test('travel, recovery and step rhythm use elapsed time and reset across discont
     assert.deepEqual([motion.side,motion.forward,motion.turn],[0,1,0]);
   }
   for(const [phase,f] of fatigue)assert.ok(Math.abs(phase-fatigue[0][0])+Math.abs(f-fatigue[0][1])<1e-10);
+});
+
+test('Royale response uses the match clock, including skipped poses, first sight and round resets',()=>{
+  const m=new RoyalePresence(23), n={health:100,anim:'run'};
+  m.response(n,1,true);
+  n.health=82;
+  m.response(n,1.1);
+  m.response(n,1.19);
+  const peak=m.impact;
+  assert.ok(peak>.95,'movement did not mask the hit');
+  m.response(n,1.19);
+  assert.equal(m.impact,peak);
+  n.health=96;
+  m.response(n,1.72);
+  assert.equal(m.impact+m.catch,0,'healing cannot create another hit');
+  n.health=0;
+  m.response(n,2);
+  m.response(n,2.32);
+  assert.ok(m.drop>.4&&m.drop<.6&&m.settle<.05);
+  m.response(n,3);
+  assert.equal(m.drop*m.settle,1);
+  assert.ok(m.pending,'an off-screen elimination still needs the final pose');
+  const late=new RoyalePresence(23);
+  late.response(n,4,true);
+  assert.equal(late.settle,1,'entering the visible set cannot replay an elimination');
+  n.health=100;
+  m.response(n,0);
+  assert.equal(m.drop+m.impact+m.settle,0);
+  n.health=0;
+  m.response(n,.2,false,true);
+  assert.equal(m.settle,1,'reduced motion skips the fall');
 });
 
 for(const asset of ROYALE_HUMANS) test(asset.label+' keeps its bind pose, stable movement and independent materials', async()=>{
@@ -129,6 +164,46 @@ for(const asset of ROYALE_HUMANS) test(asset.label+' keeps its bind pose, stable
   }
   assert.ok(maxNod>.8&&delta>.1,'acknowledge the completed hold');
   assert.ok(animation.presence.brace<.005&&animation.presence.nod<.05);
+
+  // Sample the same layer the live renderer requests between distant
+  // animation ticks. Keep a non-zero heading and translation throughout.
+  root.position.set(26,3,-9);
+  root.rotation.y=1.58;
+  const local=name=>root.worldToLocal(loc(name));
+  const draw=(time,snap=false)=>{
+    animation.royaleTravel(0,0,root.rotation.y,1/30,snap);
+    const needed=animation.royaleResponse(bot,time,snap);
+    if(needed||bot.health>0)animation.update(bot,time,1/30,0,0);
+    assert.deepEqual(root.position.toArray(),[26,3,-9]);
+    assert.equal(root.rotation.y,1.58);
+    return needed;
+  };
+  draw(6,true);
+  bot.health=72;
+  draw(6.1);
+  const upright=local('head');
+  draw(6.19);
+  assert.ok(upright.distanceTo(local('head'))>.02,'visible upper-body response');
+  draw(6.7);
+  bot.health=0;
+  draw(7);
+  for(let i=1;i<=27;i++) {
+    draw(7+i/30);
+    for(const key of ['head','leftfoot','rightfoot','leftleg','rightleg','lefthand','righthand']) {
+      const p=local(key);
+      assert.ok(p.toArray().every(Number.isFinite)&&p.y>-.035,key+' above ground '+p.toArray());
+    }
+    if(i===13)assert.ok(local('head').y>.65&&local('head').y<1.22,'legs bend before the torso settles');
+  }
+  const down=local('head');
+  assert.ok(down.y>.13&&down.y<.61&&down.z<-.48,down.toArray().join(','));
+  assert.ok(local('leftfoot').z>.17&&local('rightfoot').z>.17);
+  assert.ok(local('leftleg').x>local('rightleg').x,'knees stay in separate lanes');
+  assert.equal(draw(8),false,'settled rig leaves the active animation budget');
+  assert.ok(local('head').distanceTo(down)<1e-8);
+  bot.health=100;
+  draw(8.1);
+  assert.ok(local('head').y>1.3,'a returning actor clears the settled pose');
   animation.dispose();
   assert.equal(root.getObjectByName('Royale · ankle endpoint'),undefined);
   restore();restore();

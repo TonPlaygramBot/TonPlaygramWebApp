@@ -188,7 +188,7 @@ export class StreetRenderer extends CityRenderer {
     this.humans.configure(this.renderer);
     this.ownDetailUpdate=false;
     this.bodyRig = new FirstPersonBody(this.scene);
-    this.combatEffects = new CombatEffects(this.scene);
+    this.combatEffects = new CombatEffects(this.scene,this);
     this.impactMarks.bindEnvironment(this.scene, (point, normal, material) =>
       this.combatEffects.surfaceHit(point, normal, material,
         this.simulation?.world.surface(point.x, point.z, point.y) ?? groundHeight(point.x, point.z)));
@@ -228,7 +228,11 @@ export class StreetRenderer extends CityRenderer {
     if (replay || this.royaleInsertion || p.aircraftId || sim.lanaSki?.current) this.pavement.reset();
     if(replay){
       if(car){actor.group.visible=false;this.bodyRig.weapon.visible=false;return true;}
-      this.bodyRig.update(actor,{...p,weapon:''},{...sim.body,y:replay.target.y},state.elapsed,0,undefined,false);
+      // The live player is already eliminated. Keep the replay's visual
+      // stand-in upright until the recorded instant, even with dt frozen.
+      const standIn={...p,health:replay.impact ? 0 : 100,lastDamage:-Infinity,weapon:''};
+      this.bodyRig.update(actor,standIn,{...sim.body,y:replay.target.y},state.elapsed,0,
+        undefined,false,undefined,undefined,true,undefined,replay.impactAge);
       this.bodyRig.weapon.visible=false;
       return true;
     }

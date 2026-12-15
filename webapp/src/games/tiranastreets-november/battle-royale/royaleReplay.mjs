@@ -52,7 +52,9 @@ export class RoyaleReplay {
     const b=samples[next===-1?samples.length-1:next],a=samples[Math.max(0,next-1)];
     const k=next<=0||b.time<=a.time?0:(cursor-a.time)/(b.time-a.time);
     const target=mix(a.target,b.target,k);
-    return {eye:mix(a.eye,b.eye,k),look:mix(a.look,b.look,k),target,opponentId,impact:this.elapsed>=shotAt};
+    const impact=this.elapsed>=shotAt;
+    return {eye:mix(a.eye,b.eye,k),look:mix(a.look,b.look,k),target,opponentId,impact,
+      impactAge:impact ? this.elapsed-shotAt : undefined};
   }
   step(dt) {
     if(!this.clip||!Number.isFinite(dt)||dt<0)return;

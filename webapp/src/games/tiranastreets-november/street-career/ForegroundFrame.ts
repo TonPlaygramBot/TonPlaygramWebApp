@@ -60,7 +60,7 @@ export class ForegroundFrame {
     this.actor=this.model=this.camera=undefined;
   }
 
-  update(camera: PerspectiveCamera, actor: Object3D, prop: Object3D, model: Object3D, blend: number) {
+  update(camera: PerspectiveCamera, actor: Object3D, prop: Object3D, model: Object3D, blend: number, gesture=0) {
     if (this.actor!==actor || this.model!==model) {
       this.clear();
       this.attach(actor);
@@ -77,11 +77,17 @@ export class ForegroundFrame {
     this.inverse.copy(this.basis).invert();
     const localY=this.center.copy(prop.position).applyMatrix4(this.inverse).y;
     const top=this.upperEdge.get(model);
-    const excess=top===undefined ? 0 : Math.min(.18,Math.max(0,localY+top))*blend;
+    // Keep the wrist roll in the lower field even when the player starts
+    // a gesture without zoom. Preserve lateral travel during the animation.
+    const weight=Math.max(blend,.85*gesture);
+    const excess=top===undefined ? 0 : Math.min(.18,Math.max(0,localY+top))*weight;
     const scale=Math.min(1, tangent/(.58+.16*portrait))/(1+Math.max(0,excess-.05)*4);
     this.transform.makeScale(scale,scale,1);
     this.transform.elements[8]=tangent*camera.aspect*portrait*.24*(1-blend);
-    this.transform.elements[9]=tangent*.23*blend;
+    // Larger silhouettes need extra room. Small props no longer sit a
+    // fixed fraction of the entire screen below the centre in portrait.
+    const tall=Math.min(1,Math.max(0,(excess-.045)/.055));
+    this.transform.elements[9]=tangent*(.065+.165*tall)*weight;
     this.transform.elements[13]=-excess*scale;
     this.transform.premultiply(this.basis).multiply(this.inverse);
   }

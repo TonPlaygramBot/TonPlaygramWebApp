@@ -111,3 +111,37 @@ test('the measured silhouette of a tall model stays below the marker at full mag
   top.geometry.dispose();
   top.material.dispose();
 });
+
+test('the display copy follows camera changes and a pending swap unmounts the old object',()=>{
+  const scene=new T.Scene(),group=new T.Group(),camera=new T.PerspectiveCamera();
+  scene.add(group);
+  const actor={group,model:'local-player'} as Actor;
+  const body=Object.assign(createBody(),{grounded:true,wall:1,aim:true});
+  const player={x:0,z:0,speed:0,health:100,weapon:'grenadeBlastAttack',inventory:{},nextShot:0} as Player;
+  const rig=new FirstPersonBody(scene);
+  const cache=rig as unknown as {models:Map<string,T.Group>;displayModels:Map<string,T.Group>;loading:Set<string>};
+  const mesh=new T.Mesh(new T.BoxGeometry(),new T.MeshBasicMaterial());
+  const source=new T.Group().add(mesh),copy=source.clone(true);
+  const release=vi.spyOn(mesh.geometry,'dispose');
+  cache.models.set(player.weapon,source);
+  cache.displayModels.set(player.weapon,copy);
+  const render=(first:boolean)=>{
+    rig.update(actor,player,body,1,1/60,undefined,first);
+    rig.setEyeView(first,camera);
+  };
+  render(true);
+  expect(copy.parent).toBe(rig.weapon);
+  expect(source.parent).toBeNull();
+  render(false);
+  expect(source.parent).toBe(rig.weapon);
+  expect(copy.parent).toBeNull();
+  render(true);
+  player.weapon=ROYALE_LOADOUT_CHOICES[0].id;
+  cache.loading.add(player.weapon);
+  render(true);
+  expect(copy.parent).toBeNull();
+  expect(rig.weapon.visible).toBe(false);
+  rig.dispose();
+  expect(release).toHaveBeenCalledTimes(1);
+  expect(cache.displayModels.size).toBe(0);
+});
