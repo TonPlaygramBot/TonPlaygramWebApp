@@ -199,3 +199,92 @@ test('a marcher passes a stationary player in one continuous arc without shaking
   assert.deepEqual(player,{x:0,z:-28,vx:0,vz:0});
   assert.ok(Math.hypot(a.x,a.z+30)<.16);
 });
+
+// Opposite destinations on one street, away from the rest of the gathering.
+// Use the real staggered grid, street blockers and final body solver.
+function corridor(...edges) {
+  const crowd=createCrowd(30,42,40,1,true);
+  const [a,b]=crowd.agents.filter(actor=>actor.side>0 && !actor.helper && !actor.baySide);
+  const lane={x:0,vx:0,offset:0,swayWidth:0,pace:2};
+  Object.assign(a,lane,{z:-29,vz:-2,depth:1});
+  Object.assign(b,lane,{z:-33,vz:2,depth:8});
+  const walls=edges.map(x=>({
+    minX:x<0 ? x-.05 : x,maxX:x<0 ? x : x+.05,minY:0,maxY:3,minZ:-38,maxZ:-24
+  }));
+  const frame={mode:'free',player:{x:0,z:0,vx:0,vz:0},trucks:[],time:0,focus:{x:0,z:-37.04},
+    stage:0,hazards:[],event:'gather',tension:40,blockers:{duel:{walls}}};
+  const tasks=[[],[]];
+  function step(ticks) {
+    for (let i=0;i<ticks;i++) {
+      frame.time+=1/60;
+      stepCrowd(crowd,frame,1/60);
+      assert.ok(Math.hypot(a.x-b.x,a.z-b.z)>.87,'body contact while passing');
+      for (const [index,actor] of [a,b].entries()) {
+        if (tasks[index].at(-1)!==actor.passing.task) tasks[index].push(actor.passing.task);
+        for (const wall of walls) {
+          assert.ok(actor.x<wall.minX-.29 || actor.x>wall.maxX+.29,'stepped into scenery');
+        }
+      }
+    }
+  }
+  return {a,b,crowd,tasks,frame,walls,step};
+}
+
+test('two marchers share open space and negotiate a wall on either shoulder without locking together',()=>{
+  for (const edges of [[],[.56],[-.56],[.56,-1.15]]) {
+    const {a,b,step,tasks}=corridor(...edges);
+    step(120);
+    assert.ok(a.z<b.z,'both walkers should reach the other side');
+    step(44);
+    const pass=['walk','pass','walk'], wait=['walk','wait','walk'];
+    assert.deepEqual(tasks,edges.length!==1 ? [pass,pass] : edges[0]>0 ? [pass,wait] : [wait,pass]);
+  }
+});
+
+test('a closed gap makes the walkers wait, then they resume in their original directions',()=>{
+  const {a,b,crowd,frame,walls,step}=corridor(-.56,.56);
+  step(210);
+  assert.ok(a.z>b.z);
+  for (const actor of [a,b]) {
+    assert.equal(actor.passing.task,'wait');
+    assert.equal(actor.gait.stride,0);
+  }
+  const paused=structuredClone(crowd);
+  stepCrowd(crowd,frame,0);
+  assert.deepEqual(crowd,paused);
+  walls.length=0;
+  step(120);
+  assert.ok(a.z<b.z);
+  assert.equal(a.passing.task,'walk');
+  assert.equal(b.passing.task,'walk');
+});
+
+test('partially offset routes stay on their own side of the street when there is room',()=>{
+  for (const sign of [-1,1]) {
+    const {a,b,step}=corridor(.56*sign);
+    b.x=-.5*sign;
+    b.offset=b.x/.89;
+    for (let i=0;i<130;i++) {
+      step(1);
+      assert.ok((a.x-b.x)*sign>.45,'changed sides through the other walker');
+    }
+    assert.ok(a.z<b.z);
+  }
+});
+
+test('a third pedestrian occupies only the shoulder on their own level',()=>{
+  for (const level of [0,1.2]) {
+    const {a,b,world,crowd}=pair(1);
+    const neighbour={...a,id:2,x:1,z:-28.36,vz:0,passing:passingState(),level};
+    crowd.agents.push(neighbour);
+    const nearby=({agents},observer,_range,visit)=>agents.forEach(actor=>{
+      if(actor!==observer) visit(actor);
+    });
+    for (let i=0;i<6;i++) {
+      readPassing(crowd,{blockers:world},1/60,nearby,openContact);
+      crowd.tick++;
+    }
+    assert.equal(Math.sign(a.passing.offsetX),level ? 1 : -1);
+    assert.equal(b.passing.task,level ? 'pass' : 'wait');
+  }
+});
