@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {KART_LENGTH,kartBodyWidth} from '../../kartroyale/racingDimensions.mjs';
 import {entrantStep,vehicleBlocksStep} from './royaleFooting.mjs';
 import {travelToRing} from './royaleTravel.mjs';
 import {RoyaleMatch3D} from './royaleMatch3D.mjs';
@@ -56,6 +57,90 @@ test('returning entrants round parked vehicles on either side and resume the tri
   assert.ok(widest>1.8);
   assert.ok(Math.hypot(actor.x-8,actor.z)<.41);
  }
+});
+
+test('inbound runners clear angled vehicles without oscillating between the same two faces',t=>{
+ const world=street(),goal={x:6,z:0};
+ const fleet=[{model:'sedan'},{model:'kart',w:kartBodyWidth('apex'),d:KART_LENGTH},{collectionVehicle:'range'}];
+ let routes=0,arrived=0,reversals=0,steps=0;
+ for(const vehicle of fleet)for(const stride of [.35,.49,.74,.96])for(const side of [0,1]){
+  for(const z of [-1.5,-1,-.5,0,.5,1,1.5])for(let i=0;i<24;i++){
+   const actor={x:-6,y:0,z:0,side},cars=[{...vehicle,x:0,z,heading:i*Math.PI/24}];
+   const runners=[actor];
+   let previous;
+   routes++;
+   for(let tick=0;tick<64;tick++){
+    const remaining=Math.hypot(goal.x-actor.x,actor.z);
+    const q=travelToRing(world,actor,goal,Math.min(stride,remaining),tick*.15,runners,undefined,cars);
+    const dx=q.x-actor.x,dz=q.z-actor.z;
+    steps++;
+    assert.ok(Math.hypot(dx,dz)<=stride+1e-6);
+    assert.equal(vehicleBlocksStep(world,null,q,cars),false);
+    // Use the same abrupt reversal threshold as the match's pivot cue.
+    const heading=Math.atan2(dz,dx);
+    if(previous!==undefined&&Math.cos(heading-previous)<-.53)reversals++;
+    previous=heading;
+    Object.assign(actor,q);
+    if(Math.hypot(goal.x-actor.x,actor.z)<.4){arrived++;break;}
+   }
+  }
+ }
+ t.diagnostic(JSON.stringify({routes,arrived,reversals,steps}));
+ assert.equal(arrived,routes);
+ assert.equal(reversals,0);
+});
+
+test('a blocked vehicle edge yields to the open side, then resumes direct travel when the car leaves',()=>{
+ const world=street(),actor={x:-1.45,y:0,z:0,side:0},goal={x:6,z:0};
+ world.move=(q,dx,dz)=>{
+  if(q.z+dz<0)return true;
+  q.x+=dx;q.z+=dz;
+  return false;
+ };
+ const cars=[{model:'sedan',x:0,z:0,heading:0}];
+ const first=travelToRing(world,actor,goal,.45,0,[actor],undefined,cars);
+ assert.ok(first.z>.4&&actor.wallRun);
+ Object.assign(actor,first);
+ cars[0].x=25;
+ const next=travelToRing(world,actor,goal,.45,.15,[actor],undefined,cars);
+ assert.ok(next.x>actor.x+.4&&next.z<actor.z);
+ assert.equal(actor.wallRun,null);
+});
+
+test('a called Duo partner reaches Turi around a parked sedan without a repeated pivot',t=>{
+ let arrivals=0,pivots=0,decisions=0;
+ for(const z of [-1,-.5,0,.5,1])for(let i=0;i<24;i++){
+  const world=street(),cars=[{model:'sedan',x:0,z,heading:i*Math.PI/24}];
+  // Give the flat test street a blocked sightline through the car too.
+  world.clear=(a,b)=>{
+   const n=Math.max(1,Math.ceil(Math.hypot(a.x-b.x,a.z-b.z)/.25));
+   for(let j=0;j<=n;j++){
+    const q={x:a.x+(b.x-a.x)*j/n,z:a.z+(b.z-a.z)*j/n,y:0};
+    if(vehicleBlocksStep(world,null,q,cars))return false;
+   }
+   return true;
+  };
+  const sim={world,cars:()=>cars,state:{npcs:[],pickups:[]},
+   player:{x:7,z:0,id:'local',health:100},body:{grounded:true,y:.08}};
+  const match=new RoyaleMatch3D(sim,origin,{mode:'duo',zoneSeed:92,seatCount:3});
+  const ally=match.ally;
+  Object.assign(ally,{x:-6,y:0,z:0});
+  Object.assign(match.bots[1],{x:-60,z:-30});
+  assert.ok(match.cueAlly());
+  for(let tick=0;tick<40;tick++){
+   for(let f=0;f<3;f++)match.step(.05);
+   decisions++;
+   if(ally.royaleNavigation==='pivot')pivots++;
+   assert.equal(vehicleBlocksStep(world,null,ally,cars),false);
+   if(ally.goal?.wait&&Math.hypot(ally.x-sim.player.x,ally.z-sim.player.z)<5){
+    arrivals++;
+    break;
+   }
+  }
+ }
+ t.diagnostic(JSON.stringify({arrivals,pivots,decisions}));
+ assert.equal(arrivals,120);
+ assert.equal(pivots,0);
 });
 
 test('Solo and Duo avoid occupied starting places, and refresh the fleet during play',()=>{

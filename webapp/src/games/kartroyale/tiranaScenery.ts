@@ -9,6 +9,7 @@ export { inside, occupied } from './baseTiranaScenery';
 export class TiranaScenery {
   readonly shared: TiranaCityScene;
   readonly group: T.Group;
+  get localLights(){return this.shared.city.landscape.lighting.localLights;}
   private viewer = new T.Vector3();
   private guide: T.Group;
   constructor(private track: Track,private freeRoam=false,nightBoulevard=false) {

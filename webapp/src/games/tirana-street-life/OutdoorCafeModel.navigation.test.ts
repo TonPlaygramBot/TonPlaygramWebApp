@@ -1,7 +1,7 @@
 // @vitest-environment node
 import {expect,it} from 'vitest';
 import * as T from 'three';
-import {cafeCloseGeometry,cafeMidGeometry} from './outdoorCafeGeometry';
+import {cafeCloseGeometry,cafeMidGeometry,cafeDeckGeometry,coveredCafeGeometry} from './outdoorCafeGeometry';
 
 type Model=ReturnType<typeof cafeCloseGeometry>;
 
@@ -74,4 +74,39 @@ it('keeps both seated rig anchors and the tabletop under all three place setting
    expect(settings[0]).toBeGreaterThan(settings[2]+.03);
   }
  }finally{material.dispose();}
+});
+
+it('keeps every table, chair and planter foot inside the timber deck in all seven procedural variants',()=>{
+ const deck=new T.Mesh(cafeDeckGeometry(),new T.MeshBasicMaterial({side:T.DoubleSide}));
+ const ray=new T.Raycaster(new T.Vector3(),new T.Vector3(0,-1,0));
+ const models=[coveredCafeGeometry(),...[0,1,2].flatMap(i=>[cafeCloseGeometry(i),cafeMidGeometry(i)])];
+ try{
+  for(const model of models){
+   let feet=0;
+   for(const geometry of [model.body,model.trim]){
+    const p=geometry.attributes.position;
+    // Test the cross-section at the board surface, including tapered
+    // pottery whose contact ring is wider than its submerged bottom.
+    for(let i=0;i<p.count;i++){
+     const j=i%3===2?i-2:i+1, y=p.getY(i);
+     if(y>.71&&y<.772){
+      const radius=Math.hypot(p.getX(i),p.getZ(i));
+      expect(radius<.15||radius>.349).toBe(true); // flowers stay clear of the tabletop
+     }
+     if(y>=-.002||p.getY(j)<-.002)continue;
+     const t=(-.002-y)/(p.getY(j)-y);
+     const x=T.MathUtils.lerp(p.getX(i),p.getX(j),t);
+     const z=T.MathUtils.lerp(p.getZ(i),p.getZ(j),t);
+     ray.ray.origin.set(x,1,z);
+     const surface=ray.intersectObject(deck,false)[0];
+     expect(surface?.point.y).toBeCloseTo(-.002,5);
+     if(z<-.29)feet++;
+    }
+   }
+   expect(feet).toBeGreaterThan(0);
+  }
+ }finally{
+  for(const m of models){m.body.dispose();m.trim.dispose();}
+  deck.geometry.dispose();deck.material.dispose();
+ }
 });

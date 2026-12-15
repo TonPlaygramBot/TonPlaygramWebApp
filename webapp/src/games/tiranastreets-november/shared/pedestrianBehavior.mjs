@@ -57,13 +57,34 @@ function cafeGoal(n,place,danger,time,neighbors){
   return null;
 }
 
+// The mapped endpoints already share coordinates. Rounding to metres
+// joined unrelated paths and even folded short links back onto themselves.
+const walkKey=(x,z)=>x+':'+z;
 function walkJunctions(world){
   if(junctions.has(world))return junctions.get(world);
-  const map=new Map(),key=p=>`${Math.round(p[0])}:${Math.round(p[1])}`;
+  const map=new Map();
   for(const r of world.roads)if(r.walk){
-    for(const [a,b] of [[r.a,r.b],[r.b,r.a]]){const k=key(a),list=map.get(k)||[];list.push({x:b[0],z:b[1]});map.set(k,list);}
+    for(const [a,b] of [[r.a,r.b],[r.b,r.a]]){
+      if(a[0]===b[0]&&a[1]===b[1])continue;
+      const key=walkKey(a[0],a[1]);
+      let exits=map.get(key);
+      if(!exits)map.set(key,exits=[]);
+      if(!exits.some(p=>p.x===b[0]&&p.z===b[1]))exits.push({x:b[0],z:b[1]});
+    }
   }
   junctions.set(world,map);return map;
+}
+
+// Do not consume two closely spaced route points while standing still.
+// The movement integrator stops within 2 cm, so keep that minimum tolerance.
+function reachedJunction(n,goal,world){
+  const remaining=distance(n,goal);
+  if(remaining>=.55)return null;
+  const exits=walkJunctions(world).get(walkKey(goal.x,goal.z))||[];
+  const from=n.path[1-n.pathIndex];
+  let shortest=from?distance(goal,from):Infinity;
+  for(const next of exits)shortest=Math.min(shortest,distance(goal,next));
+  return remaining<Math.max(.02,shortest*.25)?exits:null;
 }
 /** Hearing an incident supplies its location even beyond visual range. */
 export function rememberPedestrianThreat(n,source,time,duration=10){
@@ -101,16 +122,17 @@ export function pedestrianIntent(n,state,nearVehicles,nearPeople,world,neighbors
     n.behavior='flee';n.restUntil=0;
     // Reaching a safe waypoint continues along its connected escape route.
     // Without this, fleeing citizens can remain pinned at one path endpoint.
-    if(distance(n,goal)<.55){
-      const exits=walkJunctions(world).get(`${Math.round(goal.x)}:${Math.round(goal.z)}`)||[];
+    const exits=reachedJunction(n,goal,world);
+    if(exits){
       const safer=exits.filter(p=>distance(p,danger)>distance(n,danger)+.5);
       if(safer.length){const next=safer.reduce((a,b)=>distance(a,danger)>distance(b,danger)?a:b);n.path=[{...goal},{...next}];n.pathIndex=1;goal=next;}
     }
   }else{
-    if(distance(n,goal)<.55){
+    const junction=time<(n.restUntil||0)?null:reachedJunction(n,goal,world);
+    if(junction){
       n.visits=(n.visits||0)+1;
-      const exits=(walkJunctions(world).get(`${Math.round(goal.x)}:${Math.round(goal.z)}`)||[])
-        .filter(p=>distance(p,n.path[1-n.pathIndex]||n)>1);
+      const from=n.path[1-n.pathIndex]||n;
+      const exits=junction.filter(p=>p.x!==from.x||p.z!==from.z);
       if(exits.length){const to=chooseCrowdExit(n,exits,nearPeople,hash(n)+n.visits);n.path=[{...goal},{...to}];n.pathIndex=1;}
       else n.pathIndex=1-n.pathIndex;
       goal=n.path[n.pathIndex];

@@ -140,6 +140,8 @@ export class UrbanLighting {
  private crowns=new LampBatch([[this.crownShafts,1],[this.crownArms,16],[this.crownHeads,8],[this.crownBulbs,8]]);
  private lights=Array.from({length:8},()=>new T.PointLight(0xffdfb1,0,night.streetRange,2));
  private shopLights=Array.from({length:2},()=>new T.PointLight(0xffdda9,0,night.shopRange,2));
+ // Both city renderers can visit the bounded pool without traversing the city.
+ readonly localLights: readonly T.PointLight[]=[...this.lights,...this.shopLights];
  private dummy=new T.Object3D();private last=-Infinity;private dead=false;
  private lastX=Infinity;private lastZ=Infinity;private lastBattery?:boolean;
  private emitters:Lamp[]=[];

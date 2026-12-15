@@ -1321,7 +1321,7 @@ export class CityRenderer {
     this.driverInterior.update(cockpit?drivenCar:undefined,undefined,exterior);
     const visible=exterior?.visible;
     if(exterior&&cockpit)exterior.visible=false;
-    try{this.relief.draw(this.renderer,this.scene,this.camera);}
+    try{this.relief.draw(this.renderer,this.scene,this.camera,this.landscape.lighting.localLights);}
     finally{if(exterior)exterior.visible=visible!;}
 
   }

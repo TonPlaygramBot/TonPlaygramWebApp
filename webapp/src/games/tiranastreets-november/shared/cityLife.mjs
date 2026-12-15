@@ -38,6 +38,20 @@ function closerInsideCar(car,x,z,next){
   return depth(next.x-car.x,next.z-car.z)>Math.max(0,depth(x-car.x,z-car.z))+1e-10;
 }
 
+// A car can park beside an already walking civilian. The swept box then
+// reports contact at t=0 even for a path directly away from the car. Only
+// relax that contact when distance from the nearest face strictly increases.
+function leavingParkedMargin(car,actor,velocity){
+  const sin=Math.sin(car.heading||0),cos=Math.cos(car.heading||0);
+  const x=actor.x-car.x,z=actor.z-car.z;
+  const side=x*cos-z*sin,end=x*sin+z*cos;
+  const sideDepth=car.halfWidth-Math.abs(side),endDepth=car.halfLength-Math.abs(end);
+  if(sideDepth<0||endDepth<0)return false;
+  const lateral=velocity.x*cos-velocity.z*sin,longitudinal=velocity.x*sin+velocity.z*cos;
+  return (sideDepth<=endDepth&&Math.abs(lateral)>1e-8&&side*lateral>=0)||
+    (endDepth<=sideDepth&&Math.abs(longitudinal)>1e-8&&end*longitudinal>=0);
+}
+
 function passParkedCar(n,x,z,car,neighbors,parked,env,dt){
   const step=Math.min(.2,dt*1.8,Math.hypot(n.x-x,n.z-z));
   n.x=x;n.z=z;
@@ -563,7 +577,8 @@ export function updateCityLife(state, dt, env, mission) {
     });
     const vehicleClear=(a,b)=>{
       const velocity={x:b.x-a.x,z:b.z-a.z};
-      return !parked.some(c=>sweptVehicleConflict(c,a,velocity,c.halfWidth,c.halfLength,1));
+      return !parked.some(c=>sweptVehicleConflict(c,a,velocity,c.halfWidth,c.halfLength,1)&&
+        !(a===n&&n.kind==='civilian'&&leavingParkedMargin(c,a,velocity)));
     };
     const walkClear=(a,b)=>{
       if(!env.clear(a,b))return false;

@@ -24,7 +24,8 @@ export function separateHeading(bot,heading,neighbors){
 export function travelToRing(floor,bot,goal,stride,now,neighbors,plannedHeading,cars){
  const d=gap(bot,goal),heading=Math.atan2(goal.z-bot.z,goal.x-bot.x);
  const angle=plannedHeading??separateHeading(bot,heading,neighbors);
- const straight=entrantStep(floor,bot,angle,stride,cars);
+ const contact=cars?.length?{}:null;
+ const straight=entrantStep(floor,bot,angle,stride,cars,contact);
  // A blocked diagonal slide can appear to make progress but moves back
  // along the obstruction. Leave the tangent only on a clear stride.
  const freeStride=Math.hypot(bot.x+Math.cos(angle)*stride-straight.x,bot.z+Math.sin(angle)*stride-straight.z)<.035;
@@ -38,6 +39,20 @@ export function travelToRing(floor,bot,goal,stride,now,neighbors,plannedHeading,
   if(gap(bot,q)>stride*.4)return q;
  }
  const side=bot.side?1:-1;
+ // A turn perpendicular to the goal can send a runner straight back into
+ // an angled car. Follow its actual edge toward the goal when possible,
+ // otherwise take the nearer corner. Break symmetric ties by runner side.
+ if(contact?.axis!==undefined){
+  const delta=contact.axis-heading,progress=Math.cos(delta);
+  const turn=Math.abs(progress)>.12?Math.sign(progress):
+   Math.abs(contact.offset)>.15?Math.sign(contact.offset):side*Math.sign(Math.sin(delta));
+  const along=contact.axis+(turn<0?Math.PI:0);
+  const q=entrantStep(floor,bot,along,stride,cars);
+  if(gap(bot,q)>stride*.4){
+   bot.wallRun={angle:along,expires:now+2.6};
+   return q;
+  }
+ }
  for(const turn of [side,-side]){
   const angle=heading+turn*Math.PI/2;
   const q=entrantStep(floor,bot,angle,stride,cars);

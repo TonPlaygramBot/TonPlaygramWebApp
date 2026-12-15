@@ -88,6 +88,32 @@ test('six pro rivals round the Riza Abazi opening hairpin without a forced retre
   }
 });
 
+test('solo pro rivals straighten out before accelerating into the opposite barrier',()=>{
+  // Without the exit correction all three driving styles crossed Kavaja's
+  // narrow straight and struck the far wall at about 30 m/s near 1,250 m.
+  const options={localTrackRivals:true,localSteeringPolish:true};
+  for(const [id,slots,seconds] of [
+    ['tirana-kavaja-center',[1,2,3],54],
+    ['tirana-gjollesha-lana',[1],68],
+    ['tirana-gurakuqi',[1],43]
+  ]){
+    const route=makeTrack(id);
+    for(const slot of slots){
+      const r=createRacer(route,'ai-'+slot,'AI '+slot,slot,true);
+      const label=id+' '+r.id;
+      for(let tick=1;tick<=seconds/STEP && r.lap<2;tick++){
+        const before=r.impactId,speed=r.speed;
+        stepRace([r],route,STEP,tick*STEP,'pro',options);
+        if(r.impactId!==before&&r.impactMaterial==='metal'){
+          assert.ok(speed<20,label+' hit the wall at '+speed+' m/s');
+        }
+      }
+      assert.equal(r.lap,2,label+' missed its first-lap deadline');
+      assert.ok(r.recoveryAt<0,label+' relied on a recovery');
+    }
+  }
+});
+
 test('ranking stays continuous when reversing past the start and halfway point',()=>{
   const r=player(),n=track.points.length;
   Object.assign(r,{index:1,lap:1,gates:1,nextGate:1,progress:0});
