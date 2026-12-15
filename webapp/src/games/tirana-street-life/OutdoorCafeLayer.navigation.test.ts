@@ -237,3 +237,42 @@ it('keeps the paired seats under a wall awning without reintroducing a parasol a
   }
  }finally{layer.dispose();}
 });
+
+it('keeps the distant pedestal, both seat supports and the parasol attached after a detail change',async()=>{
+ const glb=await originalFurniture();
+ vi.spyOn(GLTFLoader.prototype,'loadAsync').mockResolvedValue(glb);
+ const site={...sites[0],x:18,z:-9,deckLevel:.237};
+ const layer=new OutdoorCafeLayer([site]);
+ try{
+  layer.update(site,false);
+  await Promise.resolve();
+  layer.update({...site,z:site.z+85},false);
+  const deck=get(layer,'timber plinths'),body=get(layer,'distant · furniture'),cloth=get(layer,'distant · fabric');
+  expect(body.count).toBe(1);
+  const toLocal=new T.Matrix4();
+  deck.getMatrixAt(0,toLocal);toLocal.invert();
+  deck.geometry.computeBoundingBox();
+  const floor=deck.geometry.boundingBox!.max.y;
+  function points(mesh:T.InstancedMesh){
+   const m=new T.Matrix4(),p=mesh.geometry.attributes.position;
+   mesh.getMatrixAt(0,m);m.premultiply(toLocal);
+   return Array.from({length:p.count},(_,i)=>new T.Vector3().fromBufferAttribute(p,i).applyMatrix4(m));
+  }
+  const all=points(body);
+  for(const side of [-1,0,1]){
+   const base=all.filter(v=>Math.abs(v.x-side*.595)<.04&&Math.abs(v.y-floor)<1e-5);
+   expect(base.length).toBeGreaterThan(3);
+   if(!side)continue;
+   const seat=all.filter(v=>v.x*side>.35&&Math.abs(v.y-.49)<1e-5);
+   const pivot=new T.Vector3(.595*side,.49,side>0?.04:-.034);
+   for(const vertices of [base,seat]){
+    expect(vertices.length).toBeGreaterThan(3);
+    const centre=new T.Box3().setFromPoints(vertices).getCenter(new T.Vector3());
+    expect(Math.hypot(centre.x-pivot.x,centre.z-pivot.z)).toBeLessThan(.0001);
+   }
+  }
+  const top=Math.max(...points(cloth).map(v=>v.y));
+  const mast=all.filter(v=>Math.hypot(v.x,v.z)>.01&&Math.hypot(v.x,v.z)<.02);
+  expect(Math.max(...mast.map(v=>v.y))).toBeCloseTo(top,5);
+ }finally{layer.dispose();}
+});

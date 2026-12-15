@@ -1,27 +1,50 @@
 import * as T from 'three';
+import {TABLE_SCALE} from './outdoorCafeCore.mjs';
 
 type Point=[number,number,number];
 type Profile=[number,number]; // radius, height
 const tau=2*Math.PI;
 const radial=(x:number,z:number,r:number,y:number,a:number):Point=>[x+Math.sin(a)*r,y,z+Math.cos(a)*r];
 
+// Local metre frame shared by the procedural furniture and the scaled GLB.
+const deckTop=-.002, canopyTip=2.817;
+function chairPoint(side:number,u:number,y:number,v:number):Point{
+ return [
+  side*(.595+u*.985-v*.17),y,
+  (side>0?.04:-.034)+side*(v*.985+u*.17)
+ ];
+}
+
 // The compact GLB has parallel seat backs and overlapping triangular covers.
 // Repose the cloned meshes to match the close silhouette at the LOD boundary.
 // Preserve both original fabric buffers, their footprint and triangle budget.
 export function alignCafeFurniture(geo:T.BufferGeometry,material:string){
  const p=geo.getAttribute('position');
- if(material==='Cafe oak'){
+ if(material==='Cafe oak'||material==='Powder coated steel'){
+  const steel=material==='Powder coated steel';
   for(let i=0;i<p.count;i++){
    const x=p.getX(i),y=p.getY(i),z=p.getZ(i);
-   if(Math.abs(x)<.68)continue; // table
-   p.setXYZ(i,Math.sign(x)*(1.03-z),Math.min(.86,y),Math.abs(x)-1.03);
+   // The source pedestal begins 5 cm high and the mast ends below the
+   // cloth. Do this on the transformed clone, leaving the asset intact.
+   if(Math.abs(x)<.68){
+    if(steel&&y<.06)p.setY(i,deckTop);
+    if(steel&&y>2)p.setY(i,canopyTip);
+    continue;
+   }
+   // Chairs and steel supports use the same pivot at ±1.03 in the GLB.
+   // Convert to metres before applying the near chair pose. The renderer
+   // scales only X and Z at the distant level.
+   const side=Math.sign(x);
+   const h=steel&&y<.01?deckTop:y>1?.89:Math.min(y,.49);
+   const q=chairPoint(side,-z*TABLE_SCALE,h,(x-side*1.03)*TABLE_SCALE);
+   p.setXYZ(i,q[0]/TABLE_SCALE,q[1],q[2]/TABLE_SCALE);
   }
  }else if((material==='Cafe awning fabric'||material==='Cafe awning stripe')&&
    p.count===60&&geo.index?.count===108){
   const stripe=material==='Cafe awning stripe'?1:0;
   for(let i=0;i<6;i++){
    const start=10*i;
-   p.setXYZ(start,0,2.8,0);
+   p.setXYZ(start,0,canopyTip,0);
    for(let k=0;k<=2;k++){
     const angle=(2*i+stripe+k*.5)*tau/12;
     const rim=radial(0,0,1.72,k===1?2.29:2.32,angle);
@@ -132,7 +155,7 @@ function parasol({body,trim,variant,close}:Kit){
  const gores=variant===0?10:8;
  const cuts=close?(variant===2?8:6):(variant===2?4:3);
  const span=tau/gores;
- body.turned(frame,0,0,[[.022,.758],[.022,2.799]],close?8:5);
+ body.turned(frame,0,0,[[.022,.758],[.022,canopyTip]],close?8:5);
  body.turned(metal,0,0,[[.035,1.903],[.044,1.958],[.021,1.991]],close?8:5);
  if(close){
   body.turned(metal,0,0,[[.052,2.792],[.048,2.834],[.025,2.86],[0,2.868]],9);
@@ -161,7 +184,7 @@ function parasol({body,trim,variant,close}:Kit){
   const fly=close?2:1;
   for(let k=0;k<fly;k++){
    const t=k/fly,v=(k+1)/fly;
-   cap.triangle(0xfff5df,[0,2.817,0],at(t,.218,2.713),at(v,.218,2.713),1.16,.86,.94);
+   cap.triangle(0xfff5df,[0,canopyTip,0],at(t,.218,2.713),at(v,.218,2.713),1.16,.86,.94);
    if(close)cap.quad(0xdac6a4,at(t,.218,2.713),at(t,.218,2.696),at(v,.218,2.696),at(v,.218,2.713));
   }
   const sag=(t:number)=>Math.sin(t*Math.PI);
@@ -195,11 +218,9 @@ function parasol({body,trim,variant,close}:Kit){
 // The same seat anchors are used by the City's seated citizen rigs. The
 // local U axis goes towards the chair back, positive V along the edge.
 function chair({body,trim,variant,close}:Kit,side:number){
- const x=.595*side,z=side>0?.04:-.034;
+ const local=(u:number,y:number,v:number)=>chairPoint(side,u,y,v);
+ const [x,,z]=local(0,0,0);
  const {frame,edge,metal}=palettes[variant];
- const local=(u:number,y:number,v:number):Point=>[
-  x+side*(u*.985-v*.17),y,z+side*(v*.985+u*.17)
- ];
  const n=close?12:7;
  body.turned(frame,x,z,[[0,.407],[.207,.407],[.216,.455]],n);
  const pad=variant===0?trim:body;
@@ -375,7 +396,9 @@ function centerpiece({body,close,variant}:Kit){
 }
 
 function planter({body,trim,variant,close}:Kit){
- const x=.325,z=-.529;
+ // The pot widens to 128 mm radius at deck height. Keep its full
+ // footprint on the rear board at z=-.56, clear of the chair legs.
+ const x=.375,z=-.424;
  const n=close?10:6;
  const pottery=variant===1?trim:body;
  pottery.turned(variant===0?0xb45635:variant===1?linen:0x65665b,x,z,
@@ -435,7 +458,7 @@ export function cafeMidGeometry(variant=0){return terrace(variant,false);}
 // ends before the table. The skirt also covers the allowed cross slope.
 // The entire platform stays inside the clearance of its own pair of chairs.
 export function cafeDeckGeometry(){
- const deck=new Surface(),top=-.002,low=-.255;
+ const deck=new Surface(),top=deckTop,low=-.255;
  const colors=[0xa78462,0x997653,0xad8e6f,0x967656,0xa07f61];
  const edge=(z:number)=>Math.min(.941,Math.sqrt(1.004**2-z*z));
  for(let i=0;i<10;i++){
