@@ -27,10 +27,11 @@ import {
 import { direction3 } from './spatialCore.mjs';
 import { carPoint, vehicleAnchors, steeringWheelContacts, steeringWheelAngle, STEERING_WHEEL_AXIS } from './vehicleCore.mjs';
 import {driverUp,driverDirection} from '../shared/driverView.mjs';
-import {solveHumanoidGrip,humanoidPalmPoint,poseHumanoidFist,calibrateHumanoidFist,turiFistWeight,mapTuriHandAnatomy} from './humanoidHands.mjs';
+import {solveHumanoidGrip,humanoidPalmPoint,poseHumanoidFist,calibrateHumanoidFist,turiFistWeight,mapTuriHandAnatomy,correctTuriWalkFingers} from './humanoidHands.mjs';
 import {canonicalHumanoidBone, humanoidBones, headBoneIndices, solveHumanoidLimb, HumanoidLegPose} from './humanoidRig.mjs';
 import {groundMotion,groundCadence,stridePhase,turiGroundCadence,type GroundMotion} from './groundMotion.mjs';
 import {TuriLookImpact,usesTuriLookImpact} from './turiLookImpact.mjs';
+import {TuriWristPose} from './turiWristPose';
 import {TuriArmTransition} from './turiArmTransition';
 import {TuriVaultPresentation} from './turiVaultPresentation.mjs';
 import {sampleTuriPunch} from './turiMeleePresentation.mjs';
@@ -145,6 +146,7 @@ export class FirstPersonBody {
   private readonly carryPalm = new T.Vector3();
   private legPose?: HumanoidLegPose;
   private turiLookImpact?: TuriLookImpact;
+  private turiWrists?: TuriWristPose;
   private turiArms?: TuriArmTransition;
   private turiVault?: TuriVaultPresentation;
   private hasLocomotion = false;
@@ -205,6 +207,7 @@ export class FirstPersonBody {
     if (this.actor === actor) {
       if (this.firstPerson !== firstPerson) {
         this.turiArms?.reset();
+        this.turiWrists?.reset();
         this.release?.();
         this.release = firstPerson ? maskHead(actor.group) : undefined;
         this.firstPerson = firstPerson;
@@ -232,6 +235,11 @@ export class FirstPersonBody {
       for(let parent=shoulder?.parent;parent instanceof T.Bone;parent=parent.parent)
         this.armClipPose.set(parent,parent.quaternion.clone());
     }
+    // The additive neck and head turns also need the clip sample on pause.
+    if(useTuriRig)for(const part of ['neck','head']){
+      const bone=this.bones.get(part);
+      if(bone)this.armClipPose.set(bone,bone.quaternion.clone());
+    }
     this.rests.clear();
     actor.group.traverse((o) => {
       if (o instanceof T.Bone) {
@@ -241,6 +249,7 @@ export class FirstPersonBody {
     this.legPose = new HumanoidLegPose(actor.group, this.bones);
     this.turiLookImpact = useTuriRig
       ? new TuriLookImpact(actor.group, this.bones) : undefined;
+    this.turiWrists=useTuriRig ? new TuriWristPose(this.bones) : undefined;
     this.turiArms=useTuriRig ? new TuriArmTransition(this.bones) : undefined;
     this.turiVault=useTuriRig ? new TuriVaultPresentation(actor.group,this.bones) : undefined;
     this.turiJumpFeet=new Map();
@@ -491,6 +500,10 @@ export class FirstPersonBody {
       for(const [bone,pose] of this.armClipPose)bone.quaternion.copy(pose);
     actor.mixer?.update(dt);
     for(const [bone,pose] of this.armClipPose)pose.copy(bone.quaternion);
+    if(this.turiArms && actor.walk?.enabled && actor.walk.isScheduled())
+      correctTuriWalkFingers(this.bones,actor.walk.getEffectiveWeight());
+    if(firstPerson && !car && !craft && !glide && !seated && !down && b.grounded && b.interaction==='free')
+      this.turiLookImpact?.posture?.steadyTorso(actor.idle?.getEffectiveWeight()??0);
     // Imported player skins may ship only a static pose: use their own bind
     // proportions to animate feet without assuming Mixamo local joint axes.
     if (!this.hasLocomotion) this.legPose?.update(b.gait, moving ? speed : 0,strideX,strideZ);
@@ -813,6 +826,8 @@ export class FirstPersonBody {
       set(side + 'hand', 0);
     }
     const solveProp = fitHands && !car && !craft && !glide && !p.aircraftId;
+    const relaxWrists=solveProp && !b.aim && b.grounded && p.health>0;
+    if(!relaxWrists)this.turiWrists?.reset();
     const rightAnchor = pocketThrow ? {x:0,y:0,z:0} : palm;
     // Pocket props are part of the hand animation, with no separate lens
     // pass. Keep the resting hand inside a narrow portrait camera and turn
@@ -912,6 +927,7 @@ export class FirstPersonBody {
         const useRestPose=viewBlend && this.turiLookImpact;
         solved=solveHumanoidGrip(root,this.bones,side,target,along,normal,useRestPose?0:strength,visualReach);
         if (solved && useRestPose) poseHumanoidFist(root,this.bones,side,strength,this.rests);
+        if(solved && relaxWrists)this.turiWrists?.fit(root,side,dt);
         if(solveProp&&solved&&side==='right'){
           humanoidPalmPoint(this.bones,side,this.contactPalm);
           seatCosmeticProp(weaponOrigin,rightAnchor,weaponRotation,this.contactPalm,this.contactScratch);

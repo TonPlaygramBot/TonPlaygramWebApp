@@ -177,3 +177,52 @@ test('the blend follows elapsed time, accepts interruptions and leaves head, spi
   }
   for(const hz of [30,60,120])run(hz);
 });
+
+test.each([false,true])('Hija keeps wrist bends and rolls bounded through idle, carry and walking (first person %s)',async firstPerson=>{
+  const {actor,body,player,bones,rig}=await avatar();
+  const id=ROYALE_DEFAULT_LOADOUT[0];
+  (rig as unknown as {models:Map<string,T.Group>}).models.set(id,new T.Group());
+  const hands=(['left','right'] as const).map(side=>{
+    const hand=bones.get(side+'hand')!;
+    return {side,hand,arm:bones.get(side+'forearm')!,axis:hand.position.clone().normalize(),
+      inverseRest:hand.quaternion.clone().invert(),last:hand.quaternion.clone()};
+  });
+  let time=0,peakBend=0,peakTwist=0,peakChange=0;
+  const position=new T.Vector3(),forearm=new T.Vector3(),palm=new T.Vector3();
+  const relative=new T.Quaternion();
+  function sample(count:number){
+    for(let i=0;i<count;i++){
+      time+=1/60;
+      rig.update(actor,player,body,time,1/60,undefined,firstPerson,undefined,undefined,true);
+      for(const {side,hand,arm,axis,inverseRest,last} of hands){
+        hand.getWorldPosition(position);
+        arm.getWorldPosition(forearm).sub(position).negate();
+        humanoidPalmPoint(bones,side,palm).sub(position);
+        peakBend=Math.max(peakBend,forearm.angleTo(palm));
+        relative.copy(hand.quaternion).multiply(inverseRest);
+        const projection=relative.x*axis.x+relative.y*axis.y+relative.z*axis.z;
+        const twist=2*Math.atan2(Math.abs(projection),Math.abs(relative.w));
+        peakTwist=Math.max(peakTwist,twist);
+        peakChange=Math.max(peakChange,hand.quaternion.angleTo(last));
+        last.copy(hand.quaternion);
+      }
+    }
+  }
+  try{
+    sample(30);
+    player.weapon='tomato';
+    sample(24);
+    player.weapon=id;
+    sample(136);
+    player.speed=2;
+    body.travelZ=-2;
+    sample(42);
+    player.weapon='';
+    sample(24);
+    // Measure the visible knuckle line, with roll relative to each wrist's
+    // own bind orientation. A reversed bend must fail even if contact holds.
+    expect(peakBend).toBeLessThan(T.MathUtils.degToRad(35));
+    expect(peakTwist).toBeLessThan(T.MathUtils.degToRad(28));
+    expect(peakChange).toBeLessThan(T.MathUtils.degToRad(17));
+  }finally{rig.dispose();}
+});
