@@ -102,3 +102,100 @@ test('actual fixed-clock grid changes movement without pushing the other actor, 
   assert.ok(a.vx<clone.agents[0].vx);
   assert.ok(Math.abs(a.x-clone.agents[0].x)<.01);
 });
+
+test('a passer uses the clear shoulder beside Turi, waits in a narrow gap and ignores other levels',()=>{
+  const {a,b,world,crowd}=pair(1);
+  a.vz=0;
+  Object.assign(b,{x:-.95,z:-28,vz:0});
+  const player={x:0,z:-24,vx:0,vz:-7.6};
+  const sense=()=>readPassing(crowd,{player,blockers:world},1/60,(_c,observer,_r,visit)=>{
+    if (observer===a) visit(b);
+  },openContact);
+  sense();
+  assert.equal(a.passing.task,'pass');
+  assert.ok(a.passing.offsetX>0);
+  world.duel.walls.push({minX:.5,maxX:.6,minY:0,maxY:3,minZ:-32,maxZ:-26});
+  sense();
+  assert.equal(a.passing.task,'wait');
+  assert.equal(Math.hypot(a.passing.offsetX,a.passing.offsetZ),0);
+  player.level=1.2;
+  sense();
+  assert.equal(a.passing.task,'walk');
+  player.level=0;
+  world.duel.walls.push({minX:-2,maxX:2,minY:0,maxY:3,minZ:-26,maxZ:-25});
+  sense();
+  assert.equal(a.passing.task,'walk');
+  world.duel.walls.length=0;
+  player.vz=4;
+  sense();
+  assert.equal(a.passing.task,'walk');
+  player.vz=-4;
+  a.receiving=true;
+  sense();
+  assert.equal(a.passing.task,'walk');
+});
+
+function quietStreet(player) {
+  const crowd=createCrowd(30,42,40,1,true);
+  const a=crowd.agents.find(b=>b.side>0 && !b.helper && !b.baySide);
+  // Isolate one real marcher at their gathering slot for a few seconds.
+  Object.assign(a,{x:0,z:-30,offset:0,swayWidth:0,depth:0,pace:2.3});
+  const frame={mode:'free',player,trucks:[],time:0,focus:{x:0,z:-32.04},stage:0,
+    hazards:[],event:'gather',tension:40};
+  function step(ticks) {
+    for (let i=0;i<ticks;i++) {
+      frame.time+=1/60;
+      player.z+=player.vz/60;
+      const before=a.x;
+      stepCrowd(crowd,frame,1/60);
+      assert.ok(Math.abs(a.x-before)<.04,'no teleport');
+      assert.ok(Math.hypot(player.x-a.x,player.z-a.z)>.8,'clear of body contact');
+    }
+  }
+  return {crowd,frame,a,step};
+}
+
+test('standing marcher takes a step before contact and returns after Turi walks past',()=>{
+  const player={x:0,z:-25,vx:0,vz:-4.2};
+  const {crowd,frame,a,step}=quietStreet(player);
+  step(50);
+  assert.equal(a.passing.task,'pass');
+  assert.ok(Math.abs(a.x)>.4);
+  const paused=structuredClone(a);
+  stepCrowd(crowd,frame,0);
+  assert.deepEqual(a,paused);
+  step(106);
+  assert.ok(Math.abs(a.x)<.16);
+  assert.equal(a.passing.task,'walk');
+  assert.equal(player.x,0);
+  assert.equal(player.vz,-4.2);
+});
+
+test('a destination occupied by Turi causes a stable stop, then resumes when clear',()=>{
+  const player={x:0,z:-30,vx:0,vz:0};
+  const {a,step}=quietStreet(player);
+  Object.assign(a,{z:-27,vz:-2});
+  step(130);
+  assert.equal(a.passing.task,'wait');
+  assert.ok(Math.abs(a.vz)<.05);
+  assert.equal(a.x,0);
+  assert.deepEqual(player,{x:0,z:-30,vx:0,vz:0});
+  player.x=4;
+  step(90);
+  assert.ok(Math.abs(a.z+30)<.16);
+  assert.equal(a.passing.task,'walk');
+});
+
+test('a marcher passes a stationary player in one continuous arc without shaking between tasks',()=>{
+  const player={x:0,z:-28,vx:0,vz:0};
+  const {a,step}=quietStreet(player);
+  Object.assign(a,{z:-25,vz:-2});
+  const transitions=[];
+  for (let i=0;i<185;i++) {
+    step(1);
+    if (a.passing.task!==transitions.at(-1)) transitions.push(a.passing.task);
+  }
+  assert.deepEqual(transitions,['walk','pass','walk']);
+  assert.deepEqual(player,{x:0,z:-28,vx:0,vz:0});
+  assert.ok(Math.hypot(a.x,a.z+30)<.16);
+});

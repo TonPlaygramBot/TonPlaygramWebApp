@@ -39,6 +39,8 @@ import { StreetWorld, direction3 } from './spatialCore.mjs';
 import { createBody, stepMotor, cancelActions, jumpBlockedReason, MOTOR } from './playerCore.mjs';
 import {
   carPoint,
+  entryPoint,
+  VEHICLE_ANCHORS,
   exitPoint,
   takeVehicle,
   vehicleAnchors
@@ -365,18 +367,23 @@ export class StreetSimulation {
       }
       if (a.kind === 'entering' && t < a.duration) {
         const c = this.cars().find((c) => c.id === a.targetId);
-        if (c) {
-          const door = carPoint(c, vehicleAnchors(c).doors[a.side || 0]);
+        const door = c && this.boardingDoor(c, a.side ?? 0);
+        if (!door) {
+          b.action = null;
+          b.interaction = 'free';
+          b.notice = 'Car is no longer available';
+        } else {
           const q = { x: p.x, y: b.y, z: p.z };
           this.world.move(
             q,
             (door.x - p.x) * Math.min(1, dt * 8),
             (door.z - p.z) * Math.min(1, dt * 8),
             b.height,
-            0
+            MOTOR.step
           );
           p.x = q.x;
           p.z = q.z;
+          b.y = q.y;
         }
       }
       if (t >= a.duration) {
@@ -637,7 +644,7 @@ export class StreetSimulation {
       const car = this.state.cars.find((c) => c.id === p.carId);
       const reason = !car
         ? 'Vehicle unavailable'
-        : Math.abs(car.speed) > 2.5
+        : Math.abs(car.speed) > VEHICLE_ANCHORS.maxSpeed
           ? 'Brake before exiting'
           : !exitPoint(this.state, car, this.world)
             ? 'Both exits are blocked'
@@ -708,15 +715,15 @@ export class StreetSimulation {
         ? 'Stand before entering'
         : !b.grounded
           ? 'Land before entering'
-          : Math.abs(car.speed) > 2.5
+          : Math.abs(car.speed) > VEHICLE_ANCHORS.maxSpeed
             ? 'Wait for the car to stop'
-            : !this.world.clearance({ ...doors[side], y: groundHeight(doors[side].x,doors[side].z)+0.08 }, MOTOR.standing)
+            : !this.boardingDoor(car, side)
               ? 'Door is blocked'
               : '';
       add(
         car.id,
         occupied ? 'MERR MAKINËN' : 'HYR',
-        { ...doors[side], y: groundHeight(car.x,car.z)+0.9, id: car.id },
+        { ...doors[side], y: doors[side].y + .9, id: car.id },
         3.5,
         60,
         'vehicle',
@@ -1279,6 +1286,15 @@ export class StreetSimulation {
       if (n.kind === 'civilian' && dist(p, n) < 55)
         rememberPedestrianThreat(n,p,state.elapsed);
   }
+  // A vehicle can pull away or have its door obstructed during the 1.1 s
+  // transition. Revalidate the chosen side before moving or changing driver.
+  boardingDoor(car, side) {
+    if (car.burning || car.destroyed || Math.abs(car.speed) > VEHICLE_ANCHORS.maxSpeed ||
+        (car.driver && car.driver !== 'npc')) return null;
+    const door = entryPoint(this.state, car, this.world, side);
+    if (!door || dist(this.player, door) > 3.5 || Math.abs(this.body.y - door.y) > .55) return null;
+    return door;
+  }
   finishEnter(a) {
     const p = this.player,
       b = this.body,
@@ -1286,9 +1302,11 @@ export class StreetSimulation {
         (c) => c.id === a.targetId
       );
     b.interaction = 'free';
+    const door = c && this.boardingDoor(c, a.side ?? 0);
     if (
-      !c ||
-      dist(p, carPoint(c, vehicleAnchors(c).doors[a.side || 0])) > 2.4 ||
+      !door ||
+      dist(p, door) > MOTOR.radius + .2 ||
+      !this.world.clear({ x: p.x, z: p.z, y: b.y + .6 }, { ...door, y: door.y + .6 }) ||
       !takeVehicle(this.state, p, c)
     ) {
       b.notice = 'Car is no longer available';
@@ -1314,7 +1332,7 @@ export class StreetSimulation {
       b = this.body,
       c = this.state.cars.find((c) => c.id === a.targetId),
       point =
-        c && Math.abs(c.speed) <= 2.5 && exitPoint(this.state, c, this.world);
+        c && Math.abs(c.speed) <= VEHICLE_ANCHORS.maxSpeed && exitPoint(this.state, c, this.world);
     b.interaction = 'driving';
     if (!c || !point) {
       b.notice = 'Brake and leave room beside the car';

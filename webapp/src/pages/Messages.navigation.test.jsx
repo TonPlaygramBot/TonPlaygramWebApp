@@ -7,15 +7,15 @@ import { clearLocalCalls, listLocalCalls, recordLocalCall } from '../utils/socia
 const mocks = vi.hoisted(() => ({
   initialize: vi.fn(), prepare: vi.fn(), load: vi.fn(), send: vi.fn(), decrypt: vi.fn(), remove: vi.fn(), clear: vi.fn(),
   release: vi.fn(), accept: vi.fn(), reset: vi.fn(), listeners: new Map(),
-  friends: vi.fn(), requests: vi.fn(), read: vi.fn(), emit: vi.fn()
+  acceptRequest: vi.fn(), telegramId: vi.fn(), friends: vi.fn(), requests: vi.fn(), read: vi.fn(), emit: vi.fn()
 }));
 vi.mock('../hooks/useTelegramBackButton.js', () => ({ default: () => {} }));
 vi.mock('../components/LeaderboardCard.jsx', () => ({ default: () => <div>Leaderboard</div> }));
 vi.mock('../components/LinkGoogleButton.jsx', () => ({ default: () => <button>Sign in with Google</button> }));
-vi.mock('../utils/telegram.js', () => ({ getPlayerId: () => 'self', getTelegramId: () => 1 }));
+vi.mock('../utils/telegram.js', () => ({ getPlayerId: () => 'self', getTelegramId: () => mocks.telegramId() }));
 vi.mock('../utils/api.js', () => ({
   listFriends: (...args) => mocks.friends(...args), listFriendRequests: (...args) => mocks.requests(...args),
-  markInboxRead: (...args) => mocks.read(...args), acceptFriendRequest: vi.fn(), rejectFriendRequest: vi.fn()
+  markInboxRead: (...args) => mocks.read(...args), acceptFriendRequest: (...args) => mocks.acceptRequest(...args), rejectFriendRequest: vi.fn()
 }));
 vi.mock('../utils/socket.js', () => ({ socket: {
   connected: true, connect: vi.fn(), emit: (...args) => mocks.emit(...args),
@@ -49,6 +49,7 @@ describe('Social Hub privacy and conversation controls', () => {
 
   beforeEach(() => {
     vi.clearAllMocks(); mocks.listeners.clear(); localStorage.clear();
+    mocks.telegramId.mockReturnValue(1);
     mocks.friends.mockResolvedValue([{ accountId: 'peer', telegramId: 2, nickname: 'Arta' }, { accountId: 'other', telegramId: 3, nickname: 'Besa' }]);
     mocks.requests.mockResolvedValue([]); mocks.read.mockResolvedValue({ success: true });
     mocks.initialize.mockResolvedValue({ selfId: 'self', isReady: true, securityReason: null });
@@ -78,6 +79,137 @@ describe('Social Hub privacy and conversation controls', () => {
     expect(mocks.send).toHaveBeenCalledWith(expect.objectContaining({ peerId: 'peer', canSend: true }), { text: 'Hello privately', attachment: null, replyTo: null, ttlSeconds: 86400 });
     expect(container.textContent).toContain('Hello privately');
     expect(byLabel('Message').value).toBe('');
+  });
+
+  it('recovers automatically on reconnect after the conversation failed to open', async () => {
+    mocks.prepare.mockRejectedValueOnce(new Error('Offline'));
+    await render(); await open();
+    expect(byLabel('Message').disabled).toBe(true);
+    await dispatch('connect');
+    expect(byLabel('Message').disabled).toBe(false);
+    expect(button('Retry conversation')).toBeUndefined();
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+
+  it('invalidates old friend refreshes on session expiry and waits for sign-in', async () => {
+    await render(); await open();
+    const previous = deferred();
+    mocks.friends.mockReturnValueOnce(previous.promise);
+    await act(async () => window.dispatchEvent(new Event('friend-request:push')));
+    await dispatch('social:authentication-required');
+    await act(async () => previous.resolve([{ accountId: 'old', nickname: 'Previous account' }]));
+    await dispatch('friendRequest');
+    expect(mocks.friends).toHaveBeenCalledTimes(2);
+    expect(container.textContent).not.toMatch(/Previous account|Arta/);
+    await act(async () => window.dispatchEvent(new Event('social-auth-changed')));
+    await open();
+    expect(byLabel('Message').value).toBe('');
+  });
+
+  it('ignores late request and call confirmations from a previous sign-in', async () => {
+    const pending = deferred();
+    mocks.requests.mockResolvedValueOnce([{ requestId: 'incoming', fromName: 'Alba' }]);
+    mocks.acceptRequest.mockReturnValueOnce(pending.promise);
+    await render(); await open();
+    await click(byLabel('Voice call Arta'));
+    const onCall = mocks.emit.mock.calls[0][2];
+    await click(button('Friends')); await click(button('Accept'));
+    expect(mocks.acceptRequest).toHaveBeenCalledWith('incoming');
+    mocks.telegramId.mockReturnValue(88);
+    await act(async () => window.dispatchEvent(new Event('accountUpdated')));
+    await act(async () => {
+      pending.resolve({ success: true });
+      onCall({ success: true, call: { roomId: 'old' } });
+    });
+    expect(mocks.friends.mock.calls.map(call => call[0])).toEqual([1, 88]);
+    expect(listLocalCalls('self')).toEqual([]);
+    expect(container.textContent).not.toContain('Friend added');
+  });
+
+  it('keeps the active draft and file on reconnect and retry without storing or resending them', async () => {
+    await render(); await open();
+    await type(byLabel('Message'), 'My private draft');
+    const input = container.querySelector('input[type="file"]');
+    const file = new File(['sample'], 'private.txt', { type: 'text/plain' });
+    Object.defineProperty(input, 'files', { value: [file] });
+    await act(async () => input.dispatchEvent(new Event('change', { bubbles: true })));
+    await dispatch('connect');
+    expect(byLabel('Message').value).toBe('My private draft');
+    expect(container.textContent).toContain(file.name);
+    mocks.send.mockRejectedValueOnce(new Error('Network interrupted'));
+    await click(byLabel('Send encrypted message'));
+    await click(button('Retry conversation'));
+    expect(byLabel('Message').value).toBe('My private draft');
+    expect(container.textContent).toContain(file.name);
+    expect(mocks.send).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(localStorage)).not.toMatch(/My private draft|private.txt/);
+    await open('Besa');
+    expect(byLabel('Message').value).toBe('');
+    expect(container.textContent).not.toContain(file.name);
+  });
+
+  it('locks repeated submits and defers reconnect until the server confirms delivery', async () => {
+    const pending = deferred();
+    mocks.send.mockReturnValueOnce(pending.promise);
+    await render(); await open(); await type(byLabel('Message'), 'Hello once');
+    const form = container.querySelector('.hub-composer');
+    await act(async () => {
+      for (let i = 0; i < 2; i++) form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    await dispatch('connect'); await dispatch('connect');
+    expect(mocks.prepare).toHaveBeenCalledTimes(1);
+    expect(byLabel('Send encrypted message').disabled).toBe(true);
+    const sent = row('m1', 'Hello once');
+    mocks.load.mockResolvedValueOnce([sent]);
+    await act(async () => pending.resolve(sent));
+    expect(mocks.prepare).toHaveBeenCalledTimes(2);
+    expect(mocks.send).toHaveBeenCalledTimes(1);
+    expect(byLabel('Message').value).toBe('');
+    expect(container.querySelectorAll('.hub-message')).toHaveLength(1);
+  });
+
+  it('clears the previous contact when accounts change, including pending history and drafts', async () => {
+    const pending = deferred();
+    mocks.load.mockReturnValueOnce(pending.promise);
+    await render(); await open(); await type(byLabel('Message'), 'Private');
+    mocks.friends.mockResolvedValue([]);
+    mocks.telegramId.mockReturnValue(77);
+    await act(async () => window.dispatchEvent(new Event('telegramAuthUpdated')));
+    expect(mocks.friends.mock.calls.map(call => call[0])).toEqual([1, 77]);
+    await act(async () => pending.resolve([row('past', 'Previous history')]));
+    expect(container.textContent).not.toMatch(/Previous history|Arta/);
+    expect(byLabel('Message')).toBeNull();
+    expect(mocks.prepare).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the reading position when loading history and when a live message arrives', async () => {
+    const recent = row('new', 'Recent');
+    mocks.load.mockResolvedValueOnce(Object.assign([recent], { hasMore: true }))
+      .mockResolvedValueOnce([row('old', 'Earlier', { createdAt: new Date(NOW - 120000).toISOString() })]);
+    await render(); await open();
+    const thread = container.querySelector('.hub-thread');
+    Object.defineProperties(thread, {
+      clientHeight: { value: 300 },
+      scrollHeight: { get: () => 550 + thread.querySelectorAll('.hub-message').length * 200 }
+    });
+    thread.scrollTop = 15;
+    await click(button('Load earlier messages'));
+    expect(thread.scrollTop).toBe(215);
+    await dispatch('privateMessage', row('live', 'New arrival', { createdAt: new Date(NOW).toISOString() }));
+    expect(thread.scrollTop).toBe(215);
+    thread.scrollTop = 850;
+    await dispatch('privateMessage', row('next', 'Next arrival', { createdAt: new Date(NOW + 1).toISOString() }));
+    expect(thread.scrollTop).toBeGreaterThan(850);
+  });
+
+  it('respects the composer limit without splitting emoji', async () => {
+    await render(); await open();
+    await type(byLabel('Message'), 'a'.repeat(1999));
+    await click(byLabel('Choose emoji'));
+    expect(byLabel('Add 😀').disabled).toBe(true);
+    await click(byLabel('Add ⚡'));
+    expect(byLabel('Message').value).toHaveLength(2000);
+    expect(byLabel('Add ⚡').disabled).toBe(true);
   });
 
   it('deduplicates live delivery and enforces both conversation participants', async () => {

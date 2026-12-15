@@ -32,6 +32,7 @@ import {canonicalHumanoidBone, humanoidBones, headBoneIndices, solveHumanoidLimb
 import {groundMotion,groundCadence,stridePhase,turiGroundCadence,type GroundMotion} from './groundMotion.mjs';
 import {TuriMotionFade} from './turiMotionFade';
 import {TuriLookImpact,usesTuriLookImpact} from './turiLookImpact.mjs';
+import {TuriMomentum} from './turiMomentum';
 import {TuriLowPose} from './turiLowPose';
 import {TuriStance} from './turiStance';
 import {TuriWristPose} from './turiWristPose';
@@ -149,6 +150,7 @@ export class FirstPersonBody {
   private readonly carryPalm = new T.Vector3();
   private legPose?: HumanoidLegPose;
   private turiLookImpact?: TuriLookImpact;
+  private momentum?: TuriMomentum;
   private lowPose?: TuriLowPose;
   private turiWrists?: TuriWristPose;
   private turiArms?: TuriArmTransition;
@@ -233,6 +235,7 @@ export class FirstPersonBody {
     const rigBones=humanoidBones(actor.group);
     this.bones = useTuriRig ? mapTuriHandAnatomy(rigBones) : rigBones;
     this.lowPose = useTuriRig ? new TuriLowPose(actor.group,this.bones) : undefined;
+    this.momentum = useTuriRig ? new TuriMomentum(this.bones) : undefined;
     this.clipPose.clear();
     // Three skips unchanged tracks when paused. Save the full unmodified
     // sample, including both knees, ankles and toes, before applying IK.
@@ -910,6 +913,10 @@ export class FirstPersonBody {
     const pickup=sampleRoyalePickup(time,pickupAt,
       royale&&p.health>0&&b.grounded&&b.interaction==='free'&&!car&&!craft&&!glide&&!a&&!b.aim&&!b.guard&&b.recoil<.02&&wall===0,
       p.speed);
+    this.momentum?.update(!!plant && unarmed && !firstPerson && !b.aim && !b.guard && !a &&
+      !pickup && !crouch && crouchBlend < .001 && !b.resting && !landing && this.airBlend < .002 &&
+      (!p.arrest || p.arrest.phase==='pursuit') && replayImpactAge===undefined,
+      b.travelX,b.travelZ,dt);
     if (!authoredArms||pickup) for(const side of ['right','left'] as const){
       if(authoredArms&&side==='right')continue;
       const target=side==='left'?left:r;

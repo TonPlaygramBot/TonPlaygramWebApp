@@ -78,8 +78,10 @@ test('Career and Royale Turi keep the live stride during an interrupted walk, ru
       const snapshot=()=>[...weights(),mixer.time,actor.idle!.time,walkAction.time,run.time];
       const paused=snapshot();
       const planted=feet.map(foot=>foot.getWorldPosition(new T.Vector3()));
+      const spine=bones.get('spine1')!, chest=spine.quaternion.clone();
       for(let i=0;i<8;i++)frame(MOTOR.run,0);
       expect(snapshot()).toEqual(paused);
+      expect(spine.quaternion.angleTo(chest)).toBeLessThan(1e-5);
       feet.forEach((foot,i)=>expect(foot.getWorldPosition(new T.Vector3()).distanceTo(planted[i])).toBeLessThan(1e-5));
       const previousTime=walkAction.time;
       frame(1);

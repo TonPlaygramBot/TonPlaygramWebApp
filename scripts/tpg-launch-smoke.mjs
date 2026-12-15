@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdir, stat, readFile } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
 import { chromium } from 'playwright';
+import { webappEntry } from '../shared/socialApp.js';
 
 const dist = resolve(process.argv[2] || 'webapp/dist');
 const output = process.argv[3] && resolve(process.argv[3]);
@@ -15,15 +16,16 @@ const checks = ['reviews', 'eligibility', 'contract', 'terms', 'settlement']
 const version = await readFile(resolve(dist, 'version.json'), 'utf8').catch(() => null);
 const build = process.env.APP_BUILD || (version && JSON.parse(version).build) || 'local-check';
 await stat(resolve(dist, 'index.html'));
+await stat(resolve(dist, 'social-app/index.html'));
 if (output) await mkdir(output, { recursive: true });
 
-async function smoke(browser, width, height) {
+async function smoke(browser, width, height, social) {
   const context = await browser.newContext({
     viewport: { width, height }, isMobile: true, hasTouch: true, locale: 'en-US',
     serviceWorkers: 'block', timezoneId: 'UTC'
   });
   let claims = 0;
-  let signedIn = false;
+  let signedIn = social;
   const errors = [];
   const page = await context.newPage();
   page.setDefaultTimeout(30000);
@@ -34,6 +36,9 @@ async function smoke(browser, width, height) {
     const url = new URL(req.url());
     const pathname = decodeURIComponent(url.pathname);
     if (url.origin !== origin) return route.abort();
+    if (social && (pathname === '/api/social/requests' || pathname === '/api/social/friends')) {
+      return route.fulfill(signedIn ? { json: [] } : { status: 401, json: { error: 'Unauthorized', status: 401 } });
+    }
     if (pathname.startsWith('/api/')) {
       if (pathname.startsWith('/api/airdrop/welcome')) {
         const selected = req.headers()['x-tpc-account-id'];
@@ -62,7 +67,7 @@ async function smoke(browser, width, height) {
       } });
     }
     if (pathname === '/version.json') return route.fulfill({ json: { build } });
-    const file = req.resourceType() === 'document' ? 'index.html' : pathname.slice(1);
+    const file = req.resourceType() === 'document' ? webappEntry(pathname) : pathname.slice(1);
     for (const base of [dist, publicDir]) {
       const path = resolve(base, file);
       if (path.startsWith(base + sep) && (await stat(path).catch(() => null))?.isFile()) {
@@ -75,7 +80,7 @@ async function smoke(browser, width, height) {
     await page.locator(selector).first().waitFor();
     await page.evaluate(() => document.fonts.ready);
     const overflow = await page.evaluate(() => {
-      const regions = document.querySelectorAll('.launch-card,.launch-links,.launch-account-line,.launch-shortcuts,.launch-list,.launch-list li');
+      const regions = document.querySelectorAll('.launch-card,.launch-links,.launch-account-line,.launch-shortcuts,.launch-list,.launch-list li,.social-app-header,.social-bottom-nav,.hub-sidebar');
       return [document.documentElement, ...regions]
         .filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.className || el.tagName);
     });
@@ -86,6 +91,28 @@ async function smoke(browser, width, height) {
   }
 
   try {
+    if (social) {
+      // Blocked service workers can resolve register() without a registration.
+      // Reconnecting should still leave the app usable and the chat private.
+      const setOnline = online => page.evaluate(value => {
+        Object.defineProperty(navigator, 'onLine', { configurable: true, value });
+        window.dispatchEvent(new Event(value ? 'online' : 'offline'));
+      }, online);
+      await page.goto(origin + '/social-app/', { waitUntil: 'domcontentloaded' });
+      await check('social', '.hub-empty');
+      await setOnline(false);
+      await check('offline', '.social-offline');
+      await setOnline(true);
+      await page.locator('.social-offline').waitFor({ state: 'detached' });
+      await page.locator('a[href="/social-app/me"]').click();
+      await check('profile', '.social-account h1');
+      await page.getByLabel('Install TonPlayGram Social').click();
+      await check('social-install', 'h1 em');
+      signedIn = false;
+      await page.goto(origin + '/social-app/hub', { waitUntil: 'domcontentloaded' });
+      await check('sign-in', '.hub-auth');
+      return;
+    }
     await page.goto(origin, { waitUntil: 'domcontentloaded' });
     await check('home', 'text=Server confirmed');
     await page.locator('[href="/presale"]').first().click();
@@ -131,7 +158,10 @@ async function smoke(browser, width, height) {
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
 try {
-  for (const [width, height] of [[360,800], [390,844], [430,932]]) await smoke(browser, width, height);
+  for (const [width, height] of [[360,800], [390,844], [430,932]]) {
+    await smoke(browser, width, height, false);
+    await smoke(browser, width, height, true);
+  }
 } finally {
   await browser.close();
 }

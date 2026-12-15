@@ -2,7 +2,7 @@
 // advances this plain data on the campaign clock, including during camera changes.
 import { officerMotion, stepOfficerMotion, returnStride } from './officerMotion.mjs';
 import { regroupState, stepRegroup } from './regroup.mjs';
-import { passingState, readPassing } from './pedestrianFlow.mjs';
+import { passingState, readPassing, yieldingToPlayer } from './pedestrianFlow.mjs';
 import { conditionStride } from './recovery.mjs';
 import { marchRhythm, rhythmGoal, stepRhythm } from './crowdRhythm.mjs';
 import { keepInLane, shieldReadiness } from './streetLayout.mjs';
@@ -389,7 +389,8 @@ function move(a, frame, dt, free) {
   // Stay on the ordinary movement and collision clock. Let the patient
   // ease to a stop for the last step of care, then walk back into the group.
   const ease = a.careRest && !diverted && !light ? 1-.68*a.careRest/1.15 : 1;
-  const step = fallen || waiting || a.paired || gap < .16 || duel?.action ? 0 : ease * speed * Math.min(1.8, pace / gap);
+  const mobile = !fallen && !waiting && !a.paired && !duel?.action;
+  const step = mobile && gap>=.16 ? ease * speed * Math.min(1.8, pace / gap) : 0;
   const blend = 1 - Math.exp(-(fallen ? 3.5 : 6.2) * dt);
   // Paired footsteps only after the validated transition into hold.
   // Both actors sample the same velocity on the same fixed step.
@@ -397,10 +398,13 @@ function move(a, frame, dt, free) {
   const linked = a.paired && !fallen && !waiting && contact?.marcherPhase==='hold' &&
     (a.id===contact.attendingId || a.id===contact.marcherId);
   const plan=a.passing;
-  const passing=step && plan.remaining && !diverted && !a.surge && !a.closing && !a.stance
+  // A stationary walker can take one sideways step. Keep the original
+  // goal so they naturally return when Turi has passed.
+  const yielding=mobile && yieldingToPlayer(plan);
+  const passing=(step || yielding) && plan.remaining && !diverted && !a.surge && !a.closing && !a.stance
     ? Math.min(1,plan.remaining*6) : 0;
   const forward=step*(1-passing*plan.brake)*(a.motion ? returnStride(a,contact) : 1);
-  const lateral=passing*Math.min(1.28,gap*step*.72);
+  const lateral=passing*(yielding ? Math.min(1.95,pace*speed) : Math.min(1.28,gap*step*.72));
   a.vx += (dx * forward + lateral*plan.offsetX + (linked ? contact.stepX : 0) - a.vx) * blend;
   a.vz += (dz * forward + lateral*plan.offsetZ + (linked ? contact.stepZ : 0) - a.vz) * blend;
   if ((passing || linked || diverted || waiting || a.careRest || light || bay || visiting || a.scattered || a.relocating || a.stance) && frame.blockers) limitStep(a,frame.blockers,dt);

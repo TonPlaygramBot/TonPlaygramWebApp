@@ -1,3 +1,5 @@
+import {stopMount} from './stopMount';
+import type {PavingSource} from '../tirana-neighbourhood/raisedPaving';
 import {finish,transitFinish} from './TransitFinish';
 import type {PublicSeat} from './SeatedResidents';
 import {retailCapacity,uploadRetailBatch} from './retailBatches';
@@ -58,7 +60,7 @@ type Point={x:number;z:number};
 type Part=StreetPart & {barberFallback?:boolean};
 type Sign=ShopFace & {brand?:string;poster?:string;todiMark?:string};
 type TradeSign=NonNullable<ReturnType<typeof tradeSignFor>>;
-type Model=Point&{seat?:PublicSeat;projecting?:ReturnType<typeof projectingSign>;cover?:Cover;clothVisible?:boolean;counter?:Counter;trim?:Part[];display?:WindowPlan;kit?:{name:string;width:number};tradeSign?:TradeSign;id:string;yaw:number;type:string;parts:Part[];signs:Sign[]};
+type Model=Point&{mount?:ReturnType<typeof stopMount>;seat?:PublicSeat;projecting?:ReturnType<typeof projectingSign>;cover?:Cover;clothVisible?:boolean;counter?:Counter;trim?:Part[];display?:WindowPlan;kit?:{name:string;width:number};tradeSign?:TradeSign;id:string;yaw:number;type:string;parts:Part[];signs:Sign[]};
 type Data=Pick<StreetLifeData,'storefronts'|'stops'|'fuel'|'advertising'>;
 
 /** Three standard geometry draws, one optional parasol batch and a sign-atlas draw. Packaged brand artwork
@@ -89,7 +91,7 @@ export class StreetLifeLayer {
  private cloth?:ShopAwnings;
  private surface?:T.InstancedMesh;private surfaceMap?:T.Texture;private surfacePhoto?:T.Texture[];private surfaceRequested=false;
  private material:T.MeshStandardMaterial;private glassMaterial:T.MeshStandardMaterial;private signMaterial:T.MeshStandardMaterial;
- constructor(data:Data=STREET_LIFE,options:StreetDetailOptions={},private labelsOnly=false,tradesOnly=false,regionalMarkets?:ReadonlyMap<string,number>){
+ constructor(data:Data=STREET_LIFE,options:StreetDetailOptions&{paving?:PavingSource}={},private labelsOnly=false,tradesOnly=false,regionalMarkets?:ReadonlyMap<string,number>){
   this.group.name='Tirana:mapped-storefronts-stops-and-fuel';
   const blocked=options.track?ribbonExclusion(options.track):null;
   const models:Model[]=[];
@@ -165,6 +167,7 @@ export class StreetLifeLayer {
     }
     const source=type==='storefront'&&this.outdoorCafes&&(sourceTerrace(s)||reviewedCafeAwning(s))?{...s,terrace:false}:s;
     const model:Model=buildStreetModel(type==='advertising'?referencedAdvertising(s,data.storefronts):source,tradesOnly&&type==='storefront'?'store-detail':type);
+    if(type==='stop'&&options.paving)model.mount=stopMount(model,options.paving);
     if(type==='stop'&&'shelter' in s&&s.shelter&&'bench' in s&&s.bench){
       const {x,z,yaw}=model;
       model.seat={id:Number(s.id.split('/')[1]),x:x-.84*Math.sin(yaw),y:groundHeight(x,z)+.12+.5925,
@@ -474,9 +477,13 @@ export class StreetLifeLayer {
   if(this.west)this.west.visible=false;
   this.seats.length=0;
   for(const model of selected){
-   if(model.seat)this.seats.push(model.seat);
    const distance=Math.hypot(model.x-viewer.x,model.z-viewer.z);
-   const height=groundHeight(model.x,model.z)+.12;
+   const base=groundHeight(model.x,model.z)+.12;
+   const height=model.mount?.(base)??base;
+   if(model.seat){
+    model.seat.y=height+.5925;
+    this.seats.push(model.seat);
+   }
    this.parent.position.set(model.x,height,model.z);this.parent.rotation.set(0,model.yaw,0);this.parent.updateMatrix();
    const open=model.display?shopOpen(model.id,this.retailMinute):undefined;
    const travel=shutterTravel(model.id,this.retailMinute,open,this.minuteFraction);

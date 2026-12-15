@@ -16,6 +16,10 @@ const needsSpace=a=>down(a) || a.injury>0 || a.receiving || a.relocating || a.ai
 const busy=a=>a.hidden || a.visible===false || a.paired || a.held || a.divert || a.lightStep ||
   a.touching || a.duel?.action || a.duel?.reach || a.duel?.stun || a.duel?.reaction;
 const from={x:0,y:0,z:0}, to={x:0,y:0,z:0};
+// Turi isn't a grid agent. Keep his plan distinct from an empty slot (-1)
+// without inserting him into the neighbourhood lists or changing his input.
+const playerId=-2;
+export const yieldingToPlayer=plan=>plan.other===playerId;
 
 function room(a,world,x,z) {
   from.x=a.x;
@@ -25,6 +29,70 @@ function room(a,world,x,z) {
   to.z=a.z+z;
   return Math.abs(to.x)<8.3 && to.z<2.6 && to.z>-69.6 &&
     (!world || !sweep(world,from,to,.3,null));
+}
+
+// A marcher can see an oncoming walker even at rest. Predict closest
+// approach, then step across the walking line, never along it. Sample the
+// same pre-move grid as ordinary passing so actor order cannot move a gap.
+function makeRoom(a,p,crowd,world,nearby,clear) {
+  if (a.side<=0 || !p || a.dispersing || a.careRest) return false;
+  const dx=p.x-a.x, dz=p.z-a.z;
+  const d2=dx*dx+dz*dz;
+  if (d2>5.8**2 || d2<.01) return false;
+  const plan=a.passing;
+  const continuing=yieldingToPlayer(plan) && plan.remaining>0;
+  const speed=Math.hypot(p.vx,p.vz);
+  // If Turi is standing on this walker's destination, stop short of it.
+  // Continually selecting a new side here would make the walker orbit him.
+  const occupied=speed<=.48 && d2<1.9**2 && a.goal && !a.baySide &&
+    (p.x-a.goal.x)**2+(p.z-a.goal.z)**2<.85**2;
+  let vx=a.vx-p.vx, vz=a.vz-p.vz;
+  // Keep the intended route during a pass around a stationary person.
+  // Predicting from our own sidestep would alternate pass / walk every
+  // few ticks as soon as that same sidestep starts to work.
+  if (continuing && speed<=.48 && a.goal && !a.baySide && !occupied) {
+    const x=a.goal.x-a.x, z=a.goal.z-a.z;
+    const pace=a.pace/Math.max(.2,Math.hypot(x,z));
+    vx=x*pace-p.vx;
+    vz=z*pace-p.vz;
+  }
+  const speed2=vx*vx+vz*vz;
+  if (!occupied) {
+    if (!(speed2>.48**2)) return false;
+    const t=(dx*vx+dz*vz)/speed2;
+    if (t<=0 || t>.84 || (dx-t*vx)**2+(dz-t*vz)**2>1) return false;
+  }
+  if (!clear(world,a,p)) return false;
+
+  const relative=Math.sqrt(speed2)||1;
+  const rx=speed>.48 ? p.vz/speed : -vz/relative;
+  const rz=speed>.48 ? -p.vx/speed : vx/relative;
+  const across=rx*dx+rz*dz;
+  let side=continuing && plan.side ? plan.side : Math.abs(across)>.05 ? -Math.sign(across) : a.id%2 ? 1 : -1;
+  const fits=dir=>{
+    const x=rx*dir*.94, z=rz*dir*.94;
+    if (!room(a,world,x,z)) return false;
+    let open=true;
+    nearby(crowd,a,2,b=>{
+      if (open && (a.x+x-b.x)**2+(a.z+z-b.z)**2<.8**2 && clear(world,a,b)) open=false;
+    });
+    return open;
+  };
+  if (occupied) side=0;
+  else if (!fits(side)) {
+    // Don't reverse through the same person halfway into a sidestep.
+    side=(!continuing || !plan.side) && fits(-side) ? -side : 0;
+  }
+  if (!continuing) plan.progress=0;
+  plan.other=playerId;
+  plan.remaining=.32;
+  plan.task=side ? 'pass' : 'wait';
+  plan.side=side;
+  const brake=speed>.48 ? .72 : .25;
+  plan.brake=occupied ? clamp((1.9-Math.sqrt(d2))/.74,0,1) : side ? brake : .95;
+  plan.offsetX=rx*side;
+  plan.offsetZ=rz*side;
+  return true;
 }
 
 // Pick the closest predicted approach in a short time horizon. Passing on
@@ -92,10 +160,12 @@ export function readPassing(crowd,frame,dt,nearby,clear) {
       world?.contact?.approachId!==a.id && !a.duel?.yieldTime;
     if (!free || !plan.remaining || !crowd.tick) plan.remaining=0;
     else plan.remaining=Math.max(0,plan.remaining-dt);
-    if (free && crowd.tick && (crowd.tick+a.id)%6===0) select(a,crowd,world,nearby,clear);
-    const b=crowd.agents[plan.other];
+    if (free && crowd.tick && (crowd.tick+a.id)%6===0 &&
+        !makeRoom(a,frame.player,crowd,world,nearby,clear)) select(a,crowd,world,nearby,clear);
+    const player=yieldingToPlayer(plan);
+    const b=player ? frame.player : crowd.agents[plan.other];
     if (plan.remaining && (!b || b.hidden || b.visible===false || b.held ||
-        (a.x-b.x)**2+(a.z-b.z)**2>3.6**2 || !clear(world,a,b))) plan.remaining=0;
+        (a.x-b.x)**2+(a.z-b.z)**2>(player ? 6**2 : 3.6**2) || !clear(world,a,b))) plan.remaining=0;
     if (!plan.remaining) {
       plan.task='walk';
       plan.other=-1;
@@ -106,7 +176,8 @@ export function readPassing(crowd,frame,dt,nearby,clear) {
     const look=plan.remaining ? Math.atan2(a.x-b.x,a.z-b.z)-a.yaw : 0;
     const turn=clamp(Math.atan2(Math.sin(look),Math.cos(look)),-.65,.65);
     const nod=plan.task==='check' ? .29*Math.sin(Math.PI*Math.min(1,plan.progress/.74)) : 0;
-    plan.lean+=(plan.side-plan.lean)*ease;
+    const lean=player ? plan.offsetX*Math.cos(a.yaw)-plan.offsetZ*Math.sin(a.yaw) : plan.side;
+    plan.lean+=(lean-plan.lean)*ease;
     plan.glance+=(turn-plan.glance)*ease;
     plan.nod+=(nod-plan.nod)*ease;
   }
