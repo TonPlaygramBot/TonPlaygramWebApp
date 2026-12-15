@@ -121,6 +121,7 @@ export function exploreGoal(bot,profile,arena,world,now){
 export class BuddyTrail{
  #steps=[];
  #prior=null;
+ #latestUntil=0;
 
  record(sim,now){
   const {player:p,body}=sim;
@@ -129,6 +130,7 @@ export class BuddyTrail{
   if(!valid||this.#prior&&(gap(p,this.#prior)>4||Math.abs(body.y-this.#prior.y)>1.1)){
    this.#steps.length=0;
    this.#prior=null;
+   this.#latestUntil=0;
   }
   if(!valid)return;
   if(!this.#prior||gap(p,this.#prior)>=1.25){
@@ -143,16 +145,23 @@ export class BuddyTrail{
   const d=gap(ally,player);
   const available=gap(player,arena.center)<=arena.radius-Math.min(6,arena.radius*.25);
   r.regroup=!!rendezvous||available&&(called||d>(r.regroup?6:player.health<40?10:17));
-  if(rendezvous||!r.regroup||d<1.25||this.#steps.length<3)return null;
-  // The teammate may be metres away but on the other side of a corner.
-  // Keep following the recorded bend until there is a direct way back.
+  // At a nearby corner, retrace the walk even without a call. Keep the
+  // normal pace and priorities, and finish an already checked detour.
+  if(rendezvous||!available||this.#steps.length<3||!r.regroup&&d>7)return null;
+  if(r.route?.key==='meet'&&r.route.points)return null;
   if(d<=7&&(!canJoin||canJoin(player)))return null;
   let checks=0;
   for(let j=this.#steps.length-1;j>=0;j--){
    const step=this.#steps[j],distance=gap(ally,step);
-   if(distance>(d<=7?4.5:5.5)||distance<(d<=7?1.1:2.2)||Math.abs(ally.y-step.y)>=1.2||
+   // Each sample has the same lifetime. Don't turn back to an older
+   // footprint as the current bend comes within a stride.
+   if(step.until<this.#latestUntil)break;
+   if(distance>(d<=7?4.5:5.5)||distance<.22||Math.abs(ally.y-step.y)>=1.2||
       gap(step,player)<=2||gap(step,arena.center)>=arena.radius-1)continue;
-   if(!canJoin||canJoin(step))return step;
+   if(!canJoin||canJoin(step)){
+    this.#latestUntil=step.until;
+    return step;
+   }
    if(++checks===3)break;
   }
   return null;
