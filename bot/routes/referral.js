@@ -1,9 +1,7 @@
 import { Router } from 'express';
 import User from '../models/User.js';
-import {
-  incrementReferralBonus,
-  ensureTransactionArray,
-} from '../utils/userUtils.js';
+import { sendIdentityError, verifyRequestedIdentity } from '../middleware/accountIdentity.js';
+import { findInviter, joinedInWindow, recordReferral, welcomeWindow } from '../utils/welcomeAirdrop.js';
 import bot from '../bot.js';
 import { sendTPCNotification } from '../utils/notifications.js';
 
@@ -36,35 +34,52 @@ router.post('/code', async (req, res) => {
   });
 });
 
-router.post('/claim', async (req, res) => {
-  const { telegramId, code } = req.body;
-  if (!telegramId || !code) {
+async function claimReferral(req, res) {
+  const { telegramId, code } = req.body || {};
+  if (!['string', 'number'].includes(typeof telegramId) ||
+      !/^[1-9]\d*$/.test(String(telegramId)) || !Number.isSafeInteger(Number(telegramId)) ||
+      typeof code !== 'string' || !code || code.length > 255) {
     return res.status(400).json({ error: 'telegramId and code required' });
   }
 
-  const inviter = await User.findOne({ referralCode: code });
+  try {
+    await verifyRequestedIdentity(req, { telegramId: Number(telegramId) });
+  } catch (error) {
+    return sendIdentityError(res, error);
+  }
+  const campaign = welcomeWindow();
+  if (process.env.TPG_WELCOME_AIRDROP_ENABLED === 'true' && campaign.status === 'closed') {
+    return res.status(503).json({ error: 'temporarily_unavailable' });
+  }
+  const inviter = await findInviter(code, campaign);
   if (!inviter) return res.status(400).json({ error: 'invalid code' });
 
   const user = await User.findOneAndUpdate(
-    { telegramId },
-    { $setOnInsert: { referralCode: telegramId.toString() } },
+    { telegramId: Number(telegramId) },
+    { $setOnInsert: { referralCode: String(telegramId) } },
     { upsert: true, new: true, setDefaultsOnInsert: true }
   );
 
   if (user.referredBy) {
     return res.json({ message: 'already claimed' });
   }
-  if (user.referralCode === code) {
+  if (user._id.equals(inviter._id)) {
     return res.json({ message: 'cannot claim own code' });
   }
 
-  user.referredBy = code;
-  await user.save();
-
-  await incrementReferralBonus(code);
-
-  ensureTransactionArray(user);
-  ensureTransactionArray(inviter);
+  // Never auto-pay the same signup through the legacy referral path, even
+  // after the campaign has closed or the operator has disabled it.
+  const campaignJoin = joinedInWindow(user, campaign);
+  const open = campaign.status === 'open';
+  if (user.welcomeSignupAt || open !== campaignJoin) {
+    return res.status(409).json({ error: 'not_eligible' });
+  }
+  if (!(await recordReferral(user, inviter, campaign))) {
+    return res.status(409).json({ error: 'not_eligible' });
+  }
+  if (campaignJoin) {
+    return res.json({ message: 'invite recorded', total: await User.countDocuments({ referredBy: inviter.referralCode }) });
+  }
 
   const txDate = new Date();
   const userTx = {
@@ -74,16 +89,15 @@ router.post('/claim', async (req, res) => {
     status: 'delivered',
     date: txDate,
   };
-  const inviterTx = { ...userTx };
-
-  user.balance = (user.balance || 0) + REWARD;
-  inviter.balance = (inviter.balance || 0) + REWARD;
-
-  user.transactions.push(userTx);
-  inviter.transactions.push(inviterTx);
-
-  await user.save();
-  await inviter.save();
+  // Preserve the legacy rewards outside the welcome window. Increment
+  // balances in place so a simultaneous wallet update cannot be lost.
+  for (const recipient of [user, inviter]) {
+    const transactionId = 'referral-' + user._id + '-' + recipient._id;
+    await User.updateOne(
+      { _id: recipient._id, 'transactions.transactionId': { $ne: transactionId } },
+      { $inc: { balance: REWARD }, $push: { transactions: { ...userTx, transactionId } } }
+    );
+  }
 
   if (inviter.telegramId) {
     try {
@@ -111,6 +125,10 @@ router.post('/claim', async (req, res) => {
 
   const count = await User.countDocuments({ referredBy: code });
   res.json({ message: 'claimed', total: count });
+}
+
+router.post('/claim', (req, res, next) => {
+  claimReferral(req, res).catch(next);
 });
 
 router.get('/list/:code', async (req, res) => {

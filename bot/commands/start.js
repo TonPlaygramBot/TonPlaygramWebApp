@@ -1,5 +1,5 @@
 import User from '../models/User.js';
-import { incrementReferralBonus } from '../utils/userUtils.js';
+import { findInviter, recordReferral, welcomeWindow } from '../utils/welcomeAirdrop.js';
 
 const WEBAPP_URL = process.env.WEBAPP_BASE_URL || 'https://tonplaygram-bot.onrender.com';
 
@@ -21,12 +21,9 @@ export default function registerStart(bot) {
 
     const code = ctx.startPayload;
     if (code && !user.referredBy && user.referralCode !== code) {
-      const inviter = await User.findOne({ referralCode: code });
-      if (inviter) {
-        user.referredBy = code;
-        await user.save();
-        await incrementReferralBonus(code);
-      }
+      const campaign = welcomeWindow();
+      const inviter = await findInviter(code, campaign);
+      if (inviter) await recordReferral(user, inviter, campaign);
     }
     ctx.reply('Welcome to TonPlaygram!', {
       reply_markup: {

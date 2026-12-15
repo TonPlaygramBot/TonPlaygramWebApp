@@ -7,8 +7,11 @@ import Airdrop from '../models/Airdrop.js';
 import { ensureTransactionArray } from '../utils/userUtils.js';
 import bot from '../bot.js';
 import { sendTPCNotification } from '../utils/notifications.js';
+import { welcomeAirdrop } from './welcomeAirdrop.js';
 
 const router = Router();
+
+router.use('/welcome', welcomeAirdrop());
 
 // ✅ Admin-only middleware
 
