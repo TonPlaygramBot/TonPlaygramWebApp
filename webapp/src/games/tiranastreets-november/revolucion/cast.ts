@@ -1,6 +1,7 @@
 import { marchPalette } from './marchPalette.mjs';
 import { crowdWardrobe, loadVolunteer } from './crowdWardrobe';
 import { marcherFaces } from './marcherFace';
+import { marcherClips } from './marcherClips';
 import { flagCloth } from './flagCloth';
 import { createArcadePose } from './arcadePose';
 import * as THREE from 'three';
@@ -181,7 +182,7 @@ function prepareBody(source: THREE.Group, owned: THREE.Object3D[], volunteer?: T
 }
 
 /** Quaternius Ultimate Modular Characters, CC0. See living/ATTRIBUTION.md.
- * Only the civilian idle and walking animations are used. */
+ * Use the civilian idle, walking and running animations. */
 export async function loadCrowd(signal: AbortSignal) {
   const flag = new Image();
   flag.src = '/assets/tirana-streets/revolucion/crest.svg';
@@ -212,13 +213,16 @@ export async function loadCrowd(signal: AbortSignal) {
     detachGear=outfitFor.detach;
     signal.throwIfAborted();
     const body = prepareBody(scene, owned, volunteer);
+    // No need for per-finger mixer bindings on distant crowd members.
+    const bodyClip = (clip: THREE.AnimationClip) => new THREE.AnimationClip(clip.name,clip.duration,
+      clip.tracks.filter(t => !/^(Thumb|Index|Middle|Ring|Pinky)/.test(t.name)));
     const [idle, walk] = ['Idle','Walk'].map(name => {
       const clip = THREE.AnimationClip.findByName(animations, name);
       if (!clip) throw Error(`Missing crowd animation: ${name}`);
-      // No need for per-finger mixer bindings on distant crowd members.
-      return new THREE.AnimationClip(name,clip.duration,
-        clip.tracks.filter(t => !/^(Thumb|Index|Middle|Ring|Pinky)/.test(t.name)));
+      return bodyClip(clip);
     });
+    const running = THREE.AnimationClip.findByName(animations, 'Run');
+    const run = running ? bodyClip(running) : undefined;
     const cloth = document.createElement('canvas');
     cloth.width = 560;
     cloth.height = 400;
@@ -259,8 +263,7 @@ export async function loadCrowd(signal: AbortSignal) {
       const outfit = role === 'marcher' ? outfitFor(group,frame,bones) : undefined;
       const mixer = new THREE.AnimationMixer(rig);
       actors.set(frame, mixer);
-      const stand = mixer.clipAction(idle).play();
-      const step = mixer.clipAction(walk).play();
+      const locomotion = marcherClips(mixer,idle,walk,run);
       const arms = (['left','right'] as const).map(side => ({
         side, direction: side === 'left' ? -1 : 1,
         upper: bones.get(side+'arm')!, lower: bones.get(side+'forearm')!,
@@ -304,8 +307,9 @@ export async function loadCrowd(signal: AbortSignal) {
       }
 
       const offset = seed * 2.41;
-      let last = -1, wasCaring = false;
-      function animate(time: number, stride: number, rally: number, cheerAge = -1, risk = 0, hideProp = false, aid = 0, eyes = 0, hurt = 0) {
+      let last = -1, wasCaring = false, wasIdle = false;
+      function animate(time: number, stride: number, rally: number, cheerAge = -1, risk = 0, hideProp = false, aid = 0, eyes = 0, hurt = 0,
+                       cycle?: number, sprint = 0) {
         extra.restore();
         if (!group.visible) return;
         const stopped = risk > .3;
@@ -318,7 +322,9 @@ export async function loadCrowd(signal: AbortSignal) {
         const cheering = !caring && !stopped && role === 'marcher' && !mast && !sign && cheerAge >= 0 && cheerAge < cheerDuration;
         const wasCheering = !!prop?.visible;
         // Background spectators only need a low-frequency idle update.
-        if (!cheering && !wasCheering && !stride && !caring && rally < .15 && time >= last && time - last < .1) return;
+        const resting = !cheering && !wasCheering && !stride && !caring && !stopped && rally < .15;
+        if (resting && wasIdle && time >= last && time - last < .1) return;
+        wasIdle=resting;
         last = time;
         if (cheering !== wasCheering) {
           if (!prop) {
@@ -330,9 +336,7 @@ export async function loadCrowd(signal: AbortSignal) {
         }
         const raise = cheering ? THREE.MathUtils.smoothstep(cheerAge,0,.21)
           * (1 - THREE.MathUtils.smoothstep(cheerAge,cheerDuration-.27,cheerDuration)) : 0;
-        const walkWeight = THREE.MathUtils.smoothstep(stride,0,.65);
-        stand.setEffectiveWeight(1 - walkWeight);
-        step.setEffectiveWeight(walkWeight);
+        const walkWeight = cycle===undefined ? THREE.MathUtils.smoothstep(stride,0,.65) : stride;
         if (mast || wasCheering) wrist.quaternion.copy(rest);
         for (const arm of arms) {
           if (!arm.posed) continue;
@@ -340,7 +344,7 @@ export async function loadCrowd(signal: AbortSignal) {
           arm.lower.quaternion.copy(arm.b);
           arm.posed = false;
         }
-        mixer.setTime(time + offset);
+        locomotion(time + offset,walkWeight,cycle,sprint);
         const cheer = Math.sin(time * 5 + offset);
         for (const arm of arms) {
           const {side,direction,upper,lower,a,b} = arm;

@@ -28,6 +28,12 @@ export const streetPaneCode=(finish:number,column:number)=>1+(finish*13+column*2
 /** Upper-floor relief on the existing panes. No extra maps or draw calls.
  * The alpha returned here is exposed glass, also used for room lighting. */
 export const upperPaneGLSL = `
+// Both the projected windows and physical panes receive exactly the same
+// occupancy and colour. The key is the existing 8-bit cityBay attribute.
+vec3 tiranaRoomLight(float bay) {
+  float occupied = fract(bay*(bay+1.)/64.);
+  return step(.42,occupied)*mix(vec3(1.,.68,.38),vec3(.78,.88,1.),step(.88,occupied));
+}
 // Interpolated normals already account for rotated instances. A flat-shaded
 // host has no vNormal and gets the straight-on version of the reveal.
 #ifdef FLAT_SHADED
@@ -114,7 +120,7 @@ export function installUpperGlass(material: MeshStandardMaterial, lightUpperOnly
   // windows. Register the batch for atmosphere updates but mask those ribbons.
   if (lightUpperOnly) material.userData.environmentWindow = true;
   const previous = material.onBeforeCompile, key = material.customProgramCacheKey();
-  material.customProgramCacheKey = () => key + ':tirana-upper-glass-v3:' + lightUpperOnly;
+  material.customProgramCacheKey = () => key + ':tirana-upper-glass-v4:' + lightUpperOnly;
   material.onBeforeCompile = (shader, renderer) => {
     previous.call(material, shader, renderer);
     shader.vertexShader = shader.vertexShader

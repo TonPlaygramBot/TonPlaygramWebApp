@@ -43,6 +43,31 @@ function mockLocalModels() {
 }
 
 describe('Marcher wardrobe and aid poses',()=>{
+  it('keeps the step across borrowed bodies and blends into the bundled run clip',async()=>{
+    mockLocalModels();
+    const crowd=await loadCrowd(new AbortController().signal);
+    try {
+      const a=crowd.createPerson('marcher',1);
+      const b=crowd.createPerson('marcher',7);
+      const sample=(actor:typeof a,time:number,run:number)=>{
+        actor.animate(time,1,0,-1,0,true,0,0,0,.2,run);
+        // Compare in the frame before the individual height/width scales.
+        return ['FootL','FootR'].map(name=>actor.group.children[0].worldToLocal(
+          actor.group.getObjectByName(name)!.getWorldPosition(new T.Vector3())));
+      };
+      const walk=sample(a,1,0);
+      const sprint=sample(a,8,1);
+      const borrowed=sample(b,36,1);
+      expect(sprint[0].y).toBeLessThan(.04);
+      expect(sprint[1].y-walk[1].y).toBeGreaterThan(.2);
+      for (const i of [0,1]) expect(sprint[i].distanceTo(borrowed[i])).toBeLessThan(1e-5);
+      const resumed=sample(a,91,0);
+      for (const i of [0,1]) expect(walk[i].distanceTo(resumed[i])).toBeLessThan(1e-5);
+    } finally {
+      crowd.dispose();
+    }
+  });
+
   it('retains both scarves if the optional GLB is missing',()=>{
     const owned:T.Object3D[]=[];
     const {head,wrist,outfit}=marcher(crowdWardrobe(undefined,owned));

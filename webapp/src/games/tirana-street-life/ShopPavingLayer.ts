@@ -1,12 +1,12 @@
 import * as T from 'three';
 import {pavementHeight,SIDEWALK_HEIGHT} from '../tiranastreets/shared/streetLayout.mjs';
-import {shopPlanterGeometry} from './outdoorCafeGeometry';
+import {planterFoot,shopPlanterGeometry} from './outdoorCafeGeometry';
 import {nearbyIndex} from './streetModels.mjs';
 import {SHOP_LANDINGS,SHOP_PLANTERS,type Joint} from './shopPavingData.mjs';
 import {shopPavingRows as allRows} from './barrikadaPaving.mjs';
 import {BARRIKADA} from './barrikadaData.mjs';
 
-type Planter={x:number;z:number;yaw:number};
+type Planter={x:number;y:number;z:number;yaw:number};
 type Site={x:number;z:number;row:Joint;finish:number;pot?:Planter};
 type Table={x:number;z:number;yaw:number};
 
@@ -25,6 +25,7 @@ function surface(x:number,z:number,row:Joint){
    const a=tris[i]*2,b=tris[i+1]*2,c=tris[i+2]*2;
    const x1=p[b]-p[a],z1=p[b+1]-p[a+1],x2=p[c]-p[a],z2=p[c+1]-p[a+1];
    const det=x1*z2-x2*z1;
+   if(!det)continue;
    const u=((h-p[a])*z2-(k-p[a+1])*x2)/det,v=(x1*(k-p[a+1])-z1*(h-p[a]))/det;
    if(u<0||v<0||u+v>1)continue;
    const cs=Math.cos(row[2]),sn=Math.sin(row[2]);
@@ -96,7 +97,17 @@ export class ShopPavingLayer {
     occupied?:(x:number,z:number)=>boolean){
   const pots=new Map<Joint,Planter>();
   for(const [x,z,yaw,index] of SHOP_PLANTERS){
-   if(!occupied?.(x,z))pots.set(SHOP_LANDINGS[index],{x,z,yaw});
+   if(occupied?.(x,z))continue;
+   const row=SHOP_LANDINGS[index];
+   // Keep terracotta upright and seat its outer foot on the downslope
+   // edge. The source landing is clipped, so use its rendered triangles.
+   let y=Infinity;
+   for(let i=0;i<planterFoot.sides;i++){
+    const angle=yaw+2*i*Math.PI/planterFoot.sides;
+    const h=surface(x+Math.sin(angle)*planterFoot.radius,z+Math.cos(angle)*planterFoot.radius,row);
+    if(h>0)y=Math.min(y,h);
+   }
+   if(Number.isFinite(y))pots.set(row,{x,y,z,yaw});
   }
   this.pots.name='Tirana · Entrance planters';
   this.pots.receiveShadow=true;this.pots.visible=false;this.pots.count=0;
@@ -152,7 +163,7 @@ export class ShopPavingLayer {
     // Only a complete admitted landing may show its pot. Each landing
     // is a single connected patch, while road connections can have several.
     if(pot&&this.pots.count<(battery?8:24)&&Math.hypot(viewer.x-pot.x,viewer.z-pot.z)<(battery?35:75)){
-     this.shape.position.set(pot.x,.093,pot.z);
+     this.shape.position.set(pot.x,pot.y,pot.z);
      this.shape.rotation.y=pot.yaw;
      this.shape.scale.y=1+.13*Math.cos(pot.x*2+pot.z);
      this.shape.updateMatrix();

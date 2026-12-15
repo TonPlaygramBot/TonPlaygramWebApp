@@ -1056,7 +1056,7 @@ export class KartRenderer {
     const rig = this.rigs.get(v);
     if (!rig) return;
     const smooth = 1 - Math.exp(-dt * 10);
-    rig.motion.update(r,dt,rig.wheelRadius,this.reducedMotion);
+    rig.motion.update(r,dt,rig.wheelRadius,this.reducedMotion,rig.axles);
     rig.platform.position.y=rig.motion.lift;
     rig.platform.rotation.set(rig.motion.deckPitch,0,rig.motion.tumble);
     const steer = rig.motion.steering;

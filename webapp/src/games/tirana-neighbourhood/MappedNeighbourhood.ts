@@ -3,6 +3,7 @@ import {pikLotiUpperParts} from '../tirana-tabakeve/pikLotiVolume.mjs';
 import {OBSERVED_HEIGHTS} from '../tirana-city-source/neighbourhoodProfiles.mjs';
 import * as T from 'three';
 import {neighbourhoodCover} from './lanaBankCover';
+import {applyWindowLighting} from '../tirana-environment/windowLighting';
 import {MappedBuildingCells} from './MappedBuildingCells';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {petroGorenjeUpperParts} from '../tirana-tabakeve/petroGorenjeUpperParts.mjs';
@@ -24,11 +25,18 @@ export class MappedNeighbourhood {
  private dead=false;
  private materials:T.Material[]=[];
  private wall:T.MeshStandardMaterial;
+ private glass:T.MeshStandardMaterial;
  constructor(agedHousing=false,photoFacades=true){
   this.group.name='Tirana:urban-source-footprints';
   this.wall=new T.MeshStandardMaterial({vertexColors:true,roughness:.86});
-  const glass=new T.MeshStandardMaterial({color:0x365761,roughness:.3,metalness:.3});
+  const glass=this.glass=new T.MeshStandardMaterial({color:0x365761,roughness:.3,metalness:.3});
   glass.userData.environmentWindow=true;
+  // Let the existing atmosphere drive the shell with the same night curve.
+  // Marking the wall as a glass surface would also change gameplay contacts.
+  if(photoFacades){
+   this.wall.userData.environmentLight='apartment';
+   this.wall.userData.nightIntensity=1.15;
+  }
   this.materials.push(this.wall,glass);
   const mapped=NEIGHBOURHOOD.buildings.filter(b=>!HERO_IDS.has(b.id)&&!COMPLETED_BUILDING_IDS.has(b.id)&&!NEIGHBOURHOOD_REFERENCE_PROFILES[b.id]).map(b=>b.id==='443994901'?{...b,h:OBSERVED_HEIGHTS['443994901'].height}:b);
   this.buildingCells=new MappedBuildingCells([...mapped,...CENTRAL_RELATION_SHELLS,...petroGorenjeUpperParts(NEIGHBOURHOOD.buildings),...pikLotiUpperParts(NEIGHBOURHOOD.buildings)],this.wall,glass,agedHousing,true,photoFacades);
@@ -58,6 +66,15 @@ export class MappedNeighbourhood {
   for(const [color,parts] of surfaces){const geo=mergeGeometries(parts);parts.forEach(p=>p.dispose());if(!geo)continue;const mat=new T.MeshStandardMaterial({color,roughness:.95});this.materials.push(mat);const mesh=new T.Mesh(geo,mat);mesh.receiveShadow=true;this.group.add(mesh);}
   const waterMaterial=new T.MeshStandardMaterial({color:0x557a70,roughness:.3,metalness:.2});this.materials.push(waterMaterial);
   for(const water of NEIGHBOURHOOD.water)for(const polygon of water.polygons??[]){const shape=new T.Shape(polygon.outer.map((p:number[])=>new T.Vector2(p[0],-p[1])));for(const hole of polygon.holes)shape.holes.push(new T.Path(hole.map((p:number[])=>new T.Vector2(p[0],-p[1]))));this.group.add(new T.Mesh(new T.ShapeGeometry(shape).rotateX(-Math.PI/2).translate(0,.03,0),waterMaterial));}
+ }
+ // Racing has a fixed evening sky and no CinematicAtmosphere registry.
+ setNightWindows(){
+  applyWindowLighting(this.glass);
+  for(const m of [this.glass,this.wall]){
+   if(m===this.wall && !m.userData.environmentLight)continue;
+   m.emissive.set('#ffe3b0');
+   m.emissiveIntensity=1.15;
+  }
  }
  setPlaster(material:T.MeshStandardMaterial){
   this.wall.map=material.map;this.wall.normalMap=material.normalMap;this.wall.roughnessMap=material.roughnessMap;this.wall.normalScale.copy(material.normalScale);this.wall.needsUpdate=true;

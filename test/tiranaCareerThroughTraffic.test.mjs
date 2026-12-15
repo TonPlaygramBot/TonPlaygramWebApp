@@ -1,0 +1,117 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {WORLD} from '../webapp/src/games/tiranastreets-november/shared/world.mjs';
+import {VERIFIED_SIGNALS, signalPhase} from '../webapp/src/games/tiranastreets-november/shared/streetLayout.mjs';
+import {lanePoint, trafficDecision, updateTraffic} from '../webapp/src/games/tiranastreets-november/shared/trafficSimulation.mjs';
+
+function approach([from,to,lane],remaining=12) {
+  const a=WORLD.graph.nodes[from],b=WORLD.graph.nodes[to];
+  const len=Math.hypot(a[0]-b[0],a[1]-b[1]);
+  const edge={from,to,len,lane};
+  const origin=lanePoint(edge,1-remaining/len);
+  const heading=Math.atan2(a[0]-b[0],a[1]-b[1]);
+  return {...origin,heading,id:'ego',model:'sedan',cruise:8,speed:8,
+    vx:-8*Math.sin(heading),vz:-8*Math.cos(heading),node:from,next:to,seed:1,npcDriver:true};
+}
+
+function scene(car,far=false) {
+  return {elapsed:0,cars:[],units:[],traffic:[car],npcs:[],
+    players:far?{local:{x:0,z:10000}}:{}};
+}
+
+function advance(state,dt) {
+  state.elapsed+=dt;
+  updateTraffic(state,dt,()=>assert.fail('unexpected collision'));
+}
+
+test('uninterrupted mapped lanes preserve travel through survey points at both traffic update rates',()=>{
+  // Rruga Urani Pano, Dëshmorët e Kombit, Bajram Curri and one-way Selim Brahja.
+  for(const route of [[73,2454,1.65,2455],[205,206,1.65,181],[1352,1353,1.65,28],[17997,17998,0,17999]]){
+    const distances=[];
+    for(const dt of [.05,.2]){
+      const car=approach(route),state=scene(car,dt===.2);
+      let distance=0;
+      for(let i=0;i<3/dt;i++){
+        const {x,z}=car;
+        advance(state,dt);
+        const moved=Math.hypot(car.x-x,car.z-z);
+        assert.ok(moved>7.8*dt && moved<8.01*dt,'no stalled frame or position snap at '+route[1]);
+        assert.ok(Math.abs(Math.hypot(car.vx,car.vz)*dt-moved)<1e-8);
+        distance+=moved;
+      }
+      assert.deepEqual([car.node,car.next],[route[1],route[3]]);
+      assert.equal(car.seed,1015568748,'preserve the deterministic route choice sequence');
+      assert.ok(distance>23.9 && distance<=24.001);
+      distances.push(distance);
+    }
+    assert.ok(Math.abs(distances[0]-distances[1])<.02);
+  }
+});
+
+test('on a continuation, the lane follower still yields to a stationary vehicle across the node',()=>{
+  const route=[17997,17998,0],car=approach(route),state=scene(car);
+  const next=approach(route,-4);
+  state.cars.push({...next,id:'parked',speed:0,vx:0,vz:0,npcDriver:false});
+  for(let i=0;i<100;i++)advance(state,.05);
+  assert.ok(car.speed<.1);
+  assert.equal(car.node,route[0]);
+  assert.ok(Math.hypot(car.x-next.x,car.z-next.z)>5.7);
+});
+
+test('crossing a zero-distance node stays finite and a real branching junction retains its approach cap',()=>{
+  const edge=[17997,17998,0];
+  const atNode=approach(edge,0);
+  advance(scene(atNode),.05);
+  assert.equal(atNode.next,17999);
+  assert.ok([atNode.x,atNode.z,atNode.heading,atNode.vx,atNode.vz].every(Number.isFinite));
+  const branch=approach([53858,4042,6.2*.24],7);
+  advance(scene(branch),.05);
+  assert.ok(branch.speed<8 && branch.braking);
+});
+
+test('Ali Demi red light still limits civilian cruise behind a moving leader',()=>{
+  const signal=VERIFIED_SIGNALS.find(s=>s.id==='node/1841668967');
+  const now=11.5+(signal.axis===0?0:12)-signal.junction*1.7+3200;
+  assert.equal(signalPhase(signal,now),'red');
+  const at=(id,d)=>({id,x:signal.x+Math.sin(signal.yaw)*d,z:signal.z+Math.cos(signal.yaw)*d,
+    heading:signal.yaw,speed:10,cruise:11,model:'sedan',npcDriver:true});
+  const car=at('ego',18),lead=at('leader',5);
+  const red=trafficDecision(car,[],[],now,true,true);
+  const following=trafficDecision(car,[lead],[],now,true,true);
+  assert.equal(red.reason,'signal');
+  assert.equal(following.reason,'vehicle');
+  assert.ok(following.gap<red.gap);
+  assert.equal(following.target,red.target);
+  assert.ok(following.target<trafficDecision(car,[lead],[],now,true).target);
+});
+
+test('live Career anticipates a pedestrian behind a moving queue without mistaking the leader for a wall',()=>{
+  function run(withWalker){
+    const route=[17997,17998,0],car=approach(route,30),state=scene(car);
+    // Two 5.22 m sedans separated by 16 m centre-to-centre leave room
+    // to follow without braking. The pedestrian is 4 m past the leader.
+    const leader={...approach(route,14),id:'leader'};
+    state.cars.push(leader);
+    if(withWalker)state.npcs.push({...approach(route,10),id:'person',motion:'idle',health:100,vx:0,vz:0,speed:0});
+    advance(state,.05);
+    return car;
+  }
+  const clear=run(false),crossing=run(true);
+  assert.equal(crossing.awareness.reason,'vehicle');
+  assert.ok(Math.abs(crossing.awareness.gap-clear.awareness.gap-(clear.speed-crossing.speed)*.05)<1e-8);
+  assert.ok(crossing.awareness.target<clear.awareness.target);
+  assert.ok(!clear.braking && crossing.speed<clear.speed && crossing.braking);
+});
+
+test('a stopped queue beyond the moving leader is respected independent of grid order',()=>{
+  const route=[17997,17998,0];
+  const ego=approach(route,30);
+  const leader={...approach(route,15),id:'lead'};
+  const stopped={...approach(route,9),id:'queue',speed:0,vx:0,vz:0};
+  const decide=vehicles=>trafficDecision(ego,vehicles,[],0,true,true);
+  const nearest=decide([leader]),stationary=decide([stopped]),both=decide([leader,stopped]);
+  assert.deepEqual(both,decide([stopped,leader]));
+  assert.equal(both.gap,nearest.gap);
+  assert.ok(both.target<nearest.target);
+  assert.equal(both.target,stationary.target);
+});

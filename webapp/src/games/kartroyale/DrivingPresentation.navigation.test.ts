@@ -1,9 +1,12 @@
 // @vitest-environment node
 import { expect, test } from 'vitest';
+import { readFileSync } from 'node:fs';
 import * as T from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RaceChase } from './RaceChase';
-import { KartMotion } from './KartMotion';
+import { KartMotion, kartWheelRate } from './KartMotion';
 import { KartGround, fittedAxles } from './KartGround';
+import { prepareVehicleAsset } from './vehicleAssetAdapter';
 import { placeGarageCamera } from './KartStage';
 import { combustionKart, KartExhaust } from './KartExhaust';
 import type { Racer } from './simulation.mjs';
@@ -12,6 +15,59 @@ const racer=(patch:Partial<Racer>={}):Racer=>({
   id:'apex-player',kartId:'apex',speed:36,steering:0,yaw:0,velocityYaw:0,yawRate:0,
   acceleration:0,groundY:0,slot:0,throttle:1,input:{boost:false},...patch
 } as Racer);
+
+test.each(['apex-lod','oopi'])('fitted %s front wheels share one rear-axle turn centre in both directions',async file=>{
+  const bytes=readFileSync(new URL('../../../public/assets/kart-royale/karts/'+file+'.glb',import.meta.url));
+  const {scene}=await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer,'');
+  prepareVehicleAsset(scene,file.split('-')[0]);
+  const wheels=['rr','fl','rl','fr'].map(id=>scene.getObjectByName('wheel_'+id)!);
+  const axles=fittedAxles(wheels);
+  const base=axles[0].z-axles[2].z;
+  expect(base).toBeGreaterThan(1);
+  const radius=scene.userData.wheelRadius;
+  for(const steering of [-1,-.35,.35,1]){
+    const motion=new KartMotion();
+    const state=Object.freeze(racer({steering,speed:8}));
+    for(let i=0;i<60;i++)motion.update(state,1/60,radius,false,axles);
+    const left=axles[0].x+base/Math.tan(motion.leftSteer);
+    const right=axles[1].x+base/Math.tan(motion.rightSteer);
+    expect(left).toBeCloseTo(right,8);
+    expect(Math.sign(left)).toBe(-Math.sign(steering));
+    expect(Math.max(Math.abs(motion.leftSteer),Math.abs(motion.rightSteer))).toBeLessThan(.76);
+    // At steady no-slip yaw, each contact travels its own arc about that centre.
+    const yawRate=Math.sign(left);
+    const turning=racer({yawRate,speed:Math.hypot(left,axles[2].z),
+      velocityYaw:Math.atan2(-yawRate*axles[2].z,Math.abs(left))});
+    axles.forEach((centre,i)=>{
+      const angle=i===0?motion.leftSteer:i===1?motion.rightSteer:0;
+      const distance=Math.hypot(left-centre.x,axles[2].z-centre.z);
+      expect(kartWheelRate(turning,i,angle,radius,centre)*radius).toBeCloseTo(distance,8);
+    });
+  }
+});
+
+test('wheel phase follows the integrated coast through an airborne brake at 30, 60 and 120 Hz',()=>{
+  const radius=.175,rate=20/radius;
+  const moving=Object.freeze(racer({speed:20}));
+  const airborne=Object.freeze(racer({airborne:true,braking:true,speed:0}));
+  const expected=(rate+rate*(1-Math.exp(-5*.5))/5)%(2*Math.PI);
+  for(const hz of [30,60,120]){
+    const motion=new KartMotion();
+    for(let i=0;i<hz;i++)motion.update(moving,1/hz,radius);
+    for(let i=0;i<hz/2;i++)motion.update(airborne,1/hz,radius);
+    for(const angle of motion.wheelAngles)expect(angle).toBeCloseTo(expected,8);
+  }
+});
+
+test('tyres stop with the chassis and reverse without rolling forward first',()=>{
+  const motion=new KartMotion();
+  motion.update(racer({speed:12}),1/60,.2);
+  motion.update(racer({speed:-3}),1/60,.2);
+  expect(motion.wheelSpin).toBeCloseTo(.75,8);
+  const before=[...motion.wheelAngles];
+  motion.update(racer({speed:0,braking:true}),1/30,.2);
+  expect(motion.wheelAngles).toEqual(before);
+});
 
 test('the chase boom stays near a moving kart, including a hairpin across ±π',()=>{
   for(const fps of [30,60,120]){

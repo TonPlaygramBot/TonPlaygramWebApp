@@ -72,7 +72,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
   const responseReady = {value: 0};
   const oldCompile = material.onBeforeCompile;
   const oldKey = material.customProgramCacheKey;
-  material.customProgramCacheKey = () => oldKey.call(material) + ':civilian-facade-response-bays-v11';
+  material.customProgramCacheKey = () => oldKey.call(material) + ':civilian-facade-response-bays-v12';
   material.onBeforeCompile = (shader, renderer) => {
     oldCompile.call(material, shader, renderer);
     shader.uniforms.cityFacadeAtlas = atlas;
@@ -140,6 +140,10 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
         // wall projection only. Roof, silhouette, road and windows stay put.
         if(vCityFacade.z > 6.5 && vCityFacade.z < 7.5)
           diffuseColor.rgb *= mix(vec3(.82,.79,.74),vec3(1.),smoothstep(.07,.21,vCityFacade.y));
+        // Only coded glass can emit light, including while the close mesh
+        // is queued or evicted. This batch also contains walls and roofs.
+        vec3 projectedLight = vec3(0.);
+        bool roomsOn = totalEmissiveRadiance.r > 0.;
         // Window lines soften before they become smaller than a pixel.
         vec2 aa = max(fwidth(vCityWindow.xy), vec2(.003));
         if (vCityWindow.z > .5 && vCityWindow.y > 0. && vCityWindow.y < vCityWindow.z) {
@@ -162,7 +166,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
           vec2 insideGlass = 1. - smoothstep(insideSize-edgeAA,insideSize+edgeAA,d);
           float frame = max(0.,coverage - insideGlass.x*insideGlass.y*detail)*closeDetail;
           float relativeY = clamp((cell.y-.5)/max(.001,vCityWindowSize.y)*.5+.5,0.,1.);
-          // Subtle daylight gradient, no emissive glass or baked image of a place.
+          // Retain the daylight gradient independently of the room lighting.
           vec3 reflection = mix(vec3(.011,.018,.022),vec3(.047,.068,.083),smoothstep(.30,.94,relativeY));
           vec3 legacyGlass = diffuseColor.rgb*vec3(.30,.41,.48)*(.84+.16*smoothstep(.44,.67,cell.y)) + vec3(.022,.038,.050);
           vec3 nearGlass = diffuseColor.rgb*vec3(.21,.29,.34)+reflection;
@@ -185,23 +189,33 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
             vec3 upper = upperWallRelief(diffuseColor.rgb,vCityWindow.xy,vCityFacade.w-(vCityFacade.w>=4.?4.:2.),vCityWindow.z,vCityWindowSize,aa,mod(finish,16.));
             diffuseColor.rgb = mix(diffuseColor.rgb,upper,closeDetail*(1.-coverage));
           }
-          if(finish > .5 && closeDetail > 0. && (streetBase || vCityWindow.y > step(16.,mod(finish,32.)))) {
-            vec2 scale = 1./max(2.*vCityWindowSize,vec2(.001));
-            vec2 paneUv = (cell-.5)*scale+.5;
+          if(finish > .5 && (closeDetail > 0. || (roomsOn && coverage > .001)) &&
+             (streetBase || vCityWindow.y > step(16.,mod(finish,32.)))) {
             float seed = mod(finish*13.+floor(vCityWindow.y)*17.+floor(vCityWindow.x)*23.,32.);
             if(streetBase)seed=1.+mod(finish*13.+floor(vCityWindow.x)*23.,31.);
-            // Short runoff marks beneath sill corners. Keep the original
-            // atlas grain visible, and fade before reaching the next storey.
-            float drip = 1.-smoothstep(.008,.073+edgeAA.x,abs(d.x-vCityWindowSize.x));
-            float falloff = smoothstep(-.43,-.04,paneUv.y)*(1.-smoothstep(-.06,0.,paneUv.y));
-            float ledge = surround.x*(1.-smoothstep(.02,.11,abs(paneUv.y+.09)));
-            diffuseColor.rgb *= 1.-closeDetail*(.24*ledge + drip*falloff*(.12+.006*seed));
-            if (coverage > .001) {
-              vec4 pane = tiranaPane(paneUv,aa*scale,streetBase ? 0. : floor(finish/32.),seed,nearGlass,TIRANA_SIGHT);
-              diffuseColor.rgb = mix(diffuseColor.rgb,pane.rgb,coverage*closeDetail);
+            float style = streetBase ? 0. : floor(finish/32.);
+            float transmission = 1.;
+            if (closeDetail > 0.) {
+              vec2 scale = 1./max(2.*vCityWindowSize,vec2(.001));
+              vec2 paneUv = (cell-.5)*scale+.5;
+              // Short runoff marks beneath sill corners.
+              float drip = 1.-smoothstep(.008,.073+edgeAA.x,abs(d.x-vCityWindowSize.x));
+              float falloff = smoothstep(-.43,-.04,paneUv.y)*(1.-smoothstep(-.06,0.,paneUv.y));
+              float ledge = surround.x*(1.-smoothstep(.02,.11,abs(paneUv.y+.09)));
+              diffuseColor.rgb *= 1.-closeDetail*(.24*ledge + drip*falloff*(.12+.006*seed));
+              if (coverage > .001) {
+                vec4 pane = tiranaPane(paneUv,aa*scale,style,seed,nearGlass,TIRANA_SIGHT);
+                diffuseColor.rgb = mix(diffuseColor.rgb,pane.rgb,coverage*closeDetail);
+                // Match the close mesh's fade for curtains, blinds and jambs.
+                float paneDetail = (1.-smoothstep(.035,.15,max(aa.x*scale.x,aa.y*scale.y)))
+                                  *(1.-smoothstep(30.,130.,length(vViewPosition)));
+                transmission = mix(1.,pane.a,paneDetail);
+              }
             }
+            if (roomsOn) projectedLight = tiranaRoomLight(style*32.+seed)*coverage*transmission;
           }
         }
+        totalEmissiveRadiance *= projectedLight;
       `)
       .replace('#include <roughnessmap_fragment>', `
         #include <roughnessmap_fragment>

@@ -468,6 +468,56 @@ test('Free Protest samples the same officer gestures at distance with bounded no
   cast.dispose();
 });
 
+test('changing between the atlas and a borrowed rig preserves a marcher’s support leg',async()=>{
+  const civilian=await source('living/operator.glb');
+  const police=await source('albanian-forces/glb/fnsh_officer.glb');
+  const people=Array.from({length:8},(_,i)=>civilian('civilian',i));
+  const officers=['fnsh','shqiponjat','operacionalja'].map(unit=>police(unit));
+  const scene=new T.Group();
+  const samples=new Map();
+  for (const person of people) {
+    const animate=person.animate;
+    person.animate=(...args)=>{
+      samples.set(person,args);
+      animate(...args);
+    };
+  }
+  const cast=createDynamicCast(scene,people,officers);
+  const march={elapsed:1,session:startSession(preset('free')),player:{x:0,z:0,vx:0,vz:0}};
+  const actors=march.session.crowd.agents;
+  const walker=actors.find(a=>a.side>0 && !a.helper);
+  for (const a of actors) Object.assign(a,{x:70,z:60});
+  Object.assign(walker,{x:0,z:-2,state:'walk'});
+  Object.assign(walker.gait,{stride:1,cycle:.375,run:.6});
+  const before=structuredClone(walker.gait);
+  const camera=new T.PerspectiveCamera(60,.45,.05,260);
+  for (const height of [22,3,22,3]) {
+    camera.position.set(0,height,3);
+    cast.draw(march,camera,1/30,0,false);
+    if (height===3) {
+      const near=people.find(a=>a.group.visible);
+      const sample=samples.get(near);
+      assert.equal(sample[1],1);
+      assert.equal(sample[9],.375);
+      assert.equal(sample[10],.6);
+    } else {
+      const matrix=new T.Matrix4();
+      let weights;
+      for (const mesh of scene.children.filter(m=>m.isInstancedMesh && m.morphTexture)) {
+        for (let i=0;i<mesh.count;i++) {
+          mesh.getMatrixAt(i,matrix);
+          if (matrix.elements[14]!==-2) continue;
+          const {width,data}=mesh.morphTexture.image;
+          weights=Array.from(data.slice(i*width+1,i*width+5));
+        }
+      }
+      assert.deepEqual(weights,[0,.5,.5,0]);
+    }
+    assert.deepEqual(walker.gait,before,'rendering must not advance the simulation');
+  }
+  cast.dispose();
+});
+
 test('a travelling camera sees two independent casts without rebaking or changing either simulation', async () => {
   const civilian = await source('living/operator.glb');
   const police = await source('albanian-forces/glb/fnsh_officer.glb');

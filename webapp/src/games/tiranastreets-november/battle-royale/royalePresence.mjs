@@ -69,7 +69,7 @@ export class RoyalePresence {
     if(snap) {
       this.distance=0;
       this.side=0;this.forward=1;this.turn=0;
-      this.previousSpeed=undefined;this.pivot=0;this.shift=0;
+      this.previousSpeed=undefined;this.pace=undefined;this.pivot=0;this.shift=0;
       this.brace=0;this.nod=0;this.relief=0;
       this.brake=0;this.push=0;this.yield=0;this.strength=0;this.gaze=0;
     } else if(length>.0001) {
@@ -88,10 +88,13 @@ export class RoyalePresence {
   }
 
   step(n,speed,time,dt,low) {
-    // Deceleration loads the hips before the rear foot catches up. Only
-    // measured movement contributes and the impulse decays at rest.
-    const change=speed-(this.previousSpeed??speed);
-    this.previousSpeed=speed;
+    // Match decisions arrive several render frames apart. The display
+    // root catches up quickly, then slows until the next decision. Use the
+    // completed simulation stride for gait and acceleration, otherwise a
+    // constant run produces a false brake and push on every decision.
+    const gait=n.health<=0?0:Number.isFinite(n.speed)?clamp(n.speed,0,10):speed;
+    const change=dt>0?gait-(this.previousSpeed??gait):0;
+    if(dt>0)this.previousSpeed=gait;
     this.brake=clamp(this.brake*Math.exp(-dt*7)-change*.23,0,1);
     this.push=clamp(this.push*Math.exp(-dt*6)+change*.19,0,1);
     // Brace while waiting for the shared hold. On the single reward,
@@ -114,15 +117,23 @@ export class RoyalePresence {
     const tired=n.royaleExertion==='recover'||n.royaleIntent==='recover'
       ?1:Number.isFinite(n.royaleStamina)?clamp((48-n.royaleStamina)/50,0,.82):0;
     this.fatigue=MathUtils.damp(this.fatigue,tired,4.8,dt);
-    this.strength=MathUtils.damp(this.strength,clamp(speed/.85,0,1),14,dt);
-    const exert=clamp(speed/5.2,0,1);
+    this.strength=MathUtils.damp(this.strength,this.distance>0?clamp(gait/.85,0,1):0,14,dt);
+    // Let the last swing settle instead of halving its reach on the
+    // first stationary decision. A newly placed rig has no previous gait.
+    const target=clamp(gait/5.2,0,1);
+    const exert=this.pace===undefined?target:MathUtils.damp(this.pace,target,14,dt);
     this.pace=exert;
     // One full cycle is two steps. Shorten it for a low stance and allow
     // a small, stable variation between people travelling in a group.
     this.stride=(1.1+1.13*exert)*(.96+.08*this.seed)*(1-.24*low);
     this.stance=.51-.145*exert;
-    this.phase=(this.phase+tau*Math.min(this.distance/this.stride,dt*2.5))%tau;
-    this.distance=0;
+    // Every displayed centimetre counts once. A per-pose cadence cap lost
+    // the fast part of each interpolation and changed the gait across LODs.
+    // Placement and resume clear the distance in travel().
+    if(dt>0) {
+      this.phase=(this.phase+tau*this.distance/this.stride)%tau;
+      this.distance=0;
+    }
     this.breath=(this.breath+dt*(1.85+.7*this.seed+exert*1.65+this.fatigue*2.55))%tau;
     this.inhale=Math.sin(this.breath);
     const scan=n.royaleIntent==='search' ? .5 : n.royaleIntent==='regroup' ? .34 : .21;

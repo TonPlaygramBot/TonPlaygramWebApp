@@ -207,7 +207,7 @@ function canClearAmber(speed,frontGap,remaining){
   const secondsToClear=Math.max(0,frontGap+.90)/speed;
   return comfortableStop>frontGap&&secondsToClear+AMBER_HEADROOM<remaining;
 }
-const usesCivilianAmberPolicy=car=>car.npcDriver===true&&!car.driver&&!car.service&&!car.forceVehicle&&!car.responsePhase&&car.model!=='police';
+const civilianDriver=car=>car.npcDriver===true&&!car.driver&&!car.service&&!car.forceVehicle&&!car.responsePhase&&car.model!=='police';
 export function redSignalGap(car,time,civilianAmber=false){
   const fx=-Math.sin(car.heading),fz=-Math.cos(car.heading),length=vehicleSize(car).length;
   let gap=Infinity;const seen=new Set();
@@ -218,15 +218,19 @@ export function redSignalGap(car,time,civilianAmber=false){
     // An axle already across the line must clear the intersection.
     if(forward<=length*.5-.3||lateral>=s.width*.5+.3)continue;
     const frontGap=forward-length*.5-.6;
-    if(civilianAmber&&usesCivilianAmberPolicy(car)&&phase==='amber'&&canClearAmber(car.speed,frontGap,amberSecondsRemaining(s,time)))continue;
+    if(civilianAmber&&civilianDriver(car)&&phase==='amber'&&canClearAmber(car.speed,frontGap,amberSecondsRemaining(s,time)))continue;
     gap=Math.min(gap,frontGap);
   }
   return gap;
 }
-export function trafficDecision(car,vehicles,pedestrians,time,civilianAmber=false){
+// Keep the nearest physical gap for the movement clamp, but let an upcoming
+// stop still limit cruise speed behind a moving queue. Only the civilian
+// lane follower opts into this look-ahead.
+export function trafficDecision(car,vehicles,pedestrians,time,civilianAmber=false,anticipateStops=false){
   const shape=vehicleSize(car),fx=-Math.sin(car.heading),fz=-Math.cos(car.heading);
   let gap=redSignalGap(car,time,civilianAmber),reason=Number.isFinite(gap)?'signal':'',leaderSpeed=0;
   const roundabout=roundaboutGap(car,time);if(roundabout<gap){gap=roundabout;reason='traffic-officer';}
+  let stopGap=gap;
   for(const o of vehicles){if(o.id===car.id)continue;const dx=o.x-car.x,dz=o.z-car.z,f=dx*fx+dz*fz,side=Math.abs(dx*fz-dz*fx),other=vehicleSize(o);
     const angle=car.heading-o.heading;
     const lateral=(Math.abs(Math.cos(angle))*other.width+Math.abs(Math.sin(angle))*other.length)/2;
@@ -234,17 +238,52 @@ export function trafficDecision(car,vehicles,pedestrians,time,civilianAmber=fals
     const inLane=side<shape.width/2+lateral+.15;
     if(f>0&&(inLane||crossingConflict(car,o,shape.width/2+lateral+.2,shape.length/2+longitudinal+1.2))){
       const d=f-shape.length/2-longitudinal-1.2;
-      if(d<gap){
-        gap=d;reason='vehicle';
+      if(d<gap||(anticipateStops&&d<stopGap)){
         const velocity=actorVelocity(o);
-        leaderSpeed=inLane&&Math.cos(angle)>.8?Math.max(0,velocity.x*fx+velocity.z*fz):0;
+        const forward=inLane&&Math.cos(angle)>.8?Math.max(0,velocity.x*fx+velocity.z*fz):0;
+        if(forward<.1)stopGap=Math.min(stopGap,d);
+        if(d<gap){gap=d;reason='vehicle';leaderSpeed=forward;}
       }
     }
   }
   for(const n of pedestrians){if(n.health<=0||n.carId||n.aircraftId||n.motion==='drive')continue;const dx=n.x-car.x,dz=n.z-car.z,f=dx*fx+dz*fz;
-    if(f>0&&(Math.abs(dx*fz-dz*fx)<shape.width*.5+.7||crossingConflict(car,n,shape.width*.5+.7,shape.length*.5+.8))){const d=f-shape.length*.5-.8;if(d<gap){gap=d;reason='pedestrian';leaderSpeed=0;}}
+    if(f>0&&(Math.abs(dx*fz-dz*fx)<shape.width*.5+.7||crossingConflict(car,n,shape.width*.5+.7,shape.length*.5+.8))){
+      const d=f-shape.length*.5-.8;
+      stopGap=Math.min(stopGap,d);
+      if(d<gap){gap=d;reason='pedestrian';leaderSpeed=0;}
+    }
   }
-  return {gap,reason,target:followingSpeed(car.cruise,car.speed,gap,leaderSpeed)};
+  let target=followingSpeed(car.cruise,car.speed,gap,leaderSpeed);
+  if(anticipateStops&&leaderSpeed>0&&Number.isFinite(stopGap))
+    target=Math.min(target,followingSpeed(car.cruise,car.speed,stopGap));
+  return {gap,reason,target};
+}
+
+// The road graph includes survey points in the middle of an uninterrupted
+// lane. Keep normal braking and route selection for turns, changes in lane
+// offset, junctions, short exits and places where a bus cannot continue.
+const straightLinks=new WeakMap();
+function straightLink(g,edge){
+  if(straightLinks.has(edge))return straightLinks.get(edge);
+  const exits=g.links[edge.to];
+  let through=null;
+  if(exits.length<=2){
+    const options=exits.filter(option=>option.to!==edge.from);
+    const next=options[0];
+    if(options.length===1&&next.len>=24&&Math.abs(next.lane-edge.lane)<.1){
+      const a=g.nodes[edge.from],b=g.nodes[edge.to],c=g.nodes[next.to];
+      const cosine=((b[0]-a[0])*(c[0]-b[0])+(b[1]-a[1])*(c[1]-b[1]))/(edge.len*next.len);
+      if(cosine>.999)through=next;
+    }
+  }
+  straightLinks.set(edge,through);
+  return through;
+}
+
+function setTrafficEdge(car,edge){
+  car.next=edge.to;
+  car.lane=edge.lane;
+  car.edgeWidth=edge.w;
 }
 /** Staggered 20 Hz nearby / 5 Hz distant traffic. All actors persist. */
 export function updateTraffic(state,dt,onImpact){
@@ -267,7 +306,10 @@ export function updateTraffic(state,dt,onImpact){
     let e=g.links[car.node]?.find(e=>e.to===car.next);
     if(!e){e=g.links[car.node]?.[0];if(!e){car.speed=0;continue;}car.next=e.to;}
     const goal=lanePoint(e),dx=goal.x-car.x,dz=goal.z-car.z,d=Math.hypot(dx,dz);
-    if(d<.35){
+    const civilian=civilianDriver(car);
+    let through=civilian&&d<12?straightLink(g,e):null;
+    if(through&&car.model==='tirana-bus'&&!through.busLane)through=null;
+    if(d<.35&&!through){
       const reserved=state.junctionReservations[car.next];if(reserved?.id===car.id)delete state.junctionReservations[car.next];
       const old=car.node;car.node=car.next;
       let options=g.links[car.node].filter(e=>e.to!==old&&(car.model!=='tirana-bus'||e.busLane));
@@ -279,13 +321,13 @@ export function updateTraffic(state,dt,onImpact){
         const candidate=trafficRouteCost(car,lanePoint(option,0),lanePoint(option),local)+i*.025;
         if(candidate<cost){next=option;cost=candidate;}
       }
-      if(next){car.next=next.to;car.lane=next.lane;car.edgeWidth=next.w;}else{car.next=old;car.speed=0;}
+      if(next)setTrafficEdge(car,next);else{car.next=old;car.speed=0;}
       continue;
     }
-    const desired=Math.atan2(-dx,-dz);
+    const desired=d>1e-6?Math.atan2(-dx,-dz):car.heading;
     const refresh=close||!car.awareness||state.elapsed>=car.awarenessAt;
     const nearbyPeople=refresh?people.near(car.x,car.z,50):[];
-    if(refresh){car.awareness=trafficDecision(car,vehicles.near(car.x,car.z,55),nearbyPeople,state.elapsed,true);car.awarenessAt=state.elapsed+.25;}
+    if(refresh){car.awareness=trafficDecision(car,vehicles.near(car.x,car.z,55),nearbyPeople,state.elapsed,true,civilian);car.awarenessAt=state.elapsed+.25;}
     const decision=car.awareness;
     let target=cornerSpeed(turn(desired-car.heading),decision.target),junctionGap=Infinity;
     if(d<16&&g.links[car.next]?.length>2){
@@ -295,7 +337,7 @@ export function updateTraffic(state,dt,onImpact){
     }
     // Slow before the current edge ends, so the next lane is reached without
     // high-speed right-angle slides. Long buses need a gentler approach.
-    if(d<12)target=Math.min(target,Math.sqrt(2.4*d+4));
+    if(d<12&&!through)target=Math.min(target,Math.sqrt(2.4*d+4));
     if(car.model==='tirana-bus'){
       const previousStop=car.stopTarget;
       const candidates=!car.stopTarget&&state.elapsed>=car.busStopAt?busPlatformsNear(car.x,car.z):BUS_STOPS;
@@ -314,10 +356,26 @@ export function updateTraffic(state,dt,onImpact){
     // impact path below; anticipation must not grant instantaneous perfect brakes.
     if((decision.reason!=='pedestrian'||decision.gap>=0)&&decision.gap<car.speed*step)car.speed=Math.max(0,decision.gap/step);
     if(junctionGap<car.speed*step){car.speed=junctionGap/step;car.trafficReason='junction';}
-    const oldX=car.x,oldZ=car.z,move=Math.min(d,car.speed*step);
+    const oldX=car.x,oldZ=car.z;
+    let move=car.speed*step;
+    if(through&&move>=d){
+      // Spend the remaining travel on the next legal lane this very tick.
+      // Consume the single-choice seed roll just as the route selector does.
+      nextRandom(car);
+      car.node=car.next;
+      setTrafficEdge(car,through);
+      const end=lanePoint(through),length=Math.hypot(end.x-goal.x,end.z-goal.z);
+      move=Math.min(move,d+length);
+      const t=(move-d)/length;
+      car.x=goal.x+(end.x-goal.x)*t;
+      car.z=goal.z+(end.z-goal.z)*t;
+    }else{
+      move=Math.min(move,d);
+      car.x+=dx/d*move;car.z+=dz/d*move;
+    }
     updateTrafficPose(car,desired,move,step);
     decision.gap-=move;
-    car.x+=dx/d*move;car.z+=dz/d*move;car.vx=(car.x-oldX)/step;car.vz=(car.z-oldZ)/step;
+    car.vx=(car.x-oldX)/step;car.vz=(car.z-oldZ)/step;
     if(car.speed>2)for(const n of nearbyPeople){
       if(n.health<=0||n.carId||n.aircraftId||n.motion==='drive'||state.elapsed-(n.trafficHitAt??-10)<2)continue;
       const fx=-Math.sin(car.heading),fz=-Math.cos(car.heading),nx=n.x-car.x,nz=n.z-car.z,shape=vehicleSize(car);
