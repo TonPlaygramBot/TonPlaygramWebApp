@@ -109,11 +109,12 @@ function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pav
       float along=vPaving.x/.96;
       float cut=abs(fract(along+.5)-.5)*.96;
       float spread=clamp(fwidth(vPaving.x),.001,.16);
-      float joint=1.-smoothstep(.004,.014+spread,cut);
-      float fade=1.-smoothstep(.02,.11,spread);
+      float joint=1.-smoothstep(.004,.015+spread,cut);
+      float rim=1.-smoothstep(.006,.023+spread,abs(cut-.019));
+      float fade=1.-smoothstep(.023,.11,spread);
       float wash=smoothstep(.032,.16,vPaving.y);
       float hue=fract(floor(along)*.38197)-.5;
-      return vec3(1.42,1.43,1.41)*(1.-.42*wash+fade*(.18*hue-.48*joint));
+      return vec3(1.42,1.43,1.41)*(1.-.42*wash+fade*(.23*hue-.52*joint+.16*rim));
      }
      if(style>25.5){
       // Surface selection is per clipped side. Asphalt paths and verge
@@ -361,7 +362,7 @@ function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pav
    shader.fragmentShader=warpAsphaltUV(shader.fragmentShader,T.ShaderChunk,'vUrbanSurface','vStreetBands');
   }
  };
- material.customProgramCacheKey=()=> `tirana-shared-street-weathering-v14-${pavement?'pavement':'asphalt'}`;
+ material.customProgramCacheKey=()=> `tirana-shared-street-weathering-v15-${pavement?'pavement':'asphalt'}`;
 }
 
 /** One surface owner for the complete city. Cheap asphalt reaches the horizon;
@@ -597,7 +598,7 @@ export class UrbanRoadCells {
     const {r,polygon:cleared,frame,base,projection,right,raised}=item;
     const geometry=drapeGeometry(surfaceGeometry(cleared,raised?SIDEWALK_HEIGHT:PATH_LEVEL,PAVEMENT_REPEAT_METRES),PAVEMENT_REPEAT_METRES);
     if(cleared[0].every(p=>urbanDistance(p[0],p[1])===0))samplePaving(geometry,PAVEMENT_REPEAT_METRES);
-    if(raised&&projection)sides.add(geometry,r.w,projection);
+    if(raised&&projection)sides.add(geometry,r.w,projection,frame);
     const pos=geometry.getAttribute('position'),styles=new Uint8Array(pos.count*2);
     const style=pavementFinish(r,base,right),grass=style===29&&grassMedian(r,right);
     const aggregate=r.walk&&style===20?pathAggregate(r):undefined;
