@@ -174,7 +174,8 @@ export class StreetCareerRuntime {
     if(follow&&this.destination?.id===follow.id){
       const task=follow.activity==='courier'?this.simulation.dispatchTask():
         follow.activity==='market'?this.simulation.marketDeliveryTask():this.simulation.civicWalkTask();
-      if(task?.point?.id!==follow.id){
+      if(task?.point?.id!==follow.id||(follow.activity==='market'&&
+        Math.hypot(task.point.x-this.destination.x,task.point.z-this.destination.z)>.5)){
         this.destination=task?.point?{...task.point,name:task.name}:null;
         this.followedStop=task?.point?{activity:follow.activity,id:task.point.id}:undefined;
         this.routeRefresh.clear();
