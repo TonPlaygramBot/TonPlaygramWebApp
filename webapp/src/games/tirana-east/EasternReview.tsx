@@ -23,7 +23,7 @@ function EasternReview(){
   const light=new T.DirectionalLight(0xfff1d8,3),hemi=new T.HemisphereLight(0xc8e1ef,0x5e6746,1.5);light.position.set(-100,800,-150);scene.add(light,hemi);
   const terrain=new TerrainLayer(),cable=new DajtiCableway();scene.add(terrain.group,cable.group);
   const pos:number[]=[],colors:number[]=[];for(const b of WORLD.buildings)appendBuildingShell(b,pos,colors);const shell=new T.Mesh(shellGeometry(pos,colors),new T.MeshStandardMaterial({vertexColors:true,roughness:.88}));scene.add(shell);
-  const detailParts=WORLD.buildings.filter(b=>housingProfile(b)&&REVIEW.views.slice(0,3).some((v:any)=>Math.hypot(b.p[0][0]-v.x,b.p[0][1]-v.z)<90)).map(b=>housingGeometry(b)).filter(g=>g.hasAttribute('position'));
+  const detailParts=WORLD.buildings.filter(b=>housingProfile(b)&&REVIEW.views.slice(0,3).some((v:any)=>Math.hypot(b.p[0][0]-v.x,b.p[0][1]-v.z)<90)).map(b=>housingGeometry(b,true)).filter(g=>g.hasAttribute('position'));
   if(detailParts.length){const geo=mergeGeometries(detailParts,false);detailParts.forEach(g=>g.dispose());if(geo)scene.add(new T.Mesh(geo,new T.MeshStandardMaterial({vertexColors:true,roughness:.75})));}
   // The exact sourced road lines remain visible over the same sampled relief.
   const roadPoints:T.Vector3[]=[];for(const r of WORLD.roads){const n=Math.ceil(Math.hypot(r.b[0]-r.a[0],r.b[1]-r.a[1])/15);for(let j=0;j<n;j++){const a=j/n,b=(j+1)/n;for(const t of [a,b]){const x=r.a[0]+(r.b[0]-r.a[0])*t,z=r.a[1]+(r.b[1]-r.a[1])*t;roadPoints.push(new T.Vector3(x,groundHeight(x,z)+.14,z));}}}

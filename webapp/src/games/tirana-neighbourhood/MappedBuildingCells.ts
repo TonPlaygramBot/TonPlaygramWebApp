@@ -6,7 +6,7 @@ import {lowRiseFinish} from './lowRiseFacade';
 import {facadeFinish,installUpperGlass,paneCode,streetPaneCode} from './upperFacade';
 import {DEDICATED_ACCESS_BUILDING_IDS,ROOFTOP_HEIGHT_ESTIMATES} from '../tiranastreets/shared/rooftopSiteConfig.mjs';
 import {CITY_RADIUS, CITY_CACHE, runCityWork} from '../tiranastreets/renderSettings';
-import {housingProfile} from '../tirana-east/housingCore.mjs';
+import {housingProfile,mappedHouseRoof} from '../tirana-east/housingCore.mjs';
 import {buildingGround} from '../tirana-east/terrainCore.mjs';
 import * as T from 'three';
 import {CellWorkQueue} from './cellWorkQueue.mjs';
@@ -233,6 +233,9 @@ export class MappedBuildingCells {
    }
    if(allRoof(original)||b.tags?.['building:levels']==='0'||b.tags?.building==='construction'||b.tags?.construction||
       b.tags?.building==='roof'||b.tags?.building==='ruins'||b.tags?.building==='bridge')continue;
+   // The pitched roof is part of the district shell. A flat concrete
+   // topping and coping here would cut through all four of its eaves.
+   if(detailOnly&&housingProfile(original)?.kind==='house'&&mappedHouseRoof(original))continue;
    // A generic concrete overlay used to hide the source-coloured cap at
    // close range. Keep the cap itself visible for explicitly tagged roofs.
    if(!taggedRoofColour(original)){

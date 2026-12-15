@@ -5,3 +5,7 @@ type HouseGrid={levels:number;floor:number;front:number;scaleY:number;centre:num
 export function houseGrid(b:any,profile:ReturnType<typeof housingProfile>):HouseGrid|null;
 export function houseFace(grid:HouseGrid,length:number,front:boolean):null|{
  columns:number;entry:number;scaleX:number;first:number;spacing:number;max:number;size:number};
+export function mappedHouseRoof(b:any):null|{
+ anchor:{x:number;z:number;height:number};
+ mesh:{p:number[];n:number[];c:number[]};
+};

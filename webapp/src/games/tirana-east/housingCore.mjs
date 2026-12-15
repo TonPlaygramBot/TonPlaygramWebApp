@@ -1,3 +1,4 @@
+import {BLENDER} from './blenderData.mjs';
 import {RURAL_HOUSE_IDS} from './ruralData.mjs';
 export const CAMPUS_IDS=new Set(['174188540','174188545','344111050','344111059','344111131','467502142','467502143','467502157','467502158','467502169','467502170','467502179','467502180','548017163','548017164','548017165','548017460','548717179','548718011','1217286572','1217286573']);
 export function housingProfile(b){
@@ -48,4 +49,28 @@ export function houseFace(grid,length,front){
  const w=Math.round(255*grid.glassWidth*scaleX/pitch);
  const h=Math.round(255*grid.glassHeight/grid.floor);
  return {columns,entry,scaleX,first:grid.centre,spacing:grid.floor,max:grid.levels,size:w*256+h};
+}
+
+// The old Blender run includes houses outside the retained map. Only promote
+// a cap when its eaves still match both the active footprint and the height.
+// Positions in the kit were rounded to 0.1 mm, so allow 1 mm for the join.
+export function mappedHouseRoof(b){
+ const anchor=BLENDER.roofs[b.id],t=b.tags;
+ if(!anchor||!b.neighbourhood||b.part||b.special||b.minHeight||b.holes?.length||
+    b.roofShape||t?.['roof:shape']||t?.['roof:material']||
+    t?.historic||t?.amenity||housingProfile(b)?.kind!=='house')return null;
+ const mesh=BLENDER.models['roof-'+b.id];
+ if(!mesh||anchor.height<=b.h||b.p.length<3||b.p.length>mesh.p.length/3)return null;
+ const {p}=mesh;
+ let matched=0;
+ for(let i=0;i<p.length;i+=3){
+  if(p[i+1]<b.h-.001)return null;
+  if(p[i+1]>b.h+.001)continue;
+  const x=p[i]+anchor.x,z=p[i+2]+anchor.z;
+  const corner=b.p.findIndex(a=>Math.abs(a[0]-x)<.001&&Math.abs(a[1]-z)<.001);
+  if(corner<0)return null;
+  matched|=1<<corner;
+ }
+ if(matched!==(1<<b.p.length)-1)return null;
+ return {anchor,mesh};
 }

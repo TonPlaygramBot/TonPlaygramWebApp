@@ -4,13 +4,13 @@ import {facadeEdges} from '../tirana-city-source/sourceCore.mjs';
 import {WORLD} from '../tiranastreets/shared/world.mjs';
 import {CellWorkQueue} from '../tirana-neighbourhood/cellWorkQueue.mjs';
 import {studentEntrance,residenceNumber,studentPlinth} from './studentResidences';
-import {houseFace,houseGrid,housingProfile} from './housingCore.mjs';
+import {houseFace,houseGrid,housingProfile,mappedHouseRoof} from './housingCore.mjs';
 import {RURAL_HOUSE_IDS} from './ruralData.mjs';
 import {buildingGround} from './terrainCore.mjs';
 import {modelGeometry,ROOFS} from './blenderModels';
 import {ECONOMY_RESIDENCE_IDS} from '../tiranastreets/street-career/cityEconomyDefinitions.mjs';
-// The three axis-aligned house kit parts have separate rear faces for the
-// panes, frames, sill and shutters, 0–6 cm off the plaster. Seat those faces
+// The axis-aligned house and residence kits have separate rear faces for the
+// panes, frames, sill and shutters, 0–8 cm off the plaster. Seat those faces
 // 1 cm inside and leave their hidden triangles out of the streamed batch.
 // The cache contains only CPU templates. Every placed mesh owns its copy.
 const mountedParts=new Map<string,{p:number[];n:number[];c:number[]}>();
@@ -19,12 +19,20 @@ function mountedHousePart(id:string){
  if(!part){
   part={p:[],n:[],c:[]};
   const source=modelGeometry(id);
+  const recess=id==='campus-entry'?.08001:.06001;
+  const modern=id==='campus-modern-bay';
   const p=source.getAttribute('position'),n=source.getAttribute('normal'),c=source.getAttribute('color');
   for(let i=0;i<p.count;i+=3){
-   if(n.getZ(i)<-.999&&p.getZ(i)<=.06001)continue;
+   if(n.getZ(i)<-.999&&p.getZ(i)<=recess)continue;
    for(let j=i;j<i+3;j++){
-    const z=p.getZ(j);
-    part.p.push(p.getX(j),p.getY(j),z>=0&&z<=.06001?-.01:z);
+    let y=p.getY(j),z=p.getZ(j);
+    // Modern residence balusters used to float ahead of the sill and
+    // stop 12.5 mm below the top rail. Keep the rail inside both piers.
+    if(modern&&z>.65){
+     z-=.095;
+     if(Math.abs(y+.44)<.0001)y=-.415;
+    }
+    part.p.push(p.getX(j),y,z>=0&&z<=recess?-.01:z);
     part.n.push(n.getX(j),n.getY(j),n.getZ(j));
     part.c.push(c.getX(j),c.getY(j),c.getZ(j));
    }
@@ -36,15 +44,19 @@ function mountedHousePart(id:string){
   .setAttribute('normal',new T.Float32BufferAttribute(part.n,3))
   .setAttribute('color',new T.Float32BufferAttribute(part.c,3));
 }
-export function housingGeometry(b:any){
+export function housingGeometry(b:any,streamed=false){
  const profile=housingProfile(b);if(!profile)return new T.BufferGeometry();
  const parts:T.BufferGeometry[]=[],base=buildingGround(b);
  const grid=houseGrid(b,profile);
  const place=(id:string,x:number,y:number,z:number,yaw=0,scale=1,scaleY=1)=>{
-  const g=grid&&(id===profile.bay||id==='house-door')?mountedHousePart(id):modelGeometry(id);
+  const mounted=grid&&(id===profile.bay||id==='house-door')||id.startsWith('campus-');
+  const g=mounted?mountedHousePart(id):modelGeometry(id);
   g.scale(scale,scaleY,1).rotateY(yaw).translate(x,y+base,z);parts.push(g);
  };
- const roof=ROOFS[b.id];if(roof)place('roof-'+b.id,roof.x,0,roof.z);
+ // Standalone previews still own the complete kit. In gameplay the
+ // district batch already carries matching pitched roofs at every LOD.
+ const roof=ROOFS[b.id];
+ if(roof&&!(streamed&&mappedHouseRoof(b)))place('roof-'+b.id,roof.x,0,roof.z);
  const edges=facadeEdges(b.p),front=edges.filter(e=>e.length>4).sort((a,b)=>b.length-a.length)[0];
  const campus=profile.kind==='campus';
  const entry=campus?studentEntrance(b.id,edges):undefined;
@@ -56,7 +68,10 @@ export function housingGeometry(b:any){
   // Godina 16 has a grey ground storey beneath pale upper walls.
   if(String(b.id)==='174188545')parts.push(studentPlinth(edge,floor).translate(0,base,0));
   for(let j=0;j<levels;j++)for(let i=0;i<cols;i++){
-   const u=(i+.5)*edge.length/cols,y=j*floor+(grid?.centre??profile.windowHeight);
+   // The modern fin spans a full 3.2 m floor. Its former 1.90 m
+   // mounting height projected 30 cm above the roof on both residences.
+   const centre=campus&&profile.modern?floor/2:grid?.centre??profile.windowHeight;
+   const u=(i+.5)*edge.length/cols,y=j*floor+centre;
    if(!grid&&y+1.3>b.h)continue;
    if(j===0){
     if(!campus&&i===(face?.entry??Math.floor(cols/2))&&edge===front)continue;
@@ -66,7 +81,7 @@ export function housingGeometry(b:any){
        edge.a[1]+edge.uz*u-doorway.z)<1.75+(profile.modern?1.52:.9))continue;
    }
    const bay=profile.colourful?['campus-yellow-bay','campus-red-bay','campus-green-bay'][(i+j)%3]:profile.bay;
-   const offset=grid?0:.04;
+   const offset=grid||campus?0:.04;
    place(bay,edge.a[0]+edge.ux*u+edge.nx*offset,y,edge.a[1]+edge.uz*u+edge.nz*offset,edge.yaw,face?.scaleX,grid?.scaleY);
    if(RURAL_HOUSE_IDS.has(String(b.id))&&edge===front&&j===1&&i%2===0&&edge.length/cols>3.2)
     place('villa-balcony',edge.a[0]+edge.ux*u,j*floor,edge.a[1]+edge.uz*u,Math.atan2(edge.nx,edge.nz));
@@ -89,7 +104,7 @@ export class HousingDetails {
   this.group.name='Tirana:Blender-private-houses-and-Studenti';
   for(const b of buildings){if(!housingProfile(b))continue;const x=b.p.reduce((s:number,p:number[])=>s+p[0]/b.p.length,0),z=b.p.reduce((s:number,p:number[])=>s+p[1]/b.p.length,0),key=`${Math.floor(x/240)}:${Math.floor(z/240)}`;if(!this.cells.has(key))this.cells.set(key,{x,z,buildings:[]});this.cells.get(key)!.buildings.push(b);}
  }
- private *build(cell:{buildings:any[];mesh?:T.Mesh}){const parts:T.BufferGeometry[]=[];try{for(const b of cell.buildings){parts.push(housingGeometry(b));yield;}const geo=parts.length?mergeGeometries(parts.filter(g=>g.hasAttribute('position')),false):null;if(geo){cell.mesh=new T.Mesh(geo,this.material);cell.mesh.castShadow=true;cell.mesh.receiveShadow=true;this.group.add(cell.mesh);}}finally{parts.forEach(g=>g.dispose());}}
+ private *build(cell:{buildings:any[];mesh?:T.Mesh}){const parts:T.BufferGeometry[]=[];try{for(const b of cell.buildings){parts.push(housingGeometry(b,true));yield;}const geo=parts.length?mergeGeometries(parts.filter(g=>g.hasAttribute('position')),false):null;if(geo){cell.mesh=new T.Mesh(geo,this.material);cell.mesh.castShadow=true;cell.mesh.receiveShadow=true;this.group.add(cell.mesh);}}finally{parts.forEach(g=>g.dispose());}}
  update(viewer?:{x:number;z:number},battery=false){if(!viewer||this.dead)return;
   if(Math.hypot(viewer.x-this.viewer.x,viewer.z-this.viewer.z)>30||this.battery!==battery){this.viewer={...viewer};this.battery=battery;const selected=[...this.cells.values()].filter(c=>Math.hypot(c.x-viewer.x,c.z-viewer.z)<(battery?280:550)).sort((a,b)=>Math.hypot(a.x-viewer.x,a.z-viewer.z)-Math.hypot(b.x-viewer.x,b.z-viewer.z));const visible=new Set(selected);this.jobs.sync(selected.filter(c=>!c.mesh).map(c=>({key:`${c.x}:${c.z}`,create:()=>this.build(c)})));for(const c of this.cells.values())if(c.mesh){if(Math.hypot(c.x-viewer.x,c.z-viewer.z)>1000){c.mesh.geometry.dispose();c.mesh.removeFromParent();c.mesh=undefined;}else c.mesh.visible=visible.has(c);}}
   this.jobs.run(battery?1:2,60);
