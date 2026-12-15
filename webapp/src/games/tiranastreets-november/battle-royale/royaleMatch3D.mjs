@@ -1,5 +1,6 @@
 // Rules for computer entrants inside Tirana 27's local 3D arcade match.
 // Uses virtual game distances, the existing character controller and pickup state.
+import {entrantStep,vehicleBlocksStep} from './royaleFooting.mjs';
 import {DuoLink} from './royaleDuoLink.mjs';
 import {FootTraffic} from './royaleFootTraffic.mjs';
 import {RoyaleTrail} from './royaleTrail.mjs';
@@ -85,7 +86,7 @@ const START_SECTOR_RETRIES=[0,-1,1,4];
 const START_ANGLE_OFFSETS=[0,-.15,.15,-.28,.28,0];
 const START_RADIAL_OFFSETS=[0,-5,5,2,-2,8];
 
-function findStartPoint(world,anchor,bots,slot){
+function findStartPoint(world,anchor,bots,slot,vehicles){
  const initialSector=(slot*5)%START_SECTORS;
  const group=Math.floor(slot/START_SECTORS);
  const initialBand=(group+initialSector*2)%START_BANDS.length;
@@ -102,7 +103,7 @@ function findStartPoint(world,anchor,bots,slot){
    const level=world.surface(x,z,2);
    if(!Number.isFinite(level))continue;
    const q={x,z,y:level+.08};
-   if(bots.every(b=>gap(b,q)>5)&&world.clearance(q,1.78,.36))return q;
+   if(bots.every(b=>gap(b,q)>5)&&world.clearance(q,1.78,.36)&&!vehicleBlocksStep(world,null,q,vehicles))return q;
   }
  }
  return null;
@@ -135,13 +136,9 @@ function retreatPoint(floor,bot,opponent,opponentHeight,arena,cars){
 
 // Reuse the game's swept movement: one straight attempt, up to five alternates
 // only on contact. Keep the successful side briefly so it does not oscillate.
-function moveToward(floor,bot,point,stride,now,heading){
+function moveToward(floor,bot,point,stride,now,heading,cars){
  const escaping=now<(bot.escapeUntil??0);
- const attempt=offset=>{
-  const q={x:bot.x,z:bot.z,y:bot.y};
-  floor.move(q,Math.cos(heading+offset)*stride,Math.sin(heading+offset)*stride,1.78,.28);
-  return q;
- };
+ const attempt=offset=>entrantStep(floor,bot,heading+offset,stride,cars);
  if(escaping){
   const turn=(bot.side===1?-1:1)*Math.PI*.76;
   for(const offset of [turn,-turn,Math.PI]){
@@ -183,13 +180,13 @@ export const ROYALE_DUO_ALLY_ID='royale-duo-ally';
 const DUO_CUE_DURATION=3.2;
 const DUO_CUE_COOLDOWN=7;
 const DUO_PROFILE=Object.freeze({id:'buddy',pace:3.85,scan:29,engage:17,delay:1.65,zoneLead:2.4,patrol:.3});
-function duoNearbyPoint(world,anchor){
+function duoNearbyPoint(world,anchor,vehicles){
  for(const radius of [7,11,15])for(let sector=0;sector<8;sector++){
   const angle=(sector+.5)*Math.PI/4,x=anchor.x+Math.cos(angle)*radius,z=anchor.z+Math.sin(angle)*radius;
   const y=world.surface(x,z,-Infinity);
   if(!Number.isFinite(y))continue;
   const q={x,z,y:y+.08};
-  if(!world.clearance(q,1.78,.36))continue;
+  if(!world.clearance(q,1.78,.36)||vehicleBlocksStep(world,null,q,vehicles))continue;
   const stationary={...q};
   if(!world.move(stationary,0,0,1.78,.28)&&gap(q,stationary)<.08)return q;
  }
@@ -378,10 +375,11 @@ export class RoyaleMatch3D{
   const n=Math.min(29,Math.max(0,(Number.isFinite(seatCount)?Math.trunc(seatCount):30)-1));
   // At most 30 entrants in either mode. Reserve one existing seat for the
   // companion even if the dropsite's immediate terrain needs a wider fallback.
+  const vehicles=sim.cars?.()??[];
   const includeAlly=this.mode==='duo'&&n>=2;
   for(let i=0;i<n;i++){
    const ally=includeAlly&&!this.ally;
-   const point=(ally?duoNearbyPoint(sim.world,anchor):null)??findStartPoint(sim.world,anchor,this.bots,i);
+   const point=(ally?duoNearbyPoint(sim.world,anchor,vehicles):null)??findStartPoint(sim.world,anchor,this.bots,i,vehicles);
    if(!point)continue;
    const bot={...point,id:ally?ROYALE_DUO_ALLY_ID:'royale-player-'+(i+1),kind:ROYALE_ACTOR_KIND,
     role:ally?'duo-ally':'contestant',avatarId:avatars.length?avatars[this.bots.length%avatars.length]:undefined,
@@ -559,9 +557,10 @@ export class RoyaleMatch3D{
     const paced=goal.pace&&!waypoint?Math.min(desired,(goal.pace+Math.max(0,d-1))*elapsed):desired;
     const {heading,stride}=this.footTraffic.plan(i,destination,paced,floor,()=>cars??=sim.cars());
     const inbound=type==='zone'||type==='buddy'||!!waypoint;
+    cars??=sim.cars();
     const q=inbound&&!(this.time<b.escapeUntil)
-      ?travelToRing(floor,b,destination,stride,this.time,bots,heading)
-      :moveToward(floor,b,destination,stride,this.time,heading);
+      ?travelToRing(floor,b,destination,stride,this.time,bots,heading,cars)
+      :moveToward(floor,b,destination,stride,this.time,heading,cars);
     // Never turn a world correction, bad height or unsafe cue into a stride.
     const distance=gap(q,b);
     const valid=distance<=stride+.04&&Math.abs(q.y-b.y)<=1.2&&

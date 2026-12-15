@@ -1,13 +1,9 @@
+import {entrantStep} from './royaleFooting.mjs';
 import {ReturnRoute} from './royaleReturnRoute.mjs';
 
 // A short-lived tangent follows the same side of a wall around a corner.
 // Recomputing this angle relative to a receding goal made bots ping-pong.
 const gap=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
-const step=(floor,actor,angle,stride)=>{
- const q={x:actor.x,y:actor.y,z:actor.z};
- floor.move(q,Math.cos(angle)*stride,Math.sin(angle)*stride,1.78,.28);
- return q;
-};
 export function separateHeading(bot,heading,neighbors){
  const x=Math.cos(heading),z=Math.sin(heading);
  let steer=0;
@@ -25,10 +21,10 @@ export function separateHeading(bot,heading,neighbors){
  return heading+Math.max(-.75,Math.min(.75,steer));
 }
 
-export function travelToRing(floor,bot,goal,stride,now,neighbors,plannedHeading){
+export function travelToRing(floor,bot,goal,stride,now,neighbors,plannedHeading,cars){
  const d=gap(bot,goal),heading=Math.atan2(goal.z-bot.z,goal.x-bot.x);
  const angle=plannedHeading??separateHeading(bot,heading,neighbors);
- const straight=step(floor,bot,angle,stride);
+ const straight=entrantStep(floor,bot,angle,stride,cars);
  // A blocked diagonal slide can appear to make progress but moves back
  // along the obstruction. Leave the tangent only on a clear stride.
  const freeStride=Math.hypot(bot.x+Math.cos(angle)*stride-straight.x,bot.z+Math.sin(angle)*stride-straight.z)<.035;
@@ -38,13 +34,13 @@ export function travelToRing(floor,bot,goal,stride,now,neighbors,plannedHeading)
  }
  const tangent=bot.wallRun;
  if(tangent&&now<tangent.expires){
-  const q=step(floor,bot,tangent.angle,stride);
+  const q=entrantStep(floor,bot,tangent.angle,stride,cars);
   if(gap(bot,q)>stride*.4)return q;
  }
  const side=bot.side?1:-1;
  for(const turn of [side,-side]){
   const angle=heading+turn*Math.PI/2;
-  const q=step(floor,bot,angle,stride);
+  const q=entrantStep(floor,bot,angle,stride,cars);
   if(gap(bot,q)<=stride*.4)continue;
   bot.wallRun={angle,expires:now+2.6};
   return q;
