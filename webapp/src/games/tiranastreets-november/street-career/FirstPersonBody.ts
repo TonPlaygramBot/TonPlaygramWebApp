@@ -27,10 +27,12 @@ import {
 import { direction3 } from './spatialCore.mjs';
 import { carPoint, vehicleAnchors, steeringWheelContacts, steeringWheelAngle, STEERING_WHEEL_AXIS } from './vehicleCore.mjs';
 import {driverUp,driverDirection} from '../shared/driverView.mjs';
-import {solveHumanoidGrip,humanoidPalmPoint,poseHumanoidFist,calibrateHumanoidFist,turiFistWeight,mapTuriHandAnatomy} from './humanoidHands.mjs';
+import {solveHumanoidGrip,humanoidPalmPoint,poseHumanoidFist,calibrateHumanoidFist,turiFistWeight,mapTuriHandAnatomy,correctTuriWalkFingers} from './humanoidHands.mjs';
 import {canonicalHumanoidBone, humanoidBones, headBoneIndices, solveHumanoidLimb, HumanoidLegPose} from './humanoidRig.mjs';
 import {groundMotion,groundCadence,stridePhase,turiGroundCadence,type GroundMotion} from './groundMotion.mjs';
 import {TuriLookImpact,usesTuriLookImpact} from './turiLookImpact.mjs';
+import {TuriWristPose} from './turiWristPose';
+import {TuriArmTransition} from './turiArmTransition';
 import {TuriVaultPresentation} from './turiVaultPresentation.mjs';
 import {sampleTuriPunch} from './turiMeleePresentation.mjs';
 import type {TuriJumpPresentation} from './turiJumpPresentation.mjs';
@@ -134,12 +136,18 @@ export class FirstPersonBody {
   private actor?: Actor;
   private bones = new Map<string, T.Bone>();
   private rests = new Map<T.Bone, T.Quaternion>();
+  private readonly armClipPose = new Map<T.Bone,T.Quaternion>();
   private readonly heldStride = new T.Vector3();
+  private readonly careerHandGait:RoyaleAuthoredGait={kind:'walk',phase:0,mix:1,weight:0};
   private readonly contactPalm = new T.Vector3();
   private readonly contactScratch = new T.Vector3();
   private readonly supportInward = new T.Vector3();
+  private readonly shoulderLine = new T.Vector3();
+  private readonly carryPalm = new T.Vector3();
   private legPose?: HumanoidLegPose;
   private turiLookImpact?: TuriLookImpact;
+  private turiWrists?: TuriWristPose;
+  private turiArms?: TuriArmTransition;
   private turiVault?: TuriVaultPresentation;
   private hasLocomotion = false;
   private release?: () => void;
@@ -198,6 +206,8 @@ export class FirstPersonBody {
     if (!firstPerson || this.actor!==actor) this.foreground.clear();
     if (this.actor === actor) {
       if (this.firstPerson !== firstPerson) {
+        this.turiArms?.reset();
+        this.turiWrists?.reset();
         this.release?.();
         this.release = firstPerson ? maskHead(actor.group) : undefined;
         this.firstPerson = firstPerson;
@@ -216,6 +226,20 @@ export class FirstPersonBody {
     const useTuriRig=actor.model === 'local-player' && usesTuriLookImpact(actor.group);
     const rigBones=humanoidBones(actor.group);
     this.bones = useTuriRig ? mapTuriHandAnatomy(rigBones) : rigBones;
+    this.armClipPose.clear();
+    if(useTuriRig)for(const side of ['left','right']){
+      const shoulder=this.bones.get(side+'shoulder');
+      shoulder?.traverse(node=>{
+        if(node instanceof T.Bone)this.armClipPose.set(node,node.quaternion.clone());
+      });
+      for(let parent=shoulder?.parent;parent instanceof T.Bone;parent=parent.parent)
+        this.armClipPose.set(parent,parent.quaternion.clone());
+    }
+    // The additive neck and head turns also need the clip sample on pause.
+    if(useTuriRig)for(const part of ['neck','head']){
+      const bone=this.bones.get(part);
+      if(bone)this.armClipPose.set(bone,bone.quaternion.clone());
+    }
     this.rests.clear();
     actor.group.traverse((o) => {
       if (o instanceof T.Bone) {
@@ -225,6 +249,8 @@ export class FirstPersonBody {
     this.legPose = new HumanoidLegPose(actor.group, this.bones);
     this.turiLookImpact = useTuriRig
       ? new TuriLookImpact(actor.group, this.bones) : undefined;
+    this.turiWrists=useTuriRig ? new TuriWristPose(this.bones) : undefined;
+    this.turiArms=useTuriRig ? new TuriArmTransition(this.bones) : undefined;
     this.turiVault=useTuriRig ? new TuriVaultPresentation(actor.group,this.bones) : undefined;
     this.turiJumpFeet=new Map();
     if(this.turiLookImpact)for(const side of ['left','right'] as const){
@@ -467,7 +493,17 @@ export class FirstPersonBody {
       action.setEffectiveTimeScale(moving && locomotion ? (unarmed ? authoredCadence ?? groundCadence(speed,runningClip) :
         T.MathUtils.clamp(speed / (runningClip ? 5.4 : 1.45), .15, 2.3)) : 1);
     }
+    // Three skips writing unchanged mixer samples. On a paused frame the
+    // bind reset above would otherwise pull both wrists back into the rest
+    // pose. Keep the arm chain's last clip sample, before procedural poses.
+    if(dt===0)
+      for(const [bone,pose] of this.armClipPose)bone.quaternion.copy(pose);
     actor.mixer?.update(dt);
+    for(const [bone,pose] of this.armClipPose)pose.copy(bone.quaternion);
+    if(this.turiArms && actor.walk?.enabled && actor.walk.isScheduled())
+      correctTuriWalkFingers(this.bones,actor.walk.getEffectiveWeight());
+    if(firstPerson && !car && !craft && !glide && !seated && !down && b.grounded && b.interaction==='free')
+      this.turiLookImpact?.posture?.steadyTorso(actor.idle?.getEffectiveWeight()??0);
     // Imported player skins may ship only a static pose: use their own bind
     // proportions to animate feet without assuming Mixamo local joint axes.
     if (!this.hasLocomotion) this.legPose?.update(b.gait, moving ? speed : 0,strideX,strideZ);
@@ -714,9 +750,42 @@ export class FirstPersonBody {
     }
     const weaponOrigin = new T.Vector3(propOrigin.x, propOrigin.y - (reload&&!carry ? swing*.18 : 0), propOrigin.z)
       .addScaledVector(v.set(forward.x,forward.y,forward.z),-b.recoil);
+    // Turi's third-person resting pose needs room in front of his vest.
+    // Keep the cosmetic model across the torso with the face uncovered.
+    // The camera-facing pose and all game coordinates remain independent.
+    const torsoCarry=this.turiArms && !firstPerson && !b.aim && fitHands && !meleeProp && !pocketThrow &&
+      !car && !craft && !glide && !p.aircraftId && b.grounded && p.health>0;
+    if(torsoCarry){
+      const near=this.bones.get('rightarm'),far=this.bones.get('leftarm');
+      if(near && far){
+        const line=near.getWorldPosition(this.shoulderLine);
+        const center=far.getWorldPosition(weaponOrigin);
+        line.sub(center);
+        center.addScaledVector(line,.5);
+        line.y=0;
+        line.normalize();
+        center.addScaledVector(line,.055).addScaledVector(v.set(line.z,0,-line.x),.37);
+        center.y-=.18+(reload?swing*.13:0);
+        const facing=Math.atan2(-line.z,line.x)+Math.PI;
+        weaponRotation.setFromEuler(new T.Euler(.32+(reload?swing*.36:0),facing+1.03,reload?swing*.25:0,'YXZ'));
+      }
+    }
     if (display) weaponOrigin.addScaledVector(v.set(forward.x,forward.y,forward.z),.11);
     if (carry) weaponOrigin.addScaledVector(right,carry.sway).addScaledVector(carry.up,carry.lift-.24*carry.entry);
-    const heldStrideWeight=advanceRoyaleHeldStride(this.heldStride,this.royaleGait,dt,viewBlend?.aim,
+    // The Career feet already follow the mixer's walk/run clock. Sample that
+    // same phase for Turi's hands. A blocked stride settles even when the
+    // movement stick is still held. Royale keeps its authored gait clock.
+    let handGait=this.royaleGait;
+    if(!royale && this.turiArms && viewBlend && moving && travelSpeed>.08 && this.activeMotion){
+      const clip=this.activeMotion.getClip();
+      if(/walk|run|sprint/i.test(clip.name)){
+        handGait=this.careerHandGait;
+        handGait.kind=crouch?'crouch':b.sprint?'sprint':this.running?'jog':'walk';
+        handGait.phase=stridePhase(this.activeMotion.time,clip.duration);
+        handGait.weight=Math.min(1,travelSpeed/.75);
+      }
+    }
+    const heldStrideWeight=advanceRoyaleHeldStride(this.heldStride,handGait,dt,viewBlend?.aim,
       !!viewBlend&&b.grounded&&b.interaction==='free'&&!craft&&!p.aircraftId&&!a&&!b.guard&&p.health>0,
       !viewBlend||!b.grounded||!!a);
     if(heldStrideWeight>0){
@@ -724,7 +793,12 @@ export class FirstPersonBody {
       weaponOrigin.y+=this.heldStride.y*heldStrideWeight;
       weaponOrigin.addScaledVector(v.set(forward.x,forward.y,forward.z),this.heldStride.z*heldStrideWeight);
     }
-    const palm=carry?.palm ?? pose.anchors.rightGrip;
+    // Turi's starter artwork has a different local origin from its generic
+    // pose. Adjust only this hand's visible contact on the third-person copy.
+    const hand=pose.anchors.rightGrip;
+    const palm=torsoCarry && p.weapon==='adaptiveCombatRifleAttack'
+      ? this.carryPalm.set(hand.x,hand.y-.01,hand.z+.145)
+      : carry?.palm ?? hand;
     const otherHand=carry?.other ?? pose.anchors.leftSupport;
     if (armed && !car) {
       cosmeticSocket(palm, weaponRotation, weaponOrigin, r);
@@ -752,6 +826,8 @@ export class FirstPersonBody {
       set(side + 'hand', 0);
     }
     const solveProp = fitHands && !car && !craft && !glide && !p.aircraftId;
+    const relaxWrists=solveProp && !b.aim && b.grounded && p.health>0;
+    if(!relaxWrists)this.turiWrists?.reset();
     const rightAnchor = pocketThrow ? {x:0,y:0,z:0} : palm;
     // Pocket props are part of the hand animation, with no separate lens
     // pass. Keep the resting hand inside a narrow portrait camera and turn
@@ -851,6 +927,7 @@ export class FirstPersonBody {
         const useRestPose=viewBlend && this.turiLookImpact;
         solved=solveHumanoidGrip(root,this.bones,side,target,along,normal,useRestPose?0:strength,visualReach);
         if (solved && useRestPose) poseHumanoidFist(root,this.bones,side,strength,this.rests);
+        if(solved && relaxWrists)this.turiWrists?.fit(root,side,dt);
         if(solveProp&&solved&&side==='right'){
           humanoidPalmPoint(this.bones,side,this.contactPalm);
           seatCosmeticProp(weaponOrigin,rightAnchor,weaponRotation,this.contactPalm,this.contactScratch);
@@ -884,6 +961,31 @@ export class FirstPersonBody {
       gesture: a?.kind === 'punch' ? { right: !!a.hand, phase } : undefined,
       dt
     });
+    if(this.turiArms){
+      const onFoot=!car && !craft && !glide && !p.aircraftId && b.grounded && p.health>0 &&
+          (!p.arrest || p.arrest.phase==='pursuit') && a?.kind!=='vault' && replayImpactAge===undefined;
+      if(firstPerson && onFoot && !b.aim && !reload && b.recoil<.02 && (!armed || solveProp)){
+        // Let the mixer blend strides and the existing carry curves own
+        // attached-hand actions. Ease the switch to a different hand pose,
+        // including the Royale pickup that temporarily replaces a free arm.
+        const gesture=armed ? '' : pickup ? 'pickup' : a?.kind ?? (b.guard?'guard':crouch?'low':'');
+        this.turiArms.apply(dt,motion,p.weapon,gesture,solveProp ? weaponOrigin : undefined);
+      }else if(!firstPerson && onFoot && !b.aim){
+        const gesture=pickup && !armed ? 'pickup' : a?.kind ?? (b.guard?'guard':crouch?'low':'');
+        if(torsoCarry)this.contactPalm.copy(weaponOrigin);
+        this.turiArms.apply(dt,motion,p.weapon,gesture,solveProp ? weaponOrigin : undefined);
+        if(torsoCarry){
+          // Swing the artwork around the travelling palm. The arms begin
+          // beside the thighs, where a horizontal model cuts through them.
+          const arc=T.MathUtils.smoothstep(this.contactPalm.distanceTo(weaponOrigin),.05,.35);
+          if(arc>0){
+            cosmeticSocket(palm,weaponRotation,weaponOrigin,this.contactPalm);
+            weaponRotation.multiply(q.setFromAxisAngle(v.set(1,0,0),1.22*arc));
+            weaponOrigin.copy(this.contactPalm).sub(this.contactScratch.set(palm.x,palm.y,palm.z).applyQuaternion(weaponRotation));
+          }
+        }
+      }else this.turiArms.reset();
+    }
     if (config) void this.loadWeapon(p.weapon, config.model,true);
     const current = display ?? this.models.get(p.weapon);
     if (this.mounted!==current) {

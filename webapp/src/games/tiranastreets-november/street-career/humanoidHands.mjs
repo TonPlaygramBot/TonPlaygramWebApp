@@ -99,7 +99,10 @@ export function solveHumanoidGrip(root,bones,side,target,along,normal,curl=1,vis
 
 /** Curl using actual phalanx directions, including differently rolled rigs. */
 export function curlHumanoidFingers(root,bones,side,normal,curl=1){
- const s=gripScratch(bones.get(side+'hand')||root);
+ const wrist=bones.get(side+'hand');
+ const digits=fistNormalCache.get(wrist)?.digits;
+ if(digits)return poseTuriDigits(wrist,digits,curl,1.8);
+ const s=gripScratch(wrist||root);
  const amount=T.MathUtils.clamp(curl,0,1);
  if (!amount) return;
  for(const [number,finger] of ['thumb','index','middle','ring','pinky'].entries())for(let segment=1;segment<=3;segment++){
@@ -115,8 +118,79 @@ export function curlHumanoidFingers(root,bones,side,normal,curl=1){
  }
 }
 const fistNormalCache = new WeakMap();
+const mappedTuriWrists = new WeakSet();
 const fistFingerNames = ['index','middle','ring','pinky'];
 const fistBends = {thumb:[.10,.16,.12],index:[.34,.43,.28],middle:[.35,.47,.29],ring:[.35,.47,.3],pinky:[.32,.44,.29]};
+
+// Turi's knuckles have different rolls and the fingertips fan out from
+// the palm. Each hinge must be perpendicular to its own segment. Copying
+// the proximal hinge to the next two joints adds twist down their length.
+function measureTuriDigits(bones,side,wrist,inward){
+ const joints=[],index=[],jointWorld=new T.Quaternion(),toward=new T.Vector3();
+ const at=name=>bones.get(side+'hand'+name);
+ for(const [finger,bends] of Object.entries(fistBends)){
+  const base=at(finger+'1');
+  if(base?.parent!==wrist)return;
+  if(finger==='thumb'){
+   // Opposition carries the thumb across the palm, outside the curled
+   // fingers. Derive its plane from the knuckle row and this hand's depth.
+   const middle=at('middle1').getWorldPosition(new T.Vector3());
+   const span=at('index1').getWorldPosition(new T.Vector3()).distanceTo(at('pinky1').getWorldPosition(new T.Vector3()));
+   toward.copy(middle).addScaledVector(inward,span)
+    .sub(base.getWorldPosition(new T.Vector3())).normalize();
+  }else toward.copy(inward);
+  for(let i=0;i<3;i++){
+   const bone=at(finger+(i+1)),next=at(finger+(i+2));
+   if(!bone||next?.parent!==bone||next.position.lengthSq()<1e-12)return;
+   const local=toward.clone().applyQuaternion(bone.getWorldQuaternion(jointWorld).invert());
+   const hinge=new T.Vector3().crossVectors(next.position,local).normalize();
+   if(!(hinge.lengthSq()>.5))return;
+   // The physical index uses the source Thumb channel in Walk. Its
+   // middle and distal folds are authored in the opposite direction.
+   if(finger==='index'&&i>0)index.push({bone,next});
+   joints.push({bone,hinge,rest:bone.quaternion.clone(),bend:bends[i]});
+  }
+ }
+ return {joints,index,inward:inward.clone().applyQuaternion(wrist.getWorldQuaternion(jointWorld).invert())};
+}
+
+/** Reflect only backwards index bends about the previous phalanx. Work in
+ * its local plane so wrist roll and actor orientation have no influence.
+ * A shortest-arc swing leaves the authored twist and lateral spread alone. */
+export function correctTuriWalkFingers(bones,weight=1){
+ if(!Number.isFinite(weight)||weight<=0)return;
+ for(const side of ['left','right']){
+  const wrist=bones.get(side+'hand'),digits=fistNormalCache.get(wrist)?.digits;
+  if(!digits)continue;
+  const s=gripScratch(wrist);
+  s.normal.copy(digits.inward);
+  for(const {bone,next} of digits.index){
+   // Carry the palm normal into the current parent's local coordinates.
+   s.normal.applyQuaternion(s.q.copy(bone.parent.quaternion).invert());
+   const previous=s.along.copy(bone.position).normalize();
+   const walkAxis=s.axis.crossVectors(previous,s.normal).normalize();
+   if(walkAxis.lengthSq()<.5)continue;
+   const current=s.forward.copy(next.position).normalize().applyQuaternion(bone.quaternion);
+   const angle=Math.atan2(s.across.crossVectors(previous,current).dot(walkAxis),previous.dot(current));
+   if(angle>=0)continue;
+   const folded=s.spare.copy(current).applyAxisAngle(walkAxis,-angle*(1+Math.min(1,weight)));
+   bone.quaternion.premultiply(s.turn.setFromUnitVectors(current,folded)).normalize();
+  }
+ }
+}
+
+function poseTuriDigits(wrist,digits,amount,scale,displayRest){
+ const weight=T.MathUtils.clamp(Number.isFinite(amount)?amount:0,0,1);
+ if(!weight&&!displayRest)return;
+ const {turn}=gripScratch(wrist);
+ for(const {bone,hinge,rest,bend} of digits.joints){
+  // The idle clip may already contain a fully bent digit. Apply the
+  // requested closure once, relative to the captured neutral rotation.
+  bone.quaternion.copy(displayRest?.get(bone)??rest)
+   .multiply(turn.setFromAxisAngle(hinge,bend*scale*weight)).normalize();
+ }
+ wrist.updateWorldMatrix(true,true);
+}
 
 // A handed pair produces opposite cross-product signs. Measure the true
 // flexion direction from the original bind-pose PIP -> terminal-tip chords;
@@ -154,7 +228,8 @@ export function calibrateHumanoidFist(bones,side){
   if(axis.lengthSq()>.5)directions.set(finger,axis.applyQuaternion(inverseWrist));
  }
  if(directions.size!==4)return false;
- fistNormalCache.set(wrist,{directions,handedness:Math.sign(votes)});
+ const digits=mappedTuriWrists.has(wrist)?measureTuriDigits(bones,side,wrist,inward):undefined;
+ fistNormalCache.set(wrist,{directions,handedness:Math.sign(votes),digits});
  return true;
 }
 
@@ -163,6 +238,7 @@ export function poseHumanoidFist(root,bones,side,amount=1,displayRest){
  if(!wrist||!middle||!index||!little)return;
  const s=gripScratch(root);
  const inward=fistNormalCache.get(wrist);
+ if(inward?.digits)return poseTuriDigits(wrist,inward.digits,amount,displayRest?1.8:1,displayRest);
  if(!inward){
   middle.getWorldPosition(s.along).sub(wrist.getWorldPosition(s.origin)).normalize();
   index.getWorldPosition(s.across).sub(little.getWorldPosition(s.spare)).normalize();
@@ -231,6 +307,7 @@ export function mapTuriHandAnatomy(bones) {
   // thumb and long row-of-knuckles index. Require measured separation and
   // both full, linked chains before overlaying names; never rename glTF nodes.
   if(offset(thumb[0])<.7||offset(index[0])>.6||offset(thumb[0])-offset(index[0])<.27)continue;
+  mappedTuriWrists.add(wrist);
   for(let i=0;i<4;i++){
    result.set(side+'handthumb'+(i+1),index[i]);
    result.set(side+'handindex'+(i+1),thumb[i]);

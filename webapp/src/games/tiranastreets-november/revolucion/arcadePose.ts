@@ -64,7 +64,7 @@ export function createArcadePose(
     const hand = bones.get(side+'hand')!;
     const upper = bones.get(side+'arm')!, lower = bones.get(side+'forearm')!;
     joints.push(upper,lower,hand,foot,bones.get(side+'upleg')!,bones.get(side+'leg')!);
-    const fingers: {bone:THREE.Bone, open:THREE.Quaternion, curl?:THREE.Quaternion, festival?:THREE.Quaternion}[] = [];
+    const fingers: {bone:THREE.Bone, open:THREE.Quaternion, curl?:THREE.Quaternion}[] = [];
     hand.traverse(part => {
       if (part === hand || !(part instanceof THREE.Bone)) return;
       const open = part.quaternion.clone();
@@ -80,20 +80,9 @@ export function createArcadePose(
         const angle = (side === 'left' ? 1 : -1) * (part.name.includes('-1') ? .91 : 1.18);
         curl = open.clone().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,0,1),angle));
       }
-      // Turi's paint pose leaves a tapping finger straight. On the festival
-      // stick both sides close fully. The rig's short digit is named index.
-      let festival: THREE.Quaternion | undefined;
-      if (rig === 'turi') {
-        const segment = [1,2,3].find(i => part === bones.get(side+'handthumb'+i));
-        const short = part === bones.get(side+'handindex1');
-        if (short || segment && side === 'right') {
-          const angle = short ? (side === 'left' ? -1.14 : .92) : [0,.6,.89,.97][segment!];
-          const axis = new THREE.Vector3(0,0,1).applyQuaternion(hand.getWorldQuaternion(new THREE.Quaternion()));
-          axis.applyQuaternion(part.parent!.getWorldQuaternion(new THREE.Quaternion()).invert());
-          festival = new THREE.Quaternion().setFromAxisAngle(axis,angle).multiply(open);
-        }
-      }
-      fingers.push({bone:part,open,curl,festival});
+      // The calibrated Turi map contains all ten closed digits. The
+      // pointing gesture is local to the souvenir animation.
+      fingers.push({bone:part,open,curl});
       joints.push(part);
     });
     // Measure each skin's own wrist-to-knuckle direction before animation.
@@ -522,7 +511,7 @@ export function createArcadePose(
         freePlayer ? .45*contest.press : protect ? .23*protect :
         signal ? reach*.38 : .61*run+.17*settle;
       for (const finger of arm.fingers) {
-        const closing = lit ? finger.festival ?? finger.curl : finger.curl;
+        const closing = finger.curl;
         goal.copy(finger.open);
         if (closing && curl > 0) goal.slerp(closing,curl);
         finger.bone.quaternion.slerp(goal,weight);

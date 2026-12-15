@@ -1,5 +1,5 @@
 import { driverPose } from '../../kartroyale/driverPose.mjs';
-import { solveHumanoidGrip, mapTuriHandAnatomy, calibrateHumanoidFist } from '../street-career/humanoidHands.mjs';
+import { solveHumanoidGrip, mapTuriHandAnatomy, calibrateHumanoidFist, poseHumanoidFist, correctTuriWalkFingers } from '../street-career/humanoidHands.mjs';
 import { createArcadePose } from './arcadePose';
 import { streetPose } from './ensemblePose.mjs';
 import * as THREE from 'three';
@@ -8,7 +8,8 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { ORIGINAL_TURI_URL, selectedPlayerUrl } from '../playerCatalog.mjs';
 import { discardPlayerModelBytes, loadPlayerModelBytes } from '../playerModelBytes.mjs';
 import { humanoidBones, normalizePlayableHuman, solveHumanoidLimb } from '../street-career/humanoidRig.mjs';
-import { prepareHumanMaterials } from '../street-career/humanMaterials.mjs';
+import { prepareTuriPortrait } from '../turiPortrait.mjs';
+import { createTuriPosture } from '../street-career/turiPosture.mjs';
 import { prepareTuriWardrobe, selectedTuriOutfit } from '../turiWardrobe.mjs';
 import { disposeWeaponResources as disposeModel } from '../weaponModelResources';
 import { createGearModels } from './gearModels';
@@ -129,11 +130,12 @@ export function createKartSeat(model: THREE.Group, bones: Map<string, THREE.Bone
       solveHumanoidLimb(model,bones,side,point,true);
     }
   }
-  return { restore, apply };
+  return { restore, apply, hands };
 }
 
 function player(gltf: GLTF, original: boolean) {
   const model = normalizePlayableHuman(gltf.scene);
+  const posture = createTuriPosture(model);
   const group = new THREE.Group();
   // Turi's authored forward is +Z. The outer group follows the march along -Z.
   model.rotation.y = Math.PI;
@@ -238,30 +240,22 @@ function player(gltf: GLTF, original: boolean) {
     }
   }
 
-  // Resolve the curved fingers once in the wrist's own coordinates. The
-  // imported rigs label the short opposing digit as index.
+  // Sample both closed hands from the same bind-space hinges as Career.
+  // Only the souvenir gesture opens the index finger to tap the pendant.
+  const fingerRest = new Map(fingers.map(({bone, open}) => [bone, open] as const));
+  const { hands } = seatPose;
+  const pointer = new Set([1,2,3].map(i => hands.get('righthandindex' + i)));
+  for (const side of ['left', 'right'] as const) poseHumanoidFist(model, hands, side, 1, fingerRest);
   const curled = new Map<THREE.Bone, THREE.Quaternion>();
-  for (const [side, wrist] of wrists.entries()) {
-    wrist.getWorldQuaternion(tilt);
-    for (const [name, bend] of Object.entries({
-      thumb: side ? [-.08,.03,.10] : [.64,.87,1.07], middle: [.61,.88,.91],
-      ring: [.68,.87,.88], pinky: [.45,.64,.78], index: [.21,.08,-.72]
-    })) {
-      for (const [i, angle] of bend.entries()) {
-        const bone = bones.get((side ? 'righthand' : 'lefthand') + name + (i + 1));
-        if (!bone?.parent) continue;
-        parent.copy(tilt).invert().multiply(bone.parent.getWorldQuaternion(palm));
-        along.set(0,0,side ? 1 : -1).applyQuaternion(parent.invert());
-        curled.set(bone, new THREE.Quaternion().setFromAxisAngle(along, angle).multiply(bone.quaternion));
-      }
-    }
+  for (const {bone, open} of fingers) {
+    curled.set(bone, bone.quaternion.clone());
+    bone.quaternion.copy(open);
   }
+  model.updateMatrixWorld(true);
   const handFrame = new THREE.Quaternion().setFromAxisAngle(forwardAxis, -.43)
     .multiply(new THREE.Quaternion(0, Math.SQRT1_2, Math.SQRT1_2, 0));
   const gripFrame = handFrame.clone().invert();
-  // These two skins label the pointing finger as thumb and the short
-  // opposing digit as index. Use the actual end joint on each skin.
-  const fingertip = bones.get('righthandthumb4') ?? bones.get('righthandthumb3')!;
+  const fingertip = hands.get('righthandindex4') ?? hands.get('righthandindex3')!;
   const touchFrame = new THREE.Quaternion().setFromEuler(new THREE.Euler(-.21,.88,.06,'YXZ'))
     .multiply(new THREE.Quaternion(0, Math.SQRT1_2, Math.SQRT1_2, 0));
   const wristScale = new THREE.Vector3();
@@ -289,7 +283,7 @@ function player(gltf: GLTF, original: boolean) {
     posingFingers = true;
     for (const { bone, base } of fingers) {
       base.copy(bone.quaternion);
-      const target = curled.get(bone);
+      const target = pointer.has(bone) ? fingerRest.get(bone) : curled.get(bone);
       if (target) bone.quaternion.slerp(target, weight);
     }
     // Tap the face of the star when the paint spreads. Sample the fingertip in
@@ -386,6 +380,7 @@ function player(gltf: GLTF, original: boolean) {
     idle.paused = briefing;
     if (briefing) idle.time = idle.getClip().duration - .34 + .33 * Math.cos(mixer.time * 1.65);
     mixer.update(dt);
+    if (walk.enabled && walk.isScheduled()) correctTuriWalkFingers(hands, walk.getEffectiveWeight());
     // All headwear is attached to this bone. Keep it behind the near plane
     // in eye view, while retaining the same animated arms, clothes and hands.
     if (firstPerson) head.scale.setScalar(.0001);
@@ -397,6 +392,7 @@ function player(gltf: GLTF, original: boolean) {
     hips.position.copy(hips.parent!.worldToLocal(model.localToWorld(point)));
 
     for (const { bone, base } of upperBody) base.copy(bone.quaternion);
+    posture?.settleNeck();
     if (riding) {
       group.rotation.y = riding.yaw;
       inflatable.visible = sign.group.visible = ornament.visible = cuffs[0].visible = cuffs[1].visible = false;
@@ -519,7 +515,7 @@ function player(gltf: GLTF, original: boolean) {
     }
   }
 
-  const release = prepareHumanMaterials(model);
+  const release = prepareTuriPortrait(model);
   prepareTuriWardrobe(model, selectedTuriOutfit());
   const { wear, displayModels } = attachGear(model, bones, original);
   model.add(inflatable, sign.group, ornament, ...cuffs);

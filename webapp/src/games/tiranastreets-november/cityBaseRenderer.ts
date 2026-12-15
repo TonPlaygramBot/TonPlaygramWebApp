@@ -26,6 +26,7 @@ import {prepareTuriWardrobe,selectedTuriOutfit} from './turiWardrobe.mjs';
 import {HumanModelLoader} from './HumanModelLoader';
 import {loadPlayerModelBytes,discardPlayerModelBytes} from './playerModelBytes.mjs';
 import {prepareHumanMaterials} from './street-career/humanMaterials.mjs';
+import {prepareTuriPortrait} from './turiPortrait.mjs';
 import {normalizePlayableHuman, humanoidBones, HumanoidLegPose, solveHumanoidLimb, hideAuthoredPlayerWeapon} from './street-career/humanoidRig.mjs';
 import {groundHeight} from '../tirana-east/terrainCore.mjs';
 import {LandscapeVisuals} from './landscapeVisuals';
@@ -787,7 +788,12 @@ export class CityRenderer {
             }
           });
           if(!isHuman)prepareCityAssetTextures(wrapper,this.renderer.capabilities.getMaxAnisotropy());
-          if(isHuman)this.humanMaterialReleases.push(prepareHumanMaterials(wrapper,{maxAnisotropy:this.renderer.capabilities.getMaxAnisotropy()}));
+          if (isHuman) {
+            const prepare = name === 'local-player' ? prepareTuriPortrait : prepareHumanMaterials;
+            this.humanMaterialReleases.push(prepare(wrapper, {
+              maxAnisotropy: this.renderer.capabilities.getMaxAnisotropy()
+            }));
+          }
           if(name==='local-player')prepareTuriWardrobe(wrapper,selectedTuriOutfit());
           this.models.set(name, wrapper);
           if (name === "character") this.animations = gltf.animations;

@@ -1,6 +1,7 @@
 import {MathUtils,Quaternion,Vector3} from 'three';
 import {sampleHumanoidMotion} from './humanoidMotions.mjs';
 import {TuriFall,fallSeconds} from './turiFall.mjs';
+import {createTuriPosture} from './turiPosture.mjs';
 
 const Y=new Vector3(0,1,0);
 const X=new Vector3(1,0,0);
@@ -21,6 +22,7 @@ export function usesTuriLookImpact(root) {
 export class TuriLookImpact {
   constructor(root,bones) {
     this.root=root;
+    this.posture=createTuriPosture(root);
     this.neck=bones.get('neck');
     this.head=bones.get('head');
     this.chest=bones.get('spine2')||bones.get('spine1');
@@ -100,7 +102,10 @@ export class TuriLookImpact {
     const follow=(gesture?.right?1:-1)*accent;
     const target=MathUtils.clamp(requested,-LOOK_LIMIT,LOOK_LIMIT)*(1-.38*impact-.24*accent);
     this.look=MathUtils.damp(this.look,target,17,elapsed);
-    if(Math.max(Math.abs(this.look),impact,accent,recovery)<1e-5) return;
+    if(Math.max(Math.abs(this.look),impact,accent,recovery)<1e-5) {
+      this.posture?.settleNeck();
+      return;
+    }
     this.root.getWorldQuaternion(this.rootBasis);
     const chestWeight=this.chest && !glanceOnly ? .16 : 0, neckWeight=this.neck ? .28 : 0;
     this.add(this.chest,Y,this.look*chestWeight+.22*follow);
@@ -109,5 +114,6 @@ export class TuriLookImpact {
     this.add(this.neck,X,-.062*impact);
     this.add(this.head,Y,this.look*(1-chestWeight-neckWeight)-.06*follow);
     this.add(this.head,X,.115*impact+.08*recovery);
+    this.posture?.settleNeck();
   }
 }
