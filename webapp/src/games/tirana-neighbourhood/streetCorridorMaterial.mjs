@@ -115,7 +115,10 @@ export function streetSurfaceStyle(road,sidewalk=false) {
  * Nothing changes the heightfield, collisions or the source way. */
 export function streetProjection(r,style) {
  const steps=!!r.walk&&style===STREET_FINISH.steps;
- if(r.bridge||r.walk&&!steps)return;
+ // Keep the photographed bands along Murat Toptani. The footpath
+ // through the gate uses the same stones without a striped edge.
+ const promenade=r.walk&&style===KALAJA_PAVING_ID&&r.name==='Shëtitorja Murat Toptani';
+ if(r.bridge||r.walk&&!steps&&!promenade)return;
  const dx=r.b[0]-r.a[0],dz=r.b[1]-r.a[1],length=Math.hypot(dx,dz);
  if(!(length>=.01&&r.w>0))return;
  const scale=steps?Math.min(254,Math.max(1,Math.round(length/.32)))/(127*length*length):2/(r.w*length);

@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {KalajaGate} from './KalajaGate';
 import {groundHeight} from '../tirana-east/terrainCore.mjs';
 import type {WORLD} from '../tiranastreets/shared/world.mjs';
 import {ribbonExclusion} from '../tirana-street-detail/roadDetailCore.mjs';
@@ -90,6 +91,7 @@ export class MappedPerimeterWalls {
   private readonly cornerGeometry=cornerUnit();
   private readonly probe = new T.Object3D();
   private retired=false;
+  private readonly kalaja:KalajaGate;
 
   constructor(world:Pick<typeof WORLD,'roads'|'buildings'|'water'>, options:StreetDetailOptions={}){
     const panels=[
@@ -97,7 +99,9 @@ export class MappedPerimeterWalls {
       ...RESIDENTIAL_AREA_BOUNDARY_PANELS,...RESIDENTIAL_FRONTAGE_PANELS,...RESIDENTIAL_RETURN_PANELS,
       ...BOUNDARY_EXTENSIONS,...BOUNDARY_INFILL,...PITCH_FENCES
     ];
-    this.cells=buildWallCells(panels,world,options.track?ribbonExclusion(options.track):undefined,{preclipped:true});
+    const excluded=options.track?ribbonExclusion(options.track):undefined;
+    this.kalaja=new KalajaGate(world,excluded);
+    this.cells=buildWallCells(panels,world,excluded,{preclipped:true});
     for(const rows of this.cells.values())for(const p of rows){
       if(p.style==='wire-mesh'&&!p.surveyedHeight&&reviewedRailings.has(p.id))p.style='metal-rail';
     }
@@ -238,6 +242,7 @@ export class MappedPerimeterWalls {
   update(viewer?:{x:number;z:number},battery=false){
     if(this.retired||!viewer||!Number.isFinite(viewer.x)||!Number.isFinite(viewer.z))return;
     const {x,z}=viewer,radius=battery?108:168;
+    this.kalaja.update(this.group,x,z,radius);
     const visible=wallVisibleKeys(x,z,radius), active=new Set(visible);
     const retained=new Set(wallVisibleKeys(x,z,radius+RETIRE_BUFFER));
     for(const [key,cell] of this.loaded){
@@ -260,6 +265,7 @@ export class MappedPerimeterWalls {
   retire(){
     if(this.retired)return;
     this.retired=true;
+    this.kalaja.dispose();
     for(const cell of this.loaded.values())this.release(cell);
     this.loaded.clear();
     this.cells.clear();

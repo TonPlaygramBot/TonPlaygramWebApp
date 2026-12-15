@@ -22,3 +22,15 @@ test('one shared visual class, no geometrical mutation or resurfacing of the dri
  assert.equal(corridorRoadMaterialId(drive),0);
  assert.deepEqual(cinema,before);
 });
+test('only the mapped unlabelled extension and castle walk receive the tile pattern',()=>{
+ const extension={a:[385.94,64.43],b:[391.36,64.15],walk:true,name:'',way:'232051787'};
+ const entry={a:[283.07,114.83],b:[290.07,129.36],walk:true,name:'Kalaja e Tiranës',way:'685126660'};
+ for(const r of [extension,entry]){
+  assert.ok(isKalajaPromenade(r));
+  assert.ok(isKalajaPromenade({...r,a:r.b,b:r.a}));
+  for(const patch of [{highway:'residential'},{bridge:true},{walk:false},{cycle:true},{surface:'asphalt'},
+   {tags:{surface:'concrete'}},{way:'458859558'},{name:'Rruga Murat Toptani'}]){
+   assert.ok(!isKalajaPromenade({...r,...patch}));
+  }
+ }
+});

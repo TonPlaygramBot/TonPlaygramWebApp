@@ -170,12 +170,19 @@ function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pav
       return vec3(1.15,1.13,1.1)*(1.+edge+(.23*bond.y-.25*bond.x)*(1.-kerb));
      }
      if(vCorridorMaterial.x>17.5&&vCorridorMaterial.x<18.5){
-      // Pale stone with authored staggered joints. A promenade-wide grid stays
-      // continuous through the streamed segments and fades at distance.
-      vec2 local=mat2(.958,.286,-.286,.958)*(metres-vec2(188.36,137.99));
-      vec2 bond=stoneBond(local,fwidth(local),vec2(.51,.29),.5);
-      vec3 tone=vec3(1.44,1.39,1.30);
-      return tone*(1.0-.31*bond.x+.31*bond.y);
+      // Murat Toptani. Light square flags with an inlaid pebble strip
+      // and narrow pale dividers. The mask follows the local path width.
+      vec2 local=mat2(.937,.349,-.349,.937)*(metres-vec2(188.36,137.99));
+      vec2 span=fwidth(local);
+      vec2 flags=stoneBond(local,span,vec2(.31),0.);
+      float edge=abs(vCorridorMaterial.y-127.)/127.;
+      float aa=clamp(fwidth(edge),.003,.24);
+      float band=smoothstep(.59-aa,.59+aa,edge)*(1.-smoothstep(.94-aa,.94+aa,edge));
+      float inlay=1.-smoothstep(.026,.028+aa,abs(edge-.77));
+      vec2 setts=stoneBond(local,span,vec2(.113,.093),.5);
+      vec3 flint=vec3(.75,.77,.79)*(1.-.38*setts.x+.72*setts.y);
+      vec3 slab=vec3(1.49,1.48,1.45)*(1.-.39*flags.x+.23*flags.y);
+      return mix(slab,flint,band*(1.-inlay));
      }
      if(vCorridorMaterial.x<1.5){palette=vec3(1.72,1.49,1.20);tile=vec2(.94,.65);stagger=.5;}
      else if(vCorridorMaterial.x<2.5){palette=vec3(.70,.93,1.28);tile=vec2(.72,.48);stagger=.0;}
@@ -325,7 +332,8 @@ function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pav
     #ifdef USE_MAP
       // Suppress the square grid baked into the original slab texture
       // beneath smaller stonework and remove it under untiled paths.
-      float coverage=untiled?1.:surfaceId>25.5?.79:.39*step(.5,vPaving.z);
+      bool smallPavers=surfaceId>25.5||(surfaceId>17.5&&surfaceId<18.5);
+      float coverage=untiled?1.:smallPavers?.79:.39*step(.5,vPaving.z);
       diffuseColor.rgb=mix(diffuseColor.rgb,diffuse*vec3(.315,.294,.267),coverage);
     #endif`:
     'vec3 tone=urbanCorridorTone(vUrbanSurface);'}
