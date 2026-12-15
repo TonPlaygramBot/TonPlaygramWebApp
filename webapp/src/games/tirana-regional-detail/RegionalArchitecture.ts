@@ -27,7 +27,9 @@ export class RegionalArchitecture {
     // apartment grid over it puts windows and pipes through the authored wall.
     const skip=new Set([...HERO_IDS,...COMPLETED_BUILDING_IDS,...AGED_HOUSING.map(b=>b.id),
       ...Object.keys(NEIGHBOURHOOD_REFERENCE_PROFILES)]);
-    const sites=buildings.filter(b=>!skip.has(String(b.id))&&!b.siteUnderConstruction&&!b.part&&b.h>2&&b.p?.length>=3).map(b=>{
+    // Photo-reviewed walls already have their own trim and glazing. Keep
+    // them out of the nearby site budget once the source outline matches.
+    const sites=buildings.filter(b=>b.reviewedWall==null&&!skip.has(String(b.id))&&!b.siteUnderConstruction&&!b.part&&b.h>2&&b.p?.length>=3).map(b=>{
       const x=b.p.reduce((s:number,p:number[])=>s+p[0]/b.p.length,0),z=b.p.reduce((s:number,p:number[])=>s+p[1]/b.p.length,0);
       return {x,z,b,region:regionAt(x,z)};
     }).filter(s=>s.region);

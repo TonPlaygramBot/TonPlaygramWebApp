@@ -2,12 +2,12 @@
 // Paired street observations and limitations in docs/tirana-south-levels.md.
 export const REVIEWED_SOUTH_LEVELS = {
  '1184338118':{previous:3.2,anchor:[-1783.45, 851.74],vertices:8,version:1,levels:5,
-  method:'street',use:'apartments',label:'Irfan Tomini / Bajram Curri',
+  wall:0xb57391,elevation:1,method:'street',use:'apartments',label:'Irfan Tomini / Bajram Curri',
   evidence:'Visible minimum. A pale shop base and four rows of windows on the pink block at the end of the avenue',
   photo:'https://panoramax.xyz/#pic=f9a43aef-28de-4bc7-b47b-ad07ac5ed485',
   cm:[-178345,85174,-178610,84002,-184463,85325,-184228,86370,-183678,86245,-183350,87697,-182515,87508,-182814,86184]},
  '1290356267':{previous:3.2,anchor:[-1583.41, 1544.23],vertices:4,version:1,levels:6,
-  method:'street',use:'apartments',label:'Frang Bardhi / Unaza e Madhe',
+  wall:0xbd8275,elevation:2,method:'street',use:'apartments',label:'Frang Bardhi / Unaza e Madhe',
   evidence:'Visible minimum. Raised shops, a glazed band and four balcony rows on the salmon block. Top cropped',
   photo:'https://panoramax.xyz/#pic=c7a743af-6bf7-4e84-8733-3d60c4138207',
   cm:[-158341,154423,-155050,156283,-153976,154383,-157266,152522]},
@@ -22,7 +22,7 @@ export const REVIEWED_SOUTH_LEVELS = {
   photo:'https://panoramax.xyz/#pic=b408b202-c475-4127-85ec-66d132be8937',
   cm:[211429,202837,212618,202950,212446,204768,211257,204656]},
  '1300707929':{previous:3.2,anchor:[239.07, 2611.06],vertices:4,version:1,levels:3,
-  method:'street',use:'apartments',label:'Hiqmet Buzi',
+  wall:0xe3ddd2,elevation:3,method:'street',use:'apartments',label:'Hiqmet Buzi',
   evidence:'Visible minimum. Three rows below a flat roof on the central red and white block',
   photo:'https://panoramax.xyz/#pic=bc002b2d-1d95-49cd-8dc6-d830ff14b957',
   cm:[23907,261106,24057,262498,26073,262280,25921,260887]},

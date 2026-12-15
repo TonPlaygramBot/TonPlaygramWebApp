@@ -13,7 +13,7 @@ export const REVIEWED_NORTH_LEVELS = {
   photo:'https://panoramax.xyz/#pic=348a6f62-a95a-4e0e-a147-82d00cc31e98',
   cm:[-124699,-114685,-122904,-115516,-121493,-112468,-123288,-111637]},
  '1172625943':{previous:3.2,anchor:[-2042.35, -1420.65],vertices:10,version:1,levels:4,
-  method:'street',use:'apartments',label:'Northwest Tirana, market corner',
+  wall:0xe2d1af,elevation:6,method:'street',use:'apartments',label:'Northwest Tirana, market corner',
   evidence:'Visible minimum. The cream end wall beyond the white fence has three visible window rows above the market. The middle row has paired air conditioners. Trees obscure the higher wall',
   photo:'https://panoramax.xyz/#pic=193b2ebd-fc7c-451a-a623-adf78c97d5cb',
   cm:[-204235,-142065,-205152,-142504,-204632,-143593,-205193,-143860,-204627,-145044,-205145,-145292,-204877,-145854,-203391,-145145,-203980,-143912,-203469,-143667]},
