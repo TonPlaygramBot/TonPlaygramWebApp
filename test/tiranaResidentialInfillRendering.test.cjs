@@ -130,3 +130,23 @@ test('extra edges follow short ground spans and never add houses, plants or entr
     for(const layer of [original,mixed,plain])layer.dispose();
   }
 });
+
+test('mapped gate pairs keep their source centre open at both detail levels and yield to custom courses',async()=>{
+  const {ResidentialYards}=await bundle;
+  const {MAPPED_YARD_GATES}=await import('../webapp/src/games/tirana-environment/mappedYardGates.mjs');
+  for(const row of MAPPED_YARD_GATES){
+    const x=(row[0]+row[2])/2,z=(row[1]+row[3])/2;
+    const yards=new ResidentialYards(undefined,[],[],[],[row]);
+    const track=new ResidentialYards((u,v,pad)=>Math.hypot(x-u,z-v)<pad,[],[],[],[row]);
+    track.update({x,z});
+    assert.equal(track.group.children.length,0);
+    yards.update({x,z});
+    assert.equal(yards.group.children[0].name,'Oborret:gates:near');
+    assertOpening(yards.group,row);
+    yards.update({x:Math.floor(x/72)*72-55,z},true);
+    assert.equal(yards.group.children[0].name,'Oborret:gates:far');
+    assertOpening(yards.group,row);
+    track.dispose();
+    yards.dispose();
+  }
+});

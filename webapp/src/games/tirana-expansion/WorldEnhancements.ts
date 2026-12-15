@@ -8,6 +8,7 @@ import {NorthernTransitLayer} from '../tirana-street-life/NorthernTransitLayer';
 import {LEJ_LAJ_ID} from '../tirana-tabakeve/lejLajFrontage.mjs';
 import {LAMCE_ID} from '../tirana-tabakeve/lamceFrontage';
 import {ResidentialYards} from '../tirana-environment/ResidentialYards';
+import {MAPPED_YARD_GATES} from '../tirana-environment/mappedYardGates.mjs';
 import {YARD_INFILL_ROWS} from '../tirana-environment/yardInfillData.mjs';
 import {MappedPerimeterWalls} from '../tirana-environment/MappedPerimeterWalls';
 import {BoulevardLights} from '../tirana-environment/BoulevardLights';
@@ -140,7 +141,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.squareGardens=new SquareGardenLayer(raceRibbon);
     this.transit=new NorthernTransitLayer(raceRibbon,options.paving);
     this.group.add(this.lanaBanks.group,this.squareGardens.group,this.transit.group,this.residents.group);
-    this.yards=new ResidentialYards(raceRibbon,undefined,groundWorld.buildings,YARD_INFILL_ROWS);
+    this.yards=new ResidentialYards(raceRibbon,undefined,groundWorld.buildings,YARD_INFILL_ROWS,MAPPED_YARD_GATES);
     this.publicWaterPoints=new PublicWaterPointLayer(raceRibbon,options.paving);
     this.streetKioskPilot=new StreetKioskPilotLayer(groundWorld,NEIGHBOURHOOD.places,raceRibbon);
     this.streetKiosks=new StreetKiosks(NEIGHBOURHOOD.places,raceRibbon);
