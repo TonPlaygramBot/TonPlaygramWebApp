@@ -42,6 +42,7 @@ export type BodyState = {
   landUntil: number;
   crouched: boolean;
   crouchWanted: boolean;
+  resting?: boolean;
   stamina: number;
   gait: number;
   locomotion: string;
@@ -133,8 +134,8 @@ export class StreetSimulation {
   resume(): void;
   eye(): Point & { y: number };
   cars(): import('../shared/engine.mjs').Car[];
-  resolve(): StreetAction[];
-  execute(id: string, targetId?: string | null): boolean;
+  resolve(allowRest?: boolean): StreetAction[];
+  execute(id: string, targetId?: string | null, allowRest?: boolean): boolean;
   objective(): { title: string; detail: string; training: boolean; phase?:string;stage?:number;stages?:number;progress?:number;remaining?:number;integrity?:number;optionalObjective?:string };
 }
 export const TUTORIAL: readonly (readonly string[])[];

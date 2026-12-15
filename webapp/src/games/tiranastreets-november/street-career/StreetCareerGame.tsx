@@ -61,7 +61,7 @@ const storage = () => {
 };
 type Panel = 'journal' | 'arsenal' | 'map' | 'economy' | null;
 const actionIcons: Record<string, typeof ArrowUp> = {
-  jump: ArrowUp, crouch: ArrowDown, vault: ArrowUp, interact: Hand,
+  jump: ArrowUp, rest: ArrowDown, rise: ArrowUp, crouch: ArrowDown, vault: ArrowUp, interact: Hand,
   aim: Crosshair, guard: Shield, reload: RotateCw, kick: Zap, holster: Hand
 };
 export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='normal', storyPreview=false }: { onExit: () => void; initialOperation?:string; initialDifficulty?:string; storyPreview?:boolean }) {
@@ -232,6 +232,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
   const marketTask=runtime.current?.simulation.marketDeliveryTask();
   const skiTask=runtime.current?.simulation.lanaSkiMapTask();
   const context = view?.actions.find(a=>a.id==='interact'&&a.visible);
+  const rest = view?.actions.find(a=>(a.id==='rest'||a.id==='rise')&&a.visible&&a.enabled);
   const primary = view?.actions.find(
     (a) => a.id === 'fire' || a.id === 'punch'
   );
@@ -463,7 +464,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
               <>
                 {actionButton(p.weapon && p.weapon!=='punch' ? 'aim' : 'guard', 'aim')}
                 {actionButton(p.weapon && p.weapon!=='punch' ? 'reload' : 'kick', 'secondary')}
-                {actionButton('jump', 'jump')}
+                {actionButton(rest?.id ?? 'jump', 'jump')}
                 {primary && (
                   <button
                     className="tsc-slot-primary"

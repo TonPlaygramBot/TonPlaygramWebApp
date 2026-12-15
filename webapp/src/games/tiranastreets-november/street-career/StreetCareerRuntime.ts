@@ -499,6 +499,8 @@ export class StreetCareerRuntime {
   }
   setSettings(patch: Partial<StreetSettings>) {
     if (this.paused) this.pausedRenderBudget.invalidate(performance.now());
+    if (this.simulation.body.resting && patch.walkingView && patch.walkingView !== this.settings.walkingView)
+      this.simulation.body.resting = false;
     this.settings = loadSettings({getItem:()=>JSON.stringify({...this.settings,...patch})});
     if (patch.quality) this.renderer.setQuality(this.settings.quality);
     this.renderer.targetFps = this.settings.targetFps;
@@ -593,6 +595,9 @@ export class StreetCareerRuntime {
     if(!assignCarriedSlot(p,index,id,WEAPON_BY_ID))return false;
     return this.action(`equip:${id}`);
   }
+  private get allowRest() {
+    return !this.storyPreview && !this.royalePreview && this.renderer.thirdPersonOnFoot;
+  }
   action(action: string, targetId?: string | null) {
     if (this.storyPreview && /^(buy:|equip:)/.test(action)) return false;
     if (this.disposed || !this.ready) return false;
@@ -634,6 +639,7 @@ export class StreetCareerRuntime {
       }
       const item=action.startsWith('buy:')?action.slice(4):'';
       if(WEAPON_BY_ID.has(item)&&!this.state.players.local.inventory[item])return false;
+      if(this.simulation.body.resting)this.simulation.body.resting=false;
       interact(this.state, 'local', action);
       if (this.paused) this.pausedRenderBudget.invalidate(performance.now());
       this.simulation.body.combat = this.state.players.local.weapon
@@ -650,7 +656,7 @@ export class StreetCareerRuntime {
     const priorCraft=this.simulation.lanaSki?.current;
     const result = this.simulation.execute(
       action === 'vehicle' ? 'interact' : action,
-      targetId
+      targetId, this.allowRest
     );
     if(result&&priorCraft!==this.simulation.lanaSki?.current){
       this.input.releaseAll();
@@ -767,6 +773,7 @@ export class StreetCareerRuntime {
     this.last = now;
     const p = this.state.players.local;
     if (!this.paused && this.ready) {
+      if (this.simulation.body.resting && !this.allowRest) this.simulation.body.resting = false;
       this.simulation.setIntent(
         this.input.readStreet(this.renderer.yaw, this.renderer.pitch, !!p.carId,
           this.royalePreview&&this.simulation.access.parachute.royale===true&&this.simulation.access.parachute.open)
@@ -839,7 +846,7 @@ export class StreetCareerRuntime {
     this.raf = requestAnimationFrame(this.loop);
   };
   private emit() {
-    const actions=this.simulation.resolve();
+    const actions=this.simulation.resolve(this.allowRest);
     const match=this.royaleMatch,royale=match?.snapshot();
     this.publish({
       economy: this.simulation.economy,
