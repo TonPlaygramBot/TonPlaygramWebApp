@@ -62,6 +62,25 @@ test('footsteps follow ground and surface, skip airborne time, quicken at speed,
   assert.ok(count(7)>count(3));
 });
 
+test('procedural UI and movement takes stay distinct, tapered and under 360 KiB',()=>{
+  let bytes=0;
+  const keys=['ui-open','ui-sweep','ui-ready','shoe-scuff','shoe-splash','cloth-lift'];
+  for(const key of keys) {
+    const first=synthesizeFoley(key,0);
+    assert.deepEqual(first,synthesizeFoley(key,FOLEY_VARIANTS));
+    for(let i=0;i<FOLEY_VARIANTS;i++) {
+      const pcm=synthesizeFoley(key,i);
+      if (i) assert.notDeepEqual(pcm,first);
+      assert.ok(pcm[0]===0 && pcm.at(-1)===0);
+      const {peak,energy}=stat(pcm);
+      assert.ok(energy>1 && peak<.8,key);
+      bytes+=pcm.byteLength;
+    }
+  }
+  assert.ok(bytes<360*1024);
+  assert.ok(stat(synthesizeFoley('shoe-splash')).roughness > stat(synthesizeFoley('shoe-scuff')).roughness);
+});
+
 test('city, Lana and rolling loops are distinct and their crossfade limits seam discontinuity', () => {
   const kinds=['city','river','rolling'];
   const loops=kinds.map(synthesizeStreetBed);

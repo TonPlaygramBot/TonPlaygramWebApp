@@ -155,3 +155,66 @@ test('a discontinuity clears the relay gesture, and a moving gait never plants t
  for(let k=0;k<20;k++)m.step({royalePulse:.7},4,k/30,1/30,0);
  assert.deepEqual([m.brace,m.nod,m.relief],[0,0,0]);
 });
+
+test('a close regroup checks the recorded bend instead of skipping through a wall',()=>{
+ const sim={body:{grounded:true,y:.08},player:{...ground,health:100}};
+ const runner={...ground,runner:createRunner(92,0)},trail=new BuddyTrail();
+ let now=0;
+ for(const [x,z] of [[0,0],[0,2],[0,4],[2,4],[4,4],[4,2],[4,0]]){
+  Object.assign(sim.player,{x,z});
+  trail.record(sim,now+=.2);
+ }
+ let checks=0;
+ const next=trail.follow(runner,sim.player,area,null,true,q=>{checks++;return q.x<1.8;});
+ assert.deepEqual([next.x,next.z],[0,4]);
+ assert.ok(checks<=4);
+ assert.equal(trail.follow(runner,sim.player,area,null,true,()=>true),null);
+ assert.equal(trail.follow(runner,sim.player,area,null,true,()=>false),null);
+ trail.record(sim,now+7);
+ assert.equal(trail.follow(runner,sim.player,area,null,true,q=>q.x<1.8),null);
+});
+
+test('an injured companion can meet the team in a narrow shared-recovery area',()=>{
+ const {sim,match,ally,tick}=fixture();
+ Object.assign(sim.player,{x:0,z:0});
+ Object.assign(ally,{x:-10,z:0});
+ sim.world.clearance=p=>distance(p,ground)>5;
+ tick();
+ assert.equal(ally.royaleAid,'joining');
+ assert.ok(distance(ally.goal.point,ground)>5&&distance(ally.goal.point,ground)<7);
+ assert.equal(ally.health,58);
+ for(let i=0;i<5;i++)tick();
+ assert.equal(ally.royaleAid,'sharing');
+ assert.equal(ally.health,58);
+ for(let i=0;i<4;i++)tick();
+ assert.equal(match.relays.shared,1);
+ assert.equal(ally.health,73);
+});
+
+test('a match-local call brings the companion around the end of a short wall, then waits with space',()=>{
+ const sim={world:newWorld(),cars:()=>[],state:{npcs:[],pickups:[]},
+  player:{...ground,id:'local',health:100},body:{grounded:true,y:.08}};
+ const match=new RoyaleMatch3D(sim,ground,{mode:'duo',zoneSeed:92,seatCount:3});
+ const ally=match.ally;
+ Object.assign(ally,ground);
+ Object.assign(match.bots[1],{x:-60,z:-30});
+ for(const [x,z] of [[0,0],[0,2],[0,4],[2,4],[4,4],[4,2],[4,0]]){
+  Object.assign(sim.player,{x,z});
+  match.buddyTrail.record(sim,match.time+=.2);
+ }
+ // A short wall at x=2 ends at z=3.
+ sim.world.clear=(a,b)=>(a.x-2)*(b.x-2)>0||a.z+(b.z-a.z)*(2-a.x)/(b.x-a.x)>=3;
+ sim.world.move=(p,dx,dz)=>{
+  if(!sim.world.clear(p,{x:p.x+dx,z:p.z+dz}))return true;
+  p.x+=dx;p.z+=dz;return false;
+ };
+ assert.ok(match.cueAlly());
+ for(let i=0;i<10;i++){
+  const prev={x:ally.x,z:ally.z};
+  match.step(.1);match.step(.1);
+  if(!i)assert.equal(ally.royaleNavigation,'trail');
+  assert.ok(distance(prev,ally)<1.4&&sim.world.clear(prev,ally));
+ }
+ assert.ok(ally.x>2&&ally.goal.wait&&distance(ally,sim.player)>1.25);
+ assert.deepEqual([sim.player.x,sim.player.z],[4,0]);
+});

@@ -12,7 +12,7 @@ test('a seeded 30-seat round has independent movement on the real Tirana collisi
  const match=new RoyaleMatch3D(sim,sim.player,{mode:'duo',seatCount:30,zoneSeed:68});
  assert.equal(match.snapshot().remaining,30);
  const stats=match.bots.map(b=>({x:b.x,z:b.z,distance:0,intents:new Set(),effort:new Set(),min:100}));
- const decisions=new Set();
+ const decisions=new Set(),stops=new Set(),walkers=new Set();
  let updates=0,previous=0;
  for(let i=0;i<24*60&&!match.result;i++){
   state.elapsed=(i+1)/60;
@@ -33,6 +33,12 @@ test('a seeded 30-seat round has independent movement on the real Tirana collisi
    row.intents.add(bot.royaleIntent);
    row.effort.add(bot.royaleExertion);
    decisions.add(bot.royaleIntent);
+   const stop=bot.runner.waypoint;
+   if(bot.goal?.type==='roam'&&stop&&!stop.failed&&!bot.goal.resting&&
+     Math.hypot(bot.x-stop.x,bot.z-stop.z)<1.9){
+    stops.add(stop);
+    walkers.add(bot.id);
+   }
   });
  }
  const data={
@@ -41,10 +47,12 @@ test('a seeded 30-seat round has independent movement on the real Tirana collisi
   changedIntent:stats.filter(row=>row.intents.size>1).length,
   changedGait:stats.filter(row=>row.effort.size>1).length,
   spentStamina:stats.filter(row=>row.min<99).length,
+  stopsReached:stops.size,entrantsAtStops:walkers.size,
   decisions:[...decisions].sort(),checkedEdges:match.routes.attempts,detours:match.routes.completed
  };
  t.diagnostic(JSON.stringify(data));
  assert.ok(data.moved>=24&&data.changedIntent>=12&&data.changedGait>=12&&data.spentStamina>3);
+ assert.ok(data.entrantsAtStops>=3,'multiple independent runners must finish a walk before their stop expires');
  assert.ok(data.checkedEdges<=updates*4);
  assert.ok(decisions.has('buddy')&&decisions.has('roam'));
 });

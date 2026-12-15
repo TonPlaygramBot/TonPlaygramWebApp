@@ -6,7 +6,7 @@ import { GLTFLoader } from '../webapp/node_modules/three/examples/jsm/loaders/GL
 import { clone } from '../webapp/node_modules/three/examples/jsm/utils/SkeletonUtils.js';
 import { fitRoyaleWardrobe } from '../webapp/src/games/tiranastreets-november/battle-royale/royaleWardrobe.mjs';
 import { RoyalePresence } from '../webapp/src/games/tiranastreets-november/battle-royale/royalePresence.mjs';
-import { ROYALE_HUMANS } from '../webapp/src/games/tiranastreets-november/battle-royale/royaleHumanRoster.mjs';
+import { ROYALE_CATALOGUE, ROYALE_HUMANS, ROYALE_RESERVES } from '../webapp/src/games/tiranastreets-november/battle-royale/royaleHumanRoster.mjs';
 import { HumanoidAnimation } from '../webapp/src/games/tiranastreets-november/street-career/humanoidAnimation.mjs';
 import { humanoidBones } from '../webapp/src/games/tiranastreets-november/street-career/humanoidRig.mjs';
 
@@ -51,6 +51,24 @@ test('travel, recovery and step rhythm use elapsed time and reset across discont
   for(const [phase,f] of fatigue)assert.ok(Math.abs(phase-fatigue[0][0])+Math.abs(f-fatigue[0][1])<1e-10);
 });
 
+test('stride consumes rendered travel once even when skeleton ticks are skipped',()=>{
+  const full=new RoyalePresence(73),sparse=new RoyalePresence(73);
+  for(let i=1;i<=12;i++){
+    const dx=i<=6?.02:0,dz=i>6?.02:0;
+    for(const m of [full,sparse])m.travel(dx,dz,0,1/60,false);
+    full.step({},1.2,i/60,1/60,0);
+  }
+  sparse.step({},1.2,.2,.2,0);
+  assert.ok(Math.abs(full.phase-sparse.phase)<1e-10);
+  const stopped=sparse.phase;
+  sparse.step({},1.2,.3,.1,0);
+  assert.equal(sparse.phase,stopped,'filtered speed cannot drive a blocked foot');
+  sparse.travel(0,.05,0,.03,false);
+  sparse.travel(0,25,0,.03,true);
+  sparse.step({},1.2,.4,.1,0);
+  assert.equal(sparse.phase,stopped,'placement discards travel queued before a snap');
+});
+
 test('Royale response uses the match clock, including skipped poses, first sight and round resets',()=>{
   const m=new RoyalePresence(23), n={health:100,anim:'run'};
   m.response(n,1,true);
@@ -82,7 +100,7 @@ test('Royale response uses the match clock, including skipped poses, first sight
   assert.equal(m.settle,1,'reduced motion skips the fall');
 });
 
-for(const asset of ROYALE_HUMANS) test(asset.label+' keeps its bind pose, stable movement and independent materials', async()=>{
+for(const asset of ROYALE_CATALOGUE) test(asset.label+' keeps its bind pose, stable movement and independent materials', async()=>{
   const g=await source(asset),a=instance(g),b=instance(g);
   const {root,model,bones,loc}=a;
   const template=[];
@@ -107,6 +125,32 @@ for(const asset of ROYALE_HUMANS) test(asset.label+' keeps its bind pose, stable
   const animation=new HumanoidAnimation(root,model,g.animations,42);
   animation.royaleTravel(0,0,0,0,true);
   const bot={avatarId:asset.id,kind:'royale-opponent',health:100};
+  if(!animation.locomotion.walk){
+    // Verify actual ankle positions on the translated skin, including
+    // intermediate twist joints on the MakeHuman calf chains.
+    bot.anim='walk';
+    const bind=bones.get('leftfoot').position.clone();
+    for(const speed of [1.6,-1.6,4.5]){
+      let measured=0,peak=0,previous;
+      for(let i=1;i<=120;i++){
+        const dz=speed/60;
+        root.position.z+=dz;
+        animation.royaleTravel(0,dz,0,1/60,false);
+        animation.update(bot,i/60,1/60,Math.abs(speed),0);
+        const foot=loc('leftfoot'),m=animation.presence;
+        const phase=m.phase/(2*Math.PI);
+        if(i>48&&phase>.09&&phase<m.stance-.08){
+          measured++;
+          peak=Math.max(peak,Math.hypot(foot.x-previous.x,foot.z-previous.z));
+        }
+        assert.ok(bones.get('leftfoot').position.distanceTo(bind)<1e-8);
+        previous=foot;
+      }
+      assert.ok(measured>8&&peak<.004,'planted shoe drift '+peak+' at '+speed);
+    }
+    root.position.z=0;
+    animation.royaleTravel(0,0,0,0,true);
+  }
   const start=bones.get('head').quaternion.clone();
   let low=Infinity,high=-Infinity;
   for(let i=0;i<54;i++){
@@ -155,7 +199,11 @@ for(const asset of ROYALE_HUMANS) test(asset.label+' keeps its bind pose, stable
     if(i===17){
       braced=bones.get('head').quaternion.clone();
       assert.ok(animation.presence.brace>.96);
+      if(!animation.locomotion.idle)
+        assert.ok(loc('lefthand').z-loc('leftarm').z>.28,'partner offers the lead hand');
     }
+    if(i===28&&!animation.locomotion.idle)
+      assert.ok(loc('lefthand').y-loc('righthand').y>.33,'one free hand rises with the nod');
     if(i>17)delta=Math.max(delta,bones.get('head').quaternion.angleTo(braced));
     maxNod=Math.max(maxNod,animation.presence.nod);
     for(const k of ['leftfoot','rightfoot','hips','head','lefthand','righthand'])
@@ -214,5 +262,26 @@ for(const asset of ROYALE_HUMANS) test(asset.label+' keeps its bind pose, stable
     assert.equal(o.geometry,geometry);
     assert.equal(o.material,material);
     assert.equal(o.geometry.attributes.kitRest,undefined);
+  }
+});
+
+test('the active cast stays at five with two credited game-ready skins and two legacy appearances',async()=>{
+  assert.equal(ROYALE_HUMANS.length,5);
+  assert.deepEqual(ROYALE_RESERVES.map(x=>x.id),['royale-adrian','royale-operator']);
+  assert.equal(new Set(ROYALE_CATALOGUE.map(x=>x.id)).size,7);
+  for(const id of ['royale-field','royale-night']){
+    const actor=ROYALE_HUMANS.find(x=>x.id===id);
+    const bytes=await readFile(new URL('../webapp/public'+actor.url,import.meta.url));
+    const doc=JSON.parse(bytes.subarray(20,20+bytes.readUInt32LE(12)).toString());
+    assert.ok(bytes.length<3100000);
+    assert.match(doc.asset.copyright,/MakeHuman.*Elvaerwyn.*Punkduck.*Mindfront.*CC-BY-4.0/);
+    assert.ok(!doc.animations?.length);
+    let triangles=0;
+    for(const mesh of doc.meshes) for(const p of mesh.primitives){
+      triangles+=doc.accessors[p.indices].count/3;
+      assert.equal(doc.accessors[p.attributes.POSITION].count,doc.accessors[p.attributes.WEIGHTS_0].count);
+    }
+    assert.ok(triangles>20000 && triangles<30000);
+    assert.ok(doc.images.length>=1);
   }
 });

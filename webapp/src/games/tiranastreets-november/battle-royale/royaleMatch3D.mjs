@@ -464,7 +464,10 @@ export class RoyaleMatch3D{
    if(isAlly&&p.health>0&&goal.type!=='zone'){
     const traffic=()=>cars??=sim.cars();
     const rendezvous=this.link.relayGoal(b,localMotion,this.relays.view,arena,floor,traffic,this.time);
-    const checkpoint=this.buddyTrail.follow(b,p,arena,rendezvous,called);
+    const checkpoint=this.buddyTrail.follow(b,p,arena,rendezvous,called,
+     localMotion.active&&Math.abs(localMotion.y-b.y)<1.2
+      ?step=>floor.clear(raised(b),raised(step===p?localMotion:step),traffic())
+      :undefined);
     if(goal.type==='roam'||b.runner.regroup){
      const acknowledge=b.royalePulse>.3&&!called&&localMotion.active&&Math.hypot(localMotion.vx,localMotion.vz)<.8&&
       gap(b,p)<9&&Math.abs(localMotion.y-b.y)<1.2&&floor.clear(raised(b),raised(localMotion),traffic());
@@ -584,7 +587,11 @@ export class RoyaleMatch3D{
     if(b.blocked>=9){
      if(type==='pickup'){b.skipPickup=point.id;b.retryPickupAt=this.time+4;}
      else if(type==='contest'||type==='search'){b.skipContest=point.id;b.retryContestAt=this.time+2.2;b.observed=null;}
-     else if(type==='roam'){b.turn=(b.turn+1)%16;b.runner.waypoint=null;}
+     else if(type==='roam'){
+      b.turn=(b.turn+1)%16;
+      b.runner.lastStop=b.runner.waypoint;
+      b.runner.waypoint=null;
+     }
      else if(type==='buddy')b.buddyTurn=((b.buddyTurn??0)+1)%9;
      else if(type==='retreat')b.retreat=null;
      else {b.zoneRepath=((b.zoneRepath??0)+1)%6;b.side=1-(b.side??0);}

@@ -1,3 +1,4 @@
+import {avatarArtwork,finishArtwork} from './street-career/avatarArtwork';
 import {pocketWeapon} from './PocketWeapons';
 import type {HeldDisplayPose} from './street-career/royaleHeldMotion.mjs';
 import {npcWeaponPose} from './shared/npcWeaponPose.mjs';
@@ -174,6 +175,7 @@ export class LivingVisuals {
       }
       hideAuthoredWeaponHands(source, url);
       prepared = prepareWeaponScene(source);
+      finishArtwork(prepared,url);
       const wrapper = calibrateWeaponModel(prepared,url,1);
       wrapper.traverse(o=>{if(o instanceof THREE.Mesh)o.castShadow=true;});
       if (prepared !== source) releaseBatchedSourceGeometry(source);
@@ -197,7 +199,7 @@ export class LivingVisuals {
     if (this.disposed) return;
     const weapon = entity.weapon || "",
       config = WEAPON_BY_ID.get(weapon),
-      name = 'anim' in entity && entity.anim==='spray' ? 'pepper-spray' : config ? weaponModelFile(config.model) : "";
+      name = 'anim' in entity && entity.anim==='spray' ? 'pepper-spray' : config ? weaponModelFile(avatarArtwork(config.model)) : "";
     let holder = this.holders.get(id);
     if (!holder) {
       holder = { group: new THREE.Group(), weapon: "" };

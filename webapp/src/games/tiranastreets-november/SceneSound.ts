@@ -1,6 +1,6 @@
 export type SoundPoint = { x: number; y?: number; z: number };
 import {LUDO_CAPTURE_MISSILE_LAUNCH_SOUND_URL,LUDO_CAPTURE_MISSILE_IMPACT_SOUND_URL} from '../../utils/ludoSfx.js';
-import {CITY_MIX_AUDIO_FILES, cityMixClip, worldCityCue, type MotorMix} from './cityMixAudio.mjs';
+import {CITY_MIX_AUDIO_FILES, cityMixClip, worldCityCue, localCityCue, type MotorMix} from './cityMixAudio.mjs';
 import {gameAudioLayers, type GameAudioLayer} from './gameAudioLayers.mjs';
 import {STREET_AUDIO_FILES, recordedStreetClip} from './recordedStreetAudio.mjs';
 import {AMBIENCE_SAMPLE_RATE,FOLEY_SAMPLE_RATE,FOLEY_VARIANTS,streetFoleyKey,synthesizeFoley,synthesizeStreetBed} from './streetFoley.mjs';
@@ -8,7 +8,9 @@ type BedName = 'city' | 'river' | 'rolling';
 type EventPoint = SoundPoint & { at?: number; owner?: string; severity?: number; hitKind?: string };
 type RecentCue = SoundPoint & { group: string; owner?: string; time: number };
 const takeRates = [1, .976, 1.032, .989, 1.015];
-type Voice = { source: AudioScheduledSourceNode; nodes: AudioNode[]; clean: () => void };
+type VoiceGroup = 'progress' | 'step';
+type Placement = { offset?: number; rate?: number; pan?: number; endPan?: number; group?: VoiceGroup };
+type Voice = { source: AudioScheduledSourceNode; nodes: AudioNode[]; clean: () => void; group?: VoiceGroup; gain?: GainNode };
 type Loop = { source: OscillatorNode; gain: GainNode; filter: BiquadFilterNode; pan: StereoPannerNode };
 type Ambience = { source: AudioBufferSourceNode; gain: GainNode; filter: BiquadFilterNode; recorded: boolean };
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
@@ -24,6 +26,7 @@ export class SceneSound {
   private ambienceLoops = new Map<BedName, Ambience>();
   private motorLoops: Ambience[] = [];
   private fadingAmbience = new Set<Ambience>();
+  private requestedVariations = false;
   private recordings = new Map<string, AudioBuffer>();
   private listener: SoundPoint = { x: 0, y: 0, z: 0 };
   private yaw = 0;
@@ -36,6 +39,8 @@ export class SceneSound {
   private foleyBuffers = new Map<string, AudioBuffer>();
   private foleySequence = new Map<string, number>();
   private recent: RecentCue[] = [];
+  private progress?: { start: number; until: number; swept: boolean };
+  private footSide = -1;
   get activeVoices() { return this.voices.size; }
   async unlock() {
     if (this.disposed) return;
@@ -120,11 +125,12 @@ export class SceneSound {
   }
   burst(duration: number, frequency: number, volume: number, type: BiquadFilterType = 'lowpass', at?: SoundPoint) { this.play(duration, frequency, volume, at, false, frequency, type); }
   tone(frequency: number, duration: number, volume: number, end = frequency, at?: SoundPoint) { this.play(duration, frequency, volume, at, true, end); }
-  private playBuffer(buffer: AudioBuffer, at?: SoundPoint, level = 1, cutoff = 18000, slice?: { start: number; duration: number }, offset = 0, rate = 1) {
+  private playBuffer(buffer: AudioBuffer, at?: SoundPoint, level = 1, cutoff = 18000, slice?: { start: number; duration: number }, placement: Placement = {}) {
     const c = this.context, space = this.spatial(at);
     if (!c || !this.master || this.paused || this.disposed || !this.gain ||
       c.state !== 'running' || !this.hasRoom(space.gain)) return false;
     const source = c.createBufferSource(), gain = c.createGain(), pan = c.createStereoPanner(), filter = c.createBiquadFilter();
+    const {rate = 1, offset = 0, group} = placement;
     source.buffer = buffer;
     source.playbackRate.value = rate;
     const when = c.currentTime + space.delay + offset;
@@ -137,11 +143,15 @@ export class SceneSound {
       gain.gain.setValueAtTime(level * space.gain, end - .018);
       gain.gain.linearRampToValueAtTime(0, end);
     } else gain.gain.value = level * space.gain;
-    pan.pan.value = space.pan;
+    pan.pan.value = placement.pan ?? space.pan;
+    if (placement.endPan != null) {
+      pan.pan.setValueAtTime(pan.pan.value,when);
+      pan.pan.linearRampToValueAtTime(placement.endPan,when+.86*(slice?.duration ?? buffer.duration)/rate);
+    }
     filter.type = 'lowpass';
     filter.frequency.value = Math.min(cutoff, c.sampleRate / 2);
     source.connect(filter).connect(gain).connect(pan).connect(this.master);
-    const voice: Voice = {source,nodes:[source,filter,gain,pan],clean:()=>{}};
+    const voice: Voice = {source,group,gain,nodes:[source,filter,gain,pan],clean:()=>{}};
     voice.clean=()=>{if(!this.voices.delete(voice))return;voice.nodes.forEach(n=>n.disconnect());};
     source.onended = voice.clean;
     this.voices.add(voice);
@@ -153,7 +163,7 @@ export class SceneSound {
     const buffer = this.samples.get(key);
     return buffer ? this.playBuffer(buffer,at) : false;
   }
-  foley(key: string, at?: SoundPoint, level = .75) {
+  foley(key: string, at?: SoundPoint, level = .75, placement?: Placement) {
     const c = this.context, space = this.spatial(at);
     if (!c || this.paused || this.disposed || !this.gain || c.state !== 'running' ||
       !this.hasRoom(space.gain)) return;
@@ -162,7 +172,7 @@ export class SceneSound {
     const recorded = clip && this.recordings.get(clip.bank);
     const cutoff = at ? 900 + 11000 * Math.pow(space.gain, 1.45) : 13500;
     if (recorded && clip && clip.start + clip.duration <= recorded.duration + .001 &&
-      this.playBuffer(recorded, at, level * clip.gain, Math.min(clip.cutoff ?? cutoff, cutoff), clip)) {
+      this.playBuffer(recorded, at, level * clip.gain, Math.min(clip.cutoff ?? cutoff, cutoff), clip, placement)) {
       this.foleySequence.set(key, take + 1);
       return;
     }
@@ -175,9 +185,40 @@ export class SceneSound {
       buffer.copyToChannel(pcm, 0);
       this.foleyBuffers.set(id, buffer);
     }
-    if (this.playBuffer(buffer, at, level, cutoff)) this.foleySequence.set(key, take + 1);
+    if (this.playBuffer(buffer, at, level, cutoff, undefined, placement)) this.foleySequence.set(key, take + 1);
   }
-  playAction(cue: string, level: number, at?: SoundPoint, layer?: GameAudioLayer) {
+  // The optional bank only replaces tails, so the main cue never waits
+  // for a fetch or gains extra voices. A late decode cannot replay a cue.
+  private async loadVariations(context: AudioContext) {
+    this.requestedVariations = true;
+    const network = (globalThis.navigator as {connection?:{saveData?:boolean}} | undefined)?.connection;
+    if (network?.saveData) return;
+    try {
+      const response = await fetch('/assets/tirana-street-audio/v3/contact-variations.mp3',
+        {signal:this.sampleAbort.signal});
+      if (!response.ok || this.disposed) return;
+      const buffer = await context.decodeAudioData(await response.arrayBuffer());
+      if (!this.disposed && context === this.context && buffer.duration >= 3.19)
+        this.recordings.set('contact-variations',buffer);
+    } catch { /* Continue using the base contact bank. */ }
+  }
+  private surfaceTail(kind: string, at: EventPoint | undefined, layer: GameAudioLayer, level: number) {
+    if (kind !== 'hit' && kind !== 'fracture') return false;
+    const family = kind === 'fracture' ? 2 : at?.hitKind === 'vehicle' ? 1 : 0;
+    const bank = this.recordings.get('contact-variations');
+    if (!bank) {
+      if (this.context && !this.requestedVariations) void this.loadVariations(this.context);
+      return false;
+    }
+    const key = 'surface:' + family, take = this.foleySequence.get(key) ?? 0;
+    const start = (family * 3 + take % 3) * .36;
+    const cutoff = Math.min(layer.cutoff ?? 13000, 1350 + 11000 * Math.pow(this.spatial(at).gain,1.3));
+    if (!this.playBuffer(bank,at,level,cutoff,{start,duration: Math.min(.31,layer.duration ?? .31)},
+      {offset:layer.offset,rate:layer.rate})) return false;
+    this.foleySequence.set(key,take+1);
+    return true;
+  }
+  playAction(cue: string, level: number, at?: SoundPoint, layer?: GameAudioLayer, group?: VoiceGroup) {
     const buffer = this.recordings.get('game-cues');
     // Distinct surface takes sharing a clip advance independently.
     const key = 'action-bank:' + cue + ':' + (layer?.cutoff ?? ''), take = this.foleySequence.get(key) || 0;
@@ -186,12 +227,81 @@ export class SceneSound {
     const cutoff = at ? 1350 + 11000 * Math.pow(this.spatial(at).gain,1.3) : 13000;
     const clip = layer?.duration ? {...slice, duration: Math.min(slice.duration, layer.duration)} : slice;
     const rate = layer ? (layer.rate ?? 1) * takeRates[take % takeRates.length] : 1;
-    if (!this.playBuffer(buffer,at,level,Math.min(cutoff,layer?.cutoff ?? cutoff),clip,layer?.offset,rate)) return false;
+    if (!this.playBuffer(buffer,at,level,Math.min(cutoff,layer?.cutoff ?? cutoff),clip,{offset:layer?.offset,rate,group})) return false;
     this.foleySequence.set(key, take+1);
     return true;
   }
   private lastMetalFoley = -Infinity;
-  resetTimeline() { this.recent.length = 0; this.lastMetalFoley = -Infinity; }
+  private release(group: VoiceGroup) {
+    const now = this.context?.currentTime ?? 0;
+    for (const voice of this.voices) {
+      if (voice.group !== group || !voice.gain) continue;
+      voice.group = undefined;
+      const level = voice.gain.gain;
+      if (level.cancelAndHoldAtTime) level.cancelAndHoldAtTime(now);
+      else level.cancelScheduledValues(now);
+      level.setTargetAtTime(0,now,.003);
+      voice.source.stop(now+.016);
+    }
+  }
+  resetTimeline() {
+    this.recent.length = 0;
+    this.lastMetalFoley = -Infinity;
+    this.progress = undefined;
+    this.footSide = -1;
+    this.release('progress');
+    this.release('step');
+  }
+  footfall(key: string, level: number) {
+    if (this.paused || this.disposed || !this.gain) return;
+    const side = this.footSide;
+    this.footSide *= -1;
+    this.foley(key,undefined,level,{group:'step',pan:side*.13});
+    if (this.voices.size >= this.maxVoices - 4) return;
+    // The recorded pavement and wet step share a bank. Give the latter
+    // its own water texture, with a short grit tail on softer surfaces.
+    const wet = key === 'step-wet';
+    const amount = wet ? .63 : key === 'step-soft' ? .41 : .21;
+    this.foley(wet ? 'shoe-splash' : 'shoe-scuff',undefined,amount*level,
+      {group:'step',offset:.028,pan:side*.19,endPan:side*.32});
+  }
+  lift() {
+    this.release('step');
+    this.foley('cloth-lift',undefined,.42,{pan:-.15,endPan:.12});
+  }
+  private actionMarker(ready: boolean) {
+    const cue = ready ? localCityCue('reload-complete') : worldCityCue('reload');
+    this.foley(ready ? 'ui-ready' : 'ui-open',undefined,ready ? .43 : .36,
+      {group:'progress',pan:ready ? .11 : -.11});
+    if (cue && this.voices.size < this.maxVoices - 4) {
+      this.playAction(cue.cue,cue.level*.78,undefined,{...cue,duration:.19,cutoff:7400},'progress');
+    }
+  }
+  // A presentation clock only. No timer predicts a successful completion:
+  // the simulation must send its actual ready marker for the current run.
+  actionProgress(now: number, until: number, start?: number, finish?: number) {
+    if (this.paused || this.disposed || !this.gain) return;
+    const progress = this.progress;
+    if (progress && (now < progress.start || until !== progress.until || now >= progress.until)) {
+      this.release('progress');
+      this.progress = undefined;
+      if (finish != null && finish >= progress.until - 1e-6 && finish <= now &&
+        now-finish <= .16 && !(until > now)) this.actionMarker(true);
+    }
+    if (!this.progress && start != null && start <= now && until > now && Number.isFinite(until)) {
+      this.release('progress');
+      this.progress = { start, until, swept:false };
+      // A delayed frame may already be at the midpoint. Do not replay an
+      // opening cue over the transition when catching up.
+      if (now-start <= .16) this.actionMarker(false);
+    }
+    const current = this.progress;
+    if (!current || current.swept || now-current.start < (current.until-current.start)*.5) return;
+    current.swept = true;
+    if (current.until-now >= .24 && now-current.start >= .2 && this.voices.size < this.maxVoices - 4) {
+      this.foley('ui-sweep',undefined,.38,{pan:-.32,endPan:.32,group:'progress'});
+    }
+  }
   private repeated(group: string, point: EventPoint, now: number) {
     // One world event may have several visual markers. Compare simulation
     // times so distinct cues in a slow render frame still play separately.
@@ -222,7 +332,9 @@ export class SceneSound {
       const detail = mix[1];
       if (detail && space.gain > .25 && this.voices.size < this.maxVoices - 4) {
         const presence = clamp((space.gain - .25) * 2, 0, 1);
-        if (this.playAction(detail.cue,detail.level*presence,at,detail) && kind === 'shot') this.lastMetalFoley = now;
+        const level = detail.level * presence;
+        if (!this.surfaceTail(kind,at,detail,level) && this.playAction(detail.cue,level,at,detail)
+            && kind === 'shot') this.lastMetalFoley = now;
       }
       return;
     }
@@ -248,7 +360,7 @@ export class SceneSound {
       this.play(.8, 1500, .18, at, false, 1500, 'lowpass', .16);
     } else if (kind === 'fracture') { this.burst(.55, 1900, .33, 'bandpass', at); this.play(1.25, 450, .3, at, false, 450, 'lowpass', .12); }
     else if (kind === 'ignite' || kind === 'fire') this.burst(.7, 700, .19, 'lowpass', at);
-    else if (kind === 'reload') { this.burst(.09, 3200, .15, 'highpass', at); this.play(.09, 2400, .12, at, false, 2400, 'highpass', .2); }
+    else if (kind === 'reload') this.foley('ui-open',undefined,.36,{group:'progress'});
     else if (['purchase', 'loot', 'objective'].includes(kind)) this.tone(660, .22, .1, 990);
   }
   loop(name: string, frequency: number, volume: number, cutoff = 500, type: OscillatorType = 'sawtooth', pan = 0) {

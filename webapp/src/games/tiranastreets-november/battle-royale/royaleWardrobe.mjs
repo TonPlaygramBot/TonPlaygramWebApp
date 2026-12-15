@@ -107,8 +107,9 @@ export function fitRoyaleWardrobe(root,model,assetId,seed,ally=false) {
     const jersey=athlete&&/^MI_Superhero/.test(name);
     const hair=athlete&&/^MI_Hair/.test(name);
     const suit=assetId==='royale-operator'&&/^(Suit|Hair|Tie)$/.test(name);
+    const newKit=(assetId==='royale-field'||assetId==='royale-night')&&/^(Olive field carrier|Ballistic nylon|Graphite)$/.test(name);
     const fabric=/^(Mark_Kitel_1|pol_jaket|Mark_Pants_1|pol_pants)$/.test(name);
-    if(!jersey&&!hair&&!suit&&!fabric)return;
+    if(!jersey&&!hair&&!suit&&!fabric&&!newKit)return;
     const mat=mesh.material=original.clone();
     owned.push(()=>{mesh.material=original;mat.dispose();});
     if(jersey) {
@@ -116,7 +117,11 @@ export function fitRoyaleWardrobe(root,model,assetId,seed,ally=false) {
       shirt(mat,colors,assetId==='royale-maya');
     } else if(hair||name==='Hair')mat.color.setHex(colors[2]);
     else if(suit)mat.color.setHex(colors[name==='Tie'?1:0]);
-    else mat.color.lerp(new T.Color(colors[0]),.48);
+    else if(newKit) {
+      // Slight per-person differences on cloth, leaving faces and lenses alone.
+      const accent=ally ? 0x234052 : [0x404955,0x604f47,0x2c3a50,0x4c484e,0x505643,0x544d3e][palette];
+      mat.color.lerp(new T.Color(accent),name==='Graphite'?.12:.21);
+    } else mat.color.lerp(new T.Color(colors[0]),.48);
   });
   root.userData.royaleKit=palette;
   return ()=>{for(const release of owned)release();owned.length=0;};

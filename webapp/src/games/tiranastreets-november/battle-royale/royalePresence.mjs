@@ -6,12 +6,20 @@ const clamp=MathUtils.clamp;
 const tau=2*Math.PI;
 const smooth=MathUtils.smoothstep;
 
+// Normalized forward displacement for a single shoe. The supporting foot
+// travels back at the root's speed. Only the free foot eases forward.
+export function groundedStep(phase,stance) {
+  return phase<=stance ? .5*stance-phase : stance*(smooth(phase,stance,1)-.5);
+}
+
 // Motion belongs to an instance, not a model template. Distances and turns
 // come from the interpolation actually presented to the camera.
 export class RoyalePresence {
   constructor(seed) {
     this.seed=(seed%997)/997;
+    this.lead=this.seed<.5?1:-1;
     this.phase=this.seed*tau;
+    this.distance=0;
     this.side=0;this.forward=1;this.gaze=0;this.fatigue=0;this.strength=0;
     this.breath=this.phase;this.turn=0;
     this.pivot=0;this.shift=0;this.previousSpeed=undefined;
@@ -26,6 +34,7 @@ export class RoyalePresence {
   // Observe even frames that skip an expensive skeleton update. Royale's
   // movement state can replace "hit" before the next rendered frame.
   response(n,time,snap=false,calm=false) {
+    this.calm=calm;
     const reset=snap||this.health===undefined||time<this.sampleTime;
     const out=n.health<=0;
     const returning=!out && this.downAt!==undefined;
@@ -58,11 +67,15 @@ export class RoyalePresence {
     const length=Math.hypot(dx,dz);
     const blend=1-Math.exp(-dt*16);
     if(snap) {
+      this.distance=0;
       this.side=0;this.forward=1;this.turn=0;
       this.previousSpeed=undefined;this.pivot=0;this.shift=0;
       this.brace=0;this.nod=0;this.relief=0;
       this.brake=0;this.push=0;this.yield=0;this.strength=0;this.gaze=0;
     } else if(length>.0001) {
+      // The renderer may advance the root several times between rig
+      // samples. Count each segment once, even when it rounds a corner.
+      if(dt>0)this.distance+=length;
       const x=dx/length,z=dz/length;
       const s=Math.sin(heading),c=Math.cos(heading);
       this.side+=(x*c-z*s-this.side)*blend;
@@ -91,6 +104,7 @@ export class RoyalePresence {
     this.brace=MathUtils.damp(this.brace,remaining?0:ready*still,11,dt);
     this.nod=MathUtils.damp(this.nod,Math.sin(Math.PI*clamp((1-remaining)*1.58,0,1))*still,14,dt);
     this.relief=MathUtils.damp(this.relief,Math.sin(Math.PI*remaining)*still,8,dt);
+    this.acknowledge=this.calm?0:smooth(this.nod,.05,.78);
     const navigating=n.royaleNavigation;
     this.yield=MathUtils.damp(this.yield,navigating==='yield'?1:navigating==='pass'?.6:0,10,dt);
     const pivoting=navigating==='pivot'?1:clamp((Math.abs(this.turn)-.7)*.38,0,1);
@@ -103,7 +117,12 @@ export class RoyalePresence {
     this.strength=MathUtils.damp(this.strength,clamp(speed/.85,0,1),14,dt);
     const exert=clamp(speed/5.2,0,1);
     this.pace=exert;
-    this.phase=(this.phase+dt*tau*clamp(speed/(1.36+exert*1.23),0,2.25))%tau;
+    // One full cycle is two steps. Shorten it for a low stance and allow
+    // a small, stable variation between people travelling in a group.
+    this.stride=(1.1+1.13*exert)*(.96+.08*this.seed)*(1-.24*low);
+    this.stance=.51-.145*exert;
+    this.phase=(this.phase+tau*Math.min(this.distance/this.stride,dt*2.5))%tau;
+    this.distance=0;
     this.breath=(this.breath+dt*(1.85+.7*this.seed+exert*1.65+this.fatigue*2.55))%tau;
     this.inhale=Math.sin(this.breath);
     const scan=n.royaleIntent==='search' ? .5 : n.royaleIntent==='regroup' ? .34 : .21;
@@ -146,7 +165,9 @@ export class RoyalePose {
       let chain=b;
       // The Operator's animated shoe is an independent IK control outside
       // its shin chain. Solve using a private endpoint, then place the shoe.
-      if(bone.parent!==shin) {
+      // Some skins add twist joints between calf and foot. Those shoes
+      // already follow the shin and must keep their authored translation.
+      if(!shin.getObjectById(bone.id)) {
         const end=bone.clone(false);
         end.position.copy(shin.worldToLocal(bone.getWorldPosition(this.position)));
         end.name='Royale · ankle endpoint';
@@ -222,16 +243,19 @@ export class RoyalePose {
     const heave=m.inhale*(.013+m.fatigue*.035);
     const lean=.23*m.fatigue+.14*m.low+.09*m.pace-.10*m.brake+.09*m.push+.08*m.yield+.19*m.brace-.085*m.relief;
     const swivel=m.pivot*clamp(m.turn*.057,-.18,.18);
-    this.twist(this.hips,0,-.117*stride-swivel,.034*stride+.04*m.shift+.046*m.brace);
-    this.twist(this.spine,lean+heave,.275*stride+m.gaze*.28+swivel*.65,-.052*stride-.022*m.turn-.055*m.shift-.09*m.brace);
-    this.twist(this.head,-lean*.55-heave*.73+.12*m.fatigue+.18*m.brace+.28*m.nod,m.gaze-.126*stride,.009*m.turn);
+    // Lead with one shoulder during the hold, then open back out with the
+    // nod. Keep the gaze on the partner as the chest turns independently.
+    const reach=m.lead*(.19*m.brace-.11*m.acknowledge);
+    this.twist(this.hips,0,-.117*stride-swivel,.034*stride+.04*m.shift+.046*m.brace*m.lead);
+    this.twist(this.spine,lean+heave,.275*stride+m.gaze*.28+swivel*.65-reach,-.052*stride-.022*m.turn-.055*m.shift-.38*reach);
+    this.twist(this.head,-lean*.55-heave*.73+.12*m.fatigue+.18*m.brace+.28*m.nod,m.gaze-.126*stride+.8*reach,.009*m.turn);
     if(this.hips&&!native) {
       const hip=this.hips.bone;
       const p=this.root.worldToLocal(hip.getWorldPosition(this.position));
-      p.x+=.018*stride-.032*m.shift+.038*m.brace;
+      p.x+=.018*stride-.032*m.shift+.038*m.brace*m.lead;
       p.z-=.048*m.brake;
       p.y-=.067*m.brake+.033*m.push+.044*m.pivot+.042*m.yield+.074*m.brace;
-      p.y+=.006*m.inhale-.035*m.fatigue-(.036+.029*Math.cos(m.phase*2))*drive;
+      p.y+=.006*m.inhale-.035*m.fatigue-(.041+.028*Math.cos(m.phase*2)+.025*m.pace)*drive;
       hip.position.copy(hip.parent.worldToLocal(this.root.localToWorld(p)));
     }
   }
@@ -240,17 +264,18 @@ export class RoyalePose {
   foot(m,side,rest,foot,clearance) {
     const ankle=this.ankles.get(side);if(!ankle)return;
     const sign=side==='left'?1:-1;
-    const swing=Math.cos(m.phase)*sign*m.strength;
-    const lift=Math.max(0,-Math.sin(m.phase)*sign)*m.strength;
+    const phase=(m.phase/tau+(sign<0?.5:0))%1;
+    const air=Math.max(0,(phase-m.stance)/(1-m.stance));
+    const swing=groundedStep(phase,m.stance)*m.stride*m.strength;
+    const lift=Math.sin(Math.PI*air)**2*m.strength;
     const step=Math.max(0,sign*m.shift);
-    const length=(.245+.183*m.pace)*(1-.48*m.low)*(1-.32*m.yield);
     foot.copy(rest);
-    foot.x=sign*Math.max(.055,Math.abs(rest.x)+.034*m.low+sign*swing*length*m.side*.60);
-    foot.z+=swing*length*m.forward+.125*m.low*sign;
+    foot.x=sign*Math.max(.055,Math.abs(rest.x)+.034*m.low+sign*swing*m.side*.60);
+    foot.z+=swing*m.forward+.125*m.low*sign;
     // An in-place turn alternates support between the shoes. Only the
     // free foot lifts, then aligns with the body before the next stride.
     foot.x+=sign*(.045*m.yield+.03*step+.025*m.brake+.061*m.brace);
-    foot.z+=sign*(.102*m.brake+.091*m.brace-.078*m.pivot*clamp(m.turn*.35,-1,1));
+    foot.z+=sign*(.102*m.brake+.091*m.brace*m.lead-.078*m.pivot*clamp(m.turn*.35,-1,1));
     foot.y+=clearance+lift*(.115+m.pace*.183)+.092*step;
     const {bone,chain,rest:neutral,axis}=ankle;
     solveHumanoidLimb(this.root,chain,side,this.root.localToWorld(foot),true);
@@ -271,6 +296,18 @@ export class RoyalePose {
     out.z+=.1*m.brake+.11*m.yield-.083*sign*m.shift+.16*m.brace;
     out.y-=arm.length*(.89-.47*m.pace-.125*m.low+.145*swing);
     out.z+=.062+.115*m.pace+.14*m.fatigue+.11*m.low-swing*(.15+.14*m.pace)+.015*m.inhale;
+    if(m.calm)return;
+    // Only free hands pass through this layer. Express the offer and the
+    // acknowledgement relative to each skin's own shoulder span and reach.
+    const lead=sign===m.lead,offset=this.position,length=arm.length;
+    if(m.brace>.001) {
+      offset.set(sign*(lead?.12:-.14),lead?-.33:-.45,lead?.91:.56);
+      out.lerp(offset.multiplyScalar(length).add(arm.shoulder),m.brace);
+    }
+    if(m.acknowledge&&lead) {
+      offset.set(sign*(.29+.19*m.relief),.27,.59);
+      out.lerp(offset.multiplyScalar(length).add(arm.shoulder),m.acknowledge);
+    }
   }
 
   dispose() {

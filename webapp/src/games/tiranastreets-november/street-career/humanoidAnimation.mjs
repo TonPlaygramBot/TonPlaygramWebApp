@@ -1,4 +1,4 @@
-import {RoyalePresence,RoyalePose} from '../battle-royale/royalePresence.mjs';
+import {groundedStep,RoyalePresence,RoyalePose} from '../battle-royale/royalePresence.mjs';
 import * as T from 'three';
 import {ROYALE_CROUCH_DEPTH,ROYALE_CROUCH_SNAP} from '../battle-royale/royaleGroundMotion.mjs';
 import {humanoidBoneGroups,solveHumanoidLimb} from './humanoidRig.mjs';
@@ -27,6 +27,9 @@ export class HumanoidAnimation {
     this.motion='';this.action=undefined;this.gait=0;this.locomotion=locomotionClips(clips);this.running=false;
     this.royaleGait=undefined;
     this.ambientSeed=ambientSeed>>>0;this.ambientPhase=ambientIdlePhase(ambientSeed);
+    this.walkPhase=(this.ambientSeed%997)/997;
+    this.walkStride=1.03+.12*this.walkPhase;this.walkBlend=0;
+    this.shoeRotation=new T.Quaternion();this.shoeParent=new T.Quaternion();
     this.wave=0;this.glanceYaw=0;this.nodPitch=0;this.glanceRotation=new T.Quaternion();
     this.rests=new Map();
     model.traverse(bone=>{if(bone.isBone)this.rests.set(bone,{q:bone.quaternion.clone(),p:bone.position.clone(),s:bone.scale.clone()});});
@@ -51,7 +54,10 @@ export class HumanoidAnimation {
       const rootRotation=root.getWorldQuaternion(new T.Quaternion());
       const glanceAxis=worldToHead?new T.Vector3(0,1,0).applyQuaternion(worldToHead):undefined;
       const nodAxis=worldToHead?new T.Vector3(1,0,0).applyQuaternion(rootRotation).applyQuaternion(worldToHead):undefined;
-      return {bones,hips,feet,hands,head,glanceAxis,nodAxis,handTargets:new Map(),footTarget:new T.Vector3(),stanceOffset:new T.Vector3(),handTarget:new T.Vector3(),offset:new T.Vector3(),hipTarget:new T.Vector3(),gripJoint:name=>gripJoints.get(name)};
+      const chest=bones.get('spine1');
+      const chestAxis=chest?new T.Vector3(0,1,0).applyQuaternion(rootRotation)
+        .applyQuaternion(chest.getWorldQuaternion(new T.Quaternion()).invert()):undefined;
+      return {bones,hips,feet,hands,head,glanceAxis,nodAxis,chest,chestAxis,handTargets:new Map(),footTarget:new T.Vector3(),stanceOffset:new T.Vector3(),handTarget:new T.Vector3(),offset:new T.Vector3(),hipTarget:new T.Vector3(),gripJoint:name=>gripJoints.get(name)};
     });
   }
 
@@ -65,6 +71,14 @@ export class HumanoidAnimation {
 
   royaleResponse(n,time,snap,calm) {
     return this.presence.response(n,time,snap,calm);
+  }
+
+  pedestrianTravel(distance,snap,calm=false) {
+    // Preserve travelled distance through pose LOD and per-person height
+    // variation. A discontinuity places the actor without a catch-up step.
+    this.walkDistance=snap?0:(this.walkDistance??0)+distance/this.root.scale.x;
+    this.calm=calm;
+    if(snap)this.walkBlend=0;
   }
 
   reset(){for(const [bone,rest] of this.rests){bone.quaternion.copy(rest.q);bone.position.copy(rest.p);bone.scale.copy(rest.s);}}
@@ -85,15 +99,21 @@ export class HumanoidAnimation {
     const presence=royaleCrouch!==undefined?this.presence:undefined;
     presence?.step(n,speed,time,dt,royaleCrouch);
     const ambient=plainCivilianIdle(n);
+    if(ambient){
+      const distance=this.walkDistance??dt*speed;
+      this.walkPhase=(this.walkPhase+distance/this.walkStride)%1;
+      this.walkBlend=T.MathUtils.damp(this.walkBlend,clamp(speed/.8,0,1),14,dt);
+    }else this.walkBlend=0;
+    if(this.walkDistance!==undefined)this.walkDistance=0;
     this.wave=ambient?T.MathUtils.damp(this.wave,!moving&&n.behavior==='greet-bus'?1:0,10,dt):0;
     this.glanceYaw=ambient?T.MathUtils.damp(this.glanceYaw,moving?0:ambientGlance(this.ambientSeed,time),10,dt):0;
-    this.nodPitch=ambient&&!moving?T.MathUtils.damp(this.nodPitch,cafeNod(n,time),12,dt):0;
+    this.nodPitch=ambient?T.MathUtils.damp(this.nodPitch,!moving&&n.behavior==='chat'?cafeNod(n,time):0,12,dt):0;
     // Aim, reload and hit are upper-body layers; locomotion continues underneath.
     const clip=!cycle&&!cover&&(this.locomotion[base]||(running?this.locomotion.walk:undefined));
     const motion=clip?clip.name:'procedural';
     if(this.motion!==motion){
       if(clip){
-        const previous=this.action,phase=previous&&moving?previous.time/previous.getClip().duration:ambient&&!moving?this.ambientPhase:0;
+        const previous=this.action,phase=previous&&moving?previous.time/previous.getClip().duration:ambient?this.ambientPhase:0;
         previous?.fadeOut(.2);
         this.action=this.mixer.clipAction(clip).reset();
         // Retain the planted foot through walk/run blends instead of resetting
@@ -114,7 +134,10 @@ export class HumanoidAnimation {
     this.gait+=dt*(cycle?7:clamp(speed*3.6,0,13));
     const amount=clamp(speed/4,0,1),stride=moving?.12+amount*.25:0;
     const upright=running?(speed>4.8?'sprint':'jog'):moving?'walk':'idle';
-    const low=moving?'crouch':'cover',authored=cover?low:upright,phase=this.gait/(Math.PI*2);
+    const low=moving?'crouch':'cover',authored=cover?low:upright;
+    const walking=ambient&&!clip&&!running;
+    const phase=walking?this.walkPhase:this.gait/(Math.PI*2);
+    const speaking=walking&&!this.calm?this.nodPitch*7:0;
     const recoil=clamp(1-(time-(n.firedAt??-10))/.18,0,1),reload=n.anim==='reload';
     const grips=n.weapon?(heldDisplayPose??npcWeaponPose(n)):undefined;
     for(const rig of this.rigs){
@@ -134,6 +157,17 @@ export class HumanoidAnimation {
         hips.position.copy(hips.parent.worldToLocal(this.root.localToWorld(at)));
       }
       if(presence)rig.royale.upper(presence,!!clip);
+      if(walking&&rig.hips){
+        const hip=rig.bones.get('hips'),p=rig.hipTarget.copy(rig.hips);
+        // Settle the pelvis at heel strike to keep both shoes in reach.
+        p.y-=(.039+.021*Math.cos(phase*4*Math.PI))*this.walkBlend;
+        p.x+=.014*Math.sin(phase*2*Math.PI)*this.walkBlend;
+        hip.position.copy(hip.parent.worldToLocal(this.root.localToWorld(p)));
+        if(rig.chest&&!this.calm){
+          const turn=.105*Math.cos(phase*2*Math.PI)*this.walkBlend+(n.cafeReply?-.14:.14)*speaking;
+          rig.chest.quaternion.multiply(this.glanceRotation.setFromAxisAngle(rig.chestAxis,turn));
+        }
+      }
       // Independent foot controls in the Operator GLB already have tracks.
       // Re-solving them as children of the shins stretches the shoe mesh.
       if(!clip||(!presence&&this.royaleGait))for(const side of ['left','right']){
@@ -144,6 +178,15 @@ export class HumanoidAnimation {
           continue;
         }
         if(animatedFoot)this.root.worldToLocal(animatedFoot.getWorldPosition(foot));
+        else if(walking){
+          // Keep the captured heel lift and match fore/aft motion to the
+          // distance covered. Fade the last step into a two-footed stop.
+          const local=(phase+(side==='left'?0:.5))%1;
+          sampleHumanoidMotion('walk',phase,side+'foot',offset,true);
+          foot.x+=offset.x*.35*this.walkBlend;
+          foot.y+=Math.max(0,offset.y-.036)*.8*this.walkBlend;
+          foot.z+=groundedStep(local,.5)*this.walkStride*this.walkBlend;
+        }
         else if(cycle){const pedal=this.gait+(side==='left'?0:Math.PI);foot.y+=.42+Math.cos(pedal)*.12;foot.z+=.25+Math.sin(pedal)*.14;}
         else if(moving||cover){
           offset.set(0,0,0);
@@ -162,7 +205,16 @@ export class HumanoidAnimation {
           if(cover)layered.y+=ROYALE_CROUCH_DEPTH*(royaleCrouch??1);
           foot.lerp(layered,.7*this.royaleGait.weight);
         }
+        // Leg IK rotates the shin. Keep the sole level at contact, fading
+        // out that correction as the free heel swings up.
+        const shoe=walking&&rig.bones.get(side+'foot');
+        const plant=shoe?1-T.MathUtils.smoothstep(foot.y-rest.y,0,.14):0;
+        if(plant)shoe.getWorldQuaternion(this.shoeRotation);
         solveHumanoidLimb(this.root,rig.bones,side,this.root.localToWorld(foot),true);
+        if(plant){
+          shoe.parent.getWorldQuaternion(this.shoeParent).invert();
+          shoe.quaternion.slerp(this.shoeParent.multiply(this.shoeRotation),plant);
+        }
       }
       // Native walk clips retain their authored arm swing unless a deliberate
       // gameplay action owns the hands. Procedural rigs keep relaxed elbows.
@@ -184,6 +236,12 @@ export class HumanoidAnimation {
           const attack=Math.max(0,time-(n.defenseStartedAt??0))%1.8;
           sampleHumanoidMotion(attack<.9?'jab':'cross',(attack%.9)/.9,side+'hand',hand);
         }else if(n.anim==='hit')sampleHumanoidMotion('hit',clamp((time-((n.hitUntil??time+.38)-.38))/.38,0,.999),side+'hand',hand);
+        if(speaking>.001&&side===(n.cafeReply?'left':'right')){
+          // Alternate speaker and listener on the conversation's existing
+          // nod timing. Ease the gesturing wrist forward from the elbow.
+          rig.offset.set(side==='left'?.06:-.06,-.29,.72);
+          hand.lerp(rig.offset.multiplyScalar(arm.length).add(arm.shoulder),speaking);
+        }
         if(this.wave>=.002&&side==='right'){
           const w=this.wave;
           hand.x+=(arm.shoulder.x+arm.length*(-.16+.19*Math.sin(time*10))-hand.x)*w;

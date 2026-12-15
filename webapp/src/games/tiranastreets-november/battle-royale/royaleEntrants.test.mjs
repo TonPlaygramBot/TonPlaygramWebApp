@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {RoyaleMatch3D,chooseRoyaleGoal} from './royaleMatch3D.mjs';
-import {BuddyTrail,createRunner,runnerPace,startRunnerTick} from './royaleEntrants.mjs';
-import {EntrantRoutes,separateHeading} from './royaleTravel.mjs';
+import {BuddyTrail,createRunner,exploreGoal,runnerPace,startRunnerTick} from './royaleEntrants.mjs';
+import {EntrantRoutes,RingEntries,separateHeading} from './royaleTravel.mjs';
 
 const origin={x:0,z:0};
 const gap=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
@@ -200,4 +200,71 @@ test('a world correction or impossible floor change cannot move a bot or spend s
   tick();
   assert.deepEqual([actor.x,actor.y,actor.z,actor.speed,actor.royaleStamina],[x,y,z,0,100]);
  }
+});
+
+test('each runner receives a checked ring entry and a detour turn during a sustained blockage',()=>{
+ const routes=new EntrantRoutes(),entries=new RingEntries();
+ const sim=simFixture(),goal={x:12,z:0},arena={center:origin,radius:115};
+ const runners=Array.from({length:29},(_,i)=>({...origin,y:.08,turn:0,side:i%2,runner:createRunner(92,i)}));
+ let samples=0;
+ sim.world.move=()=>true;
+ sim.world.clearance=()=>{samples++;return false;};
+ for(let tick=0;tick<75;tick++){
+  const before=routes.attempts,old=samples,now=tick*.2;
+  for(const b of runners){
+   routes.waypoint(b,goal,'zone',now,sim.world,sim.cars);
+   assert.equal(entries.choose(b,goal,arena,sim.world,sim.cars,now),goal);
+  }
+  assert.ok(routes.attempts-before<=4);
+  assert.ok(samples-old<=3);
+ }
+ assert.ok(runners.every(b=>b.runner.probeAfter&&b.runner.nextEntry));
+ assert.ok(runners.every(b=>b.x===0&&b.z===0));
+});
+
+test('an abandoned ring request yields its place without spending another fan',()=>{
+ const entries=new RingEntries(),sim=simFixture(),goal={x:20,z:0},arena={center:origin,radius:54};
+ const [first,gone,last]=[0,1,2].map(i=>({...origin,y:.08,runner:createRunner(92,i)}));
+ const check=(b,t)=>entries.choose(b,goal,arena,sim.world,sim.cars,t);
+ assert.notEqual(check(first,0),goal);
+ assert.equal(check(gone,0),goal);
+ assert.equal(check(last,0),goal);
+ check(last,.2);
+ assert.notEqual(check(last,.4),goal);
+ assert.equal(gone.runner.entry,undefined);
+});
+
+test('individual exploration stops fit their walking time and are stable until reached',()=>{
+ const {world}=simFixture();
+ const arena={center:origin,radius:115},profile={patrol:.62,pace:3.9};
+ const stops=new Set();
+ for(let i=0;i<29;i++){
+  const bot={...origin,turn:0,runner:createRunner(92,i)};
+  const {point}=exploreGoal(bot,profile,arena,world,2);
+  assert.ok(gap(bot,point)>2&&gap(bot,point)<profile.pace*bot.runner.pace*.82*(point.until-2));
+  assert.equal(exploreGoal(bot,profile,arena,world,2.2).point,point);
+  stops.add(point.x);
+  bot.x=point.x;bot.z=point.z;
+  const next=exploreGoal(bot,profile,arena,world,8);
+  assert.ok(gap(point,next.point)>=5);
+ }
+ assert.equal(stops.size,29);
+});
+
+test('blocked destinations get shorter alternatives and exhausted checks respect the retry delay',()=>{
+ const {world}=simFixture(),arena={center:origin,radius:115},profile={pace:3.9,patrol:.62};
+ const bot={...origin,turn:0,runner:createRunner(92,0)};
+ let checks=0;
+ world.clearance=p=>{checks++;return gap(p,origin)<14;};
+ const first=exploreGoal(bot,profile,arena,world,0);
+ assert.ok(!first.resting&&gap(first.point,origin)<14&&checks<=3);
+ bot.x=100;
+ bot.turn++;
+ world.clearance=()=>{checks++;return false;};
+ const blocked=exploreGoal(bot,profile,arena,world,1);
+ assert.ok(blocked.resting);
+ const count=checks;
+ assert.equal(exploreGoal(bot,profile,arena,world,1.2).point,blocked.point);
+ assert.equal(checks,count);
+ assert.notEqual(exploreGoal(bot,profile,arena,world,2).point,blocked.point);
 });

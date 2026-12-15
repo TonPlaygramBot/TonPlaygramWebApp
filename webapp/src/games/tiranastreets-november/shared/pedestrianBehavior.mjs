@@ -8,6 +8,55 @@ const junctions=new WeakMap();
 // Keep this per-instance and transient: no new fields in saves or snapshots.
 const crossingConflictAt=new WeakMap();
 const CLEAR_INTERVAL=.24;
+
+// Café guests face each other at fixed points beside the walking strip.
+// Remember the original spot separately from the public two-point route.
+// Check both directions once, while the authored strip is still available.
+const cafePlaces=new WeakMap();
+export function rememberCafePlace(n,path,clear){
+  const home={x:n.x,z:n.z}, exits=[];
+  const dx=path.b[0]-path.a[0],dz=path.b[1]-path.a[1],length=Math.hypot(dx,dz);
+  if(path.walk&&!path.bridge&&length>1){
+    const ux=dx/length,uz=dz/length;
+    const along=(n.x-path.a[0])*ux+(n.z-path.a[1])*uz;
+    for(const side of [-1,1]){
+      const available=(side<0?along:length-along)-.55;
+      for(let reach=Math.min(5,available);reach>=1;reach-=1){
+        const point={x:n.x+ux*side*reach,z:n.z+uz*side*reach};
+        if(clear(home,point)){exits.push(point);break;}
+      }
+    }
+  }
+  cafePlaces.set(n,{home,heading:n.heading,exits});
+}
+
+function cafeGoal(n,place,danger,time,neighbors){
+  const {home,exits}=place;
+  if(time<n.panicUntil){
+    // Stay put if the original direction is no longer known. An exit
+    // beyond the incident would require walking towards it first.
+    let goal;
+    if(danger)for(const p of exits){
+      if((p.x-n.x)*(n.x-danger.x)+(p.z-n.z)*(n.z-danger.z)<0)continue;
+      if(!goal||distance(p,danger)>distance(goal,danger))goal=p;
+    }
+    if(goal&&distance(n,goal)>.15){n.behavior='flee';return goal;}
+    n.behavior='wait';
+    return null;
+  }
+  const away=distance(n,home);
+  if(away>.08){
+    // Wait for someone occupying the spot to move on instead of repeatedly
+    // stepping into them and being pushed back by crowd separation.
+    if(away<1.6&&neighbors.some(({actor})=>distance(actor,home)<.78)){
+      n.behavior='wait';return null;
+    }
+    n.behavior='return';return home;
+  }
+  n.behavior='chat';
+  return null;
+}
+
 function walkJunctions(world){
   if(junctions.has(world))return junctions.get(world);
   const map=new Map(),key=p=>`${Math.round(p[0])}:${Math.round(p[1])}`;
@@ -28,7 +77,8 @@ export function rememberPedestrianThreat(n,source,time,duration=10){
 export function pedestrianIntent(n,state,nearVehicles,nearPeople,world,neighbors=crowdNeighbors(n,nearPeople),players=Object.values(state.players),canSee=()=>true){
   const time=state.elapsed;
   if(!n.path?.length)return {goal:n,speed:0,anim:'idle'};
-  if(n.role==='cafe-guest'&&time>=n.panicUntil)return {goal:n,speed:0,anim:'idle'};
+  const cafe=n.role==='cafe-guest'&&cafePlaces.get(n);
+  if(!cafe&&n.role==='cafe-guest'&&time>=n.panicUntil)return {goal:n,speed:0,anim:'idle'};
   let danger,nearest=42;
   for(const p of players)if(p.health>0&&time-p.lastCrime<10){
     const d=distance(n,p);if(d<nearest&&canSee(n,p)){nearest=d;danger=p;}
@@ -40,7 +90,10 @@ export function pedestrianIntent(n,state,nearVehicles,nearPeople,world,neighbors
   if(n.fleeMemory&&n.fleeMemory.until<=time)delete n.fleeMemory;
   const panic=time<n.panicUntil&&danger;
   let goal=n.path[n.pathIndex]||n.path[0];
-  if(panic){
+  if(cafe){
+    goal=cafeGoal(n,cafe,panic,time,neighbors);
+    if(!goal)return {goal:n,speed:0,anim:'idle',glance:n.behavior==='chat'?cafe.heading:undefined};
+  }else if(panic){
     // Finish the current walking segment before considering the next one.
     // Selecting a neighbor of its endpoint early cuts diagonally across corners.
     goal=n.path.reduce((best,p)=>distance(p,danger)>distance(best,danger)?p:best,goal);

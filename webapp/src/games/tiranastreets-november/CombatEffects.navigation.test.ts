@@ -23,6 +23,7 @@ function walk(){
   return geometry;
 }
 const hit=(id=1,floorY=.08)=>({id,kind:'blood',floorY,x:0,y:floorY+.95,z:0,toX:1,toZ:0});
+const spentCue=Object.freeze({id:1,kind:'shot',x:0,y:1,z:0,toX:1,toY:1,toZ:0});
 const pose=(mesh:T.InstancedMesh,index=0)=>{
   const matrix=new T.Matrix4();
   mesh.getMatrixAt(index,matrix);
@@ -87,6 +88,24 @@ it('keeps upper floors independent, clears in-flight and landed cues, and never 
   expect(marks.count).toBe(3);
 });
 
+it('aligns the soft avatar cue to its visible arc under a rotated camera',()=>{
+  const view=camera.clone();
+  view.rotation.set(.12,.65,-.18);
+  const inverse=view.quaternion.clone().invert();
+  const {fx,red}=setup();
+  fx.consume([hit()],ground,false);
+  fx.update(.18,view);
+  const before=new T.Vector3().setFromMatrixPosition(pose(red));
+  fx.update(.02,view);
+  const middle=pose(red);
+  fx.update(.02,view);
+  const tangent=new T.Vector3().setFromMatrixPosition(pose(red)).sub(before).applyQuaternion(inverse);
+  tangent.z=0;
+  const axis=new T.Vector3().setFromMatrixColumn(middle,1).normalize().applyQuaternion(inverse);
+  expect(axis.dot(tangent.normalize())).toBeCloseTo(1,5);
+  expect(red.count).toBe(3);
+});
+
 it('shows one stationary mark with reduced motion and merges repeated cues',()=>{
   vi.stubGlobal('matchMedia',()=>({matches:true}));
   const {fx,marks,red}=setup();
@@ -139,8 +158,7 @@ it('uses one bounded trace batch, shows fresh marks on battery, fades and expire
 it('existing cosmetic flecks settle visibly above pavement, stop rotating, fade and release their batch',()=>{
   const geometry=walk(),raisedPavingAt=vi.fn(()=>geometry);
   const {fx,flecks}=setup({raisedPavingAt});
-  const event=Object.freeze({id:1,kind:'shot',x:0,y:1,z:0,toX:1,toY:1,toZ:0});
-  fx.consume([event,event],ground);
+  fx.consume([spentCue,spentCue],ground);
   advance(fx,66);
   expect(flecks.count).toBe(1);
   const stable=pose(flecks),point=new T.Vector3().setFromMatrixPosition(stable);
@@ -159,4 +177,125 @@ it('existing cosmetic flecks settle visibly above pavement, stop rotating, fade 
   expect(release).toHaveBeenCalledOnce();
   expect(fx.group.parent).toBeNull();
   geometry.dispose();
+});
+
+const patch={x:0,y:.75,z:0};
+const normal=new T.Vector3(.8,.35,-.4).normalize();
+
+it('replays the same tumble, rebound, short roll and settled pose across display clocks',()=>{
+  function replay(hz:number){
+    const {fx,flecks}=setup({raisedPavingAt:()=>undefined});
+    const random=vi.spyOn(Math,'random').mockReturnValue(.5);
+    try{fx.consume([spentCue],ground,false);}finally{random.mockRestore();}
+    const frames=[];
+    for(let sample=0;sample<6;sample++){
+      advance(fx,hz/5,hz);
+      frames.push(pose(flecks));
+    }
+    return frames;
+  }
+  const fixed=replay(60);
+  expect(fixed[3].elements[14]).toBeGreaterThan(fixed[2].elements[14]);
+  expect(fixed[4].elements[14]).toBeGreaterThan(fixed[3].elements[14]);
+  expect(fixed[5].equals(fixed[4])).toBe(true);
+  for(const hz of [5,30,120]){
+    const frames=replay(hz);
+    frames.forEach((frame,i)=>frame.elements.forEach((v,j)=>expect(v).toBeCloseTo(fixed[i].elements[j],5)));
+  }
+});
+
+it('keeps material-specific chips outside sloping surfaces and separates dust from panel glints',()=>{
+  const {fx}=setup(),pools=fx['pools'];
+  const colors=new Set<number>();
+  for(const kind of ['wall','ground','car','glass']){
+    fx.reset();
+    fx.surfaceHit(patch,normal,kind);
+    const pool=pools[kind==='glass'?7:2];
+    expect(pool.items).toHaveLength(kind==='glass'?9:4);
+    for(const particle of pool.items)expect(particle.v.dot(normal)).toBeGreaterThan(0);
+    advance(fx,1);
+    const color=new T.Color();
+    pool.mesh.getColorAt(0,color);
+    colors.add(color.getHex());
+    expect(pools[0].mesh.count).toBe(kind==='car'?1:0);
+    expect(pools[5].mesh.count).toBe(kind==='wall'||kind==='ground'?1:0);
+  }
+  expect(colors.size).toBe(4);
+  fx.reset();
+  fx.surfaceHit(patch,{x:0,y:0,z:0});
+  advance(fx,1);
+  expect(pose(pools[2].mesh).elements.every(Number.isFinite)).toBe(true);
+});
+
+it('holds active effects on pause and rejects invalid clock samples without losing the next frame',()=>{
+  const {fx,flecks}=setup();
+  const ring=fx['blastRings'][0];
+  ring.age=.1;
+  fx.consume([spentCue],ground,false);
+  fx.surfaceHit(patch,normal,'glass');
+  advance(fx,1);
+  const glass=fx['pools'][7].mesh;
+  const snapshot=()=>[pose(flecks).elements,pose(glass).elements,ring.age,ring.mesh.visible,ring.mesh.scale.x];
+  const before=snapshot();
+  for(const dt of [0,-.1,Number.NaN,Infinity]){
+    fx.update(dt,camera,[],[],true);
+    expect(snapshot()).toEqual(before);
+  }
+  advance(fx,1);
+  expect(snapshot()).not.toEqual(before);
+  expect(ring.mesh.visible).toBe(true);
+});
+
+it('reduced motion shows a single fading material cue and stationary spent flecks',()=>{
+  const pref={matches:true};
+  vi.stubGlobal('matchMedia',()=>pref);
+  const {fx,flecks,red,marks}=setup({raisedPavingAt:()=>undefined});
+  const pools=fx['pools'];
+  const wash=pools[5].mesh;
+  fx.consume([spentCue],ground,false);
+  fx.surfaceHit(patch,normal,'glass');
+  advance(fx,6);
+  expect(wash.count).toBe(1);
+  expect(pools[7].mesh.count).toBe(0);
+  const initial=pose(wash),stable=pose(flecks),opacity=pools[5].alpha.getX(0);
+  advance(fx,6);
+  expect(pose(wash).equals(initial)).toBe(true);
+  expect(pose(flecks).equals(stable)).toBe(true);
+  expect(pools[5].alpha.getX(0)).toBeLessThan(opacity);
+  advance(fx,14);
+  expect(wash.count).toBe(0);
+  pref.matches=false;
+  fx.consume([hit(2)],ground,false);
+  fx.surfaceHit(patch,normal,'glass');
+  advance(fx,1);
+  expect(pools[7].mesh.count).toBe(9);
+  expect(red.count).toBe(3);
+  pref.matches=true;
+  advance(fx,1);
+  expect(pools[7].mesh.count).toBe(0);
+  expect(red.count).toBe(0);
+  expect(marks.count).toBe(1);
+});
+
+it('bounds material bursts on battery, expires hidden fragments, and reuses neutral debris slots',()=>{
+  const {fx}=setup(),pools=fx['pools'];
+  const chips=pools[2],glass=pools[7];
+  const original=new Set(chips.free);
+  for(let i=0;i<60;i++){
+    fx.surfaceHit(patch,normal,'wall');
+    fx.surfaceHit(patch,normal,'glass');
+  }
+  fx.update(1/60,camera,[],[],true);
+  expect(chips.mesh.count).toBe(88);
+  expect(glass.mesh.count).toBe(40);
+  expect(chips.items.every(p=>original.has(p))).toBe(true);
+  fx.update(2,camera,[],[],true);
+  expect(chips.free).toHaveLength(160);
+  expect(glass.free).toHaveLength(72);
+  fx.consume([{id:1,kind:'crash',x:0,z:0,toX:0,toZ:0,severity:6}],ground,false);
+  advance(fx,1);
+  expect(chips.mesh.count).toBe(2);
+  const color=new T.Color();
+  chips.mesh.getColorAt(0,color);
+  expect(color.getHex()).toBe(0x82796b);
 });

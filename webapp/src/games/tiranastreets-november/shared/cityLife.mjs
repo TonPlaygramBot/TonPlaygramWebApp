@@ -8,7 +8,7 @@ import {createInstitutionGuards} from './institutionGuards.mjs';
 import {scheduledActorStep} from './actorSchedule.mjs';
 import {createTrafficOfficers,directTraffic} from './junctionControl.mjs';
 import {initPoliceDispatch,updatePolicePatrols} from './policeDispatch.mjs';
-import {pedestrianIntent,rememberPedestrianThreat} from './pedestrianBehavior.mjs';
+import {pedestrianIntent,rememberCafePlace,rememberPedestrianThreat} from './pedestrianBehavior.mjs';
 import {sweptVehicleConflict,parkedVehicleObstacle} from './trafficAwareness.mjs';
 import {crowdNeighbors,separateCrowd} from './crowdBehavior.mjs';
 import {shopLayout} from './shopLayout.mjs';
@@ -29,6 +29,37 @@ import { tacticalGoal, vehicleBlocks, avoidVehicles, forceBehavior, tacticalFire
 // Gameplay-only, bounded systems. The server owns these values in connected runs.
 const clearPavement=(a,b)=>clearRoadSegment([a.x,a.z],[b.x,b.z],.37);
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+// A newly parked car can already overlap the margin. Still allow a
+// correction that moves the pedestrian out, including along a rotated side.
+function closerInsideCar(car,x,z,next){
+  const sin=Math.sin(car.heading||0),cos=Math.cos(car.heading||0);
+  const depth=(dx,dz)=>Math.min(car.halfWidth-Math.abs(dx*cos-dz*sin),
+    car.halfLength-Math.abs(dx*sin+dz*cos));
+  return depth(next.x-car.x,next.z-car.z)>Math.max(0,depth(x-car.x,z-car.z))+1e-10;
+}
+
+function passParkedCar(n,x,z,car,neighbors,parked,env,dt){
+  const step=Math.min(.2,dt*1.8,Math.hypot(n.x-x,n.z-z));
+  n.x=x;n.z=z;
+  if(step<1e-6)return;
+  const sin=Math.sin(car.heading||0),cos=Math.cos(car.heading||0);
+  const lateral=(x-car.x)*cos-(z-car.z)*sin,forward=(x-car.x)*sin+(z-car.z)*cos;
+  const beside=Math.abs(lateral)-car.halfWidth>=Math.abs(forward)-car.halfLength;
+  const dx=step*(beside?sin:cos),dz=step*(beside?cos:-sin);
+  const gap=p=>neighbors.reduce((d,{actor})=>Math.min(d,(actor.x-p.x)**2+(actor.z-p.z)**2),Infinity);
+  const start={x,z};
+  let best=gap(start);
+  // Slide along the nearest face only if it frees space without crossing a
+  // wall or another parked vehicle. The two alternatives share the step cap.
+  for(const side of [1,-1]){
+    const next={x:x+dx*side,z:z+dz*side},space=gap(next);
+    if(space<=best||!env.clear(start,next))continue;
+    const probe={...next};
+    env.collide(probe,.4);
+    if(dist(probe,next)>.001||parked.some(other=>closerInsideCar(other,x,z,next)))continue;
+    n.x=next.x;n.z=next.z;best=space;
+  }
+}
 const bounded = (n, a, b) => Math.max(a, Math.min(b, n));
 const armed = (n) => ["gang", "police", "soldier"].includes(n.kind);
 export const wantedStars = (points) =>
@@ -157,12 +188,14 @@ export function initCityLife(state, env, mission) {
       const index=i*2+j,fallback=paths[(index*13+5)%paths.length], f=.35+(index%3)*.12;
       const dx=fallback.b[0]-fallback.a[0],dz=fallback.b[1]-fallback.a[1];
       const {x,z,heading}=pair?.[j]||{x:fallback.a[0]+dx*f,z:fallback.a[1]+dz*f,heading:Math.atan2(dx,dz)+(j?Math.PI:0)};
-      state.npcs.push({
+      const guest={
         id:`cafe-regular-${index}`,kind:"civilian",role:"cafe-guest",motion:"idle",
         x,z,heading,speed:0,health:100,weapon:null,
         path:[{x,z},{x:x+.01,z}],pathIndex:1,panicUntil:0,downUntil:0,
         ...(pair?{cafePair:i,cafeReply:j===1}:{}),
-      });
+      };
+      if(state.mode==='solo')rememberCafePlace(guest,pair?r:fallback,(a,b)=>clearPavement(a,b)&&cafeClear(a,b));
+      state.npcs.push(guest);
     }
   }
   // Ambulance, fire brigade and patrol vehicles share the road graph and can be
@@ -563,8 +596,15 @@ export function updateCityLife(state, dt, env, mission) {
         const turn=intent.glance-n.heading;
         n.heading+=Math.atan2(Math.sin(turn),Math.cos(turn))*Math.min(1,npcDt*5);
       }
-      if(separateCrowd(n,neighbors,npcDt))env.collide(n,.4);
-      n.anim=intent.anim;
+      const beforeX=n.x,beforeZ=n.z;
+      if(separateCrowd(n,neighbors,npcDt)){
+        env.collide(n,.4);
+        // A bystander can be nudged even while resting or yielding. A crowd
+        // correction must not undo the clearance used by walking routes.
+        const obstacle=state.mode==='solo'&&parked.find(car=>closerInsideCar(car,beforeX,beforeZ,n));
+        if(obstacle)passParkedCar(n,beforeX,beforeZ,obstacle,neighbors,parked,env,npcDt);
+      }
+      n.anim=state.mode==='solo'&&intent.speed>0&&n.speed<.04&&n.motion!=='cycle'?'idle':intent.anim;
       const car = state.cars.find(
         (c) => {const size=vehicleSize(c),dx=n.x-c.x,dz=n.z-c.z;
           return c.driver&&Math.abs(c.speed)>6&&Math.abs(dx*Math.cos(c.heading)-dz*Math.sin(c.heading))<size.width/2+.25&&Math.abs(dx*Math.sin(c.heading)+dz*Math.cos(c.heading))<size.length/2+.3;},
