@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Search, Star, X } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import useTelegramBackButton from '../hooks/useTelegramBackButton.js';
 import GameTransactionsCard from '../components/GameTransactionsCard.jsx';
 import LeaderboardCard from '../components/LeaderboardCard.jsx';
@@ -33,21 +33,52 @@ function searchText(value) {
     .replace(/['’]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 }
 
-const searchIndex = gamesCatalog.map((game) => searchText(
-  [game.name, game.slug, ...(game.modes || []), game.description].join(' ')
-));
+const categories = [...new Set(gamesCatalog.map(game => game.category))].sort();
+const searchIndex = new Map(gamesCatalog.map(game => [game, searchText(
+  [game.name, game.slug, game.category, game.keywords, ...(game.modes || []), game.description].join(' ')
+)]));
+
+// Only remember the catalogue entry the player just left. The query never
+// goes into a shared link, account history or the next visit from Home.
+let lastLaunch;
+
+function returningTo(key, scope) {
+  return lastLaunch && lastLaunch.key === key && lastLaunch.scope === scope ? lastLaunch : null;
+}
+
+function rememberLaunch(event, filters) {
+  if (event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+  lastLaunch = filters;
+}
 
 export default function Games() {
   useTelegramBackButton();
-  const [query, setQuery] = useState('');
-  const [onlyFavourites, setOnlyFavourites] = useState(false);
-  const { favourites, toggle, sessionOnly } = useFavouriteGames();
+  const { key } = useLocation();
+  const { favourites, toggle, sessionOnly, scope } = useFavouriteGames();
+  const [previous] = useState(() => returningTo(key, scope));
+  const [query, setQuery] = useState(previous?.query ?? '');
+  const [category, setCategory] = useState(previous?.category ?? '');
+  const [onlyFavourites, setOnlyFavourites] = useState(previous?.onlyFavourites ?? false);
   const input = useRef(null);
   const grid = useRef(null);
   const terms = searchText(query).split(' ');
-  const results = gamesCatalog.filter((game, i) =>
-    (!onlyFavourites || favourites.includes(game)) && terms.every((term) => searchIndex[i].includes(term))
+  const results = gamesCatalog.filter(game =>
+    (!category || game.category === category) &&
+    (!onlyFavourites || favourites.includes(game)) &&
+    terms.every(term => searchIndex.get(game).includes(term))
   );
+
+  useLayoutEffect(() => {
+    // Suspense can reveal the old grid without remounting it if the user
+    // goes back while the next game is still downloading.
+    const restored = returningTo(key, scope);
+    lastLaunch = undefined;
+    if (!restored) return;
+    const card = grid.current.querySelector('[data-game="' + restored.slug + '"]');
+    card?.focus({ preventScroll: true });
+    card?.scrollIntoView?.({ block: 'nearest' });
+  }, [key, scope]);
+
   const [readinessMap, setReadinessMap] = useState(ONLINE_READINESS_BY_GAME);
   const { status: downloadStatus } = useAppDownload();
   const appReady = ['installed', 'update-available'].includes(downloadStatus);
@@ -106,18 +137,31 @@ export default function Games() {
           </button>
         )}
       </form>
-      <div className="tpg-filters" role="group" aria-label="Game filters">
-        <button type="button" aria-pressed={!onlyFavourites} onClick={() => setOnlyFavourites(false)}>All games</button>
-        <button type="button" aria-pressed={onlyFavourites} onClick={() => setOnlyFavourites(true)}>
-          <Star size={16} aria-hidden="true" fill={onlyFavourites ? 'currentColor' : 'none'} />
-          Favourites ({favourites.length})
-        </button>
+      <div className="tpg-catalog-controls">
+        <div className="tpg-filters" role="group" aria-label="Game filters">
+          <button type="button" aria-pressed={!onlyFavourites} onClick={() => setOnlyFavourites(false)}>All games</button>
+          <button type="button" aria-pressed={onlyFavourites} onClick={() => setOnlyFavourites(true)}>
+            <Star size={16} aria-hidden="true" fill={onlyFavourites ? 'currentColor' : 'none'} />
+            Favourites ({favourites.length})
+          </button>
+        </div>
+        <select style={catalogText} aria-label="Game type" value={category} onChange={e => setCategory(e.target.value)}>
+          <option value="">All types</option>
+          {categories.map(type => <option key={type}>{type}</option>)}
+        </select>
       </div>
       {sessionOnly && <p role="status" style={catalogText} className="text-sm">Favourites are available for this session only.</p>}
       {onlyFavourites && !favourites.length ? (
         <p style={catalogText} className="py-5 text-center text-subtext">Tap the star on a game to add a shortcut on Home.</p>
       ) : !results.length && (
-        <p style={catalogText} className="py-5 text-center font-normal text-subtext">No games found. Try a different name or mode.</p>
+        <div style={catalogText} className="py-5 text-center font-normal text-subtext">
+          <p>No games found. Try a different name or mode.</p>
+          <button type="button" className="mt-2 min-h-11 rounded-xl border border-slate-500 px-4" onClick={() => {
+            setQuery('');
+            setCategory('');
+            setOnlyFavourites(false);
+          }}>Show all games</button>
+        </div>
       )}
       <div ref={grid} style={catalogText} className="grid grid-cols-2 gap-3 font-normal sm:grid-cols-3">
         {results.map((game) => {
@@ -186,6 +230,8 @@ export default function Games() {
               <Link
                 to={packRequired ? `/?returnTo=${encodeURIComponent(game.route)}#app-download` : game.route}
                 reloadDocument={!packRequired && Boolean(game.standalone)}
+                data-game={game.slug}
+                onClick={event => rememberLaunch(event, { key, scope, category, onlyFavourites, query, slug: game.slug })}
                 className={cardClass}
               >
                 {cardContent}

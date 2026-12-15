@@ -28,8 +28,17 @@ describe('phone and Telegram Back navigation', () => {
     root = createRoot(container);
     await act(async () => root.render(<React.StrictMode><BrowserRouter><BackNavigationProvider><Page /></BackNavigationProvider></BrowserRouter></React.StrictMode>));
   }
-  async function back(callback = dispatchAppBack) {
-    await act(async () => { callback(); await new Promise((resolve) => setTimeout(resolve, 30)); });
+  async function back() {
+    await act(async () => { dispatchAppBack(); });
+  }
+  // BrowserRouter resolves history.go(-1) asynchronously. A fixed sleep
+  // races jsdom's history task on busy machines and can mask extra pops.
+  async function backThroughHistory(callback = dispatchAppBack) {
+    await act(async () => {
+      const popped = new Promise(resolve => window.addEventListener('popstate', resolve, { once: true }));
+      callback();
+      await popped;
+    });
   }
   beforeEach(() => {
     events = new Set();
@@ -47,13 +56,13 @@ describe('phone and Telegram Back navigation', () => {
     await mount('/wall?filter=videos#post-99');
     await act(async () => navigate('/wall/profile/author'));
     expect(events.size).toBe(1);
-    await back(() => [...events][0]());
+    await backThroughHistory(() => [...events][0]());
     expect(`${location.pathname}${location.search}${location.hash}`).toBe('/wall?filter=videos#post-99');
   });
   it('works on pages without a page-specific Back hook and stops at the root', async () => {
     await mount();
     await act(async () => navigate('/earn'));
-    await back();
+    await backThroughHistory();
     expect(location.pathname).toBe('/');
     expect(dispatchAppBack()).toBe(false);
     expect(button.hide).toHaveBeenCalled();
@@ -76,7 +85,7 @@ describe('phone and Telegram Back navigation', () => {
     expect(exitGame).toHaveBeenCalledTimes(1);
     expect(location.pathname).toBe('/games/poolroyale');
     await act(async () => navigate('/wall'));
-    await back();
+    await backThroughHistory();
     expect(exitGame).toHaveBeenCalledTimes(1);
     expect(location.pathname).toBe('/games/poolroyale');
   });
