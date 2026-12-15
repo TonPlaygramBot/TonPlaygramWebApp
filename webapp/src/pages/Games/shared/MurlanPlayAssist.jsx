@@ -1,4 +1,5 @@
 import React, { useRef, useState } from 'react';
+import './MurlanPlayAssist.css';
 
 const suits = { '♠': 'spades', '♣': 'clubs', '♦': 'diamonds', '♥': 'hearts' };
 function cardName({ rank, suit }) {
@@ -24,8 +25,7 @@ export default function MurlanPlayAssist({
   };
   return (
     <div
-      className="absolute inset-x-0 z-10 mx-auto flex items-center justify-center gap-2 px-3 pointer-events-none"
-      style={{ bottom: 'calc(clamp(182px, 32vh, 232px) + env(safe-area-inset-bottom, 0px))' }}
+      className="murlan-assist absolute z-10 pointer-events-none"
       onKeyDown={(event) => {
         if (event.key === 'Escape' && expanded) {
           event.preventDefault();
@@ -33,33 +33,39 @@ export default function MurlanPlayAssist({
         }
       }}
     >
-      <button
-        type="button"
-        ref={toggle}
-        aria-expanded={expanded}
-        aria-controls="murlan-rack"
-        onClick={() => setExpanded((value) => !value)}
-        className="pointer-events-auto min-h-11 rounded-xl border border-white/25 bg-slate-950/90 px-3 text-xs font-bold text-slate-100"
-      >
-        {expanded ? 'Done' : 'Hand'}
-      </button>
-      <span
-        role="status"
-        aria-atomic="true"
-        className={`max-w-[55vw] rounded-xl px-2 py-2 text-center text-xs font-bold shadow-lg ${error ? 'bg-red-950 text-red-100' : 'bg-slate-950/90 text-amber-100'}`}
-      >
-        {error || message}
-      </span>
+      <div className="flex items-center justify-center gap-2 px-3" style={{ flexShrink: 0 }}>
+        <button
+          type="button"
+          ref={toggle}
+          aria-expanded={expanded}
+          aria-controls="murlan-rack"
+          onClick={() => setExpanded((value) => !value)}
+          className="pointer-events-auto min-h-11 rounded-xl border border-white/25 bg-slate-950/90 px-3 text-xs font-bold text-slate-100"
+        >
+          {expanded ? 'Done' : 'Hand'}
+        </button>
+        <span
+          role="status"
+          aria-atomic="true"
+          className={`max-w-[55vw] rounded-xl px-2 py-2 text-center text-xs font-bold shadow-lg ${error ? 'bg-red-950 text-red-100' : 'bg-slate-950/90 text-amber-100'}`}
+        >
+          {error || message}
+        </span>
+        <button
+          type="button"
+          onClick={onHint}
+          title="Select the next legal move"
+          className="pointer-events-auto min-h-11 rounded-xl border border-amber-200/40 bg-slate-950/90 px-3 text-xs font-bold text-amber-200"
+        >
+          Hint
+        </button>
+      </div>
       {expanded && (
         <div
           id="murlan-rack"
           role="group"
           aria-label="Cards in your hand"
-          className="absolute bottom-full left-1/2 mb-2 grid w-[94vw] max-w-md -translate-x-1/2 gap-1 overflow-y-auto rounded-2xl border border-white/20 bg-slate-950/95 p-2 shadow-xl pointer-events-auto"
-          style={{
-            gridTemplateColumns: 'repeat(auto-fit, minmax(44px, 1fr))',
-            maxHeight: 'min(36dvh, 224px)'
-          }}
+          className="grid gap-1 overflow-y-auto rounded-2xl border border-white/20 bg-slate-950/95 shadow-xl pointer-events-auto"
         >
           {hand.map((card) => {
             const active = selected.includes(card.id);
@@ -84,14 +90,6 @@ export default function MurlanPlayAssist({
           })}
         </div>
       )}
-      <button
-        type="button"
-        onClick={onHint}
-        title="Select the next legal move"
-        className="pointer-events-auto min-h-11 rounded-xl border border-amber-200/40 bg-slate-950/90 px-3 text-xs font-bold text-amber-200"
-      >
-        Hint
-      </button>
     </div>
   );
 }

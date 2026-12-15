@@ -1,9 +1,40 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
+import * as T from 'three';
 import MurlanPlayAssist from './MurlanPlayAssist';
+import { createMurlanHand } from './murlanHand.js';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+it('keeps the chooser above every raised 3D card across rotation and safe-area changes', () => {
+  const [w, h, d] = [.312, .4368, .0078];
+  const fan = createMurlanHand(w, h, 1.08, { matches: true });
+  const camera = new T.PerspectiveCamera(48, 1, .1, 100);
+  const table = new T.Group();
+  for (let i = 0; i < 14; i++) {
+    const card = new T.Object3D();
+    table.add(card);
+    fan.add(card, true, false, 0, 0);
+  }
+  for (const [width, height, inset] of [
+    [568, 320, 0], [667, 375, 21], [844, 390, 21], [390, 844, 34],
+    [375, 540, 0], [320, 568, 0], [568, 320, 0]
+  ]) {
+    camera.aspect = width / height;
+    camera.updateProjectionMatrix();
+    const clearance = fan.resize(width, height, inset);
+    fan.update(camera, table, 500);
+    for (const card of table.children) {
+      for (const x of [-w / 2, w / 2]) {
+        const front = card.localToWorld(new T.Vector3(x, h / 2, d / 2)).project(camera);
+        expect((1 + front.y) * height / 2).toBeLessThan(clearance);
+      }
+    }
+    // Two 44px rows, gap, padding and border, plus the separate controls.
+    if (width === 568) expect(height - clearance).toBeGreaterThanOrEqual(102 + 44 + 8);
+  }
+});
 
 it('keeps the local rack accessible, distinguishes jokers and restores focus on Escape', async () => {
   const host = document.createElement('div');

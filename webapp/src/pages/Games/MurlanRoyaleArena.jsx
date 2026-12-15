@@ -5858,7 +5858,9 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
         applyRendererQuality();
         const { clientWidth, clientHeight } = mount;
         const aspect = clientHeight > 0 ? clientWidth / clientHeight : 1;
-        fan.resize(clientWidth, clientHeight, parseFloat(getComputedStyle(mount).scrollPaddingBottom) || 0);
+        const inset = parseFloat(getComputedStyle(mount).scrollPaddingBottom) || 0;
+        const handClearance = fan.resize(clientWidth, clientHeight, inset);
+        mount.parentElement?.style.setProperty('--murlan-hand-clearance', handClearance + 'px');
         camera.aspect = aspect;
         camera.updateProjectionMatrix();
         updateSeatAnchors();
