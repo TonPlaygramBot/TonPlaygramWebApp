@@ -4,6 +4,7 @@ import {UPPER_WALL,UPPER_ONLY,upperWallEligible,streetLevelFit} from './upperWal
 import {lowRiseFinish} from './lowRiseFacade';
 import {facadeFinish} from './upperFacade';
 import {buildingGround} from '../tirana-east/terrainCore.mjs';
+import {packClearance} from './mineralFinish';
 import * as T from 'three';
 import {CITY_FACADE_HILLSIDE_PLASTER,cityBuildingFacadeClass,sourceSurfaceClass} from './facadePhotomaterials';
 import {kodraPlasterWall} from './kodraPriftit.mjs';
@@ -19,7 +20,7 @@ const short=(v:number)=>Math.round(32767*v);
 const channel=(v:number)=>Math.round(65535*v);
 
 /** Direct footprint walls/roofs: no extrusion objects, window planes or trim boxes. */
-export function appendBuildingShell(b:any,positions:number[],colors:number[],facades?:number[],windows?:number[],partyWalls?:PartyWalls,batch?:ShellBatch){
+export function appendBuildingShell(b:any,positions:number[],colors:number[],facades?:number[],windows?:number[],partyWalls?:PartyWalls,batch?:ShellBatch,clearance?:number[]){
  b=resolveExterior(b);
  const outer=b.p.map((p:number[])=>new T.Vector2(p[0],p[1]));
  const holes=(b.holes||[]).map((ring:number[][])=>ring.map(p=>new T.Vector2(p[0],p[1])));
@@ -56,6 +57,7 @@ export function appendBuildingShell(b:any,positions:number[],colors:number[],fac
   else if(flip)triangle([a.x,high,a.y],[d.x,high,d.y],[c.x,high,c.y],.72,roofFacade);
   else triangle([a.x,high,a.y],[c.x,high,c.y],[d.x,high,d.y],.72,roofFacade);
  }
+ const facadeStart=positions.length;
  const red=channel(wallColor.r*.95),green=channel(wallColor.g*.95),blue=channel(wallColor.b*.95);
  for(const [index,ring] of [b.p,...(b.holes||[])].entries()){
   const area=ring.reduce((n:number,a:number[],i:number)=>{const c=ring[(i+1)%ring.length];return n+a[0]*c[1]-c[0]*a[1];},0);
@@ -103,9 +105,18 @@ export function appendBuildingShell(b:any,positions:number[],colors:number[],fac
    for(const [i,j,k] of order)triangle(v[i],v[j],v[k],.95,facade,wallColor,uv?[...uv[i],...uv[j],...uv[k]]:undefined);
   }
  }
+ // Match each triangle in the compact and singleton paths. A wall split
+ // above a neighbour keeps distances to the original ground and cornice.
+ if(clearance) {
+  const raised=low>base+.1;
+  for(let i=roofStart*3;i<facadeStart;i+=3)clearance.push(255,255);
+  for(let i=facadeStart;i<positions.length;i+=3)
+   clearance.push(raised?255:packClearance(positions[i+1]-base),packClearance(high-positions[i+1]));
+ }
 }
-export function shellGeometry(positions:number[],colors:number[],facades?:number[],windows?:number[],batch?:ShellBatch){
+export function shellGeometry(positions:number[],colors:number[],facades?:number[],windows?:number[],batch?:ShellBatch,clearance?:number[]){
  const geo=new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(positions,3)).setAttribute('color',batch?new T.Uint16BufferAttribute(colors,3,true):new T.Float32BufferAttribute(colors,3));
+ if(clearance)geo.setAttribute('cityClearance',new T.Uint8BufferAttribute(clearance,2));
  if(facades)geo.setAttribute('cityFacadeClass',new T.Uint8BufferAttribute(facades,1));
  if(windows)geo.setAttribute('cityWindow',new T.Uint16BufferAttribute(windows,4,true));
  if(batch){

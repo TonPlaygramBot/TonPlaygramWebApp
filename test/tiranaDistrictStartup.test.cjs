@@ -11,6 +11,7 @@ const terrain={buildingGround:()=>0,groundHeight:()=>0,urbanDistance:()=>0};
 const appearance={resolveExterior:b=>b,sourceBuildingColour:()=>new T.Color(.7,.7,.7),windowRows:()=>[]};
 let shell, wallWindows, facadeDeps, urbanDaylight;
 const upper = load('tirana-neighbourhood/upperFacade.ts', {});
+const mineral=load('tirana-neighbourhood/mineralFinish.ts',{three:T});
 const drape=load('tirana-east/drapeGeometry.ts',{three:T,'./terrainCore.mjs':terrain});
 const streetSampling=load('tirana-neighbourhood/streetSampling.ts',{three:T});
 let CellWorkQueue,roadCore,corridorMaterials,asphaltWear,pavementFinish;
@@ -23,6 +24,7 @@ test.before(async()=>{
  wallWindows=await import('../webapp/src/games/tirana-neighbourhood/wallWindows.mjs');
  urbanDaylight=await import('../webapp/src/games/tirana-environment/urbanDaylight.mjs');
  facadeDeps={
+  './mineralFinish':mineral,
   './partyWalls.mjs':await import('../webapp/src/games/tirana-neighbourhood/partyWalls.mjs'),
   '../tirana-environment/buildingSurfaceUV.mjs':await import('../webapp/src/games/tirana-environment/buildingSurfaceUV.mjs'),
   '../tirana-city-source/reviewedBuildingHeights.mjs':await import('../webapp/src/games/tirana-city-source/reviewedBuildingHeights.mjs'),
@@ -33,6 +35,7 @@ test.before(async()=>{
   './lowRiseFacade':{lowRiseFinish:()=>0},
   './upperWallFinish':{upperWallEligible:()=>false,UPPER_WALL:16},
   './facadePhotomaterials':load('tirana-neighbourhood/facadePhotomaterials.ts',{
+   './mineralFinish':mineral,
    three:T,'./upperFacade':upper,'./wallWindows.mjs':wallWindows,
    './upperWallRelief':load('tirana-neighbourhood/upperWallRelief.ts',{}),
    './lowRiseRelief':load('tirana-neighbourhood/lowRiseRelief.ts',{})
@@ -156,6 +159,28 @@ test('asphalt packs its wear into the existing stream while concrete and pavemen
   assert.deepEqual(style(10),[19,19,19]);
   assert.deepEqual(style(20),[8,8,8]);
   assert.equal(roofAt(layer,0,0)[0].object.parent.children.length,2,'one road mesh and one existing walkway mesh');
+ }finally{layer.dispose();}
+});
+
+test('the city uses the race asphalt finish and a shared curb course with no extra samplers',()=>{
+ const layer=roads([]);
+ const shader=material=>{
+   const program={...T.ShaderLib.standard,uniforms:{}};
+   material.onBeforeCompile(program);
+   assert.deepEqual(Object.keys(program.uniforms),['urbanWear']);
+   assert.ok(!program.fragmentShader.includes('undefined'));
+   return program.fragmentShader;
+ };
+ try{
+  const street=shader(layer.asphalt),walk=shader(layer.pavement);
+  assert.ok(street.includes(asphaltWear.ASPHALT_WEAR_GLSL));
+  assert.ok(street.includes(asphaltWear.ASPHALT_ROUGHNESS_GLSL));
+  assert.ok(!walk.includes(asphaltWear.ASPHALT_ROUGHNESS_GLSL));
+  assert.ok(walk.includes(pavementFinish.PAVEMENT_FINISH_GLSL));
+  assert.equal(walk.match(/tiranaCurbHue\(along\)/g).length,2,'both the top and the face use the same stone');
+  for(const source of [asphaltWear.ASPHALT_WEAR_GLSL,asphaltWear.ASPHALT_ROUGHNESS_GLSL,pavementFinish.PAVEMENT_FINISH_GLSL]){
+    assert.doesNotMatch(source,/sampler|texture(?:2D)?\s*\(/);
+  }
  }finally{layer.dispose();}
 });
 

@@ -1,3 +1,4 @@
+import {wallVertex,wallVarying,wallRead,wallGrain,wallSlope,wallRoughness,wallNormal} from './mineralFinish';
 import {upperWallReliefGLSL} from './upperWallRelief';
 import {lowRiseReliefGLSL} from './lowRiseRelief';
 import {upperPaneGLSL} from './upperFacade';
@@ -72,7 +73,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
   const responseReady = {value: 0};
   const oldCompile = material.onBeforeCompile;
   const oldKey = material.customProgramCacheKey;
-  material.customProgramCacheKey = () => oldKey.call(material) + ':civilian-facade-response-bays-v11';
+  material.customProgramCacheKey = () => oldKey.call(material) + ':civilian-facade-response-bays-v12';
   material.onBeforeCompile = (shader, renderer) => {
     oldCompile.call(material, shader, renderer);
     shader.uniforms.cityFacadeAtlas = atlas;
@@ -80,10 +81,10 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
     shader.uniforms.cityFacadeResponse = responseAtlas;
     shader.uniforms.cityFacadeResponseReady = responseReady;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float cityFacadeClass;\nattribute vec4 cityWindow;\nvarying vec4 vCityFacade;\nvarying vec4 vCityWindow;\nvarying vec2 vCityWindowSize;')
-      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvCityFacade = vec4(uv, mod(cityFacadeClass,16.), step(2.5,cityWindow.y * 128.)+2.*floor(cityFacadeClass/16.));\nfloat cityMeta = floor(cityWindow.z*65535.+.5);\nvCityWindow = vec4(cityWindow.xy * vec2(24.,128.) - vec2(0.,2.),floor(cityMeta/512.),mod(cityMeta,512.));\nfloat baySize = floor(cityWindow.w * 65535. + .5);\nvCityWindowSize = vec2(floor(baySize / 256.), mod(baySize, 256.)) / 510.;');
+      .replace('#include <common>', '#include <common>\n'+wallVertex+'\nattribute float cityFacadeClass;\nattribute vec4 cityWindow;\nvarying vec4 vCityFacade;\nvarying vec4 vCityWindow;\nvarying vec2 vCityWindowSize;')
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\n'+wallRead+'\nvCityFacade = vec4(uv, mod(cityFacadeClass,16.), step(2.5,cityWindow.y * 128.)+2.*floor(cityFacadeClass/16.));\nfloat cityMeta = floor(cityWindow.z*65535.+.5);\nvCityWindow = vec4(cityWindow.xy * vec2(24.,128.) - vec2(0.,2.),floor(cityMeta/512.),mod(cityMeta,512.));\nfloat baySize = floor(cityWindow.w * 65535. + .5);\nvCityWindowSize = vec2(floor(baySize / 256.), mod(baySize, 256.)) / 510.;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D cityFacadeAtlas;\nuniform float cityFacadeAtlasReady;\nuniform sampler2D cityFacadeResponse;\nuniform float cityFacadeResponseReady;\nvarying vec4 vCityFacade;\nvarying vec4 vCityWindow;\nvarying vec2 vCityWindowSize;\n' + upperPaneGLSL + lowRiseReliefGLSL + upperWallReliefGLSL)
+      .replace('#include <common>', '#include <common>\n'+wallVarying+'\nuniform sampler2D cityFacadeAtlas;\nuniform float cityFacadeAtlasReady;\nuniform sampler2D cityFacadeResponse;\nuniform float cityFacadeResponseReady;\nvarying vec4 vCityFacade;\nvarying vec4 vCityWindow;\nvarying vec2 vCityWindowSize;\n' + upperPaneGLSL + lowRiseReliefGLSL + upperWallReliefGLSL)
       .replace('#include <map_fragment>', `
         // Keep the standard texture sample and its derivatives coherent.
         // Only recorded surfaces bypass the shared warm plaster and grain.
@@ -92,6 +93,8 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
         vec3 beforePlaster = diffuseColor.rgb;
         #include <map_fragment>
         if (taggedExterior) diffuseColor.rgb = beforePlaster;
+        ${wallGrain}
+        float cityPorous = (sourceFinish>.5 && sourceFinish<8.5) || abs(sourceFinish-12.)<.5 ? 1. : 0.;
         // Physical microdetail is independent of the photographic tint atlas.
         // Exclude protected/unclassified surfaces and brick (different source).
         float responseWeight = !taggedExterior && vCityFacade.z > 1.5
@@ -134,8 +137,12 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
           vec2 atlasUv = .5 * slot + (24.0 + tile * 208.0) / 512.0;
           vec3 photo = textureGrad(cityFacadeAtlas,atlasUv,wallDx*gradient,wallDy*gradient).rgb;
           float strength = c > 7.5 ? .54 : c > 6.5 ? .43 : c > 5.5 ? .22 : c > 3.5 ? .30 : .56;
+          // Use the actual masonry joints for brick relief. The plaster
+          // response tile deliberately does not cover the brick slot.
+          if(c<1.5) cityLuma=mix(cityLuma,dot(photo,vec3(.2126,.7152,.0722)),wallDetail);
           diffuseColor.rgb *= mix(vec3(1.), min(photo * 2.15, vec3(1.30)), strength*wallDetail);
         }
+        ${wallSlope}
         // Low plaster skirt: ground-floor depth cue follows the existing
         // wall projection only. Roof, silhouette, road and windows stay put.
         if(vCityFacade.z > 6.5 && vCityFacade.z < 7.5)
@@ -150,6 +157,8 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
           float detail = 1. - smoothstep(.08,.32,max(aa.x,aa.y));
           float coverage = aperture.x * aperture.y * detail;
           responseWeight *= 1.0-coverage;
+          cityPorous *= 1.0-coverage;
+          cityRake *= 1.0-coverage;
           // Original, metric facade art. At distance the bay collapses into
           // a single aperture; sill, jambs and reflections fade before they shimmer.
           float closeDetail = (1. - smoothstep(.027,.115,max(aa.x,aa.y))) * (1.0 - smoothstep(30.0,130.0,length(vViewPosition)));
@@ -205,10 +214,11 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
       `)
       .replace('#include <roughnessmap_fragment>', `
         #include <roughnessmap_fragment>
+        ${wallRoughness}
         roughnessFactor = mix(roughnessFactor, clamp(responseTexel.b, .59, 1.0), responseWeight * .45);
         if (taggedExterior) {
           roughnessFactor = abs(sourceFinish-10.)<.5 ? .17 : abs(sourceFinish-11.)<.5 ? .39 :
-                            abs(sourceFinish-12.)<.5 ? .82 : abs(sourceFinish-13.)<.5 ? .57 : .78;
+                            abs(sourceFinish-12.)<.5 ? .82-cityRake : abs(sourceFinish-13.)<.5 ? .57 : .78;
         }
       `)
       .replace('#include <metalnessmap_fragment>', `
@@ -220,12 +230,13 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
         #include <normal_fragment_maps>
         if (taggedExterior) normal = surfaceNormal;
         vec3 q0 = dFdx(-vViewPosition), q1 = dFdy(-vViewPosition);
+        ${wallNormal}
         if (responseWeight > 0.0) {
           vec3 q1Perp = cross(q1, normal), q0Perp = cross(normal, q0);
           vec3 u = q1Perp * uvDx.x + q0Perp * uvDy.x;
           vec3 v = q1Perp * uvDx.y + q0Perp * uvDy.y;
           float basis = max(dot(u,u), dot(v,v));
-          vec2 tilt = (responseTexel.rg * 2.0 - 1.0) * detailFlip * responseWeight * .44;
+          vec2 tilt = (responseTexel.rg * 2.0 - 1.0) * detailFlip * responseWeight * .62;
           if (basis > 0.000000001) normal = normalize(normal + (u * tilt.x + v * tilt.y) * inversesqrt(basis));
         }
       `);

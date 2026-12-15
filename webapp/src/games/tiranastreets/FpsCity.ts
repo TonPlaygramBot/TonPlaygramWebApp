@@ -3,6 +3,7 @@ import {coversCrossing} from '../tirana-street-detail/sharedRoadDetails.mjs';
 import {facadeFinish,installUpperGlass,paneCode} from '../tirana-neighbourhood/upperFacade';
 import {cityFacadeCharacter} from '../tirana-neighbourhood/districtFacadeCharacter.mjs';
 import {windowBayDimensions} from '../tirana-neighbourhood/wallWindows.mjs';
+import {installCentralMinerals} from '../tirana-neighbourhood/mineralFinish';
 import {colorCentralFacade} from '../tirana-neighbourhood/districtFacadeTint';
 import * as T from 'three';
 import {applyWindowLighting} from '../tirana-environment/windowLighting';
@@ -209,6 +210,7 @@ export class FpsCity {
       // Reuse the bundled CC0 material already used by the glTF neighbourhood.
       // Keep trim/glass materials separate and retain mapped palette/footprints.
       const material = this.surfaceMaterials.create('plastered_wall_02', color, true);
+      installCentralMinerals(material);
       material.normalScale.set(.18, .18);
       material.vertexColors = true;
       this.materials.set(key, material);

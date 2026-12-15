@@ -1,3 +1,4 @@
+import {wallClearance,installCentralMinerals} from '../tirana-neighbourhood/mineralFinish';
 import {STREET_LIFE} from '../tirana-street-life/registry.mjs';
 import {ADDITIONAL_COMMERCIAL_FRONTAGES} from '../tirana-street-life/additionalCommercialFrontages.mjs';
 import {storefrontOpenings} from '../tirana-street-life/shopWindows.mjs';
@@ -42,11 +43,18 @@ export class AgedHousingLayer {
       shader.fragmentShader='varying vec4 vHousingWash; varying vec2 housingUV;\nfloat housingHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}\nfloat housingNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(housingHash(i),housingHash(i+vec2(1,0)),f.x),mix(housingHash(i+vec2(0,1)),housingHash(i+vec2(1,1)),f.x),f.y);}\n'+shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
         vec2 brickUV=housingUV*vec2(12.0,26.0);brickUV.x+=mod(floor(brickUV.y),2.0)*.5;
         vec2 bf=fract(brickUV);float mortar=1.0-smoothstep(.025,.075,min(bf.x,bf.y));
+        // Fade individual mortar lines as they pass below pixel resolution.
+        float brickPixel=max(fwidth(housingUV.x)*12.,fwidth(housingUV.y)*26.);
+        mortar=mix(mortar,.095,smoothstep(.12,.66,brickPixel));
         vec3 brick=mix(vec3(.39,.19,.11)*(0.8+0.3*housingHash(floor(brickUV))),vec3(.53,.49,.40),mortar);
         float grit=housingNoise(housingUV*23.0);
         float wear=housingNoise(housingUV*2.3)+.27*grit;
         float exposed=smoothstep(.97,1.025,wear);
         float lip=smoothstep(.909,.97,wear)-exposed;
+        // Catch light along the existing chipped edges without extending
+        // the exposed area or adding geometry.
+        float edgeLift=lip*(1.-smoothstep(.13,.6,brickPixel));
+        diffuseColor.rgb*=1.+.15*edgeLift;
         vec2 panel=floor(housingUV*vec2(1.0,1.25));float repair=housingHash(panel);
         vec3 repairedPlaster=repair>.78?vec3(.77,.73,.65):repair>.64?vec3(.94,.86,.72):vec3(1.);
         float streak=pow(max(0.,sin(housingUV.x*14.)),18.)*smoothstep(.12,.8,fract(housingUV.y*1.25))*.13;
@@ -70,7 +78,8 @@ export class AgedHousingLayer {
         }
       `);
     };
-    plaster.customProgramCacheKey=()=> 'tirana-aged-plaster-v5';
+    plaster.customProgramCacheKey=()=> 'tirana-aged-plaster-v6';
+    installCentralMinerals(plaster);
     this.materials=[plaster,new T.MeshStandardMaterial({color:0xe0dacc,roughness:.88}),new T.MeshStandardMaterial({color:0x314851,roughness:.35,metalness:.15}),new T.MeshStandardMaterial({vertexColors:true,roughness:.55,metalness:.55}),new T.MeshStandardMaterial({color:0x292d2c,roughness:.83})];
     roomGlass(this.materials[2],'housing');
     this.clothClock=fitTextiles(this.materials[3]);
@@ -134,6 +143,7 @@ export class AgedHousingLayer {
         for(let i=0;i<finishUV.count;i++)
           finishUV.setXYZW(i,wash.r,wash.g,wash.b,g.getAttribute('uv').getX(i)*count+edgeIndex*47);
       }
+      wallClearance(g,0,b.h);
       g.setAttribute('housingWash',finishUV);
       const uv=g.getAttribute('uv');for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)*e.length/4+seed%29,uv.getY(i)*b.h/4);
       const colors=new Float32Array(g.getAttribute('position').count*3);for(let i=0;i<colors.length;i+=3){colors[i]=tint.r;colors[i+1]=tint.g;colors[i+2]=tint.b;}g.setAttribute('color',new T.BufferAttribute(colors,3));add(0,g);

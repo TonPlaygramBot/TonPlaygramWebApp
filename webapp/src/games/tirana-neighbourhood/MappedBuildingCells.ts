@@ -11,6 +11,7 @@ import {buildingGround} from '../tirana-east/terrainCore.mjs';
 import * as T from 'three';
 import {CellWorkQueue} from './cellWorkQueue.mjs';
 import {sourceSurfaceClass,installFacadePhotomaterials} from './facadePhotomaterials';
+import {wallClearance} from './mineralFinish';
 import {appendBuildingShell,shellGeometry,type ShellBatch} from './buildingShell';
 import {allRoof,resolveExterior,sourceBuildingColour,windowRows,taggedRoofColour} from './buildingAppearance';
 import {reviewedFrontage} from './reviewedFrontage.mjs';
@@ -150,6 +151,15 @@ export class MappedBuildingCells {
   this.lookup=map;this.buckets=[...map.values()];this.group.name='Tirana:streamed-building-cells';
   this.group.userData={ready:false,pendingDistricts:0,loadedDistricts:0,radius:SHELL_RADIUS};
  }
+ // Reconsider only on cell selection or a fresh batch. Let Three cull
+ // the smaller set again against the existing directional shadow camera.
+ private shadowBatch(mesh:T.Mesh){
+  const g=mesh.geometry;
+  if(!g.boundingSphere)g.computeBoundingSphere();
+  const {center,radius}=g.boundingSphere!;
+  mesh.castShadow=this.photoFacades&&!this.battery&&
+    (center.x-this.viewer.x)**2+(center.z-this.viewer.z)**2<(radius+160)**2;
+ }
  private *buildDistrict(d:District):Generator<void,void>{
   const root=new T.Group();root.name=`Mapped block silhouettes ${d.key}`;
   // Freeze the anchor per job: changing camera position must not reorder or
@@ -161,12 +171,13 @@ export class MappedBuildingCells {
    // until its farthest buildings finish generating.
    for(let start=0;start<footprints.length;start+=128){
     const positions:number[]=[],colors:number[]=[],facades=this.photoFacades?[]:undefined,windows=this.photoFacades?[]:undefined;
+    const clearance=this.photoFacades?[]:undefined;
     // Keep isolated singletons on the direct path.
     const batch:ShellBatch|undefined=footprints.length-start>1?{indices:[],normals:[],uv:[]}:undefined;
     for(let i=start;i<Math.min(start+128,footprints.length);i++){
-     appendBuildingShell(footprints[i].building,positions,colors,facades,windows,this.partyWalls,batch);if((i-start)%8===7)yield;
+     appendBuildingShell(footprints[i].building,positions,colors,facades,windows,this.partyWalls,batch,clearance);if((i-start)%8===7)yield;
     }
-    const mesh=new T.Mesh(shellGeometry(positions,colors,facades,windows,batch),this.wall);mesh.receiveShadow=true;root.add(mesh);
+    const mesh=new T.Mesh(shellGeometry(positions,colors,facades,windows,batch,clearance),this.wall);mesh.receiveShadow=true;this.shadowBatch(mesh);root.add(mesh);
     if(!d.root){d.root=root;root.visible=this.selectedDistricts.has(d);this.group.add(root);this.districtCache.add(d);}
     yield;
    }
@@ -184,6 +195,7 @@ export class MappedBuildingCells {
   this.districtJobs.sync(selected.filter(d=>!d.ready).map(d=>({key:d.key,create:()=>this.buildDistrict(d)})));
   for(const d of this.districtCache){
    d.root!.visible=this.selectedDistricts.has(d);
+   if(d.root!.visible)for(const tile of d.root!.children)if(tile instanceof T.Mesh)this.shadowBatch(tile);
    if(!d.root!.visible&&distanceToBounds(viewer,d.bounds)>RETAIN_RADIUS)this.releaseDistrict(d);
   }
   this.trimDistrictCache();
@@ -217,6 +229,7 @@ export class MappedBuildingCells {
     colors[i*3]=color.r*shade;colors[i*3+1]=color.g*shade;colors[i*3+2]=color.b*shade;
    }
    if(this.photoFacades){
+    wallClearance(geo,base,b.h,!!original.minHeight);
     const classes=new Uint8Array(pos.count);
     const side=sourceSurfaceClass(original),top=sourceSurfaceClass(original,true);
     if(side||top)for(let i=0;i<pos.count;i++)classes[i]=Math.abs(normal.getY(i))>.5?top:side;

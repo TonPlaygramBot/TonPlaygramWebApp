@@ -1,3 +1,4 @@
+import {wallClearance} from './mineralFinish';
 import * as T from 'three';
 import {cityFacadeCharacter} from './districtFacadeCharacter.mjs';
 import {canStyleBuilding,districtFinish} from './districtBuildingPalette.mjs';
@@ -7,7 +8,14 @@ import {canStyleBuilding,districtFinish} from './districtBuildingPalette.mjs';
  * draw calls, materials and UVs unchanged. Normalized bytes cost 3 B/vertex. */
 export function colorCentralFacade(geo:T.BufferGeometry,b:any,base:number){
  const normal=geo.getAttribute('normal'), colors=new Uint8Array(normal.count*3);
- const finish=canStyleBuilding(b)?districtFinish(b.p,b.id):null;
+ // These two central extrusions both start at local y=0. Use the actual
+ // geometry height (including any existing art profile override).
+ const eligible=canStyleBuilding(b);
+ const vertices=geo.getAttribute('position');
+ let height=0;
+ for(let i=0;i<vertices.count;i++)height=Math.max(height,vertices.getY(i));
+ wallClearance(geo,0,height,false,eligible);
+ const finish=eligible?districtFinish(b.p,b.id):null;
  if(finish?.strength){
   const tint=new T.Color(base), hue=new T.Color(finish.color);
   // Preserve base luminance more than hue, avoiding over-darkening PBR plaster.

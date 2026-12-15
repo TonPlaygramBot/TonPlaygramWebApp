@@ -26,14 +26,17 @@ test('a 120 FPS cap on a healthy 60 Hz display does not downgrade quality',()=>{
 });
 // These streaming fixtures have no mapped tags, finish or window pass.
 const upper=load('tirana-neighbourhood/upperFacade.ts');
+const mineral=load('tirana-neighbourhood/mineralFinish.ts',{three:T});
 const wallWindows=require('../webapp/src/games/tirana-neighbourhood/wallWindows.mjs');
 const surfaces={
+ './mineralFinish':mineral,
  './partyWalls.mjs':require('../webapp/src/games/tirana-neighbourhood/partyWalls.mjs'),
  '../tirana-environment/buildingSurfaceUV.mjs':require('../webapp/src/games/tirana-environment/buildingSurfaceUV.mjs'),
  '../tirana-city-source/reviewedBuildingHeights.mjs':require('../webapp/src/games/tirana-city-source/reviewedBuildingHeights.mjs'),
  './buildingAppearance':{resolveExterior:b=>b,sourceBuildingColour:()=>new T.Color(.7,.7,.7),windowRows:()=>[]},
  './lowRiseFacade':{lowRiseFinish:()=>0},'./upperWallFinish':{},'./upperFacade':upper,
  './facadePhotomaterials':load('tirana-neighbourhood/facadePhotomaterials.ts',{
+  './mineralFinish':mineral,
   three:T,'./upperFacade':upper,'./wallWindows.mjs':wallWindows,
   './upperWallRelief':load('tirana-neighbourhood/upperWallRelief.ts'),
   './lowRiseRelief':load('tirana-neighbourhood/lowRiseRelief.ts')
