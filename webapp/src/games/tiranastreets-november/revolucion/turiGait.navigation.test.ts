@@ -7,6 +7,7 @@ import {humanoidBones} from '../street-career/humanoidRig.mjs';
 import {selectedPlayerUrl} from '../playerCatalog.mjs';
 import {loadTuri} from './turi';
 import {createTuriGait} from './turiGait';
+import {createTuriFootwork} from './turiFootwork';
 
 afterEach(()=>{vi.unstubAllGlobals();vi.restoreAllMocks();});
 
@@ -129,4 +130,104 @@ it('shares one phase at different render rates and gives both feet to a slip or 
     return phase;
   }
   expect(Math.abs(motion(30)-motion(120))).toBeLessThan(.025);
+});
+
+it('tracks a sidestep and a retreat in world space with no crossing boots or pause drift',async()=>{
+  loadLocalAssets();
+  const {actor,point,step}=await avatar();
+  const parent=new T.Group();
+  parent.add(actor.group);
+  parent.rotation.y=.68;
+  const local=(joint:string)=>actor.group.worldToLocal(point(joint));
+  try{
+    for(let i=0;i<30;i++)step(0);
+    for(const [dx,dz] of [[1,0],[-1,0],[0,1],[.6,.8],[0,-1]]){
+      let drift=0, contacts=0, minimum=1, peak=0;
+      const feet=['leftfoot','rightfoot'];
+      const previous=feet.map(local), toes=['lefttoebase','righttoebase'].map(local);
+      for(let i=0;i<120;i++){
+        actor.group.position.x+=dx*1.5/60;
+        actor.group.position.z+=dz*1.5/60;
+        step(1.5);
+        const left=local('leftfoot'), right=local('rightfoot');
+        minimum=Math.min(minimum,right.x-left.x);
+        for(const [j,side] of ['left','right'].entries()){
+          const toe=local(side+'toebase');
+          const prior=toes[j];
+          if(i>30 && toe.y<.069 && prior.y<.069){
+            drift-=60*((toe.x-prior.x)*dx+(toe.z-prior.z)*dz);
+            contacts++;
+          }
+          const foot=j?right:left;
+          peak=Math.max(peak,foot.distanceTo(previous[j]));
+          previous[j]=foot;toes[j]=toe;
+        }
+      }
+      expect(contacts).toBeGreaterThan(20);
+      expect(Math.abs(drift/contacts-1.5)).toBeLessThan(.28);
+      expect(minimum).toBeGreaterThan(.09);
+      expect(peak).toBeLessThan(.15);
+      for(let i=0;i<8;i++)step(1.5,0,0,0);
+      feet.forEach((joint,j)=>expect(previous[j].distanceTo(local(joint))).toBeLessThan(1e-5));
+    }
+  }finally{actor.dispose();}
+},30_000);
+
+it('lifts alternate boots in a stationary turn and settles back on the unmodified clip',async()=>{
+  loadLocalAssets();
+  const {actor,point,step}=await avatar();
+  try{
+    // Compare consecutive loops of the exact same GLB idle.
+    const frames=Math.round(actor.broadcast.idle.duration*60);
+    const keys=['leftfoot','rightfoot','hips','head'];
+    const neutral=Array.from({length:frames},()=>{
+      step(0);
+      return keys.map(point);
+    });
+    const heights=[0,0];
+    let both=0;
+    for(let i=0;i<frames;i++){
+      if(i>=20&&i<120)actor.group.rotation.y+=.045;
+      step(0);
+      const left=point(keys[0]).y-neutral[i][0].y;
+      const right=point(keys[1]).y-neutral[i][1].y;
+      heights[0]=Math.max(heights[0],left);
+      heights[1]=Math.max(heights[1],right);
+      both=Math.max(both,Math.min(left,right));
+    }
+    expect(Math.min(...heights)).toBeGreaterThan(.045);
+    expect(both).toBeLessThan(.01);
+    for(const [j,key] of keys.entries()){
+      const local=actor.group.worldToLocal(point(key));
+      expect(local.distanceTo(neutral[frames-1][j])).toBeLessThan(.0001);
+    }
+  }finally{actor.dispose();}
+},30_000);
+
+it('uses city displacement after a rebase, ignores teleports and suppresses turn steps with reduced motion',()=>{
+  const street=new T.Group(), model=new T.Group();
+  street.add(model);
+  const sample=createTuriFootwork(model), dt=1/60;
+  sample(dt,0,true,false);
+  for(let i=0;i<12;i++){
+    model.position.x+=.025;
+    sample(dt,1,true,false);
+  }
+  const before={...sample(0,1,true,false)};
+  expect(before.x).toBeGreaterThan(.95);
+  street.rotation.y=1.8; street.position.z=-300;
+  model.rotation.y=-street.rotation.y;
+  street.worldToLocal(model.position);
+  const rebase=sample(0,1,true,false);
+  expect(rebase.pivot).toBe(0);
+  expect(rebase.x).toBeCloseTo(before.x,5);
+  model.position.x+=200;
+  expect(sample(dt,1,true,false)).toMatchObject({x:0,z:1,pivot:0});
+  for(let i=0;i<12;i++){
+    model.rotation.y+=.047;
+    expect(sample(dt,0,true,true).pivot).toBe(0);
+  }
+  model.rotation.y+=.047;
+  expect(sample(dt,0,true,false).pivot).toBeGreaterThan(.1);
+  expect(sample(dt,0,false,false)).toMatchObject({x:0,z:1,pivot:0});
 });

@@ -157,7 +157,7 @@ function player(gltf: GLTF, original: boolean) {
   // Blend out the idle clip's over-the-shoulder glance during a toss. Leave
   // the walk and run clips ticking so the feet keep their phase.
   const forward = mixer.clipAction(idle.getClip().clone()).play();
-  const gait = createTuriGait(walk, run);
+  const gait = createTuriGait(walk, run, model);
   const brace = createTuriBrace(model, bones);
   forward.time = idle.getClip().duration - .34;
   forward.paused = true;
@@ -343,7 +343,7 @@ function player(gltf: GLTF, original: boolean) {
     extra.restore();
     seatPose.restore();
     const slip = reduced ? 0 : slipWeight(slipAge);
-    const step = gait(dt,stride,slip,reduced ? 0 : turnLean,briefing || !!riding);
+    const step = gait(dt,stride,slip,reduced ? 0 : turnLean,briefing || !!riding,reduced);
     const moving = step.moving;
     inflatable.visible = cheerAge >= 0 && cheerAge < cheerDuration;
     const raise = inflatable.visible ? THREE.MathUtils.smoothstep(cheerAge, 0, .21)
@@ -399,7 +399,8 @@ function player(gltf: GLTF, original: boolean) {
 
     for (const { bone, base } of upperBody) base.copy(bone.quaternion);
     posture?.settleNeck();
-    brace.apply(low*(1-upright));
+    const steps=step.steps;
+    brace.apply(low*(1-upright),steps);
     if (riding) {
       group.rotation.y = riding.yaw;
       inflatable.visible = sign.group.visible = ornament.visible = cuffs[0].visible = cuffs[1].visible = false;
@@ -467,13 +468,14 @@ function player(gltf: GLTF, original: boolean) {
       }
       for (const {bone,base} of upperBody) bone.quaternion.slerp(base,1-weight);
     }
-    // Turn from the waist, leaving hips, knees and planted feet on the
-    // authored gait. Upper-body rest transforms are restored next frame.
-    if (responding && !risk && !flinch && !care?.remaining && raised<.001 && step.turn) {
+    // Lead a pivot with the shoulders. On a sideways shuffle the neck
+    // counter-turns so the face keeps its existing heading.
+    if (responding && !risk && !flinch && !care?.remaining && raised<.001 && (step.turn || steps.pivot || steps.x)) {
       const bend=step.turn*moving;
-      bones.get('spine1')!.rotateZ(.086*bend);
-      bones.get('spine2')!.rotateZ(.052*bend).rotateY(-.092*bend);
-      bones.get('neck')!.rotateZ(-.053*bend).rotateY(-.15*bend);
+      const lead=.105*steps.pivot+.14*steps.x;
+      bones.get('spine1')!.rotateZ(.086*bend-.045*steps.x).rotateY(.42*lead);
+      bones.get('spine2')!.rotateZ(.052*bend).rotateY(-.092*bend+.58*lead);
+      bones.get('neck')!.rotateZ(-.053*bend).rotateY(-.15*bend-.14*steps.x+.095*steps.pivot);
     }
     if (flinch > 0 && raised < .001) {
       reaction(flinch, THREE.MathUtils.smoothstep(risk, .75, .96), cough * (1 - Math.max(guard, sting)));
