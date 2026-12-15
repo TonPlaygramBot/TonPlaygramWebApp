@@ -1,6 +1,6 @@
 import {hash} from '../tirana-city-completion/placementCore.mjs';
 import {reviewedCafeAwning} from './outdoorCafeCore.mjs';
-import type {StreetPart} from './streetModels.mjs';
+import {shopCanvasMount,type StreetPart} from './streetModels.mjs';
 
 type Source={id:string;kind?:string;shop?:string|null;food?:boolean;width:number;shallowMount?:boolean;lowGallery?:boolean;visualStyle?:string;facadeEntrance?:boolean};
 type Host={id:string;type:string;parts:StreetPart[];trim?:StreetPart[]};
@@ -57,7 +57,7 @@ export function awningPlan(host:Host,site?:Source):Cover|undefined{
       const market=host.trim?.some(p=>p.pitch===.12&&p.s[0]>.1);
       // The wall datum includes the backing trim. Start the moving cloth
       // at the face of the posts without moving its leading edge.
-      return {replace,spans:[{width:panel.s[0],back:panel.p[2]-panel.s[2]/2,depth:panel.s[2],mount:.344,
+      return {replace,spans:[{width:panel.s[0],back:panel.p[2]-panel.s[2]/2,depth:panel.s[2],mount:shopCanvasMount.open,
         top:2.885,drop:2.885-(front.p[1]-front.s[1]/2),color:reviewed?.color??(market?panel.color:color),
         pattern:reviewed?0:market?1:pattern}]};
     }
@@ -70,6 +70,6 @@ export function awningPlan(host:Host,site?:Source):Cover|undefined{
   if(!arterial&&!(type==='storefront'&&site.shallowMount))return;
   if(!parts.some(p=>p.shopGlass||p.shape==='glass'))return;
   const rolled=arterial?{top:2.345,drop:.153,back:.106,depth:.038}
-                       :{top:2.914,drop:.18,back:.141,depth:.064};
+                       :{top:2.914,drop:.18,back:shopCanvasMount.rolled,depth:.064};
   return {replace:new Set(),spans:[{...rolled,width:site.width-.19,color,pattern}]};
 }

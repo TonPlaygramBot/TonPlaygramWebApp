@@ -6,6 +6,7 @@ import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {ShopAwnings,cafeFascia,finishCafeArms} from './ShopAwnings';
 import {awningPlan,cafeKitCover} from './awningPlan';
 import {buildStreetModel} from './streetModels.mjs';
+import {reviewedRetailSites} from './reviewedRetailSites.mjs';
 import {shopTrim,windowPlan} from './shopWindows.mjs';
 import {mottaGardenModels} from './mottaGarden.mjs';
 import {todiVenues} from './todiVenues.mjs';
@@ -42,6 +43,50 @@ test('the reviewed branch retains its exact width, palette and depth, without du
   expect(rolled.replace.size).toBe(0);
   expect(rolled.spans[0].back+rolled.spans[0].depth).toBeLessThan(.21);
 });
+
+test('retail pulls and canvas rails stay attached through near-detail swaps across the city',()=>{
+  const catalogue=boulevardStorefronts([...STREET_LIFE.storefronts,...ADDITIONAL_COMMERCIAL_FRONTAGES]);
+  let single=0,double=0,extended=0,rolled=0;
+  for(const site of reviewedRetailSites(catalogue)){
+    if(!pointInUrbanBounds(site,4))continue;
+    const host=buildStreetModel({...site,terrace:false},'storefront');
+    const plan=windowPlan(site,host.parts);
+    if(plan){
+      const door=plan.panes.at(-1)!;
+      const pulls=host.parts.filter(p=>p.doorPull);
+      const trim=shopTrim(site,plan,host.parts);
+      expect(pulls.length,site.id).toBe(plan.panes.length===3?2:1);
+      if(pulls.length===2)double++;else single++;
+      for(const {p:[x,y,z]} of pulls){
+        // The pane plane is 3 mm in front of the fallback glass.
+        const feet=host.parts.filter(p=>p.shape==='box'&&p.p[0]===x&&p.s[1]===.028);
+        expect(feet.length,site.id).toBe(2);
+        for(const foot of feet){
+          expect(foot.p[2]-foot.s[2]/2,site.id).toBeLessThanOrEqual(door.z-.003);
+          expect(foot.p[2]+foot.s[2]/2,site.id).toBeGreaterThanOrEqual(z);
+          expect(trim.some(p=>p.p[0]===x&&Math.abs(p.p[1]-foot.p[1])<.001&&p.p[2]===door.z),site.id).toBe(true);
+        }
+        const sleeves=trim.filter(p=>p.p[0]===x&&p.s[1]>.1&&p.s[1]<1);
+        expect(sleeves.map(p=>p.p),site.id).toEqual([[x,y,z]]);
+      }
+    }
+    const cover=awningPlan(host,site);
+    if(!cover)continue;
+    const lintel=host.parts.find(p=>p.p[1]===2.92&&p.s[1]===.14)!;
+    const span=cover.spans[0],back=span.mount??span.back;
+    const face=lintel.p[2]+lintel.s[2]/2;
+    // Compare to the actual upper rail envelope from ShopAwnings.
+    expect(face-back,site.id).toBeCloseTo(.002,5);
+    expect(face,site.id).toBeLessThan(back+.083*(span.back+span.depth-back));
+    expect(lintel.p[1]-lintel.s[1]/2,site.id).toBeLessThan(span.top);
+    expect(lintel.p[1]+lintel.s[1]/2,site.id).toBeGreaterThan(span.top-.198*span.drop);
+    if(cover.replace.size)extended++;else rolled++;
+  }
+  expect(single).toBeGreaterThanOrEqual(965);
+  expect(double).toBeGreaterThanOrEqual(180);
+  expect(extended).toBeGreaterThanOrEqual(150);
+  expect(rolled).toBeGreaterThanOrEqual(234);
+},30000);
 
 test('Motta retains the safe supports and both wings of Vila 52 replace only cloth',()=>{
   const garden=mottaGardenModels({origin:[41.3275,19.8188],buildings:[{id:'1227869701'}],roads:[]},{clear:()=>true});

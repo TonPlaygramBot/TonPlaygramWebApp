@@ -173,7 +173,7 @@ export function shopTrim(site, plan, parts) {
   const food=plan.tile<=5, bronze=food?0xc6a674:0x9a9e99;
   const frame=food?(plan.flip?0x393634:0x47443a):0x424b4c;
   const reveal=scale*.31;
-  // Roll-formed outer stiles, recessed brass kick plate and a pair of pulls.
+  // Roll-formed outer stiles and a recessed brass kick plate.
   for (const sign of [-1,1]) {
     edge(frame,sign*(w/2-.059),1.455,reveal,.079,2.83,.061*scale);
     edge(bronze,sign*(w/2-.096),1.455,reveal+.026*scale,.014,2.78,.014*scale);
@@ -181,10 +181,13 @@ export function shopTrim(site, plan, parts) {
   }
   edge(frame,door.x,.17,reveal,door.w-.06,.134,.032*scale);
   edge(bronze,door.x,.23,reveal+.019*scale,door.w-.06,.016,.012*scale);
-  for (const sign of (plan.panes.length===3 ? [-1,1] : [-1])) {
-    const x=door.x+sign*door.w*(plan.panes.length===3 ? .12 : .32);
-    edge(bronze,x,1.065,reveal+.043*scale,.028,.58,.032*scale);
-    for (const y of [.84,1.29]) edge(frame,x,y,reveal,.042,.042,.11*scale);
+  // Dress the existing pull instead of drawing a second, offset handle
+  // when approaching a shop. The washers sit on the displayed glass.
+  for (const grip of parts) {
+    if (!grip.doorPull) continue;
+    const [x,y,z]=grip.p;
+    edge(bronze,x,y,z,.03,.25,.03*scale);
+    for (const side of [-1,1]) edge(frame,x,y+side*(grip.s[1]/2-.044),door.z,.048,.048,.012*scale);
   }
   // Woven valance piping and seams lie on the original sloping canvas.
   const shade=parts.find(p=>p.pitch===.12 && p.s[2]>.7);
