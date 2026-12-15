@@ -4,7 +4,9 @@ import { REFERENCE_BUILDINGS } from './profiles.mjs';
 import { housingEra,rooftopTanks } from './housingCore.mjs';
 const sourceTags=new Map(CITY_SOURCE.buildings.map(b=>[b.id.replace(/^way\//,''),b.tags]));
 export const AGED_HOUSING=WORLD.buildings.flatMap(b=>{
-  if(REFERENCE_BUILDINGS[b.id])return [];
+  // An observed upper storey must not qualify the same building for
+  // an inferred period facade in place of its own street details.
+  if(REFERENCE_BUILDINGS[b.id]||b.reviewedWall!=null)return [];
   const era=housingEra(b,b.tags||sourceTags.get(String(b.id))||{});
   if(!era)return [];
   const tanks=rooftopTanks(b);

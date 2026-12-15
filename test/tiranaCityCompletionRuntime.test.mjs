@@ -9,11 +9,42 @@ const temp=await mkdtemp(join(tmpdir(),'tirana-completion-'));
 let api;
 try{
  const file=join(temp,'runtime.mjs');
- await build({stdin:{contents:"export * as T from 'three';export {CityCompletionLayer} from './src/games/tirana-city-completion/CityCompletionLayer';export {FacadeCompletionLayer} from './src/games/tirana-city-completion/FacadeCompletionLayer';export {CITY_COMPLETION} from './src/games/tirana-city-completion/data.mjs';",resolveDir:new URL('../webapp/',import.meta.url).pathname,loader:'ts'},outfile:file,bundle:true,platform:'node',format:'esm'});
+ await build({stdin:{contents:`
+  export * as T from 'three';
+  export {CityCompletionLayer} from './src/games/tirana-city-completion/CityCompletionLayer';
+  export {FacadeCompletionLayer} from './src/games/tirana-city-completion/FacadeCompletionLayer';
+  export {CITY_COMPLETION} from './src/games/tirana-city-completion/data.mjs';
+  export {NEIGHBOURHOOD} from './src/games/tirana-neighbourhood/data.mjs';
+  export {MappedBuildingCells} from './src/games/tirana-neighbourhood/MappedBuildingCells';
+  export {sourceSurfaceClass,SOURCE_TONE} from './src/games/tirana-neighbourhood/facadePhotomaterials';
+  export {WORLD} from './src/games/tiranastreets/shared/world.mjs';
+ `,resolveDir:new URL('../webapp/',import.meta.url).pathname,loader:'ts'},outfile:file,bundle:true,platform:'node',format:'esm'});
  api=await import(pathToFileURL(file).href);
 }finally{await rm(temp,{recursive:true,force:true});}
 const {T,CityCompletionLayer,FacadeCompletionLayer,CITY_COMPLETION:C}=api;
 globalThis.document={createElement:()=>({width:0,height:0,getContext:()=>new Proxy({},{get:(o,k)=>o[k]??(()=>{}),set:(o,k,v)=>(o[k]=v,true)})})};
+test('the four reviewed Kavaja shells keep their own upper trim and never acquire a second generic facade',()=>{
+ const ids=new Set(['1170406859','1170406860','1170406861','1170406862']);
+ const raw=api.NEIGHBOURHOOD.buildings.filter(b=>ids.has(b.id));
+ const active=api.WORLD.buildings.filter(b=>ids.has(b.id));
+ assert.equal(raw.length,4);
+ assert.equal(active.length,4);
+ const extras=new FacadeCompletionLayer(raw,active);
+ const wall=new T.MeshStandardMaterial(),glass=new T.MeshStandardMaterial();
+ const cells=new api.MappedBuildingCells(raw,wall,glass,true,false);
+ try{
+  assert.equal(extras.group.userData.eligibleBuildings,0);
+  for(const b of active){
+   assert.equal(api.sourceSurfaceClass(b),api.SOURCE_TONE,b.id);
+   assert.notEqual(api.sourceSurfaceClass(b,true),api.SOURCE_TONE,b.id);
+   const close=cells.build([b],true);
+   try{
+    const trim=close.getObjectByName('Tirana street balconies and window bands');
+    assert.ok(trim?.geometry.getAttribute('position').count>0,b.id);
+   }finally{close.traverse(o=>{if(o instanceof T.Mesh)o.geometry.dispose();});}
+  }
+ }finally{cells.dispose();wall.dispose();glass.dispose();extras.dispose();}
+});
 test('actual Blender batches remain bounded, finite and disposable across city/quality changes',()=>{
  const streets=new CityCompletionLayer(),facades=new FacadeCompletionLayer();
  const material=streets.signs.material;

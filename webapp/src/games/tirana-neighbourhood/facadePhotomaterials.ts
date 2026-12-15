@@ -14,7 +14,7 @@ type Tags = Record<string, string | undefined>;
 // Each class fits the spare low nibble of the existing facade byte.
 // The opaque PBR response is a renderer preset, not measured reflectance.
 export const SOURCE_TONE=9,SOURCE_GLASS=10,SOURCE_METAL=11,SOURCE_STONE=12,SOURCE_SHEET=13;
-export function sourceSurfaceClass(b:{neighbourhood?:boolean;tags?:Tags},roof=false){
+export function sourceSurfaceClass(b:{neighbourhood?:boolean;tags?:Tags;reviewedWall?:number},roof=false){
  if(!b.neighbourhood||!b.tags)return 0;
  const material=b.tags[roof?'roof:material':'building:material'];
  switch(material){
@@ -23,6 +23,7 @@ export function sourceSurfaceClass(b:{neighbourhood?:boolean;tags?:Tags},roof=fa
   case 'stone':return SOURCE_STONE;
   case 'plastic_sheeting':return SOURCE_SHEET;
  }
+ if(!roof&&b.reviewedWall!=null)return SOURCE_TONE;
  const colour=b.tags[roof?'roof:colour':'building:colour']?.trim().toLowerCase();
  return colour&&(/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/.test(colour)||Object.hasOwn(T.Color.NAMES,colour))?SOURCE_TONE:0;
 }
