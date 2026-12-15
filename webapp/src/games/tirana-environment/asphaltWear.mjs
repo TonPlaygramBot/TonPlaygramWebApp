@@ -53,7 +53,22 @@ vec2 tiranaAsphaltWear(vec2 metres, float across, float bands) {
  float polish=(1.-smoothstep(.018,.135,path))*(.84+.4*mottling);
  float fade=1.-smoothstep(.09,.46,pixel);
  float diffuseGain=1.+.14*mottling-.225*polish;
- float gloss=.23*polish;
+ float gloss=.11*polish;
+ // Small exposed mineral chips, lit and dark facets in the same matrix.
+ // Hash metric cells rather than the repeated five-metre photo. Fade the
+ // entire grain before a cell projects to less than two pixels.
+ if(pixel<.021){
+  vec2 grid=mat2(.8,.6,-.6,.8)*metres*23.;
+  vec2 stone=fract(floor(grid)*mat2(.327,.673,-.719,.421));
+  vec2 chip=fract(grid)-.5-.46*(stone-.5);
+  chip.y+=chip.x*(stone.x-.5);
+  float size=.095+.09*stone.y;
+  float fleck=1.-smoothstep(size*.55,size+.035+pixel*6.,length(chip*vec2(1.,1.32)));
+  float mineral=fract(dot(stone,vec2(8.19,11.37)))-.39;
+  float grit=fleck*(1.-smoothstep(.003,.021,pixel));
+  diffuseGain+=grit*(.61*mineral+.32*chip.y);
+  gloss-=.07*grit;
+ }
  if(pixel<.2){
   // Saw-cut infill and a narrow, tar-darkened seam. The fine seal fades
   // before the patch so driving past it at speed does not produce sparkle.
@@ -67,11 +82,21 @@ vec2 tiranaAsphaltWear(vec2 metres, float across, float bands) {
    float seam=(1.-smoothstep(.012,.047+pixel,abs(d)))*(1.-smoothstep(.02,.085,pixel));
    float coverage=1.-smoothstep(.075,.2,pixel);
    diffuseGain-=coverage*(fill*(.13+.1*seed.y)+.28*seam);
-   gloss+=coverage*(.08*fill+.16*seam);
+   gloss+=coverage*(.035*fill+.07*seam);
   }
  }
- return mix(vec2(1.),vec2(diffuseGain,1.-gloss),fade);
+ // A dark grain on a repair seam can overlap the most worn wheel path.
+ return mix(vec2(1.),vec2(max(.28,diffuseGain),1.-gloss),fade);
 }
+`;
+
+// Keep low values in the roughness image from turning polished strips
+// into shiny streaks. City rain lowers the material uniform; Racing adds
+// its film after this block, so both weather paths retain their response.
+export const ASPHALT_ROUGHNESS_GLSL=`
+ roughnessFactor*=trafficWear.y;
+ float dryBinder=max(roughnessFactor,max(.68,.45+.445*roughnessFactor));
+ roughnessFactor=mix(roughnessFactor,dryBinder,smoothstep(.55,.94,roughness));
 `;
 
 // The five-metre CC0 asphalt tile includes a long crack. Shift all three

@@ -147,6 +147,12 @@ export function alignPavement(frame,projection,position,uv,styles,repeat) {
 // Both looks stay in the existing three-channel pavement material. World
 // position still owns dirt and weather. Fade narrow joints first at speed.
 export const PAVEMENT_FINISH_GLSL=`
+// Face strips can be wound opposite to their top course. Use the same
+// block colour in either direction, including at negative coordinates.
+float tiranaCurbHue(float along) {
+ vec2 key=fract((floor(abs(along))+.5)*vec2(.177,.419));
+ return fract(dot(key,key.yx+.41)*13.73)-.5;
+}
 vec3 tiranaPavingEdge(vec3 base,vec2 p,float profile,float lateral,out vec2 tilt) {
  tilt=vec2(0.);
  vec2 delta=fwidth(p);
@@ -185,7 +191,7 @@ vec3 tiranaPavingEdge(vec3 base,vec2 p,float profile,float lateral,out vec2 tilt
  float roll=1.-smoothstep(.02,.065+delta.y,abs(lateral-.078));
  // The side faces slope into their cut joints along the tangent axis.
  tilt.x=.31*sign(block-.5)*bevel*detail*course;
- float hue=fract(floor(along)*.38197)-.5;
+ float hue=tiranaCurbHue(along);
  vec3 granite=vec3(1.62,1.63,1.59)*(1.+.19*roll-.28*(1.-smoothstep(.023,.052,lateral)));
  vec3 sett=vec3(.74,.72,.69);
  // Small surface chips cluster on the most exposed corners. Preserve

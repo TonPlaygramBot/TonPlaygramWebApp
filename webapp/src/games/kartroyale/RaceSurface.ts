@@ -2,7 +2,7 @@ import * as T from 'three';
 import type {Track} from './simulation.mjs';
 import {circuitSides} from './trackEdges.mjs';
 import {ROAD_SURFACE_Y} from './roadFeel.mjs';
-import {ASPHALT_WEAR_GLSL,warpAsphaltUV} from '../tirana-environment/asphaltWear.mjs';
+import {ASPHALT_WEAR_GLSL,ASPHALT_ROUGHNESS_GLSL,warpAsphaltUV} from '../tirana-environment/asphaltWear.mjs';
 import {URBAN_ASPHALT} from '../tirana-environment/urbanDaylight.mjs';
 import {surfaceHeight} from './racingSurface.mjs';
 
@@ -63,8 +63,8 @@ export function applyRaceAsphalt(track:Track,material:T.MeshStandardMaterial){
         vec2 trafficWear=tiranaAsphaltWear(vRaceAsphalt.xy,vRaceAsphalt.z,vRaceAsphalt.w);
         diffuseColor.rgb*=trafficWear.x;`)
       .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
-        roughnessFactor*=trafficWear.y;`);
+        ${ASPHALT_ROUGHNESS_GLSL}`);
     shader.fragmentShader=warpAsphaltUV(shader.fragmentShader,T.ShaderChunk,'vRaceAsphalt.xy','vRaceAsphalt.w');
   };
-  material.customProgramCacheKey=()=>key+'-tirana-traffic-v1';
+  material.customProgramCacheKey=()=>key+'-tirana-traffic-v2';
 }

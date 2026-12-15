@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {build} from '../webapp/node_modules/esbuild/lib/main.js';
 import * as T from '../webapp/node_modules/three/build/three.module.js';
-import {streetWearBands} from '../webapp/src/games/tirana-environment/asphaltWear.mjs';
+import {ASPHALT_ROUGHNESS_GLSL,ASPHALT_WEAR_GLSL,streetWearBands} from '../webapp/src/games/tirana-environment/asphaltWear.mjs';
 import {streetSurfaceStyle} from '../webapp/src/games/tirana-neighbourhood/streetCorridorMaterial.mjs';
 
 const strip={a:[1537.5,443.47],b:[1542.28,440.07],w:6.2,name:'Rruga Todi Shkurti',tags:{lanes:'2',surface:'asphalt'}};
@@ -62,9 +62,12 @@ test('the asphalt finish preserves the race rain shader, live clock and roughnes
  for(const program of [dry,wet]){
   assert.match(program.vertexShader,/attribute vec2 raceWear;/);
   assert.match(program.fragmentShader,/vec2 trafficWear=tiranaAsphaltWear/);
+  assert.equal(program.fragmentShader.split(ASPHALT_WEAR_GLSL).length,2);
+  assert.equal(program.fragmentShader.split(ASPHALT_ROUGHNESS_GLSL).length,2);
   for(const uv of ['vMapUv','vNormalMapUv','vRoughnessMapUv']){
    assert.ok(program.fragmentShader.includes(uv+'+asphaltOffset'));
   }
  }
  assert.match(wet.fragmentShader,/roughnessFactor\*=trafficWear.y;[\s\S]*roughnessFactor=mix\(.*rrWater\)/);
+ assert.match(wet.fragmentShader.split(ASPHALT_ROUGHNESS_GLSL)[1],/roughnessFactor=mix\(.*rrWater\)/);
 });
