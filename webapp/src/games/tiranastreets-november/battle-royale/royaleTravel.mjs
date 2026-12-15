@@ -1,4 +1,4 @@
-import {entrantStep} from './royaleFooting.mjs';
+import {entrantStep,vehicleBlocksStep} from './royaleFooting.mjs';
 import {ReturnRoute} from './royaleReturnRoute.mjs';
 
 // A short-lived tangent follows the same side of a wall around a corner.
@@ -90,6 +90,7 @@ class ProbeOrder{
 // when repeated tangent steering has failed. One entrant may advance a plan
 // per match update, sharing four candidate edges across the whole roster.
 const simulationClock=()=>0;
+const STALL_DELAY=1.7,RETRY_DELAY=.65;
 export class EntrantRoutes{
  #order=new ProbeOrder();
  active=null;
@@ -97,24 +98,43 @@ export class EntrantRoutes{
  completed=0;
  lastAdvance=-1;
 
+ // Progress is measured against the current bend. A useful detour can
+ // temporarily take the runner farther away from the final destination.
+ #follow(bot,state,now,world,cars,d){
+  const points=state.points;
+  if(gap(bot,points[0])<.32&&Math.abs(bot.y-points[0].y)<.35){
+   points.shift();
+   state.hopBest=Infinity;
+  }
+  if(points.length&&now<state.until){
+   const next=points[0],distance=gap(bot,next);
+   if(distance<state.hopBest-.15){
+    state.hopBest=distance;
+    state.hopAt=now;
+   }
+   if(distance>=.32&&distance<3.2&&now-state.hopAt<1&&!vehicleBlocksStep(world,bot,next,cars()))return next;
+   // A vehicle can move onto an otherwise valid bend. Give ordinary
+   // steering a short chance to clear it before rejoining the probe queue.
+   bot.wallRun=null;
+   bot.runner.probeAfter=state.checkAt=now+RETRY_DELAY;
+  }else state.checkAt=now+STALL_DELAY;
+  state.best=d;
+  state.points=null;
+  return null;
+ }
+
  waypoint(bot,goal,key,now,world,cars){
   const r=bot.runner;
   const d=gap(bot,goal);
   let state=r.route;
   if(!state||state.key!==key||gap(goal,state.goal)>3||Math.abs(bot.y-state.level)>1.2){
-   r.route=state={key,goal:{x:goal.x,z:goal.z},level:bot.y,best:d,since:now,points:null};
+   r.route=state={key,goal:{x:goal.x,z:goal.z},level:bot.y,best:d,checkAt:now+STALL_DELAY,points:null};
   }
-  if(state.points){
-   const p=state.points;
-   if(gap(bot,p[0])<.32)p.shift();
-   if(p.length&&now<state.until&&gap(bot,p[0])<3.2)return p[0];
-   state.points=null;
-   state.since=now;
-  }
-  if(d<state.best-.5){state.best=d;state.since=now;}
+  if(state.points)return this.#follow(bot,state,now,world,cars,d);
+  if(d<state.best-.5){state.best=d;state.checkAt=now+STALL_DELAY;}
   if(this.active&&now-this.active.last>.3)this.active=null;
   if(this.active?.state!==state){
-   if(now-state.since<1.7||d<2.7||now<(r.probeAfter??0))return null;
+   if(now<state.checkAt||d<2.7||now<(r.probeAfter??0))return null;
    if(!this.#order.claim(r,now,this.active!==null||this.lastAdvance===now))return null;
    const origin={x:bot.x,y:bot.y,z:bot.z};
    const target={x:goal.x,z:goal.z,radius:3};
@@ -131,17 +151,19 @@ export class EntrantRoutes{
   const before=plan.attempts;
   // The plan is limited by operations and match seconds. Renderer frame
   // jitter and processor speed should not change the route a seed takes.
-  const route=plan.advance(world,bot,plan.goal,cars(),simulationClock);
+  const route=plan.advanceNodes(world,bot,plan.goal,cars(),simulationClock,vehicleBlocksStep);
   this.attempts+=plan.attempts-before;
   if(route){
-   this.completed++;
-   state.points=route.trail.points;
+   state.points=route.map(({x,y,z})=>({x,y,z}));
+   state.hopBest=Infinity;
    state.until=now+4.5;
    this.active=null;
    bot.wallRun=null;
    bot.escapeUntil=0;
    bot.detour=0;
-   return state.points[0];
+   const next=this.#follow(bot,state,now,world,cars,d);
+   if(next)this.completed++;
+   return next;
   }
   if(plan.failed||!plan.queue.length||plan.attempts>=24){
    this.active=null;
@@ -161,9 +183,13 @@ export class RingEntries {
  choose(bot,requested,arena,world,cars,now){
   const runner=bot.runner,aim=arena.outlook??arena.future??{...arena.center,radius:arena.radius};
   const plan=runner.entry;
+  let traffic;
   if(plan&&plan.until>now&&plan.repath===bot.zoneRepath&&
-   gap(bot,plan.point)>1.4&&gap(aim,plan.point)<aim.radius-.6&&Math.abs(plan.level-bot.y)<1.2)
-   return plan.point;
+   gap(bot,plan.point)>1.4&&gap(aim,plan.point)<aim.radius-.6&&Math.abs(plan.level-bot.y)<1.2){
+   traffic=cars();
+   if(!vehicleBlocksStep(world,null,plan.point,traffic))return plan.point;
+   runner.entry=null;
+  }
   if(arena.radius<8||now<(runner.nextEntry??0))return requested;
   if(!this.#order.claim(runner,now,this.lastCheck===now))return requested;
   // At most one fan per decision across all entrants. The final few metres
@@ -176,11 +202,14 @@ export class RingEntries {
   let best=null;
   for(const offset of [0,side*.52,-side*.52]){
    const x=aim.x+Math.cos(angle+offset)*radius,z=aim.z+Math.sin(angle+offset)*radius;
-   const floor=world.surface(x,z,-Infinity);
+   // Use the runner's step height so a deck stays distinct from traffic below.
+   const floor=world.surface(x,z,bot.y+.28);
    if(!Number.isFinite(floor)||!world.clearance({x,y:floor+.08,z},1.78,.36))continue;
-   const point={x,z};
+   const point={x,y:floor,z};
+   traffic??=cars();
+   if(vehicleBlocksStep(world,null,point,traffic))continue;
    best??=point;
-   if(world.clear({x:bot.x,y:bot.y+1,z:bot.z},{x,y:floor+1,z},cars())){
+   if(world.clear({x:bot.x,y:bot.y+1,z:bot.z},{x,y:floor+1,z},traffic)){
     best=point;
     break;
    }

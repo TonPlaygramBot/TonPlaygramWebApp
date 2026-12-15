@@ -1,7 +1,20 @@
 import {MathUtils, Quaternion, Vector3, type AnimationAction, type Bone, type Group} from 'three';
 import {createTuriFootwork, placeTuriBoot, type Footwork} from './turiFootwork';
+import {createTuriFootPlant} from './turiFootPlant';
 import {turiGroundCadence} from '../street-career/groundMotion.mjs';
 import {solveHumanoidLimb} from '../street-career/humanoidRig.mjs';
+
+// Root travel is sampled at 60 Hz. On faster displays a duplicate position
+// must hold the same gait and heading, or a sidestep steers forward again.
+// The portrait and other scenes outside the walk use their own render time.
+export function createTuriStepClock() {
+  let last=0;
+  return (dt:number, elapsed:number, offFoot=false) => {
+    const delta=elapsed-last;
+    last=elapsed;
+    return !dt || offFoot || delta<0 || delta>=.25 ? dt : delta;
+  };
+}
 
 // At one metre per second, one cycle's duration in seconds is also its
 // travel in metres. Use the same toe-contact measurements as Street Career.
@@ -54,7 +67,7 @@ export function createTuriBrace(model:Group,bones:Map<string,Bone>) {
   const pivot=new Quaternion(), up=new Vector3(0,1,0);
   const legs=(['left','right'] as const).map(side=>{
     const foot=bones.get(side+'foot')!;
-    return {side,foot,toe:bones.get(side+'toebase'),position:new Vector3(),rotation:new Quaternion(),
+    return {side,foot,toe:bones.get(side+'toebase'),pin:createTuriFootPlant(),position:new Vector3(),rotation:new Quaternion(),
       joints:[bones.get(side+'upleg')!,bones.get(side+'leg')!,foot]
         .map(bone=>({bone,rotation:new Quaternion()}))};
   });
@@ -72,7 +85,10 @@ export function createTuriBrace(model:Group,bones:Map<string,Bone>) {
     apply(low:number,step:Footwork){
       const steering=Math.max(Math.abs(step.x),1-step.z,Math.abs(step.pivot));
       weight=Math.max(low,steering>.001 ? steering : 0);
-      if(!weight)return;
+      if(!weight){
+        for(const leg of legs)leg.pin.reset();
+        return;
+      }
       base.copy(hips.position);
       for(const leg of legs){
         leg.foot.getWorldPosition(leg.position);
@@ -81,16 +97,22 @@ export function createTuriBrace(model:Group,bones:Map<string,Bone>) {
       }
       model.worldToLocal(hips.getWorldPosition(point));
       // A wider lateral stance needs a little more leg reach.
-      point.y-=.09*low+.034*Math.abs(step.x)*(1-low);
+      const drop=.09*low+.034*Math.abs(step.x)*(1-low);
+      point.y-=drop;
       hips.position.copy(hips.parent!.worldToLocal(model.localToWorld(point)));
-      for(const {side,foot,toe,position,rotation,joints} of legs){
+      for(const {side,foot,toe,pin,position,rotation,joints} of legs){
         if(steering>.001 && toe){
-          // Lowering the pelvis moved the toe only along the Y axis.
+          // Recover the toe offset from before the pelvis moved. Apply the
+          // contact correction to the existing solve, preserving heel roll.
           const toeZ=model.worldToLocal(toe.getWorldPosition(point)).z;
-          const twist=placeTuriBoot(step,model.worldToLocal(position),toeZ,side==='left'?1:-1);
+          point.y+=drop;
+          point.sub(model.worldToLocal(position));
+          const sign=side==='left'?1:-1;
+          const twist=placeTuriBoot(step,position,toeZ,sign);
+          pin.place(model.matrixWorld.elements,position,point,sign,step.x);
           model.localToWorld(position);
           if(twist)rotation.premultiply(pivot.setFromAxisAngle(up,twist));
-        }
+        }else pin.reset();
         solveHumanoidLimb(model,bones,side,position,true);
         // Ease into the solver's knee plane even for a very small turn.
         if(!low && steering<.10){

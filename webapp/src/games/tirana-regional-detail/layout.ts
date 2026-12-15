@@ -20,11 +20,12 @@ export function regionAt(x: number, z: number) {
 }
 /** Finite facade operations. Roof items require a genuinely interior flat roof point. */
 export function buildingDetails(b: any, overlapsShop?: ShopOpening): Detail[] {
+  if (b.reviewedWall != null) return [];
   const result: Detail[] = [], base = buildingGround(b);
   const edges = facadeEdges(b.p).filter((e: any) => e.length > 3).sort((a: any,b: any) => b.length-a.length).slice(0,4);
   const add = (model:string,x:number,y:number,z:number,yaw=0,sx=1,sy=1) => result.push({model,x,y:y+base,z,yaw,sx,sy});
   const dressed = !!housingProfile(b);
-  const apartments = !!mappedApartmentWindowRows(b);
+  const mappedRows = b.visualLevels > 0 || !!mappedApartmentWindowRows(b);
   for (const [index,e] of edges.entries()) {
     // The dedicated upper-floor layer includes its own corner trims and
     // downpipes. Keep the roof and neighbouring faces on the original kit.
@@ -34,9 +35,9 @@ export function buildingDetails(b: any, overlapsShop?: ShopOpening): Detail[] {
     place('plinth',e.length/2,0,.1,e.length);
     place('gutter',e.length/2,b.h-.08,.17,e.length);
     if(!reserved(.22,.13))place('downpipe',.22,0,.15,1,b.h);
-    // The apartment layer already matches the storey tags. A second grid
-    // capped at eight floors clips its windows, AC boxes and balcony rails.
-    if (apartments) continue;
+    // MappedBuildingCells already lays out windows for both tagged apartments
+    // and reviewed storey counts. Retain the trim without a second bay grid.
+    if (mappedRows) continue;
     const floors = Math.max(1,Math.min(8,Math.round(b.levels||b.h/3.2))), step=b.h/floors;
     const bays = Math.min(6,Math.floor(e.length/3.6));
     for(let floor=0;floor<floors;floor++)for(let col=0;col<bays;col++){

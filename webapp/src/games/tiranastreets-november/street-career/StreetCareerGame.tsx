@@ -375,7 +375,11 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
               <DispatchResult receipt={board.receipt} onNext={()=>open('journal')}/>}
             {!mission&&!storyPreview&&!view.paused&&marketTask?.point&&view.destination?.id===marketTask.followStopId&&
               marketTask.phase!=='pickup'&&<section className="tsc-objective" aria-label="Dërgesë te Lana" role="status">
-              <strong>{marketTask.phase==='park'?(driving?'Parko dhe dil nga makina':'Gjej një makinë'):'Dorëzo porosinë në këmbë'}</strong>
+              <strong>{marketTask.phase==='park'
+                ? marketTask.readyToExit
+                  ? (context?.kind==='exit'&&!context.enabled?'Lër vend për të dalë nga makina':'Dil nga makina')
+                  : marketTask.hint??(driving?'Parko dhe dil nga makina':'Gjej një makinë')
+                : 'Dorëzo porosinë në këmbë'}</strong>
               <span>{Math.round(Math.hypot(p.x-marketTask.point.x,p.z-marketTask.point.z))} m deri te pika</span>
             </section>}
             {notice && <p className="tsc-notice" role="status">{notice}</p>}

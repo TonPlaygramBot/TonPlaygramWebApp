@@ -249,7 +249,7 @@ export function createRacer(track, id, name, slot = 0, ai = false, startPose = n
   racer.brakeHold=0;racer.reversing=false;
   return racer;
 }
-export function aiInput(r, track, time, difficulty = 'street', racers = [], options) {
+export function aiInput(r, track, time, difficulty = 'street', racers = [], options, reservations) {
   const n = nearestPoint(track, r.x, r.z, r.index);
   const look = clamp(5 + r.speed * 0.34, 6, 17);
   const p = pointAhead(track, n, look);
@@ -310,7 +310,9 @@ export function aiInput(r, track, time, difficulty = 'street', racers = [], opti
   // Coast before braking on the same speed budget as the rest of the field.
   // This limits pedal chatter and helps rivals carry pace out of a bend.
   const accelerating = !braking && r.speed < safeSpeed - .35;
-  const recovery=(r.aiStuckTime||0)>3 && time-(r.recoveryAt??-10)>6?aiRecoveryPose(r,n,track,racers):null;
+  const localReset=options?.localSteeringPolish===true;
+  const stuck=(r.aiStuckTime||0)>3 && time-(r.recoveryAt??-10)>6 && (!localReset||Math.abs(r.speed)<1.2);
+  const recovery=stuck?aiRecoveryPose(r,n,track,racers,localReset,reservations):null;
   return {
     useItem: shouldAIUseRaceItem(r, racers, track, time),
     aiLane, aiPassLane:tactics.aiPassLane, aiPassUntil:tactics.aiPassUntil,
@@ -507,9 +509,19 @@ export function stepRacer(r, raw, track, dt, time, difficulty = 'street', drivin
 export function stepRace(racers, track, dt, time, difficulty = 'street', options) {
   const localSteeringPolish=options?.localSteeringPolish===true;
   const previousPositions = racers.map(r => ({x:r.x,z:r.z}));
-  // Decide from one shared frame before any racer advances.
-  const inputs = racers.map(r => r.ai ? aiInput(r, track, time, difficulty, racers, options) : r.input);
-  const landings=localSteeringPolish?planLocalRecoveries(racers,inputs,track,time):undefined;
+  // Only recovery reservations are shared. Steering decisions still see
+  // the same pre-step frame, even when several rivals are stuck together.
+  let reservations;
+  const inputs = racers.map(r => {
+    if(!r.ai)return r.input;
+    const input=aiInput(r,track,time,difficulty,racers,options,reservations);
+    if(localSteeringPolish&&input.aiRecovery&&!r.finished&&!r.retired&&!r.disconnected){
+      reservations??=new Map();
+      reservations.set(r,input.aiRecovery);
+    }
+    return input;
+  });
+  const landings=localSteeringPolish?planLocalRecoveries(racers,inputs,track,time,reservations):undefined;
   for (let i = 0; i < racers.length; i++) {
     const r = racers[i];
     if (r.ai) r.input = inputs[i];

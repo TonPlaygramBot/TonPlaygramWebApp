@@ -3,9 +3,10 @@ import {createRoot} from 'react-dom/client';
 import {expect,it,vi} from 'vitest';
 import {StreetCareerGame} from './StreetCareerGame';
 import {StreetInput} from './StreetInput';
+import {ALBANIAN_STATIONS} from '../radio/stations';
 
 // Exercise the live React HUD and input owner without loading the city or GPU.
-let publish,input;
+let publish,input,marketTask;
 const action=vi.fn(),turn=vi.fn();
 vi.mock('../shared/engine.mjs',()=>({emptyInput:()=>({}),MISSIONS:[],FREE_ROAM:{id:'free'}}));
 vi.mock('../shared/cityLife.mjs',()=>({wantedStars:()=>0}));
@@ -21,7 +22,7 @@ vi.mock('./StreetCareerRuntime',()=>({
       publish=show;
       input=this.input=new StreetInput(action,turn);
     }
-    simulation={job:{},marketDeliveryTask(){},lanaSkiMapTask(){}};
+    simulation={job:{},marketDeliveryTask(){return marketTask;},lanaSkiMapTask(){}};
     action=action;
     cycleCamera(){action('camera');}
     load(){return Promise.resolve();}
@@ -66,6 +67,38 @@ it('renders the ready Career controls and keeps the stick, camera and holds inde
     press('.tsc-stick',1,'lostpointercapture');
     expect(input.touch.y).toBe(0);
   } finally {
+    act(()=>root.unmount());
+    host.remove();
+    delete globalThis.IS_REACT_ACT_ENVIRONMENT;
+  }
+});
+
+it('shows delivery parking cues only while following the delivery and waits for a clear exit',async()=>{
+  globalThis.IS_REACT_ACT_ENVIRONMENT=true;
+  const host=document.body.appendChild(document.createElement('div'));
+  const root=createRoot(host);
+  const park={id:'civic:market:park',name:'Parko pranë Lanës',x:596,z:95};
+  const show=(enabled,destination=park)=>act(()=>publish({
+    ready:true,body:{stamina:100},economy:{},objective:{title:'Explore'},destination,route:[],
+    state:{elapsed:1,players:{local:{health:100,cash:0,armor:0,inventory:{},x:596,z:95,carId:'car',speed:0}}},
+    settings:{drivingView:'chase'},radio:{station:ALBANIAN_STATIONS[0].id,status:'off'},
+    actions:[{id:'interact',kind:'exit',label:'DIL',enabled,visible:true}]
+  }));
+  const cue=()=>host.querySelector('[aria-label="Dërgesë te Lana"] strong')?.textContent;
+  try{
+    await act(async()=>{root.render(<StreetCareerGame onExit={()=>{}}/>);});
+    marketTask={point:park,followStopId:park.id,phase:'park',hint:'Freno te shenja'};
+    show(false);
+    expect(cue()).toBe('Freno te shenja');
+    marketTask={...marketTask,readyToExit:true,hint:undefined};
+    show(false);
+    expect(cue()).toBe('Lër vend për të dalë nga makina');
+    show(true);
+    expect(cue()).toBe('Dil nga makina');
+    show(true,{...park,id:'manual'});
+    expect(cue()).toBeUndefined();
+  } finally {
+    marketTask=undefined;
     act(()=>root.unmount());
     host.remove();
     delete globalThis.IS_REACT_ACT_ENVIRONMENT;

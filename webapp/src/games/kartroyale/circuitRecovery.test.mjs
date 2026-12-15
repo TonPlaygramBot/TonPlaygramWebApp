@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {STEP,createRacer,stepRace} from './legacySimulation.mjs';
 import {routeCue} from './raceNavigation.mjs';
+import {sampleCircuitDistance} from './circuitMetrics.mjs';
 
 function circuit(width=10){
  const points=[];
@@ -113,6 +114,87 @@ test('a retreat over the line cannot manufacture a lap or a second checkpoint',(
  for(let i=1;i<=20;i++)stepRace([me],track,STEP,5+i*STEP,'pro',options);
  assert.deepEqual([me.lap,me.gates,me.nextGate],[1,1,1]);
  assert.equal(me.telemetry.completed,0);
+});
+
+const raceOptions={...options,localTrackRivals:true};
+const course={...track,id:'test-circuit'};
+function stuckRival(slot=2,x=0,z=50){
+ const id='ai-'+slot;
+ return Object.assign(createRacer(course,id,id,slot,true,{index:z,x,z,yaw:0}),
+   {aiStuckTime:3.5,lap:1,gates:1,nextGate:1,progress:z/course.length});
+}
+
+test('rival rejoin leaves the full approach clear and debits the actual retreat immediately',()=>{
+ const ai=stuckRival(),passing=kart('fast',2.2,30,32);
+ stepRace([ai,passing],course,STEP,5,'pro',raceOptions);
+ assert.equal(ai.recoveryAt,5);
+ assert.equal(ai.x,0,'the preferred lane is clear now but occupied within 0.6 s');
+ assert.equal(ai.z,41);
+ assert.ok(Math.abs(ai.progress-41/400)<1e-9);
+ assert.equal(ai.aiPassUntil,5);
+ for(let i=1;i<=30;i++)stepRace([ai,passing],course,STEP,5+i*STEP,'pro',raceOptions);
+ assert.ok(passing.z>ai.z);
+ assert.deepEqual([ai.impactId,passing.impactId],[0,0]);
+ const remote=stuckRival();
+ stepRace([remote,kart('fast',2.2,30,32)],course,STEP,5,'pro');
+ assert.equal(remote.x,2.2,'online recovery keeps the original proximity test');
+ assert.equal(remote.rejoin,undefined);
+});
+
+test('two rivals and a player reserve distinct lanes within the same frame',()=>{
+ const a=stuckRival(2,1.7,50),b=stuckRival(4,-1.7,55),me=kart('you',-2.2,41);
+ me.input={recover:true};
+ stepRace([me,a,b],course,STEP,5,'pro',raceOptions);
+ assert.deepEqual([a.x,b.x,me.x],[2.2,0,-2.2]);
+ for(const r of [a,b,me]){
+  assert.equal(r.recoveryAt,5);
+  assert.equal(r.z,41);
+  assert.ok(Math.abs(r.progress-41/400)<1e-9);
+  assert.equal(r.impactId,0);
+ }
+});
+
+test('a boxed-in rival waits without spending its reset and does not reset once moving',()=>{
+ const narrow={...circuit(5.9),id:'narrow'},ai=stuckRival(),passing=kart('fast',0,20,44);
+ stepRace([ai,passing],narrow,STEP,5,'pro',raceOptions);
+ assert.equal(ai.recoveryAt,-10);
+ assert.equal(ai.telemetry.valid,true);
+ passing.disconnected=true;
+ stepRace([ai,passing],narrow,STEP,5+STEP,'pro',raceOptions);
+ assert.equal(ai.recoveryAt,5+STEP);
+ const moving=stuckRival();
+ moving.speed=3;
+ stepRace([moving],course,STEP,6,'pro',raceOptions);
+ assert.equal(moving.recoveryAt,-10);
+ assert.equal(moving.aiStuckTime,0);
+ assert.ok(moving.z>50);
+});
+
+test('rival recovery across the line never advances a gate or promotes a lap',()=>{
+ const ai=stuckRival(2,0,4);
+ stepRace([ai],course,STEP,5,'pro',raceOptions);
+ assert.ok(ai.index>=394);
+ assert.ok(ai.progress<0);
+ assert.deepEqual([ai.lap,ai.gates,ai.nextGate,ai.telemetry.completed],[1,1,1,0]);
+});
+
+test('mapped circuits allow a safe rival retreat near each timing line with closing traffic',async()=>{
+ const {makeTrack,TRACKS}=await import('./simulation.mjs');
+ for(const {id} of TRACKS){
+  const t=makeTrack(id);
+  for(let gate=0;gate<4;gate++){
+   const at=t.length*gate/4,msg=id+' gate '+gate;
+   const ai=createRacer(t,'ai-2','Rival',2,true,sampleCircuitDistance(t,at));
+   const me=createRacer(t,'you','Turi',0,false,sampleCircuitDistance(t,at-17));
+   Object.assign(ai,{aiStuckTime:3.5,lap:1,gates:gate+1,nextGate:(gate+1)%4,progress:gate/4});
+   me.speed=32;
+   stepRace([ai,me],t,STEP,5,'pro',raceOptions);
+   assert.equal(ai.recoveryAt,5,msg);
+   assert.equal(ai.impactId+me.impactId,0,msg);
+   assert.ok(ai.progress<gate/4,msg);
+   assert.deepEqual([ai.lap,ai.gates,ai.nextGate],[1,gate+1,(gate+1)%4],msg);
+  }
+ }
 });
 
 test('all mapped circuits have safe rejoin positions near the four timing lines',async()=>{

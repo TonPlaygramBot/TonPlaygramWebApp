@@ -33,6 +33,7 @@ import {groundMotion,groundCadence,stridePhase,turiGroundCadence,type GroundMoti
 import {TuriMotionFade} from './turiMotionFade';
 import {TuriLookImpact,usesTuriLookImpact} from './turiLookImpact.mjs';
 import {TuriMomentum} from './turiMomentum';
+import {TuriPivot} from './turiPivot';
 import {TuriLowPose} from './turiLowPose';
 import {TuriStance} from './turiStance';
 import {TuriWristPose} from './turiWristPose';
@@ -151,6 +152,8 @@ export class FirstPersonBody {
   private legPose?: HumanoidLegPose;
   private turiLookImpact?: TuriLookImpact;
   private momentum?: TuriMomentum;
+  private pivot?: TuriPivot;
+  private pivotPlayer?: Player;
   private lowPose?: TuriLowPose;
   private turiWrists?: TuriWristPose;
   private turiArms?: TuriArmTransition;
@@ -235,6 +238,7 @@ export class FirstPersonBody {
     const rigBones=humanoidBones(actor.group);
     this.bones = useTuriRig ? mapTuriHandAnatomy(rigBones) : rigBones;
     this.lowPose = useTuriRig ? new TuriLowPose(actor.group,this.bones) : undefined;
+    this.pivot = useTuriRig ? new TuriPivot(actor.group,this.bones) : undefined;
     this.momentum = useTuriRig ? new TuriMomentum(this.bones) : undefined;
     this.clipPose.clear();
     // Three skips unchanged tracks when paused. Save the full unmodified
@@ -436,6 +440,12 @@ export class FirstPersonBody {
     const root = actor.group;
     root.visible = p.health > 0;
     root.position.set(p.x, b.y, p.z);
+    // A checkpoint retry reuses the actor. Track the simulation player,
+    // since the renderer can copy the body each frame to add pavement rise.
+    if (this.pivot && !craft && replayImpactAge===undefined && this.pivotPlayer!==p) {
+      this.pivotPlayer=p;
+      this.previousYaw=undefined;
+    }
     const unarmed=!p.weapon||p.weapon==='punch';
     const gesture=!!this.stance&&unarmed&&(b.action?.kind==='punch'||b.action?.kind==='kick');
     const facingGuard=!!this.stance&&unarmed&&(b.guard||gesture);
@@ -444,8 +454,15 @@ export class FirstPersonBody {
     const travelYaw=!firstPerson&&!facingGuard&&this.groundPose.moving
       ? Math.atan2(-b.travelX,-b.travelZ) : b.yaw;
     const targetYaw = travelYaw + Math.PI;
-    const yaw = firstPerson || this.previousYaw === undefined ? targetYaw :
+    const followYaw = firstPerson || this.previousYaw === undefined ? targetYaw :
       this.previousYaw + Math.atan2(Math.sin(targetYaw-this.previousYaw), Math.cos(targetYaw-this.previousYaw))*(1-Math.exp(-dt*20));
+    const freeTurn = this.previousYaw !== undefined && !firstPerson && measuredGround && !p.weapon &&
+      !b.guard && !b.action && !b.aim && !b.resting && !b.crouched && b.eye>=1.61 &&
+      !craft && !glide && !p.aircraftId && !p.arrest && p.health>0 && replayImpactAge===undefined &&
+      this.airBlend<.002 && this.custodyDown<.001 && time>=b.landUntil &&
+      (pickupAt===undefined || time-pickupAt>.6);
+    const yaw = this.pivot?.advance(freeTurn && !this.groundPose.moving,freeTurn && this.groundPose.moving,
+      this.previousYaw ?? targetYaw,targetYaw,followYaw,dt) ?? followYaw;
     root.rotation.set(0, yaw, 0);
     this.previousYaw = yaw;
     root.scale.setScalar(1);
@@ -575,6 +592,7 @@ export class FirstPersonBody {
       offset.lerp(this.royaleFootTarget,this.royaleGait.weight*(crouch?.82:.66));
       solveHumanoidLimb(root,this.bones,side,offset,true);
     }
+    this.pivot?.pose();
     const airborne = !craft && !car && !seated && !down && !b.grounded;
     this.airBlend = T.MathUtils.damp(this.airBlend, Number(airborne), airborne ? 28 : 14, dt);
     this.ascentBlend = T.MathUtils.damp(this.ascentBlend, Number(airborne && b.vy > 0), 16, dt);

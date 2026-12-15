@@ -67,9 +67,9 @@ const expandedPane=[0,1,2,1,3,2].map(i=>indexedPane[i]);
 // metric concrete coordinates instead of stretching one tile across a block.
 function copingTemplate(){
  const box=new T.BoxGeometry(1,1,1),flat=box.toNonIndexed();
- const points=flat.getAttribute('position'),normals=flat.getAttribute('normal');
+ const points=flat.getAttribute('position'),normals=flat.getAttribute('normal'),uv=flat.getAttribute('uv');
  const vertices=Array.from({length:points.count},(_,i)=>({
-  x:points.getX(i),y:points.getY(i),z:points.getZ(i),
+  x:points.getX(i),y:points.getY(i),z:points.getZ(i),u:uv.getX(i),v:uv.getY(i),
   nx:normals.getX(i),ny:normals.getY(i),nz:normals.getZ(i)
  }));
  box.dispose();flat.dispose();
@@ -84,6 +84,31 @@ function appendCoping(e:FacadeEdge,top:number,p:number[],n:number[],uv:number[])
   n.push(e.ux*v.nx-e.uz*v.nz,v.ny,e.uz*v.nx+e.ux*v.nz);
   uv.push(v.nx?z/3:x/3,v.ny?z/3:y/3);
  }
+}
+
+// Expand one unit box template into a single buffer per detailed wall.
+// Preserve the original triangle order, normals and UVs for the trim batch.
+function streetTrim(edge:FacadeEdge,base:number,parts:ReturnType<typeof reviewedFrontage>){
+ const template=copingCorners??=copingTemplate(),count=template.length*parts.length;
+ const positions=new Float32Array(count*3),normals=new Float32Array(count*3);
+ const colors=new Float32Array(count*3),uv=new Float32Array(count*2);
+ const color=new T.Color(),{nx,nz}=edge;
+ let i=0,j=0;
+ for(const part of parts){
+  color.setHex(part.color);
+  const cx=edge.a[0]+edge.ux*part.u+nx*part.z,cz=edge.a[1]+edge.uz*part.u+nz*part.z;
+  for(const v of template){
+   const x=v.x*part.w,z=v.z*part.d;
+   positions[i]=cx+nz*x+nx*z;positions[i+1]=base+part.y+v.y*part.h;positions[i+2]=cz-nx*x+nz*z;
+   normals[i]=nz*v.nx+nx*v.nz;normals[i+1]=v.ny;normals[i+2]=-nx*v.nx+nz*v.nz;
+   colors[i]=color.r;colors[i+1]=color.g;colors[i+2]=color.b;
+   uv[j++]=v.u;uv[j++]=v.v;i+=3;
+  }
+ }
+ return new T.BufferGeometry().setAttribute('position',new T.BufferAttribute(positions,3))
+  .setAttribute('normal',new T.BufferAttribute(normals,3))
+  .setAttribute('color',new T.BufferAttribute(colors,3))
+  .setAttribute('uv',new T.BufferAttribute(uv,2));
 }
 
 function combine(parts:T.BufferGeometry[]){
@@ -260,17 +285,13 @@ export class MappedBuildingCells {
    const street=coping && storeys.length>1 && (finish&16) && streetLevelFit(original);
    for(const edge of edges){
     const details=original.reviewedWall!=null?reviewedFrontage(original,edge,storeys):gorenjeBalconyParts(original,edge,storeys);
-    for(const part of details){
-     const box=new T.BoxGeometry(part.w,part.h,part.d);
-     const trim=box.toNonIndexed();box.dispose();
-     trim.rotateY(edge.yaw).translate(edge.a[0]+edge.ux*part.u+edge.nx*part.z,base+part.y,edge.a[1]+edge.uz*part.u+edge.nz*part.z);
-     const color=new T.Color(part.color),rgb=new Float32Array(trim.getAttribute('position').count*3);
-     for(let i=0;i<rgb.length;i+=3){rgb[i]=color.r;rgb[i+1]=color.g;rgb[i+2]=color.b;}
-     trim.setAttribute('color',new T.BufferAttribute(rgb,3));balconyTrim.push(trim);
-    }
+    if(details.length)balconyTrim.push(streetTrim(edge,base,details));
     const {columns,glassWidth}=regionalWindowBayDimensions(edge.length,character);if(!columns)continue;
     const first=firstExposedRow(storeys,coveredTo(this.partyWalls.get(edge.a),base));
-    for(let floor=first;floor<storeys.length;floor++)for(let j=0;j<columns;j++){
+    // Custom street elevations supply all upper openings only on the
+    // observed edge. Retain the ground-floor glass and every other side.
+    const end=original.reviewedElevation!=null&&details.length?1:storeys.length;
+    for(let floor=first;floor<end;floor++)for(let j=0;j<columns;j++){
      const row=storeys[floor];
      const code=street && floor===0 ? streetPaneCode(finish,j) : paneCode(finish,j,floor);
      const u=(j+.5)*edge.length/columns;

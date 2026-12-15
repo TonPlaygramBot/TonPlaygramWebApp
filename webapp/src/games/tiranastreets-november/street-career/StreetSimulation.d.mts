@@ -86,7 +86,7 @@ export class StreetSimulation {
   dispatch:import('./districtDispatch.mjs').DistrictDispatch|null;
   dispatchArrival?:{desk?:'collect'|'deliver'|'return';packages?:number;id:string;point:Point&{y:number};hint:string;ready:boolean;blocked:boolean};
   dispatchTask():import('./districtDispatch.mjs').DispatchTask|undefined;
-  marketDeliveryTask():{name:string;detail:string;point?:Point & {id:string;name:string};followStopId?:string;phase:'pickup'|'park'|'handoff'|'complete'}|undefined;
+  marketDeliveryTask():{name:string;detail:string;hint?:string;readyToExit:boolean;point?:Point & {id:string;name:string};followStopId?:string;phase:'pickup'|'park'|'handoff'|'complete'}|undefined;
   civicWalkTask():{name:string;detail:string;point?:Point & {id:string};followStopId?:string}|undefined;
   beginMission(id:string,difficulty?:string):boolean;
   constructor(state: State, world?: import('./spatialCore.mjs').StreetWorld, options?: {civicWalk?:boolean});

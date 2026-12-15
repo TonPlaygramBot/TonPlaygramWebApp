@@ -234,6 +234,13 @@ test('following Market navigates its stages without advancing Lana or overriding
   sim.marketDelivery.visit(pickup.id);
   runtime.updateNavigation();
   assert.match(runtime.destination.id,/^civic:market:vehicle:/);
+  const marked=sim.state.cars.find(c=>'civic:market:vehicle:'+c.id===runtime.destination.id);
+  const previousId=runtime.destination.id;
+  marked.x+=1;
+  sim.player.x+=1;
+  runtime.updateNavigation();
+  assert.equal(runtime.destination.id,previousId);
+  assert.equal(runtime.destination.x,marked.x,'refresh position if the same parked car has moved');
   assert.equal(sim.civicWalkTask().point.id,LANA_WALK_STOPS[0].id);
   const car=sim.state.cars.find(c=>c.id==='car-local');
   sim.marketDelivery.enter(car);

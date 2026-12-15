@@ -5,12 +5,22 @@ const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 /** Recover a jammed AI behind its current position into unoccupied road space.
  * Never move it forward or award a checkpoint. Staggered distances avoid a pack
  * of recovering rivals all selecting the same centre-line position. */
-export function aiRecoveryPose(r,near,track,racers){
- const at=circuitDistance(track,near);
+export function aiRecoveryPose(r,near,track,racers,local=false,slots){
+ const at=circuitDistance(track,near),stagger=(r.slot%6)*2.5;
+ const traffic=local?recoveryTraffic(r,racers,slots):null;
+ const side=r.slot%2?1:-1;
  for(const back of [4,10,18]){
-  const point=sampleCircuitDistance(track,at-back-(r.slot%6)*2.5);
+  const retreat=back+stagger;
+  if(local&&retreat>track.length/4)break;
+  const point=sampleCircuitDistance(track,at-back-stagger);
+  if(local){
+   const slot=clearLane(r,track,point,point.index,retreat,[side,0,-side],traffic);
+   if(slot)return slot;
+   continue;
+  }
+  // Preserve the server's original proximity test and input shape.
   const width=track.points[point.index].width??track.width,room=kartPassingRoom(width,r.bodyWidth);
-  for(const lane of [(r.slot%2?1:-1)*room,0,(r.slot%2?-1:1)*room]){
+  for(const lane of [side*room,0,-side*room]){
    const x=point.x-Math.cos(point.yaw)*lane,z=point.z+Math.sin(point.yaw)*lane;
    if(racers.some(o=>o!==r&&!o.finished&&!o.disconnected&&Math.hypot(o.x-x,o.z-z)<((r.bodyLength||KART_LENGTH)+(o.bodyLength||KART_LENGTH))*.5+1))continue;
    return {x,z,yaw:point.yaw,index:point.index,lane};
@@ -18,6 +28,29 @@ export function aiRecoveryPose(r,near,track,racers){
  }
  return null;
 }
+
+function clearLane(r,track,point,index,back,order,traffic){
+ const width=Math.min(track.points[index].width??track.width,
+   track.points[(index+1)%track.points.length].width??track.width);
+ const room=kartPassingRoom(width,r.bodyWidth);
+ for(const side of order){
+  const lane=side*room;
+  const x=point.x-Math.cos(point.yaw)*lane,z=point.z+Math.sin(point.yaw)*lane;
+  const slot={x,z,yaw:point.yaw,index,lane,back,bodyWidth:r.bodyWidth,bodyLength:r.bodyLength};
+  if(!occupied(slot,traffic))return slot;
+ }
+ return null;
+}
+
+function recoveryTraffic(r,racers,slots){
+ const traffic=[];
+ for(const other of racers){
+  if(r===other||other.finished||other.retired||other.disconnected)continue;
+  traffic.push(slots?.get(other)??other);
+ }
+ return traffic;
+}
+
 // A stationary kart needs a clear landing and a short window to pull away.
 // Test the whole approach segment. A fast kart can pass through the slot
 // between its current and predicted positions.
@@ -46,33 +79,20 @@ export function playerRecoveryPose(r,track,traffic){
   if(back>track.length/4)break;
   const point=back?sampleCircuitDistance(track,at-back):anchor;
   const index=back?point.index:r.index;
-  const width=Math.min(track.points[index].width??track.width,
-    track.points[(index+1)%track.points.length].width??track.width);
-  const room=kartPassingRoom(width,r.bodyWidth);
-  for(const lane of [0,side*room,-side*room]){
-   const x=point.x-Math.cos(point.yaw)*lane,z=point.z+Math.sin(point.yaw)*lane;
-   const slot={x,z,yaw:point.yaw,index,lane,back,bodyWidth:r.bodyWidth,bodyLength:r.bodyLength};
-   if(!occupied(slot,traffic))return slot;
-  }
+  const slot=clearLane(r,track,point,index,back,[0,side,-side],traffic);
+  if(slot)return slot;
  }
  return null;
 }
 
 // Plan from one pre-step snapshot, including the already chosen AI retreats.
 // A second simultaneous request must also respect the first reservation.
-export function planLocalRecoveries(racers,inputs,track,time){
- let slots;
+export function planLocalRecoveries(racers,inputs,track,time,slots){
  for(let i=0;i<racers.length;i++){
   const r=racers[i];
   if(r.ai||r.finished||r.retired||r.disconnected||inputs[i]?.recover!==true||time-(r.recoveryAt??-10)<3)continue;
   slots??=new Map();
-  const traffic=[];
-  for(let j=0;j<racers.length;j++){
-   const other=racers[j];
-   if(r===other||other.finished||other.retired||other.disconnected)continue;
-   const reserved=other.ai&&inputs[j]?.recover?inputs[j].aiRecovery:slots.get(other);
-   traffic.push(reserved||other);
-  }
+  const traffic=recoveryTraffic(r,racers,slots);
   slots.set(r,playerRecoveryPose(r,track,traffic));
  }
  return slots;
