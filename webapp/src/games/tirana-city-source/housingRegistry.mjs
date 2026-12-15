@@ -6,7 +6,8 @@ const sourceTags=new Map(CITY_SOURCE.buildings.map(b=>[b.id.replace(/^way\//,'')
 export const AGED_HOUSING=WORLD.buildings.flatMap(b=>{
   // An observed upper storey must not qualify the same building for
   // an inferred period facade in place of its own street details.
-  if(REFERENCE_BUILDINGS[b.id]||b.reviewedWall!=null)return [];
+  // A height borrowed from adjacent blocks gives no age or rooftop evidence.
+  if(REFERENCE_BUILDINGS[b.id]||b.reviewedWall!=null||b.heightMethod==='neighbourMedian')return [];
   const era=housingEra(b,b.tags||sourceTags.get(String(b.id))||{});
   if(!era)return [];
   const tanks=rooftopTanks(b);

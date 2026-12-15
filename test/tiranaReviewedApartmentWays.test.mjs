@@ -1,0 +1,80 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {WORLD as streets} from '../webapp/src/games/tiranastreets/shared/world.mjs';
+import {WORLD as november} from '../webapp/src/games/tiranastreets-november/shared/world.mjs';
+import {WORLD as racing} from '../webapp/src/games/kartroyale/racingWorld.mjs';
+import {URBAN_RACE_ROUTES} from '../webapp/src/games/kartroyale/urban-race-routes.mjs';
+import {REVIEWED_APARTMENT_WAYS as added} from '../webapp/src/games/tirana-city-source/reviewedApartmentWays.mjs';
+import {AGED_HOUSING_IDS} from '../webapp/src/games/tirana-city-source/housingRegistry.mjs';
+import {inside,bounds,spatialIndex} from '../webapp/src/games/tirana-city-completion/placementCore.mjs';
+import {wallSegmentDistance} from '../webapp/src/games/tirana-environment/perimeterWallCore.mjs';
+import {RESIDENTIAL_YARD_ROWS} from '../webapp/src/games/tirana-environment/residentialYardData.mjs';
+import {YARD_INFILL_ROWS} from '../webapp/src/games/tirana-environment/yardInfillData.mjs';
+import {CLIPPED_WALL_PANELS} from '../webapp/src/games/tirana-environment/clippedPerimeterWallData.mjs';
+import {RESIDENTIAL_AREA_BOUNDARY_PANELS} from '../webapp/src/games/tirana-environment/mappedResidentialAreaBoundaryData.mjs';
+import {RESIDENTIAL_RETURN_PANELS} from '../webapp/src/games/tirana-environment/mappedResidentialReturnData.mjs';
+import {RESIDENTIAL_FRONTAGE_PANELS} from '../webapp/src/games/tirana-environment/mappedResidentialFrontageData.mjs';
+import {ORDINARY_BOUNDARY_PANELS} from '../webapp/src/games/tirana-environment/mappedOrdinaryBoundaryData.mjs';
+
+const edges=p=>p.map((q,i)=>[q,p[(i+1)%p.length]]);
+function distanceToEdge(p,a,b){
+  if(inside(...a,p)||inside(...b,p))return 0;
+  return Math.min(...edges(p).map(([c,d])=>wallSegmentDistance(a,b,c,d)));
+}
+function distanceToRing(p,q){
+  if(inside(...p[0],q))return 0;
+  return Math.min(...edges(q).map(([c,d])=>distanceToEdge(p,c,d)));
+}
+
+test('each world includes the three source contours once with strictly visual height estimates',()=>{
+  assert.deepEqual(added.map(b=>[b.id,b.sourceVersion,b.p.length]),[
+    ['1573773758',1,5],['1576298693',1,7],['1576453334',2,9]
+  ]);
+  for(const b of added){
+    for(const world of [streets,november,racing]){
+      assert.deepEqual(world.buildings.filter(other=>other.id===b.id),[b]);
+    }
+    assert.deepEqual(b.tags,{building:'apartments'});
+    assert.equal(b.heightSource,'visual_estimate');
+    assert.equal(AGED_HOUSING_IDS.has(b.id),false,'a neighbouring height must not add inferred 1945–1990 details');
+    assert.equal(b.levels,undefined);
+    const levels=november.buildings.filter(a=>a.tags?.building==='apartments'&&+a.tags['building:levels']>0)
+      .map(a=>[distanceToRing(b.p,a.p),+a.tags['building:levels']])
+      .filter(([distance])=>distance<=225).sort(([a],[b])=>a-b).slice(0,5).map(([,level])=>level);
+    assert.equal(levels.length,5);
+    assert.ok(Math.abs(levels.sort((a,b)=>a-b)[2]*3.2-b.h)<1e-6);
+  }
+});
+
+test('apartment footprints clear existing buildings, streets, paths, water, parks and all urban circuits',()=>{
+  const near=(items,geometry)=>spatialIndex(items,r=>bounds(geometry(r)));
+  const buildings=near(november.buildings,b=>b.p);
+  const roads=near(november.roads,r=>[r.a,r.b]);
+  const surfaces=[...november.parks,...november.areas,...november.water.filter(Array.isArray),
+    ...november.waterAreas.flatMap(a=>a.polygons.map(p=>p.outer))];
+  for(const {p,id} of added){
+    const [x,z,u,v]=bounds(p),box=[x,z,Math.max(u-x,v-z)+30];
+    for(const b of buildings(...box))if(b.id!==id)assert.ok(distanceToRing(p,b.p)>=3.5,b.id);
+    for(const r of roads(...box))assert.ok(distanceToEdge(p,r.a,r.b)>=Math.max(8,r.w/2+5),r.name);
+    for(const shape of surfaces)assert.ok(distanceToRing(p,shape)>0);
+    for(const {line,width} of november.water.filter(w=>w.line)){
+      for(let i=1;i<line.length;i++)assert.ok(distanceToEdge(p,line[i-1],line[i])>(width??4)/2);
+    }
+    for(const track of URBAN_RACE_ROUTES){
+      for(const [a,b] of edges(track.points))assert.ok(distanceToEdge(p,a,b)>=15,track.id);
+    }
+  }
+});
+
+test('new contours stay clear of yard entrances, railings and boundary panels',()=>{
+  const mapped=[...CLIPPED_WALL_PANELS,...ORDINARY_BOUNDARY_PANELS,...RESIDENTIAL_AREA_BOUNDARY_PANELS,
+    ...RESIDENTIAL_FRONTAGE_PANELS,...RESIDENTIAL_RETURN_PANELS];
+  const rows=[...RESIDENTIAL_YARD_ROWS,...YARD_INFILL_ROWS,...mapped.map(row=>row.slice(2))];
+  for(const {p} of added){
+    const [x,z,u,v]=bounds(p);
+    for(const [a,b,c,d] of rows){
+      if(Math.max(a,c)<x-2||Math.min(a,c)>u+2||Math.max(b,d)<z-2||Math.min(b,d)>v+2)continue;
+      assert.ok(distanceToEdge(p,[a,b],[c,d])>=2);
+    }
+  }
+});
