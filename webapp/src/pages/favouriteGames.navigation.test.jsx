@@ -43,6 +43,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await act(async () => root.unmount());
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
   localStorage.clear();
 });
 
@@ -90,6 +91,21 @@ it('keeps search and favourites in sync with another tab, ignoring duplicates an
   await visit('/games');
   filter();
   expect(links()).toHaveLength(0);
+});
+
+it('keeps the lobby destination during an interrupted download and respects games outside the pack', async () => {
+  click(star('Tirana 27'));
+  click(star('Tirana Racing Streets'));
+  vi.stubEnv('VITE_REQUIRE_GAME_PACKS', 'true');
+  const show = status => act(async () => root.render(
+    <MemoryRouter><HomeGamesCard downloadStatus={status} /></MemoryRouter>
+  ));
+  await show('partial');
+  expect(links()).toEqual(['/games/tiranastreets/lobby']);
+  const download = host.querySelector('li a[href$="#app-download"]');
+  expect(new URL(download.href).searchParams.get('returnTo')).toBe('/games/kartroyale/lobby');
+  await show('update-available');
+  expect(links()).toEqual(['/games/kartroyale/lobby', '/games/tiranastreets/lobby']);
 });
 
 it('preserves a shortcut between pages if device storage is full', async () => {
