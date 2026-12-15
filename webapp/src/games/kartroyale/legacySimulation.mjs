@@ -5,7 +5,7 @@ import { stepDrift, stepBoostPads, stepSlipstream } from './arcadeRules.mjs';
 import {KARTS,defaultKartForSlot} from './vehicleCatalog.mjs';
 import {localBattleRival,localTrackRival,rivalRampApproach,rivalDefensiveSide,rivalAllowsBoost,rivalMayStartPass,rivalCornerCorrection} from './localRaceRivals.mjs';
 import {rivalPace} from './rivalPace.mjs';
-import {planRacecraft,aiRecoveryPose,planLocalRecoveries} from './racecraft.mjs';
+import {PASS_SECONDS,planRacecraft,aiRecoveryPose,planLocalRecoveries} from './racecraft.mjs';
 import {createRaceTelemetry,recordTimingGate,stepRaceTelemetry} from './raceTelemetry.mjs';
 export {KARTS};
 import { TIRANA_ROUTES } from './tirana-routes.mjs';
@@ -283,10 +283,17 @@ export function aiInput(r, track, time, difficulty = 'street', racers = [], opti
   );
   // Aim directly at the committed lane, then unwind the rack early.
   // Sideways momentum near another kart or a ramp can spoil the pass.
-  const aligning=(tactics.holdPassingLine&&Math.cos(n.yaw-p.yaw)>.995)||
+  const straight=Math.cos(n.yaw-p.yaw)>.995;
+  const aligning=(tactics.holdPassingLine&&straight)||
     (Number.isFinite(ramp)&&!tactics.slowPass&&tactics.aiPassUntil>time);
   if(aligning){
     turn=2*wrapAngle(n.yaw-r.yaw)-Math.atan2(lane-n.lane,2+r.speed*.1)-r.yawRate*.25;
+  }else if(pace&&straight&&!tactics.slowPass&&tactics.aiPassUntil<=Math.max(0,time-PASS_SECONDS)){
+    // Pro rivals can still point across the road as they accelerate out of
+    // a hairpin. Blend in the road heading to unwind the steering before
+    // the kart reaches its target lane and overshoots the opposite edge.
+    // Preserve the full passing line until the other driver is clear.
+    turn+=.72*wrapAngle(n.yaw-r.yaw);
   }
   // Look far enough ahead to brake from the faster straight-line pace.
   let safeSpeed = pace?.speed ?? cornerSpeedLimit(track, n, Math.max(45, r.speed * r.speed / 40 + 16)) *

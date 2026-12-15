@@ -153,7 +153,8 @@ function slowPass(r,near,track,racers,traffic,time,room){
  }
 }
 
-const PASS_SECONDS=1.35, PASS_MARGIN=.15, TRAFFIC_LOOKAHEAD=.45;
+export const PASS_SECONDS=1.35;
+const PASS_MARGIN=.15, TRAFFIC_LOOKAHEAD=.45;
 
 // On a shallow bend a driver holding the wheel straight can drift across
 // one passing lane even though the two karts are currently parallel.
