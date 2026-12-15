@@ -108,7 +108,7 @@ function bakeBody(actor: Person | Officer) {
   for (let i = 0; i < phases; i++) {
     // Keep walk samples aligned with each simulation identity on LOD changes.
     const interval = actor.walkDuration / phases;
-    if (civilian) actor.animate(interval*i,1,0);
+    if (civilian) actor.animate(interval*i,1,0,-1,0,true,0,0,0,i/phases);
     else actor.animate(interval/1.7,1,0,0,false,i/phases);
     shapes.push(pose());
   }
@@ -652,8 +652,9 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
         pitch -= .07*hurt + .075*eyes + .085*steadying;
         roll += .04*eyes;
       }
-      const speed = Math.min(1,Math.hypot(a.vx,a.vz)/1.75);
-      pose.stride = a.motion ? a.motion.stride*(1-fall-down) : damp(pose.stride,speed*(1-fall-down),12,dt);
+      const gait = a.motion ?? a.gait;
+      pose.stride = gait ? gait.stride*(1-fall-down) :
+        damp(pose.stride,Math.min(1,Math.hypot(a.vx,a.vz)/1.75)*(1-fall-down),12,dt);
       const chanting = a.part ? (calm ? .72 : frontBeat(a,march.elapsed)) : 1;
       pose.rally = damp(pose.rally,a.state === 'chant' ? chanting : press ? .62 : 0,8,dt);
       // Outcomes can move an officer backward while the shield is still
@@ -661,7 +662,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       const retreat = a.faction === 'police' && !!(bracing || a.duel?.yieldTime || cue.retreat > .01) &&
         a.vx*Math.sin(yaw)+a.vz*Math.cos(yaw) > .12;
       const step = dt * (2.2 + 3.4*pose.stride);
-      pose.phase = a.motion ? a.motion.cycle*phases : (pose.phase + (retreat ? -step : step) + phases) % phases;
+      pose.phase = gait ? gait.cycle*phases : (pose.phase + (retreat ? -step : step) + phases) % phases;
       if (!pose.slot) {
         const rally = a.duel?.reach ? .64 : pose.rally;
         // The distant atlas can lean and turn without another morph key.
@@ -703,7 +704,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
         if ('seed' in actor) {
           const handsFree = a.duel?.action ? 1-joinWeight(a.duel.action) : 1-Math.max(cue.pair,cue.held);
           actor.animate(march.elapsed,pose.stride,pose.rally*handsFree,-1,.57*Math.max(tip,flinch,press*handsFree),
-            hideProp,Math.max(a.aiding,.9*steadying),eyes,hurt);
+            hideProp,Math.max(a.aiding,.9*steadying),eyes,hurt,a.gait?.cycle,a.gait?.run);
         }
         else actor.animate(entry.elapsed,pose.stride,Math.max(a.shield,flinch,press),0,retreat,a.motion?.cycle);
         entry.hideProp = hideProp;
@@ -741,8 +742,9 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
         // Thin the farthest rows progressively, keeping both factions.
         const d = bounds.center.distanceTo(camera.position);
         if (d > 235 || (d>80 && (a.id*37%100) > Math.max(14,100-(d-80)*.78))) continue;
-        const stride = a.motion?.stride ?? Math.min(1,Math.hypot(a.vx,a.vz)/1.75);
-        const phase = a.motion ? a.motion.cycle*phases : (a.phase+march.elapsed*4)%phases;
+        const gait = a.motion ?? a.gait;
+        const stride = gait?.stride ?? Math.min(1,Math.hypot(a.vx,a.vz)/1.75);
+        const phase = gait ? gait.cycle*phases : (a.phase+march.elapsed*4)%phases;
         batches.add(a,colour(a.id),street.y,0,0,stride,a.state==='chant' ? .9 : 0,
           phase,a.yaw+street.yaw,calm,distantCue,x,z);
         remaining--;

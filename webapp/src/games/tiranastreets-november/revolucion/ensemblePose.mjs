@@ -172,9 +172,13 @@ export function sampleStreetPose(out, a, agents, contact, elapsed, dt, calm, bea
   out.fatigue = calm || busy ? 0 : smooth((48-energy)/40);
   out.breath = out.fatigue*Math.sin(elapsed*4.8+a.id*2.4);
   const flow = calm || busy || a.held || a.touching || a.stance || out.beacon || v?.guard ? null : a.passing;
-  out.glance=flow?.glance ?? 0;
+  // Passers already look at their neighbour. Yield to that cue and any
+  // care animation before leading an ordinary turn with the upper body.
+  const turn=flow && !a.aiding && !a.receiving && !a.injury &&
+    !a.eyeSting && !a.helper && !a.paired && a.state!=='react' ? a.gait?.turn ?? 0 : 0;
+  out.glance=Math.max(-.65,Math.min(.65,(flow?.glance ?? 0)+.49*turn));
   out.nod=flow?.nod ?? 0;
-  out.lean=flow?.lean ?? 0;
+  out.lean=Math.max(-1,Math.min(1,(flow?.lean ?? 0)-.42*turn));
   out.active = Math.max(Math.abs(out.glance),out.nod,Math.abs(out.lean),out.warn,out.advance,out.cover,out.retreat,out.fatigue,out.pair,out.held,out.beacon)>.01;
   officerCue(out,a,contact,elapsed,calm);
   return out;

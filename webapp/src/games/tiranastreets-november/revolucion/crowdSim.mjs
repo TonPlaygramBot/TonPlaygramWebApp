@@ -1,6 +1,7 @@
 // The player and all agents use the march's local street coordinates. The caller
 // advances this plain data on the campaign clock, including during camera changes.
 import { officerMotion, stepOfficerMotion, returnStride } from './officerMotion.mjs';
+import { marcherGait, stepMarcherGait } from './marcherGait.mjs';
 import { regroupState, stepRegroup } from './regroup.mjs';
 import { passingState, readPassing, yieldingToPlayer } from './pedestrianFlow.mjs';
 import { conditionStride } from './recovery.mjs';
@@ -74,6 +75,7 @@ export function createCrowd(count = 60, seed = 27, tension = 45, district = 0, f
       duel: /** @type {import('./arcade.mjs').ArcadePose | undefined} */ (undefined),
       unit: /** @type {CrowdUnit} */ (unit), side, offset, depth, swayWidth: police ? layout.sway : .87,
       motion:free && police ? officerMotion(id,x,z) : undefined,
+      gait:police ? undefined : marcherGait(id,x,z),
       postX:offset, postDepth:depth, stance:0,
       x, z, vx: 0, vz: 0, yaw: police ? Math.PI : 0,
       goal: { x, z }, phase: random() * Math.PI * 2, pace: 1.45 + random() * 1.15,
@@ -717,6 +719,7 @@ export function stepCrowd(crowd, frame, dt) {
     constrain(a, frame);
     react(a, frame, dt);
     if (a.motion) stepOfficerMotion(a,frame.blockers?.contact,dt,frame.player);
+    else if (a.gait) stepMarcherGait(a,dt);
     if (a.patient!==noPatient && !a.divert) {
       const turn=a.assistYaw-a.yaw;
       a.yaw+=Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-16*dt));
