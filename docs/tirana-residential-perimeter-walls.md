@@ -57,3 +57,30 @@ The new shortlist preserves 390 pieces from 57 mapped ways in 96 cells
 (about 2.49 km), before Racing's actual circuit exclusion. These are measured
 coverage of a limited licensed source archive and not a citywide census or
 a visual verification of private properties or gate designs.
+
+## Additional walls and fences shared between the city maps
+
+A second pass added 190 display panels covering 1,273.55 m on 31 OpenStreetMap ways. Sixteen ways are new to the layer. The other 15 extend existing runs. The panels occupy 42 streaming cells and add 22 joined corners. Both Tirana 27 and Racing use the same data and retain the existing runtime clearance checks.
+
+| Example location in the game | Source ways | Additional panels | Length |
+| --- | --- | ---: | ---: |
+| Near Xhemal Alla | 745158350, 745356421 | 38 | 257.68 m |
+| Near Bulevardi Gjergj Fishta | 1198742223 | 10 | 65.46 m |
+| Near Bulevardi Migjeni | 1177290809 | 7 | 41.56 m |
+| Near Vangjel Noti | 1293525601 | 6 | 38.37 m |
+| Near Dritan Hoxha | 1184247129, 1184247133 | 3 | 21.45 m |
+| Near Bulevardi i Ri | 1221094580 | 2 | 14.50 m |
+
+The source is © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL 1.0. This pass compares the September urban archive above with the [Geofabrik Albania extract](https://download.geofabrik.de/europe/albania.html) at 2026-12-12T21:21:21Z, SHA-256 `93533235b8a08b2dd9cdb975e0164b4be210d3d215c2c0dd8c665b714169dfdf`. Both snapshots describe the same database. They provide a consistency check over time. No field survey or new imagery was used.
+
+The candidate search includes mapped barriers up to 120 m from a mapped residential or living street, including park and recreation edges. The street name indicates proximity. Each accepted segment follows a mapped wall or fence whose way ID, ordered node IDs and endpoint coordinates agree across snapshots. Tags must agree or add a specific railing classification to a plain fence. The importer removes ambiguous wall types and unresolved fixme tags. It respects the source opening cuts and checks December gate, entrance and crossing nodes. The second pass excludes conflicts with existing panels, both road and building masks, water, yard gates and infill, selected trees and furniture, walking routes and all 20 stock race circuits. It runs after yard generation.
+
+The 72 wall panels use 38 dry-stone and 34 general masonry modules. Of 118 fence panels, 76 use mesh and 42 use railings. The finish of 39 plain fence panels is an estimate. Seven panels carry an explicit source height. Other dimensions and fine details use the established game variants. No entrance or property line was inferred to close gaps.
+
+To reproduce with a local copy of the pinned PBF, pyosmium and the webapp dependencies, run from the repository root.
+
+```sh
+python3 webapp/scripts/extract-tirana-boundary-extensions.py albania.osm.pbf /tmp/tirana-boundary-extensions.json
+node webapp/scripts/compile-tirana-boundary-extensions.mjs /tmp/tirana-boundary-extensions.json
+node --test test/tiranaBoundaryReturns.test.mjs test/tiranaResidentialFrontage.test.mjs test/tiranaOrdinaryBoundaryRendering.test.cjs
+```
