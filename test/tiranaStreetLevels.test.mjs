@@ -5,7 +5,7 @@ import { REVIEWED_BUILDING_HEIGHTS, reviewedBuildingHeight } from '../webapp/src
 
 test('street observations preserve the source and apply only once to the exact untagged footprint', () => {
   const blocks = Object.entries(REVIEWED_BUILDING_HEIGHTS).filter(([, row]) => row.method === 'street');
-  assert.equal(blocks.length, 20);
+  assert.equal(blocks.length, 26);
   for (const [id, record] of blocks) {
     const original = NEIGHBOURHOOD.buildings.find(b => b.id === id);
     const corrected = reviewedBuildingHeight(original);

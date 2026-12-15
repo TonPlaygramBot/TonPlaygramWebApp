@@ -1,3 +1,4 @@
+import {REVIEWED_EXTRA_LEVELS} from './reviewedExtraLevels.mjs';
 import {REVIEWED_NORTH_LEVELS} from './reviewedNorthLevels.mjs';
 import {REVIEWED_SOUTH_LEVELS} from './reviewedSouthLevels.mjs';
 import {REVIEWED_STREET_LEVELS} from './reviewedStreetLevels.mjs';
@@ -12,6 +13,7 @@ export const REVIEWED_BUILDING_HEIGHTS=Object.freeze({
  ...REVIEWED_STREET_LEVELS,
  ...REVIEWED_SOUTH_LEVELS,
  ...REVIEWED_NORTH_LEVELS,
+ ...REVIEWED_EXTRA_LEVELS,
  ...PHOTO_CHECKED_OCCUPANCY,
  '404972899':{previous:12,anchor:[288.24,-222.82],vertices:65,version:4,levels:17,
   method:'name',label:'17 katëshi',evidence:'Mapped apartment name “17 katëshi”, no numeric height or levels tag'},
@@ -130,6 +132,10 @@ export function reviewedBuildingHeight(b){
   if(row.method==='photo')b={...b,reviewedWall:row.wall};
   else if(b.roofHeight!=null||b.tags?.['building:part']!=null||b.tags?.['building:min_level']!=null||
           b.tags?.min_height!=null||b.tags?.['roof:levels']!=null||b.tags?.['roof:height']!=null||b.polygons?.length)return b;
+  // Unlike a height observation, a street finish is optional. Explicit
+  // material data always takes precedence over this visual approximation.
+  if(row.method==='street'&&row.wall!=null&&!b.tags?.['building:colour']&&!b.tags?.['building:material'])
+   b={...b,reviewedWall:row.wall,reviewedElevation:row.elevation};
  }
  const source=row.method==='occupancy'&&!row.photo
   ? 'https://www.openstreetmap.org/node/'+row.nodes[0][0]+'/history/'+row.nodes[0][1]
