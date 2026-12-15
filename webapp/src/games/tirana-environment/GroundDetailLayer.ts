@@ -1,3 +1,4 @@
+import {grassSurface} from './grassSurface';
 import {MappedCourts,overCourt} from './MappedCourts';
 import {overParkApron} from './parkAprons';
 import * as T from 'three';
@@ -48,9 +49,8 @@ export class GroundDetailLayer {
         mesh.name='Tirana:clipped-park-surfaces';
         mesh.receiveShadow=true;
         this.group.add(mesh);
-      }else{grass.dispose();errors.push('Park surface batch could not be merged');}
+      }else errors.push('Park surface batch could not be merged');
     }
-    const loader=new T.TextureLoader();for(const [file,key] of [['grass_path_2-diff.jpg','map'],['grass_path_2-nor_gl.jpg','normalMap'],['grass_path_2-rough.jpg','roughnessMap']] as const){const t=loader.load('/assets/tirana-streets/materials/'+file,tex=>{if(this.dead){tex.dispose();return;}tex.wrapS=tex.wrapT=T.RepeatWrapping;if(key==='map')tex.colorSpace=T.SRGBColorSpace;grass[key]=tex;grass.normalScale.set(.22,.22);grass.needsUpdate=true;},undefined,()=>{if(!this.dead)errors.push(`Ground texture: ${file}`);});this.textures.add(t);}
     const square=world.landmarks?.find((p:any)=>p.id==='square');
     // Change only mapped pedestrian areas containing the documented square anchor.
     if(square&&!options.track&&!options.useBasePaving){
@@ -84,6 +84,21 @@ export class GroundDetailLayer {
         this.group.add(mesh);
       }
     }
+    if(this.group.children.some(o=>o instanceof T.Mesh&&o.material===grass)){
+      grassSurface(grass);
+      grass.normalScale.set(.22,.22);
+      const loader=new T.TextureLoader();
+      for(const [file,key] of [['grass_path_2-diff.jpg','map'],['grass_path_2-nor_gl.jpg','normalMap'],['grass_path_2-rough.jpg','roughnessMap']] as const){
+        const t=loader.load('/assets/tirana-streets/materials/'+file,tex=>{
+          if(this.dead){tex.dispose();return;}
+          tex.wrapS=tex.wrapT=T.RepeatWrapping;
+          if(key==='map')tex.colorSpace=T.SRGBColorSpace;
+          grass[key]=tex;
+          grass.needsUpdate=true;
+        },undefined,()=>{if(!this.dead)errors.push(`Ground texture: ${file}`);});
+        this.textures.add(t);
+      }
+    }else grass.dispose();
     // Racing scenery previously used one primitive tree per park. Use the already
     // shipped glTF tree for bounded infill, never within roads, paving or buildings.
     if(options.profile==='racing'){const points=seededParkPoints(parks,{spacing:15,limit:100,excluded:(x:number,z:number)=>trackBlocked(x,z,3)||overCourt(x,z,3)});
