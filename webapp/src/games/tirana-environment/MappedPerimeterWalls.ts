@@ -16,6 +16,59 @@ const FRAME_STREAM_LIMIT=3;
 const RETIRE_BUFFER=60;
 type Cell={root:T.Group; near:T.InstancedMesh[]; far:T.InstancedMesh[];gx:number;gz:number;detailed?:boolean;};
 
+// © OpenStreetMap contributors, ODbL 1.0. Geofabrik Albania 2026-12-12,
+// SHA-256 93533235b8a08b2dd9cdb975e0164b4be210d3d215c2c0dd8c665b714169dfdf.
+// These ways gained fence_type=railing with the same ordered node IDs as
+// the September archive. Only the type is transferred. Six ways have moved
+// nodes, so retain the project's clipped alignment and estimated heights.
+const reviewedRailings=new Set([
+  // Dritan Hoxha, 15 October. Version 2 except 1184906110 (version 3).
+  1184247133,1184320832,1184323879,1184323880,1184323881,1184323883,1184906110,
+  // Llazi Miho, 10 October. Version 2.
+  1239504783,1239504784,1239504790,1239510957,1239510958,1239510959,1239510964,1239510967
+]);
+
+type Corner={x:number;z:number;panel:WallPanel};
+function cornerIndex(cells:Map<string,WallPanel[]>){
+  const ends=new Map<string,{cell:string;panel:WallPanel;end:0|1}[]>();
+  for(const [cell,panels] of cells)for(const panel of panels){
+    for(const end of [0,1] as const){
+      const key=(end?panel.b:panel.a).join(',');
+      const list=ends.get(key)??[];
+      list.push({cell,panel,end});
+      ends.set(key,list);
+    }
+  }
+  const corners=new Map<string,Corner[]>();
+  for(const joint of ends.values()){
+    // Join only two matching half-piers at an exact surviving endpoint.
+    // An opening, clipped gate, fork or neighbouring way stays untouched.
+    if(joint.length!==2)continue;
+    const [{cell,panel:p,end},{panel:q}]=joint;
+    if(p.id!==q.id||p.style!==q.style||p.height!==q.height||p.depth!==q.depth)continue;
+    const dot=(p.b[0]-p.a[0])*(q.b[0]-q.a[0])+(p.b[1]-p.a[1])*(q.b[1]-q.a[1]);
+    if(Math.abs(dot)>.9*p.len*q.len)continue;
+    const [x,z]=end?p.b:p.a;
+    const list=corners.get(cell)??[];
+    list.push({x,z,panel:p});
+    corners.set(cell,list);
+  }
+  return corners;
+}
+
+// Rounded outer returns fill the notch left by two flat end faces.
+// Every ring stays inside the endpoint disk used for road clearance.
+function cornerUnit(){
+  // Keep the coping and base creased like the adjoining square piers.
+  const profile=[[.47,0],[.47,.11],[.438,.114],[.438,.924],
+    [.47,.926],[.47,.952],[.499,.953],[.499,.999],[0,.999]];
+  const lathe=new T.LatheGeometry(profile.map(([r,y])=>new T.Vector2(r,y)),8);
+  const geometry=lathe.toNonIndexed();
+  lathe.dispose();
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
 /** A map-sourced visual layer only: no changes to collision, track or navigation. */
 export class MappedPerimeterWalls {
   readonly group = new T.Group();
@@ -30,6 +83,8 @@ export class MappedPerimeterWalls {
   };
   private readonly fenceGeometry=new Map<string,T.BufferGeometry>();
   private readonly cells:Map<string,WallPanel[]>;
+  private readonly corners:Map<string,Corner[]>;
+  private readonly cornerGeometry=cornerUnit();
   private readonly probe = new T.Object3D();
   private retired=false;
 
@@ -39,6 +94,10 @@ export class MappedPerimeterWalls {
       ...RESIDENTIAL_AREA_BOUNDARY_PANELS,...RESIDENTIAL_FRONTAGE_PANELS,...RESIDENTIAL_RETURN_PANELS
     ];
     this.cells=buildWallCells(panels,world,options.track?ribbonExclusion(options.track):undefined,{preclipped:true});
+    for(const rows of this.cells.values())for(const p of rows){
+      if(p.style==='wire-mesh'&&!p.surveyedHeight&&reviewedRailings.has(p.id))p.style='metal-rail';
+    }
+    this.corners=cornerIndex(this.cells);
     this.group.name='Tirana:mapped-residential-perimeter-walls';
   }
 
@@ -133,6 +192,25 @@ export class MappedPerimeterWalls {
         (detail?cell.near:cell.far).push(batch);
       }
     }
+    const corners=this.corners.get(key);
+    if(corners){
+      // Both detail levels share one cap per join, even across a cell seam.
+      const batch=new T.InstancedMesh(this.cornerGeometry,this.material,corners.length);
+      batch.name='Tirana:boundary-returns';
+      batch.receiveShadow=true;
+      node.rotation.set(0,0,0);
+      corners.forEach(({x,z,panel:p},i)=>{
+        const fence=isFenceStyle(p.style);
+        const width=fence?Math.min(.20,p.depth):p.depth+.055;
+        node.position.set(x-x0,groundHeight(x,z)-(fence ? .025 : .03),z-z0);
+        node.scale.set(width,fence?p.height*.991:p.height+.0525,width);
+        node.updateMatrix();
+        batch.setMatrixAt(i,node.matrix);
+        batch.setColorAt(i,boundaryTint(p.style,p.id).multiplyScalar(fence?1:.84));
+      });
+      batch.computeBoundingSphere();
+      root.add(batch);
+    }
     this.group.add(root);this.loaded.set(key,cell);
     return cell;
   }
@@ -181,6 +259,8 @@ export class MappedPerimeterWalls {
     for(const cell of this.loaded.values())this.release(cell);
     this.loaded.clear();
     this.cells.clear();
+    this.corners.clear();
+    this.cornerGeometry.dispose();
     this.shell.dispose();
     this.material.dispose();
     for(const {geometry,material} of this.finishes.values()){
