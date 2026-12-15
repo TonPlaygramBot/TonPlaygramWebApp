@@ -40,11 +40,15 @@ test('the rendered unarmed body mixes a measured Walk and Run, and stops against
   expect(weight(actor.run)).toBeCloseTo(0);
 });
 
-test('Career and Royale Turi keep the live stride during an interrupted walk, run, pause and reversal',async()=>{
+async function loadHija(){
   const data=await readFile(new URL('../../../../public/assets/tirana-streets/players/turi-b-hija-c99d2b79.glb',import.meta.url));
   const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   loader.register(()=>({name:'EXT_texture_webp',loadTexture:async()=>new T.Texture()}));
-  const gltf=await loader.parseAsync(data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength),'');
+  return loader.parseAsync(data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength),'');
+}
+
+test('Career and Royale Turi keep the live stride during an interrupted walk, run, pause and reversal',async()=>{
+  const gltf=await loadHija();
   const group=normalizePlayableHuman(gltf.scene);
   const bones=humanoidBones(group);
   const feet=['leftfoot','rightfoot'].map(name=>bones.get(name)!);
@@ -100,11 +104,58 @@ test('Career and Royale Turi keep the live stride during an interrupted walk, ru
   }
 },20000);
 
+test.each([[false,0],[false,MOTOR.run],[true,0],[true,MOTOR.run]] as const)(
+  'Turi absorbs a running jump on his support foot and releases on time (Royale %s, exit speed %s)',async (royale,exitSpeed)=>{
+  const gltf=await loadHija();
+  const group=normalizePlayableHuman(gltf.scene);
+  const bones=humanoidBones(group);
+  const mixer=new T.AnimationMixer(group);
+  const clips=Object.fromEntries(gltf.animations.map(clip=>[clip.name,mixer.clipAction(clip)]));
+  const actor={model:'local-player',group,mixer,clips,idle:clips.Idle,walk:clips.Walk,run:clips.Run} as Actor;
+  const player={x:5,z:-3,speed:MOTOR.run,health:100,lastDamage:-100,weapon:'',nextShot:0} as Player;
+  const body=createBody(),rig=new FirstPersonBody(new T.Scene());
+  body.travelZ=-MOTOR.run;
+  body.y=2;
+  let time=0;
+  const frame=(dt=1/60)=>{
+    time+=dt;
+    rig.update(actor,player,body,time,dt,undefined,false,undefined,undefined,royale);
+  };
+  const height=(name:string)=>bones.get(name)!.getWorldPosition(new T.Vector3()).y-body.y;
+  try {
+    frame();
+    await import('./turiJumpPresentation.mjs');
+    for(let i=0;i<20;i++)frame();
+    body.grounded=false;
+    for(let i=1;i<36;i++){
+      body.vy=MOTOR.jumpSpeed-MOTOR.gravity*i/60;
+      frame();
+    }
+    body.grounded=true;
+    body.landUntil=time+.16;
+    body.vy=0;
+    body.travelZ=-exitSpeed;
+    player.speed=exitSpeed;
+    frame();
+    const contact=height('hips');
+    const support=height('leftfoot')<height('rightfoot')?'leftfoot':'rightfoot';
+    const ankle=height(support);
+    for(let i=0;i<4;i++)frame();
+    const bent=height('hips');
+    expect(contact-bent).toBeGreaterThan(.05);
+    expect(contact-bent).toBeLessThan(.13);
+    expect(Math.abs(height(support)-ankle)).toBeLessThan(.008);
+    for(let i=0;i<6;i++)frame(0);
+    expect(height('hips')).toBeCloseTo(bent,5);
+    for(let i=0;i<8;i++)frame();
+    expect(group.position.toArray()).toEqual([5,2,-3]);
+    expect(body.y).toBe(2);
+    expect(player.speed).toBe(exitSpeed);
+  }finally{rig.dispose();mixer.stopAllAction();}
+},20000);
+
 test('Hija bends both knees, sits and reclines, then reverses without drifting during pause',async()=>{
-  const data=await readFile(new URL('../../../../public/assets/tirana-streets/players/turi-b-hija-c99d2b79.glb',import.meta.url));
-  const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-  loader.register(()=>({name:'EXT_texture_webp',loadTexture:async()=>new T.Texture()}));
-  const gltf=await loader.parseAsync(data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength),'');
+  const gltf=await loadHija();
   const group=normalizePlayableHuman(gltf.scene);
   const bones=humanoidBones(group);
   const mixer=new T.AnimationMixer(group);

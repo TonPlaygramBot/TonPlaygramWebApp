@@ -1,4 +1,4 @@
-import {Vector3, MathUtils} from 'three';
+import {Quaternion, Vector3, MathUtils} from 'three';
 import {approachRun,TuriTraversalPose} from './turiTraversalPose.mjs';
 import samples from './turiJumpSamples.mjs';
 
@@ -20,7 +20,7 @@ export function sampleJumpFoot(phase,progress,side,out) {
 /** Takes the existing grounded state as truth, never writes to the simulation. */
 export class JumpPresentationClock {
   constructor(){this.reset();}
-  reset(){this.seenGround=false;this.air=0;this.land=Infinity;this.speed=0;this.run=0;this.launch=false;}
+  reset(){this.seenGround=false;this.air=0;this.land=Infinity;this.speed=0;this.run=0;this.launch=false;this.descent=0;}
   update(grounded,vy,dt,speed=0){
     const elapsed=Number.isFinite(dt)?Math.max(0,dt):0;
     if(!Number.isFinite(vy))vy=0;
@@ -31,13 +31,18 @@ export class JumpPresentationClock {
       this.air=0;
       const time=this.land/(.25-.08*this.run);
       if(time>=1)return null;
-      return {kind:'land',time,weight:1-smooth(time),extend:1};
+      // The motor zeroes vy on contact. Use the observed descent and the
+      // existing landing fade, so a step down barely flexes the knees.
+      const flex=.165*smooth(time/.46)*MathUtils.smoothstep(this.descent,1.35,6.5);
+      return {kind:'land',time,weight:1-smooth(time),extend:1,flex};
     }
     if(!this.seenGround)return null;
     if(!this.air){
       this.launch=vy>0;
       this.run=this.launch?approachRun(this.speed):0;
+      this.descent=0;
     }
+    if(elapsed>0)this.descent=Math.max(this.descent,-vy);
     this.land=Infinity;this.air+=elapsed;
     const weight=smooth(this.air/(.14-.045*this.run));
     const rise=this.air/(.15-.03*this.run);
@@ -54,6 +59,7 @@ export class TuriJumpPresentation {
     this.pose=new TuriTraversalPose(root,bones);
     this.goals=new Map(restFeet);
     this.offset=new Vector3();this.target=new Vector3();this.airStart=new Vector3();
+    this.hinge=new Vector3();this.parent=new Quaternion();this.rotation=new Quaternion();
     this.lastStep=[];
     for(const side of this.goals.keys())for(const part of ['upleg','leg','foot']){
       const joint=bones.get(side+part);
@@ -65,7 +71,14 @@ export class TuriJumpPresentation {
     for(const {joint,previous} of this.lastStep)previous.copy(joint.quaternion);
     this.approach=this.pose.leadingFoot();
   }
-  update(enabled,grounded,vy,dt,speed=0){
+  absorb(joint,angle){
+    const bone=this.pose.bones.get(joint);
+    if(!bone?.parent)return;
+    this.hinge.set(1,0,0).applyQuaternion(this.pose.root.getWorldQuaternion(this.rotation))
+      .applyQuaternion(bone.parent.getWorldQuaternion(this.parent).invert());
+    bone.quaternion.premultiply(this.rotation.setFromAxisAngle(this.hinge,angle)).normalize();
+  }
+  update(enabled,grounded,vy,dt,speed=0,standingY){
     if(!enabled){this.clock.reset();return;}
     if(!grounded&&!this.clock.air)this.lead=this.approach;
     const motion=this.clock.update(grounded,vy,dt,speed);
@@ -80,6 +93,9 @@ export class TuriJumpPresentation {
       for(const {joint,previous} of this.lastStep)joint.quaternion.copy(previous);
     }
     const run=this.clock.run;
+    // Only the free third-person rig provides its visual floor. The motor,
+    // camera and collision capsule never move with this compression.
+    const flex=grounded&&Number.isFinite(standingY)?motion.flex:0;
     for(const [side,rest] of this.goals){
       const lead=side===this.lead;
       const donor=lead?'right':'left';
@@ -102,11 +118,23 @@ export class TuriJumpPresentation {
       const tuck=offset.y*(.74+.45*run)+(lead ? .10*run : 0);
       this.target.set(
         rest.x+offset.x*.65*swing-sign*run*.025,
-        rest.y+MathUtils.lerp(contactY,tuck,swing),
+        // IK already blends by motion.weight. Offset the unweighted target
+        // once, so the ankles compensate for the drop as the knees fold.
+        rest.y+MathUtils.lerp(contactY,tuck,swing)+flex,
         rest.z+MathUtils.lerp(stride*landing-(lead?compression*.09:0),offset.z*(.78+.62*run),swing)
       );
       const pitch=lead ? .09*swing : MathUtils.lerp(.25*run*landing,.34+.25*run,swing);
       this.pose.solve(side,true,this.target,motion.weight,pitch);
+    }
+    if(flex>0){
+      // Blending the joint angles follows an arc. Measure the available
+      // clearance after IK so the support boot never sinks with the pelvis.
+      const root=this.pose.root,foot=this.pose.bones.get(this.lead+'foot');
+      const clearance=root.worldToLocal(foot.getWorldPosition(this.target)).y-this.goals.get(this.lead).y;
+      const drop=MathUtils.clamp(clearance,0,flex*motion.weight);
+      root.position.y=standingY-drop;
+      this.absorb('spine',1.2*drop);
+      this.absorb('neck',-.78*drop);
     }
     if(grounded)this.rememberStride();
   }

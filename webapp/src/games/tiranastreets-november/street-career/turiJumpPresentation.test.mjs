@@ -25,6 +25,29 @@ test('bounded authored offsets interpolate and landing ends at stable stance',()
   assert.ok(out.length()<1e-7);
 });
 
+test('landing flex follows the observed descent, stays bounded and clears on a second jump',()=>{
+  function sample(rate,descent){
+    const clock=new JumpPresentationClock(),dt=1/rate;
+    clock.update(true,0,dt,0);
+    for(let i=0;i<rate/5;i++)clock.update(false,-descent,dt);
+    const contact=clock.update(true,0,dt);
+    assert.equal(contact.flex,0);
+    let pressed;
+    for(let i=0;i<rate/10;i++)pressed=clock.update(true,0,dt);
+    assert.deepEqual(clock.update(true,0,0),pressed);
+    for(let i=0;i<rate/10;i++)clock.update(false,4,dt);
+    assert.equal(clock.update(true,0,dt).flex,0);
+    assert.equal(clock.update(true,0,.1).flex,0);
+    return pressed.weight*pressed.flex;
+  }
+  const fall=sample(60,6);
+  assert.ok(fall>.09&&fall<.115);
+  assert.ok(sample(60,4)<fall);
+  assert.equal(sample(60,.8),0);
+  assert.ok(sample(60,50)<.115);
+  for(const rate of [30,120])assert.ok(Math.abs(sample(rate,6)-fall)<1e-6);
+});
+
 test('takeoff latches the ground speed, extends before contact and releases a run sooner',()=>{
   const walk=new JumpPresentationClock(),run=new JumpPresentationClock();
   walk.update(true,0,.016,3.1);run.update(true,0,.016,6.2);
