@@ -56,7 +56,10 @@ export function housingGeometry(b:any,streamed=false){
  // Standalone previews still own the complete kit. In gameplay the
  // district batch already carries matching pitched roofs at every LOD.
  const roof=ROOFS[b.id];
- if(roof&&!(streamed&&mappedHouseRoof(b)))place('roof-'+b.id,roof.x,0,roof.z);
+ if(roof){
+  const mapped=mappedHouseRoof(b);
+  if(!streamed||!mapped)place('roof-'+b.id,roof.x,mapped?mapped.anchor.height-roof.height:0,roof.z);
+ }
  const edges=facadeEdges(b.p),front=edges.filter(e=>e.length>4).sort((a,b)=>b.length-a.length)[0];
  const campus=profile.kind==='campus';
  const entry=campus?studentEntrance(b.id,edges):undefined;

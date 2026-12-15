@@ -25,6 +25,8 @@ test('reviewed regional shells, visible storeys, collision and distant silhouett
   ['1115503303',12.8,4],['1172625943',12.8,4],['1184338118',16,5],
   ['1185063311',35.2,11],['1255400269',16,5],['1290356267',19.2,6],
   ['1300707929',9.6,3],['1313105632',22.4,7],['1313105638',16,5],
+  ['730235648',6.4,2],['1170399860',22.4,7],['1178662349',12.8,4],
+  ['1177347031',16,5],['459234223',9.6,3],['1280989534',28.8,9],['449530204',25.6,8],
   ['1539134582',19.2,6],
   ['713119300',6.4,2],['56015578',9.6,3],['1211063208',9.6,3],['1241934700',12.8,4]] as const){
   const raw=rawBuildings.find(b=>b.id===id);
@@ -43,7 +45,7 @@ test('reviewed regional shells, visible storeys, collision and distant silhouett
   expect(near.tags).toBe(raw.tags);
   expect(windowRows(near)).toHaveLength(levels);
   const close=cells.build([near]);
-  function checkTop(root:THREE.Object3D){
+  function checkTop(root:THREE.Object3D,expectedTop:number=height){
    let top=-Infinity;
    const corners=raw.p.map(()=>-Infinity);
    root.traverse(o=>{
@@ -59,12 +61,13 @@ test('reviewed regional shells, visible storeys, collision and distant silhouett
    });
    // The central room is higher than all four corners of the restaurant.
    if(id==='1264125166')for(const y of corners)expect(y-buildingGround(raw)).toBeCloseTo(3.2,4);
-   expect(top-buildingGround(raw)).toBeCloseTo(height,4);
+   expect(top-buildingGround(raw)).toBeCloseTo(expectedTop,4);
   }
   try{
    checkTop(close);
    for(const _ of internal.buildDistrict(district)){/* complete all batches */}
-   checkTop(district.root!);
+   // The Selim Brahja district shell includes the 2.7 m hipped roof above the walls.
+   checkTop(district.root!,id==='459234223'?height+2.7:height);
    for(const world of [streets,november,racing]){
     const rows=world.buildings.filter(b=>String(b.id)===id);
     expect(rows).toHaveLength(1);

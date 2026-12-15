@@ -1,5 +1,6 @@
 import {BLENDER} from './blenderData.mjs';
 import {RURAL_HOUSE_IDS} from './ruralData.mjs';
+import {REVIEWED_BUILDING_HEIGHTS} from '../tirana-city-source/reviewedBuildingHeights.mjs';
 export const CAMPUS_IDS=new Set(['174188540','174188545','344111050','344111059','344111131','467502142','467502143','467502157','467502158','467502169','467502170','467502179','467502180','548017163','548017164','548017165','548017460','548717179','548718011','1217286572','1217286573']);
 export function housingProfile(b){
  const id=String(b.id);
@@ -52,7 +53,7 @@ export function houseFace(grid,length,front){
 }
 
 // The old Blender run includes houses outside the retained map. Only promote
-// a cap when its eaves still match both the active footprint and the height.
+// a cap when its eaves still match the active footprint and source height.
 // Positions in the kit were rounded to 0.1 mm, so allow 1 mm for the join.
 export function mappedHouseRoof(b){
  const anchor=BLENDER.roofs[b.id],t=b.tags;
@@ -60,17 +61,25 @@ export function mappedHouseRoof(b){
     b.roofShape||t?.['roof:shape']||t?.['roof:material']||
     t?.historic||t?.amenity||housingProfile(b)?.kind!=='house')return null;
  const mesh=BLENDER.models['roof-'+b.id];
- if(!mesh||anchor.height<=b.h||b.p.length<3||b.p.length>mesh.p.length/3)return null;
+ if(!mesh||b.p.length<3||b.p.length>mesh.p.length/3)return null;
+ // Reviewed storeys end at the eaves. Validate the Blender kit against
+ // the original wall before lifting the whole pitch onto the new one.
+ const review=b.visualHeightSource&&REVIEWED_BUILDING_HEIGHTS[b.id];
+ const eaves=review&&review.previous===b.originalHeight&&review.levels===b.visualLevels&&
+   b.h===review.levels*32/10 ? review.previous : b.h;
+ if(anchor.height<=eaves)return null;
  const {p}=mesh;
  let matched=0;
  for(let i=0;i<p.length;i+=3){
-  if(p[i+1]<b.h-.001)return null;
-  if(p[i+1]>b.h+.001)continue;
+  if(p[i+1]<eaves-.001)return null;
+  if(p[i+1]>eaves+.001)continue;
   const x=p[i]+anchor.x,z=p[i+2]+anchor.z;
   const corner=b.p.findIndex(a=>Math.abs(a[0]-x)<.001&&Math.abs(a[1]-z)<.001);
   if(corner<0)return null;
   matched|=1<<corner;
  }
  if(matched!==(1<<b.p.length)-1)return null;
- return {anchor,mesh};
+ if(eaves===b.h)return {anchor,mesh};
+ const lift=b.h-eaves;
+ return {anchor:{...anchor,height:anchor.height+lift},mesh:{...mesh,p:p.map((v,i)=>i%3===1?v+lift:v)}};
 }
