@@ -33,3 +33,7 @@ Google Street View is a human-viewed reference only. Do not export tiles, trace 
 - Astir, Rruga Faik Ballanca: July 2026 Google Street View shows a modern commercial frontage and paved pedestrian strip with small trees beside older low-rise buildings and an unpaved/gravel edge. Keep the distinct sides; do not mirror façades, surface, height, or use a single uniform guessed profile. This is one visual reference, not a bilateral runtime pass or confirmation for all of Astir.
 
 Keep the broader corridor notes in `docs/tirana-street-view-coverage.md`; use the segment inventory for complete coverage.
+
+## Offline street review
+
+Run `node scripts/tirana-street-index.mjs > /tmp/Rruget.html` from the project root and open that file in a browser. Search a name or tap the line for an unnamed segment. The coordinate is an approximate midpoint projected from the game origin. Street View and Panoramax open only on request and can return a view on an adjacent street. Confirm the location, direction and capture date before recording evidence in the ledger. The index runs outside the game bundle.
