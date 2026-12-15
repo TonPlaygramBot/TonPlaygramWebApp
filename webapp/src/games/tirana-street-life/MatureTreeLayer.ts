@@ -4,7 +4,7 @@ import {withKavajeCanopy} from './kavajeCanopy.mjs';
 import {useMediumTree,importedTreeBudget,selectImportedTree} from './treeLodPolicy.mjs';
 import {loadCompactTree} from './loadCompactTree';
 import {distanceTreeMinDistance,distanceTreeProfiles,updateActiveTreeInstances,type DistantBroadleafLayer} from './DistantBroadleafLayer';
-import {ImportedTreeLayer} from './ImportedTreeLayer';
+import {ImportedTreeLayer,canopyLight,trunkLight} from './ImportedTreeLayer';
 import {pointInUrbanBounds} from '../tiranastreets/shared/urbanBounds.mjs';
 import {groundHeight} from '../tirana-east/terrainCore.mjs';
 import * as T from 'three';
@@ -130,9 +130,9 @@ export class MatureTreeLayer {
    }
    this.texture=new T.CanvasTexture(canvas);this.texture.colorSpace=T.SRGBColorSpace;
   }
-  const wood=new T.MeshStandardMaterial({color:0x8b8170,roughness:1});
-  const leafNear=new T.MeshStandardMaterial({map:this.texture,color:this.crown?0xf7ffe6:0x71815b,roughness:.94,alphaTest:this.crown?.24:.45,side:T.DoubleSide});
-  const leafFar=new T.MeshStandardMaterial({color:0x526945,roughness:1,flatShading:true});this.materials.push(wood,leafNear,leafFar);
+  const wood=new T.MeshStandardMaterial({color:0x8b8170,roughness:1,vertexColors:true});
+  const leafNear=new T.MeshStandardMaterial({map:this.texture,color:this.crown?0xf7ffe6:0x71815b,roughness:.94,alphaTest:this.crown?.24:.45,side:T.DoubleSide,vertexColors:true});
+  const leafFar=new T.MeshStandardMaterial({color:0x526945,roughness:1,flatShading:true,vertexColors:true});this.materials.push(wood,leafNear,leafFar);
   // Each trunk can occupy at most one slot in its shape's LOD. Preserve the
   // upright fallback for unknown profiles, including supplemental race trees.
   const counts=new Map<string,number>();
@@ -144,6 +144,8 @@ export class MatureTreeLayer {
    const capacity=Math.min(counts.get(shape)??0,lod===0?64:lod===1?384:maxTrees);
    if(!capacity)continue;
    const detail=lod===0,geometry=lod===2?distantTreeGeometry(shape):treeGeometry(shape,detail,!!this.crown);
+   shadeGeneratedTree(geometry.wood,false);
+   shadeGeneratedTree(geometry.leaves,true);
    const trunk=new T.InstancedMesh(geometry.wood,wood,capacity),leaves=new T.InstancedMesh(geometry.leaves,(detail||lod===1&&this.crown)?leafNear:leafFar,capacity);
    for(const mesh of [trunk,leaves]){mesh.count=0;mesh.frustumCulled=false;mesh.castShadow=detail;mesh.receiveShadow=true;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);this.group.add(mesh);}
    this.batches.push({shape,lod,wood:trunk,leaves});
@@ -271,6 +273,25 @@ export class MatureTreeLayer {
  }
  retire(){this.dead=true;}
  dispose(){if(this.disposed)return;this.disposed=true;this.dead=true;this.distanceLayers?.forEach(layer=>layer.dispose());this.imported.dispose();this.mediumImported.dispose();this.plane?.dispose();this.mediumIds.clear();this.group.removeFromParent();this.batches.forEach(b=>{b.wood.dispose();b.leaves.dispose();b.wood.geometry.dispose();b.leaves.geometry.dispose();});this.materials.forEach(m=>m.dispose());if(this.crown)this.crown.dispose();else this.texture.dispose();this.group.clear();}
+}
+
+// Bake once per shape and level, before instancing. Use the crown's own
+// bounds so slender cypress and shallow umbrella trees both retain depth.
+function shadeGeneratedTree(geometry:T.BufferGeometry,foliage:boolean){
+ const {position,normal}=geometry.attributes;
+ const colors=new T.Uint8BufferAttribute(position.count*3,3,true);
+ geometry.computeBoundingBox();
+ const bounds=geometry.boundingBox!,size=bounds.getSize(new T.Vector3()),center=bounds.getCenter(new T.Vector3());
+ const diameter=Math.max(size.x,size.z);
+ for(let i=0;i<position.count;i++){
+  const y=position.getY(i);
+  // Vary the bark gently around the trunk, continuous along each side.
+  const light=foliage
+   ?canopyLight((position.getX(i)-center.x)/diameter,(y-bounds.min.y)/size.y,(position.getZ(i)-center.z)/diameter)
+   :trunkLight(y)*(.94+.06*(normal.getX(i)**2-normal.getZ(i)**2));
+  colors.setXYZ(i,light,light,light);
+ }
+ geometry.setAttribute('color',colors);
 }
 
 function treeGeometry(shape:string,detail:boolean,leafSprays:boolean){

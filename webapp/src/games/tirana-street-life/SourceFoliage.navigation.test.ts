@@ -2,13 +2,60 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import * as T from 'three';
-import { expect,test } from 'vitest';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { expect,test,vi } from 'vitest';
 import { DistantBroadleafLayer, planeCardTile } from './DistantBroadleafLayer';
 import { ImportedTreeLayer } from './ImportedTreeLayer';
 
 const profile={id:'upright',file:'plane-kiln-distance-atlas.webp',shapes:['upright'],width:1.1,height:1.1,basePad:.05,capacity:3,atlas:true};
 const tree={x:10,z:20,y:2,height:9,crown:7,seed:0,shape:'upright'};
 const settle=()=>new Promise(resolve=>setTimeout(resolve,0));
+
+test.each(['urban-tree-compact.glb','urban-tree-lod1-compact.glb','plane-kiln-lod.glb'])(
+ 'bakes neutral colour into %s once, preserving the shared geometry, cutout and material maps',async file=>{
+  // Decode the shipped mesh and material definitions, stubbing only the bitmap pixels.
+  vi.stubGlobal('self',globalThis);
+  vi.stubGlobal('createImageBitmap',async()=>({width:1,height:1}));
+  let layer:ImportedTreeLayer|undefined;
+  try{
+   const data=readFileSync(new URL('../../../public/assets/tirana-streets/city-realism/'+file,import.meta.url));
+   const {scene}=await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(new Uint8Array(data).buffer,'');
+   const originals:{mesh:T.Mesh;map:T.Texture;alpha:number;uv:T.BufferAttribute|T.InterleavedBufferAttribute}[]=[];
+   scene.traverseVisible(o=>{
+    if(o instanceof T.Mesh)originals.push({mesh:o,map:o.material.map,alpha:o.material.alphaTest,uv:o.geometry.getAttribute('uv')});
+   });
+   layer=new ImportedTreeLayer(async()=>scene,file,['upright']);
+   layer.request();await settle();layer.begin();
+   for(const seed of [1,2,3])expect(layer.add({...tree,seed})).toBe(true);
+   layer.end();
+   expect(layer.group.children).toHaveLength(originals.length);
+   let root=1,interior=1,tip=0;
+   for(const [i,{mesh,map,alpha,uv}] of originals.entries()){
+    const batch=layer.group.children[i] as T.InstancedMesh<T.BufferGeometry,T.MeshStandardMaterial>;
+    expect(batch.count).toBe(3);
+    expect(batch.material).toBe(mesh.material);
+    expect(batch.geometry).toBe(mesh.geometry);
+    expect(batch.geometry.attributes.uv).toBe(uv);
+    expect(batch.material.map).toBe(map);
+    expect(batch.material.alphaTest).toBe(alpha);
+    expect(batch.material.vertexColors).toBe(true);
+    const {position,color}=batch.geometry.attributes;
+    expect(color.normalized).toBe(true);
+    expect(color.array.byteLength).toBe(position.count*3);
+    for(let k=0;k<color.count;k++){
+     const light=color.getX(k);
+     if(alpha){interior=Math.min(interior,light);tip=Math.max(tip,light);}
+     else root=Math.min(root,light);
+     if(light!==color.getY(k)||light!==color.getZ(k))throw Error('Tree tint changed');
+    }
+   }
+   expect(root).toBeCloseTo(.65,2);
+   expect(interior).toBeGreaterThanOrEqual(.70);
+   expect(interior).toBeLessThan(.85);
+   expect(tip).toBe(1);
+  }finally{layer?.dispose();vi.unstubAllGlobals();}
+ });
 
 test('card direction is relative to the authored trunk orientation with all four rows mapped',()=>{
   for(const [i,[x,y]] of [[0,.5],[.5,.5],[0,0],[.5,0]].entries()){

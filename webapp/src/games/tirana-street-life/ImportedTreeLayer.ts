@@ -5,6 +5,21 @@ import {disposeWeaponResources} from '../tiranastreets/weaponModelResources';
 
 export type ImportedTree = {x:number; y?:number; z:number; height:number; crown:number; seed:number; shape:string};
 type SourceLoader = () => Promise<T.Group>;
+
+// Linear, neutral multipliers for both generated and imported prototypes.
+// Keep the sky-facing tips and crown perimeter open to the scene lighting.
+// X and Z are fractions of the diameter. Y runs from crown base to tip.
+export function canopyLight(x:number,y:number,z:number){
+ const edge=Math.min(1,(x*x+z*z)*4);
+ const sky=T.MathUtils.smoothstep(y,0,1);
+ return 1-.29*(1-sky)*(1-.75*edge);
+}
+
+export function trunkLight(height:number){
+ // The exposed middle of the trunk sits between the soil and shaded limbs.
+ return .65+.35*T.MathUtils.smoothstep(height,0,.14)-.09*T.MathUtils.smoothstep(height,.28,.55);
+}
+
 /** Close-range glTF canopy. Keep every original mesh/material/UV attribute, with
  * shared instanced geometry rather than cloning a full scene for each trunk.
  * The caller retains its inexpensive distant canopy and failure fallback. */
@@ -47,9 +62,25 @@ export class ImportedTreeLayer {
    const foot=new T.Box3(),v=new T.Vector3(),cut=bounds.min.y+size.y*.025;
    for(const part of parts){
     const position=part.geometry.getAttribute('position');
+    // Reuse the existing root-space scan. The models use cutouts for
+    // leaves and opaque bark. Preserve authored colours and custom shaders.
+    const material=part.material instanceof T.MeshStandardMaterial&&!part.geometry.hasAttribute('color')?part.material:undefined;
+    const colors=material?new Uint8Array(position.count*3):undefined;
+    const foliage=!!material&&material.alphaTest>0;
     for(let i=0;i<position.count;i++){
      v.fromBufferAttribute(position,i).applyMatrix4(part.matrixWorld);
      if(v.y<=cut)foot.expandByPoint(v);
+     if(colors){
+      const height=(v.y-bounds.min.y)/size.y;
+      const light=foliage
+       ?canopyLight((v.x-center.x)/diameter,(height-.32)/.64,(v.z-center.z)/diameter)
+       :trunkLight(height);
+      colors[i*3]=colors[i*3+1]=colors[i*3+2]=Math.round(light*255);
+     }
+    }
+    if(colors&&material){
+     part.geometry.setAttribute('color',new T.BufferAttribute(colors,3,true));
+     material.vertexColors=true;
     }
    }
    if(!foot.isEmpty())foot.getCenter(center);

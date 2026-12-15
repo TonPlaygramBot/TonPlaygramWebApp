@@ -65,6 +65,13 @@ test('broadleaf and upright card shaders sample the crown atlas while cypress an
   expect(program.fragmentShader.includes('texture2D(crownMap')).toBe(active);
   expect(program.fragmentShader).toContain('texelsPerPixel');
   expect(program.vertexShader.includes('treeTile')).toBe(layer.profileId==='upright');
+  if(layer.profileId==='upright'){
+   // Top row projects +Z and +X. The corresponding negative views on
+   // the lower row require flipping the horizontal crown coordinate.
+   expect(program.vertexShader).toContain('mix(1.-uv.x,uv.x,treeTile.y*2.)');
+   expect(program.vertexShader).toContain('vec2(treeTile.x,.5)');
+   expect(program.vertexShader).not.toContain('instanceColor.r');
+  }
   layer.dispose();
  }
  texture.dispose();

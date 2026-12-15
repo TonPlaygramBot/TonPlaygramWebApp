@@ -11,13 +11,39 @@ try{const file=join(dir,'api.mjs');await build({stdin:{contents:`export * as T f
 const {T,MatureTreeLayer}=api;
 const tick=()=>new Promise(r=>setTimeout(r,0));
 const source=()=>{const g=new T.Group();g.add(new T.Mesh(new T.BoxGeometry(3,5,3),new T.MeshStandardMaterial()));return g;};
-function fixture(trees){
+function fixture(trees,options){
  const old=globalThis.document;
  globalThis.document={createElement:()=>({width:0,height:0,getContext:()=>({beginPath(){},ellipse(){},fill(){}})})};
- try{return new MatureTreeLayer(trees);}finally{globalThis.document=old;}
+ try{return new MatureTreeLayer(trees,options);}finally{globalThis.document=old;}
 }
 const tree=(id,x,shape='garden')=>({id,x,z:0,shape,height:8,crown:4,seed:1,zone:'mapped'});
 const generated=l=>l.batches.reduce((n,b)=>n+b.wood.count,0);
+test('all four generated tree shapes keep neutral root and canopy shading in each fallback batch',()=>{
+ const shapes=['column','upright','garden','umbrella'];
+ const layer=fixture(shapes.map((shape,i)=>tree(shape,10+i*5,shape)),{sourceDistantBroadleaf:true});
+ try{
+  assert.equal(layer.batches.length,shapes.length*3);
+  for(const {wood,leaves} of layer.batches){
+   for(const mesh of [wood,leaves]){
+    assert.equal(mesh.material.vertexColors,true);
+    assert.equal(mesh.instanceMatrix.count,1);
+    const {color,position}=mesh.geometry.attributes;
+    assert.equal(color.array.byteLength,position.count*3);
+    assert.ok(color.normalized);
+    let min=1,max=0;
+    for(let i=0;i<color.count;i++){
+     const light=color.getX(i);
+     assert.equal(light,color.getY(i));assert.equal(light,color.getZ(i));
+     if(mesh===wood&&position.getY(i)<.01)assert.ok(light<.7);
+     min=Math.min(min,light);max=Math.max(max,light);
+    }
+    assert.ok(min>.55&&min<.85);
+    assert.ok(max>(mesh===wood?.88:.96)&&max<=1);
+   }
+  }
+ }finally{layer.dispose();}
+});
+
 test('actual mature layer handles delayed medium readiness, hysteresis and exact single ownership',async()=>{
  const layer=fixture([tree('one',60)]);let finishMedium,nearCalls=0,mediumCalls=0;
  layer.imported.loadSource=async()=>{nearCalls++;return source();};

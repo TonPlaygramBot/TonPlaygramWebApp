@@ -82,13 +82,18 @@ export class DistantBroadleafLayer {
     // Project the same crown as the close instanced sprays. Keep source
     // trunk and branch shading, filling the leafless portions at distance.
     shader.uniforms.crownMap={value:crown};
+    // The upright source uses +Z,+X,-Z,-X. Its painted crown has just
+    // the two positive views, so mirror them on the second source row.
+    const crownProjection=profile.atlas
+      ?`float crownU=mix(1.-uv.x,uv.x,treeTile.y*2.);
+        vCrownUv=vec2(crownU,uv.y)*.5+vec2(treeTile.x,.5);`
+      :`vCrownUv=uv*.5;
+        #ifdef USE_INSTANCING_COLOR
+          vCrownUv.x+=.5*step(.932,instanceColor.r);
+        #endif`;
     shader.vertexShader=shader.vertexShader
       .replace('#include <common>','#include <common>\nvarying vec2 vCrownUv;')
-      .replace('#include <uv_vertex>',`#include <uv_vertex>
-       vCrownUv=uv*.5+vec2(0.,${profile.atlas?'.5':'0.'});
-       #ifdef USE_INSTANCING_COLOR
-         vCrownUv.x+=.5*step(.932,instanceColor.r);
-       #endif`);
+      .replace('#include <uv_vertex>',`#include <uv_vertex>\n${crownProjection}`);
     shader.fragmentShader=shader.fragmentShader
       .replace('#include <common>','#include <common>\nuniform sampler2D crownMap; varying vec2 vCrownUv;')
       .replace('#include <map_fragment>',`#ifdef USE_MAP
@@ -114,7 +119,7 @@ export class DistantBroadleafLayer {
       if(diffuseColor.a<foliageCutoff)discard;
      #endif`);
   };
-  this.material.customProgramCacheKey=()=>'tirana-tree-card-v3-'+Number(!!profile.atlas)+'-'+Number(!!crown);
+  this.material.customProgramCacheKey=()=>'tirana-tree-card-v4-'+Number(!!profile.atlas)+'-'+Number(!!crown);
   this.mesh=new T.InstancedMesh(geometry,this.material,profile.capacity);
   this.mesh.name='Tirana:source-'+profile.id+'-distance';
   this.mesh.count=0;this.mesh.frustumCulled=false;
