@@ -78,7 +78,9 @@ export class CityRelief {
     return key;
   }
   private readonly originals=new WeakMap<Compile,Compile>();
-  draw(renderer:T.WebGLRenderer,scene:T.Scene,camera:T.Camera){
+  private readonly raised:T.PointLight[]=[];
+  private readonly heights:number[]=[];
+  draw(renderer:T.WebGLRenderer,scene:T.Scene,camera:T.Camera,lights?:readonly T.PointLight[]){
     if(!this.metres.value){
       const texture=new T.DataTexture(cityHeightField(),grid.nx,grid.nz,T.RedFormat,T.FloatType);
       texture.name='Tirana · terrain metres';texture.needsUpdate=true;
@@ -102,9 +104,29 @@ export class CityRelief {
       try{direct.call(renderer,eye,world,geometry,material,object,group);}
       finally{material.onBeforeCompile=compile;material.customProgramCacheKey=key;}
     };
+    // The vertex shader raises the fixture. Three reads point lights directly
+    // from their world matrices after scene.onBeforeRender, outside that shader.
+    // Adjust only the city's fixed pool, once parent transforms are current.
+    const before=scene.onBeforeRender;
+    const {raised,heights,datum}=this;
+    if(lights?.length)scene.onBeforeRender=function(...args){
+      before.apply(this,args);
+      for(const light of lights){
+        if(!light.visible || light.intensity<=0)continue;
+        const m=light.matrixWorld.elements;
+        heights[raised.length]=m[13];
+        raised.push(light);
+        m[13]+=cityAltitude(m[12],m[14])-datum.value;
+      }
+    };
     renderer.renderBufferDirect=draw;
     try{renderer.render(scene,camera);}
-    finally{renderer.renderBufferDirect=direct;}
+    finally{
+      renderer.renderBufferDirect=direct;
+      if(lights?.length)scene.onBeforeRender=before;
+      for(let i=0;i<raised.length;i++)raised[i].matrixWorld.elements[13]=heights[i];
+      raised.length=0;
+    }
   }
   dispose(){this.metres.value?.dispose();this.metres.value=null;}
 }

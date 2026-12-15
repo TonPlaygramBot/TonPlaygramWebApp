@@ -2084,7 +2084,7 @@ export class KartRenderer {
       }
     }
     try {
-      if(this.world.visible && this.scenery) this.relief.draw(this.renderer,this.scene,this.camera);
+      if(this.world.visible && this.scenery) this.relief.draw(this.renderer,this.scene,this.camera,this.scenery.localLights);
       else this.renderer.render(this.scene, this.camera);
     } catch (error) {
       // Loss can occur during shader compilation before the DOM event arrives.
