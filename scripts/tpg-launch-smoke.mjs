@@ -1,0 +1,137 @@
+// Local visual regression and interaction checks against a built WebView UI.
+// All services (including authentication) are replaced before navigation.
+import assert from 'node:assert/strict';
+import { mkdir, stat, readFile } from 'node:fs/promises';
+import { resolve, sep } from 'node:path';
+import { chromium } from 'playwright';
+
+const dist = resolve(process.argv[2] || 'webapp/dist');
+const output = process.argv[3] && resolve(process.argv[3]);
+const publicDir = resolve('webapp/public');
+const origin = 'http://localhost';
+const accountId = 'fixture-account';
+const checks = ['reviews', 'eligibility', 'contract', 'terms', 'settlement']
+  .map(id => ({ id, status: 'pending' }));
+const version = await readFile(resolve(dist, 'version.json'), 'utf8').catch(() => null);
+const build = process.env.APP_BUILD || (version && JSON.parse(version).build) || 'local-check';
+await stat(resolve(dist, 'index.html'));
+if (output) await mkdir(output, { recursive: true });
+
+async function smoke(browser, width, height) {
+  const context = await browser.newContext({
+    viewport: { width, height }, isMobile: true, hasTouch: true, locale: 'en-US',
+    serviceWorkers: 'block', timezoneId: 'UTC'
+  });
+  let claims = 0;
+  let signedIn = false;
+  const errors = [];
+  const page = await context.newPage();
+  page.setDefaultTimeout(30000);
+  page.on('pageerror', error => errors.push(error.message));
+  await context.routeWebSocket('**/*', socket => socket.close());
+  await context.route('**/*', async route => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const pathname = decodeURIComponent(url.pathname);
+    if (url.origin !== origin) return route.abort();
+    if (pathname.startsWith('/api/')) {
+      if (pathname.startsWith('/api/airdrop/welcome')) {
+        const selected = req.headers()['x-tpc-account-id'];
+        const signed = signedIn && selected === accountId && !!req.headers()['x-google-id-token'];
+        if (req.method() === 'POST') {
+          assert.equal(pathname, '/api/airdrop/welcome/claim');
+          assert(signed);
+          assert.deepEqual(req.postDataJSON(), { reward: 'signup', accountId });
+          claims++;
+        }
+        return route.fulfill({ json: {
+          status: signedIn ? 'open' : 'closed',
+          startsAt: signedIn ? '2026-01-01T12:00:00Z' : null,
+          endsAt: signedIn ? '2032-01-01T12:00:00Z' : null,
+          signupTPG: 5000, referralTPG: 5000, accountId: signed ? accountId : null,
+          signup: signed ? (claims ? 'claimed' : 'ready') : 'locked',
+          referral: 'locked', referralCode: claims ? 'w_' + 'b'.repeat(24) : null
+        } });
+      }
+      if (pathname === '/api/presale/status') {
+        return route.fulfill({ json: { version: 1, status: 'closed', purchasesEnabled: false, checks } });
+      }
+      if (pathname === '/api/account/send') errors.push('Unexpected transfer request');
+      return route.fulfill({ json: {
+        accountId, message: 'ok', transactions: [], items: [], users: [], build, balance: claims ? 5000 : 0
+      } });
+    }
+    if (pathname === '/version.json') return route.fulfill({ json: { build } });
+    const file = req.resourceType() === 'document' ? 'index.html' : pathname.slice(1);
+    for (const base of [dist, publicDir]) {
+      const path = resolve(base, file);
+      if (path.startsWith(base + sep) && (await stat(path).catch(() => null))?.isFile()) {
+        return route.fulfill({ path });
+      }
+    }
+    return route.fulfill({ status: 404, body: '' });
+  });
+  async function check(name, selector) {
+    await page.locator(selector).first().waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    const overflow = await page.evaluate(() => {
+      const regions = document.querySelectorAll('.launch-card,.launch-links,.launch-account-line,.launch-shortcuts,.launch-list,.launch-list li');
+      return [document.documentElement, ...regions]
+        .filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.className || el.tagName);
+    });
+    if (output) await page.screenshot({ path: resolve(output, name + '-' + width + '.png'), animations: 'disabled' });
+    assert.deepEqual(overflow, [], name + ' viewport overflow');
+    assert.deepEqual(errors, []);
+    console.log(width + '×' + height, name, 'ok');
+  }
+
+  try {
+    await page.goto(origin, { waitUntil: 'domcontentloaded' });
+    await check('home', 'text=Server confirmed');
+    await page.locator('[href="/presale"]').first().click();
+    await check('presale', '.launch-sale li small:text("Pending")');
+    assert.equal(await page.locator('#tpg-presale button, #tpg-presale input').count(), 0);
+    await page.locator('.launch-sale a').first().click();
+    await page.locator('a[href="/earn#airdrop"]').first().click();
+    await check('earn', '#airdrop li');
+    await page.getByRole('navigation', { name: 'Main navigation' }).getByLabel('Home').click();
+    await page.getByRole('link', { name: 'Get app', exact: true }).click();
+    await page.waitForURL('**/#app-download');
+    await check('download', '#app-download-title');
+    signedIn = true;
+    await page.evaluate(id => {
+      localStorage.setItem('googleProfile', JSON.stringify({ id: 'fixture' }));
+      localStorage.setItem('googleId', 'fixture');
+      localStorage.setItem('accountId', id);
+      const payload = { sub: 'fixture', exp: Math.floor(Date.now() / 1000) + 1800 };
+      sessionStorage.setItem('socialGoogleCredential', 'test.' + btoa(JSON.stringify(payload)) + '.test');
+    }, accountId);
+    await page.goto(origin + '/airdrop', { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: 'Claim sign-up reward' }).click();
+    await check('test-receipt', '#airdrop [role="status"]');
+    assert.equal(claims, 1);
+    await page.getByRole('link', { name: 'View wallet' }).click();
+    await page.locator('[role="status"]').filter({ hasText: /5,000/ }).first().waitFor();
+    await page.getByRole('navigation', { name: 'Main navigation' }).getByLabel('Home').click();
+    await page.getByRole('link', { name: 'Send', exact: true }).click();
+    await page.locator('[aria-label="Receiver Account Number"]').fill('friend');
+    await page.locator('[aria-label="Amount"]').fill('100');
+    await check('test-fees', 'text=You pay 102 TPG');
+    await page.goBack();
+    await page.getByRole('link', { name: 'Receive', exact: true }).click();
+    await check('test-receive', '[aria-label="Receive TPG"] code');
+  } catch (error) {
+    if (output) await page.screenshot({ path: resolve(output, 'check-' + width + '.png') }).catch(() => {});
+    console.error(page.url(), errors);
+    throw error;
+  } finally {
+    await context.close();
+  }
+}
+
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+try {
+  for (const [width, height] of [[360,800], [390,844], [430,932]]) await smoke(browser, width, height);
+} finally {
+  await browser.close();
+}

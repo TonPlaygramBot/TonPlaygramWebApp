@@ -10,6 +10,8 @@
     "install-all": "npm install && npm install --prefix bot && npm install --prefix webapp",
     "build": "tsc -p tsconfig.build.json",
     "test": "jest",
+    "test:launch": "node --test --test-concurrency=1 bot/tests/presale.test.js bot/tests/welcomeAirdrop.test.js test/referralRoutes.test.js test/androidLauncher.node.mjs test/appPackManifest.node.mjs && npm run test:navigation --prefix webapp -- LaunchFlow ReleaseReadiness useReferralClaim useTelegramAuth useTokenBalances WalletBalance PwaDownloadFrame nativeBridge launchChecklist",
+    "test:launch:browser": "node scripts/tpg-launch-smoke.mjs",
     "test:checkers": "node --test test/checkersLaunch.node.mjs bot/tests/checkersRealtimeState.test.js",
     "test:pool-players": "node --test test/poolRoyalHumanPlayers.node.mjs test/poolRoyalShotReview.node.mjs test/poolRoyalHumanMovement.node.mjs test/poolRoyalHandsEyes.node.mjs test/cueReachEquipment.node.mjs test/poolRoyalAddressLighting.node.mjs test/poolRoyalProAi.node.mjs test/poolRoyalPlayerView.node.mjs test/royalPlayerCameraFraming.node.mjs",
     "demo": "node dist/demo.js demo/demo.json",
