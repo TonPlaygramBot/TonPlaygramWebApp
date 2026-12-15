@@ -5,7 +5,7 @@ import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import {FirstPersonBody} from './FirstPersonBody';
 import {humanoidBones,normalizePlayableHuman} from './humanoidRig.mjs';
-import {createBody,MOTOR} from './playerCore.mjs';
+import {createBody,MOTOR,ROYALE_FOOT_MOTION} from './playerCore.mjs';
 import type {Actor} from '../cityBaseRenderer';
 import type {Player} from '../shared/engine.mjs';
 
@@ -102,6 +102,81 @@ test('Career and Royale Turi keep the live stride during an interrupted walk, ru
       expect(weights()).toEqual([1,0,0]);
     }finally{rig.dispose();mixer.stopAllAction();}
   }
+},20000);
+
+test.each([[false,60,74,'left'],[true,30,30,'right']] as const)(
+  'Hija loads a planted boot, steps into idle and pushes off on reversal (Royale %s, %s Hz)',async(royale,hz,runFrames,lead)=>{
+  const gltf=await loadHija();
+  const group=normalizePlayableHuman(gltf.scene),bones=humanoidBones(group);
+  const mixer=new T.AnimationMixer(group);
+  const clips=Object.fromEntries(gltf.animations.map(clip=>[clip.name,mixer.clipAction(clip)]));
+  const actor={model:'local-player',group,mixer,clips,idle:clips.Idle,walk:clips.Walk,run:clips.Run} as Actor;
+  const player={x:3,z:-9,speed:0,health:100,lastDamage:-100,weapon:'',nextShot:0} as Player;
+  const body=createBody(royale?-.9:2.3),rig=new FirstPersonBody(new T.Scene());
+  const motor=royale?ROYALE_FOOT_MOTION:MOTOR;
+  const dt=1/hz;
+  body.y=2;
+  const point=(name:string)=>bones.get(name)!.getWorldPosition(new T.Vector3());
+  let time=0,velocity=0;
+  const frame=(target:number,delta=dt)=>{
+    const change=(target?motor.accel:motor.brake)*delta;
+    velocity+=T.MathUtils.clamp(target-velocity,-change,change);
+    body.travelX=-Math.sin(body.yaw)*velocity;
+    body.travelZ=-Math.cos(body.yaw)*velocity;
+    player.speed=Math.abs(velocity);
+    player.x+=body.travelX*delta;
+    player.z+=body.travelZ*delta;
+    time+=delta;
+    rig.update(actor,player,body,time,delta,undefined,false,undefined,undefined,royale);
+    expect(group.position.toArray()).toEqual([player.x,body.y,player.z]);
+  };
+  try{
+    for(let i=0;i<25;i++)frame(0);
+    for(let i=0;i<runFrames;i++)frame(motor.run);
+    while(velocity>0)frame(0);
+    const support=lead+'toebase',swing=lead==='right'?'lefttoebase':'righttoebase';
+    const planted=point(support),loaded=point('hips');
+    expect(planted.y-body.y).toBeGreaterThan(.03);
+    expect(planted.y-body.y).toBeLessThan(.055);
+    expect(point(swing).y-body.y).toBeGreaterThan(.12);
+    expect(loaded.y-body.y).toBeLessThan(.85);
+    for(let i=0;i<6;i++)frame(0,0);
+    expect(point('hips').distanceTo(loaded)).toBeLessThan(1e-5);
+    expect(point(support).distanceTo(planted)).toBeLessThan(1e-5);
+    let lift=0;
+    for(let i=1;i<=hz*.45;i++){
+      frame(0);
+      const boot=point(support);
+      if(i<=hz*.11)expect(boot.distanceTo(planted)).toBeLessThan(.002);
+      if(i>=hz*.18)expect(point(swing).y-body.y).toBeLessThan(.06);
+      expect(boot.y-body.y).toBeGreaterThan(.025);
+      lift=Math.max(lift,boot.y-planted.y);
+    }
+    expect(lift).toBeGreaterThan(.075);
+    expect(point('hips').y-loaded.y).toBeGreaterThan(.085);
+    expect(point(support).y-body.y).toBeLessThan(.06);
+
+    for(let i=0;i<hz;i++)frame(motor.run);
+    const initial=group.quaternion.clone();
+    while(velocity>0)frame(-motor.run);
+    expect(group.quaternion.angleTo(initial)).toBeLessThan(16*dt);
+    for(let i=0;i<hz*.45;i++)frame(-motor.run);
+    expect(group.quaternion.angleTo(initial)).toBeCloseTo(Math.PI,2);
+    expect(point('hips').y-body.y).toBeGreaterThan(.90);
+
+    // Sprint into a blocked move, then warp while the foot is planted.
+    // A reused player object must not leave its boot pointing at the old site.
+    body.yaw+=Math.PI;
+    velocity=-velocity;
+    for(let i=0;i<hz*.4;i++)frame(motor.sprint);
+    velocity=0;
+    for(let i=0;i<hz*.15;i++)frame(0);
+    expect(point('hips').y-body.y).toBeLessThan(.85);
+    player.x+=10;
+    frame(0,0);
+    expect(point('hips').y-body.y).toBeGreaterThan(.895);
+    for(const foot of [support,swing])expect(Math.abs(point(foot).x-player.x)).toBeLessThan(.6);
+  }finally{rig.dispose();mixer.stopAllAction();}
 },20000);
 
 test.each([[false,0],[false,MOTOR.run],[true,0],[true,MOTOR.run]] as const)(

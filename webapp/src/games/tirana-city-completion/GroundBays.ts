@@ -1,3 +1,4 @@
+import {coveredTo,type AdjacentWalls} from '../tirana-neighbourhood/partyWalls.mjs';
 import * as T from 'three';
 import type {ShopOpening} from '../tirana-regional-detail/layout';
 import {buildingGround} from '../tirana-east/terrainCore.mjs';
@@ -14,15 +15,17 @@ export type Ribbon=(x:number,z:number,pad:number)=>boolean;
 
 /** Fixtures fit the existing merged panes. No new opening, even on a
  * narrow face with a paint-only window. Leave the actual entrance clear. */
-export function streetOpenings(b:any,door?:Point,blocked?:Ribbon,overlapsShop?:ShopOpening) {
+export function streetOpenings(b:any,door?:Point,blocked?:Ribbon,overlapsShop?:ShopOpening,partyWalls?:AdjacentWalls) {
   const result:Opening[]=[];
   if(!upperWallEligible(b)||!streetLevelFit(b))return result;
   const rows=windowRows(b),profile=cityFacadeCharacter(b);
   const finish=facadeFinish(b,profile,rows[0]);
   if(rows.length<2||!(finish&16))return result;
   const height=regionalWindowHeight(rows[0].height,profile);
-  const y=buildingGround(b)+rows[0].y;
+  const base=buildingGround(b),y=base+rows[0].y;
   for(const [index,e] of facadeEdges(b.p).entries()){
+    const other=partyWalls?.get(e.a);
+    if(other&&coveredTo(other,base)>0)continue;
     const {columns,glassWidth:width}=regionalWindowBayDimensions(e.length,profile);
     for(let j=0;j<columns;j++){
       const u=(j+.5)*e.length/columns;

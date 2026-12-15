@@ -1,0 +1,37 @@
+.tsc details.tsc-trials {
+  margin:12px 0; padding:0 12px; border:1px solid #497383; border-radius:14px;
+  background:linear-gradient(120deg,#133a49,#102c38); font-size:12px; font-variant-numeric:tabular-nums;
+}
+.tsc-trials summary,.tsc-trials li,.tsc-trial-choices,.tsc-trial-choices button,.tsc-trial-status {
+  display:flex; align-items:center; gap:7px;
+}
+.tsc-trials summary {font-size:14px; font-weight:700; list-style:none}
+.tsc-trials summary::-webkit-details-marker {display:none}
+.tsc-trials summary span,.tsc-trial-status span {margin-left:auto; color:#b9ddd9; font-size:11px}
+.tsc-trials summary::after {
+  content:""; width:7px; height:7px; border:solid #b5efde; border-width:0 2px 2px 0;
+  transform:translateY(-2px) rotate(45deg); margin:0 3px;
+}
+.tsc-trials[open] summary::after {transform:translateY(2px) rotate(225deg)}
+.tsc-trials svg,.tsc-trial-status svg {color:#a5f0dc; flex:none}
+.tsc .tsc-trial-choices button {justify-content:center; flex:1; padding:6px; min-height:44px; font-weight:650}
+.tsc .tsc-trial-choices button[aria-pressed=true] {background:#245463; border-color:#9fe0d9}
+.tsc .tsc-trial-choices button:first-child:not([aria-pressed]) {background:#afecdc; color:#122d36; border-color:transparent}
+.tsc .tsc-trial-choices button svg {color:inherit}
+.tsc-trial-plan {display:grid; grid-template-columns:42% minmax(0,1fr); gap:12px; align-items:center; margin:10px 0}
+.tsc-trial-outline {width:100%; height:112px; background:#0a2632; border-radius:9px; padding:4px}
+.tsc-trial-plan span {display:block; font-size:11px; margin-top:4px; color:#cae4e3}
+.tsc-trial-plan span:first-of-type,.tsc-trials li[aria-current=step] {color:#ffcc83; font-weight:700}
+.tsc .tsc-trials p {font-size:12px; margin:7px 0; line-height:1.45}
+.tsc .tsc-trials .tsc-trial-best,.tsc-trials b,.tsc-trial-status time {color:#b5efde; font-weight:700}
+.tsc-trials ol {padding:6px 0; margin:6px 0; border-block:1px solid #ffffff26}
+.tsc-trials li {min-height:26px; line-height:1.25}
+.tsc-trials li span {margin-right:auto}
+.tsc-trials li small {font-size:11px; color:#b5efde; white-space:nowrap}
+.tsc-trials>small {display:block; margin:8px 0; color:#a8c7ce; font-size:10px}
+.tsc-trial-status {
+  min-width:0; padding:7px 9px; border-radius:10px; background:#102e3aed;
+  font-size:11px; line-height:1.3; font-variant-numeric:tabular-nums; white-space:nowrap;
+}
+.tsc-trial-status span {overflow:hidden; text-overflow:ellipsis}
+.tsc-trials li small[data-behind=true],.tsc-trial-status span[data-behind=true] {color:#ffcb97}

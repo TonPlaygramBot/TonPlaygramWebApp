@@ -98,11 +98,23 @@ export class EntrantRoutes{
  completed=0;
  lastAdvance=-1;
 
+ releaseMeeting(bot){
+  const r=bot.runner;
+  if(r.route?.key!=='meet')return;
+  if(this.active?.state===r.route)this.active=null;
+  r.route=null;
+  // A cancelled call must not delay the next ring return.
+  r.probeAfter=0;
+ }
+
  // Progress is measured against the current bend. A useful detour can
  // temporarily take the runner farther away from the final destination.
  #follow(bot,state,now,world,cars,d){
   const points=state.points;
-  if(gap(bot,points[0])<.32&&Math.abs(bot.y-points[0].y)<.35){
+  // Cutting a bend short by even a few centimetres can leave the next
+  // stride on the wrong side of a narrow opening.
+  const tolerance=state.key==='meet'&&points.length>1 ? .025 : .32;
+  if(gap(bot,points[0])<tolerance&&Math.abs(bot.y-points[0].y)<.35){
    points.shift();
    state.hopBest=Infinity;
   }
@@ -112,7 +124,7 @@ export class EntrantRoutes{
     state.hopBest=distance;
     state.hopAt=now;
    }
-   if(distance>=.32&&distance<3.2&&now-state.hopAt<1&&!vehicleBlocksStep(world,bot,next,cars()))return next;
+   if(distance>=tolerance&&distance<3.2&&now-state.hopAt<1&&!vehicleBlocksStep(world,bot,next,cars()))return next;
    // A vehicle can move onto an otherwise valid bend. Give ordinary
    // steering a short chance to clear it before rejoining the probe queue.
    bot.wallRun=null;
@@ -123,18 +135,25 @@ export class EntrantRoutes{
   return null;
  }
 
- waypoint(bot,goal,key,now,world,cars){
+ waypoint(bot,goal,key,now,world,cars,meeting){
   const r=bot.runner;
   const d=gap(bot,goal);
   let state=r.route;
   if(!state||state.key!==key||gap(goal,state.goal)>3||Math.abs(bot.y-state.level)>1.2){
-   r.route=state={key,goal:{x:goal.x,z:goal.z},level:bot.y,best:d,checkAt:now+STALL_DELAY,points:null};
+   r.route=state={key,goal:{x:goal.x,z:goal.z},level:bot.y,best:d,checkAt:meeting?now:now+STALL_DELAY,points:null};
+  }
+  // A call lasts only a few seconds. Use the shared queue immediately
+  // for a known obstruction and release a path if the opening closes.
+  if(meeting&&state.points&&(!state.points.every(meeting.safe)||!meeting.arrived(state.points.at(-1)))){
+   state.points=null;
+   bot.wallRun=null;
+   r.probeAfter=state.checkAt=now+RETRY_DELAY;
   }
   if(state.points)return this.#follow(bot,state,now,world,cars,d);
-  if(d<state.best-.5){state.best=d;state.checkAt=now+STALL_DELAY;}
+  if(!meeting&&d<state.best-.5){state.best=d;state.checkAt=now+STALL_DELAY;}
   if(this.active&&now-this.active.last>.3)this.active=null;
   if(this.active?.state!==state){
-   if(now<state.checkAt||d<2.7||now<(r.probeAfter??0))return null;
+   if(now<state.checkAt||!meeting&&d<2.7||now<(r.probeAfter??0))return null;
    if(!this.#order.claim(r,now,this.active!==null||this.lastAdvance===now))return null;
    const origin={x:bot.x,y:bot.y,z:bot.z};
    const target={x:goal.x,z:goal.z,radius:3};
@@ -151,9 +170,10 @@ export class EntrantRoutes{
   const before=plan.attempts;
   // The plan is limited by operations and match seconds. Renderer frame
   // jitter and processor speed should not change the route a seed takes.
-  const route=plan.advanceNodes(world,bot,plan.goal,cars(),simulationClock,vehicleBlocksStep);
+  const blocked=meeting?(floor,from,to,traffic)=>!meeting.safe(to)||vehicleBlocksStep(floor,from,to,traffic):vehicleBlocksStep;
+  const route=plan.advanceNodes(world,bot,plan.goal,cars(),simulationClock,blocked,meeting?.arrived);
   this.attempts+=plan.attempts-before;
-  if(route){
+  if(route&&(!meeting||route.every(meeting.safe))){
    state.points=route.map(({x,y,z})=>({x,y,z}));
    state.hopBest=Infinity;
    state.until=now+4.5;

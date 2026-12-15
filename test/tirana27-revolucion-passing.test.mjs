@@ -103,6 +103,21 @@ test('actual fixed-clock grid changes movement without pushing the other actor, 
   assert.ok(Math.abs(a.x-clone.agents[0].x)<.01);
 });
 
+test('a marcher with a blocked shoulder keeps the space already open beside Turi',()=>{
+  const {a,b,world,crowd}=pair(1);
+  Object.assign(a,{x:.4,vz:0});
+  Object.assign(b,{x:1.34,z:a.z,vz:0});
+  const player={x:0,z:-25,vx:0,vz:-4.2};
+  const sense=()=>readPassing(crowd,{player,blockers:world},1/60,(_c,_a,_r,visit)=>visit(b),openContact);
+  sense();
+  assert.equal(a.passing.task,'wait');
+  assert.equal(Math.hypot(a.passing.offsetX,a.passing.offsetZ),0);
+  b.x=3;
+  sense();
+  assert.equal(a.passing.task,'pass');
+  assert.ok(a.passing.offsetX>0);
+});
+
 test('a passer uses the clear shoulder beside Turi, waits in a narrow gap and ignores other levels',()=>{
   const {a,b,world,crowd}=pair(1);
   a.vz=0;

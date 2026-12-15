@@ -104,7 +104,7 @@ export class ReturnRoute {
  // compass format separate, and avoid building HUD data for every bot.
  // The operation bound remains in force even on low-precision clocks.
  // A slow sweep can finish, but no further edge starts after the deadline.
- advanceNodes(world,start,ring,cars,readClock=clock,blocksStep){
+ advanceNodes(world,start,ring,cars,readClock=clock,blocksStep,arrived){
   const until=readClock()+BUDGET_MS;
   this.observe(cars);
   for(let n=0;n<PER_TICK&&this.attempts<ATTEMPTS&&this.queue.length&&readClock()<until;n++){
@@ -118,19 +118,22 @@ export class ReturnRoute {
    this.visited.add(edge.key);
    edge.y=end.y;
    edge.revision=this.revision;
-   if(edge.remaining<this.nearest){
+   // A hidden teammate may be only a metre away through a wall. A useful
+   // meeting point can be farther away, even at the end of a single edge.
+   // Keep searching until a checked edge actually reaches that area.
+   if(arrived?arrived(edge):edge.remaining<this.nearest){
     this.nearest=edge.remaining;
     const path=[];
     for(let at=edge;at.parent;at=at.parent)path.push(at);
     this.path=path.reverse();
-    if(edge.remaining<=Math.max(.95,ring.radius-2.5)||edge.cost+CELL>LIMIT+.00001){
+    if(arrived||edge.remaining<=Math.max(.95,ring.radius-2.5)||edge.cost+CELL>LIMIT+.00001){
      this.queue.length=0;
      break;
     }
    }
    this.expand(edge);
   }
-  if(this.path.length<2)return null;
+  if(this.path.length<(arrived?1:2))return null;
   // Reconnect only to the player's own segment, never across a corner.
   // A new obstruction or a different floor invalidates the whole plan.
   let index=0,nearest=Infinity;

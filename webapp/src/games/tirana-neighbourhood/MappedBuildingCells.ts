@@ -97,11 +97,17 @@ function streetTrim(edge:FacadeEdge,base:number,parts:ReturnType<typeof reviewed
  for(const part of parts){
   color.setHex(part.color);
   const cx=edge.a[0]+edge.ux*part.u+nx*part.z,cz=edge.a[1]+edge.uz*part.u+nz*part.z;
+  // Fold fabric about its own horizontal axis before the wall yaw.
+  const c=part.tilt?Math.cos(part.tilt):1,s=part.tilt?Math.sin(part.tilt):0;
   for(const v of template){
-   const x=v.x*part.w,z=v.z*part.d;
-   positions[i]=cx+nz*x+nx*z;positions[i+1]=base+part.y+v.y*part.h;positions[i+2]=cz-nx*x+nz*z;
-   normals[i]=nz*v.nx+nx*v.nz;normals[i+1]=v.ny;normals[i+2]=-nx*v.nx+nz*v.nz;
-   colors[i]=color.r;colors[i+1]=color.g;colors[i+2]=color.b;
+   const x=v.x*part.w,y=v.y*part.h,z=v.z*part.d;
+   const depth=s*y+c*z,normal=s*v.ny+c*v.nz;
+   positions[i]=cx+nz*x+nx*depth;positions[i+1]=base+part.y+c*y-s*z;positions[i+2]=cz-nx*x+nz*depth;
+   normals[i]=nz*v.nx+nx*normal;normals[i+1]=c*v.ny-s*v.nz;normals[i+2]=-nx*v.nx+nz*normal;
+   // Bake the small falloff below a lintel into the existing vertices.
+   // The upper edge of an inclined awning is its inward -Z edge.
+   const gain=part.recess?1-part.recess*(.5+(part.tilt?-v.z:v.y)):1;
+   colors[i]=color.r*gain;colors[i+1]=color.g*gain;colors[i+2]=color.b*gain;
    uv[j++]=v.u;uv[j++]=v.v;i+=3;
   }
  }
@@ -126,6 +132,7 @@ export class MappedBuildingCells {
  private balconyMaterial=new T.MeshStandardMaterial({vertexColors:true,roughness:.82});
  private buckets:Bucket[]=[];
  private partyWalls:PartyWalls;
+ get adjacentWalls(){return this.partyWalls;}
  private dedicatedRoots:T.Group[]=[];
  private frame=0;
  private districts:District[]=[];private districtJobs=new CellWorkQueue();

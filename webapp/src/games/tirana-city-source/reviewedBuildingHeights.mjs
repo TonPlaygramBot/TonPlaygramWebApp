@@ -1,3 +1,4 @@
+import {REVIEWED_CORRIDOR_LEVELS} from './reviewedCorridorLevels.mjs';
 import {REVIEWED_EXTRA_LEVELS} from './reviewedExtraLevels.mjs';
 import {REVIEWED_NORTH_LEVELS} from './reviewedNorthLevels.mjs';
 import {REVIEWED_SOUTH_LEVELS} from './reviewedSouthLevels.mjs';
@@ -14,6 +15,7 @@ export const REVIEWED_BUILDING_HEIGHTS=Object.freeze({
  ...REVIEWED_SOUTH_LEVELS,
  ...REVIEWED_NORTH_LEVELS,
  ...REVIEWED_EXTRA_LEVELS,
+ ...REVIEWED_CORRIDOR_LEVELS,
  ...PHOTO_CHECKED_OCCUPANCY,
  '404972899':{previous:12,anchor:[288.24,-222.82],vertices:65,version:4,levels:17,
   method:'name',label:'17 katëshi',evidence:'Mapped apartment name “17 katëshi”, no numeric height or levels tag'},

@@ -8,6 +8,7 @@ import {housingGeometry} from './HousingDetails';
 import {mappedHouseRoof} from './housingCore.mjs';
 import {buildingGround} from './terrainCore.mjs';
 import {facadeEdges} from '../tirana-city-source/sourceCore.mjs';
+import {reviewedBuildingHeight} from '../tirana-city-source/reviewedBuildingHeights.mjs';
 
 const find=(id:string)=>NEIGHBOURHOOD.buildings.find(b=>b.id===id);
 function shell(b:any,compact=true){
@@ -47,8 +48,23 @@ it('mounts only matching roof kits and preserves the recorded colour on every pi
  expect(count).toBeGreaterThan(370);expect(coloured).toBe(11);
 });
 
-it('retains the same pitched silhouette through detail streaming, without a second flat terrace',()=>{
- const b=find('838247435'),kit=mappedHouseRoof(b)!;
+it('lifts the Selim Brahja hip to the reviewed eaves without changing the original kit',()=>{
+ const raw=find('459234223'),original=mappedHouseRoof(raw)!;
+ const b=reviewedBuildingHeight(raw),roof=mappedHouseRoof(b)!;
+ expect(b.h).toBe(9.6);
+ expect(roof.anchor.height).toBeCloseTo(12.3,4);
+ expect(roof.mesh.p).toEqual(original.mesh.p.map((v,i)=>i%3===1?v+(b.h-raw.h):v));
+ expect(roof.mesh.n).toEqual(original.mesh.n);
+ expect(roof.mesh.c).toEqual(original.mesh.c);
+ expect(mappedHouseRoof(raw)!.anchor.height).toBe(5.9);
+ for(const change of [{h:12.8},{originalHeight:6.4},{visualHeightSource:null},
+   {p:b.p.map(([x,z]:number[])=>[x+.02,z])},{roofShape:'flat'}]){
+  expect(mappedHouseRoof({...b,...change})).toBeNull();
+ }
+});
+
+it.each(['838247435','459234223'])('retains the pitched silhouette of %s through detail streaming, without a second flat terrace',id=>{
+ const b=reviewedBuildingHeight(find(id)),kit=mappedHouseRoof(b)!;
  const wall=new T.MeshStandardMaterial(),glass=new T.MeshStandardMaterial();
  const cells=new MappedBuildingCells([b],wall,glass,false,false);
  const near=housingGeometry(b,true),preview=housingGeometry(b);

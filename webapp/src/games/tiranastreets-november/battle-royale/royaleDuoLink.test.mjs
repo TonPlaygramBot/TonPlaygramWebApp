@@ -218,3 +218,93 @@ test('a match-local call brings the companion around the end of a short wall, th
  assert.ok(ally.x>2&&ally.goal.wait&&distance(ally,sim.player)>1.25);
  assert.deepEqual([sim.player.x,sim.player.z],[4,0]);
 });
+
+// Both partners are stationary when called. There are no player footsteps
+// beyond the wall for the companion to retrace.
+function blockedCall(wall=2,end=2,side=1,playerX=6){
+ const {sim,match,ally,tick}=fixture();
+ match.time=0;
+ match.relays.view=null;
+ Object.assign(sim.player,{x:playerX,z:0});
+ Object.assign(ally,ground);
+ sim.world.clear=(a,b)=>(a.x-wall)*(b.x-wall)>0||
+  side*(a.z+(b.z-a.z)*(wall-a.x)/(b.x-a.x))>=end;
+ sim.world.move=(p,dx,dz)=>{
+  if(!sim.world.clear(p,{x:p.x+dx,z:p.z+dz}))return true;
+  p.x+=dx;p.z+=dz;return false;
+ };
+ assert.ok(match.cueAlly());
+ return {sim,match,ally,tick};
+}
+
+test('a call without a trail finds either opening and finishes in sight before the signal expires',()=>{
+ function run(...obstacle){
+  const {sim,match,ally,tick}=blockedCall(...obstacle);
+  const path=[];
+  for(let i=0;i<15&&!ally.goal?.wait;i++){
+   const before={x:ally.x,z:ally.z},attempts=match.routes.attempts;
+   tick();
+   assert.ok(match.routes.attempts-attempts<=4);
+   assert.ok(distance(before,ally)<1.4&&sim.world.clear(before,ally));
+   const snap=match.snapshot().ally;
+   path.push([snap.x,snap.z,snap.navigation]);
+   match.step(0);
+   assert.deepEqual(match.snapshot().ally,snap);
+  }
+  assert.ok(path.some(([,,nav])=>nav==='detour'));
+  assert.ok(ally.goal.wait&&match.allyCueState().active);
+  assert.ok(sim.world.clear(ally,sim.player));
+  assert.ok(distance(ally,sim.player)>=1.25&&distance(ally,sim.player)<5);
+  assert.deepEqual([sim.player.x,sim.player.z],[obstacle[3]??6,0]);
+  assert.notEqual(ally.runner.route?.key,'meet');
+  return path;
+ }
+ // A narrow turn, mirrored longer walls and partners closer than the
+ // ordinary stall detector's minimum distance.
+ for(const wall of [[4,1.8],[2,3.2,1],[2,3.2,-1],[1,1.6,1,2]])
+  assert.deepEqual(run(...wall),run(...wall));
+});
+
+test('traffic, a change of floor, boarding and ring pressure release an active Duo detour',()=>{
+ for(const change of ['traffic','floor','car','zone']){
+  const {sim,match,ally,tick}=blockedCall();
+  for(let i=0;i<6&&ally.royaleNavigation!=='detour';i++)tick();
+  assert.equal(ally.royaleNavigation,'detour');
+  const destination=ally.runner.route.points.at(-1);
+  if(change==='traffic')sim.cars=()=>[{...destination,w:1,d:1}];
+  if(change==='floor')sim.body.y+=4;
+  if(change==='car')sim.player.carId='kart';
+  if(change==='zone')ally.x=match.zone().radius-1;
+  tick();
+  assert.notEqual(ally.royaleNavigation,'detour',change);
+  assert.ok(!ally.runner.route?.points,change);
+  if(change==='zone'){
+   assert.equal(ally.royaleIntent,'zone');
+   assert.equal(ally.runner.probeAfter,0);
+  }
+ }
+});
+
+test('a sealed wall yields no false meeting and a clear path releases the search',()=>{
+ const {match,sim,ally,tick}=blockedCall(2,100);
+ for(let i=0;i<7;i++){
+  tick();
+  assert.equal(ally.royaleNavigation,'route');
+  assert.ok(!ally.goal.wait);
+ }
+ assert.equal(match.routes.completed,0);
+ sim.world.clear=()=>true;
+ tick();
+ assert.equal(match.routes.active,null);
+ assert.notEqual(ally.royaleNavigation,'route');
+ assert.ok(ally.x>0);
+});
+
+test('a distant caller keeps the partner moving until close enough to check the corner',()=>{
+ const {match,ally,tick}=blockedCall(5,2,1,10);
+ tick();
+ assert.ok(ally.x>0);
+ assert.equal(match.routes.attempts,0);
+ for(let i=0;i<14&&!match.routes.attempts;i++)tick();
+ assert.ok(match.routes.attempts>0);
+});

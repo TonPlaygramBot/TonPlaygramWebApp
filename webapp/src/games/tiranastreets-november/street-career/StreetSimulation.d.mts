@@ -84,6 +84,7 @@ export class StreetSimulation {
   lanaSki: import('./lanaJetSki.mjs').LanaJetSki|null;
   lanaSkiMapTask():{name:string;detail:string;point:Point & {id:string;name:string};followStopId:string}|undefined;
   dispatch:import('./districtDispatch.mjs').DistrictDispatch|null;
+  roadTrials:import('./roadTrials.mjs').RoadTrials|null;
   dispatchArrival?:{desk?:'collect'|'deliver'|'return';packages?:number;id:string;point:Point&{y:number};hint:string;ready:boolean;blocked:boolean};
   dispatchTask():import('./districtDispatch.mjs').DispatchTask|undefined;
   marketDeliveryTask():{name:string;detail:string;hint?:string;readyToExit:boolean;point?:Point & {id:string;name:string};followStopId?:string;phase:'pickup'|'park'|'handoff'|'complete'}|undefined;

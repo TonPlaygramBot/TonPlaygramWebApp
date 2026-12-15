@@ -251,8 +251,6 @@ export function createRacer(track, id, name, slot = 0, ai = false, startPose = n
 }
 export function aiInput(r, track, time, difficulty = 'street', racers = [], options, reservations) {
   const n = nearestPoint(track, r.x, r.z, r.index);
-  const look = clamp(5 + r.speed * 0.34, 6, 17);
-  const p = pointAhead(track, n, look);
   const s = Math.sin(r.yaw), c = Math.cos(r.yaw);
   const role=options?.localTrackRivals===true&&!options?.localBattleRivals
     ? localTrackRival(r,track.id) : localBattleRival(r,options?.localBattleRivals);
@@ -273,14 +271,18 @@ export function aiInput(r, track, time, difficulty = 'street', racers = [], opti
     return {aiLane:n.lane,aiPassLane:tactics.aiPassLane,aiPassUntil:tactics.aiPassUntil,
       throttle:false,brake:!tactics.reverse,reverse:!!tactics.reverse,steer:0,drift:false,boost:false};
   }
-  // Shorter look-ahead and yaw damping line the wheels up on a narrow pass.
+  // Aim at the passing lane on the road ahead, even when that road bends.
+  // Unwind the rack toward the new heading before reaching the outer kerb.
   const aiLane = tactics.slowPass?lane:(r.aiLane ?? n.lane) + (lane - (r.aiLane ?? n.lane)) * .055;
-  let turn = tactics.slowPass?wrapAngle(n.yaw-r.yaw-Math.atan2(lane-n.lane,2.1+r.speed*.24)-r.yawRate*.16):wrapAngle(
+  const look = tactics.slowPass ? 1.5 + r.speed * .24 : clamp(5 + r.speed * .34, 6, 17);
+  const p = pointAhead(track, n, look);
+  let turn = wrapAngle(
     Math.atan2(
       p.x - Math.cos(p.yaw) * aiLane - r.x,
       p.z + Math.sin(p.yaw) * aiLane - r.z
     ) - r.yaw
   );
+  if(tactics.slowPass)turn+=.5*wrapAngle(p.yaw-r.yaw)-r.yawRate*.2;
   // Aim directly at the committed lane, then unwind the rack early.
   // Sideways momentum near another kart or a ramp can spoil the pass.
   const straight=Math.cos(n.yaw-p.yaw)>.995;

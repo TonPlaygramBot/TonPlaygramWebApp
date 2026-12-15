@@ -1,4 +1,5 @@
 import { NEIGHBOURHOOD_REFERENCE_PROFILES } from '../tirana-city-source/neighbourhoodProfiles.mjs';
+import type {AdjacentWalls} from '../tirana-neighbourhood/partyWalls.mjs';
 import * as T from 'three';
 import { WORLD } from '../tiranastreets/shared/world.mjs';
 import { NEIGHBOURHOOD } from '../tirana-neighbourhood/data.mjs';
@@ -21,7 +22,7 @@ export class RegionalArchitecture {
   private near:(p:{x:number;z:number},radius:number,count:number)=>{x:number;z:number;b:any}[];
   private pending=false;private dead=false;private last=-Infinity;private retryAt=0;
   private loadKit:()=>Promise<{KIT:Kit}>;
-  constructor(buildings:any[]=WORLD.buildings,loadKit=()=>import('./kitData'),private readonly overlapsShop?:ShopOpening){
+  constructor(buildings:any[]=WORLD.buildings,loadKit=()=>import('./kitData'),private readonly overlapsShop?:ShopOpening,private readonly partyWalls?:AdjacentWalls){
     this.loadKit=loadKit;this.group.name='Tirana:regional-Blender-details';this.group.userData.assetErrors=[];
     // The shared landmark renderer supplies its own glazing. Adding a regional
     // apartment grid over it puts windows and pipes through the authored wall.
@@ -61,7 +62,7 @@ export class RegionalArchitecture {
       const p=this.meshes.get(d.model);if(!p||p.mesh.count>=CAPS[d.model]||triangles+p.triangles>budget)return;
       this.dummy.position.set(d.x,d.y,d.z);this.dummy.rotation.set(0,d.yaw,0);this.dummy.scale.set(d.sx,d.sy,1);this.dummy.updateMatrix();p.mesh.setMatrixAt(p.mesh.count++,this.dummy.matrix);triangles+=p.triangles;
     };
-    for(const s of sites)for(const d of buildingDetails(s.b,this.overlapsShop))place(d);
+    for(const s of sites)for(const d of buildingDetails(s.b,this.overlapsShop,this.partyWalls))place(d);
     for(const e of reservoirEdges){
       place({model:'coping',x:e.x,y:groundHeight(e.x,e.z),z:e.z,yaw:e.yaw,sx:e.length,sy:1});
     }

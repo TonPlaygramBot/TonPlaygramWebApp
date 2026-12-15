@@ -193,16 +193,34 @@ function duoNearbyPoint(world,anchor,vehicles){
  return null;
 }
 const cueMargin=radius=>Math.min(6,radius*.25);
+const buddySpacing=radius=>Math.min(4,radius*.42);
 const RENDEZVOUS_TURNS=[0,Math.PI/3,-Math.PI/3,Math.PI];
+
+function meetingArea(point,arena,world,cars){
+ const ring=arena.future;
+ const safe=q=>gap(q,ring)<=ring.radius-Math.min(2,cueMargin(ring.radius));
+ const arrived=q=>{
+  const d=gap(q,point);
+  return d>=1.35&&d<buddySpacing(arena.radius)+.9&&Math.abs(q.y-point.y)<1.2&&
+   !vehicleBlocksStep(world,null,q,cars())&&world.clear(raised(q),raised(point),cars());
+ };
+ return {safe,arrived};
+}
+
 function buddyGoal(ally,player,arena,world,checkpoint,motion,cars){
  // The ally follows the local avatar when idle, but keeps personal space and
  // avoids trying to match the avatar's roof/vehicle height.
  if(gap(player,arena.center)>arena.radius-cueMargin(arena.radius))return null;
  if(checkpoint)return {type:'buddy',point:checkpoint,navigation:'trail'};
  const separation=gap(ally,player);
- const spacing=Math.min(4,arena.radius*.42);
+ const spacing=buddySpacing(arena.radius);
  const linked=motion.active&&Math.abs(motion.y-ally.y)<1.2;
  const visible=linked&&separation<14&&world.clear(raised(ally),raised(motion),cars());
+ // A shoulder offset can leave us on our own side of a wall. Start a
+ // search at close range or on a stall, then allow space for the bend.
+ const seek=separation<=7||ally.blocked>=2||ally.runner.route?.key==='meet';
+ if(seek&&linked&&ally.runner.regroup&&!visible&&separation>=1.25&&separation<14)
+  return {type:'buddy',point:{x:motion.x,y:motion.y,z:motion.z},navigation:'route',meeting:true};
  const speed=Math.hypot(motion.vx,motion.vz);
  if(visible&&speed>1.05&&arena.radius>9){
   const fx=motion.vx/speed,fz=motion.vz/speed;
@@ -499,6 +517,7 @@ export class RoyaleMatch3D{
    // A bot already moving toward a zone or hiding spot keeps moving.
    if(lostPoints)b.recoverUntil=Math.max(b.recoverUntil??0,this.time+.24+(i%3)*.06);
    if(b.retreat)goal={type:'retreat',point:b.retreat};
+   if(isAlly&&!goal.meeting)this.routes.releaseMeeting(b);
    b.goal=goal;
    b.royaleNavigation=goal.navigation??null;
    if(isAlly)b.royaleAid=goal.aid??null;
@@ -545,17 +564,19 @@ export class RoyaleMatch3D{
      if(opponent?.health>0&&!floor.clear(raised(b),raised(opponent,opponent===p?sim.body.y:opponent.y),cars??=sim.cars()))b.anim='cover';
     }
    }else{
-    const goalKey=type==='contest'||type==='pickup'||type==='search'?type+':'+point.id:type;
+    const goalKey=goal.meeting?'meet':type==='contest'||type==='pickup'||type==='search'?type+':'+point.id:type;
     if(b.goalKey!==goalKey){b.wallRun=null;b.goalKey=goalKey;b.blocked=0;b.detour=0;b.escapeUntil=0;}
     const x0=b.x,z0=b.z;
-    const waypoint=this.routes.waypoint(b,point,goalKey,this.time,floor,()=>cars??=sim.cars());
+    const traffic=()=>cars??=sim.cars();
+    const meeting=goal.meeting?meetingArea(point,arena,floor,traffic):null;
+    const waypoint=this.routes.waypoint(b,point,goalKey,this.time,floor,traffic,meeting);
     if(waypoint===b){b.royaleExertion='rest';b.royaleNavigation='route';continue;}
-    if(waypoint)b.royaleNavigation='route';
+    if(waypoint)b.royaleNavigation=goal.meeting?'detour':'route';
     const destination=waypoint??point;
     const {effort,stride:desired}=runnerPace(b,profile,type,waypoint?gap(b,destination):d,this.time,elapsed,opening&&this.time<OPENING_EXPLORE_SECONDS);
     // Adapt to a walking teammate instead of sprinting and stopping every other tick.
     const paced=goal.pace&&!waypoint?Math.min(desired,(goal.pace+Math.max(0,d-1))*elapsed):desired;
-    const {heading,stride}=this.footTraffic.plan(i,destination,paced,floor,()=>cars??=sim.cars());
+    const {heading,stride}=this.footTraffic.plan(i,destination,paced,floor,traffic);
     const inbound=type==='zone'||type==='buddy'||!!waypoint;
     cars??=sim.cars();
     const q=inbound&&!(this.time<b.escapeUntil)

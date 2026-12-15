@@ -1,5 +1,6 @@
 import {TerrainCredit} from '../../tirana-east/TerrainMap';
 import {DispatchBoard,DispatchStatus,DispatchResult} from './DispatchBoard';
+import {RoadTrialBoard,RoadTrialStatus} from './RoadTrialBoard';
 import {armorCapacity} from '../shared/equipment.mjs';
 import {streetOpticalView} from './streetOpticalView.mjs';
 import {operationTarget} from './operationRoute.mjs';
@@ -204,6 +205,8 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
   const pointer = useStreetButtons(view?.ready && !view.paused && !panel && !failure
     ? runtime.current?.input : undefined);
   const board=runtime.current?.simulation.dispatch;
+  const trials=runtime.current?.simulation.roadTrials;
+  const trialTask=trials?.task();
   const dispatchTask=runtime.current?.simulation.dispatchTask?.();
   const arrival=runtime.current?.simulation.dispatchArrival;
   const marketTask=runtime.current?.simulation.marketDeliveryTask();
@@ -370,7 +373,10 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                 hint={arrival?.id===dispatchTask.followStopId?arrival.hint:undefined}
                 exitBlocked={context?.kind==='exit'&&!context.enabled}
                 ready={context?.enabled&&context.targetId===dispatchTask.followStopId}/>}
-            {!mission&&!storyPreview&&!view.paused&&!view.economy.robbery&&board?.receipt&&
+            {!mission&&!storyPreview&&!view.paused&&!view.economy.robbery&&trials&&!board?.active&&
+              p.health>0&&!p.arrest&&(!view.destination||view.destination.id===trialTask?.followStopId)&&
+              <RoadTrialStatus trials={trials} driving={driving} elapsed={view.state.elapsed} onReview={()=>open('journal')}/>}
+            {!mission&&!storyPreview&&!view.paused&&!view.economy.robbery&&!trials?.active&&board?.receipt&&
               !board.active&&view.state.elapsed<board.receipt.until&&p.health>0&&!p.arrest&&
               <DispatchResult receipt={board.receipt} onNext={()=>open('journal')}/>}
             {!mission&&!storyPreview&&!view.paused&&marketTask?.point&&view.destination?.id===marketTask.followStopId&&
@@ -553,7 +559,13 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                       <button onClick={() => setPanel('map')}>SHOW ROUTE</button>
                     </section>}
                     <p>{journalPage==='operations'?'District operations bring combat, recovered weapons and extraction into your city campaign. Travel to each target with your existing vehicle and equipment.':'Walk, drive, fly and build your story. Jobs and district operations share one character, inventory and city.'}</p>
-                    {journalPage==='jobs'&&board&&!mission&&!view.profile.active&&!view.economy.robbery&&
+                    {journalPage==='jobs'&&trials&&!board?.active&&!mission&&!view.profile.active&&!view.economy.robbery&&
+                      <RoadTrialBoard trials={trials} onSelect={choice=>{
+                        if(!runtime.current?.trialAction(choice))return false;
+                        if(choice!=='cancel')setPanel(null);
+                        return true;
+                      }}/>}
+                    {journalPage==='jobs'&&board&&!trials?.active&&!mission&&!view.profile.active&&!view.economy.robbery&&
                       <DispatchBoard board={board} player={p} onSelect={choice=>{
                         if(!runtime.current?.dispatchAction(choice))return false;
                         if(choice!=='cancel')setPanel(null);
@@ -770,7 +782,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                     task={mission
                       ? {name:objective.title,detail:objective.detail,point:target}
                       : storyPreview ? undefined : runtime.current?.simulation.civicWalkTask()}
-                    extraTasks={!mission&&!storyPreview?[dispatchTask,marketTask,skiTask].filter((v):v is NonNullable<typeof v>=>!!v):undefined}
+                    extraTasks={!mission&&!storyPreview?[dispatchTask,trialTask,marketTask,skiTask].filter((v):v is NonNullable<typeof v>=>!!v):undefined}
                   />
                 )}
                 {!view.storageOK && (

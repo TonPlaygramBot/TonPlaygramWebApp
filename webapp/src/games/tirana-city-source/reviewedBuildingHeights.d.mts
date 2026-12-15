@@ -5,7 +5,7 @@ export const REVIEWED_BUILDING_HEIGHTS:Readonly<Record<string,{
  method:'occupancy';photo?:string;version:number;use:string;cm:number[];
  nodes:[id:number,version:number,level:number,x:number,z:number][];
 } | {
- method:'street';wall?:number;elevation?:number;photo:string;version:number;use:string;cm:number[];
+ method:'street';wall?:number;elevation?:number|readonly number[];photo:string;version:number;use:string;cm:number[];
 } | {
  method:'photo';photo:string;use:string;cm:number[];wall:number;
 })>>;
