@@ -1,3 +1,4 @@
+import {POLICE_BLUE,policeLettering,policeNameBay} from './PoliceLettering';
 import {CORNER_GLASS,qemalCornerDetails} from './QemalStafaCorner';
 import {operaPalace,OPERA_WAY} from './OperaPalace';
 import {centralArchitecture} from './CentralArchitecture';
@@ -118,6 +119,8 @@ export class ReferenceFacades {
         box(color,e.a[0]+e.ux*u+e.nx*offset,y,e.a[1]+e.uz*u+e.nz*offset,w,h,d,-Math.atan2(e.uz,e.ux));
       };
       const centre={x:b.p.reduce((s,p)=>s+p[0],0)/b.p.length,z:b.p.reduce((s,p)=>s+p[1],0)/b.p.length};
+      const nameBay=b.id==='361451879'?policeNameBay(edges):undefined;
+      if(nameBay)policeLettering(nameBay,height,add);
       const corner=profile.style==='qemal-stafa-corner';
       if(corner)qemalCornerDetails(b,edges,wall);
       const detailed=corner||centralArchitecture(profile,edges,height,add)||pyramidKioskDetails(profile,edges,wall)||vila31Details(profile,edges,height,wall)||westernFacadeDetails(profile,edges,height,add,wall)||cityBusinessDetails(profile,edges,height,add,wall)||businessBuildingDetails(profile,edges,height,add,wall)||neighbourhoodBuildingDetails(profile,edges,height,add,wall)||civicBuildingDetails(profile,edges,height,b.p,b.holes??[],add,box,wall)||landmarkDetails(profile,edges,height,add,box,wall,centre);
@@ -216,7 +219,7 @@ export class ReferenceFacades {
           }
           continue;
         }
-        const count=Math.max(1,Math.round(e.length/(profile.style==='police'?3.1:3.8)));
+        const count=e===nameBay?2:Math.max(1,Math.round(e.length/(profile.style==='police'?3.1:3.8)));
         const pitch=e.length/count;
         for(let y=1.9;y<height-1;y+=profile.floor){
           if(profile.style==='hotel'){
@@ -227,6 +230,7 @@ export class ReferenceFacades {
           }
           for(let i=0;i<count;i++){
             const u=(i+.5)*pitch,w=Math.min(profile.window,pitch-.9),h=profile.style==='bank'?1.75:1.65;
+            if(e===nameBay&&y>3.3&&(u-e.length/2)*(e.ux*e.nz-e.uz*e.nx)<0)continue;
             wall(e,profile.trim,u,y,w+.22,h+.25,.12,.08);
             wall(e,0x28434a,u,y,w,h,.06,.17);
             wall(e,profile.trim,u,y-h/2-.13,w+.42,.12,.34,.19);
@@ -254,7 +258,10 @@ export class ReferenceFacades {
         const glass=[MARKET_GLAZING,0x28434a,0x345663,0x354349,0x48605f,0x435c68,0x425864].includes(color);
         if(!this.materials.has(color))this.materials.set(color,new T.MeshStandardMaterial({color,roughness:glass?.33:.88,metalness:glass?.22:0}));
         const material=this.materials.get(color)!;
-        if(color===ROGNER_RED){
+        if(color===POLICE_BLUE){
+          material.emissive.setHex(0x2465ff);material.emissiveIntensity=.94;
+          material.roughness=.38;
+        }else if(color===ROGNER_RED){
           material.emissive.setHex(ROGNER_RED);material.emissiveIntensity=.48;
         }else if(color===CORNER_GLASS&&corner){
           // Dark commercial glass reflects the scene. It is not an apartment light.
@@ -275,8 +282,10 @@ export class ReferenceFacades {
       this.group.add(group);this.entries.push({group,x:b.p.reduce((s,p)=>s+p[0],0)/b.p.length,z:b.p.reduce((s,p)=>s+p[1],0)/b.p.length});
     }
   }
-  update(viewer?:{x:number;z:number},battery=false){
+  update(viewer?:{x:number;z:number},battery=false,night=0){
     if(!viewer||this.disposed)return;
+    const lettering=this.materials.get(POLICE_BLUE);
+    if(lettering)lettering.emissiveIntensity=.045+.94*T.MathUtils.clamp(night,0,1);
     this.podium?.update(viewer,battery);this.mosque?.update(viewer,battery);
     if(this.opera){
       const {centre,fine}=this.opera;

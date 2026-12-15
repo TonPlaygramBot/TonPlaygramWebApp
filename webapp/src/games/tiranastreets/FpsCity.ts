@@ -409,7 +409,7 @@ export class FpsCity {
     this.landscape?.update(camera, time, battery, lighting);
     this.landmarks.setBatteryMode(battery);
     this.skanderbegBuilding.update(camera,battery);
-    this.referenceFacades.update(camera, battery);
+    this.referenceFacades.update(camera, battery, lighting?.night);
     this.agedHousing.update(time, camera, battery);this.urbanRoads.update(time,camera,battery);
   }
   dispose() {

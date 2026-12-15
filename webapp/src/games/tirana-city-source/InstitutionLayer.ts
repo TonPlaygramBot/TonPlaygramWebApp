@@ -26,7 +26,9 @@ export function bundledFlagUrl(country:string) {
   return svgPrefix + btoa(svg.replace('<svg', `<svg width="256" height="${height}"`));
 }
 type SignItem = {site:CitySite;edge:NonNullable<ReturnType<typeof frontage>>};
-const businessOwnsName=(site:CitySite)=>['bank','hotel'].includes(site.category)&&BUSINESS_SIGN_BUILDING_IDS.has(site.buildingId);
+// The named Sami Frashëri elevation has its own two inscriptions.
+const facadeOwnsName=(site:CitySite)=>site.buildingId==='361451879'||
+  (['bank','hotel'].includes(site.category)&&BUSINESS_SIGN_BUILDING_IDS.has(site.buildingId));
 
 /** Shared, locally packaged flag artwork. Cloth proportions come from the SVG,
  * including square Swiss/Vatican flags. No emoji substitutes or remote hotlinks. */
@@ -46,7 +48,7 @@ export class InstitutionLayer {
     this.group.userData={source:CITY_SOURCE.source,accuracy:'Mapped building identity; authored exterior sign and flag mounts',
       omitted:CITY_PLACES.issues};
     const items=sites.flatMap(site=>{
-      if(!site.country&&businessOwnsName(site))return [];
+      if(!site.country&&facadeOwnsName(site))return [];
       const edge=frontage(site,WORLD.roads,CITY_SOURCE.entrances);
       return edge?[{site,edge}]:[];
     });
@@ -66,7 +68,7 @@ export class InstitutionLayer {
       const dressed=CIVIC_EXTERIORS.has(site.buildingId);
       const base=dressed?buildingGround({p:site.footprint}):groundHeight(edge.x,edge.z);
       group.position.set(edge.x+edge.nx*.26,base,edge.z+edge.nz*.26);group.rotation.y=edge.yaw;
-      if(site.name&&!businessOwnsName(site)){
+      if(site.name&&!facadeOwnsName(site)){
         const width=Math.min(edge.length-.6,4.6);
         // Fit the whole plaque above the projecting entrance canopy on
         // single-storey schools without changing the mapped wall height.
