@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDownLeft, ArrowLeft, ArrowUpRight, Bell, Check, ChevronRight, Clock3, Download,
   FileText, Gamepad2, LockKeyhole, MoreHorizontal, Paperclip, Phone, Pin, Plus, Reply,
@@ -28,6 +28,7 @@ const TABS = [
 ];
 const TIMERS = [{ value: 0, label: 'Off', detail: 'Keep until you delete' }, { value: 3600, label: '1 hour', detail: 'From the moment you send' }, { value: 86400, label: '24 hours', detail: 'From the moment you send' }, { value: 604800, label: '7 days', detail: 'From the moment you send' }];
 const EMOJI = ['😀', '😊', '😂', '❤️', '🔥', '🎮', '🏆', '👏', '👍', '👋', '🎉', '💪', '😎', '🤝', '⚡', '🙏'];
+const MAX_TEXT = 2000;
 const MAX_ATTACHMENT = 2 * 1024 * 1024;
 const peerIdOf = friend => String(friend?.accountId || friend?.socialId || friend?.telegramId || '');
 const friendName = friend => friend?.nickname || `${friend?.firstName || ''} ${friend?.lastName || ''}`.trim() || 'Player';
@@ -72,7 +73,7 @@ function MessageAttachment({ attachment }) {
 
 export default function Messages() {
   useTelegramBackButton();
-  const [, refreshIdentity] = useState(0);
+  const [identityRevision, refreshIdentity] = useState(0);
   const telegramId = getTelegramId();
   const accountId = getPlayerId();
   const socialId = telegramId || accountId;
@@ -93,6 +94,7 @@ export default function Messages() {
   const [listError, setListError] = useState('');
   const [setupError, setSetupError] = useState('');
   const socialGeneration = useRef(0);
+  const sessionVersion = useRef(0);
   const [error, setError] = useState('');
   const [authRequired, setAuthRequired] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -119,6 +121,8 @@ export default function Messages() {
   const [groupFriendIds, setGroupFriendIds] = useState([]);
   const threadRef = useRef(null);
   const fileRef = useRef(null);
+  const pendingSend = useRef(null);
+  const scrollIntent = useRef(null);
   const toastTimer = useRef(null);
   const selfStorageId = accountId || socialId;
   const selectedId = peerIdOf(selected);
@@ -140,21 +144,36 @@ export default function Messages() {
     messagesRef.current = result;
     setMessages(result);
   }, []);
-  const appendMessages = useCallback(records => {
+  const appendMessages = useCallback((records, source = 'live') => {
+    const thread = threadRef.current;
+    if (thread && source === 'history') {
+      scrollIntent.current = { top: thread.scrollTop, height: thread.scrollHeight };
+    } else if (source === 'initial' || source === 'sent' || (thread && !scrollIntent.current &&
+      thread.scrollHeight - thread.scrollTop - thread.clientHeight < 64)) {
+      scrollIntent.current = 'bottom';
+    }
     const merged = mergeMessages(messagesRef.current, records, Date.now(), deletedIds.current);
     releaseMessageAttachments(records.filter(record => !merged.includes(record)));
     updateMessages(merged);
   }, [updateMessages]);
+  const resetSession = useCallback(requireSignIn => {
+    // Invalidate old responses before a different account can open a conversation.
+    generation.current++; socialGeneration.current++; sessionVersion.current++;
+    contextRef.current = null;
+    setContext(null); updateMessages([]); setSelected(null); setTargetMessage(null); setSheet(null);
+    setFriends([]); setFriendRequests([]); setRequestAction(''); setSearch(''); setGroupFriendIds([]);
+    setSocialLoading(false); setListError(''); setSetupError(''); setAuthRequired(requireSignIn);
+    if (!requireSignIn) refreshIdentity(value => value + 1);
+  }, [updateMessages]);
   const report = useCallback(cause => {
-    if (isAuthError(cause)) {
-      generation.current++; contextRef.current = null; setContext(null); updateMessages([]); setText(''); setAttachment(null); setReplyTo(null); setTargetMessage(null); setSheet(null); setSelected(null); setAuthRequired(true);
-    }
+    if (isAuthError(cause)) resetSession(true);
     const message = cause?.message || 'This action could not be completed. Try again.';
     setError(message);
     notify(message);
-  }, [notify, updateMessages]);
+  }, [notify, resetSession]);
 
   const loadSocial = useCallback(async () => {
+    if (authRequired) return;
     if (!socialId) { setSocialLoading(false); setAuthRequired(true); return; }
     const version = ++socialGeneration.current;
     setSocialLoading(true);
@@ -179,9 +198,9 @@ export default function Messages() {
       setListError(cause?.message || 'Could not load your friends.');
       if (isAuthError(cause)) report(cause);
     } finally { if (version === socialGeneration.current) setSocialLoading(false); }
-  }, [socialId, report]);
+  }, [authRequired, socialId, report]);
 
-  useEffect(() => { loadSocial(); }, [loadSocial]);
+  useEffect(() => { loadSocial(); }, [identityRevision, loadSocial]);
   useEffect(() => {
     const refresh = () => loadSocial();
     socket.on('friendRequest', refresh); socket.on('friendRequestAccepted', refresh);
@@ -194,13 +213,13 @@ export default function Messages() {
   }
   useEffect(() => {
     const identityChanged = event => {
-      if (event.type === 'storage' && !['accountId', 'googleId', null].includes(event.key)) return;
-      generation.current++; contextRef.current = null; setContext(null); updateMessages([]); setText(''); setAttachment(null); setReplyTo(null); setTargetMessage(null); setSheet(null);
-      refreshIdentity(value => value + 1); setReload(value => value + 1); setAuthRequired(false); loadSocial();
+      if (event.type === 'storage' && !['accountId', 'googleId', 'telegramId', null].includes(event.key)) return;
+      resetSession(false);
     };
-    window.addEventListener('accountUpdated', identityChanged); window.addEventListener('storage', identityChanged); window.addEventListener('social-auth-changed', identityChanged);
-    return () => { window.removeEventListener('accountUpdated', identityChanged); window.removeEventListener('storage', identityChanged); window.removeEventListener('social-auth-changed', identityChanged); };
-  }, [loadSocial, updateMessages]);
+    const events = ['accountUpdated', 'storage', 'social-auth-changed', 'telegramAuthUpdated'];
+    events.forEach(name => window.addEventListener(name, identityChanged));
+    return () => events.forEach(name => window.removeEventListener(name, identityChanged));
+  }, [resetSession]);
   useEffect(() => {
     const refresh = () => setCalls(listLocalCalls(selfStorageId));
     window.addEventListener('social-hub:calls-changed', refresh); window.addEventListener('storage', refresh);
@@ -211,11 +230,19 @@ export default function Messages() {
     return () => { window.removeEventListener('social-hub:calls-changed', refresh); window.removeEventListener('storage', refresh); socket.off('friendCall:incoming', incoming); socket.off('friendCall:accepted', accepted); socket.off('friendCall:ended', ended); };
   }, [selfStorageId]);
 
+  // Drafts stay in memory across a reconnect or an explicit history retry only.
+  useLayoutEffect(() => {
+    setText(''); setAttachment(null); setReplyTo(null); setTargetMessage(null);
+    setMessageSearch(''); setSearchOpen(false);
+    if (fileRef.current) fileRef.current.value = '';
+  }, [selectedId, socialId, selfStorageId]);
+
   useEffect(() => {
     const version = ++generation.current;
+    scrollIntent.current = null;
     let stopped = false;
     contextRef.current = null; setContext(null); clearedBefore.current = 0; deletedIds.current = new Set(); updateMessages([]);
-    setText(''); setAttachment(null); setReplyTo(null); setMessageSearch(''); setSearchOpen(false); setEmojiOpen(false);
+    setEmojiOpen(false);
     setError(''); setSending(false); setBusy(false); setSheet(null); setHasEarlier(false); nextCursor.current = null;
     if (!selectedId || !socialId) { setLoading(false); return; }
     setLoading(true);
@@ -226,7 +253,7 @@ export default function Messages() {
         contextRef.current = next; setContext(next);
         const records = await loadMessages(next, { limit: 50 });
         if (stopped || version !== generation.current) { releaseMessageAttachments(records); return; }
-        appendMessages(records);
+        appendMessages(records, 'initial');
         setHasEarlier(records.hasMore ?? records.length >= 50); nextCursor.current = records.nextCursor || records[0]?._id || null;
         markInboxRead(socialId).catch(() => {});
       } catch (cause) { if (!stopped && version === generation.current) report(cause); }
@@ -261,12 +288,17 @@ export default function Messages() {
       messagesRef.current.filter(message => Date.parse(message.createdAt) <= cutoff).forEach(message => deletedIds.current.add(String(message._id)));
       updateMessages(current => current.filter(message => Date.parse(message.createdAt) > cutoff)); setReplyTo(null); setTargetMessage(null);
     };
-    const refresh = () => { if (contextRef.current) setReload(value => value + 1); };
-    const requireAuth = () => { generation.current++; contextRef.current = null; setContext(null); updateMessages([]); setText(''); setAttachment(null); setReplyTo(null); setTargetMessage(null); setSheet(null); setSelected(null); setAuthRequired(true); };
+    const refresh = () => {
+      if (!selectedId) return;
+      // Keep the send locked through a reconnect. A reload invalidates its generation.
+      if (pendingSend.current?.version === generation.current) pendingSend.current.refresh = true;
+      else setReload(value => value + 1);
+    };
+    const requireAuth = () => resetSession(true);
     socket.on('social:authentication-required', requireAuth);
     socket.on('privateMessage', receive); socket.on('privateMessage:deleted', remove); socket.on('privateMessage:cleared', cleared); socket.on('connect', refresh);
     return () => { socket.off('social:authentication-required', requireAuth); socket.off('privateMessage', receive); socket.off('privateMessage:deleted', remove); socket.off('privateMessage:cleared', cleared); socket.off('connect', refresh); };
-  }, [socialId, updateMessages, appendMessages, report]);
+  }, [selectedId, socialId, updateMessages, appendMessages, report, resetSession]);
 
   useEffect(() => {
     const expire = () => {
@@ -279,8 +311,15 @@ export default function Messages() {
     document.addEventListener('visibilitychange', expire);
     return () => { clearInterval(timer); document.removeEventListener('visibilitychange', expire); };
   }, [updateMessages]);
-  useEffect(() => () => { generation.current++; socialGeneration.current++; clearTimeout(toastTimer.current); releaseMessageAttachments(messagesRef.current); }, []);
-  useEffect(() => { threadRef.current?.scrollTo?.({ top: threadRef.current.scrollHeight, behavior: 'smooth' }); }, [messages.length, selectedId]);
+  useEffect(() => () => { generation.current++; socialGeneration.current++; sessionVersion.current++; clearTimeout(toastTimer.current); releaseMessageAttachments(messagesRef.current); }, []);
+  useLayoutEffect(() => {
+    const thread = threadRef.current, intent = scrollIntent.current;
+    scrollIntent.current = null;
+    if (!thread || !intent) return;
+    // Anchor the previously visible rows after prepending a page, including the
+    // change in height when the last "Load earlier" button disappears.
+    thread.scrollTop = intent === 'bottom' ? thread.scrollHeight : intent.top + thread.scrollHeight - intent.height;
+  }, [messages]);
 
   const visibleFriends = useMemo(() => [...friends].filter(friend => friendName(friend).toLowerCase().includes(search.trim().toLowerCase())).sort((a, b) => Number(preferences.pins.includes(peerIdOf(b))) - Number(preferences.pins.includes(peerIdOf(a)))), [friends, search, preferences.pins]);
   const incomingRequests = friendRequests.filter(request => ![request.fromId, request.fromTelegramId, request.fromAccountId].some(id => id != null && [String(socialId), String(accountId)].includes(String(id))));
@@ -290,26 +329,42 @@ export default function Messages() {
   async function respondToRequest(request, action) {
     const id = request.requestId || request._id;
     if (requestAction) return;
+    const version = sessionVersion.current;
     setRequestAction(String(id));
-    try { checked(await (action === 'accept' ? acceptFriendRequest(id) : rejectFriendRequest(id))); await loadSocial(); notify(action === 'accept' ? 'Friend added' : 'Request declined'); }
-    catch (cause) { notify(cause?.message || 'Could not update request.'); }
-    finally { setRequestAction(''); }
+    try {
+      checked(await (action === 'accept' ? acceptFriendRequest(id) : rejectFriendRequest(id)));
+      if (version !== sessionVersion.current) return;
+      await loadSocial();
+      if (version === sessionVersion.current) notify(action === 'accept' ? 'Friend added' : 'Request declined');
+    } catch (cause) {
+      if (version === sessionVersion.current) report(cause);
+    } finally {
+      if (version === sessionVersion.current) setRequestAction('');
+    }
   }
 
   async function handleSend(event) {
     event?.preventDefault();
     const ctx = contextRef.current, version = generation.current;
-    if (!ctx?.canSend || sending || (!text.trim() && !attachment)) return;
+    if (!ctx?.canSend || sending || pendingSend.current?.version === version || (!text.trim() && !attachment)) return;
+    const attempt = { version, refresh: false };
+    pendingSend.current = attempt;
     const content = { text: text.trim(), attachment, replyTo: replyTo ? { id: replyTo.id, from: replyTo.from } : null, ttlSeconds };
     setSending(true); setError('');
     try {
       const sent = await sendSecureMessage(ctx, content);
       if (version !== generation.current) { releaseMessageAttachments([sent]); return; }
-      appendMessages([sent]);
+      appendMessages([sent], 'sent');
       setText(''); setAttachment(null); setReplyTo(null); setEmojiOpen(false);
       if (fileRef.current) fileRef.current.value = '';
-    } catch (cause) { if (version === generation.current) report(cause); }
-    finally { if (version === generation.current) setSending(false); }
+      if (attempt.refresh) setReload(value => value + 1);
+    } catch (cause) {
+      // Keep the draft available for manual review. Never replay a send automatically.
+      if (version === generation.current) report(cause);
+    } finally {
+      if (pendingSend.current === attempt) pendingSend.current = null;
+      if (version === generation.current) setSending(false);
+    }
   }
 
   async function loadEarlier() {
@@ -319,7 +374,7 @@ export default function Messages() {
     try {
       const records = await loadMessages(ctx, { before: nextCursor.current, limit: 50 });
       if (version !== generation.current) { releaseMessageAttachments(records); return; }
-      appendMessages(records);
+      appendMessages(records, 'history');
       setHasEarlier(records.hasMore ?? records.length >= 50); nextCursor.current = records.nextCursor || records[0]?._id || null;
     } catch (cause) { if (version === generation.current) report(cause); }
     finally { if (version === generation.current) setBusy(false); }
@@ -386,8 +441,10 @@ export default function Messages() {
 
   function startFriendCall(type, friend = selected) {
     if (!friend?.accountId) return notify('This friend is not available for calls yet.');
+    const version = sessionVersion.current;
     if (!socket.connected) socket.connect();
     socket.emit('friendCall:invite', { fromAccountId: accountId, toAccountId: friend.accountId, fromTelegramId: telegramId, toTelegramId: friend.telegramId, type }, response => {
+      if (version !== sessionVersion.current) return;
       if (!response?.success) return notify(response?.error || 'Unable to start call.');
       recordLocalCall(selfStorageId, response.call, { direction: 'outgoing' });
       window.dispatchEvent(new CustomEvent('friend-call:start', { detail: { ...response.call, name: friendName(friend), photo: friend.photo || friend.photoUrl } }));
@@ -401,7 +458,12 @@ export default function Messages() {
     if (inviteMode === 'group' && targets.length < 2) return notify('Choose at least two friends.');
     const common = { fromId: accountId, fromTelegramId: telegramId, fromName: 'TonPlaygram player', roomId: `invite-${accountId}-${Date.now()}-${targets.length + 1}`, game: inviteGame, token: 'TPG', amount: 100 };
     const payload = inviteMode === 'group' ? { ...common, toIds: targets.map(friend => friend.accountId), telegramIds: targets.map(friend => friend.telegramId), opponentNames: targets.map(friendName) } : { ...common, toId: selected.accountId, toTelegramId: selected.telegramId };
-    socket.emit(inviteMode === 'group' ? 'inviteGroup' : 'invite1v1', payload, response => { notify(response?.success ? 'Game invite sent' : response?.error || 'Invite failed'); if (response?.success) setSheet(null); });
+    const version = sessionVersion.current;
+    socket.emit(inviteMode === 'group' ? 'inviteGroup' : 'invite1v1', payload, response => {
+      if (version !== sessionVersion.current) return;
+      notify(response?.success ? 'Game invite sent' : response?.error || 'Invite failed');
+      if (response?.success) setSheet(null);
+    });
   }
 
   function FriendRequest({ request }) {
@@ -416,10 +478,10 @@ export default function Messages() {
       <nav className="hub-tabs" aria-label="Social hub sections">{TABS.map(({ id, label, Icon }) => <button key={id} className={activeTab === id ? 'active' : ''} aria-current={activeTab === id ? 'page' : undefined} onClick={() => { setActiveTab(id); setSearch(''); }}><Icon /><span>{label}</span>{id === 'notifications' && incomingRequests.length > 0 && <b>{incomingRequests.length}</b>}</button>)}</nav>
       {activeTab !== 'leaderboard' && <label className="hub-search"><Search /><input aria-label={`Search ${activeTab === 'calls' ? 'call history' : 'friends'}`} value={search} onChange={event => setSearch(event.target.value)} placeholder={activeTab === 'calls' ? 'Search call history' : 'Find your people'} />{search && <button className="hub-icon" aria-label="Clear search" onClick={() => setSearch('')}><X /></button>}</label>}
       <div className="hub-list">
-        {authRequired && <div className="hub-auth" role="alert"><LockKeyhole /><strong>Verify your identity to continue</strong><p>Sign in again with Google, or reopen TonPlaygram from Telegram. An account number alone cannot unlock conversations.</p><LinkGoogleButton telegramId={null} label="Sign in with Google" onAuthenticated={() => { setAuthRequired(false); loadSocial(); setReload(value => value + 1); }} onError={({ message }) => setListError(message)} /><a href="https://t.me/TonPlaygramBot?startapp=account" target="_blank" rel="noreferrer">Open in Telegram</a></div>}
+        {authRequired && <div className="hub-auth" role="alert"><LockKeyhole /><strong>Verify your identity to continue</strong><p>Sign in again with Google, or reopen TonPlaygram from Telegram. An account number alone cannot unlock conversations.</p><LinkGoogleButton telegramId={null} label="Sign in with Google" onAuthenticated={() => resetSession(false)} onError={({ message }) => setListError(message)} /><a href="https://t.me/TonPlaygramBot?startapp=account" target="_blank" rel="noreferrer">Open in Telegram</a></div>}
         {setupError && !authRequired && <div className="hub-warning"><LockKeyhole /><p>{setupError}</p><button onClick={loadSocial}>Retry setup</button></div>}
         {listError && !authRequired && <div className="hub-error" role="alert">{listError}<button onClick={loadSocial}>Try again</button></div>}
-        {activeTab === 'leaderboard' ? <LeaderboardCard /> : activeTab === 'calls' ? <>
+        {authRequired ? null : activeTab === 'leaderboard' ? <LeaderboardCard /> : activeTab === 'calls' ? <>
           <div className="hub-section-title"><strong>On this device</strong><button disabled={!calls.length} onClick={() => setSheet('clearCalls')}>Clear history</button></div>
           <p className="hub-caption">Call activity clears after 7 days. No audio or video is recorded by the hub.</p>
           {visibleCalls.map(call => <article className="hub-call" key={call.roomId}><span className="hub-call-icon">{call.type === 'video' ? <Video /> : <Phone />}</span><div><strong>{call.name}</strong><small>{call.direction === 'incoming' ? <ArrowDownLeft /> : <ArrowUpRight />}{call.status} · {new Date(call.createdAt).toLocaleDateString()} {formatTime(call.createdAt)}</small></div><button className="hub-icon" aria-label={`Delete call with ${call.name}`} onClick={() => clearLocalCalls(selfStorageId, call.roomId)}><Trash2 /></button></article>)}
@@ -446,7 +508,7 @@ export default function Messages() {
         <div className="hub-thread" ref={threadRef} aria-live="polite" aria-busy={loading}>
           <div className="hub-thread-intro"><Avatar friend={selected} large /><h2>{friendName(selected)}</h2><p>A little conversation. A new adventure.</p><button onClick={() => setSheet('privacy')}><ShieldCheck /> Conversation privacy</button></div>
           {loading && <p className="hub-caption" role="status">Opening encrypted conversation…</p>}
-          {error && <div className="hub-error" role="alert">{error}<button onClick={() => setReload(value => value + 1)}>Retry conversation</button></div>}
+          {error && <div className="hub-error" role="alert">{error}<button disabled={sending} onClick={() => setReload(value => value + 1)}>Retry conversation</button></div>}
           {context?.securityReason === 'KEYS_NOT_READY' && <div className="hub-warning"><LockKeyhole /><p>Ask your friend to open the Social Hub once to set up encrypted messages.</p><button onClick={() => setReload(value => value + 1)}>Check again</button></div>}
           {context?.securityReason === 'DEVICE_KEY_UNAVAILABLE' && <div className="hub-warning"><LockKeyhole /><p>This browser does not have your active encryption key. Open your original device, or replace the key to send from this one.</p><button onClick={() => { setResetConfirmed(false); setSheet('resetKey'); }}>Device key options</button></div>}
           {context?.securityReason === 'KEY_CHANGED' && <div className="hub-warning"><ShieldCheck /><p>Your friend's encryption key changed. Compare their safety code before sending.</p><button onClick={() => { setTrustConfirmed(false); setSheet('privacy'); }}>Review key</button></div>}
@@ -457,14 +519,14 @@ export default function Messages() {
             const previousDate = index && new Date(filteredMessages[index - 1].createdAt).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
             return <div key={message._id}>{date !== previousDate && <div className="hub-day">{date}</div>}<article className={`hub-message ${mine ? 'mine' : ''}`}><div className="hub-bubble">{message.replyTo && <div className="hub-quote"><Reply /><span>{replyPreview(message.replyTo.id)}</span></div>}<MessageAttachment attachment={message.attachment} />{message.attachmentUnavailable && <small className="hub-legacy">Older attachment unavailable or too large to load securely</small>}{message.text && <p>{message.text}</p>}<footer>{message.legacy ? <small className="hub-legacy">Older · not end-to-end encrypted</small> : message.decryptionError ? <small className="hub-legacy">Could not verify</small> : <LockKeyhole aria-label="Encrypted message" />}<time dateTime={message.createdAt}>{formatTime(message.createdAt)}</time>{message.expiresAt && <Clock3 aria-label={`Disappears ${new Date(message.expiresAt).toLocaleString()}`} />}{mine && <Check aria-label="Sent" />}</footer></div><button className="hub-icon hub-message-menu" aria-label={`Actions for ${mine ? 'your' : friendName(selected) + "'s"} message`} onClick={() => { setTargetMessage(message); setSheet('message'); }}><MoreHorizontal /></button></article></div>;
           })}
-          {!loading && !messages.length && !error && <div className="hub-icebreakers"><span>Break the ice</span><button onClick={() => setText('Hey! Want to play a match?')}>🎮 Play a match?</button><button onClick={() => setText('Hey! How are you doing?')}>👋 Say hello</button></div>}
+          {!loading && !messages.length && !error && !sending && !text && !attachment && <div className="hub-icebreakers"><span>Break the ice</span><button onClick={() => setText('Hey! Want to play a match?')}>🎮 Play a match?</button><button onClick={() => setText('Hey! How are you doing?')}>👋 Say hello</button></div>}
           {messageSearch && !filteredMessages.length && <p className="hub-caption">No matching loaded messages.</p>}
         </div>
-        {replyTo && <div className="hub-compose-preview"><Reply /><span><strong>Replying</strong><small>{replyPreview(replyTo.id)}</small></span><button className="hub-icon" aria-label="Cancel reply" onClick={() => setReplyTo(null)}><X /></button></div>}
-        {attachment && <div className="hub-compose-preview"><Paperclip /><span><strong>{attachment.name}</strong><small>{Math.ceil(attachment.size / 1024)} KB · Encrypted before sending</small></span><button className="hub-icon" aria-label="Remove attachment" onClick={() => { setAttachment(null); if (fileRef.current) fileRef.current.value = ''; }}><X /></button></div>}
-        {emojiOpen && <div className="hub-emoji" aria-label="Choose an emoji">{EMOJI.map(emoji => <button key={emoji} onClick={() => setText(value => `${value}${emoji}`)} aria-label={`Add ${emoji}`}>{emoji}</button>)}</div>}
-        <form className="hub-composer" onSubmit={handleSend}><label className="hub-icon hub-attach" aria-label="Attach a file up to 2 MB"><Paperclip /><input ref={fileRef} type="file" disabled={!context?.canSend || sending} onChange={event => { const file = event.target.files?.[0]; if (!file) return; if (file.size > MAX_ATTACHMENT) { setError('Choose a file of 2 MB or less for encrypted sharing.'); event.target.value = ''; return; } setAttachment(file); setError(''); }} /></label><div><textarea aria-label="Message" rows={1} maxLength={2000} value={text} onChange={event => setText(event.target.value)} placeholder={context?.canSend ? 'Message privately…' : 'Encryption setup required'} disabled={!context?.canSend || sending} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) handleSend(event); }} /><button type="button" className="hub-icon" aria-label="Choose emoji" aria-expanded={emojiOpen} onClick={() => setEmojiOpen(value => !value)}><Smile /></button></div><button className="hub-icon hub-send" type="submit" disabled={!context?.canSend || sending || (!text.trim() && !attachment)} aria-label="Send encrypted message"><Send /></button></form>
-        <div className="hub-compose-bottom"><button onClick={() => { setGroupFriendIds([selectedId]); setSheet('invite'); }}><Gamepad2 /> Invite to a game</button><span>{sending ? 'Encrypting & sending…' : `${text.length}/2000`}</span></div>
+        {replyTo && <div className="hub-compose-preview"><Reply /><span><strong>Replying</strong><small>{replyPreview(replyTo.id)}</small></span><button className="hub-icon" disabled={sending} aria-label="Cancel reply" onClick={() => setReplyTo(null)}><X /></button></div>}
+        {attachment && <div className="hub-compose-preview"><Paperclip /><span><strong>{attachment.name}</strong><small>{Math.ceil(attachment.size / 1024)} KB · Encrypted before sending</small></span><button className="hub-icon" disabled={sending} aria-label="Remove attachment" onClick={() => { setAttachment(null); if (fileRef.current) fileRef.current.value = ''; }}><X /></button></div>}
+        {emojiOpen && <div className="hub-emoji" aria-label="Choose an emoji">{EMOJI.map(emoji => <button key={emoji} disabled={sending || text.length + emoji.length > MAX_TEXT} onClick={() => setText(value => `${value}${emoji}`)} aria-label={`Add ${emoji}`}>{emoji}</button>)}</div>}
+        <form className="hub-composer" onSubmit={handleSend}><label className="hub-icon hub-attach" aria-label="Attach a file up to 2 MB"><Paperclip /><input ref={fileRef} type="file" disabled={!context?.canSend || sending} onChange={event => { const file = event.target.files?.[0]; if (!file) return; if (file.size > MAX_ATTACHMENT) { setError('Choose a file of 2 MB or less for encrypted sharing.'); event.target.value = ''; return; } setAttachment(file); setError(''); }} /></label><div><textarea aria-label="Message" rows={1} maxLength={MAX_TEXT} value={text} onChange={event => setText(event.target.value)} placeholder={context?.canSend ? 'Message privately…' : 'Encryption setup required'} disabled={!context?.canSend || sending} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) handleSend(event); }} /><button type="button" className="hub-icon" aria-label="Choose emoji" aria-expanded={emojiOpen} onClick={() => setEmojiOpen(value => !value)}><Smile /></button></div><button className="hub-icon hub-send" type="submit" disabled={!context?.canSend || sending || (!text.trim() && !attachment)} aria-label="Send encrypted message"><Send /></button></form>
+        <div className="hub-compose-bottom"><button onClick={() => { setGroupFriendIds([selectedId]); setSheet('invite'); }}><Gamepad2 /> Invite to a game</button><span>{sending ? 'Encrypting & sending…' : `${text.length}/${MAX_TEXT}`}</span></div>
       </> : <div className="hub-welcome"><span><Send /></span><h2>Your people.<br />Your private space.</h2><p>Choose a friend to chat, call, or jump into a game together.</p><div><LockKeyhole /> Encrypted new messages</div><div><Clock3 /> Choose when messages disappear</div></div>}
     </section>
     {note && <div className="hub-toast" role="status">{note}</div>}
