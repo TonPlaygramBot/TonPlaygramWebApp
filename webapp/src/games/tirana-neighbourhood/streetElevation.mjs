@@ -1,7 +1,7 @@
 // Visual approximations of the street-facing upper storeys only. Edge indices
 // are bound to the checked footprints. See docs/tirana-street-elevations.md.
 // All parts share the existing cell trim batch. No additional textures.
-export function streetElevation(building, length, rows) {
+export function streetElevation(building, length, rows, start) {
  const parts=[];
  const {id,h,reviewedWall:wall}=building;
  const light=0xe6dfd3, dark=0x3f4040, glass=0x52616a, shade=0x393b3e;
@@ -10,6 +10,7 @@ export function streetElevation(building, length, rows) {
  const pane=(u,y,w,height=1.8,trim=light,color=glass,z=.09)=>{
   add(u,y,z,w,height,.10,trim);
   add(u,y,z+.07,w-.17,height-.17,.06,color);
+  parts[parts.length-1].recess=.48;
   if(w>1.25)add(u,y,z+.12,.07,height-.14,.05,trim);
   if(w>3.1)add(u,y+height*.27,z+.13,w-.15,.055,.055,trim);
   if(height<2.20)add(u,y-height/2,z+.10,w+.09,.085,.19,trim);
@@ -17,8 +18,16 @@ export function streetElevation(building, length, rows) {
  const balcony=(u,y,w,color,depth=.51)=>{
   add(u,y-1.40,depth*.5,w,.16,depth,color);
   add(u,y-1.06,depth-.04,w,.60,.09,color);
+  parts[parts.length-1].recess=.16;
   add(u,y-.57,depth,.065+w,.06,.06,dark);
   for(const side of [-1,1])add(u+side*(w/2-.06),y-.66,depth,.045,.22,.05,dark);
+ };
+ // The outer hem hangs below the attachment along the wall normal.
+ const awning=(u,y,w,color)=>{
+  const tilt=1.31;
+  parts.push({u,y:y+.3,z:.48,w,h:.05,d:1.8,color,tilt,recess:.27});
+  for(const x of [-1,0,1])parts.push({u:u+x*(w/2-.055),y:y+.3,z:.49,w:.046,h:.065,d:1.81,color:light,tilt});
+  add(u,y-.6,.605,w,.12,.06,color);
  };
  const cap=(color)=>band(h-.10,.15,.16,.34,color);
  const upper=fn=>rows.forEach(({y},i)=>{if(i>0)fn(y,i);});
@@ -30,6 +39,117 @@ export function streetElevation(building, length, rows) {
  const skinHeight=h-.04-bottom;
  parts.push({u:length/2,y:bottom+skinHeight/2,z:.04,w:length-.018,h:skinHeight,d:.084,color:wall});
  switch(id){
+  case '730225965':{ // Dibrës. The mural on the separate end wall is not part of the finish.
+   add(.272*length,h/2+1.56,.035,.022*length,h-3.3,.062,0xc6bba5);
+   upper((y,i)=>{
+    for(let n=0;n<4;n++){
+     const u=(n+.5)*length/4;
+     for(let k=-1;k<=1;k++){
+      const centre=u+k*length/13;
+      const w=k<0?2.58:3.1;
+      const shutter=(k===1&&i>2)||(k===0&&i===3);
+      // Closed blinds cover the whole frame. Draw just the outer surface.
+      if(shutter)add(centre,y,.14,w,1.66,.055,0xd7d6ce);
+      else{
+       add(centre,y,.085,w,1.66,.085,light);
+       add(centre,y,.14,w-.21,1.48,.055,glass);
+       parts[parts.length-1].recess=.45;
+       add(centre,y,.19,.084,1.47,.05,light);
+      }
+     }
+     if(i===2||i===4||i===5)add(u+(i===2?-1:1)*length/26,y-.4,.062,1.44,2.34,.096,0x936e5b);
+    }
+    band(y-1.35,.025,.09,.072,0xc6bba5);
+   });
+   cap(light);
+   break;
+  }
+  case '295122366':{ // Bajram Curri. Brick lintels, roller blinds and narrow loggias.
+   const brick=0x834938;
+   upper((y,i)=>{
+    // Shallow masonry joints sit behind the projecting window trim.
+    for(let j=-5;j<6;j++)band(y+j*.26,.011,.028,.025,j%2?0xac745a:0x925b48);
+    band(y+.95,.05,.115,.11,brick);
+    band(y-1.1,.05,.09,.11,brick);
+    for(let n=0;n<14;n++){
+     const u=(n+.5)*length/14;
+     if(n===4||n===10){
+      pane(u,y,3.25,2.6,brick,shade);
+      balcony(u,y,3.42,0x9a725d);
+      for(let j=-3;j<=3;j++)add(u+j*.405,y-.665,.50,.039,.28,.045,dark);
+     }else{
+      pane(u,y,1.69,1.88,0xbf8c75,i===1&&n%3===0?0xd0cabf:0x3f5158);
+      if(n%3===i)add(u,y+.64,.24,1.65,.61,.065,light);
+     }
+    }
+   });
+   cap(0x604b43);
+   break;
+  }
+  case '419299141':{ // Fadil Deliu. Paired projecting stacks, blue-grey inner walls.
+   band(h-.74,.055,1.34,.09,0xd2d4ce);
+   upper((y,i)=>{
+    band(y-1.38,.085,.22,.21,light);
+    for(const u of [length*.29,length*.72]){
+     add(u,y,.06,6.84,2.90,.095,0x758f93);
+     pane(u,y,5.42,2.42,light,shade);
+     balcony(u,y,6.60,0xe2e0db);
+    }
+    for(const f of [.066,.50,.943])pane(f*length,y,1.69,1.5,light,i<4?0xd6c9ad:glass);
+    if(i===2)awning(length*.29,y,6.36,0xd9c9b3);
+    if(i===3||i===4)for(const u of (i===4?[.78,.82]:[.40])){
+     add(length*u,y-.93,.57,.8,.56,.14,light);
+     add(length*u,y-.93,.645,.45,.4,.018,0x777876);
+    }
+   });
+   cap(0x4a5455);
+   break;
+  }
+  case '1313105632':{ // Sotir Caci. Consecutive planes around the bend.
+   const buff=start===17||start===19;
+   if(buff)add(length/2,3.23+skinHeight/2,.033,length-.03,skinHeight,.055,0xd4a772);
+   const count=Math.round(length/4.6),step=length/count;
+   upper((y,i)=>{
+    for(let n=0;n<count;n++){
+     const u=(n+.5)*step;
+     if(buff||(n===1&&start!==20)||(n===0&&start===0)){
+      pane(u,y,step*.77,2.45,0x593f3b,shade);
+      balcony(u,y,step*.86,buff?0xd6a97b:0xc08c6c);
+     }else{
+      pane(u,y,step*.59,1.87,dark,i===2&&n===0?0xc8bfa9:glass);
+     }
+    }
+    if(i%2===0)band(y-1.4,.075,.19,.19,0xd5bda6);
+   });
+   cap(0xe3d3b8);
+   break;
+  }
+  case '1313105638':{ // Muhamed Deliu. Orange return, light and charcoal fabric.
+   const u=length*.75;
+   add(u,3.24+skinHeight/2,.05,.44*length,skinHeight,.08,0xc27b4b);
+   upper((y,i)=>{
+    for(const f of [.128,.391])pane(length*f,y,f<.2?1.16:1.6,f<.2?.98:1.83,light,i===3?glass:0x9a9c96);
+    pane(u,y,5.18,2.47,light,shade);
+    balcony(u,y,7.97,0xd4ccba);
+    if(i<3)awning(u,y,7.7,i===1?0xcac1ad:0x393c40);
+   });
+   cap(light);
+   break;
+  }
+  case '1115503303':{ // The side with stacked balconies and the pink face meet at a corner.
+   upper(y=>{
+    if(start===3){
+     for(const f of [.2,.5,.8])pane(length*f,y,2.36,2.3,0xbaa58b,glass);
+     balcony(length/2,y,length-.18,0xcab8a4,.58);
+     for(const f of [.22,.44,.66,.88])add(length*f,y-.67,.58,.039,.25,.05,dark);
+    }else{
+     for(const dy of [-1.2,-.71,.8])band(y+dy,.025,.07,.076,0xe0baaa);
+     for(const f of [.24,.72])pane(length*f,y,1.96,1.79,light,0x7a878e);
+    }
+   });
+   cap(0x594c47);
+   break;
+  }
   case '1256330706':{ // Ali Demi. Recess, pale core, dark ribbon windows, blind return.
    const red=0x914c43;
    const height=h-3.3;

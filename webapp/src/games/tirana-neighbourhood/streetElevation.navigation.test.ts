@@ -10,7 +10,8 @@ import {windowRows} from './buildingAppearance';
 import {MappedBuildingCells} from './MappedBuildingCells';
 import {reviewedFrontage} from './reviewedFrontage.mjs';
 
-const selected:Record<string,number>={
+const selected:Record<string,number | number[]>={
+ '730225965':1,'295122366':1,'419299141':7,'1313105632':[16, 17, 18, 19, 20, 0],'1313105638':3,'1115503303':[3, 0],
  '1256330706':6,'1176708948':0,'478500683':1,'1313244486':16,
  '478500680':2,'1226927901':4,'1307361237':1,'1300707929':3,
  '1184338118':1,'1290356267':2,'1172625943':6
@@ -24,7 +25,7 @@ test('the dated finish is confined to the verified edge, roof and detail budget'
   assert.equal(rows.length,b.visualLevels);
   for(const [i,e] of edges.entries()){
    const parts=reviewedFrontage(b,e,rows);
-   if(i!==index){assert.equal(parts.length,0,id);continue;}
+   if(!(Array.isArray(index)?index.includes(i):index===i)){assert.equal(parts.length,0,id);continue;}
    assert.ok(parts.length>1&&parts.length<=200,id);
    assert.deepEqual(reviewedFrontage(b,e,rows.slice(1)),[]);
    assert.ok(parts[0].z+parts[0].d/2>.055,'cover the painted fallback');
@@ -34,14 +35,16 @@ test('the dated finish is confined to the verified edge, roof and detail budget'
     assert.ok(Object.values(part).every(Number.isFinite));
     assert.ok(part.w>0&&part.h>0&&part.d>0);
     assert.ok(part.u-part.w/2>=0&&part.u+part.w/2<=e.length,id);
-    assert.ok(part.y-part.h/2>=bottom-epsilon&&part.y+part.h/2<=b.h+epsilon,id);
-    assert.ok(part.z+part.d/2<.76);
+    const s=Math.abs(Math.sin(part.tilt??0)),c=Math.abs(Math.cos(part.tilt??0));
+    const half=(part.h*c+part.d*s)/2;
+    assert.ok(part.y-half>=bottom-epsilon&&part.y+half<=b.h+epsilon,id);
+    assert.ok(part.z+(part.d*c+part.h*s)/2<.76,id);
    }
   }
   for(const key of ['building:colour','building:material']){
    const override=reviewedBuildingHeight({...source,tags:{...source.tags,[key]:'brick'}});
    assert.equal(override.h,b.h);
-   assert.deepEqual(reviewedFrontage(override,edges[index],rows),[]);
+   assert.deepEqual(reviewedFrontage(override,edges[Array.isArray(index)?index[0]:index],rows),[]);
   }
  }
 });
@@ -62,12 +65,12 @@ test('direct trim buffers retain original Three.js box transforms on both windin
      const parts=reviewedFrontage(b,edge,windowRows(b));
      if(!parts.length)continue;
      signs.add(Math.sign(edge.nz*edge.ux-edge.nx*edge.uz));
-     // Check the first and last part of every edge after concatenation.
-     for(const n of new Set([0,parts.length-1])){
+     // Include the sloping shade in addition to the two ends of the buffer.
+     for(const n of new Set([0,parts.length-1,...parts.flatMap((p,i)=>p.tilt?[i]:[])])){
       const part=parts[n];
       const box=new T.BoxGeometry(part.w,part.h,part.d),ref=box.toNonIndexed();
       box.dispose();
-      ref.rotateY(edge.yaw).translate(edge.a[0]+edge.ux*part.u+edge.nx*part.z,buildingGround(b)+part.y,
+      ref.rotateX(part.tilt??0).rotateY(edge.yaw).translate(edge.a[0]+edge.ux*part.u+edge.nx*part.z,buildingGround(b)+part.y,
                                       edge.a[1]+edge.uz*part.u+edge.nz*part.z);
       for(const key of ['position','normal','uv']){
        const source=ref.getAttribute(key);
