@@ -1,9 +1,11 @@
+import {REVIEWED_INDOOR_LEVELS} from './reviewedIndoorLevels.mjs';
 // © OpenStreetMap contributors, ODbL 1.0. Reviewed against the archived
 // September centre and Geofabrik Albania 2026-12-12T21:21:21Z. See
 // docs/tirana-reviewed-building-heights.md for retained / newer outlines.
 // Only the explicit IDs below participate. A named building is an estimate,
 // never a general rule for parsing an address, entrance or house number.
 export const REVIEWED_BUILDING_HEIGHTS=Object.freeze({
+ ...REVIEWED_INDOOR_LEVELS,
  '404972899':{previous:12,anchor:[288.24,-222.82],vertices:65,version:4,levels:17,
   method:'name',label:'17 katëshi',evidence:'Mapped apartment name “17 katëshi”, no numeric height or levels tag'},
  '405763973':{previous:3,anchor:[-471.67,134.13],vertices:8,version:6,levels:3,
@@ -65,7 +67,19 @@ export const REVIEWED_BUILDING_HEIGHTS=Object.freeze({
  '726180756':{previous:3.2,anchor:[1253.27,-7.02],vertices:4,levels:5,
   method:'photo',label:'Farmaci Bora on Rruga Ali Demi',evidence:'Ground-floor shops and four upper rows visible at the west end under shallow eaves',
   photo:'https://panoramax.xyz/#pic=1500873c-2673-4735-8296-4dc5d4a1c927',use:'apartments',wall:0xb4a698,
-  cm:[125327,-702,130032,-1390,130182,-365,125478,324]}
+  cm:[125327,-702,130032,-1390,130182,-365,125478,324]},
+ '1188700754':{previous:3.2,anchor:[1563.64,-166.08],vertices:5,version:3,levels:8,
+  method:'photo',label:'Rossmann corner on Rruga Ali Demi',evidence:'Seven window rows above the high shop front, including the stepped upper end',
+  photo:'https://panoramax.xyz/#pic=e04dba62-b5e2-4dc0-b7c9-15b33aaf0b24',use:'apartments',wall:0xc8c4bf,
+  cm:[156364,-16608,157985,-18741,159155,-17701,157456,-15704,157338,-15567]},
+ '725980211':{previous:3.2,anchor:[3060.35,-2058.34],vertices:9,version:2,levels:8,
+  method:'photo',label:'Alna on Rruga Sotir Caci',evidence:'Seven rows over the shop, with alternating open and enclosed balconies below a stepped parapet',
+  photo:'https://panoramax.xyz/#pic=9a21429f-4af2-45df-aec0-b90e4f9a1b9d',use:'apartments',wall:0xc0c4be,
+  cm:[306035,-205834,306015,-207357,306392,-207395,307077,-207451,307080,-207285,307649,-207293,308585,-207319,308613,-205886,306419,-205842]},
+ '443666780':{previous:3.2,anchor:[3540.76,-2275.08],vertices:12,version:7,levels:7,
+  method:'photo',label:'Emili corner in Fresku',evidence:'Six balcony tiers over the entrance, excluding the roof parapet',
+  photo:'https://panoramax.xyz/#pic=8f2b5f34-f651-4474-94b5-fad471dbe973',use:'apartments',wall:0xbd9384,
+  cm:[354076,-227508,353491,-226786,355435,-225254,354047,-223486,352412,-224913,351048,-226052,355291,-230583,356296,-229723,355377,-228716,355695,-228449,354670,-227243,354552,-227104]}
 });
 
 export function reviewedBuildingHeight(b){
@@ -77,12 +91,17 @@ export function reviewedBuildingHeight(b){
  const height=b.tags?.height,levels=b.tags?.['building:levels'];
  if(row.previous===1?height!=='1'||levels!=='8':height!=null||levels!=null)return b;
  if(row.method==='name'&&b.name!==row.label)return b;
- if(row.method==='photo'){
+ if(row.method==='photo'||row.method==='occupancy'){
   if(b.tags?.building!==row.use||b.heightSource!=='unknown'||b.levels!=null||b.holes?.length||
      b.p.some(([x,z],i)=>Math.round(x*100)!==row.cm[i*2]||Math.round(z*100)!==row.cm[i*2+1]))return b;
-  b={...b,reviewedWall:row.wall};
+  if(row.method==='photo')b={...b,reviewedWall:row.wall};
+  else if(b.roofHeight!=null||b.tags?.['building:part']!=null||b.tags?.['building:min_level']!=null||
+          b.tags?.min_height!=null||b.tags?.['roof:levels']!=null||b.polygons?.length)return b;
  }
+ const source=row.method==='occupancy'
+  ? 'https://www.openstreetmap.org/node/'+row.nodes[0][0]+'/history/'+row.nodes[0][1]
+  : row.photo??'https://www.openstreetmap.org/way/'+b.id+'/history/'+row.version;
  return {...b,originalHeight:b.h,h:row.levels*32/10,visualLevels:row.levels,
   heightBasis:row.evidence+' · '+row.levels+' × 3.2 m visual estimate',
-  visualHeightSource:row.photo??'https://www.openstreetmap.org/way/'+b.id+'/history/'+row.version};
+  visualHeightSource:source};
 }

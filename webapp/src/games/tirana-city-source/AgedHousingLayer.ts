@@ -121,11 +121,15 @@ export class AgedHousingLayer {
     const tint=new T.Color(b.tags?.['building:colour']||palette[seed%palette.length]);
     for(const [edgeIndex,e] of facadeEdges(b.p).entries()){
       const yaw=Math.atan2(e.nx,e.nz);
+      // Panoramax, 4 March 2026. Only the existing game edge above Ozone.
+      // Keep the side walls, existing shops and five-storey estimate intact.
+      const petro=b.id==='1210708943'&&b.h===16&&edgeIndex===1&&
+        e.a[0]===1049.71&&e.a[1]===159.34&&e.b[0]===1021.65&&e.b[1]===162.16;
       const style=west?.edges.includes(edgeIndex)&&!this.blocked?.(e.x,e.z,1.35)?west.style:null;
       const wall=(m:number,u:number,y:number,w:number,h:number,d:number,offset:number,color?:number)=>box(m,e.a[0]+e.ux*u+e.nx*offset,y,e.a[1]+e.uz*u+e.nz*offset,w,h,d,yaw,color);
       const glass=(u:number,y:number,w:number,h:number,d:number,offset:number,room:number)=>
         box(2,e.a[0]+e.ux*u+e.nx*offset,y,e.a[1]+e.uz*u+e.nz*offset,w,h,d,yaw,undefined,room);
-      const g=new T.PlaneGeometry(e.length,b.h).rotateY(yaw).translate(e.a[0]+e.ux*e.length/2+e.nx*.045,b.h/2,e.a[1]+e.uz*e.length/2+e.nz*.045);
+      const g=new T.PlaneGeometry(e.length,b.h,petro?8:1).rotateY(yaw).translate(e.a[0]+e.ux*e.length/2+e.nx*.045,b.h/2,e.a[1]+e.uz*e.length/2+e.nz*.045);
       // Keep plaster grain in metres and the colour wash in bay units.
       // Zero attributes leave every unselected wall on the original shader.
       const finishUV=new T.BufferAttribute(new Float32Array(g.getAttribute('uv').count*4),4);
@@ -135,16 +139,35 @@ export class AgedHousingLayer {
           finishUV.setXYZW(i,wash.r,wash.g,wash.b,g.getAttribute('uv').getX(i)*count+edgeIndex*47);
       }
       g.setAttribute('housingWash',finishUV);
-      const uv=g.getAttribute('uv');for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)*e.length/4+seed%29,uv.getY(i)*b.h/4);
-      const colors=new Float32Array(g.getAttribute('position').count*3);for(let i=0;i<colors.length;i+=3){colors[i]=tint.r;colors[i+1]=tint.g;colors[i+2]=tint.b;}g.setAttribute('color',new T.BufferAttribute(colors,3));add(0,g);
+      // On this south-facing wall UVs run from the ochre stair wing
+      // towards the short grey return east of the shop.
+      const uv=g.getAttribute('uv'),colors=new Float32Array(uv.count*3);
+      const ochre=petro?new T.Color(0xffcf98):tint,grey=petro?new T.Color(0xd7d6d2):tint;
+      for(let i=0;i<uv.count;i++){
+        (uv.getX(i)<.625?ochre:grey).toArray(colors,i*3);
+        uv.setXY(i,uv.getX(i)*e.length/4+seed%29,uv.getY(i)*b.h/4);
+      }
+      g.setAttribute('color',new T.BufferAttribute(colors,3));
+      add(0,g);
       wall(1,e.length/2,b.h+.12,e.length,.24,.3,.06);
       if(e.length<3)continue;
       const columns=Math.floor(e.length/3.4),pitch=e.length/columns;
+      if(petro){
+        for(const j of [3,4,6,7])wall(1,j*pitch,9.58,.22,12.34,.18,.1);
+        // Stair landing glazing spans storeys. Its mullions interrupt
+        // reflections but the landing is not an occupied apartment.
+        const centre=5.5*pitch;
+        wall(1,centre,9.54,2.48,12.18,.12,.11);
+        glass(centre,9.54,2.21,11.94,.055,.19,0);
+        wall(1,centre,9.54,.075,12,.055,.23);
+        for(let k=1;k<8;k++)wall(1,centre,3.57+k*1.49,2.23,.065,.055,.23);
+      }
       const atShop=(u:number,width:number)=>this.overlapsShop(b.id,e.a[0]+e.ux*u,e.a[1]+e.uz*u,e.nx,e.nz,width);
       for(let row=0,y=1.85;y<b.h-1;row++,y+=3.2)for(let j=0;j<columns;j++){
         const u=(j+.5)*pitch,w=Math.min(1.3,pitch-.7);
         // Keep the original upper rows. On the ground floor a sill or an
         // offset air conditioner can project into a tenant in the next bay.
+        if(petro&&row>0&&j===5)continue;
         if(row===0&&atShop(u,w+.42))continue;
         if(row===0&&door?.edge===edgeIndex&&!this.blocked?.(e.a[0]+e.ux*u+e.nx*.38,e.a[1]+e.uz*u+e.nz*.38,1.38)){
           if(j===door.column&&!atShop(u,2.46)){
@@ -157,7 +180,7 @@ export class AgedHousingLayer {
             group.userData.grilles++;
           }
         }
-        const balcony=j%3===1&&row>0;
+        const balcony=petro?j===3&&row===4:j%3===1&&row>0;
         const enclosed=balcony&&(seed+j+row)%3===0;
         const residential=row>0&&allowsFacadeAirConditioner(b,y-1.1);
         const room=residential?paneCode(finish,j+edgeIndex*5,row):0;
@@ -168,7 +191,8 @@ export class AgedHousingLayer {
         rows[row].windows++;
         group.userData.windows++;
         // Deterministic coverage on residential levels, never retail tiers.
-        if((seed+edgeIndex*7+row*11+j)%20!==0&&allowsFacadeAirConditioner(b,y-.93)){
+        const hasUnit=petro?j===3&&(row===1||row===3):(seed+edgeIndex*7+row*11+j)%20!==0;
+        if(hasUnit&&allowsFacadeAirConditioner(b,y-.93)){
           const acU=Math.min(e.length-.5,u+w/2+.47),acY=y-.6;
           if(row===0&&atShop(acU,.72))continue;
           wall(1,acU,acY,.72,.48,.38,.29);

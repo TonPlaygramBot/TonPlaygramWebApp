@@ -1,6 +1,6 @@
 # Tirana building height review, December 2026
 
-The two Streets world exports and Kart Royale Racing agree on the same 34,057 unique building IDs, shell outlines and heights. The terrain, map boundaries, source tags and building outlines are unchanged. The shared review runs after authored landmark corrections and again at the mapped-cell boundary for direct consumers. A second pass is a no-op. Each entry checks the original height, outline length and first projected point. Parts, raised shells, prior overrides and new vertical evidence take precedence. The model retains the former height and labels the basis and OSM version independently of source tags.
+At the first review the two Streets world exports and Kart Royale Racing agreed on 34,057 unique building IDs, shell outlines and heights. The terrain, map boundaries, source tags and building outlines are unchanged. The shared review runs after authored landmark corrections and again at the mapped-cell boundary for direct consumers. A second pass is a no-op. Each entry checks the original height, outline length and first projected point. Parts, raised shells, prior overrides and new vertical evidence take precedence. The model retains the former height and labels the basis and OSM version independently of source tags.
 
 ## Five reviewed shells
 
@@ -105,3 +105,32 @@ The game uses original geometry and colours only.
 | [Farmaci Livida on Rruga Bardhyl](https://www.openstreetmap.org/way/725969177) | 5 | Four rows of open balconies over the shops beneath a dark roof edge. Pale walls divided into a dark rectangular grid, with broad light grey balcony fronts and narrow inset detailing. Edge 3 faces east-southeast onto Bardhyl. | [2026-02-18 (1)](https://panoramax.xyz/#pic=66818faf-8312-4abe-a28f-fc5c420fd516) · [2026-02-25 (2)](https://panoramax.xyz/#pic=69511eff-8983-4dfd-8a5a-628f0e3ea0c8) |
 | [Brick apartments at the One corner on Rruga Arkitekt Kasemi](https://www.openstreetmap.org/way/725983913) | 5 | Four upper rows above shops. Pale tan brick, a mix of enclosed and open box balconies, white shutters and projecting awnings. Edge 8 is the long west-southwest street frontage and edge 0 continues the frontage to the north corner. The north end is distinguished by the purple One shop band. Opposite views along the street establish the block between the junction and the taxi stand. | [2026-02-18 (1)](https://panoramax.xyz/#pic=95e93791-0ff2-44fe-b127-dc09425c9a60) · [2026-02-15 (2)](https://panoramax.xyz/#pic=c8d7aec4-98e1-4705-8c72-776a4d86210a) |
 | [Farmaci Bora on Rruga Ali Demi](https://www.openstreetmap.org/way/726180756) | 5 | Ground-floor shops and four upper rows visible at the west end under shallow eaves. Taupe walls with shallow projecting bays, white shutters, wall-mounted air conditioners and short flights of entrance steps. Edge 2 faces south onto Ali Demi. | [2026-02-13 (1)](https://panoramax.xyz/#pic=1500873c-2673-4735-8296-4dc5d4a1c927) · [2026-03-04 (2)](https://panoramax.xyz/#pic=f1314881-7203-4031-90c4-331ae69582c5) · [2026-02-18 (3)](https://panoramax.xyz/#pic=2f2dd8e9-f7c3-4adc-b256-ad398991108d) |
+
+## East Tirana and the Fresku approaches, 15 December 2026
+
+The current map has 34,064 unique building IDs including [three additional footprints](tirana-apartment-way-review.md). [Five other buildings](tirana-occupied-levels.md) use minimum heights from mapped interior levels.
+
+The three apartment outlines below still lack height and floor tags in the 12 December Geofabrik Albania extract. Data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL 1.0. We matched each corner to an existing game shop, counted the tiers up to the roof edge and checked another view. Heights include the street storey at the shared game scale. These estimates describe the visible front, with one height per footprint. They do not establish hidden roof setbacks, exact paint colours or the current state of the street.
+
+| OSM footprint | Game height | Front and edge indices | Panoramax, IrdiIs |
+| --- | --- | --- | --- |
+| [Rossmann corner, Ali Demi, v3](https://www.openstreetmap.org/way/1188700754/history/3) | 3.2 → 25.6 m | Seven rows above retail. Stacked balconies on edge 0, grey end wall and dark blinds on 1. | [4 March](https://panoramax.xyz/#pic=e04dba62-b5e2-4dc0-b7c9-15b33aaf0b24) and [21 March 2026](https://panoramax.xyz/#pic=421dd12f-c8ca-4b3b-8487-66e00ab79d5c) |
+| [Alna, Sotir Caci, v2](https://www.openstreetmap.org/way/725980211/history/2) | 3.2 → 25.6 m | Seven rows above the café. Pale projection and glazed bays on 2 and 5, recessed centre on 4. | [20 February 2026, roofline](https://panoramax.xyz/#pic=9a21429f-4af2-45df-aec0-b90e4f9a1b9d) and [entrance](https://panoramax.xyz/#pic=431426eb-c0d8-498e-bb60-26c8052306b8) |
+| [Emili corner, v7](https://www.openstreetmap.org/way/443666780/history/7) | 3.2 → 22.4 m | Six balcony tiers above the entrance, excluding the parapet. Cream fronts, red rail detail and covered balconies continue around edges 4 and 5. Balcony curvature is simplified on the existing polygon. | [20 February 2026, front](https://panoramax.xyz/#pic=8f2b5f34-f651-4474-94b5-fad471dbe973) and [approach](https://panoramax.xyz/#pic=c8d69de9-f559-4c58-8ad1-d5038dbb2a96) |
+
+The [Petro Nini Luarasi block](https://www.openstreetmap.org/way/1210708943) already has its five-storey correction when the map loads. The [4 March 2026 view over Ozone](https://panoramax.xyz/#pic=533a67f9-d905-46b6-9d9b-66b1bfb664b6) and [approach](https://panoramax.xyz/#pic=da3c89c2-3dbe-4c04-ac4e-a7fdbc41ecfb) show a tall glazed stair between the white reveals, ochre plaster and a grey section to the east. The existing aged housing layer now draws this on the street side only. The shorter grey frontage shares the game outline and its simplified roofline. All references above were used for orientation. No photograph, new business sign or third-party texture is packaged.
+
+### Visual checks
+
+Use the high quality preset and a 900 × 540 viewport. In the local CityRenderer review harness the sky is clear at 14:48. The middle coordinate in each triple is the vertical offset from ground at the target.
+
+| Location | Camera | Target | Vertical field of view |
+| --- | --- | --- | --- |
+| Petro Nini Luarasi | 1041, 2.3, 193 | 1033, 7.75, 161 | 46° |
+| Ali Visha | 1513, 58, 464 | 1549, 10, 518 | 53° |
+| Emili | 3468, 2, −2242 | 3516, 10, −2264 | 43° |
+| Rossmann | 1590, 3, −237 | 1576, 11, −181 | 40° |
+| Alna | 3094, 2, −2122 | 3073, 11, −2073 | 43° |
+| Petro Nini Luarasi, raised | 1037, 20, 206 | 1028, 7.2, 158 | 41° |
+
+Check the browser console as well as the images. The base build 9e8c8bf produced a fragment compilation failure for both apartment pane materials when the shared night lighting hook attempted to call a missing GLSL function. Both paths now import the same definition as the distant facade.
