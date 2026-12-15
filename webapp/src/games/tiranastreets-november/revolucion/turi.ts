@@ -20,6 +20,7 @@ import { createFestivalSign } from './festivalSign';
 import { createStarSouvenir } from './starSouvenir';
 import { slingDuration } from './neon.mjs';
 import { createSlipPose, slipWeight } from './slipPose';
+import { createTuriGait, createTuriBrace } from './turiGait';
 import type { createResponse } from './playerResponse.mjs';
 
 // Fit in normalized bind space, before the first animation sample. attach()
@@ -156,6 +157,8 @@ function player(gltf: GLTF, original: boolean) {
   // Blend out the idle clip's over-the-shoulder glance during a toss. Leave
   // the walk and run clips ticking so the feet keep their phase.
   const forward = mixer.clipAction(idle.getClip().clone()).play();
+  const gait = createTuriGait(walk, run, model);
+  const brace = createTuriBrace(model, bones);
   forward.time = idle.getClip().duration - .34;
   forward.paused = true;
   const upperBody = ['neck', 'spine1', 'spine2', 'rightarm', 'rightforearm', 'righthand', 'leftarm', 'leftforearm', 'lefthand'].map(name => {
@@ -339,11 +342,9 @@ function player(gltf: GLTF, original: boolean) {
     care?: ReturnType<typeof import('./recovery.mjs').createCondition> | null, turnLean = 0) {
     extra.restore();
     seatPose.restore();
-    // Keep both gaits on the same foot when crossing the sprint threshold.
     const slip = reduced ? 0 : slipWeight(slipAge);
-    const moving = THREE.MathUtils.smoothstep(stride, .025, .23) * (1 - slip);
-    const sprint = THREE.MathUtils.smoothstep(stride, .59, .82);
-    const cadence = THREE.MathUtils.lerp(.78, 1.95, stride);
+    const step = gait(dt,stride,slip,reduced ? 0 : turnLean,briefing || !!riding,reduced);
+    const moving = step.moving;
     inflatable.visible = cheerAge >= 0 && cheerAge < cheerDuration;
     const raise = inflatable.visible ? THREE.MathUtils.smoothstep(cheerAge, 0, .21)
       * (1 - THREE.MathUtils.smoothstep(cheerAge, cheerDuration - .27, cheerDuration)) : 0;
@@ -354,7 +355,13 @@ function player(gltf: GLTF, original: boolean) {
     const display = painting ? THREE.MathUtils.smoothstep(Math.min(slingAge, slingDuration - slingAge), 0, .14) : 0;
     const responding = !painting && !reduced && !briefing && !firstPerson && !rally && cheerAge < 0
       && slipAge < 0 && showAge < 0 && tossAge < 0;
-    const guard = responding ? THREE.MathUtils.smoothstep(risk, .30, .5) : 0;
+    // Blend the hands and knees together on a low stance. The arcade layer
+    // handles its own leg pose whenever it owns the character.
+    const cue = responding ? THREE.MathUtils.smoothstep(risk, .30, .5) : 0;
+    const free = responding && !riding && !care?.remaining && !engaged && readiness<.01 && lift<.001;
+    const low = brace.sample(dt,cue,free);
+    const upright = THREE.MathUtils.smoothstep(risk,.75,.96);
+    const guard = free ? Math.max(low,upright) : cue;
     // The two soft reactions share the existing wrist solve but follow the
     // simulation rather than the mixer. The contact and fall poses win.
     const sting = responding && feedback ? THREE.MathUtils.smoothstep(feedback.sting,0,.55) : 0;
@@ -362,13 +369,12 @@ function player(gltf: GLTF, original: boolean) {
     const flinch = Math.max(guard, sting, cough);
     readiness = THREE.MathUtils.damp(readiness, engaged && !briefing ? 1 : 0, 20, dt);
     engaged = false;
-    const faceAhead = Math.max(raise, toss, pose, slip, flinch, display, readiness);
+    const faceAhead = Math.max(raise, toss, pose, slip, flinch, display, readiness, step.forward);
     idle.setEffectiveWeight((1 - moving) * (1 - faceAhead));
     forward.setEffectiveWeight((1 - moving) * faceAhead);
-    walk.setEffectiveWeight(moving * (1 - sprint)).setEffectiveTimeScale(cadence * walk.getClip().duration);
-    run.setEffectiveWeight(sprint).setEffectiveTimeScale(cadence * run.getClip().duration);
     // Restore the authored pose before each mixer sample, including paused frames.
     balance.restore();
+    brace.restore();
     if (posingFingers) {
       for (const { bone, base } of fingers) bone.quaternion.copy(base);
       posingFingers = false;
@@ -393,6 +399,8 @@ function player(gltf: GLTF, original: boolean) {
 
     for (const { bone, base } of upperBody) base.copy(bone.quaternion);
     posture?.settleNeck();
+    const steps=step.steps;
+    brace.apply(low*(1-upright),steps);
     if (riding) {
       group.rotation.y = riding.yaw;
       inflatable.visible = sign.group.visible = ornament.visible = cuffs[0].visible = cuffs[1].visible = false;
@@ -460,13 +468,14 @@ function player(gltf: GLTF, original: boolean) {
       }
       for (const {bone,base} of upperBody) bone.quaternion.slerp(base,1-weight);
     }
-    // Turn from the waist, leaving hips, knees and planted feet on the
-    // authored gait. Upper-body rest transforms are restored next frame.
-    if (responding && !risk && !flinch && !care?.remaining && raised<.001 && turnLean) {
-      const bend=turnLean*moving;
-      bones.get('spine1')!.rotateZ(.086*bend);
-      bones.get('spine2')!.rotateZ(.052*bend).rotateY(-.092*bend);
-      bones.get('neck')!.rotateZ(-.053*bend).rotateY(-.15*bend);
+    // Lead a pivot with the shoulders. On a sideways shuffle the neck
+    // counter-turns so the face keeps its existing heading.
+    if (responding && !risk && !flinch && !care?.remaining && raised<.001 && (step.turn || steps.pivot || steps.x)) {
+      const bend=step.turn*moving;
+      const lead=.105*steps.pivot+.14*steps.x;
+      bones.get('spine1')!.rotateZ(.086*bend-.045*steps.x).rotateY(.42*lead);
+      bones.get('spine2')!.rotateZ(.052*bend).rotateY(-.092*bend+.58*lead);
+      bones.get('neck')!.rotateZ(-.053*bend).rotateY(-.15*bend-.14*steps.x+.095*steps.pivot);
     }
     if (flinch > 0 && raised < .001) {
       reaction(flinch, THREE.MathUtils.smoothstep(risk, .75, .96), cough * (1 - Math.max(guard, sting)));

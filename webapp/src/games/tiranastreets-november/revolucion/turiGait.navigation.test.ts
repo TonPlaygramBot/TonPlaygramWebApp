@@ -1,0 +1,233 @@
+// @vitest-environment node
+import {readFileSync} from 'node:fs';
+import {afterEach,expect,it,vi} from 'vitest';
+import * as T from 'three';
+import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
+import {humanoidBones} from '../street-career/humanoidRig.mjs';
+import {selectedPlayerUrl} from '../playerCatalog.mjs';
+import {loadTuri} from './turi';
+import {createTuriGait} from './turiGait';
+import {createTuriFootwork} from './turiFootwork';
+
+afterEach(()=>{vi.unstubAllGlobals();vi.restoreAllMocks();});
+
+function loadLocalAssets(){
+  // Use the playable mesh, skeleton, clips and final pose stack in Node.
+  vi.stubGlobal('window',{location:{href:'https://example.test/'}});
+  vi.stubGlobal('Image',class {async decode(){}});
+  const context=new Proxy({}, {get:()=>()=>({addColorStop(){}})});
+  vi.stubGlobal('document',{createElement:()=>({getContext:()=>context})});
+  vi.stubGlobal('fetch',async (href:string)=>{
+    const path=new URL(href,window.location.href).pathname;
+    expect(path).toBe(selectedPlayerUrl());
+    return new Response(readFileSync(new URL('../../../../public'+path,import.meta.url)));
+  });
+  const parse=GLTFLoader.prototype.parseAsync;
+  vi.spyOn(GLTFLoader.prototype,'parseAsync').mockImplementation(function(this:GLTFLoader,bytes,path){
+    this.register(()=>({name:'EXT_texture_webp',loadTexture:async()=>new T.Texture()}));
+    return parse.call(this,bytes,path);
+  });
+  vi.spyOn(T.TextureLoader.prototype,'load').mockImplementation(()=>new T.Texture());
+}
+
+async function avatar(){
+  const actor=await loadTuri();
+  const bones=humanoidBones(actor.group);
+  const point=(joint:string)=>bones.get(joint)!.getWorldPosition(new T.Vector3());
+  const step=(speed:number,lean=0,brace=0,dt=1/60)=>{
+    actor.animate(dt,speed/7.6,false,false,-1,-1,-1,false,-1,false,brace,-1,false,0,undefined,null,lean);
+  };
+  return {actor,point,step};
+}
+
+it('keeps foot travel in step with the city and eases both hands through starts, turns and stops',async()=>{
+  loadLocalAssets();
+  const {actor,point,step}=await avatar();
+  try{
+    const hands=()=>[point('lefthand'),point('righthand')];
+    for(let i=0;i<35;i++)step(0);
+    for(const speed of [1.5,4.2,7.6,0]){
+      let prior=hands(),plant=0,samples=0,peak=0;
+      const toes=[point('lefttoebase'),point('righttoebase')];
+      for(let i=0;i<120;i++){
+        step(speed,i<15?1:i<30?-1:0);
+        const next=hands();
+        if(i<16)peak=Math.max(peak,...next.map((p,j)=>p.distanceTo(prior[j])));
+        prior=next;
+        for(const [j,side] of ['left','right'].entries()){
+          const toe=point(side+'toebase'),before=toes[j];
+          if(i>32 && before.y<.069 && toe.y<.069){
+            plant+=(toe.z-before.z)*60;
+            samples++;
+          }
+          toes[j]=toe;
+        }
+      }
+      expect(samples).toBeGreaterThan(20);
+      expect(Math.abs(plant/samples-speed)).toBeLessThan(Math.max(.14,speed*.09));
+      expect(peak).toBeLessThan(.2);
+      expect(actor.group.position.toArray()).toEqual([0,0,0]);
+    }
+  }finally{actor.dispose();}
+},20_000);
+
+it('low stance keeps the animated soles in place and restores both legs on release',async()=>{
+  loadLocalAssets();
+  const neutral=await avatar(), low=await avatar();
+  try{
+    const soles=['leftfoot','rightfoot','lefttoebase','righttoebase'];
+    let drift=0, handStep=0;
+    const hand=low.point('righthand');
+    for(let i=0;i<60;i++){
+      neutral.step(1.6);
+      low.step(1.6,0,i>=12 && i<40 ? .56 : 0);
+      const position=low.point('righthand');
+      handStep=Math.max(handStep,position.distanceTo(hand));
+      hand.copy(position);
+      for(const key of soles)drift=Math.max(drift,low.point(key).distanceTo(neutral.point(key)));
+      if(i===34){
+        expect(neutral.point('hips').y-low.point('hips').y).toBeCloseTo(.09,4);
+        const paused=['hips','leftleg','leftfoot','righthand','head'].map(k=>[k,low.point(k)] as const);
+        for(let j=0;j<10;j++)low.step(1.6,0,.56,0);
+        for(const [key,p] of paused)expect(low.point(key).distanceTo(p),key).toBeLessThan(1e-5);
+      }
+    }
+    expect(handStep).toBeLessThan(.17);
+    expect(drift).toBeLessThan(.002);
+    for(const key of ['hips','leftleg','rightleg',...soles])
+      expect(low.point(key).distanceTo(neutral.point(key)),key).toBeLessThan(.0001);
+  }finally{low.actor.dispose();neutral.actor.dispose();}
+},20_000);
+
+it('shares one phase at different render rates and gives both feet to a slip or a seated pose',()=>{
+  function motion(fps:number){
+    const mixer=new T.AnimationMixer(new T.Group());
+    const clip=(name:string,frames:number)=>mixer.clipAction(new T.AnimationClip(name,frames/30,[])).play();
+    const walk=clip('Walk',31),run=clip('Run',19);
+    const sample=createTuriGait(walk,run);
+    for(let i=0;i<fps;i++){
+      sample(1/fps,.55,0,0,false);
+      mixer.update(1/fps);
+    }
+    const pose=sample(0,1,0,-1,false);
+    expect(pose.moving).toBe(1);
+    expect(pose.turn).toBe(0);
+    expect(walk.getEffectiveWeight()+run.getEffectiveWeight()).toBeCloseTo(1,6);
+    expect(run.getEffectiveWeight()).toBeGreaterThan(.2);
+    expect(walk.getEffectiveWeight()).toBeGreaterThan(.1);
+    const phase=walk.time/walk.getClip().duration;
+    expect(run.time/run.getClip().duration).toBeCloseTo(phase,6);
+    for(let i=0;i<fps/2;i++)sample(1/fps,.55,0,1,false);
+    expect(pose.turn).toBeGreaterThan(.99);
+    sample(1/fps,.55,0,-1,false);
+    expect(pose.turn).toBeGreaterThan(0);
+    for(let i=0;i<fps/2;i++)sample(1/fps,.55,0,-1,false);
+    expect(pose.turn).toBeLessThan(-.99);
+    sample(1/fps,1,1,0,false);
+    expect(walk.getEffectiveWeight()+run.getEffectiveWeight()).toBe(0);
+    sample(1/fps,1,0,1,true);
+    expect(walk.getEffectiveWeight()+run.getEffectiveWeight()).toBe(0);
+    return phase;
+  }
+  expect(Math.abs(motion(30)-motion(120))).toBeLessThan(.025);
+});
+
+it('tracks a sidestep and a retreat in world space with no crossing boots or pause drift',async()=>{
+  loadLocalAssets();
+  const {actor,point,step}=await avatar();
+  const parent=new T.Group();
+  parent.add(actor.group);
+  parent.rotation.y=.68;
+  const local=(joint:string)=>actor.group.worldToLocal(point(joint));
+  try{
+    for(let i=0;i<30;i++)step(0);
+    for(const [dx,dz] of [[1,0],[-1,0],[0,1],[.6,.8],[0,-1]]){
+      let drift=0, contacts=0, minimum=1, peak=0;
+      const feet=['leftfoot','rightfoot'];
+      const previous=feet.map(local), toes=['lefttoebase','righttoebase'].map(local);
+      for(let i=0;i<120;i++){
+        actor.group.position.x+=dx*1.5/60;
+        actor.group.position.z+=dz*1.5/60;
+        step(1.5);
+        const left=local('leftfoot'), right=local('rightfoot');
+        minimum=Math.min(minimum,right.x-left.x);
+        for(const [j,side] of ['left','right'].entries()){
+          const toe=local(side+'toebase');
+          const prior=toes[j];
+          if(i>30 && toe.y<.069 && prior.y<.069){
+            drift-=60*((toe.x-prior.x)*dx+(toe.z-prior.z)*dz);
+            contacts++;
+          }
+          const foot=j?right:left;
+          peak=Math.max(peak,foot.distanceTo(previous[j]));
+          previous[j]=foot;toes[j]=toe;
+        }
+      }
+      expect(contacts).toBeGreaterThan(20);
+      expect(Math.abs(drift/contacts-1.5)).toBeLessThan(.28);
+      expect(minimum).toBeGreaterThan(.09);
+      expect(peak).toBeLessThan(.15);
+      for(let i=0;i<8;i++)step(1.5,0,0,0);
+      feet.forEach((joint,j)=>expect(previous[j].distanceTo(local(joint))).toBeLessThan(1e-5));
+    }
+  }finally{actor.dispose();}
+},30_000);
+
+it('lifts alternate boots in a stationary turn and settles back on the unmodified clip',async()=>{
+  loadLocalAssets();
+  const {actor,point,step}=await avatar();
+  try{
+    // Compare consecutive loops of the exact same GLB idle.
+    const frames=Math.round(actor.broadcast.idle.duration*60);
+    const keys=['leftfoot','rightfoot','hips','head'];
+    const neutral=Array.from({length:frames},()=>{
+      step(0);
+      return keys.map(point);
+    });
+    const heights=[0,0];
+    let both=0;
+    for(let i=0;i<frames;i++){
+      if(i>=20&&i<120)actor.group.rotation.y+=.045;
+      step(0);
+      const left=point(keys[0]).y-neutral[i][0].y;
+      const right=point(keys[1]).y-neutral[i][1].y;
+      heights[0]=Math.max(heights[0],left);
+      heights[1]=Math.max(heights[1],right);
+      both=Math.max(both,Math.min(left,right));
+    }
+    expect(Math.min(...heights)).toBeGreaterThan(.045);
+    expect(both).toBeLessThan(.01);
+    for(const [j,key] of keys.entries()){
+      const local=actor.group.worldToLocal(point(key));
+      expect(local.distanceTo(neutral[frames-1][j])).toBeLessThan(.0001);
+    }
+  }finally{actor.dispose();}
+},30_000);
+
+it('uses city displacement after a rebase, ignores teleports and suppresses turn steps with reduced motion',()=>{
+  const street=new T.Group(), model=new T.Group();
+  street.add(model);
+  const sample=createTuriFootwork(model), dt=1/60;
+  sample(dt,0,true,false);
+  for(let i=0;i<12;i++){
+    model.position.x+=.025;
+    sample(dt,1,true,false);
+  }
+  const before={...sample(0,1,true,false)};
+  expect(before.x).toBeGreaterThan(.95);
+  street.rotation.y=1.8; street.position.z=-300;
+  model.rotation.y=-street.rotation.y;
+  street.worldToLocal(model.position);
+  const rebase=sample(0,1,true,false);
+  expect(rebase.pivot).toBe(0);
+  expect(rebase.x).toBeCloseTo(before.x,5);
+  model.position.x+=200;
+  expect(sample(dt,1,true,false)).toMatchObject({x:0,z:1,pivot:0});
+  for(let i=0;i<12;i++){
+    model.rotation.y+=.047;
+    expect(sample(dt,0,true,true).pivot).toBe(0);
+  }
+  model.rotation.y+=.047;
+  expect(sample(dt,0,true,false).pivot).toBeGreaterThan(.1);
+  expect(sample(dt,0,false,false)).toMatchObject({x:0,z:1,pivot:0});
+});

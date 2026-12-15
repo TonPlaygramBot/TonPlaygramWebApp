@@ -100,11 +100,12 @@ export function AppDownloadPanel({ app }) {
             <CloudDownload size={25} aria-hidden="true" />
           </div>
           <div className="min-w-0">
-            <h2 id="app-download-title" className="text-xl font-bold text-white">TonPlayGram, one download</h2>
-            <p className="mt-1 text-sm leading-5 text-slate-300">The whole app and every game, including textures, models and audio, saved to this device.</p>
+            <h2 id="app-download-title" className="text-xl font-bold text-white">Save game files</h2>
+            <p className="mt-1 text-sm leading-5 text-slate-300">Keep models, textures and sounds in this browser for faster loading. Sign-in, rewards and online games still need internet.</p>
           </div>
         </div>
 
+        <AndroidLauncherDownload />
         <div className="flex flex-wrap gap-x-3 gap-y-1 text-sm text-slate-300">
           {totalBytes > 0 && <span>{formatBytes(totalBytes)} total</span>}
           {pack?.assetCount > 0 && <span>{pack.assetCount.toLocaleString()} files</span>}
@@ -173,7 +174,6 @@ export function AppDownloadPanel({ app }) {
           </div>
         )}
 
-        <AndroidLauncherDownload />
 
         <p className="text-sm leading-5 text-slate-400">Saved files reduce repeat loading. Game performance depends on your device. Online matches, accounts and live content still need internet.</p>
         <details className="border-t border-white/10 pt-3 text-sm text-slate-400">

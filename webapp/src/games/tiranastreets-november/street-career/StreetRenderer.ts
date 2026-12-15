@@ -23,6 +23,7 @@ import type {RoyaleRelayView} from '../battle-royale/royaleRelay.mjs';
 import type {RoyaleSupplyView} from '../battle-royale/royaleSupply.mjs';
 import type { Actor } from '../cityBaseRenderer';
 import { FirstPersonBody } from './FirstPersonBody';
+import {poseVehicleDoors,poseVehicleTransfer,sampleVehicleTransfer} from './vehicleTransfer.mjs';
 import type { StreetSimulation } from './StreetSimulation.mjs';
 import { DEFAULT_SETTINGS, type StreetSettings } from './settings';
 import { direction3 } from './spatialCore.mjs';
@@ -41,6 +42,7 @@ import {pilotView,angleDifference} from './flightView.mjs';
 /** Unified street campaign presentation: full-body combat, driving and the
  * streamed city share one camera, effects budget and rendering lifecycle. */
 export class StreetRenderer extends CityRenderer {
+  private vehicleTransfer?:ReturnType<typeof sampleVehicleTransfer>;
   private royaleWeather?:RoyaleWeatherCondition;
   get royaleWeatherName(){return this.royaleWeather?.name;}
   setRoyaleWeather(round:number|undefined){
@@ -134,6 +136,7 @@ export class StreetRenderer extends CityRenderer {
   private readonly pavement = new WalkingPavement(this);
   private readonly walkingEye = new T.Vector3();
   private get eyeView() { return !['shoulder','wide'].includes(this.settings.walkingView) || !!this.simulation?.body.aim || !!this.simulation?.access?.binoculars; }
+  get thirdPersonOnFoot() { return !this.eyeView && !this.cameraInsidePlayer; }
   protected override get cockpitCamera(){return this.vehicleView==='cockpit';}
   royaleInsertion?:RoyaleInsertionSample;
   private flightHeading?:number;
@@ -248,8 +251,14 @@ export class StreetRenderer extends CityRenderer {
     const rise = !car && !p.carId && !chute.open && sim.body.grounded
       ? this.pavement.update(p.x, sim.body.y, p.z, dt) : this.pavement.reset();
     const pose = rise ? { ...sim.body, y: sim.body.y + rise } : sim.body;
-    this.bodyRig.update(actor, p, pose, state.elapsed, dt, car,
-      car ? this.vehicleView==='cockpit' : !glide&&(this.eyeView||this.cameraInsidePlayer),undefined,glide?chute:undefined,state.mode==='royale-local-3d',this.royalePickupTimes.get(state));
+    const firstPerson=car ? this.vehicleView==='cockpit' : !glide&&(this.eyeView||this.cameraInsidePlayer);
+    // Keep the motor and camera on their committed view. Only a visible
+    // third-person avatar needs the seated pose as an animation endpoint.
+    const transfer=!firstPerson&&!glide&&actor.importedRig?.bones.has('hips')?this.vehicleTransfer:undefined;
+    this.bodyRig.update(actor, p, pose, state.elapsed, dt, transfer?.car??car,
+      firstPerson,undefined,glide?chute:undefined,state.mode==='royale-local-3d',this.royalePickupTimes.get(state));
+    if(transfer&&actor.importedRig)poseVehicleTransfer(actor.group,actor.importedRig.bones,transfer,
+      {x:p.x,y:pose.y,z:p.z},pose.yaw);
     const sight=streetOpticalView(p,sim.body,sim.access,!!car);
     if(sight.hideHeldProp||sim.access.parachute.open)this.bodyRig.weapon.visible=false;
     return true;
@@ -404,33 +413,8 @@ export class StreetRenderer extends CityRenderer {
   ) {
     const vehicle=state.cars.find(c=>c.id===carId)||state.traffic.find(c=>c.id===carId);
     if(vehicle)alignVehicle(actor.group,vehicle.heading+Math.PI);
-    const action = this.simulation?.body.action,
-      active =
-        action?.targetId === carId &&
-        (action.kind === 'entering' || action.kind === 'exiting'),
-      value = active
-        ? Math.sin(
-            Math.PI *
-              T.MathUtils.clamp(
-                (state.elapsed - action!.start) / action!.duration,
-                0,
-                1
-              )
-          )
-        : 0;
-    const side = action?.side || 0;
-    for (const [index, name] of [
-      'BodyDoorLColor1',
-      'BodyDoorRColor1'
-    ].entries()) {
-      const door = actor.group.getObjectByName(name);
-      if (!door) continue;
-      if (door.userData.restYaw === undefined)
-        door.userData.restYaw = door.rotation.y;
-      door.rotation.y =
-        door.userData.restYaw +
-        (index === 0 ? 1 : -1) * (index === side ? value : 0) * 0.85;
-    }
+    const transfer=this.vehicleTransfer;
+    poseVehicleDoors(actor.group,transfer?.car.id===carId?transfer:undefined);
     const wheel = actor.group.getObjectByName('InteriorSteeringCylinder'),
       car = state.cars.find((c) => c.id === carId);
     if (wheel && car) {
@@ -494,6 +478,7 @@ export class StreetRenderer extends CityRenderer {
         npcs:state.npcs.filter(npc=>npc.id!==replay.opponentId)};
     }
     const p = state?.players[id];
+    this.vehicleTransfer=p&&!lobby&&!replay&&!this.royaleInsertion?sampleVehicleTransfer(this.simulation):undefined;
     // Classify once. SharedHumans selects its own nearest civilian budget;
     // selecting it again for a force-only render list did duplicate sorting.
     const civilians:State['npcs']=[],forces:State['npcs']=[];

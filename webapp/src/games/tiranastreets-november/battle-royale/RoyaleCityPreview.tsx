@@ -20,7 +20,7 @@ import {CameraFrame,StreetLook,cameraViewLabel} from '../CameraSurface';
 import {CameraOverlay} from '../OpticalSight';
 import {streetOpticalView} from '../street-career/streetOpticalView.mjs';
 import {Camera} from 'lucide-react';
-import {captureCityPointer} from '../captureCityPointer';
+import {useStreetButtons} from '../street-career/useStreetButtons';
 import '../street-career/street-career.css';
 import './royale-city.css';
 import './royale-replay.css';
@@ -81,20 +81,6 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
  },[queuedKit,view?.ready,started,error,matchMode]);
  const pick=(index:number,id:string)=>setLoadout(current=>canPickRoyaleItem(current,index,id)
    ?current.map((item,slot)=>slot===index?id:item):current);
- const press=(a:'gas'|'brake'|'reverse'|'fire'|'chute-left'|'chute-right')=>({
-  onPointerDown:(e:React.PointerEvent<HTMLElement>)=>{
-   if(e.pointerType==='mouse'&&e.button!==0)return;
-   const input=runtime.current?.input;
-   if(input?.pointerDown(e.pointerId,a,e.clientX,e.clientY)){
-    e.preventDefault();
-    captureCityPointer(e.currentTarget,e.pointerId,id=>input.pointerUp(id));
-   }
-  },
-  onPointerMove:(e:React.PointerEvent<HTMLElement>)=>runtime.current?.input.pointerMove(e.pointerId,e.clientX,e.clientY),
-  onPointerUp:(e:React.PointerEvent<HTMLElement>)=>runtime.current?.input.pointerUp(e.pointerId),
-  onPointerCancel:(e:React.PointerEvent<HTMLElement>)=>runtime.current?.input.pointerUp(e.pointerId),
-  onLostPointerCapture:(e:React.PointerEvent<HTMLElement>)=>runtime.current?.input.pointerUp(e.pointerId),
- });
  const restart=(quick=false)=>{
   starting.current=false;replayUsed.current=false;setRecapReplayAvailable(false);
   setQueuedKit(quick&&validRoyaleLoadout(loadout)?[...loadout]:null);
@@ -127,6 +113,9 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
  const player=view?.state.players.local,car=player?.carId;
  const graphicsError=view?.graphicsError;
  const activeMatch=started&&!!view?.royale&&!gameOver&&!view?.paused&&!view?.royaleReplay&&!graphicsError;
+ // Chute controls are live before the on-foot match is created.
+ const press=useStreetButtons(started&&view?.ready&&!view.paused&&!gameOver&&!view.royaleReplay&&!graphicsError
+   ?runtime.current?.input:undefined);
  const map=view?.royaleZone&&player?{zone:view.royaleZone,player,roads:WORLD.roads,brief:view.royaleZoneBrief,
   supply:view.royaleSupply,ally:view.royale?.ally,relay:view.royale?.relay}:undefined;
  const onFoot=!!(view?.royale&&player&&!car);
@@ -146,10 +135,10 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
   <header className="tsc-header"><strong>TIRANA 27 <small>{`BATTLE ROYALE · ${matchMode.toUpperCase()} VS AI${view?.royaleWeather?` · ${view.royaleWeather.toUpperCase()}`:''}`}</small></strong>
    {activeMatch&&camera&&!view?.royaleGlide&&<button type="button" className="tsc-royale-camera"
     aria-label={`Change ${car?'driving':'walking'} camera view · ${camera}`} aria-keyshortcuts="N"
-    onClick={()=>runtime.current?.action('camera')}>
+    {...touchAction(()=>runtime.current?.action('camera'))}>
     <Camera size={16} aria-hidden="true"/>{cameraViewLabel(camera)}
    </button>}
-   {activeMatch&&map&&<button type="button" aria-label="Pause and open map" onClick={()=>runtime.current?.pause()}>Map</button>}
+   {activeMatch&&map&&<button type="button" aria-label="Pause and open map" {...touchAction(()=>runtime.current?.pause())}>Map</button>}
    <button type="button" onClick={onExit}>Leave match</button></header>
   {!view?.ready&&!error&&!graphicsError&&<div className="tsc-loading" role="status">{message}…</div>}
   {(error||graphicsError)&&<div className="tsc-error" role="alert">
@@ -192,7 +181,7 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
    <RoyaleMiniMap {...map} playerY={view.body.y}/>
    {view.royale?.relay&&<RelayReadout relay={view.royale.relay} player={player} driving={!!car}/>}
   {view?.royaleSupply&&<div className={`tsc-royale-supply ${view.royaleSupply.kind==='bonus'?'is-bonus':''}`}>
-   {view.royaleSupply.canClaim?<button type="button" onClick={()=>runtime.current?.action('royale-supply')}>{view.royaleSupply.kind==='roof'?'OPEN ROOFTOP MEDKIT':view.royaleSupply.cache==='gear'?'OPEN GEAR + MEDS':'OPEN MEDICAL SUPPLY'}</button>:
+   {view.royaleSupply.canClaim?<button type="button" {...touchAction(()=>runtime.current?.action('royale-supply'))}>{view.royaleSupply.kind==='roof'?'OPEN ROOFTOP MEDKIT':view.royaleSupply.cache==='gear'?'OPEN GEAR + MEDS':'OPEN MEDICAL SUPPLY'}</button>:
     view.royaleSupply.kind==='roof'?<span>ROOFTOP MEDKIT</span>:<span role="status">{view.royaleSupply.status==='incoming'?(view.royaleSupply.carrier==='helicopter'?'HELICOPTER SUPPLY INCOMING':'PLANE SUPPLY INCOMING'):(view.royaleSupply.cache==='gear'?'GEAR + MEDS AVAILABLE':'MEDICAL SUPPLY AVAILABLE')} · {view.royaleSupply.seconds}s</span>}
   </div>}
   </aside>}
@@ -252,8 +241,8 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
      active={view.body.sprint} enabled={!!action('sprint')?.enabled} toggle={()=>runtime.current?.action('sprint')}/>}
    </MovementStick>}
    {(interact||onFoot&&action('vault')?.enabled)&&<div className="tsc-context-action">
-    {interact&&<button type="button" onClick={()=>runtime.current?.action('interact',interact.targetId)}>{interact.label}</button>}
-    {onFoot&&action('vault')?.enabled&&<button type="button" onClick={()=>runtime.current?.action('vault')}>VAULT</button>}
+    {interact&&<button type="button" {...touchAction(()=>runtime.current?.action('interact',interact.targetId))}>{interact.label}</button>}
+    {onFoot&&action('vault')?.enabled&&<button type="button" {...touchAction(()=>runtime.current?.action('vault'))}>VAULT</button>}
    </div>}
    {onFoot&&player&&<>
     <CarriedWeaponHud status={activeMatch&&!view.royaleGlide?actionStatus(view.body.action,view.state.elapsed):undefined}

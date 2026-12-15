@@ -1,6 +1,7 @@
-import { useEffect, useRef, type PointerEvent, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { ArrowUp, Camera, CarFront, ChevronsUp, CirclePause, Eye, LogOut, MapPin, Siren } from 'lucide-react';
-import { captureCityPointer } from '../captureCityPointer';
+import { touchAction } from '../touchActions';
+import { useHeldControl } from './useHeldControl';
 import { MovementStick } from '../MovementStick';
 import { SessionLook } from './SessionLook';
 import type { SessionCamera } from './sessionCamera.mjs';
@@ -13,25 +14,8 @@ type Pedal = 'gas' | 'brake' | 'rear';
 function Hold({name, children, label, press}: {
   name:Pedal; children:ReactNode; label:string; press:(name:Pedal,on:boolean)=>void
 }) {
-  const owner=useRef<number|null>(null);
-  const control=useRef(press);
-  control.current=press;
-  useEffect(()=>()=>control.current(name,false),[name]);
-  function release(e:PointerEvent<HTMLButtonElement>) {
-    if (owner.current!==e.pointerId) return;
-    owner.current=null;
-    press(name,false);
-  }
-  return <button type="button" data-pedal={name} aria-label={label}
-    onPointerDown={e=>{
-      if (owner.current!==null || e.button!==0) return;
-      e.preventDefault();
-      if (captureCityPointer(e.currentTarget,e.pointerId,()=>press(name,false))) {
-        owner.current=e.pointerId;
-        press(name,true);
-      }
-    }} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release}
-    onContextMenu={e=>e.preventDefault()}>{children}</button>;
+  const hold=useHeldControl(down=>press(name,down));
+  return <button type="button" data-pedal={name} aria-label={label} {...hold}>{children}</button>;
 }
 
 export function KartPrompt({ride,board}:{ride:Info;board:()=>void}) {
@@ -41,7 +25,7 @@ export function KartPrompt({ride,board}:{ride:Info;board:()=>void}) {
     {guide && <span className="rv-walk-guide">
       <ArrowUp size={16} style={{transform:'rotate('+guide.angle+'rad)'}}/>{guide.name} · {guide.meters} m
     </span>}
-    {ride.distance>=0 && ride.distance<=28 && (ride.available ? <button type="button" className="rv-board" aria-keyshortcuts="M" onClick={board}>
+    {ride.distance>=0 && ride.distance<=28 && (ride.available ? <button type="button" className="rv-board" aria-keyshortcuts="M" {...touchAction(board)}>
     <CarFront size={18}/>Drive kart<kbd>M</kbd>
   </button> : <span className="rv-parking">
     <ArrowUp size={16} style={{transform:'rotate('+ride.angle+'rad)'}}/>Kart · {ride.distance} m
@@ -63,7 +47,7 @@ export function RideControls({ride, camera, change, park, move, press, tools}: {
         <i><b style={{width:Math.abs(ride.speed)/.72+'%'}} /></i>
       </div>
       <div className="rv-ride-tools">{tools}
-        <button className="rv-icon" onClick={change} aria-label="Change driving camera"><Camera size={18}/></button>
+        <button className="rv-icon" {...touchAction(change)} aria-label="Change driving camera"><Camera size={18}/></button>
         <Hold name="rear" label="Look behind" press={press}><Eye size={18}/>Rear</Hold>
       </div>
     </div>
@@ -85,7 +69,7 @@ export function RideControls({ride, camera, change, park, move, press, tools}: {
         deadzone={.1} claim={()=>true} release={()=>{}} move={move}/>
       <Hold name="brake" label="Brake" press={press}><CirclePause size={23}/>Brake</Hold>
       <Hold name="gas" label="Accelerate" press={press}><ChevronsUp size={30}/>Gas</Hold>
-      <button className="rv-park" type="button" onClick={park} aria-keyshortcuts="M" disabled={ride.brake}>
+      <button className="rv-park" type="button" {...touchAction(park,!ride.brake)} aria-keyshortcuts="M" disabled={ride.brake}>
         <LogOut size={17}/>{ride.brake?'Parking…':ride.joinOnPark?'Park & join':'Park & exit'}
       </button>
     </div>

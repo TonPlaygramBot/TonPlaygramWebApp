@@ -141,6 +141,12 @@ const userSchema = new mongoose.Schema({
 
   referredBy: { type: String },
 
+  // Keep eligibility and claim receipts even when old wallet entries are pruned.
+  welcomeInviterId: { type: mongoose.Schema.Types.ObjectId, select: false, index: true, sparse: true },
+  welcomeInviteCode: { type: String, select: false, unique: true, sparse: true },
+  welcomeSignupAt: Date,
+  welcomeReferralAt: Date,
+
   bonusMiningRate: { type: Number, default: 0 },
 
   // Temporary mining bonus from store bundles

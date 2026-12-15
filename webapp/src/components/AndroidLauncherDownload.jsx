@@ -6,7 +6,7 @@ export default function AndroidLauncherDownload() {
   const launcher = androidLauncher(import.meta.env.VITE_LAUNCHER_URL, import.meta.env.VITE_LAUNCHER_SHA256);
   if (!launcher || Capacitor.isNativePlatform()) return null;
   return (
-    <div className="space-y-2 border-t border-white/10 pt-3 text-sm text-slate-300">
+    <div className="space-y-2 rounded-xl border border-white/15 bg-black/20 p-3 text-sm text-slate-300">
       <a
         href={launcher.href}
         target="_blank"
@@ -15,7 +15,7 @@ export default function AndroidLauncherDownload() {
       >
         <Smartphone size={18} aria-hidden="true" /> Download Android APK
       </a>
-      <p>Android 7 or later. The launcher loads some game files over the internet.</p>
+      <p>Android 7 or later. Install the app separately from this browser download. Some games stream files on demand.</p>
       <details>
         <summary className="cursor-pointer py-1">Check the APK before installing</summary>
         <p>Compare the file’s SHA-256 with the value below. If they differ, delete the file.</p>

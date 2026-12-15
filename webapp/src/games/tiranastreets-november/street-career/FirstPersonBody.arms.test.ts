@@ -11,7 +11,7 @@ import type {Actor} from '../cityBaseRenderer';
 import type {Player} from '../shared/engine.mjs';
 import type {BodyState} from './StreetSimulation.mjs';
 
-async function avatar(){
+async function avatar(firstPerson=true){
   const bytes=await readFile(new URL('../../../../public/assets/tirana-streets/players/turi-b-hija-c99d2b79.glb',import.meta.url));
   const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   // Replace Three's WebP plug-in before its browser-only image probe.
@@ -29,11 +29,11 @@ async function avatar(){
   let time=0;
   const frame=(dt=1/60,royale=false,pickup?:number)=>{
     time+=dt;
-    rig.update(actor,player,body,time,dt,undefined,true,undefined,undefined,royale,pickup);
+    rig.update(actor,player,body,time,dt,undefined,firstPerson,undefined,undefined,royale,pickup);
   };
   for(let i=0;i<30;i++)frame();
   const hand=(side:string)=>bones.get(side+'hand')!.getWorldPosition(new T.Vector3());
-  return {rig,body,player,frame,hand,now:()=>time};
+  return {actor,bones,rig,body,player,frame,hand,now:()=>time};
 }
 
 test('Turi eases out of idle, freezes mid-transition and resumes the live clip after interruption',async()=>{
@@ -101,5 +101,70 @@ test('Royale pickup blends the left arm alone and can be cancelled without snapp
     body.wall=0;
     frame(1/60,true,pickup);
     expect(hand('left').distanceTo(reach)).toBeLessThan(.09);
+  }finally{rig.dispose();}
+});
+
+test('carried items preserve the current mixture on a fast Walk to Run interruption',async()=>{
+  const {actor,rig,body,player,frame}=await avatar();
+  try {
+    player.weapon=ROYALE_DEFAULT_LOADOUT[0];
+    for(let i=0;i<15;i++)frame();
+    player.speed=2;
+    body.travelZ=-2;
+    for(let i=0;i<6;i++)frame();
+    const idle=actor.idle!.getEffectiveWeight();
+    expect(idle).toBeGreaterThan(0);
+    expect(idle).toBeLessThan(.6);
+    player.speed=5;
+    body.travelZ=-5;
+    frame();
+    expect(actor.idle!.getEffectiveWeight()).toBeLessThan(idle);
+    expect([actor.idle!,actor.walk!,actor.run!].reduce((sum,clip)=>sum+clip.getEffectiveWeight(),0)).toBeCloseTo(1,6);
+  }finally{rig.dispose();}
+});
+
+for(const royale of [false,true])test('Turi plants both boots in guard and faces the view during lateral movement, Royale '+royale,async()=>{
+  const {actor,bones,rig,body,player,frame,now}=await avatar(false);
+  const point=(name:string)=>actor.group.worldToLocal(bones.get(name)!.getWorldPosition(new T.Vector3()));
+  const dt=1/60, start=actor.group.position.y;
+  try{
+    body.guard=true;
+    frame(dt,royale);
+    expect(Math.abs(actor.group.position.y-start)).toBeLessThan(.01);
+    for(let i=0;i<18;i++)frame(dt,royale);
+    const planted=['leftfoot','rightfoot'].map(point);
+    expect(planted[0].x-planted[1].x).toBeGreaterThan(.25);
+    expect(planted[0].z-planted[1].z).toBeGreaterThan(.18);
+    expect(start-actor.group.position.y).toBeGreaterThan(.045);
+    for(const pitch of [-1.2,1.2,0]){
+      body.pitch=pitch;
+      frame(dt,royale);
+      for(const [i,side] of ['left','right'].entries()){
+        expect(point(side+'foot').distanceTo(planted[i])).toBeLessThan(.001);
+        expect(point(side+'hand').z).toBeGreaterThan(.17);
+        expect(point(side+'hand').x*(i?-1:1)).toBeGreaterThan(.08);
+        const gap=point(side+'handthumb4').distanceTo(point(side+'handindex4'));
+        expect(gap).toBeGreaterThan(.014);
+        expect(gap).toBeLessThan(.021);
+      }
+    }
+    const snapshot=['hips','leftfoot','righttoebase','leftarm','righthand','head'];
+    const poses=snapshot.map(point);
+    for(let i=0;i<6;i++)frame(0,royale);
+    snapshot.forEach((joint,i)=>expect(point(joint).distanceTo(poses[i])).toBeLessThan(.0001));
+
+    body.travelX=player.speed=2;
+    for(let i=0;i<32;i++)frame(dt,royale);
+    expect(Math.cos(actor.group.rotation.y-body.yaw)).toBeCloseTo(-1,5);
+    expect(actor.walk!.getEffectiveWeight()).toBeCloseTo(1);
+    body.guard=false;
+    body.action={kind:'punch',hand:1,active:.16,start:now(),duration:.42};
+    for(let i=0;i<14;i++)frame(dt,royale);
+    expect(actor.walk!.getEffectiveWeight()).toBeCloseTo(1);
+    expect(Math.cos(actor.group.rotation.y-body.yaw)).toBeCloseTo(-1,5);
+    body.action=null;
+    body.travelX=player.speed=0;
+    for(let i=0;i<24;i++)frame(dt,royale);
+    expect(actor.group.position.y).toBeCloseTo(start,5);
   }finally{rig.dispose();}
 });

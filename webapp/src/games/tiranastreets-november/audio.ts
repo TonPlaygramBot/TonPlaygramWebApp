@@ -4,7 +4,7 @@ import {citySpatialGrids} from './shared/trafficSimulation.mjs';
 import {groundHeight} from '../tirana-east/terrainCore.mjs';
 import {cityAmbience,AMBIENCE_INTERVAL,AMBIENCE_TRAFFIC_RADIUS,type AmbientWeather} from './soloCityAmbience.mjs';
 import {cityVehicleVoice, cityVehicleMix, closestAudibleResponse} from './cityVehicleAudio.mjs';
-import { streetStep } from './streetFoley.mjs';
+import { FootstepClock } from './recordedFootsteps.mjs';
 import {localCityCue, recordedMotorMix, uniqueCityCue} from './cityMixAudio.mjs';
 import {hasRecordedDoor, recordedVehicleTransition} from './recordedStreetAudio.mjs';
 import { pavementHeight } from './shared/streetLayout.mjs';
@@ -16,7 +16,8 @@ export class CityAudio {
   private lastLift = -Infinity;
   private carDoor: { id: string; combustion: boolean } | null | undefined;
 
-  private footstep = 0;
+  private readonly steps = new FootstepClock();
+  private landedAt?: number;
   private rain = 0;
   private ambienceAt = -Infinity;
   private _enabled = true;
@@ -44,7 +45,7 @@ export class CityAudio {
   }
   city(state: State, p: Player, dt: number, cameraYaw = p.heading, grounded = true, eyeY = 0) {
     if (state.effectSeq < this.seen) {
-      this.seen = 0; this.footstep = 0;
+      this.seen = 0; this.steps.reset(); this.landedAt=undefined;
       this.readyMarker = undefined; this.wasGrounded = false; this.lastLift = -Infinity;
       this.sound.resetTimeline();
     }
@@ -68,11 +69,19 @@ export class CityAudio {
       this.sound.lift();
     }
     this.wasGrounded = onFoot && grounded;
-    const step = streetStep(this.footstep, p.speed, dt, {
-      grounded, onFoot, paved: onFoot && grounded && pavementHeight(p.x,p.z) > .08, rain: this.rain
-    });
-    this.footstep = step.next;
-    if (step.key) this.sound.footfall(step.key,step.gain);
+    // Substep events arrive before this final position. Resolve the surface
+    // here, once per audible contact, including the first foot after a jump.
+    const landed = this.landedAt != null && state.elapsed >= this.landedAt &&
+      state.elapsed - this.landedAt <= .2 && grounded && onFoot;
+    this.landedAt = undefined;
+    if (landed) this.steps.reset();
+    const gain = this.steps.step(p,state.elapsed,grounded && onFoot);
+    if (landed || gain > 0) {
+      const key = pavementHeight(p.x,p.z) <= .08 ? 'step-soft' :
+        this.rain >= .35 ? 'step-wet' : 'step-paved';
+      if (landed) this.sound.landing(key,Math.abs(p.speed));
+      else this.sound.footfall(key,gain);
+    }
     const response = closestAudibleResponse(p, state.units);
     const siren = response ? this.sound.spatial(response.unit) : null;
     const cabin = p.carId ? .60 : 1;
@@ -96,6 +105,7 @@ export class CityAudio {
     this.ambienceAt = state.elapsed;
     this.rain = Number.isFinite(weather.rain) ? Math.min(1,Math.max(0,weather.rain)) : 0;
     if (!this.enabled || !this.volume) return;
+    if (this.rain >= .35) void this.sound.prepareWetTerrain();
     const vehicles = citySpatialGrids(state).vehicles.near(p.x, p.z, AMBIENCE_TRAFFIC_RADIUS);
     const elevation = eyeY - groundHeight(p.x, p.z);
     const mix = cityAmbience(p, weather, vehicles, p.carId, !!p.aircraftId, elevation);
@@ -116,13 +126,16 @@ export class CityAudio {
       }
       return;
     }
-    if(kind==='parachute-land')kind='land';
-    if(['door','punch','kick','land','block','melee-hit','loot','objective'].includes(kind))this.sound.event(kind);
+    if(kind==='land'||kind==='parachute-land'){
+      this.landedAt=now;
+      return;
+    }
+    if(['door','punch','kick','block','melee-hit','loot','objective'].includes(kind))this.sound.event(kind);
   }
   cue(success = true) { this.sound.tone(success ? 660 : 220, .25, .12, success ? 990 : 110); }
   suspend() {
     this.readyMarker=undefined; this.wasGrounded=false; this.lastLift=-Infinity;
-    this.sound.suspend(); this.footstep = 0; this.ambienceAt = -Infinity;
+    this.sound.suspend(); this.steps.reset(); this.landedAt=undefined; this.ambienceAt = -Infinity;
   }
   destroy() { this.sound.dispose(); }
 }

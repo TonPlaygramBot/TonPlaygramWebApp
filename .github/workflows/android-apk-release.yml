@@ -30,13 +30,13 @@ jobs:
           java-version: 17
       - uses: android-actions/setup-android@v3
       - name: Install Android 16 SDK
-        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+        run: sdkmanager "platforms;android-36" "build-tools;35.0.0" "build-tools;36.0.0"
       - name: Install dependencies
         run: npm ci --prefix webapp --ignore-scripts
       - name: Check launcher and presale
         run: |
           node --test test/androidLauncher.node.mjs
-          npm --prefix webapp run test:navigation -- ReleaseReadiness PwaDownloadFrame
+          npm --prefix webapp run test:navigation -- ReleaseReadiness PwaDownloadFrame LaunchFlow WalletBalance useTokenBalances useTelegramAuth useReferralClaim
       - name: Build and synchronize Android launcher
         env:
           VITE_API_BASE_URL: ${{ secrets.VITE_API_BASE_URL }}

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode, type PointerEvent } from 'react';
 import { ArrowLeftRight, Backpack, CircleDot, Flame, Footprints, Gem, Hand, Heart, Shield, PartyPopper, Trophy, X } from 'lucide-react';
+import { touchAction } from '../touchActions';
 import { captureCityPointer } from '../captureCityPointer';
 import { arcadeCamera, chainWindow, kits, novaPulses, type Kit, type startArcade } from './arcade.mjs';
 import { dragScale } from './SessionLook';
@@ -69,7 +70,9 @@ function Hold({ tag, send, disabled, active, steer = false, zoom = 1, children }
       const p = owner.current;
       if (!p) return;
       owner.current = null;
-      if (p.target.hasPointerCapture?.(p.id)) p.target.releasePointerCapture(p.id);
+      try {
+        if (p.target.hasPointerCapture?.(p.id)) p.target.releasePointerCapture(p.id);
+      } catch { /* Already discarded by the WebView. */ }
       if (!p.steer) latest.current({ type: tag ? 'cancel' : 'guardOff' });
     };
     window.addEventListener('blur', cancel);
@@ -156,8 +159,18 @@ function TagMeter({ view }: { view: View }) {
   </>;
 }
 
-export function ArcadeBar({ view, story, send, children }: { view: View; story: boolean; send: Send; children?: ReactNode }) {
+export function ArcadeBar({ view, story, send, children, camera, browsing, onSheetChange }: {
+  view: View; story: boolean; send: Send; children?: ReactNode; camera?: string; browsing?: boolean;
+  onSheetChange?: (open: boolean) => void;
+}) {
   const [open, setOpen] = useState(false);
+  // The sheet obscures the stick and held buttons in portrait. Let the
+  // parent end those captures even if a route change closes the sheet.
+  useEffect(() => {
+    if (!open || !onSheetChange) return;
+    onSheetChange(true);
+    return () => onSheetChange(false);
+  }, [open, onSheetChange]);
   const id = useId();
   const { selected } = view;
   // Track the last two confirmed picks. Rejected commands and temporary
@@ -180,7 +193,7 @@ export function ArcadeBar({ view, story, send, children }: { view: View; story: 
   }
   return <div className="rv-arcade" role="group" aria-label="Arcade kit"
     data-story={story} data-kit={selected ?? 'none'}>
-    {selected && !open && <>
+    {selected && !open && !browsing && <>
       <TagMeter view={view} />
       <div className="rv-tag-stats">
         <span title="Health" role="img" aria-label={'Health ' + view.health}><Heart size={13} />{view.health}</span>
@@ -193,7 +206,7 @@ export function ArcadeBar({ view, story, send, children }: { view: View; story: 
           <button type="button" aria-keyshortcuts="Q" disabled={stopped || !view.canDodge}
             onClick={() => send({ type: 'dodge' })}><Footprints size={18} />Dodge</button>
         </>}
-        <Hold key={selected} tag send={send} steer={steer} zoom={view.zoom}
+        <Hold key={selected+':'+camera} tag send={send} steer={steer} zoom={view.zoom}
           disabled={!steer && (busy || view.recovering || view.tired || !count(view, selected))} active={!!view.action}>
           <Icon size={21} /><strong>Vepro</strong>
           <span>{items[selected].title} · {count(view, selected)}</span>
@@ -203,11 +216,11 @@ export function ArcadeBar({ view, story, send, children }: { view: View; story: 
     {!story && !open && swap && <button type="button" className="rv-swap" disabled={busy}
       aria-label={'Quick swap · ' + items[swap].title + ' · ' + count(view, swap)}
       title={'Quick swap · ' + items[swap].title}
-      onClick={() => select(swap)}>
+      {...touchAction(() => select(swap), !busy)}>
       <SwapIcon size={22} aria-hidden="true"/><ArrowLeftRight size={13} aria-hidden="true"/>
     </button>}
     <button type="button" className="rv-kit-toggle" aria-label="Kit" aria-controls={open ? id : undefined}
-      aria-expanded={open} onClick={() => setOpen(!open)}>
+      aria-expanded={open} {...touchAction(() => setOpen(!open))}>
       {open ? <X size={18} /> : <Backpack size={18} />}Kit
     </button>
     {open && <div id={id} className="rv-kit-sheet" onClick={e => {

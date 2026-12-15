@@ -8,7 +8,8 @@ for the separate store approval process.
 
 ## Prepare and test
 
-Use Node 22, JDK 17, Android SDK 36 and build tools 36.0.0. The project uses
+Use Node 22, JDK 17, Android SDK 36 and build tools 35.0.0 (AGP default)
+and 36.0.0 (CI verification). The project uses
 AGP 8.10.1 and Gradle 8.11.1. Both the wrapper and distribution have pinned
 SHA-256 checksums. From the repository root, run the focused checks.
 
@@ -23,17 +24,29 @@ required public socket and login settings. The build needs provider access
 and space for the [complete web collection](../../docs/full-app-download.md).
 
 ```sh
-npm --prefix webapp run android:sync:launcher
-cd webapp/android
-./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug
+npm --prefix webapp run android:check:launcher
 ```
+
+For just the test APK, use `npm --prefix webapp run android:debug:launcher`.
+Both commands write `webapp/android/app/build/outputs/apk/debug/app-debug.apk`.
+The existing `android:debug` command attempts to include the full collection
+and can exceed APK size limits.
 
 The script generates native icons and splash assets, builds and verifies the
 full web collection, then stages a separate copy in `android/build/launcher`.
-It omits APKs and only the image, model and binary paths selected from the
-complete app manifest under `assets/external/`. JavaScript, HTML, the manifest,
-icons and other local assets stay in the package. The original web build
-remains intact. A normal Capacitor sync switches back to the full package.
+It omits APKs and streams selected media from `assets/external/` and large
+game textures, models and binary buffers (at least 128 KiB each) from
+`assets/{tirana-streets,tirana-city-game,kart-royale,snooker-royal,pool-royale,chess-tokens,table-tennis}/`.
+Only files explicitly listed in the complete manifest with a matching local
+source path are eligible. JavaScript, HTML, map JSON, icons and sounds stay
+bundled. A normal Capacitor sync switches back to the full package.
+
+Use `--inspect` after the web build to see uncompressed byte totals from
+the complete manifest. These figures exclude generated catalog files and
+native dependencies. To check the actual debug APK, download and extract
+the debug workflow artifact, then run `sha256sum -c app-debug.apk.sha256`
+in its directory. CI checks the APK signature and confirms its media list
+matches the synchronized list. This debug APK uses a test certificate.
 
 For this launcher, WebView requests the listed media from the configured
 Capacitor HTTPS origin. Same-origin API and Socket.IO requests also reach

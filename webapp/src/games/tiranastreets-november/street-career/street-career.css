@@ -29,7 +29,10 @@
 .tsc-tools button { font-size:10px; padding:6px 10px; }
 .tsc-stick { position:absolute; z-index:4; left:18px; bottom:calc(70px + env(safe-area-inset-bottom,0px)); width:112px; height:112px; display:grid; place-items:center; border-radius:50%; border:1px solid #d4e6d9aa; background:#25475266; opacity:var(--control-opacity); }
 .tsc-stick>span { display:grid; place-items:center; width:50px; height:50px; border:1px solid #e5efdf; border-radius:50%; background:#3d6575c9; will-change:transform; pointer-events:none; }
-.tsc-look,.tsc-stick,.tsc-actions { touch-action:none; -webkit-user-select:none; user-select:none; }
+.tsc-look,.tsc-stick,.tsc-actions,
+.tsc .tsc-header button,.tsc .tsc-tools button,.tsc .tsc-context-action button {
+  touch-action:none; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none;
+}
 .tsc .ts-weapon-switcher { left:36px; right:auto; bottom:calc(210px + env(safe-area-inset-bottom,0px)); }
 .tsc-actions { position:absolute; z-index:4; right:14px; bottom:calc(54px + env(safe-area-inset-bottom,0px)); width:calc(var(--action-size)*2 + 8px); display:grid; grid-template-columns:repeat(2,var(--action-size)); grid-template-rows:minmax(48px,auto) repeat(3,var(--action-size)); gap:8px; opacity:var(--control-opacity); }
 .tsc-actions button { min-width:48px; width:100%; padding:4px; font-size:11px; line-height:1.1; border-radius:15px; font-weight:700; touch-action:none; }

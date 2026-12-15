@@ -1,3 +1,4 @@
+import { touchAction } from '../touchActions';
 import { PebbleIcon } from './PebbleIcon';
 import { lightDuration, paintReady as warmup, type NeonAction, type startNeon } from './neon.mjs';
 
@@ -22,7 +23,7 @@ export function NeonBar({ neon, index, laserReady, paintReady, choose, inkCount,
       {status}
     </span>}
     <button type="button" aria-keyshortcuts="6" aria-label="Laser" title="Laser light show"
-      data-active={age >= 0} disabled={!laserReady} onClick={() => choose('laser')}>
+      data-active={age >= 0} disabled={!laserReady} {...touchAction(() => choose('laser'), laserReady)}>
       <kbd>6</kbd>
       <svg viewBox="0 0 32 28" width="29" height="25" fill="none" aria-hidden="true">
         <path d="M16 23 1 9l7-5 8 19L24 4l7 5Z" fill="#39f2fc" opacity=".24"/>
@@ -36,7 +37,7 @@ export function NeonBar({ neon, index, laserReady, paintReady, choose, inkCount,
     <button type="button" aria-keyshortcuts="7" aria-label="Llastiqe" title="Llastiqe · Guralecë"
       data-ready={chain} data-active={inkSelected || linkedAt >= 0} aria-pressed={!!inkSelected}
       aria-description={inkCount === undefined ? undefined : inkCount + ' left'}
-      disabled={!paintReady || inkCount === 0} onClick={() => choose('paintball')}>
+      disabled={!paintReady || inkCount === 0} {...touchAction(() => choose('paintball'), paintReady && inkCount !== 0)}>
       <kbd>7</kbd>
       <PebbleIcon />
       {inkCount !== undefined && <b className="rv-uses">{inkCount}</b>}

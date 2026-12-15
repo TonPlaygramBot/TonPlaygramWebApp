@@ -79,6 +79,8 @@ export async function registerTelegramServiceWorker() {
       updateViaCache: 'none'
     });
 
+    // Embedded browsers can expose the API but suppress registration.
+    if (!registration) return;
     wireUpdateFlow(registration, hadController);
     registration.update().catch(() => {});
     setupUpdatePolling(registration);

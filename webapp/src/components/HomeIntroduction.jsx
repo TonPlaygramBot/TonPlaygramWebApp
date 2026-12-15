@@ -14,7 +14,6 @@ import {
 } from 'lucide-react';
 
 import { getGameThumbnail } from '../config/gameAssets.js';
-import SocialChannels from './SocialChannels.jsx';
 
 const featuredGames = [
   { key: 'poolroyale', name: 'Pool Royale', mode: '3D cue sports', to: '/games/poolroyale/lobby' },
@@ -44,7 +43,7 @@ export default function HomeIntroduction() {
       <div className="home-intro__hero">
         <div className="home-intro__glow" aria-hidden="true" />
         <div className="home-intro__eyebrow"><ShieldCheck size={13} /> PLAYER-FIRST GAMING</div>
-        <h1 id="home-intro-title"><span>TonPlayGram</span> is built for players, <em>not the house.</em></h1>
+        <h2 id="home-intro-title" className="text-2xl font-bold">Built for players</h2>
         <p className="home-intro__lede">A competitive gaming platform where skill, strategy and real players decide every match.</p>
         <div className="home-intro__principles" aria-label="Our player-first principles">
           <div className="home-intro__principle">
@@ -61,7 +60,6 @@ export default function HomeIntroduction() {
           <Link to="/games" className="home-intro__primary">Explore games <ArrowRight size={17} /></Link>
           <Link to="/ecosystem" className="home-intro__secondary">How it works</Link>
         </div>
-        <SocialChannels variant="hero" />
       </div>
 
       <div className="home-progress" aria-labelledby="home-progress-title">

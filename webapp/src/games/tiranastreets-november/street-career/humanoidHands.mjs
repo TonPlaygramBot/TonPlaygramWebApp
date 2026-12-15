@@ -179,6 +179,19 @@ export function correctTuriWalkFingers(bones,weight=1){
  }
 }
 
+// Blend the hand from the playing clip on approach and release. An
+// empty hand can close further than a hand wrapped around an object.
+export function blendTuriFreeHand(bones,side,closure,weight){
+ const wrist=bones.get(side+'hand'),digits=fistNormalCache.get(wrist)?.digits;
+ if(!digits || !(weight>0))return false;
+ const {turn}=gripScratch(wrist);
+ for(const {bone,hinge,rest,bend} of digits.joints){
+  turn.setFromAxisAngle(hinge,bend*2.36*closure).premultiply(rest);
+  bone.quaternion.slerp(turn,weight);
+ }
+ return true;
+}
+
 function poseTuriDigits(wrist,digits,amount,scale,displayRest){
  const weight=T.MathUtils.clamp(Number.isFinite(amount)?amount:0,0,1);
  if(!weight&&!displayRest)return;

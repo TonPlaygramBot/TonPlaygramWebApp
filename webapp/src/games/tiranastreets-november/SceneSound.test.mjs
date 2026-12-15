@@ -263,3 +263,124 @@ test('shorter or interrupted variation downloads leave basic texture playback in
   assert.equal(context.sources.length,4);
   assert.equal(context.sources.at(-1).buffer,sound.recordings.get('game-cues'));
 });
+
+test('recorded movement keeps the right shoe on odd slots across rain and dry ground',async t=>{
+  const {sound,context}=await mixer(t);
+  const loadCount=()=>fetch.mock.calls.filter(c=>String(c.arguments[0]).endsWith('street-art.mp3')).length;
+  assert.equal(loadCount(),0);
+  await Promise.all([sound.prepareWetTerrain(),sound.prepareWetTerrain()]);
+  assert.equal(loadCount(),1);
+  sound.footfall('step-paved',.5);
+  sound.footfall('step-wet',.6);
+  sound.footfall('step-soft',.5);
+  const [left,grit,right,splash,soft]=context.sources;
+  assert.equal(left.startArgs[1],0);
+  assert.equal(right.startArgs[1],.6);
+  assert.equal(soft.startArgs[1],1.2);
+  assert.equal(left.buffer,sound.recordings.get('stone'));
+  assert.equal(soft.buffer,sound.recordings.get('sand'));
+  assert.equal(grit.buffer,left.buffer);
+  assert.equal(splash.buffer,sound.recordings.get('water'));
+  assert.equal(splash.startArgs[1],1);
+  assert.ok(splash.startArgs[1]+splash.startArgs[2]<2);
+  sound.lift();
+  assert.equal(context.sources.at(-1).buffer,sound.recordings.get('game-cues'));
+  assert.equal(context.sources.at(-1).startArgs[1],1.8);
+  assert.equal(sound.foleyBuffers.size,0);
+});
+
+test('a stationary landing settles both boots, a running landing lets the stride supply the second boot',async t=>{
+  const {sound,context}=await mixer(t);
+  sound.landing('step-soft',0);
+  const [first,grain,second]=context.sources;
+  assert.ok(first && grain && second);
+  assert.equal(first.buffer,sound.recordings.get('sand'));
+  assert.equal(first.buffer,second.buffer);
+  assert.ok(second.startArgs[0] > first.startArgs[0]);
+  assert.ok(first.next.next.next.pan.value*second.next.next.next.pan.value<0);
+  sound.landing('step-paved',6.2);
+  assert.ok(context.sources.slice(0,3).every(s=>s.stopped));
+  assert.equal(context.sources.length,5);
+  assert.equal(sound.foleyBuffers.size,0);
+});
+
+test('missing movement banks stay silent and do not play late after decode',async t=>{
+  const {sound,context}=await mixer(t,false);
+  sound.lift();
+  sound.footfall('step-paved',.5);
+  sound.landing('step-soft',0);
+  assert.equal(sound.activeVoices,0);
+  sound.recordings.set('stone',{duration:3.6});
+  assert.equal(context.sources.length,0);
+  sound.footfall('step-paved',.6);
+  assert.equal(context.sources.length,2);
+  assert.equal(context.sources[0].startArgs[1],0);
+});
+
+test('march footsteps share recorded left and right takes and stop for rides, slips, spectator and pause',async t=>{
+  const {MarchAudio}=await import('./revolucion/sound.ts');
+  const audio=new MarchAudio(),ctx=new Context();
+  const bank={duration:3.6},water={duration:7};
+  t.after(()=>audio.dispose());
+  await ctx.resume();
+  Object.assign(audio,{enabled:true,shoeBank:bank,art:water,ctx,master:ctx.createGain()});
+  const f={elapsed:0,player:{x:0,z:0},session:{camera:{kind:'third'}},
+    duel:{player:{facing:0},sounds:[]},tour:{ride:{active:-1,speed:0,chasers:[]}}};
+  const walk=()=>{
+    for(let i=0;i<24;i++){
+      f.elapsed+=1/60;
+      f.player.x+=4.2/60;
+      audio.arcade(f);
+    }
+  };
+  walk();
+  assert.equal(ctx.sources.length,1);
+  assert.equal(ctx.sources[0].buffer,bank);
+  f.session.weather='rain';
+  walk();
+  assert.equal(ctx.sources.length,3);
+  assert.equal(ctx.sources[1].startArgs[1],.6);
+  assert.equal(ctx.sources[2].buffer,water);
+  f.session.camera.kind='spectator';
+  walk();
+  f.session.camera.kind='third';
+  f.slip={age:0};
+  walk();
+  assert.equal(ctx.sources.length,3);
+  f.slip.age=-1;
+  f.tour.ride.active=0;
+  // Engine audio is orthogonal to the footstep bus.
+  audio.updateRide=()=>{};
+  walk();
+  assert.equal(ctx.sources.length,3);
+  audio.enable(false);
+  assert.ok(ctx.sources.every(s=>s.stopped && s.disconnected));
+  assert.equal(audio.arcadeVoices.size,0);
+});
+
+test('decoded progress uses only the recorded object clicks and fabric, including the midpoint',async t=>{
+  const {sound,context}=await mixer(t);
+  const bank=sound.recordings.get('game-cues');
+  sound.actionProgress(10,12,10);
+  sound.actionProgress(11,12);
+  sound.actionProgress(12,0,undefined,12);
+  sound.actionProgress(12,0,undefined,12);
+  assert.deepEqual(context.sources.map(s=>s.startArgs[1]),[2.4,1.8,1.8,3,1.8]);
+  assert.ok(context.sources.every(s=>s.buffer===bank));
+  assert.ok(context.sources.slice(0,3).every(s=>s.stopped));
+  assert.equal(sound.foleyBuffers.size,0);
+});
+
+test('an empty gesture produces fabric and air, and contact is separate recorded Foley',async t=>{
+  const {sound,context}=await mixer(t);
+  sound.event('punch');
+  sound.event('kick');
+  assert.deepEqual(context.sources.map(s=>s.startArgs[1]),[1.8,1.2,1.8,1.2]);
+  assert.ok(context.sources[1].startArgs[0]<context.sources[3].startArgs[0]);
+  sound.event('melee-hit');
+  sound.event('block');
+  assert.ok(context.sources.slice(4).every(s=>s.startArgs[1]<1.2));
+  assert.equal(context.sources.length,6);
+  assert.ok(context.sources.every(s=>s.buffer===sound.recordings.get('game-cues')));
+  assert.equal(sound.foleyBuffers.size,0);
+});

@@ -135,6 +135,9 @@ function buildHeaders(base = {}) {
 }
 
 export async function post(path, body, token) {
+  // A missing transfer response can mean a successful debit. Do not replay it.
+  const transfer = path === '/api/account/send';
+  const uncertain = { error: 'Transfer unconfirmed. Check your history before sending again.' };
   const headers = buildHeaders({ 'Content-Type': 'application/json' });
   if (token) headers['Authorization'] = `Bearer ${token}`;
 
@@ -144,9 +147,10 @@ export async function post(path, body, token) {
       method: 'POST',
       headers,
       body: JSON.stringify(body)
-    });
+    }, transfer ? 0 : undefined);
+    if (transfer && res.status >= 500) return uncertain;
   } catch (err) {
-    return { error: 'Network request failed' };
+    return transfer ? uncertain : { error: 'Network request failed' };
   }
 
   // Read response as text first to handle non-JSON replies gracefully
@@ -154,7 +158,7 @@ export async function post(path, body, token) {
   try {
     text = await res.text();
   } catch {
-    return { error: 'The server did not finish its response. Please retry.' };
+    return transfer ? uncertain : { error: 'The server did not finish its response. Please retry.' };
   }
   let data;
   try {
@@ -163,6 +167,7 @@ export async function post(path, body, token) {
     if (res.status === 429) {
       return { error: 'Too many requests. Please wait a moment and try again.' };
     }
+    if (transfer) return uncertain;
     // Provide a generic error instead of exposing parse details
     return { error: res.ok ? 'The server returned an unreadable response. Please retry.' : `Server error (${res.status}). Please retry.` };
   }
@@ -785,6 +790,11 @@ export function registerWalletPasskey(telegramId, passkeyId, publicKey) {
 
 // ----- Account based wallet -----
 
+// Only the most recently requested owner can replace this tab's account.
+// Multiple callers registering the same owner may complete in either order.
+let requestedOwner;
+let ownerRevision = 0;
+
 export function createAccount(telegramId, googleProfile, accountId, walletAddress) {
   const body = {};
   const normalizedTelegramId = normalizeTelegramId(telegramId);
@@ -800,6 +810,11 @@ export function createAccount(telegramId, googleProfile, accountId, walletAddres
       : walletAddress
         ? `ton:${String(walletAddress).toLowerCase()}`
         : 'guest';
+  if (requestedOwner !== ownerKey) {
+    requestedOwner = ownerKey;
+    ownerRevision++;
+  }
+  const revision = ownerRevision;
   const existingAccountId = (() => {
     if (accountId) return accountId;
     if (typeof window === 'undefined') return null;
@@ -823,6 +838,7 @@ export function createAccount(telegramId, googleProfile, accountId, walletAddres
     body.walletAddress = walletAddress;
   }
   return post('/api/account/create', body).then((response) => {
+    if (revision !== ownerRevision) return { error: 'Account changed' };
     if (
       typeof window !== 'undefined' &&
       response?.accountId &&

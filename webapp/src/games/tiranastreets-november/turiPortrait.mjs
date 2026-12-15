@@ -2,11 +2,11 @@ import {prepareHumanMaterials} from './street-career/humanMaterials.mjs';
 
 // The Hija portrait has baked highlights and a dark patch on opposite profiles.
 // Mask in the original mesh coordinates (metres), before skinning. This
-// keeps the correction on the nose across UV seams and animated head turns.
-function softenBridge(material) {
+// keeps each correction anchored across UV seams and animated head turns.
+function balanceHead(material) {
   const previous = material.onBeforeCompile;
   const previousKey = material.customProgramCacheKey();
-  material.customProgramCacheKey = () => previousKey + ':turi-hija-bridge-v2';
+  material.customProgramCacheKey = () => previousKey + ':turi-hija-head-v3';
   material.onBeforeCompile = function(shader, renderer) {
     previous.call(this, shader, renderer);
     const varying = 'varying vec3 vTuriRest;\n';
@@ -35,7 +35,23 @@ function softenBridge(material) {
        side *= smoothstep(0.064, 0.082, vTuriRest.z);
        float level = totalEmissiveRadiance.g;
        float lift = smoothstep(0.010, 0.057, level) * max(0.295 - level, 0.0);
-       if (gl_FrontFacing) totalEmissiveRadiance += side * lift * vec3(1.20, 0.67, 0.485);`
+       if (gl_FrontFacing) totalEmissiveRadiance += side * lift * vec3(1.20, 0.67, 0.485);
+
+       // A separate island of dark speckles below the rear hairline.
+       // These bounds are in bind space. Preserve the original fade above
+       // the nape and exclude the ears, front of the neck and beard.
+       if (gl_FrontFacing && vTuriRest.z < -0.040 && vTuriRest.y < 1.536) {
+         float nape = smoothstep(0.040, 0.069, -vTuriRest.z)
+                    * (1.0 - smoothstep(0.058, 0.073, abs(vTuriRest.x)))
+                    * (1.0 - smoothstep(1.521, 1.536, vTuriRest.y));
+         // Linear colours sampled from the adjoining skin on the same
+         // atlas, including the darker collar edge and the hairline.
+         vec3 skin = mix(vec3(0.714, 0.281, 0.151), vec3(0.811, 0.353, 0.194),
+                         smoothstep(1.482, 1.496, vTuriRest.y));
+         skin *= 1.0 - 0.12 * smoothstep(1.506, 1.532, vTuriRest.y);
+         float speckle = 1.0 - smoothstep(0.80, 1.04, level / skin.g);
+         totalEmissiveRadiance = mix(totalEmissiveRadiance, skin, nape * speckle);
+       }`
     );
   };
 }
@@ -79,7 +95,7 @@ export function prepareTuriPortrait(root, options) {
         mesh.material.emissiveMap && mesh.material.userData.humanSurfacePrepared &&
         mesh.geometry.attributes.position.count === 130154 && mesh.geometry.index?.count === 288306) {
       skeleton = mesh.skeleton;
-      softenBridge(mesh.material);
+      balanceHead(mesh.material);
     }
   });
   if (skeleton && hands?.skeleton === skeleton && sleeve?.skeleton === skeleton) {

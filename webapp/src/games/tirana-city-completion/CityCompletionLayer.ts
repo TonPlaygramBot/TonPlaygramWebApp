@@ -1,3 +1,4 @@
+import {fixtureBase,type PavingSource} from '../tirana-neighbourhood/raisedPaving';
 import {keepInferredTree,keepLampCollider} from '../tirana-environment/fixturePlacement.mjs';
 import {keepStaticFixture} from '../tirana-environment/urbanLampRegistry.mjs';
 import {LitterBinDetail,DUMPSTER_DETAIL} from './LitterBinDetail';
@@ -33,7 +34,9 @@ export class CityCompletionLayer {
  private fixtures:Nearby<Fixture>;private bays:Nearby<Point&{yaw:number;w:number;d:number}>;private arrowPoints:Nearby<Point&{yaw:number}>;
  private activeLenses:{id:string;index:number;lit:number}[]=[];
  private selected:Fixture[]=[];private rows=1;private color=new T.Color();
- constructor(options:TreeLayerOptions & {standalone?:boolean}={},data=CITY_COMPLETION,private readonly controls?:SoloSignalPresentation, readTree?:(tree:CanopyTree)=>CanopyTree){
+ private readonly paving?:PavingSource;
+ constructor(options:TreeLayerOptions & {standalone?:boolean;paving?:PavingSource}={},data=CITY_COMPLETION,private readonly controls?:SoloSignalPresentation, readTree?:(tree:CanopyTree)=>CanopyTree){
+  this.paving=options.paving;
   this.group.name='Tirana:mapped-city-completion';
   this.group.add(this.litterDetail.group,this.dumpsterDetail.group);
   const trackExclusion=options.track?ribbonExclusion(options.track):()=>false;
@@ -104,19 +107,33 @@ export class CityCompletionLayer {
   this.trees.update(seconds,viewer,battery,false,treeCamera);
   if(seconds>=this.last&&seconds-this.last<.25){this.updateSignalLenses(seconds);return;}this.last=seconds;
   const radius=battery?110:210;
-  const mounted=new Set<string>();
+  // Each fixture has one support height for all its material batches,
+  // label, signal lenses and replacement GLB. Never mutate source rows.
+  const mounted=new Map<Point,number>();
   for(const [name,b] of this.batches){
    const points=b.near(viewer,radius,battery?Math.min(b.capacity,40):b.capacity);let n=0;
-   const upgraded=name==='litter_bin'?this.litterDetail.update(points,viewer,battery):name==='waste_container'?this.dumpsterDetail.update(points,viewer,battery):null;
-   for(const p of points){if(upgraded?.has(p)){mounted.add((p as Fixture).id);continue;}const scale=p.scale||1,m=this.matrix(p.x,p.y??.065,p.z,p.yaw||0,scale,scale,scale);for(const mesh of b.meshes)mesh.setMatrixAt(n,m);if(name!=='shrub')mounted.add((p as Fixture).id);n++;}
+   if(name!=='shrub')for(const p of points)mounted.set(p,fixtureBase(this.paving,p.x,p.z,p.y??.065));
+   const detail=name==='litter_bin'?this.litterDetail:name==='waste_container'?this.dumpsterDetail:undefined;
+   const upgraded=detail?.update(points,viewer,battery,mounted);
+   // Baked small bins start at +8 cm. Both wheeled meshes start at +1.5 cm.
+   const toe=name==='litter_bin' ? .08 : name==='waste_container' ? .015 : 0;
+   for(const p of points){
+    if(upgraded?.has(p))continue;
+    const scale=p.scale||1;
+    const y=(mounted.get(p)??p.y??.065)-toe*scale;
+    const m=this.matrix(p.x,y,p.z,p.yaw||0,scale,scale,scale);
+    for(const mesh of b.meshes)mesh.setMatrixAt(n,m);
+    n++;
+   }
    for(const mesh of b.meshes){mesh.count=n;mesh.visible=n>0;mesh.castShadow=!battery&&name!=='shrub';mesh.instanceMatrix.needsUpdate=true;}
   }
-  this.selected=this.fixtures(viewer,radius,battery?64:128).filter(p=>mounted.has(p.id));this.signs.count=0;this.lenses.count=0;this.activeLenses.length=0;
+  this.selected=this.fixtures(viewer,radius,battery?64:128).filter(p=>mounted.has(p));this.signs.count=0;this.lenses.count=0;this.activeLenses.length=0;
   const uv=this.signs.geometry.getAttribute('instanceAtlas') as T.InstancedBufferAttribute;
   for(const p of this.selected){
+   const y=mounted.get(p)!;
    const glyph=this.glyphs.get(this.key(p));
    if(glyph!==undefined){const n=this.signs.count++,large=p.kind==='direction',sx=large?3.22:.74,sy=large?1.12:.80;
-    const m=this.matrix(p.x+Math.sin(p.yaw)*.041,p.y+(large?3.23:2.43),p.z+Math.cos(p.yaw)*.041,p.yaw,sx,sy,1);this.signs.setMatrixAt(n,m);uv.setXYZW(n,(glyph%8+(large?.01:.25))/8,1-(Math.floor(glyph/8)+.99)/this.rows,(large?.98:.5)/8,.98/this.rows);
+    const m=this.matrix(p.x+Math.sin(p.yaw)*.041,y+(large?3.23:2.43),p.z+Math.cos(p.yaw)*.041,p.yaw,sx,sy,1);this.signs.setMatrixAt(n,m);uv.setXYZW(n,(glyph%8+(large?.01:.25))/8,1-(Math.floor(glyph/8)+.99)/this.rows,(large?.98:.5)/8,.98/this.rows);
    }
    if(p.kind==='traffic_signals'){
     if(this.controls)this.activeLenses.push({id:p.id,index:this.lenses.count,lit:-2});
@@ -126,7 +143,7 @@ export class CityCompletionLayer {
     const phase=((seconds%48)+48)%48,axis=Math.abs(Math.sin(p.yaw))>.707?1:0;
     const green=axis===0?phase<19:phase>=24&&phase<43,amber=axis===0?phase>=19&&phase<22:phase>=43&&phase<46;
     const lit=this.controls?-1:green?2:amber?1:0;
-    for(let k=0;k<3;k++){const n=this.lenses.count++;this.lenses.setMatrixAt(n,this.matrix(p.x+Math.sin(p.yaw)*.307,p.y+3.8-k*.35,p.z+Math.cos(p.yaw)*.307,p.yaw));this.lenses.setColorAt(n,this.color.setHex(k===lit?[0xff3628,0xffb62a,0x3ce486][k]:0x17231e));}
+    for(let k=0;k<3;k++){const n=this.lenses.count++;this.lenses.setMatrixAt(n,this.matrix(p.x+Math.sin(p.yaw)*.307,y+3.8-k*.35,p.z+Math.cos(p.yaw)*.307,p.yaw));this.lenses.setColorAt(n,this.color.setHex(k===lit?[0xff3628,0xffb62a,0x3ce486][k]:0x17231e));}
    }
   }
   this.updateSignalLenses(seconds);

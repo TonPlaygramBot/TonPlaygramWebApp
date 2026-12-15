@@ -1,3 +1,6 @@
+import {streetLabel} from '../tirana-street-detail/streetLabels.mjs';
+export {streetLabel};
+
 // Names and coordinates come from the playable map. Never join parallel
 // carriageways, separated parts of a street or different levels with a chord.
 const prefix=/^(rruga|bulevardi|sheshi|shëtitorja|shetitorja|rrugica)\s+/i;
@@ -13,9 +16,12 @@ export function streetIndex(world){
   if(cached.has(world))return cached.get(world);
   const [left,top,right,bottom]=world.bounds;
   const inside=([x,z])=>x>=left&&x<=right&&z>=top&&z<=bottom;
-  const names=new Map(), keys=new Map();
+  const names=new Map(), keys=new Map(), former=new Map();
   for(const segment of world.roads){
-    const {name,a,b}=segment;
+    // The same archived edge may have lettering verified after the map
+    // was built. Keep the original row for geometry and node comparisons.
+    const {a,b}=segment;
+    const name=streetLabel(segment);
     if(!name||!accessible(segment)||!inside(a)||!inside(b)||(a[0]===b[0]&&a[1]===b[1]))continue;
     let street=keys.get(name);
     if(!street){
@@ -30,14 +36,36 @@ export function streetIndex(world){
       keys.set(name,street);
     }
     street.segments.push(segment);
+    if(segment.name && segment.name!==name){
+      const old=keyForStreet(segment.name);
+      if(old!==street.key){
+        if(!former.has(old))former.set(old,[]);
+        former.get(old).push({segment,street});
+      }
+    }
   }
-  const index={names,keys};
+  const index={names,keys,former};
   cached.set(world,index);
   return index;
 }
 
 export function selectedStreet(index,point){
-  return point?.id?.startsWith('street:')?index.names.get(point.id.split('@')[0]):undefined;
+  if(!point?.id?.startsWith('street:'))return;
+  const key=point.id.split('@')[0],current=index.names.get(key);
+  // A saved pin can still carry the old spelling. Only relink it on the
+  // edited edge itself. At a shared endpoint prefer a still-valid key.
+  const edits=index.former?.get(key);
+  if(edits){
+    const matches=road=>onSegment(road,point);
+    const edit=edits.find(({segment})=>matches(segment));
+    if(edit&&!current?.segments.some(matches))return edit.street;
+  }
+  return current;
+}
+function onSegment({a,b},point){
+  const dx=b[0]-a[0],dz=b[1]-a[1];
+  const t=Math.min(1,Math.max(0,((point.x-a[0])*dx+(point.z-a[1])*dz)/(dx*dx+dz*dz)));
+  return Math.hypot(point.x-a[0]-dx*t,point.z-a[1]-dz*t)<.0001;
 }
 function accessible(s){
   return s.access!=='private'&&s.access!=='no' && !s.tunnel &&
@@ -130,8 +158,8 @@ export function streetLabels(index,roads,view,width,occupied=[]){
   const candidates=[];
   const chosen=new Set();
   for(const road of roads){
-    if(!road.name||!accessible(road))continue;
-    const street=index.keys.get(road.name);
+    if(!accessible(road))continue;
+    const street=index.keys.get(streetLabel(road));
     if(!street)continue;
     const dx=road.b[0]-road.a[0],dz=road.b[1]-road.a[1];
     const x=(road.a[0]+dx*.5-view.x)/scale,z=(road.a[1]+dz*.5-view.z)/scale;

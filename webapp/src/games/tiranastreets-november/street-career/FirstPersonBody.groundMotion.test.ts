@@ -1,6 +1,10 @@
+import {readFile} from 'node:fs/promises';
 import {expect,test} from 'vitest';
 import * as T from 'three';
+import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
+import {MeshoptDecoder} from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import {FirstPersonBody} from './FirstPersonBody';
+import {humanoidBones,normalizePlayableHuman} from './humanoidRig.mjs';
 import {createBody,MOTOR} from './playerCore.mjs';
 import type {Actor} from '../cityBaseRenderer';
 import type {Player} from '../shared/engine.mjs';
@@ -34,4 +38,123 @@ test('the rendered unarmed body mixes a measured Walk and Run, and stops against
   sample(MOTOR.run,0,16); // measured displacement blocked while the previous report is stale
   expect(weight(actor.idle)).toBeCloseTo(1);
   expect(weight(actor.run)).toBeCloseTo(0);
+});
+
+test('Career and Royale Turi keep the live stride during an interrupted walk, run, pause and reversal',async()=>{
+  const data=await readFile(new URL('../../../../public/assets/tirana-streets/players/turi-b-hija-c99d2b79.glb',import.meta.url));
+  const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  loader.register(()=>({name:'EXT_texture_webp',loadTexture:async()=>new T.Texture()}));
+  const gltf=await loader.parseAsync(data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength),'');
+  const group=normalizePlayableHuman(gltf.scene);
+  const bones=humanoidBones(group);
+  const feet=['leftfoot','rightfoot'].map(name=>bones.get(name)!);
+  for(const royale of [false,true]){
+    const mixer=new T.AnimationMixer(group);
+    const clips=Object.fromEntries(gltf.animations.map(clip=>[clip.name,mixer.clipAction(clip)]));
+    const actor={model:'local-player',group,mixer,clips,idle:clips.Idle,walk:clips.Walk,run:clips.Run} as Actor;
+    const player={x:0,z:0,speed:0,health:100,lastDamage:-100,weapon:'',nextShot:0} as Player;
+    const body=createBody(),rig=new FirstPersonBody(new T.Scene());
+    let time=0;
+    const frame=(speed:number,dt=1/60)=>{
+      player.speed=speed;body.travelZ=-speed;time+=dt;
+      rig.update(actor,player,body,time,dt,undefined,false,undefined,undefined,royale);
+    };
+    const weights=()=>[actor.idle!,actor.walk!,actor.run!].map(a=>a.isRunning()?a.getEffectiveWeight():0);
+    try{
+      for(let i=0;i<15;i++)frame(0);
+      for(let i=0;i<7;i++)frame(MOTOR.walk);
+      const [idle,walk]=weights();
+      expect(idle).toBeGreaterThan(0);
+      expect(walk).toBeGreaterThan(idle);
+      const phase=actor.walk!.time/actor.walk!.getClip().duration;
+      frame(MOTOR.run);
+      const [idleAfter,walkAfter,runAfter]=weights();
+      expect(runAfter).toBeGreaterThan(0);
+      expect(idleAfter).toBeLessThan(idle);
+      expect(walkAfter).toBeLessThan(walk);
+      expect(idleAfter+walkAfter+runAfter).toBeCloseTo(1,6);
+      const run=actor.run!,walkAction=actor.walk!;
+      expect(run.time-run.getEffectiveTimeScale()/60).toBeCloseTo(phase*run.getClip().duration,6);
+      const snapshot=()=>[...weights(),mixer.time,actor.idle!.time,walkAction.time,run.time];
+      const paused=snapshot();
+      const planted=feet.map(foot=>foot.getWorldPosition(new T.Vector3()));
+      for(let i=0;i<8;i++)frame(MOTOR.run,0);
+      expect(snapshot()).toEqual(paused);
+      feet.forEach((foot,i)=>expect(foot.getWorldPosition(new T.Vector3()).distanceTo(planted[i])).toBeLessThan(1e-5));
+      const previousTime=walkAction.time;
+      frame(1);
+      expect(weights()[1]).toBeGreaterThan(walkAfter);
+      expect(walkAction.time).toBeCloseTo(previousTime+walkAction.getEffectiveTimeScale()/60,6);
+      for(let i=0;i<24;i++){
+        const previous=weights();
+        frame([0,MOTOR.walk,MOTOR.run,MOTOR.run,MOTOR.run,1][i%6]);
+        const current=weights();
+        expect(current.reduce((a,b)=>a+b)).toBeCloseTo(1,6);
+        current.forEach((w,k)=>expect(Math.abs(w-previous[k])).toBeLessThan(.094));
+      }
+      for(let i=0;i<13;i++)frame(0);
+      expect(weights()).toEqual([1,0,0]);
+    }finally{rig.dispose();mixer.stopAllAction();}
+  }
+},20000);
+
+test('Hija bends both knees, sits and reclines, then reverses without drifting during pause',async()=>{
+  const data=await readFile(new URL('../../../../public/assets/tirana-streets/players/turi-b-hija-c99d2b79.glb',import.meta.url));
+  const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  loader.register(()=>({name:'EXT_texture_webp',loadTexture:async()=>new T.Texture()}));
+  const gltf=await loader.parseAsync(data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength),'');
+  const group=normalizePlayableHuman(gltf.scene);
+  const bones=humanoidBones(group);
+  const mixer=new T.AnimationMixer(group);
+  const clips=Object.fromEntries(gltf.animations.map(clip=>[clip.name,mixer.clipAction(clip)]));
+  const actor={model:'local-player',group,mixer,clips,idle:clips.Idle,walk:clips.Walk,run:clips.Run} as Actor;
+  const player={x:3,z:-9,speed:0,health:100,lastDamage:-100,weapon:'',nextShot:0} as Player;
+  const body=createBody(),rig=new FirstPersonBody(new T.Scene());
+  body.y=2;
+  const point=(name:string)=>bones.get(name)!.getWorldPosition(new T.Vector3());
+  const height=(name:string)=>point(name).y-body.y;
+  let time=0;
+  const frame=(dt=1/60)=>{time+=dt;rig.update(actor,player,body,time,dt,undefined,false)};
+  const hold=(frames:number)=>{for(let n=0;n<frames;n++)frame()};
+  const pause=()=>{
+    const keys=['hips','head','leftfoot','righttoebase','leftleg','rightleg'];
+    const positions=keys.map(point);
+    for(let n=0;n<6;n++)frame(0);
+    keys.forEach((key,i)=>expect(point(key).distanceTo(positions[i])).toBeLessThan(1e-5));
+  };
+  try{
+    hold(32);
+    const top=height('hips');
+    body.crouched=true;
+    body.eye=MOTOR.crouchEye;
+    frame();
+    expect(Math.abs(top-height('hips'))).toBeLessThan(.02);
+    hold(6);pause();hold(15);
+    for(const side of ['left','right']){
+      expect(height(side+'leg')).toBeGreaterThan(height(side+'foot')+.15);
+      expect(height(side+'toebase')).toBeGreaterThan(.02);
+      expect(height(side+'toebase')).toBeLessThan(.07);
+    }
+    expect(top-height('hips')).toBeGreaterThan(.45);
+    body.resting=true;
+    hold(32);pause();
+    expect(height('head')).toBeGreaterThan(.65);
+    hold(48);pause();
+    expect(height('hips')).toBeGreaterThan(.10);
+    expect(height('head')).toBeGreaterThan(.10);
+    expect(height('head')).toBeLessThan(.23);
+    expect(body.y).toBe(2);
+    expect(player).toMatchObject({x:3,z:-9,health:100});
+    body.resting=false;
+    hold(60);
+    expect(height('head')).toBeGreaterThan(.72);
+    body.crouched=false;
+    body.eye=MOTOR.eye;
+    hold(20);
+    expect(height('hips')).toBeGreaterThan(.85);
+  }finally{
+    rig.dispose();
+    mixer.stopAllAction();
+    mixer.uncacheRoot(group);
+  }
 });

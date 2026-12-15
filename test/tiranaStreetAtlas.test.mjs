@@ -4,6 +4,9 @@ import {streetIndex,streetLabels,streetPoint,selectedPath,placeIndex,selectedStr
   from '../webapp/src/games/tirana-city-source/streetAtlas.mjs';
 import {readFavorites,writeFavorites} from '../webapp/src/games/tiranastreets-november/map/mapCore.mjs';
 import {WORLD} from '../webapp/src/games/tiranastreets-november/shared/world.mjs';
+import {NAME_REVISIONS} from '../webapp/src/games/tirana-street-detail/nameRevisions.mjs';
+import {nearbyStreet} from '../webapp/src/games/tiranastreets/map/playerLocation.mjs';
+import {streetJunctions} from '../webapp/src/games/tiranastreets/map/streetJunctions.mjs';
 
 const road=(name,a,b,props={})=>({a,b,name,w:8,walk:false,...props});
 const sample={bounds:[0,0,500,500],origin:WORLD.origin,roads:[
@@ -39,6 +42,31 @@ test('pins on the same road have stable separate identities across save, rename 
   assert.equal(saved[0].name,'My stop');
   assert.equal(selectedStreet(index,{id:'place:2'}),undefined);
 });
+test('revised sign names stay on their source edges in labels, junctions, player location and older favourites',()=>{
+  const [x,z,bx,bz,old,next,way,,nodeA,nodeB]=NAME_REVISIONS.find(r=>r[5]==='Rruga Musa Karapici');
+  const changed=road(old,[x,z],[bx,bz],{way,nodeA,nodeB});
+  const unchanged=road(old,[x-50,z],[x,z],{nodeB:nodeA});
+  const other=road('Cross',[bx,bz],[bx+45,bz],{nodeA:nodeB});
+  const world={bounds:[x-200,z-220,x+200,z+220],origin:WORLD.origin,roads:[changed,unchanged,other]};
+  const atlas=streetIndex(world),corrected=atlas.keys.get(next),original=atlas.keys.get(old);
+  assert.deepEqual(corrected.segments,[changed]);
+  assert.deepEqual(original.segments,[unchanged]);
+  assert.equal(changed.name,old);
+  assert.equal(streetJunctions(atlas,atlas.keys.get('Cross'),()=>world.roads)[0].streets[0],corrected);
+  const anchor={x:(x+bx)/2,z:(z+bz)/2};
+  assert.equal(nearbyStreet([changed],anchor).name,next);
+  assert.equal(streetLabels(atlas,[changed],{x:x-180,z:z-280,w:360,h:800},360)[0].name,next);
+  const pin={...anchor,name:'My corner',id:original.key+'@'+anchor.x+','+anchor.z};
+  let data;
+  const storage={setItem:(k,v)=>{data=v;},getItem:()=>data};
+  assert.ok(writeFavorites(storage,[pin],world));
+  const [saved]=readFavorites(storage,world);
+  assert.equal(selectedStreet(atlas,saved),corrected);
+  assert.equal(saved.name,pin.name);
+  assert.equal(saved.id,pin.id);
+  assert.equal(selectedStreet(atlas,{...pin,x,z}),original);
+  assert.equal(selectedStreet(atlas,{...pin,x:x-10,z}),original);
+});
 test('exact road names rank before businesses and personal favourites do not leak global results',()=>{
   const anchor={x:0,z:60};
   const places=placeIndex([{x:88,z:42,name:'Dibrës Café'},{x:12,z:0,name:'ATM · Blloku'}]);
@@ -71,6 +99,15 @@ test('both actual worlds expose the same named street network and local spelling
   const race=streetIndex(racing);
   assert.deepEqual([...race.names.keys()].sort(),[...career.names.keys()].sort());
   assert.ok(career.names.size>1500);
+  for(const atlas of [career,race]){
+    for(const name of ['Rruga Ramazan Zakja','Rruga Adriatik Isakaj','Rruga Tomor Malasi','Rruga Musa Karapici']){
+      const match=atlasResults(atlas,[],name,origin)[0];
+      assert.equal(match.name,name);
+      const street=selectedStreet(atlas,match);
+      assert.ok(street.segments.some(s=>s.name!==name));
+      assert.equal(nearbyStreet(street.segments,match).name,name);
+    }
+  }
   for(const query of ['myslym shyri','rr elbasanit','rr kavajes','Hoxha Tahsim','Ali Demi','blv deshmoret e kombit']){
     const p=atlasResults(career,[],query,origin)[0];
     assert.ok(p?.available,query);

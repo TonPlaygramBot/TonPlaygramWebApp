@@ -12,6 +12,35 @@ public class LauncherRoutesTest {
     private final Set<String> media = Collections.singleton(image);
 
     @Test
+    public void onlyInterceptsHttpsSubrequestsToTheExactBridgeOrigin() {
+        String origin = "https://app.example.org";
+        assertTrue(LauncherRoutes.sameOriginSubrequest(false, origin, "https", "app.example.org"));
+        assertFalse(LauncherRoutes.sameOriginSubrequest(true, origin, "https", "app.example.org"));
+        assertFalse(LauncherRoutes.sameOriginSubrequest(false, origin, "http", "app.example.org"));
+        assertFalse(LauncherRoutes.sameOriginSubrequest(false, origin, "https", "app.example.org:443"));
+        assertFalse(LauncherRoutes.sameOriginSubrequest(false, origin, "https", "app.example.org.invalid"));
+        assertFalse(LauncherRoutes.sameOriginSubrequest(false, origin, "https", "app.example.org@evil.test"));
+        assertFalse(LauncherRoutes.sameOriginSubrequest(false, origin, "https", null));
+    }
+
+    @Test
+    public void streamedGameAssetsMustBeListedAndUnderAKnownGameRoot() {
+        for (String game : new String[] {"tirana-streets", "tirana-city-game", "kart-royale",
+                                         "snooker-royal", "pool-royale", "chess-tokens", "table-tennis"}) {
+            String model = "/assets/" + game + "/models/level one/Avatar.gltf";
+            Set<String> listed = Collections.singleton(model);
+            assertTrue(LauncherRoutes.useNetwork("GET", model, listed));
+            assertTrue(LauncherRoutes.useNetwork("HEAD", model, listed));
+            assertFalse(LauncherRoutes.useNetwork("POST", model, listed));
+            assertFalse(LauncherRoutes.useNetwork("GET", model, media));
+        }
+        for (String path : new String[] {"/assets/icons/app.png", "/assets/tirana-streets-alt/model.glb",
+                "/assets/tirana-streets/../app.glb", "/assets/tirana-streets/map.json", "/assets/external/x.js"}) {
+            assertFalse(LauncherRoutes.useNetwork("GET", path, Collections.singleton(path)));
+        }
+    }
+
+    @Test
     public void requestsOnlyListedMedia() {
         assertTrue(LauncherRoutes.useNetwork("GET", image, media));
         assertTrue(LauncherRoutes.useNetwork("HEAD", image, media));

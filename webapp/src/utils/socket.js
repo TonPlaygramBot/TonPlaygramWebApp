@@ -31,8 +31,8 @@ function normalizeBaseUrl(rawUrl) {
 
 function loadMetaEnv() {
   try {
-    // eslint-disable-next-line no-new-func
-    const resolved = Function('try { return import.meta.env || {}; } catch (e) { return {}; }')();
+    // Literal import.meta.env lets Vite inject the Android socket endpoint.
+    const resolved = import.meta.env;
     if (resolved && typeof resolved === 'object') return resolved;
   } catch {
     // ignore

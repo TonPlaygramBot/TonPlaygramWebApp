@@ -1,3 +1,4 @@
+// @vitest-environment node
 import {readFile} from 'node:fs/promises';
 import {expect,test,vi} from 'vitest';
 import {Box3,InstancedMesh,Matrix4,Vector3} from 'three';
@@ -26,6 +27,13 @@ test('actual licensed bin loads without extra decoders, fits legacy clearance, a
   const size=box.getSize(new Vector3());
   expect(size.x).toBeCloseTo(1.56,2);expect(size.y).toBeCloseTo(1.285,2);expect(size.z).toBeCloseTo(.99,2);
   expect(box.min.y).toBeCloseTo(3.015,2);
+  layer.update(points,viewer,false,new Map([[points[0],.23]]));
+  box.makeEmpty();
+  for(const mesh of layer.group.children as InstancedMesh[]){
+   mesh.getMatrixAt(0,m);
+   box.union(mesh.geometry.boundingBox!.clone().applyMatrix4(m));
+  }
+  expect(box.min.y).toBeCloseTo(.23,3);
   expect(layer.update(points,viewer,true).size).toBe(0);
   expect(CITY_COMPLETION.fixtures.filter(p=>p.kind==='waste_container')).toHaveLength(600);
  }finally{layer.dispose();spy.mockRestore();vi.unstubAllGlobals();}

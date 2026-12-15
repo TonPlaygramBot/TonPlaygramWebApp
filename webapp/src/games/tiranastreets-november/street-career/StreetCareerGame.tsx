@@ -14,12 +14,11 @@ import {CityStatusHud} from './CityStatusHud';
 import {ArrowDown, ArrowUp, Crosshair, Hand, Map as MapIcon, Menu as MenuIcon, RotateCw, Shield, Zap} from 'lucide-react';
 import {CameraOverlay} from '../OpticalSight';
 import {touchAction} from '../touchActions';
-import {captureCityPointer} from '../captureCityPointer';
+import {useStreetButtons} from './useStreetButtons';
 import {
   useEffect,
   useRef,
   useState,
-  type PointerEvent as PE,
   type CSSProperties
 } from 'react';
 import {
@@ -61,7 +60,7 @@ const storage = () => {
 };
 type Panel = 'journal' | 'arsenal' | 'map' | 'economy' | null;
 const actionIcons: Record<string, typeof ArrowUp> = {
-  jump: ArrowUp, crouch: ArrowDown, vault: ArrowUp, interact: Hand,
+  jump: ArrowUp, rest: ArrowDown, rise: ArrowUp, crouch: ArrowDown, vault: ArrowUp, interact: Hand,
   aim: Crosshair, guard: Shield, reload: RotateCw, kick: Zap, holster: Hand
 };
 export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='normal', storyPreview=false }: { onExit: () => void; initialOperation?:string; initialDifficulty?:string; storyPreview?:boolean }) {
@@ -201,41 +200,19 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
     if (storyPreview) return;
     if (runtime.current?.start(id, difficulty)) setPanel(null);
   };
-  const pointer = (kind: string, enabled = true) => ({
-    onPointerDown: (e: PE<HTMLElement>) => {
-      if (!enabled || !view?.ready || view.paused || panel || failure ||
-          (e.pointerType === 'mouse' && e.button !== 0)) return;
-      e.preventDefault();
-      const input = runtime.current?.input;
-      if (
-        input?.pointerDown(
-          e.pointerId,
-          kind,
-          e.clientX,
-          e.clientY
-        )
-      )
-        captureCityPointer(e.currentTarget,e.pointerId,id=>input.pointerUp(id));
-    },
-    onPointerMove: (e: PE<HTMLElement>) =>
-      runtime.current?.input.pointerMove(e.pointerId, e.clientX, e.clientY),
-    onPointerUp: (e: PE<HTMLElement>) =>
-      runtime.current?.input.pointerUp(e.pointerId),
-    onPointerCancel: (e: PE<HTMLElement>) =>
-      runtime.current?.input.pointerUp(e.pointerId),
-    onLostPointerCapture: (e: PE<HTMLElement>) =>
-      runtime.current?.input.pointerUp(e.pointerId)
-  });
+  const failure = error || view?.graphicsError;
+  const pointer = useStreetButtons(view?.ready && !view.paused && !panel && !failure
+    ? runtime.current?.input : undefined);
   const board=runtime.current?.simulation.dispatch;
   const dispatchTask=runtime.current?.simulation.dispatchTask?.();
   const arrival=runtime.current?.simulation.dispatchArrival;
   const marketTask=runtime.current?.simulation.marketDeliveryTask();
   const skiTask=runtime.current?.simulation.lanaSkiMapTask();
   const context = view?.actions.find(a=>a.id==='interact'&&a.visible);
+  const rest = view?.actions.find(a=>(a.id==='rest'||a.id==='rise')&&a.visible&&a.enabled);
   const primary = view?.actions.find(
     (a) => a.id === 'fire' || a.id === 'punch'
   );
-  const failure = error || view?.graphicsError;
   const p = view?.state.players.local,
     flying = !!p?.aircraftId,
     aircraft = flying ? (p?.aircraftId === view?.state.jet?.id ? view?.state.jet : view?.state.helicopters?.find(a=>a.id===p?.aircraftId)) : undefined,
@@ -301,8 +278,8 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
       <header className="tsc-header">
         <strong>TIRANA 27<small>{storyPreview?'STORY PREVIEW':mission?.operation?'CITY OPERATION':'CITY CAMPAIGN'}</small></strong>
         <nav className="tsc-header-actions" aria-label="City controls">
-          <button type="button" className="tsc-map-button" aria-label="Open city map" onClick={() => open('map')}><MapIcon size={16} aria-hidden="true"/><span>MAP</span></button>
-          <button type="button" className="tsc-menu-button" onClick={() => open('journal')}><MenuIcon size={16} aria-hidden="true"/><span>MENU</span></button>
+          <button type="button" className="tsc-map-button" aria-label="Open city map" {...touchAction(() => open('map'))}><MapIcon size={16} aria-hidden="true"/><span>MAP</span></button>
+          <button type="button" className="tsc-menu-button" {...touchAction(() => open('journal'))}><MenuIcon size={16} aria-hidden="true"/><span>MENU</span></button>
         </nav>
       </header>
       {failure && (
@@ -405,7 +382,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
           </div>
           {(driving||riding) && <output className="tsc-speedometer" aria-label="Vehicle speed"><strong>{Math.round(Math.abs(p.speed)*3.6)}</strong><span>km/h</span><small>{p.speed<-.5?'R':Math.abs(p.speed)<.5?'N':'D'}</small></output>}
           <nav className="tsc-tools" aria-label="Camera controls">
-            {!riding&&<button type="button" aria-keyshortcuts="N" aria-label={flying?'Change aircraft camera view':driving?'Change driving camera view':'Change walking camera view'} onClick={()=>runtime.current?.cycleCamera()}>
+            {!riding&&<button type="button" aria-keyshortcuts="N" aria-label={flying?'Change aircraft camera view':driving?'Change driving camera view':'Change walking camera view'} {...touchAction(()=>runtime.current?.cycleCamera())}>
               CAMERA · {cameraViewLabel(flying?runtime.current?.simulation.flight.view||'pilot':driving?view.settings.drivingView:view.settings.walkingView)}
             </button>}
           </nav>
@@ -463,7 +440,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
               <>
                 {actionButton(p.weapon && p.weapon!=='punch' ? 'aim' : 'guard', 'aim')}
                 {actionButton(p.weapon && p.weapon!=='punch' ? 'reload' : 'kick', 'secondary')}
-                {actionButton('jump', 'jump')}
+                {actionButton(rest?.id ?? 'jump', 'jump')}
                 {primary && (
                   <button
                     className="tsc-slot-primary"

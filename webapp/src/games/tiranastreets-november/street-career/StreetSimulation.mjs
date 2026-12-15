@@ -14,6 +14,7 @@ import {rememberPedestrianThreat} from '../shared/pedestrianBehavior.mjs';
 import {ThrowableSimulation} from './ThrowableSimulation.mjs';
 import {EquipmentSimulation} from './EquipmentSimulation.mjs';
 import {groundHeight} from '../../tirana-east/terrainCore.mjs';
+import {vehicleSeparation} from '../shared/trafficSimulation.mjs';
 import { collectWeapon } from '../shared/cityPopulation.mjs';
 import { reserveCapacity } from '../shared/ammunition.mjs';
 import { weaponPose } from './weaponPose.mjs';
@@ -25,6 +26,7 @@ import {
   advanceState,
   startSessionMission,
   control,
+  collide,
   emptyInput,
   movePlayer,
   MISSIONS,
@@ -42,6 +44,10 @@ import {
   vehicleAnchors
 } from './vehicleCore.mjs';
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+const REST_RADIUS = 1.25;
+const restFootprint = Array.from({length:8}, (_,i) => [
+  REST_RADIUS * Math.cos(i * Math.PI / 4), REST_RADIUS * Math.sin(i * Math.PI / 4)
+]);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const defaults = {
   x: 0,
@@ -164,6 +170,7 @@ export class StreetSimulation {
   }
   beginMission(id,difficulty='normal') {
     if(this.player.health<=0 || this.player.arrest || !startSessionMission(this.state,id,difficulty))return false;
+    if (this.body.resting) this.body.resting = false;
     this.lanaSki?.returnToBank();
     this.mission=MISSIONS.find(m=>m.id===id)||FREE_ROAM;
     this.dispatch?.clearReadings();
@@ -212,6 +219,8 @@ export class StreetSimulation {
       yaw: Number.isFinite(raw.yaw) ? raw.yaw : 0,
       pitch: clamp(Number(raw.pitch) || 0, -1.48, 1.3)
     };
+    if (this.body.resting && (this.intent.x || this.intent.y || this.intent.fire ||
+      this.intent.yaw !== this.body.yaw || this.intent.pitch !== this.body.pitch)) this.body.resting = false;
     this.body.yaw = this.intent.yaw;
     this.body.pitch = this.intent.pitch;
     if (this.body.pitch < -0.95) this.eventOnce('look-down');
@@ -221,6 +230,7 @@ export class StreetSimulation {
   }
   pause() {
     this.paused = true;
+    if (this.body.resting) this.body.resting = false;
     cancelActions(this.player, this.body);
     this.intent = { ...defaults, yaw: this.body.yaw, pitch: this.body.pitch };
     control(this.state, 'local', {
@@ -247,6 +257,7 @@ export class StreetSimulation {
       seq: this.player.input.seq + 1
     });
     advanceState(this.state, dt, this.hooks);
+    if (this.body.resting && !this.canRest()) this.body.resting = false;
   }
   move(s, p, dt) {
     const b = this.body;
@@ -472,6 +483,7 @@ export class StreetSimulation {
   damaged(target, attacker) {
     this.combat.actorHit(target, attacker);
     if (target === this.player) {
+      if (this.body.resting) this.body.resting = false;
       if (this.body.action || target.health <= 0) {
         cancelActions(target, this.body);
         this.body.interaction = target.carId
@@ -752,7 +764,35 @@ export class StreetSimulation {
     this.body.focus = next?.targetId || null;
     return next;
   }
-  resolve() {
+  // Cosmetic only. The motor, action timeline and hit capsule remain crouched.
+  canRest() {
+    const {state:s, body:b, player:p, intent:i, world} = this;
+    if (s.mode !== 'solo' || s.phase !== 'active' || this.paused ||
+        this.mission.type === 'combat' || this.mission.type === 'pursuit' ||
+        !b.crouched || !b.crouchWanted || !b.grounded || b.landUntil > s.elapsed || b.jumpUntil >= s.elapsed ||
+        b.action || b.interaction !== 'free' || b.guard || b.aim || p.reloadAt ||
+        (p.weapon && p.weapon !== 'punch') || (b.combat !== 'unarmed' && !(p.weapon === 'punch' && b.combat === 'ready')) ||
+        i.x || i.y || i.fire || i.fast || p.speed || b.vx || b.vy || b.vz || b.travelX || b.travelZ ||
+        p.health <= 0 || p.failed || p.finished || p.wanted || p.arrest || s.elapsed - p.lastDamage < 1 ||
+        p.carId || p.aircraftId || this.lanaSki?.current || this.access.travel || this.access.binoculars ||
+        this.access.parachute.open || this.economy.robbery) return false;
+    if (b.resting && (p.x !== this.restOrigin?.x || p.z !== this.restOrigin.z || b.y !== this.restOrigin.y ||
+        b.yaw !== this.restOrigin.yaw)) return false;
+    // Query a copy since the city bank/boundary solver can move its argument.
+    const point = {x:p.x, y:b.y, z:p.z, heading:b.yaw, w:2*REST_RADIUS, d:2*REST_RADIUS};
+    if (collide(point, REST_RADIUS, false) || !world.clearance(point, MOTOR.standing, REST_RADIUS)) return false;
+    for (const [dx,dz] of restFootprint) {
+      const floor = world.surface(p.x + dx, p.z + dz, b.y + MOTOR.step);
+      if (Math.abs(floor - b.y) > .04) return false;
+    }
+    if ((s.rival && vehicleSeparation(point,s.rival)) ||
+        s.npcs.some(n => dist(n,p) < REST_RADIUS + MOTOR.radius) ||
+        this.flight.aircraft.some(a => Math.abs(a.y - b.y) < 4 && dist(a,p) < 10)) return false;
+    for (const vehicles of [s.cars,s.traffic,s.units]) for (const car of vehicles)
+      if (Math.abs(car.x-p.x) < 12 && Math.abs(car.z-p.z) < 12 && vehicleSeparation(point,car)) return false;
+    return true;
+  }
+  resolve(allowRest = false) {
     const p = this.player,
       b = this.body,
       driving = !!p.carId || !!p.aircraftId || !!this.lanaSki?.current,
@@ -761,6 +801,11 @@ export class StreetSimulation {
         this.arrest.locked || !!b.action ||
         b.interaction === 'entering' ||
         b.interaction === 'exiting' || !!this.access.travel;
+    // A timed upper-body animation can coexist with locomotion. Do not
+    // bypass pause, interaction or movement-specific restrictions.
+    const canMoveDuringAction = !dead && !this.paused && !driving && !this.arrest.locked &&
+      !this.arrest.resisting && !this.access.travel && b.interaction === 'free' &&
+      b.action?.kind === 'reload';
     const reason = dead
       ? 'Run ended'
       : this.paused
@@ -778,7 +823,8 @@ export class StreetSimulation {
       mode = 'tap',
       priority = 10
     ) => {
-      const disabledReason = reason || (this.arrest.resisting && !['sprint','punch','kick'].includes(id) ? 'Përballja po vazhdon' : '') || blocked;
+      const moving = canMoveDuringAction && (id === 'sprint' || id === 'crouch');
+      const disabledReason = (!moving && reason) || (this.arrest.resisting && !['sprint','punch','kick'].includes(id) ? 'Përballja po vazhdon' : '') || blocked;
       return {
       id,
       label,
@@ -795,13 +841,10 @@ export class StreetSimulation {
       list.push(a('surrender','DORËZOHU',!driving,this.arrest.canSurrender()?'':'Afrohu te një polic', 'tap',90));
     }
     if (!driving) {
+      const jump = a('jump', 'JUMP', true,
+        jumpBlockedReason(b, this.state.elapsed, b.grounded ? 0 : b.y - this.world.surface(p.x, p.z, b.y)));
       list.push(
-        a(
-          'jump',
-          'JUMP',
-          true,
-          jumpBlockedReason(b, this.state.elapsed, b.grounded ? 0 : b.y - this.world.surface(p.x, p.z, b.y))
-        ),
+        jump,
         a('crouch', b.crouched ? 'STAND' : 'CROUCH', true, '', 'toggle'),
         a(
           'sprint',
@@ -815,6 +858,8 @@ export class StreetSimulation {
           'toggle'
         )
       );
+      if (allowRest && !jump.enabled && !reason && this.canRest())
+        list.push(b.resting ? a('rise', 'RISE') : a('rest', 'LIE DOWN'));
       if (p.weapon && p.weapon!=='punch') {
         const w = WEAPON_BY_ID.get(p.weapon),
           inv = p.inventory[p.weapon];
@@ -868,8 +913,9 @@ export class StreetSimulation {
       });
     return list;
   }
-  execute(id, targetId) {
-    const descriptor = this.resolve().find((a) => a.id === id && a.visible);
+  execute(id, targetId, allowRest = false) {
+    const descriptor = this.resolve(allowRest).find((a) => a.id === id && a.visible);
+    if (this.body.resting && id !== 'rest') this.body.resting = false;
     if (
       !descriptor ||
       !descriptor.enabled ||
@@ -882,6 +928,12 @@ export class StreetSimulation {
     const p = this.player,
       b = this.body,
       now = this.state.elapsed;
+    if (id === 'rise') return true;
+    if (id === 'rest') {
+      this.restOrigin = {x:p.x, y:b.y, z:p.z, yaw:b.yaw};
+      b.resting = true;
+      return true;
+    }
     b.notice = '';
     if(id==='detonate')return this.equipment.detonate();
     if(id==='surrender')return this.arrest.surrender();

@@ -2,6 +2,7 @@ import React, { Suspense, useMemo } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { TonConnectUIProvider } from '@tonconnect/ui-react';
 
+import LaunchIntent from './components/LaunchIntent.jsx';
 import Home from './pages/Home.jsx';
 import Presale from './pages/Presale.jsx';
 import Earn from './pages/Earn.jsx';
@@ -197,6 +198,7 @@ export default function App() {
   return (
     <BrowserRouter>
       <BackNavigationProvider>
+      <LaunchIntent />
       <TonConnectUIProvider
         manifestUrl={manifestUrl}
         actionsConfiguration={actionsConfiguration}
@@ -211,6 +213,7 @@ export default function App() {
               <Route path="/achievements" element={<EcosystemTopic topic="achievements" />} />
               <Route path="/roadmap" element={<EcosystemTopic topic="roadmap" />} />
               <Route path="/tokenomics" element={<Tokenomics />} />
+              <Route path="/airdrop" element={<Navigate to="/earn#airdrop" replace />} />
               <Route path="/earn" element={<Earn />} />
               <Route path="/social" element={<Social />} />
               <Route path="/mining" element={<Navigate to="/earn#mining" replace />} />

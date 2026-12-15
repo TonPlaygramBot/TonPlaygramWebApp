@@ -1,3 +1,4 @@
+import { touchAction } from '../touchActions';
 import { artKinds, liveArtKinds, burstTimes, printImage, type ArtKind } from './artActions.mjs';
 import type { ButtonHTMLAttributes } from 'react';
 import type { Display } from './firstPerson.mjs';
@@ -52,10 +53,11 @@ export function ArtBar({ current, remaining, bind, held, choices, selected, equi
       if (choices && !ingredient) return null;
       if (equip && (kind === 'stone' || kind === 'flame' || kind === 'fireworks')) {
         const item = quickItems[kind];
-        return <button key={kind} type="button" disabled={!!current || ammo?.[item] === 0}
+        const enabled = !current && ammo?.[item] !== 0;
+        return <button key={kind} type="button" disabled={!enabled}
           aria-description={ammo && ammo[item] + ' left'}
           aria-label={quickLabels[kind]} title={quickLabels[kind]} aria-keyshortcuts={String(artKeys[kind])}
-          data-active={selected === item} aria-pressed={selected === item} onClick={() => equip(item)}>
+          data-active={selected === item} aria-pressed={selected === item} {...touchAction(() => equip(item), enabled)}>
           <svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true">{symbols[kind]}</svg>
           <kbd>{artKeys[kind]}</kbd>
           {ammo && <b className="rv-uses">{ammo[item]}</b>}

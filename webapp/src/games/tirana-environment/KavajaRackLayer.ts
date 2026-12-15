@@ -2,6 +2,7 @@ import * as T from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {ribbonExclusion} from '../tirana-street-detail/roadDetailCore.mjs';
 import type {StreetDetailOptions} from '../tirana-street-detail/StreetDetailLayer';
+import {fixtureBase,type PavingSource} from '../tirana-neighbourhood/raisedPaving';
 import {groundHeight} from '../tirana-east/terrainCore.mjs';
 import type {WORLD} from '../tiranastreets/shared/world.mjs';
 import {publicRackRows} from './streetFixtureExclusions.mjs';
@@ -21,7 +22,9 @@ export class KavajaRackLayer{
  private last=-Infinity;
  private hidden=false;
  private dummy=new T.Object3D();
- constructor(world:typeof WORLD,trees:readonly Point[],options:StreetDetailOptions={}){
+ private readonly paving?:PavingSource;
+ constructor(world:typeof WORLD,trees:readonly Point[],options:StreetDetailOptions & {paving?:PavingSource}={}){
+  this.paving=options.paving;
   this.group.name='Tirana:mapped bicycle parking';
   const excluded=options.track?ribbonExclusion(options.track):undefined;
   this.sites=kavajaRackPlacements(world,trees,excluded);
@@ -80,7 +83,7 @@ export class KavajaRackLayer{
    const c=Math.cos(s.yaw),f=Math.sin(s.yaw);
    for(let i=0;i<s.count;i++){
     const along=(i-(s.count-1)/2)*s.spacing,x=s.x+along*c,z=s.z-along*f;
-    this.dummy.position.set(x,groundHeight(x,z)+(s.surface??.074),z);this.dummy.rotation.y=s.yaw;
+    this.dummy.position.set(x,fixtureBase(this.paving,x,z,groundHeight(x,z)+(s.surface??.074)),z);this.dummy.rotation.y=s.yaw;
     this.dummy.updateMatrix();batch.setMatrixAt(batch.count++,this.dummy.matrix);
    }
   }

@@ -15,6 +15,7 @@ import { ChevronDown, ArrowRight, ArrowUp, Camera, Check, ChevronsRight, Crossha
 import { eventNames } from './director.mjs';
 import { crowdSizes, modes, preset, type SessionConfig } from './session.mjs';
 import { officerCount } from './crowdSim.mjs';
+import { touchAction } from '../touchActions';
 import { SessionLook } from './SessionLook';
 import { zoomCamera, type SessionCamera } from './sessionCamera.mjs';
 import type { begin } from './campaign.mjs';
@@ -153,9 +154,9 @@ function CareCue({label}:{label:string}) {
     style={{verticalAlign:'middle',transform:'rotate('+turn*45+'deg)'}}/></>;
 }
 
-export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge, tools, children, travel, stamp, browse, reporting}: {
+export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge, tools, children, travel, stamp, browse, controlsHidden, reporting}: {
   reporting?:ReportAction,
-  browse?: (active:boolean)=>void, street?: string, travel: (destination?:number) => void, view: Readings, camera: SessionCamera, changeCamera: () => void, queue: (event: EventKey) => void,
+  controlsHidden?: boolean, browse?: (active:boolean)=>void, street?: string, travel: (destination?:number) => void, view: Readings, camera: SessionCamera, changeCamera: () => void, queue: (event: EventKey) => void,
   use: () => void, dodge: () => void, tools: ReactNode, children: ReactNode, stamp?: () => void
 }) {
   const [events, show] = useState(false);
@@ -179,7 +180,7 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
     </small> : null;
   const alert = v.wave || approach || exposure || (v.warning ? 'Water wave' : v.message || (!care && v.care) || (v.wet ? 'Wet' : ''));
   return <section className="rv-hud rv-live" data-report={!!v.report?.lens} data-camera={v.camera} data-walking={!!walking} data-sprint={v.sprinting}>
-    <SessionLook camera={camera} />
+    {!controlsHidden && <SessionLook camera={camera} />}
     {v.report?.lens && <Viewfinder report={v.report}/>}
     <div className="rv-vignette" data-hit={v.hit} />
     <div className="rv-live-top">
@@ -243,7 +244,7 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
       </div>
       <div className="rv-live-tools">
         {tools}
-        <button className="rv-back" onClick={changeCamera} aria-label={'Camera · ' + cameras[v.camera]}
+        <button className="rv-back" {...touchAction(changeCamera)} aria-label={'Camera · ' + cameras[v.camera]}
           aria-keyshortcuts="V" title="Switch camera (V)"><Camera size={16}/>{cameras[v.camera]}</button>
         {!walking && v.mode === 'sandbox' && <button className="rv-back" aria-expanded={events} onClick={() => show(!events)}>
           {events ? <X size={16}/> : <CloudFog size={16}/>}Events
@@ -254,7 +255,7 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
     {traffic?.lancia && traffic.colour < 3 && traffic.canStamp && stamp &&
       <button type="button" className="rv-stamp" lang="sq" aria-label="Ngjyros" aria-keyshortcuts="F"
         onKeyDown={e => { if (e.code === 'Enter' || e.code === 'Space') e.stopPropagation(); }}
-        onClick={stamp}>
+        {...touchAction(stamp)}>
         <Stamp size={19} aria-hidden="true" />Ngjyros<kbd>F</kbd>
       </button>}
     {!walking && events && <div className="rv-direct" role="group" aria-label="Trigger event">
@@ -271,16 +272,16 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
         <span>{v.boost ? 'Sprint +' + v.boost + 's' : 'Stamina ' + v.stamina}</span><i><b style={{width:v.stamina+'%'}} /></i>
       </div>
       <div className="rv-live-items" data-star={v.starReady || undefined}>
-        {v.prompt && <button disabled={!v.ballReady} onClick={use} aria-keyshortcuts="F"><Hand size={17} />{v.prompt}</button>}
+        {v.prompt && <button disabled={!v.ballReady} {...touchAction(use,v.ballReady)} aria-keyshortcuts="F"><Hand size={17} />{v.prompt}</button>}
         <small>{v.hint}</small>
       </div>
       {v.camera !== 'overview' && <button className="rv-focus" type="button"
         aria-label="Aim zoom" aria-pressed={v.zoom > 1.05}
-        onClick={() => zoomCamera(camera, (camera.zoom > 1.05 ? 1 : 1.6) / camera.zoom)}>
+        {...touchAction(() => zoomCamera(camera, (camera.zoom > 1.05 ? 1 : 1.6) / camera.zoom))}>
         <Crosshair size={21} aria-hidden="true" />
         {v.zoom > 1.05 ? v.zoom.toFixed(1) + '×' : 'Aim'}
       </button>}
-      <button type="button" className="rv-dodge" onClick={dodge} disabled={!v.dodge} aria-keyshortcuts="Q">
+      <button type="button" className="rv-dodge" {...touchAction(dodge,v.dodge)} disabled={!v.dodge} aria-keyshortcuts="Q">
         <ChevronsRight size={20} aria-hidden="true" />Dodge
       </button>
     </>}

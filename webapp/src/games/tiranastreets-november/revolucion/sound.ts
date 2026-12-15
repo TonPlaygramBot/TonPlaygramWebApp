@@ -1,3 +1,5 @@
+import { FootstepClock, WATER_FOLEY, wetSole } from '../recordedFootsteps.mjs';
+import { recordedStreetClip, STREET_AUDIO_FILES } from '../recordedStreetAudio.mjs';
 import type { ArtCue } from './artActions.mjs';
 
 const phrases = {
@@ -29,9 +31,12 @@ const voiceLimit = 12;
 const priority = (e: ArcadeCue) => e.author === -1 || e.target === -1 ? 2 : e.group || e.result==='chime' ? 1 : 0;
 type Ride = { active: number; speed: number; chasers: readonly unknown[] };
 type ArcadeFrame = {
+  elapsed?: number;
+  slip?: {age:number};
+  wet?: number;
   player: Position;
   tour?: { ride?: Ride | null } | null;
-  session?: { camera: Position & { kind: string; yaw: number } } | null;
+  session?: { weather?: string; camera: Position & { kind: string; yaw: number } } | null;
   duel?: {
     player: { facing: number; action?: { kind: string } | null }; sounds: ArcadeCue[];
     drone?: Position & { landedAt: number };
@@ -382,6 +387,9 @@ export class MarchAudio {
   private currentDuel?: ArcadeFrame['duel'];
   private art?: AudioBuffer;
   private artRequest?: AbortController;
+  private readonly steps = new FootstepClock(true);
+  private shoeBank?: AudioBuffer;
+  private footTake = 0;
   private burst = 0;
   private pulse = 0;
   private enabled = false;
@@ -451,7 +459,14 @@ export class MarchAudio {
         this.crowd.gain.value = 0;
         bed.connect(band).connect(this.crowd).connect(this.master);
         bed.start();
-        void this.loadArt(ctx);
+        this.artRequest = new AbortController();
+        const {signal} = this.artRequest;
+        void this.loadRecording(ctx,signal,WATER_FOLEY,6.9).then(buffer=>{
+          if (!signal.aborted) this.art=buffer;
+        });
+        void this.loadRecording(ctx,signal,STREET_AUDIO_FILES.stone,3.55).then(buffer=>{
+          if (!signal.aborted) this.shoeBank=buffer;
+        });
       }
       this.master!.gain.value = 0.55;
       this.enabled = true;
@@ -475,9 +490,11 @@ export class MarchAudio {
       this.nextResponse = 0;
       this.currentDuel = duel;
       this.lastLanding = duel?.drone?.landedAt ?? -Infinity;
-      this.pulse = 0;
+      this.pulse = this.footTake = 0;
+      this.steps.reset();
     }
     if (!frame || !duel) return;
+    this.walk(frame);
     // One pending chime per star. It shares the voice budget and spatial
     // mix without inserting a fake contact in the gameplay queue.
     let cues = duel.sounds;
@@ -586,18 +603,57 @@ export class MarchAudio {
     }
   }
 
-  private async loadArt(ctx: AudioContext) {
+  private async loadRecording(ctx: AudioContext, signal: AbortSignal, url: string, duration: number) {
     try {
-      const request = this.artRequest = new AbortController();
-      const response = await fetch('/assets/tirana-streets/revolucion/audio/street-art.mp3', {
-        signal: request.signal
-      });
-      if (!response.ok) return;
+      const response = await fetch(url,{signal});
+      if (!response.ok || signal.aborted) return;
       const bank = await ctx.decodeAudioData(await response.arrayBuffer());
-      if (!request.signal.aborted && bank.duration >= 6.9) this.art = bank;
-    } catch {
-      // The synthesized cues below also work offline and during the download.
-    }
+      if (!signal.aborted && bank.duration >= duration) return bank;
+    } catch { /* An unavailable recording must not interrupt the game. */ }
+  }
+
+  private walk(frame: ArcadeFrame) {
+    const ctx = this.ctx, master = this.master, shoes = this.shoeBank;
+    if (!this.enabled || ctx?.state !== 'running' || !master || !shoes || frame.elapsed == null) return;
+    const walking = (frame.tour?.ride?.active ?? -1)<0 && (frame.slip?.age ?? -1)<0 &&
+      frame.session?.camera.kind!=='spectator';
+    const level = this.steps.step(frame.player,frame.elapsed,walking);
+    if (!level || this.arcadeVoices.size >= voiceLimit-4) return;
+    const index = this.footTake;
+    this.footTake = (index+1)%6;
+    const clip = recordedStreetClip('step-paved',index)!;
+    const side = index % 2 ? .13 : -.13;
+    const wet = frame.session?.weather==='rain' || (frame.wet ?? 0)>0;
+    this.stepSource(ctx,master,shoes,clip,side,level*(wet ? .48 : .65),0);
+    if (wet && this.art && this.arcadeVoices.size < voiceLimit-4)
+      this.stepSource(ctx,master,this.art,wetSole(index),side,level*.34,.026);
+  }
+
+  // Share the action voice budget and its pause, restart and teardown path.
+  private stepSource(ctx: AudioContext, master: GainNode, bank: AudioBuffer, clip: {start:number;duration:number},
+      side: number, level: number, delay: number) {
+    const source = ctx.createBufferSource(), gain = ctx.createGain(), pan = ctx.createStereoPanner?.();
+    const at = ctx.currentTime + delay;
+    source.buffer = bank;
+    gain.gain.setValueAtTime(0,at);
+    gain.gain.linearRampToValueAtTime(level,at+.002);
+    gain.gain.setValueAtTime(level,at+clip.duration-.026);
+    gain.gain.linearRampToValueAtTime(0,at+clip.duration);
+    source.connect(gain);
+    if (pan) {
+      pan.pan.value = side;
+      gain.connect(pan).connect(master);
+    } else gain.connect(master);
+    const release = () => {
+      if (!this.arcadeVoices.delete(source)) return;
+      source.onended = null;
+      source.disconnect();
+      gain.disconnect();
+      pan?.disconnect();
+    };
+    this.arcadeVoices.set(source,release);
+    source.onended = release;
+    source.start(at,clip.start,clip.duration);
   }
 
   private note(at: number, hz: number, length: number, volume: number, endHz = hz,
@@ -871,7 +927,8 @@ export class MarchAudio {
     this.motorClip=this.pursuitClip=undefined;
     this.enabled = false;
     this.artRequest?.abort();
-    this.artRequest = this.art = undefined;
+    this.artRequest = this.art = this.shoeBank = undefined;
+    this.steps.reset();
     this.bases = {};
     this.burst = this.pulse = 0;
     void this.ctx?.close().catch(() => {});
