@@ -7,8 +7,8 @@ import {buildingGround} from '../tirana-east/terrainCore.mjs';
 import * as T from 'three';
 import {CITY_FACADE_HILLSIDE_PLASTER,cityBuildingFacadeClass,sourceSurfaceClass} from './facadePhotomaterials';
 import {kodraPlasterWall} from './kodraPriftit.mjs';
-import {resolveExterior,sourceBuildingColour,windowRows} from './buildingAppearance';
-import {houseFace,houseGrid,housingProfile} from '../tirana-east/housingCore.mjs';
+import {resolveExterior,sourceBuildingColour,splitRestaurant,windowRows} from './buildingAppearance';
+import {houseFace,houseGrid,housingProfile,mappedHouseRoof} from '../tirana-east/housingCore.mjs';
 import {cityFacadeCharacter} from './districtFacadeCharacter.mjs';
 import {wallWindowProjection,windowVertex} from './wallWindows.mjs';
 // A district batch shares roof vertices inside each ring and four vertices
@@ -19,18 +19,23 @@ const short=(v:number)=>Math.round(32767*v);
 const channel=(v:number)=>Math.round(65535*v);
 
 /** Direct footprint walls/roofs: no extrusion objects, window planes or trim boxes. */
-export function appendBuildingShell(b:any,positions:number[],colors:number[],facades?:number[],windows?:number[],partyWalls?:PartyWalls,batch?:ShellBatch){
+export function appendBuildingShell(b:any,positions:number[],colors:number[],facades?:number[],windows?:number[],partyWalls?:PartyWalls,batch?:ShellBatch,base=buildingGround(b)){
+ const tiers=splitRestaurant(b);
+ if(tiers){
+  for(const tier of tiers)appendBuildingShell(tier,positions,colors,facades,windows,partyWalls,batch,base);
+  return;
+ }
  b=resolveExterior(b);
  const outer=b.p.map((p:number[])=>new T.Vector2(p[0],p[1]));
  const holes=(b.holes||[]).map((ring:number[][])=>ring.map(p=>new T.Vector2(p[0],p[1])));
  const faces=T.ShapeUtils.triangulateShape(outer,holes);
  const points=[...outer,...holes.flat()];
- const base=buildingGround(b),low=base+(b.minHeight||0),high=base+Math.max((b.minHeight||0)+.1,b.h);
+ const low=base+(b.minHeight||0),high=base+Math.max((b.minHeight||0)+.1,b.h);
  const wallColor=sourceBuildingColour(b),roofColor=sourceBuildingColour(b,false);
  const wallFacade=facades ? sourceSurfaceClass(b)||(kodraPlasterWall(b)?CITY_FACADE_HILLSIDE_PLASTER:cityBuildingFacadeClass(b)) : 0;
  const roofFacade=facades ? sourceSurfaceClass(b,true):0;
- const profile=windows?housingProfile(b):null;
- const grid=profile&&houseGrid(b,profile);
+ const profile=housingProfile(b);
+ const grid=windows&&profile?houseGrid(b,profile):null;
  const rows=windows&&!profile?windowRows(b):[];
  const character=rows.length?cityFacadeCharacter(b):null;
  const finish=facadeFinish(b,character,rows[0]) || (windows && rows.length===1 ? lowRiseFinish(b,rows) : 0);
@@ -106,6 +111,24 @@ export function appendBuildingShell(b:any,positions:number[],colors:number[],fac
     for(const [i,j,k] of order)triangle(blank[i],blank[j],blank[k],.95,wallFacade,wallColor);
    }
    for(const [i,j,k] of order)triangle(v[i],v[j],v[k],.95,facade,wallColor,uv?[...uv[i],...uv[j],...uv[k]]:undefined);
+  }
+ }
+ // A house retains its original pitched silhouette while the close kit
+ // loads or is evicted. The flat cap under it closes the existing shell.
+ // Expand only these small, flat-shaded roof facets in the same batch.
+ const roof=profile?.kind==='house'?mappedHouseRoof(b):null;
+ if(roof){
+  const {anchor,mesh:{p,n,c}}=roof;
+  for(let i=0;i<p.length;i+=3){
+   const x=p[i]+anchor.x,y=p[i+1]+base,z=p[i+2]+anchor.z;
+   const r=roofFacade?roofColor.r:c[i],g=roofFacade?roofColor.g:c[i+1],blue=roofFacade?roofColor.b:c[i+2];
+   if(batch){
+    batch.indices.push(positions.length/3);
+    batch.normals.push(short(n[i]),short(n[i+1]),short(n[i+2]));
+    batch.uv.push(...buildingSurfaceUV(x,y,z,n[i],n[i+1],n[i+2]));
+    colors.push(channel(r),channel(g),channel(blue));
+   }else colors.push(r,g,blue);
+   positions.push(x,y,z);facades?.push(roofFacade);windows?.push(0,0,0,0);
   }
  }
 }

@@ -165,8 +165,15 @@ export function paintYard(row:readonly number[], near:boolean, box:Box):void {
     const run = Math.max(0,gate/2-.79), inset = .721;
     const turn = -Math.atan2(inset,sign*run), width = Math.hypot(run,inset);
     const high = top+.011, low = .079, middle = low+.31*high;
-    function plate(u:number,y:number,w:number,h:number,d:number,color:number,roll=0) {
-      put(edge+sign*(run*u/width-.053),y,.063+inset*u/width,w,h,d,color,roll,turn);
+    // Reserve 70 cm per side even on narrower custom apertures. The
+    // raised lever projects 123.5 mm out of the plane at its widest.
+    const pivot=Math.min(.0025,gate/2-run-.7-.124*inset/width);
+    // The stile clears the masonry. Only the hinge barrel overlaps
+    // the jamb. Offset the hardware towards the pavement on both leaves.
+    function plate(u:number,y:number,w:number,h:number,d:number,color:number,roll=0,out=0) {
+      const along=pivot+(run*u+inset*out)/width;
+      const depth=.063+(inset*u-run*out)/width;
+      put(edge+sign*along,y,depth,w,h,d,color,roll,turn);
     }
     const x = width/2;
     if (!near) {
@@ -203,7 +210,12 @@ export function paintYard(row:readonly number[], near:boolean, box:Box):void {
       plate(x,high-rise*.21,width-.09,.037,.043,iron);
       plate(x,high-rise*.21,.086,.086,.055,brass,Math.PI/4);
     }
-    plate(width-.052,high*.72,.079,.111,.095,brass);
+    // Separate lock case, spindle and return lever. Even on the shorter
+    // leaves the lever turns towards the hinge, away from the walkway.
+    const lock=width-.052, grip=Math.min(.998,high-.112);
+    plate(lock,grip-.032,.079,.156,.095,shade);
+    plate(lock,grip,.035,.038,.071,brass,0,.073);
+    plate(lock-.054,grip,.145,.031,.029,brass,0,.109);
   }
 
   function pedestrianDoor() {

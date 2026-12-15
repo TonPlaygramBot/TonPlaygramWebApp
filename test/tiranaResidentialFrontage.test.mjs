@@ -11,7 +11,10 @@ import {ORDINARY_BOUNDARY_PANELS} from '../webapp/src/games/tirana-environment/m
 import {RESIDENTIAL_AREA_BOUNDARY_PANELS} from '../webapp/src/games/tirana-environment/mappedResidentialAreaBoundaryData.mjs';
 import {RESIDENTIAL_FRONTAGE_SOURCE as source,RESIDENTIAL_FRONTAGE_PANELS as rows} from '../webapp/src/games/tirana-environment/mappedResidentialFrontageData.mjs';
 import {RESIDENTIAL_RETURN_SOURCE as returns,RESIDENTIAL_RETURN_PANELS as extra} from '../webapp/src/games/tirana-environment/mappedResidentialReturnData.mjs';
-import {buildWallCells} from '../webapp/src/games/tirana-environment/perimeterWallCore.mjs';
+import {buildWallCells,wallSegmentDistance} from '../webapp/src/games/tirana-environment/perimeterWallCore.mjs';
+import {BOUNDARY_EXTENSIONS} from '../webapp/src/games/tirana-environment/mappedBoundaryExtensions.mjs';
+import {YARD_INFILL_ROWS} from '../webapp/src/games/tirana-environment/yardInfillData.mjs';
+import {bounds,spatialIndex} from '../webapp/src/games/tirana-city-completion/placementCore.mjs';
 
 const previous=[...CLIPPED_WALL_PANELS,...ORDINARY_BOUNDARY_PANELS,...RESIDENTIAL_AREA_BOUNDARY_PANELS];
 const cells=(panels,world,track)=>buildWallCells(panels,world,track&&ribbonExclusion(track),{preclipped:true});
@@ -84,8 +87,35 @@ test('additional mapped returns preserve earlier way finishes and the combined s
   assert.equal(Math.round(length*100)/100,returns.renderedLength);
 });
 
+test('corroborated extensions clear infill gates and preserve existing panels and streaming budgets',()=>{
+  const earlier=[...previous,...rows,...extra],prior=cells(earlier,streets);
+  const all=[...earlier,...BOUNDARY_EXTENSIONS],merged=cells(all,streets);
+  assert.equal(total(merged),1595+190);
+  assert.ok(total(merged)<=returns.limits.cityTotal);
+  for(const [key,list] of merged)assert.ok(list.length<=Math.max(returns.limits.perCell,prior.get(key)?.length??0));
+  const near=spatialIndex(YARD_INFILL_ROWS,r=>bounds([r.slice(0,2),r.slice(2,4)]));
+  const old=new Map(earlier.map(r=>[r[0],r])),ids=new Set();
+  let metres=0;
+  for(const p of [...cells(BOUNDARY_EXTENSIONS,streets).values()].flat()){
+    ids.add(p.id);
+    metres+=p.len;
+    assert.equal(conflictsWithExisting(p.a,p.b,p.depth,earlier),false);
+    const r=old.get(p.id);
+    if(r){
+      assert.equal(p.height,r[6]);
+      // This wire-mesh source row was reclassified at render time.
+      assert.equal(p.style,p.id===1184247133?'metal-rail':r[8]);
+    }
+    for(const y of near(p.x,p.z,p.len/2+4)){
+      const distance=wallSegmentDistance(p.a,p.b,y.slice(0,2),y.slice(2,4));
+      assert.ok(distance>=(y[6]?3:.9)+(p.depth+.055)/2);
+    }
+  }
+  assert.deepEqual([ids.size,[...ids].filter(id=>!old.has(id)).length,metres.toFixed(2)],[31,16,'1273.55']);
+});
+
 test('frontage stays clear of kiosks, gate aprons, existing railings, pedestrian paths and all racing triangles',()=>{
-  const all=[...rows,...extra];
+  const all=[...rows,...extra,...BOUNDARY_EXTENSIONS];
   const tracks=TRACKS.map(t=>makeTrack(t.id)),clear=fixtureClearance(tracks);
   for(const world of [streets,racing]){
     const panels=[...cells(all,world).values()].flat();

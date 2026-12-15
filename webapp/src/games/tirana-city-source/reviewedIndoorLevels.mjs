@@ -29,3 +29,33 @@ export const REVIEWED_INDOOR_LEVELS = {
   nodes:[[11608452758,1,1,-3604.01,-1590.8],[11608452759,2,1,-3576.47,-1639.62],[11608452767,2,1,-3570.59,-1637.29],[11608509922,1,1,-3598.5,-1610.42],[11608509923,1,1,-3576.44,-1611.69],[11608452757,1,0,-3593.89,-1586.51]],
   cm:[-360019,-163854,-359745,-163706,-358455,-166459,-356978,-165814,-356696,-165691,-354967,-164936,-358566,-156617,-360021,-156397,-362451,-157575,-362544,-158219,-360571,-162643,-360292,-163270]},
 };
+
+// Upper-level occupancy with an independent street photograph. The count
+// is capped at the visible minimum where the roof or upper rows are unclear.
+// The Start Pizza pair has addr:floor=1 and two neighbours at G / level=0.
+export const PHOTO_CHECKED_OCCUPANCY = {
+ '713119300':{previous:3.2,anchor:[-1311.11,1677.5],vertices:8,levels:2,version:3,
+  method:'occupancy',use:'yes',label:'Start Pizza and Stela',
+  evidence:'Four shop addresses distinguish the ground floor from the first floor',
+  photo:'https://panoramax.xyz/#pic=5894498a-9cfb-45de-b171-44d09fde678b',
+  nodes:[[14006607475,1,1,-1314.05,1679.82],[14006607479,1,1,-1318.23,1679.0],[14006607477,1,0,-1313.08,1677.28],[14006607478,1,0,-1316.24,1676.46]],
+  cm:[-131111,167750,-131915,167345,-132143,167792,-132179,167807,-132282,168005,-132255,168034,-132422,168347,-131588,168759]},
+ '56015578':{previous:3.2,anchor:[-276.76,1350.21],vertices:6,levels:3,version:6,
+  method:'occupancy',use:'yes',label:'Sami Frashëri',
+  evidence:'Entry level and at least two upper window rows along the office frontage',
+  photo:'https://panoramax.xyz/#pic=9f0ad765-6518-4542-9854-e3d0c0ad319b',
+  nodes:[[3889414303,5,4,-264.41,1362.53]],
+  cm:[-27676,135021,-25808,134630,-25033,138330,-26302,138596,-26965,135430,-27564,135555]},
+ '1211063208':{previous:3.2,anchor:[-3656.94,-1848.9],vertices:16,levels:3,version:3,
+  method:'occupancy',use:'apartments',label:'Rruga Kastriotët',
+  evidence:'At least three visible tiers on the curved frontage and the adjoining wing',
+  photo:'https://panoramax.xyz/#pic=a28dcd6d-7791-492c-ae8c-2a6f9c0a9ddf',
+  nodes:[[11945328078,1,2,-3620.45,-1889.12]],
+  cm:[-365694,-184890,-364392,-186756,-362431,-187899,-362309,-187970,-362517,-188377,-363495,-190285,-361431,-191461,-359588,-188144,-359574,-187782,-359689,-187407,-359935,-187219,-360224,-187103,-360673,-187045,-361616,-186479,-363380,-185419,-365274,-184282]},
+ '1241934700':{previous:3.2,anchor:[-1278.71,81.21],vertices:9,levels:4,version:2,
+  method:'occupancy',use:'apartments',label:'Frederik Shiroka by Muhamet Gjollesha',
+  evidence:'Three window rows over the street frontage at the brick end',
+  photo:'https://panoramax.xyz/#pic=6c53c16e-7662-4bf6-b7e5-b56f81cfe555',
+  nodes:[[11784787868,1,4,-1293.11,66.9]],
+  cm:[-127871,8121,-129733,2603,-131478,3192,-131140,4192,-130779,4070,-129877,6744,-129701,7268,-129490,7197,-129045,8517]},
+};

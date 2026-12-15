@@ -63,7 +63,8 @@ test('Tirana photo estimates apply only to the exact mapped footprints and retai
  const observations=[['1170406859',6,1],['1170406860',4,1],['1170406861',4,1],['1170406862',5,3],
   ['400651071',3,2],['1010185352',6,2],['1196135047',4,2],['1196135182',4,1],
   ['471736071',3,2],['1243582165',3,2],['725969177',5,1],['725983913',5,2],['726180756',5,1],
-  ['1188700754',8,2],['725980211',8,3],['443666780',7,2]];
+  ['1188700754',8,2],['725980211',8,3],['443666780',7,2],
+  ['462428113',5,2],['462428112',5,2],['1264125166',2,1],['443666789',6,2]];
  assert.deepEqual(observations.map(([id])=>id).sort(),Object.keys(records).filter(id=>records[id].method==='photo').sort());
  for (const [id,count,fronts] of observations){
   const source=NEIGHBOURHOOD.buildings.find(row=>row.id===id);

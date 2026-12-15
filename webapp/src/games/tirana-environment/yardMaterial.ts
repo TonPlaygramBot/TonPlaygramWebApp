@@ -66,7 +66,12 @@ const face = /* glsl */ `
   // housing catches the same warm light without an extra PointLight.
   float glass = 1.-step(.001,distance(yardSize,vec3(.106,.142,.06)));
   float pillar = (1.-step(.001,distance(yardSize.xz,vec2(.249,.244)))) * step(.9,-normal.z);
-  vYardFinish = vec4(yardLevel,mineral,glass,pillar);
+  // Reuse the pier channel. Only the broad faces of the two lock cases
+  // have a negative tag. Neither the glass nor the night light is modified.
+  float lockSize = min(distance(yardSize,vec3(.079,.156,.095)),
+                       distance(yardSize,vec3(.099,.190,.049)));
+  float lockFace = (1.-step(.001,lockSize))*step(.9,abs(normal.z));
+  vYardFinish = vec4(yardLevel,mineral,glass,pillar-lockFace);
 `;
 
 const surface = /* glsl */ `
@@ -95,7 +100,27 @@ const surface = /* glsl */ `
   diffuseColor.rgb *= 1.-.28*settle;
   vec2 delta = (vMapUv-vec2(.5,1.))*vYardFace.zw;
   float lampPool = 1.-smoothstep(.025,.39,length((delta+vec2(0.,.13))*vec2(1.58,1.)));
-  totalEmissiveRadiance *= vYardFinish.z + .093*lampPool*vYardFinish.w;
+  totalEmissiveRadiance *= vYardFinish.z + .093*lampPool*max(0.,vYardFinish.w);
+`;
+
+const hardware = /* glsl */ `
+  // Flush hardware uses the existing plate UVs. Fade the millimetre
+  // details before they become subpixel as the camera moves away.
+  if(vYardFinish.w<-.5 && pixel<.009){
+    float aa = max(.0004,pixel*.55);
+    vec2 pin = (vMapUv-vec2(.5,.316))*vYardFace.zw;
+    float radius = length(pin);
+    float trim = 1.-smoothstep(.013-aa,.013+aa,radius);
+    float seam = 1.-smoothstep(.001,.001+aa,abs(radius-.009));
+    float keyway = 1.-smoothstep(.001,.001+aa,max(abs(pin.x),abs(pin.y)*.19));
+    vec2 screw = (abs(vMapUv-.5)-vec2(0.,.428))*vYardFace.zw;
+    float head = 1.-smoothstep(.003-aa,.003+aa,length(screw));
+    vec3 brass = vec3(.54,.302,.087)*(.98+grit*.18);
+    vec3 metal = brass*(1.-.75*seam)*(1.-.976*keyway);
+    vec3 plate = mix(diffuseColor.rgb,metal,trim);
+    plate = mix(plate,brass,head);
+    diffuseColor.rgb = mix(diffuseColor.rgb,plate,1.-smoothstep(.003,.009,pixel));
+  }
 `;
 
 /** Shared by the instanced near and distant yards. The existing city
@@ -113,7 +138,7 @@ export function yardMaterial(): T.MeshStandardMaterial {
   material.userData.environmentSurface=true;
   material.userData.environmentLight='street';
   material.userData.nightIntensity=1.5;
-  material.customProgramCacheKey=()=>'tirana-yard-weathering-v1';
+  material.customProgramCacheKey=()=>'tirana-yard-weathering-v2';
   material.onBeforeCompile = shader=>{
     shader.vertexShader=shader.vertexShader
       .replace('#include <common>','#include <common>\n'+varyings)
@@ -121,6 +146,7 @@ export function yardMaterial(): T.MeshStandardMaterial {
     shader.fragmentShader=shader.fragmentShader
       .replace('#include <common>','#include <common>\n'+varyings)
       .replace('#include <map_fragment>',surface)
+      .replace('#include <color_fragment>','#include <color_fragment>\n'+hardware)
       .replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>
         roughnessFactor *= mix(.62,.98+.17*grit,stone);
         metalnessFactor = .23*(1.-stone);

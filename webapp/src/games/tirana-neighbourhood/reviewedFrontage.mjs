@@ -25,7 +25,35 @@ export function reviewedFrontage(building, edge, rows) {
  const alna=building.id==='725980211'&&(start===2||start===4||start===5);
  const emili=building.id==='443666780'&&(start===4||start===5);
  const east=rossmann||alna||emili;
- if(clinic||bank||sport||ochre||optik||royal||livida||one||bora||east){
+ const mulliri=building.id==='462428113'&&(start===7||start===0);
+ const sophie=building.id==='462428112'&&start===5;
+ const deliu=building.id==='443666789'&&(start===0||start===3);
+ // The blind return between the cafes has no upper windows. Keep
+ // the masonry visible without inventing an advertising panel.
+ if(building.id==='462428112'&&start===6){
+  const top=building.h-.23;
+  band((top+3.3)/2,.065,top-3.3,.16,building.reviewedWall);
+  return parts;
+ }
+ // Only the stepped upper volume carries the three tall windows.
+ if(building.id==='1264125166'&&start===0&&(building.minHeight||rows.length===2)){
+  const y=rows[rows.length-1].y;
+  const span=length/3;
+  band(building.h-.14,.17,.2,.42,frame);
+  band(y-1.32,.17,.17,.45,frame);
+  for(let i=0;i<3;i++){
+   const u=span*(i+.5),width=span*(i===0?.63:.83);
+   add(u,y-.08,.12,width,2.43,.18,frame);
+   add(u,y-.08,.23,width-.29,2.18,.07,metal);
+   add(u,y-.08,.28,width-.46,2.04,.045,0x384754);
+   for(const k of [-1,1]){
+    add(u+k*(width-.46)/6,y-.08,.32,.08,2.1,.07,metal);
+    add(u,y-.08+k*.34,.32,width-.39,.083,.07,metal);
+   }
+  }
+  return parts;
+ }
+ if(clinic||bank||sport||ochre||optik||royal||livida||one||bora||east||mulliri||sophie||deliu){
   // Match the window centres of the shared near and far building meshes.
   const {columns}=regionalWindowBayDimensions(length,cityFacadeCharacter(building));
   if(!columns)return parts;
@@ -43,7 +71,7 @@ export function reviewedFrontage(building, edge, rows) {
   };
   // Dibrës rows on opposite sides of Ibrahim Buzhiqi and the blocks on
   // Bardhyl, Arkitekt Kasemi and Ali Demi. Leave every shop bay free.
-  if(optik||royal||livida||one||bora||east){
+  if(optik||royal||livida||one||bora||east||mulliri||sophie||deliu){
    const dark=0x4d5150, eaves=optik||royal?0x714338:emili?0xdac2aa:dark;
    band(building.h-.13,.26,.22,.62,eaves);
    const top=building.h-.28;
@@ -55,6 +83,70 @@ export function reviewedFrontage(building, edge, rows) {
     for(const dx of [-1,1])add(u+dx*(w-.42)/6,y,.74,.07,1.67,.06,frame);
     add(u,y-1,.38,w+.06,.1,.8,eaves);
    };
+   if(mulliri||sophie){
+    // The short shared edge between the two shops has no balconies.
+    // Edges 5 and 7 both run from the south end towards the north.
+    for(let i=1;i<rows.length;i++){
+     const y=rows[i].y;
+     if(mulliri){
+      const u=1.5*pitch;
+      if(i===3||(start===0&&i===2))balcony(u,y,pitch*.89,0xd5cabe);
+      else enclosed(u,y,pitch*.89,i===1?0x975f50:0xb7b3ad);
+      if(i===1||i===4)cooler(pitch,y-.39);
+     }else{
+      // Patched enclosures at the ends and canvas shades on the long face.
+      for(const col of [0,2,4,6,8,9]){
+       const u=(col+.5)*pitch;
+       if(col===0||col===9&&i===4||i===2&&col===6){
+        enclosed(u,y,pitch*.93,col===9?0xc28881:0xbab2a4);
+       }else{
+        balcony(u,y,pitch*.91,0xb4a491);
+        add(u,y+.86,.39,pitch*.92,.13,.86,0xb4a68c);
+        add(u,y+.68,.78,pitch*.92,.27,.07,0x94866f);
+        for(const side of [-1,1])add(u+side*pitch*.42,y+.18,.78,.045,1.22,.045,metal);
+       }
+      }
+     }
+    }
+    return parts;
+   }
+   if(deliu){
+    // Blue cladding on the approach. The turn of the street exposes
+    // the glazed shop level, bright vertical strips and recessed bays.
+    const stripes=[0xc6644a,0xf2ca49,0x4c4d51];
+    if(start===0){
+     const y=rows[4].y;
+     band(y,.105,2.91,.1,0x8fb2ce);
+     for(let j=0;j<columns;j++){
+      const u=(j+.5)*pitch;
+      if(j>=columns-2){
+       for(let i=2;i<=5;i++)balcony(u,rows[i].y,pitch*.84,0xccc2ae);
+      }else{
+       add(u,y,.18,1.78,1.81,.07,frame);
+       add(u,y,.24,1.6,1.62,.07,glass);
+       add(u,y,.29,.074,1.65,.05,frame);
+      }
+     }
+    }else{
+     for(let j=0;j<columns;j++){
+      const u=(j+.5)*pitch;
+      if(j<2||j===columns-2){
+       for(let i=2;i<=5;i++)balcony(u,rows[i].y,pitch*.93,0xc9bfae);
+      }
+      add(u,rows[1].y-.08,.14,pitch-.04,2.89,.16,metal);
+      add(u,rows[1].y-.08,.24,pitch-.2,2.64,.07,glass);
+      add(u,rows[1].y-.08,.3,.08,2.69,.07,metal);
+     }
+     for(let j=0;j<24;j++){
+      const w=(length-.1)/24,u=.05+(j+.5)*w;
+      add(u,building.h-.38,.32,w,.74,.65,stripes[j%3]);
+      if(j>=20||j===12||j===13){
+       add(u,rows[2].y-1.54,.18,w,6.02,.4,stripes[j%3]);
+      }
+     }
+    }
+    return parts;
+   }
    if(east){
     // Follow the existing corner reversals. These three sets of trims only
     // occupy the photographed upper elevations, never the shop tier.

@@ -1,4 +1,4 @@
-import {REVIEWED_INDOOR_LEVELS} from './reviewedIndoorLevels.mjs';
+import {PHOTO_CHECKED_OCCUPANCY,REVIEWED_INDOOR_LEVELS} from './reviewedIndoorLevels.mjs';
 // © OpenStreetMap contributors, ODbL 1.0. Reviewed against the archived
 // September centre and Geofabrik Albania 2026-12-12T21:21:21Z. See
 // docs/tirana-reviewed-building-heights.md for retained / newer outlines.
@@ -6,6 +6,7 @@ import {REVIEWED_INDOOR_LEVELS} from './reviewedIndoorLevels.mjs';
 // never a general rule for parsing an address, entrance or house number.
 export const REVIEWED_BUILDING_HEIGHTS=Object.freeze({
  ...REVIEWED_INDOOR_LEVELS,
+ ...PHOTO_CHECKED_OCCUPANCY,
  '404972899':{previous:12,anchor:[288.24,-222.82],vertices:65,version:4,levels:17,
   method:'name',label:'17 katëshi',evidence:'Mapped apartment name “17 katëshi”, no numeric height or levels tag'},
  '405763973':{previous:3,anchor:[-471.67,134.13],vertices:8,version:6,levels:3,
@@ -79,7 +80,23 @@ export const REVIEWED_BUILDING_HEIGHTS=Object.freeze({
  '443666780':{previous:3.2,anchor:[3540.76,-2275.08],vertices:12,version:7,levels:7,
   method:'photo',label:'Emili corner in Fresku',evidence:'Six balcony tiers over the entrance, excluding the roof parapet',
   photo:'https://panoramax.xyz/#pic=8f2b5f34-f651-4474-94b5-fad471dbe973',use:'apartments',wall:0xbd9384,
-  cm:[354076,-227508,353491,-226786,355435,-225254,354047,-223486,352412,-224913,351048,-226052,355291,-230583,356296,-229723,355377,-228716,355695,-228449,354670,-227243,354552,-227104]}
+  cm:[354076,-227508,353491,-226786,355435,-225254,354047,-223486,352412,-224913,351048,-226052,355291,-230583,356296,-229723,355377,-228716,355695,-228449,354670,-227243,354552,-227104]},
+ '462428113':{previous:3.2,anchor:[-1328.47,-43.79],vertices:9,version:6,levels:5,
+  method:'photo',label:'Mulliri corner on Muhamet Gjollesha',evidence:'Four levels over the cafe with a central stack of enclosed and open balconies',
+  photo:'https://panoramax.xyz/#pic=5246208d-75ca-4122-982d-91b6bf97ea97',use:'yes',wall:0xb49c7e,
+  cm:[-132847,-4379,-133270,-5686,-132363,-5980,-131934,-4651,-132557,-4449,-132128,-3118,-132712,-2929,-133023,-2829,-133460,-4181]},
+ '462428112':{previous:3.2,anchor:[-1314.4,9.56],vertices:10,version:6,levels:5,
+  method:'photo',label:'Sophie frontage on Muhamet Gjollesha',evidence:'Four tiers above shops on the long brick return next to the Mulliri corner',
+  photo:'https://panoramax.xyz/#pic=5246208d-75ca-4122-982d-91b6bf97ea97',use:'yes',wall:0xad9477,
+  cm:[-131440,956,-130486,643,-130200,1520,-131524,1954,-131810,1079,-132360,1259,-133632,-2629,-133023,-2829,-132712,-2929,-132674,-2816]},
+ '1264125166':{previous:3.2,anchor:[-1195.75,-1061.47],vertices:4,version:1,levels:2,
+  method:'photo',label:'Bosco Restaurant in Don Bosko',evidence:'One central glazed upper room above the restaurant, flanked by low wings',
+  photo:'https://panoramax.xyz/#pic=91079d6c-68ac-48bc-a504-1bd36a4efa3a',use:'yes',wall:0x939481,
+  cm:[-119575,-106147,-118570,-104203,-116800,-105118,-117805,-107062]},
+ '443666789':{previous:3.2,anchor:[3385.12,-2229.88],vertices:4,version:7,levels:6,
+  method:'photo',label:'Big Market on Muhamed Deliu',evidence:'Shop, glazed level, striped balcony, pale band, blue band and upper window row below the narrow roof trim',
+  photo:'https://panoramax.xyz/#pic=c46be08c-59b2-48c7-acfc-510bc53c20be',use:'apartments',wall:0xcec6ba,
+  cm:[338512,-222988,337915,-224798,340157,-225539,340754,-223729]}
 });
 
 export function reviewedBuildingHeight(b){
@@ -98,7 +115,7 @@ export function reviewedBuildingHeight(b){
   else if(b.roofHeight!=null||b.tags?.['building:part']!=null||b.tags?.['building:min_level']!=null||
           b.tags?.min_height!=null||b.tags?.['roof:levels']!=null||b.polygons?.length)return b;
  }
- const source=row.method==='occupancy'
+ const source=row.method==='occupancy'&&!row.photo
   ? 'https://www.openstreetmap.org/node/'+row.nodes[0][0]+'/history/'+row.nodes[0][1]
   : row.photo??'https://www.openstreetmap.org/way/'+b.id+'/history/'+row.version;
  return {...b,originalHeight:b.h,h:row.levels*32/10,visualLevels:row.levels,
