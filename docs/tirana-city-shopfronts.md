@@ -4,7 +4,7 @@
 
 A follow-up to the [Nëntëkatëshet review](tirana-nine-storey-shopfronts.md).
 The shared Tirana 27 and Racing renderer now uses local colours, lettering,
-trim and selected cloth finishes for 126 existing bays. The game keeps the
+trim and selected cloth finishes for 138 existing bays. The game keeps the
 original tenant, road, facade orientation, door, collision and opening hours.
 The shopfronts and text are drawn procedurally. No photos, new image
 requests, imported logos or new map points are involved.
@@ -144,7 +144,7 @@ name and coordinates when the directory is reloaded.
 The current directory has 3,001 named locations. Of those, 2,097 carry a
 street name, covering 398 distinct street labels. The other 904 can still
 be found by name or type. These counts reflect the game data. Only the
-126 shopfront finishes listed here have this specific photo review.
+138 shopfront finishes listed here have this specific photo review.
 
 | Category | Locations |
 | --- | ---: |
@@ -331,3 +331,33 @@ tenancy or building dimensions.
 | — | Auto aksesorë | [7788408030](https://www.openstreetmap.org/node/7788408030) | [2026-02-22](https://panoramax.xyz/#pic=18a949cd-d57d-465a-a5e6-64dcd8d49498) | Dark AUTO AKSESOR lettering on a warm tan board above a narrow window displaying wheel covers beside a shuttered shop. |
 | Rruga e Kavajës | Atlete.Gjermane21 | [11495576827](https://www.openstreetmap.org/node/11495576827) | [2026-02-13](https://panoramax.xyz/#pic=2848efbb-7be8-4acc-87d6-4384a7471e5e) | White atlete.gjermane lettering beside a small pink social icon on a black panel, with a yellow vertical strip by the glass. |
 | Rruga Mine Peza | Ujësjellës Kanalizime Tiranë Sh.a. | [10960664798](https://www.openstreetmap.org/node/10960664798) | [2026-02-13](https://panoramax.xyz/#pic=0f62c124-4bf1-47ac-8e97-a31c560f1e2c) | White wave symbol and UKT on a bright blue projecting square beneath the taller blue panel by the shop entrance. |
+
+## Twelve signs from ten street photographs
+
+Photographs by **IrdiIs** on [Panoramax](https://panoramax.xyz/) from February
+and March 2026, published under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+The signs use original drawing commands on the existing bays. Letterforms
+and colours are approximations. Only the legible part of 3D Grafi is shown.
+The three Kavajës signs are matched by their sequence and neighbouring shops.
+Their camera points are approximately 57–68 m from the mapped shop bays.
+A dash indicates a missing street label in the game. The photographs do
+not establish the dimensions of a building or whether a tenant has changed.
+
+Separately, 177 sites use new stock displays based on their recorded trade.
+The two planes show illustrative merchandise and fixtures. Interior layouts
+and inventories have not been verified from photographs.
+
+| Street in game | Shop | Map record | Street photograph | Reference cues |
+| --- | --- | --- | --- | --- |
+| — | Grafi Dentare Brryli | [10654126117](https://www.openstreetmap.org/node/10654126117) | [2026-02-18](https://panoramax.xyz/#pic=d6e23312-f2c6-4ada-ad2d-ce792509e7ca) | White 3D Grafi lettering on charcoal with a red line of smaller text. The sign sits immediately left of Premium Mobile on the same building. The final letters are obscured. |
+| — | Menza Marion | [3883759251](https://www.openstreetmap.org/node/3883759251) | [2026-03-25](https://panoramax.xyz/#pic=d0fa2346-1a79-444a-a2be-c7cab4673231) | Rose Marion script on a cream panel under smaller capitals. Two lamps sit above the sign high on the grey facade, above a strip of blue windows and a round Pepsi sign. |
+| Rruga Shkelqim Fusha | Big Market | [6026620788](https://www.openstreetmap.org/node/6026620788) | [2026-02-15](https://panoramax.xyz/#pic=0469e954-318f-4735-8857-7d6ebce97ec3) | Large red BIG and smaller blue market on a white panel between red uprights. A red shopping bag outline repeats on the wall beside the steps. |
+| Rruga Vaso Pasha | Vita Style | [13938507263](https://www.openstreetmap.org/node/13938507263) | [2026-02-27](https://panoramax.xyz/#pic=ce4ee5be-6885-4ac4-8cd6-ba55049e2f5e) | Pale italic Vita Style on a dark panel with clothing sizes listed below, immediately beside Celular.al under the Vaso Pasha street sign. |
+| Rruga Sulejman Delvina | Mon Cheri | [4506686991](https://www.openstreetmap.org/node/4506686991) | [2026-02-24](https://panoramax.xyz/#pic=b99a87a9-1af7-45dd-8c2e-3051819d92d4) | Mon Chéri in red script with a pale outline, repeated along a brown fascia over a dark awning at the corner facing the Vodafone shop. |
+| — | Fiore | [11511437369](https://www.openstreetmap.org/node/11511437369) | [2026-02-24](https://panoramax.xyz/#pic=1a269d14-b046-455e-a8b1-a2a316e6920f) | Tall gold Fiore lettering with serifs on a black rectangular panel with a fine pale edge, directly beside the phone shop. |
+| — | mobile shop | [11511437383](https://www.openstreetmap.org/node/11511437383) | [2026-02-24](https://panoramax.xyz/#pic=1a269d14-b046-455e-a8b1-a2a316e6920f) | Lowercase mobile in ivory and shop in red beside a phone outline on black. A warm light strip borders the sign between Boom Boom and Fiore. |
+| Rruga e Kavajës | Katrori | [11488166013](https://www.openstreetmap.org/node/11488166013) | [2026-02-24](https://panoramax.xyz/#pic=81160deb-9d17-4301-a98a-cae5da591ece) | Blue KATRORI capitals on a white fascia with an angular red and blue mark at the left, next to the bus stop and a projecting pharmacy cross. |
+| Rruga e Kavajës | Tris Optics | [11488166017](https://www.openstreetmap.org/node/11488166017) | [2026-02-24](https://panoramax.xyz/#pic=13a7617a-cd72-44a4-9667-5b8803d67b75) | Raised pink Tris Optics script with a pale outline on a dark band below the larger black and white Vogue Academy panels. |
+| Rruga e Kavajës | Outlet_al21 | [11488166019](https://www.openstreetmap.org/node/11488166019) | [2026-02-24](https://panoramax.xyz/#pic=13a7617a-cd72-44a4-9667-5b8803d67b75) | Raised ivory OUTLET.AL.21 lettering on a dark rectangular fascia above glass, between a pharmacy cross and the Tris Optics shop. |
+| — | Dublin Pizza | [11548237830](https://www.openstreetmap.org/node/11548237830) | [2026-02-24](https://panoramax.xyz/#pic=d6e8ad5b-07d7-4cf4-8e69-7d5e26b4c36b) | Slanted white DUBLIN PIZZA capitals between two round emblems on a green sign with a pale border. The sign is above a broad awning below a wall-mounted air conditioner. |
+| — | UNIC | [11511437387](https://www.openstreetmap.org/node/11511437387) | [2026-02-24](https://panoramax.xyz/#pic=75430f5f-8887-46e6-9f07-0dfd1ecdfc46) | Pale UNIC capitals on a dark grey strip over a corner window, immediately left of the yellow fascia with two narrow shopfronts between it and Fiore. Thin branches cross the lettering. |

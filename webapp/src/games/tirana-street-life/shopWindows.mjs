@@ -71,6 +71,15 @@ const workshops=new Map([
   ['paint'], ['lighting','electrical'], ['houseware'], ['sports','fitness_centre','sports_centre']
 ].flatMap((uses,i)=>uses.map(use=>[use,i])));
 
+// The fourth page replaces generic office displays on confirmed service
+// windows. Only the fixed glazing is dressed. The original finish, room,
+// opening hours and shutter are independent of the display.
+const services=new Map([
+  ['optician'], ['travel_agency','office_travel_agent'], ['office_estate_agent'],
+  ['post_office','office_courier'], ['car_rental'], ['ice_cream'], ['gift'],
+  ['bureau_de_change']
+].flatMap((uses,i)=>uses.map(use=>[use,i])));
+
 // The drawing behind the glass may be shared by related businesses.
 // Only print a trade name where the mapped use actually supports it.
 const glassTrades = new Set([
@@ -134,7 +143,9 @@ export function windowPlan(site, parts, customRoom) {
     const use=site.shop||site.kind;
     const finish=finishes.get(use)??(use?.startsWith('office_')?3:0);
     if (finish) plan.finish=finish;
-    if (room.workshop!==undefined) plan.palette=shopSeed(site.id)>>>30;
+    const service=services.get(use);
+    if(service!==undefined) plan.service=service;
+    if (room.workshop!==undefined||service!==undefined) plan.palette=shopSeed(site.id)>>>30;
     const showcase=showcases.get(use);
     if (showcase!==undefined) {
       plan.showcase=showcase;

@@ -136,7 +136,7 @@ test('retail plan uses stable palettes, respects one-off displays and never give
   assert.deepEqual([...palettes].sort(),[0,1,2,3]);
 });
 
-for (const page of [0,1,2]) test('procedural atlas '+page+' renders stock and a counter per trade, with transparent borders',async()=>{
+for (const page of [0,1,2,3]) test('procedural atlas '+page+' renders stock and a counter per trade, with transparent borders',async()=>{
   const {shopDisplaySVG}=await import('../webapp/src/games/tirana-street-life/shopDisplayArt.mjs');
   const {createRequire}=await import('node:module');
   const sharp=createRequire(new URL('../webapp/package.json',import.meta.url))('sharp');

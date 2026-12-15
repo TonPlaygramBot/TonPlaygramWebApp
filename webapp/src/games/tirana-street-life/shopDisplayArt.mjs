@@ -470,8 +470,128 @@ function sports(){
    rect(99+37*i,164,33,13,ink)+rect(104+37*i,167,22,3,cream))];
 }
 
+// Two separately projected planes per trade. All artwork is unbranded
+// and reversible, including the travel posters and property cards.
+function spectacles(tint,frame,round){
+ const lens=round?'M-11 -5Q-15 11 0 10Q13 10 11 -5Q5 -11 -11 -5Z':
+   'M-13 -7L12 -7L10 4Q9 8 1 8L-7 7Q-11 6 -13 -7Z';
+ return stroke('M-29 -6H-25M-5 -3Q0 -7 5 -3M25 -6H29',frame,3)+
+  series(2,i=>at(i?14:-14,0,path(lens,tint)+stroke(lens,frame,2.1)+
+   stroke('M-7 1L-3 -4M-3 3L3 -3','#dae8da',1)));
+}
+function eyewear(){
+ const shelves=lightBox(gradient('marble'))+
+  series(3,i=>rect(44+i*76,24,3,175,steel))+
+  series(5,j=>rect(12,53+j*35,216,5,steel)+rect(12,58+j*35,216,2,warm)+
+   series(3,i=>at(47+i*72,39+j*35,
+    spectacles((i+j)%3?glass:shade,(i+j)%2?ink:'#864725',j%2),.98)));
+ const podium=(h,tint,frame,round)=>shadow(0,1,51,7)+rect(-4,-h,8,h,gold)+
+  plinth(-36,-6,72,6)+at(0,-h,spectacles(tint,frame,round),1.66);
+ return [shelves,counter(191,gradient('velvet'))+at(64,189,podium(45,shade,gold,1))+
+  at(174,189,podium(29,glass,ink,0))];
+}
+
+function holiday(i){
+ return rect(-3,-3,76,100,ceramic)+rect(0,0,70,94,gradient('twilight'))+
+  oval(19+i%2*30,23,11,11,warm)+path('M0 61V40L9 35 23 46 43 29 58 45 70 38V61Z','#386270')+
+  path('M0 62V52L12 46 25 54 36 48 52 53 70 47V62Z','#173e47')+
+  rect(0,61,70,33,'#428897')+stroke('M5 68H33M27 73H55M14 77H43','#a7dcd1',2)+
+  (i%2?path('M0 90Q21 79 39 85T70 83V94H0Z',cream):
+    path('M46 44V74H28ZM49 58V74H61ZM25 76H65L60 81H30Z',warm));
+}
+function travelOffice(){
+ const suitcase=(tone,h)=>shadow(0,3,35,6)+stroke('M-9 -45V-85H9V-45',steel,3)+
+  rect(-12,-86,24,5,ink,2)+series(2,i=>rect(-17+30*i,-8,7,10,ink,3))+
+  rect(-25,-h,50,h-5,tone,6)+rect(-22,-h+2,44,2,steel)+
+  series(5,i=>dark(rect(-18+i*8,-h+8,3,h-19,ink,1)))+at(6,-h,rect(-4,-1,9,16,cream,1),1,-22);
+ return [lightBox(gradient('velvet'))+series(3,i=>at(12+74*i,27+12*(i%2),holiday(i),.93))+
+   plinth(7,140,226,18,oak)+series(4,i=>at(22+i*52,164,holiday(i),.55)),
+   plinth(5,216,230,22)+at(54,214,suitcase(cloth(2),63),1.46)+
+   at(132,214,suitcase(cloth(0),61),1.26)+at(200,214,plant(),.94)];
+}
+
+function propertyOffice(){
+ const card=i=>rect(0,0,61,48,ink,2)+rect(2,2,57,44,ceramic)+
+  rect(5,5,51,26,'#97bdc6')+rect(8,14,42,17,'#a68064')+
+  rect(15+i%2*7,8,28,23,i%2?cream:'#c1b09c')+
+  series(3,k=>rect(18+i%2*7+8*k,11,6,6,glass)+rect(18+i%2*7+8*k,21,6,7,glass))+
+  rect(5,30,51,3,'#49623e')+rect(6,36,24,3,ink)+rect(6,41,38,1,'#515254')+rect(47,36,9,4,'#913f2b');
+ const rear=series(3,i=>at(18+71*i,0,rect(4,0,2,233,steel)+rect(55,0,2,233,steel)+
+   series(3,j=>at(0,22+j*57,card(i+j)))));
+ const model=rect(-41,-41,82,40,ceramic)+rect(-28,-63,53,62,cream)+
+  series(4,j=>rect(-26,-60+j*14,49,9,glass)+rect(-30,-51+j*14,57,3,ceramic))+
+  rect(-30,-68,58,6,ceramic)+rect(-22,-73,22,6,steel)+rect(32,-35,6,30,ink);
+ return [rear,plinth(6,208,228,29,shade)+at(116,206,model,.99)+
+  at(39,190,plant(),.71)+at(191,188,plant(),.83)];
+}
+function parcel(w,h,paper){
+ return shadow(0,1,w*.62,4)+rect(-w/2,-h,w,h,paper,1)+rect(-4,-h,8,h,'#deb272')+
+  dark(rect(-w/2,-3,w,3,ink)+rect(w/2-4,-h,4,h,ink))+
+  at(-w*.38,-h+4,rect(0,0,14,9,cream)+series(5,i=>rect(2+i*2,2,1,4,ink)));
+}
+function post(){
+ const box=i=>rect(0,0,39,26,steel,1)+rect(1,1,36,22,i%4?'#416371':'#cb8331')+
+  rect(6,5,27,3,ink)+rect(12,11,14,6,cream)+oval(32,17,2,2,steel);
+ return [lightBox()+series(5,j=>series(5,i=>at(17+42*i,23+j*29,box(j+i))))+
+   plinth(12,177,216,58,oak),
+   counter(190,shade)+at(51,189,parcel(70,40,oak))+at(56,148,parcel(49,28,'#997245'))+
+   at(111,190,parcel(43,52,'#bb9259'))+at(183,188,rect(-33,-10,66,11,steel,3)+
+   rect(-3,-55,6,47,ink)+rect(-21,-69,42,22,shade,3)+rect(-17,-66,34,12,'#79bc9f'))];
+}
+function motorHire(){
+ const car=(tone)=>path('M-45 1L-40 -10 -25 -14 -11 -26H15L29 -13 44 -8 47 5H-45Z',tone)+
+  path('M-20 -14L-9 -24H-2V-14ZM1 -14V-24H14L24 -14Z',glass)+
+  stroke('M-37 -8H34',cream,1)+rect(35,-6,9,4,warm,1)+
+  series(2,i=>at(-27+54*i,4,oval(0,0,10,10,ink)+oval(0,0,6,6,steel)+ring(0,0,3,ink,1)));
+ // A wall of illuminated catalogue cards, with the desk in front.
+ const poster=i=>rect(0,0,100,54,ceramic,1)+rect(3,3,94,36,gradient('twilight'))+
+  rect(3,31,94,9,shade)+at(50,28,car(cloth(i)),.83)+
+  rect(8,44,42,3,ink)+rect(74,43,18,6,'#227d82');
+ const rear=lightBox()+series(3,j=>series(2,i=>at(16+108*i,23+j*61,poster(i+2*j))));
+ const monitor=rect(-7,0,14,21,steel)+rect(-25,16,50,5,steel)+rect(-46,-45,92,49,shade,3)+
+  rect(-31,-34,62,30,ink,3)+series(7,i=>rect(-21+i*6,-31,3,11,shade));
+ return [rear,counter(185,gradient('velvet'))+at(63,163,monitor)+
+  at(191,164,plant(),.91)+at(138,174,poster(2),.43,-6)];
+}
+function gelateria(){
+ const cone=at(0,0,path('M-14 0H14L0 38Z',gradient('crust'))+
+   stroke('M-10 4L5 20M10 4L-5 20M-6 3L7 15',cream,1.4)+oval(0,-7,16,16,cream)+oval(0,-19,13,13,'#d77684'));
+ const rear=lightBox(gradient('marble'))+series(3,i=>at(48+i*72,60,cone,1.04))+
+  rect(11,109,218,9,oak)+series(8,i=>rect(18+i*26,136,20,20,cloth(i),3));
+ const tray=i=>rect(0,0,51,34,steel,4)+rect(3,3,45,28,shade,3)+
+  series(5,k=>oval(9+8*k,17+(k%2),6,12,['#eee2bc','#cb5165','#99af68','#784536','#eb9951','#f3b8c8','#824056','#f5df80'][i]))+
+  rect(29,2,15,9,ceramic,1);
+ return [rear,plinth(4,198,232,38,steel)+series(2,j=>series(4,i=>at(13+i*54,126+j*36,tray(j*4+i))))+
+  dark(path('M11 110H231L190 203H8Z','#b4f4f1'))+rect(7,106,227,5,steel)+
+  series(2,i=>rect(6+222*i,109,6,95,steel))+rect(11,201,218,5,glint)];
+}
+function keepsakes(){
+ const plate=(i)=>oval(0,0,23,23,ceramic)+ring(0,0,20,colours[i%3],2)+
+   radial(8,path('M0 0Q-8 -8 0 -17Q8 -8 0 0',colours[i%3]))+oval(0,0,5,5,gold);
+ const rear=lightBox(oak)+series(2,j=>series(4,i=>at(39+i*54,46+j*64,plate(i+j)))+
+   plinth(11,71+j*64,218,8,shade));
+ const cushion=i=>rect(-30,-26,60,52,i?cloth(2):cloth(0),7)+
+   series(3,k=>at(-17+17*k,0,path('M0 -21L9 0 0 21 -9 0Z',cream)+path('M0 -12L5 0 0 12 -5 0Z',ink)))+
+   stroke('M-25 -23H25M-25 23H25',gold,2);
+ return [rear,plinth(6,208,228,26)+at(56,173,cushion(1),1.36,-6)+at(137,178,cushion(0),1.15,5)+
+   at(201,172,plate(0),1.55)];
+}
+function exchangeDesk(){
+ // No rates, logos or amounts on a decorative exchange board.
+ const board=rect(20,20,200,128,ink,4)+rect(23,23,194,122,shade,3)+
+  series(5,i=>at(30,31+i*22,rect(0,0,24,13,colours[i],1)+rect(0,4,24,4,cream)+
+    series(2,k=>series(5,j=>rect(50+k*70+j*12,2,7,9,k?'#ffbe79':'#86d5a0',2)))))+
+  stroke('M68 26V142M139 26V142',steel,1);
+ const hatch=rect(82,121,76,62,steel,6)+rect(87,126,66,55,glass,4)+
+   oval(120,143,16,14,steel)+series(5,i=>rect(111,135+i*4,18,2,ink))+
+   rect(94,167,52,11,shade)+rect(87,178,67,4,steel);
+ return [lightBox()+board,counter(182,gradient('marble'))+hatch+at(39,164,plant(),.72)];
+}
+
 export function* shopDisplayParts(page=0){
- const trades=page===2
+ const trades=page===3
+   ? [eyewear,travelOffice,propertyOffice,post,motorHire,gelateria,keepsakes,exchangeDesk]
+   : page===2
    ? [cycles,hardware,appliances,laundry,paint,lighting,homewares,sports]
    : page===1
    ? [fashion,footwear,phones,electronics,florist,beauty,bookshop,jewelry]

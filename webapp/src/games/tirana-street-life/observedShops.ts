@@ -3,8 +3,9 @@
 export type ShopPaint = {
   id:string;host:string;name:string;x:number;z:number;yaw:number;width:number;
   bg:string;fg:string;edge:string;canvas?:string;mark?:string;
-  style?:'cross'|'clock'|'outline'|'script'|'light'|'italic'|'optics'|'flower'|'curl'|'roundel'|'one'|'oval'|'crown'|'medallion'|'ellipse'|'serif'|'tree'|'photo'|'wave';
+  style?:'cross'|'clock'|'outline'|'script'|'light'|'italic'|'optics'|'flower'|'curl'|'roundel'|'one'|'oval'|'crown'|'medallion'|'ellipse'|'serif'|'tree'|'photo'|'wave'|'phone'|'angle';
   label?:string;subtitle?:string;caps?:boolean;stripe?:boolean;outline?:boolean;underline?:boolean;accent?:boolean;split?:number;accentAt?:number;
+  overline?:boolean;smallTail?:boolean;bookends?:boolean;
 };
 
 export const observedShops:readonly ShopPaint[] = [
@@ -396,4 +397,41 @@ export const observedShops:readonly ShopPaint[] = [
   {id:"commercial-frontage/node/10960664798",host:"475694868",name:"Ujësjellës Kanalizime Tiranë Sh.a.",
     x:-396.928,z:-314.259,yaw:-0.741,width:4.8,
     bg:"#119cc6",fg:"#eff9fa",edge:"#076389",label:"UKT",style:"wave"},
+  // Brryli, Vaso Pasha, Delvina, Kavajës and adjoining neighbourhoods.
+  {id:"commercial-frontage/node/10654126117",host:"914341567",name:"Grafi Dentare Brryli",
+    x:1344.497,z:-394.564,yaw:0.466,width:4.8,
+    bg:"#303236",fg:"#f3f3e9",edge:"#bd5755",label:"3D Grafi",underline:true},
+  {id:"node/3883759251",host:"542599465",name:"Menza Marion",
+    x:1298.480172,z:681.046901,yaw:-0.100243,width:4.44,
+    bg:"#fffaee",fg:"#ca82a2",edge:"#a78c77",label:"Marion",subtitle:"MENZA",overline:true,style:"script",accent:true},
+  {id:"node/6026620788",host:"713118566",name:"Big Market",
+    x:-1495.996986,z:1579.908788,yaw:-2.762029,width:5,
+    bg:"#f7f3e9",fg:"#b62b39",edge:"#214d82",label:"BIG market",split:3,smallTail:true},
+  {id:"commercial-frontage/node/13938507263",host:"346578040",name:"Vita Style",
+    x:-195.91,z:936.917,yaw:1.77,width:4.8,
+    bg:"#2f2a28",fg:"#eee6d4",edge:"#ac9567",style:"script",subtitle:"S-M-L-XL-2XL-3XL-4XL"},
+  {id:"node/4506686991",host:"400650380",name:"Mon Cheri",
+    x:-363.839,z:1032.303,yaw:1.773,width:4.8,
+    bg:"#754941",fg:"#993647",edge:"#f3dfce",label:"Mon Chéri",style:"script",outline:true,canvas:"#332f2c"},
+  {id:"commercial-frontage/node/11511437369",host:"400650380",name:"Fiore",
+    x:-404.897,z:1037.908,yaw:-2.94,width:4.8,
+    bg:"#1c1b1b",fg:"#e3bb78",edge:"#bdab8e",style:"serif"},
+  {id:"commercial-frontage/node/11511437383",host:"400650380",name:"mobile shop",
+    x:-397.576,z:1036.411,yaw:-2.94,width:4.8,
+    bg:"#241f20",fg:"#f7eee1",edge:"#e3493d",style:"phone",split:6},
+  {id:"arterial/node/11488166013",host:"1170406861",name:"Katrori",
+    x:-1207.729,z:179.782,yaw:-2.755,width:4.15,
+    bg:"#f5f2e8",fg:"#184594",edge:"#d42c39",caps:true,style:"angle"},
+  {id:"district/node/11488166017",host:"1170406861",name:"Tris Optics",
+    x:-1194.883,z:174.558,yaw:-2.755,width:4.15,
+    bg:"#282423",fg:"#cf7d86",edge:"#f5eee2",style:"script",outline:true},
+  {id:"district/node/11488166019",host:"1170406861",name:"Outlet_al21",
+    x:-1188.446,z:171.941,yaw:-2.755,width:4.15,
+    bg:"#1f1e1e",fg:"#e4dbc8",edge:"#aaa398",label:"OUTLET.AL.21"},
+  {id:"node/11548237830",host:"824830863",name:"Dublin Pizza",
+    x:-2021.441333,z:-53.800375,yaw:1.942828,width:5,
+    bg:"#237054",fg:"#f2f1da",edge:"#9acb99",caps:true,style:"italic",bookends:true},
+  {id:"commercial-frontage/node/11511437387",host:"400650380",name:"UNIC",
+    x:-422.768,z:1041.56,yaw:-2.94,width:4.8,
+    bg:"#5b5151",fg:"#f6e6ce",edge:"#b19b89",style:"light"},
 ];

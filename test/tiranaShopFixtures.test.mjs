@@ -91,3 +91,36 @@ test('candidate inventory covers usable service panes on all five existing shop 
   assert.equal(rails.size,1756+158+1);
   assert.equal(streets.size,307+14);
 });
+
+test('service displays belong to mapped trades and stay off single panes and custom inserts',()=>{
+  const trades=[
+    ['optician'], ['travel_agency','office_travel_agent'], ['office_estate_agent'],
+    ['post_office','office_courier'], ['car_rental'], ['ice_cream'], ['gift'], ['bureau_de_change']
+  ];
+  const sample={id:'window',buildingId:'421',name:'Gelateria Optika',kind:'office',width:4};
+  assert.equal(windowPlan(sample).service,undefined);
+  for(const [index,types] of trades.entries()) for(const shop of types){
+    const row={...sample,shop};
+    const plan=windowPlan(row);
+    assert.equal(plan.service,index);
+    assert.ok([0,1,2,3].includes(plan.palette));
+    assert.equal(windowPlan(row,undefined,{tile:11,flip:false}).service,undefined);
+    assert.equal(windowPlan(row,[{shape:'glass',s:[1,2,.04],p:[0,1,.1]}]).service,undefined);
+    assert.equal(windowPlan({...row,facadeEntrance:true}),undefined);
+    assert.equal(windowPlan({...row,placementMatch:'estimated-adjacent-footprint'}),undefined);
+  }
+  const counts=trades.map(()=>0),ids=new Set(),streets=new Set();
+  for(const [site,p] of storefronts()){
+    if(p?.service===undefined)continue;
+    assert.ok(trades[p.service].includes(site.shop||site.kind));
+    assert.equal(p.showcase,undefined);
+    assert.equal(p.workshop,undefined);
+    assert.ok(p.panes.length>1);
+    counts[p.service]++;
+    ids.add(site.id);
+    if(site.street)streets.add(site.street);
+  }
+  assert.deepEqual(counts,[25,37,21,23,11,9,12,39]);
+  assert.equal(ids.size,177);
+  assert.equal(streets.size,60);
+});
