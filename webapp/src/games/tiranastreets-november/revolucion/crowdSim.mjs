@@ -4,6 +4,7 @@ import { officerMotion, stepOfficerMotion, returnStride } from './officerMotion.
 import { marcherGait, stepMarcherGait } from './marcherGait.mjs';
 import { regroupState, stepRegroup } from './regroup.mjs';
 import { clearFootpath, passingState, readPassing, yieldingToPlayer } from './pedestrianFlow.mjs';
+import { aroundParkedKart, clearKarts } from './kartFootpath.mjs';
 import { conditionStride } from './recovery.mjs';
 import { marchRhythm, rhythmGoal, stepRhythm } from './crowdRhythm.mjs';
 import { keepInLane, shieldReadiness } from './streetLayout.mjs';
@@ -377,6 +378,10 @@ function move(a, frame, dt, free) {
       dz+=uz*excess/d;
     }
   }
+  if (frame.karts && bystander && target===a.goal && !a.held) {
+    const via=aroundParkedKart(a,frame.karts,dx,dz);
+    if (via) { dx=via.x; dz=via.z; }
+  }
   const gap = Math.sqrt(dx * dx + dz * dz);
   let pace = a.pace * (a.dispersing ? 1.38 + a.scatter*.29 : a.returning ? 1.24 : a.surge ? 1.28 : 1) * (.55 + .0045 * a.stamina);
   // The moving focus can outpace a slow walker. Let them catch up at a
@@ -716,6 +721,7 @@ export function stepCrowd(crowd, frame, dt) {
     }
     meetPlayer(a, frame, metrics, responder, dt);
     if (frame.pedestrian) clearFootpath(a,frame.pedestrian,dt,openContact);
+    if (frame.karts && a.side>0 && !a.paired && !a.held) clearKarts(a,frame.karts,dt);
     constrain(a, frame);
     react(a, frame, dt);
     if (a.motion) stepOfficerMotion(a,frame.blockers?.contact,dt,frame.player);

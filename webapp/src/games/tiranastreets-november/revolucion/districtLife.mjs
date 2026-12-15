@@ -2,6 +2,7 @@
 // frame belongs to the camera and player, and can change at every crossing.
 import { districts, toLocal, toWorld, walkCity } from './cityWalk.mjs';
 import { createCrowd, stepCrowd } from './crowdSim.mjs';
+import { districtKarts, placeByKarts } from './kartFootpath.mjs';
 import { startDirector, direct } from './director.mjs';
 import { createTrucks, moveTrucks } from './waterCycle.mjs';
 import { createField, resetField } from './fieldTeams.mjs';
@@ -36,6 +37,7 @@ function arrive(t, config, index) {
   const director = startDirector(seed);
   opening(director,index);
   const crowd = createCrowd(config.count,seed,config.tension,index,true);
+  placeByKarts(crowd,districtKarts(t.ride,index));
   return district(index,{crowd,director,config,tension:config.tension,weather:config.weather},createTrucks(0,index));
 }
 
@@ -105,7 +107,7 @@ export function resumeGathering(next, record) {
 // A pedestrian on a marked walk is visible only to the passing solver.
 const absent = Object.freeze({ x:0, z:50, vx:0, vz:0 });
 const dry = Object.freeze([]);
-function advance(record, time, delta, visitor, driving, pedestrian) {
+function advance(record, time, delta, visitor, driving, pedestrian, karts) {
   const { crowd, director, trucks } = record;
   moveTrucks(trucks,delta);
   if (record.patrolAge>=0) record.patrolAge += delta;
@@ -115,8 +117,8 @@ function advance(record, time, delta, visitor, driving, pedestrian) {
       a.duel.panelRest = Math.max(0,a.duel.panelRest-delta);
       a.duel.rest = Math.max(0,a.duel.rest-delta);
     }
-    if (!driving) continue;
-    // People make space for a passing kart, including a slow or parked one.
+    if (!driving || a.side>0) continue;
+    // Keep the line's existing reaction to a passing kart.
     const dx = a.x - visitor.x, dz = a.z - visitor.z;
     const along = dx * visitor.dx + dz * visitor.dz;
     const side = dz * visitor.dx - dx * visitor.dz;
@@ -127,7 +129,7 @@ function advance(record, time, delta, visitor, driving, pedestrian) {
     a.vx -= shift * visitor.dz;
     a.vz += shift * visitor.dx;
   }
-  stepCrowd(crowd,{mode:'free',stage:0,player:absent,camera:visitor,pedestrian,trucks,hazards:dry,
+  stepCrowd(crowd,{mode:'free',stage:0,player:absent,camera:visitor,pedestrian,karts,trucks,hazards:dry,
     focus:director.focus,event:director.event,tension:record.tension,time},delta);
   direct(record,undefined,delta);
 }
@@ -171,7 +173,7 @@ export function stepDistricts(s, dt) {
         x:visitor.x,z:visitor.z,level:visitor.y+t.y,vx:c*vx+sn*vz,vz:c*vz-sn*vx
       }};
     }
-    advance(record,s.elapsed,record.pending,visitor,driving,pedestrian);
+    advance(record,s.elapsed,record.pending,visitor,driving,pedestrian,districtKarts(t.ride,i));
     record.pending = 0;
   }
 }
