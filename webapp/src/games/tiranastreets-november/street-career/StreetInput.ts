@@ -11,6 +11,7 @@ export class StreetInput extends CityInput {
     super(dispatch);
     window.addEventListener('keydown', this.extra);
     window.addEventListener('blur', this.resetPointers);
+    window.addEventListener('pagehide', this.resetPointers);
     document.addEventListener('visibilitychange', this.hidden);
   }
   private resetPointers = () => this.releaseAll();
@@ -60,7 +61,7 @@ export class StreetInput extends CityInput {
   pointerDown(id: number, kind: string, x: number, y: number) {
     if (
       !this.active ||
-      this.owners.has(id) ||
+      !Number.isFinite(x) || !Number.isFinite(y) || this.owners.has(id) ||
       (['look', 'move', 'chute-left', 'chute-right'].includes(kind) && [...this.owners.values()].some((v) => v.kind === kind))
     )
       return false;
@@ -68,17 +69,27 @@ export class StreetInput extends CityInput {
     this.syncHeld();
     return true;
   }
-  pointerMove(id: number, x: number, y: number, rebase = false) {
+  // A dedicated look thumb takes precedence. When it lifts, only the oldest
+  // remaining drag contributes, using its last position rather than its start.
+  private ownsDrag(id:number) {
+    let first: number | undefined;
+    for (const [other,owner] of this.owners) {
+      if (owner.kind === 'look') return false;
+      if (owner.kind === 'fire' && first === undefined) first = other;
+    }
+    return first === id;
+  }
+  pointerMove(id: number, x: number, y: number, rebase = false, button?: string) {
     const owner = this.owners.get(id);
-    if (!owner) return;
-    if (!rebase && (owner.kind === 'look' || owner.kind === 'fire' && ![...this.owners.values()].some(v => v.kind === 'look')))
+    if (!owner || (button && owner.kind !== button) || !Number.isFinite(x) || !Number.isFinite(y)) return;
+    if (!rebase && (owner.kind === 'look' || owner.kind === 'fire' && this.ownsDrag(id)))
       this.look(x - owner.x, y - owner.y);
     owner.x = x;
     owner.y = y;
   }
-  pointerUp(id: number) {
+  pointerUp(id: number, button?: string) {
     const owner = this.owners.get(id);
-    if (!owner) return;
+    if (!owner || (button && owner.kind !== button)) return;
     this.owners.delete(id);
     this.syncHeld();
     if (owner.kind === 'move') {
@@ -86,8 +97,12 @@ export class StreetInput extends CityInput {
       this.touch.y = 0;
     }
   }
+  releaseButton(kind: string) {
+    for (const [id,owner] of this.owners) if (owner.kind === kind) this.pointerUp(id);
+  }
   releaseChute() {
-    for(const [id,{kind}] of this.owners)if(kind==='chute-left'||kind==='chute-right')this.pointerUp(id);
+    this.releaseButton('chute-left');
+    this.releaseButton('chute-right');
   }
   releaseAll() {
     this.owners?.clear();
@@ -113,6 +128,7 @@ export class StreetInput extends CityInput {
   override destroy() {
     window.removeEventListener('keydown', this.extra);
     window.removeEventListener('blur', this.resetPointers);
+    window.removeEventListener('pagehide', this.resetPointers);
     document.removeEventListener('visibilitychange', this.hidden);
     this.releaseAll();
     super.destroy();

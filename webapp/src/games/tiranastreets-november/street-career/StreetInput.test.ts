@@ -78,3 +78,43 @@ test('failed capture clears just the affected pointer, leaving other controls ac
     expect(input.pointerDown(2,'brake',0,0)).toBe(true);
   } finally {input.destroy();}
 });
+
+test('two holds share one drag, rebase beneath the free camera and release independently',()=>{
+  const deltas:number[][]=[];
+  const input=new StreetInput(()=>{},(...v)=>deltas.push(v));
+  try {
+    input.pointerDown(1,'fire',10,12);
+    input.pointerDown(2,'fire',100,210);
+    input.pointerMove(1,15,9);
+    input.pointerMove(2,106,213);
+    input.pointerDown(3,'look',4,6);
+    input.pointerMove(1,40,13);
+    input.pointerMove(2,140,234);
+    input.pointerMove(3,6,9);
+    input.pointerUp(3);
+    input.pointerMove(1,42,14);
+    input.pointerUp(1);
+    expect(input.touch.fire).toBe(true);
+    input.pointerMove(2,139,232);
+    expect(deltas).toEqual([[5,-3],[2,3],[2,1],[-1,-2]]);
+    input.pointerUp(2);
+    expect(input.touch.fire).toBe(false);
+  } finally {input.destroy();}
+});
+
+test('a delayed release cannot clear a reused pointer from another control, pagehide clears every owner',()=>{
+  const input=new StreetInput(()=>{},()=>{});
+  try {
+    input.pointerDown(1,'gas',1,0);
+    input.pointerDown(2,'brake',2,0);
+    input.pointerDown(3,'move',3,0);
+    input.touch.x=.45;
+    input.releaseButton('gas');
+    expect(input.pointerDown(1,'reverse',0,0)).toBe(true);
+    input.pointerUp(1,'gas');
+    expect(input.readStreet(0,0,true)).toMatchObject({x:.45,y:-1,brake:true});
+    window.dispatchEvent(new Event('pagehide'));
+    expect(input.readStreet(0,0,true)).toMatchObject({x:0,y:0,brake:false});
+    expect(input.pointerDown(3,'move',1,2)).toBe(true);
+  } finally {input.destroy();}
+});

@@ -4,7 +4,7 @@ import {expect,it,vi} from 'vitest';
 import {StreetInput} from '../street-career/StreetInput';
 import RoyaleCityPreview from './RoyaleCityPreview';
 
-let publish;
+let publish,input;
 const display=vi.hoisted(()=>({mode:'none',zoom:1,hideHeldProp:false}));
 vi.mock('../street-career/streetOpticalView.mjs',()=>({streetOpticalView:()=>display}));
 const action=vi.fn(),turn=vi.fn();
@@ -16,7 +16,7 @@ vi.mock('../street-career/StreetCareerRuntime',()=>({
   constructor(_root,show){
    _root.appendChild(document.createElement('canvas'));
    publish=show;
-   this.input=new StreetInput(action,turn);
+   input=this.input=new StreetInput(action,turn);
    this.action=action;
   }
   beginRoyaleInsertion(){return true;}
@@ -86,6 +86,66 @@ it('switches between the live walking and driving camera, hiding the touch contr
   expect(button()).toBeNull();
   expect(host.querySelector('.tsc-look')).toBeNull();
   expect(frame.querySelector('.tsc-reticle,.optical-sight')).toBeNull();
+ }finally{
+  act(()=>root.unmount());host.remove();delete globalThis.IS_REACT_ACT_ENVIRONMENT;
+ }
+});
+
+it('retains independent contacts during HUD updates and releases removed controls on mode changes',()=>{
+ globalThis.IS_REACT_ACT_ENVIRONMENT=true;
+ const host=document.body.appendChild(document.createElement('div'));
+ const root=createRoot(host);
+ const hit=(selector,type,id,x=10,y=20)=>{
+  const button=host.querySelector(selector);
+  button.setPointerCapture??=vi.fn();
+  const event=new MouseEvent(type,{bubbles:true,cancelable:true,clientX:x,clientY:y});
+  Object.defineProperties(event,{pointerId:{value:id},isPrimary:{value:id===1},pointerType:{value:'touch'}});
+  act(()=>button.dispatchEvent(event));
+ };
+ const show=(patch={},carId)=>act(()=>publish({
+  state:{elapsed:4,players:{local:{carId,health:100,x:0,z:0,inventory:{}}}},
+  actions:['punch','jump','vault'].map(id=>({id,enabled:true,visible:true,label:id})),
+  settings:{walkingView:'shoulder',drivingView:'cockpit'},body:{},ready:true,...patch
+ }));
+ const primary='.tsc-slot-primary',look='.tsc-look',stick='.tsc-stick';
+ const royale={remaining:30};
+ action.mockClear();turn.mockClear();
+ try{
+  act(()=>root.render(<RoyaleCityPreview onExit={()=>{}}/>));
+  show();
+  act(()=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent==='Start match').click());
+  show({royaleGlide:{altitude:100}});
+  hit('.tsc-chute-hands button:first-child','pointerdown',1);
+  hit('.tsc-chute-hands button:last-child','pointerdown',2);
+  expect(input.readStreet(0,0,false,true).y).toBe(-1);
+  show({royale});
+  expect(input.readStreet(0,0,false,true).y).toBe(0);
+  host.querySelector(stick).getBoundingClientRect=()=>({width:100,height:100,left:0,top:0});
+  hit(stick,'pointerdown',1,50,10);
+  hit(look,'pointerdown',2);
+  hit(primary,'pointerdown',3);
+  show({royale});
+  hit('.tsc-slot-jump','pointerdown',4);
+  hit('.tsc-context-action button','pointerdown',5);
+  hit('.tsc-royale-camera','pointerdown',6);
+  hit(look,'pointermove',2,23,12);
+  hit(primary,'pointermove',3,45,78);
+  expect(action.mock.calls).toEqual([['jump'],['vault'],['camera']]);
+  expect(turn.mock.calls).toEqual([[13,-8]]);
+  expect(input.readStreet(0,0,false)).toMatchObject({y:1,fire:true});
+  hit(primary,'lostpointercapture',3);
+  expect(input.readStreet(0,0,false)).toMatchObject({y:1,fire:false});
+  hit(primary,'pointerdown',3);
+  show({royale},'car-1');
+  expect(input.touch).toMatchObject({y:1,fire:false});
+  hit(primary,'pointerdown',7);
+  hit('.tsc-slot-jump','pointerdown',8);
+  show({royale},'car-1');
+  expect(input.touch).toMatchObject({gas:1,brake:true});
+  hit('.tsc-slot-jump','pointercancel',8);
+  expect(input.touch).toMatchObject({gas:1,brake:false});
+  show({royale,paused:true},'car-1');
+  expect(input.touch).toMatchObject({gas:0,x:0,y:0,brake:false});
  }finally{
   act(()=>root.unmount());host.remove();delete globalThis.IS_REACT_ACT_ENVIRONMENT;
  }
