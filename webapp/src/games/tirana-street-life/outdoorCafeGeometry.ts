@@ -178,7 +178,12 @@ function parasol({body,trim,variant,close}:Kit){
     const d=t?.975:.534,h=t?2.33:2.579;
     body.quad(0xd2bb8e,at(0,r,y),at(0,d,h),at(.016,d,h-.0004),at(.022,r,y-.0004));
    }
-  }else if(i%2===0)body.rail(frame,[0,1.945,0],at(0,.66,2.446),.014,3);
+  }else if(i%2===0){
+   // Mid-distance cloth runs straight from vent to hem. Seat the upper
+   // corner of the triangular stretcher against this shallower seam.
+   const seamY=T.MathUtils.lerp(2.683,2.326,(.66-.16)/(.975-.16));
+   body.rail(frame,[0,1.945,0],at(0,.66,seamY-.0076),.014,3);
+  }
   if(i%2===0)body.rail(metal,[0,2.775,0],at(0,.18,2.67),.007,3);
   // The raised cap overlaps the opening without touching its lower rim.
   const fly=close?2:1;

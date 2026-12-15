@@ -12,6 +12,7 @@ import {TerraceGuests} from './TerraceGuests';
 // The charcoal Mon Cheri frontage has plain wine-coloured shades in
 // KartaView 1289948969. This applies to the Barrikadave site alone.
 const burgundyShade=(site:CafeTerraceSite)=>site.id==='node/7791466843'&&site.buildingId==='682795211';
+const shadeVariant=(site:CafeTerraceSite)=>burgundyShade(site)?1:hash(site.id)%3;
 const ASSET='/assets/tirana-streets/completion/cafe-terrace.glb';
 const CAP=22,CLOSE_CAP=4,MID_CAP=10;
 type Geometry={body:T.BufferGeometry;trim:T.BufferGeometry};
@@ -20,12 +21,13 @@ type View={x:number;z:number};
 
 // Keep all four original GLB meshes at distance. Bake transforms and material
 // colours into two batches, leaving the coloured fabric tintable per venue.
-function distantGeometry(scene:T.Group):Geometry|undefined {
+function distantGeometry(scene:T.Group):(Geometry&{stripe:T.Color})|undefined {
  const root=scene.getObjectByName('cafe_terrace');
  if(!root)return;
  root.updateWorldMatrix(true,true);
  const inverse=root.matrixWorld.clone().invert();
  const pieces:T.BufferGeometry[]=[];
+ const stripe=new T.Color();
  let trim:T.BufferGeometry|undefined;
  root.traverse(node=>{
   if(!(node instanceof T.Mesh)||!(node.material instanceof T.MeshStandardMaterial)||
@@ -37,12 +39,23 @@ function distantGeometry(scene:T.Group):Geometry|undefined {
   const {r,g,b}=accent?new T.Color(0xffffff):node.material.color;
   for(let i=0;i<colors.count;i++)colors.setXYZ(i,r,g,b);
   geo.setAttribute('color',colors);
-  if(accent)trim=geo;else pieces.push(geo);
+  if(accent)trim=geo;
+  else {
+   // Six panels are in the furniture batch in the source GLB. Mark their
+   // vertices once so only this fabric can inherit the venue's shade.
+   const mask=new Uint8Array(colors.count);
+   if(node.material.name==='Cafe awning stripe'){
+    mask.fill(1);
+    stripe.copy(node.material.color);
+   }
+   geo.setAttribute('cafeStripe',new T.BufferAttribute(mask,1));
+   pieces.push(geo);
+  }
  });
  const body=pieces.length===3&&trim?mergeGeometries(pieces):null;
  pieces.forEach(geo=>geo.dispose());
  if(!body||!trim){trim?.dispose();return;}
- return {body,trim};
+ return {body,trim,stripe};
 }
 
 function releaseSource(root:T.Group) {
@@ -59,7 +72,7 @@ function releaseSource(root:T.Group) {
  * distant set inside a small radius. No collision objects or extra lights. */
 export class OutdoorCafeLayer {
  readonly group=new T.Group();
- private distant?:Batches;
+ private distant?:(Batches&{stripe:T.Color});
  private decks?:T.InstancedMesh;
  private detailed=new Map<number,Batches>();
  private guests?:TerraceGuests;
@@ -95,7 +108,22 @@ export class OutdoorCafeLayer {
    try {
     if(this.dead)return;
     const geometry=distantGeometry(scene);
-    if(geometry)this.distant=this.batches(geometry,CAP,'distant');
+    if(geometry){
+     const pair=this.batches(geometry,CAP,'distant');
+     const material=this.material.clone();
+     material.customProgramCacheKey=()=> 'tirana-cafe-distant-panels-v1';
+     material.onBeforeCompile=shader=>{
+      shader.vertexShader='attribute float cafeStripe;\n'+shader.vertexShader.replace(
+       '#include <color_vertex>',`
+       #include <color_vertex>
+       #ifdef USE_INSTANCING_COLOR
+        vColor.xyz=mix(color.xyz,instanceColor.xyz,cafeStripe);
+       #endif
+      `);
+     };
+     pair.body.material=material;
+     this.distant={...pair,stripe:geometry.stripe};
+    }
     else this.group.userData.assetUnavailable=true;
    } finally { releaseSource(scene); }
   }).catch(()=>{if(!this.dead)this.group.userData.assetUnavailable=true;});
@@ -112,7 +140,7 @@ export class OutdoorCafeLayer {
   return pair;
  }
  private local(site:CafeTerraceSite,close:boolean){
-  const variant=burgundyShade(site)?1:hash(site.id)%3,key=variant+(close?0:3);
+  const variant=shadeVariant(site),key=variant+(close?0:3);
   let pair=this.detailed.get(key);
   if(!pair){
    pair=close?this.batches(cafeCloseGeometry(variant),CLOSE_CAP,'close'):
@@ -156,8 +184,10 @@ export class OutdoorCafeLayer {
    const scale=pair===this.distant?site.scale:1;
    this.dummy.scale.set(scale,1,scale);
    this.dummy.updateMatrix();
+   const shade=this.color.setHex(burgundyShade(site)?0x682133:cafeFabric(site.id));
+   if(pair===this.distant)pair.body.setColorAt(pair.body.count,shadeVariant(site)===1?shade:this.distant.stripe);
    pair.body.setMatrixAt(pair.body.count++,this.dummy.matrix);
-   pair.trim.setColorAt(pair.trim.count,this.color.setHex(burgundyShade(site)?0x682133:cafeFabric(site.id)));
+   pair.trim.setColorAt(pair.trim.count,shade);
    pair.trim.setMatrixAt(pair.trim.count++,this.dummy.matrix);
   }
   if(this.decks){
@@ -182,6 +212,7 @@ export class OutdoorCafeLayer {
   this.dead=true;
   this.guests?.dispose();
   this.decks?.geometry.dispose();this.decks?.dispose();this.decks=undefined;
+  if(this.distant)(this.distant.body.material as T.Material).dispose();
   for(const pair of [this.distant,...this.detailed.values()]){
    if(pair)for(const mesh of [pair.body,pair.trim]){
     mesh.dispose();mesh.geometry.dispose();

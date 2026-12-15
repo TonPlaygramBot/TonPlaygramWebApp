@@ -49,6 +49,34 @@ it.each([0,1,2])('keeps both levels of terrace %i inside the original clearance 
  }
 });
 
+it.each([0,1,2])('seats the tips of the middle-distance parasol braces on the cloth, finish %i',variant=>{
+ const {body,trim}=cafeMidGeometry(variant);
+ const material=new T.MeshBasicMaterial({side:T.DoubleSide});
+ const meshes=[body,trim].map(g=>new T.Mesh(g,material));
+ try{
+  const pos=body.attributes.position,points=new Map<number,T.Vector3>(),braces=variant===0?5:4;
+  for(let i=0;i<pos.count;i++){
+   const point=new T.Vector3().fromBufferAttribute(pos,i);
+   if(point.y<2.42||point.y>2.50||Math.abs(Math.hypot(point.x,point.z)-.66)>.03)continue;
+   const turn=Math.atan2(point.x,point.z)/(Math.PI*2);
+   const key=(Math.round(turn*braces)+braces)%braces;
+   if(!points.has(key)||points.get(key)!.y<point.y)points.set(key,point);
+  }
+  expect(points.size).toBe(braces);
+  for(const p of points.values()){
+   const ray=new T.Raycaster(new T.Vector3(p.x,3,p.z),new T.Vector3(0,-1,0),0,1);
+   const roof=ray.intersectObjects(meshes,false).find(hit=>{
+    const a=(hit.object as T.Mesh).geometry.attributes.position;
+    // Exclude the brace itself. The canopy reaches from the vent to the hem.
+    return hit.face&&[hit.face.a,hit.face.b,hit.face.c].some(i=>Math.hypot(a.getX(i),a.getZ(i))>.9);
+   });
+   expect(roof).toBeDefined();
+   expect(p.y-roof!.point.y).toBeGreaterThanOrEqual(0);
+   expect(p.y-roof!.point.y).toBeLessThan(.0005);
+  }
+ }finally{material.dispose();body.dispose();trim.dispose();}
+});
+
 it('keeps both seated rig anchors and the tabletop under all three place settings',()=>{
  const material=new T.MeshBasicMaterial({side:T.DoubleSide});
  try{

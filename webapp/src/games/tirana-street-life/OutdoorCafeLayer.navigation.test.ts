@@ -99,6 +99,40 @@ it('keeps the GLB at distance and all close-up vertices inside the verified circ
  expect(layer.group.children).toHaveLength(0);
 });
 
+it('keeps the far panels solid on plain parasols and cream on striped neighbours',async()=>{
+ const glb=await originalFurniture();
+ vi.spyOn(GLTFLoader.prototype,'loadAsync').mockResolvedValue(glb);
+ const monCheri={...sites[0],id:'node/7791466843',buildingId:'682795211'};
+ // The three ordinary IDs exercise each finish, including the solid shade.
+ const group=[monCheri,sites[1],sites[2],sites[3]];
+ const layer=new OutdoorCafeLayer(group);
+ try{
+  layer.update(viewer,false);
+  await Promise.resolve();
+  const body=get(layer,'distant · furniture'),cloth=get(layer,'distant · fabric');
+  const mask=body.geometry.getAttribute('cafeStripe');
+  expect(mask.count).toBe(body.geometry.attributes.position.count);
+  expect(Array.from(mask.array).filter(Boolean)).toHaveLength(60);
+  const front=new T.Color(),stripe=new T.Color();
+  for(const x of [0,8]){
+   layer.update({x,z:68},false);
+   expect(body.count).toBe(4);
+   for(let i=0;i<body.count;i++){
+    body.getMatrixAt(i,matrix);
+    const row=group[matrix.elements[12]/2.5];
+    cloth.getColorAt(i,front);
+    body.getColorAt(i,stripe);
+    expect(front.getHex()).toBe(row===monCheri?0x682133:cafeFabric(row.id));
+    expect(stripe.getHex()).toBe(row===monCheri||row===sites[2]?front.getHex():0xf3dfbd);
+   }
+   expect(body.instanceColor!.updateRanges).toEqual([{start:0,count:12}]);
+  }
+  const release=vi.spyOn(body.material as T.Material,'dispose');
+  layer.dispose();
+  expect(release).toHaveBeenCalledTimes(1);
+ }finally{layer.dispose();}
+});
+
 it('holds one level around the transition, never doubles a table and keeps local assets visible offline',async()=>{
  const glb=await originalFurniture();
  const load=vi.spyOn(GLTFLoader.prototype,'loadAsync').mockResolvedValueOnce(glb).mockRejectedValueOnce(Error('offline'));
