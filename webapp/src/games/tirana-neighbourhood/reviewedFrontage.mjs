@@ -28,6 +28,55 @@ export function reviewedFrontage(building, edge, rows) {
  const mulliri=building.id==='462428113'&&(start===7||start===0);
  const sophie=building.id==='462428112'&&start===5;
  const deliu=building.id==='443666789'&&(start===0||start===3);
+ // The Zonja Çurre end has a single offset stack. The ground windows
+ // and the five rows on the return use the regular building geometry.
+ if(building.id==='1210708942'&&start===5){
+  const low=3.32,top=building.h-.08;
+  band((top+low)/2,.1,top-low,.13,building.reviewedWall);
+  band(top-.02,.23,.1,.5,0x726057);
+  const w=length*.45,u=w/2+.16;
+  for(let i=1;i<rows.length;i++){
+   const y=rows[i].y;
+   const depth=i===1?.26:i===4?.34:.62;
+   add(u,y-.06,depth-.06,w,2.88,.16,i===1?0xc0a68b:0xbca58d);
+   add(u,y,depth+.04,w-.32,1.87,.08,i===1?metal:frame);
+   add(u,y,depth+.11,w-.54,1.68,.07,i===1?0x443935:glass);
+   for(let j=-2;j<=2;j++)add(u+j*(w-.54)/6,y,depth+.16,.07,1.73,.04,i===1?metal:frame);
+   if(i===4){
+    add(u,y-.99,.8,w,.95,.16,0xe3d5c6);
+    add(u,y-.48,.81,w,.08,.18,0x79675a);
+   }
+   if(i===2||i===5||i===4){
+    const shade=i===4?.38:1.38;
+    add(u,y+1-shade/2,.85,w-.44,shade,.12,i===4?0xc48b58:0xe0c8a7);
+   }
+  }
+  return parts;
+ }
+ // The north face behind the Petro Nini bakery is one continuous gable
+ // split at the corner of the lower retail footprint. The west section
+ // carries the enclosed bays. Cover the generic glass on both blind sides.
+ if(building.id==='651919188'&&(start===5||start===6)){
+  const top=building.h-.06,low=3.34;
+  band((top+low)/2,.09,top-low,.12,building.reviewedWall);
+  for(let i=1;i<rows.length;i++){
+   const y=rows[i].y;
+   if(i>1)band(y-1.49,.18,.13,.08,0xd0bda4);
+   if(start===6)continue;
+   const w=length*.63,u=length-w/2-.12;
+   add(u,y-.05,.28,w,2.88,.32,i===4?0x915c4b:0xb19b81);
+   add(u,y,.48,w-.34,1.92,.12,i===1?frame:metal);
+   add(u,y,.56,w-.5,1.72,.06,i===4?0x353338:glass);
+   for(const side of [-1,0,1])add(u+side*(w-.5)/4,y,.61,.065,1.76,.05,i===1?frame:metal);
+   add(u,y-1.42,.5,w+.1,.13,.66,0x938372);
+   if(i===2||i===3){
+    const h=i===2?1.32:1.66;
+    add(u,y+.98-h/2,.73,w-.24,h,.09,i===2?0xb0a997:0xc2b194);
+    add(u,y+1-h,.78,w-.19,.1,.12,0x786e61);
+   }
+  }
+  return parts;
+ }
  // The blind return between the cafes has no upper windows. Keep
  // the masonry visible without inventing an advertising panel.
  if(building.id==='462428112'&&start===6){
