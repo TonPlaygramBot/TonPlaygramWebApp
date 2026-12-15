@@ -11,4 +11,5 @@ export function curlHumanoidFingers(root:Object3D,bones:Map<string,Bone>,side:'l
 export function calibrateHumanoidFist(bones:Map<string,Bone>,side:'left'|'right'):boolean;
 
 export function mapTuriHandAnatomy(bones:Map<string,Bone>):Map<string,Bone>;
+export function correctTuriWalkFingers(bones:Map<string,Bone>,weight?:number):void;
 export function turiFistWeight(guard:boolean,punchPhase:number|null,selected:boolean):number;
