@@ -1,6 +1,8 @@
 import {POLICE_BLUE,policeLettering,policeNameBay} from './PoliceLettering';
 import {CORNER_GLASS,qemalCornerDetails} from './QemalStafaCorner';
 import {operaPalace,OPERA_WAY} from './OperaPalace';
+import {MILLENNIUM_RED,millenniumCinema} from './MillenniumCinema';
+import {partyOfficeDetails} from './PartyOffices';
 import {centralArchitecture} from './CentralArchitecture';
 import {shallvaretFacadeDetails} from './ShallvaretFacadeDetails';
 import {pyramidKioskDetails} from './PyramidKioskDetails';
@@ -123,7 +125,8 @@ export class ReferenceFacades {
       if(nameBay)policeLettering(nameBay,height,add);
       const corner=profile.style==='qemal-stafa-corner';
       if(corner)qemalCornerDetails(b,edges,wall);
-      const detailed=corner||centralArchitecture(profile,edges,height,add)||pyramidKioskDetails(profile,edges,wall)||vila31Details(profile,edges,height,wall)||westernFacadeDetails(profile,edges,height,add,wall)||cityBusinessDetails(profile,edges,height,add,wall)||businessBuildingDetails(profile,edges,height,add,wall)||neighbourhoodBuildingDetails(profile,edges,height,add,wall)||civicBuildingDetails(profile,edges,height,b.p,b.holes??[],add,box,wall)||landmarkDetails(profile,edges,height,add,box,wall,centre);
+      const cinema=profile.style==='millennium-cinema'&&millenniumCinema(edges,height,add);
+      const detailed=corner||cinema||partyOfficeDetails(profile,edges,height,add)||centralArchitecture(profile,edges,height,add)||pyramidKioskDetails(profile,edges,wall)||vila31Details(profile,edges,height,wall)||westernFacadeDetails(profile,edges,height,add,wall)||cityBusinessDetails(profile,edges,height,add,wall)||businessBuildingDetails(profile,edges,height,add,wall)||neighbourhoodBuildingDetails(profile,edges,height,add,wall)||civicBuildingDetails(profile,edges,height,b.p,b.holes??[],add,box,wall)||landmarkDetails(profile,edges,height,add,box,wall,centre);
       const municipalFacade=hotelMunicipalEntrances(profile,edges,add,wall,height);
       if(profile.style==='stadium'&&b.holes?.length){
         const hole=b.holes[0],pitch=new T.Shape(hole.map(p=>new T.Vector2(p[0],-p[1])));
@@ -284,6 +287,8 @@ export class ReferenceFacades {
   }
   update(viewer?:{x:number;z:number},battery=false,night=0){
     if(!viewer||this.disposed)return;
+    const cinema=this.materials.get(MILLENNIUM_RED);
+    if(cinema){cinema.emissive.setHex(MILLENNIUM_RED);cinema.emissiveIntensity=.13+night*.68;}
     const lettering=this.materials.get(POLICE_BLUE);
     if(lettering)lettering.emissiveIntensity=.045+.94*T.MathUtils.clamp(night,0,1);
     this.podium?.update(viewer,battery);this.mosque?.update(viewer,battery);

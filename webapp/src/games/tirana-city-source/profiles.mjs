@@ -4,7 +4,14 @@ import { LANDMARK_PROFILES } from './landmarkCatalog.mjs';
 import {NEIGHBOURHOOD_REFERENCE_PROFILES} from './neighbourhoodProfiles.mjs';
 import {MARKET_ID,NINE_STOREY_IDS} from './oldTownExterior.mjs';
 import {VILA_31_PROFILE,VILA_31_WAY} from './vila31Profile.mjs';
+import {PARTY_OFFICE_PROFILES} from './partyOfficeProfiles.mjs';
 export const REFERENCE_BUILDINGS = Object.freeze({
+  ...PARTY_OFFICE_PROFILES,
+  '623091688':{name:'Kinema Millennium',style:'millennium-cinema',category:'cinema',
+    site:'millennium-cinema',color:0xe3ddce,trim:0x23252b,
+    floor:3.2,window:1.4,photo:null,date:'Exterior photos undated, OSM amenity checked 2023-10-03',
+    source:'https://www.kinemamillennium.com/',credit:'OSM contributors and visitor reference photographs. No imagery redistributed.',
+    features:'Garden front on the mapped cinema wing with red lettering, dark double doors and white piers. Decorative seating, spacing and colours are estimates.'},
   ...LANDMARK_PROFILES,
   ...NEIGHBOURHOOD_REFERENCE_PROFILES,
   '405309558':{name:'Pallatet e Shallvareve',style:'shallvaret-east',category:'residential',
