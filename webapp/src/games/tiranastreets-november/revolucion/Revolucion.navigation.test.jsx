@@ -1086,3 +1086,155 @@ test('a held stick, drag and pinch survive automatic street entry and cancel on 
   send(surface,'pointermove',20,60,240);
   expect(s.session.camera).toEqual(stopped);
 });
+
+// Secondary touch contacts do not reliably get a compatibility click in a
+// WebView. Dispatch the real edges independently, including out-of-order IDs.
+function finger(selector) {
+  const el = host.querySelector(selector);
+  expect(el,selector).toBeTruthy();
+  const captured = new Set();
+  el.setPointerCapture = vi.fn(id => captured.add(id));
+  el.hasPointerCapture = id => captured.has(id);
+  el.releasePointerCapture = vi.fn(id => captured.delete(id));
+  const send = (type, id, x=190, y=340, detail=0) => {
+    const e = new MouseEvent(type,{bubbles:true,cancelable:true,clientX:x,clientY:y,detail});
+    Object.defineProperties(e, {
+      pointerId:{value:id}, pointerType:{value:'touch'}, isPrimary:{value:id===1}
+    });
+    act(() => { el.dispatchEvent(e); });
+    if (type==='pointerup' || type==='pointercancel' || type==='lostpointercapture') captured.delete(id);
+  };
+  return {el,send};
+}
+
+test('simultaneous stick, view, zoom and dodge work without a compatibility click',async()=>{
+  const s = await launchFree(), camera = s.session.camera;
+  const stick = finger('.rv-stick'), view = finger('.rv-view-drag');
+  const zoom = finger('.rv-focus'), dodge = finger('.rv-dodge');
+  stick.el.getBoundingClientRect=()=>({left:15,top:640,width:100,height:100});
+  view.el.getBoundingClientRect=()=>({width:390,height:844});
+  stick.send('pointerdown',1,65,655);
+  view.send('pointerdown',2);
+  view.send('pointermove',2,208,340);
+  expect(camera.yaw).toBeGreaterThan(0);
+  zoom.send('pointerdown',3);
+  zoom.send('pointerup',3);
+  expect(camera.zoom).toBeCloseTo(1.6);
+  zoom.send('click',3,190,340,1);
+  expect(camera.zoom).toBeCloseTo(1.6);
+  dodge.send('pointerdown',4);
+  dodge.send('pointerup',4);
+  await frame(24);
+  expect(s.session.dash).toBeGreaterThan(0);
+  expect(s.session.dashY).toBeGreaterThan(.8);
+  const yaw = camera.yaw;
+  view.send('pointermove',2,223,340);
+  expect(camera.yaw).toBeGreaterThan(yaw);
+  expect(view.el.releasePointerCapture).not.toHaveBeenCalled();
+  expect(stick.el.setPointerCapture.mock.calls).toEqual([[1]]);
+  expect(stick.el.querySelector('span').style.transform).not.toBe('translate(0px,0px)');
+  view.send('pointercancel',2);
+  stick.send('pointerup',1);
+});
+
+test('a cancelled Rally cannot replay at the next tick or cancel an independent keyboard tap', async()=>{
+  const s = await launchFree(), action = finger('.rv-action');
+  action.send('pointerdown',2);
+  action.send('pointercancel',2);
+  await frame(17);
+  expect(s.session.action).toBe(false);
+  action.send('pointerdown',3);
+  action.send('lostpointercapture',3);
+  await frame(17);
+  expect(s.session.action).toBe(false);
+  key('KeyE');
+  key('KeyE','keyup');
+  action.send('pointerdown',4);
+  action.send('pointercancel',4);
+  await frame(17);
+  expect(s.session.action).toBe(true);
+  await frame(17);
+  expect(s.session.action).toBe(false);
+  action.send('pointerdown',5);
+  action.send('pointercancel',6);
+  action.send('pointerup',5);
+  await frame(17);
+  expect(s.session.action).toBe(true);
+  await frame(17);
+  expect(s.session.action).toBe(false);
+});
+
+test('opening Districts relinquishes active controls and old contacts cannot steer after close',async()=>{
+  const s = await launchFree();
+  const stick = finger('.rv-stick'), view = finger('.rv-view-drag'), guard = finger('.rv-guard');
+  stick.el.getBoundingClientRect=()=>({left:15,top:640,width:100,height:100});
+  stick.send('pointerdown',1,65,655);
+  view.send('pointerdown',2);
+  guard.send('pointerdown',3);
+  await frame(17);
+  expect(s.session.guard).toBe(true);
+  click('.rv-city-toggle');
+  expect(guard.el.releasePointerCapture).toHaveBeenCalledWith(3);
+  expect(view.el.releasePointerCapture).toHaveBeenCalledWith(2);
+  click('[aria-label="Close districts"]');
+  const yaw = s.session.camera.yaw;
+  view.send('pointermove',2,230,180);
+  expect(s.session.camera.yaw).toBe(yaw);
+  await frame(17);
+  expect(s.session.guard).toBe(false);
+  const next = finger('.rv-guard');
+  next.send('pointerdown',4);
+  await frame(17);
+  expect(s.session.guard).toBe(true);
+  next.send('pointercancel',4);
+});
+
+test('changing the driving camera preserves separately held rear and accelerator contacts', async()=>{
+  const s = await launchFree();
+  click('.rv-board');
+  await frame();
+  const gas = finger('[data-pedal=gas]'), rear = finger('[data-pedal=rear]');
+  gas.send('pointerdown',1);
+  rear.send('pointerdown',2);
+  await frame();
+  const ride = s.tour.ride, speed = ride.speed;
+  expect(speed).toBeGreaterThan(0);
+  expect(ride.rear).toBe(true);
+  const change = finger('[aria-label="Change driving camera"]');
+  change.send('pointerdown',3);
+  change.send('pointerup',3);
+  expect(s.session.camera.kind).toBe('first');
+  await frame();
+  expect(ride.speed).toBeGreaterThan(speed);
+  expect(ride.rear).toBe(true);
+  rear.send('pointercancel',2);
+  const fast = ride.speed;
+  await frame();
+  expect(ride.rear).toBe(false);
+  expect(ride.speed).toBeGreaterThan(fast);
+  gas.send('pointerup',1);
+});
+
+test('kit opens under another finger and releases hidden controls, quick changes keep movement',async()=>{
+  const s = await launchFree();
+  const stick = finger('.rv-stick'), guard = finger('.rv-guard');
+  stick.el.getBoundingClientRect=()=>({left:15,top:640,width:100,height:100});
+  stick.send('pointerdown',1,65,655);
+  const item = finger('.rv-art [aria-keyshortcuts="3"]');
+  item.send('pointerdown',2);
+  item.send('pointerup',2);
+  await frame();
+  expect(s.duel.player.selected).toBe('chalk');
+  expect(host.querySelector('.rv-stick')).toBe(stick.el);
+  expect(s.player.vz).toBeLessThan(0);
+  guard.send('pointerdown',3);
+  const kit = finger('.rv-kit-toggle');
+  kit.send('pointerdown',4);
+  kit.send('pointerup',4);
+  expect(guard.el.releasePointerCapture).toHaveBeenCalledWith(3);
+  expect(host.querySelector('.rv-kit-sheet')).toBeTruthy();
+  click('[aria-label="Close kit"]');
+  await frame();
+  expect(s.session.guard).toBe(false);
+  expect(host.querySelector('.rv-stick')).not.toBe(stick.el);
+});

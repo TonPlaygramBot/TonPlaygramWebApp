@@ -11,6 +11,8 @@ import { StreetBag } from './StreetBag';
 import { streetBag, type Motif } from './streetKit.mjs';
 import { ArcadeBar, arcadeHUD, items as kitItems } from './ArcadeBar';
 import { aimArcade, commandArcade, cancelArcade } from './arcade.mjs';
+import { touchAction } from '../touchActions';
+import { useHeldControl } from './useHeldControl';
 import { MovementStick } from '../MovementStick';
 import { captureCityPointer } from '../captureCityPointer';
 import { KartPrompt, RideControls } from './RideControls';
@@ -118,47 +120,22 @@ function hud(s: March) {
 }
 
 function HoldButton({ sprint, guard, touch, label, active }: {
-  sprint?: boolean; guard?: boolean; touch: (down: boolean) => void; label: string; active?: boolean;
+  sprint?: boolean; guard?: boolean; touch: (down: boolean, cancelled: boolean) => void; label: string; active?: boolean;
 }) {
-  const pointer = useRef<number | null>(null);
-  const release = (event: PointerEvent<HTMLButtonElement>) => {
-    if (event.pointerId === pointer.current) {
-      pointer.current = null;
-      touch(false);
-    }
-  };
-  return <button className={sprint ? 'rv-sprint' : guard ? 'rv-guard' : 'rv-action'} data-ready={active}
-    onPointerDown={e => {
-      if (pointer.current !== null || e.button !== 0) return;
-      e.preventDefault();
-      if (captureCityPointer(e.currentTarget, e.pointerId, () => touch(false))) {
-        pointer.current = e.pointerId;
-        touch(true);
-      }
-    }} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release}>
+  const hold = useHeldControl(touch);
+  return <button className={sprint ? 'rv-sprint' : guard ? 'rv-guard' : 'rv-action'} data-ready={active} {...hold}>
     {sprint ? <Footprints size={20} /> : guard ? <Shield size={18} /> : <Megaphone size={24} />}
     <span>{label}</span><kbd>{sprint ? 'Shift' : guard ? 'R' : 'E'}</kbd>
   </button>;
 }
 
 function ResistanceButton({ input, progress }: { input: { tap: boolean, held: boolean }, progress: number }) {
-  const owner = useRef<number | null>(null);
+  const hold = useHeldControl((down, cancelled) => {
+    input.held = down;
+    if (down || cancelled) input.tap = down;
+  });
   useEffect(() => () => { input.held = input.tap = false; }, [input]);
-  const release = (event: PointerEvent<HTMLButtonElement>) => {
-    if (event.pointerId !== owner.current) return;
-    owner.current = null;
-    input.held = false;
-    if (event.type !== 'pointerup') input.tap = false;
-  };
-  return <button type="button" className="rv-resist" aria-label="Rezisto" aria-keyshortcuts="H"
-    onPointerDown={e => {
-      if (owner.current !== null || e.button !== 0) return;
-      e.preventDefault();
-      if (!captureCityPointer(e.currentTarget, e.pointerId, () => { input.held = false; })) return;
-      owner.current = e.pointerId;
-      input.tap = input.held = true;
-    }}
-    onPointerCancel={release} onLostPointerCapture={release} onPointerUp={release}
+  return <button type="button" className="rv-resist" aria-label="Rezisto" aria-keyshortcuts="H" {...hold}
     onClick={e => { if (!e.detail) input.tap = true; }}>
     Rezisto <kbd>H</kbd>
     <span aria-hidden="true"><i style={{ transform: 'scaleX(' + progress + ')' }} /></span>
@@ -171,6 +148,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   const controls = useRef<{drive?:boolean, gas?:boolean, brake?:boolean, rear?:boolean, guard?: boolean, dodge?: boolean, use?: boolean, stamp?: boolean, streetItem?: Motif, mark?:boolean, event?: EventKey}>({});
   const [attempt, setAttempt] = useState(0);
   const [browsing, setBrowsing] = useState(false);
+  const [kitOpen, setKitOpen] = useState(false);
   const resumeMapAudio = useRef(false);
   const [phase, setPhase] = useState<Phase>('loading');
   const [preview, setPreview] = useState<1 | 2 | 3 | keyof typeof truckNames>(1);
@@ -186,9 +164,10 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   const audio = useMemo(() => new MarchAudio(), []);
   const host = useRef<HTMLDivElement>(null);
   const lens = useRef<HTMLDivElement>(null);
-  const touch = useRef({ x: 0, y: 0, action: false, sprint: false });
+  const touch = useRef({ x: 0, y: 0, action: false, tap: false, sprint: false });
   const keys = useRef(new Set<string>());
-  // Buffer a short press even when both edges fall between rendered frames.
+  // Keyboard and pointer taps are buffered separately. A cancelled touch
+  // must not erase an independent key press between simulation steps.
   const actionTap = useRef(false);
   const resistance = useRef({ tap: false, held: false });
   const request = useRef<Tap>();
@@ -314,12 +293,13 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
           look(march.view, (Number(held('KeyL')) - Number(held('KeyJ'))) * dt * 1.6,
             (Number(held('KeyI')) - Number(held('KeyK'))) * dt);
         }
-        const holding = pad.action || held('KeyE') || held('Space');
+        let holding = pad.action || held('KeyE') || held('Space');
+        const tapped = pad.tap || actionTap.current;
         const input = {
           x: pad.x + Number(held('KeyD') || held('ArrowRight')) - Number(held('KeyA') || held('ArrowLeft')),
           y: pad.y + Number(held('KeyW') || held('ArrowUp')) - Number(held('KeyS') || held('ArrowDown')),
           resistTap: resistance.current.tap, resistHeld: resistance.current.held || held('KeyH'),
-          action: holding || actionTap.current, actionTap: actionTap.current,
+          action: holding || tapped, actionTap: tapped,
           sprint: pad.sprint || (pad.y > .25 && Math.hypot(pad.x,pad.y) > .96) || held('ShiftLeft') || held('ShiftRight'),
           art: tap === 'cheer' || tap === 'laser' || tap === 'paintball' ? undefined : tap,
           neon: tap === 'laser' || tap === 'paintball' ? tap : undefined,
@@ -347,9 +327,9 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
             // The touch surfaces unmount on a seat change. Do not let
             // their last values spill into the next fixed substep.
             touch.current.x = touch.current.y = 0;
-            touch.current.action = touch.current.sprint = false;
+            holding = pad.tap = pad.action = pad.sprint = false;
             keys.current.clear();
-            if (liveInput) Object.assign(liveInput,{x:0,y:0,guard:false,action:false,gas:false,brake:false,rear:false});
+            if (liveInput) Object.assign(liveInput,{x:0,y:0,sprint:false,guard:false,action:false,gas:false,brake:false,rear:false});
             padActions.gas = padActions.brake = padActions.rear = padActions.guard = false;
             updated = -Infinity;
           }
@@ -368,7 +348,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
           input.art = input.neon = request.current = undefined;
           input.cheer = false;
           input.resistTap = resistance.current.tap = false;
-          input.actionTap = actionTap.current = false;
+          input.actionTap = pad.tap = actionTap.current = false;
           input.action = holding;
         });
         drawResponse(lens.current,march);
@@ -472,7 +452,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
     } else if (!assignReport(march, action, walkOut)) return;
     releaseDisplay();
     request.current = undefined;
-    actionTap.current = touch.current.action = false;
+    actionTap.current = touch.current.tap = touch.current.action = false;
     controls.current = {};
     keys.current.clear();
     setView(hud(march));
@@ -483,7 +463,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
     if (!changed) return;
     releaseDisplay();
     request.current = undefined;
-    actionTap.current = touch.current.action = false;
+    actionTap.current = touch.current.tap = touch.current.action = false;
     controls.current = {};
     keys.current.clear();
     setView(hud(march));
@@ -498,13 +478,16 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
     cancelArcade(march);
     releaseDisplay();
     if (march.session) {
-      touch.current.action = false;
-      actionTap.current = false;
-      controls.current = {};
+      // Switching the view cancels the display gesture above. Pedals,
+      // steering and other independent contacts still belong to their fingers.
       const camera = march.session.camera;
       const pitch = camera.pitch;
       let kind = nextCamera(camera);
       if (march.tour?.walking && kind === 'spectator') kind = nextCamera(camera);
+      if (kind === 'spectator') {
+        touch.current.tap = touch.current.action = actionTap.current = false;
+        controls.current = {};
+      }
       if (march.duel.player.selected && kind !== 'overview' && kind !== 'spectator')
         camera.pitch = kind === 'follow' ? -.045 : pitch;
       setView(hud(march));
@@ -680,7 +663,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       releaseDisplay();
       request.current = undefined;
       actionTap.current = false;
-      touch.current = { x: 0, y: 0, action: false, sprint: false };
+      touch.current = { x: 0, y: 0, action: false, tap: false, sprint: false };
     };
   }, [playing, march, browsing]);
 
@@ -692,27 +675,29 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
     <ArrowLeft size={17} /><span>Tirana 27 lobby</span>
   </button>;
   const surrender = view.contact.surrenderTime > 0;
-  const pauseButton = <button className="rv-icon" onClick={pause} aria-label="Pause"><Pause size={21} fill="currentColor" /></button>;
+  const pauseButton = <button className="rv-icon" {...touchAction(pause)} aria-label="Pause"><Pause size={21} fill="currentColor" /></button>;
   const livePlayer = view.live && view.live.camera !== 'spectator' && (view.live.city?.walking || view.live.camera !== 'overview');
   const liveTuri = livePlayer && !view.live?.city?.walking;
   const cheerLabel = view.cheer === 'spent' ? 'Next objective' : view.cheer === 'busy' ? 'Wait' : '+' + cheerBonus + (view.live ? 's sprint' : 's');
   const kit = !!view.arcade?.selected;
   const handsBusy = !!view.arcade?.action || march.session?.item.phase === 'passing';
+  const artLocked = handsBusy || view.cheer === 'playing' || neonActive(view.neon);
   const classicActions = <div className="rv-quick">
       <NeonBar inkCount={view.arcade?.ammo.ink} inkSelected={view.arcade?.selected === 'ink'} neon={view.neon} index={view.live?.rounds ?? 0} laserReady={!handsBusy && view.laserReady} paintReady={!handsBusy && view.paintReady}
         choose={choose} />
       <fieldset className="rv-art-lock"
-        disabled={handsBusy || view.cheer === 'playing' || neonActive(view.neon)}>
+        disabled={artLocked}>
         <ArtBar ammo={view.arcade?.ammo} current={view.art} remaining={view.remaining} bind={bind} held={view.camera.held}
           selected={view.arcade?.selected} equip={!view.arcade ? undefined : kind => {
-            if (!request.current && !controls.current.use && !march.duel.player.action)
+            if (!artLocked && !request.current && !controls.current.use && !march.duel.player.action)
               commandArcade(march,{type:'select',kind});
           }}
           />
       </fieldset>
       {view.cheer !== 'missing' && <button className="rv-cheer" data-status={view.cheer}
         aria-label={view.cheer === 'playing' ? 'Cheering · beat ' + view.beat + ' of 4' : 'Cheer · ' + cheerLabel}
-        aria-keyshortcuts="B" disabled={handsBusy || view.cheer !== 'ready'} onClick={() => choose('cheer')}>
+        aria-keyshortcuts="B" disabled={handsBusy || view.cheer !== 'ready'}
+        {...touchAction(() => choose('cheer'), !handsBusy && view.cheer === 'ready')}>
         <img src="/assets/tirana-streets/revolucion/cheer-bat.png" alt="" draggable={false} />
         <kbd>B</kbd>
         <span>Cheer{view.cheer === 'playing'
@@ -791,7 +776,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       park={()=>{controls.current.drive=true;}}
       press={(key,on)=>{controls.current[key]=on;}}/>}
     {playing && march.session && view.live && !view.ride?.driving && <LiveHUD view={view.live} street={view.ride?.street} camera={march.session.camera}
-      reporting={reporting} browse={setBrowsing} travel={travel} stamp={() => { controls.current.stamp = true; }} changeCamera={toggleView} queue={e => controls.current.event = e}
+      controlsHidden={browsing || kitOpen} reporting={reporting} browse={setBrowsing} travel={travel} stamp={() => { controls.current.stamp = true; }} changeCamera={toggleView} queue={e => controls.current.event = e}
       use={useBall} dodge={() => controls.current.dodge = true}
       tools={<>{soundButton}{pauseButton}{!view.live.city?.walking && <TankLevels trucks={view.trucks} />}</>}>
       {liveTuri && classicActions}
@@ -799,7 +784,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         mark={()=>{controls.current.mark=true;}}/>}
       {livePlayer && !view.live.report?.lens && !view.contact.risk && view.ride && <KartPrompt ride={view.ride} board={()=>{controls.current.drive=true;}}/>}
       {livePlayer && <ContactWarning contact={view.contact} />}
-      <div className="rv-controls">
+      {!browsing && !kitOpen && <div className="rv-controls">
         <MovementStick fastInput className="rv-stick" label={view.live.camera === 'spectator' ? 'Move camera' : 'Move Turi'}
           disabled={false} deadzone={.08} claim={() => true} release={() => {}}
           move={(x, y) => { touch.current.x = x; touch.current.y = y; }} />
@@ -807,14 +792,17 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         {!view.live.city?.walking && view.live.camera !== 'spectator' && <>
           <HoldButton guard label="Guard" active={view.live.guard} touch={v => controls.current.guard = v} />
           <HoldButton label={view.live.push ? 'Push' : 'Rally'} active={view.live.near}
-            touch={v => { if (v) actionTap.current = true; touch.current.action = v; }} />
+            touch={(down,cancelled) => {
+              touch.current.action = down;
+              if (down || cancelled) touch.current.tap = down;
+            }} />
         </>}
-      </div>
+      </div>}
     </LiveHUD>}
-    {playing && !surrender && (!march.session || livePlayer) && (
+    {playing && !browsing && !surrender && (!march.session || livePlayer) && (
       view.contact.risk > 0 ? <ResistanceButton input={resistance.current} progress={view.contact.resistance} /> :
       view.contact.respite > 0 ? <div className="rv-released" role="status">U çlirove</div> : null)}
-    {playing && !surrender && view.arcade && <ArcadeBar story={false} view={view.arcade}
+    {playing && !surrender && view.arcade && <ArcadeBar story={false} view={view.arcade} camera={view.live?.camera} browsing={browsing} onSheetChange={setKitOpen}
       send={command => {
         if (command.type !== 'select' || (!request.current && !controls.current.use))
           commandArcade(march,command);
