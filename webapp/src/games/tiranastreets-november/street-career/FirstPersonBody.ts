@@ -538,7 +538,11 @@ export class FirstPersonBody {
       root.position.y += shift;
     }
     if (plant && crouchBlend > .001) {
-      plant.plant(crouchBlend,b.gait,royale ? 0 : travelSpeed,strideX,strideZ,b.y);
+      // Follow the live clip fade in both directions, including when a
+      // stationary crouch is interrupted by the first walking stride.
+      const idleWeight=!firstPerson && unarmed && !b.action && !b.guard && !b.aim &&
+        !p.arrest && replayImpactAge===undefined && actor.idle?.enabled ? actor.idle.getEffectiveWeight() : 0;
+      plant.plant(crouchBlend,b.gait,royale ? 0 : travelSpeed,strideX,strideZ,b.y,idleWeight);
     } else if (crouchBlend > .001 || this.custodyDown > .001 || car || seated) {
       const blend=car||seated?1:Math.max(crouchBlend,this.custodyDown*.83);
       set('leftupleg', (car ? -1.35 : -1.3)*blend);

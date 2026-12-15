@@ -154,6 +154,61 @@ test.each([[false,0],[false,MOTOR.run],[true,0],[true,MOTOR.run]] as const)(
   }finally{rig.dispose();mixer.stopAllAction();}
 },20000);
 
+test.each([false,true])('Hija plants the leading boot and clears the pavement on a reversible crouch (Royale %s)',async royale=>{
+  const gltf=await loadHija();
+  const group=normalizePlayableHuman(gltf.scene);
+  const bones=humanoidBones(group);
+  const mixer=new T.AnimationMixer(group);
+  const clips=Object.fromEntries(gltf.animations.map(clip=>[clip.name,mixer.clipAction(clip)]));
+  const actor={model:'local-player',group,mixer,clips,idle:clips.Idle,walk:clips.Walk,run:clips.Run} as Actor;
+  const player={x:3,z:-9,speed:0,health:100,lastDamage:-100,weapon:'',nextShot:0} as Player;
+  const body=createBody(royale?-1.3:.4),rig=new FirstPersonBody(new T.Scene());
+  body.y=2;
+  const point=(side:string)=>bones.get(side+'toebase')!.getWorldPosition(new T.Vector3());
+  const slide=(a:T.Vector3,b:T.Vector3)=>Math.hypot(a.x-b.x,a.z-b.z);
+  const hz=royale?30:60;
+  let time=0;
+  const frame=(dt=1/hz)=>{
+    time+=dt;
+    rig.update(actor,player,body,time,dt,undefined,false,undefined,undefined,royale);
+  };
+  try{
+    for(let i=0;i<hz/2;i++)frame();
+    const planted=point('left');
+    let previous=point('right'),groundSlip=0,highest=0;
+    const move=(crouch:boolean,frames:number)=>{
+      body.crouched=crouch;
+      body.eye=crouch?MOTOR.crouchEye:MOTOR.eye;
+      for(let i=0;i<frames;i++){
+        frame();
+        const lead=point('left'),rear=point('right');
+        expect(slide(lead,planted)).toBeLessThan(.035);
+        expect(lead.y-body.y).toBeGreaterThan(.025);
+        expect(lead.y-body.y).toBeLessThan(.065);
+        if(Math.max(previous.y,rear.y)-body.y<.06)groundSlip+=slide(previous,rear);
+        highest=Math.max(highest,rear.y-body.y);
+        previous=rear;
+      }
+    };
+    const knee=bones.get('rightleg')!;
+    const upright=knee.getWorldPosition(new T.Vector3());
+    move(true,1);
+    expect(upright.distanceTo(knee.getWorldPosition(new T.Vector3()))).toBeLessThan(3/hz);
+    move(true,hz/10-1);
+    const paused=point('right');
+    for(let i=0;i<4;i++)frame(0);
+    expect(paused.distanceTo(point('right'))).toBeLessThan(1e-5);
+    move(false,hz/30);
+    move(true,Math.ceil(.22*hz));
+    expect(point('right').y-body.y).toBeLessThan(.06);
+    move(false,Math.ceil(.26*hz));
+    expect(groundSlip).toBeLessThan(.035);
+    expect(highest).toBeGreaterThan(.11);
+    expect(highest).toBeLessThan(.145);
+    expect(group.position.toArray()).toEqual([3,2,-9]);
+  }finally{rig.dispose();mixer.stopAllAction();}
+},20000);
+
 test('Hija bends both knees, sits and reclines, then reverses without drifting during pause',async()=>{
   const gltf=await loadHija();
   const group=normalizePlayableHuman(gltf.scene);
