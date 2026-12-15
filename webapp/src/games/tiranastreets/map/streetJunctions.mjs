@@ -1,4 +1,4 @@
-import {searchText} from '../../tirana-city-source/streetAtlas.mjs';
+import {searchText,streetLabel} from '../../tirana-city-source/streetAtlas.mjs';
 import {featureBounds,mapCellWindow} from '../../tirana-city-source/viewportGeometry.mjs';
 
 // Only inspect named, public segments retained by streetIndex. The older
@@ -30,7 +30,7 @@ export function streetJunctions(index,street,roads){
   const cells=mapCellWindow({x:box.minX,z:box.minZ,w:box.maxX-box.minX,h:box.maxZ-box.minZ});
   for(const r of roads(cells)){
     if(!endpoints.has(r.a[0])&&!endpoints.has(r.b[0]))continue;
-    const other=index.keys.get(r.name);
+    const other=index.keys.get(streetLabel(r));
     if(!other||other===street||!other.segments.includes(r))continue;
     add(r.a,r.nodeA,r,other);
     add(r.b,r.nodeB,r,other);

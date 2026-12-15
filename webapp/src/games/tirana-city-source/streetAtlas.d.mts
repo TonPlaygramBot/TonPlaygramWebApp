@@ -6,6 +6,7 @@ export type Street={name:string;key:string;segments:Road[]};
 export type StreetIndex={names:Map<string,Street>;keys:Map<string,Street>};
 type PlaceRow<P>={point:P;text:string;details?:string};
 export function searchText(name:string):string;
+export function streetLabel(road:Road):string;
 export function streetIndex(world:AtlasWorld):StreetIndex;
 export function selectedStreet(index:StreetIndex,p?:AtlasPlace|null):Street|undefined;
 export function streetPoint(street:Street,anchor:Point):AtlasPlace;

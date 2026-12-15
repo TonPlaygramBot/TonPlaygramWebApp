@@ -1,5 +1,5 @@
 import {useMemo} from 'react';
-import type {Road,StreetIndex} from '../../tirana-city-source/streetAtlas.mjs';
+import {streetLabel,type Road,type StreetIndex} from '../../tirana-city-source/streetAtlas.mjs';
 import {mapCellWindow} from '../../tirana-city-source/viewportGeometry.mjs';
 import {compassHeading,nearbyStreet,STREET_RANGE} from './playerLocation.mjs';
 import {formatRouteDistance} from './navigationGuidance.mjs';
@@ -21,7 +21,7 @@ export function PlayerLocation({player,streets,roads,following,toggle}:Props){
   const cells=mapCellWindow({x:player.x-STREET_RANGE,z:player.z-STREET_RANGE,
     w:2*STREET_RANGE,h:2*STREET_RANGE}).join(',');
   const segments=useMemo(()=>roads(cells.split(',').map(Number) as ReturnType<typeof mapCellWindow>)
-    .filter(r=>streets.keys.get(r.name)?.segments.includes(r)),[cells,roads,streets]);
+    .filter(r=>streets.keys.get(streetLabel(r))?.segments.includes(r)),[cells,roads,streets]);
   const nearest=useMemo(()=>nearbyStreet(segments,player),[segments,player.x,player.z]);
   const heading=compassHeading(player.heading);
   return <section className="ts-player-location" aria-label="Your location">

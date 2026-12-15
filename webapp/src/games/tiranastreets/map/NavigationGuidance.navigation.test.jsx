@@ -30,6 +30,18 @@ it('clears through the callback and hides when destination is cleared or player 
  props.destination={x:100,z:0,name:'Bank'};props.player.aircraftId='helicopter';await render();expect(host.children).toHaveLength(0);
 });
 
+it('shows revised plate lettering on a previously unnamed outgoing edge in either travel direction',async()=>{
+ const road={name:'',a:[1549.78,-747.81],b:[1564.28,-719.96]};
+ props.roads=[road];
+ for(const [[x,z],[nx,nz]] of [[road.a,road.b],[road.b,road.a]]){
+   const step={point:{x,z},next:{x:nx,z:nz},instruction:'Continue',direction:'straight',distance:31};
+   props.preview={guidance:{},step,steps:[step],index:0};
+   await render();
+   expect(host.querySelector('span').textContent).toBe('Rruga Ramazan Zakja');
+ }
+ expect(road.name).toBe('');
+});
+
 it('distinguishes road-end parking, on-foot approach and actual arrival',async()=>{
  props.route=[{x:0,z:100},{x:0,z:0}];props.player={x:0,z:5,carId:'car'};props.destination={x:20,z:0,name:'Villa entrance'};await render();
  expect(host.querySelector('strong').textContent).toContain('Park, then walk to the entrance');

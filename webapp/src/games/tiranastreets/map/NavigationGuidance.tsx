@@ -1,7 +1,7 @@
 import {DirectionIcon} from './DirectionIcon';
 import {formatRouteDistance, navigationGuidance, type RouteStep} from './navigationGuidance.mjs';
 import type {useMapViewport} from './useMapViewport';
-import type {Road} from '../../tirana-city-source/streetAtlas.mjs';
+import {streetLabel,type Road} from '../../tirana-city-source/streetAtlas.mjs';
 import './map.css';
 import './routePreview.css';
 
@@ -22,8 +22,10 @@ function stepHeading({point,next}:RouteStep,roads:Road[]){
   if(!next)return '';
   const matches=(a:readonly number[],b:readonly number[])=>
     a[0]===point.x&&a[1]===point.z&&b[0]===next.x&&b[1]===next.z;
-  const street=roads.find(r=>r.name&&(matches(r.a,r.b)||matches(r.b,r.a)));
-  if(street)return street.name;
+  for(const road of roads)if(matches(road.a,road.b)||matches(road.b,road.a)){
+    const name=streetLabel(road);
+    if(name)return name;
+  }
   const octant=Math.round(Math.atan2(next.x-point.x,point.z-next.z)*4/Math.PI);
   return 'Head '+['north','northeast','east','southeast','south','southwest','west','northwest'][(octant+8)%8];
 }
