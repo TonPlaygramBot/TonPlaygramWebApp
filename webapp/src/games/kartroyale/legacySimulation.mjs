@@ -255,7 +255,7 @@ export function aiInput(r, track, time, difficulty = 'street', racers = [], opti
   const role=options?.localTrackRivals===true&&!options?.localBattleRivals
     ? localTrackRival(r,track.id) : localBattleRival(r,options?.localBattleRivals);
   const localCircuit=options?.localTrackRivals===true&&!options?.localBattleRivals;
-  const pace=role&&localCircuit&&difficulty==='pro'?rivalPace(track,n,r,role):null;
+  const pace=role&&localCircuit&&difficulty==='pro'?rivalPace(track,n,r,role,racers):null;
   // A fresh pass needs room to shift across and straighten before the
   // tyres lose grip. Let an existing pass finish its turn-in.
   const ramp=role&&localCircuit?rivalRampApproach(track,n,r):Infinity;
@@ -274,7 +274,13 @@ export function aiInput(r, track, time, difficulty = 'street', racers = [], opti
   // Aim at the passing lane on the road ahead, even when that road bends.
   // Unwind the rack toward the new heading before reaching the outer kerb.
   const aiLane = tactics.slowPass?lane:(r.aiLane ?? n.lane) + (lane - (r.aiLane ?? n.lane)) * .055;
-  const look = tactics.slowPass ? 1.5 + r.speed * .24 : clamp(5 + r.speed * .34, 6, 17);
+  let look = tactics.slowPass ? 1.5 + r.speed * .24 : clamp(5 + r.speed * .34, 6, 17);
+  if(pace?.sharpEntry&&!tactics.slowPass&&!r.airborne&&tactics.aiPassUntil<=Math.max(0,time-PASS_SECONDS)){
+    // Braking shortens the normal steering preview just as we need to turn.
+    // Allow for the kart's minimum radius plus the approach to the apex.
+    const kart=KARTS.find(k=>k.id===r.kartId)??KARTS[0];
+    look=Math.max(look,7+10/(1.28*kart.handling));
+  }
   const p = pointAhead(track, n, look);
   let turn = wrapAngle(
     Math.atan2(

@@ -7,10 +7,16 @@ export function streetElevation(building, length, rows, start) {
  const light=0xe6dfd3, dark=0x3f4040, glass=0x52616a, shade=0x393b3e;
  const add=(u,y,z,w,height,d,color)=>parts.push({u,y,z:z+.095,w,h:height,d,color});
  const band=(y,z,height,d,color)=>add(length/2,y,z,length-.04,height,d,color);
+ // A stable key per physical opening. A closed shutter stays opaque.
+ const glazing=(u,y,profile=3)=>{
+  const key=(Number(id)+start*17+Math.round(u*31)+Math.round(y/3.2)*13)&31;
+  parts[parts.length-1].bay=profile*32+key;
+ };
  const pane=(u,y,w,height=1.8,trim=light,color=glass,z=.09)=>{
   add(u,y,z,w,height,.10,trim);
   add(u,y,z+.07,w-.17,height-.17,.06,color);
   parts[parts.length-1].recess=.48;
+  if(color===glass||color===shade)glazing(u,y);
   if(w>1.25)add(u,y,z+.12,.07,height-.14,.05,trim);
   if(w>3.1)add(u,y+height*.27,z+.13,w-.15,.055,.055,trim);
   if(height<2.20)add(u,y-height/2,z+.10,w+.09,.085,.19,trim);
@@ -39,6 +45,166 @@ export function streetElevation(building, length, rows, start) {
  const skinHeight=h-.04-bottom;
  parts.push({u:length/2,y:bottom+skinHeight/2,z:.04,w:length-.018,h:skinHeight,d:.084,color:wall});
  switch(id){
+  case '480743939':{ // Selim Brahja. The grey gable sits above a green wraparound balcony.
+   const side=start===3,rail=0x443d36;
+   if(side){
+    // Only the first stretch of the return is visible behind the wall.
+    // Keep the procedural openings on this face.
+    parts.length=0;
+   }else{
+    for(const f of [.23,.50,.78])pane(length*f,4.67,1.55,2.30,0x805b49);
+   }
+   // Meet outside the corner of the footprint. Keep the joint on the
+   // front slab and finish the return against it to avoid coplanar faces.
+   const left=side?length-7:-.65,right=side?length+.65:length-.02;
+   const run=right-left,mid=(left+right)/2;
+   if(side){
+    add(length-3.5,3.31,.241,7,.188,.654,wall);
+    parts[0].keepPanes=1;
+   }else add(mid-.025,3.31,.25,run+.05,.19,.671,wall);
+   add(mid,3.59,.501,run,.39,.137,wall);
+   add(mid,4.28,.532,run,.064,.063,rail);
+   const count=Math.ceil(run/.235);
+   for(let i=0;i<=count;i++){
+    if(side&&i===count)continue;
+    const u=left+.025+(run-.05)*i/count;
+    add(u,4.015,.53,i%6===0?.053:.022,.51,.045,rail);
+   }
+   // Only the two ends have perpendicular returns to the wall.
+   const end=side?left+.04:right-.04;
+   add(end,4.28,.252,.055,.064,.60,rail);
+   add(end,3.59,.253,.11,.39,.59,wall);
+   break;
+  }
+  case '730235648':{ // Kristo Nakuçi, recessed lights under the shallow tiled edge.
+   const oak=0x655445;
+   upper(y=>{
+    for(const f of [.115,.29,.46,.635])pane(f*length,y,1.74,1.81,oak,shade);
+    pane(.824*length,y,6.30,1.8,oak,glass);
+    awning(.824*length,y,7.1,0x50685d);
+    band(y-1.32,.065,.19,.15,0xb6a589);
+   });
+   band(h-.39,.095,.12,.22,0x8a735c);
+   cap(0x884e3a);
+   break;
+  }
+  case '1170399860':{ // Jolanda Koçi. Brick panels meet concrete returns.
+   const long=start===5, grey=0xcbc9be;
+   if(long)add(length*.5,h/2+1.6,.04,length*.36,h-3.28,.068,0xac6a4e);
+   else{
+    add(length*.29,h/2,.04,length*.57,h-6.54,.068,0xb17053);
+    band(h-3.22,.20,.18,.44,grey);
+   }
+   upper((y,i)=>{
+    if(long){
+     for(const f of [.19,.79]){
+      pane(length*f,y,5.58,2.45,dark,shade);
+      balcony(length*f,y,6.68,grey);
+     }
+     for(const f of [.067,.415,.512,.61,.929])pane(length*f,y,1.04,2.39,light,glass);
+    }else{
+     const a=length*.113,b=length*.77;
+     if(i!==6){
+      pane(a,y,4.06,2.49,dark,shade);
+      balcony(a,y,4.68,0xb67557);
+      pane(length*.424,y+.42,1.52,1.14,light,i===4?0xd8d0ba:glass);
+     }
+     for(const f of [.29,.531])pane(length*f,y,1.47,2.58,light,glass);
+     pane(b,y,6.95,2.4,dark,shade);
+     balcony(b,y,8.3,grey,.56);
+     band(y-1.45,.08,.088,.13,0x967667);
+    }
+   });
+   cap(grey);
+   break;
+  }
+  case '1178662349':{ // Artan Lenja. Pale stair core to the right of the horizontal bands.
+   const cream=0xe6e2d7;
+   add(.823*length,h/2+1.6,.084,.35*length,h-3.32,.145,cream);
+   upper((y,i)=>{
+    add(.326*length,y-1.06,.06,.648*length,.98,.102,0x68463e);
+    for(const f of [.088,.303,.518]){
+     pane(length*f,y+.28,1.91,1.5,cream,glass);
+     if(f!==.088||i===2)add(length*f,y+.77,.245,1.85,.54,.05,cream);
+    }
+    add(.648*length,y-.03,.18,.085,3.12,.15,0xb5afa3);
+    add(.947*length,y-.98,.277,.102*length,.35,.48,cream);
+   });
+   cap(0x68463e);
+   break;
+  }
+  case '1177347031':{ // Sulejman Delvina. Warm stucco side with the stack at the outer corner.
+   upper((y,i)=>{
+    const u=.156*length;
+    pane(u,y,6.48,2.47,light,glass);
+    balcony(u,y,7.34,0xe4ddce,.56);
+    add(.337*length,y,.075,.64,3.04,.13,0xc49978);
+    for(const f of [.464,.68,.876]){
+     pane(length*f,y,2.01,1.98,light,i===1&&f===.68?0xc4afa2:glass);
+    }
+    if(i===3){
+     add(.68*length,y+.4,.33,2.26,.06,.65,0xba6245);
+     parts[parts.length-1].tilt=.58;
+    }
+    if(i===3)add(u,y-1.02,.608,5.05,.58,.04,0x436e99);
+   });
+   cap(0x82594b);
+   break;
+  }
+  case '1280989534':{ // Ali Demi. Dark-framed windows wrap the peach corner.
+   const peach=0xca8969,rose=0xc98c83;
+   const a=start===0;
+   const anchor=(a?.857:.134)*length;
+   add(anchor,h/2+1.6,.052,.262*length,h-3.32,.086,peach);
+   upper((y,i)=>{
+    for(const u of [anchor-.06*length,anchor+.06*length])pane(u,y,2.41,2.09,dark,glass);
+    const u=(a?.378:.55)*length;
+    const enclosed=i===1||i===4;
+    pane(u,y,7.4,enclosed?2.57:2.33,dark,shade);
+    if(!enclosed)balcony(u,y,8.27,rose);
+    pane(length*(a?.59:.338),y,1.63,2.08,dark,glass);
+    pane(length*(a?.127:.817),y,2.34,2.18,dark,glass);
+    if(i%2===0&&i<8){
+     const x=length*(a?.68:.75);
+     add(x,y-.58,.2,.84,.52,.34,light);
+     add(x,y-.58,.38,.49,.37,.03,0x868581);
+    }
+   });
+   cap(0xb08279);
+   break;
+  }
+  case '449530204':{ // Zhan d’Ark. Glazed mezzanine under six yellow balcony pairs.
+   const golden=0xc6ac76,stone=0x928169;
+   upper((y,i)=>{
+    if(i===1){
+     band(y,.093,2.66,.15,0x353536);
+     for(let k=0;k<6;k++){
+      const u=(k+.5)*length/6;
+      pane(u,y,length/6-.20,2.40,dark,glass,.17);
+     }
+     return;
+    }
+    for(const f of [.27,.731]){
+     const u=length*f;
+     pane(u,y,5.12,2.18,light,(i===3&&f===.731)?0xd8cbb0:glass);
+     if(i===3&&f===.731)continue;
+     balcony(u,y,5.65,golden);
+    }
+    for(const f of [.075,.47,.916]){
+     const u=length*f;
+     add(u,y,.085,1.69,1.74,.10,light);
+     add(u,y,.15,1.54,1.59,.06,i===2?0xd3ccb6:glass);
+     if(i!==2)glazing(u,y);
+    }
+    band(y-1.42,.05,.075,.11,stone);
+    if(i===3||i===5||i===6){
+     add(.57*length,y-.51,.17,.87,.6,.38,light);
+     add(.57*length,y-.51,.37,.53,.42,.03,0x737171);
+    }
+   });
+   cap(stone);
+   break;
+  }
   case '730225965':{ // Dibrës. The mural on the separate end wall is not part of the finish.
    add(.272*length,h/2+1.56,.035,.022*length,h-3.3,.062,0xc6bba5);
    upper((y,i)=>{
@@ -54,6 +220,7 @@ export function streetElevation(building, length, rows, start) {
        add(centre,y,.085,w,1.66,.085,light);
        add(centre,y,.14,w-.21,1.48,.055,glass);
        parts[parts.length-1].recess=.45;
+       glazing(centre,y);
        add(centre,y,.19,.084,1.47,.05,light);
       }
      }
@@ -78,7 +245,7 @@ export function streetElevation(building, length, rows, start) {
       balcony(u,y,3.42,0x9a725d);
       for(let j=-3;j<=3;j++)add(u+j*.405,y-.665,.50,.039,.28,.045,dark);
      }else{
-      pane(u,y,1.69,1.88,0xbf8c75,i===1&&n%3===0?0xd0cabf:0x3f5158);
+      pane(u,y,1.69,1.88,0xbf8c75,i===1&&n%3===0?0xd0cabf:glass);
       if(n%3===i)add(u,y+.64,.24,1.65,.61,.065,light);
      }
     }
@@ -144,7 +311,7 @@ export function streetElevation(building, length, rows, start) {
      for(const f of [.22,.44,.66,.88])add(length*f,y-.67,.58,.039,.25,.05,dark);
     }else{
      for(const dy of [-1.2,-.71,.8])band(y+dy,.025,.07,.076,0xe0baaa);
-     for(const f of [.24,.72])pane(length*f,y,1.96,1.79,light,0x7a878e);
+     for(const f of [.24,.72])pane(length*f,y,1.96,1.79,light,glass);
     }
    });
    cap(0x594c47);

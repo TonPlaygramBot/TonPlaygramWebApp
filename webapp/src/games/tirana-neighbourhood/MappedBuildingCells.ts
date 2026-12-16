@@ -13,6 +13,7 @@ import {CellWorkQueue} from './cellWorkQueue.mjs';
 import {sourceSurfaceClass,installFacadePhotomaterials} from './facadePhotomaterials';
 import {appendBuildingShell,shellGeometry,type ShellBatch} from './buildingShell';
 import {allRoof,resolveExterior,sourceBuildingColour,splitRestaurant,windowRows,taggedRoofColour} from './buildingAppearance';
+import {hasSelimGable} from './selimGable';
 import {reviewedFrontage} from './reviewedFrontage.mjs';
 import {gorenjeBalconyParts} from './gorenjeBalconyParts.mjs';
 import {regionalWindowBayDimensions,regionalWindowHeight} from './wallWindows.mjs';
@@ -231,6 +232,17 @@ export class MappedBuildingCells {
   const copingPositions:number[]=[],copingNormals:number[]=[],copingUvs:number[]=[];
   const indices:number[]=[],pane=indexGlass?indexedPane:expandedPane;
   const windowPositions:number[]=[],windowNormals:number[]=[],windowUvs:number[]=[],bayCodes:number[]=[];
+  const putGlass=(edge:FacadeEdge,x:number,y:number,z:number,halfW:number,halfH:number,code:number)=>{
+   // One buffer for the cell, instead of a geometry and merge per window.
+   if(indexGlass){
+    const k=bayCodes.length;
+    indices.push(k,k+1,k+2,k+1,k+3,k+2);
+   }
+   for(const [sx,sy,tu,tv] of pane){
+     windowPositions.push(x+edge.nz*sx*halfW,y+sy*halfH,z-edge.nx*sx*halfW);
+     windowNormals.push(edge.nx,0,edge.nz);windowUvs.push(tu,tv);bayCodes.push(code);
+   }
+  };
   // Only expand the short batch containing a stepped building. Both tiers
   // keep their original ground plane even when their outlines differ.
   if(buildings.some(b=>b.id==='1264125166'))buildings=buildings.flatMap(b=>splitRestaurant(b)??b);
@@ -273,14 +285,15 @@ export class MappedBuildingCells {
    if(detailOnly&&housingProfile(original)?.kind==='house'&&mappedHouseRoof(original))continue;
    // A generic concrete overlay used to hide the source-coloured cap at
    // close range. Keep the cap itself visible for explicitly tagged roofs.
-   if(!taggedRoofColour(original)){
+   const gabled=hasSelimGable(original);
+   if(!gabled&&!taggedRoofColour(original)){
     const roof=surfaceGeometry([b.p,...(b.holes??[])],b.h+.018,3);
     roofs.push(roof.toNonIndexed());roof.dispose();
    }
    const coping=this.photoFacades && upperWallEligible(original);
    const shapeTag=b.tags?.['roof:shape']||b.roofShape;
    const edges=facadeEdges(b.p);
-   if(!shapeTag||shapeTag==='flat')for(const edge of edges){
+   if(!gabled&&(!shapeTag||shapeTag==='flat'))for(const edge of edges){
      if(edge.length<1||coveredTo(this.partyWalls.get(edge.a),base)>=original.h-.02)continue;
      if(coping){roofs.push(parapetTrim(edge,b.h));continue;}
      appendCoping(edge,b.h,copingPositions,copingNormals,copingUvs);
@@ -291,27 +304,30 @@ export class MappedBuildingCells {
    const finish=this.photoFacades ? facadeFinish(original,character,storeys[0]) || lowRiseFinish(original,storeys) : 0;
    const street=coping && storeys.length>1 && (finish&16) && streetLevelFit(original);
    for(const edge of edges){
-    const details=original.reviewedWall!=null?reviewedFrontage(original,edge,storeys):gorenjeBalconyParts(original,edge,storeys);
-    if(details.length)balconyTrim.push(streetTrim(edge,base,details));
+    const details:ReturnType<typeof reviewedFrontage> = original.reviewedWall!=null?reviewedFrontage(original,edge,storeys):gorenjeBalconyParts(original,edge,storeys);
+    if(details.length){
+     balconyTrim.push(streetTrim(edge,base,details));
+     // Keep observed glazing inside its physical frame. Do not light trim,
+     // solid shades or the wall backing. Reuse the existing city glass batch.
+     if(this.photoFacades)for(const part of details){
+      if(!part.bay)continue;
+      const depth=part.z+part.d/2+.009;
+      const x=edge.a[0]+edge.ux*part.u+edge.nx*depth;
+      const z=edge.a[1]+edge.uz*part.u+edge.nz*depth;
+      putGlass(edge,x,base+part.y,z,part.w/2,part.h/2,part.bay);
+     }
+    }
     const {columns,glassWidth}=regionalWindowBayDimensions(edge.length,character);if(!columns)continue;
     const first=firstExposedRow(storeys,coveredTo(this.partyWalls.get(edge.a),base));
     // Custom street elevations supply all upper openings only on the
     // observed edge. Retain the ground-floor glass and every other side.
-    const end=original.reviewedElevation!=null&&details.length?1:storeys.length;
+    const end=original.reviewedElevation!=null&&details.length&&!details[0].keepPanes?1:storeys.length;
     for(let floor=first;floor<end;floor++)for(let j=0;j<columns;j++){
      const row=storeys[floor];
      const code=street && floor===0 ? streetPaneCode(finish,j) : paneCode(finish,j,floor);
      const u=(j+.5)*edge.length/columns;
      const x=edge.a[0]+edge.ux*u+edge.nx*.055,z=edge.a[1]+edge.uz*u+edge.nz*.055,y=base+row.y,halfW=glassWidth/2,halfH=regionalWindowHeight(row.height,character)/2;
-     // One buffer for the cell, instead of a geometry and merge per window.
-     if(indexGlass){
-      const k=bayCodes.length;
-      indices.push(k,k+1,k+2,k+1,k+3,k+2);
-     }
-     for(const [sx,sy,tu,tv] of pane){
-       windowPositions.push(x+edge.nz*sx*halfW,y+sy*halfH,z-edge.nx*sx*halfW);
-       windowNormals.push(edge.nx,0,edge.nz);windowUvs.push(tu,tv);bayCodes.push(code);
-     }
+     putGlass(edge,x,y,z,halfW,halfH,code);
     }
    }
   }

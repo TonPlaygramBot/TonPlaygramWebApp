@@ -1,3 +1,5 @@
+import {TrialRecorder} from './trialGhost.mjs';
+
 // Gates sit on directed roads in the November WORLD. The wide boulevard has
 // two carriageways. Either side counts, even if the driver misses the ribbon.
 const gate=(name,x,z,radius=9)=>Object.freeze({name,x,z,radius});
@@ -43,10 +45,15 @@ export function normalizeRoadRecords(raw) {
 }
 
 export class RoadTrials {
+  #ghosts=new Map();
+  #recorder=null;
+  #showGhost=true;
   constructor(records) {
     this.restore(records);
   }
   restore(records) {
+    this.#ghosts.clear();
+    this.#recorder=null;
     this.records=normalizeRoadRecords(records);
     this.active=null;
     this.result=null;
@@ -60,8 +67,17 @@ export class RoadTrials {
   }
   cancel() {
     if(!this.active)return false;
+    this.#recorder=null;
     this.active=null;
     return true;
+  }
+  get showGhost(){return this.#showGhost;}
+  toggleGhost(){this.#showGhost=!this.#showGhost;}
+  sessionLap(id){return this.#ghosts.get(id);}
+  ghostPose(){
+    const run=this.active;
+    if(!this.#showGhost||!run?.stage)return null;
+    return this.#ghosts.get(run.course.id)?.pose(Math.round(run.time*1000))??null;
   }
   get target() {
     const run=this.active;
@@ -88,25 +104,35 @@ export class RoadTrials {
     }
     if(stage)run.time+=dt;
     const gate=this.target;
-    if(!driving||!(Math.abs(player.speed)>.5)||
-      !(Math.hypot(player.x-gate.x,player.z-gate.z)<=gate.radius))return;
+    const crossed=driving&&Math.abs(player.speed)>.5&&
+      Math.hypot(player.x-gate.x,player.z-gate.z)<=gate.radius;
+    const ms=Math.round(run.time*1000);
+    if(stage&&!(crossed&&stage===course.gates.length))this.#recorder?.push(ms,player);
+    if(!crossed)return;
     if(!stage){
+      this.#recorder=new TrialRecorder();
+      this.#recorder.push(0,player);
       run.carId=player.carId;
       run.stage++;
       return 'start';
     }
-    const ms=Math.round(run.time*1000);
     run.splits.push(ms);
     if(stage<course.gates.length){
       run.stage++;
       return 'split';
     }
+    const session=this.#ghosts.get(course.id);
+    if(!session||ms<session.timeMs){
+      const lap=this.#recorder?.push(ms,player,true);
+      if(lap)this.#ghosts.set(course.id,lap);
+    }
+    this.#recorder=null;
     const previous=this.records[course.id];
     const improved=!previous||ms<previous.splits.at(-1);
-    this.records[course.id]={
+    this.records={...this.records,[course.id]:{
       runs:Math.min(999999,(previous?.runs??0)+1),
       splits:improved?[...run.splits]:previous.splits
-    };
+    }};
     this.result={course,splits:run.splits,previous:previous?.splits,improved,until:elapsed+10};
     this.active=null;
     return 'finish';

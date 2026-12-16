@@ -1,3 +1,4 @@
+import {selimBalustrades} from './selimBalustrades';
 import * as T from 'three';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {facadeEdges} from '../tirana-city-source/sourceCore.mjs';
@@ -61,6 +62,9 @@ export function housingGeometry(b:any,streamed=false){
   if(!streamed||!mapped)place('roof-'+b.id,roof.x,mapped?mapped.anchor.height-roof.height:0,roof.z);
  }
  const edges=facadeEdges(b.p),front=edges.filter(e=>e.length>4).sort((a,b)=>b.length-a.length)[0];
+ if(b.id==='459234223'&&b.reviewedWall!=null&&b.visualLevels===3&&mappedHouseRoof(b)){
+  parts.push(selimBalustrades(edges[1],base));
+ }
  const campus=profile.kind==='campus';
  const entry=campus?studentEntrance(b.id,edges):undefined;
  const doorway=entry??front;

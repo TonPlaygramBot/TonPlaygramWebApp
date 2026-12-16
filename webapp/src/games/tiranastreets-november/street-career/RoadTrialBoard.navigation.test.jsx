@@ -1,10 +1,11 @@
 import {act} from 'react';
 import {createRoot} from 'react-dom/client';
 import {expect,test,vi} from 'vitest';
-import {PerspectiveCamera} from 'three';
+import {PerspectiveCamera,Scene} from 'three';
 import {RoadTrials} from './roadTrials.mjs';
 import {RoadTrialBoard,RoadTrialStatus} from './RoadTrialBoard';
 import {RoadTrialMarker} from './RoadTrialMarker';
+import {RoadTrialGhost} from './RoadTrialGhost';
 
 const cross=(trials,dt=20)=>trials.tick(dt,{...trials.target,carId:'sedan',speed:5,health:100},100);
 
@@ -96,4 +97,82 @@ test('a gate ring follows road slope and scoring radius, hides after cancellatio
   const releases=[ring.geometry,arrows.geometry,ring.material].map(resource=>vi.spyOn(resource,'dispose'));
   marker.dispose();
   for(const dispose of releases)expect(dispose).toHaveBeenCalledOnce();
+});
+
+test('session review seeks the recorded line and the ghost switch never starts a route',()=>{
+  globalThis.IS_REACT_ACT_ENVIRONMENT=true;
+  const host=document.createElement('div'),root=createRoot(host);
+  const trials=new RoadTrials();
+  trials.start('toptani');
+  const {gates}=trials.active.course;
+  const driver={...gates[0],carId:'sedan',speed:10,health:100,heading:0};
+  trials.tick(.1,driver,0);
+  for(let i=0;i<gates.length;i++){
+    const a=gates[i],b=gates[(i+1)%gates.length];
+    for(let frame=1;frame<=300&&trials.active;frame++){
+      driver.x=a.x+(b.x-a.x)*frame/300;
+      driver.z=a.z+(b.z-a.z)*frame/300;
+      driver.speed=10+i;
+      trials.tick(.1,driver,trials.active.time);
+    }
+  }
+  const select=vi.fn(choice=>{if(choice==='ghost')trials.toggleGhost();return true;});
+  const journal=()=>act(()=>root.render(<RoadTrialBoard trials={trials} onSelect={select}/>));
+  try{
+    journal();
+    expect(host.querySelector('.tsc-trial-outline polyline')).toBeTruthy();
+    const range=host.querySelector('[aria-label="Review session lap"]');
+    const marker=host.querySelector('.tsc-trial-outline path[transform]');
+    const before=marker.getAttribute('transform');
+    act(()=>{
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(range,'0');
+      range.dispatchEvent(new Event('input',{bubbles:true}));
+    });
+    expect(marker.getAttribute('transform')).not.toBe(before);
+    expect(range.getAttribute('aria-valuetext')).toBe('0:00.00');
+    expect(host.querySelector('output').textContent).toBe('36 km/h');
+    const toggle=host.querySelector('[aria-label="Show session ghost"]');
+    act(()=>toggle.click());
+    journal();
+    expect(select).toHaveBeenCalledWith('ghost');
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    expect(trials.active).toBeNull();
+    act(()=>[...host.querySelectorAll('button')].find(b=>b.textContent.includes('Pyramid')).click());
+    expect(host.querySelector('.tsc-trial-ghost')).toBeNull();
+  }finally{
+    act(()=>root.unmount());
+    delete globalThis.IS_REACT_ACT_ENVIRONMENT;
+  }
+});
+
+test('the two-part ghost fades clear of driving cameras and disposes its own resources',()=>{
+  const ghost=new RoadTrialGhost(),scene=new Scene(),camera=new PerspectiveCamera();
+  scene.add(ghost.group);
+  const pose=Object.freeze({x:8,z:-24,heading:Math.PI/2,speed:10});
+  const player=Object.freeze({x:0,z:0});
+  ghost.update(pose,player,camera);
+  expect(ghost.group.visible).toBe(true);
+  expect(ghost.group.rotation.y).toBeCloseTo(pose.heading);
+  expect(ghost.group.position.x).toBe(pose.x);
+  expect(ghost.group.children).toHaveLength(2);
+  const release=[];
+  for(const part of ghost.group.children){
+    expect(part.material.depthWrite).toBe(false);
+    expect(part.material.depthTest).toBe(true);
+    expect(part.material.transparent).toBe(true);
+    release.push(vi.spyOn(part.material,'dispose'),vi.spyOn(part.geometry,'dispose'));
+  }
+  const body=ghost.group.children[0].material,far=body.opacity;
+  ghost.update(pose,{...pose,x:pose.x+6},camera);
+  expect(body.opacity).toBeLessThan(far);
+  ghost.update(pose,pose,camera);
+  expect(ghost.group.visible).toBe(false);
+  camera.position.copy(ghost.group.position);
+  ghost.update(pose,player,camera);
+  expect(ghost.group.visible).toBe(false);
+  ghost.update(null,player,camera);
+  expect(ghost.group.visible).toBe(false);
+  ghost.dispose();
+  expect(scene.children).toHaveLength(0);
+  for(const spy of release)expect(spy).toHaveBeenCalledOnce();
 });

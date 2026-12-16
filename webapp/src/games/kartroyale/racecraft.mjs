@@ -165,7 +165,11 @@ function slowPass(r,near,track,racers,traffic,time,room){
  room=Math.min(2.2,room+PASS_MARGIN);
  const clearance=footprintRadius(obstacle.other,Math.cos(obstacle.roadYaw),-Math.sin(obstacle.roadYaw))+
    (r.bodyWidth||KART_WIDTH)*.5+.18;
- const preferred=passing?r.aiPassLane:near.lane;
+ // A kart emerging from a tight bend can still be crossing the road.
+ // Choose the side its motion will carry it to before trying to straighten.
+ const lateral=-Math.sin((r.velocityYaw??r.yaw)-near.yaw);
+ const crossing=obstacle.ahead>8&&Math.abs(lateral)>.45&&Math.abs(r.yawRate)>.5;
+ const preferred=crossing?near.lane+lateral*r.speed*.45:passing?r.aiPassLane:near.lane;
  // From directly behind, the outside line needs less steering to pull out.
  // Keep the chosen side once alongside, even if the road changes direction.
  const side=Math.abs(preferred-obstacle.lane)<.12&&Math.abs(bend)>.05?Math.sign(bend):

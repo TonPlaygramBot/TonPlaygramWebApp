@@ -27,6 +27,8 @@ test('reviewed regional shells, visible storeys, collision and distant silhouett
   ['1300707929',9.6,3],['1313105632',22.4,7],['1313105638',16,5],
   ['730235648',6.4,2],['1170399860',22.4,7],['1178662349',12.8,4],
   ['1177347031',16,5],['459234223',9.6,3],['1280989534',28.8,9],['449530204',25.6,8],
+  ['380042288',9.6,3],['424832544',19.2,6],['480743939',6.4,2],['732730001',9.6,3],
+  ['1185063314',12.8,4],['1232994921',22.4,7],['1268839477',12.8,4],['1317722127',12.8,4],
   ['1539134582',19.2,6],
   ['713119300',6.4,2],['56015578',9.6,3],['1211063208',9.6,3],['1241934700',12.8,4]] as const){
   const raw=rawBuildings.find(b=>b.id===id);
@@ -67,7 +69,7 @@ test('reviewed regional shells, visible storeys, collision and distant silhouett
    checkTop(close);
    for(const _ of internal.buildDistrict(district)){/* complete all batches */}
    // The Selim Brahja district shell includes the 2.7 m hipped roof above the walls.
-   checkTop(district.root!,id==='459234223'?height+2.7:height);
+   checkTop(district.root!,id==='459234223'?height+2.7:id==='480743939'?height+2.4:height);
    for(const world of [streets,november,racing]){
     const rows=world.buildings.filter(b=>String(b.id)===id);
     expect(rows).toHaveLength(1);

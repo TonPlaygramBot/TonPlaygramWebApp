@@ -207,20 +207,22 @@ function meetingArea(point,arena,world,cars){
  return {safe,arrived};
 }
 
-function buddyGoal(ally,player,arena,world,checkpoint,motion,cars){
+function buddyGoal(ally,player,arena,world,checkpoint,motion,cars,canJoin){
  // The ally follows the local avatar when idle, but keeps personal space and
  // avoids trying to match the avatar's roof/vehicle height.
  if(gap(player,arena.center)>arena.radius-cueMargin(arena.radius))return null;
- if(checkpoint)return {type:'buddy',point:checkpoint,navigation:'trail'};
+ if(checkpoint)return {type:'buddy',point:checkpoint,navigation:'trail',stopDistance:.22};
  const separation=gap(ally,player);
  const spacing=buddySpacing(arena.radius);
- const linked=motion.active&&Math.abs(motion.y-ally.y)<1.2;
- const visible=linked&&separation<14&&world.clear(raised(ally),raised(motion),cars());
- // A shoulder offset can leave us on our own side of a wall. Start a
- // search at close range or on a stall, then allow space for the bend.
- const seek=separation<=7||ally.blocked>=2||ally.runner.route?.key==='meet';
- if(seek&&linked&&ally.runner.regroup&&!visible&&separation>=1.25&&separation<14)
-  return {type:'buddy',point:{x:motion.x,y:motion.y,z:motion.z},navigation:'route',meeting:true};
+ const linked=!!canJoin;
+ const visible=linked&&separation<14&&canJoin(player);
+ // The eye ray can clear a corner before the body does. Keep the checked
+ // detour until we're close enough to rejoin or the path becomes invalid.
+ const route=ally.runner.route,meeting=route?.key==='meet';
+ const seek=separation<=7||ally.blocked>=2||meeting;
+ const finishBend=meeting&&route.points&&separation>=spacing+1;
+ if(seek&&linked&&separation>0&&separation<14&&(!visible||finishBend))
+  return {type:'buddy',point:{x:motion.x,y:motion.y,z:motion.z},navigation:'route',meeting:true,stopDistance:0};
  const speed=Math.hypot(motion.vx,motion.vz);
  if(visible&&speed>1.05&&arena.radius>9){
   const fx=motion.vx/speed,fz=motion.vz/speed;
@@ -236,7 +238,7 @@ function buddyGoal(ally,player,arena,world,checkpoint,motion,cars){
    const point={x,y:y+.08,z};
    if(!world.clearance(point,1.78,.36)||!world.clear(raised(motion),raised(point),cars()))continue;
    if(lane)ally.runner.lane=lane;
-   return {type:'buddy',point,navigation:lane?'pace':'trail',pace:speed};
+   return {type:'buddy',point,navigation:lane?'pace':'trail',pace:speed,stopDistance:.22};
   }
  }
  if(separation<spacing+1&&separation>=1.25&&visible)
@@ -480,15 +482,19 @@ export class RoyaleMatch3D{
    if(isAlly&&p.health>0&&goal.type!=='zone'){
     const traffic=()=>cars??=sim.cars();
     const rendezvous=this.link.relayGoal(b,localMotion,this.relays.view,arena,floor,traffic,this.time);
-    const checkpoint=this.buddyTrail.follow(b,p,arena,rendezvous,called,
-     localMotion.active&&Math.abs(localMotion.y-b.y)<1.2
-      ?step=>floor.clear(raised(b),raised(step===p?localMotion:step),traffic())
-      :undefined);
+    // Share the sight check between the trail and ordinary following.
+    let playerVisible;
+    const linked=localMotion.active&&Math.abs(localMotion.y-b.y)<1.2;
+    const canJoin=linked?step=>{
+     if(step===p)return playerVisible??=floor.clear(raised(b),raised(localMotion),traffic());
+     return floor.clear(raised(b),raised(step),traffic());
+    }:undefined;
+    const checkpoint=this.buddyTrail.follow(b,p,arena,rendezvous,called,canJoin);
     if(goal.type==='roam'||b.runner.regroup){
-     const acknowledge=b.royalePulse>.3&&!called&&localMotion.active&&Math.hypot(localMotion.vx,localMotion.vz)<.8&&
-      gap(b,p)<9&&Math.abs(localMotion.y-b.y)<1.2&&floor.clear(raised(b),raised(localMotion),traffic());
+     const acknowledge=b.royalePulse>.3&&!called&&Math.hypot(localMotion.vx,localMotion.vz)<.8&&
+      gap(b,p)<9&&canJoin?.(p);
      const follow=rendezvous??this.link.insideGoal(b,localMotion,arena,floor,traffic,this.time)??
-      (acknowledge?{type:'buddy',point:{x:b.x,z:b.z},wait:true}:buddyGoal(b,p,arena,floor,checkpoint,localMotion,traffic));
+      (acknowledge?{type:'buddy',point:{x:b.x,z:b.z},wait:true}:buddyGoal(b,p,arena,floor,checkpoint,localMotion,traffic,canJoin));
      if(follow){goal=follow;if(called)b.retreat=null;}
     }
    }
@@ -553,7 +559,7 @@ export class RoyaleMatch3D{
      if(point===p){this.playerTagTimes.push(this.time);playerTagSources.push(b);}
      tags.set(point,(tags.get(point)||0)+TAG_POINTS);
     }
-   }else if(d<(type==='retreat'?.55:type==='zone'?Math.min(1.9,radius*.1):type==='buddy'?(goal.pace ? .22 : .85):1.9)&&type!=='contest'&&type!=='pickup'){
+   }else if(d<(type==='retreat'?.55:type==='zone'?Math.min(1.9,radius*.1):type==='buddy'?(goal.stopDistance??.85):1.9)&&type!=='contest'&&type!=='pickup'){
     // Hold the reached game position until the retreat window ends.
     if(type!=='retreat'){
      if(type==='buddy'&&goal.wait)face(b,Math.atan2(p.x-b.x,p.z-b.z),elapsed);

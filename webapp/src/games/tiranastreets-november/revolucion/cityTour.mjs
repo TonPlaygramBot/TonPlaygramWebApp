@@ -4,6 +4,7 @@ import { conditionStride, createCondition } from './recovery.mjs';
 import { createSupplies, supplyLimits } from './streetSupplies.mjs';
 import { clearBays, createDistrictLife, leaveGathering, resumeGathering, opening } from './districtLife.mjs';
 import { createRide } from './cityRide.mjs';
+import { districtKarts, placeByKarts } from './kartFootpath.mjs';
 import { districts, toWorld, toLocal, directionsTo, refreshGuide, walkCity, leavesLane, gatheringAt } from './cityWalk.mjs';
 import { startStreetKit } from './streetKit.mjs';
 import { createTraffic } from './cityTraffic.mjs';
@@ -36,6 +37,8 @@ export function startTour(session, seed) {
   if (!supportsWalk(session?.config)) return null;
   const district = session.config.district ?? 0;
   opening(session.director,district);
+  const ride=session.mode === 'free' ? createRide(district) : null;
+  if (ride) placeByKarts(session.crowd,districtKarts(ride,district));
   return {
     report:session.mode==='free' ? createReportage() : null,
     contest:session.mode==='free' ? startContest(districts.length) : null,
@@ -43,7 +46,7 @@ export function startTour(session, seed) {
     life:session.mode === 'free' ? createDistrictLife() : null,
     supplies:session.mode === 'free' ? createSupplies() : null,
     streetKit:session.mode === 'free' ? startStreetKit() : null,
-    ride:session.mode === 'free' ? createRide(district) : null,
+    ride,
     district, seed, destination: -1, walking: false, y: 0,
     leftLane: false, joinSerial: 0, traffic: createTraffic(session.config.seed,session.mode === 'free'),
     kit: /** @type {import('./arcade.mjs').Kit | null} */ (null),

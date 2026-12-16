@@ -3,6 +3,7 @@ import { createField, stepField } from './fieldTeams.mjs';
 import { keepByVan } from './newsroom.mjs';
 import { createCrowd, crowdCount, stepCrowd } from './crowdSim.mjs';
 import { districts } from './cityWalk.mjs';
+import { districtKarts } from './kartFootpath.mjs';
 import { startCamera, stepCamera } from './sessionCamera.mjs';
 import { direct, startDirector } from './director.mjs';
 import { createInteraction, stepInteraction } from './interaction.mjs';
@@ -147,6 +148,7 @@ export function stepSession(s, input, dt, effects) {
     ground:chorus.ground,
     player: s.player, push: u.push, action: u.action, guard: u.guard,
     playerFacing: u.camera.yaw, blockers: s,
+    karts: s.tour && districtKarts(s.tour.ride,s.tour.district),
     stage: s.stage, trucks: s.trucks, hazards: s.hazards, effects,
     focus: d.focus, event: d.event, tension: u.tension, time: s.elapsed,
     camera: spectator ? camera : s.player
