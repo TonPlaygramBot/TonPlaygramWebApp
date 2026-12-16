@@ -10,6 +10,17 @@ npm run dev
 
 Set `VITE_MATCHMAKING_URL=ws://localhost:2567` for local web preview. Deployments must use a public `wss://` URL (never `localhost`) when the website is served over HTTPS. Redis is not required; setting `REDIS_URL` enables distributed presence and room discovery.
 
-Production additionally requires `ACCOUNT_API_URL`, `MATCHMAKING_SERVICE_SECRET`, and `AUTH_REQUIRED=true`. The trusted account API authenticates Telegram or resolves a browser/Google identity against the user database, returns the canonical TPG account and balance, and performs idempotent stake reservations/refunds in MongoDB transactions.
+## Render deployment
 
-The Render blueprint deploys this server as the separate `tonplaygram-chess-matchmaking` web service. Apply the blueprint (rather than deploying only the main web service), set the same `MATCHMAKING_SERVICE_SECRET` on both services, and confirm `https://tonplaygram-chess-matchmaking.onrender.com/health` returns JSON before enabling Online mode. Browser/Google players are resolved against the account database using their stored Google or TPG account identity; Telegram players continue to use signed Web App init data.
+The repository blueprint runs chess inside the `tonplaygram-bot` process.
+The bot postinstall installs and compiles this package. The browser connects
+to `wss://tonplaygram-bot.onrender.com/colyseus` and the embedded gateway
+uses `http://127.0.0.1:${PORT}` for account requests. The gateway sets
+`ACCOUNT_API_URL` and `AUTH_REQUIRED` at runtime and provides a process-local
+secret when `MATCHMAKING_SERVICE_SECRET` is absent. The embedded rooms run
+in memory. Check `/colyseus/health` for the gateway and `/api/health` for
+the main service and its MongoDB connection.
+
+When running the standalone server separately in production, configure
+`ACCOUNT_API_URL`, `MATCHMAKING_SERVICE_SECRET` and `AUTH_REQUIRED=true`.
+The separate server and account API must share the same service secret.
