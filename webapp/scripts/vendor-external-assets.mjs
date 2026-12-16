@@ -60,22 +60,39 @@ async function discoverInventory() {
     localAssets: localAssets.map((asset) => ({ ...asset, filename: path.join(WEBAPP_ROOT, 'public', asset.url.replace(/^\//, '')) })) };
 }
 
-async function resolveMetadata(inventory, args) {
+// Resolve the dependency graph from the same filtered JSON whose digest was
+// reviewed. Validate before scheduling downloads or changing any cached files.
+export async function readFrozenMetadata(requests, sourcePins, file = new URL('./external-assets/polyhaven-metadata.json', import.meta.url)) {
+  const { schemaVersion, bodies } = JSON.parse(await readFile(file, 'utf8'));
+  if (schemaVersion !== 1 || !bodies || typeof bodies !== 'object') throw new Error('Invalid frozen Poly Haven metadata');
+  for (const { url } of requests) {
+    const body = bodies[url];
+    if (!body || typeof body !== 'object') throw new Error(`Missing frozen metadata: ${url}`);
+    // Match the source serialization in downloader.mjs, before URL localization.
+    if (sha256(`${JSON.stringify(body, null, 2)}\n`) !== sourcePins[url]) {
+      throw new Error(`Frozen metadata differs from source lock: ${url}. Regenerate the reviewed snapshot.`);
+    }
+  }
+  return bodies;
+}
+
+export async function resolveMetadata(inventory, args, sourcePins) {
   if (!inventory.metadataResolver) return inventory;
   const groups = new Map(inventory.groups.map((group) => [group.id, group]));
   const metadataRequests = [];
   const failures = [];
   const cacheDir = path.join(WEBAPP_ROOT, '.cache/external-assets-metadata');
-  await mkdir(cacheDir, { recursive: true });
-  let cursor = 0;
   const requests = inventory.metadataRequests || [];
+  const frozen = args.frozenLockfile && requests.length ? await readFrozenMetadata(requests, sourcePins) : null;
+  if (!frozen) await mkdir(cacheDir, { recursive: true });
+  let cursor = 0;
   await Promise.all(Array.from({ length: Math.min(3, requests.length) }, async () => {
     while (cursor < requests.length) {
     const request = requests[cursor++];
     try {
       const cacheFile = path.join(cacheDir, `${sha256(request.url)}.json`);
-      let json;
-      if (!args.updateLock) {
+      let json = frozen?.[request.url];
+      if (!frozen && !args.updateLock) {
         try { json = JSON.parse(await readFile(cacheFile, 'utf8')); } catch (error) { if (error.code !== 'ENOENT') throw error; }
       }
       if (!json) {
@@ -126,7 +143,7 @@ export async function main(argv = process.argv.slice(2)) {
     console.log(JSON.stringify(result, null, 2));
     return result.ok ? 0 : 1;
   }
-  inventory = await resolveMetadata(inventory, args);
+  inventory = await resolveMetadata(inventory, args, sourcePins);
   if (args.limit && inventory.groups.length > args.limit) {
     const omitted = inventory.groups.length - args.limit;
     inventory.groups = inventory.groups.slice(0, args.limit);
