@@ -82,3 +82,10 @@ complete manifest and the matching raw metadata cache. This writes only
 filtered listings for the selected assets and checks that replaying them
 produces the same groups and dependencies. Include the updated snapshot
 with the reviewed lock. Run `npm run test:app-download` to check coverage.
+
+The frozen importer also includes two original CC0 Poly Haven previews whose
+CDN responses differed across Render builds: Fabric Leather 01 and Wood
+Peeling Paint Weathered at the 256 px thumbnail size. The bundled PNGs match
+the existing source-lock hashes byte for byte. Full-size textures are not
+changed. To check a clean import without contacting the thumbnail CDN, run
+`node --test scripts/external-assets/pinnedThumbnails.render.test.mjs`.
