@@ -8,6 +8,7 @@ import {NorthernTransitLayer} from '../tirana-street-life/NorthernTransitLayer';
 import {LEJ_LAJ_ID} from '../tirana-tabakeve/lejLajFrontage.mjs';
 import {LAMCE_ID} from '../tirana-tabakeve/lamceFrontage';
 import {ResidentialYards} from '../tirana-environment/ResidentialYards';
+import {MAPPED_YARD_GATES} from '../tirana-environment/mappedYardGates.mjs';
 import {YARD_INFILL_ROWS} from '../tirana-environment/yardInfillData.mjs';
 import {MappedPerimeterWalls} from '../tirana-environment/MappedPerimeterWalls';
 import {BoulevardLights} from '../tirana-environment/BoulevardLights';
@@ -120,7 +121,10 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.tabakeve=new TabakeveQuarterLayer(options);
     const overlapsShop=this.tabakeve.shopClearance(storefrontOpenings([...STREET_LIFE.storefronts,...ADDITIONAL_COMMERCIAL_FRONTAGES,
       ...ARTERIAL_FRONTAGES,...LOCAL_SHOPS,...NEIGHBOURHOOD.storefronts,...kavajeShops(),...nineShops().filter(s=>s.kind!=='building-sign')],raceRibbon));
-    this.regionalArchitecture=new RegionalArchitecture(undefined,undefined,overlapsShop);
+    this.neighbourhood=new NeighbourhoodLayer({...options,todiSparOwned:this.tabakeve.ownsTodiSpar,lejLajOwned:this.tabakeve.ownsLejLaj,bigLondonOwned:this.tabakeve.ownsBigLondon,lamceOwned:this.tabakeve.ownsLamce,vjosaOwned:this.tabakeve.ownsVjosa});
+    // All close-up kits share the streamed shell's exact OSM edge index.
+    const adjacentWalls=this.neighbourhood.mapped.adjacentWalls;
+    this.regionalArchitecture=new RegionalArchitecture(undefined,undefined,overlapsShop,adjacentWalls);
     this.cullFarTrees=!!options.cullFarTrees;
     this.buildingBrands=new BuildingBrandLayer(options);
     this.tradeDetails=new StreetLifeLayer({storefronts:reviewedRetailSites(NEIGHBOURHOOD.storefronts).map(withVerifiedNeighbourhoodStorefront).filter(s=>(!this.tabakeve.ownsLamce||s.id!==LAMCE_ID)&&(!this.tabakeve.ownsLejLaj||s.id!==LEJ_LAJ_ID)).filter(s=>['hairdresser','bakery','cafe','fast_food'].includes(s.shop||s.kind)||/barber|berber|hair/i.test(s.name)),stops:[],fuel:[],advertising:[]} as any,options,false,true);
@@ -135,19 +139,18 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.cityCompletion=new CityCompletionLayer(options, undefined, options.soloSignals, options.mapTree);
     this.junctionDetails=new UrbanJunctionDetails(options.track,WORLD);
     this.group.add(this.tabakeve.group,this.monuments.group,this.junctionDetails.group);
-    this.facadeCompletion=new FacadeCompletionLayer(undefined,groundWorld.buildings,raceRibbon,overlapsShop);
+    this.facadeCompletion=new FacadeCompletionLayer(undefined,groundWorld.buildings,raceRibbon,overlapsShop,adjacentWalls);
     this.lanaBanks=new LanaBanks(raceRibbon);
     this.squareGardens=new SquareGardenLayer(raceRibbon);
     this.transit=new NorthernTransitLayer(raceRibbon,options.paving);
     this.group.add(this.lanaBanks.group,this.squareGardens.group,this.transit.group,this.residents.group);
-    this.yards=new ResidentialYards(raceRibbon,undefined,groundWorld.buildings,YARD_INFILL_ROWS);
+    this.yards=new ResidentialYards(raceRibbon,undefined,groundWorld.buildings,YARD_INFILL_ROWS,MAPPED_YARD_GATES);
     this.publicWaterPoints=new PublicWaterPointLayer(raceRibbon,options.paving);
     this.streetKioskPilot=new StreetKioskPilotLayer(groundWorld,NEIGHBOURHOOD.places,raceRibbon);
     this.streetKiosks=new StreetKiosks(NEIGHBOURHOOD.places,raceRibbon);
     this.group.add(this.streetKiosks.group);
     this.myslymKiosk=new StreetKioskPilotLayer(groundWorld,NEIGHBOURHOOD.places,raceRibbon,'myslym-shyri');
     this.group.add(this.cityCompletion.group,this.facadeCompletion.group,this.publicWaterPoints.group,this.streetKioskPilot.group,this.myslymKiosk.group);
-    this.neighbourhood=new NeighbourhoodLayer({...options,todiSparOwned:this.tabakeve.ownsTodiSpar,lejLajOwned:this.tabakeve.ownsLejLaj,bigLondonOwned:this.tabakeve.ownsBigLondon,lamceOwned:this.tabakeve.ownsLamce,vjosaOwned:this.tabakeve.ownsVjosa});
     this.streetLife=new StreetLifeLayer(undefined,options);
     const matureTrees=[...seatBankTrees(CANOPY_TREES).filter(keepRiniaTree),...SQUARE_GARDEN_TREES,...LANA_TREES,...(options.supplementalTrees??[])];
     this.kavajaRacks=new KavajaRackLayer(groundWorld,matureTrees,options);

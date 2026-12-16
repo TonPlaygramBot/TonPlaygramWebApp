@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {STEP,aiInput,createRacer,nearestPoint,stepRace} from './legacySimulation.mjs';
 import {footprintRadius} from './collisions.mjs';
-import {sampleCircuitDistance,cornerSpeedLimit} from './circuitMetrics.mjs';
+import {circuitDistance,sampleCircuitDistance,cornerSpeedLimit} from './circuitMetrics.mjs';
+import {rivalPace} from './rivalPace.mjs';
 
 const options={localTrackRivals:true,localSteeringPolish:true};
 const points=[];
@@ -132,6 +133,134 @@ test('each local rival can clear a stopped driver on every mapped circuit',async
    assert.ok(me.recoveryAt<0,msg);
    assert.ok(Math.hypot(player.x-ahead.x,player.z-ahead.z)<.02,msg);
    assert.equal(me.impactId+player.impactId,0,msg);
+  }
+ }
+});
+
+test('all five rivals leave room for a stationary driver on mapped bends in either direction',async()=>{
+ const {makeTrack}=await import('./simulation.mjs');
+ // Approach distances from the start line. Each road changes heading by
+ // more than six degrees between the rival and the stopped driver.
+ const bends={
+  'sulejman-delvina':[112,156,604,626,900,922],
+  'kavaja-center':[370,566,602],
+  'riza-abazi':[152],
+  'sadik-petrela':[304,552,682,888,916],
+  nesheraku:[710,1018],
+  'kastriot-feska':[264],
+  'andrea-kushi':[460,484,602,630,662,1600],
+  'pese-maji':[1610],
+  'vangjel-noti':[886,1084,1120,1142],
+  'don-bosko':[314]
+ };
+ for(const [name,starts] of Object.entries(bends)){
+  const track=makeTrack('tirana-'+name);
+  for(const at of starts){
+   const start=sampleCircuitDistance(track,at),ahead=sampleCircuitDistance(track,at+10);
+   assert.ok(Math.cos(ahead.yaw-start.yaw)<.994);
+   for(let slot=1;slot<=5;slot++){
+    const msg=name+' at '+at+' m, slot '+slot;
+    const me=createRacer(track,'ai-'+slot,'AI',slot,true,start);
+    const player=createRacer(track,'you','Driver',0,false,ahead);
+    me.speed=10;
+    let gap=-10;
+    for(let tick=1;tick<=180&&gap<4;tick++){
+     advance([me,player],tick,track);
+     const n=nearestPoint(track,me.x,me.z,me.index);
+     gap=circuitDistance(track,n)-ahead.distance;
+     const dx=me.x-player.x,dz=me.z-player.z,d=Math.hypot(dx,dz);
+     const reach=footprintRadius(me,dx/d,dz/d)+footprintRadius(player,dx/d,dz/d);
+     assert.ok(d>reach+.05,msg+' crowded the driver');
+     const tyre=footprintRadius(me,Math.cos(n.yaw),-Math.sin(n.yaw));
+     assert.ok(n.distance+tyre<n.width/2-.005,msg+' touched the barrier');
+    }
+    assert.ok(gap>=4&&me.recoveryAt<0,msg+' failed to drive clear');
+    assert.equal(me.impactId+player.impactId,0,msg);
+    assert.deepEqual([player.x,player.z,player.speed],[ahead.x,ahead.z,0],msg);
+   }
+  }
+ }
+});
+
+test('a queue across a bend reserves both sides until a passing lane opens',async()=>{
+ const {makeTrack}=await import('./simulation.mjs');
+ const track=makeTrack('tirana-sadik-petrela');
+ const start=sampleCircuitDistance(track,304),ahead=sampleCircuitDistance(track,314);
+ const me=createRacer(track,'ai-1','AI',1,true,start);
+ me.speed=10;
+ const waiting=lane=>createRacer(track,'driver'+lane,'Driver',0,false,{
+  ...ahead,x:ahead.x-lane*Math.cos(ahead.yaw),z:ahead.z+lane*Math.sin(ahead.yaw)
+ });
+ const centre=waiting(0),left=waiting(2.05),right=waiting(-2.05);
+ const choose=(...traffic)=>aiInput(me,track,5,'pro',[me,centre,...traffic],options);
+ const full=choose(left,right);
+ assert.ok(full.brake&&!full.boost&&Math.abs(full.aiPassLane)<.01);
+ assert.ok(choose(left).aiPassLane< -1.7);
+ assert.ok(choose(right).aiPassLane>1.7);
+});
+
+test('nearby moving traffic reserves the wide approach without changing the braking limit',async()=>{
+ const {makeTrack}=await import('./simulation.mjs');
+ const track=makeTrack('tirana-prokop-mima');
+ for(const at of [335,364]){
+  const start=sampleCircuitDistance(track,at);
+  const me=createRacer(track,'ai-1','AI',1,true,start);
+  const rear=createRacer(track,'you','Driver',0,false,sampleCircuitDistance(track,at-8));
+  rear.speed=25;
+  const pace=()=>rivalPace(track,start,me,'inside',[me,rear]);
+  const occupied=pace();
+  rear.disconnected=true;
+  const clear=pace();
+  assert.equal(occupied.speed,clear.speed);
+  if(at===335)assert.ok(Math.abs(clear.lane)>Math.abs(occupied.lane)+1);
+  else assert.deepEqual([occupied.sharpEntry,clear.sharpEntry],[false,true]);
+ }
+});
+
+test('local rivals can clear the acute Prokop Mima junction from the grid without touching a barrier',async()=>{
+ const {makeTrack}=await import('./simulation.mjs');
+ const track=makeTrack('tirana-prokop-mima');
+ for(let slot=1;slot<=5;slot++){
+  const me=createRacer(track,'ai-'+slot,'AI',slot,true);
+  // The turn at 375 m used to catch four of the five steering setups.
+  for(let tick=1;tick<=18/STEP&&me.progress*track.length<420;tick++){
+   stepRace([me],track,STEP,tick*STEP,'pro',options);
+   const n=nearestPoint(track,me.x,me.z,me.index);
+   const tyre=footprintRadius(me,Math.cos(n.yaw),-Math.sin(n.yaw));
+   assert.ok(n.distance+tyre<n.width/2-.005,me.id+' touched the barrier');
+  }
+  assert.ok(me.progress*track.length>=420&&me.recoveryAt<0,me.id+' missed the exit');
+  assert.equal(me.impactId,0);
+ }
+});
+
+test('rivals arriving at 30 m/s leave room for a stopped kart beyond a tight corner',async()=>{
+ const {makeTrack}=await import('./simulation.mjs');
+ // Kastriot Feska has an isolated junction. Riza Abazi doubles back on
+ // itself, so the approach must still follow both legs of the hairpin.
+ for(const [id,at] of [['tirana-kastriot-feska',274],['tirana-riza-abazi',162]]){
+  const track=makeTrack(id),ahead=sampleCircuitDistance(track,at);
+  for(const distance of [40,70])for(let slot=1;slot<=5;slot++){
+   const msg=id+' slot '+slot+' from '+distance+' m';
+   const start=sampleCircuitDistance(track,at-distance);
+   const me=createRacer(track,'ai-'+slot,'AI',slot,true,start);
+   const player=createRacer(track,'you','Driver',0,false,ahead);
+   me.speed=30;
+   let gap=-distance;
+   for(let tick=1;tick<=6/STEP&&gap<=4;tick++){
+    advance([me,player],tick,track);
+    const n=nearestPoint(track,me.x,me.z,me.index);
+    gap=circuitDistance(track,n)-at;
+    const dx=me.x-player.x,dz=me.z-player.z,d=Math.hypot(dx,dz);
+    const reach=footprintRadius(me,dx/d,dz/d)+footprintRadius(player,dx/d,dz/d);
+    assert.ok(d>reach+.05,msg+' crowded the driver');
+    if(id==='tirana-kastriot-feska'){
+     const tyre=footprintRadius(me,Math.cos(n.yaw),-Math.sin(n.yaw));
+     assert.ok(n.distance+tyre<n.width/2-.005,msg+' touched the barrier');
+    }
+   }
+   assert.ok(gap>4&&me.recoveryAt<0,msg+' failed to drive clear');
+   assert.deepEqual([player.x,player.z,player.speed,player.impactId],[ahead.x,ahead.z,0,0],msg);
   }
  }
 });

@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="sq">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light">
+<title>Tirana 27 · Indeksi i rrugëve</title>
+<style>
+*[hidden]{display:none!important}*{box-sizing:border-box}html{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#f5f4ed;color:#173733;--ink:#173733;--accent:#d34e2d;--paper:#fffef9;--line:#d7ddd3;--hint:#506762;--dark:#123c35;-webkit-text-size-adjust:100%}
+body{margin:0}button,input,select{font:inherit;color:inherit;background:none}button,select{cursor:pointer}button{border:0;padding:0;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:40px}button:disabled{opacity:.35;cursor:default}a{color:inherit}button:not(:disabled):hover,nav a:hover{background:#e1eee1}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #ce6d38;outline-offset:1px}
+svg{width:18px;height:18px;flex-shrink:0;stroke:currentColor;stroke-width:1.8;fill:none;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle}
+header{background:var(--dark);color:#f8fbef;padding:0 max(16px,env(safe-area-inset-left));padding-top:env(safe-area-inset-top)}
+header div,.tools,footer,main{max-width:1230px;margin:0 auto}
+header div{display:flex;align-items:center;gap:9px;height:54px;letter-spacing:-.3px;font-size:14px}header strong{font-weight:800}header span{color:#dbe9dc;border-left:1px solid #578576;padding-left:10px}header small{margin-left:auto;letter-spacing:1px;font-weight:700;color:#dff6ae}header svg{height:23px;width:23px;color:#dff6ae}
+main{display:grid;grid-template-columns:minmax(300px,36%) minmax(0,1fr);gap:28px;padding:22px 16px;align-items:start}
+#review{grid-column:2;grid-row:1;position:sticky;top:12px;min-width:0}
+#index{grid-column:1;grid-row:1;min-width:0}
+h1,h2,p{margin:0}h1{font-size:clamp(23px,3.3vw,34px);letter-spacing:-.045em;line-height:1.1;overflow-wrap:anywhere}
+h2{font-size:21px;letter-spacing:-.045em}.meta{color:var(--hint);font-size:13px;line-height:1.5;margin-top:4px}
+.digits,.coord,.summary{font-variant-numeric:tabular-nums}.hint{font-size:12px;line-height:1.48;color:var(--hint)}
+#mapbox{position:relative;border-radius:14px;overflow:hidden;border:1px solid #bdcec2;background:#e4eae0;margin:13px 0 0;isolation:isolate}
+canvas{display:block;width:100%;height:clamp(280px,44vh,535px);cursor:crosshair;touch-action:manipulation}
+#mapbox button{background:var(--paper);border:1px solid #bccdc3;box-shadow:0 1px 3px #07373318;border-radius:10px;min-width:38px;min-height:38px}
+#mapbox button:hover{background:#ebf5e5}.topbuttons{display:flex;position:absolute;top:10px;left:10px;gap:5px;font-size:12px;font-weight:700}
+#mapbox .topbuttons button{padding:0 10px;min-height:34px}#mapbox .topbuttons button[aria-pressed=true]{color:white;background:var(--dark);border-color:var(--dark)}
+.zoom{position:absolute;right:10px;bottom:30px;display:grid;gap:4px}.mapnote{position:absolute;left:0;bottom:0;right:0;display:flex;align-items:center;justify-content:space-between;padding:4px 9px;background:#fffef9dd;font-size:11px;color:#344b46}.mapnote a{text-underline-offset:2px}
+#scalebar{border:1px solid var(--ink);border-top:0;height:5px;margin-right:6px;display:inline-block;vertical-align:middle}
+#north{position:absolute;right:13px;top:10px;display:flex;align-items:center;flex-direction:column;font-size:10px;font-weight:850;pointer-events:none}#north svg{height:19px;stroke:none;fill:var(--dark)}
+.row{display:flex;align-items:center;justify-content:space-between;gap:8px}.cursor{padding:10px 0}.cursor button,.pager button{width:42px;background:var(--paper);border:1px solid var(--line);border-radius:10px}
+.center{text-align:center;font-size:14px}.coord{display:block;color:var(--hint);font-size:12px;margin-top:2px;letter-spacing:.03em}nav{display:flex;align-items:center;gap:8px;margin:0 0 8px}nav a{background:#e3ebdf;border:1px solid #ccdbca;border-radius:10px;text-decoration:none;font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:7px;flex:1;min-height:42px}nav a svg{width:14px;height:14px}
+#quick{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}#quick button{border:1px solid var(--line);background:var(--paper);flex:none;padding:0 11px;font-size:12px;font-weight:650;border-radius:30px;min-height:33px}#quick button[aria-pressed=true]{background:#d6ebb9;border-color:#a2bf97}
+.tools{display:flex;align-items:center;gap:7px;position:sticky;top:0;z-index:3;background:#f5f4ed;padding:6px 0}.search{position:relative;flex:1;min-width:0}.search svg{position:absolute;top:13px;left:11px;color:#45615a}
+input,select{width:100%;height:45px;border:1px solid #becdc2;border-radius:10px;background:var(--paper);padding:0 8px}
+input{font-size:16px;padding-left:35px}select{flex:0 0 114px;font-size:13px;font-weight:600;max-width:38%}
+.summary{font-size:12px;font-weight:650;color:var(--hint);margin:7px 1px 9px;min-height:18px}.summary button{min-height:20px;text-decoration:underline}
+#list{border-radius:12px;border:1px solid var(--line);overflow:hidden;background:var(--paper)}
+#list button{display:flex;justify-content:space-between;gap:12px;width:100%;text-align:left;padding:11px 12px;border-bottom:1px solid #e6ebe3;min-height:56px}
+#list button:last-child{border-bottom:none}#list button[aria-current=true]{box-shadow:inset 4px 0 var(--accent);background:#fcf1e7}
+#list strong{display:block;font-size:14px;line-height:1.24;overflow-wrap:anywhere}#list i{font-size:12px;color:var(--hint);font-style:normal}
+#list .length{display:flex;align-items:center;gap:6px;white-space:nowrap;font-size:13px;font-weight:600}.length svg{width:15px}.empty{padding:18px;font-size:14px}
+.pager{font-size:13px;color:var(--hint);margin-top:10px}
+details{margin-top:12px;color:var(--hint);font-size:13px;line-height:1.6;border-top:1px solid var(--line)}
+summary{cursor:pointer;color:var(--ink);font-weight:600;padding:10px 0}details p{margin:0 0 8px}
+footer{padding:0 16px 28px;color:var(--hint);font-size:12px;line-height:1.5}
+@media(max-width:790px){main{display:flex;flex-direction:column;gap:16px;padding:15px max(13px,env(safe-area-inset-left))}#review{position:static;width:100%}#index{width:100%}header div{height:45px;font-size:13px}header small{font-size:10px}#mapbox{margin-top:9px}canvas{height:clamp(205px,31vh,360px)}#quick{margin:8px 0 4px;overflow:auto;flex-wrap:nowrap;padding-bottom:3px;scrollbar-width:thin}#index h2{font-size:19px}details{margin-top:5px}summary{font-size:12px;padding:6px 0}.cursor{padding:8px 0}.meta{font-size:12px}.hint{font-size:11.5px}.summary{margin:3px 0 7px}.topbuttons{top:8px;left:8px}}
+</style>
+<svg aria-hidden="true" style="display:none"><defs>
+<symbol id="search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7.5"/><path d="M16 16l5 5"/></symbol>
+<symbol id="arrow" viewBox="0 0 24 24"><path d="M6 12h12m-6-6 6 6-6 6"/></symbol>
+<symbol id="link" viewBox="0 0 24 24"><path d="M6 18 18 6M6 6h12v12"/></symbol>
+</defs></svg>
+<header><div><svg viewBox="0 0 24 24"><path d="m2 5 6-3 8 3 6-3v17l-6 3-8-3-6 3zM8 2v17M16 5v17"/></svg><strong>TIRANA 27</strong><span>Harta e rrugëve</span><small>TonPlayGram</small></div></header>
+<main>
+<section id="review" aria-label="Rruga e zgjedhur">
+<h1 id="title"></h1><p id="meta" class="digits meta"></p>
+<div id="mapbox">
+<canvas id="map" aria-label="Plani i hartës së lojës. Prek një segment për ta përzgjedhur."></canvas>
+<div class="topbuttons"><button id="fit">Rruga</button><button id="town">Qyteti</button></div>
+<div id="north" aria-label="Veriu">V<svg viewBox="0 0 20 24"><path d="M10 0 1 22l9-5 9 5z"/></svg></div>
+<div class="zoom"><button id="plus" aria-label="Afro"><svg viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></button><button id="minus" aria-label="Largo"><svg viewBox="0 0 24 24"><path d="M4 12h16"/></svg></button></div>
+<div class="mapnote"><span><span id="scalebar"></span><span id="scale"></span></span><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a></div>
+</div>
+<div class="row cursor">
+<button id="prev" aria-label="Segmenti paraardhës"><svg style="transform:rotate(180deg)"><use href="#arrow"/></svg></button>
+<div class="center" aria-live="polite"><strong class="digits" id="segment"></strong><span class="coord" id="point"></span></div>
+<button id="next" aria-label="Segmenti pasues"><svg><use href="#arrow"/></svg></button>
+</div>
+<nav aria-label="Kërkim pamjesh për pikën e shënuar">
+<a id="sv" target="_blank" rel="noopener">Street View <svg><use href="#link"/></svg></a>
+<a id="pm" target="_blank" rel="noopener">Panoramax <svg><use href="#link"/></svg></a>
+</nav>
+<p class="hint">Prek një vijë në hartë për të zgjedhur segmentin. Lidhjet kërkojnë pamje pranë pikës së kuqe. Mbulimi dhe data duhen kontrolluar veçmas.</p>
+<details><summary>Si lexohet harta e lojës</summary>
+<p>Vija e gjelbër bashkon segmentet me të njëjtin emër. Ato mund të jenë të shkëputura ose në kahe të ndryshme. Gjatësia është shuma e segmenteve në hartë. Shigjetat kalojnë nga një segment te tjetri sipas pozicionit gjeografik.</p>
+<p>Pika e kuqe shënon mesin e segmentit. Koordinatat llogariten nga harta e lojës. Rrugët gri pa emër mund të zgjidhen veçmas. Pamjet e jashtme kërkojnë internet dhe mund të shfaqin një rrugë ngjitur.</p>
+<p id="totals"></p>
+</details>
+</section>
+<section id="index" aria-label="Indeksi i rrugëve">
+<h2>Indeksi i rrugëve</h2>
+<div id="quick" aria-label="Zgjedhje të shpejta"></div>
+<div class="tools">
+<div class="search"><svg><use href="#search"/></svg><input type="search" aria-label="Kërko rrugë" autocomplete="off" id="query" placeholder="Kërko një rrugë…"></div>
+<select aria-label="Rendit sipas" id="order"><option value="alpha">Emri A–Z</option><option value="length">Gjatësia</option><option value="count">Segmentet</option></select></div>
+<div class="row summary"><span id="matches" role="status"></span><button id="clear">Pastro</button></div>
+<div id="list"></div>
+<div class="row pager"><button id="back" aria-label="Faqja paraardhëse"><svg style="transform:rotate(180deg)"><use href="#arrow"/></svg></button><span id="page"></span><button id="more" aria-label="Faqja pasuese"><svg><use href="#arrow"/></svg></button></div>
+</section>
+</main>
+<footer>Hartë për shqyrtimin e Tirana 27 dhe Tirana Racing Streets. Emrat dhe gjeometria e rrugëve © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> · <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL 1.0</a>.</footer>
+<script id="data" type="application/json">__SOURCE__</script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const {origin,totals,list,coords}=JSON.parse($('data').textContent);
+const bytes=Uint8Array.from(atob(coords),s=>s.charCodeAt(0));
+const mm=new DataView(bytes.buffer);
+const path=new Float64Array(bytes.length/4);
+for(let i=0;i<path.length;i++)path[i]=mm.getInt32(4*i,true)/1000;
+const named=new Int32Array(totals.uniqueSegments).fill(-1);
+function normalized(s){return s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim()}
+function meter(x){return x>=1000?(x/1000).toFixed(2).replace('.',',')+' km':x<1?x.toFixed(2).replace('.',',')+' m':Math.round(x)+' m'}
+const format=x=>String(x).replace(/\B(?=(\d{3})+(?!\d))/g,' ');
+const mid=(i,a=0)=>(path[4*i+a]+path[4*i+a+2])/2;
+const size=i=>Math.hypot(path[4*i]-path[4*i+2],path[4*i+1]-path[4*i+3]);
+const emptyBox=()=>[Infinity,Infinity,-Infinity,-Infinity];
+function extend(box,i){
+ const j=i*4;
+ for(let q=0;q<2;q++){
+  box[q]=Math.min(box[q],path[j+q],path[j+q+2]);
+  box[q+2]=Math.max(box[q+2],path[j+q],path[j+q+2]);
+ }
+}
+const town=emptyBox();
+for(let i=0;i<totals.uniqueSegments;i++)extend(town,i);
+function entry(name,ids,k){
+ const box=emptyBox();
+ let length=0;
+ for(const i of ids){extend(box,i);length+=size(i);if(k>=0&&named[i]<0)named[i]=k}
+ const axis=(box[2]-box[0])>(box[3]-box[1])?0:1;
+ ids.sort((a,b)=>mid(a,axis)-mid(b,axis)||mid(a,1-axis)-mid(b,1-axis));
+ return {name,ids,k,box,length,search:normalized(name)};
+}
+const rows=list.map(([s,ids],k)=>entry(s,ids,k));
+const map=$('map'),c=map.getContext('2d',{alpha:false});
+let pick,step,view='route',zoom=1,frame,visible=[],page=0;
+const limit=24;
+function draw(){
+ const W=map.clientWidth,H=map.clientHeight,r=Math.min(2,window.devicePixelRatio||1);
+ map.width=Math.round(W*r);map.height=Math.round(H*r);c.setTransform(r,0,0,r,0,0);
+ const box=view==='town'?town:pick.box;
+ const id=pick.ids[step],cx=view==='near'?mid(id):(box[0]+box[2])/2,cy=view==='near'?mid(id,1):(box[1]+box[3])/2;
+ const m=view==='near'?zoom:Math.min((W-78)/Math.max(95,box[2]-box[0]),(H-90)/Math.max(85,box[3]-box[1]));
+ const ox=W*.5-m*cx,oy=H*.53-m*cy;
+ const X=x=>ox+x*m,Y=y=>oy+y*m;
+ frame={m,ox,oy};
+ c.fillStyle='#e4eae0';c.fillRect(0,0,W,H);
+ c.lineCap='round';c.lineJoin='round';
+ const bounds=[(-ox-4)/m,(-oy-4)/m,(W-ox+4)/m,(H-oy+4)/m];
+ const nearby=new Map();
+ function add(i){
+  const j=4*i;
+  c.moveTo(X(path[j]),Y(path[j+1]));c.lineTo(X(path[j+2]),Y(path[j+3]));
+ }
+ function stroke(color,width){c.strokeStyle=color;c.lineWidth=width;c.stroke()}
+ for(let k=0;k<2;k++){
+  c.beginPath();
+  for(let i=0;i<named.length;i++){
+   if((named[i]>=0)!==Boolean(k))continue;
+   const j=4*i;
+   if(Math.max(path[j],path[j+2])<bounds[0]||Math.max(path[j+1],path[j+3])<bounds[1]||
+      Math.min(path[j],path[j+2])>bounds[2]||Math.min(path[j+1],path[j+3])>bounds[3])continue;
+   add(i);
+   if(k&&named[i]!==pick.k&&m>.17){
+     const x=X(mid(i)),y=Y(mid(i,1));
+     if(x<55||x>W-55||y<52||y>H-42)continue;
+     const score=size(i);
+     if((nearby.get(named[i])?.score||0)<score)nearby.set(named[i],{x,y,score,name:rows[named[i]].name});
+   }
+  }
+  if(k){
+   stroke('#b0c2b5',Math.min(13,.85+m*5.5));
+   if(m>.13)stroke('#fffef8',Math.min(11,.25+m*4.7));
+  }else stroke('#c4cfc6',Math.min(4,.53+m*2.1));
+ }
+ c.beginPath();for(const i of pick.ids)add(i);
+ stroke('#fffdf4',7);stroke('#147358',4);
+ const mx=X(mid(id)),my=Y(mid(id,1));
+ c.beginPath();add(id);stroke('#d84a22',4.5);
+ c.beginPath();c.arc(mx,my,6,0,Math.PI*2);c.fillStyle='#d84a22';c.fill();stroke('#fffdf7',2.5);
+ const taken=[[mx-23,my-16,mx+23,my+16]];
+ c.font='600 11px system-ui';c.textAlign='center';c.textBaseline='middle';
+ for(const {x,y,name} of [...nearby.values()].sort((a,b)=>b.score-a.score)){
+  const label=name.replace(/^Rruga /,'');
+  const w=c.measureText(label).width/2+6;
+  if(x-w<8||x+w>W-9||(x+w>W-62&&y>H-130)||taken.some(b=>b[0]<x+w&&b[2]>x-w&&b[1]<y+14&&b[3]>y-14))continue;
+  c.strokeStyle='#edf1e6';c.lineWidth=3;c.strokeText(label,x,y);c.fillStyle='#445e54';c.fillText(label,x,y);
+  taken.push([x-w,y-14,x+w,y+14]);
+  if(taken.length>=9)break;
+ }
+ const unit=[.5,1,2,5,10,20,25,50,100,200,250,500,1000,2000,5000,10000].filter(n=>m*n<=80).pop()||.5;
+ $('scale').textContent=meter(unit);$('scalebar').style.width=(m*unit)+'px';
+ $('fit').setAttribute('aria-pressed',view==='route');
+ $('town').setAttribute('aria-pressed',view==='town');
+ $('plus').disabled=m>=6;$('minus').disabled=view==='town';
+}
+function update(){
+ const id=pick.ids[step];
+ $('title').textContent=pick.name;
+ $('meta').textContent=(pick.ids.length===1?'1 segment':format(pick.ids.length)+' segmente')+'  ·  '+meter(pick.length)+' në hartë';
+ $('segment').textContent='Segmenti '+(step+1)+' nga '+pick.ids.length+'  ·  '+meter(size(id));
+ $('next').disabled=step===pick.ids.length-1;$('prev').disabled=step===0;
+ const lat=(origin[0]-mid(id,1)/111320).toFixed(6),lon=(origin[1]+mid(id)/(111320*Math.cos(origin[0]*Math.PI/180))).toFixed(6);
+ $('point').textContent=lat+', '+lon;
+ $('sv').href='https://www.google.com/maps/@?api=1&map_action=pano&viewpoint='+lat+'%2C'+lon;
+ $('pm').href='https://panoramax.xyz/#map=18/'+lat+'/'+lon;
+ for(const b of $('quick').children)b.setAttribute('aria-pressed',Number(b.dataset.row)===pick.k);
+ draw();
+}
+function choose(row,id,fromList=false){
+ pick=row;
+ if(id===undefined){
+  const box=row.box;
+  let d=Infinity;
+  for(const i of row.ids){
+   const q=Math.hypot(mid(i)-(box[0]+box[2])/2,mid(i,1)-(box[1]+box[3])/2);
+   if(q<d){d=q;id=i}
+  }
+ }
+ step=row.ids.indexOf(id);view='route';update();
+ for(const b of $('list').children)if(b.dataset.row)b.setAttribute('aria-current',Number(b.dataset.row)===pick.k);
+ if(fromList&&matchMedia('(max-width:790px)').matches){
+   $('query').blur();window.scrollTo(0,0);
+ }
+}
+$('fit').onclick=()=>{view='route';draw()};
+$('town').onclick=()=>{view='town';draw()};
+function magnify(f){
+ const n=frame.m*f;
+ zoom=Math.min(6,Math.max(.006,n));
+ view=f<1&&n<Math.min((map.clientWidth-78)/(town[2]-town[0]),(map.clientHeight-90)/(town[3]-town[1]))?'town':'near';
+ draw();
+}
+$('plus').onclick=()=>magnify(2);$('minus').onclick=()=>magnify(.5);
+map.onclick=e=>{
+ const box=map.getBoundingClientRect(),px=(e.clientX-box.left-frame.ox)/frame.m,py=(e.clientY-box.top-frame.oy)/frame.m;
+ let found=-1,best=Math.pow(16/frame.m,2);
+ for(let i=0;i<totals.uniqueSegments;i++){
+   const j=4*i,ax=path[j],ay=path[j+1],dx=path[j+2]-ax,dy=path[j+3]-ay;
+   const t=Math.max(0,Math.min(1,((px-ax)*dx+(py-ay)*dy)/(dx*dx+dy*dy)));
+   const dist=(ax+t*dx-px)**2+(ay+t*dy-py)**2;
+   if(dist<best){found=i;best=dist}
+ }
+ if(found<0)return;
+ if(pick.ids.includes(found)){step=pick.ids.indexOf(found);update();return}
+ choose(named[found]<0?entry('Segment pa emër',[found],-1):rows[named[found]],found);
+};
+$('prev').onclick=()=>{if(step>0){step--;update()}};
+$('next').onclick=()=>{if(step+1<pick.ids.length){step++;update()}};
+function renderList(){
+ const pages=Math.max(1,Math.ceil(visible.length/limit));
+ $('list').replaceChildren();
+ $('matches').textContent=format(visible.length)+' nga '+format(rows.length)+' emra rrugësh';
+ $('clear').hidden=!$('query').value;
+ for(const row of visible.slice(page*limit,(page+1)*limit)){
+   const b=document.createElement('button');b.dataset.row=row.k;b.setAttribute('aria-current',row===pick);
+   b.innerHTML='<span><strong></strong><i></i></span><span class="length"><span></span><svg><use href="#arrow"/></svg></span>';
+   b.querySelector('strong').textContent=row.name;
+   b.querySelector('i').textContent=row.ids.length===1?'1 segment':format(row.ids.length)+' segmente';
+   b.querySelector('.length span').textContent=meter(row.length);
+   b.onclick=()=>choose(row,undefined,true);$('list').append(b);
+ }
+ if(!visible.length)$('list').innerHTML='<p class="empty">Nuk u gjetën rrugë. Provo me një pjesë të emrit.</p>';
+ $('back').disabled=page===0;$('more').disabled=page>=pages-1;
+ $('page').textContent=(page+1)+' / '+pages;
+}
+function filter(){
+ const words=normalized($('query').value).split(' ');
+ visible=rows.filter(row=>words.every(w=>row.search.includes(w)));
+ if($('order').value==='length')visible.sort((a,b)=>b.length-a.length);
+ if($('order').value==='count')visible.sort((a,b)=>b.ids.length-a.ids.length);
+ page=0;renderList();
+}
+$('query').oninput=filter;
+$('query').onkeydown=e=>{if(e.key==='Enter'&&visible.length)choose(visible[0],undefined,true)};
+$('order').onchange=filter;$('clear').onclick=()=>{$('query').value='';filter();$('query').focus()};
+$('more').onclick=()=>{page++;renderList();$('index').scrollIntoView()};
+$('back').onclick=()=>{page--;renderList();$('index').scrollIntoView()};
+for(const [label,name] of [['Elbasani','Rruga e Elbasanit'],['Kalaja','Kalaja e Tiranës'],['Pedonalja','Shëtitorja Murat Toptani'],['Xh. Bush','Rruga Xhorxh W. Bush'],['Papa Gjon Pali II','Rruga Papa Gjon Pali II'],['Kavaja','Rruga e Kavajës'],['Myslym Shyri','Rruga Myslym Shyri']]){
+ const row=rows.find(r=>r.name===name);
+ if(!row)continue;
+ const b=document.createElement('button');b.textContent=label;b.dataset.row=row.k;
+ b.onclick=()=>choose(row,undefined,true);$('quick').append(b);
+}
+$('totals').textContent='Harta përmban '+format(totals.uniqueSegments)+' segmente të veçanta. Nga këto, '+format(totals.namedSegments)+' kanë emër dhe '+format(totals.uniqueSegments-totals.namedSegments)+' janë pa emër. Indeksi shërben për kërkim. Asnjë segment nuk shënohet si i verifikuar automatikisht.';
+choose(rows.find(row=>row.name==='Rruga e Elbasanit') ?? rows[0] ?? entry('Segment pa emër',[0],-1));filter();
+new ResizeObserver(draw).observe(map);
+</script>
+</html>

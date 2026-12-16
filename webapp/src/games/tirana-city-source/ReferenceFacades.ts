@@ -1,6 +1,11 @@
+import {mahmutVrapi} from './MahmutVrapi';
+import {artsUniversity} from './ArtsUniversity';
 import {POLICE_BLUE,policeLettering,policeNameBay} from './PoliceLettering';
 import {CORNER_GLASS,qemalCornerDetails} from './QemalStafaCorner';
+import {internationalHotel} from './InternationalHotel';
 import {operaPalace,OPERA_WAY} from './OperaPalace';
+import {MILLENNIUM_RED,millenniumCinema} from './MillenniumCinema';
+import {partyOfficeDetails} from './PartyOffices';
 import {centralArchitecture} from './CentralArchitecture';
 import {shallvaretFacadeDetails} from './ShallvaretFacadeDetails';
 import {pyramidKioskDetails} from './PyramidKioskDetails';
@@ -80,7 +85,10 @@ export class ReferenceFacades {
       for(const hole of b.holes??[])shape.holes.push(new T.Path(hole.map(p=>new T.Vector2(p[0],-p[1]))));
       const shellHeight=profile.shellHeight??(profile.style==='sky'?height-12:height);
       const market=profile.style==='pazari-pavilion'?marketExterior(b.p):null;
-      if(market){
+      const hotel=b.id==='236566876';
+      if(hotel){
+        internationalHotel(b.p,profile,add);
+      }else if(market){
         const quad=(c:number,p:number[][])=>{
           const g=new T.BufferGeometry();
           const order=[0,1,2,0,2,3];
@@ -123,7 +131,10 @@ export class ReferenceFacades {
       if(nameBay)policeLettering(nameBay,height,add);
       const corner=profile.style==='qemal-stafa-corner';
       if(corner)qemalCornerDetails(b,edges,wall);
-      const detailed=corner||centralArchitecture(profile,edges,height,add)||pyramidKioskDetails(profile,edges,wall)||vila31Details(profile,edges,height,wall)||westernFacadeDetails(profile,edges,height,add,wall)||cityBusinessDetails(profile,edges,height,add,wall)||businessBuildingDetails(profile,edges,height,add,wall)||neighbourhoodBuildingDetails(profile,edges,height,add,wall)||civicBuildingDetails(profile,edges,height,b.p,b.holes??[],add,box,wall)||landmarkDetails(profile,edges,height,add,box,wall,centre);
+      const cinema=profile.style==='millennium-cinema'&&millenniumCinema(edges,height,add);
+      const mahmut=profile.style==='mahmut-vrapi'&&mahmutVrapi(b.p,edges,height,add);
+      const detailed=hotel||corner||cinema||mahmut||
+        artsUniversity(profile,edges,height,add)||partyOfficeDetails(profile,edges,height,add)||centralArchitecture(profile,edges,height,add)||pyramidKioskDetails(profile,edges,wall)||vila31Details(profile,edges,height,wall)||westernFacadeDetails(profile,edges,height,add,wall)||cityBusinessDetails(profile,edges,height,add,wall)||businessBuildingDetails(profile,edges,height,add,wall)||neighbourhoodBuildingDetails(profile,edges,height,add,wall)||civicBuildingDetails(profile,edges,height,b.p,b.holes??[],add,box,wall)||landmarkDetails(profile,edges,height,add,box,wall,centre);
       const municipalFacade=hotelMunicipalEntrances(profile,edges,add,wall,height);
       if(profile.style==='stadium'&&b.holes?.length){
         const hole=b.holes[0],pitch=new T.Shape(hole.map(p=>new T.Vector2(p[0],-p[1])));
@@ -198,36 +209,9 @@ export class ReferenceFacades {
           }
           continue;
         }
-        if(profile.style==='arts'){
-          const count=Math.max(1,Math.round(e.length/4)),pitch=e.length/count;
-          for(let i=0;i<count;i++)for(const y of [1.25,4.5,7.65]){
-            const u=(i+.5)*pitch,z=e.a[1]+e.uz*u;
-            if(e.nx>.8&&Math.abs(z-1081.27)<8)continue;
-            const h=y<2?1.25:2.3;
-            wall(e,profile.trim,u,y,1.65,h+.24,.17,.13);
-            wall(e,0x244333,u,y,1.4,h,.09,.25);
-            wall(e,profile.trim,u,y,.06,h,.08,.3);
-          }
-          if(e.nx>.8&&e.length>25){
-            // The entrance spans the two contiguous eastern frontage segments.
-            const u=(1081.27-e.a[1])/e.uz;
-            for(let offset=-7;offset<=7;offset+=2.8){
-              const at=u+offset;if(at<0||at>e.length)continue;
-              wall(e,0x536262,at,1.7,2.45,3.3,.09,.15);
-              wall(e,profile.trim,at-1.32,1.8,.32,3.6,.65,.5);
-            }
-          }
-          continue;
-        }
         const count=e===nameBay?2:Math.max(1,Math.round(e.length/(profile.style==='police'?3.1:3.8)));
         const pitch=e.length/count;
         for(let y=1.9;y<height-1;y+=profile.floor){
-          if(profile.style==='hotel'){
-            wall(e,0x345663,e.length/2,y,e.length-.3,1.55,.13,.12);
-            wall(e,profile.trim,e.length/2,y-.99,e.length,.4,.22,.13);
-            for(let u=.5;u<e.length;u+=1.75)wall(e,profile.trim,u,y,.065,1.65,.16,.23);
-            continue;
-          }
           for(let i=0;i<count;i++){
             const u=(i+.5)*pitch,w=Math.min(profile.window,pitch-.9),h=profile.style==='bank'?1.75:1.65;
             if(e===nameBay&&y>3.3&&(u-e.length/2)*(e.ux*e.nz-e.uz*e.nx)<0)continue;
@@ -284,6 +268,8 @@ export class ReferenceFacades {
   }
   update(viewer?:{x:number;z:number},battery=false,night=0){
     if(!viewer||this.disposed)return;
+    const cinema=this.materials.get(MILLENNIUM_RED);
+    if(cinema){cinema.emissive.setHex(MILLENNIUM_RED);cinema.emissiveIntensity=.13+night*.68;}
     const lettering=this.materials.get(POLICE_BLUE);
     if(lettering)lettering.emissiveIntensity=.045+.94*T.MathUtils.clamp(night,0,1);
     this.podium?.update(viewer,battery);this.mosque?.update(viewer,battery);

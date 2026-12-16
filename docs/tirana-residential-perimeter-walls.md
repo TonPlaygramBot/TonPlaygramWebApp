@@ -117,3 +117,25 @@ Run after the previous passes, then repeat the boundary tests above.
 python3 webapp/scripts/extract-tirana-boundary-extensions.py --pitches albania.osm.pbf /tmp/tirana-pitches.json
 node webapp/scripts/compile-tirana-boundary-extensions.mjs --pitches /tmp/tirana-pitches.json
 ```
+
+## Courtyard boundaries and ironwork (pass 109)
+
+The December Geofabrik extract supplies **55 additional panels across nine previously unrendered ways**, covering 293.67 m in 15 streaming cells. Both Tirana 27 and Racing now read 2,023 mapped panels before custom course exclusions. Eight additional corners join panels at matching endpoints. The separate modeled yard layer is excluded from this count.
+
+| Finish | Panels | Length | Example OSM way |
+| --- | ---: | ---: | --- |
+| Rendered masonry | 17 | 108.14 m | [1558799739 v1](https://www.openstreetmap.org/way/1558799739/history/1) near Ramazan Sauku |
+| Wire mesh | 25 | 156.46 m | [1571781260 v1](https://www.openstreetmap.org/way/1571781260/history/1) near Hiqmet Buzi |
+| Metal railings | 13 | 29.07 m | [1292681654 v2](https://www.openstreetmap.org/way/1292681654/history/2) and [1572032208 v1](https://www.openstreetmap.org/way/1572032208/history/1) west of Skanderbeg Square |
+
+The two railing ways explicitly specify metal, railing form and 1 m height. The other heights and detailed finishes are estimates. The mapped lines include a basketball court fence and public railings. Residential proximity does not establish property ownership. The search uses the existing residential outlines and streets up to 120 m away. It keeps the September exclusions and checks openings from both snapshots. The compiler skips conflicting spans, rejects reused way IDs and checks both worlds and all 20 stock race courses. It leaves the earlier geometry in place when a way has moved. No photography was used to establish new alignments.
+
+**Existing modeled yards.** On 27,947 side and rear rows across 9,294 sites, distant views now show the barred or crossed iron profiles above the same plinths as close views. This covers 335.25 km of modeled edge spans, including 16,322 barred and 11,625 crossed rows. Counts exclude driveway rows and short flanks next to compact gates. The existing cutout shader replaces two isolated uprights per row, reducing distant boxes from seven to five before terrain splits. Close views give the forged tips a shallow mirrored bow. On the separate mapped layer, masonry and metal pier caps now slope on the exposed sides while the halves still meet along the bay seam. Triangle budgets and clipping widths are unchanged.
+
+Reproduce with the December extract and SHA-256 documented above, © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL 1.0. The generated coordinates carry the same licence. Generate these panels before the mapped gate clearance pass.
+
+```sh
+python3 webapp/scripts/extract-tirana-boundary-extensions.py --courtyards albania.osm.pbf /tmp/courtyards.json
+node webapp/scripts/compile-tirana-boundary-extensions.mjs --courtyards /tmp/courtyards.json
+node --test --test-isolation=none test/tiranaBoundaryFinishes.test.mjs test/tiranaBoundaryReturns.test.mjs test/tiranaResidentialFrontage.test.mjs test/tiranaOrdinaryBoundaryRendering.test.cjs test/tiranaDrivewayDistance.test.mjs test/tiranaResidentialYardArt.test.mjs test/tiranaYardGrade.test.mjs
+```

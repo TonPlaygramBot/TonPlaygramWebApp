@@ -55,31 +55,165 @@ export class Exterior {
   }
 }
 
+// At the 7 Xhuxhat garden, the long, single-level pavilion ends in
+// charcoal mullions below a folded yellow metal fascia.
+function gardenPavilion(o:Exterior,edges:FacadeEdge[],height:number){
+  const brass=0xe7ad27;
+  for(const e of edges){
+    const f=face(e),w=e.length,panes=Math.max(1,Math.round(w/1.88));
+    o.ledge(f,dark,0,.145,w,.29,.076);
+    o.ledge(f,dark,0,height-.91,w+.18,.10,.12);
+    for(let i=0;i<panes;i++){
+      const u=w*((i+.5)/panes-.5),pitch=w/panes;
+      o.pane(f,i%3?glass:sky,u,(height-.60)/2,pitch-.087,height-1.16,.04);
+      o.pane(f,dark,u,2.26,pitch-.08,.065,.063);
+    }
+    o.ledge(f,brass,0,height-.425,w+.32,.85,.16);
+    for(let i=1;i<panes;i++)o.pane(f,0xb88118,w*(i/panes-.5),height-.425,.021,.844,.165);
+  }
+}
+
+// Downtown One, way 1255594721. Relief depths are an interpretation of the
+// street-facing cluster. Keep the shop level and the narrow end walls clear.
+// Rows read from the top of the cluster down, looking from across the Lana.
+const towerRelief = [
+  '....1.........',
+  '....2..1......',
+  '...12..2......',
+  '...1.12.112...',
+  '....11..22....',
+  '...2.21.1.....',
+  '......121.2...',
+  '.....11.2.....',
+  '....1..11.2...',
+  '....21...11...',
+  '...1..2.1.....',
+  '...111.12..1..',
+  '......1..1....',
+  '....122.11....',
+  '..1..1121..2..',
+  '...11..112....',
+  '....2.22.1....',
+  '..1....11.11..',
+  '...11.2.122...',
+  '....1..1.2....',
+  '.....2..11....',
+  '.....11.1.....',
+  '......11......',
+  '......1.......',
+  '.......1......',
+];
+
+function downtown(o:Exterior,edges:FacadeEdge[],height:number,stone:number) {
+  const lobby=5.1, step=(height-lobby)/36;
+  for(const e of edges) {
+    const f=face(e),wide=e.length>40,front=e.nz<0;
+    const count=wide?14:12, pitch=e.length/count;
+    const pier=wide?.81:1.17, window=pitch-pier;
+    const mid=(j:number)=>(j+.5)*pitch-e.length/2;
+    // A continuous, recessed glazing plane per bay, with a pair of lights
+    // behind one reveal on the broad faces. The returns shade the windows
+    // without 37 independent solid boxes per column.
+    for(let j=0;j<count;j++) {
+      const u=mid(j), tint=j%4===1?sky:glass;
+      o.pane(f,tint,u,(height+lobby)/2,pitch,height-lobby,.045);
+      if(wide)o.pane(f,dark,u,(height+lobby)/2,.072,height-lobby,.078);
+      o.pane(f,dark,u,lobby/2,pitch,lobby,.045);
+      for(const side of [-1,1])o.pane(f,tint,u+side*window/4,1.73,window/2-.065,3.16,.073);
+      o.pane(f,glass,u,3.91,window,1.02,.072);
+      o.pane(f,stone,u,3.36,window,.062,.122);
+    }
+    for(let j=0;j<=count;j++) {
+      const w=j===0||j===count?pier/2:pier;
+      const u=j===0?w/2-e.length/2:j===count?(e.length-w)/2:mid(j)-pitch/2;
+      o.ledge(f,stone,u,height/2,w,height,.29,.038);
+    }
+    for(let i=0;i<=36;i++) {
+      const y=lobby+i*step,band=i===36?.64:.84;
+      o.ledge(f,stone,0,i===36?y-band/2:y,e.length,band,.301,.08);
+    }
+    if(!wide)continue;
+    // Projecting living spaces sit above the pedestrian realm. The return
+    // elevation is less prominent and retains a shallower relief.
+    for(let r=0;r<towerRelief.length;r++) {
+      const row=towerRelief[r],y=lobby+(29.5-r)*step;
+      for(let j=0;j<count;j++) {
+        const depth=Number(row[front?j:count-j-1]);
+        if(!depth)continue;
+        const u=mid(j),out=.3+depth*(front?1.68:.68);
+        o.ledge(f,stone,u,y,pitch-.02,step-.02,out,.29);
+        o.pane(f,dark,u,y,window+.08,step-.76,out+.012);
+        for(const side of [-1,1])o.pane(f,sky,u+side*window/4,y,window/2-.06,step-.91,out+.032);
+      }
+    }
+  }
+}
+
+// The curved parapet wraps narrow edges on the western half of way
+// 535208028. Meet adjacent offset lines at their common mitre instead of
+// leaving gaps between individual, straight eaves above each window.
+function galleryArc(e:FacadeEdge) {
+  return e.x<326 && e.nx<0 && e.length<4;
+}
+function bentSlab(o:Exterior,edges:FacadeEdge[],index:number,y:number,h:number,depth:number,trim:number) {
+  const e=edges[index],l=-e.length/2,r=-l,b=y-h/2,t=y+h/2;
+  const f=face(e), previous=edges[(index+edges.length-1)%edges.length], next=edges[(index+1)%edges.length];
+  const shift=(n:FacadeEdge)=>galleryArc(n)?depth*(n.nx*e.nz-n.nz*e.nx)/(1+n.nx*e.nx+n.nz*e.nz):0;
+  const a=l+shift(previous),c=r+shift(next);
+  o.quad(trim,f(a,b,depth),f(c,b,depth),f(c,t,depth),f(a,t,depth));
+  o.quad(trim,f(a,t,depth),f(c,t,depth),f(r,t,0),f(l,t,0));
+  o.quad(trim,f(l,b,0),f(r,b,0),f(c,b,depth),f(a,b,depth));
+  if(!galleryArc(previous))o.quad(trim,f(l,b,0),f(a,b,depth),f(a,t,depth),f(l,t,0));
+  if(!galleryArc(next))o.quad(trim,f(c,b,depth),f(r,b,0),f(r,t,0),f(c,t,depth));
+}
+
 // The western arc consists of many consecutive segments narrower than a
 // normal window. Continue the same floor datums around every one of them.
 function gallery(o:Exterior,edges:FacadeEdge[],height:number,trim:number){
   const clay=0xa85740;
-  for(const e of edges){
+  for(const [index,e] of edges.entries()){
     const f=face(e),w=e.length;
-    const curve=e.x<326&&e.nx<0;
+    const curve=galleryArc(e);
+    const wing=e.nz<-.9 && w>14 && w<16;
     const entry=Math.hypot(e.x-341.61,e.z-398.16)<.12;
     const bays=curve?1:Math.max(1,Math.round(w/2.48));
     const pitch=w/bays;
     o.pane(f,dark,0,2.29,w,4.3,.042);
-    o.ledge(f,trim,0,4.52,w+.04,.36,.36);
-    o.ledge(f,trim,0,height-.18,w+.09,.45,curve?1.32:.49);
+    if(curve){
+      bentSlab(o,edges,index,4.52,.36,.36,trim);
+      bentSlab(o,edges,index,height-.18,.45,1.86,trim);
+    }else{
+      o.ledge(f,trim,0,4.52,w+.04,.36,.36);
+      o.ledge(f,trim,0,height-.18,w+.09,.45,.49);
+    }
     // A setback at the gallery panel keeps its wall-mounted artwork clear.
-    const low=entry?8.05:4.8;
-    const floors=Math.max(1,Math.round((height-low)/3.25));
+    const low=wing?8.05:4.8;
+    const floors=wing?13:Math.max(1,Math.round((height-low)/3.25));
     const step=(height-low)/floors;
     if(curve){
       o.pane(f,e.nz<-.32?sky:glass,0,(height+low)/2,w+.028,height-low,.08);
       for(let i=0;i<floors;i++){
         const y=low+i*step;
         o.pane(f,dark,0,y+.42,w+.08,.84,.114);
-        o.pane(f,trim,0,y+.25,w+.1,.16,.148);
+        o.pane(f,trim,0,y+.45,w+.1,.65,.148);
       }
       o.pane(f,trim,w/2-.025,height/2,.104,height-.38,.189);
+    }else if(wing){
+      // Two terracotta wings overlook Bajram Curri. The dark podium sits
+      // behind the existing gallery panel. Only upper storeys project.
+      o.pane(f,dark,0,6.38,w,3.35,.066);
+      o.pane(f,glass,0,6.38,w-.91,2.68,.089);
+      const span=w-1.24;
+      for(let j=1;j<6;j++)o.pane(f,trim,(j/6-.5)*span,6.38,.075,2.68,.113);
+      o.pane(f,clay,0,(height+low)/2,w,height-low,.04);
+      o.pane(f,glass,0,(height+low)/2,span,height-low-.22,.062);
+      for(let j=1;j<8;j++)o.pane(f,trim,(j/8-.5)*span,(height+low)/2,.074,height-low,.094);
+      for(let i=0;i<floors;i++){
+        const y=low+i*step;
+        o.ledge(f,trim,0,y+.14,span,.28,1.32,.055);
+        o.pane(f,dark,0,y+.67,span-.16,.76,1.26);
+        o.pane(f,trim,0,y+1.12,span-.12,.066,1.28);
+      }
     }else if(w>1.36){
       for(let i=0;i<floors;i++){
         const y=low+i*step;
@@ -244,10 +378,12 @@ function taiwan(o:Exterior,edges:FacadeEdge[],height:number,trim:number,add:Add)
   }
 }
 export function centralArchitecture(p:ReferenceProfile,edges:FacadeEdge[],height:number,add:Add){
-  if (!['orthodox','taivani','etc'].includes(p.style) || edges.length<3) return false;
+  if (!['orthodox','taivani','etc','downtown-one','xhuxhat-pavilion'].includes(p.style) || edges.length<3) return false;
   const o=new Exterior();
   if(p.style==='orthodox')cathedral(o,edges,p,height,add);
   else if(p.style==='taivani')taiwan(o,edges,height,p.trim,add);
+  else if(p.style==='downtown-one')downtown(o,edges,height,p.color);
+  else if(p.style==='xhuxhat-pavilion')gardenPavilion(o,edges,height);
   else gallery(o,edges,height,p.trim);
   o.finish(add);
   return true;

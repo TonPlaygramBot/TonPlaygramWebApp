@@ -9,3 +9,4 @@ export function findEtcWalkBridge<T extends Road>(roads: readonly T[]): T | unde
 export function bridgeRibOffsets(road: Road, excluded: (x: number,z: number,radius: number) => boolean): number[];
 export function etcRoofText(buildings: readonly Building[]): { x: number; z: number; roof: number; yaw: number } | undefined;
 export function downtownPlayPoint<T extends Place>(places: readonly T[], buildings: readonly Building[], clear: (x: number,z: number,radius: number) => boolean): T | undefined;
+export function gardenBedCentres(places:readonly (Place & {ring:number[][]|null})[],buildings:readonly Building[],excluded:(x:number,z:number,radius:number)=>boolean):readonly (readonly [number,number])[];

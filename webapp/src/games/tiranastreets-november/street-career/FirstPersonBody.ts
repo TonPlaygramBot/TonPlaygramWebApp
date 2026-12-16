@@ -33,6 +33,8 @@ import {groundMotion,groundCadence,stridePhase,turiGroundCadence,type GroundMoti
 import {TuriMotionFade} from './turiMotionFade';
 import {TuriLookImpact,usesTuriLookImpact} from './turiLookImpact.mjs';
 import {TuriMomentum} from './turiMomentum';
+import {TuriGroundSteps} from './turiGroundSteps';
+import {TuriPivot} from './turiPivot';
 import {TuriLowPose} from './turiLowPose';
 import {TuriStance} from './turiStance';
 import {TuriWristPose} from './turiWristPose';
@@ -151,6 +153,9 @@ export class FirstPersonBody {
   private legPose?: HumanoidLegPose;
   private turiLookImpact?: TuriLookImpact;
   private momentum?: TuriMomentum;
+  private pivot?: TuriPivot;
+  private groundSteps?: TuriGroundSteps;
+  private pivotPlayer?: Player;
   private lowPose?: TuriLowPose;
   private turiWrists?: TuriWristPose;
   private turiArms?: TuriArmTransition;
@@ -223,6 +228,7 @@ export class FirstPersonBody {
       return;
     }
     this.release?.();
+    this.groundSteps?.restore();
     this.actor = actor;
     this.carry.reset();
     this.heldViewId=undefined;
@@ -235,6 +241,8 @@ export class FirstPersonBody {
     const rigBones=humanoidBones(actor.group);
     this.bones = useTuriRig ? mapTuriHandAnatomy(rigBones) : rigBones;
     this.lowPose = useTuriRig ? new TuriLowPose(actor.group,this.bones) : undefined;
+    this.pivot = useTuriRig ? new TuriPivot(actor.group,this.bones) : undefined;
+    this.groundSteps = useTuriRig ? new TuriGroundSteps(actor.group,this.bones) : undefined;
     this.momentum = useTuriRig ? new TuriMomentum(this.bones) : undefined;
     this.clipPose.clear();
     // Three skips unchanged tracks when paused. Save the full unmodified
@@ -436,6 +444,12 @@ export class FirstPersonBody {
     const root = actor.group;
     root.visible = p.health > 0;
     root.position.set(p.x, b.y, p.z);
+    // A checkpoint retry reuses the actor. Track the simulation player,
+    // since the renderer can copy the body each frame to add pavement rise.
+    if (this.pivot && !craft && replayImpactAge===undefined && this.pivotPlayer!==p) {
+      this.pivotPlayer=p;
+      this.previousYaw=undefined;
+    }
     const unarmed=!p.weapon||p.weapon==='punch';
     const gesture=!!this.stance&&unarmed&&(b.action?.kind==='punch'||b.action?.kind==='kick');
     const facingGuard=!!this.stance&&unarmed&&(b.guard||gesture);
@@ -444,8 +458,17 @@ export class FirstPersonBody {
     const travelYaw=!firstPerson&&!facingGuard&&this.groundPose.moving
       ? Math.atan2(-b.travelX,-b.travelZ) : b.yaw;
     const targetYaw = travelYaw + Math.PI;
-    const yaw = firstPerson || this.previousYaw === undefined ? targetYaw :
+    const followYaw = firstPerson || this.previousYaw === undefined ? targetYaw :
       this.previousYaw + Math.atan2(Math.sin(targetYaw-this.previousYaw), Math.cos(targetYaw-this.previousYaw))*(1-Math.exp(-dt*20));
+    const freeTurn = this.previousYaw !== undefined && !firstPerson && measuredGround && !p.weapon &&
+      !b.guard && !b.action && !b.aim && !b.resting && !b.crouched && b.eye>=1.61 &&
+      !craft && !glide && !p.aircraftId && !p.arrest && p.health>0 && replayImpactAge===undefined &&
+      this.airBlend<.002 && this.custodyDown<.001 && time>=b.landUntil &&
+      (pickupAt===undefined || time-pickupAt>.6);
+    const travelSpeed=Math.hypot(b.travelX,b.travelZ);
+    const follow=this.groundSteps?.advance(freeTurn,travelSpeed,this.previousYaw ?? targetYaw,followYaw,dt) ?? followYaw;
+    const yaw = this.pivot?.advance(freeTurn && !this.groundPose.moving,freeTurn && this.groundPose.moving,
+      this.previousYaw ?? targetYaw,targetYaw,follow,dt) ?? follow;
     root.rotation.set(0, yaw, 0);
     this.previousYaw = yaw;
     root.scale.setScalar(1);
@@ -490,7 +513,6 @@ export class FirstPersonBody {
     for (const [bone, rest] of this.rests) bone.quaternion.copy(rest);
     // The skeleton faces the camera/weapon while movement may be sideways or
     // backward. Redirect the lower-body stride in the actor's local frame.
-    const travelSpeed=Math.hypot(b.travelX,b.travelZ);
     const strideX=moving&&travelSpeed>.08?(Math.cos(yaw)*b.travelX-Math.sin(yaw)*b.travelZ)/travelSpeed:0;
     const strideZ=moving&&travelSpeed>.08?(Math.sin(yaw)*b.travelX+Math.cos(yaw)*b.travelZ)/travelSpeed:1;
     for (const action of this.motionActions) {
@@ -575,6 +597,8 @@ export class FirstPersonBody {
       offset.lerp(this.royaleFootTarget,this.royaleGait.weight*(crouch?.82:.66));
       solveHumanoidLimb(root,this.bones,side,offset,true);
     }
+    const pushOff=this.groundSteps?.pose();
+    this.pivot?.pose();
     const airborne = !craft && !car && !seated && !down && !b.grounded;
     this.airBlend = T.MathUtils.damp(this.airBlend, Number(airborne), airborne ? 28 : 14, dt);
     this.ascentBlend = T.MathUtils.damp(this.ascentBlend, Number(airborne && b.vy > 0), 16, dt);
@@ -922,7 +946,7 @@ export class FirstPersonBody {
     this.momentum?.update(!!plant && unarmed && !firstPerson && !b.aim && !b.guard && !a &&
       !pickup && !crouch && crouchBlend < .001 && !b.resting && !landing && this.airBlend < .002 &&
       (!p.arrest || p.arrest.phase==='pursuit') && replayImpactAge===undefined,
-      b.travelX,b.travelZ,dt);
+      b.travelX,b.travelZ,dt,pushOff);
     if (!authoredArms||pickup) for(const side of ['right','left'] as const){
       if(authoredArms&&side==='right')continue;
       const target=side==='left'?left:r;
@@ -1101,6 +1125,7 @@ export class FirstPersonBody {
   }
   dispose() {
     this.dead = true;
+    this.groundSteps?.restore();
     for (const abort of this.aborts) abort.abort();
     this.aborts.clear();
     for (const root of this.drops.values()) root.removeFromParent();

@@ -3,14 +3,15 @@
 import { officerMotion, stepOfficerMotion, returnStride } from './officerMotion.mjs';
 import { marcherGait, stepMarcherGait } from './marcherGait.mjs';
 import { regroupState, stepRegroup } from './regroup.mjs';
-import { passingState, readPassing, yieldingToPlayer } from './pedestrianFlow.mjs';
+import { clearFootpath, passingState, readPassing, yieldingToPlayer } from './pedestrianFlow.mjs';
+import { aroundParkedKart, clearKarts } from './kartFootpath.mjs';
 import { conditionStride } from './recovery.mjs';
 import { marchRhythm, rhythmGoal, stepRhythm } from './crowdRhythm.mjs';
 import { keepInLane, shieldReadiness } from './streetLayout.mjs';
 import { avoidWave, noPatient, volunteerState } from './fieldTeams.mjs';
 import { keepByVan } from './newsroom.mjs';
 import { waterContact } from './waterCycle.mjs';
-import { clearPath } from './arcadePhysics.mjs';
+import { clearPathAtLevel } from './arcadePhysics.mjs';
 import { readLightCues, lightTarget, limitStep } from './crowdLights.mjs';
 import { assignPosts, bayWeight, crowdCount, crowdLayout, gatheringUnit, officerCount } from './crowdLayout.mjs';
 import { lineWeight } from './responseBeat.mjs';
@@ -377,6 +378,10 @@ function move(a, frame, dt, free) {
       dz+=uz*excess/d;
     }
   }
+  if (frame.karts && bystander && target===a.goal && !a.held) {
+    const via=aroundParkedKart(a,frame.karts,dx,dz);
+    if (via) { dx=via.x; dz=via.z; }
+  }
   const gap = Math.sqrt(dx * dx + dz * dz);
   let pace = a.pace * (a.dispersing ? 1.38 + a.scatter*.29 : a.returning ? 1.24 : a.surge ? 1.28 : 1) * (.55 + .0045 * a.stamina);
   // The moving focus can outpace a slow walker. Let them catch up at a
@@ -439,9 +444,8 @@ function notice(a, other, distance, touching = false) {
 export function openContact(s, a, b) {
   if (a.hidden || b.hidden || a.visible === false || b.visible === false ||
       Math.abs((a.level ?? 0) - (b.level ?? 0)) >= .38) return false;
-  if (!s?.duel) return true;
-  if (!a.level && !b.level) return clearPath(s,a,b);
-  return clearPath(s, {x:a.x,y:(a.level ?? 0)+1,z:a.z}, {x:b.x,y:(b.level ?? 0)+1,z:b.z});
+  if (!s?.duel && !s?.trucks) return true;
+  return clearPathAtLevel(s,a,b);
 }
 
 function collide(a, b, dt, metrics, blockers, free) {
@@ -716,6 +720,8 @@ export function stepCrowd(crowd, frame, dt) {
       }
     }
     meetPlayer(a, frame, metrics, responder, dt);
+    if (frame.pedestrian) clearFootpath(a,frame.pedestrian,dt,openContact);
+    if (frame.karts && a.side>0 && !a.paired && !a.held) clearKarts(a,frame.karts,dt);
     constrain(a, frame);
     react(a, frame, dt);
     if (a.motion) stepOfficerMotion(a,frame.blockers?.contact,dt,frame.player);

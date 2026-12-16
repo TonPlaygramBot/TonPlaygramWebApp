@@ -18,12 +18,14 @@ const distance=(a,b)=>Math.hypot(b.x-a.x,b.z-a.z);
 const degrees=(a,b)=>Math.atan2(b.x-a.x,a.z-b.z)*180/Math.PI;
 const clock=()=>performance.now();
 
-function walkEdge(world,from,to,cars){
+function walkEdge(world,from,to,cars,blocksStep){
  const q={x:from.x,y:from.y,z:from.z};
  // Diagonals need three checks to sample the intervening floor.
  const count=Math.ceil(distance(from,to)/.90001);
  const dx=(to.x-from.x)/count,dz=(to.z-from.z)/count;
- for(let i=0;i<count;i++)if(!walkSegment(world,q,dx,dz,cars))return null;
+ for(let i=0;i<count;i++){
+  if(!walkSegment(world,q,dx,dz,cars)||blocksStep?.(world,from,q,cars))return null;
+ }
  return q;
 }
 
@@ -94,9 +96,15 @@ export class ReturnRoute {
    this.queue.push({parent,i,j,key,x,z,cost,remaining,score,direction});
   }
  }
+ advance(world,start,ring,cars,readClock=clock){
+  const nodes=this.advanceNodes(world,start,ring,cars,readClock);
+  return nodes&&describe(start,nodes,ring);
+ }
+ // Entrants use the checked floor at each bend. Keep the player's 2D
+ // compass format separate, and avoid building HUD data for every bot.
  // The operation bound remains in force even on low-precision clocks.
  // A slow sweep can finish, but no further edge starts after the deadline.
- advance(world,start,ring,cars,readClock=clock){
+ advanceNodes(world,start,ring,cars,readClock=clock,blocksStep,arrived){
   const until=readClock()+BUDGET_MS;
   this.observe(cars);
   for(let n=0;n<PER_TICK&&this.attempts<ATTEMPTS&&this.queue.length&&readClock()<until;n++){
@@ -105,24 +113,27 @@ export class ReturnRoute {
    const [edge]=this.queue.splice(k,1);
    if(this.visited.has(edge.key))continue;
    this.attempts++;
-   const end=walkEdge(world,edge.parent,edge,cars);
+   const end=walkEdge(world,edge.parent,edge,cars,blocksStep);
    if(!end)continue;
    this.visited.add(edge.key);
    edge.y=end.y;
    edge.revision=this.revision;
-   if(edge.remaining<this.nearest){
+   // A hidden teammate may be only a metre away through a wall. A useful
+   // meeting point can be farther away, even at the end of a single edge.
+   // Keep searching until a checked edge actually reaches that area.
+   if(arrived?arrived(edge):edge.remaining<this.nearest){
     this.nearest=edge.remaining;
     const path=[];
     for(let at=edge;at.parent;at=at.parent)path.push(at);
     this.path=path.reverse();
-    if(edge.remaining<=Math.max(.95,ring.radius-2.5)||edge.cost+CELL>LIMIT+.00001){
+    if(arrived||edge.remaining<=Math.max(.95,ring.radius-2.5)||edge.cost+CELL>LIMIT+.00001){
      this.queue.length=0;
      break;
     }
    }
    this.expand(edge);
   }
-  if(this.path.length<2)return null;
+  if(this.path.length<(arrived?1:2))return null;
   // Reconnect only to the player's own segment, never across a corner.
   // A new obstruction or a different floor invalidates the whole plan.
   let index=0,nearest=Infinity;
@@ -140,7 +151,7 @@ export class ReturnRoute {
   const first=rest[0];
   if(distance(start,first)>2.9){this.failed=true;return null;}
   if(distance(start,this.origin)>.001||Math.abs(start.y-this.origin.y)>.001){
-   const join=walkEdge(world,start,first,cars);
+   const join=walkEdge(world,start,first,cars,blocksStep);
    if(!join||Math.abs(join.y-first.y)>.32){this.failed=true;return null;}
   }
   // Collision geometry is static over this short plan, traffic is not.
@@ -153,6 +164,6 @@ export class ReturnRoute {
    }
    to.revision=this.revision;
   }
-  return describe(start,rest,ring);
+  return rest;
  }
 }

@@ -234,6 +234,13 @@ test('following Market navigates its stages without advancing Lana or overriding
   sim.marketDelivery.visit(pickup.id);
   runtime.updateNavigation();
   assert.match(runtime.destination.id,/^civic:market:vehicle:/);
+  const marked=sim.state.cars.find(c=>'civic:market:vehicle:'+c.id===runtime.destination.id);
+  const previousId=runtime.destination.id;
+  marked.x+=1;
+  sim.player.x+=1;
+  runtime.updateNavigation();
+  assert.equal(runtime.destination.id,previousId);
+  assert.equal(runtime.destination.x,marked.x,'refresh position if the same parked car has moved');
   assert.equal(sim.civicWalkTask().point.id,LANA_WALK_STOPS[0].id);
   const car=sim.state.cars.find(c=>c.id==='car-local');
   sim.marketDelivery.enter(car);
@@ -250,4 +257,40 @@ test('following Market navigates its stages without advancing Lana or overriding
   sim.marketDelivery.visit('civic:market:handoff');
   runtime.updateNavigation();
   assert.equal(runtime.destination,manual);
+});
+
+test('time trials own only followed pins, release them on cancellation and leave courier jobs alone',()=>{
+  const Runtime=loadRuntime(),runtime=new Runtime({},noop);
+  const sim=runtime.simulation,trials=sim.roadTrials;
+  const cross=()=>trials.tick(20,{...trials.target,carId:'car-local',speed:6,health:100},50);
+  assert.equal(runtime.trialAction('pyramid'),false,'loading');
+  runtime.ready=true;
+  assert.ok(runtime.trialAction('pyramid'));
+  assert.equal(runtime.destination.id,'trial:pyramid:0');
+  assert.equal(runtime.dispatchAction('local'),false);
+  cross();
+  runtime.updateNavigation();
+  assert.equal(runtime.destination.id,'trial:pyramid:1');
+  const manual={...runtime.destination,name:'Saved favourite'};
+  runtime.setDestination(manual);
+  cross();
+  runtime.updateNavigation();
+  assert.equal(runtime.destination,manual);
+  assert.ok(runtime.trialAction('track'));
+  assert.equal(runtime.destination.id,'trial:pyramid:2');
+  assert.ok(runtime.trialAction('cancel'));
+  assert.equal(runtime.destination,null);
+  assert.ok(runtime.trialAction('toptani'));
+  for(let i=0;i<5;i++){
+    cross();
+    runtime.updateNavigation();
+  }
+  assert.equal(runtime.destination,null);
+  assert.equal(runtime.route.length,0);
+  assert.ok(sim.dispatch.start('local',sim.player));
+  assert.equal(runtime.trialAction('toptani'),false);
+  assert.equal(sim.dispatch.active.kind,'local');
+  const preview=new Runtime({},noop,undefined,undefined,true);
+  preview.ready=true;
+  assert.equal(preview.trialAction('toptani'),false);
 });

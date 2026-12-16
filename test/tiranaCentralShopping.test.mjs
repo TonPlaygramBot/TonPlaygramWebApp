@@ -76,3 +76,41 @@ test('existing bus stops keep their names and source furniture, with light strip
  drawBusMark(ctx,256,48,'#21578a','#ffffee');
  assert(rects.length>6&&rects.every(([x,y,w,h])=>x>=256&&y>=48&&x+w<512&&y+h<96));
 });
+
+test('castle louvers clear the door and shutter, with the same near-detail budget',()=>{
+ const court=central.filter(site=>site.street==='Kalaja e Tiranës');
+ assert.deepEqual(court.map(s=>s.name).sort(),['Ceren Ismet Shehu','Gzona','La Gioia','Lezet','Son Juice Shop']);
+ for(const site of court){
+  const {parts}=buildStreetModel(site,'storefront');
+  const [window,entry]=windowPlan(site,parts).panes;
+  const detail=centralTrim(site,parts);
+  const slats=detail.filter(p=>p.s[1]===.043);
+  assert.equal(slats.length,6);
+  assert.equal(detail.length,14);
+  for(const [i,p] of slats.entries()){
+   assert(Math.abs(p.p[0]-window.x)+p.s[0]/2<window.w/2);
+   assert(p.p[2]-p.s[2]/2>window.z);
+   assert(p.p[1]+p.s[1]/2<2.598);
+   if(i)assert(p.p[1]-slats[i-1].p[1]>p.s[1]);
+  }
+  for(const p of detail.filter(t=>t.p[1]<2.7))
+   assert(Math.abs(p.p[0]-entry.x)>(p.s[0]+entry.w)/2);
+ }
+});
+
+test('Murat Toptani mullions keep the centre of each display clear and stop before the shutter',()=>{
+ const promenade=central.filter(site=>site.street==='Shëtitorja Murat Toptani');
+ assert.equal(promenade.length,3);
+ for(const site of promenade){
+  const {parts}=buildStreetModel(site,'storefront');
+  const [display]=windowPlan(site,parts).panes;
+  const stiles=centralTrim(site,parts).filter(p=>p.s[1]===2.27);
+  assert.equal(stiles.length,2);
+  for(const p of stiles){
+   const delta=Math.abs(p.p[0]-display.x);
+   assert(delta-p.s[0]/2>display.w*.21&&delta+p.s[0]/2<display.w/2);
+   assert(p.p[1]+p.s[1]/2<2.598);
+   assert(p.p[2]-p.s[2]/2>display.z);
+  }
+ }
+});

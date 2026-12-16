@@ -16,10 +16,14 @@ test('parking is omitted on a map with no mapped mall or an invalid shell',()=>{
  assert.equal(toptaniParkingPlace({buildings:[]}),null);
  assert.equal(toptaniParkingPlace({buildings:[{id:'177186612',p:[[0,0],[1,2],[3,NaN]]}]}),null);
 });
-test('the castle promenade retains 17 separate pedestrian paving segments in both world profiles',()=>{
+test('the castle promenade retains its 17 links and adds the castle walk and eastern continuation in both world profiles',()=>{
  for(const world of [original,restored]){
   const paved=world.roads.filter(r=>corridorRoadMaterialId(r)===18);
-  assert.equal(paved.length,17);
+  assert.equal(paved.filter(r=>r.name==='Shëtitorja Murat Toptani').length,16);
+  assert.equal(paved.filter(r=>r.name==='Rruga Murat Toptani').length,1);
+  assert.equal(paved.filter(r=>r.name==='Kalaja e Tiranës').length,18);
+  assert.equal(paved.filter(r=>!r.name).length,20);
+  assert.equal(paved.length,55);
   assert.ok(paved.every(r=>r.walk&&!r.bridge&&!r.tunnel));
  }
 });

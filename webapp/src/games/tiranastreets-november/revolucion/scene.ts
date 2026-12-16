@@ -41,6 +41,7 @@ import { loadCrowd, createDrone, poseDrone } from './cast';
 import { createAmbientCity } from './ambientCity';
 import { begin, effects, goal, radius, distance, prints, slipDuration } from './campaign.mjs';
 import { loadTuri } from './turi';
+import { createTuriStepClock } from './turiGait';
 import { loadPolice } from './police';
 import { routeFor } from './route.mjs';
 import { artDuration, isPrint, paintTime, releaseTime } from './artActions.mjs';
@@ -341,6 +342,7 @@ function buildMarch(
   const focus = new THREE.Vector3();
   const boom = createCameraBoom();
   const gait = createCityGait(), framing = createCityFraming();
+  const stepClock = createTuriStepClock();
   const closeup = new THREE.Vector3();
   const tile = { x: 0, z: 0 };
   const paving = new THREE.Vector3();
@@ -533,6 +535,7 @@ function buildMarch(
     const p = march.player, friend = march.companion;
     const driving = (march.tour?.ride?.active ?? -1) >= 0;
     const travel = gait.sample(march,reduceMotion.matches);
+    const stepDt = stepClock(dt, march.elapsed, intro || !!previewRows || driving || march.contact.surrenderTime > 0);
     turi.group.rotation.y += travel.rebase;
     // Both the open streets and each gathering use local metres. Sample
     // once in city space, then apply the same rise to Turi and his view.
@@ -576,12 +579,12 @@ function buildMarch(
       const facing = stamp ? Math.atan2(p.x-car.x,p.z-car.z) : session.playerYaw;
       const angle = facing - turi.group.rotation.y;
       if (driving || first) turi.group.rotation.y = facing;
-      else turi.group.rotation.y += Math.atan2(Math.sin(angle),Math.cos(angle)) * (1-Math.exp(-14*dt));
+      else turi.group.rotation.y += Math.atan2(Math.sin(angle),Math.cos(angle)) * (1-Math.exp(-14*stepDt));
       turi.wear(march.equipped);
       const last = bag?.marks.at(-1);
       const markAge = last && !driving && !stamp && !march.contact.risk ? march.elapsed-last.time : Infinity;
       const cheer = last?.kind==='cheer';
-      turi.animate(dt,travel.stride,!cheer && markAge<.65,false,
+      turi.animate(stepDt,travel.stride,!cheer && markAge<.65,false,
         stamp ? .2+(.52-t.traffic.hit)*1.4 : -1,cheer && markAge<1.5 ? markAge : -1,-1,calm,-1,first,march.contact.risk,-1,false,0,march.feedback,t.care,carrying ? 0 : travel.lean);
       if (carrying) {
         // Pose the existing rig, without mutating the inactive encounter.
@@ -686,11 +689,11 @@ function buildMarch(
     if (equipped) turi.group.rotation.y = -duel.player.facing;
     else if (first || liveArt || star) turi.group.rotation.y = -yaw;
     else if (intro) turi.group.rotation.y = Math.PI - (tall ? .12 : .38);
-    else turi.group.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-16 * dt));
+    else turi.group.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-16 * stepDt));
     const brace = session?.guard || session && session.pushTime > .25;
     const hit = session && session.impact > 1.18;
     turi.wear(march.equipped);
-    turi.animate(dt, march.tour ? travel.stride : Math.min(1, speed / 7.6), cheer && showAge < 0, intro, tossAge, cheerAge, showAge, reduceMotion.matches,
+    turi.animate(stepDt, march.tour ? travel.stride : Math.min(1, speed / 7.6), cheer && showAge < 0, intro, tossAge, cheerAge, showAge, reduceMotion.matches,
       first ? -1 : march.slip.age, first || !!eyeView, brace ? .56 : hit ? .52 : contact.risk,
       -1,false,0, play && !equipped && !star && !duel.player.fall && !duel.player.reaction && !session?.item.carried
         ? march.feedback : undefined, march.tour?.care, equipped || brace || star ? 0 : travel.lean);

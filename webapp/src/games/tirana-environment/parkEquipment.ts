@@ -31,6 +31,9 @@ export class Parts {
     const turn=new T.Quaternion().setFromUnitVectors(new T.Vector3(0,1,0),axis.normalize());
     this.add(g.applyQuaternion(turn).translate((a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2),tint);
   }
+  crown(center:V,radii:V,tint:number,turn:number){
+    this.add(new T.IcosahedronGeometry(1).scale(...radii).rotateY(turn).translate(...center),tint);
+  }
   finish() {
     const g=new T.BufferGeometry();
     g.setAttribute('position',new T.Float32BufferAttribute(this.positions,3));

@@ -57,6 +57,8 @@ test('instanced and static materials chain with the room-lighting hook exactly o
   glass.onBeforeCompile(shader as Parameters<typeof glass.onBeforeCompile>[0],{} as T.WebGLRenderer);
   expect(shader.vertexShader).toContain('attribute float cityBay');
   expect(shader.fragmentShader.match(/vec4 tiranaPane\(/g)).toHaveLength(1);
+  expect(shader.fragmentShader.match(/vec4 tiranaRoom\(/g)).toHaveLength(1);
+  expect(shader.fragmentShader).toContain('tiranaRoom(inset, slope, seed, aa)');
   expect(shader.fragmentShader).toContain('#define TIRANA_UPPER_PANES');
   expect(shader.fragmentShader).toContain('#ifdef TIRANA_UPPER_PANES');
   expect(shader.fragmentShader).toContain('totalEmissiveRadiance*=paneMask');

@@ -110,3 +110,9 @@ test('all street-name sockets clear the bench seats and existing transit kits',a
  assert.ok(Math.hypot(x+1016.91,z-813.61)<.5);
  assert.ok(Math.hypot(x-u,z-v)>1.1);
 });
+
+test('the promenade keeps a sight line on the entrance inscription of Kalaja e Tiranës',()=>{
+  const mounts=posts.filter(([,x,z,a])=>a==='Kalaja e Tiranës'&&Math.hypot(x-283.07,z-114.83)<20);
+  assert.ok(mounts.length);
+  for(const [id,x,z] of mounts)assert.ok(Math.hypot(x-274,z-109)>=4.5,id);
+});

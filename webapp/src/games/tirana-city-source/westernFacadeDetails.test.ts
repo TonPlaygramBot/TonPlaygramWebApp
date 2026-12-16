@@ -57,3 +57,37 @@ it('mounts original raised Marinaj lettering on the single photographed road-fac
  expect(Math.max(...depth)-Math.min(...depth)).toBeGreaterThan(.11);
  expect(depth.every(x=>x>.22&&x<.44)).toBe(true);
 });
+
+it.each(['659804576','1127816735'])('keeps Square 21 planting between street windows on %s',id=>{
+ const b=race.buildings.find(x=>x.id===id)!,p=profiles[id],edges=facadeEdges(b.p);
+ const front=edges[6],pitch=front.length/12;
+ expect(front.nz).toBeLessThan(-.9);
+ const joints=[pitch*3,pitch*6,pitch*9];
+ const planters:number[][]=[];
+ let foliage=0;
+ westernFacadeDetails(p,edges,b.h,(_color,g)=>{
+  const vertices=g.getAttribute('position');
+  let minDepth=Infinity,maxDepth=-Infinity;
+  for(let i=0;i<vertices.count;i++){
+   const x=vertices.getX(i)-front.a[0],z=vertices.getZ(i)-front.a[1];
+   const u=x*front.ux+z*front.uz,depth=x*front.nx+z*front.nz;
+   expect(joints.some(j=>Math.abs(j-u)<pitch*.17)).toBe(true);
+   expect(vertices.getY(i)).toBeGreaterThan(p.floor*1.6);
+   expect(vertices.getY(i)).toBeLessThan(b.h-.36);
+   minDepth=Math.min(minDepth,depth);
+   maxDepth=Math.max(maxDepth,depth);
+  }
+  expect(minDepth).toBeGreaterThan(.2);
+  expect(maxDepth).toBeLessThan(1);
+  expect(maxDepth-minDepth).toBeGreaterThan(.3);
+  foliage++;
+  g.dispose();
+ },(edge,_color,u,y,w,h,d)=>{
+  if(d!==.56)return;
+  expect(edge).toBe(front);
+  expect(w).toBeLessThan(pitch*.34);
+  planters.push([u,Math.round((y-h/2)/p.floor)]);
+ });
+ expect(planters).toEqual(joints.flatMap(u=>Array.from({length:9},(_,i)=>[u,i+2])));
+ expect(foliage).toBe(planters.length*3);
+});

@@ -1,3 +1,4 @@
+import type {AdjacentWalls} from '../tirana-neighbourhood/partyWalls.mjs';
 import * as T from 'three';
 import type {ShopOpening} from '../tirana-regional-detail/layout';
 import {CivicExteriorLayer} from '../tirana-city-source/CivicExteriorLayer';
@@ -53,15 +54,20 @@ export class FacadeCompletionLayer {
  private kitRequested=false;
  private form=new T.Matrix4();
  private dummy=new T.Object3D();private last=-Infinity;private dead=false;
- constructor(buildings:any[]=NEIGHBOURHOOD.buildings,activeBuildings?:readonly any[],private raceRibbon?:Ribbon,private readonly overlapsShop?:ShopOpening){
+ constructor(buildings:any[]=NEIGHBOURHOOD.buildings,activeBuildings?:readonly any[],private raceRibbon?:Ribbon,private readonly overlapsShop?:ShopOpening,private readonly partyWalls?:AdjacentWalls){
   // World overlays can replace a fallback height without replacing its source
   // polygon. Read those resolved heights, but do not mount new feature IDs.
   this.civic=new CivicExteriorLayer(this.group,activeBuildings??buildings,raceRibbon);
-  const resolved=new Map<string,{h:number;reviewedWall?:number}>();
+  type Shell={h:number;reviewedWall?:number;reviewedElevation?:number|readonly number[]};
+  const whole=(b?:Shell)=>b?.reviewedWall!=null && b.reviewedElevation==null;
+  const resolved=new Map<string,Shell>();
   for(const b of activeBuildings??[])if(b.originalHeight!=null&&b.originalHeight!==b.h)resolved.set(String(b.id),b);
   const eligible=buildings.filter(b=>!HERO_IDS.has(b.id)&&!COMPLETED_BUILDING_IDS.has(b.id)&&!AGED_HOUSING_IDS.has(b.id)&&
-    !NEIGHBOURHOOD_REFERENCE_PROFILES[b.id]&&b.reviewedWall==null&&resolved.get(String(b.id))?.reviewedWall==null)
-   .map(b=>resolved.has(String(b.id))?{...b,h:resolved.get(String(b.id))!.h}:b);
+    !NEIGHBOURHOOD_REFERENCE_PROFILES[b.id]&&!whole(b)&&!whole(resolved.get(String(b.id))))
+   .map(b=>{
+    const active=resolved.get(String(b.id));
+    return active?{...b,h:active.h,reviewedElevation:active.reviewedElevation}:b;
+   });
   this.near=spatialIndex(eligible,(b:any)=>bounds(b.p));this.group.name='Tirana:Blender-near-facade-completion';
   for(const name of MODELS){
    this.batches.set(name,bakedParts(name).map(p=>{
@@ -124,7 +130,7 @@ export class FacadeCompletionLayer {
   for(const b of buildings){
     let bays=this.cache.get(b.id);
     if(!bays){
-      bays=facadeModules(b,{allowEstimatedHeight:true,overlapsShop:this.overlapsShop});
+      bays=facadeModules(b,{allowEstimatedHeight:true,overlapsShop:this.overlapsShop,partyWalls:this.partyWalls});
       this.cache.set(b.id,bays);
       this.apartmentTrim.register(b,bays,this.shades.register);
       const door=bays.find(p=>p.model==='entrance_bay');
@@ -134,8 +140,8 @@ export class FacadeCompletionLayer {
         const base=buildingGround(b);
         for(const bay of bays)bay.y+=base;
       }else{
-        this.roofCache.set(bays,rooflineLayout(b,door,this.raceRibbon));
-        this.streetCache.set(bays,streetOpenings(b,door,this.raceRibbon,this.overlapsShop));
+        this.roofCache.set(bays,rooflineLayout(b,door,this.raceRibbon,this.partyWalls));
+        this.streetCache.set(bays,streetOpenings(b,door,this.raceRibbon,this.overlapsShop,this.partyWalls));
       }
       if(door&&!publicShell){
         const seed=doorSeed(b,door);

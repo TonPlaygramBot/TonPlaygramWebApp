@@ -193,16 +193,36 @@ function duoNearbyPoint(world,anchor,vehicles){
  return null;
 }
 const cueMargin=radius=>Math.min(6,radius*.25);
+const buddySpacing=radius=>Math.min(4,radius*.42);
 const RENDEZVOUS_TURNS=[0,Math.PI/3,-Math.PI/3,Math.PI];
-function buddyGoal(ally,player,arena,world,checkpoint,motion,cars){
+
+function meetingArea(point,arena,world,cars){
+ const ring=arena.future;
+ const safe=q=>gap(q,ring)<=ring.radius-Math.min(2,cueMargin(ring.radius));
+ const arrived=q=>{
+  const d=gap(q,point);
+  return d>=1.35&&d<buddySpacing(arena.radius)+.9&&Math.abs(q.y-point.y)<1.2&&
+   !vehicleBlocksStep(world,null,q,cars())&&world.clear(raised(q),raised(point),cars());
+ };
+ return {safe,arrived};
+}
+
+function buddyGoal(ally,player,arena,world,checkpoint,motion,cars,canJoin){
  // The ally follows the local avatar when idle, but keeps personal space and
  // avoids trying to match the avatar's roof/vehicle height.
  if(gap(player,arena.center)>arena.radius-cueMargin(arena.radius))return null;
- if(checkpoint)return {type:'buddy',point:checkpoint,navigation:'trail'};
+ if(checkpoint)return {type:'buddy',point:checkpoint,navigation:'trail',stopDistance:.22};
  const separation=gap(ally,player);
- const spacing=Math.min(4,arena.radius*.42);
- const linked=motion.active&&Math.abs(motion.y-ally.y)<1.2;
- const visible=linked&&separation<14&&world.clear(raised(ally),raised(motion),cars());
+ const spacing=buddySpacing(arena.radius);
+ const linked=!!canJoin;
+ const visible=linked&&separation<14&&canJoin(player);
+ // The eye ray can clear a corner before the body does. Keep the checked
+ // detour until we're close enough to rejoin or the path becomes invalid.
+ const route=ally.runner.route,meeting=route?.key==='meet';
+ const seek=separation<=7||ally.blocked>=2||meeting;
+ const finishBend=meeting&&route.points&&separation>=spacing+1;
+ if(seek&&linked&&separation>0&&separation<14&&(!visible||finishBend))
+  return {type:'buddy',point:{x:motion.x,y:motion.y,z:motion.z},navigation:'route',meeting:true,stopDistance:0};
  const speed=Math.hypot(motion.vx,motion.vz);
  if(visible&&speed>1.05&&arena.radius>9){
   const fx=motion.vx/speed,fz=motion.vz/speed;
@@ -218,7 +238,7 @@ function buddyGoal(ally,player,arena,world,checkpoint,motion,cars){
    const point={x,y:y+.08,z};
    if(!world.clearance(point,1.78,.36)||!world.clear(raised(motion),raised(point),cars()))continue;
    if(lane)ally.runner.lane=lane;
-   return {type:'buddy',point,navigation:lane?'pace':'trail',pace:speed};
+   return {type:'buddy',point,navigation:lane?'pace':'trail',pace:speed,stopDistance:.22};
   }
  }
  if(separation<spacing+1&&separation>=1.25&&visible)
@@ -462,15 +482,19 @@ export class RoyaleMatch3D{
    if(isAlly&&p.health>0&&goal.type!=='zone'){
     const traffic=()=>cars??=sim.cars();
     const rendezvous=this.link.relayGoal(b,localMotion,this.relays.view,arena,floor,traffic,this.time);
-    const checkpoint=this.buddyTrail.follow(b,p,arena,rendezvous,called,
-     localMotion.active&&Math.abs(localMotion.y-b.y)<1.2
-      ?step=>floor.clear(raised(b),raised(step===p?localMotion:step),traffic())
-      :undefined);
+    // Share the sight check between the trail and ordinary following.
+    let playerVisible;
+    const linked=localMotion.active&&Math.abs(localMotion.y-b.y)<1.2;
+    const canJoin=linked?step=>{
+     if(step===p)return playerVisible??=floor.clear(raised(b),raised(localMotion),traffic());
+     return floor.clear(raised(b),raised(step),traffic());
+    }:undefined;
+    const checkpoint=this.buddyTrail.follow(b,p,arena,rendezvous,called,canJoin);
     if(goal.type==='roam'||b.runner.regroup){
-     const acknowledge=b.royalePulse>.3&&!called&&localMotion.active&&Math.hypot(localMotion.vx,localMotion.vz)<.8&&
-      gap(b,p)<9&&Math.abs(localMotion.y-b.y)<1.2&&floor.clear(raised(b),raised(localMotion),traffic());
+     const acknowledge=b.royalePulse>.3&&!called&&Math.hypot(localMotion.vx,localMotion.vz)<.8&&
+      gap(b,p)<9&&canJoin?.(p);
      const follow=rendezvous??this.link.insideGoal(b,localMotion,arena,floor,traffic,this.time)??
-      (acknowledge?{type:'buddy',point:{x:b.x,z:b.z},wait:true}:buddyGoal(b,p,arena,floor,checkpoint,localMotion,traffic));
+      (acknowledge?{type:'buddy',point:{x:b.x,z:b.z},wait:true}:buddyGoal(b,p,arena,floor,checkpoint,localMotion,traffic,canJoin));
      if(follow){goal=follow;if(called)b.retreat=null;}
     }
    }
@@ -499,6 +523,7 @@ export class RoyaleMatch3D{
    // A bot already moving toward a zone or hiding spot keeps moving.
    if(lostPoints)b.recoverUntil=Math.max(b.recoverUntil??0,this.time+.24+(i%3)*.06);
    if(b.retreat)goal={type:'retreat',point:b.retreat};
+   if(isAlly&&!goal.meeting)this.routes.releaseMeeting(b);
    b.goal=goal;
    b.royaleNavigation=goal.navigation??null;
    if(isAlly)b.royaleAid=goal.aid??null;
@@ -534,7 +559,7 @@ export class RoyaleMatch3D{
      if(point===p){this.playerTagTimes.push(this.time);playerTagSources.push(b);}
      tags.set(point,(tags.get(point)||0)+TAG_POINTS);
     }
-   }else if(d<(type==='retreat'?.55:type==='zone'?Math.min(1.9,radius*.1):type==='buddy'?(goal.pace ? .22 : .85):1.9)&&type!=='contest'&&type!=='pickup'){
+   }else if(d<(type==='retreat'?.55:type==='zone'?Math.min(1.9,radius*.1):type==='buddy'?(goal.stopDistance??.85):1.9)&&type!=='contest'&&type!=='pickup'){
     // Hold the reached game position until the retreat window ends.
     if(type!=='retreat'){
      if(type==='buddy'&&goal.wait)face(b,Math.atan2(p.x-b.x,p.z-b.z),elapsed);
@@ -545,17 +570,19 @@ export class RoyaleMatch3D{
      if(opponent?.health>0&&!floor.clear(raised(b),raised(opponent,opponent===p?sim.body.y:opponent.y),cars??=sim.cars()))b.anim='cover';
     }
    }else{
-    const goalKey=type==='contest'||type==='pickup'||type==='search'?type+':'+point.id:type;
+    const goalKey=goal.meeting?'meet':type==='contest'||type==='pickup'||type==='search'?type+':'+point.id:type;
     if(b.goalKey!==goalKey){b.wallRun=null;b.goalKey=goalKey;b.blocked=0;b.detour=0;b.escapeUntil=0;}
     const x0=b.x,z0=b.z;
-    const waypoint=this.routes.waypoint(b,point,goalKey,this.time,floor,()=>cars??=sim.cars());
+    const traffic=()=>cars??=sim.cars();
+    const meeting=goal.meeting?meetingArea(point,arena,floor,traffic):null;
+    const waypoint=this.routes.waypoint(b,point,goalKey,this.time,floor,traffic,meeting);
     if(waypoint===b){b.royaleExertion='rest';b.royaleNavigation='route';continue;}
-    if(waypoint)b.royaleNavigation='route';
+    if(waypoint)b.royaleNavigation=goal.meeting?'detour':'route';
     const destination=waypoint??point;
     const {effort,stride:desired}=runnerPace(b,profile,type,waypoint?gap(b,destination):d,this.time,elapsed,opening&&this.time<OPENING_EXPLORE_SECONDS);
     // Adapt to a walking teammate instead of sprinting and stopping every other tick.
     const paced=goal.pace&&!waypoint?Math.min(desired,(goal.pace+Math.max(0,d-1))*elapsed):desired;
-    const {heading,stride}=this.footTraffic.plan(i,destination,paced,floor,()=>cars??=sim.cars());
+    const {heading,stride}=this.footTraffic.plan(i,destination,paced,floor,traffic);
     const inbound=type==='zone'||type==='buddy'||!!waypoint;
     cars??=sim.cars();
     const q=inbound&&!(this.time<b.escapeUntil)

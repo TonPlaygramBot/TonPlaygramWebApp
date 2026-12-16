@@ -1,18 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {registerHooks} from 'node:module';
+import {MappedPerimeterWalls} from './fixtures/tiranaBoundaryFixture.mjs';
 import * as T from '../webapp/node_modules/three/build/three.module.js';
 import {boundaryTint,fenceCloseUp,stoneTones,wallFinish,wallUnit} from '../webapp/src/games/tirana-environment/perimeterFinishes.ts';
 import {FENCE_STYLES,fenceUnitGeometry} from '../webapp/src/games/tirana-environment/fenceVisualArt.ts';
 import {WALL_CELL} from '../webapp/src/games/tirana-environment/perimeterWallCore.mjs';
 
-// Resolve the two extensionless imports exactly as the Vite client does.
-const entry=new URL('../webapp/src/games/tirana-environment/MappedPerimeterWalls.ts',import.meta.url);
-const hooks=registerHooks({resolve(id,context,next){
-  if(context.parentURL===entry.href && ['./fenceVisualArt','./perimeterFinishes'].includes(id))id+='.ts';
-  return next(id,context);
-}});
-const {MappedPerimeterWalls}=await import(entry.href).finally(()=>hooks.deregister());
 
 test('every detailed wall and fence stays inside the clipped bay and uses a bounded indexed mesh',()=>{
   for(const style of [...Object.keys(stoneTones),...FENCE_STYLES]){
@@ -226,4 +219,23 @@ test('masonry has staggered mortar joints in every course including the repeat s
         assert.ok(value(x,y)+15<value(x+1,y),'missing relief in row '+row+' at '+x);
     }
   }finally{material.map.dispose();material.dispose();}
+});
+
+test('sloped pier caps shed water on both sides and keep the adjoining half at the bay seam',()=>{
+  for(const style of [...Object.keys(stoneTones),...FENCE_STYLES]){
+    const g=FENCE_STYLES.includes(style)?fenceCloseUp(style):wallUnit(style);
+    const {position:p,normal:n}=g.attributes;
+    const top=g.boundingBox.max.y;
+    const corners=new Set();
+    try{
+      for(let i=0;i<p.count;i++){
+        if(p.getY(i)!==top)continue;
+        const x=p.getX(i),z=p.getZ(i);
+        assert.ok(Math.abs(Math.abs(z)-.36)<1e-5);
+        if(Math.abs(x)===.5 && n.getY(i)>0 && n.getZ(i)*z>0)
+          corners.add(Math.sign(x)+':'+Math.sign(z));
+      }
+      assert.equal(corners.size,4,style);
+    }finally{g.dispose();}
+  }
 });

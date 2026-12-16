@@ -27,6 +27,8 @@ export function createRide(district) {
   }
   const r = {
     parked:parking.slice(), near:/** @type {number[]} */ ([]), active:-1, speed:0, distance:0, steer:0,
+    bays:/** @type {Array<Array<{x:number,z:number,c:number,s:number,speed:number,turn:number}>>} */ ([]),
+    yawRate:0,
     braking:false, rear:false, viewYaw:0, freeLook:0, refresh:0, cooldown:0, contact:0,
     chasers:/** @type {Pursuer[]} */ ([]), runs:0, escaped:0, next:0,
     trail:/** @type {Array<{x:number,y:number,z:number,at:number}>} */ ([]), notice:'', timer:0
@@ -125,8 +127,9 @@ export function changeRide(s,walkOut,endTraffic) {
   // Copy on pickup. The shared initial positions are immutable.
   r.parked[k.id]={...k};
   r.active=k.id;
+  r.bays.length=0;
   t.time=0;
-  r.speed=r.distance=r.steer=r.contact=r.freeLook=0;
+  r.speed=r.distance=r.steer=r.yawRate=r.contact=r.freeLook=0;
   r.braking=r.rear=false;
   r.next=0;
   r.trail.length=0;
@@ -170,9 +173,10 @@ function park(s) {
   if (gatheringAt(i,p)===t.destination && t.report?.district!==t.destination) t.destination=-1;
   refreshGuide(t,p);
   r.active=-1;
+  r.bays.length=0;
   r.rear=false;
   r.chasers.length=r.trail.length=0;
-  r.contact=r.steer=r.speed=0;
+  r.contact=r.steer=r.speed=r.yawRate=0;
   if (s.session.camera.kind==='follow') s.session.camera.pitch=-.45;
   r.braking=false;
   r.refresh=t.time=0;
@@ -255,7 +259,8 @@ export function drive(s,input,dt) {
   r.speed=approach(r.speed,desired,dt*(brake?19:slowing?15:throttle?8:4));
   if (r.braking && Math.abs(r.speed)<.1) return void park(s);
   const turn=clamp(Math.abs(r.speed)*.65,0,1)*clamp(2.45-.074*Math.abs(r.speed),.95,2.15);
-  k.yaw=wrap(k.yaw-r.steer*turn*Math.sign(r.speed)*dt);
+  r.yawRate=-r.steer*turn*Math.sign(r.speed);
+  k.yaw=wrap(k.yaw+r.yawRate*dt);
   const angle=k.yaw-districts[i].yaw;
   const wanted={x:p.x-Math.sin(angle)*r.speed*dt,z:p.z-Math.cos(angle)*r.speed*dt};
   const next=clearBays(t,p,walkCity(i,p,wanted,true,false),true);

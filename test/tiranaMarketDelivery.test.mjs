@@ -111,3 +111,99 @@ test('preview opt-out and story-mode isolation leave Lana and First Shift intact
   assert.equal(sim.civicWalkTask().point.id,'civic:lana-bank');
   assert.equal(new StreetSimulation(state()).marketDeliveryTask().phase,'pickup');
 });
+
+test('correcting a missed bay in the same car keeps the drive, with separate approach, brake and exit cues',()=>{
+  const d=new MarketDelivery(),car={...D.park,id:'local',speed:0};
+  d.visit(D.pickup.id);
+  assert.equal(d.visit(),null,'an absent interaction cannot skip the drive');
+  d.enter({...car,x:car.x-60});
+  const short={...car,x:car.x-MARKET_PARK_RADIUS-.01};
+  d.drive(short);
+  assert.match(d.mapTask(null,short).hint,/Afrohu/);
+  assert.equal(d.exit(short),null);
+  assert.match(d.mapTask(short).hint,/Kthehu/);
+  assert.equal(d.exit(car),null,'an exit cannot be retried on foot');
+  d.enter(short);
+  assert.match(d.mapTask(null,{...car,speed:-4}).hint,/Freno/);
+  assert.equal(d.mapTask(null,car).readyToExit,true);
+  assert.ok(d.exit(car));
+  assert.equal(d.exit(car),null);
+  assert.equal(d.phase,'handoff');
+});
+
+test('the trip counts bends but excludes coasting while on foot and starts over for a different car',()=>{
+  const d=new MarketDelivery(),car={...D.park,id:'local',speed:0};
+  d.visit(D.pickup.id);
+  d.enter(car);
+  assert.equal(d.exit({...car,x:car.x-5}),null);
+  d.drive({...car,x:car.x-100});
+  d.enter(car);
+  assert.match(d.mapTask(null,car).hint,/40 m/);
+  assert.equal(d.exit(car),null);
+  const alt={...car,id:'alternate'};
+  d.enter(alt);
+  assert.match(d.mapTask(null,alt).hint,/45 m/);
+  d.drive({...alt,z:alt.z-23});
+  assert.ok(d.exit(alt),'a 46 m round trip counts even though origin and destination coincide');
+});
+
+test('Explore tracks the actual drive and directs the player back to a usable delivery car after a short stop',()=>{
+  const sim=new StreetSimulation(state()),car=sim.state.cars.find(c=>c.id==='car-local');
+  sim.marketDelivery.visit(D.pickup.id);
+  sim.marketDelivery.enter(car);
+  Object.assign(car,{x:D.park.x-3,z:D.park.z,heading:.66,speed:0,vx:0,vz:0,driver:sim.player.id});
+  sim.player.carId=car.id;
+  sim.setIntent({x:0,y:0,yaw:car.heading,brake:true});
+  step(sim,1);
+  assert.match(sim.marketDeliveryTask().hint,/Afrohu/);
+  sim.finishExit({targetId:car.id});
+  assert.equal(sim.player.carId,null);
+  const other={...car,id:'other',x:car.x-8};
+  sim.state.cars=[other,car];
+  sim.player.x=other.x+3;
+  sim.player.z=other.z;
+  assert.equal(sim.marketDeliveryTask().point.id,'civic:market:vehicle:'+car.id);
+  for(const blocked of [{burning:true},{destroyed:true},{speed:4},{npcDriver:true}]){
+    sim.state.cars=[{...car,...blocked},other];
+    assert.equal(sim.marketDeliveryTask().point.id,'civic:market:vehicle:other');
+  }
+});
+
+test('a car with two blocked doors stays off the delivery route on either side of 15 m',()=>{
+  const sim=new StreetSimulation(state()),w=sim.state;
+  sim.marketDelivery.visit(D.pickup.id);
+  const other=w.cars.find(c=>c.id==='car-local');
+  const car={...other,id:'blocked',x:D.park.x,z:D.park.z,heading:0};
+  w.cars=[other,car];
+  w.traffic=vehicleAnchors(car).doors.map((door,i)=>({
+    ...car,...carPoint(car,door),id:'obstruction-'+i
+  }));
+  sim.player.z=car.z;
+  for(const metres of [15.1,14.9,15.1]){
+    sim.player.x=car.x-metres;
+    assert.equal(sim.marketDeliveryTask().point.id,'civic:market:vehicle:'+other.id);
+  }
+  w.traffic.pop();
+  assert.equal(sim.marketDeliveryTask().point.id,'civic:market:vehicle:'+car.id,
+    'one clear door makes the closer car usable again');
+});
+
+test('delivery checks the nearest doors first and bounds the work if every car is blocked',()=>{
+  const w=state(),car=w.cars.find(c=>c.id==='car-local');
+  let probes=0,blocked=false;
+  const sim=new StreetSimulation(w,{
+    surface(){probes++;return blocked?NaN:.08;},
+    clearance:()=>true,clear:()=>true
+  });
+  sim.marketDelivery.visit(D.pickup.id);
+  Object.assign(sim.player,{x:0,z:0});
+  w.traffic=[];w.units=[];
+  w.cars=Array.from({length:32},(_,i)=>({...car,id:'car-'+i,x:340-i*10,z:0,heading:0}));
+  probes=0;
+  assert.equal(sim.marketDeliveryTask().point.id,'civic:market:vehicle:car-31');
+  assert.equal(probes,1);
+  blocked=true;
+  probes=0;
+  assert.equal(sim.marketDeliveryTask().point.id,D.park.id);
+  assert.equal(probes,16);
+});

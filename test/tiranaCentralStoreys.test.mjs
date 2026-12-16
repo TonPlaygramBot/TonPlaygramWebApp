@@ -31,8 +31,14 @@ test('each reviewed way matches both original outlines and full heights, leaving
     });
     upper += y.length;
   }
-  assert.equal(Object.keys(CENTRAL_STOREYS).length,189);
-  assert.equal(upper,843);
+  // The five-storey Sheshi Austria office now has a dedicated façade.
+  const office='236566885';
+  assert.equal(REFERENCE_BUILDINGS[office].style,'austria-office');
+  assert.equal(centralStoreys(career.get(office)),null);
+  assert.equal(centralStoreys(race.get(office)),null);
+  assert.equal(career.get(office).h/REFERENCE_BUILDINGS[office].floor,5);
+  assert.equal(Object.keys(CENTRAL_STOREYS).length,188);
+  assert.equal(upper,839);
 });
 
 test('measured heights keep the tagged floor count at near and far distances',()=>{

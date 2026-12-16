@@ -8,7 +8,8 @@ function load(file,deps){
 }
 class Finish{create(){return new T.MeshStandardMaterial();}apply(){}dispose(){}}
 const terrain={buildingGround:()=>0,groundHeight:()=>0,urbanDistance:()=>0};
-const appearance={resolveExterior:b=>b,sourceBuildingColour:()=>new T.Color(.7,.7,.7),windowRows:()=>[]};
+// Synthetic parcels in this queue test have no restaurant tiers or reviewed frontage.
+const appearance={splitRestaurant:()=>undefined,resolveExterior:b=>b,sourceBuildingColour:()=>new T.Color(.7,.7,.7),windowRows:()=>[]};
 let shell, wallWindows, facadeDeps, urbanDaylight;
 const upper = load('tirana-neighbourhood/upperFacade.ts', {});
 const drape=load('tirana-east/drapeGeometry.ts',{three:T,'./terrainCore.mjs':terrain});
@@ -34,6 +35,7 @@ test.before(async()=>{
   './upperWallFinish':{upperWallEligible:()=>false,UPPER_WALL:16},
   './facadePhotomaterials':load('tirana-neighbourhood/facadePhotomaterials.ts',{
    three:T,'./upperFacade':upper,'./wallWindows.mjs':wallWindows,
+   './streetPlinth':load('tirana-neighbourhood/streetPlinth.ts',{}),
    './upperWallRelief':load('tirana-neighbourhood/upperWallRelief.ts',{}),
    './lowRiseRelief':load('tirana-neighbourhood/lowRiseRelief.ts',{})
   }),

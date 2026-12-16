@@ -4,6 +4,7 @@ import {compareSegment,orientedSurface,finishSignature} from '../webapp/scripts/
 import {WORLD} from '../webapp/src/games/tiranastreets/shared/world.mjs';
 import {WORLD as november} from '../webapp/src/games/tiranastreets-november/shared/world.mjs';
 import {reviewedSurface,streetSurfaceStyle,streetProjection} from '../webapp/src/games/tirana-neighbourhood/streetCorridorMaterial.mjs';
+import {isKalajaPromenade,KALAJA_PAVING_ID} from '../webapp/src/games/tirana-neighbourhood/kalajaPromenade.mjs';
 import {edges} from '../webapp/src/games/tirana-environment/streetSurfaceEvidence.mjs';
 
 test('centreline evidence needs both endpoints, an unambiguous way, grade, use and archive identity',()=>{
@@ -31,6 +32,7 @@ test('reverse direction swaps both side fields and incline without copying route
 test('one visual-only overlay on the same original edges in both games, including the photographed boulevard',()=>{
  assert.equal(edges.length,6489);
  let count=0,bonds=0,changes=0;
+ const promenade={};
  assert.equal(WORLD.roads.length,november.roads.length);
  for(const [i,road] of WORLD.roads.entries()){
   const result=reviewedSurface(road),other=reviewedSurface(november.roads[i]);
@@ -41,6 +43,14 @@ test('one visual-only overlay on the same original edges in both games, includin
   const before=finishSignature(road),after=finishSignature(result);
   assert.deepEqual(after,finishSignature(other));
   if(after.some((value,i)=>value!==before[i]))changes++;
+  if(isKalajaPromenade(road)){
+   assert.equal(result.tags.highway,'pedestrian');
+   assert.equal(result.tags.surface,'paving_stones');
+   assert.equal(streetSurfaceStyle(result),KALAJA_PAVING_ID);
+   assert.deepEqual(after,before);
+   const name=road.name??'';
+   promenade[name]=(promenade[name]??0)+1;
+  }
   assert.equal(result,reviewedSurface(road));
   assert.equal(result.a,road.a);
   assert.equal(result.b,road.b);
@@ -63,5 +73,9 @@ test('one visual-only overlay on the same original edges in both games, includin
  }
  assert.equal(count,edges.length);
  assert.equal(bonds,11);
- assert.equal(changes,5911);
+ // The original 5,911 changes in docs/tirana-current-street-surfaces.md
+ // predate the 38 additional authored edges in docs/tirana-kalaja-promenade.md.
+ assert.deepEqual(promenade,{'Shëtitorja Murat Toptani':16,'Rruga Murat Toptani':1,
+  'Kalaja e Tiranës':18,'':20});
+ assert.equal(changes,5911-promenade['Kalaja e Tiranës']-promenade['']);
 });

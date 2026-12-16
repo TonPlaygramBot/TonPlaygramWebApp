@@ -50,6 +50,36 @@ vec3 tiranaSight(vec3 toEye, vec3 normalView, mat3 worldToView) {
   vec3 outward = normalize(normalView) * worldToView;
   return vec3(dot(sight.xz,vec2(outward.z,-outward.x)), sight.y, abs(dot(outward,sight)));
 }
+// Intersect the view ray with a recessed room in pane-local units. A
+// deeper back wall and broad returns keep the corners visible in motion.
+// The same function serves streamed walls, near glass and instances.
+vec4 tiranaRoom(vec2 pane, vec2 slope, float seed, float aa) {
+  float depth = 1.04 + .37*fract(seed*.34375);
+  vec2 extent = vec2(.87+.21*fract(seed*.15625),.74);
+  vec2 side = mix(-extent,extent,step(vec2(0.),-slope));
+  vec2 uv = pane-.5;
+  vec2 travel = abs(side-uv)/max(abs(slope),vec2(.001));
+  float distanceIn = min(min(travel.x,travel.y),depth);
+  vec2 at = uv - slope*distanceIn;
+  vec2 remaining = max(extent-abs(at),vec2(0.));
+  float viewAA = clamp(aa*(1.+distanceIn)*2.,.012,.18);
+  float back = smoothstep(0.,viewAA,min(remaining.x,remaining.y));
+  float sideWall = smoothstep(-viewAA,viewAA,remaining.y-remaining.x);
+  float ceiling = smoothstep(.0,.12,at.y);
+  float vertical = mix(.21,.73,ceiling);
+  float value = mix(mix(vertical,.48,sideWall),.81,back);
+  // Dark skirting, a softly lit lintel and an offset doorway on the back wall.
+  float doorX = mix(-.43,.43,step(.5,fract(seed*.40625)));
+  float doorway = (1.-smoothstep(.205-viewAA,.205+viewAA,abs(at.x-doorX)))
+                 *(1.-smoothstep(.18-viewAA,.18+viewAA,at.y));
+  float corner = min(min(remaining.x,remaining.y),depth-distanceIn);
+  float seam = max(max(remaining.x,remaining.y),depth-distanceIn);
+  float edge = remaining.x+remaining.y+depth-distanceIn-seam-corner;
+  value *= (.69+.31*smoothstep(0.,.14+viewAA,edge))*(1.-.61*doorway*back);
+  value *= .78+.22*smoothstep(-.68,-.56,at.y);
+  vec3 plaster = mix(vec3(.086,.079,.062),vec3(.045,.067,.082),fract(seed*.21875));
+  return vec4(plaster*value, .17+.96*value);
+}
 vec4 tiranaPane(vec2 uvPane, vec2 pixel, float style, float seed, vec3 glassBase, vec3 sight) {
   bool slim = style == 3. || style == 5.;
   vec3 framePaint = slim ? vec3(.047,.063,.068) : vec3(.53,.505,.446);
@@ -79,6 +109,14 @@ vec4 tiranaPane(vec2 uvPane, vec2 pixel, float style, float seed, vec3 glassBase
   tint *= 1.-.28*nearby*ceiling;
   tint += vec3(.052,.089,.112)*grazing*grazing*sky;
   float draw = fract(seed*.28125);
+  float interior = 1.;
+  if (nearby > .0 && openGlass > .0 && exposed > .0) {
+    vec4 surface = tiranaRoom(inset, slope, seed, aa);
+    float view = nearby*(1.-.82*grazing*grazing);
+    // The sky reflection remains when the interior recedes at a grazing angle.
+    tint = mix(tint,tint*.60 + surface.rgb,view);
+    interior = mix(1.,surface.a,view);
+  }
   float curtain = 0.;
   if (!slim && draw > .26) {
     float folds = .75 + (abs(fract(room.x*12.)-.5)-.25)*(1.-smoothstep(.02,.07,aa));
@@ -98,6 +136,14 @@ vec4 tiranaPane(vec2 uvPane, vec2 pixel, float style, float seed, vec3 glassBase
     tint *= 1.-.56*rod;
     curtain=max(curtain,fabric);
   }
+  // Thin gasket, inner bevel and a faint second glint just inside the glass.
+  // The near reflection slides independently of the fixed outer frame.
+  float reveal = min(lip.x,lip.y)-rim;
+  float shadow = 1.-smoothstep(.002,.054+aa,reveal);
+  float bevel = 1.-smoothstep(.003,.009+aa,abs(reveal-.012));
+  float glint = 1.-smoothstep(.02,.055+aa,abs(inset.x-.128-.19*sight.x+.055*inset.y));
+  tint *= 1.-nearby*(.41*shadow+.18*(1.-smoothstep(.0,.064,1.-inset.y-rim)));
+  tint += nearby*(.072*bevel*step(.5,inset.y)+vec3(.025,.042,.06)*glint*sky)*(1.-curtain*.62);
   // Tinted overlight and a narrow shadow cast by the crosspiece.
   tint *= 1. - .24*(1.-transom)*nearby;
   tint = mix(framePaint*(.35+.23*step(.5,inset.y)),tint,exposed);
@@ -111,7 +157,7 @@ vec4 tiranaPane(vec2 uvPane, vec2 pixel, float style, float seed, vec3 glassBase
   tint *= .53 + .47*smoothstep(.045,.175,min(edge.x,1.-uvPane.y));
   framePaint *= .64+.36*smoothstep(.004,.038,gap);
   framePaint *= 1.+.31*(1.-smoothstep(.0,rim,uvPane.y));
-  return vec4(mix(framePaint,tint,openGlass),openGlass*exposed*(1.-shade)*(1.-.46*curtain));
+  return vec4(mix(framePaint,tint,openGlass),openGlass*exposed*(1.-shade)*(1.-.46*curtain)*mix(interior,1.,curtain));
 }
 `;
 
@@ -124,7 +170,7 @@ export function installUpperGlass(material: MeshStandardMaterial, lightUpperOnly
   // windows. Register the batch for atmosphere updates but mask those ribbons.
   if (lightUpperOnly) material.userData.environmentWindow = true;
   const previous = material.onBeforeCompile, key = material.customProgramCacheKey();
-  material.customProgramCacheKey = () => key + ':tirana-upper-glass-v4:' + lightUpperOnly;
+  material.customProgramCacheKey = () => key + ':tirana-upper-glass-v7:' + lightUpperOnly;
   material.onBeforeCompile = (shader, renderer) => {
     previous.call(material, shader, renderer);
     shader.vertexShader = shader.vertexShader

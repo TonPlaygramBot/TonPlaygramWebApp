@@ -6,8 +6,9 @@ import {polygonContains} from '../tiranastreets/shared/architecture.mjs';
 import {segmentDistance} from '../tiranastreets/shared/streetLayout.mjs';
 import {ribbonExclusion} from '../tirana-street-detail/roadDetailCore.mjs';
 import type {StreetDetailOptions} from '../tirana-street-detail/StreetDetailLayer';
+import {parkGeometry,Parts} from './parkEquipment';
 import {MAPPED_PARKS} from './mappedAmenitiesCore.mjs';
-import {bridgeRibOffsets, downtownPlayPoint, etcRoofText, findEtcWalkBridge, PLAY_RADIUS} from './etcCorridor.mjs';
+import {bridgeRibOffsets, downtownPlayPoint, etcRoofText, findEtcWalkBridge, gardenBedCentres} from './etcCorridor.mjs';
 
 type Point = {x: number; z: number};
 type Detail = {anchor: Point; radius: number; make: () => T.Group; object?: T.Group};
@@ -80,32 +81,43 @@ function makeEtcText(site: NonNullable<ReturnType<typeof etcRoofText>>) {
 }
 
 function makePlayground(site: Point) {
-  const root = new T.Group(), surf: Part = [], painted: Part = [], steel: Part = [], boards: Part = [];
-  // 5.4 x 4 m rubber play pad plus a compact elevated deck and slide.
-  const pad = new T.Shape().moveTo(-2.32,-2).lineTo(2.32,-2)
-    .quadraticCurveTo(2.7,-2,2.7,-1.62).lineTo(2.7,1.62)
-    .quadraticCurveTo(2.7,2,2.32,2).lineTo(-2.32,2)
-    .quadraticCurveTo(-2.7,2,-2.7,1.62).lineTo(-2.7,-1.62)
-    .quadraticCurveTo(-2.7,-2,-2.32,-2);
-  surf.push(new T.ExtrudeGeometry(pad,{depth:0.035,curveSegments:3,bevelEnabled:false})
-    .rotateX(-Math.PI/2).translate(0,0.035,0));
-  for (const x of [-0.97,-0.06]) for (const z of [-0.88,-0.03]) box(steel,x,0.86,z,0.08,1.64,0.08);
-  box(boards,-0.52,0.94,-0.45,0.98,0.10,0.89);
-  for (const z of [-0.88,-0.03]) box(painted,-0.52,1.53,z,0.97,0.12,0.05);
-  box(painted,-0.52,1.73,-0.45,1.17,0.12,1.11);
-  box(steel,-0.52,0.53,0.71,0.55,0.055,1.6,0.59);
-  for (const x of [-0.86,-0.18]) box(painted,x,0.58,0.71,0.09,0.165,1.6,0.59);
-  for (let i = 0; i < 5; i++) box(steel,-0.52,0.2+i*0.166,-1.21,0.63,0.052,0.07);
-  for (const x of [-0.87,-0.17]) box(painted,x,0.54,-1.2,0.063,0.99,0.065);
-  // Separate low timber balance feature, aligned on its own pad side.
-  box(boards,1.54,0.37,0.47,0.20,0.13,1.94);
-  for (const z of [-0.21,1.14]) box(steel,1.54,0.22,z,0.23,0.32,0.20);
-  batch(root,surf,material(0x4d7770,0.92,0));
-  batch(root,painted,material(0xdd9f43,0.54,0.08));
-  batch(root,steel,material(0x6b7b82,0.43,0.5));
-  batch(root,boards,material(0xa97949,0.82,0.02));
+  const root=new T.Group();
+  const frame=new T.Mesh(parkGeometry('lookout'),new T.MeshStandardMaterial({vertexColors:true,roughness:.76}));
+  frame.receiveShadow=true;
+  root.add(frame);
   root.position.set(site.x,groundHeight(site.x,site.z),site.z);
-  root.name = 'Downtown One · Kënd lojërash';
+  root.name='Downtown One · Kënd lojërash';
+  return root;
+}
+
+function gardenBeds(centres:readonly (readonly [number,number])[]) {
+  const root=new T.Group(), parts=new Parts();
+  // A low stone kerb with soil, planting and a short slatted seat on one end.
+  parts.box([0,.086,0],[2.76,.17,5.44],0xb6afa0);
+  parts.box([0,.17,0],[2.45,.07,5.13],0x647644);
+  for(const sign of [-1,1]){
+    parts.box([1.313*sign,.19,0],[.134,.13,5.44],0xd7d2c9);
+    parts.box([0,.19,2.646*sign],[2.49,.13,.148],0xd7d2c9);
+    parts.box([.76*sign,.315,2.32],[.16,.24,.42],0x575855);
+  }
+  for(let i=0;i<4;i++)parts.box([0,.469,2.12+i*.126],[2.19,.068,.111],i%2?0x956140:0xa86f46);
+  for(let i=0;i<13;i++){
+    const x=(i%2?-.68:.68)+Math.sin(i)*.124,z=-2.12+i*.298;
+    const h=.31+.1*Math.cos(3.7*i);
+    parts.rod([x,.18,z],[x,h+.28,z],.037,0x574b32);
+    for(let j=0;j<3;j++){
+      const a=j*2.094+i;
+      parts.crown([x+.16*Math.cos(a),h+.14+(j%2)*.16,z+.16*Math.sin(a)],[.32,.34,.26],
+        [0x476333,0x658545,0x587637][j],a);
+    }
+  }
+  const mesh=new T.InstancedMesh(parts.finish(),new T.MeshStandardMaterial({vertexColors:true,roughness:.87}),centres.length);
+  mesh.receiveShadow=true;
+  const matrix=new T.Matrix4();
+  centres.forEach(([x,z],i)=>mesh.setMatrixAt(i,matrix.makeRotationY(.654+(i%2)*Math.PI).setPosition(x,groundHeight(x,z),z)));
+  mesh.computeBoundingSphere();
+  root.add(mesh);
+  root.name='7 Xhuxhat · lulishte';
   return root;
 }
 
@@ -130,6 +142,8 @@ export class EtcCorridorDetails {
       !world.buildings.some(b => polygonContains(x,z,b.p) ||
         b.p.some((p,i) => segmentDistance(x,z,p,b.p[(i+1)%b.p.length]) < radius))
     );
+    const beds=gardenBedCentres(MAPPED_PARKS,world.buildings,excluded);
+    if (beds.length) this.items.push({anchor:{x:482,z:348},radius:146,make:() => gardenBeds(beds)});
     if (play) this.items.push({anchor:play,radius:130,make:() => makePlayground(play)});
   }
 
@@ -145,7 +159,12 @@ export class EtcCorridorDetails {
   }
 
   dispose() {
-    this.group.traverse(o => { if (o instanceof T.Mesh) { o.geometry.dispose(); (o.material as T.Material).dispose(); } });
+    this.group.traverse(o => {
+      if (!(o instanceof T.Mesh)) return;
+      if (o instanceof T.InstancedMesh) o.dispose();
+      o.geometry.dispose();
+      (o.material as T.Material).dispose();
+    });
     this.group.removeFromParent();
     this.group.clear();
     this.items.length = 0;

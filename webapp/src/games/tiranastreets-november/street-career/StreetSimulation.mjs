@@ -2,6 +2,7 @@ import {LanaJetSki,LANA_JET_SKI_DOCKS} from './lanaJetSki.mjs';
 import {LanaBridgeWalk} from './lanaBridgeWalk.mjs';
 import {courierArrival} from './dispatchArrival.mjs';
 import {DistrictDispatch} from './districtDispatch.mjs';
+import {RoadTrials} from './roadTrials.mjs';
 import {MarketDelivery} from './marketDelivery.mjs';
 import {BuildingAccessSimulation} from './BuildingAccessSimulation.mjs';
 import {CityEconomySimulation} from './CityEconomySimulation.mjs';
@@ -46,6 +47,9 @@ import {
   vehicleAnchors
 } from './vehicleCore.mjs';
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+// Each door probe consults live traffic. Cover the initial five free cars
+// plus nearby additions without probing a growing fleet on every HUD update.
+const MARKET_CAR_CHECKS = 8;
 const REST_RADIUS = 1.25;
 const restFootprint = Array.from({length:8}, (_,i) => [
   REST_RADIUS * Math.cos(i * Math.PI / 4), REST_RADIUS * Math.sin(i * Math.PI / 4)
@@ -100,6 +104,7 @@ export class StreetSimulation {
     this.lanaSki = civicWalk ? new LanaJetSki(this) : null;
     this.lanaBridgeWalk = civicWalk ? new LanaBridgeWalk() : null;
     this.dispatch = civicWalk && state.mode==='solo' ? new DistrictDispatch() : null;
+    this.roadTrials = civicWalk && state.mode==='solo' ? new RoadTrials() : null;
     this.marketDelivery = civicWalk ? new MarketDelivery() : null;
     this.reneaResponse = new ReneaResponseSimulation(this);
     this.arrest = new ArrestSimulation(this);
@@ -176,6 +181,7 @@ export class StreetSimulation {
     this.lanaSki?.returnToBank();
     this.mission=MISSIONS.find(m=>m.id===id)||FREE_ROAM;
     this.dispatch?.clearReadings();
+    if(this.mission.type!=='free')this.roadTrials?.cancel();
     if(this.marketDelivery){
       this.marketDelivery.leg=null;
       const car=this.mission.type==='free'&&this.state.cars.find(c=>c.id===this.player.carId);
@@ -296,6 +302,7 @@ export class StreetSimulation {
       const car=s.cars.find(c=>c.id===p.carId);
       const steps=Math.max(1,Math.ceil(Math.abs(car?.speed||0)*dt/.35));
       for(let i=0;i<steps&&p.carId;i++)movePlayer(s,p,dt/steps,(a,c,n)=>this.crashes.impact(a,c,n));
+      if (car && p.carId && this.marketDelivery?.leg) this.marketDelivery.drive(car);
       if (Math.abs(p.speed) > 2) this.eventOnce('drive');
       b.y = groundHeight(p.x,p.z)+0.08;
       return;
@@ -330,6 +337,10 @@ export class StreetSimulation {
       if(this.mission.type==='free' && this.dispatch?.active?.stage) {
         const player=this.player;
         this.dispatch.tick(dt,player,player.carId ? s.cars.find(c=>c.id===player.carId) : null);
+      }
+      if(this.mission.type==='free'&&this.roadTrials?.active) {
+        const change=this.roadTrials.tick(dt,this.player,s.elapsed);
+        if(change)this.event('road-trial',{targetId:change});
       }
       this.reneaResponse.step(dt);
     }
@@ -580,12 +591,25 @@ export class StreetSimulation {
   marketDeliveryTask() {
     if(this.mission.type!=='free'||!this.marketDelivery)return undefined;
     const p=this.player;
-    let nearest=null;
-    if(this.marketDelivery.phase==='park'&&!p.carId){
-      for(const car of this.state.cars)
-        if(!car.driver&&(car.health??140)>0&&(!nearest||dist(p,car)<dist(p,nearest)))nearest=car;
+    if(this.marketDelivery.phase!=='park')return this.marketDelivery.mapTask();
+    if(p.carId)return this.marketDelivery.mapTask(null,this.state.cars.find(car=>car.id===p.carId));
+    const candidates=[];
+    for(const car of this.state.cars){
+      if(car.driver||car.npcDriver||car.destroyed||car.burning||car.health<=0||
+        Math.abs(car.speed)>VEHICLE_ANCHORS.maxSpeed)continue;
+      const metres=dist(p,car);
+      // Prefer the previous car for a short parking correction. Check doors
+      // at every distance so crossing the preference radius can't revive a blocked car.
+      const rank=car.id===this.marketDelivery.leg?.id&&metres<=15?-1:metres;
+      let i=candidates.length;
+      while(i>0&&rank<candidates[i-1].rank)i--;
+      if(i>=MARKET_CAR_CHECKS)continue;
+      candidates.splice(i,0,{car,rank});
+      if(candidates.length>MARKET_CAR_CHECKS)candidates.pop();
     }
-    return this.marketDelivery.mapTask(nearest);
+    const nearest=candidates.find(({car})=>entryPoint(this.state,car,this.world,0)||
+      entryPoint(this.state,car,this.world,1));
+    return this.marketDelivery.mapTask(nearest?.car);
   }
   lanaSkiMapTask() {
     const dock=LANA_JET_SKI_DOCKS[1];

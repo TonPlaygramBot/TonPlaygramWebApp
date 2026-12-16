@@ -13,6 +13,8 @@ import {namedPublicWay,planStreetNames} from './streetNamePlan.mjs';
 // Keep the 12.6 cm flanged post socket clear of seating and transit
 // hardware. Only the authored mount can change, never the OSM waypoint.
 const fixtures=[
+  // Keep the view from the north walk to the two-line Kalaja inscription open.
+  {x:274,z:109,pad:4.5},
   ...BENCHES.map(([,x,z,,width])=>({x,z,pad:Math.hypot(width/200,.42)+.14})),
   ...TRANSIT_SITES.map(([,x,z,,kind])=>({x,z,pad:({shelter:1.96,post:.67,rack:1.34})[kind]+.14})),
   ...GUIDE_SIGNS.map(([,x,z])=>({x,z,pad:4})),

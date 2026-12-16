@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
+import {reviewedRetailSites} from '../webapp/src/games/tirana-street-life/reviewedRetailSites.mjs';
 import {NEIGHBOURHOOD} from '../webapp/src/games/tirana-neighbourhood/data.mjs';
 import {withVerifiedNeighbourhoodStorefront} from '../webapp/src/games/tirana-neighbourhood/verifiedStorefrontAnchors.mjs';
 import {WORLD} from '../webapp/src/games/tiranastreets/shared/world.mjs';
@@ -50,8 +51,14 @@ test('mount follows the hashed map’s Dritan Hoxha-side wall with pedestrian/ro
 });
 
 test('label/kit and trade-detail owners apply the same adapter before their normal clearance',async()=>{
+ const original=NEIGHBOURHOOD.storefronts.find(s=>s.id===id);
+ const visible=reviewedRetailSites(NEIGHBOURHOOD.storefronts).map(withVerifiedNeighbourhoodStorefront);
+ assert.deepEqual(visible.filter(s=>s.id===id),[withVerifiedNeighbourhoodStorefront(original)]);
  for(const path of ['tirana-neighbourhood/NeighbourhoodLayer.ts','tirana-expansion/WorldEnhancements.ts']){
   const src=await readFile(new URL('../webapp/src/games/'+path,import.meta.url),'utf8');
-  assert.match(src,/NEIGHBOURHOOD\.storefronts\.map\(withVerifiedNeighbourhoodStorefront\)\.filter/);
+  // NeighbourhoodLayer drops storefronts owned by special models first.
+  // The verified coordinates must still be in place before track clearance.
+  const chain=src.split(';').find(s=>s.includes('reviewedRetailSites(NEIGHBOURHOOD.storefronts)'));
+  assert.match(chain,/reviewedRetailSites\(NEIGHBOURHOOD\.storefronts\)(?:\.filter\([^;]*?\))?\.map\(withVerifiedNeighbourhoodStorefront\)\.filter\(/,path);
  }
 });

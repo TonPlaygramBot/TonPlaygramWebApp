@@ -92,3 +92,38 @@ test('all stock circuits leave room for infill, including the closing bend and g
     }
   }
 });
+
+test('folded mapped gates keep both pavements clear and the whole opening clear of courses and neighbouring walls',async()=>{
+  const {MAPPED_YARD_GATES}=await import('../webapp/src/games/tirana-environment/mappedYardGates.mjs');
+  const {BOUNDARY_EXTENSIONS}=await import('../webapp/src/games/tirana-environment/mappedBoundaryExtensions.mjs');
+  const {BOUNDARY_INFILL}=await import('../webapp/src/games/tirana-environment/mappedBoundaryInfill.mjs');
+  const {PITCH_FENCES}=await import('../webapp/src/games/tirana-environment/mappedPitchFences.mjs');
+  const {COURTYARD_PANELS}=await import('../webapp/src/games/tirana-environment/mappedCourtyardPanels.mjs');
+  const barriers=[...CLIPPED_WALL_PANELS,...ORDINARY_BOUNDARY_PANELS,...RESIDENTIAL_AREA_BOUNDARY_PANELS,
+    ...RESIDENTIAL_FRONTAGE_PANELS,...RESIDENTIAL_RETURN_PANELS,...BOUNDARY_EXTENSIONS,...BOUNDARY_INFILL,
+    ...PITCH_FENCES,...COURTYARD_PANELS];
+  const worlds=[streets,racing].map(world=>({
+    mask:wallWorldMask(world),
+    roads:spatialIndex(world.roads.filter(r=>!r.tunnel&&r.w>0),r=>bounds([r.a,r.b]))
+  }));
+  const ribbons=TRACKS.map(t=>ribbonExclusion(makeTrack(t.id)));
+  for(const [x,z,u,v,,,width,seed] of MAPPED_YARD_GATES){
+    const a=[x,z],b=[u,v],len=Math.hypot(x-u,z-v);
+    const at=t=>[x+(u-x)*t,z+(v-z)*t];
+    const flank=(len-width)/2/len;
+    for(const {mask,roads} of worlds){
+      for(const [p,q] of [[a,at(flank)],[at(1-flank),b]]){
+        assert.ok(mask(p,q,.4),String(seed));
+        for(const r of roads(...p,32)){
+          const pad=r.w/2+(r.walk ? .9 : 2.32);
+          assert.ok(wallSegmentDistance(p,q,r.a,r.b)>=pad,`${seed} on ${r.id}`);
+        }
+      }
+    }
+    for(const [way,,ax,az,bx,bz] of barriers)
+      assert.ok(wallSegmentDistance(a,b,[ax,az],[bx,bz])>=.9,`${seed} overlaps ${way}`);
+    for(const edge of candidates(a,b,3))checkGap(edge,a,b,edge.gate?3:.9,`mapped gate ${seed}`);
+    const n=Math.ceil(len);
+    for(let i=0;i<=n;i++)assert.ok(!ribbons.some(hit=>hit(...at(i/n),1.36)),String(seed));
+  }
+});

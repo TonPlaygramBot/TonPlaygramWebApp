@@ -4,6 +4,7 @@ import {compileYards} from '../webapp/scripts/compile-tirana-residential-yards.m
 import {WORLD as streets} from '../webapp/src/games/tiranastreets-november/shared/world.mjs';
 import {WORLD as racing} from '../webapp/src/games/kartroyale/racingWorld.mjs';
 import {TRACKS,makeTrack} from '../webapp/src/games/kartroyale/simulation.mjs';
+import {REVIEWED_ROOF_SITES} from '../webapp/src/games/tirana-city-source/reviewedRoofSites.mjs';
 import {BUSINESS_SIGN_BUILDING_IDS} from '../webapp/src/games/tirana-city-source/businessSignRegistry.mjs';
 import {NEIGHBOURHOOD} from '../webapp/src/games/tirana-neighbourhood/data.mjs';
 import {ribbonExclusion} from '../webapp/src/games/tirana-street-detail/roadDetailCore.mjs';
@@ -92,6 +93,7 @@ test('the packed city matches the offline planner, including real gate approache
   assert.equal(n,rows.length);
   assert.equal(n,4*stats.fullYards+stats.frontOnly);
   assert.equal(seen.size,stats.yards);
+  for(const {id} of REVIEWED_ROOF_SITES)assert.ok(!seen.has(hash(id)),id+' has no confirmed residential use');
 });
 
 test('no new walls intersect one another, either map mask, or a closed racing ribbon',()=>{

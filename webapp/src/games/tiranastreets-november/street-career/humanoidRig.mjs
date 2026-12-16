@@ -109,7 +109,7 @@ function rotateIkBone(bone,from,to,scratch){
 /** World-space two-bone IK works with the three different authored joint axes.
  * Scratch belongs to the rig root: posing a crowd allocates no per-limb vectors
  * or quaternions and removing a rig releases its workspace automatically. */
-export function solveHumanoidLimb(root,bones,side,target,leg=false) {
+export function solveHumanoidLimb(root,bones,side,target,leg=false,worldPole) {
   const upper=bones.get(side+(leg?'upleg':'arm')),
     lower=bones.get(side+(leg?'leg':'forearm')),
     end=bones.get(side+(leg?'foot':'hand'));
@@ -123,7 +123,9 @@ export function solveHumanoidLimb(root,bones,side,target,leg=false) {
   const length=T.MathUtils.clamp(axis.length(),Math.abs(a-b)+.0001,(a+b)*.999);
   if(axis.lengthSq()<1e-10)axis.set(0,-1,0);else axis.normalize();
   const rotation=root.getWorldQuaternion(scratch.rotation);
-  const pole=(leg?scratch.pole.set(0,0,1):scratch.pole.set(side==='left'?.5:-.5,-1,-.2)).applyQuaternion(rotation);
+  // A rig may supply its live bend direction to retain an asymmetric stance.
+  const pole=worldPole?scratch.pole.copy(worldPole):
+    (leg?scratch.pole.set(0,0,1):scratch.pole.set(side==='left'?.5:-.5,-1,-.2)).applyQuaternion(rotation);
   pole.addScaledVector(axis,-pole.dot(axis));
   if(pole.lengthSq()<1e-8){pole.set(1,0,0).applyQuaternion(rotation);pole.addScaledVector(axis,-pole.dot(axis));}
   pole.normalize();

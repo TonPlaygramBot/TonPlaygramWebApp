@@ -1,3 +1,4 @@
+import {streetElevation} from './streetElevation.mjs';
 import {regionalWindowBayDimensions} from './wallWindows.mjs';
 import {cityFacadeCharacter} from './districtFacadeCharacter.mjs';
 
@@ -8,6 +9,11 @@ export function reviewedFrontage(building, edge, rows) {
  const parts=[];
  if(building.reviewedWall==null||rows.length!==building.visualLevels)return parts;
  const start=building.p.indexOf(edge.a);
+ const face=building.reviewedElevation;
+ if(face!=null){
+  const selected=Array.isArray(face)?face.includes(start):start===face;
+  return selected?streetElevation(building,edge.length,rows,start):parts;
+ }
  const glass=0x4e6571, frame=0xeee5d8, metal=0x343337;
  const add=(u,y,z,w,h,d,color)=>parts.push({u,y,z,w,h,d,color});
  const length=edge.length;

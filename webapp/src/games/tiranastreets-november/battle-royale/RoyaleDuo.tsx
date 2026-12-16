@@ -12,6 +12,7 @@ function activity(ally:RoyaleAlly,signal:Signal){
  if(ally.aid==='sharing')return 'Sharing relay';
  if(ally.aid==='ready')return 'Ready at relay';
  if(ally.blocked||ally.navigation==='route')return 'Finding a route';
+ if(ally.navigation==='detour')return 'Taking a detour';
  if(ally.navigation==='yield'||ally.navigation==='pass')return 'Making room';
  if(ally.aid==='joining')return 'Joining relay';
  if(ally.aid==='inside')return 'Meet inside ring';

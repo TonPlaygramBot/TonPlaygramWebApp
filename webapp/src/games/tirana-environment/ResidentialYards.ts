@@ -47,10 +47,10 @@ function gateMaterial(){
 
 // Treat all sides as one object. Streaming by each edge's midpoint made
 // the front gate change detail before the adjoining return walls.
-function indexYards(rows: readonly Row[], extraRows:readonly Row[]) {
+function indexYards(...sources:(readonly Row[])[]) {
   const blocks = new Map<string,Block>();
   const homes = new Map<number,Block>();
-  for (const source of [rows,extraRows]) for (const row of source) {
+  for (const source of sources) for (const row of source) {
     const [ax,az,bx,bz,,,,seed] = row;
     let block = homes.get(seed);
     if (!block) {
@@ -140,8 +140,8 @@ export class ResidentialYards {
   private battery = false;
 
   constructor(private readonly excluded?:Exclusion, rows:readonly Row[]=RESIDENTIAL_YARD_ROWS,
-    buildings:readonly YardHouse[]=[], extraRows:readonly Row[]=[]) {
-    this.cells = indexYards(rows,extraRows);
+    buildings:readonly YardHouse[]=[], extraRows:readonly Row[]=[], mappedGates:readonly Row[]=[]) {
+    this.cells = indexYards(rows,extraRows,mappedGates);
     const wanted=new Set(rows.filter(r=>r[6]).map(r=>r[7]));
     for (const house of buildings) {
       const seed=hash(house.id);

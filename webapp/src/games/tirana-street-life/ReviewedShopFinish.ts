@@ -4,7 +4,7 @@ import type {Cover} from './awningPlan';
 import {observedShops, type ShopPaint} from './observedShops';
 import {fitLanaShop} from './lanaBays';
 
-type Site = {id:string;buildingId:string;name:string|null;x:number;z:number;yaw:number;width:number};
+type Site = {street?:string;id:string;buildingId:string;name:string|null;x:number;z:number;yaw:number;width:number};
 export type ShopFace = StreetSign & {
   plain?:boolean;arcade?:string;caption?:string;frontage?:boolean;
   observed?:ShopPaint;fitted?:boolean;
@@ -55,6 +55,11 @@ export function finishShop(site:Site,model:Model,labelsOnly=false){
     fitShopFrame(model,site.width,paint);
     if(sign?.plain&&sign.frontage&&!sign.caption&&!sign.arcade)sign.fitted=true;
   }
+  // Preserve the original name, palette and trade caption while fitting
+  // the words to these especially long boards viewed at walking distance.
+  if(!labelsOnly&&!paint&&model.type==='storefront'&&sign?.frontage&&sign.caption&&
+    sign.text===site.name&&sign.yaw===0&&!sign.arcade&&
+    (site.street==='Kalaja e Tiranës'||site.street==='Shëtitorja Murat Toptani'))sign.fitted=true;
   if(!labelsOnly)fitEastShop(site,model,paint);
   if(!labelsOnly)fitLanaShop(model,site,paint);
   if(!paint||!sign||sign.arcade||sign.text!==site.name||sign.yaw!==0)return;
@@ -83,6 +88,20 @@ export function finishShop(site:Site,model:Model,labelsOnly=false){
   }else if(model.type==='arterial-storefront'){
     for(const p of model.parts)if(p.s[0]===.049&&p.p[1]===1.28)p.color=edge;
   }
+  // Keep authored jambs and glazing. Tint the existing surrounding strips
+  // independently of the lettering on the arterial and regional market kits.
+  if(!labelsOnly&&paint.frame){
+    const frame=hex(paint.frame);
+    for(const part of model.parts){
+      if(part.shape!=='box'||part.shopGlass)continue;
+      const [w,h]=part.s;
+      const arterial=model.type==='arterial-storefront'&&
+        ((w===.042&&h===2.317)||h===.047||h===.05||h===.21);
+      const market=model.type==='regional-market-frontage'&&
+        ((w===.055&&h===2.42)||h===.063||h===.17);
+      if(arterial||market)part.color=frame;
+    }
+  }
   if(paint.canvas&&model.cover){
     const color=hex(paint.canvas);
     for(const cloth of model.cover.spans){cloth.color=color;cloth.pattern=0;}
@@ -101,23 +120,50 @@ export function paintShopFace(c:CanvasRenderingContext2D,x:number,y:number,s:Sho
   const p=s.observed;
   const scale=boardScale(s.s),half=116/scale;
   c.save();
+  // Paint the cladding in tile space, then correct the letter proportions.
+  if(p?.panels?.length){
+    const span=256/p.panels.length;
+    p.panels.forEach((tone,i)=>{
+      c.fillStyle=tone;c.fillRect(x+i*span,y,span,48);
+    });
+  }
   c.translate(x+128,y+24);
   c.scale(scale,1);
   c.textAlign='center';c.textBaseline='middle';
   const edge=p?.edge??s.fg;
   if(p?.stripe||p?.underline){
-    c.fillStyle=edge;c.fillRect(-120/scale,p.underline?18:-22,240/scale,4);
+    c.fillStyle=typeof p.accent==='string'?p.accent:edge;c.fillRect(-120/scale,p.underline?18:-22,240/scale,4);
   }
-  const subtitle=p?.subtitle;
+  const subtitle=p?.subtitle??s.caption;
+  const subtitleFont='bold 11px Arial, sans-serif';
   const size=subtitle?26:34;
   const weight=p?.style==='light'?'500 ':p?.style==='italic'?'italic bold ':'bold ';
   c.font=p?.style==='serif'?'bold '+size+'px Georgia, serif':p?.style==='script'?'italic bold '+size+'px Georgia, serif':weight+size+'px Arial, sans-serif';
   const text=p?.caps?s.text.toLocaleUpperCase('sq'):s.text;
   const emblem=p?.style==='cross'||p?.style==='clock'||p?.style==='flower'||p?.style==='roundel'||p?.style==='crown'||p?.style==='medallion'||
-    p?.style==='wave'||p?.style==='photo'||p?.style==='tree'||p?.style==='phone'||p?.style==='angle';
-  const room=2*half-(emblem?40:p?.bookends?64:0);
+    p?.style==='wave'||p?.style==='fold'||p?.style==='photo'||p?.style==='tree'||p?.style==='phone'||p?.style==='angle';
+  const room=2*half-(emblem?40:p?.style==='spectacles'?48:p?.bookends?64:p?.badge?32:0);
   const label=Math.min(room,c.measureText(text).width+(p?.style==='tree'?42:0));
-  const centre=emblem?19:0;
+  const centre=emblem?19:p?.style==='spectacles'?-24:p?.badge?-16:0;
+  if(p?.keyline){
+    c.fillStyle=p.keyline;c.fillRect(-label/2,16,label,3);
+  }
+  if(p?.style==='spectacles'){
+    const mid=centre+label/2+23;
+    c.lineWidth=4;c.strokeStyle='#b94435';
+    c.beginPath();c.moveTo(mid,-16);c.lineTo(mid,16);c.stroke();
+    c.strokeStyle=edge;c.lineWidth=3;
+    for(const dx of [-8,8]){
+      c.beginPath();c.ellipse(mid+dx,0,8,11,0,0,Math.PI*2);c.stroke();
+    }
+  }
+  if(p?.badge){
+    const cx=centre+label/2+17;
+    c.save();c.fillStyle=s.fg;
+    c.beginPath();c.arc(cx,-7,12,0,Math.PI*2);c.fill();
+    c.fillStyle='#fff9ec';c.font='bold 9px Arial, sans-serif';
+    c.fillText(p.badge,cx,-7,20);c.restore();
+  }
   if(p?.bookends){
     c.strokeStyle=s.fg;c.lineWidth=2;
     for(const side of [-1,1]){
@@ -127,9 +173,25 @@ export function paintShopFace(c:CanvasRenderingContext2D,x:number,y:number,s:Sho
     }
   }
   if(emblem){
-    const u=-label/2-6;
+    // One's street caption is wider than its name. Keep the folded mark
+    // clear of both lines, using the same font and width as the caption.
+    let textWidth=label;
+    if(p.style==='fold'&&subtitle){
+      const titleFont=c.font;
+      c.font=subtitleFont;
+      textWidth=Math.max(label,Math.min(room,c.measureText(subtitle).width));
+      c.font=titleFont;
+    }
+    const u=-textWidth/2-6;
     c.fillStyle=c.strokeStyle=p.mark??edge;
-    if(p.style==='phone'){
+    if(p.style==='fold'){
+      c.lineWidth=9;c.lineCap='round';
+      for(const side of [1,-1]){
+        c.strokeStyle=side===1?edge:s.fg;
+        c.beginPath();c.moveTo(u+side*4,-side*5);c.lineTo(u+side*4,side*11);
+        c.lineTo(u+side*10,side*4);c.stroke();
+      }
+    }else if(p.style==='phone'){
       c.strokeStyle=s.fg;c.lineWidth=2.5;c.strokeRect(u-9,-16,18,32);
       c.fillStyle=s.fg;c.fillRect(u-3,10,6,2);
     }else if(p.style==='angle'){
@@ -226,7 +288,7 @@ export function paintShopFace(c:CanvasRenderingContext2D,x:number,y:number,s:Sho
     // Both runs share one measured baseline, also on narrow shop bays.
     const a=text.slice(0,p.split),b=text.slice(p.split);
     const aw=c.measureText(a).width,firstFont=c.font;
-    if(p.smallTail)c.font='bold 24px Arial, sans-serif';
+    if(p.smallTail)c.font=p.scriptTail?'italic bold 24px Georgia, serif':'bold 24px Arial, sans-serif';
     const bw=c.measureText(b).width,secondFont=c.font;
     const stretch=Math.min(1,room/Math.max(1,aw+bw));
     c.save();c.translate(centre,subtitle?-6:0);c.scale(stretch,1);
@@ -234,7 +296,8 @@ export function paintShopFace(c:CanvasRenderingContext2D,x:number,y:number,s:Sho
     c.font=secondFont;c.fillStyle=edge;c.fillText(b,aw/2,p.smallTail?3:0);c.restore();
   }else c.fillText(text,centre,subtitle?(p?.overline?6:-6):0,room);
   if(subtitle){
-    c.fillStyle=p?.accent?edge:s.fg;c.font='bold 11px Arial, sans-serif';c.fillText(subtitle,centre,p?.overline?-12:12,room);
+    c.fillStyle=typeof p?.accent==='string'?p.accent:p?.accent?edge:s.fg;
+    c.font=subtitleFont;c.fillText(subtitle,centre,p?.overline?-12:12,room);
   }
   c.restore();
 }
