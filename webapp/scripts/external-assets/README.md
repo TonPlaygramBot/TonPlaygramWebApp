@@ -65,3 +65,20 @@ specified inventory using `{ "groups": [{ "id": "asset", "candidates": ["https:/
 Optional `aliases` must describe the exact same resource. HDR and EXR URLs cannot
 be aliased across formats because their decoders differ. `--limit` makes a partial
 import for investigation and deliberately leaves completeness false.
+
+## Frozen Poly Haven metadata
+
+The Render prebuild uses `--frozen-lockfile`. The importer reads the reviewed
+Poly Haven file listings from `polyhaven-metadata.json` before choosing any
+downloads. It checks their SHA-256 digests against `source-lock.json` using
+the same JSON serialization as the final importer. A stale listing stops
+discovery. The importer still checks every asset and its dependencies.
+A build with an empty binary cache still needs network access to the file hosts.
+
+For an intentional asset refresh, use the existing online import process
+and review the lock changes. From the repository root, run
+`node webapp/scripts/external-assets/snapshot-polyhaven.mjs` against the
+complete manifest and the matching raw metadata cache. This writes only
+filtered listings for the selected assets and checks that replaying them
+produces the same groups and dependencies. Include the updated snapshot
+with the reviewed lock. Run `npm run test:app-download` to check coverage.
