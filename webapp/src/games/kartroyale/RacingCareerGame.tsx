@@ -1,3 +1,4 @@
+import {useOptionalRaceFonts} from './useOptionalRaceFonts';
 import {LOCAL_RACING_DIFFICULTY} from './localRacingPolicy';
 import {useEffect,useRef,useState} from 'react';
 import {KartControls} from './KartControls';
@@ -20,6 +21,7 @@ type Launch={cup?:number;task?:string;job?:string;action?:string};
 const actionKeys:ActionKey[]=['moveX','moveZ','turn','sprint','fire','jump','interact','reload'];
 
 export function RacingCareerGame({onExit}:{onExit:()=>void}){
+ useOptionalRaceFonts();
  const host=useRef<HTMLDivElement>(null),engine=useRef<KartRenderer|null>(null),audio=useRef<KartAudio|null>(null);
  const active=useRef<Launch>({}),finished=useRef(true),held=useRef(createHeldRaceInput()),actionHeld=useRef(createHeldActionInput());
  const actionMode=useRef<'driving'|'onfoot'|null>(null);

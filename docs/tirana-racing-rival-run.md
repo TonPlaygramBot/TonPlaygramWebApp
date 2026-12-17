@@ -29,7 +29,9 @@ Hand and pedal contacts, reduced-motion mode and wheel travel are retained.
 
 Dry rubber marks and wheel shadows use charcoal. Drift/turbo no longer
 spray bright blue beads around the tires. The progressive drift meter,
-separate exhaust effect, skids, and wet-road spray remain.
+separate exhaust effect, skids, and wet-road spray remain. Barlow typography
+is optional at load time: when the external stylesheet is unavailable, the
+local fallback stays visible instead of rejecting the entire lazy game view.
 
 Design references: [Epic's Rocket Racing overview](https://www.fortnite.com/news/race-without-limits-with-rocket-racing-in-fortnite)
 for the readable relationship between driving and boost, and

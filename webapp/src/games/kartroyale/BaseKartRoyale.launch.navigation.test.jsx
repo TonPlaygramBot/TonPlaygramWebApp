@@ -636,3 +636,19 @@ it('launches the local Rival Run, isolates it from records, and retries without 
   expect(harness.game.enableRivalRun).toHaveBeenCalledTimes(2);
  }finally{await act(async()=>root.unmount());host.remove();localStorage.clear();}
 });
+
+
+it('keeps the racing garage mounted when the optional external font stylesheet fails',async()=>{
+ const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+ document.getElementById('tpg-racing-optional-fonts')?.remove();
+ try{
+  await act(async()=>root.render(<BaseKartRoyale/>));
+  const css=document.getElementById('tpg-racing-optional-fonts');
+  expect(css.media).toBe('print');
+  await act(async()=>css.dispatchEvent(new Event('error')));
+  expect(host.querySelector('.kr-lobby')).not.toBeNull();
+  expect(host.querySelector('.kr-fatal')).toBeNull();
+  await act(async()=>root.render(<BaseKartRoyale/>));
+  expect(document.querySelectorAll('#tpg-racing-optional-fonts')).toHaveLength(1);
+ }finally{await act(async()=>root.unmount());host.remove();document.getElementById('tpg-racing-optional-fonts')?.remove();}
+});

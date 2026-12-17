@@ -1,3 +1,4 @@
+import {useOptionalRaceFonts} from './useOptionalRaceFonts';
 import {TerrainCredit} from '../tirana-east/TerrainMap';
 import { raceWeatherFromSearch, type RaceWeather } from './raceRainProfile.mjs';
 import {LOCAL_RACING_DIFFICULTY} from './localRacingPolicy';
@@ -211,6 +212,7 @@ export default function KartRoyale({
     [career, setCareer] = useState(loadCareer),
     [reward, setReward] = useState(0),
     [saved, setSaved] = useState(true);
+  useOptionalRaceFonts();
   const [cameraMode, setCameraMode] = useState<CameraMode>(() => {
     try {
       return localStorage.getItem('racingRoyal.camera') === 'driver'
