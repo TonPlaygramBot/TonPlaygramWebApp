@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { holePosition, TEXAS_FOLD_TIMING } from './texasSurface.js';
+import { holePosition, texasChipReleasePoint, TEXAS_CHIP_TIMING, TEXAS_FOLD_TIMING } from './texasSurface.js';
 import { solveHumanoidLimb } from '../../../games/tiranastreets/street-career/humanoidRig.mjs';
 
 export function releaseModel(...roots) {
@@ -38,7 +38,7 @@ export function cushionHeight(seat, fallback) {
   return fallback;
 }
 
-const durations = { CARDS: 880, FOLD: TEXAS_FOLD_TIMING.duration, CHIP: 810, CHECK: 580 };
+const durations = { CARDS: 880, FOLD: TEXAS_FOLD_TIMING.duration, CHIP: TEXAS_CHIP_TIMING.rest, CHECK: 580 };
 
 export function texasActionPhase(seat, now, reduced) {
   const elapsed = now-seat.pokerActionAt;
@@ -109,19 +109,19 @@ export function applyTexasHandAction(root, bones) {
           // Targets are in arena space; this also works for rotated seats
           // and for Turi's mount nested below the chair's seat group.
           parent.localToWorld(chips.copy(seat.chipAnchor));
-          parent.localToWorld(wager.copy(seat.betAnchor));
+          parent.localToWorld(texasChipReleasePoint(seat, wager));
           chair.worldToLocal(chips);
           chair.worldToLocal(wager);
           chips.y += .074;
-          wager.y += .092;
-          // Release before reaching centre so seated elbows stay bent.
-          wager.lerp(chips,.38);
-          if (phase < .28) {
-            point.lerp(chips,THREE.MathUtils.smoothstep(phase,0,.28));
-          } else if (phase < .66) {
-            point.copy(chips).lerp(wager,THREE.MathUtils.smoothstep(phase,.28,.66));
+          wager.y += .085;
+          const { pickup, release, rest } = TEXAS_CHIP_TIMING;
+          const age = phase * rest;
+          if (age < pickup) {
+            point.lerp(chips,THREE.MathUtils.smoothstep(age,0,pickup));
+          } else if (age < release) {
+            point.copy(chips).lerp(wager,THREE.MathUtils.smoothstep(age,pickup,release));
           } else {
-            point.lerp(wager,1-THREE.MathUtils.smoothstep(phase,.66,1));
+            point.lerp(wager,1-THREE.MathUtils.smoothstep(age,release,rest));
           }
         } else {
           point.z += .42*effort;

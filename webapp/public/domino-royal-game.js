@@ -11489,14 +11489,16 @@ console.assert(
 function updateDrawAnimations(now) {
   if (!drawAnimations.length) return;
   const timestamp = Number.isFinite(now) ? now : performance.now();
-  for (let i = drawAnimations.length - 1; i >= 0; i--) {
-    const anim = drawAnimations[i];
+  // Same-seat batch entries are appended in draw order. If a frame
+  // crosses several catch thresholds, offer the oldest eligible tile first.
+  for (let i = 0; i < drawAnimations.length;) {
+    const anim = drawAnimations[i++];
     const elapsed = timestamp - anim.startTime - (anim.delay || 0);
     if (elapsed < 0) continue;
     const t = Math.min(1, elapsed / anim.duration);
     const mesh = anim.tile ? anim.tile.mesh : anim.mesh;
     if (!mesh || !anim.end) {
-      drawAnimations.splice(i, 1);
+      drawAnimations.splice(--i, 1);
       continue;
     }
     mesh.visible = true;
@@ -11509,14 +11511,20 @@ function updateDrawAnimations(now) {
       const turn = THREE.MathUtils.smoothstep(t, .28, .93);
       mesh.quaternion.slerpQuaternions(anim.startQuat, anim.endQuat, turn);
       mesh.scale.set(DOMINO_WIDTH, DOMINO_LENGTH / 2, DOMINO_WIDTH).lerp(anim.endScale, ease);
-      if (!anim.opening && !anim.received && t >= .36 && t < 1 && seatedPlayers) {
-        anim.received = true;
-        seatedPlayers.receive(anim.seatIndex, anim.end, anim.startTime + anim.delay, anim.duration);
+      if (!anim.opening && anim.seatIndex !== human && cameraViewMode === VIEW_MODES.threeD && !drawMotion?.matches) {
+        // Preserve one live position through renderHands() replacing the mesh.
+        anim.catchTravel ??= new THREE.Vector3();
+        anim.catchTravel.copy(mesh.position);
+        if (!anim.received && t >= .36 && t < .72 && seatedPlayers) {
+          anim.received = seatedPlayers.receive(
+            anim.seatIndex, anim.end, anim.startTime + (anim.delay || 0), anim.duration, anim.catchTravel
+          );
+        }
       }
     }
     if (t >= 1) {
       if (!anim.tile) disposeDominoMesh(anim.mesh);
-      drawAnimations.splice(i, 1);
+      drawAnimations.splice(--i, 1);
     }
   }
   if (!drawAnimations.length) refreshTurnControls();

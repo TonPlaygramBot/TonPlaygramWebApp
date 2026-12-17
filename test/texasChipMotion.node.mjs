@@ -1,0 +1,77 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as T from '../webapp/node_modules/three/build/three.module.js';
+import { createChipFactory } from '../webapp/src/utils/chips3d.js';
+import {
+  seatSurface, texasChipReleasePoint, TEXAS_CHIP_TIMING
+} from '../webapp/src/pages/Games/shared/texasSurface.js';
+import { texasActionPhase } from '../webapp/src/pages/Games/shared/texasSeatAssets.js';
+
+function fixture(t) {
+  const noop = () => {};
+  const context = { createRadialGradient: () => ({ addColorStop: noop }),
+    beginPath: noop, arc: noop, fill: noop, fillRect: noop, stroke: noop, fillText: noop };
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true, value: { createElement: () => ({ getContext: () => context }) }
+  });
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, 'document', original);
+    else delete globalThis.document;
+  });
+  const scene = new T.Group();
+  const factory = createChipFactory(null, { cardWidth: .285 });
+  t.after(() => factory.dispose());
+  const seat = seatSurface(2, 5);
+  const start = seat.chipAnchor;
+  const mid = texasChipReleasePoint(seat);
+  const end = new T.Vector3(0, start.y, 0);
+  const at = 5000;
+  const completed = [];
+  const options = { scene, start, mid, end,
+    startLayout: { perRow: 20, spacing: 0, rowSpacing: 0, jitter: 0 },
+    onComplete: value => completed.push(value) };
+  return { scene, factory, start, mid, end, at, completed, options };
+}
+
+test('wagers wait for the right wrist, carry to its release point, and settle once even after a frame gap', t => {
+  const { scene, factory, start, mid, end, at, completed, options } = fixture(t);
+  const { pickup, release, rest, settle } = TEXAS_CHIP_TIMING;
+  const withHeight = point => point.clone().add(new T.Vector3(0, factory.chipHeight / 2, 0));
+  factory.animateTransfer(145, { ...options, contactTiming: { ...TEXAS_CHIP_TIMING, startedAt: at } });
+  const chips = [...scene.children];
+  assert.ok(chips.length > 1);
+  factory.update(.1, at + pickup);
+  chips.forEach(chip => assert.ok(chip.position.distanceTo(withHeight(start)) < 1e-8));
+  const actor = { pokerAction: 'CHIP', pokerActionAt: at };
+  assert.equal(texasActionPhase(actor, at + pickup, false), pickup / rest);
+
+  factory.update(.001, at + (pickup + release) / 2);
+  chips.forEach(chip => assert.ok(chip.position.y > withHeight(start).y && chip.position.y < start.y + .05));
+  factory.update(.001, at + release);
+  chips.forEach(chip => assert.ok(chip.position.distanceTo(withHeight(mid)) < 1e-8));
+  assert.equal(texasActionPhase(actor, at + release, false), release / rest);
+  factory.update(.1, at + settle + 300);
+  factory.update(.1, at + settle + 600);
+  assert.equal(scene.children.length, 0);
+  chips.forEach(chip => assert.ok(chip.position.distanceTo(withHeight(end)) < 1e-8));
+  assert.equal(completed.length, chips.length);
+  assert.equal(completed.reduce((sum, v) => sum + v, 0), 145);
+});
+
+test('leaving a hand cancels pending wagers, and a legacy payout keeps its original timeline', t => {
+  const { scene, factory, at, completed, options } = fixture(t);
+  factory.animateTransfer(20, { ...options, contactTiming: { ...TEXAS_CHIP_TIMING, startedAt: at } });
+  factory.update(.016, at + 90);
+  factory.cancelTransfers();
+  factory.update(.1, at + 9000);
+  assert.deepEqual(completed, []);
+  assert.equal(scene.children.length, 0);
+
+  factory.animateTransfer(20, { ...options, pauseDuration: 0 });
+  factory.update(.1, at + 9001);
+  assert.equal(completed.length, 0, 'showdown still uses its relative animation clock');
+  for (let i = 0; i < 30; i++) factory.update(.1, at + 9001 + i * 100);
+  assert.deepEqual(completed, [20]);
+  assert.equal(scene.children.length, 0);
+});

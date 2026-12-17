@@ -541,3 +541,100 @@ test('seated Murlan fans follow the original bottom-hand crown and tilt without 
   const thirteen = murlanSeatGrip.slot(12, 13).x - murlanSeatGrip.slot(0, 13).x;
   assert.ok(thirteen >= .33 && thirteen <= .34, 'wide enough to visibly match the local fan');
 });
+
+test('Domino draw catches the traveling tile without replacing an active catch', async () => {
+  const { controller, parent, motion } = table({ kind: 'domino', deferLocal: true, count: 2 });
+  try {
+    const [, actor] = await controller.ready;
+    const frame = actor.root.parent;
+    const relative = p => parent.worldToLocal(frame.localToWorld(p));
+    const wrist = () => frame.worldToLocal(actor.bones.get('righthandmiddle1').getWorldPosition(vector()));
+    const finger = actor.bones.get('righthandindex2');
+    const target = vector();
+    controller.slot(1, 3, 6, target);
+    const incoming = relative(new T.Vector3(-.175, .465, .52));
+    controller.update(0, null, 1);
+    const initial = wrist();
+    const beforeCurl = finger.rotation.x;
+    assert.equal(controller.receive(1, target, 0, 1000, incoming), true);
+    assert.equal(controller.receive(1, target, 82, 1000, incoming.clone()), false);
+    controller.update(560, null, 1);
+    assert.ok(finger.rotation.x < beforeCurl, 'open the fingers to receive');
+    controller.update(760, null, 1);
+    const firstCatch = wrist();
+    const firstEdge = frame.worldToLocal(parent.localToWorld(incoming.clone()));
+    assert.ok(firstCatch.distanceTo(firstEdge) < .12, 'wrist is within gripping distance of the tile');
+    incoming.copy(relative(new T.Vector3(.075, .425, .49)));
+    controller.update(850, null, 1);
+    const secondCatch = wrist();
+    assert.ok(secondCatch.x > firstCatch.x + .10, 'wrist follows the actual tile, not a fixed rack target');
+    assert.ok(finger.rotation.x > beforeCurl, 'close fingers once the tile is in reach');
+    controller.update(1020, null, 1);
+    assert.ok(wrist().distanceTo(initial) < .02, 'rest after placing it');
+    motion.matches = true;
+    assert.equal(controller.receive(1, target, 1100, 1000, incoming), false);
+    controller.update(1870, null, 1);
+    assert.ok(wrist().distanceTo(initial) < .02, 'reduced motion remains still');
+  } finally {
+    controller.dispose();
+  }
+});
+
+test('Domino catches the earliest eligible draw even when two tiles enter the window between frames', async () => {
+  const source = readFileSync(new URL('../webapp/public/domino-royal-game.js', import.meta.url), 'utf8');
+  const begin = source.indexOf('function updateDrawAnimations(now)');
+  const end = source.indexOf('function smoothPlacementStep', begin);
+  assert.ok(begin >= 0 && end > begin);
+  const createStep = new Function(
+    'THREE', 'drawAnimations', 'DOMINO_WIDTH', 'DOMINO_LENGTH', 'human', 'cameraViewMode',
+    'VIEW_MODES', 'drawMotion', 'seatedPlayers', 'disposeDominoMesh', 'refreshTurnControls',
+    source.slice(begin, end) + '\nreturn updateDrawAnimations;'
+  );
+
+  async function run({ frames, expected, reduced = false, missingFirst = false }) {
+    const { controller, motion } = table({ kind: 'domino', deferLocal: true, count: 2 });
+    try {
+      await controller.ready;
+      motion.matches = reduced;
+      const accepted = [];
+      let refreshes = 0;
+      const tiles = [0, 82].map((delay, index) => ({
+        tile: { mesh: missingFirst && index === 0 ? null : new T.Object3D() },
+        seatIndex: 1, startTime: 0, duration: 760, delay,
+        start: new T.Vector3(0, .8, .1),
+        end: new T.Vector3(.05 * index, .93, .48),
+        startQuat: new T.Quaternion(), endQuat: new T.Quaternion(),
+        endScale: new T.Vector3(.5,.5,.5), arc: .125
+      }));
+      const queue = [...tiles];
+      const step = createStep(T, queue, .07, .14, 0, '3d', { threeD: '3d' }, motion, {
+        receive(...args) {
+          const ok = controller.receive(...args);
+          if (ok) accepted.push(args[2]);
+          return ok;
+        }
+      }, () => {}, () => { refreshes++; });
+      for (const time of frames) {
+        step(time);
+        controller.update(time, null, 1);
+      }
+      assert.deepEqual(accepted, expected);
+      step(850);
+      assert.equal(queue.length, 0, 'both settled tiles or missing meshes are dropped from the queue');
+      assert.equal(refreshes, 1, 'turn controls refresh once when the batch ends');
+      for (const tile of tiles) if (tile.tile.mesh) {
+        assert.ok(tile.tile.mesh.position.distanceTo(tile.end) < 1e-9);
+      }
+    } finally {
+      controller.dispose();
+    }
+  }
+
+  await run({ frames: [285, 365, 460], expected: [0] });
+  await run({ frames: [365], expected: [0] });
+  await run({ frames: [460], expected: [0] });
+  await run({ frames: [610], expected: [82] }); // first window expired, second still eligible
+  await run({ frames: [710], expected: [] }); // neither starts a stale wrist action
+  await run({ frames: [365], expected: [82], missingFirst: true });
+  await run({ frames: [365], expected: [], reduced: true });
+});

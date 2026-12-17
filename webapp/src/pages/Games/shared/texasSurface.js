@@ -93,6 +93,12 @@ export function potPilePosition(anchor, right, index, count) {
 }
 
 // One clock drives the folding wrist and both face-down cards.
+// Frame-clock offsets for the right wrist and the visible wager chips.
+export const TEXAS_CHIP_TIMING = Object.freeze({ pickup: 227, release: 535, rest: 810, settle: 1010 });
+export function texasChipReleasePoint(seat, out = new THREE.Vector3()) {
+  return out.copy(seat.betAnchor).lerp(seat.chipAnchor, 0.38);
+}
+
 export const TEXAS_FOLD_TIMING = Object.freeze({
   duration: 670, contact: 168, release: 242, follow: 366, separation: 32, slide: 340
 });
