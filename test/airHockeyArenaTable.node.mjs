@@ -100,8 +100,11 @@ test('touch drag holds one pointer across halfway, then stops and recovers after
   binding.cancel();
   assert.equal(stops, 2);
   surface.emit('pointerdown', {});
+  // Swipe and release in the same turn, before the fixed-step loop can move.
+  surface.emit('pointermove', { clientY: 475 });
   surface.emit('pointerup', {});
-  assert.equal(stops, 3);
+  assert.equal(moves.at(-1), 475, 'fast final swipe reaches the simulation target');
+  assert.equal(stops, 2, 'normal release holds final swipe target without cancelling it');
   surface.emit('pointermove', { pointerType: 'mouse', buttons: 0, clientY: 580 });
   assert.equal(moves.at(-1), 580);
   binding.dispose();

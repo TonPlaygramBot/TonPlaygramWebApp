@@ -17,7 +17,7 @@ export function bindAirHockeyPointer(surface, { canStart, onMove, onStop }) {
     const pointer = owner;
     owner = null;
     if (surface.hasPointerCapture?.(pointer)) surface.releasePointerCapture(pointer);
-    onStop();
+    if (event?.type !== 'pointerup') onStop();
   };
   const onLeave = (event) => {
     if (owner !== null) return;
