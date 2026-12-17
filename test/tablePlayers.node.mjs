@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as T from '../webapp/node_modules/three/build/three.module.js';
 import { GLTFLoader } from '../webapp/node_modules/three/examples/jsm/loaders/GLTFLoader.js';
-import { createTablePlayers, fitSeatModel } from '../webapp/src/pages/Games/shared/tablePlayers.js';
+import { createTablePlayers, fitSeatModel, TABLE_CARD_RELEASE } from '../webapp/src/pages/Games/shared/tablePlayers.js';
 import { TURI_MODEL_URL } from '../webapp/src/config/playerCharacter.js';
 import { murlanSeatGrip } from '../webapp/src/pages/Games/shared/murlanSeatGrip.js';
 
@@ -457,5 +457,52 @@ test('Domino PASS respects reduced motion without rolling the wrist', async () =
     }
   } finally {
     played.controller.dispose(); calm.controller.dispose();
+  }
+});
+
+test('Murlan pairs and five-card plays keep one grip until their original landing paths separate', async () => {
+  const { controller, parent, motion } = table({ deferLocal: true, handStyle: murlanSeatGrip });
+  const actors = await controller.ready;
+  try {
+    for (const [seatIndex, count] of [[1, 2], [2, 5]]) {
+      const { root, bones } = actors[seatIndex];
+      const frame = root.parent;
+      const inputs = Array.from({ length: count }, (_, index) => {
+        const from = vector();
+        controller.slot(seatIndex, index * 2, 13, from);
+        return { from, to: new T.Vector3((index - (count - 1) / 2) * .2, .728 + index * .004, .27),
+          rotation: new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), -.45) };
+      });
+      const at = seatIndex * 2000;
+      const moves = controller.beginPacket(seatIndex, inputs, at, 960);
+      assert.equal(moves.length, count);
+      const sample = t => moves.map(move => controller.place(move, t, vector()));
+      const initial = sample(0);
+      initial.forEach((position, i) => assert.ok(position.distanceTo(inputs[i].from) < 1e-7));
+      const gathered = sample(.2);
+      const referenceOffset = gathered.at(-1).clone().sub(gathered[0]);
+      assert.ok(referenceOffset.length() > .005 && referenceOffset.length() < .07);
+      const local = value => frame.worldToLocal(parent.localToWorld(value.clone()));
+      for (const phase of [.2, .31, .44, TABLE_CARD_RELEASE]) {
+        controller.update(at + phase * 960, null, seatIndex);
+        const centers = sample(phase);
+        const offset = centers.at(-1).clone().sub(centers[0]);
+        assert.ok(offset.distanceTo(referenceOffset) < 1e-7, 'rigid overlap through release');
+        const center = centers.reduce((sum, point) => sum.add(point), vector()).multiplyScalar(1 / count);
+        const hand = frame.worldToLocal(bones.get('righthandmiddle1').getWorldPosition(vector()));
+        assert.ok(local(center).distanceTo(hand) < .114, root.name + ' wrist follows the packet center');
+      }
+      const before = sample(TABLE_CARD_RELEASE - .0001);
+      const after = sample(TABLE_CARD_RELEASE + .0001);
+      before.forEach((point, i) => assert.ok(point.distanceTo(after[i]) < .001, 'no release discontinuity'));
+      const landed = sample(1);
+      landed.forEach((point, i) => assert.ok(point.distanceTo(inputs[i].to) < 1e-7));
+      assert.ok(landed.at(-1).distanceTo(landed[0]) > referenceOffset.length() * 5);
+      motion.matches = true;
+      assert.equal(controller.beginPacket(seatIndex, inputs, at + 950, 960), null);
+      motion.matches = false;
+    }
+  } finally {
+    controller.dispose();
   }
 });

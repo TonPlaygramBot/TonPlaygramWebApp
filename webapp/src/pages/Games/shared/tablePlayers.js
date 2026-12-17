@@ -33,7 +33,8 @@ const local = { id: 'turi', model: 'turi', build: 1, preserveMaterials: true };
 const v = () => new T.Vector3();
 const q = () => new T.Quaternion();
 const step = (t, a, b) => T.MathUtils.smoothstep(t, a, b);
-const release = 0.48;
+export const TABLE_CARD_RELEASE = 0.48;
+const release = TABLE_CARD_RELEASE;
 const grip = 0.2;
 const land = 0.89;
 
@@ -41,6 +42,10 @@ const land = 0.89;
 // meshes, hidden card faces or completion callbacks are needed.
 export function placementPoint(move, t, out) {
   const { from, pick, launch, to, slide, arc } = move;
+  if (move.packet && t < release) {
+    if (t <= grip) return out.lerpVectors(from, pick, step(t, 0, grip));
+    return placementPoint(move.packet, t, out).add(move.packetOffset);
+  }
   if (t <= grip) return out.lerpVectors(from, pick, step(t, 0, grip));
   if (t < release) {
     const u = step(t, grip, release);
@@ -398,6 +403,28 @@ export function createTablePlayers({
     if (!seat.action || seat.action.at !== at) seat.action = move;
     return move;
   }
+  function beginPacket(index, members, at, duration) {
+    const seat = seats[index];
+    if (!seat || seat.isLocal || members.length < 2) return null;
+    const average = (key) => members.reduce((out, member) => out.add(member[key]), v())
+      .multiplyScalar(1 / members.length);
+    const packet = begin(index, average('from'), average('to'), at, duration);
+    if (!packet) return null;
+    // Same rigid overlap in pickup/carry for every card, then let each
+    // real mesh separate to its original landing slot after the fingers open.
+    const rotation = members[Math.floor(members.length / 2)].rotation;
+    return members.map(({ from, to }, cardIndex) => {
+      const centered = cardIndex - (members.length - 1) / 2;
+      const packetOffset = v().set(centered * 0.012, 0, centered * 0.004)
+        .multiplyScalar(unit).applyQuaternion(rotation);
+      const launch = packet.launch.clone().add(packetOffset);
+      const slide = to.clone().addScaledVector(v().subVectors(launch, to).setY(0).normalize(), 0.088);
+      return {
+        ...packet, packet, packetOffset, packetRotation: rotation,
+        from, to, pick: packet.pick.clone().add(packetOffset), launch, slide
+      };
+    });
+  }
   function dispose() {
     if (closed) return;
     closed = true;
@@ -412,6 +439,7 @@ export function createTablePlayers({
     gesture,
     receive,
     begin,
+    beginPacket,
     dispose,
     ready: Promise.all(seats.map((s) => s.ready)),
     place: placementPoint

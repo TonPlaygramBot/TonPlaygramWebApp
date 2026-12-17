@@ -8,7 +8,7 @@ import React, {
 import * as THREE from 'three';
 import MurlanPlayAssist from './shared/MurlanPlayAssist.jsx';
 import { bindHandStroke, createMurlanHand } from './shared/murlanHand.js';
-import { createTablePlayers, fitSeatModel } from './shared/tablePlayers.js';
+import { createTablePlayers, fitSeatModel, TABLE_CARD_RELEASE } from './shared/tablePlayers.js';
 import { murlanSeatGrip } from './shared/murlanSeatGrip.js';
 import { applyTuriSeatedPose } from '../../games/shared/turiSeatedPose.js';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -4385,6 +4385,8 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
     const isPlayAction = state.lastAction?.type === 'PLAY' && actionPlayer;
     const actionCardIdSet = new Set((state.lastAction?.cards ?? []).map((played) => played?.id).filter(Boolean));
     const playStart = performance.now();
+    const usePacket = isPlayAction && !actionPlayer.isHuman && actionCardIdSet.size > 1;
+    const packetAnimations = [];
     orderedTableCards.forEach((card, idx) => {
       const entry = cardMap.get(card.id);
       if (!entry) return;
@@ -4413,7 +4415,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
       );
       const shouldPrecisionPlacePlayedCard =
         !immediate && isPlayAction && actionCardIdSet.has(card.id) && wasInAnyHand;
-      const move = shouldPrecisionPlacePlayedCard && three.people?.begin(
+      const move = shouldPrecisionPlacePlayedCard && !usePacket && three.people?.begin(
         actionPlayerIndex, mesh.position.clone(), target, playStart,
         PRECISE_CARD_PLACE_DURATION_MS, idx - (tableCount-1)/2
       );
@@ -4445,8 +4447,20 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
           new THREE.Euler(-Math.PI / 2 + COMMUNITY_CARD_TOP_TILT, communityFanYaw, 0)
         );
         mesh.scale.setScalar(handScale);
+        if (usePacket) packetAnimations.push(animation);
       }
     });
+    if (packetAnimations.length > 1) {
+      const packetMoves = three.people?.beginPacket(actionPlayerIndex, packetAnimations.map((anim) => ({
+        from: anim.from, to: anim.to, rotation: anim.gripRotation
+      })), playStart, PRECISE_CARD_PLACE_DURATION_MS);
+      if (packetMoves) {
+        packetAnimations.forEach((anim, index) => {
+          anim.move = packetMoves[index];
+          updateCardFace(anim.mesh, 'back');
+        });
+      }
+    }
 
     const pileRightAxis = humanSeat?.right?.clone()?.normalize?.() ?? new THREE.Vector3(1, 0, 0);
     const pileForwardAxis = humanSeat?.forward?.clone()?.normalize?.() ?? new THREE.Vector3(0, 0, 1);
@@ -5803,8 +5817,20 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
                 anim.mesh.position.lerpVectors(anim.from, anim.to, flight);
                 anim.mesh.position.y += Math.sin(flight * Math.PI) * anim.liftArc;
               }
-              const turn = THREE.MathUtils.smoothstep(t, anim.move ? .31 : 0, .89);
-              anim.mesh.quaternion.slerpQuaternions(anim.gripRotation, anim.landingRotation, turn);
+              const packet = anim.move?.packet;
+              const turn = THREE.MathUtils.smoothstep(t, packet ? TABLE_CARD_RELEASE : anim.move ? .31 : 0, .89);
+              if (packet) {
+                if (t < TABLE_CARD_RELEASE) {
+                  anim.mesh.quaternion.slerpQuaternions(
+                    anim.gripRotation, anim.move.packetRotation, THREE.MathUtils.smoothstep(t, 0, .2)
+                  );
+                } else {
+                  updateCardFace(anim.mesh, 'front');
+                  anim.mesh.quaternion.slerpQuaternions(anim.move.packetRotation, anim.landingRotation, turn);
+                }
+              } else {
+                anim.mesh.quaternion.slerpQuaternions(anim.gripRotation, anim.landingRotation, turn);
+              }
               anim.mesh.scale.setScalar(THREE.MathUtils.lerp(anim.handScale, COMMUNITY_CARD_SCALE, turn));
               if (t < 1) return true;
               anim.mesh.userData.animation = null;
