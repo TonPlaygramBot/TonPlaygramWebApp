@@ -3,11 +3,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as THREE from '../webapp/node_modules/three/build/three.module.js';
 import { GLTFLoader } from '../webapp/node_modules/three/examples/jsm/loaders/GLTFLoader.js';
-import { seatSurface, holePosition, TEXAS_FOLD_TIMING } from '../webapp/src/pages/Games/shared/texasSurface.js';
+import { seatSurface, holePosition, TABLE_HEIGHT, TEXAS_FOLD_TIMING } from '../webapp/src/pages/Games/shared/texasSurface.js';
 import { humanoidBones } from '../webapp/src/games/tiranastreets/street-career/humanoidRig.mjs';
 import {
-  createTexasOpponents, runTexasCharacterPoseAction
+  createOpponent, createTexasOpponents, runTexasCharacterPoseAction
 } from '../webapp/src/pages/Games/shared/texasOpponents.js';
+
+import { texasFoldTouchPoint } from '../webapp/src/pages/Games/shared/texasSeatAssets.js';
 
 const source = readFileSync(new URL('../webapp/src/pages/Games/TexasHoldemArena.jsx',import.meta.url),'utf8');
 const calibration = source.slice(source.indexOf('const MODEL_SCALE ='),source.indexOf('const BACK_THICKNESS ='));
@@ -139,4 +141,70 @@ test('late arrivals cannot populate a retired Texas table',async()=>{
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(released,1);
   assert.ok(seats.every(({group})=>!group.children.length));
+});
+
+test('reference opponent presses the real card edge before release without the other digits dipping at contact', async () => {
+  const loader = new GLTFLoader();
+  loader.register(() => ({ name:'HEADLESS_TEXTURES', loadTexture:async () => new THREE.Texture() }));
+  const glb = readFileSync(new URL('../webapp/public/assets/table-tennis/chess-human.glb', import.meta.url));
+  const {scene} = await loader.parseAsync(glb.buffer.slice(glb.byteOffset, glb.byteOffset + glb.byteLength), '');
+  // The widest table radius plus half the seated depth and chair clearance.
+  const {radius,y} = Function(calibration + `
+    return {radius:2.55+SEAT_DEPTH*.5+.065,y:BASE_TABLE_HEIGHT-SEAT_THICKNESS*.85};
+  `)();
+  const {contact,release,follow,duration} = TEXAS_FOLD_TIMING;
+  for (const [index, cushion, seatRadius] of [[0,-.15,3.05],[1,-.15,radius],[3,0,radius],[6,.18,radius]]) {
+    const actor = createOpponent(scene,themes[index],layout);
+    const group = new THREE.Group();
+    const arena = new THREE.Group();
+    arena.position.set(1.7,.44,-2.1);
+    arena.rotation.y = .59;
+    arena.scale.setScalar(1.16);
+    arena.add(group);
+    const seat = {...seatSurface(index,8), index, group, pokerAction:'FOLD', pokerActionAt:500};
+    group.position.copy(seat.forward).multiplyScalar(seatRadius).setY(y);
+    group.lookAt(arena.localToWorld(new THREE.Vector3(0,y,0)));
+    group.add(actor.root);
+    actor.root.position.y += cushion;
+    const seatedPosition = actor.root.position.clone();
+    const localJoint = name => arena.worldToLocal(
+      actor.bones.get(name).getWorldPosition(new THREE.Vector3())
+    );
+    const tip = digit => localJoint('righthand'+digit+'4');
+    const target = texasFoldTouchPoint(seat);
+    const thumb = actor.bones.get('righthandthumb1');
+    const thumbRest = thumb.quaternion.clone();
+    actor.pose(seat,seat.pokerActionAt,false);
+    const rest = tip('index');
+    for (const age of [contact, (contact+release)/2, release]) {
+      actor.pose(seat,seat.pokerActionAt+age,false);
+      const error = tip('index').distanceTo(target);
+      assert.ok(error < .025, `Seat ${index} at ${age}ms: fingertip ${error} from the card edge`);
+      for (const digit of ['thumb','index','middle','ring','pinky']) {
+        assert.ok(tip(digit).y > TABLE_HEIGHT, `Seat ${index}: ${digit} through the felt at contact`);
+      }
+      const elbow = localJoint('rightforearm');
+      const midpoint = elbow.clone().lerp(localJoint('righthand'),.5);
+      assert.ok(elbow.y > TABLE_HEIGHT+.07, `Seat ${index}: sleeve elbow did not clear the rail`);
+      assert.ok(midpoint.y > TABLE_HEIGHT+.05, `Seat ${index}: mid-forearm did not clear the rail`);
+      assert.ok(thumb.quaternion.angleTo(thumbRest) > .65, 'thumb is articulated, not moved only by wrist');
+    }
+    actor.pose(seat,seat.pokerActionAt+follow,false);
+    assert.ok(tip('index').y > target.y+.06, 'fingertip lifts after release');
+    actor.pose(seat,seat.pokerActionAt+duration+1,false);
+    assert.ok(tip('index').distanceTo(rest)<.035);
+    assert.ok(thumb.quaternion.angleTo(thumbRest)<.001);
+    assert.ok(actor.root.parent===group && actor.root.position.equals(seatedPosition), 'seated root is not translated by the gesture');
+    let previousElbow;
+    for (let age=1;age<duration;age+=10) {
+      actor.pose(seat,seat.pokerActionAt+age,false);
+      const elbow = localJoint('rightforearm');
+      if (previousElbow) assert.ok(elbow.distanceTo(previousElbow)<.13, `Seat ${index}: elbow pop at ${age}ms`);
+      previousElbow = elbow;
+    }
+    // Reduced motion mid-gesture drops the fold pose and all tweaked joints.
+    actor.pose(seat,seat.pokerActionAt+contact,false);
+    actor.pose(seat,seat.pokerActionAt+contact,true);
+    assert.ok(thumb.quaternion.angleTo(thumbRest)<.001);
+  }
 });

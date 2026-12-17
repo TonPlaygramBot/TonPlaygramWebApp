@@ -49,6 +49,60 @@ export function placementPoint(move, t, out) {
   return out.lerpVectors(slide, to, step(t, land, 1));
 }
 
+// The two bundled skins do not use the same flexion axis for each phalanx.
+// Calibrate once against the uncurled palm, not Euler X in the authored frame.
+export function createTableFingerBend(bones, side) {
+  const key = side + 'hand';
+  const hand = bones.get(key);
+  if (!hand) return () => {};
+  const position = (joint) => joint?.getWorldPosition(v());
+  const wrist = position(hand), index = position(bones.get(key + 'index1'));
+  const middle = position(bones.get(key + 'middle1'));
+  const pinky = position(bones.get(key + 'pinky1'));
+  const thumb = position(bones.get(key + 'thumb3'));
+  const palm = middle && index && pinky
+    ? middle.clone().sub(wrist).cross(index.clone().sub(pinky)).normalize()
+    : null;
+  if (palm && thumb?.sub(wrist).dot(palm) < 0) palm.negate();
+
+  const joints = [];
+  for (const digit of ['thumb', 'index', 'middle', 'ring', 'pinky']) {
+    for (let segment = 1; segment <= 3; segment++) {
+      const joint = bones.get(key + digit + segment);
+      if (!joint) continue;
+      const next = bones.get(key + digit + (segment + 1));
+      const previous = bones.get(key + digit + (segment - 1));
+      const axis = v();
+      if (palm?.lengthSq()) {
+        const point = position(joint);
+        const forward = next ? position(next).sub(point) : previous ? point.sub(position(previous)) : null;
+        // Thumb opposition steers its tip towards the index rather than
+        // curling as if the thumb had the same hinge as the other digits.
+        const direction = digit === 'thumb' && index
+          ? index.clone().sub(position(joint)).normalize().addScaledVector(palm, 0.4)
+          : palm;
+        if (forward) axis.crossVectors(forward.normalize(), direction);
+      }
+      if (axis.lengthSq() < 1e-6) axis.set(1, 0, 0);
+      else axis.applyQuaternion(joint.getWorldQuaternion(q()).invert()).normalize();
+      joints.push({
+        joint, digit, axis,
+        rest: joint.quaternion.clone().normalize(),
+        weight: digit === 'thumb' ? [0.17, 0.11, 0.085][segment - 1] : [0.14, 0.26, 0.20][segment - 1]
+      });
+    }
+  }
+  const bend = q();
+  return (curl, pinch) => {
+    for (const f of joints) {
+      const amount = pinch ? (f.digit === 'thumb' || f.digit === 'index' ? pinch[f.digit] : pinch.support) : curl;
+      f.joint.quaternion.copy(f.rest).multiply(
+        bend.setFromAxisAngle(f.axis, f.weight * T.MathUtils.clamp(amount, -0.25, 2.1))
+      );
+    }
+  };
+}
+
 // Orient the knuckles along a table-space direction after each elbow solve.
 // Compute axes from bind data to support the different hands on the four skins.
 function armFor(root, bones, side, frame) {
@@ -63,19 +117,7 @@ function armFor(root, bones, side, frame) {
     : .094;
   const joints = ['arm', 'forearm', 'hand'].map((key) => bones.get(side + key));
   const rests = joints.map((j) => j.quaternion.clone().normalize());
-  const fingers = [];
-  for (const f of ['thumb', 'index', 'middle', 'ring', 'pinky']) {
-    for (let i = 1; i <= 3; i++) {
-      const joint = bones.get(side + 'hand' + f + i);
-      if (joint)
-        fingers.push({
-          joint,
-          angle: joint.rotation.x,
-          digit: f,
-          curl: f === 'thumb' ? 0.085 : i === 1 ? 0.12 : 0.25
-        });
-    }
-  }
+  const flex = createTableFingerBend(bones, side);
   const target = v(),
     direction = v(),
     parent = q(),
@@ -97,10 +139,7 @@ function armFor(root, bones, side, frame) {
         .copy(hand.parent.getWorldQuaternion(parent).invert().multiply(world))
         .normalize();
     }
-    for (const f of fingers) {
-      const bend = pinch ? (f.digit === 'thumb' || f.digit === 'index' ? pinch[f.digit] : pinch.support) : curl;
-      f.joint.rotation.x = f.angle + f.curl * bend;
-    }
+    flex(curl, pinch);
   };
 }
 
@@ -117,6 +156,7 @@ function poseActor(entry, tile) {
   const rightAxis = new T.Vector3(0.72, 0.42, 0.48).normalize();
   const launchAxis = new T.Vector3(0.22, -0.35, 0.9).normalize();
   const openPalmAxis = new T.Vector3(-0.24, 0.25, 0.94).normalize();
+  const tileGrip = { wristRoll: 0, thumb: 0, index: 0, support: 0 };
   const passGrip = { wristRoll: 0, thumb: 0, index: 0, support: 0 };
   const rest = v(),
     point = v(),
@@ -205,6 +245,18 @@ function poseActor(entry, tile) {
       : 0;
     const curl = 0.47 + holding * 0.88 - reach * 0.28 + catchCurl;
     let pinch = play && !still && !entry.isLocal ? handStyle?.pinch?.(phase, grip, release) : null;
+    if (tile && play && !still) {
+      // Spread the pickup digits during approach, close before the tile
+      // leaves its rack, and soften the remaining fingers after release.
+      const preshape = step(phase, 0, 0.085) * (1 - step(phase, 0.1, grip));
+      const close = step(phase, 0.11, grip) * (1 - step(phase, release, 0.59));
+      const open = step(phase, release, 0.57) * (1 - step(phase, 0.57, 0.78));
+      tileGrip.thumb = 0.47 + close * 1.16 - 0.56 * preshape - 0.34 * open;
+      tileGrip.index = 0.47 + close * 0.94 - 0.52 * preshape - 0.39 * open;
+      tileGrip.support = 0.47 + close * 0.27;
+      tileGrip.wristRoll = -0.055 * close + 0.085 * open;
+      pinch = tileGrip;
+    }
     if (offer > 0) {
       passGrip.wristRoll = 0.64 * offer;
       passGrip.thumb = T.MathUtils.lerp(curl, 0.18, offer);

@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { humanoidBones, solveHumanoidLimb } from '../../../games/tiranastreets/street-career/humanoidRig.mjs';
 import { releaseModel, cushionHeight, texasActionPhase, applyTexasHandAction } from './texasSeatAssets.js';
+import { TEXAS_FOLD_TIMING } from './texasSurface.js';
 
 // Only three local files across up to seven opponents. Keep the bundled
 // Chess rig and the CC0 Quaternius meshes under their existing game terms.
@@ -122,7 +123,8 @@ export function createOpponent(source,theme,layout) {
   }
   const headRest=head.rotation.clone(), spineRest=spine.rotation.clone();
   const baseY=root.position.y;
-  const hands = applyTexasHandAction(root,bones);
+  const referenceFold = theme.model === 'chess' && theme.preserveMaterials;
+  const hands = applyTexasHandAction(root,bones,{referenceFold});
   function pose(seat,now,reduced) {
     const phase = texasActionPhase(seat,now,reduced);
     const effort = Math.sin(phase*Math.PI)**2;
@@ -131,7 +133,16 @@ export function createOpponent(source,theme,layout) {
     const breathe = reduced ? 0 : Math.sin(clock*1.64+seat.index)*.013;
     head.rotation.x = headRest.x+.11+.23*peek+breathe;
     head.rotation.y = headRest.y+(reduced ? 0 : .12*Math.sin(clock*.67+seat.index*2));
-    spine.rotation.x = spineRest.x+.058+breathe+(peek ? .09 : .26)*effort;
+    let reach = (peek ? .09 : .26)*effort;
+    if (referenceFold && phase && seat.pokerAction === 'FOLD') {
+      const {contact,follow,duration} = TEXAS_FOLD_TIMING;
+      const age = phase * duration;
+      const chairRadius = Math.hypot(seat.group.position.x,seat.group.position.z);
+      const foldLean = THREE.MathUtils.clamp(.52 + 1.2*(chairRadius-3.31),.19,.52);
+      reach = foldLean * THREE.MathUtils.smoothstep(age,0,contact) *
+        (1-THREE.MathUtils.smoothstep(age,follow,duration));
+    }
+    spine.rotation.x = spineRest.x+.058+breathe+reach;
     hands(seat.pokerAction,phase,seat.group,root.position.y-baseY,seat);
   }
   return {root,bones,pose};
