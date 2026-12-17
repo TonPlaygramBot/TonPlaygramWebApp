@@ -150,7 +150,8 @@ test('Domino · plate children resolve to an actionable side, and arrivals use o
     `
  const drawMotion={matches:false},human=1,DOMINO_WIDTH=.13, DOMINO_LENGTH=.19, DRAW_ANIM_DURATION=760;
  const orientDominoFlat=o=>o.rotation.x=-Math.PI/2;
- const seatedPlayers={receive(...a){calls.push(a)}};
+ const VIEW_MODES={threeD:"3d"},cameraViewMode=VIEW_MODES.threeD;
+ const seatedPlayers={receive(...a){calls.push(a);return true;}};
  const refreshTurnControls=()=>{};
  ${helpers}
  return {spawnDrawAnimation,bindDrawDestination,updateDrawAnimations,findPickRoot};

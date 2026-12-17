@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as T from '../webapp/node_modules/three/build/three.module.js';
 import { GLTFLoader } from '../webapp/node_modules/three/examples/jsm/loaders/GLTFLoader.js';
-import { createTablePlayers, fitSeatModel, TABLE_CARD_RELEASE, ARENA_BOARD_HUMAN_URL, ARENA_BOARD_HUMAN_HEIGHT } from '../webapp/src/pages/Games/shared/tablePlayers.js';
+import { humanoidBones } from '../webapp/src/games/tiranastreets/street-career/humanoidRig.mjs';
+import { createTablePlayers, createTableFingerBend, fitSeatModel, TABLE_CARD_RELEASE, ARENA_BOARD_HUMAN_URL, ARENA_BOARD_HUMAN_HEIGHT } from '../webapp/src/pages/Games/shared/tablePlayers.js';
 import { TURI_MODEL_URL } from '../webapp/src/config/playerCharacter.js';
 import { murlanFanShape, createMurlanHand, fanMetrics } from '../webapp/src/pages/Games/shared/murlanHand.js';
 import { murlanSeatGrip } from '../webapp/src/pages/Games/shared/murlanSeatGrip.js';
@@ -637,4 +638,68 @@ test('Domino catches the earliest eligible draw even when two tiles enter the wi
   await run({ frames: [710], expected: [] }); // neither starts a stale wrist action
   await run({ frames: [365], expected: [82], missingFirst: true });
   await run({ frames: [365], expected: [], reduced: true });
+});
+
+test('original board cast and Turi bend mapped phalanges towards the palm on both hands', async () => {
+  for (const url of [ARENA_BOARD_HUMAN_URL, TURI_MODEL_URL]) {
+    const model = await glb(url);
+    const bones = humanoidBones(model);
+    const world = (bone) => bone.getWorldPosition(vector());
+    for (const side of ['left', 'right']) {
+      const hand = bones.get(side + 'hand');
+      const digit = (name) => bones.get(side + 'hand' + name);
+      const index = digit('index1'), pinky = digit('pinky1');
+      const palm = world(digit('middle1')).sub(world(hand))
+        .cross(world(index).sub(world(pinky))).normalize();
+      if (world(digit('thumb3')).sub(world(hand)).dot(palm) < 0) palm.negate();
+      const chains = ['index', 'middle', 'ring', 'pinky'].flatMap((name) =>
+        [1, 2].map((i) => {
+          const bone = digit(name + i);
+          const forward = world(digit(name + (i + 1))).sub(world(bone)).normalize();
+          const axis = forward.clone().cross(palm).normalize()
+            .applyQuaternion(bone.getWorldQuaternion(new T.Quaternion()).invert());
+          return { bone, axis, rest: bone.quaternion.clone() };
+        })
+      );
+      const thumb = digit('thumb3');
+      const distance = world(thumb).distanceTo(world(index));
+      const flex = createTableFingerBend(bones, side);
+      flex(0.47, { index: 1.56, thumb: 2.02, support: 0.75 });
+      for (const { bone, axis, rest } of chains) {
+        const delta = rest.clone().invert().multiply(bone.quaternion);
+        const actualAxis = new T.Vector3(delta.x, delta.y, delta.z).normalize();
+        assert.ok(actualAxis.dot(axis) > 0.999, side + ' hinge must be aligned to its own palm plane');
+        assert.ok(rest.angleTo(bone.quaternion) < 0.56, side + ' angle limit');
+      }
+      assert.ok(world(thumb).distanceTo(world(index)) < distance, side + ' thumb opposes the index');
+      flex(0);
+      for (const { bone, rest } of chains) assert.ok(rest.clone().normalize().angleTo(bone.quaternion.clone().normalize()) < 1e-7);
+    }
+  }
+});
+
+test('actual Domino model opens its pickup digits, pinches at pickup, then releases them', async () => {
+  const { controller, parent } = table({ kind: 'domino', count: 2, deferLocal: true });
+  const actor = (await controller.ready)[1];
+  const index = actor.bones.get('righthandindex2');
+  const thumb = actor.bones.get('righthandthumb2');
+  const idleIndex = index.quaternion.clone().normalize();
+  const idleThumb = thumb.quaternion.clone().normalize();
+  const slot = vector();
+  controller.slot(1, 1, 7, slot);
+  const target = new T.Vector3(0, 0.728, 0.27);
+  const start = 1000;
+  controller.begin(1, slot, target, start, 1000);
+  const at = (phase) => {
+    controller.update(start + 1000 * phase, null, 1);
+    return [idleIndex.angleTo(index.quaternion.clone().normalize()), idleThumb.angleTo(thumb.quaternion.clone().normalize())];
+  };
+  const approach = at(0.10), closed = at(0.20), after = at(0.66), rest = at(1);
+  for (let i = 0; i < 2; i++) {
+    assert.ok(closed[i] > approach[i] + 0.035, 'closed grip after approach');
+    assert.ok(closed[i] > after[i] + 0.035, 'releases by follow-through');
+    assert.ok(rest[i] < 1e-6, 'return to rest');
+  }
+  controller.dispose();
+  assert.equal(parent.children.length, 2);
 });
