@@ -7,7 +7,7 @@ import {reviewedBuildingHeight} from '../tirana-city-source/reviewedBuildingHeig
 import {facadeEdges} from '../tirana-city-source/sourceCore.mjs';
 import {buildingGround} from '../tirana-east/terrainCore.mjs';
 import {selimBalustrades} from '../tirana-east/selimBalustrades';
-import {windowRows} from './buildingAppearance';
+import {sourceBuildingColour,windowRows} from './buildingAppearance';
 import {MappedBuildingCells} from './MappedBuildingCells';
 import {reviewedFrontage} from './reviewedFrontage.mjs';
 
@@ -161,4 +161,12 @@ test('the rails at Selim Brahja meet at the corner outside both walls',()=>{
   return new T.Vector2(edge.a[0]+edge.ux*u+edge.nx*rail.z,edge.a[1]+edge.uz*u+edge.nz*rail.z);
  });
  assert.ok(tips[0].distanceTo(tips[1])<.035);
+});
+
+test('the plaster palette leaves reviewed paint, source material and roof colors intact',()=>{
+ const placeholder={id:'0',h:3.2,tags:{},p:[[0,0],[4,0],[4,5],[0,5]]};
+ assert.equal(sourceBuildingColour(placeholder,false).getHex(),0xd0bfa7);
+ assert.equal(sourceBuildingColour({...placeholder,reviewedWall:0xe1d2b9}).getHex(),0xe1d2b9);
+ assert.equal(sourceBuildingColour({...placeholder,reviewedWall:0xe1d2b9,tags:{'building:material':'brick'}}).getHex(),0xa57361);
+ assert.equal(sourceBuildingColour({...placeholder,tags:{'roof:colour':'#936445'}},false).getHex(),0x936445);
 });
