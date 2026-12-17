@@ -150,6 +150,40 @@ export function placeCard(mesh, position, facing, { duration = 0, delay = 0, dec
   }, delay, startedAt);
 }
 
+export function texasHoleCardFace(folded, isHuman, showdown) {
+  return !folded && (isHuman || showdown) ? 'front' : 'back';
+}
+
+// Presentation state only. A second fold must not retarget a pair that
+// is still waiting for its owner's wrist to release it.
+export function createTexasFoldPile() {
+  let handId;
+  const ranks = new Map();
+  return {
+    sync(nextHandId, players) {
+      if (nextHandId !== handId) {
+        ranks.clear();
+        handId = nextHandId;
+      }
+      players.forEach((player, seat) => {
+        if (player?.folded && !ranks.has(seat)) ranks.set(seat, ranks.size);
+      });
+    },
+    place(mesh, seat, seatIndex, cardIndex, pile, facing, startedAt) {
+      const layer = ranks.get(seatIndex) * 2 + cardIndex;
+      if (mesh.userData.foldHand === handId && mesh.userData.foldLayer === layer) return;
+      placeFoldedCard(mesh, seat, cardIndex, pile, layer, facing, startedAt);
+      mesh.userData.foldHand = handId;
+      mesh.userData.foldLayer = layer;
+    }
+  };
+}
+
+export function clearTexasFoldSlot(mesh) {
+  delete mesh.userData.foldHand;
+  delete mesh.userData.foldLayer;
+}
+
 // The caller has already set the face to back. Settle in the owner's
 // hand slot first, even when this fold interrupts a lifted local peek.
 export function placeFoldedCard(mesh, seat, cardIndex, pile, layer, facing, startedAt) {
