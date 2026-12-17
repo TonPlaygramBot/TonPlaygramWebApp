@@ -360,3 +360,102 @@ test('Murlan overlap and shoulder scale preserve privacy and reachable contact o
     baseline.controller.dispose();
   }
 });
+
+test('Murlan pinch opens on approach, follows the held card, and releases smoothly on original rigs', async () => {
+  const { controller, parent, motion } = table({ deferLocal: true, handStyle: murlanSeatGrip });
+  const actors = await controller.ready;
+  try {
+    for (let i=1; i<actors.length; i++) {
+      const { root, bones } = actors[i];
+      const joints = ['righthandthumb1', 'righthandindex2', 'righthandmiddle2', 'righthand'];
+      const sample = () => joints.map(name => bones.get(name).quaternion.clone());
+      const left = () => bones.get('lefthandmiddle1').quaternion.clone();
+      const origin = vector();
+      controller.slot(i, 4, 13, origin);
+      const at = i*2000;
+      controller.update(at, null, i);
+      const rest = sample(), leftRest = left();
+      const move = controller.begin(i, origin, new T.Vector3(0, .728, .27), at, 960);
+      const captures = [];
+      let before = rest;
+      const maxStep = [0, 0, 0];
+      const mark = new Set([6,12,23,29,40,60]);
+      for (let frame=0; frame<=60; frame++) {
+        const phase = frame/60;
+        controller.update(at+phase*960, null, i);
+        const state = sample();
+        for (let j=0;j<3;j++) maxStep[j] = Math.max(maxStep[j], before[j].angleTo(state[j]));
+        if (mark.has(frame)) captures.push(state);
+        before = state;
+      }
+      const [approach, picked, carrying, leaving, open, idle] = captures;
+      for (let j=0;j<2;j++) {
+        assert.ok(approach[j].angleTo(picked[j]) > (j === 0 ? .13 : .18), root.name + ' pinch');
+        assert.ok(picked[j].angleTo(carrying[j]) < .012, root.name + ' grip holds');
+        assert.ok(carrying[j].angleTo(leaving[j]) < .012, root.name + ' no early release');
+        assert.ok(open[j].angleTo(carrying[j]) > (j === 0 ? .09 : .11), root.name + ' opens after release');
+        assert.ok(idle[j].angleTo(rest[j]) < .012, root.name + ' recovers idle');
+        assert.ok(maxStep[j] < .115, root.name + ' no finger snap');
+      }
+      assert.ok(approach[2].angleTo(picked[2]) < approach[1].angleTo(picked[1]), 'support finger is less curled than index');
+      assert.ok(left().angleTo(leftRest) < .01, 'support hand holds its own deck pose');
+      assert.ok(controller.place(move, 0, vector()).distanceTo(origin) < 1e-7);
+      motion.matches = true;
+      const safe = sample();
+      assert.equal(controller.begin(i, origin, new T.Vector3(), at+1000, 960), null);
+      controller.update(at+1250, null, i);
+      assert.ok(sample()[0].angleTo(safe[0]) < .012, 'reduced motion remains at rest');
+      motion.matches = false;
+    }
+    assert.ok(parent.children.length > 0);
+  } finally {
+    controller.dispose();
+  }
+});
+
+test('Domino reads the rack, opens a palm to pass, and returns planted on real rigs', async () => {
+  const played = table({kind:'domino'}), calm = table({kind:'domino'});
+  try {
+    const [actors, controls] = await Promise.all([played.controller.ready, calm.controller.ready]);
+    const length = 680;
+    const point = (a,n) => a.root.parent.worldToLocal(a.bones.get(n).getWorldPosition(vector()));
+    for (const [i,actor] of actors.entries()) {
+      const at = 1000 + i * length * 2;
+      const control = controls[i], pose = (fraction) => {
+        const now = at + fraction * length;
+        played.controller.update(now,null,i);
+        calm.controller.update(now,null,i);
+      };
+      played.controller.gesture(i,'PASS',at);
+      pose(.18);
+      assert.ok(actor.bones.get('head').rotation.x-control.bones.get('head').rotation.x > .105);
+      pose(.51);
+      const hand = point(actor,'righthand'), rest = point(control,'righthand');
+      assert.ok(hand.y - rest.y > .06,'wrist comes away from the rack');
+      assert.ok(hand.y - rest.y < .19,'wrist stays in a natural seated range');
+      assert.ok(actor.bones.get('righthandindex2').rotation.x < control.bones.get('righthandindex2').rotation.x - .03,'right index opens');
+      assert.ok(point(actor,'lefthand').distanceTo(point(control,'lefthand')) < .018,'left stays on the rack');
+      for (const name of ['hips','leftfoot','rightfoot']) assert.ok(point(actor,name).distanceTo(point(control,name)) < 1e-5);
+      pose(1.1);
+      assert.ok(point(actor,'righthand').distanceTo(point(control,'righthand'))<.026,'returns to rack');
+    }
+  } finally {
+    played.controller.dispose(); calm.controller.dispose();
+  }
+});
+
+test('Domino PASS respects reduced motion without rolling the wrist', async () => {
+  const [played, calm] = [table({kind:'domino',count:2}), table({kind:'domino',count:2})];
+  try {
+    const [[,actor],[,control]] = await Promise.all([played.controller.ready,calm.controller.ready]);
+    played.motion.matches = calm.motion.matches = true;
+    played.controller.gesture(1,'PASS',1000);
+    played.controller.update(1345,null,1); calm.controller.update(1345,null,1);
+    for (const name of ['head','spine','righthand','righthandindex2']) {
+      const a=actor.bones.get(name).quaternion,b=control.bones.get(name).quaternion;
+      assert.ok(a.angleTo(b)<1e-6,name);
+    }
+  } finally {
+    played.controller.dispose(); calm.controller.dispose();
+  }
+});

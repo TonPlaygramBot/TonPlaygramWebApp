@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as THREE from '../webapp/node_modules/three/build/three.module.js';
 import { GLTFLoader } from '../webapp/node_modules/three/examples/jsm/loaders/GLTFLoader.js';
-import { seatSurface } from '../webapp/src/pages/Games/shared/texasSurface.js';
+import { seatSurface, holePosition, TEXAS_FOLD_TIMING } from '../webapp/src/pages/Games/shared/texasSurface.js';
 import { humanoidBones } from '../webapp/src/games/tiranastreets/street-career/humanoidRig.mjs';
 import {
   createTexasOpponents, runTexasCharacterPoseAction
@@ -72,6 +72,8 @@ test('eight Texas chairs use one local player, seven distinct outfits and three 
     assert.ok(head.y>1.2 && head.y<1.7);
     assert.ok(local('leftleg').z>.69 && local('leftfoot').y<-.2);
     const rest=hand();
+    const wrist=bones.get('righthand');
+    const restWrist=wrist.quaternion.clone();
     for (const [action,dt] of [['CARDS',420],['FOLD',340],['CHECK',180],['CHIP',405]]) {
       runTexasCharacterPoseAction(seat,action);
       seat.pokerActionAt=start;
@@ -79,7 +81,18 @@ test('eight Texas chairs use one local player, seven distinct outfits and three 
       model.updateWorldMatrix(true,true);
       assert.ok(rest.distanceTo(hand())>.05,model.name+' '+action);
       if (action==='CARDS') assert.ok(hand().y>rest.y);
-      if (action==='FOLD') assert.ok(hand().x>rest.x+.12);
+      if (action==='FOLD') {
+        const target=holePosition(seat,0).addScaledVector(seat.forward,.135);
+        target.y += .095;
+        const pickup=seat.group.worldToLocal(target);
+        manager.update(start+TEXAS_FOLD_TIMING.contact,false);
+        const contact=hand();
+        assert.ok(contact.distanceTo(pickup)<rest.distanceTo(pickup)*.88,model.name+' contact');
+        manager.update(start+TEXAS_FOLD_TIMING.release,false);
+        assert.ok(wrist.quaternion.angleTo(restWrist)>.18,model.name+' release');
+        manager.update(start+TEXAS_FOLD_TIMING.follow,false);
+        assert.ok(hand().z>contact.z+.025,model.name+' follow-through');
+      }
       if (action==='CHIP') {
         const pick=seat.group.worldToLocal(seat.chipAnchor.clone()).add(new THREE.Vector3(0,.074,0));
         manager.update(start+227,false);
@@ -97,6 +110,7 @@ test('eight Texas chairs use one local player, seven distinct outfits and three 
       }
       manager.update(start+946,false);
       assert.ok(hand().distanceTo(rest)<.065);
+      assert.ok(wrist.quaternion.angleTo(restWrist)<.001);
       start+=2000;
     }
   }

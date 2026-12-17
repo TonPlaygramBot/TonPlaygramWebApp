@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { holePosition, TEXAS_FOLD_TIMING } from './texasSurface.js';
 import { solveHumanoidLimb } from '../../../games/tiranastreets/street-career/humanoidRig.mjs';
 
 export function releaseModel(...roots) {
@@ -37,7 +38,7 @@ export function cushionHeight(seat, fallback) {
   return fallback;
 }
 
-const durations = { CARDS: 880, FOLD: 670, CHIP: 810, CHECK: 580 };
+const durations = { CARDS: 880, FOLD: TEXAS_FOLD_TIMING.duration, CHIP: 810, CHECK: 580 };
 
 export function texasActionPhase(seat, now, reduced) {
   const elapsed = now-seat.pokerActionAt;
@@ -51,19 +52,26 @@ export function applyTexasHandAction(root, bones) {
   const point = new THREE.Vector3();
   const chips = new THREE.Vector3();
   const wager = new THREE.Vector3();
+  const card = new THREE.Vector3();
+  const push = new THREE.Vector3();
   const arms = ['left','right'].map(side=>{
     const upper = bones.get(side+'arm'), lower = bones.get(side+'forearm');
-    const origin = bones.get(side+'hand').getWorldPosition(new THREE.Vector3());
-    return {side, upper, lower, origin, a:upper.quaternion.clone(), b:lower.quaternion.clone()};
+    const wrist = bones.get(side+'hand');
+    const origin = wrist.getWorldPosition(new THREE.Vector3());
+    return {side, upper, lower, wrist, origin, a:upper.quaternion.clone(), b:lower.quaternion.clone(), palm:wrist.quaternion.clone()};
   });
-  let moving = false;
+  let moving = false, foldingWrist = false;
   return (action,phase,chair,lift=0,seat)=>{
     if (!moving && !phase) return;
     moving = !!phase;
     const effort = Math.sin(phase*Math.PI)**2;
-    for (const {side,upper,lower,origin,a,b} of arms) {
+    for (const {side,upper,lower,wrist,origin,a,b,palm} of arms) {
       upper.quaternion.copy(a);
       lower.quaternion.copy(b);
+      if (side==='right' && foldingWrist) {
+        wrist.quaternion.copy(palm);
+        foldingWrist = false;
+      }
       if (!phase || (action!=='CARDS' && side==='left')) continue;
       point.copy(origin);
       point.y += lift;
@@ -72,9 +80,28 @@ export function applyTexasHandAction(root, bones) {
         point.y += .14*effort;
         point.z += .144*effort;
       } else if (action==='FOLD') {
-        point.x += .38*effort;
-        point.z += .39*effort;
-        point.y -= .09*effort;
+        const parent = seat?.group?.parent;
+        if (parent && seat.cardAnchor && seat.right && seat.forward) {
+          const t = phase * TEXAS_FOLD_TIMING.duration;
+          const {contact,release,follow,duration} = TEXAS_FOLD_TIMING;
+          // The wrist is behind the fingertips, which reach across the card
+          // edge. Keep the full push within the seated actor's arm reach.
+          card.copy(holePosition(seat,0)).addScaledVector(seat.forward,.135);
+          card.y += .095;
+          push.copy(card).addScaledVector(seat.forward,-.265).addScaledVector(seat.right,.08);
+          push.y += .018;
+          for (const target of [card,push]) chair.worldToLocal(parent.localToWorld(target));
+          if (t < contact) point.lerp(card,THREE.MathUtils.smoothstep(t,0,contact));
+          else if (t < follow) point.copy(card).lerp(push,THREE.MathUtils.smoothstep(t,contact,follow));
+          else point.lerp(push,1-THREE.MathUtils.smoothstep(t,follow,duration));
+          const flick = THREE.MathUtils.smoothstep(t,contact,release)*(1-THREE.MathUtils.smoothstep(t,release,follow));
+          wrist.rotateX(-.21*flick);
+          foldingWrist = true;
+        } else {
+          point.x += .38*effort;
+          point.z += .39*effort;
+          point.y -= .09*effort;
+        }
       } else if (action==='CHIP') {
         const parent = seat?.group?.parent;
         if (parent && seat.chipAnchor && seat.betAnchor) {
