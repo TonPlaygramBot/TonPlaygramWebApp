@@ -38,6 +38,20 @@ test('every one of the 17 selectable tables has an explicit footprint', () => {
   for (const option of CHESS_TABLE_OPTIONS) assert.ok(CHECKERS_TABLE_FOOTPRINTS[option.id], option.id);
 });
 
+for (const option of CHESS_TABLE_OPTIONS.filter(option => option.source === 'polyhaven')) {
+  test(`${option.id}: its original replacement supports all four board corners and clears seated legs`, () => {
+    const table = createTable('murlan-default');
+    fitCheckersTable(table.group, { tableId: option.id, surfaceY: tableY });
+    assert.equal(countLegIntersections(table.group, points), 0);
+    assert.equal(table.surfaceY, tableY);
+    for (const x of [-tile * 4 * 1.14, tile * 4 * 1.14]) for (const z of [-tile * 4 * 1.14, tile * 4 * 1.14]) {
+      const ray = new THREE.Raycaster(new THREE.Vector3(x, tableY + 0.3, z), new THREE.Vector3(0, -1, 0));
+      assert.ok(ray.intersectObject(table.group, true)[0]?.point.y >= tableY - 0.035);
+    }
+    table.dispose();
+  });
+}
+
 test('an imported single-mesh table with a long underframe also clears legs', () => {
   // Stress fixture for a combined mesh, not a substitute for inspecting each
   // remote Poly Haven asset. UVs and material groups must survive the fit.

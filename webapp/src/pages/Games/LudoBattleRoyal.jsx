@@ -4590,6 +4590,20 @@ function getTableWidthScale(tableThemeId) {
   return 1.03;
 }
 
+function buildLudoArenaTable(arena, renderer, tableTheme, tableFinish, tableCloth) {
+  const legacyGeometry = tableTheme?.source === 'polyhaven' && tableTheme?.assetId;
+  const tableRadius = legacyGeometry
+    ? TABLE_MODEL_TARGET_DIAMETER * TABLE_SIDE_EXPANSION_FACTOR * getTableWidthScale(tableTheme.id) / 2
+    : TABLE_RADIUS * TABLE_VISUAL_SCALE;
+  const table = createMurlanStyleTable({
+    arena, renderer, tableRadius, tableHeight: TABLE_HEIGHT, floorY: LUDO_TABLE_FLOOR_Y,
+    flushPlayingSurface: true, woodOption: tableFinish?.woodOption ?? DEFAULT_WOOD_OPTION,
+    clothOption: tableCloth, baseOption: DEFAULT_BASE_OPTION, includeBase: true,
+    rotationY: legacyGeometry ? tableTheme.rotationY ?? 0 : 0
+  });
+  return { ...table, themeId: tableTheme?.id || table.shapeId };
+}
+
 function applyBoardGroupScale(boardGroup, tableInfo) {
   if (!boardGroup) return;
   const scale = tableInfo?.group?.scale;
@@ -4797,20 +4811,8 @@ async function buildChairTemplate(theme, renderer = null, textureOptions = {}) {
   const preserve = shouldPreserveChairMaterials(theme);
   try {
     if (theme?.source === 'polyhaven' && theme?.assetId) {
-      const model = await createPolyhavenInstance(
-        theme.assetId,
-        TARGET_CHAIR_SIZE.y - TARGET_CHAIR_MIN_Y,
-        theme.modelRotation || 0,
-        renderer,
-        textureOptions,
-        preserve
-      );
-      fitChairModelToFootprint(model);
-      return {
-        chairTemplate: model,
-        materials: extractChairMaterials(model),
-        preserveOriginal: true
-      };
+      const original = createProceduralChair(theme);
+      return { ...original, preserveOriginal: true };
     }
 
     const gltfChair = await loadGltfChair();
@@ -7832,73 +7834,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
       const token = ++tableBuildTokenRef.current;
       const previous = arena.tableInfo;
 
-      let tableInfo = null;
-
-      const textureOptions = {
-        textureLoader: textureLoaderRef.current,
-        maxAnisotropy: maxAnisotropyRef.current ?? 1,
-        fallbackTexture: fallbackTextureRef.current,
-        textureCache: textureCacheRef.current,
-        preferredTextureSizes: textureResolutionStack
-      };
-
-      if (tableTheme?.source === 'polyhaven' && tableTheme?.assetId) {
-        try {
-          const model = await createPolyhavenInstance(
-            tableTheme.assetId,
-            TABLE_HEIGHT,
-            tableTheme.rotationY || 0,
-            renderer,
-            textureOptions
-          );
-          if (tableBuildTokenRef.current !== token) {
-            disposeObjectResources(model);
-            return null;
-          }
-          const tableGroup = new THREE.Group();
-          tableGroup.add(model);
-          const { surfaceY, radius } = fitTableModelToArena(model, tableTheme?.id);
-          arena.arenaGroup.add(tableGroup);
-          tableInfo = {
-            group: tableGroup,
-            surfaceY,
-            tableHeight: surfaceY,
-            radius,
-            dispose: () => {
-              disposeObjectResources(tableGroup);
-              if (tableGroup.parent) tableGroup.parent.remove(tableGroup);
-            },
-            materials: null,
-            shapeId: tableTheme.id,
-            rotationY: tableTheme.rotationY ?? 0,
-            themeId: tableTheme.id,
-            getOuterRadius: () => radius,
-            getInnerRadius: () => radius * 0.72
-          };
-        } catch (error) {
-          if (tableBuildTokenRef.current !== token) return null;
-          console.warn('Failed to load Poly Haven table', error);
-        }
-      }
-
-      if (!tableInfo) {
-        const woodOption = tableFinish?.woodOption ?? DEFAULT_WOOD_OPTION;
-        const clothOption = tableCloth;
-        const baseOption = DEFAULT_BASE_OPTION;
-        const procedural = createMurlanStyleTable({
-          arena: arena.arenaGroup,
-          renderer,
-          tableRadius: TABLE_RADIUS * TABLE_VISUAL_SCALE,
-          tableHeight: TABLE_HEIGHT,
-          floorY: LUDO_TABLE_FLOOR_Y,
-          flushPlayingSurface: true,
-          woodOption,
-          clothOption,
-          baseOption,
-          includeBase: true
-        });
-        tableInfo = { ...procedural, themeId: tableTheme?.id || procedural.shapeId };
-      }
+      const tableInfo = buildLudoArenaTable(arena.arenaGroup, renderer, tableTheme, tableFinish, tableCloth);
 
       if (tableBuildTokenRef.current !== token) {
         tableInfo.dispose?.();
@@ -9002,63 +8938,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
       preferredTextureSizes: textureResolutionStack
     };
 
-    if (tableTheme?.source === 'polyhaven' && tableTheme?.assetId) {
-      try {
-        const model = await createPolyhavenInstance(
-          tableTheme.assetId,
-          TABLE_HEIGHT,
-          tableTheme.rotationY || 0,
-          renderer,
-          textureOptions
-        );
-        if (cancelled) {
-          disposeObjectResources(model);
-          return;
-        }
-        const tableGroup = new THREE.Group();
-        tableGroup.add(model);
-        const { surfaceY, radius } = fitTableModelToArena(model, tableTheme?.id);
-        arenaGroup.add(tableGroup);
-        tableInfo = {
-          group: tableGroup,
-          surfaceY,
-          tableHeight: surfaceY,
-          radius,
-          dispose: () => {
-            disposeObjectResources(tableGroup);
-            if (tableGroup.parent) tableGroup.parent.remove(tableGroup);
-          },
-          materials: null,
-          shapeId: tableTheme.id,
-          rotationY: tableTheme.rotationY ?? 0,
-          themeId: tableTheme.id,
-          getOuterRadius: () => radius,
-          getInnerRadius: () => radius * 0.72
-        };
-      } catch (error) {
-        if (cancelled) return;
-        console.warn('Failed to load Poly Haven table', error);
-      }
-    }
-
-    if (!tableInfo) {
-      const woodOption = tableFinish?.woodOption ?? DEFAULT_WOOD_OPTION;
-      const clothOption = tableCloth;
-      const baseOption = DEFAULT_BASE_OPTION;
-      const procedural = createMurlanStyleTable({
-        arena: arenaGroup,
-        renderer,
-        tableRadius: TABLE_RADIUS * TABLE_VISUAL_SCALE,
-        tableHeight: TABLE_HEIGHT,
-        floorY: LUDO_TABLE_FLOOR_Y,
-        flushPlayingSurface: true,
-        woodOption,
-        clothOption,
-        baseOption,
-        includeBase: true
-      });
-      tableInfo = { ...procedural, themeId: tableTheme?.id || procedural.shapeId };
-    }
+    tableInfo = buildLudoArenaTable(arenaGroup, renderer, tableTheme, tableFinish, tableCloth);
     updateTokenSurfaceOffset(tableInfo.themeId || tableTheme?.id || 'murlan-default');
 
     const boardGroup = new THREE.Group();

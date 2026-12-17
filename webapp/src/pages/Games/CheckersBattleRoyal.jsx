@@ -1156,7 +1156,11 @@ async function buildPolyhavenChairTemplate(assetId, renderer = null) {
 
 async function buildChairTemplateForOption(chairOption, renderer = null) {
   if (chairOption?.source === 'polyhaven' && chairOption?.assetId) {
-    return buildPolyhavenChairTemplate(chairOption.assetId, renderer);
+    return createProceduralChairFallback(
+      chairOption?.primary ?? chairOption?.seatColor ?? '#394760',
+      chairOption?.legColor ?? '#111827',
+      chairOption.id
+    );
   }
   const cacheKey = chairOption?.source ? 'mapped-chair' : 'arena:' + arenaChairStyle(chairOption?.id);
   if (CHAIR_TEMPLATE_CACHE.has(cacheKey)) {
@@ -1244,6 +1248,21 @@ async function buildPolyhavenTableTemplate(assetId, renderer = null) {
   fitTableModelToFootprint(model, assetId);
   TABLE_TEMPLATE_CACHE.set(cacheKey, model.clone(true));
   return model;
+}
+
+function createCheckersArenaTable(scene, renderer, appearance) {
+  const desiredShapeId = CHECKERS_TABLE_SHAPE_BY_ID[appearance.tableId] || 'classicOctagon';
+  const shapeOption = TABLE_SHAPE_OPTIONS.find(shape => shape.id === desiredShapeId) || TABLE_SHAPE_OPTIONS[0];
+  const finish = MURLAN_TABLE_FINISHES.find(f => f.id === appearance.tableFinish) || MURLAN_TABLE_FINISHES[0];
+  const clothOption = TABLE_CLOTH_OPTIONS.find(option => option.id === appearance.tableCloth) || TABLE_CLOTH_OPTIONS[0];
+  const table = createMurlanStyleTable({
+    arena: scene, renderer, tableRadius: TABLE_RADIUS, tableHeight: TABLE_HEIGHT,
+    floorY: CHECKERS_TABLE_BASE_FLOOR_Y, flushPlayingSurface: true, pedestalHeightScale: 1.14,
+    woodOption: finish?.woodOption, clothOption, shapeOption
+  });
+  table.userData = { selectedTableId: appearance.tableId };
+  fitCheckersTable(table.group, { tableId: appearance.tableId, surfaceY: TABLE_HEIGHT });
+  return table;
 }
 
 function createProceduralChairFallback(chairColor, legColor, id) {
@@ -2382,67 +2401,10 @@ export default function CheckersBattleRoyal() {
       void (async () => {
         const tableRequest = ++tableLoadRequestRef.current;
         try {
-          const selectedTableOption =
-            CHESS_TABLE_OPTIONS.find((option) => option.id === appearance.tableId) ||
-            CHESS_TABLE_OPTIONS[0];
-          if (
-            selectedTableOption?.source === 'polyhaven' &&
-            selectedTableOption?.assetId
-          ) {
-            const tableModel = await buildPolyhavenTableTemplate(
-              selectedTableOption.assetId,
-              renderer
-            );
-            if (sceneDisposed || tableRequest !== tableLoadRequestRef.current) return;
-            tableRef.current?.dispose?.();
-            scene.add(tableModel);
-            tableRef.current = {
-              group: tableModel,
-              shapeId: `polyhaven:${selectedTableOption.assetId}`,
-              userData: { selectedTableId: appearance.tableId },
-              dispose: () => {
-                tableModel.parent?.remove?.(tableModel);
-                disposeGroupMeshes(tableModel, {
-                  disposeGeometry: false,
-                  disposeMaterials: false
-                });
-              }
-            };
-          } else {
-            const desiredShapeId =
-              CHECKERS_TABLE_SHAPE_BY_ID[appearance.tableId] || 'classicOctagon';
-            const desiredShape =
-              TABLE_SHAPE_OPTIONS.find((shape) => shape.id === desiredShapeId) ||
-              TABLE_SHAPE_OPTIONS[0];
-            const table = createMurlanStyleTable({
-              arena: scene,
-              renderer,
-              tableRadius: TABLE_RADIUS,
-              tableHeight: TABLE_HEIGHT,
-              floorY: CHECKERS_TABLE_BASE_FLOOR_Y,
-              flushPlayingSurface: true,
-              pedestalHeightScale: 1.14,
-              shapeOption: desiredShape
-            });
-            table.userData = { selectedTableId: appearance.tableId };
-            const finish =
-              MURLAN_TABLE_FINISHES.find((f) => f.id === appearance.tableFinish) ||
-              MURLAN_TABLE_FINISHES[0];
-            const cloth =
-              TABLE_CLOTH_OPTIONS.find((clothOpt) => clothOpt.id === appearance.tableCloth) ||
-              TABLE_CLOTH_OPTIONS[0];
-            applyTableMaterials(
-              table.materials,
-              {
-                woodOption: finish?.woodOption,
-                clothOption: cloth
-              },
-              renderer
-            );
-            fitCheckersTable(table.group, { tableId: appearance.tableId, surfaceY: TABLE_HEIGHT });
-            tableRef.current?.dispose?.();
-            tableRef.current = table;
-          }
+          if (sceneDisposed || tableRequest !== tableLoadRequestRef.current) return;
+          const table = createCheckersArenaTable(scene, renderer, appearance);
+          tableRef.current?.dispose?.();
+          tableRef.current = table;
         } catch (error) {
           console.error('Checkers table load failed:', error);
         }
@@ -2988,59 +2950,11 @@ export default function CheckersBattleRoyal() {
     const scene = sceneRef.current;
     if (!scene) return;
 
-    const selectedTableOption =
-      CHESS_TABLE_OPTIONS.find((option) => option.id === appearance.tableId) ||
-      CHESS_TABLE_OPTIONS[0];
-    const selectedIsPolyhaven =
-      selectedTableOption?.source === 'polyhaven' && selectedTableOption?.assetId;
-    const desiredShapeId =
-      CHECKERS_TABLE_SHAPE_BY_ID[appearance.tableId] || 'classicOctagon';
-    const currentShapeId = tableRef.current?.shapeId || 'classicOctagon';
-    const desiredTableIdentity = selectedIsPolyhaven
-      ? `polyhaven:${selectedTableOption.assetId}`
-      : desiredShapeId;
-
-    let appearanceCancelled = false;
-    const rebuildSelectedTable = async () => {
-      const tableRequest = ++tableLoadRequestRef.current;
-      if (selectedIsPolyhaven) {
-        const tableModel = await buildPolyhavenTableTemplate(
-          selectedTableOption.assetId,
-          rendererRef.current
-        );
-        if (appearanceCancelled || sceneRef.current !== scene || tableRequest !== tableLoadRequestRef.current) return;
-        tableRef.current?.dispose?.();
-        scene.add(tableModel);
-        tableRef.current = {
-          group: tableModel,
-          shapeId: `polyhaven:${selectedTableOption.assetId}`,
-          userData: { selectedTableId: appearance.tableId },
-          dispose: () => {
-            tableModel.parent?.remove?.(tableModel);
-            disposeGroupMeshes(tableModel, {
-              disposeGeometry: false,
-              disposeMaterials: false
-            });
-          }
-        };
-      } else {
-        const shapeOption =
-          TABLE_SHAPE_OPTIONS.find((shape) => shape.id === desiredShapeId) ||
-          TABLE_SHAPE_OPTIONS[0];
-        const rebuilt = createMurlanStyleTable({
-          arena: scene,
-          renderer: rendererRef.current,
-          tableRadius: TABLE_RADIUS,
-          tableHeight: TABLE_HEIGHT,
-          floorY: CHECKERS_TABLE_BASE_FLOOR_Y,
-          flushPlayingSurface: true,
-          shapeOption
-        });
-        rebuilt.userData = { selectedTableId: appearance.tableId };
-        fitCheckersTable(rebuilt.group, { tableId: appearance.tableId, surfaceY: TABLE_HEIGHT });
-        tableRef.current?.dispose?.();
-        tableRef.current = rebuilt;
-      }
+    if (!tableRef.current || tableRef.current.userData?.selectedTableId !== appearance.tableId) {
+      tableLoadRequestRef.current += 1;
+      const rebuilt = createCheckersArenaTable(scene, rendererRef.current, appearance);
+      tableRef.current?.dispose?.();
+      tableRef.current = rebuilt;
       alignArenaGroundArtifacts({
         shadowCatcher: shadowCatcherRef.current,
         venue: venueRef.current,
@@ -3048,9 +2962,6 @@ export default function CheckersBattleRoyal() {
         board: gltfBoardRef.current,
         chairs: chairsRef.current
       });
-    };
-    if (!tableRef.current || currentShapeId !== desiredTableIdentity) {
-      void rebuildSelectedTable().catch((error) => console.warn('Checkers table change failed:', error));
     }
     const finish =
       MURLAN_TABLE_FINISHES.find((f) => f.id === appearance.tableFinish) ||
@@ -3058,7 +2969,7 @@ export default function CheckersBattleRoyal() {
     const cloth =
       TABLE_CLOTH_OPTIONS.find((clothOpt) => clothOpt.id === appearance.tableCloth) ||
       TABLE_CLOTH_OPTIONS[0];
-    if (!selectedIsPolyhaven && tableRef.current?.materials) {
+    if (tableRef.current?.materials) {
       applyTableMaterials(
         tableRef.current.materials,
         {

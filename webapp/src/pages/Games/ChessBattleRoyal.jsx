@@ -2221,18 +2221,9 @@ async function buildChessChairTemplate(theme, options = {}) {
   }
   try {
     if (theme?.source === 'polyhaven' && theme?.assetId) {
-      const textureLoader = options.textureLoader || new THREE.TextureLoader();
-      textureLoader.setCrossOrigin?.('anonymous');
-      const model = await createPolyhavenInstance(theme.assetId, 0, options.renderer || null, {
-        textureLoader,
-        maxAnisotropy: options.maxAnisotropy ?? 8,
-        textureCache: options.textureCache || POLYHAVEN_TEXTURE_CACHE,
-        fallbackTexture: options.fallbackTexture || null
-      });
-      fitChairModelToFootprint(model);
-      const materials = extractChairMaterials(model);
-      applyChairThemeMaterials({ chairMaterials: materials }, theme);
-      return { chairTemplate: model, materials };
+      const original = createProceduralChair(theme);
+      original.materials.chairId = theme.chairId ?? 'default';
+      return original;
     }
     const gltfChair = await loadGltfChair();
     applyChairThemeMaterials({ chairMaterials: gltfChair.materials }, theme);
@@ -2278,64 +2269,30 @@ async function buildTableFromTheme(theme, options = {}) {
   } = options;
   if (!arena) throw new Error('buildTableFromTheme requires an arena group');
   const selectedTheme = theme || TABLE_THEME_OPTIONS[0];
-  let tableInfo = null;
-
-  if (selectedTheme?.source === 'polyhaven' && selectedTheme?.assetId) {
-    try {
-      const model = await createPolyhavenInstance(selectedTheme.assetId, 0, renderer, {
-        textureLoader,
-        maxAnisotropy,
-        textureCache,
-        fallbackTexture
-      });
-      const fitted = fitTableModelToArena(model, selectedTheme);
-      if (selectedTheme.rotationY || rotationY) {
-        model.rotation.y += (selectedTheme.rotationY ?? 0) + (rotationY ?? 0);
-      }
-      const group = new THREE.Group();
-      group.add(model);
-      arena.add(group);
-      tableInfo = {
-        group,
-        surfaceY: fitted.surfaceY,
-        radius: fitted.radius,
-        boardLift: fitted.boardLift,
-        dispose: () => {
-          disposeObjectResources(group);
-          group.removeFromParent();
-        },
-        materials: null,
-        shapeId: shapeOption?.id,
-        rotationY: rotationY ?? 0,
-        themeId: selectedTheme.id
-      };
-    } catch (error) {
-      console.warn('Chess Battle Royal: failed to load Poly Haven table', error);
-    }
-  }
-
-  if (!tableInfo) {
-    const fallback = createMurlanStyleTable({
-      arena,
-      renderer,
-      tableRadius,
-      tableHeight,
-      flushPlayingSurface: true,
-      pedestalHeightScale: getPedestalHeightScaleForShape(shapeOption?.id),
-      woodOption,
-      clothOption,
-      baseOption,
-      shapeOption,
-      rotationY,
-      textureLoader,
-      maxAnisotropy,
-      textureCache,
-      fallbackTexture
-    });
-    tableInfo = { ...fallback, themeId: selectedTheme?.id || fallback.shapeId };
-  }
-
-  return tableInfo;
+  const legacyGeometry = selectedTheme?.source === 'polyhaven' && selectedTheme?.assetId;
+  const table = createMurlanStyleTable({
+    arena,
+    renderer,
+    tableRadius,
+    tableHeight: legacyGeometry ? getPolyhavenTableTargetHeight(selectedTheme) : tableHeight,
+    flushPlayingSurface: true,
+    pedestalHeightScale: getPedestalHeightScaleForShape(shapeOption?.id),
+    woodOption,
+    clothOption,
+    baseOption,
+    shapeOption,
+    rotationY: (legacyGeometry ? selectedTheme.rotationY ?? 0 : 0) + rotationY,
+    textureLoader,
+    maxAnisotropy,
+    textureCache,
+    fallbackTexture
+  });
+  return {
+    ...table,
+    rotationY,
+    boardLift: legacyGeometry ? getPolyhavenBoardLift(selectedTheme) : 0,
+    themeId: selectedTheme?.id || table.shapeId
+  };
 }
 
 function createSandTimer(accentColor = '#f4b400') {
@@ -7504,7 +7461,7 @@ function Chess3D({
         void rebuildTable().catch((error) => {
           if (isCurrentAppearance()) console.warn('Chess Battle Royal: failed to switch tables', error);
         });
-      } else if (arena.tableInfo?.materials && tableTheme?.source !== 'polyhaven') {
+      } else if (arena.tableInfo?.materials) {
         applyTableMaterials(arena.tableInfo.materials, { woodOption, clothOption, baseOption }, arena.renderer);
       }
     }
