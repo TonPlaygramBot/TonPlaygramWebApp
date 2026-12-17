@@ -8,7 +8,6 @@ const ease = (value, from, to) => {
 // Measurements in the unscaled 76 cm seating frame. Cards stay real
 // scene meshes so dealing, playing and face-down privacy use one path.
 export const murlanSeatGrip = Object.freeze({
-  avatarScale: 1.18,
   centerY: 0.455,
   crownHeight: 0.018,
   frontZ: 0.374,

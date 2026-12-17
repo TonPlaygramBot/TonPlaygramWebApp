@@ -2,34 +2,21 @@ import * as T from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { TURI_MODEL_URL } from '../../../config/playerCharacter.js';
 import { solveHumanoidLimb } from '../../../games/tiranastreets/street-career/humanoidRig.mjs';
-import { createOpponent, texasModels } from './texasOpponents.js';
+import { createOpponent } from './texasOpponents.js';
 import { releaseModel } from './texasSeatAssets.js';
 
-// Murlan and Domino use the same local opponents and wardrobe as Texas.
-// An independent chair frame keeps the non-uniform furniture scale out of IK.
+// The same bundled Ready Player Me rig used by Checkers/Chess. Ludo and
+// Snake use the uncompressed variant. Don't substitute the athlete bodies.
+export const ARENA_BOARD_HUMAN_URL = '/assets/table-tennis/chess-human.glb';
+// Measured in the 76 cm table unit; raised for the existing portrait
+// cameras without stretching anatomy or moving the card/tile anchors.
+export const ARENA_BOARD_HUMAN_HEIGHT = 2.20;
 const opponents = [
-  { id: 'rpm-current-domino', model: 'chess', build: 0.94, shirt: 0x83acdf, trim: 0x9ab8f2 },
-  {
-    id: 'rpm-67d411-domino',
-    model: 'man',
-    build: 0.93,
-    shirt: 0x982b52,
-    trim: 0xe8bd73,
-    hair: 0x241711,
-    skin: 0xc78f68
-  },
-  {
-    id: 'rpm-67f433-domino',
-    model: 'woman',
-    build: 0.92,
-    shirt: 0xe5c491,
-    trim: 0x355478,
-    hair: 0xa56732,
-    skin: 0xe0b18d
-  }
+  { id: 'arena-board-classic', build: 1, preserveMaterials: true, garmentTint: null },
+  { id: 'arena-board-slate', build: 1, preserveMaterials: true, garmentTint: 0xb7c6df },
+  { id: 'arena-board-walnut', build: 1, preserveMaterials: true, garmentTint: 0xd2b7a2 }
 ];
-const dominoBodyScale = 1.16;
-const local = { id: 'turi', model: 'turi', build: 1, preserveMaterials: true };
+const local = { id: 'turi', build: 1, preserveMaterials: true };
 const v = () => new T.Vector3();
 const q = () => new T.Quaternion();
 const step = (t, a, b) => T.MathUtils.smoothstep(t, a, b);
@@ -64,10 +51,16 @@ export function placementPoint(move, t, out) {
 
 // Orient the knuckles along a table-space direction after each elbow solve.
 // Compute axes from bind data to support the different hands on the four skins.
-function armFor(root, bones, side, frame, contactScale = 1) {
+function armFor(root, bones, side, frame) {
   const hand = bones.get(side + 'hand'),
     knuckle = bones.get(side + 'handmiddle1');
   const dir = knuckle ? hand.worldToLocal(knuckle.getWorldPosition(v())).normalize() : null;
+  const wristToGrip = knuckle
+    ? T.MathUtils.clamp(
+      frame.worldToLocal(hand.getWorldPosition(v())).distanceTo(frame.worldToLocal(knuckle.getWorldPosition(v()))),
+      .035, .14
+    )
+    : .094;
   const joints = ['arm', 'forearm', 'hand'].map((key) => bones.get(side + key));
   const rests = joints.map((j) => j.quaternion.clone().normalize());
   const fingers = [];
@@ -91,7 +84,7 @@ function armFor(root, bones, side, frame, contactScale = 1) {
     roll = q();
   return (contact, axis, curl, pinch) => {
     for (let i = 0; i < joints.length; i++) joints[i].quaternion.copy(rests[i]);
-    target.copy(contact).addScaledVector(axis, -0.094 * contactScale);
+    target.copy(contact).addScaledVector(axis, -wristToGrip);
     solveHumanoidLimb(root, bones, side, frame.localToWorld(target));
     if (dir) {
       hand.getWorldQuaternion(world);
@@ -118,9 +111,8 @@ function poseActor(entry, tile) {
     spine = bones.get('spine');
   const baseHead = head.rotation.clone(),
     baseSpine = spine.rotation.clone();
-  const contactScale = tile ? dominoBodyScale : 1;
-  const left = armFor(root, bones, 'left', frame, contactScale),
-    right = armFor(root, bones, 'right', frame, contactScale);
+  const left = armFor(root, bones, 'left', frame),
+    right = armFor(root, bones, 'right', frame);
   const leftAxis = new T.Vector3(-0.72, 0.42, 0.48).normalize();
   const rightAxis = new T.Vector3(0.72, 0.42, 0.48).normalize();
   const launchAxis = new T.Vector3(0.22, -0.35, 0.9).normalize();
@@ -263,7 +255,29 @@ export function createTablePlayers({
     unit = tableHeight / 0.76;
   let closed = false,
     opponent = 0;
-  const sources = [];
+  const sources = new Set();
+  const templates = new Map();
+  const boundsHeight = new WeakMap();
+  function loadTemplate(url) {
+    if (templates.has(url)) return templates.get(url);
+    const pending = Promise.resolve(load(url)).then((source) => {
+      if (closed) {
+        releaseModel(source);
+        return null;
+      }
+      sources.add(source);
+      source.updateMatrixWorld(true);
+      const height = new T.Box3().setFromObject(source, true).getSize(v()).y;
+      if (!Number.isFinite(height) || height < .01) throw new Error('Invalid board human height');
+      boundsHeight.set(source, height);
+      return source;
+    }).catch((error) => {
+      templates.delete(url);
+      throw error;
+    });
+    templates.set(url, pending);
+    return pending;
+  }
   const seats = chairs.map((chair, index) => {
     const isLocal = index === human;
     const theme = isLocal ? local : opponents[opponent++ % opponents.length];
@@ -286,17 +300,24 @@ export function createTablePlayers({
       last: -1
     };
     entry.mount = () =>
-      load(isLocal ? TURI_MODEL_URL : texasModels[theme.model])
+      loadTemplate(isLocal ? TURI_MODEL_URL : ARENA_BOARD_HUMAN_URL)
         .then((source) => {
-          if (closed) {
-            releaseModel(source);
-            return;
-          }
-          sources.push(source);
+          if (closed || !source) return;
           const actor = createOpponent(source, theme, {
-            scale: handStyle?.avatarScale ?? (tile ? dominoBodyScale : 1),
+            scale: ARENA_BOARD_HUMAN_HEIGHT / boundsHeight.get(source),
             inward: -0.042,
             pelvisLift: isLocal ? 0.189 : 0.108
+          });
+          actor.root.name = 'Arena · ' + theme.id;
+          actor.root.userData.boardHumanModel = isLocal ? TURI_MODEL_URL : ARENA_BOARD_HUMAN_URL;
+          if (theme.garmentTint) actor.root.traverse((mesh) => {
+            if (!mesh.isMesh || !/Outfit_(?:Top|Bottom)/.test(mesh.name)) return;
+            const cloneTint = (material) => {
+              const copy = material.clone();
+              copy.color?.multiply(new T.Color(theme.garmentTint));
+              return copy;
+            };
+            mesh.material = Array.isArray(mesh.material) ? mesh.material.map(cloneTint) : cloneTint(mesh.material);
           });
           entry.actor = actor;
           frame.add(actor.root);
@@ -454,7 +475,8 @@ export function createTablePlayers({
     if (closed) return;
     closed = true;
     releaseModel(...sources, ...seats.map((s) => s.frame));
-    sources.length = 0;
+    sources.clear();
+    templates.clear();
     seats.length = 0;
   }
   return {

@@ -17,7 +17,7 @@ export function createTexasTuriSeat({
   seatTop,
   seatHeight = chairWidth*.274,
   seatedZOffset = chairWidth*.073,
-  scaleBoost = 0,
+  targetHeight = chairWidth*2.7,
   load = loadTuri,
   saveData = globalThis.navigator?.connection?.saveData === true
 }) {
@@ -51,7 +51,7 @@ export function createTexasTuriSeat({
       // Texas chairs are about twice life size. Align hip and knee joints
       // in chair coordinates so the feet clear the leading cushion edge.
       model = createRestoredSeatedHumanActor(template,mount,{
-        targetHeight:chairWidth*2.71, visualScaleMultiplier:1+scaleBoost,
+        targetHeight,
         seatHeight, seatedZOffset
       });
       if (!model?.rig.head) throw new Error('Missing Turi skeleton');

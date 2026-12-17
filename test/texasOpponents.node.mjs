@@ -12,8 +12,9 @@ import {
 const source = readFileSync(new URL('../webapp/src/pages/Games/TexasHoldemArena.jsx',import.meta.url),'utf8');
 const calibration = source.slice(source.indexOf('const MODEL_SCALE ='),source.indexOf('const BACK_THICKNESS ='));
 const {themes,layout} = Function(calibration + `
-  return {themes:TEXAS_DOMINO_CHARACTER_THEMES,layout:{
-    scale:TEXAS_DOMINO_CHARACTER_PROPORTION_SCALE,
+  return {themes:TEXAS_REFERENCE_HUMAN_THEMES,layout:{
+    scale:TEXAS_ARENA_UNITS_PER_METRE,
+    targetHeight:TEXAS_HUMAN_TARGET_HEIGHT,
     seatTop:SEAT_THICKNESS,
     lower:TEXAS_MURLAN_SEATED_OFFSET_Y-TEXAS_MURLAN_CHARACTER_EXTRA_LOWER_OFFSET,
     inward:TEXAS_CHARACTER_TABLE_INWARD_OFFSET+TEXAS_MURLAN_SEATED_OFFSET_Z-TEXAS_MURLAN_CHARACTER_EXTRA_OUTWARD_OFFSET
@@ -34,12 +35,12 @@ function makeSeats(manager) {
   });
 }
 
-test('eight Texas chairs use one local player, seven distinct outfits and three shared real GLBs',async()=>{
+test('eight Texas chairs use one local player, seven original-board characters and one shared real GLB',async()=>{
   const loader = new GLTFLoader();
   loader.register(()=>({name:'HEADLESS_TEXTURES',loadTexture:async()=>new THREE.Texture()}));
   const requests=[];
   const manager=createTexasOpponents({themes,layout,load(path){
-    assert.ok(path.startsWith('/assets/table-tennis/'));
+    assert.equal(path, '/assets/table-tennis/chess-human.glb');
     const b=readFileSync(new URL('../webapp/public'+path,import.meta.url));
     const pending=loader.parseAsync(b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength),'').then(g=>g.scene);
     requests.push(pending);
@@ -50,7 +51,7 @@ test('eight Texas chairs use one local player, seven distinct outfits and three 
   manager.setPlayers(players);
   const sources=await Promise.all(requests);
   await new Promise(resolve=>setImmediate(resolve));
-  assert.equal(requests.length,3);
+  assert.equal(requests.length,1);
   assert.equal(seats[0].group.children.length,0);
   const models=seats.slice(1).map(({group})=>group.children[0]);
   assert.equal(new Set(models.map(root=>root.name)).size,7);
@@ -69,7 +70,7 @@ test('eight Texas chairs use one local player, seven distinct outfits and three 
     const local=name=>seat.group.worldToLocal(bones.get(name).getWorldPosition(new THREE.Vector3()));
     const hand=()=>local('righthand');
     const head=local('head');
-    assert.ok(head.y>1.2 && head.y<1.7);
+    assert.ok(head.y>1.5 && head.y<2.05, `head height ${head.y}`);
     assert.ok(local('leftleg').z>.69 && local('leftfoot').y<-.2);
     const rest=hand();
     const wrist=bones.get('righthand');
@@ -117,7 +118,7 @@ test('eight Texas chairs use one local player, seven distinct outfits and three 
   manager.setPlayers(players.map((_,index)=>({isHuman:index===4})));
   assert.equal(seats[4].group.children.length,0);
   assert.equal(seats[0].group.children[0],models[0]);
-  assert.equal(requests.length,3);
+  assert.equal(requests.length,1);
   manager.dispose();
   manager.dispose();
   assert.equal(released,materials.size);

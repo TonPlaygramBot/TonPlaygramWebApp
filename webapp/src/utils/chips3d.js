@@ -24,6 +24,14 @@ export function sampleContactChip(chip, now, height) {
   } else if (age < release) {
     const u = THREE.MathUtils.smoothstep(age, pickup, release);
     chip.mesh.position.lerpVectors(chip.start, chip.mid, u);
+    if (chip.gatherOffset) {
+      const carry = release - pickup;
+      const gather = THREE.MathUtils.smoothstep(age, pickup, pickup + carry * .28) * (1 - u);
+      const lift = THREE.MathUtils.smoothstep(age, pickup, pickup + carry * .12) * (1 - u);
+      chip.mesh.position.x += chip.gatherOffset.x * gather;
+      chip.mesh.position.y += chip.gatherOffset.y * lift;
+      chip.mesh.position.z += chip.gatherOffset.z * gather;
+    }
     chip.mesh.position.y += 4 * u * (1 - u) * height * 1.6;
   } else {
     const u = THREE.MathUtils.smoothstep(age, release, settle);
@@ -281,6 +289,7 @@ export function createChipFactory(renderer, { cardWidth }) {
       toMidDuration = 0.4,
       toEndDuration = 0.6,
       contactTiming,
+      compactCarry = false,
       onComplete
     } = options;
     if (!scene || amount <= 0 || !start || !mid || !end) return;
@@ -292,11 +301,21 @@ export function createChipFactory(renderer, { cardWidth }) {
     const startOffsets = layoutOffsets(chips.length, startLayout);
     const midOffsets = layoutOffsets(chips.length, midLayout);
     const endOffsets = layoutOffsets(chips.length, endLayout);
+    // A hand-sized wager should look like one stack, not a spread of chips.
+    // Keep the existing choreography for batches too tall for one grip.
+    const grouped = contactTiming && compactCarry && chips.length <= 6;
 
     chips.forEach((chip, index) => {
       const mesh = createChipMesh(chip.denom);
       const startPos = composePosition(start, startLayout, startOffsets[index] ?? { x: 0, z: 0 }, startLift);
-      const midPos = composePosition(mid, midLayout, midOffsets[index] ?? { x: 0, z: 0 }, midLift);
+      const centred = { x: 0, z: 0 };
+      const midPos = composePosition(mid, midLayout, grouped ? centred : midOffsets[index] ?? centred, midLift);
+      let gatherOffset;
+      if (grouped) {
+        midPos.y += index * height;
+        gatherOffset = composePosition(start, startLayout, centred, startLift).sub(startPos);
+        gatherOffset.y += index * height;
+      }
       const endPos = composePosition(end, endLayout, endOffsets[index] ?? { x: 0, z: 0 }, endLift);
       mesh.position.copy(startPos);
       scene.add(mesh);
@@ -312,6 +331,7 @@ export function createChipFactory(renderer, { cardWidth }) {
         toMidDuration: Math.max(0.1, toMidDuration + Math.random() * 0.12),
         toEndDuration: Math.max(0.1, toEndDuration + Math.random() * 0.18),
         contactTiming,
+        gatherOffset,
         onComplete
       });
     });
