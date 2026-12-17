@@ -231,3 +231,34 @@ it('uses city displacement after a rebase, ignores teleports and suppresses turn
   expect(sample(dt,0,true,false).pivot).toBeGreaterThan(.1);
   expect(sample(dt,0,false,false)).toMatchObject({x:0,z:1,pivot:0});
 });
+
+it('raises both real Turi wrists smoothly to sync, while base foot placement stays unchanged', async()=>{
+  loadLocalAssets();
+  const active=await avatar(), neutral=await avatar();
+  try {
+    const wristNames=['lefthand','righthand'];
+    const footNames=['lefttoebase','righttoebase'];
+    const sample=(signal:number)=>{
+      active.actor.animate(1/60,0,false,false,-1,-1,-1,false,-1,false,0,-1,false,0,undefined,null,0,signal);
+      neutral.step(0);
+    };
+    for (let i=0;i<40;i++) sample(0);
+    let prior=wristNames.map(active.point);
+    let wristStep=0, footDrift=0;
+    for(let i=0;i<60;i++) {
+      sample(i/61+.01);
+      const wrists=wristNames.map(active.point);
+      wristStep=Math.max(wristStep,...wrists.map((p,j)=>p.distanceTo(prior[j])));
+      footDrift=Math.max(footDrift,...footNames.map(name=>active.point(name).distanceTo(neutral.point(name))));
+      prior=wrists;
+    }
+    for(const name of wristNames) expect(active.point(name).y-neutral.point(name).y).toBeGreaterThan(.14);
+    expect(wristStep).toBeLessThan(.17);
+    expect(footDrift).toBeLessThan(.035);
+    for(let i=0;i<60;i++) sample(0);
+    for(const name of wristNames) expect(active.point(name).distanceTo(neutral.point(name))).toBeLessThan(.03);
+  } finally {
+    active.actor.dispose();
+    neutral.actor.dispose();
+  }
+},20_000);

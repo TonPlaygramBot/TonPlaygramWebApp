@@ -11,7 +11,7 @@ vi.mock('./renderer',()=>({KartRenderer:class{
  load=vi.fn(async()=>{});setColor=vi.fn();setKart=vi.fn();setQuality=vi.fn();setRoadWeather=vi.fn();setCameraMode=vi.fn();
  setDrivingLine=vi.fn();setRearView=vi.fn();playLocalReplay=vi.fn(()=>true);stopLocalReplay=vi.fn();
  startSectorPractice=vi.fn(()=>true);endSectorPractice=vi.fn();
- networkInput=vi.fn(()=>this.input);networkState=vi.fn();showGarage=vi.fn();startLocal=vi.fn();followCircuitPace=vi.fn();enableLapGhost=vi.fn();startCaptainDuel=vi.fn();startFirstBattleCareer=vi.fn();startDriftBattleCareer=vi.fn();startCombatRace=vi.fn();queueRecovery=vi.fn();queueCombatReload=vi.fn();queueCombatPulse=vi.fn();pause=vi.fn();clearInput=vi.fn(()=>{this.input={};this.combatInput={reload:false};});destroy=vi.fn();
+ networkInput=vi.fn(()=>this.input);networkState=vi.fn();showGarage=vi.fn();startLocal=vi.fn();enableGridLaunch=vi.fn();followCircuitPace=vi.fn();enableLapGhost=vi.fn();startCaptainDuel=vi.fn();startFirstBattleCareer=vi.fn();startDriftBattleCareer=vi.fn();startCombatRace=vi.fn();queueRecovery=vi.fn();queueCombatReload=vi.fn();queueCombatPulse=vi.fn();pause=vi.fn();clearInput=vi.fn(()=>{this.input={};this.combatInput={reload:false};});destroy=vi.fn();
 }}));
 vi.mock('./audio',()=>({KartAudio:class{unlock(){}update(){}silence(){}beep(){}destroy(){}setMuted(){}}}));
 import BaseKartRoyale from './BaseKartRoyale';
@@ -36,6 +36,7 @@ it('opens the real garage, prepares only the shown circuit and starts an AI race
   expect(launch).toBeTruthy();expect(launch.disabled).toBe(false);
   await act(async()=>launch.click());
   expect(harness.game.startLocal).toHaveBeenCalledWith(firstTrack,'pro',false);
+  expect(harness.game.enableGridLaunch).toHaveBeenCalledOnce();
   expect(harness.game.enableLapGhost).not.toHaveBeenCalled();
   expect(host.querySelector('.kart-item')).not.toBeNull();
  }finally{await act(async()=>root.unmount());host.remove();}

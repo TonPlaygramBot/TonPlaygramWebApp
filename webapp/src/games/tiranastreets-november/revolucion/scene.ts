@@ -1,3 +1,5 @@
+import { createCityRelayView } from './cityRelayView';
+import { relayHoldSeconds, relayView, type startRelay } from './cityRelay.mjs';
 import { createStreetMarks } from './streetMarks';
 import { WalkingPavement } from '../WalkingPavement';
 import { createAidPost } from './aidPostView';
@@ -199,6 +201,7 @@ function buildMarch(
   street.add(scene,karts.group);
   scene.add(turi.group);
   let arcade: ReturnType<typeof createArcadeEffects> | undefined;
+  let relayMarkers: ReturnType<typeof createCityRelayView> | undefined;
   let carried: March['duel']['player'] | undefined;
   let inkArc: ReturnType<typeof createInkArc> | undefined;
   let surge: ReturnType<typeof createSurgeFX> | undefined;
@@ -359,8 +362,14 @@ function buildMarch(
   const overcast = { ...afternoon, cloud: 1, fog: .014, wetness: .87 };
   city.atmosphere.setPresentation(() => gallery ? overcast : atmosphere.presentation ?? afternoon);
   const spectators: ReturnType<typeof createPerson>[] = [];
-  function draw(march: March, dt: number, intro: boolean, previewRows = 0, previewTruck?: Truck, quality: StreetQuality = 'auto') {
+  function draw(march: March, dt: number, intro: boolean, previewRows = 0, previewTruck?: Truck, quality: StreetQuality = 'auto', relay: ReturnType<typeof startRelay> | null = null) {
     const session = march.session;
+    const activeRelay = !intro && !previewRows && !previewTruck ? relay : null;
+    if (activeRelay && !relayMarkers) {
+      relayMarkers = createCityRelayView();
+      city.scene.add(relayMarkers.group);
+    }
+    relayMarkers?.update(activeRelay, reduceMotion.matches);
     karts.update(march,dt,reduceMotion.matches);
     fleet.reserve.visible = false;
     // Only explicit Sharp mode raises the shared renderer's shadow and
@@ -567,13 +576,15 @@ function buildMarch(
       }
       truckShadows.white.visible = truckShadows.black.visible = fleet.white.visible = fleet.black.visible = false;
       festivalGlow.group.visible = false;
-      const carrying = !t.report?.lens && t.kit && !driving && !march.contact.risk && session.camera.kind !== 'overview' &&
+      const link = activeRelay && activeRelay.progress>0 ? relayView(activeRelay,march) : null;
+      const linking = !!(link?.nearby && link.settled && !link.blocked);
+      const carrying = !linking && !t.report?.lens && t.kit && !driving && !march.contact.risk && session.camera.kind !== 'overview' &&
         session.camera.kind !== 'spectator' && !(t.traffic.hit > 0) && !march.stagger;
-      turi.group.visible = !first || !!carrying;
+      turi.group.visible = !first || !!carrying || linking;
       turi.group.position.set(p.x,t.y + rise,p.z);
       const car = t.traffic.car;
       const stamp = car && t.traffic.hit > 0;
-      const facing = stamp ? Math.atan2(p.x-car.x,p.z-car.z) : session.playerYaw;
+      const facing = stamp ? Math.atan2(p.x-car.x,p.z-car.z) : linking && !first ? link!.yaw : session.playerYaw;
       const angle = facing - turi.group.rotation.y;
       if (driving || first) turi.group.rotation.y = facing;
       else turi.group.rotation.y += Math.atan2(Math.sin(angle),Math.cos(angle)) * (1-Math.exp(-14*dt));
@@ -582,7 +593,8 @@ function buildMarch(
       const markAge = last && !driving && !stamp && !march.contact.risk ? march.elapsed-last.time : Infinity;
       const cheer = last?.kind==='cheer';
       turi.animate(dt,travel.stride,!cheer && markAge<.65,false,
-        stamp ? .2+(.52-t.traffic.hit)*1.4 : -1,cheer && markAge<1.5 ? markAge : -1,-1,calm,-1,first,march.contact.risk,-1,false,0,march.feedback,t.care,carrying ? 0 : travel.lean);
+        stamp ? .2+(.52-t.traffic.hit)*1.4 : -1,cheer && markAge<1.5 ? markAge : -1,-1,calm,-1,first,march.contact.risk,-1,false,0,march.feedback,t.care,carrying || linking ? 0 : travel.lean,
+        linking ? activeRelay!.progress / relayHoldSeconds : 0);
       if (carrying) {
         // Pose the existing rig, without mutating the inactive encounter.
         carried ??= { ...march.duel.player };
@@ -1157,6 +1169,7 @@ function buildMarch(
     inkArc?.dispose();
     obstacles?.dispose();
     supplies.dispose();
+    relayMarkers?.dispose();
     nearbyFleet.dispose();
     press?.dispose();
     dynamic?.dispose();

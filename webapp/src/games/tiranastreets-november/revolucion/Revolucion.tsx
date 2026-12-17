@@ -1,3 +1,5 @@
+import { RelayEntry, RelayCard } from './CityRelayHUD';
+import { relayStartDistrict, relayStops, relayView, startRelay, stepRelay } from './cityRelay.mjs';
 import { assignReport, closeLens, startPhotoWalk, stopReport, toggleLens } from './reportage.mjs';
 import { readAlbum, finishExposure } from './reportAlbum.mjs';
 import type { ReportAction } from './Reportage';
@@ -144,8 +146,10 @@ function ResistanceButton({ input, progress }: { input: { tap: boolean, held: bo
 
 export default function Revolucion({ onExit }: { onExit: () => void }) {
   const [setup, setSetup] = useState<SessionConfig>(() => ({ ...preset('free'), count:100, district:1 }));
-  const [run, setRun] = useState<SessionConfig | null>(null);
+  const [run, setRun] = useState<(SessionConfig & {relay?:boolean}) | null>(null);
   const controls = useRef<{drive?:boolean, gas?:boolean, brake?:boolean, rear?:boolean, guard?: boolean, dodge?: boolean, use?: boolean, stamp?: boolean, streetItem?: Motif, mark?:boolean, event?: EventKey}>({});
+  const relayHeld = useRef(false);
+  const [relayClosed, setRelayClosed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [browsing, setBrowsing] = useState(false);
   const [kitOpen, setKitOpen] = useState(false);
@@ -176,9 +180,12 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   const march = useMemo(() => {
     const s = begin(0, false, run);
     s.view.enabled = firstPerson.current;
+    if (run?.relay) walkOut(s, relayStops[0].district);
     if (s.tour?.report) s.tour.report.album = readAlbum();
     return s;
   }, [attempt, run]);
+  const relayRun = useMemo(() => run?.relay ? startRelay() : null, [attempt, run]);
+  const relay = relayClosed ? null : relayRun;
   const tick = useMemo(() => fixedClock(), [march]);
   const [view, setView] = useState(() => hud(march));
   const { chapter } = march;
@@ -234,8 +241,10 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
     };
   }, [reload, audio]);
 
-  function launch() {
-    setRun({ ...setup, mode:'free' });
+  function launch(challenge = false) {
+    clearRelayHold();
+    setRelayClosed(false);
+    setRun({ ...setup, mode:'free', ...(challenge ? {relay:true, district:relayStartDistrict} : {}) });
     setAttempt(n => n + 1);
     start();
   }
@@ -246,7 +255,22 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
     setPhase('playing');
   }
 
+  function clearRelayHold() {
+    relayHeld.current = false;
+    keys.current.delete('KeyU');
+    if (relay) relay.progress = 0;
+  }
+
+  function closeRelay() {
+    clearRelayHold();
+    const assigned = relay && relayStops[Math.min(relay.index,relayStops.length-1)].district;
+    if (march.tour?.walking && !march.tour.report?.lens &&
+        march.tour.destination === assigned) walkOut(march);
+    setRelayClosed(true);
+  }
+
   function pause() {
+    clearRelayHold();
     setBrowsing(false);
     resistance.current.tap = resistance.current.held = false;
     cancelArcade(march);
@@ -260,6 +284,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   }
 
   function briefing() {
+    clearRelayHold();
     audio.enable(false);
     setRun(null);
     setAttempt(n => n + 1);
@@ -322,6 +347,14 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
           const driving = (march.tour?.ride?.active ?? -1) >= 0;
           const walking = march.tour?.walking;
           step(march, liveInput ?? input, slice);
+          if (relay && stepRelay(relay, march, {
+            held: !kitOpen && (relayHeld.current || held('KeyU')),
+            moving: Math.hypot(input.x, input.y) > .08
+          }, slice)) {
+            clearRelayHold();
+            march.events.push(relay.status === 'complete' ? 'win' : 'objective');
+            updated = -Infinity;
+          }
           if (march.tour?.walking !== walking) updated = -Infinity;
           if (driving !== ((march.tour?.ride?.active ?? -1) >= 0)) {
             // The touch surfaces unmount on a seat change. Do not let
@@ -366,7 +399,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       }
       try {
         const frameTime = phase === 'paused' || phase === 'result' ? 0 : dt;
-        const tanks = street.draw(march, frameTime, phase === 'briefing', previewRows, previewTruck, quality);
+        const tanks = street.draw(march, frameTime, phase === 'briefing', previewRows, previewTruck, quality, relay);
         if (playing && march.tour?.report?.pending) {
           finishExposure(march.tour.report, host.current?.querySelector('canvas'));
           setView(hud(march));
@@ -384,13 +417,13 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       if ((playing && !march.outcome) || phase === 'briefing' || phase === 'preview') ticket = requestAnimationFrame(draw);
     };
     ticket = requestAnimationFrame(draw);
-    const resize = () => { if (phase === 'paused' || phase === 'result') street.draw(march, 0, false, undefined, undefined, quality); };
+    const resize = () => { if (phase === 'paused' || phase === 'result') street.draw(march, 0, false, undefined, undefined, quality, relay); };
     window.addEventListener('resize', resize);
     return () => {
       cancelAnimationFrame(ticket);
       window.removeEventListener('resize', resize);
     };
-  }, [audio, march, phase, playing, browsing, previewRows, previewTruck, tick, quality, pausedView]);
+  }, [audio, march, phase, playing, browsing, previewRows, previewTruck, tick, quality, pausedView, relay, kitOpen]);
 
   useEffect(() => {
     if (phase !== 'preview') return;
@@ -459,6 +492,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   };
 
   function travel(destination?: number) {
+    clearRelayHold();
     const changed = destination == null ? joinTour(march) : walkOut(march, destination);
     if (!changed) return;
     releaseDisplay();
@@ -470,6 +504,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   }
 
   function toggleView() {
+    clearRelayHold();
     if (march.tour?.report?.lens) {
       closeLens(march);
       setView(hud(march));
@@ -556,6 +591,11 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
     const down = (e: KeyboardEvent) => {
       if (e.target instanceof Element && e.target.closest('.rv-city-sheet')) return;
       if (e.code === 'Escape' || e.code === 'KeyP') return pause();
+      if (e.code === 'KeyU' && relay?.status === 'running' && !e.altKey && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        if (!e.repeat) keys.current.add(e.code);
+        return;
+      }
       if (e.code === 'KeyO' && march.tour?.walking && !e.ctrlKey && !e.altKey && !e.metaKey &&
           march.tour.report && march.tour.report.district>=0) {
         e.preventDefault();
@@ -665,7 +705,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       actionTap.current = false;
       touch.current = { x: 0, y: 0, action: false, tap: false, sprint: false };
     };
-  }, [playing, march, browsing]);
+  }, [playing, march, browsing, relay]);
 
   const soundButton = <button className="rv-icon" aria-label={muted ? 'Enable sound' : 'Mute sound'}
     onClick={() => { audio.enable(playing && muted); setMuted(!muted); }}>
@@ -739,7 +779,8 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       <div className="rv-story">
         <div className="rv-kicker"><img src="/assets/tirana-streets/revolucion/crest.svg" alt="" className="rv-crest" draggable={false} /> Tirana 27 &nbsp; / &nbsp; Single player</div>
         <h1>Revolucion</h1>
-        <Setup config={setup} select={setSetup} launch={launch} />
+        <Setup config={setup} select={setSetup} launch={() => launch()} />
+        <RelayEntry start={() => launch(true)}/>
         <TerrainCredit/>
       </div>
     </section>}
@@ -771,12 +812,16 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
     </section>}
     {playing && <ResponseLens lens={lens}/>}
     {playing && march.session && view.ride?.driving && <RideControls ride={view.ride}
-      camera={march.session.camera} change={toggleView} tools={<>{soundButton}{pauseButton}</>}
+      camera={march.session.camera} change={toggleView} tools={<>{soundButton}{pauseButton}
+        {relay?.status === 'running' && <time lang="sq" className="rv-relay-drive">Sinjali {relay.index+1}/3 · {Math.ceil(relay.time)}s</time>}</>}
       move={(x,y)=>{touch.current.x=x; touch.current.y=y;}}
       park={()=>{controls.current.drive=true;}}
       press={(key,on)=>{controls.current[key]=on;}}/>}
     {playing && march.session && view.live && !view.ride?.driving && <LiveHUD view={view.live} street={view.ride?.street} camera={march.session.camera}
-      controlsHidden={browsing || kitOpen} reporting={reporting} browse={setBrowsing} travel={travel} stamp={() => { controls.current.stamp = true; }} changeCamera={toggleView} queue={e => controls.current.event = e}
+      controlsHidden={browsing || kitOpen} reporting={reporting} browse={active => { if (active) clearRelayHold(); setBrowsing(active); }} travel={travel} stamp={() => { controls.current.stamp = true; }} changeCamera={toggleView} queue={e => controls.current.event = e}
+      activity={relay && !browsing && !kitOpen && !view.live.report?.lens &&
+        <RelayCard run={relay} view={relayView(relay,march)} hold={down => {relayHeld.current = down;}}
+          retry={() => launch(true)} exit={closeRelay}/>}
       use={useBall} dodge={() => controls.current.dodge = true}
       tools={<>{soundButton}{pauseButton}{!view.live.city?.walking && <TankLevels trucks={view.trucks} />}</>}>
       {liveTuri && classicActions}
@@ -855,7 +900,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
           onClick={()=>{ if (continueTour(march)) { setView(hud(march)); start(); } }}>
           <Footprints size={17}/> Vazhdo në qytet
         </button>}
-        <button className={phase === 'paused' || board ? 'rv-back' : 'rv-primary'} onClick={launch}><RotateCcw size={16}/>Restart simulation</button>
+        <button className={phase === 'paused' || board ? 'rv-back' : 'rv-primary'} onClick={() => launch(!!relay)}><RotateCcw size={16}/>Restart simulation</button>
         <button className="rv-back" onClick={briefing}><ArrowLeft size={16}/>Free Protest</button>
         {lobby}
       </div>

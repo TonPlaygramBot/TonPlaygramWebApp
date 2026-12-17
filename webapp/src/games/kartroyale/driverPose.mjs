@@ -84,6 +84,7 @@ export class DriverDynamics {
   const steer=clamp(finite(motion?.steering,finite(r.steering)),-1,1);
   const speed=finite(r.speed),yaw=finite(r.yaw),yawRate=finite(r.yawRate);
   const brake=finite(motion?.brake,r.braking?1:0);
+  const gridBrace=clamp(finite(motion?.gridLoad),0,1);
   const throttle=finite(motion?.throttle,finite(r.throttle));
   const slip=Math.sin(finite(r.velocityYaw,yaw)-yaw);
   const moving=clamp(Math.abs(speed)/8,0,1);
@@ -122,12 +123,12 @@ export class DriverDynamics {
   const slide=r.drifting?slip:0;
   this.lean=blend(this.lean,clamp(turn*.14+slide*.085+this.side*impulse*.17,-.18,.18),9);
   this.pitch=blend(this.pitch,clamp(-accel*.083+brake*moving*.035+
-   brace+bump*.18+this.forward*impulse*.22,-.095,.17),12);
+   brace+bump*.18+this.forward*impulse*.22+gridBrace*.050,-.095,.17),12);
   this.twist=blend(this.twist,turn*.084+check*.065,11);
   this.gaze=blend(this.gaze,clamp(-steer*(.11+.13*moving)+load*.075+slide*.20+check*.49,-.52,.52),17);
   this.roll=blend(this.roll,-turn*.067-finite(motion?.roll)*.6+impulse*this.side*.12,15);
   this.nod=blend(this.nod,clamp(bump*.20-accel*.045-finite(motion?.pitch)*.52-
-   finite(motion?.deckPitch)*.62+climb*.046,-.09,.14),16);
+   finite(motion?.deckPitch)*.62+climb*.046-gridBrace*.037,-.09,.14),16);
   const result=driverPose(steer,0,0,0,time+finite(r.slot)*.71,reduced,
    {side:this.lean*.30,forward:this.pitch*.25,brake,throttle});
   result.headYaw=this.gaze;

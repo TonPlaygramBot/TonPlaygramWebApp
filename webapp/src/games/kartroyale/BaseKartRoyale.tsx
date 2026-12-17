@@ -765,6 +765,7 @@ export default function KartRoyale({
     else if(night)engine.current.startNightBoulevard(LOCAL_RACING_DIFFICULTY);
     else {
       engine.current.startLocal(trackId,LOCAL_RACING_DIFFICULTY,false);
+      engine.current.enableGridLaunch();
       engine.current.followCircuitPace(entry);
       engine.current.setDrivingLine(lineMode);
       if(lapGhost)engine.current.enableLapGhost();
@@ -1361,9 +1362,10 @@ export default function KartRoyale({
           {!modal&&!session&&!hud?.combat&&<RearView onLook={active=>engine.current?.setRearView(active)}/>}
           {sprintActive&&<RouteReadout frame={hud}/>}
           {hud?.nightShowdown==='ahead'&&<p className="rr-showdown-call" role="status">FINAL LAP · BOOST GATE AHEAD</p>}
-          {(hud?.countdown || 0)>0 && <div className="rr-countdown" role="status"><div className="rr-start-lights" aria-hidden="true">{[3,2,1].map(n=><i key={n} className={hud!.countdown<=n?'on':''}/>)}</div><span>READY TO RACE</span><b>{hud!.countdown}</b>{practice?<p>Follow the cyan arrows. Amber marks a slower section.<br/>Beat your ghost to the gate.</p>
+          {(hud?.countdown || 0)>0 && <div className="rr-countdown" data-launch={hud?.gridLaunch||undefined} role="status"><div className="rr-start-lights" aria-hidden="true">{[3,2,1].map(n=><i key={n} className={hud!.countdown<=n?'on':''}/>)}</div><span>READY TO RACE</span><b>{hud!.countdown}</b>{hud?.gridLaunch?<p className="rr-grid-instruction">{hud.gridLaunch==='waiting'?'Press and hold GAS when the counter shows 1.':hud.gridLaunch==='staged'?'READY · KEEP HOLDING GAS':hud.gridLaunch==='release'?'For a clean launch, release and press GAS again.':'PRESS AND HOLD GAS NOW'}</p>:practice?<p>Follow the cyan arrows. Amber marks a slower section.<br/>Beat your ghost to the gate.</p>
             :driftEvent?<p>Hold DRIFT as you turn at {Math.ceil(DRIFT_MIN_SPEED*3.6)}+ km/h.<br/>Earn {driftTarget} points over 3 laps.</p>
             :<p>Slide from GAS to BRAKE. Coast in the middle.<br/>Slide the stick up to drift or GAS up to boost. {sprintActive?'Choose a route at Karl Topia.':''}</p>}</div>}
+          {hud?.gridLaunch==='clean'&&<div className="rr-grid-go" role="status"><strong>CLEAN LAUNCH</strong><span>EXTRA GRIP OFF THE LINE</span></div>}
           {notice && <div className="rr-notice" role="status"><WifiOff size={16}/>{notice}</div>}
           <div className="rr-speed"><b>{hud?.reversing&&<small>R </small>}{Math.round(Math.abs(hud?.speed||0)*3.6)}</b><span>KM/H</span><RaceRevBar frame={hud}/></div>
           {practice&&hud?.practice&&!hud.countdown&&<SectorHud live={hud.practice}/>}

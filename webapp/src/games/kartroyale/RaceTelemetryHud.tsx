@@ -70,6 +70,7 @@ export function RaceDebrief({result}:{result:Result}){
     <div><span>SLIPSTREAM</span><b>{timing.draftSeconds.toFixed(1)} <small>s</small></b></div>
     <div><span>DRAFT BOOSTS</span><b>{timing.draftBoosts??0}</b></div>
     <div><span>CONTACT-FREE DRIVING</span><b>{timing.drivingSeconds>0?Math.round(100*timing.cleanSeconds/timing.drivingSeconds)+'%':'—'}</b></div>
+    {result.cleanGridLaunch&&<p className="rr-ghost-report">CLEAN LAUNCH · Timed throttle off the grid</p>}
     {result.lapGhost&&!result.online&&<p className="rr-ghost-report">
       {result.personalBest
         ? `${result.newBest?'NEW LAP GHOST':'LAP GHOST'} · ${formatTime(result.personalBest)}`
