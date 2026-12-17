@@ -2,6 +2,18 @@ import * as T from 'three';
 
 const FAN_CROWN = 9;
 
+// Dimensionless profile shared by the touch hand and the seated 3D hands.
+// Only the coordinate system and overall size differ.
+export function murlanFanShape(index, count, out = {}) {
+  const midpoint = (count - 1) * 0.5;
+  const offset = index - midpoint;
+  const edge = offset / Math.max(midpoint, 3);
+  out.offset = offset;
+  out.crown = 1 - edge * edge;
+  out.roll = -edge * 0.087;
+  return out;
+}
+
 // The same physical meshes are used in the player's hand and on the table.
 // Lay out in CSS pixels, then transform the fan back into arena space.
 export function fanMetrics(width, height, count, inset = 0) {
@@ -32,6 +44,7 @@ export function createMurlanHand(
     inset = 0,
     metrics = null;
   const fan = [];
+  const shape = {};
   function resize(w, h, bottom = 0) {
     width = w;
     height = h;
@@ -70,7 +83,6 @@ export function createMurlanHand(
     turn.setFromRotationMatrix(camToArena);
     const px = (2 * depth) / (height * camera.projectionMatrix.elements[5]);
     const size = (cardWidth * px) / cardW;
-    const midpoint = (fan.length - 1) * 0.5;
     let settled = true;
     for (let i = 0; i < fan.length; i++) {
       const mesh = fan[i],
@@ -81,12 +93,11 @@ export function createMurlanHand(
         settled = false;
         continue;
       }
-      const offset = i - midpoint;
-      const edge = offset / Math.max(midpoint, 3);
+      const { offset, crown, roll } = murlanFanShape(i, fan.length, shape);
       const blend = reduce?.matches ? 1 : 1 - Math.exp(-Math.max(0, now - item.last) / 48);
       item.last = now;
       item.level += ((item.selected ? 1 : 0) - item.level) * blend;
-      const rise = raise * item.level + FAN_CROWN * (1 - edge * edge);
+      const rise = raise * item.level + FAN_CROWN * crown;
       target
         .set(
           offset * spacing * px,
@@ -94,7 +105,7 @@ export function createMurlanHand(
           -depth
         )
         .applyMatrix4(camToArena);
-      mesh.quaternion.copy(turn).multiply(aim.setFromAxisAngle(z, -edge * 0.087));
+      mesh.quaternion.copy(turn).multiply(aim.setFromAxisAngle(z, roll));
       mesh.scale.setScalar(size);
       if (item.source && !reduce?.matches && now < item.at + 325) {
         settled = false;

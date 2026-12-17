@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as T from '../webapp/node_modules/three/build/three.module.js';
 import { GLTFLoader } from '../webapp/node_modules/three/examples/jsm/loaders/GLTFLoader.js';
-import { createTablePlayers, fitSeatModel } from '../webapp/src/pages/Games/shared/tablePlayers.js';
+import { createTablePlayers, fitSeatModel, TABLE_CARD_RELEASE } from '../webapp/src/pages/Games/shared/tablePlayers.js';
 import { TURI_MODEL_URL } from '../webapp/src/config/playerCharacter.js';
+import { murlanFanShape, createMurlanHand, fanMetrics } from '../webapp/src/pages/Games/shared/murlanHand.js';
 import { murlanSeatGrip } from '../webapp/src/pages/Games/shared/murlanSeatGrip.js';
 
 const vector = () => new T.Vector3();
@@ -325,7 +326,7 @@ test('Murlan overlap and shoulder scale preserve privacy and reachable contact o
       const local = points.map((p) => frame.worldToLocal(parent.localToWorld(p.clone())));
       for (let n = 1; n < local.length; n++) {
         const a = local[n-1], b = local[n];
-        assert.ok(b.x - a.x > .017 && b.x - a.x < .022, 'cards overlap, not side-by-side');
+        assert.ok(b.x - a.x > .025 && b.x - a.x < .03, 'cards overlap, not side-by-side');
         assert.ok(b.z - a.z > .004 && b.z - a.z < .006, 'depth prevents z-fighting');
       }
       controller.update(0, null, i);
@@ -359,4 +360,184 @@ test('Murlan overlap and shoulder scale preserve privacy and reachable contact o
     controller.dispose();
     baseline.controller.dispose();
   }
+});
+
+test('Murlan pinch opens on approach, follows the held card, and releases smoothly on original rigs', async () => {
+  const { controller, parent, motion } = table({ deferLocal: true, handStyle: murlanSeatGrip });
+  const actors = await controller.ready;
+  try {
+    for (let i=1; i<actors.length; i++) {
+      const { root, bones } = actors[i];
+      const joints = ['righthandthumb1', 'righthandindex2', 'righthandmiddle2', 'righthand'];
+      const sample = () => joints.map(name => bones.get(name).quaternion.clone());
+      const left = () => bones.get('lefthandmiddle1').quaternion.clone();
+      const origin = vector();
+      controller.slot(i, 4, 13, origin);
+      const at = i*2000;
+      controller.update(at, null, i);
+      const rest = sample(), leftRest = left();
+      const move = controller.begin(i, origin, new T.Vector3(0, .728, .27), at, 960);
+      const captures = [];
+      let before = rest;
+      const maxStep = [0, 0, 0];
+      const mark = new Set([6,12,23,29,40,60]);
+      for (let frame=0; frame<=60; frame++) {
+        const phase = frame/60;
+        controller.update(at+phase*960, null, i);
+        const state = sample();
+        for (let j=0;j<3;j++) maxStep[j] = Math.max(maxStep[j], before[j].angleTo(state[j]));
+        if (mark.has(frame)) captures.push(state);
+        before = state;
+      }
+      const [approach, picked, carrying, leaving, open, idle] = captures;
+      for (let j=0;j<2;j++) {
+        assert.ok(approach[j].angleTo(picked[j]) > (j === 0 ? .13 : .18), root.name + ' pinch');
+        assert.ok(picked[j].angleTo(carrying[j]) < .012, root.name + ' grip holds');
+        assert.ok(carrying[j].angleTo(leaving[j]) < .012, root.name + ' no early release');
+        assert.ok(open[j].angleTo(carrying[j]) > (j === 0 ? .09 : .11), root.name + ' opens after release');
+        assert.ok(idle[j].angleTo(rest[j]) < .012, root.name + ' recovers idle');
+        assert.ok(maxStep[j] < .115, root.name + ' no finger snap');
+      }
+      assert.ok(approach[2].angleTo(picked[2]) < approach[1].angleTo(picked[1]), 'support finger is less curled than index');
+      assert.ok(left().angleTo(leftRest) < .01, 'support hand holds its own deck pose');
+      assert.ok(controller.place(move, 0, vector()).distanceTo(origin) < 1e-7);
+      motion.matches = true;
+      const safe = sample();
+      assert.equal(controller.begin(i, origin, new T.Vector3(), at+1000, 960), null);
+      controller.update(at+1250, null, i);
+      assert.ok(sample()[0].angleTo(safe[0]) < .012, 'reduced motion remains at rest');
+      motion.matches = false;
+    }
+    assert.ok(parent.children.length > 0);
+  } finally {
+    controller.dispose();
+  }
+});
+
+test('Domino reads the rack, opens a palm to pass, and returns planted on real rigs', async () => {
+  const played = table({kind:'domino'}), calm = table({kind:'domino'});
+  try {
+    const [actors, controls] = await Promise.all([played.controller.ready, calm.controller.ready]);
+    const length = 680;
+    const point = (a,n) => a.root.parent.worldToLocal(a.bones.get(n).getWorldPosition(vector()));
+    for (const [i,actor] of actors.entries()) {
+      const at = 1000 + i * length * 2;
+      const control = controls[i], pose = (fraction) => {
+        const now = at + fraction * length;
+        played.controller.update(now,null,i);
+        calm.controller.update(now,null,i);
+      };
+      played.controller.gesture(i,'PASS',at);
+      pose(.18);
+      assert.ok(actor.bones.get('head').rotation.x-control.bones.get('head').rotation.x > .105);
+      pose(.51);
+      const hand = point(actor,'righthand'), rest = point(control,'righthand');
+      assert.ok(hand.y - rest.y > .06,'wrist comes away from the rack');
+      assert.ok(hand.y - rest.y < .19,'wrist stays in a natural seated range');
+      assert.ok(actor.bones.get('righthandindex2').rotation.x < control.bones.get('righthandindex2').rotation.x - .03,'right index opens');
+      assert.ok(point(actor,'lefthand').distanceTo(point(control,'lefthand')) < .018,'left stays on the rack');
+      for (const name of ['hips','leftfoot','rightfoot']) assert.ok(point(actor,name).distanceTo(point(control,name)) < 1e-5);
+      pose(1.1);
+      assert.ok(point(actor,'righthand').distanceTo(point(control,'righthand'))<.026,'returns to rack');
+    }
+  } finally {
+    played.controller.dispose(); calm.controller.dispose();
+  }
+});
+
+test('Domino PASS respects reduced motion without rolling the wrist', async () => {
+  const [played, calm] = [table({kind:'domino',count:2}), table({kind:'domino',count:2})];
+  try {
+    const [[,actor],[,control]] = await Promise.all([played.controller.ready,calm.controller.ready]);
+    played.motion.matches = calm.motion.matches = true;
+    played.controller.gesture(1,'PASS',1000);
+    played.controller.update(1345,null,1); calm.controller.update(1345,null,1);
+    for (const name of ['head','spine','righthand','righthandindex2']) {
+      const a=actor.bones.get(name).quaternion,b=control.bones.get(name).quaternion;
+      assert.ok(a.angleTo(b)<1e-6,name);
+    }
+  } finally {
+    played.controller.dispose(); calm.controller.dispose();
+  }
+});
+
+test('Murlan pairs and five-card plays keep one grip until their original landing paths separate', async () => {
+  const { controller, parent, motion } = table({ deferLocal: true, handStyle: murlanSeatGrip });
+  const actors = await controller.ready;
+  try {
+    for (const [seatIndex, count] of [[1, 2], [2, 5]]) {
+      const { root, bones } = actors[seatIndex];
+      const frame = root.parent;
+      const inputs = Array.from({ length: count }, (_, index) => {
+        const from = vector();
+        controller.slot(seatIndex, index * 2, 13, from);
+        return { from, to: new T.Vector3((index - (count - 1) / 2) * .2, .728 + index * .004, .27),
+          rotation: new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), -.45) };
+      });
+      const at = seatIndex * 2000;
+      const moves = controller.beginPacket(seatIndex, inputs, at, 960);
+      assert.equal(moves.length, count);
+      const sample = t => moves.map(move => controller.place(move, t, vector()));
+      const initial = sample(0);
+      initial.forEach((position, i) => assert.ok(position.distanceTo(inputs[i].from) < 1e-7));
+      const gathered = sample(.2);
+      const referenceOffset = gathered.at(-1).clone().sub(gathered[0]);
+      assert.ok(referenceOffset.length() > .005 && referenceOffset.length() < .07);
+      const local = value => frame.worldToLocal(parent.localToWorld(value.clone()));
+      for (const phase of [.2, .31, .44, TABLE_CARD_RELEASE]) {
+        controller.update(at + phase * 960, null, seatIndex);
+        const centers = sample(phase);
+        const offset = centers.at(-1).clone().sub(centers[0]);
+        assert.ok(offset.distanceTo(referenceOffset) < 1e-7, 'rigid overlap through release');
+        const center = centers.reduce((sum, point) => sum.add(point), vector()).multiplyScalar(1 / count);
+        const hand = frame.worldToLocal(bones.get('righthandmiddle1').getWorldPosition(vector()));
+        assert.ok(local(center).distanceTo(hand) < .114, root.name + ' wrist follows the packet center');
+      }
+      const before = sample(TABLE_CARD_RELEASE - .0001);
+      const after = sample(TABLE_CARD_RELEASE + .0001);
+      before.forEach((point, i) => assert.ok(point.distanceTo(after[i]) < .001, 'no release discontinuity'));
+      const landed = sample(1);
+      landed.forEach((point, i) => assert.ok(point.distanceTo(inputs[i].to) < 1e-7));
+      assert.ok(landed.at(-1).distanceTo(landed[0]) > referenceOffset.length() * 5);
+      motion.matches = true;
+      assert.equal(controller.beginPacket(seatIndex, inputs, at + 950, 960), null);
+      motion.matches = false;
+    }
+  } finally {
+    controller.dispose();
+  }
+});
+
+test('seated Murlan fans follow the original bottom-hand crown and tilt without changing its pixels', () => {
+  for (const width of [360, 390, 430]) {
+    const height = 844;
+    for (const count of [1, 2, 7, 13, 27]) {
+      const cards = Array.from({ length: count }, () => new T.Object3D());
+      const camera = new T.PerspectiveCamera(48, width / height, .1, 100);
+      const arena = new T.Group();
+      const hand = createMurlanHand(.3, .42, 1.08, { matches: true });
+      const metric = fanMetrics(width, height, count);
+      hand.resize(width, height);
+      cards.forEach(mesh => hand.add(mesh, false, false, 0, 0));
+      assert.equal(hand.update(camera, arena, 16), true);
+      cards.forEach((mesh, i) => {
+        const midpoint = (count - 1) * .5;
+        const edge = (i - midpoint) / Math.max(midpoint, 3);
+        const screen = mesh.position.clone().project(camera);
+        const expectedX = width * .5 + (i - midpoint) * metric.spacing;
+        const expectedY = height - metric.bottom - metric.cardWidth * .42 / .3 / 2 - 9 * (1 - edge * edge);
+        assert.ok(Math.abs((screen.x + 1) * width / 2 - expectedX) < 1e-7);
+        assert.ok(Math.abs((1 - screen.y) * height / 2 - expectedY) < 1e-7);
+        assert.ok(Math.abs(mesh.rotation.z - (-edge * .087)) < 1e-7);
+
+        const slot = murlanSeatGrip.slot(i, count);
+        const shape = murlanFanShape(i, count);
+        assert.ok(Math.abs(slot.roll - mesh.rotation.z) < 1e-7);
+        assert.ok(Math.abs((slot.y - murlanSeatGrip.centerY) / murlanSeatGrip.crownHeight - shape.crown) < 1e-7);
+        assert.ok(Math.abs(slot.x) <= .185 && slot.y <= .488 && slot.z <= .466);
+      });
+    }
+  }
+  const thirteen = murlanSeatGrip.slot(12, 13).x - murlanSeatGrip.slot(0, 13).x;
+  assert.ok(thirteen >= .33 && thirteen <= .34, 'wide enough to visibly match the local fan');
 });

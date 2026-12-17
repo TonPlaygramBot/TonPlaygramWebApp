@@ -33,7 +33,8 @@ const local = { id: 'turi', model: 'turi', build: 1, preserveMaterials: true };
 const v = () => new T.Vector3();
 const q = () => new T.Quaternion();
 const step = (t, a, b) => T.MathUtils.smoothstep(t, a, b);
-const release = 0.48;
+export const TABLE_CARD_RELEASE = 0.48;
+const release = TABLE_CARD_RELEASE;
 const grip = 0.2;
 const land = 0.89;
 
@@ -41,6 +42,10 @@ const land = 0.89;
 // meshes, hidden card faces or completion callbacks are needed.
 export function placementPoint(move, t, out) {
   const { from, pick, launch, to, slide, arc } = move;
+  if (move.packet && t < release) {
+    if (t <= grip) return out.lerpVectors(from, pick, step(t, 0, grip));
+    return placementPoint(move.packet, t, out).add(move.packetOffset);
+  }
   if (t <= grip) return out.lerpVectors(from, pick, step(t, 0, grip));
   if (t < release) {
     const u = step(t, grip, release);
@@ -73,6 +78,7 @@ function armFor(root, bones, side, frame, contactScale = 1) {
         fingers.push({
           joint,
           angle: joint.rotation.x,
+          digit: f,
           curl: f === 'thumb' ? 0.085 : i === 1 ? 0.12 : 0.25
         });
     }
@@ -81,8 +87,9 @@ function armFor(root, bones, side, frame, contactScale = 1) {
     direction = v(),
     parent = q(),
     delta = q(),
-    world = q();
-  return (contact, axis, curl) => {
+    world = q(),
+    roll = q();
+  return (contact, axis, curl, pinch) => {
     for (let i = 0; i < joints.length; i++) joints[i].quaternion.copy(rests[i]);
     target.copy(contact).addScaledVector(axis, -0.094 * contactScale);
     solveHumanoidLimb(root, bones, side, frame.localToWorld(target));
@@ -91,11 +98,16 @@ function armFor(root, bones, side, frame, contactScale = 1) {
       direction.copy(dir).applyQuaternion(world);
       target.copy(axis).transformDirection(frame.matrixWorld);
       world.premultiply(delta.setFromUnitVectors(direction, target));
+      // Roll around the contact axis, keeping the solved wrist position.
+      if (pinch) world.premultiply(roll.setFromAxisAngle(target, pinch.wristRoll));
       hand.quaternion
         .copy(hand.parent.getWorldQuaternion(parent).invert().multiply(world))
         .normalize();
     }
-    for (const f of fingers) f.joint.rotation.x = f.angle + f.curl * curl;
+    for (const f of fingers) {
+      const bend = pinch ? (f.digit === 'thumb' || f.digit === 'index' ? pinch[f.digit] : pinch.support) : curl;
+      f.joint.rotation.x = f.angle + f.curl * bend;
+    }
   };
 }
 
@@ -112,6 +124,8 @@ function poseActor(entry, tile) {
   const leftAxis = new T.Vector3(-0.72, 0.42, 0.48).normalize();
   const rightAxis = new T.Vector3(0.72, 0.42, 0.48).normalize();
   const launchAxis = new T.Vector3(0.22, -0.35, 0.9).normalize();
+  const openPalmAxis = new T.Vector3(-0.24, 0.25, 0.94).normalize();
+  const passGrip = { wristRoll: 0, thumb: 0, index: 0, support: 0 };
   const rest = v(),
     point = v(),
     gripTarget = v(),
@@ -125,18 +139,23 @@ function poseActor(entry, tile) {
     const holding = move && !still ? step(phase, 0.08, grip) * (1 - step(phase, release, 0.58)) : 0;
     const breathing = still ? 0 : Math.sin(now * 0.0019 + index * 2) * 0.012;
     const pass = move?.type === 'PASS';
+    // Read the rack first, then acknowledge the next seat with an open palm.
+    const passMotion = tile && pass && !still;
+    const glance = passMotion ? step(phase, 0, 0.19) * (1 - step(phase, 0.21, 0.46)) : 0;
+    const offer = passMotion ? step(phase, 0.14, 0.45) * (1 - step(phase, 0.56, 0.98)) : 0;
+    const nod = passMotion ? step(phase, 0.4, 0.53) * (1 - step(phase, 0.54, 0.73)) : 0;
     const play = move?.type === 'PLAY';
     const side = entry.isLocal ? -1 : 1;
     if (!tile || still || previousTime === undefined || now < previousTime) attention = Number(active);
     else attention = T.MathUtils.damp(attention, Number(active), 11, Math.min((now - previousTime) / 1000, 0.1));
     previousTime = now;
-    head.rotation.x = baseHead.x + 0.24 + breathing - 0.075 * attention - 0.115 * reach;
+    head.rotation.x = baseHead.x + 0.24 + breathing - 0.075 * attention - 0.115 * reach + 0.17 * glance + 0.075 * nod;
     head.rotation.y =
       baseHead.y +
       (still ? 0 : 0.085 * Math.sin(now * 0.00076 + index * 1.3)) +
-      0.12 * reach * side;
+      0.12 * reach * side + (move?.passYaw ?? 0) * offer;
     spine.rotation.x = baseSpine.x + 0.093 + breathing + 0.046 * attention + 0.2 * reach;
-    spine.rotation.y = baseSpine.y + 0.096 * reach;
+    spine.rotation.y = baseSpine.y + 0.096 * reach + (move?.passYaw ?? 0) * 0.24 * offer;
     // The left hand braces the fan or the end of the rack. The right hand
     // travels to the selected piece, carries it, then opens on release.
     const gripRest = handStyle && !entry.isLocal ? handStyle.rest(entry.span, entry.handCount) : null;
@@ -160,15 +179,30 @@ function poseActor(entry, tile) {
       const intercept = step(phase, .36, .75) * (1 - step(phase, .92, 1));
       point.lerp(move.catchPoint, intercept);
       point.y += .063 * intercept * (1 - step(phase, .74, .94));
+    } else if (passMotion) {
+      point.x -= 0.045 * offer;
+      point.y += 0.095 * offer;
+      point.z += 0.075 * offer;
     } else if (move && !still) {
       point.y += (pass ? -0.057 : 0.087) * reach;
       point.z += (pass ? 0.09 : 0.128) * reach;
     }
     dir
       .copy(rightAxis)
-      .lerp(launchAxis, step(phase, grip, release) * (1 - step(phase, 0.62, 1)))
+      .lerp(launchAxis, tile && (pass || still) ? 0 :
+        step(phase, grip, release) * (1 - step(phase, 0.62, 1)))
+      .lerp(openPalmAxis, offer)
       .normalize();
-    right(point, dir, 0.47 + holding * 0.88 - reach * 0.28);
+    const curl = 0.47 + holding * 0.88 - reach * 0.28;
+    let pinch = play && !still && !entry.isLocal ? handStyle?.pinch?.(phase, grip, release) : null;
+    if (offer > 0) {
+      passGrip.wristRoll = 0.64 * offer;
+      passGrip.thumb = T.MathUtils.lerp(curl, 0.18, offer);
+      passGrip.index = T.MathUtils.lerp(curl, 0.06, offer);
+      passGrip.support = T.MathUtils.lerp(curl, 0.16, offer);
+      pinch = passGrip;
+    }
+    right(point, dir, curl, pinch);
     if (phase >= 1) entry.action = null;
   };
 }
@@ -333,7 +367,11 @@ export function createTablePlayers({
 
   function gesture(index, type, at) {
     const seat = seats[index];
-    if (seat && type !== 'PLAY') seat.action = { type, at, duration: type === 'PASS' ? 680 : 810 };
+    if (!seat || type === 'PLAY') return;
+    const next = tile && type === 'PASS' ? seats[(index + 1) % seats.length] : null;
+    const target = next ? next.frame.position.clone().applyMatrix4(seat.inverse) : null;
+    const passYaw = target ? T.MathUtils.clamp(Math.atan2(target.x, target.z), -0.48, 0.48) : 0;
+    seat.action = { type, at, duration: type === 'PASS' ? 680 : 810, passYaw };
   }
   function begin(index, from, to, at, duration, offset = 0) {
     const seat = seats[index];
@@ -365,6 +403,28 @@ export function createTablePlayers({
     if (!seat.action || seat.action.at !== at) seat.action = move;
     return move;
   }
+  function beginPacket(index, members, at, duration) {
+    const seat = seats[index];
+    if (!seat || seat.isLocal || members.length < 2) return null;
+    const average = (key) => members.reduce((out, member) => out.add(member[key]), v())
+      .multiplyScalar(1 / members.length);
+    const packet = begin(index, average('from'), average('to'), at, duration);
+    if (!packet) return null;
+    // Same rigid overlap in pickup/carry for every card, then let each
+    // real mesh separate to its original landing slot after the fingers open.
+    const rotation = members[Math.floor(members.length / 2)].rotation;
+    return members.map(({ from, to }, cardIndex) => {
+      const centered = cardIndex - (members.length - 1) / 2;
+      const packetOffset = v().set(centered * 0.012, 0, centered * 0.004)
+        .multiplyScalar(unit).applyQuaternion(rotation);
+      const launch = packet.launch.clone().add(packetOffset);
+      const slide = to.clone().addScaledVector(v().subVectors(launch, to).setY(0).normalize(), 0.088);
+      return {
+        ...packet, packet, packetOffset, packetRotation: rotation,
+        from, to, pick: packet.pick.clone().add(packetOffset), launch, slide
+      };
+    });
+  }
   function dispose() {
     if (closed) return;
     closed = true;
@@ -379,6 +439,7 @@ export function createTablePlayers({
     gesture,
     receive,
     begin,
+    beginPacket,
     dispose,
     ready: Promise.all(seats.map((s) => s.ready)),
     place: placementPoint

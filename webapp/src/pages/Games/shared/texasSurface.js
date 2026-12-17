@@ -92,6 +92,11 @@ export function potPilePosition(anchor, right, index, count) {
   return anchor.clone().addScaledVector(right, (index - (count - 1) / 2) * CHIP_PITCH);
 }
 
+// One clock drives the folding wrist and both face-down cards.
+export const TEXAS_FOLD_TIMING = Object.freeze({
+  duration: 670, contact: 168, release: 242, follow: 366, separation: 32, slide: 340
+});
+
 export function foldPosition(anchor, index) {
   return anchor.clone().setY(anchor.y + (index + 0.5) * CARD_D);
 }
@@ -108,9 +113,9 @@ export function cancelCardMotion(mesh) {
   frames.delete(mesh);
 }
 
-function animate(mesh, duration, update, delay = 0) {
+function animate(mesh, duration, update, delay = 0, startedAt = performance.now()) {
   cancelCardMotion(mesh);
-  const start = performance.now() + delay;
+  const start = startedAt + delay;
   const tick = now => {
     const t = Math.min(1, Math.max(0, (now - start) / duration));
     if (now >= start) update(t);
@@ -120,7 +125,7 @@ function animate(mesh, duration, update, delay = 0) {
   frames.set(mesh, requestAnimationFrame(tick));
 }
 
-export function placeCard(mesh, position, facing, { duration = 0, delay = 0, deck } = {}) {
+export function placeCard(mesh, position, facing, { duration = 0, delay = 0, deck, startedAt, lift = .28 } = {}) {
   cancelCardMotion(mesh);
   const flat = flatOrientation(facing);
   if (!duration) {
@@ -140,9 +145,59 @@ export function placeCard(mesh, position, facing, { duration = 0, delay = 0, dec
     mesh.visible = true;
     const progress = t * (2 - t);
     mesh.position.lerpVectors(origin, position, progress);
-    mesh.position.y += 0.28 * t * (1 - t);
+    mesh.position.y += lift * t * (1 - t);
     mesh.quaternion.slerpQuaternions(startRotation, flat, progress);
-  }, delay);
+  }, delay, startedAt);
+}
+
+export function texasHoleCardFace(folded, isHuman, showdown) {
+  return !folded && (isHuman || showdown) ? 'front' : 'back';
+}
+
+// Presentation state only. A second fold must not retarget a pair that
+// is still waiting for its owner's wrist to release it.
+export function createTexasFoldPile() {
+  let handId;
+  const ranks = new Map();
+  return {
+    sync(nextHandId, players) {
+      if (nextHandId !== handId) {
+        ranks.clear();
+        handId = nextHandId;
+      }
+      players.forEach((player, seat) => {
+        if (player?.folded && !ranks.has(seat)) ranks.set(seat, ranks.size);
+      });
+    },
+    place(mesh, seat, seatIndex, cardIndex, pile, facing, startedAt) {
+      const layer = ranks.get(seatIndex) * 2 + cardIndex;
+      if (mesh.userData.foldHand === handId && mesh.userData.foldLayer === layer) return;
+      placeFoldedCard(mesh, seat, cardIndex, pile, layer, facing, startedAt);
+      mesh.userData.foldHand = handId;
+      mesh.userData.foldLayer = layer;
+    }
+  };
+}
+
+export function clearTexasFoldSlot(mesh) {
+  delete mesh.userData.foldHand;
+  delete mesh.userData.foldLayer;
+}
+
+// The caller has already set the face to back. Settle in the owner's
+// hand slot first, even when this fold interrupts a lifted local peek.
+export function placeFoldedCard(mesh, seat, cardIndex, pile, layer, facing, startedAt) {
+  const target = foldPosition(pile, layer);
+  if (!Number.isFinite(startedAt)) {
+    placeCard(mesh, target, facing);
+    return;
+  }
+  placeCard(mesh, holePosition(seat, cardIndex), seat.forward);
+  placeCard(mesh, target, facing, {
+    startedAt, duration: TEXAS_FOLD_TIMING.slide,
+    delay: TEXAS_FOLD_TIMING.release + cardIndex * TEXAS_FOLD_TIMING.separation,
+    lift: .09
+  });
 }
 
 export function peekHand(seat) {

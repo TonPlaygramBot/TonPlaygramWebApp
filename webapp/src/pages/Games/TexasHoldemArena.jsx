@@ -28,7 +28,7 @@ import { createChipFactory } from '../../utils/chips3d.js';
 import { arenaChairStyle, buildArenaChair } from '../../games/shared/arenaFurniture.js';
 import {
   TABLE_HEIGHT, TABLE_RADIUS, CARD_W, CARD_H, CARD_D, COMMUNITY_CARD_SCALE, CHIP_PITCH,
-  seatAngle, seatSurface, holePosition, foldPosition, potPilePosition,
+  seatAngle, seatSurface, holePosition, createTexasFoldPile, clearTexasFoldSlot, potPilePosition, texasHoleCardFace,
   computePotAnchor, computeCommunitySlotPosition, flatOrientation, frameTexasSeat, frameTexasOverhead,
   cancelCardMotion, placeCard, peekHand
 } from './shared/texasSurface.js';
@@ -318,7 +318,6 @@ const TURN_INDICATOR_HEIGHT = 0.008 * MODEL_SCALE;
 const FRAME_TIME_CATCH_UP_MULTIPLIER = 3;
 const CAMERA_TURN_SNAP_EPSILON = THREE.MathUtils.degToRad(0.25);
 const CAMERA_TURN_DURATION_MS = 240;
-const FOLD_TO_PILE_ANIMATION_MS = 420;
 const DEAL_CARD_ANIMATION_MS = 340;
 const DEAL_CARD_STEP_DELAY_MS = 90;
 
@@ -3808,6 +3807,7 @@ function TexasHoldemArena({ search, onSceneError }) {
         potLabel,
         potLayout,
         foldPileAnchor,
+        foldPile: createTexasFoldPile(),
         deckAnchor,
         raiseControls,
         raycaster,
@@ -4259,15 +4259,16 @@ function TexasHoldemArena({ search, onSceneError }) {
 
     const showdownState = showdownAnimationRef.current;
     const winningCommunity = new Set(state.winningCommunityCards ?? []);
-    const foldedSeatOrder = new Map();
-    state.players.forEach((entry, seatIdx) => {
-      if (entry?.folded) foldedSeatOrder.set(seatIdx, foldedSeatOrder.size);
-    });
+    three.foldPile.sync(state.handId, state.players);
 
     state.players.forEach((player, idx) => {
       const seat = seatGroups[idx];
       if (!seat) return;
       const prevPlayer = newHand ? null : previous?.players?.[idx];
+      const justFolded = player.folded && prevPlayer && !prevPlayer.folded;
+      const reduceMotion = justFolded && globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      if (justFolded) runTexasCharacterPoseAction(seat, 'FOLD');
+      const foldStartedAt = justFolded && !reduceMotion ? seat.pokerActionAt : undefined;
 
       seat.folded = player.folded;
       seat.lastStatus = player.status || '';
@@ -4277,6 +4278,7 @@ function TexasHoldemArena({ search, onSceneError }) {
       seat.cardMeshes.forEach((mesh, cardIdx) => {
         const card = player.hand[cardIdx];
         if (!card) {
+          clearTexasFoldSlot(mesh);
           cancelCardMotion(mesh);
           mesh.visible = false;
           mesh.position.copy(deckAnchor);
@@ -4285,20 +4287,14 @@ function TexasHoldemArena({ search, onSceneError }) {
         }
         applyCardToMesh(mesh, card, three.cardGeometry, three.faceCache, cardTheme);
         const folded = player.folded;
-        const face = !folded && (seat.isHuman || state.showdown) ? 'front' : 'back';
+        const face = texasHoleCardFace(folded, seat.isHuman, state.showdown);
         setCardFace(mesh, face);
         setCardHighlight(mesh, !folded && state.showdown && winningCardSet.has(cardKey(card)));
         const order = cardIdx * state.players.length + idx;
         if (folded) {
-          const layer = foldedSeatOrder.get(idx) * 2 + cardIdx;
-          if (mesh.userData.foldLayer !== layer || newHand) {
-            placeCard(mesh, foldPosition(foldPileAnchor, layer), three.communityAxes.forward, {
-              duration: prevPlayer && !prevPlayer.folded ? FOLD_TO_PILE_ANIMATION_MS : 0
-            });
-          }
-          mesh.userData.foldLayer = layer;
+          three.foldPile.place(mesh, seat, idx, cardIdx, foldPileAnchor, three.communityAxes.forward, foldStartedAt);
         } else if (!prevPlayer?.hand?.[cardIdx] || prevPlayer.folded || enteringShowdown) {
-          delete mesh.userData.foldLayer;
+          clearTexasFoldSlot(mesh);
           const deal = !state.showdown && !prevPlayer?.hand?.[cardIdx];
           if (deal && cardIdx === 1) {
             runTexasCharacterPoseAction(seat, 'CARDS');
@@ -4337,7 +4333,7 @@ function TexasHoldemArena({ search, onSceneError }) {
       const bet = Math.max(0, Math.round(player.totalBet ?? 0));
       const betDelta = Math.max(0, bet - seat.lastBet);
       if (!state.showdown && betDelta > 0 && arenaGroup) {
-        runTexasCharacterPoseAction(seat, 'CHIP');
+        if (!justFolded) runTexasCharacterPoseAction(seat, 'CHIP');
         const applyPotGain = (value) => {
           potDisplayRef.current = Math.min(potTargetRef.current, potDisplayRef.current + value);
           const targetPile = potSeatStacks?.[idx];
@@ -4384,7 +4380,6 @@ function TexasHoldemArena({ search, onSceneError }) {
       }
 
       if (player.folded && !(prevPlayer?.folded)) {
-        runTexasCharacterPoseAction(seat, 'FOLD');
         playSound('fold');
         turnCameraTowardsSeat(idx, { animate: true, durationMs: 220 });
       }
@@ -4394,7 +4389,7 @@ function TexasHoldemArena({ search, onSceneError }) {
         if (currentStatus === 'All-in') {
           playSound('allIn');
         } else if (currentStatus === 'Check') {
-          runTexasCharacterPoseAction(seat, 'CHECK');
+          if (!justFolded) runTexasCharacterPoseAction(seat, 'CHECK');
           playCheckKnock();
         } else if (
           currentStatus === 'Call' ||
