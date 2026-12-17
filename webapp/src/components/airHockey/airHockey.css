@@ -38,3 +38,5 @@
 .ah-model-status button { min-height: 48px; padding: 0 22px; color: #08202c; background: #90edf0; border: 0; border-radius: 16px; font-weight: 650; }
 @media (min-width: 700px) { .ah-camera-lift { right: calc(50% - 220px); } }
 @media (max-width: 350px) { .ah-scoreboard { gap: 5px; padding: 8px; } .ah-player { gap: 5px; } .ah-player img, .ah-player video { width: 26px; height: 26px; } .ah-match-target { letter-spacing: 0; } }
+
+.ah-drag-hint { position: absolute; z-index: 30; top: calc(max(12px, env(safe-area-inset-top)) + 76px); left: 50%; transform: translateX(-50%); padding: 5px 12px; border-radius: 999px; border: 1px solid #a8d8e743; background: #08101ce8; color: #def1f8; font: 600 11px/1.35 system-ui, sans-serif; text-align: center; width: max-content; max-width: calc(100% - 30px); pointer-events: none; }
