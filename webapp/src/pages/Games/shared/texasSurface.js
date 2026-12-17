@@ -9,6 +9,9 @@ export const CARD_H = 0.399;
 export const CARD_D = 0.004;
 export const COMMUNITY_CARD_SCALE = 1.08;
 export const CHIP_PITCH = CARD_W * 0.415;
+// Conservative reach: all resting corners stay on the smallest hex felt.
+const HOLE_REACH = 1.51;
+const CHIP_REACH = 1.52;
 const UP = new THREE.Vector3(0, 1, 0);
 const FLAT = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
 
@@ -22,10 +25,11 @@ export function seatSurface(index, count, surfaceY = TABLE_HEIGHT) {
   const right = new THREE.Vector3(-forward.z, 0, forward.x);
   // Fit the whole hand and a 3x3 rack inside the hexagon's inscribed
   // circle, including the short sides. A seventh player gets a full seat.
-  const anchor = forward.clone().multiplyScalar(1.43).setY(surfaceY);
-  const cardAnchor = anchor.clone().addScaledVector(right, 0.17);
+  const cardAnchor = forward.clone().multiplyScalar(HOLE_REACH).setY(surfaceY)
+    .addScaledVector(right, 0.17);
   cardAnchor.y += CARD_D / 2;
-  const chipAnchor = anchor.clone().addScaledVector(right, -0.33);
+  const chipAnchor = forward.clone().multiplyScalar(CHIP_REACH).setY(surfaceY)
+    .addScaledVector(right, -0.33);
   const betAnchor = forward.clone().multiplyScalar(0.97).setY(surfaceY);
   return { angle, forward, right, cardAnchor, chipAnchor, betAnchor };
 }
@@ -56,10 +60,13 @@ export function frameTexasSeat(camera, position, orientation, seat, width, heigh
   const board = [0, 4].map(index => computeCommunitySlotPosition(index, seat)
     .addScaledVector(seat.right, (index === 0 ? -1 : 1) * CARD_W * COMMUNITY_CARD_SCALE / 2)
     .addScaledVector(seat.forward, CARD_H * COMMUNITY_CARD_SCALE / 2).project(view));
-  const near = [
-    holePosition(seat, 1).addScaledVector(seat.right, CARD_W / 2),
-    seat.chipAnchor.clone().addScaledVector(seat.right, CHIP_PITCH * 1.5)
-  ].map(point => point.addScaledVector(seat.forward, CARD_H / 2).project(view));
+  const near = [0, 1].flatMap(index => [-1, 1].map(side => holePosition(seat, index)
+    .addScaledVector(seat.right, side * CARD_W / 2)
+    .addScaledVector(seat.forward, CARD_H / 2)));
+  for (const side of [-1, 1]) near.push(seat.chipAnchor.clone()
+    .addScaledVector(seat.right, side * CHIP_PITCH * 1.5)
+    .addScaledVector(seat.forward, CHIP_PITCH * 1.5));
+  near.forEach(point => point.project(view));
   const bottom = Math.min(...near.map(p => p.y));
   const span = Math.abs(board[1].x - board[0].x);
   // A very short landscape window also needs headroom for the far seat.

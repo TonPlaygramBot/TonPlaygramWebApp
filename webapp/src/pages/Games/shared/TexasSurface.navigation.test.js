@@ -84,6 +84,40 @@ describe('Texas Hold’em playing surface', () => {
     expect(arena.children).toHaveLength(0);
   });
 
+  it.each(TABLE_SHAPE_OPTIONS.map(shape => [shape.id, shape]))(
+    'keeps the nearby hand and chip rack inside the %s felt boundary',
+    (_shapeId, shapeOption) => {
+      const arena = new THREE.Group();
+      const table = createMurlanStyleTable({
+        arena, tableHeight: TABLE_HEIGHT, tableRadius: TABLE_RADIUS,
+        shapeOption, textures: false, includeBase: true, topThicknessScale: .65,
+        flushPlayingSurface: true, rotationY: shapeOption.id === 'diamondEdge' ? Math.PI / 4 : 0
+      });
+      try {
+        const felt = table.group.children.find(object => object.material === table.materials.surfaceMat);
+        felt.updateWorldMatrix(true, false);
+        for (let count = 2; count <= 8; count++) {
+          for (let i = 0; i < count; i++) {
+            const seat = seatSurface(i, count, table.surfaceY);
+            const near = [
+              [holePosition(seat, 0), CARD_W / 2, CARD_H / 2],
+              [holePosition(seat, 1), CARD_W / 2, CARD_H / 2],
+              [seat.chipAnchor, 1.5 * CHIP_PITCH, 1.5 * CHIP_PITCH]
+            ];
+            for (const [anchor, width, depth] of near)
+              for (const side of [-1, 1]) for (const front of [-1, 1]) {
+                const point = anchor.clone().addScaledVector(seat.right, side * width)
+                  .addScaledVector(seat.forward, front * depth).setY(TABLE_HEIGHT + 1);
+                expect(new THREE.Raycaster(point, down).intersectObject(felt)).not.toHaveLength(0);
+              }
+          }
+        }
+      } finally {
+        table.dispose();
+      }
+    }
+  );
+
   it('finishes a delayed deal and interrupts a peek with a private fold without stale frames', () => {
     const frames = new Map();
     let id = 0;

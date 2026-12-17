@@ -9,7 +9,7 @@ import { clone as cloneSkeleton } from '/vendor/three/examples/jsm/utils/Skeleto
 import './flag-emojis.js';
 
 // Keep one game instance per mount even when the browser caches this module.
-export function startDominoRoyal(installTonPlayGramArena, createTablePlayers, fitSeatModel) {
+export function startDominoRoyal(installTonPlayGramArena, createTablePlayers, fitSeatModel, buildArenaChair, arenaChairStyle) {
 const instanceListeners = new AbortController();
 const listenerSignal = instanceListeners.signal;
 const urlParams = new URLSearchParams(window.location.search);
@@ -2438,7 +2438,21 @@ let chairTemplateBounds = null;
 let chairBuildToken = 0;
 const chairTemplateCache = new Map();
 
-function buildProceduralChairTemplate() {
+function buildProceduralChairTemplate(theme) {
+  if (buildArenaChair) {
+    const unit = TABLE_HEIGHT / 0.76;
+    const original = buildArenaChair({
+      width: 0.62 * unit,
+      depth: 0.58 * unit,
+      seatY: 0.46 * unit,
+      backHeight: 0.55 * unit,
+      style: arenaChairStyle?.(theme?.id) || 'club',
+      seatColor: theme?.seatColor ?? DEFAULT_CHAIR_THEME.seatColor,
+      legColor: theme?.legColor ?? DEFAULT_CHAIR_THEME.legColor
+    });
+    chairTemplateBounds = new THREE.Box3().setFromObject(original.chairTemplate);
+    return { ...original, preserveMaterials: false };
+  }
   const chair = new THREE.Group();
   const seatMaterial = new THREE.MeshStandardMaterial({
     color: DEFAULT_CHAIR_THEME.seatColor,
@@ -2549,6 +2563,7 @@ function extractChairMaterials(model) {
 async function ensureMurlanChairTemplate(theme = null) {
   if (chairTemplatePromise) return chairTemplatePromise;
   chairTemplatePromise = (async () => {
+    if (buildArenaChair) return buildProceduralChairTemplate(theme);
     if (theme?.source === 'polyhaven' && theme?.assetId) {
       const model = await loadPolyhavenModel(theme.assetId, {
         preserveGltfTextureMapping: theme.preserveMaterials ?? true
@@ -2612,6 +2627,7 @@ async function ensureChairTemplateForTheme(theme) {
   const key = theme?.id || 'default';
   if (chairTemplateCache.has(key)) return chairTemplateCache.get(key);
   const promise = (async () => {
+    if (buildArenaChair) return buildProceduralChairTemplate(theme);
     if (theme?.source === 'polyhaven' && theme?.assetId) {
       try {
         const model = await loadPolyhavenModel(theme.assetId, {
@@ -5444,7 +5460,8 @@ async function applyTableTheme(
     child?.removeFromParent?.();
   }
   const token = ++tableThemeToken;
-  if (!theme?.assetId) {
+  // The React Arena owns its original table at the unchanged playing surface.
+  if (buildArenaChair || !theme?.assetId) {
     activeTableThemeId = null;
     setProceduralTableVisible(true);
     syncArenaGroundToFurniture();
@@ -8315,11 +8332,13 @@ function placeChairsWithOption(option, chairData, token) {
     wrapper.lookAt(new THREE.Vector3(0, wrapper.position.y, 0));
 
     const chair = cloneChairWithTheme(chairData, option);
-    if (fitSeatModel) {
-      fitSeatModel(chair, TABLE_HEIGHT);
-    } else {
-      chair.scale.multiplyScalar(CHAIR_VISUAL_SCALE);
-      chair.position.y = -seatBottomOffset - CHAIR_VERTICAL_DROP;
+    // Original floor and cushion coordinates already match the humanoid rig.
+    if (!chair.userData.arenaChair) {
+      if (fitSeatModel) fitSeatModel(chair, TABLE_HEIGHT);
+      else {
+        chair.scale.multiplyScalar(CHAIR_VISUAL_SCALE);
+        chair.position.y = -seatBottomOffset - CHAIR_VERTICAL_DROP;
+      }
     }
     wrapper.add(chair);
     wrapper.userData.dominoCharacterChair = chair;

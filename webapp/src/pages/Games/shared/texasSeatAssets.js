@@ -49,13 +49,15 @@ export function texasActionPhase(seat, now, reduced) {
 // space only during the gesture, then restore the calibrated joint angles.
 export function applyTexasHandAction(root, bones) {
   const point = new THREE.Vector3();
+  const chips = new THREE.Vector3();
+  const wager = new THREE.Vector3();
   const arms = ['left','right'].map(side=>{
     const upper = bones.get(side+'arm'), lower = bones.get(side+'forearm');
     const origin = bones.get(side+'hand').getWorldPosition(new THREE.Vector3());
     return {side, upper, lower, origin, a:upper.quaternion.clone(), b:lower.quaternion.clone()};
   });
   let moving = false;
-  return (action,phase,chair,lift=0)=>{
+  return (action,phase,chair,lift=0,seat)=>{
     if (!moving && !phase) return;
     moving = !!phase;
     const effort = Math.sin(phase*Math.PI)**2;
@@ -74,8 +76,30 @@ export function applyTexasHandAction(root, bones) {
         point.z += .39*effort;
         point.y -= .09*effort;
       } else if (action==='CHIP') {
-        point.z += .42*effort;
-        point.y += (.13*Math.sin(phase*2*Math.PI)-.09)*effort;
+        const parent = seat?.group?.parent;
+        if (parent && seat.chipAnchor && seat.betAnchor) {
+          // Reach the rack, follow through towards the bet, then settle.
+          // Targets are in arena space; this also works for rotated seats
+          // and for Turi's mount nested below the chair's seat group.
+          parent.localToWorld(chips.copy(seat.chipAnchor));
+          parent.localToWorld(wager.copy(seat.betAnchor));
+          chair.worldToLocal(chips);
+          chair.worldToLocal(wager);
+          chips.y += .074;
+          wager.y += .092;
+          // Release before reaching centre so seated elbows stay bent.
+          wager.lerp(chips,.38);
+          if (phase < .28) {
+            point.lerp(chips,THREE.MathUtils.smoothstep(phase,0,.28));
+          } else if (phase < .66) {
+            point.copy(chips).lerp(wager,THREE.MathUtils.smoothstep(phase,.28,.66));
+          } else {
+            point.lerp(wager,1-THREE.MathUtils.smoothstep(phase,.66,1));
+          }
+        } else {
+          point.z += .42*effort;
+          point.y += (.13*Math.sin(phase*2*Math.PI)-.09)*effort;
+        }
       } else {
         const tap = effort*Math.sin(phase*2*Math.PI)**2;
         point.z += .32*effort;

@@ -28,6 +28,7 @@ const opponents = [
     skin: 0xe0b18d
   }
 ];
+const dominoBodyScale = 1.16;
 const local = { id: 'turi', model: 'turi', build: 1, preserveMaterials: true };
 const v = () => new T.Vector3();
 const q = () => new T.Quaternion();
@@ -58,7 +59,7 @@ export function placementPoint(move, t, out) {
 
 // Orient the knuckles along a table-space direction after each elbow solve.
 // Compute axes from bind data to support the different hands on the four skins.
-function armFor(root, bones, side, frame) {
+function armFor(root, bones, side, frame, contactScale = 1) {
   const hand = bones.get(side + 'hand'),
     knuckle = bones.get(side + 'handmiddle1');
   const dir = knuckle ? hand.worldToLocal(knuckle.getWorldPosition(v())).normalize() : null;
@@ -83,7 +84,7 @@ function armFor(root, bones, side, frame) {
     world = q();
   return (contact, axis, curl) => {
     for (let i = 0; i < joints.length; i++) joints[i].quaternion.copy(rests[i]);
-    target.copy(contact).addScaledVector(axis, -0.094);
+    target.copy(contact).addScaledVector(axis, -0.094 * contactScale);
     solveHumanoidLimb(root, bones, side, frame.localToWorld(target));
     if (dir) {
       hand.getWorldQuaternion(world);
@@ -105,8 +106,9 @@ function poseActor(entry, tile) {
     spine = bones.get('spine');
   const baseHead = head.rotation.clone(),
     baseSpine = spine.rotation.clone();
-  const left = armFor(root, bones, 'left', frame),
-    right = armFor(root, bones, 'right', frame);
+  const contactScale = tile ? dominoBodyScale : 1;
+  const left = armFor(root, bones, 'left', frame, contactScale),
+    right = armFor(root, bones, 'right', frame, contactScale);
   const leftAxis = new T.Vector3(-0.72, 0.42, 0.48).normalize();
   const rightAxis = new T.Vector3(0.72, 0.42, 0.48).normalize();
   const launchAxis = new T.Vector3(0.22, -0.35, 0.9).normalize();
@@ -114,8 +116,8 @@ function poseActor(entry, tile) {
     point = v(),
     gripTarget = v(),
     dir = v();
-  const slot = tile ? 0.392 : 0.306;
-  const height = tile ? 0.394 : 0.373;
+  const handStyle = entry.handStyle;
+  let previousTime, attention = 0;
   return (now, active, still) => {
     const move = entry.action;
     const phase = move ? T.MathUtils.clamp((now - move.at) / move.duration, 0, 1) : 0;
@@ -125,17 +127,24 @@ function poseActor(entry, tile) {
     const pass = move?.type === 'PASS';
     const play = move?.type === 'PLAY';
     const side = entry.isLocal ? -1 : 1;
-    head.rotation.x = baseHead.x + 0.24 + breathing - (active ? 0.075 : 0) - 0.115 * reach;
+    if (!tile || still || previousTime === undefined || now < previousTime) attention = Number(active);
+    else attention = T.MathUtils.damp(attention, Number(active), 11, Math.min((now - previousTime) / 1000, 0.1));
+    previousTime = now;
+    head.rotation.x = baseHead.x + 0.24 + breathing - 0.075 * attention - 0.115 * reach;
     head.rotation.y =
       baseHead.y +
       (still ? 0 : 0.085 * Math.sin(now * 0.00076 + index * 1.3)) +
       0.12 * reach * side;
-    spine.rotation.x = baseSpine.x + 0.093 + breathing + (active ? 0.046 : 0) + 0.2 * reach;
+    spine.rotation.x = baseSpine.x + 0.093 + breathing + 0.046 * attention + 0.2 * reach;
     spine.rotation.y = baseSpine.y + 0.096 * reach;
     // The left hand braces the fan or the end of the rack. The right hand
     // travels to the selected piece, carries it, then opens on release.
-    left(rest.set(entry.span, height, slot), leftAxis, 0.8);
-    rest.set(-entry.span, height, slot);
+    const gripRest = handStyle && !entry.isLocal ? handStyle.rest(entry.span, entry.handCount) : null;
+    const span = gripRest?.x ?? entry.span;
+    const height = gripRest?.y ?? (tile ? 0.394 : 0.373);
+    const slot = gripRest?.z ?? (tile ? 0.392 : 0.306);
+    left(rest.set(span, height, slot), leftAxis, gripRest?.curl ?? 0.8);
+    rest.set(-span, height, slot);
     point.copy(rest);
     if (play && !still) {
       if (phase < grip) {
@@ -193,6 +202,7 @@ export function createTablePlayers({
   human,
   tableHeight,
   kind,
+  handStyle = null,
   deferLocal = true,
   load = async (url) => (await new GLTFLoader().loadAsync(url)).scene,
   motion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')
@@ -217,6 +227,7 @@ export function createTablePlayers({
       index,
       frame,
       isLocal,
+      handStyle,
       inverse: frame.matrix.clone().invert(),
       span: 0.105,
       action: null,
@@ -231,7 +242,7 @@ export function createTablePlayers({
           }
           sources.push(source);
           const actor = createOpponent(source, theme, {
-            scale: 1,
+            scale: handStyle?.avatarScale ?? (tile ? dominoBodyScale : 1),
             inward: -0.042,
             pelvisLift: isLocal ? 0.189 : 0.108
           });
@@ -286,9 +297,21 @@ export function createTablePlayers({
       seat.pose(now, current === seat.index, !!motion?.matches);
     }
   }
+  function prepareHand(index, count) {
+    const seat = seats[index];
+    if (!seat || !handStyle) return;
+    seat.span = handStyle.span(count);
+    seat.handCount = count;
+  }
   function slot(index, i, count, out) {
     const seat = seats[index];
     if (!seat || seat.isLocal) return null;
+    if (handStyle) {
+      prepareHand(index, count);
+      const { x, y, z, roll, pitch, scale } = handStyle.slot(i, count);
+      out.set(x, y, z).applyMatrix4(seat.frame.matrix);
+      return { roll, pitch, scale: scale * unit };
+    }
     const s = count > 1 ? i / (count - 1) - 0.5 : 0;
     const span = tile ? Math.min(0.63, (count - 1) * 0.094) : Math.min(0.266, (count - 1) * 0.027);
     seat.span = tile ? Math.max(0.064, span * 0.5 + 0.055) : Math.max(0.06, span * 0.45);
@@ -319,7 +342,7 @@ export function createTablePlayers({
     // the visible reach of the wrist before the carry starts.
     const pick = from.clone().applyMatrix4(seat.inverse);
     pick.x = T.MathUtils.clamp(pick.x, -0.28, 0.185);
-    pick.y = T.MathUtils.clamp(pick.y, 0.4, 0.468);
+    pick.y = T.MathUtils.clamp(pick.y, 0.4, handStyle ? 0.488 : 0.468);
     pick.z = T.MathUtils.clamp(pick.z, 0.32, 0.466);
     pick.applyMatrix4(seat.frame.matrix);
     const launch = new T.Vector3(-0.06 + offset * 0.029, tile ? 0.428 : 0.495, 0.562).applyMatrix4(
@@ -352,6 +375,7 @@ export function createTablePlayers({
   return {
     update,
     slot,
+    prepareHand,
     gesture,
     receive,
     begin,

@@ -8,10 +8,40 @@ import { swatchThumbnail } from './storeThumbnails.js'
 
 const DEFAULT_HDRI_ID = POOL_ROYALE_DEFAULT_HDRI_ID || POOL_ROYALE_HDRI_VARIANTS[0]?.id
 
-const FOUR_IN_ROW_POLYHAVEN_CHAIR_OPTIONS = MURLAN_STOOL_THEMES.filter((option) => option.source === 'polyhaven')
-
-export const FOUR_IN_ROW_CHAIR_OPTIONS = Object.freeze([...FOUR_IN_ROW_POLYHAVEN_CHAIR_OPTIONS])
-export const FOUR_IN_ROW_TABLE_OPTIONS = Object.freeze([...MURLAN_TABLE_THEMES])
+// Keep legacy IDs and prices so owned options remain selectable. Each is
+// now an original Arena colorway, not a separately downloaded vendor model.
+const arenaPalette = [
+  ['Midnight', '#384d65', '#212632', '#c4a473'],
+  ['Oxblood', '#693a42', '#331f2a', '#c49470'],
+  ['Juniper', '#365e54', '#1d3535', '#ab945d'],
+  ['Slate', '#525965', '#262d3c', '#a3b4c8'],
+  ['Cognac', '#956644', '#3d2820', '#c29e65'],
+  ['Walnut', '#6d4c40', '#302824', '#bfa07a'],
+  ['Ink', '#474263', '#242234', '#a9a3be'],
+  ['Lagoon', '#356173', '#20363a', '#c9a769'],
+  ['Bordeaux', '#7b494f', '#3d2730', '#c69a78'],
+  ['Hazel', '#76634b', '#30291f', '#af9371'],
+  ['Graphite', '#454b58', '#222932', '#c5c8cf'],
+  ['Sage', '#637c67', '#283d30', '#bdb28c'],
+  ['Ash', '#6e675b', '#2e2b2a', '#c8aea1'],
+  ['Nightfall', '#514760', '#2d243b', '#b5a0ba']
+]
+const arenaOptions = (items, kind) => items.map(({ id, price }, index) => {
+  const [name, primary, legColor, accent] = arenaPalette[index];
+  return Object.freeze({
+    id, price, primary, legColor, accent,
+    label: `Arena ${kind} · ${name}`,
+    thumbnail: swatchThumbnail([primary, legColor, accent]),
+    source: 'arena-original',
+    description: kind === 'Lounge'
+      ? 'Original upholstered Arena armchair with stitched piping and satin metal feet.'
+      : 'Original Arena table with tapered veneer, brass inlays and a flush playfield.'
+  });
+});
+export const FOUR_IN_ROW_CHAIR_OPTIONS = Object.freeze(arenaOptions(
+  MURLAN_STOOL_THEMES.filter(option => option.source === 'polyhaven'), 'Lounge'
+));
+export const FOUR_IN_ROW_TABLE_OPTIONS = Object.freeze(arenaOptions(MURLAN_TABLE_THEMES, 'Table'));
 
 export const FOUR_IN_ROW_BOARD_LAYOUTS = Object.freeze([
   { id: 'classic7x6', label: 'Classic 7×6', rows: 6, cols: 7 },

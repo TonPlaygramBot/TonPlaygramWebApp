@@ -5,6 +5,7 @@ import * as T from '../webapp/node_modules/three/build/three.module.js';
 import { GLTFLoader } from '../webapp/node_modules/three/examples/jsm/loaders/GLTFLoader.js';
 import { createTablePlayers, fitSeatModel } from '../webapp/src/pages/Games/shared/tablePlayers.js';
 import { TURI_MODEL_URL } from '../webapp/src/config/playerCharacter.js';
+import { murlanSeatGrip } from '../webapp/src/pages/Games/shared/murlanSeatGrip.js';
 
 const vector = () => new T.Vector3();
 const loader = new GLTFLoader();
@@ -19,7 +20,7 @@ async function glb(url) {
   ).scene;
 }
 
-function table({ kind = 'murlan', human = 0, count = 4, load = glb, deferLocal = false } = {}) {
+function table({ kind = 'murlan', human = 0, count = 4, load = glb, deferLocal = false, handStyle } = {}) {
   const parent = new T.Group();
   parent.position.set(4, 0.056, -8);
   parent.rotation.y = 0.48;
@@ -37,6 +38,7 @@ function table({ kind = 'murlan', human = 0, count = 4, load = glb, deferLocal =
     chairs,
     kind,
     tableHeight: 0.725,
+    handStyle,
     human,
     load,
     motion,
@@ -259,4 +261,102 @@ test('Domino receives a draw with the right wrist, returns to the rack and honou
   controller.update(1880, null, 1);
   assert.ok(point().distanceTo(initial) < 0.02);
   controller.dispose();
+});
+
+test('Domino enlarges the original rig without moving the chair or pelvis', async () => {
+  const tables = [table({kind:'test-control',count:2}), table({kind:'domino',count:2})];
+  try {
+    const [standard, larger] = await Promise.all(tables.map(({controller})=>controller.ready));
+    const bone = (a,name) => a.root.parent.worldToLocal(a.bones.get(name).getWorldPosition(vector()));
+    for (let i=0; i<standard.length; i++) {
+      const before=standard[i], after=larger[i];
+      assert.ok(bone(before,'hips').distanceTo(bone(after,'hips')) < 1e-6);
+      const oldSpan=bone(before,'head').y-bone(before,'hips').y;
+      const span=bone(after,'head').y-bone(after,'hips').y;
+      assert.ok(span > oldSpan*1.15 && span < oldSpan*1.17);
+      assert.deepEqual(after.root.parent.position, before.root.parent.position);
+    }
+  } finally { tables.forEach(({controller})=>controller.dispose()); }
+});
+
+test('Domino eases turn focus instead of snapping the original head', async () => {
+  const {controller}=table({kind:'domino',count:2,deferLocal:true});
+  try {
+    const [,actor]=await controller.ready, head=actor.bones.get('head');
+    controller.update(1000,null,0); const neutral=head.rotation.x;
+    controller.update(1050,null,1); const first=head.rotation.x;
+    controller.update(1150,null,1); const settled=head.rotation.x;
+    assert.ok(neutral-first > 0.01 && neutral-first < 0.055);
+    assert.ok(first-settled > 0.01);
+    controller.update(1200,null,0); assert.ok(head.rotation.x > settled);
+  } finally { controller.dispose(); }
+});
+
+test('Murlan duel stack keeps all 27 real backs within range of the pickup wrist', () => {
+  let previous = murlanSeatGrip.slot(0, 27);
+  for (let index = 1; index < 27; index++) {
+    const slot = murlanSeatGrip.slot(index, 27);
+    assert.ok(slot.z - previous.z > .003);
+    assert.ok(slot.x - previous.x > .008);
+    assert.ok(slot.z < .466);
+    previous = slot;
+  }
+});
+
+test('Murlan overlap and shoulder scale preserve privacy and reachable contact on the loaded rigs', async () => {
+  const baseline = table({ deferLocal: true });
+  const candidate = table({ deferLocal: true, handStyle: murlanSeatGrip });
+  const [oldActors, actors] = await Promise.all([baseline.controller.ready, candidate.controller.ready]);
+  const { controller, parent, motion } = candidate;
+  try {
+    assert.equal(controller.slot(0, 0, 13, vector()), null, 'keep the real player touch hand independent');
+    for (let i = 1; i < actors.length; i++) {
+      const { root, bones } = actors[i];
+      assert.ok(Math.abs(root.scale.x / oldActors[i].root.scale.x - 1.18) < 1e-6);
+      const frame = root.parent;
+      const left = () => frame.worldToLocal(bones.get('lefthandmiddle1').getWorldPosition(vector()));
+      const right = () => frame.worldToLocal(bones.get('righthandmiddle1').getWorldPosition(vector()));
+      const points = Array.from({ length: 13 }, (_, n) => {
+        const p = vector();
+        const style = controller.slot(i, n, 13, p);
+        assert.ok(style.scale > 0.45);
+        return p;
+      });
+      const local = points.map((p) => frame.worldToLocal(parent.localToWorld(p.clone())));
+      for (let n = 1; n < local.length; n++) {
+        const a = local[n-1], b = local[n];
+        assert.ok(b.x - a.x > .017 && b.x - a.x < .022, 'cards overlap, not side-by-side');
+        assert.ok(b.z - a.z > .004 && b.z - a.z < .006, 'depth prevents z-fighting');
+      }
+      controller.update(0, null, i);
+      const wrist = right();
+      for (const [hand, index] of [[left(), 11], [wrist, 1]]) {
+        const gripEdge = local[index].clone();
+        gripEdge.y -= 0.072;
+        assert.ok(hand.distanceTo(gripEdge) < .075, root.name + ' steady grip: ' + hand.distanceTo(gripEdge));
+      }
+      const target = new T.Vector3(0, .728, .27);
+      const move = controller.begin(i, points[1], target, 0, 1000);
+      assert.ok(controller.place(move, 0, vector()).distanceTo(points[1]) < 1e-7);
+      for (const phase of [.2, .42, .48]) {
+        controller.update(phase * 1000, null, i);
+        const gripPoint = frame.worldToLocal(parent.localToWorld(controller.place(move, phase, vector())));
+        assert.ok(gripPoint.distanceTo(right()) < .098, root.name + ' moving grip: ' + gripPoint.distanceTo(right()));
+      }
+      controller.update(1100, null, i);
+      assert.ok(wrist.distanceTo(right()) < .025);
+      motion.matches = true;
+      assert.equal(controller.begin(i, points[0], target, 1200, 1000), null);
+      motion.matches = false;
+      controller.prepareHand(i, 0);
+      controller.update(1240, null, i);
+      assert.ok(right().y < wrist.y - .038, 'empty hand drops to rest');
+    }
+    const arena = readFileSync(new URL('../webapp/src/pages/Games/MurlanRoyaleArena.jsx', import.meta.url), 'utf8');
+    assert.match(arena, /updateCardFace\(mesh, isHumanCard \? 'front' : 'back'\)/);
+    assert.match(arena, /mesh\.material\[4\] = backMaterial;\s*mesh\.material\[5\] = backMaterial;/);
+  } finally {
+    controller.dispose();
+    baseline.controller.dispose();
+  }
 });

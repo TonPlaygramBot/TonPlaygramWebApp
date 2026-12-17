@@ -127,7 +127,7 @@ export function createOpponent(source,theme,layout) {
     head.rotation.x = headRest.x+.11+.23*peek+breathe;
     head.rotation.y = headRest.y+(reduced ? 0 : .12*Math.sin(clock*.67+seat.index*2));
     spine.rotation.x = spineRest.x+.058+breathe+(peek ? .09 : .26)*effort;
-    hands(seat.pokerAction,phase,seat.group,root.position.y-baseY);
+    hands(seat.pokerAction,phase,seat.group,root.position.y-baseY,seat);
   }
   return {root,bones,pose};
 }

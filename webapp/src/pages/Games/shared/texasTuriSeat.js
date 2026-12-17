@@ -112,7 +112,7 @@ export function createTexasTuriSeat({
     lastFrame = frame;
     const {rig} = model;
     const t = frame/24;
-    model.hands(current.pokerAction,texasActionPhase(current,seconds*1000,reduced?.matches),mount);
+    model.hands(current.pokerAction,texasActionPhase(current,seconds*1000,reduced?.matches),mount,0,current);
     rig.head.rotation.x = rig.saved.get(rig.head).rotation.x + .074 + .021*Math.sin(t*1.54);
     rig.head.rotation.y = rig.saved.get(rig.head).rotation.y + .12*Math.sin(t*.94);
   }
