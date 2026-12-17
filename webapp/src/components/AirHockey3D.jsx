@@ -18,11 +18,13 @@ import {
   speakCommentaryLines
 } from '../utils/textToSpeech.js';
 import { AIR_HOCKEY_CUSTOMIZATION } from '../config/airHockeyInventoryConfig.js';
-import { AIR_HOCKEY_DIMENSIONS, SOURCE_FIELD, loadAirHockeyModel, fitAirHockeyPiece, disposeAirHockeyModel } from './airHockey/model';
+import { AIR_HOCKEY_DIMENSIONS, SOURCE_FIELD } from './airHockey/model';
 import { AirHockeyControls, AirHockeySettingsSheet } from './airHockey/AirHockeyControls';
 import { createMalletMotion, resolveAirHockeyRails } from './airHockey/collisions';
 import { createMatchRelay } from './airHockey/matchRelay.mjs';
 import { createAirHockeyTableSounds } from './airHockey/tableSounds.mjs';
+import { buildAirHockeyArenaTable, buildAirHockeyArenaPieces } from './airHockey/arenaTable.mjs';
+import { bindAirHockeyPointer } from './airHockey/pointer.mjs';
 import {
   airHockeyAccountId,
   getAirHockeyInventory,
@@ -512,8 +514,8 @@ export default function AirHockey3D({
     renderer.domElement.style.width = `${host.clientWidth}px`;
     renderer.domElement.style.height = `${host.clientHeight}px`;
   }, []);
-  const tableGroupRef = useRef(null);
-  const tableMarkingsRef = useRef({ line: null, circle: null });
+  const cancelDragRef = useRef(null);
+  const [hasMovedMallet, setHasMovedMallet] = useState(false);
   const avatarSpritesRef = useRef({ player: null, ai: null });
   const getOption = (key, optionId) => {
     const options = AIR_HOCKEY_CUSTOMIZATION[key] || [];
@@ -536,6 +538,10 @@ export default function AirHockey3D({
   useEffect(() => {
     selectionsRef.current = selections;
   }, [selections]);
+
+  useEffect(() => {
+    if (showCustomizer || showGift || gameOver) cancelDragRef.current?.();
+  }, [showCustomizer, showGift, gameOver]);
 
 
 
@@ -993,8 +999,7 @@ export default function AirHockey3D({
       return;
     }
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    // The table already has an emissive atlas. Balance the local house
-    // lights so its face-off circles remain visible against the white ice.
+    // Keep the authored markings and furniture readable without bloom.
     renderer.toneMappingExposure = 0.96;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     host.appendChild(renderer.domElement);
@@ -1050,9 +1055,7 @@ export default function AirHockey3D({
     tableGroup.position.z = -TABLE.topExtension / 2;
     const tableCenterZ = tableGroup.position.z;
     world.add(tableGroup);
-    tableGroupRef.current = tableGroup;
     const railThickness = TABLE_WALL * 0.6;
-    const goalLabels = [];
 
     scene.add(new THREE.HemisphereLight(0xd6f5ff, 0x202634, 1.35));
     const keyLight = new THREE.DirectionalLight(0xffffff, 1.8);
@@ -1061,12 +1064,6 @@ export default function AirHockey3D({
 
     const goalMaterial = new THREE.MeshStandardMaterial({ color: 0x99ffd6, emissive: 0x003322, emissiveIntensity: 0.6 });
     materialsRef.current.goal = goalMaterial;
-    for (const end of [-1, 1]) {
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(PLAYFIELD.goalW, SCALE_WIDTH * 0.018, SCALE_WIDTH * 0.035), goalMaterial);
-      strip.position.set(0, SCALE_WIDTH * 0.012, end * (PLAYFIELD.h / 2 + SCALE_WIDTH * 0.025));
-      tableGroup.add(strip);
-    }
-
     const you = new THREE.Group();
     const aiMallet = new THREE.Group();
     const puck = new THREE.Group();
@@ -1081,53 +1078,32 @@ export default function AirHockey3D({
     materialsRef.current.playerMallet = playerMaterial;
     materialsRef.current.aiMallet = aiMaterial;
     materialsRef.current.puck = puckMaterial;
-    let modelDisposed = false;
-    let modelLoaded = false;
-    let loadedModel = null;
-    setTableReady(false);
-    setTableError('');
-    loadAirHockeyModel().then((model) => {
-      if (modelDisposed) { disposeAirHockeyModel(model); return; }
-      loadedModel = model;
-      // The model's origin is on the playing surface. Anchor the venue
-      // to its fitted feet without changing the table or pointer plane.
-      const fittedSize = model.table.boundingBox.getSize(new THREE.Vector3());
-      venue = installTonPlayGramArena(scene, renderer, {
-        focusObject: () => puck,
-        game: 'Air Hockey',
-        readout(show) {
-          const { left, right } = scoreRef.current;
-          const done = gameOverRef.current;
-          show(done && left > right ? 'WIN' : 'YOU', left,
-            done && right > left ? 'WIN' : 'RIVAL', right, left === right ? -1 : left > right ? 0 : 1);
-        },
-        radius: PLAYFIELD.h * 0.95,
-        unitsPerMetre: -model.table.boundingBox.min.y / 0.8,
-        tableSize: [fittedSize.x, fittedSize.z],
-        floorY: elevatedTableSurfaceY + model.table.boundingBox.min.y,
-        z: tableCenterZ
-      });
-      const table = new THREE.Mesh(model.table, model.material);
-      table.name = 'air-hockey-uploaded-table';
-      tableGroup.add(table);
-      [you, aiMallet].forEach((group, i) => {
-        const geometry = fitAirHockeyPiece(model.mallets[i], MALLET_RADIUS);
-        group.add(new THREE.Mesh(geometry, i === 0 ? playerMaterial : aiMaterial));
-      });
-      const puckGeometry = fitAirHockeyPiece(model.puck, PUCK_RADIUS);
-      const puckMesh = new THREE.Mesh(puckGeometry, puckMaterial);
-      puckMesh.position.y = -PUCK_HEIGHT / 2 + SCALE_WIDTH * 0.004;
-      puck.add(puckMesh);
-      const malletHeight = model.mallets[0].boundingBox.max.y;
-      malletDimensionsRef.current = { radius: MALLET_RADIUS, knobRadius: MALLET_RADIUS * 0.48, height: 0, knobHeight: malletHeight };
-      modelLoaded = true;
-      reset(false, !online || seatIndex === 0);
-      physicsAccumulatorRef.current = 0;
-      setTableReady(true);
-    }).catch((error) => {
-      if (modelDisposed) return;
-      console.error('Air Hockey model failed to load', error);
-      setTableError('The table could not load. Please try again.');
+    const arenaTable = buildAirHockeyArenaTable(PLAYFIELD, goalMaterial);
+    tableGroup.add(arenaTable.group);
+    const pieces = buildAirHockeyArenaPieces(MALLET_RADIUS, PUCK_RADIUS,
+      [you, playerMaterial], [aiMallet, aiMaterial], puckMaterial);
+    pieces.puckGroup.position.y = -PUCK_HEIGHT / 2 + 0.015;
+    puck.add(pieces.puckGroup);
+    malletDimensionsRef.current = {
+      radius: MALLET_RADIUS,
+      knobRadius: pieces.knobRadius,
+      height: 0,
+      knobHeight: pieces.gripHeight
+    };
+    venue = installTonPlayGramArena(scene, renderer, {
+      focusObject: () => puck,
+      game: 'Air Hockey',
+      readout(show) {
+        const { left, right } = scoreRef.current;
+        const done = gameOverRef.current;
+        show(done && left > right ? 'WIN' : 'YOU', left,
+          done && right > left ? 'WIN' : 'RIVAL', right, left === right ? -1 : left > right ? 0 : 1);
+      },
+      radius: PLAYFIELD.h * 0.95,
+      unitsPerMetre: -arenaTable.floorY / 0.8,
+      tableSize: [arenaTable.outerWidth, arenaTable.outerLength],
+      floorY: elevatedTableSurfaceY + arenaTable.floorY,
+      z: tableCenterZ
     });
 
     const playerRailZ = PLAYFIELD.h / 2 + railThickness / 2;
@@ -1257,19 +1233,20 @@ export default function AirHockey3D({
       winnerSeat: scoreRef.current.left >= targetRef.current ? 0 : 1
     });
 
+    let announcedDrag = false;
     const onMove = (event) => {
       if (event.isPrimary === false || gameOverRef.current) return;
       primeAudio();
-      if (!modelLoaded || !isLowerHalfTouch(event.clientY)) return;
       if (event.cancelable) event.preventDefault();
       const { x, z } = touchToXZ(event.clientX, event.clientY);
       playerMotion.target.x = x;
       playerMotion.target.z = z;
       relay?.guestMove(performance.now(), x, z);
+      if (!announcedDrag && (event.type === 'pointerdown' || event.buttons)) {
+        announcedDrag = true;
+        setHasMovedMallet(true);
+      }
     };
-
-    renderer.domElement.addEventListener('pointerdown', onMove);
-    renderer.domElement.addEventListener('pointermove', onMove);
 
     const SPEED_BOOST = 1.25;
     const PUCK_SPEED_TUNING = 0.82;
@@ -1334,8 +1311,25 @@ export default function AirHockey3D({
       }
     };
 
-    // Load the table before serving.
-    reset(false, false);
+    const drag = bindAirHockeyPointer(renderer.domElement, {
+      canStart: (event) => !gameOverRef.current && isLowerHalfTouch(event.clientY),
+      onMove,
+      onStop() {
+        playerMotion.target.x = you.position.x;
+        playerMotion.target.z = you.position.z;
+        relay?.guestMove(performance.now(), you.position.x, you.position.z);
+      }
+    });
+    cancelDragRef.current = drag.cancel;
+    const onVisibilityChange = () => { if (document.hidden) drag.cancel(); };
+    window.addEventListener('blur', drag.cancel);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    // Load the table before serving. The native table has no network wait.
+    reset(false, !online || seatIndex === 0);
+    physicsAccumulatorRef.current = 0;
+    setTableError('');
+    setTableReady(true);
     fitCameraToTable();
 
     const frames = createArenaFramePacer();
@@ -1353,13 +1347,6 @@ export default function AirHockey3D({
       );
       const targetInterval = renderSettingsRef.current.targetFrameIntervalMs || 16.67;
       if (frames.take(timestamp, targetInterval) === null) {
-        raf.current = requestAnimationFrame(tick);
-        return;
-      }
-
-      if (!modelLoaded) {
-        physicsAccumulatorRef.current = 0;
-        renderer.render(scene, camera);
         raf.current = requestAnimationFrame(tick);
         return;
       }
@@ -1389,6 +1376,7 @@ export default function AirHockey3D({
           }
           if (snapshot.gameOver && !gameOverRef.current) {
             gameOverRef.current = true;
+            drag.cancel();
             setGameOver(true);
             setWinner(snapshot.winnerSeat === 1 ? player.name : ai.name);
           }
@@ -1474,19 +1462,20 @@ export default function AirHockey3D({
     return () => {
       tableSounds.stop();
       if (tableSoundsRef.current === tableSounds) tableSoundsRef.current = null;
-      modelDisposed = true;
-      if (loadedModel) disposeAirHockeyModel(loadedModel);
+      arenaTable.dispose();
+      pieces.dispose();
+      drag.dispose();
+      cancelDragRef.current = null;
+      window.removeEventListener('blur', drag.cancel);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       playerMaterial.dispose();
       aiMaterial.dispose();
       puckMaterial.dispose();
       goalMaterial.dispose();
-      tableGroup.traverse((object) => { if (object.isMesh) object.geometry?.dispose(); });
       clearTimeout(restartTimeoutRef.current);
       restartTimeoutRef.current = null;
       cancelAnimationFrame(raf.current);
       window.removeEventListener('resize', onResize);
-      renderer.domElement.removeEventListener('pointerdown', onMove);
-      renderer.domElement.removeEventListener('pointermove', onMove);
       rendererRef.current = null;
       lastFrameTimeRef.current = 0;
       physicsAccumulatorRef.current = 0;
@@ -1497,21 +1486,6 @@ export default function AirHockey3D({
           audioRef.current[key] = null;
         }
       });
-      goalLabels.forEach((label) => {
-        label.parent?.remove(label);
-        label.material.map?.dispose();
-        label.material.dispose();
-      });
-      if (tableMarkingsRef.current.line) {
-        tableMarkingsRef.current.line.parent?.remove(tableMarkingsRef.current.line);
-        tableMarkingsRef.current.line.geometry?.dispose();
-        tableMarkingsRef.current.line.material?.dispose();
-      }
-      if (tableMarkingsRef.current.circle) {
-        tableMarkingsRef.current.circle.parent?.remove(tableMarkingsRef.current.circle);
-        tableMarkingsRef.current.circle.geometry?.dispose();
-        tableMarkingsRef.current.circle.material?.dispose();
-      }
       try {
         host.removeChild(renderer.domElement);
       } catch {}
@@ -1661,7 +1635,7 @@ export default function AirHockey3D({
       mats.puck.needsUpdate = true;
     }
     if (mats.playerMallet) mats.playerMallet.color.set(malletTheme.color);
-    if (mats.aiMallet) mats.aiMallet.color.set(malletTheme.color);
+    if (mats.aiMallet) mats.aiMallet.color.set(0x66ddff);
     if (mats.playerKnob) mats.playerKnob.color.set(malletTheme.knob);
     if (mats.aiKnob) mats.aiKnob.color.set(malletTheme.knob);
     if (mats.goal) {
@@ -1669,6 +1643,10 @@ export default function AirHockey3D({
       mats.goal.emissive.set(goalTheme.emissive);
     }
   }, [selections]);
+
+  useEffect(() => {
+    if (showCustomizer || showGift || gameOver) cancelDragRef.current?.();
+  }, [showCustomizer, showGift, gameOver]);
 
   const renderOptionRow = (label, key) => {
     const options = (AIR_HOCKEY_CUSTOMIZATION[key] || []).filter((option) =>
@@ -1735,7 +1713,7 @@ export default function AirHockey3D({
       </div>
       <AirHockeyControls topView={isTopDownView} muted={muted} settingsOpen={showCustomizer}
         lift={cameraLiftUi} minLift={CAMERA_LIFT_MIN} maxLift={CAMERA_LIFT_MAX}
-        onView={() => setIsTopDownView((prev) => !prev)}
+        onView={() => { cancelDragRef.current?.(); setIsTopDownView((prev) => !prev); }}
         onMute={() => { toggleGameMuted(); setMuted(isGameMuted()); }}
         onSettings={() => setShowCustomizer((prev) => !prev)}
         onGift={() => setShowGift(true)}
@@ -1744,6 +1722,8 @@ export default function AirHockey3D({
           setCameraLiftUi(nextLift);
           cameraViewRef.current.applyCurrent?.(false, nextLift);
         }} />
+      {tableReady && !hasMovedMallet && !gameOver && !showCustomizer && !goalPopup &&
+        <p className="ah-drag-hint">Drag on your half to move the mallet</p>}
       {!tableReady && <div className="ah-model-status" role={tableError ? 'alert' : 'status'}>
         <span>{tableError || 'Loading your table…'}</span>
         {tableError && <button type="button" onClick={() => window.location.reload()}>Retry</button>}

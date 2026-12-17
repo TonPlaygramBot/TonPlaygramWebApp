@@ -58,7 +58,8 @@ export function AirHockeySettingsSheet({ open, onClose, children }: {
       </header>
       <div className="ah-sheet-content">{children}
         <details className="ah-model-credits"><summary>Table credits</summary>
-          <p>“Air Hockey Table” by <a href="https://sketchfab.com/Hoven66" target="_blank" rel="noreferrer">Hoven66</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>. Geometry separated and fitted for play; material lighting adjusted.</p>
+          <p>The active TonPlayGram Arena table is original project geometry.</p>
+          <p>The older preview uses “Air Hockey Table” by <a href="https://sketchfab.com/Hoven66" target="_blank" rel="noreferrer">Hoven66</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>. Geometry separated and fitted for play; material lighting adjusted.</p>
         </details>
       </div>
     </div>
