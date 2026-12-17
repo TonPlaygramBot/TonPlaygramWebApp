@@ -65,6 +65,7 @@ for (const [kind, tableHeight] of [['murlan', .722993175], ['domino', .70892025]
           const ankle = frame.worldToLocal(bones.get(side + 'foot').getWorldPosition(new T.Vector3()));
           const knee = frame.worldToLocal(bones.get(side + 'leg').getWorldPosition(new T.Vector3()));
           assert.ok(knee.y > ankle.y + .35);
+          assert.ok(knee.y < .215, 'keeps the knee joint below the table apron');
         }
         const contact = new T.Box3().setFromObject(root, true).min.y;
         assert.ok(Math.abs(contact - parent.position.y) < .005 * unit, 'the true mesh sole stays at floor level');

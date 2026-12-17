@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { humanoidBones, solveHumanoidLimb } from '../../../games/tiranastreets/street-career/humanoidRig.mjs';
 import { releaseModel, cushionHeight, texasActionPhase, applyTexasHandAction, texasStandingShoeProfile, plantTexasSeatedShoes } from './texasSeatAssets.js';
-import { TEXAS_FOLD_TIMING } from './texasSurface.js';
+import { TEXAS_CHIP_TIMING, TEXAS_FOLD_TIMING } from './texasSurface.js';
 
 // Only three local files across up to seven opponents. Keep the bundled
 // Chess rig and the CC0 Quaternius meshes under their existing game terms.
@@ -141,6 +141,13 @@ export function createOpponent(source,theme,layout) {
       const foldLean = THREE.MathUtils.clamp(.52 + 1.2*(chairRadius-3.31),.19,.52);
       reach = foldLean * THREE.MathUtils.smoothstep(age,0,contact) *
         (1-THREE.MathUtils.smoothstep(age,follow,duration));
+    }
+    if (referenceFold && phase && seat.pokerAction === 'CHIP') {
+      const { pickup, release, rest } = TEXAS_CHIP_TIMING;
+      const age = phase * rest;
+      const extension = THREE.MathUtils.smoothstep(age, pickup, release);
+      reach = (.52 + .24 * extension) * THREE.MathUtils.smoothstep(age, 0, pickup) *
+        (1 - THREE.MathUtils.smoothstep(age, release, rest));
     }
     spine.rotation.x = spineRest.x+.058+breathe+reach;
     hands(seat.pokerAction,phase,seat.group,root.position.y-baseY,seat);

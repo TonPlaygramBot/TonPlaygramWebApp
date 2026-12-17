@@ -249,7 +249,13 @@ const TEXAS_REFERENCE_HUMAN_THEMES = Object.freeze(Array.from({ length: 7 }, (_,
   id: 'board-reference-' + (i + 1), model: 'chess', build: 1, preserveMaterials: true
 })));
 const TEXAS_ARENA_UNITS_PER_METRE = 1.82;
-const TEXAS_HUMAN_TARGET_HEIGHT = SEAT_WIDTH * 2.7;
+// Raise both original rigs and give the seat shell a broader silhouette
+// without lengthening the chair footprint toward cards or adjacent seats.
+const TEXAS_HUMAN_PRESENTATION_SCALE = 1.14;
+const TEXAS_CHAIR_PRESENTATION_SCALE = 1.18;
+const TEXAS_CHAIR_WIDTH = SEAT_WIDTH * TEXAS_CHAIR_PRESENTATION_SCALE;
+const TEXAS_CHAIR_BACK_HEIGHT = BACK_HEIGHT * TEXAS_CHAIR_PRESENTATION_SCALE;
+const TEXAS_HUMAN_TARGET_HEIGHT = SEAT_WIDTH * 2.7 * TEXAS_HUMAN_PRESENTATION_SCALE;
 const TEXAS_MURLAN_SEATED_OFFSET_Y = -0.92;
 const TEXAS_MURLAN_SEATED_OFFSET_Z = -0.24;
 const TEXAS_MURLAN_CHARACTER_EXTRA_OUTWARD_OFFSET = 0.88;
@@ -268,8 +274,8 @@ const CHAIR_BASE_HEIGHT = BASE_TABLE_HEIGHT - SEAT_THICKNESS * 0.85;
 const STOOL_HEIGHT = CHAIR_BASE_HEIGHT + SEAT_THICKNESS;
 const TEXAS_SEATED_SHOE_TARGET = {
   y: -CHAIR_BASE_HEIGHT,
-  x: SEAT_WIDTH * 0.205,
-  z: SEAT_DEPTH / 2 + 0.25
+  x: SEAT_WIDTH * 0.227,
+  z: SEAT_DEPTH / 2 + 0.275
 };
 const TABLE_MODEL_TARGET_DIAMETER = TABLE_RADIUS * 2;
 const TABLE_MODEL_TARGET_HEIGHT = TABLE_HEIGHT;
@@ -1349,8 +1355,8 @@ function extractChairMaterials(model) {
 
 function createProceduralChair(theme) {
   return buildArenaChair({
-    style: arenaChairStyle(theme?.id), width: SEAT_WIDTH, depth: SEAT_DEPTH,
-    floorY: -CHAIR_BASE_HEIGHT, seatY: SEAT_THICKNESS, backHeight: BACK_HEIGHT,
+    style: arenaChairStyle(theme?.id), width: TEXAS_CHAIR_WIDTH, depth: SEAT_DEPTH,
+    floorY: -CHAIR_BASE_HEIGHT, seatY: SEAT_THICKNESS, backHeight: TEXAS_CHAIR_BACK_HEIGHT,
     seatColor: theme?.seatColor ?? theme?.primary ?? '#7c3aed',
     legColor: theme?.legColor ?? DEFAULT_STOOL_THEME.legColor
   });

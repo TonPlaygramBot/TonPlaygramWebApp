@@ -9,10 +9,10 @@ import { releaseModel } from './texasSeatAssets.js';
 // Snake use the uncompressed variant. Don't substitute the athlete bodies.
 export const ARENA_BOARD_HUMAN_URL = '/assets/table-tennis/chess-human.glb';
 // Uniform silhouette calibration in the 76 cm Arena table unit. Keep the
-// opponent readable in the existing portrait camera; Turi's wider shoulders
-// use a slightly smaller stature and keep his own seated pelvis height.
-export const ARENA_BOARD_HUMAN_HEIGHT = 2.20;
-const TURI_SEATED_STATURE = 2.14;
+// opponent visibly larger in the existing portrait camera. Turi's wider
+// build keeps his own stature and his seated pelvis height.
+export const ARENA_BOARD_HUMAN_HEIGHT = 2.48;
+const TURI_SEATED_STATURE = 2.40;
 const CUSHION_HEIGHT = 0.46;
 const opponents = [
   { id: 'arena-board-classic', build: 1, preserveMaterials: true, garmentTint: null },
@@ -319,16 +319,20 @@ function measureStandingActor(source) {
   return { height, feet };
 }
 
-function plantSeatedFeet(actor, frame, fit, scale) {
+function plantSeatedFeet(actor, frame, fit, scale, isLocal) {
   const frameRotation = frame.getWorldQuaternion(q());
   const point = v();
+  // Leave knee clearance below the table when the larger cast sits. The
+  // two original skeletons have different shin lengths and boot weights.
+  const ankleZ = isLocal ? .70 : .91;
   for (const { side, lift, stance, rotation } of fit.feet) {
     const sign = side === 'left' ? 1 : -1;
     const spacing = Number.isFinite(stance)
       ? T.MathUtils.clamp(Math.abs(stance) * scale + .014, .11, .17)
       : .125;
     const ankle = Number.isFinite(lift) ? lift * scale : .10;
-    point.set(sign * spacing, ankle - CUSHION_HEIGHT, .40);
+    const bootSkinCorrection = isLocal ? .005 : 0;
+    point.set(sign * spacing, ankle - CUSHION_HEIGHT + bootSkinCorrection, ankleZ);
     solveHumanoidLimb(actor.root, actor.bones, side, frame.localToWorld(point), true);
     const foot = actor.bones.get(side + 'foot');
     if (!foot || !rotation) continue;
@@ -420,7 +424,7 @@ export function createTablePlayers({
           frame.add(actor.root);
           // Keep the card/tile frame untouched; only solve the legs under the
           // original cushion. Rig-specific sole height prevents floor clipping.
-          plantSeatedFeet(actor, frame, fit, scale);
+          plantSeatedFeet(actor, frame, fit, scale, isLocal);
           entry.pose = poseActor(entry, tile);
           entry.pose(0, false, true);
           return actor;

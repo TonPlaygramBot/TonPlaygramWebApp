@@ -2442,10 +2442,10 @@ function buildProceduralChairTemplate(theme) {
   if (buildArenaChair) {
     const unit = TABLE_HEIGHT / 0.76;
     const original = buildArenaChair({
-      width: 0.62 * unit,
-      depth: 0.58 * unit,
+      width: 0.74 * unit,
+      depth: 0.65 * unit,
       seatY: 0.46 * unit,
-      backHeight: 0.55 * unit,
+      backHeight: 0.78 * unit,
       style: arenaChairStyle?.(theme?.id) || 'club',
       seatColor: theme?.seatColor ?? DEFAULT_CHAIR_THEME.seatColor,
       legColor: theme?.legColor ?? DEFAULT_CHAIR_THEME.legColor
