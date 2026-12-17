@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import MurlanPlayAssist from './shared/MurlanPlayAssist.jsx';
 import { bindHandStroke, createMurlanHand } from './shared/murlanHand.js';
 import { createTablePlayers, fitSeatModel } from './shared/tablePlayers.js';
+import { murlanSeatGrip } from './shared/murlanSeatGrip.js';
 import { applyTuriSeatedPose } from '../../games/shared/turiSeatedPose.js';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -2813,47 +2814,13 @@ function createProceduralChair(theme) {
 }
 
 async function buildChairTemplate(theme, renderer = null, textureOptions = {}) {
+  // Preserve the catalog ID while using the calibrated original Arena seat.
+  if (theme?.source === 'polyhaven') return { ...createProceduralChair(theme), preserveOriginal: true };
   if (!theme?.source) return createProceduralChair(theme);
   const rotationY = theme?.modelRotation || 0;
   const preserveMaterials = shouldPreserveChairMaterials(theme);
-  const {
-    textureLoader = null,
-    maxAnisotropy = 1,
-    fallbackTexture = null,
-    textureCache = null,
-    preferredTextureSizes = PREFERRED_TEXTURE_SIZES
-  } = textureOptions || {};
+  const maxAnisotropy = textureOptions?.maxAnisotropy ?? 1;
   try {
-    if (theme?.source === 'polyhaven' && theme?.assetId) {
-      const polyhavenRoot = await loadPolyhavenModel(theme.assetId, renderer);
-      const model = polyhavenRoot.clone(true);
-      prepareLoadedModel(model, { preserveGltfTextureMapping: preserveMaterials, maxAnisotropy });
-      if (textureLoader && !preserveMaterials) {
-        try {
-          const textures = await loadPolyhavenTextureSet(
-            theme.assetId,
-            textureLoader,
-            maxAnisotropy,
-            textureCache,
-            preferredTextureSizes
-          );
-          if (textures || fallbackTexture) {
-            applyTextureSetToModel(model, textures, fallbackTexture, maxAnisotropy);
-          }
-        } catch (error) {
-          if (fallbackTexture) {
-            applyTextureSetToModel(model, null, fallbackTexture, maxAnisotropy);
-          }
-        }
-      }
-      fitChairModelToFootprint(model);
-      if (rotationY) model.rotation.y += rotationY;
-      const materials = extractChairMaterials(model);
-      if (!preserveMaterials) {
-        applyChairThemeMaterials({ chairMaterials: materials }, theme);
-      }
-      return { chairTemplate: model, materials, preserveOriginal: preserveMaterials };
-    }
     if (theme?.source === 'gltf' && Array.isArray(theme.urls) && theme.urls.length) {
       const gltfChair = await loadGltfChair(theme.urls, rotationY, renderer);
       prepareLoadedModel(gltfChair.chairTemplate, { preserveGltfTextureMapping: preserveMaterials, maxAnisotropy });
@@ -4348,6 +4315,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
       const seat = seatConfigs[idx];
       if (!seat) return;
       const cards = player.hand;
+      three.people?.prepareHand(idx, cards.length);
 
       cards.forEach((card, cardIdx) => {
         const mesh = cardMap.get(card.id)?.mesh;
@@ -4389,7 +4357,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
         if (!grip) return;
         mesh.scale.setScalar(grip.scale);
         const look = target.clone().addScaledVector(seat.forward, 2.4 * MODEL_SCALE);
-        setMeshPosition(mesh, target, look, { face: 'front', pitchX: -0.08, rollZ: grip.roll },
+        setMeshPosition(mesh, target, look, { face: 'front', pitchX: grip.pitch ?? -0.08, rollZ: grip.roll },
           immediate, three.animations, delay);
       });
     });
@@ -4566,74 +4534,23 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
       const finish = tableFinish || MURLAN_TABLE_FINISHES[DEFAULT_TABLE_FINISH_INDEX] || null;
       const cloth = tableCloth || MURLAN_TABLE_CLOTHS[DEFAULT_TABLE_CLOTH_INDEX] || null;
       const shapeOption = tableShapeOption || TABLE_SHAPE_OPTIONS[DEFAULT_TABLE_SHAPE_INDEX];
-      let tableInfo = null;
-
-      if (theme?.source === 'polyhaven' && theme?.assetId) {
-        try {
-          const model = await createPolyhavenInstance(
-            theme.assetId,
-            TABLE_MODEL_TARGET_HEIGHT,
-            theme.rotationY || 0,
-            three.renderer,
-            {
-              textureLoader: three.textureLoader,
-              maxAnisotropy: three.maxAnisotropy,
-              fallbackTexture: three.fallbackTexture,
-              textureCache: three.textureCache,
-              preferredTextureSizes: activeTextureResolutionOrder
-            }
-          );
-          if (tableBuildTokenRef.current !== token) {
-            if (model) disposeObjectResources(model);
-            return null;
-          }
-          if (model) {
-            const tableGroup = new THREE.Group();
-            tableGroup.add(model);
-            const { surfaceY, radius } = fitTableModelToArena(tableGroup);
-            const groundedDelta = groundObjectToY(tableGroup, ARENA_GROUND_Y);
-            centerObjectOnArenaXZ(tableGroup);
-            three.arena.add(tableGroup);
-            tableInfo = {
-              group: tableGroup,
-              surfaceY: surfaceY + groundedDelta,
-              tableHeight: surfaceY + groundedDelta,
-              radius,
-              dispose: () => {
-                disposeObjectResources(tableGroup);
-                if (tableGroup.parent) tableGroup.parent.remove(tableGroup);
-              },
-              materials: null,
-              shapeId: theme.id,
-              rotationY: theme.rotationY ?? 0,
-              themeId: theme.id
-            };
-          }
-        } catch (error) {
-          console.warn('Failed to load Poly Haven table', error);
-        }
-      }
-
-      if (tableBuildTokenRef.current !== token) return null;
-      if (!tableInfo) {
-        const procedural = createMurlanStyleTable({
-          arena: three.arena,
-          renderer: three.renderer,
-          tableRadius: TABLE_RADIUS * TABLE_SIDE_TRIM_SCALE,
-          tableHeight: TABLE_HEIGHT,
-          flushPlayingSurface: true,
-          pedestalHeightScale: 0.76,
-          includeBase: true,
-          shapeOption,
-          woodOption: finish?.woodOption || undefined,
-          clothOption: cloth || undefined
-        });
-        tableInfo = { ...procedural, themeId: theme?.id || 'murlan-default' };
-        if (tableInfo?.group) {
-          centerObjectOnArenaXZ(tableInfo.group);
-          groundObjectToY(tableInfo.group, ARENA_GROUND_Y);
-        }
-      }
+      // Retain the saved table/finish IDs and calibrated play surface, using
+      // the Arena's original furniture instead of a third-party model.
+      const procedural = createMurlanStyleTable({
+        arena: three.arena,
+        renderer: three.renderer,
+        tableRadius: TABLE_RADIUS * TABLE_SIDE_TRIM_SCALE,
+        tableHeight: TABLE_HEIGHT,
+        flushPlayingSurface: true,
+        pedestalHeightScale: 0.76,
+        includeBase: true,
+        shapeOption,
+        woodOption: finish?.woodOption || undefined,
+        clothOption: cloth || undefined
+      });
+      const tableInfo = { ...procedural, themeId: theme?.id || 'murlan-default' };
+      centerObjectOnArenaXZ(tableInfo.group);
+      groundObjectToY(tableInfo.group, ARENA_GROUND_Y);
 
       if (tableBuildTokenRef.current !== token) {
         tableInfo.dispose?.();
@@ -5672,7 +5589,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
 
       threeStateRef.current.people = createTablePlayers({
         kind: 'murlan', parent: arenaGroup, chairs: seatConfigs.map(seat => seat.chair),
-        human: humanSeatIndex, tableHeight: TABLE_HEIGHT
+        human: humanSeatIndex, tableHeight: TABLE_HEIGHT, handStyle: murlanSeatGrip
       });
       let initialCharacterRoster = [];
       if (ENABLE_LEGACY_CHARACTER_SKINS && characterTheme) {

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as THREE from '../webapp/node_modules/three/build/three.module.js';
 import { GLTFLoader } from '../webapp/node_modules/three/examples/jsm/loaders/GLTFLoader.js';
+import { seatSurface } from '../webapp/src/pages/Games/shared/texasSurface.js';
 import { humanoidBones } from '../webapp/src/games/tiranastreets/street-career/humanoidRig.mjs';
 import {
   createTexasOpponents, runTexasCharacterPoseAction
@@ -27,7 +28,7 @@ function makeSeats(manager) {
     group.position.set(3.4*Math.sin(yaw),.698,3.4*Math.cos(yaw));
     group.rotation.y=Math.PI+yaw;
     scene.add(group);
-    const seat={index,group};
+    const seat={...seatSurface(index,8),index,group};
     manager.attachTexasDominoCharacterToSeat(seat,index,{capabilities:{maxTextureSize:4096}});
     return seat;
   });
@@ -79,7 +80,14 @@ test('eight Texas chairs use one local player, seven distinct outfits and three 
       assert.ok(rest.distanceTo(hand())>.05,model.name+' '+action);
       if (action==='CARDS') assert.ok(hand().y>rest.y);
       if (action==='FOLD') assert.ok(hand().x>rest.x+.12);
-      if (action==='CHIP') assert.ok(hand().z>rest.z+.09);
+      if (action==='CHIP') {
+        const pick=seat.group.worldToLocal(seat.chipAnchor.clone()).add(new THREE.Vector3(0,.074,0));
+        manager.update(start+227,false);
+        const wristAtPickup=hand();
+        assert.ok(wristAtPickup.distanceTo(pick)<rest.distanceTo(pick)*.8,model.name);
+        manager.update(start+535,false);
+        assert.ok(hand().x>wristAtPickup.x+.05 && hand().z>wristAtPickup.z+.025,model.name);
+      }
       if (action==='CHECK') assert.ok(hand().y<rest.y);
       const hair=model.getObjectByName('Hair_Buns') || model.getObjectByName('Hair_Buzzed');
       if (hair) {

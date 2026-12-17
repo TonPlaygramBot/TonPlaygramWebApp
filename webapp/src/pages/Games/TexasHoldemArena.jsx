@@ -1152,57 +1152,11 @@ async function buildTableForTheme({
   shapeOption,
   rotationY
 }) {
-  const theme = tableTheme || TEXAS_TABLE_THEME_OPTIONS[0];
-  let tableInfo = null;
-  if (theme?.source === 'polyhaven' && theme?.assetId) {
-    try {
-      const model = await loadPolyhavenModel(theme.assetId, renderer);
-      fitModelToHeight(model, TABLE_MODEL_TARGET_HEIGHT);
-      if (rotationY) {
-        model.rotation.y += rotationY;
-      }
-      const tableGroup = new THREE.Group();
-      tableGroup.add(model);
-      const { surfaceY, radius } = fitTableModelToArena(tableGroup);
-      arena.add(tableGroup);
-      tableInfo = {
-        group: tableGroup,
-        surfaceY,
-        tableHeight: surfaceY,
-        radius,
-        feltRadius: radius * 0.72,
-        dispose: () => {
-          disposeObjectResources(tableGroup);
-          if (tableGroup.parent) {
-            tableGroup.parent.remove(tableGroup);
-          }
-        },
-        materials: null,
-        shapeId: theme.id,
-        rotationY: rotationY ?? theme.rotationY ?? 0,
-        getOuterRadius: () => radius,
-        getInnerRadius: () => radius * 0.72
-      };
-    } catch (error) {
-      console.warn('Failed to load Poly Haven table', error);
-    }
-  }
-
-  if (!tableInfo) {
-    const procedural = createTexasTable({
-      arena,
-      renderer,
-      woodOption,
-      clothOption,
-      baseOption,
-      shapeOption,
-      rotationY
-    });
-    tableInfo = procedural;
-    tableInfo.shapeId = shapeOption?.id || tableInfo.shapeId;
-  }
-
-  return tableInfo;
+  const procedural = createTexasTable({
+    arena, renderer, woodOption, clothOption, baseOption, shapeOption, rotationY
+  });
+  procedural.shapeId = shapeOption?.id || procedural.shapeId;
+  return procedural;
 }
 
 function adjustHexColor(hex, amount) {
@@ -1403,26 +1357,9 @@ function createProceduralChair(theme) {
   });
 }
 
-async function buildChairTemplate(theme, renderer) {
-  const preserveMaterials = shouldPreserveChairMaterials(theme);
-  const rotationY = theme?.rotationY ?? 0;
-  try {
-    if (theme?.source === 'polyhaven' && theme?.assetId) {
-      const model = await loadPolyhavenModel(theme.assetId, renderer);
-      fitChairModelToFootprint(model);
-      if (rotationY) {
-        model.rotation.y += rotationY;
-      }
-      const materials = extractChairMaterials(model);
-      if (!preserveMaterials) {
-        applyChairThemeMaterials({ chairMaterials: materials }, theme, renderer);
-      }
-      return { chairTemplate: model, materials, preserveOriginal: preserveMaterials };
-    }
-  } catch (error) {
-    console.error('Falling back to procedural chair', error);
-  }
-  return createProceduralChair(theme);
+async function buildChairTemplate(theme) {
+  // Keep existing purchase IDs and seat calibration; do not fetch vendor chair meshes.
+  return { ...createProceduralChair(theme), preserveOriginal: shouldPreserveChairMaterials(theme) };
 }
 
 function applyChairThemeMaterials(target, theme, renderer) {

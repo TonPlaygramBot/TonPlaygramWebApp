@@ -65,3 +65,25 @@ for (const [width, height, inset] of [
     }
   });
 }
+
+test('all supported seats have their own reachable cards and stack without moving board or committed bet', () => {
+  for (let count = 2; count <= 8; count++) {
+    for (let index = 0; index < count; index++) {
+      const seat = seatSurface(index, count);
+      assert.ok(seat.cardAnchor.dot(seat.forward) > 1.50);
+      assert.ok(seat.chipAnchor.dot(seat.forward) > 1.51);
+      assert.ok(Math.abs(seat.betAnchor.dot(seat.forward)-.97)<1e-9);
+      assert.ok(Math.abs(computeCommunitySlotPosition(2,seat).dot(seat.forward)-.39)<1e-9);
+      const feltLimit = 2.55 * Math.cos(Math.PI/6);
+      const onFelt = point => assert.ok(Math.hypot(point.x,point.z)<feltLimit);
+      for (const side of [-1,1]) {
+        for (const front of [-1,1]) {
+          const offset = (center,w,h) => center.addScaledVector(seat.right,side*w)
+            .addScaledVector(seat.forward,front*h);
+          for (const slot of [0,1]) onFelt(offset(holePosition(seat,slot),CARD_W/2,CARD_H/2));
+          onFelt(offset(seat.chipAnchor.clone(),CHIP_PITCH*1.5,CHIP_PITCH*1.5));
+        }
+      }
+    }
+  }
+});
