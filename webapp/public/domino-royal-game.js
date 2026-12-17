@@ -11509,9 +11509,15 @@ function updateDrawAnimations(now) {
       const turn = THREE.MathUtils.smoothstep(t, .28, .93);
       mesh.quaternion.slerpQuaternions(anim.startQuat, anim.endQuat, turn);
       mesh.scale.set(DOMINO_WIDTH, DOMINO_LENGTH / 2, DOMINO_WIDTH).lerp(anim.endScale, ease);
-      if (!anim.opening && !anim.received && t >= .36 && t < 1 && seatedPlayers) {
-        anim.received = true;
-        seatedPlayers.receive(anim.seatIndex, anim.end, anim.startTime + anim.delay, anim.duration);
+      if (!anim.opening && anim.seatIndex !== human && cameraViewMode === VIEW_MODES.threeD && !drawMotion?.matches) {
+        // Preserve one live position through renderHands() replacing the mesh.
+        anim.catchTravel ??= new THREE.Vector3();
+        anim.catchTravel.copy(mesh.position);
+        if (!anim.received && t >= .36 && t < .72 && seatedPlayers) {
+          anim.received = seatedPlayers.receive(
+            anim.seatIndex, anim.end, anim.startTime + (anim.delay || 0), anim.duration, anim.catchTravel
+          );
+        }
       }
     }
     if (t >= 1) {

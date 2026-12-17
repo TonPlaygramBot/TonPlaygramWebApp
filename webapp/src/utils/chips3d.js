@@ -14,6 +14,24 @@ const DENOMINATIONS = [
   { value: 1000, color: '#1fb3d6' }
 ];
 
+// A synchronized transfer remains on the rail until contact, follows the
+// wrist towards release, and only then slides towards the pot.
+export function sampleContactChip(chip, now, height) {
+  const { startedAt, pickup, release, settle } = chip.contactTiming;
+  const age = Math.max(0, now - startedAt);
+  if (age <= pickup) {
+    chip.mesh.position.copy(chip.start);
+  } else if (age < release) {
+    const u = THREE.MathUtils.smoothstep(age, pickup, release);
+    chip.mesh.position.lerpVectors(chip.start, chip.mid, u);
+    chip.mesh.position.y += 4 * u * (1 - u) * height * 1.6;
+  } else {
+    const u = THREE.MathUtils.smoothstep(age, release, settle);
+    chip.mesh.position.lerpVectors(chip.mid, chip.end, u);
+  }
+  return age >= settle;
+}
+
 export function createChipFactory(renderer, { cardWidth }) {
   const radius = cardWidth * 0.18;
   const height = cardWidth * 0.04;
@@ -262,6 +280,7 @@ export function createChipFactory(renderer, { cardWidth }) {
       pauseDuration = 0.4,
       toMidDuration = 0.4,
       toEndDuration = 0.6,
+      contactTiming,
       onComplete
     } = options;
     if (!scene || amount <= 0 || !start || !mid || !end) return;
@@ -292,12 +311,13 @@ export function createChipFactory(renderer, { cardWidth }) {
         pause: Math.max(0, pauseDuration),
         toMidDuration: Math.max(0.1, toMidDuration + Math.random() * 0.12),
         toEndDuration: Math.max(0.1, toEndDuration + Math.random() * 0.18),
+        contactTiming,
         onComplete
       });
     });
   }
 
-  function update(deltaSeconds = 0) {
+  function update(deltaSeconds = 0, now = performance.now()) {
     if (!movingChips.length) return;
     const clampedDelta = Math.min(0.1, Math.max(0, deltaSeconds));
     for (let i = movingChips.length - 1; i >= 0; i -= 1) {
@@ -306,7 +326,9 @@ export function createChipFactory(renderer, { cardWidth }) {
         movingChips.splice(i, 1);
         continue;
       }
-      if (chip.phase === 'toMid') {
+      if (chip.contactTiming) {
+        if (sampleContactChip(chip, now, height)) finishTransfer(chip, i);
+      } else if (chip.phase === 'toMid') {
         chip.elapsed += clampedDelta;
         const t = Math.min(1, chip.elapsed / chip.toMidDuration);
         chip.mesh.position.lerpVectors(chip.start, chip.mid, easeOutCubic(t));
@@ -328,17 +350,17 @@ export function createChipFactory(renderer, { cardWidth }) {
         chip.mesh.position.y += height * 8 * t * (1 - t);
         chip.mesh.rotation.y += clampedDelta * 2;
         if (t >= 1) {
-          if (chip.mesh.parent) {
-            chip.mesh.parent.remove(chip.mesh);
-          }
-          disposeMesh(chip.mesh);
-          if (typeof chip.onComplete === 'function') {
-            chip.onComplete(chip.value);
-          }
-          movingChips.splice(i, 1);
+          finishTransfer(chip, i);
         }
       }
     }
+  }
+
+  function finishTransfer(chip, index) {
+    chip.mesh.removeFromParent();
+    disposeMesh(chip.mesh);
+    movingChips.splice(index, 1);
+    if (typeof chip.onComplete === 'function') chip.onComplete(chip.value);
   }
 
   function cancelTransfers() {

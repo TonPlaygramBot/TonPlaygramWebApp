@@ -27,7 +27,7 @@ import { getTexasHoldemInventory, isTexasOptionUnlocked, texasHoldemAccountId } 
 import { createChipFactory } from '../../utils/chips3d.js';
 import { arenaChairStyle, buildArenaChair } from '../../games/shared/arenaFurniture.js';
 import {
-  TABLE_HEIGHT, TABLE_RADIUS, CARD_W, CARD_H, CARD_D, COMMUNITY_CARD_SCALE, CHIP_PITCH,
+  TABLE_HEIGHT, TABLE_RADIUS, CARD_W, CARD_H, CARD_D, COMMUNITY_CARD_SCALE, CHIP_PITCH, TEXAS_CHIP_TIMING, texasChipReleasePoint,
   seatAngle, seatSurface, holePosition, createTexasFoldPile, clearTexasFoldSlot, potPilePosition, texasHoleCardFace,
   computePotAnchor, computeCommunitySlotPosition, flatOrientation, frameTexasSeat, frameTexasOverhead,
   cancelCardMotion, placeCard, peekHand
@@ -4120,7 +4120,7 @@ function TexasHoldemArena({ search, onSceneError }) {
       const appliedMs = frames.take(time, timing.targetMs, timing.maxMs);
       if (appliedMs !== null) {
         const deltaSeconds = Math.max(0, Math.min(0.1, appliedMs / 1000));
-        three.chipFactory.update(deltaSeconds);
+        three.chipFactory.update(deltaSeconds, time);
         if (transitionFrame === null) applyHeadOrientation();
         turi.update(three.camera, headAnglesRef.current.yaw, time / 1000, overheadViewRef.current);
         opponents.update(time, overheadViewRef.current);
@@ -4333,7 +4333,6 @@ function TexasHoldemArena({ search, onSceneError }) {
       const bet = Math.max(0, Math.round(player.totalBet ?? 0));
       const betDelta = Math.max(0, bet - seat.lastBet);
       if (!state.showdown && betDelta > 0 && arenaGroup) {
-        if (!justFolded) runTexasCharacterPoseAction(seat, 'CHIP');
         const applyPotGain = (value) => {
           potDisplayRef.current = Math.min(potTargetRef.current, potDisplayRef.current + value);
           const targetPile = potSeatStacks?.[idx];
@@ -4343,22 +4342,24 @@ function TexasHoldemArena({ search, onSceneError }) {
             chipFactory.setAmount(targetPile, nextContribution, { mode: 'stack' });
           }
         };
-        const startBase = seat.chipAnchor;
-        const endBase = potSeatStacks[idx].position;
-        const midBase = seat.betAnchor;
-        chipFactory.animateTransfer(betDelta, {
-          scene: arenaGroup,
-          start: startBase,
-          mid: midBase,
-          end: endBase,
-          startLayout: seat.railLayout,
-          midLayout: seat.tableLayout,
-          endLayout: { ...potLayout, ...POT_TRANSFER_LOCK_LAYOUT },
-          pauseDuration: seat.isHuman ? 0.28 : 0.45,
-          toMidDuration: seat.isHuman ? 0.3 : 0.35,
-          toEndDuration: seat.isHuman ? 0.52 : 0.6,
-          onComplete: applyPotGain
-        });
+        const still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+        if (still || newHand || justFolded) {
+          // Forced bets and skipped animations still update the displayed pot.
+          applyPotGain(betDelta);
+        } else {
+          runTexasCharacterPoseAction(seat, 'CHIP');
+          chipFactory.animateTransfer(betDelta, {
+            scene: arenaGroup,
+            start: seat.chipAnchor,
+            mid: texasChipReleasePoint(seat),
+            end: potSeatStacks[idx].position,
+            startLayout: seat.railLayout,
+            midLayout: seat.tableLayout,
+            endLayout: { ...potLayout, ...POT_TRANSFER_LOCK_LAYOUT },
+            contactTiming: { ...TEXAS_CHIP_TIMING, startedAt: seat.pokerActionAt },
+            onComplete: applyPotGain
+          });
+        }
       }
 
       seat.lastBet = bet;

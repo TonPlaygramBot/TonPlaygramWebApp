@@ -541,3 +541,41 @@ test('seated Murlan fans follow the original bottom-hand crown and tilt without 
   const thirteen = murlanSeatGrip.slot(12, 13).x - murlanSeatGrip.slot(0, 13).x;
   assert.ok(thirteen >= .33 && thirteen <= .34, 'wide enough to visibly match the local fan');
 });
+
+test('Domino draw catches the traveling tile without replacing an active catch', async () => {
+  const { controller, parent, motion } = table({ kind: 'domino', deferLocal: true, count: 2 });
+  try {
+    const [, actor] = await controller.ready;
+    const frame = actor.root.parent;
+    const relative = p => parent.worldToLocal(frame.localToWorld(p));
+    const wrist = () => frame.worldToLocal(actor.bones.get('righthandmiddle1').getWorldPosition(vector()));
+    const finger = actor.bones.get('righthandindex2');
+    const target = vector();
+    controller.slot(1, 3, 6, target);
+    const incoming = relative(new T.Vector3(-.175, .465, .52));
+    controller.update(0, null, 1);
+    const initial = wrist();
+    const beforeCurl = finger.rotation.x;
+    assert.equal(controller.receive(1, target, 0, 1000, incoming), true);
+    assert.equal(controller.receive(1, target, 82, 1000, incoming.clone()), false);
+    controller.update(560, null, 1);
+    assert.ok(finger.rotation.x < beforeCurl, 'open the fingers to receive');
+    controller.update(760, null, 1);
+    const firstCatch = wrist();
+    const firstEdge = frame.worldToLocal(parent.localToWorld(incoming.clone()));
+    assert.ok(firstCatch.distanceTo(firstEdge) < .12, 'wrist is within gripping distance of the tile');
+    incoming.copy(relative(new T.Vector3(.075, .425, .49)));
+    controller.update(850, null, 1);
+    const secondCatch = wrist();
+    assert.ok(secondCatch.x > firstCatch.x + .10, 'wrist follows the actual tile, not a fixed rack target');
+    assert.ok(finger.rotation.x > beforeCurl, 'close fingers once the tile is in reach');
+    controller.update(1020, null, 1);
+    assert.ok(wrist().distanceTo(initial) < .02, 'rest after placing it');
+    motion.matches = true;
+    assert.equal(controller.receive(1, target, 1100, 1000, incoming), false);
+    controller.update(1870, null, 1);
+    assert.ok(wrist().distanceTo(initial) < .02, 'reduced motion remains still');
+  } finally {
+    controller.dispose();
+  }
+});

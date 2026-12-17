@@ -176,9 +176,23 @@ function poseActor(entry, tile) {
       point.y -= (tile ? 0.018 : 0.046) * touch;
       point.z -= (tile ? 0.037 : 0.018) * touch;
     } else if (move?.catchPoint && !still) {
-      const intercept = step(phase, .36, .75) * (1 - step(phase, .92, 1));
-      point.lerp(move.catchPoint, intercept);
-      point.y += .063 * intercept * (1 - step(phase, .74, .94));
+      const intercept = move.incoming
+        ? step(phase, .36, .72) * (1 - step(phase, .92, 1))
+        : step(phase, .36, .75) * (1 - step(phase, .92, 1));
+      if (move.incoming) {
+        // Approach the rack first; take over from the *current* tile only
+        // when it is close enough to catch. Fingers follow into the slot.
+        gripTarget.copy(move.incoming).applyMatrix4(entry.inverse);
+        gripTarget.x = T.MathUtils.clamp(gripTarget.x, -.28, .185);
+        gripTarget.y = T.MathUtils.clamp(gripTarget.y, .36, .515);
+        gripTarget.z = T.MathUtils.clamp(gripTarget.z, .32, .56) - .044;
+        gripTarget.y -= .022;
+        gripTarget.lerp(move.catchPoint, 1 - step(phase, .60, .72));
+        point.lerp(gripTarget, intercept);
+      } else {
+        point.lerp(move.catchPoint, intercept);
+        point.y += .063 * intercept * (1 - step(phase, .74, .94));
+      }
     } else if (passMotion) {
       point.x -= 0.045 * offer;
       point.y += 0.095 * offer;
@@ -193,7 +207,11 @@ function poseActor(entry, tile) {
         step(phase, grip, release) * (1 - step(phase, 0.62, 1)))
       .lerp(openPalmAxis, offer)
       .normalize();
-    const curl = 0.47 + holding * 0.88 - reach * 0.28;
+    const catchCurl = move?.incoming && !still
+      ? .88 * step(phase, .63, .75) * (1 - step(phase, .92, 1))
+        - .24 * step(phase, .36, .56) * (1 - step(phase, .63, .75))
+      : 0;
+    const curl = 0.47 + holding * 0.88 - reach * 0.28 + catchCurl;
     let pinch = play && !still && !entry.isLocal ? handStyle?.pinch?.(phase, grip, release) : null;
     if (offer > 0) {
       passGrip.wristRoll = 0.64 * offer;
@@ -356,13 +374,20 @@ export function createTablePlayers({
       scale: unit * (tile ? Math.min(0.71, 4.72 / Math.max(1, count - 1)) : 0.41)
     };
   }
-  function receive(index, end, at, duration) {
+  function receive(index, end, at, duration, incoming) {
     const seat = seats[index];
-    if (!seat || seat.isLocal || closed || motion?.matches) return;
+    if (!seat || seat.isLocal || closed || motion?.matches) return false;
+    const current = seat.action;
+    // Batched tiles overlap in flight. Do not pull the wrist off the first
+    // tile before contact, or overwrite an active placement or pass.
+    if (incoming && current && current.at + current.duration * .92 > at + duration * .36) {
+      return false;
+    }
     const catchPoint = end.clone().applyMatrix4(seat.inverse);
     catchPoint.x = T.MathUtils.clamp(catchPoint.x, -.25, .18);
     catchPoint.z -= .07;
-    seat.action = { type: 'DRAW', at, duration, catchPoint };
+    seat.action = { type: 'DRAW', at, duration, catchPoint, incoming };
+    return true;
   }
 
   function gesture(index, type, at) {
