@@ -26,6 +26,8 @@ export function createTexasTuriSeat({
   mount.name = 'Texas · local player';
   const focus = new THREE.Vector3();
   const aim = new THREE.Vector3();
+  const framing = new THREE.Matrix4();
+  const centered = new THREE.Quaternion();
   let current = null, template, model, pending, disposed = false;
   let lastFrame = -1;
   const reduced = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -94,8 +96,8 @@ export function createTexasTuriSeat({
   }
 
   // The normal card camera is already in front of this chair. Turning
-  // back opens a wider view of the player without changing table framing
-  // or yaw. The host restores its camera basis before each rendered frame.
+  // back opens a wider view of the player without changing table framing.
+  // The host restores its camera basis before each rendered frame.
   function update(camera,yaw,seconds,overhead) {
     if (!current || disposed) return;
     // On metered connections defer the embedded GLB until the viewer
@@ -107,11 +109,19 @@ export function createTexasTuriSeat({
     const turn = THREE.MathUtils.smoothstep(Math.abs(yaw),2.02,2.96);
     mount.visible = !overhead && turn > 0;
     if (!mount.visible) return;
-    camera.position.addScaledVector(current.forward,-turn*chairWidth*.59);
+    // The old close offset framed an oversized head from above. At full
+    // turn leave room for the correctly scaled shoulders in portrait.
+    camera.position.addScaledVector(current.forward,-turn*chairWidth*1.58);
+    camera.position.y = THREE.MathUtils.lerp(camera.position.y, focus.y+chairWidth*.2, turn);
     aim.subVectors(focus,camera.position).normalize();
     const pitch = Math.asin(aim.y);
     camera.getWorldDirection(aim);
     camera.rotateX((pitch-Math.asin(aim.y))*turn);
+    const reveal = THREE.MathUtils.smoothstep(Math.abs(yaw),2.72,3.04);
+    if (reveal > 0) {
+      framing.lookAt(camera.position,focus,THREE.Object3D.DEFAULT_UP);
+      camera.quaternion.slerp(centered.setFromRotationMatrix(framing),reveal);
+    }
     const frame = reduced?.matches ? 0 : Math.floor(seconds*24);
     if (frame === lastFrame) return;
     lastFrame = frame;
