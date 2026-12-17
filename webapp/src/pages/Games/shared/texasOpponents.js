@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { humanoidBones, solveHumanoidLimb } from '../../../games/tiranastreets/street-career/humanoidRig.mjs';
-import { releaseModel, cushionHeight, texasActionPhase, applyTexasHandAction } from './texasSeatAssets.js';
-import { TEXAS_FOLD_TIMING } from './texasSurface.js';
+import { releaseModel, cushionHeight, texasActionPhase, applyTexasHandAction, texasStandingShoeProfile, plantTexasSeatedShoes } from './texasSeatAssets.js';
+import { TEXAS_CHIP_TIMING, TEXAS_FOLD_TIMING } from './texasSurface.js';
 
 // Only three local files across up to seven opponents. Keep the bundled
 // Chess rig and the CC0 Quaternius meshes under their existing game terms.
@@ -142,6 +142,13 @@ export function createOpponent(source,theme,layout) {
       reach = foldLean * THREE.MathUtils.smoothstep(age,0,contact) *
         (1-THREE.MathUtils.smoothstep(age,follow,duration));
     }
+    if (referenceFold && phase && seat.pokerAction === 'CHIP') {
+      const { pickup, release, rest } = TEXAS_CHIP_TIMING;
+      const age = phase * rest;
+      const extension = THREE.MathUtils.smoothstep(age, pickup, release);
+      reach = (.52 + .24 * extension) * THREE.MathUtils.smoothstep(age, 0, pickup) *
+        (1 - THREE.MathUtils.smoothstep(age, release, rest));
+    }
     spine.rotation.x = spineRest.x+.058+breathe+reach;
     hands(seat.pokerAction,phase,seat.group,root.position.y-baseY,seat);
   }
@@ -172,6 +179,7 @@ export function createTexasOpponents({themes, layout, load}) {
     if (!actor || !seat) return;
     if (actor.root.parent!==seat.group) seat.group.add(actor.root);
     actor.root.position.y = entry.y + cushionHeight(seat,layout.seatTop);
+    plantTexasSeatedShoes(actor.root, actor.bones, seat.group, entry.shoes, layout.floor);
   }
   async function mount(entry) {
     if (disposed || entry.actor) return;
@@ -182,6 +190,7 @@ export function createTexasOpponents({themes, layout, load}) {
       const actor = createOpponent(source,theme,layout);
       entry.actor = actor;
       entry.y = actor.root.position.y;
+      if (layout.floor) entry.shoes = texasStandingShoeProfile(source);
       fit(entry);
     } catch (error) {
       if (!disposed) console.warn('Texas opponent unavailable',entry.theme.id,error);

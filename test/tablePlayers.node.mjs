@@ -82,7 +82,9 @@ for (const kind of ['murlan', 'domino']) {
         assert.ok(bone('hips').y > 0.08 && bone('hips').y < 0.2);
         for (const side of ['left', 'right']) {
           assert.ok(bone(side + 'leg').z > 0.29);
-          assert.ok(bone(side + 'foot').y < -0.33);
+          // Boots have different ankle heights; test below-cushion reach here.
+          // The real-rig sole test verifies precise floor contact.
+          assert.ok(bone(side + 'foot').y < -0.22);
         }
         root.traverse((o) => {
           if (!o.isSkinnedMesh || seen.has(o.skeleton)) return;

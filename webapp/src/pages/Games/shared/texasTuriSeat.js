@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { humanoidBones } from '../../../games/tiranastreets/street-career/humanoidRig.mjs';
-import { releaseModel, cushionHeight, texasActionPhase, applyTexasHandAction } from './texasSeatAssets.js';
+import { releaseModel, cushionHeight, texasActionPhase, applyTexasHandAction, texasStandingShoeProfile, plantTexasSeatedShoes } from './texasSeatAssets.js';
 import { TURI_CHARACTER } from '../../../config/playerCharacter.js';
 import { createRestoredSeatedHumanActor } from './seatedHumanActors.js';
 
@@ -18,6 +18,7 @@ export function createTexasTuriSeat({
   seatHeight = chairWidth*.274,
   seatedZOffset = chairWidth*.073,
   targetHeight = chairWidth*2.7,
+  floor,
   load = loadTuri,
   saveData = globalThis.navigator?.connection?.saveData === true
 }) {
@@ -25,6 +26,8 @@ export function createTexasTuriSeat({
   mount.name = 'Texas · local player';
   const focus = new THREE.Vector3();
   const aim = new THREE.Vector3();
+  const framing = new THREE.Matrix4();
+  const centered = new THREE.Quaternion();
   let current = null, template, model, pending, disposed = false;
   let lastFrame = -1;
   const reduced = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -34,6 +37,7 @@ export function createTexasTuriSeat({
     if (mount.parent !== current.group) current.group.add(mount);
     mount.position.y = cushionHeight(current,seatTop);
     mount.updateWorldMatrix(true,true);
+    plantTexasSeatedShoes(model.actor, model.bones, current.group, model.shoes, floor);
     model.rig.head.getWorldPosition(focus);
     focus.y -= .045*chairWidth;
   }
@@ -48,11 +52,12 @@ export function createTexasTuriSeat({
       if (!loaded?.isObject3D) throw new Error('Missing Turi GLB');
       template = loaded;
       template.userData.playerCharacterId = TURI_CHARACTER.id;
-      // Texas chairs are about twice life size. Align hip and knee joints
-      // in chair coordinates so the feet clear the leading cushion edge.
+      // The Texas height is already expressed in chair scene units. Do
+      // not inherit the legacy board-camera presentation multiplier.
       model = createRestoredSeatedHumanActor(template,mount,{
         targetHeight,
-        seatHeight, seatedZOffset
+        seatHeight, seatedZOffset,
+        visualScaleMultiplier: 1
       });
       if (!model?.rig.head) throw new Error('Missing Turi skeleton');
       model.actor.traverse(obj => {
@@ -61,7 +66,9 @@ export function createTexasTuriSeat({
         obj.frustumCulled = false;
         obj.raycast = () => {};
       });
-      model.hands = applyTexasHandAction(model.actor,humanoidBones(model.actor));
+      model.bones = humanoidBones(model.actor);
+      if (floor) model.shoes = texasStandingShoeProfile(template);
+      model.hands = applyTexasHandAction(model.actor, model.bones);
       mount.visible = false;
       refit();
       return model;
@@ -89,8 +96,8 @@ export function createTexasTuriSeat({
   }
 
   // The normal card camera is already in front of this chair. Turning
-  // back opens a wider view of the player without changing table framing
-  // or yaw. The host restores its camera basis before each rendered frame.
+  // back opens a wider view of the player without changing table framing.
+  // The host restores its camera basis before each rendered frame.
   function update(camera,yaw,seconds,overhead) {
     if (!current || disposed) return;
     // On metered connections defer the embedded GLB until the viewer
@@ -102,11 +109,19 @@ export function createTexasTuriSeat({
     const turn = THREE.MathUtils.smoothstep(Math.abs(yaw),2.02,2.96);
     mount.visible = !overhead && turn > 0;
     if (!mount.visible) return;
-    camera.position.addScaledVector(current.forward,-turn*chairWidth*.59);
+    // The old close offset framed an oversized head from above. At full
+    // turn leave room for the correctly scaled shoulders in portrait.
+    camera.position.addScaledVector(current.forward,-turn*chairWidth*1.58);
+    camera.position.y = THREE.MathUtils.lerp(camera.position.y, focus.y+chairWidth*.2, turn);
     aim.subVectors(focus,camera.position).normalize();
     const pitch = Math.asin(aim.y);
     camera.getWorldDirection(aim);
     camera.rotateX((pitch-Math.asin(aim.y))*turn);
+    const reveal = THREE.MathUtils.smoothstep(Math.abs(yaw),2.72,3.04);
+    if (reveal > 0) {
+      framing.lookAt(camera.position,focus,THREE.Object3D.DEFAULT_UP);
+      camera.quaternion.slerp(centered.setFromRotationMatrix(framing),reveal);
+    }
     const frame = reduced?.matches ? 0 : Math.floor(seconds*24);
     if (frame === lastFrame) return;
     lastFrame = frame;

@@ -2803,11 +2803,11 @@ function createProceduralChair(theme) {
   const heightScale = CHAIR_VISUAL_SCALE * 1.08;
   return buildArenaChair({
     style: arenaChairStyle(theme?.id ?? theme?.chairId),
-    width: 0.62 * unit / widthScale,
-    depth: 0.58 * unit / widthScale,
+    width: 0.74 * unit / widthScale,
+    depth: 0.65 * unit / widthScale,
     floorY,
     seatY: floorY + 0.46 * unit / heightScale,
-    backHeight: 0.55 * unit / heightScale,
+    backHeight: 0.78 * unit / heightScale,
     seatColor: theme?.seatColor,
     legColor: theme?.legColor
   });

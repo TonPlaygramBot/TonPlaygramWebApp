@@ -249,7 +249,13 @@ const TEXAS_REFERENCE_HUMAN_THEMES = Object.freeze(Array.from({ length: 7 }, (_,
   id: 'board-reference-' + (i + 1), model: 'chess', build: 1, preserveMaterials: true
 })));
 const TEXAS_ARENA_UNITS_PER_METRE = 1.82;
-const TEXAS_HUMAN_TARGET_HEIGHT = SEAT_WIDTH * 2.7;
+// Raise both original rigs and give the seat shell a broader silhouette
+// without lengthening the chair footprint toward cards or adjacent seats.
+const TEXAS_HUMAN_PRESENTATION_SCALE = 1.14;
+const TEXAS_CHAIR_PRESENTATION_SCALE = 1.18;
+const TEXAS_CHAIR_WIDTH = SEAT_WIDTH * TEXAS_CHAIR_PRESENTATION_SCALE;
+const TEXAS_CHAIR_BACK_HEIGHT = BACK_HEIGHT * TEXAS_CHAIR_PRESENTATION_SCALE;
+const TEXAS_HUMAN_TARGET_HEIGHT = SEAT_WIDTH * 2.7 * TEXAS_HUMAN_PRESENTATION_SCALE;
 const TEXAS_MURLAN_SEATED_OFFSET_Y = -0.92;
 const TEXAS_MURLAN_SEATED_OFFSET_Z = -0.24;
 const TEXAS_MURLAN_CHARACTER_EXTRA_OUTWARD_OFFSET = 0.88;
@@ -266,6 +272,11 @@ const TARGET_CHAIR_SIZE = new THREE.Vector3(
 const TARGET_CHAIR_CENTER_Z = -0.1553906416893005 * CHAIR_SIZE_SCALE;
 const CHAIR_BASE_HEIGHT = BASE_TABLE_HEIGHT - SEAT_THICKNESS * 0.85;
 const STOOL_HEIGHT = CHAIR_BASE_HEIGHT + SEAT_THICKNESS;
+const TEXAS_SEATED_SHOE_TARGET = {
+  y: -CHAIR_BASE_HEIGHT,
+  x: SEAT_WIDTH * 0.227,
+  z: SEAT_DEPTH / 2 + 0.275
+};
 const TABLE_MODEL_TARGET_DIAMETER = TABLE_RADIUS * 2;
 const TABLE_MODEL_TARGET_HEIGHT = TABLE_HEIGHT;
 const DEFAULT_PLAYER_COUNT = 6;
@@ -1344,8 +1355,8 @@ function extractChairMaterials(model) {
 
 function createProceduralChair(theme) {
   return buildArenaChair({
-    style: arenaChairStyle(theme?.id), width: SEAT_WIDTH, depth: SEAT_DEPTH,
-    floorY: -CHAIR_BASE_HEIGHT, seatY: SEAT_THICKNESS, backHeight: BACK_HEIGHT,
+    style: arenaChairStyle(theme?.id), width: TEXAS_CHAIR_WIDTH, depth: SEAT_DEPTH,
+    floorY: -CHAIR_BASE_HEIGHT, seatY: SEAT_THICKNESS, backHeight: TEXAS_CHAIR_BACK_HEIGHT,
     seatColor: theme?.seatColor ?? theme?.primary ?? '#7c3aed',
     legColor: theme?.legColor ?? DEFAULT_STOOL_THEME.legColor
   });
@@ -3318,13 +3329,14 @@ function TexasHoldemArena({ search, onSceneError }) {
 
     const arenaGroup = new THREE.Group();
     scene.add(arenaGroup);
-    // The local player's anchor is the centre of the backrest. Opponents
-    // use the standing origins of the source rigs and a cushion probe.
+    // Both rigs share adult stature and chair-relative floor contacts.
+    // Their pelvis anchors retain their original rig-specific offsets.
     const turi = createTexasTuriSeat({
       chairWidth: SEAT_WIDTH, seatTop: SEAT_THICKNESS,
       seatHeight: (BACK_HEIGHT + SEAT_THICKNESS) / 2 - TEXAS_HUMAN_CHARACTER_EXTRA_LOWER_OFFSET,
       seatedZOffset: TEXAS_HUMAN_CHARACTER_TABLE_INWARD_OFFSET + TEXAS_MURLAN_SEATED_OFFSET_Z - SEAT_DEPTH / 2,
-      targetHeight: TEXAS_HUMAN_TARGET_HEIGHT
+      targetHeight: TEXAS_HUMAN_TARGET_HEIGHT,
+      floor: TEXAS_SEATED_SHOE_TARGET
     });
     const opponents = createTexasOpponents({
       themes: TEXAS_REFERENCE_HUMAN_THEMES,
@@ -3332,6 +3344,7 @@ function TexasHoldemArena({ search, onSceneError }) {
         scale: TEXAS_ARENA_UNITS_PER_METRE,
         seatTop: SEAT_THICKNESS,
         targetHeight: TEXAS_HUMAN_TARGET_HEIGHT,
+        floor: TEXAS_SEATED_SHOE_TARGET,
         lower: TEXAS_MURLAN_SEATED_OFFSET_Y - TEXAS_MURLAN_CHARACTER_EXTRA_LOWER_OFFSET,
         inward: TEXAS_CHARACTER_TABLE_INWARD_OFFSET + TEXAS_MURLAN_SEATED_OFFSET_Z - TEXAS_MURLAN_CHARACTER_EXTRA_OUTWARD_OFFSET
       }

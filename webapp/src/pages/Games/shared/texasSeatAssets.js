@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CARD_H, CARD_W, TABLE_RADIUS, holePosition, texasChipReleasePoint, TEXAS_CHIP_TIMING, TEXAS_FOLD_TIMING } from './texasSurface.js';
-import { solveHumanoidLimb } from '../../../games/tiranastreets/street-career/humanoidRig.mjs';
+import { humanoidBones, solveHumanoidLimb } from '../../../games/tiranastreets/street-career/humanoidRig.mjs';
 
 export function releaseModel(...roots) {
   const resources = new Set();
@@ -38,6 +38,47 @@ export function cushionHeight(seat, fallback) {
   return fallback;
 }
 
+const standingShoeProfiles = new WeakMap();
+
+// Measure once per original GLB, not per seat or render frame. Keep the
+// artist's foot orientation and shoe thickness rather than forcing every
+// rig's ankle axes into the same Euler angles.
+export function texasStandingShoeProfile(source) {
+  if (standingShoeProfiles.has(source)) return standingShoeProfiles.get(source);
+  const joints = humanoidBones(source);
+  const floor = new THREE.Box3().setFromObject(source, true).min.y;
+  const unit = source.getWorldScale(new THREE.Vector3()).y;
+  const profile = {};
+  for (const side of ['left', 'right']) {
+    const foot = joints.get(side + 'foot');
+    if (!foot || !Number.isFinite(floor) || !(unit > 0)) continue;
+    const ankle = (foot.getWorldPosition(new THREE.Vector3()).y - floor) / unit;
+    if (ankle > 0 && Number.isFinite(ankle)) {
+      profile[side] = { ankle, orientation: foot.getWorldQuaternion(new THREE.Quaternion()) };
+    }
+  }
+  standingShoeProfiles.set(source, profile);
+  return profile;
+}
+
+export function plantTexasSeatedShoes(root, bones, chair, profile, floor) {
+  if (!profile || !floor) return;
+  const unit = root.getWorldScale(new THREE.Vector3()).y / chair.getWorldScale(new THREE.Vector3()).y;
+  const chairRotation = chair.getWorldQuaternion(new THREE.Quaternion());
+  const target = new THREE.Vector3();
+  const rotation = new THREE.Quaternion();
+  for (const side of ['left', 'right']) {
+    const sample = profile[side];
+    const foot = bones.get(side + 'foot');
+    if (!sample || !foot?.parent) continue;
+    target.set((side === 'left' ? 1 : -1) * floor.x, floor.y + sample.ankle * unit, floor.z);
+    if (!solveHumanoidLimb(root, bones, side, chair.localToWorld(target), true)) continue;
+    foot.parent.getWorldQuaternion(rotation).invert();
+    foot.quaternion.copy(rotation.multiply(chairRotation).multiply(sample.orientation)).normalize();
+    foot.updateWorldMatrix(false, true);
+  }
+}
+
 const durations = { CARDS: 880, FOLD: TEXAS_FOLD_TIMING.duration, CHIP: TEXAS_CHIP_TIMING.rest, CHECK: 580 };
 
 export function texasActionPhase(seat, now, reduced) {
@@ -52,6 +93,18 @@ export function texasFoldTouchPoint(seat, out = new THREE.Vector3()) {
   out.copy(seat.cardAnchor).addScaledVector(seat.right,-CARD_W*.54);
   out.addScaledVector(seat.forward,CARD_H*.5-.025);
   out.y += .012;
+  return out;
+}
+
+// Touch the side of the wager stack on the same clock as the chip meshes.
+export function texasChipHandTouchPoint(seat, age, out = new THREE.Vector3()) {
+  const { pickup, release } = TEXAS_CHIP_TIMING;
+  const u = THREE.MathUtils.smoothstep(age, pickup, release);
+  texasChipReleasePoint(seat,out)
+    .lerp(seat.chipAnchor, 1 - u)
+    .addScaledVector(seat.forward, CARD_W * 0.15);
+  const chipHeight = CARD_W * 0.04;
+  out.y += chipHeight * 1.65 + 4 * u * (1 - u) * chipHeight * 1.6;
   return out;
 }
 
@@ -106,7 +159,7 @@ function createFoldElbowClearance(bones) {
   };
 }
 
-function createReferenceFoldHand(bones) {
+function createReferenceContactHand(bones) {
   const wrist = bones.get('righthand');
   const tip = bones.get('righthandindex4');
   const index = bones.get('righthandindex1');
@@ -138,17 +191,23 @@ function createReferenceFoldHand(bones) {
   const worldTarget = new THREE.Vector3();
   const thumb = bones.get('righthandthumb1');
   const clearElbow = createFoldElbowClearance(bones);
-  return (root, chair, seat, rest, age) => {
-    const {contact,release,follow,duration} = TEXAS_FOLD_TIMING;
+  return (root, chair, seat, rest, age, chip = false) => {
+    const { contact, release, follow, duration } = chip ? {
+      contact: TEXAS_CHIP_TIMING.pickup,
+      release: TEXAS_CHIP_TIMING.release,
+      follow: TEXAS_CHIP_TIMING.release + 65,
+      duration: TEXAS_CHIP_TIMING.rest
+    } : TEXAS_FOLD_TIMING;
     const press = THREE.MathUtils.smoothstep(age,0,contact) *
       (1-THREE.MathUtils.smoothstep(age,follow,duration));
     const carry = THREE.MathUtils.smoothstep(age,release,follow);
     // The card owns the slide after release; the hand follows briefly and
     // lifts rather than pretending to carry the now-separated pair.
-    seat.group.parent.localToWorld(texasFoldTouchPoint(seat,edge));
+    const aim = chip ? texasChipHandTouchPoint(seat, age, edge) : texasFoldTouchPoint(seat, edge);
+    seat.group.parent.localToWorld(aim);
     chair.worldToLocal(edge);
-    edge.z += .20*carry;
-    edge.y += .09*carry;
+    edge.z += (chip ? .035 : .20) * carry;
+    edge.y += .09 * carry;
     wrist.getWorldQuaternion(restWorld);
     chair.getWorldQuaternion(contactWorld).multiply(facing);
     goalWorld.slerpQuaternions(restWorld,contactWorld,press);
@@ -162,17 +221,19 @@ function createReferenceFoldHand(bones) {
     // Interpolate between the resting wrist and the solved wrist-under-tip.
     worldTarget.addScaledVector(offset,-press);
     solveHumanoidLimb(root,bones,'right',worldTarget);
-    clearElbow(seat.group.parent,chair,seat.cardAnchor.y,press);
+    clearElbow(seat.group.parent, chair, chip ? seat.chipAnchor.y : seat.cardAnchor.y, press);
     wrist.parent.getWorldQuaternion(parentWorld).invert();
     wrist.quaternion.copy(parentWorld.multiply(goalWorld)).normalize();
-    thumb?.rotateX(-.8*press);
+    const pinch = chip ? THREE.MathUtils.smoothstep(age, contact - 65, contact) * (1 -
+      THREE.MathUtils.smoothstep(age, release, follow)) : press;
+    thumb?.rotateX((chip ? -.47 : -.8) * pinch);
   };
 }
 
 // Rest targets are captured before placement in a chair. Solve in world
 // space only during the gesture, then restore the calibrated joint angles.
 export function applyTexasHandAction(root, bones, { referenceFold = false } = {}) {
-  const foldHand = referenceFold ? createReferenceFoldHand(bones) : null;
+  const contactHand = referenceFold ? createReferenceContactHand(bones) : null;
   const point = new THREE.Vector3();
   const chips = new THREE.Vector3();
   const wager = new THREE.Vector3();
@@ -209,8 +270,8 @@ export function applyTexasHandAction(root, bones, { referenceFold = false } = {}
         const parent = seat?.group?.parent;
         if (parent && seat.cardAnchor && seat.right && seat.forward) {
           const t = phase * TEXAS_FOLD_TIMING.duration;
-          if (foldHand) {
-            foldHand(root,chair,seat,point,t);
+          if (contactHand) {
+            contactHand(root,chair,seat,point,t);
             foldingWrist = true;
             continue;
           }
@@ -236,6 +297,11 @@ export function applyTexasHandAction(root, bones, { referenceFold = false } = {}
       } else if (action==='CHIP') {
         const parent = seat?.group?.parent;
         if (parent && seat.chipAnchor && seat.betAnchor) {
+          if (contactHand) {
+            contactHand(root, chair, seat, point, phase * TEXAS_CHIP_TIMING.rest, true);
+            foldingWrist = true;
+            continue;
+          }
           // Reach the rack, follow through towards the bet, then settle.
           // Targets are in arena space; this also works for rotated seats
           // and for Turi's mount nested below the chair's seat group.
