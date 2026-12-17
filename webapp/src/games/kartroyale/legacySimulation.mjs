@@ -545,7 +545,7 @@ export function stepRace(racers, track, dt, time, difficulty = 'street', options
       }
   }
   // Use final contact state. A bump on the charge tick cancels the reward.
-  stepSlipstream(racers, dt, track);
+  stepSlipstream(racers, dt, track, options?.captureDraft===true);
 }
 export const standings = (racers) =>
   [...racers].sort(

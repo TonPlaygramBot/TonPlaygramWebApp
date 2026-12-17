@@ -3,6 +3,7 @@ export interface RivalRunStatus {
   passes:number;
   target?:string;
   secured:number;
+  phase?:'draft'|'pass'|'hold';
   cue?:string;
 }
 export interface RivalRunReport {

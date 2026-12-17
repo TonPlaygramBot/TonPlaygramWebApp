@@ -177,7 +177,7 @@ const LOCAL_POLISH=Object.freeze({localSteeringPolish:true});
 const LOCAL_BATTLE_RIVALS=Object.freeze({localBattleRivals:true,localSteeringPolish:true});
 const LOCAL_TRACK_RIVALS=Object.freeze({localTrackRivals:true,localSteeringPolish:true});
 
-const LOCAL_RIVAL_RUN=Object.freeze({...LOCAL_TRACK_RIVALS,noRaceItems:true});
+const LOCAL_RIVAL_RUN=Object.freeze({...LOCAL_TRACK_RIVALS,noRaceItems:true,captureDraft:true});
 
 export interface Result {
   rivalRun?:RivalRunReport;

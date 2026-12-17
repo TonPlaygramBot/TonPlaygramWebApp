@@ -97,15 +97,23 @@ function wakeStrength(r, leader, track) {
   return (1 - .65 * lateral) * (1 - .55 * depth);
 }
 
-export function stepSlipstream(racers, dt, track) {
+// Optional local challenge receipt. Keep it out of serialized racer state.
+const draftReceipts = new WeakMap();
+export const raceDraftReceipt = racer => draftReceipts.get(racer);
+
+export function stepSlipstream(racers, dt, track, captureDraft = false) {
   if (!(dt > 0) || !Number.isFinite(dt)) return;
   for (const r of racers) {
     const timing = r.telemetry;
     const eligible = moving(r) && !r.braking;
-    let strength = 0;
+    let strength = 0, source;
     if (eligible) {
       for (const leader of racers) {
-        strength = Math.max(strength, wakeStrength(r, leader, track));
+        const wake = wakeStrength(r, leader, track);
+        if (wake > strength) {
+          strength = wake;
+          source = leader;
+        }
         if (strength === 1) break;
       }
     }
@@ -117,7 +125,19 @@ export function stepSlipstream(racers, dt, track) {
     // clears it so that a stale turbo cannot trigger on rejoining.
     r.slipstream = cooling || !eligible ? 0 :
       clamp((r.slipstream || 0) + dt * (active ? strength : -2), 0, 1.5);
-    if (r.slipstream >= 1.5 - 1e-8) {
+    const earned = r.slipstream >= 1.5 - 1e-8;
+    if (captureDraft) {
+      const prior = draftReceipts.get(r);
+      if (source && !cooling) {
+        const accumulated = prior?.charging && prior.sourceId === source.id ? prior.charge : 0;
+        draftReceipts.set(r, {
+          sourceId:source.id,
+          charge:Math.min(r.slipstream, accumulated + dt * strength),
+          charging:!earned,
+        });
+      } else draftReceipts.delete(r);
+    }
+    if (earned) {
       r.turbo = Math.max(r.turbo || 0, 1.1);
       r.boostEvent = (r.boostEvent || 0) + 1;
       r.draftCooldown = 4;
