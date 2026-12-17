@@ -47,7 +47,9 @@ const turf=/* glsl */`
   float blades = texture2D(tiranaGrass, grassUV * 3.39).r;
   float grain = dot(soil,vec3(.36,.55,.09));
   float dry = smoothstep(-.38,.45,broad.z + .54*clusters.z + .75*(grain-.19));
-  vec3 meadow = mix(vec3(.85,1.,1.09),vec3(1.70,.97,1.06),dry);
+  // Healthy blades stay olive; dry tips approach straw/soil, not lime.
+  // Use the existing metre fields rather than a second albedo map.
+  vec3 meadow = mix(vec3(.96,1.04,1.06),vec3(1.38,1.02,.91),dry);
   diffuseColor.rgb *= meadow * (.032 + .70*blades + .56*grain) * (1. + .32*broad.y + .30*clusters.y);
 `;
 
@@ -62,8 +64,8 @@ export function grassSurface(material:T.MeshStandardMaterial){
     if(owners===0){texture.dispose();field=undefined;}
   };
   material.addEventListener('dispose',release);
-  material.color.set(0x718c51);
-  material.customProgramCacheKey=()=> 'tirana-grass-metres-v1';
+  material.color.set(0x788657);
+  material.customProgramCacheKey=()=> 'tirana-grass-metres-v2';
   material.onBeforeCompile=shader=>{
     if(!shader.vertexShader.includes('#include <begin_vertex>') ||
        !shader.fragmentShader?.includes('#include <map_fragment>'))return;

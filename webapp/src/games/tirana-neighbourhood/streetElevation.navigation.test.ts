@@ -7,13 +7,14 @@ import {reviewedBuildingHeight} from '../tirana-city-source/reviewedBuildingHeig
 import {facadeEdges} from '../tirana-city-source/sourceCore.mjs';
 import {buildingGround} from '../tirana-east/terrainCore.mjs';
 import {selimBalustrades} from '../tirana-east/selimBalustrades';
-import {windowRows} from './buildingAppearance';
+import {sourceBuildingColour,windowRows} from './buildingAppearance';
 import {MappedBuildingCells} from './MappedBuildingCells';
 import {reviewedFrontage} from './reviewedFrontage.mjs';
 
 const selected:Record<string,number | number[]>={
  '480743939':[0,3],'730235648':0,'1170399860':[0, 5],'1178662349':3,'1177347031':2,'1280989534':[0, 1],'449530204':2,
  '730225965':1,'295122366':1,'419299141':7,'1313105632':[16, 17, 18, 19, 20, 0],'1313105638':3,'1115503303':[3, 0],
+ '1268839477':1,'1210708944':3,'1185063314':4,
  '1256330706':6,'1176708948':0,'478500683':1,'1313244486':16,
  '478500680':2,'1226927901':4,'1307361237':1,'1300707929':3,
  '1184338118':1,'1290356267':2,'1172625943':6
@@ -160,4 +161,12 @@ test('the rails at Selim Brahja meet at the corner outside both walls',()=>{
   return new T.Vector2(edge.a[0]+edge.ux*u+edge.nx*rail.z,edge.a[1]+edge.uz*u+edge.nz*rail.z);
  });
  assert.ok(tips[0].distanceTo(tips[1])<.035);
+});
+
+test('the plaster palette leaves reviewed paint, source material and roof colors intact',()=>{
+ const placeholder={id:'0',h:3.2,tags:{},p:[[0,0],[4,0],[4,5],[0,5]]};
+ assert.equal(sourceBuildingColour(placeholder,false).getHex(),0xd0bfa7);
+ assert.equal(sourceBuildingColour({...placeholder,reviewedWall:0xe1d2b9}).getHex(),0xe1d2b9);
+ assert.equal(sourceBuildingColour({...placeholder,reviewedWall:0xe1d2b9,tags:{'building:material':'brick'}}).getHex(),0xa57361);
+ assert.equal(sourceBuildingColour({...placeholder,tags:{'roof:colour':'#936445'}},false).getHex(),0x936445);
 });

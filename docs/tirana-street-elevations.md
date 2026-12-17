@@ -1,6 +1,6 @@
 # Street elevations shared by Tirana 27 and Racing Streets
 
-The new near detail follows eleven previously checked outlines. The second column is
+The near detail follows the previously checked outlines listed below. The second column is
 the zero-based **start vertex** of the street edge in the ordered OSM ring.
 Changing any centimetre coordinate or the footprint use makes the review inapplicable.
 An explicit wall colour or material supersedes the finish. The linked tables include
@@ -38,3 +38,35 @@ Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright
 ODbL 1.0. Reference views by IrdiIs via [Panoramax](https://panoramax.xyz/),
 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), February and
 March 2026. These dated views do not establish the current state of any property.
+
+
+## Todi Shkurti, Petro Nini Luarasi and Don Bosko
+
+These are three previously height-reviewed buildings, not three new footprints.
+The new geometry uses the exact same ordered footprint, levels, usage and
+source guards. Storefronts, building collision, roads, sidewalk and gameplay
+are unchanged.
+
+| OSM way | Edge | Dated evidence and authored details |
+| --- | ---: | --- |
+| [1268839477 v1](https://www.openstreetmap.org/way/1268839477/history/1) | 1 | The [two March 2026 views](tirana-avenue-levels.md) support the red-and-cream front and three balcony tiers. Horizontal rails and glazed bays are modeled as separate parts. A nearby [Google Street View angle](https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=41.32510,19.83344&heading=242&pitch=8) was checked for visual context; it is historical and is not an asset or a survey. |
+| [1210708944 v1](https://www.openstreetmap.org/way/1210708944/history/1) | 3 | [The nearby beige block in the March 2026 pair](tirana-street-levels.md) shows three shuttered upper rows above a glazed base. The widths and the mix of partly closed shutters are estimated. |
+| [1185063314 v2](https://www.openstreetmap.org/way/1185063314/history/2) | 4 | [The February 2026 pair](tirana-avenue-levels.md) shows the cream wall, red metalwork and white shade. The segmented rail suggests the rounded corner without adding a separate material or new floor. |
+
+The two already-modeled faces of Ali Demi way 1280989534 retain the existing
+outdoor-unit mounts and use a light case, dark front inset and a bracket on the
+nearest tier. No roof, ground-floor AC or new tenancy is inferred.
+
+### Material calibration
+
+Grass keeps its original diffuse, normal and roughness textures, but uses a
+muted olive base and warmer, less saturated dry patches in the existing
+world-aligned shader. The urban asphalt pass reduces the green cast while
+retaining the source-selected wear patterns, seams, repair contrast and
+roughness. Concrete, paving and compacted paths keep their assigned tones.
+Only fallback plaster tones change across ordinary host shells; specific
+street evidence, explicit source colours/materials and dedicated housing
+palettes still override them. No new texture downloads or material passes for
+these color changes. Weather, lighting, collision and surface physics are
+unchanged. This is authored visual calibration, not measured light or a claim
+about every building's current colour.

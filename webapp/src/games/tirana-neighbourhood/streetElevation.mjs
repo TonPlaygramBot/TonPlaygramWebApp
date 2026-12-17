@@ -35,6 +35,24 @@ export function streetElevation(building, length, rows, start) {
   for(const x of [-1,0,1])parts.push({u:u+x*(w/2-.055),y:y+.3,z:.49,w:.046,h:.065,d:1.81,color:light,tilt});
   add(u,y-.6,.605,w,.12,.06,color);
  };
+ // Preserve the reviewed outdoor-unit mounts and the existing cell batch.
+ // Only the nearest row gets a separate lower bracket, within the detail cap.
+ const condenser=(u,y,bracket)=>{
+  add(u,y,.202,.83,.51,.32,0xd4d0c4);
+  add(u-.078,y,.366,.51,.362,.028,0x676b69);
+  if(bracket)add(u,y-.285,.183,.58,.059,.24,0x5a5b57);
+ };
+ const railBalcony=(u,y,w,slab,rail,round=false)=>{
+  add(u,y-1.392,.268,w,.157,.54,slab);
+  const z=round?.49:.5;
+  for(let k=0;k<3;k++){
+   const x=u+(k-1)*w/3,depth=z-(round&&k!==1?.107:0);
+   for(const dy of [-1.20,-1.00,-.80,-.60])add(x,y+dy,depth,w/3-.01,.042,.048,rail);
+   // Feet of the railing stay behind the slab lip.
+   add(x,y-.985,depth,.047,.76,.053,rail);
+  }
+  for(const side of [-1,1])add(u+side*(w/2-.042),y-.926,.32,.044,.77,.051,rail);
+ };
  const cap=(color)=>band(h-.10,.15,.16,.34,color);
  const upper=fn=>rows.forEach(({y},i)=>{if(i>0)fn(y,i);});
 
@@ -166,8 +184,7 @@ export function streetElevation(building, length, rows, start) {
     pane(length*(a?.127:.817),y,2.34,2.18,dark,glass);
     if(i%2===0&&i<8){
      const x=length*(a?.68:.75);
-     add(x,y-.58,.2,.84,.52,.34,light);
-     add(x,y-.58,.38,.49,.37,.03,0x868581);
+     condenser(x,y-.58,i===2);
     }
    });
    cap(0xb08279);
@@ -315,6 +332,56 @@ export function streetElevation(building, length, rows, start) {
     }
    });
    cap(0x594c47);
+   break;
+  }
+  case '1268839477':{ // Todi Shkurti: brick pilasters and horizontal rails above the shop level.
+   const clay=0x9f5042, stone=0xe2d7c2, metal=0x55585a;
+   for(const f of [.09,.501,.938])
+    add(f*length,3.25+skinHeight/2,.051,length*.102,skinHeight,.092,clay);
+   upper((y,i)=>{
+    for(const f of [.274,.745]){
+     const u=f*length, w=.315*length;
+     pane(u,y+.035,w*.87,2.29,stone,glass);
+     add(u,y+1.185,.12,w+.23,.085,.212,stone);
+     railBalcony(u,y,w,stone,metal);
+     if(i===1&&f===.274){
+      // Enclosed ground-facing tier has distinct mullions beneath its rail.
+      for(const j of [-1,1])add(u+j*w*.176,y+.05,.235,.053,2.12,.053,stone);
+     }
+     if(i===3&&f===.745)awning(u,y+.17,w*.86,0xb1a485);
+    }
+   });
+   cap(0xa79e8d);
+   break;
+  }
+  case '1210708944':{ // Petro Nini Luarasi: repeated shuttered openings on the beige street face.
+   const sandstone=0xe0cfb1, recess=0xab9577, shutter=0xaba499;
+   const count=6;
+   upper((y,i)=>{
+    band(y-1.31,.042,.145,.151,sandstone);
+    for(let j=0;j<count;j++){
+     const u=(j+.5)*length/count;
+     add(u,y,.052,2.84,2.11,.098,recess);
+     pane(u,y,2.59,1.93,sandstone,glass,.094);
+     // Keep the openings distinct, including half-drawn and closed shutters.
+     const drop=(i+j)%5===0?1.76:(j%3===1?1.08:.33);
+     add(u,y+.84-drop/2,.224,2.39,drop,.038,shutter);
+     add(u,y+.84-drop,.247,2.4,.052,.034,0x8b8479);
+    }
+   });
+   cap(sandstone);
+   break;
+  }
+  case '1185063314':{ // Don Bosko: the red rounded corner stack is separate from the other bays.
+   const cream=0xe2d4b8, red=0x82443e;
+   upper((y,i)=>{
+    const u=length*.775,w=length*.25;
+    pane(u,y,w*.83,2.24,cream,shade);
+    railBalcony(u,y,w,cream,red,true);
+    for(const f of [.14,.33,.50])pane(length*f,y,1.93,1.78,cream,glass);
+    if(i===1)awning(u,y+.16,w*.85,0xd8d5c5);
+   });
+   cap(cream);
    break;
   }
   case '1256330706':{ // Ali Demi. Recess, pale core, dark ribbon windows, blind return.
