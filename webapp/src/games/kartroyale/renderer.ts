@@ -1588,7 +1588,7 @@ export class KartRenderer {
   private finish() {
     this.releaseDrivingLine();
     const localHighlights=this.canRecordLocalHighlights()?this.localHighlights.finish(this.time,this.racers,this.me,
-      {mode:this.branchSprint?'branch':'circuit',route:this.branchSprint?.drivers[0].timing.route}):undefined;
+      {mode:this.rivalRun?'exhibition':this.branchSprint?'branch':'circuit',route:this.branchSprint?.drivers[0].timing.route}):undefined;
     this.onFinish({
       rivalRun:this.rivalRun?.report(this.racers.some(r=>r.id===this.me&&r.finished),
         standings(this.racers).findIndex(r=>r.id===this.me)+1),
