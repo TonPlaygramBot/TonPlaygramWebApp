@@ -71,7 +71,7 @@ export class DriverDynamics {
  constructor(){this.reset();}
  reset(){
   this.time=undefined;
-  this.lean=this.pitch=this.twist=this.gaze=this.roll=this.nod=0;
+  this.lean=this.pitch=this.twist=this.gaze=this.roll=this.nod=this.brakeBrace=0;
   this.impactId=0;this.hitAt=this.downAt=this.glanceAt=-10;
   this.side=this.forward=this.down=this.lastLoad=this.look=0;
   this.neighbour=0;
@@ -120,6 +120,12 @@ export class DriverDynamics {
   const climb=r.airborne?0:clamp(finite(r.suspension?.velocity)/1.8,-1,1);
   const brace=r.airborne?.045-flight*.082:climb*.047;
   const turn=clamp(load-.28*steer*moving,-1,1);
+  // Brake force settles into the seat first and relaxes more slowly. Seeing
+  // the driver's shoulders settle after release helps convey the load
+  // without another camera shake or changing steering/pedal physics.
+  const brakeLoad=r.airborne?0:clamp(brake,0,1)*moving*clamp(-accel*1.35,0,1);
+  this.brakeBrace=blend(this.brakeBrace,brakeLoad,brakeLoad>this.brakeBrace?18:8);
+  const shoulderLoad=this.brakeBrace*.028;
   const slide=r.drifting?slip:0;
   this.lean=blend(this.lean,clamp(turn*.14+slide*.085+this.side*impulse*.17,-.18,.18),9);
   this.pitch=blend(this.pitch,clamp(-accel*.083+brake*moving*.035+
@@ -130,13 +136,13 @@ export class DriverDynamics {
   this.nod=blend(this.nod,clamp(bump*.20-accel*.045-finite(motion?.pitch)*.52-
    finite(motion?.deckPitch)*.62+climb*.046-gridBrace*.037,-.09,.14),16);
   const result=driverPose(steer,0,0,0,time+finite(r.slot)*.71,reduced,
-   {side:this.lean*.30,forward:this.pitch*.25,brake,throttle});
+   {side:this.lean*.30,forward:(this.pitch+shoulderLoad)*.25,brake,throttle});
   result.headYaw=this.gaze;
-  result.headPitch=this.nod;
+  result.headPitch=clamp(this.nod-this.brakeBrace*.017,-.09,.14);
   result.headRoll=this.roll;
   result.torsoRoll=-this.lean;
   result.torsoYaw=this.twist;
-  result.torsoPitch=this.pitch+result.breath*1.65;
+  result.torsoPitch=this.pitch+shoulderLoad+result.breath*1.65;
   result.breath-=bump*.022;
   return result;
  }

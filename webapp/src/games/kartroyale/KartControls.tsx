@@ -1,18 +1,18 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { ChevronsUp, ChevronLeft, ChevronRight, CirclePause, Zap } from 'lucide-react';
 import {DRIFT_TIERS, driftTier} from './arcadeRules.mjs';
-import {pedalAt,pedalLayout,steeringStickInput,type Pedal} from './heldRaceInput.mjs';
+import {pedalAt,pedalLayout,steeringStickInput,type Pedal,type SteeringProfile} from './heldRaceInput.mjs';
 import type {RaceItemCues, RaceItemKind} from './raceItems.mjs';
 type Contact = {
   key:string; value:number|boolean; startY:number; sliding?:boolean;
   pedal?:Pedal; layout?:ReturnType<typeof pedalLayout>;
 };
-type Props = { showPickups?:boolean; hold: (id:string,key:string,value:number|boolean)=>void; release:(id:string)=>void; boost:number; drifting?:boolean; driftCharge?:number; turbo?:number; boostEvent?:number; reversing?:boolean; disabled?:boolean; raceItem?:RaceItemKind|null; itemShield?:number; tireDamage?:number; raceItemCues?:RaceItemCues };
+type Props = { steeringProfile?:SteeringProfile; showPickups?:boolean; hold: (id:string,key:string,value:number|boolean)=>void; release:(id:string)=>void; boost:number; drifting?:boolean; driftCharge?:number; turbo?:number; boostEvent?:number; reversing?:boolean; disabled?:boolean; raceItem?:RaceItemKind|null; itemShield?:number; tireDamage?:number; raceItemCues?:RaceItemCues };
 
 /** Tirana Streets-style analogue steering stick plus independent pedals.
  * Screen movement maps directly to steering: visually left is left and right is
  * right. Sliding the stick visually upward also engages drift. */
-export function KartControls({hold,release,showPickups=true,boost,drifting,driftCharge=0,turbo=0,boostEvent=0,reversing=false,disabled=false,raceItem=null,itemShield=0,tireDamage=0,raceItemCues}:Props) {
+export function KartControls({hold,release,showPickups=true,steeringProfile='balanced',boost,drifting,driftCharge=0,turbo=0,boostEvent=0,reversing=false,disabled=false,raceItem=null,itemShield=0,tireDamage=0,raceItemCues}:Props) {
   const driftStatusId = useId(),pedalHelpId=useId();
   const brakeButton=useRef<HTMLButtonElement>(null),gasButton=useRef<HTMLButtonElement>(null);
   const pointers=useRef(new Map<number,Contact>());
@@ -55,6 +55,7 @@ export function KartControls({hold,release,showPickups=true,boost,drifting,drift
       document.removeEventListener('visibilitychange',hide);
     };
   },[disabled]);
+  useEffect(()=>{resetStick();},[steeringProfile]);
   useEffect(()=>{
     if(!showPickups||!raceItem){for(const [id,p] of pointers.current){if(p.key==='useItem')finish(id);}}
   },[raceItem,showPickups]);
@@ -67,7 +68,7 @@ export function KartControls({hold,release,showPickups=true,boost,drifting,drift
     const x=dx*scale/radius,y=dy*scale/radius;
     // The thumb can move straight up to drift without losing steering lock.
     // Clamp the drawn knob to its circle and evaluate each axis independently.
-    const steer=steeringStickInput(dx/radius);
+    const steer=steeringStickInput(dx/radius,steeringProfile);
     callbacks.current.hold(`control:${e.pointerId}`,'steer',steer);
     const slide=dy < -radius*(stickDrift.current ? .36 : .62);
     if(slide!==stickDrift.current){

@@ -1,5 +1,9 @@
 import type {Input} from './simulation.mjs';
-export function steeringStickInput(value:number):number;
+export type SteeringProfile='balanced'|'precision'|'quick';
+export const steeringProfileKey:string;
+export function steeringProfile(value:unknown):SteeringProfile;
+export function readSteeringProfile():SteeringProfile;
+export function steeringStickInput(value:number,profile?:SteeringProfile):number;
 export function createHeldRaceInput(): {
   hold(id:string,key:string,value:number|boolean):void;
   release(id:string):void;
