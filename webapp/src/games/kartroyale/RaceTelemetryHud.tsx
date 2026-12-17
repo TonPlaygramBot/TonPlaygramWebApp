@@ -44,7 +44,7 @@ export function RaceTelemetryHud({frame,benchmark}:{frame:Frame|null;benchmark?:
       </div>
       <RouteReadout frame={frame}/>
       {frame.rivalRun?<strong style={{fontSize:11}}>RIVAL RUN · {frame.rivalRun.passes}/5
-        <small role={frame.rivalRun.cue?'status':undefined}>{frame.rivalRun.cue?('CLEAN PASS · '+frame.rivalRun.cue.toUpperCase()):frame.rivalRun.target?('PASS '+frame.rivalRun.target.toUpperCase()+' · KEEP CLEAR'):'DRAFT A RIVAL THEN PASS CLEANLY'}</small></strong>
+        <small role={frame.rivalRun.cue?'status':undefined}>{frame.rivalRun.cue?('CLEAN PASS · '+frame.rivalRun.cue.toUpperCase()):frame.rivalRun.target?((frame.rivalRun.phase==='draft'?'DRAFT ':frame.rivalRun.phase==='hold'?'HOLD LEAD · ':'PASS ')+frame.rivalRun.target.toUpperCase()):'DRAFT A RIVAL THEN PASS CLEANLY'}</small></strong>
         :timing?.valid===false?<strong className="rr-invalid">RECOVERY · LAP INVALID</strong>:
         pace?<LivePace gap={pace}/>:delta!==undefined&&delta!==null?<strong className={delta<=0?'rr-faster':'rr-slower'}>{delta>0?'+':''}{delta.toFixed(2)}s <small>{split?'VS BEST LAP':'AT LAST SPLIT'}</small></strong>:
         <small>{phase?phaseLabels[phase]:frame.timeTrial?'SET YOUR BEST LAP':frame.lap===3?'FINAL LAP':'CHASE THE PODIUM'}</small>}

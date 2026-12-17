@@ -1,3 +1,5 @@
+import {raceDraftReceipt} from './arcadeRules.mjs';
+
 // A local exhibition objective, separate from the race standings and records.
 // Distances are from the host's existing closed circuit and fixed-step clock.
 const APPROACH = 22, LEAD = 2, HOLD = .45, CHASE_WINDOW = 2.10;
@@ -9,7 +11,7 @@ const receipt = r => ({impactId:r.impactId,recoveryAt:r.recoveryAt,progress:r.pr
 
 export function createRivalRun(length) {
   const captured = new Set(), previous = new Map();
-  let mark, cueTime = 0, lastPass;
+  let mark, rejectedSource, cueTime = 0, lastPass;
   const resetMark = () => { mark = undefined; };
   const changed = (r,p) => p && (r.impactId!==p.impactId || r.recoveryAt!==p.recoveryAt ||
     Math.abs(r.progress-p.progress)*length>7);
@@ -25,13 +27,22 @@ export function createRivalRun(length) {
       let reward=0;
       if(!moving(player)||changed(player,playerPrevious))resetMark();
       else{
+        const wake=raceDraftReceipt(player);
+        if(wake?.sourceId!==rejectedSource)rejectedSource=undefined;
         if(mark){
           const target=racers.find(r=>r.id===mark.id);
-          mark.remaining-=dt;
+          // Once the driver leaves this wake (or earns its turbo), the
+          // window starts and cannot be renewed by re-entering the wake.
+          if(mark.drafting && (wake?.sourceId!==mark.id || !wake.charging))mark.drafting=false;
+          if(!mark.drafting)mark.remaining-=dt;
           const old=previous.get(mark.id);
           // Never reward a pass on a rival which teleported, crashed, or left.
           if(!moving(target)||changed(target,old)||!nearby(player,target)||
-            mark.remaining<=0||Math.abs(gap(player,target))>APPROACH) resetMark();
+            mark.remaining<=0||Math.abs(gap(player,target))>APPROACH) {
+            // A rejected mark needs a fresh wake, not its old charge.
+            rejectedSource=mark.id;
+            resetMark();
+          }
           else {
             const lead=gap(target,player);
             if(lead>=LEAD){
@@ -46,18 +57,12 @@ export function createRivalRun(length) {
             }else mark.held=0;
           }
         }
-        if(!mark&&!reward&&player.slipstream>=.28){
-          // The original slipstream meter supplies the qualification, but
-          // identify a physical same-direction rival, not a different loop.
-          let leader, nearest=Infinity;
-          for(const r of racers){
-            if(r===player||captured.has(r.id)||!moving(r)||changed(r,previous.get(r.id))||!nearby(player,r))continue;
-            const right=(r.x-player.x)*Math.cos(player.yaw)-(r.z-player.z)*Math.sin(player.yaw);
-            const forward=(r.x-player.x)*Math.sin(player.yaw)+(r.z-player.z)*Math.cos(player.yaw);
-            const d=gap(player,r);
-            if(d>=1.1&&d<=APPROACH&&forward>1&&Math.abs(right)<1.15&&d<nearest){nearest=d;leader=r;}
+        if(!mark&&!reward&&wake?.charge>=.28&&wake.sourceId!==rejectedSource&&!captured.has(wake.sourceId)){
+          const target=racers.find(r=>r.id===wake.sourceId);
+          if(moving(target)&&!changed(target,previous.get(target.id))&&nearby(player,target)&&
+            gap(player,target)>0&&gap(player,target)<=APPROACH){
+            mark={id:target.id,name:target.name,remaining:CHASE_WINDOW,held:0,drafting:wake.charging};
           }
-          if(leader)mark={id:leader.id,name:leader.name,remaining:CHASE_WINDOW,held:0};
         }
       }
       for(const r of racers)previous.set(r.id,receipt(r));
@@ -65,6 +70,7 @@ export function createRivalRun(length) {
     },
     status(){
       return {passes:captured.size,target:mark?.name,secured:mark?.held??0,
+        phase:mark?.held>0?'hold':mark?.drafting?'draft':mark?'pass':undefined,
         cue:cueTime>1e-8 ? lastPass : undefined};
     },
     report(finished,position){

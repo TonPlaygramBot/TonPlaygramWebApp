@@ -120,25 +120,14 @@ export function createLocalRaceHighlights(){
    while(frames.length>MAX_FRAMES||frames.length>2&&frames[1].t<elapsed-HIGHLIGHT_SECONDS)frames.shift();
   }
  }
- function finish(elapsed,racers,playerId,{mode,route,storage=readStorage(),now=Date.now()}={}){
+ function finish(elapsed,racers,playerId,{mode,route,storage,now=Date.now()}={}){
   if(settled)return null;
   sample(elapsed,racers,playerId,true);
   settled=true;
-  if(invalid||!['branch','circuit'].includes(mode)||!finite(elapsed)||!Array.isArray(racers))return null;
+  if(invalid||!['branch','circuit','exhibition'].includes(mode)||!finite(elapsed)||!Array.isArray(racers))return null;
   const me=racers.find(r=>r.id===playerId);
   if(!me||!me.finished||me.retired||me.disconnected||!validTime(me.finishTime)||me.finishTime>elapsed+.16)return null;
-  const week=load(storage,now),raced=me.finishTime;
-  const beforeClean=week.clean;
-  week.clean=clamp(week.clean+certified.size,0,CLEAN_OVERTAKES_TARGET);
-  let branchTime;
-  if(mode==='branch'&&validRoute(route)){
-   const previousBest=week.bests[route];
-   const improved=previousBest===undefined||raced<previousBest;
-   if(improved)week.bests[route]=raced;
-   branchTime={route,time:raced,best:week.bests[route],improved};
-  }
-  const changed=week.clean!==beforeClean||branchTime?.improved;
-  const saved=changed?save(storage,week):true;
+  const raced=me.finishTime;
   const nearFinish=passes.findLast(p=>p.elapsed>=raced-3.4&&p.elapsed<=raced+.125);
   const newest=frames.at(-1);
   let replay;
@@ -152,6 +141,22 @@ export function createLocalRaceHighlights(){
     replay={duration:HIGHLIGHT_SECONDS,playerId,rivalId:nearFinish.id,frames:clipFrames};
    }
   }
+  // Exhibition clips exist only for this result screen. Do not consult or
+  // update weekly progress, even when the ordinary detector found a pass.
+  if(mode==='exhibition')return replay?{exhibition:true,replay}:null;
+  const port=storage===undefined?readStorage():storage;
+  const week=load(port,now);
+  const beforeClean=week.clean;
+  week.clean=clamp(week.clean+certified.size,0,CLEAN_OVERTAKES_TARGET);
+  let branchTime;
+  if(mode==='branch'&&validRoute(route)){
+   const previousBest=week.bests[route];
+   const improved=previousBest===undefined||raced<previousBest;
+   if(improved)week.bests[route]=raced;
+   branchTime={route,time:raced,best:week.bests[route],improved};
+  }
+  const changed=week.clean!==beforeClean||branchTime?.improved;
+  const saved=changed?save(port,week):true;
   return {weekly:toView(week),branchTime,replay,saved};
  }
  return {sample,finish};

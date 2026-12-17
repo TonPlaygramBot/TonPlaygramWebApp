@@ -21,6 +21,10 @@ export function LocalRaceHighlightPanel({result,onWatch}: {
  result:LocalRaceHighlightResult;
  onWatch?:()=>void;
 }){
+ if(result.exhibition)return <section className="kr-local-highlights" aria-label="Rival Run replay">
+  <div className="kr-local-highlight-title"><strong>Rival Run replay</strong><span>This race only</span></div>
+  {onWatch&&<button type="button" className="kr-local-replay-button" onClick={onWatch}>Watch finish pass · 5 s</button>}
+ </section>;
  const record=result.branchTime;
  return <section className="kr-local-highlights" aria-label="Local race highlights">
   <div className="kr-local-highlight-title"><strong>Local race highlights</strong><span>{result.saved?'This device':'Not saved'}</span></div>
