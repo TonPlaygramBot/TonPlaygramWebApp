@@ -337,14 +337,15 @@ function player(gltf: GLTF, original: boolean) {
         state?.contactSpan && state.reaction || contact && contact.releasedId >= 0 && contact.respite > .65)
       fitCuffs(1.08,false,0);
   }
-  let lift = 0;
+  let lift = 0, scanWeight = 0;
   function animate(dt: number, stride: number, rally: boolean, briefing = false, tossAge = -1, cheerAge = -1, showAge = -1, reduced = false, slipAge = -1, firstPerson = false, risk = 0, slingAge = -1, tall = false, lookPitch = 0, feedback?: ReturnType<typeof createResponse>,
-    care?: ReturnType<typeof import('./recovery.mjs').createCondition> | null, turnLean = 0) {
+    care?: ReturnType<typeof import('./recovery.mjs').createCondition> | null, turnLean = 0, signalScan = 0) {
     extra.restore();
     seatPose.restore();
     const slip = reduced ? 0 : slipWeight(slipAge);
     const step = gait(dt,stride,slip,reduced ? 0 : turnLean,briefing || !!riding,reduced);
     const moving = step.moving;
+    scanWeight = THREE.MathUtils.damp(scanWeight, signalScan > 0 ? 1 : 0, 14, dt);
     inflatable.visible = cheerAge >= 0 && cheerAge < cheerDuration;
     const raise = inflatable.visible ? THREE.MathUtils.smoothstep(cheerAge, 0, .21)
       * (1 - THREE.MathUtils.smoothstep(cheerAge, cheerDuration - .27, cheerDuration)) : 0;
@@ -521,6 +522,20 @@ function player(gltf: GLTF, original: boolean) {
         wand.quaternion.setFromUnitVectors(forwardAxis, along.normalize());
         sign.update(panel.lit, beat, reduced);
       }
+    }
+    // A short wrist-link gesture: glance down, raise the forearm and bring
+    // the opposite index hand towards it. Preserve the planted gait sample.
+    if (scanWeight>.01 && !riding && !risk && moving<.25 && pose===0 && toss===0) {
+      for (const {bone,beforeToss} of upperBody) beforeToss.copy(bone.quaternion);
+      const confirm = reduced ? 0 : Math.sin(Math.PI * THREE.MathUtils.smoothstep(signalScan,.45,.78));
+      bones.get('spine2')!.rotateY(-.08).rotateX(.08);
+      bones.get('neck')!.rotateX(.17);
+      reach('left', .02, -.26, firstPerson ? .45 : .33);
+      reach('right', .16, -.28+.045*confirm, firstPerson ? .42 : .31);
+      hand.rotateZ(-.13);
+      wrists[0].rotateX(-.16);
+      for (const {bone,beforeToss} of upperBody) bone.quaternion.slerp(beforeToss,1-scanWeight);
+      fitCuffs(scanWeight,firstPerson,0);
     }
   }
 

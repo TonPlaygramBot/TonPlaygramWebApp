@@ -3,6 +3,7 @@ import {DrivingLineLayer} from './DrivingLineLayer';
 import {sprintGuidance,sprintSplit,type SprintChoice,type SprintGuide} from './sprintGuidance.mjs';
 import {createCircuitPace,type PaceTrace,type PaceGap,type RecordEntry} from './circuitBook.mjs';
 import {recoveryWait} from './raceNavigation.mjs';
+import {createGridLaunch, type GridLaunch} from './gridLaunch.mjs';
 import {CityRelief} from '../tirana-east/CityRelief';
 import {LOCAL_RACING_DIFFICULTY} from './localRacingPolicy';
 import {firstBattleEvent,secondBattleEvent,createBattleDriftMeter,DRIFT_BATTLE_MISSION_ID,FIRST_BATTLE_COURSE_ID,FIRST_BATTLE_MISSION_ID} from './battleCareerClassic.mjs';
@@ -145,6 +146,7 @@ export interface Frame {
   position: number;
   time: number;
   countdown: number;
+  gridLaunch?: 'waiting' | 'press' | 'release' | 'staged' | 'clean';
   drifting: boolean;
   battleDriftPoints?: number;
   battleDriftHint?: string;
@@ -174,6 +176,7 @@ const LOCAL_BATTLE_RIVALS=Object.freeze({localBattleRivals:true,localSteeringPol
 const LOCAL_TRACK_RIVALS=Object.freeze({localTrackRivals:true,localSteeringPolish:true});
 
 export interface Result {
+  cleanGridLaunch?: boolean;
   recordedLaps?:GhostRecorder["review"];
   bestPace?:PaceTrace;
   localHighlights?:LocalRaceHighlightResult;
@@ -323,6 +326,8 @@ export class KartRenderer {
   private readonly difficulty = LOCAL_RACING_DIFFICULTY;
   private time = 0;
   private countdown = 3;
+  private gridLaunch?: GridLaunch;
+  private gridLaunchApplied?: boolean;
   private paused = false;
   private last = performance.now();
   private accumulator = 0;
@@ -1056,6 +1061,8 @@ export class KartRenderer {
     const rig = this.rigs.get(v);
     if (!rig) return;
     const smooth = 1 - Math.exp(-dt * 10);
+    const staging=this.state==='countdown'&&!this.practice&&r.id===this.me;
+    rig.motion.gridLoad=staging ? this.gridLaunch?.throttle??0 : 0;
     rig.motion.update(r,dt,rig.wheelRadius,this.reducedMotion,rig.axles);
     rig.platform.position.y=rig.motion.lift;
     rig.platform.rotation.set(rig.motion.deckPitch,0,rig.motion.tumble);
@@ -1380,7 +1387,15 @@ export class KartRenderer {
     }
     this.ghostRecorder=null;
   }
+  enableGridLaunch(){
+    if(this.state==='countdown'&&!this.network&&!this.practice&&!this.freeDriving&&!this.timeTrial&&!this.streetSupplies&&
+      !this.captainDuel&&!this.battleCareerMission&&!this.nightBoulevard&&!this.combat&&!this.actionCareer&&!this.openSprint&&!this.branchSprint){
+      this.gridLaunch=createGridLaunch();
+      this.gridLaunchApplied=undefined;
+    }
+  }
   private resetActionModes(){
+    this.gridLaunch=undefined;this.gridLaunchApplied=undefined;
     this.releaseDrivingLine();
     this.rearView=false;
     if(this.practice){
@@ -1563,6 +1578,7 @@ export class KartRenderer {
     const localHighlights=this.canRecordLocalHighlights()?this.localHighlights.finish(this.time,this.racers,this.me,
       {mode:this.branchSprint?'branch':'circuit',route:this.branchSprint?.drivers[0].timing.route}):undefined;
     this.onFinish({
+      cleanGridLaunch:this.gridLaunchApplied,
       bestPace:this.circuitPace?.best,
       recordedLaps:!this.network && !this.timeTrial ? this.ghostRecorder?.review : undefined,
       localHighlights:localHighlights??undefined,
@@ -1606,6 +1622,7 @@ export class KartRenderer {
     this.sendRecovery=this.network;
   }
   clearInput() {
+    if(this.gridLaunchApplied===undefined)this.gridLaunch?.cancelHold();
     this.localRecovery=this.sendRecovery=false;
     Object.assign(this.input, neutral());
     this.combatInput.reload=false;
@@ -1717,6 +1734,11 @@ export class KartRenderer {
       const beforePhysics=this.time;
       if (!this.paused) {
         if (this.state === 'countdown' && !this.network) {
+          if(this.gridLaunch&&!this.practice){
+            this.gridLaunch.step(this.countdown,dt,this.input);
+            const me=this.racers.find(r=>r.id===this.me);
+            if(me)me.throttle=this.gridLaunch.throttle;
+          }
           this.countdown -= dt;
           if (this.countdown <= 0) this.state = 'racing';
         }
@@ -1739,6 +1761,11 @@ export class KartRenderer {
                 break;
               }
               continue;
+            }
+            if(me&&this.gridLaunch&&this.gridLaunchApplied===undefined){
+              const assist=this.gridLaunch.take(drivingInput,!!this.wetRoad);
+              this.gridLaunchApplied=assist>0;
+              if(assist)me.turbo=Math.max(me.turbo,assist);
             }
             if (me) me.input = drivingInput;
             if(this.branchSprint){
@@ -1881,10 +1908,11 @@ export class KartRenderer {
         this.vector.set(r.x, 0.13+(r.groundY||0)+(r.jumpHeight||0), r.z);
         v.position.lerp(this.vector, smooth);
         v.rotation.y += wrapAngle(r.yaw - v.rotation.y) * smooth;
+        const staging=this.state==='countdown'&&this.gridLaunch&&!this.practice&&r.id===this.me;
         this.animateKart(
           v,
           r,
-          replayFrame?dt:this.paused||this.state!=='racing'?0:dt,
+          replayFrame?dt:this.paused||this.state!=='racing'&&!staging?0:dt,
           now,visualRacers
         );
         const rig=this.rigs.get(v);
@@ -2057,6 +2085,9 @@ export class KartRenderer {
             time: this.time,
             countdown:
               this.state === 'countdown' ? Math.ceil(this.countdown) : 0,
+            gridLaunch:!this.gridLaunch||this.practice ? undefined : this.state==='countdown'
+              ? this.countdown>1?'waiting':this.gridLaunch.staged?'staged':this.gridLaunch.early?'release':'press'
+              : this.state==='racing'&&this.time<1.45&&this.gridLaunchApplied ? 'clean' : undefined,
             drifting: me.drifting,
             battleDriftPoints:this.battleDriftMeter?.points,
             battleDriftHint:this.battleDriftMeter?.hint,

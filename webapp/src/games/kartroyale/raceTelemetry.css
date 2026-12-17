@@ -14,3 +14,11 @@
 @media(max-width:360px){.rr-sector-panel{left:99px;right:69px}.rr-sector-panel>small{font-size:8px}.rr-rival-tower{width:130px}}
 @media(max-height:620px){.rr-rival-tower{top:185px}.rr-draft-indicator{top:285px}.rr-sector-panel>small{display:none}}
 @media(prefers-reduced-motion:reduce){.rr-revbar>i>i{transition:none}}
+
+/* Keep the launch cue over the start lights, not over either thumb's pedals. */
+.rr-grid-instruction{max-width:24ch;margin:8px auto;padding:6px 12px;border-radius:12px;background:#081925e8;color:#eefcfa}
+.rr-grid-go{position:absolute;top:33%;left:10px;right:10px;display:grid;justify-items:center;gap:4px;pointer-events:none;text-align:center;text-shadow:0 2px 5px #03131d}
+.rr-grid-go strong{font-size:clamp(24px,7vw,52px);line-height:1.1;color:#d4ff9c}
+.rr-grid-go span{padding:4px 10px;border-radius:999px;background:#081925e8;color:#f2ffe4;font-size:clamp(10px,2.7vw,13px);letter-spacing:.07em}
+
+.rr-countdown[data-launch]{pointer-events:none}

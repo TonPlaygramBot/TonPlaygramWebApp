@@ -154,8 +154,8 @@ function CareCue({label}:{label:string}) {
     style={{verticalAlign:'middle',transform:'rotate('+turn*45+'deg)'}}/></>;
 }
 
-export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge, tools, children, travel, stamp, browse, controlsHidden, reporting}: {
-  reporting?:ReportAction,
+export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge, tools, children, travel, stamp, browse, controlsHidden, reporting, activity}: {
+  reporting?:ReportAction, activity?:ReactNode,
   controlsHidden?: boolean, browse?: (active:boolean)=>void, street?: string, travel: (destination?:number) => void, view: Readings, camera: SessionCamera, changeCamera: () => void, queue: (event: EventKey) => void,
   use: () => void, dodge: () => void, tools: ReactNode, children: ReactNode, stamp?: () => void
 }) {
@@ -201,6 +201,7 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
             <i style={{width:(50+board.lead/2)+'%'}}/>
           </i>}
         </section>}
+        {activity}
         {walking ? <>
           {!spectator && <div className="rv-walk-pace" lang="sq">
             <span>{v.boost ? 'Sprint +' + v.boost + ' s' : 'Energji ' + v.stamina}</span>

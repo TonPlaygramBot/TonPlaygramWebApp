@@ -30,7 +30,7 @@ export class KartMotion {
   private rollSpring:Spring={position:0,velocity:0};
   private heightSpring:Spring={position:0,velocity:0};
   private travel=0;
-  steering=0; brake=0; throttle=0;
+  steering=0; brake=0; throttle=0; gridLoad=0;
   readonly wheelTravel=[0,0,0,0];
   readonly wheelAngles=[0,0,0,0];
   private wheelRates=[0,0,0,0];
@@ -128,7 +128,7 @@ export class KartMotion {
     const basePitch=r.suspension?.pitch??clamp(-(r.acceleration||0)*.0026,-.07,.095);
     // A brief torque unload on each shift; landing compression stays suspension driven.
     const shift=r.powertrain?.shift||0;
-    const pitch=reduced||airborne?0:basePitch+(shift>0?Math.sin(shift/.14*Math.PI)*.009:0);
+    const pitch=reduced||airborne?0:basePitch-.018*this.gridLoad+(shift>0?Math.sin(shift/.14*Math.PI)*.009:0);
     const roll=reduced||airborne?0:r.suspension?.roll??clamp((r.yawRate||0)*speed*.0025,-.09,.09);
     const height=reduced||airborne?0:r.suspension?.height??Math.sin(this.travel*3+r.slot)*Math.min(.009,Math.abs(speed)*.0003);
     const spring=(state:Spring,target:number)=>{
@@ -151,7 +151,7 @@ export class KartMotion {
     const deck=(fl+fr+rl+rr)*.25;
     const bodyPitch=spring(this.pitchSpring,pitch);
     const bodyRoll=spring(this.rollSpring,roll);
-    const bodyHeight=spring(this.heightSpring,height);
+    const bodyHeight=spring(this.heightSpring,height-(reduced?0:.008*this.gridLoad));
     this.pitch=(crest?clamp(bodyPitch,axlePitch-.095,axlePitch+.095):bodyPitch)+landing*.021;
     this.roll=crest?clamp(bodyRoll,axleRoll-.10,axleRoll+.10):bodyRoll;
     this.height=(crest?clamp(bodyHeight,deck-.047,deck+.047):bodyHeight)-landing*.093;
