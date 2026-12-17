@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as T from '../webapp/node_modules/three/build/three.module.js';
 import { GLTFLoader } from '../webapp/node_modules/three/examples/jsm/loaders/GLTFLoader.js';
-import { createTablePlayers, fitSeatModel, TABLE_CARD_RELEASE } from '../webapp/src/pages/Games/shared/tablePlayers.js';
+import { createTablePlayers, fitSeatModel, TABLE_CARD_RELEASE, ARENA_BOARD_HUMAN_URL, ARENA_BOARD_HUMAN_HEIGHT } from '../webapp/src/pages/Games/shared/tablePlayers.js';
 import { TURI_MODEL_URL } from '../webapp/src/config/playerCharacter.js';
 import { murlanFanShape, createMurlanHand, fanMetrics } from '../webapp/src/pages/Games/shared/murlanHand.js';
 import { murlanSeatGrip } from '../webapp/src/pages/Games/shared/murlanSeatGrip.js';
@@ -50,7 +50,7 @@ function table({ kind = 'murlan', human = 0, count = 4, load = glb, deferLocal =
 
 for (const kind of ['murlan', 'domino']) {
   test(
-    kind + ' · four original Texas rigs sit on the pad and play the real piece from the hand',
+    kind + ' · the board-game cast sits on the pad and plays the real piece from the hand',
     async () => {
       const urls = [];
       const human = kind === 'murlan' ? 0 : 2;
@@ -68,8 +68,7 @@ for (const kind of ['murlan', 'domino']) {
         }
       });
       const actors = await c.ready;
-      assert.equal(new Set(urls).size, 4);
-      assert.equal(urls[human], TURI_MODEL_URL);
+      assert.deepEqual([...urls].sort(), [ARENA_BOARD_HUMAN_URL, TURI_MODEL_URL].sort());
       const seen = new Set();
       const target = new T.Vector3(0, 0.728, 0.27);
       for (const [i, { root, bones }] of actors.entries()) {
@@ -111,7 +110,7 @@ for (const kind of ['murlan', 'domino']) {
           c.place(move, phase, point);
           frame.worldToLocal(parent.localToWorld(point));
           assert.ok(
-            point.distanceTo(bone('righthandmiddle1')) < 0.079,
+            point.distanceTo(bone('righthandmiddle1')) < 0.055,
             root.name + ' contact at ' + phase
           );
           assert.ok(pelvis.distanceTo(bone('hips')) < 1e-5);
@@ -177,7 +176,7 @@ test('portrait self-view never fetches hidden Turi, orbit mounts that seat at mo
   const camera = new T.PerspectiveCamera();
   camera.position.copy(parent.localToWorld(new T.Vector3(0, 1, -3)));
   controller.update(0, camera, 0);
-  assert.equal(urls.length, 3);
+  assert.deepEqual(urls, [ARENA_BOARD_HUMAN_URL]);
   assert.ok(!urls.includes(TURI_MODEL_URL));
   camera.position.copy(parent.localToWorld(new T.Vector3(0, 1, 3)));
   controller.update(1, camera, 0);
@@ -264,19 +263,20 @@ test('Domino receives a draw with the right wrist, returns to the rack and honou
   controller.dispose();
 });
 
-test('Domino enlarges the original rig without moving the chair or pelvis', async () => {
-  const tables = [table({kind:'test-control',count:2}), table({kind:'domino',count:2})];
+test('Domino and Murlan use the same normalized board-game body without moving the chair', async () => {
+  const tables = [table({kind:'murlan',count:2}), table({kind:'domino',count:2})];
   try {
-    const [standard, larger] = await Promise.all(tables.map(({controller})=>controller.ready));
+    const [murlan, domino] = await Promise.all(tables.map(({controller})=>controller.ready));
     const bone = (a,name) => a.root.parent.worldToLocal(a.bones.get(name).getWorldPosition(vector()));
-    for (let i=0; i<standard.length; i++) {
-      const before=standard[i], after=larger[i];
-      assert.ok(bone(before,'hips').distanceTo(bone(after,'hips')) < 1e-6);
-      const oldSpan=bone(before,'head').y-bone(before,'hips').y;
-      const span=bone(after,'head').y-bone(after,'hips').y;
-      assert.ok(span > oldSpan*1.15 && span < oldSpan*1.17);
-      assert.deepEqual(after.root.parent.position, before.root.parent.position);
+    const source = await glb(ARENA_BOARD_HUMAN_URL);
+    source.updateMatrixWorld(true);
+    const rawHeight = new T.Box3().setFromObject(source, true).getSize(vector()).y;
+    for (const rig of [murlan[1],domino[1]]) {
+      assert.equal(rig.root.userData.boardHumanModel, ARENA_BOARD_HUMAN_URL);
+      assert.ok(Math.abs(rig.root.scale.x * rawHeight - ARENA_BOARD_HUMAN_HEIGHT) < 1e-6);
+      assert.ok(Math.abs(bone(rig,'hips').y - .108) < 1e-6);
     }
+    assert.deepEqual(murlan[1].root.parent.position, domino[1].root.parent.position);
   } finally { tables.forEach(({controller})=>controller.dispose()); }
 });
 
@@ -313,7 +313,7 @@ test('Murlan overlap and shoulder scale preserve privacy and reachable contact o
     assert.equal(controller.slot(0, 0, 13, vector()), null, 'keep the real player touch hand independent');
     for (let i = 1; i < actors.length; i++) {
       const { root, bones } = actors[i];
-      assert.ok(Math.abs(root.scale.x / oldActors[i].root.scale.x - 1.18) < 1e-6);
+      assert.ok(Math.abs(root.scale.x - oldActors[i].root.scale.x) < 1e-6);
       const frame = root.parent;
       const left = () => frame.worldToLocal(bones.get('lefthandmiddle1').getWorldPosition(vector()));
       const right = () => frame.worldToLocal(bones.get('righthandmiddle1').getWorldPosition(vector()));

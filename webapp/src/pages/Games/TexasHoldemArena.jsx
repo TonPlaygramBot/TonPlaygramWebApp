@@ -242,19 +242,14 @@ const SEAT_WIDTH = 0.9 * MODEL_SCALE * STOOL_SCALE;
 const SEAT_DEPTH = 0.95 * MODEL_SCALE * STOOL_SCALE;
 const SEAT_THICKNESS = 0.09 * MODEL_SCALE * STOOL_SCALE;
 const BACK_HEIGHT = 0.68 * MODEL_SCALE * STOOL_SCALE;
-// Preserve Domino's seven wardrobe identities on three bundled rigs.
-// No third-party avatar service is needed when somebody joins a table.
-const TEXAS_DOMINO_CHARACTER_THEMES = Object.freeze([
-  { id: 'rpm-current-domino', model: 'chess', build: .94, shirt: 0x83acdf, trim: 0x9ab8f2 },
-  { id: 'rpm-67d411-domino', model: 'man', build: .93, shirt: 0x982b52, trim: 0xe8bd73, hair: 0x241711, skin: 0xc78f68 },
-  { id: 'rpm-67f433-domino', model: 'woman', build: .92, shirt: 0xe5c491, trim: 0x355478, hair: 0xa56732, skin: 0xe0b18d },
-  { id: 'rpm-67e1b5-domino', model: 'man', build: .99, shirt: 0x343c6a, trim: 0xb19bc9, hair: 0x171313, skin: 0x925538 },
-  { id: 'webgl-vietnam-human-domino', model: 'woman', build: .96, shirt: 0x197571, trim: 0xd5e4de, hair: 0x120d0a, skin: 0xd39a72 },
-  { id: 'webgl-ai-teacher-domino', model: 'woman', build: .91, shirt: 0xab4639, trim: 0xeedbca, hair: 0x481f13, skin: 0xc88b64 },
-  { id: 'webgl-ai-teacher-1-domino', model: 'man', build: .95, shirt: 0x4178a6, trim: 0x26375e, hair: 0x754120, skin: 0xe3b08b }
-]);
-const TEXAS_DOMINO_CHARACTER_PROPORTION_SCALE = 1.82;
-const TEXAS_DOMINO_HUMAN_CHARACTER_SCALE_BOOST = 0;
+// Same packaged Ready Player Me human used by Chess/Checkers. Keep its
+// authored face and outfit; account names, flags and cards still belong
+// to the existing seats and are not inherited from the shared model.
+const TEXAS_REFERENCE_HUMAN_THEMES = Object.freeze(Array.from({ length: 7 }, (_, i) => ({
+  id: 'board-reference-' + (i + 1), model: 'chess', build: 1, preserveMaterials: true
+})));
+const TEXAS_ARENA_UNITS_PER_METRE = 1.82;
+const TEXAS_HUMAN_TARGET_HEIGHT = SEAT_WIDTH * 2.7;
 const TEXAS_MURLAN_SEATED_OFFSET_Y = -0.92;
 const TEXAS_MURLAN_SEATED_OFFSET_Z = -0.24;
 const TEXAS_MURLAN_CHARACTER_EXTRA_OUTWARD_OFFSET = 0.88;
@@ -3317,7 +3312,7 @@ function TexasHoldemArena({ search, onSceneError }) {
       focusObject: () => threeRef.current?.turnIndicator,
       readout: show => pokerReadout(show, gameStateRef.current),
       game: 'Texas Hold’em', radius: ARENA_WALL_INNER_RADIUS, floorY: 0,
-      unitsPerMetre: TEXAS_DOMINO_CHARACTER_PROPORTION_SCALE,
+      unitsPerMetre: TEXAS_ARENA_UNITS_PER_METRE,
       tableSize: [TABLE_RADIUS * 2, TABLE_RADIUS * 2]
     });
 
@@ -3329,13 +3324,14 @@ function TexasHoldemArena({ search, onSceneError }) {
       chairWidth: SEAT_WIDTH, seatTop: SEAT_THICKNESS,
       seatHeight: (BACK_HEIGHT + SEAT_THICKNESS) / 2 - TEXAS_HUMAN_CHARACTER_EXTRA_LOWER_OFFSET,
       seatedZOffset: TEXAS_HUMAN_CHARACTER_TABLE_INWARD_OFFSET + TEXAS_MURLAN_SEATED_OFFSET_Z - SEAT_DEPTH / 2,
-      scaleBoost: TEXAS_DOMINO_HUMAN_CHARACTER_SCALE_BOOST
+      targetHeight: TEXAS_HUMAN_TARGET_HEIGHT
     });
     const opponents = createTexasOpponents({
-      themes: TEXAS_DOMINO_CHARACTER_THEMES,
+      themes: TEXAS_REFERENCE_HUMAN_THEMES,
       layout: {
-        scale: TEXAS_DOMINO_CHARACTER_PROPORTION_SCALE,
+        scale: TEXAS_ARENA_UNITS_PER_METRE,
         seatTop: SEAT_THICKNESS,
+        targetHeight: TEXAS_HUMAN_TARGET_HEIGHT,
         lower: TEXAS_MURLAN_SEATED_OFFSET_Y - TEXAS_MURLAN_CHARACTER_EXTRA_LOWER_OFFSET,
         inward: TEXAS_CHARACTER_TABLE_INWARD_OFFSET + TEXAS_MURLAN_SEATED_OFFSET_Z - TEXAS_MURLAN_CHARACTER_EXTRA_OUTWARD_OFFSET
       }
@@ -4357,6 +4353,7 @@ function TexasHoldemArena({ search, onSceneError }) {
             midLayout: seat.tableLayout,
             endLayout: { ...potLayout, ...POT_TRANSFER_LOCK_LAYOUT },
             contactTiming: { ...TEXAS_CHIP_TIMING, startedAt: seat.pokerActionAt },
+            compactCarry: true,
             onComplete: applyPotGain
           });
         }

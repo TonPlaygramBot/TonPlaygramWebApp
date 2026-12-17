@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as T from '../webapp/node_modules/three/build/three.module.js';
 import { createChipFactory } from '../webapp/src/utils/chips3d.js';
 import {
-  seatSurface, texasChipReleasePoint, TEXAS_CHIP_TIMING
+  CARD_W, CHIP_PITCH, seatSurface, texasChipReleasePoint, TEXAS_CHIP_TIMING
 } from '../webapp/src/pages/Games/shared/texasSurface.js';
 import { texasActionPhase } from '../webapp/src/pages/Games/shared/texasSeatAssets.js';
 
@@ -74,4 +74,38 @@ test('leaving a hand cancels pending wagers, and a legacy payout keeps its origi
   for (let i = 0; i < 30; i++) factory.update(.1, at + 9001 + i * 100);
   assert.deepEqual(completed, [20]);
   assert.equal(scene.children.length, 0);
+});
+
+test('Texas keeps 4 and 6 wager chips together at actual rail/table spacing until release', t => {
+  t.mock.method(Math, 'random', () => .5);
+  const { scene, factory, mid, at, completed, options } = fixture(t);
+  const { pickup, release, settle } = TEXAS_CHIP_TIMING;
+  const diameter = CARD_W * .36;
+  const rail = { perRow: 3, spacing: CHIP_PITCH, rowSpacing: CHIP_PITCH, jitter: 0 };
+  const felt = { perRow: 5, spacing: CARD_W * .56, rowSpacing: CARD_W * .44, jitter: CARD_W * .1 };
+  const horizontal = (a, b) => Math.hypot(a.x-b.x, a.z-b.z);
+  const spread = chips => Math.max(...chips.flatMap(a => chips.map(b => horizontal(a.position,b.position))));
+  for (const [amount, count] of [[145, 4], [187, 6]]) {
+    completed.length = 0;
+    factory.animateTransfer(amount, { ...options, startLayout: rail, midLayout: felt, endLayout: felt,
+      compactCarry: true, contactTiming: { ...TEXAS_CHIP_TIMING, startedAt: at } });
+    const chips = [...scene.children];
+    assert.equal(chips.length, count);
+    factory.update(.1, at+pickup);
+    assert.ok(spread(chips) > diameter, 'rack position unchanged at pickup');
+    factory.update(.1, at+(pickup+release)/2);
+    assert.ok(spread(chips) < diameter*.2, 'one stack during carry');
+    factory.update(.1, at+release);
+    chips.forEach((chip,i) => {
+      assert.ok(horizontal(chip.position,mid) < 1e-8, 'each chip stays at the shared release point');
+      if (i>0) assert.ok(chip.position.y-chips[i-1].position.y >= factory.chipHeight-1e-8);
+    });
+    factory.update(.1, at+settle-70);
+    assert.ok(spread(chips) > diameter, 'presentation can spread after release');
+    factory.update(.1, at+settle);
+    factory.update(.1, at+settle+50);
+    assert.equal(scene.children.length, 0);
+    assert.equal(completed.length, count);
+    assert.equal(completed.reduce((sum,value)=>sum+value,0), amount);
+  }
 });

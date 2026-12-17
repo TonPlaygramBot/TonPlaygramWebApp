@@ -79,7 +79,12 @@ export function createOpponent(source,theme,layout) {
       } else obj.material.color.setHex(theme.hair);
     }
   });
-  const scale = layout.scale*theme.build;
+  // Texas can opt into the board games' measured standing-height calibration.
+  // Keep the original multiplier path for the shared Domino/Murlan constructor.
+  const bounds = layout.targetHeight ? new THREE.Box3().setFromObject(root) : null;
+  const measuredHeight = bounds?.max.y - bounds?.min.y;
+  const scale = (Number.isFinite(measuredHeight) && measuredHeight > .01
+    ? layout.targetHeight / measuredHeight : layout.scale) * theme.build;
   root.scale.multiplyScalar(scale);
   root.updateMatrixWorld(true);
   const pelvis = hips.getWorldPosition(new THREE.Vector3());
