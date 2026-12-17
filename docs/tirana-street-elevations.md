@@ -70,3 +70,28 @@ palettes still override them. No new texture downloads or material passes for
 these color changes. Weather, lighting, collision and surface physics are
 unchanged. This is authored visual calibration, not measured light or a claim
 about every building's current colour.
+
+### Battery-mode walk-up check
+
+On Rruga Todi Shkurti the player can stand about 15 m from the reviewed front
+while the centre of its 240 m cell is 156 m away, just outside the normal
+150 m request radius. Following the mapped road another 12 m may cross that
+radius but does not reach the ordinary 45 m rescan threshold. The previous
+stream therefore kept showing the distant fallback at both points.
+
+Battery mode now checks proximity to the archived, authored wall segments
+every 4 m. At most one nearby cell gets bumped to the front of the existing
+detail queue, only within an existing close-detail root. Limits for city
+radius, work per frame, cache, shadow distance and mesh assembly are
+unchanged. A change in priority does not rescan the district or restart a
+still-needed generator. High mode uses its original scheduling criteria.
+
+Todi Shkurti test route: (1216.89, 242.51) → (1226.94, 248.66). In a cold
+390×844 Chromium/SwiftShader review using the original road renderer and 983
+mapped surroundings, the earlier code left the exact authored trim absent;
+the change produced one visible trim, with one pending detail job at peak
+and no duplicate. The same route in high mode still produced the trim.
+This is a streamed-scene review, not a full game session, S25 result or
+mobile frame-rate measurement. Focused tests also cover leaving proximity
+before a job completes, unchanged district selection, and nearby controls
+at Petro Nini Luarasi and Don Bosko.
