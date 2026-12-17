@@ -26,9 +26,20 @@ import {reviewedBuildingHeight} from '../tirana-city-source/reviewedBuildingHeig
 import {OBSERVED_HEIGHTS} from '../tirana-city-source/neighbourhoodProfiles.mjs';
 import {AGED_HOUSING_IDS} from '../tirana-city-source/housingRegistry.mjs';
 type Bucket={x:number;z:number;buildings:any[];root?:T.Group;detail?:T.Group;used:number};
+type Point={x:number;z:number};
+type Front={bucket:Bucket;a:number[];b:number[]};
 type Footprint={building:any;bounds:number[];order:number};
 type District={key:string;buildings:Footprint[];bounds:number[];root?:T.Group;ready?:boolean;used:number};
 const SHELL_RADIUS=2200, RETAIN_RADIUS=2700, DISTRICT_CACHE=64;
+const FRONT_RANGE=28, FRONT_RECHECK=4, FRONT_CELL_LIMIT=190;
+const viewerDistance=(viewer:Point,p:Point)=>(p.x-viewer.x)**2+(p.z-viewer.z)**2;
+function frontDistance(viewer:Point,{a,b}:Front){
+ const dx=b[0]-a[0],dz=b[1]-a[1];
+ const span=dx*dx+dz*dz;
+ if(span<=0)return Infinity;
+ const t=Math.max(0,Math.min(1,((viewer.x-a[0])*dx+(viewer.z-a[1])*dz)/span));
+ return (a[0]+t*dx-viewer.x)**2+(a[1]+t*dz-viewer.z)**2;
+}
 const distanceToBounds=(viewer:{x:number;z:number},b:number[])=>Math.hypot(Math.max(b[0]-viewer.x,0,viewer.x-b[2]),Math.max(b[1]-viewer.z,0,viewer.z-b[3]));
 
 // Interleave six local cell bits per axis for compact, camera-independent
@@ -141,6 +152,7 @@ export class MappedBuildingCells {
  private detailTurn=0;
  private districtCache=new Set<District>();private selectedDistricts=new Set<District>();
  private lookup=new Map<string,Bucket>();private cached=new Set<Bucket>();private selected=new Set<Bucket>();
+ private fronts:Front[]=[];private priority?:Bucket;private frontViewer={x:Infinity,z:Infinity};
  private jobs=new CellWorkQueue();private viewer={x:Infinity,z:Infinity};private battery?:boolean;private dead=false;
  private finish:EnvironmentMaterials;
  private roof:T.MeshStandardMaterial;
@@ -171,7 +183,15 @@ export class MappedBuildingCells {
     bounds[2]=Math.max(bounds[2],p[0]);bounds[3]=Math.max(bounds[3],p[1]);
    }
    const bx=Math.floor(x/240)*240+120,bz=Math.floor(z/240)*240+120,cell=bx+':'+bz;
-   if(!map.has(cell))map.set(cell,{x:bx,z:bz,buildings:[],used:0});map.get(cell)!.buildings.push(b);
+   let bucket=map.get(cell);
+   if(!bucket){bucket={x:bx,z:bz,buildings:[],used:0};map.set(cell,bucket);}
+   bucket.buildings.push(b);
+   if(b.reviewedWall!=null&&b.reviewedElevation!=null){
+    for(const edge of [b.reviewedElevation].flat()){
+     const a=b.p[edge],end=b.p[(edge+1)%b.p.length];
+     if(a&&end)this.fronts.push({bucket,a,b:end});
+    }
+   }
    const key=Math.floor(x/960)+':'+Math.floor(z/960);
    if(!districts.has(key))districts.set(key,{key,buildings:[],used:0,bounds:[Infinity,Infinity,-Infinity,-Infinity]});
    const d=districts.get(key)!;
@@ -368,27 +388,49 @@ export class MappedBuildingCells {
    bucket.detail=root;bucket.root?.add(root);
   }finally{if(bucket.detail!==root)this.release(root);}
  }
+ private pickFront(viewer:Point){
+  let near:Bucket|undefined,best=FRONT_RANGE**2;
+  // The short list comes from archive-matched authored edges, not all
+  // buildings. Keep within an existing battery detail root (240 m with
+  // at most 45 m between ordinary scans); never extend the city radius.
+  for(const front of this.fronts){
+   if(viewerDistance(viewer,front.bucket)>FRONT_CELL_LIMIT**2)continue;
+   const distance=frontDistance(viewer,front);
+   if(distance<best){best=distance;near=front.bucket;}
+  }
+  return near;
+ }
+ private syncDetailJobs(detailRadius:number){
+  const tasks:{key:string;create:()=>Generator<void,void>}[]=[];
+  const enqueue=(b:Bucket)=>tasks.push({key:b.x+":"+b.z+":detail",create:()=>this.details(b)});
+  if(this.priority&&this.selected.has(this.priority)&&this.priority.root&&!this.priority.detail)enqueue(this.priority);
+  for(const b of this.selected)if(b!==this.priority&&b.root&&!b.detail&&viewerDistance(this.viewer,b)<detailRadius**2)enqueue(b);
+  this.jobs.sync(tasks);
+ }
  update(viewer:{x:number;z:number},battery:boolean){
   if(this.dead)return;
-  if(this.battery!==battery||Math.hypot(viewer.x-this.viewer.x,viewer.z-this.viewer.z)>45){
+  const settingsChanged=this.battery!==battery, previousPriority=this.priority;
+  const detailRadius=battery?150:330;
+  if(settingsChanged||battery&&viewerDistance(viewer,this.frontViewer)>=FRONT_RECHECK**2){
+   this.frontViewer={x:viewer.x,z:viewer.z};
+   this.priority=battery?this.pickFront(viewer):undefined;
+  }
+  if(settingsChanged||viewerDistance(viewer,this.viewer)>45**2){
    this.viewer={x:viewer.x,z:viewer.z};this.battery=battery;this.frame++;
-   const detailRadius=battery?150:330;
    this.selectDistricts(viewer,detailRadius);
-   const tasks:{key:string;create:()=>Generator<void,void>}[]=[];
    const radius=battery?CITY_RADIUS.battery:CITY_RADIUS.high,selected:Bucket[]=[],distance=(b:Bucket)=>(b.x-viewer.x)**2+(b.z-viewer.z)**2;
    for(let x=Math.floor((viewer.x-radius)/240);x<=Math.floor((viewer.x+radius)/240);x++)for(let z=Math.floor((viewer.z-radius)/240);z<=Math.floor((viewer.z+radius)/240);z++){
     const b=this.lookup.get(`${x*240+120}:${z*240+120}`);if(b&&distance(b)<(radius+170)**2)selected.push(b);
    }
    selected.sort((a,b)=>distance(a)-distance(b));this.selected=new Set(selected);
    for(const b of selected){b.used=this.frame;if(!b.root&&distance(b)<(battery?240:420)**2)this.coarse(b).next();}
-   for(const b of selected)if(b.root&&!b.detail&&distance(b)<detailRadius**2)tasks.push({key:b.x+":"+b.z+":detail",create:()=>this.details(b)});
-   this.jobs.sync(tasks);
+   this.syncDetailJobs(detailRadius);
    for(const b of this.cached){b.root!.visible=this.selected.has(b);if(b.detail)b.detail.traverse(o=>{if(o instanceof T.Mesh)o.castShadow=!battery&&distance(b)<240**2;});if(b.detail)b.detail.visible=distance(b)<(battery?240:420)**2;}
    const stale=[...this.cached].filter(b=>!this.selected.has(b)).sort((a,b)=>a.used-b.used);
    while(this.cached.size>(battery?CITY_CACHE.battery:CITY_CACHE.high)&&stale.length){const b=stale.shift()!;this.release(b.root!);b.root=undefined;b.detail=undefined;this.cached.delete(b);}
    // Close detail has a separate cache; distant shells retain no window meshes.
    for(const b of this.cached)if(b.detail&&distance(b)>600**2){this.release(b.detail);b.detail=undefined;}
-  }
+  }else if(this.priority!==previousPriority)this.syncDetailJobs(detailRadius);
   // Spend at most one in five streaming slices on nearby detail while
   // distant districts load. Both queues still share one frame allowance.
   const detail=!this.districtJobs.length||
@@ -412,7 +454,7 @@ export class MappedBuildingCells {
   for(const d of this.districtCache)this.releaseDistrict(d);
   this.districts=[];this.selectedDistricts.clear();
   for(const b of this.buckets)if(b.root)this.release(b.root);
-  this.buckets=[];this.cached.clear();this.selected.clear();this.lookup.clear();
+  this.buckets=[];this.fronts=[];this.priority=undefined;this.cached.clear();this.selected.clear();this.lookup.clear();
   this.partyWalls=new WeakMap();
   for(const root of this.dedicatedRoots)this.release(root);
   this.dedicatedRoots=[];this.group.removeFromParent();
