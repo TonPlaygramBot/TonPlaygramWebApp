@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CARD_H, CARD_W, TABLE_RADIUS, holePosition, texasChipReleasePoint, TEXAS_CHIP_TIMING, TEXAS_FOLD_TIMING } from './texasSurface.js';
-import { solveHumanoidLimb } from '../../../games/tiranastreets/street-career/humanoidRig.mjs';
+import { humanoidBones, solveHumanoidLimb } from '../../../games/tiranastreets/street-career/humanoidRig.mjs';
 
 export function releaseModel(...roots) {
   const resources = new Set();
@@ -36,6 +36,47 @@ export function cushionHeight(seat, fallback) {
     if (y > -.28 && y < .47) return y;
   }
   return fallback;
+}
+
+const standingShoeProfiles = new WeakMap();
+
+// Measure once per original GLB, not per seat or render frame. Keep the
+// artist's foot orientation and shoe thickness rather than forcing every
+// rig's ankle axes into the same Euler angles.
+export function texasStandingShoeProfile(source) {
+  if (standingShoeProfiles.has(source)) return standingShoeProfiles.get(source);
+  const joints = humanoidBones(source);
+  const floor = new THREE.Box3().setFromObject(source, true).min.y;
+  const unit = source.getWorldScale(new THREE.Vector3()).y;
+  const profile = {};
+  for (const side of ['left', 'right']) {
+    const foot = joints.get(side + 'foot');
+    if (!foot || !Number.isFinite(floor) || !(unit > 0)) continue;
+    const ankle = (foot.getWorldPosition(new THREE.Vector3()).y - floor) / unit;
+    if (ankle > 0 && Number.isFinite(ankle)) {
+      profile[side] = { ankle, orientation: foot.getWorldQuaternion(new THREE.Quaternion()) };
+    }
+  }
+  standingShoeProfiles.set(source, profile);
+  return profile;
+}
+
+export function plantTexasSeatedShoes(root, bones, chair, profile, floor) {
+  if (!profile || !floor) return;
+  const unit = root.getWorldScale(new THREE.Vector3()).y / chair.getWorldScale(new THREE.Vector3()).y;
+  const chairRotation = chair.getWorldQuaternion(new THREE.Quaternion());
+  const target = new THREE.Vector3();
+  const rotation = new THREE.Quaternion();
+  for (const side of ['left', 'right']) {
+    const sample = profile[side];
+    const foot = bones.get(side + 'foot');
+    if (!sample || !foot?.parent) continue;
+    target.set((side === 'left' ? 1 : -1) * floor.x, floor.y + sample.ankle * unit, floor.z);
+    if (!solveHumanoidLimb(root, bones, side, chair.localToWorld(target), true)) continue;
+    foot.parent.getWorldQuaternion(rotation).invert();
+    foot.quaternion.copy(rotation.multiply(chairRotation).multiply(sample.orientation)).normalize();
+    foot.updateWorldMatrix(false, true);
+  }
 }
 
 const durations = { CARDS: 880, FOLD: TEXAS_FOLD_TIMING.duration, CHIP: TEXAS_CHIP_TIMING.rest, CHECK: 580 };

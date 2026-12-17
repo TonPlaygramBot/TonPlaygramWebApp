@@ -1,16 +1,19 @@
 import * as T from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { TURI_MODEL_URL } from '../../../config/playerCharacter.js';
-import { solveHumanoidLimb } from '../../../games/tiranastreets/street-career/humanoidRig.mjs';
+import { humanoidBones, solveHumanoidLimb } from '../../../games/tiranastreets/street-career/humanoidRig.mjs';
 import { createOpponent } from './texasOpponents.js';
 import { releaseModel } from './texasSeatAssets.js';
 
 // The same bundled Ready Player Me rig used by Checkers/Chess. Ludo and
 // Snake use the uncompressed variant. Don't substitute the athlete bodies.
 export const ARENA_BOARD_HUMAN_URL = '/assets/table-tennis/chess-human.glb';
-// Measured in the 76 cm table unit; raised for the existing portrait
-// cameras without stretching anatomy or moving the card/tile anchors.
+// Uniform silhouette calibration in the 76 cm Arena table unit. Keep the
+// opponent readable in the existing portrait camera; Turi's wider shoulders
+// use a slightly smaller stature and keep his own seated pelvis height.
 export const ARENA_BOARD_HUMAN_HEIGHT = 2.20;
+const TURI_SEATED_STATURE = 2.14;
+const CUSHION_HEIGHT = 0.46;
 const opponents = [
   { id: 'arena-board-classic', build: 1, preserveMaterials: true, garmentTint: null },
   { id: 'arena-board-slate', build: 1, preserveMaterials: true, garmentTint: 0xb7c6df },
@@ -292,6 +295,49 @@ export function fitSeatModel(chair, tableHeight, wrapperScale = { x: 1, y: 1, z:
   chair.position.sub(centre.setY(bounds.min.y)).multiply(factor);
 }
 
+// Record shoe geometry from the standing bind pose rather than imposing one
+// ankle lift/toe angle on rigs with different boots and bone axes. The precise
+// mesh bounds are already needed for stature; read them just once per source.
+function measureStandingActor(source) {
+  source.updateMatrixWorld(true);
+  const { min, max } = new T.Box3().setFromObject(source, true);
+  const height = max.y - min.y;
+  if (!Number.isFinite(height) || height < .01) throw new Error('Invalid board human height');
+  const bones = humanoidBones(source);
+  const feet = ['left', 'right'].map((side) => {
+    const foot = bones.get(side + 'foot');
+    const hip = bones.get(side + 'upleg');
+    const pelvis = bones.get('hips');
+    if (!foot || !hip || !pelvis) return { side };
+    return {
+      side,
+      lift: foot.getWorldPosition(v()).y - min.y,
+      stance: hip.getWorldPosition(v()).x - pelvis.getWorldPosition(v()).x,
+      rotation: foot.getWorldQuaternion(q())
+    };
+  });
+  return { height, feet };
+}
+
+function plantSeatedFeet(actor, frame, fit, scale) {
+  const frameRotation = frame.getWorldQuaternion(q());
+  const point = v();
+  for (const { side, lift, stance, rotation } of fit.feet) {
+    const sign = side === 'left' ? 1 : -1;
+    const spacing = Number.isFinite(stance)
+      ? T.MathUtils.clamp(Math.abs(stance) * scale + .014, .11, .17)
+      : .125;
+    const ankle = Number.isFinite(lift) ? lift * scale : .10;
+    point.set(sign * spacing, ankle - CUSHION_HEIGHT, .40);
+    solveHumanoidLimb(actor.root, actor.bones, side, frame.localToWorld(point), true);
+    const foot = actor.bones.get(side + 'foot');
+    if (!foot || !rotation) continue;
+    foot.quaternion.copy(
+      foot.parent.getWorldQuaternion(q()).invert().multiply(frameRotation).multiply(rotation)
+    ).normalize();
+  }
+}
+
 export function createTablePlayers({
   parent,
   chairs,
@@ -309,7 +355,7 @@ export function createTablePlayers({
     opponent = 0;
   const sources = new Set();
   const templates = new Map();
-  const boundsHeight = new WeakMap();
+  const standingFits = new WeakMap();
   function loadTemplate(url) {
     if (templates.has(url)) return templates.get(url);
     const pending = Promise.resolve(load(url)).then((source) => {
@@ -318,10 +364,7 @@ export function createTablePlayers({
         return null;
       }
       sources.add(source);
-      source.updateMatrixWorld(true);
-      const height = new T.Box3().setFromObject(source, true).getSize(v()).y;
-      if (!Number.isFinite(height) || height < .01) throw new Error('Invalid board human height');
-      boundsHeight.set(source, height);
+      standingFits.set(source, measureStandingActor(source));
       return source;
     }).catch((error) => {
       templates.delete(url);
@@ -336,7 +379,7 @@ export function createTablePlayers({
     const frame = new T.Group();
     frame.name = 'Table player · ' + index;
     frame.position.copy(chair.position);
-    frame.position.y = unit * 0.46;
+    frame.position.y = unit * CUSHION_HEIGHT;
     frame.quaternion.copy(chair.quaternion);
     frame.scale.setScalar(unit);
     frame.updateMatrix();
@@ -355,8 +398,10 @@ export function createTablePlayers({
       loadTemplate(isLocal ? TURI_MODEL_URL : ARENA_BOARD_HUMAN_URL)
         .then((source) => {
           if (closed || !source) return;
+          const fit = standingFits.get(source);
+          const scale = (isLocal ? TURI_SEATED_STATURE : ARENA_BOARD_HUMAN_HEIGHT) / fit.height;
           const actor = createOpponent(source, theme, {
-            scale: ARENA_BOARD_HUMAN_HEIGHT / boundsHeight.get(source),
+            scale,
             inward: -0.042,
             pelvisLift: isLocal ? 0.189 : 0.108
           });
@@ -373,24 +418,9 @@ export function createTablePlayers({
           });
           entry.actor = actor;
           frame.add(actor.root);
-          // Refit the legs to a 46 cm cushion. Solve in world space even when
-          // the parent has moved to the centre of an arena.
-          const target = v();
-          for (const side of ['left', 'right']) {
-            const sign = side === 'left' ? 1 : -1;
-            target.set(sign * 0.125, -0.36, 0.39);
-            solveHumanoidLimb(actor.root, actor.bones, side, frame.localToWorld(target), true);
-            const foot = actor.bones.get(side + 'foot'),
-              toe = actor.bones.get(side + 'toebase');
-            if (foot && toe) {
-              const axis = toe.getWorldPosition(v()).sub(foot.getWorldPosition(v())).normalize();
-              const goal = target.set(0, -0.44, 1).transformDirection(frame.matrixWorld);
-              const turn = q()
-                .setFromUnitVectors(axis, goal)
-                .multiply(foot.getWorldQuaternion(q()));
-              foot.quaternion.copy(foot.parent.getWorldQuaternion(q()).invert().multiply(turn));
-            }
-          }
+          // Keep the card/tile frame untouched; only solve the legs under the
+          // original cushion. Rig-specific sole height prevents floor clipping.
+          plantSeatedFeet(actor, frame, fit, scale);
           entry.pose = poseActor(entry, tile);
           entry.pose(0, false, true);
           return actor;

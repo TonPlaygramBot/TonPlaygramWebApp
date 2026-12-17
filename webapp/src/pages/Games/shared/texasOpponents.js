@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { humanoidBones, solveHumanoidLimb } from '../../../games/tiranastreets/street-career/humanoidRig.mjs';
-import { releaseModel, cushionHeight, texasActionPhase, applyTexasHandAction } from './texasSeatAssets.js';
+import { releaseModel, cushionHeight, texasActionPhase, applyTexasHandAction, texasStandingShoeProfile, plantTexasSeatedShoes } from './texasSeatAssets.js';
 import { TEXAS_FOLD_TIMING } from './texasSurface.js';
 
 // Only three local files across up to seven opponents. Keep the bundled
@@ -172,6 +172,7 @@ export function createTexasOpponents({themes, layout, load}) {
     if (!actor || !seat) return;
     if (actor.root.parent!==seat.group) seat.group.add(actor.root);
     actor.root.position.y = entry.y + cushionHeight(seat,layout.seatTop);
+    plantTexasSeatedShoes(actor.root, actor.bones, seat.group, entry.shoes, layout.floor);
   }
   async function mount(entry) {
     if (disposed || entry.actor) return;
@@ -182,6 +183,7 @@ export function createTexasOpponents({themes, layout, load}) {
       const actor = createOpponent(source,theme,layout);
       entry.actor = actor;
       entry.y = actor.root.position.y;
+      if (layout.floor) entry.shoes = texasStandingShoeProfile(source);
       fit(entry);
     } catch (error) {
       if (!disposed) console.warn('Texas opponent unavailable',entry.theme.id,error);

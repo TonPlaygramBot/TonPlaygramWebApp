@@ -266,6 +266,11 @@ const TARGET_CHAIR_SIZE = new THREE.Vector3(
 const TARGET_CHAIR_CENTER_Z = -0.1553906416893005 * CHAIR_SIZE_SCALE;
 const CHAIR_BASE_HEIGHT = BASE_TABLE_HEIGHT - SEAT_THICKNESS * 0.85;
 const STOOL_HEIGHT = CHAIR_BASE_HEIGHT + SEAT_THICKNESS;
+const TEXAS_SEATED_SHOE_TARGET = {
+  y: -CHAIR_BASE_HEIGHT,
+  x: SEAT_WIDTH * 0.205,
+  z: SEAT_DEPTH / 2 + 0.25
+};
 const TABLE_MODEL_TARGET_DIAMETER = TABLE_RADIUS * 2;
 const TABLE_MODEL_TARGET_HEIGHT = TABLE_HEIGHT;
 const DEFAULT_PLAYER_COUNT = 6;
@@ -3318,13 +3323,14 @@ function TexasHoldemArena({ search, onSceneError }) {
 
     const arenaGroup = new THREE.Group();
     scene.add(arenaGroup);
-    // The local player's anchor is the centre of the backrest. Opponents
-    // use the standing origins of the source rigs and a cushion probe.
+    // Both rigs share adult stature and chair-relative floor contacts.
+    // Their pelvis anchors retain their original rig-specific offsets.
     const turi = createTexasTuriSeat({
       chairWidth: SEAT_WIDTH, seatTop: SEAT_THICKNESS,
       seatHeight: (BACK_HEIGHT + SEAT_THICKNESS) / 2 - TEXAS_HUMAN_CHARACTER_EXTRA_LOWER_OFFSET,
       seatedZOffset: TEXAS_HUMAN_CHARACTER_TABLE_INWARD_OFFSET + TEXAS_MURLAN_SEATED_OFFSET_Z - SEAT_DEPTH / 2,
-      targetHeight: TEXAS_HUMAN_TARGET_HEIGHT
+      targetHeight: TEXAS_HUMAN_TARGET_HEIGHT,
+      floor: TEXAS_SEATED_SHOE_TARGET
     });
     const opponents = createTexasOpponents({
       themes: TEXAS_REFERENCE_HUMAN_THEMES,
@@ -3332,6 +3338,7 @@ function TexasHoldemArena({ search, onSceneError }) {
         scale: TEXAS_ARENA_UNITS_PER_METRE,
         seatTop: SEAT_THICKNESS,
         targetHeight: TEXAS_HUMAN_TARGET_HEIGHT,
+        floor: TEXAS_SEATED_SHOE_TARGET,
         lower: TEXAS_MURLAN_SEATED_OFFSET_Y - TEXAS_MURLAN_CHARACTER_EXTRA_LOWER_OFFSET,
         inward: TEXAS_CHARACTER_TABLE_INWARD_OFFSET + TEXAS_MURLAN_SEATED_OFFSET_Z - TEXAS_MURLAN_CHARACTER_EXTRA_OUTWARD_OFFSET
       }
