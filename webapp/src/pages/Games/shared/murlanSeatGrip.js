@@ -1,3 +1,5 @@
+import { murlanFanShape } from './murlanHand.js';
+
 const ease = (value, from, to) => {
   const u = Math.max(0, Math.min(1, (value - from) / (to - from)));
   return u * u * (3 - 2 * u);
@@ -7,17 +9,18 @@ const ease = (value, from, to) => {
 // scene meshes so dealing, playing and face-down privacy use one path.
 export const murlanSeatGrip = Object.freeze({
   avatarScale: 1.18,
-  centerY: 0.473,
+  centerY: 0.455,
+  crownHeight: 0.018,
   frontZ: 0.374,
   layerGap: 0.0048,
   pitch: -0.14,
   cardScale: 0.49,
   span(count) {
-    return Math.min(0.244, Math.max(0, count - 1) * 0.039);
+    return Math.min(0.336, Math.max(0, count - 1) * 0.048);
   },
   rest(span, count) {
     if (count === 0) return { x: 0.138, y: 0.327, z: 0.365, curl: 0.25 };
-    return { x: Math.max(0.048, span * 0.43), y: 0.401, z: 0.393, curl: 1.1 };
+    return { x: Math.max(0.048, span * 0.41), y: 0.401, z: 0.393, curl: 1.1 };
   },
   // Use the same phase markers as the actual card flight. Open the
   // pinching fingers on approach; close at pickup and unfold after release.
@@ -35,14 +38,14 @@ export const murlanSeatGrip = Object.freeze({
     };
   },
   slot(index, count) {
-    const s = count > 1 ? index / (count - 1) - 0.5 : 0;
+    const { offset, crown, roll } = murlanFanShape(index, count);
     return {
-      x: s * this.span(count),
-      y: this.centerY - 0.024 * s * s,
+      x: offset * (this.span(count) / Math.max(1, count - 1)),
+      y: this.centerY + this.crownHeight * crown,
       // Duels can hold 27 cards. Keep the far edge in reach, while retaining
       // enough measurable depth between backs to avoid z-fighting.
       z: this.frontZ + this.layerGap * index * Math.min(1, 18 / Math.max(1, count - 1)),
-      roll: -s * 0.42,
+      roll,
       pitch: this.pitch,
       scale: this.cardScale
     };

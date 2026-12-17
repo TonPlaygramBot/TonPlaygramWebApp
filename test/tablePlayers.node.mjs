@@ -5,6 +5,7 @@ import * as T from '../webapp/node_modules/three/build/three.module.js';
 import { GLTFLoader } from '../webapp/node_modules/three/examples/jsm/loaders/GLTFLoader.js';
 import { createTablePlayers, fitSeatModel, TABLE_CARD_RELEASE } from '../webapp/src/pages/Games/shared/tablePlayers.js';
 import { TURI_MODEL_URL } from '../webapp/src/config/playerCharacter.js';
+import { murlanFanShape, createMurlanHand, fanMetrics } from '../webapp/src/pages/Games/shared/murlanHand.js';
 import { murlanSeatGrip } from '../webapp/src/pages/Games/shared/murlanSeatGrip.js';
 
 const vector = () => new T.Vector3();
@@ -325,7 +326,7 @@ test('Murlan overlap and shoulder scale preserve privacy and reachable contact o
       const local = points.map((p) => frame.worldToLocal(parent.localToWorld(p.clone())));
       for (let n = 1; n < local.length; n++) {
         const a = local[n-1], b = local[n];
-        assert.ok(b.x - a.x > .017 && b.x - a.x < .022, 'cards overlap, not side-by-side');
+        assert.ok(b.x - a.x > .025 && b.x - a.x < .03, 'cards overlap, not side-by-side');
         assert.ok(b.z - a.z > .004 && b.z - a.z < .006, 'depth prevents z-fighting');
       }
       controller.update(0, null, i);
@@ -505,4 +506,38 @@ test('Murlan pairs and five-card plays keep one grip until their original landin
   } finally {
     controller.dispose();
   }
+});
+
+test('seated Murlan fans follow the original bottom-hand crown and tilt without changing its pixels', () => {
+  for (const width of [360, 390, 430]) {
+    const height = 844;
+    for (const count of [1, 2, 7, 13, 27]) {
+      const cards = Array.from({ length: count }, () => new T.Object3D());
+      const camera = new T.PerspectiveCamera(48, width / height, .1, 100);
+      const arena = new T.Group();
+      const hand = createMurlanHand(.3, .42, 1.08, { matches: true });
+      const metric = fanMetrics(width, height, count);
+      hand.resize(width, height);
+      cards.forEach(mesh => hand.add(mesh, false, false, 0, 0));
+      assert.equal(hand.update(camera, arena, 16), true);
+      cards.forEach((mesh, i) => {
+        const midpoint = (count - 1) * .5;
+        const edge = (i - midpoint) / Math.max(midpoint, 3);
+        const screen = mesh.position.clone().project(camera);
+        const expectedX = width * .5 + (i - midpoint) * metric.spacing;
+        const expectedY = height - metric.bottom - metric.cardWidth * .42 / .3 / 2 - 9 * (1 - edge * edge);
+        assert.ok(Math.abs((screen.x + 1) * width / 2 - expectedX) < 1e-7);
+        assert.ok(Math.abs((1 - screen.y) * height / 2 - expectedY) < 1e-7);
+        assert.ok(Math.abs(mesh.rotation.z - (-edge * .087)) < 1e-7);
+
+        const slot = murlanSeatGrip.slot(i, count);
+        const shape = murlanFanShape(i, count);
+        assert.ok(Math.abs(slot.roll - mesh.rotation.z) < 1e-7);
+        assert.ok(Math.abs((slot.y - murlanSeatGrip.centerY) / murlanSeatGrip.crownHeight - shape.crown) < 1e-7);
+        assert.ok(Math.abs(slot.x) <= .185 && slot.y <= .488 && slot.z <= .466);
+      });
+    }
+  }
+  const thirteen = murlanSeatGrip.slot(12, 13).x - murlanSeatGrip.slot(0, 13).x;
+  assert.ok(thirteen >= .33 && thirteen <= .34, 'wide enough to visibly match the local fan');
 });
