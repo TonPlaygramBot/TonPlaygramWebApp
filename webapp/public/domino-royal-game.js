@@ -11489,14 +11489,16 @@ console.assert(
 function updateDrawAnimations(now) {
   if (!drawAnimations.length) return;
   const timestamp = Number.isFinite(now) ? now : performance.now();
-  for (let i = drawAnimations.length - 1; i >= 0; i--) {
-    const anim = drawAnimations[i];
+  // Same-seat batch entries are appended in draw order. If a frame
+  // crosses several catch thresholds, offer the oldest eligible tile first.
+  for (let i = 0; i < drawAnimations.length;) {
+    const anim = drawAnimations[i++];
     const elapsed = timestamp - anim.startTime - (anim.delay || 0);
     if (elapsed < 0) continue;
     const t = Math.min(1, elapsed / anim.duration);
     const mesh = anim.tile ? anim.tile.mesh : anim.mesh;
     if (!mesh || !anim.end) {
-      drawAnimations.splice(i, 1);
+      drawAnimations.splice(--i, 1);
       continue;
     }
     mesh.visible = true;
@@ -11522,7 +11524,7 @@ function updateDrawAnimations(now) {
     }
     if (t >= 1) {
       if (!anim.tile) disposeDominoMesh(anim.mesh);
-      drawAnimations.splice(i, 1);
+      drawAnimations.splice(--i, 1);
     }
   }
   if (!drawAnimations.length) refreshTurnControls();

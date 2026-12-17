@@ -579,3 +579,62 @@ test('Domino draw catches the traveling tile without replacing an active catch',
     controller.dispose();
   }
 });
+
+test('Domino catches the earliest eligible draw even when two tiles enter the window between frames', async () => {
+  const source = readFileSync(new URL('../webapp/public/domino-royal-game.js', import.meta.url), 'utf8');
+  const begin = source.indexOf('function updateDrawAnimations(now)');
+  const end = source.indexOf('function smoothPlacementStep', begin);
+  assert.ok(begin >= 0 && end > begin);
+  const createStep = new Function(
+    'THREE', 'drawAnimations', 'DOMINO_WIDTH', 'DOMINO_LENGTH', 'human', 'cameraViewMode',
+    'VIEW_MODES', 'drawMotion', 'seatedPlayers', 'disposeDominoMesh', 'refreshTurnControls',
+    source.slice(begin, end) + '\nreturn updateDrawAnimations;'
+  );
+
+  async function run({ frames, expected, reduced = false, missingFirst = false }) {
+    const { controller, motion } = table({ kind: 'domino', deferLocal: true, count: 2 });
+    try {
+      await controller.ready;
+      motion.matches = reduced;
+      const accepted = [];
+      let refreshes = 0;
+      const tiles = [0, 82].map((delay, index) => ({
+        tile: { mesh: missingFirst && index === 0 ? null : new T.Object3D() },
+        seatIndex: 1, startTime: 0, duration: 760, delay,
+        start: new T.Vector3(0, .8, .1),
+        end: new T.Vector3(.05 * index, .93, .48),
+        startQuat: new T.Quaternion(), endQuat: new T.Quaternion(),
+        endScale: new T.Vector3(.5,.5,.5), arc: .125
+      }));
+      const queue = [...tiles];
+      const step = createStep(T, queue, .07, .14, 0, '3d', { threeD: '3d' }, motion, {
+        receive(...args) {
+          const ok = controller.receive(...args);
+          if (ok) accepted.push(args[2]);
+          return ok;
+        }
+      }, () => {}, () => { refreshes++; });
+      for (const time of frames) {
+        step(time);
+        controller.update(time, null, 1);
+      }
+      assert.deepEqual(accepted, expected);
+      step(850);
+      assert.equal(queue.length, 0, 'both settled tiles or missing meshes are dropped from the queue');
+      assert.equal(refreshes, 1, 'turn controls refresh once when the batch ends');
+      for (const tile of tiles) if (tile.tile.mesh) {
+        assert.ok(tile.tile.mesh.position.distanceTo(tile.end) < 1e-9);
+      }
+    } finally {
+      controller.dispose();
+    }
+  }
+
+  await run({ frames: [285, 365, 460], expected: [0] });
+  await run({ frames: [365], expected: [0] });
+  await run({ frames: [460], expected: [0] });
+  await run({ frames: [610], expected: [82] }); // first window expired, second still eligible
+  await run({ frames: [710], expected: [] }); // neither starts a stale wrist action
+  await run({ frames: [365], expected: [82], missingFirst: true });
+  await run({ frames: [365], expected: [], reduced: true });
+});
