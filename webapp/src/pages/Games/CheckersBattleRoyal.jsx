@@ -2949,6 +2949,7 @@ export default function CheckersBattleRoyal() {
   useEffect(() => {
     const scene = sceneRef.current;
     if (!scene) return;
+    let appearanceCancelled = false;
 
     if (!tableRef.current || tableRef.current.userData?.selectedTableId !== appearance.tableId) {
       tableLoadRequestRef.current += 1;
@@ -2982,6 +2983,7 @@ export default function CheckersBattleRoyal() {
 
     if (activeChairIdRef.current !== appearance.chairId) {
       void rebuildChairs({ scene, chairId: appearance.chairId }).then(() => {
+        if (appearanceCancelled || sceneRef.current !== scene) return;
         alignArenaGroundArtifacts({
           shadowCatcher: shadowCatcherRef.current,
           venue: venueRef.current,
