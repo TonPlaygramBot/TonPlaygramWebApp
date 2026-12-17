@@ -1,9 +1,26 @@
-/** Continuous dead zone gives thumbs room to rest without a steering jump.
- * Keep the screen-space sign and full lock at the edge of the joystick. */
-export function steeringStickInput(value) {
+const STEERING_PROFILES=Object.freeze({
+  balanced:{dead:.08,range:.92,exponent:1.25},
+  precision:{dead:.10,range:.90,exponent:1.68},
+  quick:{dead:.055,range:.945,exponent:1.0}
+});
+export const steeringProfileKey='racingRoyal.steeringProfile';
+
+export function steeringProfile(value) {
+  return typeof value==='string'&&Object.hasOwn(STEERING_PROFILES,value) ? value : 'balanced';
+}
+export function readSteeringProfile(){
+  try{return steeringProfile(globalThis.localStorage?.getItem(steeringProfileKey));}
+  catch{return 'balanced';}
+}
+
+/** Shape a normalized thumb input, not the kart physics. All profiles are
+ * continuous, symmetric and have the same full lock; keys stay digital. */
+export function steeringStickInput(value, profile='balanced') {
   if (!Number.isFinite(value)) return 0;
-  const magnitude = Math.min(1, Math.abs(value));
-  return magnitude <= .08 ? 0 : Math.sign(value) * ((magnitude - .08) / .92) ** 1.25;
+  const magnitude = Math.abs(value);
+  if(magnitude>=1)return Math.sign(value);
+  const {dead,range,exponent}=STEERING_PROFILES[steeringProfile(profile)];
+  return magnitude<=dead ? 0 : Math.sign(value)*((magnitude-dead)/range)**exponent;
 }
 
 /** Independent owners preserve multi-touch chords and keyboard + touch input. */

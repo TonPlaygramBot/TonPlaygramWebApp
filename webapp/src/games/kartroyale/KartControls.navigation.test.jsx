@@ -196,3 +196,23 @@ it('brakes to a stop, engages reverse, and drives forward again with one continu
   evt(gas,'pointerup',5,xGas,692);
   expect(input.read()).toMatchObject({throttle:false,brake:false,boost:false});
 });
+
+it('changes only touch response, resets captured aim, and keeps full travel in every preset',()=>{
+  mount({steeringProfile:'precision'});
+  const stick=host.querySelector('.kart-steering-stick');
+  stick.setPointerCapture=vi.fn();
+  vi.spyOn(stick,'getBoundingClientRect').mockReturnValue({left:0,top:0,width:100,height:100});
+  evt(stick,'pointerdown',1,66,50);
+  const precision=input.read().steer;
+  expect(precision).toBeGreaterThan(0);
+  mount({steeringProfile:'quick'});
+  expect(input.read().steer).toBe(0);
+  evt(stick,'pointermove',1,95,50);
+  expect(input.read().steer).toBe(0);
+  evt(stick,'pointerdown',2,66,50);
+  expect(input.read().steer).toBeGreaterThan(precision);
+  evt(stick,'pointermove',2,95,-10);
+  expect(input.read()).toMatchObject({steer:1,drift:true});
+  evt(stick,'pointercancel',2);
+  expect(input.read()).toMatchObject({steer:0,drift:false});
+});

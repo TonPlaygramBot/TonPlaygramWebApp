@@ -33,6 +33,13 @@ export function CircuitTools({track,entry,weather,toggle,browse,count}:{
   </div>;
 }
 
+// Curate the existing OSM-backed closed courses, not a second road graph.
+const TIRANA_SPOTLIGHT = new Map([
+ ['tirana-brryli',{order:0,badge:'River sprint',detail:'Short lap across the Lana'}],
+ ['tirana-myslym-shyri',{order:1,badge:'City technical',detail:'Several street transitions and tighter turns'}],
+ ['tirana-marie-kraja',{order:2,badge:'Boulevard speed',detail:'An open northern boulevard run'}]
+]);
+
 const fold=(s:string)=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
 
 export function CircuitList({tracks,id,book,weather,choose}:{
@@ -40,14 +47,23 @@ export function CircuitList({tracks,id,book,weather,choose}:{
 }) {
   const [query,setQuery]=useState('');
   const rows=tracks.map((t,i)=>({t,i,r:book[recordId(t.id,roadIsWet(t,weather))]}));
-  const matches=rows.filter(({t})=>fold(t.name+' '+(t.district||'')).includes(fold(query.trim())));
+  const needle=fold(query.trim());
+  const title=(t:TrackConfig)=>fold(t.name+' '+(t.district||''));
+  const matches=rows.filter(({t})=>!needle||title(t).includes(needle)||
+    (t.streets||[]).some(street=>fold(street).includes(needle)));
+  // Direct title hits stay ahead of circuits that only cross a searched street.
+  matches.sort((a,b)=>needle
+    ? Number(!title(a.t).includes(needle))-Number(!title(b.t).includes(needle)) || a.i-b.i
+    : (TIRANA_SPOTLIGHT.get(a.t.id)?.order??3)-(TIRANA_SPOTLIGHT.get(b.t.id)?.order??3) || a.i-b.i);
   return <div className="rr-circuit-list">
     <div><strong>{rows.reduce((n,{r})=>n+marks(r),0)} / {rows.length*3} MARKS</strong> · {weather==='rain'?'RAIN ON ASPHALT':'DRY'}</div>
     <p>Finish, drive one clean lap and win. Earn each mark once per circuit in regular VS AI races. Wet and dry records are separate.</p>
     <input type="search" aria-label="Find a circuit" placeholder="Find a street or circuit" value={query} onChange={e=>setQuery(e.target.value)}/>
-    {matches.map(({t,i,r})=><button key={t.id} aria-pressed={id===t.id} onClick={()=>choose(t.id)}>
+    {!needle&&matches.some(({t})=>TIRANA_SPOTLIGHT.has(t.id))&&
+      <div className="rr-circuit-spotlight" aria-label="Recommended circuits">TIRANA SPOTLIGHT <span>Pick a race style</span></div>}
+    {matches.map(({t,i,r})=><button key={t.id} type="button" aria-pressed={id===t.id} onClick={()=>choose(t.id)}>
       <span>{id===t.id?<Check size={16}/>:String(i+1).padStart(2,'0')}</span>
-      <span>{t.name}<small>{r?.best?'BEST LAP '+formatTime(r.best.time):r?'BEST FINISH P'+r.place:'NO RECORD'} · {t.surface||'asphalt'}</small></span>
+      <span>{t.name}<small>{r?.best?'BEST LAP '+formatTime(r.best.time):r?'BEST FINISH P'+r.place:'NO RECORD'} · {t.surface||'asphalt'}</small>{!needle&&TIRANA_SPOTLIGHT.has(t.id)&&<em className="rr-circuit-badge">{TIRANA_SPOTLIGHT.get(t.id)?.badge} · {TIRANA_SPOTLIGHT.get(t.id)?.detail}</em>}</span>
       <Badges entry={r}/>
     </button>)}
     {!matches.length&&<p role="status">No matching circuits.</p>}

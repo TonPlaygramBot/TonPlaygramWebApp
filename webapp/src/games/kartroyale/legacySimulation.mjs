@@ -531,7 +531,7 @@ export function stepRace(racers, track, dt, time, difficulty = 'street', options
       previousPositions[i].z=r.z;
     }
   }
-  stepRaceItems(racers, track, dt, time, previousPositions);
+  if(!options?.noRaceItems)stepRaceItems(racers, track, dt, time, previousPositions);
   // A second positional pass prevents multi-kart contacts from leaving bodies
   // interpenetrating or pushed through a track barrier.
   for (let pass = 0; pass < 2; pass++) {

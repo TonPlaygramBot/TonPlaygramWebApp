@@ -11,7 +11,7 @@ vi.mock('./renderer',()=>({KartRenderer:class{
  load=vi.fn(async()=>{});setColor=vi.fn();setKart=vi.fn();setQuality=vi.fn();setRoadWeather=vi.fn();setCameraMode=vi.fn();
  setDrivingLine=vi.fn();setRearView=vi.fn();playLocalReplay=vi.fn(()=>true);stopLocalReplay=vi.fn();
  startSectorPractice=vi.fn(()=>true);endSectorPractice=vi.fn();
- networkInput=vi.fn(()=>this.input);networkState=vi.fn();showGarage=vi.fn();startLocal=vi.fn();enableGridLaunch=vi.fn();followCircuitPace=vi.fn();enableLapGhost=vi.fn();startCaptainDuel=vi.fn();startFirstBattleCareer=vi.fn();startDriftBattleCareer=vi.fn();startCombatRace=vi.fn();queueRecovery=vi.fn();queueCombatReload=vi.fn();queueCombatPulse=vi.fn();pause=vi.fn();clearInput=vi.fn(()=>{this.input={};this.combatInput={reload:false};});destroy=vi.fn();
+ networkInput=vi.fn(()=>this.input);networkState=vi.fn();showGarage=vi.fn();startLocal=vi.fn();enableGridLaunch=vi.fn();enableRivalRun=vi.fn();followCircuitPace=vi.fn();enableLapGhost=vi.fn();startCaptainDuel=vi.fn();startFirstBattleCareer=vi.fn();startDriftBattleCareer=vi.fn();startCombatRace=vi.fn();queueRecovery=vi.fn();queueCombatReload=vi.fn();queueCombatPulse=vi.fn();pause=vi.fn();clearInput=vi.fn(()=>{this.input={};this.combatInput={reload:false};});destroy=vi.fn();
 }}));
 vi.mock('./audio',()=>({KartAudio:class{unlock(){}update(){}silence(){}beep(){}destroy(){}setMuted(){}}}));
 import BaseKartRoyale from './BaseKartRoyale';
@@ -574,4 +574,81 @@ it('launches City Sprint with a driving-only touch panel and checkpoint controls
   vi.doUnmock('./aliDemiAstirSprint.mjs');
   await act(async()=>root.unmount());host.remove();localStorage.clear();
  }
+});
+
+it('saves the touch-steering preset and curates actual mapped race routes without changing the default',async()=>{
+ localStorage.clear();
+ localStorage.setItem('racingRoyal.steeringProfile','invalid');
+ const host=document.createElement('div');document.body.append(host);let root=createRoot(host);
+ const click=selector=>act(async()=>host.querySelector(selector).click());
+ try{
+  await act(async()=>root.render(<BaseKartRoyale/>));
+  await click('[aria-label="Game settings"]');
+  const select=host.querySelector('.kr-setting:has(option[value="precision"]) select');
+  expect(select.value).toBe('balanced');
+  await act(async()=>{
+   select.value='precision';select.dispatchEvent(new Event('change',{bubbles:true}));
+  });
+  expect(localStorage.getItem('racingRoyal.steeringProfile')).toBe('precision');
+  await act(async()=>root.unmount());
+  root=createRoot(host);
+  await act(async()=>root.render(<BaseKartRoyale/>));
+  await click('[aria-label="Game settings"]');
+  expect(host.querySelector('.kr-setting:has(option[value="precision"]) select').value).toBe('precision');
+  await click('[aria-label="Close menu"]');
+  await click('[aria-label="Browse circuits"]');
+  expect(host.querySelector('[aria-label="Recommended circuits"]')).not.toBeNull();
+  const rows=[...host.querySelectorAll('.rr-circuit-list button')];
+  expect(rows.slice(0,3).map(row=>row.querySelector('em')?.textContent)).toEqual([
+    expect.stringContaining('River sprint'),expect.stringContaining('City technical'),expect.stringContaining('Boulevard speed')
+  ]);
+  expect(rows).toHaveLength(TRACKS.length);
+  await click('[aria-label="Close menu"]');
+  await click('.rr-local-launch');
+  expect(harness.game.startLocal).toHaveBeenLastCalledWith(firstTrack,'pro',false);
+ }finally{await act(async()=>root.unmount());host.remove();localStorage.clear();}
+});
+
+
+it('launches the local Rival Run, isolates it from records, and retries without exposing it online',async()=>{
+ localStorage.clear();
+ const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+ const driver={id:'me',name:'Me',x:0,z:70,yaw:0,lap:1,nextGate:1,index:0,speed:12};
+ try{
+  await act(async()=>root.render(<BaseKartRoyale getSocket={async()=>testSocket()}/>));
+  const event=()=>[...host.querySelectorAll('button')].find(b=>b.textContent.includes('TIRANA · RIVAL RUN'));
+  await act(async()=>host.querySelectorAll('.kr-mode-list .kr-mode')[1].click());
+  expect(event()).toBeUndefined();
+  await act(async()=>host.querySelectorAll('.kr-mode-list .kr-mode')[0].click());
+  await act(async()=>event().click());
+  expect(harness.game.startLocal).toHaveBeenCalledWith(firstTrack,'pro',false);
+  expect(harness.game.enableRivalRun).toHaveBeenCalledOnce();
+  expect(harness.game.enableGridLaunch).not.toHaveBeenCalled();
+  await act(async()=>harness.game.onFrame({playerId:'me',racers:[driver],position:1,lap:1,lapTime:7,boost:12,
+   speed:12,slipstream:.6,rivalRun:{passes:1,target:'Rival 2',secured:.3,cue:'Rival 1'}}));
+  expect(host.querySelector('.kart-item')).toBeNull();
+  const before={...localStorage};
+  await act(async()=>harness.game.onFinish({trackId:firstTrack,playerId:'me',racers:[{...driver,finished:true,finishTime:90}],
+   elapsed:90,rivalRun:{passes:3,medal:'gold'}}));
+  expect(host.textContent).toContain('GOLD MEDAL');
+  expect({...localStorage}).toEqual(before);
+  await clickText(host,'RACE AGAIN');
+  expect(harness.game.enableRivalRun).toHaveBeenCalledTimes(2);
+ }finally{await act(async()=>root.unmount());host.remove();localStorage.clear();}
+});
+
+
+it('keeps the racing garage mounted when the optional external font stylesheet fails',async()=>{
+ const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+ document.getElementById('tpg-racing-optional-fonts')?.remove();
+ try{
+  await act(async()=>root.render(<BaseKartRoyale/>));
+  const css=document.getElementById('tpg-racing-optional-fonts');
+  expect(css.media).toBe('print');
+  await act(async()=>css.dispatchEvent(new Event('error')));
+  expect(host.querySelector('.kr-lobby')).not.toBeNull();
+  expect(host.querySelector('.kr-fatal')).toBeNull();
+  await act(async()=>root.render(<BaseKartRoyale/>));
+  expect(document.querySelectorAll('#tpg-racing-optional-fonts')).toHaveLength(1);
+ }finally{await act(async()=>root.unmount());host.remove();document.getElementById('tpg-racing-optional-fonts')?.remove();}
 });

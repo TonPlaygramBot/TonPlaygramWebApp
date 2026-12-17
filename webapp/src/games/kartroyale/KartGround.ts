@@ -49,8 +49,8 @@ const batch=(capacity:number,material:T.MeshBasicMaterialParameters)=>{
  * when the directional shadow map is disabled on mobile. The two rear contact
  * paths feed the existing 512-segment tyre mark budget independently. */
 export class KartGround {
-  readonly shade=batch(maxDrivers*5,{map:contactMap(),color:0x0b1016,opacity:.48});
-  readonly rubber=batch(trailBudget,{color:0x0b1012,opacity:.38});
+  readonly shade=batch(maxDrivers*5,{map:contactMap(),color:0x121212,opacity:.42});
+  readonly rubber=batch(trailBudget,{color:0x161616,opacity:.32});
   private transform=new T.Object3D();
   private tail=0;
   private changed=false;

@@ -4,6 +4,7 @@ import {sprintGuidance,sprintSplit,type SprintChoice,type SprintGuide} from './s
 import {createCircuitPace,type PaceTrace,type PaceGap,type RecordEntry} from './circuitBook.mjs';
 import {recoveryWait} from './raceNavigation.mjs';
 import {createGridLaunch, type GridLaunch} from './gridLaunch.mjs';
+import {createRivalRun,type RivalRun,type RivalRunStatus,type RivalRunReport} from './rivalRun.mjs';
 import {CityRelief} from '../tirana-east/CityRelief';
 import {LOCAL_RACING_DIFFICULTY} from './localRacingPolicy';
 import {firstBattleEvent,secondBattleEvent,createBattleDriftMeter,DRIFT_BATTLE_MISSION_ID,FIRST_BATTLE_COURSE_ID,FIRST_BATTLE_MISSION_ID} from './battleCareerClassic.mjs';
@@ -170,12 +171,16 @@ export interface Frame {
   tireDamage?: number;
   raceItemCues?: RaceItemCues;
   slipstream: number;
+  rivalRun?: RivalRunStatus;
 }
 const LOCAL_POLISH=Object.freeze({localSteeringPolish:true});
 const LOCAL_BATTLE_RIVALS=Object.freeze({localBattleRivals:true,localSteeringPolish:true});
 const LOCAL_TRACK_RIVALS=Object.freeze({localTrackRivals:true,localSteeringPolish:true});
 
+const LOCAL_RIVAL_RUN=Object.freeze({...LOCAL_TRACK_RIVALS,noRaceItems:true});
+
 export interface Result {
+  rivalRun?:RivalRunReport;
   cleanGridLaunch?: boolean;
   recordedLaps?:GhostRecorder["review"];
   bestPace?:PaceTrace;
@@ -327,6 +332,7 @@ export class KartRenderer {
   private time = 0;
   private countdown = 3;
   private gridLaunch?: GridLaunch;
+  private rivalRun?:RivalRun;
   private gridLaunchApplied?: boolean;
   private paused = false;
   private last = performance.now();
@@ -1394,7 +1400,13 @@ export class KartRenderer {
       this.gridLaunchApplied=undefined;
     }
   }
+  enableRivalRun(){
+    if(this.state!=='countdown'||this.network||this.practice||this.freeDriving||this.timeTrial||this.streetSupplies||
+      this.captainDuel||this.battleCareerMission||this.nightBoulevard||this.combat||this.actionCareer||this.openSprint||this.branchSprint)return;
+    this.rivalRun=createRivalRun(this.track.length);
+  }
   private resetActionModes(){
+    this.rivalRun=undefined;
     this.gridLaunch=undefined;this.gridLaunchApplied=undefined;
     this.releaseDrivingLine();
     this.rearView=false;
@@ -1578,6 +1590,8 @@ export class KartRenderer {
     const localHighlights=this.canRecordLocalHighlights()?this.localHighlights.finish(this.time,this.racers,this.me,
       {mode:this.branchSprint?'branch':'circuit',route:this.branchSprint?.drivers[0].timing.route}):undefined;
     this.onFinish({
+      rivalRun:this.rivalRun?.report(this.racers.some(r=>r.id===this.me&&r.finished),
+        standings(this.racers).findIndex(r=>r.id===this.me)+1),
       cleanGridLaunch:this.gridLaunchApplied,
       bestPace:this.circuitPace?.best,
       recordedLaps:!this.network && !this.timeTrial ? this.ghostRecorder?.review : undefined,
@@ -1808,8 +1822,12 @@ export class KartRenderer {
                 this.difficulty,
                 this.battleCareerMission ? LOCAL_BATTLE_RIVALS
                   : !this.timeTrial&&!this.captainDuel&&!this.combat&&!this.actionCareer
-                    ? LOCAL_TRACK_RIVALS : LOCAL_POLISH
+                    ? this.rivalRun?LOCAL_RIVAL_RUN:LOCAL_TRACK_RIVALS : LOCAL_POLISH
               );
+            if(this.rivalRun&&me){
+              const energy=this.rivalRun.step(me,this.racers,STEP);
+              if(energy)me.boost=Math.min(100,me.boost+energy);
+            }
             if(this.nightShowdown&&!this.network&&me){
               const boost=this.nightShowdown.step(me);
               if(boost)me.boost=Math.min(100,me.boost+boost);
@@ -1949,7 +1967,7 @@ export class KartRenderer {
         if(this.cityJob)this.jobGuide?.update(this.cityJob,this.track,me);
         const running = this.state === 'racing' && !this.paused;
         if(this.itemEffects){
-          this.itemEffects.group.visible=!this.practice&&!this.freeDriving&&!this.timeTrial&&!this.combat;
+          this.itemEffects.group.visible=!this.practice&&!this.freeDriving&&!this.timeTrial&&!this.combat&&!this.rivalRun;
           if(this.itemEffects.group.visible)this.itemEffects.update(this.racers,me,this.track,this.time,this.reducedMotion);
         }
         if(this.combat)this.combatEffects?.update(this.combat,this.racers,this.track);
@@ -2107,8 +2125,9 @@ export class KartRenderer {
             boostEvent: me.boostEvent || 0,
             nightShowdown: this.nightShowdown?.status,
             raceItem: me.raceItem, itemShield: me.itemShield, tireDamage: me.tireDamage,
-            raceItemCues: !this.practice && !this.freeDriving && !this.timeTrial && !this.combat ? getRaceItemCues(me,this.racers,this.time) : undefined,
+            raceItemCues: !this.practice && !this.freeDriving && !this.timeTrial && !this.combat && !this.rivalRun ? getRaceItemCues(me,this.racers,this.time) : undefined,
             careerSupplies: !this.network&&this.streetSupplies?{...this.streetSupplies}:undefined,
+            rivalRun:this.rivalRun?.status(),
             slipstream: me.slipstream || 0
           });
         }

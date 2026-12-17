@@ -116,3 +116,33 @@ it('tracks the axle climbing the crest and braces for descent without changing t
   expect(pose(-5).torsoPitch - pose(5).torsoPitch).toBeGreaterThan(.12);
   expect(pose(-5,true).torsoPitch).toBe(0);
 });
+
+
+it('loads Turi into the harness under real braking, then releases the shoulders smoothly with wheel contact fixed',()=>{
+ const run=(fps:number)=>{
+  const driver=new DriverDynamics();
+  driver.sample(racer(),0);
+  let hard=driver.sample(racer(),0),coast=hard,settled=hard;
+  for(let i=1;i<=Math.round(.9*fps);i++){
+   const t=i/fps;
+   if(t<=.3)hard=driver.sample(racer({speed:20,braking:true,acceleration:-25}),t);
+   else {
+    settled=driver.sample(racer({speed:15}),t);
+    if(t<=.4)coast=settled;
+   }
+  }
+  return {hard,coast,settled};
+ };
+ const {hard,coast,settled}=run(60);
+ expect(hard.torsoPitch).toBeGreaterThan(.12);
+ expect(coast.torsoPitch).toBeGreaterThan(.02);
+ expect(settled.torsoPitch).toBeCloseTo(0,2);
+ expect(hard.arms.l.hand).toEqual(settled.arms.l.hand);
+ expect(hard.legs.l.pedal).toBe(1);
+ for(const fps of [30,120])expect(run(fps).hard.torsoPitch).toBeCloseTo(hard.torsoPitch,5);
+ const atRest=new DriverDynamics().sample(racer({speed:0,braking:true,acceleration:0}),0);
+ expect(atRest.torsoPitch).toBe(0);
+ const reduced=new DriverDynamics().sample(racer({speed:20,braking:true,acceleration:-25}),0,true);
+ expect(reduced.torsoPitch).toBe(0);
+ expect(reduced.legs.l.pedal).toBe(1);
+});
