@@ -13,7 +13,7 @@ export const REVIEWED_STREET_LEVELS = {
   photo:'https://panoramax.xyz/#pic=626fca09-0b78-4bba-8731-acc67b3c86ca',
   cm:[104665,20331,104846,21380,106720,21220,106781,20710,111955,19541,111955,18340,108016,19117]},
  '1210708944':{previous:3.2,anchor:[1050.69, 178.23],vertices:4,version:1,levels:4,
-  method:'street',use:'yes',label:'Petro Nini Luarasi, west block',
+  wall:0xd8c5a8,elevation:3,method:'street',use:'yes',label:'Petro Nini Luarasi, west block',
   evidence:'Visible minimum. Three rows of shuttered windows above the glazed base on the nearer beige block beside the parking area',
   photo:'https://panoramax.xyz/#pic=49dc19ea-d5ae-43b9-922e-920424f31aa0',
   cm:[105069,17823,105054,19428,108335,18263,108168,16986]},

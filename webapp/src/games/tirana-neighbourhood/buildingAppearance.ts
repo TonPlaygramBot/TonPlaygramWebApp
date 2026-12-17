@@ -50,7 +50,9 @@ export function sourceBuildingColour(b:any,districtWalls=true){
  if(districtWalls&&b.reviewedWall!=null)return new T.Color(b.reviewedWall);
  const housing=housingProfile(b);if(housing)return new T.Color(housing.colour);
  const seed=Array.from(String(b.id)).reduce((n,c)=>n+c.charCodeAt(0),0);
- const base=new T.Color([0xcbbfa8,0xcebea9,0xc3c4b9,0xd0bfa7,0xc2b7a8][seed%5]);
+ // Generic plaster only: ash beige, weathered cream and neutral grey.
+ // Keep the protected source, surveyed and dedicated housing colours above.
+ const base=new T.Color([0xc4bba9,0xc9bcad,0xc0c2b9,0xccbea9,0xbfb7ac][seed%5]);
  if(!districtWalls||!canStyleBuilding(b))return base;
  const finish=districtFinish(b.p,b.id);
  return finish.strength ? base.lerp(new T.Color(finish.color),finish.strength*.84) : base;

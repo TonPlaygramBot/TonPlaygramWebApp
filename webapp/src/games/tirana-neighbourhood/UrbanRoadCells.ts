@@ -337,7 +337,17 @@ function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pav
       diffuseColor.rgb=mix(diffuseColor.rgb,diffuse*vec3(.315,.294,.267),coverage);
     #endif`:
     'vec3 tone=urbanCorridorTone(vUrbanSurface);'}
-    diffuseColor.rgb*=(1.0+urbanWear*(weathering-.60))*tone;`);
+    diffuseColor.rgb*=(1.0+urbanWear*(weathering-.60))*tone;
+    ${pavement?'':`
+    // Neutralize the slight green cast of the existing asphalt tint.
+    // Leave the concrete/stone/compacted selectors and bridge decks alone.
+    float roadFinish=vCorridorMaterial.x;
+    bool asphaltTone=roadFinish<11.5||(roadFinish>13.5&&roadFinish<16.5)||roadFinish>22.5;
+    if(asphaltTone){
+     float mineral=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
+     vec3 aggregate=mix(vec3(.92,.96,1.02),vec3(1.03,1.01,.97),smoothstep(.22,.72,weathering));
+     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(mineral)*aggregate,.45)*.965;
+    }`}`);
   if(pavement){
    shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_maps>',`vec3 pavementUp=normal;
     #include <normal_fragment_maps>
@@ -370,7 +380,7 @@ function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pav
    shader.fragmentShader=warpAsphaltUV(shader.fragmentShader,T.ShaderChunk,'vUrbanSurface','vStreetBands');
   }
  };
- material.customProgramCacheKey=()=> `tirana-shared-street-weathering-v15-${pavement?'pavement':'asphalt'}`;
+ material.customProgramCacheKey=()=> `tirana-shared-street-weathering-v16-${pavement?'pavement':'asphalt'}`;
 }
 
 /** One surface owner for the complete city. Cheap asphalt reaches the horizon;
