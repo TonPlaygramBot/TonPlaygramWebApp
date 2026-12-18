@@ -72,6 +72,66 @@ describe('Social Hub privacy and conversation controls', () => {
     expect(container.querySelectorAll('.hub-call')).toHaveLength(0);
   });
 
+  it('fits the portrait composer to a shrunken visual viewport, not pinch zoom or a closed keyboard', async () => {
+    const viewport = Object.assign(new EventTarget(), {height: 470, offsetTop: 30, scale: 1});
+    vi.stubGlobal('visualViewport', viewport);
+    const portrait = Object.assign(new EventTarget(), {matches: true});
+    vi.stubGlobal('matchMedia', vi.fn(() => portrait));
+    vi.stubGlobal('innerHeight', 844);
+    try {
+      await render(); await open();
+      const hub = container.querySelector('.hub-v2');
+      vi.spyOn(hub, 'getBoundingClientRect').mockReturnValue({ top: 40 });
+      expect(hub.style.getPropertyValue('--hub-keyboard-height')).toBe('');
+      await act(async () => byLabel('Message').focus());
+      expect(hub.style.getPropertyValue('--hub-keyboard-height')).toBe('460px');
+      // Moving focus to a composer action cannot relocate it under the keyboard before click.
+      await act(async () => byLabel('Choose emoji').focus());
+      expect(hub.style.getPropertyValue('--hub-keyboard-height')).toBe('460px');
+      portrait.matches = false;
+      await act(async () => portrait.dispatchEvent(new Event('change')));
+      expect(hub.style.getPropertyValue('--hub-keyboard-height')).toBe('');
+      portrait.matches = true;
+      await act(async () => byLabel('Message').focus());
+      expect(hub.style.getPropertyValue('--hub-keyboard-height')).toBe('460px');
+      viewport.scale = 1.2;
+      await act(async () => viewport.dispatchEvent(new Event('resize')));
+      expect(hub.style.getPropertyValue('--hub-keyboard-height')).toBe('');
+      viewport.scale = 1; viewport.height = 820; viewport.offsetTop = 0;
+      await act(async () => viewport.dispatchEvent(new Event('resize')));
+      expect(hub.style.getPropertyValue('--hub-keyboard-height')).toBe('');
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it('offers a keyboard-accessible jump to latest without changing history or contacting the server', async () => {
+    await render(); await open();
+    const thread = container.querySelector('.hub-thread');
+    Object.defineProperties(thread, {scrollHeight: {value: 1100}, clientHeight: {value: 400}});
+    thread.scrollTop = 250;
+    await act(async () => thread.dispatchEvent(new Event('scroll')));
+    await click(button('Jump to latest'));
+    expect(thread.scrollTop).toBe(1100); // The browser clamps the scroll position.
+    expect(document.activeElement).toBe(thread);
+    expect(button('Jump to latest')).toBeUndefined();
+    expect(mocks.load).toHaveBeenCalledTimes(1);
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+
+  it('filters request cards by displayed name without hiding the total pending count', async () => {
+    mocks.requests.mockResolvedValue([{requestId: 'one', fromName: 'Arta'}, {requestId: 'two', fromName: 'Besa'}]);
+    await render();
+    await click(container.querySelector('.hub-tabs button:nth-child(3)'));
+    const input = byLabel('Search friend requests');
+    await type(input, 'bes');
+    expect([...container.querySelectorAll('.hub-request strong')].map(e => e.textContent)).toEqual(['Besa']);
+    expect(container.querySelector('.hub-tabs button:nth-child(3) b').textContent).toBe('2');
+    await type(input, 'absent');
+    expect(container.textContent).toContain('No matching requests');
+    await click(byLabel('Clear search'));
+    expect(container.querySelectorAll('.hub-request')).toHaveLength(2);
+    expect(mocks.acceptRequest).not.toHaveBeenCalled();
+  });
+
   it('sends through encryption with chosen timer and no plaintext path', async () => {
     await render(); await open();
     await click(button('Disappearing: Off')); await click([...container.querySelectorAll('.hub-timers button')].find(element => element.textContent.includes('24 hours')));
