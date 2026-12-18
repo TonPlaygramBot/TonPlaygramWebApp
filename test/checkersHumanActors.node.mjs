@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../webapp/node_modules/three/build/three.module.js';
 import { loadCheckersHumanTemplate } from './checkersHumanFixture.mjs';
+import { visitCheckersAnimationFrame } from '../webapp/src/pages/Games/shared/checkersPresentation.js';
 import { createCheckersHumanActor, updateCheckersHumanMove, idleCheckersHuman, disposeCheckersHuman, setCheckersHumanView, checkersSeatForSide, checkersPortraitFov, CHECKERS_HUMAN_CAMERA_TARGET_HEIGHT, PHYSICAL_MOVE_DURATION_MS } from '../webapp/src/games/checkers/checkersHumanActors.ts';
 import { PHYSICAL_MOVE_DURATION_MS as CHESS_DURATION } from '../webapp/src/games/chess/physicalPieceMove.ts';
 
@@ -110,4 +111,33 @@ test('fallback follows the same planted, carried and released timing when a mode
   assert.ok(mesh.position.equals(action.from));
   updateCheckersHumanMove(undefined, action, 1, tile);
   assert.ok(mesh.position.distanceTo(action.to) < 1e-9);
+});
+
+test('a skipped frame across a double jump keeps the original hand on the second checker', () => {
+  const actor = makeActor('bottom');
+  const scene = new THREE.Group(); scene.add(actor.root);
+  const timing = PHYSICAL_MOVE_DURATION_MS;
+  const geometry = new THREE.CylinderGeometry(tile * 0.32, tile * 0.32, tile * 0.16);
+  const material = new THREE.MeshBasicMaterial();
+  const makeJump = (fromCell, toCell, startedAt) => {
+    const mesh = new THREE.Mesh(geometry, material);
+    scene.add(mesh);
+    return { type: 'move', fromCell, toCell, startedAt, duration: timing,
+      mesh, from: cellPosition(fromCell), to: cellPosition(toCell) };
+  };
+  const first = makeJump({ r: 5, c: 0 }, { r: 3, c: 2 }, 0);
+  const second = makeJump(first.toCell, { r: 1, c: 4 }, timing);
+  const moves = [first, second];
+  const time = timing * 1.43;
+  visitCheckersAnimationFrame(moves, (move, index) => {
+    const progress = Math.min(1, (time - move.startedAt) / move.duration);
+    updateCheckersHumanMove(actor, move, progress, tile);
+    if (progress === 1) moves.splice(index, 1);
+  });
+  const hand = actor.rig.rightHand.localToWorld(second.gripAnchorLocal.clone());
+  const contact = second.mesh.position.clone().add(new THREE.Vector3(0, second.gripHeight, 0));
+  const missInTiles = hand.distanceTo(contact) / tile;
+  disposeCheckersHuman(actor);
+  geometry.dispose(); material.dispose();
+  assert.ok(missInTiles < 0.18, `second grip missed by ${missInTiles.toFixed(2)} tiles`);
 });
