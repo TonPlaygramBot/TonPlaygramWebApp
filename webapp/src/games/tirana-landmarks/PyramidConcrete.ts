@@ -51,18 +51,35 @@ export function pyramidConcreteUV({positions:p,normals:n}:ModelData['meshes'][nu
 export function pyramidGlazing(defaults:T.MeshStandardMaterialParameters){
   const glass=new T.MeshStandardMaterial({...defaults,roughness:.27,metalness:.25});
   const gain={value:.16};
+  const weather={value:new T.Vector2()};
   glass.userData.pyramidSkyGain=gain;
-  glass.customProgramCacheKey=()=> 'tirana-pyramid-glazing-sky-v1';
+  glass.userData.pyramidSkyWeather=weather;
+  glass.customProgramCacheKey=()=> 'tirana-pyramid-glazing-sky-v2';
   glass.onBeforeCompile=shader=>{
     shader.uniforms.tiranaPyramidSkyGain=gain;
+    shader.uniforms.tiranaPyramidSkyWeather=weather;
     shader.fragmentShader=shader.fragmentShader
-      .replace('#include <common>','#include <common>\nuniform float tiranaPyramidSkyGain;')
+      .replace('#include <common>','#include <common>\nuniform float tiranaPyramidSkyGain;\nuniform vec2 tiranaPyramidSkyWeather;')
+      .replace('#include <normal_fragment_maps>',`
+        #include <normal_fragment_maps>
+        // The sloping weather enclosure is neutral glazing. Vertical
+        // pavilion fronts and the coloured architectural inserts stay authored.
+        float roofGlass=smoothstep(.25,.62,inverseTransformDirection(normal,viewMatrix).y);
+        float cloudGlass=smoothstep(.2,.92,tiranaPyramidSkyWeather.x);
+        float nightGlass=tiranaPyramidSkyWeather.y;
+        float glassTone=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
+        float neutralMix=roofGlass*(.32+.52*max(cloudGlass,nightGlass));
+        vec3 neutralGlass=glassTone*vec3(.95,1.,1.07);
+        diffuseColor.rgb=mix(diffuseColor.rgb,neutralGlass,neutralMix)
+          *(1.-roofGlass*nightGlass*.38);
+      `)
       .replace('#include <lights_fragment_end>',`
         #include <lights_fragment_end>
         vec3 skyRayView=reflect(-normalize(vViewPosition),normal);
         vec3 skyRay=inverseTransformDirection(skyRayView,viewMatrix);
         float skyMix=smoothstep(-.16,.64,skyRay.y);
         vec3 lightSky=mix(vec3(.18,.22,.24),vec3(.53,.66,.82),skyMix);
+        lightSky=mix(lightSky,vec3(dot(lightSky,vec3(.2126,.7152,.0722))),roofGlass*cloudGlass*.8);
         float facing=clamp(dot(normal,normalize(vViewPosition)),0.,1.);
         float fresnel=.035+.38*pow(1.-facing,5.);
         reflectedLight.indirectSpecular+=lightSky*fresnel*tiranaPyramidSkyGain;
