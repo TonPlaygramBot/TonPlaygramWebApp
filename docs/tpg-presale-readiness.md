@@ -55,11 +55,32 @@ this directory. Use the following IDs when assembling the packet.
 
 | Status check | Document IDs | Review evidence to collect |
 | --- | --- | --- |
-| reviews | legal, security, economics | Dated decisions covering sale scope, security findings and token economics |
+| reviews | legal, security, economics, platform | Dated decisions covering sale scope, security findings, token economics and permitted payment channels |
 | eligibility | eligibility | Approved territories, age rules, restrictions and results of testing eligibility enforcement |
 | contract | contract | Independently verified network, deployment identity, code hash, supply and admin controls |
-| terms | terms | Approved disclosures that match the public materials, including risks and refunds |
+| terms | terms, customerRights | Approved disclosures plus an explicit assessment of immediate WebApp credit and any rights to a later on-chain distribution |
 | settlement | settlement | Test results for reconciliation, duplicate credits, interruption and emergency suspension |
+
+The `platform` record must identify each proposed entry point (ordinary web,
+Telegram Mini App and native mobile where applicable), payment rail and
+affected territory. Document decisions for each channel; do not infer permission
+to cross-link or redirect from another surface. [Telegram's rules for digital
+goods and services](https://core.telegram.org/bots/payments-stars) require
+Stars for those sales inside Telegram. A connected GRAM wallet, a WebApp
+credit or an external website does not establish Telegram approval.
+
+The `customerRights` record needs a dated review of the actual Home, FAQ,
+roadmap, announcements, offer and refund wording. State what a proposed GRAM
+payment would credit immediately to the authenticated WebApp account, and
+separately whether and on what terms a buyer would obtain any entitlement to
+a future on-chain distribution. Keep Stars, WebApp reward points, and any
+later blockchain tokens distinct; do not present a future distribution as an
+existing right or guarantee unless the applicable terms and formal reviews
+support it. Keep customer-facing status closed while any decision is pending.
+
+Version-1 packets do not need a format migration. Rerun `--template` to see
+the current IDs; a packet without either new record reports them as missing.
+Do not write a blank approval record to make a preflight pass.
 
 The [offline TON contract notes](../tools/ton/README.md) record an uncapped
 minter and mutable admin permissions. Local contract tests alone cannot
