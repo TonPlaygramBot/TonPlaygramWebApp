@@ -155,7 +155,7 @@ export class CityRenderer {
   private lastDriven?:{id:string;heading:number};
   private lastTarget = new THREE.Vector3(SPAWN.x, 0, SPAWN.z);
   private landmarkText: THREE.Sprite[] = [];
-  readonly referenceFacades = new ReferenceFacades(undefined,undefined,{financeFinish:true});
+  readonly referenceFacades = new ReferenceFacades(undefined,undefined,{financeFinish:true,etcCurtainFinish:true});
   readonly agedHousing = new AgedHousingLayer();
   private treePoints: Point[] = [];
   private mappedTreeCells: {group: THREE.Group; x:number; z:number}[] = [];
