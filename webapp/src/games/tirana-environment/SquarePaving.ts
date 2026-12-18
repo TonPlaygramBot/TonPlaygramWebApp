@@ -71,10 +71,18 @@ export function squareStonePalette(geometry:T.BufferGeometry){
   geometry.setAttribute('color',new T.BufferAttribute(colors,3));
 }
 
+// The authored finish is deterministic. Keep one backing canvas per document,
+// but create a new Texture (and GPU source) for each independently disposed scene.
+const stoneAtlasByDocument=new WeakMap<Document,HTMLCanvasElement>();
+
 export function squarePavingTexture(stoneFinish=false){
-  const canvas=document.createElement('canvas');
-  canvas.width=canvas.height=1024;
-  drawSquareSlabs(canvas.getContext('2d')!,stoneFinish);
+  let canvas=stoneFinish ? stoneAtlasByDocument.get(document) : undefined;
+  if(!canvas){
+    canvas=document.createElement('canvas');
+    canvas.width=canvas.height=1024;
+    drawSquareSlabs(canvas.getContext('2d')!,stoneFinish);
+    if(stoneFinish)stoneAtlasByDocument.set(document,canvas);
+  }
   const texture=new T.CanvasTexture(canvas);
   texture.colorSpace=T.SRGBColorSpace;
   texture.wrapS=texture.wrapT=T.RepeatWrapping;
