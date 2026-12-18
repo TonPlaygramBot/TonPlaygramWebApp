@@ -13,7 +13,7 @@ export const CITY_FACADE_TODI_STUCCO = 8;
 type Tags = Record<string, string | undefined>;
 // Each class fits the spare low nibble of the existing facade byte.
 // The opaque PBR response is a renderer preset, not measured reflectance.
-export const SOURCE_TONE=9,SOURCE_GLASS=10,SOURCE_METAL=11,SOURCE_STONE=12,SOURCE_SHEET=13;
+export const SOURCE_TONE=9,SOURCE_GLASS=10,SOURCE_METAL=11,SOURCE_STONE=12,SOURCE_SHEET=13,SOURCE_REVIEWED_PAINT=14;
 export function sourceSurfaceClass(b:{neighbourhood?:boolean;tags?:Tags;reviewedWall?:number},roof=false){
  if(!b.neighbourhood||!b.tags)return 0;
  const material=b.tags[roof?'roof:material':'building:material'];
@@ -23,7 +23,8 @@ export function sourceSurfaceClass(b:{neighbourhood?:boolean;tags?:Tags;reviewed
   case 'stone':return SOURCE_STONE;
   case 'plastic_sheeting':return SOURCE_SHEET;
  }
- if(!roof&&b.reviewedWall!=null)return SOURCE_TONE;
+ // A verified paint tone need not turn its exterior into untextured plastic.
+ if(!roof&&b.reviewedWall!=null)return SOURCE_REVIEWED_PAINT;
  const colour=b.tags[roof?'roof:colour':'building:colour']?.trim().toLowerCase();
  return colour&&(/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/.test(colour)||Object.hasOwn(T.Color.NAMES,colour))?SOURCE_TONE:0;
 }
@@ -63,7 +64,9 @@ export function cityBuildingFacadeClass(building:{id?:string|number;tags?:Tags})
 const defaultTextureLoader = (url:string) => new T.TextureLoader().loadAsync(url);
 export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
   load?: (url: string) => Promise<T.Texture>, loadTextures = true,
-  loadResponse: ((url: string) => Promise<T.Texture>) | undefined = load ? undefined : defaultTextureLoader) {
+  loadResponse: ((url: string) => Promise<T.Texture>) | undefined = load ? undefined : defaultTextureLoader,
+  reviewedPaintResponse = false) {
+  const modeledGlass=material.userData.tiranaStreetGlass===true;
   const loadPhotograph=load ?? defaultTextureLoader;
   let dead = false;
   const atlas = {value: null as T.Texture | null};
@@ -72,7 +75,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
   const responseReady = {value: 0};
   const oldCompile = material.onBeforeCompile;
   const oldKey = material.customProgramCacheKey;
-  material.customProgramCacheKey = () => oldKey.call(material) + ':civilian-facade-response-bays-v13';
+  material.customProgramCacheKey = () => oldKey.call(material) + ':civilian-facade-response-bays-v15:' + Number(reviewedPaintResponse) + ':' + modeledGlass;
   material.onBeforeCompile = (shader, renderer) => {
     oldCompile.call(material, shader, renderer);
     shader.uniforms.cityFacadeAtlas = atlas;
@@ -83,18 +86,19 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
       .replace('#include <common>', '#include <common>\nattribute float cityFacadeClass;\nattribute vec4 cityWindow;\nvarying vec4 vCityFacade;\nvarying vec4 vCityWindow;\nvarying vec2 vCityWindowSize;')
       .replace('#include <uv_vertex>', '#include <uv_vertex>\nvCityFacade = vec4(uv, mod(cityFacadeClass,16.), step(2.5,cityWindow.y * 128.)+2.*floor(cityFacadeClass/16.));\nfloat cityMeta = floor(cityWindow.z*65535.+.5);\nvCityWindow = vec4(cityWindow.xy * vec2(24.,128.) - vec2(0.,2.),floor(cityMeta/512.),mod(cityMeta,512.));\nfloat baySize = floor(cityWindow.w * 65535. + .5);\nvCityWindowSize = vec2(floor(baySize / 256.), mod(baySize, 256.)) / 510.;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D cityFacadeAtlas;\nuniform float cityFacadeAtlasReady;\nuniform sampler2D cityFacadeResponse;\nuniform float cityFacadeResponseReady;\nvarying vec4 vCityFacade;\nvarying vec4 vCityWindow;\nvarying vec2 vCityWindowSize;\n' + upperPaneGLSL + lowRiseReliefGLSL + upperWallReliefGLSL)
+      .replace('#include <common>', '#include <common>\nuniform sampler2D cityFacadeAtlas;\nuniform float cityFacadeAtlasReady;\nuniform sampler2D cityFacadeResponse;\nuniform float cityFacadeResponseReady;\nvarying vec4 vCityFacade;\nvarying vec4 vCityWindow;\nvarying vec2 vCityWindowSize;\n' + (modeledGlass ? '#define TIRANA_STREET_GLASS\n' : '') + upperPaneGLSL + lowRiseReliefGLSL + upperWallReliefGLSL)
       .replace('#include <map_fragment>', `
         // Keep the standard texture sample and its derivatives coherent.
         // Only recorded surfaces bypass the shared warm plaster and grain.
         float sourceFinish = vCityFacade.z;
         bool taggedExterior = sourceFinish > 8.5;
+        bool reviewedPaint = ${reviewedPaintResponse ? "sourceFinish > 13.5" : "false"};
         vec3 beforePlaster = diffuseColor.rgb;
         #include <map_fragment>
         if (taggedExterior) diffuseColor.rgb = beforePlaster;
         // Physical microdetail is independent of the photographic tint atlas.
         // Exclude protected/unclassified surfaces and brick (different source).
-        float responseWeight = !taggedExterior && vCityFacade.z > 1.5
+        float responseWeight = ((!taggedExterior && sourceFinish > 1.5) || reviewedPaint)
           ? cityFacadeResponseReady * (1.0 - smoothstep(30.0, 130.0, length(vViewPosition)))
           : 0.0;
         float concreteResponse = (vCityFacade.z > 2.5 && vCityFacade.z < 3.5) ||
@@ -122,7 +126,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
         // For sub-pixel masonry, retain the wall tint and avoid an atlas fetch.
         float wallSpan = max(dot(wallDx,wallDx),dot(wallDy,wallDy)) * (208.*208.);
         float wallDetail = 1.-smoothstep(64.,324.,wallSpan);
-        if (!taggedExterior && vCityFacade.z > 0.5 && cityFacadeAtlasReady > 0.5 && wallDetail > 0.) {
+        if ((!taggedExterior || reviewedPaint) && sourceFinish > 0.5 && cityFacadeAtlasReady > 0.5 && wallDetail > 0.) {
           float c = vCityFacade.z;
           vec2 slot = c < 1.5 ? vec2(0.,1.) : c < 2.5 || c > 5.5 ? vec2(1.,1.) :
             c < 3.5 || c > 4.5 ? vec2(0.,0.) : vec2(1.,0.);
@@ -134,7 +138,16 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
           vec2 atlasUv = .5 * slot + (24.0 + tile * 208.0) / 512.0;
           vec3 photo = textureGrad(cityFacadeAtlas,atlasUv,wallDx*gradient,wallDy*gradient).rgb;
           float strength = c > 7.5 ? .54 : c > 6.5 ? .43 : c > 5.5 ? .22 : c > 3.5 ? .30 : .56;
-          diffuseColor.rgb *= mix(vec3(1.), min(photo * 2.15, vec3(1.30)), strength*wallDetail);
+          if (reviewedPaint) {
+            // Neutral grain preserves the documented paint hue. Broad patch
+            // variation reads as aged coating, not painted-on brick or cracks.
+            float grain = dot(photo,vec3(.2126,.7152,.0722));
+            float coatingVariation = sin(vCityFacade.x*1.73+sin(vCityFacade.y*2.47)) *
+                          sin(vCityFacade.y*1.49-vCityFacade.x*.38);
+            diffuseColor.rgb *= 1. + wallDetail * (.27 * (grain-.36) + .055 * coatingVariation);
+          } else {
+            diffuseColor.rgb *= mix(vec3(1.), min(photo * 2.15, vec3(1.30)), strength*wallDetail);
+          }
         }
         // Low plaster skirt: ground-floor depth cue follows the existing
         // wall projection only. Roof, silhouette, road and windows stay put.
@@ -173,7 +186,13 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
           vec3 reflection = mix(vec3(.011,.018,.022),vec3(.047,.068,.083),smoothstep(.30,.94,relativeY));
           vec3 legacyGlass = diffuseColor.rgb*vec3(.30,.41,.48)*(.84+.16*smoothstep(.44,.67,cell.y)) + vec3(.022,.038,.050);
           vec3 nearGlass = diffuseColor.rgb*vec3(.21,.29,.34)+reflection;
-          diffuseColor.rgb = mix(diffuseColor.rgb,mix(legacyGlass,nearGlass,closeDetail),coverage*(.82+.06*closeDetail));
+          vec3 shellGlass = nearGlass;
+          #ifdef TIRANA_STREET_GLASS
+            // The fallback shares the real panes’ direction. Coded rooms
+            // below still keep their own recess, frames, curtain and slats.
+            shellGlass = tiranaWindowReflection(TIRANA_REFLECTED_RAY,TIRANA_SIGHT.z,nearGlass,.82);
+          #endif
+          diffuseColor.rgb = mix(diffuseColor.rgb,mix(legacyGlass,shellGlass,closeDetail),coverage*(.82+.06*closeDetail));
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.19,.18,.16),frame*.57);
           float sillY = .5-vCityWindowSize.y;
           float sill = 1.-smoothstep(edgeAA.y,edgeAA.y+.018,abs(cell.y-sillY+.021));
@@ -206,7 +225,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
               float ledge = surround.x*(1.-smoothstep(.02,.11,abs(paneUv.y+.09)));
               diffuseColor.rgb *= 1.-closeDetail*(.24*ledge + drip*falloff*(.12+.006*seed));
               if (coverage > .001) {
-                vec4 pane = tiranaPane(paneUv,aa*scale,style,seed,nearGlass,TIRANA_SIGHT);
+                vec4 pane = tiranaPane(paneUv,aa*scale,style,seed,nearGlass,TIRANA_SIGHT TIRANA_STREET_ARGS);
                 diffuseColor.rgb = mix(diffuseColor.rgb,pane.rgb,coverage*closeDetail);
                 // Match the close mesh's fade for curtains, blinds and jambs.
                 float paneDetail = (1.-smoothstep(.035,.15,max(aa.x*scale.x,aa.y*scale.y)))
@@ -222,7 +241,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
       .replace('#include <roughnessmap_fragment>', `
         #include <roughnessmap_fragment>
         roughnessFactor = mix(roughnessFactor, clamp(responseTexel.b, .59, 1.0), responseWeight * .45);
-        if (taggedExterior) {
+        if (taggedExterior && !reviewedPaint) {
           roughnessFactor = abs(sourceFinish-10.)<.5 ? .17 : abs(sourceFinish-11.)<.5 ? .39 :
                             abs(sourceFinish-12.)<.5 ? .82 : abs(sourceFinish-13.)<.5 ? .57 : .78;
         }

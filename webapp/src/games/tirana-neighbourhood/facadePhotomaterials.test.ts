@@ -1,6 +1,6 @@
 import {describe,expect,it,vi} from 'vitest';
 import * as T from 'three';
-import {CITY_FACADE_TODI_STUCCO,cityBuildingFacadeClass,cityFacadeClass,installFacadePhotomaterials} from './facadePhotomaterials';
+import {CITY_FACADE_TODI_STUCCO,SOURCE_REVIEWED_PAINT,SOURCE_GLASS,sourceSurfaceClass,cityBuildingFacadeClass,cityFacadeClass,installFacadePhotomaterials} from './facadePhotomaterials';
 import {appendBuildingShell,shellGeometry} from './buildingShell';
 import {NEIGHBOURHOOD} from './data.mjs';
 import {HERO_IDS} from './assets.mjs';
@@ -41,6 +41,13 @@ describe('shared civilian photomaterials',()=>{
    expect(cityBuildingFacadeClass({...b,tags:{...b.tags,'building:material':'brick'}})).toBe(1);
    expect(cityBuildingFacadeClass({...b,tags:{...b.tags,'addr:street':'Different street'}})).toBe(6);
   }
+ });
+ it('keeps reviewed paint lit and textured without reclassifying roofs, glass or unknown coatings',()=>{
+  const observed={neighbourhood:true,reviewedWall:0xd9ccb3,tags:{building:'apartments'}};
+  expect(sourceSurfaceClass(observed)).toBe(SOURCE_REVIEWED_PAINT);
+  expect(sourceSurfaceClass(observed,true)).toBe(0);
+  expect(sourceSurfaceClass({...observed,tags:{...observed.tags,'building:material':'glass'}})).toBe(SOURCE_GLASS);
+  expect(sourceSurfaceClass({...observed,reviewedWall:undefined})).toBe(0);
  });
  it('fails closed and releases a late texture exactly once',async()=>{
   const material=new T.MeshStandardMaterial(),initial=material.onBeforeCompile;

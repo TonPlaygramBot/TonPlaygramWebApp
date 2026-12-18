@@ -327,7 +327,11 @@ export class CityRenderer {
       { geos: THREE.BufferGeometry[][]; windows: THREE.BufferGeometry[]; group: THREE.Group }
     >();
     const windowGeos: THREE.BufferGeometry[] = [];
-    const upperGlass = () => installUpperGlass(this.material(0x506971, URBAN_GLAZING), true);
+    const upperGlass = () => {
+      const glass=this.material(0x506971, URBAN_GLAZING);
+      glass.userData.tiranaStreetGlass=true;
+      return installUpperGlass(glass,true);
+    };
     for (const b of WORLD.buildings) {
       if(b.neighbourhood)continue; // Shared Blender/mapped-neighbourhood layer.
       if (ROCK_REPLACEMENT_IDS.has(String(b.id)) || b.special || REFERENCE_BUILDINGS[b.id] || LANDMARK_REPLACED_IDS.has(String(b.id)) || FUEL_CANOPY_IDS.has(String(b.id))) continue;

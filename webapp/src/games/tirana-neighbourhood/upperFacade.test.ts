@@ -74,10 +74,40 @@ test('view-dependent reveals use the same sight convention on city quads and str
     material.onBeforeCompile(shader as Parameters<typeof material.onBeforeCompile>[0],{} as T.WebGLRenderer);
     expect(shader.fragmentShader).toContain('tiranaSight(vViewPosition, vNormal, mat3(viewMatrix))');
     expect(shader.fragmentShader).toContain('vec2 room = inset - slope');
-    expect(shader.fragmentShader).toContain(',TIRANA_SIGHT);');
+    expect(shader.fragmentShader).toContain(',TIRANA_SIGHT TIRANA_STREET_ARGS);');
     expect(shader.fragmentShader).toContain('openGlass*exposed');
     expect(shader.fragmentShader).toContain('#ifdef FLAT_SHADED');
   }
   atlas.dispose();
   glass.dispose(); wall.dispose();
+});
+
+test('street optics opt in on both glazing tiers without changing the shutter or night occupancy masks', async () => {
+  const {installFacadePhotomaterials}=await import('./facadePhotomaterials');
+  const shaders=[];
+  const keys=[];
+  for (const optedIn of [false,true]) {
+    const wall=new T.MeshStandardMaterial(),glass=new T.MeshStandardMaterial();
+    wall.userData.tiranaStreetGlass=optedIn;
+    glass.userData.tiranaStreetGlass=optedIn;
+    const atlas=installFacadePhotomaterials(wall,undefined,false);
+    installUpperGlass(glass,true);
+    applyWindowLighting(glass);
+    const compiled=[wall,glass].map(material=>{
+      const shader={...T.ShaderLib.standard, uniforms:{}};
+      material.onBeforeCompile(shader as Parameters<typeof material.onBeforeCompile>[0],{} as T.WebGLRenderer);
+      return shader.fragmentShader;
+    });
+    shaders.push(compiled);
+    keys.push([wall.customProgramCacheKey(),glass.customProgramCacheKey()]);
+    for (const shader of compiled) {
+      expect(shader.includes('#define TIRANA_STREET_GLASS')).toBe(optedIn);
+      expect(shader).toContain('openGlass*exposed*(1.-shade)*(1.-.46*curtain)');
+      expect(shader).toContain('tiranaRoomLight');
+    }
+    expect(compiled[1].includes('roughnessFactor,.22')).toBe(optedIn);
+    atlas.dispose();wall.dispose();glass.dispose();
+  }
+  expect(keys[0]).not.toEqual(keys[1]);
+  expect(shaders[1][0]).toContain('reflect(-normalize(vViewPosition), normalize(vNormal)) * mat3(viewMatrix)');
 });

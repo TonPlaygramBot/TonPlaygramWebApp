@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {pyramidConcreteTile,pyramidConcreteUV,pyramidGlazing} from './PyramidConcrete';
 import {clockStone,clockUVs} from './ClockFinish';
 import {museumDistanceMaterial,museumFinish,museumMaterial,museumTile} from './MuseumFinish';
 import {landmarkNearDistance} from './landmarkVisibility.mjs';
@@ -38,10 +39,12 @@ export class NativeLandmarkLayer {
   private disposed = false;
   private racing = false;
   private battery = false;
+  private pyramidGlass?:THREE.MeshStandardMaterial;
+  private pyramidTile?:THREE.DataTexture;
   private clockTile?:THREE.DataTexture;
   private museumTile?:THREE.DataTexture;
   private museumDistance?:THREE.MeshStandardMaterial;
-  constructor(readonly locations: readonly NativeLandmark[]) {
+  constructor(readonly locations: readonly NativeLandmark[],{pyramidConcrete=false}: {pyramidConcrete?:boolean}={}) {
     this.group.name = 'Tirana:original-landmark-recreations';
     this.group.userData.provenance = 'Original approximate meshes; not Google Earth scans';
     const materials = new Map<string, THREE.MeshStandardMaterial>();
@@ -60,7 +63,17 @@ export class NativeLandmarkLayer {
           const sculpture = l.id === 'skanderbeg' && (bronze || part.material === 'pale');
           const museum = l.id === 'museum';
           const shaft = l.id === 'clock' && part.material === 'stone';
-          const key = sculpture || museum || shaft ? l.id + ':' + part.material : part.material;
+          const reviewedPyramid=pyramidConcrete&&l.id==='pyramid'&&detail==='near';
+          const concrete=reviewedPyramid&&part.material==='pale';
+          const glass=reviewedPyramid&&part.material==='glass';
+          if(glass)this.pyramidGlass??=pyramidGlazing(MATERIALS.glass);
+          const key = concrete ? 'pyramid:closeConcrete' : sculpture || museum || shaft ? l.id + ':' + part.material : part.material;
+          if(concrete&&!materials.has(key)){
+            this.pyramidTile??=pyramidConcreteTile();
+            materials.set(key,new THREE.MeshStandardMaterial({
+              color:0xf2f1ea, roughness:.91, map:this.pyramidTile,bumpMap:this.pyramidTile,bumpScale:.014
+            }));
+          }
           if (shaft && !materials.has(key)) {
             this.clockTile ??= clockStone();
             materials.set(key, new THREE.MeshStandardMaterial({map:this.clockTile, color:0xdac3a9, roughness:.89}));
@@ -75,12 +88,13 @@ export class NativeLandmarkLayer {
           const geometry = new THREE.BufferGeometry();
           geometry.setAttribute('position', new THREE.Float32BufferAttribute(part.positions, 3));
           geometry.setAttribute('normal', new THREE.Float32BufferAttribute(part.normals, 3));
+          if(concrete)geometry.setAttribute('uv',pyramidConcreteUV(part));
           if (shaft) geometry.setAttribute('uv',clockUVs(part));
           if (museum) museumFinish(geometry,part,detail === 'far');
           if (sculpture) geometry.setAttribute('color', sculptureFinish(part.positions, part.normals, bronze));
           geometry.computeBoundingBox();
           geometry.computeBoundingSphere();
-          const material = museum && detail === 'far' ? this.museumDistance! : materials.get(key)!;
+          const material = glass ? this.pyramidGlass! : museum && detail === 'far' ? this.museumDistance! : materials.get(key)!;
           const mesh = new THREE.Mesh(geometry, material);
           mesh.name = `${l.id}:${detail}:${part.material}`;
           mesh.castShadow = detail === 'near';
@@ -97,6 +111,11 @@ export class NativeLandmarkLayer {
       this.group.add(lod);
       this.lods.push(lod);
     }
+  }
+  // Sky reflection follows the existing atmosphere. No bright blue glazing
+  // in a night street, and no extra time-of-day system.
+  setPyramidSkyLight(daylight:number){
+    if(this.pyramidGlass)this.pyramidGlass.userData.pyramidSkyGain.value=.16*THREE.MathUtils.clamp(daylight,.04,1);
   }
   setBatteryMode(enabled: boolean) {
     this.battery = enabled;
@@ -121,6 +140,7 @@ export class NativeLandmarkLayer {
     geos.forEach(g => g.dispose());
     materials.forEach(m => m.dispose());
     this.clockTile?.dispose();
+    this.pyramidTile?.dispose();
     this.museumTile?.dispose();
     this.museumDistance?.map?.dispose();
     this.group.clear();

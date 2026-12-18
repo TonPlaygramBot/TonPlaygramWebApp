@@ -115,3 +115,59 @@ test('a stopped queue beyond the moving leader is respected independent of grid 
   assert.ok(both.target<nearest.target);
   assert.equal(both.target,stationary.target);
 });
+
+test('Career cars follow short map subdivisions without braking and stopping on a straight road',()=>{
+  // Actual consecutive edges in Rruga Asim Zeneli, Dëshmorët e Kombit
+  // and Rruga e Durrësit. At least one successor is shorter than 24 m.
+  for(const [route,minimum] of [
+    [[89,90,.744,91],7.35],
+    [[1311,1312,1.65,1313],7.9],
+    [[1224,1225,1.488,1226],7.9]
+  ]){
+    const distances=[];
+    for(const dt of [.05,.2]){
+      const car=approach(route,7),state={...scene(car,dt===.2),mode:'solo'};
+      let distance=0;
+      for(let i=0;i<Math.round(2/dt);i++){
+        const {x,z}=car;
+        advance(state,dt);
+        const move=Math.hypot(car.x-x,car.z-z);
+        assert.ok(move>minimum*dt && move<8.01*dt,'no survey-node stall: '+route[1]);
+        assert.ok(Math.abs(Math.hypot(car.vx,car.vz)*dt-move)<1e-8);
+        distance+=move;
+      }
+      assert.notEqual(car.node,route[0]);
+      distances.push(distance);
+    }
+    assert.ok(Math.abs(distances[0]-distances[1])<.09);
+  }
+});
+
+test('short-edge continuity yields to a real obstacle before the node',()=>{
+  const route=[1224,1225,1.488], car=approach(route,13);
+  const state={...scene(car),mode:'solo'};
+  const obstacle={...approach(route,-3),id:'parked',speed:0,vx:0,vz:0,npcDriver:false};
+  state.cars.push(obstacle);
+  for(let i=0;i<100;i++)advance(state,.05);
+  assert.equal(car.node,route[0]);
+  assert.ok(car.speed<.1);
+  assert.ok(Math.hypot(car.x-obstacle.x,car.z-obstacle.z)>5.6);
+});
+
+test('Career does not coast into a short real junction or alter bus, response or other modes',()=>{
+  const simulate=(route,mode,props={})=>{
+    const car={...approach(route,7),...props},state={...scene(car),mode};
+    const positions=[];
+    for(let i=0;i<40;i++){
+      advance(state,.05);
+      positions.push([car.x,car.z,car.speed]);
+    }
+    return positions;
+  };
+  const surveyed=[1224,1225,1.488],junction=[0,2636,1.488];
+  assert.deepEqual(simulate(junction,'solo'),simulate(junction,'online'));
+  assert.deepEqual(simulate(surveyed,'solo',{model:'tirana-bus'}),simulate(surveyed,'online',{model:'tirana-bus'}));
+  assert.deepEqual(simulate(surveyed,'solo',{model:'police',service:'police',responsePhase:'patrol'}),
+    simulate(surveyed,'online',{model:'police',service:'police',responsePhase:'patrol'}));
+  assert.notDeepEqual(simulate(surveyed,'solo'),simulate(surveyed,'online'));
+});
