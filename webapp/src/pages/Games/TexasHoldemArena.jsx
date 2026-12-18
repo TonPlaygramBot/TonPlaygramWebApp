@@ -4787,10 +4787,10 @@ function TexasHoldemArena({ search, onSceneError }) {
     const accountId = onlineContext.accountId || resolvedAccountId;
     if (!accountId || topUpBusy) return;
     setTopUpBusy(true);
-    setTopUpStatus('Checking your TPC account…');
+    setTopUpStatus('Checking your TPG account…');
     try {
       const wallet = await getAccountBalance(accountId);
-      if (Number(wallet?.balance || 0) < amount) throw new Error('Insufficient TPC balance');
+      if (Number(wallet?.balance || 0) < amount) throw new Error('Insufficient TPG balance');
       await addTransaction(getTelegramId(), -amount, 'poker_top_up', {
         game: 'texasholdem', accountId, tableId: onlineContext.tableId || undefined
       });
@@ -5029,7 +5029,7 @@ function TexasHoldemArena({ search, onSceneError }) {
       {showTopUp ? (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-4 pb-[calc(env(safe-area-inset-bottom,0px)+1rem)]" role="dialog" aria-modal="true" aria-label="Top up table chips">
           <div className="w-full max-w-sm rounded-3xl border border-emerald-300/30 bg-slate-950 p-5 text-white shadow-2xl">
-            <div className="flex items-center justify-between"><h2 className="text-lg font-bold">Top up from TPC account</h2><button type="button" onClick={() => setShowTopUp(false)} aria-label="Close top up">✕</button></div>
+            <div className="flex items-center justify-between"><h2 className="text-lg font-bold">Top up from TPG account</h2><button type="button" onClick={() => setShowTopUp(false)} aria-label="Close top up">✕</button></div>
             <p className="mt-1 text-xs text-white/60">Add TPG chips without leaving this poker table.</p>
             <div className="mt-4 grid grid-cols-3 gap-2">{[100, 500, 1000].map((amount) => <button type="button" key={amount} onClick={() => setTopUpAmount(amount)} className={`rounded-xl border px-2 py-3 text-sm font-bold ${topUpAmount === amount ? 'border-emerald-300 bg-emerald-500/20' : 'border-white/15 bg-white/5'}`}>{amount}</button>)}</div>
             <button type="button" disabled={topUpBusy} onClick={handleTopUp} className="mt-4 w-full rounded-xl bg-emerald-500 py-3 font-bold text-slate-950 disabled:opacity-50">{topUpBusy ? 'Adding chips…' : `Add ${topUpAmount} TPG`}</button>
