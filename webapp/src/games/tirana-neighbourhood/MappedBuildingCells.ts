@@ -161,7 +161,7 @@ export class MappedBuildingCells {
  constructor(buildings:any[],private wall:T.MeshStandardMaterial,private glass:T.MeshStandardMaterial,private aged:boolean,loadTextures=true,private photoFacades=true,reviewedPaintResponse=false){
   if(photoFacades)installUpperGlass(this.glass);
   if(photoFacades)this.facadeAtlas=installFacadePhotomaterials(this.wall,undefined,loadTextures,undefined,reviewedPaintResponse);
-  this.finish=new EnvironmentMaterials(loadTextures);this.roof=this.finish.create('rough_concrete',0xa5a396);
+  this.finish=new EnvironmentMaterials(loadTextures,true);this.roof=this.finish.create('rough_concrete',0xa5a396);
   // These observed residential shells are owned by mapped cells, not the
   // base renderer. Resolve before bucketing so silhouettes and close details
   // use the same source height as collision, without changing other buildings.

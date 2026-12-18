@@ -64,3 +64,37 @@ it('retries only a failed channel and ignores late completions after disposal',(
   queue[3].finish();
   expect(replacement.map?.version).toBe(0);
 });
+
+
+it('keeps an opaque roof on its original tint until all optional channels settle',()=>{
+ const queue=delayedImages(),roofs=new EnvironmentMaterials(true,true),legacy=new EnvironmentMaterials();
+ const roof=roofs.create('rough_concrete',0xa5a396);
+ const original=legacy.create('rough_concrete',0xa5a396);
+ expect(queue).toHaveLength(3);
+ expect(roof.map).toBeNull();expect(roof.normalMap).toBeNull();expect(roof.roughnessMap).toBeNull();
+ expect(roof.color.getHex()).toBe(0xa5a396);
+ queue[1].finish();queue[0].finish();
+ expect(roof.map).toBeNull();expect(roof.normalMap).toBeNull();
+ queue[2].fail();
+ expect(roof.map?.source).toBe(original.map?.source);
+ expect(roof.normalMap?.source).toBe(original.normalMap?.source);
+ expect(roof.map?.colorSpace).toBe(T.SRGBColorSpace);
+ const warm=roofs.create('rough_concrete');
+ expect(queue).toHaveLength(3);expect(warm.map).toBe(roof.map);
+ expect(roof.roughnessMap).toBeNull();
+ expect(roof.userData.textureError).toBe(queue[2].url);
+ roofs.dispose();legacy.dispose();
+});
+
+it('does not attach an older or disposed texture after deferred rebind',()=>{
+ const queue=delayedImages(),roofs=new EnvironmentMaterials(true,true);
+ const roof=roofs.create('old-roof');
+ roofs.apply(roof,'new-roof');
+ queue.slice(0,3).forEach(x=>x.finish());
+ expect(roof.map).toBeNull();expect(roof.normalMap).toBeNull();
+ queue[3].finish();queue[4].finish();
+ expect(roof.map).toBeNull();
+ roofs.dispose();
+ queue[5].finish();
+ expect(roof.map).toBeNull();expect(roof.normalMap).toBeNull();
+});

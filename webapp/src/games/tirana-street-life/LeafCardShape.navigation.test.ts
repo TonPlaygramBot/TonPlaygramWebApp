@@ -2,7 +2,7 @@
 import * as T from 'three';
 import {expect,test,vi} from 'vitest';
 import {canopyTint} from './CrownFoliage';
-import {foldLeafCards} from './leafCardShape';
+import {foldLeafCards,lightLeafCards,softenCanopySun} from './leafCardShape';
 import {ImportedTreeLayer} from './ImportedTreeLayer';
 import {DistantBroadleafLayer} from './DistantBroadleafLayer';
 
@@ -65,4 +65,39 @@ test('source leaves and distant card carry the same tint and do not destroy borr
  expect(releaseOriginal).toHaveBeenCalledTimes(1);
  expect(release).not.toHaveBeenCalled();
  twig.dispose();grain.dispose();
+});
+
+const compile=(m:T.MeshStandardMaterial)=>{
+ const shader={...T.ShaderLib.standard,uniforms:{}} as Parameters<typeof m.onBeforeCompile>[0];
+ m.onBeforeCompile(shader,{} as T.WebGLRenderer);
+ return shader.fragmentShader;
+};
+test('leaf daylight response composes radial normals and adds no ambient emission or texture inputs',()=>{
+ const m=new T.MeshStandardMaterial({side:T.DoubleSide});
+ lightLeafCards(m);
+ const base=m.customProgramCacheKey();
+ softenCanopySun(m);
+ const shader=compile(m);
+ expect(m.customProgramCacheKey()).toBe(base+':tirana-masked-leaf-light-v1');
+ expect(shader).toContain('normal *= faceDirection;');
+ expect(shader).toContain('transmitted * directLight.color * leafLight');
+ expect(shader).not.toContain('uniform sampler2D tirana');
+ expect(m.emissive.getHex()).toBe(0);
+ m.dispose();
+});
+
+test('shared imported foliage material is hooked once while trunk, alpha and mesh remain intact',async()=>{
+ const m=new T.MeshStandardMaterial({name:'island_tree_02_leaves',alphaTest:.42});
+ const bark=new T.MeshStandardMaterial({name:'island_tree_02'});
+ const a=new T.PlaneGeometry(1,1).translate(0,2,0),b=a.clone();
+ const source=new T.Group().add(new T.Mesh(a,m),new T.Mesh(b,m),new T.Mesh(new T.CylinderGeometry(.1,.15,1),bark));
+ const layer=new ImportedTreeLayer(async()=>source,undefined,undefined,undefined,true);
+ try {
+  layer.request();await settle();expect(layer.ready).toBe(true);
+  expect(m.customProgramCacheKey().split(':tirana-masked-leaf-light-v1').length).toBe(2);
+  expect(compile(bark)).not.toContain('transmitted * directLight.color');
+  expect(m.alphaTest).toBe(.42);
+  expect((layer.group.children[0] as T.Mesh).geometry).toBe(a);
+  expect((layer.group.children[1] as T.Mesh).geometry).toBe(b);
+ }finally{layer.dispose();}
 });
