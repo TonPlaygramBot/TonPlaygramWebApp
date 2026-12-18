@@ -202,6 +202,15 @@ export function reviewedFrontage(building, edge, rows) {
     }
     return parts;
    }
+   if(bora){
+    // Adapting the actual Ali Demi panel grid visible above Farmaci Bora.
+    // Thin painted joints stay on the wall; the existing bays retain depth.
+    for(let i=1;i<rows.length-1;i++)band((rows[i].y+rows[i+1].y)*.5,.018,.035,.012,0x776b5d);
+    for(let j=1;j<columns;j+=2){
+     const low=rows[1].y-1.43, high=building.h-.25;
+     add(j*pitch,(low+high)*.5,.017,.035,high-low,.013,0x867769);
+    }
+   }
    if(east){
     // Follow the existing corner reversals. These three sets of trims only
     // occupy the photographed upper elevations, never the shop tier.
@@ -267,7 +276,15 @@ export function reviewedFrontage(building, edge, rows) {
      }else if(bora){
       if(col%3===1)enclosed(u,y,w,0xa79988);
       else {
-       if((col+i)%3)add(u,y+.56,.13,1.53,.5,.08,frame);
+       // Closest photographed west-end bays show white roller shutters
+       // extending across their opening, not the same cap on every row.
+       const closed=(col===columns-1&&(i===1||i===3))||(col===columns-2&&i===2);
+       if(closed){
+        add(u,y+.055,.097,1.59,1.58,.066,0xc7c0b3);
+        add(u,y+.055,.134,1.43,1.43,.025,0xded9cf);
+        for(let rib=0;rib<7;rib++)add(u,y-.525+rib*.192,.152,1.39,.028,.012,0xa5a196);
+        add(u,y-.69,.155,1.5,.06,.052,0x7c7b72);
+       }else if((col+i)%3)add(u,y+.56,.13,1.53,.5,.08,frame);
        if(col%3===0&&i%2===0)cooler(u+.9,y-.92);
       }
      }else {

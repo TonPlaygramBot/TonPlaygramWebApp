@@ -14,6 +14,7 @@ import {sourceSurfaceClass,installFacadePhotomaterials} from './facadePhotomater
 import {appendBuildingShell,shellGeometry,type ShellBatch} from './buildingShell';
 import {allRoof,resolveExterior,sourceBuildingColour,splitRestaurant,windowRows,taggedRoofColour} from './buildingAppearance';
 import {reviewedFrontage} from './reviewedFrontage.mjs';
+import {installStreetTrimFinish,streetTrimUv} from './streetTrimFinish';
 import {gorenjeBalconyParts} from './gorenjeBalconyParts.mjs';
 import {regionalWindowBayDimensions,regionalWindowHeight} from './wallWindows.mjs';
 import {cityFacadeCharacter} from './districtFacadeCharacter.mjs';
@@ -30,6 +31,7 @@ type Front={bucket:Bucket;a:number[];b:number[]};
 type Footprint={building:any;bounds:number[];order:number};
 type District={key:string;buildings:Footprint[];bounds:number[];root?:T.Group;ready?:boolean;used:number};
 const SHELL_RADIUS=2200, RETAIN_RADIUS=2700, DISTRICT_CACHE=64;
+const SHELL_SHADOW_RANGE=125, SHELL_SHADOW_RESAMPLE=12, SHELL_SHADOW_BATCHES=4, SHELL_SHADOW_TRIANGLES=6000;
 const FRONT_RANGE=28, FRONT_RECHECK=4, FRONT_CELL_LIMIT=190;
 const viewerDistance=(viewer:Point,p:Point)=>(p.x-viewer.x)**2+(p.z-viewer.z)**2;
 function frontDistance(viewer:Point,{a,b}:Front){
@@ -98,7 +100,7 @@ function appendCoping(e:FacadeEdge,top:number,p:number[],n:number[],uv:number[])
 }
 
 // Expand one unit box template into a single buffer per detailed wall.
-// Preserve the original triangle order, normals and UVs for the trim batch.
+// Preserve geometry. Only front-facing reviewed surfaces use metric UVs.
 function streetTrim(edge:FacadeEdge,base:number,parts:ReturnType<typeof reviewedFrontage>){
  const template=copingCorners??=copingTemplate(),count=template.length*parts.length;
  const positions=new Float32Array(count*3),normals=new Float32Array(count*3);
@@ -119,7 +121,8 @@ function streetTrim(edge:FacadeEdge,base:number,parts:ReturnType<typeof reviewed
    // The upper edge of an inclined awning is its inward -Z edge.
    const gain=part.recess?1-part.recess*(.5+(part.tilt?-v.z:v.y)):1;
    colors[i]=color.r*gain;colors[i+1]=color.g*gain;colors[i+2]=color.b*gain;
-   uv[j++]=v.u;uv[j++]=v.v;i+=3;
+   const finish=part.surface && v.nz>.9 ? streetTrimUv(part.surface,(v.x+.5)*part.w,(v.y+.5)*part.h) : null;
+   uv[j++]=finish?.[0]??v.u;uv[j++]=finish?.[1]??v.v;i+=3;
   }
  }
  return new T.BufferGeometry().setAttribute('position',new T.BufferAttribute(positions,3))
@@ -140,7 +143,7 @@ function combine(parts:T.BufferGeometry[]){
  * must not allocate/triangulate the whole region before the first frame. */
 export class MappedBuildingCells {
  readonly group=new T.Group();
- private balconyMaterial=new T.MeshStandardMaterial({vertexColors:true,roughness:.82});
+ private balconyMaterial=installStreetTrimFinish(new T.MeshStandardMaterial({vertexColors:true,roughness:.82}));
  private buckets:Bucket[]=[];
  private partyWalls:PartyWalls;
  private dedicatedRoots:T.Group[]=[];
@@ -201,6 +204,39 @@ export class MappedBuildingCells {
   this.lookup=map;this.buckets=[...map.values()];this.group.name='Tirana:streamed-building-cells';
   this.group.userData={ready:false,pendingDistricts:0,loadedDistricts:0,radius:SHELL_RADIUS};
  }
+ private shellCasters=new Set<T.Mesh>();
+ private shadowViewer:Point={x:Infinity,z:Infinity};
+ private shadowCastersDirty=true;
+ private updateShellShadows(viewer:Point,battery:boolean){
+  if(!this.shadowCastersDirty&&viewerDistance(viewer,this.shadowViewer)<SHELL_SHADOW_RESAMPLE**2)return;
+  this.shadowViewer={...viewer};this.shadowCastersDirty=false;
+  const next=new Set<T.Mesh>();
+  if(!battery){
+   const batches:{mesh:T.Mesh;distance:number;triangles:number}[]=[];
+   for(const district of this.selectedDistricts){
+    if(!district.root?.visible||distanceToBounds(viewer,district.bounds)>SHELL_SHADOW_RANGE)continue;
+    for(const child of district.root.children){
+     if(!(child instanceof T.Mesh))continue;
+     const bounds=child.geometry.boundingBox;
+     if(!bounds)continue;
+     const distance=distanceToBounds(viewer,[bounds.min.x,bounds.min.z,bounds.max.x,bounds.max.z]);
+     if(distance>SHELL_SHADOW_RANGE)continue;
+     const triangles=(child.geometry.index?.count??child.geometry.getAttribute('position').count)/3;
+     batches.push({mesh:child,distance,triangles});
+    }
+   }
+   let triangles=0;
+   batches.sort((a,b)=>a.distance-b.distance);
+   for(const batch of batches){
+    if(next.size>=SHELL_SHADOW_BATCHES)break;
+    if(triangles+batch.triangles>SHELL_SHADOW_TRIANGLES)continue;
+    triangles+=batch.triangles;next.add(batch.mesh);
+   }
+  }
+  for(const mesh of this.shellCasters)if(!next.has(mesh))mesh.castShadow=false;
+  for(const mesh of next)mesh.castShadow=true;
+  this.shellCasters=next;
+ }
  private *buildDistrict(d:District):Generator<void,void>{
   const root=new T.Group();root.name=`Mapped block silhouettes ${d.key}`;
   // Freeze the anchor per job: changing camera position must not reorder or
@@ -217,7 +253,8 @@ export class MappedBuildingCells {
     for(let i=start;i<Math.min(start+128,footprints.length);i++){
      appendBuildingShell(footprints[i].building,positions,colors,facades,windows,this.partyWalls,batch);if((i-start)%8===7)yield;
     }
-    const mesh=new T.Mesh(shellGeometry(positions,colors,facades,windows,batch),this.wall);mesh.receiveShadow=true;root.add(mesh);
+    const mesh=new T.Mesh(shellGeometry(positions,colors,facades,windows,batch),this.wall);mesh.receiveShadow=true;mesh.geometry.computeBoundingBox();root.add(mesh);
+    this.shadowCastersDirty=true;
     if(!d.root){d.root=root;root.visible=this.selectedDistricts.has(d);this.group.add(root);this.districtCache.add(d);}
     yield;
    }
@@ -227,7 +264,7 @@ export class MappedBuildingCells {
  private selectDistricts(viewer:{x:number;z:number},detailRadius:number){
   const selected=this.districts.filter(d=>distanceToBounds(viewer,d.bounds)<=SHELL_RADIUS)
    .sort((a,b)=>distanceToBounds(viewer,a.bounds)-distanceToBounds(viewer,b.bounds));
-  this.selectedDistricts=new Set(selected);
+  this.selectedDistricts=new Set(selected);this.shadowCastersDirty=true;
   // A 240 m detail cell can extend 170 m from its centre. Wait until all
   // shells under the local cells exist so trim never appears in mid-air.
   this.nearbyShells=selected.filter(d=>distanceToBounds(viewer,d.bounds)<=detailRadius+170);
@@ -440,6 +477,7 @@ export class MappedBuildingCells {
   const detail=!this.districtJobs.length||
    (this.jobs.length>0&&this.nearbyShells.every(d=>d.ready)&&this.detailTurn++%5===0);
   runCityWork(detail?this.jobs:this.districtJobs,battery);
+  this.updateShellShadows(viewer,battery);
   if(this.cached.size>(battery?CITY_CACHE.battery:CITY_CACHE.high)){
    const stale=[...this.cached].filter(b=>!this.selected.has(b)).sort((a,b)=>a.used-b.used);
    while(this.cached.size>(battery?CITY_CACHE.battery:CITY_CACHE.high)&&stale.length){const b=stale.shift()!;this.release(b.root!);b.root=undefined;b.detail=undefined;this.cached.delete(b);}
@@ -454,6 +492,7 @@ export class MappedBuildingCells {
   if(this.dead)return;
   this.dead=true;
   this.facadeAtlas?.dispose();this.balconyMaterial.dispose();
+  for(const mesh of this.shellCasters)mesh.castShadow=false;this.shellCasters.clear();
   this.nearbyShells=[];this.districtJobs.dispose();this.jobs.dispose();this.finish.dispose();
   for(const d of this.districtCache)this.releaseDistrict(d);
   this.districts=[];this.selectedDistricts.clear();

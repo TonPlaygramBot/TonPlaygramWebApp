@@ -1,0 +1,4 @@
+# Maintained lawn material
+The park ground layer reuses its exact mapped and clipped surfaces. Standard city lawns use [Poly Haven Leafy Grass](https://polyhaven.com/a/leafy_grass), a 2 m scan by Charlotte Baglioni, CC0. Terrain, Racing and the existing dirt-path maps remain untouched. This is a representative maintained lawn material, not a claim to have photographed the surface in Tirana.
+
+Source: Poly Haven 1K JPG color, OpenGL normal and roughness. The color map is 1024²; normal and roughness maps are downsampled to 512² (Lanczos) and stored as WebP. Color is sRGB; normal and roughness remain linear. The three channels share a world-metre UV projection with the same existing procedural field and no added draw calls or shader texture lookups. When a map fails to load, the shader can still present a green color instead of sampling a missing image.

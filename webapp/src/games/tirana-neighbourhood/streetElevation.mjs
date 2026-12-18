@@ -109,8 +109,10 @@ export function streetElevation(building, length, rows, start) {
   }
   case '1268839477':{ // Todi Shkurti: brick pilasters and horizontal rails above the shop level.
    const clay=0x9f5042, stone=0xe2d7c2, metal=0x55585a;
-   for(const f of [.09,.501,.938])
+   for(const f of [.09,.501,.938]){
     add(f*length,3.25+skinHeight/2,.051,length*.102,skinHeight,.092,clay);
+    parts[parts.length-1].surface=1; // fired-clay relief
+   }
    upper((y,i)=>{
     for(const f of [.274,.745]){
      const u=f*length, w=.315*length;
@@ -139,6 +141,7 @@ export function streetElevation(building, length, rows, start) {
      // Keep the openings distinct, including half-drawn and closed shutters.
      const drop=(i+j)%5===0?1.76:(j%3===1?1.08:.33);
      add(u,y+.84-drop/2,.224,2.39,drop,.038,shutter);
+     parts[parts.length-1].surface=2; // horizontal shutter slats
      add(u,y+.84-drop,.247,2.4,.052,.034,0x8b8479);
     }
    });

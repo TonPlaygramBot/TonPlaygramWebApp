@@ -43,3 +43,18 @@ it('shares one turf draw across hosts and keeps clipped paths, buildings and the
     }
   }finally{textures.mockRestore();}
 });
+
+it('only the opted-in city park downloads the replacement lawn texture set',()=>{
+ const loader=vi.spyOn(T.TextureLoader.prototype,'load').mockImplementation(()=>new T.Texture());
+ try{
+  for(const [options,expected] of [[{},'grass_path_2-'],[{parkFinish:'leafy-lawn'},'leafy-grass-']] as const){
+   loader.mockClear();
+   const layer=new GroundDetailLayer(world,options);
+   try {
+    const maps=loader.mock.calls.map(call=>String(call[0])).filter(url=>url.includes('leafy-grass-')||url.includes('grass_path_2-'));
+    expect(maps).toHaveLength(3);
+    expect(maps.every(url=>url.includes(expected))).toBeTruthy();
+   }finally{layer.dispose();}
+  }
+ }finally{loader.mockRestore();}
+});

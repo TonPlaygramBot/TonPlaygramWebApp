@@ -16,6 +16,7 @@ import type {WORLD} from '../tiranastreets/shared/world.mjs';
 export {karlTopiaIsland} from '../tirana-landmarks/junctionLandmarks.mjs';
 
 /** Race-only exclusion affects whole furnishings, never shared map footprints. */
+export type ParkAttractionOptions = {riniaWaterFinish?:boolean};
 export class ParkAttractions {
  readonly group=new T.Group();
  readonly parks:MappedParkLife;
@@ -27,7 +28,7 @@ export class ParkAttractions {
  private fountain?:RiniaFountain;
  private opera?:OperaFountain;
  private dead=false;
- constructor(world:typeof WORLD,options:StreetDetailOptions={}){
+ constructor(world:typeof WORLD,options:StreetDetailOptions&ParkAttractionOptions={}){
   const blocked=options.track?ribbonExclusion(options.track):undefined;
   this.parks=new MappedParkLife(options);
   this.durres=new DurresGardens(blocked);
@@ -41,7 +42,7 @@ export class ParkAttractions {
   const z=points.reduce((sum,p)=>sum+p[1],0)/points.length;
   const radius=Math.max(...points.map(p=>Math.hypot(p[0]-x,p[1]-z)))+2;
   // Do not just set visibility once: the fountain updates its own visibility.
-  if(!blocked?.(x,z,radius))this.fountain=new RiniaFountain();
+  if(!blocked?.(x,z,radius))this.fountain=new RiniaFountain(options.riniaWaterFinish);
   const pond=operaPond(world,blocked);
   if(pond){
    this.opera=new OperaFountain(pond);
