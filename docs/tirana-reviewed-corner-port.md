@@ -4,7 +4,7 @@ This is a narrow port of reviewed fronts from #26693 and #26700, plus the
 close-front battery queue from #26696, onto main. The wider #26676 branch mixes
 city assets with Career, Battle Royale, Racing and Revolucion changes and is
 not included. These five original OSM footprints retain all XY coordinates
-and untouched ground-level fronts. Paired February 2026 street views support
+and untouched ground-level fronts. Paired February and March 2026 street views support
 conservative visible storey counts and exact authored upper-facade edges.
 Original facade geometry, not photographs, ships in the app.
 
