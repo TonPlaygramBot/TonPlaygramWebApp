@@ -27,6 +27,13 @@ const heavyPacks = [
     gameSlugs: [],
     roots: ['assets/tirana-streets', 'assets/tirana-detail-kit', 'assets/tirana-landmarks', 'assets/blackwater'],
     excludeRoots: ['assets/tirana-streets/vehicle-collection'],
+    // Tirana 27's optional lawn finish is never used by Racing. The complete
+    // Home download scans the build independently and still includes these.
+    excludeFiles: [
+      'assets/tirana-streets/materials/leafy-grass-diff.webp',
+      'assets/tirana-streets/materials/leafy-grass-nor_gl.webp',
+      'assets/tirana-streets/materials/leafy-grass-rough.webp'
+    ],
     dependencies: ['shared-tirana-vehicles', 'shared-table-games']
   },
   {
