@@ -14,6 +14,7 @@ import {insideRing,seededParkPoints,roadCorridor,PAVING_REFERENCES} from './surf
 import {ribbonExclusion} from '../tirana-street-detail/roadDetailCore.mjs';
 import type {StreetDetailOptions} from '../tirana-street-detail/StreetDetailLayer';
 type Polygon=number[][][];
+export type ParkGroundOptions={parkFinish?:'leafy-lawn'};
 /** Add detail only inside recorded green/paved polygons. Trees are authored
  * infill within those boundaries, NOT claimed satellite-detected tree centres. */
 export class GroundDetailLayer {
@@ -22,7 +23,7 @@ export class GroundDetailLayer {
   private readonly courts:MappedCourts;
   private readonly median:MedianPlanting;
   private cells:{mesh:T.Object3D;x:number;z:number}[]=[];
-  constructor(world:any,options:StreetDetailOptions={},errors:string[]=[]){
+  constructor(world:any,options:StreetDetailOptions&ParkGroundOptions={},errors:string[]=[]){
     this.group.name='Tirana:mapped-park-ground-and-stone-paving';this.group.userData={references:PAVING_REFERENCES,accuracy:'Existing OSM area boundaries; authored textures and vegetation infill'};
     const waterCuts=(world.water||[]).flatMap((w:any)=>Array.isArray(w)?[w]:(w.line||[]).slice(1).map((b:number[],i:number)=>roadCorridor({a:w.line[i],b,w:w.width},.5)).filter(Boolean));
     const racingCuts=parkTrackCuts(options.track);
@@ -89,13 +90,16 @@ export class GroundDetailLayer {
       }
     }
     if(this.group.children.some(o=>o instanceof T.Mesh&&o.material===grass)){
-      grassSurface(grass);
+      const park=options.parkFinish==='leafy-lawn'&&options.profile!=='racing';
+      grassSurface(grass,park?'park':'terrain');
       grass.normalScale.set(.22,.22);
       const loader=new T.TextureLoader();
-      for(const [file,key] of [['grass_path_2-diff.jpg','map'],['grass_path_2-nor_gl.jpg','normalMap'],['grass_path_2-rough.jpg','roughnessMap']] as const){
+      for(const [channel,key] of [['diff','map'],['nor_gl','normalMap'],['rough','roughnessMap']] as const){
+        const file=park?`leafy-grass-${channel}.webp`:`grass_path_2-${channel}.jpg`;
         const t=loader.load('/assets/tirana-streets/materials/'+file,tex=>{
           if(this.dead){tex.dispose();return;}
           tex.wrapS=tex.wrapT=T.RepeatWrapping;
+          if(park)tex.anisotropy=4;
           if(key==='map')tex.colorSpace=T.SRGBColorSpace;
           grass[key]=tex;
           grass.needsUpdate=true;

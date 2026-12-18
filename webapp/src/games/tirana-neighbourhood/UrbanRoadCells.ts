@@ -342,6 +342,40 @@ function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pav
    shader.fragmentShader=shader.fragmentShader
    .replace('#include <color_fragment>',`#include <color_fragment>
     vec2 trafficWear=tiranaAsphaltWear(vUrbanSurface,vCorridorMaterial.y/127.-1.,vStreetBands);
+    // The source-selected concrete and compacted palettes previously
+    // inherited the repeating asphalt crack in all three scan channels.
+    // Mineral finishes reuse the existing world-metre weathering field.
+    float driveStyle=vCorridorMaterial.x;
+    bool concreteRoad=abs(driveStyle-12.)<.5||abs(driveStyle-19.)<.5;
+    bool compactedRoad=abs(driveStyle-17.)<.5||abs(driveStyle-20.)<.5;
+    vec2 foot=fwidth(vUrbanSurface);
+    if(concreteRoad||compactedRoad){
+     float metresPerPixel=max(foot.x,foot.y);
+     float detail=1.-smoothstep(.006,.032,metresPerPixel);
+     vec2 grainPoints=mat2(.93,.367,-.367,.93)*vUrbanSurface;
+     float grit=0.;
+     // World-space chips use two different projections and are filtered
+     // before a chip becomes subpixel; no new texture or repeating fissure.
+     if(detail>0.){
+      vec2 base=grainPoints*(concreteRoad?43.:25.);
+      vec2 cell=floor(base);
+      // Mix both integer coordinates before selecting intensity, size
+      // and offset. A linear hash yields obvious diagonal pore lines.
+      vec3 h=fract(cell.xyx*vec3(.1031,.1030,.0973));
+      h+=dot(h,h.yzx+33.33);
+      vec3 key=fract((h.xxy+h.yzz)*h.zyx);
+      vec2 offset=((fract(base)-.5)-(key.xy-.5)*.56)*vec2(1.,.83+key.x*.48);
+      float width=clamp(metresPerPixel*(concreteRoad?43.:25.),.012,.12);
+      float chip=.038+.092*key.y;
+      float grain=1.-smoothstep(chip*.62,chip+width,length(offset));
+      grit=grain*(key.x-.41)*step(concreteRoad?.56:.32,key.z)*detail;
+     }
+     float washed=urbanMottle(grainPoints*(concreteRoad?1.35:3.4))-.5;
+     float richness=concreteRoad?1.+.28*washed+.62*grit:1.+.37*washed+1.10*grit;
+     vec3 bed=concreteRoad?vec3(.355,.365,.357):vec3(.216,.188,.154);
+     diffuseColor.rgb=diffuse*bed*richness;
+     trafficWear=vec2(1.);
+    }
     float finishGrade=vCorridorMaterial.x-(vCorridorMaterial.x>28.5?28.:25.);
     float blend=0.;
     if(finishGrade>.5){
@@ -356,13 +390,18 @@ function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pav
     diffuseColor.rgb*=trafficWear.x;`)
    .replace('#include <normal_fragment_maps>',`vec3 asphaltUp=normal;
     #include <normal_fragment_maps>
-    if(blend>0.)normal=normalize(mix(normal,asphaltUp,blend*.65));`)
+    if(concreteRoad||compactedRoad)normal=asphaltUp;
+    else if(blend>0.)normal=normalize(mix(normal,asphaltUp,blend*.65));`)
    .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
-    roughnessFactor*=trafficWear.y;`);
+    roughnessFactor*=trafficWear.y;
+    // Keep the base roughness driven by CinematicAtmosphere, not the
+    // asphalt scan's fissures, for known non-asphalt drive surfaces.
+    if(concreteRoad||compactedRoad)
+     roughnessFactor=roughness*(concreteRoad?.92:1.);`);
    shader.fragmentShader=warpAsphaltUV(shader.fragmentShader,T.ShaderChunk,'vUrbanSurface','vStreetBands');
   }
  };
- material.customProgramCacheKey=()=> `tirana-shared-street-weathering-v15-${pavement?'pavement':'asphalt'}`;
+ material.customProgramCacheKey=()=> `tirana-shared-street-weathering-v16-${pavement?'pavement':'asphalt'}`;
 }
 
 /** One surface owner for the complete city. Cheap asphalt reaches the horizon;

@@ -1,0 +1,9 @@
+# Todi Shkurti: concrete and compacted road finishes
+
+The existing [Todi service surface audit](tirana-todi-service-surfaces.md) already mapped one concrete segment on OpenStreetMap way 713456858 and eight compacted segments on ways 467735895 and 1306937792. The former renderer changed their color but still rendered the asphalt scan's repeated fissure in diffuse, normal and roughness. This pass changes only the shared road material for the existing concrete and compacted palette IDs, including generic positively-tagged surfaces that already use those classes. It does not change any road classification, footprint, sidewalk, collision, navigation, asset bundle, or material count.
+
+Concrete is a tighter, muted mineral finish; compacted roads retain a warmer base and more varied granular patches. Grain is anchored in world metres and fades before it becomes subpixel. The normal and roughness no longer come from the asphalt scan, and weather-driven material roughness remains in use. Asphalt retains its existing three channels and road wear.
+
+This is authored visual treatment, not a new reconstruction of the currently installed pavement. The retained tags are © OpenStreetMap contributors under the repository’s existing ODbL notice. The [January 2024 municipal engineering study](https://prokurimetransparente.al/tenders/raport_teknik/171742244355243rap.pdf) identifies the study district around Todi Shkurti, Mihal Grameno and Zonja Curre and gives period streetscape context, not an as-built certification or measured reference for these exact two segments. No reference images were incorporated or redistributed and no third-party assets were added.
+
+Focused selector and material-adjacent checks: `node --test test/tiranaTodiServiceFinishes.test.mjs test/tiranaAsphaltWear.test.mjs`.

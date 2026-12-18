@@ -51,9 +51,27 @@ const turf=/* glsl */`
   diffuseColor.rgb *= meadow * (.032 + .70*blades + .56*grain) * (1. + .32*broad.y + .30*clusters.y);
 `;
 
+// Maintained park lawns use a 2 m leaf/blade scan instead of the rocky
+// path soil. Keep all three maps on the same coordinates.
+const parkTurf=/* glsl */`
+  vec2 p=vGrassMetres;
+  vec2 broad=texture2D(tiranaGrass,p*mat2(.78,.63,-.63,.78)/1890.).gb-.5;
+  vec2 clusters=texture2D(tiranaGrass,p*mat2(.94,-.34,.34,.94)/420.).ga-.5;
+  vec2 grassUV=(p+.32*broad+.12*clusters)*.5;
+  vec3 lawn=vec3(.146,.228,.073);
+  #ifdef USE_MAP
+    lawn=texture2D(map,grassUV).rgb;
+  #endif
+  float blades=texture2D(tiranaGrass,grassUV*2.5).r;
+  float dry=smoothstep(-.29,.39,broad.y+.42*clusters.y);
+  vec3 tone=mix(vec3(.95,1.05,.92),vec3(1.12,1.,.87),dry);
+  diffuseColor.rgb*=lawn*tone*(.92+.15*blades+.14*clusters.x);
+`;
+
 /** Use the same continuous field on translated terrain cells, river banks,
  * clipped parks and planting islands. Only the presentation changes. */
-export function grassSurface(material:T.MeshStandardMaterial){
+export function grassSurface(material:T.MeshStandardMaterial,profile:'terrain'|'park'='terrain'){
+  const park=profile==='park';
   const texture=field??=makeField();
   owners++;
   const release=()=>{
@@ -62,8 +80,8 @@ export function grassSurface(material:T.MeshStandardMaterial){
     if(owners===0){texture.dispose();field=undefined;}
   };
   material.addEventListener('dispose',release);
-  material.color.set(0x718c51);
-  material.customProgramCacheKey=()=> 'tirana-grass-metres-v1';
+  material.color.set(park?0xc6d1ab:0x718c51);
+  material.customProgramCacheKey=()=> park?'tirana-park-leafy-grass-v1':'tirana-grass-metres-v1';
   material.onBeforeCompile=shader=>{
     if(!shader.vertexShader.includes('#include <begin_vertex>') ||
        !shader.fragmentShader?.includes('#include <map_fragment>'))return;
@@ -72,7 +90,7 @@ export function grassSurface(material:T.MeshStandardMaterial){
       '#include <begin_vertex>\n vGrassMetres = (modelMatrix * vec4(transformed,1.)).xz;');
     // Keep normal, tangent frame and roughness registered to the same scan.
     shader.fragmentShader='varying vec2 vGrassMetres;\nuniform sampler2D tiranaGrass;\n'+shader.fragmentShader
-      .replace('#include <map_fragment>',turf)
+      .replace('#include <map_fragment>',park?parkTurf:turf)
       .replace('#include <roughnessmap_fragment>',T.ShaderChunk.roughnessmap_fragment.replaceAll('vRoughnessMapUv','grassUV'))
       .replace('#include <normal_fragment_begin>',T.ShaderChunk.normal_fragment_begin.replaceAll('vNormalMapUv','grassUV'))
       .replace('#include <normal_fragment_maps>',T.ShaderChunk.normal_fragment_maps.replaceAll('vNormalMapUv','grassUV'));

@@ -14,6 +14,7 @@ import {sourceSurfaceClass,installFacadePhotomaterials} from './facadePhotomater
 import {appendBuildingShell,shellGeometry,type ShellBatch} from './buildingShell';
 import {allRoof,resolveExterior,sourceBuildingColour,splitRestaurant,windowRows,taggedRoofColour} from './buildingAppearance';
 import {reviewedFrontage} from './reviewedFrontage.mjs';
+import {installStreetTrimFinish,streetTrimUv} from './streetTrimFinish';
 import {gorenjeBalconyParts} from './gorenjeBalconyParts.mjs';
 import {regionalWindowBayDimensions,regionalWindowHeight} from './wallWindows.mjs';
 import {cityFacadeCharacter} from './districtFacadeCharacter.mjs';
@@ -99,7 +100,7 @@ function appendCoping(e:FacadeEdge,top:number,p:number[],n:number[],uv:number[])
 }
 
 // Expand one unit box template into a single buffer per detailed wall.
-// Preserve the original triangle order, normals and UVs for the trim batch.
+// Preserve geometry. Only front-facing reviewed surfaces use metric UVs.
 function streetTrim(edge:FacadeEdge,base:number,parts:ReturnType<typeof reviewedFrontage>){
  const template=copingCorners??=copingTemplate(),count=template.length*parts.length;
  const positions=new Float32Array(count*3),normals=new Float32Array(count*3);
@@ -120,7 +121,8 @@ function streetTrim(edge:FacadeEdge,base:number,parts:ReturnType<typeof reviewed
    // The upper edge of an inclined awning is its inward -Z edge.
    const gain=part.recess?1-part.recess*(.5+(part.tilt?-v.z:v.y)):1;
    colors[i]=color.r*gain;colors[i+1]=color.g*gain;colors[i+2]=color.b*gain;
-   uv[j++]=v.u;uv[j++]=v.v;i+=3;
+   const finish=part.surface && v.nz>.9 ? streetTrimUv(part.surface,(v.x+.5)*part.w,(v.y+.5)*part.h) : null;
+   uv[j++]=finish?.[0]??v.u;uv[j++]=finish?.[1]??v.v;i+=3;
   }
  }
  return new T.BufferGeometry().setAttribute('position',new T.BufferAttribute(positions,3))
@@ -141,7 +143,7 @@ function combine(parts:T.BufferGeometry[]){
  * must not allocate/triangulate the whole region before the first frame. */
 export class MappedBuildingCells {
  readonly group=new T.Group();
- private balconyMaterial=new T.MeshStandardMaterial({vertexColors:true,roughness:.82});
+ private balconyMaterial=installStreetTrimFinish(new T.MeshStandardMaterial({vertexColors:true,roughness:.82}));
  private buckets:Bucket[]=[];
  private partyWalls:PartyWalls;
  private dedicatedRoots:T.Group[]=[];

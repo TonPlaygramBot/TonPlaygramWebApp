@@ -36,3 +36,17 @@ it('shares one seamless mipmapped field until the last terrain or park is releas
   park.dispose();park.dispose();
   expect(released).toHaveBeenCalledTimes(1);
 });
+
+it('park grass samples a lawn, keeps the normal and roughness registered, and leaves default terrain intact',()=>{
+  const park=new T.MeshStandardMaterial(),terrain=new T.MeshStandardMaterial();
+  grassSurface(park,'park');grassSurface(terrain);
+  try{
+    const p=compile(park),t=compile(terrain);
+    expect(park.customProgramCacheKey()).not.toBe(terrain.customProgramCacheKey());
+    expect(p.uniforms.tiranaGrass.value).toBe(t.uniforms.tiranaGrass.value);
+    expect(p.fragmentShader).toContain('lawn=texture2D(map,grassUV).rgb');
+    expect(p.fragmentShader).toMatch(/normalMap,\s*grassUV/);
+    expect(p.fragmentShader).toMatch(/roughnessMap,\s*grassUV/);
+    expect(t.fragmentShader).toContain('soil = texture2D(map, grassUV).rgb');
+  } finally {park.dispose();terrain.dispose();}
+});
