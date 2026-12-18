@@ -191,7 +191,7 @@ export class CityRenderer {
     this.scene.add(this.sunlight, this.sunlight.target);
     this.landscape=new LandscapeVisuals();
     this.scene.add(this.landscape.group);
-    this.atmosphere=new CinematicAtmosphere(this.scene,this.renderer);
+    this.atmosphere=new CinematicAtmosphere(this.scene,this.renderer,undefined,true);
     this.outdoorEnvironment=new OutdoorEnvironment(this.scene,this.renderer);
     this.forces.configure(this.renderer);
     this.racingFleet.configure(this.renderer);
