@@ -170,7 +170,7 @@ export class StreetSimulation {
       placed.push(npc);
     }
   }
-  beginMission(id,difficulty='normal') {
+  beginMission(id,difficulty='normal',completedJob=false) {
     if(this.player.health<=0 || this.player.arrest || !startSessionMission(this.state,id,difficulty))return false;
     if (this.body.resting) this.body.resting = false;
     this.lanaSki?.returnToBank();
@@ -185,7 +185,9 @@ export class StreetSimulation {
     cancelActions(this.player,this.body);this.approved=-1;
     this.job={parcel:false,vehicleId:this.player.carId||null,defend:0,stage:0,tutorial:[...this.body.tutorial],director:createMissionDirector({lastHealth:this.player.health,lastDamageAt:this.player.lastDamage})};
     this.state.streetMission={id:this.mission.id,director:this.job.director};
-    this.body.notice=this.mission.type==='free'?'Job complete. The city is yours.':this.mission.description;
+    this.body.notice=this.mission.type==='free'
+      ? (completedJob ? 'Job complete. The city is yours.' : 'Free roam. Explore Tirana or choose another job.')
+      : this.mission.description;
     return true;
   }
   get loot() { return this.state.pickups || []; }
