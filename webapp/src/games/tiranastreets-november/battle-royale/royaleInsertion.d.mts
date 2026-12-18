@@ -5,8 +5,8 @@ type Player={x:number;z:number;speed:number;heading:number;carId?:string|null;ai
 type Body={y:number;yaw:number;grounded:boolean;vx:number;vy:number;vz:number};
 type Chute={packed:boolean;open:boolean;royale?:boolean;steer?:number;brake?:number;target?:DropTarget};
 export const ROYALE_ORBIT:Readonly<{x:number;z:number;rx:number;rz:number;seconds:number}>;
-export type RoyaleInsertion={world:World;y:number;elapsed:number;released:boolean;fallback:XYZ;target?:DropTarget;releaseAt?:number};
-export type RoyaleInsertionSample=XYZ&{fx:number;fz:number;heading:number;progress:number;secondsLeft:number;canJump:boolean;autoJump:boolean;target?:DropTarget;inRange:boolean;dropSeconds?:number};
+export type RoyaleInsertion={world:World;y:number;elapsed:number;released:boolean;suspended?:boolean;fallback:XYZ;target?:DropTarget;releaseAt?:number};
+export type RoyaleInsertionSample=XYZ&{fx:number;fz:number;heading:number;progress:number;secondsLeft:number;canJump:boolean;autoJump:boolean;suspended:boolean;target?:DropTarget;inRange:boolean;dropSeconds?:number};
 export function royaleDropPoint(u:number,v:number):{x:number;z:number}|null;
 export function selectRoyaleDropTarget(route:RoyaleInsertion,u:number,v:number):boolean;
 export function createRoyaleInsertion(world:World):RoyaleInsertion|null;

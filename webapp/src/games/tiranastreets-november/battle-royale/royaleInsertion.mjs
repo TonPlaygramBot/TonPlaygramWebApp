@@ -26,7 +26,7 @@ export function royaleDropPoint(u,v){
  return {x:ROYALE_ORBIT.x+x*ROYALE_ORBIT.rx,z:ROYALE_ORBIT.z+z*ROYALE_ORBIT.rz};
 }
 export function selectRoyaleDropTarget(route,u,v){
- if(route.released)return false;
+ if(route.released||route.suspended)return false;
  const target=royaleDropPoint(u,v);
  if(!target)return false;
  const y=route.world.surface(target.x,target.z);
@@ -87,15 +87,16 @@ export function sampleRoyaleInsertion(route){
  const {x,z,dx,dz}=course(progress),v=Math.hypot(dx,dz),fx=dx/v,fz=dz/v;
  const launch={x,y:route.y-3,z};
  const inRange=!route.target||(canGlideTo(launch,route.target)&&hasGlideCorridor(route.world,launch,route.target));
- const canJump=!route.released&&route.elapsed>=OPEN&&inRange&&!!launchAt(route.world,launch);
+ const suspended=route.suspended===true;
+ const canJump=!suspended&&!route.released&&route.elapsed>=OPEN&&inRange&&!!launchAt(route.world,launch);
  const dropSeconds=route.target&&route.releaseAt!=null?Math.max(0,Math.ceil(route.releaseAt-route.elapsed)):undefined;
  return {x,y:route.y,z,fx,fz,heading:Math.atan2(-fx,-fz),progress,
   secondsLeft:Math.max(0,Math.ceil(ROYALE_ORBIT.seconds-route.elapsed)),
-  target:route.target,inRange,canJump,dropSeconds,
-  autoJump:!route.released&&(progress>=1||(dropSeconds===0&&canJump))};
+  target:route.target,inRange,canJump,dropSeconds,suspended,
+  autoJump:!suspended&&!route.released&&(progress>=1||(dropSeconds===0&&canJump))};
 }
 export function advanceRoyaleInsertion(route,dt){
- if(!route.released&&finite(dt)&&dt>0){
+ if(!route.suspended&&!route.released&&finite(dt)&&dt>0){
   const next=Math.min(ROYALE_ORBIT.seconds,route.elapsed+Math.min(dt,DELTA_LIMIT));
   // Sample the exact chosen door window even on slow frames. If that
   // window became blocked, subsequent ticks continue around the orbit.
