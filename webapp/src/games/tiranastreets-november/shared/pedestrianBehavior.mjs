@@ -143,8 +143,7 @@ export function pedestrianIntent(n,state,nearVehicles,nearPeople,world,neighbors
     n.behavior='walk';
   }
   let speed=panic?3.8:n.motion==='cycle'?4.2:n.role==='child'?1.9:1.05+(hash(n)%5)*.12;
-  const relaxPass=state.mode==='solo'&&n.kind==='civilian'&&!cafe&&n.motion==='walk'&&time>=(n.panicUntil||0);
-  ({goal,speed}=crowdSteering(n,goal,speed,neighbors,relaxPass?time:undefined));
+  ({goal,speed}=crowdSteering(n,goal,speed,neighbors));
   const dx=goal.x-n.x,dz=goal.z-n.z,len=Math.hypot(dx,dz)||1;
   const velocity={x:dx/len*speed,z:dz/len*speed},horizon=Math.min(1.8,len/Math.max(.01,speed));
   let glance;

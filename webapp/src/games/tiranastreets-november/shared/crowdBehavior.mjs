@@ -3,9 +3,6 @@
 const NEIGHBOR_LIMIT = 12;
 const PASS_HORIZON = .9;
 const PASS_CLEARANCE = .7;
-// Local, transient passing samples. No saved state or shared network timing.
-const settleHistory=new WeakMap();
-const PASS_HOLD=.34, PASS_SETTLE=.28;
 
 // Original relative-motion test, inspired by the look-ahead steering pattern
 // in Yuka (MIT): https://mugen87.github.io/yuka/ . No Yuka code is bundled.
@@ -44,44 +41,23 @@ export function crowdNeighbors(actor, people, radius = 2.4) {
 
 /** Passing stays on a short local waypoint. Moving the distant route endpoint
  * barely changed heading and left two opposing walkers stopped forever. */
-export function crowdSteering(actor, goal, speed, neighbors, time) {
-  if (!(speed > 0)) return { goal, speed };
+export function crowdSteering(actor, goal, speed, neighbors) {
+  if (!(speed > 0) || !neighbors.length) return { goal, speed };
   const dx = goal.x - actor.x, dz = goal.z - actor.z, length = Math.hypot(dx, dz);
   if (length < .1) return { goal, speed };
   const ux = dx / length, uz = dz / length;
-  let blocker, pressure = 0;
-  const previous=Number.isFinite(time)?settleHistory.get(actor):undefined;
-  let nearPass=false;
+  let blocked = false, pressure = 0;
   for (const { actor: other, distanceSq } of neighbors) {
     const x = other.x - actor.x, z = other.z - actor.z;
-    if (!blocker && approachingWalker(other, x, z, ux, uz, speed)) blocker=other;
-    if(previous?.goal===goal&&time>=previous.at&&time-previous.confirmedAt<PASS_HOLD&&other.id===previous.id&&distanceSq<1.6**2&&x*ux+z*uz>-.28)
-      nearPass=true;
+    if (!blocked && approachingWalker(other, x, z, ux, uz, speed)) blocked = true;
     if (distanceSq < 1.8 ** 2) pressure++;
   }
-  // Finish an already-started pass even if the closest-point test flickers
-  // while the same walker is still beside us. Fade, don't snap, on release.
-  const blocked=Boolean(blocker)||nearPass;
-  let pass=blocked?1:0;
-  if (Number.isFinite(time)) {
-    const last=settleHistory.get(actor);
-    if (blocked) {
-      if(last&&last.goal===goal){
-        last.at=time;
-        if(blocker){last.id=blocker.id;last.confirmedAt=time;}
-      }else if(blocker)settleHistory.set(actor,{goal,at:time,confirmedAt:time,id:blocker.id});
-    } else if(last&&last.goal===goal&&time>=last.at&&time-last.at<PASS_SETTLE){
-      const t=(time-last.at)/PASS_SETTLE;
-      pass=1-t*t*(3-2*t);
-    } else if(last) settleHistory.delete(actor);
-  }
-  const freeSpeed=Math.min(speed,pressure>5?1.1:speed);
-  if (!pass) return { goal, speed: freeSpeed };
+  if (!blocked) return { goal, speed: Math.min(speed, pressure > 5 ? 1.1 : speed) };
   // Everyone keeps right relative to their own travel direction. Opposing
   // walkers therefore pass on opposite world-space sides, without coin flips.
-  const lookAhead = Math.min(1.8, length), side = .75*pass;
+  const lookAhead = Math.min(1.8, length), side = .75;
   return { goal: { x: actor.x + ux * lookAhead - uz * side, z: actor.z + uz * lookAhead + ux * side },
-    speed: freeSpeed+(Math.min(speed,pressure>5?.65:1.05)-freeSpeed)*pass };
+    speed: Math.min(speed, pressure > 5 ? .65 : 1.05) };
 }
 
 /** Resolve pre-existing overlaps with a capped correction, never a teleport.
