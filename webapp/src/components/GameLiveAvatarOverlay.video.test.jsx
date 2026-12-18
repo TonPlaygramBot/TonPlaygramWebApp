@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import GameLiveAvatarOverlay from './GameLiveAvatarOverlay.jsx';
 import AvatarTimer from './AvatarTimer.jsx';
 import PoolLiveAvatar from './PoolLiveAvatar.jsx';
+import SnookerMatchHud from '../pages/Games/SnookerMatchHud.tsx';
 import { buildGameLiveChatRoomId } from '../utils/liveVideoRoom.js';
 
 const { socket, listeners } = vi.hoisted(() => {
@@ -25,7 +26,7 @@ vi.mock('../utils/socket.js', () => ({ socket }));
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 describe.each(['checkersbattleroyal', 'poolroyale'])('%s shared live video', (defaultGame) => {
-  let root, container, navigate, getUserMedia, stream, connections, gameSlug;
+  let root, container, navigate, getUserMedia, stream, connections, gameSlug, photoWidth;
   const roomId = `live-${defaultGame}-match-42`;
   const avatarSize = defaultGame === 'poolroyale' ? '46.4px' : '52px';
   const track = (kind) => ({ kind, enabled: true, stop: vi.fn() });
@@ -63,8 +64,11 @@ describe.each(['checkersbattleroyal', 'poolroyale'])('%s shared live video', (de
     navigate = useNavigate();
     return <GameLiveAvatarOverlay gameSlug={gameSlug} onlineOnly={['checkersbattleroyal', 'poolroyale'].includes(gameSlug)}>
       <div data-live-video-blocking={blocked ? 'true' : 'false'}>
+        {gameSlug === 'snookerroyale' ? <SnookerMatchHud portrait avatarLayout={{}} player={{ name: 'You', score: 15 }}
+          opponent={{ name: 'Rival', score: 20 }} playerTurn /> : <>
         <div data-self-player="false" data-player-index="0">{gameSlug === 'poolroyale' ? <PoolLiveAvatar seat="opponent" alt="Rival" style={{ width: avatarSize, height: avatarSize }} /> : <AvatarTimer index={0} name="Rival" />}<span>Rival</span></div>
         <div data-self-player="true" data-player-index="1">{gameSlug === 'poolroyale' ? <PoolLiveAvatar seat="self" alt="You" style={{ width: avatarSize, height: avatarSize }} /> : <AvatarTimer index={1} name="You" isTurn active />}<span>You</span></div>
+        </>}
         <GameplayControls />
       </div>
     </GameLiveAvatarOverlay>;
@@ -83,6 +87,7 @@ describe.each(['checkersbattleroyal', 'poolroyale'])('%s shared live video', (de
   beforeEach(() => {
     vi.useFakeTimers();
     gameSlug = defaultGame;
+    photoWidth = defaultGame === 'poolroyale' ? 46.4 : 52;
     listeners.clear();
     socket.emit.mockClear();
     connections = [];
@@ -103,7 +108,7 @@ describe.each(['checkersbattleroyal', 'poolroyale'])('%s shared live video', (de
       const self = this.closest('[data-self-player="true"]');
       const opponent = this.closest('[data-self-player="false"]');
       const photo = this.tagName === 'IMG';
-      const width = photo ? gameSlug === 'poolroyale' ? 46.4 : 52 : 110;
+      const width = photo ? photoWidth : 110;
       return { top: self ? 560 : opponent ? 115 : 0, left: 139, width, height: photo ? width : 80, right: 139 + width, bottom: 640 };
     });
   });
@@ -581,6 +586,78 @@ describe.each(['checkersbattleroyal', 'poolroyale'])('%s shared live video', (de
       expect(button('Start voice call')).toBeNull();
       expect(button('End voice call')).toBeNull();
       expect(socket.emit).toHaveBeenCalledWith('liveChat:leave', { roomId });
+    });
+  }
+
+  if (defaultGame === 'checkersbattleroyal') {
+    it('tracks visible Snooker photos exactly, without covering controls or leaving a stale frame', async () => {
+      gameSlug = 'snookerroyale';
+      const snookerRoom = 'live-snookerroyale-match-42';
+      photoWidth = 38.6;
+      await mount();
+      await click('Turn on live avatar video');
+      const local = button('Turn off live avatar video');
+      expect(local.style.width).toBe('38.6px');
+      expect(local.style.padding).toBe('0px');
+      expect(local.style.border).toBe('0px');
+      await receive('liveChat:signal', { roomId: snookerRoom, fromSocketId: 'rival', participant: { displayName: 'Guest' }, data: { type: 'offer', sdp: { type: 'offer', sdp: 'mock' } } });
+      const remoteStream = makeStream();
+      await act(async () => connections[0].ontrack({ streams: [remoteStream] }));
+      const video = container.querySelector('video[aria-label="Guest live video"]');
+      expect(video.srcObject).toBe(remoteStream);
+      expect(video.muted).toBe(true);
+      expect(container.querySelector('audio[aria-label="Guest live audio"]').srcObject).toBe(remoteStream);
+      const remote = video.parentElement.parentElement;
+      expect(remote.style.width).toBe('38.6px');
+      expect(remote.style.height).toBe('38.6px');
+      expect(remote.style.top).toBe('115px');
+      expect(remote.style.border).toBe('0px');
+      expect(remote.classList.contains('pointer-events-none')).toBe(true);
+      expect(remote.textContent).toContain('Opponent microphone on');
+      const rival = container.querySelector('[data-snooker-avatar="opponent"]');
+      expect(rival.style.visibility).toBe('hidden');
+      expect(container.querySelector('[data-snooker-player="1"]').style.visibility).toBe('');
+      photoWidth = 41.25;
+      window.dispatchEvent(new Event('resize'));
+      await frame();
+      expect(remote.style.width).toBe('41.25px');
+      expect(local.style.width).toBe('41.25px');
+      await click('Take shot');
+      expect(container.querySelector('output').textContent).toBe('1');
+      await render(true);
+      expect(remote.style.opacity).toBe('0');
+      expect(local.style.pointerEvents).toBe('none');
+      await render();
+      await click('Turn off live avatar video');
+      expect(video.srcObject).toBeNull();
+      expect(rival.style.visibility).toBe('');
+    });
+
+    it('does not make camera available in Snooker practice or incomplete match links', async () => {
+      gameSlug = 'snookerroyale';
+      await mount('?mode=ai');
+      await act(async () => window.dispatchEvent(new CustomEvent('tonplaygram:live-avatar:start', { detail: { gameSlug } })));
+      await frame();
+      expect(button('Turn on live avatar video')).toBeNull();
+      await act(async () => navigate('/games/snookerroyale?mode=online'));
+      await frame();
+      expect(button('Turn on live avatar video')).toBeNull();
+      expect(getUserMedia).not.toHaveBeenCalled();
+      expect(socket.emit).not.toHaveBeenCalledWith('liveChat:join', expect.any(Object));
+    });
+
+    it('keeps a small non-Pool preview at full photo size and preserves Ludo floating video', async () => {
+      gameSlug = 'ludobattleroyal';
+      photoWidth = 28;
+      await mount();
+      await click('Turn on live avatar video');
+      const local = button('Turn off live avatar video');
+      expect(local.style.width).toBe('28px');
+      expect(local.style.height).toBe('28px');
+      expect(local.style.padding).toBe('0px');
+      expect(local.querySelector('video').classList.contains('object-cover')).toBe(true);
+      expect(local.querySelector('video').classList.contains('scale-x-[-1]')).toBe(true);
+      expect(container.querySelector('.h-36.w-28').style.minWidth).toBe('28px');
     });
   }
 

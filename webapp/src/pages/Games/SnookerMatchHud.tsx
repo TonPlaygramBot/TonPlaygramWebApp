@@ -31,6 +31,7 @@ export default function SnookerMatchHud({ player, opponent, playerTurn, shooting
       <div className="flex min-w-0 w-full flex-col">
         <div className="flex min-w-0 items-center gap-1.5">
           <img src={person.avatar || '/assets/icons/profile.svg'} alt={`${person.name} avatar`}
+            data-snooker-avatar={index === 0 ? 'self' : 'opponent'}
             width={POOL_AVATAR_SIZE_PX} height={POOL_AVATAR_SIZE_PX}
             style={{ width: POOL_AVATAR_SIZE_PX, height: POOL_AVATAR_SIZE_PX }}
             className={`h-10 w-10 shrink-0 rounded-full object-cover transition-all duration-150 ${active ? 'ring-2 ring-emerald-200 shadow-[0_0_16px_rgba(16,185,129,0.55)]' : ''}`} />
