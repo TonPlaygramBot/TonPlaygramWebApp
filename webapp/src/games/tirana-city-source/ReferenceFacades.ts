@@ -1,3 +1,4 @@
+import {financeFinishKind,financeFinishMaterial,financeFinishTile,financeFinishUV} from './FinanceFacadeFinish';
 import {POLICE_BLUE,policeLettering,policeNameBay} from './PoliceLettering';
 import {CORNER_GLASS,qemalCornerDetails} from './QemalStafaCorner';
 import {operaPalace,OPERA_WAY} from './OperaPalace';
@@ -31,12 +32,13 @@ export class ReferenceFacades {
   readonly group=new T.Group();
   private entries:{group:T.Group;x:number;z:number}[]=[];
   private materials=new Map<number|string,T.MeshStandardMaterial>();
+  private financeTile?:T.DataTexture;
   private opera?:ReturnType<typeof operaPalace>;
   private disposed=false;
   private mosque?:BlenderMosque;
   private parliament?:ParliamentEntrance;
   private podium?:TwinTowersFront;
-  constructor(world=WORLD, onlyIds?:ReadonlySet<string>) {
+  constructor(world=WORLD, onlyIds?:ReadonlySet<string>, {financeFinish=false}:{financeFinish?:boolean}={}) {
     this.group.name='Tirana:photo-referenced-institution-facades';
     if(!onlyIds || onlyIds.has(podiumId)){
       const edge=podiumFace(world.buildings.find(b=>b.id===podiumId));
@@ -256,8 +258,15 @@ export class ReferenceFacades {
       for(const [color,geometries] of parts){
         const geometry=mergeGeometries(geometries,false);geometries.forEach(g=>g.dispose());if(!geometry)continue;
         const glass=[MARKET_GLAZING,0x28434a,0x345663,0x354349,0x48605f,0x435c68,0x425864].includes(color);
-        if(!this.materials.has(color))this.materials.set(color,new T.MeshStandardMaterial({color,roughness:glass?.33:.88,metalness:glass?.22:0}));
-        const material=this.materials.get(color)!;
+        const finish=financeFinish?financeFinishKind(profile.style,color,profile.color,profile.trim):undefined;
+        const key=finish?`finance:${color}`:color;
+        if(finish)financeFinishUV(geometry);
+        if(!this.materials.has(key)){
+          if(finish&&finish!=='shutter')this.financeTile??=financeFinishTile();
+          this.materials.set(key,finish?financeFinishMaterial(color,finish,this.financeTile)
+            :new T.MeshStandardMaterial({color,roughness:glass?.33:.88,metalness:glass?.22:0}));
+        }
+        const material=this.materials.get(key)!;
         if(color===POLICE_BLUE){
           material.emissive.setHex(0x2465ff);material.emissiveIntensity=.94;
           material.roughness=.38;
@@ -293,5 +302,5 @@ export class ReferenceFacades {
     }
     for(const entry of this.entries)entry.group.visible=Math.hypot(entry.x-viewer.x,entry.z-viewer.z)<2400;
   }
-  dispose(){if(this.disposed)return;this.disposed=true;this.opera?.grain.dispose();this.podium?.dispose();this.mosque?.dispose();this.parliament?.dispose();this.group.removeFromParent();this.group.traverse(o=>{if(o instanceof T.Mesh||o instanceof T.LineSegments){o.geometry.dispose();if(o instanceof T.LineSegments)(o.material as T.Material).dispose();}});this.materials.forEach(m=>m.dispose());this.group.clear();}
+  dispose(){if(this.disposed)return;this.disposed=true;this.opera?.grain.dispose();this.financeTile?.dispose();this.podium?.dispose();this.mosque?.dispose();this.parliament?.dispose();this.group.removeFromParent();this.group.traverse(o=>{if(o instanceof T.Mesh||o instanceof T.LineSegments){o.geometry.dispose();if(o instanceof T.LineSegments)(o.material as T.Material).dispose();}});this.materials.forEach(m=>m.dispose());this.group.clear();}
 }
