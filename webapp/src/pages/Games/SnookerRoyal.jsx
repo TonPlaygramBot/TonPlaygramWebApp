@@ -120,7 +120,8 @@ import {
   normalizeSpinInput,
   SPIN_STUN_RADIUS
 } from './snookerRoyalSpinUtils.js';
-import { resolveCueBallContact, sampleCueStrokeTimeline } from './poolRoyaleCueStrokeTimeline.js';
+import { cueStrikeDuration, sampleCueStrokeTimeline } from './poolRoyaleCueStrokeTimeline.js';
+import { resolveCueShotClearance } from './shared/cueShotClearance.js';
 import { resolvePoolRoyalReleasePower } from './poolRoyaleShotState.js';
 import {
   deliverOrQueueSnookerShot,
@@ -1690,145 +1691,10 @@ const CUE_VISUAL_LIFT = BALL_R * 0.14; // lift the restored straight cue a bit h
 const CUE_Y = BALL_CENTER_Y - BALL_R * 0.085 + CUE_VISUAL_LIFT; // keep this morning's cue height, nudged slightly taller for mobile portrait
 const CUE_TIP_RADIUS = (BALL_R / 0.0525) * 0.006 * 1.5;
 const MAX_POWER_LIFT_HEIGHT = CUE_TIP_RADIUS * 9.6; // let full-power hops peak higher so max-strength jumps pop
-const SNOOKER_CUE_STRAIGHT_ON_TABLE = true; // restore this morning's Snooker Royal cue: flat, straight, and colinear with the aim line
-const CUE_BUTT_LIFT = SNOOKER_CUE_STRAIGHT_ON_TABLE ? 0 : BALL_R * 0.52; // keep the butt level in straight-table mode instead of tilting up
-const CUE_BUTT_CUSHION_CLEARANCE = SNOOKER_CUE_STRAIGHT_ON_TABLE ? 0 : BALL_R * 0.11; // straight-table mode must not tilt the butt up near cushions
-const CUE_CUSHION_LIFT_BIAS = SNOOKER_CUE_STRAIGHT_ON_TABLE ? 0 : BALL_R * 0.06; // straight-table mode must not add extra cushion lift
+const SNOOKER_CLEARANCE_MAX_PULL = BALL_R * (0.42 / 0.0525);
+const clampedCueFollow = power => BALL_R * (0.08 + power * 0.18);
 const CUE_LENGTH_MULTIPLIER = 1.35; // extend cue stick length so the rear section feels longer without moving the tip
 
-
-const SNOOKER_CUE_POSE_SCALE = BALL_R / 0.0525;
-const SNOOKER_CUE_IDLE_GAP = 0.012 * SNOOKER_CUE_POSE_SCALE;
-const SNOOKER_CUE_CONTACT_GAP = -CUE_TIP_RADIUS * 0.28; // let the leather tip visibly meet the cue ball instead of stopping with an air gap
-const SNOOKER_CUE_FOLLOW_GAP = -CUE_TIP_RADIUS * 0.62; // tiny post-impact compression that sells the forward push without spearing through the ball
-const SNOOKER_CUE_PULL_RANGE = 0.42 * SNOOKER_CUE_POSE_SCALE;
-const SNOOKER_CUE_BRIDGE_DIST = 0.28 * SNOOKER_CUE_POSE_SCALE;
-const SNOOKER_CUE_STRIKE_TIME = 0.12;
-const SNOOKER_CUE_HOLD_TIME = 0.05;
-const SNOOKER_CUE_RETURN_TIME = 0.16;
-
-function createSnookerRoyalCuePoseController() {
-  return {
-    disabled: false,
-    strikeClock: 0,
-    strikeLock: null
-  };
-}
-
-function applyProvidedCueEndpointPose(cueStick, cueBack, cueTip) {
-  if (!cueStick || !cueBack || !cueTip) return;
-  const cueDir = cueTip.clone().sub(cueBack);
-  if (cueDir.lengthSq() < 1e-8) return;
-  const buttDir = cueBack.clone().sub(cueTip).normalize();
-  cueStick.position.copy(cueBack).add(cueTip).multiplyScalar(0.5);
-  cueStick.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), buttDir);
-  cueStick.userData.providedCueBack = cueBack.clone();
-  cueStick.userData.providedCueTip = cueTip.clone();
-}
-
-function cuePoseEaseOutCubic(t) {
-  return 1 - Math.pow(1 - t, 3);
-}
-
-function cuePoseLerp(a, b, t) {
-  return a + (b - a) * t;
-}
-
-function cuePoseEaseInOutQuad(t) {
-  return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
-}
-
-function updateSnookerRoyalCuePose(controller, dt, options) {
-  if (!controller || controller.disabled) return;
-  const {
-    cue,
-    cueStick,
-    cueLen,
-    aimDir,
-    visible,
-    power = 0,
-    shooting = false,
-    cueAnimating = false,
-    tableCueVisible = false,
-    spinInput = { x: 0, y: 0 }
-  } = options || {};
-  const cuePos = cue?.pos;
-  if (!cueStick || !cueLen || !cuePos || !cue?.active || !visible) return;
-
-  controller.strikeClock = shooting || cueAnimating
-    ? (controller.strikeClock || 0) + Math.max(0, dt || 0)
-    : 0;
-
-  const aimForward = new THREE.Vector3(aimDir?.x ?? 0, 0, aimDir?.y ?? 1);
-  if (aimForward.lengthSq() < 1e-8) aimForward.set(0, 0, 1);
-  aimForward.normalize();
-  const activePower = THREE.MathUtils.clamp(power ?? 0, 0, 1);
-  const liveCueBallWorld = new THREE.Vector3(cuePos.x, CUE_Y, cuePos.y);
-  const strikeActive = Boolean(shooting || cueAnimating);
-  if (strikeActive && !controller.strikeLock) {
-    controller.strikeLock = {
-      cueBallWorld: liveCueBallWorld.clone(),
-      aimForward: aimForward.clone(),
-      power: activePower
-    };
-  } else if (!strikeActive) {
-    controller.strikeLock = null;
-  }
-  const lockedStrike = strikeActive ? controller.strikeLock : null;
-  const cueBallWorld = lockedStrike?.cueBallWorld?.clone?.() ?? liveCueBallWorld;
-  if (lockedStrike?.aimForward?.lengthSq?.() > 1e-8) {
-    aimForward.copy(lockedStrike.aimForward).normalize();
-  }
-
-  const aimSide = new THREE.Vector3(aimForward.z, 0, -aimForward.x).normalize();
-  const bridgeCuePoint = cueBallWorld.clone()
-    .addScaledVector(aimForward, -(SNOOKER_CUE_BRIDGE_DIST + BALL_R))
-    .setY(CUE_Y + 0.006 * SNOOKER_CUE_POSE_SCALE);
-  const pull = SNOOKER_CUE_PULL_RANGE * cuePoseEaseOutCubic(activePower);
-  const practiceStroke = !shooting && !cueAnimating && activePower > 0.02
-    ? Math.sin(performance.now() * 0.012) * 0.035 * SNOOKER_CUE_POSE_SCALE * (0.25 + activePower * 0.75)
-    : 0;
-  let gap = SNOOKER_CUE_IDLE_GAP;
-  const spinOffset = mapSpinForPhysics(spinInput);
-  if (activePower > 0.02 && !shooting && !cueAnimating) gap += pull + practiceStroke;
-  if (shooting || cueAnimating) {
-    const strikeClock = Math.max(0, controller.strikeClock || 0);
-    const strikeDuration = Math.max(SNOOKER_CUE_STRIKE_TIME, 1e-4);
-    const holdDuration = Math.max(SNOOKER_CUE_HOLD_TIME, 0);
-    const returnDuration = Math.max(SNOOKER_CUE_RETURN_TIME, 1e-4);
-    if (strikeClock <= strikeDuration) {
-      const t = THREE.MathUtils.clamp(strikeClock / strikeDuration, 0, 1);
-      gap = cuePoseLerp(
-        SNOOKER_CUE_IDLE_GAP + pull,
-        SNOOKER_CUE_CONTACT_GAP,
-        cuePoseEaseOutCubic(t)
-      );
-    } else if (strikeClock <= strikeDuration + holdDuration) {
-      gap = SNOOKER_CUE_FOLLOW_GAP;
-    } else {
-      const t = THREE.MathUtils.clamp(
-        (strikeClock - strikeDuration - holdDuration) / returnDuration,
-        0,
-        1
-      );
-      gap = cuePoseLerp(SNOOKER_CUE_FOLLOW_GAP, SNOOKER_CUE_IDLE_GAP, cuePoseEaseInOutQuad(t));
-    }
-  }
-  const providedCueTip = cueBallWorld.clone()
-    .addScaledVector(aimForward, -(BALL_R + gap))
-    .addScaledVector(aimSide, (spinOffset.x ?? 0) * BALL_R * 0.52)
-    .add(new THREE.Vector3(0, (spinOffset.y ?? 0) * BALL_R * 0.44, 0));
-  const providedCueBack = SNOOKER_CUE_STRAIGHT_ON_TABLE
-    ? providedCueTip.clone().addScaledVector(aimForward, -cueLen)
-    : bridgeCuePoint.clone()
-      .addScaledVector(aimForward, -(cueLen - SNOOKER_CUE_BRIDGE_DIST - BALL_R - gap))
-      .add(new THREE.Vector3(0, 0.024 * SNOOKER_CUE_POSE_SCALE, 0));
-  if (SNOOKER_CUE_STRAIGHT_ON_TABLE) {
-    providedCueBack.y = providedCueTip.y;
-  }
-  applyProvidedCueEndpointPose(cueStick, providedCueBack, providedCueTip);
-  cueStick.visible = Boolean(tableCueVisible || activePower > 0.02 || shooting || cueAnimating);
-}
 
 const MAX_BACKSPIN_TILT = THREE.MathUtils.degToRad(6.25);
 const CUE_LIFT_DRAG_SCALE = 0.0048;
@@ -13995,6 +13861,8 @@ const shotPowerRef = useRef(0);
     timerValueRef.current = timer;
   }, [timer]);
   const spinRef = useRef({ x: 0, y: 0 });
+  const spinStatusRef = useRef(null);
+  const resolveSpinDialRef = useRef(null);
   const spinRequestRef = useRef({ x: 0, y: 0 });
   const resetSpinRef = useRef(() => {});
   const tipGroupRef = useRef(null);
@@ -18509,6 +18377,7 @@ const shotPowerRef = useRef(0);
           cueStick.rotation.x = Number.isFinite(stroke.rotationX)
             ? stroke.rotationX
             : cueStick.rotation.x;
+          cueStick.rotation.z = Number.isFinite(stroke.rotationZ) ? stroke.rotationZ : 0;
           cueStick.visible = showCue;
           cueAnimating = showCue;
           if (!showCue) return;
@@ -18605,6 +18474,7 @@ const shotPowerRef = useRef(0);
                 settle: normalizeStrokeVec(cueStrokeRaw.settle ?? cueStrokeRaw.impact),
                 rotationX: Number.isFinite(cueStrokeRaw.rotationX) ? cueStrokeRaw.rotationX : 0,
                 rotationY: Number.isFinite(cueStrokeRaw.rotationY) ? cueStrokeRaw.rotationY : 0,
+                rotationZ: Number.isFinite(cueStrokeRaw.rotationZ) ? cueStrokeRaw.rotationZ : 0,
                 pullback: Math.max(0, cueStrokeRaw.pullbackDuration ?? cueStrokeRaw.pullback ?? 0),
                 forward: Math.max(0, cueStrokeRaw.forwardDuration ?? cueStrokeRaw.forward ?? 0),
                 settleTime: Math.max(
@@ -18668,6 +18538,7 @@ const shotPowerRef = useRef(0);
               if (Number.isFinite(stroke.rotationX)) {
                 cueStick.rotation.x = stroke.rotationX;
               }
+              cueStick.rotation.z = Number.isFinite(stroke.rotationZ) ? stroke.rotationZ : 0;
               cueStick.visible = true;
               cueAnimating = true;
               return;
@@ -18895,19 +18766,6 @@ const shotPowerRef = useRef(0);
           exit: (immediate = true) => exitTopView(immediate)
         };
         cameraUpdateRef.current = () => updateCamera();
-        const applySpinConstraints = (_aimVec, updateUi = false) => {
-          // The dial is a front view of the cue ball, independent of camera and
-          // table position. Cue obstruction is handled by cue elevation visuals.
-          const normalized = normalizeSpinInput(spinRequestRef.current || spinRef.current);
-          spinRequestRef.current = { ...normalized };
-          spinRef.current = { ...normalized };
-          spinLimitsRef.current = { ...DEFAULT_SPIN_LIMITS };
-          spinLegalityRef.current = { blocked: false, reason: '' };
-          if (updateUi) updateSpinDotPosition(normalized, false);
-          const magnitude = Math.hypot(normalized.x, normalized.y);
-          spinAppliedRef.current = { ...normalized, magnitude, mode: 'standard' };
-          return normalized;
-        };
         const drag = { on: false, x: 0, y: 0, moved: false };
         const galleryDrag = {
           active: false,
@@ -19643,113 +19501,8 @@ const shotPowerRef = useRef(0);
       cueStick.userData.body = cueBody;
       cueStick.userData.isCueStick = true;
       cueBodyRef.current = cueBody;
-      const buttLift = Math.min(CUE_BUTT_LIFT, cueLen);
-      const buttTilt = Math.asin(
-        Math.min(1, buttLift / Math.max(cueLen, 1e-4))
-      );
-      cueStick.userData.buttTilt = {
-        angle: buttTilt,
-        tipCompensation: Math.sin(buttTilt) * cueLen * 0.5,
-        buttHeightOffset: Math.sin(buttTilt) * cueLen,
-        length: cueLen
-      };
       const cueTipLocal = new THREE.Vector3(0, 0, -cueLen / 2);
       const cueButtLocal = new THREE.Vector3(0, 0, cueLen / 2);
-      const resolveCueButtTiltSign = (group, tilt) => {
-        if (!group || !Number.isFinite(tilt) || tilt === 0) return 1;
-        const rotY = group.rotation.y;
-        const rotZ = group.rotation.z;
-        TMP_EULER_A.set(tilt, rotY, rotZ);
-        TMP_VEC3_A.copy(cueButtLocal).applyEuler(TMP_EULER_A);
-        TMP_EULER_A.set(-tilt, rotY, rotZ);
-        TMP_VEC3_BUTT.copy(cueButtLocal).applyEuler(TMP_EULER_A);
-        return TMP_VEC3_A.y >= TMP_VEC3_BUTT.y ? 1 : -1;
-      };
-      const applyCueButtTilt = (group, extraTilt = 0) => {
-        if (!group) return;
-        const info = group.userData?.buttTilt;
-        const baseTilt = info?.angle ?? buttTilt;
-        const len = info?.length ?? cueLen;
-        const totalTilt = baseTilt + extraTilt;
-        const tiltSign = resolveCueButtTiltSign(group, totalTilt);
-        const signedTilt = totalTilt * tiltSign;
-        group.rotation.x = signedTilt;
-        if (info) {
-          info.tipCompensation = Math.sin(signedTilt) * len * 0.5;
-          info.current = signedTilt;
-          info.extra = signedTilt - baseTilt;
-          info.buttHeightOffset = Math.sin(signedTilt) * len;
-        }
-      };
-      const resolveCueTipTarget = (dir, pullAmount, spinWorld, options = {}) => {
-        const anchor = cueStickAnchorRef.current;
-        const useAnchor =
-          Boolean(options.forceAnchor) ||
-          Boolean(sliderInstanceRef.current?.dragging) ||
-          shooting ||
-          cueAnimating;
-        const baseX = useAnchor && Number.isFinite(anchor?.x) ? anchor.x : cue.pos.x;
-        const baseZ = useAnchor && Number.isFinite(anchor?.z) ? anchor.z : cue.pos.y;
-        return TMP_VEC3_CUE_TIP_TARGET.set(
-          baseX - dir.x * (CUE_TIP_GAP + pullAmount) + spinWorld.x,
-          CUE_Y + spinWorld.y,
-          baseZ - dir.z * (CUE_TIP_GAP + pullAmount) + spinWorld.z
-        );
-      };
-      const applyCueStickTransform = (tipTarget) => {
-        TMP_VEC3_CUE_TIP_OFFSET.copy(cueTipLocal).applyEuler(cueStick.rotation);
-        TMP_VEC3_CUE_BUTT_OFFSET.copy(cueButtLocal).applyEuler(cueStick.rotation);
-        cueStick.position.copy(tipTarget).sub(TMP_VEC3_CUE_TIP_OFFSET);
-        TMP_VEC3_BUTT.copy(cueStick.position).add(TMP_VEC3_CUE_BUTT_OFFSET);
-      };
-      const clampCueButtAboveCushion = (tipTarget) => {
-        if (!tipTarget) return;
-        const cushionTop = table?.userData?.cushionTopLocal;
-        if (!Number.isFinite(cushionTop)) return;
-        const info = cueStick.userData?.buttTilt;
-        const len = info?.length ?? cueLen;
-        if (!Number.isFinite(len) || len <= 1e-4) return;
-        const minButtHeight =
-          cushionTop + CUE_BUTT_CUSHION_CLEARANCE + CUE_CUSHION_LIFT_BIAS;
-        const requiredOffset = minButtHeight - tipTarget.y;
-        if (requiredOffset <= 0) return;
-        const requiredTilt = Math.asin(
-          THREE.MathUtils.clamp(requiredOffset / len, 0, 1)
-        );
-        const tiltSign = resolveCueButtTiltSign(cueStick, requiredTilt);
-        const signedRequiredTilt = requiredTilt * tiltSign;
-        if (
-          !Number.isFinite(signedRequiredTilt) ||
-          Math.abs(signedRequiredTilt) <= Math.abs(cueStick.rotation.x)
-        ) {
-          return;
-        }
-        cueStick.rotation.x = signedRequiredTilt;
-        if (info) {
-          info.tipCompensation = Math.sin(signedRequiredTilt) * len * 0.5;
-          info.current = signedRequiredTilt;
-          info.extra = signedRequiredTilt - (info.angle ?? 0);
-          info.buttHeightOffset = Math.sin(signedRequiredTilt) * len;
-        }
-        applyCueStickTransform(tipTarget);
-      };
-      const resolveCueObstructionTilt = (strength) => {
-        const obstructionTilt = strength * CUE_OBSTRUCTION_TILT;
-        const obstructionLift = strength * CUE_OBSTRUCTION_LIFT;
-        const liftDivisor = cueLen * 0.55;
-        const obstructionTiltFromLift =
-          obstructionLift > 0 ? Math.atan2(obstructionLift, liftDivisor) : 0;
-        return { obstructionTilt, obstructionLift, obstructionTiltFromLift };
-      };
-
-      const applyCueObstructionLift = (tipTarget, liftAmount) => {
-        if (!tipTarget || !Number.isFinite(liftAmount) || liftAmount <= 0) {
-          return tipTarget;
-        }
-        tipTarget.y += liftAmount;
-        return tipTarget;
-      };
-
       const paletteLength = CUE_FINISH_PALETTE.length || CUE_FINISH_OPTIONS.length || 1;
       const initialIndexRaw = cueStyleIndexRef.current ?? cueStyleIndex ?? 0;
       const initialIndex =
@@ -19944,11 +19697,9 @@ const shotPowerRef = useRef(0);
       cueBody.add(stripeOverlay);
 
       cueStick.position.set(cue.pos.x, CUE_Y, cue.pos.y + 1.2 * SCALE);
-      applyCueButtTilt(cueStick, 0);
       // thin side already faces the cue ball so no extra rotation
       cueStick.visible = false;
       table.add(cueStick);
-      const snookerCuePoseController = createSnookerRoyalCuePoseController();
       applySelectedCueStyle(cueStyleIndexRef.current ?? cueStyleIndex);
 
       let characterShotShooter = frameRef.current?.activePlayer === 'B' ? 'B' : 'A';
@@ -20826,73 +20577,150 @@ const shotPowerRef = useRef(0);
         return { side, vert, hasSpin };
       };
 
-      function resolveCueObstruction(
-        dirVec3,
-        pullDistance = cuePullTargetRef.current ?? 0,
-        viewCamera = null
-      ) {
-        if (!cue?.pos || !dirVec3) return 0;
-        if (viewCamera?.getWorldDirection) {
-          viewCamera.getWorldDirection(TMP_VEC3_CAM_DIR);
-          TMP_VEC3_CAM_DIR.y = 0;
-          if (TMP_VEC3_CAM_DIR.lengthSq() > 1e-8) {
-            TMP_VEC3_CAM_DIR.normalize();
-            if (TMP_VEC3_CAM_DIR.dot(dirVec3) < -0.15) {
-              return 0;
+      // The cue and balls are children of the same table group. Never compare
+      // their local positions against a rail's world-space Y or camera pose.
+      let cueClearanceBoxes;
+      let lastCueClearance;
+      const cueButtRadius = 0.03 * SCALE;
+      const cueAxisZ = new THREE.Vector3(0, 0, 1);
+      const boundsForCue = () => {
+        if (cueClearanceBoxes) return cueClearanceBoxes;
+        const result = [];
+        const clothY = BALL_CENTER_Y - BALL_R;
+        const y = table.userData.cushionTopLocal;
+        if (table.userData.mapping) {
+          for (const { start, end } of table.userData.mapping.segments) {
+            result.push({
+              min: { x: Math.min(start.x, end.x), y: clothY, z: Math.min(start.y, end.y) },
+              max: { x: Math.max(start.x, end.x), y, z: Math.max(start.y, end.y) }
+            });
+          }
+          const rail = table.getObjectByName('Object_81');
+          if (rail) {
+            table.updateWorldMatrix(true, true);
+            const tableInverse = new THREE.Matrix4().copy(table.matrixWorld).invert();
+            rail.geometry.computeBoundingBox();
+            const outer = rail.geometry.boundingBox.clone().applyMatrix4(tableInverse.multiply(rail.matrixWorld));
+            // The wooden trim is an outer ring, not a solid rectangle over the felt.
+            const m = table.userData.mapping;
+            const contour = m.contours.flat();
+            const loX = Math.min(...contour.map(p => p.x)), hiX = Math.max(...contour.map(p => p.x));
+            const loZ = Math.min(...contour.map(p => p.y)), hiZ = Math.max(...contour.map(p => p.y));
+            for (const [x1, z1, x2, z2] of [
+              [outer.min.x, loZ, loX, hiZ], [hiX, loZ, outer.max.x, hiZ],
+              [outer.min.x, outer.min.z, outer.max.x, loZ], [outer.min.x, hiZ, outer.max.x, outer.max.z]
+            ]) {
+              result.push({min:{x:x1,y:outer.min.y,z:z1},max:{x:x2,y:outer.max.y,z:z2}});
             }
+          } else {
+            // Retry once the authored table model has attached.
+            return result;
+          }
+        } else {
+          table.updateWorldMatrix(true, true);
+          const inverse = new THREE.Matrix4().copy(table.matrixWorld).invert();
+          const parts = table.userData.finish?.parts;
+          for (const region of [...(table.userData.cushions ?? []), ...(parts?.railMeshes ?? [])]) {
+            region.traverse(mesh => {
+              if (!mesh.isMesh) return;
+              mesh.geometry.computeBoundingBox();
+              const transform = new THREE.Matrix4().multiplyMatrices(inverse, mesh.matrixWorld);
+              result.push(mesh.geometry.boundingBox.clone().applyMatrix4(transform));
+            });
           }
         }
-        const backward = new THREE.Vector2(-dirVec3.x, -dirVec3.z);
-        if (backward.lengthSq() < 1e-8) return 0;
-        backward.normalize();
-        const origin = new THREE.Vector2(cue.pos.x, cue.pos.y);
-        const reach = cueLen + pullDistance + CUE_TIP_GAP;
-        const clearanceSq = CUE_OBSTRUCTION_CLEARANCE * CUE_OBSTRUCTION_CLEARANCE;
-        let strength = 0;
-        const applyRailObstruction = (railPos, axis) => {
-          const axisPos = axis === 'x' ? origin.x : origin.y;
-          const axisDir = axis === 'x' ? backward.x : backward.y;
-          let closestT = 0;
-          let distance = Math.abs(axisPos - railPos);
-          if (Math.abs(axisDir) > 1e-6) {
-            const tAtRail = (railPos - axisPos) / axisDir;
-            closestT = THREE.MathUtils.clamp(tAtRail, 0, reach);
-            const closestPos = axisPos + axisDir * closestT;
-            distance = Math.abs(closestPos - railPos);
-          }
-          if (distance > CUE_OBSTRUCTION_RAIL_CLEARANCE) return;
-          const depth = THREE.MathUtils.clamp(1 - closestT / reach, 0, 1);
-          const proximity = THREE.MathUtils.clamp(
-            1 - distance / CUE_OBSTRUCTION_RAIL_CLEARANCE,
-            0,
-            1
-          );
-          const influence = Math.max(proximity, 0.6 * proximity + 0.4 * depth);
-          strength = Math.max(strength, influence * CUE_OBSTRUCTION_RAIL_INFLUENCE);
+        cueClearanceBoxes = result;
+        return result;
+      };
+      const solveCue = (direction, rawSpin, power, baseElevation = 0) => {
+        const forward = new THREE.Vector3(direction?.x ?? 0, 0, direction?.y ?? 1);
+        if (forward.lengthSq() < 1e-8) forward.set(0, 0, 1);
+        forward.normalize();
+        const spin = normalizeSpinInput(rawSpin);
+        const center = new THREE.Vector3(cue.pos.x, BALL_CENTER_Y, cue.pos.y);
+        const desiredPull = SNOOKER_CLEARANCE_MAX_PULL * (1 - (1 - power) ** 3);
+        const follow = clampedCueFollow(power);
+        const left = new THREE.Vector3(-forward.z, 0, forward.x);
+        const allBoxes = boundsForCue();
+        const layout = balls.filter(b => b !== cue && b?.active);
+        const key = [center.x,center.z,forward.x,forward.z,spin.x,spin.y,power,baseElevation,
+          ...layout.flatMap(b=>[b.pos.x,b.pos.y,b.lift ?? 0])].join('|');
+        if (lastCueClearance?.key === key && lastCueClearance.boxes === allBoxes) return lastCueClearance.result;
+        const reach = cueButtLocal.z - cueTipLocal.z + desiredPull + BALL_R * 3;
+        const slack = BALL_R * 3 + cueButtRadius;
+        const endpoint = center.clone().addScaledVector(forward, -reach);
+        const minX = Math.min(endpoint.x, center.x) - slack, maxX = Math.max(endpoint.x, center.x) + slack;
+        const minZ = Math.min(endpoint.z, center.z) - slack, maxZ = Math.max(endpoint.z, center.z) + slack;
+        const boxes = allBoxes.filter(b=>b.max.x>=minX && b.min.x<=maxX && b.max.z>=minZ && b.min.z<=maxZ);
+        const obstacles = layout.filter(b=>b.pos.x>=minX && b.pos.x<=maxX && b.pos.y>=minZ && b.pos.y<=maxZ)
+          .map(b=>({x:b.pos.x,y:BALL_CENTER_Y + (b.lift ?? 0),z:b.pos.y,radius:BALL_R}));
+        const poseFor = (offset, elevation) => {
+          const axis = forward.clone().multiplyScalar(Math.cos(elevation)).setY(-Math.sin(elevation));
+          const {side, vert} = computeSpinOffsets(offset, spinRangeRef.current);
+          const offsetWorld = left.clone().multiplyScalar(side);
+          offsetWorld.y = CUE_Y - BALL_CENTER_Y + vert;
+          offsetWorld.clampLength(0, BALL_R * 0.85);
+          // The UI selects an actual point on the rear hemisphere. Tilting
+          // the shaft must not silently move a draw contact higher on the ball.
+          const backDepth = Math.sqrt(Math.max(0, BALL_R ** 2 - offsetWorld.lengthSq()));
+          const normal = offsetWorld.addScaledVector(forward, -backDepth).normalize();
+          const tip = center.clone().addScaledVector(normal, BALL_R + CUE_TIP_RADIUS)
+            .addScaledVector(axis, CUE_TIP_RADIUS);
+          const back = tip.clone().addScaledVector(axis, cueTipLocal.z - cueButtLocal.z);
+          return {axis, tip, back};
         };
-        applyRailObstruction(RAIL_LIMIT_X, 'x');
-        applyRailObstruction(-RAIL_LIMIT_X, 'x');
-        applyRailObstruction(RAIL_LIMIT_Y, 'y');
-        applyRailObstruction(-RAIL_LIMIT_Y, 'y');
-        balls.forEach((b) => {
-          if (!b?.active || b === cue) return;
-          const delta = b.pos.clone().sub(origin);
-          const along = delta.dot(backward);
-          if (along < 0 || along > reach) return;
-          const lateralSq = delta.lengthSq() - along * along;
-          if (lateralSq > clearanceSq) return;
-          const lateral = Math.sqrt(Math.max(lateralSq, 0));
-          const proximity = THREE.MathUtils.clamp(
-            1 - lateral / CUE_OBSTRUCTION_CLEARANCE,
-            0,
-            1
-          );
-          const depth = THREE.MathUtils.clamp(1 - along / reach, 0, 1);
-          const influence = Math.max(proximity, 0.6 * proximity + 0.4 * depth);
-          strength = Math.max(strength, influence);
-        });
-        return strength;
-      }
+        let result;
+        for (const pull of [desiredPull, desiredPull * 0.55, desiredPull * 0.25, 0]) {
+          const idle = BALL_R * 0.12;
+          const solved = resolveCueShotClearance({
+            spin, baseElevation, maxElevation: THREE.MathUtils.degToRad(30),
+            balls: obstacles, boxes, clothY: BALL_CENTER_Y - BALL_R,
+            tipRadius: CUE_TIP_RADIUS, buttRadius: cueButtRadius,
+            posesFor: (offset, elevation) => {
+              const pose = poseFor(offset, elevation);
+              return [
+                {...pose, pull: Math.max(idle, pull)},
+                {tip: pose.tip.clone().addScaledVector(pose.axis, follow),
+                  back: pose.back.clone().addScaledVector(pose.axis, follow)}
+              ];
+            }
+          });
+          // Prefer a shorter physical stroke to discarding a reachable offset.
+          if (!result || (!solved.blocked && (
+            result.blocked || Math.hypot(solved.spin.x, solved.spin.y) > Math.hypot(result.spin.x, result.spin.y)
+          ))) result = {...solved, pull, idle, follow};
+          if (!solved.blocked && !solved.limited) break;
+          if (pull === 0) break;
+        }
+        if (!result.blocked) Object.assign(result, poseFor(result.spin, result.elevation));
+        lastCueClearance = {key, boxes:allBoxes, result};
+        return result;
+      };
+      const poseCue = (solution, pull) => {
+        cueStick.quaternion.setFromUnitVectors(cueAxisZ, solution.axis.clone().negate());
+        TMP_VEC3_CUE_TIP_OFFSET.copy(cueTipLocal).applyQuaternion(cueStick.quaternion);
+        TMP_VEC3_CUE_BUTT_OFFSET.copy(cueButtLocal).applyQuaternion(cueStick.quaternion);
+        cueStick.position.copy(solution.tip).addScaledVector(solution.axis, -pull).sub(TMP_VEC3_CUE_TIP_OFFSET);
+        TMP_VEC3_BUTT.copy(cueStick.position).add(TMP_VEC3_CUE_BUTT_OFFSET);
+      };
+      const applyLegalSpin = (solution) => {
+        spinRef.current = solution.spin;
+        const blocked = solution.blocked || solution.limited;
+        spinLegalityRef.current = { blocked, reason: blocked ? 'cue-clearance' : '' };
+        spinAppliedRef.current = {...solution.spin, magnitude: Math.hypot(solution.spin.x,solution.spin.y), mode:'standard'};
+        updateSpinDotPosition(solution.spin, blocked);
+        const status = spinStatusRef.current;
+        if (status) {
+          const next = solution.blocked ? 'Cue blocked · change aim' : solution.limited ? 'Spin limited by clearance' : '';
+          if (status.textContent !== next) status.textContent = next;
+          status.hidden = !next;
+        }
+      };
+
+      resolveSpinDialRef.current = requested => {
+        if (disposed || shooting || cueAnimating || !cue?.active || !allStopped(balls)) return;
+        applyLegalSpin(solveCue(aimDirRef.current, requested, powerRef.current ?? 0, resolveUserCueLift()));
+      };
 
       // Fire (slider triggers on release)
       const fire = (committedPowerOverride = null) => {
@@ -20919,6 +20747,9 @@ const shotPowerRef = useRef(0);
           replayPlaybackRef.current
         )
           return false;
+        const clearedShot = solveCue(aimDirRef.current, spinRequestRef.current, clampedPower, resolveUserCueLift());
+        applyLegalSpin(clearedShot);
+        if (clearedShot.blocked) return false;
         if (aiOpponentEnabled && currentHud?.turn === 1) {
           aiTurnShotCountRef.current += 1;
         }
@@ -21229,11 +21060,7 @@ const shotPowerRef = useRef(0);
               suspendedActionView = actionView;
             }
           }
-          const appliedSpin = applySpinConstraints(aimDir, true);
-          const liftAngle = resolveUserCueLift();
-          const liftStrength = normalizeCueLift(liftAngle);
-          const physicsSpin = mapSpinForPhysics(appliedSpin);
-          const ranges = spinRangeRef.current || {};
+          const physicsSpin = mapSpinForPhysics(clearedShot.spin);
           let shotImpactApplied = false;
           const applyCueBallImpact = () => {
             if (shotImpactApplied) return;
@@ -21295,95 +21122,20 @@ const shotPowerRef = useRef(0);
           if (cue?.pos) {
             cueStickAnchorRef.current.set(cue.pos.x, CUE_Y, cue.pos.y);
           }
-          const backInfo = calcTarget(
-            cue,
-            aimDir.clone().multiplyScalar(-1),
-            balls
-          );
-          const rawMaxPull = Math.max(0, backInfo.tHit - cueLen - CUE_TIP_GAP);
-          const maxPull = Number.isFinite(rawMaxPull) ? rawMaxPull : CUE_PULL_BASE;
-          const pullTarget = computePullTargetFromPower(clampedPower, maxPull);
-          const pulledNow = cuePullCurrentRef.current ?? pullTarget;
-          const startPull = THREE.MathUtils.clamp(
-            Math.max(pulledNow, pullTarget),
-            0,
-            Math.max(maxPull + CUE_PULL_VISUAL_FUDGE, CUE_PULL_MIN_VISUAL)
-          );
-          const visualPull = applyVisualPullCompensation(startPull, dir);
-          cuePullCurrentRef.current = startPull;
-          cuePullTargetRef.current = startPull;
-          const cuePerp = new THREE.Vector3(-dir.z, 0, dir.x);
-          if (cuePerp.lengthSq() > 1e-8) cuePerp.normalize();
-          const { side: contactSide, vert: contactVert, hasSpin } = computeSpinOffsets(
-            appliedSpin,
-            ranges
-          );
-          const spinWorld = new THREE.Vector3(
-            cuePerp.x * contactSide,
-            contactVert,
-            cuePerp.z * contactSide
-          );
-          clampCueTipOffset(spinWorld);
-          const obstructionStrength = resolveCueObstruction(
-            dir,
-            startPull,
-            isOpponentShot ? camera : activeRenderCameraRef.current ?? camera
-          );
-          const { obstructionTilt, obstructionLift, obstructionTiltFromLift } =
-            resolveCueObstructionTilt(obstructionStrength);
-          const tiltAmount = hasSpin ? Math.max(0, appliedSpin.y || 0) : 0;
-          const extraTilt = MAX_BACKSPIN_TILT * tiltAmount + liftAngle;
-          cueStick.rotation.y = Math.atan2(dir.x, dir.z) + Math.PI;
-          applyCueButtTilt(
-            cueStick,
-            extraTilt + obstructionTilt + obstructionTiltFromLift
-          );
-          if (tipGroupRef.current) {
-            tipGroupRef.current.position.set(0, 0, -cueLen / 2);
-          }
-          TMP_VEC3_CUE_TIP_OFFSET.copy(cueTipLocal).applyEuler(cueStick.rotation);
-          TMP_VEC3_CUE_BUTT_OFFSET.copy(cueButtLocal).applyEuler(cueStick.rotation);
-          const buildCuePosition = (pullAmount = visualPull) => {
-            const tipTarget = resolveCueTipTarget(dir, pullAmount, spinWorld);
-            applyCueObstructionLift(tipTarget, obstructionLift);
-            return new THREE.Vector3(tipTarget.x, tipTarget.y, tipTarget.z)
-              .sub(TMP_VEC3_CUE_TIP_OFFSET);
-          };
-          const idlePos = buildCuePosition(0);
-          const pullPos = buildCuePosition(visualPull);
-          cueStick.position.copy(idlePos);
-          TMP_VEC3_BUTT.copy(cueStick.position).add(TMP_VEC3_CUE_BUTT_OFFSET);
+          poseCue(clearedShot, clearedShot.idle);
+          const idlePos = cueStick.position.clone();
+          poseCue(clearedShot, Math.max(clearedShot.idle,clearedShot.pull));
+          const pullPos = cueStick.position.clone();
+          poseCue(clearedShot, 0);
+          const impactPos = cueStick.position.clone();
+          const settlePos = impactPos.clone().addScaledVector(clearedShot.axis, clearedShot.follow);
           cueAnimating = true;
-          const pullbackDuration = 115;
-          const strikeDuration = 110;
-          const holdDuration = 45;
-          const returnDuration = 95;
-          const cueAxis = new THREE.Vector3(0, 0, -1)
-            .applyEuler(cueStick.rotation)
-            .normalize();
-          const ballCenter = new THREE.Vector3(cue.pos.x, BALL_CENTER_Y, cue.pos.y);
-          const idleTip = idlePos.clone().add(TMP_VEC3_CUE_TIP_OFFSET);
-          const contactTip = resolveCueBallContact(
-            ballCenter,
-            cueAxis,
-            idleTip.clone().sub(ballCenter),
-            BALL_R,
-            CUE_TIP_RADIUS
-          );
-          const impactPos = contactTip.sub(TMP_VEC3_CUE_TIP_OFFSET);
-          // Follow-through starts only after the cap has reached the sphere.
-          const followExtra = THREE.MathUtils.lerp(
-            BALL_R * 0.26,
-            BALL_R * 0.72,
-            clampedPower
-          );
-          const followDirection = impactPos.clone().sub(pullPos);
-          if (followDirection.lengthSq() > 1e-8) {
-            followDirection.normalize();
-          }
-          const settlePos = impactPos
-            .clone()
-            .addScaledVector(followDirection, followExtra);
+          // Full strokes wind up longer and reach the ball faster. Impact
+          // still fires exactly where the leather cap reaches the sphere.
+          const pullbackDuration = THREE.MathUtils.lerp(90, 180, clampedPower);
+          const strikeDuration = cueStrikeDuration(clampedPower, 110);
+          const holdDuration = THREE.MathUtils.lerp(36, 59, clampedPower);
+          const returnDuration = THREE.MathUtils.lerp(90, 140, clampedPower);
           const cameraForCueVisibility =
             activeRenderCameraRef.current ?? cameraRef.current ?? camera;
           const cueBallY = cue?.pos ? CUE_Y : BALL_CENTER_Y;
@@ -21397,8 +21149,8 @@ const shotPowerRef = useRef(0);
           cueStick.position.copy(idlePos);
           const startTime = performance.now();
           const pullEndTime = startTime + pullbackDuration;
-          const impactTime = pullEndTime + strikeDuration;
-          const holdEndTime = impactTime + holdDuration;
+          const impactTime = pullEndTime + strikeDuration * 0.88;
+          const holdEndTime = pullEndTime + strikeDuration + holdDuration;
           const returnTime = holdEndTime + returnDuration;
           const forwardPreviewHold = impactTime + CUE_IMPACT_CAMERA_HOLD_MS;
           powerImpactHoldRef.current = Math.max(
@@ -21466,6 +21218,7 @@ const shotPowerRef = useRef(0);
               idle: serializeVector3Snapshot(idlePos),
               rotationX: cueStick.rotation.x,
               rotationY: cueStick.rotation.y,
+              rotationZ: cueStick.rotation.z,
               pullbackDuration,
               forwardDuration: strikeDuration,
               settleDuration: holdDuration,
@@ -21489,17 +21242,16 @@ const shotPowerRef = useRef(0);
               pullbackDuration,
               strikeDuration,
               holdDuration,
-              animationStyle: 'linear',
+              animationStyle: 'classic',
               strikeWindowRatio: 0.12,
               hitArmRatio: 0.88
             });
             if (sample.phase === 'pullback') {
               cueStick.position.lerpVectors(idlePos, pullPos, easeInOutQuad(sample.t));
             } else if (sample.phase === 'release' || sample.phase === 'strike') {
-              const strikeEase = easeOutCubic(sample.t);
-              cueStick.position.lerpVectors(pullPos, impactPos, strikeEase);
+              cueStick.position.lerpVectors(pullPos, impactPos, sample.t);
             } else if (sample.phase === 'hold') {
-              cueStick.position.lerpVectors(impactPos, settlePos, easeInOutQuad(sample.t));
+              cueStick.position.lerpVectors(impactPos, settlePos, easeInOutQuad(THREE.MathUtils.clamp((now - pullEndTime - strikeDuration) / holdDuration,0,1)));
             } else if (now <= returnTime && returnDuration > 0) {
               const t = THREE.MathUtils.clamp((now - holdEndTime) / returnDuration, 0, 1);
               cueStick.position.lerpVectors(settlePos, idlePos, easeInOutQuad(t));
@@ -23152,6 +22904,30 @@ const shotPowerRef = useRef(0);
             if (Number.isFinite(executionError) && executionError) {
               dir.rotateAround(new THREE.Vector2(), THREE.MathUtils.clamp(executionError, -0.035, 0.035));
             }
+            const initialAiCue = solveCue(dir, plan.spin, plan.power);
+            if (initialAiCue.blocked) {
+              const safety = normalizeAiPlanAim(options.bestSafety ?? null);
+              const escapeDir = safety?.aimDir?.clone()?.normalize();
+              if (escapeDir && !solveCue(escapeDir, safety.spin, plan.power).blocked) {
+                dir.copy(escapeDir);
+                plan = { ...safety, power: plan.power };
+              } else {
+                let legal = false;
+                for (const turn of [0.16,-0.16,0.32,-0.32,0.64,-0.64,1.26,-1.26,Math.PI]) {
+                  const angled = dir.clone().rotateAround(new THREE.Vector2(), turn);
+                  if (solveCue(angled, null, plan.power).blocked) continue;
+                  const contact = calcTarget(cue, angled, balls);
+                  const first = toBallColorId(contact.targetBall?.id);
+                  if (!first || !frameRef.current?.ballOn?.includes(first)) continue;
+                  dir.copy(angled);
+                  plan = { ...plan, spin: { x: 0, y: 0 } };
+                  legal = true;
+                  break;
+                }
+                if (!legal) throw Error('No clear legal AI cue stroke');
+              }
+            }
+            aiPlanRef.current = { ...plan, aimDir: dir.clone() };
             aimDirRef.current.copy(dir);
             if (!topViewLockedRef.current) {
               topViewRef.current = false;
@@ -23200,6 +22976,7 @@ const shotPowerRef = useRef(0);
                 aiShotTimeoutRef.current = null;
                 if (disposed || hudRef.current?.turn !== 1 || hudRef.current?.over || shootingRef.current) return;
                 const committedSpin = aiPlanRef.current?.spin ?? { x: 0, y: 0 };
+                if (aiPlanRef.current?.aimDir) aimDirRef.current.copy(aiPlanRef.current.aimDir);
                 spinRef.current = { ...committedSpin };
                 spinRequestRef.current = { ...committedSpin };
                 applyCameraBlend(aiCueViewBlendRef.current ?? AI_CAMERA_DROP_BLEND);
@@ -23949,10 +23726,7 @@ const shotPowerRef = useRef(0);
           aimDir.lerp(tmpAim, timeAdjustedAimLerp);
           if (aimDir.lengthSq() > 1e-8) aimDir.normalize();
         }
-        const appliedSpin = applySpinConstraints(aimDir, true);
         const liftStrength = normalizeCueLift(resolveUserCueLift());
-        const physicsSpin = mapSpinForPhysics(appliedSpin);
-        const ranges = spinRangeRef.current || {};
         const newCollisions = new Set();
         let shouldSlowAim = false;
         // Aiming vizual
@@ -23969,13 +23743,13 @@ const shotPowerRef = useRef(0);
         }
         const activeAiPlan = isAiTurn ? aiPlanRef.current : null;
         const canShowCue =
-          allStopped(balls) &&
+          !shooting && !cueAnimating && allStopped(balls) &&
           cue?.active &&
           !(currentHud?.over) &&
           !(inHandPlacementModeRef.current) &&
           (!(currentHud?.inHand) || cueBallPlacedFromHandRef.current) &&
           !remoteShotActive &&
-          (isPlayerTurn || previewingAiShot || aiCueViewActive);
+          (isPlayerTurn || previewingAiShot || aiCueViewActive || isOnlineMatch);
         if (
           cue?.pos &&
           !sliderInstanceRef.current?.dragging &&
@@ -24007,6 +23781,9 @@ const shotPowerRef = useRef(0);
             0,
             1
           );
+          const clearedAim = solveCue(aimDir, spinRequestRef.current, powerStrength, resolveUserCueLift());
+          applyLegalSpin(clearedAim);
+          const physicsSpin = mapSpinForPhysics(clearedAim.spin);
           const swerveActive = false;
           const aimDir2D = new THREE.Vector2(baseAimDir.x, baseAimDir.z);
           const guideAimDir2D = resolveSwerveAimDir(
@@ -24124,45 +23901,7 @@ const shotPowerRef = useRef(0);
           } else {
             impactRing.visible = false;
           }
-          const backInfo = calcTarget(
-            cue,
-            aimDir2D.clone().multiplyScalar(-1),
-            balls
-          );
-          const maxPull = Math.max(0, backInfo.tHit - cueLen - CUE_TIP_GAP);
-          const desiredPull = computePullTargetFromPower(
-            powerRef.current,
-            maxPull
-          );
-          const pull = computeCuePull(desiredPull, maxPull, {
-            instant: Boolean(sliderInstanceRef.current?.dragging)
-          });
-          const visualPull = applyVisualPullCompensation(pull, dir);
-          const { side, vert, hasSpin } = computeSpinOffsets(appliedSpin, ranges);
-          const spinWorld = new THREE.Vector3(perp.x * side, vert, perp.z * side);
-          clampCueTipOffset(spinWorld);
-          const obstructionStrength = resolveCueObstruction(
-            dir,
-            pull,
-            null,
-            spinWorld
-          );
-          const { obstructionTilt, obstructionTiltFromLift } =
-            resolveCueObstructionTilt(obstructionStrength);
-          const tiltAmount = hasSpin ? Math.max(0, appliedSpin.y || 0) : 0;
-          const liftTilt = resolveUserCueLift();
-          const extraTilt = MAX_BACKSPIN_TILT * tiltAmount + liftTilt;
-          cueStick.rotation.y = Math.atan2(dir.x, dir.z) + Math.PI;
-          applyCueButtTilt(
-            cueStick,
-            extraTilt + obstructionTilt + obstructionTiltFromLift
-          );
-          if (tipGroupRef.current) {
-            tipGroupRef.current.position.set(0, 0, -cueLen / 2);
-          }
-          const tipTarget = resolveCueTipTarget(dir, visualPull, spinWorld);
-          applyCueStickTransform(tipTarget);
-          clampCueButtAboveCushion(tipTarget);
+          if (!clearedAim.blocked) poseCue(clearedAim, Math.max(clearedAim.idle, clearedAim.pull));
           let visibleChalkIndex = null;
           const chalkMeta = table.userData?.chalkMeta;
           if (chalkMeta) {
@@ -24252,8 +23991,8 @@ const shotPowerRef = useRef(0);
               }
             });
           }
-          updateChalkVisibility(visibleChalkIndex);
-          cueStick.visible = true;
+          updateChalkVisibility(clearedAim.blocked ? null : visibleChalkIndex);
+          cueStick.visible = !clearedAim.blocked;
           if (targetDir && targetBall) {
             const travelScale = BALL_R * (14 + powerStrength * 22);
             const tDir = new THREE.Vector3(targetDir.x, 0, targetDir.y);
@@ -24291,9 +24030,9 @@ const shotPowerRef = useRef(0);
           const perp = new THREE.Vector3(-baseDir.z, 0, baseDir.x);
           if (perp.lengthSq() > 1e-8) perp.normalize();
           const powerStrength = THREE.MathUtils.clamp(remoteAimState?.power ?? 0, 0, 1);
-          const remoteSpin = remoteAimState?.spin ?? { x: 0, y: 0 };
+          const remoteCue = solveCue(remoteAimDir, remoteAimState?.spin, powerStrength);
           const remoteSwerveActive = false;
-          const remotePhysicsSpin = mapSpinForPhysics(remoteSpin);
+          const remotePhysicsSpin = mapSpinForPhysics(remoteCue.spin);
           const guideAimDir2D = resolveSwerveAimDir(
             remoteAimDir,
             remotePhysicsSpin,
@@ -24338,44 +24077,8 @@ const shotPowerRef = useRef(0);
           cueAfter.material.opacity = 0.35 + 0.35 * cueFollow.power;
           cueAfter.computeLineDistances();
           impactRing.visible = false;
-          const backInfo = calcTarget(
-            cue,
-            remoteAimDir.clone().multiplyScalar(-1),
-            balls
-          );
-          const maxPull = Math.max(0, backInfo.tHit - cueLen - CUE_TIP_GAP);
-          const desiredPull = computePullTargetFromPower(powerStrength, maxPull);
-          const pull = computeCuePull(desiredPull, maxPull);
-          const visualPull = applyVisualPullCompensation(pull, baseDir);
-          const spinX = THREE.MathUtils.clamp(remoteAimState?.spin?.x ?? 0, -1, 1);
-          const spinY = THREE.MathUtils.clamp(remoteAimState?.spin?.y ?? 0, -1, 1);
-          const { side, vert, hasSpin } = computeSpinOffsets(
-            { x: spinX, y: spinY },
-            ranges
-          );
-          const spinWorld = new THREE.Vector3(perp.x * side, vert, perp.z * side);
-          clampCueTipOffset(spinWorld);
-          const obstructionStrength = resolveCueObstruction(
-            baseDir,
-            pull,
-            activeRenderCameraRef.current ?? cameraRef.current ?? camera
-          );
-          const { obstructionTilt, obstructionTiltFromLift } =
-            resolveCueObstructionTilt(obstructionStrength);
-          const tiltAmount = hasSpin ? Math.abs(spinY) : 0;
-          const extraTilt = MAX_BACKSPIN_TILT * Math.min(tiltAmount, 1);
-          cueStick.rotation.y = Math.atan2(baseDir.x, baseDir.z) + Math.PI;
-          applyCueButtTilt(
-            cueStick,
-            extraTilt + obstructionTilt + obstructionTiltFromLift
-          );
-          if (tipGroupRef.current) {
-            tipGroupRef.current.position.set(0, 0, -cueLen / 2);
-          }
-          const tipTarget = resolveCueTipTarget(baseDir, visualPull, spinWorld);
-          applyCueStickTransform(tipTarget);
-          clampCueButtAboveCushion(tipTarget);
-          cueStick.visible = true;
+          if (!remoteCue.blocked) poseCue(remoteCue, Math.max(remoteCue.idle, remoteCue.pull));
+          cueStick.visible = !remoteCue.blocked;
           updateChalkVisibility(null);
           if (targetDir && targetBall) {
             const travelScale = BALL_R * (14 + powerStrength * 22);
@@ -24439,50 +24142,9 @@ const shotPowerRef = useRef(0);
           const perp = new THREE.Vector3(-dir.z, 0, dir.x);
           if (perp.lengthSq() > 1e-8) perp.normalize();
           const powerTarget = THREE.MathUtils.clamp(activeAiPlan.power ?? powerRef.current ?? 0, 0, 1);
-          const backInfo = calcTarget(
-            cue,
-            planDir.clone().multiplyScalar(-1),
-            balls
-          );
-          const rawMaxPull = Math.max(0, backInfo.tHit - cueLen - CUE_TIP_GAP);
-          const maxPull = Number.isFinite(rawMaxPull) ? rawMaxPull : CUE_PULL_BASE;
-          const pullVisibilityBoost =
-            aiOpponentEnabled && hudRef.current?.turn === 1
-              ? AI_CUE_PULL_VISIBILITY_BOOST
-              : PLAYER_CUE_PULL_VISIBILITY_BOOST;
-          const desiredPull = computePullTargetFromPower(powerTarget, maxPull) * pullVisibilityBoost;
-          const pull = computeCuePull(desiredPull, maxPull, { preserveLarger: true });
-          const visualPull = applyVisualPullCompensation(pull, dir);
-          const planSpin = activeAiPlan.spin ?? spinRef.current ?? { x: 0, y: 0 };
-          const spinX = THREE.MathUtils.clamp(planSpin.x ?? 0, -1, 1);
-          const spinY = THREE.MathUtils.clamp(planSpin.y ?? 0, -1, 1);
-          const { side, vert, hasSpin } = computeSpinOffsets(
-            { x: spinX, y: spinY },
-            ranges
-          );
-          const spinWorld = new THREE.Vector3(perp.x * side, vert, perp.z * side);
-          clampCueTipOffset(spinWorld);
-          const obstructionStrength = resolveCueObstruction(
-            dir,
-            pull,
-            activeRenderCameraRef.current ?? cameraRef.current ?? camera
-          );
-          const { obstructionTilt, obstructionTiltFromLift } =
-            resolveCueObstructionTilt(obstructionStrength);
-          const tiltAmount = hasSpin ? Math.abs(spinY) : 0;
-          const extraTilt = MAX_BACKSPIN_TILT * Math.min(tiltAmount, 1);
-          cueStick.rotation.y = Math.atan2(dir.x, dir.z) + Math.PI;
-          applyCueButtTilt(
-            cueStick,
-            extraTilt + obstructionTilt + obstructionTiltFromLift
-          );
-          if (tipGroupRef.current) {
-            tipGroupRef.current.position.set(0, 0, -cueLen / 2);
-          }
-          const tipTarget = resolveCueTipTarget(dir, visualPull, spinWorld);
-          applyCueStickTransform(tipTarget);
-          clampCueButtAboveCushion(tipTarget);
-          cueStick.visible = true;
+          const aiCue = solveCue(planDir, activeAiPlan.spin, powerTarget);
+          if (!aiCue.blocked) poseCue(aiCue, Math.max(aiCue.idle, aiCue.pull));
+          cueStick.visible = !aiCue.blocked;
         } else {
           aimFocusRef.current = null;
           aim.visible = false;
@@ -24496,26 +24158,6 @@ const shotPowerRef = useRef(0);
           }
           if (!cueAnimating) cueStick.visible = false;
           updateChalkVisibility(null);
-        }
-
-        try {
-          if (!snookerCuePoseController.disabled) updateSnookerRoyalCuePose(snookerCuePoseController, deltaSeconds, {
-            cue,
-            cueStick,
-            cueLen,
-            aimDir: showingRemoteAim
-              ? new THREE.Vector2(remoteAimState?.dir?.x ?? 0, remoteAimState?.dir?.y ?? 1)
-              : activeAiPlan?.aimDir || aimDir,
-            visible: Boolean(cue?.active),
-            power: (shooting || cueAnimating) ? lastShotPower : (powerRef.current ?? activeAiPlan?.power ?? 0),
-            shooting,
-            cueAnimating,
-            tableCueVisible: Boolean(cueStick.visible && (cameraBlendRef.current ?? 1) <= 0.55),
-            spinInput: spinRef.current
-          });
-        } catch (error) {
-          snookerCuePoseController.disabled = true;
-          console.warn('Snooker Royal cue pose disabled after update error', error);
         }
 
         if (!shouldSlowAim) {
@@ -25592,6 +25234,7 @@ const shotPowerRef = useRef(0);
         worldRef.current = null;
         activeRenderCameraRef.current = null;
         cueBodyRef.current = null;
+        resolveSpinDialRef.current = null;
         tipGroupRef.current = null;
         try {
           host.removeChild(renderer.domElement);
@@ -25782,7 +25425,9 @@ const shotPowerRef = useRef(0);
           power: committedPower,
           pendingRef: pendingShotPowerRef
         });
-        if (!accepted) showRuleToast('Wait for the balls to settle, then pull to shoot.');
+        if (!accepted) showRuleToast(spinStatusRef.current?.textContent?.startsWith('Cue blocked')
+          ? 'Cue blocked · try a different aim angle.'
+          : 'Wait for the balls to settle, then pull to shoot.');
         requestAnimationFrame(() => {
           slider.set(slider.min, { animate: true });
           applyPower(0);
@@ -25872,13 +25517,14 @@ const shotPowerRef = useRef(0);
 
     box.style.touchAction = 'none';
 
-    // The guide and the shot consume the requested offset every frame. Do
-    // not drive the same dot and spinRef with a second, lagging animation.
+    // The animation loop paints only the physically reachable offset.
     const applySpin = (offset) => {
       spinRequestRef.current = { ...offset };
-      spinRef.current = offset;
-      spinLegalityRef.current = { blocked: false, reason: '' };
-      updateSpinDotPosition(offset, false);
+      if (offset.x === 0 && offset.y === 0) {
+        spinRef.current = offset;
+        updateSpinDotPosition(offset, false);
+      }
+      resolveSpinDialRef.current?.(offset);
     };
     resetSpinRef.current = () => applySpin({ x: 0, y: 0 });
     resetSpinRef.current();
@@ -27308,6 +26954,8 @@ const shotPowerRef = useRef(0);
               }}
             ></div>
           </div>
+          <span ref={spinStatusRef} role="status" hidden
+            className="pointer-events-none absolute bottom-full right-0 mb-2 w-max max-w-36 rounded bg-slate-950/90 px-2 py-1 text-right text-xs text-amber-200" />
         </div>
       )}
 

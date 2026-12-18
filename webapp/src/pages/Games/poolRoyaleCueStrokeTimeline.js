@@ -2,6 +2,11 @@ import * as THREE from 'three';
 
 const unit = value => THREE.MathUtils.clamp(Number.isFinite(value) ? value : 0, 0, 1);
 const easeOut = t => 1 - (1 - unit(t)) ** 3;
+const easeDrive = t => t * t * (1.35 - .35 * t);
+
+// Visual speed only: the shot's power, referee and impulse remain unchanged.
+export const cueStrikeDuration = (power, baseline = 120) =>
+  Math.round(baseline * (1.18 - .36 * unit(power)));
 
 // Ratios and timing from the supplied human/cue demo, scaled by the live ball.
 export const POOL_ROYAL_STROKE = Object.freeze({ strikeDuration: 120, holdDuration: 50, hitArmRatio: 0.88 });
@@ -20,7 +25,7 @@ export function sampleCueStrokeTimeline({ elapsed = 0, pullbackDuration = 0,
     // A single continuous push; phase boundaries must never move the cue backward.
     const contactTime = THREE.MathUtils.clamp(hitArmRatio, 0.5, 1);
     const t = unit(progress / contactTime);
-    const eased = animationStyle === 'linear' ? t : easeOut(t);
+    const eased = animationStyle === 'linear' ? t : easeDrive(t);
     return { phase: progress < 1 - strikeWindowRatio ? 'release' : 'strike', t: eased,
       hitArmed: progress >= contactTime, done: false };
   }
