@@ -73,7 +73,9 @@
 .tsc-chute-hands button:active { background:#d8e8bc; color:#102623; }
 
 .tsc-royale-flight .tsc-royale-flight-buttons { display:grid; gap:4px; }
-.tsc-royale-flight .tsc-royale-flight-buttons button:nth-child(2) { background:#253b44; color:#f2f7e9; }
+.tsc-royale-flight .tsc-flight-secondary { background:#253b44; color:#f2f7e9; }
+.tsc-royale-flight-hold {grid-column:1/-1;text-align:center;}
+.tsc-royale-flight-hold button {width:100%;}
 
 .tsc-royale-info-rail {
  position:absolute; z-index:4; top:calc(94px + env(safe-area-inset-top,0px));

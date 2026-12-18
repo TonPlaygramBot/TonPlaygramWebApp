@@ -459,7 +459,7 @@ export class StreetCareerRuntime {
     this.emit();return true;
   }
   clearRoyaleDropTarget(){
-    if(!this.royaleInsertion)return;
+    if(!this.royaleInsertion||this.royaleInsertion.suspended)return;
     delete this.royaleInsertion.target;delete this.royaleInsertion.releaseAt;
     this.emit();
   }
@@ -474,7 +474,15 @@ export class StreetCareerRuntime {
     this.resume();return true;
   }
   resume() {
-    if (this.royaleInsertion || !this.ready || this.disposed || this.graphicsError || document.hidden || this.state.phase === 'finished'||this.royaleMatch?.snapshot().result||this.royaleMatch?.snapshot().playerEliminated) return;
+    if (!this.ready || this.disposed || this.graphicsError || document.hidden || this.state.phase === 'finished'||this.royaleMatch?.snapshot().result||this.royaleMatch?.snapshot().playerEliminated) return;
+    if (this.royaleInsertion) {
+      if (!this.royaleInsertion.suspended) return;
+      // The player motor remains paused until the chute actually opens.
+      this.royaleInsertion.suspended = false;
+      this.last = 0;
+      this.emit();
+      return;
+    }
     this.paused = false;
     this.input.setEnabled(true);
     this.simulation.resume();
@@ -486,7 +494,9 @@ export class StreetCareerRuntime {
   }
   pause() {
     if (this.disposed) return;
-    if (!this.paused) this.pausedRenderBudget.invalidate(performance.now());
+    if (!this.paused || (this.royaleInsertion && !this.royaleInsertion.suspended))
+      this.pausedRenderBudget.invalidate(performance.now());
+    if (this.royaleInsertion) this.royaleInsertion.suspended = true;
     this.paused = true;
     this.renderer.suspendGameplayTiming();
     this.input.setEnabled(false);
@@ -806,7 +816,7 @@ export class StreetCareerRuntime {
         this.routeAt = now;
       }
     }
-    if(this.royaleInsertion&&this.ready&&!document.hidden&&!this.graphicsError){
+    if(this.royaleInsertion&&!this.royaleInsertion.suspended&&this.ready&&!document.hidden&&!this.graphicsError){
       const shot=advanceRoyaleInsertion(this.royaleInsertion,dt);
       this.renderer.royaleInsertion=shot;
       // Keep nearby scene content loaded under the aircraft, without running the motor.
@@ -825,7 +835,7 @@ export class StreetCareerRuntime {
     this.renderDelta = Math.min(.15, this.renderDelta + dt);
     if (this.ready && !document.hidden && !this.graphicsError) {
       const canvas = this.renderer.renderer.domElement;
-      const fps = this.paused&&!this.royaleInsertion&&!this.renderer.royaleReplay
+      const fps = this.paused&&(!this.royaleInsertion||this.royaleInsertion.suspended)&&!this.renderer.royaleReplay
         ? this.pausedRenderBudget.rate(now, canvas.width, canvas.height)
         : this.settings.targetFps;
       if (this.renderPacer.shouldRender(now, fps)) {

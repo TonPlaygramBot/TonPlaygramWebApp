@@ -7,7 +7,7 @@ import RoyaleCityPreview from './RoyaleCityPreview';
 let publish,input;
 const display=vi.hoisted(()=>({mode:'none',zoom:1,hideHeldProp:false}));
 vi.mock('../street-career/streetOpticalView.mjs',()=>({streetOpticalView:()=>display}));
-const action=vi.fn(),turn=vi.fn();
+const action=vi.fn(),turn=vi.fn(),pause=vi.fn(),resume=vi.fn();
 // The header and input lifecycle do not need to index the full city.
 vi.mock('../shared/engine.mjs',()=>({emptyInput:vi.fn()}));
 vi.mock('../shared/world.mjs',()=>({WORLD:{roads:[]}}));
@@ -20,6 +20,8 @@ vi.mock('../street-career/StreetCareerRuntime',()=>({
    this.action=action;
   }
   beginRoyaleInsertion(){return true;}
+  pause(){pause();}
+  resume(){resume();}
   load(){return Promise.resolve();}
   dispose(){this.input.destroy();}
  }
@@ -146,6 +148,43 @@ it('retains independent contacts during HUD updates and releases removed control
   expect(input.touch).toMatchObject({gas:1,brake:false});
   show({royale,paused:true},'car-1');
   expect(input.touch).toMatchObject({gas:0,x:0,y:0,brake:false});
+ }finally{
+  act(()=>root.unmount());host.remove();delete globalThis.IS_REACT_ACT_ENVIRONMENT;
+ }
+});
+
+it('offers explicit resume without an actionable jump or editable pin when the flight is paused',()=>{
+ globalThis.IS_REACT_ACT_ENVIRONMENT=true;
+ const host=document.body.appendChild(document.createElement('div'));
+ const root=createRoot(host);
+ const button=text=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent===text);
+ const flight={x:0,y:120,z:0,secondsLeft:22,progress:.35,canJump:true,
+  target:{x:12,y:0,z:8},dropSeconds:4};
+ const show=(patch={})=>act(()=>publish({
+   state:{players:{local:{health:100,x:0,z:0,inventory:{}}}},actions:[],
+   settings:{},body:{},ready:true,paused:true,...patch
+ }));
+ pause.mockClear();resume.mockClear();
+ try{
+  act(()=>root.render(<RoyaleCityPreview onExit={()=>{}}/>));
+  show();
+  act(()=>button('Start match').click());
+  show({insertion:flight});
+  expect(button('Jump').disabled).toBe(false);
+  expect(host.querySelector('.tsc-drop-planner')).toBeTruthy();
+  act(()=>button('Pause flight').click());
+  expect(pause).toHaveBeenCalledTimes(1);
+  show({insertion:{...flight,suspended:true,canJump:false}});
+  expect(host.querySelector('.tsc-drop-planner')).toBeNull();
+  expect(button('Jump')).toBeUndefined();
+  expect(button('Clear pin')).toBeUndefined();
+  expect(host.textContent).toContain('Landing pin and jump time saved.');
+  act(()=>button('Resume flight').click());
+  expect(resume).toHaveBeenCalledTimes(1);
+  show({insertion:flight});
+  expect(host.textContent).toContain('Auto in 4s');
+  expect(button('Clear pin')).toBeTruthy();
+  expect(button('Jump').disabled).toBe(false);
  }finally{
   act(()=>root.unmount());host.remove();delete globalThis.IS_REACT_ACT_ENVIRONMENT;
  }

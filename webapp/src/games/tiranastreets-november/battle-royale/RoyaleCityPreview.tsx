@@ -186,6 +186,11 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
   </div>}
   </aside>}
   {started&&!graphicsError&&view?.insertion&&<section className="tsc-royale-flight" aria-label="Flight over central Tirana">
+   {view.insertion.suspended?<div className="tsc-royale-flight-hold">
+    <strong role="status">Flight paused</strong>
+    <small>{pin?'Landing pin and jump time saved.':'Jump time saved.'}</small>
+    <button type="button" onClick={()=>runtime.current?.resume()}>Resume flight</button>
+   </div>:<>
    <div><strong>Flight over Tirana</strong><small>Choose where to jump · {view.insertion.secondsLeft}s</small>
     <progress aria-label="Flight progress" value={view.insertion.progress} max={1}/>
     <small role="status">{dropNotice||'Tap or drag to place a landing pin'}</small>
@@ -196,10 +201,12 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
     <button type="button" disabled={!view.insertion.canJump} onClick={()=>{
      if(!runtime.current?.jumpRoyaleInsertion())setDropNotice('Jump unavailable here · wait for a clear path');
     }}>Jump</button>
-    {pin&&<button type="button" onClick={()=>{runtime.current?.clearRoyaleDropTarget();setDropNotice('');}}>Clear pin</button>}
+    {pin&&<button type="button" className="tsc-flight-secondary" onClick={()=>{runtime.current?.clearRoyaleDropTarget();setDropNotice('');}}>Clear pin</button>}
+    <button type="button" className="tsc-flight-secondary" onClick={()=>runtime.current?.pause()}>Pause flight</button>
    </div>
    <RoyaleDropPlanner roads={roads} plane={dropUv(view.insertion.x,view.insertion.z)} pin={pin}
     roof={roofPin} ready={view.insertion.canJump} select={selectDrop}/>
+   </>}
   </section>}
   {view?.royaleGlide&&!view.paused&&!graphicsError&&<aside className="tsc-royale-glide" aria-label="Parachute controls">
    <strong>{view.royaleGlide.altitude} m</strong> · One hand steers · Hold both to slow down
