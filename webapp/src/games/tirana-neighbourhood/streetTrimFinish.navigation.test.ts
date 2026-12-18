@@ -7,8 +7,8 @@ import {MappedBuildingCells} from './MappedBuildingCells';
 import {NEIGHBOURHOOD} from './data.mjs';
 import {reviewedFrontage} from './reviewedFrontage.mjs';
 
-for(const [id,mask,expectedCount] of [['1268839477',1,3],['1210708944',2,18],['1185063314',0,0]] as const){
- test(`${id}: metric finish only on selected front-facing clay or shutter faces`,()=>{
+for(const [id,mask,expectedCount] of [['1268839477',1,3],['1210708944',2,18],['1185063314',3,1]] as const){
+ test(`${id}: metric finish only on selected front-facing clay or shutter or backing face`,()=>{
   const source=NEIGHBOURHOOD.buildings.find(b=>b.id===id)!;
   const building=reviewedBuildingHeight(source);
   const rows=Array.from({length:building.visualLevels},(_,i)=>({y:(i+.52)*3.2}));
@@ -28,8 +28,17 @@ for(const [id,mask,expectedCount] of [['1268839477',1,3],['1210708944',2,18],['1
     const u=uv.getX(i);
     if(u>=0&&u<=1)continue;
     marked++;
-    expect(mask===1?u>=2:u<=-2).toBe(true);
+    expect(mask===1?u>=2&&u<128:mask===2?u<=-2:u>=128).toBe(true);
     expect(face.nx*normal.getX(i)+face.nz*normal.getZ(i)).toBeCloseTo(1,4);
+   }
+   if(mask===3){
+    const markedU=Array.from(uv.array).filter((u,i)=>i%2===0&&u>=128);
+    const pos=mesh.geometry.getAttribute('position');
+    for(let i=0;i<uv.count;i++)if(uv.getX(i)>=128){
+     const expected=face.ux*(pos.getX(i)-face.a[0])+face.uz*(pos.getZ(i)-face.a[1]);
+     expect(uv.getX(i)-128).toBeCloseTo(expected-.009,3);
+    }
+    expect(Math.min(...markedU)).toBe(128);
    }
    // Exactly one six-vertex face per selected original trim component.
    expect(marked).toBe(expectedCount*6);

@@ -1,12 +1,14 @@
 import type {MeshStandardMaterial} from 'three';
 
 // Standard box UVs occupy [0,1]. Only the reviewed front face stores
-// original metre coordinates above 2 (clay) or below -2 (shutter).
-export const streetTrimUv=(kind:1|2,x:number,y:number):[number,number]=>[(kind===1?1:-1)*(2+x),y];
+// original metre coordinates above 2 (clay), below -2 (shutter),
+// or starting at 128 (Don Bosko wall backing, U in reviewed edge order).
+const STREET_WALL_U0=128;
+export const streetTrimUv=(kind:1|2|3,x:number,y:number):[number,number]=>[kind===3 ? STREET_WALL_U0+x : (kind===1?1:-1)*(2+x),y];
 
 export function installStreetTrimFinish(material:MeshStandardMaterial){
  const previous=material.onBeforeCompile, key=material.customProgramCacheKey;
- material.customProgramCacheKey=()=>key.call(material)+':tirana-trim-relief-v1';
+ material.customProgramCacheKey=()=>key.call(material)+':tirana-trim-relief-v2';
  material.onBeforeCompile=(shader,renderer)=>{
   previous.call(material,shader,renderer);
   shader.vertexShader=shader.vertexShader
@@ -18,7 +20,27 @@ export function installStreetTrimFinish(material:MeshStandardMaterial){
     vec2 trimMetres=vec2(abs(vCityTrim.x)-2.,vCityTrim.y);
     vec2 trimPixels=max(fwidth(trimMetres),vec2(.0001));
     float trimTone=1., trimRoughness=roughness;
-    if(vCityTrim.x>1.5){
+    if(vCityTrim.x>=${STREET_WALL_U0.toFixed(1)}){
+     vec2 wallMetres=vec2(vCityTrim.x-${STREET_WALL_U0.toFixed(1)},vCityTrim.y);
+     // The wide pale fields are interrupted by warm masonry and exposed
+     // grey slab lines in the 17 February street frame. Whole bands are
+     // authored approximations, not a guessed change to storey structure.
+     float palePier=smoothstep(15.8,16.0,wallMetres.x)*(1.-smoothstep(23.15,23.35,wallMetres.x));
+     float plaster=max(palePier,1.-smoothstep(.36,.52,wallMetres.x));
+     float storey=fract((wallMetres.y+.04)/3.2);
+     float band=1.-smoothstep(.014,.033+trimPixels.y/3.2,min(storey,1.-storey));
+     float course=floor(wallMetres.y/.077);
+     vec2 cell=vec2(wallMetres.x/.224+mod(course,2.)*.5,wallMetres.y/.077);
+     vec2 line=min(fract(cell),1.-fract(cell));
+     vec2 face=smoothstep(vec2(.048),vec2(.102)+trimPixels/vec2(.224,.077),line);
+     float detail=1.-smoothstep(.006,.034,trimPixels.y);
+     float tone=fract(dot(floor(cell),vec2(.4142,.7321)));
+     trimTone=mix(1.,mix(.80,.985+.075*tone,face.x*face.y),(1.-plaster)*(1.-band)*detail);
+     vec3 clayTint=vec3(.92,.77,.75);
+     vec3 pierTint=vec3(1.03,1.00,.97);
+     diffuseColor.rgb*=mix(mix(clayTint,pierTint,plaster),vec3(.65,.72,.82),band);
+     trimRoughness=mix(.91,.87,plaster);
+    }else if(vCityTrim.x>1.5){
      // Authored fired-clay profile: brick dimensions are appearance only,
      // not surveyed masonry. Fade the rendered joints before they shimmer.
      float course=floor(trimMetres.y/.086);

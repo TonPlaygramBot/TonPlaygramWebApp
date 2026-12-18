@@ -149,6 +149,7 @@ export function streetElevation(building, length, rows, start) {
    break;
   }
   case '1185063314':{ // Don Bosko: the red rounded corner stack is separate from the other bays.
+   parts[0].surface=3; // Alternate tan brick infill, pale piers and grey slab lines.
    const cream=0xe2d4b8, red=0x82443e;
    upper((y,i)=>{
     const u=length*.775,w=length*.25;

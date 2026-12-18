@@ -121,7 +121,11 @@ function streetTrim(edge:FacadeEdge,base:number,parts:ReturnType<typeof reviewed
    // The upper edge of an inclined awning is its inward -Z edge.
    const gain=part.recess?1-part.recess*(.5+(part.tilt?-v.z:v.y)):1;
    colors[i]=color.r*gain;colors[i+1]=color.g*gain;colors[i+2]=color.b*gain;
-   const finish=part.surface && v.nz>.9 ? streetTrimUv(part.surface,(v.x+.5)*part.w,(v.y+.5)*part.h) : null;
+   const finish=part.surface && v.nz>.9
+    ? streetTrimUv(part.surface,
+       (part.surface===3 ? .5+v.x*(edge.ux*nz-edge.uz*nx) : v.x+.5)*part.w,
+       (v.y+.5)*part.h)
+    : null;
    uv[j++]=finish?.[0]??v.u;uv[j++]=finish?.[1]??v.v;i+=3;
   }
  }
