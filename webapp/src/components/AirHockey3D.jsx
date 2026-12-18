@@ -25,6 +25,7 @@ import { createMatchRelay } from './airHockey/matchRelay.mjs';
 import { createAirHockeyTableSounds } from './airHockey/tableSounds.mjs';
 import { buildAirHockeyArenaTable, buildAirHockeyArenaPieces } from './airHockey/arenaTable.mjs';
 import { bindAirHockeyPointer } from './airHockey/pointer.mjs';
+import { createLocalPlayClock } from './airHockey/localPlayClock.mjs';
 import {
   airHockeyAccountId,
   getAirHockeyInventory,
@@ -287,6 +288,7 @@ export default function AirHockey3D({
   const [tableError, setTableError] = useState('');
   const [isTopDownView, setIsTopDownView] = useState(false);
   const [showGift, setShowGift] = useState(false);
+  const localOverlayRef = useRef(false);
   const [cameraLiftUi, setCameraLiftUi] = useState(DEFAULT_CAMERA_LIFT);
   const [liveMode, setLiveMode] = useState(false);
   const [showLivePanel, setShowLivePanel] = useState(false);
@@ -540,7 +542,8 @@ export default function AirHockey3D({
   }, [selections]);
 
   useEffect(() => {
-    if (showCustomizer || showGift || gameOver) cancelDragRef.current?.();
+    localOverlayRef.current = showCustomizer || showGift;
+    if (localOverlayRef.current || gameOver) cancelDragRef.current?.();
   }, [showCustomizer, showGift, gameOver]);
 
 
@@ -1311,8 +1314,11 @@ export default function AirHockey3D({
       }
     };
 
+    const localClock = online ? null : createLocalPlayClock();
+    let focused = true;
+    const localSuspended = () => localClock && (localOverlayRef.current || document.hidden || !focused);
     const drag = bindAirHockeyPointer(renderer.domElement, {
-      canStart: (event) => !gameOverRef.current && isLowerHalfTouch(event.clientY),
+      canStart: (event) => !gameOverRef.current && !localSuspended() && isLowerHalfTouch(event.clientY),
       onMove,
       onStop() {
         playerMotion.target.x = you.position.x;
@@ -1321,8 +1327,18 @@ export default function AirHockey3D({
       }
     });
     cancelDragRef.current = drag.cancel;
-    const onVisibilityChange = () => { if (document.hidden) drag.cancel(); };
-    window.addEventListener('blur', drag.cancel);
+    const suspendInput = () => {
+      drag.cancel();
+      if (localClock) {
+        localClock.pause();
+        physicsAccumulatorRef.current = 0;
+      }
+    };
+    const onBlur = () => { focused = false; suspendInput(); };
+    const onFocus = () => { focused = true; };
+    const onVisibilityChange = () => { if (document.hidden) suspendInput(); };
+    window.addEventListener('blur', onBlur);
+    window.addEventListener('focus', onFocus);
     document.addEventListener('visibilitychange', onVisibilityChange);
 
     // Load the table before serving. The native table has no network wait.
@@ -1339,8 +1355,11 @@ export default function AirHockey3D({
         lastFrameTimeRef.current = timestamp;
       }
 
-      const elapsedMs = Math.min(100, timestamp - lastFrameTimeRef.current);
+      const rawElapsedMs = Math.min(100, timestamp - lastFrameTimeRef.current);
       lastFrameTimeRef.current = timestamp;
+      const suspended = localSuspended();
+      const elapsedMs = localClock ? localClock.elapsed(rawElapsedMs, suspended) : rawElapsedMs;
+      if (suspended) physicsAccumulatorRef.current = 0;
       physicsAccumulatorRef.current = Math.min(
         AIR_HOCKEY_FIXED_STEP_SECONDS * AIR_HOCKEY_MAX_PHYSICS_STEPS,
         physicsAccumulatorRef.current + elapsedMs / 1000
@@ -1348,6 +1367,12 @@ export default function AirHockey3D({
       const targetInterval = renderSettingsRef.current.targetFrameIntervalMs || 16.67;
       if (frames.take(timestamp, targetInterval) === null) {
         raf.current = requestAnimationFrame(tick);
+        return;
+      }
+
+      if (suspended) {
+        renderer.render(scene, camera);
+        if (!gameOverRef.current) raf.current = requestAnimationFrame(tick);
         return;
       }
 
@@ -1406,7 +1431,7 @@ export default function AirHockey3D({
         playerMotion.move(nominalFrameScale);
         // Let both players reposition during the celebration but keep
         // the puck at centre until the next serve.
-        if (restartTimeoutRef.current != null) {
+        if (restartTimeoutRef.current != null || localClock?.advanceServe(dt)) {
           if (online) opponentMotion.move(nominalFrameScale);
           continue;
         }
@@ -1423,10 +1448,14 @@ export default function AirHockey3D({
           clearTimeout(restartTimeoutRef.current);
           if (!ended) {
             reset(atTop, false);
-            restartTimeoutRef.current = setTimeout(() => {
-              restartTimeoutRef.current = null;
-              servePuck(atTop);
-            }, GOAL_RESET_DELAY);
+            if (localClock) {
+              localClock.deferServe(GOAL_RESET_DELAY / 1000, () => servePuck(atTop));
+            } else {
+              restartTimeoutRef.current = setTimeout(() => {
+                restartTimeoutRef.current = null;
+                servePuck(atTop);
+              }, GOAL_RESET_DELAY);
+            }
           }
           physicsAccumulatorRef.current = 0;
           break;
@@ -1466,7 +1495,8 @@ export default function AirHockey3D({
       pieces.dispose();
       drag.dispose();
       cancelDragRef.current = null;
-      window.removeEventListener('blur', drag.cancel);
+      window.removeEventListener('blur', onBlur);
+      window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       playerMaterial.dispose();
       aiMaterial.dispose();
@@ -1644,10 +1674,6 @@ export default function AirHockey3D({
     }
   }, [selections]);
 
-  useEffect(() => {
-    if (showCustomizer || showGift || gameOver) cancelDragRef.current?.();
-  }, [showCustomizer, showGift, gameOver]);
-
   const renderOptionRow = (label, key) => {
     const options = (AIR_HOCKEY_CUSTOMIZATION[key] || []).filter((option) =>
       isAirHockeyOptionUnlocked(key, option.id, airInventory)
@@ -1729,6 +1755,7 @@ export default function AirHockey3D({
         {tableError && <button type="button" onClick={() => window.location.reload()}>Retry</button>}
       </div>}
       <AirHockeySettingsSheet open={showCustomizer} onClose={() => setShowCustomizer(false)}>
+            {!online && <p className="ah-setting-label">Local match paused</p>}
             <div className="rounded-xl border border-white/10 bg-white/5 p-3">
               <div>
                 <p className="ah-setting-label">Graphics</p>
