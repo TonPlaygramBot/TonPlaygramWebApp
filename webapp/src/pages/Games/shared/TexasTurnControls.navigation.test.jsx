@@ -144,3 +144,12 @@ it('updates the horizontal preview without submitting until the player confirms'
   act(() => button('raise').click());
   expect(applied).toHaveBeenCalledWith(expect.anything(), 'raise', 20);
 });
+
+it('labels the existing chip top-up control with the current TPG token name', () => {
+  mount();
+  expect(button('funds').textContent).toBe('+ TPG');
+  expect(button('funds').getAttribute('aria-label')).toBe('Top up poker chips from TPG account');
+  act(() => button('funds').click());
+  expect(tools.onTopUp).toHaveBeenCalledOnce();
+  expect(applied).not.toHaveBeenCalled();
+});

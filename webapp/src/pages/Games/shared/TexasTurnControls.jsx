@@ -28,7 +28,7 @@ export default function TexasTurnControls({
         {turn != null && <span role="timer" aria-label="Time remaining"
           className="texas-clock" data-urgent={seconds <= 5}>{seconds}s</span>}
         <button type="button" className="texas-funds" onClick={onTopUp}
-          aria-label="Top up poker chips from TPC account">+ TPC</button>
+          aria-label="Top up poker chips from TPG account">+ TPG</button>
       </div>
       {turn != null && (
         <div className="texas-turn" key={turn} role="group" aria-label="Your poker turn">
