@@ -38,7 +38,7 @@ export class ReferenceFacades {
   private mosque?:BlenderMosque;
   private parliament?:ParliamentEntrance;
   private podium?:TwinTowersFront;
-  constructor(world=WORLD, onlyIds?:ReadonlySet<string>, {financeFinish=false}:{financeFinish?:boolean}={}) {
+  constructor(world=WORLD, onlyIds?:ReadonlySet<string>, {financeFinish=false,etcCurtainFinish=false}:{financeFinish?:boolean;etcCurtainFinish?:boolean}={}) {
     this.group.name='Tirana:photo-referenced-institution-facades';
     if(!onlyIds || onlyIds.has(podiumId)){
       const edge=podiumFace(world.buildings.find(b=>b.id===podiumId));
@@ -262,7 +262,10 @@ export class ReferenceFacades {
         // Shared classical pane colour, but only the reviewed Finance
         // buildings get this dedicated finish on the existing pane batch.
         const financePane=financeFinish&&profile.style==='finance'&&color===CLASSICAL_WINDOW_PANE;
-        const key=financePane?'finance:exterior-glazing':finish?`finance:${color}`:color;
+        // ETC's existing commercial curtain wall is not apartment glazing.
+        // An opt-in key avoids removing lights from shared colors elsewhere.
+        const etcGlazing=etcCurtainFinish&&profile.style==='etc'&&glass;
+        const key=financePane?'finance:exterior-glazing':finish?`finance:${color}`:etcGlazing?`etc-curtain:${color}`:color;
         if(finish)financeFinishUV(geometry);
         if(!this.materials.has(key)){
           if(finish&&finish!=='shutter')this.financeTile??=financeFinishTile();
@@ -286,7 +289,7 @@ export class ReferenceFacades {
           material.side=T.DoubleSide;
           material.forceSinglePass=true;material.transparent=true;material.opacity=.61;
           material.depthWrite=false;material.roughness=.42;material.metalness=.04;
-        }else if(glass)material.userData.environmentWindow=true;
+        }else if(glass&&!etcGlazing)material.userData.environmentWindow=true;
         const mesh=new T.Mesh(geometry,material);mesh.castShadow=color!==MARKET_GLAZING;mesh.receiveShadow=true;group.add(mesh);
       }
       if(profile.style==='parliament'){
