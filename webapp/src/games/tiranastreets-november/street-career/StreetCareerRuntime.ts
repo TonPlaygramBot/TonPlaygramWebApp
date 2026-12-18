@@ -395,8 +395,8 @@ export class StreetCareerRuntime {
     this.accumulator = 0;
     this.trackDispatch();
   }
-  private switchMission(id:string,difficulty='normal') {
-    if(!this.simulation.beginMission(id,difficulty))return false;
+  private switchMission(id:string,difficulty='normal',completedJob=false) {
+    if(!this.simulation.beginMission(id,difficulty,completedJob))return false;
     this.route=[];this.destination=null;this.followedStop=undefined;this.routeNotice='';this.renderer.setRoute([]);
     this.routeAt=-Infinity;this.routeRefresh.clear();this.input.releaseAll();this.accumulator=0;
     this.trackDispatch();
@@ -799,7 +799,7 @@ export class StreetCareerRuntime {
           campaign.apply(p, this.profile.loadout);
           this.audio.cue(true);
           this.lastResult={title:MISSIONS.find(m=>m.id===this.state.missionId)?.title||'Job',message:this.state.message};
-          this.switchMission(FREE_ROAM.id,'normal');
+          this.switchMission(FREE_ROAM.id,'normal',true);
         }
         this.pause();
         this.openPanel('journal');
