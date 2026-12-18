@@ -279,3 +279,15 @@
   font: 700 10px/1.25 system-ui;
   flex-wrap: wrap;
 }
+
+/* One clear entry in phone portrait; setup stays available without blocking Play. */
+.rv-quick-start { display: grid; align-items: start; gap: .65rem; }
+.rv-quick-start h2, .rv-brief[data-mode=free] .rv-quick-start p, .rv-quick-start .rv-primary { margin: 0; }
+.rv-quick-start .rv-primary { min-height: 48px; width: 100%; }
+.rv-quick-start .rv-relay-entry { margin-top: .25rem; }
+.rv-start-settings { padding: 0 .75rem; border: 1px solid #fbe5ce44; border-radius: .75rem; background: #201622df; }
+.rv-start-settings summary { min-height: 48px; align-content: center; color: var(--gold); font: 700 .88rem system-ui; cursor: pointer; }
+.rv-start-settings[open] { padding-bottom: .75rem; }
+.rv-brief[data-mode=free] .rv-start-settings :is(p, .rv-roster, .rv-district-choice) { margin: .55rem 0; }
+.rv-optional-previews { display: flex; flex-wrap: wrap; gap: .4rem; }
+.rv-optional-previews .rv-back { min-height: 44px; }

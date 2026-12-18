@@ -7,7 +7,7 @@ import { RouteMap, type MapPosition } from './RouteMap';
 
 export function DistrictChoice({ value, onChange }: { value: number, onChange: (id: number) => void }) {
   return <label className="rv-district-choice">
-    <MapPin size={16} aria-hidden="true" /> Starting district
+    <MapPin size={16} aria-hidden="true" /> Zona e nisjes
     <select value={value} title={districts[value]?.name} onChange={event => onChange(+event.target.value)}>
       {districts.map(({ short }, id) => <option key={id} value={id}>{short}</option>)}
     </select>

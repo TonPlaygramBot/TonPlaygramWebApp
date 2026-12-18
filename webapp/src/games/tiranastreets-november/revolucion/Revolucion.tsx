@@ -766,21 +766,23 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
     {phase === 'briefing' && <section className="rv-brief" data-mode={setup?.mode}>
       <div className="rv-top">
         {lobby}
-        <button className="rv-back rv-preview-open" aria-label="Preview FNSH"
-          onClick={() => { setPreview(1); setPhase('preview'); }}>
-          <Eye size={17} /> FNSH
-        </button>
-        <button className="rv-back rv-truck-open" aria-label="Preview water trucks" title="Preview water trucks"
-          onClick={() => { setPreview('pair'); setPhase('preview'); }}>
-          <Droplet size={17} /> UJË
-        </button>
         {soundButton}
       </div>
       <div className="rv-story">
         <div className="rv-kicker"><img src="/assets/tirana-streets/revolucion/crest.svg" alt="" className="rv-crest" draggable={false} /> Tirana 27 &nbsp; / &nbsp; Single player</div>
         <h1>Revolucion</h1>
-        <Setup config={setup} select={setSetup} launch={() => launch()} />
-        <RelayEntry start={() => launch(true)}/>
+        <Setup config={setup} select={setSetup} launch={() => launch()}
+          challenge={<RelayEntry start={() => launch(true)} />}
+          previews={<div className="rv-optional-previews">
+            <button type="button" className="rv-back" aria-label="Preview FNSH"
+              onClick={() => { setPreview(1); setPhase('preview'); }}>
+              <Eye size={17} /> Parada
+            </button>
+            <button type="button" className="rv-back rv-truck-open" aria-label="Preview water trucks"
+              onClick={() => { setPreview('pair'); setPhase('preview'); }}>
+              <Droplet size={17} /> Automjetet
+            </button>
+          </div>} />
         <TerrainCredit/>
       </div>
     </section>}
@@ -823,7 +825,8 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         <RelayCard run={relay} view={relayView(relay,march)} hold={down => {relayHeld.current = down;}}
           retry={() => launch(true)} exit={closeRelay}/>}
       use={useBall} dodge={() => controls.current.dodge = true}
-      tools={<>{soundButton}{pauseButton}{!view.live.city?.walking && <TankLevels trucks={view.trucks} />}</>}>
+      tools={<>{soundButton}{pauseButton}</>}
+      diagnostics={!view.live.city?.walking && <TankLevels trucks={view.trucks} />}>
       {liveTuri && classicActions}
       {view.bag && !view.live.report?.lens && <StreetBag bag={view.bag} select={kind=>{controls.current.streetItem=kind;}}
         mark={()=>{controls.current.mark=true;}}/>}
@@ -833,10 +836,10 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         <MovementStick fastInput className="rv-stick" label={view.live.camera === 'spectator' ? 'Move camera' : 'Move Turi'}
           disabled={false} deadzone={.08} claim={() => true} release={() => {}}
           move={(x, y) => { touch.current.x = x; touch.current.y = y; }} />
-        <HoldButton sprint label="Sprint" touch={v => touch.current.sprint = v} />
+        <HoldButton sprint label="Vrapo" touch={v => touch.current.sprint = v} />
         {!view.live.city?.walking && view.live.camera !== 'spectator' && <>
-          <HoldButton guard label="Guard" active={view.live.guard} touch={v => controls.current.guard = v} />
-          <HoldButton label={view.live.push ? 'Push' : 'Rally'} active={view.live.near}
+          <HoldButton guard label="Mbrohu" active={view.live.guard} touch={v => controls.current.guard = v} />
+          <HoldButton label={view.live.push ? 'Shty' : 'Bashko'} active={view.live.near}
             touch={(down,cancelled) => {
               touch.current.action = down;
               if (down || cancelled) touch.current.tap = down;

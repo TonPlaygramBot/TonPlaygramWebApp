@@ -13,7 +13,7 @@ import { GearBar } from './GearBar';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ChevronDown, ArrowRight, ArrowUp, Camera, Check, ChevronsRight, Crosshair, Hand, CloudFog, Stamp, Users, X } from 'lucide-react';
 import { eventNames } from './director.mjs';
-import { crowdSizes, modes, preset, type SessionConfig } from './session.mjs';
+import { crowdSizes, type SessionConfig } from './session.mjs';
 import { officerCount } from './crowdSim.mjs';
 import { touchAction } from '../touchActions';
 import { SessionLook } from './SessionLook';
@@ -28,32 +28,40 @@ const walkTip = 'Fito 4 nga 7 zonat. Përdor levën majtas për të ecur nëpër
 const cameras = { follow: 'Follow', first: '1P', orbit: 'Orbit', overview: 'Map', spectator: 'Spectate' };
 const list = <T extends object>(o: T) => Object.keys(o) as (keyof T)[];
 
-export function Setup({ config, select, launch }: {
-  config: SessionConfig, select: (next: SessionConfig) => void, launch: () => void
+export function Setup({ config, select, launch, challenge, previews }: {
+  config: SessionConfig, select: (next: SessionConfig) => void, launch: () => void,
+  challenge?: ReactNode, previews?: ReactNode
 }) {
   const update = (patch: Partial<SessionConfig>) => select({ ...config, ...patch });
   const officers = officerCount(config.count, config.district);
-  return <>
-    <div className="rv-kicker rv-roster" aria-live="polite">
-      <Users size={15} aria-hidden="true" /> Turi · {config.count - officers} Protestues · {officers} Policë
-    </div>
-    <h2>{modes.free}</h2>
-    {supportsWalk(config) && <p lang="sq">{walkTip}</p>}
-    <div className="rv-setup" lang="sq">
-      <label>Pjesëmarrës<select value={config.count} onChange={e => update({count: +e.target.value})}>
-        {crowdSizes.map(n => <option key={n} value={n}>{n}</option>)}
-      </select></label>
-      <label>Moti<select value={config.weather} onChange={e => update({weather: e.target.value as SessionConfig['weather']})}>
-        <option value="clear">Kthjellët</option><option value="rain">Shi</option><option value="fog">Mjegull</option>
-      </select></label>
-      <label>Ora<select value={config.hour} onChange={e => update({hour: e.target.value as SessionConfig['hour']})}>
-        <option value="day">Ditë</option><option value="dusk">Muzg</option><option value="night">Natë</option>
-      </select></label>
-    </div>
-    {supportsWalk(config) && <DistrictChoice value={config.district ?? 0} onChange={district => update({district})} />}
-    <button className="rv-primary" onClick={launch}>Start {modes.free} <ArrowRight /></button>
-    <div className="rv-keyboard">Drag to look · Pinch to zoom · V for camera · E for action · F for ball</div>
-  </>;
+  const city = supportsWalk(config);
+  return <div className="rv-quick-start" lang="sq">
+    <h2>Tubim i lirë</h2>
+    {city && <p>Fito 4 nga 7 zonat. Ndiq shigjetën deri te rrethi dhe mbaj «Bashko».</p>}
+    <button type="button" className="rv-primary" onClick={launch}>Luaj tani <ArrowRight aria-hidden="true" /></button>
+    {challenge}
+    <details className="rv-start-settings">
+      <summary>Opsione dhe kontrolle</summary>
+      <div className="rv-kicker rv-roster" aria-live="polite">
+        <Users size={15} aria-hidden="true" /> Turi · {config.count - officers} Protestues · {officers} Policë
+      </div>
+      <div className="rv-setup">
+        <label>Pjesëmarrës<select value={config.count} onChange={e => update({count: +e.target.value})}>
+          {crowdSizes.map(n => <option key={n} value={n}>{n}</option>)}
+        </select></label>
+        <label>Moti<select value={config.weather} onChange={e => update({weather: e.target.value as SessionConfig['weather']})}>
+          <option value="clear">Kthjellët</option><option value="rain">Shi</option><option value="fog">Mjegull</option>
+        </select></label>
+        <label>Ora<select value={config.hour} onChange={e => update({hour: e.target.value as SessionConfig['hour']})}>
+          <option value="day">Ditë</option><option value="dusk">Muzg</option><option value="night">Natë</option>
+        </select></label>
+      </div>
+      {city && <><DistrictChoice value={config.district ?? 0} onChange={district => update({district})} />
+        <p>{walkTip}</p></>}
+      <p>Me prekjen majtas lëviz, djathtas shikon. Në tastierë: V për kamerën, E për veprim, F për ndërveprim.</p>
+      {previews}
+    </details>
+  </div>;
 }
 
 export function ballAvailable(s: March) {
@@ -154,14 +162,13 @@ function CareCue({label}:{label:string}) {
     style={{verticalAlign:'middle',transform:'rotate('+turn*45+'deg)'}}/></>;
 }
 
-export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge, tools, children, travel, stamp, browse, controlsHidden, reporting, activity}: {
-  reporting?:ReportAction, activity?:ReactNode,
+export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge, tools, children, travel, stamp, browse, controlsHidden, reporting, activity, diagnostics}: {
+  reporting?:ReportAction, activity?:ReactNode, diagnostics?:ReactNode,
   controlsHidden?: boolean, browse?: (active:boolean)=>void, street?: string, travel: (destination?:number) => void, view: Readings, camera: SessionCamera, changeCamera: () => void, queue: (event: EventKey) => void,
   use: () => void, dodge: () => void, tools: ReactNode, children: ReactNode, stamp?: () => void
 }) {
   const [events, show] = useState(false);
-  const [expanded, setExpanded] = useState<boolean>();
-  const detail = expanded ?? v.camera!=='first';
+  const [detail, setExpanded] = useState(false);
   const spectator = v.camera === 'spectator';
   const walking = v.city?.walking;
   const traffic = walking && !spectator && !v.contact && !v.report?.lens ? v.traffic : null;
@@ -218,8 +225,8 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
           <div lang="sq"><span>{v.city.completed.includes(v.city.district) ? 'Zona u fitua' : 'Pikë për zonën'}</span><span>{Math.min(actionGoal,v.tags)}/{actionGoal}</span></div>
           <meter min={0} max={actionGoal} value={Math.min(v.tags,actionGoal)} aria-label="Pikë për zonën" />
         </> : <>
-          <div><span>Chants · {v.rounds}</span><span>Passes · {v.score}</span></div>
-          <meter min={0} max={1} value={v.progress} aria-label="Call progress" />
+          <div lang="sq"><span>Thirrje · {Math.min(2, v.rounds)}/2</span>{detail && <span>Pasime · {v.score}</span>}</div>
+          {(detail || (!activity && v.near)) && <meter min={0} max={1} value={v.progress} aria-label="Progresi i thirrjes" />}
         </>}
         {(detail || v.pressure > 0) && <div className="rv-crowd-state">
           <span>Tension {v.tension}%</span>
@@ -233,18 +240,19 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
         {board && !board.owner && (board.marchAway>0 || board.policeAway>0) && <small className="rv-returning" lang="sq">Në rikuperim · {board.marchAway} / {board.policeAway}</small>}
         </>}
         {care}
-        {v.chorus && <div className="rv-chorus" lang="sq">
+        {detail && v.chorus && <div className="rv-chorus" lang="sq">
           <span>+{v.chorus.count} në grup</span>
           <span aria-label="Kontakte dhe bllokime">{v.chorus.contacts} prekje · {v.chorus.blocks} pritje</span>
         </div>}
-        {detail && !spectator && <GearBar equipped={v.equipped} armor={v.armor} />}
+        {!spectator && (detail || Object.values(v.equipped).some(Boolean)) && <GearBar equipped={v.equipped} armor={v.armor} />}
         {detail && v.stars && !spectator && !v.light?.glove && <MistStatus status={v.stars} />}
-        {!!v.assisted && !v.light && !v.chorus && <small lang="sq" className="rv-assisted">✚ Ndihma të dhëna · {v.assisted}</small>}
+        {detail && !!v.assisted && !v.light && !v.chorus && <small lang="sq" className="rv-assisted">✚ Ndihma të dhëna · {v.assisted}</small>}
         {v.light && <MistGuide cue={v.light} />}
         </>}
       </div>
       <div className="rv-live-tools">
         {tools}
+        {detail && diagnostics}
         <button className="rv-back" {...touchAction(changeCamera)} aria-label={'Camera · ' + cameras[v.camera]}
           aria-keyshortcuts="V" title="Switch camera (V)"><Camera size={16}/>{cameras[v.camera]}</button>
         {!walking && v.mode === 'sandbox' && <button className="rv-back" aria-expanded={events} onClick={() => show(!events)}>
@@ -264,17 +272,18 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
     </div>}
     {!walking && !v.contact && alert && <div className="rv-live-alert" data-wave={!!v.wave} data-aid={alert===v.care} role="status">{alert===v.care ? <CareCue label={alert}/> : alert}</div>}
     {walking ? null : spectator ? <div className="rv-live-hint">Spectator · Move to explore</div> : <>
-      {!v.kit && <div className="rv-live-hint" data-ready={v.near}>
-        {v.near ? v.push ? 'Tap Push' : 'Hold Rally' :
-          <><ArrowUp size={16} style={{transform: 'rotate(' + v.heading + 'rad)'}} />{v.meters} m · Join the circle</>}
-      </div>}
+      {!v.kit && !activity && !controlsHidden && !v.contact && !v.report?.lens && !board?.owner &&
+        <div className="rv-live-hint" lang="sq" data-ready={v.near}>
+          {v.near ? v.push ? 'Prek «Shty»' : 'Mbaj «Bashko»' :
+            <><ArrowUp size={16} aria-hidden="true" style={{transform: 'rotate(' + v.heading + 'rad)'}} />{v.meters} m · Ndiq rrethin</>}
+        </div>}
       <div className="rv-live-vitals">
         <span>Resolve {v.resolve}</span><i><b style={{width:v.resolve+'%'}} /></i>
         <span>{v.boost ? 'Sprint +' + v.boost + 's' : 'Stamina ' + v.stamina}</span><i><b style={{width:v.stamina+'%'}} /></i>
       </div>
       <div className="rv-live-items" data-star={v.starReady || undefined}>
         {v.prompt && <button disabled={!v.ballReady} {...touchAction(use,v.ballReady)} aria-keyshortcuts="F"><Hand size={17} />{v.prompt}</button>}
-        <small>{v.hint}</small>
+        {detail && v.hint && <small>{v.hint}</small>}
       </div>
       {v.camera !== 'overview' && <button className="rv-focus" type="button"
         aria-label="Aim zoom" aria-pressed={v.zoom > 1.05}
