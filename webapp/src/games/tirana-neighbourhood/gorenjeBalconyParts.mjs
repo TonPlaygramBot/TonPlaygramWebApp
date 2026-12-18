@@ -1,4 +1,7 @@
 import {GORENJE_UPPER_ID,PETRO_GAP_UPPER_ID} from '../tirana-tabakeve/petroGorenjeUpperParts.mjs';
+// Matte ochre apron above Petro Nini's retail row (IrdiIs Panoramax,
+// 27 February and 4 March 2026). The slab below stays pale concrete.
+const PETRO_OCHRE_APRON=0xc9ae7b;
 // Street-facing balcony rhythm observed in the public panorama. These are
 // authored visual dimensions. Keep this separate from terrain and collision.
 export function gorenjeBalconyParts(building, edge, rows) {
@@ -13,9 +16,9 @@ export function gorenjeBalconyParts(building, edge, rows) {
    const u=f*edge.length;
    const closed=(i+j*2)%5===1||(i+j*2)%5===2;
    add(u,deck,.46,w,.17,.92,0xd6cbb0);
-   add(u,deck+.40,.90,w,.63,.10,0xd8cbaa);
+   add(u,deck+.40,.90,w,.63,.10,PETRO_OCHRE_APRON);
    for(const sign of [-1,1]){
-    add(u+sign*(w/2-.06),deck+.40,.46,.12,.63,.86,0xd8cbaa);
+    add(u+sign*(w/2-.06),deck+.40,.46,.12,.63,.86,PETRO_OCHRE_APRON);
    }
    if(closed){
     add(u,deck+1.18,.89,w-.16,.89,.035,0x547183);
