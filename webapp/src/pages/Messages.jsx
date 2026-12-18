@@ -93,7 +93,7 @@ export default function Messages() {
   const [activeTab, setActiveTab] = useState('chats');
   const [note, setNote] = useState('');
   const [listError, setListError] = useState('');
-  const [setupError, setSetupError] = useState('');
+  const [setupIssue, setSetupIssue] = useState(null);
   const socialGeneration = useRef(0);
   const sessionVersion = useRef(0);
   const [error, setError] = useState('');
@@ -166,7 +166,7 @@ export default function Messages() {
     contextRef.current = null;
     setContext(null); updateMessages([]); setSelected(null); setTargetMessage(null); setSheet(null);
     setFriends([]); setFriendRequests([]); setRequestAction(''); setSearch(''); setGroupFriendIds([]);
-    setSocialLoading(false); setListError(''); setSetupError(''); setAuthRequired(requireSignIn);
+    setSocialLoading(false); setListError(''); setSetupIssue(null); setAuthRequired(requireSignIn);
     if (!requireSignIn) refreshIdentity(value => value + 1);
   }, [updateMessages]);
   const report = useCallback(cause => {
@@ -191,10 +191,12 @@ export default function Messages() {
       try {
         const setup = await initializeSecureMessaging(socialId);
         if (version !== socialGeneration.current) return;
-        setSetupError(setup.securityReason === 'DEVICE_KEY_UNAVAILABLE' ? 'This browser needs a device key. Open a conversation to review your key options.' : '');
+        setSetupIssue(setup.securityReason === 'DEVICE_KEY_UNAVAILABLE'
+          ? { missingKey: true, message: 'Your encryption key isn’t available here.' }
+          : null);
       } catch (cause) {
         if (version !== socialGeneration.current) return;
-        setSetupError(cause?.message || 'Encrypted messaging setup could not finish.');
+        setSetupIssue({ missingKey: false, message: cause?.message || 'Encrypted messaging setup could not finish.' });
         if (isAuthError(cause)) report(cause);
       }
     } catch (cause) {
@@ -448,6 +450,9 @@ export default function Messages() {
       const next = await resetConversationDeviceKey(context);
       if (version !== generation.current) return;
       contextRef.current = next; setContext(next); setResetConfirmed(false); setSheet(null); setReload(value => value + 1); notify('New device key created. Compare safety codes again.');
+      // A thread can be open with a new key while the separate account
+      // banner still reports the old state. Confirm readiness there too.
+      void loadSocial();
     } catch (cause) { if (version === generation.current) report(cause); }
     finally { if (version === generation.current) setBusy(false); }
   }
@@ -497,7 +502,11 @@ export default function Messages() {
       {activeTab !== 'leaderboard' && <label className="hub-search"><Search /><input aria-label={searchLabel} value={search} onChange={event => setSearch(event.target.value)} placeholder={activeTab === 'friends' || activeTab === 'chats' ? 'Find your people' : searchLabel} />{search && <button className="hub-icon" aria-label="Clear search" onClick={() => setSearch('')}><X /></button>}</label>}
       <div className="hub-list">
         {authRequired && <div className="hub-auth" role="alert"><LockKeyhole /><strong>Verify your identity to continue</strong><p>Sign in again with Google, or reopen TonPlaygram from Telegram. An account number alone cannot unlock conversations.</p><LinkGoogleButton telegramId={null} label="Sign in with Google" onAuthenticated={() => resetSession(false)} onError={({ message }) => setListError(message)} /><a href="https://t.me/TonPlaygramBot?startapp=account" target="_blank" rel="noreferrer">Open in Telegram</a></div>}
-        {setupError && !authRequired && <div className="hub-warning"><LockKeyhole /><p>{setupError}</p><button onClick={loadSocial}>Retry setup</button></div>}
+        {setupIssue && !authRequired && <div className="hub-warning">
+          <LockKeyhole aria-hidden="true" /><p>{setupIssue.message}</p>
+          {setupIssue.missingKey && <button type="button" onClick={() => setSheet('keyHelp')}>About your key</button>}
+          <button type="button" onClick={loadSocial} disabled={socialLoading}>Retry setup</button>
+        </div>}
         {listError && !authRequired && <div className="hub-error" role="alert">{listError}<button onClick={loadSocial}>Try again</button></div>}
         {authRequired ? null : activeTab === 'leaderboard' ? <LeaderboardCard /> : activeTab === 'calls' ? <>
           <div className="hub-section-title"><strong>On this device</strong><button disabled={!calls.length} onClick={() => setSheet('clearCalls')}>Clear history</button></div>
@@ -528,7 +537,7 @@ export default function Messages() {
           {loading && <p className="hub-caption" role="status">Opening encrypted conversation…</p>}
           {error && <div className="hub-error" role="alert">{error}<button disabled={sending} onClick={() => setReload(value => value + 1)}>Retry conversation</button></div>}
           {context?.securityReason === 'KEYS_NOT_READY' && <div className="hub-warning"><LockKeyhole /><p>Ask your friend to open the Social Hub once to set up encrypted messages.</p><button onClick={() => setReload(value => value + 1)}>Check again</button></div>}
-          {context?.securityReason === 'DEVICE_KEY_UNAVAILABLE' && <div className="hub-warning"><LockKeyhole /><p>This browser does not have your active encryption key. Open your original device, or replace the key to send from this one.</p><button onClick={() => { setResetConfirmed(false); setSheet('resetKey'); }}>Device key options</button></div>}
+          {context?.securityReason === 'DEVICE_KEY_UNAVAILABLE' && <div className="hub-warning"><LockKeyhole /><p>This app or browser doesn’t have your active encryption key. First try the app or browser where you enabled encrypted messages.</p><button onClick={() => { setResetConfirmed(false); setSheet('resetKey'); }}>Device key options</button></div>}
           {context?.securityReason === 'KEY_CHANGED' && <div className="hub-warning"><ShieldCheck /><p>Your friend's encryption key changed. Compare their safety code before sending.</p><button onClick={() => { setTrustConfirmed(false); setSheet('privacy'); }}>Review key</button></div>}
           {hasEarlier && <button className="hub-load" disabled={busy} onClick={loadEarlier}>{busy ? 'Loading…' : 'Load earlier messages'}</button>}
           {filteredMessages.map((message, index) => {
@@ -555,7 +564,12 @@ export default function Messages() {
     {sheet === 'timer' && <Sheet title="Disappearing messages" onClose={() => setSheet(null)}><p className="hub-sheet-copy">New messages you send disappear from the conversation after this time, starting when sent. Existing messages keep their original timer.</p><div className="hub-timers">{TIMERS.map(timer => <button key={timer.value} className={ttlSeconds === timer.value ? 'selected' : ''} aria-pressed={ttlSeconds === timer.value} onClick={() => { updatePreferences(current => ({ ...current, timers: { ...current.timers, [selectedId]: timer.value } })); setSheet(null); }}><Clock3 /><span><strong>{timer.label}</strong><small>{timer.detail}</small></span>{ttlSeconds === timer.value && <Check />}</button>)}</div><p className="hub-sheet-copy">Someone can still save a screenshot or download a file before it disappears.</p></Sheet>}
     {sheet === 'privacy' && <Sheet title="Conversation privacy" onClose={() => setSheet(null)}><div className="hub-security-banner"><ShieldCheck /><strong>New messages are encrypted on your device</strong></div><p className="hub-sheet-copy">Text and files are encrypted before upload. Private keys stay in this browser. Older messages are marked separately. Clearing browser data can make encrypted history unreadable.</p>{context && <><p className="hub-sheet-copy">Compare these codes with your friend in person or using another trusted channel. Each person's code should match on both devices.</p><label className="hub-code">Your safety code<code>{context.ownFingerprint || 'Not available'}</code></label><label className="hub-code">{friendName(selected)}'s safety code<code>{context.peerFingerprint || 'Your friend has not enabled encryption yet'}</code></label>{context.securityReason === 'KEY_CHANGED' && <><p className="hub-warning">This code changed. Sending is paused until you verify it.</p><label className="hub-checkbox"><input type="checkbox" checked={trustConfirmed} onChange={event => setTrustConfirmed(event.target.checked)} /><span>I compared the new code with my friend using another trusted channel.</span></label><button className="hub-primary hub-full" disabled={!trustConfirmed || busy} onClick={trustKey}>Trust verified new key</button></>}</>}<div className="hub-privacy-facts"><p><Clock3 /> Timers remove messages from the hub; downloaded copies and screenshots cannot be recalled.</p><p><Phone /> Calls use WebRTC transport encryption. The hub does not record audio or video. Call history is stored only on this device and can be cleared.</p><p><LockKeyhole /> This encryption has not had an independent security audit and does not provide Signal-style forward secrecy. Protect your device and verify safety codes.</p></div></Sheet>}
     {sheet === 'message' && <Sheet title="Message actions" onClose={() => { setSheet(null); setTargetMessage(null); }}>{targetMessage ? <><button className="hub-option" disabled={!context?.canSend} onClick={() => { setReplyTo({ id: targetMessage._id, from: targetMessage.from, expiresAt: targetMessage.expiresAt }); setSheet(null); }}><Reply /><span>Reply privately</span></button><button className="hub-option danger" disabled={busy} onClick={() => deleteMessage('me')}><Trash2 /><span>Delete for me<small>Remove from your conversation</small></span></button>{[String(context?.selfId), String(socialId), String(accountId)].includes(String(targetMessage.from)) && <button className="hub-option danger" disabled={busy} onClick={() => setSheet('deleteEveryone')}><Trash2 /><span>Delete for everyone<small>Remove your message from both conversations</small></span></button>}<p className="hub-sheet-copy">Screenshots and downloaded copies cannot be deleted remotely.</p></> : <p className="hub-sheet-copy">This message is no longer available.</p>}</Sheet>}
-    {sheet === 'resetKey' && <Sheet title="Replace this device key?" onClose={() => setSheet(null)}><p className="hub-sheet-copy">Use your original device if you still have access to it. Replacing your account's active key lets this browser send new encrypted messages. Other devices will stop sending until you switch the key again.</p><p className="hub-warning">Messages encrypted to missing keys cannot be recovered. Your friends will see a changed safety code and must verify it with you before sending.</p><label className="hub-checkbox"><input type="checkbox" checked={resetConfirmed} onChange={event => setResetConfirmed(event.target.checked)} /><span>I understand that old history may remain unreadable and will compare my new safety code with my friends.</span></label><button className="hub-danger hub-full" disabled={!resetConfirmed || busy} onClick={replaceDeviceKey}>{busy ? 'Replacing key…' : 'Replace active key for this device'}</button></Sheet>}
+    {sheet === 'keyHelp' && <Sheet title="About your encryption key" onClose={() => setSheet(null)}>
+      <p className="hub-sheet-copy">Social Hub creates this key automatically and keeps the private part in the app or browser you used. It is not linked to your wallet, and there is no code to enter.</p>
+      <p className="hub-sheet-copy">First, open Social Hub in the app or browser where you first enabled encrypted messages. Telegram, Chrome, and a separate app can keep different data even on the same phone. Don’t clear data from the original app or browser.</p>
+      <p className="hub-sheet-copy">If you can’t use the original app or browser, you can review replacement options from a conversation. A new key cannot read messages encrypted to a missing key, and friends will need to verify your new safety code.</p>
+    </Sheet>}
+    {sheet === 'resetKey' && <Sheet title="Replace this device key?" onClose={() => setSheet(null)}><p className="hub-sheet-copy">First try the app or browser where you first enabled encrypted messages, even if it’s on this same phone. Replacing your account's active key lets this app or browser send new encrypted messages. Other apps and browsers will stop sending with the old key.</p><p className="hub-warning">Messages encrypted to missing keys cannot be recovered. Your friends will see a changed safety code and must verify it with you before sending.</p><label className="hub-checkbox"><input type="checkbox" checked={resetConfirmed} onChange={event => setResetConfirmed(event.target.checked)} /><span>I understand that old history may remain unreadable and will compare my new safety code with my friends.</span></label><button className="hub-danger hub-full" disabled={!resetConfirmed || busy} onClick={replaceDeviceKey}>{busy ? 'Replacing key…' : 'Replace active key for this device'}</button></Sheet>}
     {sheet === 'deleteEveryone' && <Sheet title="Delete for everyone?" onClose={() => setSheet(null)}><p className="hub-sheet-copy">This removes your message from the hub for both of you. Any screenshots or saved copies will remain.</p><button className="hub-danger hub-full" disabled={busy || !targetMessage} onClick={() => deleteMessage('everyone')}>{busy ? 'Deleting…' : 'Delete for everyone'}</button></Sheet>}
     {sheet === 'clearChat' && <Sheet title="Clear conversation for you?" onClose={() => setSheet(null)}><p className="hub-sheet-copy">Existing messages will be removed from your conversation. Your friend can still see their copies. New messages will appear as usual.</p><button className="hub-danger hub-full" disabled={busy} onClick={clearConversation}>{busy ? 'Clearing…' : 'Clear conversation for me'}</button></Sheet>}
     {sheet === 'clearCalls' && <Sheet title="Clear call history?" onClose={() => setSheet(null)}><p className="hub-sheet-copy">Delete all call activity stored on this device. This does not end an active call or remove another person's history.</p><button className="hub-danger hub-full" onClick={() => { clearLocalCalls(selfStorageId); setSheet(null); notify('Local call history cleared'); }}>Clear local call history</button></Sheet>}

@@ -368,6 +368,52 @@ describe('Social Hub privacy and conversation controls', () => {
     expect(byLabel('Message')).toBeNull();
   });
 
+  it('opens read-only key help from an empty friend list and closes it on session expiry', async () => {
+    mocks.friends.mockResolvedValue([]);
+    mocks.initialize.mockResolvedValue({ selfId: 'self', isReady: false, securityReason: 'DEVICE_KEY_UNAVAILABLE' });
+    await render();
+    expect(container.querySelectorAll('.hub-person')).toHaveLength(0);
+    expect(container.textContent).toContain('Your encryption key isn’t available here.');
+    await click(button('About your key'));
+    const sheet = byLabel('About your encryption key');
+    expect(sheet.textContent).toContain('the app or browser where you first enabled encrypted messages');
+    expect(sheet.textContent).toContain('not linked to your wallet');
+    expect(button('Replace active key for this device')).toBeUndefined();
+    await click(byLabel('Close dialog'));
+    expect(byLabel('About your encryption key')).toBeNull();
+    await click(button('About your key'));
+    await dispatch('social:authentication-required', {});
+    expect(byLabel('About your encryption key')).toBeNull();
+    expect(mocks.reset).not.toHaveBeenCalled();
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+
+  it('keeps the account key warning on cancel and failure and clears it only after setup verifies success', async () => {
+    const missing = { selfId: 'self', isReady: false, securityReason: 'DEVICE_KEY_UNAVAILABLE' };
+    mocks.initialize.mockResolvedValue(missing);
+    mocks.prepare.mockResolvedValue({ ...readyContext('peer'), canSend: false, securityReason: missing.securityReason });
+    await render(); await open();
+    await click(button('Device key options'));
+    await click(byLabel('Close dialog'));
+    expect(mocks.reset).not.toHaveBeenCalled();
+    expect(button('About your key')).toBeTruthy();
+    await click(button('Device key options'));
+    await click(container.querySelector('.hub-checkbox input'));
+    mocks.reset.mockRejectedValueOnce(new Error('Key setup failed'));
+    await click(button('Replace active key for this device'));
+    expect(container.textContent).toContain('Key setup failed');
+    expect(button('About your key')).toBeTruthy();
+    const verification = deferred();
+    mocks.initialize.mockReturnValueOnce(verification.promise);
+    mocks.prepare.mockResolvedValue(readyContext('peer'));
+    await click(button('Replace active key for this device'));
+    expect(mocks.initialize).toHaveBeenCalledTimes(2);
+    expect(button('About your key')).toBeTruthy();
+    await act(async () => verification.resolve({ selfId: 'self', isReady: true, securityReason: null }));
+    expect(button('About your key')).toBeUndefined();
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+
   it('requires explicit missing-key confirmation before replacement', async () => {
     mocks.prepare.mockResolvedValue({ ...readyContext('peer'), canSend: false, securityReason: 'DEVICE_KEY_UNAVAILABLE' });
     await render(); await open(); await click(button('Device key options'));
