@@ -95,6 +95,7 @@ async function launchFree() {
 }
 
 test('Free Protest uses the same street, pauses the whole clock and resets without changing story', async () => {
+  click('.rv-start-settings summary');
   const start = host.querySelector('.rv-district-choice select');
   expect(start.selectedOptions[0].textContent).toBe('Piramida');
   const select = host.querySelector('.rv-setup select');
@@ -138,6 +139,25 @@ test('Free Protest uses the same street, pauses the whole clock and resets witho
   const next = await launchFree();
   expect(next.session.crowd.agents).toHaveLength(100);
   expect(next.session.config).toMatchObject({ weather: 'rain', hour: 'night' });
+  expect(localStorage.getItem(saveKey)).toBe(save);
+});
+
+test('the first visible action starts play without opening setup and the HUD starts compact', async () => {
+  expect(host.querySelector('.rv-start-settings').open).toBe(false);
+  expect(host.querySelector('.rv-primary').closest('details')).toBeNull();
+  expect(host.querySelector('.rv-relay-entry').closest('details')).toBeNull();
+  expect(host.querySelector('.rv-truck-open').closest('details').open).toBe(false);
+  const s = await launchFree();
+  expect(s.session.config).toMatchObject({ district: 1, count: 100 });
+  expect(host.querySelector('.rv-stats-toggle').getAttribute('aria-expanded')).toBe('false');
+  expect(host.querySelector('.rv-live-hint').textContent).toMatch(/Ndiq rrethin|Bashko/);
+  expect(host.querySelector('.rv-stick')).not.toBeNull();
+  expect(host.querySelector('.rv-live-tools .rv-water-levels')).toBeNull();
+  click('.rv-stats-toggle');
+  expect(host.querySelector('.rv-live-tools .rv-water-levels')).not.toBeNull();
+  expect(host.querySelector('.rv-live-score').textContent).toContain('Pasime');
+  click('.rv-kit-toggle');
+  expect(host.querySelector('.rv-live-hint')).toBeNull();
   expect(localStorage.getItem(saveKey)).toBe(save);
 });
 
@@ -204,8 +224,8 @@ test('changing resolution redraws the same paused street without advancing or re
 
 test('only Turi is playable and an arrest can be resisted without writing campaign progress', async () => {
   const write = vi.spyOn(Storage.prototype, 'setItem');
-  expect(host.querySelector('.rv-brief h2').textContent).toBe('Free Protest');
-  expect(host.querySelector('.rv-brief .rv-primary').textContent).toContain('Start Free Protest');
+  expect(host.querySelector('.rv-brief h2').textContent).toBe('Tubim i lirë');
+  expect(host.querySelector('.rv-brief .rv-primary').textContent).toContain('Luaj tani');
   expect(host.querySelector('.rv-modes, .rv-practice, .rv-bonus-tab')).toBeNull();
   expect(host.querySelector('.rv-brief').textContent).not.toMatch(/Sandbox|Story|Career|Police Mode/);
   expect(host.querySelector('.rv-setup').textContent).not.toMatch(/Police|NPC/);
@@ -527,7 +547,7 @@ test('Free Protest exchanges Kit and rally ball with both the touch button and F
 
 test.each(['touch', 'keyboard'])('Free Protest displays collected gear alongside Kit and starts Cheer via %s', async input => {
   const s = await launchFree();
-  expect(host.querySelectorAll('.rv-gear .rv-gear-item')).toHaveLength(5);
+  expect(host.querySelectorAll('.rv-gear .rv-gear-item')).toHaveLength(0);
   expect(host.querySelector('.rv-cheer')).toBeNull();
   key('KeyZ');
   await frame();
@@ -552,6 +572,7 @@ test.each(['touch', 'keyboard'])('Free Protest displays collected gear alongside
 });
 
 test('leaving the gallery restores the whole equipment sheet and waits for free hands', async () => {
+  click('.rv-start-settings summary');
   click('.rv-truck-open');
   await frame();
   expect(host.querySelector('.rv-truck-preview')).toBeTruthy();
