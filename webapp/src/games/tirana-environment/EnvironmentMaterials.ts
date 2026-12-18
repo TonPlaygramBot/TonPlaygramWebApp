@@ -1,9 +1,12 @@
 import {grassSurface} from './grassSurface';
 import * as T from 'three';
 
+type SurfaceSlot = 'map' | 'normalMap' | 'roughnessMap';
+
 type Surface = {
   source:T.Texture;
   copies:Map<T.Texture,Set<T.MeshStandardMaterial>>;
+  settledBindings:Map<T.Texture,Set<()=>void>>;
   failed:boolean;
 };
 
@@ -12,23 +15,28 @@ type Surface = {
 // GPU allocation when sampler settings match) but keep transforms and the
 // dispose event local to each terrain, street, roof or bridge layer.
 const images=new Map<string,Surface>();
-function surfaceCopy(url:string,slot:'map'|'normalMap'|'roughnessMap'){
+function surfaceCopy(url:string,slot:SurfaceSlot){
   let entry=images.get(url);
   if(!entry){
     const copies:Surface['copies']=new Map();
+    const settledBindings:Surface['settledBindings']=new Map();
     let shared:Surface|undefined;
     let failed=false;
     const source=new T.TextureLoader().load(url,()=>{
       for(const texture of copies.keys())texture.needsUpdate=true;
+      for(const bindings of settledBindings.values())for(const bind of bindings)bind();
+      settledBindings.clear();
     },undefined,()=>{
       failed=true;
       if(shared){
         if(images.get(url)===shared)images.delete(url);
         shared.failed=true;
       }
+      for(const bindings of settledBindings.values())for(const bind of bindings)bind();
+      settledBindings.clear();
       for(const owners of copies.values())for(const material of owners)material.userData.textureError=url;
     });
-    entry=shared={source,copies,failed};
+    entry=shared={source,copies,settledBindings,failed};
     if(!entry.failed)images.set(url,entry);
   }
   // Texture.copy marks an unloaded image dirty, triggering a premature GPU
@@ -48,7 +56,8 @@ export class EnvironmentMaterials {
   private materials = new Set<T.MeshStandardMaterial>();
   private cache = new Map<string,ReturnType<typeof surfaceCopy>>();
   private dead = false;
-  constructor(private loadTextures = true) {}
+  private expected = new WeakMap<T.MeshStandardMaterial,object>();
+  constructor(private loadTextures = true,private finishOnlyWhenReady = false) {}
 
   create(asset: string, color: T.ColorRepresentation = 0xffffff, legacy = false) {
     const material = new T.MeshStandardMaterial({color, roughness: .95});
@@ -63,6 +72,7 @@ export class EnvironmentMaterials {
     material.normalScale.set(.35, .35);
     if(asset==='grass_path_2')grassSurface(material);
     if (!this.loadTextures || this.dead) return;
+    const bindFinish=this.finishOnlyWhenReady?this.deferFinish(material):undefined;
     const base = `/assets/tirana-streets/${legacy ? 'materials' : 'environment'}/`;
     for (const [suffix, key] of [['diff', 'map'], ['nor_gl', 'normalMap'], ['rough', 'roughnessMap']] as const) {
       const url = `${base}${asset}-${suffix}.jpg`;
@@ -73,9 +83,33 @@ export class EnvironmentMaterials {
       }
       copy.owners.add(material);
       if(copy.entry.failed)material.userData.textureError=url;
-      material[key] = copy.texture;
+      if(!bindFinish)material[key]=copy.texture;
+      else if(copy.entry.failed||copy.entry.source.image)bindFinish(key,copy);
+      else {
+        // Keep a valid tinted material while optional textures are incomplete.
+        // On some drivers the unfinished samplers otherwise look black.
+        let bindings=copy.entry.settledBindings.get(copy.texture);
+        if(!bindings)copy.entry.settledBindings.set(copy.texture,bindings=new Set());
+        const waiting=copy;
+        bindings.add(()=>bindFinish(key,waiting));
+      }
     }
     material.needsUpdate = true;
+  }
+
+  private deferFinish(material:T.MeshStandardMaterial) {
+    const token={};
+    const decoded:Partial<Record<SurfaceSlot,T.Texture>>={};
+    let remaining=3;
+    this.expected.set(material,token);
+    return (key:SurfaceSlot,copy:ReturnType<typeof surfaceCopy>)=>{
+      if(!copy.entry.failed&&copy.entry.source.image)decoded[key]=copy.texture;
+      if(--remaining!==0||this.dead||this.expected.get(material)!==token)return;
+      // Compile the textured material once, after all three loads settle.
+      for(const [slot,texture] of Object.entries(decoded) as [SurfaceSlot,T.Texture][])
+        material[slot]=texture;
+      if(Object.keys(decoded).length)material.needsUpdate=true;
+    };
   }
 
   dispose() {
@@ -83,6 +117,7 @@ export class EnvironmentMaterials {
     this.dead = true;
     for(const [url,{entry,texture}] of this.cache){
       entry.copies.delete(texture);
+      entry.settledBindings.delete(texture);
       texture.dispose();
       if(!entry.copies.size){
         if(images.get(url)===entry)images.delete(url);
