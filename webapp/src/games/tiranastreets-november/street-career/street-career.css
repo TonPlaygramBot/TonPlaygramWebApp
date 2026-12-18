@@ -171,6 +171,9 @@
 .tsc-speedometer strong { font-size:28px; line-height:1; font-weight:500; }
 .tsc-speedometer span { font-size:9px; letter-spacing:.08em; }
 .tsc-speedometer small { margin-top:5px; font-size:12px; color:#e0edbd; }
+.tsc-recovery { border-top:1px solid #67858a; padding-top:12px; }
+.tsc-recovery small { color:#d1e59c; font-weight:600; }
+.tsc-recovery-actions { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%, 180px),1fr)); gap:8px; }
 .tsc-result { border-left:3px solid #d1e59c; background:#d1e59c12; padding:12px; }
 .tsc-access-tools { bottom:calc(153px + var(--action-size)*3 + env(safe-area-inset-bottom,0px)); }
 @media(max-width:380px){.tsc-context-action {right:10px;}.tsc.is-left-handed .tsc-context-action {left:10px;right:auto;}.tsc-speedometer strong {font-size:23px;}}
