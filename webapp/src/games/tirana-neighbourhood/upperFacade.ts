@@ -45,12 +45,37 @@ ${roomLightGLSL}
 #else
   #define TIRANA_SIGHT tiranaSight(vViewPosition, vNormal, mat3(viewMatrix))
 #endif
+#ifdef TIRANA_STREET_GLASS
+  #define TIRANA_RAY_PARAM ,vec3 reflectionRay
+  #ifdef FLAT_SHADED
+    #define TIRANA_REFLECTED_RAY vec3(0.,0.,1.)
+  #else
+    #define TIRANA_REFLECTED_RAY (reflect(-normalize(vViewPosition), normalize(vNormal)) * mat3(viewMatrix))
+  #endif
+  #define TIRANA_STREET_ARGS ,TIRANA_REFLECTED_RAY
+// World-facing horizon proxy: no per-building reflection pass, no new map.
+// A pane seen from below reflects sky; from above, darker street mass.
+// Angular softening stands in for imperfect exterior glazing, not a mirror.
+vec3 tiranaWindowReflection(vec3 ray, float cosine, vec3 room, float coverage) {
+  float azimuth = atan(ray.z,ray.x + .00001);
+  float blocks = .095 + .043*sin(4.*azimuth+.64) + .028*sin(9.*azimuth-1.1);
+  float visibleSky = smoothstep(blocks-.045,blocks+.24,ray.y);
+  vec3 skyline = mix(vec3(.025,.028,.027),vec3(.11,.105,.094),smoothstep(-.51,-.04,ray.y));
+  vec3 sky = mix(vec3(.31,.32,.31),vec3(.16,.20,.23),smoothstep(.17,.93,ray.y));
+  float edge = 1.-clamp(cosine,0.,1.);
+  float fresnel = .04+.96*edge*edge*edge*edge*edge;
+  return mix(room,mix(skyline,sky,visibleSky),coverage*(.24+.62*fresnel));
+}
+#else
+  #define TIRANA_RAY_PARAM
+  #define TIRANA_STREET_ARGS
+#endif
 vec3 tiranaSight(vec3 toEye, vec3 normalView, mat3 worldToView) {
   vec3 sight = normalize(toEye) * worldToView;
   vec3 outward = normalize(normalView) * worldToView;
   return vec3(dot(sight.xz,vec2(outward.z,-outward.x)), sight.y, abs(dot(outward,sight)));
 }
-vec4 tiranaPane(vec2 uvPane, vec2 pixel, float style, float seed, vec3 glassBase, vec3 sight) {
+vec4 tiranaPane(vec2 uvPane, vec2 pixel, float style, float seed, vec3 glassBase, vec3 sight TIRANA_RAY_PARAM) {
   bool slim = style == 3. || style == 5.;
   vec3 framePaint = slim ? vec3(.047,.063,.068) : vec3(.53,.505,.446);
   vec3 slats = style == 2. ? vec3(.135,.212,.18) :
@@ -108,6 +133,9 @@ vec4 tiranaPane(vec2 uvPane, vec2 pixel, float style, float seed, vec3 glassBase
     float ridge = (fract(uvPane.y*23.)-.5)*(1.-smoothstep(.009,.028,aa));
     tint = mix(tint,slats*(1.+.34*ridge),shade);
   }
+  #ifdef TIRANA_STREET_GLASS
+    tint = tiranaWindowReflection(reflectionRay,sight.z,tint,exposed*(1.-shade)*(1.-.30*curtain));
+  #endif
   tint *= .53 + .47*smoothstep(.045,.175,min(edge.x,1.-uvPane.y));
   framePaint *= .64+.36*smoothstep(.004,.038,gap);
   framePaint *= 1.+.31*(1.-smoothstep(.0,rim,uvPane.y));
@@ -123,8 +151,9 @@ export function installUpperGlass(material: MeshStandardMaterial, lightUpperOnly
   // The central indexed batch mixes previously unlit ribbons with apartment
   // windows. Register the batch for atmosphere updates but mask those ribbons.
   if (lightUpperOnly) material.userData.environmentWindow = true;
+  const modeledGlass = material.userData.tiranaStreetGlass === true;
   const previous = material.onBeforeCompile, key = material.customProgramCacheKey();
-  material.customProgramCacheKey = () => key + ':tirana-upper-glass-v4:' + lightUpperOnly;
+  material.customProgramCacheKey = () => key + ':tirana-upper-glass-v5:' + lightUpperOnly + ':' + modeledGlass;
   material.onBeforeCompile = (shader, renderer) => {
     previous.call(material, shader, renderer);
     shader.vertexShader = shader.vertexShader
@@ -135,19 +164,30 @@ export function installUpperGlass(material: MeshStandardMaterial, lightUpperOnly
           vTiranaPane.z *= step(.5,abs(normal.z));
         #endif`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\n#define TIRANA_UPPER_PANES\nvarying vec3 vTiranaPane;\n' + upperPaneGLSL)
+      .replace('#include <common>', '#include <common>\n#define TIRANA_UPPER_PANES\nvarying vec3 vTiranaPane;\n' + (modeledGlass ? '#define TIRANA_STREET_GLASS\n' : '') +
+        (lightUpperOnly ? '#define TIRANA_UPPER_ONLY_GLASS\n' : '') + upperPaneGLSL)
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec2 panePixel = max(fwidth(vTiranaPane.xy),vec2(.001));
         float paneDetail = (1.-smoothstep(.035,.15,max(panePixel.x,panePixel.y)))
                           *(1.-smoothstep(30.,130.,length(vViewPosition)));
         float paneMask = 1.;
+        float plainGlaze = 0.;
+        #if defined(TIRANA_STREET_GLASS) && !defined(TIRANA_UPPER_ONLY_GLASS)
+          // Explicit mapped near window planes may have a zero style code
+          // (no projected frame/curtain). The glass still reflects outdoors.
+          if(vTiranaPane.z<.5 && paneDetail>0.) {
+            plainGlaze=paneDetail;
+            diffuseColor.rgb=tiranaWindowReflection(TIRANA_REFLECTED_RAY,TIRANA_SIGHT.z,diffuseColor.rgb,plainGlaze*.9);
+          }
+        #endif
         if (vTiranaPane.z > .5 && paneDetail > 0.) {
           float code = floor(vTiranaPane.z+.5);
-          vec4 pane = tiranaPane(vTiranaPane.xy,panePixel,floor(code/32.),mod(code,32.),diffuseColor.rgb,TIRANA_SIGHT);
+          vec4 pane = tiranaPane(vTiranaPane.xy,panePixel,floor(code/32.),mod(code,32.),diffuseColor.rgb,TIRANA_SIGHT TIRANA_STREET_ARGS);
           diffuseColor.rgb = mix(diffuseColor.rgb,pane.rgb,paneDetail);
           paneMask = mix(1.,pane.a,paneDetail);
         }`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=mix(.74,roughnessFactor,paneMask);')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=mix(.74,roughnessFactor,paneMask);' +
+        (modeledGlass ? '\nroughnessFactor=mix(roughnessFactor,.22,.74*(vTiranaPane.z>.5 ? paneMask*paneDetail : plainGlaze));' : ''))
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor*=paneMask;')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance*=paneMask;' +
         (lightUpperOnly ? '\ntotalEmissiveRadiance*=step(.5,vTiranaPane.z);' : ''));

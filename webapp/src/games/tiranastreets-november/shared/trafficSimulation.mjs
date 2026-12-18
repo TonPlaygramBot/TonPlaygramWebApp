@@ -280,6 +280,44 @@ function straightLink(g,edge){
   return through;
 }
 
+// Career's mapped centre lines can split an otherwise uninterrupted lane
+// into 3–24 m survey edges. Verify 24 m of straight continuity before helpfully
+// carrying speed across a short edge, not simply the first successor's length.
+// Cached once per immutable road edge, only when a driver approaches it.
+const shortStraightLinks=new WeakMap();
+const MIN_THROUGH_DISTANCE=24, MIN_SURVEY_EDGE=3, MAX_SURVEY_LINKS=6;
+function surveySuccessor(g,edge,origin){
+  const exits=g.links[edge.to];
+  if(exits.length>2)return null;
+  let next;
+  for(const candidate of exits)if(candidate.to!==edge.from){
+    if(next)return null;
+    next=candidate;
+  }
+  if(!next||next.len<MIN_SURVEY_EDGE||Math.abs(next.lane-origin.lane)>=.1||
+    Math.abs(next.w-origin.w)>.35)return null;
+  // Check both the immediate turn and cumulative direction so a series of
+  // tiny bends through a real corner doesn't become a straight shortcut.
+  const a=g.nodes[edge.from],b=g.nodes[edge.to],c=g.nodes[next.to];
+  const o=g.nodes[origin.from],o1=g.nodes[origin.to];
+  const nx=c[0]-b[0],nz=c[1]-b[1];
+  return ((b[0]-a[0])*nx+(b[1]-a[1])*nz)/(edge.len*next.len)>.999&&
+    ((o1[0]-o[0])*nx+(o1[1]-o[1])*nz)/(origin.len*next.len)>.998?next:null;
+}
+function shortStraightLink(g,edge){
+  if(shortStraightLinks.has(edge))return shortStraightLinks.get(edge);
+  const first=surveySuccessor(g,edge,edge);
+  let next=first,span=0;
+  for(let i=0;i<MAX_SURVEY_LINKS&&next;i++){
+    span+=next.len;
+    if(span>=MIN_THROUGH_DISTANCE)break;
+    next=surveySuccessor(g,next,edge);
+  }
+  const through=span>=MIN_THROUGH_DISTANCE?first:null;
+  shortStraightLinks.set(edge,through);
+  return through;
+}
+
 function setTrafficEdge(car,edge){
   car.next=edge.to;
   car.lane=edge.lane;
@@ -309,6 +347,8 @@ export function updateTraffic(state,dt,onImpact){
     const civilian=civilianDriver(car);
     let through=civilian&&d<12?straightLink(g,e):null;
     if(through&&car.model==='tirana-bus'&&!through.busLane)through=null;
+    if(!through&&civilian&&state.mode==='solo'&&d<12&&car.model!=='tirana-bus')
+      through=shortStraightLink(g,e);
     if(d<.35&&!through){
       const reserved=state.junctionReservations[car.next];if(reserved?.id===car.id)delete state.junctionReservations[car.next];
       const old=car.node;car.node=car.next;

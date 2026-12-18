@@ -28,11 +28,13 @@ export class MappedNeighbourhood {
  private materials:T.Material[]=[];
  private wall:T.MeshStandardMaterial;
  private glass:T.MeshStandardMaterial;
- constructor(agedHousing=false,photoFacades=true){
+ constructor(agedHousing=false,photoFacades=true,reviewedPaintResponse=false,modeledGlass=false){
   this.group.name='Tirana:urban-source-footprints';
   this.wall=new T.MeshStandardMaterial({vertexColors:true,roughness:.86});
   const glass=this.glass=new T.MeshStandardMaterial({color:0x365761,roughness:.3,metalness:.3});
   glass.userData.environmentWindow=true;
+  // Only the Tirana 27 renderer opts into the alternative window response.
+  if(modeledGlass){glass.userData.tiranaStreetGlass=true;this.wall.userData.tiranaStreetGlass=true;}
   // Let the existing atmosphere drive the shell with the same night curve.
   // Marking the wall as a glass surface would also change gameplay contacts.
   if(photoFacades){
@@ -41,7 +43,7 @@ export class MappedNeighbourhood {
   }
   this.materials.push(this.wall,glass);
   const mapped=NEIGHBOURHOOD.buildings.filter(b=>!HERO_IDS.has(b.id)&&!COMPLETED_BUILDING_IDS.has(b.id)&&!NEIGHBOURHOOD_REFERENCE_PROFILES[b.id]).map(b=>b.id==='443994901'?{...b,h:OBSERVED_HEIGHTS['443994901'].height}:b);
-  this.buildingCells=new MappedBuildingCells([...mapped,...CENTRAL_RELATION_SHELLS,...REVIEWED_APARTMENT_WAYS,...REVIEWED_ROOF_SITES,...petroGorenjeUpperParts(NEIGHBOURHOOD.buildings),...pikLotiUpperParts(NEIGHBOURHOOD.buildings)],this.wall,glass,agedHousing,true,photoFacades);
+  this.buildingCells=new MappedBuildingCells([...mapped,...CENTRAL_RELATION_SHELLS,...REVIEWED_APARTMENT_WAYS,...REVIEWED_ROOF_SITES,...petroGorenjeUpperParts(NEIGHBOURHOOD.buildings),...pikLotiUpperParts(NEIGHBOURHOOD.buildings)],this.wall,glass,agedHousing,true,photoFacades,reviewedPaintResponse);
   this.group.add(this.buildingCells.group);
   for(const b of NEIGHBOURHOOD.buildings.filter(b=>HERO_IDS.has(b.id)||COMPLETED_BUILDING_IDS.has(b.id))){
    const fallback=this.buildingCells.build([b]);
