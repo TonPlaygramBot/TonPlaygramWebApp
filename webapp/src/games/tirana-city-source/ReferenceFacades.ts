@@ -16,7 +16,7 @@ import { WORLD } from '../tiranastreets/shared/world.mjs';
 import { REFERENCE_BUILDINGS, type ReferenceProfile } from './profiles.mjs';
 import { facadeEdges, type FacadeEdge } from './sourceCore.mjs';
 import { landmarkBuildings } from './landmarkCatalog.mjs';
-import { civicBuildingDetails } from './CivicBuildingDetails';
+import { CLASSICAL_WINDOW_PANE, civicBuildingDetails } from './CivicBuildingDetails';
 import { landmarkDetails } from './LandmarkDetails';
 import {ROGNER_RED} from './RognerRoof';
 import {hotelMunicipalEntrances} from './HotelMunicipalEntrances';
@@ -38,7 +38,7 @@ export class ReferenceFacades {
   private mosque?:BlenderMosque;
   private parliament?:ParliamentEntrance;
   private podium?:TwinTowersFront;
-  constructor(world=WORLD, onlyIds?:ReadonlySet<string>, {financeFinish=false}:{financeFinish?:boolean}={}) {
+  constructor(world=WORLD, onlyIds?:ReadonlySet<string>, {financeFinish=false,etcCurtainFinish=false}:{financeFinish?:boolean;etcCurtainFinish?:boolean}={}) {
     this.group.name='Tirana:photo-referenced-institution-facades';
     if(!onlyIds || onlyIds.has(podiumId)){
       const edge=podiumFace(world.buildings.find(b=>b.id===podiumId));
@@ -259,11 +259,19 @@ export class ReferenceFacades {
         const geometry=mergeGeometries(geometries,false);geometries.forEach(g=>g.dispose());if(!geometry)continue;
         const glass=[MARKET_GLAZING,0x28434a,0x345663,0x354349,0x48605f,0x435c68,0x425864].includes(color);
         const finish=financeFinish?financeFinishKind(profile.style,color,profile.color,profile.trim):undefined;
-        const key=finish?`finance:${color}`:color;
+        // Shared classical pane colour, but only the reviewed Finance
+        // buildings get this dedicated finish on the existing pane batch.
+        const financePane=financeFinish&&profile.style==='finance'&&color===CLASSICAL_WINDOW_PANE;
+        // ETC's existing commercial curtain wall is not apartment glazing.
+        // An opt-in key avoids removing lights from shared colors elsewhere.
+        const etcGlazing=etcCurtainFinish&&profile.style==='etc'&&glass;
+        const key=financePane?'finance:exterior-glazing':finish?`finance:${color}`:etcGlazing?`etc-curtain:${color}`:color;
         if(finish)financeFinishUV(geometry);
         if(!this.materials.has(key)){
           if(finish&&finish!=='shutter')this.financeTile??=financeFinishTile();
-          this.materials.set(key,finish?financeFinishMaterial(color,finish,this.financeTile)
+          this.materials.set(key,financePane?new T.MeshStandardMaterial({
+            name:'Tirana:finance:exterior-glazing',color,roughness:.29,metalness:0
+          }):finish?financeFinishMaterial(color,finish,this.financeTile)
             :new T.MeshStandardMaterial({color,roughness:glass?.33:.88,metalness:glass?.22:0}));
         }
         const material=this.materials.get(key)!;
@@ -281,7 +289,7 @@ export class ReferenceFacades {
           material.side=T.DoubleSide;
           material.forceSinglePass=true;material.transparent=true;material.opacity=.61;
           material.depthWrite=false;material.roughness=.42;material.metalness=.04;
-        }else if(glass)material.userData.environmentWindow=true;
+        }else if(glass&&!etcGlazing)material.userData.environmentWindow=true;
         const mesh=new T.Mesh(geometry,material);mesh.castShadow=color!==MARKET_GLAZING;mesh.receiveShadow=true;group.add(mesh);
       }
       if(profile.style==='parliament'){

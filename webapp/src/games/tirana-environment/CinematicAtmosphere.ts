@@ -1,4 +1,5 @@
 import {cloudMap,skyFragment} from './skyDome';
+import {matchAcesHorizonFog} from './horizonFog';
 import {EnvironmentMaterialRegistry} from './EnvironmentMaterialRegistry';
 import {shadowAnchor} from './shadowAnchor';
 import {RainPuddles} from './RainPuddles';
@@ -29,7 +30,7 @@ export class CinematicAtmosphere {
   private top=new T.Color();private horizon=new T.Color();private temp=new T.Color();
   private direction=new T.Vector3();
   private shadowDirection=new T.Vector3();
-  constructor(private scene:T.Scene,private renderer:T.WebGLRenderer,seed=environmentSeed()){
+  constructor(private scene:T.Scene,private renderer:T.WebGLRenderer,seed=environmentSeed(),private readonly matchSkyFog=false){
     this.seed=seed;this.current=environmentAt(seed);
     this.registry=new EnvironmentMaterialRegistry(scene,m=>{
       if(m.userData.environmentWindow)applyWindowLighting(m);
@@ -90,8 +91,11 @@ export class CinematicAtmosphere {
     this.direction.set(Math.cos(angle),p.sunHeight,Math.sin(angle)*.65).normalize();
     this.sky.position.copy(camera.position);this.sky.scale.setScalar(camera.far*.8);
     const u=this.sky.material.uniforms;u.economy.value=battery;u.cloud.value=p.cloud;u.night.value=p.night;u.twilight.value=twilight.warm;u.time.value=seconds;
-    const fog=this.scene.fog as T.FogExp2;fog.color.copy(this.horizon);fog.density=p.fog*(.85+p.night*.2)*Math.max(.09,1-Math.max(0,camera.position.y-100)/650);
     const light=urbanDaylight(p);
+    const fog=this.scene.fog as T.FogExp2;
+    if(this.matchSkyFog)matchAcesHorizonFog(fog.color,this.horizon,this.renderer.toneMapping,light.exposure);
+    else fog.color.copy(this.horizon);
+    fog.density=p.fog*(.85+p.night*.2)*Math.max(.09,1-Math.max(0,camera.position.y-100)/650);
     this.hemisphere.color.copy(this.top).lerp(this.temp.set(URBAN_DAY_COLORS.skyFill),.66);
     this.hemisphere.groundColor.set(URBAN_DAY_COLORS.ground).lerp(this.temp.set('#293240'),p.night);
     this.hemisphere.intensity=light.skyFill;
