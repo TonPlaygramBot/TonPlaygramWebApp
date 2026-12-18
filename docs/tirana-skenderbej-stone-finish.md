@@ -22,3 +22,20 @@ and atlas finish. Both frames had 303 draws / 687,077 triangles, zero GL
 and page errors and no missing requests. The 104,512 pixels that changed
 by more than two levels were confined to the visible paving, not the sky
 or surrounding buildings. Not a phone FPS or full gameplay benchmark.
+
+### Atlas lifetime and portrait verification
+
+The square-only finish paints its deterministic atlas once per document and
+reuses the immutable canvas across scene restarts. Each scene still owns and
+disposes a distinct Three.js texture and GPU source. The stock texture path is
+unchanged. The finished atlas retains one 1024×1024 canvas per document where
+used (about 4 MiB of uncompressed RGBA pixels, excluding browser/GPU overhead).
+Cold document entry still pays to paint the atlas once.
+
+In an isolated 390×844 Chromium 131 WebGL test using the actual painter and
+material settings, fresh and restarted textures matched the uncached atlas
+byte-for-byte and matched all rendered pixels. All three clean renderer
+lifecycles used one draw/four triangles and zero GL errors. The one observed
+creation time was 75.6 ms uncached, 76.3 ms first use, and beneath timer
+resolution on reuse. These are isolated desktop headless measurements, not
+full Career or BR timings, Android/Telegram profiling, or an FPS claim.
