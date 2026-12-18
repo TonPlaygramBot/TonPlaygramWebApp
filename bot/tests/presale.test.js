@@ -16,7 +16,8 @@ const expected = {
     id => ({ id, status: 'pending' })
   )
 };
-const ids = ['legal', 'security', 'economics', 'eligibility', 'contract', 'terms', 'settlement'];
+const legacyIds = ['legal', 'security', 'economics', 'eligibility', 'contract', 'terms', 'settlement'];
+const ids = ['legal', 'security', 'economics', 'platform', 'eligibility', 'contract', 'terms', 'customerRights', 'settlement'];
 
 async function api(t) {
   const server = express().use('/api/presale', router).listen(0, '127.0.0.1');
@@ -99,7 +100,31 @@ test('intact local evidence never activates purchases and any changed file fails
   await writeFile(join(dir, documents.terms.file), 'changed');
   const changed = run(1, manifest);
   assert.equal(changed.evidenceComplete, false);
-  assert.deepEqual(changed.checks.find(c => c.id === 'terms').evidence, [{ id: 'terms', result: 'hash_mismatch' }]);
+  assert.deepEqual(changed.checks.find(c => c.id === 'terms').evidence, [
+    { id: 'terms', result: 'hash_mismatch' },
+    { id: 'customerRights', result: 'matched' }
+  ]);
+});
+
+test('legacy evidence alone does not satisfy the payment-channel and customer-rights reviews', async t => {
+  const { dir, manifest, save } = await packet(t);
+  const documents = {};
+  for (const id of legacyIds) {
+    const file = 'private-review-' + id + '.txt';
+    const content = 'sensitive-field-' + id;
+    await writeFile(join(dir, file), content);
+    documents[id] = { file, sha256: createHash('sha256').update(content).digest('hex') };
+  }
+  await save({ version: 1, documents });
+  const report = run(1, manifest);
+  assert.equal(report.status, 'closed');
+  assert.equal(report.purchasesEnabled, false);
+  assert.equal(report.evidenceComplete, false);
+  assert.deepEqual(report.checks.flatMap(check => check.evidence)
+    .filter(item => item.result !== 'matched'), [
+    { id: 'platform', result: 'missing' },
+    { id: 'customerRights', result: 'missing' }
+  ]);
 });
 
 test('missing, empty, linked, out-of-folder and malformed evidence fails safely', async t => {
@@ -118,7 +143,7 @@ test('missing, empty, linked, out-of-folder and malformed evidence fails safely'
   } });
   const report = run(1, manifest);
   assert.deepEqual(report.checks.flatMap(c => c.evidence.map(e => e.result)), [
-    'invalid_entry', 'invalid_file', 'unreadable', 'missing', 'invalid_entry', 'invalid_entry', 'invalid_entry'
+    'invalid_entry', 'invalid_file', 'unreadable', 'missing', 'missing', 'invalid_entry', 'invalid_entry', 'missing', 'invalid_entry'
   ]);
 });
 

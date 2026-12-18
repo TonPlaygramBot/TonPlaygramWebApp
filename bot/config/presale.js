@@ -1,10 +1,10 @@
 // The offline checklist and the public status share IDs only. Private review
 // files and their verification results must never enter a web response.
 export const PRESALE_EVIDENCE = Object.freeze({
-  reviews: Object.freeze(['legal', 'security', 'economics']),
+  reviews: Object.freeze(['legal', 'security', 'economics', 'platform']),
   eligibility: Object.freeze(['eligibility']),
   contract: Object.freeze(['contract']),
-  terms: Object.freeze(['terms']),
+  terms: Object.freeze(['terms', 'customerRights']),
   settlement: Object.freeze(['settlement'])
 });
 
