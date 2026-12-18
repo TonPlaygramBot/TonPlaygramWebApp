@@ -7,7 +7,7 @@ import {cityVehicleVoice, cityVehicleMix, closestAudibleResponse} from './cityVe
 import { FootstepClock } from './recordedFootsteps.mjs';
 import {localCityCue, recordedMotorMix, uniqueCityCue} from './cityMixAudio.mjs';
 import {hasRecordedDoor, recordedVehicleTransition} from './recordedStreetAudio.mjs';
-import { pavementHeight } from './shared/streetLayout.mjs';
+import { recordedFootstepSurface } from './recordedFootstepSurface.mjs';
 export class CityAudio {
   readonly sound = new SceneSound();
   private seen = 0;
@@ -77,8 +77,7 @@ export class CityAudio {
     if (landed) this.steps.reset();
     const gain = this.steps.step(p,state.elapsed,grounded && onFoot);
     if (landed || gain > 0) {
-      const key = pavementHeight(p.x,p.z) <= .08 ? 'step-soft' :
-        this.rain >= .35 ? 'step-wet' : 'step-paved';
+      const key = recordedFootstepSurface(p.x,p.z,this.rain);
       if (landed) this.sound.landing(key,Math.abs(p.speed));
       else this.sound.footfall(key,gain);
     }
