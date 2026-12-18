@@ -15,3 +15,11 @@
 /* Preserve a 44px touch target for conversation and message actions. */
 .hub-v2 .hub-message-menu{width:44px;flex-basis:44px}.hub-v2 .hub-compose-bottom button{min-height:44px}.hub-v2 .hub-composer>div .hub-icon{width:44px;flex-basis:44px}.hub-v2 .hub-emoji{grid-template-columns:repeat(6,minmax(44px,1fr))}.hub-v2 .hub-bubble{max-width:min(calc(100% - 48px),470px)}
 @media(max-width:700px){.hub-v2 .hub-chat-head .hub-icon{width:44px;flex-basis:44px}.hub-v2 .hub-emoji{grid-template-columns:repeat(6,minmax(44px,1fr))}}
+
+/* Keep the composer above the on-screen keyboard without moving global navigation. */
+.hub-v2.messages-app.chat-is-open{height:var(--hub-keyboard-height,calc(100dvh - var(--app-nav-height,0px)))}
+.hub-thread-wrap{position:relative;display:flex;flex:1;min-width:0;min-height:0}
+.hub-thread-wrap .hub-thread{min-width:0}
+.hub-v2 .hub-latest{position:absolute;right:12px;bottom:9px;display:flex;align-items:center;gap:7px;min-height:44px;padding:0 13px;border:1px solid #aa8ee8;border-radius:999px;background:#272039;color:#e7dbff;font-size:12px;font-weight:650;box-shadow:0 4px 12px #090b14a0}
+.hub-v2 .hub-latest svg{width:17px;height:17px}
+@media(max-width:700px){.hub-v2 .hub-composer textarea,.hub-v2 .hub-thread-search input{font-size:16px}}

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowDownLeft, ArrowLeft, ArrowUpRight, Bell, Check, ChevronRight, Clock3, Download,
+  ArrowDown, ArrowDownLeft, ArrowLeft, ArrowUpRight, Bell, Check, ChevronRight, Clock3, Download,
   FileText, Gamepad2, LockKeyhole, MoreHorizontal, Paperclip, Phone, Pin, Plus, Reply,
   Search, Send, ShieldCheck, Smile, Trash2, Trophy, Users, Video, X
 } from 'lucide-react';
@@ -19,6 +19,7 @@ import {
   belongsToConversation, clearLocalCalls, isMessageAlive, listLocalCalls, mergeMessages,
   readHubPreferences, recordLocalCall, saveHubPreferences, updateLocalCall
 } from '../utils/socialHubState.js';
+import useSocialViewport from './useSocialViewport.js';
 import './social-hub.css';
 
 const TABS = [
@@ -119,7 +120,10 @@ export default function Messages() {
   const [inviteGame, setInviteGame] = useState('snake');
   const [inviteMode, setInviteMode] = useState('1v1');
   const [groupFriendIds, setGroupFriendIds] = useState([]);
+  const hubRef = useRef(null);
   const threadRef = useRef(null);
+  const [showLatest, setShowLatest] = useState(false);
+  useSocialViewport(hubRef);
   const fileRef = useRef(null);
   const pendingSend = useRef(null);
   const scrollIntent = useRef(null);
@@ -233,7 +237,7 @@ export default function Messages() {
   // Drafts stay in memory across a reconnect or an explicit history retry only.
   useLayoutEffect(() => {
     setText(''); setAttachment(null); setReplyTo(null); setTargetMessage(null);
-    setMessageSearch(''); setSearchOpen(false);
+    setMessageSearch(''); setSearchOpen(false); setShowLatest(false);
     if (fileRef.current) fileRef.current.value = '';
   }, [selectedId, socialId, selfStorageId]);
 
@@ -312,17 +316,31 @@ export default function Messages() {
     return () => { clearInterval(timer); document.removeEventListener('visibilitychange', expire); };
   }, [updateMessages]);
   useEffect(() => () => { generation.current++; socialGeneration.current++; sessionVersion.current++; clearTimeout(toastTimer.current); releaseMessageAttachments(messagesRef.current); }, []);
+  function updateLatestControl() {
+    const thread = threadRef.current;
+    setShowLatest(!!thread && thread.scrollHeight - thread.scrollTop - thread.clientHeight >= 64);
+  }
   useLayoutEffect(() => {
     const thread = threadRef.current, intent = scrollIntent.current;
     scrollIntent.current = null;
-    if (!thread || !intent) return;
-    // Anchor the previously visible rows after prepending a page, including the
-    // change in height when the last "Load earlier" button disappears.
-    thread.scrollTop = intent === 'bottom' ? thread.scrollHeight : intent.top + thread.scrollHeight - intent.height;
-  }, [messages]);
+    if (thread && intent) {
+      // Keep the visible rows anchored when earlier messages are prepended.
+      thread.scrollTop = intent === 'bottom' ? thread.scrollHeight : intent.top + thread.scrollHeight - intent.height;
+    }
+    updateLatestControl();
+  }, [messages, messageSearch, searchOpen]);
+  function goToLatest() {
+    const thread = threadRef.current;
+    if (!thread) return;
+    thread.scrollTop = thread.scrollHeight;
+    thread.focus({ preventScroll: true });
+    setShowLatest(false);
+  }
 
   const visibleFriends = useMemo(() => [...friends].filter(friend => friendName(friend).toLowerCase().includes(search.trim().toLowerCase())).sort((a, b) => Number(preferences.pins.includes(peerIdOf(b))) - Number(preferences.pins.includes(peerIdOf(a)))), [friends, search, preferences.pins]);
   const incomingRequests = friendRequests.filter(request => ![request.fromId, request.fromTelegramId, request.fromAccountId].some(id => id != null && [String(socialId), String(accountId)].includes(String(id))));
+  const matchingRequests = incomingRequests.filter(request => (request.fromName || 'Player').toLowerCase().includes(search.trim().toLowerCase()));
+  const searchLabel = activeTab === 'calls' ? 'Search call history' : activeTab === 'notifications' ? 'Search friend requests' : 'Search friends';
   const filteredMessages = messages.filter(message => !messageSearch.trim() || `${message.text || ''} ${message.attachment?.name || ''}`.toLowerCase().includes(messageSearch.trim().toLowerCase()));
   const visibleCalls = calls.filter(call => call.name.toLowerCase().includes(search.trim().toLowerCase()));
 
@@ -471,12 +489,12 @@ export default function Messages() {
     return <article className="hub-request"><Avatar friend={{ nickname: request.fromName, photo: request.fromPhoto }} /><div><strong>{request.fromName || 'Player'}</strong><p>Wants to be your friend</p></div><footer><button disabled={requestAction === String(id)} className="hub-primary" onClick={() => respondToRequest(request, 'accept')}>Accept</button><button disabled={requestAction === String(id)} onClick={() => respondToRequest(request, 'reject')}>Decline</button></footer></article>;
   }
 
-  return <main className={`messages-app hub-v2 ${selected ? 'chat-is-open' : ''}`}>
+  return <main ref={hubRef} className={`messages-app hub-v2 ${selected ? 'chat-is-open' : ''}`}>
     <section className="hub-sidebar">
       <header className="hub-topbar"><div><span className="hub-eyebrow">TONPLAYGRAM</span><h1>Social hub<span>.</span></h1><p>Good games. Great company.</p></div><button className="hub-icon hub-plus" aria-label="Start a new chat" onClick={() => { setActiveTab('friends'); setSearch(''); }}><Plus /></button></header>
       <div className="hub-status"><LockKeyhole /><div><strong>Make it a private conversation</strong><small>Encrypted new messages · Your privacy controls</small></div><button className="hub-icon" aria-label="About conversation privacy" onClick={() => setSheet('privacy')}><ChevronRight /></button></div>
       <nav className="hub-tabs" aria-label="Social hub sections">{TABS.map(({ id, label, Icon }) => <button key={id} className={activeTab === id ? 'active' : ''} aria-current={activeTab === id ? 'page' : undefined} onClick={() => { setActiveTab(id); setSearch(''); }}><Icon /><span>{label}</span>{id === 'notifications' && incomingRequests.length > 0 && <b>{incomingRequests.length}</b>}</button>)}</nav>
-      {activeTab !== 'leaderboard' && <label className="hub-search"><Search /><input aria-label={`Search ${activeTab === 'calls' ? 'call history' : 'friends'}`} value={search} onChange={event => setSearch(event.target.value)} placeholder={activeTab === 'calls' ? 'Search call history' : 'Find your people'} />{search && <button className="hub-icon" aria-label="Clear search" onClick={() => setSearch('')}><X /></button>}</label>}
+      {activeTab !== 'leaderboard' && <label className="hub-search"><Search /><input aria-label={searchLabel} value={search} onChange={event => setSearch(event.target.value)} placeholder={activeTab === 'friends' || activeTab === 'chats' ? 'Find your people' : searchLabel} />{search && <button className="hub-icon" aria-label="Clear search" onClick={() => setSearch('')}><X /></button>}</label>}
       <div className="hub-list">
         {authRequired && <div className="hub-auth" role="alert"><LockKeyhole /><strong>Verify your identity to continue</strong><p>Sign in again with Google, or reopen TonPlaygram from Telegram. An account number alone cannot unlock conversations.</p><LinkGoogleButton telegramId={null} label="Sign in with Google" onAuthenticated={() => resetSession(false)} onError={({ message }) => setListError(message)} /><a href="https://t.me/TonPlaygramBot?startapp=account" target="_blank" rel="noreferrer">Open in Telegram</a></div>}
         {setupError && !authRequired && <div className="hub-warning"><LockKeyhole /><p>{setupError}</p><button onClick={loadSocial}>Retry setup</button></div>}
@@ -488,8 +506,8 @@ export default function Messages() {
           {!visibleCalls.length && <div className="hub-empty"><Phone /><strong>No call activity</strong><p>Start a voice or video call from a conversation.</p></div>}
         </> : activeTab === 'notifications' ? <>
           <div className="hub-section-title"><strong>Friend requests</strong><span>{incomingRequests.length}</span></div>
-          {incomingRequests.map(request => <FriendRequest key={request.requestId || request._id} request={request} />)}
-          {!incomingRequests.length && <div className="hub-empty"><Bell /><strong>You're all caught up</strong><p>New friend requests will appear here.</p></div>}
+          {matchingRequests.map(request => <FriendRequest key={request.requestId || request._id} request={request} />)}
+          {!matchingRequests.length && <div className="hub-empty"><Bell /><strong>{incomingRequests.length ? 'No matching requests' : "You're all caught up"}</strong><p>{incomingRequests.length ? 'Try a different name.' : 'New friend requests will appear here.'}</p></div>}
         </> : <>
           <div className="hub-section-title"><strong>{activeTab === 'chats' ? 'Your people' : 'All friends'}</strong><span>{friends.length} {friends.length === 1 ? 'friend' : 'friends'}</span></div>
           {activeTab === 'friends' && incomingRequests.map(request => <FriendRequest key={request.requestId || request._id} request={request} />)}
@@ -505,7 +523,7 @@ export default function Messages() {
         <header className="hub-chat-head"><button className="hub-icon hub-back" onClick={() => setSelected(null)} aria-label="Back to conversations"><ArrowLeft /></button><Avatar friend={selected} /><div><strong>{friendName(selected)}</strong><small>{context?.canSend ? <><LockKeyhole /> Encrypted messages</> : loading ? 'Opening conversation…' : 'Privacy setup needed'}</small></div><button className="hub-icon" onClick={() => startFriendCall('voice')} aria-label={`Voice call ${friendName(selected)}`}><Phone /></button><button className="hub-icon" onClick={() => startFriendCall('video')} aria-label={`Video call ${friendName(selected)}`}><Video /></button><button className="hub-icon" onClick={() => setSheet('options')} aria-label="Conversation options"><MoreHorizontal /></button></header>
         <div className="hub-chat-tools"><button onClick={() => setSheet('timer')}><Clock3 /> Disappearing: {timerLabel}</button><button className={searchOpen ? 'active' : ''} onClick={() => setSearchOpen(value => !value)} aria-label="Search this conversation"><Search /></button></div>
         {searchOpen && <label className="hub-search hub-thread-search"><Search /><input value={messageSearch} onChange={event => setMessageSearch(event.target.value)} aria-label="Search loaded messages" placeholder="Search loaded messages" autoFocus /><button className="hub-icon" aria-label="Close message search" onClick={() => { setSearchOpen(false); setMessageSearch(''); }}><X /></button></label>}
-        <div className="hub-thread" ref={threadRef} aria-live="polite" aria-busy={loading}>
+        <div className="hub-thread-wrap"><div className="hub-thread" ref={threadRef} onScroll={updateLatestControl} tabIndex={-1} aria-label="Message history" aria-live="polite" aria-busy={loading}>
           <div className="hub-thread-intro"><Avatar friend={selected} large /><h2>{friendName(selected)}</h2><p>A little conversation. A new adventure.</p><button onClick={() => setSheet('privacy')}><ShieldCheck /> Conversation privacy</button></div>
           {loading && <p className="hub-caption" role="status">Opening encrypted conversation…</p>}
           {error && <div className="hub-error" role="alert">{error}<button disabled={sending} onClick={() => setReload(value => value + 1)}>Retry conversation</button></div>}
@@ -521,6 +539,8 @@ export default function Messages() {
           })}
           {!loading && !messages.length && !error && !sending && !text && !attachment && <div className="hub-icebreakers"><span>Break the ice</span><button onClick={() => setText('Hey! Want to play a match?')}>🎮 Play a match?</button><button onClick={() => setText('Hey! How are you doing?')}>👋 Say hello</button></div>}
           {messageSearch && !filteredMessages.length && <p className="hub-caption">No matching loaded messages.</p>}
+        </div>
+          {showLatest && !searchOpen && <button type="button" className="hub-latest" onClick={goToLatest}><ArrowDown aria-hidden="true" /> Jump to latest</button>}
         </div>
         {replyTo && <div className="hub-compose-preview"><Reply /><span><strong>Replying</strong><small>{replyPreview(replyTo.id)}</small></span><button className="hub-icon" disabled={sending} aria-label="Cancel reply" onClick={() => setReplyTo(null)}><X /></button></div>}
         {attachment && <div className="hub-compose-preview"><Paperclip /><span><strong>{attachment.name}</strong><small>{Math.ceil(attachment.size / 1024)} KB · Encrypted before sending</small></span><button className="hub-icon" disabled={sending} aria-label="Remove attachment" onClick={() => { setAttachment(null); if (fileRef.current) fileRef.current.value = ''; }}><X /></button></div>}
