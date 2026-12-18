@@ -35,3 +35,15 @@ export function nextCheckersAnimationStart(animations, now) {
   return animations.reduce((start, animation) => animation.type === 'move'
     ? Math.max(start, animation.startedAt + animation.duration) : start, now);
 }
+
+// Moves are queued chronologically. Retire the previous jump before posing
+// the next one on the same rig. Smoke queued during a move starts next frame.
+export function visitCheckersAnimationFrame(animations, visit) {
+  let index = 0;
+  for (let remaining = animations.length; remaining > 0; remaining -= 1) {
+    const animation = animations[index];
+    visit(animation, index);
+    // The visitor can remove the current entry and append a new effect.
+    if (animations[index] === animation) index += 1;
+  }
+}

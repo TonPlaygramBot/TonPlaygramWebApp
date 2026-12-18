@@ -60,7 +60,7 @@ import { socket } from '../../utils/socket.js';
 import { canControlCheckersTurn } from './shared/checkersTurnControl.js';
 import { createInitialBoard as createInitial, cloneBoard as copyBoard, normalizeBoard } from '../../../../shared/checkersRules.js';
 import { applyMoveToBoard, getMovesForSide, searchBestMove } from './shared/checkersAi.js';
-import { createCheckersReplay, nextCheckersAnimationStart } from './shared/checkersPresentation.js';
+import { createCheckersReplay, nextCheckersAnimationStart, visitCheckersAnimationFrame } from './shared/checkersPresentation.js';
 
 const SIZE = 8;
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -2490,12 +2490,11 @@ export default function CheckersBattleRoyal() {
         if (!animations.some((animation) => animation.type === 'move' && animation.humanSeat === actor.seat && now >= animation.startedAt && now < animation.startedAt + animation.duration)) idleCheckersHuman(actor);
       }
       if (animations.length) {
-        for (let i = animations.length - 1; i >= 0; i -= 1) {
-          const anim = animations[i];
+        visitCheckersAnimationFrame(animations, (anim, i) => {
           const elapsed = now - anim.startedAt;
           const t = Math.max(0, Math.min(1, elapsed / anim.duration));
           if (anim.type === 'move') {
-            if (elapsed < 0) continue;
+            if (elapsed < 0) return;
             anim.object.visible = true;
             const actor = humanActorsRef.current.find((entry) => entry.seat === anim.humanSeat);
             // Latch the rig at pickup so a late asset load cannot snap the arm mid-carry.
@@ -2537,7 +2536,7 @@ export default function CheckersBattleRoyal() {
               animations.splice(i, 1);
             }
           }
-        }
+        });
       }
       if (viewModeRef.current === '3d') {
         applyBottomPlayerFaceCamera(camera, playerFaceLookRef.current);
