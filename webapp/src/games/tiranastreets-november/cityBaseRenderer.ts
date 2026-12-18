@@ -1,3 +1,4 @@
+import {bllokuCubeCladding} from './bllokuCubeCladding';
 import {upperWindowCentres} from '../tirana-city-source/centralStoreys.mjs';
 import {coversCrossing} from '../tirana-street-detail/sharedRoadDetails.mjs';
 import {CityRelief} from '../tirana-east/CityRelief';
@@ -119,6 +120,7 @@ export class CityRenderer {
   disposed = false;
   readonly landscape: LandscapeVisuals;
   readonly atmosphere: CinematicAtmosphere;
+  protected readonly streetGlassWeather={value:new THREE.Vector2()};
   private surfaceMaterials=new EnvironmentMaterials();
   private root: HTMLDivElement;
   private clock = 0;
@@ -330,6 +332,7 @@ export class CityRenderer {
     const upperGlass = () => {
       const glass=this.material(0x506971, URBAN_GLAZING);
       glass.userData.tiranaStreetGlass=true;
+      glass.userData.streetGlassWeather=this.streetGlassWeather;
       return installUpperGlass(glass,true);
     };
     for (const b of WORLD.buildings) {
@@ -379,6 +382,8 @@ export class CityRenderer {
       const paletteIndex = Number(b.id) % colors.length;
       colorCentralFacade(geo, b, colors[paletteIndex]);
       buckets.get(key)!.geos[paletteIndex].push(geo);
+      const cladding=bllokuCubeCladding(b);
+      if(cladding)this.scene.add(cladding);
       if (DETAIL_IDS.has(b.id)) continue;
       if (AGED_HOUSING_IDS.has(String(b.id))) continue;
       const frontage = archetype;
@@ -1281,6 +1286,8 @@ export class CityRenderer {
     }
     this.facades?.update(target, dt, this.quality === "battery", this.camera);
     this.atmosphere.update(this.clock,this.camera,this.quality === "battery");
+    // Shared by the existing ordinary window draws, with no new clock/pass.
+    this.streetGlassWeather.value.set(this.atmosphere.current.cloud,this.atmosphere.current.night);
     this.landscape.update(target,this.clock,this.quality === "battery",this.atmosphere.current);
     for (const label of this.landmarkText)
       label.visible = label.position.distanceTo(this.camera.position) < 300;

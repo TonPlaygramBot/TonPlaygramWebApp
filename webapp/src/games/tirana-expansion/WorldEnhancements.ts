@@ -1,3 +1,4 @@
+import type {StreetGlassWeather} from '../tirana-neighbourhood/upperFacade';
 import {reviewedRetailSites} from '../tirana-street-life/reviewedRetailSites.mjs';
 import {LanaBanks,LANA_TREES,seatBankTrees} from '../tirana-environment/LanaBanks';
 import {SquareGardenLayer} from '../tirana-landmarks/SquareGardenLayer';
@@ -67,7 +68,7 @@ export {
 type MatureTreeFoliageOptions = Pick<TreeLayerOptions, 'cullFarTrees' | 'bridgeCloseTreeDetail' | 'compactTreeTransfer' | 'sourceDistantBroadleaf'>;
 type EnhancementOptions = TreeLayerOptions & ParkAttractionOptions & ParkGroundOptions & {
   paving?: import('../tirana-neighbourhood/raisedPaving').PavingSource;
-  matureTreeFoliage?: MatureTreeFoliageOptions; supplementalTrees?: readonly CanopyTree[]; photoFacades?: boolean; modeledGlass?:boolean; reviewedPaintResponse?: boolean; soloSignals?:SoloSignalPresentation; mapTree?:(tree:CanopyTree)=>CanopyTree };
+  matureTreeFoliage?: MatureTreeFoliageOptions; supplementalTrees?: readonly CanopyTree[]; photoFacades?: boolean; modeledGlass?:boolean; streetGlassWeather?:StreetGlassWeather; reviewedPaintResponse?: boolean; soloSignals?:SoloSignalPresentation; mapTree?:(tree:CanopyTree)=>CanopyTree };
 
 export class WorldEnhancements extends ExistingEnhancements {
   private readonly cullFarTrees:boolean;

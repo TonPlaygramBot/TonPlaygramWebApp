@@ -1,4 +1,9 @@
-import type { MeshStandardMaterial } from 'three';
+import { Vector2, type MeshStandardMaterial } from 'three';
+
+export type StreetGlassWeather={value:Vector2};
+const clearGlassWeather:StreetGlassWeather={value:new Vector2()};
+export const streetGlassWeatherUniform=(m:MeshStandardMaterial):StreetGlassWeather=>
+  m.userData.streetGlassWeather??clearGlassWeather;
 
 // Art direction follows the existing district profiles. These are game finishes,
 // not observations of individual flats. Zero keeps the source glazing intact.
@@ -46,6 +51,7 @@ ${roomLightGLSL}
   #define TIRANA_SIGHT tiranaSight(vViewPosition, vNormal, mat3(viewMatrix))
 #endif
 #ifdef TIRANA_STREET_GLASS
+  uniform vec2 tiranaGlassWeather; // cloud, night from the existing city clock
   #define TIRANA_RAY_PARAM ,vec3 reflectionRay
   #ifdef FLAT_SHADED
     #define TIRANA_REFLECTED_RAY vec3(0.,0.,1.)
@@ -64,7 +70,20 @@ vec3 tiranaWindowReflection(vec3 ray, float cosine, vec3 room, float coverage) {
   vec3 sky = mix(vec3(.31,.32,.31),vec3(.16,.20,.23),smoothstep(.17,.93,ray.y));
   float edge = 1.-clamp(cosine,0.,1.);
   float fresnel = .04+.96*edge*edge*edge*edge*edge;
-  return mix(room,mix(skyline,sky,visibleSky),coverage*(.24+.62*fresnel));
+  // A broad gray sky is diffuse and nearly neutral. At night fade only
+  // this exterior sky component; do not dim rooms, curtains or street mass.
+  float overcast = smoothstep(.22,.90,tiranaGlassWeather.x);
+  float night = clamp(tiranaGlassWeather.y,0.,1.);
+  float skyLuma = dot(sky,vec3(.2126,.7152,.0722));
+  sky = mix(sky,vec3(skyLuma),.93*overcast);
+  // Neutralize some of the older painted-in sky tone as well. Leave
+  // downward street reflections and occluded room/curtain color alone.
+  float exposedSky = coverage*smoothstep(.06,.60,ray.y);
+  float roomLuma = dot(room,vec3(.2126,.7152,.0722));
+  room = mix(room,vec3(roomLuma),.76*overcast*exposedSky*(1.-night));
+  vec3 exterior = mix(skyline,sky,visibleSky);
+  float strength = coverage*(.24+.62*fresnel)*(1.-.88*night*visibleSky);
+  return mix(room,exterior,strength);
 }
 #else
   #define TIRANA_RAY_PARAM
@@ -153,9 +172,10 @@ export function installUpperGlass(material: MeshStandardMaterial, lightUpperOnly
   if (lightUpperOnly) material.userData.environmentWindow = true;
   const modeledGlass = material.userData.tiranaStreetGlass === true;
   const previous = material.onBeforeCompile, key = material.customProgramCacheKey();
-  material.customProgramCacheKey = () => key + ':tirana-upper-glass-v5:' + lightUpperOnly + ':' + modeledGlass;
+  material.customProgramCacheKey = () => key + ':tirana-upper-glass-v6:' + lightUpperOnly + ':' + modeledGlass;
   material.onBeforeCompile = (shader, renderer) => {
     previous.call(material, shader, renderer);
+    if(modeledGlass)shader.uniforms.tiranaGlassWeather=streetGlassWeatherUniform(material);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float cityBay;\nvarying vec3 vTiranaPane;')
       .replace('#include <uv_vertex>', `#include <uv_vertex>

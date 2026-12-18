@@ -1,3 +1,4 @@
+import type {StreetGlassWeather} from './upperFacade';
 import {fitMarketCounter} from './ShopCounters';
 import {uploadRetailBatch} from '../tirana-street-life/retailBatches';
 import {reviewedRetailSites} from '../tirana-street-life/reviewedRetailSites.mjs';
@@ -46,10 +47,10 @@ export class NeighbourhoodLayer {
  private pending=new Set<string>();
  private geometries=new Set<T.BufferGeometry>();private materials=new Set<T.Material>();private textures=new Map<string,T.Texture>();
  private last=-Infinity;private dead=false;private disposed=false;private dummy=new T.Object3D();
- constructor(options:StreetDetailOptions & {photoFacades?: boolean;modeledGlass?:boolean;reviewedPaintResponse?: boolean;todiSparOwned?: boolean;lejLajOwned?: boolean;bigLondonOwned?: boolean;lamceOwned?: boolean;vjosaOwned?: boolean}={}){
+ constructor(options:StreetDetailOptions & {photoFacades?: boolean;modeledGlass?:boolean;streetGlassWeather?:StreetGlassWeather;reviewedPaintResponse?: boolean;todiSparOwned?: boolean;lejLajOwned?: boolean;bigLondonOwned?: boolean;lamceOwned?: boolean;vjosaOwned?: boolean}={}){
   this.parkFurniture=new ParkFurniture(options);
   this.oldTown=new OldTownPublicRealmLayer(options);
-  this.mapped=new MappedNeighbourhood(true, options.photoFacades,options.reviewedPaintResponse,options.modeledGlass);
+  this.mapped=new MappedNeighbourhood(true, options.photoFacades,options.reviewedPaintResponse,options.modeledGlass,options.streetGlassWeather);
   this.group.name='Tirana:Blender-neighbourhood';this.group.userData.assetErrors=[];
   const blocked=options.track?ribbonExclusion(options.track):null;
   this.districtSites=districtTwoSites(blocked);
