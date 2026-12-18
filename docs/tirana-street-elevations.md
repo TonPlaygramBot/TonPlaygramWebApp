@@ -95,3 +95,16 @@ This is a streamed-scene review, not a full game session, S25 result or
 mobile frame-rate measurement. Focused tests also cover leaving proximity
 before a job completes, unchanged district selection, and nearby controls
 at Petro Nini Luarasi and Don Bosko.
+
+## Sokrat Miho and the Selitë approach
+
+| OSM way | Edges | Street-level observations, authored in the existing trim batch |
+| --- | --- | --- |
+| [732730001 v2](https://www.openstreetmap.org/way/732730001/history/2) | 0, 3 | The [15 February 2026 Sokrat Miho pair](tirana-avenue-levels.md) shows an enclosed corner bay in brown frames, a white fascia and shade under the top slab. The separate exposed-brick block is not part of this finish. |
+| [424832544 v5](https://www.openstreetmap.org/way/424832544/history/5) | 10, 11 | The [12 February 2026 Selitë pair](tirana-avenue-levels.md) shows the stepped white/brick-red balcony faces, horizontal railings, canvas and upper condensers near Gjergj Bubani and Robert Shvarc. |
+
+Both pairs were visually checked against the archived rings and versioned OSM
+outlines. The frame spacing, colors and depth are modeled approximations.
+This does not establish their current condition, or any unseen elevation.
+Ground-floor shops, levels, roofs, collision, roads and traffic are unchanged.
+No images, branded signs, new material passes or third-party assets were added.
