@@ -5,9 +5,11 @@ import {StreetCareerGame} from './StreetCareerGame';
 import {StreetInput} from './StreetInput';
 
 // Exercise the live React HUD and input owner without loading the city or GPU.
-let publish,input;
+let publish,input,openPanel;
+const retry=vi.fn(),explore=vi.fn();
+const chapter=vi.hoisted(()=>({id:"city-route",title:"City Route",time:120,stops:[{x:0,z:0}]}));
 const action=vi.fn(),turn=vi.fn();
-vi.mock('../shared/engine.mjs',()=>({emptyInput:()=>({}),MISSIONS:[],FREE_ROAM:{id:'free'}}));
+vi.mock('../shared/engine.mjs',()=>({emptyInput:()=>({}),missionElapsed:(state)=>state.elapsed,MISSIONS:[],FREE_ROAM:{id:'free'}}));
 vi.mock('../shared/cityLife.mjs',()=>({wantedStars:()=>0}));
 vi.mock('./StreetArsenal',()=>({StreetArsenal:()=>null}));
 vi.mock('./FlightControls',()=>({FlightControls:()=>null,FlightInstruments:()=>null}));
@@ -15,14 +17,17 @@ vi.mock('../../tirana-east/TerrainMap',()=>({TerrainCredit:()=>null}));
 vi.mock('./campaignCore.mjs',()=>({MISSION_REQUIREMENTS:{}}));
 vi.mock('./streetOpticalView.mjs',()=>({streetOpticalView:()=>({mode:'none',zoom:1,hideHeldProp:false})}));
 vi.mock('./StreetCareerRuntime',()=>({
-  campaign:{chapters:[]},
+  campaign:{chapters:[chapter], available:()=>true},
   StreetCareerRuntime:class {
-    constructor(_root,show){
+    constructor(_root,show,_storage,showPanel){
       publish=show;
+      openPanel=showPanel;
       input=this.input=new StreetInput(action,turn);
     }
     simulation={job:{},marketDeliveryTask(){},lanaSkiMapTask(){}};
     action=action;
+    retry=retry;
+    explore=explore;
     cycleCamera(){action('camera');}
     load(){return Promise.resolve();}
     resume(){}
@@ -65,6 +70,66 @@ it('renders the ready Career controls and keeps the stick, camera and holds inde
     expect(input.touch).toMatchObject({y:1,fire:false});
     press('.tsc-stick',1,'lostpointercapture');
     expect(input.touch.y).toBe(0);
+  } finally {
+    act(()=>root.unmount());
+    host.remove();
+    delete globalThis.IS_REACT_ACT_ENVIRONMENT;
+  }
+});
+
+it.each([chapter.id,null,'stale-mission'])('shows direct mission recovery with active checkpoint %s',async(checkpointId)=>{
+  const hasCheckpoint=checkpointId===chapter.id;
+  globalThis.IS_REACT_ACT_ENVIRONMENT=true;
+  retry.mockReset().mockReturnValue(false);
+  explore.mockReset();
+  const host=document.body.appendChild(document.createElement('div'));
+  const root=createRoot(host);
+  try {
+    await act(async()=>{root.render(<StreetCareerGame onExit={()=>{}}/>);});
+    const dialogPrototype=HTMLDialogElement.prototype;
+    const methods={showModal:dialogPrototype.showModal,close:dialogPrototype.close};
+    dialogPrototype.showModal=function(){this.open=true;};
+    dialogPrototype.close=function(){this.open=false;};
+    try {
+      act(()=>{
+        publish({
+          ready:true,paused:true,assetErrors:[],body:{stamina:100},economy:{},objective:{title:'Stale objective'},
+          state:{missionId:chapter.id,phase:'finished',message:'Time expired.',difficulty:'normal',elapsed:120,
+            players:{local:{health:100,cash:0,armor:0,inventory:{},x:0,z:0,index:0,failed:true}}},
+          profile:{active:checkpointId?{id:checkpointId}:null,completed:[]},
+          settings:{walkingView:'shoulder'},actions:[]
+        });
+        openPanel('journal');
+      });
+      const result=host.querySelector('[aria-label="Mission result"]');
+      expect(result).not.toBeNull();
+      expect(result.textContent).toContain('Time expired.');
+      expect(host.textContent).not.toContain('Stale objective');
+      expect(host.querySelector('[aria-label="Career menu"]')).toBeNull();
+      const checkpoints=[...result.querySelectorAll('button')].filter(button=>button.textContent.includes('RETRY CHECKPOINT'));
+      expect(checkpoints).toHaveLength(hasCheckpoint?1:0);
+      if(hasCheckpoint){
+        act(()=>checkpoints[0].click());
+        expect(retry).toHaveBeenCalledTimes(1);
+        expect(result.isConnected).toBe(true);
+        retry.mockReturnValue(true);
+        act(()=>checkpoints[0].click());
+        expect(host.querySelector('[aria-label="Mission result"]')).toBeNull();
+        expect(explore).not.toHaveBeenCalled();
+      } else {
+        const free=[...result.querySelectorAll('button')].find(button=>button.textContent.includes('RETURN TO FREE ROAM'));
+        act(()=>free.click());
+        expect(explore).toHaveBeenCalledTimes(1);
+        expect(retry).not.toHaveBeenCalled();
+        expect(host.querySelector('[aria-label="Mission result"]')).toBeNull();
+      }
+    } finally {
+      act(()=>root.unmount());
+      for (const [name,method] of Object.entries(methods)) {
+        if (method) dialogPrototype[name]=method;
+        else delete dialogPrototype[name];
+      }
+    }
   } finally {
     act(()=>root.unmount());
     host.remove();

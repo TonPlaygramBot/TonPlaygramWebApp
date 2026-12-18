@@ -220,6 +220,9 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
     riding = !!runtime.current?.simulation.lanaSki?.current,
     mission = campaign.chapters.find((m) => m.id === view?.state.missionId),
     target = operationTarget(mission, runtime.current?.simulation.job.director, view?.state.objectiveRemaining ?? mission?.enemies ?? 0) || mission?.stops[p?.index || 0];
+  const recovery = !storyPreview && panel === 'journal' && view?.ready &&
+    view.state.phase === 'finished' && mission;
+  const canRetryCheckpoint = !!recovery && view?.profile.active?.id === view?.state.missionId;
   const gearDisabled = !view?.ready || view.paused || !!panel || !!failure || storyPreview || !p ||
     p.health<=0 || !!p.finished || !!p.failed || !!p.arrest && p.arrest.phase!=='pursuit';
   const status = view && !gearDisabled && !driving && !flying && !riding
@@ -481,6 +484,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
           ref={modal}
           className="tsc-dialog"
           aria-label={
+            recovery ? 'Career mission recovery' :
             panel === 'journal'
               ? 'Career journal'
               : panel === 'arsenal'
@@ -496,7 +500,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
         >
           <header>
             <h2>
-              {panel === 'journal'
+              {recovery ? 'Mission ended' : panel === 'journal'
                 ? 'Your name in Tirana'
                 : panel === 'arsenal'
                   ? 'Arben · Arsenal'
@@ -504,14 +508,32 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                     ? 'City services'
                   : 'Tirana city map'}
             </h2>
-            <button
+            {!recovery && <button
               disabled={!view?.ready || view.state.phase === 'finished'}
               onClick={resume}
             >
               RESUME
-            </button>
+            </button>}
           </header>
-          {!view?.ready || !objective ? (
+          {recovery ? (
+            <section className="tsc-recovery" aria-label="Mission result">
+              <small>{recovery.title}</small>
+              <p role="status">{view?.state.message || 'This run has ended.'}</p>
+              <div className="tsc-recovery-actions">
+                {canRetryCheckpoint && <button type="button" className="tsc-primary" onClick={() => {
+                  if (runtime.current?.retry()) {
+                    setJournalPage('jobs');
+                    setPanel(null);
+                  }
+                }}>RETRY CHECKPOINT</button>}
+                <button type="button" onClick={() => {
+                  runtime.current?.explore();
+                  setJournalPage('jobs');
+                  setPanel(null);
+                }}>RETURN TO FREE ROAM</button>
+              </div>
+            </section>
+          ) : !view?.ready || !objective ? (
             <p role="status">{loading}…</p>
           ) : (
             view &&
