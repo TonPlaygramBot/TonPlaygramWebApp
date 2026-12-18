@@ -114,8 +114,11 @@ export class NativeLandmarkLayer {
   }
   // Sky reflection follows the existing atmosphere. No bright blue glazing
   // in a night street, and no extra time-of-day system.
-  setPyramidSkyLight(daylight:number){
-    if(this.pyramidGlass)this.pyramidGlass.userData.pyramidSkyGain.value=.16*THREE.MathUtils.clamp(daylight,.04,1);
+  setPyramidSkyLight(daylight:number, cloud=0){
+    if(!this.pyramidGlass)return;
+    const day=THREE.MathUtils.clamp(daylight,0,1);
+    this.pyramidGlass.userData.pyramidSkyGain.value=.16*Math.max(day,.04);
+    this.pyramidGlass.userData.pyramidSkyWeather.value.set(THREE.MathUtils.clamp(cloud,0,1),1-day);
   }
   setBatteryMode(enabled: boolean) {
     this.battery = enabled;
