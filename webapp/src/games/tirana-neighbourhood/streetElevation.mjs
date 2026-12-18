@@ -334,6 +334,57 @@ export function streetElevation(building, length, rows, start) {
    cap(0x594c47);
    break;
   }
+  case '732730001':{ // Sokrat Miho: brown-framed enclosure turning a white corner.
+   const painted=0xd6d5ca, timber=0x83573f, concrete=0xb1afa5;
+   const cornerAtStart=start===0;
+   const first=cornerAtStart?.035:.30,last=cornerAtStart?.78:.965;
+   const span=(last-first)*length, u=(first+last)*length/2;
+   const y=rows[1].y;
+   add(u,y-.55,.224,span,.75,.44,painted);
+   add(u,y+.95,.213,span,.15,.43,painted);
+   const count=start===0?4:5, step=span/count;
+   for(let j=0;j<count;j++)
+    pane(first*length+(j+.5)*step,y+.29,step-.032,1.42,timber,glass,.306);
+   // Darker soffit and exposed slab above the sheltered top floor.
+   band(h-.16,.268,.205,.52,painted);
+   band(h-.282,.242,.047,.43,concrete);
+   const topY=rows[2].y;
+   for(const f of (cornerAtStart?[.34,.73]:[.27,.66]))
+    pane(length*f,topY,Math.min(1.45,length*.21),1.62,timber,shade);
+   if(!cornerAtStart)condenser(.85*length,topY-.59,false);
+   break;
+  }
+  case '424832544':{ // Selitë: white bands, interrupted by projecting red balcony fronts.
+   const white=0xdbd8d1, red=0xad645b, rail=0x747773;
+   const long=start===11, count=long?8:4, step=length/count;
+   upper((y,i)=>{
+    band(y-1.392,.21,.16,.43,white);
+    for(let j=0;j<count;j++){
+     const u=(j+.5)*step;
+     const outward=i===1?j%3!==1:(i+j)%4===0;
+     pane(u,y+.07,step*.71,2.22,white,(i+j)%3===0?shade:glass);
+     if(outward){
+      const w=step*.86;
+      add(u,y-1.392,.255,w,.157,.53,white);
+      add(u,y-.985,.485,w,.68,.095,red);
+      add(u,y-.625,.49,w,.062,.112,0x96564e);
+     }else{
+      const w=step*.91;
+      for(const dy of [-1.20,-.99,-.79,-.59])add(u,y+dy,.389,w,.034,.045,rail);
+      for(const side of [-1,0,1])add(u+side*w*.43,y-.985,.39,.037,.76,.045,rail);
+     }
+     const greenCanvas=long&&j===5&&(i===1||i===3);
+     if(greenCanvas||long&&j===3&&i<=3||!long&&j===1&&i===1){
+      awning(u,y+.10,Math.min(step*.86,3.9),greenCanvas?0x626e4c:0xb4a489);
+     }
+     if(i===2||i===4){
+      if(j===1||long&&j===6)condenser(u+step*.385,y+.47,false);
+     }
+    }
+   });
+   cap(white);
+   break;
+  }
   case '1268839477':{ // Todi Shkurti: brick pilasters and horizontal rails above the shop level.
    const clay=0x9f5042, stone=0xe2d7c2, metal=0x55585a;
    for(const f of [.09,.501,.938])

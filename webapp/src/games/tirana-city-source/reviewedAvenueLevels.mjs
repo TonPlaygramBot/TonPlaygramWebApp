@@ -3,7 +3,7 @@
 // See docs/tirana-avenue-levels.md for both frames and attribution.
 export const REVIEWED_AVENUE_LEVELS = {
  '732730001':{previous:3.2,anchor:[-3242.14, -428.68],vertices:4,version:2,levels:3,
-  method:'street',use:'yes',label:'Sokrat Miho, white corner',
+  wall:0xd4d4cb,elevation:[0,3],method:'street',use:'yes',label:'Sokrat Miho, white corner',
   evidence:'Visible minimum. A glazed bay wraps around the corner above the shops. One more row sits under the eaves. The exposed brick block beyond is separate',
   photo:'https://panoramax.xyz/#pic=60deab8d-e639-4eae-8240-b06c9a71fa1b',
   cm:[-324214,-42868,-325124,-43584,-324092,-44899,-323182,-44183]},
@@ -13,7 +13,7 @@ export const REVIEWED_AVENUE_LEVELS = {
   photo:'https://panoramax.xyz/#pic=f7ffbfc3-fd5d-4f59-94bf-f4a031ada0b0',
   cm:[-133010,-101649,-134029,-103874,-131641,-104967,-131081,-103722,-130618,-102753]},
  '424832544':{previous:3.2,anchor:[-1558.75, 1457.79],vertices:13,version:5,levels:6,
-  method:'street',use:'apartments',label:'Gjergj Bubani and Robert Shvarc',
+  wall:0xded8cf,elevation:[10,11],method:'street',use:'apartments',label:'Gjergj Bubani and Robert Shvarc',
   evidence:'Visible minimum. Five balcony rows rise above the shop at the red and white corner. The green awning and the signs for Selitë identify the turn beside the ramp',
   photo:'https://panoramax.xyz/#pic=30e9399c-4a5b-4a54-a38f-225a4d000edf',
   cm:[-155875,145779,-155248,144763,-152266,146673,-150059,148088,-149964,147815,-149098,145298,-152563,144124,-151798,142967,-150778,143319,-147467,144460,-148855,148574,-149406,150204,-152939,147787]},
