@@ -1,3 +1,4 @@
+import {softenCanopySun} from './leafCardShape';
 import {CrownFoliage,canopyTint,foldLeafCards,lightLeafCards} from './CrownFoliage';
 import {keepSquareTree} from '../tirana-environment/publicRealmCore.mjs';
 import {withKavajeCanopy} from './kavajeCanopy.mjs';
@@ -12,7 +13,7 @@ import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {CANOPY_TREES} from './canopyRegistry.mjs';
 import {ribbonExclusion} from '../tirana-street-detail/roadDetailCore.mjs';
 import type {StreetDetailOptions} from '../tirana-street-detail/StreetDetailLayer';
-export type TreeLayerOptions=StreetDetailOptions & {cullFarTrees?:boolean; bridgeCloseTreeDetail?:boolean; compactTreeTransfer?:boolean; sourceDistantBroadleaf?:boolean};
+export type TreeLayerOptions=StreetDetailOptions & {cullFarTrees?:boolean; bridgeCloseTreeDetail?:boolean; compactTreeTransfer?:boolean; sourceDistantBroadleaf?:boolean; leafLight?:boolean};
 type Tree={y?:number;baseOffset?:number;id:string;x:number;z:number;shape:string;height:number;crown:number;seed:number;zone:string};
 const hash=(n:number)=>{const x=Math.sin(n*127.1+311.7)*43758.5453;return x-Math.floor(x);};
 type Batch={shape:string;lod:number;wood:T.InstancedMesh;leaves:T.InstancedMesh};
@@ -101,7 +102,7 @@ export class MatureTreeLayer {
  private cullFarTrees:boolean;private bridgeCloseTreeDetail:boolean;
  constructor(trees:Tree[]=CANOPY_TREES,options:TreeLayerOptions={}){
   const makeTree=(path:string)=>new ImportedTreeLayer(
-   options.compactTreeTransfer?()=>loadCompactTree(path):undefined,path
+   options.compactTreeTransfer?()=>loadCompactTree(path):undefined,path,undefined,undefined,options.leafLight
   );
   this.imported=makeTree('/assets/tirana-streets/city-realism/urban-tree.glb');
   this.mediumImported=makeTree('/assets/tirana-streets/city-realism/urban-tree-lod1.glb');
@@ -110,9 +111,9 @@ export class MatureTreeLayer {
   const blocked=options.track?ribbonExclusion(options.track):null;
   const eligible=trees.map(withKavajeCanopy).filter(t=>keepSquareTree(t)&&pointInUrbanBounds(t,Math.max(1,t.crown/2))&&(!blocked||!blocked(t.x,t.z,Math.max(.8,t.crown*.75))));
   if(options.sourceDistantBroadleaf){
-   if(eligible.some(t=>t.shape!=='column'))this.crown=new CrownFoliage(this.group);
+   if(eligible.some(t=>t.shape!=='column'))this.crown=new CrownFoliage(this.group,options.leafLight);
    if(eligible.some(t=>t.shape==='upright')){
-    this.plane=new ImportedTreeLayer(undefined,'/assets/tirana-streets/city-realism/plane-kiln-lod.glb',['upright'],this.crown&&{twig:this.crown.twig,grain:this.bark});
+    this.plane=new ImportedTreeLayer(undefined,'/assets/tirana-streets/city-realism/plane-kiln-lod.glb',['upright'],this.crown&&{twig:this.crown.twig,grain:this.bark},options.leafLight);
     this.plane.group.name='Tirana:Kiln-plane-upright-3D';
     this.group.add(this.plane.group);
    }
@@ -135,7 +136,7 @@ export class MatureTreeLayer {
   }
   const wood=new T.MeshStandardMaterial({color:0x978b78,map:this.bark,roughness:1});
   const leafNear=new T.MeshStandardMaterial({map:this.texture,color:this.crown?0xf7ffe6:0x71815b,roughness:.94,alphaTest:this.crown?.24:.45,side:T.DoubleSide});
-  if(this.crown)lightLeafCards(leafNear);
+  if(this.crown){lightLeafCards(leafNear);if(options.leafLight)softenCanopySun(leafNear);}
   const leafFar=new T.MeshStandardMaterial({color:0x526945,roughness:1,flatShading:true});this.materials.push(wood,leafNear,leafFar);
   // Each trunk can occupy at most one slot in its shape's LOD. Preserve the
   // upright fallback for unknown profiles, including supplemental race trees.

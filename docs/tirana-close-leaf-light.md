@@ -1,0 +1,7 @@
+# Close canopy under sunlight
+
+Preserve the existing Tirana 27 mapped or estimated tree placements, tree sizes, 3D resources and atlas cards. [Strolling Tirana 2022, PDF p.58](https://www.transformative-mobility.org/wp-content/uploads/2023/03/Strolling-Tirana-Youth-Edition-2022-6KXyVo.pdf#page=58), ground-level photographs by Esta Hasa/GIZ, shows the contrast between shaded interior foliage and leaf clusters that still pick up sun. This is an optical reference, not a botanical or exact placement survey; no reference pixels are bundled.
+
+Existing Three standard leaves used the same opaque Lambert response as branches. The city renderer now opts its existing near/mid masked leaves into a bounded, warm-green backlight term. It reuses each Three direct light's shadowed color and the original diffuse sample. It does not modify textures, alpha thresholds, depth/shadows, counts or distance cards. No new sampling, texture transfers, geometry, draw loops, or component updates are introduced. Existing Racing and Social options remain unchanged.
+
+Matched portrait 390×844 Chromium/SwiftShader staging used the actual MatureTreeLayer, the existing compact broadleaf GLB (hash matched main), exact existing Rinia registry and a neutral ground plane. The isolated canopy read 7 draws and 38,507 triangles in each frame; no console or page errors. A sun-off control was pixel-identical. Not full-route, handset, or FPS evidence.

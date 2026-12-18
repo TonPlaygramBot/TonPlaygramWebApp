@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {lightLeafCards} from './leafCardShape';
+import {lightLeafCards,softenCanopySun} from './leafCardShape';
 export {foldLeafCards,lightLeafCards} from './leafCardShape';
 import {updateActiveTreeInstances} from './DistantBroadleafLayer';
 import type {ImportedTree} from './ImportedTreeLayer';
@@ -156,7 +156,7 @@ export class CrownFoliage {
  private transform=new T.Object3D();
  private batches=new Map<boolean,T.InstancedMesh>();
  private dead=false;
- constructor(private group:T.Group){this.maps.owners++;lightLeafCards(this.material);}
+ constructor(private group:T.Group,leafLight=false){this.maps.owners++;lightLeafCards(this.material);if(leafLight)softenCanopySun(this.material);}
  begin(){for(const mesh of this.batches.values())mesh.count=0;}
  add(t:ImportedTree){
   if(this.dead||t.shape==='column')return;

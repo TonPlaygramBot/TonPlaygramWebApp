@@ -38,6 +38,24 @@ export function lightLeafCards(material:T.MeshStandardMaterial){
  material.customProgramCacheKey=()=>'tirana-leaf-volume-v1';
 }
 
+/** Thin mapped leaves admit a small amount of the light that hits their
+ * back. Reuse Three's shadowed direct-light sample, never ambient emission:
+ * a crown under a roof stays dark and the underside can glow in sunlight. */
+export function softenCanopySun(material:T.MeshStandardMaterial){
+ const existing=material.onBeforeCompile,cache=material.customProgramCacheKey();
+ const knot='reflectedLight.directDiffuse += irradiance * BRDF_Lambert( material.diffuseColor );';
+ const lighting=T.ShaderChunk.lights_physical_pars_fragment.replace(knot,
+   `vec3 leafLight = BRDF_Lambert( material.diffuseColor );
+    reflectedLight.directDiffuse += irradiance * leafLight;
+    float transmitted = max(0.,-dot(geometryNormal,directLight.direction));
+    reflectedLight.directDiffuse += .31 * transmitted * directLight.color * leafLight * vec3(.79,1.,.54);`);
+ material.onBeforeCompile=(shader,renderer)=>{
+  existing.call(material,shader,renderer);
+  shader.fragmentShader=shader.fragmentShader.replace('#include <lights_physical_pars_fragment>',lighting);
+ };
+ material.customProgramCacheKey=()=>cache+':tirana-masked-leaf-light-v1';
+}
+
 // The source plane texture includes its mottled bark. Superimpose a little
 // of the same fine vertical grain used by generated trunks, darkening the
 // foot at ground contact. Reuse the existing scene-owned texture.
