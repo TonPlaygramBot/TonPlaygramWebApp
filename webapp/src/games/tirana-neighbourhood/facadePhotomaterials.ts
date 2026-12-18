@@ -1,6 +1,6 @@
 import {upperWallReliefGLSL} from './upperWallRelief';
 import {lowRiseReliefGLSL} from './lowRiseRelief';
-import {upperPaneGLSL} from './upperFacade';
+import {streetGlassWeatherUniform,upperPaneGLSL} from './upperFacade';
 import * as T from 'three';
 import {civilianBuildingType} from './wallWindows.mjs';
 
@@ -75,9 +75,10 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
   const responseReady = {value: 0};
   const oldCompile = material.onBeforeCompile;
   const oldKey = material.customProgramCacheKey;
-  material.customProgramCacheKey = () => oldKey.call(material) + ':civilian-facade-response-bays-v15:' + Number(reviewedPaintResponse) + ':' + modeledGlass;
+  material.customProgramCacheKey = () => oldKey.call(material) + ':civilian-facade-response-bays-v16:' + Number(reviewedPaintResponse) + ':' + modeledGlass;
   material.onBeforeCompile = (shader, renderer) => {
     oldCompile.call(material, shader, renderer);
+    if(modeledGlass)shader.uniforms.tiranaGlassWeather=streetGlassWeatherUniform(material);
     shader.uniforms.cityFacadeAtlas = atlas;
     shader.uniforms.cityFacadeAtlasReady = atlasReady;
     shader.uniforms.cityFacadeResponse = responseAtlas;

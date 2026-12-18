@@ -7,6 +7,7 @@ import * as T from 'three';
 import {neighbourhoodCover} from './lanaBankCover';
 import {applyWindowLighting} from '../tirana-environment/windowLighting';
 import {MappedBuildingCells} from './MappedBuildingCells';
+import type {StreetGlassWeather} from './upperFacade';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {petroGorenjeUpperParts} from '../tirana-tabakeve/petroGorenjeUpperParts.mjs';
 import {NEIGHBOURHOOD} from './data.mjs';
@@ -28,13 +29,16 @@ export class MappedNeighbourhood {
  private materials:T.Material[]=[];
  private wall:T.MeshStandardMaterial;
  private glass:T.MeshStandardMaterial;
- constructor(agedHousing=false,photoFacades=true,reviewedPaintResponse=false,modeledGlass=false){
+ constructor(agedHousing=false,photoFacades=true,reviewedPaintResponse=false,modeledGlass=false,streetGlassWeather?:StreetGlassWeather){
   this.group.name='Tirana:urban-source-footprints';
   this.wall=new T.MeshStandardMaterial({vertexColors:true,roughness:.86});
   const glass=this.glass=new T.MeshStandardMaterial({color:0x365761,roughness:.3,metalness:.3});
   glass.userData.environmentWindow=true;
   // Only the Tirana 27 renderer opts into the alternative window response.
-  if(modeledGlass){glass.userData.tiranaStreetGlass=true;this.wall.userData.tiranaStreetGlass=true;}
+  if(modeledGlass){
+   glass.userData.tiranaStreetGlass=this.wall.userData.tiranaStreetGlass=true;
+   glass.userData.streetGlassWeather=this.wall.userData.streetGlassWeather=streetGlassWeather;
+  }
   // Let the existing atmosphere drive the shell with the same night curve.
   // Marking the wall as a glass surface would also change gameplay contacts.
   if(photoFacades){

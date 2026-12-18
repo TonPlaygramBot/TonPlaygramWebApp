@@ -47,9 +47,65 @@ function nursery() {
   return [bed,blades,blooms];
 }
 
+// Trim detail on existing seat-pad tops only. A second scalar marks the
+// known tile top; pond rims, foundations and the path itself remain intact.
+function benchFlagMaterial(mesh:T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>){
+  const p=mesh.geometry.getAttribute('position');
+  const uv=new Float32Array(p.count*2);
+  for(let i=0;i<p.count;i+=6){
+    if([0,1,2,3,4,5].some(j=>Math.abs(p.getY(i+j)-.083)>.0001))continue;
+    // Each original flag is a quad with corners A B C / C D A.
+    // Match its actual edges (including diagonal benches) in metres.
+    const a=i,b=i+1,c=i+2;
+    const w=Math.hypot(p.getX(c)-p.getX(b),p.getZ(c)-p.getZ(b));
+    const h=Math.hypot(p.getX(b)-p.getX(a),p.getZ(b)-p.getZ(a));
+    uv.set([0,0,0,h,w,h,w,h,w,0,0,0],i*2);
+  }
+  mesh.geometry.setAttribute('riniaFlagMetres',new T.BufferAttribute(uv,2));
+  mesh.material.customProgramCacheKey=()=> 'rinia-bench-flag-grain-v1';
+  mesh.material.onBeforeCompile=shader=>{
+    shader.vertexShader=shader.vertexShader
+      .replace('#include <common>',`#include <common>
+       attribute vec2 riniaFlagMetres;
+       varying vec2 vRiniaFlag;
+       varying vec2 vRiniaStone;`)
+      .replace('#include <begin_vertex>',`#include <begin_vertex>
+       vRiniaFlag=riniaFlagMetres;
+       vRiniaStone=position.xz;`);
+    shader.fragmentShader=shader.fragmentShader
+      .replace('#include <common>',`#include <common>
+       varying vec2 vRiniaFlag;
+       varying vec2 vRiniaStone;
+       float riniaFlagHash(vec2 p){
+         p=fract(p*vec2(.1031,.11369));
+         return fract(dot(p,p.yx+19.19)*(p.x+p.y)*17.7);
+       }`)
+      .replace('#include <color_fragment>',`#include <color_fragment>
+       vec2 dx=dFdx(vRiniaFlag),dy=dFdy(vRiniaFlag);
+       vec2 span=max(abs(dx),abs(dy));
+       float flagActive=step(.00000001,abs(dx.x*dy.y-dx.y*dy.x));
+       float px=max(span.x,span.y);
+       if(flagActive>.5 && px<.055){
+        // Fine limestone pits and warmer mineral grains; fade before
+        // aliasing, keeping flag joints and bench feet unchanged.
+        vec2 stone=vRiniaStone*56.;
+        vec2 cell=floor(stone);
+        float seed=riniaFlagHash(cell);
+        vec2 centre=vec2(seed,riniaFlagHash(cell+17.1))*.58+.21;
+        float pore=(1.-smoothstep(.10,.34,length(fract(stone)-centre)))*
+                   (1.-smoothstep(.008,.031,px));
+        float patina=(riniaFlagHash(floor(vRiniaStone*4.0))-.5)*.08;
+        // Bevel highlighted at the original lower/left tile edges.
+        float rim=1.-smoothstep(.003,.020+px,min(vRiniaFlag.x,vRiniaFlag.y));
+        float detail=1.-smoothstep(.028,.055,px);
+        diffuseColor.rgb*=1.+detail*(patina+.14*rim+(seed-.63)*.36*pore);
+       }`);
+  };
+}
+
 /** Thin, jointed stone flags frame the outside of Taivani. The two smaller
  * ponds receive an inward edging only where their mapped rim clears paths. */
-function hardscape(blocked?:Blocked) {
+function hardscape(blocked?:Blocked,shadedFlags=false) {
   const stone=new GardenSurface();
   let pieces=0;
   for(const [id,ring] of [[233519336,LANDMARK_DATA.fountain.p],...RINIA_PONDS] as [number,number[][]][]){
@@ -101,7 +157,10 @@ function hardscape(blocked?:Blocked) {
       pieces++;
     }
   }
-  return pieces?stone.build('Rinia:pond-and-bench-paving'):undefined;
+  if(!pieces)return;
+  const paving=stone.build('Rinia:pond-and-bench-paving');
+  if(shadedFlags)benchFlagMaterial(paving);
+  return paving;
 }
 
 type Instance = { bed:RiniaBed; distance:number };
@@ -120,13 +179,13 @@ export class RiniaGardens {
   private loaded=false;
   private dead=false;
 
-  constructor(private blocked?:Blocked) {
+  constructor(private blocked?:Blocked,private shadedFlags=false) {
     this.group.name='Parku Rinia · Taivani gardens';
   }
 
   private build() {
     this.loaded=true;
-    const stones=hardscape(this.blocked);
+    const stones=hardscape(this.blocked,this.shadedFlags);
     if(stones)this.group.add(stones);
     for(const bed of RINIA_BEDS){
       const [,x,z,,length,width]=bed;

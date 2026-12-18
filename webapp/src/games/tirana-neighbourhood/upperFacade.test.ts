@@ -111,3 +111,31 @@ test('street optics opt in on both glazing tiers without changing the shutter or
   expect(keys[0]).not.toEqual(keys[1]);
   expect(shaders[1][0]).toContain('reflect(-normalize(vViewPosition), normalize(vNormal)) * mat3(viewMatrix)');
 });
+
+test('opted-in close and projected panes share one live weather uniform, without touching occupied room emission', async () => {
+  const {installFacadePhotomaterials}=await import('./facadePhotomaterials');
+  const sky={value:new T.Vector2(.9,0)};
+  const glass=new T.MeshStandardMaterial(),wall=new T.MeshStandardMaterial(),legacy=new T.MeshStandardMaterial();
+  for(const m of [glass,wall]){
+    m.userData.tiranaStreetGlass=true;
+    m.userData.streetGlassWeather=sky;
+  }
+  const atlas=installFacadePhotomaterials(wall,undefined,false);
+  installUpperGlass(glass,true);installUpperGlass(legacy,true);
+  const shaders=[glass,wall,legacy].map(material=>{
+    const shader={...T.ShaderLib.standard,uniforms:{} as Record<string, T.IUniform>};
+    material.onBeforeCompile(shader as Parameters<typeof material.onBeforeCompile>[0],{} as T.WebGLRenderer);
+    return shader;
+  });
+  expect(shaders[0].uniforms.tiranaGlassWeather).toBe(sky);
+  expect(shaders[1].uniforms.tiranaGlassWeather).toBe(sky);
+  expect(shaders[2].uniforms.tiranaGlassWeather).toBeUndefined();
+  expect(shaders[0].fragmentShader).toContain('totalEmissiveRadiance*=paneMask;');
+  expect(shaders[1].fragmentShader).toContain('totalEmissiveRadiance *= projectedLight;');
+  const oldProgram=glass.customProgramCacheKey();
+  sky.value.set(.08,1);
+  expect(shaders[0].uniforms.tiranaGlassWeather.value.y).toBe(1);
+  expect(shaders[1].uniforms.tiranaGlassWeather.value.y).toBe(1);
+  expect(glass.customProgramCacheKey()).toBe(oldProgram);
+  atlas.dispose();glass.dispose();wall.dispose();legacy.dispose();
+});

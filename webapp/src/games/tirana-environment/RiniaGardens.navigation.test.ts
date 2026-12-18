@@ -82,3 +82,26 @@ it('fully excludes edging and planting when a racing ribbon spans the park',()=>
   expect(layer.group.children).toHaveLength(0);
   layer.dispose();
 });
+
+it('keeps every mapped flag and pond vertex in place and marks only seat flag tops',()=>{
+ const before=new RiniaGardens(),after=new RiniaGardens(undefined,true);
+ try {
+  before.update({x:-64,z:310});after.update({x:-64,z:310});
+  const name='Rinia:pond-and-bench-paving';
+  const a=before.group.getObjectByName(name) as T.Mesh;
+  const b=after.group.getObjectByName(name) as T.Mesh;
+  expect(before.group.children.length).toBe(after.group.children.length);
+  expect(a.geometry.getAttribute('position').array).toEqual(b.geometry.getAttribute('position').array);
+  expect(a.geometry.getAttribute('normal').array).toEqual(b.geometry.getAttribute('normal').array);
+  expect(a.geometry.getAttribute('color').array).toEqual(b.geometry.getAttribute('color').array);
+  const mark=b.geometry.getAttribute('riniaFlagMetres'),p=b.geometry.getAttribute('position');
+  let marked=0;
+  for(let i=0;i<mark.count;i++){
+   if(mark.getX(i)===0&&mark.getY(i)===0)continue;
+   expect(p.getY(i)).toBeCloseTo(.083,4);
+   marked++;
+  }
+  expect(marked).toBe(RINIA_SEATS.length*8*4);
+  expect(a.geometry.hasAttribute('riniaFlagMetres')).toBe(false);
+ }finally{before.dispose();after.dispose();}
+});

@@ -16,7 +16,7 @@ import type {WORLD} from '../tiranastreets/shared/world.mjs';
 export {karlTopiaIsland} from '../tirana-landmarks/junctionLandmarks.mjs';
 
 /** Race-only exclusion affects whole furnishings, never shared map footprints. */
-export type ParkAttractionOptions = {riniaWaterFinish?:boolean};
+export type ParkAttractionOptions = {riniaWaterFinish?:boolean;riniaSeatFlags?:boolean};
 export class ParkAttractions {
  readonly group=new T.Group();
  readonly parks:MappedParkLife;
@@ -32,7 +32,7 @@ export class ParkAttractions {
   const blocked=options.track?ribbonExclusion(options.track):undefined;
   this.parks=new MappedParkLife(options);
   this.durres=new DurresGardens(blocked);
-  this.rinia=new RiniaGardens(blocked);
+  this.rinia=new RiniaGardens(blocked,options.riniaSeatFlags);
   this.etcCorridor=new EtcCorridorDetails(world,options);
   this.frasheri=new FrasheriParkDetails(world,options);
   this.cathedralRailings=new CathedralRailings(options);
