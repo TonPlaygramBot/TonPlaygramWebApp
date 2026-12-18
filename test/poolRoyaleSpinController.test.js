@@ -158,7 +158,7 @@ describe('Pool Royale actual shot integration', () => {
       pendingSpin: new THREE.Vector2(), pos: new THREE.Vector2() };
     const reset = jest.fn();
     const apply = loadGameFunction('applyShotAtImpact', { cue, THREE, resolvePoolRoyalCueStrike,
-      BALL_R: radius, LIVE_CUE_FORWARD_DURATION_MS: 80, resetSpinRef: { current: reset },
+      BALL_R: radius, LIVE_CUE_FORWARD_DURATION_MS: 80, humanShotCamera: { markImpact() {} }, resetSpinRef: { current: reset },
       cueLiftRef: { current: {} }, playCueHit: () => {}, spawnCueImpactDust: () => {}, CUE_Y: radius });
     const payload = { base: new THREE.Vector2(0, 1), aimDir: new THREE.Vector2(0, 1),
       physicsSpin: { x: 0.17, y: -0.31 }, clampedPower: 1 };

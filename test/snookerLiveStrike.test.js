@@ -8,9 +8,10 @@ import { deliverOrQueueSnookerShot } from '../webapp/src/pages/Games/snookerShot
 import { resolvePoolRoyalReleasePower } from '../webapp/src/pages/Games/poolRoyaleShotState.js';
 import { inspectSnookerDirectContact } from '../webapp/src/utils/snookerVisibility.js';
 import {
-  sampleCueStrokeTimeline,
+  cueStrikeDuration, sampleCueStrokeTimeline,
   resolveCueBallContact
 } from '../webapp/src/pages/Games/poolRoyaleCueStrokeTimeline.js';
+import { resolveCueShotClearance, cueStrokeIsClear } from '../webapp/src/pages/Games/shared/cueShotClearance.js';
 
 // Execute the production release callback itself. Scene presentation is stubbed;
 // Three.js vectors, the slider release, stroke timing and ball impulse are real.
@@ -19,18 +20,18 @@ const source = fs.readFileSync(
   'utf8'
 );
 const ast = parse(source, { sourceType: 'module', plugins: ['jsx'] });
-let fireCode, obstructionCode, pocketIntentCode;
+let fireCode, pocketIntentCode;
+const cueHelpers = new Map();
 function walk(node) {
   if (!node || typeof node !== 'object') return;
   if (node.type === 'VariableDeclarator' && node.id.name === 'resolveLikelyPocketIntent')
     pocketIntentCode = source.slice(node.init.start, node.init.end);
   if (node.type === 'VariableDeclarator' && node.id.name === 'fire')
     fireCode = source.slice(node.init.start, node.init.end);
-  if (
-    node.type === 'FunctionDeclaration' &&
-    node.id?.name === 'resolveCueObstruction'
-  )
-    obstructionCode = source.slice(node.start, node.end);
+  if (node.type === 'VariableDeclarator' &&
+      ['solveCue','poseCue','applyLegalSpin','computeSpinOffsets'].includes(node.id.name)) {
+    cueHelpers.set(node.id.name, source.slice(node.init.start,node.init.end));
+  }
   for (const value of Object.values(node)) {
     if (Array.isArray(value)) value.forEach(walk);
     else if (value?.type) walk(value);
@@ -67,7 +68,7 @@ function rig() {
     resolvePoolRoyalReleasePower,
     resolvePoolRoyalCueStrike,
     inspectSnookerDirectContact,
-    sampleCueStrokeTimeline,
+    cueStrikeDuration, sampleCueStrokeTimeline,
     resolveCueBallContact,
     requestAnimationFrame: (fn) => {
       raf.push(fn);
@@ -115,7 +116,17 @@ function rig() {
     calcTarget: () => ({ tHit: 10, targetBall: null }),
     computePullTargetFromPower: (p) => p * 0.25,
     applyVisualPullCompensation: (v) => v,
-    applySpinConstraints: () => ({ x: 0, y: 0 }),
+    cueStrikeDuration,
+    resolveCueShotClearance,
+    normalizeSpinInput: offset => offset ?? { x: 0, y: 0 },
+    SNOOKER_CLEARANCE_MAX_PULL: .24,
+    clampedCueFollow: power => .03 * (0.08 + power * 0.18),
+    cueAxisZ: new THREE.Vector3(0,0,1),
+    cueButtRadius: .016,
+    MAX_SPIN_VISUAL_LIFT: .024,
+    MAX_SPIN_CONTACT_OFFSET: .024,
+    cueBoxes: [],
+    spinStatusRef: { current: null },
     mapSpinForPhysics: (s) => s,
     resolveUserCueLift: () => 0,
     normalizeCueLift: () => 0,
@@ -225,7 +236,10 @@ function rig() {
     powerRef: { current: 0 },
     aimDirRef: { current: new THREE.Vector2(0, 1) },
     spinRef: { current: { x: 0, y: 0 } },
-    spinRangeRef: { current: {} },
+    spinRequestRef: { current: { x: 0, y: 0 } },
+    spinLegalityRef: { current: {} },
+    spinAppliedRef: { current: {} },
+    spinRangeRef: { current: { offsetSide: .024, offsetVertical: .024 } },
     cueLiftRef: { current: {} },
     cueStickAnchorRef: { current: new THREE.Vector3() },
     shotContextRef: { current: {} },
@@ -261,7 +275,9 @@ function rig() {
     context.shootingRef.current = value;
   };
   vm.createContext(context);
-  vm.runInContext(`${obstructionCode}\nthis.resolveLikelyPocketIntent=${pocketIntentCode};\nthis.fire=${fireCode}`, context);
+  vm.runInContext(`let lastCueClearance; const boundsForCue=()=>cueBoxes; const updateSpinDotPosition=()=>{};
+    ${[...cueHelpers].map(([name,init])=>`this.${name}=${init};`).join('\n')}
+    this.resolveLikelyPocketIntent=${pocketIntentCode}; this.fire=${fireCode}`, context);
   const slider = Object.create(PowerSlider.prototype);
   Object.assign(slider, {
     value: 65,
@@ -305,12 +321,12 @@ test.each([10, 50, 100])(
     // Resetting the UI before contact must not erase the committed impulse.
     r.context.powerRef.current = 0;
     r.advance(120);
-    r.advance(220);
+    r.advance(270);
     expect(r.cue.vel.y).toBeCloseTo(100 * (0.1 + (0.9 * power) / 100));
     expect(r.cue.vel.x).toBeCloseTo(0);
     expect(r.context.playCueHit).toHaveBeenCalledTimes(1);
     r.advance(300);
-    r.advance(400);
+    r.advance(530);
     expect(r.context.cueAnimating).toBe(false);
     expect(r.context.playCueHit).toHaveBeenCalledTimes(1);
   }
@@ -384,9 +400,9 @@ test.each(['loading', 'error'])('the uploaded table cannot be played while %s', 
 test.each([{x:0,y:.75}, {x:0,y:-.75}, {x:.5,y:-.3}])(
   'actual cue contact preserves shared spin impulse %j and applies it once', (offset) => {
     const r = rig();
-    r.context.applySpinConstraints = () => offset;
+    r.context.spinRequestRef.current = offset;
     r.context.fire(.7);
-    r.advance(120); r.advance(220);
+    r.advance(120); r.advance(270);
     const expected = resolvePoolRoyalCueStrike({ spin: offset, direction: {x:0,y:1},
       speed: 100 * (.1 + .9 * .7), radius: r.context.BALL_R });
     expect(r.cue.vel.x).toBeCloseTo(expected.velocity.x);
@@ -399,3 +415,58 @@ test.each([{x:0,y:.75}, {x:0,y:-.75}, {x:.5,y:-.3}])(
     expect(r.context.playCueHit).toHaveBeenCalledTimes(1);
   }
 );
+
+test('an unrealizable stroke never starts physics, a timer, or a replay', () => {
+  const r = rig();
+  r.context.cueBoxes.push({min:{x:-1,y:-1,z:-.09},max:{x:1,y:1,z:-.039}});
+  r.context.spinRequestRef.current = {x:0,y:-0.9};
+  expect(r.context.fire(.65)).toBe(false);
+  expect(r.context.shooting).toBe(false);
+  expect(r.context.spinRef.current).toEqual({x:0,y:0});
+  expect(r.context.spinLegalityRef.current.blocked).toBe(true);
+  expect(r.timers.size).toBe(0);
+  r.advance(800);
+  expect(r.cue.vel.length()).toBe(0);
+});
+
+test('close rear ball reduces low offset; rendered/committed cue uses the same reachable spin', () => {
+  const r = rig();
+  const requested = {x:0,y:-0.96};
+  r.context.spinRequestRef.current = requested;
+  // Starts two diameters behind the intended tip, where a deep draw cue would clip.
+  r.context.balls.push({id: 'BLACK',active:true,pos:new THREE.Vector2(0,-.073),vel:new THREE.Vector2()});
+  const solved = r.context.solveCue(r.context.aimDirRef.current,requested,.65,0);
+  expect(solved.limited || solved.blocked).toBe(true);
+  if (solved.blocked) {
+    expect(r.context.fire(.65)).toBe(false);
+    return;
+  }
+  expect(cueStrokeIsClear(solved, { balls:[{x:0,y:r.context.BALL_CENTER_Y,z:-.073,radius:r.context.BALL_R}],
+    tipRadius:r.context.CUE_TIP_RADIUS,buttRadius:r.context.cueButtRadius,clothY:r.context.BALL_CENTER_Y-r.context.BALL_R })).toBe(true);
+  expect(r.context.fire(.65)).toBe(true);
+  expect(r.context.spinRef.current).toEqual(solved.spin);
+  r.advance(270);
+  const expected=resolvePoolRoyalCueStrike({spin:solved.spin,direction:{x:0,y:1},speed:68.5,radius:r.context.BALL_R});
+  expect(r.cue.vel.y).toBeCloseTo(expected.velocity.y);
+  expect(r.cue.omega.x).toBeCloseTo(expected.omega.x);
+});
+
+test('near cushion reduces draw before release without blocking a reachable stroke', () => {
+  const r = rig();
+  r.context.cueBoxes.push({min:{x:-.4,y:-.02,z:-.2},max:{x:.4,y:.009,z:-.065}});
+  const requested = {x:0,y:-.95};
+  r.context.spinRequestRef.current = requested;
+  const solved = r.context.solveCue(r.context.aimDirRef.current,requested,.65,0);
+  expect(solved.blocked).toBe(false);
+  expect(solved.limited).toBe(true);
+  expect(solved.spin.y).toBeGreaterThan(requested.y);
+  expect(solved.spin.y).toBeLessThan(0);
+  expect(cueStrokeIsClear(solved, {boxes:r.context.cueBoxes,
+    tipRadius:r.context.CUE_TIP_RADIUS,buttRadius:r.context.cueButtRadius})).toBe(true);
+  expect(r.context.fire(.65)).toBe(true);
+  expect(r.context.spinRef.current).toEqual(solved.spin);
+  r.advance(270);
+  const expected = resolvePoolRoyalCueStrike({spin:solved.spin,direction:{x:0,y:1},speed:68.5,radius:r.context.BALL_R});
+  expect(r.cue.omega.x).toBeCloseTo(expected.omega.x);
+  expect(r.context.playCueHit).toHaveBeenCalledTimes(1);
+});

@@ -32,6 +32,9 @@ function rig(name) {
     updateSpinDotPosition() {}, useEffect: fn => cleanup = fn(),
     requestAnimationFrame: fn => { const id = next++; frames.set(id,fn); return id; },
     cancelAnimationFrame: id => frames.delete(id) };
+  // Isolate pointer gesturing from table clearances: simulate an open table.
+  // The live-strike regression exercises the real resolved contact.
+  ctx.resolveSpinDialRef = ref(offset => { ctx.spinRef.current = offset; });
   vm.runInNewContext(controller(name), ctx);
   return {ctx, handlers, frames, cleanup: () => cleanup(),
     send: (type, x, y, extra={}) => handlers.get(type)?.({pointerId:1, clientX:x, clientY:y,
