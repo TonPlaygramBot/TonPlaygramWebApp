@@ -871,3 +871,35 @@ test('Murlan imported chair fits after asset yaw, preserving cushion floor and o
   assert.ok(newBox.getSize(vector()).x > oldBox.getSize(vector()).x * 1.3);
   assert.equal(candidate.children[0].children[0].material, mat);
 });
+
+test('a Pass with a high visible obstruction never aims through it or plays a phantom tap', async () => {
+  const bumper = new T.Mesh(new T.PlaneGeometry(24, 24), new T.MeshBasicMaterial());
+  const rail = bumper.clone();
+  rail.rotation.x = bumper.rotation.x = -Math.PI / 2;
+  const tableHeight = .725 / .76;
+  rail.position.y = .056 + .76 * tableHeight;
+  bumper.position.y = .056 + .956 * tableHeight;
+  const impacts = [];
+  const {controller} = table({
+    kind: 'murlan', count: 2,
+    getPassSurfaces: () => [rail, bumper],
+    onPassKnock: (seat) => impacts.push(seat)
+  });
+  try {
+    const [, actor] = await controller.ready;
+    const wrist = () => actor.root.parent.worldToLocal(actor.bones.get('righthand').getWorldPosition(vector()));
+    controller.update(990, null, 1);
+    const before = wrist();
+    controller.gesture(1, 'PASS', 1000);
+    controller.update(1347, null, 1);
+    const away = wrist();
+    assert.ok(Math.abs(away.z - before.z) < .07, 'near-rack acknowledgment, not a reach through geometry');
+    assert.deepEqual(impacts, []);
+    controller.update(1700, null, 1);
+    assert.ok(wrist().distanceTo(before) < .024, 'natural resting reset');
+  } finally {
+    controller.dispose();
+    rail.geometry.dispose();
+    rail.material.dispose();
+  }
+});
