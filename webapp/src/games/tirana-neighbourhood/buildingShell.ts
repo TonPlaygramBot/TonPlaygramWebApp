@@ -1,3 +1,4 @@
+import {RING_CURTAIN_CLASS,reviewedRingCurtain} from '../tirana-city-source/RingCurtainGlass';
 import {coveredTo,firstExposedRow,type PartyWalls} from './partyWalls.mjs';
 import {buildingSurfaceUV} from '../tirana-environment/buildingSurfaceUV.mjs';
 import {UPPER_WALL,UPPER_ONLY,upperWallEligible,streetLevelFit} from './upperWallFinish';
@@ -75,6 +76,7 @@ export function appendBuildingShell(b:any,positions:number[],colors:number[],fac
   else if(flip)triangle([a.x,high,a.y],[d.x,high,d.y],[c.x,high,c.y],.72,roofFacade);
   else triangle([a.x,high,a.y],[c.x,high,c.y],[d.x,high,d.y],.72,roofFacade);
  }
+ const isRing=reviewedStreetPanels&&!!facades&&reviewedRingCurtain(b,b.h);
  const hasAliPanels=reviewedStreetPanels&&!!facades&&aliDemiPanels(b);
  for(const [index,ring] of [b.p,...(b.holes||[])].entries()){
   const area=ring.reduce((n:number,a:number[],i:number)=>{const c=ring[(i+1)%ring.length];return n+a[0]*c[1]-c[0]*a[1];},0);
@@ -97,7 +99,7 @@ export function appendBuildingShell(b:any,positions:number[],colors:number[],fac
    if(span&&uv)for(const vertex of uv)vertex[2]=Math.min(127,span.max)*512+(house?house.entry+1:finish);
    const panel=hasAliPanels&&index===0&&(i===5||i===6);
    const edgeColor=panel?ALI_MATTE_PANEL:wallColor;
-   const edgeClass=panel?SOURCE_REVIEWED_PAINT:wallFacade;
+   const edgeClass=isRing&&index===0?RING_CURTAIN_CLASS:panel?SOURCE_REVIEWED_PAINT:wallFacade;
    const facade=edgeClass+(span&&index===0 ? articulated : 0);
    if(batch){
     const inv=(reverse?1:-1)/(length||1),nx=dz*inv,nz=-dx*inv;
