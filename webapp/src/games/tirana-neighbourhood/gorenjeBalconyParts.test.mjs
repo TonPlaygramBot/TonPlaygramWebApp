@@ -32,7 +32,9 @@ test('only the painted aprons change on both mapped Petro blocks',()=>{
   '98227869700':[270,96,'24a8ee3a419aa2305597a64e5df4847eb0dc9ab8c9cefbde2951ea1e0d99c2cf']
  };
  for(const part of parts){
-  const boxes=facadeEdges(part.p).flatMap(edge=>gorenjeBalconyParts(part,edge,floors));
+  const boxes=facadeEdges(part.p).flatMap(edge=>gorenjeBalconyParts(part,edge,floors,true));
+  const shared=facadeEdges(part.p).flatMap(edge=>gorenjeBalconyParts(part,edge,floors));
+  assert.deepEqual(shared,boxes.map(b=>b.color===0xc9ae7b?{...b,color:0xd8cbaa}:b));
   const [count,painted,before]=receipts[part.id];
   assert.equal(boxes.length,count);
   const ochre=boxes.filter(b=>b.color===0xc9ae7b);

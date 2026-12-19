@@ -17,7 +17,7 @@ for(const [id,mask,expectedCount] of [['1268839477',1,3],['1210708944',2,18],['1
   expect(selected).toHaveLength(expectedCount);
   expect(selected.every(p=>p.surface===mask&&!p.bay&&(p.y-p.h/2)>3.20)).toBe(true);
   const wall=new T.MeshStandardMaterial({vertexColors:true}),glass=new T.MeshStandardMaterial();
-  const layer=new MappedBuildingCells([source],wall,glass,false,false,true);
+  const layer=new MappedBuildingCells([source],wall,glass,false,false,true,true);
   const direct=layer.build([building],true,true);
   try{
    const mesh=direct.getObjectByName('Tirana street balconies and window bands') as T.Mesh;
@@ -61,7 +61,7 @@ test('Selitë: only the two confirmed olive cloth panels carry striped material 
  expect(reviewedFrontage(building,edges[10],rows).some(p=>p.surface===4)).toBe(false);
 
  const wall=new T.MeshStandardMaterial({vertexColors:true}),glass=new T.MeshStandardMaterial();
- const layer=new MappedBuildingCells([source],wall,glass,false,false,true);
+ const layer=new MappedBuildingCells([source],wall,glass,false,false,true,true);
  const direct=layer.build([building],true,true);
  try{
   const mesh=direct.getObjectByName('Tirana street balconies and window bands') as T.Mesh;
@@ -82,3 +82,38 @@ test('Selitë: only the two confirmed olive cloth panels carry striped material 
   layer.dispose();wall.dispose();glass.dispose();
  }
 });
+
+test.each([['1185063314',6],['424832544',24]])(
+ '%s: shared city keeps stock frontages unless Tirana 27 opts in',
+ (id,expected)=> {
+  const source=NEIGHBOURHOOD.buildings.find(b=>b.id===id)!;
+  const building=reviewedBuildingHeight(source);
+  const snapshot=(optIn:boolean)=>{
+   const wall=new T.MeshStandardMaterial({vertexColors:true}),glass=new T.MeshStandardMaterial();
+   const layer=new MappedBuildingCells([source],wall,glass,false,false,true,optIn);
+   const group=layer.build([building],true,true);
+   try{
+    const mesh=group.getObjectByName('Tirana street balconies and window bands') as T.Mesh;
+    const geo=mesh.geometry;
+    const material=mesh.material as T.MeshStandardMaterial;
+    const shader={vertexShader:'#include <uv_pars_vertex>\n#include <uv_vertex>',
+     fragmentShader:'#include <common>\n#include <color_fragment>\n#include <roughnessmap_fragment>'};
+    material.onBeforeCompile(shader as never,{} as T.WebGLRenderer);
+    const uv=geo.getAttribute('uv');
+    let marked=0;
+    for(let i=0;i<uv.count;i++)if(Math.abs(uv.getX(i))>=128)marked++;
+    return {marked,program:material.customProgramCacheKey(),hasNewShader:shader.fragmentShader.includes('wallMetres'),
+     geo:['position','normal','color'].map(name=>Array.from(geo.getAttribute(name).array))};
+   }finally{
+    group.traverse(node=>{if(node instanceof T.Mesh)node.geometry.dispose();});
+    layer.dispose();wall.dispose();glass.dispose();
+   }
+  };
+  const shared=snapshot(false),tirana=snapshot(true);
+  expect(shared.marked).toBe(0);
+  expect(tirana.marked).toBe(expected);
+  expect(shared.geo).toEqual(tirana.geo);
+  expect(shared.program).not.toBe(tirana.program);
+  expect(shared.hasNewShader).toBe(false);
+  expect(tirana.hasNewShader).toBe(true);
+ });

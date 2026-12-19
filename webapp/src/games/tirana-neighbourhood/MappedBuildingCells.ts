@@ -101,7 +101,7 @@ function appendCoping(e:FacadeEdge,top:number,p:number[],n:number[],uv:number[])
 
 // Expand one unit box template into a single buffer per detailed wall.
 // Preserve geometry. Only selected faces of reviewed surfaces use metric UVs.
-function streetTrim(edge:FacadeEdge,base:number,parts:ReturnType<typeof reviewedFrontage>){
+function streetTrim(edge:FacadeEdge,base:number,parts:ReturnType<typeof reviewedFrontage>,reviewedPaintResponse:boolean){
  const template=copingCorners??=copingTemplate(),count=template.length*parts.length;
  const positions=new Float32Array(count*3),normals=new Float32Array(count*3);
  const colors=new Float32Array(count*3),uv=new Float32Array(count*2);
@@ -121,7 +121,7 @@ function streetTrim(edge:FacadeEdge,base:number,parts:ReturnType<typeof reviewed
    // The upper edge of an inclined awning is its inward -Z edge.
    const gain=part.recess?1-part.recess*(.5+(part.tilt?-v.z:v.y)):1;
    colors[i]=color.r*gain;colors[i+1]=color.g*gain;colors[i+2]=color.b*gain;
-   const finish=part.surface && (part.surface===4 ? Math.abs(v.ny)>.9 : v.nz>.9)
+   const finish=part.surface && (part.surface<=2||reviewedPaintResponse) && (part.surface===4 ? Math.abs(v.ny)>.9 : v.nz>.9)
     ? streetTrimUv(part.surface,
        (part.surface===3 ? .5+v.x*(edge.ux*nz-edge.uz*nx) : v.x+.5)*part.w,
        part.surface===4 ? (v.z+.5)*part.d : (v.y+.5)*part.h)
@@ -147,7 +147,7 @@ function combine(parts:T.BufferGeometry[]){
  * must not allocate/triangulate the whole region before the first frame. */
 export class MappedBuildingCells {
  readonly group=new T.Group();
- private balconyMaterial=installStreetTrimFinish(new T.MeshStandardMaterial({vertexColors:true,roughness:.82}));
+ private balconyMaterial:T.MeshStandardMaterial;
  private buckets:Bucket[]=[];
  private partyWalls:PartyWalls;
  private dedicatedRoots:T.Group[]=[];
@@ -163,6 +163,7 @@ export class MappedBuildingCells {
  private roof:T.MeshStandardMaterial;
  private facadeAtlas?: ReturnType<typeof installFacadePhotomaterials>;
  constructor(buildings:any[],private wall:T.MeshStandardMaterial,private glass:T.MeshStandardMaterial,private aged:boolean,loadTextures=true,private photoFacades=true,private reviewedPaintResponse=false){
+  this.balconyMaterial=installStreetTrimFinish(new T.MeshStandardMaterial({vertexColors:true,roughness:.82}),reviewedPaintResponse);
   if(photoFacades)installUpperGlass(this.glass);
   if(photoFacades)this.facadeAtlas=installFacadePhotomaterials(this.wall,undefined,loadTextures,undefined,reviewedPaintResponse);
   this.finish=new EnvironmentMaterials(loadTextures,true);this.roof=this.finish.create('rough_concrete',0xa5a396);
@@ -362,9 +363,9 @@ export class MappedBuildingCells {
    const finish=this.photoFacades ? facadeFinish(original,character,storeys[0]) || lowRiseFinish(original,storeys) : 0;
    const street=coping && storeys.length>1 && (finish&16) && streetLevelFit(original);
    for(const edge of edges){
-    const details:ReturnType<typeof reviewedFrontage> = original.reviewedWall!=null?reviewedFrontage(original,edge,storeys):gorenjeBalconyParts(original,edge,storeys);
+    const details:ReturnType<typeof reviewedFrontage> = original.reviewedWall!=null?reviewedFrontage(original,edge,storeys):gorenjeBalconyParts(original,edge,storeys,this.reviewedPaintResponse);
     if(details.length&&original.reviewedElevation!=null){
-     balconyTrim.push(streetTrim(edge,base,details));
+     balconyTrim.push(streetTrim(edge,base,details,this.reviewedPaintResponse));
      // Keep observed glazing inside its physical frame. Do not light trim,
      // solid shades or the wall backing. Reuse the existing city glass batch.
      if(this.photoFacades)for(const part of details){
