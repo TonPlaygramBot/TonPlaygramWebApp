@@ -1,3 +1,6 @@
+import ArenaSignatureScene from '../../games/shared/ArenaSignatureScene.jsx';
+import { createPoolRoyalBrandPlateTexture } from '../../utils/poolRoyalBrandPlate.js';
+import { poolRoyalAccountId } from '../../utils/poolRoyalInventory.js';
 import { bindColumnPointer } from '../../utils/fourInRowPointer.mjs';
 import { TURI_CHARACTER } from '../../config/playerCharacter.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -237,7 +240,13 @@ const vibrate = (pattern) => {
 const createHumanModels = () => createSeatedHumanModelLibrary({ createLoader: createConfiguredGLTFLoader, targetHeight: TABLE_RADIUS * 2.4, visualScaleMultiplier: 1 });
 let humanModels = createHumanModels();
 
-export default function FourInRowRoyal() {
+export default function FourInRowRoyal(props) {
+  return <ArenaSignatureScene readAccountId={poolRoyalAccountId}>
+    {(signatureSet) => <FourInRowRoyalMatch {...props} signatureSet={signatureSet} />}
+  </ArenaSignatureScene>;
+}
+
+function FourInRowRoyalMatch({ signatureSet }) {
   useTelegramBackButton();
   const mountRef = useRef(null);
   const boardHitPlaneRef = useRef(null);
@@ -692,7 +701,12 @@ export default function FourInRowRoyal() {
     const finish = MURLAN_TABLE_FINISHES.find(item => item.id === appearance.tableFinish) ?? MURLAN_TABLE_FINISHES[0];
     const table = createArenaTable({
       radius: TABLE_RADIUS, surfaceY: TABLE_HEIGHT,
-      finish: finish?.swatches?.[0] ?? theme.primary, base: theme.legColor, accent: theme.accent
+      finish: signatureSet?.woodOption?.color ?? finish?.swatches?.[0] ?? theme.primary,
+      base: signatureSet?.legColor ?? theme.legColor,
+      accent: signatureSet?.accent ?? theme.accent,
+      clothColor: signatureSet?.clothOption?.feltTop,
+      brandPlateTexture: signatureSet ? createPoolRoyalBrandPlateTexture() : null,
+      signatureId: signatureSet?.id
     });
     arena.add(table.group);
     tableFurnitureRef.current = table;
@@ -706,10 +720,13 @@ export default function FourInRowRoyal() {
     chairFurnitureRef.current = chairMeshesRef.current.map(seat => {
       const chair = createArenaArmchair({
         width: 0.62 * unit, depth: 0.58 * unit, height: 1.01 * unit, seatY: 0.46 * unit,
-        upholstery: theme.primary, frame: theme.legColor, accent: theme.accent
+        upholstery: signatureSet?.seatColor ?? theme.primary,
+        frame: signatureSet?.legColor ?? theme.legColor,
+        accent: signatureSet?.accent ?? theme.accent
       });
-      seat.userData.seatColor = theme.primary;
-      seat.userData.legColor = theme.legColor;
+      if (signatureSet) chair.group.userData.arenaSignature = signatureSet.id;
+      seat.userData.seatColor = signatureSet?.seatColor ?? theme.primary;
+      seat.userData.legColor = signatureSet?.legColor ?? theme.legColor;
       seat.add(chair.group);
       return chair;
     });
@@ -1521,12 +1538,12 @@ export default function FourInRowRoyal() {
   }, [appearance.graphics, rows, cols]);
 
   useEffect(() => {
-    if (!tableFurnitureRef.current) return;
+    if (signatureSet || !tableFurnitureRef.current) return;
     const finish =
       MURLAN_TABLE_FINISHES.find((f) => f.id === appearance.tableFinish) ||
       MURLAN_TABLE_FINISHES[0];
     if (finish?.swatches?.[0]) tableFurnitureRef.current.setFinish(finish.swatches[0]);
-  }, [appearance.tableFinish, rows, cols]);
+  }, [appearance.tableFinish, rows, cols, signatureSet]);
 
   useEffect(() => {
     rebuildTableScene(appearance.tableId);
@@ -1742,7 +1759,8 @@ export default function FourInRowRoyal() {
                 {humanOptions.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
               </select>
               {humanStatus === 'error' && <button type="button" onClick={() => void loadHumansRef.current()}>Retry characters</button>}
-              {optionGroups.map((group) => (
+              {signatureSet && <p className="text-xs text-white/70">{signatureSet.label} · Equip a different set in Store before the next match.</p>}
+              {optionGroups.filter(({key}) => !signatureSet || !['tableId', 'chairId', 'tableFinish'].includes(key)).map((group) => (
                 <div key={group.key} className="mt-4">
                   <p className="text-[10px] uppercase tracking-[0.35em] text-white/70">
                     {group.label}
