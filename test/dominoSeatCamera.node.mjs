@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
+import {buildArenaChair} from '../webapp/src/games/shared/arenaFurniture.js';
+import {GLTFLoader} from '../webapp/node_modules/three/examples/jsm/loaders/GLTFLoader.js';
+import {createTablePlayers,placementPoint} from '../webapp/src/pages/Games/shared/tablePlayers.js';
 import * as T from '../webapp/node_modules/three/build/three.module.js';
 
 // Exercise the real public runtime without loading a room or a WebGL context.
@@ -63,7 +66,8 @@ const mount=new Function('THREE','N','local','width','height',[
   },rack(i){
     const p=computeHandSlotPosition(human,i,7);
     return p.add(new THREE.Vector3((i===0?-1:1)*DOMINO_WIDTH*HUMAN_PLAYER_HAND_TILE_SCALE/2,0,0));
-  },head:new THREE.Vector3(0,1.35,-TABLE_OUTER_RADIUS-.30)}`
+  },tableHeight:TABLE_HEIGHT, outerRadius:TABLE_OUTER_RADIUS, side:TABLE_LEFT_RIGHT_SHRINK_FACTOR,
+  head:new THREE.Vector3(0,1.35,-TABLE_OUTER_RADIUS-.30)}`
 ].join('\n'));
 
 test('Domino places the correct touch rack on every local seat and a lone opponent across it',()=>{
@@ -186,4 +190,122 @@ test('the seated view contains both ends of the local hand and the opposite face
       }
     }
   }
+});
+
+
+test('Domino enlarges projected procedural chair without moving floor or cushion into the table', () => {
+  const create=new Function('buildArenaChair','TABLE_HEIGHT','THREE',`
+    const DEFAULT_CHAIR_THEME={seatColor:'#8b0000',legColor:'#1f1f1f'};
+    const arenaChairStyle=()=> 'club';
+    let chairTemplateBounds;
+    ${helper('buildProceduralChairTemplate')}
+    return buildProceduralChairTemplate().chairTemplate;
+  `);
+  function projectWidth(box,camera,width,height) {
+    const xs = [];
+    for (const x of [box.min.x,box.max.x]) {
+      for (const y of [box.min.y,box.max.y]) {
+        for (const z of [box.min.z,box.max.z]) {
+          xs.push((new T.Vector3(x,y,z).project(camera).x+1)*.5*width*.97);
+        }
+      }
+    }
+    const span=Math.max(...xs)-Math.min(...xs);
+    assert.ok(xs.every(x=>x>=0&&x<=width));
+    return span;
+  }
+  for (const [w,h] of [[360,800],[390,844],[430,932]]) {
+    const {view,camera,tableHeight,outerRadius,side}=mount(T,2,0,w,h);
+    const unit=tableHeight/.76;
+    const chair=create(buildArenaChair,tableHeight,T);
+    const prior=buildArenaChair({width:.74*unit,depth:.65*unit,seatY:.46*unit,backHeight:.78*unit}).chairTemplate;
+    const bounds=new T.Box3().setFromObject(chair);
+    assert.ok(Math.abs(bounds.min.y)<1e-6);
+    assert.equal(chair.userData.arenaChair.seatY,prior.userData.arenaChair.seatY);
+    assert.ok(bounds.max.z<.365*unit,'pad stays outside the table edge even for short-side seats');
+    assert.ok(outerRadius*side+.365*unit-bounds.max.z>outerRadius*side);
+    view('3d',h*.83);
+    const previousBox=new T.Box3().setFromObject(prior).translate(new T.Vector3(0,0,-outerRadius-.365*unit));
+    const afterBox=bounds.clone().translate(new T.Vector3(0,0,-outerRadius-.365*unit));
+    const previous=projectWidth(previousBox,camera,w,h);
+    const after=projectWidth(afterBox,camera,w,h);
+    assert.ok(after/previous>1.15);
+    console.log(`Domino ${w}x${h} far-chair bounding projection: ${previous.toFixed(1)} -> ${after.toFixed(1)} CSS px`);
+  }
+});
+
+test('Domino seated tile stays steady through release and lies flat at supported cloth contact', () => {
+  const timing=new Function("THREE", `
+    ${helper('smoothPlacementStep')}
+    ${block('const PLACE_ANIM_LIFT_END =',';')};
+    ${block('const PLACE_ANIM_LOWER_END =',';')};
+    ${helper('dominoPlacementRotation')}
+    return {rotation:dominoPlacementRotation,previous:t=>smoothPlacementStep(PLACE_ANIM_LIFT_END,PLACE_ANIM_LOWER_END,t)};
+  `)(T);
+  const from=new T.Vector3(0,1,2), pick=new T.Vector3(0,1.01,2), launch=new T.Vector3(0,1.2,1);
+  const move={from,pick,launch,slide:new T.Vector3(0,.72,.1),to:new T.Vector3(0,.72,0),arc:.14};
+  const point=new T.Vector3();
+  assert.equal(timing.rotation(.48,true),0);
+  assert.ok(timing.rotation(.65,true)>.3 && timing.rotation(.65,true)<.6);
+  assert.ok(placementPoint(move,.885,point).y>move.slide.y);
+  assert.equal(placementPoint(move,.89,point).y,move.slide.y);
+  assert.equal(timing.rotation(.89,true),1);
+  assert.equal(timing.rotation(.95,true),1);
+  for(let i=0;i<=100;i++) assert.equal(timing.rotation(i/100,false),timing.previous(i/100));
+});
+
+test('Domino enlarges its bundled far actor and keeps the animated grip on the real tile', async () => {
+  const loader=new GLTFLoader();
+  loader.register(()=>({name:'TEST_TEXTURES',loadTexture:async()=>new T.Texture()}));
+  const load=async url=>{
+    const data=readFileSync(new URL('../webapp/public'+url,import.meta.url));
+    return (await loader.parseAsync(data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength),'')).scene;
+  };
+  const config=source.match(/actorStature: (\{local: [\d.]+, opponent: [\d.]+\})/);
+  assert.ok(config);
+  const actorStature=new Function('return '+config[1])();
+  const initial=mount(T,2,0,390,844);
+  async function make(stature) {
+    const parent=new T.Group();
+    const chairs=[1,-1].map(sign=>{
+      const chair=new T.Group();
+      chair.position.z=sign*(initial.outerRadius+.365*initial.tableHeight/.76);
+      chair.lookAt(0,0,0);
+      parent.add(chair);
+      return chair;
+    });
+    const controller=createTablePlayers({parent,chairs,kind:'domino',human:0,tableHeight:initial.tableHeight,
+      load, deferLocal:false,actorStature:stature,motion:{matches:false}});
+    const [local,far]=await controller.ready;
+    assert.ok(local && far,'load the real Turi and Ready Player Me rigs');
+    return {controller,local,far,parent,chair:chairs[1]};
+  }
+  const before=await make(undefined), after=await make(actorStature);
+  function positions(actor,keys) {
+    return keys.map(key=>actor.bones.get(key).getWorldPosition(new T.Vector3()));
+  }
+  for(const [w,h] of [[360,800],[390,844],[430,932]]) {
+    const {camera,view}=mount(T,2,0,w,h);
+    view('3d',h*.83);
+    function shoulder(state) {
+      const [a,b]=positions(state.far,['leftarm','rightarm']).map(p=>p.project(camera));
+      return Math.hypot((a.x-b.x)*w*.5,(a.y-b.y)*h*.5)*.97;
+    }
+    const prior=shoulder(before), current=shoulder(after);
+    assert.ok(current>prior*1.08);
+    const [head]=positions(after.far,['head']).map(p=>p.project(camera));
+    assert.ok(Math.abs(head.x)<.98 && Math.abs(head.y)<.91);
+    console.log(`Domino ${w}x${h} far shoulder projection: ${prior.toFixed(1)} -> ${current.toFixed(1)} CSS px`);
+  }
+  const tile=new T.Vector3();
+  after.controller.slot(1,2,7,tile);
+  const target=new T.Vector3(0,.728,.25);
+  const move=after.controller.begin(1,tile,target,0,1000);
+  for(const phase of [.2,.31,.405,.48]) {
+    after.controller.update(phase*1000,null,1);
+    const position=after.controller.place(move,phase,new T.Vector3());
+    const [finger]=positions(after.far,['righthandmiddle1']);
+    assert.ok(position.distanceTo(finger)<.055,`right grip follows tile at ${phase}`);
+  }
+  for (const run of [before,after]) run.controller.dispose();
 });
