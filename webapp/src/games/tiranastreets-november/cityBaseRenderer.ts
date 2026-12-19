@@ -1,3 +1,4 @@
+import {BLLOKU_CORNER_PALETTE,bllokuShutterU,installBllokuCornerPlaster,markBllokuCorner} from './bllokuCornerFinish';
 import {bllokuCubeCladding} from './bllokuCubeCladding';
 import {upperWindowCentres} from '../tirana-city-source/centralStoreys.mjs';
 import {coversCrossing} from '../tirana-street-detail/sharedRoadDetails.mjs';
@@ -333,7 +334,7 @@ export class CityRenderer {
       const glass=this.material(0x506971, URBAN_GLAZING);
       glass.userData.tiranaStreetGlass=true;
       glass.userData.streetGlassWeather=this.streetGlassWeather;
-      return installUpperGlass(glass,true);
+      return installUpperGlass(glass,true,true);
     };
     for (const b of WORLD.buildings) {
       if(b.neighbourhood)continue; // Shared Blender/mapped-neighbourhood layer.
@@ -381,6 +382,7 @@ export class CityRenderer {
       }
       const paletteIndex = Number(b.id) % colors.length;
       colorCentralFacade(geo, b, colors[paletteIndex]);
+      if (paletteIndex===BLLOKU_CORNER_PALETTE) markBllokuCorner(geo,b);
       buckets.get(key)!.geos[paletteIndex].push(geo);
       const cladding=bllokuCubeCladding(b);
       if(cladding)this.scene.add(cladding);
@@ -406,7 +408,8 @@ export class CityRenderer {
             pos.push(x-dx,y+halfH,z-dz,x-dx,y-halfH,z-dz,x+dx,y+halfH,z+dz,x+dx,y-halfH,z+dz);
             const code=paneCode(finish,j,row);
             for(let k=0;k<4;k++){normal.push(edge.nx,0,edge.nz);codes.push(code);}
-            uv.push(0,1,0,0,1,1,1,0);index.push(i,i+1,i+2,i+1,i+3,i+2);
+            const shutter=bllokuShutterU(b,edge,row,j,columns);
+            uv.push(shutter,1,shutter,0,1+shutter,1,1+shutter,0);index.push(i,i+1,i+2,i+1,i+3,i+2);
           }
         }
         if(index.length){
@@ -440,6 +443,7 @@ export class CityRenderer {
     for (const [key, bucket] of buckets) {
       bucket.geos.forEach((geos, i) => {
         const material = this.material(colors[i], {vertexColors: true});
+        if (i===BLLOKU_CORNER_PALETTE) installBllokuCornerPlaster(material);
         this.shellMaterials.push(material);
         if (key === "city" && geos.length) this.soloBackgroundMaterials[i] = material;
         const mesh = this.merged(geos, material, bucket.group);

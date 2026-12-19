@@ -164,7 +164,7 @@ vec4 tiranaPane(vec2 uvPane, vec2 pixel, float style, float seed, vec3 glassBase
 
 /** Shared by the indexed city quads, regional close geometry and Racing
  * instances. Chain the existing room illumination, including at night. */
-export function installUpperGlass(material: MeshStandardMaterial, lightUpperOnly = false) {
+export function installUpperGlass(material: MeshStandardMaterial, lightUpperOnly = false, reviewedShutter = false) {
   if (material.userData.upperGlass) return material;
   material.userData.upperGlass = true;
   // The central indexed batch mixes previously unlit ribbons with apartment
@@ -172,7 +172,7 @@ export function installUpperGlass(material: MeshStandardMaterial, lightUpperOnly
   if (lightUpperOnly) material.userData.environmentWindow = true;
   const modeledGlass = material.userData.tiranaStreetGlass === true;
   const previous = material.onBeforeCompile, key = material.customProgramCacheKey();
-  material.customProgramCacheKey = () => key + ':tirana-upper-glass-v6:' + lightUpperOnly + ':' + modeledGlass;
+  material.customProgramCacheKey = () => key + ':tirana-upper-glass-v6:' + lightUpperOnly + ':' + modeledGlass + (reviewedShutter ? ':reviewed-shutter-v1' : '');
   material.onBeforeCompile = (shader, renderer) => {
     previous.call(material, shader, renderer);
     if(modeledGlass)shader.uniforms.tiranaGlassWeather=streetGlassWeatherUniform(material);
@@ -200,7 +200,18 @@ export function installUpperGlass(material: MeshStandardMaterial, lightUpperOnly
             diffuseColor.rgb=tiranaWindowReflection(TIRANA_REFLECTED_RAY,TIRANA_SIGHT.z,diffuseColor.rgb,plainGlaze*.9);
           }
         #endif
-        if (vTiranaPane.z > .5 && paneDetail > 0.) {
+        ${reviewedShutter ? `
+        if(vTiranaPane.x>1.5){
+          // A single source-reviewed opaque roller in the current opening,
+          // not glossy glazing and never a lighted room at night.
+          vec2 rollerUV=vec2(vTiranaPane.x-2.,vTiranaPane.y);
+          float rollerEdge=min(min(rollerUV.x,1.-rollerUV.x),min(rollerUV.y,1.-rollerUV.y));
+          float frame=smoothstep(.017,.061,rollerEdge);
+          float slats=(1.-smoothstep(.012,.043,panePixel.y))*sin(rollerUV.y*144.5);
+          vec3 frameColor=vec3(.37,.37,.35);
+          diffuseColor.rgb=mix(frameColor,vec3(.68,.675,.635)*(.90+.10*rollerUV.y+.055*slats),frame);
+          paneMask=0.;
+        }else ` : ''}if (vTiranaPane.z > .5 && paneDetail > 0.) {
           float code = floor(vTiranaPane.z+.5);
           vec4 pane = tiranaPane(vTiranaPane.xy,panePixel,floor(code/32.),mod(code,32.),diffuseColor.rgb,TIRANA_SIGHT TIRANA_STREET_ARGS);
           diffuseColor.rgb = mix(diffuseColor.rgb,pane.rgb,paneDetail);

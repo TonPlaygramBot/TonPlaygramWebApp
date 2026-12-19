@@ -1,0 +1,7 @@
+# Sami Frashëri / Pjetër Bogdani: lower upper-storey corner finish
+
+The [22 March 2025 Pjetër Bogdani photograph by Denis Ju on Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Mapillary_Blloku_Tirana_by_denisju_osm_-_2025-03-22_06H25M13S986_(616245771235465_of_nZcf2CRPTuK59wxDXOb0tN).jpg) shows worn pale plaster at the first upper tier, a darker underside above the existing shop bays and a pale opaque roller on the return. The two visible storefronts both map to the existing [way 400645216](https://www.openstreetmap.org/way/400645216) in the archived city's independent storefront registry. Image used as an appearance reference only; no photographic pixels or tenant marks copied, and no claim of an as-built December 2026 survey.
+
+The Tirana 27-only city adds weathering and shadow detail around the first upper band and pale roller slats in one already-rendered window. The exact archived ordered footprint and storey gate are checked before marking. The widths and heights of the appearance detail are art approximations, not new outlines or measured installation dimensions. Roof, higher floors, entrances, geometry, collisions, controls, camera, shop panels, and other games retain their existing behavior. No new draw, texture, asset or network request. One normalized byte per vertex in the existing central palette 0 carries the local material marker. The roller reuses the existing window UV attribute and stays non-emissive at night.
+
+Map outline © OpenStreetMap contributors, ODbL.
