@@ -8,6 +8,7 @@ import {PIK_LOTI_ID} from './pikLotiVolume.mjs';
 import {mountLamceFrontage} from './lamceFrontage';
 import {BIG_LONDON_BUILDING,bigLondonClearance,mountBigLondonFacade} from './bigLondonFacade';
 import {mountTabakeveMasonry} from './tabakeveMasonry';
+import {tabakeveArchTexture,tintTabakeveArchStone} from './tabakeveArchFinish';
 import {createQuarterCassetteSample} from './shutterCassetteSample';
 import * as T from 'three';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -58,7 +59,7 @@ export class TabakeveQuarterLayer {
   }
   this.pikLoti=mountPikLotiFacade(NEIGHBOURHOOD.buildings,this.blocked??undefined,this.materials,this.textures)??undefined;
   if(this.pikLoti){this.pikLoti.visible=false;this.group.add(this.pikLoti);}
-  this.buildBridge();const frontages=petroNiniFrontages();
+  this.buildBridge(options.tabakeveArchFinish===true&&!options.track);const frontages=petroNiniFrontages();
   const reviewed=petroMarketRow(NEIGHBOURHOOD);
   const vjosa=petroVjosaBay(NEIGHBOURHOOD);
   const clearVjosa=vjosa&&!this.blocked?.(vjosa.x,vjosa.z,Math.max(4,vjosa.width))?vjosa:null;
@@ -389,7 +390,7 @@ export class TabakeveQuarterLayer {
    }
   }
  }
- private buildBridge(){
+ private buildBridge(archFinish:boolean){
   this.bridge.name='Ura e Tabakëve:authored-stone-pedestrian-bridge';
   this.bridge.position.set(BRIDGE.x,0,BRIDGE.z);this.bridge.rotation.y=-BRIDGE.yaw;
   this.bridge.userData={source:BRIDGE.source,accuracy:'2.5 m walkway and 8 m main arch follow municipal reference; remaining dimensions and stonework authored'};
@@ -410,6 +411,7 @@ export class TabakeveQuarterLayer {
   }
   const texture=new T.CanvasTexture(canvas);texture.wrapS=texture.wrapT=T.RepeatWrapping;texture.colorSpace=T.SRGBColorSpace;this.textures.push(texture);
   const stone=new T.MeshStandardMaterial({map:texture,color:0xcbbaa0,roughness:1}),rim=new T.MeshStandardMaterial({color:0xb9a181,roughness:1});this.materials.push(stone,rim);
+  if(archFinish){rim.map=tabakeveArchTexture();rim.color.set(0xffffff);rim.vertexColors=true;this.textures.push(rim.map);}
   const shape=new T.Shape();shape.moveTo(-BRIDGE.length/2,.02);shape.lineTo(BRIDGE.length/2,.02);
   for(let i=40;i>=0;i--){const x=-BRIDGE.length/2+BRIDGE.length*i/40;shape.lineTo(x,bridgeDeckHeight(x));}shape.closePath();
   for(const [centre,radius,height] of [[0,4,3.5],[-7.1,1.15,1.5],[7.1,1.15,1.5]]){
@@ -458,10 +460,14 @@ export class TabakeveQuarterLayer {
   }
   const curb=mergeGeometries(curbParts)!;curbParts.forEach(g=>g.dispose());
   const curbMesh=new T.Mesh(curb,curbMaterial);curbMesh.castShadow=true;curbMesh.receiveShadow=true;this.bridge.add(curbMesh);
-  for(const [centre,radius,height] of [[0,4,3.5],[-7.1,1.15,1.5],[7.1,1.15,1.5]])for(let i=0;i<32;i++){
+  for(const [course,[centre,radius,height]] of [[0,4,3.5],[-7.1,1.15,1.5],[7.1,1.15,1.5]].entries())for(let i=0;i<32;i++){
    const a=Math.PI*(i+.5)/32,x=centre+Math.cos(a)*radius,y=.09+Math.sin(a)*height,rotation=Math.atan2(Math.cos(a)*height,-Math.sin(a)*radius);
    const step=Math.hypot(Math.sin(a)*radius,Math.cos(a)*height)*Math.PI/32;
-   for(const z of [-BRIDGE.width/2,BRIDGE.width/2])arch.push(new T.BoxGeometry(step+.018,.24,.12).rotateZ(rotation).translate(x,y,z));
+   for(const z of [-BRIDGE.width/2,BRIDGE.width/2]){
+    const block=new T.BoxGeometry(step+.018,.24,.12).rotateZ(rotation).translate(x,y,z);
+    if(archFinish)tintTabakeveArchStone(block,course,i);
+    arch.push(block);
+   }
   }
   for(const [parts,material] of [[deck,stone],[arch,rim]] as const){const geo=mergeGeometries(parts)!;parts.forEach(p=>p.dispose());const mesh=new T.Mesh(geo,material);mesh.receiveShadow=true;mesh.castShadow=true;this.bridge.add(mesh);}
  }
