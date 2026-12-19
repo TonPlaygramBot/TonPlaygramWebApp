@@ -200,13 +200,15 @@ test('Poker fits the actual Turi and Chess-reference bodies on the same adultsâ€
   const tip = actor.bones.get('righthandindex4');
   const thumb = actor.bones.get('righthandthumb1');
   const thumbRest = thumb.quaternion.clone();
+  const thumbTip = actor.bones.get('righthandthumb4');
   for (const age of [pickup, (pickup+release)/2, release]) {
     actor.pose(activeSeat, activeSeat.pokerActionAt+age, false);
     const finger = arena.worldToLocal(tip.getWorldPosition(new THREE.Vector3()));
     const target = texasChipHandTouchPoint(activeSeat,age);
     assert.ok(finger.distanceTo(target) < .026, `wager finger missed contact at ${age}ms: ${finger.toArray()} vs ${target.toArray()} err ${finger.distanceTo(target)}`);
     assert.ok(finger.y >= TABLE_HEIGHT, 'fingertip never passes through felt at the three contact checkpoints');
-    assert.ok(thumb.quaternion.angleTo(thumbRest) > .4, 'thumb closes through the wager carry');
+    const opposingPad = arena.worldToLocal(thumbTip.getWorldPosition(new THREE.Vector3()));
+    assert.ok(Math.abs(finger.distanceTo(opposingPad) - CARD_W*.36) < .014, 'thumb opposes the index across the chip');
   }
   actor.pose(activeSeat, activeSeat.pokerActionAt+done+1, false);
   assert.ok(thumb.quaternion.angleTo(thumbRest) < .001, 'thumb returns to rest after release');
