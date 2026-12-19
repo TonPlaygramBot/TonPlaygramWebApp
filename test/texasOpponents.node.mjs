@@ -16,7 +16,7 @@ const calibration = source.slice(source.indexOf('const MODEL_SCALE ='),source.in
 const {themes,layout} = Function(calibration + `
   return {themes:TEXAS_REFERENCE_HUMAN_THEMES,layout:{
     scale:TEXAS_ARENA_UNITS_PER_METRE,
-    targetHeight:TEXAS_HUMAN_TARGET_HEIGHT,
+    targetHeight:TEXAS_OPPONENT_TARGET_HEIGHT,
     seatTop:SEAT_THICKNESS,
     lower:TEXAS_MURLAN_SEATED_OFFSET_Y-TEXAS_MURLAN_CHARACTER_EXTRA_LOWER_OFFSET,
     inward:TEXAS_CHARACTER_TABLE_INWARD_OFFSET+TEXAS_MURLAN_SEATED_OFFSET_Z-TEXAS_MURLAN_CHARACTER_EXTRA_OUTWARD_OFFSET
@@ -185,7 +185,7 @@ test('reference opponent presses the real card edge before release without the o
       }
       const elbow = localJoint('rightforearm');
       const midpoint = elbow.clone().lerp(localJoint('righthand'),.5);
-      assert.ok(elbow.y > TABLE_HEIGHT+.07, `Seat ${index}: sleeve elbow did not clear the rail`);
+      assert.ok(elbow.y > TABLE_HEIGHT+.07, `Seat ${index}: sleeve elbow ${elbow.y-TABLE_HEIGHT} did not clear the rail`);
       assert.ok(midpoint.y > TABLE_HEIGHT+.05, `Seat ${index}: mid-forearm did not clear the rail`);
       assert.ok(thumb.quaternion.angleTo(thumbRest) > .65, 'thumb is articulated, not moved only by wrist');
     }
