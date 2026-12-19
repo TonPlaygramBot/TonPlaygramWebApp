@@ -46,7 +46,7 @@ export class CityRenderer extends BaseCityRenderer {
     this.scene.add(this.imported.group);
     const {landmarks,issues}=resolveNativeLandmarks(WORLD);
     const replacement=replaceLegacyCityLandmarks(this.scene,landmarks,'tiranastreets');
-    this.nativeLandmarks=new NativeLandmarkLayer(landmarks,{pyramidConcrete:true});
+    this.nativeLandmarks=new NativeLandmarkLayer(landmarks,{pyramidConcrete:true, eyesFacade:true});
     this.scene.add(this.nativeLandmarks.group);
     this.scene.userData.tiranaLandmarks={issues,...replacement};
     if (!sceneryOnly) {
@@ -71,6 +71,7 @@ export class CityRenderer extends BaseCityRenderer {
     if(this.ownDetailUpdate)beginCityFrame(this.targetFps);
     if(state){const viewer=state.players[playerId];if(viewer){this.buses?.update(state,viewer,dt,this.quality==='battery',this.cockpitCamera&&!lobby?viewer.carId:undefined);this.cityStores.update(state,viewer);}}
     this.nativeLandmarks.setPyramidSkyLight(1-this.atmosphere.current.night,this.atmosphere.current.cloud);
+    this.nativeLandmarks.setEyesFacadeSkyLight(this.atmosphere.current.daylight,this.atmosphere.current.cloud);
     this.cityDetails.setRetailTime(this.atmosphere.current.hour,this.atmosphere.weekday);
     this.cityDetails.boulevardLights.setNight(this.atmosphere.current.night);
     if(this.ownDetailUpdate)this.cityDetails.update(view?.elapsed ?? state?.elapsed ?? 0,this.camera,view?.target ?? state?.players[playerId],this.quality==='battery');
