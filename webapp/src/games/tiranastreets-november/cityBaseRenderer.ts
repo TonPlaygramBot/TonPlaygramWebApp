@@ -1,3 +1,4 @@
+import {BLLOKU_FRONTAGE_PALETTE,installBllokuFrontage,markBllokuFrontage} from './bllokuFrontageFinish';
 import {bllokuCubeCladding} from './bllokuCubeCladding';
 import {upperWindowCentres} from '../tirana-city-source/centralStoreys.mjs';
 import {coversCrossing} from '../tirana-street-detail/sharedRoadDetails.mjs';
@@ -381,6 +382,7 @@ export class CityRenderer {
       }
       const paletteIndex = Number(b.id) % colors.length;
       colorCentralFacade(geo, b, colors[paletteIndex]);
+      if(paletteIndex===BLLOKU_FRONTAGE_PALETTE)markBllokuFrontage(geo,b);
       buckets.get(key)!.geos[paletteIndex].push(geo);
       const cladding=bllokuCubeCladding(b);
       if(cladding)this.scene.add(cladding);
@@ -440,6 +442,7 @@ export class CityRenderer {
     for (const [key, bucket] of buckets) {
       bucket.geos.forEach((geos, i) => {
         const material = this.material(colors[i], {vertexColors: true});
+        if(i===BLLOKU_FRONTAGE_PALETTE)installBllokuFrontage(material);
         this.shellMaterials.push(material);
         if (key === "city" && geos.length) this.soloBackgroundMaterials[i] = material;
         const mesh = this.merged(geos, material, bucket.group);
