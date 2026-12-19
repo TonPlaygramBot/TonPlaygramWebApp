@@ -8,6 +8,7 @@ import React, {
 import * as THREE from 'three';
 import MurlanPlayAssist from './shared/MurlanPlayAssist.jsx';
 import { bindHandStroke, createMurlanHand } from './shared/murlanHand.js';
+import { resolveMurlanSeatComposition, resolveMurlanSeatFov } from './shared/murlanSeatCamera.js';
 import { createTablePlayers, TABLE_CARD_RELEASE } from './shared/tablePlayers.js';
 import { createMurlanOpponentFan, fitMurlanChairPresentation, MURLAN_LUDO_ANKLES, MURLAN_LUDO_CAST, MURLAN_LUDO_CHAIR } from './shared/murlanSeatGrip.js';
 import { applyTuriSeatedPose } from '../../games/shared/turiSeatedPose.js';
@@ -4384,7 +4385,10 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
     const tableStartX = tableCount > 1 ? -tableSpread / 2 : 0;
     const tableLookBase = tableAnchor.clone().setY(tableAnchor.y + 0.28 * MODEL_SCALE);
     if (humanSeat?.forward) {
-      tableAnchor.addScaledVector(humanSeat.forward, COMMUNITY_CARD_CLOSER_TO_HUMAN);
+      tableAnchor.addScaledVector(
+        humanSeat.forward,
+        COMMUNITY_CARD_CLOSER_TO_HUMAN - (three.tableCardRetreat ?? 0)
+      );
       tableLookBase.addScaledVector(humanSeat.forward, COMMUNITY_CARD_CLOSER_TO_HUMAN);
     }
     const communityLookTarget = humanSeat?.focus?.clone().addScaledVector(humanSeat.forward, 2.4 * MODEL_SCALE)
@@ -5487,6 +5491,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
         arenaGroup.add(scoreboardMesh);
         threeStateRef.current.scoreboard = {
           canvas: scoreboardCanvas,
+          baseY: scoreboardY,
           context: scoreboardContext,
           texture: scoreboardTexture,
           material: scoreboardMaterial,
@@ -5678,7 +5683,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
 
       const isPortrait = mount.clientHeight > mount.clientWidth;
       camera = new THREE.PerspectiveCamera(
-        camConfig.fov,
+        resolveMurlanSeatFov(mount.clientWidth / mount.clientHeight, camConfig.fov),
         mount.clientWidth / mount.clientHeight,
         camConfig.near,
         camConfig.far
@@ -5803,7 +5808,21 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
         const handClearance = fan.resize(clientWidth, clientHeight, inset);
         mount.parentElement?.style.setProperty('--murlan-hand-clearance', handClearance + 'px');
         camera.aspect = aspect;
+        camera.fov = resolveMurlanSeatFov(aspect, camConfig.fov);
         camera.updateProjectionMatrix();
+        const store = threeStateRef.current;
+        const composition = resolveMurlanSeatComposition(camera.fov, camConfig.fov);
+        const scoreboard = store.scoreboard;
+        if (scoreboard?.mesh) {
+          scoreboard.mesh.scale.setScalar(composition.scoreboardScale);
+          scoreboard.mesh.position.y = scoreboard.baseY - composition.scoreboardDrop;
+        }
+        // Do not redeal/replay a move when bars or device orientation change.
+        // An in-flight play finishes on its original surface before relayout.
+        if (store.tableCardRetreat !== composition.tableCardRetreat) {
+          store.tableCardRetreat = composition.tableCardRetreat;
+          store.tableCompositionDirty = Boolean(store.scene);
+        }
         updateSeatAnchors();
       };
 
@@ -5813,6 +5832,10 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
 
       const stepAnimations = (time) => {
         const store = threeStateRef.current;
+        if (store.tableCompositionDirty && !store.dealing && !store.animations?.length) {
+          store.tableCompositionDirty = false;
+          applyStateToScene(gameStateRef.current, selectedRef.current, true);
+        }
         const list = store.animations;
         if (list?.length) {
           store.animations = list.filter((anim) => {
