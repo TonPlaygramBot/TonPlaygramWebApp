@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mountArenaPedestal } from '../games/shared/arenaFurniture.js';
+import { createPoolRoyalBrandPlateTexture } from './poolRoyalBrandPlate.js';
 import { applySRGBColorSpace } from './colorSpace.js';
 import { swatchThumbnail } from '../config/storeThumbnails.js';
 import {
@@ -466,6 +467,21 @@ function resolveWoodComponents(option) {
 }
 
 function applyWoodSelectionToMaterials(topMat, rimMat, option) {
+  if (option?.source === 'arena-signature') {
+    for (const mat of [topMat, rimMat]) {
+      if (!mat) continue;
+      applyWoodTextures(mat, {
+        hue: 29, sat: .12, light: .76, contrast: .34,
+        textureSize: 256, roughnessSize: 128, roughnessBase: .46,
+        roughnessVariance: .2, repeat: mat === topMat ? { x: 1, y: 1 } : { x: 2.1, y: 1 },
+        sharedKey: 'arena-signature-owned-veneer'
+      });
+      mat.color.set(option.color);
+      mat.needsUpdate = true;
+    }
+    return;
+  }
+  for (const mat of [topMat, rimMat]) mat?.color?.set?.('#ffffff');
   const { preset, grain } = resolveWoodComponents(option);
   const sharedOptions = {
     hue: preset.hue,
@@ -660,6 +676,8 @@ export function createMurlanStyleTable({
   tableHeight = 0.81,
   pedestalHeightScale = 1.14,
   pedestalStyle,
+  brandPlateStyle,
+  arenaSignatureId,
   floorY = 0,
   woodOption = DEFAULT_TABLE_WOOD_OPTION,
   clothOption = DEFAULT_TABLE_CLOTH_OPTION,
@@ -742,6 +760,7 @@ export function createMurlanStyleTable({
   const innerRadiusSampler = createDirectionalRadiusSampler(innerOutline, feltRadius);
 
   const tableGroup = new ThreeNamespace.Group();
+  if (arenaSignatureId) tableGroup.userData.arenaSignature = arenaSignatureId;
   const topGeometry = new ThreeNamespace.ExtrudeGeometry(topShape, {
     depth: woodDepth,
     bevelEnabled: true,
@@ -806,12 +825,21 @@ export function createMurlanStyleTable({
     brandPlateSize.thickness,
     brandPlateSize.depth
   );
-  const brandPlateMaterialTop = new ThreeNamespace.MeshStandardMaterial({
-    map: textures ? makeBrandPlateTexture() : null,
-    color: '#ffffff',
-    roughness: 0.35,
-    metalness: 0.28
-  });
+  const poolPlate = brandPlateStyle === 'pool-royal';
+  const poolPlateMap = poolPlate && textures
+    ? createPoolRoyalBrandPlateTexture({
+      resolveTextureAnisotropy: floor => Math.max(floor, renderer?.capabilities?.getMaxAnisotropy?.() ?? 1)
+    })
+    : null;
+  const brandPlateMaterialTop = poolPlate
+    ? new ThreeNamespace.MeshPhysicalMaterial({
+      color: poolPlateMap ? 0xffffff : 0xd9c489, map: poolPlateMap, metalness: 0.52,
+      roughness: 0.3, clearcoat: 0.48, clearcoatRoughness: 0.2, sheen: 0.28,
+      sheenRoughness: 0.5, emissive: new ThreeNamespace.Color(0x0d1018), emissiveIntensity: 0.14
+    })
+    : new ThreeNamespace.MeshStandardMaterial({
+      map: textures ? makeBrandPlateTexture() : null, color: '#ffffff', roughness: 0.35, metalness: 0.28
+    });
   const brandPlateMaterialSide = new ThreeNamespace.MeshStandardMaterial({
     color: '#0f172a',
     roughness: 0.42,
@@ -835,6 +863,10 @@ export function createMurlanStyleTable({
   if (flushPlayingSurface) {
     brandPlate.rotation.x = Math.PI / 2;
     brandPlate.position.set(0, tableHeight - (clothRise + woodDepth * 0.45) / 2, frontRadius + woodDepth * 0.45);
+  }
+  if (poolPlate) {
+    brandPlate.name = 'Pool Royale · TonPlaygram plaque';
+    brandPlate.userData.brandPlateStyle = 'pool-royal';
   }
   brandPlate.castShadow = true;
   brandPlate.receiveShadow = true;
@@ -894,7 +926,13 @@ export function createMurlanStyleTable({
   };
 
   if (textures) applyTableMaterials(tableParts, { woodOption, clothOption, baseOption }, renderer);
-  else surfaceMat.color.set(clothOption.feltTop);
+  else {
+    surfaceMat.color.set(clothOption.feltTop);
+    if (woodOption?.source === 'arena-signature') {
+      topWoodMat.color.set(woodOption.color);
+      rimWoodMat.color.set(woodOption.color);
+    }
+  }
 
   let disposed = false;
   const dispose = () => {
@@ -908,6 +946,7 @@ export function createMurlanStyleTable({
     tableParts.trimMat?.dispose?.();
     tableParts.surfaceMat?.map?.dispose?.();
     tableParts.surfaceMat?.dispose?.();
+    poolPlateMap?.dispose();
     tableParts.brandPlateMaterials?.forEach((material) => material?.dispose?.());
     if (tableGroup.parent) {
       tableGroup.parent.remove(tableGroup);
