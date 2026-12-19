@@ -185,12 +185,16 @@ test('context loss and retry replace the renderer once and restore the same walk
   const canvas = document.createElement('canvas');
   host.querySelector('.rv-world').append(canvas);
   act(() => canvas.dispatchEvent(new Event('webglcontextlost')));
+  expect(document.activeElement.textContent).toBe('Pamja e Tiranës u ndërpre');
+  expect(host.querySelector('[role="alert"] .rv-primary').textContent).toBe('Rikthe pamjen');
   click('[role="alert"] .rv-primary');
+  expect(document.activeElement.textContent).toBe('Rikthimi i pamjes');
   expect(street.dispose).toHaveBeenCalledOnce();
   street.dispose.mockClear(); // afterEach verifies disposal of the replacement.
   await frame(2500);
   await frame();
   expect(last()).toBe(state);
+  expect(document.activeElement).toBe(host.querySelector('.rv-live-pause .rv-primary'));
   expect(state.elapsed).toBe(elapsed);
   expect(localStorage.getItem(saveKey)).toBe(save);
   click('.rv-live-pause .rv-primary');
