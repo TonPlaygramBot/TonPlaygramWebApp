@@ -130,18 +130,20 @@ test('Poker fits the actual Turi and Chess-reference bodies on the same adults�
   }).chairTemplate;
   priorGroup.add(priorChair);
   const near = seats[0];
-  const chairWidth = (meshes, camera, width) => {
-    let left = Infinity, right = -Infinity;
+  const chairProjection = (meshes, camera, width, height) => {
+    let left = Infinity, right = -Infinity, top = -Infinity, bottom = Infinity;
     const point = new THREE.Vector3();
     for (const mesh of meshes) {
       const corners = mesh.geometry.getAttribute('position');
       for (let i=0; i<corners.count; i++) {
-        const x = point.fromBufferAttribute(corners,i).applyMatrix4(mesh.matrixWorld).project(camera).x;
-        left = Math.min(left,x);
-        right = Math.max(right,x);
+        point.fromBufferAttribute(corners,i).applyMatrix4(mesh.matrixWorld).project(camera);
+        left = Math.min(left,point.x);
+        right = Math.max(right,point.x);
+        top = Math.max(top,point.y);
+        bottom = Math.min(bottom,point.y);
       }
     }
-    return (right-left)*width/2;
+    return { width: (right-left)*width/2, height: (top-bottom)*height/2 };
   };
   const pixelSpan = (actor, a, b, axis, size) => {
     const joints = humanoidBones(actor);
@@ -152,8 +154,8 @@ test('Poker fits the actual Turi and Chess-reference bodies on the same adults�
   // Seated central opposing slot, same normalized neutral camera/viewport in each game.
   // Ludo reference measured by projecting the original RPM upper-arm and hip/head
   // bones and actual upholstered chair vertices with the local Turi eye camera.
-  const ludoReference = [[360,800,74.9,134.7,143.7],[390,844,79.0,142.1,151.6],[430,932,87.2,156.9,167.4]];
-  for (const [width,height,ludoShoulders,ludoTorso,ludoChair] of ludoReference) {
+  const ludoReference = [[360,800,74.9,134.7,143.7,243.1],[390,844,79.0,142.1,151.6,256.4],[430,932,87.2,156.9,167.4,283.2]];
+  for (const [width,height,ludoShoulders,ludoTorso,ludoChair,ludoChairHeight] of ludoReference) {
     camera.aspect = width/height;
     camera.position.copy(near.group.position).addScaledVector(near.forward,.36);
     camera.position.y = TABLE_HEIGHT+1.62;
@@ -170,14 +172,23 @@ test('Poker fits the actual Turi and Chess-reference bodies on the same adults�
     const beforeTorso = pixelSpan(prior.root,'hips','head','y',height);
     const afterTorso = pixelSpan(opponent,'hips','head','y',height);
     assert.ok(afterTorso >= beforeTorso*1.07, `seated torso size ${beforeTorso} → ${afterTorso}px`);
-    const beforeChair = chairWidth(priorChair.children,camera,width);
-    const afterChair = chairWidth(seats[1].chairMeshes,camera,width);
-    assert.ok(afterChair >= beforeChair*1.02, `chair silhouette ${beforeChair} → ${afterChair}px`);
-    for (const [actual, reference, label] of [[afterShoulders,ludoShoulders,"shoulders"],[afterTorso,ludoTorso,"torso"],[afterChair,ludoChair,"chair"]]) {
+    const beforeChair = chairProjection(priorChair.children,camera,width,height);
+    const afterChair = chairProjection(seats[1].chairMeshes,camera,width,height);
+    assert.ok(afterChair.width >= beforeChair.width*1.02, `chair width ${beforeChair.width} → ${afterChair.width}px`);
+    assert.ok(afterChair.height >= beforeChair.height*1.19, `chair height ${beforeChair.height} → ${afterChair.height}px`);
+    for (const [actual, reference, label] of [[afterShoulders,ludoShoulders,"shoulders"],[afterTorso,ludoTorso,"torso"],[afterChair.width,ludoChair,"chair width"],[afterChair.height,ludoChairHeight,"chair height"]]) {
       assert.ok(Math.abs(actual/reference-1) < .05, `${width}×${height}: ${label} ${actual}px vs Ludo ${reference}px`);
     }
+    // The higher padding is behind, not in front of, the face and shoulders.
+    for (const joint of ['head','leftarm','rightarm']) {
+      const target = humanoidBones(opponent).get(joint).getWorldPosition(new THREE.Vector3());
+      const line = target.sub(camera.position);
+      const ray = new THREE.Raycaster(camera.position,line.clone().normalize(),0,line.length()-.01);
+      assert.equal(ray.intersectObjects(seats[1].chairMeshes,false).length,0,
+        `${width}×${height}: far chair occludes opponent ${joint}`);
+    }
     if (process.env.TEXAS_PROJECTION_METRICS === '1') {
-      console.info(`${width}×${height}: shoulders ${beforeShoulders.toFixed(1)}→${afterShoulders.toFixed(1)}px; torso ${beforeTorso.toFixed(1)}→${afterTorso.toFixed(1)}px; chair ${beforeChair.toFixed(1)}→${afterChair.toFixed(1)}px`);
+      console.info(`${width}×${height}: shoulders ${beforeShoulders.toFixed(1)}→${afterShoulders.toFixed(1)}px; torso ${beforeTorso.toFixed(1)}→${afterTorso.toFixed(1)}px; chair ${beforeChair.width.toFixed(1)}→${afterChair.width.toFixed(1)} × ${beforeChair.height.toFixed(1)}→${afterChair.height.toFixed(1)}px`);
     }
   }
   // Sample the actual synchronized stack contact after enlarging the rig.
