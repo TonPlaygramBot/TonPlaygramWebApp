@@ -1,3 +1,5 @@
+import ArenaSignatureScene from '../../games/shared/ArenaSignatureScene.jsx';
+import { arenaSignatureTableOptions, buildArenaSignatureChair } from '../../games/shared/arenaSignatureCollection.js';
 import { TURI_CHARACTER } from '../../config/playerCharacter.js';
 import {
   addCheckersHints, bindCheckersPointer, checkersSurfaceY, pickCheckerCell
@@ -1154,7 +1156,14 @@ async function buildPolyhavenChairTemplate(assetId, renderer = null) {
   return model;
 }
 
-async function buildChairTemplateForOption(chairOption, renderer = null) {
+async function buildChairTemplateForOption(chairOption, renderer = null, signatureSet = null) {
+  if (signatureSet) {
+    const key = 'signature:' + signatureSet.id;
+    if (!CHAIR_TEMPLATE_CACHE.has(key)) {
+      CHAIR_TEMPLATE_CACHE.set(key, createProceduralChairFallback(null, null, null, signatureSet));
+    }
+    return CHAIR_TEMPLATE_CACHE.get(key).clone(true);
+  }
   if (chairOption?.source === 'polyhaven' && chairOption?.assetId) {
     return createProceduralChairFallback(
       chairOption?.primary ?? chairOption?.seatColor ?? '#394760',
@@ -1250,7 +1259,7 @@ async function buildPolyhavenTableTemplate(assetId, renderer = null) {
   return model;
 }
 
-function createCheckersArenaTable(scene, renderer, appearance) {
+function createCheckersArenaTable(scene, renderer, appearance, signatureSet) {
   const desiredShapeId = CHECKERS_TABLE_SHAPE_BY_ID[appearance.tableId] || 'classicOctagon';
   const shapeOption = TABLE_SHAPE_OPTIONS.find(shape => shape.id === desiredShapeId) || TABLE_SHAPE_OPTIONS[0];
   const finish = MURLAN_TABLE_FINISHES.find(f => f.id === appearance.tableFinish) || MURLAN_TABLE_FINISHES[0];
@@ -1258,18 +1267,19 @@ function createCheckersArenaTable(scene, renderer, appearance) {
   const table = createMurlanStyleTable({
     arena: scene, renderer, tableRadius: TABLE_RADIUS, tableHeight: TABLE_HEIGHT,
     floorY: CHECKERS_TABLE_BASE_FLOOR_Y, flushPlayingSurface: true, pedestalHeightScale: 1.14,
-    woodOption: finish?.woodOption, clothOption, shapeOption
+    woodOption: finish?.woodOption, clothOption, ...arenaSignatureTableOptions(signatureSet),
+    brandPlateStyle: 'pool-royal', shapeOption
   });
   table.userData = { selectedTableId: appearance.tableId };
   fitCheckersTable(table.group, { tableId: appearance.tableId, surfaceY: TABLE_HEIGHT });
   return table;
 }
 
-function createProceduralChairFallback(chairColor, legColor, id) {
+function createProceduralChairFallback(chairColor, legColor, id, signatureSet) {
   const unit = (TABLE_HEIGHT - CHECKERS_TABLE_BASE_FLOOR_Y) / 0.76;
   const heightScale = CHAIR_VISUAL_SCALE * CHAIR_VISUAL_HEIGHT_SCALE;
   const widthScale = CHAIR_VISUAL_SCALE * CHAIR_NON_POLYHAVEN_SIDE_SCALE;
-  return buildArenaChair({
+  const dimensions = {
     style: arenaChairStyle(id),
     width: 0.60 * unit / widthScale,
     depth: 0.56 * unit / widthScale,
@@ -1278,7 +1288,8 @@ function createProceduralChairFallback(chairColor, legColor, id) {
     backHeight: 0.53 * unit / heightScale,
     seatColor: chairColor,
     legColor
-  }).chairTemplate;
+  };
+  return (signatureSet ? buildArenaSignatureChair(signatureSet, dimensions) : buildArenaChair(dimensions)).chairTemplate;
 }
 
 function groundGroupToFloor(group, floorY = 0) {
@@ -1312,7 +1323,13 @@ function alignArenaGroundArtifacts({ shadowCatcher, venue, table, board, chairs 
   return floorY;
 }
 
-export default function CheckersBattleRoyal() {
+export default function CheckersBattleRoyal(props) {
+  return <ArenaSignatureScene readAccountId={chessBattleAccountId}>
+    {(signatureSet) => <CheckersBattleRoyalMatch {...props} signatureSet={signatureSet} />}
+  </ArenaSignatureScene>;
+}
+
+function CheckersBattleRoyalMatch({ signatureSet }) {
   useTelegramBackButton();
   const navigate = useNavigate();
   const { search } = useLocation();
@@ -1739,7 +1756,7 @@ export default function CheckersBattleRoyal() {
       const makePlacedChair = (template, z, ry) => {
         const g = template.clone(true);
         const preserveOriginal = Boolean(
-          chairOption?.preserveMaterials || chairOption?.source === 'polyhaven'
+          signatureSet || chairOption?.preserveMaterials || chairOption?.source === 'polyhaven'
         );
         if (!preserveOriginal) {
           g.traverse((obj) => {
@@ -1769,7 +1786,8 @@ export default function CheckersBattleRoyal() {
       try {
         const chairTemplate = await buildChairTemplateForOption(
           chairOption,
-          rendererRef.current
+          rendererRef.current,
+          signatureSet
         );
         if (requestId !== chairLoadRequestRef.current) return;
         chairsRef.current = [
@@ -1781,7 +1799,7 @@ export default function CheckersBattleRoyal() {
         if (requestId !== chairLoadRequestRef.current) return;
         console.error('Checkers chairs load failed, using fallback:', error);
         const makeFallback = (z, ry) => {
-          const g = createProceduralChairFallback(chairColor, legColor, chairOption?.id);
+          const g = createProceduralChairFallback(chairColor, legColor, chairOption?.id, signatureSet);
           g.scale.set(
             CHAIR_VISUAL_SCALE * chairSideScale,
             CHAIR_VISUAL_SCALE * CHAIR_VISUAL_HEIGHT_SCALE,
@@ -2402,7 +2420,7 @@ export default function CheckersBattleRoyal() {
         const tableRequest = ++tableLoadRequestRef.current;
         try {
           if (sceneDisposed || tableRequest !== tableLoadRequestRef.current) return;
-          const table = createCheckersArenaTable(scene, renderer, appearance);
+          const table = createCheckersArenaTable(scene, renderer, appearance, signatureSet);
           tableRef.current?.dispose?.();
           tableRef.current = table;
         } catch (error) {
@@ -2952,7 +2970,7 @@ export default function CheckersBattleRoyal() {
 
     if (!tableRef.current || tableRef.current.userData?.selectedTableId !== appearance.tableId) {
       tableLoadRequestRef.current += 1;
-      const rebuilt = createCheckersArenaTable(scene, rendererRef.current, appearance);
+      const rebuilt = createCheckersArenaTable(scene, rendererRef.current, appearance, signatureSet);
       tableRef.current?.dispose?.();
       tableRef.current = rebuilt;
       alignArenaGroundArtifacts({
@@ -2974,7 +2992,8 @@ export default function CheckersBattleRoyal() {
         tableRef.current.materials,
         {
           woodOption: finish?.woodOption,
-          clothOption: cloth
+          clothOption: cloth,
+          ...arenaSignatureTableOptions(signatureSet)
         },
         rendererRef.current
       );
@@ -3207,7 +3226,7 @@ export default function CheckersBattleRoyal() {
                   ))}
                 </div>
 
-                {showTableSurfaceOptions ? (
+                {!signatureSet && showTableSurfaceOptions ? (
                   <>
                     <div className="mb-2 text-[11px] uppercase tracking-[0.2em] text-white/70">
                       Table Finish
@@ -3291,6 +3310,9 @@ export default function CheckersBattleRoyal() {
                   ))}
                 </div>
 
+                {signatureSet ? (
+                  <p className="mb-3 text-xs text-white/70">{signatureSet.label} · Equip a different set in Store before the next match.</p>
+                ) : <>
                 <div className="mb-2 text-[11px] uppercase tracking-[0.2em] text-white/70">
                   Chairs
                 </div>
@@ -3314,6 +3336,8 @@ export default function CheckersBattleRoyal() {
                     </button>
                   ))}
                 </div>
+
+                </>}
 
                 <div className="mb-2 text-[11px] uppercase tracking-[0.2em] text-white/70">
                   Graphics & FPS
