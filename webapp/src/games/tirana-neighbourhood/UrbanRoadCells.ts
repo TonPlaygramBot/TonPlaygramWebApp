@@ -423,7 +423,7 @@ export class UrbanRoadCells {
  private asphalt=new T.MeshStandardMaterial({color:0x777b78,roughness:URBAN_ASPHALT.roughness,metalness:URBAN_ASPHALT.metalness});
  private pavement=new T.MeshStandardMaterial({color:0xb5afa3,roughness:.92});
  private textures=new Set<T.Texture>();
- constructor(loadTextures=true){
+ constructor(loadTextures=true,private readonly reviewStreetFinish=false){
   this.materials=new EnvironmentMaterials(loadTextures);this.materials.apply(this.pavement,'concrete_pavement');this.asphalt.userData.environmentSurface=true;
   this.asphalt.userData.environmentRoad=true;this.asphalt.normalScale.setScalar(URBAN_ASPHALT.normalStrength);
   applyStreetWeathering(this.asphalt,.31);applyStreetWeathering(this.pavement,.22,true);
@@ -510,7 +510,7 @@ export class UrbanRoadCells {
    const style=streetSurfaceStyle(r);
    // The full batch may overlap while the district finishes streaming.
    // Keep this temporary layer below the final asphalt.
-   appendStreetStrip(batch,ring,r.w,r.bridge?.15:.08,asphaltFinish(r,style)+32*streetWearBands(r,style),streetProjection(r,style));
+   appendStreetStrip(batch,ring,r.w,r.bridge?.15:.08,asphaltFinish(r,style,this.reviewStreetFinish)+32*streetWearBands(r,style),streetProjection(r,style));
   }
   if(batch.positions.length)return this.surfaceMesh(batch.positions,false,batch.styles,batch.indices);
  }
@@ -559,7 +559,7 @@ export class UrbanRoadCells {
      const r=reviewedSurface(record),style=streetSurfaceStyle(r);
      if(ring){const positions=r.walk?walk:drive,y=r.bridge?.16:r.walk?.071:.09;
       const lateral=r.walk&&style===20?pathAggregate(r):streetProjection(r,style);
-      const packedStyle=r.walk?pavementFinish(r,style):asphaltFinish(r,style)+32*streetWearBands(r,style);
+      const packedStyle=r.walk?pavementFinish(r,style):asphaltFinish(r,style,this.reviewStreetFinish)+32*streetWearBands(r,style);
       if(ring.every(p=>urbanDistance(p[0],p[1])===0)){
        const batch=r.walk?path:road;
        appendStreetStrip(batch,ring,r.w,y,packedStyle,lateral);
