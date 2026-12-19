@@ -8,12 +8,12 @@ import { createMurlanHand, fanMetrics } from '../webapp/src/pages/Games/shared/m
 test('Murlan only uses its calibrated portrait lens on narrow phones', () => {
   for (const [width, height] of [[360,800], [390,844], [430,932]]) {
     const fov = resolveMurlanSeatFov(width/height, 52);
-    assert.equal(fov, 42.7);
+    assert.equal(fov, 39.45);
     const magnification = Math.tan(THREE.MathUtils.degToRad(26)) / Math.tan(THREE.MathUtils.degToRad(fov / 2));
-    assert.ok(magnification > 1.23 && magnification < 1.26);
+    assert.ok(magnification > 1.35 && magnification < 1.37);
   }
   const wide = resolveMurlanSeatFov(.70,52);
-  assert.ok(wide > 42.7 && wide < 52);
+  assert.ok(wide > 39.45 && wide < 52);
   for (const aspect of [0, .82, 1, 16/9, Infinity, NaN]) assert.equal(resolveMurlanSeatFov(aspect,52),52);
 });
 
@@ -66,15 +66,15 @@ test('Murlan portrait projection changes neither the bottom fan nor raycast cont
 test('Murlan’s close portrait lens holds wall rows and table cards in their safe depth bands', () => {
   const standardFov = 52;
   assert.deepEqual(resolveMurlanSeatComposition(52,standardFov),{
-    scoreboardScale: 1, scoreboardDrop: 0, tableCardRetreat: 0
+    scoreboardScale: 1, scoreboardHeightFactor: 1, scoreboardDrop: 0, tableCardRetreat: 0
   });
   for (const [width,height] of [[360,800],[390,844],[430,932]]) {
     const fov=resolveMurlanSeatFov(width/height,standardFov);
     const fit=resolveMurlanSeatComposition(fov,standardFov);
-    assert.ok(fit.scoreboardScale > .79 && fit.scoreboardScale < .82);
+    assert.ok(fit.scoreboardScale > .73 && fit.scoreboardScale < .75);
     const camera = new THREE.PerspectiveCamera(fov,width/height,.1,100);
     camera.position.set(0,2.94,3.61);
-    const look = new THREE.Vector3(0,.80,-.27);
+    const look = new THREE.Vector3(0,1.14159144247,0);
     camera.lookAt(look);
     camera.updateMatrixWorld();
     const y = (p) => (1 - new THREE.Vector3(...p).project(camera).y) * height / 2;
@@ -83,7 +83,13 @@ test('Murlan’s close portrait lens holds wall rows and table cards in their sa
     const adjusted = y([0,.724,.405 + .24 - fit.tableCardRetreat]);
     assert.ok(early-adjusted > 50, 'near edge of active card clears touch/assist area');
     assert.ok(adjusted < height - 210, 'the card remains above the bottom overlay');
-    assert.ok(fit.scoreboardDrop >= .45);
+    const panelDistance = -5.4988;
+    const panelBase = .722993175 + 1.56 * .75;
+    const halfHeight = (3.45 * .75 * .39 / 2) * fit.scoreboardScale * fit.scoreboardHeightFactor;
+    const panelTop = y([0, panelBase - fit.scoreboardDrop + halfHeight, panelDistance]);
+    const panelBottom = y([0, panelBase - fit.scoreboardDrop - halfHeight, panelDistance]);
+    assert.ok(panelTop >= 10, 'whole score plane is visible at the top');
+    assert.ok(panelBottom < height * .133, 'score panel leaves room for the larger opponent');
   }
 });
 

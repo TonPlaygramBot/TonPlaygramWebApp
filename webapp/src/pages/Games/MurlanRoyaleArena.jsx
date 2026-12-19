@@ -5814,7 +5814,8 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
         const composition = resolveMurlanSeatComposition(camera.fov, camConfig.fov);
         const scoreboard = store.scoreboard;
         if (scoreboard?.mesh) {
-          scoreboard.mesh.scale.setScalar(composition.scoreboardScale);
+          const scale = composition.scoreboardScale;
+          scoreboard.mesh.scale.set(scale, scale * composition.scoreboardHeightFactor, scale);
           scoreboard.mesh.position.y = scoreboard.baseY - composition.scoreboardDrop;
         }
         // Do not redeal/replay a move when bars or device orientation change.
