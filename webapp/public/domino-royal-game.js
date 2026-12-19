@@ -8180,6 +8180,7 @@ async function rebuildDominoCharactersForChairs() {
       actorStature: {local: 2.6, opponent: 2.76},
       seatedAnkleAdvance: {local: 0.125, opponent: 0.165},
       onPassKnock: SFX.passKnock,
+      getPassSurfaces: () => proceduralTableG.visible ? [tableParts.rim, tableParts.top, tableParts.felt].filter(Boolean) : [tableThemeG],
       load: async url => (await new GLTFLoader().loadAsync(url)).scene
     });
     return;
