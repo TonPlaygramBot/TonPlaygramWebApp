@@ -1,3 +1,4 @@
+import {reviewedSamiLana} from '../tiranastreets-november/samiLanaFinish';
 import {STREET_LIFE} from '../tirana-street-life/registry.mjs';
 import {ADDITIONAL_COMMERCIAL_FRONTAGES} from '../tirana-street-life/additionalCommercialFrontages.mjs';
 import {storefrontOpenings} from '../tirana-street-life/shopWindows.mjs';
@@ -29,7 +30,7 @@ export class AgedHousingLayer {
   private clothClock:ReturnType<typeof fitTextiles>;
   private textures=new Set<T.Texture>();
   readonly overlapsShop:ReturnType<typeof storefrontOpenings>;
-  constructor(private buildings=AGED_HOUSING,loadTextures=true,private blocked?:(x:number,z:number,pad:number)=>boolean){
+  constructor(private buildings=AGED_HOUSING,loadTextures=true,private blocked?:(x:number,z:number,pad:number)=>boolean,private readonly samiLanaFinish=false){
     this.overlapsShop=storefrontOpenings([...STREET_LIFE.storefronts,...ADDITIONAL_COMMERCIAL_FRONTAGES],blocked);
     this.buildings=buildings.filter(b=>!ECONOMY_RESIDENCE_IDS.has(String(b.id)));
     this.group.name='Tirana:aged-apartment-details';
@@ -58,7 +59,7 @@ export class AgedHousingLayer {
         float pixel=fwidth(fy);
         if(vHousingWash.r>0. && fy>3.48) {
           float course=mod(fy-3.45,3.2);
-          float u=vHousingWash.a;
+          float u=vHousingWash.a${this.samiLanaFinish?' > 9000. ? vHousingWash.a - 10000. : vHousingWash.a':''};
           float strip=1.-smoothstep(.12,.17,abs(course-.24));
           float seam=1.-smoothstep(.009,.033,abs(course-.08));
           float stack=1.-smoothstep(.21,.28,abs(fract(u)-.5));
@@ -67,10 +68,16 @@ export class AgedHousingLayer {
           float bayWash=step(.58,housingHash(vec2(floor(u),2.)));
           vec3 colour=mix(vec3(1.),vHousingWash.rgb,.16+.38*bayWash+.35*strip);
           diffuseColor.rgb*=colour*(1.-grime-seam*.29*detail);
+          ${this.samiLanaFinish?`if(vHousingWash.a>9000.){
+            float upper=smoothstep(4.25,4.52,fy)*(1.-smoothstep(8.35,8.65,fy));
+            float soffit=1.-smoothstep(.07,.16,abs(fy-4.87));
+            vec3 pale=diffuseColor.rgb*vec3(1.20,1.24,1.29)*(1.-.34*soffit);
+            diffuseColor.rgb=mix(diffuseColor.rgb,pale,upper);
+          }`:''}
         }
       `);
     };
-    plaster.customProgramCacheKey=()=> 'tirana-aged-plaster-v5';
+    plaster.customProgramCacheKey=()=> 'tirana-aged-plaster-v5'+(this.samiLanaFinish?':sami-upper-v1':'');
     this.materials=[plaster,new T.MeshStandardMaterial({color:0xe0dacc,roughness:.88}),new T.MeshStandardMaterial({color:0x314851,roughness:.35,metalness:.15}),new T.MeshStandardMaterial({vertexColors:true,roughness:.55,metalness:.55}),new T.MeshStandardMaterial({color:0x292d2c,roughness:.83})];
     roomGlass(this.materials[2],'housing');
     this.clothClock=fitTextiles(this.materials[3]);
@@ -135,8 +142,9 @@ export class AgedHousingLayer {
       const finishUV=new T.BufferAttribute(new Float32Array(g.getAttribute('uv').count*4),4);
       if(style&&wash){
         const count=Math.floor(e.length/3.4);
+        const reviewed=this.samiLanaFinish&&String(b.id)==='256328728'&&edgeIndex===1&&reviewedSamiLana(b);
         for(let i=0;i<finishUV.count;i++)
-          finishUV.setXYZW(i,wash.r,wash.g,wash.b,g.getAttribute('uv').getX(i)*count+edgeIndex*47);
+          finishUV.setXYZW(i,wash.r,wash.g,wash.b,g.getAttribute('uv').getX(i)*count+edgeIndex*47+(reviewed?10000:0));
       }
       g.setAttribute('housingWash',finishUV);
       // On this south-facing wall UVs run from the ochre stair wing
