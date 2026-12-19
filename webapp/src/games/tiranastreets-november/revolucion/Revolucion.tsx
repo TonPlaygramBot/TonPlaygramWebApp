@@ -162,6 +162,10 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   const [loading, setLoading] = useState('Loading Turi and the Tirana map');
   const [reload, setReload] = useState(0);
   const afterLoad = useRef<Phase>('briefing');
+  const recoveryHeading = useRef<HTMLHeadingElement>(null);
+  const lobbyReady = useRef<HTMLElement>(null);
+  const pauseReady = useRef<HTMLDivElement>(null);
+  const restoringScreen = useRef(false);
   const [muted, setMuted] = useState(false);
   const [motion,setMotion] = useState({ bob:false, shake:false });
   const [quality, setQuality] = useState(readStreetQuality);
@@ -206,6 +210,15 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
     march.duel.shake = motion.shake;
   }, [motion, march]);
   useEffect(() => () => audio.dispose(), [audio]);
+  useEffect(() => {
+    if (phase === 'error' || (phase === 'loading' && restoringScreen.current)) {
+      recoveryHeading.current?.focus({ preventScroll: true });
+    } else if (restoringScreen.current) {
+      restoringScreen.current = false;
+      const panel = phase === 'briefing' ? lobbyReady.current : pauseReady.current;
+      panel?.querySelector<HTMLButtonElement>('.rv-primary')?.focus({ preventScroll: true });
+    }
+  }, [phase]);
   useEffect(() => { setView(hud(march)); }, [march]);
   useEffect(() => {
     const element = host.current!;
@@ -294,6 +307,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   // A lost WebGL context invalidates GPU resources, not the current walk.
   // Freeze inputs just as on pause and leave resumption to the player.
   function retryStreet() {
+    restoringScreen.current = true;
     if (march.session) pause();
     afterLoad.current = !march.session ? 'briefing' : march.outcome ? 'result' : 'paused';
     setLoading('Loading Turi and the Tirana map');
@@ -759,11 +773,11 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       : previewRows ? `FNSH in ${previewRows} ${previewRows === 1 ? 'row' : 'rows'}` : 'Turi and the march in Tirana'} />
     {phase === 'loading' && <section className="rv-overlay"><div className="rv-panel">
       <div className="rv-kicker"><img src="/assets/tirana-streets/revolucion/crest.svg" alt="" className="rv-crest" draggable={false} /> Tirana 27</div>
-      <h2>Revolucion</h2>
+      <h2 tabIndex={-1} ref={recoveryHeading}>{march.session && restoringScreen.current ? 'Rikthimi i pamjes' : 'Revolucion'}</h2>
       <p role="status">{loading}…</p>
       {lobby}
     </div></section>}
-    {phase === 'briefing' && <section className="rv-brief" data-mode={setup?.mode}>
+    {phase === 'briefing' && <section ref={lobbyReady} className="rv-brief" data-mode={setup?.mode}>
       <div className="rv-top">
         {lobby}
         {soundButton}
@@ -859,7 +873,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         choose={choose} />
     </ArcadeBar>}
     {(phase === 'paused' || phase === 'result') && march.session && view.live && <section className="rv-overlay">
-      <div className="rv-panel rv-live-pause">
+      <div ref={pauseReady} className="rv-panel rv-live-pause">
         <div className="rv-kicker">{modes.free} · {phase === 'paused' ? 'Paused' : view.outcome === 'arrested' ? 'Encounter ended' : 'Gathering ended'}</div>
         <h2>{cityResult ? won ? 'Protestuesit fituan Tiranën' : 'Policia fitoi Tiranën' : phase === 'paused' ? pausedTitle : view.outcome === 'arrested' ? 'Turi was arrested' : won ? 'Gathering complete' : view.outcome === 'dispersed' ? 'The crowd dispersed' : 'Time ran out'}</h2>
         {cityResult && view.outcome==='arrested' && <p lang="sq">Turi u arrestua.</p>}
@@ -909,9 +923,12 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       </div>
     </section>}
     {phase === 'error' && <section className="rv-overlay"><div className="rv-panel" role="alert">
-      <h2>Couldn’t load Tirana</h2>
-      <p>Check your connection and make sure WebGL is available in this browser.</p>
-      <button className="rv-primary" onClick={retryStreet}>Try again</button>
+      <h2 tabIndex={-1} ref={recoveryHeading}>{march.session ? 'Pamja e Tiranës u ndërpre' : 'Tirana nuk u ngarkua'}</h2>
+      <p>{march.session
+        ? march.outcome ? 'Rikthe pamjen për të parë rezultatin e sesionit.'
+          : 'Provo të rikthesh pamjen. Nëse rikthehet, sesioni hapet i pauzuar aty ku ishe.'
+        : 'Kontrollo lidhjen dhe sigurohu që shfletuesi mbështet WebGL, pastaj provo përsëri.'}</p>
+      <button className="rv-primary" onClick={retryStreet}>{march.session ? 'Rikthe pamjen' : 'Provo përsëri'}</button>
       {lobby}
     </div></section>}
     <a className="rv-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a>
