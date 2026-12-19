@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import {careerStore} from './careerStore.js';
+import { arenaSignatureStore } from './arenaSignatureStore.js';
 import authenticate from '../middleware/auth.js';
 import selfTpgBalance from '../middleware/selfTpgBalance.js';
 import User from '../models/User.js';
@@ -211,6 +212,7 @@ async function handleTpcPurchase(req, res) {
 // Signed-in player’s existing TonPlayGram balance.
 router.get('/tirana-streets/balance', selfTpgBalance);
 router.use('/tirana-streets', careerStore());
+router.use('/arena-signature', arenaSignatureStore());
 
 router.post('/purchase-v2', authenticate, handleTpcPurchase);
 

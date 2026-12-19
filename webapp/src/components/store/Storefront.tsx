@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowDownUp, ArrowLeft, ArrowRight, Check, ChevronDown, Gamepad2, Grid2X2, Loader2, Minus, Plus, RefreshCw, Search, ShoppingBag, SlidersHorizontal, Sparkles, Wallet, X, Box } from 'lucide-react';
@@ -10,6 +11,7 @@ import './storefront.css';
 const MaterialPreview3D=lazy(()=>import('./MaterialPreview3D').catch(()=>({default:()=> <div className="sf-loading">3D preview could not load. The thumbnail is still available; reload the store to retry.</div>}))); 
 
 interface Props {
+  arenaSignature?: ReactNode;
   items:StoreItem[]; games:Pick<StoreGame,'slug'|'name'|'shortName'|'symbol'>[];
   game:string; onGameChange:(slug:string)=>void;
   isOwned:(item:StoreItem)=>boolean; balance:number|null; linked:boolean;
@@ -78,6 +80,7 @@ export default function Storefront(props:Props) {
     <div className="sf-controls"><div className="sf-search"><Search size={19} aria-hidden="true"/><input ref={searchRef} type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Find your next favorite" aria-label="Search store items"/>{query&&<button aria-label="Clear search" onClick={()=>{setQuery('');searchRef.current?.focus();}}><X size={16}/></button>}</div><button className={`sf-filter-button ${hasFilters?'sf-filter-active':''}`} onClick={()=>setFiltersOpen(true)} aria-label="Open store filters"><SlidersHorizontal size={20}/>{hasFilters&&<i/>}</button></div>
     <div className="sf-game-row"><label className="sf-game-select"><Gamepad2 size={17}/><select value={game} onChange={event=>onGameChange(event.target.value)} aria-label="Choose a game"><option value="all">All games</option>{games.map(g=><option key={g.slug} value={g.slug}>{g.name}</option>)}</select><ChevronDown size={14}/></label><span className="sf-game-hint">Make your next move yours.</span></div>
     {hero && tab==='shop' && !query && category==='All' && <section className="sf-hero" aria-label="Item spotlight"><div className="sf-hero-copy"><span className="sf-kicker"><Sparkles size={12}/> IN FOCUS</span><h2>{game==='all'?'Your game.\nYour signature.':`${activeGame?.shortName||'Your game'}.\nYour signature.`}</h2><p>{hero.displayLabel}<span>{hero.typeLabel} · {hero.gameName}</span></p><button onClick={()=>setDetail(hero)}>Explore item <ArrowRight size={15}/></button></div><div className="sf-hero-image"><StoreArtwork item={hero} hero/></div></section>}
+    {!query && category==='All' && props.arenaSignature}
     <div className="sf-categories" role="group" aria-label="Item categories">{categories.map(c=><button key={c} aria-pressed={category===c} onClick={()=>setCategory(c)}>{c}</button>)}</div>
     <div className="sf-results-head"><div><h2>{tab==='owned'?'Your collection':category==='All'?'Find your finishing touch':category}</h2><span role="status">{visible.length} {visible.length===1?'item':'items'}{activeGame?` · ${activeGame.shortName}`:''}</span></div><label className="sf-sort"><ArrowDownUp size={14}/><select aria-label="Sort items" value={sort} onChange={event=>setSort(event.target.value)}><option value="featured">Catalog order</option><option value="price-low">Price: low to high</option><option value="price-high">Price: high to low</option><option value="name">Name: A–Z</option></select><ChevronDown size={12}/></label></div>
     {props.balanceError&&<div className="sf-inline-note">Your balance could not be loaded. <button onClick={onRefresh}>Try again</button></div>}
