@@ -195,7 +195,7 @@ function createReferenceChipGrip(bones, tip) {
       // Aim for the opposite side of the chip, with clearance for the pad.
       up.set(0,1,0).transformDirection(chair.matrixWorld);
       toward.addScaledVector(up,-toward.dot(up)).normalize();
-      bindTarget.addScaledVector(toward,CARD_W*.31).addScaledVector(up,CARD_W*.075);
+      bindTarget.addScaledVector(toward,CARD_W*.31).addScaledVector(up,-CARD_W*.025);
       for (let pass=0; pass<8; pass++) {
         for (let j=2; j>=0; j--) {
           const joint = thumb[j];
