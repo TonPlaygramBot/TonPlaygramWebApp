@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { getArenaSignatureInventory, equipArenaSignatureSet, ARENA_SIGNATURE_SELECTION_EVENT } from './arenaSignatureStore.js';
+import { getArenaSignatureInventory, getArenaSignatureSelection, equipArenaSignatureSet, ARENA_SIGNATURE_SELECTION_EVENT } from './arenaSignatureStore.js';
 import { ARENA_SIGNATURE_DEFAULT_ID } from '../config/arenaSignatureCommerce.js';
 
 const { get, post, active } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), active: vi.fn() }));
@@ -37,4 +37,12 @@ it('announces equip only after server confirms an owned set for the current acco
   } finally {
     window.removeEventListener(ARENA_SIGNATURE_SELECTION_EVENT, event);
   }
+});
+
+it('uses compact selection without asking for wallet fields in games', async () => {
+  const { accountId, selectedSetId, ownedSetIds } = fixture;
+  get.mockResolvedValue({ accountId, selectedSetId, ownedSetIds });
+  await expect(getArenaSignatureSelection(accountId)).resolves.toEqual({ accountId, selectedSetId, ownedSetIds });
+  expect(get).toHaveBeenCalledWith('/api/store/arena-signature/selection');
+  await expect(getArenaSignatureInventory(accountId)).rejects.toThrow('inventory_unavailable');
 });

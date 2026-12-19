@@ -9,12 +9,23 @@ function current(accountId) {
   return accountId && accountId !== 'guest' && poolRoyalAccountId() === accountId;
 }
 
-function inventory(result, accountId) {
+function selection(result, accountId) {
   if (!current(accountId) || result?.accountId !== accountId ||
       !Array.isArray(result.ownedSetIds) || !result.ownedSetIds.includes(ARENA_SIGNATURE_DEFAULT_ID) ||
-      !result.ownedSetIds.every(isArenaSignatureSetId) || !result.ownedSetIds.includes(result.selectedSetId) ||
-      !Number.isFinite(result.balanceTPG)) throw new Error('inventory_unavailable');
+      !result.ownedSetIds.every(isArenaSignatureSetId) || !result.ownedSetIds.includes(result.selectedSetId)) throw new Error('inventory_unavailable');
   return result;
+}
+
+function inventory(result, accountId) {
+  const checked = selection(result, accountId);
+  if (!Number.isFinite(checked.balanceTPG)) throw new Error('inventory_unavailable');
+  return checked;
+}
+
+/** Match launch projection: no TPG balance or transaction fields. */
+export async function getArenaSignatureSelection(accountId) {
+  if (!current(accountId)) throw new Error('account_mismatch');
+  return selection(await get(path + '/selection'), accountId);
 }
 
 export async function getArenaSignatureCatalog() {

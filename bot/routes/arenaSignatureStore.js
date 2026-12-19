@@ -12,6 +12,7 @@ import {
 const inventoryPath = 'arenaSignatureInventory';
 const ownedPath = inventoryPath + '.ownedSetIds';
 const selectedPath = inventoryPath + '.selectedSetId';
+const selectionFields = 'accountId isBanned ' + inventoryPath;
 const fields = 'accountId balance isBanned transactions.amount transactions.transactionId transactions.category ' + inventoryPath;
 const fail = (res, error, status = 409) => res.status(status).json({ error });
 
@@ -30,7 +31,7 @@ export function approvedArenaSignatureOffers(enabled, rawPrices, walletCutover) 
   }
 }
 
-function statement(user) {
+function selectionStatement(user) {
   const inv = user.arenaSignatureInventory;
   const ownedSetIds = [...new Set([DEFAULT_ID, ...(Array.isArray(inv?.ownedSetIds)
     ? inv.ownedSetIds.filter(isArenaSignatureSetId)
@@ -38,10 +39,11 @@ function statement(user) {
   return {
     accountId: user.accountId,
     ownedSetIds,
-    selectedSetId: ownedSetIds.includes(inv?.selectedSetId) ? inv.selectedSetId : DEFAULT_ID,
-    balanceTPG: resolveAccountBalance(user)
+    selectedSetId: ownedSetIds.includes(inv?.selectedSetId) ? inv.selectedSetId : DEFAULT_ID
   };
 }
+
+const statement = user => ({ ...selectionStatement(user), balanceTPG: resolveAccountBalance(user) });
 
 const receiptId = (account, key) => 'arena-signature-' + createHash('sha256')
   .update(JSON.stringify([account, key])).digest('hex');
@@ -68,7 +70,7 @@ export function arenaSignatureStore({
     const identity = verifiedSelfBalanceFilter(claims);
     if (!identity) return sendIdentityError(res);
     try {
-      const user = await users.findOne(identity).select(fields).lean();
+      const user = await users.findOne(identity).select(req.path === '/selection' ? selectionFields : fields).lean();
       if (!user) return fail(res, 'account_not_found', 404);
       if (user.isBanned) return fail(res, 'forbidden', 403);
       if (!user.accountId || !selfBalanceMatchesSelectedAccount(user, req.get('x-tpc-account-id')) ||
@@ -78,6 +80,7 @@ export function arenaSignatureStore({
       next();
     } catch (error) { next(error); }
   });
+  router.get('/selection', (_req, res) => res.json(selectionStatement(res.locals.arenaUser)));
   router.get('/inventory', (_req, res) => res.json(statement(res.locals.arenaUser)));
   router.post('/equip', async (req, res, next) => {
     const itemId = req.body?.itemId;

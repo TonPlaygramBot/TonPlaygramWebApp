@@ -88,6 +88,10 @@ test('mounted Store API with signed fixture accounts and disposable Mongo', { ti
   const first = await call('/inventory', {user: donor});
   assert.deepEqual(first.data.ownedSetIds, [midnight]);
   assert.equal(first.cache, 'private, no-store');
+  assert.deepEqual((await call('/selection', {user: donor})).data, {
+    accountId: donor.accountId, selectedSetId: midnight, ownedSetIds: [midnight]
+  });
+  assert.equal((await call('/selection')).status, 401);
   assert.equal((await equip(donor, a)).status, 403);
   assert.equal((await order(donor, a, randomUUID(), 1)).data.error, 'price_changed');
   assert.equal((await order(other, a, randomUUID())).data.error, 'insufficient_balance');

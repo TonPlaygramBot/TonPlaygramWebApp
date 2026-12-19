@@ -36,7 +36,7 @@ No deployment or production wallet operation was performed.
 
 ## Game integration
 
-Use `getArenaSignatureInventory(accountId)` and use a paid selection only
+Games use `getArenaSignatureSelection(accountId)`, an account-bound route without wallet or ledger fields. Store uses `getArenaSignatureInventory(accountId)`. Use a paid selection only
 after successful fresh authentication. Its response is checked against the
 active account ID before returning. Guests, loading errors, offline and
 account changes fall back to `arena-signature-midnight`. The
