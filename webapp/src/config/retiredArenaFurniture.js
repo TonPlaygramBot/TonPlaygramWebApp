@@ -7,6 +7,7 @@ const chairs = polyHavenModelIds(MURLAN_STOOL_THEMES);
 const tables = polyHavenModelIds(MURLAN_TABLE_THEMES);
 const categories = new Map([
   ['domino-royal', new Map([['tableTheme', tables], ['chairTheme', chairs]])],
+  ['snake', new Map([['tables', tables], ['stools', chairs]])],
   ['murlanroyale', new Map([['tables', tables], ['stools', chairs]])],
   ['texasholdem', new Map([['tableTheme', tables], ['chairTheme', chairs]])],
   ['ludobattleroyal', new Map([['tables', tables], ['stools', chairs]])]

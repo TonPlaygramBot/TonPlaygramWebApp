@@ -2,9 +2,11 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { isRetiredArenaFurniture as retired } from '../webapp/src/config/retiredArenaFurniture.js';
 
-test('withdraw only the replaced furniture for the four matched tabletop routes', () => {
+test('withdraw only the replaced furniture for the five matched tabletop routes', () => {
   for (const item of [
     {slug:'murlanroyale',type:'tables',optionId:'WoodenTable_02'},
+    {slug:'snake',type:'tables',optionId:'WoodenTable_02'},
+    {slug:'snake',type:'stools',optionId:'dining_chair_02'},
     {slug:'domino-royal',type:'tableTheme',optionId:'gallinera_table'},
     {slug:'texasholdem',type:'chairTheme',optionId:'ArmChair_01'},
     {slug:'ludobattleroyal',type:'stools',optionId:'dining_chair_02'}
@@ -13,6 +15,7 @@ test('withdraw only the replaced furniture for the four matched tabletop routes'
     {slug:'poolroyale',type:'chairTheme',optionId:'ArmChair_01'},
     {slug:'texasholdem',type:'chairTheme',optionId:'slate'},
     {slug:'murlanroyale',type:'tables',optionId:'murlan-default'},
+    {slug:'snake',type:'tableFinish',optionId:'WoodenTable_02'},
     {slug:'domino-royal',type:'tableWood',optionId:'oakVeneer01'},
     {slug:'ludobattleroyal',type:'tableCloth',optionId:'emerald'},
     {slug:'chessbattleroyal',type:'tableFinish'},
@@ -51,6 +54,7 @@ test('mounted purchase endpoint rejects a stale mixed basket before debit/grant'
   const unaffected = {slug:'poolroyale',type:'cueStyle',optionId:'carbon-matrix',price:40};
   const retiredItem = {slug:'domino-royal',type:'chairTheme',optionId:'ArmChair_01',price:60};
   assert.equal((await order([unaffected, retiredItem])).status, 410);
+  assert.equal((await order([{...retiredItem, slug:'snake', type:'stools'}])).status, 410);
   assert.equal(findMemoryUser(user).balance, 500);
   assert.equal(findMemoryUser(user).transactions.length, 0);
   assert.deepEqual(findMemoryUser(user).tableUnlockMarker, ['keep']);
