@@ -12,7 +12,7 @@ const todi='1268839477', todiRoot='Building details 1320:360';
 function fixture(id:string){
  const source=NEIGHBOURHOOD.buildings.find(b=>b.id===id)!;
  const front=reviewedBuildingHeight(source);
- const center=(b:typeof source)=>b.p.reduce(([x,z],p)=>[x+p[0]/b.p.length,z+p[1]/b.p.length],[0,0]);
+ const center=(b:typeof source)=>(b.p as [number,number][]).reduce<[number,number]>(([x,z],p)=>[x+p[0]/b.p.length,z+p[1]/b.p.length],[0,0]);
  const [x,z]=center(source);
  const same=(b:typeof source)=>{
   const [bx,bz]=center(b);

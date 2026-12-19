@@ -30,7 +30,7 @@ it('keeps the exact Ali Demi geometry and projected windows while coloring only 
 });
 
 it('does not supersede mapped facade tags, a revised outline, the opposite building, or a changed height',()=>{
- const changedOutline={...selected,p:selected.p.map(([x,z],i)=>[x+(i===0?.03:0),z])};
+ const changedOutline={...selected,p:(selected.p as [number,number][]).map(([x,z],i)=>[x+(i===0?.03:0),z])};
  for(const building of [opposite,changedOutline,{...selected,h:25.8},{...selected,tags:{...selected.tags,'building:material':'stone'}},{...selected,tags:{...selected.tags,'building:colour':'#cecece'}}])
   expect(assemble(building,true)).toEqual(assemble(building,false));
 });
