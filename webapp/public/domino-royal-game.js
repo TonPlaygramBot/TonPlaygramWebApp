@@ -688,7 +688,7 @@ function createBuffer(ctx, durationSeconds, sampleFn) {
   return buffer;
 }
 
-function playBuffer(buffer, { gain = 0.5, playbackRate = 1 } = {}) {
+function playBuffer(buffer, { gain = 0.5, playbackRate = 1, startOffset = 0 } = {}) {
   const gainMultiplier = getSoundGainMultiplier();
   if (gainMultiplier <= 0 || !buffer) return;
   const ctx = ensureAudioContext();
@@ -699,7 +699,7 @@ function playBuffer(buffer, { gain = 0.5, playbackRate = 1 } = {}) {
   const g = ctx.createGain();
   g.gain.value = gain * gainMultiplier;
   src.connect(g).connect(ctx.destination);
-  src.start();
+  src.start(0, startOffset);
   trackGameplayCue(src);
 }
 
@@ -760,6 +760,7 @@ const sfxBuffers = {
 };
 
 let placeBufferPromise = null;
+let recordedKnock = null;
 
 function ensureSfxBuffers() {
   if (getSoundGainMultiplier() <= 0) return;
@@ -812,6 +813,10 @@ function loadPlaceBuffer() {
       return res.arrayBuffer();
     })
     .then((data) => ctx.decodeAudioData(data))
+    .then((buffer) => {
+      recordedKnock = buffer;
+      return buffer;
+    })
     .catch((error) => {
       console.warn('Domino SFX: falling back to procedural knock', error);
       ensureSfxBuffers();
@@ -837,8 +842,25 @@ const SFX = {
     triggerHaptics('draw');
   },
   pass() {
-    playGlide({ startFreq: 420, endFreq: 170, duration: 0.42, gain: 0.32 });
+    if (seatedPlayers) {
+      if (getSoundGainMultiplier() > 0) {
+        ensureSfxBuffers();
+        void loadPlaceBuffer();
+      }
+    } else {
+      playGlide({ startFreq: 420, endFreq: 170, duration: 0.42, gain: 0.32 });
+    }
     triggerHaptics('pass');
+  },
+  passKnock() {
+    if (document.hidden) return;
+    // The recorded clip contains about .56s of lead-in. Seek only for
+    // tabletop Pass; the standard tile-placement cue starts as before.
+    const offset = 0.555;
+    const recorded = recordedKnock?.duration > offset ? recordedKnock : null;
+    playBuffer(recorded || sfxBuffers.placeFallback, {
+      gain: 0.33, playbackRate: 0.94, startOffset: recorded ? offset : 0
+    });
   },
   win() {
     playChimeSequence(
@@ -8197,6 +8219,8 @@ async function rebuildDominoCharactersForChairs() {
       human, tableHeight: TABLE_HEIGHT, kind: 'domino',
       actorStature: {local: 2.6, opponent: 2.76},
       seatedAnkleAdvance: {local: 0.125, opponent: 0.165},
+      onPassKnock: SFX.passKnock,
+      getPassSurfaces: () => proceduralTableG.visible ? [tableParts.rim, tableParts.top, tableParts.felt].filter(Boolean) : [tableThemeG],
       load: async url => (await new GLTFLoader().loadAsync(url)).scene
     });
     return;

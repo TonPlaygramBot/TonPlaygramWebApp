@@ -24,6 +24,10 @@ const v = () => new T.Vector3();
 const q = () => new T.Quaternion();
 const step = (t, a, b) => T.MathUtils.smoothstep(t, a, b);
 export const TABLE_CARD_RELEASE = 0.48;
+const PASS_DURATION_MS = 680;
+const PASS_CONTACT_PHASE = 0.51;
+const PASS_KNUCKLE_X = -0.19;
+const PASS_KNUCKLE_DEPTH = 0.56;
 const release = TABLE_CARD_RELEASE;
 const grip = 0.2;
 const land = 0.89;
@@ -97,10 +101,11 @@ export function createTableFingerBend(bones, side) {
   }
   const bend = q();
   return (curl, pinch) => {
+    const fist = pinch?.fist ?? 0;
     for (const f of joints) {
       const amount = pinch ? (f.digit === 'thumb' || f.digit === 'index' ? pinch[f.digit] : pinch.support) : curl;
       f.joint.quaternion.copy(f.rest).multiply(
-        bend.setFromAxisAngle(f.axis, f.weight * T.MathUtils.clamp(amount, -0.25, 2.1))
+        bend.setFromAxisAngle(f.axis, f.weight * T.MathUtils.clamp(amount, -0.25, 2.1) * (1 + fist * (f.digit === 'thumb' ? .32 : .84)))
       );
     }
   };
@@ -146,7 +151,7 @@ function armFor(root, bones, side, frame) {
   };
 }
 
-function poseActor(entry, tile) {
+function poseActor(entry, tile, knockOnPass) {
   const { root, bones } = entry.actor;
   const { frame, index } = entry;
   const head = bones.get('head'),
@@ -158,9 +163,13 @@ function poseActor(entry, tile) {
   const leftAxis = new T.Vector3(-0.72, 0.42, 0.48).normalize();
   const rightAxis = new T.Vector3(0.72, 0.42, 0.48).normalize();
   const launchAxis = new T.Vector3(0.22, -0.35, 0.9).normalize();
-  const openPalmAxis = new T.Vector3(-0.24, 0.25, 0.94).normalize();
+  const knockAxis = new T.Vector3(0.58, 0.12, 0.81).normalize();
+  // Seat frames are normalized to a .76-high table and a .46 cushion.
+  // The original Turi and RPM knuckles have different skin offsets
+  // from their middle-finger pivot. Keep the outer knuckle at the felt.
+  const knockContact = new T.Vector3(PASS_KNUCKLE_X, entry.isLocal ? (tile ? 0.419 : 0.423) : 0.400, PASS_KNUCKLE_DEPTH);
   const tileGrip = { wristRoll: 0, thumb: 0, index: 0, support: 0 };
-  const passGrip = { wristRoll: 0, thumb: 0, index: 0, support: 0 };
+  const passGrip = { wristRoll: 0, thumb: 0, index: 0, support: 0, fist: 0 };
   const rest = v(),
     point = v(),
     gripTarget = v(),
@@ -174,23 +183,22 @@ function poseActor(entry, tile) {
     const holding = move && !still ? step(phase, 0.08, grip) * (1 - step(phase, release, 0.58)) : 0;
     const breathing = still ? 0 : Math.sin(now * 0.0019 + index * 2) * 0.012;
     const pass = move?.type === 'PASS';
-    // Read the rack first, then acknowledge the next seat with an open palm.
-    const passMotion = tile && pass && !still;
-    const glance = passMotion ? step(phase, 0, 0.19) * (1 - step(phase, 0.21, 0.46)) : 0;
-    const offer = passMotion ? step(phase, 0.14, 0.45) * (1 - step(phase, 0.56, 0.98)) : 0;
-    const nod = passMotion ? step(phase, 0.4, 0.53) * (1 - step(phase, 0.54, 0.73)) : 0;
+    const passMotion = knockOnPass && pass && !still;
+    const knockReach = passMotion ? step(phase, 0, 0.35) * (1 - step(phase, 0.58, 1)) : 0;
+    const tap = passMotion ? step(phase, 0.35, PASS_CONTACT_PHASE) * (1 - step(phase, PASS_CONTACT_PHASE, 0.63)) : 0;
+    const glance = passMotion ? step(phase, 0, 0.19) * (1 - step(phase, 0.24, 0.58)) : 0;
     const play = move?.type === 'PLAY';
     const side = entry.isLocal ? -1 : 1;
     if (!tile || still || previousTime === undefined || now < previousTime) attention = Number(active);
     else attention = T.MathUtils.damp(attention, Number(active), 11, Math.min((now - previousTime) / 1000, 0.1));
     previousTime = now;
-    head.rotation.x = baseHead.x + 0.24 + breathing - 0.075 * attention - 0.115 * reach + 0.17 * glance + 0.075 * nod;
+    head.rotation.x = baseHead.x + 0.24 + breathing - 0.075 * attention - 0.115 * reach + 0.17 * glance;
     head.rotation.y =
       baseHead.y +
       (still ? 0 : 0.085 * Math.sin(now * 0.00076 + index * 1.3)) +
-      0.12 * reach * side + (move?.passYaw ?? 0) * offer;
+      0.12 * reach * side - 0.065 * knockReach;
     spine.rotation.x = baseSpine.x + 0.093 + breathing + 0.046 * attention + 0.2 * reach;
-    spine.rotation.y = baseSpine.y + 0.096 * reach + (move?.passYaw ?? 0) * 0.24 * offer;
+    spine.rotation.y = baseSpine.y + 0.096 * reach - 0.035 * knockReach;
     // The left hand braces the fan or the end of the rack. The right hand
     // travels to the selected piece, carries it, then opens on release.
     const gripRest = handStyle && !entry.isLocal ? handStyle.rest(entry.span, entry.handCount) : null;
@@ -228,19 +236,28 @@ function poseActor(entry, tile) {
         point.lerp(move.catchPoint, intercept);
         point.y += .063 * intercept * (1 - step(phase, .74, .94));
       }
+    } else if (passMotion && move.tableReachBlocked) {
+      // Do not press the wrist through a high table accessory or reach off
+      // the visible model. A small fist acknowledgment stays by the rack.
+      point.y += .065 * knockReach;
+      point.z += .035 * knockReach;
     } else if (passMotion) {
-      point.x -= 0.045 * offer;
-      point.y += 0.095 * offer;
-      point.z += 0.075 * offer;
+      // Lead with the elbow into a raised relaxed fist, tap the rail once,
+      // rebound briefly, then reverse the same path back to the rack.
+      point.lerp(gripTarget.set(
+        knockContact.x,
+        knockContact.y + (move.knockSurface?.rise ?? 0) + 0.085 * (1 - tap),
+        move.knockSurface?.depth ?? knockContact.z
+      ), knockReach);
     } else if (move && !still) {
       point.y += (pass ? -0.057 : 0.087) * reach;
       point.z += (pass ? 0.09 : 0.128) * reach;
     }
     dir
       .copy(rightAxis)
-      .lerp(launchAxis, tile && (pass || still) ? 0 :
+      .lerp(launchAxis, (pass && knockOnPass) || (tile && still) ? 0 :
         step(phase, grip, release) * (1 - step(phase, 0.62, 1)))
-      .lerp(openPalmAxis, offer)
+      .lerp(knockAxis, knockReach * (move?.tableReachBlocked ? .30 : 1))
       .normalize();
     const catchCurl = move?.incoming && !still
       ? .88 * step(phase, .63, .75) * (1 - step(phase, .92, 1))
@@ -260,11 +277,14 @@ function poseActor(entry, tile) {
       tileGrip.wristRoll = -0.055 * close + 0.085 * open;
       pinch = tileGrip;
     }
-    if (offer > 0) {
-      passGrip.wristRoll = 0.64 * offer;
-      passGrip.thumb = T.MathUtils.lerp(curl, 0.18, offer);
-      passGrip.index = T.MathUtils.lerp(curl, 0.06, offer);
-      passGrip.support = T.MathUtils.lerp(curl, 0.16, offer);
+    if (knockReach > 0) {
+      // Distribute the motion along the existing shoulder/elbow IK chain.
+      // Don't roll the wrist to mimic a fist; flex the mapped digits instead.
+      passGrip.wristRoll = 0;
+      passGrip.fist = knockReach;
+      passGrip.thumb = T.MathUtils.lerp(curl, 1.62, knockReach);
+      passGrip.index = T.MathUtils.lerp(curl, 2.1, knockReach);
+      passGrip.support = T.MathUtils.lerp(curl, 2.1, knockReach);
       pinch = passGrip;
     }
     right(point, dir, curl, pinch);
@@ -351,11 +371,14 @@ export function createTablePlayers({
   handStyle = null,
   actorStature = null,
   seatedAnkleAdvance = null,
+  onPassKnock = null,
+  getPassSurfaces = null,
   deferLocal = true,
   load = async (url) => (await new GLTFLoader().loadAsync(url)).scene,
   motion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')
 }) {
   const tile = kind === 'domino',
+    shouldKnock = tile || kind === 'murlan',
     unit = tableHeight / 0.76;
   let closed = false,
     opponent = 0;
@@ -434,7 +457,7 @@ export function createTablePlayers({
           // original cushion. Rig-specific sole height prevents floor clipping.
           const advance = isLocal ? seatedAnkleAdvance?.local : seatedAnkleAdvance?.opponent;
           plantSeatedFeet(actor, frame, fit, scale, isLocal, Number.isFinite(advance) ? advance : 0);
-          entry.pose = poseActor(entry, tile);
+          entry.pose = poseActor(entry, tile, shouldKnock);
           entry.pose(0, false, true);
           return actor;
         })
@@ -460,6 +483,16 @@ export function createTablePlayers({
         (!camera ||
           depth < 0.76 * Math.hypot(eye.x, eye.z) * Math.hypot(frame.position.x, frame.position.z));
       if (frame.visible && !seat.ready) seat.ready = seat.mount();
+      const action = seat.action;
+      if (action?.type === 'PASS' && now >= action.at + action.duration * PASS_CONTACT_PHASE) {
+        // Fire exactly once when contact is sampled, even for an occluded seat.
+        // Don't replay an old knock after backgrounding or returning to 3D.
+        if (shouldKnock && !action.tableReachBlocked && !action.knockHeard && now < action.at + action.duration) {
+          action.knockHeard = true;
+          onPassKnock?.(seat.index);
+        }
+        if (now >= action.at + action.duration && (!seat.pose || !frame.visible)) seat.action = null;
+      }
       if (!seat.pose || !frame.visible || (!seat.action && tick === seat.last)) continue;
       seat.last = tick;
       seat.pose(now, current === seat.index, !!motion?.matches);
@@ -506,13 +539,50 @@ export function createTablePlayers({
     return true;
   }
 
+  const knockRay = new T.Raycaster();
+  const knockOrigin = v(), hitNormal = v();
+  const downward = new T.Vector3(0, -1, 0);
+  function measureKnockRail(seat) {
+    const surfaces = getPassSurfaces?.();
+    if (!surfaces?.length) return undefined;
+    // Probe the actual visible table edge once per gesture, not per frame.
+    // The side of the closed fist that reaches lowest sits slightly nearer
+    // the player than the middle knuckle / IK target.
+    for (const surface of surfaces) surface.updateWorldMatrix(true, true);
+    knockRay.far = .37 * unit;
+    for (const depth of [PASS_KNUCKLE_DEPTH, .61, .66, .71, .76]) {
+      seat.frame.localToWorld(knockOrigin.set(PASS_KNUCKLE_X - .015, .30, depth - .025));
+      const datum = knockOrigin.y;
+      knockOrigin.y += .32 * unit;
+      knockRay.set(knockOrigin, downward);
+      for (const hit of knockRay.intersectObjects(surfaces, true)) {
+        let visible = true;
+        for (let o = hit.object; o; o = o.parent) {
+          if (!o.visible) { visible = false; break; }
+        }
+        if (!visible || !hit.face?.normal) continue;
+        hitNormal.copy(hit.face.normal).transformDirection(hit.object.matrixWorld);
+        if (hitNormal.y < .55) continue;
+        const rise = (hit.point.y - datum) / unit + .003;
+        // Try the next inward point, never a lower surface through the
+        // first visible obstruction on this ray.
+        if (rise < -.02 || rise > .16) break;
+        return { rise, depth };
+      }
+    }
+    return null;
+  }
   function gesture(index, type, at) {
     const seat = seats[index];
-    if (!seat || type === 'PLAY') return;
-    const next = tile && type === 'PASS' ? seats[(index + 1) % seats.length] : null;
-    const target = next ? next.frame.position.clone().applyMatrix4(seat.inverse) : null;
-    const passYaw = target ? T.MathUtils.clamp(Math.atan2(target.x, target.z), -0.48, 0.48) : 0;
-    seat.action = { type, at, duration: type === 'PASS' ? 680 : 810, passYaw };
+    if (!seat || closed || type === 'PLAY') return;
+    const current = seat.action;
+    if (type === 'PASS' && current?.type === 'PASS' && current.at + current.duration > at) return;
+    if (type === 'PASS') {
+      const knockSurface = shouldKnock ? measureKnockRail(seat) : undefined;
+      seat.action = { type, at, duration: PASS_DURATION_MS, knockSurface, tableReachBlocked: knockSurface === null };
+    } else {
+      seat.action = { type, at, duration: 810 };
+    }
   }
   function begin(index, from, to, at, duration, offset = 0) {
     const seat = seats[index];
