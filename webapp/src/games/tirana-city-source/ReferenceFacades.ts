@@ -1,3 +1,4 @@
+import {RING_GLASS_COLOR,RING_GLASS_KEY,reviewedRingCurtain,ringCurtainGlass} from './RingCurtainGlass';
 import {MONDIAL_SOFFIT_KEY,mondialNightWeight,mondialSoffitMaterial,reviewedMondial} from './MondialSoffitLighting';
 import {financeFinishKind,financeFinishMaterial,financeFinishTile,financeFinishUV} from './FinanceFacadeFinish';
 import {POLICE_BLUE,policeLettering,policeNameBay} from './PoliceLettering';
@@ -35,12 +36,13 @@ export class ReferenceFacades {
   private materials=new Map<number|string,T.MeshStandardMaterial>();
   private financeTile?:T.DataTexture;
   private readonly mondialNight={value:0};
+  private readonly ringGlassNight={value:0};
   private opera?:ReturnType<typeof operaPalace>;
   private disposed=false;
   private mosque?:BlenderMosque;
   private parliament?:ParliamentEntrance;
   private podium?:TwinTowersFront;
-  constructor(world=WORLD, onlyIds?:ReadonlySet<string>, {financeFinish=false,etcCurtainFinish=false,operaPorticoFinish=false,mondialLighting=false}:{mondialLighting?:boolean;financeFinish?:boolean;etcCurtainFinish?:boolean;operaPorticoFinish?:boolean}={}) {
+  constructor(world=WORLD, onlyIds?:ReadonlySet<string>, {financeFinish=false,etcCurtainFinish=false,operaPorticoFinish=false,mondialLighting=false,ringGlass=false}:{ringGlass?:boolean;mondialLighting?:boolean;financeFinish?:boolean;etcCurtainFinish?:boolean;operaPorticoFinish?:boolean}={}) {
     this.group.name='Tirana:photo-referenced-institution-facades';
     if(!onlyIds || onlyIds.has(podiumId)){
       const edge=podiumFace(world.buildings.find(b=>b.id===podiumId));
@@ -268,11 +270,12 @@ export class ReferenceFacades {
         // An opt-in key avoids removing lights from shared colors elsewhere.
         const etcGlazing=etcCurtainFinish&&profile.style==='etc'&&glass;
         const mondialWall=mondialLighting&&profile.style==='mondial'&&color===profile.color&&reviewedMondial(b,height);
-        const key=mondialWall?MONDIAL_SOFFIT_KEY:financePane?'finance:exterior-glazing':finish?`finance:${color}`:etcGlazing?`etc-curtain:${color}`:color;
+        const ringCurtain=ringGlass&&profile.style==='ring'&&color===RING_GLASS_COLOR&&reviewedRingCurtain(b,height);
+        const key=ringCurtain?RING_GLASS_KEY:mondialWall?MONDIAL_SOFFIT_KEY:financePane?'finance:exterior-glazing':finish?`finance:${color}`:etcGlazing?`etc-curtain:${color}`:color;
         if(finish)financeFinishUV(geometry);
         if(!this.materials.has(key)){
           if(finish&&finish!=='shutter')this.financeTile??=financeFinishTile();
-          this.materials.set(key,mondialWall?mondialSoffitMaterial(color,this.mondialNight):financePane?new T.MeshStandardMaterial({
+          this.materials.set(key,ringCurtain?ringCurtainGlass(this.ringGlassNight):mondialWall?mondialSoffitMaterial(color,this.mondialNight):financePane?new T.MeshStandardMaterial({
             name:'Tirana:finance:exterior-glazing',color,roughness:.29,metalness:0
           }):finish?financeFinishMaterial(color,finish,this.financeTile)
             :new T.MeshStandardMaterial({color,roughness:glass?.33:.88,metalness:glass?.22:0}));
@@ -305,6 +308,7 @@ export class ReferenceFacades {
   update(viewer?:{x:number;z:number},battery=false,night=0){
     if(!viewer||this.disposed)return;
     if(this.materials.has(MONDIAL_SOFFIT_KEY))this.mondialNight.value=mondialNightWeight(night);
+    if(this.materials.has(RING_GLASS_KEY))this.ringGlassNight.value=Number.isFinite(night)?T.MathUtils.clamp(night,0,1):0;
     const lettering=this.materials.get(POLICE_BLUE);
     if(lettering)lettering.emissiveIntensity=.045+.94*T.MathUtils.clamp(night,0,1);
     this.podium?.update(viewer,battery);this.mosque?.update(viewer,battery);
