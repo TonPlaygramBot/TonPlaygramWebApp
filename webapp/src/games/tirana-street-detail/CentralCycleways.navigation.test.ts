@@ -96,3 +96,48 @@ it('streams right-side projections beside their source road without registering 
  layer.dispose();
  expect(layer.group.children).toHaveLength(0);
 });
+
+it('keeps the surveyed Myslym projection unchanged except for the two verified surface sections',()=>{
+ const noop=()=>{};
+ const ctx={createLinearGradient:()=>({addColorStop:noop}),fillRect:noop,rotate:noop,save:noop,
+  restore:noop,translate:noop,scale:noop,beginPath:noop,moveTo:noop,lineTo:noop,ellipse:noop,stroke:noop,closePath:noop};
+ vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue(ctx as unknown as CanvasRenderingContext2D);
+ const anchors=[[-934.46,375.42],[-929.87,374.45],[-874.69,362.73],[-803.59,347.74],[-796.83,346.31]];
+ const nodes=['4539916503','1854612499','11106084034','6882923945','4157620341'];
+ const sections=anchors.slice(0,-1).map(([x,z],i)=>({
+  way:'way/173691260',nodes:nodes.slice(i,i+2),district:true,kind:'path',oneway:1,side:1 as const,
+  width:1.38,surface:'asphalt',evidence:'osm-side-track-estimated-offset',
+  a:[x,z+4.1],b:[anchors[i+1][0],anchors[i+1][1]+4.1]
+ }));
+ const world={roads:[],buildings:[]},details={cycles:[],sideTracks:sections,decals:[],posts:[],accuracy:'fixture'};
+ const build=(reviewed:boolean,data=details)=>{
+  const layer=new CentralCycleways(world,data,undefined,.09,reviewed);
+  layer.select({x:-880,z:367},false);
+  for(let i=0;i<60;i++){beginCityFrame();layer.advance(false);}
+  const mesh=layer.group.getObjectByName('Asphalt and directional paint') as T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>;
+  return {layer,mesh};
+ };
+ const before=build(false),after=build(true);
+ const geometry=after.mesh.geometry;
+ for(const key of ['position','normal','uv'])
+  expect(geometry.getAttribute(key).array).toEqual(before.mesh.geometry.getAttribute(key).array);
+ expect(geometry.getIndex()).toEqual(before.mesh.geometry.getIndex());
+ expect(before.mesh.geometry.getAttribute('cycleFinish')).toBeUndefined();
+ const mask=geometry.getAttribute('cycleFinish'),pos=geometry.getAttribute('position');
+ expect(mask.array).toContain(0);expect(mask.array).toContain(1);
+ for(let i=0;i<pos.count;i+=3){
+  const x=(pos.getX(i)+pos.getX(i+1)+pos.getX(i+2))/3;
+  expect(mask.getX(i)).toBe(x>-929.87&&x<-803.59?1:0);
+  expect(mask.getX(i+1)).toBe(mask.getX(i));expect(mask.getX(i+2)).toBe(mask.getX(i));
+ }
+ const other=build(true,{...details,sideTracks:sections.map(s=>({...s,evidence:'mapped'}))});
+ expect(other.mesh.geometry.getAttribute('cycleFinish')).toBeUndefined();
+ const shader={uniforms:{},vertexShader:'#include <common>\n#include <uv_vertex>',fragmentShader:'#include <common>\n#include <map_fragment>'};
+ after.mesh.material.onBeforeCompile(shader as unknown as Parameters<T.MeshStandardMaterial['onBeforeCompile']>[0],{} as T.WebGLRenderer);
+ expect(shader.fragmentShader).toContain('vCycleFinish > 0.5');
+ const map=(shader.uniforms as {myslymNeutralMap:{value:T.Texture}}).myslymNeutralMap.value;
+ const dispose=vi.spyOn(map,'dispose');
+ after.layer.dispose();after.layer.dispose();
+ expect(dispose).toHaveBeenCalledOnce();
+ before.layer.dispose();other.layer.dispose();
+});

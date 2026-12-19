@@ -8,7 +8,7 @@ import * as T from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {buildFinishGltf,finishSVG,bicycleSVG,surfaceUV} from './finishAssets.mjs';
 import {cycleClearMount,ribbonExclusion,streetDetailProfile,type RoadDetails,type Decal,type Post} from './roadDetailCore.mjs';
-export type StreetDetailOptions={profile?:'fps'|'street'|'racing';textureSize?:1024|2048; stableParkSurfaces?:boolean; tabakeveArchFinish?:boolean; useBasePaving?:boolean;track?:{points:readonly any[];width:number}};
+export type StreetDetailOptions={profile?:'fps'|'street'|'racing';textureSize?:1024|2048; stableParkSurfaces?:boolean; tabakeveArchFinish?:boolean; myslymCycleFinish?:boolean; useBasePaving?:boolean;track?:{points:readonly any[];width:number}};
 type Nearby<A>=(viewer:{x:number;z:number},radius:number,limit:number)=>A[];
 type Batch={kind:string;mesh:T.InstancedMesh;near?:Nearby<Decal>;caps?:T.InstancedBufferAttribute};
 function nearbyIndex<A extends {x:number;z:number}>(items:readonly A[]):Nearby<A>{
@@ -200,7 +200,7 @@ export class StreetDetailLayer {
       const near=signalPaint.includes(kind)?undefined:kind==='mapped-zebra'?nearbyRuns(items):nearbyIndex(items);
       this.batches.push({kind,mesh,caps,near});this.group.add(mesh);
     }
-    this.cycling=new CentralCycleways(world,{...details,decals:crossingPaint},blockedByRace,streetDetailProfile(this.profile).roadY);
+    this.cycling=new CentralCycleways(world,{...details,decals:crossingPaint},blockedByRace,streetDetailProfile(this.profile).roadY,options.myslymCycleFinish===true&&!options.track&&this.profile!=='racing');
     this.group.add(this.cycling.group);
     // Same physical envelope while asynchronous glTF material parsing completes.
     this.postMesh=new T.InstancedMesh(new T.CylinderGeometry(.135,.17,.78,16).translate(0,.39,0),new T.MeshStandardMaterial({color:0x9e9d92,roughness:.94}),Math.max(1,Math.min(256,this.posts.length)));
