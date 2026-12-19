@@ -2,13 +2,15 @@ import type {MeshStandardMaterial} from 'three';
 
 // Standard box UVs occupy [0,1]. Only the reviewed front face stores
 // original metre coordinates above 2 (clay), below -2 (shutter),
-// or starting at 128 (Don Bosko wall backing, U in reviewed edge order).
+// starting at 128 (Don Bosko wall backing, U in reviewed edge order),
+// or below -128 (Selitë olive awning cloth).
 const STREET_WALL_U0=128;
-export const streetTrimUv=(kind:1|2|3,x:number,y:number):[number,number]=>[kind===3 ? STREET_WALL_U0+x : (kind===1?1:-1)*(2+x),y];
+const AWNING_U0=128;
+export const streetTrimUv=(kind:1|2|3|4,x:number,y:number):[number,number]=>[kind===3 ? STREET_WALL_U0+x : kind===4 ? -AWNING_U0-x : (kind===1?1:-1)*(2+x),y];
 
 export function installStreetTrimFinish(material:MeshStandardMaterial){
  const previous=material.onBeforeCompile, key=material.customProgramCacheKey;
- material.customProgramCacheKey=()=>key.call(material)+':tirana-trim-relief-v2';
+ material.customProgramCacheKey=()=>key.call(material)+':tirana-trim-relief-v3';
  material.onBeforeCompile=(shader,renderer)=>{
   previous.call(material,shader,renderer);
   shader.vertexShader=shader.vertexShader
@@ -52,6 +54,16 @@ export function installStreetTrimFinish(material:MeshStandardMaterial){
      float tone=fract(dot(floor(cell),vec2(.4142,.7321)));
      trimTone=mix(1.,mix(.71,.94+.17*tone,face.x*face.y),detail);
      trimRoughness=mix(roughness,.90,detail);
+    }else if(vCityTrim.x<=-${AWNING_U0.toFixed(1)}){
+     // Approximate the light warp stripes on the documented olive cloth.
+     // Keep the projected detail stable as stripe spacing goes subpixel.
+     float across=(-vCityTrim.x-${AWNING_U0.toFixed(1)})/.235;
+     float aa=clamp(trimPixels.x/.235,.003,.24);
+     float stripe=1.-smoothstep(.135-aa,.135+aa,abs(fract(across+.5)-.5));
+     stripe=mix(.27,stripe,1.-smoothstep(.19,.52,trimPixels.x/.235));
+     vec3 linen=vec3(2.25,2.05,1.68);
+     diffuseColor.rgb*=mix(vec3(.83,.88,.78),linen,stripe);
+     trimRoughness=.94;
     }else if(vCityTrim.x< -1.5){
      // Shutter folds remain opaque at night. The highlight and dark rebate
      // are distinct, and never paint unreviewed glass or open sections.
