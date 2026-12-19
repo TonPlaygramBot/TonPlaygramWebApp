@@ -101,10 +101,11 @@ export function createTableFingerBend(bones, side) {
   }
   const bend = q();
   return (curl, pinch) => {
+    const fist = pinch?.fist ?? 0;
     for (const f of joints) {
       const amount = pinch ? (f.digit === 'thumb' || f.digit === 'index' ? pinch[f.digit] : pinch.support) : curl;
       f.joint.quaternion.copy(f.rest).multiply(
-        bend.setFromAxisAngle(f.axis, f.weight * T.MathUtils.clamp(amount, -0.25, 2.1))
+        bend.setFromAxisAngle(f.axis, f.weight * T.MathUtils.clamp(amount, -0.25, 2.1) * (1 + fist * (f.digit === 'thumb' ? .32 : .84)))
       );
     }
   };
@@ -166,9 +167,9 @@ function poseActor(entry, tile, knockOnPass) {
   // Seat frames are normalized to a .76-high table and a .46 cushion.
   // The original Turi and RPM knuckles have different skin offsets
   // from their middle-finger pivot. Keep the outer knuckle at the felt.
-  const knockContact = new T.Vector3(PASS_KNUCKLE_X, entry.isLocal ? 0.423 : 0.400, PASS_KNUCKLE_DEPTH);
+  const knockContact = new T.Vector3(PASS_KNUCKLE_X, entry.isLocal ? (tile ? 0.419 : 0.423) : 0.400, PASS_KNUCKLE_DEPTH);
   const tileGrip = { wristRoll: 0, thumb: 0, index: 0, support: 0 };
-  const passGrip = { wristRoll: 0, thumb: 0, index: 0, support: 0 };
+  const passGrip = { wristRoll: 0, thumb: 0, index: 0, support: 0, fist: 0 };
   const rest = v(),
     point = v(),
     gripTarget = v(),
@@ -275,6 +276,7 @@ function poseActor(entry, tile, knockOnPass) {
       // Distribute the motion along the existing shoulder/elbow IK chain.
       // Don't roll the wrist to mimic a fist; flex the mapped digits instead.
       passGrip.wristRoll = 0;
+      passGrip.fist = knockReach;
       passGrip.thumb = T.MathUtils.lerp(curl, 1.62, knockReach);
       passGrip.index = T.MathUtils.lerp(curl, 2.1, knockReach);
       passGrip.support = T.MathUtils.lerp(curl, 2.1, knockReach);

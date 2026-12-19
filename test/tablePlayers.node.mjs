@@ -464,6 +464,7 @@ for (const kind of ['murlan', 'domino']) test(kind + ' · a pass knocks once wit
       let home;
       const max = [0, 0, 0, 0], extent = [0, 0, 0, 0];
       const sampledSkin = new Map();
+      let fingerAtRest;
       for(let dt=0;dt<=680;dt+=1) {
         if (dt === 120) played.controller.gesture(i, 'PASS', at + dt); // repeated frame/event
         played.controller.update(at + dt, null, i);
@@ -473,6 +474,9 @@ for (const kind of ['murlan', 'domino']) test(kind + ' · a pass knocks once wit
         if(previous) now.forEach((r,j)=>{max[j]=Math.max(max[j],r.angleTo(previous[j]));});
         previous=now; home??=now; now.forEach((r,j)=>extent[j]=Math.max(extent[j],r.angleTo(home[j])));
         if ([238, 347, 428].includes(dt)) sampledSkin.set(dt, ySkin(a));
+        const closedTip = point(a, "righthandmiddle3").distanceTo(point(a, "righthandmiddle1"));
+        if (dt === 0) fingerAtRest = closedTip;
+        if (dt === 347) assert.ok(closedTip < fingerAtRest * .92, "middle finger closes toward its palm: "+closedTip+" vs "+fingerAtRest);
         if ([238, 347, 428, 680].includes(dt)) {
           for (const part of ['lefthand', 'hips', 'leftfoot', 'rightfoot']) {
             assert.ok(point(a, part).distanceTo(point(b, part)) < 1e-5, part + ' stays planted');
