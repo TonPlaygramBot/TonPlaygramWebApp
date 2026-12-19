@@ -4,10 +4,11 @@ import {GORENJE_UPPER_ID,PETRO_GAP_UPPER_ID} from '../tirana-tabakeve/petroGoren
 const PETRO_OCHRE_APRON=0xc9ae7b;
 // Street-facing balcony rhythm observed in the public panorama. These are
 // authored visual dimensions. Keep this separate from terrain and collision.
-export function gorenjeBalconyParts(building, edge, rows) {
+export function gorenjeBalconyParts(building, edge, rows, reviewedPaintResponse=false) {
  if (![GORENJE_UPPER_ID,PETRO_GAP_UPPER_ID].includes(String(building.id))||building.sourceBuildingId!=='1227869699'||
      edge.nz>-.9||edge.length<9||!rows.length) return [];
  const parts=[];
+ const apron=reviewedPaintResponse?PETRO_OCHRE_APRON:0xd8cbaa;
  const w=Math.min(3.05,edge.length*.24);
  const add=(u,y,z,width,h,d,color)=>parts.push({u,y,z,w:width,h,d,color});
  for(const [i,row] of rows.entries()){
@@ -16,9 +17,9 @@ export function gorenjeBalconyParts(building, edge, rows) {
    const u=f*edge.length;
    const closed=(i+j*2)%5===1||(i+j*2)%5===2;
    add(u,deck,.46,w,.17,.92,0xd6cbb0);
-   add(u,deck+.40,.90,w,.63,.10,PETRO_OCHRE_APRON);
+   add(u,deck+.40,.90,w,.63,.10,apron);
    for(const sign of [-1,1]){
-    add(u+sign*(w/2-.06),deck+.40,.46,.12,.63,.86,PETRO_OCHRE_APRON);
+    add(u+sign*(w/2-.06),deck+.40,.46,.12,.63,.86,apron);
    }
    if(closed){
     add(u,deck+1.18,.89,w-.16,.89,.035,0x547183);

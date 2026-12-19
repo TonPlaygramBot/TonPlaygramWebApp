@@ -8,9 +8,9 @@ const STREET_WALL_U0=128;
 const AWNING_U0=128;
 export const streetTrimUv=(kind:1|2|3|4,x:number,y:number):[number,number]=>[kind===3 ? STREET_WALL_U0+x : kind===4 ? -AWNING_U0-x : (kind===1?1:-1)*(2+x),y];
 
-export function installStreetTrimFinish(material:MeshStandardMaterial){
+export function installStreetTrimFinish(material:MeshStandardMaterial,reviewedPaintResponse=false){
  const previous=material.onBeforeCompile, key=material.customProgramCacheKey;
- material.customProgramCacheKey=()=>key.call(material)+':tirana-trim-relief-v3';
+ material.customProgramCacheKey=()=>key.call(material)+(reviewedPaintResponse?':tirana-trim-relief-v3':':tirana-trim-relief-v1');
  material.onBeforeCompile=(shader,renderer)=>{
   previous.call(material,shader,renderer);
   shader.vertexShader=shader.vertexShader
@@ -22,7 +22,7 @@ export function installStreetTrimFinish(material:MeshStandardMaterial){
     vec2 trimMetres=vec2(abs(vCityTrim.x)-2.,vCityTrim.y);
     vec2 trimPixels=max(fwidth(trimMetres),vec2(.0001));
     float trimTone=1., trimRoughness=roughness;
-    if(vCityTrim.x>=${STREET_WALL_U0.toFixed(1)}){
+    ${reviewedPaintResponse?`if(vCityTrim.x>=${STREET_WALL_U0.toFixed(1)}){
      vec2 wallMetres=vec2(vCityTrim.x-${STREET_WALL_U0.toFixed(1)},vCityTrim.y);
      // The wide pale fields are interrupted by warm masonry and exposed
      // grey slab lines in the 17 February street frame. Whole bands are
@@ -42,7 +42,7 @@ export function installStreetTrimFinish(material:MeshStandardMaterial){
      vec3 pierTint=vec3(1.03,1.00,.97);
      diffuseColor.rgb*=mix(mix(clayTint,pierTint,plaster),vec3(.65,.72,.82),band);
      trimRoughness=mix(.91,.87,plaster);
-    }else if(vCityTrim.x>1.5){
+    }else `:''}if(vCityTrim.x>1.5){
      // Authored fired-clay profile: brick dimensions are appearance only,
      // not surveyed masonry. Fade the rendered joints before they shimmer.
      float course=floor(trimMetres.y/.086);
@@ -54,7 +54,7 @@ export function installStreetTrimFinish(material:MeshStandardMaterial){
      float tone=fract(dot(floor(cell),vec2(.4142,.7321)));
      trimTone=mix(1.,mix(.71,.94+.17*tone,face.x*face.y),detail);
      trimRoughness=mix(roughness,.90,detail);
-    }else if(vCityTrim.x<=-${AWNING_U0.toFixed(1)}){
+    ${reviewedPaintResponse?`}else if(vCityTrim.x<=-${AWNING_U0.toFixed(1)}){
      // Approximate the light warp stripes on the documented olive cloth.
      // Keep the projected detail stable as stripe spacing goes subpixel.
      float across=(-vCityTrim.x-${AWNING_U0.toFixed(1)})/.235;
@@ -64,7 +64,7 @@ export function installStreetTrimFinish(material:MeshStandardMaterial){
      vec3 linen=vec3(2.25,2.05,1.68);
      diffuseColor.rgb*=mix(vec3(.83,.88,.78),linen,stripe);
      trimRoughness=.94;
-    }else if(vCityTrim.x< -1.5){
+`:''}    }else if(vCityTrim.x< -1.5){
      // Shutter folds remain opaque at night. The highlight and dark rebate
      // are distinct, and never paint unreviewed glass or open sections.
      float fold=fract(trimMetres.y/.053);
