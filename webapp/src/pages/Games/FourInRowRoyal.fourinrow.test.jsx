@@ -7,6 +7,11 @@ import { getGameVolume, isGameMuted, setGameMuted, setGameVolume } from '../../u
 
 vi.hoisted(() => { vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null); });
 const transport = vi.hoisted(() => ({ listeners: new Map(), sent: [], connected: true, snapshot: null, moveAck: null }));
+const signatureSelection = vi.hoisted(() => vi.fn());
+vi.mock('../../utils/arenaSignatureStore.js', () => ({
+  getArenaSignatureSelection: signatureSelection,
+  prefersLegacyArenaFurniture: () => false
+}));
 vi.mock('three', async (original) => ({ ...(await original()), WebGLRenderer: class { constructor() { throw new Error('WebGL unavailable'); } } }));
 vi.mock('../../utils/socket.js', () => {
   const socket = {
@@ -34,6 +39,10 @@ beforeEach(() => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   transport.listeners.clear(); transport.sent = []; transport.connected = true; transport.snapshot = null; transport.moveAck = null;
   localStorage.setItem('accountId', 'alice');
+  signatureSelection.mockReset().mockResolvedValue({
+    accountId: 'alice', selectionMode: 'legacy',
+    selectedSetId: 'arena-signature-midnight', ownedSetIds: ['arena-signature-midnight']
+  });
   container = document.createElement('div'); document.body.append(container); root = createRoot(container);
 });
 afterEach(async () => {
@@ -227,4 +236,23 @@ it('reviews confirmed online drops only after the result and keeps practice, und
   expect(dialog()).toBeNull();
   expect(transport.sent).toHaveLength(sent);
   expect(container.querySelector('h2').textContent).toContain('Wins!');
+});
+
+
+it('applies a confirmed Signature set without changing fallback inputs or using online moves in practice', async () => {
+  signatureSelection.mockResolvedValue({
+    accountId: 'alice', selectionMode: 'signature',
+    selectedSetId: 'arena-signature-cognac',
+    ownedSetIds: ['arena-signature-midnight','arena-signature-cognac']
+  });
+  await mount();
+  expect(signatureSelection).toHaveBeenCalledWith('alice');
+  expect(container.querySelectorAll('[role="gridcell"]')).toHaveLength(42);
+  await act(async () => container.querySelector('[aria-label="Open game menu"]').click());
+  expect(container.textContent).toContain('Cognac Atelier');
+  expect(container.textContent).not.toContain('Table Models');
+  await act(async () => container.querySelector('[aria-label="Close game menu"]').click());
+  await act(async () => button(3).click());
+  expect(count('your red chip')).toBe(1);
+  expect(transport.sent.some(item => item.name === 'fourInRowMove')).toBe(false);
 });

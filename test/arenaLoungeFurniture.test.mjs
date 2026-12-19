@@ -57,3 +57,51 @@ test('rendering resources survive theme switches independently and release once'
   table.dispose();
   assert.equal(root.children.length,0);
 });
+
+test('Signature finish keeps the exact lounge geometry and adds a non-interactive apron plaque', () => {
+  const { DataTexture } = require('three');
+  const map = new DataTexture();
+  const radius = .693, surfaceY = .61;
+  const plain = createArenaTable({radius,surfaceY});
+  const signature = createArenaTable({
+    radius, surfaceY, finish:'#765138', base:'#443029', accent:'#c7a26d', clothColor:'#4d5947',
+    brandPlateTexture:map, signatureId:'arena-signature-cognac'
+  });
+  const meshes = signature.group.children.filter(mesh => mesh.userData.brandPlateStyle !== 'pool-royal');
+  assert.equal(meshes.length, plain.group.children.length);
+  meshes.forEach((mesh,index) => assert.deepEqual(mesh.geometry.attributes.position.array,
+    plain.group.children[index].geometry.attributes.position.array));
+  assert.equal(meshes[0].material.color.getHexString(),'765138');
+  assert.ok(meshes.some(mesh => mesh.material.color.getHexString()==='4d5947'));
+  assert.equal(signature.group.userData.arenaSignature,'arena-signature-cognac');
+  const plaque = signature.group.children.find(mesh => mesh.userData.brandPlateStyle==='pool-royal');
+  assert.equal(plaque.material.map,map);
+  signature.group.updateMatrixWorld(true);
+  const bounds = new Box3().setFromObject(signature.group);
+  close(bounds.max.x,radius); close(bounds.max.z,radius); close(bounds.max.y,surfaceY); close(bounds.min.y,0);
+  const plaqueBox = new Box3().setFromObject(plaque);
+  assert.ok(plaqueBox.max.y < surfaceY * .882);
+  const centerOfPlaque = plaqueBox.getCenter(new Vector3());
+  const out = new Vector3(Math.sin(.43), 0, Math.cos(.43));
+  const hit = new Raycaster(centerOfPlaque.clone().addScaledVector(out,.2),out.negate()).intersectObject(plaque);
+  assert.deepEqual(hit,[]);
+  const center=new Raycaster(new Vector3(0,1,0),new Vector3(0,-1,0)).intersectObject(signature.group);
+  close(center[0].point.y,surfaceY);
+  let disposed = 0;
+  map.addEventListener('dispose',()=>disposed++);
+  signature.dispose(); signature.dispose(); plain.dispose();
+  assert.equal(disposed,1);
+});
+
+test('Signature color changes preserve the Four in a Row armchair physical seat and bounds', () => {
+  const dims = {width:.44,depth:.42,height:.74,seatY:.34};
+  const plain = createArenaArmchair(dims);
+  const signature = createArenaArmchair({...dims,upholstery:'#8b5131',frame:'#443029',accent:'#c7a26d'});
+  assert.equal(signature.group.userData.seatTop,plain.group.userData.seatTop);
+  assert.deepEqual(new Box3().setFromObject(signature.group), new Box3().setFromObject(plain.group));
+  for (const [i,mesh] of signature.group.children.entries()) {
+    assert.deepEqual(mesh.geometry.attributes.position.array, plain.group.children[i].geometry.attributes.position.array);
+  }
+  assert.ok(signature.group.children.some(mesh => mesh.material.color.getHexString()==='8b5131'));
+  signature.dispose(); plain.dispose();
+});

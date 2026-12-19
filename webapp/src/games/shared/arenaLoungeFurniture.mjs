@@ -76,13 +76,16 @@ function build(name) {
 
 /** Tournament table: veneered knife-edge apron, flush textile insert, satin
  * brass inlays and a ribbed pedestal that leaves the seats' knees unobstructed. */
-export function createArenaTable({ radius, surfaceY, finish = '#4c3025', base = '#211a25', accent = '#b89458' }) {
+export function createArenaTable({
+  radius, surfaceY, finish = '#4c3025', base = '#211a25', accent = '#b89458', clothColor = '#243b3d',
+  brandPlateTexture = null, signatureId = null
+}) {
   const b = build('tonplaygram-arena-table');
   const r = radius, h = surfaceY;
   const wood = b.material(finish, .42, 0, microSurface('grain'));
   const dark = b.material(base, .47, .1);
   const brass = b.material(accent, .39, .61);
-  const cloth = b.material('#243b3d', .87, 0, microSurface('weave'));
+  const cloth = b.material(clothColor, .87, 0, microSurface('weave'));
   b.cylinder(wood, r, r * .947, h * .084, h * .944);
   b.cylinder(wood, r * .985, r, h * .014, h * .989);
   b.part(new THREE.RingGeometry(r * .888, r * .985, 64), wood, 0, h, 0, -Math.PI / 2);
@@ -101,7 +104,24 @@ export function createArenaTable({ radius, surfaceY, finish = '#4c3025', base = 
       Math.sin(a) * r * .205, h * .432, Math.cos(a) * r * .205, .1 * Math.cos(a),
       a, -.1 * Math.sin(a));
   }
+  const plaque = brandPlateTexture && b.material(0xffffff, .45, .12, brandPlateTexture);
+  if (plaque) {
+    // Inside the unchanged outer bounds and beneath the vertical game board.
+    // The original rail logo faces the player from an angled apron, not the playfield.
+    const angle = .43;
+    const width = Math.min(r * .35, h * .192);
+    const radius = r * .968;
+    b.part(new THREE.PlaneGeometry(width, width * .25), plaque,
+      Math.sin(angle) * radius, h * .856, Math.cos(angle) * radius, 0, angle);
+  }
   const furniture = b.finish();
+  if (signatureId) furniture.group.userData.arenaSignature = signatureId;
+  if (plaque) {
+    const badge = furniture.group.children.find(mesh => mesh.material === plaque);
+    badge.name = 'TonPlayGram Pool Royal plaque';
+    badge.userData.brandPlateStyle = 'pool-royal';
+    badge.raycast = () => {}; // Decorative only, never a picker/collision candidate.
+  }
   return { ...furniture, setFinish(value) { wood.color.set(value); } };
 }
 
