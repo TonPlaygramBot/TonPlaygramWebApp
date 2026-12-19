@@ -1,3 +1,5 @@
+import ArenaSignatureScene from '../../games/shared/ArenaSignatureScene.jsx';
+import { arenaSignatureTableOptions, buildArenaSignatureChair } from '../../games/shared/arenaSignatureCollection.js';
 import SceneStartupError from '../../components/SceneStartupError.jsx';
 import { TURI_CHARACTER_ID } from '../../config/playerCharacter.js';
 import { createFirstPersonArms } from '../../games/checkers/checkersHumanActors.ts';
@@ -2196,12 +2198,12 @@ function alignChessHips(chair, actor, rig, customY) {
   actor.updateMatrixWorld(true);
 }
 
-function createProceduralChair(theme) {
+function createProceduralChair(theme, signatureSet) {
   const unit = TABLE_HEIGHT / 0.76;
   const widthScale = CHAIR_SCALE * CHAIR_WIDTH_SCALE;
   const floorY = TARGET_CHAIR_MIN_Y;
   const heightScale = CHAIR_SCALE;
-  return buildArenaChair({
+  const dimensions = {
     style: arenaChairStyle(theme?.id ?? theme?.chairId),
     width: 0.62 * unit / widthScale,
     depth: 0.58 * unit / widthScale,
@@ -2210,12 +2212,13 @@ function createProceduralChair(theme) {
     backHeight: 0.55 * unit / heightScale,
     seatColor: theme?.seatColor,
     legColor: theme?.legColor
-  });
+  };
+  return signatureSet ? buildArenaSignatureChair(signatureSet, dimensions) : buildArenaChair(dimensions);
 }
 
 async function buildChessChairTemplate(theme, options = {}) {
-  if (!theme?.source) {
-    const build = createProceduralChair(theme);
+  if (options.signatureSet || !theme?.source) {
+    const build = createProceduralChair(theme, options.signatureSet);
     build.materials.chairId = theme?.chairId ?? 'default';
     return build;
   }
@@ -2251,6 +2254,12 @@ function disposeChessChairMaterials(materials) {
   (materials.metal ?? []).forEach(disposeMat);
 }
 
+// Chess pins the authored base/shape so floor alignment and board lift cannot move.
+function chessSignatureFinishes(signatureSet) {
+  const { woodOption, clothOption, baseOption, arenaSignatureId } = arenaSignatureTableOptions(signatureSet);
+  return signatureSet ? { woodOption, clothOption, baseOption, arenaSignatureId } : {};
+}
+
 async function buildTableFromTheme(theme, options = {}) {
   const {
     arena,
@@ -2265,7 +2274,8 @@ async function buildTableFromTheme(theme, options = {}) {
     textureLoader = null,
     maxAnisotropy = 1,
     textureCache = null,
-    fallbackTexture = null
+    fallbackTexture = null,
+    signatureSet
   } = options;
   if (!arena) throw new Error('buildTableFromTheme requires an arena group');
   const selectedTheme = theme || TABLE_THEME_OPTIONS[0];
@@ -2280,6 +2290,8 @@ async function buildTableFromTheme(theme, options = {}) {
     woodOption,
     clothOption,
     baseOption,
+    ...chessSignatureFinishes(signatureSet),
+    brandPlateStyle: 'pool-royal',
     shapeOption,
     rotationY: (legacyGeometry ? selectedTheme.rotationY ?? 0 : 0) + rotationY,
     textureLoader,
@@ -6182,7 +6194,8 @@ function Chess3D({
   initialOpponent,
   preferredSideParam = 'auto',
   stakeAmount = 0,
-  stakeToken = 'TPG'
+  stakeToken = 'TPG',
+  signatureSet
 }) {
   const navigate = useNavigate();
   const [sceneFailed, setSceneFailed] = useState(false);
@@ -6700,8 +6713,9 @@ function Chess3D({
       const showTableMaterialOptions = SHAPE_CUSTOMIZATION_TABLE_IDS.has(selectedTableTheme?.id);
       return CUSTOMIZATION_SECTIONS
         .filter((section) => {
+          if (section.key === 'chairColor' && signatureSet) return false;
           if (section.key === 'tableCloth' || section.key === 'tableFinish') {
-            return showTableMaterialOptions;
+            return !signatureSet && showTableMaterialOptions;
           }
           return true;
         })
@@ -7392,6 +7406,7 @@ function Chess3D({
           baseOption,
           shapeOption,
           rotationY,
+          signatureSet,
           textureLoader: arena.textureLoader,
           maxAnisotropy: arena.maxAnisotropy,
           textureCache: arena.textureCache,
@@ -7402,7 +7417,7 @@ function Chess3D({
           return;
         }
         if (nextTable?.materials) {
-          applyTableMaterials(nextTable.materials, { woodOption, clothOption, baseOption }, arena.renderer);
+          applyTableMaterials(nextTable.materials, { woodOption, clothOption, baseOption, ...chessSignatureFinishes(signatureSet) }, arena.renderer);
         }
         const arenaFloorY = Number.isFinite(arena.environmentFloorY) ? arena.environmentFloorY : 0;
         const tableFloorOffset = alignGroupToFloorY(nextTable?.group, arenaFloorY);
@@ -7462,11 +7477,11 @@ function Chess3D({
           if (isCurrentAppearance()) console.warn('Chess Battle Royal: failed to switch tables', error);
         });
       } else if (arena.tableInfo?.materials) {
-        applyTableMaterials(arena.tableInfo.materials, { woodOption, clothOption, baseOption }, arena.renderer);
+        applyTableMaterials(arena.tableInfo.materials, { woodOption, clothOption, baseOption, ...chessSignatureFinishes(signatureSet) }, arena.renderer);
       }
     }
 
-    if (chairOption) {
+    if (chairOption && !signatureSet) {
       const chairTheme = mapChairOptionToTheme(chairOption);
       const currentId = arena.chairMaterials?.chairId ?? 'default';
       const nextId = chairTheme.chairId;
@@ -7823,14 +7838,14 @@ function Chess3D({
       const playMateSound = () => playAudio(mateSoundRef);
       const playLaughSound = () => playAudio(laughSoundRef, { maxDurationMs: 6000 });
       const chairTheme = mapChairOptionToTheme(chairOption);
-      const chairBuild = await buildChessChairTemplate(chairTheme);
+      const chairBuild = await buildChessChairTemplate(chairTheme, { signatureSet });
       if (cancelled) {
         disposeChessChairMaterials(chairBuild?.materials);
         return;
       }
       const chairTemplate = chairBuild?.chairTemplate ?? null;
       const chairMaterials = chairBuild?.materials ?? null;
-      applyChairThemeMaterials({ chairMaterials }, chairTheme);
+      if (!signatureSet) applyChairThemeMaterials({ chairMaterials }, chairTheme);
       disposers.push(() => {
         if (!arenaRef.current) disposeChessChairMaterials(chairMaterials);
       });
@@ -7954,14 +7969,15 @@ function Chess3D({
       clothOption,
       baseOption,
       shapeOption,
-      rotationY
+      rotationY,
+      signatureSet
     });
     if (cancelled) {
       tableInfo?.dispose?.();
       return;
     }
     if (tableInfo?.materials) {
-      applyTableMaterials(tableInfo.materials, { woodOption, clothOption, baseOption }, renderer);
+      applyTableMaterials(tableInfo.materials, { woodOption, clothOption, baseOption, ...chessSignatureFinishes(signatureSet) }, renderer);
     }
     const initialArenaFloorY = Number.isFinite(environmentFloorRef.current) ? environmentFloorRef.current : 0;
     const tableFloorOffset = alignGroupToFloorY(tableInfo?.group, initialArenaFloorY);
@@ -10459,6 +10475,7 @@ function Chess3D({
                   </div>
                   <div className="mt-3 max-h-72 space-y-3">
                     <div className="-mx-1 flex gap-2 overflow-x-auto pb-1 px-1">
+                      {signatureSet && <p className="text-xs text-white/70">{signatureSet.label} · Equip a different set in Store before the next match.</p>}
                       {customizationSections.map(({ key, label }) => {
                         const selectedSection = key === activeCustomizationKey;
                         return (
@@ -11013,7 +11030,9 @@ export default function ChessBattleRoyal() {
     );
   }
   return (
-    <Chess3D
+    <ArenaSignatureScene readAccountId={chessBattleAccountId}>
+      {(signatureSet) => <Chess3D
+      signatureSet={signatureSet}
       avatar={avatar}
       username={username}
       initialFlag={initialFlag}
@@ -11026,6 +11045,7 @@ export default function ChessBattleRoyal() {
       preferredSideParam={preferredSideParam}
       stakeAmount={stakeAmount}
       stakeToken={stakeToken}
-    />
+    />}
+    </ArenaSignatureScene>
   );
 }
