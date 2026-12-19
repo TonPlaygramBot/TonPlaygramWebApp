@@ -15,21 +15,22 @@ function block(from,to){
   return source.slice(i,j);
 }
 function helper(name){return block('function '+name+'(', '\n}')+'\n}';}
-const mount=new Function('THREE','N','local','width','height',[
+const mount=new Function('THREE','N','local','width','height','baseOnly',[
   block('const MODEL_SCALE =','function normalizeAvatarSource'),
   block('const TABLE_PLAYFIELD_SIDE_EXPANSION =',';')+';',
   block('const LANDSCAPE_BADGE_INSET =',';')+';',
   block('const TABLE_OUTER_RADIUS =','(function buildTable()'),
   block('const SCALE = MODEL_SCALE *','function getTileSpanAlongChain'),
   'human=local; const createTablePlayers=true,controls={target:CAMERA_TARGET.clone()},drawAnimations=[];let current=human;',
-  'const camera=new THREE.PerspectiveCamera(CAMERA_FOV,width/height,CAMERA_NEAR,CAMERA_FAR);',
-  'function getViewportMetrics(){return {isPortrait:width<height}}',
+  'const camera=new THREE.PerspectiveCamera(width<height && height>=740 && !baseOnly ? CAMERA_PORTRAIT_FOV:CAMERA_FOV,width/height,CAMERA_NEAR,CAMERA_FAR);',
+  'function getViewportMetrics(){return {isPortrait:width<height,height:baseOnly?0:height}}',
   `const players=[], rail={height:56}, status={bottom:51}, canvas={width:width*.97,height:height*.97,top:height*.015};
   const renderer={domElement:{getBoundingClientRect:()=>canvas}};
   const document={getElementById:id=>({getBoundingClientRect:()=>id==='railControls'?rail:status})};
   function fitCamera(){camera.aspect=canvas.width/canvas.height;camera.updateProjectionMatrix();}
   controls.update=()=>camera.lookAt(controls.target);`,
   block('const turnFocusTarget =',"controls.addEventListener('start'"),
+  'function applyQueuedPortraitWidening() {}',
   ...['seatBasisForAngle','seatBasisForIndex','visualSeat','getActiveCameraConstraints',
     'getActiveCameraTarget','computeDesiredCameraPosition','clampCameraPosition',
     'getSeatedCameraLockedPosition','applySeatedCameraLookAtTarget','getTurnSeatTarget','updateTurnCameraFocus',
@@ -345,4 +346,72 @@ test('Domino enlarges its bundled far actor and keeps the animated grip on the r
     checked.controller.dispose();
   }
   for (const run of [before,after]) run.controller.dispose();
+});
+
+test('portrait lens preserves physical rack rays and clear, readable tile faces above the rail', () => {
+  let maxCenter=0, maxCorner=0, minRailGap=Infinity, maxRailGap=0;
+  for (const [w,h,rail] of [[360,800,605],[390,844,649],[390,844,615],[430,932,737]]) {
+    for (const count of [7,8,12,21]) {
+      const baseline=mount(T,2,0,w,h,true);
+      const lens=mount(T,2,0,w,h);
+      const hands=[makeHand(count,0),makeHand(count,0)];
+      [baseline,lens].forEach((game,i)=>{game.focus(0);game.fit(hands[i],rail);});
+      const distance=(a,b)=>Math.hypot((a.x-b.x)*w*.485,(a.y-b.y)*h*.485);
+      const targetMesh=hands[1].map(x=>x.mesh);
+      let lowest=Infinity;
+      for (let j=0;j<count;j++) {
+        const a=hands[0][j].mesh,b=hands[1][j].mesh;
+        const center=b.position.clone().project(lens.camera);
+        maxCenter=Math.max(maxCenter,Math.abs(a.position.clone().project(baseline.camera).x-center.x)*w*.485);
+        assert.equal(lens.pick(new T.Raycaster(),lens.camera,center,targetMesh,{},0)?.uuid,b.uuid);
+        for (const x of [-.5,.5]) for(const y of [-1,1]) {
+          const p=new T.Vector3(x,y,.11);
+          const x0=a.localToWorld(p.clone()).project(baseline.camera);
+          const x1=b.localToWorld(p.clone()).project(lens.camera);
+          maxCorner=Math.max(maxCorner,Math.abs(x0.x-x1.x)*w*.485);
+          lowest=Math.min(lowest,x1.y);
+          const screenY=h*(.5-.485*x1.y);
+          assert.ok(screenY<rail && screenY>h*.53,'tile face is within the lower touch region');
+        }
+      }
+      const gap=rail-h*(.5-.485*lowest);
+      minRailGap=Math.min(gap,minRailGap); maxRailGap=Math.max(gap,maxRailGap);
+    }
+  }
+  console.log(`Local-turn rack: max horizontal center delta ${maxCenter.toFixed(3)}px, max horizontal corner delta ${maxCorner.toFixed(3)}px; reserve ${minRailGap.toFixed(2)}–${maxRailGap.toFixed(2)}px above rail`);
+  assert.ok(maxCenter<14);
+  assert.ok(maxCorner<16);
+  assert.ok(minRailGap>=2 && maxRailGap<26);
+});
+
+test('portrait camera rejects late chain and projected legal ends beyond the safe gutter',()=>{
+  const guard=new Function(helper('dominoPortraitFitsPoints')+'\nreturn dominoPortraitFitsPoints;')();
+  const {camera,focus,surface}=mount(T,2,0,390,844);
+  focus(0);
+  const project=([x,z])=>new T.Vector3(x,surface,z).project(camera);
+  assert.equal(guard([[0,0],[.18,0],[-.18,0]],project),true);
+  assert.equal(guard([[0,0],[.18,0],[1.23,.48]],project),false);
+  assert.equal(guard([[.35,0],[.5,.05],[1.06,.2]],project),false);
+});
+
+test('portrait fallback waits for pointer and selection release, then stays wide',()=>{
+  const mountWiden=new Function(`
+    const VIEW_MODES={threeD:'3d',twoD:'2d'};
+    let cameraViewMode='3d', portraitBoardWide=false, widenPortraitAfterGesture=true;
+    let contacts=0, selectedTile=null, changes=0, relayouts=0;
+    const hasDominoPointerContact=()=>contacts>0;
+    const positionCameraForViewport=()=>changes++;
+    const layoutLocalDominoRack=()=>relayouts++;
+    ${helper('applyQueuedPortraitWidening')}
+    return (touch, selection, mode) => {
+      contacts=touch; selectedTile=selection;cameraViewMode=mode;
+      applyQueuedPortraitWidening();
+      return {changes,relayouts,wide:portraitBoardWide,pending:widenPortraitAfterGesture};
+    }
+  `)();
+  assert.deepEqual(mountWiden(1,null,'3d'),{changes:0,relayouts:0,wide:false,pending:true});
+  assert.deepEqual(mountWiden(0,{},'3d'),{changes:0,relayouts:0,wide:false,pending:true});
+  assert.deepEqual(mountWiden(0,null,'2d'),{changes:0,relayouts:0,wide:false,pending:true});
+  assert.deepEqual(mountWiden(0,null,'3d'),{changes:1,relayouts:1,wide:true,pending:false});
+  assert.deepEqual(mountWiden(0,null,'3d'),{changes:1,relayouts:1,wide:true,pending:false});
 });
