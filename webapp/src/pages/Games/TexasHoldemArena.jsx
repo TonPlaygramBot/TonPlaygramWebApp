@@ -249,13 +249,15 @@ const TEXAS_REFERENCE_HUMAN_THEMES = Object.freeze(Array.from({ length: 7 }, (_,
   id: 'board-reference-' + (i + 1), model: 'chess', build: 1, preserveMaterials: true
 })));
 const TEXAS_ARENA_UNITS_PER_METRE = 1.82;
-// Raise both original rigs and give the seat shell a broader silhouette
-// without lengthening the chair footprint toward cards or adjacent seats.
+// Match the Ludo opponents’ apparent size in the default portrait view.
+// Leave Turi’s existing look-back framing and the chair depth/anchors alone.
 const TEXAS_HUMAN_PRESENTATION_SCALE = 1.14;
-const TEXAS_CHAIR_PRESENTATION_SCALE = 1.18;
+const TEXAS_OPPONENT_PRESENTATION_SCALE = 1.23;
+const TEXAS_CHAIR_PRESENTATION_SCALE = 1.205;
 const TEXAS_CHAIR_WIDTH = SEAT_WIDTH * TEXAS_CHAIR_PRESENTATION_SCALE;
 const TEXAS_CHAIR_BACK_HEIGHT = BACK_HEIGHT * TEXAS_CHAIR_PRESENTATION_SCALE;
 const TEXAS_HUMAN_TARGET_HEIGHT = SEAT_WIDTH * 2.7 * TEXAS_HUMAN_PRESENTATION_SCALE;
+const TEXAS_OPPONENT_TARGET_HEIGHT = SEAT_WIDTH * 2.7 * TEXAS_OPPONENT_PRESENTATION_SCALE;
 const TEXAS_MURLAN_SEATED_OFFSET_Y = -0.92;
 const TEXAS_MURLAN_SEATED_OFFSET_Z = -0.24;
 const TEXAS_MURLAN_CHARACTER_EXTRA_OUTWARD_OFFSET = 0.88;
@@ -3329,8 +3331,8 @@ function TexasHoldemArena({ search, onSceneError }) {
 
     const arenaGroup = new THREE.Group();
     scene.add(arenaGroup);
-    // Both rigs share adult stature and chair-relative floor contacts.
-    // Their pelvis anchors retain their original rig-specific offsets.
+    // Both rigs keep chair-relative floor contacts and original pelvis offsets.
+    // Turi keeps his existing look-back framing.
     const turi = createTexasTuriSeat({
       chairWidth: SEAT_WIDTH, seatTop: SEAT_THICKNESS,
       seatHeight: (BACK_HEIGHT + SEAT_THICKNESS) / 2 - TEXAS_HUMAN_CHARACTER_EXTRA_LOWER_OFFSET,
@@ -3343,7 +3345,7 @@ function TexasHoldemArena({ search, onSceneError }) {
       layout: {
         scale: TEXAS_ARENA_UNITS_PER_METRE,
         seatTop: SEAT_THICKNESS,
-        targetHeight: TEXAS_HUMAN_TARGET_HEIGHT,
+        targetHeight: TEXAS_OPPONENT_TARGET_HEIGHT,
         floor: TEXAS_SEATED_SHOE_TARGET,
         lower: TEXAS_MURLAN_SEATED_OFFSET_Y - TEXAS_MURLAN_CHARACTER_EXTRA_LOWER_OFFSET,
         inward: TEXAS_CHARACTER_TABLE_INWARD_OFFSET + TEXAS_MURLAN_SEATED_OFFSET_Z - TEXAS_MURLAN_CHARACTER_EXTRA_OUTWARD_OFFSET
