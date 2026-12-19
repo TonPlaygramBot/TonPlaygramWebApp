@@ -128,16 +128,40 @@ function placementRig() {
     replayPlaybackRef: { current: false }, inHandPlacementModeRef: { current: true },
     cueBallPlacedFromHandRef: { current: false }, autoAimRequestRef: { current: false },
     activeRenderCameraRef: { current: r.camera },
+    topViewRef: { current: false }, lookModeRef: { current: false },
+    cueGalleryStateRef: { current: null }, cameraBlendRef: { current: 1 },
+    sph: { theta: Math.PI }, blendHistory: [],
+    applyCameraBlend(value) { c.cameraBlendRef.current = value; c.blendHistory.push(value); },
     dom: { getBoundingClientRect: () => r.rect, setPointerCapture() {}, releasePointerCapture() {} },
     setHud(value) { c.hudRef.current = value; }, setInHandPlacementMode(value) { c.inHandPlacementModeRef.current = value; },
     project: e => projectPointerToSnookerTable(e, r.rect, r.camera, r.table, 1) };
   vm.createContext(c);
-  c.inHandDrag = vm.runInContext(`(${definitions.get('inHandDrag')})`, c);
+  install(c, 'inHandDrag');
+  install(c, 'openingPlacement');
   for (const name of ['isSpotFree', 'clampInHandPosition', 'updateCuePlacement', 'resolveNearestFreeInHandSpot',
     'tryUpdatePlacement', 'handleInHandDown', 'handleInHandMove', 'endInHandDrag']) install(c, name);
   const event = (point, type = 'pointerdown', pointerId = 1) => ({ ...r.screen(point), type, pointerId, isPrimary: true, button: 0, preventDefault() {} });
   return { c, cue, event };
 }
+test('cancelled portrait placement does not consume the one-time opening camera blend', () => {
+  const { c, event } = placementRig();
+  const point = { x: 0, y: -60 };
+  c.handleInHandDown(event(point));
+  c.endInHandDrag(event(point, 'pointercancel'));
+  assert.deepEqual(c.blendHistory, []);
+  assert.equal(c.openingPlacement, true);
+  c.handleInHandDown(event(point));
+  c.endInHandDrag(event(point, 'pointerup'));
+  assert.deepEqual(c.blendHistory, [0.64]);
+  assert.equal(c.openingPlacement, false);
+  // Returning manually to the standing view does not reapply the first-placement blend.
+  c.cameraBlendRef.current = 1;
+  c.inHandPlacementModeRef.current = true;
+  c.handleInHandDown(event(point));
+  c.endInHandDrag(event(point, 'pointerup'));
+  assert.deepEqual(c.blendHistory, [0.64]);
+});
+
 test('tap-to-place and drag-to-place commit only the owned final position', () => {
   const { c, cue, event } = placementRig();
   const target = { x: 15, y: -57 };

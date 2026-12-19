@@ -7,7 +7,10 @@ import { sha256, vendorInventory, verifyManifest } from './downloader.mjs';
 import { readPinnedThumbnail } from './pinnedThumbnails.mjs';
 
 const { sourcePins } = JSON.parse(await readFile(new URL('./source-lock.json', import.meta.url), 'utf8'));
-const sources = ['fabric_leather_01', 'wood_peeling_paint_weathered'].map(
+const sources = [
+  'fabric_leather_01', 'wood_peeling_paint_weathered',
+  'dark_wood', 'gallinera_table', 'plastic_monobloc_chair_01', 'wood_table_001'
+].map(
   name => `https://cdn.polyhaven.com/asset_img/thumbs/${name}.png?width=256&height=256`
 );
 
@@ -36,5 +39,22 @@ test('wrong bundled preview bytes fail against the existing source pin', async (
       readPinnedThumbnail(url, sourcePins[url], async () => Buffer.from('incorrect preview')),
       /differs from frozen source pin/
     );
+  }
+});
+
+test('recovered public previews retain their original PNG dimensions and frozen hashes', async () => {
+  const dimensions = {
+    dark_wood: [256, 256],
+    gallinera_table: [255, 179],
+    plastic_monobloc_chair_01: [173, 256],
+    wood_table_001: [256, 256]
+  };
+  for (const [name, size] of Object.entries(dimensions)) {
+    const url = `https://cdn.polyhaven.com/asset_img/thumbs/${name}.png?width=256&height=256`;
+    const pinned = await readPinnedThumbnail(url, sourcePins[url]);
+    assert.equal(pinned.contentType, 'image/png');
+    assert.deepEqual([...pinned.bytes.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
+    assert.deepEqual([pinned.bytes.readUInt32BE(16), pinned.bytes.readUInt32BE(20)], size);
+    assert.equal(sha256(pinned.bytes), sourcePins[url]);
   }
 });
