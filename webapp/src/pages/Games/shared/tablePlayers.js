@@ -26,6 +26,8 @@ const step = (t, a, b) => T.MathUtils.smoothstep(t, a, b);
 export const TABLE_CARD_RELEASE = 0.48;
 const PASS_DURATION_MS = 680;
 const PASS_CONTACT_PHASE = 0.51;
+const PASS_KNUCKLE_X = -0.19;
+const PASS_KNUCKLE_DEPTH = 0.56;
 const release = TABLE_CARD_RELEASE;
 const grip = 0.2;
 const land = 0.89;
@@ -164,7 +166,7 @@ function poseActor(entry, tile, knockOnPass) {
   // Seat frames are normalized to a .76-high table and a .46 cushion.
   // The original Turi and RPM knuckles have different skin offsets
   // from their middle-finger pivot. Keep the outer knuckle at the felt.
-  const knockContact = new T.Vector3(-0.19, entry.isLocal ? 0.423 : 0.400, 0.56);
+  const knockContact = new T.Vector3(PASS_KNUCKLE_X, entry.isLocal ? 0.423 : 0.400, PASS_KNUCKLE_DEPTH);
   const tileGrip = { wristRoll: 0, thumb: 0, index: 0, support: 0 };
   const passGrip = { wristRoll: 0, thumb: 0, index: 0, support: 0 };
   const rest = v(),
@@ -236,7 +238,11 @@ function poseActor(entry, tile, knockOnPass) {
     } else if (passMotion) {
       // Lead with the elbow into a raised relaxed fist, tap the rail once,
       // rebound briefly, then reverse the same path back to the rack.
-      point.lerp(gripTarget.copy(knockContact).setY(knockContact.y + 0.085 * (1 - tap)), knockReach);
+      point.lerp(gripTarget.set(
+        knockContact.x,
+        knockContact.y + (move.knockSurface?.rise ?? 0) + 0.085 * (1 - tap),
+        move.knockSurface?.depth ?? knockContact.z
+      ), knockReach);
     } else if (move && !still) {
       point.y += (pass ? -0.057 : 0.087) * reach;
       point.z += (pass ? 0.09 : 0.128) * reach;
@@ -359,6 +365,7 @@ export function createTablePlayers({
   actorStature = null,
   seatedAnkleAdvance = null,
   onPassKnock = null,
+  getPassSurfaces = null,
   deferLocal = true,
   load = async (url) => (await new GLTFLoader().loadAsync(url)).scene,
   motion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')
@@ -525,12 +532,45 @@ export function createTablePlayers({
     return true;
   }
 
+  const knockRay = new T.Raycaster();
+  const knockOrigin = v(), hitNormal = v();
+  const downward = new T.Vector3(0, -1, 0);
+  function measureKnockRail(seat) {
+    const surfaces = getPassSurfaces?.();
+    if (!surfaces?.length) return 0;
+    // Probe the actual visible table edge once per gesture, not per frame.
+    // The side of the closed fist that reaches lowest sits slightly nearer
+    // the player than the middle knuckle / IK target.
+    for (const surface of surfaces) surface.updateWorldMatrix(true, true);
+    knockRay.far = .37 * unit;
+    for (const depth of [PASS_KNUCKLE_DEPTH, .61, .66, .71, .76]) {
+      seat.frame.localToWorld(knockOrigin.set(PASS_KNUCKLE_X - .015, .30, depth - .025));
+      const datum = knockOrigin.y;
+      knockOrigin.y += .32 * unit;
+      knockRay.set(knockOrigin, downward);
+      for (const hit of knockRay.intersectObjects(surfaces, true)) {
+        let visible = true;
+        for (let o = hit.object; o; o = o.parent) {
+          if (!o.visible) { visible = false; break; }
+        }
+        if (!visible || !hit.face?.normal) continue;
+        hitNormal.copy(hit.face.normal).transformDirection(hit.object.matrixWorld);
+        if (hitNormal.y < .55) continue;
+        const rise = (hit.point.y - datum) / unit + .003;
+        if (rise < -.02 || rise > .16) continue;
+        return { rise, depth };
+      }
+    }
+    return null;
+  }
   function gesture(index, type, at) {
     const seat = seats[index];
     if (!seat || closed || type === 'PLAY') return;
     const current = seat.action;
     if (type === 'PASS' && current?.type === 'PASS' && current.at + current.duration > at) return;
-    seat.action = { type, at, duration: type === 'PASS' ? PASS_DURATION_MS : 810 };
+    seat.action = type === 'PASS'
+      ? { type, at, duration: PASS_DURATION_MS, knockSurface: shouldKnock ? measureKnockRail(seat) : null }
+      : { type, at, duration: 810 };
   }
   function begin(index, from, to, at, duration, offset = 0) {
     const seat = seats[index];

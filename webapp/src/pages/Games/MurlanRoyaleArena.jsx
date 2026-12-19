@@ -5622,6 +5622,10 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
         human: humanSeatIndex, tableHeight: TABLE_HEIGHT,
         handStyle: createMurlanOpponentFan(CARD_W), actorStature: MURLAN_LUDO_CAST,
         seatedAnkleAdvance: MURLAN_LUDO_ANKLES,
+        getPassSurfaces: () => {
+          const table = threeStateRef.current.tableInfo?.group;
+          return table ? [table] : [];
+        },
         onPassKnock: () => {
           const sound = soundsRef.current.turn;
           if (!sound || document.hidden || isGameMuted() || getGameVolume() <= 0) return;
