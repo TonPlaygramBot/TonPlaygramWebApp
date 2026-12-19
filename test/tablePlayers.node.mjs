@@ -7,7 +7,7 @@ import { humanoidBones } from '../webapp/src/games/tiranastreets/street-career/h
 import { createTablePlayers, createTableFingerBend, fitSeatModel, TABLE_CARD_RELEASE, ARENA_BOARD_HUMAN_URL, ARENA_BOARD_HUMAN_HEIGHT } from '../webapp/src/pages/Games/shared/tablePlayers.js';
 import { TURI_MODEL_URL } from '../webapp/src/config/playerCharacter.js';
 import { murlanFanShape, createMurlanHand, fanMetrics } from '../webapp/src/pages/Games/shared/murlanHand.js';
-import { murlanSeatGrip } from '../webapp/src/pages/Games/shared/murlanSeatGrip.js';
+import { createMurlanOpponentFan, fitMurlanChairPresentation, MURLAN_LUDO_CAST, MURLAN_LUDO_CHAIR, murlanSeatGrip } from '../webapp/src/pages/Games/shared/murlanSeatGrip.js';
 
 const vector = () => new T.Vector3();
 const loader = new GLTFLoader();
@@ -22,7 +22,7 @@ async function glb(url) {
   ).scene;
 }
 
-function table({ kind = 'murlan', human = 0, count = 4, load = glb, deferLocal = false, handStyle } = {}) {
+function table({ kind = 'murlan', human = 0, count = 4, load = glb, deferLocal = false, handStyle, actorStature } = {}) {
   const parent = new T.Group();
   parent.position.set(4, 0.056, -8);
   parent.rotation.y = 0.48;
@@ -41,6 +41,7 @@ function table({ kind = 'murlan', human = 0, count = 4, load = glb, deferLocal =
     kind,
     tableHeight: 0.725,
     handStyle,
+    actorStature,
     human,
     load,
     motion,
@@ -704,4 +705,96 @@ test('actual Domino model opens its pickup digits, pinches at pickup, then relea
   }
   controller.dispose();
   assert.equal(parent.children.length, 2);
+});
+
+
+test('Murlan new cast and chair share Ludo proportions without changing any seated frame', async () => {
+  const baseline = table();
+  const candidate = table({ actorStature: MURLAN_LUDO_CAST, handStyle: createMurlanOpponentFan(.312) });
+  try {
+    const [oldActors, actors] = await Promise.all([baseline.controller.ready, candidate.controller.ready]);
+    assert.ok(Math.abs(MURLAN_LUDO_CHAIR.width / MURLAN_LUDO_CAST.opponent - .62 / 1.78) < 1e-10);
+    assert.ok(Math.abs(MURLAN_LUDO_CHAIR.depth / MURLAN_LUDO_CAST.opponent - .58 / 1.78) < 1e-10);
+    assert.equal(MURLAN_LUDO_CHAIR.seat, .46);
+    for (const [seatIndex, actor] of actors.entries()) {
+      const before = oldActors[seatIndex];
+      const multiplier = seatIndex === 0 ? 2.68 / 2.40 : 2.82 / 2.48;
+      assert.ok(Math.abs(actor.root.scale.x / before.root.scale.x - multiplier) < 1e-6);
+      assert.ok(actor.root.parent.position.distanceTo(before.root.parent.position) < 1e-8);
+      assert.ok(actor.root.parent.quaternion.angleTo(before.root.parent.quaternion) < 1e-7);
+      const frame = actor.root.parent;
+      const bone = name => frame.worldToLocal(actor.bones.get(name).getWorldPosition(vector()));
+      assert.ok(Math.abs(bone('hips').y - before.root.parent.worldToLocal(before.bones.get('hips').getWorldPosition(vector())).y) < 1e-6, 'pelvis remains planted');
+      for (const side of ['left', 'right']) {
+        assert.ok(bone(side + 'foot').y < -.22, `boot near floor: seat ${seatIndex} side ${side} y ${bone(side + 'foot').y}`);
+      }
+      if (!seatIndex) continue;
+      const { controller, parent } = candidate;
+      for (const count of [13, 27]) {
+        for (const index of [0, Math.floor(count / 2), count - 1]) {
+          controller.prepareHand(seatIndex, count);
+          const initial = vector();
+          controller.slot(seatIndex, index, count, initial);
+          const landing = new T.Vector3(.14, .728, .27);
+          const move = controller.begin(seatIndex, initial, landing, 1000, 960);
+          assert.ok(controller.place(move, 0, vector()).distanceTo(initial) < 1e-7);
+          for (const phase of [.2, .31, .44, TABLE_CARD_RELEASE]) {
+            controller.update(1000 + phase * 960, null, seatIndex);
+            const card = frame.worldToLocal(parent.localToWorld(controller.place(move, phase, vector())));
+            const error = card.distanceTo(bone('righthandmiddle1'));
+            assert.ok(error < .114, `seat ${seatIndex}, ${count} cards, index ${index}, phase ${phase}, grip error ${error}`);
+          }
+          assert.ok(controller.place(move, 1, vector()).distanceTo(landing) < 1e-7);
+          controller.update(2050, null, seatIndex);
+        }
+      }
+    }
+    assert.equal(candidate.controller.slot(0, 0, 13, vector()), null, 'bottom touch cards remain separately controlled');
+  } finally {
+    candidate.controller.dispose(); baseline.controller.dispose();
+  }
+});
+
+test('Murlan 3D backs use the bottom hand normalized fan profile with bounded overlap', () => {
+  const cardWidth = .312;
+  const profile = createMurlanOpponentFan(cardWidth);
+  for (const count of [1, 2, 7, 13, 27]) {
+    const reference = fanMetrics(390, 844, count);
+    const width = cardWidth * profile.cardScale;
+    const spread = Math.min(.414, (count - 1) * width * reference.spacing / reference.cardWidth);
+    assert.ok(Math.abs(profile.slot(count - 1, count).x - profile.slot(0, count).x - spread) < 1e-9);
+    for (let i = 0; i < count; i++) {
+      const slot = profile.slot(i, count), shape = murlanFanShape(i, count);
+      assert.equal(slot.roll, shape.roll);
+      assert.ok(Math.abs((slot.y - profile.centerY) / width - 9 / reference.cardWidth * shape.crown) < 1e-9);
+      if (!i) continue;
+      const previous = profile.slot(i - 1, count);
+      assert.ok(slot.z - previous.z > .003);
+      assert.ok(slot.x - previous.x < width, 'no gaps or non-overlapping cards');
+    }
+  }
+});
+
+test('Murlan imported chair fits after asset yaw, preserving cushion floor and original front edge', () => {
+  const model = new T.Group();
+  const mat = new T.MeshBasicMaterial({ color: '#db6727' });
+  const cushion = new T.Mesh(new T.BoxGeometry(.74,.1,.65), mat);
+  const leg = new T.Mesh(new T.BoxGeometry(.3,.41,.3), mat);
+  const back = new T.Mesh(new T.BoxGeometry(.63,.8,.1), mat);
+  cushion.position.y = .41; leg.position.y = .205; back.position.set(0,.75,-.29);
+  model.add(cushion, leg, back);
+  model.position.set(.25, -.11, .13);
+  model.rotation.y = Math.PI * .4;
+  const wrapper = { x:1.28, y:1.28*1.08, z:1.28 };
+  const baseline = model.clone(true);
+  fitSeatModel(baseline, .725, wrapper);
+  const candidate = fitMurlanChairPresentation(model.clone(true), .725, wrapper);
+  const oldBox = new T.Box3().setFromObject(baseline, true);
+  const newBox = new T.Box3().setFromObject(candidate, true);
+  assert.ok(Math.abs(oldBox.min.y - newBox.min.y) < 1e-8);
+  assert.ok(Math.abs(oldBox.max.y - newBox.max.y) < 1e-8);
+  assert.ok(Math.abs(oldBox.max.z - newBox.max.z) < 1e-8);
+  assert.ok(newBox.min.z < oldBox.min.z);
+  assert.ok(newBox.getSize(vector()).x > oldBox.getSize(vector()).x * 1.3);
+  assert.equal(candidate.children[0].children[0].material, mat);
 });

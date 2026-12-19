@@ -349,6 +349,7 @@ export function createTablePlayers({
   tableHeight,
   kind,
   handStyle = null,
+  actorStature = null,
   deferLocal = true,
   load = async (url) => (await new GLTFLoader().loadAsync(url)).scene,
   motion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')
@@ -403,7 +404,13 @@ export function createTablePlayers({
         .then((source) => {
           if (closed || !source) return;
           const fit = standingFits.get(source);
-          const scale = (isLocal ? TURI_SEATED_STATURE : ARENA_BOARD_HUMAN_HEIGHT) / fit.height;
+          // Optional scene presentation only: seating, IK targets and real pieces
+          // remain in the original fixed 76 cm frame (including default callers).
+          const customStature = isLocal ? actorStature?.local : actorStature?.opponent;
+          const stature = Number.isFinite(customStature) && customStature > 0
+            ? customStature
+            : isLocal ? TURI_SEATED_STATURE : ARENA_BOARD_HUMAN_HEIGHT;
+          const scale = stature / fit.height;
           const actor = createOpponent(source, theme, {
             scale,
             inward: -0.042,
