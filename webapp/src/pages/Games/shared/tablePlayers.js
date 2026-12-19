@@ -236,6 +236,11 @@ function poseActor(entry, tile, knockOnPass) {
         point.lerp(move.catchPoint, intercept);
         point.y += .063 * intercept * (1 - step(phase, .74, .94));
       }
+    } else if (passMotion && move.tableReachBlocked) {
+      // Do not press the wrist through a high table accessory or reach off
+      // the visible model. A small fist acknowledgment stays by the rack.
+      point.y += .065 * knockReach;
+      point.z += .035 * knockReach;
     } else if (passMotion) {
       // Lead with the elbow into a raised relaxed fist, tap the rail once,
       // rebound briefly, then reverse the same path back to the rack.
@@ -252,7 +257,7 @@ function poseActor(entry, tile, knockOnPass) {
       .copy(rightAxis)
       .lerp(launchAxis, (pass && knockOnPass) || (tile && still) ? 0 :
         step(phase, grip, release) * (1 - step(phase, 0.62, 1)))
-      .lerp(knockAxis, knockReach)
+      .lerp(knockAxis, knockReach * (move?.tableReachBlocked ? .30 : 1))
       .normalize();
     const catchCurl = move?.incoming && !still
       ? .88 * step(phase, .63, .75) * (1 - step(phase, .92, 1))
@@ -482,7 +487,7 @@ export function createTablePlayers({
       if (action?.type === 'PASS' && now >= action.at + action.duration * PASS_CONTACT_PHASE) {
         // Fire exactly once when contact is sampled, even for an occluded seat.
         // Don't replay an old knock after backgrounding or returning to 3D.
-        if (shouldKnock && !action.knockHeard && now < action.at + action.duration) {
+        if (shouldKnock && !action.tableReachBlocked && !action.knockHeard && now < action.at + action.duration) {
           action.knockHeard = true;
           onPassKnock?.(seat.index);
         }
@@ -539,7 +544,7 @@ export function createTablePlayers({
   const downward = new T.Vector3(0, -1, 0);
   function measureKnockRail(seat) {
     const surfaces = getPassSurfaces?.();
-    if (!surfaces?.length) return 0;
+    if (!surfaces?.length) return undefined;
     // Probe the actual visible table edge once per gesture, not per frame.
     // The side of the closed fist that reaches lowest sits slightly nearer
     // the player than the middle knuckle / IK target.
@@ -559,7 +564,9 @@ export function createTablePlayers({
         hitNormal.copy(hit.face.normal).transformDirection(hit.object.matrixWorld);
         if (hitNormal.y < .55) continue;
         const rise = (hit.point.y - datum) / unit + .003;
-        if (rise < -.02 || rise > .16) continue;
+        // Try the next inward point, never a lower surface through the
+        // first visible obstruction on this ray.
+        if (rise < -.02 || rise > .16) break;
         return { rise, depth };
       }
     }
@@ -570,9 +577,12 @@ export function createTablePlayers({
     if (!seat || closed || type === 'PLAY') return;
     const current = seat.action;
     if (type === 'PASS' && current?.type === 'PASS' && current.at + current.duration > at) return;
-    seat.action = type === 'PASS'
-      ? { type, at, duration: PASS_DURATION_MS, knockSurface: shouldKnock ? measureKnockRail(seat) : null }
-      : { type, at, duration: 810 };
+    if (type === 'PASS') {
+      const knockSurface = shouldKnock ? measureKnockRail(seat) : undefined;
+      seat.action = { type, at, duration: PASS_DURATION_MS, knockSurface, tableReachBlocked: knockSurface === null };
+    } else {
+      seat.action = { type, at, duration: 810 };
+    }
   }
   function begin(index, from, to, at, duration, offset = 0) {
     const seat = seats[index];
