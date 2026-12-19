@@ -9,7 +9,7 @@ function fixture() {
   const sources = [];
   const param = { setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} };
   const source = () => {
-    const s = { frequency: param, playbackRate: { value: 1 }, start() {}, stop(...args) { if (!args.length) this.stopped = true; },
+    const s = { frequency: param, playbackRate: { value: 1 }, start(...args) { this.startArgs = args; }, stop(...args) { if (!args.length) this.stopped = true; },
       connect(target) { return target; }, addEventListener(event, cb) { assert.equal(event, 'ended'); this.end = cb; } };
     sources.push(s);
     return s;
@@ -18,8 +18,10 @@ function fixture() {
     createGain: () => ({ gain: { ...param }, connect() {} }) };
   const code = section('let audioCtx = null;', 'function ensureAudioContext') +
     section('function playBuffer(', 'const KNOCK_SFX_URL') +
+    section('const SFX = {', '/* ---------- Renderer / Scene ---------- */') +
     section('function setFeedbackSettings(', 'function formatSeatName(');
   const sandbox = { ensureAudioContext: () => ctx, feedbackSettings: { sound: true },
+    document: { hidden: false }, recordedKnock: { duration: 1.464 }, sfxBuffers: { placeFallback: { duration: .36 } },
     getSoundGainMultiplier: () => sandbox.feedbackSettings.sound ? 1 : 0,
     normalizeFeedbackSettings: (x) => { sandbox.feedbackSettings = x; return x; }, persistFeedbackSettings() {} };
   vm.createContext(sandbox);
@@ -45,4 +47,12 @@ test('ended gameplay sounds are removed before muting', () => {
   run('setFeedbackSettings({sound:false}, {refreshUi:false});');
   assert.equal(sources[0].stopped, undefined);
   assert.equal(sources[1].stopped, true);
+});
+
+test('Pass starts the recorded strike at its onset; other cues and fallback are unchanged', () => {
+  const { run, sources } = fixture();
+  run('SFX.passKnock(); playBuffer({}); recordedKnock = { duration: .4 }; SFX.passKnock();');
+  assert.deepEqual(sources.map(s => s.startArgs), [[0, .555], [0, 0], [0, 0]]);
+  run('setFeedbackSettings({ sound: false }, { refreshUi: false }); SFX.passKnock();');
+  assert.equal(sources.length, 3);
 });

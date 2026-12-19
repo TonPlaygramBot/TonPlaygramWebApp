@@ -688,7 +688,7 @@ function createBuffer(ctx, durationSeconds, sampleFn) {
   return buffer;
 }
 
-function playBuffer(buffer, { gain = 0.5, playbackRate = 1 } = {}) {
+function playBuffer(buffer, { gain = 0.5, playbackRate = 1, startOffset = 0 } = {}) {
   const gainMultiplier = getSoundGainMultiplier();
   if (gainMultiplier <= 0 || !buffer) return;
   const ctx = ensureAudioContext();
@@ -699,7 +699,7 @@ function playBuffer(buffer, { gain = 0.5, playbackRate = 1 } = {}) {
   const g = ctx.createGain();
   g.gain.value = gain * gainMultiplier;
   src.connect(g).connect(ctx.destination);
-  src.start();
+  src.start(0, startOffset);
   trackGameplayCue(src);
 }
 
@@ -854,7 +854,13 @@ const SFX = {
   },
   passKnock() {
     if (document.hidden) return;
-    playBuffer(recordedKnock || sfxBuffers.placeFallback, { gain: 0.33, playbackRate: 0.94 });
+    // The recorded clip contains about .56s of lead-in. Seek only for
+    // tabletop Pass; the standard tile-placement cue starts as before.
+    const offset = 0.555;
+    const recorded = recordedKnock?.duration > offset ? recordedKnock : null;
+    playBuffer(recorded || sfxBuffers.placeFallback, {
+      gain: 0.33, playbackRate: 0.94, startOffset: recorded ? offset : 0
+    });
   },
   win() {
     playChimeSequence(
