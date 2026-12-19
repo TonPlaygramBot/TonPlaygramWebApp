@@ -96,13 +96,14 @@ export function texasFoldTouchPoint(seat, out = new THREE.Vector3()) {
   return out;
 }
 
-// Touch the side of the wager stack on the same clock as the chip meshes.
+// Visual contact only: the index approaches the far rim while the thumb
+// closes over the near rim, on the same clock as the original chip meshes.
 export function texasChipHandTouchPoint(seat, age, out = new THREE.Vector3()) {
   const { pickup, release } = TEXAS_CHIP_TIMING;
   const u = THREE.MathUtils.smoothstep(age, pickup, release);
   texasChipReleasePoint(seat,out)
     .lerp(seat.chipAnchor, 1 - u)
-    .addScaledVector(seat.forward, CARD_W * 0.15);
+    .addScaledVector(seat.forward, -CARD_W * 0.15);
   const chipHeight = CARD_W * 0.04;
   out.y += chipHeight * 1.65 + 4 * u * (1 - u) * chipHeight * 1.6;
   return out;

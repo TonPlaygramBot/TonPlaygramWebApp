@@ -5,7 +5,7 @@ import * as THREE from '../webapp/node_modules/three/build/three.module.js';
 import { GLTFLoader } from '../webapp/node_modules/three/examples/jsm/loaders/GLTFLoader.js';
 import { createOpponent } from '../webapp/src/pages/Games/shared/texasOpponents.js';
 import { texasChipHandTouchPoint, texasFoldTouchPoint } from '../webapp/src/pages/Games/shared/texasSeatAssets.js';
-import { CARD_W, seatSurface, TABLE_HEIGHT, TEXAS_FOLD_TIMING, TEXAS_CHIP_TIMING } from '../webapp/src/pages/Games/shared/texasSurface.js';
+import { CARD_W, seatSurface, texasChipReleasePoint, TABLE_HEIGHT, TEXAS_FOLD_TIMING, TEXAS_CHIP_TIMING } from '../webapp/src/pages/Games/shared/texasSurface.js';
 
 const source = readFileSync(new URL('../webapp/src/pages/Games/TexasHoldemArena.jsx', import.meta.url), 'utf8');
 const constants = source.slice(source.indexOf('const MODEL_SCALE ='), source.indexOf('const BACK_THICKNESS ='));
@@ -83,7 +83,14 @@ test('Poker’s authored finger skin clears the felt through fold and chip conta
       if (age>=pickup && age<=release) {
         pinchDistance=index.distanceTo(thumb);
         assert.ok(Math.abs(pinchDistance-CARD_W*.36) < .014, `Seat ${i}: pinch spans the chip ${pinchDistance}`);
-        assert.ok(index.distanceTo(texasChipHandTouchPoint(seat,age)) < .025, 'the index follows the existing chip target');
+        assert.ok(index.distanceTo(texasChipHandTouchPoint(seat,age)) < .025, 'the index follows the visual chip target');
+        const u = THREE.MathUtils.smoothstep(age, pickup, release);
+        const disk = texasChipReleasePoint(seat).lerp(seat.chipAnchor, 1-u);
+        const far = index.clone().sub(disk).setY(0), near = thumb.clone().sub(disk).setY(0);
+        assert.ok(far.dot(seat.forward) < -CARD_W*.10 && near.dot(seat.forward) > CARD_W*.1,
+          `Seat ${i}: both digits oppose around the chip, not just near one another`);
+        assert.ok(near.length() < CARD_W*.26 && far.length() < CARD_W*.22,
+          `Seat ${i}: both pads remain near the physical chip diameter`);
       }
       assert.ok(minimumSkinHeight() > TABLE_HEIGHT+.004, `Seat ${i} at ${age}: finger skin clears felt`);
     }
