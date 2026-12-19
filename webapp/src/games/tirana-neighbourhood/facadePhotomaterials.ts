@@ -1,3 +1,4 @@
+import {ringCurtainGLSL} from '../tirana-city-source/RingCurtainGlass';
 import {upperWallReliefGLSL} from './upperWallRelief';
 import {lowRiseReliefGLSL} from './lowRiseRelief';
 import {streetGlassWeatherUniform,upperPaneGLSL} from './upperFacade';
@@ -75,7 +76,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
   const responseReady = {value: 0};
   const oldCompile = material.onBeforeCompile;
   const oldKey = material.customProgramCacheKey;
-  material.customProgramCacheKey = () => oldKey.call(material) + ':civilian-facade-response-bays-v16:' + Number(reviewedPaintResponse) + ':' + modeledGlass;
+  material.customProgramCacheKey = () => oldKey.call(material) + ':civilian-facade-response-bays-v17:' + Number(reviewedPaintResponse) + ':' + modeledGlass;
   material.onBeforeCompile = (shader, renderer) => {
     oldCompile.call(material, shader, renderer);
     if(modeledGlass)shader.uniforms.tiranaGlassWeather=streetGlassWeatherUniform(material);
@@ -91,9 +92,9 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
       .replace('#include <map_fragment>', `
         // Keep the standard texture sample and its derivatives coherent.
         // Only recorded surfaces bypass the shared warm plaster and grain.
-        float sourceFinish = vCityFacade.z;
+        float sourceFinish = vCityFacade.z>14.5 && vCityFacade.y<=1.03 ? 6. : vCityFacade.z;
         bool taggedExterior = sourceFinish > 8.5;
-        bool reviewedPaint = ${reviewedPaintResponse ? "sourceFinish > 13.5" : "false"};
+        bool reviewedPaint = ${reviewedPaintResponse ? "abs(sourceFinish-14.)<.5" : "false"};
         vec3 beforePlaster = diffuseColor.rgb;
         #include <map_fragment>
         if (taggedExterior) diffuseColor.rgb = beforePlaster;
@@ -238,12 +239,13 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
           }
         }
         totalEmissiveRadiance *= projectedLight;
+        ${modeledGlass&&reviewedPaintResponse ? ringCurtainGLSL : ""}
       `)
       .replace('#include <roughnessmap_fragment>', `
         #include <roughnessmap_fragment>
         roughnessFactor = mix(roughnessFactor, clamp(responseTexel.b, .59, 1.0), responseWeight * .45);
         if (taggedExterior && !reviewedPaint) {
-          roughnessFactor = abs(sourceFinish-10.)<.5 ? .17 : abs(sourceFinish-11.)<.5 ? .39 :
+          roughnessFactor = sourceFinish>14.5 ? .30 : abs(sourceFinish-10.)<.5 ? .17 : abs(sourceFinish-11.)<.5 ? .39 :
                             abs(sourceFinish-12.)<.5 ? .82 : abs(sourceFinish-13.)<.5 ? .57 : .78;
         }
       `)
