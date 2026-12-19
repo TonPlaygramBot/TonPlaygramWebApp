@@ -1,0 +1,5 @@
+# Selitë: striped olive awning cloth
+
+The [IrdiIs street frame from February 12, 2026](https://panoramax.xyz/#pic=30e9399c-4a5b-4a54-a38f-225a4d000edf) at Gjergj Bubani / Robert Shvarc shows light stripes up the dark olive canvas and plain or differently colored neighboring awnings. The exact reviewed frontage is [OpenStreetMap way 424832544 version 5](https://www.openstreetmap.org/way/424832544/history/5), edge 11. This finish applies only to the two already-authored olive panels there; it does not infer the actual canopy dimensions, add panels, or copy photographic pixels.
+
+The existing merged trim material captures the striped cloth on the original two broad panel faces, with antialiased stripes that fade toward their average when too far to resolve. Railings, supports, neighboring beige fabric, wall, footprint, geometry, positions, collision, roadway, camera and assets remain unchanged. No new geometry, draw calls, textures, or texture samples. Geographic attribution: © OpenStreetMap contributors, ODbL 1.0.

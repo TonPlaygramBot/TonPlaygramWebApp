@@ -100,7 +100,7 @@ function appendCoping(e:FacadeEdge,top:number,p:number[],n:number[],uv:number[])
 }
 
 // Expand one unit box template into a single buffer per detailed wall.
-// Preserve geometry. Only front-facing reviewed surfaces use metric UVs.
+// Preserve geometry. Only selected faces of reviewed surfaces use metric UVs.
 function streetTrim(edge:FacadeEdge,base:number,parts:ReturnType<typeof reviewedFrontage>){
  const template=copingCorners??=copingTemplate(),count=template.length*parts.length;
  const positions=new Float32Array(count*3),normals=new Float32Array(count*3);
@@ -121,10 +121,10 @@ function streetTrim(edge:FacadeEdge,base:number,parts:ReturnType<typeof reviewed
    // The upper edge of an inclined awning is its inward -Z edge.
    const gain=part.recess?1-part.recess*(.5+(part.tilt?-v.z:v.y)):1;
    colors[i]=color.r*gain;colors[i+1]=color.g*gain;colors[i+2]=color.b*gain;
-   const finish=part.surface && v.nz>.9
+   const finish=part.surface && (part.surface===4 ? Math.abs(v.ny)>.9 : v.nz>.9)
     ? streetTrimUv(part.surface,
        (part.surface===3 ? .5+v.x*(edge.ux*nz-edge.uz*nx) : v.x+.5)*part.w,
-       (v.y+.5)*part.h)
+       part.surface===4 ? (v.z+.5)*part.d : (v.y+.5)*part.h)
     : null;
    uv[j++]=finish?.[0]??v.u;uv[j++]=finish?.[1]??v.v;i+=3;
   }

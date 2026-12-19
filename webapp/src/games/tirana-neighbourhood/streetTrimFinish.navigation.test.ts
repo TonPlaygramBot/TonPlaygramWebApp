@@ -28,7 +28,7 @@ for(const [id,mask,expectedCount] of [['1268839477',1,3],['1210708944',2,18],['1
     const u=uv.getX(i);
     if(u>=0&&u<=1)continue;
     marked++;
-    expect(mask===1?u>=2&&u<128:mask===2?u<=-2:u>=128).toBe(true);
+    expect(mask===1?u>=2&&u<128:mask===2?u<=-2&&u>-128:u>=128).toBe(true);
     expect(face.nx*normal.getX(i)+face.nz*normal.getZ(i)).toBeCloseTo(1,4);
    }
    if(mask===3){
@@ -49,3 +49,36 @@ for(const [id,mask,expectedCount] of [['1268839477',1,3],['1210708944',2,18],['1
   }
  });
 }
+
+test('Selitë: only the two confirmed olive cloth panels carry striped material coordinates',()=>{
+ const source=NEIGHBOURHOOD.buildings.find(b=>b.id==='424832544')!;
+ const building=reviewedBuildingHeight(source);
+ const rows=Array.from({length:building.visualLevels},(_,i)=>({y:(i+.52)*3.2}));
+ const edges=facadeEdges(building.p);
+ const parts=edges.flatMap(edge=>reviewedFrontage(building,edge,rows));
+ expect(parts.filter(p=>p.surface===4)).toEqual(
+  [1,3].map(i=>expect.objectContaining({color:0x626e4c,tilt:1.31,u:edges[11].length/8*5.5,y:rows[i].y+.1+.3,d:1.8})));
+ expect(reviewedFrontage(building,edges[10],rows).some(p=>p.surface===4)).toBe(false);
+
+ const wall=new T.MeshStandardMaterial({vertexColors:true}),glass=new T.MeshStandardMaterial();
+ const layer=new MappedBuildingCells([source],wall,glass,false,false,true);
+ const direct=layer.build([building],true,true);
+ try{
+  const mesh=direct.getObjectByName('Tirana street balconies and window bands') as T.Mesh;
+  const uv=mesh.geometry.getAttribute('uv'),normal=mesh.geometry.getAttribute('normal');
+  let marked=0;
+  for(let i=0;i<uv.count;i++){
+   const u=uv.getX(i);
+   if(u>=0&&u<=1)continue;
+   marked++;
+   expect(u).toBeLessThanOrEqual(-128);
+   expect(Math.abs(normal.getY(i))).toBeCloseTo(Math.cos(1.31),5);
+   expect([0,Math.fround(1.8)]).toContain(uv.getY(i));
+  }
+  expect(marked).toBe(24); // the two broad sides of two unchanged cloth boxes
+  expect(uv.count).toBe(parts.length*36);
+ }finally{
+  direct.traverse(node=>{if(node instanceof T.Mesh)node.geometry.dispose();});
+  layer.dispose();wall.dispose();glass.dispose();
+ }
+});
