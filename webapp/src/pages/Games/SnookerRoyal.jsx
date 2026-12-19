@@ -135,6 +135,7 @@ import { poolCueGuideResponse } from './poolRoyaleGuideResponse.js';
 import { clipGuideTravel } from './shared/billiardsGuideGeometry.js';
 import { inspectSnookerDirectContact, isSnookerObstructed } from '../../utils/snookerVisibility.js';
 import { resolveSnookerImpactAudio } from './snookerImpactAudio.js';
+import { snookerPortraitZoom } from './snookerPortraitFraming.ts';
 import { SnookerRoyalShotCamera, SNOOKER_PLAYER_FOLLOW_THROUGH_MS, snookerRoyalFallbackEye } from './snookerRoyalShotCamera.ts';
 import {
   buildSnookerRemoteHud,
@@ -16211,6 +16212,7 @@ const shotPowerRef = useRef(0);
 
         const humanShotCamera = new SnookerRoyalShotCamera();
         const humanEyeCamera = camera.clone();
+        const portraitPlayCamera = camera.clone();
         const SCALE = BALL_R / 0.0525;
         const cueLen = 1.5 * SCALE * CUE_LENGTH_MULTIPLIER;
         const opponentBroadcastCamera = camera.clone();
@@ -17308,6 +17310,24 @@ const shotPowerRef = useRef(0);
               );
               renderCamera.zoom = THREE.MathUtils.lerp(renderCamera.zoom, humanEyePose.zoom ?? 1, humanEyePose.blend);
               renderCamera.updateProjectionMatrix();
+            }
+          }
+          if (renderCamera === camera && !shooting && !shootingRef.current &&
+              !cueAnimating && !remoteShotActiveRef.current && !replayPlaybackActive &&
+              !topViewRef.current && !lookModeRef.current && !galleryState?.active &&
+              !hudRef.current?.inHand && !inHandPlacementModeRef.current &&
+              frameRef.current?.activePlayer === localSeatRef.current && cue?.active) {
+            const portraitZoom = snookerPortraitZoom(
+              camera, world, ballsRef.current, cue, uploadedTableMapping?.pockets ?? pocketCenters(),
+              BALL_CENTER_Y, BALL_R, cameraBlendRef.current
+            );
+            if (portraitZoom > 1 + 1e-4) {
+              // The active lens also feeds picking/highlights below. Keep the
+              // underlying camera clean for POI, shot and replay cutovers.
+              portraitPlayCamera.copy(camera, false);
+              portraitPlayCamera.zoom = portraitZoom;
+              portraitPlayCamera.updateProjectionMatrix();
+              renderCamera = portraitPlayCamera;
             }
           }
           if (lookTarget) {
