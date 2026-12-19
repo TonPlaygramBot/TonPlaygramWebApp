@@ -5103,7 +5103,10 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
     const activePlayer = Number.isInteger(gameState.activePlayer)
       ? gameState.players[gameState.activePlayer]
       : null;
-    if (activeChanged && gameState.status === 'PLAYING' && activePlayer?.isHuman) {
+    // A pass is acknowledged once at the knuckle contact, not again when
+    // turn ownership changes in that same commit.
+    if (activeChanged && gameState.lastAction?.type !== 'PASS' &&
+        gameState.status === 'PLAYING' && activePlayer?.isHuman) {
       if (muted) {
         audioStateRef.current = {
           tableIds,
@@ -5618,7 +5621,17 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
         kind: 'murlan', parent: arenaGroup, chairs: seatConfigs.map(seat => seat.chair),
         human: humanSeatIndex, tableHeight: TABLE_HEIGHT,
         handStyle: createMurlanOpponentFan(CARD_W), actorStature: MURLAN_LUDO_CAST,
-        seatedAnkleAdvance: MURLAN_LUDO_ANKLES
+        seatedAnkleAdvance: MURLAN_LUDO_ANKLES,
+        onPassKnock: () => {
+          const sound = soundsRef.current.turn;
+          if (!sound || document.hidden || isGameMuted() || getGameVolume() <= 0) return;
+          try {
+            sound.currentTime = 0;
+            void sound.play()?.catch(() => {});
+          } catch {
+            // Playback may be unavailable until the first user gesture.
+          }
+        }
       });
       let initialCharacterRoster = [];
       if (ENABLE_LEGACY_CHARACTER_SKINS && characterTheme) {
