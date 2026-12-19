@@ -51,7 +51,7 @@ test('Poker fits the actual Turi and Chess-reference bodies on the same adultsâ€
     const anchors = seatSurface(index, 2);
     const group = new THREE.Group();
     const chair = buildArenaChair({
-      style: 'velvet', width: dimensions.width, depth: dimensions.depth, backHeight: dimensions.backHeight,
+      style: 'club', width: dimensions.width, depth: dimensions.depth, backHeight: dimensions.backHeight,
       floorY: -dimensions.chairY, seatY: layout.seatTop, seatColor: '#302549', legColor: '#644b45'
     });
     const chairMeshes = [];
@@ -125,7 +125,7 @@ test('Poker fits the actual Turi and Chess-reference bodies on the same adultsâ€
   prior.root.position.y += layout.seatTop;
   priorGroup.add(prior.root);
   const priorChair = buildArenaChair({
-    style: 'velvet', width: baseline.width, depth: dimensions.depth, backHeight: baseline.backHeight,
+    style: 'club', width: baseline.width, depth: dimensions.depth, backHeight: baseline.backHeight,
     floorY: -dimensions.chairY, seatY: layout.seatTop
   }).chairTemplate;
   priorGroup.add(priorChair);
