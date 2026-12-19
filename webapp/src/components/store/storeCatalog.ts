@@ -1,3 +1,4 @@
+import { isRetiredArenaFurniture } from '../../config/retiredArenaFurniture.js';
 import { POOL_ROYALE_STORE_ITEMS, POOL_ROYALE_OPTION_LABELS } from '../../config/poolRoyaleInventoryConfig.js';
 import { SNOOKER_ROYALE_STORE_ITEMS, SNOOKER_ROYALE_OPTION_LABELS } from '../../config/snookerRoyalInventoryConfig.js';
 import { AIR_HOCKEY_STORE_ITEMS, AIR_HOCKEY_OPTION_LABELS } from '../../config/airHockeyInventoryConfig.js';
@@ -47,4 +48,4 @@ export const STORE_ITEMS: StoreItem[] = STORE_GAMES.flatMap(game=>game.items.map
   return {...item,slug:game.slug,gameName:game.name,displayLabel:game.labels[item.type]?.[item.optionId]||item.name,
     typeLabel:info.label,category:info.category,sourcePrice:item.price,price:item.fixedPrice ?? legacyStorePrice(item.price,priceMin,priceMax),
     key:`${game.slug}:${item.id}`,entitlementKey:entitlementKey({...item,slug:game.slug})};
-}));
+})).filter(item => !isRetiredArenaFurniture(item));

@@ -1,5 +1,7 @@
+import { isRetiredArenaFurniture } from '../../webapp/src/config/retiredArenaFurniture.js';
 import { Router } from 'express';
 import {careerStore} from './careerStore.js';
+import { arenaSignatureStore } from './arenaSignatureStore.js';
 import authenticate from '../middleware/auth.js';
 import selfTpgBalance from '../middleware/selfTpgBalance.js';
 import User from '../models/User.js';
@@ -157,6 +159,10 @@ async function handleTpcPurchase(req, res) {
     return res.status(400).json({ error: 'items required' });
   }
 
+  if (rawItems.some(isRetiredArenaFurniture)) {
+    return res.status(410).json({ error: 'These furniture items are retired in this game. Review Arena Signature in the Store.' });
+  }
+
   if (includesRetiredEnvironment(rawItems)) {
     return res.status(410).json({ error: 'Arena environments are included with the game. Please refresh the store.' });
   }
@@ -211,6 +217,7 @@ async function handleTpcPurchase(req, res) {
 // Signed-in player’s existing TonPlayGram balance.
 router.get('/tirana-streets/balance', selfTpgBalance);
 router.use('/tirana-streets', careerStore());
+router.use('/arena-signature', arenaSignatureStore());
 
 router.post('/purchase-v2', authenticate, handleTpcPurchase);
 

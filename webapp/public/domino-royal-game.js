@@ -9,7 +9,7 @@ import { clone as cloneSkeleton } from '/vendor/three/examples/jsm/utils/Skeleto
 import './flag-emojis.js';
 
 // Keep one game instance per mount even when the browser caches this module.
-export function startDominoRoyal(installTonPlayGramArena, createTablePlayers, fitSeatModel, buildArenaChair, arenaChairStyle) {
+export function startDominoRoyal(installTonPlayGramArena, createTablePlayers, fitSeatModel, buildArenaChair, arenaChairStyle, arenaSignature = null) {
 const instanceListeners = new AbortController();
 const listenerSignal = instanceListeners.signal;
 const urlParams = new URLSearchParams(window.location.search);
@@ -1037,6 +1037,8 @@ const FLOOR_RADIUS = TABLE_RADIUS * ARENA_GROWTH * 3.2;
 const CAMERA_TARGET_LIFT = 0.08 * MODEL_SCALE;
 const CAMERA_TARGET_EXTRA = 0.22 * MODEL_SCALE;
 const CAMERA_FOV = 48;
+const CAMERA_PORTRAIT_FOV = 28.5;
+const CAMERA_PORTRAIT_MIN_HEIGHT = 740;
 const CAMERA_NEAR = 0.1;
 const CAMERA_FAR = 5000;
 const CAMERA_MIN_POLAR = 0.92;
@@ -1105,6 +1107,9 @@ const USE_MINIMAL_STAGE = true;
 
 const VIEW_MODES = Object.freeze({ threeD: '3d', twoD: '2d' });
 let cameraViewMode = VIEW_MODES.threeD;
+let portraitBoardWide = false;
+let widenPortraitAfterGesture = false;
+let hasDominoPointerContact = () => false;
 
 function normalizeAvatarSource(src = '') {
   const trimmed = src.trim();
@@ -1428,8 +1433,8 @@ function getViewportMetrics() {
   return { width, height, isPortrait };
 }
 
-function computeDesiredCameraPosition() {
-  const { isPortrait } = getViewportMetrics();
+function computeDesiredCameraPosition(allowPortraitLens = true) {
+  const { isPortrait, height } = getViewportMetrics();
 
   const seat = seatBasisForIndex(HUMAN_SEAT_INDEX);
   const seatHeight = CHAIR_BASE_HEIGHT + SEAT_THICKNESS;
@@ -1455,8 +1460,9 @@ function computeDesiredCameraPosition() {
     // A seven-tile rack needs more width on tall phones. Moving back and
     // up together keeps its near edge and the far chair inside the frustum.
     const extra = THREE.MathUtils.clamp((0.47 - camera.aspect) * 4, 0, 0.55);
-    desiredPosition.addScaledVector(seat.forward, -0.75 - extra);
-    desiredPosition.y += 0.36 + extra * 0.45;
+    const perspective = allowPortraitLens && !portraitBoardWide && height >= CAMERA_PORTRAIT_MIN_HEIGHT;
+    desiredPosition.addScaledVector(seat.forward, -0.75 - extra - (perspective ? 2 : 0));
+    desiredPosition.y += 0.36 + extra * 0.45 + (perspective ? 0.60 : 0);
   } else if (createTablePlayers) {
     // Keep the upright touch rack below the chain after a rotation.
     desiredPosition.addScaledVector(seat.forward, -0.23);
@@ -1537,9 +1543,9 @@ function getDesiredCameraPosition(target = getActiveCameraTarget()) {
   return computeDesiredCameraPosition();
 }
 
-function getSeatedCameraLockedPosition() {
+function getSeatedCameraLockedPosition(allowPortraitLens = true) {
   const target = getActiveCameraTarget();
-  const desiredPosition = computeDesiredCameraPosition();
+  const desiredPosition = computeDesiredCameraPosition(allowPortraitLens);
   return clampCameraPosition(desiredPosition, target);
 }
 
@@ -1590,6 +1596,9 @@ function clampCameraPosition(position, target = getActiveCameraTarget()) {
 }
 
 function positionCameraForViewport({ force = false } = {}) {
+  const { isPortrait, height } = getViewportMetrics();
+  camera.fov = createTablePlayers && !portraitBoardWide && cameraViewMode === VIEW_MODES.threeD && isPortrait &&
+    height >= CAMERA_PORTRAIT_MIN_HEIGHT ? CAMERA_PORTRAIT_FOV : CAMERA_FOV;
   fitCamera();
   fitTopDownCamera();
   applyCameraConstraints();
@@ -1624,7 +1633,7 @@ function positionCameraForViewport({ force = false } = {}) {
   controls.update();
 }
 
-function getTurnSeatTarget(index, target) {
+function getTurnSeatTarget(index, target, allowPortraitLens = true) {
   const focusSeat = seatBasisForIndex(visualSeat(index));
   const focusCenter = getActiveCameraTarget();
   const isSideSeat = Math.abs(focusSeat.position.x) > Math.abs(focusSeat.position.z);
@@ -1638,11 +1647,13 @@ function getTurnSeatTarget(index, target) {
     target.x +=
       Math.sign(focusSeat.position.x || 0) * CAMERA_TURN_SIDE_SEAT_SCREEN_OFFSET;
   }
-  target.y = TABLE_HEIGHT + CAMERA_TARGET_LIFT + CAMERA_TARGET_EXTRA * 0.5;
+  target.y = TABLE_HEIGHT + CAMERA_TARGET_LIFT + CAMERA_TARGET_EXTRA * 0.5 +
+    (allowPortraitLens && camera.fov === CAMERA_PORTRAIT_FOV ? 0.30 : 0);
   return target;
 }
 
 function updateTurnCameraFocus() {
+  if (widenPortraitAfterGesture) applyQueuedPortraitWidening();
   if (cameraHasUserControl || cameraViewMode === VIEW_MODES.twoD) return;
 
   if (!Number.isInteger(current)) {
@@ -2438,20 +2449,21 @@ let chairTemplateBounds = null;
 let chairBuildToken = 0;
 const chairTemplateCache = new Map();
 
-function buildProceduralChairTemplate(theme) {
+function buildProceduralChairTemplate(theme, signature = null) {
   if (buildArenaChair) {
     const unit = TABLE_HEIGHT / 0.76;
-    const original = buildArenaChair({
-      width: 0.74 * unit,
-      depth: 0.65 * unit,
+    const dimensions = {
+      width: 0.98 * unit,
+      depth: 0.68 * unit,
       seatY: 0.46 * unit,
-      backHeight: 0.78 * unit,
+      backHeight: 0.94 * unit,
       style: arenaChairStyle?.(theme?.id) || 'club',
       seatColor: theme?.seatColor ?? DEFAULT_CHAIR_THEME.seatColor,
       legColor: theme?.legColor ?? DEFAULT_CHAIR_THEME.legColor
-    });
+    };
+    const original = signature?.buildChair?.(dimensions) ?? buildArenaChair(dimensions);
     chairTemplateBounds = new THREE.Box3().setFromObject(original.chairTemplate);
-    return { ...original, preserveMaterials: false };
+    return { ...original, preserveMaterials: Boolean(signature?.buildChair) };
   }
   const chair = new THREE.Group();
   const seatMaterial = new THREE.MeshStandardMaterial({
@@ -2563,7 +2575,7 @@ function extractChairMaterials(model) {
 async function ensureMurlanChairTemplate(theme = null) {
   if (chairTemplatePromise) return chairTemplatePromise;
   chairTemplatePromise = (async () => {
-    if (buildArenaChair) return buildProceduralChairTemplate(theme);
+    if (buildArenaChair) return buildProceduralChairTemplate(theme, arenaSignature);
     if (theme?.source === 'polyhaven' && theme?.assetId) {
       const model = await loadPolyhavenModel(theme.assetId, {
         preserveGltfTextureMapping: theme.preserveMaterials ?? true
@@ -2627,7 +2639,7 @@ async function ensureChairTemplateForTheme(theme) {
   const key = theme?.id || 'default';
   if (chairTemplateCache.has(key)) return chairTemplateCache.get(key);
   const promise = (async () => {
-    if (buildArenaChair) return buildProceduralChairTemplate(theme);
+    if (buildArenaChair) return buildProceduralChairTemplate(theme, arenaSignature);
     if (theme?.source === 'polyhaven' && theme?.assetId) {
       try {
         const model = await loadPolyhavenModel(theme.assetId, {
@@ -3822,6 +3834,7 @@ function getVisibleTableSetupSections() {
     TABLE_THEME_OPTIONS[appearance.tableTheme] ?? DEFAULT_TABLE_THEME_OPTION;
   const showFinishAndCloth = isTableFinishTheme(selectedTheme?.id);
   return TABLE_SETUP_SECTIONS.filter((section) => {
+    if (arenaSignature?.tableOptions && ['tableTheme', 'tableWood', 'tableCloth', 'tableBase', 'chairTheme'].includes(section.key)) return false;
     if (section.key === 'tableWood' || section.key === 'tableCloth') {
       return showFinishAndCloth;
     }
@@ -5268,12 +5281,15 @@ const tableMaterials = {
 function updateTableMaterials() {
   const wood =
     TABLE_WOOD_OPTIONS[appearance.tableWood] ?? TABLE_WOOD_OPTIONS[0];
+  const signatureVeneer = arenaSignature?.tableOptions?.woodOption?.color;
   const { preset, grain } = resolveWoodComponents(wood);
-  const sharedKey = `domino-wood-${wood?.id ?? preset.id ?? 'default'}`;
+  const mapped = signatureVeneer ? new THREE.Color(signatureVeneer)
+    .getHSL({}, THREE.SRGBColorSpace) : null;
+  const sharedKey = `domino-wood-${signatureVeneer ?? wood?.id ?? preset.id ?? 'default'}`;
   applyWoodTextures(tableMaterials.top, {
-    hue: preset.hue,
-    sat: preset.sat,
-    light: preset.light,
+    hue: mapped ? mapped.h * 360 : preset.hue,
+    sat: mapped ? mapped.s * 100 : preset.sat,
+    light: mapped ? mapped.l * 100 : preset.light,
     contrast: preset.contrast,
     repeat: grain?.frame?.repeat ?? grain?.rail?.repeat ?? { x: 0.24, y: 0.38 },
     rotation: grain?.frame?.rotation ?? 0,
@@ -5281,15 +5297,15 @@ function updateTableMaterials() {
     roughnessBase: 0.16,
     roughnessVariance: 0.28,
     sharedKey,
-    mapUrl: grain?.frame?.mapUrl ?? grain?.rail?.mapUrl,
+    mapUrl: mapped ? undefined : grain?.frame?.mapUrl ?? grain?.rail?.mapUrl,
     roughnessMapUrl:
-      grain?.frame?.roughnessMapUrl ?? grain?.rail?.roughnessMapUrl,
-    normalMapUrl: grain?.frame?.normalMapUrl ?? grain?.rail?.normalMapUrl
+      mapped ? undefined : grain?.frame?.roughnessMapUrl ?? grain?.rail?.roughnessMapUrl,
+    normalMapUrl: mapped ? undefined : grain?.frame?.normalMapUrl ?? grain?.rail?.normalMapUrl
   });
   applyWoodTextures(tableMaterials.rim, {
-    hue: preset.hue,
-    sat: preset.sat,
-    light: preset.light,
+    hue: mapped ? mapped.h * 360 : preset.hue,
+    sat: mapped ? mapped.s * 100 : preset.sat,
+    light: mapped ? mapped.l * 100 : preset.light,
     contrast: preset.contrast,
     repeat: grain?.rail?.repeat ?? grain?.frame?.repeat ?? { x: 0.12, y: 0.62 },
     rotation: grain?.rail?.rotation ?? 0,
@@ -5297,22 +5313,22 @@ function updateTableMaterials() {
     roughnessBase: 0.18,
     roughnessVariance: 0.32,
     sharedKey,
-    mapUrl: grain?.rail?.mapUrl ?? grain?.frame?.mapUrl,
+    mapUrl: mapped ? undefined : grain?.rail?.mapUrl ?? grain?.frame?.mapUrl,
     roughnessMapUrl:
-      grain?.rail?.roughnessMapUrl ?? grain?.frame?.roughnessMapUrl,
-    normalMapUrl: grain?.rail?.normalMapUrl ?? grain?.frame?.normalMapUrl
+      mapped ? undefined : grain?.rail?.roughnessMapUrl ?? grain?.frame?.roughnessMapUrl,
+    normalMapUrl: mapped ? undefined : grain?.rail?.normalMapUrl ?? grain?.frame?.normalMapUrl
   });
   if (!tableMaterials.top.map) {
-    tableMaterials.top.color.set(wood.baseHex);
+    tableMaterials.top.color.set(signatureVeneer ?? wood.baseHex);
   }
   if (!tableMaterials.rim.map) {
-    tableMaterials.rim.color.set(wood.rimHex ?? wood.baseHex);
+    tableMaterials.rim.color.set(signatureVeneer ?? wood.rimHex ?? wood.baseHex);
   }
-  tableMaterials.accent.color.set(wood.accentHex);
+  tableMaterials.accent.color.set(arenaSignature?.tableOptions?.baseOption?.trimColor ?? wood.accentHex);
   tableMaterials.accent.needsUpdate = true;
 
   const cloth =
-    TABLE_CLOTH_OPTIONS[appearance.tableCloth] ?? TABLE_CLOTH_OPTIONS[0];
+    arenaSignature?.tableOptions?.clothOption ?? TABLE_CLOTH_OPTIONS[appearance.tableCloth] ?? TABLE_CLOTH_OPTIONS[0];
   tableMaterials.felt.color.set(0xffffff);
   tableMaterials.felt.emissive.set(
     cloth.emissive ?? adjustHexColor(cloth.feltTop, 0.2)
@@ -5333,9 +5349,9 @@ function updateTableMaterials() {
 
   const base =
     TABLE_BASE_OPTIONS[appearance.tableBase] ?? TABLE_BASE_OPTIONS[0];
-  tableMaterials.base.color.set(base.base);
-  tableMaterials.column.color.set(base.column);
-  tableMaterials.trim.color.set(base.trim);
+  tableMaterials.base.color.set(arenaSignature?.tableOptions?.baseOption?.baseColor ?? base.base);
+  tableMaterials.column.color.set(arenaSignature?.tableOptions?.baseOption?.columnColor ?? arenaSignature?.tableOptions?.baseOption?.baseColor ?? base.column);
+  tableMaterials.trim.color.set(arenaSignature?.tableOptions?.baseOption?.trimColor ?? base.trim);
 }
 updateTableMaterials();
 
@@ -6189,6 +6205,30 @@ const RAIL_TOP = CLOTH_TOP + 0.04 * MODEL_SCALE;
   proceduralTableG.add(column);
   tableParts.column = column;
   proceduralTableParts.push(column);
+
+  const plaqueMap = arenaSignature?.createBrandPlateTexture?.({
+    resolveTextureAnisotropy: () => renderer.capabilities.getMaxAnisotropy()
+  });
+  if (plaqueMap) {
+    const width = TABLE_OUTER_RADIUS * 0.32;
+    const depth = width * 0.25;
+    const plaque = new THREE.Mesh(
+      new THREE.PlaneGeometry(width, depth),
+      new THREE.MeshStandardMaterial({ map: plaqueMap, roughness: 0.44, metalness: 0.25 })
+    );
+    plaque.name = 'TonPlayGram Pool Royal plaque';
+    plaque.rotation.x = -Math.PI / 2;
+    const angle = Math.PI / 4;
+    plaque.rotateZ(-angle);
+    plaque.position.set(
+      TABLE_OUTER_RADIUS * 0.89 * Math.sin(angle),
+      RIM_BASE_Y + RIM_THICK + RIM_BEVEL * 1.06,
+      TABLE_OUTER_RADIUS * 0.89 * Math.cos(angle)
+    );
+    plaque.userData.arenaSignaturePlaque = true;
+    proceduralTableG.add(plaque);
+    proceduralTableParts.push(plaque);
+  }
 
   // Base and trim intentionally omitted to remove the oversized pedestal.
 })();
@@ -7059,6 +7099,11 @@ function createOptionPreview(key, option) {
 function refreshConfigUI() {
   if (!configSectionsEl) return;
   configSectionsEl.replaceChildren();
+  if (arenaSignature) {
+    const summary = document.createElement('p');
+    summary.textContent = (arenaSignature.label || 'Existing arena styles') + ' · Equip a Signature set in Store before the next match.';
+    configSectionsEl.appendChild(summary);
+  }
   getVisibleTableSetupSections().forEach((section) => {
     const wrapper = document.createElement('div');
     wrapper.className = 'config-section';
@@ -8150,6 +8195,8 @@ async function rebuildDominoCharactersForChairs() {
     seatedPlayers = createTablePlayers({
       parent: tableG, chairs: Array.from({length: N}, (_, i) => chairs[visualSeat(i)]),
       human, tableHeight: TABLE_HEIGHT, kind: 'domino',
+      actorStature: {local: 2.6, opponent: 2.76},
+      seatedAnkleAdvance: {local: 0.125, opponent: 0.165},
       load: async url => (await new GLTFLoader().loadAsync(url)).scene
     });
     return;
@@ -8963,10 +9010,23 @@ function computeHandSlotPosition(
 // clip the end tiles, then centre two rows above the action buttons.
 function fitLocalDominoRack(hand, railY, rightEdge) {
   if (!hand?.length || cameraViewMode !== VIEW_MODES.threeD) return;
-  const view = new THREE.PerspectiveCamera(camera.fov, camera.aspect, camera.near, camera.far);
-  const eye = view.position.copy(getSeatedCameraLockedPosition());
-  view.lookAt(getTurnSeatTarget(human, new THREE.Vector3()));
+  const transferPortraitRack = camera.fov === CAMERA_PORTRAIT_FOV;
+  const view = new THREE.PerspectiveCamera(transferPortraitRack ? CAMERA_FOV : camera.fov, camera.aspect, camera.near, camera.far);
+  const eye = view.position.copy(getSeatedCameraLockedPosition(!transferPortraitRack));
+  view.lookAt(getTurnSeatTarget(human, new THREE.Vector3(), !transferPortraitRack));
   view.updateMatrixWorld();
+  let receivingView = null;
+  let recipientRotation = null;
+  let recipientDepth = 1;
+  if (transferPortraitRack) {
+    receivingView = new THREE.PerspectiveCamera(camera.fov, camera.aspect, camera.near, camera.far);
+    receivingView.position.copy(getSeatedCameraLockedPosition());
+    receivingView.lookAt(getTurnSeatTarget(human, new THREE.Vector3()));
+    receivingView.updateMatrixWorld();
+    recipientRotation = receivingView.quaternion.clone().multiply(view.quaternion.clone().invert());
+    recipientDepth = Math.tan(THREE.MathUtils.degToRad(view.fov / 2)) /
+      Math.tan(THREE.MathUtils.degToRad(receivingView.fov / 2));
+  }
   const center = computeHandSlotPosition(human, 0, 1);
   const width = DOMINO_WIDTH * HUMAN_PLAYER_HAND_TILE_SCALE;
   const step = computeHandSlotPosition(human, 1, 2).x * 2;
@@ -8989,7 +9049,10 @@ function fitLocalDominoRack(hand, railY, rightEdge) {
     availableWidth / (columns * step),
     Math.max(0.6, (ceiling - floor) / (rows * pitch))
   );
-  const y = Math.max(center.y, floor + rows * pitch * scale / 2);
+  // Telephoto seating leaves the original touch strip just above the rail,
+  // separate from the stock and playing surface.
+  const railCenteredY = floor + rows * pitch * scale / 2;
+  const y = transferPortraitRack ? railCenteredY : Math.max(center.y, railCenteredY);
   hand.forEach((tile, i) => {
     if (!tile.mesh) return;
     const row = Math.floor(i / columns);
@@ -9000,8 +9063,20 @@ function fitLocalDominoRack(hand, railY, rightEdge) {
     const draw = drawAnimations.find(anim => anim.tile === tile);
     const size = draw?.endScale ?? tile.mesh.scale;
     const position = draw?.end ?? tile.mesh.position;
+    const facing = draw?.endQuat ?? tile.mesh.quaternion;
+    const rackFacing = tile.mesh.userData.rackFacing ??= facing.clone();
+    facing.copy(rackFacing);
+    if (recipientRotation) facing.premultiply(recipientRotation);
     size.multiplyScalar(width * scale / size.x);
     position.set(x * step * scale, y + ((rows - 1) / 2 - row) * pitch * scale, center.z);
+    if (receivingView) {
+      // Preserve the original physical rack centres in the local-turn image.
+      // Equal screen-space centres and scale result from compensating the
+      // narrower cone with camera-relative depth, not changing tile dimensions.
+      position.applyMatrix4(view.matrixWorldInverse);
+      position.z *= recipientDepth;
+      position.applyMatrix4(receivingView.matrixWorld);
+    }
   });
 }
 
@@ -9203,8 +9278,49 @@ function dominoTurnAction() {
   return boneyard.length ? 'draw' : 'pass';
 }
 
+function dominoPortraitFitsPoints(points, project) {
+  // Leave a gutter for the entire tile, both end markers, and camera easing.
+  return points.every(point => {
+    const projected = project(point);
+    return Math.abs(projected.x) <= .88 && Math.abs(projected.y) <= .90 && Math.abs(projected.z) < 1;
+  });
+}
+
+function applyQueuedPortraitWidening() {
+  if (!widenPortraitAfterGesture || cameraViewMode !== VIEW_MODES.threeD ||
+      selectedTile || hasDominoPointerContact()) return;
+  widenPortraitAfterGesture = false;
+  if (portraitBoardWide) return;
+  portraitBoardWide = true; // Stay wide until the next hand; no per-turn camera flicker.
+  positionCameraForViewport({ force: true });
+  layoutLocalDominoRack();
+}
+
+function checkPortraitBoardFraming(action) {
+  if (camera.fov !== CAMERA_PORTRAIT_FOV || action === 'wait' || !ends || portraitBoardWide) return;
+  const view = new THREE.PerspectiveCamera(camera.fov, camera.aspect, camera.near, camera.far);
+  view.position.copy(getSeatedCameraLockedPosition());
+  view.lookAt(getTurnSeatTarget(human, new THREE.Vector3()));
+  view.updateMatrixWorld();
+  const positions = chain.map(({x,z})=>({x,z}));
+  for (const key of ['L','R']) {
+    const marker = nextCandidate(ends[key]);
+    if (marker) positions.push({x:marker.nx,z:marker.nz});
+  }
+  const half = DOMINO_LENGTH * .65;
+  const boundCorners = positions.flatMap(({x,z}) => [
+    [x-half,z-half], [x-half,z+half], [x+half,z-half], [x+half,z+half]
+  ]);
+  const project = ([x,z]) => piecesG.localToWorld(new THREE.Vector3(x,CHAIN_TILE_Y,z)).project(view);
+  if (!dominoPortraitFitsPoints(boundCorners, project)) {
+    widenPortraitAfterGesture = true;
+    applyQueuedPortraitWidening();
+  }
+}
+
 function refreshTurnControls() {
   const action = dominoTurnAction();
+  checkPortraitBoardFraming(action);
   enableDominoControl(btnDraw, action === 'draw');
   enableDominoControl(btnPass, action === 'pass');
   updateDominoRack(action);
@@ -9717,6 +9833,9 @@ function startGame({ resetRace = true } = {}) {
   clearSelectedHighlight();
   chain = [];
   ends = null;
+  portraitBoardWide = false;
+  widenPortraitAfterGesture = false;
+  positionCameraForViewport({ force: true });
   usedTileKeys.clear();
   gameFinished = false;
   winnerIndex = null;
@@ -10515,6 +10634,7 @@ function bindDominoGestures(canvas, pick, commit, look, zoom, signal) {
   win?.addEventListener('pointercancel', outside, { capture: true, signal });
   win?.addEventListener('blur', reset, { signal });
   signal.addEventListener('abort', reset, { once: true });
+  reset.hasContacts = () => contacts.size > 0;
   return reset;
 }
 
@@ -10531,6 +10651,7 @@ const resetDominoGesture = bindDominoGestures(
   },
   listenerSignal
 );
+hasDominoPointerContact = resetDominoGesture.hasContacts;
 
 function drawDominoHand() {
   if (dominoTurnAction() !== 'draw') return;
@@ -11577,16 +11698,25 @@ function resolvePrecisionPlacementPosition(anim, t) {
   );
 }
 
+function dominoPlacementRotation(t, seatedMove) {
+  // Keep the selected tile steady as the fingers close. Finish flattening
+  // during flight so the piece slides, rather than tips, across the cloth.
+  return seatedMove
+    ? smoothPlacementStep(0.48, 0.89, t)
+    : smoothPlacementStep(PLACE_ANIM_LIFT_END, PLACE_ANIM_LOWER_END, t);
+}
+
 function updatePlacementAnimations(now) {
   const timestamp = Number.isFinite(now) ? now : performance.now();
   for (let i = placementAnimations.length - 1; i >= 0; i--) {
     const anim = placementAnimations[i];
     const elapsed = timestamp - anim.startTime;
     const duration = anim.duration || PLACE_ANIM_DURATION;
-    const t = duration > 0 ? Math.min(1, elapsed / duration) : 1;
-    const rotateT = smoothPlacementStep(PLACE_ANIM_LIFT_END, PLACE_ANIM_LOWER_END, t);
+    const t = duration > 0 ? Math.max(0, Math.min(1, elapsed / duration)) : 1;
+    const seatedMove = Boolean(anim.move && seatedPlayers);
+    const rotateT = dominoPlacementRotation(t, seatedMove);
 
-    if (anim.move && seatedPlayers) seatedPlayers.place(anim.move, t, anim.mesh.position);
+    if (seatedMove) seatedPlayers.place(anim.move, t, anim.mesh.position);
     else anim.mesh.position.copy(resolvePrecisionPlacementPosition(anim, t));
     if (anim.endQuat && anim.startQuat) {
       const quat = anim.startQuat.clone().slerp(anim.endQuat, rotateT);
@@ -11707,6 +11837,11 @@ function shutdownDominoRoyal(reason = 'unknown') {
   isGameShuttingDown = true;
   instanceListeners.abort();
   venue.dispose();
+  const plaque = proceduralTableG.children.find(child => child.userData?.arenaSignaturePlaque);
+  if (plaque) {
+    disposeObjectResources(plaque);
+    plaque.removeFromParent();
+  }
   ++chairBuildToken;
   seatedPlayers?.dispose();
   seatedPlayers = null;

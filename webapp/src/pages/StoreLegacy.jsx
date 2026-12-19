@@ -1,3 +1,4 @@
+import { isRetiredArenaFurniture } from '../config/retiredArenaFurniture.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import * as THREE from 'three';
@@ -1849,7 +1850,7 @@ export default function Store() {
   }, [labelResolvers, ownedCheckers, storeItemsBySlug, typeLabelResolver]);
 
   const ownedMarketplaceItems = useMemo(
-    () => baseMarketplaceItems.filter((item) => item.owned),
+    () => baseMarketplaceItems.filter((item) => item.owned && !isRetiredArenaFurniture(item)),
     [baseMarketplaceItems]
   );
 
@@ -1874,7 +1875,7 @@ export default function Store() {
   }, [ownedMarketplaceItems, showListModal]);
 
   const allMarketplaceItems = useMemo(
-    () => [...baseMarketplaceItems, ...myCreatorListings],
+    () => [...baseMarketplaceItems, ...myCreatorListings].filter(item => !isRetiredArenaFurniture(item)),
     [baseMarketplaceItems, myCreatorListings]
   );
 
@@ -1926,7 +1927,7 @@ export default function Store() {
     [allMarketplaceItems, applyFilters]
   );
   const filteredUserListings = useMemo(
-    () => applyFilters(myCreatorListings),
+    () => applyFilters(myCreatorListings.filter(item => !isRetiredArenaFurniture(item))),
     [applyFilters, myCreatorListings]
   );
   const visibleItems = showMyListings ? filteredUserListings : filteredItems;
@@ -2094,6 +2095,10 @@ export default function Store() {
       ? items.filter(Boolean)
       : [items].filter(Boolean);
     if (!payload.length) return;
+    if (payload.some(isRetiredArenaFurniture)) {
+      setInfo('These furniture items are retired in this game. Review the Arena Signature sets.');
+      return;
+    }
     const fallbackSnapshot = getLastStorePurchaseSnapshot();
     const fallbackAccountId = fallbackSnapshot?.accountId || '';
     const resolvedAccountId = poolRoyalAccountId(
