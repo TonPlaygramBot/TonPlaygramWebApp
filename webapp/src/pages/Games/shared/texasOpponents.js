@@ -146,7 +146,7 @@ export function createOpponent(source,theme,layout) {
       const { pickup, release, rest } = TEXAS_CHIP_TIMING;
       const age = phase * rest;
       const extension = THREE.MathUtils.smoothstep(age, pickup, release);
-      reach = (.52 + .24 * extension) * THREE.MathUtils.smoothstep(age, 0, pickup) *
+      reach = (.52 + .29 * extension) * THREE.MathUtils.smoothstep(age, 0, pickup) *
         (1 - THREE.MathUtils.smoothstep(age, release, rest));
     }
     spine.rotation.x = spineRest.x+.058+breathe+reach;

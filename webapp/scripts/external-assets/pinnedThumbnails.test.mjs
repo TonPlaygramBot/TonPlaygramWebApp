@@ -10,7 +10,7 @@ const PIN=JSON.parse(await readFile(new URL('./source-lock.json',import.meta.url
 const names=(await readdir(new URL('./pinned-thumbnails/',import.meta.url))).filter(p=>p.endsWith('.png'));
 const urls=names.map(n=>BASE+n+'?width=256&height=256');
 test('clean frozen import and manifest verification accept all bundled previews without contacting upstream',async()=>{
- assert.equal(urls.length,35);
+ assert.equal(urls.length,41);
  const dir=await mkdtemp(join(tmpdir(),'pinned-preview-'));
  const inventory={groups:urls.map((url,i)=>({id:String(i),candidates:[url]}))};
  try{
