@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import useTelegramBackButton from '../hooks/useTelegramBackButton.js';
 import Storefront from '../components/store/Storefront';
+import ArenaSignatureStore from '../components/store/ArenaSignatureStore';
 import { STORE_GAMES, STORE_ITEMS } from '../components/store/storeCatalog';
 import { useStoreAccount } from '../components/store/useStoreAccount';
 // Existing creator listings are preserved rather than reimplemented.
@@ -12,6 +13,8 @@ function NewStore() {
   const account=useStoreAccount();
   const game=STORE_GAMES.some(entry=>entry.slug===gameSlug)?gameSlug!:'all';
   return <Storefront key={account.accountId||'guest'} items={STORE_ITEMS} games={STORE_GAMES} game={game}
+    arenaSignature={['all', 'domino-royal', 'murlanroyale', 'texasholdem', 'ludobattleroyal'].includes(game)
+      ? <ArenaSignatureStore accountId={account.accountId} onWalletChanged={()=>void account.refresh()}/> : undefined}
     onGameChange={slug=>navigate(`/store/${slug}`)} isOwned={account.isOwned}
     balance={account.balance} linked={account.linked} processing={account.processing}
     balanceError={account.balanceError} onRefresh={()=>void account.refresh()}

@@ -130,8 +130,9 @@ function createFoldElbowClearance(bones) {
     upper.getWorldPosition(shoulder);
     elbow.getWorldPosition(localElbow);
     arena.worldToLocal(localElbow);
-    const rim = THREE.MathUtils.clamp((TABLE_RADIUS+.16-Math.hypot(localElbow.x,localElbow.z))/.18,0,1);
-    const lift = (surfaceY+.10-localElbow.y)*press*rim;
+    // A larger fitted sleeve needs clearance before the elbow centre reaches the rim.
+    const rim = THREE.MathUtils.clamp((TABLE_RADIUS+.29-Math.hypot(localElbow.x,localElbow.z))/.21,0,1);
+    const lift = (surfaceY+.12-localElbow.y)*press*rim;
     if (lift <= 0) return;
     wrist.getWorldPosition(axis).sub(shoulder).normalize();
     elbow.getWorldPosition(bend).sub(shoulder);

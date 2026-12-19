@@ -1,3 +1,5 @@
+import ArenaSignatureScene from '../../games/shared/ArenaSignatureScene.jsx';
+import { arenaSignatureTableOptions, buildArenaSignatureChair } from '../../games/shared/arenaSignatureCollection.js';
 import useGameOrientation from '../../hooks/useGameOrientation.js';
 import { currencyLabel } from '../../utils/currencyDisplay.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -249,13 +251,15 @@ const TEXAS_REFERENCE_HUMAN_THEMES = Object.freeze(Array.from({ length: 7 }, (_,
   id: 'board-reference-' + (i + 1), model: 'chess', build: 1, preserveMaterials: true
 })));
 const TEXAS_ARENA_UNITS_PER_METRE = 1.82;
-// Raise both original rigs and give the seat shell a broader silhouette
-// without lengthening the chair footprint toward cards or adjacent seats.
+// Match the Ludo opponents’ apparent size in the default portrait view.
+// Leave Turi’s existing look-back framing and the chair depth/anchors alone.
 const TEXAS_HUMAN_PRESENTATION_SCALE = 1.14;
-const TEXAS_CHAIR_PRESENTATION_SCALE = 1.18;
+const TEXAS_OPPONENT_PRESENTATION_SCALE = 1.23;
+const TEXAS_CHAIR_PRESENTATION_SCALE = 1.205;
 const TEXAS_CHAIR_WIDTH = SEAT_WIDTH * TEXAS_CHAIR_PRESENTATION_SCALE;
-const TEXAS_CHAIR_BACK_HEIGHT = BACK_HEIGHT * TEXAS_CHAIR_PRESENTATION_SCALE;
+const TEXAS_CHAIR_BACK_HEIGHT = BACK_HEIGHT * 1.635;
 const TEXAS_HUMAN_TARGET_HEIGHT = SEAT_WIDTH * 2.7 * TEXAS_HUMAN_PRESENTATION_SCALE;
+const TEXAS_OPPONENT_TARGET_HEIGHT = SEAT_WIDTH * 2.7 * TEXAS_OPPONENT_PRESENTATION_SCALE;
 const TEXAS_MURLAN_SEATED_OFFSET_Y = -0.92;
 const TEXAS_MURLAN_SEATED_OFFSET_Z = -0.24;
 const TEXAS_MURLAN_CHARACTER_EXTRA_OUTWARD_OFFSET = 0.88;
@@ -1133,9 +1137,9 @@ async function loadPolyhavenModel(assetId, renderer = null) {
 
 const shouldPreserveChairMaterials = (theme) => Boolean(theme?.preserveMaterials || theme?.source === 'polyhaven');
 
-function createTexasTable(options) {
+function createTexasTable({ signatureSet, shapeOption, ...options }) {
   const info = createMurlanStyleTable({
-    ...options, tableRadius: TABLE_RADIUS, tableHeight: TABLE_HEIGHT, includeBase: true,
+    ...options, ...arenaSignatureTableOptions(signatureSet), brandPlateStyle: 'pool-royal', shapeOption, tableRadius: TABLE_RADIUS, tableHeight: TABLE_HEIGHT, includeBase: true,
     topThicknessScale: 0.65, flushPlayingSurface: true
   });
   // The flush rail overlaps the felt around the inside bevel. Resolve
@@ -1155,10 +1159,11 @@ async function buildTableForTheme({
   clothOption,
   baseOption,
   shapeOption,
-  rotationY
+  rotationY,
+  signatureSet
 }) {
   const procedural = createTexasTable({
-    arena, renderer, woodOption, clothOption, baseOption, shapeOption, rotationY
+    arena, renderer, woodOption, clothOption, baseOption, shapeOption, rotationY, signatureSet
   });
   procedural.shapeId = shapeOption?.id || procedural.shapeId;
   return procedural;
@@ -1353,18 +1358,19 @@ function extractChairMaterials(model) {
   };
 }
 
-function createProceduralChair(theme) {
-  return buildArenaChair({
+function createProceduralChair(theme, signatureSet) {
+  const dimensions = {
     style: arenaChairStyle(theme?.id), width: TEXAS_CHAIR_WIDTH, depth: SEAT_DEPTH,
     floorY: -CHAIR_BASE_HEIGHT, seatY: SEAT_THICKNESS, backHeight: TEXAS_CHAIR_BACK_HEIGHT,
     seatColor: theme?.seatColor ?? theme?.primary ?? '#7c3aed',
     legColor: theme?.legColor ?? DEFAULT_STOOL_THEME.legColor
-  });
+  };
+  return signatureSet ? buildArenaSignatureChair(signatureSet, dimensions) : buildArenaChair(dimensions);
 }
 
-async function buildChairTemplate(theme) {
+async function buildChairTemplate(theme, signatureSet) {
   // Keep existing purchase IDs and seat calibration; do not fetch vendor chair meshes.
-  return { ...createProceduralChair(theme), preserveOriginal: shouldPreserveChairMaterials(theme) };
+  return { ...createProceduralChair(theme, signatureSet), preserveOriginal: Boolean(signatureSet) || shouldPreserveChairMaterials(theme) };
 }
 
 function applyChairThemeMaterials(target, theme, renderer) {
@@ -2375,7 +2381,7 @@ function applyLocalAction(previous, action, amount) {
   return next.pendingActionAdvance ? next : previous;
 }
 
-function TexasHoldemArena({ search, onSceneError }) {
+function TexasHoldemMatch({ search, onSceneError, signatureSet }) {
   useGameOrientation('landscape');
   const mountRef = useRef(null);
   const threeRef = useRef(null);
@@ -2554,7 +2560,7 @@ function TexasHoldemArena({ search, onSceneError }) {
   }, [ensureAppearanceUnlocked]);
   const customizationSections = useMemo(
     () =>
-      CUSTOMIZATION_SECTIONS.map((section) => ({
+      CUSTOMIZATION_SECTIONS.filter(({ key }) => !signatureSet || !['tables', 'tableTheme', 'tableFinish', 'tableCloth', 'chairTheme', 'stools'].includes(key)).map((section) => ({
         ...section,
         options: section.options
           .map((option, idx) => ({ ...option, idx }))
@@ -2947,7 +2953,8 @@ function TexasHoldemArena({ search, onSceneError }) {
           clothOption,
           baseOption,
           shapeOption,
-          rotationY
+          rotationY,
+          signatureSet
         });
         if (!nextTable || threeRef.current !== three || token !== three.pendingTableToken) {
           nextTable?.dispose?.();
@@ -3010,13 +3017,13 @@ function TexasHoldemArena({ search, onSceneError }) {
         }
       })();
     } else if (three.tableInfo?.materials) {
-      applyTableMaterials(three.tableInfo.materials, { woodOption, clothOption, baseOption }, three.renderer);
+      applyTableMaterials(three.tableInfo.materials, { woodOption, clothOption, baseOption, ...arenaSignatureTableOptions(signatureSet) }, three.renderer);
     }
     three.pendingChairToken = (three.pendingChairToken || 0) + 1;
     if (chairOption && three.chairThemeId !== chairOption.id) {
       const token = three.pendingChairToken;
       void (async () => {
-        const chairBuild = await buildChairTemplate(chairOption, three.renderer);
+        const chairBuild = await buildChairTemplate(chairOption, signatureSet);
         if (!chairBuild || threeRef.current !== three || token !== three.pendingChairToken) {
           if (chairBuild?.chairTemplate) disposeObjectResources(chairBuild.chairTemplate);
           return;
@@ -3053,7 +3060,7 @@ function TexasHoldemArena({ search, onSceneError }) {
     } else if (chairOption && three.chairMaterials) {
       three.chairThemePreserve = shouldPreserveChairMaterials(chairOption);
       const previousSeat = three.chairMaterials.seat;
-      applyChairThemeMaterials(three, chairOption, three.renderer);
+      if (!signatureSet) applyChairThemeMaterials(three, chairOption, three.renderer);
       const updatedSeat = three.chairMaterials.seat;
       if (updatedSeat && updatedSeat !== previousSeat) {
         three.seatGroups?.forEach((seat) => {
@@ -3329,8 +3336,8 @@ function TexasHoldemArena({ search, onSceneError }) {
 
     const arenaGroup = new THREE.Group();
     scene.add(arenaGroup);
-    // Both rigs share adult stature and chair-relative floor contacts.
-    // Their pelvis anchors retain their original rig-specific offsets.
+    // Both rigs keep chair-relative floor contacts and original pelvis offsets.
+    // Turi keeps his existing look-back framing.
     const turi = createTexasTuriSeat({
       chairWidth: SEAT_WIDTH, seatTop: SEAT_THICKNESS,
       seatHeight: (BACK_HEIGHT + SEAT_THICKNESS) / 2 - TEXAS_HUMAN_CHARACTER_EXTRA_LOWER_OFFSET,
@@ -3343,7 +3350,7 @@ function TexasHoldemArena({ search, onSceneError }) {
       layout: {
         scale: TEXAS_ARENA_UNITS_PER_METRE,
         seatTop: SEAT_THICKNESS,
-        targetHeight: TEXAS_HUMAN_TARGET_HEIGHT,
+        targetHeight: TEXAS_OPPONENT_TARGET_HEIGHT,
         floor: TEXAS_SEATED_SHOE_TARGET,
         lower: TEXAS_MURLAN_SEATED_OFFSET_Y - TEXAS_MURLAN_CHARACTER_EXTRA_LOWER_OFFSET,
         inward: TEXAS_CHARACTER_TABLE_INWARD_OFFSET + TEXAS_MURLAN_SEATED_OFFSET_Z - TEXAS_MURLAN_CHARACTER_EXTRA_OUTWARD_OFFSET
@@ -3371,7 +3378,8 @@ function TexasHoldemArena({ search, onSceneError }) {
       clothOption: initialCloth,
       baseOption: initialBase,
       shapeOption: initialShape,
-      rotationY: initialRotation
+      rotationY: initialRotation,
+      signatureSet
     });
     const initialTableTheme = initialTheme;
     const initialTableThemeId = initialTableTheme?.source === 'polyhaven' ? null : initialTableTheme?.id;
@@ -3579,7 +3587,7 @@ function TexasHoldemArena({ search, onSceneError }) {
     }
 
     (async () => {
-      const chairBuild = await buildChairTemplate(initialChair, renderer);
+      const chairBuild = await buildChairTemplate(initialChair, signatureSet);
       if (disposed) {
         if (chairBuild?.chairTemplate) disposeObjectResources(chairBuild.chairTemplate);
         return;
@@ -3587,7 +3595,7 @@ function TexasHoldemArena({ search, onSceneError }) {
       if (!chairBuild) return;
       const chairTemplate = chairBuild.chairTemplate;
       const chairMaterials = chairBuild.materials;
-      applyChairThemeMaterials({ chairMaterials }, initialChair, renderer);
+      if (!signatureSet) applyChairThemeMaterials({ chairMaterials }, initialChair, renderer);
       const initialChairPreserve = chairBuild.preserveOriginal || shouldPreserveChairMaterials(initialChair);
       const initialChairThemeId = initialChair?.id;
 
@@ -5088,7 +5096,7 @@ function TexasHoldemArena({ search, onSceneError }) {
             <div className="rounded-xl border border-white/10 bg-white/5 p-3">
               <div>
                 <p className="text-[10px] uppercase tracking-[0.35em] text-white/70">Personalize Arena</p>
-                <p className="mt-1 text-[0.7rem] text-white/60">Table finishes, cloth, and chair styling.</p>
+                <p className="mt-1 text-[0.7rem] text-white/60">{signatureSet ? signatureSet.label : 'Existing arena styles'} · Equip a Signature set in Store before the next match.</p>
               </div>
               <div className="mt-3 space-y-4">
                 {customizationSections.map(({ key, label, options }) => (
@@ -5261,4 +5269,8 @@ function TexasHoldemArena({ search, onSceneError }) {
   );
 }
 
-export default TexasHoldemArena;
+export default function TexasHoldemArena(props) {
+  return <ArenaSignatureScene readAccountId={texasHoldemAccountId}>
+    {(signatureSet) => <TexasHoldemMatch {...props} signatureSet={signatureSet} />}
+  </ArenaSignatureScene>;
+}

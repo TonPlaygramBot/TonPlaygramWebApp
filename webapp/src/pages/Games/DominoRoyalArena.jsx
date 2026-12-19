@@ -1,3 +1,7 @@
+import ArenaSignatureScene from '../../games/shared/ArenaSignatureScene.jsx';
+import { arenaSignatureTableOptions, buildArenaSignatureChair } from '../../games/shared/arenaSignatureCollection.js';
+import { createPoolRoyalBrandPlateTexture } from '../../utils/poolRoyalBrandPlate.js';
+import { dominoRoyalAccountId } from '../../utils/dominoRoyalInventory.js';
 import { createTablePlayers, fitSeatModel } from './shared/tablePlayers.js';
 import { buildArenaChair, arenaChairStyle } from '../../games/shared/arenaFurniture.js';
 import { installTonPlayGramArena } from '../../games/shared/tonPlayGramArena.js';
@@ -12,7 +16,13 @@ const INLINE_STYLE_ID = 'domino-royal-inline-style';
 
 const importRuntime = (url) => import(/* @vite-ignore */ url);
 
-export default function DominoRoyalArena({ loadRuntime = importRuntime, onLobby }) {
+export default function DominoRoyalArena(props) {
+  return <ArenaSignatureScene readAccountId={dominoRoyalAccountId}>
+    {(signatureSet) => <DominoRoyalMatch {...props} signatureSet={signatureSet} />}
+  </ArenaSignatureScene>;
+}
+
+function DominoRoyalMatch({ loadRuntime = importRuntime, onLobby, signatureSet }) {
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     setFailed(false);
@@ -44,7 +54,12 @@ export default function DominoRoyalArena({ loadRuntime = importRuntime, onLobby 
       .then(({ startDominoRoyal }) => {
         if (!active || !appRoot) return;
         window.__DOMINO_ROYAL_SOCKET__ = socket;
-        stopGame = startDominoRoyal(installTonPlayGramArena, createTablePlayers, fitSeatModel, buildArenaChair, arenaChairStyle);
+        stopGame = startDominoRoyal(installTonPlayGramArena, createTablePlayers, fitSeatModel, buildArenaChair, arenaChairStyle, {
+          label: signatureSet?.label,
+          buildChair: signatureSet ? (dimensions) => buildArenaSignatureChair(signatureSet, dimensions) : null,
+          tableOptions: signatureSet ? arenaSignatureTableOptions(signatureSet) : null,
+          createBrandPlateTexture: createPoolRoyalBrandPlateTexture
+        });
         // Keep any status the game already set for its opening animation or turn.
         if (statusNode?.textContent === 'Loading Domino Royal…') statusNode.textContent = 'Ready';
       })
@@ -67,7 +82,7 @@ export default function DominoRoyalArena({ loadRuntime = importRuntime, onLobby 
         appRoot?.replaceChildren();
       }
     };
-  }, [loadRuntime]);
+  }, [loadRuntime, signatureSet]);
 
   return (
     <div className="relative h-full w-full bg-black">

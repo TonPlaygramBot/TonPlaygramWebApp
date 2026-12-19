@@ -72,6 +72,7 @@ export function arenaChairStyle(id = '') {
 // the cushion is (0,seatY,0) and +Z faces the board. The parent owns yaw.
 export function buildArenaChair({
   style = 'club',
+  tailoring = null,
   width = 0.62,
   depth = 0.6,
   floorY = 0,
@@ -87,7 +88,7 @@ export function buildArenaChair({
     throw new RangeError('Invalid arena chair dimensions');
   const group = new THREE.Group();
   group.name = 'Arena chair · ' + style;
-  group.userData.arenaChair = { style, width, depth, floorY, seatY, backHeight };
+  group.userData.arenaChair = { style, width, depth, floorY, seatY, backHeight, ...(tailoring ? { tailoring } : {}) };
   const pad = batch(THREE),
     frame = batch(THREE);
   const h = seatY - floorY,
@@ -141,7 +142,7 @@ export function buildArenaChair({
         [seatY + 0.49 * b, 0.036 * w, 0.039 * d, 0.92, s * 0.372 * w, -0.371 * d]
       ]);
     }
-    if (!classic) {
+    if (!classic || tailoring) {
       pad.loft(rounded, [
         [seatY + 0.306 * b, 0.037 * w, 0.245 * d, 0.4, s * 0.444 * w, -0.07 * d],
         [seatY + 0.34 * b, 0.056 * w, 0.283 * d, 1, s * 0.444 * w, -0.07 * d],
@@ -188,7 +189,7 @@ export function buildArenaChair({
       [seatY - 0.235 * h, 0.239 * w, 0.239 * d, 0.93]
     ]);
     // Separate padded back channels. Follow the wrap of the outer shell.
-    for (let k = -2; k <= 2; k++) {
+    for (let k = -2; !tailoring && k <= 2; k++) {
       const x = k * 0.147 * w,
         z = (0.012 * k * k - 0.29) * d;
       pad.loft(rounded, [
@@ -196,6 +197,31 @@ export function buildArenaChair({
         [seatY + 0.142 * b, 0.073 * w, 0.049 * d, 1.01, x, z],
         [seatY + 0.829 * b, 0.073 * w, 0.05 * d, 1.02, x, z - 0.051 * d],
         [seatY + 0.888 * b, 0.062 * w, 0.025 * d, 0.71, x, z - 0.05 * d]
+      ]);
+    }
+  }
+  if (tailoring) {
+    // Individually sculpted upholstery profiles. All occupy the upper back,
+    // never the seat contact point, and remain in the same mesh batch.
+    const profiles = {
+      channel: [5, .061, .026, .83, .026, 1.18], saddle: [2, .151, .042, .84, .047, 1.23],
+      scallop: [3, .103, .034, .71, .14, 1.16], arch: [1, .342, .039, .9, .06, 1.21],
+      tuft: [4, .081, .031, .68, .18, 1.37], linear: [7, .04, .017, .87, .015, 1.11],
+      wing: [3, .09, .047, .88, .09, 1.22], quilt: [6, .048, .022, .78, .075, 1.27],
+      double: [2, .153, .028, .74, .04, 1.13], stitch: [3, .074, .022, .92, .05, 1.25]
+    };
+    const [count, span, relief, upper, crown, tone] = profiles[tailoring] ?? profiles.channel;
+    for (let i = 0; i < count; i++) {
+      const u = count === 1 ? 0 : (2 * i / (count - 1) - 1);
+      const x = (.36 - span) * u * w;
+      const peak = upper - crown * u * u;
+      const end = (tailoring === 'tuft' || tailoring === 'quilt') ? .23 + .034 * (i % 2) : .27;
+      const baseZ = (-.313 + .041 * u * u) * d;
+      pad.loft(rounded, [
+        [seatY + end * b, span * .84 * w, relief * .71 * d, .84, x, baseZ],
+        [seatY + (end + .045) * b, span * w, relief * d, tone, x, baseZ],
+        [seatY + (peak - .05) * b, span * .93 * w, relief * d, tone, x, baseZ - .033 * d],
+        [seatY + peak * b, span * .74 * w, relief * .64 * d, .84, x, baseZ - .038 * d]
       ]);
     }
   }
