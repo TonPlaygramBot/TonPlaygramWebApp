@@ -760,6 +760,7 @@ const sfxBuffers = {
 };
 
 let placeBufferPromise = null;
+let recordedKnock = null;
 
 function ensureSfxBuffers() {
   if (getSoundGainMultiplier() <= 0) return;
@@ -812,6 +813,10 @@ function loadPlaceBuffer() {
       return res.arrayBuffer();
     })
     .then((data) => ctx.decodeAudioData(data))
+    .then((buffer) => {
+      recordedKnock = buffer;
+      return buffer;
+    })
     .catch((error) => {
       console.warn('Domino SFX: falling back to procedural knock', error);
       ensureSfxBuffers();
@@ -837,8 +842,19 @@ const SFX = {
     triggerHaptics('draw');
   },
   pass() {
-    playGlide({ startFreq: 420, endFreq: 170, duration: 0.42, gain: 0.32 });
+    if (seatedPlayers) {
+      if (getSoundGainMultiplier() > 0) {
+        ensureSfxBuffers();
+        void loadPlaceBuffer();
+      }
+    } else {
+      playGlide({ startFreq: 420, endFreq: 170, duration: 0.42, gain: 0.32 });
+    }
     triggerHaptics('pass');
+  },
+  passKnock() {
+    if (document.hidden) return;
+    playBuffer(recordedKnock || sfxBuffers.placeFallback, { gain: 0.33, playbackRate: 0.94 });
   },
   win() {
     playChimeSequence(
@@ -8163,6 +8179,8 @@ async function rebuildDominoCharactersForChairs() {
       human, tableHeight: TABLE_HEIGHT, kind: 'domino',
       actorStature: {local: 2.6, opponent: 2.76},
       seatedAnkleAdvance: {local: 0.125, opponent: 0.165},
+      onPassKnock: SFX.passKnock,
+      getPassSurfaces: () => proceduralTableG.visible ? [tableParts.rim, tableParts.top, tableParts.felt].filter(Boolean) : [tableThemeG],
       load: async url => (await new GLTFLoader().loadAsync(url)).scene
     });
     return;

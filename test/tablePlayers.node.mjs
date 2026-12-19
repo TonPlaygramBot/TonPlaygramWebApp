@@ -22,7 +22,7 @@ async function glb(url) {
   ).scene;
 }
 
-function table({ kind = 'murlan', human = 0, count = 4, load = glb, deferLocal = false, handStyle, actorStature, seatedAnkleAdvance } = {}) {
+function table({ kind = 'murlan', human = 0, count = 4, load = glb, deferLocal = false, handStyle, actorStature, seatedAnkleAdvance, onPassKnock, getPassSurfaces } = {}) {
   const parent = new T.Group();
   parent.position.set(4, 0.056, -8);
   parent.rotation.y = 0.48;
@@ -43,6 +43,8 @@ function table({ kind = 'murlan', human = 0, count = 4, load = glb, deferLocal =
     handStyle,
     actorStature,
     seatedAnkleAdvance,
+    onPassKnock,
+    getPassSurfaces,
     human,
     load,
     motion,
@@ -419,37 +421,88 @@ test('Murlan pinch opens on approach, follows the held card, and releases smooth
   }
 });
 
-test('Domino reads the rack, opens a palm to pass, and returns planted on real rigs', async () => {
-  const played = table({kind:'domino'}), calm = table({kind:'domino'});
+for (const kind of ['murlan', 'domino']) test(kind + ' · a pass knocks once with the original skin, without rotating or moving the rest of the pose abruptly', async () => {
+  const options={kind, actorStature: kind==='murlan' ? MURLAN_LUDO_CAST : {local:2.60,opponent:2.76}};
+  const impacts = [];
+  // Domino's dark rail is higher than felt and was masking the old pose.
+  const surface = kind === 'domino' ? .404 : .30;
+  const visibleRail = new T.Mesh(new T.PlaneGeometry(24, 24), new T.MeshBasicMaterial());
+  visibleRail.rotation.x = -Math.PI / 2;
+  const parentDatum = .056;
+  visibleRail.position.y = parentDatum + (.46 + surface) * .725 / .76;
+  const hiddenOverlay = visibleRail.clone();
+  hiddenOverlay.position.y += .05;
+  hiddenOverlay.visible = false;
+  const played = table({ ...options, getPassSurfaces: () => [hiddenOverlay, visibleRail], onPassKnock: (seat) => impacts.push(seat) });
+  const calm = table(options);
+  const ySkin=(a) => {
+    const bones = new Set(a.bones.values());
+    const fingers = new Set([...a.bones.entries()].filter(([n])=>n.startsWith('righthand')).map(([,b])=>b));
+    const frame=a.root.parent;
+    let best=Infinity; frame.updateMatrixWorld(true);
+    a.root.traverse((m)=>{
+      if(!m.isSkinnedMesh || !m.skeleton.bones.some(x=>bones.has(x))) return;
+      const {skinIndex,skinWeight,position}=m.geometry.attributes;
+      for(let j=0;j<position.count;j++) {
+        const ks=[skinIndex.getX(j),skinIndex.getY(j),skinIndex.getZ(j),skinIndex.getW(j)];
+        const wt=[skinWeight.getX(j),skinWeight.getY(j),skinWeight.getZ(j),skinWeight.getW(j)];
+        if(ks.reduce((w,k,x)=>w+(fingers.has(m.skeleton.bones[k])?wt[x]:0),0)<.7) continue;
+        const world=m.localToWorld(m.getVertexPosition(j,vector()));
+        best=Math.min(best,frame.worldToLocal(world).y);
+      }
+    }); return best;
+  };
   try {
-    const [actors, controls] = await Promise.all([played.controller.ready, calm.controller.ready]);
-    const length = 680;
+    const [actors, controls]=await Promise.all([played.controller.ready, calm.controller.ready]);
     const point = (a,n) => a.root.parent.worldToLocal(a.bones.get(n).getWorldPosition(vector()));
-    for (const [i,actor] of actors.entries()) {
-      const at = 1000 + i * length * 2;
-      const control = controls[i], pose = (fraction) => {
-        const now = at + fraction * length;
-        played.controller.update(now,null,i);
-        calm.controller.update(now,null,i);
-      };
+    for(const [i,a] of actors.entries()) {
+      const at=1000+2000*i, b=controls[i];
+      const parts=['rightarm','rightforearm','righthand','righthandindex2'];
+      const get=()=>parts.map(n=>a.bones.get(n).quaternion.clone());
       played.controller.gesture(i,'PASS',at);
-      pose(.18);
-      assert.ok(actor.bones.get('head').rotation.x-control.bones.get('head').rotation.x > .105);
-      pose(.51);
-      const hand = point(actor,'righthand'), rest = point(control,'righthand');
-      assert.ok(hand.y - rest.y > .06,'wrist comes away from the rack');
-      assert.ok(hand.y - rest.y < .19,'wrist stays in a natural seated range');
-      assert.ok(actor.bones.get('righthandindex2').rotation.x < control.bones.get('righthandindex2').rotation.x - .03,'right index opens');
-      assert.ok(point(actor,'lefthand').distanceTo(point(control,'lefthand')) < .018,'left stays on the rack');
-      for (const name of ['hips','leftfoot','rightfoot']) assert.ok(point(actor,name).distanceTo(point(control,name)) < 1e-5);
-      pose(1.1);
-      assert.ok(point(actor,'righthand').distanceTo(point(control,'righthand'))<.026,'returns to rack');
+      let previous;
+      let home;
+      const max = [0, 0, 0, 0], extent = [0, 0, 0, 0];
+      const sampledSkin = new Map();
+      let fingerAtRest;
+      for(let dt=0;dt<=680;dt+=1) {
+        if (dt === 120) played.controller.gesture(i, 'PASS', at + dt); // repeated frame/event
+        played.controller.update(at + dt, null, i);
+        calm.controller.update(at + dt, null, i);
+        assert.equal(impacts.length, i + Number(dt >= 347), 'one contact, never emitted early');
+        const now = get();
+        if(previous) now.forEach((r,j)=>{max[j]=Math.max(max[j],r.angleTo(previous[j]));});
+        previous=now; home??=now; now.forEach((r,j)=>extent[j]=Math.max(extent[j],r.angleTo(home[j])));
+        if ([238, 347, 428].includes(dt)) sampledSkin.set(dt, ySkin(a));
+        const closedTip = point(a, "righthandmiddle3").distanceTo(point(a, "righthandmiddle1"));
+        if (dt === 0) fingerAtRest = closedTip;
+        if (dt === 347) assert.ok(closedTip < fingerAtRest * .92, "middle finger closes toward its palm: "+closedTip+" vs "+fingerAtRest);
+        if ([238, 347, 428, 680].includes(dt)) {
+          for (const part of ['lefthand', 'hips', 'leftfoot', 'rightfoot']) {
+            assert.ok(point(a, part).distanceTo(point(b, part)) < 1e-5, part + ' stays planted');
+          }
+        }
+      }
+      assert.ok(sampledSkin.get(347) >= surface && sampledSkin.get(347) < surface + .009, 'skin gap ' + (sampledSkin.get(347)-surface) + ' seat '+ i);
+      assert.ok(sampledSkin.get(238) - sampledSkin.get(347) > .068, 'hand lifts before the knock');
+      assert.ok(sampledSkin.get(428) - sampledSkin.get(347) > .068, 'hand rebounds from the knock');
+      assert.ok(max[0] < .003 && max[1] < .0052 && max[2] < .0075, 'joint rates '+max.map(x=>x.toFixed(5)).join(', '));
+      assert.ok(extent[2] < (kind === "domino" ? 1.09 : .84), 'wrist excursion '+extent[2]);
+      assert.ok(parts.every((n, j) => b.bones.get(n).quaternion.angleTo(previous[j]) < .01), 'entire arm and fingers return to rest');
+      assert.equal(impacts[i], i);
     }
+    played.controller.gesture(1, 'PASS', 12000);
+    played.controller.update(12750, null, 1);
+    assert.equal(impacts.length, actors.length, 'no late cue from an expired pass');
+    played.controller.gesture(1, 'PASS', 13000);
+    played.controller.dispose();
+    played.controller.update(13347, null, 1);
+    assert.equal(impacts.length, actors.length, 'disposed arena cannot emit a cue');
   } finally {
     played.controller.dispose(); calm.controller.dispose();
+    visibleRail.geometry.dispose(); visibleRail.material.dispose();
   }
 });
-
 test('Domino PASS respects reduced motion without rolling the wrist', async () => {
   const [played, calm] = [table({kind:'domino',count:2}), table({kind:'domino',count:2})];
   try {
