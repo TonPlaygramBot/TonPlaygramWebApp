@@ -38,7 +38,7 @@ export class ReferenceFacades {
   private mosque?:BlenderMosque;
   private parliament?:ParliamentEntrance;
   private podium?:TwinTowersFront;
-  constructor(world=WORLD, onlyIds?:ReadonlySet<string>, {financeFinish=false,etcCurtainFinish=false}:{financeFinish?:boolean;etcCurtainFinish?:boolean}={}) {
+  constructor(world=WORLD, onlyIds?:ReadonlySet<string>, {financeFinish=false,etcCurtainFinish=false,operaPorticoFinish=false}:{financeFinish?:boolean;etcCurtainFinish?:boolean;operaPorticoFinish?:boolean}={}) {
     this.group.name='Tirana:photo-referenced-institution-facades';
     if(!onlyIds || onlyIds.has(podiumId)){
       const edge=podiumFace(world.buildings.find(b=>b.id===podiumId));
@@ -57,7 +57,7 @@ export class ReferenceFacades {
       group.name=profile.name;group.userData={osmWay:b.id,site:b.site,reference:profile.source,referenceDate:profile.date,
         geometryAccuracy:'Original interpretation on retained footprint; dimensions not surveyed'};
       if(b.id===OPERA_WAY){
-        this.opera=operaPalace(b.p,height);
+        this.opera=operaPalace(b.p,height,operaPorticoFinish);
         if(this.opera){
           for(const mesh of this.opera.meshes){
             this.materials.set(mesh.name,mesh.material);
