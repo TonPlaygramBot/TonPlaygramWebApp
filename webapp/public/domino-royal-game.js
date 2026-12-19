@@ -1037,6 +1037,8 @@ const FLOOR_RADIUS = TABLE_RADIUS * ARENA_GROWTH * 3.2;
 const CAMERA_TARGET_LIFT = 0.08 * MODEL_SCALE;
 const CAMERA_TARGET_EXTRA = 0.22 * MODEL_SCALE;
 const CAMERA_FOV = 48;
+const CAMERA_PORTRAIT_FOV = 29.7;
+const CAMERA_PORTRAIT_MIN_HEIGHT = 740;
 const CAMERA_NEAR = 0.1;
 const CAMERA_FAR = 5000;
 const CAMERA_MIN_POLAR = 0.92;
@@ -1105,6 +1107,9 @@ const USE_MINIMAL_STAGE = true;
 
 const VIEW_MODES = Object.freeze({ threeD: '3d', twoD: '2d' });
 let cameraViewMode = VIEW_MODES.threeD;
+let portraitBoardWide = false;
+let widenPortraitAfterGesture = false;
+let hasDominoPointerContact = () => false;
 
 function normalizeAvatarSource(src = '') {
   const trimmed = src.trim();
@@ -1428,8 +1433,8 @@ function getViewportMetrics() {
   return { width, height, isPortrait };
 }
 
-function computeDesiredCameraPosition() {
-  const { isPortrait } = getViewportMetrics();
+function computeDesiredCameraPosition(allowPortraitLens = true) {
+  const { isPortrait, height } = getViewportMetrics();
 
   const seat = seatBasisForIndex(HUMAN_SEAT_INDEX);
   const seatHeight = CHAIR_BASE_HEIGHT + SEAT_THICKNESS;
@@ -1455,8 +1460,9 @@ function computeDesiredCameraPosition() {
     // A seven-tile rack needs more width on tall phones. Moving back and
     // up together keeps its near edge and the far chair inside the frustum.
     const extra = THREE.MathUtils.clamp((0.47 - camera.aspect) * 4, 0, 0.55);
-    desiredPosition.addScaledVector(seat.forward, -0.75 - extra);
-    desiredPosition.y += 0.36 + extra * 0.45;
+    const perspective = allowPortraitLens && !portraitBoardWide && height >= CAMERA_PORTRAIT_MIN_HEIGHT;
+    desiredPosition.addScaledVector(seat.forward, -0.75 - extra - (perspective ? 2 : 0));
+    desiredPosition.y += 0.36 + extra * 0.45 + (perspective ? 0.60 : 0);
   } else if (createTablePlayers) {
     // Keep the upright touch rack below the chain after a rotation.
     desiredPosition.addScaledVector(seat.forward, -0.23);
@@ -1537,9 +1543,9 @@ function getDesiredCameraPosition(target = getActiveCameraTarget()) {
   return computeDesiredCameraPosition();
 }
 
-function getSeatedCameraLockedPosition() {
+function getSeatedCameraLockedPosition(allowPortraitLens = true) {
   const target = getActiveCameraTarget();
-  const desiredPosition = computeDesiredCameraPosition();
+  const desiredPosition = computeDesiredCameraPosition(allowPortraitLens);
   return clampCameraPosition(desiredPosition, target);
 }
 
@@ -1590,6 +1596,9 @@ function clampCameraPosition(position, target = getActiveCameraTarget()) {
 }
 
 function positionCameraForViewport({ force = false } = {}) {
+  const { isPortrait, height } = getViewportMetrics();
+  camera.fov = createTablePlayers && !portraitBoardWide && cameraViewMode === VIEW_MODES.threeD && isPortrait &&
+    height >= CAMERA_PORTRAIT_MIN_HEIGHT ? CAMERA_PORTRAIT_FOV : CAMERA_FOV;
   fitCamera();
   fitTopDownCamera();
   applyCameraConstraints();
@@ -1624,7 +1633,7 @@ function positionCameraForViewport({ force = false } = {}) {
   controls.update();
 }
 
-function getTurnSeatTarget(index, target) {
+function getTurnSeatTarget(index, target, allowPortraitLens = true) {
   const focusSeat = seatBasisForIndex(visualSeat(index));
   const focusCenter = getActiveCameraTarget();
   const isSideSeat = Math.abs(focusSeat.position.x) > Math.abs(focusSeat.position.z);
@@ -1638,11 +1647,13 @@ function getTurnSeatTarget(index, target) {
     target.x +=
       Math.sign(focusSeat.position.x || 0) * CAMERA_TURN_SIDE_SEAT_SCREEN_OFFSET;
   }
-  target.y = TABLE_HEIGHT + CAMERA_TARGET_LIFT + CAMERA_TARGET_EXTRA * 0.5;
+  target.y = TABLE_HEIGHT + CAMERA_TARGET_LIFT + CAMERA_TARGET_EXTRA * 0.5 +
+    (allowPortraitLens && camera.fov === CAMERA_PORTRAIT_FOV ? 0.30 : 0);
   return target;
 }
 
 function updateTurnCameraFocus() {
+  if (widenPortraitAfterGesture) applyQueuedPortraitWidening();
   if (cameraHasUserControl || cameraViewMode === VIEW_MODES.twoD) return;
 
   if (!Number.isInteger(current)) {
@@ -8965,10 +8976,23 @@ function computeHandSlotPosition(
 // clip the end tiles, then centre two rows above the action buttons.
 function fitLocalDominoRack(hand, railY, rightEdge) {
   if (!hand?.length || cameraViewMode !== VIEW_MODES.threeD) return;
-  const view = new THREE.PerspectiveCamera(camera.fov, camera.aspect, camera.near, camera.far);
-  const eye = view.position.copy(getSeatedCameraLockedPosition());
-  view.lookAt(getTurnSeatTarget(human, new THREE.Vector3()));
+  const transferPortraitRack = camera.fov === CAMERA_PORTRAIT_FOV;
+  const view = new THREE.PerspectiveCamera(transferPortraitRack ? CAMERA_FOV : camera.fov, camera.aspect, camera.near, camera.far);
+  const eye = view.position.copy(getSeatedCameraLockedPosition(!transferPortraitRack));
+  view.lookAt(getTurnSeatTarget(human, new THREE.Vector3(), !transferPortraitRack));
   view.updateMatrixWorld();
+  let receivingView = null;
+  let recipientRotation = null;
+  let recipientDepth = 1;
+  if (transferPortraitRack) {
+    receivingView = new THREE.PerspectiveCamera(camera.fov, camera.aspect, camera.near, camera.far);
+    receivingView.position.copy(getSeatedCameraLockedPosition());
+    receivingView.lookAt(getTurnSeatTarget(human, new THREE.Vector3()));
+    receivingView.updateMatrixWorld();
+    recipientRotation = receivingView.quaternion.clone().multiply(view.quaternion.clone().invert());
+    recipientDepth = Math.tan(THREE.MathUtils.degToRad(view.fov / 2)) /
+      Math.tan(THREE.MathUtils.degToRad(receivingView.fov / 2));
+  }
   const center = computeHandSlotPosition(human, 0, 1);
   const width = DOMINO_WIDTH * HUMAN_PLAYER_HAND_TILE_SCALE;
   const step = computeHandSlotPosition(human, 1, 2).x * 2;
@@ -8991,7 +9015,10 @@ function fitLocalDominoRack(hand, railY, rightEdge) {
     availableWidth / (columns * step),
     Math.max(0.6, (ceiling - floor) / (rows * pitch))
   );
-  const y = Math.max(center.y, floor + rows * pitch * scale / 2);
+  // Telephoto seating leaves the original touch strip just above the rail,
+  // separate from the stock and playing surface.
+  const railCenteredY = floor + rows * pitch * scale / 2;
+  const y = transferPortraitRack ? railCenteredY : Math.max(center.y, railCenteredY);
   hand.forEach((tile, i) => {
     if (!tile.mesh) return;
     const row = Math.floor(i / columns);
@@ -9002,8 +9029,20 @@ function fitLocalDominoRack(hand, railY, rightEdge) {
     const draw = drawAnimations.find(anim => anim.tile === tile);
     const size = draw?.endScale ?? tile.mesh.scale;
     const position = draw?.end ?? tile.mesh.position;
+    const facing = draw?.endQuat ?? tile.mesh.quaternion;
+    const rackFacing = tile.mesh.userData.rackFacing ??= facing.clone();
+    facing.copy(rackFacing);
+    if (recipientRotation) facing.premultiply(recipientRotation);
     size.multiplyScalar(width * scale / size.x);
     position.set(x * step * scale, y + ((rows - 1) / 2 - row) * pitch * scale, center.z);
+    if (receivingView) {
+      // Preserve the original physical rack centres in the local-turn image.
+      // Equal screen-space centres and scale result from compensating the
+      // narrower cone with camera-relative depth, not changing tile dimensions.
+      position.applyMatrix4(view.matrixWorldInverse);
+      position.z *= recipientDepth;
+      position.applyMatrix4(receivingView.matrixWorld);
+    }
   });
 }
 
@@ -9205,8 +9244,49 @@ function dominoTurnAction() {
   return boneyard.length ? 'draw' : 'pass';
 }
 
+function dominoPortraitFitsPoints(points, project) {
+  // Leave a gutter for the entire tile, both end markers, and camera easing.
+  return points.every(point => {
+    const projected = project(point);
+    return Math.abs(projected.x) <= .88 && Math.abs(projected.y) <= .90 && Math.abs(projected.z) < 1;
+  });
+}
+
+function applyQueuedPortraitWidening() {
+  if (!widenPortraitAfterGesture || cameraViewMode !== VIEW_MODES.threeD ||
+      selectedTile || hasDominoPointerContact()) return;
+  widenPortraitAfterGesture = false;
+  if (portraitBoardWide) return;
+  portraitBoardWide = true; // Stay wide until the next hand; no per-turn camera flicker.
+  positionCameraForViewport({ force: true });
+  layoutLocalDominoRack();
+}
+
+function checkPortraitBoardFraming(action) {
+  if (camera.fov !== CAMERA_PORTRAIT_FOV || action === 'wait' || !ends || portraitBoardWide) return;
+  const view = new THREE.PerspectiveCamera(camera.fov, camera.aspect, camera.near, camera.far);
+  view.position.copy(getSeatedCameraLockedPosition());
+  view.lookAt(getTurnSeatTarget(human, new THREE.Vector3()));
+  view.updateMatrixWorld();
+  const positions = chain.map(({x,z})=>({x,z}));
+  for (const key of ['L','R']) {
+    const marker = nextCandidate(ends[key]);
+    if (marker) positions.push({x:marker.nx,z:marker.nz});
+  }
+  const half = DOMINO_LENGTH * .65;
+  const boundCorners = positions.flatMap(({x,z}) => [
+    [x-half,z-half], [x-half,z+half], [x+half,z-half], [x+half,z+half]
+  ]);
+  const project = ([x,z]) => piecesG.localToWorld(new THREE.Vector3(x,CHAIN_TILE_Y,z)).project(view);
+  if (!dominoPortraitFitsPoints(boundCorners, project)) {
+    widenPortraitAfterGesture = true;
+    applyQueuedPortraitWidening();
+  }
+}
+
 function refreshTurnControls() {
   const action = dominoTurnAction();
+  checkPortraitBoardFraming(action);
   enableDominoControl(btnDraw, action === 'draw');
   enableDominoControl(btnPass, action === 'pass');
   updateDominoRack(action);
@@ -9719,6 +9799,9 @@ function startGame({ resetRace = true } = {}) {
   clearSelectedHighlight();
   chain = [];
   ends = null;
+  portraitBoardWide = false;
+  widenPortraitAfterGesture = false;
+  positionCameraForViewport({ force: true });
   usedTileKeys.clear();
   gameFinished = false;
   winnerIndex = null;
@@ -10517,6 +10600,7 @@ function bindDominoGestures(canvas, pick, commit, look, zoom, signal) {
   win?.addEventListener('pointercancel', outside, { capture: true, signal });
   win?.addEventListener('blur', reset, { signal });
   signal.addEventListener('abort', reset, { once: true });
+  reset.hasContacts = () => contacts.size > 0;
   return reset;
 }
 
@@ -10533,6 +10617,7 @@ const resetDominoGesture = bindDominoGestures(
   },
   listenerSignal
 );
+hasDominoPointerContact = resetDominoGesture.hasContacts;
 
 function drawDominoHand() {
   if (dominoTurnAction() !== 'draw') return;
