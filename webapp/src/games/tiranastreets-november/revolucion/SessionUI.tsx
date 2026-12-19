@@ -171,6 +171,7 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
   const [detail, setExpanded] = useState(false);
   const spectator = v.camera === 'spectator';
   const walking = v.city?.walking;
+  const health = Number.isFinite(v.health) ? Math.min(100, Math.max(0, Math.ceil(v.health))) : null;
   const traffic = walking && !spectator && !v.contact && !v.report?.lens ? v.traffic : null;
   // A player can now walk out of a Sandbox gathering with Events still open.
   useEffect(() => { if (walking) show(false); }, [walking]);
@@ -200,9 +201,13 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
             <ChevronDown aria-hidden size={15}/>
           </button>
         </div>
-        {board && !spectator && <section className="rv-contest" lang="sq" aria-label="Rezultati i qytetit">
+        {!spectator && health !== null && <section className="rv-contest rv-player-health" lang="sq" data-low={health<=30}>
+          <span aria-label="Shëndeti i Turit">Shëndeti{health<=30 && <small> · I ulët</small>}</span>
+          <span aria-hidden="true">{health}/100</span>
+          <meter aria-label="Shëndeti" aria-valuetext={health + ' nga 100'} value={health} min={0} max={100}/>
+        </section>}
+        {detail && board && !spectator && <section className="rv-contest" lang="sq" aria-label="Rezultati i qytetit">
           <span>Protestuesit <b>{v.city!.completed.length}</b></span>
-          <span aria-label="Shëndeti i Turit">♥ {v.health}</span>
           <span><b>{board.police.length}</b> Policia</span>
           {!walking && <i role="meter" aria-label="Kontrolli i zonës" aria-valuemin={-100} aria-valuemax={100} aria-valuenow={board.lead}>
             <i style={{width:(50+board.lead/2)+'%'}}/>
@@ -210,12 +215,14 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
         </section>}
         {activity}
         {walking ? <>
-          {!spectator && <div className="rv-walk-pace" lang="sq">
+          {!spectator && (detail || v.sprinting || v.stamina < 40) && <div className="rv-walk-pace" lang="sq">
             <span>{v.boost ? 'Sprint +' + v.boost + ' s' : 'Energji ' + v.stamina}</span>
             <meter aria-label="Energji" value={v.stamina} min={0} max={100} />
           </div>}
-          {care ??
-            <small lang="sq">{v.city!.completed.length+(board?.police.length??0)}/7 tubime të përfunduara</small>}
+          {care ?? (detail ?
+            <small lang="sq">{v.city!.completed.length+(board?.police.length??0)}/7 tubime të përfunduara</small> :
+            !spectator && !activity && !controlsHidden && !v.contact && !v.report?.lens &&
+            <small className="rv-explore-next" lang="sq">Hapi tjetër: zgjidh një zonë.</small>)}
           {traffic && <StreetEncounter car={traffic} />}
           {detail && v.mode==='free' && !v.contact && !spectator && Object.values(v.equipped).some(Boolean) &&
             <GearBar equipped={v.equipped} armor={v.armor}/>}
@@ -244,7 +251,7 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
           <span>+{v.chorus.count} në grup</span>
           <span aria-label="Kontakte dhe bllokime">{v.chorus.contacts} prekje · {v.chorus.blocks} pritje</span>
         </div>}
-        {!spectator && (detail || Object.values(v.equipped).some(Boolean)) && <GearBar equipped={v.equipped} armor={v.armor} />}
+        {!spectator && detail && <GearBar equipped={v.equipped} armor={v.armor} />}
         {detail && v.stars && !spectator && !v.light?.glove && <MistStatus status={v.stars} />}
         {detail && !!v.assisted && !v.light && !v.chorus && <small lang="sq" className="rv-assisted">✚ Ndihma të dhëna · {v.assisted}</small>}
         {v.light && <MistGuide cue={v.light} />}

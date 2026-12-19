@@ -291,3 +291,30 @@
 .rv-brief[data-mode=free] .rv-start-settings :is(p, .rv-roster, .rv-district-choice) { margin: .55rem 0; }
 .rv-optional-previews { display: flex; flex-wrap: wrap; gap: .4rem; }
 .rv-optional-previews .rv-back { min-height: 44px; }
+
+/* Persistent, non-flashing feedback for the player's own health. */
+.rv .rv-live-score .rv-player-health {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  row-gap: 3px;
+  margin-block: 5px;
+}
+.rv-live-score .rv-player-health small { color: inherit; }
+.rv .rv-live-score .rv-player-health > span:last-of-type {
+  color: inherit;
+  text-align: end;
+  white-space: nowrap;
+}
+.rv .rv-live-score .rv-player-health > meter {
+  grid-column: 1 / -1;
+  height: 7px;
+  margin: 0;
+}
+.rv .rv-live-score .rv-player-health[data-low="true"] {
+  color: #ffd4c2;
+  background-color: #46281e;
+}
+.rv .rv-live-score .rv-player-health[data-low="true"] > meter {
+  --ink-color: #ffac87;
+}
+.rv-live-score .rv-explore-next { display: block; margin-top: 4px; }
