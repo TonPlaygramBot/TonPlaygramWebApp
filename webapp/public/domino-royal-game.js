@@ -2442,10 +2442,10 @@ function buildProceduralChairTemplate(theme) {
   if (buildArenaChair) {
     const unit = TABLE_HEIGHT / 0.76;
     const original = buildArenaChair({
-      width: 0.74 * unit,
-      depth: 0.65 * unit,
+      width: 0.98 * unit,
+      depth: 0.68 * unit,
       seatY: 0.46 * unit,
-      backHeight: 0.78 * unit,
+      backHeight: 0.94 * unit,
       style: arenaChairStyle?.(theme?.id) || 'club',
       seatColor: theme?.seatColor ?? DEFAULT_CHAIR_THEME.seatColor,
       legColor: theme?.legColor ?? DEFAULT_CHAIR_THEME.legColor
@@ -8150,6 +8150,8 @@ async function rebuildDominoCharactersForChairs() {
     seatedPlayers = createTablePlayers({
       parent: tableG, chairs: Array.from({length: N}, (_, i) => chairs[visualSeat(i)]),
       human, tableHeight: TABLE_HEIGHT, kind: 'domino',
+      actorStature: {local: 2.6, opponent: 2.76},
+      seatedAnkleAdvance: {local: 0.125, opponent: 0.165},
       load: async url => (await new GLTFLoader().loadAsync(url)).scene
     });
     return;
@@ -11577,16 +11579,25 @@ function resolvePrecisionPlacementPosition(anim, t) {
   );
 }
 
+function dominoPlacementRotation(t, seatedMove) {
+  // Keep the selected tile steady as the fingers close. Finish flattening
+  // during flight so the piece slides, rather than tips, across the cloth.
+  return seatedMove
+    ? smoothPlacementStep(0.48, 0.89, t)
+    : smoothPlacementStep(PLACE_ANIM_LIFT_END, PLACE_ANIM_LOWER_END, t);
+}
+
 function updatePlacementAnimations(now) {
   const timestamp = Number.isFinite(now) ? now : performance.now();
   for (let i = placementAnimations.length - 1; i >= 0; i--) {
     const anim = placementAnimations[i];
     const elapsed = timestamp - anim.startTime;
     const duration = anim.duration || PLACE_ANIM_DURATION;
-    const t = duration > 0 ? Math.min(1, elapsed / duration) : 1;
-    const rotateT = smoothPlacementStep(PLACE_ANIM_LIFT_END, PLACE_ANIM_LOWER_END, t);
+    const t = duration > 0 ? Math.max(0, Math.min(1, elapsed / duration)) : 1;
+    const seatedMove = Boolean(anim.move && seatedPlayers);
+    const rotateT = dominoPlacementRotation(t, seatedMove);
 
-    if (anim.move && seatedPlayers) seatedPlayers.place(anim.move, t, anim.mesh.position);
+    if (seatedMove) seatedPlayers.place(anim.move, t, anim.mesh.position);
     else anim.mesh.position.copy(resolvePrecisionPlacementPosition(anim, t));
     if (anim.endQuat && anim.startQuat) {
       const quat = anim.startQuat.clone().slerp(anim.endQuat, rotateT);
