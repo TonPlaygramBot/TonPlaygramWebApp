@@ -319,12 +319,12 @@ function measureStandingActor(source) {
   return { height, feet };
 }
 
-function plantSeatedFeet(actor, frame, fit, scale, isLocal) {
+function plantSeatedFeet(actor, frame, fit, scale, isLocal, ankleAdvance = 0) {
   const frameRotation = frame.getWorldQuaternion(q());
   const point = v();
   // Leave knee clearance below the table when the larger cast sits. The
   // two original skeletons have different shin lengths and boot weights.
-  const ankleZ = isLocal ? .70 : .91;
+  const ankleZ = (isLocal ? .70 : .91) + ankleAdvance;
   for (const { side, lift, stance, rotation } of fit.feet) {
     const sign = side === 'left' ? 1 : -1;
     const spacing = Number.isFinite(stance)
@@ -350,6 +350,7 @@ export function createTablePlayers({
   kind,
   handStyle = null,
   actorStature = null,
+  seatedAnkleAdvance = null,
   deferLocal = true,
   load = async (url) => (await new GLTFLoader().loadAsync(url)).scene,
   motion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')
@@ -431,7 +432,8 @@ export function createTablePlayers({
           frame.add(actor.root);
           // Keep the card/tile frame untouched; only solve the legs under the
           // original cushion. Rig-specific sole height prevents floor clipping.
-          plantSeatedFeet(actor, frame, fit, scale, isLocal);
+          const advance = isLocal ? seatedAnkleAdvance?.local : seatedAnkleAdvance?.opponent;
+          plantSeatedFeet(actor, frame, fit, scale, isLocal, Number.isFinite(advance) ? advance : 0);
           entry.pose = poseActor(entry, tile);
           entry.pose(0, false, true);
           return actor;

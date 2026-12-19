@@ -54,6 +54,9 @@ export const murlanSeatGrip = Object.freeze({
 });
 
 export const MURLAN_LUDO_CAST = Object.freeze({ local: 2.68, opponent: 2.82 });
+// Slightly advance the planted ankles so the longer thighs don't rise into
+// the apron. Values in the same normalized seat frame as the hand targets.
+export const MURLAN_LUDO_ANKLES = Object.freeze({ local: 0.17, opponent: 0.21 });
 const ludoReferenceStature = 1.78;
 // Ludo builds those dimensions in one normalized stature unit. Murlan
 // preserves its own table height, rig anchor and approach to the rail.

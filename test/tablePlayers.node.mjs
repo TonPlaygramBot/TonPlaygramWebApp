@@ -7,7 +7,7 @@ import { humanoidBones } from '../webapp/src/games/tiranastreets/street-career/h
 import { createTablePlayers, createTableFingerBend, fitSeatModel, TABLE_CARD_RELEASE, ARENA_BOARD_HUMAN_URL, ARENA_BOARD_HUMAN_HEIGHT } from '../webapp/src/pages/Games/shared/tablePlayers.js';
 import { TURI_MODEL_URL } from '../webapp/src/config/playerCharacter.js';
 import { murlanFanShape, createMurlanHand, fanMetrics } from '../webapp/src/pages/Games/shared/murlanHand.js';
-import { createMurlanOpponentFan, fitMurlanChairPresentation, MURLAN_LUDO_CAST, MURLAN_LUDO_CHAIR, murlanSeatGrip } from '../webapp/src/pages/Games/shared/murlanSeatGrip.js';
+import { createMurlanOpponentFan, fitMurlanChairPresentation, MURLAN_LUDO_ANKLES, MURLAN_LUDO_CAST, MURLAN_LUDO_CHAIR, murlanSeatGrip } from '../webapp/src/pages/Games/shared/murlanSeatGrip.js';
 
 const vector = () => new T.Vector3();
 const loader = new GLTFLoader();
@@ -22,7 +22,7 @@ async function glb(url) {
   ).scene;
 }
 
-function table({ kind = 'murlan', human = 0, count = 4, load = glb, deferLocal = false, handStyle, actorStature } = {}) {
+function table({ kind = 'murlan', human = 0, count = 4, load = glb, deferLocal = false, handStyle, actorStature, seatedAnkleAdvance } = {}) {
   const parent = new T.Group();
   parent.position.set(4, 0.056, -8);
   parent.rotation.y = 0.48;
@@ -42,6 +42,7 @@ function table({ kind = 'murlan', human = 0, count = 4, load = glb, deferLocal =
     tableHeight: 0.725,
     handStyle,
     actorStature,
+    seatedAnkleAdvance,
     human,
     load,
     motion,
@@ -710,7 +711,11 @@ test('actual Domino model opens its pickup digits, pinches at pickup, then relea
 
 test('Murlan new cast and chair share Ludo proportions without changing any seated frame', async () => {
   const baseline = table();
-  const candidate = table({ actorStature: MURLAN_LUDO_CAST, handStyle: createMurlanOpponentFan(.312) });
+  const candidate = table({
+    actorStature: MURLAN_LUDO_CAST,
+    seatedAnkleAdvance: MURLAN_LUDO_ANKLES,
+    handStyle: createMurlanOpponentFan(.312)
+  });
   try {
     const [oldActors, actors] = await Promise.all([baseline.controller.ready, candidate.controller.ready]);
     assert.ok(Math.abs(MURLAN_LUDO_CHAIR.width / MURLAN_LUDO_CAST.opponent - .62 / 1.78) < 1e-10);
@@ -724,10 +729,24 @@ test('Murlan new cast and chair share Ludo proportions without changing any seat
       assert.ok(actor.root.parent.quaternion.angleTo(before.root.parent.quaternion) < 1e-7);
       const frame = actor.root.parent;
       const bone = name => frame.worldToLocal(actor.bones.get(name).getWorldPosition(vector()));
-      assert.ok(Math.abs(bone('hips').y - before.root.parent.worldToLocal(before.bones.get('hips').getWorldPosition(vector())).y) < 1e-6, 'pelvis remains planted');
-      for (const side of ['left', 'right']) {
-        assert.ok(bone(side + 'foot').y < -.22, `boot near floor: seat ${seatIndex} side ${side} y ${bone(side + 'foot').y}`);
-      }
+      const checkLowerBody = (checkSkin = false) => {
+        assert.ok(Math.abs(bone('hips').y - before.root.parent.worldToLocal(before.bones.get('hips').getWorldPosition(vector())).y) < 1e-6, 'pelvis remains planted');
+        for (const side of ['left', 'right']) {
+          const ankle = bone(side + 'foot');
+          const knee = bone(side + 'leg');
+          assert.ok(ankle.y < -.22, 'ankle stays below the cushion');
+          assert.ok(knee.y > ankle.y + .35 && knee.y < .215, 'knee stays below the apron');
+        }
+        if (checkSkin) {
+          // Three skinned mesh CPU queries need the whole updated skeleton;
+          // updating only each mesh's model matrix leaves stale bind transforms.
+          candidate.parent.updateMatrixWorld(true);
+          const floor = candidate.parent.getWorldPosition(vector()).y;
+          const sole = new T.Box3().setFromObject(actor.root, true).min.y;
+          assert.ok(Math.abs(sole - floor) < .005 * .725 / .76, `skinned sole: seat ${seatIndex} delta ${sole - floor}`);
+        }
+      };
+      checkLowerBody(true);
       if (!seatIndex) continue;
       const { controller, parent } = candidate;
       for (const count of [13, 27]) {
@@ -743,6 +762,7 @@ test('Murlan new cast and chair share Ludo proportions without changing any seat
             const card = frame.worldToLocal(parent.localToWorld(controller.place(move, phase, vector())));
             const error = card.distanceTo(bone('righthandmiddle1'));
             assert.ok(error < .114, `seat ${seatIndex}, ${count} cards, index ${index}, phase ${phase}, grip error ${error}`);
+            checkLowerBody(phase === TABLE_CARD_RELEASE);
           }
           assert.ok(controller.place(move, 1, vector()).distanceTo(landing) < 1e-7);
           controller.update(2050, null, seatIndex);

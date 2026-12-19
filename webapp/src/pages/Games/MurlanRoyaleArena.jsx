@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import MurlanPlayAssist from './shared/MurlanPlayAssist.jsx';
 import { bindHandStroke, createMurlanHand } from './shared/murlanHand.js';
 import { createTablePlayers, TABLE_CARD_RELEASE } from './shared/tablePlayers.js';
-import { createMurlanOpponentFan, fitMurlanChairPresentation, MURLAN_LUDO_CAST, MURLAN_LUDO_CHAIR } from './shared/murlanSeatGrip.js';
+import { createMurlanOpponentFan, fitMurlanChairPresentation, MURLAN_LUDO_ANKLES, MURLAN_LUDO_CAST, MURLAN_LUDO_CHAIR } from './shared/murlanSeatGrip.js';
 import { applyTuriSeatedPose } from '../../games/shared/turiSeatedPose.js';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -5612,7 +5612,8 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
       threeStateRef.current.people = createTablePlayers({
         kind: 'murlan', parent: arenaGroup, chairs: seatConfigs.map(seat => seat.chair),
         human: humanSeatIndex, tableHeight: TABLE_HEIGHT,
-        handStyle: createMurlanOpponentFan(CARD_W), actorStature: MURLAN_LUDO_CAST
+        handStyle: createMurlanOpponentFan(CARD_W), actorStature: MURLAN_LUDO_CAST,
+        seatedAnkleAdvance: MURLAN_LUDO_ANKLES
       });
       let initialCharacterRoster = [];
       if (ENABLE_LEGACY_CHARACTER_SKINS && characterTheme) {
