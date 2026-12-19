@@ -29,6 +29,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { SNAKE_CAPTURE_WEAPON_OPTIONS, SNAKE_SHARED_CAPTURE_WEAPON_OPTIONS } from '../config/snakeWeaponCatalog.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+import { arenaSignatureTableOptions, buildArenaSignatureChair } from '../games/shared/arenaSignatureCollection.js';
 import { arenaChairStyle, buildArenaChair } from '../games/shared/arenaFurniture.js';
 import { installTonPlayGramArena } from '../games/shared/tonPlayGramArena.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
@@ -1623,110 +1624,6 @@ function prepareLoadedModel(model) {
   });
 }
 
-function fitFurniture(model, width, height, depth, floorY) {
-  const size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
-  if (!(Math.min(size.x, size.y, size.z) > 0)) throw new Error('Empty furniture model');
-  model.scale.multiply(new THREE.Vector3(width / size.x, height / size.y, depth / size.z));
-  const box = new THREE.Box3().setFromObject(model);
-  const center = box.getCenter(new THREE.Vector3());
-  model.position.add(new THREE.Vector3(-center.x, floorY - box.min.y, -center.z));
-}
-
-function extractChairMaterials(model) {
-  const upholstery = new Set();
-  const metal = new Set();
-  model.traverse((obj) => {
-    if (obj.isMesh) {
-      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-      mats.forEach((mat) => {
-        if (!mat) return;
-        if (mat.map) applySRGBColorSpace(mat.map);
-        if (mat.emissiveMap) applySRGBColorSpace(mat.emissiveMap);
-        const bucket = (mat.metalness ?? 0) > 0.35 ? metal : upholstery;
-        bucket.add(mat);
-      });
-    }
-  });
-  const upholsteryArr = Array.from(upholstery);
-  const metalArr = Array.from(metal);
-  return {
-    seat: upholsteryArr[0] ?? metalArr[0] ?? null,
-    leg: metalArr[0] ?? upholsteryArr[0] ?? null,
-    upholstery: upholsteryArr,
-    metal: metalArr
-  };
-}
-
-function buildPolyhavenModelUrls(assetId) {
-  if (!assetId) return [];
-  const id = assetId.trim();
-  const lower = id.toLowerCase();
-  return [
-    `https://dl.polyhaven.org/file/ph-assets/Models/gltf/2k/${id}/${id}_2k.gltf`,
-    `https://dl.polyhaven.org/file/ph-assets/Models/gltf/2k/${lower}/${lower}_2k.gltf`,
-    `https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/${id}/${id}_1k.gltf`,
-    `https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/${lower}/${lower}_1k.gltf`,
-    `https://dl.polyhaven.org/file/ph-assets/Models/glb/${id}.glb`,
-    `https://dl.polyhaven.org/file/ph-assets/Models/glb/${lower}.glb`
-  ];
-}
-
-async function loadPolyhavenModel(assetId, renderer = null) {
-  if (!assetId) throw new Error('Missing Poly Haven asset id');
-  const loader = createConfiguredGLTFLoader(renderer);
-  const urls = buildPolyhavenModelUrls(assetId);
-  let gltf = null;
-  let lastError = null;
-  for (const url of urls) {
-    try {
-      gltf = await loader.loadAsync(url);
-      break;
-    } catch (error) {
-      lastError = error;
-    }
-  }
-  if (!gltf) {
-    throw lastError || new Error(`Failed to load model for ${assetId}`);
-  }
-  const root = gltf.scene || gltf.scenes?.[0] || gltf;
-  prepareLoadedModel(root);
-  return root;
-}
-
-function fitTableModelToArena(model) {
-  // Keep both axes wide enough for the rotating board on narrow imports.
-  const diameter = TABLE_MODEL_TARGET_DIAMETER;
-  fitFurniture(model, diameter, TABLE_HEIGHT - FLOOR_Y, diameter, FLOOR_Y);
-  return { surfaceY: TABLE_HEIGHT, radius: diameter / 2 };
-}
-
-function applyChairThemeMaterials(three, theme) {
-  const mats = three?.chairMaterials;
-  if (!mats) return;
-  const seatColor = theme?.seatColor ?? DEFAULT_CHAIR_OPTION.primary;
-  const legColor = theme?.legColor ?? DEFAULT_CHAIR_OPTION.legColor ?? DEFAULT_STOOL_THEME.legColor;
-  if (mats.seat?.color) {
-    mats.seat.color.set(seatColor);
-    mats.seat.needsUpdate = true;
-  }
-  if (mats.leg?.color) {
-    mats.leg.color.set(legColor);
-    mats.leg.needsUpdate = true;
-  }
-  (mats.upholstery ?? []).forEach((mat) => {
-    if (mat?.color) {
-      mat.color.set(seatColor);
-      mat.needsUpdate = true;
-    }
-  });
-  (mats.metal ?? []).forEach((mat) => {
-    if (mat?.color) {
-      mat.color.set(legColor);
-      mat.needsUpdate = true;
-    }
-  });
-}
-
 function disposeFurniture(template) {
   const resources = new Set();
   template?.traverse(node => {
@@ -1742,12 +1639,13 @@ function disposeFurniture(template) {
   resources.forEach(resource => resource?.dispose());
 }
 
-function createProceduralChair(theme) {
-  return buildArenaChair({
+function createProceduralChair(theme, signatureSet) {
+  const dimensions = {
     style: arenaChairStyle(theme.id), width: SEAT_WIDTH, depth: SEAT_DEPTH,
     floorY: -SEAT_HEIGHT, seatY: 0, backHeight: CHAIR_BACK_HEIGHT,
     seatColor: theme.seatColor, legColor: theme.legColor
-  });
+  };
+  return signatureSet ? buildArenaSignatureChair(signatureSet, dimensions) : buildArenaChair(dimensions);
 }
 
 const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3);
@@ -2533,6 +2431,7 @@ function buildArena(
   const arenaTheme = appearanceOptions.arena ?? {};
   const tableTheme = appearanceOptions.tableTheme || {};
   const stoolTheme = appearanceOptions.stoolTheme || DEFAULT_STOOL_THEME;
+  const signatureSet = appearanceOptions.signatureSet ?? null;
   const tableFinish = appearanceOptions.tableFinish || null;
   let disposed = false;
 
@@ -2583,6 +2482,8 @@ function buildArena(
     woodOption: resolvedWoodOption,
     clothOption,
     baseOption,
+    ...arenaSignatureTableOptions(signatureSet),
+    brandPlateStyle: 'pool-royal',
     includeBase: true,
     floorY: FLOOR_Y,
     flushPlayingSurface: true,
@@ -2591,9 +2492,9 @@ function buildArena(
     rotationY: 0
   });
   tableInfo = { ...tableInfo, radius: tableInfo.radius ?? TABLE_RADIUS, themeId: tableTheme?.id };
-  applyTableMaterials(tableInfo.materials, { woodOption: resolvedWoodOption, clothOption, baseOption }, renderer);
+  applyTableMaterials(tableInfo.materials, { woodOption: resolvedWoodOption, clothOption, baseOption, ...arenaSignatureTableOptions(signatureSet) }, renderer);
 
-  let activeTableGroup = tableInfo.group;
+  const activeTableGroup = tableInfo.group;
   tableRoot.add(activeTableGroup);
   const isPortrait = host.clientHeight > host.clientWidth;
   const cameraTuning = isPortrait ? PORTRAIT_CAMERA_TUNING : LANDSCAPE_CAMERA_TUNING;
@@ -2609,24 +2510,6 @@ function buildArena(
     group.add(boardGroup);
   };
   attachBoard(tableInfo, activeTableGroup);
-
-  if (tableTheme?.source === 'polyhaven' && tableTheme?.assetId) {
-    loadPolyhavenModel(tableTheme.assetId, renderer)
-      .then((model) => {
-        if (disposed) return disposeFurniture(model);
-        const fitted = fitTableModelToArena(model);
-        const themed = new THREE.Group();
-        themed.add(model);
-        activeTableGroup.remove(boardGroup);
-        tableRoot.remove(activeTableGroup);
-        tableInfo.dispose?.();
-        activeTableGroup = themed;
-        tableRoot.add(activeTableGroup);
-        tableInfo = { ...fitted, group: themed, themeId: tableTheme.id, dispose: () => disposeFurniture(model) };
-        attachBoard(tableInfo, activeTableGroup);
-      })
-      .catch(() => {});
-  }
 
   const chairRadius = AI_CHAIR_RADIUS;
   const camera = new THREE.PerspectiveCamera(CAM.fov, 1, CAM.near, CAM.far);
@@ -2718,22 +2601,10 @@ function buildArena(
     assetId: stoolTheme.assetId,
     preserveMaterials: stoolTheme.preserveMaterials
   };
-  const initialChair = createProceduralChair(chairTheme);
-  let chairTemplate = initialChair.chairTemplate;
+  const initialChair = createProceduralChair(chairTheme, signatureSet);
+  const chairTemplate = initialChair.chairTemplate;
   const chairs = [];
   const activePlayerCount = clamp(Math.trunc(Number(playerCount) || 0), 0, DEFAULT_PLAYER_COUNT);
-  const refreshChairInstances = () => {
-    chairs.forEach((chair) => {
-      if (chair.model) {
-        chair.group.remove(chair.model);
-      }
-      if (chairTemplate) {
-        const model = chairTemplate.clone(true);
-        chair.group.add(model);
-        chair.model = model;
-      }
-    });
-  };
   for (let i = 0; i < activePlayerCount; i += 1) {
     const angle = getSeatAngle(i, activePlayerCount);
     const forward = new THREE.Vector3(Math.cos(angle), 0, Math.sin(angle));
@@ -2741,7 +2612,7 @@ function buildArena(
     const seatPos = forward.clone().multiplyScalar(seatRadius);
     seatPos.y = CHAIR_BASE_HEIGHT;
     const group = new THREE.Group();
-    group.userData.supportsArmrest = inferChairSupportsArmrest(stoolTheme);
+    group.userData.supportsArmrest = signatureSet ? signatureSet.style !== 'classic' : inferChairSupportsArmrest(stoolTheme);
     group.position.copy(seatPos);
     group.lookAt(new THREE.Vector3(0, seatPos.y, 0));
     const avatarAnchor = new THREE.Object3D();
@@ -2761,21 +2632,6 @@ function buildArena(
     arenaGroup.add(group);
     const chair = { group, anchor: avatarAnchor, model: chairModel, weaponAnchor };
     chairs.push(chair);
-  }
-
-  // Only replace the local chair if the player explicitly selected an import.
-  if (chairTheme.source === 'polyhaven' && chairTheme.assetId) {
-    loadPolyhavenModel(chairTheme.assetId, renderer).then(model => {
-      if (disposed) return disposeFurniture(model);
-      fitFurniture(model, SEAT_WIDTH, SEAT_HEIGHT + CHAIR_BACK_HEIGHT, SEAT_DEPTH, -SEAT_HEIGHT);
-      if (!chairTheme.preserveMaterials) {
-        applyChairThemeMaterials({ chairMaterials: extractChairMaterials(model) }, chairTheme);
-      }
-      const previous = chairTemplate;
-      chairTemplate = model;
-      refreshChairInstances();
-      disposeFurniture(previous);
-    }).catch(() => {}); // The local, fitted chair remains available offline.
   }
 
   const seatedActors = new Map();
