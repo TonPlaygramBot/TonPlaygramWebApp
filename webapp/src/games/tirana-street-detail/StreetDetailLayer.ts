@@ -1,3 +1,4 @@
+import {inheritScopedWallFinish} from './wallFinishLifecycle';
 import {roadBandGeometry} from './RoadBandGeometry';
 import {crossingKey,paintBatches,priorityTexture,signalPaint} from './PriorityStencils';
 import {CentralCycleways} from './CentralCycleways';
@@ -241,7 +242,7 @@ export class StreetDetailLayer {
       const uv=new T.BufferAttribute(new Float32Array(pos.count*2),2);
       for(let i=0;i<pos.count;i++){const p=surfaceUV(pos.getX(i),pos.getY(i),pos.getZ(i),normal.getX(i),normal.getY(i),normal.getZ(i));uv.setXY(i,p[0],p[1]);}
       geo.setAttribute('uv',uv);
-      let finish=this.replacements.get(old);if(!finish){finish=old.clone();finish.name=`Tirana glTF PBR / ${old.name||'mapped building'}`;finish.map=material.map;finish.normalMap=material.normalMap;finish.normalScale.copy(material.normalScale);finish.roughnessMap=material.roughnessMap;finish.roughness=1;finish.metalness=0;finish.aoMap=material.aoMap;finish.aoMapIntensity=.35;finish.needsUpdate=true;this.replacements.set(old,finish);}
+      let finish=this.replacements.get(old);if(!finish){finish=old.clone();finish.name=`Tirana glTF PBR / ${old.name||'mapped building'}`;finish.map=material.map;finish.normalMap=material.normalMap;finish.normalScale.copy(material.normalScale);finish.roughnessMap=material.roughnessMap;finish.roughness=1;finish.metalness=0;finish.aoMap=material.aoMap;finish.aoMapIntensity=.35;inheritScopedWallFinish(old,finish);finish.needsUpdate=true;this.replacements.set(old,finish);}
       o.material=finish;this.upgraded.add(o);o.userData.tiranaPbrFinish=true;
     });
   }
