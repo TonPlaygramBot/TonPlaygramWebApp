@@ -102,5 +102,33 @@ test('Poker’s authored finger skin clears the felt through fold and chip conta
     actor.pose(seat,seat.pokerActionAt+pickup,false);
     actor.pose(seat,seat.pokerActionAt+pickup+1,true);
     restored();
+
+    const chain = ['leftarm','leftforearm','lefthand','rightarm','rightforearm','righthand']
+      .map(name => actor.bones.get(name));
+    const bind = chain.map(bone => bone.quaternion.clone());
+    const wristAxis = chain[5].position.clone().normalize();
+    const bindWristInverse = bind[5].clone().invert();
+    const angleStep = .041; // radians per 1 ms; catches the original 0.082 first-sample jump
+    for (const [action,duration] of [['FOLD',TEXAS_FOLD_TIMING.duration],['CHIP',rest]]) {
+      seat.pokerAction = action;
+      let previous;
+      for (let age=0; age<=duration+1; age++) {
+        actor.pose(seat,seat.pokerActionAt+age,false);
+        const poses = chain.map(bone => bone.getWorldQuaternion(new THREE.Quaternion()));
+        if (previous) {
+          poses.forEach((q,j) => assert.ok(q.angleTo(previous[j]) < angleStep,
+            `Seat ${i} ${action} ${age}ms: jump in ${chain[j].name}`));
+        }
+        previous = poses;
+        const wristDelta = chain[5].quaternion.clone().multiply(bindWristInverse).normalize();
+        const axial = Math.abs(wristDelta.x*wristAxis.x+wristDelta.y*wristAxis.y+wristDelta.z*wristAxis.z);
+        const roll = 2*Math.atan2(axial,Math.abs(wristDelta.w));
+        assert.ok(roll < .94, `Seat ${i} ${action} ${age}ms: wrist axial roll ${roll}`);
+        assert.ok(chain[5].quaternion.angleTo(bind[5]) < 1.71,
+          `Seat ${i} ${action} ${age}ms: hand collapses into forearm`);
+      }
+      chain.forEach((bone,j)=>assert.ok(bone.quaternion.angleTo(bind[j])<.001,
+        `Seat ${i} ${action}: ${bone.name} returns to seated rest`));
+    }
   }
 });

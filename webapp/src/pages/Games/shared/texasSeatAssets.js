@@ -250,6 +250,10 @@ function createReferenceContactHand(bones) {
   const thumb = bones.get('righthandthumb1');
   const clearElbow = createFoldElbowClearance(bones);
   const grip = createReferenceChipGrip(bones, tip);
+  const upper = bones.get('rightarm'), forearm = wrist.parent;
+  const localAxis = wrist.position.clone().normalize();
+  const upperRest = new THREE.Quaternion(), forearmRest = new THREE.Quaternion(), handRest = new THREE.Quaternion();
+  const handDelta = new THREE.Quaternion(), twist = new THREE.Quaternion(), forearmShare = new THREE.Quaternion();
   const contactTip = new THREE.Vector3();
   const pose = (root, chair, seat, rest, age, chip = false) => {
     const { contact, release, follow, duration } = chip ? {
@@ -270,6 +274,9 @@ function createReferenceContactHand(bones) {
     // The skinned pad extends below the index end bone at the fold angle.
     // Clear the felt while the pad (not the skeleton joint) meets the card edge.
     edge.y += .09 * carry + (chip ? 0 : .014);
+    upperRest.copy(upper.quaternion);
+    forearmRest.copy(forearm.quaternion);
+    handRest.copy(wrist.quaternion);
     wrist.getWorldQuaternion(restWorld);
     chair.getWorldQuaternion(contactWorld).multiply(facing);
     goalWorld.slerpQuaternions(restWorld,contactWorld,press);
@@ -283,14 +290,29 @@ function createReferenceContactHand(bones) {
     worldTarget.copy(rest).lerp(edge,press);
     // Arc above the cushion/table edge on approach and recovery; do not
     // run the palm through the felt by blending straight to the contact.
-    worldTarget.y += .42 * Math.sin(Math.PI*press) ** .65;
+    worldTarget.y += .30 * Math.sin(Math.PI*press);
     chair.localToWorld(worldTarget);
     // Interpolate between the resting wrist and the solved wrist-under-tip.
     worldTarget.addScaledVector(offset,-press);
     solveHumanoidLimb(root,bones,'right',worldTarget);
     clearElbow(seat.group.parent, chair, chip ? seat.chipAnchor.y : seat.cardAnchor.y, press);
-    wrist.parent.getWorldQuaternion(parentWorld).invert();
+    forearm.getWorldQuaternion(parentWorld).invert();
     wrist.quaternion.copy(parentWorld.multiply(goalWorld)).normalize();
+    // Share axial pronation with the forearm, not all through the wrist.
+    // Its axis points to the wrist, so axial roll never moves either joint.
+    handDelta.copy(wrist.quaternion).multiply(handRest.invert()).normalize();
+    handRest.invert();
+    const axial = handDelta.x*localAxis.x + handDelta.y*localAxis.y + handDelta.z*localAxis.z;
+    twist.set(localAxis.x*axial,localAxis.y*axial,localAxis.z*axial,handDelta.w).normalize();
+    forearmShare.identity().slerp(twist,.62).normalize();
+    forearm.quaternion.multiply(forearmShare).normalize();
+    wrist.quaternion.premultiply(forearmShare.invert()).normalize();
+    // Blend from the actual authored seated elbow before IK takes over,
+    // with full contact preserved from the end of approach to release.
+    const takeOver = THREE.MathUtils.smoothstep(press,0,.22);
+    upper.quaternion.slerp(upperRest,1-takeOver);
+    forearm.quaternion.slerp(forearmRest,1-takeOver);
+    wrist.quaternion.slerp(handRest,1-takeOver);
     if (chip && grip) grip.oppose(chair,pinch);
     else thumb?.rotateX((chip ? -.47 : -.8) * pinch);
   };
