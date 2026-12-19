@@ -1,3 +1,5 @@
+import ArenaSignatureScene from '../../games/shared/ArenaSignatureScene.jsx';
+import { arenaSignatureTableOptions, buildArenaSignatureChair } from '../../games/shared/arenaSignatureCollection.js';
 import React, {
   useCallback,
   useEffect,
@@ -8,8 +10,9 @@ import React, {
 import * as THREE from 'three';
 import MurlanPlayAssist from './shared/MurlanPlayAssist.jsx';
 import { bindHandStroke, createMurlanHand } from './shared/murlanHand.js';
-import { createTablePlayers, fitSeatModel, TABLE_CARD_RELEASE } from './shared/tablePlayers.js';
-import { murlanSeatGrip } from './shared/murlanSeatGrip.js';
+import { resolveMurlanSeatComposition, resolveMurlanSeatFov } from './shared/murlanSeatCamera.js';
+import { createTablePlayers, TABLE_CARD_RELEASE } from './shared/tablePlayers.js';
+import { createMurlanOpponentFan, fitMurlanChairPresentation, MURLAN_LUDO_ANKLES, MURLAN_LUDO_CAST, MURLAN_LUDO_CHAIR } from './shared/murlanSeatGrip.js';
 import { applyTuriSeatedPose } from '../../games/shared/turiSeatedPose.js';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -2796,24 +2799,29 @@ async function loadPolyhavenModel(assetId, renderer = null) {
   return cloneModelWithLocalMaterials(baseModel);
 }
 
-function createProceduralChair(theme) {
+function createProceduralChair(theme, signatureSet) {
   const unit = TABLE_HEIGHT / 0.76;
   const widthScale = CHAIR_VISUAL_SCALE;
   const floorY = 0;
   const heightScale = CHAIR_VISUAL_SCALE * 1.08;
-  return buildArenaChair({
+  const dimensions = {
     style: arenaChairStyle(theme?.id ?? theme?.chairId),
-    width: 0.74 * unit / widthScale,
-    depth: 0.65 * unit / widthScale,
+    width: MURLAN_LUDO_CHAIR.width * unit / widthScale,
+    depth: MURLAN_LUDO_CHAIR.depth * unit / widthScale,
     floorY,
-    seatY: floorY + 0.46 * unit / heightScale,
-    backHeight: 0.78 * unit / heightScale,
+    seatY: floorY + MURLAN_LUDO_CHAIR.seat * unit / heightScale,
+    backHeight: MURLAN_LUDO_CHAIR.back * unit / heightScale,
     seatColor: theme?.seatColor,
     legColor: theme?.legColor
-  });
+  };
+  const result = signatureSet ? buildArenaSignatureChair(signatureSet, dimensions) : buildArenaChair(dimensions);
+  // The wider seat retains the known-approved front/height datum.
+  result.chairTemplate.position.z -= (MURLAN_LUDO_CHAIR.depth - 0.65) * unit * 0.495 / widthScale;
+  return result;
 }
 
-async function buildChairTemplate(theme, renderer = null, textureOptions = {}) {
+async function buildChairTemplate(theme, renderer = null, textureOptions = {}, signatureSet = null) {
+  if (signatureSet) return { ...createProceduralChair(theme, signatureSet), preserveOriginal: true };
   // Preserve the catalog ID while using the calibrated original Arena seat.
   if (theme?.source === 'polyhaven') return { ...createProceduralChair(theme), preserveOriginal: true };
   if (!theme?.source) return createProceduralChair(theme);
@@ -3223,7 +3231,13 @@ function resolveCardTextureSize(frameOption) {
 const GAME_CONFIG = { ...BASE_CONFIG };
 const DEFAULT_START_CARD = { rank: '3', suit: '♠' };
 
-export default function MurlanRoyaleArena({ search, onSceneError }) {
+export default function MurlanRoyaleArena(props) {
+  return <ArenaSignatureScene readAccountId={murlanAccountId}>
+    {(signatureSet) => <MurlanRoyaleMatch {...props} signatureSet={signatureSet} />}
+  </ArenaSignatureScene>;
+}
+
+function MurlanRoyaleMatch({ search, onSceneError, signatureSet }) {
   const mountRef = useRef(null);
   const onlineContext = useMemo(() => resolveMurlanOnlineContext(search), [search]);
   const players = useMemo(() => buildPlayers(search, onlineContext), [search, onlineContext]);
@@ -3324,7 +3338,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
     const allowTableSurfaceControls =
       tableTheme?.source === 'procedural' &&
       TABLE_SHAPES_WITH_SURFACE_CUSTOMIZATION.has(tableShape?.id);
-    return CUSTOMIZATION_SECTIONS.map((section) => ({
+    return CUSTOMIZATION_SECTIONS.filter(({ key }) => !signatureSet || !['tables', 'tableTheme', 'tableFinish', 'tableCloth', 'chairTheme', 'stools'].includes(key)).map((section) => ({
       ...section,
       options: section.options
         .map((option, idx) => ({ ...option, idx }))
@@ -4311,10 +4325,13 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
     three.selectionTargets.length = 0;
     three.fan.reset();
     const handTime = performance.now();
+    const humanSeat = seatConfigs.find((seat) => state.players[seat.seatIndex]?.isHuman);
     state.players.forEach((player, idx) => {
       const seat = seatConfigs[idx];
       if (!seat) return;
       const cards = player.hand;
+      const inward = seat.forward.clone().negate();
+      if (humanSeat) inward.addScaledVector(humanSeat.forward, 0.48).normalize();
       three.people?.prepareHand(idx, cards.length);
 
       cards.forEach((card, cardIdx) => {
@@ -4356,7 +4373,11 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
         const grip = three.people.slot(idx, cardIdx, cards.length, target);
         if (!grip) return;
         mesh.scale.setScalar(grip.scale);
-        const look = target.clone().addScaledVector(seat.forward, 2.4 * MODEL_SCALE);
+        // Opponents hold their real overlapping cards inward. Cant side
+        // hands toward the bottom seat so the backs remain readable rather
+        // than edge-on in the normal portrait view. Face privacy is already
+        // applied on both sides above, including when the camera orbits.
+        const look = target.clone().addScaledVector(inward, 2.4 * MODEL_SCALE);
         setMeshPosition(mesh, target, look, { face: 'front', pitchX: grip.pitch ?? -0.08, rollZ: grip.roll },
           immediate, three.animations, delay);
       });
@@ -4364,7 +4385,6 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
 
     const tableAnchor = three.tableAnchor.clone();
     const tableCount = state.tableCards.length;
-    const humanSeat = seatConfigs.find((seat) => state.players[seat.seatIndex]?.isHuman);
     const bottomCardSpacing = Math.max(humanSeat?.spacing ?? 0, COMMUNITY_CARD_SPACING);
     const bottomCardMaxSpread = Math.max(humanSeat?.maxSpread ?? 0, COMMUNITY_CARD_MAX_SPREAD);
     const tableSpread = tableCount > 1
@@ -4374,7 +4394,10 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
     const tableStartX = tableCount > 1 ? -tableSpread / 2 : 0;
     const tableLookBase = tableAnchor.clone().setY(tableAnchor.y + 0.28 * MODEL_SCALE);
     if (humanSeat?.forward) {
-      tableAnchor.addScaledVector(humanSeat.forward, COMMUNITY_CARD_CLOSER_TO_HUMAN);
+      tableAnchor.addScaledVector(
+        humanSeat.forward,
+        COMMUNITY_CARD_CLOSER_TO_HUMAN - (three.tableCardRetreat ?? 0)
+      );
       tableLookBase.addScaledVector(humanSeat.forward, COMMUNITY_CARD_CLOSER_TO_HUMAN);
     }
     const communityLookTarget = humanSeat?.focus?.clone().addScaledVector(humanSeat.forward, 2.4 * MODEL_SCALE)
@@ -4558,9 +4581,10 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
         flushPlayingSurface: true,
         pedestalHeightScale: 0.76,
         includeBase: true,
-        shapeOption,
         woodOption: finish?.woodOption || undefined,
-        clothOption: cloth || undefined
+        clothOption: cloth || undefined,
+        ...arenaSignatureTableOptions(signatureSet), brandPlateStyle: 'pool-royal',
+        shapeOption
       });
       const tableInfo = { ...procedural, themeId: theme?.id || 'murlan-default' };
       centerObjectOnArenaXZ(tableInfo.group);
@@ -4598,7 +4622,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
         fallbackTexture: store.fallbackTexture,
         textureCache: store.textureCache,
         preferredTextureSizes: activeTextureResolutionOrder
-      });
+      }, signatureSet);
       const currentAppearance = normalizeAppearance(appearanceRef.current);
       const expectedTheme = STOOL_THEMES[currentAppearance.stools] ?? STOOL_THEMES[0];
       if (expectedTheme.id !== safe.id) return;
@@ -4626,8 +4650,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
           disposeObjectResources(previous);
           chair.remove(previous);
         }
-        const clone = chairBuild.chairTemplate.clone(true);
-        if (!clone.userData.arenaChair) fitSeatModel(clone, TABLE_HEIGHT, chair.scale);
+        const clone = fitMurlanChairPresentation(chairBuild.chairTemplate.clone(true), TABLE_HEIGHT, chair.scale);
         chair.position.y = ARENA_GROUND_Y;
         chair.add(clone);
         chair.userData.chairModel = clone;
@@ -4750,7 +4773,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
           three.tableInfo?.materials &&
           three.tableClothId !== tableClothId
         ) {
-          applyTableMaterials(three.tableInfo.materials, { woodOption: tableFinish?.woodOption, clothOption: tableCloth }, three.renderer);
+          applyTableMaterials(three.tableInfo.materials, { woodOption: tableFinish?.woodOption, clothOption: tableCloth, ...arenaSignatureTableOptions(signatureSet) }, three.renderer);
           three.tableClothId = tableClothId;
         }
 
@@ -5478,6 +5501,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
         arenaGroup.add(scoreboardMesh);
         threeStateRef.current.scoreboard = {
           canvas: scoreboardCanvas,
+          baseY: scoreboardY,
           context: scoreboardContext,
           texture: scoreboardTexture,
           material: scoreboardMaterial,
@@ -5499,7 +5523,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
         fallbackTexture,
         textureCache: threeStateRef.current.textureCache,
         preferredTextureSizes: activeTextureResolutionOrder
-      });
+      }, signatureSet);
       if (disposed) return;
       const chairTemplate = chairBuild.chairTemplate;
       threeStateRef.current.chairTemplate = chairTemplate;
@@ -5531,8 +5555,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
           CHAIR_VISUAL_SCALE * 1.08,
           CHAIR_VISUAL_SCALE
         );
-        const chairModel = chairTemplate.clone(true);
-        if (!chairModel.userData.arenaChair) fitSeatModel(chairModel, TABLE_HEIGHT, chair.scale);
+        const chairModel = fitMurlanChairPresentation(chairTemplate.clone(true), TABLE_HEIGHT, chair.scale);
         chair.add(chairModel);
         chair.userData.chairModel = chairModel;
         threeStateRef.current.chairInstances.push(chair);
@@ -5603,7 +5626,9 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
 
       threeStateRef.current.people = createTablePlayers({
         kind: 'murlan', parent: arenaGroup, chairs: seatConfigs.map(seat => seat.chair),
-        human: humanSeatIndex, tableHeight: TABLE_HEIGHT, handStyle: murlanSeatGrip
+        human: humanSeatIndex, tableHeight: TABLE_HEIGHT,
+        handStyle: createMurlanOpponentFan(CARD_W), actorStature: MURLAN_LUDO_CAST,
+        seatedAnkleAdvance: MURLAN_LUDO_ANKLES
       });
       let initialCharacterRoster = [];
       if (ENABLE_LEGACY_CHARACTER_SKINS && characterTheme) {
@@ -5668,7 +5693,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
 
       const isPortrait = mount.clientHeight > mount.clientWidth;
       camera = new THREE.PerspectiveCamera(
-        camConfig.fov,
+        resolveMurlanSeatFov(mount.clientWidth / mount.clientHeight, camConfig.fov),
         mount.clientWidth / mount.clientHeight,
         camConfig.near,
         camConfig.far
@@ -5793,7 +5818,22 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
         const handClearance = fan.resize(clientWidth, clientHeight, inset);
         mount.parentElement?.style.setProperty('--murlan-hand-clearance', handClearance + 'px');
         camera.aspect = aspect;
+        camera.fov = resolveMurlanSeatFov(aspect, camConfig.fov);
         camera.updateProjectionMatrix();
+        const store = threeStateRef.current;
+        const composition = resolveMurlanSeatComposition(camera.fov, camConfig.fov);
+        const scoreboard = store.scoreboard;
+        if (scoreboard?.mesh) {
+          const scale = composition.scoreboardScale;
+          scoreboard.mesh.scale.set(scale, scale * composition.scoreboardHeightFactor, scale);
+          scoreboard.mesh.position.y = scoreboard.baseY - composition.scoreboardDrop;
+        }
+        // Do not redeal/replay a move when bars or device orientation change.
+        // An in-flight play finishes on its original surface before relayout.
+        if (store.tableCardRetreat !== composition.tableCardRetreat) {
+          store.tableCardRetreat = composition.tableCardRetreat;
+          store.tableCompositionDirty = Boolean(store.scene);
+        }
         updateSeatAnchors();
       };
 
@@ -5803,6 +5843,10 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
 
       const stepAnimations = (time) => {
         const store = threeStateRef.current;
+        if (store.tableCompositionDirty && !store.dealing && !store.animations?.length) {
+          store.tableCompositionDirty = false;
+          applyStateToScene(gameStateRef.current, selectedRef.current, true);
+        }
         const list = store.animations;
         if (list?.length) {
           store.animations = list.filter((anim) => {
@@ -6393,7 +6437,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
                   <div className="rounded-xl border border-white/10 bg-white/5 p-3">
                     <div>
                       <p className="text-[10px] uppercase tracking-[0.35em] text-white/70">Personalize Arena</p>
-                      <p className="mt-1 text-[0.7rem] text-white/60">Table surface, chairs, and cards.</p>
+                      <p className="mt-1 text-[0.7rem] text-white/60">{signatureSet ? signatureSet.label : 'Existing arena styles'} · Equip a Signature set in Store before the next match.</p>
                     </div>
                     <div className="mt-3 space-y-4">
                       {customizationSections.map(({ key, label, options }) => (

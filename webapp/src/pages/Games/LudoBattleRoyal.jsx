@@ -1,3 +1,5 @@
+import ArenaSignatureScene from '../../games/shared/ArenaSignatureScene.jsx';
+import { arenaSignatureTableOptions, buildArenaSignatureChair } from '../../games/shared/arenaSignatureCollection.js';
 import { bindDiceBoardGestures, zoomDiceBoard, recenterDiceBoardYaw } from '../../utils/diceBoardGestures.mjs';
 import { ludoParkedWeaponLength } from '../../utils/ludoParkedWeaponScale.js';
 import { resolveLudoFirearmCameraPose, applyLudoCinematicPose, resolveLudoDiceCameraTarget, LUDO_CAMERA_PRESENTATION, resolveLudoBroadcastDuration } from '../../utils/ludoCameraPresentation';
@@ -4590,7 +4592,7 @@ function getTableWidthScale(tableThemeId) {
   return 1.03;
 }
 
-function buildLudoArenaTable(arena, renderer, tableTheme, tableFinish, tableCloth) {
+function buildLudoArenaTable(arena, renderer, tableTheme, tableFinish, tableCloth, signatureSet) {
   const legacyGeometry = tableTheme?.source === 'polyhaven' && tableTheme?.assetId;
   const tableRadius = legacyGeometry
     ? TABLE_MODEL_TARGET_DIAMETER * TABLE_SIDE_EXPANSION_FACTOR * getTableWidthScale(tableTheme.id) / 2
@@ -4599,6 +4601,8 @@ function buildLudoArenaTable(arena, renderer, tableTheme, tableFinish, tableClot
     arena, renderer, tableRadius, tableHeight: TABLE_HEIGHT, floorY: LUDO_TABLE_FLOOR_Y,
     flushPlayingSurface: true, woodOption: tableFinish?.woodOption ?? DEFAULT_WOOD_OPTION,
     clothOption: tableCloth, baseOption: DEFAULT_BASE_OPTION, includeBase: true,
+    ...arenaSignatureTableOptions(signatureSet), brandPlateStyle: 'pool-royal',
+    shapeOption: undefined, // Retain Ludo’s original procedural silhouette.
     rotationY: legacyGeometry ? tableTheme.rotationY ?? 0 : 0
   });
   return { ...table, themeId: tableTheme?.id || table.shapeId };
@@ -4782,10 +4786,10 @@ async function loadGltfChair() {
   };
 }
 
-function createProceduralChair(theme) {
+function createProceduralChair(theme, signatureSet) {
   const unit = LUDO_FURNITURE_UNIT;
   const floorY = TARGET_CHAIR_MIN_Y;
-  return buildArenaChair({
+  const dimensions = {
     style: arenaChairStyle(theme?.id ?? theme?.chairId),
     width: 0.62 * unit,
     depth: 0.58 * unit,
@@ -4794,7 +4798,8 @@ function createProceduralChair(theme) {
     backHeight: 0.55 * unit,
     seatColor: theme?.seatColor,
     legColor: theme?.legColor
-  });
+  };
+  return signatureSet ? buildArenaSignatureChair(signatureSet, dimensions) : buildArenaChair(dimensions);
 }
 
 function inferChairSupportsArmrest(stoolTheme) {
@@ -4806,7 +4811,8 @@ function inferChairSupportsArmrest(stoolTheme) {
   return true;
 }
 
-async function buildChairTemplate(theme, renderer = null, textureOptions = {}) {
+async function buildChairTemplate(theme, renderer = null, textureOptions = {}, signatureSet = null) {
+  if (signatureSet) return { ...createProceduralChair(theme, signatureSet), preserveOriginal: true };
   if (!theme?.source) return createProceduralChair(theme);
   const preserve = shouldPreserveChairMaterials(theme);
   try {
@@ -6973,7 +6979,7 @@ function applyPendingBoardSkin(arena, state, die, busy) {
   return true;
 }
 
-function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlineContext = null, onlinePlayers = [] }) {
+function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlineContext = null, onlinePlayers = [], signatureSet }) {
   const wrapRef = useRef(null);
   const rafRef = useRef(0);
   const controlsRef = useRef(null);
@@ -7295,7 +7301,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
   }, [textureResolutionKey]);
   const customizationSections = useMemo(
     () =>
-      CUSTOMIZATION_SECTIONS.map((section) => ({
+      CUSTOMIZATION_SECTIONS.filter(({ key }) => !signatureSet || !['tables', 'tableTheme', 'tableFinish', 'tableCloth', 'chairTheme', 'stools'].includes(key)).map((section) => ({
         ...section,
         options: section.options
           .map((option, idx) => ({ ...option, idx }))
@@ -7834,7 +7840,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
       const token = ++tableBuildTokenRef.current;
       const previous = arena.tableInfo;
 
-      const tableInfo = buildLudoArenaTable(arena.arenaGroup, renderer, tableTheme, tableFinish, tableCloth);
+      const tableInfo = buildLudoArenaTable(arena.arenaGroup, renderer, tableTheme, tableFinish, tableCloth, signatureSet);
 
       if (tableBuildTokenRef.current !== token) {
         tableInfo.dispose?.();
@@ -7874,7 +7880,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         preferredTextureSizes: textureResolutionStack
       };
       const token = ++chairBuildTokenRef.current;
-      const chairBuild = await buildChairTemplate(stoolTheme, renderer, textureOptions);
+      const chairBuild = await buildChairTemplate(stoolTheme, renderer, textureOptions, signatureSet);
       if (chairBuildTokenRef.current !== token || !chairBuild) {
         disposeChairAssets(chairBuild?.chairTemplate, chairBuild?.materials);
         return;
@@ -8730,7 +8736,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
           if (!diceRef.current?.userData.isRolling) moveDiceToRail(currentTurn, true);
         }
       } else if (arena.tableInfo?.materials && (tableFinishChanged || tableClothChanged)) {
-        applyTableMaterials(arena.tableInfo.materials, { woodOption, clothOption, baseOption }, rendererRef.current);
+        applyTableMaterials(arena.tableInfo.materials, { woodOption, clothOption, baseOption, ...arenaSignatureTableOptions(signatureSet) }, rendererRef.current);
       }
 
       if (stoolChanged) {
@@ -8938,7 +8944,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
       preferredTextureSizes: textureResolutionStack
     };
 
-    tableInfo = buildLudoArenaTable(arenaGroup, renderer, tableTheme, tableFinish, tableCloth);
+    tableInfo = buildLudoArenaTable(arenaGroup, renderer, tableTheme, tableFinish, tableCloth, signatureSet);
     updateTokenSurfaceOffset(tableInfo.themeId || tableTheme?.id || 'murlan-default');
 
     const boardGroup = new THREE.Group();
@@ -9003,7 +9009,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
       playerIndex > 0 ? aiLoadoutByPlayer[playerIndex]?.humanCharacterIndex ?? 0 : initialAppearance.humanCharacter ?? 0
     );
     const [chairBuild, humanTemplates] = await Promise.all([
-      buildChairTemplate(stoolTheme, renderer, textureOptions),
+      buildChairTemplate(stoolTheme, renderer, textureOptions, signatureSet),
       loadLudoSeats(renderer, seatIndices, () => cancelled)
     ]);
     if (cancelled || !chairBuild) {
@@ -12461,7 +12467,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
               <div className="mt-4 flex-1 space-y-3 touch-pan-y overscroll-contain">
                 <div className="rounded-xl border border-white/10 bg-white/5 p-3">
                   <p className="text-[10px] uppercase tracking-[0.35em] text-white/70">Personalize Arena</p>
-                  <p className="mt-1 text-[0.7rem] text-white/60">Table surfaces, tokens, and seating.</p>
+                  <p className="mt-1 text-[0.7rem] text-white/60">{signatureSet ? signatureSet.label : 'Existing arena styles'} · Equip a Signature set in Store before the next match.</p>
                   <div className="mt-3 space-y-4">
                     {customizationSections.map(({ key, label, options }) => (
                       <div key={key} className="space-y-2">
@@ -13033,10 +13039,12 @@ export default function LudoBattleRoyal() {
     return indices.map((idx) => FLAG_EMOJIS[idx]);
   }, [flagsParam]);
   const game = (
-    <Ludo3D avatar={avatar} username={username} aiFlagOverrides={aiFlagOverrides}
+    <ArenaSignatureScene readAccountId={ludoBattleAccountId}>
+      {(signatureSet) => <Ludo3D signatureSet={signatureSet} avatar={avatar} username={username} aiFlagOverrides={aiFlagOverrides}
       playerCount={playerCount} aiCount={tableId === 'practice' ? requestedAiCount : playerCount - 1}
       onlineContext={mode === 'online' ? { tableId: onlineTableId, accountId: resolvedOnlineAccountId } : null}
-      onlinePlayers={onlinePlayers} />
+      onlinePlayers={onlinePlayers} />}
+    </ArenaSignatureScene>
   );
   // App.jsx owns the single live-avatar overlay for both practice and online
   // matches. Keeping the scene under the same wrapper in every mode preserves

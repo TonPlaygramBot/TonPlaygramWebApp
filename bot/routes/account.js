@@ -1,3 +1,4 @@
+import { isRetiredArenaFurniture } from '../../webapp/src/config/retiredArenaFurniture.js';
 import { Router } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import User from '../models/User.js';
@@ -499,6 +500,10 @@ router.post('/store-purchase', authenticate, async (req, res) => {
   const rawItems = bundle.items.filter(Boolean);
   if (!rawItems.length) {
     return res.status(400).json({ error: 'items required' });
+  }
+
+  if (rawItems.some(isRetiredArenaFurniture)) {
+    return res.status(410).json({ error: 'These furniture items are retired in this game. Review Arena Signature in the Store.' });
   }
 
   if (includesRetiredEnvironment(rawItems)) {

@@ -7,3 +7,15 @@
 
 /* Keep the first product row close to the fold on portrait phones. */
 @media(max-width:560px){.sf-intro{display:none}.sf-header{margin-bottom:16px}.sf-tabs{margin-bottom:14px}.sf-game-row{margin:8px 0 12px}.sf-hero{min-height:172px}.sf-hero-copy{padding:16px 0 15px 17px}.sf-hero h2{font-size:26px;margin:8px 0}.sf-hero-copy>p>span{display:none}.sf-hero-copy>button{margin-top:10px;min-height:34px}.sf-categories{padding:16px 0 13px}.sf-results-head{margin-bottom:11px}.sf-card-body{padding:10px}.sf-card-meta{margin-bottom:3px}.sf-card-body>p{margin-top:5px}.sf-card-footer{margin-top:9px;padding-top:8px}}
+
+.sf-arena-signature{margin:16px 0;padding:12px;border:1px solid var(--sf-border);border-radius:14px;background:var(--sf-surface)}
+.sf-arena-signature summary{cursor:pointer;min-height:44px;font-weight:700;padding:10px 4px}
+.sf-arena-signature summary small{margin-inline-start:8px;color:var(--sf-muted);font-weight:500}
+.sf-arena-signature p{margin:6px 0;color:var(--sf-muted)}
+.sf-arena-signature-grid{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(124px,1fr));gap:8px}
+.sf-arena-signature-grid li{border:1px solid var(--sf-border);border-radius:10px;display:grid;gap:5px;padding:9px;align-content:start}
+.sf-arena-signature-grid small{color:var(--sf-muted)}
+.sf-arena-signature-grid button{min-height:44px;white-space:normal}
+.sf-arena-signature-review{display:grid;gap:5px}
+
+.sf-arena-signature-preview{display:block;width:100%;height:auto;aspect-ratio:606/343;border-radius:7px;background:var(--sf-bg);object-fit:contain}

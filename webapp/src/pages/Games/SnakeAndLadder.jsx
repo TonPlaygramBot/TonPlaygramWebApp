@@ -1,3 +1,5 @@
+import { isRetiredArenaFurniture } from '../../config/retiredArenaFurniture.js';
+import ArenaSignatureScene from '../../games/shared/ArenaSignatureScene.jsx';
 import { currencyLabel } from '../../utils/currencyDisplay.js';
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import coinConfetti from "../../utils/coinConfetti";
@@ -1024,7 +1026,13 @@ function generateDiceCellsLocal(snakes = {}, ladders = {}) {
   return diceCells;
 }
 
-export default function SnakeAndLadder() {
+export default function SnakeAndLadder(props) {
+  return <ArenaSignatureScene readAccountId={snakeAccountId}>
+    {(signatureSet) => <SnakeAndLadderMatch {...props} signatureSet={signatureSet} />}
+  </ArenaSignatureScene>;
+}
+
+function SnakeAndLadderMatch({signatureSet}) {
   const [showLobbyConfirm, setShowLobbyConfirm] = useState(false);
   const [showQuitInfo, setShowQuitInfo] = useState(false);
   useTelegramBackButton(() => setShowLobbyConfirm(true));
@@ -1213,7 +1221,7 @@ export default function SnakeAndLadder() {
   const currentTurn = isMultiplayer ? (onlineTurnIndex >= 0 ? onlineTurnIndex : null) : localTurn;
   const normalizedAppearance = useMemo(() => normalizeAppearance(appearance), [appearance]);
   const appearanceKey = useMemo(() => buildAppearanceKey(appearance), [appearance]);
-  const resolvedAppearance = useMemo(() => resolveAppearance(appearance), [appearance]);
+  const resolvedAppearance = useMemo(() => ({ ...resolveAppearance(appearance), signatureSet }), [appearance, signatureSet]);
   const activeFrameRateOption = useMemo(
     () => FRAME_RATE_OPTIONS.find((option) => option.id === frameRateId) ?? DEFAULT_FRAME_RATE_OPTION,
     [frameRateId]
@@ -3228,15 +3236,17 @@ export default function SnakeAndLadder() {
               <div className="mt-4 flex-1 space-y-3 touch-pan-y overscroll-contain">
                 <div className="rounded-xl border border-white/10 bg-white/5 p-3">
                   <p className="text-[10px] uppercase tracking-[0.35em] text-white/70">Personalize Arena</p>
-                  <p className="mt-1 text-[0.7rem] text-white/60">Table surfaces, tokens, and seating.</p>
+                  <p className="mt-1 text-[0.7rem] text-white/60">
+                    {signatureSet?.label ?? 'Existing arena styles'} · Equip a Signature set in Store before the next match.
+                  </p>
                   <div className="mt-3 space-y-4">
-                    {SNAKE_CUSTOMIZATION_SECTIONS.map(({ key, label, options }) => (
+                    {SNAKE_CUSTOMIZATION_SECTIONS.filter(({key}) => !signatureSet || !['tables','stools','tableFinish'].includes(key)).map(({ key, label, options }) => (
                       <div key={key} className="space-y-2">
                         <p className="text-[10px] uppercase tracking-[0.35em] text-white/60">{label}</p>
                         <div className="grid grid-cols-2 gap-2">
                           {options.map((option, idx) => {
                             const unlocked = isSnakeOptionUnlocked(key, option.id, snakeInventory);
-                            if (!unlocked) return null;
+                            if (!unlocked || isRetiredArenaFurniture({ slug: 'snake', type: key, optionId: option.id })) return null;
                             const selected = normalizedAppearance[key] === idx;
                             return (
                               <button
