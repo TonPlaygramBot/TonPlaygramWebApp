@@ -239,3 +239,43 @@ test('care remains readable alongside a priority alert and follows actual treatm
   expect(care().getAttribute('aria-live')).toBe('polite');
   expect(host.querySelector('.rv-live-alert')).toBeNull();
 });
+
+test('the player health readout updates numerically without a live announcement or a camera change', () => {
+  const state = begin(0, false, preset('free'));
+  state.session.camera.kind = 'first';
+  const health = () => host.querySelector('.rv-player-health');
+  show(state);
+  expect(health().textContent).toContain('100/100');
+  state.duel.player.health = 25;
+  show(state);
+  const meter = health().querySelector('meter');
+  expect(meter.value).toBe(25);
+  expect(meter.getAttribute('aria-valuetext')).toBe('25 nga 100');
+  expect(health().dataset.low).toBe('true');
+  expect(health().textContent).toContain('I ulët');
+  expect(health().closest('[aria-live]')).toBeNull();
+  expect(state.duel.player.health).toBe(25);
+  expect(state.session.camera.kind).toBe('first');
+  state.session.camera.kind = 'spectator';
+  show(state);
+  expect(health()).toBeNull();
+});
+
+test('walking shows one district prompt; optional counters and energy remain available in details', () => {
+  const state = begin(0, false, preset('free'));
+  state.session.camera.kind = 'first';
+  walkOut(state);
+  show(state);
+  expect(host.querySelectorAll('.rv-explore-next')).toHaveLength(1);
+  expect(host.querySelector('.rv-city-toggle')).toBeTruthy();
+  expect(host.querySelector('.rv-walk-pace')).toBeNull();
+  expect(host.querySelector('.rv-live-score [aria-label="Rezultati i qytetit"]')).toBeNull();
+  act(() => host.querySelector('.rv-stats-toggle').click());
+  expect(host.querySelector('.rv-explore-next')).toBeNull();
+  expect(host.querySelector('.rv-walk-pace meter')).toBeTruthy();
+  expect(host.querySelector('.rv-live-score [aria-label="Rezultati i qytetit"]')).toBeTruthy();
+  act(() => host.querySelector('.rv-stats-toggle').click());
+  state.stamina = 38;
+  show(state);
+  expect(host.querySelector('.rv-walk-pace meter').value).toBe(38);
+});
