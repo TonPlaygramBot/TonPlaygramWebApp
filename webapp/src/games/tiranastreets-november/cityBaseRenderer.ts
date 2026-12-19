@@ -1,3 +1,4 @@
+import {installSamiLana,markSamiLana,samiLanaPalette} from './samiLanaFinish';
 import {COKO_FRONTAGE_PALETTE,installCokoFrontage,markCokoFrontage} from './cokoFrontageFinish';
 import {BLLOKU_FRONTAGE_PALETTE,installBllokuFrontage,markBllokuFrontage} from './bllokuFrontageFinish';
 import {bllokuCubeCladding} from './bllokuCubeCladding';
@@ -158,7 +159,7 @@ export class CityRenderer {
   private lastTarget = new THREE.Vector3(SPAWN.x, 0, SPAWN.z);
   private landmarkText: THREE.Sprite[] = [];
   readonly referenceFacades = new ReferenceFacades(undefined,undefined,{financeFinish:true,etcCurtainFinish:true,operaPorticoFinish:true});
-  readonly agedHousing = new AgedHousingLayer();
+  readonly agedHousing = new AgedHousingLayer(undefined,true,undefined,true);
   private treePoints: Point[] = [];
   private mappedTreeCells: {group: THREE.Group; x:number; z:number}[] = [];
   readonly bikeFleet=new BikeVisuals();
@@ -385,6 +386,7 @@ export class CityRenderer {
       colorCentralFacade(geo, b, colors[paletteIndex]);
       if(paletteIndex===BLLOKU_FRONTAGE_PALETTE)markBllokuFrontage(geo,b);
       if(paletteIndex===COKO_FRONTAGE_PALETTE)markCokoFrontage(geo,b);
+      if(samiLanaPalette(paletteIndex))markSamiLana(geo,b);
       buckets.get(key)!.geos[paletteIndex].push(geo);
       const cladding=bllokuCubeCladding(b);
       if(cladding)this.scene.add(cladding);
@@ -446,6 +448,7 @@ export class CityRenderer {
         const material = this.material(colors[i], {vertexColors: true});
         if(i===BLLOKU_FRONTAGE_PALETTE)installBllokuFrontage(material);
         if(i===COKO_FRONTAGE_PALETTE)installCokoFrontage(material);
+        if(samiLanaPalette(i))installSamiLana(material);
         this.shellMaterials.push(material);
         if (key === "city" && geos.length) this.soloBackgroundMaterials[i] = material;
         const mesh = this.merged(geos, material, bucket.group);
