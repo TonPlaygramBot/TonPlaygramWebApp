@@ -40,9 +40,33 @@ export function resolveLudoFirearmCameraPose({ muzzle, target, singleShot = fals
 }
 
 export function applyLudoCinematicPose(position: Vector3, target: Vector3, pose: LudoCinematicPose, deltaSeconds: number) {
-  const blend = 1 - Math.pow(1 - MathUtils.clamp(pose.lerp ?? .28, .02, 1), deltaSeconds * 60);
-  if (pose.position?.isVector3) position.lerp(pose.position, blend);
-  if (pose.target?.isVector3) target.lerp(pose.target, Math.min(1, blend * 1.18));
+  if (!(deltaSeconds > 0)) return;
+  const rate = MathUtils.clamp(pose.lerp ?? .28, .02, 1);
+  const blend = 1 - Math.pow(1 - rate, deltaSeconds * 60);
+  const tracking = 1 - Math.pow(1 - Math.min(1, rate * 1.18), deltaSeconds * 60);
+  if (!pose.position?.isVector3 || !pose.target?.isVector3 || rate === 1) {
+    if (pose.position?.isVector3) position.lerp(pose.position, blend);
+    if (pose.target?.isVector3) target.lerp(pose.target, tracking);
+    return;
+  }
+
+  // A straight trip to the far shoulder passes almost directly above the
+  // aim point, where lookAt can flip the board in a single frame. Ease the
+  // horizontal radius and shortest turn separately, around the moving aim.
+  const x = position.x - target.x, z = position.z - target.z;
+  const nextX = pose.position.x - pose.target.x, nextZ = pose.position.z - pose.target.z;
+  const from = Math.atan2(x, z);
+  const angle = Math.atan2(nextX, nextZ) - from;
+  const turn = Math.atan2(Math.sin(angle), Math.cos(angle));
+  const maxTurn = 10 * deltaSeconds;
+  const yaw = from + MathUtils.clamp(turn * blend, -maxTurn, maxTurn);
+  const radius = MathUtils.lerp(Math.hypot(x, z), Math.hypot(nextX, nextZ), blend);
+  target.lerp(pose.target, tracking);
+  position.set(
+    target.x + Math.sin(yaw) * radius,
+    MathUtils.lerp(position.y, pose.position.y, blend),
+    target.z + Math.cos(yaw) * radius
+  );
 }
 
 export function resolveLudoBroadcastDuration(distance: number) {

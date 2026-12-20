@@ -112,6 +112,28 @@ test('zoom limits and recenter preserve the ray through the die after a resize',
 });
 
 for (const fps of [30, 60, 120])
+  test('rear shoulder entry stays clear of the look-at axis at ' + fps + ' Hz', () => {
+    const { camera, target, seat, draw } = setup();
+    draw();
+    const pose = resolveLudoFirearmCameraPose({
+      muzzle: new Vector3(-0.1, 0.25, -0.57),
+      target: new Vector3(0, 0.12, 0.2),
+      pickupLeadMs: 450,
+      preFireLeadMs: 1000
+    });
+    for (let i = 0; i < fps; i++) {
+      const previous = camera.quaternion.clone();
+      assert.ok(seat.shot(true, false, false));
+      applyLudoCinematicPose(camera.position, target, pose, 1 / fps);
+      camera.lookAt(target);
+      assert.ok(previous.angleTo(camera.quaternion) < 11 / fps, 'camera spun during entry');
+      assert.ok(Math.hypot(camera.position.x - target.x, camera.position.z - target.z) > 0.75);
+    }
+    assert.ok(camera.position.distanceTo(pose.position) < 0.01, 'late to the shoulder');
+    assert.ok(target.distanceTo(pose.target) < 0.001);
+  });
+
+for (const fps of [30, 60, 120])
   test('authored close-up returns smoothly at ' + fps + ' Hz', () => {
     const { camera, target, seat, draw } = setup();
     draw();
