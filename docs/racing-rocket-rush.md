@@ -5,7 +5,7 @@ Choose **VS AI**, pick a circuit, open **Duels, city sprints & battle races** an
 ## Controls
 
 - Aim with the kart. Tap **FRONT** or press **E** to shoot straight ahead. Tap **BACK** or press **B** to shoot straight behind. Hold the rear camera or **V** to watch the lane behind you. Steering and firing directions stay relative to the kart.
-- The two buttons light independently when a kart is predicted to cross that lane. Rockets fly straight. Both directions share a 3.2 second reload and one rocket in flight. Launches require the kart to be on its wheels. A tap during a tumble is discarded.
+- The two buttons light independently when a kart is predicted to cross that lane. Rockets fly straight. Both directions share a 3.2 second reload and one rocket in flight. Launches require the kart to be on its wheels. A tap during a tumble is discarded. The kart coasts through the roll and retains steering and braking. Held throttle resumes on landing without draining boost during the roll.
 - Tap **SHIELD** or press **Q** to guard for 1.1 seconds. The shield recharges in 5.6 seconds. Intercept a rocket in the first 0.34 seconds for 0.75 seconds of turbo and a fresh reload. One activation grants at most one bonus.
 - Watch the warning above the controls. An incoming rocket triggers a prompt to shield or dodge. Gas and steering stay independent of the action buttons. Pause clears pending taps and freezes the timers.
 

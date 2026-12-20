@@ -1,4 +1,5 @@
 import {gradeAcceleration} from '../tirana-east/cityTerrain.mjs';
+import {rushTumbling} from './rocketRush.mjs';
 import { initializeRaceItems, shouldAIUseRaceItem, stepRaceItems } from './raceItems.mjs';
 import {KART_LENGTH, kartBodyWidth, kartPassingRoom} from './racingDimensions.mjs';
 import { stepDrift, stepBoostPads, stepSlipstream } from './arcadeRules.mjs';
@@ -352,7 +353,11 @@ export function stepRacer(r, raw, track, dt, time, difficulty = 'street', drivin
     if(!r.waterRecovery){drivingWorld.recover(r);resetJump(r,track);resetSuspension(r);r.collisionSpin=0;}
     r.lap=0;r.gates=0;r.progress=0;return;
   }
-  const input = drivePedals(r,raw || {},dt),
+  // A Rush hit lifts the wheels. Keep steering and braking available,
+  // but coast through the roll rather than burning boost in mid-air.
+  const pedals = r.rush && rushTumbling(r)
+    ? {...raw,throttle:false,boost:false,drift:false,reverse:false} : raw;
+  const input = drivePedals(r,pedals || {},dt),
     steer = Number.isFinite(input.steer) ? clamp(input.steer, -1, 1) : 0;
   if (r.ai && Number.isFinite(input.aiLane)) {
     r.aiLane=input.aiLane;r.aiPassLane=input.aiPassLane;r.aiPassUntil=input.aiPassUntil;

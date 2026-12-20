@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {createRacer,makeTrack,STEP} from './simulation.mjs';
+import {resampleCircuit} from './grandRouteCore.mjs';
+import {sampleCircuitDistance} from './circuitMetrics.mjs';
+import {createRacer,makeTrack,STEP,stepRacer} from './simulation.mjs';
 import {getRaceItemCues,shouldAIUseRaceItem,stepRaceItems} from './raceItems.mjs';
 import {RUSH,equipRush,rushStatus,rushWindup} from './rocketRush.mjs';
 import {localTrackRival} from './localRaceRivals.mjs';
@@ -151,4 +153,24 @@ test('a tumbling driver cannot launch or telegraph until the tyres settle, inclu
   r.input.useItem=true;
   step([r,t]);
   assert.equal(r.rush.shots,1);
+});
+
+test('Rush coasts during a roll and resumes held throttle on landing without spending boost in the air',()=>{
+  const straight={...resampleCircuit([[0,0],[0,2000],[2000,2000],[2000,0]],720),width:20};
+  const racers=['player','normal','braking'].map((id,i)=>Object.assign(
+    createRacer(straight,id,id,i),sampleCircuitDistance(straight,200),
+    {speed:23,velocityYaw:0,boost:80,itemHitImmunity:1.5}));
+  const [player,normal,braking]=racers;
+  equipRush([player,braking]);
+  const gas=Object.freeze({throttle:true,boost:true,steer:.25});
+  for(const r of [player,normal])stepRacer(r,gas,straight,STEP,0);
+  stepRacer(braking,{brake:true},straight,STEP,0);
+  assert.ok(braking.speed<player.speed && player.speed<23 && normal.speed>23);
+  assert.ok(player.steering>0);
+  assert.equal(player.boosting,false);
+  assert.ok(player.boost>=80 && normal.boost<80);
+  player.itemHitImmunity=.52;
+  stepRacer(player,gas,straight,STEP,STEP);
+  assert.equal(player.boosting,true);
+  assert.ok(player.boost<80);
 });
