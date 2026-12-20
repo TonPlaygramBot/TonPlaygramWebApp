@@ -21,7 +21,7 @@ it('four fixed street batches follow the remaining stock and release their own G
     const visible = supplySites[t.district].filter(p=>Math.hypot(p.x,p.z)<=20);
     const expected = (kind:string) => visible.filter(p=>p.kind===kind).length;
     expect(mesh.map(m=>m.count)).toEqual([
-      expected('chalk')*3+expected('ink')*4,expected('flare')*2,expected('flare')*2,visible.length
+      expected('chalk')*3+expected('ink')*4,expected('flare')*2,expected('flare')*2,expected('ink')
     ]);
     for (const m of mesh) {
       expect(m.instanceMatrix.array.every(Number.isFinite)).toBe(true);
@@ -36,7 +36,14 @@ it('four fixed street batches follow the remaining stock and release their own G
     expect(mesh.every(m=>m.count===0)).toBe(true);
     row[0]=1;
     view.update(s);
-    expect(mesh.map(m=>m.count)).toEqual([1,0,0,1]);
+    expect(mesh.map(m=>m.count)).toEqual([1,0,0,0]);
+    expect(view.group.visible).toBe(true);
+    row[0]=0;
+    row[1]=1;
+    view.update(s);
+    expect(mesh.map(m=>m.count)).toEqual([0,1,1,0]);
+    view.update(s);
+    expect(view.group.visible).toBe(true);
     mesh.forEach((m,i)=>expect(m.instanceMatrix).toBe(matrices[i]));
     t.walking=true;
     view.update(s);

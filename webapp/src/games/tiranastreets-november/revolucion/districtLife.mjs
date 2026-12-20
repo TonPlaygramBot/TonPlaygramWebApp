@@ -6,7 +6,7 @@ import { startDirector, direct } from './director.mjs';
 import { createTrucks, moveTrucks } from './waterCycle.mjs';
 import { createField, resetField } from './fieldTeams.mjs';
 import { mediaBay } from './newsroom.mjs';
-import { vanBay } from './parkedVan.mjs';
+import { vanBayFor } from './parkedVan.mjs';
 import { recoverOfficer } from './officerCondition.mjs';
 
 const openings = ['gather', 'march', 'chant', 'arrival', 'clash', 'gather', 'march'];
@@ -117,7 +117,7 @@ function advance(record, time, delta, visitor, driving) {
       a.duel.panelRest = Math.max(0,a.duel.panelRest-delta);
       a.duel.rest = Math.max(0,a.duel.rest-delta);
     }
-    if (!driving) continue;
+    if (!driving || a.boarding) continue;
     // People make space for a passing kart, including a slow or parked one.
     const dx = a.x - visitor.x, dz = a.z - visitor.z;
     const along = dx * visitor.dx + dz * visitor.dz;
@@ -223,12 +223,13 @@ export function clearBays(t, from, next, kart=false) {
   for (const r of t.life.records) {
     if (!r) continue;
     const p = toLocal(r.index,world);
-    if (Math.abs(p.y)>1 || p.z>2 || p.z< -78) continue;
+    if (Math.abs(p.y)>1 || p.z< -78) continue;
+    const vanBay=vanBayFor(r.index);
     if (Math.abs(p.x-vanBay.x)<6 && Math.abs(p.z-vanBay.z)<6) {
       const moved = aroundBody(t,r.index,from,p,kart,vanBay,vanBay.halfWidth,vanBay.halfDepth);
       if (moved) return moved;
     }
-    if (Math.abs(p.x)>12) continue;
+    if (p.z>2 || Math.abs(p.x)>12) continue;
     const margin=kart ? .78 : .34;
     const widthVan=mediaBay.halfWidth+margin,endVan=mediaBay.halfDepth+margin;
     if (Math.abs(p.x-mediaBay.x)<widthVan && Math.abs(p.z-mediaBay.z)<endVan) {

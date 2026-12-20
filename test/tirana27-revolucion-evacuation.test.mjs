@@ -9,7 +9,8 @@ import {sweep} from '../webapp/src/games/tiranastreets-november/revolucion/arcad
 import {stepLine} from '../webapp/src/games/tiranastreets-november/revolucion/supportLine.mjs';
 import {tick} from '../webapp/src/games/tiranastreets-november/revolucion/fixedClock.mjs';
 import {handoff,legInjury,knockDown} from '../webapp/src/games/tiranastreets-november/revolucion/evacuation.mjs';
-import {vanBay} from '../webapp/src/games/tiranastreets-november/revolucion/parkedVan.mjs';
+import {vanBay,vanDoorway} from '../webapp/src/games/tiranastreets-november/revolucion/parkedVan.mjs';
+import {canBoard,startBoarding} from '../webapp/src/games/tiranastreets-november/revolucion/vanBoarding.mjs';
 
 const idle={x:0,y:0};
 function setup() {
@@ -30,6 +31,64 @@ function shot(s,kind,y=1.64) {
 }
 function run(s,n) {
   for (let i=0;i<n;i++) step(s,idle,tick);
+}
+
+function cabinPosition(a,bay=vanBay) {
+  const dx=a.x-bay.x, dz=a.z-bay.z, c=Math.cos(bay.yaw), sn=Math.sin(bay.yaw);
+  return {x:c*dx-sn*dz,z:sn*dx+c*dz};
+}
+
+function checkPassage(s,p) {
+  const van=s.duel.van, crowd=s.session.crowd;
+  assert.ok(p.boarding && !p.delivered && !p.hidden);
+  assert.ok(Math.hypot(p.x-handoff.x,p.z-handoff.z)<.26);
+  assert.equal(crowd.evacuated,0);
+  const crew=p.crew.map(id=>crowd.agents[id]);
+  run(s,18);
+  assert.ok(van.doorOpen>0 && van.doorOpen<1);
+  const paused=[p.x,p.z,p.boarding,van.doorOpen];
+  step(s,idle,0);
+  assert.deepEqual([p.x,p.z,p.boarding,van.doorOpen],paused);
+  let crossed=false;
+  for (let i=0;i<220 && !p.boarded;i++) {
+    const before=cabinPosition(p);
+    const {x,z}=p;
+    run(s,1);
+    const after=cabinPosition(p);
+    assert.ok(Math.hypot(p.x-x,p.z-z)<.06);
+    assert.equal(van.doorOwner,p.id);
+    assert.equal(p.cell,-1);
+    for (const a of crew) {
+      assert.ok(cabinPosition(a).x<vanDoorway.stepX);
+      assert.ok(Math.hypot(p.x-a.x,p.z-a.z)>.53);
+    }
+    if (before.x<vanDoorway.x && after.x>=vanDoorway.x) {
+      assert.equal(van.doorOpen,1);
+      assert.ok(Math.abs(after.z-vanDoorway.z)<.01 && p.boardRise>.32);
+      assert.ok(!p.hidden && !p.delivered);
+      crossed=true;
+    }
+  }
+  assert.ok(crossed && p.boarded && p.hidden && p.delivered);
+  assert.ok(cabinPosition(p).x>vanDoorway.x+.6);
+  assert.equal(p.boardRise,vanDoorway.floor);
+  assert.equal(van.doorOpen,0);
+  assert.equal(crowd.evacuated,1);
+  run(s,115);
+  assert.ok(p.boarded && !p.crew.length && crew.every(a=>!a.evac && !a.boarding));
+  assert.equal(van.doorOwner,undefined);
+  let outside=false;
+  for (let i=0;i<550 && p.boarding;i++) {
+    const {x,z}=p;
+    run(s,1);
+    assert.ok(Math.hypot(p.x-x,p.z-z)<.06);
+    if (p.leaving && cabinPosition(p).x<vanDoorway.x && van.doorOpen===1) outside=true;
+  }
+  assert.ok(outside && !p.hidden && !p.boarded && !p.boarding && !p.extraction);
+  assert.equal(p.boardRise,0);
+  assert.equal(crowd.evacuated,1);
+  assert.equal(van.doorOwner,undefined);
+  assert.equal(van.doorOpen,0);
 }
 test('only a swept upper contact with a stone or sling pebble brings down an exposed officer',()=>{
   for (const k of ['chalk','ink']) {
@@ -87,24 +146,22 @@ test('the fall waits for both helpers, holds through extraction and releases all
   // together and carry the same patient across to the van's kerb.
   assert.ok(p.equipmentDropped);
   assert.equal(s.session.crowd.kit.drops.length,1);
-  for (let i=0;i<1000 && !p.delivered;i++) {
+  for (let i=0;i<1000 && !p.boarding;i++) {
     const x=p.x,z=p.z;
     run(s,1);
     assert.ok(Math.hypot(p.x-x,p.z-z)<.06);
     assert.ok(p.knockedOut && p.crew.length===2);
   }
-  assert.ok(p.delivered && Math.hypot(p.x-handoff.x,p.z-handoff.z)<.26);
   assert.ok(Math.hypot(p.x-vanBay.x,p.z-vanBay.z)<4.3);
-  assert.equal(s.session.crowd.evacuated,1);
+  checkPassage(s,p);
   assert.equal(s.session.crowd.kit.drops[0].z,-10);
-  run(s,115);
   assert.ok(!p.duel.fall && !p.knockedOut && !a.evac && !b.evac && !p.crew.length);
   assert.ok(!p.equipmentDropped);
   assert.ok(p.duel.rejoin>0);
   assert.equal(setup().duel.actors[0].knockedOut,0);
 });
 
-test('a walking patient uses one shoulder, keeps the kit and receives care beside the van',()=>{
+test('a walking patient uses one shoulder, keeps the kit and receives care inside the van',()=>{
   const s=setup(), [p]=s.duel.actors;
   legInjury(s,p);
   run(s,120);
@@ -113,10 +170,9 @@ test('a walking patient uses one shoulder, keeps the kit and receives care besid
   assert.equal(s.session.crowd.kit.drops.length,0);
   const escort=s.duel.actors[p.crew[0]];
   assert.equal(escort.evac.patient,p.id);
-  for (let i=0;i<1000 && !p.delivered;i++) run(s,1);
-  assert.ok(p.delivered && p.limping && p.crew.length===1);
-  assert.ok(Math.hypot(p.x-handoff.x,p.z-handoff.z)<.26);
-  run(s,115);
+  for (let i=0;i<1000 && !p.boarding;i++) run(s,1);
+  assert.ok(p.limping && p.crew.length===1);
+  checkPassage(s,p);
   assert.ok(!p.limping && !escort.evac && !p.supportGrip && p.duel.rejoin>0);
   assert.equal(s.session.crowd.evacuated,1);
 });
@@ -174,7 +230,7 @@ test('a full Piramida crowd can unload a team at the van even when one shoulder 
   run(s,30);
   const p=s.duel.actors[4];
   knockDown(s,p);
-  for (let i=0;i<1800 && p.extraction && !s.outcome;i++) run(s,1);
+  for (let i=0;i<2600 && p.extraction && !s.outcome;i++) run(s,1);
   assert.ok(p.delivered && !p.extraction && !p.crew.length);
   assert.equal(s.session.crowd.evacuated,1);
 });
@@ -194,4 +250,49 @@ test('a live recovery keeps the same identities and kit when the player walks ou
   assert.deepEqual(p.crew,[left,right]);
   assert.equal(s.session.crowd.kit,kit);
   assert.equal(kit.drops.length,1);
+});
+
+test('one sliding door serves two patients in order and a new street visit cannot duplicate them',()=>{
+  const s=setup(), {crowd}=s.session, van=s.duel.van;
+  const [p,left,q,right]=crowd.agents;
+  right.visible=true;
+  function arrive(patient,helper) {
+    legInjury(s,patient);
+    Object.assign(patient,handoff,{yaw:Math.PI/2});
+    Object.assign(helper,{x:handoff.x,z:handoff.z+.78,evac:{patient:patient.id,wing:1,grip:1}});
+    patient.crew.push(helper.id);
+    patient.supportGrip=1;
+    patient.routeAge=1;
+    patient.extraction=4;
+  }
+  arrive(p,left);
+  startBoarding(p,crowd.agents,van);
+  run(s,100);
+  arrive(q,right);
+  run(s,8);
+  assert.equal(van.doorOwner,p.id);
+  assert.ok(!q.boarding && !q.delivered);
+  assert.ok(walkOut(s));
+  run(s,55);
+  assert.ok(joinTour(s));
+  assert.equal(s.duel.van,van);
+  assert.equal(s.session.crowd,crowd);
+  assert.equal(van.doorOwner,p.id);
+  run(s,125);
+  assert.ok(p.hidden && q.boarding && !q.hidden);
+  assert.equal(van.doorOwner,q.id);
+  run(s,200);
+  assert.ok(p.hidden && q.hidden);
+  assert.equal(crowd.evacuated,2);
+  van.litAt=s.elapsed;
+  run(s,370);
+  assert.ok(p.hidden && q.hidden && !van.doorOpen);
+  assert.equal(canBoard(van,s.elapsed),false);
+  run(s,630);
+  assert.ok(!p.hidden && !q.hidden && !p.boarding && !q.boarding);
+  assert.equal(van.doorOwner,undefined);
+  assert.equal(crowd.evacuated,2);
+  const fresh=setup();
+  assert.equal(fresh.session.crowd.evacuated,0);
+  assert.ok(!fresh.duel.van.doorOpen && !fresh.duel.actors.some(a=>a.boarding || a.hidden));
 });

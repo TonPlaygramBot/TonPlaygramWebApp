@@ -77,7 +77,7 @@ export function startArcade(session, contact) {
     // Free Protest keeps the existing inventory slot and grip animation.
     // Older challenges retain their colour tokens and paint objectives.
     pebbles: session?.mode === 'free',
-    van: session?.mode === 'free' ? createVan() : undefined,
+    van: session?.mode === 'free' ? createVan(session.config.district) : undefined,
     player: pose(0), chorus:newChorus(), light:startLight(), drone:createDroneState(session?.mode==='free'), actors, engaged: false, partner, walls, practice,
     serial: 0, score: 0, message: '', messageTime: 0, held: false, defending: false,
     chain: 0, bestChain: 0, chainTime: 0,
@@ -653,6 +653,12 @@ function constrain(d, actor) {
 }
 
 function affect(d,s,a,p,dt) {
+  if (a.boarding) {
+    p.prevX=a.x;
+    p.prevZ=a.z;
+    p.surge=undefined;
+    return;
+  }
   if (d.zones.length || p.surge) {
     const previous=p.surge;
     applySurgeZone(s,a,p,dt);
@@ -753,7 +759,7 @@ export function finishArcade(s,dt) {
     }
     if (!v.action) v.facing = -a.yaw;
     if (!v.brain) v.guard = a.shield || 0;
-    constrain(d,a);
+    if (!a.boarding) constrain(d,a);
   }
   constrain(d,s.player);
   thinkArcade(s,dt,(actor) => {

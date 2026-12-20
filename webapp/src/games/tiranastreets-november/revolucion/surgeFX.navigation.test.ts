@@ -161,6 +161,18 @@ it('keeps the readable ring and flask with reduced motion, suppressing spin, spa
   expect(data(pool('Firelight'))).toEqual(lights);
 });
 
+it('leaves fire visible without a red or yellow pavement decal in Free Protest', () => {
+  s.duel.zones.push({...zone});
+  for (const calm of [true,false]) {
+    fx.update({...s,session:{mode:'free'}},calm);
+    expect(pool('Sun circles').count).toBe(0);
+    expect(pool('Firelight').count).toBeGreaterThan(0);
+    expect(s.duel.zones[0]).toEqual(zone);
+    fx.update(s,calm);
+    expect(pool('Sun circles').count).toBe(1);
+  }
+});
+
 it('keeps attached effects on their moving props, without a second floor circle', () => {
   const truck = { ...zone, attached:'vehicle' as const, yaw:.65, owner:'black', life:6 };
   const bin = { ...zone, attached:'bin' as const, owner:'bin-2', life:6, x:-4 };

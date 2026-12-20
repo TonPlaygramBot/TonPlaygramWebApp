@@ -209,7 +209,7 @@ test('the first visible action starts play without opening setup and the HUD sta
   const s = await launchFree();
   expect(s.session.config).toMatchObject({ district: 1, count: 100 });
   expect(host.querySelector('.rv-stats-toggle').getAttribute('aria-expanded')).toBe('false');
-  expect(host.querySelector('.rv-live-hint').textContent).toMatch(/Ndiq rrethin|Bashko/);
+  expect(host.querySelector('.rv-live-hint').textContent).toMatch(/Ndiq shigjetën|Bashko/);
   expect(host.querySelector('.rv-stick')).not.toBeNull();
   expect(host.querySelector('.rv-live-tools .rv-water-levels')).toBeNull();
   click('.rv-stats-toggle');

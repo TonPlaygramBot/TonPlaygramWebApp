@@ -120,7 +120,7 @@ export function createInteractionProps() {
   group.add(pad, shadow, ring, ball);
   const offset = new THREE.Vector3();
 
-  function update(state: State, frame: Frame, calm: boolean, palm?: THREE.Vector3) {
+  function update(state: State, frame: Frame, calm: boolean, palm?: THREE.Vector3, showLooseRing = true) {
     const { ball: b, phase, age, time } = state;
     const loose = phase === 'loose', airborne = phase === 'air', scored = phase === 'celebrate';
     ball.position.set(b.x, b.y, b.z);
@@ -153,7 +153,7 @@ export function createInteractionProps() {
     pad.position.set(state.pad.x, .062, state.pad.z);
     pad.rotation.y = Math.atan2(frame.player.x - state.pad.x, frame.player.z - state.pad.z);
     pad.material.opacity = state.ready || airborne || scored ? 1 : .64;
-    ring.visible = loose || scored;
+    ring.visible = (loose && showLooseRing) || scored;
     if (ring.visible) {
       const wave = calm ? 0 : scored ? Math.min(age, 1) : .5 + .5 * Math.sin(time * 4);
       ring.position.set(loose ? b.x : state.pad.x, .074, loose ? b.z : state.pad.z);

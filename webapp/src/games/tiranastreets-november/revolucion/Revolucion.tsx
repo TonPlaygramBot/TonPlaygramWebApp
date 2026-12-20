@@ -820,7 +820,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   const kitHelp = <div className="rv-kit-help">
     <p lang="sq">3, 4 dhe 5 zgjedhin Gurin, Flakën dhe Fishekzjarrët. Për shfaqjet artistike hap Kit ose përdor Shift me të njëjtat taste. 6 zgjedh Laser, 7 Llastiqe me guralecë dhe B brohoritjen me shkopin e mbledhur.</p>
     <p lang="sq">Kit · Z për prekje, X për gurin, C për llastiqen me guralecë, G për Bloom, Y për fishekzjarrët dhe N për Flakën. Tërhiq Vepro për drejtimin. Me tastierë përdor Enter për veprimin, R për mbrojtje, Q për shmangie dhe T për ta hequr pajisjen.</p>
-    <p lang="sq">Kur ke vend në inventar, afrohu te rrathët me ngjyrë për të marrë furnizime. Gjatë arrestimit prek ose mbaj Rezisto (H).</p>
+    <p lang="sq">Kur ke vend në inventar, afrohu te gurët ose shishet në rrugë për të marrë furnizime. Gjatë arrestimit prek ose mbaj Rezisto (H).</p>
   </div>;
   return <main className="rv" data-simple={simple} data-focus-play={focused} data-kit-active={kit} aria-label="Tirana 27 Revolucion">
     <div ref={host} className="rv-world" role="img" aria-label={previewTruck
@@ -975,10 +975,10 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
           <summary>Komandat dhe qëllimi</summary>
           <p>Ndërro kamerën me V. Përdor I J K L për të parë përreth dhe + / − për zmadhim. Në pamjen Vëzhgo kamera lëviz lirshëm.</p>
           <p>Tensioni tregon gjendjen e gjithë turmës. Presioni tregon sa i rrethuar është Turi. Për ndihmë ndiq shigjetën te Parku Rinia dhe ndalo për dy sekonda.</p>
-          {board && <p lang="sq">Pala e parë që fiton {board.goal} zona fiton Tiranën. Mbaje grupin pranë rrethit. Kur njëra palë tërhiqet, tjetra fiton terren. Nëse Turi rrëzohet pa shëndet, humbet vendosmërinë ose arrestohet, policia fiton zonën e hapur.</p>}
+          {board && <p lang="sq">Pala e parë që fiton {board.goal} zona fiton Tiranën. Mbaje grupin te pika e grumbullimit. Kur njëra palë tërhiqet, tjetra fiton terren. Nëse Turi rrëzohet pa shëndet, humbet vendosmërinë ose arrestohet, policia fiton zonën e hapur.</p>}
           <p>Pranë një karti prek «Hip» ose shtyp M. Drejto me levën ose A/D, ec me W, kthehu mbrapsht me S, freno me Space dhe shiko pas me R. Për të zbritur shtyp M.</p>
           <p>Shtyje levën deri në fund për të vrapuar. Në kontakt prek «Shty». Gjatë një ndalimi prek ose mbaj «Rezisto» (H).</p>
-          <p>Prek «Afrohu» për të ecur deri te rrethi. Prek «Ndalo» ose përdor levën për të marrë drejtimin. Në rreth shtyp E një herë për thirrjen dhe përsëri për ta ndalur. Me F merr, mban dhe pason topin te rrethi i kaltër. Mbaj R për mbrojtje ose prek Q për shmangie.</p>
+          <p>Prek «Afrohu» për të ecur deri te pika e grumbullimit. Prek «Ndalo» ose përdor levën për të marrë drejtimin. Kur të shfaqet «Bashko», shtyp E për të nisur thirrjen dhe përsëri për ta ndalur. Me F merr, mban dhe pason topin te rrethi i kaltër. Mbaj R për mbrojtje ose prek Q për shmangie.</p>
           {view.live.report && <p lang="sq">Prek Reportazh dhe zgjidh lagjen. Ndiq shigjetat deri te unaza, hap kamerën me O ose me prekje dhe mbaji të dyja pamjet në qendër. Albumi ruan rezultatin më të mirë për çdo lagje.</p>}
           {view.live.city && <><p>Ec nga një zonë në tjetrën ose zgjidh një drejtim te Harta. Për të fituar zonën bëj dy thirrje, fito pesë pikë me pajisje ose kombino një thirrje me një pasim apo pikë.</p>
           <p lang="sq">Në rrugë hap çantën dhe zgjidh një pajisje. Lër tri shenja të ndryshme me butonin Shenjo ose B, të paktën 6 m larg njëra-tjetrës, për 4 sekonda sprint falas. Shenjat nuk konsumojnë rezervat.</p>

@@ -100,8 +100,10 @@ export function createGearDisplays(scene: THREE.Group, models: Record<GearId, TH
       const spin = reduced ? 0 : Math.sin(time * 1.65 + i) * .49;
       float.rotation.set(-.06, .23 + spin - yaw, .05 * pulse);
       float.position.y = 1.01 + .09 * pulse;
+      const id = gear[i]?.id;
+      pad.visible = march.session?.mode !== 'free' || (id !== 'helmet' && id !== 'motorbike' && item !== march.cheer);
       pad.scale.setScalar(1 + .075 * pulse);
-      // Keep models and pickup rings in the world. At eye and shoulder
+      // Keep the models in the world. At eye and shoulder
       // height nearby nameplates otherwise fill the portrait view.
       const x = item.x - march.player.x, z = item.z - march.player.z;
       const depth = x*sin - z*cos;

@@ -4,8 +4,9 @@ import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { loadCityAssetBytes } from '../cityAssetBytes.mjs';
 import { FORCE_ASSET_BY_ID } from '../shared/albanianForces.mjs';
 import { COLLECTION_BY_ID } from '../shared/vehicleCollection.mjs';
-import { vanBay, vanLit, vanLightSeconds, supportRange, type VanState } from './parkedVan.mjs';
+import { vanBay, vanBayFor, vanLit, vanLightSeconds, supportRange, type VanState } from './parkedVan.mjs';
 import { modelFractures } from './paneFracture';
+import { createVanDoor } from './vanDoor';
 import { plume, plumeNoise } from './patrolScene';
 import { prepareVehicleMaterials } from '../vehicleMaterials';
 import { disposeWeaponResources as disposeModels } from '../weaponModelResources';
@@ -28,6 +29,7 @@ type Display = {
 // The GLB is reused across districts. Only this view owns the decals and
 // smoke, and the clock and condition always come from the current street.
 function vanDisplay(root: THREE.Group, model: THREE.Group) {
+  const door = model.getObjectByName('Sprinter_coachwork') ? createVanDoor(root,model) : undefined;
   let glass: ReturnType<typeof modelFractures>;
   let grain: THREE.DataTexture | undefined;
   const wisps: ReturnType<typeof plume>[] = [];
@@ -41,6 +43,7 @@ function vanDisplay(root: THREE.Group, model: THREE.Group) {
         model.updateWorldMatrix(true,false);
         glass.update(state?.cracked ? state.glassHits ?? [glass.staged] : [],time,calm);
       }
+      door?.(state?.doorOpen ?? 0,glass?.group,state?.glassHits);
       if (!state || !vanLit(state,time)) {
         for (const w of wisps) w.mesh.visible = false;
         return;
@@ -68,8 +71,8 @@ function vanDisplay(root: THREE.Group, model: THREE.Group) {
   };
 }
 
-function insideVan(eye: THREE.Vector3) {
-  const {x,z,yaw,height,halfWidth,halfDepth} = vanBay;
+function insideVan(eye: THREE.Vector3, bay: ReturnType<typeof vanBayFor>) {
+  const {x,z,yaw,height,halfWidth,halfDepth} = bay;
   if (eye.y > height) return false;
   const dx = eye.x-x, dz = eye.z-z, c = Math.cos(yaw), sn = Math.sin(yaw);
   return Math.abs(dx*c-dz*sn) < halfWidth && Math.abs(dx*sn+dz*c) < halfDepth;
@@ -187,7 +190,7 @@ export function createSupportFleet(shadeTemplate: THREE.Mesh) {
   }
 
   function update({session,elapsed,duel}: Frame, calm: boolean, eye?: THREE.Vector3,
-      district?: {x:number; y:number; z:number; yaw:number; van?:VanState}) {
+      district?: {index?:number; x:number; y:number; z:number; yaw:number; van?:VanState}) {
     const active = session?.mode === 'free' || session?.mode === 'sandbox';
     group.visible = active && !controller.signal.aborted;
     if (!group.visible) return;
@@ -196,11 +199,15 @@ export function createSupportFleet(shadeTemplate: THREE.Mesh) {
     group.position.set(district?.x ?? 0, district?.y ?? 0, district?.z ?? 0);
     group.rotation.y = district?.yaw ?? 0;
     pending ??= load();
+    const state = district ? district.van : duel?.van;
+    // A streamed street may be visible before it has a live van state.
+    const bay=vanBayFor(district?.index ?? state?.district);
     for (const { root,light,van } of displays) {
+      if (van) root.position.z=bay.z;
       const distance = eye ? eye.distanceToSquared(root.position) : 0;
       root.visible = !eye || (distance < supportRange*supportRange &&
-        (van ? !insideVan(eye) : distance > 3.3*3.3 || eye.y > 3.3));
-      if (van && root.visible) van.update(district ? district.van : duel?.van,elapsed,calm);
+        (van ? (state?.doorOpen ?? 0)>0 || !insideVan(eye,bay) : distance > 3.3*3.3 || eye.y > 3.3));
+      if (van && root.visible) van.update(state,elapsed,calm);
       if (light) light.value = calm ? .75 : elapsed*4.4;
     }
   }

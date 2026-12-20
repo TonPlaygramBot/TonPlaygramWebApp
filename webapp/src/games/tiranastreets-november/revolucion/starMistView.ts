@@ -251,12 +251,13 @@ function liveMist(group: THREE.Group, fog: THREE.Texture) {
     ribbon.reset(angle,l.phase==='return' ? 0xffdf71 : color);
     const arrive=l.phase==='arrive';
     const equipped = s.starMist!.glove.taken;
+    const showRadius = !equipped || s.session?.mode !== 'free';
     timer.visible = cloud;
-    circle.visible = cloud || arrive;
+    circle.visible = showRadius && (cloud || arrive);
     pulse.visible = !reduced && (arrive || cloud && age<.68);
-    if (circle.visible) {
+    if (cloud || arrive) {
       circle.position.set(arrive ? l.toX-l.x : 0,(s.stage===2 ? -.04 : .04)-l.y,arrive ? l.toZ-l.z : 0);
-      circle.material.color.setHex(equipped ? 0xffd973 : arrive ? color : 0x62fff6);
+      circle.material.color.setHex(equipped && showRadius ? 0xffd973 : arrive ? color : 0x62fff6);
       circle.material.opacity = arrive ? .89 : .68;
       if (pulse.visible) {
         const t=arrive ? (age*1.55)%1 : age/.68;
@@ -269,7 +270,9 @@ function liveMist(group: THREE.Group, fog: THREE.Texture) {
     drops.count = curls.count = 0;
     if (cloud) {
       timer.position.copy(circle.position);
-      timer.material.color.copy(circle.material.color);
+      // The glove still changes the countdown cue even with the gold rim hidden.
+      if (equipped && !showRadius) timer.material.color.setHex(0xb9a4ff);
+      else timer.material.color.copy(circle.material.color);
       timer.geometry.setDrawRange(0, 6 * Math.ceil(segments*Math.max(0,1-age/mistLifetime)));
       // Two low fog banks roll apart and rise in separate eddies.
       // Stagger each pair so the open centre stays visible over the ring.
@@ -400,6 +403,7 @@ export function createStarMist(scene: THREE.Group) {
     const pitch = Math.min(0,view.pitch * .8);
     pickup.visible = !mist.glove.taken;
     if (pickup.visible) {
+      ring.visible = s.session?.mode !== 'free';
       pickup.position.set(mist.glove.x,0,mist.glove.z);
       glove.position.y = aura.position.y = 1.12 + .08*sin(t*2.3);
       glove.rotation.set(pitch,.31*sin(t*1.7) - view.yaw,-.18,'YXZ');

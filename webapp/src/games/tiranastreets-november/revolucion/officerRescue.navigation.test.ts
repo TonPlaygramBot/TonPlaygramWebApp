@@ -96,6 +96,33 @@ it('keeps one baton per FNSH and releases the shield and both sockets across the
   } finally { dispose(); }
 },30_000);
 
+it('steps up, ducks through the Sprinter door and frees the rig only inside the van',async()=>{
+  const {agents,officers,draw,rig,dispose}=await actors();
+  try {
+    const [p]=agents;
+    draw();
+    const shoulder=()=>rig(0).worldToLocal(pos(rig(0),'upperarm01L')).y;
+    const standing=shoulder();
+    Object.assign(p,{boarding:1.7,boardRise:.205,duck:1});
+    for (const calm of [false,true]) {
+      draw(false,calm);
+      expect(rig(0).position.y).toBeCloseTo(.205);
+      expect(shoulder()).toBeLessThan(standing-.08);
+      expect(rig(0).getObjectByName('FNSH shield')!.position.z).toBeGreaterThan(0);
+      const before=pos(rig(0),'wristL');
+      draw(false,calm);
+      expect(pos(rig(0),'wristL').distanceTo(before)).toBeLessThan(1e-5);
+    }
+    Object.assign(p,{boarded:true,hidden:true,boardRise:.41});
+    draw();
+    expect(officers.filter(o=>o.group.visible)).toHaveLength(2);
+    Object.assign(p,{boarded:false,hidden:false,boarding:0,duck:0,boardRise:0});
+    draw();
+    expect(rig(0).position.y).toBe(0);
+    expect(shoulder()).toBeCloseTo(standing,2);
+  } finally { dispose(); }
+},30_000);
+
 it('puts both helpers on opposite arms and mirrors an assisted limp without drifting during a pause',async()=>{
   const {agents,draw,rig,dispose}=await actors();
   try {

@@ -1,5 +1,6 @@
 import { clearPath, sweep } from './arcadePhysics.mjs';
 import { recentIncident } from './waveCue.mjs';
+import { unavailableOfficer } from './evacuation.mjs';
 
 // This optional arcade event shares the clock with the three gold bonuses.
 // Its meeting point is the director's fixed circle, never an actor's future position.
@@ -133,7 +134,7 @@ export function cancelDroneSignal(l) {
   if (l?.source==='drone' && l.phase==='signal') endLight(l);
 }
 
-const available = (s,a) => a.unit==='fnsh' && !a.fallingBack && !a.hidden && a.visible!==false && !a.dispersing &&
+const available = (s,a) => a.unit==='fnsh' && !unavailableOfficer(a) && !a.fallingBack && !a.hidden && a.visible!==false && !a.dispersing &&
   !a.paired && !a.held && !a.duel.painted && !a.duel.fall && !a.duel.stun &&
   !a.duel.withdraw && !a.duel.action && !a.duel.reach && !a.duel.guard && !a.duel.panelHit &&
   !a.duel.brain?.ward?.active && a.id!==s.contact.ownerId && a.id!==s.contact.attendingId &&
