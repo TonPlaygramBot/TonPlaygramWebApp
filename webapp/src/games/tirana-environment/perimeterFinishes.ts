@@ -218,11 +218,51 @@ export function fenceCloseUp(style:FenceStyle){
   return finish(fenceEnds(style));
 }
 
+// A shared linear texture carries the fine foliage under the folded
+// leaves. Layer overlapping, tapered leaf pairs over a dark understorey.
+// Tile at the edges and mip down at distance without an alpha pass.
+export function hedgeFinish(){
+  const size=256,mask=size-1,pixels=new Uint8Array(size*size*4);
+  let seed=491;
+  const random=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
+  for(let i=0;i<pixels.length;i+=4){
+    const v=55+random()*29;
+    pixels[i]=v*.83;pixels[i+1]=v;pixels[i+2]=v*.87;pixels[i+3]=255;
+  }
+  for(let i=0;i<1400;i++){
+    const x=Math.floor(random()*size),y=Math.floor(random()*size),tilt=random()*6.28;
+    const length=4.5+random()*6;
+    for(const side of [-1,1]){
+      const a=tilt+side*.63,dx=Math.cos(a),dy=Math.sin(a);
+      const light=108+random()*116;
+      const width=length*.28;
+      const x0=Math.floor(Math.min(0,dx*length)-width),x1=Math.ceil(Math.max(0,dx*length)+width);
+      const y0=Math.floor(Math.min(0,dy*length)-width),y1=Math.ceil(Math.max(0,dy*length)+width);
+      for(let u=x0;u<=x1;u++)for(let v=y0;v<=y1;v++){
+        const t=(u*dx+v*dy)/length;
+        if(t<0||t>1)continue;
+        const across=v*dx-u*dy;
+        if(Math.abs(across)>length*1.12*t*(1-t))continue;
+        const k=4*(((y+v)&mask)*size+((x+u)&mask));
+        const value=light*(.71+.26*t+(across>=0?.16:0));
+        pixels[k]=value*(.8+.2*t);pixels[k+1]=value;pixels[k+2]=value*.83;
+      }
+    }
+  }
+  const map=new T.DataTexture(pixels,size,size);
+  map.name='Tirana · hedge leaf pairs';
+  map.wrapS=map.wrapT=T.RepeatWrapping;
+  map.magFilter=T.LinearFilter;map.minFilter=T.LinearMipmapLinearFilter;
+  map.generateMipmaps=map.needsUpdate=true;
+  return new T.MeshStandardMaterial({map,color:new T.Color(1.81,1.58,1.85),
+    vertexColors:true,side:T.DoubleSide,roughness:.94});
+}
+
 // A clipped hedge panel has its long axis on X. The same evergreen core,
 // including its two end faces beside a gate, survives at both distances.
 // Folded leaves stay inside the cleared footprint, without alpha planes.
 export function hedgeUnit(detail:boolean) {
-  const positions:number[]=[],colours:number[]=[],indices:number[]=[];
+  const positions:number[]=[],colours:number[]=[],indices:number[]=[],uv:number[]=[];
   let seed=357;
   const random=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
   const tone=new T.Color();
@@ -235,6 +275,7 @@ export function hedgeUnit(detail:boolean) {
   const section=[[-.26,0],[-.39,.15],[-.43,.66],[-.34,.86],[-.17,.94],
     [.14,.94],[.34,.88],[.43,.63],[.385,.15],[.26,0]];
   const stride=section.length,steps=4;
+  const contour=[0,.10,.39,.5,.56,.64,.70,.81,1.1,1.2];
   for(let j=0;j<=steps;j++){
     for(const [i,[z,y]] of section.entries()){
       // A neighbouring bay may be rotated by 180 degrees. Pin both end
@@ -244,11 +285,23 @@ export function hedgeUnit(detail:boolean) {
       const height=y*(.95+.076*random()),width=z*(.94+.094*random());
       const v=point(j/steps-.5,end?(y+otherY)*.5:height,end?(z-otherZ)*.5:width,
         y>.8?0x617939:y>.5?0x345828:0x283d23,.48+.44*y+.2*random());
+      uv.push(j/steps,contour[i]);
       if(j&&i)indices.push(v-stride-1,v,v-1,v-stride-1,v-stride,v);
     }
   }
   const last=steps*stride;
-  for(let i=1;i<stride-1;i++)indices.push(0,i+1,i,last,last+i,last+i+1);
+  // End faces use their own normals and UVs. Sharing their vertices
+  // with the crown darkened every join, especially on short panels.
+  for(const end of [0,last]){
+    const first=positions.length/3;
+    for(let i=0;i<stride;i++){
+      const k=(end+i)*3;
+      positions.push(positions[k],positions[k+1],positions[k+2]);
+      colours.push(colours[k],colours[k+1],colours[k+2]);
+      uv.push(positions[k+2]*.34,positions[k+1]*.65);
+    }
+    for(let i=1;i<stride-1;i++)indices.push(first,first+i+(end?0:1),first+i+(end?1:0));
+  }
   // Attach the stem to an actual triangle on the undulating shell.
   // A uniform depth left leaves floating off the sides or buried in the
   // crown. Spend more samples on the two broad flanks than on the top.
@@ -268,11 +321,15 @@ export function hedgeUnit(detail:boolean) {
     point(x+.44*drift-half,y+.44*rise,z+.32*reach,tint,.86*light);
     point(x+drift,y+rise,z+reach,tint,light*1.17);
     point(x+.55*drift+half,y+.55*rise,z+.44*reach,tint,light);
+    // Keep each relief leaf on a single small patch of the texture.
+    const su=x+.5,sv=y*.64;
+    uv.push(su,sv,su-.006,sv+.012,su,sv+.024,su+.006,sv+.012);
     indices.push(a,a+1,a+2,a,a+2,a+3);
   }
   const geometry=new T.BufferGeometry();
   geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
   geometry.setAttribute('color',new T.Float32BufferAttribute(colours,3));
+  geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
   geometry.computeBoundingBox();
