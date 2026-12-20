@@ -4,7 +4,7 @@ Open **Games → Tirana 27 → Play Revolucion** or visit `/games/tiranastreets?
 
 ## Starting a run
 
-The launch screen starts with 100 participants, including 70 marchers at Skënderbej. Choose 30, 60 or 100. The roster shows the split between protesters and officers. Pick a weather preset, time of day and starting district. The two galleries still preview vehicles and formations. Start Free Protest, join a ring and hold Rally or earn points with Kit. **Restart simulation** resets the current run. It leaves the older campaign save `tirana27.revolucion.v1` untouched.
+The launch screen starts with 100 participants, at the Pyramid. Choose 30, 60 or 100. The roster shows the split between protesters and officers. Pick a weather preset, time of day and starting district. The two galleries still preview vehicles and formations. Start Free Protest, reach the gathering and hold Rally or earn points with Kit. **Restart simulation** resets the current run. It leaves the older campaign save `tirana27.revolucion.v1` untouched.
 
 The shared city uses the same street geometry and model libraries as Career. Outside the active gathering, a local pool can show three civilian cars, one articulated bus and eight pedestrians. The routes span 27 traffic streams and 351 stretches of pavement. Sixty pairs of pedestrians can chat and walk together. Seven passengers wait near mapped bus stops. Both use the regular pool. Traffic yields to Turi and follows mapped stops. These vehicles are scenery with independent movement. They have no player driving controls or physical impact response.
 
@@ -19,6 +19,14 @@ One available officer per active gathering can run over with an extinguisher. Th
 Each side counts people with active injuries once per district. Six injured marchers start a six-second withdrawal that suspends new calls. Six injured officers recall available patrols and FNSH, including when the vehicle bays are empty. A withdrawal caused solely by truck condition only recalls FNSH. Both sides can fall back at once. Staying above the threshold does not keep restarting either clock.
 
 Two FNSH karts carry a driver and a passenger each behind the formation. One passenger uses the existing gas warning, flight and return sequence. The other has a rubber round that checks the path to the first contact. They need a visible attack to start aiming. A warning can be interrupted and the karts stop starting actions during a withdrawal. The gas passenger checks for encounters near the landing point again before release. A formation retreat cancels pending kart shots before they can register a hit or start a new cloud.
+
+The two white Career police vans have separate bays behind the line. One stays available for custody. On a group withdrawal, up to two available FNSH officers can board the transport through the side door. It travels down the local service lane toward the nearest eligible civic approach, then returns. The path ends at the district boundary. Other officers hold the fallback line.
+
+### First aid and ambulance
+
+A sustained cloud blurs unprotected vision for up to 2.6 seconds. Clear air, eyewear and treatment shorten the effect. The same plume cannot restart it continuously. Slow down near a red-scarf volunteer to receive the rinse. The spray starts after the bottle is raised, follows the face and stops if contact breaks. One volunteer has a shorter build and blonde curls. The visual effects follow the fixed clock and respect reduced motion.
+
+A direct rubber round or canister hit that penetrates protection can bring Turi or a marcher down. A cloud by itself cannot trigger transport. Volunteers approach, other marchers give way, and a crew collects one patient at a time after first aid. If no volunteer can reach the patient, the crew can respond independently. If the ambulance has no clear route, the patient recovers on site. The stretcher sequence temporarily takes over the camera. After transport Turi returns at the same gathering entrance with his inventory and brief immunity. Restart clears the queue.
 
 Follow the arrow or use **Afrohu** to reach the gathering point. Press **Bashko** there to start the call. Up to three nearby marchers from either side can walk to open slots by the original caller. **Bashkë** counts new arrivals inside the existing scoring radius. A turn, a camera change or an invitation alone earns no points. Helpers remain free to provide care. Stopping the call releases those slots.
 
@@ -152,7 +160,7 @@ A **Push** can trigger a visible warning and an attempted arrest. Free Protest p
 
 ### Turi’s equipment and street activities
 
-Tap **Kit** for six actions, five street activities and pickup distances. Walk over a ring to collect gear. The five wearables can show Equipped or Covered. The vest shows remaining armor. The bat and glove have their own slots.
+In Free Protest, touch **Pajisje** or **Kit** and slide onto an available item, then release to equip it. Alternatively, tap to open and tap an item. The clock, movement stick and look controls stay live. Releasing a drag outside the choices cancels it. Use Pause to freeze the scene. The picker closes during emergency care. Walk over a ring to collect gear. The five wearables can show Equipped or Covered. The vest shows remaining armor. The bat and glove have their own slots.
 
 The quick row equips Guri, Flaka and Fishekzjarrë with **3**, **4** and **5**. Use **Kit → Street activities** for the original sculpture, glass exhibit and festival show, or hold Shift while pressing those numbers. **6** starts Laser and **7** selects Llastiqe. The old egg, tomato and flour buttons and 1, 2 and 8 shortcuts have been retired. Street art puts away the current item. An action in progress must finish first. In live sessions **F** or the rally ball button switches back to ball handling.
 

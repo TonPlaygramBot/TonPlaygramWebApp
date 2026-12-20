@@ -98,7 +98,7 @@ export function sessionHUD(s: March) {
     wave:waveNotice(s), approaching: s.contact.approachId>=0, responders:s.contact.responders.length,
     unit: agents[s.contact.approachId]?.unit, health:Math.ceil(s.duel.player.health),
     sight:attached && s.feedback.veil>.25, unsteady:attached && u.camera.arcade && u.camera.focusLoad>.25,
-    care:aid || recoveryLabel(s), assisted:u.field?.assisted??0, chorus,
+    rescue:u.field?.player.rescue ?? '', care:aid || recoveryLabel(s), assisted:u.field?.assisted??0, chorus,
     recovering:!!(aid || s.tour?.care?.remaining || s.tour?.care?.thanks || s.duel.player.health < 100),
     contact: s.contact.risk > 0 || (!!s.tour?.walking && (s.contact.distress > 0 || s.contact.marcherRisk > 0)),
     report: reportReadings(s), city: cityReadings(s), traffic: s.tour?.walking ? trafficReadings(s) : null, stars: starStatus(s), light: lightReadings(s),
@@ -281,10 +281,10 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
         {!walking && v.mode === 'sandbox' && <button className="rv-back" aria-expanded={events} onClick={() => show(!events)}>
           {events ? <X size={16}/> : <CloudFog size={16}/>}Events
         </button>}
-        {!v.contact && !spectator && (walking || !events) && v.city && <CityPanel primaryRoute={primaryRoute} reporting={reporting} report={v.report} onBrowse={browse} view={v.city} choose={travel} enter={() => travel()} leave={() => travel(-1)} />}
+        {!v.rescue && !v.contact && !spectator && (walking || !events) && v.city && <CityPanel primaryRoute={primaryRoute} reporting={reporting} report={v.report} onBrowse={browse} view={v.city} choose={travel} enter={() => travel()} leave={() => travel(-1)} />}
       </div>
     </div>
-    {concise && !controlsHidden && !v.contact && !v.starReady && <button className="rv-more" type="button"
+    {!v.rescue && concise && !controlsHidden && !v.contact && !v.starReady && <button className="rv-more" type="button"
       onClick={() => setExpanded(true)}><Ellipsis size={20} aria-hidden/>Më shumë</button>}
     {traffic?.lancia && traffic.colour < 3 && traffic.canStamp && stamp &&
       <button type="button" className="rv-stamp" lang="sq" aria-label="Ngjyros" aria-keyshortcuts="F"
@@ -295,8 +295,8 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
     {!walking && events && <div className="rv-direct" role="group" aria-label="Trigger event">
       {list(eventNames).map(key => <button key={key} onClick={() => {queue(key);show(false)}}>{eventNames[key]}</button>)}
     </div>}
-    {!walking && !controlsHidden && !v.contact && alert && <div className="rv-live-alert" data-wave={!!v.wave} data-aid={alert===v.care} role="status">{alert===v.care ? <CareCue label={alert}/> : alert}</div>}
-    {walking ? null : spectator ? <div className="rv-live-hint">Spectator · Move to explore</div> : <>
+    {!v.rescue && !walking && !controlsHidden && !v.contact && alert && <div className="rv-live-alert" data-wave={!!v.wave} data-aid={alert===v.care} role="status">{alert===v.care ? <CareCue label={alert}/> : alert}</div>}
+    {walking || v.rescue ? null : spectator ? <div className="rv-live-hint">Spectator · Move to explore</div> : <>
       {(!v.kit || v.calling) && !activity && !controlsHidden && !v.contact && !v.report?.lens && !board?.owner &&
         <div className="rv-live-hint" lang="sq" data-ready={v.near}>
           {focused && v.canGuide && !v.guiding ? 'Ndiq shigjetën' : v.guiding ? 'Po afrohesh' : v.near ? v.push ? 'Prek «Shty»' : v.calling ? v.joined ? 'Bashkë · +'+v.joined : 'Qëndro këtu' : 'Prek «Bashko»' :

@@ -186,6 +186,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   const [attempt, setAttempt] = useState(0);
   const [browsing, setBrowsing] = useState(false);
   const [kitOpen, setKitOpen] = useState(false);
+  const picking = useRef(false);
   const [fullDeck, setFullDeck] = useState(false);
   const resumeMapAudio = useRef(false);
   const [phase, setPhase] = useState<Phase>('loading');
@@ -224,6 +225,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   const tick = useMemo(() => fixedClock(), [march]);
   const [view, setView] = useState(() => hud(march));
   const { chapter } = march;
+  const receivingAid = !!view.live?.rescue;
   const playing = phase === 'playing', won = view.outcome === 'win';
   // Paused rendering normally sleeps. Refresh a single frame if the
   // player restores the view, without restarting the simulation clock.
@@ -345,7 +347,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
     const street = scene.current;
     // Native modal input is inert. Stop fixed steps, world rendering and
     // the frame clock too, so reading a route cannot cost a gathering.
-    if (!street || phase === 'error' || phase === 'loading' || browsing || kitOpen) return;
+    if (!street || phase === 'error' || phase === 'loading' || browsing) return;
     let ticket = 0, previous = performance.now(), updated = 0;
     const draw = (now: number) => {
       const dt = Math.max(0, Math.min((now - previous) / 1000, .15));
@@ -399,7 +401,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
             updated = -Infinity;
           }
           if (!march.outcome && relay && stepRelay(relay, march, {
-            held: !kitOpen && (relayHeld.current || held('KeyU')),
+            held: relayHeld.current || held('KeyU'),
             moving: Math.hypot(input.x, input.y) > .08
           }, slice)) {
             clearRelayHold();
@@ -465,7 +467,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       cancelAnimationFrame(ticket);
       window.removeEventListener('resize', resize);
     };
-  }, [audio, march, phase, playing, browsing, previewRows, previewTruck, tick, quality, pausedView, relay, kitOpen]);
+  }, [audio, march, phase, playing, browsing, previewRows, previewTruck, tick, quality, pausedView, relay]);
 
   useEffect(() => {
     if (phase !== 'preview') return;
@@ -615,6 +617,22 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
     };
   };
 
+  // The quick picker only takes ownership of the right-hand actions. Keep
+  // the frame clock, sound, camera and the left stick on their original
+  // lifetimes, even while the player is changing equipment.
+  useEffect(() => {
+    picking.current = kitOpen;
+    if (!kitOpen) return;
+    cancelCall();
+    clearRelayHold();
+    cancelArcade(march);
+    releaseDisplay();
+    actionTap.current = touch.current.tap = touch.current.action = false;
+    request.current = undefined;
+    controls.current = {};
+    for (const key of ['KeyE', 'Space', 'KeyR']) keys.current.delete(key);
+  }, [kitOpen]);
+
   useEffect(() => {
     if (!playing) return;
     const hidden = () => { if (document.hidden) pause(); };
@@ -626,27 +644,27 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       window.removeEventListener('pagehide', pause);
       document.removeEventListener('visibilitychange', hidden);
     }
-    if (browsing || kitOpen) {
+    if (receivingAid) {
+      clearRelayHold();
+      cancelCall();
+      cancelArcade(march);
+    }
+    if (browsing) {
       cancelCall();
       cancelArcade(march);
       resumeMapAudio.current = true;
       audio.enable(false);
-      const sheetKey = (e: KeyboardEvent) => {
-        if (e.code === 'KeyP') pause();
-      };
-      if (kitOpen) window.addEventListener('keydown', sheetKey);
-      return () => {
-        window.removeEventListener('keydown', sheetKey);
-        detachLifecycle();
-      };
+      return detachLifecycle;
     }
     if (resumeMapAudio.current) {
       resumeMapAudio.current = false;
       audio.enable(!muted);
     }
     const down = (e: KeyboardEvent) => {
-      if (e.target instanceof Element && e.target.closest('.rv-city-sheet')) return;
+      if (e.defaultPrevented || e.target instanceof Element && e.target.closest('.rv-city-sheet')) return;
       if (e.code === 'Escape' || e.code === 'KeyP') return pause();
+      if (receivingAid || march.session?.field?.player.rescue) return;
+      if (picking.current && (!movementKeys.has(e.code) || e.code === 'KeyE' || e.code === 'Space')) return;
       if (march.player.custodyPose) {
         if (e.code==='Enter') setPhase('result');
         return;
@@ -756,10 +774,10 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       actionTap.current = false;
       touch.current = { x: 0, y: 0, action: false, tap: false, sprint: false };
     };
-  }, [playing, march, browsing, relay, kitOpen]);
+  }, [playing, march, browsing, relay, receivingAid]);
 
   const soundButton = <button className="rv-icon" aria-label={muted ? 'Enable sound' : 'Mute sound'}
-    onClick={() => { audio.enable(playing && !kitOpen && !browsing && muted); setMuted(!muted); }}>
+    onClick={() => { audio.enable(playing && !browsing && muted); setMuted(!muted); }}>
     {muted ? <VolumeX size={20} /> : <Volume2 size={20} />}
   </button>;
   const lobby = <button className="rv-back" onClick={onExit} aria-label="Tirana 27 lobby">
@@ -770,7 +788,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   const livePlayer = view.live && view.live.camera !== 'spectator' && (view.live.city?.walking || view.live.camera !== 'overview');
   const liveTuri = livePlayer && !view.live?.city?.walking;
   const cheerLabel = view.cheer === 'spent' ? 'Next objective' : view.cheer === 'busy' ? 'Wait' : '+' + cheerBonus + (view.live ? 's sprint' : 's');
-  const kit = !!view.arcade?.selected;
+  const kit = !receivingAid && !!view.arcade?.selected;
   const simple = !!liveTuri && !fullDeck;
   const focused = simple && !relay && !view.live?.report?.lens;
   const guide = focused && !kit && !!view.live?.canGuide;
@@ -804,7 +822,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   </div>;
   const kitHelp = <div className="rv-kit-help">
     <p lang="sq">3, 4 dhe 5 zgjedhin Gurin, Flakën dhe Fishekzjarrët. Për shfaqjet artistike hap Kit ose përdor Shift me të njëjtat taste. 6 zgjedh Laser, 7 Llastiqe me guralecë dhe B brohoritjen me shkopin e mbledhur.</p>
-    <p lang="sq">Kit · Z për prekje, X për gurin, C për llastiqen me guralecë, G për Bloom, Y për fishekzjarrët dhe N për Flakën. Tërhiq Vepro për drejtimin. Me tastierë përdor Enter për veprimin, R për mbrojtje, Q për shmangie dhe T për ta hequr pajisjen.</p>
+    <p lang="sq">Prek «Pajisje» ose rrëshqit nga butoni dhe lësho mbi zgjedhjen tënde pa ndalur lojën. Z për prekje, X për gurin, C për llastiqen me guralecë, G për Bloom, Y për fishekzjarrët dhe N për Flakën. Tërhiq Vepro për drejtimin. Me tastierë përdor Enter për veprimin, R për mbrojtje, Q për shmangie dhe T për ta hequr pajisjen.</p>
     <p lang="sq">Kur ke vend në inventar, afrohu te gurët ose shishet në rrugë për të marrë furnizime. Gjatë arrestimit prek ose mbaj Rezisto (H).</p>
   </div>;
   return <main className="rv" data-simple={simple} data-focus-play={focused} data-kit-active={kit} aria-label="Tirana 27 Revolucion">
@@ -875,23 +893,23 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
     </div>}
     {playing && !view.escort && <ResponseLens lens={lens}/>}
     {playing && !view.escort && march.session && view.live && <LiveHUD view={view.live} street={view.ride?.street} camera={march.session.camera}
-      simple={simple} focused={focused} primaryRoute={route >= 0} controlsHidden={browsing || kitOpen} reporting={reporting} browse={active => { if (active) clearRelayHold(); setBrowsing(active); }} travel={travel} stamp={() => { controls.current.stamp = true; }} changeCamera={toggleView} queue={e => controls.current.event = e}
-      activity={relay && !browsing && !kitOpen && !view.live.report?.lens &&
+      simple={simple} focused={focused} primaryRoute={route >= 0} controlsHidden={browsing} reporting={reporting} browse={active => { if (active) clearRelayHold(); setBrowsing(active); }} travel={travel} stamp={() => { controls.current.stamp = true; }} changeCamera={toggleView} queue={e => controls.current.event = e}
+      activity={relay && !receivingAid && !browsing && !kitOpen && !view.live.report?.lens &&
         <RelayCard run={relay} view={relayView(relay,march)} hold={down => {relayHeld.current = down;}}
           retry={() => launch(true)} exit={closeRelay}/>}
       use={useBall} dodge={() => controls.current.dodge = true}
       tools={<>{soundButton}{pauseButton}</>}
       diagnostics={!view.live.city?.walking && <TankLevels trucks={view.trucks} />}>
-      {liveTuri && !simple && classicActions}
+      {liveTuri && !receivingAid && !simple && classicActions}
       {view.bag && !view.live.report?.lens && <StreetBag bag={view.bag} select={kind=>{controls.current.streetItem=kind;}}
         mark={()=>{controls.current.mark=true;}}/>}
       {livePlayer && <ContactWarning contact={view.contact} />}
-      {!browsing && !kitOpen && <div className="rv-controls">
+      {!browsing && !receivingAid && <div className="rv-controls">
         <MovementStick fastInput className="rv-stick" label={view.live.camera === 'spectator' ? 'Move camera' : 'Move Turi'}
           disabled={false} deadzone={.08} claim={() => true} release={() => {}}
           move={(x, y) => { touch.current.x = x; touch.current.y = y; }} />
         {!simple && <HoldButton sprint label="Vrapo" touch={v => touch.current.sprint = v} />}
-        {!view.live.city?.walking && view.live.camera !== 'spectator' && <>
+        {!kitOpen && !view.live.city?.walking && view.live.camera !== 'spectator' && <>
           <HoldButton guard label="Mbrohu" active={view.live.guard} touch={v => controls.current.guard = v} />
           {route >= 0 ? <button type="button" className="rv-action rv-next-area"
             onClick={() => travel(route)} title={districts[route].name}>
@@ -908,10 +926,10 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         </>}
       </div>}
     </LiveHUD>}
-    {playing && !view.escort && !browsing && !kitOpen && !surrender && (!march.session || livePlayer) && (
+    {playing && !view.escort && !receivingAid && !browsing && !surrender && (!march.session || livePlayer) && (
       view.contact.risk > 0 && view.contact.strikes < batonLimit ? <ResistanceButton input={resistance.current} progress={view.contact.resistance} /> :
       view.contact.respite > 0 ? <div className="rv-released" role="status">U çlirove</div> : null)}
-    {playing && !view.escort && !surrender && view.arcade && <ArcadeBar story={false} view={view.arcade} camera={view.live?.camera} browsing={browsing} onSheetChange={setKitOpen} simple={simple} fullDeck={fullDeck} setFullDeck={setFullDeck}
+    {playing && !view.escort && !receivingAid && !surrender && view.arcade && <ArcadeBar story={false} view={view.arcade} camera={view.live?.camera} browsing={browsing} interrupted={view.contact.risk > 0} onSheetChange={setKitOpen} simple={simple} fullDeck={fullDeck} setFullDeck={setFullDeck}
       send={command => {
         if (command.type !== 'select' || (!request.current && !controls.current.use))
           commandArcade(march,command);

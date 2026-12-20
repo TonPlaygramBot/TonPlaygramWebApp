@@ -159,25 +159,76 @@ function TagMeter({ view, simple }: { view: View, simple?:boolean }) {
   </>;
 }
 
-export function ArcadeBar({ view, story, send, children, camera, browsing, onSheetChange, simple, fullDeck, setFullDeck }: {
+// Capture one picker finger. A tap opens the tray, or the same finger can
+// slide from the backpack and release directly over an available item.
+// The release position is authoritative even if no move reached this frame.
+function useQuickPick(open: boolean, setOpen: (open: boolean) => void, select: (kind: Kit) => void) {
+  const sheet = useRef<HTMLDivElement>(null);
+  const owner = useRef<{id: number; x: number; y: number; target: HTMLButtonElement; moved: boolean} | null>(null);
+  const [hover, setHover] = useState<Kit | null>(null);
+  useEffect(() => {
+    if (!open) { setHover(null); return; }
+    const cancel = () => setOpen(false);
+    window.addEventListener('blur', cancel);
+    return () => {
+      window.removeEventListener('blur', cancel);
+      const p = owner.current;
+      owner.current = null;
+      try {
+        if (p?.target.hasPointerCapture?.(p.id)) p.target.releasePointerCapture(p.id);
+      } catch { /* Already released by the WebView. */ }
+    };
+  }, [open, setOpen]);
+  function at(e: PointerEvent<HTMLButtonElement>) {
+    const p = owner.current!;
+    if (Math.hypot(e.clientX-p.x, e.clientY-p.y) > 8) p.moved = true;
+    const button = p.moved
+      ? document.elementFromPoint?.(e.clientX, e.clientY)?.closest<HTMLButtonElement>('button[data-kit]')
+      : p.target;
+    return button && !button.disabled && sheet.current?.contains(button) ? button.dataset.kit as Kit : null;
+  }
+  function finish(e: PointerEvent<HTMLButtonElement>) {
+    const p = owner.current;
+    if (p?.id !== e.pointerId) return;
+    const target = e.type === 'pointerup' ? at(e) : null;
+    owner.current = null;
+    setHover(null);
+    if (target) select(target);
+    else if (p.moved || e.type !== 'pointerup') setOpen(false);
+  }
+  const gesture = {
+    onPointerDown(e: PointerEvent<HTMLButtonElement>) {
+      if (owner.current || e.button !== 0 || e.currentTarget.disabled) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (open && !e.currentTarget.dataset.kit) return setOpen(false);
+      if (!captureCityPointer(e.currentTarget, e.pointerId, () => {})) return;
+      owner.current = { id:e.pointerId, target:e.currentTarget, x:e.clientX, y:e.clientY, moved:false };
+      setOpen(true);
+    },
+    onPointerMove(e: PointerEvent<HTMLButtonElement>) {
+      if (owner.current?.id === e.pointerId) setHover(at(e));
+    },
+    onPointerUp: finish, onPointerCancel: finish, onLostPointerCapture: finish
+  };
+  return { sheet, gesture, hover };
+}
+
+export function ArcadeBar({ view, story, send, children, camera, browsing, interrupted, onSheetChange, simple, fullDeck, setFullDeck }: {
   simple?: boolean; fullDeck?: boolean; setFullDeck?: (value: boolean) => void;
   view: View; story: boolean; send: Send; children?: ReactNode; camera?: string; browsing?: boolean;
-  onSheetChange?: (open: boolean) => void;
+  interrupted?: boolean; onSheetChange?: (open: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
-  // The sheet obscures the stick and held buttons in portrait. Let the
-  // parent end those captures even if a route change closes the sheet.
+  // Clear the parent's picker state even if a district change unmounts us.
   useEffect(() => {
     if (!open || !onSheetChange) return;
     onSheetChange(true);
     return () => onSheetChange(false);
   }, [open, onSheetChange]);
   useEffect(() => {
-    if (!open) return;
-    const close = (e: KeyboardEvent) => { if (e.code === 'Escape') setOpen(false); };
-    window.addEventListener('keydown', close);
-    return () => window.removeEventListener('keydown', close);
-  }, [open]);
+    if (browsing || interrupted) setOpen(false);
+  }, [browsing, interrupted]);
   const id = useId();
   const { selected } = view;
   // Track the last two confirmed picks. Rejected commands and temporary
@@ -198,6 +249,28 @@ export function ArcadeBar({ view, story, send, children, camera, browsing, onShe
     send({ type: 'select', kind });
     setOpen(false);
   }
+  const {sheet, gesture, hover} = useQuickPick(open, setOpen, select);
+  useEffect(() => {
+    if (!open) return;
+    function shortcut(e: KeyboardEvent) {
+      if (e.ctrlKey || e.altKey || e.metaKey) return;
+      if (e.code === 'Escape') {
+        e.preventDefault();
+        setOpen(false);
+      } else if (!e.repeat && /^Key[A-Z]$/.test(e.code)) {
+        // Keep disabled states, counts and the active HUD snapshot on
+        // the buttons, without registering new listeners on every frame.
+        const key = e.code.slice(3);
+        const button = sheet.current?.querySelector<HTMLButtonElement>('button[aria-keyshortcuts="' + key + '"]');
+        if (button) {
+          e.preventDefault();
+          button.click();
+        }
+      }
+    }
+    window.addEventListener('keydown', shortcut, true);
+    return () => window.removeEventListener('keydown', shortcut, true);
+  }, [open, sheet]);
   return <div className="rv-arcade" role="group" aria-label="Arcade kit"
     data-story={story} data-kit={selected ?? 'none'}>
     {selected && !open && !browsing && <>
@@ -227,10 +300,11 @@ export function ArcadeBar({ view, story, send, children, camera, browsing, onShe
       <SwapIcon size={22} aria-hidden="true"/><ArrowLeftRight size={13} aria-hidden="true"/>
     </button>}
     <button type="button" className="rv-kit-toggle" aria-label="Kit" aria-controls={open ? id : undefined}
-      aria-expanded={open} {...touchAction(() => setOpen(!open))}>
+      disabled={interrupted} aria-expanded={open} {...gesture}
+      onContextMenu={e => e.preventDefault()} onClick={e => { if (!e.detail) setOpen(!open); }}>
       {open ? <X size={18} /> : <Backpack size={18} />}{simple ? 'Pajisje' : 'Kit'}
     </button>
-    {open && <div id={id} className="rv-kit-sheet" onClick={e => {
+    {open && <div ref={sheet} id={id} className="rv-kit-sheet" onClick={e => {
       if (e.target instanceof Element && e.target.closest('.rv-original button:enabled')) setOpen(false);
     }} role="group" aria-label={children ? 'Equipment' : 'Choose tag item'}>
       <header><strong>Pajisjet</strong>
@@ -238,26 +312,26 @@ export function ArcadeBar({ view, story, send, children, camera, browsing, onShe
         {selected && <button type="button" aria-keyshortcuts="T" onClick={() => select(null)} disabled={busy}>Lëre</button>}
         <button type="button" aria-label="Close kit" onClick={() => setOpen(false)}><X size={18} /></button>
       </header>
-      {setFullDeck && <label className="rv-deck-option" lang="sq">
-        <input type="checkbox" checked={!!fullDeck} onChange={e=>setFullDeck(e.target.checked)} />
-        Shfaq të gjitha komandat
-      </label>}
       <div>
         {(Object.keys(items) as Kit[]).map(kind => {
           const item = items[kind];
           const n = count(view, kind);
           return <button key={kind} type="button" data-kit={kind} disabled={busy || !n} aria-keyshortcuts={item.key}
             aria-pressed={kind === selected} aria-label={'Select ' + item.name + ' · ' + (kind === 'pad' ? 'unlimited' : n + ' left')}
-            onClick={() => select(kind)}>
+            data-highlight={hover === kind} {...gesture} onClick={e => { if (!e.detail) select(kind); }}>
             <item.icon size={23} /><strong>{item.title}</strong><span>{n} <kbd>{item.key}</kbd></span>
           </button>;
         })}
       </div>
-      <small>Llastiqet përdorin guralecë. Rrëshqit për të drejtuar {novaPulses} dritat e fishekzjarrëve.</small>
-      {simple && children ? <details className="rv-archive">
+      {setFullDeck && <label className="rv-deck-option" lang="sq">
+        <input type="checkbox" checked={!!fullDeck} onChange={e=>setFullDeck(e.target.checked)} />
+        Të gjitha komandat
+      </label>}
+      {children && <details className="rv-archive">
         <summary>Art dhe koleksione</summary>
+        <small>Llastiqet përdorin guralecë. Rrëshqit për të drejtuar {novaPulses} dritat e fishekzjarrëve.</small>
         {children}
-      </details> : children}
+      </details>}
     </div>}
   </div>;
 }

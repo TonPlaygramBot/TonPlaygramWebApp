@@ -8,6 +8,7 @@ import { toLocal } from './cityWalk.mjs';
 import { kitReadyAge } from './equipmentDrops.mjs';
 import { readFnshGifts } from './fnshGifts.mjs';
 import { beginCustody } from './custody.mjs';
+import { requestRescue } from './fieldRescue.mjs';
 
 const street = vi.hoisted(() => ({ draw: vi.fn(), dispose: vi.fn() }));
 const playback = vi.hoisted(() => vi.fn());
@@ -242,7 +243,8 @@ test('the first visible action starts play without opening setup and the HUD sta
   expect(host.querySelector('.rv-live-tools .rv-water-levels')).not.toBeNull();
   expect(host.querySelector('.rv-live-score').textContent).toContain('Pasime');
   click('.rv-kit-toggle');
-  expect(host.querySelector('.rv-live-hint')).toBeNull();
+  expect(host.querySelector('.rv-view-drag')).toBeTruthy();
+  expect(host.querySelector('.rv-kit-sheet')).toBeTruthy();
   expect(localStorage.getItem(saveKey)).toBe(save);
 });
 
@@ -598,8 +600,9 @@ test('the Kit sheet shares Turi’s pickups and can swap an idle tag item for th
   const vest = s.gearPickups.find(pickup => pickup.id === 'vest');
   Object.assign(s.player, { x: vest.x, z: vest.z });
   await frame();
-  // A paused menu cannot collect a pickup on Turi's behalf.
-  expect(s.equipped.vest).toBeFalsy();
+  // Pickups and the archive update continuously while walking.
+  expect(s.equipped.vest).toBe(true);
+  expect(host.querySelector('.rv-original li[data-on=true]')?.textContent).toContain('armor');
   click('[aria-label="Close kit"]');
   await frame();
   click('.rv-kit-toggle');
@@ -1300,7 +1303,9 @@ test('kit opens under another finger and releases hidden controls, quick changes
   click('[aria-label="Close kit"]');
   await frame();
   expect(s.session.guard).toBe(false);
-  expect(host.querySelector('.rv-stick')).not.toBe(stick.el);
+  expect(host.querySelector('.rv-stick')).toBe(stick.el);
+  expect(s.player.vz).toBeLessThan(0);
+  stick.send('pointerup',1);
 });
 
 test('launches a timed relay through Revolucion, holds a signal, and does not alter Free Protest', async () => {
@@ -1373,23 +1378,144 @@ test('simple controls default to one call per tap, cancel on pause and keep full
   expect(host.querySelector('.rv-focus')).toBeTruthy();
 });
 
-test('the equipment sheet freezes the gathering, drops movement and dispatches one selection after closing',async()=>{
+test('equipment stays live with keyboard movement, live pickups and one selection per shortcut',async()=>{
   const s = await launchFree();
   key('KeyW');
   await frame();
-  const elapsed = s.elapsed;
+  const elapsed = s.elapsed, z=s.player.z;
   click('.rv-kit-toggle');
-  await frame(9000);
-  expect(s.elapsed).toBe(elapsed);
-  expect(frames.size).toBe(0);
-  click('button[data-kit=ink]');
+  await frame();
+  expect(s.elapsed).toBeCloseTo(elapsed + .1);
+  expect(frames.size).toBe(1);
+  expect(s.player.z).toBeLessThan(z);
+  key('KeyC');
+  key('KeyC','keydown',{repeat:true});
+  expect(s.duel.commands).toEqual([{type:'select',kind:'ink'}]);
+  expect(host.querySelector('.rv-kit-sheet')).toBeNull();
   await frame();
   expect(s.duel.player.selected).toBe('ink');
-  expect(s.elapsed).toBeCloseTo(elapsed + .1);
-  expect(Math.abs(s.player.vz)).toBeLessThan(1.6);
+  expect(s.elapsed).toBeCloseTo(elapsed + .2);
+  expect(s.player.vz).toBeLessThan(-1.6);
   expect(host.querySelector('.rv-focus')).toBeTruthy();
+  key('KeyW','keyup');
+  click('.rv-kit-toggle');
+  key('Escape');
+  await frame();
+  expect(host.querySelector('.rv-kit-sheet,.rv-live-pause')).toBeNull();
+  expect(s.elapsed).toBeCloseTo(elapsed + .3);
 });
 
+test('a captured slide over live kit slots preserves stick and camera, releasing one selection',async()=>{
+  const s=await launchFree(), camera=s.session.camera;
+  const stick=finger('.rv-stick'), look=finger('.rv-view-drag'), kit=finger('.rv-kit-toggle');
+  stick.el.getBoundingClientRect=()=>({left:15,top:640,width:100,height:100});
+  look.el.getBoundingClientRect=()=>({width:390,height:844});
+  stick.send('pointerdown',1,65,655);
+  look.send('pointerdown',2);
+  kit.send('pointerdown',3,348,760);
+  const pick=host.querySelector('button[data-kit=chalk]');
+  const at=document.elementFromPoint;
+  try {
+    document.elementFromPoint=()=>pick.querySelector('svg');
+    kit.send('pointermove',3,259,565);
+    expect(pick.dataset.highlight).toBe('true');
+    kit.send('pointerup',4,259,565);
+    expect(s.duel.commands).toHaveLength(0);
+    expect(host.querySelector('.rv-stick')).toBe(stick.el);
+    expect(host.querySelector('.rv-view-drag')).toBe(look.el);
+    look.send('pointermove',2,230,340);
+    const before=s.player.z;
+    await frame();
+    expect(s.player.z).toBeLessThan(before);
+    expect(camera.yaw).toBeGreaterThan(0);
+    kit.send('pointerup',3,259,565);
+    kit.send('lostpointercapture',3);
+    kit.send('click',3,259,565,1);
+    expect(s.duel.commands).toEqual([{type:'select',kind:'chalk'}]);
+    await frame();
+    expect(s.duel.player.selected).toBe('chalk');
+    expect(host.querySelector('.rv-kit-sheet')).toBeNull();
+  } finally {
+    if (at) document.elementFromPoint=at;
+    else delete document.elementFromPoint;
+  }
+});
+
+test('lost capture, cancellation, outside release and pause never commit a quick selection',async()=>{
+  const s=await launchFree();
+  const kit=finger('.rv-kit-toggle');
+  for(const event of ['pointercancel','lostpointercapture','pointerup']){
+    kit.send('pointerdown',3);
+    kit.send(event,3,-1,-1);
+    expect(host.querySelector('.rv-kit-sheet')).toBeNull();
+    expect(s.duel.commands).toHaveLength(0);
+  }
+  kit.send('pointerdown',3);
+  const elapsed=s.elapsed;
+  key('KeyP');
+  expect(kit.el.releasePointerCapture).toHaveBeenCalledWith(3);
+  kit.send('pointerup',3);
+  await frame(5000);
+  expect(s.elapsed).toBe(elapsed);
+  click('.rv-live-pause .rv-primary');
+  await frame();
+  expect(host.querySelector('.rv-kit-sheet')).toBeNull();
+  expect(s.duel.player.selected).toBeNull();
+});
+
+test('rescue interrupts a live picker, releases movement and preserves the camera and pause',async()=>{
+  const s=await launchFree(), field=s.session.field;
+  key('KeyC');
+  await frame();
+  const stick=finger('.rv-stick'), kit=finger('.rv-kit-toggle');
+  stick.el.getBoundingClientRect=()=>({left:15,top:640,width:100,height:100});
+  stick.send('pointerdown',1,65,655);
+  key('KeyW');
+  kit.send('pointerdown',2);
+  expect(requestRescue(s,-1,'rubber')).toBe(true);
+  await frame();
+  expect(host.querySelector('.rv-stick,.rv-kit-sheet,.rv-kit-toggle,.rv-tag-ring,.rv-tag')).toBeNull();
+  expect(host.querySelector('.rv-view-drag')).toBeTruthy();
+  expect(kit.el.releasePointerCapture).toHaveBeenCalledWith(2);
+  kit.send('pointerup',2);
+  key('KeyX');
+  key('Enter');
+  expect(s.duel.commands).toHaveLength(0);
+  key('KeyP');
+  const elapsed=s.elapsed;
+  await frame(2000);
+  expect(s.elapsed).toBe(elapsed);
+  click('.rv-live-pause .rv-primary');
+  await frame();
+  expect(host.querySelector('.rv-kit-toggle')).toBeNull();
+  for (let i=0; i<850 && field.player.rescue; i++)
+    step(s,{x:0,y:0,sprint:false,action:false},1/60);
+  expect(field.player.rescue).toBe('');
+  await frame();
+  expect(host.querySelector('.rv-stick')).toBeTruthy();
+  expect(host.querySelector('.rv-kit-toggle')).toBeTruthy();
+  expect(s.duel.player.selected).toBe('ink');
+  expect(s.duel.held).toBe(false);
+  expect(s.player.vz).toBeCloseTo(0);
+  key('KeyW');
+  await frame();
+  expect(s.player.vz).toBeLessThan(0);
+  key('KeyW','keyup');
+});
+
+test('non-primary thumb can tap a kit slot without a browser click',async()=>{
+  const s=await launchFree();
+  const kit=finger('.rv-kit-toggle');
+  kit.send('pointerdown',2);
+  kit.send('pointerup',2);
+  const ink=finger('button[data-kit=ink]');
+  ink.send('pointerdown',2);
+  expect(s.duel.commands).toHaveLength(0);
+  ink.send('pointerup',2);
+  expect(s.duel.commands).toEqual([{type:'select',kind:'ink'}]);
+  await frame();
+  expect(s.duel.player.selected).toBe('ink');
+});
 
 test('Afrohu commits on release, stops at the circle and leaves Bashko to the player',async()=>{
   const s = await launchFree(), u = s.session;
