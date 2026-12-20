@@ -15,6 +15,7 @@ export function ResponseLens({ lens }: { lens:RefObject<HTMLDivElement> }) {
     </div>
     <div className="rv-veil"/>
     <div className="rv-mist-rim"/>
+    <div className="rv-saline"><i/><i/><i/></div>
     <div className="rv-distress"/>
     <div className="rv-contact-rim"><i/></div>
   </div>;
@@ -26,14 +27,25 @@ export function drawResponse(node:HTMLDivElement|null,s:ReturnType<typeof begin>
   if (!node) return;
   const r=s.feedback, camera=s.session?.camera;
   const off=camera?.kind==='spectator' || camera?.kind==='overview' || (s.tour?.ride?.active ?? -1)>=0;
-  if (off || !(r.wet || r.mist || r.veil || r.sting || r.pulse)) {
+  // The helper reaches for .2 s, then rinses until 1.1 s. The patient
+  // clock also stops the spray on interruption or when treatment ends.
+  const p=s.session?.field?.player;
+  const rinse=p && !p.rescue && p.eyeSting>0 && p.help>.2 && p.help<1.1 ? (p.help-.2)/.9 : 0;
+  if (off || !(rinse || r.wet || r.mist || r.veil || r.sting || r.pulse)) {
     if (!node.hidden) node.hidden=true;
     return;
   }
   node.hidden=false;
   const style=node.style;
+  node.dataset.rinse=String(rinse>0);
+  if (rinse) {
+    style.setProperty('--rinse',rinse.toFixed(3));
+    style.setProperty('--beads',Math.min(1,rinse*8,(1-rinse)*5).toFixed(3));
+  }
   style.setProperty('--splashes',r.wet.toFixed(3));
-  style.setProperty('--mist',r.mist.toFixed(3));
+  // The breathing response can continue after vision has cleared.
+  const rim=s.session?.mode==='free' ? Math.min(r.mist,r.veil) : r.mist;
+  style.setProperty('--mist',rim.toFixed(3));
   style.setProperty('--veil',r.veil.toFixed(3));
   node.dataset.veil=String(r.veil>0);
   node.dataset.focus=String(!!camera?.arcade && (camera.focusLoad ?? 0)>.25);

@@ -60,7 +60,7 @@ export function createStreetVehicle(kind: StreetVehicleKind) {
   kit.users++;
   const { shape, finish, lamps } = kit;
   const group = new T.Group();
-  group.name = kind === 'van' ? 'Tirana · graphite passenger van' : 'Tirana · long silver saloon';
+  group.name = kind === 'ambulance' ? 'Tirana · Ambulancë' : kind === 'van' ? 'Tirana · graphite passenger van' : 'Tirana · long silver saloon';
   function mount(name: string, g: T.BufferGeometry, m: T.Material) {
     const mesh = new T.Mesh(g, m);
     mesh.name = name;

@@ -79,7 +79,8 @@
     radial-gradient(ellipse at 25% 64%, #e1e8eeb5, transparent 58%),
     radial-gradient(ellipse at 86% 25%, #ebf0e0b8, transparent 67%),
     radial-gradient(ellipse closest-side, #e9efdd33, #ccd6c88a 118%);
-  backdrop-filter: blur(2px) saturate(.65);
+  -webkit-backdrop-filter: blur(4px) saturate(.65);
+  backdrop-filter: blur(4px) saturate(.65);
 }
 .rv-response[data-focus=true]::after {
   content:"";
@@ -94,7 +95,7 @@
   border-radius:50%;
 }
 @media (prefers-reduced-motion:reduce) {
-  .rv-veil { backdrop-filter:none; }
+  .rv-veil { -webkit-backdrop-filter:none; backdrop-filter:none; }
 }
 
 /* Refraction at the lower eyelid. Opacity and movement follow the
@@ -110,4 +111,29 @@
 }
 @media (prefers-reduced-motion:no-preference) {
   .rv-response .rv-distress::before { transform: translateY(calc(3% - 6% * var(--sting))); }
+}
+
+/* Two peripheral fans of saline across the eyes. The outer and inner
+   beads separate during the rinse, with no movement in reduced mode. */
+.rv-response:not([data-rinse=true]) .rv-saline { display:none; }
+.rv-saline {
+  opacity:var(--beads);
+  background: radial-gradient(ellipse 69% 20% at 50% 46%, transparent 23%, #a5ebff49 74%, transparent 100%);
+}
+.rv-saline i {
+  position:absolute;
+  inset:34% 0 38%;
+  background:
+    radial-gradient(circle at 19% 29%, #f1fffd 1px, #caeffd54 2px, #ade1f3bb 4px, transparent 5px),
+    radial-gradient(circle at 27% 39%, #bde8ffac 1px, #e9ffff 2px, transparent 3px),
+    radial-gradient(circle at 66% 32%, #f2ffff 1px, #d1f4ff59 2px, #abddf9 4px, transparent 5px),
+    radial-gradient(circle at 72% 52%, #aff5ff59 3px, #dbf6ff 5px, transparent 6px),
+    radial-gradient(circle at 84% 43%, #ecffff 1px, #cdefff8c 2px, transparent 3px);
+}
+.rv-saline i:nth-child(2) { inset:39% 8% 35%; transform:scaleX(-1); }
+.rv-saline i:nth-child(3) { inset:42% -14% 39%; opacity:.6; }
+@media (prefers-reduced-motion:no-preference) {
+  .rv-saline i { transform:translateY(calc(var(--rinse) * 10vmin)) scale(calc(.8 + var(--rinse) * .47)); }
+  .rv-saline i:nth-child(2) { transform:translateY(calc(var(--rinse) * 4vmin)) scaleX(-1); }
+  .rv-saline i:nth-child(3) { transform:translateY(calc(var(--rinse) * 17vmin)); }
 }

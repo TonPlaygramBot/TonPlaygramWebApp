@@ -2,6 +2,7 @@ import { createCityRelayView } from './cityRelayView';
 import { relayHoldSeconds, relayView, type startRelay } from './cityRelay.mjs';
 import { createStreetMarks } from './streetMarks';
 import { WalkingPavement } from '../WalkingPavement';
+import { createAmbulanceView } from './ambulanceView';
 import { createAidPost } from './aidPostView';
 import { createStreetRails } from './streetRails';
 import { toptaniIndex, toptaniRails } from './toptani.mjs';
@@ -206,6 +207,9 @@ function buildMarch(
   city.scene.add(ambient.group,aidPost.group);
   const fleet = createWaterFleet(shadeTemplate);
   const support = createSupportFleet(shadeTemplate);
+  const ambulance = createAmbulanceView(createPerson);
+  street.add(ambulance.group);
+  let onStretcher=false;
   const fallen = createFallenKit(scene);
   let marks: ReturnType<typeof createStreetMarks> | undefined;
   let traffic: ReturnType<typeof createStreetTraffic> | undefined;
@@ -336,6 +340,13 @@ function buildMarch(
   function draw(march: March, dt: number, intro: boolean, previewRows = 0, previewTruck?: Truck, quality: StreetQuality = 'auto', relay: ReturnType<typeof startRelay> | null = null) {
     const session = march.session;
     const free = session?.mode === 'free';
+    const activeField=free && !intro && !previewRows && !previewTruck && !march.tour?.walking ? session?.field : null;
+    const medical=activeField?.ambulance;
+    ambulance.update(medical,march.elapsed,reduceMotion.matches);
+    if (onStretcher) {
+      turi.group.rotation.set(0,session?.playerYaw ?? 0,0);
+      onStretcher=false;
+    }
     const activeRelay = !intro && !previewRows && !previewTruck ? relay : null;
     if (activeRelay && !relayMarkers) {
       relayMarkers = createCityRelayView();
@@ -657,7 +668,9 @@ function buildMarch(
     const play = !intro && !previewRows && !civic && !ending && !escort;
     const duel = march.duel;
     const star = play ? starGesture(duel.light,-1) : 0;
-    const equipped = play && !!duel.player.selected && session?.camera.kind !== 'spectator' && session?.camera.kind !== 'overview';
+    const rescue=activeField?.player.rescue;
+    const carriedByCrew=rescue==='loading' && medical?.patient===-1 && medical.cot.carrying;
+    const equipped = play && !rescue && !!duel.player.selected && session?.camera.kind !== 'spectator' && session?.camera.kind !== 'overview';
     const eyeView = equipped && (session ? session.camera.kind === 'first' : march.view.enabled);
     if (civic && !avenue) {
       avenue = createCivicScene(crowd);
@@ -675,7 +688,7 @@ function buildMarch(
     const exhibit = action && isPrint(action.kind) ? action : null;
     const showAge = action?.kind === 'fireworks' ? action.age : -1;
     const lens = march.view;
-    const liveArt = !!session && (!!action || neonActive(march.neon) || march.cheer.age >= 0);
+    const liveArt = !!session && !rescue && (!!action || neonActive(march.neon) || march.cheer.age >= 0);
     const first = !intro && !previewRows && (session ? liveArt && session.camera.kind === 'first'
       : lens.enabled && !!displayKind(march));
     // In the mural mission the panel belongs to the objective. Looking
@@ -707,13 +720,21 @@ function buildMarch(
     else turi.group.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-16 * dt));
     const brace = session?.guard || session && session.pushTime > .25;
     const hit = session && session.impact > 1.18;
-    turi.wear(march.equipped);
+    turi.wear(march.equipped,!!(activeField?.player.eyeSting && activeField.player.help));
     turi.animate(dt, escort ? 0 : march.tour ? travel.stride : Math.min(1, speed / 7.6), !escort && cheer && showAge < 0, intro, tossAge, cheerAge, showAge, reduceMotion.matches,
       first ? -1 : march.slip.age, first || !!eyeView, escort ? 0 : brace ? .56 : hit ? .52 : contact.risk,
       -1,false,0, play && !equipped && !star && !duel.player.fall && !duel.player.reaction && !session?.item.carried
         ? march.feedback : undefined, march.tour?.care, equipped || brace || star ? 0 : travel.lean, 0,
       session?.calling && !equipped && !star && !session.item.carried ? session.progress : -1);
-    if (play || escort) turi.arcade(duel.player, reduceMotion.matches, star, march.contact, p.custodyPose);
+    if (carriedByCrew && medical) {
+      // Use Turi's idle skeleton on the moving stretcher. The seated
+      // contact pose would fold his knees through the mattress.
+      const c=medical.cot;
+      turi.group.rotation.set(Math.PI/2,c.yaw+Math.PI,0,'YXZ');
+      turi.group.position.set(c.x+.86*Math.sin(c.yaw),c.y+.135,c.z+.86*Math.cos(c.yaw));
+      turi.restOnCot();
+      onStretcher=true;
+    } else if (play || escort) turi.arcade(duel.player, reduceMotion.matches, star, march.contact, p.custodyPose);
     if (tossAge >= 0 || session?.item.carried) scene.worldToLocal(turi.handPosition(palm));
     if (session) {
       if (!props) {
@@ -835,7 +856,8 @@ function buildMarch(
       keepInLane(group.position, stage, march.trucks);
       animate(time, Math.abs(stepAside) * .64, march.index === i ? .9 : .1);
     }));
-    turi.group.visible = !session?.inCustody && !previewRows && (eyeView || first || session?.camera.kind !== 'first');
+    turi.group.visible = rescue!=='aboard' && !session?.inCustody && !previewRows &&
+      (!!rescue || eyeView || first || session?.camera.kind !== 'first');
     if (previewRows) for (const actor of people) actor.group.visible = false;
     const halfWidth = unit.draw(march, dt, previewRows, people, floor, calm);
     breeze.visible = !previewRows && !eyeView && session?.camera.kind !== 'first';
@@ -946,7 +968,21 @@ function buildMarch(
         if (eyeView) focus.set(eye.x+lens.x,eye.y+lens.y+floor,eye.z+lens.z);
         else focus.set(center.x,center.y+floor,center.z);
       } else if (session) positionCamera(session.camera, camera, focus, p, march.trucks);
-      if (escort) {
+      if (rescue && medical && session && session.camera.kind!=='spectator' && session.camera.kind!=='overview') {
+        // A temporary view keeps the volunteer and the loading doors in
+        // shot, even when the saved player camera is in first person.
+        const service=medical.patient===-1 && medical.phase!=='idle';
+        const handover=service ? THREE.MathUtils.smoothstep(medical.age,1.85,4.7) : 0;
+        const side=p.x>0 ? -1 : 1;
+        const x=THREE.MathUtils.lerp(p.x,medical.x,handover);
+        const z=THREE.MathUtils.lerp(p.z,medical.z-medical.direction*2,handover);
+        const widening=service ? THREE.MathUtils.smoothstep(medical.age,0,1.65) : 0;
+        camera.fov=tall ? 66 : 54;
+        camera.position.set(x+side*(tall ? 4.65 : 3.65)*(1+widening*.41),2.38+widening,
+          z-(service ? medical.direction : 1)*(1.1+1.55*widening));
+        focus.set(x,.75+.32*handover,z);
+        if (!handover) boom.place(march,camera.position,focus,dt,false,calm);
+      } else if (escort) {
         // Keep both walkers framed, then hold the eye outside the door.
         // A camera pivot inside the van would collapse the ordinary boom.
         const bay=custodyBayFor(duel.van?.district);
@@ -1191,6 +1227,7 @@ function buildMarch(
     dynamic?.dispose();
     marks?.dispose();
     traffic?.dispose();
+    ambulance.dispose();
     aidPost.dispose();
     rails?.dispose();
     frontage?.dispose();

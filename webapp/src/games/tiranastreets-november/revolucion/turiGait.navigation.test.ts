@@ -477,3 +477,30 @@ it('cradles a pass during movement, opens through release and lifts the cheer ba
     }
   } finally { actor.dispose(); }
 },20_000);
+
+it('supports both heels through a stretcher turn and restores the walking rig on discharge',async()=>{
+  loadLocalAssets();
+  const {actor,point,step}=await avatar();
+  const reference=await avatar();
+  try {
+    for(let i=0;i<45;i++){ step(6); reference.step(6); }
+    for (let i=0;i<90;i++) {
+      step(0);
+      reference.step(0);
+      actor.group.rotation.set(Math.PI/2,i*.017,0,'YXZ');
+      actor.group.position.set(2,.85,-3);
+      actor.restOnCot();
+      for(const side of ['left','right']) {
+        const local=actor.group.worldToLocal(point(side+'foot'));
+        expect(Math.abs(local.z-.047)).toBeLessThan(.04);
+        expect(Math.abs(local.x)).toBeLessThan(.18);
+      }
+      actor.group.rotation.set(0,0,0,'XYZ');
+      actor.group.position.set(0,0,0);
+    }
+    step(3);
+    reference.step(3);
+    for (const joint of ['leftfoot','rightfoot','hips'])
+      expect(point(joint).distanceTo(reference.point(joint))).toBeLessThan(.001);
+  } finally { actor.dispose(); reference.actor.dispose(); }
+});

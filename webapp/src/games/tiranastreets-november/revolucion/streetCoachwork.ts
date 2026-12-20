@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
-export type StreetVehicleKind = 'van' | 'lancia';
+export type StreetVehicleKind = 'van' | 'lancia' | 'ambulance';
 type Point = [number, number, number];
 const { sin, cos, PI } = Math;
 const half = PI / 2;
@@ -31,7 +31,7 @@ let square: ReturnType<typeof boxLayout> | undefined, rounded: typeof square;
 
 // Static surfaces are packed once for each vehicle style. Corner normals on
 // the curved parts survive batching. No textures, DOM or model downloads.
-class Batch {
+export class Batch {
   private indices: number[] = [];
   private positions: number[] = [];
   private normals: number[] = [];
@@ -175,13 +175,13 @@ function numberPlate(b: Batch, z: number, y: number, van: boolean) {
 }
 
 export function buildCoachwork(kind: StreetVehicleKind) {
-  const van = kind === 'van';
+  const medical = kind === 'ambulance', van = kind !== 'lancia';
   const body = new Batch(), head = new Batch(), brake = new Batch();
-  const paint = van ? 0x92989e : 0x6d747d, edge = van ? 0xa7afb4 : 0x89929d;
+  const paint = medical ? white : van ? 0x92989e : 0x6d747d, edge = van ? 0xa7afb4 : 0x89929d;
   const r = van ? .343 : .352, front = van ? -1.563 : -1.526, rear = van ? 1.558 : 1.53;
   const waist = van ? 1.097 : .953, roof = van ? 1.925 : 1.485, top = roof - .073;
   const baseZ = van ? -1.872 : -1.276, crownZ = van ? -1.307 : -.507;
-  const rearZ = van ? 2.355 : 1.68, backZ = van ? 2.256 : .947;
+  const rearZ = van ? 2.355 : 1.68, backZ = medical ? .018 : van ? 2.256 : .947;
   const pivot = van ? -1.107 : -1.066, end = van ? -.036 : .042;
   const sill = van ? .327 : .272, upper = van ? .825 : .709;
   const sideX = (y: number) => T.MathUtils.lerp(.871, upper, (y - waist) / (top - waist));
@@ -255,7 +255,7 @@ export function buildCoachwork(kind: StreetVehicleKind) {
   // Dark floor pan, trimmed door apertures and visible front seat backs.
   body.box(black, 0, sill - .029, 0, 1.616, .167, 2.149, .036);
   body.box(black, 0, .393, 0, 1.393, .336, 4.584, .041);
-  body.box(dark, 0, waist - .23, (end + 1.23) / 2, 1.742, .432, 1.23 - end, .045);
+  if (!medical) body.box(dark, 0, waist - .23, (end + 1.23) / 2, 1.742, .432, 1.23 - end, .045);
   body.box(rubber, 0, waist - .122, pivot - .193, 1.748, .232, .383, .049);
   for (const s of directions) {
     body.box(steel, s * .826, sill + .008, -.513, .178, .042, 1.123);
@@ -306,11 +306,13 @@ export function buildCoachwork(kind: StreetVehicleKind) {
       body.box(steel, s * .938, waist - .195, 1.744, .009, .015, 1.026);
       body.box(dark, s * .86, sill - .064, .012, .185, .057, 2.094, .018);
       body.box(steel, s * .955, sill - .062, .012, .011, .021, 2.014);
-      body.box(steel, s * .638, roof + .002, .48, .019, .007, 3.154);
       sideGlass(body, s, baseZ + .064, pivot - .033, pivot - .028, crownZ + .049);
-      sideGlass(body, s, end + .041, 1.131, 1.124, end + .04);
-      sideGlass(body, s, 1.179, 2.289, 2.184, 1.176);
-      body.box(rubber, s * .806, roof - .028, .525, .029, .034, 3.313);
+      if (!medical) {
+        body.box(steel, s * .638, roof + .002, .48, .019, .007, 3.154);
+        sideGlass(body, s, end + .041, 1.131, 1.124, end + .04);
+        sideGlass(body, s, 1.179, 2.289, 2.184, 1.176);
+        body.box(rubber, s * .806, roof - .028, .525, .029, .034, 3.313);
+      }
     } else {
       body.quad(paint, [s * .875, waist, baseZ], [s * .876, waist, pivot], [s * .73, top, crownZ], [s * .728, top, crownZ - .01]);
       sideGlass(body, s, end + .037, .952, .811, end + .021);
@@ -320,13 +322,14 @@ export function buildCoachwork(kind: StreetVehicleKind) {
     }
     body.rod(paint, [s * .863, waist, baseZ], [s * upper, top, crownZ], van ? .063 : .046);
     body.rod(edge, [s * .808, waist, baseZ - .012], [s * (upper - .032), top, crownZ - .009], .019);
-    body.rod(paint, [s * .862, waist, rearZ], [s * upper, top, backZ], van ? .083 : .054);
+    if (!medical) body.rod(paint, [s * .862, waist, rearZ], [s * upper, top, backZ], van ? .083 : .054);
     body.rod(black, [s * .87, waist, end], [s * upper, top, end], .053);
     body.rod(edge, [s * upper, top + .022, crownZ], [s * upper, top + .022, backZ], .04);
   }
 
   // A lightly crowned windshield, folded perimeter and inset rear glass.
   for (const [nose, foot, crown] of [[true, baseZ, crownZ], [false, rearZ, backZ]] as const) {
+    if (medical && !nose) continue;
     const curve = nose ? -.035 : .024;
     const pane = (u: number, y: number, z: number): Point => [sideX(y) * u, y, z + curve * (1 - u * u)];
     for (let j = -3; j < 3; j++) {
@@ -341,7 +344,7 @@ export function buildCoachwork(kind: StreetVehicleKind) {
     body.rod(black, [s * .078, waist + .054, baseZ + .004], [s * .706, waist + .062, baseZ + .015], .012);
     body.rod(black, [s * .123, waist + .018, baseZ - .019], [s * .39, waist + .054, baseZ + .006], .008);
   }
-  buildEnds(body, head, brake, van, paint, edge, waist, sill, baseZ, rearZ, roof);
+  buildEnds(body, head, brake, van, paint, edge, waist, sill, baseZ, rearZ, roof, medical);
   return {
     body: body.build(), head: head.build(), brake: brake.build(), doors,
     wheel: wheelGeometry(r, van), r, front, rear, pivot
@@ -350,9 +353,10 @@ export function buildCoachwork(kind: StreetVehicleKind) {
 
 // Distinct nose lengths, belt heights, lamp clusters and boot profiles.
 function buildEnds(b: Batch, head: Batch, brake: Batch, van: boolean, paint: number, edge: number,
-  waist: number, sill: number, baseZ: number, rearZ: number, roof: number) {
+  waist: number, sill: number, baseZ: number, rearZ: number, roof: number, medical: boolean) {
   const lamp = van ? .859 : .748;
   for (const sign of directions) {
+    if (medical && sign > 0) continue;
     const tip = sign * 2.39;
     const glass = sign < 0 ? baseZ : rearZ;
     // Curved skirt joins the corners of the wings. Inset the central core
@@ -414,6 +418,12 @@ function buildEnds(b: Batch, head: Batch, brake: Batch, van: boolean, paint: num
     head.box(0xc8d6df, s * .688, .383, -2.492, .114, .031, .014);
     b.box(dark, s * .648, .268, 2.458, .216, .059, .048);
     b.box(steel, s * .648, .277, 2.484, .217, .016, .009);
+  }
+  if (medical) {
+    // An open deck for the stretcher. The medical conversion owns the
+    // extended side panels, lights, moving doors and loading ramp.
+    for (const side of directions) brake.box(white,side*.903,.876,2.86,.113,.228,.016);
+    return;
   }
   if (van) {
     b.box(paint, 0, .778, 2.391, 1.672, .646, .134, .035);
