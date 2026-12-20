@@ -23,7 +23,7 @@ export const murlanSeatGrip = Object.freeze({
     // layer of the fan, which can be over 8 cm ahead of the first card.
     const depth = Math.min(18, Math.max(0, (count ?? 1) - 1)) * this.layerGap;
     return {
-      x: Math.max(.091, span * .41 + .052), y: .388,
+      x: Math.max(.091, span * .41 + .062), y: .388,
       z: this.frontZ + .027, leftZ: this.frontZ + depth + .022, curl: 1.1
     };
   },

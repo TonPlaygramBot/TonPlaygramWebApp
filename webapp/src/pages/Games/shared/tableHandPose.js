@@ -26,7 +26,7 @@ export function tableHandBones(bones) {
 
 // The two bundled skins do not use the same flexion axis for each phalanx.
 // Calibrate once against the uncurled palm, not Euler X in the authored frame.
-export function createTableFingerBend(bones, side) {
+export function createTableFingerBend(bones, side, tile = false) {
   const key = side + 'hand';
   const hand = bones.get(key);
   if (!hand) return () => {};
@@ -82,7 +82,9 @@ export function createTableFingerBend(bones, side) {
   const opposition = q();
   const setback = v();
   const bend = q();
-  const closedIndex = [.405, .745, .73];
+  // A deeper hook lets the two pads reach a narrow tile edge while the
+  // flatter card grip leaves room for the remaining fan.
+  const closedIndex = tile ? [.26, .925, .89] : [.405, .745, .73];
   if (base && thumbTip && tip) {
     for (const f of joints) {
       if (f.digit === 'thumb' && f.segment > 1) {
