@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { bindWaterMonitor } from './waterMonitor';
 import { flowSeconds } from './waterCycle.mjs';
 import { driftPeriod, sprayHead, sprayPoint } from './windSprayPath.mjs';
 
@@ -148,10 +149,11 @@ function spray(blue: boolean) {
   return mesh;
 }
 
-export function createWindSpray(truck: THREE.Group, black: boolean, centerZ = 0) {
+export function createWindSpray(truck: THREE.Group, black: boolean, monitor: THREE.Mesh) {
   const mist = spray(black);
   mist.name = 'Windblown water';
   truck.add(mist);
+  const aim = bindWaterMonitor(monitor, mist);
   const uniforms = mist.material.uniforms;
   const galleryEnd = uniforms.end.value.clone();
   const galleryBow = uniforms.bow.value.clone();
@@ -162,14 +164,13 @@ export function createWindSpray(truck: THREE.Group, black: boolean, centerZ = 0)
       mist.visible = head > 0;
       uniforms.head.value = head;
       uniforms.live.value = live;
-      if (!mist.visible) return;
+      if (!mist.visible) { aim(); return; }
       if (wave) {
         // Both points are in this gathering's own street frame. Invert only
         // the mount transform, so rotated districts cannot shift the splash.
         const x = wave.x - truck.position.x, z = wave.z - truck.position.z;
         const c = Math.cos(truck.rotation.y), s = Math.sin(truck.rotation.y);
         mist.scale.x = 1;
-        uniforms.start.value.z = -2.54 - centerZ;
         uniforms.end.value.set(x*c - z*s, .12 - truck.position.y, x*s + z*c);
         uniforms.bow.value.set(0, .8, 0);
         uniforms.clock.value = reduced ? 0 : wave.age;
@@ -178,13 +179,13 @@ export function createWindSpray(truck: THREE.Group, black: boolean, centerZ = 0)
           * (1 - THREE.MathUtils.smoothstep(wave.age, flowSeconds - .37, flowSeconds));
       } else {
         mist.scale.x = pair || truck.position.x > 0 ? -1 : 1;
-        uniforms.start.value.z = -2.49;
         uniforms.end.value.copy(galleryEnd);
         uniforms.bow.value.copy(galleryBow);
         uniforms.clock.value = reduced ? 0 : time;
         uniforms.period.value = driftPeriod;
         uniforms.intensity.value = 1;
       }
+      aim();
     },
     dispose() {
       mist.removeFromParent();

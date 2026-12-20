@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { createTrucks, moveTrucks, previewBreakdown, previewTrucks, serviceRestSeconds, suspendTruck } from './waterCycle.mjs';
 import { createWaterFleet } from './waterFleet';
+import { monitorReach } from './waterMonitor';
 import { createSupportFleet } from './supportFleet';
 import { createDistrictFleet, districtParking } from './districtFleet';
 import { districts, toLocal, toWorld } from './cityWalk.mjs';
@@ -309,6 +310,12 @@ it('carries both fleets through a rotated district boundary using shared instanc
     expect(body.count).toBe(4);
     expect(body.geometry).toBe(fleet.roadParts[model].body.geometry);
     expect(body.material).toBe(fleet.roadParts[model].body.material);
+    // Static trucks draw the stowed pipe in the same batch. The live
+    // version borrows those buffers up to the separate rotating piece.
+    const pos = body.geometry.attributes.position;
+    const liveCab = meshes(fleet[model]).find(m => m.geometry.attributes.position === pos)!;
+    const pipe = fleet[model].getObjectByName('Roof · water monitor') as THREE.Mesh;
+    expect(liveCab.geometry.drawRange.count + pipe.geometry.attributes.position.count).toBe(pos.count);
     expect(batch(model+' · axles').count).toBe(4*fleet.roadParts[model].wheels.length);
     expect(body.castShadow).toBe(false);
   }
@@ -341,6 +348,26 @@ it('carries both fleets through a rotated district boundary using shared instanc
   shadow.material.dispose();
 });
 
+it('rolls the wheels as the formation advances even when the truck is already at its moving stop', () => {
+  const {fleet, shadow} = fixture();
+  const trucks = createTrucks(0);
+  for (const truck of trucks) {
+    const front = truck.z;
+    truck.z = truck.homeZ = front + 1.25;
+    truck.formation = {front, rear:front-24, goal:truck.z, speed:1, holding:false};
+    truck.state = 'parked';
+    fleet.update(1,false,false,trucks);
+    for (const wheel of fleet.roadParts[truck.model].wheels) {
+      expect(wheel.rotation.x).toBeCloseTo(-1.25/.465, 6);
+      expect(wheel.position.y).toBeCloseTo(.465,6);
+    }
+    fleet.update(1,true,false,trucks);
+    for (const wheel of fleet.roadParts[truck.model].wheels) expect(wheel.rotation.x).toBe(0);
+  }
+  fleet.dispose();
+  shadow.geometry.dispose(); shadow.material.dispose();
+});
+
 it('attaches the live spray to the current patch in the rotated district, independent of camera and render time', () => {
   const {fleet, street, shadow}=fixture();
   street.position.set(-138,.35,721);
@@ -350,12 +377,21 @@ it('attaches the live spray to the current patch in the rotated district, indepe
     mount.position.set(tank.x,0,tank.z);
     mount.rotation.y=tank.yaw;
     const jet=mount.getObjectByName('Windblown water') as THREE.Mesh<THREE.InstancedBufferGeometry,THREE.ShaderMaterial>;
-    const {start,end,head,intensity,clock,live}=jet.material.uniforms;
+    const {start,end,bow,head,intensity,clock,live}=jet.material.uniforms;
+    const monitor = mount.getObjectByName('Roof · water monitor')!;
+    function expectConnection() {
+      const outlet = monitor.localToWorld(new THREE.Vector3(0,0,-monitorReach));
+      const axis = outlet.clone().sub(monitor.getWorldPosition(new THREE.Vector3())).normalize();
+      const tangent = jet.localToWorld(end.value.clone().addScaledVector(bow.value,4)).sub(outlet).normalize();
+      expect(jet.localToWorld(start.value.clone()).distanceTo(outlet)).toBeLessThan(1e-6);
+      expect(tangent.distanceTo(axis)).toBeLessThan(1e-6);
+    }
     const patch={type:'water',source:tank.model,x:-3,z:tank.z+1.3,age:.2};
     const show=(reduced=false)=>fleet.update(178,reduced,false,[tank],0,true,undefined,[patch]);
     show();
     expect(jet.visible).toBe(false);
     tank.state='flow';
+    tank.flash=.059;
     tank.flowAge=.2;
     for (const invalid of [{...patch, age:-.1}, {...patch, source:'unrelated'}, {...patch, type:'mist'}]) {
       fleet.update(177,false,false,[tank],0,true,undefined,[invalid]);
@@ -371,9 +407,11 @@ it('attaches the live spray to the current patch in the rotated district, indepe
       expect(live.value).toBe(true);
       expect(clock.value).toBe(age);
       expect(start.value.y).toBeGreaterThan(3);
+      expectConnection();
       const splash=street.localToWorld(new THREE.Vector3(x,.12,patch.z));
       expect(jet.localToWorld(end.value.clone()).distanceTo(splash)).toBeLessThan(1e-6);
       show(true);
+      expectConnection();
       expect(clock.value).toBe(0);
       expect(jet.localToWorld(end.value.clone()).distanceTo(splash)).toBeLessThan(1e-6);
     }
@@ -382,6 +420,7 @@ it('attaches the live spray to the current patch in the rotated district, indepe
     expect(intensity.value).toBeLessThan(.1);
     fleet.update(180,false,false,[tank],0,true,undefined,[]);
     expect(jet.visible).toBe(false);
+    expect(monitor.quaternion.w).toBe(1);
     tank.offStreet=true;
     show();
     expect(jet.visible).toBe(false);
@@ -391,6 +430,7 @@ it('attaches the live spray to the current patch in the rotated district, indepe
     expect(jet.visible).toBe(true);
     expect(intensity.value).toBe(1);
     expect(end.value.y).toBeGreaterThan(3);
+    expectConnection();
   }
   fleet.dispose();
   shadow.geometry.dispose();

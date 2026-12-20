@@ -55,7 +55,7 @@ function countInjuries(line,agents) {
   line.marchersHurt=line.officersHurt=0;
   for (const a of agents) {
     if (a.hidden || a.visible===false || a.held || a.helper) continue;
-    if (a.knockedOut || a.injury>0 || a.duel?.health<=48 || a.condition?.load>=.24 ||
+    if (a.knockedOut || a.limping || a.injury>0 || a.duel?.health<=48 || a.condition?.load>=.24 ||
         a.duel?.withdraw>0 && a.duel.flareCue>0) {
       if (a.side<0) line.officersHurt++;
       else line.marchersHurt++;
@@ -90,33 +90,109 @@ function retreatMarchers(line,agents,s,dt) {
   }
 }
 
-function followVehicle(t,line,frame) {
+// The advancing side faces +Z. Keep the cab behind the standing rank,
+// allowing for its half-length and for the line to move during a warning.
+// Bay attendants, escorts and responders must not pull their own truck.
+function rankDepth(agents,frame) {
+  const centre=frame.focus.z-(frame.ground || 0)-2;
+  let sum=0,count=0,near=-Infinity,far=Infinity;
+  for (const a of agents) {
+    if (a.side>0) break;
+    if (a.unit!=='fnsh' || a.fleetSlot>=0 || a.bayIndex>=0 || a.hidden || a.visible===false ||
+        a.knockedOut || a.limping || a.evac || a.fallingBack || a.held || a.paired || a.responding ||
+        a.relocating || a.duel?.withdraw || a.duel?.fall) continue;
+    near=Math.max(near,a.z);
+    far=Math.min(far,a.z);
+    sum+=a.z;
+    count++;
+  }
+  // Drop the two extremes so a single straggler cannot drag both trucks
+  // away from the group. Small street detachments use their front member.
+  const rank=count>2 ? (sum-near-far)/(count-2) : count ? near : centre;
+  return Math.min(centre,rank)-3.65;
+}
+
+function alignVehicle(t,frame,goal,dt) {
+  if (t.reserveUnit || t.painted || t.visible===false || Math.abs(t.x)<7) return;
+  if (!t.formation) {
+    // Keep the original turnaround at a building or a parked reserve.
+    // Open verges can extend as far as the end of the gathering.
+    const reserve=frame.trucks.find(r=>r.reserveUnit && r.x*t.x>0);
+    const rear=t.travelLimit<23 ? t.homeZ-t.travelLimit : reserve ? reserve.z+8.5 : -68;
+    t.formation={front:t.homeZ,rear,goal:t.homeZ,speed:0,holding:false};
+  }
+  const f=t.formation;
+  f.goal=goal;
+  if (f.holding) {
+    if (goal<f.rear+.5) return;
+    // Turi may have walked into the empty bay. A neighbouring gathering
+    // receives that same street position as its visitor camera instead.
+    const visitor=frame.blockers ? frame.player : frame.camera;
+    if (visitor && Math.abs(visitor.x-t.x)<2.5 && Math.abs(visitor.z-t.z)<4.3) return;
+    f.holding=t.offStreet=false;
+    t.state='parked';
+  }
+  if (t.offStreet || t.guardRun || t.state!=='parked' && t.state!=='returning' && t.state!=='refill' ||
+      frame.hazards.some(h=>h.type==='water' && h.source===t.model)) {
+    f.speed=0;
+    return;
+  }
+  // A lane that ends at a wall cannot serve a line that has passed it.
+  // Wait at that same off-street stop until the line comes back into reach.
+  if (goal<f.rear-3 && t.z<=f.rear+.01 && t.state==='parked') {
+    f.holding=t.offStreet=true;
+    t.state='offline';
+    f.speed=0;
+    return;
+  }
+  // homeZ is the moving return point. Refill and service continue on
+  // their usual clocks, recomputing the return from the latest position.
+  // Leave the initial bay only after the group has moved beyond the
+  // ordinary shuffle of a stationary gathering. Small adjustments here
+  // would continually redirect the visitors walking beside the cab.
+  const staged=t.homeZ===f.front && goal>=f.front-2.5;
+  const gap=staged ? 0 : clamp(f.goal,f.rear,f.front)-t.homeZ;
+  const speed=clamp(gap*3,-3,2.4);
+  f.speed+=clamp(speed-f.speed,-6*dt,6*dt);
+  const delta=clamp(f.speed*dt,Math.min(0,gap),Math.max(0,gap));
+  t.homeZ+=delta;
+  if (t.state==='parked') t.z=t.homeZ;
+  else if (t.state==='refill') t.z=t.homeZ-refillSpan(t);
+}
+
+function followVehicle(t,line,frame,dt) {
   if (t.reserveUnit || t.painted || t.offStreet || t.visible===false || t.recovery>0) return;
   if (t.state!=='parked' || t.water<=0 ||
       frame.hazards.some(h=>h.type==='water' && h.source===t.model)) return;
-  if (line.time>0 && !t.guardRun && line.age<wait+retreat) {
+  if (line.time>retreat && !t.guardRun) {
     // A late arrival has less time to move. Limit both displacement and
     // acceleration as its remaining travel interval becomes shorter.
-    const span=Math.min(10,refillSpan(t),Math.max(0,line.gate.depth+t.homeZ-1));
     const start=Math.max(wait,line.age);
-    if (span>.1) t.guardRun={span:span*(1-(start-wait)/retreat),start,progress:0,back:true};
+    const duration=Math.min(retreat,total-retreat-start);
+    const span=Math.min(2*duration,refillSpan(t),Math.max(0,line.gate.depth+t.homeZ-1));
+    t.guardRun={span,start,progress:0,back:true};
   }
   const run=t.guardRun;
   if (!run) return;
   if (!line.time) {
-    t.z=t.homeZ;
+    // The line may have moved well beyond the original staging point.
+    // Resume from the actual end of the return, without snapping forward.
+    t.homeZ=t.z;
     t.guardRun=null;
     return;
   }
   run.back=line.time>retreat;
-  const fraction=run.back ? (line.age-run.start)/(wait+retreat-run.start) : line.time/retreat;
+  const duration=Math.min(retreat,total-retreat-run.start);
+  const fraction=run.back ? (line.age-run.start)/duration : line.time/retreat;
   run.progress=smooth(clamp(fraction,0,1));
-  t.z=t.homeZ-run.span*run.progress;
+  let z=t.homeZ-run.span*run.progress;
+  if (!run.back && t.formation) z=Math.min(z,Math.max(t.formation.rear,t.formation.goal));
+  t.z+=clamp(z-t.z,-3*dt,3*dt);
 }
 
 function freeForLine(a,s,recallPatrols) {
   const c=s?.contact;
-  return (a.unit==='fnsh' || recallPatrols) && !a.evac && !a.knockedOut && !a.paired && !a.held && !a.hidden && a.visible!==false &&
+  return (a.unit==='fnsh' || recallPatrols) && !a.evac && !a.knockedOut && !a.limping && !a.paired && !a.held && !a.hidden && a.visible!==false &&
     !a.relocating && !a.duel?.action && !a.duel?.reach && !a.duel?.withdraw &&
     a.id!==c?.ownerId && a.id!==c?.attendingId && a.id!==c?.replyId &&
     a.id!==c?.approachId && !c?.responders?.some(r=>r.id===a.id);
@@ -127,6 +203,8 @@ function freeForLine(a,s,recallPatrols) {
 export function stepLine(crowd,frame,dt) {
   const line=crowd.line, s=frame.blockers;
   if (!line || !(dt>0)) return;
+  const goal=rankDepth(crowd.agents,frame);
+  for (const t of frame.trucks) alignVehicle(t,frame,goal,dt);
   if (s?.tour?.contest && !s.tour.walking && !s.duel?.practice) {
     countInjuries(line,crowd.agents);
     retreatMarchers(line,crowd.agents,s,dt);
@@ -157,7 +235,7 @@ export function stepLine(crowd,frame,dt) {
   // crosses the threshold mid-retreat, patrols join for the remaining time.
   line.recallPatrols=line.time>0 && (line.recallPatrols || line.officersHurt>5);
   line.age=total-line.time;
-  for (const t of frame.trucks) followVehicle(t,line,frame);
+  for (const t of frame.trucks) followVehicle(t,line,frame,dt);
   let left=0,right=0;
   for (const a of crowd.agents) {
     if (a.side>=0) continue;
