@@ -4,7 +4,7 @@ import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { loadCityAssetBytes } from '../cityAssetBytes.mjs';
 import { FORCE_ASSET_BY_ID } from '../shared/albanianForces.mjs';
 import { COLLECTION_BY_ID } from '../shared/vehicleCollection.mjs';
-import { vanBay, vanBayFor, vanLit, vanLightSeconds, supportRange, type VanState } from './parkedVan.mjs';
+import { custodyBayFor, vanBay, vanBayFor, vanLit, vanLightSeconds, supportRange, type VanState } from './parkedVan.mjs';
 import { modelFractures } from './paneFracture';
 import { createVanDoor } from './vanDoor';
 import { plume, plumeNoise } from './patrolScene';
@@ -23,7 +23,7 @@ const spaces = [
 type Frame = { elapsed: number; session?: { mode: string } | null; duel?: { van?: VanState } };
 type Display = {
   root: THREE.Group; shade: THREE.Mesh;
-  light?: ReturnType<typeof addBeacon>; van?: ReturnType<typeof vanDisplay>;
+  light?: ReturnType<typeof addBeacon>; van?: ReturnType<typeof vanDisplay>; custody?:boolean;
 };
 
 // The GLB is reused across districts. Only this view owns the decals and
@@ -71,7 +71,7 @@ function vanDisplay(root: THREE.Group, model: THREE.Group) {
   };
 }
 
-function insideVan(eye: THREE.Vector3, bay: ReturnType<typeof vanBayFor>) {
+function insideVan(eye: THREE.Vector3, bay: ReturnType<typeof vanBayFor | typeof custodyBayFor>) {
   const {x,z,yaw,height,halfWidth,halfDepth} = bay;
   if (eye.y > height) return false;
   const dx = eye.x-x, dz = eye.z-z, c = Math.cos(yaw), sn = Math.sin(yaw);
@@ -166,10 +166,21 @@ export function createSupportFleet(shadeTemplate: THREE.Mesh) {
       shade.position.set(0,.035,0);
       shade.scale.set(size.x*.68,1,size.z*.59);
       root.add(shade);
-      const van = space.name === 'FNSH' ? vanDisplay(root,model) : undefined;
+      // One GLB download and one set of body textures. Clone before the
+      // first door is cut so both displays own their moving pieces.
+      const twin=space.name==='FNSH' ? model.clone() : undefined;
+      const van = twin ? vanDisplay(root,model) : undefined;
       displays.push({root,shade,light,van});
       group.add(root);
       owned = undefined;
+      if (twin) {
+        const other=new THREE.Group(), shadow=shade.clone();
+        other.name='FNSH · custody';
+        other.visible=false;
+        other.add(twin,shadow);
+        displays.push({root:other,shade:shadow,van:vanDisplay(other,twin),custody:true});
+        group.add(other);
+      }
     } catch (error) {
       if (!signal.aborted) console.warn('Optional parked vehicle unavailable',space.name,error);
     } finally {
@@ -199,11 +210,17 @@ export function createSupportFleet(shadeTemplate: THREE.Mesh) {
     group.position.set(district?.x ?? 0, district?.y ?? 0, district?.z ?? 0);
     group.rotation.y = district?.yaw ?? 0;
     pending ??= load();
-    const state = district ? district.van : duel?.van;
+    const fleet = district ? district.van : duel?.van;
     // A streamed street may be visible before it has a live van state.
-    const bay=vanBayFor(district?.index ?? state?.district);
-    for (const { root,light,van } of displays) {
-      if (van) root.position.z=bay.z;
+    const index=district?.index ?? fleet?.district;
+    for (const { root,light,van,custody } of displays) {
+      if (custody && session?.mode!=='free') { root.visible=false; continue; }
+      const bay=custody ? custodyBayFor(index) : vanBayFor(index);
+      const state=custody ? fleet?.custody : fleet;
+      if (van) {
+        root.position.set(bay.x,0,bay.z);
+        root.rotation.y=bay.yaw;
+      }
       const distance = eye ? eye.distanceToSquared(root.position) : 0;
       root.visible = !eye || (distance < supportRange*supportRange &&
         (van ? (state?.doorOpen ?? 0)>0 || !insideVan(eye,bay) : distance > 3.3*3.3 || eye.y > 3.3));

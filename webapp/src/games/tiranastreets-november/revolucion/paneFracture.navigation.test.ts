@@ -61,13 +61,37 @@ it('projects a local fracture onto only the selected van pane, with bounded repl
   expect(mesh.material.map!.wrapS).toBe(T.ClampToEdgeWrapping);
   const fragment=mesh.children[0] as T.Mesh;
   const copy=fragment.geometry.attributes.position.array.slice();
+  const uv=mesh.geometry.attributes.uv.array.slice();
+  const version=mesh.material.map!.version;
+  const cloud=()=>new T.Box3().setFromBufferAttribute(fragment.geometry.attributes.position as T.BufferAttribute);
+  const first=cloud().getCenter(new T.Vector3());
+  expect(fragment.geometry.attributes.color.itemSize).toBe(4);
   glass.update(hits,1.13,false);
   expect(fragment.geometry.attributes.position.array).toEqual(copy);
+  glass.update(hits,1.36,false);
+  const falling=cloud().getCenter(new T.Vector3());
+  expect(falling.x).toBeLessThan(first.x);
+  expect(falling.y).toBeLessThan(first.y-.2);
+  expect(mesh.geometry.attributes.uv.array).toEqual(uv);
+  expect(mesh.material.map!.version).toBe(version);
+  expect(mesh.material.map!.repeat.toArray()).toEqual([1,1]);
+  glass.update(hits,1.62,false);
+  expect(cloud().min.y).toBeGreaterThan(0);
   glass.update(hits,1.13,true);
+  expect(mesh.visible).toBe(true);
   expect(fragment.visible).toBe(false);
   glass.update(hits,1.7,false);
   expect(fragment.visible).toBe(false);
   expect(mesh.visible).toBe(true);
+  // The angled A-pillar has glass deeper inside the van. A side contact
+  // there must not appear on the windscreen, but a front hit should.
+  glass.update([{x:-1.23,y:1.73,z:-2.12,flank:true,at:1}],1.8,false);
+  expect(mesh.visible).toBe(false);
+  glass.update([{x:.12,y:1.55,z:-3.51,flank:false,at:1}],1.8,false);
+  expect(mesh.visible).toBe(true);
+  for(const i of mesh.geometry.index!.array.slice(0,mesh.geometry.drawRange.count)) {
+    expect(vertices.getZ(i)).toBeLessThan(-1.8);
+  }
   for(let i=0;i<8;i++)contact(.12+i*.03,1.44,3+i);
   glass.update(hits,11,false);
   expect(hits).toHaveLength(crackLimit);
