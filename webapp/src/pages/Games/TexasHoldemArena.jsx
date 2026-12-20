@@ -27,6 +27,7 @@ import {
 import { TEXAS_CHAIR_THEME_OPTIONS, TEXAS_TABLE_THEME_OPTIONS } from '../../config/texasHoldemOptions.js';
 import { getTexasHoldemInventory, isTexasOptionUnlocked, texasHoldemAccountId } from '../../utils/texasHoldemInventory.js';
 import { createChipFactory } from '../../utils/chips3d.js';
+import { texasChipStyle } from './shared/texasChips.js';
 import { arenaChairStyle, buildArenaChair } from '../../games/shared/arenaFurniture.js';
 import {
   TABLE_HEIGHT, TABLE_RADIUS, CARD_W, CARD_H, CARD_D, COMMUNITY_CARD_SCALE, CHIP_PITCH, TEXAS_CHIP_TIMING, texasChipReleasePoint,
@@ -3224,7 +3225,7 @@ function TexasHoldemArena({ search, onSceneError }) {
     const faceCache = new Map();
     const cardTheme = CARD_THEMES[initialAppearance.cards] ?? CARD_THEMES[0];
 
-    const chipFactory = createChipFactory(renderer, { cardWidth: CARD_W });
+    const chipFactory = createChipFactory(renderer, { cardWidth: CARD_W, style: texasChipStyle });
     const initialPlayers = gameState?.players ?? [];
     const initialPlayerCount = initialPlayers.length || effectivePlayerCount;
     const seatLayout = createSeatLayout(initialPlayerCount, tableInfo);
