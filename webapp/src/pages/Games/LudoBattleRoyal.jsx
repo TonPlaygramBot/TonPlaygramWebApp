@@ -9348,6 +9348,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
     const handContactTarget = new THREE.Vector3();
     const actionPoint = new THREE.Vector3();
     const seatEye = new THREE.Vector3();
+    const renderHeadScale = new THREE.Vector3();
 
     const step = (now) => {
       const timing = frameTimingRef.current;
@@ -9592,13 +9593,13 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
           look.yaw = reduced ? 0 : recenterDiceBoardYaw(look.yaw, delta);
           look.pitch = reduced ? 0 : recenterDiceBoardYaw(look.pitch, delta);
         }
-        const eye = resolveSeatedPlayerEyePosition(selfActor?.rig?.head, boardLookTarget, seatEye)
-          ? seatEye : cameraSeatLockPositionRef.current;
+        const hasPlayerEye = resolveSeatedPlayerEyePosition(selfActor?.rig?.head, boardLookTarget, seatEye);
+        const eye = hasPlayerEye ? seatEye : cameraSeatLockPositionRef.current;
         const followed = view.followObject;
         const moving = followed?.parent && (state?.animation?.token === followed || captureFxRef.current);
         const action = moving ? followed.getWorldPosition(actionPoint) : view.currentTarget;
         framing.update(eye, boardLookTarget, action, arenaState?.tableInfo?.surfaceY ?? boardLookTarget.y,
-          look, delta, reduced);
+          look, delta, reduced, hasPlayerEye);
       } else {
         camera.updateMatrixWorld();
       }
@@ -9655,7 +9656,21 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         setSeatAnchors([]);
       }
 
-      renderer.render(scene, camera);
+      // First-person presentation hides only the local head while this
+      // frame is drawn. The real rig (and its hand/badge calculations)
+      // always retains its original scale for the next update.
+      const localHead = !overheadRef.current && !cinematic && framing.isPlayerEye()
+        ? selfActor?.rig?.head
+        : null;
+      if (localHead) {
+        renderHeadScale.copy(localHead.scale);
+        localHead.scale.multiplyScalar(0.001);
+      }
+      try {
+        renderer.render(scene, camera);
+      } finally {
+        if (localHead) localHead.scale.copy(renderHeadScale);
+      }
       animationId = requestAnimationFrame(step);
     };
     animationId = requestAnimationFrame(step);

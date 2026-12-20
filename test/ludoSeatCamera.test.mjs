@@ -423,3 +423,61 @@ test('reduced motion holds a steady board when the seated rig gestures', () => {
   seat.shot(false, false, false);
   assert.equal(seat.shot(true, false, false), true);
 });
+
+test('normal Ludo uses the lower player seat without moving the roll target on rotation', () => {
+  const { camera, draw, seat, target } = setup();
+  const { dice, stops } = bindTable(seat);
+  dice.position.copy(stops[0]);
+  seat.transition(0);
+  draw(null, 1 / 60, true);
+  const portrait = camera.position.clone();
+  // The pre-overhead-refit Ludo seat pose for this actual table/rail fixture.
+  assert.ok(portrait.distanceTo(new Vector3(0, 1.5942299441734256, 1.3388230292351073)) < 1e-9);
+  camera.aspect = 844 / 390;
+  camera.updateProjectionMatrix();
+  draw(null, 1 / 60, true);
+  const tilt = Math.atan2(camera.position.y - target.y, camera.position.z - target.z);
+  assert.ok(Math.abs(tilt - 0.67) < 1e-9, 'wide default is player perspective, not the raised zoom-out view');
+  const die = dice.getWorldPosition(new Vector3());
+  const pick = die.clone().project(camera);
+  assert.ok(pick.y > -0.52 && Math.abs(pick.x) < 0.97);
+  const ray = new Raycaster();
+  ray.setFromCamera(new Vector2(pick.x, pick.y), camera);
+  assert.ok(ray.ray.intersectPlane(new Plane(new Vector3(0, 1, 0), -die.y), new Vector3()).distanceTo(die) < 1e-8);
+  camera.aspect = 390 / 844;
+  camera.updateProjectionMatrix();
+  draw(null, 1 / 60, true);
+  assert.ok(camera.position.distanceTo(portrait) < 1e-9, 'restored identical portrait framing');
+});
+
+test('actual eye mode keeps dice touchable and restores lens for board view', () => {
+  for (const [w, h] of [[360, 800], [390, 844], [430, 932], [667, 375], [844, 390]]) {
+    const { camera, seat, home } = setup(w,h);
+    const { dice, stops } = bindTable(seat);
+    const eye = new Vector3(0, 0.50, 0.90);
+    dice.position.copy(stops[0]);
+    const draw = () => seat.update(eye, home, null, 0.074, neutral, 1/60, true, true);
+    draw();
+    assert.ok(seat.isPlayerEye());
+    assert.ok(camera.position.y < 1.15, 'behind-head portrait fitting must not replace the player viewpoint');
+    const point = dice.getWorldPosition(new Vector3());
+    const p = point.clone().project(camera);
+    assert.ok(Math.abs(p.x) < 0.9 && p.y > -0.52 && p.y < 0.9 && p.z < 1);
+    const ray = new Raycaster();
+    ray.setFromCamera(new Vector2(p.x,p.y), camera);
+    assert.ok(ray.ray.intersectPlane(new Plane(new Vector3(0,1,0), -point.y),new Vector3()).distanceTo(point) < 1e-8);
+    seat.interrupt();
+    assert.equal(camera.fov, 78);
+    assert.equal(seat.isPlayerEye(), false);
+    assert.ok(Number.isFinite(seat.overheadFit(2 * Math.PI/180).minimum));
+    draw();
+    assert.ok(seat.isPlayerEye());
+  }
+});
+
+test('only the local Ludo head is hidden during the rendered player view', () => {
+  const source = readFileSync(new URL('../webapp/src/pages/Games/LudoBattleRoyal.jsx', import.meta.url), 'utf8');
+  assert.match(source, /const selfActor = seatedHumanActorsRef.current\?\.find\(\(entry\) => entry.playerIndex === 0\)/);
+  assert.match(source, /const localHead = !overheadRef.current && !cinematic && framing.isPlayerEye\(\)/);
+  assert.match(source, /renderer\.render\(scene, camera\);\s*\} finally \{\s*if \(localHead\) localHead\.scale\.copy\(renderHeadScale\)/);
+});
