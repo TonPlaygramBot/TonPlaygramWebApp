@@ -66,6 +66,11 @@ import {
   createBallPreviewDataUrl,
   getBallMaterial as getBilliardBallMaterial
 } from '../../utils/ballMaterialFactory.js';
+import {
+  createBallContactShadow,
+  integrateBallRotation,
+  syncBallContactShadow
+} from './shared/billiardBallVisuals.js';
 import { selectShot as selectUkAiShot } from '../../../../lib/poolUkAdvancedAi.js';
 import { selectBilliardsAiPlans, createBilliardsPlanCache } from '../../../../lib/billiardsAiSelection.js';
 import { findBilliardsAiEscape } from './shared/billiardsAiEscape.js';
@@ -1224,9 +1229,7 @@ const BALL_DIAMETER = BALL_D_REF * OBJECT_MM_TO_UNITS * BALL_SIZE_SCALE;
 const BALL_SCALE = BALL_DIAMETER / 4;
 const BALL_R = BALL_DIAMETER / 2;
 const ENABLE_BALL_FLOOR_SHADOWS = true;
-const BALL_SHADOW_RADIUS_MULTIPLIER = 0.92;
-const BALL_SHADOW_OPACITY = 0.25;
-const BALL_SHADOW_LIFT = BALL_R * 0.02;
+const BALL_SHADOW_LIFT = BALL_R * 0.006;
 const SIDE_POCKET_EXTRA_SHIFT = TABLE.THICK * 0.17; // align middle pocket centres flush with the reference layout
 const SIDE_POCKET_OUTWARD_BIAS = TABLE.THICK * 0.34; // push the middle pocket centres and cloth cutouts slightly outward away from the table midpoint
 const SIDE_POCKET_FIELD_PULL = 0; // gently bias the middle pocket centres and cuts back toward the playfield
@@ -1304,31 +1307,14 @@ const POCKET_HOLE_R =
   POCKET_VIS_R * POCKET_CUT_EXPANSION * POCKET_VISUAL_EXPANSION; // cloth cutout radius now matches the interior pocket rim
 const BALL_CENTER_Y =
   CLOTH_TOP_LOCAL + CLOTH_LIFT + BALL_R - CLOTH_DROP; // rest balls directly on the lowered cloth plane
-const BALL_SHADOW_Y = BALL_CENTER_Y - BALL_R + BALL_SHADOW_LIFT + MICRO_EPS;
+const BALL_SHADOW_Y = BALL_CENTER_Y - BALL_R + BALL_SHADOW_LIFT;
 const BALL_SEGMENTS = Object.freeze({ width: 80, height: 60 });
 const BALL_GEOMETRY = new THREE.SphereGeometry(
   BALL_R,
   BALL_SEGMENTS.width,
   BALL_SEGMENTS.height
 );
-const BALL_SHADOW_GEOMETRY = ENABLE_BALL_FLOOR_SHADOWS
-  ? new THREE.CircleGeometry(BALL_R * BALL_SHADOW_RADIUS_MULTIPLIER, 32)
-  : null;
-if (BALL_SHADOW_GEOMETRY) BALL_SHADOW_GEOMETRY.rotateX(-Math.PI / 2);
-const BALL_SHADOW_MATERIAL = ENABLE_BALL_FLOOR_SHADOWS
-  ? new THREE.MeshBasicMaterial({
-      color: 0x000000,
-      transparent: true,
-      opacity: BALL_SHADOW_OPACITY,
-      depthWrite: false,
-      side: THREE.DoubleSide
-    })
-  : null;
-if (BALL_SHADOW_MATERIAL) {
-  BALL_SHADOW_MATERIAL.polygonOffset = true;
-  BALL_SHADOW_MATERIAL.polygonOffsetFactor = -0.5;
-  BALL_SHADOW_MATERIAL.polygonOffsetUnits = -0.5;
-}
+const BALL_SHADOW = ENABLE_BALL_FLOOR_SHADOWS ? createBallContactShadow(BALL_R) : null;
 // Match the snooker build so pace and rebound energy stay consistent between modes.
 const PHYSICS_PROFILE = Object.freeze({
   restitution: 0.96,
@@ -6407,8 +6393,8 @@ function Guret(parent, id, color, x, y, options = {}) {
   mesh.castShadow = false;
   mesh.receiveShadow = true;
   const shadow =
-    ENABLE_BALL_FLOOR_SHADOWS && BALL_SHADOW_GEOMETRY && BALL_SHADOW_MATERIAL
-      ? new THREE.Mesh(BALL_SHADOW_GEOMETRY, BALL_SHADOW_MATERIAL.clone())
+    BALL_SHADOW
+      ? new THREE.Mesh(BALL_SHADOW.geometry, BALL_SHADOW.material.clone())
       : null;
   if (shadow) {
     shadow.position.set(x, BALL_SHADOW_Y, y);
@@ -18180,15 +18166,7 @@ const shotPowerRef = useRef(0);
                 ball.mesh.visible = meshB.visible;
               }
             }
-            if (ball.shadow) {
-              ball.shadow.visible = ball.mesh?.visible ?? ball.shadow.visible;
-              ball.shadow.position.set(posX, BALL_SHADOW_Y, posY);
-              const shadowScale = ball.mesh?.scale?.x ?? 1;
-              ball.shadow.scale.setScalar(shadowScale);
-              if (ball.shadow.material) {
-                ball.shadow.material.opacity = BALL_SHADOW_OPACITY;
-              }
-            }
+            syncBallContactShadow(ball, BALL_CENTER_Y, BALL_SHADOW_Y, BALL_R, bState.active !== false);
           });
           const cueStateA = frameA.cue ?? null;
           const cueStateB = frameB?.cue ?? cueStateA;
@@ -24235,8 +24213,7 @@ const shotPowerRef = useRef(0);
               }
             }
             stepPoolRoyalBallMotion(b, stepScale, hasLift);
-            const speed = b.vel.length();
-            const scaledSpeed = speed * stepScale;
+            integrateBallRotation(b, stepScale);
             const railImpact = reflectRails(b);
             if (railImpact && b.id === 'cue') b.impacted = true;
             if (railImpact && shotContextRef.current.contactMade) {
@@ -24262,35 +24239,6 @@ const shotPowerRef = useRef(0);
               if (nowRail - lastPlayed > RAIL_HIT_SOUND_COOLDOWN_MS) {
                 // Cushion contacts stay silent so only ball collisions trigger audio.
                 railSoundTimeRef.current.set(b.id, nowRail);
-              }
-            }
-            const liftAmount = b.lift ?? 0;
-            b.mesh.position.set(b.pos.x, BALL_CENTER_Y + liftAmount, b.pos.y);
-            if (scaledSpeed > 0) {
-              const axis = new THREE.Vector3(b.vel.y, 0, -b.vel.x).normalize();
-              const angle = scaledSpeed / BALL_R;
-              b.mesh.rotateOnWorldAxis(axis, angle);
-            }
-            if (b.shadow) {
-              const droppingShadow = pocketDropRef.current.has(b.id);
-              const shadowVisible = b.mesh.visible && !droppingShadow;
-              b.shadow.visible = shadowVisible;
-              if (shadowVisible) {
-                b.shadow.position.set(b.pos.x, BALL_SHADOW_Y, b.pos.y);
-                const liftInfluence = THREE.MathUtils.clamp(
-                  liftAmount / (BALL_R * 1.4),
-                  0,
-                  1
-                );
-                const spread = 1 +
-                  THREE.MathUtils.clamp(speed * 0.08, 0, 0.35) +
-                  liftInfluence * 0.25;
-                b.shadow.scale.setScalar(spread);
-                b.shadow.material.opacity = THREE.MathUtils.clamp(
-                  BALL_SHADOW_OPACITY + 0.12 - liftInfluence * 0.4,
-                  0,
-                  1
-                );
               }
             }
           });
@@ -24469,6 +24417,12 @@ const shotPowerRef = useRef(0);
                 }
               }
             }
+        }
+        // Present the final contact-corrected coordinates once per frame.
+        for (const ball of balls) {
+          if (!ball.active) continue;
+          ball.mesh.position.set(ball.pos.x, BALL_CENTER_Y + (ball.lift ?? 0), ball.pos.y);
+          syncBallContactShadow(ball, BALL_CENTER_Y, BALL_SHADOW_Y, BALL_R, !pocketDropRef.current.has(ball.id));
         }
         if (
           !activeShotView &&
@@ -24751,6 +24705,7 @@ const shotPowerRef = useRef(0);
               playPocket(pocketVolume);
               if (b.id !== 'cue') arena.cheer();
               b.active = false;
+              if (b.shadow) b.shadow.visible = false;
               b.vel.set(0, 0);
               if (b.spin) b.spin.set(0, 0);
               if (b.pendingSpin) b.pendingSpin.set(0, 0);
