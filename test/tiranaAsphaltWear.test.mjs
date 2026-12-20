@@ -62,9 +62,16 @@ test('the asphalt finish preserves the race rain shader, live clock and roughnes
  for(const program of [dry,wet]){
   assert.match(program.vertexShader,/attribute vec2 raceWear;/);
   assert.match(program.fragmentShader,/vec2 trafficWear=tiranaAsphaltWear/);
+  // Check the composed shader against the installed Three.js chunks.
+  // The dry relief is evaluated once, even on a wet racing ribbon.
+  assert.equal(program.fragmentShader.split('normalScale + asphaltTilt').length,2);
+  assert.match(program.fragmentShader,/tiranaAsphaltWear\(vRaceAsphalt.xy,.*vRaceAsphalt.w,asphaltTilt\)/);
+  assert.match(program.fragmentShader,/roughnessFactor=max\(roughnessFactor,roughness\*/);
   for(const uv of ['vMapUv','vNormalMapUv','vRoughnessMapUv']){
    assert.ok(program.fragmentShader.includes(uv+'+asphaltOffset'));
   }
  }
+ assert.match(wet.fragmentShader,/normalScale \+ asphaltTilt[\s\S]*rrWaterNormal/);
+ assert.match(wet.fragmentShader,/roughnessFactor=max[\s\S]*roughnessFactor=mix\(.*rrWater\)/);
  assert.match(wet.fragmentShader,/roughnessFactor\*=trafficWear.y;[\s\S]*roughnessFactor=mix\(.*rrWater\)/);
 });

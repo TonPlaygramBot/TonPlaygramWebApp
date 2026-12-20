@@ -50,7 +50,7 @@ function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pav
    .replace('#include <common>',`#include <common>
     varying vec2 vUrbanSurface;
     uniform float urbanWear;
-    ${pavement?'varying vec3 vPaving;'+PAVEMENT_FINISH_GLSL:'varying float vStreetBands;'+ASPHALT_WEAR_GLSL}
+    ${pavement?'varying vec3 vPaving; vec2 jointTilt=vec2(0.);'+PAVEMENT_FINISH_GLSL:'varying float vStreetBands;'+ASPHALT_WEAR_GLSL}
     varying vec2 vCorridorMaterial;
     vec2 stoneBond(vec2 metres,vec2 metresAA,vec2 tile,float stagger){
      vec2 uv=metres/tile;
@@ -61,6 +61,16 @@ function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pav
      float variation=vCorridorMaterial.x>.5&&vCorridorMaterial.x<18.5
       ? fract(dot(floor(uv),vec2(.2187,.3413))) : fract(19.19*dot(cell,cell.yx+.33));
      float fade=1.0-smoothstep(.09,.3,max(aa.x,aa.y));
+     ${pavement?`// Use one metric joint profile for the slab colour and its two
+     // opposing bevels. Other finishes have separate joints or no tiles.
+     if(vCorridorMaterial.x<16.5){
+      vec2 gap=(fract(uv+.5)-.5)*tile;
+      vec2 width=clamp(metresAA,vec2(.001),vec2(.03));
+      vec2 shoulder=1.-smoothstep(vec2(.002),vec2(.006)+width,abs(abs(gap)-.009));
+      line=1.-smoothstep(vec2(.002),vec2(.006)+width,abs(gap));
+      float bevelFade=1.-smoothstep(.003,.019,max(width.x,width.y));
+      jointTilt=-sign(gap)*shoulder*.23*bevelFade;
+     }`:''}
      return vec2(max(line.x,line.y),variation-.5)*fade;
     }
     float urbanMottle(vec2 p);
@@ -313,6 +323,12 @@ function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pav
     bool untiled=(surfaceId>19.5&&surfaceId<20.5)||(surfaceId>25.5&&surfaceId<26.5)||(surfaceId>28.5&&surfaceId<29.5);
     vec2 pavementTilt;
     vec3 tone=tiranaPavingEdge(urbanCorridorTone(tilePoint),vPaving.xy,vPaving.z,vCorridorMaterial.y/48.,pavementTilt);
+    // The signed texture axis reverses on one sidewalk. The joint
+    // pattern measures outwards from the kerb on both sides.
+    float orientation=sign(dot(vec2(dFdx(tilePoint.y),dFdy(tilePoint.y)),
+                               vec2(dFdx(vPaving.y),dFdy(vPaving.y))));
+    bool slab=surfaceId<16.5&&vPaving.z<1.5;
+    if(slab&&vCorridorMaterial.y>17.5)pavementTilt+=jointTilt*vec2(1.,orientation);
     vec2 footprint=fwidth(tilePoint);
     if(surfaceId>26.5&&surfaceId<28.5&&vCorridorMaterial.y>17.5){
      // Edge bevels in the same staggered bond as the diffuse joints.
@@ -326,7 +342,7 @@ function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pav
     #ifdef USE_MAP
       // Suppress the square grid baked into the original slab texture
       // beneath smaller stonework and remove it under untiled paths.
-      float coverage=untiled?1.:surfaceId>25.5?.79:.39*step(.5,vPaving.z);
+      float coverage=untiled?1.:surfaceId>25.5?.79:slab?.84:.39*step(.5,vPaving.z);
       diffuseColor.rgb=mix(diffuseColor.rgb,diffuse*vec3(.315,.294,.267),coverage);
     #endif`:
     'vec3 tone=urbanCorridorTone(vUrbanSurface);'}
@@ -335,14 +351,16 @@ function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pav
    shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_maps>',`vec3 pavementUp=normal;
     #include <normal_fragment_maps>
     #ifdef USE_NORMALMAP_TANGENTSPACE
-     if(untiled||surfaceId>25.5)normal=mix(normal,pavementUp,untiled?1.:.74);
+     if(slab||untiled||surfaceId>25.5)normal=mix(normal,pavementUp,untiled?1.:.74);
      normal=normalize(normal+tbn*vec3(pavementTilt,0.));
     #endif`).replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
-    if(untiled)roughnessFactor=roughness;`);
+    if(untiled)roughnessFactor=roughness;
+    else if(slab)roughnessFactor=mix(roughnessFactor,roughness,.76);`);
   }else{
    shader.fragmentShader=shader.fragmentShader
    .replace('#include <color_fragment>',`#include <color_fragment>
-    vec2 trafficWear=tiranaAsphaltWear(vUrbanSurface,vCorridorMaterial.y/127.-1.,vStreetBands);
+    vec2 asphaltTilt;
+    vec2 trafficWear=tiranaAsphaltWear(vUrbanSurface,vCorridorMaterial.y/127.-1.,vStreetBands,asphaltTilt);
     // The source-selected concrete and compacted palettes previously
     // inherited the repeating asphalt crack in all three scan channels.
     // Mineral finishes reuse the existing world-metre weathering field.
@@ -395,6 +413,7 @@ function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pav
     else if(blend>0.)normal=normalize(mix(normal,asphaltUp,blend*.65));`)
    .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
     roughnessFactor*=trafficWear.y;
+    if(vStreetBands>.5)roughnessFactor=max(roughnessFactor,roughness*.74);
     // Keep the base roughness driven by CinematicAtmosphere, not the
     // asphalt scan's fissures, for known non-asphalt drive surfaces.
     if(concreteRoad||compactedRoad)
@@ -402,7 +421,7 @@ function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pav
    shader.fragmentShader=warpAsphaltUV(shader.fragmentShader,T.ShaderChunk,'vUrbanSurface','vStreetBands');
   }
  };
- material.customProgramCacheKey=()=> `tirana-shared-street-weathering-v16-${pavement?'pavement':'asphalt'}`;
+ material.customProgramCacheKey=()=> `tirana-shared-street-weathering-v17-${pavement?'pavement':'asphalt'}`;
 }
 
 /** One surface owner for the complete city. Cheap asphalt reaches the horizon;
