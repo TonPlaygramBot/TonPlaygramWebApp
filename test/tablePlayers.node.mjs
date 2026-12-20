@@ -934,11 +934,38 @@ for (const kind of ['domino', 'murlan']) {
     motion.matches = false;
     held.hand = pieces(1);
     check(2200, 'left');
-    const last = tip('lefthandindex4');
-    play(2300, false);
+    // The left hand already owns the only remaining piece. An attempted
+    // handoff here used to open both grips around a moving card or tile.
+    const before = ['lefthandindex4', 'righthandindex4'].map(tip);
+    const aperture = () => tip('lefthandthumb4').distanceTo(tip('lefthandindex4'));
+    const heldGap = aperture();
+    const { move: final, edge: piece } = play(2300, false);
     check(2300);
-    assert.ok(last.distanceTo(tip('lefthandindex4')) < .002, 'last piece leaves without a snap');
+    for (const [i, side] of ['left', 'right'].entries()) {
+      assert.ok(before[i].distanceTo(tip(side + 'handindex4')) < .002, side + ' starts without a snap');
+    }
+    const initial = piece.quaternion.clone(), size = piece.scale.y;
+    for (const phase of [0, .025, .075, .12, .16, .2, .32, .4, .48, .51, .53, .55, .57]) {
+      check(2300 + phase * 1000);
+      controller.place(final, phase, piece.position);
+      const turn = T.MathUtils.smoothstep(phase, final.release, final.land);
+      piece.quaternion.slerpQuaternions(initial, landing, turn);
+      piece.scale.setScalar(T.MathUtils.lerp(size, tile ? .131 : 1.14, turn));
+      if (phase <= final.release) {
+        contact('left', tile, piece.position, piece);
+        assert.ok(Math.abs(aperture() - heldGap) < .001, 'steady pinch through ' + phase);
+      } else {
+        assert.equal(crossedPiece('left', [piece], tile), null, 'last piece release at ' + phase);
+      }
+      assert.equal(crossedPiece('right', [piece], tile), null, 'free hand clears last piece at ' + phase);
+    }
+    assert.ok(aperture() > heldGap + .02, 'pads open after the last piece leaves');
     check(3300);
+    const settled = ['lefthandindex4', 'righthandindex4'].map(tip);
+    check(3400);
+    for (const [i, side] of ['left', 'right'].entries()) {
+      assert.ok(settled[i].distanceTo(tip(side + 'handindex4')) < .002, side + ' settles without a snap');
+    }
   });
 }
 

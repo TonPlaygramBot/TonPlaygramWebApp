@@ -100,7 +100,7 @@ function supportOffset(entry, tile, phase, out) {
 // Sample the actual upright mesh before it turns flat. The pieces are in
 // table space, whereas both the IK targets and the grips are in chair space.
 // In Murlan the card back faces the table, so its local +Z faces the player.
-function gripSurface(seat, piece, tile, out = { normal: v(), offset: v(), relative: q(), along: v() }, side = -1) {
+function gripSurface(seat, piece, tile, side = -1, out = { normal: v(), offset: v(), relative: q(), along: v() }) {
   if (!piece?.rotation || !(piece.height > 0)) return null;
   const relative = out.relative.copy(seat.frame.quaternion).invert().multiply(piece.rotation);
   const normal = out.normal.set(0, 0, 1).applyQuaternion(relative);
@@ -280,7 +280,7 @@ function rackEdge(entry, tile, side) {
     }
     piece.rotation.slerpQuaternions(prior.rotation, mesh.quaternion, settle);
     piece.height = T.MathUtils.lerp(prior.height, height, settle);
-    held = !!gripSurface(entry, piece, tile, surface, side);
+    held = !!gripSurface(entry, piece, tile, side, surface);
     if (!held) return null;
     const { along } = surface;
     if (tile) {
@@ -368,14 +368,14 @@ function poseActor(entry, tile) {
     // retain their own idle curl before and after changing roles.
     const leftHanded = !still && move?.leftHanded;
     const sign = leftHanded ? -1 : 1;
-    const baseCurl = leftHanded ? .8 : .47;
+    const baseCurl = leftHanded ? T.MathUtils.lerp(.8, .47, relax) : .47;
     const braceHand = leftHanded ? right : left;
     const activeHand = leftHanded ? left : right;
     braceAxis.set(-inward * sign, .11, 1).normalize();
     activeAxis.set(inward * sign, .11, 1).normalize();
     launchAxis.x = sign * Math.abs(launchAxis.x);
     const brace = play && !still && !empty ? step(phase, .015, .14) * (1 - step(phase, release, .77)) : 0;
-    braceGrip.support = T.MathUtils.lerp(leftHanded ? .47 : gripRest?.curl ?? .8, .25, relax) + .16 * brace;
+    braceGrip.support = T.MathUtils.lerp(leftHanded ? .47 : gripRest?.curl ?? .8, .47, relax) + .16 * brace;
     braceGrip.thumb = braceGrip.support + .26 * brace;
     braceGrip.index = braceGrip.support + .08 * brace;
     // Turn both palms away from the edge-on pinch for the empty rest.
@@ -386,7 +386,10 @@ function poseActor(entry, tile) {
     // aside, keeping the thumb behind the frontmost layer.
     braceAxis.x += (tile ? .16 : -.4) * support.x;
     braceAxis.normalize();
-    rest.set(span * sign, height + .005 * brace, T.MathUtils.lerp(gripRest?.leftZ ?? slot, slot, relax));
+    // Keep the free hand outside the last piece as the other hand lifts it.
+    const rightSpan = !entry.isLocal && entry.handCount <= 1 ? T.MathUtils.lerp(.19, .138, relax) : span;
+    const leftSlot = T.MathUtils.lerp(gripRest?.leftZ ?? slot, slot, relax);
+    rest.set(leftHanded ? -rightSpan : span, height + .005 * brace, leftHanded ? slot : leftSlot);
     // The support hand carries the remaining pieces all the way back to
     // rest. Give a single piece to one hand instead of overlapping two grips.
     const leftContact = leftEdge(last, leftHanded, play && !still, phase);
@@ -403,7 +406,7 @@ function poseActor(entry, tile) {
     }
     braceGrip.opposition = edgeGrip ? (tile ? .82 : .96) * supportWeight : 0;
     braceHand(rest.add(support), braceAxis, braceGrip.support, braceGrip, edgeGrip);
-    rest.set(-span * sign, height, slot);
+    rest.set(leftHanded ? span : -rightSpan, height, leftHanded ? leftSlot : slot);
     point.copy(rest);
     if (play && !still) {
       if (lifting) {
@@ -850,9 +853,13 @@ export function createTablePlayers({
     // Keep an oversized touch card or the far end of a long rack within
     // the visible reach of the wrist before the carry starts.
     const pick = from.clone().applyMatrix4(seat.inverse);
-    const leftHanded = tile && !seat.isLocal && pick.x > .18;
+    // The final piece is held by the left hand, even in the middle of
+    // the rack. Follow that actual grip across the host's count update.
+    const soleGrip = seat.handCount <= 1 && !seat.rightContact &&
+      seat.leftContact?.point.distanceToSquared(pick) < 1e-8;
+    const leftHanded = !seat.isLocal && ((tile && pick.x > .18) || soleGrip);
     const edge = leftHanded ? seat.leftContact : seat.rightContact;
-    const surface = gripSurface(seat, piece, tile);
+    const surface = gripSurface(seat, piece, tile, leftHanded ? 1 : -1);
     // The throwing hand may already pinch this outside piece. Match
     // positions, not mesh identity, since Domino replaces its hand meshes.
     const draw = surface && edge && edge.point.distanceToSquared(pick) < 1e-8
