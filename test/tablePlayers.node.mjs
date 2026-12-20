@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as T from '../webapp/node_modules/three/build/three.module.js';
 import { GLTFLoader } from '../webapp/node_modules/three/examples/jsm/loaders/GLTFLoader.js';
+import { RoundedBoxGeometry } from '../webapp/node_modules/three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { humanoidBones } from '../webapp/src/games/tiranastreets/street-career/humanoidRig.mjs';
 import { createTablePlayers, createTableFingerBend, fitSeatModel, TABLE_CARD_RELEASE, ARENA_BOARD_HUMAN_URL, ARENA_BOARD_HUMAN_HEIGHT } from '../webapp/src/pages/Games/shared/tablePlayers.js';
 import { TURI_MODEL_URL } from '../webapp/src/config/playerCharacter.js';
@@ -695,6 +696,75 @@ for (const kind of ['domino', 'murlan']) {
         assert.ok(Number.isFinite(closest) && closest > 0, 'minimum skin clearance ' + closest);
       }
     }
+  });
+}
+
+for (const kind of ['domino', 'murlan']) {
+  test(kind + ' · both outside grips return to the live rack after playing or passing', async t => {
+    const tile = kind === 'domino';
+    const { controller, parent, motion } = table({
+      kind, count: 2, deferLocal: true, handStyle: tile ? null : murlanSeatGrip
+    });
+    const geometry = new RoundedBoxGeometry(.312, .4368, .0078, 2, .003);
+    t.after(() => { controller.dispose(); geometry.dispose(); });
+    const [, actor] = await controller.ready;
+    const frame = actor.root.parent, clearance = fingerClearance(actor);
+    const pieces = count => Array.from({ length: count }, (_, i) => {
+      const mesh = new T.Object3D();
+      const slot = controller.slot(1, i, count, mesh.position);
+      mesh.quaternion.copy(frame.quaternion);
+      if (!tile) {
+        mesh.geometry = geometry;
+        mesh.rotateY(Math.PI).rotateX(slot.pitch).rotateZ(slot.roll);
+      }
+      mesh.scale.setScalar(slot.scale * (tile ? .131 : 1));
+      return mesh;
+    });
+    const held = { hand: pieces(7) };
+    const players = [null, held];
+    const tip = name => parent.worldToLocal(actor.bones.get(name).getWorldPosition(vector()));
+    const check = (now, ...sides) => {
+      controller.update(now, null, 1, false, players, mesh => mesh);
+      parent.updateMatrixWorld(true);
+      assert.ok(clearance() > 0, 'raised fingertips at ' + now);
+      controller.renderHands(now, players, mesh => mesh, () => {
+        for (const side of sides) {
+          const edge = held.hand.at(side === 'left' ? -1 : 0);
+          const pad = name => tip(side + 'hand' + name + '4').sub(edge.position)
+            .applyQuaternion(edge.quaternion.clone().invert());
+          const thumb = pad('thumb'), index = pad('index');
+          assert.ok(thumb.z * index.z < 0 && Math.abs(thumb.z + index.z) < .001,
+            side + ' pads hold opposite surfaces at ' + now);
+          assert.ok(Math.abs(index.x) < (tile ? .043 : .066) && Math.abs(index.y) < .07);
+        }
+      });
+    };
+    check(100, 'left', 'right');
+    controller.gesture(1, 'PASS', 200, 0);
+    check(540, 'left');
+    check(880, 'left', 'right');
+    const play = (at, reverse) => {
+      const edge = held.hand.at(reverse ? -1 : 0);
+      controller.begin(1, edge.position.clone(), vector().set(.25, .732, .1), at, 1000, 0, {
+        rotation: edge.quaternion, height: edge.scale.y * (tile ? 2 : .4368)
+      });
+      // The hosts replace/reflow the row before the first animation frame.
+      held.hand = pieces(held.hand.length - 1);
+      controller.prepareHand(1, held.hand.length);
+    };
+    play(1000, tile);
+    for (const at of [1200, 1480, 1690, 1780, 1910]) check(at, tile ? 'right' : 'left');
+    check(2000, 'left', 'right');
+    motion.matches = true;
+    check(2100, 'left', 'right');
+    motion.matches = false;
+    held.hand = pieces(1);
+    check(2200, 'left');
+    const last = tip('lefthandindex4');
+    play(2300, false);
+    check(2300);
+    assert.ok(last.distanceTo(tip('lefthandindex4')) < .002, 'last piece leaves without a snap');
+    check(3300);
   });
 }
 
