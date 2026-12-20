@@ -16,6 +16,7 @@ export function murlanUnderlay(previous, state, existing = []) {
 
 export const MURLAN_LAND_READ_MS = 350;
 export const MURLAN_OPPONENT_HEIGHT = 2.63;
+export const MURLAN_ANKLE_ADVANCE = .085;
 
 // Damping caps the frame jump after a paused or backgrounded browser.
 export function murlanCameraBlend(previousTime, now, reduced) {

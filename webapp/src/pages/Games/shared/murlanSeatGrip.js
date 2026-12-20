@@ -15,7 +15,7 @@ export const murlanSeatGrip = Object.freeze({
   pitch: -0.14,
   cardScale: 0.49,
   span(count) {
-    return Math.min(0.350, Math.max(0, count - 1) * 0.048);
+    return Math.min(0.336, Math.max(0, count - 1) * 0.048);
   },
   rest(span, count) {
     if (count === 0) return { x: 0.138, y: 0.327, z: 0.365, curl: 0.25 };

@@ -12,7 +12,7 @@ import { createTurnSeatFocus } from './shared/turnSeatFocus.js';
 import { createTablePlayers, fitSeatModel } from './shared/tablePlayers.js';
 import { murlanSeatGrip } from './shared/murlanSeatGrip.js';
 import {
-  MURLAN_LAND_READ_MS, MURLAN_OPPONENT_HEIGHT,
+  MURLAN_LAND_READ_MS, MURLAN_OPPONENT_HEIGHT, MURLAN_ANKLE_ADVANCE,
   murlanCameraBlend, murlanCameraZoom, murlanUnderlay
 } from './shared/murlanPresentation.js';
 import { applyTuriSeatedPose } from '../../games/shared/turiSeatedPose.js';
@@ -5359,7 +5359,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
       threeStateRef.current.people = createTablePlayers({
         kind: 'murlan', parent: arenaGroup, chairs: seatConfigs.map(seat => seat.chair),
         human: humanSeatIndex, tableHeight: TABLE_HEIGHT, handStyle: murlanSeatGrip,
-        opponentHeight: MURLAN_OPPONENT_HEIGHT
+        opponentHeight: MURLAN_OPPONENT_HEIGHT, opponentAnkleAdvance: MURLAN_ANKLE_ADVANCE
       });
       let initialCharacterRoster = [];
       if (ENABLE_LEGACY_CHARACTER_SKINS && characterTheme) {
