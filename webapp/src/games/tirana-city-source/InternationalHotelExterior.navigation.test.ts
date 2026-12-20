@@ -2,7 +2,7 @@
 import {expect,it} from 'vitest';
 import * as T from 'three';
 import {WORLD} from '../tiranastreets/shared/world.mjs';
-import {INTERNATIONAL_HOTEL_WAY,INTERNATIONAL_HOTEL_ROOF,INTERNATIONAL_HOTEL_PODIUM,internationalHotelTower} from './InternationalHotelExterior';
+import {INTERNATIONAL_HOTEL_WAY,INTERNATIONAL_HOTEL_ROOF,INTERNATIONAL_HOTEL_PODIUM,internationalHotelTower} from './internationalHotelVolumes.mjs';
 import {ReferenceFacades} from './ReferenceFacades';
 
 const way=WORLD.buildings.find(b=>b.id===INTERNATIONAL_HOTEL_WAY)!;

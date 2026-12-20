@@ -11,9 +11,11 @@ two exterior volumes and adds continuous blue-grey glazing, pale spandrels,
 square-facing low canopy and roof lettering. The tower footprint, setbacks,
 floor spacing and podium levels are exterior reference-fit estimates, not
 surveyed or down to centimetres. No floor plans or source photography are
-redistributed. Shared world data, collisions and neighbouring models are
-unchanged. Before a wider release, check airborne/roof behavior separately:
-the exterior is taller than the old shared 21 m envelope.
+redistributed. The old 21 m collider is replaced only in Tirana 27's actual
+landing world: the original perimeter supports the veranda roof, and the
+inset tower supports its higher roof. Both use the old ground datum and the
+same exterior dimensions. The neighboring solids, shared world data,
+controls and movement rules are unchanged. Roof lettering is decorative.
 
 Visual and architectural references:
 - [Existing volumes, AZHT p.6, Mar 2023](https://azht.gov.al/wp-content/uploads/2024/02/DOKUMENTI-RREGULLORES-VENDIM-NR-18-DATE-08.03.2023.pdf#page=6)

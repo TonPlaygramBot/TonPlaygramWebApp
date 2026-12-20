@@ -1,4 +1,5 @@
-import {internationalHotelExterior,INTERNATIONAL_HOTEL_WAY} from './InternationalHotelExterior';
+import {internationalHotelExterior} from './InternationalHotelExterior';
+import {INTERNATIONAL_HOTEL_WAY} from './internationalHotelVolumes.mjs';
 import {MONDIAL_SOFFIT_KEY,mondialNightWeight,mondialSoffitMaterial,reviewedMondial} from './MondialSoffitLighting';
 import {financeFinishKind,financeFinishMaterial,financeFinishTile,financeFinishUV} from './FinanceFacadeFinish';
 import {POLICE_BLUE,policeLettering,policeNameBay} from './PoliceLettering';

@@ -1,3 +1,4 @@
+import {fitInternationalHotelSolids} from '../../tirana-city-source/internationalHotelVolumes.mjs';
 import {petroRaisedLandingHeight} from '../../tirana-tabakeve/petroRaisedLanding.mjs';
 import {groundHeight,buildingGround,terrainRay} from '../../tirana-east/terrainCore.mjs';
 import { detailPostObstacles } from '../../tirana-street-detail/sharedRoadDetails.mjs';
@@ -71,7 +72,7 @@ export class StreetWorld {
   ) {
     const usingStandardWorld = solids === undefined;
     solids ??= accessCollisionSolids([
-      ...collisionSolids,
+      ...fitInternationalHotelSolids(collisionSolids,buildingGround),
       ...shopObstacles(),
       ...detailPostObstacles().map((p, i) => ({
         id: 'detail-post:' + i,

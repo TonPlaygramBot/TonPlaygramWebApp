@@ -2,28 +2,10 @@ import * as T from 'three';
 import {Exterior,face} from './CentralArchitecture';
 import {facadeEdges} from './sourceCore.mjs';
 
-export const INTERNATIONAL_HOTEL_WAY='236566876';
-export const INTERNATIONAL_HOTEL_ROOF=56;
-export const INTERNATIONAL_HOTEL_PODIUM=11.8;
-export const INTERNATIONAL_HOTEL_ROOM_LEVELS=12;
+import {INTERNATIONAL_HOTEL_ROOF,INTERNATIONAL_HOTEL_LANDING,INTERNATIONAL_HOTEL_PODIUM,INTERNATIONAL_HOTEL_ROOM_LEVELS,internationalHotelTower} from './internationalHotelVolumes.mjs';
+
 const stone=0xece2cf, slab=0xd7cbbb, roof=0x9e9786, frame=0x314952, glass=0x42667c, glassSide=0x4c6f82, dark=0x263440, gold=0x886132;
 type Add=(key:string,mesh:T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>)=>void;
-
-// Reference-fit dimensions: square-facing frontage and lateral orientation
-// use the same survey outline as the previous hotel, not the adjoining tower.
-export function internationalHotelTower(p:number[][]){
-  const south=facadeEdges(p).filter(e=>e.nz>.9).sort((a,b)=>b.length-a.length)[0];
-  if(!south||south.length<36)return;
-  // The roof is narrower and inset towards the east in the public aerial view.
-  const x=south.x+south.nz*9.6-south.nx*23.6;
-  const z=south.z-south.nx*9.6-south.nz*23.6;
-  const width=34.5, depth=19;
-  const ring=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([u,v])=>[
-    x+south.nz*u*width/2+south.nx*v*depth/2,
-    z-south.nx*u*width/2+south.nz*v*depth/2
-  ]);
-  return {ring,south,centre:{x,z}};
-}
 
 export function internationalHotelExterior(p:number[][],add:Add){
   const plan=internationalHotelTower(p);if(!plan)return;
@@ -42,7 +24,7 @@ export function internationalHotelExterior(p:number[][],add:Add){
   };
   solid(p,0,INTERNATIONAL_HOTEL_PODIUM,slab);
   solid(ring,INTERNATIONAL_HOTEL_PODIUM-.04,INTERNATIONAL_HOTEL_ROOF,stone);
-  solid(ring,55.97,56.21,roof);
+  solid(ring,INTERNATIONAL_HOTEL_ROOF-.03,INTERNATIONAL_HOTEL_LANDING,roof);
 
   const o=new Exterior();
   for(const e of facadeEdges(ring)){
