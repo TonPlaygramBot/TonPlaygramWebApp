@@ -31,6 +31,9 @@ export function createRoyalClothMaps(preset, target, applyTextureDefaults) {
   fillPoolCloth(image.data, SIZE, weave, target / SIZE);
 
   const colorMap = new THREE.CanvasTexture(image);
+  // CanvasTexture defaults to a flipped image, DataTexture to unflipped.
+  // Keep highlights and relief on the same fibres at every refinement.
+  colorMap.flipY = false;
   colorMap.colorSpace = THREE.SRGBColorSpace;
   applyTextureDefaults(colorMap);
   colorMap.userData.weave = weave;
