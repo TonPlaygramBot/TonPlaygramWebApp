@@ -25,6 +25,10 @@ export function RaceTelemetryHud({frame,benchmark}:{frame:Frame|null;benchmark?:
   const pace=!frame.online&&!frame.timeTrial&&!frame.retired&&!frame.reversing&&timing?.valid?frame.pace:undefined;
   const delta=frame.splitDelta ?? split?.delta;
   const cooldown=timing?.draftCooldown??0;
+  const corner=!frame.online&&!frame.timeTrial&&!frame.rivalRun?frame.cornerCue:undefined;
+  const cornerMessage=corner&&<small className="rr-corner-cue" role="status" data-earned={corner.bonus>0}>
+    {corner.bonus?`CLEAN ×${corner.count} · +${corner.bonus} BOOST`:'HOLD THE INSIDE LINE'}
+  </small>;
   const sectorStyle=(i:number)=>{
     const size=timing?.sectors.length??0;
     if(i>=size)return i===size?'rr-now':'';
@@ -47,8 +51,9 @@ export function RaceTelemetryHud({frame,benchmark}:{frame:Frame|null;benchmark?:
         <small role={frame.rivalRun.cue?'status':undefined}>{frame.rivalRun.cue?('CLEAN PASS · '+frame.rivalRun.cue.toUpperCase()):frame.rivalRun.target?((frame.rivalRun.phase==='draft'?'DRAFT ':frame.rivalRun.phase==='hold'?'HOLD LEAD · ':'PASS ')+frame.rivalRun.target.toUpperCase()):'DRAFT A RIVAL THEN PASS CLEANLY'}</small></strong>
         :timing?.valid===false?<strong className="rr-invalid">RECOVERY · LAP INVALID</strong>:
         pace?<LivePace gap={pace}/>:delta!==undefined&&delta!==null?<strong className={delta<=0?'rr-faster':'rr-slower'}>{delta>0?'+':''}{delta.toFixed(2)}s <small>{split?'VS BEST LAP':'AT LAST SPLIT'}</small></strong>:
-        <small>{phase?phaseLabels[phase]:frame.timeTrial?'SET YOUR BEST LAP':frame.lap===3?'FINAL LAP':'CHASE THE PODIUM'}</small>}
-      {phase&&(delta!=null||pace)&&phase!=='launch'&&phase!=='middle'&&phase!=='final'&&<small>{phaseLabels[phase]}</small>}
+        cornerMessage??<small>{phase?phaseLabels[phase]:frame.timeTrial?'SET YOUR BEST LAP':frame.lap===3?'FINAL LAP':'CHASE THE PODIUM'}</small>}
+      {timing?.valid===false?cornerMessage:(delta!=null||pace)&&
+        (cornerMessage??(phase&&phase!=='launch'&&phase!=='middle'&&phase!=='final'&&<small>{phaseLabels[phase]}</small>))}
       {frame.timeTrial&&<small>{frame.online?'Fastest valid lap wins this session':frame.personalBest?`PERSONAL BEST ${formatTime(frame.personalBest)}`:'Your first valid lap creates a ghost'}</small>}
       {!frame.online&&frame.ghostSaved===false&&<small role="status">Ghost kept for this session; device save unavailable</small>}
     </div>
@@ -73,6 +78,7 @@ export function RaceDebrief({result}:{result:Result}){
     <div><span>DRAFT BOOSTS</span><b>{timing.draftBoosts??0}</b></div>
     <div><span>CONTACT-FREE DRIVING</span><b>{timing.drivingSeconds>0?Math.round(100*timing.cleanSeconds/timing.drivingSeconds)+'%':'—'}</b></div>
     {result.cleanGridLaunch&&<p className="rr-ghost-report">CLEAN LAUNCH · Timed throttle off the grid</p>}
+    {result.corners&&!result.online&&<p>{result.corners.total} clean corners · Best streak ×{result.corners.best}</p>}
     {result.lapGhost&&!result.online&&<p className="rr-ghost-report">
       {result.personalBest
         ? `${result.newBest?'NEW LAP GHOST':'LAP GHOST'} · ${formatTime(result.personalBest)}`

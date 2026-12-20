@@ -1714,7 +1714,9 @@ export default function KartRoyale({
                   </p>
                   <b>04 · Find extra speed.</b>
                   <p>
-                    In regular VS AI races, the live gap compares your time at the same point on the road with your fastest lap. PB means your saved best. If no pace trace is available yet, the gap updates at sector gates. Recovering invalidates that lap. Follow a moving rival to charge a slipstream boost. Wait for the meter to refill after the boost. Green sectors beat your previous best lap at that split. Cross the cyan
+                    In regular VS AI races, take the centre or inside of a turn and exit cleanly to earn boost.
+                    Consecutive clean turns earn 6, 9, then 12 energy each. If your meter is full, use BOOST within three seconds.
+                    The live gap compares your time at the same point on the road with your fastest lap. PB means your saved best. If no pace trace is available yet, the gap updates at sector gates. Recovering invalidates that lap. Follow a moving rival to charge a slipstream boost. Wait for the meter to refill after the boost. Green sectors beat your previous best lap at that split. Cross the cyan
                     boost strips for turbo and extra boost energy. Collect orange rockets, blue shields and green boosts. Hold one pickup at a time. Tap SHOOT or press E once to use a rocket. A shield blocks an incoming hit. Impacts can flip a kart and cost condition. You recover automatically. Drop a virtual tire trap with TRAP and clear a puncture with a REPAIR pickup.
                   </p>
                 </div>

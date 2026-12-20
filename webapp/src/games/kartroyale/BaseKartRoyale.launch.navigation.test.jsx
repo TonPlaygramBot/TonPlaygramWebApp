@@ -652,3 +652,25 @@ it('keeps the racing garage mounted when the optional external font stylesheet f
   expect(document.querySelectorAll('#tpg-racing-optional-fonts')).toHaveLength(1);
  }finally{await act(async()=>root.unmount());host.remove();document.getElementById('tpg-racing-optional-fonts')?.remove();}
 });
+
+it('reports clean corners in the existing HUD only for a local AI circuit',async()=>{
+  localStorage.clear();
+  const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+  try{
+    await act(async()=>root.render(<BaseKartRoyale/>));
+    await act(async()=>host.querySelector('.rr-local-launch').click());
+    const me={id:'me',name:'Driver',x:0,z:70,yaw:0,lap:2,nextGate:2,index:0,speed:15};
+    const frame={playerId:me.id,racers:[me],lap:2,position:1,lapTime:12,boost:10,driftCharge:0,
+      speed:15,slipstream:0,cornerCue:{count:2,bonus:9}};
+    const cue=()=>host.querySelector('.rr-corner-cue');
+    await act(async()=>harness.game.onFrame({...frame,cornerCue:{count:1,bonus:0}}));
+    expect(cue()?.textContent).toBe('HOLD THE INSIDE LINE');
+    await act(async()=>harness.game.onFrame(frame));
+    expect(cue()?.textContent).toBe('CLEAN ×2 · +9 BOOST');
+    expect(host.querySelectorAll('.rr-corner-cue')).toHaveLength(1);
+    for(const change of [{online:true},{rivalRun:{passes:1}},{cornerCue:undefined},{timeTrial:true}]){
+      await act(async()=>harness.game.onFrame({...frame,...change}));
+      expect(cue()).toBeNull();
+    }
+  }finally{await act(async()=>root.unmount());host.remove();localStorage.clear();}
+});
