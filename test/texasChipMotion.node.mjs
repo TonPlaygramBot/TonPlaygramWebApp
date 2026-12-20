@@ -157,3 +157,36 @@ test('a fractional frame clock settles chips exactly at the deadline', t => {
   factory.update(.016, deadline + .01);
   assert.deepEqual(completed, [20]);
 });
+
+test('the exposed chip under the fingers finishes on top of each grouped Texas wager', t => {
+  const { scene, factory, at, options, completed } = fixture(t);
+  const rail = { perRow: 3, spacing: CHIP_PITCH, rowSpacing: CHIP_PITCH, jitter: 0 };
+  const { pickup, release, settle } = TEXAS_CHIP_TIMING;
+  for (const amount of [1, 3, 7, 8, 145, 185, 187, 999, 10999]) {
+    completed.length = 0;
+    let grip;
+    factory.animateTransfer(amount, {
+      ...options, startLayout: rail, midLayout: rail, compactCarry: true,
+      contactTiming: { ...TEXAS_CHIP_TIMING, startedAt: at },
+      onGrip: next => { assert.equal(grip, undefined); grip = next; }
+    });
+    const moving = [...scene.children];
+    assert.ok(moving.some(chip => chip.position === grip.point));
+    factory.update(.016, at + pickup);
+    const near = Math.max(...moving.map(m => m.position.z));
+    assert.ok(Math.abs(near - grip.point.z) < 1e-6, 'starts on the near side');
+    const unique = new Set(moving.map(m => m.position.toArray().join(',')));
+    assert.equal(unique.size, moving.length, 'every rack slot is still occupied once');
+    for (const age of [pickup, (pickup + release) / 2, release]) {
+      factory.update(.016, at + age);
+      for (const { position } of moving) {
+        if (Math.hypot(position.x - grip.point.x, position.z - grip.point.z) < grip.radius) {
+          assert.ok(position.y <= grip.point.y + 1e-7, 'chip over fingertip for wager ' + amount);
+        }
+      }
+    }
+    assert.ok(grip.point.distanceTo(grip.release) < 1e-7);
+    factory.update(.016, at + settle);
+    assert.equal(completed.reduce((sum, value) => sum + value, 0), amount);
+  }
+});

@@ -3,11 +3,37 @@ import type {Track} from './simulation.mjs';
 import {narrowMedian,trackSurface} from './tyreBarrierCore.mjs';
 import {surfaceHeight} from './racingSurface.mjs';
 
+// Five faces per block. A pair of sloping shoulders catch the sun and
+// darker feet seat the paint against the asphalt without extra shadow maps.
+function paintedKerb(){
+  const profile=[
+    [-.275,-.07,.28],[-.275,.019,.72],[-.22,.07,.94],
+    [.22,.07,.94],[.275,.019,.72],[.275,-.07,.28]
+  ];
+  const positions:number[]=[],colors:number[]=[],indices:number[]=[];
+  for(let i=1;i<profile.length;i++){
+    const k=positions.length/3;
+    for(const [x,y,c] of [profile[i-1],profile[i]]){
+      for(const z of [-.5,.5]){
+        positions.push(x,y,z);
+        colors.push(c,c,c);
+      }
+    }
+    indices.push(k,k+1,k+2,k+2,k+1,k+3);
+  }
+  const shape=new T.BufferGeometry();
+  shape.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+  shape.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+  shape.setIndex(indices);
+  shape.computeVertexNormals();
+  return shape;
+}
+
 /** Use the same asphalt union as the tyres: inside kerbs must not keep the
  * crossed spurs left behind by a folded centreline offset at an apex. */
 export function createKerbLayer(track:Track) {
   const group=new T.Group();group.name='Joined circuit kerbs';
-  const geometry=new T.BoxGeometry(.55,.14,1),material=new T.MeshStandardMaterial({roughness:.8});
+  const geometry=paintedKerb(),material=new T.MeshStandardMaterial({roughness:.83,vertexColors:true});
   const batches=new Map<string,{x:number;z:number;yaw:number;length:number;scale:number;stripe:number}[]>();
   for(const polygon of trackSurface(track).polygons)for(const ring of polygon){
     // With the centre 8 cm inside the ribbon, a 24 cm kerb keeps its
@@ -26,7 +52,7 @@ export function createKerbLayer(track:Track) {
       distance+=length;
     }
   }
-  const dummy=new T.Object3D(),colors=[new T.Color(track.accent),new T.Color('#e7e6d9')];
+  const dummy=new T.Object3D(),colors=[new T.Color(track.accent??'#c33731'),new T.Color('#e7e6d9')];
   for(const batch of batches.values()){
     const mesh=new T.InstancedMesh(geometry,material,batch.length);
     batch.forEach((p,i)=>{dummy.position.set(p.x,.15+surfaceHeight(track,p.x,p.z),p.z);dummy.rotation.y=p.yaw;dummy.scale.set(p.scale,1,p.length+.018);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);mesh.setColorAt(i,colors[p.stripe]);});

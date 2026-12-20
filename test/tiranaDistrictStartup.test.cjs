@@ -320,7 +320,7 @@ test('shared asphalt has one top at a narrow side street in either district orde
  }
 });
 
-test('junction trim conserves the projected road union across mapped districts',async()=>{
+test('junction trim conserves the projected road union across mapped districts',async t=>{
  const {WORLD}=await import('../webapp/src/games/tiranastreets/shared/world.mjs');
  const {urbanDistance}=await import('../webapp/src/games/tirana-east/terrainCore.mjs');
  const {roadRing,signedArea,subtractConvex,staticRoadBends,junctionCutSteps,cutJunctionStrip}=roadCore;
@@ -335,7 +335,7 @@ test('junction trim conserves the projected road union across mapped districts',
   for(const mask of masks)parts=parts.flatMap(part=>subtractConvex(part,mask));
   return parts.reduce((sum,p)=>sum+Math.abs(signedArea(p)),0);
  }
- let affected=0,joined=0,removed=0,residual=0;
+ let affected=0,joined=0,removed=0,residual=0,collapsedArea=0,triangles=0,vertices=0;
  const flat=([x,z])=>urbanDistance(x,z)===0;
  for(const rows of districts.values()){
   const gen=junctionCutSteps(rows,bends,flat);
@@ -360,11 +360,23 @@ test('junction trim conserves the projected road union across mapped districts',
     area+=a;residual+=Math.abs(a-outside(tri,masks));
    }
    assert.ok(Math.abs(area-expected)<1e-5,r.id);
+   streetSampling.compactStreetIndices(batch,0);
+   triangles+=batch.indices.length/3;
+   vertices+=batch.positions.length/3;
+   let uploaded=0;
+   for(let i=0;i<batch.indices.length;i+=3){
+    const p=batch.indices.slice(i,i+3).map(j=>[batch.positions[j*3],batch.positions[j*3+2]]);
+    assert.ok(signedArea(p.map(v=>v.map(Math.fround)))<0,'float32 face '+r.id);
+    uploaded-=signedArea(p);
+   }
+   collapsedArea+=Math.abs(uploaded-area);
    joined++;
   }
  }
- assert.ok(affected>65&&joined>4000&&removed>50000);
+ t.diagnostic(JSON.stringify({districts:districts.size,affected,joined,removed,residual,collapsedArea,triangles,vertices}));
+ assert.ok(affected>74&&joined>7200&&removed>105000);
  assert.ok(residual<.0001);
+ assert.ok(collapsedArea<.01,'only fragments invisible on upload may be dropped');
 });
 
 test('junctions keep independently streamed, unverified and elevated road strips intact',()=>{
@@ -386,4 +398,76 @@ test('junctions keep independently streamed, unverified and elevated road strips
   assert.equal(cuts([left,right,{...branch,...patch}]).size,0,JSON.stringify(patch));
  }
  assert.deepEqual(rows,snapshot);
+});
+
+test('an equal-width T follows the mapped through way, including a bend and reversed source direction',()=>{
+ const street=(a,b,nodeA,nodeB,way,surface)=>({a,b,nodeA,nodeB,w:6,way,highway:'residential',tags:{surface}});
+ const left=street([4,20],[20,20],1,2,1,'asphalt');
+ const right=street([20,20],[40,22],2,3,1,'asphalt');
+ const side=street([20,20],[20,37],2,4,2,'concrete');
+ const rows=[left,right,side];
+ const reverse=r=>({...r,nodeA:r.nodeB,nodeB:r.nodeA,a:r.b,b:r.a});
+ for(const records of [rows,rows.toReversed().map(reverse)]){
+  const layer=roads(records),d=layer.districts[0];
+  try{
+   layer.selectedDistricts.add(d);
+   for(const _ of layer.buildDistrict(d)){}
+   for(const [x,z,style] of [[18.54,22.95,23],[18.54,23.05,19],[21.33,23.09,23],[21.33,23.24,19]]){
+    const hits=roofAt(layer,x,z);
+    assert.equal(hits.length,1,'one material at '+[x,z]);
+    const hit=hits[0],data=hit.object.geometry.attributes.corridorMaterial;
+    assert.equal(data.getX(hit.face.a)%32,style);
+   }
+  }finally{layer.dispose();}
+ }
+});
+
+test('equal-width end cuts require shared caps and avoid a second claim on a short through arm',()=>{
+ const street=(a,b,nodeA,nodeB,way)=>({a,b,nodeA,nodeB,w:6,way,highway:'residential'});
+ const a=street([-20,0],[0,0],1,2,1),b=street([0,0],[20,0],2,3,1);
+ const link=street([0,0],[0,4],2,4,2),extension=street([0,4],[0,18],4,5,2);
+ const other=street([0,4],[19,4],4,6,3);
+ const cuts=(rows,bends=roadCore.roadBendCaps(rows))=>{
+  const gen=roadCore.junctionCutSteps(rows,bends,()=>true);
+  let step=gen.next();while(!step.done)step=gen.next();
+  return step.value;
+ };
+ assert.ok(cuts([a,b,link]).has(link));
+ assert.equal(cuts([a,b,link],new WeakMap()).size,0);
+ assert.equal(cuts([a,{...b,way:7},link]).size,0);
+ assert.equal(cuts([a,b,link,street([0,-10],[0,0],7,2,9)]).size,0);
+ const both=cuts([a,b,link,extension,other]);
+ assert.ok(both.has(other));assert.ok(!both.has(link));
+ const twoEnded=cuts([a,b,link,street([-20,4],[0,4],8,4,3),other]);
+ assert.equal(twoEnded.get(link).length,4);
+});
+
+test('upload precision only removes invisible junction fragments from the appended strip',()=>{
+ const positions=[0,0,0, 0,0,1, 1,0,1, 5000,0,0, 5000,0,1, 5000.000001,0,1];
+ const batch={positions,indices:[0,1,2,3,4,5,5,4,3,0,1,2],styles:[]};
+ streetSampling.compactStreetIndices(batch,3);
+ assert.deepEqual(batch.indices,[0,1,2,0,1,2]);
+});
+
+test('a collapsed clipping triangle cannot remove an exterior kerb at a junction',()=>{
+ const {CurbBatch,CrossingSlopes}=load('tirana-neighbourhood/sidewalkLevels.ts',{
+  three:T,'../tiranastreets/shared/streetLayout.mjs':{SIDEWALK_HEIGHT:.23}
+ });
+ const a=[0,.23,3.02],b=[0,.23,4.9],c=[2,.23,3.02];
+ // At Pjetër Budi / Sejdi Avdia a C-C-A remnant followed the true
+ // A-B-C top, cancelling the kerb from C to A. Exercise both exact and
+ // grid-rounded duplicates, and either order of the two triangles.
+ for(const d of [c,[2.00001,.23,3.02]])for(const first of [true,false]){
+  const main=[a,b,c],sliver=[c,d,a],points=first?main.concat(sliver):sliver.concat(main);
+  const top=new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(points.flat(),3));
+  const batch=new CurbBatch([-10,-10,10,10],3,new CrossingSlopes([],[]));
+  batch.add(top,6,{x:0,z:1/3,bias:0});
+  const gen=batch.geometry();let result=gen.next();while(!result.done)result=gen.next();
+  const wall=new T.Mesh(result.value,new T.MeshBasicMaterial());
+  try{
+   const hits=new T.Raycaster(new T.Vector3(.75,.14,0),new T.Vector3(0,0,1)).intersectObject(wall);
+   assert.equal(hits.length,1);
+   assert.ok(Math.abs(hits[0].point.z-3)<.0001);
+  }finally{wall.geometry.dispose();wall.material.dispose();top.dispose();}
+ }
 });

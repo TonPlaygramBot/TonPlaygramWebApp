@@ -95,7 +95,7 @@ function supportOffset(entry, tile, phase, out) {
 // Sample the actual upright mesh before it turns flat. The pieces are in
 // table space, whereas both the IK targets and the grips are in chair space.
 // In Murlan the card back faces the table, so its local +Z faces the player.
-function gripSurface(seat, piece, tile, out = { normal: v(), offset: v(), relative: q() }) {
+function gripSurface(seat, piece, tile, out = { normal: v(), offset: v(), relative: q(), along: v() }, side = -1) {
   if (!piece?.rotation || !(piece.height > 0)) return null;
   const relative = out.relative.copy(seat.frame.quaternion).invert().multiply(piece.rotation);
   const normal = out.normal.set(0, 0, 1).applyQuaternion(relative);
@@ -106,17 +106,55 @@ function gripSurface(seat, piece, tile, out = { normal: v(), offset: v(), relati
   out.height = piece.height;
   const height = Math.min(.24, piece.height / seat.frame.scale.y);
   out.offset.set(0, height * (tile ? .24 : seat.isLocal ? -.04 : -.14), 0).applyQuaternion(relative);
+  const along = out.along.set(1, 0, 0).applyQuaternion(relative);
+  if (!tile) out.offset.addScaledVector(along, side * Math.sign(along.x) * height * .16);
+  if (seat.isLocal) out.offset.addScaledVector(normal, tile ? -.015 : -.012);
   return out;
+}
+
+// The full pinch defines a contact plane in hand space. Fit the support
+// fingers to that plane once on the actual skeleton. The middle finger
+// backs the index, with progressively more room for the shorter fingers.
+function fitSupportFingers(local, flex, pinch, axis, thumb, index, isLocal) {
+  const support = {};
+  const center = v().lerpVectors(thumb, index, .5);
+  const gap = thumb.distanceTo(index);
+  const clearance = isLocal ? [.55, .71, .88] : [.33, .75, 1.15];
+  const digits = ['middle', 'ring', 'pinky'].map((digit, i) => {
+    const tip = digit + '4';
+    if (!local(tip)) return null;
+    const angles = [0, 0, 0];
+    support[digit] = angles;
+    return { tip, angles, limit: gap * clearance[i], open: .25, closed: 1 };
+  }).filter(Boolean);
+  for (let i = 0; i < 7; i++) {
+    for (const { angles, open, closed } of digits) {
+      const amount = (open + closed) * .5;
+      angles[0] = .36 * amount;
+      angles[1] = .86 * amount;
+      angles[2] = .64 * amount;
+    }
+    flex(.47, pinch, 0, support);
+    for (const digit of digits) {
+      const distance = local(digit.tip).sub(center).dot(axis);
+      const amount = (digit.open + digit.closed) * .5;
+      if (distance > digit.limit) digit.open = amount;
+      else digit.closed = amount;
+    }
+  }
+  return support;
 }
 
 // A direction alone leaves the palm free to spin with the elbow. Use the
 // knuckle row to recover a second axis and aim both in the chair's frame.
-function armFor(root, bones, side, frame, tile, handStyle) {
+function armFor({ actor: { root, bones }, frame, handStyle, isLocal }, side, tile) {
   const key = side + 'hand', hand = bones.get(key);
   const joints = ['arm', 'forearm', 'hand'].map((name) => bones.get(side + name));
   const rests = joints.map((j) => j.quaternion.clone().normalize());
-  const flex = createTableFingerBend(bones, side, tile);
-  const local = name => hand.worldToLocal(bones.get(key + name).getWorldPosition(v()));
+  // Turi's fourth phalange markers are recessed inside the modeled pads.
+  // Use the measured skin allowance only on a physical prop.
+  const flex = createTableFingerBend(bones, side, tile, isLocal ? (tile ? .93 : .78) : 0);
+  const local = name => bones.has(key + name) && hand.worldToLocal(bones.get(key + name).getWorldPosition(v()));
   const target = v(), across = v(), normal = v(), basis = new T.Matrix4();
   const parent = q(), world = q(), rotation = q();
   const sign = side === 'right' ? 1 : -1;
@@ -134,9 +172,16 @@ function armFor(root, bones, side, frame, tile, handStyle) {
     opposition: tile ? .82 : .96, thumb: restCurl + 1.16, index: restCurl + .94
   };
   const pressure = closedGrip.opposition;
-  flex(restCurl, closedGrip, closedGrip.aperture ?? (.455 - .195 * pressure));
+  const closedAperture = closedGrip.aperture ?? (.455 - .195 * pressure);
+  let fallbackPad;
+  if (isLocal) {
+    flex(restCurl, closedGrip, closedAperture);
+    fallbackPad = local('index4').lerp(local('thumb4'), .5).sub(knuckle).multiplyScalar(unit);
+  }
+  flex(restCurl, closedGrip, closedAperture, {});
   const thumb = local('thumb4'), index = local('index4');
   const padAxis = v().subVectors(index, thumb).normalize();
+  const support = fitSupportFingers(local, flex, closedGrip, padAxis, thumb, index, isLocal);
   const pad = index.lerp(thumb, .5).sub(knuckle).multiplyScalar(unit);
   flex(0);
   knuckle.multiplyScalar(unit);
@@ -164,7 +209,7 @@ function armFor(root, bones, side, frame, tile, handStyle) {
     if (pinch?.opposition && !surface) {
       // Keep thumb and index on opposite faces as the wrist turns. Spend
       // the rest of the short knuckle offset along the face, not through it.
-      center.copy(pad).applyQuaternion(rotation);
+      center.copy(fallbackPad ?? pad).applyQuaternion(rotation);
       const card = !tile && pinch.aperture !== undefined;
       const radius = card ? .092 : .054;
       const z = T.MathUtils.clamp(center.z, -radius * .8, radius * .8);
@@ -179,16 +224,16 @@ function armFor(root, bones, side, frame, tile, handStyle) {
     frame.getWorldQuaternion(world).multiply(rotation);
     hand.quaternion.copy(hand.parent.getWorldQuaternion(parent).invert().multiply(world)).normalize();
     const aperture = pinch?.aperture ?? (.455 - .195 * (pinch?.opposition ?? 0));
-    flex(curl, pinch, aperture);
+    flex(curl, pinch, aperture, surface ? support : null);
   };
 }
 
 // Latch each outside piece in chair space. Domino rebuilds its meshes
 // when a tile leaves, so retaining mesh references loses the pickup pose.
 function rackEdge(entry, tile, side) {
-  const surface = { normal: v(), offset: v(), relative: q(), point: v() };
+  const surface = { normal: v(), offset: v(), relative: q(), point: v(), along: v() };
   const piece = { height: 0, rotation: q() };
-  const next = v(), along = v();
+  const next = v();
   const prior = { point: v(), rotation: q(), height: 0 };
   let held = false, started;
   return (mesh, active, play, phase) => {
@@ -225,16 +270,14 @@ function rackEdge(entry, tile, side) {
     surface.point.lerpVectors(prior.point, next, settle);
     piece.rotation.slerpQuaternions(prior.rotation, mesh.quaternion, settle);
     piece.height = T.MathUtils.lerp(prior.height, height, settle);
-    held = !!gripSurface(entry, piece, tile, surface);
+    held = !!gripSurface(entry, piece, tile, surface, side);
     if (!held) return null;
-    along.set(1, 0, 0).applyQuaternion(surface.relative);
+    const { along } = surface;
     if (tile) {
       // A narrow rack still needs clearance beneath the curled little finger.
       const h = piece.height / entry.frame.scale.y;
       surface.offset.set(0, Math.min(h * .35, Math.max(.028, h * .16)), 0).applyQuaternion(surface.relative);
-      surface.offset.addScaledVector(along, side * Math.sign(along.x) * h * .15);
-    } else {
-      surface.offset.addScaledVector(along, side * Math.sign(along.x) * .032);
+      surface.offset.addScaledVector(along, side * Math.sign(along.x) * h * .11);
     }
     return surface;
   };
@@ -247,8 +290,8 @@ function poseActor(entry, tile) {
     spine = bones.get('spine');
   const baseHead = head.rotation.clone(),
     baseSpine = spine.rotation.clone();
-  const left = armFor(root, bones, 'left', frame, tile, entry.handStyle),
-    right = armFor(root, bones, 'right', frame, tile, entry.handStyle);
+  const left = armFor(entry, 'left', tile),
+    right = armFor(entry, 'right', tile);
   const braceAxis = v(), activeAxis = v();
   const launchAxis = new T.Vector3(0.21, -0.11, 0.97).normalize();
   const openPalmAxis = new T.Vector3(-0.24, 0.25, 0.94).normalize();

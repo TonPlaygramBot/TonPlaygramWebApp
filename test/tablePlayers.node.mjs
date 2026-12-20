@@ -618,24 +618,25 @@ for (const kind of ['domino', 'murlan']) {
 
 // A valid thumb-to-index pinch can still leave the little finger beneath
 // the cloth. Check the actual animated skins, including the local Turi.
-function fingerClearance({ root, bones }) {
-  const digits = new Set([...bones].filter(([name]) =>
-    /hand(thumb|index|middle|ring|pinky)[123]$/.test(name)).map(([, bone]) => bone));
+function fingerSkin({ root, bones }) {
+  const digits = new Map([...bones].filter(([name]) =>
+    /hand(thumb|index|middle|ring|pinky)[123]$/.test(name)).map(([name, bone]) => [bone, name.slice(0, -1)]));
   const samples = [];
   root.traverse(mesh => {
     if (!mesh.isSkinnedMesh) return;
     const { skinWeight, skinIndex } = mesh.geometry.attributes;
     for (let i = 0; i < skinIndex.count; i++) {
       for (let j = 0; j < 4; j++) {
-        if (skinWeight.getComponent(i, j) <= .4 ||
-            !digits.has(mesh.skeleton.bones[skinIndex.getComponent(i, j)])) continue;
-        samples.push({ mesh, i });
+        if (skinWeight.getComponent(i, j) <= .4) continue;
+        const finger = digits.get(mesh.skeleton.bones[skinIndex.getComponent(i, j)]);
+        if (!finger) continue;
+        samples.push({ mesh, i, finger });
         break;
       }
     }
   });
   assert.ok(samples.length > 50);
-  return () => {
+  function clearance() {
     const inverse = root.parent.matrixWorld.clone().invert(), point = vector();
     let min = Infinity;
     for (const { mesh, i } of samples) {
@@ -643,7 +644,31 @@ function fingerClearance({ root, bones }) {
       if (point.z > .365) min = Math.min(min, point.y - (.76 - .46));
     }
     return min;
-  };
+  }
+
+  // Work in the piece's oriented frame. End markers can be buried inside
+  // the skin, so also measure the rendered surface against the real face.
+  function contact(side, tile, center, mesh) {
+    const inverse = new T.Matrix4().compose(center, mesh.quaternion, vector().setScalar(1)).invert()
+      .multiply(root.parent.parent.matrixWorld.clone().invert());
+    const half = (tile ? vector().set(.5, 1, .08) : vector().set(.156, .2184, .0039))
+      .multiplyScalar(mesh.scale.y);
+    const point = vector();
+    const facing = Math.sign(bones.get(side + 'handindex4').getWorldPosition(point).applyMatrix4(inverse).z);
+    for (const digit of ['thumb', 'index', 'middle']) {
+      let nearest = Infinity;
+      for (const { mesh: skin, i, finger } of samples) {
+        if (finger !== side + 'hand' + digit) continue;
+        skin.getVertexPosition(i, point).applyMatrix4(skin.matrixWorld).applyMatrix4(inverse);
+        const beyond = Math.hypot(Math.max(0, Math.abs(point.x) - half.x), Math.max(0, Math.abs(point.y) - half.y));
+        const depth = facing * point.z * (digit === 'thumb' ? -1 : 1);
+        if (!beyond) assert.ok(depth >= -.0005, finger + ' crossed the middle of the piece');
+        nearest = Math.min(nearest, Math.hypot(beyond, Math.max(0, depth - half.z)));
+      }
+      assert.ok(nearest < .012, side + digit + ' loses grip by ' + nearest);
+    }
+  }
+  return { clearance, contact };
 }
 
 for (const kind of ['domino', 'murlan']) {
@@ -653,7 +678,7 @@ for (const kind of ['domino', 'murlan']) {
     t.after(() => controller.dispose());
     const actors = await controller.ready;
     for (const [seat, actor] of actors.entries()) {
-      const frame = actor.root.parent, clearance = fingerClearance(actor);
+      const frame = actor.root.parent, { clearance, contact } = fingerSkin(actor);
       const make = (index, count) => {
         const mesh = new T.Object3D();
         const pose = controller.slot(seat, index, count, mesh.position);
@@ -676,7 +701,7 @@ for (const kind of ['domino', 'murlan']) {
         players[seat] = { hand };
         const to = vector().set(-sign * .88, .302, 1.28).applyMatrix4(frame.matrix);
         const at = seat * 6000 + round * 2000;
-        controller.begin(seat, selected.position, to, at, 1000, 0, {
+        const move = controller.begin(seat, selected.position, to, at, 1000, 0, {
           rotation: selected.quaternion, height: selected.scale.y * (tile ? 2 : .4368)
         });
         const head = actor.bones.get('head');
@@ -687,6 +712,9 @@ for (const kind of ['domino', 'murlan']) {
           controller.update(now, null, seat, false, players, mesh => mesh);
           parent.updateMatrixWorld(true);
           closest = Math.min(closest, clearance());
+          if (phase >= move.grip && phase <= move.release) {
+            contact(move.leftHanded ? 'left' : 'right', tile, controller.place(move, phase, vector()), selected);
+          }
           if (phase === .48) assert.ok((head.rotation.y - initial) * -sign > .18);
           if (tile && seat && hand.length) controller.renderHands(now, players, mesh => mesh, () => {
             const edge = hand[0];
@@ -708,7 +736,7 @@ for (const kind of ['domino', 'murlan']) {
     const geometry = new RoundedBoxGeometry(.312, .4368, .0078, 2, .003);
     t.after(() => { controller.dispose(); geometry.dispose(); });
     const [, actor] = await controller.ready;
-    const frame = actor.root.parent, clearance = fingerClearance(actor);
+    const frame = actor.root.parent, { clearance, contact } = fingerSkin(actor);
     const pieces = count => Array.from({ length: count }, (_, i) => {
       const mesh = new T.Object3D();
       const slot = controller.slot(1, i, count, mesh.position);
@@ -730,6 +758,7 @@ for (const kind of ['domino', 'murlan']) {
       controller.renderHands(now, players, mesh => mesh, () => {
         for (const side of sides) {
           const edge = held.hand.at(side === 'left' ? -1 : 0);
+          contact(side, tile, edge.position, edge);
           const pad = name => tip(side + 'hand' + name + '4').sub(edge.position)
             .applyQuaternion(edge.quaternion.clone().invert());
           const thumb = pad('thumb'), index = pad('index');

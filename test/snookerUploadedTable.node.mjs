@@ -194,20 +194,26 @@ test('Snooker and Pool share a starter, retain green, and keep paid tones locked
   assert.deepEqual(SNOOKER_ROYALE_DEFAULT_UNLOCKS.clothColor, [starter.id, SNOOKER_ROYALE_CLOTH_VARIANTS[0].id]);
 });
 
-test('Royal cloth follows the slate and cushions, keeps the baulk D and spots, and skips unused map downloads', async t => {
-  class TestImageData {
-    constructor(width, height) {
-      this.width = width;
-      this.height = height;
-      this.data = new Uint8ClampedArray(width * height * 4);
-    }
-  }
+function mockImageData(t) {
   const previous = globalThis.ImageData;
-  globalThis.ImageData = TestImageData;
+  globalThis.ImageData = class {
+    constructor(pixels, width, height) {
+      if (typeof pixels === 'number') {
+        height = width;
+        width = pixels;
+        pixels = new Uint8ClampedArray(width * height * 4);
+      }
+      Object.assign(this, { data: pixels, width, height });
+    }
+  };
   t.after(() => {
     if (previous === undefined) delete globalThis.ImageData;
     else globalThis.ImageData = previous;
   });
+}
+
+test('Royal cloth follows the slate and cushions, keeps the baulk D and spots, and skips unused map downloads', async t => {
+  mockImageData(t);
   const closed = [];
   const table = await buildSnookerProfile(profile, async () => ({ close: () => closed.push(true) }));
   const slate = table.scene.getObjectByName('Object_107');
@@ -232,6 +238,7 @@ test('Royal cloth follows the slate and cushions, keeps the baulk D and spots, a
     assert.equal(map.anisotropy, 12);
     assert.deepEqual(map.repeat.toArray(), [1.52, 1.52]);
     assert.equal(map.image.data, bumpMap.image.data);
+    assert.equal(map.flipY, bumpMap.flipY, 'bumps must follow the dyed fibres');
     assert.equal(mesh.geometry.attributes.uv1.count, mesh.geometry.attributes.position.count);
   }
   const { position, uv1 } = slate.geometry.attributes;
@@ -242,14 +249,19 @@ test('Royal cloth follows the slate and cushions, keeps the baulk D and spots, a
   assert.ok(Math.abs(texels - (span.x + span.y) * 2048 * (8.11358 / 2.03993)) < 0.01);
   assert.equal(bed.map.source, rail.map.source);
   assert.deepEqual(slate.geometry.attributes.uv.array, originalUV);
-  const lines = cloth.markings.geometry.attributes.position;
+  const { position: lines, uv: ink } = cloth.markings.geometry.attributes;
   const points = Array.from({ length: lines.count }, (_, i) => new THREE.Vector3().fromBufferAttribute(lines, i));
   for (const [x, z] of Object.values(mapping.spots)) {
-    assert.ok(points.some(p => p.distanceTo(new THREE.Vector3(x, 0, z)) < 1e-4));
+    const spot = points.findIndex(p => p.distanceTo(new THREE.Vector3(x, 0, z)) < 1e-4);
+    assert.ok(spot !== -1 && Math.abs(ink.getX(spot)) < 1e-4, 'the centre of every spot gets ink');
   }
   const [x, z] = mapping.spots.brown;
   const d = z - Math.abs(mapping.spots.green[0] - x);
-  assert.ok(points.some(p => Math.abs(p.x-x) < 1e-4 && Math.abs(p.z-d) < radius*.07));
+  const apex = points.findIndex(p => Math.abs(p.x-x) < 1e-4 && Math.abs(p.z-d) < 1e-4);
+  assert.ok(apex >= 0 && Math.abs(ink.getX(apex)) < 1e-4);
+  assert.ok(Math.abs(ink.getY(apex) - radius * 0.06) < 1e-4, 'retain the full-size D line weight');
+  assert.equal(cloth.markings.material.depthWrite, false);
+  assert.equal(cloth.markings.material.forceSinglePass, true);
   const requests = [];
   await table.refine(new AbortController().signal, async url => {
     requests.push(url);
@@ -269,4 +281,91 @@ test('Royal cloth follows the slate and cushions, keeps the baulk D and spots, a
   cloth.dispose();
   table.dispose();
   assert.equal(closed.length, 21);
+});
+
+test('all six unfolded Snooker cushion noses preserve the bed thread density on the profile and the GLB', async () => {
+  const table = await buildSnookerProfile(profile, decodeImage);
+  for (const scene of [table.scene, gltf.scene.clone(true)]) {
+    // Isolate the GLB's geometry and shared baize material from other tests.
+    if (scene !== table.scene) {
+      const baize = scene.getObjectByName('Object_82').material.clone();
+      for (const name of ['Object_82', 'Object_107']) {
+        const mesh = scene.getObjectByName(name);
+        mesh.material = baize;
+        mesh.geometry = mesh.geometry.clone();
+      }
+    }
+    const mesh = scene.getObjectByName('Object_82');
+    const original = mesh.geometry.attributes.uv.array.slice();
+    const cloth = bindSnookerCloth(scene, mapping, new THREE.MeshStandardMaterial(),
+      new THREE.MeshStandardMaterial(), { textureSize: 1024, bumpScaleMultiplier: 1 });
+    const { position, uv1 } = mesh.geometry.attributes;
+    const indices = mesh.geometry.index;
+    const point = i => new THREE.Vector3().fromBufferAttribute(position, indices.getX(i)).applyMatrix4(mesh.matrixWorld);
+    const uv = i => new THREE.Vector2().fromBufferAttribute(uv1, indices.getX(i));
+    // Compare areas, not counts. The long sloping faces use very few triangles.
+    const density = 2 * (8.11358 / 2.03993);
+    let total = 0;
+    let distorted = 0;
+    for (let i = 0; i < indices.count; i += 3) {
+      const a = point(i), u = uv(i);
+      const area = point(i + 1).sub(a).cross(point(i + 2).sub(a)).length();
+      if (area < 1e-12) continue;
+      const areaUV = Math.abs(uv(i + 1).sub(u).cross(uv(i + 2).sub(u)));
+      const ratio = areaUV / (area * density * density);
+      assert.ok(ratio > 0.2, 'no folds with a collapsed UV area');
+      if (Math.abs(ratio - 1) > 0.4) distorted += area;
+      total += area;
+    }
+    assert.ok(total > 0 && distorted / total < 0.03);
+    assert.deepEqual(mesh.geometry.attributes.uv.array, original);
+    cloth.dispose();
+    if (scene !== table.scene) {
+      for (const name of ['Object_82', 'Object_107']) {
+        scene.getObjectByName(name).geometry.dispose();
+        scene.getObjectByName(name).material.dispose();
+      }
+    }
+  }
+  table.dispose();
+});
+
+test('a mobile colour swap cancels the old cloth and keeps shared samplers aligned through refinement', async t => {
+  mockImageData(t);
+  const previous = globalThis.Worker;
+  const workers = [];
+  globalThis.Worker = class {
+    constructor() { workers.push(this); }
+    postMessage(job) { this.size = job.size; }
+    terminate() { this.stopped = true; }
+    reply() { this.onmessage({ data: new Uint8ClampedArray(this.size ** 2 * 4) }); }
+  };
+  t.after(() => {
+    if (previous === undefined) delete globalThis.Worker;
+    else globalThis.Worker = previous;
+  });
+  const table = await buildSnookerProfile(profile, decodeImage);
+  const bed = new THREE.MeshStandardMaterial();
+  const rail = new THREE.MeshStandardMaterial();
+  const cloth = bindSnookerCloth(table.scene, mapping, bed, rail,
+    { textureSize: 1024, bumpScaleMultiplier: 0.94 });
+  cloth.setFinish();
+  const selected = SNOOKER_ROYALE_CLOTH_VARIANTS[0];
+  cloth.setFinish({ clothTextureKey: selected.id });
+  const [old, current] = workers;
+  assert.equal(old.stopped, true);
+  old.reply();
+  assert.equal(bed.map.image.width, 128);
+  for (const size of [512, 1024]) {
+    current.reply();
+    assert.equal(bed.map.userData.tone, selected.id);
+    assert.equal(bed.map.image.width, size);
+    assert.equal(bed.map.source, rail.map.source);
+    assert.equal(bed.bumpMap.source, rail.bumpMap.source);
+    assert.equal(rail.map.flipY, bed.bumpMap.flipY);
+    assert.equal(rail.map.image.data, bed.bumpMap.image.data);
+  }
+  assert.equal(current.stopped, true);
+  cloth.dispose();
+  table.dispose();
 });

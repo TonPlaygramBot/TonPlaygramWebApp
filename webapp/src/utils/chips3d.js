@@ -321,20 +321,23 @@ export function createChipFactory(renderer, { cardWidth }) {
     // Keep the first one centred under the fingertip on the release path.
     const piles = Math.min(3, Math.ceil(chips.length / 6));
     const pileOffsets = [0, radius * 2.08, -radius * 2.08];
-    // Pick the nearest chip in the owner's rack that ends up in the
-    // central stack. A short final row need not have a centre slot.
-    let lead = 0;
+    // Keep the pad on the top chip of the centre pile. Swap just its
+    // initial slot with the nearest exposed chip in the rack. Otherwise a
+    // six-chip wager stacks the final chip through the fingertip.
+    const lead = Math.floor((chips.length - 1) / piles) * piles;
+    let front = lead;
     if (grouped && onGrip) {
-      for (let i = piles; i < chips.length; i += piles) {
-        const next = startOffsets[i % capacity], best = startOffsets[lead % capacity];
-        if (next.z > best.z || (next.z === best.z && Math.abs(next.x) <= Math.abs(best.x))) lead = i;
+      for (let i = Math.max(0, chips.length - capacity); i < chips.length; i++) {
+        const next = startOffsets[i % capacity], best = startOffsets[front % capacity];
+        if (next.z > best.z || (next.z === best.z && Math.abs(next.x) < Math.abs(best.x))) front = i;
       }
     }
 
     chips.forEach((chip, index) => {
+      const slot = index === lead ? front : index === front ? lead : index;
       const mesh = createChipMesh(chip.denom);
-      const startPos = composePosition(start, startLayout, startOffsets[index % capacity], startLift);
-      startPos.y += Math.floor(index / capacity) * height;
+      const startPos = composePosition(start, startLayout, startOffsets[slot % capacity], startLift);
+      startPos.y += Math.floor(slot / capacity) * height;
       const offset = grouped ? { x: pileOffsets[index % piles], z: 0 } : midOffsets[index];
       const midPos = composePosition(mid, midLayout, offset, midLift);
       let gatherOffset;
