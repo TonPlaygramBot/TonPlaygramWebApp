@@ -9,7 +9,7 @@ import { clone as cloneSkeleton } from '/vendor/three/examples/jsm/utils/Skeleto
 import './flag-emojis.js';
 
 // Keep one game instance per mount even when the browser caches this module.
-export function startDominoRoyal(installTonPlayGramArena, createTablePlayers, fitSeatModel, buildArenaChair, arenaChairStyle) {
+export function startDominoRoyal(installTonPlayGramArena, createTablePlayers, fitSeatModel, buildArenaChair, arenaChairStyle, createTurnSeatFocus) {
 const instanceListeners = new AbortController();
 const listenerSignal = instanceListeners.signal;
 const urlParams = new URLSearchParams(window.location.search);
@@ -1097,7 +1097,6 @@ const CAMERA_TURN_FOCUS_LERP = 0.07;
 const CAMERA_TURN_SEAT_WEIGHT = 0.46;
 const CAMERA_TURN_SIDE_SEAT_EXTRA_WEIGHT = 0.14;
 const CAMERA_TURN_SIDE_SEAT_SCREEN_OFFSET = 0.2 * MODEL_SCALE;
-const CAMERA_DOMINO_FOCUS_HOLD_MS = 1250;
 const TURN_ADVANCE_AFTER_PLACEMENT_MS = 1700;
 const PASS_TURN_ADVANCE_DELAY_MS = 680;
 const UP = new THREE.Vector3(0, 1, 0);
@@ -1351,9 +1350,10 @@ controls.mouseButtons.MIDDLE = THREE.MOUSE.NONE;
 controls.mouseButtons.RIGHT = THREE.MOUSE.NONE;
 controls.target.copy(CAMERA_TARGET);
 const turnFocusTarget = controls.target.clone();
-const turnSeatTarget = new THREE.Vector3();
 const turnDominoTarget = new THREE.Vector3();
-let turnDominoFocusUntil = 0;
+const turnFocus = createTurnSeatFocus?.();
+let turnDominoSource = null;
+let turnDominoReleasedAt = 0;
 
 let cameraHasUserControl = false;
 let cameraLookYaw = 0;
@@ -1395,7 +1395,11 @@ function applyCameraZoomScale(zoomScale = 1) {
     .clone()
     .add(camera.position.clone().sub(activeTarget).multiplyScalar(zoomScale));
   camera.position.copy(clampCameraPosition(nextPosition, activeTarget));
-  if (cameraViewMode === VIEW_MODES.threeD) seatedCameraLockedPosition.copy(camera.position);
+  if (cameraViewMode === VIEW_MODES.threeD) {
+    seatedCameraLockedPosition.copy(camera.position);
+    camera.lookAt(controls.target);
+    return;
+  }
   controls.target.copy(activeTarget);
   turnFocusTarget.copy(activeTarget);
   controls.update();
@@ -1628,37 +1632,36 @@ function getTurnSeatTarget(index, target) {
   const focusSeat = seatBasisForIndex(visualSeat(index));
   const focusCenter = getActiveCameraTarget();
   const isSideSeat = Math.abs(focusSeat.position.x) > Math.abs(focusSeat.position.z);
-  // Stay near the centre on the local turn so the opposite face remains
-  // visible. The old large downward tilt only framed the table and chair.
-  const seatWeight = createTablePlayers
-    ? (isSideSeat ? 0.69 : 0.115)
+  if (createTablePlayers && index !== human) {
+    // Use the same actual chair radius as the skinned characters, rather
+    // than the position of the badge or the owner's private rack.
+    const radius = TABLE_OUTER_RADIUS * (isSideSeat ? TABLE_LEFT_RIGHT_SHRINK_FACTOR : 1);
+    target.copy(focusSeat.position).setLength(radius + .12 * TABLE_HEIGHT / .76);
+    target.y = TABLE_HEIGHT + .38 * TABLE_HEIGHT / .76;
+    return target;
+  }
+  const seatWeight = createTablePlayers ? .115
     : CAMERA_TURN_SEAT_WEIGHT + (isSideSeat ? CAMERA_TURN_SIDE_SEAT_EXTRA_WEIGHT : 0);
   target.copy(focusCenter).lerp(focusSeat.position, seatWeight);
-  if (isSideSeat) {
-    target.x +=
-      Math.sign(focusSeat.position.x || 0) * CAMERA_TURN_SIDE_SEAT_SCREEN_OFFSET;
-  }
+  if (isSideSeat) target.x += Math.sign(focusSeat.position.x) * CAMERA_TURN_SIDE_SEAT_SCREEN_OFFSET;
   target.y = TABLE_HEIGHT + CAMERA_TARGET_LIFT + CAMERA_TARGET_EXTRA * 0.5;
   return target;
 }
 
-function updateTurnCameraFocus() {
+function updateTurnCameraFocus(now = performance.now()) {
   if (cameraHasUserControl || cameraViewMode === VIEW_MODES.twoD) return;
-
-  if (!Number.isInteger(current)) {
-    turnFocusTarget.copy(getActiveCameraTarget());
-    controls.target.lerp(turnFocusTarget, CAMERA_TURN_FOCUS_LERP);
-    applySeatedCameraLookAtTarget(controls.target);
-    return;
+  if (current !== turnDominoSource) turnDominoSource = null;
+  const followTile = turnDominoSource !== null && now >= turnDominoReleasedAt;
+  const wanted = followTile ? -1 : current;
+  const frame = turnFocus?.step(wanted, now);
+  const index = frame?.seat ?? wanted;
+  if (frame?.changed) {
+    cameraLookYaw = 0;
+    cameraLookPitch = 0;
   }
-
-  getTurnSeatTarget(current, turnSeatTarget);
-  const now = performance.now();
-  if (now < turnDominoFocusUntil) {
-    turnFocusTarget.copy(turnDominoTarget);
-  } else {
-    turnFocusTarget.copy(turnSeatTarget);
-  }
+  if (index === -1) turnFocusTarget.copy(turnDominoTarget);
+  else if (Number.isInteger(index)) getTurnSeatTarget(index, turnFocusTarget);
+  else turnFocusTarget.copy(getActiveCameraTarget());
 
   if (cameraViewMode === VIEW_MODES.threeD && Math.abs(cameraLookYaw) > 0.0001) {
     const toTarget = turnFocusTarget.clone().sub(camera.position);
@@ -1679,7 +1682,7 @@ function updateTurnCameraFocus() {
     }
   }
 
-  controls.target.lerp(turnFocusTarget, CAMERA_TURN_FOCUS_LERP);
+  controls.target.lerp(turnFocusTarget, frame?.weight ?? CAMERA_TURN_FOCUS_LERP);
   applySeatedCameraLookAtTarget(controls.target);
 }
 
@@ -1702,13 +1705,20 @@ function queueDominoCameraFocus(segment) {
   if (!segment) {
     return;
   }
-  if (segment.mesh) {
+  const flight = placementAnimations.find(anim => anim.segment === segment);
+  if (flight) {
+    // The mesh is still in the player's grip at this point.
+    turnDominoTarget.copy(flight.end);
+  } else if (segment.mesh) {
     segment.mesh.getWorldPosition(turnDominoTarget);
   } else {
     turnDominoTarget.set(segment.x ?? 0, TABLE_HEIGHT, segment.z ?? 0);
   }
   turnDominoTarget.y = TABLE_HEIGHT + CAMERA_TARGET_LIFT;
-  turnDominoFocusUntil = performance.now() + CAMERA_DOMINO_FOCUS_HOLD_MS;
+  turnDominoSource = current;
+  turnDominoReleasedAt = flight
+    ? flight.startTime + flight.duration * (flight.move?.release ?? PLACE_ANIM_LIFT_END)
+    : performance.now();
 }
 
 function updateViewToggleLabel() {
@@ -1728,6 +1738,7 @@ function setCameraViewMode(mode = VIEW_MODES.threeD) {
 
   resetDominoGesture();
   cameraViewMode = mode;
+  turnFocus?.reset();
   cameraHasUserControl = false;
   cameraLookYaw = 0;
   cameraLookPitch = 0;
@@ -9490,6 +9501,7 @@ function spawnPlacementAnimation(
   const startTime = performance.now();
   const move = cameraViewMode === VIEW_MODES.threeD &&
     seatedPlayers?.begin(sourceSeat, start, end, startTime, duration || PLACE_ANIM_DURATION);
+  if (move) turnFocus?.hold(sourceSeat, startTime + move.duration * move.release);
   const hiddenPips = move && sourceSeat !== human && !revealAllHands && mesh.getObjectByName('dominoPips');
   if (hiddenPips) hiddenPips.visible = false;
   placementAnimations.push({
@@ -9720,6 +9732,8 @@ function cpuDrawUntilPlayable(player) {
 }
 
 function startGame({ resetRace = true } = {}) {
+  turnDominoSource = null;
+  turnFocus?.reset();
   clearMarkers();
   clearExistingDominoMeshes();
   selectedTile = null;
@@ -11790,7 +11804,7 @@ function tick(now) {
     updateWinnerHighlight(current);
     updateSeatBadgePositions();
     updateCameraLookRecentering();
-    updateTurnCameraFocus();
+    if (!entrySequenceActive) updateTurnCameraFocus(current);
     if (cameraViewMode === VIEW_MODES.twoD) {
       controls.update(deltaSeconds);
     }

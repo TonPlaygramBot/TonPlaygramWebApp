@@ -8,7 +8,8 @@ import React, {
 import * as THREE from 'three';
 import MurlanPlayAssist from './shared/MurlanPlayAssist.jsx';
 import { bindHandStroke, createMurlanHand, poseMurlanPlay } from './shared/murlanHand.js';
-import { createTablePlayers, fitSeatModel } from './shared/tablePlayers.js';
+import { createTurnSeatFocus } from './shared/turnSeatFocus.js';
+import { createTablePlayers, fitSeatModel, TABLE_CARD_RELEASE } from './shared/tablePlayers.js';
 import { murlanSeatGrip } from './shared/murlanSeatGrip.js';
 import { applyTuriSeatedPose } from '../../games/shared/turiSeatedPose.js';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -2980,23 +2981,10 @@ function cardIdNoise(cardId, seed = 0) {
 const CARD_ANIMATION_DURATION = 420;
 const FRAME_TIME_CATCH_UP_MULTIPLIER = 3;
 const AI_TURN_DELAY = 2600;
-const CAMERA_PLAYER_SWITCH_HOLD_MS = 1500;
-const CAMERA_TURN_DURATION_MS = 360;
-const CAMERA_PLAY_FOLLOW_HOLD_MS = 420;
-const CAMERA_PLAY_NEXT_TURN_DELAY_MS = 520;
-const CAMERA_PLAY_TURN_DURATION_MS = 300;
-const CAMERA_PLAY_CARD_FOCUS_DELAY_MS = 170;
-const CAMERA_TARGET_TURN_SNAP_DISTANCE = 0.018 * MODEL_SCALE;
-const CAMERA_PLAYER_TARGET_WEIGHT = 0.6;
 const ARENA_GROUND_Y = 0;
-const CAMERA_SIDE_LOOK_EXTRA = 0.42 * MODEL_SCALE;
 const CAMERA_INWARD_RADIUS_FACTOR = 0.82; // bring the portrait table view slightly closer without changing orbit controls.
 const CAMERA_UP_TILT_FORWARD_BLEND = 0.38 * MODEL_SCALE;
 const CAMERA_UP_TILT_FORWARD_LERP = 0.14;
-const CAMERA_AUTO_FOCUS_ON_PLAY_ENABLED = true;
-const CAMERA_AUTO_RECENTER_ON_HUMAN_TURN_ENABLED = false;
-const CAMERA_HUMAN_TURN_TARGET_WEIGHT = 0.74;
-const CAMERA_HUMAN_TURN_TARGET_DOWNSHIFT = 0.08 * MODEL_SCALE;
 const PASS_BUBBLE_DURATION_MS = 1700;
 
 const PLAYER_COLORS = ['#f97316', '#38bdf8', '#a78bfa', '#22c55e'];
@@ -3952,26 +3940,15 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
   const tableBuildTokenRef = useRef(0);
   const characterActionRef = useRef({ lastActionId: 0 });
   const cameraDefaultTargetRef = useRef(new THREE.Vector3(0, TABLE_HEIGHT, 0));
-  const cameraLookBasisRef = useRef({
-    position: new THREE.Vector3(),
-    direction: new THREE.Vector3(0, 0, -1),
-    targetDistance: 1
-  });
+  const cameraTargetDistanceRef = useRef(1);
   const cameraLockedPositionRef = useRef(new THREE.Vector3());
   const cameraLockedBasePositionRef = useRef(new THREE.Vector3());
   const cameraForwardScratchRef = useRef(new THREE.Vector3());
   const cameraOrbitSphericalRef = useRef({ phi: null, phiMin: null, phiMax: null });
   const cameraForwardOffsetScratchRef = useRef(new THREE.Vector3());
-  const cameraTurnAnimationRef = useRef(null);
-  const cameraTurnHoldTimeoutRef = useRef(null);
-  const cameraTurnSuppressUntilRef = useRef(0);
-  const cameraPlayFollowTimeoutRef = useRef(null);
-  const cameraPlayCardFocusTimeoutRef = useRef(null);
-  const cameraPlayTrackAnimationRef = useRef(null);
-  const cameraDisableForwardDriftUntilRef = useRef(0);
   const passBubbleTimeoutsRef = useRef(new Map());
 
-  const enforceRotationOnlyCamera = useCallback(() => {
+  const enforceRotationOnlyCamera = useCallback((disableForwardDrift = false) => {
     const { camera, controls } = threeStateRef.current;
     if (!camera || !controls) return;
     const lockedPosition = cameraLockedPositionRef.current;
@@ -3983,11 +3960,6 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
     const phiMin = Number.isFinite(orbit.phiMin) ? orbit.phiMin : controls.minPolarAngle;
     const phiMax = Number.isFinite(orbit.phiMax) ? orbit.phiMax : controls.maxPolarAngle;
     const basePhi = Number.isFinite(orbit.phi) ? orbit.phi : currentSpherical.phi;
-    const now =
-      typeof performance !== 'undefined' && typeof performance.now === 'function'
-        ? performance.now()
-        : Date.now();
-    const disableForwardDrift = now < cameraDisableForwardDriftUntilRef.current;
     const upTiltRange = Math.max(1e-4, basePhi - phiMin);
     const upTiltRatio = disableForwardDrift
       ? 0
@@ -4012,7 +3984,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
     const forward = cameraForwardScratchRef.current;
     camera.getWorldDirection(forward);
     if (forward.lengthSq() <= 1e-8) return;
-    const distance = Math.max(0.1, cameraLookBasisRef.current?.targetDistance ?? 1);
+    const distance = cameraTargetDistanceRef.current;
     camera.position.copy(lockedPosition);
     controls.target.copy(lockedPosition).addScaledVector(forward.normalize(), distance);
     camera.lookAt(controls.target);
@@ -4098,85 +4070,6 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
       })
     );
   }, []);
-
-  const stopCameraTurnAnimation = useCallback(() => {
-    if (cameraTurnAnimationRef.current != null) {
-      cancelAnimationFrame(cameraTurnAnimationRef.current);
-      cameraTurnAnimationRef.current = null;
-    }
-  }, []);
-
-  const clearCameraTurnHoldTimeout = useCallback(() => {
-    if (cameraTurnHoldTimeoutRef.current != null) {
-      clearTimeout(cameraTurnHoldTimeoutRef.current);
-      cameraTurnHoldTimeoutRef.current = null;
-    }
-  }, []);
-
-  const clearCameraPlayFollowTimeout = useCallback(() => {
-    if (cameraPlayFollowTimeoutRef.current != null) {
-      clearTimeout(cameraPlayFollowTimeoutRef.current);
-      cameraPlayFollowTimeoutRef.current = null;
-    }
-  }, []);
-
-  const clearCameraPlayCardFocusTimeout = useCallback(() => {
-    if (cameraPlayCardFocusTimeoutRef.current != null) {
-      clearTimeout(cameraPlayCardFocusTimeoutRef.current);
-      cameraPlayCardFocusTimeoutRef.current = null;
-    }
-  }, []);
-
-  const stopCameraPlayTrackAnimation = useCallback(() => {
-    if (cameraPlayTrackAnimationRef.current != null) {
-      cancelAnimationFrame(cameraPlayTrackAnimationRef.current);
-      cameraPlayTrackAnimationRef.current = null;
-    }
-  }, []);
-
-  const turnCameraTowardTarget = useCallback(
-    (targetPoint = null, options = {}) => {
-      const three = threeStateRef.current;
-      const { controls, camera } = three;
-      const basis = cameraLookBasisRef.current;
-      if (!controls || !camera || !basis?.targetDistance) return;
-
-      const fallbackTarget = cameraDefaultTargetRef.current;
-      const desiredPoint = targetPoint?.clone?.() ?? fallbackTarget.clone();
-      const aimDirection = desiredPoint.sub(camera.position);
-      if (aimDirection.lengthSq() <= 1e-6) return;
-      aimDirection.normalize();
-      const desiredTarget = camera.position.clone().addScaledVector(aimDirection, basis.targetDistance);
-      const snapDistance = controls.target.distanceTo(desiredTarget);
-
-      if (snapDistance <= CAMERA_TARGET_TURN_SNAP_DISTANCE || options.animate === false) {
-        stopCameraTurnAnimation();
-        controls.target.copy(desiredTarget);
-        controls.update();
-        updateSeatAnchors();
-        return;
-      }
-
-      stopCameraTurnAnimation();
-      const durationMs = options.durationMs ?? CAMERA_TURN_DURATION_MS;
-      const startTime = performance.now();
-      const startTarget = controls.target.clone();
-      const animateStep = (now) => {
-        const t = Math.min(1, (now - startTime) / Math.max(1, durationMs));
-        const eased = t * (2 - t);
-        controls.target.lerpVectors(startTarget, desiredTarget, eased);
-        controls.update();
-        updateSeatAnchors();
-        if (t < 1) {
-          cameraTurnAnimationRef.current = requestAnimationFrame(animateStep);
-        } else {
-          cameraTurnAnimationRef.current = null;
-        }
-      };
-      cameraTurnAnimationRef.current = requestAnimationFrame(animateStep);
-    },
-    [stopCameraTurnAnimation, updateSeatAnchors]
-  );
 
   const applyRendererQuality = useCallback(() => {
     const renderer = threeStateRef.current.renderer;
@@ -4438,6 +4331,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
       );
       const animation = mesh.userData.animation;
       if (shouldPrecisionPlacePlayedCard && animation) {
+        three.turnFocus?.hold(actionPlayerIndex, playStart + PRECISE_CARD_PLACE_DURATION_MS * TABLE_CARD_RELEASE);
         animation.played = true;
         animation.move = move;
         animation.start = playStart;
@@ -5145,147 +5039,6 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
 
   useEffect(() => {
     if (!threeReady) return;
-    const now =
-      typeof performance !== 'undefined' && typeof performance.now === 'function'
-        ? performance.now()
-        : Date.now();
-    if (now < cameraTurnSuppressUntilRef.current) {
-      return;
-    }
-    const three = threeStateRef.current;
-    const controls = three?.controls;
-    if (!controls) return;
-
-    const activeIndex = gameState?.activePlayer;
-    const activeSeat = Number.isInteger(activeIndex) ? three.seatConfigs?.[activeIndex] : null;
-    const activePlayer = Number.isInteger(activeIndex) ? gameState?.players?.[activeIndex] : null;
-    const basis = cameraLookBasisRef.current;
-
-    if (!basis?.position || !basis?.direction) return;
-
-    clearCameraTurnHoldTimeout();
-
-    if (gameState?.status !== 'PLAYING') {
-      if (CAMERA_AUTO_RECENTER_ON_HUMAN_TURN_ENABLED) {
-        turnCameraTowardTarget(cameraDefaultTargetRef.current, { animate: true });
-      }
-      return;
-    }
-
-    if (activePlayer?.isHuman) {
-      if (CAMERA_AUTO_RECENTER_ON_HUMAN_TURN_ENABLED) {
-        const humanSeatFocus = activeSeat?.focus?.clone?.() ?? cameraDefaultTargetRef.current.clone();
-        const humanTurnFocus = cameraDefaultTargetRef.current
-          .clone()
-          .lerp(humanSeatFocus, CAMERA_HUMAN_TURN_TARGET_WEIGHT);
-        humanTurnFocus.y -= CAMERA_HUMAN_TURN_TARGET_DOWNSHIFT;
-        turnCameraTowardTarget(humanTurnFocus, { animate: true });
-      }
-      return;
-    }
-
-    if (!activeSeat?.stoolPosition) {
-      return;
-    }
-
-    const blendedFocus = cameraDefaultTargetRef.current
-      .clone()
-      .lerp(activeSeat.focus, CAMERA_PLAYER_TARGET_WEIGHT);
-    const sideSign = Math.sign(activeSeat?.stoolPosition?.x ?? 0);
-    if (sideSign !== 0) {
-      blendedFocus.x += sideSign * CAMERA_SIDE_LOOK_EXTRA;
-    }
-    cameraTurnHoldTimeoutRef.current = setTimeout(() => {
-      turnCameraTowardTarget(blendedFocus, { animate: true });
-      cameraTurnHoldTimeoutRef.current = null;
-    }, CAMERA_PLAYER_SWITCH_HOLD_MS);
-
-    return () => clearCameraTurnHoldTimeout();
-  }, [
-    clearCameraTurnHoldTimeout,
-    gameState.activePlayer,
-    gameState.players,
-    gameState.status,
-    threeReady,
-    turnCameraTowardTarget
-  ]);
-
-  useEffect(() => {
-    if (!threeReady) return;
-    if (!CAMERA_AUTO_FOCUS_ON_PLAY_ENABLED) return;
-    const action = gameState?.lastAction;
-    if (!action || action.type !== 'PLAY') return;
-    clearCameraTurnHoldTimeout();
-    clearCameraPlayFollowTimeout();
-    clearCameraPlayCardFocusTimeout();
-    stopCameraPlayTrackAnimation();
-
-    const store = threeStateRef.current;
-    const centerTarget = store.discardAnchor?.clone?.() ?? store.tableAnchor?.clone?.() ?? cameraDefaultTargetRef.current.clone();
-    turnCameraTowardTarget(cameraDefaultTargetRef.current, { animate: true, durationMs: CAMERA_PLAY_TURN_DURATION_MS });
-    cameraPlayCardFocusTimeoutRef.current = setTimeout(() => {
-      turnCameraTowardTarget(centerTarget, { animate: true, durationMs: CAMERA_PLAY_TURN_DURATION_MS });
-      cameraPlayCardFocusTimeoutRef.current = null;
-    }, CAMERA_PLAY_CARD_FOCUS_DELAY_MS);
-
-    const start =
-      typeof performance !== 'undefined' && typeof performance.now === 'function'
-        ? performance.now()
-        : Date.now();
-    const trackUntil = start + CAMERA_PLAY_FOLLOW_HOLD_MS;
-    const trackCardDuringFlight = (time) => {
-      turnCameraTowardTarget(centerTarget, { animate: false });
-      if (time < trackUntil) {
-        cameraPlayTrackAnimationRef.current = requestAnimationFrame(trackCardDuringFlight);
-      } else {
-        cameraPlayTrackAnimationRef.current = null;
-      }
-    };
-    cameraPlayTrackAnimationRef.current = requestAnimationFrame(trackCardDuringFlight);
-    cameraTurnSuppressUntilRef.current = start + CAMERA_PLAY_FOLLOW_HOLD_MS + CAMERA_PLAY_NEXT_TURN_DELAY_MS;
-    cameraDisableForwardDriftUntilRef.current =
-      start + CAMERA_PLAY_FOLLOW_HOLD_MS + CAMERA_PLAY_NEXT_TURN_DELAY_MS;
-
-    cameraPlayFollowTimeoutRef.current = setTimeout(() => {
-      const liveState = gameStateRef.current;
-      const activeIndex = liveState?.activePlayer;
-      const activeSeat = Number.isInteger(activeIndex) ? store.seatConfigs?.[activeIndex] : null;
-      const activePlayer = Number.isInteger(activeIndex) ? liveState?.players?.[activeIndex] : null;
-      if (liveState?.status !== 'PLAYING' || !activeSeat?.stoolPosition) {
-        turnCameraTowardTarget(cameraDefaultTargetRef.current, { animate: true });
-      } else if (activePlayer?.isHuman) {
-        turnCameraTowardTarget(cameraDefaultTargetRef.current, { animate: true });
-      } else {
-        const blendedFocus = cameraDefaultTargetRef.current
-          .clone()
-          .lerp(activeSeat.focus, CAMERA_PLAYER_TARGET_WEIGHT);
-        const sideSign = Math.sign(activeSeat?.stoolPosition?.x ?? 0);
-        if (sideSign !== 0) {
-          blendedFocus.x += sideSign * CAMERA_SIDE_LOOK_EXTRA;
-        }
-        turnCameraTowardTarget(blendedFocus, { animate: true });
-      }
-      cameraPlayFollowTimeoutRef.current = null;
-    }, CAMERA_PLAY_FOLLOW_HOLD_MS + CAMERA_PLAY_NEXT_TURN_DELAY_MS);
-
-    return () => {
-      clearCameraPlayFollowTimeout();
-      clearCameraPlayCardFocusTimeout();
-      stopCameraPlayTrackAnimation();
-    };
-  }, [
-    clearCameraPlayCardFocusTimeout,
-    clearCameraPlayFollowTimeout,
-    clearCameraTurnHoldTimeout,
-    gameState?.lastAction,
-    gameState?.lastActionId,
-    stopCameraPlayTrackAnimation,
-    threeReady,
-    turnCameraTowardTarget
-  ]);
-
-  useEffect(() => {
-    if (!threeReady) return;
     const lastActionId = gameState?.lastActionId ?? 0;
     if (!lastActionId || characterActionRef.current.lastActionId === lastActionId) return;
     characterActionRef.current.lastActionId = lastActionId;
@@ -5293,11 +5046,13 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
     const action = gameState?.lastAction;
     if (!action || !Number.isInteger(action.playerIndex)) return;
     const store = threeStateRef.current;
-    store.people?.gesture(action.playerIndex, action.type, performance.now());
+    const now = performance.now();
+    store.people?.gesture(action.playerIndex, action.type, now, gameState.activePlayer);
+    if (action.type === 'PASS') store.turnFocus?.hold(action.playerIndex, now + 420);
     const rig = store.characterRigs?.get(action.playerIndex);
     if (!rig) return;
     runCharacterAction(store, rig, action);
-  }, [gameState?.lastAction, gameState?.lastActionId, threeReady]);
+  }, [gameState?.lastAction, gameState?.lastActionId, gameState?.activePlayer, threeReady]);
 
   useEffect(() => {
     appearanceRef.current = appearance;
@@ -5777,14 +5532,8 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
         phiMax: controls.maxPolarAngle
       };
       cameraDefaultTargetRef.current.copy(target);
-      const lookVector = controls.target.clone().sub(camera.position);
-      const targetDistance = Math.max(0.1, lookVector.length());
-      const direction = lookVector.normalize();
-      cameraLookBasisRef.current = {
-        position: camera.position.clone(),
-        direction,
-        targetDistance
-      };
+      const targetDistance = Math.max(0.1, controls.target.distanceTo(camera.position));
+      cameraTargetDistanceRef.current = targetDistance;
 
       const fan = createMurlanHand(CARD_W, CARD_H, 1.08);
       threeStateRef.current.fan = fan;
@@ -5880,14 +5629,34 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
         updateRigContactHelpers(store);
       };
 
+      const turnFocus = createTurnSeatFocus();
+      threeStateRef.current.turnFocus = turnFocus;
+      let orbiting = false;
+      controls.addEventListener('start', () => { orbiting = true; });
+      controls.addEventListener('change', () => { if (orbiting) turnFocus.manual(); });
+      controls.addEventListener('end', () => { orbiting = false; });
+      const aim = new THREE.Vector3();
       const renderFrame = () => renderer.render(scene, camera);
       const heldCard = card => threeStateRef.current.cardMap.get(card.id)?.mesh;
       const animate = (time) => {
         const timing = frameTimingRef.current;
         if (frames.take(time, timing.targetMs, timing.maxMs) !== null) {
           stepAnimations(time);
+          const state = gameStateRef.current;
+          const focus = turnFocus.step(state.status === 'PLAYING' ? state.activePlayer : null, time);
+          if (focus && !orbiting) {
+            const seat = seatConfigs[focus.seat];
+            if (seat && !state.players[focus.seat]?.isHuman) {
+              aim.copy(seat.focus);
+              aim.y += .15 * MODEL_SCALE;
+            } else aim.copy(cameraDefaultTargetRef.current);
+            // Change only the sightline. Keep the touch fan and the eye
+            // point at the local chair, including on a remote player's pass.
+            aim.sub(camera.position).setLength(targetDistance).add(camera.position);
+            controls.target.lerp(aim, focus.weight);
+          }
           controls.update();
-          enforceRotationOnlyCamera();
+          enforceRotationOnlyCamera(Boolean(focus) && !orbiting);
           const settled = fan.update(camera, arenaGroup, time);
           if (settled && threeStateRef.current.dealing) {
             threeStateRef.current.dealing = false;
@@ -5945,10 +5714,6 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
       if (frameId) {
         cancelAnimationFrame(frameId);
       }
-      clearCameraPlayFollowTimeout();
-      clearCameraPlayCardFocusTimeout();
-      stopCameraPlayTrackAnimation();
-      stopCameraTurnAnimation();
       observer?.disconnect?.();
       controls?.dispose?.();
       venue?.dispose();
@@ -6101,7 +5866,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
       setThreeReady(false);
       setSeatAnchors([]);
     };
-  }, [activeTextureResolutionOrder, applyRendererQuality, applyStateToScene, clearCameraPlayCardFocusTimeout, clearCameraPlayFollowTimeout, enforceRotationOnlyCamera, ensureCardMeshes, getVisualSeatIndex, players, rebuildTable, stopCameraPlayTrackAnimation, stopCameraTurnAnimation, changeSelection, updateScoreboardDisplay, updateSeatAnchors]);
+  }, [activeTextureResolutionOrder, applyRendererQuality, applyStateToScene, enforceRotationOnlyCamera, ensureCardMeshes, getVisualSeatIndex, players, rebuildTable, changeSelection, updateScoreboardDisplay, updateSeatAnchors]);
 
   useEffect(() => {
     if (!threeReady || dealing) return;
