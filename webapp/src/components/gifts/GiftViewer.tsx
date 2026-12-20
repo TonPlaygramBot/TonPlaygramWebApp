@@ -1,8 +1,11 @@
+import { buildGameSculpture } from './gameSculpture';
+import { gearFor } from './gameGear.js';
+import { gameTokenUrl } from './gameToken.js';
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { SVGLoader } from 'three/examples/jsm/loaders/SVGLoader.js';
+import { SVGLoader, type StrokeStyle } from 'three/examples/jsm/loaders/SVGLoader.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { giftMotifSvg, giftArtworkUrl, giftFallbackUrl } from './giftArtwork.js';
 export type GiftDefinition = { id: string; name: string; model: string; color: string; accent: string; [key: string]: unknown };
@@ -101,7 +104,8 @@ export function buildGiftModel(gift: GiftDefinition): THREE.Group {
     // Keep SVG y increasing downward so its appearance matches the phone artwork.
     const paths = new SVGLoader().parse(giftMotifSvg(gift)).paths;
     paths.forEach((path,index) => {
-      const style=path.userData?.style || {};
+      const style=path.userData?.style as (StrokeStyle & { fill?: string; stroke?: string }) | undefined;
+      if (!style) return;
       const z=index*.035;
       if(style.fill && style.fill!=='none') {
         const material=new THREE.MeshStandardMaterial({color:style.fill,metalness:.32,roughness:.3,side:THREE.DoubleSide});
@@ -124,7 +128,9 @@ export function buildGiftModel(gift: GiftDefinition): THREE.Group {
   return group;
 }
 
-export default function GiftViewer({ gift }: { gift: GiftDefinition }) {
+export default function GiftViewer({ gift, original=false }: { gift: GiftDefinition; original?: boolean }) {
+  const profile=gearFor(gift.id);
+  const name=original?gift.name:profile?.title??gift.name;
   const host=useRef<HTMLDivElement>(null), reset=useRef<()=>void>(()=>{});
   const [unavailable,setUnavailable]=useState(false);
   useEffect(()=>{
@@ -135,39 +141,98 @@ export default function GiftViewer({ gift }: { gift: GiftDefinition }) {
     const media=window.matchMedia('(prefers-reduced-motion: reduce)');
     const cleanup=()=>{
       if(cleaned)return;cleaned=true;observer?.disconnect();intersection?.disconnect();document.removeEventListener('visibilitychange',resume);media.removeEventListener('change',resume);
-      renderer?.setAnimationLoop(null);controls?.dispose();
+      window.cancelAnimationFrame(frame);
+      controls?.removeEventListener('change',request);
+      controls?.removeEventListener('start',settle);
+      controls?.dispose();
       const geometries=new Set<THREE.BufferGeometry>(),materials=new Set<THREE.Material>();
       scene?.traverse(node=>{if(node instanceof THREE.Mesh){geometries.add(node.geometry);(Array.isArray(node.material)?node.material:[node.material]).forEach(m=>materials.add(m));}});
       geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());env?.dispose();pmrem?.dispose();
       renderer?.domElement.removeEventListener('webglcontextlost',lost);renderer?.dispose();renderer?.forceContextLoss();renderer?.domElement.remove();reset.current=()=>{};
     };
-    const draw=()=>{if(!cleaned&&renderer&&scene&&camera)renderer.render(scene,camera);};
+    // Stop drawing after the reveal. A camera change, resize or reset wakes one frame.
+    let frame=0, elapsed=0, previous=0;
+    let model:THREE.Group;
+    const duration=900;
+    function request(){
+      if(!cleaned && visible && !document.hidden && !frame) frame=window.requestAnimationFrame(draw);
+    }
+    function settle(){ elapsed=duration; request(); }
+    function draw(time:number){
+      frame=0;
+      if(cleaned || !visible || document.hidden || !renderer || !scene || !model)return;
+      if(previous) elapsed+=Math.min(64,time-previous);
+      previous=time;
+      const u=Math.min(1,elapsed/duration);
+      // Show the front when the entrance ends, including on a still or reduced-motion device.
+      const ease=Math.pow(1-u,3);
+      model.rotation.y=-.67*ease;
+      model.rotation.z=(profile?.model==='wheel' || profile?.model==='chip'?1.65:.13)*ease;
+      model.position.y=-.115*ease;
+      renderer.render(scene,camera);
+      if(u<1)request();
+    }
     const resume=()=>{
       if(!renderer||cleaned)return;
-      if(controls){controls.autoRotate=!media.matches;controls.enableDamping=!media.matches;}
-      renderer.setAnimationLoop(!visible||document.hidden||media.matches?null:()=>{controls?.update();draw();});draw();
+      if(media.matches)elapsed=duration;
+      previous=0;
+      window.cancelAnimationFrame(frame);
+      frame=0;
+      request();
     };
     const lost=(event:Event)=>{event.preventDefault();cleanup();setUnavailable(true);};
     let camera:THREE.PerspectiveCamera;
     setUnavailable(false);
     try {
       renderer=new THREE.WebGLRenderer({antialias:true,alpha:true,powerPreference:'low-power'});
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.5));renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.2;
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.5));renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1;
       element.appendChild(renderer.domElement);renderer.domElement.addEventListener('webglcontextlost',lost);
       scene=new THREE.Scene();camera=new THREE.PerspectiveCamera(36,1,.1,30);camera.position.set(2.7,1.45,5.7);
       pmrem=new THREE.PMREMGenerator(renderer);const room=new RoomEnvironment();env=pmrem.fromScene(room,.04);room.dispose();scene.environment=env.texture;
-      scene.add(new THREE.HemisphereLight('#ffffff','#a2a0bf',2));const light=new THREE.DirectionalLight('#fff5db',3);light.position.set(3,5,4);scene.add(light);
-      scene.add(buildGiftModel(gift));
-      controls=new OrbitControls(camera,renderer.domElement);controls.enablePan=false;controls.minDistance=3;controls.maxDistance=9;controls.minPolarAngle=.25;controls.maxPolarAngle=Math.PI-.25;controls.autoRotateSpeed=.75;controls.enableDamping=!media.matches;controls.addEventListener('change',draw);
-      reset.current=()=>{camera.position.set(2.7,1.45,5.7);controls?.target.set(0,0,0);controls?.update();draw();};
-      observer=new ResizeObserver(()=>{if(!renderer)return;const width=Math.max(1,element.clientWidth),height=Math.max(1,element.clientHeight);camera.aspect=width/height;camera.updateProjectionMatrix();renderer.setSize(width,height);draw();});observer.observe(element);
+      scene.add(new THREE.HemisphereLight('#ffffff','#877892',.78));
+      const light=new THREE.DirectionalLight('#fff3d9',1.91);light.position.set(3,5,4);scene.add(light);
+      const rim=new THREE.DirectionalLight('#b3d9ff',1.43);rim.position.set(-4,2,-2);scene.add(rim);
+      model=original?buildGiftModel(gift):buildGameSculpture(gift);
+      scene.add(model);
+      controls=new OrbitControls(camera,renderer.domElement);
+      controls.enablePan=false;
+      controls.minDistance=3;
+      controls.maxDistance=10;
+      controls.minPolarAngle=.25;
+      controls.maxPolarAngle=Math.PI-.25;
+      controls.addEventListener('change',request);
+      controls.addEventListener('start',settle);
+      const home=new THREE.Vector3(1.85,profile?.model==='puck'?2.85:1.48,5.25).normalize();
+      const base=profile?.model==='die'?5.75:5.12;
+      reset.current=()=>{
+        camera.position.copy(home).multiplyScalar(base/Math.min(1,Math.max(.55,camera.aspect)));
+        controls?.target.set(0,0,0);
+        controls?.update();
+        settle();
+      };
+      camera.position.copy(home).multiplyScalar(base);
+      controls.update();
+      observer=new ResizeObserver(()=>{
+        if(cleaned||!renderer)return;
+        const width=Math.max(1,element.clientWidth),height=Math.max(1,element.clientHeight);
+        const ratio=width/height;
+        // Compensate for a narrower frustum without losing the selected orbit.
+        const fit=(aspect:number)=>Math.min(1,Math.max(.55,aspect));
+        camera.position.multiplyScalar(fit(camera.aspect)/fit(ratio));
+        camera.aspect=ratio;
+        camera.updateProjectionMatrix();
+        controls?.update();
+        renderer.setSize(width,height);
+        request();
+      });
+      observer.observe(element);
       if('IntersectionObserver'in window){intersection=new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;resume();});intersection.observe(element);}
       document.addEventListener('visibilitychange',resume);media.addEventListener('change',resume);resume();
     } catch {cleanup();setUnavailable(true);}
     return cleanup;
-  },[gift.id]);
+  },[gift.id,original]);
   return <div className="gift-viewer-wrap">
-    <div className="gift-viewer" ref={host} role="img" aria-label={`Interactive 3D model of ${gift.name}`} style={{display:unavailable?'none':undefined}} />
-    {unavailable?<><img className="gift-viewer-fallback" src={giftArtworkUrl(gift)} onError={event => { const fallback = giftFallbackUrl(gift); if (event.currentTarget.src !== fallback) event.currentTarget.src = fallback; }} alt={gift.name}/><p className="gift-muted">3D is unavailable on this device. Original artwork is shown.</p></>:<div className="gift-viewer-help"><span>Drag to rotate · Pinch to zoom</span><button type="button" onClick={()=>reset.current()}>Reset view</button></div>}
+    <div className="gift-viewer" ref={host} role="img" aria-label={`Interactive 3D model of ${name}`} style={{display:unavailable?'none':undefined}} />
+    {unavailable?<><img className="gift-viewer-fallback" src={original?giftArtworkUrl(gift):gameTokenUrl(gift)} onError={event => { const fallback = giftFallbackUrl(gift); if (event.currentTarget.src !== fallback) event.currentTarget.src = fallback; }} alt={name}/><p className="gift-muted">3D is unavailable on this device. Artwork is shown.</p></>:<div className="gift-viewer-help"><span>Drag to rotate · Pinch to zoom</span><button type="button" onClick={()=>reset.current()}>Reset view</button></div>}
   </div>;
 }
