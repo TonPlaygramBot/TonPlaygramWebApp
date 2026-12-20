@@ -320,6 +320,26 @@ test('shared asphalt has one top at a narrow side street in either district orde
  }
 });
 
+test('Ibrahim Dervishi side street retains a watertight midpoint after Float32 upload',()=>{
+ // Mapped ways 459473467 and 1290354623. The cap extends nearly to the
+ // midpoint of the branch where two neighbouring triangles share a seam.
+ const turn=[-1446.32,1012.21],end=[-1437.33,1010.74];
+ const main={w:6.2,highway:'residential',way:'459473467'};
+ const layer=roads([
+  {...main,a:[-1450.28,987.69],b:turn,nodeA:1,nodeB:2},
+  {...main,a:turn,b:[-1442.42,1036.3],nodeA:2,nodeB:3},
+  {a:turn,b:end,nodeA:2,nodeB:4,way:'1290354623',w:4,highway:'service'}
+ ]);
+ try{
+  const d=layer.districts[0];layer.selectedDistricts.add(d);
+  for(const _ of layer.buildDistrict(d)){}
+  const x=(turn[0]+end[0])/2,z=(turn[1]+end[1])/2;
+  for(const dx of [-.0001,-.00001,0,.00001,.0001]){
+   assert.equal(roofAt(layer,x+dx,z).length,1,'exactly one face at offset '+dx);
+  }
+ }finally{layer.dispose();}
+});
+
 test('junction trim conserves the projected road union across mapped districts',async t=>{
  const {WORLD}=await import('../webapp/src/games/tiranastreets/shared/world.mjs');
  const {urbanDistance}=await import('../webapp/src/games/tirana-east/terrainCore.mjs');

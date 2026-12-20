@@ -1,0 +1,202 @@
+.game-token {
+  width: 4.5rem;
+  height: auto;
+  aspect-ratio: 1;
+  user-select: none;
+  filter: drop-shadow(0 5px 4px #0005);
+}
+.gift-dialog.quick-gifts {
+  max-width: 470px;
+  background: linear-gradient(165deg, #182331, #0b111c 58%);
+  color: #f7f9ff;
+}
+.quick-gifts .gift-dialog-bar {
+  padding: 14px 16px;
+  border: none;
+}
+.quick-gifts .gift-wordmark > span {
+  color: #70e5c3;
+}
+.quick-gifts .gift-eyebrow {
+  color: #9eb6cb;
+}
+.quick-gifts .qg-search,
+.qg-players {
+  display: flex;
+  gap: 8px;
+}
+.quick-gifts .qg-search {
+  padding: 0 12px 10px;
+}
+.quick-gifts input,
+.qg-search button {
+  min-width: 0;
+  background: #080f1b;
+  border: 1px solid #304458;
+  border-radius: 12px;
+  padding: 0 10px;
+  min-height: 44px;
+  color: #eef4ff;
+}
+.quick-gifts input {
+  flex: 1;
+  width: 100%;
+  font-size: 16px;
+}
+.quick-gifts .qg-search button {
+  flex: 0 0 auto;
+  color: #94e1d0;
+  font-weight: 600;
+  font-size: 13px;
+}
+.qg-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+  padding: 3px 12px 10px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  max-height: 48dvh;
+  scroll-padding: 4px;
+}
+.quick-gifts .qg-grid button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  min-width: 0;
+  padding: 7px 3px 10px;
+  border: 1px solid #304052;
+  border-radius: 14px;
+  background: linear-gradient(160deg, #243244, #131f2e);
+  line-height: 1.25;
+}
+.quick-gifts .qg-grid button[aria-pressed='true'] {
+  border-color: #77ebcc;
+  background: linear-gradient(155deg, #22483f, #122d30);
+  box-shadow: inset 0 0 0 1px #77ebcc;
+}
+.qg-grid strong,
+.qg-grid small {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.qg-grid .game-token {
+  width: min(100%, 8.5dvh, 76px);
+}
+.qg-grid small {
+  color: #afc3d5;
+  font-size: 11px;
+}
+.qg-grid strong {
+  font-size: 12px;
+  color: #f4f7ff;
+}
+.qg-grid span {
+  font-size: 12px;
+  color: #f7d691;
+  font-weight: 700;
+}
+.qg-send {
+  padding: 11px 14px 14px;
+  background: #111e2d;
+  border-top: 1px solid #34485b;
+  overflow: auto;
+  max-height: 39dvh;
+  flex-shrink: 0;
+}
+.qg-send p,
+.qg-grid p {
+  grid-column: 1/-1;
+  margin: 2px 0 6px;
+  color: #c5d6e4;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.qg-send p b {
+  color: white;
+}
+.qg-players {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 116px), 1fr));
+}
+.quick-gifts .qg-send button,
+.gift-gear-equip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 3px;
+  padding: 9px 7px;
+  border-radius: 12px;
+  min-height: 49px;
+  background: #78ecd0;
+  color: #062423;
+  font-size: 13px;
+  font-weight: 700;
+  width: 100%;
+  overflow-wrap: anywhere;
+  line-height: 1.2;
+}
+.qg-send input {
+  margin-bottom: 8px;
+}
+.qg-send button span {
+  font-size: 12px;
+}
+.qg-send .gift-error {
+  color: #ffb1a9;
+  margin-top: 7px;
+}
+.qg-success {
+  display: grid;
+  place-items: center;
+  text-align: center;
+  padding: 36px 15px;
+  gap: 8px;
+  min-height: 240px;
+}
+.qg-success .game-token {
+  width: 112px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .qg-success .game-token {
+    animation: qg-flip 0.54s cubic-bezier(0.2, 0.9, 0.28, 1.18);
+  }
+  .qg-grid button[aria-pressed='true'] img {
+    transform: translateY(-2px) scale(1.05);
+    transition: transform 0.16s;
+  }
+}
+@keyframes qg-flip {
+  from {
+    transform: perspective(340px) rotateY(-84deg) translateY(20px) scale(0.7);
+  }
+  to {
+    transform: none;
+  }
+}
+/* Keep the second action outside the gift grid, including after a quick double tap. */
+@media (min-height: 600px) {
+  .qg-send {
+    min-height: 120px;
+  }
+}
+@media (max-height: 500px) {
+  .quick-gifts .gift-dialog-bar {
+    padding-block: 5px;
+  }
+  .qg-send {
+    padding: 6px 12px;
+  }
+  .qg-grid {
+    min-height: 68px;
+  }
+  .quick-gifts .qg-search {
+    padding-bottom: 4px;
+  }
+}

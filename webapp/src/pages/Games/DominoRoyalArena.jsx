@@ -3,6 +3,7 @@ import { createTablePlayers, fitSeatModel } from './shared/tablePlayers.js';
 import { buildArenaChair, arenaChairStyle } from '../../games/shared/arenaFurniture.js';
 import { installTonPlayGramArena } from '../../games/shared/tonPlayGramArena.js';
 import { useEffect, useState } from 'react';
+import GiftPopup from '../../components/GiftPopup.jsx';
 import SceneStartupError from '../../components/SceneStartupError.jsx';
 
 import { DOMINO_ROYAL_INLINE_STYLE } from './dominoRoyalTemplate.js';
@@ -14,6 +15,7 @@ const INLINE_STYLE_ID = 'domino-royal-inline-style';
 const importRuntime = (url) => import(/* @vite-ignore */ url);
 
 export default function DominoRoyalArena({ loadRuntime = importRuntime, onLobby }) {
+  const [giftTable, setGiftTable] = useState(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     setFailed(false);
@@ -45,7 +47,7 @@ export default function DominoRoyalArena({ loadRuntime = importRuntime, onLobby 
       .then(({ startDominoRoyal }) => {
         if (!active || !appRoot) return;
         window.__DOMINO_ROYAL_SOCKET__ = socket;
-        stopGame = startDominoRoyal(installTonPlayGramArena, createTablePlayers, fitSeatModel, buildArenaChair, arenaChairStyle, createTurnSeatFocus);
+        stopGame = startDominoRoyal(installTonPlayGramArena, createTablePlayers, fitSeatModel, buildArenaChair, arenaChairStyle, createTurnSeatFocus, setGiftTable);
         // Keep any status the game already set for its opening animation or turn.
         if (statusNode?.textContent === 'Loading Domino Royal…') statusNode.textContent = 'Ready';
       })
@@ -72,6 +74,8 @@ export default function DominoRoyalArena({ loadRuntime = importRuntime, onLobby 
 
   return (
     <div className="relative h-full w-full bg-black">
+      {giftTable && <GiftPopup open players={giftTable.players} senderIndex={giftTable.human}
+        onGiftSent={giftTable.play} onClose={()=>setGiftTable(null)}/>}
       {failed && <SceneStartupError onReload={() => window.location.reload()} onLobby={onLobby} />}
       <div id="app" />
       <div id="status" role="status">Ready</div>

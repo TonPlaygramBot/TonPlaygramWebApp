@@ -136,7 +136,8 @@ function buildHeaders(base = {}) {
 
 export async function post(path, body, token) {
   // A missing transfer response can mean a successful debit. Do not replay it.
-  const transfer = path === '/api/account/send';
+  const transfer = path === '/api/account/send' || path === '/api/account/gift' ||
+    (path === '/api/account/convert-gifts' && body?.action !== 'quote');
   const uncertain = { error: 'Transfer unconfirmed. Check your history before sending again.' };
   const headers = buildHeaders({ 'Content-Type': 'application/json' });
   if (token) headers['Authorization'] = `Bearer ${token}`;
@@ -694,6 +695,7 @@ export function sendGift(fromId, toId, gift) {
   return post('/api/account/gift', {
     fromAccount: fromId,
     toAccount: toId,
+    requestId: globalThis.crypto?.randomUUID?.(),
     gift
   });
 }

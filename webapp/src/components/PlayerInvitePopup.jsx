@@ -285,12 +285,12 @@ export default function PlayerInvitePopup({
       <GiftPopup
         open={giftOpen}
         onClose={() => setGiftOpen(false)}
-        players={[{
+        recipient={{
           id: player.accountId,
           name,
           photoUrl: player.photo || player.photoUrl || '/assets/icons/profile.svg',
           index: 0,
-        }]}
+        }}
         senderIndex={0}
       />
     </>,

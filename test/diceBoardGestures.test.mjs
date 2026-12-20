@@ -5,7 +5,7 @@ import { OrbitControls } from '../webapp/node_modules/three/examples/jsm/control
 import * as THREE from '../webapp/node_modules/three/build/three.module.js';
 import { bindDiceBoardGestures, recenterDiceBoardYaw, zoomDiceBoard } from '../webapp/src/utils/diceBoardGestures.mjs';
 
-function setup(overhead = false) {
+function setup(overhead = false, seatedZoom = false) {
   const win = new EventTarget();
   const doc = Object.assign(new EventTarget(), { defaultView: win });
   const captures = new Set();
@@ -19,6 +19,7 @@ function setup(overhead = false) {
   const state = { overhead, context: 0, zoom: 1, actions: [] };
   const gestures = bindDiceBoardGestures(canvas, {
     overhead: () => state.overhead,
+    seatedZoom,
     tapContext: () => state.context,
     look: (dx, dy) => state.actions.push(['look', dx, dy]),
     endLook: () => state.actions.push(['end']),
@@ -178,4 +179,20 @@ test('unmount removes every board, window and visibility listener', () => {
   ]) {
     for (const event of events) assert.equal(getEventListeners(target, event).length, 0, event);
   }
+});
+
+test('Ludo opts into seated zoom without leaving a pending tap or a captured finger', () => {
+  const { state, send, captures, dispose } = setup(false, true);
+  send('pointerdown', 70);
+  send('pointermove', 102);
+  send('pointerdown', 202, 2);
+  send('pointermove', 302, 2);
+  assert.equal(state.zoom, 0.5);
+  send('pointercancel', 302, 2);
+  send('pointerup', 102);
+  assert.deepEqual(state.actions, [['look', 32, 0], ['end']]);
+  assert.equal(captures.size, 0);
+  const event = send('wheel', 0, 1, { deltaY: 50 });
+  assert.ok(event.defaultPrevented && state.zoom > 0.5);
+  dispose();
 });

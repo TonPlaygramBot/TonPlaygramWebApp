@@ -2615,7 +2615,7 @@ export default function CheckersBattleRoyal() {
       onlineRef.current.side = mySide;
       onlineRef.current.opponent = opp || null;
       setOnlineOpponent(
-        opp ? { name: opp.name || 'Opponent', avatar: opp.avatar || '' } : null
+        opp ? { id: opp.id, name: opp.name || 'Opponent', avatar: opp.avatar || '' } : null
       );
       setOnlineStatus('in-game');
       setStatus(mySide === 'light' ? 'Your turn. Forced captures are enabled.' : 'Waiting for opponent move…');
@@ -2625,7 +2625,7 @@ export default function CheckersBattleRoyal() {
       if (!eventTableId || eventTableId !== tableId) return;
       const opp = remotePlayers.find((player) => String(player.id) !== String(accountId));
       if (opp) {
-        setOnlineOpponent({ name: opp.name || 'Opponent', avatar: opp.avatar || '' });
+        setOnlineOpponent({ id: opp.id, name: opp.name || 'Opponent', avatar: opp.avatar || '' });
         setOnlineStatus('connecting');
         setStatus('Opponent joined. Starting match…');
       } else if (!onlineRef.current.synced) {
@@ -2640,7 +2640,7 @@ export default function CheckersBattleRoyal() {
       const self = remotePlayers.find((player) => String(player.id) === String(accountId));
       if (self?.side === 'light' || self?.side === 'dark') onlineRef.current.side = self.side;
       const opponent = remotePlayers.find((player) => String(player.id) !== String(accountId));
-      if (opponent) setOnlineOpponent({ name: opponent.name || 'Opponent', avatar: opponent.avatar || '' });
+      if (opponent) setOnlineOpponent({ id: opponent.id, name: opponent.name || 'Opponent', avatar: opponent.avatar || '' });
       const nextMoveSeq = Number(moveSeq);
       if (Number.isFinite(nextMoveSeq) && nextMoveSeq < lastAppliedMoveSeqRef.current) return;
       const previousMoveSeq = lastAppliedMoveSeqRef.current;
@@ -3453,6 +3453,10 @@ export default function CheckersBattleRoyal() {
 
       <div className="pointer-events-auto">
         <GiftPopup
+          seatFlight={false}
+          players={mode === 'online'
+            ? onlineStatus === 'in-game' && onlineOpponent?.id ? [{...onlineOpponent, index: 1}] : []
+            : [{index: 1, name: 'Computer', isAI: true}]}
           open={showGift}
           onClose={() => setShowGift(false)}
           onGiftSent={({ gift }) => {

@@ -9,7 +9,7 @@ import { clone as cloneSkeleton } from '/vendor/three/examples/jsm/utils/Skeleto
 import './flag-emojis.js';
 
 // Keep one game instance per mount even when the browser caches this module.
-export function startDominoRoyal(installTonPlayGramArena, createTablePlayers, fitSeatModel, buildArenaChair, arenaChairStyle, createTurnSeatFocus) {
+export function startDominoRoyal(installTonPlayGramArena, createTablePlayers, fitSeatModel, buildArenaChair, arenaChairStyle, createTurnSeatFocus, showGifts) {
 const instanceListeners = new AbortController();
 const listenerSignal = instanceListeners.signal;
 const urlParams = new URLSearchParams(window.location.search);
@@ -11394,6 +11394,24 @@ function updateGiftCost() {
 }
 
 function openGiftModal() {
+  if (showGifts) {
+    const names = getSeatUsernames(N);
+    const players = Array.from({length:N},(_,index)=>{
+      const seat = DOMINO_ONLINE_MODE ? DOMINO_ONLINE_MATCH?.players?.[index] : null;
+      return {
+        index, name:names[index], id:seat?.accountId || seat?.id,
+        isAI: !!seat?.isAI || (!DOMINO_ONLINE_MODE && index!==human)
+      };
+    });
+    showGifts({players,human,play:({from,to,gift})=>{
+      if (listenerSignal.aborted) return;
+      animateGift(from,to,gift);
+      if(GIFT_SOUNDS[gift.id]) playEffectSound(GIFT_SOUNDS[gift.id],{
+        delay:gift.id==='bullseye'?2500:0
+      });
+    }});
+    return;
+  }
   populateGiftPlayers();
   populateGiftTiers();
   updateGiftCost();

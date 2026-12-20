@@ -218,6 +218,50 @@ test('applause narrows to a palm-width gap across shoulder variations and reduce
   } finally {crowd.dispose();}
 });
 
+test('pondering fans keep either hand under a moving chin rather than at a fixed elbow angle',()=>{
+  const crowd=createArenaSpectators(THREE,seats);
+  try{
+    const [mesh]=crowd.group.children;
+    const {gesture,armL,armR,reach}=mesh.geometry.attributes;
+    const x=new THREE.Vector3(1,0,0), y=new THREE.Vector3(0,1,0), z=new THREE.Vector3(0,0,1);
+    const tip=new THREE.Vector3(), chin=new THREE.Vector3(), elbow=new THREE.Vector3();
+    const holds=new Map();
+    for(let frame=0;frame<120;frame++) {
+      crowd.update(frame/12);
+      for(let i=0;i<mesh.count;i++){
+        for(const side of [-1,1]){
+          const arm=side<0?armL:armR;
+          if(arm.getZ(i)>-.88)continue;
+          const tilt=side<0?reach.getY(i):reach.getW(i);
+          const shoulder=.17+.022*(gesture.getW(i)%1-.5);
+          // Mirror the ring, joint and neck transforms independently in
+          // chest space. Leaning after both transforms preserves contact.
+          elbow.set(0,-.267,0).applyAxisAngle(x,-Math.atan2(arm.getY(i),arm.getX(i)));
+          tip.set(-side*.015,-.388,-.008).applyAxisAngle(z,-Math.asin(tilt))
+            .applyAxisAngle(x,-Math.atan2(arm.getW(i),arm.getZ(i))).add(elbow);
+          tip.x+=side*shoulder;
+          tip.y+=.49;
+          tip.z+=.008;
+          chin.set(side*.019,-.047,.076).applyAxisAngle(x,-Math.asin(gesture.getZ(i)))
+            .applyAxisAngle(y,Math.asin(gesture.getY(i)));
+          chin.y+=.654;
+          chin.z+=.027;
+          if(tip.distanceTo(chin)>.001)continue;
+          const hold=holds.get(i)??{side,count:0,low:1,high:-1};
+          hold.count++;
+          hold.low=Math.min(hold.low,chin.x);
+          hold.high=Math.max(hold.high,chin.x);
+          holds.set(i,hold);
+        }
+      }
+    }
+    for(const side of [-1,1]){
+      const sustained=[...holds.values()].filter(h=>h.side===side && h.count>=8 && h.high-h.low>.004);
+      expect(sustained.length).toBeGreaterThan(8);
+    }
+  }finally{crowd.dispose();}
+});
+
 test('each palm ends in four separate tapered fingertips mirrored across both forearms',()=>{
   const crowd=createArenaSpectators(THREE,seats.slice(0,1));
   try {

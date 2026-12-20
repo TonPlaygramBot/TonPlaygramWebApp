@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createTennisRacket } from '../shared/racketEquipment';
 import { BULL, OUTER, type ServeChallenge } from './serveChallenge';
 import type { RallyPlayback } from './replay';
 import { incomingBounce, placementGuide } from './courtRead';
@@ -34,10 +35,8 @@ type Actor = {
   across: number;
   ahead: number;
   marker: THREE.Mesh;
-  racket: THREE.Group;
-  hoop: THREE.MeshStandardMaterial;
   asset: string;
-};
+} & ReturnType<typeof createTennisRacket>;
 export class TennisRenderer {
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(39, 1, 0.1, 160);
@@ -501,63 +500,6 @@ export class TennisRenderer {
     marker.rotation.x = -Math.PI / 2;
     marker.position.y = 0.05;
     group.add(marker);
-    const racket = new THREE.Group();
-    const head = new THREE.Mesh(
-      new THREE.TorusGeometry(0.181, 0.017, 8, 32),
-      new THREE.MeshStandardMaterial({
-        color: seat === this.seat ? 0xdcff47 : 0xff8168,
-        metalness: 0.4,
-        roughness: 0.3
-      })
-    );
-    head.scale.y = 1.22;
-    head.position.y = 0.5;
-    racket.add(head);
-    for (const edge of [-1,1]) {
-      const throat = new THREE.Mesh(
-        new THREE.CylinderGeometry(.013,.016,.235,7), head.material
-      );
-      throat.position.set(edge*.058,.234,0);
-      throat.rotation.z=-edge*.51;
-      racket.add(throat);
-    }
-    const grip = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.024, 0.029, 0.235, 8),
-      new THREE.MeshStandardMaterial({ color: 0xeeeeeb })
-    );
-    grip.position.y = .04;
-    racket.add(grip);
-    const strings: number[] = [];
-    for (let n = -0.16; n <= 0.17; n += 0.04) {
-      const len = Math.sqrt(0.181 * 0.181 - n * n);
-      strings.push(
-        n,
-        -len * 1.2,
-        0,
-        n,
-        len * 1.2,
-        0,
-        -len,
-        n * 1.2,
-        0,
-        len,
-        n * 1.2,
-        0
-      );
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(strings, 3));
-    geo.translate(0, 0.5, 0);
-    racket.add(
-      new THREE.LineSegments(
-        geo,
-        new THREE.LineBasicMaterial({
-          color: 0xe6eada,
-          transparent: true,
-          opacity: 0.42
-        })
-      )
-    );
     const actor: Actor = {
       root: group,
       model: null,
@@ -568,12 +510,11 @@ export class TennisRenderer {
       across: 0,
       ahead: 0,
       marker,
-      racket,
-      hoop: head.material,
+      ...createTennisRacket(seat === this.seat ? 0xdcff47 : 0xff8168),
       asset: ''
     };
     this.actors[seat] = actor;
-    group.add(racket);
+    group.add(actor.racket);
     await this.loadActorModel(actor, seat);
   }
   setLocalSeat(seat: Seat) {
@@ -766,8 +707,10 @@ export class TennisRenderer {
       a.lastX = a.root.position.x;
       a.lastZ = a.root.position.z;
       a.stride += distance * 4.55;
+      a.racket.visible = !!a.rig;
       if (a.rig)
         poseAthlete(a.rig, a.root, a.racket, s, i as Seat, a.stride, a.across, a.ahead);
+      a.updateStrings(s.time - p.swingAt, this.reducedMotion);
       if (a.marker.material instanceof THREE.MeshBasicMaterial) {
         a.marker.material.opacity =
           s.phase === 'serve' && s.score.server === i ? 0.9 : 0.55;

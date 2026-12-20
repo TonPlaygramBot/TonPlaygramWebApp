@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {lightLeafCards,softenCanopySun} from './leafCardShape';
-export {foldLeafCards,lightLeafCards} from './leafCardShape';
+import {CanopyBreeze} from './CanopyBreeze';
+export {foldLeafCards,lightLeafCards,softenCanopySun} from './leafCardShape';
 import {updateActiveTreeInstances} from './DistantBroadleafLayer';
 import type {ImportedTree} from './ImportedTreeLayer';
 
@@ -57,7 +58,7 @@ const tones=['#1e3522','#284426','#36532d','#435f30','#527039','#648240','#7b944
 // A forked shoot with pairs of leaves attached to the twigs. Shade one
 // side of each blade at close range. At card scale paint only its silhouette.
 function leaves(ctx:CanvasRenderingContext2D,x:number,y:number,w:number,h:number,seed:number,shade:number,dense:boolean){
- const arms=dense?12:6,pairs=dense?6:3,leavesPerTwig=dense?11:3;
+ const arms=dense?12:6,pairs=dense?6:3,leavesPerTwig=dense?8:3;
  const fine=dense&&typeof ctx.quadraticCurveTo==='function';
  function stem(x1:number,y1:number,x2:number,y2:number,width:number){
   if(!fine)return;
@@ -77,17 +78,18 @@ function leaves(ctx:CanvasRenderingContext2D,x:number,y:number,w:number,h:number
    const light=shade+.26*(y-cy)/h+.27*(hash(t+3)-.56);
    for(let l=0;l<leavesPerTwig;l++){
     const s=t+l,b=a+(l%2?1:-1)*(.54+hash(s+9)*1.23);
-    const length=(dense?.056:.14)*(1+.87*hash(s+3));
+    const length=(dense?.064:.14)*(1+.87*hash(s+3));
     const bx=cx+w*tw*l/leavesPerTwig*Math.cos(a),by=cy+h*tw*l/leavesPerTwig*Math.sin(a);
     const tone=T.MathUtils.clamp(Math.floor((light-.41)*9+(hash(s+15)-.5)*4),0,8);
     ctx.fillStyle=tones[tone];ctx.beginPath();
     if(fine){
      const vx=w*length*Math.cos(b),vy=h*length*Math.sin(b),midX=bx+.5*vx,midY=by+.5*vy;
-     // Lit margin and a tapered tip. The centre seam follows the blade.
-     ctx.moveTo(bx,by);ctx.quadraticCurveTo(midX-vy*.52,midY+vx*.52,bx+vx,by+vy);
-     ctx.quadraticCurveTo(midX+vy*.43,midY-vx*.43,bx,by);ctx.fill();
-     ctx.fillStyle=tones[Math.min(8,tone+1)];ctx.beginPath();ctx.moveTo(bx,by);
-     ctx.quadraticCurveTo(midX-vy*.52,midY+vx*.52,bx+vx,by+vy);
+     // Distinct curled blades catch light on alternating sides of a shoot.
+     const curl=(.45+.38*hash(s+6))*(l%2?1:-1);
+     ctx.moveTo(bx,by);ctx.quadraticCurveTo(midX-vy*curl,midY+vx*curl,bx+vx,by+vy);
+     ctx.quadraticCurveTo(midX+vy*curl*.72,midY-vx*curl*.72,bx,by);ctx.fill();
+     ctx.fillStyle=tones[Math.min(8,tone+2)];ctx.beginPath();ctx.moveTo(bx,by);
+     ctx.quadraticCurveTo(midX-vy*curl,midY+vx*curl,bx+vx,by+vy);
     }else{
      ctx.ellipse(bx,by,w*length*.64,h*length*.36,b,0,Math.PI*2);
     }
@@ -149,6 +151,7 @@ export function crownGeometry(upright:boolean){
 /** One leaf-only instanced batch per imported profile. The original model
  * owns every trunk, the close/medium distance decision and all shadows. */
 export class CrownFoliage {
+ readonly breeze=new CanopyBreeze();
  private maps=shared??=makeMaps();
  readonly atlas=this.maps.atlas;
  readonly twig=this.maps.twig;
@@ -156,7 +159,12 @@ export class CrownFoliage {
  private transform=new T.Object3D();
  private batches=new Map<boolean,T.InstancedMesh>();
  private dead=false;
- constructor(private group:T.Group,leafLight=false){this.maps.owners++;lightLeafCards(this.material);if(leafLight)softenCanopySun(this.material);}
+ constructor(private group:T.Group,leafLight=false){
+  this.maps.owners++;
+  lightLeafCards(this.material);
+  if(leafLight)softenCanopySun(this.material);
+  this.breeze.paint(this.material);
+ }
  begin(){for(const mesh of this.batches.values())mesh.count=0;}
  add(t:ImportedTree){
   if(this.dead||t.shape==='column')return;
@@ -187,7 +195,7 @@ export class CrownFoliage {
   if(this.dead)return;
   this.dead=true;
   for(const mesh of this.batches.values()){mesh.removeFromParent();mesh.dispose();mesh.geometry.dispose();}
-  this.batches.clear();this.material.dispose();
+  this.batches.clear();this.breeze.dispose();this.material.dispose();
   if(--this.maps.owners===0){this.maps.atlas.dispose();this.maps.twig.dispose();shared=undefined;}
  }
 }

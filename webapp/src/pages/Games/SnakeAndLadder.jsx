@@ -3383,7 +3383,7 @@ export default function SnakeAndLadder() {
             <GiftPopup
               open={showGift}
               onClose={() => setShowGift(false)}
-            players={players.map((p, i) => ({ ...p, index: i, name: getPlayerName(i) }))}
+            players={players.map((p, i) => ({ ...p, index: i, isAI: !isMultiplayer && i > 0, name: getPlayerName(i) }))}
               senderIndex={myIdx}
               onGiftSent={({ from, to, gift }) => {
                 const start = document.querySelector(`[data-player-index="${from}"]`);

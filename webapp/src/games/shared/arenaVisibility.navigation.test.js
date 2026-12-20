@@ -143,3 +143,23 @@ test('a wide gallery preserves the metre scale and selects the facing bank on ei
     expect(counts[1]).toBe(counts[0]);
   } finally {venue.dispose();context.mockRestore();}
 });
+
+test('approaching either glazed gallery keeps spectators visible up to the pane',()=>{
+  const context=vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue(null);
+  const scene=new T.Scene();
+  const venue=installTonPlayGramArena(scene,null,{layout:'gallery',radius:9,unitsPerMetre:1});
+  try{
+    scene.updateMatrixWorld(true);
+    const mesh=venue.group.getObjectByName('Audience · seated fans');
+    const {eyeLimit,arenaEye}=mesh.material.uniforms;
+    for(const side of [-1,1]){
+      const camera=cameraAt([side*8.25,3,-1.5],[side*13,3,-1.5]);
+      scene.onBeforeRender(null,scene,camera);
+      expect(mesh.count).toBeGreaterThan(0);
+      expect(side*arenaEye.value.x).toBeCloseTo(5.5);
+      const glass=venue.group.children.find(m=>m.material?.transparent && m.position.x*side>0);
+      expect(eyeLimit.value).toBeCloseTo(side*glass.position.x);
+      expect(eyeLimit.value).toBeGreaterThan(side*arenaEye.value.x);
+    }
+  }finally{venue.dispose();context.mockRestore();}
+});

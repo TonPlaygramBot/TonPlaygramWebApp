@@ -6,9 +6,10 @@ import { v4 as uuidv4 } from 'uuid';
  *
  * @param {string} giftId - Gift identifier
  * @param {string} toAccount - Receiver wallet/account address
+ * @param {string} [requestId] Stable checkout reference for providers that support idempotency.
  * @returns {Promise<string>} Resolves to minted NFT token ID
  */
-export async function mintGiftNFT(giftId, toAccount) {
+export async function mintGiftNFT(giftId, toAccount, requestId) {
   const base = process.env.NFT_API_BASE_URL;
   // When no external service is configured we generate a dummy token ID
   if (!base) {
@@ -18,7 +19,12 @@ export async function mintGiftNFT(giftId, toAccount) {
   const resp = await fetch(url, {
     method: 'POST',
     ...withProxy({
-      headers: { 'Content-Type': 'application/json' },
+      // This call runs while the wallet write is held in a transaction.
+      signal: AbortSignal.timeout(15000),
+      headers: {
+        'Content-Type': 'application/json',
+        ...(requestId ? { 'Idempotency-Key': requestId } : {})
+      },
       body: JSON.stringify({ giftId, toAccount }),
     }),
   });

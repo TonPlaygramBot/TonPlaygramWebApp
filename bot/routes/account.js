@@ -7,7 +7,6 @@ import { optionalAuthenticate } from '../middleware/auth.js';
 import { verifyRequestedIdentity, identityOwnsUser, sendIdentityError } from '../middleware/accountIdentity.js';
 import {
   ensureTransactionArray,
-  calculateBalance,
   resolveAccountBalance
 } from '../utils/userUtils.js';
 import bot from '../bot.js';
@@ -17,9 +16,7 @@ import {
   sendDepositNotification,
   sendStorePurchaseNotification
 } from '../utils/notifications.js';
-import NFT_GIFTS from '../utils/nftGifts.js';
-
-import { mintGiftNFT } from '../utils/nftService.js';
+import { GiftError, purchaseGift, convertOwnedGifts } from '../utils/accountGifts.js';
 import { generateWalletAddress } from '../utils/wallet.js';
 import { fetchTelegramInfo } from '../utils/telegram.js';
 import { applyStoreItemDelivery, includesRetiredEnvironment } from './store.js';
@@ -371,102 +368,38 @@ router.post('/send', authenticate, async (req, res) => {
   }
 });
 
-// Send a gift using account ids
-router.post('/gift', authenticate, async (req, res) => {
-  const { fromAccount, toAccount, gift } = req.body;
-  if (!fromAccount || !toAccount || !gift) {
-    return res
-      .status(400)
-      .json({ error: 'fromAccount, toAccount and gift required' });
-  }
-
-  const g = NFT_GIFTS.find((x) => x.id === gift);
-  if (!g) return res.status(400).json({ error: 'invalid gift' });
-
-  const sender = await User.findOne({ accountId: fromAccount });
-  if (!sender || sender.balance < g.price) {
-    return res.status(400).json({ error: 'insufficient balance' });
-  }
-  if (!canAccessUser(req, sender)) {
-    return res.status(403).json({ error: 'forbidden' });
-  }
-
-  let receiver = await User.findOne({ accountId: toAccount });
-  if (!receiver) receiver = new User({ accountId: toAccount });
-
-  ensureTransactionArray(sender);
-  ensureTransactionArray(receiver);
-  if (!Array.isArray(receiver.gifts)) receiver.gifts = [];
-
-  let nftTokenId;
-  try {
-    nftTokenId = await mintGiftNFT(g.id, receiver.walletAddress);
-  } catch (err) {
-    console.error('Failed to mint gift NFT:', err.message);
-    return res.status(500).json({ error: 'failed to mint NFT' });
-  }
-
-  sender.balance -= g.price;
-
-  const txDate = new Date();
-  const senderTx = {
-    amount: -g.price,
-    type: 'gift',
-    token: 'TPG',
-    status: 'delivered',
-    date: txDate,
-    toAccount: String(toAccount),
-    detail: gift,
-    category: String(g.tier)
-  };
-  sender.transactions.push(senderTx);
-
-  const giftEntry = {
-    _id: uuidv4(),
-    gift: g.id,
-    price: g.price,
-    tier: g.tier,
-    fromAccount: String(fromAccount),
-    fromName: sender.nickname || sender.firstName || '',
-    date: txDate,
-    nftTokenId
-  };
-  receiver.gifts.push(giftEntry);
-
-  const receiverTx = {
-    amount: 0,
-    type: 'gift-receive',
-    token: 'TPG',
-    status: 'pending',
-    date: txDate,
-    fromAccount: String(fromAccount),
-    fromName: sender.nickname || sender.firstName || '',
-    giftId: giftEntry._id,
-    detail: gift,
-    category: String(g.tier)
-  };
-  receiver.transactions.push(receiverTx);
-
-  await sender.save();
-  await receiver.save();
-
-  if (receiver.telegramId) {
+// Compatibility account headers alone never establish gift ownership.
+// Keep server credentials and signed Telegram or Google clients supported.
+function accountGift(operation) {
+  return async (req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    let claims;
     try {
-      await sendGiftNotification(
-        bot,
-        receiver.telegramId,
-        g,
-        sender.nickname || sender.firstName || String(fromAccount),
-        txDate,
-        { senderPhoto: sender.photo }
-      );
-    } catch (err) {
-      console.error('Failed to send Telegram notification:', err.message);
+      claims = isPrivileged(req) ? { apiToken: true } : await verifyRequestedIdentity(req);
+    } catch (error) {
+      return sendIdentityError(res, error);
     }
-  }
+    try {
+      const { notification, ...result } = await operation(req.body || {}, claims);
+      if (notification) {
+        const { telegramId, gift, from, date, senderPhoto } = notification;
+        // The gift is committed. A slow Telegram receipt must not stall
+        // checkout or turn an already delivered purchase into a retry.
+        sendGiftNotification(bot, telegramId, gift, from, date, { senderPhoto }).catch(error => {
+          console.error('Failed to send gift notification:', error.message);
+        });
+      }
+      return res.json(result);
+    } catch (error) {
+      if (error instanceof GiftError) return res.status(error.status).json({ error: error.message });
+      console.error('Gift operation failed:', error.name, error.code);
+      return res.status(503).json({ error: 'Gift operation unavailable. Check your collection before retrying.' });
+    }
+  };
+}
 
-  res.json({ balance: sender.balance, transaction: senderTx });
-});
+router.post('/gift', optionalAuthenticate, accountGift(purchaseGift));
+router.post('/convert-gifts', optionalAuthenticate, accountGift(convertOwnedGifts));
 
 router.post('/store-purchase', authenticate, async (req, res) => {
   const { accountId, fromAccount, bundle, txHash } = req.body;
@@ -568,136 +501,6 @@ router.post('/store-purchase', authenticate, async (req, res) => {
       unsupported: delivery.unsupported.length
     }
   });
-});
-
-// Convert received gifts to TPG
-router.post('/convert-gifts', authenticate, async (req, res) => {
-  const { accountId, giftIds, action = 'burn', toAccount } = req.body;
-  if (!accountId || !Array.isArray(giftIds)) {
-    return res.status(400).json({ error: 'accountId and giftIds required' });
-  }
-
-  const user = await User.findOne({ accountId });
-  if (!user) return res.status(404).json({ error: 'account not found' });
-  if (!canAccessUser(req, user)) {
-    return res.status(403).json({ error: 'forbidden' });
-  }
-
-  ensureTransactionArray(user);
-  if (!Array.isArray(user.gifts)) user.gifts = [];
-
-  const selected = user.gifts.filter((g) => giftIds.includes(g._id));
-  if (selected.length === 0) {
-    return res.json({ balance: user.balance, gifts: user.gifts });
-  }
-
-  const txDate = new Date();
-
-  if (action === 'transfer') {
-    if (!toAccount) {
-      return res.status(400).json({ error: 'toAccount required for transfer' });
-    }
-    let receiver = await User.findOne({ accountId: toAccount });
-    if (!receiver) receiver = new User({ accountId: toAccount });
-
-    ensureTransactionArray(receiver);
-    if (!Array.isArray(receiver.gifts)) receiver.gifts = [];
-
-    for (const g of selected) {
-      const pendingIndex = user.transactions.findIndex(
-        (t) =>
-          t.giftId === g._id &&
-          t.type === 'gift-receive' &&
-          t.status === 'pending'
-      );
-      if (pendingIndex !== -1) {
-        user.transactions.splice(pendingIndex, 1);
-      }
-
-      const entry = {
-        _id: g._id,
-        gift: g.gift,
-        price: g.price,
-        tier: g.tier,
-        fromAccount: String(user.accountId),
-        fromName: user.nickname || user.firstName || '',
-        date: txDate
-      };
-      receiver.gifts.push(entry);
-
-      receiver.transactions.push({
-        amount: 0,
-        type: 'gift-receive',
-        token: 'TPG',
-        status: 'pending',
-        date: txDate,
-        fromAccount: String(user.accountId),
-        fromName: user.nickname || user.firstName || '',
-        giftId: entry._id,
-        detail: g.gift,
-        category: String(g.tier)
-      });
-
-      user.transactions.push({
-        amount: 0,
-        type: 'gift-transfer',
-        token: 'TPG',
-        status: 'delivered',
-        date: txDate,
-        toAccount: String(toAccount),
-        toName: receiver.nickname || receiver.firstName || '',
-        giftId: entry._id,
-        detail: g.gift,
-        category: String(g.tier)
-      });
-    }
-
-    user.gifts = user.gifts.filter((g) => !giftIds.includes(g._id));
-    await user.save();
-    await receiver.save();
-
-    return res.json({ balance: user.balance, gifts: user.gifts });
-  } else {
-    for (const g of selected) {
-      const pendingIndex = user.transactions.findIndex(
-        (t) =>
-          t.giftId === g._id &&
-          t.type === 'gift-receive' &&
-          t.status === 'pending'
-      );
-      if (pendingIndex !== -1) {
-        user.transactions.splice(pendingIndex, 1);
-      }
-      const fee = Math.round(g.price * 0.1);
-      const net = g.price - fee;
-      user.transactions.push({
-        amount: net,
-        type: 'gift-receive',
-        token: 'TPG',
-        status: 'delivered',
-        date: txDate,
-        fromAccount: g.fromAccount,
-        fromName: g.fromName,
-        detail: g.gift,
-        category: String(g.tier),
-        giftId: g._id
-      });
-      user.transactions.push({
-        amount: -fee,
-        type: 'gift-fee',
-        token: 'TPG',
-        status: 'delivered',
-        date: txDate,
-        detail: g.gift
-      });
-    }
-
-    user.gifts = user.gifts.filter((g) => !giftIds.includes(g._id));
-    user.balance = calculateBalance(user);
-    await user.save();
-
-    return res.json({ balance: user.balance, gifts: user.gifts });
-  }
 });
 
 // List transactions by account id
