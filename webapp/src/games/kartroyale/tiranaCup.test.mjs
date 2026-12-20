@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import {classifyCup, cupStandings, cupGrid, CUP_STAGES, CUP_KEY, CUP_GRID, saveCup, readCup} from './tiranaCup.mjs';
 
 function finish(index, order=CUP_GRID) {
+  // The local race ends when the player crosses. Everyone ahead has already finished.
+  const playerPlace = order.indexOf('you');
   return {playerId:'you',trackId:CUP_STAGES[index].id,online:false,
-    racers:order.map((id,i)=>({id,finished:i===0}))};
+    racers:order.map((id,i)=>({id,finished:i<=playerPlace}))};
 }
 
 test('one result per leg with a reverse grid, points for active rivals and no TPG side effects',()=>{
@@ -12,6 +14,7 @@ test('one result per leg with a reverse grid, points for active rivals and no TP
   assert.deepEqual(cupGrid(first),CUP_GRID.slice().reverse());
   assert.equal(classifyCup(first,finish(0)),null);
   const second = classifyCup(first,finish(1,cupGrid(first)));
+  assert.deepEqual(cupStandings(second).find(r => r.id === 'you').points, [10, 1]);
   const third = classifyCup(second,finish(2));
   assert.equal(cupStandings(third)[0].total,21);
   assert.equal(classifyCup(third,finish(2)),null);

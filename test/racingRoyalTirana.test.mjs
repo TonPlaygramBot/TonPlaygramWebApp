@@ -6,6 +6,7 @@ import {
   resolveWallContact
 } from '../webapp/src/games/kartroyale/collisions.mjs';
 import { URBAN_RACE_ROUTES as TIRANA_ROUTES } from '../webapp/src/games/kartroyale/urban-race-routes.mjs';
+import { routeLength } from '../webapp/src/games/kartroyale/grandRouteCore.mjs';
 import { WORLD } from '../webapp/src/games/tiranastreets/shared/world.mjs';
 import {
   launchFood,
@@ -55,7 +56,11 @@ test('city circuits are available and retain closed, unique mapped street paths'
     );
     const track = makeTrack(route.id);
     assert.ok(track.points.length >= 360 && track.points.length % 4 === 0);
-    assert.ok(track.length > 500 && track.length < 1800);
+    // The catalogue includes long arterial loops. Measure every circuit
+    // against its own closed OSM path, including the last edge to the start.
+    const mapped = routeLength(route.points);
+    assert.ok(track.length > 500 && track.length < 2600, route.id);
+    assert.ok(Math.abs(track.length - mapped) < mapped * .005, route.id);
     for (const p of track.points)
       assert.ok(
         Number.isFinite(p.x) && Number.isFinite(p.z) && Number.isFinite(p.yaw)

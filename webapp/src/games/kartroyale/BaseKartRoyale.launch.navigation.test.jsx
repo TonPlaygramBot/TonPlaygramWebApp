@@ -11,7 +11,7 @@ vi.mock('./renderer',()=>({KartRenderer:class{
  load=vi.fn(async()=>{});setColor=vi.fn();setKart=vi.fn();setQuality=vi.fn();setRoadWeather=vi.fn();setCameraMode=vi.fn();
  setDrivingLine=vi.fn();setRearView=vi.fn();playLocalReplay=vi.fn(()=>true);stopLocalReplay=vi.fn();
  startSectorPractice=vi.fn(()=>true);endSectorPractice=vi.fn();
- networkInput=vi.fn(()=>this.input);networkState=vi.fn();showGarage=vi.fn();startLocal=vi.fn();enableGridLaunch=vi.fn();enableRivalRun=vi.fn();followCircuitPace=vi.fn();enableLapGhost=vi.fn();startCaptainDuel=vi.fn();startFirstBattleCareer=vi.fn();startDriftBattleCareer=vi.fn();startCombatRace=vi.fn();queueRecovery=vi.fn();queueCombatReload=vi.fn();queueCombatPulse=vi.fn();pause=vi.fn();clearInput=vi.fn(()=>{this.input={};this.combatInput={reload:false};});destroy=vi.fn();
+ networkInput=vi.fn(()=>this.input);networkState=vi.fn();showGarage=vi.fn();startLocal=vi.fn();startTiranaCup=vi.fn();enableGridLaunch=vi.fn();enableRivalRun=vi.fn();followCircuitPace=vi.fn();enableLapGhost=vi.fn();startCaptainDuel=vi.fn();startFirstBattleCareer=vi.fn();startDriftBattleCareer=vi.fn();startCombatRace=vi.fn();queueRecovery=vi.fn();queueCombatReload=vi.fn();queueCombatPulse=vi.fn();pause=vi.fn();clearInput=vi.fn(()=>{this.input={};this.combatInput={reload:false};});destroy=vi.fn();
 }}));
 vi.mock('./audio',()=>({KartAudio:class{unlock(){}update(){}silence(){}beep(){}destroy(){}setMuted(){}}}));
 import BaseKartRoyale from './BaseKartRoyale';
@@ -673,4 +673,47 @@ it('reports clean corners in the existing HUD only for a local AI circuit',async
       expect(cue()).toBeNull();
     }
   }finally{await act(async()=>root.unmount());host.remove();localStorage.clear();}
+});
+
+it('resumes only completed Cup rounds, preserves the selected circuit and isolates career records',async()=>{
+ const {CUP_GRID,CUP_STAGES,CUP_KEY}=await import('./tiranaCup.mjs');
+ localStorage.clear();
+ const host=document.createElement('div');document.body.append(host);
+ const root=createRoot(host);
+ const tap=async selector=>{const el=host.querySelector(selector);expect(el).toBeTruthy();await act(async()=>el.click());};
+ const play=async()=>{await tap('.rr-cup-entry');await tap('.rr-cup-go');};
+ const finish=async i=>{
+  const result={trackId:CUP_STAGES[i].id,online:false,playerId:'you',elapsed:33+i,
+    racers:CUP_GRID.map((id,index)=>({id,finished:!index,finishTime:33}))};
+  await act(async()=>{harness.game.onFinish(result);harness.game.onFinish(result);});
+  expect(host.querySelectorAll('.rr-points tbody tr')).toHaveLength(6);
+  expect(JSON.parse(localStorage.getItem(CUP_KEY))).toHaveLength(i+1);
+ };
+ try{
+  await act(async()=>root.render(<BaseKartRoyale/>));
+  const initial=new Map(Object.entries(localStorage));
+  const circuit=host.querySelector('.kr-track-selector h3').textContent;
+  await play();
+  expect(harness.game.startTiranaCup).toHaveBeenCalledWith([]);
+  expect(host.querySelector('.rr-lap').textContent).toContain('CUP 1 / 3');
+  await finish(0);
+  await tap('.rr-cup-go');
+  expect(host.querySelector('.rr-lap').textContent).toContain('CUP 2 / 3');
+  expect(host.querySelector('.kart-item')).toBeNull();
+  await tap('[aria-label="Pause menu"]');
+  await clickText(host,'RETURN TO GARAGE');
+  expect(host.querySelector('.rr-cup-entry').textContent).toContain('Resume');
+  await play();
+  expect(harness.game.startTiranaCup.mock.calls.at(-1)[0]).toHaveLength(1);
+  await finish(1);
+  await tap('.rr-cup-go');
+  expect(host.querySelector('.rr-lap').textContent).toContain('CUP 3 / 3');
+  await finish(2);
+  expect(host.querySelector('.rr-cup-finish').textContent).toContain('Cup winner!');
+  await clickText(host,'BACK TO GARAGE');
+  expect(host.querySelector('.kr-track-selector h3').textContent).toEqual(circuit);
+  expect(new Map(Object.entries(localStorage).filter(([k])=>k!==CUP_KEY))).toEqual(initial);
+  await play();
+  expect(harness.game.startTiranaCup.mock.calls.at(-1)[0]).toEqual([]);
+ }finally{await act(async()=>root.unmount());host.remove();localStorage.clear();}
 });

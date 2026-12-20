@@ -50,6 +50,27 @@ export function createKartStage(){
   }
   group.add(ticks);
 
+  // Curved pit wall behind the turntable. Only three extra instanced draws.
+  const ribMaterial = new T.MeshStandardMaterial({ color:0x1b2830, metalness:.42, roughness:.47 });
+  const ribs = new T.InstancedMesh(new T.BoxGeometry(.18,3.8,.18),ribMaterial,65);
+  const bands = new T.InstancedMesh(new T.BoxGeometry(.53,.028,.025),trim,25);
+  const panels = new T.InstancedMesh(new T.BoxGeometry(.083,1.55,.08),
+    new T.MeshBasicMaterial({color:0xb4d5db,toneMapped:false}),12);
+  for(const mesh of [ribs,bands,panels]){
+    for(let i=0;i<mesh.count;i++){
+      const span=mesh===panels ? (Math.floor(i/3)-1.5)*.6+(i%3-1)*.044 :
+        (i/(mesh.count-1)-.5)*2.7;
+      const yaw=.608+span;
+      const radius=mesh===ribs?4.5:4.38;
+      m.position.set(-Math.sin(yaw)*radius,mesh===bands?.15:mesh===ribs?1.7:1.25,-Math.cos(yaw)*radius);
+      m.rotation.set(0,yaw,mesh===panels?-.34:0,'YXZ');
+      m.scale.setScalar(1);
+      m.updateMatrix();
+      mesh.setMatrixAt(i,m.matrix);
+    }
+    group.add(mesh);
+  }
+
   const contact=new T.Mesh(new T.PlaneGeometry(2.3,2.66),new T.MeshBasicMaterial({
     color:0x01060a,map:contactMap(),opacity:.88,transparent:true,depthWrite:false
   }));
