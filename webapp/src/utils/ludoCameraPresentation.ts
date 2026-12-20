@@ -39,6 +39,40 @@ export function resolveLudoFirearmCameraPose({ muzzle, target, singleShot = fals
   };
 }
 
+// Use the same progress as the mesh and shatter effect, even on a frame
+// that skips straight from flight to impact. The firing hand may already
+// be lowering the prop before the last round reaches the piece.
+export const LUDO_IMPACT_PROGRESS = 0.985;
+
+export function resolveLudoVolleyCameraPose(
+  shoulder: Parameters<typeof resolveLudoFirearmCameraPose>[0],
+  round: { muzzle: Vector3; target: Vector3; projectile: Vector3; progress: number } | null,
+  followStart: number
+): LudoCinematicPose {
+  if (!round || round.progress <= followStart) return resolveLudoFirearmCameraPose(shoulder);
+  const { muzzle, target, projectile, progress } = round;
+  if (progress >= LUDO_IMPACT_PROGRESS) {
+    return resolveLudoFirearmCameraPose({ muzzle, target, phase: 'impact' });
+  }
+  const flight = resolveLudoFirearmCameraPose({
+    muzzle, target, projectile, singleShot: shoulder.singleShot, phase: 'projectile'
+  });
+  // Ease onto the final round and pull back in time to see the piece
+  // break. Both ends use the authored offsets and tracking speeds.
+  const entering = progress < 0.34;
+  if (!entering && progress <= 0.78) return flight;
+  const end = entering
+    ? resolveLudoFirearmCameraPose(shoulder)
+    : resolveLudoFirearmCameraPose({ muzzle, target, phase: 'impact' });
+  const blend = entering
+    ? 1 - MathUtils.smoothstep(progress, followStart, 0.34)
+    : MathUtils.smoothstep(progress, 0.78, LUDO_IMPACT_PROGRESS);
+  flight.position.lerp(end.position, blend);
+  flight.target.lerp(end.target, blend);
+  flight.lerp = MathUtils.lerp(flight.lerp, end.lerp, blend);
+  return flight;
+}
+
 export function applyLudoCinematicPose(position: Vector3, target: Vector3, pose: LudoCinematicPose, deltaSeconds: number) {
   if (!(deltaSeconds > 0)) return;
   const rate = MathUtils.clamp(pose.lerp ?? .28, .02, 1);
