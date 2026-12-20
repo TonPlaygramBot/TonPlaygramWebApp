@@ -1,21 +1,44 @@
 import React from 'react';
-import GiftExperience from './gifts/GiftExperience.jsx';
-import { ensureAccountId } from '../utils/telegram.js';
+import QuickGifts from './gifts/QuickGifts.jsx';
+import { gameTokenUrl } from './gifts/gameToken.js';
 import { giftSounds } from '../utils/giftSounds.js';
 import { getGameVolume, isGameMuted } from '../utils/sound.js';
-/** Legacy player/callback interface retained for all game integrations.
- * Presentation is now shared with the shop; old per-game tiny-grid class props
- * are intentionally superseded by the responsive gift dialog.
- */
-export default function GiftPopup({ open, onClose, players = [], senderIndex = 0, onGiftSent, title }) {
-  const complete = ({gift, playerIndex}) => {
-    const source=giftSounds[gift.id];
-    if(source && !isGameMuted()) {
-      const audio=new Audio(source);audio.volume=getGameVolume();
-      const start=()=>{audio.play().catch(()=>{});window.setTimeout(()=>{audio.pause();audio.removeAttribute('src');audio.load();},gift.id==='fireworks'?6000:gift.id==='surprise_box'?5000:4000);};
-      if(gift.id==='bullseye')window.setTimeout(start,2500);else start();
+
+export default function GiftPopup({
+  open,
+  onClose,
+  players = [],
+  recipient,
+  senderIndex = 0,
+  onGiftSent,
+  title,
+  seatFlight = Boolean(onGiftSent)
+}) {
+  if (!open) return null;
+  const complete = ({ gift, playerIndex, practice }) => {
+    if (onGiftSent && playerIndex != null) {
+      // Each arena owns its seat anchor, audio and flight timing.
+      onGiftSent({
+        from: senderIndex,
+        to: playerIndex,
+        gift: { ...gift, icon: gameTokenUrl(gift) },
+        practice
+      });
+    } else if (giftSounds[gift.id] && !isGameMuted()) {
+      const audio = new Audio(giftSounds[gift.id]);
+      audio.volume = getGameVolume();
+      audio.play().catch(() => {});
     }
-    onGiftSent?.({from:senderIndex,to:playerIndex,gift});
   };
-  return open ? <GiftExperience resolveAccount={ensureAccountId} players={players} title={title || 'Send a gift'} onClose={onClose} onCompleted={complete}/> : null;
+  return (
+    <QuickGifts
+      title={title}
+      players={players}
+      recipient={recipient}
+      senderIndex={senderIndex}
+      seatFlight={seatFlight}
+      onClose={onClose}
+      onComplete={complete}
+    />
+  );
 }

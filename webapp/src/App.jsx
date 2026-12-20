@@ -29,6 +29,7 @@ import Layout from './components/Layout.jsx';
 import GameRouteBoundary, { MissingPage } from './components/GameRouteBoundary.jsx';
 import BackNavigationProvider from './components/BackNavigationProvider.jsx';
 import TonConnectSync from './components/TonConnectSync.jsx';
+import GameGiftTool from './components/gifts/GameGiftTool.jsx';
 import GameLiveAvatarOverlay from './components/GameLiveAvatarOverlay.jsx';
 import useTelegramAuth from './hooks/useTelegramAuth.js';
 import useTelegramFullscreen from './hooks/useTelegramFullscreen.js';
@@ -199,6 +200,7 @@ export default function App() {
     <BrowserRouter>
       <BackNavigationProvider>
       <LaunchIntent />
+      <GameGiftTool />
       <TonConnectUIProvider
         manifestUrl={manifestUrl}
         actionsConfiguration={actionsConfiguration}

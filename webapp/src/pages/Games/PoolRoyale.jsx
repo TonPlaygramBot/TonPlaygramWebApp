@@ -18140,6 +18140,7 @@ const shotPowerRef = useRef(0);
         {
           id: opponentId,
           index: 1,
+          isAI: aiOpponentEnabled,
           name: opponentDisplayName || opponentLabel,
           photoUrl: opponentDisplayAvatar || '/assets/icons/profile.svg'
         }
@@ -18147,6 +18148,7 @@ const shotPowerRef = useRef(0);
     },
     [
       accountId,
+      aiOpponentEnabled,
       opponentDisplayAvatar,
       opponentDisplayName,
       opponentLabel,
