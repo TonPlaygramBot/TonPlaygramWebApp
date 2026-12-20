@@ -57,7 +57,7 @@ const hotkeys = new Map<number, Tap>(liveArtKinds.map(kind => [artKeys[kind], ki
 hotkeys.set(6, 'laser').set(7, 'paintball');
 const truckNames = { white: 'White', black: 'Black', pair: 'Both', leak: 'Leak', patrol: 'Patrol' };
 const tankLabels: Record<TankReading['state'], string> = {
-  parked: 'Ready', flow: 'Flow', leaving: 'Away', refill: 'Refill', returning: 'Return', draining: 'Leak', offline: 'Offline'
+  parked: 'Ready', flow: 'Flow', leaving: 'Away', refill: 'Refill', returning: 'Return', supplying: 'Refill', draining: 'Leak', offline: 'Offline'
 };
 const movementKeys = new Set(['KeyA', 'KeyD', 'KeyW', 'KeyS', 'ArrowLeft', 'ArrowRight', 'ArrowUp',
   'ArrowDown', 'ShiftLeft', 'ShiftRight', 'KeyE', 'Space', 'KeyI', 'KeyJ', 'KeyK', 'KeyL']);

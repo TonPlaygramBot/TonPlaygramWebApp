@@ -12,10 +12,10 @@ export function chooseVisitors(agents,trucks) {
       if (!left || a.depth-a.offset > left.depth-left.offset) left = a;
     } else if (!right || a.depth+a.offset > right.depth+right.offset) right = a;
   }
-  if (right && count >= 2) right.baySide = 1;
-  if (left && count >= (trucks ? 10 : 4)) left.baySide = -1;
+  if (right && count >= 2 && !trucks?.[1]?.fixedPost) right.baySide = 1;
+  if (left && count >= (trucks ? 10 : 4) && !trucks?.[0]?.fixedPost) left.baySide = -1;
   if (!trucks) return;
-  // Only the two mobile vehicles get permanent attendants. Pick from
+  // Only the two primary vehicles get permanent attendants. Pick from
   // the same side and prefer the back row. Temporary visitors keep their
   // own posts, and can visit a reserve later as the gathering goes by.
   function assign(index) {
@@ -68,7 +68,7 @@ export function visitBay(a, frame) {
   let best = 15, index = -1;
   for (let i=0; i<frame.trucks.length; i++) {
     const t = frame.trucks[i];
-    if (t.state !== 'parked' || t.visible === false || t.offStreet || t.x*side < 7 ||
+    if (t.fixedPost || t.state !== 'parked' || t.visible === false || t.offStreet || t.x*side < 7 ||
         Math.abs(t.z-a.z) > (t.reserveUnit ? 9 : 16) || !bayWeight(frame.focus,t)) continue;
     const distance = Math.abs(t.z-frame.focus.z) - (previous === i ? 2 : 0);
     if (distance < best) {

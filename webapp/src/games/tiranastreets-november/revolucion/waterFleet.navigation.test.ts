@@ -6,6 +6,7 @@ import { monitorReach } from './waterMonitor';
 import { createSupportFleet } from './supportFleet';
 import { createDistrictFleet, districtParking } from './districtFleet';
 import { districts, toLocal, toWorld } from './cityWalk.mjs';
+import { toptaniRails } from './toptani.mjs';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -65,7 +66,7 @@ it('lazily adds parked units without copying the primary water systems or inheri
   previewBreakdown(gallery, 9, false);
   fleet.update(9, false, false, gallery);
   expect(fleet.reserve.children).toHaveLength(0);
-  const trucks = createTrucks(0, 4);
+  const trucks = createTrucks(0, 0);
   fleet.update(9, false, false, trucks, 0, false);
   expect(fleet.reserve.visible).toBe(false);
   fleet.update(9, false, false, trucks);
@@ -273,7 +274,7 @@ it('shows each of six Flaka contacts on one mesh and clears all marks after serv
 
 it('fades the remaining water splash and settles suspension before a service departure', () => {
   const {fleet, shadow} = fixture();
-  const trucks = createTrucks(0, 4);
+  const trucks = createTrucks(0, 0);
   const t = trucks.find(t => t.model === 'black' && !t.reserveUnit)!;
   const splash = meshes(fleet.black).find(m => m.material instanceof THREE.ShaderMaterial &&
     m.material.uniforms.spread && m.material.uniforms.strength)!;
@@ -542,7 +543,8 @@ it('paves only the Kuvendi tanker strips, with one surface shared across the dis
     road.update([remote],eye,1,false,true);
     const surface=bays()!;
     expect(surface.visible).toBe(true);
-    const point=new THREE.Vector3(8,0,-16);
+    const [black,white,reserve]=trucks;
+    const point=new THREE.Vector3(white.x,0,white.z);
     const before=toWorld(0,surface.localToWorld(point.clone()));
     road.update([],eye,2,false,false,4);
     expect(bays()).toBe(surface);
@@ -553,23 +555,100 @@ it('paves only the Kuvendi tanker strips, with one surface shared across the dis
     const down = new THREE.Vector3(0,-1,0);
     const ground = (x:number,z:number)=>new THREE.Raycaster(new THREE.Vector3(x,2,z),down)
       .intersectObject(surface,false)[0]?.point;
-    for (const tank of trucks) {
-      for (const z of [tank.z,tank.z-tank.travelLimit]) {
-        for (const x of [tank.x-1,tank.x+1]) {
-          expect(ground(x,z)!.y).toBeGreaterThan(-.02);
-          expect(ground(x,z)!.y).toBeLessThan(.035);
-        }
+    // The white truck is parallel to the path. Its inner wheels sit on
+    // the existing paving. Only the outer wheels need the new apron.
+    const under=(tank:typeof white,across:number,along:number)=>{
+      const c=Math.cos(tank.yaw),s=Math.sin(tank.yaw);
+      return ground(tank.x+across*c+along*s,tank.z-across*s+along*c);
+    };
+    for (const along of [-3,0,3]) {
+      expect(under(white,-1,along)).toBeUndefined();
+      expect(under(white,2.15,along)).toBeUndefined();
+      for (const across of [0,1.2]) {
+        const contact=under(white,across,along)!;
+        expect(contact.y).toBeGreaterThan(-.02);
+        expect(contact.y).toBeLessThan(.035);
       }
+      expect(under(black,1.28,along)).toBeDefined();
+      expect(under(black,1,along)).toBeUndefined();
+      for (const across of [-1.28,0,1.28]) expect(under(reserve,across,along)).toBeUndefined();
     }
-    // Check the grass just outside each slab even where the mature
-    // trees set the left bay farther back from the centre line.
-    for (const x of [-2.9,0,2.9,trucks[1].x+2.4,trucks[0].x-2.4]) expect(ground(x,-17)).toBeUndefined();
-    expect(ground(8,-30)).toBeUndefined();
+    // Project every edge back onto the two mapped street segments. Keep
+    // the asphalt, the entire pedestrian corridor and the old lawn clear.
+    const pos=surface.geometry.getAttribute('position');
+    const streets=[
+      [394.92,37.90,402.03,42.30,3.1,.64],
+      [393.21,42.97,385.94,64.43,1.5,2.45]
+    ].map(([x,z,bx,bz,halfWidth,width])=>{
+      const a=toLocal(4,{x,z}), b=toLocal(4,{x:bx,z:bz});
+      return {a,dx:b.x-a.x,dz:b.z-a.z,halfWidth,width};
+    });
+    for (let i=0;i<pos.count;i++) {
+      const x=pos.getX(i),z=pos.getZ(i);
+      const {a,dx,dz,halfWidth,width}=streets[x<0?0:1];
+      const offset=((x-a.x)*dz-(z-a.z)*dx)/Math.hypot(dx,dz)-halfWidth;
+      expect(offset).toBeGreaterThanOrEqual(-.001);
+      expect(offset).toBeLessThan(width);
+      expect(Math.hypot(x-(x<0?black:white).x,z-(x<0?black:white).z)).toBeLessThan(4.7);
+    }
+    for (const x of [-9,0,8]) expect(ground(x,-17)).toBeUndefined();
     road.update([],eye,3,false,false,1);
     expect(surface.visible).toBe(false);
     const release=[surface.geometry,surface.material,surface.material.map!].map(item=>vi.spyOn(item,'dispose'));
     road.dispose();
     for (const item of release) expect(item).toHaveBeenCalledOnce();
+  } finally {
+    road.dispose(); support.dispose(); fleet.dispose();
+    shadow.geometry.dispose(); shadow.material.dispose();
+  }
+});
+
+it('paves the Kalaja approach and both George Bush sidewalks without covering the road',()=>{
+  const {fleet,shadow}=fixture();
+  const support=createSupportFleet(shadow);
+  vi.spyOn(support,'update').mockImplementation(()=>{});
+  const road=createDistrictFleet(fleet,support,shadow);
+  const eye=new THREE.Vector3();
+  try {
+    const remote={index:4,...toLocal(0,districts[4]),yaw:districts[4].yaw-districts[0].yaw,trucks:createTrucks(0,4)};
+    road.update([remote],eye,0,false,true);
+    const path=road.group.getObjectByName('Kalaja · Murat Toptani') as
+      THREE.Mesh<THREE.BufferGeometry,THREE.MeshLambertMaterial>;
+    const gate=toLocal(4,{x:344.04,z:78.1});
+    const world=toWorld(0,path.localToWorld(new THREE.Vector3(gate.x,0,gate.z)));
+    expect(world.x).toBeCloseTo(344.04,5);
+    expect(world.z).toBeCloseTo(78.1,5);
+    road.update([],eye,1,false,false,4);
+    expect(road.group.getObjectByName(path.name)).toBe(path);
+    path.updateWorldMatrix(true,false);
+    const down=new THREE.Vector3(0,-1,0);
+    const height=(x:number,z:number)=>new THREE.Raycaster(new THREE.Vector3(x,2,z),down)
+      .intersectObject(path,false)[0]?.point.y;
+    const route=[[393.21,42.97],[385.94,64.43],[379.36,65.96],[363.41,71.39],[344.04,78.1],[323,86.01]];
+    for (let i=1;i<route.length;i++) for (let t=0;t<1;t+=.05) {
+      const [x,z]=route[i], [a,b]=route[i-1];
+      const p=toLocal(4,{x:a+t*(x-a),z:b+t*(z-b)});
+      expect(height(p.x,p.z)).toBeCloseTo(.002,4);
+    }
+    for (const rail of toptaniRails.slice(2)) {
+      const c=Math.cos(rail.yaw),s=Math.sin(rail.yaw);
+      for (const x of [-rail.length/2,0,rail.length/2]) for (const z of [-.32,.32]) {
+        expect(height(rail.x+x*c+z*s,rail.z-x*s+z*c)).toBeCloseTo(.002,4);
+      }
+    }
+    for (const z of [-48.8,-44.65,-24.5]) {
+      for (const x of [-6.6,-3.5,3.5,6.8]) expect(height(x,z)).toBeCloseTo(.002,4);
+      for (const x of [-8,-2.9,0,2.9,8]) expect(height(x,z)).toBeUndefined();
+    }
+    // There must be no unpaved strip at the angled turn from Bush.
+    for (const x of [3.4,4.9,6.85]) for (let z=-48.9;z>=-52;z-=.05)
+      expect(height(x,z)).toBeCloseTo(.002,4);
+    expect(path.geometry.getAttribute('position').count/3).toBeLessThan(320);
+    const release=[path.geometry,path.material,path.material.map!].map(asset=>vi.spyOn(asset,'dispose'));
+    road.update([],eye,2,false,false,1);
+    expect(path.parent!.visible).toBe(false);
+    road.dispose();
+    for (const spy of release) expect(spy).toHaveBeenCalledOnce();
   } finally {
     road.dispose(); support.dispose(); fleet.dispose();
     shadow.geometry.dispose(); shadow.material.dispose();

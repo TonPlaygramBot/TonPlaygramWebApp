@@ -20,7 +20,9 @@ import { createTrucks, waterContact } from './waterCycle.mjs';
 import { waterImpact } from './waveCue.mjs';
 import { clearPath } from './arcadePhysics.mjs';
 import { readLightCues, lightTarget, limitStep } from './crowdLights.mjs';
-import { assignPosts, attendantX, bayWeight, crowdCount, crowdLayout, gatheringUnit, officerCount } from './crowdLayout.mjs';
+import { assignPosts, attendantX, attendantZ, bayWeight, crowdCount, crowdLayout, gatheringUnit, officerCount } from './crowdLayout.mjs';
+import { toptaniFocus, toptaniIndex } from './toptani.mjs';
+import { hasRails, slideRails } from './railCollision.mjs';
 import { lineWeight } from './responseBeat.mjs';
 import { chooseVisitors, visitBay } from './bayWalk.mjs';
 export { crowdCount, officerCount };
@@ -60,6 +62,8 @@ export function createCrowd(count = 60, seed = 27, tension = 45, district = 0, f
   const size = crowdCount(count);
   const officers = officerCount(size, district);
   const layout = crowdLayout(district);
+  const junction = free && district===toptaniIndex;
+  const focus = junction ? toptaniFocus : -10;
   const random = () => ((seed = Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296;
   const agents = Array.from({ length: size }, (_, id) => {
     const police = id < officers;
@@ -75,7 +79,8 @@ export function createCrowd(count = 60, seed = 27, tension = 45, district = 0, f
     const spacing = police ? layout.spacing : clamp(6.72 / (Math.ceil(total / width) - 1), 1, 2.25);
     const depth = row * spacing + (random() - .5) * (police ? .19 : Math.min(.6, spacing - .8));
     const x = offset;
-    const z = -10 + side * (1.75 + depth);
+    // Keep the first row clear of the rails and the last clear of the cab.
+    const z = focus + side * ((junction && police ? 1.95 : 1.75) + depth);
     const unit = police ? gatheringUnit(layout,index,free) : 'civilian';
     return {
       id, faction: /** @type {'marcher'|'police'} */ (police ? 'police' : 'marcher'),
@@ -271,7 +276,7 @@ function decide(a, frame, distance2, dt, free) {
       // within its lane. Departures, service and returns get a clear bay.
       attended=truck;
       a.goal.x += (attendantX(truck)+.12*sway-a.goal.x)*weight;
-      a.goal.z += (clamp(truck.z+.82+.12*sway,-69.7,2.8)-a.goal.z)*weight;
+      a.goal.z += (clamp(attendantZ(truck)+.12*sway,-69.7,2.8)-a.goal.z)*weight;
       a.closing = false;
     }
   }
@@ -280,7 +285,7 @@ function decide(a, frame, distance2, dt, free) {
   // tanker gives walkers time to clear its parking space during the last
   // part of the refill, without reactivating the collider prematurely.
   for (const truck of frame.trucks) {
-    if (truck===attended || truck.offStreet || truck.state === 'refill' && truck.water < .77) continue;
+    if (truck===attended || truck.fixedPost || truck.offStreet || truck.state === 'refill' && truck.water < .77) continue;
     if (Math.abs(a.z - truck.z) >= 6 || a.goal.x * truck.x <= 0) continue;
     // Sandbox has no truck formation to follow. A step already inside
     // the clear aisle must not pull an encounter sideways as a cab passes.
@@ -310,7 +315,12 @@ function decide(a, frame, distance2, dt, free) {
   }
 }
 
-function constrain(a, frame) {
+function constrain(a, frame, dt=0) {
+  const fromX=dt ? a.x : a.railX ?? a.x, fromZ=dt ? a.z : a.railZ ?? a.z;
+  if (dt) {
+    a.x+=a.vx*dt;
+    a.z+=a.vz*dt;
+  }
   const x = a.x;
   keepInLane(a, frame.stage, frame.trucks);
   if (frame.blockers?.session?.field || frame.mode==='free') keepByVan(a);
@@ -319,6 +329,15 @@ function constrain(a, frame) {
   if (a.z < -70 || a.z > 3) {
     a.z = clamp(a.z, -70, 3);
     a.vz = 0;
+  }
+  if (hasRails(frame.blockers) || frame.mode==='free' && frame.district===toptaniIndex) {
+    slideRails(a,fromX,fromZ);
+    // The second pass includes every neighbour's separation impulse,
+    // including contacts resolved before this actor's turn in the grid.
+    if (dt) {
+      a.railX=a.x;
+      a.railZ=a.z;
+    }
   }
 }
 
@@ -401,9 +420,7 @@ function move(a, frame, dt, free) {
     if (unavailableOfficer(a)) rescueVelocity(a,frame,dt);
     else a.vx=a.vz=0;
     if (frame.blockers || frame.recovery) limitStep(a,frame.blockers ?? frame.recovery,dt);
-    a.x+=a.vx*dt;
-    a.z+=a.vz*dt;
-    constrain(a,frame);
+    constrain(a,frame,dt);
     return;
   }
   const intent = duel?.brain;
@@ -527,9 +544,7 @@ function move(a, frame, dt, free) {
     !a.held && !a.distress && !a.scattered && !duel?.yieldTime &&
     leaveRoom(a,frame,yielding && plan.task==='pass' ? .93 : 1.16,dt);
   if ((a.joining || a.fallingBack || a.retreating || run || room || passing || linked || diverted || waiting || a.careRest || light || bay || visiting || a.attendingBay || a.scattered || a.relocating || a.stance) && frame.blockers) limitStep(a,frame.blockers,dt);
-  a.x += a.vx * dt;
-  a.z += a.vz * dt;
-  constrain(a, frame);
+  constrain(a,frame,dt);
 }
 
 // Bodies have soft personal space outside solid contact. Contact with an active

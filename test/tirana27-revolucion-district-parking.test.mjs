@@ -16,7 +16,7 @@ function distance(p,{a,b}) {
 }
 
 test('additional parking stays off the playable route, clear of traffic, walkways and existing props',()=>{
-  assert.deepEqual([...districtParking.keys()].map(i=>districts[i].short),['Piramida','Toptani','Bashkia']);
+  assert.deepEqual([...districtParking.keys()].map(i=>districts[i].short),['Piramida','Bashkia']);
   const {lanes,walks}=ambientRoutes();
   const traffic=lanes.flatMap(r=>r.legs);
   const people=walks.map(w=>({a:w,b:{x:w.x+w.dx*w.length,z:w.z+w.dz*w.length}}));

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {begin} from '../webapp/src/games/tiranastreets-november/revolucion/campaign.mjs';
 import {preset} from '../webapp/src/games/tiranastreets-november/revolucion/session.mjs';
+import {toptaniIndex,toptaniPosts} from '../webapp/src/games/tiranastreets-november/revolucion/toptani.mjs';
 import {stepLine} from '../webapp/src/games/tiranastreets-november/revolucion/supportLine.mjs';
 import {tick} from '../webapp/src/games/tiranastreets-november/revolucion/fixedClock.mjs';
 import {scheduleWater,waveNotice} from '../webapp/src/games/tiranastreets-november/revolucion/waveCue.mjs';
@@ -27,8 +28,9 @@ function setup(district=1) {
   return {s,crowd,frame,rank,advance};
 }
 
-test('the two mobile trucks follow the line in every district, wait at blocked lanes and return smoothly',()=>{
+test('mobile trucks follow the line, wait at blocked lanes and return smoothly',()=>{
   for (const district of districts.keys()) {
+    if (district===toptaniIndex) continue;
     const {s,advance}=setup(district);
     const pair=s.trucks.slice(0,2), reserve=structuredClone(s.trucks.slice(2));
     const last=pair.map(t=>t.z);
@@ -59,6 +61,7 @@ test('the two mobile trucks follow the line in every district, wait at blocked l
 
 test('the mobile lanes clear buildings and same-side reserves over the full refill span',()=>{
   for (const district of districts.keys()) {
+    if (district===toptaniIndex) continue;
     const {s,advance}=setup(district);
     advance(-10);
     const trunks=MAPPED_TREES.map(p=>toLocal(district,p)).filter(p=>Math.abs(p.x)<14 && p.z< -8 && p.z> -74);
@@ -83,8 +86,32 @@ test('the mobile lanes clear buildings and same-side reserves over the full refi
   }
 });
 
+test('Toptani regroups between the rails and the cab without taking its fixed posts along',()=>{
+  const {s,crowd,advance}=setup(toptaniIndex);
+  assert.equal(crowd.line.gate.name,'Kuvendi');
+  assert.equal(s.trucks.length,3);
+  for(const t of s.trucks) if(!t.reserveUnit) t.energy=1;
+  let yielded=false;
+  for(let i=0;i<22*60;i++) {
+    advance(-41+Math.sin(i*tick));
+    for(const [j,t] of s.trucks.entries()) {
+      assert.equal(t.fixedPost,true);
+      assert.equal(t.formation,null);
+      assert.equal(t.guardRun,null);
+      assert.equal(refillSpan(t),0);
+      assert.deepEqual({x:t.x,z:t.z,yaw:t.yaw},toptaniPosts[j]);
+    }
+    for (const a of crowd.agents) if(a.fallingBack) {
+      yielded=true;
+      assert.ok(a.lineGoal.z>-49.5 && a.lineGoal.z< -45.2);
+      assert.ok(!collide(toWorld(toptaniIndex,a.lineGoal),.34));
+    }
+  }
+  assert.ok(yielded && !crowd.line.time);
+});
+
 test('the end of a blocked lane stays clear until a visitor leaves the bay',()=>{
-  const {s,frame,advance}=setup(4);
+  const {s,frame,advance}=setup(3);
   const t=s.trucks[1];
   for (let i=0;i<6*60;i++) advance(-30);
   assert.ok(t.offStreet);

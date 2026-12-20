@@ -113,7 +113,7 @@ function rankDepth(agents,frame) {
 }
 
 function alignVehicle(t,frame,goal,dt) {
-  if (t.reserveUnit || t.painted || t.visible===false || Math.abs(t.x)<7) return;
+  if (t.fixedPost || t.reserveUnit || t.painted || t.visible===false || Math.abs(t.x)<7) return;
   if (!t.formation) {
     // Keep the original turnaround at a building or a parked reserve.
     // Open verges can extend as far as the end of the gathering.
@@ -161,7 +161,7 @@ function alignVehicle(t,frame,goal,dt) {
 }
 
 function followVehicle(t,line,frame,dt) {
-  if (t.reserveUnit || t.painted || t.offStreet || t.visible===false || t.recovery>0) return;
+  if (t.fixedPost || t.reserveUnit || t.painted || t.offStreet || t.visible===false || t.recovery>0) return;
   if (t.state!=='parked' || t.water<=0 ||
       frame.hazards.some(h=>h.type==='water' && h.source===t.model)) return;
   if (line.time>retreat && !t.guardRun) {
@@ -249,6 +249,15 @@ export function stepLine(crowd,frame,dt) {
     if (line.time<=retreat && i>0) { a.fallingBack=false; continue; }
     const side=lane ? 1 : -1;
     const target=a.lineGoal;
+    if (t?.fixedPost) {
+      // The corner has room for three short rows between the rail and
+      // the fixed cab. Keep returning officers out of the crossing.
+      target.x=side*(6.25-(i%7)*.95);
+      target.z=-48.9+1.18*Math.floor(i/7);
+      a.surge=a.stance=0;
+      a.closing=false;
+      continue;
+    }
     const rear=vacant ? frame.focus.z-6 : t.homeZ-Math.min(10,refillSpan(t));
     const depth=vacant || t.offStreet || t.state==='refill' ? rear : Math.min(t.z,t.homeZ);
     target.x=side*(5.48-(i%5)*1.12);

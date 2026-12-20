@@ -11,9 +11,11 @@ import { startCamera, stepCamera } from './sessionCamera.mjs';
 import { direct, startDirector } from './director.mjs';
 import { createInteraction, stepInteraction } from './interaction.mjs';
 import { keepInLane } from './streetLayout.mjs';
+import { hasRails, slideRails } from './railCollision.mjs';
 import { hasBonus, staggerFactor } from './gear.mjs';
 import { stepStarMist } from './starMist.mjs';
 import { contactResponse } from './playerResponse.mjs';
+import { toptaniIndex, toptaniFocus } from './toptani.mjs';
 
 /** @typedef {{mode:'free'|'sandbox', count:number, seed:number, tension:number, hour:'day'|'dusk'|'night', weather:'clear'|'rain'|'fog', district?:number, practice?:'contact'|'guard'|'panel'}} SessionConfig */
 
@@ -123,7 +125,11 @@ export function sessionMove(s, input, dt) {
     u.playerYaw = Math.atan2(-motion.x, motion.y);
   } else if (u.camera.kind !== 'spectator') u.playerYaw = -u.camera.yaw;
   const rate = u.guard ? .47 : u.action ? .72 : 1;
-  return { x: motion.x * rate, y: motion.y * rate, sprint: input.sprint && !u.guard && !u.action };
+  // Toptani now opens farther along the road. Jog the long first stretch
+  // of an assisted approach, leaving stamina for the call at the corner.
+  const approach = u.guide && u.config.district===toptaniIndex && s.stamina>22 &&
+    Math.hypot(s.player.x-u.target.x,s.player.z-u.target.z)>20;
+  return { x: motion.x * rate, y: motion.y * rate, sprint: !!(input.sprint || approach) && !u.guard && !u.action };
 }
 
 function advanceObjective(s, u, dt) {
@@ -160,7 +166,9 @@ function advanceObjective(s, u, dt) {
     u.tension = bound(u.tension - 5);
     s.events.push('objective');
     // Each successful call moves the gathering along the avenue.
-    u.director.target.z = u.target.z < -46 ? -10 : u.target.z - 14;
+    u.director.target.z = u.mode==='free' && u.config.district===toptaniIndex
+      ? (u.director.focus.z<toptaniFocus+1.7 ? -40 : toptaniFocus)
+      : u.target.z < -46 ? -10 : u.target.z - 14;
     u.director.age = 0;
   }
 }
@@ -174,6 +182,7 @@ export function stepSession(s, input, dt, effects) {
   if (s.elapsed>chorus.hold) chorus.ground=Math.max(0,chorus.ground-dt*.52);
   stepField(s,dt,effects);
   stepSupportKart(s,dt);
+  const {x,z}=s.player;
   stepCrowd(u.crowd, {
     ground:chorus.ground,
     player: s.player, push: u.push, action: u.action, guard: u.guard,
@@ -188,6 +197,7 @@ export function stepSession(s, input, dt, effects) {
     keepBySupportKarts(s.player,u.field);
   }
   s.player.z = Math.max(-72, Math.min(3, s.player.z));
+  if (hasRails(s)) slideRails(s.player,x,z);
   if (u.field) stepEquipment(s,dt,clearPath);
   const cue = stepInteraction(u.item, frame, !!input.use && !spectator && !s.stagger, dt);
   if (cue) s.events.push(cue);

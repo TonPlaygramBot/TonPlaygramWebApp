@@ -8,10 +8,12 @@ import { createField, resetField } from './fieldTeams.mjs';
 import { mediaBay } from './newsroom.mjs';
 import { custodyBayFor, vanBayFor } from './parkedVan.mjs';
 import { recoverOfficer } from './officerCondition.mjs';
+import { toptaniIndex, toptaniFocus } from './toptani.mjs';
 
 const openings = ['gather', 'march', 'chant', 'arrival', 'clash', 'gather', 'march'];
-export function opening(director, index) {
+export function opening(director, index, free=true) {
   director.event = openings[index];
+  if (free && index===toptaniIndex) director.focus.z=director.target.z=toptaniFocus;
   if (director.event === 'march') director.target.z = -21;
 }
 
@@ -133,7 +135,7 @@ function advance(record, time, delta, visitor, driving) {
   // Give its existing rescue team the district's own street and van.
   const recovery=record.van ? {session:{crowd,field:record.field},duel:{van:record.van},
     trucks,elapsed:time,contact:{}} : undefined;
-  stepCrowd(crowd,{mode:'free',stage:0,player:absent,camera:visitor,trucks,hazards:dry,recovery,
+  stepCrowd(crowd,{mode:'free',stage:0,district:record.index,player:absent,camera:visitor,trucks,hazards:dry,recovery,
     focus:director.focus,event:director.event,tension:record.tension,time},delta);
   direct(record,undefined,delta);
 }
@@ -232,7 +234,8 @@ export function clearBays(t, from, next, kart=false) {
         if (moved) return moved;
       }
     }
-    if (p.z>2 || Math.abs(p.x)>12) continue;
+    // The driveway is around the corner, outside the main gathering lane.
+    if (p.z>2 || Math.abs(p.x)>(r.index===toptaniIndex ? 70 : 12)) continue;
     const margin=kart ? .78 : .34;
     const widthVan=mediaBay.halfWidth+margin,endVan=mediaBay.halfDepth+margin;
     if (Math.abs(p.x-mediaBay.x)<widthVan && Math.abs(p.z-mediaBay.z)<endVan) {
@@ -244,7 +247,7 @@ export function clearBays(t, from, next, kart=false) {
     }
     for (const car of r.trucks) {
       if (car.offStreet || car.state==='refill' || car.visible===false ||
-          Math.abs(p.x-car.x)>3 || Math.abs(p.z-car.z)>5) continue;
+          Math.abs(p.x-car.x)>5 || Math.abs(p.z-car.z)>5) continue;
       // Include the outer trim in the nearest-body test. The old fixed
       // bay rectangle extended into the aisle at parallel kerbs.
       const moved=aroundBody(t,r.index,from,p,kart,car,1.38,3.5);

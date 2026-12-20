@@ -9,6 +9,7 @@ import {stepLine} from '../webapp/src/games/tiranastreets-november/revolucion/su
 import {moveTrucks,serviceSeconds,supplyWave,suspendTruck} from '../webapp/src/games/tiranastreets-november/revolucion/waterCycle.mjs';
 import {districts,toWorld} from '../webapp/src/games/tiranastreets-november/revolucion/cityWalk.mjs';
 import {kerbZ} from '../webapp/src/games/tiranastreets-november/revolucion/vanBoarding.mjs';
+import {toptaniIndex,toptaniFocus} from '../webapp/src/games/tiranastreets-november/revolucion/toptani.mjs';
 
 const dt=1/60;
 const live=(district=0)=>begin(0,false,{...preset('free'),district});
@@ -62,6 +63,23 @@ test('a local shuttle yields to pedestrians, walls and parked vehicles before re
     advance(s,10);
     assert.equal(k.phase,'ready');
     assert.equal(k.distance,0);
+  }
+});
+
+test('the Toptani karts hold clear of the crossing while the shuttle stays at the van',()=>{
+  const s=live(toptaniIndex),{field,director}=s.session;
+  director.event='march';
+  stepSupportKart(s,dt);
+  const pair=field.supportKarts;
+  assert.deepEqual(pair.map(k=>k.x),[-5.8,5.3]);
+  const parked=pair.map(k=>k.z);
+  assert.ok(parked.every(z=>z+1.45< -53));
+  for (const z of [-40,toptaniFocus]) {
+    director.focus.z=z;
+    advance(s,4);
+    assert.deepEqual(pair.map(k=>k.z),parked);
+    assert.ok(pair.every(k=>!k.speed && !k.distance));
+    assert.equal(field.kart.z,kerbZ(s.duel.van)+2.65);
   }
 });
 

@@ -20,6 +20,7 @@ export function keepInLane(person, stage, trucks = parkingFor(stage)) {
   let edge = 8.7;
   for (let i = 0; i < trucks.length; i++) {
     const truck = trucks[i];
+    if (truck.fixedPost) continue;
     if (truck.x * side <= 0 || truck.state === 'refill' || truck.offStreet || truck.visible === false) continue;
     const dz = Math.abs(person.z - truck.z);
     // A wider lay-by leaves its original walking aisle open. Only a
@@ -28,6 +29,21 @@ export function keepInLane(person, stage, trucks = parkingFor(stage)) {
     edge = Math.min(edge, aisle + Math.max(0, dz - 3.85) * .94);
   }
   person.x = side * Math.min(Math.abs(person.x), edge);
+  // At the corner a cab stands on the road itself. Preserve the walkable
+  // space on both sides instead of squeezing the entire kerb inward.
+  if (trucks[0]?.fixedPost) for (const t of trucks) {
+    if (t.offStreet || t.visible===false || t.state==='refill' ||
+        Math.abs(t.x-person.x)>5 || Math.abs(t.z-person.z)>5) continue;
+    const c=Math.cos(t.yaw),s=Math.sin(t.yaw);
+    const dx=person.x-t.x,dz=person.z-t.z;
+    const x=c*dx-s*dz,z=s*dx+c*dz;
+    const across=1.74-Math.abs(x),along=3.96-Math.abs(z);
+    if (across<=0 || along<=0) continue;
+    const u=across<along ? (x<0?-across:across) : 0;
+    const v=across<along ? 0 : (z<0?-along:along);
+    person.x+=c*u+s*v;
+    person.z+=c*v-s*u;
+  }
 }
 
 export function shieldReadiness(distance) {

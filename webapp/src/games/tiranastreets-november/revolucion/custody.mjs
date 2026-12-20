@@ -5,6 +5,7 @@ import { cameraBlocked } from './arcadePhysics.mjs';
 import { custodyBayFor, vanDoorway as door, vanLit } from './parkedVan.mjs';
 import { stepMarcherGait } from './marcherGait.mjs';
 import { stepOfficerMotion } from './officerMotion.mjs';
+import { toptaniIndex, toptaniRails } from './toptani.mjs';
 
 /** @typedef {{role:'escort'|'detainee',peerId:number,grip:number,strike:number,impact:number,
  * step:number,stride:number,duck:number,rise:number}} CustodyPose */
@@ -114,6 +115,9 @@ function route(s,p,stop) {
   for (const o of s.duel.obstacles ?? []) if (o.active) corners({x:o.x,z:o.z,yaw:0},1.55,1.41);
   for (const w of s.duel.walls ?? []) corners({x:(w.minX+w.maxX)/2,z:(w.minZ+w.maxZ)/2,yaw:0},
     .81+(w.maxX-w.minX)/2,.81+(w.maxZ-w.minZ)/2);
+  if (s.tour?.district===toptaniIndex) for (const rail of toptaniRails) {
+    if (Math.abs(rail.x)<9) corners(rail,rail.length/2+.76,.94);
+  }
   for (const x of [-4,0,4]) {
     nodes.push({x,z:p.z},{x,z:stop.z});
   }
