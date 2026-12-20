@@ -108,12 +108,33 @@ export const TEXAS_INSPECT_TIMING = Object.freeze({
 export function texasHoleCardLift(age, action = 'CARDS') {
   const inspect = action === 'INSPECT';
   const { contact, lift, lower, release } = inspect ? TEXAS_INSPECT_TIMING : TEXAS_CARDS_TIMING;
-  return (inspect ? Math.PI / 3 : .34) * THREE.MathUtils.smoothstep(age, contact, lift) *
+  // A small readjustment while reading the two faces. The palm and
+  // the meshed card share this angle, even on the lowering stroke.
+  const read = THREE.MathUtils.clamp((age - lift) / (lower - lift), 0, 1);
+  const angle = inspect ? Math.PI / 3 - .025 * Math.sin(2 * Math.PI * read) ** 2 : .34;
+  return angle * THREE.MathUtils.smoothstep(age, contact, lift) *
     (1 - THREE.MathUtils.smoothstep(age, lower, release));
 }
 
-export function texasCardTouchPoint(seat, age, out = new THREE.Vector3(), index = 0) {
-  const angle = texasHoleCardLift(age, seat.pokerAction);
+// Keep the last displayed angle rather than predicting a pose from the
+// wall clock. On a slow frame the hand and card must start in the last
+// rendered position. The incoming action still owns its original deadline.
+export function startTexasRegrip(seat, action) {
+  const dropping = action === 'FOLD' || action === 'CHECK' || action === 'CHIP';
+  const lifted = seat.pokerAction === 'CARDS' || seat.pokerAction === 'INSPECT';
+  seat.regrip = dropping && lifted && seat.cardMeshes?.some(mesh => hinged.has(mesh)) ? {
+    inspect: seat.pokerAction === 'INSPECT',
+    angle: seat.shownCardAngle,
+    lower: action === 'FOLD' ? 108 : action === 'CHIP' ? 98 : 78
+  } : null;
+}
+
+export function texasReturnAngle(seat, age) {
+  return seat.regrip ? seat.regrip.angle * (1 - THREE.MathUtils.smoothstep(age, 0, seat.regrip.lower)) : 0;
+}
+
+export function texasCardTouchPoint(seat, age, out = new THREE.Vector3(), index = 0,
+  angle = texasHoleCardLift(age, seat.pokerAction)) {
   const span = CARD_H - .025;
   out.copy(seat.cardAnchor)
     .addScaledVector(seat.right, (index - .5) * CARD_W * 1.08)
@@ -182,6 +203,9 @@ export function placeCard(mesh, position, facing, { duration = 0, delay = 0, dec
   const origin = mesh.position.clone();
   const startRotation = mesh.quaternion.clone();
   animate(mesh, duration, t => {
+    // A delayed fold may have a final hinge animation while the fingers
+    // return. Once sliding, even a long frame gap must not restore its slot.
+    hinged.delete(mesh);
     mesh.visible = true;
     const progress = t * (2 - t);
     mesh.position.lerpVectors(origin, position, progress);
@@ -238,6 +262,13 @@ export function placeFoldedCard(mesh, seat, cardIndex, pile, layer, facing, star
     delay: TEXAS_FOLD_TIMING.release + cardIndex * TEXAS_FOLD_TIMING.separation,
     lift: .09
   });
+  if (seat.regrip) {
+    // The pending slide already captured the flat pose above. Preserve
+    // the current lift until the hand puts the card down.
+    const turn = createCardHinge(seat, mesh);
+    hinged.set(mesh, turn);
+    turn(seat.regrip.angle);
+  }
 }
 
 function createCardHinge(seat, mesh) {
@@ -261,11 +292,14 @@ export function canPeekHand(seat) {
 // Run in the same frame as the arm solve. A fold or new deal can take
 // ownership via cancelCardMotion without a late callback moving the mesh.
 export function updateTexasCardPeek(seat, now, reduced) {
-  const angle = !reduced && !seat.folded && (seat.pokerAction === 'CARDS' || seat.pokerAction === 'INSPECT')
-    ? texasHoleCardLift(now - seat.pokerActionAt, seat.pokerAction) : 0;
+  const age = now - seat.pokerActionAt;
+  const peek = !seat.folded && (seat.pokerAction === 'CARDS' || seat.pokerAction === 'INSPECT');
+  if (seat.regrip && (reduced || peek || !seat.pokerAction || age >= TEXAS_CHIP_TIMING.pickup)) seat.regrip = null;
+  const angle = reduced ? 0 : peek ? texasHoleCardLift(age, seat.pokerAction) : texasReturnAngle(seat, age);
+  seat.shownCardAngle = angle;
   for (const mesh of seat.cardMeshes) {
     let turn = hinged.get(mesh);
-    if (!turn && angle && mesh.visible && !frames.has(mesh)) {
+    if (!turn && angle && peek && mesh.visible && !frames.has(mesh)) {
       turn = createCardHinge(seat, mesh);
       hinged.set(mesh, turn);
     }
@@ -275,10 +309,10 @@ export function updateTexasCardPeek(seat, now, reduced) {
   }
 }
 
-// No independent animation loop. A bet, check or fold can immediately
-// return the cards to the felt and take ownership of Turi's wrists.
+// Manual inspection and its handoff run on the existing arena clock.
 export function peekHand(seat) {
   if (!canPeekHand(seat)) return;
+  seat.regrip = null;
   seat.pokerAction = 'INSPECT';
   seat.pokerActionAt = performance.now();
 }

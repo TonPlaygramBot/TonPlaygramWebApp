@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { startTexasRegrip } from './texasSurface.js';
 import { tableHandBones } from './tableHandPose.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -14,6 +15,7 @@ export const texasModels = {
 };
 
 export function runTexasCharacterPoseAction(seat, action) {
+  startTexasRegrip(seat, action);
   seat.wagerGrip = null;
   seat.pokerAction = action;
   seat.pokerActionAt = performance.now();
