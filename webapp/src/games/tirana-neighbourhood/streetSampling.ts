@@ -50,6 +50,23 @@ export function appendStreetStrip(
   }
 }
 
+/** Thin clip fragments can collapse or reverse when the world coordinates
+ * round to Float32. Cull only faces the front-sided asphalt cannot show.
+ * Keep the analytical geometry and the previous strips in this batch intact. */
+export function compactStreetIndices({indices,positions}:Strip,first:number){
+  let write=first;
+  for(let i=first;i<indices.length;i+=3){
+    const a=indices[i]*3,b=indices[i+1]*3,c=indices[i+2]*3;
+    const x=Math.fround(positions[a]),z=Math.fround(positions[a+2]);
+    const bx=Math.fround(positions[b])-x,bz=Math.fround(positions[b+2])-z;
+    const cx=Math.fround(positions[c])-x,cz=Math.fround(positions[c+2])-z;
+    if(bx*cz>=bz*cx)continue;
+    if(write<i){indices[write]=indices[i];indices[write+1]=indices[i+1];indices[write+2]=indices[i+2];}
+    write+=3;
+  }
+  indices.length=write;
+}
+
 // Aprons can be concave and contain holes after clipping. Split each
 // already-cleared triangle at the same world grid lines. Both neighbouring
 // triangles then agree on every inserted edge point, including at cell seams.

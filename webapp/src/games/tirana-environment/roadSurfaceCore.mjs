@@ -248,8 +248,12 @@ function halfPlane(ring,a,b,sign){
  return out;
 }
 export function subtractConvex(subject,mask){
+ return subtractEdges(subject,mask,-1);
+}
+function subtractEdges(subject,mask,skip){
  const outside=[],sign=signedArea(mask)>0?1:-1;let remaining=subject;
  for(let i=0;i<mask.length&&remaining.length>=3;i++){
+  if(i===skip)continue;
   const a=mask[i],b=mask[(i+1)%mask.length];
   // A closed input ring repeats its first vertex. A zero-length half-plane
   // would otherwise emit the remaining intersection as an outside piece.
@@ -316,11 +320,32 @@ function arm(r,id){
 }
 const dot=(a,b)=>a.x*b.x+a.z*b.z;
 
-/** A narrower branch can meet the same through street on both ends.
- * A strict width ordering prevents cycles, even for very short branches.
+// At equal width the geometry alone does not decide the owner. Require
+// exactly one continuous, source-tagged way with an already verified
+// shared bend cap on each side of the node. Never resolve a four-way tie.
+function throughAtT(arms,id,bends){
+  if(arms.length!==3||arms.some(({r})=>!r.highway))return;
+  const [a,b,c]=arms;
+  const [u,v,w]=a.r.way===b.r.way?[a,b,c]:a.r.way===c.r.way?[a,c,b]:[b,c,a];
+  if(u.r.way!==v.r.way||w.r.way===u.r.way||u.r.highway!==v.r.highway)return;
+  const [left,right]=u.r.nodeB===id?[u,v]:[v,u];
+  if(left.r.nodeB!==id||right.r.nodeA!==id||
+     !(bends.get(left.r)?.[2]&2)||!(bends.get(right.r)?.[2]&1))return;
+  return [left,right,w];
+}
+
+/** A branch can meet a through street at both ends.
+ * Width takes precedence. Within a width, a host cannot itself be cut
+ * by another equal-width host. This keeps ownership acyclic even on
+ * short links whose two junctions overlap.
  * Never claim across a district seam or a non-planar terrain transition. */
 export function* junctionCutSteps(roads,bends,onPlane){
-  const nodes=new Map(),cuts=new Map();
+  const nodes=new Map(),cuts=new Map(),equalHosts=new Set(),ties=[];
+  const claim=(road,rings)=>{
+    const masks=cuts.get(road);
+    if(masks)masks.push(...rings);
+    else cuts.set(road,[...rings]);
+  };
   for(let i=0;i<roads.length;i++){
     if(i%512===511)yield;
     const r=roads[i];
@@ -334,23 +359,46 @@ export function* junctionCutSteps(roads,bends,onPlane){
   for(const [id,list] of nodes){
     if(++budget===512){budget=0;yield;}
     if(list.length<3||list.length>4)continue;
-    const arms=list.map(r=>arm(r,id)).sort((a,b)=>b.r.w-a.r.w);
-    const [left,right,third]=arms;
-    if(left.r.w!==right.r.w||right.r.w<=third.r.w||
-       arms.some(({a,len})=>!(len>.1)||a[0]!==left.a[0]||a[1]!==left.a[1])||
-       dot(left,right)>-.94)continue;
+    let arms=list.map(r=>arm(r,id)).sort((a,b)=>b.r.w-a.r.w);
+    if(arms[0].r.w!==arms[1].r.w)continue;
+    const tied=arms[1].r.w===arms[2].r.w;
+    if(tied){
+      arms=throughAtT(arms,id,bends);
+      if(!arms)continue;
+    }
+    const [left,right]=arms;
+    if(dot(left,right)>-.94||
+       arms.some(({a,len})=>!(len>.1)||a[0]!==left.a[0]||a[1]!==left.a[1]))continue;
     if(left.r.way!==right.r.way&&!(left.r.name&&left.r.name===right.r.name&&left.r.highway===right.r.highway))continue;
     const rings=[left,right].map(({r})=>roadRing(r,r.w,.06,bends));
     if(!rings.every(ring=>ring&&isConvex(ring)&&ring.every(onPlane)))continue;
     for(const branch of arms.slice(2)){
       if(branch.r.way===left.r.way||branch.r.way===right.r.way||
          Math.max(Math.abs(dot(left,branch)),Math.abs(dot(right,branch)))>.72)continue;
-      const masks=cuts.get(branch.r)??[];
-      masks.push(...rings);
-      cuts.set(branch.r,masks);
+      if(tied){
+        equalHosts.add(left.r);
+        equalHosts.add(right.r);
+        ties.push([branch.r,rings]);
+      }else claim(branch.r,rings);
     }
   }
+  for(const [r,rings] of ties){
+    if(++budget===512){budget=0;yield;}
+    if(!equalHosts.has(r))claim(r,rings);
+  }
   return cuts;
+}
+
+// If the host strips share the actual bend cap, split across the cap
+// first. Extending both near-parallel kerb lines across the other arm
+// during sequential subtraction otherwise leaves subpixel slivers.
+const samePoint=(p,q)=>Math.abs(p[0]-q[0])+Math.abs(p[1]-q[1])<1e-9;
+const connected=(a,b)=>a.length===4&&b.length===4&&samePoint(a[1],b[0])&&samePoint(a[2],b[3]);
+function splitSubtract(p,a,b){
+  // roadRing is clockwise, with the incoming end at 1→2 and the outgoing
+  // start at 3→0. Do not intersect with that same line a second time.
+  const left=halfPlane(p,a[1],a[2],-1),right=halfPlane(p,a[1],a[2],1);
+  return [...subtractEdges(left,a,1),...subtractEdges(right,b,3)];
 }
 
 /**
@@ -379,14 +427,23 @@ export function cutJunctionStrip(batch,first,masks,y,style,projection){
     }
     return i;
   };
-  const clips=masks.map(ring=>({ring,box:bounds(ring)}));
+  const clips=[];
+  for(let i=0;i<masks.length;i+=2){
+    let a=masks[i],b=masks[i+1];
+    if(b&&connected(b,a))[a,b]=[b,a];
+    if(b&&connected(a,b))clips.push({a,b,box:bounds([...a,...b])});
+    else{
+      clips.push({a,box:bounds(a)});
+      if(b)clips.push({a:b,box:bounds(b)});
+    }
+  }
   for(let i=0;i<strip.length;i+=3){
     const triangle=[vertex(strip[i]),vertex(strip[i+1]),vertex(strip[i+2])];
     const [x,z,X,Z]=bounds(triangle);
     let parts=[triangle];
-    for(const {ring,box:[a,b,A,B]} of clips){
-      if(x>=A||X<=a||z>=B||Z<=b)continue;
-      parts=parts.flatMap(part=>subtractConvex(part,ring));
+    for(const {a,b,box:[x0,z0,x1,z1]} of clips){
+      if(x>=x1||X<=x0||z>=z1||Z<=z0)continue;
+      parts=parts.flatMap(part=>b?splitSubtract(part,a,b):subtractConvex(part,a));
       if(!parts.length)break;
     }
     // An infinite separating line can split a triangle outside the actual

@@ -7,7 +7,7 @@ import {appendGroundTriangle,drapeGeometry} from '../tirana-east/drapeGeometry';
 import {urbanDistance} from '../tirana-east/terrainCore.mjs';
 import * as T from 'three';
 import {streetSurfaceStyle,streetProjection,reviewedSurface} from './streetCorridorMaterial.mjs';
-import {appendStreetStrip,samplePaving} from './streetSampling';
+import {appendStreetStrip,compactStreetIndices,samplePaving} from './streetSampling';
 import {CellWorkQueue} from './cellWorkQueue.mjs';
 import {EnvironmentMaterials} from '../tirana-environment/EnvironmentMaterials';
 import {WORLD} from '../tiranastreets/shared/world.mjs';
@@ -585,7 +585,10 @@ export class UrbanRoadCells {
        const firstIndex=batch.indices.length;
        appendStreetStrip(batch,ring,r.w,y,packedStyle,lateral);
        const masks=cuts.get(record);
-       if(masks)cutJunctionStrip(batch,firstIndex,masks,y,packedStyle,lateral);
+       if(masks){
+        cutJunctionStrip(batch,firstIndex,masks,y,packedStyle,lateral);
+        compactStreetIndices(batch,firstIndex);
+       }
        // Flush the district's indexed batch before another strip.
        if(batch.positions.length>=4096*3){publish(batch,!!r.walk);yield;}
       }else for(let i=1;i<ring.length-1;i++){
