@@ -6,6 +6,7 @@ import { regroupState, stepRegroup } from './regroup.mjs';
 import { passingState, readPassing, yieldingToPlayer } from './pedestrianFlow.mjs';
 import { conditionStride, noteCollision, tickCondition } from './recovery.mjs';
 import { officerRun } from './officerResponse.mjs';
+import { runClock, stepRun } from './fnshRun.mjs';
 import { rescueState, rescueVelocity, stepRescue, unavailableOfficer } from './evacuation.mjs';
 import { equipmentState } from './equipmentDrops.mjs';
 import { keepBySupportKarts } from './supportKart.mjs';
@@ -14,6 +15,7 @@ import { marchRhythm, rhythmGoal, stepRhythm } from './crowdRhythm.mjs';
 import { keepInLane, shieldReadiness } from './streetLayout.mjs';
 import { avoidWave, noPatient, volunteerState } from './fieldTeams.mjs';
 import { keepByVan } from './newsroom.mjs';
+import { stepCustody } from './custody.mjs';
 import { createTrucks, waterContact } from './waterCycle.mjs';
 import { waterImpact } from './waveCue.mjs';
 import { clearPath } from './arcadePhysics.mjs';
@@ -96,15 +98,18 @@ export function createCrowd(count = 60, seed = 27, tension = 45, district = 0, f
       surge: 0, regroup: 0, challenge: false, nearX: x, nearZ: z, closing: false,
       nearId: -1, contactId: -1, contactTime: 0, playerPress: 0, playerTouch: false,
       baySide: 0, bayIndex: -1, responding:false, fallingBack:false, lineLane:-1, lineGoal:{x,z},
-      joining:false, joinAt:0,
+      joining:false, joinAt:0, rush:/** @type {import('./fnshRun.mjs').RunStep | undefined} */ (undefined),
       chanting: false, answerAt: -1, answerTurn: 0, dispersing: false, starBreak: 0, cell: 0, startled: false,
+      custodyPose:/** @type {import('./custody.mjs').CustodyPose|null} */(null),
       held: false, heldTime: 0, paired: false, fleetSlot: -1, attendingBay:false
     };
   });
   if (free) assignPosts(agents,officers,layout);
   chooseVisitors(agents,free ? createTrucks(0,district) : undefined);
   return {
-    agents, kit:equipmentState(), evacuated:0, line:free ? supportLine(district) : null, rhythm:marchRhythm(), barrier:{observer:-1, age:0}, tick: 0, event: '', heads: new Int16Array(columns * rows), next: new Int16Array(size),
+    run:free ? runClock() : null,
+    agents, kit:equipmentState(), evacuated:0, takenIn:0, transfers:[],
+    line:free ? supportLine(district) : null, rhythm:marchRhythm(), barrier:{observer:-1, age:0}, tick: 0, event: '', heads: new Int16Array(columns * rows), next: new Int16Array(size),
     metrics: { contacts: 0, nearby: 0, stumbles: 0, tension: scale(tension), meanMorale: 75,
       collision: 0, pressure: 0, pressureX: 0, pressureZ: 0, unbraced: false, touching: false, pushed: false, pushedId: -1, pairs: 0, decisions: 0 }
   };
@@ -277,6 +282,10 @@ function decide(a, frame, distance2, dt, free) {
   for (const truck of frame.trucks) {
     if (truck===attended || truck.offStreet || truck.state === 'refill' && truck.water < .77) continue;
     if (Math.abs(a.z - truck.z) >= 6 || a.goal.x * truck.x <= 0) continue;
+    // Sandbox has no truck formation to follow. A step already inside
+    // the clear aisle must not pull an encounter sideways as a cab passes.
+    if (frame.blockers?.session?.mode==='sandbox' &&
+        Math.max(Math.abs(a.x),Math.abs(a.goal.x))<=Math.abs(truck.x)-2.4) continue;
     const edge = clamp((Math.abs(a.z - truck.z) - 4) / 2, 0, 1);
     a.goal.x *= .69 + .31 * edge;
   }
@@ -408,8 +417,12 @@ function move(a, frame, dt, free) {
   respond(a, dt, intent || fallen || duel?.action || duel?.reach);
   const light = a.lightStep && lightTarget(a,frame.time);
   const visiting = a.bayIndex >= 0;
-  const run = free && a.side<0 && !fallen && !light ? officerRun(frame.blockers,a) : undefined;
-  a.responding = !!run;
+  const response = free && a.side<0 && !fallen && !light ? officerRun(frame.blockers,a) : undefined;
+  a.responding = !!response;
+  const run = response ?? (a.rush && !a.rush.delay && !a.dispersing && !a.divert &&
+    !a.injury && !a.eyeSting && !fallen && !light ? a.rush : undefined);
+  if (run && a.rush) a.surge=0;
+  if (run?.role==='yield') a.chanting=a.closing=false;
   const bay = a.baySide && !a.stance && !run && !a.fallingBack ? visitBay(a,frame) : undefined;
   if (a.stance || run || a.fallingBack) a.bayIndex = -1;
   const diverted = a.divert>0 || a.patient!==noPatient || withPeer;
@@ -428,8 +441,9 @@ function move(a, frame, dt, free) {
     dx=a.lineGoal.x-a.x;
     dz=a.lineGoal.z-a.z;
   } else if (run) {
-    dx=run.x-a.x;
-    dz=run.z-a.z;
+    const stop=run.role==='return' ? a.goal : run;
+    dx=stop.x-a.x;
+    dz=stop.z-a.z;
   } else if (frame.blockers?.session?.mode === 'free' && (frame.blockers.contact?.ownerId === a.id ||
       frame.blockers.contact?.approachId === a.id) &&
       !a.dispersing && !fallen && openContact(frame.blockers,a,frame.player)) {
@@ -457,7 +471,7 @@ function move(a, frame, dt, free) {
   }
   // Use the last completed neighbourhood sample. A bystander slows and
   // steps out of personal space instead of crowding an existing encounter.
-  const bystander = free && a.side>0 && !a.closing && !a.surge && !a.paired && !diverted && !light &&
+  const bystander = free && a.side>0 && !run && !a.closing && !a.surge && !a.paired && !diverted && !light &&
     !a.relocating && !a.dispersing && !duel?.action && !duel?.reach;
   if (bystander && a.danger<2) {
     const ux=a.x-a.nearX, uz=a.z-a.nearZ;
@@ -594,7 +608,8 @@ function collide(a, b, dt, metrics, blockers, free) {
   const overlap = reach - distance;
   // A quiet encounter yields space instead of dragging both groups into
   // the same spot. An owned contest keeps the usual body separation.
-  const apart = free && opposing && !a.paired && !b.paired && !(a.closing && b.closing);
+  const meeting = a.rush?.role==='run' && b.rush?.role==='yield';
+  const apart = free && opposing && !meeting && !a.paired && !b.paired && !(a.closing && b.closing);
   const cushion = apart ? 1.94-reach : .32;
   if (overlap < -cushion) return;
   const separation = Math.max(0, overlap) * .5;
@@ -760,6 +775,7 @@ function react(a, frame, dt, free) {
   a.travelling=ordinary && speed2>(a.travelling ? .58**2 : 1.04**2);
   const facing = a.lightStep && a.lightStep.end > frame.time && speed2 > .23 ? Math.atan2(-a.vx,-a.vz) :
     a.responding ? Math.atan2(a.x-frame.player.x,a.z-frame.player.z) :
+    a.rush && !a.rush.delay && !a.paired && !a.touching && speed2>.23 ? Math.atan2(-a.vx,-a.vz) :
     a.fallingBack && !a.divert && speed2<1 ? Math.PI :
     (a.receiving || a.supportFor>=0 || a.together) && !a.divert ? a.assistYaw :
     duel?.withdraw > 0 ? Math.PI : duel?.action ? -duel.facing : duel?.brain?.looking ? -duel.brain.heading :
@@ -781,10 +797,12 @@ export function stepCrowd(crowd, frame, dt) {
   readLightCues(crowd,frame,nearbyActors);
   if (free) {
     stepRescue(crowd,frame,dt,nearbyActors,openContact);
+    stepCustody(frame.blockers ?? frame.recovery,dt);
     stepRegroup(crowd,frame,dt,nearbyActors,openContact);
     stepLine(crowd,frame,dt);
     stepGathering(crowd,frame,nearbyActors,openContact);
     stepBarrier(crowd,frame,dt);
+    stepRun(crowd,frame,dt,openContact);
     readPassing(crowd,frame,dt,nearbyActors,openContact);
   }
   heads.fill(-1);

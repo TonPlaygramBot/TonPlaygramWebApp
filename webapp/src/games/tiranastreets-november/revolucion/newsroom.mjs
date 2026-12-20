@@ -4,7 +4,7 @@ import { createCondition } from './recovery.mjs';
 import { clearPath } from './arcadePhysics.mjs';
 import { limitStep } from './crowdLights.mjs';
 import { keepInLane } from './streetLayout.mjs';
-import { waterContact } from './waterCycle.mjs';
+import { slickScale, waterContact } from './waterCycle.mjs';
 
 export const mediaBay = Object.freeze({x:8.18, z:-5.1, yaw:Math.PI, halfWidth:1, halfDepth:2.5});
 export function keepByVan(a) {
@@ -61,6 +61,10 @@ export function stepPress(s,dt,effects) {
   if (!press || dt<=0) return;
   findStory(press,s,dt);
   const f=press.focus;
+  // Frame a wave from the middle of the spray fringe. The reporter still
+  // has to walk there and can slip if the foam arrives first.
+  const reporterOffset=press.story==='rain' ? effects.water.width*(1+slickScale)/2 :
+    2.25-.8*Math.sin(s.elapsed*.6);
   for (let i=0;i<press.crew.length;i++) {
     const p=press.crew[i];
     p.rest=Math.max(0,p.rest-dt);
@@ -88,7 +92,7 @@ export function stepPress(s,dt,effects) {
     const closeUp=i && i===(1+Math.floor(s.elapsed/19)%2)
       ? Math.max(0,Math.sin((s.elapsed%19)*Math.PI/14))**2 : 0;
     const tx=i ? side*(5.45+.44*Math.sin(.76*s.elapsed+i)-3.28*closeUp) :
-      Math.max(-4.85,Math.min(4.85,f.x-2.25+.8*Math.sin(s.elapsed*.6)));
+      Math.max(-4.85,Math.min(4.85,f.x-reporterOffset));
     const tz=Math.max(-65,Math.min(1.3,f.z+(i ? 3.3+i*.52-2.5*closeUp : 4.15)));
     const x=tx-p.x,z=tz-p.z, dist=Math.hypot(x,z);
     const speed=down || dist<.28 ? 0 : Math.min(1.7,(i ? 2.55 : 3.45)/dist);

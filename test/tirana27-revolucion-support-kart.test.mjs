@@ -8,6 +8,7 @@ import {stepSupportKart} from '../webapp/src/games/tiranastreets-november/revolu
 import {stepLine} from '../webapp/src/games/tiranastreets-november/revolucion/supportLine.mjs';
 import {moveTrucks,serviceSeconds,supplyWave,suspendTruck} from '../webapp/src/games/tiranastreets-november/revolucion/waterCycle.mjs';
 import {districts,toWorld} from '../webapp/src/games/tiranastreets-november/revolucion/cityWalk.mjs';
+import {kerbZ} from '../webapp/src/games/tiranastreets-november/revolucion/vanBoarding.mjs';
 
 const dt=1/60;
 const live=(district=0)=>begin(0,false,{...preset('free'),district});
@@ -38,17 +39,23 @@ test('a local shuttle yields to pedestrians, walls and parked vehicles before re
     assert.equal(k.phase,'yield');
     assert.ok(k.z>-3.4);
     ride.near=[];
-    s.duel.walls.push({minX:-9,maxX:0,minY:0,maxY:3,minZ:-6,maxZ:-6,material:'wall'});
+    // Put the wall in the path even on Toptani's shorter approach.
+    s.duel.walls.push({minX:-9,maxX:0,minY:0,maxY:3,minZ:-5.25,maxZ:-5.25,material:'wall'});
     advance(s,3);
     assert.equal(k.phase,'yield');
     assert.ok(k.z>-5);
     s.duel.walls.length=0;
     advance(s,6);
     assert.equal(k.phase,'support');
-    // The theatre's outer bay sits beyond the trees, on a separate
-    // strip. Here the shuttle can use its full approach beside it.
-    const limit=district===3 ? -15 : Math.max(-15,s.trucks[0].homeZ+5.5);
-    assert.ok(Math.abs(k.x-s.trucks[0].x)>3 || k.z-s.trucks[0].homeZ>=5.5);
+    // The theatre's attendant walks in the shuttle lane, too.
+    const limit=district===4 ? kerbZ(s.duel.van)+2.65 : Math.max(-15,s.trucks[0].homeZ+5.5);
+    if (district===4) {
+      // The foremost escort is .78 m ahead of the handoff. Include
+      // shoulder clearance, the kart's end and the side street itself.
+      assert.ok(k.z-1.05>kerbZ(s.duel.van)+.78+.34);
+      assert.ok(k.z+1.05< -2.5-.34);
+    }
+    assert.ok(k.z-s.trucks[0].homeZ>=5.5);
     assert.equal(k.z,limit);
     assert.equal(k.distance,-1.8-limit);
     d.event='calm';
@@ -89,7 +96,7 @@ test('the aid shuttle leaves the entire left truck approach clear through refill
     assert.equal(field.kart.z,front+5.5);
     director.focus.z=-10;
     // Give the eased final approach time to settle after leaving service.
-    run((repair ? serviceSeconds : 17)-10+7);
+    run((repair ? serviceSeconds : 17)-10+10);
     assert.equal(t.state,'parked');
     assert.ok(Math.abs(t.z-front)<.01);
     assert.equal(field.kart.phase,'support');

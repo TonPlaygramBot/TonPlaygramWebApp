@@ -90,8 +90,8 @@ function retreatMarchers(line,agents,s,dt) {
   }
 }
 
-// The advancing side faces +Z. Keep the cab behind the standing rank,
-// allowing for its half-length and for the line to move during a warning.
+// The advancing side faces +Z. Place the front doors level with the rank,
+// so the cab leads and the attendants walk beside it.
 // Bay attendants, escorts and responders must not pull their own truck.
 function rankDepth(agents,frame) {
   const centre=frame.focus.z-(frame.ground || 0)-2;
@@ -100,7 +100,7 @@ function rankDepth(agents,frame) {
     if (a.side>0) break;
     if (a.unit!=='fnsh' || a.fleetSlot>=0 || a.bayIndex>=0 || a.hidden || a.visible===false ||
         a.boarding || a.knockedOut || a.limping || a.evac || a.fallingBack || a.held || a.paired || a.responding ||
-        a.relocating || a.duel?.withdraw || a.duel?.fall) continue;
+        a.relocating || a.rush || a.duel?.withdraw || a.duel?.fall) continue;
     near=Math.max(near,a.z);
     far=Math.min(far,a.z);
     sum+=a.z;
@@ -109,7 +109,7 @@ function rankDepth(agents,frame) {
   // Drop the two extremes so a single straggler cannot drag both trucks
   // away from the group. Small street detachments use their front member.
   const rank=count>2 ? (sum-near-far)/(count-2) : count ? near : centre;
-  return Math.min(centre,rank)-3.65;
+  return Math.min(centre,rank)-.7;
 }
 
 function alignVehicle(t,frame,goal,dt) {
@@ -118,7 +118,7 @@ function alignVehicle(t,frame,goal,dt) {
     // Keep the original turnaround at a building or a parked reserve.
     // Open verges can extend as far as the end of the gathering.
     const reserve=frame.trucks.find(r=>r.reserveUnit && r.x*t.x>0);
-    const rear=t.travelLimit<23 ? t.homeZ-t.travelLimit : reserve ? reserve.z+8.5 : -68;
+    const rear=Math.max(-(t.laneEnd ?? 68),reserve ? reserve.z+8.5 : -68);
     t.formation={front:t.homeZ,rear,goal:t.homeZ,speed:0,holding:false};
   }
   const f=t.formation;

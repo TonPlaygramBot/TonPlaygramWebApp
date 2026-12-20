@@ -2,8 +2,7 @@ import { sweep } from './arcadePhysics.mjs';
 import { bayWeight, startAtBay } from './crowdLayout.mjs';
 
 // Choose existing identities once, without using the event director's
-// random sequence. Small street groups always retain at least one FNSH
-// participant in the gathering.
+// random sequence. Even small street groups cover both sides of the line.
 export function chooseVisitors(agents,trucks) {
   let left, right, count = 0;
   for (const a of agents) {
@@ -29,14 +28,14 @@ export function chooseVisitors(agents,trucks) {
     }
     if (!pick) return;
     pick.fleetSlot=index;
-    startAtBay(pick,t);
+    startAtBay(pick,t,agents);
     return pick;
   }
-  if (count>=3) assign(0);
+  if (count>=2) assign(0);
   if (count>=6 && assign(1)) return;
-  // With just two FNSH actors a single visitor covers the right bay
-  // while the other stays with the gathering.
-  if (right?.baySide) startAtBay(right,trucks[1]);
+  // Where there is no dedicated right attendant, the visiting officer
+  // starts at that door and can then walk along the side of the cab.
+  if (right?.baySide) startAtBay(right,trucks[1],agents);
 }
 
 function available(a,frame) {

@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { escortBaton, escortBoot, escortCycle } from './custodyMotion.mjs';
+import type { CustodyPose } from './custody.mjs';
 import { batonFrame } from './officerBaton.mjs';
 import { humanoidBones, solveHumanoidLimb } from '../street-career/humanoidRig.mjs';
 import { arcadeGrip, fallPose, inkGesture, novaFrame, posing } from './arcadeGrip.mjs';
@@ -27,7 +29,8 @@ const sides = ['left','right'] as const;
 // channel even if the next mixer tick has zero duration or no matching track.
 export function createArcadePose(
   group: THREE.Group, model: THREE.Object3D, rig: 'turi'|'police'|'marcher',
-  shield?: THREE.Group, curled?: Map<THREE.Bone,THREE.Quaternion>, baton?: THREE.Mesh, holster?: THREE.Mesh
+  shield?: THREE.Group, curled?: Map<THREE.Bone,THREE.Quaternion>, baton?: THREE.Mesh, holster?: THREE.Mesh,
+  spray?: THREE.Mesh
 ) {
   const bones: Map<string,THREE.Bone> = humanoidBones(model);
   if (rig === 'police') {
@@ -93,7 +96,7 @@ export function createArcadePose(
     if (knuckle) hand.worldToLocal(knuckle.getWorldPosition(axis)).normalize();
     return {
       side,shoulder,sign:side === 'left' ? -1 : 1,foot,hand,upper,lower,axis,fingers,ankle,shin,
-      anchor:new THREE.Vector3(), shoe:new THREE.Quaternion(),
+      localFoot:ankle && foot.position.clone(), anchor:new THREE.Vector3(), shoe:new THREE.Quaternion(),
       a:upper.quaternion.clone(), b:lower.quaternion.clone(), c:hand.quaternion.clone()
     };
   });
@@ -111,13 +114,18 @@ export function createArcadePose(
   const previous = rig==='turi' ? {id:-1,hold:0,press:0,turn:0,finish:0} : undefined;
   const contactPose = {lift:0,settle:0,catch:0};
   const panelPose = {x:0,y:0,z:0,roll:0,pitch:0,yaw:0,seat:0};
-  let applied = false;
+  let applied = false, stepping = false;
   function restore() {
     if (baton) baton.visible = false;
     if (holster) holster.visible=true;
+    if (spray) spray.visible=true;
     if (shield) shield.visible=true;
     if (!applied) return;
-    for (const {ankle} of limbs) ankle?.position.set(0,0,0);
+    for (const {ankle,foot,localFoot} of limbs) {
+      ankle?.position.set(0,0,0);
+      if (stepping && localFoot) foot.position.copy(localFoot);
+    }
+    stepping=false;
     for (const track of tracks) track.bone.quaternion.copy(track.rotation);
     base.position.copy(origin);
     if (shield) {
@@ -137,12 +145,94 @@ export function createArcadePose(
     bone.quaternion.copy(bone.parent!.getWorldQuaternion(inverse).invert().multiply(goal));
   }
 
+  // Take the gait from the route instead of time or mixer ownership. A
+  // stop, pause or camera cut leaves both soles at the same street points.
+  function escortPose(cue: CustodyPose, calm: boolean, dropped: boolean) {
+    const escort=cue.role==='escort', hit=calm || escort ? 0 : cue.impact;
+    const {stride,duck}=cue;
+    // The first grip closes while the pair is still at rest. Route the
+    // wrists around the hips once, never in reverse at the open van.
+    const gather=!escort && cue.step===0 && !duck && !calm ? 1-cue.grip : 0;
+    const cycle=escortCycle(cue.step);
+    const shift=calm ? 0 : stride*Math.sin(2*Math.PI*cycle);
+    const batonMove=escortBaton(stroke,cue.strike,calm);
+    const coil=escort ? batonMove.turn : 0;
+    const sink=.048+.02*stride+.015*shift*shift+.057*hit+.142*duck;
+    stepping=true;
+    group.getWorldQuaternion(orientation);
+    for (const {foot,anchor,shoe,ankle,shin,localFoot,sign} of limbs) {
+      if (ankle && localFoot) {
+        // Quaternius shoes have their own translation controls. The shin
+        // still needs its weighted knee to move with that same target.
+        localFoot.copy(foot.position);
+        shin.worldToLocal(foot.getWorldPosition(ankle.position));
+      }
+      group.worldToLocal(foot.getWorldPosition(anchor));
+      foot.getWorldQuaternion(shoe);
+      escortBoot(anchor,cycle,sign,stride,duck);
+    }
+    group.worldToLocal(base.getWorldPosition(point));
+    point.y-=sink;
+    point.x+=.022*shift-.029*hit;
+    base.position.copy(base.parent!.worldToLocal(group.localToWorld(point)));
+    for (const {side,foot,anchor,shoe,ankle} of limbs) {
+      group.localToWorld(anchor);
+      solveHumanoidLimb(model,bones,side,anchor,true);
+      if (ankle) foot.position.copy(foot.parent!.worldToLocal(anchor));
+      foot.quaternion.copy(foot.parent!.getWorldQuaternion(inverse).invert().multiply(shoe));
+    }
+    const bow=(escort ? .045 : .144)+.25*duck+.19*hit;
+    tilt(back,-bow,.55*coil+.044*shift,.057*hit);
+    tilt(chest,-.062*duck-.098*hit,.54*coil-.021*shift,.04*hit);
+    tilt(head,-.094*duck-.12*hit,escort ? .19*cue.grip-.19*coil : -.077*cue.grip,.105*hit);
+    if (shield && !dropped) {
+      shield.position.set(0,.94-sink,.34);
+      shield.rotation.set(-.16-bow*.5,Math.PI+.32*coil,0,'YXZ');
+    }
+    if (baton && escort && !dropped) {
+      if (holster) holster.visible=false;
+      baton.visible=true;
+      baton.scale.setScalar(1);
+    }
+    for (const arm of limbs) {
+      const {hand,side,sign}=arm;
+      const swinging=escort && sign>0;
+      if (swinging) point.set(batonMove.x,batonMove.y-sink,batonMove.z);
+      else if (escort) {
+        point.set(-.324,1.02-sink,-.207+.07*shift);
+        point.lerp(aim.set(-.344,1.29-sink,-.164),cue.grip);
+      } else {
+        // Keep the wrists together behind the pelvis, clear of the coat.
+        const around=Math.sin(Math.PI*gather);
+        point.set(sign*(.064+.153*gather+.227*around),
+          .972-sink+.029*sign+.316*gather-.072*around,.232+.034*hit-.553*gather);
+      }
+      solveHumanoidLimb(model,bones,side,group.localToWorld(point));
+      if (swinging && wristGrip) {
+        goal.setFromEuler(angles.set(batonMove.pitch,batonMove.yaw,batonMove.roll,'YXZ'))
+          .multiply(wristGrip).premultiply(orientation);
+      } else {
+        hand.getWorldQuaternion(goal);
+        axis.copy(arm.axis).applyQuaternion(goal);
+        if (escort) aim.set(-.69,-.16,-.59);
+        else aim.set(-sign*.74,-.59,.14);
+        aim.normalize().applyQuaternion(orientation);
+        goal.premultiply(turn.setFromUnitVectors(axis,aim));
+      }
+      hand.quaternion.copy(hand.parent!.getWorldQuaternion(inverse).invert().multiply(goal));
+      for (const finger of arm.fingers) {
+        if (finger.curl) finger.bone.quaternion.copy(finger.open).slerp(finger.curl,swinging ? .94 : escort ? .46 : .28);
+      }
+    }
+  }
+
   function arcade(state: State, calm: boolean, contact?: OfficerContact, id = -1, street?: ReturnType<typeof streetPose>) {
     restore();
     const dropped=!!street?.dropped;
     if (dropped) {
       if (shield) shield.visible=false;
       if (holster) holster.visible=false;
+      if (spray) spray.visible=false;
     }
     const officer = rig === 'police' && id >= 0;
     const owner = officer && contact?.ownerId === id;
@@ -155,7 +245,7 @@ export function createArcadePose(
     const cue = street?.active && !batonAction && !state?.action && !state?.fall ? street : null;
     const player = rig === 'turi' && contact && !(contact.baton && contact.baton.age >= 0) && !state?.action && !state?.fall &&
       (contact.ownerId >= 0 && contact.risk > 0 || contact.releasedId >= 0 && contact.respite > 0);
-    if (!state || !(holster || cue || player || owner || attending || released || state.panelHit || posing(state))) return;
+    if (!street?.custodyPose && (!state || !(holster || cue || player || owner || attending || released || state.panelHit || posing(state)))) return;
     applied = true;
     for (const track of tracks) track.rotation.copy(track.bone.quaternion);
     origin.copy(base.position);
@@ -163,6 +253,11 @@ export function createArcadePose(
       panel.copy(shield.position);
       oldPanel.copy(shield.quaternion);
     }
+    if (street?.custodyPose) {
+      escortPose(street.custodyPose,calm,dropped);
+      return;
+    }
+    if (!state) return;
     const action = state.action ?? batonAction;
     const kind = action?.kind ?? state.selected;
     const pad = kind === 'pad', ink = kind === 'ink';
@@ -645,6 +740,20 @@ export function createArcadePose(
   // the world-space socket here avoids a one-frame lag on turns, even
   // when camera priority puts the helper first in the render list.
   const sockets={group,arms:limbs};
+  function grasp(peer:typeof sockets, weight:number) {
+    if (!applied || !weight) return;
+    // Track the near sleeve after both poses, including on turns and
+    // during recoil. The palm is about 8 cm beyond the wrist socket.
+    const sleeve=peer.arms[1], {hand,side}=limbs[0];
+    sleeve.upper.getWorldPosition(aim).lerp(sleeve.lower.getWorldPosition(axis),.56);
+    group.worldToLocal(aim);
+    aim.x+=.085;
+    aim.z+=.04;
+    hand.getWorldPosition(point).lerp(group.localToWorld(aim),weight);
+    hand.getWorldQuaternion(goal);
+    solveHumanoidLimb(model,bones,side,point);
+    hand.quaternion.copy(hand.parent!.getWorldQuaternion(inverse).invert().multiply(goal));
+  }
   function link(peer:typeof sockets, cue:ReturnType<typeof streetPose>) {
     const weight=cue.assist || cue.supportGrip;
     if (!weight || !applied) return;
@@ -692,5 +801,5 @@ export function createArcadePose(
       hand.quaternion.copy(hand.parent!.getWorldQuaternion(inverse).invert().multiply(goal));
     }
   }
-  return {restore, arcade, rescue:{sockets,link}};
+  return {restore, arcade, rescue:{sockets,link,grasp}};
 }

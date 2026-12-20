@@ -4,6 +4,7 @@ import { eligible, noPatient, patient } from './fieldTeams.mjs';
 import { debit } from './impactCost.mjs';
 import { noteIncident } from './recovery.mjs';
 import { contactResponse } from './playerResponse.mjs';
+import { kerbZ } from './vanBoarding.mjs';
 import { capsuleRestY, launchKartMist, mistRadius, signalDuration } from './mistLight.mjs';
 
 // A small return shuttle for the first-aid team. The entrance bay ends
@@ -15,13 +16,18 @@ const radius = 11;
 // Reserve the return lane even when the truck is out for service. Its
 // rotated body reaches at most 3.73 m from centre, the shuttle another
 // 1.05 m, leaving over .7 m between the two vehicles at the stop.
-function shuttleStop(trucks,k) {
+function shuttleStop(trucks,van) {
   let stop=farStop;
   for (const t of trucks) {
-    if (t.reserveUnit || t.x>=0 || Math.abs(t.x-k.x)>3) continue;
+    // Even in the wide theatre bay the attendant walks in the shuttle
+    // lane. Keep that approach open for the entire gathering.
+    if (t.reserveUnit || t.x>=0) continue;
     const front=t.formation?.front ?? t.homeZ ?? t.z;
     stop=Math.max(stop,front+5.5);
   }
+  // Toptani's medical door opens across the approach to the truck.
+  // Leave the stretcher and its two escorts a clear path to the kerb.
+  if (van?.district===4) stop=Math.max(stop,kerbZ(van)+2.65);
   return Math.min(home,stop);
 }
 
@@ -275,11 +281,13 @@ function patrol(s,dt) {
   const {crowd,field,director,camera}=s.session;
   let rear=Infinity;
   for (const a of crowd.agents) {
+    // A side post is part of this rank. A visitor walking to a separate
+    // reserve vehicle or an officer on a run must not steer both karts.
     if (a.unit==='fnsh' && !a.hidden && !a.boarding && !a.knockedOut && !a.limping && !a.evac &&
-        a.visible!==false && a.bayIndex<0 && a.fleetSlot<0 && !a.duel.withdraw)
+        a.visible!==false && !a.rush && !s.trucks[a.bayIndex]?.reserveUnit && !a.duel.withdraw)
       rear=Math.min(rear,a.z);
   }
-  const goal=Math.max(-69,Math.min(director.focus.z-4.5,rear-2.55));
+  const goal=Math.max(-69,Math.min(director.focus.z-5.5,rear-2.55));
   const pair=field.supportKarts ??= createSupportKarts(goal);
   const hold=!Number.isFinite(rear) || crowd.line?.time>0 || s.contact.risk || s.contact.respite ||
     director.event==='calm' || director.event==='disperse' ||
@@ -332,7 +340,7 @@ export function stepSupportKart(s,dt) {
     u.crowd.agents.some(marcherNeedsHelp);
   const busy=present || u.director.event==='arrival' || u.director.event==='march' ||
     u.director.event==='clash' || u.director.event==='disperse';
-  const stop=shuttleStop(s.trucks,k);
+  const stop=shuttleStop(s.trucks,s.duel.van);
   const goal=busy ? Math.max(stop,Math.min(home,u.director.focus.z+4)) : home;
   const delta=goal-k.z;
   const direction=Math.sign(delta);

@@ -7,6 +7,7 @@ import { relayStops } from './cityRelay.mjs';
 import { toLocal } from './cityWalk.mjs';
 import { kitReadyAge } from './equipmentDrops.mjs';
 import { readFnshGifts } from './fnshGifts.mjs';
+import { beginCustody } from './custody.mjs';
 
 const street = vi.hoisted(() => ({ draw: vi.fn(), dispose: vi.fn() }));
 const playback = vi.hoisted(() => vi.fn());
@@ -102,6 +103,31 @@ async function launchFree() {
   expect(s.session.mode).toBe('free');
   return s;
 }
+
+test('a confirmed arrest plays to the van, can pause or skip, and resumes outside with no stuck control',async()=>{
+  const s=await launchFree();
+  const officer=s.session.crowd.agents[0];
+  beginCustody(s,officer,s.player);
+  s.outcome='arrested';
+  await frame();
+  expect(host.querySelector('.rv-custody strong')?.textContent).toBe('Turi u arrestua');
+  expect(host.querySelector('.rv-resist,.rv-kit-toggle,.rv-live-pause')).toBeNull();
+  const distance=s.player.custodyPose.step;
+  click('.rv-custody [aria-label="Pause"]');
+  await frame(3000);
+  expect(s.player.custodyPose.step).toBe(distance);
+  click('.rv-live-pause .rv-primary');
+  for(let i=0;i<10;i++) await frame();
+  expect(s.player.custodyPose.step).toBeGreaterThan(distance);
+  click('.rv-custody .rv-back');
+  expect(host.querySelector('.rv-live-pause h2').textContent).toContain('Turi u arrestua');
+  click('.rv-live-pause .rv-primary');
+  await frame();
+  expect(s.player.custodyPose).toBeNull();
+  expect(officer.boarding).toBe(0);
+  expect(s.tour.walking).toBe(true);
+  expect(localStorage.getItem(saveKey)).toBe(save);
+});
 
 test('Free Protest uses the same street, pauses the whole clock and resets without changing story', async () => {
   click('.rv-start-settings summary');

@@ -430,7 +430,7 @@ export async function loadCrowd(signal: AbortSignal) {
         }
       }
       animate(0,0,0);
-      return {group, animate, arcade:extra.arcade, seed, walkDuration: walk.duration, outfit, helperPalette};
+      return {group, animate, arcade:extra.arcade, rescue:extra.rescue, seed, walkDuration: walk.duration, outfit, helperPalette};
     }
     return {createPerson,shareHeadgear:outfitFor.shareHeadgear,dispose};
   } catch (error) {

@@ -138,6 +138,8 @@ test('close crowd contact spends live armor before resolve, carries over the exc
     if (gearId) {
       visit(s, s.gearPickups.find(item => item.id === 'vest'));
       visit(s, s.gearPickups.find(item => item.id === gearId));
+      assert.equal(s.session.impact, 0);
+      assert.equal(s.armor, armorCapacity);
       s.armor = armor;
     }
     Object.assign(s.session.crowd.agents[0], { x: 0, z: -26.85, vx: 0, vz: 0 });

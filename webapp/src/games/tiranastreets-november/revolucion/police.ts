@@ -1,4 +1,6 @@
 import { createOfficerBaton } from './officerBaton.mjs';
+import { createPepperSpray } from './fallenKit';
+import { spraySocket } from './equipmentDrops.mjs';
 import { createArcadePose } from './arcadePose';
 import { headwear, hoodie, type OfficerUnit } from './officerHeadwear';
 import * as THREE from 'three';
@@ -272,7 +274,10 @@ export async function loadPolice(signal = new AbortController().signal) {
     const carFrame = frame(vehicle.scene, Math.PI / 2);
     const shieldTemplate = createShield();
     const batonTemplate = createOfficerBaton();
-    sources.push(shieldTemplate,batonTemplate);
+    const sprayTemplate = createPepperSpray();
+    sprayTemplate.name='FNSH · belt spray';
+    sprayTemplate.position.copy(spraySocket);
+    sources.push(shieldTemplate,batonTemplate,sprayTemplate);
 
     function instance(frame: THREE.Group) {
       const group = new THREE.Group();
@@ -307,6 +312,8 @@ export async function loadPolice(signal = new AbortController().signal) {
         // Mount before the first idle sample. The belt follows the pelvis,
         // while the hand socket retains the authored grip during swings.
         const holster=unit==='fnsh' ? batonTemplate.clone() : undefined;
+        const spray=unit==='fnsh' ? sprayTemplate.clone() : undefined;
+        if (spray) group.getObjectByName('root')!.attach(spray);
         if (holster) {
           holster.name='FNSH · belt baton';
           holster.visible=true;
@@ -320,7 +327,7 @@ export async function loadPolice(signal = new AbortController().signal) {
         if (shield) group.add(shield);
         const baton = batonTemplate.clone();
         group.getObjectByName('wristR')!.add(baton);
-        const extra = createArcadePose(group,group.children[0],'police',shield,undefined,baton,holster);
+        const extra = createArcadePose(group,group.children[0],'police',shield,undefined,baton,holster,spray);
         pose.update(0,0,0);
         return {
           group, arcade:extra.arcade, rescue:extra.rescue, walkDuration: walk.duration,

@@ -1,4 +1,5 @@
 import { closeLens, stepReport } from './reportage.mjs';
+import { stepCustody } from './custody.mjs';
 import { conditionStride, stepRecovery } from './recovery.mjs';
 import { nearbyWave, nextWave, scheduleWater, waterImpact, waveSpeed } from './waveCue.mjs';
 import { collectSupplies } from './streetSupplies.mjs';
@@ -152,7 +153,8 @@ export function begin(stage, bonus = false, config = null) {
     tour: startTour(session, config?.seed), starMist: startStarMist(session),
     session, stage, chapter, index: 0, outcome: '', elapsed: 0, seconds: session ? 120 : chapter.seconds,
     civic: bonus ? startCivic() : null,
-    player: { x: 0, z: 0, vx: 0, vz: 0 }, companion: !bonus && stage === 1 ? { x: 1.5, z: 1, lost: false, moving: false } : null,
+    player: { x: 0, z: 0, vx: 0, vz: 0, custodyPose:/** @type {import('./custody.mjs').CustodyPose|null} */(null) },
+    companion: !bonus && stage === 1 ? { x: 1.5, z: 1, lost: false, moving: false } : null,
     resolve: 100, stamina: 100, boost: 0, stagger: 0, blur: 0, sprinting: false,
     trucks: bonus ? [] : createTrucks(stage, session && !session.config.practice ? session.config.district ?? 0 : undefined), previousTruck: '', waveRetry: 0, wet: 0, patrolAge: -1,
     clash: startClash(), view: startView(), contact, duel, resistTapped: false, resistHeld: false,
@@ -465,6 +467,10 @@ function liveActivities(s, input, dt) {
 
 // Mutate one live simulation. Callers pause by not stepping, and drain events after each frame.
 export function step(s, input, dt) {
+  if (s.outcome === 'arrested' && s.player.custodyPose) {
+    stepCustody(s,dt);
+    return;
+  }
   s.resistTapped = !!input.resistTap;
   s.resistHeld = !!input.resistHeld;
   if (s.outcome) return;

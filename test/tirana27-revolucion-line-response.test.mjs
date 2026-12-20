@@ -49,14 +49,20 @@ test('a local push cues two staggered steps, without assigning extra encounters'
 
 test('the line cue stops at a wall and excludes injured and busy actors',()=>{
   const s = gathering(), actors = s.duel.actors;
+  // Isolate the line from the officers by the trucks before building the grid.
+  const [source,injured,busy,blocked] = actors;
+  [source,injured,busy,blocked].forEach((a,i)=>Object.assign(a,{x:i*.9,z:-24}));
   step(s,{x:0,y:0},tick);
-  const [source,injured,busy] = actors;
   injured.injury = 1;
   busy.held = true;
-  const x = (busy.x+actors[3].x)*.5;
+  const x = (busy.x+blocked.x)*.5;
   s.duel.walls.push({minX:x,maxX:x+.02,minY:0,maxY:4,minZ:-32,maxZ:0,material:'wall'});
   signalLine(s,source);
   assert.ok(actors.every(a=>!(a.duel.brain?.stepAt>0)));
+  s.duel.walls.pop();
+  s.elapsed += 3;
+  signalLine(s,source);
+  assert.deepEqual(actors.filter(a=>a.duel.brain?.stepAt>0).map(a=>a.id),[blocked.id]);
 });
 
 test('a helping, injured or eye-stung marcher yields control of a previously active turn',()=>{

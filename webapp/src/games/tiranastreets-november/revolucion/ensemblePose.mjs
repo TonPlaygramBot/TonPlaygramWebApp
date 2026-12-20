@@ -109,6 +109,7 @@ export function streetPose() {
   return {
     sprint:0,gait:0,cycle:0,brace:0,unwind:0,settle:0,pivot:0,lateral:0,
     care:0, temple:0, limp:0, assist:0, assistSpan:0, assistSide:0, collapsed:0,
+    custodyPose:/** @type {import('./custody.mjs').CustodyPose|null} */(null),
     dropped:false, limping:false, escort:false, supportGrip:0, link:-1, inside:0, duck:0, passage:false,
     partnerId:-1, pairTime:0, pairYaw:0, pairEffort:0,
     active:false, warn:0, advance:0, cover:0, retreat:0, fatigue:0, breath:0, beacon:0,
@@ -203,7 +204,7 @@ export function sampleStreetPose(out, a, agents, contact, elapsed, dt, calm, bea
       out.assistSpan=Math.min(.66,Math.max(.32,-dx*sn-dz*c));
     }
   }
-  const busy = !!(a.boarding || a.evac || a.limping || out.dropped || v?.action || v?.fall || v?.stun || v?.panelHit || partner ||
+  const busy = !!(a.custodyPose || a.boarding || a.evac || a.limping || out.dropped || v?.action || v?.fall || v?.stun || v?.panelHit || partner ||
     owner || a.id===contact?.releasedId);
   const mode = !busy && officer && !v?.withdraw ? v?.brain?.mode : '';
   // The travelling star can finish a gesture just as another animation
@@ -249,5 +250,13 @@ export function sampleStreetPose(out, a, agents, contact, elapsed, dt, calm, bea
   out.limp=injury?.kind==='limp' || injury?.kind==='fall' ? out.care : 0;
   out.active = !!a.boarding || out.limping || out.dropped || Math.max(out.assist,out.care,Math.abs(out.glance),out.nod,Math.abs(out.lean),out.warn,out.advance,out.cover,out.retreat,out.fatigue,out.pair,out.held,out.beacon)>.01;
   officerCue(out,a,contact,elapsed,calm);
+  out.custodyPose=a.custodyPose ?? null;
+  if (out.custodyPose) {
+    out.active=true;
+    out.yaw=a.yaw;
+    out.link=-1;
+    out.partnerId=-1;
+    out.pair=out.held=out.tug=0;
+  }
   return out;
 }

@@ -1,6 +1,7 @@
 import { sweep } from './arcadePhysics.mjs';
 import { noteWater } from './recovery.mjs';
 import { readyTruck } from './waterCycle.mjs';
+import { ringRadius } from './rallyGuide.mjs';
 
 export const waveSpeed=6.5;
 const interval=21;
@@ -31,6 +32,13 @@ export function nearbyWave(s) {
       s.session.crowd.line?.time || ['calm','disperse'].includes(s.session.director.event) ||
       s.hazards.some(h=>h.type==='water')) return;
   let best, limit=waveRange**2;
+  // The front bays can reach the meeting point. Let Turi stop for a
+  // call there without the truck choosing him solely for standing still.
+  // This never cancels a warning or changes who can be hit by the water.
+  const u=s.session, p=s.player;
+  const atCall=!s.tour?.contest?.zones[s.tour.district].owner && !u.pushTime && !s.duel.player.action &&
+    (u.calling || u.guide || Math.hypot(p.vx,p.vz)<.5) &&
+    Math.hypot(p.x-u.target.x,p.z-u.target.z)<=ringRadius;
   function consider(t,p) {
     const d=(p.x-t.x)**2+(p.z-t.z)**2;
     if (d>limit || !exposed(s,t,p)) return;
@@ -39,7 +47,7 @@ export function nearbyWave(s) {
   }
   for (const t of s.trucks) {
     if (!readyTruck(t)) continue;
-    if (s.slip.age<0 && !s.duel.player.fall && !s.session.field.player.immune) consider(t,s.player);
+    if (!atCall && s.slip.age<0 && !s.duel.player.fall && !s.session.field.player.immune) consider(t,s.player);
     for (const a of s.session.crowd.agents) {
       if ((a.duel?.action || a.surge>0 || a.closing && a.challenge) && eligible(a)) consider(t,a);
     }

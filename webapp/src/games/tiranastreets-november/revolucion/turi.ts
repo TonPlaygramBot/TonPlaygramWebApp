@@ -360,14 +360,16 @@ function player(gltf: GLTF, original: boolean) {
   const carry = createTuriCarry(group,hands);
   const starPose = streetPose();
   let engaged = false, readiness = 0;
-  function arcade(state: Parameters<typeof extra.arcade>[0], calm: boolean, star = 0, contact?: Parameters<typeof extra.arcade>[2]) {
+  function arcade(state: Parameters<typeof extra.arcade>[0], calm: boolean, star = 0, contact?: Parameters<typeof extra.arcade>[2],
+    custodyPose?: ReturnType<typeof streetPose>['custodyPose']) {
     if (riding) return;
+    starPose.custodyPose=custodyPose ?? null;
     const contest = !!(contact && contact.ownerId >= 0 && contact.risk);
     starPose.beacon = contest || state?.selected || state?.action || state?.guard || state?.fall || state?.stun ? 0 : star;
-    starPose.active = starPose.beacon > 0;
+    starPose.active = !!custodyPose || starPose.beacon > 0;
     engaged = !!(contest || state?.selected || state?.action || state?.guard || starPose.active);
     extra.arcade(state,calm,contact,-1,starPose);
-    carry.blend(state);
+    carry.blend(custodyPose ? null : state);
     if (contest || state?.selected || state?.action || starPose.active ||
         state?.contactSpan && state.reaction || contact && contact.releasedId >= 0 && contact.respite > .65)
       fitCuffs(1.08,false,0);
@@ -626,7 +628,7 @@ function player(gltf: GLTF, original: boolean) {
     body: model.getObjectByName('player-authored-transform')!, headScale,
     idle: idle.getClip(), walk: walk.getClip(), run: run.getClip(), origin
   };
-  return { group, animate, arcade, drive, carryOffset: carry.offset, handPosition, festivalPosition, souvenir: ornament, wear, displayModels, broadcast, dispose };
+  return { group, animate, arcade, rescue:extra.rescue, drive, carryOffset: carry.offset, handPosition, festivalPosition, souvenir: ornament, wear, displayModels, broadcast, dispose };
 }
 
 // Same Turi selection, fallback and byte cache as Street Career. Both GLBs embed

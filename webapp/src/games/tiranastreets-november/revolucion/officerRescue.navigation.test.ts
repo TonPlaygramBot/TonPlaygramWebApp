@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import * as T from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { afterEach, expect, it, vi } from 'vitest';
+import { loadTuri } from './turi';
 import { loadCrowd } from './cast';
 import { loadPolice } from './police';
 import { createDynamicCast } from './dynamicCast';
@@ -13,7 +14,7 @@ afterEach(()=>{vi.unstubAllGlobals();vi.restoreAllMocks();});
 
 // Decode the production GLBs and animation tracks. Only replace the
 // image and canvas APIs required by the browser's texture loader.
-async function actors() {
+async function actors(player=false) {
   vi.stubGlobal('window',{location:{href:'https://example.test/'}});
   vi.stubGlobal('Image',class {async decode(){}});
   const context=new Proxy({}, {get:()=>()=>({addColorStop(){}})});
@@ -24,7 +25,7 @@ async function actors() {
   });
   const parse=GLTFLoader.prototype.parseAsync;
   vi.spyOn(GLTFLoader.prototype,'parseAsync').mockImplementation(function(this:GLTFLoader,bytes,path){
-    this.register(()=>({name:'NO_TEXTURES',loadTexture:async()=>new T.Texture()}));
+    this.register(()=>({name:player?'EXT_texture_webp':'NO_TEXTURES',loadTexture:async()=>new T.Texture()}));
     return parse.call(this,bytes,path);
   });
   const police=await loadPolice(), crowd=await loadCrowd(new AbortController().signal);
@@ -34,7 +35,10 @@ async function actors() {
   scene.rotation.y=.84;
   scene.position.set(150,.3,-80);
   scene.add(...officers.map(a=>a.group),...people.map(a=>a.group));
-  const cast=createDynamicCast(scene,people,officers);
+  if (player) vi.spyOn(T.TextureLoader.prototype,'load').mockImplementation(()=>new T.Texture());
+  const turi=player ? await loadTuri() : null;
+  if (turi) scene.add(turi.group);
+  const cast=createDynamicCast(scene,people,officers,turi?.rescue.sockets);
   const session=startSession(preset('free'));
   const march={session,elapsed:1,player:{x:0,z:0,vx:0,vz:0}};
   session.crowd.agents.forEach((a,i)=>Object.assign(a,{
@@ -45,16 +49,18 @@ async function actors() {
     cast.draw(march,camera,0,0,calm);
   };
   const rig=(index:number)=>officers.find(({group:g})=>g.visible && g.position.x===session.crowd.agents[index].x)!.group;
-  const dispose=()=>{cast.dispose();police.dispose();crowd.dispose();};
-  return {agents:session.crowd.agents,officers,scene,draw,rig,dispose};
+  const dispose=()=>{cast.dispose();turi?.dispose();police.dispose();crowd.dispose();};
+  return {agents:session.crowd.agents,officers,scene,turi,people,draw,rig,dispose};
 }
 const pos=(group:T.Group,name:string)=>group.getObjectByName(name)!.getWorldPosition(new T.Vector3());
 const props=(g:T.Group)=>['FNSH shield','FNSH · belt baton','Police · rubber baton'].map(n=>g.getObjectByName(n)!.visible);
+const spray=(g:T.Group)=>g.getObjectByName('FNSH · belt spray')!;
 
 it('keeps one baton per FNSH and releases the shield and both sockets across the atlas, cuts and pooled reuse',async()=>{
   const {agents,officers,scene,draw,rig,dispose}=await actors();
   try {
     const [patient]=agents;
+    expect(spray(officers[0].group).visible).toBe(true);
     expect(props(officers[0].group)).toEqual([true,true,false]);
     draw();
     expect(props(rig(0))).toEqual([true,false,true]);
@@ -77,13 +83,25 @@ it('keeps one baton per FNSH and releases the shield and both sockets across the
     draw();
     const borrowed=rig(0);
     expect(props(borrowed)).toEqual([false,false,false]);
+    expect(spray(borrowed).visible).toBe(false);
     draw(true);
     const counts=()=>['shields','batons'].map(n=>(scene.getObjectByName('FNSH · distant '+n) as T.InstancedMesh).count);
     expect(counts()).toEqual([2,2]);
+    const belts=scene.getObjectByName('FNSH · distant batons') as T.InstancedMesh;
+    const colors=belts.geometry.getAttribute('color');
+    expect(Array.from({length:colors.count},(_,i)=>colors.getX(i)).some(r=>r>.8)).toBe(true);
+    Object.assign(patient,{boarding:1.35,boardRise:.12,duck:.4});
+    draw(false,true);
+    expect(props(rig(0))).toEqual([false,false,false]);
+    expect(spray(rig(0)).visible).toBe(false);
+    draw(true,true);
+    expect(counts()).toEqual([2,2]);
+    Object.assign(patient,{boarding:0,boardRise:0,duck:0});
     Object.assign(patient,{visible:false});
     draw();
     expect(borrowed.visible).toBe(true);
     expect(props(borrowed)).toEqual([true,false,true]);
+    expect(spray(borrowed).visible).toBe(true);
     Object.assign(patient,{visible:true,knockedOut:0});
     Object.assign(patient.duel!,{fall:0});
     draw(false,true);
@@ -91,6 +109,7 @@ it('keeps one baton per FNSH and releases the shield and both sockets across the
     Object.assign(patient,{equipmentDropped:false});
     draw();
     expect(props(rig(0))).toEqual([true,false,true]);
+    expect(spray(rig(0)).visible).toBe(true);
     draw(true);
     expect(counts()).toEqual([3,3]);
   } finally { dispose(); }
@@ -131,6 +150,8 @@ it('puts both helpers on opposite arms and mirrors an assisted limp without drif
     Object.assign(patient.duel!,{fall:.82});
     for(const a of [left,right]) Object.assign(a,{z:-3.24,evac:{patient:0,wing:Math.sign(a.x),grip:1}});
     draw();
+    expect(props(rig(0))).toEqual([false,false,false]);
+    expect(spray(rig(0)).visible).toBe(false);
     for(const i of [1,2]) {
       expect(props(rig(i))).toEqual([true,true,false]);
       const suffix=i===1?'R':'L';
@@ -165,3 +186,72 @@ it('puts both helpers on opposite arms and mirrors an assisted limp without drif
     }
   } finally { dispose(); }
 },30_000);
+
+it('maintains the custody grip on Turi and a marcher through a single sweep, a camera cut and release',async()=>{
+  const {agents,draw,rig,turi,people,dispose}=await actors(true);
+  try {
+    const officer=agents[0], civilian=agents.find(a=>a.faction==='marcher'&&!a.helper)!;
+    const escort={role:'escort' as const,peerId:-1,step:0,stride:1,grip:1,strike:0,impact:0,duck:0,rise:0};
+    const detainee={...escort,role:'detainee' as const,peerId:0};
+    const yaw=.82;
+    Object.assign(officer,{x:.63*Math.cos(yaw)+.19*Math.sin(yaw),z:-3+.19*Math.cos(yaw)-.63*Math.sin(yaw),yaw,custodyPose:escort});
+    Object.assign(civilian,{x:0,z:-3,yaw});
+    turi!.group.rotation.y=yaw;
+    for (const player of [true,false]) {
+      Object.assign(civilian,{visible:!player,custodyPose:player?null:detainee});
+      escort.peerId=player?-1:civilian.id;
+      const frame=(phase:number,calm=false)=>{
+        escort.strike=detainee.strike=phase;
+        escort.step=detainee.step=phase*.65;
+        detainee.impact=phase===.56 ? .55 : 0;
+        if (player) {
+          turi!.group.position.set(0,detainee.rise,-3);
+          turi!.animate(0,0,false);
+          turi!.arcade({},calm,0,undefined,detainee);
+        }
+        draw(phase===.56,calm);
+        const g=rig(0);
+        const peer=player?turi!.rescue.sockets:people.find(a=>a.group.visible)!.rescue.sockets;
+        const {upper,lower}=peer.arms[1];
+        const sleeve=upper.getWorldPosition(new T.Vector3()).lerp(lower.getWorldPosition(new T.Vector3()),.56);
+        const tip=g.getObjectByName('Police · rubber baton')!.localToWorld(new T.Vector3(0,.506,0));
+        const local=(p:T.Vector3)=>peer.group.worldToLocal(p);
+        expect(g.getObjectByName('FNSH shield')!.position.z).toBeGreaterThan(.23);
+        expect(g.getObjectByName('Police · rubber baton')!.visible).toBe(true);
+        expect(g.getObjectByName('FNSH · belt baton')!.visible).toBe(false);
+        if (escort.grip) {
+          expect(pos(g,'finger3-2L').distanceTo(sleeve)).toBeLessThan(.115);
+          for (const arm of peer.arms) {
+            const wrist=local(arm.hand.getWorldPosition(new T.Vector3()));
+            expect(Math.abs(wrist.x)).toBeLessThan(.15);
+            expect(wrist.z).toBeGreaterThan(.06);
+          }
+        }
+        return {tip:local(tip),shoulder:local(upper.getWorldPosition(new T.Vector3())),
+          wrist:local(peer.arms[1].hand.getWorldPosition(new T.Vector3())),group:peer.group};
+      };
+      escort.grip=detainee.grip=0;
+      expect(frame(0).wrist.z).toBeLessThan(-.10);
+      escort.grip=detainee.grip=1;
+      const rest=frame(0), wind=frame(.28), strike=frame(.56);
+      expect(wind.tip.y).toBeGreaterThan(rest.tip.y+.35);
+      expect(strike.tip.x).toBeLessThan(.28);
+      expect(strike.tip.distanceTo(strike.shoulder)).toBeLessThan(.29);
+      expect(frame(.56).tip.distanceTo(strike.tip)).toBeLessThan(1e-5);
+      expect(frame(1).tip.distanceTo(rest.tip)).toBeLessThan(.035);
+      expect(frame(.56,true).tip.distanceTo(rest.tip)).toBeLessThan(.035);
+      escort.grip=detainee.grip=0;
+      detainee.duck=1;
+      detainee.rise=.41;
+      const door=frame(0);
+      expect(door.group.position.y).toBeCloseTo(.41);
+      expect(door.shoulder.y).toBeLessThan(rest.shoulder.y-.09);
+      detainee.duck=detainee.rise=0;
+      escort.grip=detainee.grip=1;
+    }
+    officer.custodyPose=civilian.custodyPose=null;
+    draw();
+    expect(rig(0).getObjectByName('FNSH shield')!.position.z).toBeLessThan(0);
+    expect(people.find(a=>a.group.visible)!.group.position.y).toBe(0);
+  } finally { dispose(); }
+},60_000);
