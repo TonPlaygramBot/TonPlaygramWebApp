@@ -503,6 +503,11 @@ export class StreetSimulation {
       }
       this.event('hurt');
     } else {
+      if (this.state.mode==='royale-local-3d' && target.kind==='royale-opponent' &&
+          !this.isRoyaleAlly(target) && attacker?.id===this.player.id) {
+        // A hit identifies its source. Perception still owns visibility.
+        target.royaleHitBy=attacker.id;
+      }
       target.hitUntil = this.state.elapsed + 0.38;
       target.anim = 'hit';
       if (attacker) {

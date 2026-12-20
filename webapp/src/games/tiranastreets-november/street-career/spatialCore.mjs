@@ -16,11 +16,7 @@ import {
   collide
 } from '../shared/engine.mjs';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-export const direction3 = (yaw, pitch) => ({
-  x: -Math.sin(yaw) * Math.cos(pitch),
-  y: Math.sin(pitch),
-  z: -Math.cos(yaw) * Math.cos(pitch)
-});
+export {direction3} from './direction3.mjs';
 export const pointAlong = (a, d, t) => ({
   x: a.x + d.x * t,
   y: a.y + d.y * t,

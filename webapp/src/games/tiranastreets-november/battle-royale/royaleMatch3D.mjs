@@ -1,6 +1,7 @@
 // Rules for computer entrants inside Tirana 27's local 3D arcade match.
 // Uses virtual game distances, the existing character controller and pickup state.
 import {entrantStep,vehicleBlocksStep} from './royaleFooting.mjs';
+import {canTake,commitTag,equipEntrant,nearbyUpgrade,needsSupply,prepareMagazine,reactToHit,stepAside} from './royaleContest.mjs';
 import {DuoLink} from './royaleDuoLink.mjs';
 import {FootTraffic} from './royaleFootTraffic.mjs';
 import {RoyaleTrail} from './royaleTrail.mjs';
@@ -255,7 +256,7 @@ function awareness(bot,profile,arena,actors,player,body,floor,cars,now,index,all
   const nearest=[];
   for(const actor of actors){
    if(!eligible(actor))continue;
-   const score=gap(bot,actor)-(actor===prior?.actor?2.5:0);
+   const score=gap(bot,actor)-(actor===prior?.actor?2.5:0)-(actor.id===bot.alertId?profile.engage:0);
    let i=nearest.findIndex(entry=>score<entry.score);
    if(i<0)i=nearest.length;
    if(i<SIGHT_CANDIDATES)nearest.splice(i,0,{actor,score});
@@ -283,21 +284,22 @@ function reservePlayerPursuits(rivals,player,body,arena,time){
   .map((bot,index)=>({bot,d:gap(bot,player),profile:profiles[index%profiles.length]}))
   .filter(({bot,d,profile})=>bot.health>0&&bot.weapon&&time>=bot.openingUntil&&
    Math.abs(bot.y-body.y)<=SIGHT_LEVEL_GAP&&d>=TAG_RANGE&&d<profile.engage)
-  .sort((a,b)=>(a.d-(a.bot.observed?.actor===player?3:0))-(b.d-(b.bot.observed?.actor===player?3:0)))
+  .sort((a,b)=>Number(b.bot.alertId===player.id)-Number(a.bot.alertId===player.id)||
+   (a.d-(a.bot.observed?.actor===player?3:0))-(b.d-(b.bot.observed?.actor===player?3:0)))
   .slice(0,MAX_PLAYER_PURSUITS).map(({bot})=>bot.id));
 }
 
 // Rules use only the virtual arena and item state. Reserve at most one item per
 // contestant, favouring an existing reachable choice over tiny distance changes.
 function pickupOwners(bots,pickups,arena){
- const available=pickups.filter(p=>!p.collected&&p.kind!=='ammo'&&gap(p,arena.center)<arena.radius-3);
+ const available=pickups.filter(p=>!p.collected&&gap(p,arena.center)<arena.radius-3);
  const owners=new Map();
  const nominees=[];
  for(let i=0;i<bots.length;i++){
   const bot=bots[i],profile=bot.role==='duo-ally'?DUO_PROFILE:profiles[i%profiles.length];
-  if(bot.health<=0||bot.weapon||inZoneTransition(bot,profile,arena))continue;
+  if(bot.health<=0||!needsSupply(bot)||inZoneTransition(bot,profile,arena))continue;
   for(const p of available){
-   if(p.id===bot.skipPickup||!samePickupLevel(bot,p))continue;
+   if(p.id===bot.skipPickup||!canTake(bot,p)||!samePickupLevel(bot,p))continue;
    const d=gap(bot,p);
    if(d<=profile.scan)nominees.push({bot,p,score:d-(bot.goal?.type==='pickup'&&bot.goal.point.id===p.id?2.5:0),i});
   }
@@ -341,8 +343,8 @@ function zoneGoal(bot,arena,index){
 export function chooseRoyaleGoal(bot,profile,arena,pickups,others,index,owners){
  if(inZoneTransition(bot,profile,arena))return {type:'zone',point:zoneGoal(bot,arena,index)};
  let item=null,best=Infinity;
- if(!bot.weapon)for(const p of pickups){
-  if(p.collected||p.kind==='ammo'||p.id===bot.skipPickup||!samePickupLevel(bot,p))continue;
+ if(needsSupply(bot))for(const p of pickups){
+  if(p.collected||!canTake(bot,p)||p.id===bot.skipPickup||!samePickupLevel(bot,p))continue;
   if(owners?.has(p.id)&&owners.get(p.id)!==bot.id)continue;
   const d=gap(bot,p),score=d-(owners?.get(p.id)===bot.id?profile.scan:0);
   if(d<=profile.scan&&score<best&&gap(p,arena.center)<arena.radius-3){best=score;item=p;}
@@ -354,7 +356,7 @@ export function chooseRoyaleGoal(bot,profile,arena,pickups,others,index,owners){
   const d=gap(bot,other),score=d-(other.id===bot.contestId?3:0);
   if(d<profile.engage&&score<best&&gap(other,arena.center)<arena.radius){best=score;target=other;}
  }
- if(target&&bot.weapon)return {type:'contest',point:target};
+ if(target&&!needsSupply(bot)&&!bot.reloadEnd)return {type:'contest',point:target};
  const angle=index*2.399963+(bot.turn??0)*.78,range=arena.radius*(profile.patrol??(.28+(index%4)*.13));
  return {type:'roam',point:{x:arena.center.x+Math.cos(angle)*range,z:arena.center.z+Math.sin(angle)*range}};
 }
@@ -416,10 +418,11 @@ export class RoyaleMatch3D{
   // Only the existing isolated preview's entities participate.
   const actors=[...bots,p],rivals=this.ally?bots.filter(b=>b!==this.ally):bots;const floor=sim.world;
   for(const b of bots){
+   if(b.health>0)reactToHit(b,this.time);
    if(this.time>=(b.retryPickupAt??0))b.skipPickup=null;
    if(this.time>=(b.retryContestAt??0))b.skipContest=null;
   }
-  const pickups=sim.state.pickups??[];
+  const pickups=(sim.state.pickups??[]).filter(p=>!p.expiresAt||p.expiresAt>sim.state.elapsed);
   const owners=pickupOwners(bots,pickups,arena),claimants=new Set(owners.values());
   const tags=new Map();
   let cars;
@@ -438,26 +441,35 @@ export class RoyaleMatch3D{
    b.speed=0;b.motion='idle';b.anim='idle';
    // The city was built for exploration: some drop pockets have no nearby
    // pickups. Give stranded entrants a standard game item after a brief search.
-   if(!b.weapon&&this.time>=3.25+(i%5)*.48+(claimants.has(b.id)?1.25:0)){b.weapon=FALLBACK_ITEM;b.nextTag=this.time+.55;}
+   if(!b.weapon&&this.time>=3.25+(i%5)*.48+(claimants.has(b.id)?1.25:0)){equipEntrant(b,FALLBACK_ITEM);b.nextTag=this.time+.55;}
+   const style=prepareMagazine(b,sim,this.time);
    // The 3D round starts at touchdown: hold off the immediate chase. Each
    // entrant explores its own spawn area, with a staggered end to this phase.
    const opening=this.time<b.openingUntil;
    let goal=chooseRoyaleGoal(b,profile,arena,pickups,[],i,owners);
    const resetting=resetAfterContest(b,arena,this.time,elapsed);
-   if(!resetting&&this.time>=b.rivalReadyAt&&goal.type==='roam'&&b.weapon){
+   if(!resetting&&this.time>=b.rivalReadyAt&&goal.type==='roam'&&!needsSupply(b)){
     // Let the city come alive before Turi's touchdown protection expires.
     const nearby=isAlly?rivals:opening?bots:actors;
     const seen=awareness(b,profile,arena,nearby,p,sim.body,floor,()=>cars??=sim.cars(),this.time,i,playerPursuits.has(b.id));
     if(seen){
      const actor=seen.actor,actorY=actor===p?sim.body.y:actor.y;
      // Use a fresh contact only within the existing arcade scoring range.
-     const near=gap(b,actor)<TAG_RANGE&&Math.abs(actorY-b.y)<=SIGHT_LEVEL_GAP&&
-      (actor!==p||sim.body.grounded)&&floor.clear(raised(b),raised(actor,actorY),cars??=sim.cars());
-     if(near)goal={type:'contest',point:actor};
-     else if(gap(b,seen.point)>1.9)goal={type:'search',point:seen.point};
+     const distance=gap(b,actor);
+     const near=distance<style.reach&&Math.abs(actorY-b.y)<=SIGHT_LEVEL_GAP&&
+      (actor!==p||sim.body.grounded&&(distance<TAG_RANGE||playerPursuits.has(b.id)))&&
+      floor.clear(raised(b),raised(actor,actorY),cars??=sim.cars());
+     if(near){
+      goal={type:'contest',point:actor};
+      // A live contact supersedes a stale scan but cannot track through cover.
+      Object.assign(seen.point,{x:actor.x,y:actorY,z:actor.z});
+      seen.expires=this.time+SIGHT_MEMORY;
+     }else if(!b.reloadEnd&&gap(b,seen.point)>1.9)goal={type:'search',point:seen.point};
      else b.observed=null;
     }
    }
+   if(goal.type==='roam'&&!isAlly&&!resetting&&!b.alertId&&!b.retreat&&!b.reloadEnd&&b.weapon===FALLBACK_ITEM)
+    goal=nearbyUpgrade(b,pickups,owners,arena,this.time,floor,()=>cars??=sim.cars())??goal;
    const called=isAlly&&p.health>0&&this.time<this.allyCueUntil&&goal.type!=='zone';
    if(isAlly&&p.health>0&&goal.type!=='zone'){
     const traffic=()=>cars??=sim.cars();
@@ -487,18 +499,27 @@ export class RoyaleMatch3D{
    }else{
     goal.point=this.entries.choose(b,goal.point,arena,floor,()=>cars??=sim.cars(),this.time);
    }
-   const lostPoints=b.previousHealth!==undefined&&b.health<=b.previousHealth-TAG_POINTS/2;
+   const lostPoints=b.previousHealth!==undefined?b.health<=b.previousHealth-TAG_POINTS/2:!!b.alertId;
    b.previousHealth=b.health;
    if(goal.type==='zone'||this.time>=(b.retreatUntil??0))b.retreat=null;
-   if(goal.type==='contest'&&lostPoints&&b.health<45&&this.time>=(b.nextRetreat??0)){
+   const pressured=lostPoints&&(b.health<58||b.runner.tired);
+   if(goal.type==='contest'&&(pressured||b.reloadEnd)&&!b.retreat&&this.time>=(b.nextRetreat??0)){
     b.nextRetreat=this.time+4+i%3*.35;
     const opponent=goal.point;
     b.retreat=retreatPoint(floor,b,opponent,opponent===p?sim.body.y:opponent.y,arena,cars??=sim.cars());
-    if(b.retreat)b.retreatUntil=this.time+1.65;
+    if(b.retreat){
+     b.retreatUntil=Math.max(this.time+1.65,b.reloadEnd||0);
+     b.retreat.threat=raised(opponent,opponent===p?sim.body.y:opponent.y);
+    }
    }
    // An energy loss reads as a pause, not an instantaneous counter-score.
    // A bot already moving toward a zone or hiding spot keeps moving.
-   if(lostPoints)b.recoverUntil=Math.max(b.recoverUntil??0,this.time+.24+(i%3)*.06);
+   if(lostPoints&&this.time>=(b.flinchReadyAt??0)){
+    // Consecutive contacts still score, but do not restart the reaction
+    // forever and deny a surviving opponent any opportunity to respond.
+    b.flinchReadyAt=this.time+1.65;
+    b.recoverUntil=Math.max(b.recoverUntil??0,this.time+(b.alertId ? .38 : .24+(i%3)*.06));
+   }
    if(b.retreat)goal={type:'retreat',point:b.retreat};
    if(isAlly&&!goal.stairs)this.link.stairs=null;
    b.goal=goal;
@@ -509,32 +530,51 @@ export class RoyaleMatch3D{
    if(goal.resting)b.royaleExertion='recover';
    const nextOpponent=type==='contest'?point.id:null;
    b.contestId=nextOpponent;
-   const inRange=type==='contest'&&(!isAlly||point!==p)&&d<TAG_RANGE&&point.health>0&&(point!==p||sim.body.grounded);
+   const inRange=type==='contest'&&(!isAlly||point!==p)&&d<style.reach&&point.health>0&&(point!==p||sim.body.grounded);
    const visible=inRange; // Fresh sightline was checked when this contest goal was picked.
-   const recovering=this.time<(b.recoverUntil??0);
+   const recovering=!!b.reloadEnd||this.time<(b.recoverUntil??0);
+   if(b.reloadEnd)b.anim='reload';
    if(visible&&recovering)b.royaleExertion='recover';
    if(!visible||recovering)b.aimTarget=null;
    else if(b.aimTarget!==point.id){
     // No instant score after emerging, changing opponent or regain of sight.
     b.aimTarget=point.id;
-    b.aimReadyAt=this.time+.36+(i%4)*.07;
+    b.aimReadyAt=this.time+.36+(i%4)*.07+style.prepare;
    }
    if(type==='pickup'&&d<1.55&&!point.collected&&Math.abs((point.y??b.y)-b.y)<1.3){
-    b.weapon=point.weapon;point.collected=true;b.nextTag=this.time+.55;
+    // Range alone cannot collect a cache on the other side of a fence.
+    if(floor.clear(raised(b),raised(point,point.y??b.y),cars??=sim.cars())){
+     if(point.kind==='ammo'){b.reserve+=point.ammo;point.ammo=0;}
+     else equipEntrant(b,point.weapon,point.ammo);
+     point.collected=true;point.collectedBy=b.id;b.nextTag=this.time+.55;
+    }else{b.skipPickup=point.id;b.retryPickupAt=this.time+4;}
    }else if(visible){
     const facing=Math.atan2(point.x-b.x,point.z-b.z);
     face(b,facing,elapsed);
     // Match the existing animation set: lower the stance after a score,
     // then show the same visible preparation cue before the next attempt.
-    b.anim=recovering?'idle':'aim';
+    const targetY=point===p?sim.body.y:point.y;
+    b.aimPitch=Math.atan2(targetY-b.y-.34,Math.max(.9,d));
+    b.anim=b.reloadEnd?'reload':recovering?'idle':'aim';
     const facingError=Math.abs(Math.atan2(Math.sin(facing-b.heading),Math.cos(facing-b.heading)));
-    if(!recovering&&this.time>=Math.max(b.nextTag,b.aimReadyAt)&&facingError<.42&&(point!==p||this.playerTagTimes.length<MAX_TURI_TAGS_PER_WINDOW)){
-     // Virtual score only; no ballistic or human damage simulation.
-     if(Number.isFinite(sim.state.elapsed))b.royaleVisualSettleAt=sim.state.elapsed;
-     b.nextTag=this.time+profile.delay;
+    if(!recovering&&this.time>=Math.max(b.nextTag,b.aimReadyAt)&&facingError<.42&&
+       (point!==p||this.playerTagTimes.length<MAX_TURI_TAGS_PER_WINDOW)&&
+       commitTag(sim,b,point,targetY,cars??=sim.cars(),this.time)){
+     b.nextTag=this.time+profile.delay*style.cadence;
+     b.shiftUntil=this.time+.68;
+     b.side=1-b.side;
      b.recoverUntil=this.time+.30+(i%4)*.055;
      if(point===p){this.playerTagTimes.push(this.time);playerTagSources.push(b);}
-     tags.set(point,(tags.get(point)||0)+TAG_POINTS);
+     const loss=tags.get(point);
+     // Keep simultaneous scores commutative. Remember the nearest visible
+     // source for a new perception check on the following decision.
+     if(!loss)tags.set(point,{points:TAG_POINTS,d,source:b.id});
+     else {
+      loss.points+=TAG_POINTS;
+      if(d<loss.d){loss.d=d;loss.source=b.id;}
+     }
+    }else if(!b.reloadEnd){
+     stepAside(b,point,arena,floor,cars??=sim.cars(),actors,this.time,elapsed,style);
     }
    }else if(d<(type==='retreat'?.55:type==='zone'?Math.min(1.9,radius*.1):type==='buddy'?(goal.stopDistance??(goal.pace ? .22 : .85)):1.9)&&type!=='contest'&&type!=='pickup'){
     // Hold the reached game position until the retreat window ends.
@@ -544,7 +584,7 @@ export class RoyaleMatch3D{
     }
     else {
      const opponent=point.coverTargetId?actors.find(actor=>actor.id===point.coverTargetId):null;
-     if(opponent?.health>0&&!floor.clear(raised(b),raised(opponent,opponent===p?sim.body.y:opponent.y),cars??=sim.cars()))b.anim='cover';
+     if(opponent?.health>0&&!floor.clear(raised(b),point.threat,cars??=sim.cars()))b.anim='cover';
     }
    }else{
     const goalKey=goal.stairs?'stairs':type==='contest'||type==='pickup'||type==='search'?type+':'+point.id:type;
@@ -608,7 +648,11 @@ export class RoyaleMatch3D{
   }
   for(const actor of actors)if(actor.health>0){
    const zoneLoss=gap(actor,center)>radius?18*elapsed:0;
-   const tagLoss=tags.get(actor)||0;
+   const hit=tags.get(actor),tagLoss=hit?.points??0;
+   if(hit&&actor!==p){
+    actor.royaleHitBy=hit.source;
+    actor.hitUntil=(sim.state.elapsed??this.time)+.38;
+   }
    const absorbed=actor===p?Math.min(armor,tagLoss):0;
    if(absorbed>0)p.armor=armor-absorbed;
    const nextHealth=Math.max(0,actor.health-tagLoss+absorbed-zoneLoss);

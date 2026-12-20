@@ -56,3 +56,35 @@ test('a seeded 30-seat round has independent movement on the real Tirana collisi
  assert.ok(data.checkedEdges<=updates*4);
  assert.ok(decisions.has('buddy')&&decisions.has('roam'));
 });
+
+test('a local hit in StreetSimulation triggers a visible counter after a reaction beat',()=>{
+ const state=createState([{id:'local',name:'Turi'}],FREE_ROAM.id,'royale-local-3d');
+ const sim=new StreetSimulation(state,undefined,{civicWalk:false});
+ const match=new RoyaleMatch3D(sim,sim.player,{seatCount:2,zoneSeed:68,openingSeconds:0});
+ const [entrant]=match.bots,p=sim.player;
+ const energy=p.health+(p.armor??0);
+ const chest={x:p.x,y:sim.body.y+1.1,z:p.z};
+ const cars=sim.cars();
+ let spot;
+ for(let i=0;i<16;i++){
+  const a=i*Math.PI/8,x=p.x+Math.cos(a)*4,z=p.z+Math.sin(a)*4;
+  const y=sim.world.surface(x,z,sim.body.y+.28);
+  if(Math.abs(y-sim.body.y)<.3&&sim.world.clearance({x,y,z},1.78,.34)&&
+     sim.world.clear(chest,{x,y:y+1.1,z},cars)){spot={x,y,z};break;}
+ }
+ assert.ok(spot,'the local spawn must have an open lane');
+ Object.assign(entrant,spot,{weapon:'polyPistol01Attack',heading:Math.atan2(p.x-spot.x,p.z-spot.z)});
+ sim.body.grounded=true;
+ const advance=frames=>{
+  for(let i=0;i<frames;i++){state.elapsed+=1/60;match.step(1/60);}
+ };
+ advance(10);
+ sim.damage(entrant,9,p);
+ assert.equal(entrant.royaleHitBy,p.id);
+ advance(10);
+ assert.equal(entrant.alertId,p.id);
+ assert.equal(entrant.firedAt,undefined);
+ advance(90);
+ assert.ok(entrant.firedAt>0&&entrant.firedAt<=state.elapsed);
+ assert.equal(p.health+(p.armor??0),energy-9);
+});

@@ -12,8 +12,7 @@ import {nearbyHumans, actorRole, stableActorHash, type HumanAsset} from './human
 
 import {chooseSharedHuman, type SharedAsset} from './sharedCastCore.mjs';
 import {SHARED_GAME_CAST} from './SharedGameCast';
-import {royaleHeldMotion,royaleNPCDisplayPose,type HeldDisplayPose} from './royaleHeldMotion.mjs';
-import {WEAPON_BY_ID} from '../shared/weapons.mjs';
+import {royaleOpponentPose,type HeldDisplayPose} from './royaleHeldMotion.mjs';
 import {HumanoidAnimation} from './humanoidAnimation.mjs';
 import {humanoidBones} from './humanoidRig.mjs';
 import {prepareHumanMaterials} from './humanMaterials.mjs';
@@ -229,14 +228,11 @@ export class SharedHumans {
       if(shouldPose){
         let held:HeldDisplayPose|undefined;
         if(royale&&n.weapon){
-          const age=time-(n.royaleVisualSettleAt??-100),phase=age>=0&&age<.32?age/.32:undefined;
-          const motion=royaleHeldMotion(n.weapon,a.heldAim??0,n.anim==='aim',phase,a.poseTime,discontinuity||a.heldId!==n.weapon);
-          a.heldAim=motion.aim;a.heldId=n.weapon;
-          held=royaleNPCDisplayPose(n,motion);
-          if(n.avatarId==='royale-operator'&&WEAPON_BY_ID.get(n.weapon)?.category==='sidearm'){
-            held.authored={time,aim:motion.aim,reloadPhase:phase,
-              weight:phase!==undefined?.45:a.gaitSpeed>.7?.24:1};
-          }
+          held=royaleOpponentPose(n,time,a.heldAim??0,a.poseTime,discontinuity||a.heldId!==n.weapon,
+            a.gaitSpeed,a.royaleCrouch,a.animation.royaleStridePhase,this.calm?.matches);
+          a.heldAim=held.opponent?.aim;a.heldId=n.weapon;
+        }else if(royale){
+          a.heldAim=undefined;a.heldId=undefined;
         }
         this.pose(a,n,time,a.poseTime,held);a.poseTime=0;
         this.held.pose(`shared-${n.id}`,a.root,n,time,held);

@@ -4,14 +4,16 @@ import {ROYALE_CROUCH_DEPTH,ROYALE_CROUCH_SNAP} from '../battle-royale/royaleGro
 import {humanoidBoneGroups,solveHumanoidLimb} from './humanoidRig.mjs';
 import {advanceRoyaleAuthoredGait,sampleRoyaleAuthoredFoot} from './royaleAuthoredGait.mjs';
 import {applyRoyaleAuthoredMotion,applyRoyaleTraversalAccent,royaleCrouchPhase} from './royaleAuthoredMotion.mjs';
+import {weaponHandFrame} from './weaponPose.mjs';
 import {npcWeaponPose} from '../shared/npcWeaponPose.mjs';
 import {sampleHumanoidMotion} from './humanoidMotions.mjs';
-import {poseHumanoidHandGrip} from './humanoidHands.mjs';
+import {poseHumanoidHandGrip,solveHumanoidGrip} from './humanoidHands.mjs';
 import {cafeNod} from '../shared/cafeConversations.mjs';
 import {ambientGlance,ambientIdlePhase,plainCivilianIdle} from './ambientIdle.mjs';
 
 const clamp=T.MathUtils.clamp;
 const alreadyReset=()=>{};
+const armPitch=new T.Vector3(1,0,0);
 const clipNames={idle:/^(idle|standingidle|breathingidle)$/,walk:/^(walk|walking|walkforward)$/,run:/^(run|running|jog|jogging|runforward)$/};
 export function locomotionClips(clips){
   const result={};
@@ -68,6 +70,8 @@ export class HumanoidAnimation {
     }
     this.presence.travel(dx,dz,heading,dt,snap);
   }
+
+  get royaleStridePhase(){return this.presence?.phase??0;}
 
   royaleResponse(n,time,snap,calm) {
     return this.presence.response(n,time,snap,calm);
@@ -156,7 +160,7 @@ export class HumanoidAnimation {
         at.x=rig.hips.x;at.z=rig.hips.z;
         hips.position.copy(hips.parent.worldToLocal(this.root.localToWorld(at)));
       }
-      if(presence)rig.royale.upper(presence,!!clip);
+      if(presence)rig.royale.upper(presence,!!clip,grips?.opponent);
       if(walking&&rig.hips){
         const hip=rig.bones.get('hips'),p=rig.hipTarget.copy(rig.hips);
         // Settle the pelvis at heel strike to keep both shoes in reach.
@@ -230,6 +234,31 @@ export class HumanoidAnimation {
         // without pushing narrower target forearms sideways away from the body.
         if(running&&!grips)hand.x=arm.shoulder.x+(side==='left'?1:-1)*.035;
         if(presence&&!grips)rig.royale.hand(presence,side,arm,hand);
+        if(presence&&grips?.opponent) {
+          // The prop has already been blended. Adding the generic wrist
+          // filter, recoil or idle reload a second time makes hands lag.
+          const g=grips[side];
+          if(!this.gripFrames||this.gripFrames.id!==n.weapon){
+            // Third-person palms wrap from behind, rather than pointing
+            // the knuckles up past the slide as in the camera-space rig.
+            const left=weaponHandFrame(n.weapon,'left'),right=weaponHandFrame(n.weapon,'right');
+            right.along={x:0,y:.33,z:.94};
+            if(grips.opponent.sidearm)left.along={x:0,y:.28,z:.96};
+            this.gripFrames={id:n.weapon,left,right};
+          }
+          const frame=this.gripFrames[side];
+          const along=rig.offset.copy(frame.along),normal=rig.stanceOffset.copy(frame.normal);
+          const rotation=this.glanceRotation.setFromAxisAngle(armPitch,-grips.pitch);
+          along.applyQuaternion(rotation).transformDirection(this.root.matrixWorld);
+          normal.applyQuaternion(rotation).transformDirection(this.root.matrixWorld);
+          const grip=side==='left'?frame.curl*(1-.66*grips.opponent.reload):frame.curl;
+          hand.copy(g);
+          rig.handTargets.get(side)?.copy(hand);
+          this.root.localToWorld(hand);
+          if(!solveHumanoidGrip(this.root,rig.bones,side,hand,along,normal,grip))
+            solveHumanoidLimb(this.root,rig.bones,side,hand);
+          continue;
+        }
         if(grips){const g=side==='left'?grips.left:grips.right;hand.set(g.x,g.y,g.z-recoil*.035);if(reload&&side==='left'){hand.y-=.12;hand.z-=Math.sin(time*7)*.06;}}
         else if(cycle)hand.set(side==='left'?.2:-.2,1.08,.48);
         else if(n.anim==='fight'||n.anim==='punch'){

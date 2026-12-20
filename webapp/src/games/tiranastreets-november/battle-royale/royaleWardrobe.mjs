@@ -8,6 +8,44 @@ const kits = [
   [0x315341,0xd0df7a,0x16161a], [0x654422,0xffcb79,0x382b24]
 ];
 const cuts = new WeakMap();
+const nightParts = new WeakMap();
+
+// Night's exported shell and earpieces sit behind the skull in bind pose.
+// Move just those rigid islands in the normalized avatar's frame. The same
+// batches contain the jacket and goggles, so translating their joint would
+// move the lenses too. All actors share one correction per source mesh.
+function fitNightHeadwear(mesh,root,owned) {
+  if(!mesh.isSkinnedMesh)return;
+  const shell=mesh.name==='Batch_Ballistic_nylon';
+  if(!shell&&mesh.name!=='Batch_Graphite')return;
+  const source=mesh.geometry;
+  let item=nightParts.get(source);
+  if(!item) {
+    const head=mesh.skeleton.bones.findIndex(b=>b.name==='head');
+    if(head<0)return;
+    const geometry=source.clone(),{position,skinIndex,skinWeight}=geometry.attributes;
+    const local=new T.Matrix4().copy(root.matrixWorld).invert().multiply(mesh.matrixWorld);
+    const toModel=new T.Matrix3().setFromMatrix4(local).invert();
+    const shift=new T.Vector3(0,shell?-.033:-.008,.047).applyMatrix3(toModel);
+    const point=new T.Vector3();
+    for(let i=0;i<position.count;i++) {
+      if(skinIndex.getX(i)!==head||skinWeight.getX(i)<.99)continue;
+      point.fromBufferAttribute(position,i).applyMatrix4(local);
+      if(!shell&&point.z>-.06)continue; // Leave the front lens mount in place.
+      position.setXYZ(i,position.getX(i)+shift.x,position.getY(i)+shift.y,position.getZ(i)+shift.z);
+    }
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+    item={geometry,users:0};
+    nightParts.set(source,item);
+  }
+  item.users++;
+  mesh.geometry=item.geometry;
+  owned.push(()=>{
+    mesh.geometry=source;
+    if(--item.users===0){item.geometry.dispose();nightParts.delete(source);}
+  });
+}
 
 // The two athletes share a skin atlas with the base outfit. Store a neutral
 // position once per source. The seam pattern then deforms with skinning
@@ -102,6 +140,7 @@ export function fitRoyaleWardrobe(root,model,assetId,seed,ally=false) {
       skin.bones[index]=head;
       owned.push(()=>{skin.bones[index]=original;skin.boneInverses=inverses;});
     }
+    if(assetId==='royale-night')fitNightHeadwear(mesh,root,owned);
     if(!mesh.isMesh||!mesh.material?.isMeshStandardMaterial)return;
     const original=mesh.material, name=original.name;
     const jersey=athlete&&/^MI_Superhero/.test(name);
