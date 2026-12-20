@@ -15,10 +15,12 @@ export function tableHandBones(bones) {
         thumb.position.length() < .8 * middle.position.length() ||
         index.position.length() > .65 * middle.position.length()) continue;
     for (let i = 1; i <= 4; i++) {
-      const first = joint('thumb' + i), second = joint('index' + i);
-      if (!first || !second) continue;
-      bones.set(key + 'index' + i, first);
-      bones.set(key + 'thumb' + i, second);
+      const a = key + 'thumb' + i, b = key + 'index' + i;
+      const first = bones.get(a), second = bones.get(b);
+      // A missing end marker belongs to its own chain too. Leaving an
+      // unmatched tip behind makes the other finger aim at its own pad.
+      if (first) bones.set(b, first); else bones.delete(b);
+      if (second) bones.set(a, second); else bones.delete(a);
     }
   }
   return bones;
@@ -33,12 +35,17 @@ export function createTableFingerBend(bones, side, tile = false) {
   const position = (joint) => joint?.getWorldPosition(v());
   const wrist = position(hand), index = position(bones.get(key + 'index1'));
   const middle = position(bones.get(key + 'middle1'));
+  const ring = position(bones.get(key + 'ring1'));
   const pinky = position(bones.get(key + 'pinky1'));
   const thumb = position(bones.get(key + 'thumb3'));
-  const palm = middle && index && pinky
-    ? middle.clone().sub(wrist).cross(index.clone().sub(pinky)).normalize()
-    : null;
-  if (palm && thumb?.sub(wrist).dot(palm) < 0) palm.negate();
+  const row = [index, middle, ring, pinky].filter(Boolean);
+  if (row.length < 2) return () => {};
+  const across = row[0].clone().sub(row.at(-1));
+  const forwardPalm = (middle ?? ring ?? row[0]).clone().sub(wrist);
+  const palm = forwardPalm.clone().cross(across).normalize();
+  if (!palm.lengthSq()) return () => {};
+  const facing = thumb?.sub(wrist).dot(palm) ?? 0;
+  if (Math.abs(facing) < 1e-7 ? side === 'right' : facing < 0) palm.negate();
 
   const joints = [];
   const weights = { index: 1, middle: .92, ring: 1.08, pinky: 1.2 };
@@ -49,21 +56,22 @@ export function createTableFingerBend(bones, side, tile = false) {
       if (!joint) continue;
       const next = bones.get(key + digit + (segment + 1));
       const previous = bones.get(key + digit + (segment - 1));
-      const axis = v();
-      if (palm?.lengthSq()) {
-        const point = position(joint);
-        const forward = next ? position(next).sub(point) : previous ? point.sub(position(previous)) : null;
-        // Thumb opposition steers its tip towards the index rather than
-        // curling as if the thumb had the same hinge as the other digits.
-        const direction = digit === 'thumb' && index
-          ? index.clone().sub(position(joint)).normalize().addScaledVector(palm, 0.4)
-          : palm;
-        if (forward) axis.crossVectors(forward.normalize(), direction);
-      }
-      if (axis.lengthSq() < 1e-6) axis.set(1, 0, 0);
-      else axis.applyQuaternion(joint.getWorldQuaternion(q()).invert()).normalize();
-      const lateral = segment === 1 && spread[digit] && palm
-        ? palm.clone().applyQuaternion(joint.getWorldQuaternion(q()).invert())
+      const point = position(joint);
+      const forward = next ? position(next).sub(point) : previous ? point.sub(position(previous)) : null;
+      if (!forward) continue;
+      // Thumb opposition steers its tip towards the index rather than
+      // curling as if the thumb had the same hinge as the other digits.
+      const direction = digit === 'thumb' && index
+        ? index.clone().sub(position(joint)).normalize().addScaledVector(palm, 0.4)
+        : palm;
+      const axis = v().crossVectors(forward.normalize(), direction);
+      // A missing marker or zero-length phalanx cannot define a hinge.
+      // Preserve its authored rest pose instead of twisting around X.
+      if (axis.lengthSq() < 1e-6) continue;
+      const inverse = joint.getWorldQuaternion(q()).invert();
+      axis.applyQuaternion(inverse).normalize();
+      const lateral = segment === 1 && spread[digit]
+        ? palm.clone().applyQuaternion(inverse)
           .multiplyScalar(side === 'right' ? -1 : 1)
         : null;
       joints.push({
@@ -81,11 +89,15 @@ export function createTableFingerBend(bones, side, tile = false) {
   const base = bones.get(key + 'thumb1');
   const opposition = q();
   const setback = v();
+  const abduction = v();
   const bend = q();
   // A deeper hook lets the two pads reach a narrow tile edge while the
   // flatter card grip leaves room for the remaining fan.
-  const closedIndex = tile ? [.26, .925, .89] : [.405, .745, .73];
-  if (base && thumbTip && tip) {
+  const closedIndex = tile ? [.27, .84, .69] : [.36, .73, .65];
+  const fullPressure = tile ? .82 : .96;
+  const canPinch = base && thumbTip && tip && index && pinky &&
+    joints.filter(f => f.digit === 'index' || f.digit === 'thumb').length === 6;
+  if (canPinch) {
     for (const f of joints) {
       if (f.digit === 'thumb' && f.segment > 1) {
         f.joint.quaternion.multiply(bend.setFromAxisAngle(f.axis, f.weight * 1.65));
@@ -93,24 +105,45 @@ export function createTableFingerBend(bones, side, tile = false) {
         f.joint.quaternion.multiply(bend.setFromAxisAngle(f.axis, closedIndex[f.segment - 1]));
       }
     }
-    const toward = joint => base.worldToLocal(position(joint)).normalize();
-    const contact = toward(tip);
-    opposition.setFromUnitVectors(toward(thumbTip), contact);
-    // A real grasp keeps the soft thumb pad behind the piece even at
-    // full opposition. Turn it toward the wrist in the palm's own plane.
-    if (middle) setback.crossVectors(contact, wrist.clone().sub(middle)
-      .applyQuaternion(base.getWorldQuaternion(q()).invert())).normalize();
+    // The thumb on Turi's right hand is longer than the left. A constant
+    // aperture angle leaves the wrong gap on one side. Solve the triangle
+    // between the thumb base and the two bent pads once for each hand.
+    const contact = base.worldToLocal(position(tip));
+    const ray = base.worldToLocal(position(thumbTip));
+    const thumbInverse = base.getWorldQuaternion(q()).invert();
+    abduction.crossVectors(ray, across.applyQuaternion(thumbInverse)).normalize();
+    const gap = base.worldToLocal(index.clone()).distanceTo(base.worldToLocal(pinky.clone())) *
+      (tile ? .27 : .215);
+    const reach = contact.length() * ray.length();
+    if (reach > 1e-10) {
+      const cosine = (contact.lengthSq() + ray.lengthSq() - gap * gap) / (2 * reach);
+      setback.crossVectors(contact, forwardPalm.negate().applyQuaternion(thumbInverse)).normalize();
+      contact.applyAxisAngle(setback, Math.acos(T.MathUtils.clamp(cosine, -1, 1)));
+      opposition.setFromUnitVectors(ray.normalize(), contact.normalize());
+    }
     for (const f of joints) f.joint.quaternion.copy(f.rest);
   }
   return (curl, pinch, aperture = 0) => {
+    const closing = canPinch ? T.MathUtils.clamp((pinch?.opposition ?? 0) / fullPressure, 0, 1) : 0;
     for (const f of joints) {
       const amount = pinch?.[f.digit] ?? pinch?.support ?? curl;
       const weight = f.weight * (weights[f.digit] ?? 1);
       const angle = weight * T.MathUtils.clamp(amount, -1, 2.1);
       const rotation = f.joint.quaternion.copy(f.rest);
-      const closing = pinch?.opposition ?? 0;
       if (aperture && f.digit === 'thumb' && f.segment === 1 && setback.lengthSq()) {
-        rotation.multiply(bend.setFromAxisAngle(setback, aperture));
+        rotation.multiply(bend.setFromAxisAngle(setback, aperture * (1 - closing)));
+        // Open the first web space on the approach and the release.
+        // Let the pad settle into the same measured pinch during carry.
+        if (pinch?.spread && abduction.lengthSq()) rotation.multiply(
+          bend.setFromAxisAngle(abduction, .5 * pinch.spread * (1 - closing))
+        );
+      }
+      // Spread is a turn of the knuckle *in the palm plane*. Compose
+      // it outside the bend, so flexing does not tilt its axis into
+      // the pointing finger on a check or an open-handed pass.
+      if (f.lateral && pinch?.spread) {
+        const arc = f.digit === 'index' ? 1 - closing : 1;
+        rotation.multiply(bend.setFromAxisAngle(f.lateral, pinch.spread * spread[f.digit] * arc));
       }
       if (closing && f.digit === 'thumb') {
         if (f.segment === 1) rotation.multiply(bend.identity().slerp(opposition, closing));
@@ -122,9 +155,6 @@ export function createTableFingerBend(bones, side, tile = false) {
           : angle;
         rotation.multiply(bend.setFromAxisAngle(f.axis, flex));
       }
-      if (f.lateral && pinch?.spread) rotation.multiply(
-        bend.setFromAxisAngle(f.lateral, pinch.spread * spread[f.digit])
-      );
     }
   };
 }
