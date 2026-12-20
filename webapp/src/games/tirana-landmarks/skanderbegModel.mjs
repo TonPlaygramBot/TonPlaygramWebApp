@@ -7,14 +7,14 @@ const hash=n=>{const x=Math.sin(n*127.1+311.7)*43758.5453;return x-Math.floor(x)
 
 /** Smooth anatomical cross-sections instead of intersecting spherical joints.
  * Each row is [x,y,z,horizontalRadius,otherRadius]. End caps stay flat. */
-function loft(b,rows,axis,detail,material='bronze',segments=detail?20:9){
+function loft(b,rows,axis,detail,material='bronze',segments=detail?20:9,deform){
  const rings=[];
  for(let i=0;i<rows.length-1;i++)for(let j=0;j<(detail?3:1);j++){
   const t=j/(detail?3:1),a=rows[Math.max(0,i-1)],c=rows[i],d=rows[i+1],e=rows[Math.min(rows.length-1,i+2)];
   rings.push(c.map((v,k)=>.5*((2*v)+(-a[k]+d[k])*t+(2*a[k]-5*v+4*d[k]-e[k])*t*t+(-a[k]+3*v-3*d[k]+e[k])*t*t*t)));
  }
  rings.push(rows.at(-1));
- const points=rings.flatMap(r=>Array.from({length:segments},(_,i)=>{const a=i*2*Math.PI/segments,rx=Math.max(.006,r[3]),ry=Math.max(.006,r[4]);return axis==='z'?[r[0]+rx*Math.cos(a),r[1]+ry*Math.sin(a),r[2]]:[r[0]+rx*Math.cos(a),r[1],r[2]+ry*Math.sin(a)];}));
+ const points=rings.flatMap(r=>Array.from({length:segments},(_,i)=>{const a=i*2*Math.PI/segments,rx=Math.max(.006,r[3]),ry=Math.max(.006,r[4]);return axis==='z'?[r[0]+rx*Math.cos(a),r[1]+ry*Math.sin(a),r[2]]:[r[0]+rx*Math.cos(a),r[1],r[2]+ry*Math.sin(a)];})).map(point=>deform?deform(point):point);
  const faces=[],normals=points.map(()=>[0,0,0]);
  const tri=(ia,ib,ic)=>{
   let n=cross(sub(points[ib],points[ia]),sub(points[ic],points[ia]));
@@ -196,12 +196,46 @@ export function skanderbeg(b,detail,reviewed=false){
  }
  // Neck, individual facial masses, full moustache/beard and low helmet.
  tube([0,8.7,.1],[0,9.02,.08],.2,.18);
+ if(detail&&reviewed){
+  // An original interpretation of the historic profile: sculpt all features
+  // into continuous bronze surfaces rather than stacking beads over the face.
+  const gauss=(v,c,w)=>Math.exp(-(((v-c)/w)**2));
+  const mask=(x,z,cz)=>Math.max(0,Math.min(1,(cz-z)*11))*(1-Math.min(1,Math.abs(x)/.295)**6);
+  const face=([x,y,z])=>{
+   const u=Math.abs(x), front=mask(x,z,.015);
+   const tip=.141*gauss(y,9.278,.073)*gauss(x,0,.058);
+   const bridge=.074*gauss(y,9.365,.097)*gauss(x,0,.042);
+   const wings=.035*gauss(y,9.245,.022)*gauss(u,.067,.027);
+   const brow=.034*gauss(y,9.445-.10*(u-.10),.022)*gauss(u,.145,.088);
+   const socket=.046*gauss(y,9.405,.031)*gauss(u,.146,.061);
+   const lid=.014*gauss(y,9.405,.009)*gauss(u,.146,.045);
+   const cheek=.027*gauss(y,9.332,.046)*gauss(u,.18,.062);
+   return [x,y,z-front*(tip+bridge+wings+brow-socket+lid+cheek)];
+  };
+  loft(b,[[0,8.99,.02,.18,.19],[0,9.125,-.025,.26,.25],
+   [0,9.24,-.015,.283,.266],[0,9.35,.002,.291,.264],
+   [0,9.45,.022,.283,.251],[0,9.63,.055,.24,.19]],'y',true,'bronze',64,face);
+  for(const side of [-1,1])sph([side*.273,9.28,.038],[.052,.101,.066]);
+  const beard=([x,y,z])=>{
+   const u=Math.abs(x),front=mask(x,z,-.12);
+   const moustache=.035*gauss(y,9.198-u*.29,.017)*gauss(u,.086,.087);
+   const part=.021*gauss(x,0,.028)*gauss(y,9.205,.024);
+   const mouth=.023*gauss(y,9.155-u*.10,.012)*gauss(x,0,.125);
+   const flow=.011*Math.cos(150*(x+.044*Math.sin((y-8.8)*4)))*gauss(y,8.998,.156);
+   return [x,y,z-front*(moustache-part-mouth+flow)];
+  };
+  loft(b,[[0,9.228,-.12,.215,.173],[0,9.177,-.139,.24,.188],
+   [0,9.124,-.151,.245,.204],[0,9.022,-.203,.219,.197],
+   [0,8.913,-.268,.166,.163],[0,8.825,-.328,.117,.125],
+   [.012,8.797,-.346,.056,.077]],'y',true,'bronze',64,beard);
+ }else{
  loft(b,[[0,8.99,.02,.18,.19],[0,9.18,-.025,.29,.26],[0,9.43,.015,.29,.255],[0,9.63,.055,.24,.19]],'y',detail);
  if(detail){
   loft(b,[[0,9.43,-.22,.066,.046],[0,9.25,-.31,.075,.09],[0,9.18,-.3,.1,.055]],'y',true);
   for(const side of [-1,1]){sph([side*.135,9.4,-.231],[.077,.045,.035],'shadow');sph([side*.3,9.29,.06],[.053,.115,.075]);tube([side*.02,9.17,-.28],[side*.17,9.14,-.27],.05,.035);}
  }
  loft(b,[[0,9.22,-.14,.28,.23],[0,8.99,-.2,.26,.22],[0,8.87,-.31,.19,.15],[0,8.87,-.44,.07,.04]],'y',detail);
+ }
  b.sphere('bronze',[0,9.58,.045],[.34,.2,.3],detail?20:10,detail?8:4,true);
  tube([0,9.58,.045],[0,9.63,.045],.34,.34);
  // Goat-head crest with swept horns (not an oversized antler crown).
@@ -235,6 +269,6 @@ export function skanderbeg(b,detail,reviewed=false){
    }
    for(let i=0;i<4;i++)tube([side*.62,6.2+i*.09,-1.28+i*.03],[side*.65,5.96+i*.06,-1.3+i*.03],.027,.012);
   }
-  for(let i=0;i<10;i++)tube([-.22+i*.05,9.09,-.33],[(-.22+i*.05)*.6,8.89,-.44],.016,.007);
+  if(!reviewed)for(let i=0;i<10;i++)tube([-.22+i*.05,9.09,-.33],[(-.22+i*.05)*.6,8.89,-.44],.016,.007);
  }
 }

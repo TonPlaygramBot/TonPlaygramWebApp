@@ -9,7 +9,7 @@ const mosque = {id:'mosque',x:0,z:0,yaw:0,groundY:0} as NativeLandmark;
 const mesh = (layer:NativeLandmarkLayer,name:string) =>
   layer.group.getObjectByName(name) as Mesh<BufferGeometry,MeshStandardMaterial>;
 
-it('only changes Tirana 27 statue finish when opted in, without moving or retessellating it',()=>{
+it('only changes Tirana 27 statue finish when opted in, without moving it or changing other models',()=>{
   const stock=new NativeLandmarkLayer([statue,mosque]);
   const off=new NativeLandmarkLayer([statue,mosque],{pyramidConcrete:true,skanderbegFinish:false});
   const revised=new NativeLandmarkLayer([statue,mosque],{skanderbegFinish:true});
@@ -25,7 +25,22 @@ it('only changes Tirana 27 statue finish when opted in, without moving or retess
     expect(revised.lods[0].rotation.toArray()).toEqual(stock.lods[0].rotation.toArray());
     for(const [i,lod] of stock.lods.entries())for(const level of lod.levels)for(const m of level.object.children){
       const before=mesh(stock,m.name),after=mesh(revised,m.name);
-      expect(after.geometry.getAttribute('position').array).toEqual(before.geometry.getAttribute('position').array);
+      const beforePositions=before.geometry.getAttribute('position').array;
+      const afterPositions=after.geometry.getAttribute('position').array;
+      if(m.name==='skanderbeg:near:bronze'||m.name==='skanderbeg:near:shadow'){
+        const outsideFace=(positions:ArrayLike<number>)=>{
+          const sorted:number[]=[];
+          for(let n=0;n<positions.length;n+=3){
+            if(positions[n+1]<8.785||positions[n+1]>9.64) sorted.push(positions[n],positions[n+1],positions[n+2]);
+          }
+          return sorted;
+        };
+        expect(afterPositions).not.toEqual(beforePositions);
+        expect(outsideFace(afterPositions)).toEqual(outsideFace(beforePositions));
+        before.geometry.computeBoundingBox();
+        after.geometry.computeBoundingBox();
+        if(m.name===bronze)expect(after.geometry.boundingBox?.equals(before.geometry.boundingBox!)).toBe(true);
+      }else expect(afterPositions).toEqual(beforePositions);
       expect(after.castShadow).toBe(before.castShadow);
       expect(after.receiveShadow).toBe(before.receiveShadow);
       if(i===1){
