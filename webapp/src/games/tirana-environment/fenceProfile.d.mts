@@ -6,3 +6,6 @@ export const POST_TOP:number;
 export function postCenter(side:number,width:number):number;
 export const FENCE_RAILS:Readonly<Record<FenceStyle,readonly [Rail,Rail]>>;
 export function wireLattice(detail:boolean):import('three').BufferGeometry;
+export function fencePost(side:number,height:number):import('three').BufferGeometry;
+export function fenceBeam(rail:Rail):import('three').BufferGeometry;
+export function ironPickets(detail:boolean):import('three').BufferGeometry[];

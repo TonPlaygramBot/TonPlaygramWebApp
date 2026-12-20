@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {FENCE_RAILS,POST_TOP,POST_WIDTH,postCenter,wireLattice} from './fenceProfile.mjs';
+import {FENCE_RAILS,POST_TOP,fenceBeam,fencePost,ironPickets,postCenter,wireLattice} from './fenceProfile.mjs';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type {FenceStyle} from './fenceVisualArt';
 
@@ -112,20 +112,16 @@ export function wallUnit(style:StoneStyle){
   return finish();
 }
 
-// Folded finials on four flat facets. The lower end is buried in the
-// crossbar so its two hidden triangles can go towards the peak instead.
-// Split the normals at each crease without creating any extra draw calls.
-function ironPicket(x:number,tip:number){
+// Fold the upper strap to catch a highlight from either side. Its ends
+// disappear into the posts, so the eight facets need no end plates.
+function ironStrap(){
+  const shape=[[-1,-.68],[-.68,-1],[.68,-1],[1,-.68],[1,.68],[.68,1],[-.68,1],[-1,.68]];
   const positions:number[]=[],indices:number[]=[];
-  const corners=[[-1,-1],[1,-1],[1,1],[-1,1]];
-  const foot=.173, shoulder=tip-.068;
-  for(let i=0;i<4;i++){
-    const [a,b]=corners[i], [c,d]=corners[(i+1)%4];
+  for(let i=0;i<shape.length;i++){
     const j=positions.length/3;
-    positions.push(x+.006*a,foot,.104*b, x+.006*c,foot,.104*d,
-      x+.010*a,shoulder,.117*b, x+.010*c,shoulder,.117*d,
-      x+.010*a,shoulder,.117*b, x,tip,0, x+.010*c,shoulder,.117*d);
-    indices.push(j,j+2,j+1,j+2,j+3,j+1,j+4,j+5,j+6);
+    for(const [y,z] of [shape[i],shape[(i+1)%shape.length]])
+      for(const x of [-.461,.461])positions.push(x,.79+y*.0095,.133+z*.091);
+    indices.push(j,j+2,j+1,j+1,j+2,j+3);
   }
   const mesh=new T.BufferGeometry();
   mesh.setAttribute('position',new T.Float32BufferAttribute(positions,3));
@@ -139,14 +135,14 @@ export function fenceCloseUp(style:FenceStyle){
   const {box,add,finish}=moduleParts();
   const timber=style==='wood-rail',wire=style==='wire-mesh';
   for(const side of [-1,1]){
-    box(postCenter(side,POST_WIDTH),.48,0,POST_WIDTH,.96,.73,1);
+    add(fencePost(side,.96),1);
     box(postCenter(side,.063),.056,0,.063,.112,.94,1.47);
     box(postCenter(side,.059),.946,0,.059,.03,.92,.62);
     box(postCenter(side,.064),POST_TOP-.015,0,.064,.03,1,1.42);
   }
   const [lower,upper]=FENCE_RAILS[style];
-  box(...lower,wire?.87:.77);
-  box(...upper,wire?1.13:timber?.77:.81);
+  add(fenceBeam(lower),wire?.87:.77);
+  add(fenceBeam(upper),wire?1.13:timber?.77:.81);
   if(wire){
     add(wireLattice(true),1.36);
   }else if(timber){
@@ -160,12 +156,8 @@ export function fenceCloseUp(style:FenceStyle){
       add(bar,.92+.094*(i%3));
     }
   } else {
-    box(0,.79,.133,.922,.019,.182,1.26);
-    for(let i=0;i<10;i++){
-      const x=-.39+i*.78/9;
-      const tip=.96-.2*x*x-.048*(Math.min(i,9-i)%2);
-      add(ironPicket(x,tip),.95+.068*(i%3));
-    }
+    add(ironStrap(),1.26);
+    ironPickets(true).forEach((bar,i)=>add(bar,.95+.068*(i%3)));
   }
   return finish();
 }
