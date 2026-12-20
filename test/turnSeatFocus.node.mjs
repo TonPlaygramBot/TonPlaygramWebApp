@@ -60,11 +60,11 @@ test('Murlan follows logical seats, then restores the exact local line of sight'
   const start = source.indexOf('const focus = turnFocus.step(');
   const end = source.indexOf('controls.update();', start);
   assert.ok(start >= 0 && end > start);
-  const update = new Function('state', 'time', 'turnFocus', 'camera', 'controls', 'seatConfigs', 'cameraDefaultTargetRef', 'memory', 'murlanCameraBlend', 'murlanCameraZoom',
-    'const threeStateRef = { current: memory }, reduced = { matches: false }; let previousCameraTime = memory.last;' +
+  const update = new Function('state', 'time', 'turnFocus', 'camera', 'controls', 'seatConfigs', 'cameraDefaultTargetRef', 'memory', 'murlanCameraBlend', 'murlanCameraZoom', 'mount',
+    'const threeStateRef = { current: memory }, reduced = { matches: false }; let previousCameraTime = memory.last, wideTrickOffset = memory.wideTrickOffset || 0;' +
     'const orbiting = false, MODEL_SCALE = .75, aim = camera.position.clone();' +
     'const targetDistance = camera.position.distanceTo(cameraDefaultTargetRef.current);' +
-    source.slice(start,end) + 'memory.last = previousCameraTime;');
+    source.slice(start,end) + 'memory.last = previousCameraTime; memory.wideTrickOffset = wideTrickOffset;');
   for (const local of [0,1,2,3]) {
     const camera = new THREE.PerspectiveCamera(52,390/844,.1,100);
     camera.position.set(0,2.94,3.61);
@@ -82,7 +82,7 @@ test('Murlan follows logical seats, then restores the exact local line of sight'
       const frames = Math.ceil(ms / 16);
       for (let frame = 0; frame < frames; frame++) {
         update({players,activePlayer,status:'PLAYING',lastActionId},time+=ms/frames,
-          turn,camera,controls,seats,{current:home},memory,murlanCameraBlend,murlanCameraZoom);
+          turn,camera,controls,seats,{current:home},memory,murlanCameraBlend,murlanCameraZoom,{clientWidth:390,clientHeight:844});
         camera.lookAt(controls.target);
         camera.updateMatrixWorld();
       }
@@ -114,6 +114,21 @@ test('Murlan follows logical seats, then restores the exact local line of sight'
     const seatProjection = seats[actor].focus.clone().project(camera);
     assert.ok(Math.abs(seatProjection.x)<.01 && Math.abs(seatProjection.y)<.15);
     assert.ok(Math.abs(camera.zoom-1.04)<1e-3);
+
+    camera.aspect = 844/390;
+    camera.updateProjectionMatrix();
+    memory.publicPlayAnchor = cards;
+    for (let i = 0; i < 120; i++) {
+      update({players,activePlayer:local,status:'PLAYING',lastActionId:7}, time+=16,
+        turn,camera,controls,seats,{current:home},memory,murlanCameraBlend,murlanCameraZoom,{clientWidth:844,clientHeight:390});
+      camera.lookAt(controls.target);
+      camera.updateMatrixWorld();
+    }
+    assert.ok(cards.clone().project(camera).y > .28, 'short-screen trick sits above the touch hand');
+    assert.ok(Math.abs(camera.view.offsetY - 74.1) < .2);
+    camera.aspect = 390/844;
+    step(local, 50, 7);
+    assert.equal(camera.view.enabled, false);
   }
 });
 

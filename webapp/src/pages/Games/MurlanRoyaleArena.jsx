@@ -4268,6 +4268,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
       tableAnchor.addScaledVector(humanSeat.forward, COMMUNITY_CARD_CLOSER_TO_HUMAN);
       tableLookBase.addScaledVector(humanSeat.forward, COMMUNITY_CARD_CLOSER_TO_HUMAN);
     }
+    three.publicPlayAnchor = tableCount ? tableAnchor : null;
     const communityLookTarget = humanSeat?.focus?.clone().addScaledVector(humanSeat.forward, 2.4 * MODEL_SCALE)
       ?? tableLookBase.clone();
     // Leave the old trick centered beneath the newest combo rather than
@@ -5645,6 +5646,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
       const aim = new THREE.Vector3();
       const reduced = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
       let previousCameraTime = 0;
+      let wideTrickOffset = 0;
       const renderFrame = () => renderer.render(scene, camera);
       const heldCard = card => threeStateRef.current.cardMap.get(card.id)?.mesh;
       const animate = (time) => {
@@ -5654,16 +5656,18 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
           const state = gameStateRef.current;
           const focus = turnFocus.step(state.status === 'PLAYING' ? state.activePlayer : null, time);
           const follow = Boolean(focus) && !orbiting;
-          const { cardFocus } = threeStateRef.current;
+          const { cardFocus, publicPlayAnchor } = threeStateRef.current;
           const readingCards = follow && !reduced?.matches && cardFocus &&
             cardFocus.actionId === state.lastActionId && time < cardFocus.until;
           const blend = murlanCameraBlend(previousCameraTime || time, time, reduced?.matches);
           previousCameraTime = time;
+          const readWideTrick = follow && camera.aspect > 1 && publicPlayAnchor &&
+            (readingCards || state.players[state.activePlayer]?.isHuman);
           let focusKind = 'default';
           if (follow) {
             const seat = seatConfigs[focus.seat];
-            if (readingCards) {
-              aim.copy(cardFocus.anchor);
+            if (readingCards || readWideTrick) {
+              aim.copy(readWideTrick ? publicPlayAnchor : cardFocus.anchor);
               focusKind = 'cards';
             } else if (seat && !state.players[focus.seat]?.isHuman) {
               aim.copy(seat.focus);
@@ -5675,10 +5679,24 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
             aim.sub(camera.position).setLength(targetDistance).add(camera.position);
             controls.target.lerp(aim, blend);
           }
-          const zoom = murlanCameraZoom(focusKind, reduced?.matches, camera.aspect < 1);
+          const zoom = readWideTrick ? .86 : murlanCameraZoom(focusKind, reduced?.matches, camera.aspect < 1);
           if (Math.abs(zoom - camera.zoom) > 1e-4) {
             camera.zoom += (zoom - camera.zoom) * blend;
             camera.updateProjectionMatrix();
+          }
+          // A short landscape screen leaves the bottom half for the real touch
+          // hand. Put the public play above those cards by vertically shifting
+          // the lens, without moving the hand, HUD, world or OrbitControls.
+          const desiredOffset = readWideTrick ? mount.clientHeight * .19 : 0;
+          wideTrickOffset += (desiredOffset - wideTrickOffset) * blend;
+          if (camera.aspect <= 1 || wideTrickOffset < .15) {
+            wideTrickOffset = 0;
+            if (camera.view?.enabled) camera.clearViewOffset();
+          } else if (mount.clientWidth > 0 && mount.clientHeight > 0 &&
+            (!camera.view?.enabled || Math.abs(camera.view.offsetY - wideTrickOffset) >= .15 ||
+              camera.view.fullWidth !== mount.clientWidth || camera.view.fullHeight !== mount.clientHeight)) {
+            camera.setViewOffset(mount.clientWidth, mount.clientHeight, 0, wideTrickOffset,
+              mount.clientWidth, mount.clientHeight);
           }
           controls.update();
           enforceRotationOnlyCamera(follow);
