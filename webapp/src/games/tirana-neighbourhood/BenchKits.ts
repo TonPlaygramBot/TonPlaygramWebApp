@@ -11,7 +11,7 @@ export const BENCH_WIDTH=1.65;
 export function benchKit(style:number) {
   const back=style%2===0,stone=style===2||style===3,metal=style>=4;
   const parts:T.BufferGeometry[]=[];
-  function add(g:T.BufferGeometry,colour:number){
+  function add(g:T.BufferGeometry,colour:number,finish=0){
     const geo=g.index?g.toNonIndexed():g;
     if(g!==geo)g.dispose();
     const pos=geo.getAttribute('position'),normal=geo.getAttribute('normal');
@@ -22,14 +22,27 @@ export function benchKit(style:number) {
       rgb[3*i]=tint.r*gain;rgb[3*i+1]=tint.g*gain;rgb[3*i+2]=tint.b*gain;
     }
     geo.setAttribute('color',new T.BufferAttribute(rgb,3));
+    geo.setAttribute('benchFinish',new T.Uint8BufferAttribute(new Uint8Array(pos.count).fill(finish),1));
     parts.push(geo);
   }
   const box=(x:number,y:number,z:number,w:number,h:number,d:number,colour:number,angle=0)=>{
     add(new T.BoxGeometry(w,h,d).rotateX(angle).translate(x,y,z),colour);
   };
   const slab=(x:number,y:number,z:number,w:number,h:number,d:number,colour:number)=>{
-    add(new RoundedBoxGeometry(w,h,d,1,.018).translate(x,y,z),colour);
+    add(new RoundedBoxGeometry(w,h,d,1,.018).translate(x,y,z),colour,2);
   };
+  // A small chamfer catches light without the cost of rounding all six
+  // sides of each slat. Keep the top, end positions and post contact plane.
+  function slat(y:number,z:number,h:number,d:number,colour:number,angle=0){
+    const a=d/2,b=h/2,r=metal ? .003 : .005;
+    const outline=new T.Shape();
+    outline.moveTo(-a+r,-b);outline.lineTo(a-r,-b);outline.lineTo(a,-b+r);
+    outline.lineTo(a,b-r);outline.lineTo(a-r,b);outline.lineTo(-a+r,b);
+    outline.lineTo(-a,b-r);outline.lineTo(-a,-b+r);outline.closePath();
+    const g=new T.ExtrudeGeometry(outline,{depth:BENCH_WIDTH,bevelEnabled:false});
+    g.translate(0,0,-BENCH_WIDTH/2).rotateY(Math.PI/2).rotateX(angle).translate(0,y,z);
+    add(g,colour,metal?3:1);
+  }
   const iron=metal?0x3c4d52:0x283d39;
   if(stone){
     // Cut limestone courses with a shadow joint and a recessed foundation.
@@ -47,7 +60,7 @@ export function benchKit(style:number) {
     const tilt=.152,postY=.652,postZ=.263,postDepth=.06,boardDepth=.042;
     const n=metal?8:5,pitch=.55/n;
     for(let j=0;j<n;j++){
-      box(0,.457,(j+.5)*pitch-.275,BENCH_WIDTH,.042,pitch-.013,colours[j%colours.length]);
+      slat(.457,(j+.5)*pitch-.275,.042,pitch-.013,colours[j%colours.length]);
     }
     // The backless timber seat also serves the narrow path-side pads
     // at Rinia. Inset the legs symmetrically so the whole 150 mm plate
@@ -77,10 +90,10 @@ export function benchKit(style:number) {
         // of slat count. Measure the setback along the face normal.
         const y=.555+(i+.5)*.35/levels;
         const z=postZ+(y-postY)*Math.tan(tilt)-(postDepth+boardDepth)/2/Math.cos(tilt);
-        box(0,y,z,BENCH_WIDTH,.35/levels-.019,boardDepth,colours[(i+2)%colours.length],tilt);
+        slat(y,z,.35/levels-.019,boardDepth,colours[(i+2)%colours.length],tilt);
         if(!metal)for(const side of [-1,1]){
           add(new T.CylinderGeometry(.012,.012,.012,6).rotateX(Math.PI/2+tilt)
-            .translate(side*.615,y+Math.sin(tilt)*boardDepth/2,z-Math.cos(tilt)*boardDepth/2),0xd0c3a4);
+            .translate(side*.615,y+Math.sin(tilt)*boardDepth/2,z-Math.cos(tilt)*boardDepth/2),0xd0c3a4,3);
         }
       }
     }
