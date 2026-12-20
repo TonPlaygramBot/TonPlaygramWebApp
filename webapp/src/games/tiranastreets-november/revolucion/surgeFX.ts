@@ -145,6 +145,10 @@ function sprites(grain: T.DataTexture) {
           eye.xy += p.y * side * instanceMatrix[1].y;
         } else {
           eye.xy += p * vec2(instanceMatrix[0].x,instanceMatrix[1].y);
+          // Airflow bends the tip in world space while the root stays on
+          // its support even if the player rotates the camera.
+          if (mode > .5 && mode < 1.5)
+            eye += modelViewMatrix * vec4(instanceMatrix[2].x,0.,instanceMatrix[2].y,0.) * (.5+.5*p.y);
         }
         gl_Position = projectionMatrix * eye;
       }`,
@@ -200,9 +204,12 @@ function sprites(grain: T.DataTexture) {
           c = mix(c,vec3(1.,1.,.94),1.-smoothstep(.01,.23,d));
         } else if (mode < 4.5) {
           float u = .5 + .5*p.x;
-          float width = .37 + .53*u;
-          a = smoothstep(0.,.81,u) * (1.-smoothstep(.03,width,abs(p.y))) * feather;
-          c = mix(c,vec3(1.,.99,.58),.94*u*u);
+          // Keep a fine white filament inside a wider, cooling coloured wake.
+          float transverse = abs(p.y)/(.31+.65*u);
+          float core = 1.-smoothstep(.02,.25,transverse);
+          float glow = 1.-smoothstep(.08,1.,transverse);
+          a = smoothstep(0.,.71,u) * (.56*glow+.44*core) * feather;
+          c = mix(c,vec3(1.,.99,.78),core*(.27+.73*u));
         } else {
           // Expanding scalloped rim with a core that cools before its edge.
           float theta = atan(p.y,p.x);
@@ -246,8 +253,11 @@ function sigils() {
         float curl = .68+.074*sin(a*5.+t)+.036*sin(a*8.-2.*t);
         float heat = 1.-smoothstep(.03,.34,abs(r-curl));
         float dots = smoothstep(.86,.99,cos(18.*a))*(1.-smoothstep(.01,.038,abs(r-.865)));
-        vec3 c = mix(vec3(1.,.058,.003), vec3(1.,.76,.13),edge+dots);
-        gl_FragColor = vec4(c,min(.93,.16+.62*heat+.62*edge+dots)*clockFade.y);
+        // Keep the exact boundary readable over the pool of reflected firelight.
+        float hot = heat*(.64+.22*cos(9.*a+t)+.14*sin(13.*a-1.8*t));
+        vec3 c = mix(vec3(.88,.053,.003), vec3(1.,.46,.033),hot);
+        c = mix(c,vec3(1.,.83,.29),min(1.,edge+dots));
+        gl_FragColor = vec4(c,min(.93,.18+.66*hot+.62*edge+dots)*clockFade.y);
         #include <colorspace_fragment>
       }`
   });
@@ -290,10 +300,12 @@ function buildPool(group: T.Group) {
   }
 
   function light(mode: number, x: number, y: number, z: number,
-    w: number, h: number, alpha: number, phase: number, hex: number) {
+    w: number, h: number, alpha: number, phase: number, hex: number, windX = 0, windZ = 0) {
     card.makeScale(w, h, alpha).setPosition(x, y, z);
     card.elements[2] = phase;
     card.elements[6] = mode;
+    card.elements[8] = windX;
+    card.elements[9] = windZ;
     emit(sprite, card, color.setHex(hex));
   }
 
@@ -316,7 +328,7 @@ function buildPool(group: T.Group) {
     emit(shards, pose.matrix, color.setHex(hex));
   }
 
-  function bottle(x: number, y: number, z: number, yaw: number, spin: number, phase: number) {
+  function bottle(x: number, y: number, z: number, yaw: number, spin: number, phase: number, slip = 0) {
     pose.position.set(x, y, z);
     pose.rotation.set(spin, yaw, -.09, 'YXZ');
     pose.scale.setScalar(1);
@@ -324,7 +336,10 @@ function buildPool(group: T.Group) {
     emit(flask, pose.matrix);
     emit(glass, pose.matrix);
     light(halo, x, y, z, .135, .213, .41, phase, sun);
-    light(fire, x, y, z, .065, .107, .9, phase, ember);
+    // The cap tumbles with the prop but its flame always rises in world up.
+    const m = pose.matrix.elements;
+    light(fire, x+.205*m[4], y+.205*m[5]+.052, z+.205*m[6], .064, .115, .94, phase, ember,
+      slip*sin(yaw),slip*cos(yaw));
   }
 
   function carry(actor: Frame['player'], p: ArcadePose, t: number, calm: boolean, offset?: T.Vector3) {
@@ -338,7 +353,10 @@ function buildPool(group: T.Group) {
       point.z += offset.z;
     }
     const { x, y, z } = point;
-    if (kind === 'flare') return bottle(x, y, z, -p.facing, .1, t * 2);
+    if (kind === 'flare') {
+      const tilt = a && !calm ? .36*sin(PI*Math.min(1,a.age/a.wind)) : 0;
+      return bottle(x, y, z, -p.facing, .1+tilt, t*2);
+    }
     const frame = novaFrame(p,calm);
     pose.position.set(x, y, z);
     pose.rotation.set(frame.pitch, -p.facing + frame.yaw, 0, 'YXZ');
@@ -365,33 +383,48 @@ function buildPool(group: T.Group) {
     const nova = kind === 'nova';
     const shade = nova ? novaColors[item.action.id % novaColors.length] : ember;
     const t = calm ? 0 : age;
-    if (!calm) {
+    if (!calm && age > 0) {
       // Sample the actual path backwards, stopping at the release pose.
-      const lagTime = Math.min(age, nova ? .092 : .072);
+      const lagTime = Math.min(age, nova ? .107 : .082);
       trail(x, y, z, x - vx * lagTime, y - vy * lagTime - .5 * gravity * lagTime * lagTime,
-        z - vz * lagTime, nova ? .105 : .046, .96, shade);
-      const n = item.action.group ? 3 : nova ? 10 : 8;
+        z - vz * lagTime, nova ? .124 : .052, .96, shade, gravity*lagTime*lagTime/8);
+      // A loose cone in the plane across the velocity. Falling grit below
+      // the path must stay behind the projectile even at a steep elevation.
+      const speed = Math.hypot(vx,vy,vz) || 1;
+      const horizontal = Math.hypot(vx,vz);
+      const sx = horizontal ? -vz/horizontal : 1, sz = horizontal ? vx/horizontal : 0;
+      const n = item.action.group ? 3 : nova ? 8 : 6;
       for (let i = n; i > 0; i--) {
-        const lag = i * (item.action.group ? .021 : .009);
+        const lag = i * (item.action.group ? .024 : .013);
         if (lag > age) continue;
         const u = i / (n + 1);
         const ax = x - vx * lag, az = z - vz * lag;
         const ay = y - vy * lag - .5 * gravity * lag * lag;
         const radius = (nova ? .194 : .097) * (1 - .48 * u);
-        light(halo, ax, ay, az, radius, radius, .63 * (1 - .73 * u), t, u > .55 ? shade : sun);
+        if (nova || i%2) light(halo, ax, ay, az, radius, radius, .55*(1-u), t, i>1 ? shade : sun);
         if (i % 2 === 0) {
-          const a = t * 8 + 3.77 * i;
-          spark(ax + .095 * cos(a), ay + .095 * sin(a), az, a, .013, 1.76, i % 4 ? white : shade);
-          if (!nova) light(smoke, ax, ay + .11*u, az, .06+.07*u, .09, .29*(1-u), a, 0x593030);
+          const a = item.action.id + t*8 + i*2.4;
+          const side = .17*u*cos(a), up = .17*u*sin(a);
+          const ex = ax + sx*side - sz*vy/speed*up;
+          const ey = ay + horizontal/speed*up - 4.9*lag*lag;
+          const ez = az + sz*side + sx*vy/speed*up;
+          const hue = i%4 ? white : shade;
+          spark(ex,ey,ez,a,.016*(1-.5*u),1.76,hue);
+          if (nova) {
+            // End each short offshoot before the launch point.
+            const dt = Math.min(age-lag,.008);
+            trail(ex,ey,ez,ex-vx*dt,ey-vy*dt,ez-vz*dt,.035,.83*(1-u*u),hue);
+          } else light(smoke,ax,ay+.12*u,az,.06+.14*u,.1+.09*u,.5*(1-u),a,0x624546);
         }
       }
     }
-    if (!nova) return bottle(x, y, z, t * 2, t * 7, t * 2);
+    if (!nova) return bottle(x, y, z, Math.atan2(-vx,-vz), .1-t*8.2, t*4,
+      Math.min(.135,.01*Math.hypot(vx,vz))*smoothstep(t,0,.052));
     light(halo, x, y, z, .29, .29, .97, t, shade);
     light(gleam, x, y, z, .175, .17, 1, t, sun);
   }
 
-  function burst(e: Effect, calm: boolean) {
+  function burst(e: Effect & {nx?:number; nz?:number}, calm: boolean) {
     const { x, y, z, age, kind, id } = e;
     if (!isSurge(kind) || e.result === 'interrupted' || age < 0 || age >= .7) return;
     const flare = kind === 'flare';
@@ -402,6 +435,12 @@ function buildPool(group: T.Group) {
     // cycle separately, so neighbouring blooms have distinct silhouettes.
     const style = id % 3;
     const blocked = e.material === 'shield';
+    // The sweep supplies an inward normal on glass, metal and shields.
+    // Glancing hits should spread along the surface, not the line of aim.
+    const {nx:normalX=0,nz:normalZ=0} = e;
+    const normal = Math.hypot(normalX,normalZ);
+    const surface = normal > 0 || blocked;
+    const nx = normal ? normalX / normal : e.dx, nz = normal ? normalZ / normal : e.dz;
     const strength = (flare && e.material === 'metal' ? 1.28 : blocked ? .83 : 1) * (e.group ? .72 : 1);
     if (fade > 0) {
       const r = (.235 + spread * (flare ? 1.1 : .92)) * strength;
@@ -426,8 +465,8 @@ function buildPool(group: T.Group) {
         const a = 2.4*i+id;
         const r = (.12 + .36*spread)*strength;
         const w = (.14+.48*spread)*strength;
-        const dx = blocked ? r*(sin(a)*e.dz-.28*e.dx) : r*cos(a);
-        const dz = blocked ? -r*(sin(a)*e.dx+.28*e.dz) : r*sin(a);
+        const dx = surface ? r*(sin(a)*nz-.28*nx) : r*cos(a);
+        const dz = surface ? -r*(sin(a)*nx+.28*nz) : r*sin(a);
         light(smoke,x+dx,y+age*(.7+.31*i),z+dz,w,w*.88,
           opacity*(i ? .36 : .45),a+age*1.4,i ? 0xdaceda : shade);
       }
@@ -436,12 +475,13 @@ function buildPool(group: T.Group) {
       const count = e.group ? 2 : 6;
       for (let i=0; i<count; i++) {
         const a = i*tau/count+id;
-        const dx = strength*.49*spread*(blocked ? sin(a)*e.dz-.24*e.dx : sin(a));
-        const dz = strength*.49*spread*(blocked ? -sin(a)*e.dx-.24*e.dz : cos(a));
+        const dx = strength*.49*spread*(surface ? sin(a)*nz-.24*nx : sin(a));
+        const dz = strength*.49*spread*(surface ? -sin(a)*nx-.24*nz : cos(a));
         const size = strength*(.22+.36*spread);
-        const h = size*(.87+.27*sin(a+age*9.));
-        if (fade > 0) light(fire,x+dx,y+h*.7,z+dz,size,h,fade,a+age*5,ember);
-        light(smoke,x+dx*.85,y+age*1.44,z+dz*.85,size,size,
+        const h = size*(1.05+.33*sin(a+age*9.));
+        const lift = age*(.75+.38*cos(a));
+        if (fade > 0) light(fire,x+dx,y+h*.62+lift,z+dz,size,h,fade,a+age*5,ember);
+        light(smoke,x+dx*.85,y+age*1.73+lift,z+dz*.85,size*1.16,size,
           .62*smoothstep(age,.02,.24)*(1-smoothstep(age,.31,.7)), a+age, 0x4a3543);
       }
     }
@@ -453,22 +493,24 @@ function buildPool(group: T.Group) {
       let r = spread * (.4 + .13 * (i % 5));
       let height = spread * (.19 + .115 * (i % 13)) - age * age * (glass ? 4.5 : 2.1);
       let hue = glass ? (i % 2 ? aqua : 0xffefe0) : sparkColors[i % sparkColors.length];
-      let rise = 0;
+      let rise = 0, time = age, rate = 7, drop = 1.32;
       if (!flare) {
         if (style === 0) {
           // Evenly distribute the points over an expanding chrysanthemum.
           const latitude = 2*(i+.5)/sparks - 1;
           r = spread * Math.sqrt(1-latitude*latitude);
-          height = spread * latitude - 1.32*age*age;
+          height = spread * latitude - drop*age*age;
           hue = i % 4 ? shade : white;
         } else if (style === 1) {
           // Offset the second ring to match the answering pop.
           const inner = i % 2;
-          const t = Math.max(0, age - inner*.092);
-          if (inner && !t) continue;
+          time = Math.max(0, age - inner*.092);
+          if (inner && !time) continue;
+          rate = 8;
+          drop = 1.12;
           a = tau*i/sparks + id*.37;
-          r = (1-Math.exp(-8*t))*(inner ? .78 : 1.16);
-          height = r*((inner ? .83 : -.49)*cos(a)+.17*sin(a)) - 1.12*t*t;
+          r = (1-Math.exp(-rate*time))*(inner ? .78 : 1.16);
+          height = r*((inner ? .83 : -.49)*cos(a)+.17*sin(a)) - drop*time*time;
           hue = inner ? white : shade;
         } else {
           // Golden willow. Longer trailing droplets settle below the crown.
@@ -481,24 +523,33 @@ function buildPool(group: T.Group) {
       const size = (glass ? .041 : .021) * shrink;
       // A block fans the lights over the face of the panel. Keep the
       // first pop on the sim contact, and its tail on the arrival side.
-      const along = .54 * r * sin(a), lift = r*(.18 + .14*cos(a));
-      const dx = blocked ? along*e.dz - lift*e.dx : r*sin(a);
-      const dz = blocked ? -along*e.dx - lift*e.dz : r*cos(a);
+      const along = (blocked ? .54 : .87)*r*sin(a), lift = r*(.18 + .14*cos(a));
+      const dx = surface ? along*nz - lift*nx : r*sin(a);
+      const dz = surface ? -along*nx - lift*nz : r*cos(a);
       const py = Math.max(.028, y + height*(blocked ? .64 : 1));
-      if (rise && !e.group && age < .56) {
+      if (rise && (!e.group || i%2===0) && age < .56) {
         // Sample two earlier points on the same arch. The head descends
         // while the middle of the tail is still bright above it.
         const back = .11 + .68*age, mid = (back+1)*.5;
         const h = blocked ? .64 : 1;
-        const by = Math.max(.028,y+willow(back*spread,back*age,rise)*h);
-        const my = Math.max(.028,y+willow(mid*spread,mid*age,rise)*h);
+        // Invert the same exponential drag used by the head. Distances
+        // halfway along a streak occur earlier than halfway in time.
+        const by = Math.max(.028,y+willow(back*spread,-Math.log1p(-back*spread)/7,rise)*h);
+        const my = Math.max(.028,y+willow(mid*spread,-Math.log1p(-mid*spread)/7,rise)*h);
         trail(x+dx,py,z+dz,x+back*dx,by,z+back*dz,.046,fade,hue,Math.max(0,my-(py+by)*.5));
-      } else if (!flare && (style === 1 ? i % 4 < 2 : i % 2 === 0) && age < .56) {
-        // Shift from a dense burst to fine curved streaks as sparks fall.
-        const f = .14 + age;
-        const width = .061*(1-.71*age);
-        trail(x + dx, py, z + dz, x + f * dx, y + f * (py - y) + age*age*(1-f)*1.62,
-          z + f * dz, width, fade, hue);
+      } else if (!flare && !rise && time>0 && age<.56 && (!e.group || (style===1 ? i%4<2 : i%2===0))) {
+        // Sample the delayed ring or sphere on its own clock. The lighter
+        // ends cool into pinpricks while the heavy stars keep falling.
+        const previous = Math.max(0,time-.145-.064*cos(a));
+        const fraction = (1-Math.exp(-rate*previous))/(1-Math.exp(-rate*time));
+        const h = blocked ? .64 : 1;
+        const by = Math.max(.028,y + h*((height+drop*time*time)*fraction-drop*previous*previous));
+        const bend = h*drop*(time-previous)**2*.25;
+        const width = (.056+.018*sin(a+time*9))*(1-.66*time);
+        trail(x+dx,py,z+dz,x+fraction*dx,by,z+fraction*dz,width,fade,hue,bend);
+      } else if (flare && !glass && fade && !e.group) {
+        const f = .28 + age;
+        trail(x+dx,py,z+dz,x+f*dx,y+f*(py-y),z+f*dz,.049,fade,sun,.35*age*age);
       } else if (glass && !e.group && i % 2 && fade > 0) {
         const glint = Math.max(0,cos(a*3 + age*23));
         if (glint > .5) light(gleam,x+dx,py,z+dz,.093,.14,glint*fade,0,white);
@@ -526,20 +577,21 @@ function buildPool(group: T.Group) {
       const h = (vehicle ? .94 : .61) * (.83 + .24*sin(i*3.6+t*6)) * (.61+.39*fade);
       const w = (vehicle ? .64 : .36) * (calm ? 1.27 : 1);
       const y = vehicle && i%3 ? zone.y + 1.06 + .24*sin(i) : top;
-      light(fire,x,y+.56*h,z,w,h,.95*fade,t*2.64+i,ember);
+      light(fire,x,y+.56*h,z,w,h,.95*fade,t*2.64+i,ember,calm ? 0 : .31*h);
       if (!(i%3)) light(halo,x,y+.21*h,z,w*1.6,h*1.4,.55*fade,t,sun);
     }
     if (calm) return;
     for (let i=0; i<5; i++) {
       const u = (t*.54+i*.2)%1;
       const a = i*2.4;
-      const x = zone.x + width*.64*sin(a) + .66*u;
-      const z = zone.z + width*.67*cos(a);
+      const side = width*.72*sin(a), forward = depth*.78*cos(a);
+      const x = zone.x + side*cz + forward*sx + .66*u;
+      const z = zone.z - side*sx + forward*cz;
       const y = top + .41 + u*(vehicle ? 2.65 : 1.78);
       const w = (vehicle ? .67 : .4) + .68*u;
       light(smoke,x,y,z,w,w*.93,fade*.83*(1-u),t+a,0x412d38);
       spark(x,y+.08,z,a+.86*t,.022*fade*(1-u),2.45,sun);
-      spark(x-.37*width,y+.24,z+.31*width,a,.016*fade*(1-u),1.67,ember);
+      spark(x-.37*width*cz,y+.24,z+.37*width*sx,a,.016*fade*(1-u),1.67,ember);
     }
   }
 
@@ -572,10 +624,13 @@ function buildPool(group: T.Group) {
     const n = calm ? 10 : 18;
     for (let i = 0; i < n; i++) {
       const a = tau * i / n;
-      const r = radius * (.714 + .069 * sin(a * 7));
-      const h = (.33 + .094 * sin(i * 7 + t * 6)) * (calm ? .58 : 1) * (.52 + .48 * fade);
-      light(fire, x + r * cos(a), y + h * .81, z + r * sin(a),
-        radius * (calm ? .223 : .176), h, fade * .95, t * 2.53 + i * 1.5, ember);
+      const phase = i*2.4 + zone.id;
+      const heat = calm ? 1 : smoothstep(t,0,.21+.094*sin(phase));
+      const drift = calm ? 0 : .053*sin(phase+2.8*t);
+      const r = radius*(.706+.072*sin(a*7)+drift)*heat;
+      const h = (calm ? .2 : .46+.14*sin(phase+t*6)+.09*cos(a*4-t*3))*heat*(.52+.48*fade);
+      light(fire, x + r*cos(a), y + h*.73, z + r*sin(a),
+        radius*(calm ? .223 : .206), h, fade*.95*heat, t*2.53+phase, ember,calm ? 0 : .22*h);
     }
   }
 

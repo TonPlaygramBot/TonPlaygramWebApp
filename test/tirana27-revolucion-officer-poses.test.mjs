@@ -4,6 +4,9 @@ import {readFile} from 'node:fs/promises';
 import * as T from '../webapp/node_modules/three/build/three.module.js';
 import {GLTFLoader} from '../webapp/node_modules/three/examples/jsm/loaders/GLTFLoader.js';
 import {createArcadePose} from '../webapp/src/games/tiranastreets-november/revolucion/arcadePose.ts';
+import {createOfficerBaton} from '../webapp/src/games/tiranastreets-november/revolucion/officerBaton.mjs';
+import {arcadeGrip} from '../webapp/src/games/tiranastreets-november/revolucion/arcadeGrip.mjs';
+import {streetPose,sampleStreetPose} from '../webapp/src/games/tiranastreets-november/revolucion/ensemblePose.mjs';
 import {kits} from '../webapp/src/games/tiranastreets-november/revolucion/arcade.mjs';
 import {startContact, resistRepeat} from '../webapp/src/games/tiranastreets-november/revolucion/contact.mjs';
 
@@ -23,7 +26,9 @@ for (const unit of ['fnsh','shqiponja']) test(unit+' blends NPC gestures in its 
   const panel = unit==='fnsh' ? new T.Group() : undefined;
   if (panel) {actor.add(panel);panel.position.set(0,.97,-.34);}
   parent.updateMatrixWorld(true);
-  const rig = createArcadePose(actor,scene,'police',panel);
+  const baton=createOfficerBaton();
+  scene.getObjectByName('wristR').add(baton);
+  const rig = createArcadePose(actor,scene,'police',panel,undefined,baton);
   const read = name=>actor.worldToLocal(scene.getObjectByName(name).getWorldPosition(new T.Vector3()));
   const base = ['wristR','footR','head','finger3-2R'].map(read);
   const tag = (variant,calm=false)=>{
@@ -59,4 +64,61 @@ for (const unit of ['fnsh','shqiponja']) test(unit+' blends NPC gestures in its 
     assert.ok(read(name).distanceTo(base[i])<1e-8,'release restores '+name);
   }
   if(panel) assert.deepEqual(panel.position.toArray(),[0,.97,-.34]);
+});
+
+test('the officer swing follows the real contact clock, then releases the hand for aid and reuse',async()=>{
+  const bytes=await readFile(new URL('../webapp/public/assets/tirana-streets/albanian-forces/glb/fnsh_officer.glb',import.meta.url));
+  const loader=new GLTFLoader();
+  loader.register(()=>({name:'HEADLESS_TEXTURES',loadTexture:async()=>new T.Texture()}));
+  const {scene}=await loader.parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.length),'');
+  const street=new T.Group(),group=new T.Group(),shield=new T.Group();
+  street.position.set(-12,.4,56);
+  street.rotation.y=.91;
+  street.add(group);
+  group.add(scene,shield);
+  group.rotation.y=.43;
+  scene.rotation.y=Math.PI;
+  const baton=createOfficerBaton();
+  scene.getObjectByName('wristR').add(baton);
+  const rig=createArcadePose(group,scene,'police',shield,undefined,baton);
+  const sample=(age,calm=false)=>{
+    const action={kind:'pad',variant:'jab',...kits.pad,age};
+    rig.arcade({action,panelDown:true},calm);
+    return group.worldToLocal(baton.localToWorld(new T.Vector3(0,.506,0)));
+  };
+  const peak=sample(.21);
+  assert.ok(baton.visible && peak.y>2 && peak.x>.46);
+  const age=kits.pad.wind+.5*kits.pad.active;
+  const strike=sample(age);
+  const g=arcadeGrip({action:{kind:'pad',...kits.pad,age}});
+  assert.ok(strike.distanceTo(new T.Vector3(g.right,g.height,-g.forward))<.17);
+  assert.ok(strike.distanceTo(sample(age))<1e-6);
+  const end=sample(.62);
+  assert.ok(end.x<-.18 && end.y<1.07);
+  assert.ok(peak.y>sample(.21,true).y+.12);
+  assert.ok(strike.distanceTo(sample(age))<1e-6);
+  sample(1.09);
+  assert.equal(baton.visible,false);
+  const point=()=>group.worldToLocal(scene.getObjectByName('wristR').getWorldPosition(new T.Vector3()));
+  const agent={id:1,yaw:0,faction:'police',condition:{kind:'dazed',load:.85,remaining:2},duel:{}};
+  const cue=streetPose();
+  const rest=()=>{
+    sampleStreetPose(cue,agent,[],undefined,2,.016,false);
+    rig.arcade(agent.duel,false,undefined,1,cue);
+    return point();
+  };
+  sample(.42);
+  const temple=rest();
+  assert.ok(!baton.visible && temple.y>1.51);
+  agent.condition.kind='strain';
+  const shoulder=rest();
+  agent.condition.kind='limp';
+  const leg=rest();
+  assert.ok(temple.y>shoulder.y+.22 && shoulder.y>leg.y+.2);
+  agent.duel.reaction=.21;
+  rest();
+  assert.equal(cue.care,0);
+  rig.restore();
+  baton.geometry.dispose();
+  baton.material.dispose();
 });

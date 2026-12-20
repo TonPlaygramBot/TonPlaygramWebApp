@@ -557,7 +557,8 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       pose.beacon = !travelling && a.unit === 'fnsh' ? starGesture(march.duel?.light,a.id) : 0;
       // Keep nearby volunteers and the people receiving help in the rig
       // budget. Beyond the street, their red silhouette uses the atlas.
-      const priority = a.helper ? .065 : a.receiving || a.together ? .12 :
+      const striking = a.faction==='police' && a.duel?.action?.variant==='jab';
+      const priority = striking ? .08 : a.helper ? .065 : a.receiving || a.together ? .12 :
         a.injury || a.eyeSting ? .24 : a.frontRow===0 ? .25 : a.frontRow!=null ? .68 : 1;
       pose.distance = pose.beacon ? -1 : Math.min(distance,eye) *
         Math.min(priority,involved ? .18 : performing ? .34 : pose.slot ? .72 : 1);
@@ -612,7 +613,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
         smoothstep(a.together,0,.34) : 0;
       const stumbling = a.state === 'stumble' || a.state === 'recover';
       const engaged = stumbling || !!involved || !!cue.beacon || posing(a.duel) || !!a.duel?.panelHit ||
-        !!(a.aiding || a.eyeSting || a.injury || waterFall || a.receiving || steadying || a.careRest);
+        !!(cue.care || a.aiding || a.eyeSting || a.injury || waterFall || a.receiving || steadying || a.careRest);
       const down = calm ? 0 : fallPose(waterFall || a.duel?.fall);
       const fall = calm || down ? 0 : a.state === 'stumble' ? smoothstep(a.stateTime,0,.42) :
         a.state === 'recover' ? 1 - smoothstep(a.stateTime,.08,.82) : 0;
@@ -648,11 +649,12 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
         pitch -= .076*bracing;
         roll += .028*bracing*Math.sin(a.phase);
       }
-      if (!calm && hurt && a.faction==='police' && !down && !fall) {
+      const jointCare = cue.care && pose.slot?.actor.arcade;
+      if (!jointCare && !calm && hurt && a.faction==='police' && !down && !fall) {
         pitch -= .095*hurt;
         roll += (a.id%2 ? .052 : -.052)*hurt;
       }
-      if (!calm && a.faction === 'marcher' && !a.helper && !down && !fall) {
+      if (!jointCare && !calm && a.faction === 'marcher' && !a.helper && !down && !fall) {
         pitch -= .07*hurt + .075*eyes + .085*steadying;
         roll += .04*eyes;
       }

@@ -67,6 +67,68 @@ test('festival wrapper is shared and both confetti and clouds fit their pools at
   }
 });
 
+test('stone blur stops at the launch point and only the street shadow follows a rebound',t=>{
+  const {duel,puffs,mesh,update}=fixture(t);
+  const shot={...cue,kind:'chalk',age:.013,life:2,vx:11,vy:2,vz:-7,gravity:6};
+  duel.shots.push(shot);
+  const initial={...shot};
+  update();
+  assert.deepEqual(shot,initial);
+  const m=puffs.instanceMatrix.array;
+  assert.equal(puffs.count,2);
+  assert.equal(m[8],2);
+  assert.equal(m[24],1);
+  assert.ok(Math.abs(m[16]-(shot.x-shot.vx*shot.age))<1e-5);
+  assert.ok(Math.abs(m[17]-(shot.y-shot.vy*shot.age-.5*shot.gravity*shot.age**2))<1e-5);
+  assert.ok(Math.abs(m[18]-(shot.z-shot.vz*shot.age))<1e-5);
+  const opacity=m[10], shadowY=m[13];
+  Object.assign(shot,{age:.28,y:kits.chalk.radius,resting:true});
+  update();
+  assert.equal(puffs.count,1);
+  assert.equal(m[13],shadowY);
+  assert.ok(m[10]>opacity);
+  assert.equal(mesh('OctahedronGeometry').count,0);
+  update(true);
+  assert.equal(puffs.count,0);
+  shot.age=shot.life;
+  update();
+  assert.equal(mesh('IcosahedronGeometry').count,0);
+  assert.equal(puffs.count,0);
+});
+
+test('street grit settles after a short skip and dry dust drifts with the incoming stone',t=>{
+  const {duel,mesh,puffs,update}=fixture(t);
+  const hit={...cue,kind:'chalk',y:kits.chalk.radius,material:'asphalt',age:.08};
+  duel.effects.push(hit);
+  update();
+  const bits=mesh('OctahedronGeometry');
+  const m=bits.instanceMatrix.array;
+  const first=m[13];
+  const downwind=puffs.instanceMatrix.array[14];
+  hit.dz=1;
+  update();
+  assert.ok(puffs.instanceMatrix.array[14]>downwind);
+  hit.age=.192;
+  update();
+  const landed=m[13];
+  assert.ok(landed<first);
+  hit.age=.229;
+  update();
+  assert.ok(m[13]>landed);
+  hit.age=.36;
+  update();
+  const stop=m.slice(12,15);
+  hit.age=.53;
+  update();
+  assert.equal(m[12],stop[0]);
+  assert.equal(m[14],stop[2]);
+  assert.ok(m[13]<=stop[1]);
+  hit.age=.7;
+  update();
+  assert.equal(bits.count,0);
+  assert.equal(puffs.count,0);
+});
+
 test('festival burst has a compact shield pop and a quiet single cloud under reduced motion', t=>{
   const {duel,fx,mesh,update,puffs}=fixture(t);
   const flecks=mesh('OctahedronGeometry');

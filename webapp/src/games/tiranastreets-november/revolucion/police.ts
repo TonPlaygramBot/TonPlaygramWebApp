@@ -1,3 +1,4 @@
+import { createOfficerBaton } from './officerBaton.mjs';
 import { createArcadePose } from './arcadePose';
 import { headwear, hoodie, type OfficerUnit } from './officerHeadwear';
 import * as THREE from 'three';
@@ -175,7 +176,7 @@ export async function loadPolice(signal = new AbortController().signal) {
     loadCityAssetBytes(support.url, { signal }).catch(() => undefined)
   ]);
   const loader = new GLTFLoader();
-  const sources: THREE.Group[] = [];
+  const sources: THREE.Object3D[] = [];
   const instances = new Map<THREE.Group, THREE.AnimationMixer | null>();
   const materials: (() => void)[] = [];
   const lods: ForceLOD[] = [];
@@ -270,7 +271,8 @@ export async function loadPolice(signal = new AbortController().signal) {
     prepareVehicleMaterials(vehicle.scene);
     const carFrame = frame(vehicle.scene, Math.PI / 2);
     const shieldTemplate = createShield();
-    sources.push(shieldTemplate);
+    const batonTemplate = createOfficerBaton();
+    sources.push(shieldTemplate,batonTemplate);
 
     function instance(frame: THREE.Group) {
       const group = new THREE.Group();
@@ -306,7 +308,9 @@ export async function loadPolice(signal = new AbortController().signal) {
         const shield = unit === 'fnsh' ? shieldTemplate.clone() : undefined;
         const pose = shieldPose(group.children[0], shield, seed);
         if (shield) group.add(shield);
-        const extra = createArcadePose(group,group.children[0],'police',shield);
+        const baton = batonTemplate.clone();
+        group.getObjectByName('wristR')!.add(baton);
+        const extra = createArcadePose(group,group.children[0],'police',shield,undefined,baton);
         pose.update(0,0,0);
         return {
           group, arcade:extra.arcade, walkDuration: walk.duration,

@@ -151,6 +151,21 @@ describe('Marcher wardrobe and aid poses',()=>{
     body.material=dark;
     outfit.assign(12,false,0);
     const fitted=body.geometry;
+    const jacket=actor.group.getObjectByName('Marcher · black zip jacket') as T.SkinnedMesh;
+    expect(jacket.skeleton===body.skeleton).toBe(true);
+    const jacketRelease=vi.spyOn(jacket.geometry,'dispose');
+    const cloth=jacket.geometry.attributes;
+    const used=new Set<number>();
+    for(let i=0;i<cloth.position.count;i++){
+      const {skinWeight}=cloth;
+      const weights=new T.Vector4(skinWeight.getX(i),skinWeight.getY(i),skinWeight.getZ(i),skinWeight.getW(i));
+      if(Math.abs(weights.manhattanLength()-1)>.0001)throw Error('Open garment seam');
+      if(weights.x>.5)used.add(cloth.skinIndex.getX(i));
+      if(weights.y>.5)used.add(cloth.skinIndex.getY(i));
+      if(weights.z>.5)used.add(cloth.skinIndex.getZ(i));
+    }
+    expect([...used].map(i=>jacket.skeleton.bones[i].name)).toEqual(
+      expect.arrayContaining(['Abdomen','Torso','Chest','UpperLegL','UpperLegR']));
     const release=vi.spyOn(fitted,'dispose');
     expect(fitted!==original).toBe(true);
     expect(fitted.index!.count).toBeLessThan(original.index!.count);
@@ -176,6 +191,7 @@ describe('Marcher wardrobe and aid poses',()=>{
     const hood=actor.group.getObjectByName('Marcher · raised hood')!;
     expect(hood.parent?.name).toBe('Head');
     const goggles=actor.group.getObjectByName('Skyline mirror') as T.Mesh;
+    expect(goggles.parent!.scale.y).toBeGreaterThan(1.3);
     expect(goggles.material===(source.goggles.getObjectByName(goggles.name) as T.Mesh).material).toBe(true);
     actor.animate(2,.81,0,-1,0,true);
     expect(goggles.getWorldPosition(new T.Vector3()).distanceTo(hood.getWorldPosition(new T.Vector3()))).toBeLessThan(.25);
@@ -185,6 +201,7 @@ describe('Marcher wardrobe and aid poses',()=>{
     expect(hood.parent).toBeNull();
     expect(helmet.parent).toBeNull();
     expect(outfit.volunteer).toBeDefined();
+    expect(jacket.parent).toBeNull();
     expect(body.geometry===original).toBe(true);
     outfit.assign(0,false,null);
     expect(outfit.volunteer).toBeUndefined();
@@ -192,6 +209,7 @@ describe('Marcher wardrobe and aid poses',()=>{
     crowd.dispose();
     expect(release).toHaveBeenCalledOnce();
     expect(darkPaint).toHaveBeenCalledOnce();
+    expect(jacketRelease).toHaveBeenCalledOnce();
     expect(darkDispose).not.toHaveBeenCalled();
     expect(playerMap).not.toHaveBeenCalled();
     expect(helmetGeometry).not.toHaveBeenCalled();

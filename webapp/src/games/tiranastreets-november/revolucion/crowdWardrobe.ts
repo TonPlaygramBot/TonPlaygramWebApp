@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { streetJacket } from './streetJacket';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -89,7 +90,11 @@ function protectiveWear(source:Headgear) {
   mask.rotation.x=.19;
   const goggles=fit(source.goggles,.113,.004,1.12,1.1,1.13);
   const helmet=fit(source.helmet,.231,.018,1.2,1.12,1.2);
-  return {rig, equip(flags:number) {
+  return {rig, equip(flags:number,hooded=false) {
+    // Clear the thicker nose wrap while retaining the borrowed skyline
+    // lens and keeping the original fit on ordinary marchers.
+    goggles.scale.set(hooded?1.21:1.12,hooded?1.39:1.1,hooded?1.17:1.13);
+    goggles.position.z=hooded?.009:.004;
     mask.visible=!!(flags&1);
     goggles.visible=!!(flags&2);
     helmet.visible=!!(flags&4);
@@ -129,6 +134,17 @@ function hoodedBody(original:T.BufferGeometry) {
       uv.setXY(i,4.5/8,slot===5 ? .53+knit : .35+back*(.29+.24*knuckle)-.25*cuff+knit);
       continue;
     }
+    if(slot===2){
+      // Taper the suit legs into ribbed jogger cuffs and ease the fabric
+      // over the knees. Keep the boot opening and the hip seam welded.
+      const cuff=1-smoothstep(y,.15,.25);
+      const knee=1-smoothstep(Math.abs(y-.51),.056,.20);
+      const crease=Math.cos(79*y+24*x-16*z);
+      const pad=1-.23*cuff+(.12+.068*crease)*knee;
+      position.setXYZ(i,Math.sign(x)*.10+(x-Math.sign(x)*.10)*pad,y,.055+(z-.055)*pad);
+      uv.setY(i,uv.getY(i)+.16*crease*knee-.15*cuff);
+      continue;
+    }
     if(slot!==1 && slot!==4 && slot!==5) continue;
     if (slot===5 && reach>.51) {
       // The cuff shares its inner rim with the sleeve and its outer rim
@@ -165,6 +181,25 @@ function raisedHood() {
   }
   panel(1,16,0x39383c,(u,v)=>hood(.496+.008*u,v,.01));
 
+  // The elastic band has to cross the outside of the hood, not vanish
+  // into the temples. Keep the adjuster and piping in the hood's draw.
+  function strap(u:number,v:number,extra=0):[number,number,number] {
+    const a=1.025+(2*PI-2.05)*u;
+    const y=.117+(.5-v)*.046-.008*cos(a);
+    const edge=1-smoothstep(Math.min(u,1-u),0,.065);
+    const r=1-.047*edge+.023*sin(8*a+3.65)+extra;
+    return [.145*sin(a)*r,y,.174*cos(a)*r-.017+.024*edge];
+  }
+  panel(40,3,0x14181e,(u,v)=>strap(u,v));
+  for(const v0 of [.08,.85])
+    panel(40,1,0x555e69,(u,v)=>strap(u,v0+.064*v,.009));
+  for(const sign of [-1,1]){
+    const side=(u:number)=>sign<0?1-u:u;
+    panel(6,5,0x383e46,(u,v)=>strap(side(.021+.074*u),v*1.19-.095,.017+.014*sin(PI*u)));
+    for(const offset of [.03,.072])panel(2,2,0x101114,(u,v)=>strap(side(offset+.014*u),.08+.84*v,.036));
+    for(let i=0;i<3;i++)panel(2,1,0x4a4d55,(u,v)=>wrap(.5+sign*(.13+.086*u),.631-.047*i+.03*u+.016*v,.002));
+  }
+
   // A separate inner knit surface smooths over the jaw, lips and nose
   // beneath the mirrored lens. Both layers share the hood's head socket
   // and draw. The long lower edge tucks into the moving chest collar.
@@ -199,12 +234,16 @@ function sweatshirtCollar() {
     return [.147*sin(a)*radius,.063+.127*v-.056*depth-.069*(1-v)*depth*depth,.134*depth*radius];
   }
   panel(28,8,0x222329,(u,v)=>foldAt(u,v));
+  panel(28,6,0x191b22,(u,v)=>{
+    const [x,y,z]=foldAt(u,v);
+    return [x*.81,y-.057,z*.83];
+  });
   panel(28,1,0x3c3c40,(u,v)=>foldAt(u,.77+.053*v,.011));
   for(const side of [-1,1]) {
     function cord(u:number,v:number,width:number):[number,number,number] {
       const a=PI*2*u;
       return [side*(.044+.012*sin(v*4)) + width*sin(a),
-        .077-(side<0?.206:.174)*v,.153+.017*sin(v*PI)-.026*v+width*cos(a)];
+        .118-(side<0?.217:.193)*v,.123+.067*smoothstep(v,0,.36)-.022*v+width*cos(a)];
     }
     panel(6,7,0x96938e,(u,v)=>cord(u,v,.0034));
     panel(6,1,0xb3222c,(u,v)=>cord(u,.88+.12*v,.0051));
@@ -361,6 +400,7 @@ export function crowdWardrobe(source:T.Group|undefined, owned:T.Object3D[]) {
   let shared:Headgear | undefined;
   const borrowed=new Set<T.Group>();
   const hood=raisedHood(), collar=sweatshirtCollar();
+  let jacketPattern:T.BufferGeometry|undefined;
   const blackShell=new T.MeshPhongMaterial({color:0x111217, specular:0x474753, shininess:57, side:T.DoubleSide});
   const smokedGlass=new T.MeshPhongMaterial({color:0x3b414e, specular:0x8d9aab, shininess:86});
   const coveredBody=new Map<T.BufferGeometry,T.BufferGeometry>();
@@ -379,6 +419,7 @@ export function crowdWardrobe(source:T.Group|undefined, owned:T.Object3D[]) {
     const original=body?.geometry;
     let helper:ReturnType<typeof volunteer> | undefined;
     let gear:ReturnType<typeof protectiveWear>|undefined;
+    let jacket:T.SkinnedMesh|undefined;
     let scarf:T.Mesh|undefined;
     let wrist:T.Mesh|undefined;
     let lightBand:T.Mesh|undefined;
@@ -391,6 +432,7 @@ export function crowdWardrobe(source:T.Group|undefined, owned:T.Object3D[]) {
       wrist?.removeFromParent();
       lightBand?.removeFromParent();
       hoodTop?.removeFromParent();
+      jacket?.removeFromParent();
       neck?.removeFromParent();
       helmet?.removeFromParent();
       if (helper) {
@@ -434,6 +476,17 @@ export function crowdWardrobe(source:T.Group|undefined, owned:T.Object3D[]) {
             owned.push(new T.Mesh(fitted,hood.material),new T.Mesh(original,hood.material));
           }
           body.geometry=fitted;
+          if (!jacketPattern) {
+            jacketPattern=streetJacket(body.skeleton);
+            owned.push(new T.Mesh(jacketPattern,hood.material));
+          }
+          if (!jacket) {
+            jacket=new T.SkinnedMesh(jacketPattern,hood.material);
+            jacket.name='Marcher · black zip jacket';
+            jacket.bind(body.skeleton,body.bindMatrix);
+            jacket.boundingSphere=body.boundingSphere;
+          }
+          body.add(jacket);
         }
         neck ??= collar.clone();
         bones.get('chest')?.add(neck);
@@ -490,7 +543,7 @@ export function crowdWardrobe(source:T.Group|undefined, owned:T.Object3D[]) {
         }
         body.geometry=fitted;
       }
-      gear.equip(flags);
+      gear.equip(flags,featured);
       head.add(gear.rig);
     }
     return {assign,clear,get volunteer(){return helper;}};

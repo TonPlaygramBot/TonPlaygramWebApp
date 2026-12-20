@@ -301,6 +301,68 @@ it('animates rising ember trails on the zone clock and drops them in reduced mot
   expect(trails(true)).toEqual([]);
 });
 
+it('keeps the flame rooted on the moving cap and the curved trail on the released arc',()=>{
+  const item = {...shot('flare'),age:.041,vx:10,vy:2,vz:-7,gravity:6};
+  s.duel.shots.push(item);
+  fx.update(s,false);
+  const lights=data(pool('Firelight')), prop=new T.Matrix4().fromArray(data(pool('Flare crystal')));
+  const tip=new T.Vector3(0,.205,0).applyMatrix4(prop);
+  const end=lights.length-16;
+  expect(lights[end+6]).toBe(1);
+  expect(lights[end+12]).toBeCloseTo(tip.x,5);
+  expect(lights[end+13]).toBeCloseTo(tip.y+.052,5);
+  expect(lights[end+14]).toBeCloseTo(tip.z,5);
+  expect(lights[end+8]*item.vx+lights[end+9]*item.vz).toBeLessThan(0);
+  expect(lights[6]).toBe(4);
+  expect(lights[0]).toBeCloseTo(item.x-item.vx*item.age,5);
+  expect(lights[1]).toBeCloseTo(item.y-item.vy*item.age-.5*item.gravity*item.age**2,5);
+  expect(lights[2]).toBeCloseTo(item.z-item.vz*item.age,5);
+  expect(lights[4]).toBeCloseTo(item.gravity*item.age**2/8,6);
+  fx.update(s,true);
+  const quiet=data(pool('Firelight'));
+  expect(quiet).toHaveLength(32);
+  expect(Math.hypot(quiet[16+8],quiet[16+9])).toBe(0);
+});
+
+it('confines sparks, smoke and ribbon tails to the arrival side of an oblique contact',()=>{
+  for(const kind of ['flare','nova'] as const) {
+    const e={...effect(kind),material:'metal',dx:0,dz:-1,nx:.8,nz:-.6};
+    s.duel.effects=[e];
+    const depth=(x:number,z:number)=>(x-e.x)*e.nx+(z-e.z)*e.nz;
+    for (const age of [.035,.19,.43]) {
+      e.age=age;
+      fx.update(s,false);
+      for(const mesh of [pool('Stardust'),pool('Firelight')]) {
+        const values=data(mesh);
+        expect(values.length).toBeGreaterThan(0);
+        for(let i=0;i<values.length;i+=16) {
+          expect(depth(values[i+12],values[i+14])).toBeLessThan(1e-5);
+          if(mesh===pool('Firelight') && values[i+6]===4)
+            expect(depth(values[i],values[i+2])).toBeLessThan(1e-5);
+        }
+      }
+    }
+  }
+});
+
+it('propagates the ignition outwards while keeping the playable ring at its fixed radius',()=>{
+  const z={...zone};
+  s.duel.zones.push(z);
+  const radius=(age:number,calm=false)=>{
+    z.age=age;
+    fx.update(s,calm);
+    const v=data(pool('Firelight'));
+    expect(data(pool('Sun circles'))[0]).toBeCloseTo(z.radius);
+    let r=0;
+    for(let i=0;i<v.length;i+=16) if(v[i+6]===1)
+      r=Math.max(r,Math.hypot(v[i+12]-z.x,v[i+14]-z.z));
+    return r;
+  };
+  expect(radius(.02)).toBeLessThan(.2);
+  expect(radius(.35)).toBeGreaterThan(1.1);
+  expect(radius(.02,true)).toBe(radius(.35,true));
+});
+
 it('starts on crowd grips without Turi selecting an item, then shows one copy in flight', () => {
   const state = begin(0,false,preset('free'));
   const crowd = state.session!.crowd.agents.filter((a): a is CrowdAgent & {duel: NonNullable<CrowdAgent['duel']>} =>

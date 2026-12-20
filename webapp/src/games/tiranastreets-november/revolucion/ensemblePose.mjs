@@ -108,6 +108,7 @@ export function panelFrame(out, state, calm, lateral, signal = 0, carry = 0) {
 export function streetPose() {
   return {
     sprint:0,gait:0,cycle:0,brace:0,unwind:0,settle:0,pivot:0,lateral:0,
+    care:0, temple:0, limp:0,
     partnerId:-1, pairTime:0, pairYaw:0, pairEffort:0,
     active:false, warn:0, advance:0, cover:0, retreat:0, fatigue:0, breath:0, beacon:0,
     pair:0, held:0, reach:0, effort:0, tug:0, span:0, yaw:0, glance:0, nod:0, lean:0
@@ -195,7 +196,17 @@ export function sampleStreetPose(out, a, agents, contact, elapsed, dt, calm, bea
     out.glance+=(a.answerTurn-out.glance)*look;
     out.nod+=.145*smooth(age/.15)*(1-smooth((age-.15)/.32));
   }
-  out.active = Math.max(Math.abs(out.glance),out.nod,Math.abs(out.lean),out.warn,out.advance,out.cover,out.retreat,out.fatigue,out.pair,out.held,out.beacon)>.01;
+  // During recovery a helper, arrest or active impact owns the hands.
+  // Load and remaining time are shared simulation values, independent
+  // of which detailed skeleton is currently closest to the camera.
+  const injury=a.condition;
+  const yielding=busy || a.aiding || a.supportFor>=0 || a.held || v?.reaction || v?.guard ||
+    v?.reach || a.helper || out.beacon || a.state==='stumble' || a.state==='recover' || a.slipAge>=0;
+  out.care=yielding || !injury?.remaining ? 0 :
+    smooth(injury.remaining/.59)*(.54+.46*smooth((injury.load||0)/.55));
+  out.temple=injury?.kind==='dazed' || injury?.kind==='eyes' ? out.care : 0;
+  out.limp=injury?.kind==='limp' || injury?.kind==='fall' ? out.care : 0;
+  out.active = Math.max(out.care,Math.abs(out.glance),out.nod,Math.abs(out.lean),out.warn,out.advance,out.cover,out.retreat,out.fatigue,out.pair,out.held,out.beacon)>.01;
   officerCue(out,a,contact,elapsed,calm);
   return out;
 }
