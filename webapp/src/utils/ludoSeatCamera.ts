@@ -1,4 +1,4 @@
-import { MathUtils, PerspectiveCamera, Vector3 } from 'three';
+import { MathUtils, PerspectiveCamera, Vector3, type Object3D } from 'three';
 
 type Look = { yaw: number; pitch: number; active: boolean };
 const finite = (p?: Vector3 | null): p is Vector3 =>
@@ -50,6 +50,29 @@ export function createLudoSeatCamera(
   radius: number,
   die: number
 ) {
+  // configureDiceAnchors places the die and resting tokens outside the square
+  // playfield. Transform these points when the table changes, never per token
+  // per frame. Keep the die reference for the current roll and pinch zoom.
+  const rails: Vector3[] = [];
+  const live = new Vector3();
+  let dice: Object3D | null = null;
+  let margin = die;
+  let zoomFloor = 0.68;
+  function setRails(object: Object3D, stops: Vector3[], pads: Vector3[][]) {
+    rails.length = 0;
+    zoomFloor = 0.68;
+    const group = object?.parent;
+    dice = group ? object : null;
+    if (!group) return;
+    group.updateWorldMatrix(true, false);
+    group.getWorldScale(live);
+    margin = (Math.max(Math.abs(live.x), Math.abs(live.y), Math.abs(live.z)) * die * Math.sqrt(3)) / 2;
+    for (const point of [...stops, ...pads.flat()]) {
+      if (finite(point)) rails.push(point.clone().applyMatrix4(group.matrixWorld));
+    }
+  }
+  const shotOffset = new Vector3(),
+    seatOffset = new Vector3();
   const homeNear = camera.near;
   const desired = new Vector3(),
     aim = new Vector3(),
@@ -75,6 +98,7 @@ export function createLudoSeatCamera(
     restoreNear();
   }
   return {
+    setRails,
     interrupt,
     center() {
       interrupt();
@@ -82,8 +106,12 @@ export function createLudoSeatCamera(
     },
     zoom(factor: number) {
       if (!(factor > 0) || !Number.isFinite(factor)) return;
-      interrupt();
-      scale = clamp(scale * factor, 0.68, 1.34);
+      // A pinch during a shot takes control without teleporting to the seat.
+      blocked = true;
+      restoreNear();
+      // Reverse a pinch immediately, even if the previous move hit a rail.
+      const from = factor > 1 ? Math.max(scale, zoomFloor) : scale;
+      scale = clamp(from * factor, 0.68, 1.34);
     },
     transition(ms: number) {
       response = ms > 0 ? 5 / (ms / 1000) : Infinity;
@@ -92,6 +120,7 @@ export function createLudoSeatCamera(
      * limits here would push impact shots behind a player or into the table. */
     shot(active: boolean, reduced: boolean, gesture: boolean) {
       if (!active) blocked = false;
+      else if (gesture) blocked = true;
       if (!active || blocked || reduced || gesture) return false;
       inShot = true;
       if (camera.near > 0.025) {
@@ -120,7 +149,8 @@ export function createLudoSeatCamera(
       // Follow the local seat height without inheriting hand/throw jitter.
       const elevation = finite(eye) ? Math.atan2(eye.y - surface, Math.max(0.01, eye.z - home.z)) : 0.78;
       const portrait = clamp((1.1 - camera.aspect) / 0.65, 0, 1);
-      const nextTilt = clamp(elevation, 0.64 + portrait * 0.2, 0.98);
+      const minTilt = 0.64 + portrait * 0.2;
+      const nextTilt = reduced ? minTilt : clamp(elevation, minTilt, 0.98);
       const instant = !initialized || reduced;
       tilt = MathUtils.lerp(tilt, nextTilt, instant ? 1 : 1 - Math.exp(-5 * dt));
       const follow = !reduced && !look.active && finite(action) ? action : home;
@@ -131,16 +161,70 @@ export function createLudoSeatCamera(
       const a = instant || !Number.isFinite(response) ? 1 : 1 - Math.exp(-response * dt);
       focus.lerp(aim, a);
       initialized = true;
-      const distance =
-        ludoSeatDistance(
-          camera,
-          radius + die * 1.18,
-          die * 2.2,
-          tilt,
-          focus.x - home.x,
-          focus.z,
-          focus.y - surface
-        ) * scale;
+      let distance = ludoSeatDistance(
+        camera,
+        radius + die * 1.18,
+        die * 2.2,
+        tilt,
+        focus.x - home.x,
+        focus.z,
+        focus.y - surface
+      );
+      const sin = Math.sin(tilt),
+        cos = Math.cos(tilt);
+      if (rails.length) {
+        const vertical = Math.tan(MathUtils.degToRad(camera.fov / 2)) / camera.zoom;
+        const horizontal = vertical * Math.max(0.05, camera.aspect);
+        // The outer lanes form a cross, not a square. A bounding square here
+        // would zoom out for empty corners and shrink the four home rows.
+        const above = surface + die * 2.2 - focus.y,
+          below = focus.y - surface;
+        let minimum = 0;
+        for (const point of rails) {
+          const z = point.z - focus.z;
+          const nearest = z + margin,
+            farthest = z - margin;
+          // At full pinch the active die still needs tap clearance and the
+          // other lanes can use the margins, without losing selectable pieces.
+          const right = (Math.abs(point.x - focus.x) + margin) / horizontal;
+          const bottom = (nearest * sin + below * cos) / vertical;
+          const top = (above * cos - farthest * sin) / vertical;
+          const nearTop = nearest * cos + above * sin;
+          const nearBottom = nearest * cos - below * sin;
+          const farTop = farthest * cos + above * sin;
+          minimum = Math.max(
+            minimum,
+            nearTop + right / 0.985,
+            nearBottom + bottom / 0.92,
+            farTop + top / 0.92
+          );
+          distance = Math.max(
+            distance,
+            nearTop + right / 0.94,
+            nearBottom + bottom / 0.78,
+            farTop + top / 0.78
+          );
+        }
+        if (dice?.parent && scale < 1) {
+          // Users can inspect a detail without losing the only roll target.
+          // Fit a sphere around the rotating die against each frustum plane.
+          dice.getWorldPosition(live).sub(focus);
+          const back = live.y * sin + live.z * cos;
+          const x = horizontal * 0.94,
+            y = vertical * 0.78;
+          const dieDistance =
+            back +
+            Math.max(
+              (Math.abs(live.x) + margin * Math.hypot(1, x)) / x,
+              (Math.abs(live.y * cos - live.z * sin) + margin * Math.hypot(1, y)) / y,
+              camera.near + margin
+            );
+          // Never chase airborne dice outside the normal seat envelope.
+          if (Number.isFinite(dieDistance)) minimum = Math.max(minimum, dieDistance);
+        }
+        zoomFloor = clamp(minimum / distance, 0.68, 1);
+      }
+      distance *= Math.max(zoomFloor, scale);
       desired.set(focus.x, focus.y + Math.sin(tilt) * distance, focus.z + Math.cos(tilt) * distance);
       aim.copy(focus);
       // Rotate the sightline, never the board or the selected token.
@@ -149,8 +233,27 @@ export function createLudoSeatCamera(
       if (returning < 1) {
         returning = reduced || look.active ? 1 : Math.min(1, returning + dt / 0.48);
         const progress = MathUtils.smoothstep(returning, 0, 1);
-        camera.position.lerpVectors(shotPosition, desired, progress);
         target.lerpVectors(shotTarget, aim, progress);
+        // A straight lerp from the opposite side can cross the look-at axis,
+        // spinning the whole board by 180° in one frame. Arc around the action
+        // along the shortest yaw instead, with the same eased end points.
+        shotOffset.subVectors(shotPosition, shotTarget);
+        seatOffset.subVectors(desired, aim);
+        const from = Math.atan2(shotOffset.x, shotOffset.z);
+        const turn = Math.atan2(seatOffset.x, seatOffset.z) - from;
+        const yaw = from + Math.atan2(Math.sin(turn), Math.cos(turn)) * progress;
+        const reach = MathUtils.lerp(
+          Math.hypot(shotOffset.x, shotOffset.z),
+          Math.hypot(seatOffset.x, seatOffset.z),
+          progress
+        );
+        camera.position
+          .set(
+            Math.sin(yaw) * reach,
+            MathUtils.lerp(shotOffset.y, seatOffset.y, progress),
+            Math.cos(yaw) * reach
+          )
+          .add(target);
         // Clear the pieces as the view returns from the impact.
         camera.position.y += Math.sin(progress * Math.PI) * radius * 0.22;
       } else {

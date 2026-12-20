@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { sendGift } from '../../utils/api.js';
-import { ensureAccountId } from '../../utils/telegram.js';
+import { getAccountInfo, sendGift } from '../../utils/api.js';
+import { ensureAccountId, getPlayerId } from '../../utils/telegram.js';
 import { gearFor, gameAt, giftsFor, recipients } from './gameGear.js';
+import { equipGear, selectedGear } from './gearSelection.js';
+import { GIFT_BY_ID } from '../../utils/nftGifts.js';
 import { gameTokenUrl } from './gameToken.js';
 import { createGiftCheckout, formatGiftPrice } from './giftCheckout.js';
 import GiftDialog from './GiftDialog.jsx';
@@ -19,6 +21,103 @@ export function GameToken({ gift, className = '', alt = '' }) {
   );
 }
 
+// Separate owned instances from purchase buttons. This view never sends a
+// transaction and only queries inventory when the player asks for it.
+function MatchTools({ onClose }) {
+  const [revision, retry] = useState(0);
+  const [inventory, show] = useState(null);
+  const [error, report] = useState('');
+  useEffect(() => {
+    let gone = false;
+    show(null);
+    report('');
+    async function load() {
+      const account = await ensureAccountId();
+      if (!account || gone) throw new Error();
+      const info = await getAccountInfo(account);
+      if (gone) return;
+      if (
+        info?.error ||
+        info?.accountId !== account ||
+        !Array.isArray(info.gifts) ||
+        getPlayerId() !== account
+      )
+        throw new Error();
+      const active = selectedGear(account);
+      // One row per design. Keep the exact equipped copy if the player has duplicates.
+      const rows = new Map();
+      for (const item of info.gifts) {
+        if (!item?._id || item.deviceOnly || !gearFor(item.gift)) continue;
+        if (!rows.has(item.gift) || item._id === active) rows.set(item.gift, item);
+      }
+      show({
+        account,
+        active,
+        items: [...rows.values()].sort((a, b) => Number(b._id === active) - Number(a._id === active))
+      });
+    }
+    load().catch(() => {
+      if (!gone) report('Could not verify your collection. Check your sign-in.');
+    });
+    function refresh() {
+      retry((n) => n + 1);
+    }
+    const events = ['tpg:gifts-updated', 'googleProfileUpdated', 'telegramAuthUpdated'];
+    events.forEach((e) => window.addEventListener(e, refresh));
+    return () => {
+      gone = true;
+      events.forEach((e) => window.removeEventListener(e, refresh));
+    };
+  }, [revision]);
+  function choose(id) {
+    try {
+      const { account, active } = inventory;
+      if (getPlayerId() !== account || !equipGear(account, id === active ? null : id)) throw new Error();
+    } catch {
+      report('Could not save this tool. Check your account and storage.');
+      return;
+    }
+    onClose?.();
+  }
+  return (
+    <div className="qg-tools">
+      {error ? (
+        <div role="alert">
+          {error}
+          <button className="gift-secondary" type="button" onClick={() => retry((n) => n + 1)}>
+            Try again
+          </button>
+        </div>
+      ) : !inventory ? (
+        <p role="status">Loading your tools…</p>
+      ) : !inventory.items.length ? (
+        <p>No tools yet. Receive a gift or pick one in your account collection.</p>
+      ) : (
+        <>
+          <p>Tap a tool to use it in this match and future games on this device.</p>
+          {inventory.items.map((item) => {
+            const profile = gearFor(item.gift);
+            const active = inventory.active === item._id;
+            return (
+              <button type="button" key={item._id} aria-pressed={active} onClick={() => choose(item._id)}>
+                <GameToken gift={GIFT_BY_ID[item.gift]} />
+                <span>
+                  <small>
+                    {profile.game} · {profile.title}
+                  </small>
+                  <strong>{profile.label}</strong>
+                  {profile.hint}
+                </span>
+                <b>{active ? 'Remove' : 'Equip'}</b>
+              </button>
+            );
+          })}
+        </>
+      )}
+    </div>
+  );
+}
+
 export default function QuickGifts({
   title,
   players,
@@ -32,6 +131,7 @@ export default function QuickGifts({
   const items = useMemo(() => giftsFor(slug), [slug]);
   const seats = recipients(players, senderIndex, recipient);
   const [selected, select] = useState(null);
+  const [tools, openTools] = useState(false);
   const [manual, setManual] = useState('');
   const [other, setOther] = useState(false);
   const [filter, setFilter] = useState('');
@@ -77,8 +177,7 @@ export default function QuickGifts({
         const from = String((await ensureAccountId()) || '').trim();
         if (!alive.current) return;
         if (!from) throw new Error('Sign in before sending a gift.');
-        if (from === target.id)
-          throw new Error('Choose another account. Buy for yourself in My Account.');
+        if (from === target.id) throw new Error('Choose another account. Buy for yourself in My Account.');
         if (
           !target.manual &&
           !latest.current.some((p) => !p.practice && p.index === target.index && p.id === target.id)
@@ -135,116 +234,142 @@ export default function QuickGifts({
         </div>
       ) : (
         <>
-          <div className="qg-search">
-            <input
-              aria-label="Find a game gift"
-              type="search"
-              placeholder="Search games or gifts"
-              disabled={busy || uncertain}
-              value={filter}
-              onChange={(e) => {
-                setFilter(e.target.value);
-                select(null);
-                setError('');
-              }}
-            />
-            {seats.length > 0 && (
+          {!recipient && (
+            <div className="qg-mode" role="group" aria-label="Game gifts">
               <button
                 type="button"
                 disabled={busy || uncertain}
-                onClick={() => {
-                  setOther(!other);
-                  setError('');
-                }}
+                aria-pressed={!tools}
+                onClick={() => openTools(false)}
               >
-                {other ? 'At table' : 'Account ID'}
+                Send gift
               </button>
-            )}
-          </div>
-          <div className="qg-grid">
-            {list.map((g) => {
-              const gear = gearFor(g.id);
-              return (
-                <button
-                  type="button"
+              <button
+                type="button"
+                disabled={busy || uncertain}
+                aria-pressed={tools}
+                onClick={() => openTools(true)}
+              >
+                My tools
+              </button>
+            </div>
+          )}
+          {tools ? (
+            <MatchTools onClose={onClose} />
+          ) : (
+            <>
+              <div className="qg-search">
+                <input
+                  aria-label="Find a game gift"
+                  type="search"
+                  placeholder="Search games or gifts"
                   disabled={busy || uncertain}
-                  key={g.id}
-                  aria-pressed={g.id === selected?.id}
-                  onClick={() => {
-                    select(g);
+                  value={filter}
+                  onChange={(e) => {
+                    setFilter(e.target.value);
+                    select(null);
                     setError('');
                   }}
-                >
-                  <GameToken gift={g} />
-                  <small>{gear.game}</small>
-                  <strong>{gear.title}</strong>
-                  <span>{free ? 'Free' : formatGiftPrice(g.price) + ' TPG'}</span>
-                </button>
-              );
-            })}
-            {!list.length && <p>No matching gifts.</p>}
-          </div>
-          <div className="qg-send">
-            {outside && (
-              <input
-                value={manual}
-                disabled={busy || uncertain}
-                autoComplete="off"
-                autoCapitalize="none"
-                spellCheck="false"
-                onChange={(e) => setManual(e.target.value)}
-                aria-label="Recipient account ID"
-                placeholder="Recipient account ID"
-              />
-            )}
-            {!selected ? (
-              <p>
-                {free
-                  ? 'Pick a gift, then cheer a computer player. Free, no collectible.'
-                  : 'Pick a gift, then tap the recipient to send.'}
-              </p>
-            ) : (
-              <>
-                <p>
-                  <b>{profile.title}</b> ·{' '}
-                  {free ? 'Free table reaction' : profile.label + ' · ' + profile.hint}
-                </p>
-                {outside ? (
+                />
+                {seats.length > 0 && (
                   <button
-                    disabled={busy || uncertain || !manual.trim()}
                     type="button"
-                    onClick={() => deliver({ id: manual.trim(), name: manual.trim(), manual: true })}
+                    disabled={busy || uncertain}
+                    onClick={() => {
+                      setOther(!other);
+                      setError('');
+                    }}
                   >
-                    Send {formatGiftPrice(selected.price)} TPG gift to {manual.trim() || 'account'}
+                    {other ? 'At table' : 'Account ID'}
                   </button>
-                ) : (
-                  <div className="qg-players">
-                    {seats.map((p) => (
-                      <button
-                        key={`${p.index}-${p.id}`}
-                        type="button"
-                        disabled={busy || uncertain}
-                        onClick={() => deliver(p)}
-                      >
-                        <strong>{p.name}</strong>
-                        <span>
-                          {p.practice
-                            ? 'Cheer · Free'
-                            : 'Send · ' + formatGiftPrice(selected.price) + ' TPG'}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
                 )}
-              </>
-            )}
-            {busy && <span role="status">Sending…</span>}
-            {error && (
-              <p className="gift-error" role="alert">
-                {error}
-              </p>
-            )}
-          </div>
+              </div>
+              <div className="qg-grid">
+                {list.map((g) => {
+                  const gear = gearFor(g.id);
+                  return (
+                    <button
+                      type="button"
+                      disabled={busy || uncertain}
+                      key={g.id}
+                      aria-pressed={g.id === selected?.id}
+                      onClick={() => {
+                        select(g);
+                        setError('');
+                      }}
+                    >
+                      <GameToken gift={g} />
+                      <small>{gear.game}</small>
+                      <strong>{gear.title}</strong>
+                      <span>{free ? 'Free' : formatGiftPrice(g.price) + ' TPG'}</span>
+                    </button>
+                  );
+                })}
+                {!list.length && <p>No matching gifts.</p>}
+              </div>
+              <div className="qg-send">
+                {outside && (
+                  <input
+                    value={manual}
+                    disabled={busy || uncertain}
+                    autoComplete="off"
+                    autoCapitalize="none"
+                    spellCheck="false"
+                    onChange={(e) => setManual(e.target.value)}
+                    aria-label="Recipient account ID"
+                    placeholder="Recipient account ID"
+                  />
+                )}
+                {!selected ? (
+                  <p>
+                    {free
+                      ? 'Pick a gift, then cheer a computer player. Free, no collectible.'
+                      : 'Pick a gift, then tap the recipient to send.'}
+                  </p>
+                ) : (
+                  <>
+                    <p>
+                      <b>{profile.title}</b> ·{' '}
+                      {free ? 'Free table reaction' : profile.label + ' · ' + profile.hint}
+                    </p>
+                    {outside ? (
+                      <button
+                        disabled={busy || uncertain || !manual.trim()}
+                        type="button"
+                        onClick={() => deliver({ id: manual.trim(), name: manual.trim(), manual: true })}
+                      >
+                        Send {formatGiftPrice(selected.price)} TPG gift to {manual.trim() || 'account'}
+                      </button>
+                    ) : (
+                      <div className="qg-players">
+                        {seats.map((p) => (
+                          <button
+                            key={`${p.index}-${p.id}`}
+                            type="button"
+                            disabled={busy || uncertain}
+                            onClick={() => deliver(p)}
+                          >
+                            <strong>{p.name}</strong>
+                            <span>
+                              {p.practice
+                                ? 'Cheer · Free'
+                                : 'Send · ' + formatGiftPrice(selected.price) + ' TPG'}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                )}
+                {busy && <span role="status">Sending…</span>}
+                {error && (
+                  <p className="gift-error" role="alert">
+                    {error}
+                  </p>
+                )}
+              </div>
+            </>
+          )}
         </>
       )}
     </GiftDialog>

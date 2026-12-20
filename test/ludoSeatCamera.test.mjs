@@ -228,3 +228,155 @@ test('the live render loop follows a token, releases it on removal and respects 
   step();
   assert.ok(camera.position.equals(top));
 });
+
+// World-space samples from configureDiceAnchors + applyRailLayout with the
+// standard table in 78c4a5a7. The rail layout extends beyond the board mesh.
+function bindTable(seat, scale = 0.8670816, players = 4) {
+  const board = new Group(),
+    dice = new Group();
+  board.position.y = 0.074 - 0.0025;
+  board.rotation.y = Math.PI / 2;
+  board.scale.setScalar(scale);
+  board.add(dice);
+  const stops = [],
+    pads = [];
+  for (let i = 0; i < players; i++) {
+    const angle = (i * Math.PI) / 2,
+      x = Math.sin(angle),
+      z = Math.cos(angle);
+    const distance = i % 2 ? 0.62780638 : 0.60027699;
+    stops.push(
+      board.worldToLocal(new Vector3(x * distance, board.position.y + die * scale, z * distance))
+    );
+    const row = [];
+    for (const offset of [-0.058268, 0.058268])
+      for (const r of [0.014, 0.102]) {
+        row.push(
+          board.worldToLocal(
+            new Vector3(
+              x * (distance - r) + z * offset,
+              board.position.y,
+              z * (distance - r) - x * offset
+            )
+          )
+        );
+      }
+    pads.push(row);
+  }
+  seat.setRails(dice, stops, pads);
+  return { board, dice, stops, pads };
+}
+
+for (const [w, h] of [
+  [360, 800],
+  [390, 844],
+  [844, 390],
+  [1024, 768]
+]) {
+  test('full pinch preserves playable rails and the rolling die at ' + w + '×' + h, () => {
+    const { camera, target, seat, draw } = setup(w, h);
+    const { board, dice, stops, pads } = bindTable(seat);
+    seat.transition(0);
+    draw();
+    const neutralDistance = camera.position.distanceTo(target);
+    seat.zoom(0.01);
+    for (const stop of stops) {
+      dice.position.copy(stop);
+      const action = board.localToWorld(stop.clone());
+      draw(action);
+      for (const point of pads.flat()) {
+        const base = board.localToWorld(point.clone());
+        for (const y of [0.026, 0.108])
+          for (const x of [-0.024, 0.024]) {
+            const p = base
+              .clone()
+              .add(new Vector3(x, y, 0))
+              .project(camera);
+            assert.ok(
+              Math.abs(p.x) < 0.99 && Math.abs(p.y) < 0.93 && Math.abs(p.z) < 1,
+              'rail clipped: ' + p.toArray()
+            );
+          }
+      }
+      for (const x of [-1, 1])
+        for (const y of [-1, 1])
+          for (const z of [-1, 1]) {
+            const p = dice.localToWorld(new Vector3(x, y, z).multiplyScalar(die / 2)).project(camera);
+            assert.ok(
+              Math.abs(p.x) < 0.941 && Math.abs(p.y) < 0.781 && Math.abs(p.z) < 1,
+              'die clipped: ' + p.toArray()
+            );
+          }
+    }
+    draw();
+    const close = camera.position.distanceTo(target);
+    assert.ok(close < neutralDistance, 'pinch still moves closer');
+    seat.zoom(1.025);
+    draw();
+    assert.ok(camera.position.distanceTo(target) > close, 'reverse pinch has no dead band');
+    seat.center();
+    draw();
+    checkVisible(camera, 'released');
+  });
+}
+
+test('replacing a table discards previous rail positions and the old rolling die', () => {
+  const { camera, seat, target, draw } = setup();
+  const old = bindTable(seat);
+  old.dice.position.copy(old.stops[0]);
+  old.stops[1].z = 5;
+  seat.setRails(old.dice, old.stops, old.pads);
+  draw();
+  const wide = camera.position.distanceTo(target);
+  const next = bindTable(seat, 0.9, 2);
+  next.dice.position.copy(next.stops[1]);
+  seat.zoom(0.68);
+  draw();
+  const replaced = camera.position.clone();
+  assert.ok(wide > 2 * replaced.distanceTo(target));
+  old.dice.position.set(100, 0, 100);
+  draw();
+  assert.ok(replaced.distanceTo(camera.position) < 1e-9);
+});
+
+for (const fps of [30, 60, 120])
+  test('pinching out of a reverse shot arcs around the board at ' + fps + ' Hz', () => {
+    const { camera, target, seat, draw } = setup();
+    draw();
+    assert.ok(seat.shot(true, false, false));
+    target.set(0, 0.13, -0.2);
+    camera.position.copy(target).add(new Vector3(0, 0.14, -0.27));
+    camera.lookAt(target);
+    seat.zoom(0.95);
+    const start = camera.position.clone();
+    for (let i = 0; i < fps * 0.52; i++) {
+      assert.equal(seat.shot(true, false, false), false);
+      const q = camera.quaternion.clone();
+      draw(null, 1 / fps);
+      if (i === 0) assert.ok(camera.position.distanceTo(start) < 0.1, 'pinch teleported');
+      assert.ok(q.angleTo(camera.quaternion) < 0.42, 'reverse view flipped');
+      assert.ok(
+        Math.hypot(camera.position.x - target.x, camera.position.z - target.z) > 0.24,
+        'crossed vertical axis'
+      );
+    }
+    assert.ok(camera.position.z > target.z);
+    assert.equal(camera.near, 0.1);
+  });
+
+test('reduced motion holds a steady board when the seated rig gestures', () => {
+  const { camera, seat, draw, eye } = setup();
+  draw(null, 1 / 60, true);
+  const resting = camera.position.clone();
+  eye.y = 2;
+  draw(new Vector3(0.65, 0.3, 0.15), 1 / 60, true);
+  assert.ok(camera.position.distanceTo(resting) < 1e-9);
+  assert.equal(seat.shot(true, false, true), false);
+  assert.equal(
+    seat.shot(true, false, false),
+    false,
+    'releasing a drag must not replay the same close-up'
+  );
+  seat.shot(false, false, false);
+  assert.equal(seat.shot(true, false, false), true);
+});

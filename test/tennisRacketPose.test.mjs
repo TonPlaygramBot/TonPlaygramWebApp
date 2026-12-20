@@ -17,8 +17,8 @@ const { outputFiles } = await build({
     contents: `
       export * from './shared/racketEquipment';
       export { bindRacketGrip } from './shared/racketGrip';
-      export { humanPose, applyHumanPose } from './tabletennis/animation';
-      export { poseAthlete } from './tennis/athlete';
+      export { bindHuman, humanPose, applyHumanPose } from './tabletennis/animation';
+      export { bindTuriAthlete, poseAthlete } from './tennis/athlete';
       export * as THREE from 'three';
     `,
     resolveDir: new URL('../webapp/src/games/', import.meta.url).pathname
@@ -29,6 +29,8 @@ const { outputFiles } = await build({
   format: 'esm'
 });
 const {
+  bindHuman,
+  bindTuriAthlete,
   bindRacketGrip,
   createTableTennisPaddle,
   createTennisRacket,
@@ -199,14 +201,14 @@ test('court contact points the string centre from the solved hand at the ball su
   }
 });
 
-test('Turi uses measured knuckle axes, retaining finger length and a stable grip on both handles', () => {
+function turiJoints() {
   const glb = readFileSync(
     new URL(
       '../webapp/public/assets/tirana-streets/players/turi.glb',
       import.meta.url
     )
   );
-  const { nodes } = JSON.parse(
+  const { nodes, meshes, accessors } = JSON.parse(
     glb.subarray(20, 20 + glb.readUInt32LE(12)).toString()
   );
   function joint(data) {
@@ -214,9 +216,33 @@ test('Turi uses measured knuckle axes, retaining finger length and a stable grip
     b.name = data.name;
     if (data.rotation) b.quaternion.fromArray(data.rotation);
     if (data.translation) b.position.fromArray(data.translation);
+    if (data.scale) b.scale.fromArray(data.scale);
     for (const child of data.children || []) b.add(joint(nodes[child]));
     return b;
   }
+  // Keep the imported bind transforms and mesh bounds without decoding the
+  // texture atlas. This also exercises the real height normalization.
+  const bounds = meshes[0].primitives.map(
+    (p) => accessors[p.attributes.POSITION]
+  );
+  const height =
+    Math.max(...bounds.map((a) => a.max[1])) -
+    Math.min(...bounds.map((a) => a.min[1]));
+  const model = new THREE.Group();
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute(
+    'position',
+    new THREE.Float32BufferAttribute([0, 0, 0, 0, height, 0], 3)
+  );
+  model.add(
+    new THREE.Mesh(geometry),
+    joint(nodes.find((n) => n.name.endsWith(':Hips')))
+  );
+  return { model, height, nodes, joint };
+}
+
+test('Turi uses measured knuckle axes, retaining finger length and a stable grip on both handles', () => {
+  const { joint, nodes } = turiJoints();
   for (const radius of [0.013, 0.022]) {
     const hand = joint(nodes.find((n) => n.name.endsWith(':RightHand')));
     const space = new THREE.Group(),
@@ -255,5 +281,130 @@ test('Turi uses measured knuckle axes, retaining finger length and a stable grip
       .normalize();
     direction.applyQuaternion(hand.quaternion).applyQuaternion(arm.quaternion);
     assert.ok(direction.dot(shaft) > 0.999);
+  }
+});
+
+const position = (object) => object.getWorldPosition(new THREE.Vector3());
+
+test('court lunges place the strings against wide, deep and low returns without moving the player root', () => {
+  for (const seat of [0, 1]) {
+    const { model } = turiJoints(),
+      rig = bindTuriAthlete(model);
+    const root = new THREE.Group(),
+      { racket } = createTennisRacket(0xdcff47);
+    const sign = seat === 0 ? 1 : -1;
+    root.add(model, racket);
+    root.rotation.y = sign > 0 ? Math.PI : 0;
+    root.position.set(1.2, 0, sign * 11);
+    const origin = root.position.clone();
+    const s = createTennis();
+    s.phase = 'rally';
+    Object.assign(s.players[seat], { x: origin.x, z: origin.z });
+    for (const [dx, y, dz] of [
+      [0.7, 1.15, -1.66],
+      [1.68, 1.03, -0.75],
+      [-1.39, 0.64, -0.87],
+      [0.44, 0.31, -1.14],
+      [0, 2.7, -0.5]
+    ]) {
+      s.time += 1;
+      s.players[seat].swingAt = s.time;
+      const ball = origin
+        .clone()
+        .add(new THREE.Vector3(dx * sign, y, dz * sign));
+      Object.assign(s.ball, {
+        x: ball.x,
+        y,
+        z: ball.z,
+        serve: y === 2.7,
+        last: seat
+      });
+      const snapshot = structuredClone(s);
+      poseAthlete(rig, root, racket, s, seat, 0, 0);
+      const touch = racket.localToWorld(
+        new THREE.Vector3(0, STRING_CENTRE, TENNIS_RADIUS)
+      );
+      assert.ok(
+        touch.distanceTo(ball) < 0.015,
+        'court miss ' + touch.distanceTo(ball)
+      );
+      assert.deepEqual(s, snapshot);
+      assert.ok(root.position.equals(origin));
+      if (y < 2) {
+        const feet = ['foot_l', 'foot_r'].map((name) =>
+          position(rig.bones.get(name))
+        );
+        assert.ok(feet.every((foot) => foot.y > 0.07 && foot.y < 0.15));
+        assert.ok(feet[0].distanceTo(feet[1]) > 0.33);
+      }
+      s.time += 0.56;
+      poseAthlete(rig, root, racket, s, seat, 0, 0);
+      assert.equal(model.position.x, 0);
+      assert.equal(model.position.z, 0);
+    }
+  }
+});
+
+test('the table return plants both feet and recovers the imported hips under either stage orientation', () => {
+  for (const swapped of [false, true]) {
+    const { model, height } = turiJoints();
+    model.scale.setScalar(1.75 / height);
+    model.updateMatrixWorld(true);
+    const rig = bindHuman(model);
+    const stage = new THREE.Group(),
+      root = new THREE.Group(),
+      paddle = createTableTennisPaddle();
+    stage.rotation.y = swapped ? Math.PI : 0;
+    root.add(model);
+    stage.add(root, paddle);
+    const s = createMatch();
+    s.endsSwapped = swapped;
+    const sign = side(0, s);
+    root.rotation.y = sign > 0 ? Math.PI : 0;
+    root.position.set(0.15, 0, sign * 1.7);
+    const start = rig.stance.hips.position.clone();
+    const footHeights = rig.stance.legs.map(
+      ({ chain }) => position(chain.hand).y
+    );
+    Object.assign(s, { phase: 'rally', time: 3 });
+    Object.assign(s.ball, { last: 0, serve: false });
+    Object.assign(s.players[0], {
+      x: 0.15,
+      z: sign * 1.7,
+      swingAt: 3,
+      hitShot: 'drive',
+      hitX: 0.15 + sign * 0.3,
+      hitY: 0.9,
+      hitZ: sign * 0.82
+    });
+    const pose = () =>
+      applyHumanPose(
+        rig,
+        humanPose(s, 0, root.rotation.y),
+        stage,
+        root,
+        paddle
+      );
+    pose();
+    const contact = paddle.localToWorld(
+      new THREE.Vector3(0, 0, -BALL_RADIUS - RUBBER_FACE)
+    );
+    assert.ok(
+      contact.distanceTo(
+        stage.localToWorld(
+          new THREE.Vector3(0.15 + sign * 0.3, 0.9, sign * 0.82)
+        )
+      ) < 0.015
+    );
+    assert.ok(start.distanceTo(rig.stance.hips.position) > 0.1);
+    rig.stance.legs.forEach(({ chain }, i) =>
+      assert.ok(Math.abs(position(chain.hand).y - footHeights[i]) < 0.015)
+    );
+    const anchor = position(paddle);
+    pose();
+    assert.ok(position(paddle).distanceTo(anchor) < 1e-6);
+    s.time += 0.35;
+    pose();
+    assert.ok(rig.stance.hips.position.equals(start));
   }
 });

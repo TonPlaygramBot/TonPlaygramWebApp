@@ -60,11 +60,13 @@ export function applyRaceAsphalt(track:Track,material:T.MeshStandardMaterial){
         varying vec4 vRaceAsphalt;
         ${ASPHALT_WEAR_GLSL}`)
       .replace('#include <color_fragment>',`#include <color_fragment>
-        vec2 trafficWear=tiranaAsphaltWear(vRaceAsphalt.xy,vRaceAsphalt.z,vRaceAsphalt.w);
+        vec2 asphaltTilt;
+        vec2 trafficWear=tiranaAsphaltWear(vRaceAsphalt.xy,vRaceAsphalt.z,vRaceAsphalt.w,asphaltTilt);
         diffuseColor.rgb*=trafficWear.x;`)
       .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
-        roughnessFactor*=trafficWear.y;`);
+        roughnessFactor*=trafficWear.y;
+        roughnessFactor=max(roughnessFactor,roughness*.74);`);
     shader.fragmentShader=warpAsphaltUV(shader.fragmentShader,T.ShaderChunk,'vRaceAsphalt.xy','vRaceAsphalt.w');
   };
-  material.customProgramCacheKey=()=>key+'-tirana-traffic-v1';
+  material.customProgramCacheKey=()=>key+'-tirana-traffic-v2';
 }

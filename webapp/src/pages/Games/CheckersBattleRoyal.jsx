@@ -4,6 +4,7 @@ import {
 } from '../../games/checkers/checkersBoardInput.js';
 import { fitCheckersTable } from '../../games/checkers/checkersTableFit.ts';
 import { createSeatedHumanModelLibrary } from '../../games/chess/seatedHumanModel.js';
+import { CHECKER_PIECE_SURFACE_OFFSET_MULTIPLIER, createCheckerMesh, setCrowningProgress } from '../../games/checkers/checkerToken.js';
 import { createCheckersHumanActor, updateCheckersHumanMove, idleCheckersHuman, disposeCheckersHuman, setCheckersHumanView, checkersSeatForSide, checkersPortraitFov, CHECKERS_HUMAN_CAMERA_TARGET_HEIGHT, PHYSICAL_MOVE_DURATION_MS } from '../../games/checkers/checkersHumanActors.ts';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -321,10 +322,6 @@ const applyBottomPlayerFaceCamera = (camera, look = { yaw: 0, pitch: 0 }) => {
   );
   camera.lookAt(position.clone().add(direction));
 };
-const CHECKER_PIECE_SCALE = 0.92;
-// Keep chips seated directly on the board surface in portrait view.
-const CHECKER_CHIP_HEIGHT = 0.206 * CHECKER_PIECE_SCALE;
-const CHECKER_PIECE_SURFACE_OFFSET_MULTIPLIER = CHECKER_CHIP_HEIGHT / 2;
 const CHECKER_BOARD_PIECE_BASE_HEIGHT_OFFSET = 0.022;
 const CHECKERS_HIGHLIGHT_COLORS = Object.freeze({
   selection: '#fde047',
@@ -406,105 +403,6 @@ async function ensureOnlineSocketConnected(timeoutMs = ONLINE_SOCKET_CONNECT_TIM
     socket.connect?.();
   });
 }
-
-const createCheckerMesh = ({
-  tile,
-  side,
-  king,
-  chipSet,
-  checkerHeadPreset
-}) => {
-  const pieceGroup = new THREE.Group();
-  const baseMaterial = createCheckerMaterial(
-    side === 'light' ? chipSet.light : chipSet.dark,
-    checkerHeadPreset
-  );
-  const chip = new THREE.Mesh(
-    new THREE.CylinderGeometry(
-      tile * 0.368 * CHECKER_PIECE_SCALE,
-      tile * 0.338 * CHECKER_PIECE_SCALE,
-      tile * CHECKER_CHIP_HEIGHT,
-      64,
-      1,
-      false
-    ),
-    baseMaterial
-  );
-  chip.castShadow = true;
-  chip.receiveShadow = true;
-  pieceGroup.add(chip);
-
-  const topCap = new THREE.Mesh(
-    new THREE.CylinderGeometry(
-      tile * 0.274 * CHECKER_PIECE_SCALE,
-      tile * 0.304 * CHECKER_PIECE_SCALE,
-      tile * 0.084 * CHECKER_PIECE_SCALE,
-      56
-    ),
-    baseMaterial.clone()
-  );
-  topCap.position.y = tile * 0.132 * CHECKER_PIECE_SCALE;
-  topCap.castShadow = true;
-  topCap.receiveShadow = true;
-  pieceGroup.add(topCap);
-
-  const rim = new THREE.Mesh(
-    new THREE.TorusGeometry(
-      tile * 0.242 * CHECKER_PIECE_SCALE,
-      tile * 0.019 * CHECKER_PIECE_SCALE,
-      16,
-      64
-    ),
-    new THREE.MeshStandardMaterial({
-      color: '#f8fafc',
-      metalness: 0.88,
-      roughness: 0.25,
-      transparent: true,
-      opacity: 0.85
-    })
-  );
-  rim.rotation.x = Math.PI / 2;
-  rim.position.y = tile * 0.145 * CHECKER_PIECE_SCALE;
-  pieceGroup.add(rim);
-
-  const centerBadge = new THREE.Mesh(
-    new THREE.CircleGeometry(tile * 0.148 * CHECKER_PIECE_SCALE, 38),
-    new THREE.MeshStandardMaterial({
-      color: '#f8fafc',
-      metalness: 0.86,
-      roughness: 0.2,
-      transparent: true,
-      opacity: 0.8
-    })
-  );
-  centerBadge.rotation.x = -Math.PI / 2;
-  centerBadge.position.y = tile * 0.178 * CHECKER_PIECE_SCALE;
-  pieceGroup.add(centerBadge);
-
-  if (king) {
-    const ring = new THREE.Mesh(
-      new THREE.TorusGeometry(
-        tile * 0.188 * CHECKER_PIECE_SCALE,
-        tile * 0.026 * CHECKER_PIECE_SCALE,
-        18,
-        48
-      ),
-      new THREE.MeshStandardMaterial({
-        color: '#facc15',
-        metalness: 0.94,
-        roughness: 0.18,
-        emissive: '#9a6c00',
-        emissiveIntensity: 0.24
-      })
-    );
-    ring.rotation.x = Math.PI / 2;
-    ring.position.y = tile * 0.198 * CHECKER_PIECE_SCALE;
-    ring.renderOrder = 6;
-    pieceGroup.add(ring);
-  }
-
-  return pieceGroup;
-};
 
 const animateSmokePuff = (group, tile, position, activeAnimationsRef) => {
   if (!group) return;
@@ -881,19 +779,6 @@ function resolveCheckersPlayableTileSize(boardModel) {
   return span / ratio / SIZE;
 }
 
-function createCheckerMaterial(sideColor, headPreset) {
-  return new THREE.MeshPhysicalMaterial({
-    color: new THREE.Color(sideColor),
-    roughness: Math.max(0.3, headPreset?.roughness ?? 0.38),
-    metalness: Math.min(0.14, headPreset?.metalness ?? 0.08),
-    transmission: 0,
-    ior: 1.45,
-    thickness: 0,
-    clearcoat: 0.08,
-    clearcoatRoughness: 0.42,
-    specularIntensity: 0.28
-  });
-}
 function ensureKtx2SupportDetection(renderer = null) {
   if (!sharedKtx2Loader || hasDetectedKtx2Support || !renderer) return;
   try {
@@ -1950,7 +1835,7 @@ export default function CheckersBattleRoyal() {
 
   const queueMoveAnimation = useMemo(
     () =>
-      ({ from, to, side, king, capture = false, capturedPiece = null }) => {
+      ({ from, to, side, king, promoted = false, capture = false, capturedPiece = null }) => {
         const group = effectsGroupRef.current;
         if (!group || !from || !to) return;
         const { x, y, z, tile } = boardOriginRef.current;
@@ -1967,12 +1852,12 @@ export default function CheckersBattleRoyal() {
         const moving = createCheckerMesh({
           tile,
           side,
-          king,
+          king: king || promoted,
           chipSet: piecePalette,
           checkerHeadPreset
         });
         moving.position.copy(fromPos);
-        moving.scale.setScalar(1);
+        if (promoted) setCrowningProgress(moving, 0);
         group.add(moving);
         const startedAt = nextCheckersAnimationStart(activeAnimationsRef.current, performance.now());
         moving.visible = false;
@@ -1987,7 +1872,8 @@ export default function CheckersBattleRoyal() {
         }
         const moveAnimation = {
           type: 'move',
-          side, capture, capturedMesh,
+          side, capture, capturedMesh, promoted,
+          reducedMotion: promoted && window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches,
           humanSeat: checkersSeatForSide(side, onlineRef.current.enabled ? onlineRef.current.side : HUMAN_SIDE),
           fromCell: { ...from },
           mesh: moving,
@@ -2244,6 +2130,7 @@ export default function CheckersBattleRoyal() {
           to: { r, c },
           side: movedPieceBefore.side,
           king: movedPieceBefore.king,
+          promoted: applied.promoted,
           capture: Array.isArray(move.capture)
         });
       }
@@ -2500,6 +2387,9 @@ export default function CheckersBattleRoyal() {
             // Latch the rig at pickup so a late asset load cannot snap the arm mid-carry.
             if (!anim.actorResolved) { anim.actor = actor; anim.actorResolved = true; }
             updateCheckersHumanMove(anim.actor, anim, t, boardOriginRef.current.tile);
+            if (anim.promoted) {
+              setCrowningProgress(anim.object, anim.reducedMotion && t >= 0.82 ? 1 : t);
+            }
             if (anim.capturedMesh && t >= 0.82) {
               anim.capturedMesh.removeFromParent();
               disposeGroupMeshes(anim.capturedMesh);
@@ -2672,7 +2562,11 @@ export default function CheckersBattleRoyal() {
       rulesStateRef.current = { turn: remoteTurn, requiredFrom, winner, draw, reason };
       boardRef.current = copyBoard(board);
       if (inferredMove) {
-        queueMoveAnimationRef.current(inferredMove);
+        const { r, c } = inferredMove.to;
+        queueMoveAnimationRef.current({
+          ...inferredMove,
+          promoted: !inferredMove.king && board[r]?.[c]?.king
+        });
       }
       if (Number.isFinite(nextMoveSeq)) lastAppliedMoveSeqRef.current = nextMoveSeq;
       selectedRef.current = requiredFrom ? { ...requiredFrom } : null;
@@ -2842,6 +2736,7 @@ export default function CheckersBattleRoyal() {
           to: { r: chosen.r, c: chosen.c },
           side: movedPieceBefore.side,
           king: movedPieceBefore.king,
+          promoted: applied.promoted,
           capture: Array.isArray(chosen.capture)
         });
       }
@@ -2903,6 +2798,7 @@ export default function CheckersBattleRoyal() {
               to: { r: selectedChainMove.r, c: selectedChainMove.c },
               side: chainPieceBefore.side,
               king: chainPieceBefore.king,
+              promoted: nextChain.promoted,
               capture: true,
               capturedPiece: Array.isArray(selectedChainMove.capture) ? chainBoard[selectedChainMove.capture[0]]?.[selectedChainMove.capture[1]] : null
             });

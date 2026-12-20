@@ -30,7 +30,7 @@ const weapons = {
   polyPistol01Attack: await glb('tirana-streets/imported/polyPistol01Attack')
 };
 
-function fixture(who, id, seat = 0) {
+function fixture(who, id, seat = 0, flatRail = false) {
   const scene = new T.Group(), root = new T.Group();
   scene.add(root);
   scene.position.set(.3, .12, -.2);
@@ -53,7 +53,7 @@ function fixture(who, id, seat = 0) {
   idle();
   const rifle = id.includes('Rifle');
   const parked = prepareSnakeFirearm(weapons[id].clone(), id, rifle ? .8 : .4);
-  parked.rotation.x = (seat % 2 ? -1 : 1) * Math.PI / 2;
+  parked.rotation.x = (flatRail || seat % 2 ? -1 : 1) * Math.PI / 2;
   parked.scale.setScalar(seat % 2 ? .7 : 1);
   root.add(parked);
   const shoulder = root.worldToLocal(world(rig.rightUpperArm));
@@ -164,6 +164,10 @@ test('RPM wrists settle above the lap on both stool types in every rotated seat'
         const wrist = world(rig[side + 'Hand']);
         const shoulder = world(rig[side + 'UpperArm']);
         const axis = world(rig[side === 'right' ? 'leftUpperArm' : 'rightUpperArm']).sub(shoulder).normalize();
+        const elbow = world(rig[side + 'ForeArm']).sub(shoulder);
+        const forward = new T.Vector3(0, 0, 1).applyQuaternion(rig.root.getWorldQuaternion(new T.Quaternion()));
+        assert.ok(elbow.dot(axis) > -.05 * hands.arm, 'elbow clears the outer armrest');
+        assert.ok(elbow.dot(forward) > .06 * hands.arm, 'elbow sits forward of the seat back');
         const inboard = wrist.clone().sub(shoulder).dot(axis) / hands.arm;
         assert.ok(inboard > -.04 && inboard < .21, 'hand stays within chair width');
         assert.ok(wrist.y < shoulder.y - hands.arm * .42);
@@ -172,3 +176,51 @@ test('RPM wrists settle above the lap on both stool types in every rotated seat'
     }
   }
 });
+
+// The flat rack lies across each player's front edge. Exercise the full
+// transitions, not just contact keyframes where both poses are constrained.
+for (const who of Object.keys(actors)) {
+  test(who + ' · no wrist flip or grip slip while lifting and lowering on the flat rail', () => {
+    for (const id of Object.keys(weapons)) {
+      const { rig, hands, weapon, update } = fixture(who, id, 1, true);
+      const rifle = id.includes('Rifle');
+      const previous = {};
+      const check = ms => {
+        update(ms);
+        for (const side of rifle ? ['left', 'right'] : ['right']) {
+          const hand = rig[side + 'Hand'];
+          const forward = hands.profiles[side].forward.clone().applyQuaternion(hand.getWorldQuaternion(new T.Quaternion()));
+          const arm = world(hand).sub(world(rig[side + 'ForeArm']));
+          assert.ok(arm.angleTo(forward) < 1.32, side + ' folds backwards at ' + ms);
+          if (previous[side]) {
+            assert.ok(hand.quaternion.angleTo(previous[side]) < .6, side + ' flips at ' + ms);
+          }
+          previous[side] = hand.quaternion.clone();
+        }
+        if (ms >= 280 && ms <= timing.durationMs - 260) {
+          const { grip } = readSnakeWeaponContacts(weapon);
+          assert.ok(world(hands.rig.rightMiddle[1]).distanceTo(grip) < .08 * hands.arm, 'palm drift at ' + ms);
+        }
+      };
+      for (let ms = 0; ms <= timing.preFireLeadMs; ms += 20) check(ms);
+      for (let ms = timing.durationMs - 640; ms <= timing.durationMs; ms += 20) check(ms);
+    }
+  });
+
+  test(who + ' · off-axis shots keep the supporting fingers on the fore-end', () => {
+    for (let seat = 0; seat < 4; seat++) {
+      const { rig, hands, weapon, target, update } = fixture(who, 'polyAssaultRifle01Attack', seat, true);
+      const direction = new T.Vector3(seat < 2 ? -.85 : .85, -.35, .61);
+      direction.applyQuaternion(rig.root.getWorldQuaternion(new T.Quaternion()));
+      target.copy(world(rig.rightUpperArm)).add(direction);
+      for (const recoil of [0, 1]) {
+        update(timing.preFireLeadMs, recoil);
+        const { grip, trigger, support } = readSnakeWeaponContacts(weapon);
+        const skin = (chain, point) => nearestSkin(rig, chain, point) / hands.arm;
+        assert.ok(skin(hands.rig.leftMiddle, support) < .036, 'support hand reaches throughout recoil');
+        assert.ok(skin(hands.rig.rightMiddle, grip) < .036, 'main hand remains planted');
+        if (recoil) assert.ok(skin(hands.rig.rightIndex, trigger) < .028, 'index pad stays on trigger');
+      }
+    }
+  });
+}

@@ -1,6 +1,7 @@
 // Serve, forehand and backhand timing/poses restored from LegacyGame.tsx.
 // The original torso, wrist and two-arm IK curves now use the metre-based table.
 import * as THREE from 'three';
+import { footTransfer, weightTransfer } from '../shared/racketReach';
 import { bindRacketGrip } from '../shared/racketGrip';
 import { PADDLE_GRIP, RUBBER_FACE } from '../shared/racketEquipment';
 import {
@@ -595,15 +596,15 @@ export function humanPose(s: MatchState, seat: Seat, yaw: number) {
   } else if (incoming) {
     const approaching = Math.max(
       0,
-      (side(seat, s) * (p.z - side(seat, s) * 0.55) -
+      (side(seat, s) * (p.z - side(seat, s) * 0.89) -
         side(seat, s) * s.ball.z) /
         Math.max(0.1, side(seat, s) * s.ball.vz)
     );
     if (approaching < 0.24) {
       action = backhand ? 'backhand' : 'forehand';
       progress = 0.38 * (1 - clamp01(approaching / 0.24));
-      if (s.ball.bounces === 1 && Math.abs(p.x-contact.x) < .52)
-        alignment = .8 * THREE.MathUtils.smoothstep(progress, .25, .38);
+      if (Math.abs(p.x-contact.x) < .52 && (p.z-contact.z)*side(seat,s) > .05)
+        alignment = (s.ball.bounces ? .93 : .67) * THREE.MathUtils.smoothstep(progress, .14, .38);
     }
   }
   const player = {
@@ -622,7 +623,9 @@ export function humanPose(s: MatchState, seat: Seat, yaw: number) {
   // The recorded hit is in stage space even when players change ends. Anchor
   // the blade here during contact instead of pointing the handle at the ball.
   if (recent) alignment = 1 - THREE.MathUtils.smoothstep(age, 0, .105);
-  if (alignment) {
+  const transfer = recent ? 1 - THREE.MathUtils.smoothstep(age, .04, .27) : alignment;
+  let stepTarget: THREE.Vector3 | undefined;
+  if (transfer) {
     const sign = side(seat, s);
     const reach = clamp((p.z-contact.z)*sign - .4, 0, .5);
     const axis = right.clone().multiplyScalar(action === 'forehand' ? 1 : -1);
@@ -632,9 +635,12 @@ export function humanPose(s: MatchState, seat: Seat, yaw: number) {
     const normal = new THREE.Vector3(0, stroke === 'backspin' ? -.19 : .12, sign);
     normal.addScaledVector(axis, -normal.dot(axis)).normalize();
     const centre = contact.clone().addScaledVector(normal, BALL_RADIUS + RUBBER_FACE);
+    if (!recent && incoming) centre.z = sign * Math.max(sign*centre.z,sign*p.z-.86);
+    pose.torsoLean += reach * transfer * .74;
     // The bottom rim must clear the table on rising returns.
     centre.y = Math.max(TABLE_HEIGHT + .088, centre.y);
     const handle = centre.clone().addScaledVector(axis, -PADDLE_GRIP);
+    stepTarget = handle;
     pose.rightHand.lerp(handle, alignment);
     pose.paddleGrip.copy(pose.rightHand);
     pose.paddleCenter.lerp(centre, alignment);
@@ -661,7 +667,7 @@ export function humanPose(s: MatchState, seat: Seat, yaw: number) {
     pose.leftHand
       .copy(servePalmPosition(player))
       .addScaledVector(right, -0.1 * clamp01((s.time - s.phaseAt) / 0.2));
-  return { ...pose, action, alignment };
+  return { ...pose, action, alignment, transfer, stepTarget };
 }
 /** Retain the elbow blend without bringing the shoulder or sleeve into view.
  * Classify each bone and vertex once when a character is loaded. */
@@ -695,6 +701,48 @@ export function firstPersonArmIndices(mesh: THREE.SkinnedMesh) {
   return indices;
 }
 
+// Use each character's imported upper/lower leg lengths and original sole
+// angles. A partial rig can still play with just the arm animation.
+function bindFootwork(model: THREE.Object3D, rest: BoneRest[]) {
+  const hips = findFirstBone(model, ['hips','pelvis']);
+  if (!hips?.parent) return;
+  const legs = [];
+  for (const side of [-1, 1] as const) {
+    const foot = findFirstBone(model, side < 0 ? ['rightfoot','footr'] : ['leftfoot','footl']);
+    const calf = foot?.parent;
+    const thigh = calf?.parent;
+    if (!(calf instanceof THREE.Bone) || !(thigh instanceof THREE.Bone)) return;
+    const chain = makeArmChain(undefined, thigh, calf, foot);
+    if (!chain) return;
+    legs.push({ side, chain, goal:new THREE.Vector3(), angle:new THREE.Quaternion() });
+  }
+  for (const { chain } of legs)
+    for (const bone of [chain.upper, chain.fore, chain.hand])
+      rest.push({ bone, q:bone.quaternion.clone() });
+  return { hips, origin:hips.position.clone(), legs };
+}
+
+function stepIntoReturn(
+  stance: NonNullable<ReturnType<typeof bindFootwork>>,
+  root: THREE.Group, shift: THREE.Vector3
+) {
+  if (shift.lengthSq() < .000001) return;
+  const { hips, legs } = stance;
+  for (const { side, chain, goal, angle } of legs) {
+    root.worldToLocal(chain.hand.getWorldPosition(goal));
+    goal.add(footTransfer(shift,side));
+    chain.hand.getWorldQuaternion(angle);
+  }
+  const position = root.worldToLocal(getWorldPos(hips)).add(shift);
+  hips.position.copy(hips.parent!.worldToLocal(root.localToWorld(position)));
+  hips.updateWorldMatrix(false,true);
+  for (const { side, chain, goal, angle } of legs) {
+    const knee = root.localToWorld(goal.clone().add(new THREE.Vector3(side*.08,.39,.28)));
+    solveTwoBoneArm(chain,knee,root.localToWorld(goal));
+    setBoneWorldQuaternion(chain.hand,angle);
+  }
+}
+
 export type HumanSkeleton = ReturnType<typeof bindHuman>;
 export function bindHuman(model: THREE.Object3D) {
   const bones = findHumanBones(model);
@@ -726,12 +774,14 @@ export function bindHuman(model: THREE.Object3D) {
     if ((o as THREE.Bone).isBone && o !== bones.rightHand)
       fingers.push({ bone: o as THREE.Bone, q: o.quaternion.clone() });
   });
+  const rest = captureRestPose(bones);
   return {
     bones,
     fingers,
     grip: bindRacketGrip(bones.rightHand, .013),
     followers,
-    rest: captureRestPose(bones),
+    rest,
+    stance: bindFootwork(model, rest),
     right: makeArmChain(
       bones.rightShoulder,
       bones.rightUpperArm,
@@ -754,6 +804,7 @@ export function applyHumanPose(
   paddle: THREE.Group
 ) {
   for (const r of rig.rest) r.bone.quaternion.copy(r.q);
+  if (rig.stance) rig.stance.hips.position.copy(rig.stance.origin);
   const { bones } = rig;
   addLocalRotation(
     bones.spine,
@@ -779,6 +830,14 @@ export function applyHumanPose(
   const yAxis = pose.paddleCenter.clone().sub(pose.paddleGrip).normalize();
   const offset = rig.grip?.offset(yAxis, pose.faceNormal.clone().negate());
   const wrist = offset ? pose.rightHand.clone().sub(offset) : pose.rightHand;
+  if (rig.stance && rig.right && pose.stepTarget) {
+    const target = pose.stepTarget.clone();
+    if (offset) target.sub(offset);
+    const shoulder = root.worldToLocal(getWorldPos(rig.right.upper));
+    const shift = weightTransfer(shoulder, root.worldToLocal(world(target)),
+      rig.right.upperLen + rig.right.foreLen, .36, pose.transfer);
+    stepIntoReturn(rig.stance, root, shift);
+  }
   solveTwoBoneArm(rig.right, world(pose.rightElbow), world(wrist));
   solveTwoBoneArm(rig.left, world(pose.leftElbow), world(pose.leftHand));
   // Point the palm toward the blade, then wrap the fingers around the handle.

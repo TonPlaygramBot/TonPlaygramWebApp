@@ -12,10 +12,18 @@ class ViewerBoundary extends React.Component {
   render() { return this.state.failed ? <p className="gift-status" role="status">3D could not load. The gift artwork is still available.</p> : this.props.children; }
 }
 export function GiftInspection({ gift }) {
-  const [view3d, setView3d] = useState(false);
+  const [mode, setMode] = useState('icon');
+  const gear = gearFor(gift.id);
+  const icon = <div className="gift-detail-art"><GameToken gift={gift} alt={gear?.title || gift.name}/></div>;
   return <div className="gift-inspection" style={{ '--gift-color': gift.color, '--gift-accent': gift.accent }}>
-    {view3d ? <ViewerBoundary key={gift.id}><Suspense fallback={<div className="gift-detail-art"><GameToken gift={gift} alt={gift.name}/><span className="gift-muted" role="status">Loading 3D…</span></div>}><GiftViewer gift={gift}/></Suspense></ViewerBoundary> : <div className="gift-detail-art"><GameToken gift={gift} alt={gift.name}/></div>}
-    <button type="button" className="gift-view-toggle" aria-pressed={view3d} onClick={() => setView3d(v => !v)}>{view3d ? '◈ Artwork' : '◈ Original in 3D'}</button>
+    {mode === 'icon' ? icon :
+      <ViewerBoundary key={gift.id + mode}><Suspense fallback={icon}>
+        <GiftViewer gift={gift} original={mode==='original'}/>
+      </Suspense></ViewerBoundary>}
+    <div className="gift-view-modes" role="group" aria-label="Gift view">
+      {[['icon','Icon'],['piece','Game 3D'],['original','Original']].map(([key,label]) =>
+        <button key={key} type="button" aria-pressed={mode===key} onClick={()=>setMode(key)}>{label}</button>)}
+    </div>
   </div>;
 }
 export default function GiftExperience({ accountId = '', resolveAccount, players, onClose, onCompleted, title = 'Game gifts' }) {

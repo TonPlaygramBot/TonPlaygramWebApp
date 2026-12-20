@@ -6,9 +6,11 @@ Open the gift menu. Pick a token, then tap a seat showing **Send · [price] TPG*
 
 The game has priority in the menu. All 86 catalog IDs have game titles and artwork across 16 families. Search also matches the original name on the receipt. Prices, original receipt icons and the optional original 3D viewer remain tied to the existing catalog.
 
+In your collection or the shop, open a gift and choose **Game 3D** to inspect its game piece. Drag to rotate, pinch to zoom or tap **Reset view**. **Original** still shows the original collectible. The menu starts with the icon so opening it does not start a 3D renderer. If WebGL is unavailable, the artwork stays available.
+
 ## Using a gift
 
-Open the account collection, choose an owned token and tap **Equip for games**. One tool is active per account on this device.
+From the match gift menu, tap **My tools**, then tap an owned design to equip it or **Remove** to turn it off. Equipping is free. Copies of the same design share one row, with the equipped copy preferred. The account collection still lists each copy separately and lets you select one with **Equip for games**. One tool is active per account on this device, including in future matches.
 
 - **Touch ring** marks contact points.
 - **Drag trail** traces recent pointer movement during a swipe.

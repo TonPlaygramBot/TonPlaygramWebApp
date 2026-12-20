@@ -208,3 +208,43 @@ it('loads a verified tool only inside a match and removes it on ownership change
   expect(query('body > svg')).toBeNull();
   expect(selectedGear('me')).toBeNull();
 });
+
+it('opens owned game tools on demand, de-duplicates designs and equips without charging', async () => {
+  const onClose = vi.fn();
+  const owned = [
+    { _id: 'one', gift: 'lucky_dice' },
+    { _id: 'two', gift: 'lucky_dice' },
+    { _id: 'three', gift: 'fireworks' },
+    { _id: 'four', gift: 'laugh_bomb', deviceOnly: true },
+    { _id: 'old', gift: 'retired' }
+  ];
+  equipGear('me', 'two');
+  getAccountInfo.mockResolvedValue({ accountId: 'me', gifts: owned });
+  await render(popup({ onClose }));
+  expect(getAccountInfo).not.toHaveBeenCalled();
+  await tap('.qg-mode button:last-child');
+  expect(document.querySelectorAll('.qg-tools>button').length).toBe(2);
+  expect(query('.qg-tools>button').textContent).toContain('Remove');
+  expect(query('.qg-tools>button:last-child').textContent).toContain('Drag trail');
+  expect(query('.qg-players')).toBeNull();
+  await tap('.qg-tools>button:last-child');
+  expect(selectedGear('me')).toBe('three');
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(sendGift).not.toHaveBeenCalled();
+  expect(convertGifts).not.toHaveBeenCalled();
+});
+
+it('ignores stale account inventory and can retry or switch safely back to the send sheet', async () => {
+  getAccountInfo.mockResolvedValueOnce({ accountId: 'different', gifts: [{ gift: 'fireworks', _id: 'x' }] });
+  await render(popup({}));
+  await tap('.qg-mode button:last-child');
+  expect(query('.qg-tools [role=alert]')).toBeTruthy();
+  expect(query('.qg-tools>button')).toBeNull();
+  getAccountInfo.mockResolvedValueOnce({ accountId: 'me', gifts: [] });
+  await tap('.qg-tools .gift-secondary');
+  expect(query('.qg-tools').textContent).toContain('No tools');
+  await tap('.qg-mode button:first-child');
+  expect(query('.qg-grid')).toBeTruthy();
+  expect(selectedGear('me')).toBeNull();
+  expect(sendGift).not.toHaveBeenCalled();
+});

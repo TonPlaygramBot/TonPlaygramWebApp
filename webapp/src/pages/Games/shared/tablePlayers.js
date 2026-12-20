@@ -401,11 +401,17 @@ function poseActor(entry, tile) {
       } else {
         placementPoint(move, Math.min(phase, release), point);
         // The palm coasts briefly with the piece, then peels away.
-        const lag = T.MathUtils.clamp(phase - release, 0, .10);
-        point.addScaledVector(move.velocity, lag * (1 - lag / .10) ** 3).applyMatrix4(entry.inverse);
+        const lag = T.MathUtils.clamp(phase - release, 0, .12);
+        // Travel with the prop long enough for the index to clear its
+        // front face. Do not chase a long throw beyond a wrist's reach.
+        const coast = move.surface ? 1 - step(lag, .008, .12) : (1 - Math.min(1, lag / .10)) ** 3;
+        gripTarget.copy(move.velocity).multiplyScalar(lag * coast);
+        if (move.surface) gripTarget.clampLength(0, .108 * frame.scale.y);
+        point.add(gripTarget).applyMatrix4(entry.inverse);
         const follow = step(phase, release, .59) * (1 - step(phase, .59, .83));
         // Open around the outer corner as the released piece turns flat.
-        point.x -= sign * (tile ? .08 : .136) * follow;
+        const peel = move.surface ? step(phase, release, .56) * (1 - step(phase, .56, .83)) : 0;
+        point.x -= sign * (move.surface ? (tile ? .131 : .158) * peel : (tile ? .08 : .136) * follow);
         point.z += .024 * follow;
         point.y += .026 * follow;
         const recover = step(phase, .56, 1);
@@ -516,7 +522,7 @@ function poseActor(entry, tile) {
       // Route the thumb around the exposed edge before opening and
       // before closing again. A straight lerp pushes it through the fan.
       const leave = pass ? step(phase, 0, .12) * (1 - step(phase, .24, .44))
-        : step(phase, 0, .085) * (1 - step(phase, .09, grip)) * .54;
+        : step(phase, 0, .078) * (1 - step(phase, .104, grip)) * .83;
       const clear = step(phase, .56, .78) * (1 - step(phase, .9, 1));
       point.x -= sign * (tile ? .104 : .153) * (leave + clear);
     }
@@ -813,6 +819,18 @@ export function createTablePlayers({
     const leftHanded = tile && !seat.isLocal && pick.x > .18;
     const gaze = p => T.MathUtils.clamp(Math.atan2(p.x, Math.max(.3, p.z)), -.39, .39);
     const pickYaw = gaze(pick), landYaw = gaze(to.clone().applyMatrix4(seat.inverse));
+    if (!seat.isLocal && piece?.height && seat.handCount && (tile || handStyle)) {
+      // Lift a selected piece along the playing side of the rack. Give
+      // the throwing hand a clear corner opposite the supporting grip.
+      // Keep eyes on the original slot and preserve outer-edge picks.
+      const side = leftHanded ? 1 : -1;
+      const corner = tile ? Math.min(.24, .71 * seat.span) : .5 * seat.span;
+      if (side * pick.x < corner) {
+        pick.z = Math.min(tile ? .508 : .466, pick.z + .048);
+        pick.x = side * corner;
+        pick.y = Math.max(pick.y, tile ? .425 : .46);
+      }
+    }
     pick.applyMatrix4(seat.frame.matrix);
     const launch = new T.Vector3((leftHanded ? .124 : -.124) + offset * .029, tile ? 0.428 : 0.495, 0.562).applyMatrix4(
       seat.frame.matrix

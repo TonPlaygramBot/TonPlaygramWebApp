@@ -166,6 +166,31 @@ test('asphalt packs its wear into the existing stream while concrete and pavemen
  }finally{layer.dispose();}
 });
 
+test('streamed roads and pavements have independent relief and reuse the standard material texture budget',()=>{
+ const layer=roads([]);
+ const program=material=>{
+  const shader={...T.ShaderLib.standard,uniforms:{}};
+  material.onBeforeCompile(shader);
+  assert.deepEqual(Object.keys(shader.uniforms),['urbanWear']);
+  return shader.fragmentShader;
+ };
+ try{
+  const road=program(layer.asphalt),path=program(layer.pavement);
+  assert.notEqual(layer.asphalt.customProgramCacheKey(),layer.pavement.customProgramCacheKey());
+  assert.doesNotMatch(path,/asphaltTilt|vStreetBands/);
+  assert.doesNotMatch(road,/jointTilt|vPaving/);
+  assert.match(path,/pavementTilt\+=jointTilt\*vec2\(1\.,orientation\)/);
+  assert.match(path,/normal=normalize\(normal\+tbn\*vec3\(pavementTilt,0\.\)\)/);
+  assert.match(road,/tiranaAsphaltWear\(vUrbanSurface,.*vStreetBands,asphaltTilt\)/);
+  assert.match(road,/normalScale \+ asphaltTilt/);
+  // Both object-space and tangent-space branches stay selectable.
+  // Preprocessing will retain only one normal tap in either case.
+  assert.equal((road.match(/texture2D\s*\(/g)??[]).length,
+   ['map_fragment','normal_fragment_maps','roughnessmap_fragment'].reduce(
+    (n,name)=>n+(T.ShaderChunk[name].match(/texture2D\s*\(/g)??[]).length,0));
+ }finally{layer.dispose();}
+});
+
 function sampledArea(geometry,repeat,y){
  const {position:p,normal,uv}=geometry.attributes;
  const count=geometry.index?.count??p.count;

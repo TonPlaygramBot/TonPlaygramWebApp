@@ -50,12 +50,21 @@ export function streetWearBands(road,style) {
 // Both renderers use the same world-metre patch field. Broad, soft paths
 // follow the interpolated road edges through bends. Only the resurfacing
 // patches use fixed map axes, so a repair doesn't move at a district seam.
-// Return diffuse and roughness multipliers. Derivatives precede early outs.
+// Return diffuse and roughness multipliers and a tangent-space slope for
+// broken aggregate and repair joints. Derivatives precede early outs.
 export const ASPHALT_WEAR_GLSL=`
-vec2 tiranaAsphaltWear(vec2 metres, float across, float bands) {
+vec2 tiranaAsphaltWear(vec2 metres, float across, float bands, out vec2 tilt) {
+ tilt=vec2(0.);
  vec2 footprint=fwidth(metres);
  float pixel=max(footprint.x,footprint.y);
- if(bands<.5 || pixel>=.46)return vec2(1.);
+ if(bands<.5)return vec2(1.);
+ // The diffuse scan and the base tint are both dark grey. Compensate
+ // for their product only after the texture has arrived, at every LOD.
+ float binder=1.;
+ #ifdef USE_MAP
+  binder=1.78;
+ #endif
+ if(pixel>=.46)return vec2(binder,1.);
  vec2 wave=abs(fract(vec2(dot(metres,vec2(.067,.049)),
                           dot(metres,vec2(-.038,.12))))-.5);
  float mottling=wave.x+wave.y-.5;
@@ -65,25 +74,48 @@ vec2 tiranaAsphaltWear(vec2 metres, float across, float bands) {
  float path=abs(lateral-.25+.053*mottling);
  float polish=(1.-smoothstep(.018,.135,path))*(.84+.4*mottling);
  float fade=1.-smoothstep(.09,.46,pixel);
- float diffuseGain=1.+.14*mottling-.225*polish;
- float gloss=.23*polish;
+ float diffuseGain=1.+.16*mottling-.205*polish;
+ float gloss=.16*polish;
+ // Broken stone sits proud in quiet areas. A polished tyre path is less
+ // granular. Keep the details in metres and fade before the cell aliases.
+ if(pixel<.028){
+  vec2 grid=mat2(.8,.6,-.6,.8)*metres*24.;
+  vec3 h=fract(floor(grid).xyx*vec3(.1031,.1030,.0973));
+  h+=dot(h,h.yzx+33.33);
+  vec3 key=fract((h.xxy+h.yzz)*h.zyx);
+  vec2 q=fract(grid)-.5-.56*(key.xy-.5);
+  q.y+=.42*q.x;
+  float grit=(1.-smoothstep(.015,.047+pixel*2.,dot(q,q)))
+   *(1.-smoothstep(.004,.028,pixel))*(1.-.69*polish);
+  diffuseGain+=grit*(key.z-.38)*.94;
+  tilt+=mat2(.8,-.6,.6,.8)*q*grit*.82;
+ }
  if(pixel<.2){
   // Saw-cut infill and a narrow, tar-darkened seam. The fine seal fades
   // before the patch so driving past it at speed does not produce sparkle.
-  vec2 uv=mat2(.98,.2,-.2,.98)*metres/vec2(9.,6.);
+  mat2 orientation=mat2(.98,.2,-.2,.98);
+  vec2 uv=orientation*metres/vec2(9.,6.);
   vec2 seed=fract(floor(uv)*mat2(.377,.739,-.857,.219)+.413);
   if(seed.x>.54){
    vec2 local=(fract(uv)-.33-.34*seed)*vec2(9.,6.);
    vec2 side=abs(local)-vec2(.56+seed.y,.44+.57*seed.x);
-   float d=max(side.x,side.y)+.035*mottling;
+   // Rounded repair corners with chipped lips, a lower tar bed and
+   // exposed aggregate on the outside. Reuse this profile for normals.
+   vec2 corner=max(side+.105,vec2(0.));
+   vec2 rip=abs(fract(local*vec2(1.59,2.64))-.5);
+   float d=min(max(side.x,side.y),-.105)+length(corner)
+    +.064*mottling+.067*(rip.x+rip.y-.5);
    float fill=1.-smoothstep(-.025,.025+pixel,d);
    float seam=(1.-smoothstep(.012,.047+pixel,abs(d)))*(1.-smoothstep(.02,.085,pixel));
    float coverage=1.-smoothstep(.075,.2,pixel);
-   diffuseGain-=coverage*(fill*(.13+.1*seed.y)+.28*seam);
-   gloss+=coverage*(.08*fill+.16*seam);
+   float lip=(1.-smoothstep(.014,.046+pixel,abs(d-.062)))*(1.-smoothstep(.014,.08,pixel));
+   diffuseGain-=coverage*(fill*(.21+.1*seed.y)+.43*seam-.19*lip);
+   gloss+=coverage*(.045*fill+.09*seam);
+   vec2 axis=side.x>side.y?vec2(sign(local.x),0.):vec2(0.,sign(local.y));
+   tilt-=transpose(orientation)*axis*(.24*sign(d)*seam-.08*lip);
   }
  }
- return mix(vec2(1.),vec2(diffuseGain,1.-gloss),fade);
+ return vec2(binder,1.)*mix(vec2(1.),vec2(diffuseGain,1.-gloss),fade);
 }
 `;
 
@@ -100,6 +132,7 @@ export function warpAsphaltUV(fragment,chunks,metres,bands){
  const sample=(chunk,uv)=>chunk.replaceAll(uv,'('+uv+'+asphaltOffset)');
  return fragment
   .replace('#include <map_fragment>',warp+sample(chunks.map_fragment,'vMapUv'))
-  .replace('#include <normal_fragment_maps>',sample(chunks.normal_fragment_maps,'vNormalMapUv'))
+  .replace('#include <normal_fragment_maps>',sample(chunks.normal_fragment_maps,'vNormalMapUv')
+    .replace('mapN.xy *= normalScale;', 'mapN.xy = mapN.xy * normalScale + asphaltTilt;'))
   .replace('#include <roughnessmap_fragment>',sample(chunks.roughnessmap_fragment,'vRoughnessMapUv'));
 }

@@ -26,7 +26,7 @@ export function createLudoWeaponHands(source: Rig) {
     }
   }
   const profiles = calibrateHandRig(rig);
-  if (!profiles.right?.fingers.Middle || !rig.rightUpperArm || !rig.rightForeArm || !rig.hips?.parent) return;
+  if (!profiles.right?.fingers.Middle || !rig.rightUpperArm || !rig.rightForeArm || !rig.hips?.parent || !rig.root) return;
   const arm = world(rig.rightUpperArm).distanceTo(world(rig.rightForeArm)) +
     world(rig.rightForeArm).distanceTo(world(rig.rightHand));
   return { rig, profiles, arm };
@@ -79,20 +79,32 @@ function bindGrip(profile: HandProfile, side: Side, radius: number, trigger: THR
   });
 
   return (rig: Rig, point: THREE.Vector3, barrel: THREE.Vector3, up: THREE.Vector3,
-          reach: number, pressure: number, pull: number) => {
+          reach: number, pressure: number, pull: number, scoop = 0) => {
     if (reach <= 0) return;
     const support = side === 'left';
     const across = support ? barrel.clone() : up.clone();
     const fingers = support ? barrel.clone().cross(up) : barrel.clone();
     const twist = across.clone().cross(fingers);
-    across.applyAxisAngle(twist, -tilt);
-    fingers.applyAxisAngle(twist, -tilt);
+    // Scoop a horizontal prop with the palm down, then roll into the
+    // shooting grip around its socket as the muzzle comes up.
+    across.applyAxisAngle(twist, scoop - tilt);
+    fingers.applyAxisAngle(twist, scoop - tilt);
     const rotation = Q().setFromRotationMatrix(new THREE.Matrix4().makeBasis(across, fingers, twist)).multiply(basis);
     const chain = [rig[side + 'UpperArm'], rig[side + 'ForeArm'], hand];
     if (!support && rig.spine) chain.push(rig.spine);
+    // Use an intermediate thumb-up pose on the supporting arm. A direct
+    // slerp between local wrist rotations changes sign when the rolling
+    // barrel passes the half turn, flipping the palm in one frame.
+    if (support && reach < 1) {
+      const ready = palmOrientation(rig, side, V(0, 1, 0), V(0, 0, -1).applyQuaternion(rig.root.getWorldQuaternion(Q())));
+      const current = hand.getWorldQuaternion(Q());
+      current.slerp(ready, Math.min(reach * 2, 1)).slerp(rotation, Math.max(0, (reach - .12) / .88));
+      rotation.copy(current);
+    }
     const start = reach < 1 ? chain.map(bone => bone.quaternion.clone()) : null;
     solveArm(rig, side, palm, point, rotation, !support);
     start?.forEach((q, i) => chain[i].quaternion.slerp(q, 1 - reach));
+    if (support && start) hand.quaternion.copy(hand.parent!.getWorldQuaternion(Q()).invert().multiply(rotation));
     for (const { bone, bind, closed, pressed } of poses) {
       bone.quaternion.slerp(bind, reach).slerp(closed, pressure);
       if (pressed) bone.quaternion.slerp(pressed, pull * pressure);
@@ -110,6 +122,11 @@ export function createLudoWeaponMotion(hands: Hands, weapon: THREE.Object3D,
   if (!meta || !weapon.parent || !arm) return;
   const parent = weapon.parent;
   const startRotation = (parked ?? weapon).getWorldQuaternion(Q());
+  // On the flat rail +Y of the model points back toward the player.
+  // Account for rotated seats and leave a vertical mount unchanged.
+  const rackTilt = parked
+    ? -1.29 * V(0, 1, 0).applyQuaternion(startRotation).applyQuaternion(rig.root.getWorldQuaternion(Q()).invert()).z
+    : 0;
   const startScale = (parked ?? weapon).getWorldScale(V()).x;
   const heldScale = arm * snakeWeaponProfile(id).lengthInArms * (twoHanded ? .88 : 1) / meta.length;
   const grip = V().fromArray(meta.grip), support = V().fromArray(meta.support);
@@ -132,6 +149,15 @@ export function createLudoWeaponMotion(hands: Hands, weapon: THREE.Object3D,
       const reach = phase(ms, 0, pickup * .8) * phase(remaining, 0, 210);
       const close = phase(ms, pickup * .8, pickup) * phase(remaining, 190, 260);
       const lift = phase(ms, pickup, timing.preFireLeadMs) * phase(remaining, 260, 650);
+      // Turn the shoulders toward off-axis tokens rather than leaving the
+      // supporting palm behind when the fore-end leaves its reach.
+      if (rig.spine?.parent && lift > 0) {
+        const local = target.clone().sub(world(rig.rightUpperArm)).applyQuaternion(rig.root.getWorldQuaternion(Q()).invert());
+        const yaw = THREE.MathUtils.clamp(Math.atan2(local.x, local.z), -.95, .95);
+        const twist = Q().setFromAxisAngle(V(0, 1, 0), yaw * .87 * lift);
+        const basis = rig.spine.parent.getWorldQuaternion(Q());
+        rig.spine.quaternion.premultiply(basis.clone().invert().multiply(twist).multiply(basis));
+      }
       const shoulder = world(rig.rightUpperArm);
       if (rig.leftUpperArm) shoulder.lerp(world(rig.leftUpperArm), left ? .265 : .4);
       const toward = target.clone().sub(shoulder).setY(0).normalize();
@@ -152,13 +178,18 @@ export function createLudoWeaponMotion(hands: Hands, weapon: THREE.Object3D,
       // Release the index while the other fingers still support the prop.
       const pull = phase(ms, timing.preFireLeadMs - 125, timing.preFireLeadMs)
         * phase(remaining, 650, 1000) * (.62 + .38 * recoil);
-      right(rig, pivot, barrel, up, reach, close, pull);
-      left?.(rig, weapon.localToWorld(support.clone()), barrel, up, phase(lift, .02, .77), phase(lift, .42, .9), 0);
+      right(rig, pivot, barrel, up, reach, close, pull, rackTilt * (1 - phase(lift, .1, .74)));
+      if (left) {
+        // Start the reach at pickup and ease out through the release.
+        // Applying a second smoothstep to lift compressed this motion
+        // into just a few frames when lowering the weapon.
+        const supportReach = phase(ms, pickup, timing.preFireLeadMs - 160) * phase(remaining, 220, 600);
+        left(rig, weapon.localToWorld(support.clone()), barrel, up, supportReach, phase(lift, .33, .87), 0);
+      }
       return ms >= pickup && remaining > 260;
     }
   };
 }
-
 
 // The RPM armrests in the shared seated pose are authored for another bind
 // frame. Fit relaxed palms over the knees once and replay local rotations
@@ -176,8 +207,9 @@ export function restLudoHands(hands?: Hands) {
     const palm = new THREE.Object3D();
     palm.position.copy(hand.worldToLocal(world(profile.fingers.Middle.chain[0]))).multiplyScalar(.82);
     const inward = forward.clone().cross(down).multiplyScalar(side === 'right' ? 1 : -1);
-    const target = world(rig[side + 'UpperArm']).addScaledVector(forward, arm * .62)
-      .addScaledVector(inward, arm * .095).addScaledVector(down, arm * .53);
+    // Slightly forward and inboard keeps the sleeves clear of the seat back.
+    const target = world(rig[side + 'UpperArm']).addScaledVector(forward, arm * .68)
+      .addScaledVector(inward, arm * .13).addScaledVector(down, arm * .515);
     solveArm(rig, side, palm, target, palmOrientation(rig, side, inward, forward.clone().negate()));
     applyHandGrip(rig, side, .17);
     const chain = [rig[side + 'UpperArm'], rig[side + 'ForeArm'], hand,
