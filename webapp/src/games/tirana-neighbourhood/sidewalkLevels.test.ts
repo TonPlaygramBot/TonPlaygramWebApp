@@ -59,6 +59,27 @@ test('the bevel joins the measured edge without entering asphalt or closing a ce
   mat.dispose();sides.dispose();top.dispose();
 });
 
+test('opposite sidewalks share tile bevels and the curb cut continues down the vertical face',()=>{
+  const layer=new UrbanRoadCells(false);
+  const shaderFor=(material:T.MeshStandardMaterial)=>{
+    const shader={...T.ShaderLib.standard,uniforms:{}};
+    material.onBeforeCompile(shader as Parameters<typeof material.onBeforeCompile>[0],{} as T.WebGLRenderer);
+    return shader;
+  };
+  try{
+    const road=shaderFor(layer['asphalt']),paving=shaderFor(layer['pavement']);
+    expect(road.fragmentShader).not.toContain('tiranaStone');
+    expect(paving.fragmentShader).toContain('tiranaStoneJoint(uv,tile,metresAA,jointTilt)');
+    expect(paving.fragmentShader).toContain('jointTilt*vec2(1.,orientation)');
+    expect(paving.fragmentShader).toContain('tiranaCurbJoint(cut,spread)');
+    expect(paving.fragmentShader).toContain('tiranaCurbJoint(cut,delta.x)');
+    expect(paving.fragmentShader).toContain('tiranaStoneFinish(vPaving.xy');
+    expect(Object.keys(paving.uniforms)).toEqual(['urbanWear']);
+    const samplers=(source:string)=>source.match(/uniform sampler[^;]+;/g);
+    expect(samplers(paving.fragmentShader)).toEqual(samplers(T.ShaderLib.standard.fragmentShader));
+  }finally{layer.dispose();}
+},30000);
+
 test('a side street cuts the raised pavement and lip before any curbs are made',()=>{
   const crossing={...street,a:[0,-7],b:[0,7],w:4};
   const clear=roadSurfaceIndex([street,crossing]);

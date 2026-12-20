@@ -147,6 +147,56 @@ export function alignPavement(frame,projection,position,uv,styles,repeat) {
 // Both looks stay in the existing three-channel pavement material. World
 // position still owns dirt and weather. Fade narrow joints first at speed.
 export const PAVEMENT_FINISH_GLSL=`
+// Smooth, deterministic mineral grain. Hash four neighbouring corners
+// together, keeping the lattice fixed in the existing stone UV frame.
+float tiranaStoneGrain(vec2 p) {
+ vec2 cell=floor(p);
+ vec2 f=fract(p);
+ f=f*f*(3.-2.*f);
+ vec4 x=fract((cell.x+vec4(0.,1.,0.,1.))*.1031);
+ vec4 y=fract((cell.y+vec4(0.,0.,1.,1.))*.0973);
+ vec4 h=x*(y+33.33)+y*(x+19.19);
+ vec4 seed=fract((x+y+h)*(y+h));
+ vec2 rows=mix(seed.xz,seed.yw,f.x);
+ return mix(rows.x,rows.y,f.y)-.5;
+}
+
+// Signed millimetre-scale shoulders and a recessed mortar line. Compute
+// the screen footprint before staggering rows, so a half-tile offset can
+// never broaden the joint or invert its normal on the opposite sidewalk.
+vec2 tiranaStoneJoint(vec2 tileUV,vec2 unit,vec2 width,out vec2 tilt) {
+ vec2 gap=(fract(tileUV+.5)-.5)*unit;
+ vec2 aa=clamp(.5*width,.0004,.025);
+ vec2 cut=1.-smoothstep(.002-aa,.004+aa,abs(gap));
+ vec2 bevel=1.-smoothstep(.001-aa,.004+aa,abs(abs(gap)-.006));
+ tilt=-sign(gap)*bevel*.36*(1.-smoothstep(vec2(.003),vec2(.015),width));
+ return cut;
+}
+
+vec3 tiranaStoneFinish(vec2 p,float pixel,float edge,inout float polish) {
+ if(pixel>=.064)return vec3(1.);
+ // Mottled binder and exposed aggregate. Fade each frequency separately
+ // before racing cameras can resolve less than a few pixels per grain.
+ vec2 q=mat2(.8,.6,-.6,.8)*p;
+ float cloud=tiranaStoneGrain(q*6.3)*(1.-smoothstep(.022,.064,pixel));
+ float grit=0.;
+ if(pixel<.016)grit=tiranaStoneGrain(p*49.)*(1.-smoothstep(.005,.016,pixel));
+ float flecks=0.;
+ if(pixel<.007)flecks=tiranaStoneGrain(q*129.)*(1.-smoothstep(.002,.007,pixel));
+ float chip=smoothstep(.14,.36,grit+.52*flecks)*edge;
+ polish=clamp(.48+.42*cloud-.32*grit-.46*edge,0.,1.)*(1.-smoothstep(.008,.04,pixel));
+ return vec3(1.)+vec3(.21,.25,.32)*cloud+.24*grit+.73*flecks-.35*chip;
+}
+
+// Share the same cut profile across the coping, bevel and vertical face.
+// Thin joints lose contrast with distance instead of growing wider.
+vec2 tiranaCurbJoint(float cut,float pixel) {
+ float aa=clamp(.5*pixel,.0004,.024);
+ float gap=1.-smoothstep(.003-aa,.006+aa,cut);
+ float lip=1.-smoothstep(.001-aa,.007+aa,abs(cut-.009));
+ return vec2(gap,lip)*(1.-smoothstep(.007,.05,pixel));
+}
+
 vec3 tiranaPavingEdge(vec3 base,vec2 p,float profile,float lateral,out vec2 tilt) {
  tilt=vec2(0.);
  vec2 delta=fwidth(p);
@@ -179,26 +229,15 @@ vec3 tiranaPavingEdge(vec3 base,vec2 p,float profile,float lateral,out vec2 tilt
  float along=p.x/unit;
  float block=fract(along);
  float cut=min(block,1.-block)*unit;
- float seam=1.-smoothstep(.004,.015+delta.x,cut);
- float bevel=1.-smoothstep(.006,.023+delta.x,abs(cut-.019));
- float joint=1.-smoothstep(.004,.017+delta.y,min(abs(lateral-.195),abs(lateral-.352)));
+ vec2 seam=tiranaCurbJoint(cut,delta.x);
+ float joint=tiranaCurbJoint(min(abs(lateral-.195),abs(lateral-.352)),delta.y).x;
  float roll=1.-smoothstep(.02,.065+delta.y,abs(lateral-.078));
  // The side faces slope into their cut joints along the tangent axis.
- tilt.x=.31*sign(block-.5)*bevel*detail*course;
+ tilt.x=.39*sign(block-.5)*seam.y*course;
  float hue=fract(floor(along)*.38197)-.5;
  vec3 granite=vec3(1.62,1.63,1.59)*(1.+.19*roll-.28*(1.-smoothstep(.023,.052,lateral)));
  vec3 sett=vec3(.74,.72,.69);
- // Small surface chips cluster on the most exposed corners. Preserve
- // full-width kerb contrast well after the fine grains fade from view.
- float chip=0.;
- if(pixel<.035){
-  vec2 grit=fract(vec2(dot(p,vec2(31.2,10.4)),dot(p,vec2(-8.7,39.7))))-.5;
-  float rim=1.-smoothstep(.012,.066+delta.x,cut);
-  float grain=1.-smoothstep(.035,.16+pixel*7.,dot(grit,grit));
-  chip=grain*(.18+.67*rim)*(.7+.6*hue)*(1.-smoothstep(.004,.035,pixel));
-  tilt+=grit*chip*.9*course;
- }
- vec3 edge=mix(sett,granite,kerb)*(1.+detail*(.23*hue-.52*seam+.16*bevel)-.52*chip);
+ vec3 edge=mix(sett,granite,kerb)*(1.+detail*.23*hue-.63*seam.x+.12*seam.y);
  edge*=1.-vec3(.12,.10,.07)*stain*(.32+wave.x+joint);
  return mix(base,mix(base,edge,course)*(1.-.48*joint*detail),1.-smoothstep(.075,.21,pixel));
 }
