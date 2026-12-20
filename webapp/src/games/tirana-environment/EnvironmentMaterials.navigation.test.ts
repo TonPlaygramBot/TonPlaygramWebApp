@@ -98,3 +98,28 @@ it('does not attach an older or disposed texture after deferred rebind',()=>{
  queue[5].finish();
  expect(roof.map).toBeNull();expect(roof.normalMap).toBeNull();
 });
+
+it('keeps earth and paving visible on the first frame and shares the final maps across city layers',()=>{
+  const queue=delayedImages(),outside=new EnvironmentMaterials(true, true),park=new EnvironmentMaterials(true, true);
+  const turf=outside.create('grass_path_2',0xb2bc9e,true);
+  const lawn=park.create('grass_path_2',0xb2bc9e,true);
+  const sidewalk=new T.MeshStandardMaterial({color:0xb5afa3});
+  outside.apply(sidewalk,'concrete_pavement');
+  expect(queue).toHaveLength(6);
+  expect(turf.color.getHex()).toBe(0x718c51);
+  expect(sidewalk.color.getHex()).toBe(0xb5afa3);
+  for(const id of [0,2,3,4])queue[id].finish();
+  for(const material of [turf,lawn,sidewalk]){
+    expect([material.map,material.normalMap,material.roughnessMap]).toEqual([null,null,null]);
+  }
+  queue[1].finish();
+  expect(turf.map?.image).toBeInstanceOf(Image);
+  expect(lawn.map?.source).toBe(turf.map?.source);
+  expect(sidewalk.map).toBeNull();
+  queue[5].finish();
+  expect(sidewalk.map?.image).toBeInstanceOf(Image);
+  expect(sidewalk.normalMap?.image).toBeInstanceOf(Image);
+  outside.dispose();
+  expect(lawn.normalMap?.image).toBeInstanceOf(Image);
+  park.dispose();sidewalk.dispose();
+});

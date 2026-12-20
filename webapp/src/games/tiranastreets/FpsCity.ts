@@ -89,7 +89,7 @@ export class FpsCity {
     this.group.name = 'Tirana mapped city';
     this.group.userData = { source: WORLD.source, attribution: WORLD.attribution,
       buildings: WORLD.buildings.length, roads: WORLD.roads.length, assetErrors: [] as string[] };
-    this.surfaceMaterials = new EnvironmentMaterials(loadAssets);
+    this.surfaceMaterials = new EnvironmentMaterials(loadAssets, true);
     this.landscape = new LandscapeVisuals(loadAssets, this.raceClearance);
     this.landscape.lighting.paving=this.urbanRoads;
     this.group.add(this.landscape.group);

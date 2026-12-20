@@ -30,7 +30,7 @@ export class LandscapeVisuals {
   constructor(loadTextures = true, blocked?: (x:number,z:number,pad:number)=>boolean) {
     this.group.name = 'Tirana:recessed-Lana-and-continuous-terrain';
     this.group.userData.waterLevel = WATER_LEVEL;
-    this.materials = new EnvironmentMaterials(loadTextures);
+    this.materials = new EnvironmentMaterials(loadTextures, true);
     const grass=this.materials.create('grass_path_2',0xb2bc9e,true);
     const concrete=this.materials.create('rough_concrete',0x9c9f95);
     const bed=this.materials.create('asphalt_02',0x67665a);

@@ -57,6 +57,8 @@ export class EnvironmentMaterials {
   private cache = new Map<string,ReturnType<typeof surfaceCopy>>();
   private dead = false;
   private expected = new WeakMap<T.MeshStandardMaterial,object>();
+  // Enable finishOnlyWhenReady when scenery may draw during a cold start.
+  // That keeps the authored tints and procedural grass until the maps arrive.
   constructor(private loadTextures = true,private finishOnlyWhenReady = false) {}
 
   create(asset: string, color: T.ColorRepresentation = 0xffffff, legacy = false) {

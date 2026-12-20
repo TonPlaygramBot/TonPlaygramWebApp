@@ -125,7 +125,7 @@ export class CityRenderer {
   readonly landscape: LandscapeVisuals;
   readonly atmosphere: CinematicAtmosphere;
   protected readonly streetGlassWeather={value:new THREE.Vector2()};
-  private surfaceMaterials=new EnvironmentMaterials();
+  private surfaceMaterials=new EnvironmentMaterials(true, true);
   private root: HTMLDivElement;
   private clock = 0;
   private sampleTime = 0;
