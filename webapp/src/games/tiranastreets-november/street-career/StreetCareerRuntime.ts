@@ -436,9 +436,9 @@ export class StreetCareerRuntime {
     this.persist();
     this.resume();
   }
-  beginRoyaleInsertion(loadout:readonly string[],weatherRound=0,mode:'solo'|'duo'='solo'){
+  beginRoyaleInsertion(loadout:readonly string[],weatherRound=0,mode:'solo'|'duo'='solo',buildingId?:string){
     if(!this.royalePreview||!this.ready||this.disposed||this.royaleMatch||this.royaleInsertion||this.royaleAnchor)return false;
-    const route=createRoyaleInsertion(this.simulation.world);if(!route)return false;
+    const route=createRoyaleInsertion(this.simulation.world,buildingId);if(!route)return false;
     if(!applyRoyaleStarter(this.simulation.player,loadout))return false;
     // The picker commits after preview loading, and insertion skips body updates.
     // Start just the active model now so its transfer can overlap the flight.

@@ -7,7 +7,7 @@ import RoyaleCityPreview from './RoyaleCityPreview';
 let publish,input;
 const display=vi.hoisted(()=>({mode:'none',zoom:1,hideHeldProp:false}));
 vi.mock('../street-career/streetOpticalView.mjs',()=>({streetOpticalView:()=>display}));
-const action=vi.fn(),turn=vi.fn(),pause=vi.fn(),resume=vi.fn();
+const begin=vi.fn(),action=vi.fn(),turn=vi.fn(),pause=vi.fn(),resume=vi.fn();
 // The header and input lifecycle do not need to index the full city.
 vi.mock('../shared/engine.mjs',()=>({emptyInput:vi.fn()}));
 vi.mock('../shared/world.mjs',()=>({WORLD:{roads:[]}}));
@@ -19,7 +19,7 @@ vi.mock('../street-career/StreetCareerRuntime',()=>({
    input=this.input=new StreetInput(action,turn);
    this.action=action;
   }
-  beginRoyaleInsertion(){return true;}
+  beginRoyaleInsertion(...args){begin(...args);return true;}
   pause(){pause();}
   resume(){resume();}
   load(){return Promise.resolve();}
@@ -188,4 +188,23 @@ it('offers explicit resume without an actionable jump or editable pin when the f
  }finally{
   act(()=>root.unmount());host.remove();delete globalThis.IS_REACT_ACT_ENVIRONMENT;
  }
+});
+
+it('keeps central Tirana as default and forwards the chosen staircase to the local flight',()=>{
+ globalThis.IS_REACT_ACT_ENVIRONMENT=true;
+ const host=document.body.appendChild(document.createElement('div'));
+ const root=createRoot(host);
+ try{
+  act(()=>root.render(<RoyaleCityPreview onExit={()=>{}}/>));
+  act(()=>publish({state:{elapsed:0,players:{local:{health:100,x:0,z:0}}},actions:[],settings:{},body:{},ready:true}));
+  const selector=Array.from(host.querySelectorAll('select')).find(n=>n.labels[0].textContent.includes('Drop area'));
+  expect(selector.value).toBe('');
+  expect(selector.options).toHaveLength(6);
+  act(()=>{
+   selector.value='548698890';
+   selector.dispatchEvent(new Event('change',{bubbles:true}));
+  });
+  act(()=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent==='Start match').click());
+  expect(begin.mock.lastCall.slice(1)).toEqual([0,'solo','548698890']);
+ }finally{act(()=>root.unmount());host.remove();}
 });

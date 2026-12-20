@@ -14,7 +14,8 @@ import {CarriedWeaponHud,actionStatus} from '../CarriedWeaponHud';
 import {WEAPON_BY_ID} from '../shared/weapons.mjs';
 import {touchAction} from '../touchActions';
 import {WORLD} from '../shared/world.mjs';
-import {ROYALE_ORBIT} from './royaleInsertion.mjs';
+import {TERRACE_STREETS} from '../street-career/royaleRoofStairs.mjs';
+import {ROYALE_ORBIT,royaleDropUv as dropUv} from './royaleInsertion.mjs';
 import {MovementStick} from '../MovementStick';
 import {CameraFrame,StreetLook,cameraViewLabel} from '../CameraSurface';
 import {CameraOverlay} from '../OpticalSight';
@@ -25,12 +26,11 @@ import '../street-career/street-career.css';
 import './royale-city.css';
 import './royale-replay.css';
 
-const dropUv=(x:number,z:number)=>[.5+(x-ROYALE_ORBIT.x)/(2*ROYALE_ORBIT.rx),.5+(z-ROYALE_ORBIT.z)/(2*ROYALE_ORBIT.rz)] as const;
-function cityPlannerRoads(){
+function cityPlannerRoads(orbit:typeof ROYALE_ORBIT){
  const lines:string[]=[];
  for(const {a,b,walk,tunnel} of WORLD.roads){
   if(walk||tunnel)continue;
-  const [x1,y1]=dropUv(a[0],a[1]),[x2,y2]=dropUv(b[0],b[1]);
+  const [x1,y1]=dropUv(a[0],a[1],orbit),[x2,y2]=dropUv(b[0],b[1],orbit);
   if(Math.min(x1,x2)>1||Math.max(x1,x2)<0||Math.min(y1,y2)>1||Math.max(y1,y2)<0)continue;
   lines.push(`M${(x1*100).toFixed(2)} ${(y1*72).toFixed(2)}L${(x2*100).toFixed(2)} ${(y2*72).toFixed(2)}`);
   if(lines.length>=800)break;
@@ -43,6 +43,7 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
  const [view,setView]=useState<StreetView|null>(null),[error,setError]=useState('');
  const [dropNotice,setDropNotice]=useState('');
  const [message,setMessage]=useState('Loading the Tirana 27 3D map');
+ const [streetId,setStreetId]=useState('');
  const [matchMode,setMatchMode]=useState<'solo'|'duo'>('solo');
  const [started,setStarted]=useState(false),[round,setRound]=useState(0);
  const nextWeatherRound=useRef(0);
@@ -65,20 +66,20 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
   const g=runtime.current;
   if(starting.current||!view?.ready||started||error||!g||!validRoyaleLoadout(loadout))return;
   starting.current=true;
-  if(!g.beginRoyaleInsertion(loadout,nextWeatherRound.current,matchMode)){starting.current=false;setError('The flight could not start. Restart the match to try again.');return;}
+  if(!g.beginRoyaleInsertion(loadout,nextWeatherRound.current,matchMode,streetId||undefined)){starting.current=false;setError('The flight could not start. Restart the match to try again.');return;}
   nextWeatherRound.current++;setStarted(true);
  };
  useEffect(()=>{
   const g=runtime.current;
   if(!queuedKit||!view?.ready||started||starting.current||error||!g)return;
   starting.current=true;
-  if(!g.beginRoyaleInsertion(queuedKit,nextWeatherRound.current,matchMode)){
+  if(!g.beginRoyaleInsertion(queuedKit,nextWeatherRound.current,matchMode,streetId||undefined)){
    starting.current=false;setQueuedKit(null);
    setError('The flight could not start. Return to loadout to try again.');
    return;
   }
   nextWeatherRound.current++;setStarted(true);setQueuedKit(null);
- },[queuedKit,view?.ready,started,error,matchMode]);
+ },[queuedKit,view?.ready,started,error,matchMode,streetId]);
  const pick=(index:number,id:string)=>setLoadout(current=>canPickRoyaleItem(current,index,id)
    ?current.map((item,slot)=>slot===index?id:item):current);
  const restart=(quick=false)=>{
@@ -93,10 +94,11 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
  };
  const flight=view?.insertion;
  const inFlight=!!flight;
- const roads=useMemo(()=>inFlight?cityPlannerRoads():'',[inFlight]);
+ const orbit=flight?.orbit??ROYALE_ORBIT;
+ const roads=useMemo(()=>inFlight?cityPlannerRoads(orbit):'',[inFlight,orbit]);
  const target=flight?.target;
  const street=useMemo(()=>target?nearestStreet(WORLD.roads,target.x,target.z):'',[target]);
- const pin=flight?.target?dropUv(flight.target.x,flight.target.z):null;
+ const pin=flight?.target?dropUv(flight.target.x,flight.target.z,orbit):null;
  const roofPin=flight?.target?.roof===true;
  const gameOver=!!(view?.royale?.playerEliminated||view?.royale?.result);
  const showRecap=gameOver&&!view?.royaleReplay;
@@ -154,6 +156,12 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
        disabled={!canPickRoyaleItem(loadout,slot,option.id)}>{option.label}</option>)}
     </select>
    </label>)}
+   <label>Drop area
+    <select value={streetId} onChange={event=>setStreetId(event.currentTarget.value)}>
+     <option value="">Central Tirana</option>
+     {TERRACE_STREETS.map(({id,street})=><option key={id} value={id}>{street} · stairs</option>)}
+    </select>
+   </label>
    <RoyaleWeeklyChallenges onEquip={()=>restart()}/>
    <fieldset className="tsc-royale-team-select">
     <legend>Local match type</legend>
@@ -185,7 +193,7 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
     view.royaleSupply.kind==='roof'?<span>ROOFTOP MEDKIT</span>:<span role="status">{view.royaleSupply.status==='incoming'?(view.royaleSupply.carrier==='helicopter'?'HELICOPTER SUPPLY INCOMING':'PLANE SUPPLY INCOMING'):(view.royaleSupply.cache==='gear'?'GEAR + MEDS AVAILABLE':'MEDICAL SUPPLY AVAILABLE')} · {view.royaleSupply.seconds}s</span>}
   </div>}
   </aside>}
-  {started&&!graphicsError&&view?.insertion&&<section className="tsc-royale-flight" aria-label="Flight over central Tirana">
+  {started&&!graphicsError&&view?.insertion&&<section className="tsc-royale-flight" aria-label="Flight over Tirana">
    {view.insertion.suspended?<div className="tsc-royale-flight-hold">
     <strong role="status">Flight paused</strong>
     <small>{pin?'Landing pin and jump time saved.':'Jump time saved.'}</small>
@@ -204,7 +212,7 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
     {pin&&<button type="button" className="tsc-flight-secondary" onClick={()=>{runtime.current?.clearRoyaleDropTarget();setDropNotice('');}}>Clear pin</button>}
     <button type="button" className="tsc-flight-secondary" onClick={()=>runtime.current?.pause()}>Pause flight</button>
    </div>
-   <RoyaleDropPlanner roads={roads} plane={dropUv(view.insertion.x,view.insertion.z)} pin={pin}
+   <RoyaleDropPlanner roads={roads} plane={dropUv(view.insertion.x,view.insertion.z,orbit)} pin={pin}
     roof={roofPin} ready={view.insertion.canJump} select={selectDrop}/>
    </>}
   </section>}
@@ -249,7 +257,7 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
    </MovementStick>}
    {(interact||onFoot&&action('vault')?.enabled)&&<div className="tsc-context-action">
     {interact&&<button type="button" {...touchAction(()=>runtime.current?.action('interact',interact.targetId))}>{interact.label}</button>}
-    {onFoot&&action('vault')?.enabled&&<button type="button" {...touchAction(()=>runtime.current?.action('vault'))}>VAULT</button>}
+    {onFoot&&action('vault')?.enabled&&<button type="button" {...touchAction(()=>runtime.current?.action('vault'))}>{action('vault')?.label||'VAULT'}</button>}
    </div>}
    {onFoot&&player&&<>
     <CarriedWeaponHud status={activeMatch&&!view.royaleGlide?actionStatus(view.body.action,view.state.elapsed):undefined}
