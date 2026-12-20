@@ -683,7 +683,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                       <p>Drag the view to look around. Double-tap the scenery to level the camera without changing direction.</p>
                       <p>Explore urban Tirana, from the center to Blloku, Ali Demi, Kinostudio and the western neighborhoods. Jobs, traffic and combat share this city.</p>
                       <p>
-                        WASD / arrows · Mouse drag to look · F fire · Space jump
+                        WASD / arrows · Mouse drag to look · F fire · Space jump · X vault / climb
                         · C crouch · Shift sprint · Z aim · V kick · B guard · E
                         interact · R reload · H draw / holster · N camera · [ / ] radio station · M radio on/off · Esc pause.
                         Aircraft: steering stick controls direction and speed; UP climbs,

@@ -74,6 +74,11 @@ export function createBody(yaw = 0) {
   };
 }
 export function cancelActions(p, b) {
+  if (b.action?.kind === 'vault') {
+    b.grounded = false;
+    b.vy = 0;
+    b.groundAt = -1;
+  }
   b.action = null;
   b.aim = false;
   b.guard = false;

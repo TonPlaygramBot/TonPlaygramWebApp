@@ -25,41 +25,54 @@ export class BuildingAccessVisuals {
  private scene:T.Scene;
  private sim?:StreetSimulation;
  private disposed=false;
- private royaleRoutes?:readonly RoyaleRoofRoute[];
- private royaleStairGroups:T.Group[]=[];
- private showRoyaleStairs(sim:StreetSimulation){
-  const routes=sim.world.royaleRoofStairs;
-  if(this.royaleRoutes!==routes){
-   for(const g of this.royaleStairGroups){
-    g.traverse(o=>{if(o instanceof T.Mesh)o.geometry.dispose();});g.removeFromParent();
-   }
-   this.royaleRoutes=routes;
-   this.royaleStairGroups=routes.map(route=>{
-    const group=new T.Group();group.name=route.id;this.group.add(group);
-    const {box,add,flush}=this.batch(group);
-    const top=route.treads.at(-1)!;
-    const railEnd=route.sideRun?route.treads.at(-2)!:top;
-    for(const [i,t] of route.treads.entries()){
-     const yaw=Math.atan2(-t.uz,t.ux);
-     box(t===top?0x56646a:0x677175,t.x,t.y-t.h/2,t.z,t.w,t.h,t.d,yaw);
-     if((route.sideRun&&t===top)||(i%5!==0&&t!==railEnd))continue;
-     for(const side of [-1,1])box(0xd0aa51,t.x+t.ux*.97*side,t.y+.39,t.z+t.uz*.97*side,.065,.8,.065);
-    }
-    const first=route.treads[0];
-    for(const side of [-1,1]){
-     const a=new T.Vector3(first.x+first.ux*.97*side,first.y+.77,first.z+first.uz*.97*side);
-     const b=new T.Vector3(railEnd.x+railEnd.ux*.97*side,railEnd.y+.77,railEnd.z+railEnd.uz*.97*side);
-     const axis=new T.Vector3().subVectors(b,a),mid=a.clone().lerp(b,.5);
-     const q=new T.Quaternion().setFromUnitVectors(new T.Vector3(0,1,0),axis.clone().normalize());
-     add(0xd0aa51,new T.BoxGeometry(.065,axis.length(),.065).applyQuaternion(q).translate(mid.x,mid.y,mid.z));
-    }
-    flush();return group;
-   });
+ private stairRoutes?:readonly RoyaleRoofRoute[];
+ private stairGroups=new Map<RoyaleRoofRoute,T.Group>();
+ private showRoofStairs(sim:StreetSimulation){
+  const routes=sim.world.royaleRoofStairs.length ? sim.world.royaleRoofStairs : sim.world.residentialRoofStairs;
+  // Footprints and capsule stairs always exist. Build render batches only near
+  // the player. A wider eviction radius prevents churn at the visibility edge.
+  for(const [route,group] of this.stairGroups){
+   const p=route.start;
+   if(routes===this.stairRoutes&&Math.hypot(p.x-sim.player.x,p.z-sim.player.z)<205)continue;
+   group.traverse(o=>{if(o instanceof T.Mesh)o.geometry.dispose();});
+   group.removeFromParent();
+   this.stairGroups.delete(route);
   }
-  this.royaleStairGroups.forEach((g,i)=>{
-   const p=routes[i].start;
-   g.visible=Math.hypot(p.x-sim.player.x,p.z-sim.player.z)<165;
-  });
+  this.stairRoutes=routes;
+  let budget=2;
+  for(const route of routes){
+   const d=Math.hypot(route.start.x-sim.player.x,route.start.z-sim.player.z);
+   const group=this.stairGroups.get(route);
+   if(group){group.visible=d<165;continue;}
+   if(d>=165||(budget<=0&&d>45))continue;
+   this.stairGroups.set(route,this.buildRoofStair(route));
+   budget--;
+  }
+ }
+ private buildRoofStair(route:RoyaleRoofRoute){
+  const group=new T.Group();group.name=route.id;this.group.add(group);
+  const {box,add,flush}=this.batch(group);
+  const top=route.treads.at(-1)!,last=route.treads.at(-2)!,first=route.treads[0];
+  const beam=(a:T.Vector3,b:T.Vector3,size:number,colour:number)=>{
+   const axis=new T.Vector3().subVectors(b,a),mid=a.clone().lerp(b,.5);
+   const q=new T.Quaternion().setFromUnitVectors(new T.Vector3(0,1,0),axis.clone().normalize());
+   add(colour,new T.BoxGeometry(size,axis.length(),size).applyQuaternion(q).translate(mid.x,mid.y,mid.z));
+  };
+  const rail=route.id.startsWith('tirana-home-stair:')?0x485959:0xd0aa51;
+  for(const [i,t] of route.treads.entries()){
+   const yaw=Math.atan2(-t.uz,t.ux);
+   box(t===top?0x56646a:0x677175,t.x,t.y-t.h/2,t.z,t.w,t.h,t.d,yaw);
+   if((route.sideRun&&t===top)||(i%5!==0&&t!==last&&t!==top))continue;
+   for(const side of [-1,1])box(rail,t.x+t.ux*.97*side,t.y+.39,t.z+t.uz*.97*side,.065,.8,.065);
+  }
+  for(const side of [-1,1]){
+   const edge=(t:typeof first,y:number)=>new T.Vector3(t.x+t.ux*.97*side,t.y+y,t.z+t.uz*.97*side);
+   beam(edge(first,.77),edge(last,.77),.065,rail);
+   beam(edge(first,-.14),edge(last,-.14),.105,0x56646a);
+   // The top section is level. Leave an unobstructed turn on a side flight.
+   if(!route.sideRun)beam(edge(last,.77),edge(top,.77),.065,rail);
+  }
+  flush();return group;
  }
  private residenceGroup=new T.Group();
  private residenceModels=new Map<string,{site:AccessSite;model:T.Group}>();
@@ -296,7 +309,7 @@ export class BuildingAccessVisuals {
   for(const platform of this.rotors)platform.rotation.y=-time*2*Math.PI/CAFE_REVOLUTION_SECONDS;
   if(time-this.lastBind>3){this.lastBind=time;this.hideReplacedShells();this.bindBuildingCutouts();}
   if(!sim)return;
-  this.showRoyaleStairs(sim);
+  this.showRoofStairs(sim);
   const foyerRadius=residenceRadius<=120?72:135;
   for(const {site,root} of this.foyers)
    root.visible=Math.hypot(site.center.x-sim.player.x,site.center.z-sim.player.z)<foyerRadius;
@@ -333,7 +346,8 @@ export class BuildingAccessVisuals {
   for(const [object,saved]of this.hiddenResidenceShells)object.visible=saved.visible;this.hiddenResidenceShells.clear();
   for(const {model}of this.residenceModels.values())releaseResidentialBuilding(model);
   this.residenceModels.clear();this.residenceGroup.removeFromParent();
-  const materials=new Set<T.Material>();this.group.traverse(o=>{if(o instanceof T.Mesh){o.geometry.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material])materials.add(m);}if(o instanceof T.Sprite)materials.add(o.material);});
+  this.stairGroups.clear();this.stairRoutes=undefined;
+  const materials=new Set<T.Material>(this.materials.values());this.materials.clear();this.group.traverse(o=>{if(o instanceof T.Mesh){o.geometry.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material])materials.add(m);}if(o instanceof T.Sprite)materials.add(o.material);});
   materials.forEach(m=>m.dispose());this.textures.forEach(t=>t.dispose());this.group.removeFromParent();
  }
 }

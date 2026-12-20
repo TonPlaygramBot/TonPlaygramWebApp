@@ -1,10 +1,13 @@
+import {planVault} from './wallTraversal.mjs';
+import {mappedPerimeterSolids} from '../../tirana-environment/mappedPerimeterPlan.mjs';
+import {royaleFixtureSolids} from './royaleFixtureSolids.mjs';
 import {fitInternationalHotelSolids} from '../../tirana-city-source/internationalHotelVolumes.mjs';
 import {petroRaisedLandingHeight} from '../../tirana-tabakeve/petroRaisedLanding.mjs';
 import {groundHeight,buildingGround,terrainRay} from '../../tirana-east/terrainCore.mjs';
 import { detailPostObstacles } from '../../tirana-street-detail/sharedRoadDetails.mjs';
 import {shopObstacles} from '../shared/cityPopulation.mjs';
 import {vehicleSize} from '../shared/trafficSimulation.mjs';
-import {buildRoyaleRoofStairs} from './royaleRoofStairs.mjs';
+import {buildResidentialRoofStairs,buildRoyaleRoofStairs} from './royaleRoofStairs.mjs';
 import {accessCollisionSolids} from '../shared/buildingAccess.mjs';
 import {tabakeveBridgeHeight,tabakeveCurbBlocks} from '../../tirana-tabakeve/quarterCore.mjs';
 /** Headless 3D queries over the SAME city footprints as the shared simulation.
@@ -59,7 +62,8 @@ const edgeHasMaterial=(b,a,c,q)=>{
  return solidAt(b,q[0]+nx,q[1]+nz)||solidAt(b,q[0]-nx,q[1]-nz);
 };
 const NO_ROYALE_STAIRS = Object.freeze([]);
-let cachedRoyaleStairs;
+let cachedHomeStairs;
+let cachedRoyaleStairs, cachedFixtures;
 export class StreetWorld {
   constructor(
     solids,
@@ -87,10 +91,26 @@ export class StreetWorld {
     this.legacyBounds = legacyBounds;
     this.solids = [];
     for (const b of solids) this.indexSolid(b);
-    this.royaleRoofStairs = usingStandardWorld && mode === 'royale-local-3d'
-      ? (cachedRoyaleStairs ??= Object.freeze(buildRoyaleRoofStairs(WORLD,this,{ground:groundHeight,inside:insidePolygon})))
+    // The solo street renderer shows these same clipped spans and stems.
+    // Resolve stairs afterwards so their landings also see those obstructions.
+    if (usingStandardWorld && (mode==='solo' || mode==='royale-local-3d')) {
+      for (const panel of mappedPerimeterSolids(WORLD)) this.indexSolid(panel);
+      cachedFixtures ??= Array.from(royaleFixtureSolids());
+      for (const stem of cachedFixtures) this.indexSolid(stem);
+    }
+    this.residentialRoofStairs = usingStandardWorld && (mode==='solo'||mode==='royale-local-3d')
+      ? (cachedHomeStairs ??= Object.freeze(buildResidentialRoofStairs(WORLD,this,{ground:groundHeight,inside:insidePolygon})))
       : NO_ROYALE_STAIRS;
-    for (const route of this.royaleRoofStairs)
+    // The Duo route search sees both sets in Royale. Only the five shared
+    // low-rise approaches are used in Career. Never index a flight twice.
+    this.royaleRoofStairs = usingStandardWorld && mode === 'royale-local-3d'
+      ? (cachedRoyaleStairs ??= Object.freeze([
+          ...buildRoyaleRoofStairs(WORLD,this,{ground:groundHeight,inside:insidePolygon})
+            .slice(0,80-this.residentialRoofStairs.length),
+          ...this.residentialRoofStairs
+        ]))
+      : NO_ROYALE_STAIRS;
+    for (const route of this.royaleRoofStairs.length ? this.royaleRoofStairs : this.residentialRoofStairs)
       for (const tread of route.solids) this.indexSolid(tread);
   }
   indexSolid(b) {
@@ -124,7 +144,7 @@ export class StreetWorld {
     return this.cells.get(Math.floor(x / 40) + ',' + Math.floor(z / 40)) || [];
   }
   fracture(objectId, point, radius) {
-    if (this.fractures.length >= 12 || !this.solids.some(b=>String(b.id)===String(objectId)&&b.h-b.minY>4)) return null;
+    if (this.fractures.length >= 12 || !this.solids.some(b=>!b.fixture && String(b.id)===String(objectId)&&b.h-b.minY>4)) return null;
     if(this.fractures.some(f=>f.objectId===objectId&&Math.hypot(f.x-point.x,f.y-point.y,f.z-point.z)<radius))return null;
     const section={...point,objectId:String(objectId),radius};
     this.fractures.push(section);return section;
@@ -138,7 +158,7 @@ export class StreetWorld {
     if(landing!==undefined&&landing<=below)y=Math.max(y,landing);
     const bridge=tabakeveBridgeHeight(x,z);if(bridge!==undefined&&bridge<=below)y=Math.max(y,bridge);
     for (const b of this.nearby(x, z)) {
-      if (b.h > below) continue;
+      if (b.fixture || b.h > below) continue;
       let support = solidAt(b, x, z);
       if (!support)
         for (const ring of [b.p, ...(b.holes || [])])
@@ -350,20 +370,6 @@ export class StreetWorld {
     );
   }
   vault(p, yaw, height) {
-    const d = direction3(yaw, 0),
-      hit = this.cast({ x: p.x, y: p.y + 0.5, z: p.z }, d, 1.15);
-    if (hit.kind !== 'wall') return null;
-    const landing = pointAlong(p, d, 1.85),
-      top = this.surface(landing.x, landing.z, p.y + 0.85);
-    landing.y = top;
-    if (Math.abs(top - p.y) > 0.85 || !this.clearance(landing, height))
-      return null;
-    // The whole raised capsule must clear the obstacle, not only the landing.
-    for (let i = 1; i < 8; i++) {
-      const q = pointAlong(p, d, (1.85 * i) / 8);
-      q.y = p.y + 0.95;
-      if (!this.clearance(q, height)) return null;
-    }
-    return landing;
+    return planVault(this,p,yaw,height)?.landing ?? null;
   }
 }

@@ -26,6 +26,7 @@ export class TuriVaultPresentation{
     this.root=root;this.bones=bones;
     this.pose=new TuriTraversalPose(root,bones);
     this.hipsPosition=new Vector3();this.target=new Vector3();
+    this.grip=new Vector3();
     this.parentRotation=new Quaternion();this.lean=new Quaternion();this.lateral=new Vector3(1,0,0);
   }
   update(action,time,handsFree=true,speed=0){
@@ -58,6 +59,11 @@ export class TuriVaultPresentation{
     ));
     spine.updateWorldMatrix(false,true);
     root.worldToLocal(hips.getWorldPosition(this.hipsPosition));
+    // During a high climb the hands track the contact at the top edge,
+    // even as the motor raises Turi. Release before the legs cross the wall.
+    const brace=action.climb&&action.lip&&Number.isFinite(action.top)
+      ? smooth(MathUtils.clamp(Math.min(progress/.12,(.38-progress)/.16),0,1)):0;
+    if(brace)root.worldToLocal(this.grip.set(action.lip.x,action.top+.035,action.lip.z));
     for(const leg of [false,true])for(const side of ['left','right']){
       if(!handsFree&&!leg)continue;
       const source=this.mirror?(side==='left'?'right':'left'):side;
@@ -71,7 +77,11 @@ export class TuriVaultPresentation{
       // The vault motor already supplies the rise. Only part of the donor's
       // full metre climb is needed to fold the legs over a low obstacle.
       if(leg)this.target.y=MathUtils.lerp(.15,Math.max(.15,this.target.y),.63+.09*run);
-      this.pose.solve(side,leg,this.target,weight,.36*Math.sin(Math.PI*progress));
+      if(!leg && brace){
+        this.target.lerp(this.grip,brace);
+        this.target.x+=brace*(side==='left' ? .19 : -.19);
+      }
+      this.pose.solve(side,leg,this.target,Math.max(weight,leg?0:brace),.36*Math.sin(Math.PI*progress));
     }
     return true;
   }

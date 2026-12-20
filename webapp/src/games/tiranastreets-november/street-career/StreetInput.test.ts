@@ -118,3 +118,15 @@ test('a delayed release cannot clear a reused pointer from another control, page
     expect(input.pointerDown(3,'move',1,2)).toBe(true);
   } finally {input.destroy();}
 });
+
+test('X requests a contextual vault once and does not trigger inside a drop selector',()=>{
+  const actions:string[]=[];
+  const input=new StreetInput(action=>actions.push(action),()=>{});
+  const select=document.body.appendChild(document.createElement('select'));
+  try{
+    expect(dispatch(select,'keydown','x','KeyX')).toBe(false);
+    expect(dispatch(document.body,'keydown','x','KeyX')).toBe(true);
+    window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyX',repeat:true}));
+    expect(actions).toEqual(['vault']);
+  }finally{select.remove();input.destroy();}
+});

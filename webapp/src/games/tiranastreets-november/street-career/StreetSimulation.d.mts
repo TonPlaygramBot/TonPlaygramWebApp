@@ -58,6 +58,11 @@ export type BodyState = {
     targetId?: string;
     side?: number;
     landing?: Point & { y: number };
+    from?: Point & { y: number };
+    lip?: Point;
+    top?: number;
+    crest?: number;
+    climb?: boolean;
   };
   combo: number;
   aim: boolean;
