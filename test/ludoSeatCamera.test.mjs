@@ -112,6 +112,28 @@ test('zoom limits and recenter preserve the ray through the die after a resize',
 });
 
 for (const fps of [30, 60, 120])
+  test('rear shoulder entry stays clear of the look-at axis at ' + fps + ' Hz', () => {
+    const { camera, target, seat, draw } = setup();
+    draw();
+    const pose = resolveLudoFirearmCameraPose({
+      muzzle: new Vector3(-0.1, 0.25, -0.57),
+      target: new Vector3(0, 0.12, 0.2),
+      pickupLeadMs: 450,
+      preFireLeadMs: 1000
+    });
+    for (let i = 0; i < fps; i++) {
+      const previous = camera.quaternion.clone();
+      assert.ok(seat.shot(true, false, false));
+      applyLudoCinematicPose(camera.position, target, pose, 1 / fps);
+      camera.lookAt(target);
+      assert.ok(previous.angleTo(camera.quaternion) < 11 / fps, 'camera spun during entry');
+      assert.ok(Math.hypot(camera.position.x - target.x, camera.position.z - target.z) > 0.75);
+    }
+    assert.ok(camera.position.distanceTo(pose.position) < 0.01, 'late to the shoulder');
+    assert.ok(target.distanceTo(pose.target) < 0.001);
+  });
+
+for (const fps of [30, 60, 120])
   test('authored close-up returns smoothly at ' + fps + ' Hz', () => {
     const { camera, target, seat, draw } = setup();
     draw();
@@ -284,6 +306,11 @@ for (const [w, h] of [
       dice.position.copy(stop);
       const action = board.localToWorld(stop.clone());
       draw(action);
+      for (const x of [-1, 1]) for (const y of [-1, 1]) for (const z of [-1, 1]) {
+        const local = stops[0].clone().addScaledVector(new Vector3(x, y, z), die / 2);
+        const p = board.localToWorld(local).project(camera);
+        assert.ok(p.y > -0.52, 'local roll behind avatar: ' + p.toArray());
+      }
       for (const point of pads.flat()) {
         const base = board.localToWorld(point.clone());
         for (const y of [0.026, 0.108])
@@ -319,6 +346,22 @@ for (const [w, h] of [
     checkVisible(camera, 'released');
   });
 }
+
+test('the seated camera can see the bottom of the die above the local hat at both zoom limits', () => {
+  for (const [w, h] of [[320, 900], [390, 844], [844, 390], [768, 768]]) {
+    for (const zoom of [0.68, 1, 1.34]) {
+      const { camera, seat, draw } = setup(w, h);
+      const { dice, stops } = bindTable(seat);
+      dice.position.copy(stops[0]);
+      seat.zoom(zoom);
+      draw();
+      // Approximate the front edge of the brim on the bundled bottom player.
+      const brim = new Vector3(0, 0.54, 0.9).project(camera);
+      const edge = dice.localToWorld(new Vector3(0, -die / 2, die / 2)).project(camera);
+      assert.ok(edge.y > brim.y + 0.01, `blocked at ${w}×${h}, zoom ${zoom}`);
+    }
+  }
+});
 
 test('replacing a table discards previous rail positions and the old rolling die', () => {
   const { camera, seat, target, draw } = setup();

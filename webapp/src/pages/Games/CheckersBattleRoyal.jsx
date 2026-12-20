@@ -3349,10 +3349,11 @@ export default function CheckersBattleRoyal() {
 
       <div className="pointer-events-auto">
         <GiftPopup
-          seatFlight={false}
+          seatFlight
+          senderIndex={1}
           players={mode === 'online'
-            ? onlineStatus === 'in-game' && onlineOpponent?.id ? [{...onlineOpponent, index: 1}] : []
-            : [{index: 1, name: 'Computer', isAI: true}]}
+            ? onlineStatus === 'in-game' && onlineOpponent?.id ? [{...onlineOpponent, index: 0}] : []
+            : [{index: 0, name: rivalName, isAI: true}]}
           open={showGift}
           onClose={() => setShowGift(false)}
           onGiftSent={({ gift }) => {

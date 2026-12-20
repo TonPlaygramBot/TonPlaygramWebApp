@@ -82,6 +82,10 @@ export class KartMotion {
   lift=0; deckPitch=0; tumble=0;
   rollBrace=0; rollSettle=0;
   pitch=0; roll=0; height=0; wheelSpin=0; leftSteer=0; rightSteer=0; boost=0;
+  // Fixed shutter response in radians/second, independent of render FPS.
+  tyreBlur(index:number){
+    return smoothStep((Math.abs(this.wheelRates[index])-6)/60);
+  }
   update(r:Racer,dt:number,radius=.28,reduced=false,axles?:readonly WheelCentre[]) {
     dt=clamp(Number.isFinite(dt)?dt:0,0,.1);
     if(dt===0)return;

@@ -21,6 +21,22 @@ describe('Racing kart contact animation', () => {
     const locking=kart({braking:true,acceleration:-24});
     expect(kartWheelRate(locking,2,0,.28)).toBeLessThan(kartWheelRate(locking,0,0,.28));
   });
+  it('filters tyre markings at the individual wheel speed through braking, reverse and a stop',()=>{
+    for(const fps of [30,60,120]){
+      const motion=new KartMotion();
+      const held=Object.freeze(kart({speed:18,braking:true,acceleration:-24}));
+      motion.update(held,1/fps,.2);
+      expect(motion.tyreBlur(0)).toBeGreaterThan(.85);
+      expect(motion.tyreBlur(2)).toBeLessThan(.2);
+      const rear=motion.tyreBlur(2);
+      motion.update(held,0,.2);
+      expect(motion.tyreBlur(2)).toBe(rear);
+      motion.update(kart({speed:-7}),1/fps,.2);
+      expect(motion.tyreBlur(2)).toBeCloseTo(.475,3);
+      motion.update(kart({speed:0}),1/fps,.2);
+      expect(motion.tyreBlur(2)).toBe(0);
+    }
+  });
   it('carries spin through flight at 30 and 120 FPS and supports reduced-motion pose', () => {
     for(const fps of [30,120]){
       const motion=new KartMotion();

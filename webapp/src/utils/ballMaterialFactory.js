@@ -97,123 +97,52 @@ function drawNumberBadge(ctx, size, number) {
   ctx.restore();
 }
 
-function drawPoolNumberBadge(ctx, size, number) {
-  const radius = size * 0.08; // shrink the badge so numbers sit farther inside the stripes
-  const badgeStretch = 2; // compensate equirectangular vertical compression on spheres
-  const cx = size * 0.5;
-  const cy = size * 0.5;
-
+function drawPoolNumberBadge(ctx, size, number, u) {
+  const radius = size * 0.08;
+  const digits = String(number);
+  const underline = number === 6 || number === 9;
   ctx.save();
-
+  ctx.translate(size * u, size * 0.5);
+  // Longitude spans twice the angle of latitude across a square map.
+  ctx.scale(1, 2);
   ctx.beginPath();
-  ctx.ellipse(cx, cy, radius, radius * badgeStretch, 0, 0, Math.PI * 2);
-  ctx.closePath();
-  ctx.fillStyle = '#ffffff';
+  ctx.arc(0, 0, radius, 0, Math.PI * 2);
+  ctx.fillStyle = '#fffef9';
   ctx.fill();
-
-  ctx.lineWidth = Math.max(2, Math.floor(size * 0.016));
-  ctx.strokeStyle = '#000000';
+  ctx.lineWidth = size * 0.004;
+  ctx.strokeStyle = '#171514';
   ctx.stroke();
 
-  const numStr = String(number);
-
-  ctx.fillStyle = '#000000';
-  const fontSize = numStr.length === 2 ? size * 0.1296 : size * 0.144; // ~20% smaller label text
-  ctx.font = `900 ${fontSize}px ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial`;
+  ctx.fillStyle = '#121212';
+  const fontSize = size * (digits.length === 2 ? 0.126 : 0.14);
+  ctx.font = `bold ${fontSize}px Arial, sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.scale(1, badgeStretch);
-  if (numStr.length === 2) {
-    ctx.save();
-    ctx.scale(0.9, 1);
-    ctx.fillText(numStr, 0, 0);
-    ctx.restore();
-  } else {
-    ctx.fillText(numStr, 0, 0);
+  ctx.fillText(digits, 0, underline ? -size * 0.006 : 0, radius * 1.66);
+  if (underline) {
+    ctx.fillRect(-radius * 0.39, radius * 0.62, radius * 0.78, radius * 0.1);
   }
-  ctx.restore();
-
   ctx.restore();
 }
 
 function drawCueBallDots(ctx, size) {
-  const dotRadius = size * 0.5 * CUE_TIP_RADIUS_RATIO;
-  const angularRadius = (dotRadius / size) * Math.PI;
-  const poleOffset = angularRadius * 1.35;
-  const minPoleV = angularRadius / Math.PI;
-  const poleV = Math.min(0.5, Math.max(minPoleV, poleOffset / Math.PI));
-  const seamInset = 0;
-  const dotPositions = [
-    { u: 0.5, v: 0.5 }, // front
-    { u: 0.25, v: 0.5 }, // left
-    { u: 0.75, v: 0.5 }, // right
-    { u: 0.5, v: poleV }, // top
-    { u: 0.5, v: 1 - poleV } // bottom
-  ];
-
-  const uvToVec3 = (u, v) => {
-    const longitude = (u - 0.5) * Math.PI * 2;
-    const latitude = (0.5 - v) * Math.PI;
-    const cosLat = Math.cos(latitude);
-    return {
-      x: Math.sin(longitude) * cosLat,
-      y: Math.sin(latitude),
-      z: Math.cos(longitude) * cosLat
-    };
-  };
-
-  const drawDot = ({ u, v }) => {
-    const latitude = (0.5 - v) * Math.PI;
-    const cosLat = Math.cos(latitude);
-    const du = angularRadius / (Math.PI * 2 * Math.max(0.12, Math.abs(cosLat)));
-    const dv = angularRadius / Math.PI;
-    const minU = Math.max(0, u - du);
-    const maxU = Math.min(1, u + du);
-    const minV = Math.max(0, v - dv);
-    const maxV = Math.min(1, v + dv);
-    const startX = Math.floor(minU * size);
-    const endX = Math.ceil(maxU * size);
-    const startY = Math.floor(minV * size);
-    const endY = Math.ceil(maxV * size);
-    const width = Math.max(1, endX - startX);
-    const height = Math.max(1, endY - startY);
-    const imageData = ctx.getImageData(startX, startY, width, height);
-    const data = imageData.data;
-    const center = uvToVec3(u, v);
-    const cosRadius = Math.cos(angularRadius);
-
-    for (let y = 0; y < height; y += 1) {
-      const vSample = (startY + y + 0.5) / size;
-      for (let x = 0; x < width; x += 1) {
-        const uSample = (startX + x + 0.5) / size;
-        const point = uvToVec3(uSample, vSample);
-        const dot =
-          center.x * point.x + center.y * point.y + center.z * point.z;
-        if (dot >= cosRadius) {
-          const idx = (y * width + x) * 4;
-          data[idx] = 220;
-          data[idx + 1] = 38;
-          data[idx + 2] = 38;
-          data[idx + 3] = 255;
-        }
-      }
-    }
-
-    ctx.putImageData(imageData, startX, startY);
-  };
-
+  // The six tracking marks sit on opposing axes. A circular cap at a
+  // sphere's pole unwraps to a strip across every longitude.
+  const ry = size * Math.asin(CUE_TIP_RADIUS_RATIO) / Math.PI;
   ctx.save();
-  dotPositions.forEach(drawDot);
-
-  // Back dot spans the seam to keep a full circle.
-  drawDot({ u: seamInset, v: 0.5 });
-  drawDot({ u: 1 - seamInset, v: 0.5 });
+  ctx.fillStyle = '#dc2626';
+  ctx.fillRect(0, 0, size, ry);
+  ctx.fillRect(0, size - ry, size, ry);
+  // Repeat the seam dot at both edges so its two halves meet.
+  for (const u of [0, 0.25, 0.5, 0.75, 1]) {
+    ctx.beginPath();
+    ctx.ellipse(size * u, size / 2, ry / 2, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
   ctx.restore();
 }
 
-function drawPoolBallTexture(ctx, size, baseColor, pattern, number) {
+function drawPoolBallTexture(ctx, size, baseColor, pattern, number, preview = false) {
   const baseHex = toHexString(baseColor);
 
   ctx.fillStyle = pattern === 'stripe' ? '#ffffff' : baseHex;
@@ -231,7 +160,11 @@ function drawPoolBallTexture(ctx, size, baseColor, pattern, number) {
   }
 
   if (Number.isFinite(number)) {
-    drawPoolNumberBadge(ctx, size, number);
+    // The rack faces along Z. Put one inlay on each end of that axis,
+    // clear of the UV seam. Flat HUD previews need a single centered face.
+    for (const u of preview ? [0.5] : [0.25, 0.75]) {
+      drawPoolNumberBadge(ctx, size, number, u);
+    }
   }
 }
 
@@ -383,7 +316,7 @@ export function createBallPreviewDataUrl({
 
   const baseColor = color ?? 0xffffff;
   if (variantKey === 'pool') {
-    drawPoolBallTexture(ctx, size, baseColor, pattern, number);
+    drawPoolBallTexture(ctx, size, baseColor, pattern, number, true);
   } else {
     drawDefaultBallTexture(ctx, size, baseColor, pattern, number);
   }
@@ -404,23 +337,21 @@ export function getBallMaterial({
     return cachedMaterial;
   }
 
-  const map = createBallTexture({
-    baseColor,
-    pattern,
-    number,
-    variantKey
-  });
+  // Plain snooker colours and unnumbered UK balls have no printed
+  // features. Use their pigment directly instead of uploading a 1K fill.
+  const plain = variantKey === 'pool' && pattern === 'solid' && !Number.isFinite(number);
+  const map = plain ? null : createBallTexture({ baseColor, pattern, number, variantKey });
 
+  // Polished phenolic resin is a dielectric. Keep overhead reflections
+  // neutral, with a narrow coat highlight over a broader gloss response.
   const material = new THREE.MeshPhysicalMaterial({
-    color: 0xffffff,
+    color: map ? 0xffffff : baseColor,
     map,
-    clearcoat: 1,
-    clearcoatRoughness: 0.03,
-    metalness: 0.24,
-    roughness: 0.08,
-    reflectivity: 0.9,
-    sheen: 0.14,
-    sheenColor: new THREE.Color(0xf8f9ff),
+    metalness: 0,
+    ior: 1.54,
+    roughness: 0.23,
+    clearcoat: 0.52,
+    clearcoatRoughness: 0.13,
     envMapIntensity: 1.05
   });
   material.needsUpdate = true;

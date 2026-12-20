@@ -13,7 +13,7 @@ import {facadeEdges} from '../tirana-city-source/sourceCore.mjs';
 import {FacadeCompletionLayer} from './FacadeCompletionLayer';
 import {COMPLETION_MESHES} from './meshData.mjs';
 import {facadeModules} from './facadeCore.mjs';
-import {HomeWindows,roomCode,roomGlass} from './homeWindows';
+import {HomeWindows,kitPaneCode,roomCode,roomGlass} from './homeWindows';
 
 it.each(['kit','housing'] as const)('defines the room light before the atmosphere uses it in %s glazing',layout=>{
   const material=roomGlass(new T.MeshStandardMaterial(),layout);
@@ -50,6 +50,33 @@ it('keeps upper room codes in sync across detail levels and leaves other glazing
       {'building:colour':'#333333'},{'building:levels':'?'}].map(tags=>({tags:{...b.tags,...tags}}))]){
     expect(facadeModules({...b,...patch}).some(p=>roomCode(p)>0)).toBe(false);
   }
+});
+
+it('retains the exposed row and the full pane code on generic walls without furnishing them',()=>{
+  const host={...b,id:'kit-test',neighbourhood:true,tags:{...b.tags,building:'yes'}};
+  const partyWalls=new WeakMap([[host.p[0],{p:host.p,h:5.5}]]);
+  const panes=facadeModules(host,{partyWalls}).filter(p=>p.glazing&&p.z>142);
+  const finish=facadeFinish(host,cityFacadeCharacter(host),{y:1.664});
+  expect(panes).toHaveLength(15);
+  const mesh=new T.InstancedMesh(new T.BoxGeometry(),new T.MeshStandardMaterial(),panes.length);
+  const original=mesh.material;
+  const root=new T.Group(),windows=new HomeWindows(root);
+  try {
+    windows.bind(mesh);
+    for(const [i,pane] of panes.entries()){
+      const code=paneCode(finish,i%5,2+Math.floor(i/5));
+      expect(pane.flat).toBeUndefined();
+      expect(roomCode(pane)).toBe(0);
+      expect(kitPaneCode(pane)).toBe(256+code);
+      windows.include(i,pane,view,true);
+      expect(mesh.geometry.getAttribute('cityBay').getX(i)).toBe(256+code);
+    }
+    windows.flush();
+    expect(root.children).toHaveLength(0);
+    for(const change of [{name:'Named'},{part:true},{tags:{...host.tags,shop:'bakery'}}]){
+      expect(facadeModules({...host,...change}).some(p=>kitPaneCode(p)>0)).toBe(false);
+    }
+  }finally{windows.dispose();mesh.dispose();mesh.geometry.dispose();original.dispose();}
 });
 
 it('keeps dedicated walls free and never mounts extra planters on balcony bays',()=>{
@@ -126,13 +153,20 @@ it('streams the original Blender kit with the same glass, day/night hooks and so
     expect(new Set(expected).size).toBeGreaterThan(10);
     expect(expected).not.toContain(0);
     expect(a.material.userData.environmentWindow).toBe(true);
-    applyWindowLighting(a.material);
+    // Racing lights the cached material before the async GLB replaces its instances.
+    expect(a.material.emissive.getHex()).toBe(0);
+    layer.setNightWindows();
+    layer.setNightWindows();
+    expect(a.material.emissive.getHex()).toBe(0xffe3b0);
+    expect(a.material.emissiveIntensity).toBe(1.15);
     const shader={...T.ShaderLib.standard};
     a.material.onBeforeCompile(shader as Parameters<typeof a.material.onBeforeCompile>[0],{} as T.WebGLRenderer);
     expect(shader.vertexShader).toContain('attribute float cityBay');
     expect(shader.fragmentShader).toContain('vec4 apartmentInterior');
     expect(shader.fragmentShader).toContain('totalEmissiveRadiance*=paneLight');
     expect(shader.fragmentShader).toContain('#ifdef TIRANA_UPPER_PANES');
+    expect(shader.fragmentShader).toContain('bay=mod(bay,256.)');
+    expect(shader.fragmentShader.match(/tiranaRoomLight\(bay\)/g)).toHaveLength(1);
     await vi.waitFor(()=>{
       expect(layer.group.userData.assetError).toBeUndefined();
       expect(layer.group.userData.source).toBe('Blender glTF kit');

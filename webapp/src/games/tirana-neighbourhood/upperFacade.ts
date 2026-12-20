@@ -144,7 +144,12 @@ vec4 tiranaPane(vec2 uvPane, vec2 pixel, float style, float seed, vec3 glassBase
   }
   // Tinted overlight and a narrow shadow cast by the crosspiece.
   tint *= 1. - .24*(1.-transom)*nearby;
-  tint = mix(framePaint*(.35+.23*step(.5,inset.y)),tint,exposed);
+  // A continuous shadow across the recessed jamb. Attenuate both
+  // daylight and room light at the edges of the physical glass.
+  float recess = min(lip.x,lip.y)-rim;
+  float stop = min(crossbar-.018,recess);
+  float contact = 1.-.46*nearby*(1.-smoothstep(.002,.047+aa,stop));
+  tint = mix(framePaint*(.35+.23*smoothstep(.08,.92,inset.y)),tint,exposed);
   float shade = 0.;
   if (!slim && seed < 16.) {
     float drop = .09 + .043*seed;
@@ -155,10 +160,10 @@ vec4 tiranaPane(vec2 uvPane, vec2 pixel, float style, float seed, vec3 glassBase
   #ifdef TIRANA_STREET_GLASS
     tint = tiranaWindowReflection(reflectionRay,sight.z,tint,exposed*(1.-shade)*(1.-.30*curtain));
   #endif
-  tint *= .53 + .47*smoothstep(.045,.175,min(edge.x,1.-uvPane.y));
+  tint *= contact*(.53 + .47*smoothstep(.045,.175,min(edge.x,1.-uvPane.y)));
   framePaint *= .64+.36*smoothstep(.004,.038,gap);
   framePaint *= 1.+.31*(1.-smoothstep(.0,rim,uvPane.y));
-  return vec4(mix(framePaint,tint,openGlass),openGlass*exposed*(1.-shade)*(1.-.46*curtain));
+  return vec4(mix(framePaint,tint,openGlass),openGlass*exposed*(1.-shade)*(1.-.46*curtain)*contact);
 }
 `;
 
@@ -172,7 +177,7 @@ export function installUpperGlass(material: MeshStandardMaterial, lightUpperOnly
   if (lightUpperOnly) material.userData.environmentWindow = true;
   const modeledGlass = material.userData.tiranaStreetGlass === true;
   const previous = material.onBeforeCompile, key = material.customProgramCacheKey();
-  material.customProgramCacheKey = () => key + ':tirana-upper-glass-v6:' + lightUpperOnly + ':' + modeledGlass;
+  material.customProgramCacheKey = () => key + ':tirana-upper-glass-v7:' + lightUpperOnly + ':' + modeledGlass;
   material.onBeforeCompile = (shader, renderer) => {
     previous.call(material, shader, renderer);
     if(modeledGlass)shader.uniforms.tiranaGlassWeather=streetGlassWeatherUniform(material);

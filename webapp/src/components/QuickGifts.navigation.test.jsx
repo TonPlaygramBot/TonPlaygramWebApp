@@ -248,3 +248,38 @@ it('ignores stale account inventory and can retry or switch safely back to the s
   expect(selectedGear('me')).toBeNull();
   expect(sendGift).not.toHaveBeenCalled();
 });
+
+it('keeps the named receipt instead of flying to a replacement after confirmed payment', async () => {
+  let finish;
+  const onGiftSent = vi.fn();
+  const onClose = vi.fn();
+  sendGift.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+  );
+  await render(popup({ onGiftSent, onClose }));
+  await tap('.qg-grid button');
+  await tap('.qg-players button');
+  await render(popup({ onGiftSent, onClose, players: [seats[0], { id: 'next', name: 'Next occupant' }] }));
+  await act(async () => finish({ success: true, giftId: 'confirmed' }));
+  expect(query('.qg-success').textContent).toContain('Sent to Ava');
+  expect(query('.tpg-flight')).toBeNull();
+  expect(onGiftSent).not.toHaveBeenCalled();
+  expect(sendGift).toHaveBeenCalledTimes(1);
+});
+
+it('a game can mount its own player in seat 1 and cheer seat 0 without touching the account', async () => {
+  const sent = vi.fn();
+  await render(
+    popup({ players: [{ index: 0, name: 'Other', isAI: true }], senderIndex: 1, onGiftSent: sent })
+  );
+  await tap('.qg-grid button');
+  await tap('.qg-players button');
+  expect(query('.tpg-flight').textContent).toContain('Cheered Other');
+  expect(sent.mock.calls[0][0]).toMatchObject({ from: 1, to: 0, practice: true });
+  expect(sendGift).not.toHaveBeenCalled();
+  await render(null);
+  expect(query('.tpg-flight')).toBeNull();
+});

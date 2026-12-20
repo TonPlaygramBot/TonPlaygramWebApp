@@ -27,8 +27,11 @@ const actors = {
 };
 const weapons = {
   polyAssaultRifle01Attack: await glb('tirana-streets/imported/polyAssaultRifle01Attack'),
+  polyShotgun01Attack: await glb('tirana-streets/imported/polyShotgun01Attack'),
   polyPistol01Attack: await glb('tirana-streets/imported/polyPistol01Attack')
 };
+
+const twoHanded = id => !id.includes('Pistol');
 
 function fixture(who, id, seat = 0, flatRail = false) {
   const scene = new T.Group(), root = new T.Group();
@@ -51,8 +54,8 @@ function fixture(who, id, seat = 0, flatRail = false) {
   idle();
   relax = restLudoHands(hands);
   idle();
-  const rifle = id.includes('Rifle');
-  const parked = prepareSnakeFirearm(weapons[id].clone(), id, rifle ? .8 : .4);
+  const supported = twoHanded(id);
+  const parked = prepareSnakeFirearm(weapons[id].clone(), id, supported ? .8 : .4);
   parked.rotation.x = (flatRail || seat % 2 ? -1 : 1) * Math.PI / 2;
   parked.scale.setScalar(seat % 2 ? .7 : 1);
   root.add(parked);
@@ -62,7 +65,7 @@ function fixture(who, id, seat = 0, flatRail = false) {
   const weapon = parked.clone();
   scene.add(weapon);
   scene.updateMatrixWorld(true);
-  const motion = createLudoWeaponMotion(hands, weapon, parked, id, rifle);
+  const motion = createLudoWeaponMotion(hands, weapon, parked, id, supported);
   const update = (ms, recoil = 0) => {
     idle();
     const carrying = motion.update(ms, timing, target, recoil, .026);
@@ -104,6 +107,15 @@ for (const who of Object.keys(actors)) for (const id of Object.keys(weapons)) {
         const actual = readSnakeWeaponContacts(weapon);
         for (const key of ['grip', 'muzzle', 'support', 'stock']) near(actual[key], contacts[key]);
       };
+      const checkClosing = ms => {
+        update(ms);
+        const curl = digit => {
+          const { bind, bone } = hands.profiles.right.fingers[digit].joints[1];
+          return bind.angleTo(bone.quaternion);
+        };
+        assert.ok(curl('Middle') > curl('Ring') && curl('Ring') > curl('Pinky'), 'staggered grip');
+      };
+      checkClosing(220);
       assert.equal(update(272), false);
       assert.equal(update(273), true);
       checkRack();
@@ -116,7 +128,7 @@ for (const who of Object.keys(actors)) for (const id of Object.keys(weapons)) {
       update(1020, 1);
       const shot = readSnakeWeaponContacts(weapon);
       rig.bones.forEach((bone, i) => near(bone.position, base[i]));
-      for (const side of id.includes('Rifle') ? ['right', 'left'] : ['right']) {
+      for (const side of twoHanded(id) ? ['right', 'left'] : ['right']) {
         const hand = rig[side + 'Hand'];
         const fingerDirection = hands.profiles[side].forward.clone().applyQuaternion(hand.getWorldQuaternion(new T.Quaternion()));
         const armDirection = world(hand).sub(world(rig[side + 'ForeArm']));
@@ -131,8 +143,16 @@ for (const who of Object.keys(actors)) for (const id of Object.keys(weapons)) {
       const skin = (chain, target) => nearestSkin(rig, chain, target) / hands.arm;
       assert.ok(skin(hands.rig.rightIndex, shot.trigger) < .028, 'trigger reaches the skinned finger pad');
       assert.ok(skin(hands.rig.rightMiddle, shot.grip) < .036, 'main grip');
-      if (id.includes('Rifle')) {
+      if (twoHanded(id)) {
         assert.ok(skin(hands.rig.leftMiddle, shot.support) < .032, 'support grip');
+        assert.ok(shot.stock.distanceTo(world(rig.rightUpperArm)) < .31 * hands.arm, 'shoulder brace');
+        // A close socket alone can also mean fingers went through the model.
+        const across = shot.muzzle.clone().sub(shot.stock).cross(shot.up).normalize();
+        const offset = digit => tipPosition(hands.rig['left' + digit]).sub(shot.support).dot(across);
+        assert.ok(offset('Thumb') < 0);
+        for (const digit of ['Index', 'Middle', 'Ring', 'Pinky']) {
+          assert.ok(offset(digit) > 0, digit + ' opposes the thumb across the fore-end');
+        }
       } else {
         assert.ok(rest[rig.bones.indexOf(rig.leftHand)].equals(rig.leftHand.matrix));
       }
@@ -144,6 +164,7 @@ for (const who of Object.keys(actors)) for (const id of Object.keys(weapons)) {
       near(world(motion.muzzle), aimed.muzzle);
       assert.equal(update(3940), false);
       checkRack();
+      checkClosing(timing.durationMs - 215);
       assert.equal(update(4300), false);
       rig.bones.forEach((bone, i) => assert.ok(rest[i].equals(bone.matrix), bone.name + ' returns to idle'));
     }
@@ -183,11 +204,11 @@ for (const who of Object.keys(actors)) {
   test(who + ' · no wrist flip or grip slip while lifting and lowering on the flat rail', () => {
     for (const id of Object.keys(weapons)) {
       const { rig, hands, weapon, update } = fixture(who, id, 1, true);
-      const rifle = id.includes('Rifle');
+      const supported = twoHanded(id);
       const previous = {};
       const check = ms => {
         update(ms);
-        for (const side of rifle ? ['left', 'right'] : ['right']) {
+        for (const side of supported ? ['left', 'right'] : ['right']) {
           const hand = rig[side + 'Hand'];
           const forward = hands.profiles[side].forward.clone().applyQuaternion(hand.getWorldQuaternion(new T.Quaternion()));
           const arm = world(hand).sub(world(rig[side + 'ForeArm']));
@@ -204,6 +225,36 @@ for (const who of Object.keys(actors)) {
       };
       for (let ms = 0; ms <= timing.preFireLeadMs; ms += 20) check(ms);
       for (let ms = timing.durationMs - 640; ms <= timing.durationMs; ms += 20) check(ms);
+    }
+  });
+
+  test(who + ' · recoil rotates about the stock or wrist and eases back to aim', () => {
+    for (const id of Object.keys(weapons)) {
+      const { rig, hands, weapon, update } = fixture(who, id, 3, true);
+      const supported = twoHanded(id);
+      const anchor = pose => supported ? pose.stock : world(rig.rightHand);
+      const axis = pose => pose.muzzle.clone().sub(pose.stock).normalize();
+      const time = timing.preFireLeadMs;
+      update(time);
+      const rest = readSnakeWeaponContacts(weapon);
+      const start = anchor(rest), forward = axis(rest);
+      let peak, previous = Infinity;
+      for (const recoil of [1, .75, .5, .25, .1, 0]) {
+        update(time + (1 - recoil) * 94, recoil);
+        const pose = readSnakeWeaponContacts(weapon);
+        const movement = anchor(pose).clone().sub(start).divideScalar(hands.arm);
+        assert.ok(movement.dot(forward) <= 1e-6, 'recoil stays behind rest');
+        assert.ok(movement.projectOnPlane(forward).length() < 1e-5, 'no sideways pivot drift');
+        const rise = axis(pose).angleTo(forward);
+        if (recoil === 1) {
+          peak = rise;
+          assert.ok(supported ? rise < .025 : rise > .04, 'wrist allows more rotation than a braced stock');
+        }
+        assert.ok(rise < previous, 'monotonic recovery');
+        if (recoil === .1) assert.ok(rise < .05 * peak, 'settles gently before the next shot');
+        if (!recoil) assert.ok(pose.muzzle.distanceTo(rest.muzzle) < 1e-6);
+        previous = rise;
+      }
     }
   });
 

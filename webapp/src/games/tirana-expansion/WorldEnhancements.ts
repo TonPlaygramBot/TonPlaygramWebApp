@@ -195,6 +195,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.residents.hour=22;
     this.transit.setNightRetail();
     this.neighbourhood.setNightRetail();
+    this.facadeCompletion.setNightWindows();
     this.dimensionalSigns.setNightRetail();
     this.buildingBrands.setNightRetail();
     this.fuelBrands.setNightRetail();

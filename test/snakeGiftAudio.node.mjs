@@ -82,12 +82,12 @@ test('delayed start reads fresh mute and ambient volume; existing offsets/timers
 
 test('Snake gift callback still animates, but delegates playback with shared mute wiring', () => {
   const file = readFileSync(new URL('../webapp/src/pages/Games/SnakeAndLadder.jsx', import.meta.url), 'utf8');
-  const begin = file.indexOf('onGiftSent={({ from, to, gift }) => {');
-  const end = file.indexOf('animation.onfinish = () => icon.remove();', begin);
+  const begin = file.indexOf('<GiftPopup');
+  const end = file.indexOf('/>', begin);
   assert.ok(begin > 0 && end > begin);
   const gift = file.slice(begin, end);
   assert.match(gift, /snakeGiftAudio\.play\(gift\.id, giftSounds\[gift\.id\], SNAKE_SFX\.bomb\)/);
-  assert.match(gift, /icon\.animate/);
+  assert.match(gift, /seatFlight\s+onGiftSent/);
   assert.doesNotMatch(gift, /new Audio|scheduleTimeout/);
   assert.match(file, /if \(nextMuted\) snakeGiftAudio\.stopAll\(\)/);
   assert.match(file, /removeEventListener\('gameMuteChanged', handler\);\s*snakeGiftAudio\.stopAll\(\)/);

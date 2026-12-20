@@ -4,7 +4,6 @@ import { installTonPlayGramArena } from '../games/shared/tonPlayGramArena.js';
 import { createArenaFramePacer } from '../games/shared/arenaFramePacer.js';
 import { bombSound } from '../assets/coreSoundData.js';
 import GiftPopup from './GiftPopup.jsx';
-import { giftSounds } from '../utils/giftSounds.js';
 import LiveVideoChatPanel from './LiveVideoChatPanel.jsx';
 import useLiveVideoChat from '../hooks/useLiveVideoChat.js';
 import { getGameVolume, isGameMuted, toggleGameMuted } from '../utils/sound.js';
@@ -344,8 +343,6 @@ export default function AirHockey3D({
   });
   const audioStartedRef = useRef(false);
   const tableSoundsRef = useRef(null);
-  const hahaSoundRef = useRef(null);
-  const bombSoundRef = useRef(null);
   const scoreRef = useRef({ left: 0, right: 0 });
   const commentaryMutedRef = useRef(commentaryMuted);
   const commentaryReadyRef = useRef(false);
@@ -808,17 +805,6 @@ export default function AirHockey3D({
     return () => window.removeEventListener('gameMuteChanged', handleMute);
   }, []);
 
-  useEffect(() => {
-    const vol = getGameVolume();
-    hahaSoundRef.current = new Audio('/assets/sounds/Haha.mp3');
-    hahaSoundRef.current.volume = vol;
-    bombSoundRef.current = new Audio(bombSound);
-    bombSoundRef.current.volume = vol;
-    return () => {
-      hahaSoundRef.current?.pause();
-      bombSoundRef.current?.pause();
-    };
-  }, []);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -1908,95 +1894,7 @@ export default function AirHockey3D({
           onClose={() => setShowGift(false)}
           players={giftPlayers}
           senderIndex={0}
-          onGiftSent={({ from, to, gift }) => {
-            const start = document.querySelector(`[data-player-index="${from}"]`);
-            const end = document.querySelector(`[data-player-index="${to}"]`);
-            if (start && end) {
-              const s = start.getBoundingClientRect();
-              const e = end.getBoundingClientRect();
-              const cx = window.innerWidth / 2;
-              const cy = window.innerHeight / 2;
-              let icon;
-              if (typeof gift.icon === 'string' && gift.icon.match(/\.(png|jpg|jpeg|webp|svg)$/)) {
-                icon = document.createElement('img');
-                icon.src = gift.icon;
-                icon.className = 'w-5 h-5';
-              } else {
-                icon = document.createElement('div');
-                icon.textContent = gift.icon;
-                icon.style.fontSize = '24px';
-              }
-              icon.style.position = 'fixed';
-              icon.style.left = '0px';
-              icon.style.top = '0px';
-              icon.style.pointerEvents = 'none';
-              icon.style.transform = `translate(${s.left + s.width / 2}px, ${s.top + s.height / 2}px) scale(1)`;
-              icon.style.zIndex = '9999';
-              document.body.appendChild(icon);
-              const giftSound = giftSounds[gift.id];
-              if (gift.id === 'laugh_bomb' && !muted) {
-                bombSoundRef.current.currentTime = 0;
-                bombSoundRef.current.play().catch(() => {});
-                hahaSoundRef.current.currentTime = 0;
-                hahaSoundRef.current.play().catch(() => {});
-                setTimeout(() => {
-                  hahaSoundRef.current.pause();
-                }, 5000);
-              } else if (gift.id === 'coffee_boost' && !muted) {
-                const audio = new Audio(giftSound);
-                audio.volume = getGameVolume();
-                audio.currentTime = 4;
-                audio.play().catch(() => {});
-                setTimeout(() => {
-                  audio.pause();
-                }, 4000);
-              } else if (gift.id === 'baby_chick' && !muted) {
-                const audio = new Audio(giftSound);
-                audio.volume = getGameVolume();
-                audio.play().catch(() => {});
-              } else if (gift.id === 'magic_trick' && !muted) {
-                const audio = new Audio(giftSound);
-                audio.volume = getGameVolume();
-                audio.play().catch(() => {});
-                setTimeout(() => {
-                  audio.pause();
-                }, 4000);
-              } else if (gift.id === 'fireworks' && !muted) {
-                const audio = new Audio(giftSound);
-                audio.volume = getGameVolume();
-                audio.play().catch(() => {});
-                setTimeout(() => {
-                  audio.pause();
-                }, 6000);
-              } else if (gift.id === 'surprise_box' && !muted) {
-                const audio = new Audio(giftSound);
-                audio.volume = getGameVolume();
-                audio.play().catch(() => {});
-                setTimeout(() => {
-                  audio.pause();
-                }, 5000);
-              } else if (gift.id === 'bullseye' && !muted) {
-                const audio = new Audio(giftSound);
-                audio.volume = getGameVolume();
-                setTimeout(() => {
-                  audio.play().catch(() => {});
-                }, 2500);
-              } else if (giftSound && !muted) {
-                const audio = new Audio(giftSound);
-                audio.volume = getGameVolume();
-                audio.play().catch(() => {});
-              }
-              const animation = icon.animate(
-                [
-                  { transform: `translate(${s.left + s.width / 2}px, ${s.top + s.height / 2}px) scale(1)` },
-                  { transform: `translate(${cx}px, ${cy}px) scale(3)`, offset: 0.5 },
-                  { transform: `translate(${e.left + e.width / 2}px, ${e.top + e.height / 2}px) scale(1)` }
-                ],
-                { duration: 3500, easing: 'linear' }
-              );
-              animation.onfinish = () => icon.remove();
-            }
-          }}
+          seatFlight muted={muted} bombSound={bombSound}
         />
       </div>
       {gameOver && (

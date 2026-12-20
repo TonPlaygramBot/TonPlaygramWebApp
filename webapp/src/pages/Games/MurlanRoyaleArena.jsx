@@ -59,7 +59,6 @@ import {
   BATTLE_ROYALE_SHARED_TABLE_THEME_OPTIONS as TABLE_THEMES
 } from '../../config/battleRoyaleSharedInventory.js';
 import { MURLAN_CHARACTER_THEMES, DEFAULT_MURLAN_CHARACTER_INDEX } from '../../config/murlanCharacterThemes.js';
-import { giftSounds } from '../../utils/giftSounds.js';
 import { getAvatarUrl } from '../../utils/avatarUtils.js';
 import { getGameVolume, isGameMuted } from '../../utils/sound.js';
 import {
@@ -3473,12 +3472,6 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
     if (turnSound) {
       turnSound.volume = baseVolume * 0.55;
     }
-    if (bombSoundRef.current) {
-      bombSoundRef.current.volume = baseVolume;
-    }
-    if (hahaSoundRef.current) {
-      hahaSoundRef.current.volume = baseVolume;
-    }
   }, [muted]);
 
   useEffect(() => {
@@ -3933,8 +3926,6 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
     appearance: { ...DEFAULT_APPEARANCE }
   });
   const soundsRef = useRef({ card: null, turn: null });
-  const bombSoundRef = useRef(null);
-  const hahaSoundRef = useRef(null);
   const audioStateRef = useRef({ tableIds: [], activePlayer: null, status: null, initialized: false });
   const prevStateRef = useRef(null);
   const tableBuildTokenRef = useRef(0);
@@ -4933,27 +4924,6 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
     };
   }, []);
 
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof Audio === 'undefined') return undefined;
-    const bomb = new Audio(bombSound);
-    const haha = new Audio('/assets/sounds/Haha.mp3');
-    bomb.preload = 'auto';
-    haha.preload = 'auto';
-    const baseVolume = getGameVolume();
-    bomb.volume = baseVolume;
-    haha.volume = baseVolume;
-    bombSoundRef.current = bomb;
-    hahaSoundRef.current = haha;
-    return () => {
-      [bomb, haha].forEach((audio) => {
-        if (!audio) return;
-        audio.pause();
-        audio.src = '';
-      });
-      bombSoundRef.current = null;
-      hahaSoundRef.current = null;
-    };
-  }, []);
 
   useEffect(() => {
     const prev = audioStateRef.current;
@@ -6331,97 +6301,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
           onClose={() => setShowGift(false)}
           players={giftPlayers}
           senderIndex={humanPlayerIndex}
-          onGiftSent={({ from, to, gift }) => {
-            const start = document.querySelector(`[data-player-index="${from}"]`);
-            const end = document.querySelector(`[data-player-index="${to}"]`);
-            if (start && end) {
-              const s = start.getBoundingClientRect();
-              const e = end.getBoundingClientRect();
-              const cx = window.innerWidth / 2;
-              const cy = window.innerHeight / 2;
-              let icon;
-              if (typeof gift.icon === 'string' && gift.icon.match(/\.(png|jpg|jpeg|webp|svg)$/)) {
-                icon = document.createElement('img');
-                icon.src = gift.icon;
-                icon.className = 'w-5 h-5';
-              } else {
-                icon = document.createElement('div');
-                icon.textContent = gift.icon;
-                icon.style.fontSize = '24px';
-              }
-              icon.style.position = 'fixed';
-              icon.style.left = '0px';
-              icon.style.top = '0px';
-              icon.style.pointerEvents = 'none';
-              icon.style.transform = `translate(${s.left + s.width / 2}px, ${s.top + s.height / 2}px) scale(1)`;
-              icon.style.zIndex = '9999';
-              document.body.appendChild(icon);
-              const giftSound = giftSounds[gift.id];
-              if (gift.id === 'laugh_bomb' && !muted) {
-                if (bombSoundRef.current && hahaSoundRef.current) {
-                  bombSoundRef.current.currentTime = 0;
-                  bombSoundRef.current.play().catch(() => {});
-                  hahaSoundRef.current.currentTime = 0;
-                  hahaSoundRef.current.play().catch(() => {});
-                  setTimeout(() => {
-                    hahaSoundRef.current?.pause();
-                  }, 5000);
-                }
-              } else if (gift.id === 'coffee_boost' && !muted) {
-                const audio = new Audio(giftSound);
-                audio.volume = getGameVolume();
-                audio.currentTime = 4;
-                audio.play().catch(() => {});
-                setTimeout(() => {
-                  audio.pause();
-                }, 4000);
-              } else if (gift.id === 'baby_chick' && !muted) {
-                const audio = new Audio(giftSound);
-                audio.volume = getGameVolume();
-                audio.play().catch(() => {});
-              } else if (gift.id === 'magic_trick' && !muted) {
-                const audio = new Audio(giftSound);
-                audio.volume = getGameVolume();
-                audio.play().catch(() => {});
-                setTimeout(() => {
-                  audio.pause();
-                }, 4000);
-              } else if (gift.id === 'fireworks' && !muted) {
-                const audio = new Audio(giftSound);
-                audio.volume = getGameVolume();
-                audio.play().catch(() => {});
-                setTimeout(() => {
-                  audio.pause();
-                }, 6000);
-              } else if (gift.id === 'surprise_box' && !muted) {
-                const audio = new Audio(giftSound);
-                audio.volume = getGameVolume();
-                audio.play().catch(() => {});
-                setTimeout(() => {
-                  audio.pause();
-                }, 5000);
-              } else if (gift.id === 'bullseye' && !muted) {
-                const audio = new Audio(giftSound);
-                audio.volume = getGameVolume();
-                setTimeout(() => {
-                  audio.play().catch(() => {});
-                }, 2500);
-              } else if (giftSound && !muted) {
-                const audio = new Audio(giftSound);
-                audio.volume = getGameVolume();
-                audio.play().catch(() => {});
-              }
-              const animation = icon.animate(
-                [
-                  { transform: `translate(${s.left + s.width / 2}px, ${s.top + s.height / 2}px) scale(1)` },
-                  { transform: `translate(${cx}px, ${cy}px) scale(3)`, offset: 0.5 },
-                  { transform: `translate(${e.left + e.width / 2}px, ${e.top + e.height / 2}px) scale(1)` },
-                ],
-                { duration: 3500, easing: 'linear' },
-              );
-              animation.onfinish = () => icon.remove();
-            }
-          }}
+          seatFlight muted={muted} bombSound={bombSound}
         />
       </div>
       <div className="pointer-events-auto">
