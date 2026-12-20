@@ -1,12 +1,13 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { ChevronsUp, ChevronLeft, ChevronRight, CirclePause, Zap } from 'lucide-react';
+import { ChevronsUp, ChevronLeft, ChevronRight, CirclePause, Package, Rocket, Shield, TriangleAlert, Wind, Wrench, Zap } from 'lucide-react';
 import {DRIFT_TIERS, driftTier} from './arcadeRules.mjs';
-import {pedalAt,pedalLayout,steeringStickInput,type Pedal,type SteeringProfile} from './heldRaceInput.mjs';
+import {pedalAt,pedalLayout,readSteeringGas,steeringGasOwner,steeringStickInput,type Pedal,type SteeringProfile} from './heldRaceInput.mjs';
 import type {RaceItemCues, RaceItemKind} from './raceItems.mjs';
 type Contact = {
   key:string; value:number|boolean; startY:number; sliding?:boolean;
   pedal?:Pedal; layout?:ReturnType<typeof pedalLayout>;
 };
+const pickupIcons={rocket:Rocket,shield:Shield,boost:Zap,hazard:TriangleAlert,tireRepair:Wrench};
 type Props = { steeringProfile?:SteeringProfile; showPickups?:boolean; hold: (id:string,key:string,value:number|boolean)=>void; release:(id:string)=>void; boost:number; drifting?:boolean; driftCharge?:number; turbo?:number; boostEvent?:number; reversing?:boolean; disabled?:boolean; raceItem?:RaceItemKind|null; itemShield?:number; tireDamage?:number; raceItemCues?:RaceItemCues };
 
 /** Tirana Streets-style analogue steering stick plus independent pedals.
@@ -18,20 +19,45 @@ export function KartControls({hold,release,showPickups=true,steeringProfile='bal
   const pointers=useRef(new Map<number,Contact>());
   const stickOwner=useRef<number|null>(null),stickKnob=useRef<HTMLSpanElement>(null);
   const stickDrift=useRef(false);
+  const [steeringGas,setSteeringGas]=useState(readSteeringGas);
+  const stickPedal=useRef<'gas'|'coast'|'off'>('off');
+  const feedback=useRef<'gas'|'coast'|'off'>('off');
+  const [assist,setAssist]=useState<'gas'|'coast'|'off'>('off');
+  const assisting=assist==='gas';
   const callbacks = useRef({hold,release}); callbacks.current = {hold,release};
   const [pressed,setPressed] = useState<string[]>([]);
-  const publish = () => setPressed([...pointers.current.values()].map(p=>p.key+':'+p.value));
+  const syncGas=()=>{
+    let next=stickOwner.current!==null&&!disabled?stickPedal.current:'off';
+    // A pedal touch owns the full gesture, including its neutral strip.
+    for(const contact of pointers.current.values())if(contact.pedal)next='off';
+    if(next===feedback.current)return;
+    if(next==='gas')callbacks.current.hold(steeringGasOwner,'throttle',true);
+    else if(feedback.current==='gas')callbacks.current.release(steeringGasOwner);
+    feedback.current=next;
+    setAssist(next);
+  };
+  const publish = () => {
+    syncGas();
+    setPressed([...pointers.current.values()].map(p=>p.key+':'+p.value));
+  };
   const resetStick=()=>{
     if(stickOwner.current!==null){callbacks.current.release(`control:${stickOwner.current}`);callbacks.current.release(`gesture:${stickOwner.current}`);}
     stickOwner.current=null;
     stickDrift.current=false;
+    stickPedal.current='off';
+    syncGas();
     if(stickKnob.current){
       stickKnob.current.style.transform='translate(0px,0px)';
+      stickKnob.current.parentElement?.style.removeProperty('--rack-angle');
       delete stickKnob.current.dataset.drift;
     }
   };
-  const finish = (id:number) => {
-    if(!pointers.current.has(id))return;
+  const finish = (id:number,cancelled=false) => {
+    const contact=pointers.current.get(id);
+    if(!contact)return;
+    // An interrupted pedal gesture or reversing should not launch the kart
+    // forward. A fresh stick contact (or manual gas) is needed to drive again.
+    if(contact.pedal&&(cancelled||reversing))stickPedal.current='off';
     callbacks.current.release(`control:${id}`);callbacks.current.release(`gesture:${id}`);
     pointers.current.delete(id); publish();
   };
@@ -47,6 +73,7 @@ export function KartControls({hold,release,showPickups=true,steeringProfile='bal
     window.addEventListener('orientationchange',clear);
     document.addEventListener('visibilitychange',hide);
     if(disabled)clear();
+    else setSteeringGas(readSteeringGas());
     return ()=>{
       clear();
       window.removeEventListener('blur',clear);
@@ -55,7 +82,14 @@ export function KartControls({hold,release,showPickups=true,steeringProfile='bal
       document.removeEventListener('visibilitychange',hide);
     };
   },[disabled]);
-  useEffect(()=>{resetStick();},[steeringProfile]);
+  useEffect(()=>{resetStick();},[steeringProfile,steeringGas]);
+  useEffect(()=>{
+    // Reverse can also originate from a keyboard while a thumb is steering.
+    if(reversing){
+      stickPedal.current='off';
+      syncGas();
+    }
+  },[reversing]);
   useEffect(()=>{
     if(!showPickups||!raceItem){for(const [id,p] of pointers.current){if(p.key==='useItem')finish(id);}}
   },[raceItem,showPickups]);
@@ -69,7 +103,14 @@ export function KartControls({hold,release,showPickups=true,steeringProfile='bal
     // The thumb can move straight up to drift without losing steering lock.
     // Clamp the drawn knob to its circle and evaluate each axis independently.
     const steer=steeringStickInput(dx/radius,steeringProfile);
+    // The knob follows the raw thumb, the rim shows the shaped steering value.
+    e.currentTarget.style.setProperty('--rack-angle',`${steer*66}deg`);
     callbacks.current.hold(`control:${e.pointerId}`,'steer',steer);
+    if(stickPedal.current!=='off'){
+      const coast=dy>radius*(stickPedal.current==='coast' ? .32 : .60);
+      stickPedal.current=coast?'coast':'gas';
+      syncGas();
+    }
     const slide=dy < -radius*(stickDrift.current ? .36 : .62);
     if(slide!==stickDrift.current){
       stickDrift.current=slide;
@@ -116,12 +157,12 @@ export function KartControls({hold,release,showPickups=true,steeringProfile='bal
       publish();
     },
     onPointerUp:(e:React.PointerEvent<HTMLButtonElement>)=>finish(e.pointerId),
-    onPointerCancel:(e:React.PointerEvent<HTMLButtonElement>)=>finish(e.pointerId),
-    onLostPointerCapture:(e:React.PointerEvent<HTMLButtonElement>)=>finish(e.pointerId)
+    onPointerCancel:(e:React.PointerEvent<HTMLButtonElement>)=>finish(e.pointerId,true),
+    onLostPointerCapture:(e:React.PointerEvent<HTMLButtonElement>)=>finish(e.pointerId,true)
   });
   const active=(key:string,value:number|boolean=true)=>pressed.includes(key+':'+value)?' is-active':'';
   const boostHeld=[...pointers.current.values()].some(p=>p.sliding);
-  const pedal=active('brake')?'brake':active('throttle')?'gas':active('coast')?'coast':undefined;
+  const pedal=active('brake')?'brake':active('throttle')?'gas':active('coast')?'coast':assist==='off'?undefined:assist;
   const energy=Math.round(Math.max(0,Math.min(100,boost)));
   const label=turbo>0?'TURBO':'BOOST';
   const charge=drifting && Number.isFinite(driftCharge)?Math.max(0,driftCharge):0;
@@ -131,15 +172,24 @@ export function KartControls({hold,release,showPickups=true,steeringProfile='bal
   const itemLabel=raceItem==='rocket'?'SHOOT':raceItem==='tireRepair'?'REPAIR':raceItem==='hazard'?'TRAP':raceItem?.toUpperCase()||'PICKUP';
   const itemAction=raceItem==='rocket'?'Shoot arcade pickup':raceItem==='tireRepair'?'Repair punctured tires':raceItem==='hazard'?'Drop virtual tire trap':raceItem?`Use ${raceItem} pickup`:'Collect a race pickup';
   const warning=raceItemCues?.incoming;
+  const ItemIcon=raceItem&&pickupIcons[raceItem]||Package;
   return <div className="kart-controls" aria-label="Kart driving controls" data-pedal={pedal}>
     <span className="kart-drift-status" id={pedalHelpId}>Slide between gas and brake. The middle coasts. Press drift directly to drift.</span>
     {pedal&&<span className="kart-pedal-track" aria-hidden="true"><i/></span>}
-    <div className="kart-steering-stick" role="group" aria-label="Steering joystick; slide up to drift"
-      onPointerDown={e=>{if(disabled||stickOwner.current!==null||(e.pointerType==='mouse'&&e.button!==0))return;e.preventDefault();stickOwner.current=e.pointerId;e.currentTarget.setPointerCapture(e.pointerId);moveStick(e);}}
+    <div className="kart-steering-stick" role="group" aria-label={steeringGas?'Steering joystick, hold for gas, pull down to coast, slide up to drift':'Steering joystick; slide up to drift'}
+      onPointerDown={e=>{
+        if(disabled||stickOwner.current!==null||(e.pointerType==='mouse'&&e.button!==0))return;
+        e.preventDefault();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        stickOwner.current=e.pointerId;
+        stickPedal.current=steeringGas&&!reversing?'gas':'off';
+        moveStick(e);
+      }}
       onPointerMove={moveStick} onPointerUp={endStick} onPointerCancel={endStick} onLostPointerCapture={endStick}>
       <ChevronLeft size={18} aria-hidden="true"/>
       <ChevronRight size={18} aria-hidden="true"/>
       <span ref={stickKnob} aria-hidden="true"><ChevronsUp size={22}/></span>
+      {steeringGas&&<small aria-hidden="true" data-powered={assisting}>AUTO</small>}
     </div>
     <button ref={brakeButton} aria-describedby={pedalHelpId} disabled={disabled} className={`kart-brake kart-center-control${active('brake')}`} {...touch('brake',true)} aria-label="Brake; keep held after stopping to reverse"><CirclePause size={19} aria-hidden="true"/>{reversing?'REV':'BRAKE'}</button>
     <div className="kart-right-controls">
@@ -147,22 +197,23 @@ export function KartControls({hold,release,showPickups=true,steeringProfile='bal
         {warning?'INCOMING ROCKET'+' · '+(itemShield>0?'SHIELD ACTIVE':raceItem==='shield'?'USE SHIELD':'MOVE CLEAR'):(raceItem==='tireRepair'?'PUNCTURE · TAP REPAIR':'PUNCTURE · SLOWER')}
       </span>}
       {showPickups&&<button disabled={disabled||!raceItem||(raceItem==='tireRepair'&&tireDamage<=0)} className="kart-item" {...touch('useItem',true)} aria-label={itemAction}>
-        <span>{raceItem==='rocket'?'🚀':raceItem==='shield'?'🛡':raceItem==='boost'?'⚡':raceItem==='hazard'?'△':raceItem==='tireRepair'?'✚':'◇'}</span>
+        <ItemIcon size={18} aria-hidden="true"/>
         <b>{itemLabel}</b>
         {itemShield>0&&<small>SHIELD {Math.ceil(itemShield)}s</small>}
       </button>}
       <button disabled={disabled} className={`kart-boost${boostHeld?' is-active':active('boost')}${turbo>0?' is-turbo':''}${energy<1?' is-empty':''}`} {...touch('boost',true)} aria-label={`${label}; hold while accelerating; ${energy}% energy`}>
-        <Zap size={18}/><span aria-live="polite">{label}</span><i style={{width:`${energy}%`}}/>
+        <Zap size={16} aria-hidden="true"/><span aria-live="polite">{label}</span><small aria-hidden="true">{energy}%</small><i style={{width:`${energy}%`}}/>
         {boostEvent>0&&<em key={boostEvent} className="kart-boost-pickup" aria-hidden="true"/>}
       </button>
       <div className="kart-pedal-controls">
         <button disabled={disabled} className={`kart-drift${drifting?' is-active':active('drift')}`} {...touch('drift',true)} data-drift-tier={drifting?tier:undefined} aria-label="Hold drift while steering; release to trigger a charged turbo" aria-describedby={driftStatusId}>
+          {!drifting&&<Wind size={19} aria-hidden="true"/>}
           <span>{drifting?(tier?'RELEASE':'CHARGE'):'DRIFT'}</span>
           {drifting && tier>0 && <small>{tierLabel}</small>}
           {drifting && <i aria-hidden="true" style={{width:`${chargePercent}%`}}/>}
         </button>
         <span className="kart-drift-status" id={driftStatusId} role="status">{drifting?(tier?`${tierLabel} turbo ready. Release drift.`:'Charging drift.'):''}</span>
-        <button ref={gasButton} aria-describedby={pedalHelpId} disabled={disabled} className={`kart-gas${active('throttle')}`} {...touch('throttle',true)} aria-label="Hold gas to accelerate; slide up to boost"><ChevronsUp size={20} aria-hidden="true"/>GAS</button>
+        <button ref={gasButton} aria-describedby={pedalHelpId} disabled={disabled} className={`kart-gas${assisting?' is-active':active('throttle')}`} {...touch('throttle',true)} aria-label="Hold gas to accelerate; slide up to boost"><ChevronsUp size={20} aria-hidden="true"/>GAS</button>
       </div>
     </div>
   </div>;

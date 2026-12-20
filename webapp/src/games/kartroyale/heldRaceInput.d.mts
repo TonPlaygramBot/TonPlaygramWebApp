@@ -1,6 +1,9 @@
 import type {Input} from './simulation.mjs';
 export type SteeringProfile='balanced'|'precision'|'quick';
 export const steeringProfileKey:string;
+export const steeringGasOwner:string;
+export function readSteeringGas():boolean;
+export function saveSteeringGas(on:boolean):void;
 export function steeringProfile(value:unknown):SteeringProfile;
 export function readSteeringProfile():SteeringProfile;
 export function steeringStickInput(value:number,profile?:SteeringProfile):number;

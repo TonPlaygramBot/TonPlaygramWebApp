@@ -4,6 +4,26 @@ const STEERING_PROFILES=Object.freeze({
   quick:{dead:.055,range:.945,exponent:1.0}
 });
 export const steeringProfileKey='racingRoyal.steeringProfile';
+const steeringGasKey='racingRoyal.steeringGas';
+export const steeringGasOwner='steering:gas';
+
+// Private WebViews can disallow persistent storage. Keep the opt-in for this
+// session if that happens, without requiring storage access during a race.
+let sessionGas;
+export function readSteeringGas() {
+  if(sessionGas!==undefined)return sessionGas;
+  try{return globalThis.localStorage?.getItem(steeringGasKey)==='on';}
+  catch{return false;}
+}
+export function saveSteeringGas(on) {
+  sessionGas=on===true;
+  try{
+    if(globalThis.localStorage){
+      globalThis.localStorage.setItem(steeringGasKey,sessionGas?'on':'off');
+      sessionGas=undefined;
+    }
+  }catch{}
+}
 
 export function steeringProfile(value) {
   return typeof value==='string'&&Object.hasOwn(STEERING_PROFILES,value) ? value : 'balanced';
@@ -20,7 +40,14 @@ export function steeringStickInput(value, profile='balanced') {
   const magnitude = Math.abs(value);
   if(magnitude>=1)return Math.sign(value);
   const {dead,range,exponent}=STEERING_PROFILES[steeringProfile(profile)];
-  return magnitude<=dead ? 0 : Math.sign(value)*((magnitude-dead)/range)**exponent;
+  if(magnitude<=dead)return 0;
+  const travel=(magnitude-dead)/range;
+  // Compress small corrections near centre, then blend back into the old
+  // response by 70% travel. This preserves countersteer and full-lock drift.
+  const progress=Math.min(1,travel/.70);
+  const ease=progress*progress*(3-2*progress);
+  const soften=profile==='quick' ? 0 : profile==='precision' ? .32 : .22;
+  return Math.sign(value)*travel**exponent*(1-soften*(1-ease));
 }
 
 /** Independent owners preserve multi-touch chords and keyboard + touch input. */
@@ -38,10 +65,14 @@ export function createHeldRaceInput() {
     clear(){owners.clear();},
     read(){
       const input={steer:0,throttle:false,brake:false,boost:false,drift:false,reverse:false,recover:false,shield:false,fire:false,useItem:false};
+      const assisted=owners.get(steeringGasOwner);
       for(const item of owners.values()){
+        if(item===assisted&&item.key==='throttle')continue;
         if(item.key==='steer')input.steer+=item.value;
         else input[item.key] ||= item.value;
       }
+      // The keyboard may apply brakes independently of a captured stick.
+      if(assisted?.key==='throttle'&&assisted.value&&!input.brake&&!input.reverse)input.throttle=true;
       input.steer=Math.max(-1,Math.min(1,input.steer));return input;
     }
   };

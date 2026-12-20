@@ -2,7 +2,8 @@ import React, {act} from 'react';
 import {createRoot} from 'react-dom/client';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {KartControls} from './KartControls';
-import {createHeldRaceInput} from './heldRaceInput.mjs';
+import {SteeringSetup} from './SteeringSetup';
+import {createHeldRaceInput,readSteeringGas,saveSteeringGas,steeringStickInput} from './heldRaceInput.mjs';
 
 let host,root,input;
 beforeEach(()=>{
@@ -16,6 +17,7 @@ afterEach(()=>{
   act(()=>root.unmount());
   host.remove();
   vi.restoreAllMocks();
+  localStorage.removeItem('racingRoyal.steeringGas');
   delete globalThis.IS_REACT_ACT_ENVIRONMENT;
 });
 function mount(props={}){
@@ -215,4 +217,126 @@ it('changes only touch response, resets captured aim, and keeps full travel in e
   expect(input.read()).toMatchObject({steer:1,drift:true});
   evt(stick,'pointercancel',2);
   expect(input.read()).toMatchObject({steer:0,drift:false});
+});
+
+it('opts into gas with steering from pause and preserves it when re-opening the settings',()=>{
+  const render=paused=>act(()=>root.render(<>
+    <KartControls disabled={paused} hold={input.hold} release={input.release} boost={40}/>
+    {paused&&<SteeringSetup mode="balanced" select={()=>{}}/>}
+  </>));
+  render(false);
+  expect(readSteeringGas()).toBe(false);
+  render(true);
+  act(()=>host.querySelector('[role=switch]').click());
+  expect(readSteeringGas()).toBe(true);
+  render(false);
+  const {stick}=pedalLayout();
+  expect(input.read().throttle).toBe(false);
+  evt(stick,'pointerdown',11,50,674);
+  expect(input.read()).toMatchObject({throttle:true,steer:0});
+  render(true);
+  expect(input.read().throttle).toBe(false);
+  expect(host.querySelector('[role=switch]').checked).toBe(true);
+  act(()=>host.querySelector('[role=switch]').click());
+  render(false);
+  evt(stick,'pointerdown',12,50,674);
+  expect(input.read().throttle).toBe(false);
+});
+
+it('supports a one-thumb corner with coasting, a drift and a pickup without a stuck pedal',()=>{
+  saveSteeringGas(true);
+  mount({raceItem:'rocket'});
+  const {stick}=pedalLayout();
+  const pickup=host.querySelector('.kart-item');
+  pickup.setPointerCapture=vi.fn();
+  evt(stick,'pointerdown',1,90,674);
+  expect(stick.style.getPropertyValue('--rack-angle')).toBe('66deg');
+  evt(pickup,'pointerdown',2);
+  expect(input.read()).toMatchObject({useItem:true,steer:1,throttle:true});
+  evt(pickup,'pointerup',2);
+  evt(stick,'pointermove',1,90,706);
+  expect(input.read()).toMatchObject({useItem:false,steer:1,throttle:false});
+  expect(host.querySelector('.kart-controls').dataset.pedal).toBe('coast');
+  evt(stick,'pointermove',1,90,693);
+  expect(input.read().throttle).toBe(false);
+  evt(stick,'pointermove',1,90,640);
+  expect(input.read()).toMatchObject({steer:1,throttle:true,drift:true});
+  evt(stick,'pointerup',1);
+  expect(input.read()).toMatchObject({steer:0,throttle:false,drift:false});
+  expect(stick.style.getPropertyValue('--rack-angle')).toBe('');
+});
+
+it('gives pedals and keyboard priority over gas assist and never launches after cancellation or reverse',()=>{
+  saveSteeringGas(true);
+  mount();
+  const {stick,gas,brake,xGas,xBrake,xCoast}=pedalLayout();
+  evt(stick,'pointerdown',1,90,674);
+  input.hold('key:down','brake',true);
+  expect(input.read()).toMatchObject({brake:true,throttle:false});
+  input.release('key:down');
+  evt(gas,'pointerdown',2,xGas,692);
+  evt(gas,'pointermove',2,xCoast,692);
+  expect(input.read().throttle).toBe(false);
+  evt(gas,'pointermove',2,xBrake,692);
+  expect(input.read()).toMatchObject({throttle:false,brake:true});
+  evt(gas,'pointerup',2);
+  expect(input.read()).toMatchObject({throttle:true,brake:false});
+  evt(brake,'pointerdown',3,xBrake,692);
+  evt(brake,'pointercancel',3);
+  evt(stick,'pointermove',1,70,674);
+  expect(input.read()).toMatchObject({throttle:false,brake:false});
+  evt(stick,'pointerup',1);
+  evt(stick,'pointerdown',4,90,674);
+  evt(brake,'pointerdown',5,xBrake,692);
+  mount({reversing:true});
+  evt(brake,'pointerup',5);
+  evt(stick,'pointermove',4,90,674);
+  expect(input.read()).toMatchObject({throttle:false,brake:false});
+  evt(stick,'pointerup',4);
+  mount();
+  evt(stick,'pointerdown',6,90,674);
+  input.hold('key:r','reverse',true);
+  mount({reversing:true});
+  input.release('key:r');
+  expect(input.read()).toMatchObject({throttle:false,reverse:false,steer:1});
+});
+
+it('drops assisted acceleration on lost capture, page hide and pause without consuming manual gas',()=>{
+  saveSteeringGas(true);
+  mount();
+  const {stick,gas,xGas}=pedalLayout();
+  evt(stick,'pointerdown',1,50,674);
+  evt(gas,'pointerdown',2,xGas,692);
+  evt(stick,'lostpointercapture',1);
+  expect(input.read().throttle).toBe(true);
+  evt(gas,'pointerup',2);
+  expect(input.read().throttle).toBe(false);
+  for(const type of ['lostpointercapture','pointercancel','pagehide','pause']){
+    evt(stick,'pointerdown',3,90,674);
+    expect(input.read().throttle).toBe(true);
+    if(type==='pause'){mount({disabled:true});mount();}
+    else if(type==='pagehide')act(()=>window.dispatchEvent(new Event(type)));
+    else evt(stick,type,3);
+    evt(stick,'pointermove',3,90,674);
+    expect(input.read()).toMatchObject({throttle:false,steer:0});
+  }
+});
+
+it('softens small corrections, preserves quick steering and blends back to full lock',()=>{
+  for(const sign of [-1,1]){
+    const travel=.24;
+    const sample=steeringStickInput(sign*(.08+.92*travel));
+    expect(Math.abs(sample)).toBeLessThan(travel**1.25);
+    expect(steeringStickInput(sign*(.055+.945*travel),'quick')).toBeCloseTo(sign*travel);
+    expect(steeringStickInput(sign*(.08+.92*.8))).toBeCloseTo(sign*.8**1.25);
+    for(const profile of ['balanced','precision','quick']){
+      let previous=0;
+      for(let i=0;i<=100;i++){
+        const response=steeringStickInput(sign*i/100,profile);
+        expect(sign*response).toBeGreaterThanOrEqual(previous);
+        previous=sign*response;
+      }
+      expect(previous).toBe(1);
+    }
+  }
 });

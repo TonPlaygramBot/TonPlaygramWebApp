@@ -20,7 +20,7 @@
 
 .rr-remake .kr-mode-list{grid-template-columns:repeat(2,minmax(0,1fr))}
 .kart-controls .kart-item{min-height:46px;gap:6px;color:#f5fbd9;background:#283b20ed;border-color:#b5dd7255;position:relative;flex-wrap:wrap;padding:5px 8px}
-.kart-item span{font-size:19px}.kart-item b{font-size:11px;letter-spacing:.05em}.kart-item small{width:100%;font-size:9px;color:#78dfff}.kart-item:disabled{opacity:.5}
+.kart-item b{font-size:11px;letter-spacing:.05em}.kart-item small{width:100%;font-size:9px;color:#78dfff}.kart-item:disabled{opacity:.5}
 
 /* Charge belongs on the drift pedal; the separate boost bar always shows energy. */
 .kart-controls .kart-drift{position:relative;overflow:hidden;flex-direction:column;gap:3px;--drift-tier-color:#fce7a6}
@@ -109,4 +109,67 @@
 .kart-controls :is(.kart-gas,.kart-brake):active:not(.is-active) {transform:none}
 @media (prefers-reduced-motion:no-preference) {
   .kart-pedal-track i {transition:left .08s ease-out}
+}
+
+/* Reserve the knob and the pedal faces for real input feedback. */
+.kart-controls .kart-steering-stick > small {
+  position:absolute;
+  bottom:7%;
+  pointer-events:none;
+  color:#e0ecf5;
+  text-shadow:0 1px 2px #041a26;
+  font:800 10px/1 system-ui,sans-serif;
+  letter-spacing:.07em;
+}
+.kart-controls .kart-steering-stick > small[data-powered=true] { color:#ccff85; }
+.kart-controls .kart-steering-stick > span { z-index:1; }
+.kart-controls .kart-steering-stick::before {
+  content:'';
+  position:absolute;
+  width:8px;
+  top:0;
+  bottom:50%;
+  left:calc(50% - 4px);
+  transform-origin:bottom center;
+  pointer-events:none;
+  transform:rotate(var(--rack-angle,0deg));
+  background:linear-gradient(#aeeeff,#aeeeff) center top / 8px 4px no-repeat;
+}
+.kart-controls .kart-drift { font-size:clamp(10px,3.1vw,13px); }
+.kart-controls .kart-boost {
+  font-size:clamp(12px,3vw,14px);
+  gap:4px;
+  font-variant-numeric:tabular-nums;
+  padding-bottom:2px;
+}
+.kart-controls .kart-boost small {
+  color:inherit;
+  text-align:right;
+  font-size:11px;
+  min-width:3ch;
+}
+.kart-controls .kart-boost.is-empty i { transition:none; }
+.kart-controls .kart-item:enabled {
+  color:#e2ffb4;
+  border-color:#b7f786;
+  background:#213b22ee;
+}
+.kart-controls .kart-item:disabled { opacity:1; background:#10202dc9; color:#afbfc8; border-color:#91afbc66; }
+.kart-controls .kart-item:enabled:active { background:#426331; }
+.kart-steering-gas { cursor:pointer; text-align:left; }
+.kart-steering-gas small {
+  display:block;
+  margin-top:4px;
+  font:400 12px/1.35 system-ui,sans-serif;
+  color:#c3d3db;
+  text-transform:none;
+  letter-spacing:normal;
+}
+.kart-steering-gas input {
+  flex:none;
+  margin:0;
+  width:24px;
+  height:24px;
+  accent-color:#abf451;
+  cursor:pointer;
 }
