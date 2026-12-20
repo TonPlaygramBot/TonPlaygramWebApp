@@ -1,3 +1,4 @@
+import { guideMotion, ringRadius, stopGuide } from './rallyGuide.mjs';
 import { stepSupportKart } from './supportKart.mjs';
 import { createField, stepField } from './fieldTeams.mjs';
 import { keepByVan } from './newsroom.mjs';
@@ -60,7 +61,7 @@ export function startSession(config) {
     mode, config, hour, weather, tension,
     camera: startCamera(), director: startDirector(seed), crowd,
     field: mode==='free' ? createField(crowd) : null,
-    item: createInteraction(), calling: false, action: false, guard: false, playerYaw: 0,
+    item: createInteraction(), guide: null, arrival: 0, calling: false, action: false, guard: false, playerYaw: 0,
     push: false, pushTime: 0, dash: 0, cooldown: 0, dashX: 0, dashY: 0, impact: 0, recovering: false,
     exhausted:false, target: { x: 0, z: -8 }, near: false, progress: 0, rounds: 0, relief: 0
   };
@@ -77,6 +78,7 @@ export function propFrame(s) {
 export function sessionMove(s, input, dt) {
   const u = s.session;
   const motion = stepCamera(u.camera, s.player, input, dt);
+  guideMotion(s, input, motion, dt);
   const active = u.camera.kind !== 'spectator' && s.stagger <= 0 && !u.recovering;
   const magnitude = Math.hypot(motion.x, motion.y);
   u.cooldown = Math.max(0, u.cooldown - dt);
@@ -122,11 +124,19 @@ export function sessionMove(s, input, dt) {
 
 function advanceObjective(s, u, dt) {
   // The halo follows the live meeting point, rather than a chapter stop.
-  if (!u.calling) {
+  // Give the player a moment to respond after the guided walk. Keep the
+  // street marker, input radius and scoring target at the same position.
+  u.arrival = u.calling || u.guard || u.dash || s.stagger || s.contact.risk ?
+    0 : Math.max(0, u.arrival - dt);
+  if (!u.calling && !u.arrival) {
     u.target.x = u.director.focus.x + [-1.5, 2.6, 0][u.rounds % 3];
     u.target.z = u.director.focus.z + 2.4;
   }
-  u.near = Math.hypot(s.player.x - u.target.x, s.player.z - u.target.z) <= 3.1;
+  u.near = Math.hypot(s.player.x - u.target.x, s.player.z - u.target.z) <= ringRadius;
+  if (u.near && u.guide) {
+    stopGuide(u);
+    u.arrival = 2.5;
+  } else if (!u.near) u.arrival = 0;
   const metrics = u.crowd.metrics;
   if (u.calling && (!u.near || s.stagger || s.contact.risk || !u.action || s.stamina < 1)) {
     u.calling = u.action = s.chanting = false;

@@ -5,8 +5,7 @@ import './cityRelay.css';
 
 export function RelayEntry({start}:{start:()=>void}) {
   return <div className="rv-relay-entry" lang="sq">
-    <button type="button" className="rv-back" onClick={start}><Radio size={18} aria-hidden="true"/> Stafetë sinjali</button>
-    <small>Tri pika në qytet · {relaySeconds} sekonda · Sfido kohën</small>
+    <button type="button" className="rv-back" onClick={start}><Radio size={18} aria-hidden="true"/> Stafetë sinjali <small>3 pika · {relaySeconds} s</small></button>
   </div>;
 }
 

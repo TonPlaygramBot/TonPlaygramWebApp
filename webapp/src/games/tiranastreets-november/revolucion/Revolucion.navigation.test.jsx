@@ -1184,7 +1184,10 @@ test('simultaneous stick, view, zoom and dodge work without a compatibility clic
 });
 
 test('a cancelled Rally cannot replay at the next tick or cancel an independent keyboard tap', async()=>{
-  const s = await launchFree(), action = finger('.rv-action');
+  const s = await launchFree();
+  // The manual deck always offers Rally, even outside the circle.
+  showFullDeck();
+  const action = finger('.rv-action');
   action.send('pointerdown',2);
   action.send('pointercancel',2);
   await frame(17);
@@ -1371,4 +1374,71 @@ test('the equipment sheet freezes the gathering, drops movement and dispatches o
   expect(s.elapsed).toBeCloseTo(elapsed + .1);
   expect(Math.abs(s.player.vz)).toBeLessThan(1.6);
   expect(host.querySelector('.rv-focus')).toBeTruthy();
+});
+
+
+test('Afrohu commits on release, stops at the circle and leaves Bashko to the player',async()=>{
+  const s = await launchFree(), u = s.session;
+  expect(host.querySelector('.rv-live').dataset.compact).toBe('true');
+  const approach = finger('.rv-step-in');
+  approach.send('pointerdown', 2);
+  approach.send('pointercancel', 2);
+  await frame();
+  expect(u.guide).toBeNull();
+  approach.send('pointerdown', 3);
+  approach.send('pointerup', 3);
+  expect(u.guide).toBeTruthy();
+  expect(host.querySelector('.rv-action').textContent).toContain('Ndalo');
+  for(let i=0; i<65 && u.guide; ++i) await frame();
+  await frame();
+  expect(u.near).toBe(true);
+  expect(u.calling).toBe(false);
+  expect(u.progress).toBe(0);
+  expect(host.querySelector('.rv-action').textContent).toContain('Bashko');
+  click('.rv-action');
+  await frame();
+  expect(u.calling).toBe(true);
+  expect(u.progress).toBeGreaterThan(0);
+});
+
+test('guide yields to movement, a second tap, menus and pause without a delayed restart',async()=>{
+  const s = await launchFree(), u=s.session;
+  click('.rv-more');
+  expect(host.querySelector('.rv-live').dataset.compact).toBe('false');
+  click('.rv-stats-toggle');
+  click('.rv-step-in');
+  click('.rv-step-in');
+  expect(u.guide).toBeNull();
+  click('.rv-step-in');
+  key('KeyD');
+  await frame();
+  key('KeyD','keyup');
+  expect(u.guide).toBeNull();
+  for (const [open,close] of [['.rv-kit-toggle','[aria-label="Close kit"]'],
+      ['.rv-city-toggle','[aria-label="Close districts"]'],['[aria-label="Pause"]','.rv-live-pause .rv-primary']]) {
+    click('.rv-step-in');
+    expect(u.guide).toBeTruthy();
+    click(open);
+    expect(u.guide).toBeNull();
+    click(close);
+    await frame();
+    expect(u.guide).toBeNull();
+  }
+});
+
+test('a completed district offers a walk to a remaining gathering without teleporting or changing the save',async()=>{
+  const s=await launchFree(), t=s.tour;
+  t.completed.push(t.district);
+  t.contest.zones[t.district].owner='marchers';
+  await frame();
+  expect(host.querySelector('.rv-step-in')).toBeNull();
+  expect(host.querySelector('.rv-next-area')?.textContent).toContain('Nisu');
+  expect(host.querySelector('.rv-city-next')).toBeNull();
+  const {x,z}=s.player;
+  click('.rv-next-area');
+  expect(t.walking).toBe(true);
+  expect(t.destination).toBeGreaterThanOrEqual(0);
+  expect(t.completed).not.toContain(t.destination);
+  expect(Math.hypot(x-s.player.x,z-s.player.z)).toBeLessThan(.01);
+  expect(localStorage.getItem(saveKey)).toBe(save);
 });
