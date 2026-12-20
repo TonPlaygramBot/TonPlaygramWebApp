@@ -16,7 +16,7 @@ const watching = s => {
 
 function ready(s,a) {
   const v=a?.duel;
-  return v && a.faction==='police' && !a.fallingBack && !a.dispersing && !a.relocating &&
+  return v && a.faction==='police' && !a.evac && !a.knockedOut && !a.fallingBack && !a.dispersing && !a.relocating &&
     !a.paired && !a.held && !a.injury && !a.eyeSting && !a.slipping && !a.distress &&
     a.state!=='stumble' && a.state!=='recover' && a.stamina>=22 && a.balance>22 &&
     !v.withdraw && !v.rejoin && !v.reach && !v.painted && !v.stun && !v.fall &&
@@ -44,10 +44,11 @@ export function observeContact(s,dt) {
     if (cue.id<=c.observedSerial || cue.age>dt+1e-6 || cue.age<0 || cue.author!==-1 ||
         cue.group || cue.kind==='bloom' || (cue.result!=='hit' && cue.result!=='blocked')) continue;
     const subject=u.crowd.agents[cue.target];
-    if (subject?.faction!=='police') continue;
+    if (subject?.faction!=='police' || subject.evac || subject.knockedOut || subject.fallingBack) continue;
     c.observedSerial=cue.id;
     if (!watching(s) || !openContact(s,subject,s.player)) return;
     c.incidentAt=s.elapsed;
+    if (c.ownerId>=0 && cue.target===c.ownerId) c.baton.assault=true;
     if (c.ownerId>=0 || c.replyId>=0 || c.approachId>=0) return;
     let best=Infinity, witness=-1;
     nearbyActors(u.crowd,s.player,responseRange,a=>{

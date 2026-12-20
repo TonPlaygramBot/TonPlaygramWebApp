@@ -93,6 +93,45 @@ test('a held or tired member cannot join and an interruption before release reta
   assert.equal(exhausted.duel.chorus.id,0);
 });
 
+test('a cancelled Nova round ends the response and preserves unspent stock and live pulses',()=>{
+  for(const ticks of [16,39]){
+    const s=play(),d=s.duel;
+    const stock=d.actors.map(a=>a.duel.ammo.nova);
+    use(s,'nova');
+    run(s,ticks);
+    const members=d.chorus.members.map(id=>d.actors[id]);
+    assert.ok(members.length>1);
+    const fired=ticks===39;
+    for(const a of members) assert.equal(a.duel.action.spent,fired);
+    const shot=d.shots.find(b=>b.action.author===-1);
+    assert.ok(shot);
+    const age=shot.age;
+    cancelArcade(s);
+    run(s,1);
+    assert.ok(shot.age>age);
+    assert.ok(members.every(a=>!a.duel.action && a.duel.rest>0));
+    assert.equal(d.chorus.last,'');
+    for(const a of members)assert.equal(a.duel.ammo.nova,stock[a.id]-Number(fired));
+    run(s,62);
+    assert.ok(d.actors.every(a=>!a.lightStep?.lane && a.duel.action?.kind!=='nova'));
+  }
+});
+
+test('rescue and recovery roles take priority during a Nova invitation',()=>{
+  const s=play(), d=s.duel;
+  use(s,'nova');
+  run(s,16);
+  const [a,b]=d.chorus.members.map(id=>d.actors[id]);
+  const stock=a.duel.ammo.nova, other=b.duel.ammo.nova;
+  a.receiving=true;
+  b.supportFor=a.id;
+  run(s,1);
+  assert.equal(a.duel.action,null);
+  assert.equal(b.duel.action,null);
+  assert.equal(a.duel.ammo.nova,stock);
+  assert.equal(b.duel.ammo.nova,other);
+});
+
 test('the group has one visible response per participant, no health damage and no points from repeats',()=>{
   const s=play(),d=s.duel,a=d.actors[0],v=a.duel;
   d.chorus.id=10;

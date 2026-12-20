@@ -6,6 +6,7 @@ import { waterContact } from './waterCycle.mjs';
 import { clearPath } from './arcadePhysics.mjs';
 import { facesContact, nearbyActors, openContact } from './crowdSim.mjs';
 import { observeContact, responseRange, stepResponse } from './officerResponse.mjs';
+import { batonLimit, resetBaton, startBaton, stepBaton } from './batonSequence.mjs';
 
 export const crowdSize = 16;
 export const warningTime = .84;
@@ -49,6 +50,7 @@ export function startContact(stage, firstStop) {
     risk: 0, distress: 0, officer: -1, warned: false, stung: false, nextWarning: 0,
     tug: 0, resistance: 0, pressAge: 0, pressed: false, holdAge: -1, waitForRelease: false,
     contested: false, braced: false, replyId: -1, replyTime: 0, replySerial: -1,
+    baton: startBaton(),
     respite: 0, releasedId: -1, alert: false, pressedIn: false, alertRest: 0, approachId: -1, approachTime: 0,
     incidentAt: -10, observedAt: -10, observedSerial: -1, observedBy: -1,
     responders: /** @type {{id:number,lead:boolean,x:number,z:number,speed:number,delay:number}[]} */ ([]),
@@ -214,6 +216,7 @@ function phase(officer, risk) {
 }
 
 function releasePlayer(c) {
+  resetBaton(c.baton);
   if (c.alert) c.alertRest = respiteTime;
   c.alert = c.pressedIn = false;
   c.officer = c.ownerId = -1;
@@ -262,15 +265,20 @@ function resist(s, officer, dt) {
   const effort = c.contested ? .215 : .27;
   c.resistance = clamp01(c.resistance + effort + (c.braced ? .08 : 0));
   if (c.resistance < 1) return false;
+  breakFree(s,officer);
+  return true;
+}
+
+function breakFree(s,officer) {
+  const c = s.contact;
   if (officer.duel) officer.duel.reach = 0;
   c.releasedId = c.ownerId;
-  c.waitForRelease = holding;
+  c.waitForRelease = !!s.resistHeld;
   releasePlayer(c);
   c.respite = 1;
   s.notice = 'Broke free · Regroup';
   s.noticeTime = respiteTime;
   s.events.push('rally');
-  return true;
 }
 
 function releaseMarcher(c) {
@@ -381,7 +389,7 @@ function replyOwner(s, dt) {
 }
 
 function validPair(s, a, p, radius = 1.5) {
-  return a.faction === 'police' && !a.fallingBack && !a.relocating && !p.relocating &&
+  return a.faction === 'police' && !a.evac && !a.knockedOut && !a.fallingBack && !a.relocating && !p.relocating &&
     !a.held && !a.injury && !a.eyeSting && !a.dispersing && !a.duel.painted && !a.hidden &&
     a.visible !== false && a.state !== 'stumble' && a.state !== 'recover' && !unavailable(a.duel) &&
     (s.session.mode !== 'free' || a.stamina > 8 && a.balance > 8 && !a.duel.rejoin) &&
@@ -568,7 +576,7 @@ function alertOwner(s,dt,previous) {
   const approachRange = c.observedBy>=0 ? responseRange : 3, warningRange = 1.45;
   let best = warningRange ** 2, id = -1, candidate = -1, nearest = approachRange ** 2;
   nearbyActors(u.crowd,p,tense || c.observedBy>=0 ? approachRange : warningRange,a => {
-    if (a.faction !== 'police' || a.id===c.attendingId || a.fallingBack ||
+    if (a.faction !== 'police' || a.id===c.attendingId || a.fallingBack || a.evac || a.knockedOut ||
         c.responders.some(r=>!r.lead && r.id===a.id)) return;
     const v = a.duel, b = v.brain;
     const witnessed = c.observedBy===a.id;
@@ -638,10 +646,14 @@ function attempt(s,dt) {
   if (c.attendingId === id) clearPair(s);
   a.duel.reach = 0;
   const interrupted = a.id !== id || u.camera.kind === 'spectator' || a.duel.action ||
+    c.baton.age >= 0 && (c.baton.ownerId !== id || u.camera.kind === 'overview' ||
+      u.director.event === 'calm' || u.director.event === 'disperse' ||
+      a.duel.reaction || a.duel.panelHit || a.slipping || a.distress || s.slip.age >= 0 && s.slip.age < 1.1) ||
     c.alert && (u.camera.kind === 'overview' || u.director.event === 'calm' || u.director.event === 'disperse' ||
       !c.pressedIn && c.observedBy!==id && !tenseScene(u) || a.paired || a.held) ||
     unavailable(s.duel.player) || u.dash || !validPair(s,a,s.player);
   if (interrupted) return releasePlayer(c);
+  if (reply === id || c.observedBy === id || c.contested && pushed === id && u.push) c.baton.assault = true;
   if (reply === id || c.ownerId === id && pushed === id && u.push) c.contested = true;
   c.braced = !!(u.guard && s.stamina > 5 && !s.stagger && !s.duel.player.action &&
     facesContact(u.camera.yaw,s.player,a));
@@ -653,7 +665,8 @@ function attempt(s,dt) {
 export function walkingContact(s, a, dt) {
   if (!s.tour?.walking || s.outcome || !(dt > 0) || recovering(s, dt)) return;
   const c = s.contact;
-  if (!a?.visible || a.hidden || a.relocating || a.duel.painted || a.finished || (c.ownerId >= 0 && c.ownerId !== a.id) ||
+  if (!a?.visible || a.hidden || a.relocating || a.evac || a.knockedOut || a.fallingBack ||
+      a.duel.painted || a.finished || (c.ownerId >= 0 && c.ownerId !== a.id) ||
       s.session.camera.kind === 'spectator' || unavailable(a.duel) || unavailable(s.duel.player) ||
       Math.abs((a.y ?? 0)-(s.tour.y ?? 0)) >= .38 ||
       Math.hypot(s.player.x - a.x, s.player.z - a.z) > 1.5) return releasePlayer(c);
@@ -663,7 +676,7 @@ export function walkingContact(s, a, dt) {
 function facePlayer(s, a, dt) {
   const c = s.contact;
   fadeDistress(s,dt);
-  a.yaw = Math.atan2(a.x - s.player.x,a.z - s.player.z);
+  a.yaw = c.baton.age >= 0 ? c.baton.yaw : Math.atan2(a.x - s.player.x,a.z - s.player.z);
   a.duel.facing = -a.yaw;
   if (s.session.mode === 'free') {
     a.duel.guard = 0;
@@ -691,10 +704,28 @@ function advanceContact(s, officer, owner, dt) {
   // contact before counting the first reach frame, even across a long tick.
   if (c.alert && c.risk * arrestTime + advance >= warningTime &&
       Math.hypot(officer.x-s.player.x,officer.z-s.player.z) > 1.24) return releasePlayer(c);
-  if (resist(s, officer, dt)) return;
+  if (c.baton.count < batonLimit && resist(s, officer, dt)) return;
   c.officer = owner;
   c.ownerId = officer.id;
-  c.risk = clamp01(c.risk + advance / arrestTime);
+  const next = clamp01(c.risk + advance / arrestTime);
+  const warning = warningTime / arrestTime;
+  // Passive play still gets the ordinary arrest. A stale button, walking
+  // through the city or a last tap in the hold cannot extend the deadline.
+  const effort = c.resistance > .32 && c.pressAge <= fadeDelay;
+  if (s.session?.mode === 'free' && !s.tour?.walking && next >= warning &&
+      (c.baton.age >= 0 || c.phase !== 'hold' && (c.baton.assault || effort))) {
+    const result = stepBaton(s,officer,dt);
+    if (result === 'miss' || result === 'block') return breakFree(s,officer);
+    c.stung = true;
+    if (result === 'swing') {
+      // This arm is busy. No simultaneous grab, pull or time-based loss.
+      c.phase = 'reach';
+      c.risk = Math.max(c.risk,warning + (1-warning)*c.baton.count/(batonLimit+1));
+      c.tug = officer.duel.reach = 0;
+      return;
+    }
+    c.risk = 1;
+  } else c.risk = next;
   c.phase = phase(officer, c.risk);
   if (s.session?.mode==='free') {
     // Only the validated pair shares a motion beat. Integrate velocity

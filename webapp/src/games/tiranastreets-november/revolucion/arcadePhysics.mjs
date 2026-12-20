@@ -3,7 +3,7 @@ import { vanBay, supportRange } from './parkedVan.mjs';
 // All tests run in the march's local frame. A sweep spans exactly one simulation
 // tick. Times are fractions of the segment, including contacts at both ends.
 /** @typedef {'body'|'shield'|'asphalt'|'metal'|'glass'|'wall'} Material */
-/** @typedef {{t:number,x:number,y:number,z:number,dx:number,dz:number,nx:number,nz:number,material:Material,target:number|null,vehicle?:number,van?:boolean,obstacle?:number,drone?:boolean}} Contact */
+/** @typedef {{t:number,x:number,y:number,z:number,dx:number,dz:number,nx:number,nz:number,material:Material,head?:boolean,target:number|null,vehicle?:number,van?:boolean,obstacle?:number,drone?:boolean}} Contact */
 
 const miss = Infinity;
 const epsilon = 1e-9;
@@ -51,8 +51,21 @@ function edge(distance, velocity) {
   return Math.max(0, distance / velocity);
 }
 
+// Resolve the rounded cap and shoulders on the same relative segment.
+// A shot at head height can still pass beside the helmet.
+function cap(x,y,z,dx,dy,dz,r) {
+  const c=x*x+y*y+z*z-(.18+r)**2;
+  if (c<=0) return 0;
+  const a=dx*dx+dy*dy+dz*dz, b=x*dx+y*dy+z*dz;
+  const det=b*b-a*c;
+  if (b>=0 || det<0 || a<epsilon*epsilon) return miss;
+  const t=(-b-Math.sqrt(det))/a;
+  return t<=1 ? t : miss;
+}
+
 /** @returns {Contact | null} */
-function trace(s, from, to, r, authorId, camera = false) {
+function trace(s, from, to, r, authorId, camera = false, stone = false) {
+  let head = false;
   const x = from.x, y = from.y ?? 1, z = from.z;
   const dx = to.x - x, dy = (to.y ?? 1) - y, dz = to.z - z;
   let t = edge(y - r, -dy);
@@ -210,22 +223,27 @@ function trace(s, from, to, r, authorId, camera = false) {
           const level = .77 + .34*state.guard;
           const shield = box(u*c + v*sn, levelY, depth, du*c + dv*sn, dy, forward,
             -.36, .36, level-.57, level+.57, .32, .41, r);
-          if (shield < t) { t = shield; material = 'shield'; target = id; nx = -sn; nz = c; }
+          if (shield < t) { t = shield; material = 'shield'; target = id; head = false; nx = -sn; nz = c; }
         }
       }
-      const body = cylinder(u, levelY, v, du, dy, dv, down ? .64 : 1.79, r);
-      if (body < t) { t = body; material = 'body'; target = id; nx = nz = 0; }
+      const split = stone && !down && actor.faction==='police' && s.session?.mode==='free';
+      const body = cylinder(u, levelY, v, du, dy, dv, down ? .64 : split ? 1.46 : 1.79, r);
+      const top = split ? cap(u,levelY-1.63,v,du,dy,dv,r) : miss;
+      if (body < t || top < t) {
+        t=Math.min(body,top); head=top<body; material='body'; target=id; nx=nz=0;
+      }
     }
   }
   if (t === miss) return null;
   const length = Math.hypot(dx, dz);
   return { t, x: x + t*dx, y: y + t*dy, z: z + t*dz, material, target, nx, nz,
+    ...(head ? {head:true} : {}),
     ...(target!==null ? {} : drone ? {drone} : van ? {van} : vehicle!==undefined ? {vehicle} : obstacle!==undefined ? {obstacle} : {}),
     dx: length ? dx / length : 0, dz: length ? dz / length : 0 };
 }
 
-export function sweep(s, from, to, radius = 0, authorId = -1) {
-  return trace(s, from, to, radius, authorId);
+export function sweep(s, from, to, radius = 0, authorId = -1, stone = false) {
+  return trace(s, from, to, radius, authorId, false, stone);
 }
 
 // Visibility is a point query against the environment. Other actors are

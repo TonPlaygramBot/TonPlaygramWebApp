@@ -561,8 +561,9 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       pose.beacon = !travelling && a.unit === 'fnsh' ? starGesture(march.duel?.light,a.id) : 0;
       // Keep nearby volunteers and the people receiving help in the rig
       // budget. Beyond the street, their red silhouette uses the atlas.
-      const striking = a.faction==='police' && a.duel?.action?.variant==='jab';
-      const priority = striking ? .08 : a.helper ? .065 : a.receiving || a.together ? .12 :
+      const striking = a.faction==='police' && (a.duel?.action?.variant==='jab' ||
+        contact?.baton?.ownerId===a.id && contact.baton.age>=0);
+      const priority = striking ? .08 : a.evac || a.knockedOut ? .10 : a.helper ? .065 : a.receiving || a.together ? .12 :
         a.injury || a.eyeSting ? .24 : a.frontRow===0 ? .25 : a.frontRow!=null ? .68 : 1;
       pose.distance = pose.beacon ? -1 : Math.min(distance,eye) *
         Math.min(priority,involved ? .18 : performing ? .34 : pose.slot ? .72 : 1);
@@ -617,7 +618,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
         smoothstep(a.together,0,.34) : 0;
       const stumbling = a.state === 'stumble' || a.state === 'recover';
       const engaged = stumbling || !!involved || !!cue.beacon || posing(a.duel) || !!a.duel?.panelHit ||
-        !!(cue.care || a.aiding || a.eyeSting || a.injury || waterFall || a.receiving || steadying || a.careRest);
+        !!(cue.assist || cue.care || a.aiding || a.eyeSting || a.injury || waterFall || a.receiving || steadying || a.careRest);
       const down = calm ? 0 : fallPose(waterFall || a.duel?.fall);
       const fall = calm || down ? 0 : a.state === 'stumble' ? smoothstep(a.stateTime,0,.42) :
         a.state === 'recover' ? 1 - smoothstep(a.stateTime,.08,.82) : 0;

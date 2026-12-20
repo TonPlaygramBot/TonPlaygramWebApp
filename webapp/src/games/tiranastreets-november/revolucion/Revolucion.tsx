@@ -23,6 +23,7 @@ import { continueTour, walkOut } from './cityTour.mjs';
 import { begin, joinTour, step } from './campaign.mjs';
 import { flareLimit, truckCapacity } from './waterCycle.mjs';
 import { arrestTime, warningTime } from './contact.mjs';
+import { batonLimit } from './batonSequence.mjs';
 import { supportUnits, unitSizes } from './formation.mjs';
 import { createStreet } from './scene';
 import { readStreetQuality, saveStreetQuality } from './frameBudget';
@@ -88,8 +89,10 @@ function ContactWarning({ contact }: { contact: ReturnType<typeof hud>['contact'
   const phase = personal ? contact.phase : contact.marcherPhase;
   // Bystanders have their own contest. Only show a player prompt when
   // the encounter actually belongs to Turi.
-  const label = phase === 'hold' ? 'Ndalim' : phase === 'reach' ? 'Përpjekje për kapje' : 'Paralajmërim';
-  const prompt = contact.braced ? 'Në mbrojtje' : contact.contested ? 'Përballje' : urgent ? 'Rezisto' : 'Mbaj distancë';
+  const label = contact.strikes >= 0 ? `Goditje ${contact.strikes}/${batonLimit}` :
+    phase === 'hold' ? 'Ndalim' : phase === 'reach' ? 'Përpjekje për kapje' : 'Paralajmërim';
+  const prompt = contact.strikes === batonLimit ? 'Ndalim' : contact.braced ? 'Në mbrojtje' :
+    contact.strikes >= 0 ? 'Mbrohu ose shmangu' : contact.contested ? 'Përballje' : urgent ? 'Rezisto' : 'Mbaj distancë';
   return <div className="rv-contact" lang="sq" data-urgent={urgent} data-phase={phase}>
     {risk > 0 && <>
       <strong>{personal ? contact.nearby : 'Protestues'} · {label}{personal && ' · ' + prompt}</strong>
@@ -123,7 +126,8 @@ function hud(s: March) {
     neon: { ...s.neon }, laserReady: canPlayNeon(s, 'laser'), paintReady: canPlayNeon(s, 'paintball'),
     equipped: { ...s.equipped }, armor: s.armor, gearNotice: s.gearNotice,
     trucks: tankReadings(s.trucks),
-    contact: { contested:s.contact.contested, braced:s.contact.braced, resistance:s.contact.resistance, respite:s.contact.respite, phase:s.contact.phase, marcherPhase:s.contact.marcherPhase, risk, marcherRisk, distress, detained, nearby, units, surrender, surrenderTime },
+    contact: { strikes:s.contact.baton.age >= 0 ? s.contact.baton.count : -1,
+      contested:s.contact.contested, braced:s.contact.braced, resistance:s.contact.resistance, respite:s.contact.respite, phase:s.contact.phase, marcherPhase:s.contact.marcherPhase, risk, marcherRisk, distress, detained, nearby, units, surrender, surrenderTime },
     cheer: cheerStatus(s), beat: cheerBeats.filter(at => s.cheer.age >= at).length,
     hit: s.stagger > 0 && !distress, haze: s.blur > 0, outcome: s.outcome
   };
@@ -906,7 +910,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       </div>}
     </LiveHUD>}
     {playing && !browsing && !kitOpen && !surrender && (!march.session || livePlayer) && (
-      view.contact.risk > 0 ? <ResistanceButton input={resistance.current} progress={view.contact.resistance} /> :
+      view.contact.risk > 0 && view.contact.strikes < batonLimit ? <ResistanceButton input={resistance.current} progress={view.contact.resistance} /> :
       view.contact.respite > 0 ? <div className="rv-released" role="status">U çlirove</div> : null)}
     {playing && !surrender && view.arcade && <ArcadeBar story={false} view={view.arcade} camera={view.live?.camera} browsing={browsing} onSheetChange={setKitOpen} simple={simple} fullDeck={fullDeck} setFullDeck={setFullDeck}
       send={command => {

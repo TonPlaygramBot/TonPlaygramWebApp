@@ -1,7 +1,67 @@
 import {mistRadius} from './mistLight.mjs';
 import {clearPath, sweep} from './arcadePhysics.mjs';
 
-/** @typedef {{x:number,z:number,radius:number,start:number,end:number,ready:number,ring:boolean}} LightStep */
+/** @typedef {{x:number,z:number,radius:number,start:number,end:number,ready:number,ring:boolean,lane?:{round:number,nx:number,nz:number}}} LightStep */
+
+// Keep the central strip free for Turi. Responders take their places outside
+// this strip and remain planted while nearby walkers step to the nearer side.
+export const novaClearance = 1.35;
+
+export function occupied(a) {
+  return a.evac || a.knockedOut || a.retreating || a.relocating ||
+    a.receiving || a.careRest || a.supportFor>=0 ||
+    a.divert || a.aiding || a.held || a.paired || a.hidden || a.visible===false;
+}
+
+function clearNovaPath(crowd, frame, nearby, shot) {
+  const {vx,vy,vz,x,y,z,action} = shot;
+  const speed = Math.hypot(vx,vz);
+  if (!(speed>0)) return;
+  const s=frame.blockers, now=frame.time;
+  // A shot starts at the hand, not the centre of the camera. Stop at the
+  // same first panel, vehicle, street or opposing body as the live sweep.
+  const time=Math.min(13/speed,shot.life);
+  const tip={x:x+time*vx,y:y+time*vy,z:z+time*vz};
+  const hit=sweep(s,shot,tip,action.radius,-1);
+  const length=speed*time*(hit?.t ?? 1);
+  if (length<.15) return;
+  const dx=vx/speed, dz=vz/speed;
+  const centre={x:x+.5*length*dx,z:z+.5*length*dz};
+  const round=action.volley?.id ?? action.id;
+  function sidestep(a) {
+    const old=a.lightStep;
+    if (a.faction!=='marcher' || occupied(a) || a.id===s.contact?.marcherId ||
+        a.injury || a.eyeSting || a.slipping || a.distress ||
+        a.duel?.action || a.duel?.reach || a.duel?.fall || a.duel?.stun ||
+        a.state==='stumble' || a.state==='recover' || a.state==='surrender' ||
+        (old?.ring && old.end>now)) return;
+    const ahead=(a.x-x)*dx+(a.z-z)*dz;
+    const across=(a.z-z)*dx-(a.x-x)*dz;
+    const level=a.level ?? 0, height=y+ahead*vy/speed-level;
+    const continuing=old?.lane?.round===round && old.end>now;
+    if (ahead<0 || ahead>length || Math.abs(across)>(continuing ? 1.95 : novaClearance) ||
+        height<-.1 || height>2.1 || !clearPath(s,shot,{x:a.x,y:level+1,z:a.z})) return;
+    // Preserve the side as a moving grip crosses the centre line. A real
+    // change of aim can select a new side. No pulse restarts the flinch.
+    let side=Math.sign(across) || (a.id%2 ? 1 : -1);
+    if (continuing) {
+      const alignment=old.lane.nz*dx-old.lane.nx*dz;
+      if (Math.abs(alignment)>.8 && Math.abs(across)<.36) side=Math.sign(alignment);
+      old.x=x;
+      old.z=z;
+      old.lane.nx=-dz*side;
+      old.lane.nz=dx*side;
+      old.end=now+.52;
+      old.ready=now+.78;
+      return;
+    }
+    a.lightStep={x,z,radius:novaClearance+.22+.1*Math.sin(a.phase),ring:false,
+      start:now+.021+.005*a.phase,end:now+.52,ready:now+.78,
+      lane:{round,nx:-dz*side,nz:dx*side}};
+  }
+  if (crowd.tick) nearby(crowd,centre,length*.5+2,sidestep);
+  else for (const a of crowd.agents) sidestep(a);
+}
 
 // The previous crowd grid still represents the positions at the start of
 // this tick. Read only newly emitted lights and newly resolved contacts.
@@ -17,7 +77,7 @@ export function readLightCues(crowd, frame, nearby) {
     // the point supplied to the grid must have no observer ID.
     const point = {x:source.x, y:Math.max(.25,source.y), z:source.z};
     function watch(a) {
-      if (a.faction !== 'marcher' || a.held || a.paired || a.hidden || a.visible === false ||
+      if (a.faction !== 'marcher' || occupied(a) ||
           a.id === s.contact?.marcherId || a.duel?.action || a.duel?.reach || a.duel?.fall ||
           a.duel?.stun || a.state === 'stumble' || a.state === 'recover') return;
       const old = a.lightStep;
@@ -56,7 +116,10 @@ export function readLightCues(crowd, frame, nearby) {
     if (e.age === 0 && (e.kind === 'nova' || e.kind === 'flare')) cue(e,3.45,false);
   }
   for (const b of d.shots) {
-    if (b.age === 0 && (b.kind === 'nova' || b.kind === 'flare')) cue(b,2.8,false);
+    if (b.age!==0) continue;
+    if (b.kind==='nova' && b.action?.author===-1 && !b.action.group)
+      clearNovaPath(crowd,frame,nearby,b);
+    else if (b.kind==='nova' || b.kind==='flare') cue(b,2.8,false);
   }
 }
 
@@ -68,9 +131,19 @@ const from = {x:0,y:0,z:0}, to = {x:0,y:0,z:0};
 // place in the moving march for when the light fades.
 export function lightTarget(a, time) {
   const cue = a.lightStep;
-  if (!cue || cue.end <= time || a.held || a.paired || a.duel?.action || a.duel?.reach ||
+  if (!cue || cue.end <= time || occupied(a) || a.duel?.action || a.duel?.reach ||
       a.state === 'stumble' || a.state === 'recover') return;
   if (time < cue.start) return a;
+  if (cue.lane) {
+    const {nx,nz}=cue.lane;
+    const gap=cue.radius-(a.x-cue.x)*nx-(a.z-cue.z)*nz;
+    // A brisk first step eases to a stop without pulling anyone back
+    // towards the flight. The regular solver still owns speed and walls.
+    const step=Math.min(1.75,Math.max(0,gap)*1.78);
+    to.x=a.x+nx*step;
+    to.z=a.z+nz*step;
+    return to;
+  }
   let x = a.x - cue.x, z = a.z - cue.z;
   const length = Math.hypot(x,z);
   x = length ? x/length : Math.cos(a.phase);

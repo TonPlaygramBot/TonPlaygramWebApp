@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {begin,step} from '../webapp/src/games/tiranastreets-november/revolucion/campaign.mjs';
 import {preset} from '../webapp/src/games/tiranastreets-november/revolucion/session.mjs';
 import {stepCrowd} from '../webapp/src/games/tiranastreets-november/revolucion/crowdSim.mjs';
+import {readLightCues,lightTarget,novaClearance} from '../webapp/src/games/tiranastreets-november/revolucion/crowdLights.mjs';
 import {commandArcade} from '../webapp/src/games/tiranastreets-november/revolucion/arcade.mjs';
 import {fixedClock,tick} from '../webapp/src/games/tiranastreets-november/revolucion/fixedClock.mjs';
 
@@ -126,4 +127,68 @@ test('release and contact cues are fixed-clock local events, chalk keeps its gro
     else assert.ok(sample.participants.size>=2);
     for(const hz of [30,120]) assert.deepEqual(sample,replay(kind,hz));
   }
+});
+
+test('the actual first Nova pulse clears the centre and responders launch from both sides',()=>{
+  const s=play(), d=s.duel;
+  for(const cmd of [{type:'select',kind:'nova'},{type:'down'},{type:'up'}]) commandArcade(s,cmd);
+  for(let i=0;i<30 && !d.shots.length;i++){
+    step(s,idle,tick);
+    assert.ok(!d.actors.some(a=>a.lightStep?.lane));
+  }
+  const first=d.shots[0];
+  assert.equal(first.action.author,-1);
+  const members=d.chorus.members.map(id=>d.actors[id]);
+  assert.equal(members.length,3);
+  assert.deepEqual(new Set(members.map(a=>Math.sign(a.x))),new Set([-1,1]));
+  assert.ok(members.every(a=>Math.abs(a.x)>novaClearance && a.duel.ammo.nova && a.duel.action.group));
+  step(s,idle,tick);
+  const moving=d.actors.filter(a=>a.lightStep?.lane);
+  assert.ok(moving.length>=4 && moving.some(a=>a.z<-7));
+  assert.ok(moving.every(a=>!members.includes(a) && a.lightStep.lane.round===first.action.volley.id));
+  const old=moving.map(a=>({x:a.x,z:a.z,start:a.lightStep.start,...a.lightStep.lane}));
+  for(let i=0;i<32;i++)step(s,idle,tick);
+  for(const [i,a] of moving.entries()){
+    const p=old[i];
+    assert.equal(a.lightStep.start,p.start);
+    assert.ok((a.x-p.x)*p.nx+(a.z-p.z)*p.nz>.18);
+  }
+  assert.ok(members.every(a=>a.duel.action?.pulses>0 && !a.lightStep));
+  for(let i=0;i<225;i++)step(s,idle,tick);
+  assert.ok(moving.every(a=>!a.lightStep?.lane));
+});
+
+test('the swept corridor stops at a wall, respects height and reacts to a turn without flipping sides',()=>{
+  const s=play(), actors=s.duel.actors.filter(a=>a.faction==='marcher' && !a.helper);
+  const [a,b,behind,upper,covered,rescuer,down]=actors;
+  // East-facing release with a wall six metres away. A fresh grid samples
+  // the first tick directly, so no out-of-date cell assignments are needed.
+  const shot={kind:'nova',age:0,life:2.4,x:-4,y:1.28,z:-31,vx:20,vy:0,vz:0,
+    action:{author:-1,radius:.075,volley:{id:42}}};
+  s.duel.shots.push(shot);
+  s.duel.walls.push(wall(2));
+  for(const actor of actors) Object.assign(actor,{x:0,z:-31});
+  a.z-=.3;
+  b.z+=.3;
+  behind.x=-5;
+  upper.level=3;
+  covered.x=3;
+  rescuer.evac={};
+  down.knockedOut=true;
+  const frame={blockers:s,time:1};
+  const read=()=>readLightCues(s.session.crowd,frame,()=>assert.fail('unexpected grid lookup'));
+  read();
+  for(const actor of [behind,upper,covered,rescuer,down]) assert.ok(!actor.lightStep);
+  assert.ok(lightTarget(a,1.12).z<a.z);
+  assert.ok(lightTarget(b,1.12).z>b.z);
+  const start=a.lightStep.start;
+  frame.time+=.18;
+  shot.z=a.z-.01;
+  read();
+  assert.equal(a.lightStep.start,start);
+  assert.ok(lightTarget(a,1.22).z<a.z);
+  Object.assign(shot,{x:-.25,z:-29,vx:0,vz:-20});
+  frame.time+=.18;
+  read();
+  assert.ok(lightTarget(a,1.41).x>a.x);
 });
