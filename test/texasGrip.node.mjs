@@ -213,19 +213,38 @@ for (const local of [false, true]) test((local ? 'Turi' : 'Opponent') +
   frame(TEXAS_FOLD_TIMING.duration + 5);
   assert.ok(shoulder.quaternion.angleTo(rest) < .001);
 
+  const tap = vertex => vertex.y - TABLE_HEIGHT;
+  const brace = { lefthandindex: tap, lefthandmiddle: tap };
+  const support = () => {
+    const depth = pad(1).dot(seat.forward);
+    assert.ok(depth > seat.cardAnchor.dot(seat.forward) + CARD_H / 2 && depth < 2.1, 'brace behind the cards');
+  };
   runTexasCharacterPoseAction(seat,'CHECK');
-  for (const age of [180, 346]) {
+  let planted;
+  for (const age of [180, 255, 346]) {
     frame(age);
-    const tap = vertex => vertex.y - TABLE_HEIGHT;
-    const height = clearance(null, { righthandindex: tap, righthandmiddle: tap });
+    support();
+    planted ??= pad(1);
+    assert.ok(pad(1).distanceTo(planted) < .001, 'support does not bounce with the tapping hand');
+    if (age === 255) {
+      clearance(null, brace);
+      assert.ok(pad(0).y > TABLE_HEIGHT + .075, 'index rebounds above the rail');
+      continue;
+    }
+    const height = clearance(null, { ...brace, righthandindex: tap, righthandmiddle: tap });
     assert.ok(height > -.002 && height < .012, 'skin makes light contact on a check at ' + height);
+    assert.ok(pad(0).dot(seat.forward) < 2.1, 'taps are visible on the playing surface');
   }
 
   const factory = chipFactory(t);
   const rack = { perRow: 3, spacing: CHIP_PITCH, rowSpacing: CHIP_PITCH, jitter: 0,
     forward: seat.forward, right: seat.right };
   const {pickup,release:handoff,settle} = TEXAS_CHIP_TIMING;
-  for (const amount of [1,145,187,10999]) {
+  // The 4-seat hexagon puts the side chairs farther out than the
+  // end seats. Neither elbow may pull the pads off a small wager.
+  for (const [amount, radius] of [[1, 3.31], [145, 3.31], [187, 3.31], [10999, 3.31],
+    [1, 3.424], [187, 3.034]]) {
+    group.position.copy(seat.forward).multiplyScalar(radius).setY(.698);
     runTexasCharacterPoseAction(seat,'CHIP');
     assert.equal(seat.wagerGrip, null);
     factory.animateTransfer(amount,{
@@ -236,6 +255,11 @@ for (const local of [false, true]) test((local ? 'Turi' : 'Opponent') +
     });
     const chip = arena.children.find(m => m.position === seat.wagerGrip.point);
     assert.ok(chip);
+    const { radius: rim, height } = seat.wagerGrip;
+    const onChip = vertex => {
+      const delta = vertex.sub(chip.position);
+      return Math.max(Math.abs(delta.y) - height / 2, Math.hypot(delta.x, delta.z) - rim);
+    };
     for (const age of [pickup,pickup + 22,pickup + 60,380,handoff]) {
       const time = seat.pokerActionAt + age;
       factory.update(.016,time);
@@ -244,12 +268,14 @@ for (const local of [false, true]) test((local ? 'Turi' : 'Opponent') +
       const error = pad(0).distanceTo(edge);
       assert.ok(error < .029, 'contact missed by ' + error + ' at ' + age + 'ms for wager ' + amount);
       assert.ok(pad(0).y > TABLE_HEIGHT);
+      support();
+      const level = clearance(null, { ...brace, righthandindex: onChip, righthandmiddle: onChip });
+      assert.ok(level > -.002, 'wager crosses the felt at ' + age);
     }
-    const {radius, height} = seat.wagerGrip;
-    clearance(null, { righthandindex: vertex => {
-      const delta = vertex.sub(chip.position);
-      return Math.max(Math.abs(delta.y) - height / 2, Math.hypot(delta.x, delta.z) - radius);
-    } });
+    const released = handoff + 65;
+    factory.update(.016,seat.pokerActionAt + released);
+    pose(seat.pokerActionAt + released);
+    assert.ok(pad(0).y > chip.position.y + .05, 'index lifts clear after release');
     factory.update(.016,seat.pokerActionAt + settle);
     pose(seat.pokerActionAt + settle);
     assert.ok(!chip.parent, 'chip detaches after transfer at ' + seat.pokerActionAt + 'ms');
