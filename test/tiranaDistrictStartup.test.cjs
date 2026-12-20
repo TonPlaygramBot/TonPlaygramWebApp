@@ -448,3 +448,26 @@ test('upload precision only removes invisible junction fragments from the append
  streetSampling.compactStreetIndices(batch,3);
  assert.deepEqual(batch.indices,[0,1,2,0,1,2]);
 });
+
+test('a collapsed clipping triangle cannot remove an exterior kerb at a junction',()=>{
+ const {CurbBatch,CrossingSlopes}=load('tirana-neighbourhood/sidewalkLevels.ts',{
+  three:T,'../tiranastreets/shared/streetLayout.mjs':{SIDEWALK_HEIGHT:.23}
+ });
+ const a=[0,.23,3.02],b=[0,.23,4.9],c=[2,.23,3.02];
+ // At Pjetër Budi / Sejdi Avdia a C-C-A remnant followed the true
+ // A-B-C top, cancelling the kerb from C to A. Exercise both exact and
+ // grid-rounded duplicates, and either order of the two triangles.
+ for(const d of [c,[2.00001,.23,3.02]])for(const first of [true,false]){
+  const main=[a,b,c],sliver=[c,d,a],points=first?main.concat(sliver):sliver.concat(main);
+  const top=new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(points.flat(),3));
+  const batch=new CurbBatch([-10,-10,10,10],3,new CrossingSlopes([],[]));
+  batch.add(top,6,{x:0,z:1/3,bias:0});
+  const gen=batch.geometry();let result=gen.next();while(!result.done)result=gen.next();
+  const wall=new T.Mesh(result.value,new T.MeshBasicMaterial());
+  try{
+   const hits=new T.Raycaster(new T.Vector3(.75,.14,0),new T.Vector3(0,0,1)).intersectObject(wall);
+   assert.equal(hits.length,1);
+   assert.ok(Math.abs(hits[0].point.z-3)<.0001);
+  }finally{wall.geometry.dispose();wall.material.dispose();top.dispose();}
+ }
+});

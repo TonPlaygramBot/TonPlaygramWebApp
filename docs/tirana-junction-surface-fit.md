@@ -35,6 +35,14 @@ of an almost parallel line. Other junctions use the original polygon subtraction
 The streamed job yields during indexing and node checks. Material IDs, lateral
 projection and indexed batches stay shared. There is no additional render layer.
 
+### Kerb closure
+
+The curb batch indexes the edges of clipped pavement triangles. When two
+vertices round to the same key, the collapsed triangle can cancel an exterior
+edge with its own return edge. Skipping it before edge counting restores the
+3.08 m face opposite Rruga Sejdi Avdia. The existing 20 mm road-mask
+allowance at turns and the crossing ramps are unchanged.
+
 ## Checks
 
 Run `node --test test/tiranaDistrictStartup.test.cjs` for ray checks, reversed
@@ -64,8 +72,8 @@ for each of these views. This check excludes other city layers and mobile FPS.
 
 | Through street | Branch | OSM node | Triangles before / after |
 | --- | --- | --- | --- |
-| Rruga Pjetër Budi | Rruga Sejdi Avdia | 565502968 | 948 / 954 |
-| Rruga Kokonozeve | Rruga Dhori Guri | 6735777262 | 2,532 / 2,541 |
+| Rruga Pjetër Budi | Rruga Sejdi Avdia | 565502968 | 948 / 960 |
+| Rruga Kokonozeve | Rruga Dhori Guri | 6735777262 | 2,532 / 2,525 |
 | Rruga Halim Xhelo | Rruga Vesel Isuf Pira | 1844091294 | 1,184 / 1,189 |
 
 The earlier comparison covered Rruga Panajot Pano (2456089327), Rruga
