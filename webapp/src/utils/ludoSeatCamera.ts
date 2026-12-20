@@ -174,7 +174,12 @@ export function createLudoSeatCamera(
       // Follow the local seat height without inheriting hand/throw jitter.
       const elevation = finite(eye) ? Math.atan2(eye.y - surface, Math.max(0.01, eye.z - home.z)) : 0.78;
       const portrait = clamp((1.1 - camera.aspect) / 0.65, 0, 1);
-      const minTilt = 0.64 + portrait * 0.2;
+      // The front brim of a seated avatar can cover the die in a wide,
+      // shallow view, especially when pinching back from the rail.
+      const seatTilt = 0.64 + portrait * 0.2;
+      const minTilt = rails.length
+        ? Math.max(0.75, seatTilt) + Math.max(0, scale - 1) * 0.36
+        : seatTilt;
       const nextTilt = reduced ? minTilt : clamp(elevation, minTilt, 0.98);
       const instant = !initialized || reduced;
       tilt = MathUtils.lerp(tilt, nextTilt, instant ? 1 : 1 - Math.exp(-5 * dt));

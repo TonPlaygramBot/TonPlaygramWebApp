@@ -347,6 +347,22 @@ for (const [w, h] of [
   });
 }
 
+test('the seated camera can see the bottom of the die above the local hat at both zoom limits', () => {
+  for (const [w, h] of [[320, 900], [390, 844], [844, 390], [768, 768]]) {
+    for (const zoom of [0.68, 1, 1.34]) {
+      const { camera, seat, draw } = setup(w, h);
+      const { dice, stops } = bindTable(seat);
+      dice.position.copy(stops[0]);
+      seat.zoom(zoom);
+      draw();
+      // Approximate the front edge of the brim on the bundled bottom player.
+      const brim = new Vector3(0, 0.54, 0.9).project(camera);
+      const edge = dice.localToWorld(new Vector3(0, -die / 2, die / 2)).project(camera);
+      assert.ok(edge.y > brim.y + 0.01, `blocked at ${w}×${h}, zoom ${zoom}`);
+    }
+  }
+});
+
 test('replacing a table discards previous rail positions and the old rolling die', () => {
   const { camera, seat, target, draw } = setup();
   const old = bindTable(seat);
