@@ -10,3 +10,4 @@ export function initializeRaceItems(r:Racer):void;
 export function shouldAIUseRaceItem(r:Racer,racers:Racer[],track:Track,time:number):boolean;
 export function stepRaceItems(racers:Racer[],track:Track,dt:number,time:number,previousPositions?:{x:number;z:number}[]):void;
 export function getRaceItemCues(r:Racer,racers:Racer[],time:number):RaceItemCues;
+export interface ItemContact {id:number;x:number;y:number;z:number;yaw:number;at:number}

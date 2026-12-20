@@ -7,6 +7,7 @@ import {createCircuitPace,type PaceTrace,type PaceGap,type RecordEntry} from './
 import {recoveryWait} from './raceNavigation.mjs';
 import {createCornerStreak,type CornerCue,type CornerReport} from './cornerStreak.mjs';
 import {createGridLaunch, type GridLaunch} from './gridLaunch.mjs';
+import {equipRush,rushStatus,type RushStatus} from './rocketRush.mjs';
 import {createRivalRun,type RivalRun,type RivalRunStatus,type RivalRunReport} from './rivalRun.mjs';
 import {CityRelief} from '../tirana-east/CityRelief';
 import {LOCAL_RACING_DIFFICULTY} from './localRacingPolicy';
@@ -175,6 +176,7 @@ export interface Frame {
   raceItemCues?: RaceItemCues;
   slipstream: number;
   cornerCue?: CornerCue;
+  rush?: RushStatus;
   rivalRun?: RivalRunStatus;
 }
 const LOCAL_POLISH=Object.freeze({localSteeringPolish:true});
@@ -184,6 +186,7 @@ const LOCAL_TRACK_RIVALS=Object.freeze({localTrackRivals:true,localSteeringPolis
 const LOCAL_RIVAL_RUN=Object.freeze({...LOCAL_TRACK_RIVALS,noRaceItems:true,captureDraft:true});
 
 export interface Result {
+  rush?:RushStatus;
   rivalRun?:RivalRunReport;
   cleanGridLaunch?: boolean;
   corners?:CornerReport;
@@ -337,6 +340,9 @@ export class KartRenderer {
   private time = 0;
   private countdown = 3;
   private gridLaunch?: GridLaunch;
+  private rush=false;
+  private rushShot=false;
+  private rushShield=false;
   private rivalRun?:RivalRun;
   private gridLaunchApplied?: boolean;
   private paused = false;
@@ -1173,6 +1179,24 @@ export class KartRenderer {
     this.freeDriving=freeRoam?freeRoamWorld():null;
     this.prepareLocalGrid(freeRoam);
   }
+  get inRocketRush(){return this.rush;}
+  startRocketRush(id:string) {
+    this.resetActionModes();
+    this.freeDriving=null;
+    this.streetDriver=this.timeTrial=this.captainDuel=false;
+    this.streetSupplies=this.cityJob=null;
+    this.battleCareerMission=this.battleDriftMeter=undefined;
+    this.track=makeTrack(id);
+    this.rush=true;
+    this.prepareLocalGrid(false);
+    equipRush(this.racers);
+  }
+  // Latch quick phone taps independently. Both can arrive between physics ticks.
+  queueRushTap(action:'shield'|'useItem') {
+    if(!this.rush || this.paused || this.state!=='racing' || this.network)return;
+    if(action==='shield')this.rushShield=true;
+    else this.rushShot=true;
+  }
   startTiranaCup(rounds: Round[]) {
     const stage = CUP_STAGES[rounds.length];
     if (!stage) throw new Error('Cup already complete');
@@ -1202,7 +1226,8 @@ export class KartRenderer {
         this.track,
         CUP_GRID[i],
         CUP_NAMES[i],
-        grid ? grid.indexOf(CUP_GRID[i]) : i,
+        // Start at the back for a clear first shot. Keep the player at index 0.
+        grid ? grid.indexOf(CUP_GRID[i]) : this.rush ? (i+5)%6 : i,
         i > 0
       )
     );
@@ -1443,6 +1468,7 @@ export class KartRenderer {
     this.rivalRun=createRivalRun(this.track.length);
   }
   private resetActionModes(){
+    this.rush=this.rushShot=this.rushShield=false;
     this.rivalRun=undefined;
     this.gridLaunch=undefined;this.gridLaunchApplied=undefined;
     this.releaseDrivingLine();
@@ -1598,7 +1624,7 @@ export class KartRenderer {
   private localHighlights=createLocalRaceHighlights();
   private localReplay?:{clip:ReplayClip;offset:number;done:()=>void};
   private canRecordLocalHighlights(){
-    return !this.practice&&!this.network&&!this.timeTrial&&!this.captainDuel&&!this.combat&&!this.nightBoulevard&&!this.actionCareer&&
+    return !this.rush&&!this.practice&&!this.network&&!this.timeTrial&&!this.captainDuel&&!this.combat&&!this.nightBoulevard&&!this.actionCareer&&
       !this.battleCareerMission&&!this.streetSupplies&&(!!this.branchSprint||!this.freeDriving);
   }
   playLocalReplay(clip:ReplayClip,done:()=>void){
@@ -1628,6 +1654,7 @@ export class KartRenderer {
     const localHighlights=this.canRecordLocalHighlights()?this.localHighlights.finish(this.time,this.racers,this.me,
       {mode:this.rivalRun||this.track.lapLimit===1?'exhibition':this.branchSprint?'branch':'circuit',route:this.branchSprint?.drivers[0].timing.route}):undefined;
     this.onFinish({
+      rush:this.rush?rushStatus(this.racers.find(r=>r.id===this.me)):undefined,
       rivalRun:this.rivalRun?.report(this.racers.some(r=>r.id===this.me&&r.finished),
         standings(this.racers).findIndex(r=>r.id===this.me)+1),
       cleanGridLaunch:this.gridLaunchApplied,
@@ -1676,6 +1703,7 @@ export class KartRenderer {
   }
   clearInput() {
     if(this.gridLaunchApplied===undefined)this.gridLaunch?.cancelHold();
+    this.rushShot=this.rushShield=false;
     this.localRecovery=this.sendRecovery=false;
     Object.assign(this.input, neutral());
     this.combatInput.reload=false;
@@ -1821,7 +1849,10 @@ export class KartRenderer {
               this.gridLaunchApplied=assist>0;
               if(assist)me.turbo=Math.max(me.turbo,assist);
             }
-            if (me) me.input = drivingInput;
+            if (me) {
+              me.input = this.rush ? {...drivingInput, shield:this.rushShield, useItem:this.rushShot} : drivingInput;
+              this.rushShot=this.rushShield=false;
+            }
             if(this.branchSprint){
               const {drivers,rivals}=this.branchSprint;
               const inputs=rivals.map((policy,i)=>{
@@ -2170,6 +2201,7 @@ export class KartRenderer {
             raceItemCues: !this.practice && !this.freeDriving && !this.timeTrial && !this.combat && !this.rivalRun ? getRaceItemCues(me,this.racers,this.time) : undefined,
             careerSupplies: !this.network&&this.streetSupplies?{...this.streetSupplies}:undefined,
             cornerCue:this.practice||this.network?undefined:this.corners?.cue(),
+            rush:this.rush?rushStatus(me):undefined,
             rivalRun:this.rivalRun?.status(),
             slipstream: me.slipstream || 0
           });

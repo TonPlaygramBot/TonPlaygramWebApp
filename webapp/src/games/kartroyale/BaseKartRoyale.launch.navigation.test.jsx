@@ -128,6 +128,10 @@ it('blocks career while room creation is pending or a multiplayer seat is active
 });
 
 
+function captainLaunch(host) {
+ return [...host.querySelectorAll('.kr-captain-launch')].find(b=>b.textContent.includes('ALI DEMI CAPTAIN DUEL')) ?? null;
+}
+
 it('launches and rematches an opt-in Captain duel without overwriting existing progress',async()=>{
  localStorage.clear();sessionStorage.clear();
  const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
@@ -137,7 +141,7 @@ it('launches and rematches an opt-in Captain duel without overwriting existing p
   const route=host.querySelector('.kr-track-selector h3').textContent;
   const snapshot=()=>({...localStorage});
   const before=snapshot();
-  const duel=host.querySelector('.kr-captain-launch');
+  const duel=captainLaunch(host);
   expect(duel).not.toBeNull();expect(duel.disabled).toBe(false);
   await act(async()=>duel.click());
   expect(harness.game.startCaptainDuel).toHaveBeenCalledWith(firstTrack,'pro');
@@ -162,9 +166,9 @@ it('hides Captain practice while the multiplayer garage is selected',async()=>{
  const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
  try{
   await act(async()=>root.render(<BaseKartRoyale getSocket={async()=>testSocket()}/>));
-  expect(host.querySelector('.kr-captain-launch')).not.toBeNull();
+  expect(captainLaunch(host)).not.toBeNull();
   await act(async()=>[...host.querySelectorAll('.kr-mode')].find(b=>b.textContent.includes('MULTIPLAYER')).click());
-  expect(host.querySelector('.kr-captain-launch')).toBeNull();
+  expect(captainLaunch(host)).toBeNull();
   await clickText(host,'Create room');
   expect(harness.game.startCaptainDuel).not.toHaveBeenCalled();
  }finally{await act(async()=>root.unmount());host.remove();sessionStorage.clear();}
@@ -715,5 +719,37 @@ it('resumes only completed Cup rounds, preserves the selected circuit and isolat
   expect(new Map(Object.entries(localStorage).filter(([k])=>k!==CUP_KEY))).toEqual(initial);
   await play();
   expect(harness.game.startTiranaCup.mock.calls.at(-1)[0]).toEqual([]);
+ }finally{await act(async()=>root.unmount());host.remove();localStorage.clear();}
+});
+
+it('offers Rocket Rush locally, supports both controls and restarts without writing records',async()=>{
+ const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+ const driver={id:'me',name:'Me',x:0,z:70,yaw:0,lap:1,nextGate:1,index:0,speed:12};
+ const rush={ready:true,hits:3,shots:6,blocks:2,perfects:1,reload:0,recharge:0,cue:''};
+ try {
+  await act(async()=>root.render(<BaseKartRoyale getSocket={async()=>testSocket()}/>));
+  const game=harness.game;
+  game.startRocketRush=vi.fn(()=>{game.inRocketRush=true;});
+  game.queueRushTap=vi.fn();
+  await act(async()=>host.querySelectorAll('.kr-mode-list .kr-mode')[1].click());
+  expect(host.querySelector('.rr-rush-launch')).toBeNull();
+  await act(async()=>host.querySelectorAll('.kr-mode-list .kr-mode')[0].click());
+  await act(async()=>host.querySelector('.rr-rush-launch').click());
+  expect(game.startRocketRush).toHaveBeenCalledWith(firstTrack);
+  expect(game.enableLapGhost).not.toHaveBeenCalled();
+  await act(async()=>game.onFrame({playerId:'me',racers:[driver],position:1,lap:1,lapTime:7,boost:12,
+   speed:12,slipstream:.6,rush}));
+  expect(host.querySelector('.kart-item')).toBeNull();
+  expect(host.querySelector('.kart-rush').textContent).toContain('3 / 3 HITS');
+  await act(async()=>host.querySelector('[aria-label="Shoot rocket"]').click());
+  await act(async()=>host.querySelector('[aria-label="Raise shield"]').click());
+  expect(game.queueRushTap.mock.calls).toEqual([['useItem'],['shield']]);
+  const before={...localStorage};
+  await act(async()=>game.onFinish({trackId:firstTrack,playerId:'me',racers:[{...driver,finished:true,finishTime:90}],
+    elapsed:90,rush,online:false}));
+  expect(host.textContent).toContain('CHALLENGE COMPLETE');
+  expect({...localStorage}).toEqual(before);
+  await clickText(host,'RACE AGAIN');
+  expect(game.startRocketRush).toHaveBeenCalledTimes(2);
  }finally{await act(async()=>root.unmount());host.remove();localStorage.clear();}
 });

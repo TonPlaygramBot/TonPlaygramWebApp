@@ -2,18 +2,19 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import { ChevronsUp, ChevronLeft, ChevronRight, CirclePause, Package, Rocket, Shield, TriangleAlert, Wind, Wrench, Zap } from 'lucide-react';
 import {DRIFT_TIERS, driftTier} from './arcadeRules.mjs';
 import {pedalAt,pedalLayout,readSteeringGas,steeringGasOwner,steeringStickInput,type Pedal,type SteeringProfile} from './heldRaceInput.mjs';
+import {RUSH,type RushStatus} from './rocketRush.mjs';
 import type {RaceItemCues, RaceItemKind} from './raceItems.mjs';
 type Contact = {
   key:string; value:number|boolean; startY:number; sliding?:boolean;
   pedal?:Pedal; layout?:ReturnType<typeof pedalLayout>;
 };
 const pickupIcons={rocket:Rocket,shield:Shield,boost:Zap,hazard:TriangleAlert,tireRepair:Wrench};
-type Props = { steeringProfile?:SteeringProfile; showPickups?:boolean; hold: (id:string,key:string,value:number|boolean)=>void; release:(id:string)=>void; boost:number; drifting?:boolean; driftCharge?:number; turbo?:number; boostEvent?:number; reversing?:boolean; disabled?:boolean; raceItem?:RaceItemKind|null; itemShield?:number; tireDamage?:number; raceItemCues?:RaceItemCues };
+type Props = { rush?:RushStatus; steeringProfile?:SteeringProfile; showPickups?:boolean; hold: (id:string,key:string,value:number|boolean)=>void; release:(id:string)=>void; boost:number; drifting?:boolean; driftCharge?:number; turbo?:number; boostEvent?:number; reversing?:boolean; disabled?:boolean; raceItem?:RaceItemKind|null; itemShield?:number; tireDamage?:number; raceItemCues?:RaceItemCues };
 
 /** Tirana Streets-style analogue steering stick plus independent pedals.
  * Screen movement maps directly to steering: visually left is left and right is
  * right. Sliding the stick visually upward also engages drift. */
-export function KartControls({hold,release,showPickups=true,steeringProfile='balanced',boost,drifting,driftCharge=0,turbo=0,boostEvent=0,reversing=false,disabled=false,raceItem=null,itemShield=0,tireDamage=0,raceItemCues}:Props) {
+export function KartControls({hold,release,rush,showPickups=true,steeringProfile='balanced',boost,drifting,driftCharge=0,turbo=0,boostEvent=0,reversing=false,disabled=false,raceItem=null,itemShield=0,tireDamage=0,raceItemCues}:Props) {
   const driftStatusId = useId(),pedalHelpId=useId();
   const brakeButton=useRef<HTMLButtonElement>(null),gasButton=useRef<HTMLButtonElement>(null);
   const pointers=useRef(new Map<number,Contact>());
@@ -172,6 +173,9 @@ export function KartControls({hold,release,showPickups=true,steeringProfile='bal
   const itemLabel=raceItem==='rocket'?'SHOOT':raceItem==='tireRepair'?'REPAIR':raceItem==='hazard'?'TRAP':raceItem?.toUpperCase()||'PICKUP';
   const itemAction=raceItem==='rocket'?'Shoot arcade pickup':raceItem==='tireRepair'?'Repair punctured tires':raceItem==='hazard'?'Drop virtual tire trap':raceItem?`Use ${raceItem} pickup`:'Collect a race pickup';
   const warning=raceItemCues?.incoming;
+  const rushAlert=rush&&(rush.cue==='counter'?'PERFECT · TURBO':
+    warning?(itemShield?'GUARDED':rush.recharge?'DODGE':'SHIELD NOW'):
+    rush.cue==='hit'?'HIT +1':rush.cue==='blocked'?'BLOCKED':rush.hits+' / '+RUSH.goal+' HITS');
   const ItemIcon=raceItem&&pickupIcons[raceItem]||Package;
   return <div className="kart-controls" aria-label="Kart driving controls" data-pedal={pedal}>
     <span className="kart-drift-status" id={pedalHelpId}>Slide between gas and brake. The middle coasts. Press drift directly to drift.</span>
@@ -193,10 +197,22 @@ export function KartControls({hold,release,showPickups=true,steeringProfile='bal
     </div>
     <button ref={brakeButton} aria-describedby={pedalHelpId} disabled={disabled} className={`kart-brake kart-center-control${active('brake')}`} {...touch('brake',true)} aria-label="Brake; keep held after stopping to reverse"><CirclePause size={19} aria-hidden="true"/>{reversing?'REV':'BRAKE'}</button>
     <div className="kart-right-controls">
-      {showPickups&&(warning||tireDamage>0)&&!disabled&&<span className="kart-item-warning" role="status">
+      {rush&&<div className="kart-rush" role="group" aria-label="Rocket Rush">
+        <span role="status" data-urgent={!!warning&&!itemShield}>{rushAlert}</span>
+        <button disabled={disabled||!rush.ready} {...touch('useItem',true)}
+          aria-label="Shoot rocket" aria-keyshortcuts="E" onClick={e=>{if(!e.detail)hold('rush:shot','useItem',true);}}>
+          <Rocket size={19} aria-hidden/>{rush.ready?'SHOOT':rush.reload>0?rush.reload.toFixed(1)+'s':'WAIT'}
+        </button>
+        <button disabled={disabled||rush.recharge>0} {...touch('shield',true)}
+          aria-label="Raise shield" aria-keyshortcuts="Q" data-armed={rush.armed||itemShield>0}
+          onClick={e=>{if(!e.detail)hold('rush:shield','shield',true);}}>
+          <Shield size={19} aria-hidden/>{itemShield>0?'ON':rush.recharge>0?rush.recharge.toFixed(1)+'s':'SHIELD'}
+        </button>
+      </div>}
+      {!rush&&showPickups&&(warning||tireDamage>0)&&!disabled&&<span className="kart-item-warning" role="status">
         {warning?'INCOMING ROCKET'+' · '+(itemShield>0?'SHIELD ACTIVE':raceItem==='shield'?'USE SHIELD':'MOVE CLEAR'):(raceItem==='tireRepair'?'PUNCTURE · TAP REPAIR':'PUNCTURE · SLOWER')}
       </span>}
-      {showPickups&&<button disabled={disabled||!raceItem||(raceItem==='tireRepair'&&tireDamage<=0)} className="kart-item" {...touch('useItem',true)} aria-label={itemAction}>
+      {!rush&&showPickups&&<button disabled={disabled||!raceItem||(raceItem==='tireRepair'&&tireDamage<=0)} className="kart-item" {...touch('useItem',true)} aria-label={itemAction}>
         <ItemIcon size={18} aria-hidden="true"/>
         <b>{itemLabel}</b>
         {itemShield>0&&<small>SHIELD {Math.ceil(itemShield)}s</small>}

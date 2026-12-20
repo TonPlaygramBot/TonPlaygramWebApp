@@ -5,8 +5,11 @@ import type {Racer,Track} from './simulation.mjs';
 
 const TRAIL_SIZE=7;
 const TRAIL_LIFETIME=.24;
+const RACERS=12;
+const SPARKS=14;
+const CONTACT_LIFE=.5;
 type TrailSample = {x:number;y:number;z:number;time:number};
-type RocketTrail = {id:number; samples:TrailSample[]};
+type RocketTrail = {id:number; samples:TrailSample[];start:number;count:number};
 type ImpactPresentation = {
   spawn(point:{x:number;y:number;z:number},scale:number):void;
   update(dt:number):void;
@@ -14,19 +17,112 @@ type ImpactPresentation = {
   dispose():void;
 };
 
+// Keep the fins, painted bands, nose and inset exhaust in one draw per fleet.
 function makeArcadeRocket(){
-  // Stylized race pickup silhouette, with the local +Y axis as the nose.
-  const profile=[[0,-.45],[.11,-.45],[.12,-.34],[.14,-.33],[.11,.31],[.09,.42],[0,.57]];
-  const geometry=new T.LatheGeometry(profile.map(([r,y])=>new T.Vector2(r,y)),12);
-  const positions=geometry.attributes.position;
-  const colors=['#d4ebee','#ef6d42','#374958'].map(css=>new T.Color(css));
-  const values=new Float32Array(positions.count*3);
-  for(let i=0;i<positions.count;i++){
-    const y=positions.getY(i);
-    colors[y<-.335?2:y>.3?1:0].toArray(values,i*3);
+  const profile=[[0,-.43],[.085,-.43],[.105,-.46],[.12,-.45],[.12,-.34],
+    [.14,-.33],[.14,-.25],[.126,-.24],[.126,.16],[.13,.17],[.13,.24],
+    [.125,.25],[.12,.31],[.084,.45],[.025,.55],[0,.57]];
+  const shell=new T.LatheGeometry(profile.map(([r,y])=>new T.Vector2(r,y)),16);
+  const xyz=Array.from(shell.attributes.position.array);
+  const indices=Array.from(shell.index!.array);
+  const colors:number[]=[];
+  const color=new T.Color();
+  for(let i=0;i<shell.attributes.position.count;i++){
+    const y=shell.attributes.position.getY(i);
+    color.set(y<-.335?0x303945:y<-.245||y>.245?0xff5223:y>.165?0x293344:0xd9e4eb).toArray(colors,i*3);
   }
-  geometry.setAttribute('color',new T.BufferAttribute(values,3));
+  for(let i=0;i<4;i++){
+    const angle=i*Math.PI/2,first=xyz.length/3;
+    for(const [radius,y] of [[.12,-.32],[.255,-.44],[.255,-.32],[.12,-.045]]){
+      xyz.push(Math.sin(angle)*radius,y,Math.cos(angle)*radius);
+      color.set(radius>.2?0xff6128:0x374957).toArray(colors,colors.length);
+    }
+    indices.push(first,first+1,first+2,first,first+2,first+3);
+  }
+  shell.dispose();
+  const geometry=new T.BufferGeometry();
+  geometry.setIndex(indices);
+  geometry.setAttribute('position',new T.Float32BufferAttribute(xyz,3));
+  geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+  geometry.computeVertexNormals();
   return geometry;
+}
+
+// Smoke stays in world space as a rocket passes. Billboard the puffs in
+// camera space so a rear-view pass never sees a flat edge or a polygon seam.
+function plumeMaterial(flash=false){
+  return new T.ShaderMaterial({
+    transparent:true,depthWrite:false,toneMapped:false,
+    defines:flash?{CONTACT_FLASH:1}:{},
+    vertexShader:`
+      varying vec2 local;
+      varying vec4 shade;
+      void main(){
+        local=position.xy;
+        float phase=0.;
+        #ifdef USE_INSTANCING_COLOR
+          phase=instanceColor.r;
+        #endif
+        vec4 centre=modelViewMatrix*instanceMatrix[3];
+        centre.xy+=local*instanceMatrix[0].x;
+        gl_Position=projectionMatrix*centre;
+        shade=vec4(mix(vec3(1.,.55,.16),vec3(.20,.235,.26),smoothstep(0.,.33,phase)),.68*(1.-phase));
+        #if defined(CONTACT_FLASH) && defined(USE_INSTANCING_COLOR)
+          shade=vec4(instanceColor,.95);
+        #endif
+      }
+    `,
+    fragmentShader:`
+      varying vec2 local;
+      varying vec4 shade;
+      void main(){
+        float alpha=1.-smoothstep(.05,1.,dot(local,local));
+        gl_FragColor=vec4(shade.rgb,shade.a*alpha);
+        #include <colorspace_fragment>
+      }
+    `
+  });
+}
+
+function makeWave(){
+  const ring=new T.RingGeometry(.81,1,52,3);
+  const colors:number[]=[];
+  for(let i=0;i<ring.attributes.position.count;i++){
+    const power=[0,.18,1,0][Math.floor(i/53)];
+    colors.push(power,power,power);
+  }
+  ring.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+  return ring;
+}
+
+// Keep the centre clear from the driver's viewpoint. The bright cyan rim
+// marks a live counter window; the deeper blue marks ordinary protection.
+function shieldMaterial(){
+  return new T.ShaderMaterial({
+    transparent:true,depthWrite:false,toneMapped:false,
+    vertexShader:`
+      varying vec4 shade;
+      void main(){
+        vec4 eye=modelViewMatrix*instanceMatrix*vec4(position,1.);
+        mat3 basis=mat3(instanceMatrix);
+        vec3 scaleSq=vec3(dot(basis[0],basis[0]),dot(basis[1],basis[1]),dot(basis[2],basis[2]));
+        vec3 n=normalize(normalMatrix*basis*(normal/scaleSq));
+        float edge=1.-max(0.,dot(n,normalize(-eye.xyz)));
+        shade=vec4(.15,.65,1.,.04+.72*edge*edge);
+        #ifdef USE_INSTANCING_COLOR
+          shade.rgb=instanceColor;
+        #endif
+        gl_Position=projectionMatrix*eye;
+      }
+    `,
+    fragmentShader:`
+      varying vec4 shade;
+      void main(){
+        gl_FragColor=shade;
+        #include <colorspace_fragment>
+      }
+    `
+  });
 }
 
 /** Fixed instance budgets; presentation never applies a hit or grants an item. */
@@ -41,80 +137,137 @@ export class RaceItemEffects {
   private lastTime=-Infinity;
   private lastRocketHit=new Map<Racer['id'],number>();
   private aviationImpact?:ImpactPresentation;
-  private rockets=this.batch(makeArcadeRocket(),12,false,true);
-  private trailsMesh=this.batch(new T.IcosahedronGeometry(1,0),12*TRAIL_SIZE,true);
-  private flash=this.batch(new T.SphereGeometry(1,12,6),12,true);
-  private flames=this.batch(new T.ConeGeometry(.09,.5,8),12);
-  private impacts=this.batch(new T.RingGeometry(.75,1,24),12,true);
-  private shields=this.batch(new T.SphereGeometry(1,12,8),12,true);
+  private rockets=this.batch(makeArcadeRocket(),RACERS,false,
+    new T.MeshStandardMaterial({vertexColors:true,roughness:.42,metalness:.35,side:T.DoubleSide}));
+  private trailsMesh=this.batch(new T.PlaneGeometry(2,2),RACERS*TRAIL_SIZE,true,plumeMaterial());
+  private flash=this.batch(new T.PlaneGeometry(2,2),RACERS*2,true,plumeMaterial(true));
+  private flames=this.batch(new T.ConeGeometry(.09,.5,8),RACERS);
+  private impacts=this.batch(makeWave(),RACERS*3,true,
+    new T.MeshBasicMaterial({vertexColors:true,transparent:true,toneMapped:false,depthWrite:false,side:T.DoubleSide}));
+  private shields=this.batch(new T.SphereGeometry(1,24,14),RACERS,true,shieldMaterial());
+  private sparks=this.batch(new T.OctahedronGeometry(1),RACERS*SPARKS*2,true);
+  private layers=[this.boxes,this.rings,this.tireTraps,this.rockets,this.flames,
+    this.shields,this.impacts,this.trailsMesh,this.flash,this.sparks];
   constructor(impactFactory?:(group:T.Group)=>ImpactPresentation){
     this.group.name='Tirana Racing Streets · race pickups';
     this.boxes.name='Race pickup boxes';this.rings.name='Race pickup rings';
     this.flames.name='Arcade rocket exhaust';this.shields.name='Race item shields';
     this.rockets.name='Arcade rocket shell';this.trailsMesh.name='Arcade rocket trail';this.flash.name='Race impact flash';
     this.tireTraps.name='Tire trap arcade markers';
-    this.group.add(this.boxes,this.rings,this.tireTraps,this.rockets,this.flames,this.shields,this.impacts,this.trailsMesh,this.flash);
-    (this.trailsMesh.material as T.MeshBasicMaterial).opacity=.30;
-    (this.flash.material as T.MeshBasicMaterial).blending=T.AdditiveBlending;
-    (this.shields.material as T.MeshBasicMaterial).opacity=.16;
-    (this.shields.material as T.MeshBasicMaterial).wireframe=true;
+    this.sparks.name='Rocket contact sparks';this.impacts.name='Race contact waves';
+    this.group.add(...this.layers);
+    this.flash.renderOrder=1;
+    for(const layer of [this.flash,this.sparks,this.impacts]){
+      layer.material.blending=T.AdditiveBlending;
+      layer.material.forceSinglePass=true;
+    }
     this.aviationImpact=impactFactory?.(this.group);
   }
-  private batch(geometry:T.BufferGeometry,max:number,transparent=false,vertexColors=false){
-    const mesh=new T.InstancedMesh(geometry,new T.MeshBasicMaterial({vertexColors,transparent,opacity:transparent?.7:1,depthWrite:!transparent,toneMapped:false,side:T.DoubleSide}),max);
+  private batch(geometry:T.BufferGeometry,max:number,transparent=false,
+    material:T.Material=new T.MeshBasicMaterial({transparent,opacity:transparent?.7:1,depthWrite:!transparent,toneMapped:false,side:T.DoubleSide})){
+    const mesh=new T.InstancedMesh(geometry,material,max);
     mesh.count=0;mesh.frustumCulled=false;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);return mesh;
   }
-  private put(mesh:T.InstancedMesh,i:number,x:number,y:number,z:number,sx:number,sy:number,sz:number,color:string,rx=0,ry=0){
-    if(i>=mesh.instanceMatrix.count)return i;
+  private put(mesh:T.InstancedMesh,x:number,y:number,z:number,sx:number,sy:number,sz:number,color:T.ColorRepresentation,rx=0,ry=0){
+    if(mesh.count>=mesh.instanceMatrix.count)return;
+    const i=mesh.count++;
     this.transform.position.set(x,y,z);this.transform.scale.set(sx,sy,sz);this.transform.rotation.set(rx,ry,0,'YXZ');this.transform.updateMatrix();
-    mesh.setMatrixAt(i,this.transform.matrix);mesh.setColorAt(i,this.color.set(color));return i+1;
+    mesh.setMatrixAt(i,this.transform.matrix);mesh.setColorAt(i,color===this.color?this.color:this.color.set(color));
+  }
+  // Position, colour and velocity all follow the same authoritative age.
+  // Sparks fan back from the incoming vector and cool as
+  // they fall. Rendering twice at the same timestamp never integrates twice.
+  private contact(hit:NonNullable<Racer['itemImpact']>,time:number,deflect:boolean,reduced:boolean){
+    const age=time-hit.at;
+    if(age<0||age>=CONTACT_LIFE)return;
+    const t=age/CONTACT_LIFE,remaining=1-t;
+    const tint=deflect?0x32edff:0xff8426;
+    const radius=reduced?1.3:.24+(deflect?2.38:1.82)*(1-remaining*remaining);
+    this.put(this.impacts,hit.x,hit.y,hit.z,radius,radius,radius,
+      this.color.set(tint).multiplyScalar(reduced?.82:remaining*remaining*1.42),-Math.PI/2);
+    if(reduced)return;
+    if(deflect){
+      // A second ripple crosses the car in the incoming vertical plane.
+      this.put(this.impacts,hit.x,hit.y,hit.z,radius*.68,radius*.68,1,
+        this.color.set(0x8affff).multiplyScalar(remaining*remaining),0,hit.yaw);
+    }
+    if(age<.14){
+      const size=.5+age*5;
+      this.put(this.flash,hit.x,hit.y,hit.z,size,size*.72,size,
+        this.color.set(deflect?0x75ffff:0xffcc71).multiplyScalar(1-age/.14));
+    }
+    for(let i=0;i<SPARKS;i++){
+      const seed=hit.id*.71+i*2.39996;
+      const fade=1-age/(.32+.15*Math.sin(seed*2));
+      if(fade<=0)continue;
+      const yaw=hit.yaw+Math.PI+Math.sin(seed)*(deflect?1.27:2.42);
+      const speed=6.5+3*Math.cos(seed*3),lift=2.2+2.8*Math.sin(seed*5);
+      const distance=speed*age/(1+age),height=age*(lift-5*age);
+      const pitch=-Math.atan2(lift-10*age,speed/((1+age)*(1+age)));
+      const width=.014+.013*fade;
+      this.put(this.sparks,
+        hit.x+Math.sin(yaw)*distance,hit.y+height,hit.z+Math.cos(yaw)*distance,
+        width,width,.055+.19*fade,this.color.set(fade>.67?0xfff5db:tint).multiplyScalar(fade*1.85),pitch,yaw);
+    }
   }
   update(racers:Racer[],me:Racer,track:Track,time:number,reduced=false){
     const elapsed=time-this.lastTime;
     if(reduced||elapsed<0){
       this.trails.clear();this.aviationImpact?.reset();
-      this.lastRocketHit.clear();
+      if(elapsed<0)this.lastRocketHit.clear();
     }
     this.lastTime=time;
-    let boxes=0,rings=0,rockets=0,flames=0,shields=0,impacts=0,smoke=0,flashes=0,tireTraps=0;
-    for(const p of raceItemPickups(track)){
+    for(const layer of this.layers)layer.count=0;
+    if(!me.rush)for(const p of raceItemPickups(track)){
       if((me.itemCooldowns?.[p.id]||0)>time)continue;
       const color=p.kind==='rocket'?'#ff985b':p.kind==='shield'?'#68dfff':p.kind==='hazard'?'#f0a76d':p.kind==='tireRepair'?'#e1ffed':'#bcf75c';
       const y=surfaceHeight(track,p.x,p.z);
-      boxes=this.put(this.boxes,boxes,p.x,y+.75+(reduced?0:Math.sin(time*2+p.id)*.08),p.z,1,1,1,color,0,reduced?0:time*.7);
-      rings=this.put(this.rings,rings,p.x,y+.08,p.z,1,1,1,color,-Math.PI/2);
+      this.put(this.boxes,p.x,y+.75+(reduced?0:Math.sin(time*2+p.id)*.08),p.z,1,1,1,color,0,reduced?0:time*.7);
+      this.put(this.rings,p.x,y+.08,p.z,1,1,1,color,-Math.PI/2);
     }
     for(const r of racers){
       const trap=r.tireHazard;
-      if(trap&&trap.expiresAt>time)
-        tireTraps=this.put(this.tireTraps,tireTraps,trap.x,trap.y+.035,trap.z,1.6,1.6,1.6,'#ffc675',-Math.PI/2);
+      if(!me.rush&&trap&&trap.expiresAt>time)
+        this.put(this.tireTraps,trap.x,trap.y+.035,trap.z,1.6,1.6,1.6,'#ffc675',-Math.PI/2);
       const p=r.itemRocket;
       if(p){
         const yaw=Math.atan2(p.vx,p.vz),y=p.y;
-        rockets=this.put(this.rockets,rockets,p.x,y,p.z,1,1,1,'#ffffff',Math.PI/2,yaw);
+        this.put(this.rockets,p.x,y,p.z,1,1,1,'#ffffff',Math.PI/2,yaw);
         const length=Math.hypot(p.vx,p.vz)||1;
         const plume=reduced?.8:.82+.18*Math.sin(time*39+p.id);
         const x=p.x-p.vx/length*.55,z=p.z-p.vz/length*.55;
-        flames=this.put(this.flames,flames,x,y,z,.85,plume,.85,'#ff801f',-Math.PI/2,yaw);
+        this.put(this.flames,x,y,z,.85,plume,.85,'#ff991f',-Math.PI/2,yaw);
         if(!reduced){
           let trail=this.trails.get(r.id);
-          if(trail?.id!==p.id){
-            trail={id:p.id,samples:[]};
+          if(!trail){
+            trail={id:p.id,start:0,count:0,samples:Array.from({length:TRAIL_SIZE},()=>({x:0,y:0,z:0,time:0}))};
             this.trails.set(r.id,trail);
           }
-          const samples=trail.samples,last=samples[samples.length-1];
-          if(!last||time-last.time>=.032){
-            if(samples.length===TRAIL_SIZE)samples.shift();
-            samples.push({x,y,z,time});
+          if(trail.id!==p.id){trail.id=p.id;trail.count=0;trail.start=0;}
+          const last=trail.samples[(trail.start+trail.count+TRAIL_SIZE-1)%TRAIL_SIZE];
+          if(!trail.count||time-last.time>=.032){
+            const sample=trail.samples[(trail.start+trail.count)%TRAIL_SIZE];
+            sample.x=x;sample.y=y;sample.z=z;sample.time=time;
+            if(trail.count===TRAIL_SIZE)trail.start=(trail.start+1)%TRAIL_SIZE;
+            else trail.count++;
           }
         }
       }
-      if(!reduced&&(r.hitFlash||0)>0){
+      if(r.itemDeflect)this.contact(r.itemDeflect,time,true,reduced);
+      const hit=r.itemImpact;
+      if(hit && time>=hit.at && time-hit.at<CONTACT_LIFE){
+        this.contact(hit,time,false,reduced);
+        if(this.aviationImpact&&this.lastRocketHit.get(r.id)!==hit.id){
+          this.lastRocketHit.set(r.id,hit.id);
+          if(!reduced)this.aviationImpact.spawn({x:hit.x,y:hit.y,z:hit.z},1.75);
+        }
+      }else if(!reduced&&(r.hitFlash||0)>0){
+        // Preserve plain collisions and older online snapshots.
         const phase=1-Math.min(1,r.hitFlash/.3);
         const ground=r.groundY||0,jump=r.jumpHeight||0;
         const radius=.55+phase*1.7;
-        impacts=this.put(this.impacts,impacts,r.x,ground+.12,r.z,radius,radius,radius,'#ffb06d',-Math.PI/2);
-        const rocketHit=r.itemEventKind==='hit'&&(r.itemHitImmunity||0)>0&&phase<.55;
+        this.put(this.impacts,r.x,ground+.12,r.z,radius,radius,radius,'#ffb06d',-Math.PI/2);
+        const rocketHit=!hit&&r.itemEventKind==='hit'&&(r.itemHitImmunity||0)>0&&phase<.55;
         if(rocketHit && this.aviationImpact){
           const event=r.itemEvent||0;
           if(this.lastRocketHit.get(r.id)!==event){
@@ -124,31 +277,38 @@ export class RaceItemEffects {
           }
         }else if(phase<.48){
           const burst=.6+phase*.6;
-          flashes=this.put(this.flash,flashes,r.x,ground+jump+.38,r.z,burst,burst*.55,burst,'#ffc37a');
+          this.put(this.flash,r.x,ground+jump+.38,r.z,burst,burst*.55,burst,'#ffc37a');
         }
       }
-      if((r.itemShield||0)>0)shields=this.put(this.shields,shields,r.x,(r.groundY||0)+(r.jumpHeight||0)+.65,r.z,(r.bodyWidth||1.27)*.7,.95,(r.bodyLength||2)*.63,'#68dfff',0,r.yaw);
+      if((r.itemShield||0)>0){
+        const tint=(r.rush?.perfectWindow??0)>0?0x51ffff:0x4090ff;
+        this.put(this.shields,r.x,(r.groundY||0)+(r.jumpHeight||0)+.65,r.z,(r.bodyWidth||1.27)*.7,.95,(r.bodyLength||2)*.63,tint,0,r.yaw);
+      }
     }
     for(const [id,trail] of this.trails){
       const {samples}=trail;
-      while(samples.length&&time-samples[0].time>=TRAIL_LIFETIME)samples.shift();
-      if(!samples.length){this.trails.delete(id);continue;}
-      for(const sample of samples){
-        const age=Math.max(0,(time-sample.time)/TRAIL_LIFETIME),size=(.1+age*.23)*(1-age);
-        smoke=this.put(this.trailsMesh,smoke,sample.x,sample.y+age*.18,sample.z,size,size,size,age<.3?'#bc9b78':'#667383');
+      while(trail.count&&time-samples[trail.start].time>=TRAIL_LIFETIME){
+        trail.start=(trail.start+1)%TRAIL_SIZE;trail.count--;
+      }
+      if(!trail.count){this.trails.delete(id);continue;}
+      for(let j=0;j<trail.count;j++){
+        const sample=samples[(trail.start+j)%TRAIL_SIZE];
+        const age=Math.max(0,(time-sample.time)/TRAIL_LIFETIME),size=.18+age*.54;
+        this.put(this.trailsMesh,sample.x,sample.y+age*.31,
+          sample.z,size,size,size,this.color.setRGB(age,0,0));
       }
     }
     if(!reduced)this.aviationImpact?.update(T.MathUtils.clamp(elapsed,0,.1));
-    for(const [mesh,count] of [[this.boxes,boxes],[this.rings,rings],[this.tireTraps,tireTraps],[this.rockets,rockets],[this.flames,flames],[this.shields,shields],[this.impacts,impacts],[this.trailsMesh,smoke],[this.flash,flashes]] as const){
-      mesh.count=count;if(!count)continue;
+    for(const mesh of this.layers){
+      if(!mesh.count)continue;
       mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
     }
   }
   dispose(){
     this.trails.clear();this.lastRocketHit.clear();this.aviationImpact?.dispose();
     this.group.removeFromParent();
-    for(const mesh of [this.boxes,this.rings,this.tireTraps,this.rockets,this.flames,this.shields,this.impacts,this.trailsMesh,this.flash]){
-      mesh.geometry.dispose();(mesh.material as T.Material).dispose();mesh.dispose();
+    for(const mesh of this.layers){
+      mesh.geometry.dispose();mesh.material.dispose();mesh.dispose();
     }
     this.group.clear();
   }

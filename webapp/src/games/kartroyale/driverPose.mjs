@@ -119,6 +119,10 @@ export class DriverDynamics {
   const flight=r.airborne?clamp(finite(r.jumpVelocity)/6,-1,1):0;
   const climb=r.airborne?0:clamp(finite(r.suspension?.velocity)/1.8,-1,1);
   const brace=r.airborne?.045-flight*.082:climb*.047;
+  // Shoulders brace as the shield rises. The driver tucks the chin just
+  // after launch, then settles back while the wheel grips stay on the rim.
+  const guarding=r.rush?clamp(finite(r.itemShield)*3,0,1):0;
+  const shot=r.rush?clamp(finite(r.rush.launchKick),0,1):0;
   const turn=clamp(load-.28*steer*moving,-1,1);
   // Brake force settles into the seat first and relaxes more slowly. Seeing
   // the driver's shoulders settle after release helps convey the load
@@ -141,12 +145,12 @@ export class DriverDynamics {
   const exitLine=load*.28+slide*.07;
   this.lean=blend(this.lean,clamp(turn*.14+slide*.085+this.side*impulse*.17,-.18,.18),9);
   this.pitch=blend(this.pitch,clamp(-accel*.083+brake*moving*.035+
-   brace+bump*.18+this.forward*impulse*.22+gridBrace*.050,-.095,.17),12);
+   brace+bump*.18+this.forward*impulse*.22+gridBrace*.050+guarding*.069-shot*.068,-.095,.17),12);
   this.twist=blend(this.twist,turn*.084+check*.065+counter*load*.038,11);
   this.gaze=blend(this.gaze,clamp(eyeLine+(exitLine-eyeLine)*counter+check*.49,-.52,.52),17);
   this.roll=blend(this.roll,-turn*.067-finite(motion?.roll)*.6+impulse*this.side*.12,15);
   this.nod=blend(this.nod,clamp(bump*.20-accel*.045-finite(motion?.pitch)*.52-
-   finite(motion?.deckPitch)*.62+climb*.046-gridBrace*.037,-.09,.14),16);
+   finite(motion?.deckPitch)*.62+climb*.046-gridBrace*.037+shot*.067-guarding*.022,-.09,.14),16);
   const trunk=this.pitch+shoulderLoad+this.tuck*.092;
   const result=driverPose(steer,0,0,0,time+finite(r.slot)*.71,reduced,
    {side:this.lean*.30,forward:trunk*.25,brake,throttle});
