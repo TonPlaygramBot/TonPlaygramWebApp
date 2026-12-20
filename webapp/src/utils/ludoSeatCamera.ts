@@ -177,9 +177,15 @@ export function createLudoSeatCamera(
       // The front brim of a seated avatar can cover the die in a wide,
       // shallow view, especially when pinching back from the rail.
       const seatTilt = 0.64 + portrait * 0.2;
-      const minTilt = rails.length
-        ? Math.max(0.75, seatTilt) + Math.max(0, scale - 1) * 0.36
+      // Use the player's lower sightline at the normal wide seat. Reintroduce
+      // the brim clearance gradually at the ends of the pinch range.
+      const wideSeatTilt = MathUtils.lerp(
+        0.67, 0.75, MathUtils.smoothstep(Math.abs(scale - 1), 0, 0.30)
+      );
+      const playerTilt = rails.length && camera.aspect > 1
+        ? Math.max(wideSeatTilt, seatTilt)
         : seatTilt;
+      const minTilt = playerTilt + (rails.length ? Math.max(0, scale - 1) * 0.36 : 0);
       const nextTilt = reduced ? minTilt : clamp(elevation, minTilt, 0.98);
       const instant = !initialized || reduced;
       tilt = MathUtils.lerp(tilt, nextTilt, instant ? 1 : 1 - Math.exp(-5 * dt));
@@ -209,6 +215,15 @@ export function createLudoSeatCamera(
         // would zoom out for empty corners and shrink the four home rows.
         const above = surface + die * 2.2 - focus.y,
           below = focus.y - surface;
+        // Restore the original seat framing at the standard portrait zoom.
+        // Keep the extra roll clearance only as the player pinches toward the
+        // rail or uses a short/wide viewport.
+        const localReserve = Math.max(
+          MathUtils.smoothstep(camera.aspect, 0.55, 1.05),
+          1 - MathUtils.smoothstep(scale, 0.68, 1)
+        );
+        const localMinimum = MathUtils.lerp(0.92, 0.52, localReserve);
+        const localFrame = MathUtils.lerp(0.78, 0.48, localReserve);
         let minimum = 0;
         for (const point of rails) {
           const z = point.z - focus.z;
@@ -228,13 +243,13 @@ export function createLudoSeatCamera(
           minimum = Math.max(
             minimum,
             nearTop + right / 0.985,
-            nearBottom + bottom / (local ? 0.52 : 0.92),
+            nearBottom + bottom / (local ? localMinimum : 0.92),
             farTop + top / 0.92
           );
           distance = Math.max(
             distance,
             nearTop + right / 0.94,
-            nearBottom + bottom / (local ? 0.48 : 0.78),
+            nearBottom + bottom / (local ? localFrame : 0.78),
             farTop + top / 0.78
           );
         }
