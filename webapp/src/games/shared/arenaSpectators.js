@@ -66,12 +66,14 @@ function fanGeometry(T) {
     [.766,.078,.099,.023,skin],
     [.816,.071,.093,.015,skin]
   ],false,faceAngles);
+  // Spend the available silhouette samples at the temples and hairline
+  // rather than the hidden nape. Both sides still meet behind the ears.
   sections(head, 9, [
-    [.763,.089,.120,.014,hairline,0,.027],
-    [.803,.095,.123,.012,hair],
-    [.846,.069,.084,.011,hair],
-    [.866,0,0,.013,hair]
-  ]);
+    [.759,.084,.113,.015,hairline,0,.035],
+    [.808,.091,.116,.014,hair],
+    [.839,.063,.078,.011,hair,0,.006],
+    [.861,0,0,.013,hair]
+  ],false,[0,.485,1.03,1.59,2.51,-2.51,-1.59,-1.03,-.485]);
   // A curved cloth bill, separate from the crown. The same vertices
   // collapse inside the head for spectators without a cap.
   for(let i=-2; i<=2; i++) {
@@ -153,9 +155,9 @@ const vertexShader = /* glsl */ `
   #ifdef TIER_LAMPS
   uniform vec3 celebration;
   #endif
-  uniform float scaleUnit, roomUnit, showTime, response;
+  uniform float scaleUnit, roomUnit, eyeLimit, showTime, response;
   varying vec3 shaded, pattern;
-  varying vec2 expression;
+  varying vec3 expression;
   varying vec4 outfit;
   void paint(float tile, vec2 place, float weight) {
     vec2 cell = vec2(mod(tile,4.),floor(tile/4.));
@@ -172,12 +174,12 @@ const vertexShader = /* glsl */ `
   void main() {
     // Hide an entire section in concert with its seat meshes.
     vec2 standNormal = vec2(kit.a,haircut.a);
-    if (dot(arenaEye.xz,standNormal) >= 4.8 * roomUnit) {
+    if (dot(arenaEye.xz,standNormal) >= eyeLimit * roomUnit) {
       gl_Position = vec4(2.,2.,2.,1.);
       return;
     }
     pattern = vec3(0.);
-    expression = vec2(0.);
+    expression = vec3(0.);
     outfit = vec4(0.);
     float bone = part.x, dye = part.y;
     float build = fract(gesture.w)-.5;
@@ -207,7 +209,7 @@ const vertexShader = /* glsl */ `
     }
     if (dye == 9.) {
       n = normalize(vec3(position.x*54.,position.y < .697 ? -.31 : .08,1.));
-      colour = skin * (position.y < .697 ? .65 : .99);
+      colour = skin * (position.y < .697 ? .71 : .97);
     }
     if (dye == 10. && scarf) {
       // Repurpose the unused visor strip as a folded scarf around the
@@ -215,9 +217,10 @@ const vertexShader = /* glsl */ `
       bone=1.;
       float bottom=step(.13,position.z);
       float t=position.x/(.08-.003*bottom);
-      transformed=vec3(t*.112,.593-.067*bottom+.011*t*t,.104+.029*bottom-.048*t*t);
-      n=normalize(vec3(.73*t,.48-.53*bottom,1.));
-      colour=detail.rgb*mix(.82,.39,bottom);
+      transformed=vec3(t*(.102+.031*bottom),.564-.048*bottom+.012*t*t,.102+.024*bottom-.036*t*t);
+      n=normalize(vec3(1.4*t,.48-.53*bottom,1.));
+      colour=detail.rgb*mix(.77,.39,bottom);
+      paint(10.,vec2(.5+.47*t,.33+.35*bottom-.12*t*t),.87);
     } else if (bone == 0.) {
       float stance = fract(4.*detail.a)-.5;
       transformed.x *= 1. + build*.21 + stance*.38*smoothstep(.19,.4,position.z);
@@ -225,6 +228,9 @@ const vertexShader = /* glsl */ `
       transformed.y *= mix(1., scaleUnit/length(instanceMatrix[1].xyz),1.-smoothstep(-.35,.01,position.y));
       if (dye == 5.) colour *= position.y < -.4 ? .49 : 1.;
       if (dye == 4. && position.y < 0.) colour *= .69;
+      // Reuse the outfit varying for lower body cloth coordinates.
+      // Their domain is disjoint from tops and sleeve trim.
+      outfit=vec4(abs(position.x),position.y,position.z,7.);
       // Heel planted on the tread. Some fans tap a toe during applause.
       if (dye == 5. && showTime > 0. && detail.a > .47) {
         float tap = max(0.,sin(showTime*9.+complexion.a*22.));
@@ -256,27 +262,47 @@ const vertexShader = /* glsl */ `
           transformed=vec3(.083*t,.803-.032*edge-.012*t*t,.144-.075*t*t);
           n=normalize(vec3(t,.34-edge*.60,1.));
           colour=mix(kit.rgb,detail.rgb,.18)*(.93-.32*edge);
-        } else if (hairstyle!=3.) transformed = vec3(0.,.77,.02);
+        } else if (hairstyle==2.) {
+          transformed=vec3(0.,.81,.02);
+        } else if (hairstyle!=3.) {
+          // Use the same ten visor vertices as a swept front lock.
+          // Parting, volume and length differ even for adjacent cuts.
+          float edge=step(.13,position.z);
+          float t=position.x/(.08-.003*edge);
+          float bob=hairstyle==1. ? 1. : 0.;
+          float flow=build<0. ? -1. : 1.;
+          float x=t*.072+flow*(.006-.020*edge)*(1.-abs(t));
+          float drop=.011*cut+.012*bob*abs(t);
+          float y=.823-.029*t*t-edge*(.021+drop+.008*t*flow);
+          float z=.111-.071*t*t+.022*edge+.005*cut;
+          transformed=vec3(x,y,z);
+          n=normalize(vec3(1.1*t,.48-.43*edge,1.));
+          colour=dark*(1.04+.22*(1.-edge));
+          paint(12.+bob,vec2(.5+.41*t,.23+.69*edge),1.);
+        } else {
+          paint(15.,vec2(.5+position.x/.165,.74+.2*step(.13,position.z)),.72);
+        }
       } else if (dye == 3. || dye == 8.) {
         float side = 1. - smoothstep(.044,.117,position.z);
         float bob = hairstyle == 1. ? 1. : 0.;
         float cap = hairstyle == 3. ? 1. : 0.;
         colour = mix(dark,kit.rgb,cap);
         if (dye == 8.) {
-          float parting = hairstyle == 0. ? .012-position.x*.19 : -.004;
-          if (bob==1.) parting = .008 + (.39-cut)*position.x*.59;
+          float parting = hairstyle == 0. ? .003-position.x*.13 : -.003;
+          if (bob==1.) parting = .002 + (.39-cut)*position.x*.44;
           transformed.y -= (.042+(.057+.162*cut)*bob)*side + parting*(1.-cap)*(1.-side);
           transformed.z -= .022 * bob * side;
-          transformed.x *= 1. + (.028+(.11+.16*cut)*bob)*side;
+          transformed.x *= 1. + (.018+(.11+.16*cut)*bob)*side;
           transformed.y += position.x * (.073 + .4*bob) * build;
           colour *= .68;
         } else {
           float crest = smoothstep(.79,.86,position.y);
-          transformed.y += (.022*build + .019*bob + .009*cap)*crest;
+          transformed.y += (.022*build + .016*bob + .009*cap)*crest;
           transformed.x += (build*.027 + .018*bob)*crest;
           transformed.z += .014*crest;
           if (hairstyle == 2.) {
-            transformed.y += (.064*cut-.025)*crest;
+            transformed.y += (.021*cut-.02)*crest;
+            transformed.z -= .005*(1.-side);
             transformed.x -= .025*crest*cut;
             colour=mix(colour,vec3(.32,.29,.27),.38*side*step(.76,fabric));
           }
@@ -295,7 +321,7 @@ const vertexShader = /* glsl */ `
         float chin=1.-smoothstep(.63,.708,position.y);
         transformed.x *= 1.+(build*.37-.066)*chin;
         float brow = smoothstep(.722,.788,position.y);
-        colour*=1.-brow*(hairstyle==3. && !beanie ? .51 : .26);
+        colour*=1.-brow*(hairstyle==3. && !beanie ? .51 : .21+.14*cut);
         n = normalize(n+vec3(0.,-.145*chin,.12*chin));
         if (position.y < .635) colour *= .68;
         // Distinguish long, angular and high-cheeked faces. Keep the
@@ -311,6 +337,9 @@ const vertexShader = /* glsl */ `
         if (showTime > 0.) {
           float blink = fract((showTime + gesture.w*3. + complexion.a*7.)/(3.3+detail.a*2.5));
           expression.x = 1.-smoothstep(.004,.025,abs(blink-.5));
+          // Saccades settle as the crowd reacts. Eye motion is independent
+          // of eyelid motion and stops with the reduced motion clock.
+          expression.z = (.7*gesture.y+.27*sin(showTime*1.7+gesture.w*11.))*(1.-response);
         }
       }
       transformed.x *= .948+.101*fract(detail.a*4.);
@@ -337,7 +366,10 @@ const vertexShader = /* glsl */ `
           float tips=smoothstep(.317,.362,-position.y);
           transformed.z*=1.+tips*wave*.44;
           transformed.x-=side*tips*(1.-wave)*.009;
-          float palm = side*(.91*smoothstep(-.28,.02,angles.z)-(.86+.16*angles.w)*wave);
+          float flex=side*wave*(angles.w-.18)*1.95;
+          transformed.xy=rotatePair(transformed.xy+vec2(0.,.247),headRotation(flex))-vec2(0.,.247);
+          n.xy=rotatePair(n.xy,headRotation(flex));
+          float palm = side*(.98*smoothstep(-.28,.02,angles.z)-(.86+.16*angles.w)*wave);
           transformed.xz = rotatePair(transformed.xz,headRotation(palm));
           n.xz = rotatePair(n.xz,headRotation(palm));
         }
@@ -370,6 +402,9 @@ const vertexShader = /* glsl */ `
       transformed.y -= .12;
       // Weight shifts about the pelvis as a spectator turns to a
       // neighbour. The seated lower body and the shoes remain fixed.
+      vec2 turn=headRotation(.123*gesture.y);
+      transformed.xz=rotatePair(transformed.xz,turn);
+      n.xz=rotatePair(n.xz,turn);
       vec2 lean=headRotation(.084*gesture.y+.052*build);
       transformed.xy=rotatePair(transformed.xy,lean);
       n.xy=rotatePair(n.xy,lean);
@@ -436,21 +471,27 @@ const vertexShader = /* glsl */ `
     float spread=(.44+.56*pool)*(.49+.83*tier)*(.98+.69*gold);
     vec3 reflected=source*spread*(skim*skim+.19*bounce);
     shaded+=ao*reflected*(.145+.49*colour);
-    outfit.rgb*=1.+.45*reflected;
+    if(bone>0.)outfit.rgb*=1.+.45*reflected;
     #endif
-    outfit.rgb*=ao*lamp*(.34+.58*key);
+    if(bone>0.)outfit.rgb*=ao*lamp*(.34+.58*key);
     #include <project_vertex>
   }
 `;
 
 const fragmentShader = /* glsl */ `
   varying vec3 shaded, pattern;
-  varying vec2 expression;
+  varying vec3 expression;
   varying vec4 outfit;
   uniform sampler2D portraitMap;
   void main() {
     #ifdef FAN_ATLAS
-    vec3 dye = texture2D(portraitMap,pattern.xy).rgb;
+    vec2 uv=pattern.xy;
+    if (expression.z!=0.) {
+      vec2 d=abs(fract(uv*4.)-vec2(.5,.357));
+      float iris=(1.-smoothstep(.018,.044,d.y))*(1.-smoothstep(.036,.082,abs(d.x-.159)));
+      uv.x-=.006*expression.z*iris;
+    }
+    vec3 dye = texture2D(portraitMap,uv).rgb;
     if (expression.x > .0) {
       vec2 d = abs(fract(pattern.xy*4.) - vec2(.5,.357));
       float lid = (1.-smoothstep(.026,.046,d.y))*(1.-smoothstep(.064,.099,abs(d.x-.159)));
@@ -462,12 +503,25 @@ const fragmentShader = /* glsl */ `
       vec2 lip=(fract(pattern.xy*4.)-vec2(.5,.695))*vec2(8.5,1.);
       float open=expression.y*(1.-lip.x*lip.x);
       float mouth=smoothstep(-.007,.007,open*.047-abs(lip.y));
-      vec3 inside=mix(vec3(.33,.146,.145),vec3(.864,.832,.80),1.-smoothstep(-.022,-.005,lip.y));
+      vec3 inside=mix(vec3(.228,.094,.12),vec3(.59,.28,.32),smoothstep(.004,.035,lip.y));
+      inside=mix(inside,vec3(.92,.888,.87),1.-smoothstep(-.023,-.011,lip.y));
       dye=mix(dye,inside,mouth*expression.y);
     }
     vec3 highlight = max(vec3(0.),dye - .83) * 1.71;
     vec3 albedo = mix(shaded,shaded * min(vec3(1.),dye*dye*1.502) + highlight,pattern.z);
-    if (outfit.w>4.) {
+    if (outfit.w>6.9) {
+      // Follow the curved knee rather than striping the entire shin.
+      // Keep the high-frequency seam and folds soft at game distance.
+      float x=outfit.x-.113;
+      float knee=outfit.y+.30*abs(x);
+      float crease=1.-smoothstep(.001,.012,abs(knee+.025));
+      float shade=1.-smoothstep(.005,.066,abs(knee-.017));
+      float outer=1.-smoothstep(.001,.009,abs(x-.061));
+      float denim=smoothstep(-.35,-.31,knee);
+      albedo*=1.+denim*(.21*shade-.32*crease-.23*outer);
+      float sole=1.-smoothstep(-.432,-.425,outfit.y);
+      albedo=mix(albedo,vec3(.17,.195,.22),.69*sole);
+    } else if (outfit.w>4.) {
       float y=fract(outfit.w)-.25;
       // Contrast bands around jersey cuffs, knit stripes on tees and
       // twin piping at the shoulders of track jackets.
@@ -520,7 +574,7 @@ const hair = [0x272329,0x3c2821,0x52382b,0x231c1a,0x9e6536,0x211d19,0x26252a,0x5
 const trims = [0xf3e8cf,0xd8ffff,0x5cdddc,0xfabe63,0xadc9f3];
 
 /** Centres are cushion tops. A wide court may use a larger room than chair scale. */
-export function createArenaSpectators(THREE, seats, unit = 1, roomUnit = unit, celebration) {
+export function createArenaSpectators(THREE, seats, unit = 1, roomUnit = unit, celebration, eyeLimit = 4.8) {
   const group = new THREE.Group();
   group.name = 'TonPlayGram · spectators';
   const eye = new THREE.Vector3();
@@ -528,7 +582,11 @@ export function createArenaSpectators(THREE, seats, unit = 1, roomUnit = unit, c
   const atlas = spectatorAtlas(THREE);
   const material = new THREE.ShaderMaterial({
     defines: {...(atlas && {FAN_ATLAS:1}), ...(celebration && {TIER_LAMPS:1})},
-    uniforms: {...(celebration && {celebration}),arenaEye:{value:eye}, scaleUnit:{value:unit}, roomUnit:{value:roomUnit}, response:{value:0}, portraitMap:{value:atlas}, showTime:{value:0}},
+    uniforms: {
+      ...(celebration && {celebration}),arenaEye:{value:eye}, eyeLimit:{value:eyeLimit},
+      scaleUnit:{value:unit}, roomUnit:{value:roomUnit}, response:{value:0},
+      portraitMap:{value:atlas}, showTime:{value:0}
+    },
     vertexShader, fragmentShader, side:THREE.DoubleSide, toneMapped:false
   });
   const mesh = new THREE.InstancedMesh(geometry,material,seats.length);
@@ -595,6 +653,32 @@ export function createArenaSpectators(THREE, seats, unit = 1, roomUnit = unit, c
     data[offset] = Math.cos(radians);
     data[offset+1] = Math.sin(radians);
   }
+  // A spectator resting their chin can turn to a neighbour. Find the
+  // fingertip destination in chest space, before the common body lean.
+  // Match the shader's pitch then yaw about the neck, then solve the
+  // elbow-down two-link pose. Only solve the hand that is actually raised.
+  const upper=.267, tip=Math.hypot(.388,.015), bias=Math.atan2(.015,.388);
+  const elbowPose={lift:0,bend:0,tilt:0};
+  function supportChin(at,side) {
+    const yaw=data[at+1], pitch=data[at+2];
+    const cy=Math.sqrt(1-yaw*yaw), cp=Math.sqrt(1-pitch*pitch);
+    const dz=.047*pitch+.076*cp;
+    const x=.019*cy+side*dz*yaw;
+    const y=.654-.047*cp+.076*pitch-.49;
+    const z=.027+dz*cy-side*.019*yaw-.008;
+    const inset=.17+.022*(data[at+3]%1-.5)-x;
+    const forearm=Math.sqrt(tip*tip-inset*inset);
+    const reach=Math.sqrt(y*y+z*z);
+    const length=Math.sqrt(forearm*forearm+.008*.008);
+    const direction=Math.atan2(z,-y);
+    const bend=Math.acos(Math.max(-1,Math.min(1,
+      (reach*reach-upper*upper-length*length)/(2*upper*length)
+    )));
+    const lift=direction-Math.atan2(length*Math.sin(bend),upper+length*Math.cos(bend));
+    elbowPose.lift=lift;
+    elbowPose.bend=lift+bend+Math.atan2(.008,forearm);
+    elbowPose.tilt=Math.asin(inset/tip)-bias;
+  }
   // Three response speeds give nearby fans different reaction times. Only
   // these three points need easing. Every visible fan resolves its own gaze
   // from its original seat, even when frustum culling rearranges draw slots.
@@ -650,8 +734,9 @@ export function createArenaSpectators(THREE, seats, unit = 1, roomUnit = unit, c
       const applause=1-separation*separation*(3-2*separation);
       const idle=style===1 && !reduced ? Math.max(0,Math.min(1,4*Math.sin(cycle*.53)-2.7)) : 0;
       const clap=style<=1 || style===5 ? Math.max(response,idle) : 0;
-      const attentive=(style===4 || style===5) && !reduced
-        ? Math.max(0,Math.min(1,2.3*Math.sin(cycle*.65)-.82))*(1.-response) : 0;
+      const pondering=(style===4 || style===5) && !reduced
+        ? Math.max(0,Math.min(1,2.3*Math.sin(cycle*.65)-.82)) : 0;
+      const attentive=pondering*pondering*(3-2*pondering)*(1.-response);
       // Most people watch the centre, with a brief look to a neighbour
       // between points. A response brings attention back to the table.
       const {point,weight}=attention[index%3];
@@ -669,6 +754,7 @@ export function createArenaSpectators(THREE, seats, unit = 1, roomUnit = unit, c
       data[at]=Math.sin(-posture);
       data[at+1]=Math.sin(yaw+(.077*Math.sin(.55*cycle)+.031*direction)*(1-.63*weight)+.48*glance*direction);
       data[at+2]=Math.sin(posture+pitch*(1.-glance)+.025*Math.sin(1.18*cycle)-.071*clap*applause+.073*response);
+      if(attentive>0)supportChin(at,direction);
       for(let j=0;j<2;j++) {
         const side=j ? 1 : -1;
         const wave=style>=2 && style!==5 && (style===2 || side===direction)
@@ -679,9 +765,9 @@ export function createArenaSpectators(THREE, seats, unit = 1, roomUnit = unit, c
         const rest=.023*Math.sin(cycle*1.25+side*phase);
         const over=side*direction;
         const sway=Math.sin(cycle*4.+over*phase);
-        angle(at+4+j*4,pose*(.152+lean*.62+rest+.053*over)+fold*(.47+.082*over)+chin*.71+clap*.83+wave*(2.37+.25*sway));
-        angle(at+6+j*4,pose*(1.39+lean+rest+.018*style)+fold*(2.42+.58*over)+chin*3.18+clap*1.94+wave*(2.96+.165*sway));
-        angle(at+12+j*2,side*((.118+.083*(style%5)+.035*over)*pose+1.24*fold+.37*chin+clap*(.134+(contact-.134)*applause)-(.22+.117*sway)*wave));
+        angle(at+4+j*4,pose*(.152+lean*.62+rest+.053*over)+fold*(.395+.07*over)+chin*elbowPose.lift+clap*.83+wave*(2.37+.25*sway));
+        angle(at+6+j*4,pose*(1.39+lean+rest+.018*style)+fold*(2.55+.55*over)+chin*elbowPose.bend+clap*1.94+wave*(2.96+.165*sway));
+        angle(at+12+j*2,side*((.118+.046*(style%5)+.035*over)*pose+1.24*fold+elbowPose.tilt*chin+clap*(.134+(contact-.134)*applause)-(.22+.117*sway)*wave));
       }
     }
     // Three r164+ supports partial interleaved uploads. A cropped view

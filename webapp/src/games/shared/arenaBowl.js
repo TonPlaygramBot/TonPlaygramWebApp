@@ -317,13 +317,14 @@ export function buildBowl(T,game,root,tableSize,unit=1,live=false) {
   root.add(roof);
   const pieces=[floor,roof,...stands.map(s=>s.section)];
   const clip=createBowlVisibility(T,pieces.slice(1));
-  return {seats,readout,celebration:finish.celebration,view(eye,age,camera) {
+  const eyeLimit=4.8;
+  return {seats,readout,eyeLimit,celebration:finish.celebration,view(eye,age,camera) {
     clip(camera,root.matrixWorld);
     finish.update(age);
     roof.visible=eye.y<6.42;
     let showScore=false;
     for(const {section,display,x,z} of stands) {
-      section.visible=eye.x*x+eye.z*z<4.8;
+      section.visible=eye.x*x+eye.z*z<eyeLimit;
       if(!showScore && display && section.visible) {
         // A score change dirties the entire atlas. Defer that work until
         // at least one fourth-row strip is back in a submitted range.
@@ -349,8 +350,9 @@ export function buildGalleries(T,game,root,_tableSize,unit=1) {
   const seats=[];
   const glazing=new T.MeshBasicMaterial({color:0x6cbbdb,opacity:.115,transparent:true,depthWrite:false,side:T.DoubleSide});
   const pane=new T.PlaneGeometry(62,2.84);
+  const eyeLimit=7.6;
   for(const side of [-1,1]){
-    const x=7.6*side;
+    const x=eyeLimit*side;
     const glass=new T.Mesh(pane,glazing);
     glass.position.set(x,2.64,-18);
     glass.rotation.y=-side*Math.PI/2;
@@ -378,6 +380,26 @@ export function buildGalleries(T,game,root,_tableSize,unit=1) {
         panel(.04,.04,1.2,4.05,left,left+6.2,0x133448,0x0e1927);
         continue;
       }
+      // Three wall washers above the second row. Bake the neck and soft
+      // overlapping pools into the existing gallery batch. Keep every
+      // housing behind the players, even at full seat scale.
+      for(let bay=0;bay<3;bay++) {
+        const centre=left+1.1+2*bay;
+        const amber=bay===1;
+        const tint=amber?0xffd498:0x8edfee;
+        const spill=amber?0x815437:0x28698c;
+        const wall=(dz,y)=>[x+side*2.735,y,centre+side*dz];
+        for(const sign of [-1,1]){
+          quad(wall(0,2.45),wall(sign,2.45),wall(sign,3.86),wall(0,3.86),
+            0x13253a,spill,-1,0,1,0x0e1927,0x1a3248);
+          const lip=(dz,y)=>[x+side*2.71,y,centre+side*dz];
+          quad(lip(0,2.68),lip(.8*sign,2.68),lip(.28*sign,3.74),lip(0,3.74),
+            0x1d3446,tint,-1,0,1,0x112438,spill);
+        }
+        panel(2.52,2.68,3.7,3.89,centre-.43,centre+.43,0x081323,0x47738b);
+        panel(2.52,2.56,3.718,3.776,centre-.35,centre+.35,tint,0xf7ffff);
+        panel(2.68,2.68,2.44,3.99,centre+.967,centre+1,0x0c1a27,0x587489);
+      }
       for(let row=0;row<2;row++){
         const dist=.84+row*.93, level=1.2+.48*row, y=level+.45*unit;
         if(row){
@@ -392,7 +414,7 @@ export function buildGalleries(T,game,root,_tableSize,unit=1) {
   }
   const wall=mesh(material,'Glazed spectator boxes');
   root.add(wall);
-  return {seats,view(_eye,age){finish.update(age);},dispose(){
+  return {seats,eyeLimit,view(_eye,age){finish.update(age);},dispose(){
     pane.dispose();glazing.dispose();wall.geometry.dispose();material.dispose();map?.dispose();
   }};
 }
