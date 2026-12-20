@@ -1,3 +1,12 @@
+import { toptaniFocus, toptaniIndex } from './toptani.mjs';
+
+// The tree at the theatre marks the front limit of the left vehicle bay.
+// Move the whole gathering together to keep the same spacing on that street.
+export function openingFocus(district,free) {
+  if (free && district===toptaniIndex) return toptaniFocus;
+  return free && district===3 ? -12.8 : -10;
+}
+
 // Fictional crowd mixes in the local game lane. The original square retains
 // its seeded slots and cast. Plazas have compact rows and street crowds
 // move more freely. These settings are independent of world coordinates.
@@ -33,7 +42,7 @@ export function officerCount(count, district = 0) {
 // Release both kinds of temporary bay visit before their walking goals
 // would strand somebody in the middle of the march.
 export function bayWeight(focus, truck) {
-  if (truck.formation && !truck.reserveUnit) return Math.max(0,Math.min(1,(focus.z-truck.z+.5)/1.5));
+  if (truck.formation && !truck.reserveUnit) return Math.max(0,Math.min(1,(focus.z-truck.z+1.45)/1.5));
   return Math.max(0,Math.min(1,(focus.z-truck.z-.75)/2));
 }
 
@@ -46,20 +55,41 @@ export function attendantX(truck) {
 }
 
 export function attendantZ(truck) {
-  return truck.z + (truck.fixedPost && truck.x<0 ? 2.5 : .82);
+  if (truck.fixedPost && truck.x>0) return truck.z+.82;
+  return truck.z-.82;
 }
 
 // Moving the initial feet also moves the stride sampler. Keep the original
 // row coordinates intact for when the vehicle leaves or the march passes.
-export function startAtBay(a,truck,agents) {
-  const x=attendantX(truck);
-  // A cab now shares the depth of the front row. Use the first open
-  // place along its side, retaining the same lateral walking clearance.
-  const offset=truck.fixedPost ? undefined : [.82,.32,-.18,-.68,-1.18,-1.68,1.32,1.82].find(dz=>
-    agents.every(b=>a===b || (x-b.x)**2+(truck.z+dz-b.z)**2>.81**2));
-  const z=offset===undefined ? attendantZ(truck) : truck.z+offset;
+function place(a,x,z) {
   a.x=a.nearX=a.goal.x=a.lineGoal.x=a.motion.x=x;
   a.z=a.nearZ=a.goal.z=a.lineGoal.z=a.motion.z=z;
+}
+
+export function startAtBay(a,truck,agents) {
+  const x=attendantX(truck);
+  if (truck.fixedPost) return place(a,x,attendantZ(truck));
+  // Prefer a clear flank. In a dense formation the officer occupying
+  // the chosen slot can take the attendant's vacated starting place.
+  let swap;
+  for (const shift of [0,.3,-.3,.15,-.15,-.42]) {
+    const side=x+Math.sign(x)*shift;
+    if (Math.abs(side)>8.1) continue;
+    for (const dz of [-1.32,-.82,-1.82,-.58]) {
+      if ((side-truck.x)**2+dz**2>=3.6**2) continue;
+      const z=truck.z+dz;
+      const occupants=agents.filter(b=>a!==b && (side-b.x)**2+(z-b.z)**2<.81**2);
+      if (!occupants.length) return place(a,side,z);
+      const [other]=occupants;
+      if (!swap && occupants.length===1 && other.side<0 && other.fleetSlot<0 &&
+          (side-a.x)**2+(z-a.z)**2>=.81**2)
+        swap={other,x:side,z};
+    }
+  }
+  if (swap) {
+    place(swap.other,a.x,a.z);
+    place(a,swap.x,swap.z);
+  }
 }
 
 // Keep all original identifiers, headcounts and FNSH totals. Free Protest
