@@ -270,7 +270,9 @@ function liveMist(group: THREE.Group, fog: THREE.Texture) {
     drops.count = curls.count = 0;
     if (cloud) {
       timer.position.copy(circle.position);
-      timer.material.color.copy(circle.material.color);
+      // The glove still changes the countdown cue even with the gold rim hidden.
+      if (equipped && !showRadius) timer.material.color.setHex(0xb9a4ff);
+      else timer.material.color.copy(circle.material.color);
       timer.geometry.setDrawRange(0, 6 * Math.ceil(segments*Math.max(0,1-age/mistLifetime)));
       // Two low fog banks roll apart and rise in separate eddies.
       // Stagger each pair so the open centre stays visible over the ring.
