@@ -5,6 +5,7 @@ import { SoftwareRenderer } from './software';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { loadCharacter } from './assetLoader';
 import { buildArena, FRONT_ROW_RADIUS } from './arena';
+import { buildCompetitionTable } from './competitionTable';
 import { installTonPlayGramArena } from '../shared/tonPlayGramArena.js';
 import { CHARACTERS } from './options';
 import { MatchState, Seat, side, clamp, HALF_LENGTH, HALF_WIDTH, queuedReturn } from './engine';
@@ -199,67 +200,8 @@ export class TableTennisRenderer {
     this.renderer.setSize(w, h);
     tableCamera(this.camera, w, h);
   }
-  private box(
-    w: number,
-    h: number,
-    d: number,
-    x: number,
-    y: number,
-    z: number,
-    color: string,
-    metal = 0
-  ) {
-    const m = new THREE.Mesh(
-      new THREE.BoxGeometry(w, h, d),
-      new THREE.MeshStandardMaterial({
-        color,
-        roughness: metal ? 0.35 : 0.72,
-        metalness: metal
-      })
-    );
-    m.position.set(x, y, z);
-    m.renderOrder = y > 0.755 ? -1 : y > 0.72 ? -2 : y > 0.6 ? -4 : -5;
-    m.castShadow = m.receiveShadow = true;
-    this.stage.add(m);
-    return m;
-  }
   private table() {
-    // Competition dimensions: 2.74 × 1.525 m, 76 cm playing surface.
-    this.box(1.525, 0.045, 2.74, 0, 0.7375, 0, '#167ca3');
-    this.box(1.59, 0.065, 2.8, 0, 0.693, 0, '#101b24');
-    for (const x of [-0.7525, 0.7525])
-      this.box(0.02, 0.002, 2.74, x, 0.761, 0, '#f5f5e8');
-    for (const z of [-1.36, 1.36])
-      this.box(1.525, 0.002, 0.02, 0, 0.761, z, '#f5f5e8');
-    this.box(0.003, 0.002, 2.74, 0, 0.761, 0, '#e3eee4');
-    for (const z of [-0.93, 0.93]) {
-      for (const x of [-0.57, 0.57]) {
-        this.box(0.055, 0.67, 0.06, x, 0.335, z, '#a3b1b4', 0.65);
-        this.box(0.18, 0.045, 0.13, x, 0.03, z, '#111e27');
-      }
-      this.box(1.15, 0.055, 0.05, 0, 0.23, z, '#a3b1b4', 0.65);
-    }
-    for (const x of [-0.915, 0.915])
-      this.box(0.025, 0.22, 0.035, x, 0.82, 0, '#e7e4cf', 0.4);
-    const pts: number[] = [];
-    for (let x = -0.915; x <= 0.915; x += 0.025)
-      pts.push(x, 0.76, 0, x, 0.9125, 0);
-    for (let y = 0.76; y <= 0.915; y += 0.018)
-      pts.push(-0.915, y, 0, 0.915, y, 0);
-    const net = new THREE.LineSegments(
-      new THREE.BufferGeometry().setAttribute(
-        'position',
-        new THREE.Float32BufferAttribute(pts, 3)
-      ),
-      new THREE.LineBasicMaterial({
-        color: '#17242b',
-        transparent: true,
-        opacity: 0.8
-      })
-    );
-    net.renderOrder = 0;
-    this.stage.add(net);
-    this.box(1.83, 0.009, 0.012, 0, 0.908, 0, '#fffae7');
+    this.stage.add(buildCompetitionTable());
   }
   cheer() {
     this.venue?.cheer();
