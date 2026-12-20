@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { streetJacket } from './streetJacket';
+import { marchColour } from './marchPalette.mjs';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -401,6 +402,8 @@ export function crowdWardrobe(source:T.Group|undefined, owned:T.Object3D[]) {
   const borrowed=new Set<T.Group>();
   const hood=raisedHood(), collar=sweatshirtCollar();
   let jacketPattern:T.BufferGeometry|undefined;
+  let rainPattern:T.BufferGeometry|undefined;
+  const slickers=new Map<number,T.MeshPhongMaterial>();
   const blackShell=new T.MeshPhongMaterial({color:0x111217, specular:0x474753, shininess:57, side:T.DoubleSide});
   const smokedGlass=new T.MeshPhongMaterial({color:0x3b414e, specular:0x8d9aab, shininess:86});
   const coveredBody=new Map<T.BufferGeometry,T.BufferGeometry>();
@@ -414,18 +417,44 @@ export function crowdWardrobe(source:T.Group|undefined, owned:T.Object3D[]) {
   const pool:ReturnType<typeof volunteer>[]=[];
   owned.push(face,ribbon);
   if (source) {uniform(source); owned.push(source);}
-  function outfitFor(group:T.Group,frame:T.Group,bones:JointMap) {
+  function outfitFor(group:T.Group,frame:T.Group,bones:JointMap,storyTone?:number) {
     const body=frame.getObjectByName('Marcher') as T.SkinnedMesh | undefined;
     const original=body?.geometry;
     let helper:ReturnType<typeof volunteer> | undefined;
     let gear:ReturnType<typeof protectiveWear>|undefined;
     let jacket:T.SkinnedMesh|undefined;
+    let raincoat:T.SkinnedMesh|undefined;
+    function coat(tone:number) {
+      if (!body || (tone!==0 && tone!==3)) return;
+      rainPattern ??= streetJacket(body.skeleton,true);
+      let material=slickers.get(tone);
+      if(!material) {
+        material=new T.MeshPhongMaterial({
+          vertexColors:true, side:T.DoubleSide, specular:0x333f46, shininess:35,
+          color:tone===0 ? 0x708aa5 : 0x678879
+        });
+        slickers.set(tone,material);
+        owned.push(new T.Mesh(rainPattern,material));
+      }
+      if (!raincoat) {
+        raincoat=new T.SkinnedMesh(rainPattern,material);
+        raincoat.name='Marcher · raincoat';
+        raincoat.userData.outerwear=true;
+        raincoat.bind(body.skeleton,body.bindMatrix);
+        raincoat.boundingSphere=body.boundingSphere;
+      }
+      raincoat.material=material;
+      body.add(raincoat);
+    }
+    if(storyTone!=null) coat(storyTone);
     let scarf:T.Mesh|undefined;
     let wrist:T.Mesh|undefined;
     let lightBand:T.Mesh|undefined;
     let hoodTop:T.Mesh|undefined, neck:T.Mesh|undefined, helmet:T.Group|undefined;
-    function clear() {
+    function clear(story=false) {
       frame.visible=true;
+      raincoat?.removeFromParent();
+      if(story && storyTone!=null) coat(storyTone);
       if (body && original) body.geometry=original;
       gear?.rig.removeFromParent();
       scarf?.removeFromParent();
@@ -519,6 +548,7 @@ export function crowdWardrobe(source:T.Group|undefined, owned:T.Object3D[]) {
         hoodTop ??= hood.clone();
         head.add(hoodTop);
       }
+      if(!featured && storyTone!=null) coat(marchColour(id));
       const flags=featured ? 2 : headwearById[id%headwearById.length];
       if (!flags || !shared) return;
       if (!gear) {

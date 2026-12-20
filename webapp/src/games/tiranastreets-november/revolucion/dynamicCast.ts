@@ -1,5 +1,5 @@
 import { sampleRig, visibleStride } from './castTiming.mjs';
-import { frontRowPalette } from './marchPalette.mjs';
+import { frontRowPalette, marchColour as colour } from './marchPalette.mjs';
 import { marcherBeat } from './crowdRhythm.mjs';
 import type { District } from './districtLife.mjs';
 import { ensembleYaw, joinWeight, panelFrame, sampleStreetPose, streetPose } from './ensemblePose.mjs';
@@ -36,7 +36,7 @@ function bakeBody(actor: Person | Officer) {
   root.traverse(skin => {
     // Include the rigid, bone-mounted headwear in the same pose atlas.
     // No extra instances or draw calls for helmets behind the front ranks.
-    if (!(skin instanceof THREE.Mesh) || !skin.visible ||
+    if (!(skin instanceof THREE.Mesh) || !skin.visible || skin.userData.outerwear ||
       (!(skin instanceof THREE.SkinnedMesh) && !skin.userData.bakeUniform)) return;
     const source = skin.geometry;
     const position = source.getAttribute('position'), texel = source.getAttribute('uv');
@@ -184,8 +184,11 @@ function createBatches(scene: THREE.Group, people: Person[], officers: Officer[]
     const source = group.getObjectByName('Marcher') as THREE.SkinnedMesh;
     palette.set(seed%8,batch(civilian,(source.material as THREE.Material).clone()));
   }
-  // Keep the original eight civilian pose textures. One palette slot is
-  // reserved for the dark jackets only while this cast is on the street.
+  // Keep the eight civilian pose textures. Reserve two slots for the
+  // black front row and red volunteers only while they are on the street.
+  const helpers=palette.get(1);
+  const burgundy=helpers?.material;
+  const red=people[0].helperPalette;
   const jackets = palette.get(7);
   const ordinary = jackets?.material;
   let featured = false;
@@ -201,6 +204,7 @@ function createBatches(scene: THREE.Group, people: Person[], officers: Officer[]
     clear(front = false) {
       featured = front && !!jackets;
       if (jackets && ordinary) jackets.material = featured ? dark : ordinary;
+      if (helpers && burgundy && red) helpers.material = featured ? red : burgundy;
       for (const mesh of meshes) {
         mesh.visible = false;
         mesh.count = 0;
@@ -208,7 +212,8 @@ function createBatches(scene: THREE.Group, people: Person[], officers: Officer[]
     },
     add(a: Agent, colour: number, floor: number, pitch: number, roll: number, stride: number, rally: number,
         phase: number, yaw: number, calm: boolean, cue: ReturnType<typeof streetPose>, x=a.x, z=a.z) {
-      const tone = a.helper ? 1 : !featured ? colour : a.frontRow != null ? 7 : colour===7 ? 6 : colour;
+      const neutral = colour===7 ? 6 : colour===1 ? 5 : colour;
+      const tone = a.helper ? 1 : !featured ? colour : a.frontRow != null ? 7 : neutral;
       const actor = a.faction === 'marcher' ? palette.get(tone)! : units.get(a.unit)!;
       // A unit shared by several streets can fill its own batch before
       // the combined budget. Near actors are submitted first.
@@ -439,7 +444,6 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
   scene.add(marker);
   const dark = frontRowPalette();
   const wardrobe = new Map(people.map((p,i) => [p.seed%8, roster[i].wardrobe!]));
-  const colour = (id:number) => Math.imul(id ^ (id >>> 3), 0x9e3779b9) >>> 29;
   const frustum = new THREE.Frustum();
   const view = new THREE.Matrix4(), projection = new THREE.Matrix4();
   const bounds = new THREE.Sphere(new THREE.Vector3(),1.22);
@@ -471,7 +475,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
     fade.restore();
     for (const entry of roster) {
       entry.balance?.restore();
-      if ('seed' in entry.actor) entry.actor.outfit?.clear();
+      if ('seed' in entry.actor) entry.actor.outfit?.clear(true);
       if (entry.skin) entry.skin.material = entry.wardrobe!;
       entry.actor.group.rotation.set(0,0,0,'XYZ');
       entry.actor.group.visible = false;

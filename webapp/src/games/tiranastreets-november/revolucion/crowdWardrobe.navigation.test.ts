@@ -68,6 +68,72 @@ describe('Marcher wardrobe and aid poses',()=>{
     }
   });
 
+  it('keeps dark fabrics and jointed raincoats on protesters across rig swaps and resets',async()=>{
+    mockLocalModels();
+    const crowd=await loadCrowd(new AbortController().signal);
+    const actors=Array.from({length:8},(_,i)=>crowd.createPerson('marcher',8+i,true));
+    const skin=(actor:typeof actors[number])=>actor.group.getObjectByName('Marcher') as T.SkinnedMesh;
+    const coat=(actor:typeof actors[number])=>actor.group.getObjectByName('Marcher · raincoat') as T.SkinnedMesh;
+    function rgb(actor:typeof actors[number],slot:number) {
+      const texture=(skin(actor).material as T.MeshPhongMaterial).map as T.DataTexture;
+      const offset=4*(16*8+slot);
+      return [...texture.image.data!.slice(offset,offset+3)];
+    }
+    const passer=crowd.createPerson('marcher',8);
+    expect(coat(passer)).toBeUndefined();
+    expect(rgb(passer,1)).toEqual([255,236,209]);
+    expect(rgb(passer,0)).toEqual(rgb(actors[0],0));
+    expect(actors[0].helperPalette===skin(crowd.createPerson('marcher',1)).material).toBe(true);
+    expect(rgb(crowd.createPerson('reporter',8,true),1)).toEqual([23,104,159]);
+    for(const actor of actors) {
+      for(const slot of [1,2,4,5,7]) expect(Math.max(...rgb(actor,slot))).toBeLessThan(110);
+    }
+    expect(actors.filter(coat).length).toBe(2);
+    const navy=coat(actors[0]), green=coat(actors[3]);
+    expect(navy.geometry===green.geometry).toBe(true);
+    expect(navy.material===green.material).toBe(false);
+    expect(navy.skeleton===skin(actors[0]).skeleton).toBe(true);
+    const release=vi.spyOn(navy.geometry,'dispose');
+    const finish=vi.spyOn(navy.material as T.Material,'dispose');
+    const {position,skinWeight:w}=navy.geometry.attributes;
+    const hem=new Map<number,number>();
+    for(let i=0;i<position.count;i++){
+      if(Math.abs(w.getX(i)+w.getY(i)+w.getZ(i)+w.getW(i)-1)>.0001) throw Error('Loose raincoat vertex');
+      if(position.getY(i)<.75 && Math.abs(position.getX(i))>.13) hem.set(Math.sign(position.getX(i)),i);
+    }
+    expect(hem.size).toBe(2);
+    function stride(phase:number) {
+      actors[0].animate(1,1,0,-1,0,true,0,0,0,phase,1);
+      actors[0].group.updateMatrixWorld(true);
+      const depth=(side:number)=>navy.getVertexPosition(hem.get(side)!,new T.Vector3()).z;
+      return depth(-1)-depth(1);
+    }
+    const strideDepth=Array.from({length:8},(_,i)=>stride(i/8));
+    expect(Math.max(...strideDepth)).toBeGreaterThan(.12);
+    expect(Math.min(...strideDepth)).toBeLessThan(-.12);
+    const outfit=actors[2].outfit!;
+    outfit.assign(0,false);
+    const borrowed=coat(actors[2]);
+    expect(borrowed.material===navy.material).toBe(true);
+    expect(borrowed.skeleton===skin(actors[2]).skeleton).toBe(true);
+    outfit.assign(4,false);
+    expect(coat(actors[2])===borrowed && borrowed.material===green.material).toBe(true);
+    outfit.assign(0,false,1);
+    expect(borrowed.parent).toBeNull();
+    expect(actors[2].group.getObjectByName('Marcher · black zip jacket')).toBeDefined();
+    outfit.assign(0,true);
+    expect(coat(actors[2])).toBeUndefined();
+    expect(outfit.volunteer).toBeDefined();
+    actors[0].outfit!.assign(4,false);
+    actors[0].outfit!.clear(true);
+    expect(coat(actors[0])===navy).toBe(true);
+    expect(navy.material===green.material).toBe(false);
+    for(const actor of actors)actor.outfit!.clear();
+    crowd.dispose();
+    expect(release).toHaveBeenCalledOnce();
+    expect(finish).toHaveBeenCalledOnce();
+  },20_000);
+
   it('retains both scarves if the optional GLB is missing',()=>{
     const owned:T.Object3D[]=[];
     const {head,wrist,outfit}=marcher(crowdWardrobe(undefined,owned));

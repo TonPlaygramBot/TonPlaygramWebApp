@@ -1,4 +1,4 @@
-import { marchPalette } from './marchPalette.mjs';
+import { marchPalette, protestPalette } from './marchPalette.mjs';
 import { crowdWardrobe, loadVolunteer } from './crowdWardrobe';
 import { marcherFaces } from './marcherFace';
 import { marcherClips } from './marcherClips';
@@ -142,7 +142,10 @@ function prepareBody(source: THREE.Group, owned: THREE.Object3D[], volunteer?: T
     return geometry;
   });
   const palette = Array.from({length:9}, (_,i) => wardrobe(i));
+  const protest = Array.from({length:8},(_,i)=>protestPalette(i,skins[i%4],hair[(i*3)%4],ink));
   const body = new THREE.SkinnedMesh(mergeGeometries(parts)!, palette[0]);
+  // Palettes can be detached when a camera cut replaces an entire row.
+  owned.push(new THREE.Mesh(body.geometry,[...palette,...protest]));
   body.name = 'Marcher';
   body.bind(meshes[0].skeleton, meshes[0].bindMatrix);
   body.boundingSphere = new THREE.Sphere(new THREE.Vector3(0,1,0),1.3);
@@ -170,15 +173,16 @@ function prepareBody(source: THREE.Group, owned: THREE.Object3D[], volunteer?: T
   parts[hairPart] = longer;
   const longHair = mergeGeometries(parts)!;
   longHair.userData.hair=body.geometry.userData.hair;
-  return (index: number, long: boolean, marcher: boolean) => {
+  function createBody(index: number, long: boolean, marcher: boolean, protesting: boolean) {
     const rig = clone(source);
     const human = rig.getObjectByName('Marcher') as THREE.SkinnedMesh;
-    human.material = palette[index];
+    human.material = protesting ? protest[index] : palette[index];
     if (long) human.geometry = (marcher && portraits?.long) || longHair;
     else if (marcher && portraits?.short) human.geometry = portraits.short;
     rig.rotation.y = Math.PI;
     return rig;
-  };
+  }
+  return {body:createBody,helperPalette:palette[1]};
 }
 
 /** Quaternius Ultimate Modular Characters, CC0. See living/ATTRIBUTION.md.
@@ -212,7 +216,7 @@ export async function loadCrowd(signal: AbortSignal) {
     const outfitFor = crowdWardrobe(volunteer,owned);
     detachGear=outfitFor.detach;
     signal.throwIfAborted();
-    const body = prepareBody(scene, owned, volunteer);
+    const {body,helperPalette} = prepareBody(scene, owned, volunteer);
     // No need for per-finger mixer bindings on distant crowd members.
     const bodyClip = (clip: THREE.AnimationClip) => new THREE.AnimationClip(clip.name,clip.duration,
       clip.tracks.filter(t => !/^(Thumb|Index|Middle|Ring|Pinky)/.test(t.name)));
@@ -243,11 +247,12 @@ export async function loadCrowd(signal: AbortSignal) {
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(.019,.021,2,7),new THREE.MeshLambertMaterial({color:0xbd8953}));
     owned.push(...signs,badge,camera,pole,inflatable);
 
-    function createPerson(role: Role, seed: number) {
+    function createPerson(role: Role, seed: number, protester = false) {
       const reporter = role === 'reporter', deputy = role === 'deputy';
       const long = reporter || seed % 3 === 1;
       const group = new THREE.Group(), frame = new THREE.Group();
-      const rig = body(reporter ? 8 : seed % 8, long, role === 'marcher');
+      const protesting = protester && role === 'marcher';
+      const rig = body(reporter ? 8 : seed % 8, long, role === 'marcher', protesting);
       if (deputy) {
         const suit = rig.getObjectByName('Marcher') as THREE.SkinnedMesh;
         suit.material = wardrobe(seed % 8, true);
@@ -260,7 +265,7 @@ export async function loadCrowd(signal: AbortSignal) {
       owned.push(frame);
 
       const bones = humanoidBones(rig);
-      const outfit = role === 'marcher' ? outfitFor(group,frame,bones) : undefined;
+      const outfit = role === 'marcher' ? outfitFor(group,frame,bones,protesting ? seed%8 : undefined) : undefined;
       const mixer = new THREE.AnimationMixer(rig);
       actors.set(frame, mixer);
       const locomotion = marcherClips(mixer,idle,walk,run);
@@ -425,7 +430,7 @@ export async function loadCrowd(signal: AbortSignal) {
         }
       }
       animate(0,0,0);
-      return {group, animate, arcade:extra.arcade, seed, walkDuration: walk.duration, outfit};
+      return {group, animate, arcade:extra.arcade, seed, walkDuration: walk.duration, outfit, helperPalette};
     }
     return {createPerson,shareHeadgear:outfitFor.shareHeadgear,dispose};
   } catch (error) {
