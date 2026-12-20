@@ -49,13 +49,16 @@ export function prepareSnakeFirearm(model: THREE.Object3D, id: string, length: n
   const grip = new THREE.Vector3(profile.gripX * size.x, box.min.y + size.y * 0.3, 0);
   const authoredName = { polyAssaultRifle01Attack: 'AssaultRifle_2', polyPistol01Attack: 'Pistol_1', polyShotgun01Attack: 'Shotgun_2' }[id];
   const measured = authoredName && model.getObjectByName(authoredName) ? POLY_CONTACTS[id] : null;
-  const measuredPoint = (key: 'grip' | 'support' | 'muzzle' | 'trigger') => {
-    const center = new THREE.Vector3().fromArray(measured.min).add(new THREE.Vector3().fromArray(measured.max)).multiplyScalar(0.5);
-    return new THREE.Vector3().fromArray(measured[key]).sub(center).multiplyScalar(size.x / (measured.max[0] - measured.min[0]));
-  };
   const support = new THREE.Vector3(profile.supportX * size.x, profile.pistol ? grip.y : box.min.y + size.y * 0.5, profile.pistol ? size.z * 0.55 : 0);
   const trigger = grip.clone().add(new THREE.Vector3(size.x * (profile.pistol ? 0.17 : 0.08), size.y * 0.18, 0));
-  if (measured) { grip.copy(measuredPoint('grip')); support.copy(measuredPoint('support')); muzzle.copy(measuredPoint('muzzle')); trigger.copy(measuredPoint('trigger')); }
+  if (measured) {
+    const center = new THREE.Vector3().fromArray(measured.min).add(new THREE.Vector3().fromArray(measured.max)).multiplyScalar(0.5);
+    const scale = size.x / (measured.max[0] - measured.min[0]);
+    const markers = { grip, support, muzzle, trigger };
+    for (const key of ['grip', 'support', 'muzzle', 'trigger'] as const) {
+      markers[key].fromArray(measured[key]).sub(center).multiplyScalar(scale);
+    }
+  }
   // Prefer explicit authored sockets. Mesh origins often sit at (0,0,0), so only
   // named sockets or measured grip meshes are usable contact evidence.
   presentation.traverse(object => {
