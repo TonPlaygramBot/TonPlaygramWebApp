@@ -1,6 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../webapp/node_modules/three/build/three.module.js';
+import {
+  clearBallMaterialCache,
+  createBallPreviewDataUrl,
+  getBallMaterial
+} from '../webapp/src/utils/ballMaterialFactory.js';
 import { resolvePoolRoyalCueStrike } from '../webapp/src/pages/Games/poolRoyaleSpinUtils.js';
 import {
   createBallContactShadow,
@@ -84,4 +89,48 @@ test('cloth shadow fades to a transparent edge and follows lift, playback and po
   assert.equal(shadow.visible, false);
   geometry.dispose();
   material.dispose();
+});
+
+test('unprinted colours use cached dielectric pigment without allocating any canvas', () => {
+  const red = getBallMaterial({ color: 0xb1262c });
+  assert.equal(red.map, null);
+  assert.equal(red.color.getHex(), 0xb1262c);
+  assert.equal(red.metalness, 0);
+  assert.equal(getBallMaterial({ color: 0xb1262c }), red);
+  clearBallMaterialCache();
+});
+
+test('print on opposite faces, retain one centered HUD badge and put cue spots on all six axes', t => {
+  const calls = [];
+  const ctx = {};
+  for (const name of ['save', 'restore', 'beginPath', 'translate', 'scale', 'arc',
+    'fill', 'stroke', 'fillRect', 'fillText', 'ellipse']) {
+    ctx[name] = (...args) => calls.push([name, ...args]);
+  }
+  const called = name => calls.filter(c => c[0] === name);
+  const document = globalThis.document;
+  t.after(() => {
+    clearBallMaterialCache();
+    if (document === undefined) delete globalThis.document;
+    else globalThis.document = document;
+  });
+  globalThis.document = { createElement: () => ({
+    getContext: () => ctx,
+    toDataURL: () => 'image'
+  }) };
+  const numbered = { color: 0xffc52c, pattern: 'stripe', number: 9 };
+  const size = getBallMaterial(numbered).map.image.width;
+  assert.deepEqual(called('translate').map(c => c[1] / size), [0.25, 0.75]);
+  assert.deepEqual(called('fillText').map(c => c[1]), ['9', '9']);
+  assert.equal(called('fillRect').filter(c => c[3] < size).length, 2, 'underlined on both faces');
+  calls.length = 0;
+  createBallPreviewDataUrl({ ...numbered, size: 128 });
+  assert.deepEqual(called('translate'), [['translate', 64, 64]]);
+  calls.length = 0;
+  getBallMaterial({ pattern: 'cue' });
+  const dots = called('ellipse');
+  assert.deepEqual(dots.map(c => c[1] / size), [0, 0.25, 0.5, 0.75, 1]);
+  const ry = dots[0][4];
+  const poles = called('fillRect').slice(1);
+  assert.deepEqual(poles, [['fillRect', 0, 0, size, ry], ['fillRect', 0, size - ry, size, ry]]);
 });
