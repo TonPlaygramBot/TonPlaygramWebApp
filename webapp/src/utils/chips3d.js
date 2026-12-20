@@ -48,7 +48,9 @@ export function sampleContactChip(chip, now, height) {
     chip.mesh.position.x += (chip.mid.x - chip.start.x - (chip.gatherOffset?.x ?? 0)) * tangent;
     chip.mesh.position.z += (chip.mid.z - chip.start.z - (chip.gatherOffset?.z ?? 0)) * tangent;
   }
-  return age >= settle;
+  // Compare in the same clock domain as requestAnimationFrame. Subtracting
+  // a fractional start can round the exact deadline one ULP below settle.
+  return now >= startedAt + settle;
 }
 
 export function createChipFactory(renderer, { cardWidth }) {
