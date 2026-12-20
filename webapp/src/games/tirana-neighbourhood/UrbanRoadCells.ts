@@ -426,7 +426,7 @@ export class UrbanRoadCells {
  private textures=new Set<T.Texture>();
  constructor(loadTextures=true,private readonly reviewStreetFinish=false,
    private readonly plazaContact?:ReturnType<typeof squarePathContact>){
-  this.materials=new EnvironmentMaterials(loadTextures);this.materials.apply(this.pavement,'concrete_pavement');this.asphalt.userData.environmentSurface=true;
+  this.materials=new EnvironmentMaterials(loadTextures, true);this.materials.apply(this.pavement,'concrete_pavement');this.asphalt.userData.environmentSurface=true;
   this.asphalt.userData.environmentRoad=true;this.asphalt.normalScale.setScalar(URBAN_ASPHALT.normalStrength);
   applyStreetWeathering(this.asphalt,.31);applyStreetWeathering(this.pavement,.22,true);
   this.cells=splitRoadCells(WORLD.roads,240,this.bends);this.group.name='Tirana:streamed-road-cells';
