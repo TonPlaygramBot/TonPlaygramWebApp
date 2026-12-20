@@ -56,7 +56,8 @@ export function leaveGathering(s) {
     const v = a.duel;
     v.action = null;
     v.brain = v.surge = undefined;
-    v.reach = v.guard = v.yieldTime = v.panelHit = v.stun = v.fall = v.reaction = v.slow = 0;
+    v.reach = v.guard = v.yieldTime = v.panelHit = v.stun = v.reaction = v.slow = 0;
+    if (!a.knockedOut) v.fall=0;
     v.novaBrace = 0;
     v.prevX = v.prevZ = undefined;
     v.panelDown = false;
@@ -90,7 +91,7 @@ export function resumeGathering(next, record) {
     else {
       // Transient per-round ids must not shadow a subsequent group event.
       a.duel.groupLoad = a.duel.lastRound = 0;
-      if (a.duel.withdraw || a.duel.rejoin || a.duel.painted) next.duel.engaged = true;
+      if (a.duel.withdraw || a.duel.rejoin || a.duel.painted || a.extraction) next.duel.engaged = true;
     }
     a.duel.facing = -a.yaw;
   }
@@ -111,6 +112,7 @@ function advance(record, time, delta, visitor, driving) {
   if (record.patrolAge>=0) record.patrolAge += delta;
   for (const a of crowd.agents) {
     if (a.duel) {
+      a.duel.immunity=Math.max(0,a.duel.immunity-delta);
       if (a.duel.withdraw || a.duel.rejoin) recoverOfficer(a,delta);
       a.duel.panelRest = Math.max(0,a.duel.panelRest-delta);
       a.duel.rest = Math.max(0,a.duel.rest-delta);
@@ -127,7 +129,11 @@ function advance(record, time, delta, visitor, driving) {
     a.vx -= shift * visitor.dz;
     a.vz += shift * visitor.dx;
   }
-  stepCrowd(crowd,{mode:'free',stage:0,player:absent,camera:visitor,trucks,hazards:dry,
+  // The neighbouring district has no live player, inputs or arrest owner.
+  // Give its existing rescue team the district's own street and van.
+  const recovery=record.van ? {session:{crowd,field:record.field},duel:{van:record.van},
+    trucks,elapsed:time,contact:{}} : undefined;
+  stepCrowd(crowd,{mode:'free',stage:0,player:absent,camera:visitor,trucks,hazards:dry,recovery,
     focus:director.focus,event:director.event,tension:record.tension,time},delta);
   direct(record,undefined,delta);
 }

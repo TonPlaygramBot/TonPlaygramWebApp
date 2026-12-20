@@ -2,6 +2,7 @@
 // All clocks and random streams belong to the attempt for replay and pause.
 import { clearPath } from './arcadePhysics.mjs';
 import { nearbyActors, openContact } from './crowdSim.mjs';
+import { unavailableOfficer } from './evacuation.mjs';
 
 const sight = 4.6;
 const reach = 1.65;
@@ -30,7 +31,7 @@ function createBrain(a, seed) {
 /** @typedef {ReturnType<typeof createBrain>} ArcadeBrain */
 
 function available(s, actor) {
-  return !actor.knockedOut && !actor.evac && !actor.retreating && !actor.fallingBack && !actor.relocating &&
+  return !unavailableOfficer(actor) && !actor.retreating && !actor.fallingBack && !actor.relocating &&
     !actor.helper && !actor.injury && !actor.eyeSting && actor.visible !== false && !actor.hidden && !actor.held && !actor.paired &&
     actor.id !== s.duel.partner && actor.id !== s.contact?.ownerId && actor.state !== 'surrender' &&
     actor.duel && actor.duel.health > 0 && !actor.duel.reach && !(actor.duel.withdraw > 0);
@@ -104,7 +105,7 @@ function readChallenge(s, a, b, dt) {
   b.challenge = Math.max(0, b.challenge - dt);
   b.pressure = Math.max(0, b.pressure - dt);
   if (a.faction !== 'police' || !s.tour || s.tour.walking) return;
-  if (a.duel.withdraw > 0 || a.duel.painted || a.paired || a.dispersing || a.held ||
+  if (unavailableOfficer(a) || a.duel.withdraw > 0 || a.duel.painted || a.paired || a.dispersing || a.held ||
       a.hidden || a.visible === false || s.contact?.ownerId === a.id) {
     b.pressure = b.challenge = 0;
     b.answered = -1;
@@ -340,7 +341,7 @@ export function stepWard(s,dt) {
     const w = b.ward;
     const panel = a.unit === 'fnsh';
     if (!panel && !w.active && !w.rest && (!lights || d.guard)) continue;
-    if (d.withdraw > 0) {
+    if (d.withdraw > 0 || unavailableOfficer(a)) {
       d.guard = a.shield = b.pressure = 0;
       w.active = false;
       w.level = 0;
@@ -445,7 +446,7 @@ export function thinkArcade(s, dt, start) {
     b.playerRest = Math.max(0, b.playerRest - dt);
     b.warned = Math.max(0, b.warned - dt);
     b.brace = Math.max(0, b.brace - dt);
-    if (d.withdraw > 0) {
+    if (d.withdraw > 0 || unavailableOfficer(a)) {
       reset(b, 'regroup');
       b.response = undefined;
       b.brace = b.playerRest = d.guard = d.reach = a.shield = 0;

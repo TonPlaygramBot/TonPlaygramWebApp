@@ -2,6 +2,7 @@ import { RelayEntry, RelayCard } from './CityRelayHUD';
 import { relayStartDistrict, relayStops, relayView, startRelay, stepRelay } from './cityRelay.mjs';
 import { assignReport, closeLens, startPhotoWalk, stopReport, toggleLens } from './reportage.mjs';
 import { readAlbum, finishExposure } from './reportAlbum.mjs';
+import { fnshGifts, readFnshGifts, collectFnshGift } from './fnshGifts.mjs';
 import type { ReportAction } from './Reportage';
 import {TerrainCredit} from '../../tirana-east/TerrainMap';
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
@@ -210,6 +211,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   const resistance = useRef({ tap: false, held: false });
   const request = useRef<Tap>();
   const firstPerson = useRef(true);
+  const [gifts] = useState(() => readFnshGifts());
   const press = useRef<{id: number; x: number; y: number} | string>();
   const march = useMemo(() => {
     const s = begin(0, false, run);
@@ -387,6 +389,20 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
           const driving = (march.tour?.ride?.active ?? -1) >= 0;
           const walking = march.tour?.walking;
           step(march, liveInput ?? input, slice);
+          const kit = march.session?.crowd.kit;
+          if (kit?.pickup) {
+            const drop = kit.pickup;
+            kit.pickup = null;
+            let found = 0;
+            for (const g of fnshGifts) {
+              if (g.id === 'spray' && !drop.spray) continue;
+              if (collectFnshGift(gifts, g.id)) found++;
+            }
+            march.gearNotice = gifts.storeFailed ? 'FNSH · Ruajtur vetëm për këtë lojë' :
+              found ? 'My NFTs · +' + found + ' · ' + gifts.owned.length + '/3 FNSH' : 'FNSH · I ke në koleksion';
+            march.gearNoticeTime = 2.6;
+            updated = -Infinity;
+          }
           if (relay && stepRelay(relay, march, {
             held: !kitOpen && (relayHeld.current || held('KeyU')),
             moving: Math.hypot(input.x, input.y) > .08
@@ -938,6 +954,15 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
           </div>
           <p id="rv-reset-tip">Rrëshqit për të parë përreth. Prek dy herë për të kthyer kamerën në këndin dhe zmadhimin fillestar.</p>
           {view.live.care && view.live.recovering && <p lang="sq" className="rv-care">{view.live.care}</p>}
+          {march.session.field && <div className="rv-fnsh-gifts">
+            <strong>My NFTs · FNSH {gifts.owned.length}/{fnshGifts.length}</strong>
+            <div>{fnshGifts.map(g => <span key={g.id} data-owned={gifts.owned.includes(g.id)}>
+              <img width="44" height="44" src={g.thumbnail} alt=""/>
+              {g.label}{gifts.owned.includes(g.id) ? ' ✓' : ''}
+            </span>)}</div>
+            <p>Kalo pranë pajisjeve që bien në rrugë për t’i mbledhur. {gifts.storeFailed ?
+              'Ruajtja është bllokuar.' : 'Koleksioni ruhet në këtë pajisje.'}</p>
+          </div>}
           <div className="rv-kit-help">
             <label lang="sq"><input type="checkbox" name="fullDeck" checked={fullDeck}
               onChange={e => setFullDeck(e.target.checked)}/> Shfaq të gjitha komandat</label>

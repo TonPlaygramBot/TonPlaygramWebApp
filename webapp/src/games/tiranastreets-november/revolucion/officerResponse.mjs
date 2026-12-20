@@ -1,5 +1,6 @@
 import { facesContact, nearbyActors, openContact } from './crowdSim.mjs';
 import { sweep } from './arcadePhysics.mjs';
+import { unavailableOfficer } from './evacuation.mjs';
 
 // A short response to a visible incident in Free Protest. The two side
 // positions are destinations on the street. Only the original lead can
@@ -16,7 +17,7 @@ const watching = s => {
 
 function ready(s,a) {
   const v=a?.duel;
-  return v && a.faction==='police' && !a.evac && !a.knockedOut && !a.fallingBack && !a.dispersing && !a.relocating &&
+  return v && a.faction==='police' && !unavailableOfficer(a) && !a.fallingBack && !a.dispersing && !a.relocating &&
     !a.paired && !a.held && !a.injury && !a.eyeSting && !a.slipping && !a.distress &&
     a.state!=='stumble' && a.state!=='recover' && a.stamina>=22 && a.balance>22 &&
     !v.withdraw && !v.rejoin && !v.reach && !v.painted && !v.stun && !v.fall &&
@@ -44,7 +45,7 @@ export function observeContact(s,dt) {
     if (cue.id<=c.observedSerial || cue.age>dt+1e-6 || cue.age<0 || cue.author!==-1 ||
         cue.group || cue.kind==='bloom' || (cue.result!=='hit' && cue.result!=='blocked')) continue;
     const subject=u.crowd.agents[cue.target];
-    if (subject?.faction!=='police' || subject.evac || subject.knockedOut || subject.fallingBack) continue;
+    if (subject?.faction!=='police' || unavailableOfficer(subject) || subject.fallingBack) continue;
     c.observedSerial=cue.id;
     if (!watching(s) || !openContact(s,subject,s.player)) return;
     c.incidentAt=s.elapsed;

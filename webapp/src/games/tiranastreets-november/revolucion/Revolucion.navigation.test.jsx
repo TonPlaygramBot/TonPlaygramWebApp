@@ -5,6 +5,8 @@ import { saveKey, step } from './campaign.mjs';
 import Revolucion from './Revolucion';
 import { relayStops } from './cityRelay.mjs';
 import { toLocal } from './cityWalk.mjs';
+import { kitReadyAge } from './equipmentDrops.mjs';
+import { readFnshGifts } from './fnshGifts.mjs';
 
 const street = vi.hoisted(() => ({ draw: vi.fn(), dispose: vi.fn() }));
 const playback = vi.hoisted(() => vi.fn());
@@ -146,6 +148,56 @@ test('Free Protest uses the same street, pauses the whole clock and resets witho
   const next = await launchFree();
   expect(next.session.crowd.agents).toHaveLength(100);
   expect(next.session.config).toMatchObject({ weather: 'rain', hour: 'night' });
+  expect(localStorage.getItem(saveKey)).toBe(save);
+});
+
+function placeFnshKit(s, spray) {
+  const kit = s.session.crowd.kit;
+  kit.drops.push({
+    id: ++kit.next, x: s.player.x, z: s.player.z, yaw: 0, age: kitReadyAge, spray
+  });
+}
+
+test('FNSH pickups add only new gifts to the pause collection and persist across Free Protest restarts', async () => {
+  const s = await launchFree();
+  const collected = () => Array.from(host.querySelectorAll('.rv-fnsh-gifts [data-owned="true"] img'),
+    image => image.getAttribute('src').split('/').pop());
+  placeFnshKit(s, false);
+  await frame();
+  expect(s.session.crowd.kit.pickup).toBeNull();
+  expect(readFnshGifts().owned).toEqual(['shield', 'baton']);
+  expect(host.textContent).toContain('My NFTs · +2');
+  click('[aria-label="Pause"]');
+  expect(collected()).toEqual(['fnsh-shield.svg', 'fnsh-baton.svg']);
+  expect(host.querySelector('.rv-fnsh-gifts strong').textContent).toContain('2/3');
+  click('.rv-live-pause .rv-primary');
+  placeFnshKit(s, true);
+  await frame();
+  expect(host.textContent).toContain('My NFTs · +1');
+  expect(readFnshGifts().owned).toEqual(['shield', 'baton', 'spray']);
+  placeFnshKit(s, true);
+  await frame();
+  expect(host.textContent).toContain('I ke në koleksion');
+  click('[aria-label="Pause"]');
+  click('.rv-live-pause .rv-back');
+  await frame();
+  expect(last()).not.toBe(s);
+  click('[aria-label="Pause"]');
+  expect(collected()).toEqual(['fnsh-shield.svg', 'fnsh-baton.svg', 'fnsh-spray.svg']);
+  expect(host.querySelector('.rv-fnsh-gifts strong').textContent).toContain('3/3');
+  expect(localStorage.getItem(saveKey)).toBe(save);
+});
+
+test('FNSH pickups with blocked writes remain visible for this game and warn the player', async () => {
+  const s = await launchFree();
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('Storage unavailable'); });
+  placeFnshKit(s, true);
+  await frame();
+  expect(readFnshGifts().owned).toEqual([]);
+  expect(host.textContent).toContain('Ruajtur vetëm për këtë lojë');
+  click('[aria-label="Pause"]');
+  expect(host.querySelectorAll('.rv-fnsh-gifts [data-owned="true"]')).toHaveLength(3);
+  expect(host.querySelector('.rv-fnsh-gifts').textContent).toContain('Ruajtja është bllokuar');
   expect(localStorage.getItem(saveKey)).toBe(save);
 });
 

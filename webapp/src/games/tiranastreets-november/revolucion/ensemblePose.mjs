@@ -109,10 +109,17 @@ export function streetPose() {
   return {
     sprint:0,gait:0,cycle:0,brace:0,unwind:0,settle:0,pivot:0,lateral:0,
     care:0, temple:0, limp:0, assist:0, assistSpan:0, assistSide:0, collapsed:0,
+    dropped:false, limping:false, escort:false, supportGrip:0, link:-1, inside:0,
     partnerId:-1, pairTime:0, pairYaw:0, pairEffort:0,
     active:false, warn:0, advance:0, cover:0, retreat:0, fatigue:0, breath:0, beacon:0,
     pair:0, held:0, reach:0, effort:0, tug:0, span:0, yaw:0, glance:0, nod:0, lean:0
   };
+}
+
+// The final .74 seconds are reserved for the patient to rise alone.
+function gripFade(person) {
+  const remaining=person?.extraction || person?.knockedOut;
+  return remaining ? smooth((remaining-.74)/.35) : person?.limping ? 1 : 0;
 }
 
 function ease(value, target, blend) {
@@ -163,23 +170,38 @@ export function sampleStreetPose(out, a, agents, contact, elapsed, dt, calm, bea
   // Ease discrete intentions with dt so a paused cast holds.
   const blend = 1-Math.exp(-13*dt);
   const patient=a.evac && agents?.[a.evac.patient];
+  out.dropped=!!(a.equipmentDropped || a.knockedOut);
+  out.limping=!!a.limping;
+  out.escort=!!patient?.limping;
   out.collapsed=a.knockedOut ? smooth((1.3-v.fall)/.42)*smooth(v.fall/.68) : 0;
-  out.assist=patient?.knockedOut ? smooth(a.evac.grip)*smooth((patient.knockedOut-.74)/.35) : 0;
-  out.assistSpan=out.assistSide=0;
-  if (out.assist) {
-    const x=a.x-patient.x, z=a.z-patient.z;
-    const turn=Math.atan2(x,z)-out.yaw;
-    out.yaw+=Math.atan2(Math.sin(turn),Math.cos(turn))*out.assist;
-    // Aim for the upper arm on this officer's side. Convert the other
-    // actor's anchor into this rig's local coordinates after turning.
+  const release=gripFade(patient);
+  out.assist=patient ? smooth(a.evac.grip)*release : 0;
+  out.supportGrip=out.limping ? smooth(a.supportGrip || 0)*gripFade(a) : 0;
+  const partnerInAid=out.assist ? patient : out.supportGrip ? agents?.[a.crew?.[0]] : null;
+  out.link=partnerInAid?.id ?? -1;
+  out.assistSpan=out.assistSide=out.inside=0;
+  if (partnerInAid) {
+    const x=a.x-partnerInAid.x, z=a.z-partnerInAid.z;
+    // A walking pair travels shoulder-to-shoulder. The two rescuers of a
+    // seated patient instead turn inward and take opposite upper arms.
+    if (out.assist) {
+      const turn=(out.escort ? patient.yaw : Math.atan2(x,z))-out.yaw;
+      out.yaw+=Math.atan2(Math.sin(turn),Math.cos(turn))*out.assist;
+    }
     const c=Math.cos(out.yaw),sn=Math.sin(out.yaw);
-    const arm=Math.sign(x*Math.cos(patient.yaw)-z*Math.sin(patient.yaw))*.31;
-    const dx=arm*Math.cos(patient.yaw)-.075*Math.sin(patient.yaw)-x;
-    const dz=-arm*Math.sin(patient.yaw)-.075*Math.cos(patient.yaw)-z;
-    out.assistSide=dx*c-dz*sn;
-    out.assistSpan=Math.min(.66,Math.max(.32,-dx*sn-dz*c));
+    out.inside=Math.sign(-x*c+z*sn) || 1;
+    if (out.escort || out.limping) {
+      out.assistSide=-x*c+z*sn;
+      out.assistSpan=x*sn+z*c;
+    } else {
+      const arm=Math.sign(x*Math.cos(patient.yaw)-z*Math.sin(patient.yaw))*.31;
+      const dx=arm*Math.cos(patient.yaw)-.075*Math.sin(patient.yaw)-x;
+      const dz=-arm*Math.sin(patient.yaw)-.075*Math.cos(patient.yaw)-z;
+      out.assistSide=dx*c-dz*sn;
+      out.assistSpan=Math.min(.66,Math.max(.32,-dx*sn-dz*c));
+    }
   }
-  const busy = !!(a.evac || v?.action || v?.fall || v?.stun || v?.panelHit || partner ||
+  const busy = !!(a.evac || a.limping || out.dropped || v?.action || v?.fall || v?.stun || v?.panelHit || partner ||
     owner || a.id===contact?.releasedId);
   const mode = !busy && officer && !v?.withdraw ? v?.brain?.mode : '';
   // The travelling star can finish a gesture just as another animation
@@ -223,7 +245,7 @@ export function sampleStreetPose(out, a, agents, contact, elapsed, dt, calm, bea
     smooth(injury.remaining/.59)*(.54+.46*smooth((injury.load||0)/.55));
   out.temple=injury?.kind==='dazed' || injury?.kind==='eyes' ? out.care : 0;
   out.limp=injury?.kind==='limp' || injury?.kind==='fall' ? out.care : 0;
-  out.active = Math.max(out.assist,out.care,Math.abs(out.glance),out.nod,Math.abs(out.lean),out.warn,out.advance,out.cover,out.retreat,out.fatigue,out.pair,out.held,out.beacon)>.01;
+  out.active = out.limping || out.dropped || Math.max(out.assist,out.care,Math.abs(out.glance),out.nod,Math.abs(out.lean),out.warn,out.advance,out.cover,out.retreat,out.fatigue,out.pair,out.held,out.beacon)>.01;
   officerCue(out,a,contact,elapsed,calm);
   return out;
 }

@@ -1,9 +1,10 @@
 import { vanBay, supportRange } from './parkedVan.mjs';
+import { unavailableOfficer } from './evacuation.mjs';
 
 // All tests run in the march's local frame. A sweep spans exactly one simulation
 // tick. Times are fractions of the segment, including contacts at both ends.
 /** @typedef {'body'|'shield'|'asphalt'|'metal'|'glass'|'wall'} Material */
-/** @typedef {{t:number,x:number,y:number,z:number,dx:number,dz:number,nx:number,nz:number,material:Material,head?:boolean,target:number|null,vehicle?:number,van?:boolean,obstacle?:number,drone?:boolean}} Contact */
+/** @typedef {{t:number,x:number,y:number,z:number,dx:number,dz:number,nx:number,nz:number,material:Material,head?:boolean,leg?:boolean,target:number|null,vehicle?:number,van?:boolean,obstacle?:number,drone?:boolean}} Contact */
 
 const miss = Infinity;
 const epsilon = 1e-9;
@@ -29,12 +30,12 @@ function box(x, y, z, dx, dy, dz, x0, x1, y0, y1, z0, z1, r) {
 
 // Intersect the horizontal disc and height interval at the same time, including
 // vertical movement and an initial overlap. No temporary vectors per character.
-function cylinder(x, y, z, dx, dy, dz, height, r) {
+function cylinder(x, y, z, dx, dy, dz, height, r, width = .31) {
   let start = Math.max(0, entry(y, dy, -r, height+r));
   let end = Math.min(1, exit(y, dy, -r, height+r));
   if (start > end) return miss;
   const a = dx*dx + dz*dz;
-  const c = x*x + z*z - (.31+r)**2;
+  const c = x*x + z*z - (width+r)**2;
   if (a < epsilon*epsilon) return c <= 0 ? start : miss;
   const b = x*dx + z*dz;
   const det = b*b - a*c;
@@ -43,6 +44,21 @@ function cylinder(x, y, z, dx, dy, dz, height, r) {
   start = Math.max(start, (-b-root) / a);
   end = Math.min(end, (-b+root) / a);
   return start <= end + epsilon ? Math.min(start, 1) : miss;
+}
+
+// FNSH rig in its planted stance. The knees sit closer together than the
+// boots. Subtract each leg's changing offset along the relative segment
+// so a shot through the gap does not hit an invisible full-width torso.
+const hip = .75;
+function legs(x,y,z,dx,dy,dz,r,facing) {
+  const c=Math.cos(facing), sn=Math.sin(facing);
+  const across=x*c+z*sn, depth=x*sn-z*c;
+  const da=dx*c+dz*sn, dd=dx*sn-dz*c;
+  const offset=.205-.09*y, change=-.09*dy;
+  return Math.min(
+    cylinder(across-offset,y,depth,da-change,dy,dd,hip,r,.105),
+    cylinder(across+offset,y,depth,da+change,dy,dd,hip,r,.105)
+  );
 }
 
 function edge(distance, velocity) {
@@ -65,7 +81,7 @@ function cap(x,y,z,dx,dy,dz,r) {
 
 /** @returns {Contact | null} */
 function trace(s, from, to, r, authorId, camera = false, stone = false) {
-  let head = false;
+  let head = false, leg = false;
   const x = from.x, y = from.y ?? 1, z = from.z;
   const dx = to.x - x, dy = (to.y ?? 1) - y, dz = to.z - z;
   let t = edge(y - r, -dy);
@@ -216,28 +232,34 @@ function trace(s, from, to, r, authorId, camera = false, stone = false) {
 
       const levelY = y - (actor.level || 0);
       const down = state?.fall > 0;
-      if (!down && state?.guard > .2) {
+      if (!down && state?.guard > .2 && !unavailableOfficer(actor)) {
         const sn = Math.sin(state.facing), c = Math.cos(state.facing);
         const depth = u*sn - v*c, forward = du*sn - dv*c;
         if (depth > 0 && forward < 0) {
           const level = .77 + .34*state.guard;
           const shield = box(u*c + v*sn, levelY, depth, du*c + dv*sn, dy, forward,
             -.36, .36, level-.57, level+.57, .32, .41, r);
-          if (shield < t) { t = shield; material = 'shield'; target = id; head = false; nx = -sn; nz = c; }
+          if (shield < t) { t = shield; material = 'shield'; target = id; head = leg = false; nx = -sn; nz = c; }
         }
       }
       const split = stone && !down && actor.faction==='police' && s.session?.mode==='free';
-      const body = cylinder(u, levelY, v, du, dy, dv, down ? .64 : split ? 1.46 : 1.79, r);
+      const base = split && actor.unit==='fnsh' ? hip : 0;
+      const body = cylinder(u,levelY-base,v,du,dy,dv,down ? .64 : split ? 1.46-base : 1.79,r);
       const top = split ? cap(u,levelY-1.63,v,du,dy,dv,r) : miss;
-      if (body < t || top < t) {
-        t=Math.min(body,top); head=top<body; material='body'; target=id; nx=nz=0;
+      const lower = base && Math.min(levelY,levelY+dy)<=base+r ?
+        legs(u,levelY,v,du,dy,dv,r,state?.facing ?? -(actor.yaw || 0)) : miss;
+      if (body < t || top < t || lower < t) {
+        t=Math.min(body,top,lower);
+        head=top<body && top<lower;
+        leg=lower<body && lower<top;
+        material='body'; target=id; nx=nz=0;
       }
     }
   }
   if (t === miss) return null;
   const length = Math.hypot(dx, dz);
   return { t, x: x + t*dx, y: y + t*dy, z: z + t*dz, material, target, nx, nz,
-    ...(head ? {head:true} : {}),
+    ...(head ? {head:true} : leg ? {leg:true} : {}),
     ...(target!==null ? {} : drone ? {drone} : van ? {van} : vehicle!==undefined ? {vehicle} : obstacle!==undefined ? {obstacle} : {}),
     dx: length ? dx / length : 0, dz: length ? dz / length : 0 };
 }

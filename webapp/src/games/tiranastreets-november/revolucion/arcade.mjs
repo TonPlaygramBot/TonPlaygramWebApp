@@ -3,7 +3,7 @@
 import { noteHeat, noteIncident, regroupLoad } from './recovery.mjs';
 import { pressureOfficer, recoverOfficer } from './officerCondition.mjs';
 import { debit } from './impactCost.mjs';
-import { knockDown } from './evacuation.mjs';
+import { knockDown, legInjury, unavailableOfficer } from './evacuation.mjs';
 import { arcadeGrip } from './arcadeGrip.mjs';
 import { createVan } from './parkedVan.mjs';
 import { sweep, clearPath } from './arcadePhysics.mjs';
@@ -33,7 +33,7 @@ export const kits = {
 /** @typedef {{id:number,author:number,kind:Kit,age:number,phase:'wind'|'active'|'follow'|'recover',charge:number,wind:number,active:number,follow:number,recovery:number,spent:boolean,resolved:boolean,targets:number[],time:number,hand:Spot|null,group?:boolean,round?:number,lead?:boolean,point?:Spot,combo?:number,pulses?:number,volley?:{id:number,scored:boolean},variant?:'press'|'jab'|'feint'|'mist'}} Action */
 /** @typedef {ReturnType<typeof pose>} ArcadePose */
 /** @typedef {{x:number,z:number,facing:number,life:number,panelZ?:number}} PaintMark */
-/** @typedef {{id:number,author:number,age:number,kind:Kit,material:string,result:string,dx:number,dz:number,target:number|null,time:number,points:number,group?:boolean,pebble?:boolean,paint?:PaintMark,variant?:'press'|'jab'|'feint'|'mist',vehicle?:number,van?:boolean,drone?:boolean,obstacle?:number,panelReset?:boolean} & Spot} Effect */
+/** @typedef {{id:number,author:number,age:number,kind:Kit,material:string,result:string,dx:number,dz:number,target:number|null,time:number,points:number,head?:boolean,leg?:boolean,group?:boolean,pebble?:boolean,paint?:PaintMark,variant?:'press'|'jab'|'feint'|'mist',vehicle?:number,van?:boolean,drone?:boolean,obstacle?:number,panelReset?:boolean} & Spot} Effect */
 /** @typedef {{age:number,kind:Kit,vx:number,vy:number,vz:number,gravity:number,life:number,action:Action,resting:boolean} & Spot} Shot */
 /** @typedef {{type:string,kind?:Kit|null,x?:number,y?:number}} Command */
 const clamp = n => Math.max(0, Math.min(100, n));
@@ -185,7 +185,8 @@ const gestures = /** @type {const} */ (['press', 'jab', 'feint', 'mist']);
 
 function start(s, state, author, kind) {
   const spec = kits[kind];
-  if (!spec || (author>=0 && state.painted) || state.action || state.stun || state.rest || state.fall || state.dash ||
+  if (!spec || (author>=0 && (state.painted || unavailableOfficer(s.duel.actors[author]))) ||
+      state.action || state.stun || state.rest || state.fall || state.dash ||
       state.stamina < spec.cost || state.reach > 0) return false;
   if (kind !== 'pad' && state.ammo[kind] <= 0) {
     if (author === -1) note(s.duel, 'Empty · switch kit');
@@ -380,15 +381,20 @@ function impact(s, action, c) {
   const blocked = c.material === 'shield';
   const a = c.target === -1 ? s.player : d.actors[c.target];
   const target = c.target === -1 ? d.player : a?.duel;
+  // Keep the visible contact, but do not let further impacts restart a
+  // recovery, cancel an escort's grip or stack another stun on the patient.
+  if (a?.faction==='police' && unavailableOfficer(a))
+    return report(s,action,'hit',c,0,false);
   const canAffect = !target?.fall && !target?.withdraw && !target?.rejoin;
   const pebble = d.pebbles && action.kind === 'ink';
   const kit = kits[pebble ? 'chalk' : action.kind];
   const marked = markStreet(s,action,c);
   function consequence(first=true) {
     if (pressureOfficer(s,a,action,blocked)) interrupt(s,a,a.duel);
-    if (first && c.head && canAffect && !blocked && stoneFlight(d,action.kind)) {
-      knockDown(s,a);
-      if (a.knockedOut) interrupt(s,a,target);
+    if (first && (c.head || c.leg) && canAffect && !blocked && stoneFlight(d,action.kind)) {
+      if (c.head) knockDown(s,a);
+      else legInjury(s,a);
+      if (unavailableOfficer(a)) interrupt(s,a,target);
     }
   }
   let points = 0;
@@ -735,11 +741,16 @@ export function finishArcade(s,dt) {
     v.stamina = a.stamina*scale;
     v.morale = a.morale*scale;
     if (u) v.balance = a.balance;
+    const unavailable = unavailableOfficer(a);
     if (v.action?.group && (a.dispersing || a.paired || a.distress || a.starBreak || a.slipping || a.hidden ||
-        a.evac || a.knockedOut || cancelNovaReply(s,a)))
+        unavailable || cancelNovaReply(s,a)))
       interrupt(s,a,v);
-    if (a.evac || a.knockedOut || a.retreating || a.relocating || a.helper || a.injury || a.eyeSting || v.withdraw || v.stun || v.fall || v.reach || a.held || a.visible === false || a.state === 'stumble' || a.state === 'recover')
+    if (unavailable || a.retreating || a.relocating || a.helper || a.injury || a.eyeSting || v.withdraw || v.stun || v.fall || v.reach || a.held || a.visible === false || a.state === 'stumble' || a.state === 'recover')
       interrupt(s,a,v);
+    if (unavailable) {
+      v.action = null;
+      v.guard = a.shield = v.reach = 0;
+    }
     if (!v.action) v.facing = -a.yaw;
     if (!v.brain) v.guard = a.shield || 0;
     constrain(d,a);
@@ -774,7 +785,7 @@ export function finishArcade(s,dt) {
   for (const a of d.actors) {
     const v = a.duel;
     if (a.visible !== false && !a.held) affect(d,s,a,v,dt);
-    v.panelDown = a.faction === 'police' && (d.partner === a.id || d.engaged) && v.guard <= .2;
+    v.panelDown = a.faction === 'police' && !unavailableOfficer(a) && (d.partner === a.id || d.engaged) && v.guard <= .2;
     a.stamina = clamp(v.stamina - (v.guard ? dt*8 : 0))/scale;
     a.morale = v.morale/scale;
     if (u) a.balance = v.balance;

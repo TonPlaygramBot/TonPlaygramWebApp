@@ -7,6 +7,7 @@ import { clearPath } from './arcadePhysics.mjs';
 import { facesContact, nearbyActors, openContact } from './crowdSim.mjs';
 import { observeContact, responseRange, stepResponse } from './officerResponse.mjs';
 import { batonLimit, resetBaton, startBaton, stepBaton } from './batonSequence.mjs';
+import { unavailableOfficer } from './evacuation.mjs';
 
 export const crowdSize = 16;
 export const warningTime = .84;
@@ -389,7 +390,7 @@ function replyOwner(s, dt) {
 }
 
 function validPair(s, a, p, radius = 1.5) {
-  return a.faction === 'police' && !a.evac && !a.knockedOut && !a.fallingBack && !a.relocating && !p.relocating &&
+  return a.faction === 'police' && !unavailableOfficer(a) && !a.fallingBack && !a.relocating && !p.relocating &&
     !a.held && !a.injury && !a.eyeSting && !a.dispersing && !a.duel.painted && !a.hidden &&
     a.visible !== false && a.state !== 'stumble' && a.state !== 'recover' && !unavailable(a.duel) &&
     (s.session.mode !== 'free' || a.stamina > 8 && a.balance > 8 && !a.duel.rejoin) &&
@@ -576,7 +577,7 @@ function alertOwner(s,dt,previous) {
   const approachRange = c.observedBy>=0 ? responseRange : 3, warningRange = 1.45;
   let best = warningRange ** 2, id = -1, candidate = -1, nearest = approachRange ** 2;
   nearbyActors(u.crowd,p,tense || c.observedBy>=0 ? approachRange : warningRange,a => {
-    if (a.faction !== 'police' || a.id===c.attendingId || a.fallingBack || a.evac || a.knockedOut ||
+    if (a.faction !== 'police' || a.id===c.attendingId || a.fallingBack || unavailableOfficer(a) ||
         c.responders.some(r=>!r.lead && r.id===a.id)) return;
     const v = a.duel, b = v.brain;
     const witnessed = c.observedBy===a.id;
@@ -665,7 +666,7 @@ function attempt(s,dt) {
 export function walkingContact(s, a, dt) {
   if (!s.tour?.walking || s.outcome || !(dt > 0) || recovering(s, dt)) return;
   const c = s.contact;
-  if (!a?.visible || a.hidden || a.relocating || a.evac || a.knockedOut || a.fallingBack ||
+  if (!a?.visible || a.hidden || a.relocating || unavailableOfficer(a) || a.fallingBack ||
       a.duel.painted || a.finished || (c.ownerId >= 0 && c.ownerId !== a.id) ||
       s.session.camera.kind === 'spectator' || unavailable(a.duel) || unavailable(s.duel.player) ||
       Math.abs((a.y ?? 0)-(s.tour.y ?? 0)) >= .38 ||
