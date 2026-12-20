@@ -97,7 +97,7 @@ export function createTrucks(stage, district = -1, free = true) {
     flareContacts: /** @type {number[]} */ ([]),
     glassHits: /** @type {import('./parkedVan.mjs').GlassContact[]} */ ([]),
     glassTime: 0,
-    water: 1, flowAge: 0, travelAge: 0,
+    water: 1, flowAge: 0, travelAge: 0, jetsStarted: 0,
     drainAge: 0, reserve: 0, offStreet: false,
     state: /** @type {TruckState} */ ('parked')
   }));
@@ -156,6 +156,15 @@ function leave(truck) {
   truck.water = 0;
 }
 
+// The lead white truck and its black partner normally take turns. Stepping
+// two slots per tank cycles through all three looks even with one cab away.
+// An undyed wave retains the original blue/white highlights of its source.
+const waterDyes = [0, 0xba895b, 0x018c84];
+export function waterDye(truck, pending = false) {
+  const cycle = Math.max(0, (truck.jetsStarted ?? 0) - (pending ? 0 : 1));
+  return waterDyes[(2 * cycle + Number(truck.model === 'black')) % waterDyes.length];
+}
+
 // One clock drives the ground cue, the visible water and the gauge. A lost
 // source cancels even a pending warning, with no invisible area left behind.
 export function supplyWave(truck, age, dt) {
@@ -163,6 +172,7 @@ export function supplyWave(truck, age, dt) {
       (truck.state !== 'parked' && truck.state !== 'flow')) return false;
   if (truck.water <= 0) { leave(truck); return false; }
   if (age < 0) return truck.state === 'parked';
+  if (truck.state === 'parked') truck.jetsStarted = (truck.jetsStarted ?? 0) + 1;
   truck.state = 'flow';
   truck.flowAge = age;
   truck.water = Math.max(0, truck.water - Math.min(age, dt) / flowSeconds);

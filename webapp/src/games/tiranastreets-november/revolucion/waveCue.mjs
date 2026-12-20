@@ -1,6 +1,6 @@
 import { clearOutlet, sweep } from './arcadePhysics.mjs';
 import { noteWater } from './recovery.mjs';
-import { readyTruck } from './waterCycle.mjs';
+import { readyTruck, waterDye } from './waterCycle.mjs';
 import { ringRadius } from './rallyGuide.mjs';
 
 export const waveSpeed=6.5;
@@ -113,7 +113,7 @@ export function scheduleWater(s,truck,reactive,aim) {
   const x=lane>1 ? 3 : lane< -1 ? -3 : 0;
   s.previousTruck=truck.model;
   const local=s.session?.mode==='free' ? {directed:true,fixed:!!aim,struck:new Set()} : {};
-  s.hazards.push({type:'water',source:truck.model,age:-1.8,hit:false,
+  s.hazards.push({type:'water',source:truck.model,waterDye:waterDye(truck,true),age:-1.8,hit:false,
     x:aim?.x ?? x,z:aim?.z ?? truck.homeZ,...local});
   if (s.session) s.nextEffect=s.elapsed+interval;
 }

@@ -1,6 +1,9 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
-import { createTrucks, moveTrucks, previewBreakdown, previewTrucks, serviceRestSeconds, suspendTruck } from './waterCycle.mjs';
+import { createTrucks, flowSeconds, moveTrucks, previewBreakdown, previewTrucks, serviceRestSeconds, supplyWave, suspendTruck } from './waterCycle.mjs';
+import { begin, effects } from './campaign.mjs';
+import { createHazardView } from './groundMarkers';
+import { scheduleWater } from './waveCue.mjs';
 import { createWaterFleet } from './waterFleet';
 import { monitorReach } from './waterMonitor';
 import { createSupportFleet } from './supportFleet';
@@ -34,6 +37,47 @@ function meshes(group: THREE.Object3D) {
   group.traverse(n => { if (n instanceof THREE.Mesh) result.push(n); });
   return result;
 }
+
+it('keeps three water looks in sync from the roof jet to the splash across refills and reduced motion', () => {
+  const {fleet, shadow, street} = fixture();
+  const patch = createHazardView(street);
+  const ground = street.children.at(-1)!.children[0].children[0] as THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>;
+  const s = begin(0);
+  try {
+    const colors = new Set<number>();
+    for (const tank of [...s.trucks].reverse()) {
+      const jet = fleet[tank.model].getObjectByName('Windblown water') as typeof ground;
+      const material = jet.material;
+      const original = tank.model === 'black' ? 0x006c98 : 0xc5d7de;
+      for (let cycle = 0; cycle < 4; cycle++) {
+        scheduleWater(s, tank, false, {x: 1, z: -3});
+        const wave = s.hazards[0];
+        const dye = wave.waterDye!;
+        for (const [age, reduced] of [[.1, true], [1.3, false], [2.9, true]] as const) {
+          wave.age = age;
+          expect(supplyWave(tank, age, age - tank.flowAge)).toBe(true);
+          fleet.update(age, reduced, false, s.trucks, 0, true, undefined, s.hazards);
+          patch.update(wave, age, reduced, true);
+          expect(jet.visible).toBe(true);
+          expect(jet.material).toBe(material);
+          expect(material.uniforms.tint.value.getHex()).toBe(dye || original);
+          expect(ground.material.uniforms.tint.value.getHex()).toBe(dye || effects.water.color);
+          expect(ground.material.uniforms.dyed.value).toBe(Boolean(dye));
+        }
+        colors.add(dye);
+        expect(supplyWave(tank, flowSeconds, .1)).toBe(false);
+        s.hazards.length = 0;
+        for (const dt of [4, 9, 4]) moveTrucks([tank], dt);
+      }
+      expect(colors).toEqual(new Set([0, 0xba895b, 0x018c84]));
+      colors.clear();
+    }
+  } finally {
+    patch.dispose();
+    fleet.dispose();
+    shadow.geometry.dispose(); shadow.material.dispose();
+  }
+});
 
 it('keeps the police lettering and reflectors without side flags or red cab drapes on either truck',()=>{
   const {fleet,shadow}=fixture();

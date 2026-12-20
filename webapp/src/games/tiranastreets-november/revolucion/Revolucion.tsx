@@ -837,7 +837,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
     <div ref={host} className="rv-world" role="img" aria-label={previewTruck
       ? previewTruck === 'patrol' ? 'Two empty patrol cars with cracked glass' :
         previewTruck === 'leak' ? 'Water draining from two stopped trucks' :
-        previewTruck === 'pair' ? 'White and black trucks with drifting white and blue spray' : truckNames[previewTruck] + ' truck with water spray'
+        previewTruck === 'pair' ? 'White and black trucks with changing water jets in clear, light brown and teal' : truckNames[previewTruck] + ' truck with water spray'
       : previewRows ? `FNSH in ${previewRows} ${previewRows === 1 ? 'row' : 'rows'}` : 'Turi and the march in Tirana'} />
     {phase === 'loading' && <section className="rv-overlay"><div className="rv-panel">
       <div className="rv-kicker"><img src="/assets/tirana-streets/revolucion/crest.svg" alt="" className="rv-crest" draggable={false} /> Tirana 27</div>

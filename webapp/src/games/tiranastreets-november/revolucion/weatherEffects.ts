@@ -34,7 +34,7 @@ export function createWeatherEffects() {
   ], 3));
   geometry.setAttribute('sampleData', new THREE.InstancedBufferAttribute(new Float32Array(seeds), 4));
   const uniforms = {
-    clock: { value: 0 }, intensity: { value: 0 }, water: { value: false },
+    clock: { value: 0 }, intensity: { value: 0 }, water: { value: false }, dyed: { value: false },
     extent: { value: new THREE.Vector2() }, tint: { value: new THREE.Color() }, grain: { value: grain }
   };
   const material = new THREE.ShaderMaterial({
@@ -111,6 +111,7 @@ export function createWeatherEffects() {
       }`,
     fragmentShader: `
       uniform vec3 tint;
+      uniform bool dyed;
       uniform sampler2D grain;
       uniform float clock, intensity;
       varying vec2 uvLocal, footprint;
@@ -131,7 +132,8 @@ export function createWeatherEffects() {
           float wave = textureNoise(flow - vec2(0., clock * .21));
           float gleam = textureNoise(flow * vec2(.8, 1.9) + vec2(clock * .08, wave * .11));
           float foam = smoothstep(.63, .82, gleam) + smoothstep(.86, .99, d + .28 * (wave - .5));
-          color = mix(tint * vec3(.05, .14, .23), vec3(.36,.69,.86), wave);
+          color = dyed ? mix(tint * .26, mix(tint, vec3(1.), .28), wave)
+                       : mix(tint * vec3(.05, .14, .23), vec3(.36,.69,.86), wave);
           color = mix(color, vec3(.92, 1., 1.), clamp(foam, 0., 1.));
           alpha = .59 + .28 * foam;
         } else if (layer < .5) {
@@ -147,7 +149,8 @@ export function createWeatherEffects() {
         } else if (layer > 2.5) {
           float fog = textureNoise(uvLocal * .096 + vec2(progress * .17, clock * .018));
           float puff = 1. - smoothstep(.05, 1., r + (.5 - fog) * .86);
-          color = mix(vec3(.24, .58, .77), vec3(.93, .99, 1.), fog + lift * .36);
+          color = dyed ? mix(tint, vec3(1.), fog + lift * .36)
+                       : mix(vec3(.24, .58, .77), vec3(.93, .99, 1.), fog + lift * .36);
           alpha = puff * (.22 + .34 * fog) * sin(3.14159 * progress);
         } else {
           float vapor = textureNoise(uvLocal * .086 + vec2(progress * .37, clock * .022));
@@ -165,12 +168,13 @@ export function createWeatherEffects() {
   group.add(mesh);
   return {
     group,
-    update(type: keyof typeof effects, age: number, reducedMotion: boolean) {
+    update(type: keyof typeof effects, age: number, reducedMotion: boolean, dye = 0) {
       const { width, depth, life, color } = effects[type];
       geometry.instanceCount = type === 'water' ? seeds.length / 4 : 36;
       uniforms.water.value = type === 'water';
       uniforms.extent.value.set(width, depth);
-      uniforms.tint.value.setHex(color);
+      uniforms.dyed.value = dye !== 0;
+      uniforms.tint.value.setHex(dye || color);
       uniforms.clock.value = reducedMotion ? .6 : age;
       const { smoothstep } = THREE.MathUtils;
       uniforms.intensity.value = smoothstep(age, 0, .14) * smoothstep(life - age, 0, Math.min(.55, life * .3));

@@ -144,7 +144,7 @@ export function begin(stage, bonus = false, config = null) {
   if (session) stage = 0;
   if (bonus) stage = civicRoute;
   const chapter = bonus ? civicChapter : chapters[stage];
-  /** @type {Array<{type: keyof typeof effects, x: number, z: number, age: number, hit: boolean, source?: 'white'|'black'}>} */
+  /** @type {Array<{type: keyof typeof effects, x: number, z: number, age: number, hit: boolean, source?: 'white'|'black', waterDye?: number}>} */
   const hazards = [];
   /** @type {Array<'shutter' | 'objective' | 'rally' | 'pickup' | 'warning' | 'hit' | 'splash' | 'surrender' | 'win' | 'lose' | 'cheer' | 'encore' | 'clashBeat' | 'clashCall' | 'clashCounter' | 'clashBreak' | 'lineWarning' | 'disoriented' | 'marcherHeld' | 'drain' | 'crackle' | 'brake' | 'carDoor' | 'passBy' | 'novaPulse' | import('./artActions.mjs').ArtCue | import('./neon.mjs').NeonCue>} */
   const events = [];

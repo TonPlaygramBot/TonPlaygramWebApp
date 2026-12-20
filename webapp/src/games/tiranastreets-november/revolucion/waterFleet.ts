@@ -6,7 +6,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { createWindSpray, type WaterCue } from './windSpray';
 import { createRunoff } from './runoff';
 import {
-  drainSeconds, refillSpan, serviceRestSeconds, serviceSeconds, truckCapacity, truckFlashSeconds, type createTrucks
+  drainSeconds, refillSpan, serviceRestSeconds, serviceSeconds, truckCapacity, truckFlashSeconds, waterDye, type createTrucks
 } from './waterCycle.mjs';
 import { createTruckCondition } from './truckCondition';
 import { monitorReach } from './waterMonitor';
@@ -807,7 +807,7 @@ export function createWaterFleet(shadeTemplate?: THREE.Mesh) {
         const flash = reducedMotion ? 0 : (tank?.flash ?? 0) / truckFlashSeconds;
         bodies[i].rotation.z = load * .007 * Math.sin(travel * 2.31)
           + .027 * flash * Math.sin(flash * 2 * pi);
-        spray.update(time, reducedMotion, pair, age, wave);
+        spray.update(time, reducedMotion, pair, age, wave, wave?.waterDye ?? (flowing ? waterDye(tank) : 0));
         const progress = run?.back || tank?.state === 'leaving' ? phase : 1 - phase;
         lights[i].uniforms.brake.value = moving && !reducedMotion ? THREE.MathUtils.smoothstep(progress, .71, .98) : 0;
         lights[i].uniforms.pulse.value = reducedMotion ? 0 : Math.sin(time * 5 + i * 1.3);
