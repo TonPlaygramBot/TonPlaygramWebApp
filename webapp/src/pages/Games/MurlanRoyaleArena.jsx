@@ -9,8 +9,12 @@ import * as THREE from 'three';
 import MurlanPlayAssist from './shared/MurlanPlayAssist.jsx';
 import { bindHandStroke, createMurlanHand, poseMurlanPlay } from './shared/murlanHand.js';
 import { createTurnSeatFocus } from './shared/turnSeatFocus.js';
-import { createTablePlayers, fitSeatModel, TABLE_CARD_RELEASE } from './shared/tablePlayers.js';
+import { createTablePlayers, fitSeatModel } from './shared/tablePlayers.js';
 import { murlanSeatGrip } from './shared/murlanSeatGrip.js';
+import {
+  MURLAN_LAND_READ_MS, MURLAN_OPPONENT_HEIGHT, MURLAN_ANKLE_ADVANCE,
+  murlanCameraBlend, murlanCameraZoom, murlanUnderlay
+} from './shared/murlanPresentation.js';
 import { applyTuriSeatedPose } from '../../games/shared/turiSeatedPose.js';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -4180,6 +4184,9 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
     // The commentary effect has already advanced prevStateRef by this point.
     // Compare against the last hand actually displayed in this scene.
     const previous = three.renderedState;
+    const underlay = murlanUnderlay(previous, state, three.trickUnderlay);
+    three.trickUnderlay = underlay;
+    const underlayIds = new Set(underlay.map(({ id }) => id));
     three.renderedState = state;
     const selectionSet = new Set(selection);
     const handsVisible = new Set();
@@ -4261,8 +4268,25 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
       tableAnchor.addScaledVector(humanSeat.forward, COMMUNITY_CARD_CLOSER_TO_HUMAN);
       tableLookBase.addScaledVector(humanSeat.forward, COMMUNITY_CARD_CLOSER_TO_HUMAN);
     }
+    three.publicPlayAnchor = tableCount ? tableAnchor : null;
     const communityLookTarget = humanSeat?.focus?.clone().addScaledVector(humanSeat.forward, 2.4 * MODEL_SCALE)
       ?? tableLookBase.clone();
+    // Leave the old trick centered beneath the newest combo rather than
+    // sweeping it to the discard side while the next combo is being read.
+    const stackStep = CARD_D * COMMUNITY_CARD_SCALE;
+    underlay.forEach((card, index) => {
+      const mesh = cardMap.get(card.id)?.mesh;
+      if (!mesh) return;
+      mesh.visible = true;
+      applyTableCardLayering(mesh, index, 8);
+      mesh.scale.setScalar(COMMUNITY_CARD_SCALE);
+      updateCardFace(mesh, 'front');
+      setCommunityCardLegibility(mesh, false);
+      const target = tableAnchor.clone();
+      target.y = tableAnchor.y - CARD_SURFACE_OFFSET + stackStep * (index + 0.5);
+      setMeshPosition(mesh, target, communityLookTarget,
+        { face: 'front', flat: true }, immediate, three.animations);
+    });
     const orderedTableCards = [...state.tableCards].reverse();
     const actionPlayerIndex = Number.isInteger(state.lastAction?.playerIndex) ? state.lastAction.playerIndex : null;
     const actionPlayer = actionPlayerIndex != null ? state.players[actionPlayerIndex] : null;
@@ -4280,7 +4304,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
       if (!immediate && mesh.userData.animation?.played && previous?.lastActionId === state.lastActionId) return;
       const tableLayerIndex = tableCount - 1 - idx;
       updateCardFace(mesh, 'front');
-      applyTableCardLayering(mesh, tableLayerIndex, 8);
+      applyTableCardLayering(mesh, underlay.length + tableLayerIndex, 8);
       const handScale = mesh.scale.x;
       mesh.scale.setScalar(COMMUNITY_CARD_SCALE);
       setCommunityCardLegibility(mesh, true);
@@ -4293,7 +4317,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
       } else {
         target.x += lateralOffset + COMMUNITY_CARD_LEFT_SHIFT;
       }
-      target.y = tableAnchor.y - CARD_SURFACE_OFFSET + CARD_D * COMMUNITY_CARD_SCALE * (0.5 + tableLayerIndex);
+      target.y = tableAnchor.y - CARD_SURFACE_OFFSET + stackStep * (0.5 + underlay.length + tableLayerIndex);
       const wasInAnyHand = previous?.players?.some((prevPlayer) =>
         prevPlayer?.hand?.some((prevCard) => prevCard.id === card.id)
       );
@@ -4323,7 +4347,9 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
       );
       const animation = mesh.userData.animation;
       if (shouldPrecisionPlacePlayedCard && animation) {
-        three.turnFocus?.hold(actionPlayerIndex, playStart + PRECISE_CARD_PLACE_DURATION_MS * TABLE_CARD_RELEASE);
+        const until = playStart + PRECISE_CARD_PLACE_DURATION_MS + MURLAN_LAND_READ_MS;
+        three.cardFocus = { actionId: state.lastActionId, until, anchor: tableAnchor };
+        three.turnFocus?.hold(actionPlayerIndex, until);
         animation.played = true;
         animation.move = move;
         animation.start = playStart;
@@ -4356,7 +4382,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
       .addScaledVector(pileForwardAxis, DISCARD_PILE_FORWARD_SHIFT)
       .addScaledVector(pileRightAxis, DISCARD_PILE_RIGHT_SHIFT)
       .add(new THREE.Vector3(0, DISCARD_PILE_OFFSET.y, 0));
-    state.discardPile.forEach((card, idx) => {
+    state.discardPile.filter(({ id }) => !underlayIds.has(id)).forEach((card, idx) => {
       const entry = cardMap.get(card.id);
       if (!entry) return;
       const mesh = entry.mesh;
@@ -5333,7 +5359,8 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
 
       threeStateRef.current.people = createTablePlayers({
         kind: 'murlan', parent: arenaGroup, chairs: seatConfigs.map(seat => seat.chair),
-        human: humanSeatIndex, tableHeight: TABLE_HEIGHT, handStyle: murlanSeatGrip
+        human: humanSeatIndex, tableHeight: TABLE_HEIGHT, handStyle: murlanSeatGrip,
+        opponentHeight: MURLAN_OPPONENT_HEIGHT, opponentAnkleAdvance: MURLAN_ANKLE_ADVANCE
       });
       let initialCharacterRoster = [];
       if (ENABLE_LEGACY_CHARACTER_SKINS && characterTheme) {
@@ -5396,115 +5423,117 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
       spotTarget.position.set(0, TABLE_HEIGHT + 0.2 * MODEL_SCALE, 0);
       spot.target.updateMatrixWorld();
 
-      const isPortrait = mount.clientHeight > mount.clientWidth;
+      let isPortrait = mount.clientHeight > mount.clientWidth;
       camera = new THREE.PerspectiveCamera(
         camConfig.fov,
         mount.clientWidth / mount.clientHeight,
         camConfig.near,
         camConfig.far
       );
-      const targetScreenDownShift = isPortrait
-        ? CAMERA_SCREEN_DOWN_SHIFT.portrait
-        : CAMERA_SCREEN_DOWN_SHIFT.landscape;
-      const targetHeightOffset = CAMERA_TARGET_LIFT + 0.03 * MODEL_SCALE + targetScreenDownShift;
-      let target = new THREE.Vector3(0, TABLE_HEIGHT + targetHeightOffset, 0);
-      let initialCameraPosition;
-      if (humanSeatConfig) {
-        const humanSeatAngle = Math.atan2(humanSeatConfig.forward.z, humanSeatConfig.forward.x);
-        const stoolAnchor = humanSeatConfig.stoolPosition?.clone() ??
-          new THREE.Vector3(
-            Math.cos(humanSeatAngle) * chairRadius,
-            TABLE_HEIGHT,
-            Math.sin(humanSeatAngle) * chairRadius
-          );
-        const stoolHeight = humanSeatConfig.stoolHeight ?? TABLE_HEIGHT + seatThickness / 2;
-        const retreatOffset = isPortrait
-          ? CAMERA_SEATED_RETREAT_OFFSETS.portrait
-          : CAMERA_SEATED_RETREAT_OFFSETS.landscape;
-        const lateralOffset = isPortrait
-          ? CAMERA_SEATED_LATERAL_OFFSETS.portrait
-          : CAMERA_SEATED_LATERAL_OFFSETS.landscape;
-        const elevation = isPortrait
-          ? CAMERA_SEATED_ELEVATION_OFFSETS.portrait
-          : CAMERA_SEATED_ELEVATION_OFFSETS.landscape;
-        initialCameraPosition = stoolAnchor
-          .addScaledVector(humanSeatConfig.forward, -retreatOffset)
-          .addScaledVector(humanSeatConfig.right, lateralOffset);
-        initialCameraPosition.y = stoolHeight + elevation;
-        target = new THREE.Vector3(0, TABLE_HEIGHT + targetHeightOffset + CAMERA_FOCUS_CENTER_LIFT, 0)
-          .addScaledVector(humanSeatConfig.forward, -CAMERA_TARGET_TOP_PLAYER_BIAS);
-      } else {
-        const humanSeatAngle = Math.PI / 2;
-        const cameraBackOffset = isPortrait ? 2.05 : 1.18;
-        const cameraForwardOffset = isPortrait ? 0.18 : 0.35;
-        const cameraHeightOffset = isPortrait ? 1.06 : 0.88;
-        initialCameraPosition = new THREE.Vector3(
-          Math.cos(humanSeatAngle) * (chairRadius + cameraBackOffset - cameraForwardOffset),
-          TABLE_HEIGHT + cameraHeightOffset,
-          Math.sin(humanSeatAngle) * (chairRadius + cameraBackOffset - cameraForwardOffset)
-        );
-      }
-      const initialOffset = initialCameraPosition.clone().sub(target);
-      const spherical = new THREE.Spherical().setFromVector3(initialOffset);
-      const safeHorizontalReach = Math.max(2.6 * MODEL_SCALE, cameraBoundRadius);
-      const maxOrbitRadius = Math.max(3.6 * MODEL_SCALE, safeHorizontalReach / Math.sin(ARENA_CAMERA_DEFAULTS.phiMax));
-      const minOrbitRadius = Math.max(2.4 * MODEL_SCALE, maxOrbitRadius * 0.58);
-      const desiredRadius = Math.min(maxOrbitRadius, minOrbitRadius * 1.1) * CAMERA_INWARD_RADIUS_FACTOR * 0.86;
-      spherical.radius = desiredRadius;
-      spherical.phi = THREE.MathUtils.clamp(
-        spherical.phi,
-        ARENA_CAMERA_DEFAULTS.phiMin,
-        ARENA_CAMERA_DEFAULTS.phiMax
-      );
-      const nextPosition = new THREE.Vector3().setFromSpherical(spherical).add(target);
-      camera.position.copy(nextPosition);
-      camera.lookAt(target);
-
       controls = new OrbitControls(camera, renderer.domElement);
       controls.enableDamping = true;
       controls.enablePan = false;
       controls.enableZoom = false;
       controls.enableRotate = true;
-      controls.minPolarAngle = ARENA_CAMERA_DEFAULTS.phiMin;
-      controls.maxPolarAngle = ARENA_CAMERA_DEFAULTS.phiMax;
-      const cameraOffset = camera.position.clone().sub(target);
-      const cameraSpherical = new THREE.Spherical().setFromVector3(cameraOffset);
-      const horizontalSwing = THREE.MathUtils.degToRad(isPortrait ? 32 : 27);
-      const lockedPolarAngle = THREE.MathUtils.clamp(
-        cameraSpherical.phi,
-        ARENA_CAMERA_DEFAULTS.phiMin,
-        ARENA_CAMERA_DEFAULTS.phiMax
-      );
-      const verticalAllowance = isPortrait
-        ? CAMERA_LOOK_VERTICAL_ALLOWANCE.portrait
-        : CAMERA_LOOK_VERTICAL_ALLOWANCE.landscape;
-      controls.minPolarAngle = THREE.MathUtils.clamp(
-        lockedPolarAngle - verticalAllowance.up,
-        ARENA_CAMERA_DEFAULTS.phiMin,
-        ARENA_CAMERA_DEFAULTS.phiMax
-      );
-      controls.maxPolarAngle = THREE.MathUtils.clamp(
-        lockedPolarAngle + verticalAllowance.down,
-        ARENA_CAMERA_DEFAULTS.phiMin,
-        ARENA_CAMERA_DEFAULTS.phiMax
-      );
-      controls.minAzimuthAngle = cameraSpherical.theta - horizontalSwing;
-      controls.maxAzimuthAngle = cameraSpherical.theta + horizontalSwing;
-      controls.minDistance = desiredRadius;
-      controls.maxDistance = desiredRadius;
-      controls.rotateSpeed = 0.68;
-      controls.target.copy(target);
-      controls.update();
-      cameraLockedPositionRef.current.copy(camera.position);
-      cameraLockedBasePositionRef.current.copy(camera.position);
-      cameraOrbitSphericalRef.current = {
-        phi: cameraSpherical.phi,
-        phiMin: controls.minPolarAngle,
-        phiMax: controls.maxPolarAngle
+      let targetDistance = 1;
+      const configureSeatedCamera = (isPortrait) => {
+        const targetScreenDownShift = isPortrait
+          ? CAMERA_SCREEN_DOWN_SHIFT.portrait
+          : CAMERA_SCREEN_DOWN_SHIFT.landscape;
+        const targetHeightOffset = CAMERA_TARGET_LIFT + 0.03 * MODEL_SCALE + targetScreenDownShift;
+        let target = new THREE.Vector3(0, TABLE_HEIGHT + targetHeightOffset, 0);
+        let initialCameraPosition;
+        if (humanSeatConfig) {
+          const humanSeatAngle = Math.atan2(humanSeatConfig.forward.z, humanSeatConfig.forward.x);
+          const stoolAnchor = humanSeatConfig.stoolPosition?.clone() ??
+            new THREE.Vector3(
+              Math.cos(humanSeatAngle) * chairRadius,
+              TABLE_HEIGHT,
+              Math.sin(humanSeatAngle) * chairRadius
+            );
+          const stoolHeight = humanSeatConfig.stoolHeight ?? TABLE_HEIGHT + seatThickness / 2;
+          const retreatOffset = isPortrait
+            ? CAMERA_SEATED_RETREAT_OFFSETS.portrait
+            : CAMERA_SEATED_RETREAT_OFFSETS.landscape;
+          const lateralOffset = isPortrait
+            ? CAMERA_SEATED_LATERAL_OFFSETS.portrait
+            : CAMERA_SEATED_LATERAL_OFFSETS.landscape;
+          const elevation = isPortrait
+            ? CAMERA_SEATED_ELEVATION_OFFSETS.portrait
+            : CAMERA_SEATED_ELEVATION_OFFSETS.landscape;
+          initialCameraPosition = stoolAnchor
+            .addScaledVector(humanSeatConfig.forward, -retreatOffset)
+            .addScaledVector(humanSeatConfig.right, lateralOffset);
+          initialCameraPosition.y = stoolHeight + elevation;
+          target = new THREE.Vector3(0, TABLE_HEIGHT + targetHeightOffset + CAMERA_FOCUS_CENTER_LIFT, 0)
+            .addScaledVector(humanSeatConfig.forward, -CAMERA_TARGET_TOP_PLAYER_BIAS);
+        } else {
+          const humanSeatAngle = Math.PI / 2;
+          const cameraBackOffset = isPortrait ? 2.05 : 1.18;
+          const cameraForwardOffset = isPortrait ? 0.18 : 0.35;
+          const cameraHeightOffset = isPortrait ? 1.06 : 0.88;
+          initialCameraPosition = new THREE.Vector3(
+            Math.cos(humanSeatAngle) * (chairRadius + cameraBackOffset - cameraForwardOffset),
+            TABLE_HEIGHT + cameraHeightOffset,
+            Math.sin(humanSeatAngle) * (chairRadius + cameraBackOffset - cameraForwardOffset)
+          );
+        }
+        const initialOffset = initialCameraPosition.clone().sub(target);
+        const spherical = new THREE.Spherical().setFromVector3(initialOffset);
+        const safeHorizontalReach = Math.max(2.6 * MODEL_SCALE, cameraBoundRadius);
+        const maxOrbitRadius = Math.max(3.6 * MODEL_SCALE, safeHorizontalReach / Math.sin(ARENA_CAMERA_DEFAULTS.phiMax));
+        const minOrbitRadius = Math.max(2.4 * MODEL_SCALE, maxOrbitRadius * 0.58);
+        const desiredRadius = Math.min(maxOrbitRadius, minOrbitRadius * 1.1) * CAMERA_INWARD_RADIUS_FACTOR * 0.86;
+        spherical.radius = desiredRadius;
+        spherical.phi = THREE.MathUtils.clamp(
+          spherical.phi,
+          ARENA_CAMERA_DEFAULTS.phiMin,
+          ARENA_CAMERA_DEFAULTS.phiMax
+        );
+        const nextPosition = new THREE.Vector3().setFromSpherical(spherical).add(target);
+        camera.position.copy(nextPosition);
+        camera.lookAt(target);
+
+        const cameraOffset = camera.position.clone().sub(target);
+        const cameraSpherical = new THREE.Spherical().setFromVector3(cameraOffset);
+        const horizontalSwing = THREE.MathUtils.degToRad(isPortrait ? 32 : 27);
+        const lockedPolarAngle = THREE.MathUtils.clamp(
+          cameraSpherical.phi,
+          ARENA_CAMERA_DEFAULTS.phiMin,
+          ARENA_CAMERA_DEFAULTS.phiMax
+        );
+        const verticalAllowance = isPortrait
+          ? CAMERA_LOOK_VERTICAL_ALLOWANCE.portrait
+          : CAMERA_LOOK_VERTICAL_ALLOWANCE.landscape;
+        controls.minPolarAngle = THREE.MathUtils.clamp(
+          lockedPolarAngle - verticalAllowance.up,
+          ARENA_CAMERA_DEFAULTS.phiMin,
+          ARENA_CAMERA_DEFAULTS.phiMax
+        );
+        controls.maxPolarAngle = THREE.MathUtils.clamp(
+          lockedPolarAngle + verticalAllowance.down,
+          ARENA_CAMERA_DEFAULTS.phiMin,
+          ARENA_CAMERA_DEFAULTS.phiMax
+        );
+        controls.minAzimuthAngle = cameraSpherical.theta - horizontalSwing;
+        controls.maxAzimuthAngle = cameraSpherical.theta + horizontalSwing;
+        controls.minDistance = desiredRadius;
+        controls.maxDistance = desiredRadius;
+        controls.rotateSpeed = 0.68;
+        controls.target.copy(target);
+        controls.update();
+        cameraLockedPositionRef.current.copy(camera.position);
+        cameraLockedBasePositionRef.current.copy(camera.position);
+        cameraOrbitSphericalRef.current = {
+          phi: cameraSpherical.phi,
+          phiMin: controls.minPolarAngle,
+          phiMax: controls.maxPolarAngle
+        };
+        cameraDefaultTargetRef.current.copy(target);
+        targetDistance = Math.max(0.1, controls.target.distanceTo(camera.position));
+        cameraTargetDistanceRef.current = targetDistance;
       };
-      cameraDefaultTargetRef.current.copy(target);
-      const targetDistance = Math.max(0.1, controls.target.distanceTo(camera.position));
-      cameraTargetDistanceRef.current = targetDistance;
+      configureSeatedCamera(isPortrait);
 
       const fan = createMurlanHand(CARD_W, CARD_H, 1.08);
       threeStateRef.current.fan = fan;
@@ -5512,7 +5541,15 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
         removeHandStroke?.cancel();
         applyRendererQuality();
         const { clientWidth, clientHeight } = mount;
-        const aspect = clientHeight > 0 ? clientWidth / clientHeight : 1;
+        if (clientWidth <= 0 || clientHeight <= 0) return;
+        const nextPortrait = clientHeight > clientWidth;
+        if (nextPortrait !== isPortrait) {
+          isPortrait = nextPortrait;
+          // Reapply only the matching camera profile. The scene, authoritative
+          // turn, dealt meshes and hand selection survive the orientation change.
+          configureSeatedCamera(nextPortrait);
+        }
+        const aspect = clientWidth / clientHeight;
         const inset = parseFloat(getComputedStyle(mount).scrollPaddingBottom) || 0;
         const handClearance = fan.resize(clientWidth, clientHeight, inset);
         mount.parentElement?.style.setProperty('--murlan-hand-clearance', handClearance + 'px');
@@ -5607,6 +5644,9 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
       controls.addEventListener('change', () => { if (orbiting) turnFocus.manual(); });
       controls.addEventListener('end', () => { orbiting = false; });
       const aim = new THREE.Vector3();
+      const reduced = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
+      let previousCameraTime = 0;
+      let wideTrickOffset = 0;
       const renderFrame = () => renderer.render(scene, camera);
       const heldCard = card => threeStateRef.current.cardMap.get(card.id)?.mesh;
       const animate = (time) => {
@@ -5615,19 +5655,51 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
           stepAnimations(time);
           const state = gameStateRef.current;
           const focus = turnFocus.step(state.status === 'PLAYING' ? state.activePlayer : null, time);
-          if (focus && !orbiting) {
+          const follow = Boolean(focus) && !orbiting;
+          const { cardFocus, publicPlayAnchor } = threeStateRef.current;
+          const readingCards = follow && !reduced?.matches && cardFocus &&
+            cardFocus.actionId === state.lastActionId && time < cardFocus.until;
+          const blend = murlanCameraBlend(previousCameraTime || time, time, reduced?.matches);
+          previousCameraTime = time;
+          const readWideTrick = follow && camera.aspect > 1 && publicPlayAnchor &&
+            (readingCards || state.players[state.activePlayer]?.isHuman);
+          let focusKind = 'default';
+          if (follow) {
             const seat = seatConfigs[focus.seat];
-            if (seat && !state.players[focus.seat]?.isHuman) {
+            if (readingCards || readWideTrick) {
+              aim.copy(readWideTrick ? publicPlayAnchor : cardFocus.anchor);
+              focusKind = 'cards';
+            } else if (seat && !state.players[focus.seat]?.isHuman) {
               aim.copy(seat.focus);
               aim.y += .15 * MODEL_SCALE;
+              focusKind = 'opponent';
             } else aim.copy(cameraDefaultTargetRef.current);
-            // Change only the sightline. Keep the touch fan and the eye
-            // point at the local chair, including on a remote player's pass.
+            // Only the sightline and lens change. The seated eye and the
+            // screen-space touch fan keep their original position and size.
             aim.sub(camera.position).setLength(targetDistance).add(camera.position);
-            controls.target.lerp(aim, focus.weight);
+            controls.target.lerp(aim, blend);
+          }
+          const zoom = readWideTrick ? .86 : murlanCameraZoom(focusKind, reduced?.matches, camera.aspect < 1);
+          if (Math.abs(zoom - camera.zoom) > 1e-4) {
+            camera.zoom += (zoom - camera.zoom) * blend;
+            camera.updateProjectionMatrix();
+          }
+          // A short landscape screen leaves the bottom half for the real touch
+          // hand. Put the public play above those cards by vertically shifting
+          // the lens, without moving the hand, HUD, world or OrbitControls.
+          const desiredOffset = readWideTrick ? mount.clientHeight * .19 : 0;
+          wideTrickOffset += (desiredOffset - wideTrickOffset) * blend;
+          if (camera.aspect <= 1 || wideTrickOffset < .15) {
+            wideTrickOffset = 0;
+            if (camera.view?.enabled) camera.clearViewOffset();
+          } else if (mount.clientWidth > 0 && mount.clientHeight > 0 &&
+            (!camera.view?.enabled || Math.abs(camera.view.offsetY - wideTrickOffset) >= .15 ||
+              camera.view.fullWidth !== mount.clientWidth || camera.view.fullHeight !== mount.clientHeight)) {
+            camera.setViewOffset(mount.clientWidth, mount.clientHeight, 0, wideTrickOffset,
+              mount.clientWidth, mount.clientHeight);
           }
           controls.update();
-          enforceRotationOnlyCamera(Boolean(focus) && !orbiting);
+          enforceRotationOnlyCamera(follow);
           const settled = fan.update(camera, arenaGroup, time);
           if (settled && threeStateRef.current.dealing) {
             threeStateRef.current.dealing = false;

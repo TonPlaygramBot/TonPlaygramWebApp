@@ -36,7 +36,10 @@ export function playerCamera(
   // A fixed vertical field narrows the playable width as phones get taller.
   // Set a horizontal floor per view. Keep the lens fixed throughout a rally,
   // so a sidestep or an approaching ball never zooms under a moving finger.
-  const vertical = view === 'eyes' ? 72 : view === 'wide' ? 55 : 60;
+  // A short, wide court leaves extra side room. Tighten only the follow
+  // lens there; portrait and the two other views keep their authored framing.
+  const compactFollow = view === 'close' && camera.aspect >= 1.6;
+  const vertical = view === 'eyes' ? 72 : view === 'wide' ? 55 : compactFollow ? 56 : 60;
   const horizontal = view === 'eyes' ? 64 : view === 'wide' ? 41 : 46;
   const fov = Math.max(vertical, THREE.MathUtils.radToDeg(
     2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(horizontal / 2)) / camera.aspect)
@@ -54,7 +57,7 @@ export function playerCamera(
   } else {
     // Limit follow lag when sprinting diagonally or resetting after a point.
     const blend = 1 - Math.exp(-dt * 9);
-    const depth = Math.max(7, Math.abs(player.z)) + 6.1;
+    const depth = Math.max(7, Math.abs(player.z)) + (compactFollow ? 5.75 : 6.1);
     const x = THREE.MathUtils.clamp(
       THREE.MathUtils.lerp(camera.position.x, player.x, blend),
       player.x - 0.45, player.x + 0.45

@@ -98,3 +98,42 @@ export function parkLudoWeapon({ holder, frame, table, obstacles = [], dicePosit
   holder.scale.copy(original.scale);
   return false;
 }
+
+/** Place a decorative reserve model in the seat's side lane rather than on
+ * playable cells. Keep its authored facing and measure actual visible mesh
+ * bounds, including when an arena has a beveled or octagonal rim. */
+export function parkLudoSideDisplay({ model, frame, table, obstacles = [], dicePositions = [] }: {
+  model: THREE.Object3D; frame: ReturnType<typeof ludoTableFrame>; table: Table;
+  obstacles?: THREE.Object3D[]; dicePositions?: THREE.Vector3[];
+}) {
+  if (!(table?.radius > 0) || !Number.isFinite(table.surfaceY)) return false;
+  const { center, outward, right, bounds, half } = frame;
+  const occupied = [bounds, ...obstacles.filter(object => object !== model && object.visible).map(snakeParkingBounds),
+    ...dicePositions.map(point => new THREE.Box3().setFromCenterAndSize(point, new THREE.Vector3(.10, 1, .10)))];
+  const authoredScale = model.scale.clone();
+  for (const fraction of [1, .95, .88, .8, .72, .64, .55, .45]) {
+    model.scale.copy(authoredScale).multiplyScalar(fraction);
+    const measured = snakeParkingBounds(model);
+    if (measured.isEmpty()) break;
+    const width = measured.getSize(new THREE.Vector3());
+    const middle = measured.getCenter(new THREE.Vector3());
+    const across = Math.abs(right.x) * width.x + Math.abs(right.z) * width.z;
+    for (const side of [1, -1]) {
+      for (const reach of [.56, .43, .3, .17, .08, 0]) {
+        const destination = center.clone()
+          .addScaledVector(right, side * (half + across / 2 + LUDO_TABLE_GAP * 2))
+          .addScaledVector(outward, reach * half);
+        const delta = new THREE.Vector3(destination.x - middle.x,
+          table.surfaceY + LUDO_SURFACE_GAP - measured.min.y, destination.z - middle.z);
+        const candidate = measured.clone().translate(delta);
+        if (!supported(candidate, center, table) || occupied.some(box => overlaps(candidate, box))) continue;
+        const origin = model.getWorldPosition(new THREE.Vector3()).add(delta);
+        model.position.copy(model.parent ? model.parent.worldToLocal(origin) : origin);
+        model.updateWorldMatrix(true, true);
+        return true;
+      }
+    }
+  }
+  model.scale.copy(authoredScale);
+  return false;
+}

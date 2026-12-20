@@ -6,7 +6,9 @@ import { GLTFLoader } from '../webapp/node_modules/three/examples/jsm/loaders/GL
 import { MeshoptDecoder } from '../webapp/node_modules/three/examples/jsm/libs/meshopt_decoder.module.js';
 import { TURI_MODEL_URL } from '../webapp/src/config/playerCharacter.js';
 import { humanoidBones } from '../webapp/src/games/tiranastreets/street-career/humanoidRig.mjs';
-import { ARENA_BOARD_HUMAN_URL, createTablePlayers } from '../webapp/src/pages/Games/shared/tablePlayers.js';
+import { MURLAN_OPPONENT_HEIGHT, MURLAN_ANKLE_ADVANCE } from '../webapp/src/pages/Games/shared/murlanPresentation.js';
+import { murlanSeatGrip } from '../webapp/src/pages/Games/shared/murlanSeatGrip.js';
+import { ARENA_BOARD_HUMAN_HEIGHT, ARENA_BOARD_HUMAN_URL, createTablePlayers } from '../webapp/src/pages/Games/shared/tablePlayers.js';
 
 const sources = new Map();
 before(async () => {
@@ -46,11 +48,22 @@ for (const [kind, tableHeight] of [['murlan', .722993175], ['domino', .70892025]
     });
     const game = createTablePlayers({
       parent, chairs, human: 0, kind, tableHeight, deferLocal: false,
+      ...(kind === 'murlan' ? { opponentHeight: MURLAN_OPPONENT_HEIGHT, opponentAnkleAdvance: MURLAN_ANKLE_ADVANCE, handStyle: murlanSeatGrip } : {}),
       load: (url) => sources.get(url)
     });
     await game.ready;
     const frames = parent.children.filter((child) => child.name.startsWith('Table player · '));
     assert.equal(frames.length, 4);
+    const standing = sources.get(ARENA_BOARD_HUMAN_URL);
+    standing.updateMatrixWorld(true);
+    const sourceHeight = new T.Box3().setFromObject(standing, true).getSize(new T.Vector3()).y;
+    const expectedHeight = kind === 'murlan' ? MURLAN_OPPONENT_HEIGHT : ARENA_BOARD_HUMAN_HEIGHT;
+    assert.ok(Math.abs(frames[1].children[0].scale.x * sourceHeight - expectedHeight) < 1e-6);
+    if (kind === 'murlan') {
+      for (let i = 1; i < frames.length; i++) {
+        for (let card = 0; card < 18; card++) game.slot(i, card, 18, new T.Vector3());
+      }
+    }
     for (const time of [0, 415]) {
       game.update(time, null, 2);
       world.updateMatrixWorld(true);
@@ -65,7 +78,7 @@ for (const [kind, tableHeight] of [['murlan', .722993175], ['domino', .70892025]
           const ankle = frame.worldToLocal(bones.get(side + 'foot').getWorldPosition(new T.Vector3()));
           const knee = frame.worldToLocal(bones.get(side + 'leg').getWorldPosition(new T.Vector3()));
           assert.ok(knee.y > ankle.y + .35);
-          assert.ok(knee.y < .215, 'keeps the knee joint below the table apron');
+          assert.ok(knee.y < .215, 'keeps the knee joint below the table apron: ' + knee.y);
         }
         const contact = new T.Box3().setFromObject(root, true).min.y;
         assert.ok(Math.abs(contact - parent.position.y) < .005 * unit, 'the true mesh sole stays at floor level');

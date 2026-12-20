@@ -1,4 +1,3 @@
-import useGameOrientation from '../../hooks/useGameOrientation.js';
 import { currencyLabel } from '../../utils/currencyDisplay.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
@@ -10,6 +9,7 @@ import { createArenaFramePacer } from '../../games/shared/arenaFramePacer.js';
 import { pokerReadout } from '../../games/shared/arenaReadout.js';
 import { finishTexasControlTap, movedOffTexasControl } from './texasControlTap.mjs';
 import { createTurnSeatFocus, facePokerSeat } from './shared/turnSeatFocus.js';
+import { texasShowdownCardKey, texasShowdownSeats } from './shared/texasShowdown.js';
 import { advanceTexasContactSound, queueTexasContactSound } from './shared/texasSeatAssets.js';
 import { createTexasTuriSeat } from './shared/texasTuriSeat.js';
 import { createTexasOpponents, runTexasCharacterPoseAction } from './shared/texasOpponents.js';
@@ -523,14 +523,21 @@ const DEFAULT_PITCH_LIMITS = Object.freeze({ min: -CAMERA_HEAD_PITCH_UP, max: CA
 
 const STAGE_SEQUENCE = ['preflop', 'flop', 'turn', 'river'];
 
-function cardKey(card) {
-  if (!card || typeof card !== 'object') return '';
-  return `${card.rank ?? ''}${card.suit ?? ''}`;
+const cardKey = texasShowdownCardKey;
+
+function showTexasShowdownCards(three, award) {
+  three.communityMeshes.forEach((mesh) => {
+    setCardHighlight(mesh, mesh.visible && award?.boardKeys.has(mesh.userData.showdownCardKey));
+  });
+  three.seatGroups.forEach((seat, index) => seat.cardMeshes.forEach((mesh) => {
+    setCardHighlight(mesh, mesh.visible && index === award?.seat && award.holeKeys.has(mesh.userData.showdownCardKey));
+  }));
 }
 
 function setCardHighlight(mesh, highlighted) {
   if (!mesh?.userData) return;
   const desired = Boolean(highlighted);
+  if (mesh.userData.showdownBorder) mesh.userData.showdownBorder.visible = desired;
   const current = Boolean(mesh.userData.isHighlighted);
   if (desired === current) {
     return;
@@ -549,7 +556,7 @@ function setCardHighlight(mesh, highlighted) {
       edgeMaterials.forEach((material) => {
         if (!material) return;
         material.emissive.copy(CARD_HIGHLIGHT);
-        material.emissiveIntensity = 0.4;
+        material.emissiveIntensity = 0.85;
       });
     }
     mesh.userData.isHighlighted = true;
@@ -1947,7 +1954,7 @@ function applyCardToMesh(mesh, card, geometry, cache, theme) {
   fresh.userData.frontMaterial.color.setScalar(0.54);
   mesh.material = fresh.material;
   const currentFace = mesh.userData?.cardFace || 'front';
-  mesh.userData = { ...mesh.userData, ...fresh.userData, card: target, cardThemeId: nextTheme.id, cardFace: currentFace };
+  mesh.userData = { ...mesh.userData, ...fresh.userData, card: target, cardThemeId: nextTheme.id, cardFace: currentFace, isHighlighted: false };
   setCardFace(mesh, currentFace);
 }
 
@@ -2372,7 +2379,6 @@ function applyLocalAction(previous, action, amount) {
 }
 
 function TexasHoldemArena({ search, onSceneError }) {
-  useGameOrientation('landscape');
   const mountRef = useRef(null);
   const threeRef = useRef(null);
   const animationRef = useRef(null);
@@ -2648,7 +2654,9 @@ function TexasHoldemArena({ search, onSceneError }) {
     active: false,
     pendingValue: 0,
     seatPending: {},
-    startingChips: {}
+    startingChips: {},
+    award: null,
+    point: null
   });
   useEffect(() => {
     gameStateRef.current = gameState;
@@ -3282,7 +3290,13 @@ function TexasHoldemArena({ search, onSceneError }) {
       transitionFrame = requestAnimationFrame(step);
     };
 
-    const controlsInset = () => parseFloat(getComputedStyle(mount).scrollPaddingBottom) || 0;
+
+    let showdownBottom = -.7;
+    const controlsInset = () => {
+      const inset = parseFloat(getComputedStyle(mount).scrollPaddingBottom) || 0;
+      if (mount.clientHeight) showdownBottom = -1 + (inset + 14) * 2 / mount.clientHeight;
+      return inset;
+    };
     const applySeatedCamera = (width, height, options = {}) => {
       if (!humanSeat) return;
       stopTransition();
@@ -3575,6 +3589,19 @@ function TexasHoldemArena({ search, onSceneError }) {
       });
 
 
+      const frame = new THREE.Shape();
+      const hole = new THREE.Path();
+      const rect = (path, width, height) => {
+        const x = width / 2, y = height / 2;
+        path.moveTo(-x, -y).lineTo(x, -y).lineTo(x, y).lineTo(-x, y).closePath();
+      };
+      // This small physical border remains legible under bright venue lighting,
+      // without masking card faces or depending on emissive color contrast.
+      rect(frame, CARD_W + .02, CARD_H + .02);
+      rect(hole, CARD_W - .02, CARD_H - .02);
+      frame.holes.push(hole);
+      const showdownBorderGeometry = new THREE.ShapeGeometry(frame);
+      const showdownBorderMaterial = new THREE.MeshBasicMaterial({ color: '#ffd455', toneMapped: false });
       const communityMeshes = Array.from({ length: 5 }, (_, idx) => {
         const mesh = createCardMesh({ rank: 'A', suit: 'S' }, cardGeometry, faceCache, cardTheme);
         mesh.position.copy(
@@ -3586,6 +3613,11 @@ function TexasHoldemArena({ search, onSceneError }) {
         );
         mesh.visible = false;
         mesh.scale.setScalar(COMMUNITY_CARD_SCALE);
+        const border = new THREE.Mesh(showdownBorderGeometry, showdownBorderMaterial);
+        border.position.z = CARD_D / 2 + .001;
+        border.visible = false;
+        mesh.add(border);
+        mesh.userData.showdownBorder = border;
         mesh.castShadow = true;
         arenaGroup.add(mesh);
         return mesh;
@@ -3658,6 +3690,8 @@ function TexasHoldemArena({ search, onSceneError }) {
         faceCache,
         seatGroups,
         communityMeshes,
+        showdownBorderGeometry,
+        showdownBorderMaterial,
         potStack,
         potSeatStacks,
         potLabel,
@@ -3979,6 +4013,10 @@ function TexasHoldemArena({ search, onSceneError }) {
       const appliedMs = frames.take(time, timing.targetMs, timing.maxMs);
       if (appliedMs !== null) {
         const deltaSeconds = Math.max(0, Math.min(0.1, appliedMs / 1000));
+        const presentation = showdownAnimationRef.current;
+        if (gameStateRef.current?.stage === 'showdown') {
+          presentation.advance?.(time, reducedMotion?.matches);
+        }
         three.chipFactory.update(deltaSeconds, time);
         for (const seat of seatGroups) {
           updateTexasCardPeek(seat, time, reducedMotion?.matches);
@@ -3987,10 +4025,21 @@ function TexasHoldemArena({ search, onSceneError }) {
         if (transitionFrame === null) {
           if (!overheadViewRef.current) {
             const state = gameStateRef.current;
-            const actor = state?.stage === 'showdown' ? state.winnerFocusIndex : state?.actionIndex;
-            const focus = turnFocus.step(actor, time);
-            if (focus) facePokerSeat(headAnglesRef.current, cameraBasisRef.current,
-              three.camera, seatGroups[focus.seat], focus.weight);
+            const winner = state?.stage === 'showdown' ? presentation.award : null;
+            const focus = turnFocus.step(state?.stage === 'showdown' ? winner?.seat : state?.actionIndex, time);
+            if (focus && !(winner && reducedMotion?.matches)) {
+              const targetSeat = seatGroups[focus.seat];
+              const point = winner ? presentation.point : null;
+              const landscape = winner && three.camera.aspect > 1;
+              facePokerSeat(headAnglesRef.current, cameraBasisRef.current, three.camera,
+                targetSeat, winner ? Math.min(focus.weight, deltaSeconds * 6) : focus.weight,
+                winner ? {
+                  point,
+                  self: targetSeat?.isHuman,
+                  board: landscape ? presentation.board : null,
+                  bottom: showdownBottom
+                } : undefined);
+            }
           }
           applyHeadOrientation();
         }
@@ -4058,6 +4107,8 @@ function TexasHoldemArena({ search, onSceneError }) {
           disposeCardMaterials(mesh);
           mesh.removeFromParent();
         });
+        threeRef.current.showdownBorderGeometry.dispose();
+        threeRef.current.showdownBorderMaterial.dispose();
         threeRef.current.cardGeometry.dispose();
         threeRef.current.faceCache.forEach(texture => texture.dispose());
         threeRef.current.faceCache.clear();
@@ -4103,10 +4154,13 @@ function TexasHoldemArena({ search, onSceneError }) {
     potTargetRef.current = Math.max(0, Math.round(state.pot ?? 0));
     const newHand = !previous || state.handId !== previous.handId;
     const enteringShowdown = state.showdown && previous?.stage !== 'showdown';
-    if (newHand) three.turnFocus.reset();
+    if (newHand || enteringShowdown) three.turnFocus.reset();
     if (newHand || enteringShowdown) {
       showdownAnimationRef.current.seatPending = {};
       showdownAnimationRef.current.startingChips = {};
+      showdownAnimationRef.current.award = null;
+      showdownAnimationRef.current.advance = null;
+      showdownAnimationRef.current.point = null;
       chipFactory.cancelTransfers();
       potDisplayRef.current = 0;
       potStack.visible = false;
@@ -4128,7 +4182,6 @@ function TexasHoldemArena({ search, onSceneError }) {
     }
 
     const showdownState = showdownAnimationRef.current;
-    const winningCommunity = new Set(state.winningCommunityCards ?? []);
     three.foldPile.sync(state.handId, state.players);
 
     state.players.forEach((player, idx) => {
@@ -4146,7 +4199,6 @@ function TexasHoldemArena({ search, onSceneError }) {
       seat.folded = player.folded;
       seat.lastStatus = player.status || '';
 
-      const winningCardSet = new Set(player.winningCards ?? []);
 
       seat.cardMeshes.forEach((mesh, cardIdx) => {
         const card = player.hand[cardIdx];
@@ -4162,7 +4214,8 @@ function TexasHoldemArena({ search, onSceneError }) {
         const folded = player.folded;
         const face = texasHoleCardFace(folded, seat.isHuman, state.showdown);
         setCardFace(mesh, face);
-        setCardHighlight(mesh, !folded && state.showdown && winningCardSet.has(cardKey(card)));
+        mesh.userData.showdownCardKey = folded ? '' : cardKey(card);
+        if (!state.showdown) setCardHighlight(mesh, false);
         const order = cardIdx * state.players.length + idx;
         if (folded) {
           three.foldPile.place(mesh, seat, idx, cardIdx, foldPileAnchor, three.communityAxes.forward, foldStartedAt);
@@ -4313,8 +4366,8 @@ function TexasHoldemArena({ search, onSceneError }) {
       });
       placeCard(mesh, slotPosition, three.communityAxes.forward);
       setCardFace(mesh, 'front');
-      const communityKey = cardKey(card);
-      setCardHighlight(mesh, state.showdown && winningCommunity.has(communityKey));
+      mesh.userData.showdownCardKey = cardKey(card);
+      if (!state.showdown) setCardHighlight(mesh, false);
       if (!previous?.community?.[sourceIdx]) {
         playSound('flip');
       }
@@ -4407,109 +4460,111 @@ function TexasHoldemArena({ search, onSceneError }) {
     if (!gameState || !threeRef.current) return;
     if (gameState.stage !== 'showdown') {
       showdownAnimationRef.current.active = false;
+      showdownAnimationRef.current.advance = null;
       return;
     }
-    const handId = gameState.handId;
-    const previousHandId = showdownAnimationRef.current.handId;
-    showdownAnimationRef.current.handId = handId;
-
-    if (previousHandId === handId) {
-      return;
-    }
-
     const three = threeRef.current;
     if (!three) return;
     const { seatGroups, chipFactory, potStack, potLayout, arenaGroup } = three;
-    const results = Array.isArray(gameState.winners) ? gameState.winners : [];
-    if (results.length) three.venue.cheer();
-    const totalPot = results.reduce((sum, entry) => sum + Math.max(0, Math.round(entry?.amount ?? 0)), 0);
+    const presentation = showdownAnimationRef.current;
+    const handId = gameState.handId;
+    if (presentation.handId === handId && presentation.factory === chipFactory) return;
+    presentation.handId = handId;
+    presentation.factory = chipFactory;
 
-    const startingChips = {};
-    gameState.players.forEach((player, idx) => {
-      startingChips[idx] = Math.max(0, Math.round((player.chips ?? 0) - (player.winnings ?? 0)));
-    });
-
-    const seatPending = {};
-    const seatTargets = {};
-    results.forEach((potEntry) => {
-      const winners = Array.isArray(potEntry?.winners) ? potEntry.winners : [];
-      winners.forEach((winnerInfo) => {
-        const seatIndex = winnerInfo?.index;
-        if (typeof seatIndex !== 'number' || seatIndex < 0) return;
-        const shareAmount = Math.max(0, Math.round(winnerInfo?.share ?? 0));
-        if (shareAmount <= 0) return;
-        seatPending[seatIndex] = (seatPending[seatIndex] ?? 0) + shareAmount;
-        seatTargets[seatIndex] = Math.max(0, Math.round(gameState.players?.[seatIndex]?.chips ?? 0));
-      });
-    });
-
-    showdownAnimationRef.current.active = totalPot > 0;
-    showdownAnimationRef.current.pendingValue = totalPot;
-    showdownAnimationRef.current.seatPending = seatPending;
-    showdownAnimationRef.current.startingChips = startingChips;
-
-    if (totalPot <= 0) {
-      potDisplayRef.current = 0;
-      chipFactory.setAmount(potStack, 0, { mode: POT_CHIP_MODE, layout: potLayout });
+    const awards = texasShowdownSeats(gameState).filter((award) => seatGroups[award.seat]);
+    const totalPot = awards.reduce((sum, award) => sum + award.amount, 0);
+    if (awards.length) three.venue.cheer();
+    const paintPot = (amount) => {
+      potDisplayRef.current = amount;
+      potStack.visible = amount > 0;
+      chipFactory.setAmount(potStack, amount, { mode: POT_CHIP_MODE, layout: potLayout });
+    };
+    if (!totalPot) {
+      presentation.active = false;
+      paintPot(0);
       return;
     }
 
-    potStack.visible = true;
-    potDisplayRef.current = totalPot;
-    chipFactory.setAmount(potStack, Math.round(potDisplayRef.current), { mode: POT_CHIP_MODE, layout: potLayout });
-
-    results.forEach((potEntry) => {
-      const winners = Array.isArray(potEntry?.winners) ? potEntry.winners : [];
-      winners.forEach((winnerInfo) => {
-        const seatIndex = winnerInfo?.index;
-        if (typeof seatIndex !== 'number' || seatIndex < 0) return;
-        const shareAmount = Math.max(0, Math.round(winnerInfo?.share ?? 0));
-        if (shareAmount <= 0) return;
-        const seat = seatGroups?.[seatIndex];
-        if (!seat) return;
-        const start = potStack.position.clone();
-        const end = seat.chipAnchor.clone();
-        const mid = seat.betAnchor;
-        const targetChips = seatTargets[seatIndex] ?? Math.max(0, Math.round(gameState.players?.[seatIndex]?.chips ?? 0));
-        chipFactory.animateTransfer(shareAmount, {
+    const startingChips = {};
+    const seatPending = {};
+    const seatTargets = {};
+    awards.forEach(({ seat, amount }) => {
+      const player = gameState.players[seat];
+      seatPending[seat] = amount;
+      seatTargets[seat] = Math.max(0, Math.round(player.chips ?? 0));
+      startingChips[seat] = Math.max(0, seatTargets[seat] - Math.round(player.winnings ?? amount));
+    });
+    Object.assign(presentation, { active: true, seatPending, startingChips, pendingValue: totalPot });
+    const motion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
+    const settle = (award, value) => {
+      presentation.pendingValue = Math.max(0, presentation.pendingValue - value);
+      presentation.seatPending[award.seat] = Math.max(0, presentation.seatPending[award.seat] - value);
+      if (!presentation.seatPending[award.seat]) {
+        const seat = seatGroups[award.seat];
+        chipFactory.setAmount(seat.chipStack, seatTargets[award.seat], {
+          mode: 'scatter',
+          layout: seat.railLayout
+        });
+      }
+      paintPot(presentation.pendingValue);
+      presentation.active = presentation.pendingValue > 0;
+    };
+    const surfaceY = three.tableInfo?.surfaceY ?? TABLE_HEIGHT;
+    presentation.board = [0, 4].flatMap((idx) => [-1, 1].map((side) =>
+      computeCommunitySlotPosition(idx, { ...three.communityAxes, surfaceY })
+        .addScaledVector(three.communityAxes.right, (idx === 0 ? -1 : 1) * CARD_W * COMMUNITY_CARD_SCALE / 2)
+        .addScaledVector(three.communityAxes.forward, side * CARD_H * COMMUNITY_CARD_SCALE / 2)));
+    let next = 0;
+    const firstFlightAt = performance.now() + 300;
+    const selectAward = (award) => {
+      presentation.award = award;
+      presentation.point = null;
+      showTexasShowdownCards(three, award);
+    };
+    selectAward(awards[0]);
+    paintPot(totalPot);
+    presentation.advance = (now, reduced = motion?.matches) => {
+      if (reduced) {
+        // Don't animate the viewpoint or flying stacks in reduced motion.
+        // Keep showing each recipient's exact hand, without merging card sets.
+        if (presentation.active) {
+          chipFactory.cancelTransfers();
+          presentation.point = null;
+          awards.forEach((award) => settle(award, presentation.seatPending[award.seat] ?? 0));
+        }
+      }
+      let startAt = firstFlightAt + next * 1040;
+      while (next < awards.length && now >= startAt) {
+        const award = awards[next++];
+        selectAward(award);
+        if (reduced || !presentation.seatPending[award.seat]) {
+          startAt = firstFlightAt + next * 1040;
+          continue;
+        }
+        const seat = seatGroups[award.seat];
+        chipFactory.animateTransfer(award.amount, {
           scene: arenaGroup,
-          start,
-          mid,
-          end,
+          start: potStack.position,
+          mid: seat.betAnchor,
+          end: seat.chipAnchor,
           startLayout: { ...potLayout, ...POT_TRANSFER_LOCK_LAYOUT },
           midLayout: seat.tableLayout,
           endLayout: seat.railLayout,
+          pauseDuration: 0,
+          toMidDuration: .32,
+          toEndDuration: .42,
+          startAt,
+          onTrack: (point) => { presentation.point = point; },
           onComplete: (value) => {
-            showdownAnimationRef.current.pendingValue = Math.max(
-              0,
-              showdownAnimationRef.current.pendingValue - value
-            );
-            potDisplayRef.current = Math.max(0, potDisplayRef.current - value);
-            chipFactory.setAmount(potStack, Math.max(0, Math.round(potDisplayRef.current)), {
-              mode: POT_CHIP_MODE,
-              layout: potLayout
-            });
-            if (showdownAnimationRef.current.seatPending) {
-              showdownAnimationRef.current.seatPending[seatIndex] = Math.max(
-                0,
-                (showdownAnimationRef.current.seatPending[seatIndex] ?? 0) - value
-              );
-              if (showdownAnimationRef.current.seatPending[seatIndex] <= 0) {
-                chipFactory.setAmount(seat.chipStack, targetChips, {
-                  mode: 'scatter',
-                  layout: seat.railLayout
-                });
-              }
-            }
-            if (showdownAnimationRef.current.pendingValue <= 0) {
-              showdownAnimationRef.current.active = false;
-              potDisplayRef.current = 0;
-              chipFactory.setAmount(potStack, 0, { mode: POT_CHIP_MODE, layout: potLayout });
-            }
+            settle(award, value);
+            if (!presentation.seatPending[award.seat] && presentation.award === award) presentation.point = null;
           }
         });
-      });
-    });
+        startAt = firstFlightAt + next * 1040;
+      }
+    };
+    if (motion?.matches) presentation.advance(performance.now(), true);
   }, [gameState, sceneReady]);
 
   useEffect(() => {

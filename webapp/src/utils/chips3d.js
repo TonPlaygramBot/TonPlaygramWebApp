@@ -302,8 +302,10 @@ export function createChipFactory(renderer, { cardWidth }) {
       toMidDuration = 0.4,
       toEndDuration = 0.6,
       contactTiming,
+      startAt,
       compactCarry = false,
       onGrip,
+      onTrack,
       onComplete
     } = options;
     if (!scene || amount <= 0 || !start || !mid || !end) return;
@@ -352,6 +354,7 @@ export function createChipFactory(renderer, { cardWidth }) {
       mesh.position.copy(startPos);
       // Only two points are shared. Retain no mesh or scene in the seat.
       if (grouped && onGrip && index === lead) onGrip({ point: mesh.position, release: midPos, radius, height });
+      if (index === lead) onTrack?.(mesh.position);
       scene.add(mesh);
       movingChips.push({
         mesh,
@@ -365,6 +368,7 @@ export function createChipFactory(renderer, { cardWidth }) {
         toMidDuration: Math.max(0.1, toMidDuration + Math.random() * 0.12),
         toEndDuration: Math.max(0.1, toEndDuration + Math.random() * 0.18),
         contactTiming,
+        startAt,
         gatherOffset,
         onComplete
       });
@@ -382,6 +386,25 @@ export function createChipFactory(renderer, { cardWidth }) {
       }
       if (chip.contactTiming) {
         if (sampleContactChip(chip, now, height)) finishTransfer(chip, i);
+      } else if (Number.isFinite(chip.startAt)) {
+        // Showdown uses the same display clock as its hand reset. A dropped
+        // frame cannot extend a cosmetic payout into the next round.
+        const elapsed = Math.max(0, (now - chip.startAt) / 1000);
+        const endAt = chip.toMidDuration + chip.pause;
+        if (elapsed >= endAt + chip.toEndDuration) {
+          finishTransfer(chip, i);
+        } else if (elapsed < chip.toMidDuration) {
+          const t = elapsed / chip.toMidDuration;
+          chip.mesh.position.lerpVectors(chip.start, chip.mid, easeOutCubic(t));
+          chip.mesh.position.y += height * 8 * t * (1 - t);
+        } else if (elapsed <= endAt) {
+          chip.mesh.position.copy(chip.mid);
+        } else {
+          const t = (elapsed - endAt) / chip.toEndDuration;
+          chip.mesh.position.lerpVectors(chip.mid, chip.end, easeOutCubic(t));
+          chip.mesh.position.y += height * 8 * t * (1 - t);
+          chip.mesh.rotation.y = t;
+        }
       } else if (chip.phase === 'toMid') {
         chip.elapsed += clampedDelta;
         const t = Math.min(1, chip.elapsed / chip.toMidDuration);

@@ -1,4 +1,3 @@
-import useGameOrientation from '../../hooks/useGameOrientation.js';
 import { currencyLabel } from '../../utils/currencyDisplay.js';
 import React, {
   Component,
@@ -144,8 +143,9 @@ import {
   buildPoolSuggestionKey,
   shouldApplyPoolSuggestion
 } from './poolRoyaleAimSuggestion.js';
-import { cueStrokeIsClear } from './shared/cueShotClearance.js';
-import { solvePoolRoyaleCue } from './poolRoyaleCueClearance.js';
+import { poolRoyaleStrokeIsClear } from './poolRoyaleCueStrokeClearance.js';
+import { poolRoyaleCueEnvelope, solvePoolRoyaleCue } from './poolRoyaleCueClearance.js';
+import { framePoolRoyaleRebound, predictPoolRoyaleRebound } from './poolRoyaleBankCamera.js';
 import { advancePoolRoyalCueStroke, POOL_ROYAL_STROKE, referenceCuePull, cueStrikeDuration } from './poolRoyaleCueStrokeTimeline.js';
 import { PoolRoyalShotCamera } from './shared/poolRoyalShotCamera.ts';
 import { clipGuideTravel } from './shared/billiardsGuideGeometry.js';
@@ -15478,12 +15478,6 @@ function PoolRoyaleGame({
     }
   }, [isTopDownView, isRailOverheadView]);
 
-  useEffect(() => {
-    if (!isPortrait && isTopDownView) {
-      setIsTopDownView(false);
-      setIsRailOverheadView(false);
-    }
-  }, [isPortrait, isTopDownView]);
   const [activeChalkIndex, setActiveChalkIndex] = useState(null);
   const activeChalkIndexRef = useRef(null);
   const chalkAssistEnabledRef = useRef(false);
@@ -18968,8 +18962,6 @@ const shotPowerRef = useRef(0);
     }
   }, [hud.inHand, replayActive]);
 
-  useGameOrientation('portrait');
-
   useEffect(() => {
     const host = mountRef.current;
     if (!host) return;
@@ -19077,7 +19069,9 @@ const shotPowerRef = useRef(0);
           preShotTopViewLockRef.current = topViewLockedRef.current;
           shotCameraHoldTimeoutRef.current = window.setTimeout(() => {
             shotCameraHoldTimeoutRef.current = null;
-            if (!shooting) return;
+            // Rail-first shots already own their overhead framing from the
+            // leather impact. Do not replace that target halfway to the object ball.
+            if (!shooting || shotPrediction?.rebound) return;
             topViewRef.current = true;
             topViewLockedRef.current = true;
             enterTopView(true, { variant: 'rail' });
@@ -21054,7 +21048,31 @@ const shotPowerRef = useRef(0);
           const scale = Number.isFinite(worldScaleFactor) ? worldScaleFactor : WORLD_SCALE;
           const minTargetY = Math.max(baseSurfaceWorldY, BALL_CENTER_Y * scale);
           let overheadApplied = false;
-          if (overheadVariant === 'rail') {
+          const activeRebound = overheadVariant === 'bank' && shotPrediction?.rebound;
+          if (activeRebound) {
+            const targetBall = balls.find(ball => ball.active && ball.id === (firstHit ?? activeRebound.targetId));
+            const framing = framePoolRoyaleRebound(
+              [...activeRebound.points, cue?.active ? cue.pos : null, targetBall?.pos],
+              { aspect: camera.aspect, fov: STANDING_VIEW_FOV, radius: BALL_R, tableWidth: PLAY_W }
+            );
+            if (framing) {
+              const resolvedTarget = new THREE.Vector3(framing.x * scale, minTargetY, framing.z * scale);
+              camera.up.set(0, 0, 1);
+              camera.position.copy(resolvedTarget);
+              camera.position.y += framing.height * scale;
+              camera.fov = STANDING_VIEW_FOV;
+              camera.updateProjectionMatrix();
+              camera.lookAt(resolvedTarget);
+              renderCamera = camera;
+              lookTarget = resolvedTarget;
+              broadcastArgs.focusWorld = resolvedTarget.clone();
+              broadcastArgs.targetWorld = resolvedTarget.clone();
+              broadcastArgs.orbitWorld = camera.position.clone();
+              broadcastArgs.lerp = 0;
+              overheadApplied = true;
+            }
+          }
+          if (!overheadApplied && overheadVariant === 'rail') {
             const overheadCamera = resolveRailOverheadReplayCamera({
               focusOverride: topFocusTarget,
               minTargetY,
@@ -22970,7 +22988,7 @@ const shotPowerRef = useRef(0);
           if (!options.previewOnly && result) {
             spinRef.current = result.spin;
             const constrained = result.blocked || result.limited;
-            spinLegalityRef.current = { blocked: constrained, reason: result.blocked ? 'No clear cue stroke' : constrained ? 'Spin limited by obstruction' : '' };
+            spinLegalityRef.current = { blocked: constrained, reason: result.blocked ? 'No clear cue stroke' : result.raisedContact ? 'Cue contact raised to clear obstruction' : constrained ? 'Spin limited by obstruction' : '' };
             if (updateUi) updateSpinDotPosition(result.spin, constrained);
             spinAppliedRef.current = { ...result.spin, magnitude: Math.hypot(result.spin.x, result.spin.y), mode: 'standard' };
           }
@@ -24802,6 +24820,11 @@ const shotPowerRef = useRef(0);
         if (!payload || payload.applied) return;
         payload.applied = true;
         humanShotCamera.markImpact(performance.now());
+        // Do not cut at power release: preparing the stroke resets the top view.
+        // Cut at the leather impact, before a short rebound can reach its target.
+        if (shotPrediction?.rebound && !replayPlaybackRef.current) {
+          enterTopView(true, { variant: shotPrediction.rebound.keepFullTable ? 'top' : 'bank' });
+        }
         const {
           base,
           aimDir,
@@ -24897,10 +24920,11 @@ const shotPowerRef = useRef(0);
           const ballsList = (ballsRef.current?.length > 0 ? ballsRef.current : balls)
             .filter(b => b?.active && b !== cue && b.id !== cue.id && b.pos)
             .map(b => ({ x: b.pos.x, y: BALL_CENTER_Y, z: b.pos.y, radius: BALL_R }));
-          if (!cueStrokeIsClear({ tip, back }, {
+          if (!poolRoyaleStrokeIsClear({ tip, back }, {
             balls: ballsList, boxes: table.userData.cueSolidBoxes ?? [],
             clothY: BALL_CENTER_Y - BALL_R,
-            tipRadius: CUE_TIP_RADIUS, buttRadius: BALL_R * (0.036 / 0.0525)
+            tipRadius: CUE_TIP_RADIUS, buttRadius: BALL_R * (0.036 / 0.0525),
+            profile: poolRoyaleCueEnvelope(BALL_R, CUE_TIP_RADIUS, BALL_R * (0.036 / 0.0525))
           })) {
             cueStick.visible = false;
             syncCueShadow();
@@ -24990,6 +25014,7 @@ const shotPowerRef = useRef(0);
           toggleChalkAssist(null);
         }
         const shotStartTime = performance.now();
+        const playerSelectedTopView = topViewLockedRef.current && overheadBroadcastVariantRef.current === 'top';
         // Alignment below changes the orbit, lens and look target. Freeze the
         // selected view first so releasing power cannot stand the player up.
         characterShotShooterRef.current = frameSnapshot?.activePlayer === 'B' ? 'B' : 'A';
@@ -25102,6 +25127,8 @@ const shotPowerRef = useRef(0);
         const isLongShot = predictedTravel > LONG_SHOT_DISTANCE;
         const replayTags = new Set();
         if (isLongShot) replayTags.add('long');
+        const rebound = predictPoolRoyaleRebound(prediction, cue, balls, calcTarget, BALL_R);
+        if (rebound) rebound.keepFullTable = playerSelectedTopView;
         shotPrediction = {
           ballId: prediction.targetBall?.id ?? null,
           dir: prediction.targetDir ? prediction.targetDir.clone() : null,
@@ -25111,6 +25138,7 @@ const shotPowerRef = useRef(0);
           railNormal: prediction.railNormal
             ? prediction.railNormal.clone()
             : null,
+          rebound,
           travel: predictedTravel,
           longShot: isLongShot,
           targetInitialPos: prediction.targetBall
@@ -25276,7 +25304,10 @@ const shotPowerRef = useRef(0);
             : orbitSnapshot
               ? { orbitSnapshot }
               : null;
-          const actionView = allowLongShotCameraSwitch
+          // A rail-first shot already has a dedicated, impact-timed camera.
+          // Do not schedule the legacy action view, which outranks top-view in
+          // updateCamera and would otherwise render the wrong pose.
+          const actionView = allowLongShotCameraSwitch && !rebound
             ? makeActionCameraView(
                 cue,
                 shotPrediction.ballId,
@@ -25302,7 +25333,6 @@ const shotPowerRef = useRef(0);
           if (shouldForceImmediateRailOverhead) {
             queuedPocketView = null;
             suspendedActionView = actionView ?? null;
-            enterTopView(true, { variant: 'rail' });
           }
           const earlyPocketView =
             !prioritizeRailOverheadCut &&
@@ -28849,6 +28879,20 @@ const shotPowerRef = useRef(0);
             targetPower.visible = false;
             target.computeLineDistances();
           }
+          if (!poseVisible) {
+            // A white aim guide and impact ring advertise a playable stroke.
+            // Keep the spin obstruction readout but remove the misleading guide.
+            aim.visible = false;
+            aimPower.visible = false;
+            tick.visible = false;
+            impactRing.visible = false;
+            target.visible = false;
+            targetPower.visible = false;
+            cueAfter.visible = false;
+            cueAfterPower.visible = false;
+            if (precisionArea) precisionArea.visible = false;
+            shouldSlowAim = false;
+          }
         } else if (showingRemoteAim) {
           aimFocusRef.current = null;
           aimPower.visible = false;
@@ -29174,7 +29218,7 @@ const shotPowerRef = useRef(0);
                   activeShotView.activationTravel = 0;
                 }
                 queuedPocketView = null;
-                enterTopView(true, { variant: 'rail' });
+                if (!shotPrediction?.rebound) enterTopView(true, { variant: 'rail' });
               }
             }
             if (railImpact) {
@@ -30624,7 +30668,7 @@ const shotPowerRef = useRef(0);
       sliderInstanceRef.current = null;
       slider.destroy();
     };
-  }, [applySliderLock, applyPower, captureCueStickAnchor, clampPower, showPowerSlider]);
+  }, [applySliderLock, applyPower, captureCueStickAnchor, clampPower, showPowerSlider, isPortrait]);
   useEffect(() => {
     if (shotActive || hud.over || hud.turn !== 0) return;
     const slider = sliderInstanceRef.current;
@@ -30950,6 +30994,12 @@ const shotPowerRef = useRef(0);
   const hideAvatarHudForShot = !isOnlineMatch && (pocketCameraActive || replayActive);
   const controlLayout = poolRoyalHudLayout({ uiScale, portrait: isPortrait,
     bottom: poolRoyalSpinHudBottom(portraitViewport, chromeUiLiftPx) });
+  if (!isPortrait) {
+    const safeRight = 'env(safe-area-inset-right, 0px)';
+    controlLayout.spin.right = `calc(${controlLayout.spin.right}px + ${safeRight})`;
+    controlLayout.avatars.right = `calc(${controlLayout.avatars.right}px + ${safeRight})`;
+    controlLayout.avatars.left = 'calc(8px + env(safe-area-inset-left, 0px))';
+  }
   const avatarStyle = { width: POOL_AVATAR_SIZE_PX, height: POOL_AVATAR_SIZE_PX };
   const avatarSizeClass = 'h-10 w-10';
   const nameWidthClass = usePortraitHudLayout ? 'max-w-[10.5rem]' : 'max-w-[13rem]';
@@ -32317,7 +32367,6 @@ const shotPowerRef = useRef(0);
             type="button"
             aria-pressed={isTopDownView && !isRailOverheadView}
             onClick={() => {
-              if (!isPortrait) return;
               setIsRailOverheadView(false);
               setIsTopDownView(true);
             }}
@@ -32334,7 +32383,6 @@ const shotPowerRef = useRef(0);
             type="button"
             aria-pressed={isTopDownView && isRailOverheadView}
             onClick={() => {
-              if (!isPortrait) return;
               const isActiveRailView = isTopDownView && isRailOverheadView;
               setIsRailOverheadView(true);
               setIsTopDownView(true);
@@ -32671,7 +32719,7 @@ const shotPowerRef = useRef(0);
       {/* Power Slider */}
       {showPowerSlider && !replayActive && (
         <div
-          className="absolute right-3 top-[56%] -translate-y-1/2"
+          className="pool-royale-power-shell absolute right-3 top-[56%] -translate-y-1/2"
           data-ai-taking-shot={aiTakingShot ? 'true' : 'false'}
           data-player-turn={isPlayerTurn ? 'true' : 'false'}
         >

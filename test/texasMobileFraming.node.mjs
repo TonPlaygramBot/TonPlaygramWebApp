@@ -7,6 +7,8 @@ import {
   holePosition, seatSurface
 } from '../webapp/src/pages/Games/shared/texasSurface.js';
 
+import { facePokerSeat } from '../webapp/src/pages/Games/shared/turnSeatFocus.js';
+
 const seat = seatSurface(0, 4);
 const table = new T.Plane(new T.Vector3(0, 1, 0), -TABLE_HEIGHT);
 
@@ -87,3 +89,49 @@ test('all supported seats have their own reachable cards and stack without movin
     }
   }
 });
+
+for (const [width, height, inset] of [[844, 390, 139], [932, 430, 118]]) {
+  test(`Texas ${width}×${height} frames the full board, winner and lead chip through each payout`, () => {
+    const camera = new T.PerspectiveCamera(52, width / height, .1, 5000);
+    const up = new T.Vector3(0, 1, 0);
+    const human = seatSurface(0, 8);
+    const position = new T.Vector3(0, TABLE_HEIGHT + 1.42, 3.1);
+    const pot = computePotAnchor();
+    camera.position.copy(position);
+    camera.lookAt(pot);
+    frameTexasSeat(camera, position, camera.quaternion, human, width, height, inset);
+    const baseline = camera.clone();
+    const basis = { position, baseForward: camera.getWorldDirection(new T.Vector3()),
+      baseUp: up.clone().applyQuaternion(camera.quaternion),
+      baseRight: new T.Vector3(1, 0, 0).applyQuaternion(camera.quaternion),
+      baseZoom: camera.zoom };
+    const board = [0, 4].flatMap(idx => [-1, 1].map(side => computeCommunitySlotPosition(idx, human)
+      .addScaledVector(human.right, (idx === 0 ? -1 : 1) * CARD_W * COMMUNITY_CARD_SCALE / 2)
+      .addScaledVector(human.forward, side * CARD_H * COMMUNITY_CARD_SCALE / 2)));
+    const bottom = -1 + (inset + 14) * 2 / height;
+    for (let i = 0; i < 8; i++) {
+      const seat = seatSurface(i, 8);
+      seat.seatPos = seat.forward.clone().multiplyScalar(2.95);
+      seat.isHuman = i === 0;
+      const winner = seat.isHuman ? seat.chipAnchor : seat.seatPos.clone()
+        .addScaledVector(seat.forward, -.6).setY(seat.cardAnchor.y + .61);
+      for (const progress of [.0, .3, .65, .9, 1]) {
+        camera.copy(baseline);
+        const point = pot.clone().lerp(seat.chipAnchor, progress);
+        const angles = { yaw: 0, pitch: 0 };
+        facePokerSeat(angles, basis, camera, seat, 1, { point, board, bottom, self: seat.isHuman });
+        const yaw = new T.Quaternion().setFromAxisAngle(up, angles.yaw);
+        const pitch = new T.Quaternion().setFromAxisAngle(basis.baseRight.clone().applyQuaternion(yaw), angles.pitch);
+        const forward = basis.baseForward.clone().applyQuaternion(yaw).applyQuaternion(pitch);
+        camera.up.copy(basis.baseUp.clone().applyQuaternion(yaw).applyQuaternion(pitch));
+        camera.lookAt(position.clone().add(forward));
+        camera.updateMatrixWorld();
+        for (const target of [...board, point, winner]) {
+          const projected = target.clone().project(camera);
+          assert.ok(Math.abs(projected.x) <= .98 && projected.y <= .98 && projected.y >= bottom - .04,
+            `seat ${i}, travel ${progress}: ${projected.toArray()}`);
+        }
+      }
+    }
+  });
+}

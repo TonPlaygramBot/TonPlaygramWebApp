@@ -899,3 +899,49 @@
 }
 .tt-game .tt-lab-map svg { display: block; width: 100%; }
 .tt-game .tt-lab-map:disabled { opacity: .84; }
+
+/* The phone may rotate during a rally. Let the existing ResizeObserver refit
+   the scene; do not keep the portrait minimum height or remount the match. */
+@media (orientation: landscape) and (min-width: 600px) and (max-height: 540px) {
+  .tt-game:not(.tt-inline) {
+    --tt-wide-left: max(12px, env(safe-area-inset-left, 0px));
+    --tt-wide-right: max(12px, env(safe-area-inset-right, 0px));
+    --tt-wide-bottom: max(12px, env(safe-area-inset-bottom, 0px));
+    max-width: none;
+    min-height: 0;
+  }
+  .tt-game:not(.tt-inline) .tt-header {
+    padding-left: var(--tt-wide-left);
+    padding-right: var(--tt-wide-right);
+  }
+  .tt-game:not(.tt-inline) .tt-home-actions {
+    left: auto;
+    right: var(--tt-wide-right);
+    bottom: var(--tt-wide-bottom);
+    width: min(43%, 370px);
+  }
+  .tt-game:not(.tt-inline) .tt-hero {
+    left: var(--tt-wide-left);
+    max-width: 48%;
+  }
+  .tt-game:not(.tt-inline) :is(.tt-panel, .tt-modal) {
+    left: var(--tt-wide-left);
+    right: var(--tt-wide-right);
+    bottom: var(--tt-wide-bottom);
+  }
+  .tt-game:not(.tt-inline)[data-view='match'] .tt-broadcast {
+    left: var(--tt-wide-left);
+    right: auto;
+    width: min(31%, 260px);
+  }
+  .tt-game:not(.tt-inline)[data-view='match'] .tt-score-row { height: 32px; }
+  .tt-game:not(.tt-inline)[data-view='match'] .tt-call {
+    top: max(12px, env(safe-area-inset-top, 0px));
+    left: 35%;
+    right: 20%;
+  }
+  .tt-game:not(.tt-inline) .tt-match-menu {
+    top: max(12px, env(safe-area-inset-top, 0px));
+    right: var(--tt-wide-right);
+  }
+}
