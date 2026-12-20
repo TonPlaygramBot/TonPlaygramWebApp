@@ -19078,7 +19078,9 @@ const shotPowerRef = useRef(0);
           preShotTopViewLockRef.current = topViewLockedRef.current;
           shotCameraHoldTimeoutRef.current = window.setTimeout(() => {
             shotCameraHoldTimeoutRef.current = null;
-            if (!shooting) return;
+            // Rail-first shots already own their overhead framing from the
+            // leather impact. Do not replace that target halfway to the object ball.
+            if (!shooting || shotPrediction?.rebound) return;
             topViewRef.current = true;
             topViewLockedRef.current = true;
             enterTopView(true, { variant: 'rail' });

@@ -52,4 +52,7 @@ test('bank cut happens at leather impact, not in the release setup that resets t
   assert.match(impact, /if \(shotPrediction\?\.rebound.*\n *enterTopView\(true,/);
   assert.match(release, /const rebound = predictPoolRoyaleRebound\(prediction/);
   assert.doesNotMatch(release, /enterTopView\(true/);
+  const genericHold = source.slice(source.indexOf('const setShootingState'), source.indexOf('const serializeVector3Snapshot'));
+  assert.match(genericHold, /if \(!shooting \|\| shotPrediction\?\.rebound\) return;/);
+
 });
