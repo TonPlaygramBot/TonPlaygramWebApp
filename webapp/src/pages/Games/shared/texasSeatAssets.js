@@ -317,6 +317,12 @@ function createReferenceContactHand(root, bones, side, calibratedPads) {
       else if (chip) texasChipHandTouchPoint(seat, age, edge);
       else if (check) texasCheckTouchPoint(seat, edge);
       else texasFoldTouchPoint(seat, edge, side === 'right' ? 0 : 1);
+      if (cards && calibratedPads) {
+        const angle = texasHoleCardLift(age, action);
+        const clearance = (side === 'right' ? .006 : .004) * THREE.MathUtils.smoothstep(angle, .26, 1.05);
+        edge.addScaledVector(seat.forward, -clearance * Math.sin(angle));
+        edge.y += clearance * Math.cos(angle);
+      }
       seat.group.parent.localToWorld(edge);
       chair.worldToLocal(edge);
       if (check) edge.y += .082 * (1 - tap);
@@ -350,10 +356,18 @@ function createReferenceContactHand(root, bones, side, calibratedPads) {
       thumbGoal.addScaledVector(seat.forward, .034 * Math.cos(angle) + .022 * Math.sin(angle))
         .addScaledVector(seat.right, sign * .012);
       thumbGoal.y = Math.max(seat.cardAnchor.y + (calibratedPads ? .038 : .018), thumbGoal.y - .026);
+      if (calibratedPads) {
+        // The distal thumb skin extends past the contact marker. Allow
+        // room behind the card as it rises, fading out against the felt.
+        const clearance = (side === 'right' ? .063 : .030) * THREE.MathUtils.smoothstep(angle, .12, .65);
+        thumbGoal.addScaledVector(seat.forward, clearance * Math.sin(angle));
+        thumbGoal.y -= clearance * Math.cos(angle);
+      }
       thumb.worldToLocal(arena.localToWorld(thumbGoal)).normalize();
       thumb.worldToLocal(thumbTip.getWorldPosition(thumbPad)).normalize();
       correction.setFromUnitVectors(thumbPad, thumbGoal);
-      correction.rotateTowards(neutral, Math.max(0, correction.angleTo(neutral) - .32));
+      const limit = calibratedPads && side === 'right' ? .32 + .07 * THREE.MathUtils.smoothstep(angle, .12, .54) : .32;
+      correction.rotateTowards(neutral, Math.max(0, correction.angleTo(neutral) - limit));
       thumb.quaternion.multiply(correction.slerp(neutral, 1 - grip.opposition));
     }
   };

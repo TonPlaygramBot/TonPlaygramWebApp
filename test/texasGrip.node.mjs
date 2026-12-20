@@ -9,7 +9,7 @@ import { createOpponent, runTexasCharacterPoseAction, texasModels } from '../web
 import { createTexasTuriSeat } from '../webapp/src/pages/Games/shared/texasTuriSeat.js';
 import { releaseModel } from '../webapp/src/pages/Games/shared/texasSeatAssets.js';
 import {
-  CARD_H, CARD_W, CHIP_PITCH, TABLE_HEIGHT, TEXAS_CHIP_TIMING, TEXAS_FOLD_TIMING,
+  CARD_D, CARD_H, CARD_W, CHIP_PITCH, TABLE_HEIGHT, TEXAS_CHIP_TIMING, TEXAS_FOLD_TIMING,
   TEXAS_INSPECT_TIMING, seatSurface, texasChipReleasePoint, peekHand, updateTexasCardPeek,
   holePosition, placeCard
 } from '../webapp/src/pages/Games/shared/texasSurface.js';
@@ -57,10 +57,27 @@ function skinClearance(arena, bones) {
     }
   });
   assert.ok(pads.length > 0);
-  return () => {
+  return (raisedCards = null) => {
     arena.updateMatrixWorld(true);
     const vertex = point();
     const inverse = arena.matrixWorld.clone().invert();
+    if (raisedCards) {
+      for (const [side, card] of [['right', raisedCards[0]], ['left', raisedCards[1]]]) {
+        const toCard = card.matrixWorld.clone().invert();
+        for (const digit of ['index', 'thumb']) {
+          const bone = bones.get(side + 'hand' + digit + '3');
+          let nearest = Infinity;
+          for (const {mesh,i} of pads) {
+            const primary = mesh.geometry.attributes.skinIndex.getX(i);
+            if (mesh.skeleton.bones[primary] !== bone) continue;
+            mesh.getVertexPosition(i,vertex).applyMatrix4(mesh.matrixWorld).applyMatrix4(toCard);
+            if (Math.abs(vertex.x) > CARD_W / 2 || Math.abs(vertex.y) > CARD_H / 2) continue;
+            nearest = Math.min(nearest, (digit === 'thumb' ? -vertex.z : vertex.z) - CARD_D / 2);
+          }
+          assert.ok(nearest > -.001 && nearest < .004, side + ' ' + digit + ' card clearance ' + nearest);
+        }
+      }
+    }
     let minimum = Infinity;
     for (const {mesh,i} of pads) {
       mesh.getVertexPosition(i,vertex).applyMatrix4(mesh.matrixWorld).applyMatrix4(inverse);
@@ -124,7 +141,7 @@ for (const local of [false, true]) test((local ? 'Turi' : 'Opponent') +
   };
   for (const age of local ? [250,380,510,850,1190,1320,1450] : [340,405,466,584,680]) {
     frame(age);
-    if (local) assert.ok(clearance() > -.002, 'skinned fingertips above felt at ' + age);
+    if (local) assert.ok(clearance(age === 850 ? seat.cardMeshes : null) > -.002, 'skinned fingertips above felt at ' + age);
     for (const i of [0,1]) {
       assert.ok(pad(i).distanceTo(edge(i)) < .025, 'both index pads stay on the moving card edges');
       assert.ok(pad(i,'thumb').distanceTo(pad(i)) < .063, 'thumb closes on the card');
