@@ -27,6 +27,7 @@ export function createField(crowd) {
   }
   dressFront(crowd);
   return {kart: /** @type {ReturnType<typeof import('./supportKart.mjs').createSupportKart>|undefined} */ (undefined),
+    supportKarts: /** @type {ReturnType<typeof import('./supportKart.mjs').createSupportKarts>|undefined} */ (undefined),
     helpers, press:createPress(), assisted:0, awarded:0, mobile:false,
     player:{...careState(), x:0,z:0, seenFall:false, incidentX:0, incidentZ:0, retreat:false}};
 }
@@ -43,6 +44,13 @@ function release(h,p) {
 
 export function resetField(field,crowd) {
   if (!field) return;
+  // Discard active cues and projectiles when leaving this district.
+  for (const k of field.supportKarts ?? []) {
+    k.phase='idle';
+    k.targetId=null;
+    k.speed=k.aim=k.age=k.recoil=0;
+    k.round.active=false;
+  }
   for (const a of crowd.agents) {
     a.aiding=a.divert=0;
     a.patient=noPatient;
@@ -202,9 +210,20 @@ export function avoidWave(a,frame,dt) {
       a.duel?.fall || a.stamina<18) return;
   for (const h of frame.hazards) {
     if (h.type!=='water' || h.age<-.9+.12*a.phase || h.age>.99 ||
-        a.z<h.z-.75 || a.z>h.z+8 || Math.abs(h.x-a.x)>3.8) continue;
-    a.helpingGoal.x=h.x+(Math.sign(a.x-h.x)||1)*(4.45+.07*a.phase);
-    a.helpingGoal.z=Math.min(2.6,a.z+.64);
+        Math.abs(h.x-a.x)>3.8) continue;
+    if (h.fixed) {
+      if (Math.abs(h.z-a.z)>1.8) continue;
+      // Leave the short axis of the marked ellipse and step away from
+      // the source. Keep the intended route inside the street.
+      const t=frame.trucks.find(t=>!t.reserveUnit && t.model===h.source);
+      if (!t) continue;
+      a.helpingGoal.x=a.x+Math.sign(a.x-t.x)*2;
+      a.helpingGoal.z=h.z+(Math.sign(a.z-h.z)||1)*2.4;
+    } else {
+      if (a.z<h.z-.75 || a.z>h.z+8) continue;
+      a.helpingGoal.x=h.x+(Math.sign(a.x-h.x)||1)*(4.45+.07*a.phase);
+      a.helpingGoal.z=Math.min(2.6,a.z+.64);
+    }
     a.divert=.36;
     a.surge=0;
   }

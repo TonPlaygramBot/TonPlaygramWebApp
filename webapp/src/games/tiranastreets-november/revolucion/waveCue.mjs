@@ -1,8 +1,79 @@
-// The director can bring the next arcade wave forward on a group beat.
-// Keep the opening cue, refill cycle and one shared warning per gathering.
-// Use the scene's three stage lanes. Nothing tracks an individual actor.
+import { sweep } from './arcadePhysics.mjs';
+import { noteWater } from './recovery.mjs';
+import { readyTruck } from './waterCycle.mjs';
+
 export const waveSpeed=6.5;
 const interval=21;
+export const waveRange=10;
+function live(s) {
+  const u=s?.session;
+  return u?.mode==='free' && u.field && !s.duel.practice && !s.outcome && !s.paused &&
+    !s.tour?.walking && u.camera.kind!=='spectator' && u.camera.kind!=='overview';
+}
+
+// Trace backwards so the first solid must be this truck. This excludes
+// walls, bins, other vehicles and the edges of the gathering.
+function exposed(s,t,p) {
+  const first=sweep(s,p,t,0,null);
+  return first?.vehicle!=null && s.trucks[first.vehicle]===t;
+}
+
+function eligible(a) {
+  return a.side>0 && !a.helper && !a.held && !a.paired && !a.hidden && a.visible!==false &&
+    !a.evac && !a.knockedOut && !a.immune && a.slipAge<0 && !a.duel?.fall;
+}
+
+// Capture one road position. Neither the stream nor the warning follows
+// someone who sidesteps. Never spend a reserve vehicle or a second gauge.
+export function nearbyWave(s) {
+  if (!live(s) || !Number.isFinite(s.nextEffect) || s.elapsed<s.waveRetry ||
+      s.previousTruck && s.nextEffect-s.elapsed>interval-8 || s.contact.risk || s.contact.respite ||
+      s.session.crowd.line?.time || ['calm','disperse'].includes(s.session.director.event) ||
+      s.hazards.some(h=>h.type==='water')) return;
+  let best, limit=waveRange**2;
+  function consider(t,p) {
+    const d=(p.x-t.x)**2+(p.z-t.z)**2;
+    if (d>limit || !exposed(s,t,p)) return;
+    limit=d;
+    best={truck:t,x:p.x,z:p.z};
+  }
+  for (const t of s.trucks) {
+    if (!readyTruck(t)) continue;
+    if (s.slip.age<0 && !s.duel.player.fall && !s.session.field.player.immune) consider(t,s.player);
+    for (const a of s.session.crowd.agents) {
+      if ((a.duel?.action || a.surge>0 || a.closing && a.challenge) && eligible(a)) consider(t,a);
+    }
+  }
+  return best;
+}
+
+// Called only inside the visible foam. The player and each marcher have
+// independent latches for the short lifetime of this wave.
+export function waterImpact(s,p,h) {
+  if (!live(s)) return false;
+  const player=p===s.player;
+  if (player ? h.hit || s.slip.age>=0 : !eligible(p) || h.struck.has(p.id)) return false;
+  const t=s.trucks.find(t=>!t.reserveUnit && t.model===h.source);
+  if (!t || t.state!=='flow' || !t.water || t.visible===false || t.offStreet || t.guardRun) return false;
+  const dx=p.x-t.x, dz=p.z-t.z, range=Math.hypot(dx,dz);
+  if (range>waveRange || !exposed(s,t,p) || !noteWater(s,p,range)) return false;
+  const push=(8+Math.max(0,5-range)*.4)/Math.max(.01,range);
+  p.vx=dx*push;
+  p.vz=dz*push;
+  if (player) {
+    h.hit=true;
+    s.slip.age=0;
+    s.slip.x=p.x;
+    s.slip.z=p.z;
+  } else {
+    h.struck.add(p.id);
+    p.slipAge=0;
+    p.injury=Math.max(7,p.injury);
+    p.impact=100;
+    p.surge=0;
+  }
+  return true;
+}
 // The observation comes from a resolved contact. A continuous volley
 // cannot restart a current warning or bypass a service trip.
 export function recentIncident(s) {
@@ -25,11 +96,13 @@ export function nextWave(s) {
     s.nextEffect-s.elapsed<=interval-11 && !s.hazards.some(h=>h.type==='water'));
 }
 
-export function scheduleWater(s,truck,reactive) {
+export function scheduleWater(s,truck,reactive,aim) {
   const lane=reactive ? s.session.director.focus.x : 0;
   const x=lane>1 ? 3 : lane< -1 ? -3 : 0;
   s.previousTruck=truck.model;
-  s.hazards.push({type:'water',source:truck.model,age:-1.8,hit:false,x,z:truck.homeZ});
+  const local=s.session?.mode==='free' ? {directed:true,fixed:!!aim,struck:new Set()} : {};
+  s.hazards.push({type:'water',source:truck.model,age:-1.8,hit:false,
+    x:aim?.x ?? x,z:aim?.z ?? truck.homeZ,...local});
   if (s.session) s.nextEffect=s.elapsed+interval;
 }
 

@@ -33,6 +33,29 @@ export function noteCollision(c) {
   accumulate(c,'collision','strain',4,.28);
 }
 
+// The wave owns the one-contact latch and fall pose. Resolve armour once
+// against the same impact as health, then let field care handle recovery.
+export function noteWater(s, actor, range) {
+  const player=actor===s.player;
+  const patient=player ? s.session.field.player : actor;
+  const v=player ? s.duel.player : actor.duel;
+  const c=player ? s.tour.care : actor.condition;
+  if (patient.immune || c.grace || v.fall || v.withdraw || v.rejoin) return false;
+  const strength=Math.max(0,Math.min(1,(10-range)/5));
+  const damage=24+Math.round(14*strength);
+  const stats=player ? s : actor;
+  const absorbed=Math.min(player ? s.armor : v.armor,damage);
+  if (player) s.armor-=absorbed;
+  v.armor=player ? s.armor : v.armor-absorbed;
+  v.health=Math.max(1,v.health-(damage-absorbed));
+  stats.resolve=Math.max(0,stats.resolve-Math.ceil((damage-absorbed)/2));
+  stats.stamina=v.stamina=Math.max(0,stats.stamina-damage);
+  v.balance=Math.max(1,(player ? v.balance : actor.balance)-damage);
+  if (!player) actor.balance=v.balance;
+  accumulate(c,'water','fall',player ? 10 : 7,.72+.23*strength);
+  return true;
+}
+
 // The surface solver owns occlusion, vertical clearance and re-entry.
 // One contact per exposure, even if several rings overlap on the ground.
 export function noteHeat(s,actor) {

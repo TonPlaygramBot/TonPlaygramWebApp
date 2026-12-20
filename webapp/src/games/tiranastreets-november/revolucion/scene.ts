@@ -224,8 +224,8 @@ function buildMarch(
   const palm = new THREE.Vector3();
   scene.add(art.group, fireworks.group, neon.group);
   const people: ReturnType<typeof createPerson>[] = [];
-  function actor(role: Parameters<typeof createPerson>[0], seed: number) {
-    const person = createPerson(role, seed);
+  function actor(role: Parameters<typeof createPerson>[0], seed: number, protester = false) {
+    const person = createPerson(role, seed, protester);
     scene.add(person.group);
     people.push(person);
     return person;
@@ -233,7 +233,7 @@ function buildMarch(
   const partners = [actor('reporter', 4), actor('marcher', 4)];
   for (const partner of partners) disc(partner.group, 0x66dfff, .96, .83).scale.setScalar(.76);
 
-  const marchers = Array.from({ length: crowdSize }, (_, i) => actor('marcher', i + 5));
+  const marchers = Array.from({ length: crowdSize }, (_, i) => actor('marcher', i + 5, true));
   const bystanders = Array.from({ length: 4 }, (_, i) => [
     actor('marcher', 18 + i * 5), actor('marcher', 4),
     actor('marcher', 20 + i * 5), actor('reporter', 4)

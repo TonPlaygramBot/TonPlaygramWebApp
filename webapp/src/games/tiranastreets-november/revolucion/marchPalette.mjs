@@ -1,5 +1,19 @@
 import * as THREE from 'three';
 
+// Use the same stable wardrobe key on every district, in the eight-colour
+// distant atlas and when a nearby marcher borrows another skeleton.
+export const marchColour = id => Math.imul(id ^ (id >>> 3), 0x9e3779b9) >>> 29;
+
+const jackets = [0x263747,0x692e32,0x343437,0x203932,0x403832,0x412a38,0x252e3b,0x323643];
+export function protestPalette(index,skin,hair,eye) {
+  const coat = jackets[index];
+  const shirt = [0,3].includes(index) ? coat : index%2 ? 0x252630 : 0x383a3d;
+  const trousers = [0x1c2631,0x29282b,0x1b1b22][index%3];
+  const fabric=marchPalette([skin,coat,trousers,hair,shirt,shirt,eye,0x191a20]);
+  fabric.name='Marcher · street clothes';
+  return fabric;
+}
+
 /** @param {number[]} colors */
 export function marchPalette(colors, dark=false) {
   // The shared palette retains its original columns. A small vertical

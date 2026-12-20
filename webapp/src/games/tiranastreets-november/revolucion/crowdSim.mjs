@@ -6,12 +6,15 @@ import { regroupState, stepRegroup } from './regroup.mjs';
 import { passingState, readPassing, yieldingToPlayer } from './pedestrianFlow.mjs';
 import { conditionStride, noteCollision, tickCondition } from './recovery.mjs';
 import { officerRun } from './officerResponse.mjs';
+import { rescueState, rescueVelocity, stepRescue } from './evacuation.mjs';
+import { keepBySupportKarts } from './supportKart.mjs';
 import { stepGathering, stepLine, supportLine } from './supportLine.mjs';
 import { marchRhythm, rhythmGoal, stepRhythm } from './crowdRhythm.mjs';
 import { keepInLane, shieldReadiness } from './streetLayout.mjs';
 import { avoidWave, noPatient, volunteerState } from './fieldTeams.mjs';
 import { keepByVan } from './newsroom.mjs';
 import { waterContact } from './waterCycle.mjs';
+import { waterImpact } from './waveCue.mjs';
 import { clearPath } from './arcadePhysics.mjs';
 import { readLightCues, lightTarget, limitStep } from './crowdLights.mjs';
 import { assignPosts, bayWeight, crowdCount, crowdLayout, gatheringUnit, officerCount } from './crowdLayout.mjs';
@@ -84,7 +87,7 @@ export function createCrowd(count = 60, seed = 27, tension = 45, district = 0, f
       stamina: 75 + random() * 25, morale: 60 + random() * 30,
       tension: scale(tension + (random() - .5) * 18), resolve: 70 + random() * 30,
       state: /** @type {CrowdState} */ ('idle'), stateTime: 0,
-      ...volunteerState(), ...regroupState(), passing:passingState(),
+      ...volunteerState(), ...regroupState(), ...rescueState(), passing:passingState(),
       frontRow: /** @type {number | undefined} */ (undefined), part: '',
       scattered:false, returning:false, scatter:0, pauseStep:0, returnDelay:0,
       shield: 0, wet: 0, distress: 0, balance: 100, touching: false,
@@ -125,7 +128,7 @@ function change(a, state) {
 
 function availableForRow(a) {
   const v = a.duel;
-  return a.unit === 'fnsh' && !a.fallingBack && !a.hidden && a.visible !== false && !a.paired && !a.held &&
+  return a.unit === 'fnsh' && !a.evac && !a.knockedOut && !a.fallingBack && !a.hidden && a.visible !== false && !a.paired && !a.held &&
     !a.relocating && !a.dispersing && !a.injury && !a.eyeSting && !a.distress && !a.slipping &&
     a.balance > 22 && a.stamina > 22 && a.state !== 'stumble' && a.state !== 'recover' &&
     !v?.stun && !v?.fall && !v?.action && !v?.withdraw && !v?.rejoin && !v?.painted && !v?.panelRest;
@@ -191,7 +194,7 @@ function decide(a, frame, distance2, dt, free) {
   const called = distance2 < 4.8 ** 2 && action && !police;
   const sway = Math.sin(time * .7 + a.phase);
   const retreating = a.lightStep && a.lightStep.end > time;
-  a.dispersing = a.relocating || retreating || !!a.duel?.withdraw || a.held || a.starBreak > 0 ||
+  a.dispersing = a.retreating || a.relocating || retreating || !!a.duel?.withdraw || a.held || a.starBreak > 0 ||
     (a.scattered ? a.scatter>.1 : event === 'disperse') || a.resolve < 24 || a.stamina < (a.dispersing ? 36 : 12);
   // Pressure travels across neighbouring slots. Only a small part of the
   // front of each crowd steps forward at once. The rest leave a gap, even
@@ -306,6 +309,7 @@ function constrain(a, frame) {
   const x = a.x;
   keepInLane(a, frame.stage, frame.trucks);
   if (frame.blockers?.session?.field || frame.mode==='free') keepByVan(a);
+  if (frame.blockers?.session?.field) keepBySupportKarts(a,frame.blockers.session.field);
   if (a.x !== x) a.vx = 0;
   if (a.z < -70 || a.z > 3) {
     a.z = clamp(a.z, -70, 3);
@@ -325,12 +329,16 @@ function senseStreet(a, frame, dt) {
     if (h.type === 'water') {
       const hit = waterContact(a, h, size);
       if (hit !== 'dry') a.wet = 3.6;
+      if (h.directed) {
+        if (hit==='slip' && waterImpact(frame.blockers,a,h)) slip=true;
+        continue;
+      }
       if (hit === 'slip') {slip = true; lateral = a.x-h.x;}
     } else if (((a.x - h.x) / size.width) ** 2 + ((a.z - h.z) / size.depth) ** 2 <= 1) {
       a.distress = .64;
     }
   }
-  if (slip && !a.slipping && !a.cooldown) {
+  if (slip && !a.slipping && !a.cooldown && a.slipAge!==0) {
     a.impact = 100;
     a.vz += 2.4;
     if (frame.blockers?.session?.field) {
@@ -381,6 +389,18 @@ function leaveRoom(a, frame, clearance, dt) {
 
 function move(a, frame, dt, free) {
   const duel = a.duel;
+  const owner=frame.blockers?.contact;
+  if (a.evac || a.knockedOut || owner?.baton?.age>=0 && owner.ownerId===a.id) {
+    a.shield=a.surge=a.stance=0;
+    a.closing=a.responding=a.chanting=false;
+    if (a.evac || a.knockedOut) rescueVelocity(a,frame,dt);
+    else a.vx=a.vz=0;
+    limitStep(a,frame.blockers,dt);
+    a.x+=a.vx*dt;
+    a.z+=a.vz*dt;
+    constrain(a,frame);
+    return;
+  }
   const intent = duel?.brain;
   const fallen = a.state === 'stumble' || a.state === 'recover' || duel?.fall > 0 || duel?.stun > 0;
   const withPeer = a.supportFor>=0;
@@ -408,7 +428,7 @@ function move(a, frame, dt, free) {
     // avoidance, street, vehicle and building constraints.
     dx = a.goal.x - a.x;
     dz = Math.min(0, Math.max(-69.5,frame.focus.z - a.depth - 4.5) - a.z);
-  } else if (!diverted && !light && (a.fallingBack || a.joining && frame.time>=a.joinAt)) {
+  } else if (!diverted && !light && (a.fallingBack || a.retreating || a.joining && frame.time>=a.joinAt)) {
     dx=a.lineGoal.x-a.x;
     dz=a.lineGoal.z-a.z;
   } else if (run) {
@@ -457,7 +477,7 @@ function move(a, frame, dt, free) {
     pace+=Math.max(0,2.25-pace)*clamp((gap-1.25)/2,0,1);
   }
   if (run) pace=run.speed;
-  else if (a.fallingBack && !diverted) pace=2.65+.007*a.stamina;
+  else if ((a.fallingBack || a.retreating) && !diverted) pace=2.65+.007*a.stamina;
   const speed = a.divert>0 ? 1.45 : a.patient!==noPatient ? 1.75 :
     duel?.slow > 0 || a.eyeSting>0 || a.injury>0 ? .46 :
     !run && frame.blockers?.contact?.approachId===a.id ? 1.34 : conditionStride(a.condition);
@@ -489,7 +509,7 @@ function move(a, frame, dt, free) {
   const room=bystander && mobile && !a.helper && !a.injury && !a.eyeSting && !a.careRest &&
     !a.held && !a.distress && !a.scattered && !duel?.yieldTime &&
     leaveRoom(a,frame,yielding && plan.task==='pass' ? .93 : 1.16,dt);
-  if ((a.joining || a.fallingBack || run || room || passing || linked || diverted || waiting || a.careRest || light || bay || visiting || a.scattered || a.relocating || a.stance) && frame.blockers) limitStep(a,frame.blockers,dt);
+  if ((a.joining || a.fallingBack || a.retreating || run || room || passing || linked || diverted || waiting || a.careRest || light || bay || visiting || a.scattered || a.relocating || a.stance) && frame.blockers) limitStep(a,frame.blockers,dt);
   a.x += a.vx * dt;
   a.z += a.vz * dt;
   constrain(a, frame);
@@ -533,7 +553,8 @@ function collide(a, b, dt, metrics, blockers, free) {
   const opposing = a.side !== b.side;
   const reach = body + (opposing ? shield(a, nx, nz) + shield(b, -nx, -nz) : 0);
   if ((opposing || d2 < 1.65 ** 2) && !openContact(blockers,a,b)) return;
-  if (opposing && !a.relocating && !b.relocating && !a.held && !b.held && !a.helper && !b.helper && !a.injury && !b.injury && !a.eyeSting && !b.eyeSting) {
+  if (opposing && !a.evac && !b.evac && !a.knockedOut && !b.knockedOut &&
+      !a.relocating && !b.relocating && !a.held && !b.held && !a.helper && !b.helper && !a.injury && !b.injury && !a.eyeSting && !b.eyeSting) {
     const touching = distance < reach + .08;
     notice(a, b, distance, touching);
     notice(b, a, distance, touching);
@@ -600,7 +621,7 @@ function canPress(a, frame) {
   const s = frame.blockers, v = a.duel;
   return s?.session?.mode === 'free' && frame.event !== 'calm' && frame.event !== 'disperse' &&
     s.session.camera?.kind !== 'spectator' && s.session.camera?.kind !== 'overview' &&
-    a.id !== s.contact?.ownerId && !a.fallingBack && !a.relocating && !a.injury && !a.held && !a.paired && !a.dispersing &&
+    a.id !== s.contact?.ownerId && !a.knockedOut && !a.evac && !a.fallingBack && !a.relocating && !a.injury && !a.held && !a.paired && !a.dispersing &&
     a.state !== 'stumble' && a.state !== 'recover' && !v?.stun && !v?.fall &&
     !v?.painted && !v?.rejoin && !v?.withdraw && !v?.action;
 }
@@ -686,6 +707,12 @@ function react(a, frame, dt, free) {
   a.resolve = scale(a.resolve + dt * (.17 * (a.morale - a.resolve) - stress * .2));
   a.balance = Math.max(0, Math.min(100, a.balance + dt * (a.touching ? -9 : 29)) - a.impact);
   a.cooldown = Math.max(0, a.cooldown - dt);
+  if (a.evac || a.knockedOut) {
+    a.contactTime=a.shield=0;
+    a.contactId=-1;
+    change(a,a.knockedOut ? 'react' : speed2>.08 ? 'walk' : 'idle');
+    return;
+  }
   const duel = a.duel;
   const id = a.side < 0 && a.touching && a.challenge && canPress(a,frame) ? a.nearId : -1;
   a.contactTime = id < 0 ? 0 : id === a.contactId ? a.contactTime + dt : dt;
@@ -750,6 +777,7 @@ export function stepCrowd(crowd, frame, dt) {
   stepRhythm(crowd,frame,dt);
   readLightCues(crowd,frame,nearbyActors);
   if (free) {
+    stepRescue(crowd,frame,dt,nearbyActors,openContact);
     stepRegroup(crowd,frame,dt,nearbyActors,openContact);
     stepLine(crowd,frame,dt);
     stepGathering(crowd,frame,nearbyActors,openContact);
@@ -764,7 +792,7 @@ export function stepCrowd(crowd, frame, dt) {
   let responder = null, closest = cell * cell;
   for (const a of agents) {
     a.touching = a.startled = false;
-    if (a.lightStep && a.lightStep.ready <= frame.time) a.lightStep = undefined;
+    if (a.lightStep && (a.lightStep.ready <= frame.time || a.evac || a.knockedOut)) a.lightStep = undefined;
     if (a.held) {
       a.heldTime = Math.max(0, a.heldTime - dt);
       a.held = a.heldTime > 0;

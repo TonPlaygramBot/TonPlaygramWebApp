@@ -3,7 +3,8 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { solveHumanoidGrip } from '../street-career/humanoidHands.mjs';
 import { createKartSeat, type KartSeat } from './turi';
-import type { createSupportKart } from './supportKart.mjs';
+import type { createSupportKart, createSupportKarts } from './supportKart.mjs';
+import { createSupportLauncher } from './supportLauncher';
 
 type Rig = {
   root:T.Group; seat:KartSeat;
@@ -34,19 +35,20 @@ function sit(person:T.Group,seat:KartSeat) {
   });
   // Straight shuttle. Solve the two fixed sets of contacts once, including
   // the responder's handrail, and preserve the boot soles on the footboard.
-  const fingers=[...bones].filter(([name])=>name.startsWith('righthand') && name!=='righthand')
+  const fingers=[...bones].filter(([name])=>name.includes('hand') && !name.endsWith('hand'))
     .map(([,bone])=>({bone,open:bone.quaternion.clone()}));
-  createKartSeat(root,bones,gripLift).apply(seat,true);
+  const pose=createKartSeat(root,bones,gripLift);
+  pose.apply(seat,true);
   sides.forEach((side,i)=>{
     const foot=bones.get(side+'foot')!;
     foot.quaternion.copy(foot.parent!.getWorldQuaternion(new T.Quaternion()).invert().multiply(shoes[i]));
   });
-  return {root,bones,fingers};
+  return {root,bones,fingers,hands:pose.hands};
 }
 
 // Build the passenger pod around Racing's seat sockets. Keep the additional
 // rigid parts to a single draw plus one shared wheel and a status light.
-function sideSeat(rig:Rig) {
+function sideSeat(rig:Rig, stripe?:number) {
   const body=new T.Group();
   const scale=rig.seat.body.parent!.scale.x;
   body.position.set(-.91/scale,.18/scale,0);
@@ -77,12 +79,28 @@ function sideSeat(rig:Rig) {
   panel(.22,-.25,.478,.30*scale,.53*scale,0x145bb3);
   panel(.39,-.25,.5,.09*scale,.53*scale,0x253146);
   panel(.68,-.55,.49,.65*scale,.068,0x253146);
-  panel(.59,.16,.053,.94*scale,.053,0x465468);
-  panel(.70+gripLift,.16,.42,.041,.041,0xccd5da);
-  panel(.39,.40,.075,.68*scale,.84*scale,0x007957,.25);
-  panel(.42,.40,.012,.29,.081,0xffffff,.29);
-  panel(.42,.40,.012,.081,.29,0xffffff,.29);
-  panel(.14,.4,.012,.038,.74*scale,0xffcd20,.29);
+  if (stripe) {
+    // Low passenger fairing leaves the upper body free to pivot. Give
+    // these crews a distinct livery without the aid shuttle's cross.
+    panel(.39,.40,.075,.68*scale,.84*scale,0x13366c,.25);
+    panel(.33,.40,.014,.14,.79*scale,0xf1f6fb,.29);
+    panel(.18,.40,.014,.044,.79*scale,stripe,.29);
+    panel(.31,.90,.49,.4,.056,0x10356c);
+    panel(.51,.90,.51,.054,.074,stripe);
+    panel(.12,.90,.52,.064,.072,0x262f40);
+    for (const sign of [-1,1]) {
+      panel(.33,.40+sign*.305,.018,.092,.074,0x18345b,.29);
+      panel(.33,.40+sign*.305,.020,.057,.042,stripe,.29);
+      panel(.19,.94,.10,.024,.012,0xdce8ff,.176*sign);
+    }
+  } else {
+    panel(.59,.16,.053,.94*scale,.053,0x465468);
+    panel(.70+gripLift,.16,.42,.041,.041,0xccd5da);
+    panel(.39,.40,.075,.68*scale,.84*scale,0x007957,.25);
+    panel(.42,.40,.012,.29,.081,0xffffff,.29);
+    panel(.42,.40,.012,.081,.29,0xffffff,.29);
+    panel(.14,.4,.012,.038,.74*scale,0xffcd20,.29);
+  }
   const shell=new T.Mesh(mergeGeometries(parts),new T.MeshStandardMaterial({vertexColors:true,roughness:.7}));
   for (const piece of parts) piece.dispose();
   const lamp=new T.Mesh(new T.CylinderGeometry(.052,.068,.09,12),new T.MeshBasicMaterial({toneMapped:false}));
@@ -131,7 +149,7 @@ export function createSupportKartView(rig:Rig,police:{responder():T.Group}) {
     const amount=T.MathUtils.smoothstep(signal,0,1);
     // Interpolate the actual hand joints from the rail to an open-palm
     // safety signal. No gameplay action is emitted from this render pose.
-    for (const {bone,open} of passenger.fingers) bone.quaternion.copy(open);
+    for (const {bone,open} of passenger.fingers) if (bone.name.endsWith('R')) bone.quaternion.copy(open);
     seat.body.localToWorld(point.set(-.56-wave,1.62,-.04));
     up.set(0,1,0).transformDirection(seat.body.matrixWorld);
     side.set(-1,0,0).transformDirection(seat.body.matrixWorld);
@@ -141,5 +159,34 @@ export function createSupportKartView(rig:Rig,police:{responder():T.Group}) {
   return {root,update,detach(){
     driver.removeFromParent();
     medic.removeFromParent();
+  }};
+}
+
+type Unit = ReturnType<typeof createSupportKarts>[number];
+
+export function createResponseKartView(rig:Rig,police:{responder():T.Group},kind:Unit['kind']) {
+  const {root}=rig;
+  const gas=kind==='gas';
+  const stripe=gas ? 0x39d6cc : 0xffac21;
+  const {seat,lamp,wheel,tyre}=sideSeat(rig,stripe);
+  const driver=police.responder(), operator=police.responder();
+  root.name=gas?'FNSH · Gaz':'FNSH · Gomë';
+  driver.name='Shoferi';
+  operator.name='Pasagjeri';
+  root.add(driver,operator);
+  const pilot=sit(driver,rig.seat);
+  const passenger=sit(operator,seat);
+  const launcher=createSupportLauncher(root,passenger,pilot.bones.get('head')!,gas,stripe);
+  function update(k:Unit,time:number,calm:boolean,away:boolean) {
+    root.position.set(k.x,0,k.z);
+    root.rotation.y=k.yaw;
+    rig.move(0,away?0:k.speed,k.distance,time,0x154995,calm,away || !k.speed);
+    wheel.rotation.x=calm ? 0 : k.distance/tyre;
+    lamp.material.color.setHex(away?0x263a56:k.aim>0?stripe:0x4278df);
+    launcher(k,calm,away);
+  }
+  return {root,update,detach(){
+    driver.removeFromParent();
+    operator.removeFromParent();
   }};
 }

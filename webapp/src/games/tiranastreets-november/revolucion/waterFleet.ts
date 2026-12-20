@@ -198,7 +198,7 @@ export function createWaterFleet(shadeTemplate?: THREE.Mesh) {
   const fractures:ReturnType<typeof paneFractures>[]=[];
   const conditions: ReturnType<typeof createTruckCondition>[] = [];
   function condition(slot: number, root: THREE.Group, tank: TankView | undefined, reduced: boolean) {
-    if (!conditions[slot] && tank && tank.energy < truckCapacity && !tank.painted) {
+    if (!conditions[slot] && tank && (tank.energy < truckCapacity || tank.flareContacts.length) && !tank.painted) {
       const i = slot % 2;
       const badge = conditions[slot] = createTruckCondition(i === 0, centerZ[i]);
       root.add(badge.mesh);

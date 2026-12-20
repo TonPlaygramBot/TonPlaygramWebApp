@@ -176,7 +176,7 @@ test('legacy actors, absent targets and bystanders keep their original scale',()
   assert.equal(a.resolve,90);
 });
 
-test('a live gathering replays shield contacts, withdrawal, mist and an autonomous arrest at 30/60/120 Hz',()=>{
+test('a live gathering replays shield contacts, withdrawal and mist at 30/60/120 Hz',()=>{
   function replay(hz) {
     const s=begin(0,false,{...preset('free'),count:30});
     const simulate=fixedClock();
@@ -198,7 +198,34 @@ test('a live gathering replays shield contacts, withdrawal, mist and an autonomo
     return {withdrawals,blocks,phases:[...phases],detained:s.contact.detained};
   }
   const baseline=replay(60);
-  assert.ok(baseline.withdrawals.length>0 && baseline.blocks.length>0 && baseline.detained>0);
+  assert.ok(baseline.withdrawals.length>0 && baseline.blocks.length>0);
   assert.ok(baseline.phases.includes('signal') && baseline.phases.includes('cloud'));
   for(const hz of [30,120])assert.deepEqual(replay(hz),baseline);
+});
+
+test('an autonomous detention follows the same close encounter at 30/60/120 Hz',()=>{
+  function replay(hz) {
+    // A volley now clears a path through the march. Start with a real
+    // overlapping pair away from that path to exercise the contact clock.
+    const s=begin(0,false,{...preset('free'),count:30,tension:78});
+    const officer=s.duel.actors.find(a=>a.unit==='fnsh');
+    const marcher=s.duel.actors.find(a=>a.faction==='marcher' && !a.helper);
+    Object.assign(officer,{x:2,z:-23,yaw:Math.PI});
+    Object.assign(marcher,{x:2,z:-22.22,yaw:0});
+    const simulate=fixedClock(), phases=[];
+    for(let frame=0;frame<hz*4;frame++)simulate(1/hz,dt=>{
+      step(s,idle,dt);
+      const c=s.contact;
+      if(c.attendingId<0) return;
+      assert.equal(c.attendingId,officer.id);
+      assert.equal(c.marcherId,marcher.id);
+      if(phases.at(-1)?.[0]!==c.marcherPhase) phases.push([c.marcherPhase,s.elapsed]);
+    });
+    assert.deepEqual(phases.map(([name])=>name),['warn','reach','hold']);
+    assert.equal(s.contact.detained,1);
+    assert.ok(marcher.held && !officer.paired && !marcher.paired);
+    return phases;
+  }
+  const fixed=replay(60);
+  for(const hz of [30,120])assert.deepEqual(replay(hz),fixed);
 });

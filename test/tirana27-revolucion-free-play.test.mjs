@@ -30,20 +30,27 @@ test('Free Protest spends one charge per twenty-pulse display and restarts with 
   assert.equal(play().duel.player.ammo.nova,9);
 });
 
-test('Free Protest vehicle meter, one attached burst, retirement and no repeated point',()=>{
+test('six actual Flaka contacts spend six throws, refresh one attached burst and disable one truck',()=>{
   const s=play(), t=s.trucks[0];
   s.nextEffect=Infinity;
+  // Isolate the six real projectile sweeps from the director's surge,
+  // which otherwise interrupts the last throw with a water knockdown.
+  s.session.director.duration=30;
   Object.assign(t,{x:0,z:-6,yaw:0});
   assert.equal(statusLabel(s,arcadeCamera(s).center),'Ujë · 5/5');
-  for(const energy of [2,0,0,0]) {
+  for(let hits=1;hits<=6;hits++) {
     tag(s,'flare');
     assert.equal(s.duel.last.vehicle,0);
     assert.equal(s.duel.last.result,'hit');
-    assert.equal(t.energy,energy);
+    assert.equal(t.flareContacts.length,hits);
+    assert.equal(t.energy,hits<6 ? 5 : 0);
+    assert.equal(t.state,hits<6 ? 'parked':'offline');
+    if (hits<6) assert.equal(statusLabel(s,{vehicle:0}),'Ujë · Flaka '+hits+'/6');
     assert.equal(s.duel.zones.filter(z=>z.owner===t.id).length,1);
     assert.equal(s.duel.zones[0].id,s.duel.last.id);
   }
   assert.equal(t.state,'offline');
+  assert.equal(s.duel.player.ammo.flare,0);
   assert.equal(s.duel.score,1);
   assert.ok(!s.hazards.some(h=>h.source===t.model));
   advance(s,550);

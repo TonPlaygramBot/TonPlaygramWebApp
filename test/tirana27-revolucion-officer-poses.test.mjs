@@ -99,6 +99,21 @@ test('the officer swing follows the real contact clock, then releases the hand f
   assert.ok(strike.distanceTo(sample(age))<1e-6);
   sample(1.09);
   assert.equal(baton.visible,false);
+  // The arrest clock drives the same hand without queuing an arcade attack.
+  const contact=startContact(0,{z:-4}), b=contact.baton;
+  Object.assign(contact,{ownerId:1,risk:.62,phase:'reach'});
+  Object.assign(b,{ownerId:1,age:b.wind+.5*b.active});
+  rig.arcade({action:b,panelDown:true},false);
+  const reference=group.worldToLocal(baton.localToWorld(new T.Vector3(0,.506,0)));
+  const streetCue=streetPose();
+  streetCue.active=true;
+  streetCue.warn=1;
+  rig.arcade({panelDown:true},false,contact,1,streetCue);
+  assert.ok(baton.visible);
+  const tip=group.worldToLocal(baton.localToWorld(new T.Vector3(0,.506,0)));
+  assert.ok(tip.distanceTo(reference)<1e-6 && tip.z< -1);
+  rig.arcade({panelDown:true},false,contact,2,streetCue);
+  assert.equal(baton.visible,false);
   const point=()=>group.worldToLocal(scene.getObjectByName('wristR').getWorldPosition(new T.Vector3()));
   const agent={id:1,yaw:0,faction:'police',condition:{kind:'dazed',load:.85,remaining:2},duel:{}};
   const cue=streetPose();

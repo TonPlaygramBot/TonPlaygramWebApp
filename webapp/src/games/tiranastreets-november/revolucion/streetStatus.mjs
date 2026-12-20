@@ -1,5 +1,5 @@
 import { localGlassContact, recordGlass, markVan, vanLabel } from './parkedVan.mjs';
-import { serviceTruck, suspendTruck, truckFlashSeconds, truckStatus } from './waterCycle.mjs';
+import { flareLimit, serviceTruck, suspendTruck, truckFlashSeconds, truckStatus } from './waterCycle.mjs';
 import { cancelDroneSignal } from './mistLight.mjs';
 import { landingOffset } from './streetObstacles.mjs';
 import { symptomLabel } from './recovery.mjs';
@@ -71,8 +71,8 @@ export function rememberStreet(s) {
   return {
     supplies: s.duel.actors.filter(a=>a.faction==='marcher').map(a=>({id:a.id,ammo:{...a.duel.ammo}})),
     actors: s.duel.actors.filter(a=>a.duel.painted).map(a=>a.id),
-    trucks: s.trucks.map(({id, painted, energy, colour, recovery, reserve, exitZ, scored}) =>
-      ({id, painted, energy, colour, recovery, reserve, exitZ, scored})),
+    trucks: s.trucks.map(({id, painted, energy, colour, recovery, reserve, exitZ, scored, flareContacts}) =>
+      ({id, painted, energy, colour, recovery, reserve, exitZ, scored, flareContacts:[...flareContacts]})),
     drone:{...s.duel.drone}, departed:s.elapsed
   };
 }
@@ -116,6 +116,13 @@ export function markStreet(state,action,hit) {
   if (hit.van) return markVan(d.van,state.elapsed,action,hit);
   const truck=hit.vehicle!=null ? state.trucks[hit.vehicle] : null;
   if (truck && (truck.visible===false || truck.offStreet || truck.state==='refill')) return false;
+  const flare=truck && action.kind==='flare';
+  if (flare) {
+    if (hit.material && hit.material!=='glass' && hit.material!=='metal' || hit.target!=null ||
+        hit.drone || hit.obstacle!=null || !Number.isSafeInteger(action.id) || action.id<1) return false;
+    if (truck.recovery>0 || truck.painted || !truck.energy || truck.state==='offline' ||
+        truck.state==='draining' || action.resolved || truck.flareContacts.includes(action.id)) return true;
+  }
   // Per-unit caps. Later pulses still collide but cannot repeatedly spend
   // the meter. Round IDs increase with the simulation's action serial.
   if (action.group) {
@@ -160,10 +167,16 @@ export function markStreet(state,action,hit) {
     const point=localGlassContact(truck,truck.glassTime,hit);
     if (point) recordGlass(truck,point);
   }
-  if (!truck && (chip || action.kind==='nova')) {
+  if (flare) {
+    // A chorus can renew the artwork. Only the player's own first-surface
+    // contact counts, and the cosmetic zone never enters this path.
+    if (action.group) return true;
+    truck.flareContacts.push(action.id);
+    if (truck.flareContacts.length===flareLimit) truck.energy=0;
+  } else if (!truck && (chip || action.kind==='nova')) {
     prop.energy=0;
   } else if (action.kind==='flare' || chip || (truck && (action.kind==='pad' || action.kind==='nova'))) {
-    const cost = action.group ? 1 : action.kind === 'flare' ? (truck ? 3 : 2) : chip ? 2 : 1;
+    const cost = action.group ? 1 : action.kind === 'flare' || chip ? 2 : 1;
     prop.energy = Math.max(0,prop.energy-cost);
   } else return false;
   if (truck && (!truck.energy || truck.painted)) suspendTruck(truck,state.hazards);

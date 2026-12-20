@@ -158,11 +158,12 @@ test('the same chase at 30, 60 and 120 Hz yields identical vehicle positions and
   assert.deepEqual(simulate(120),at60);
 });
 
-test('personal chalk and festival bursts have stronger, bounded condition feedback',()=>{
-  for(const [kind,energy] of [['chalk',3],['flare',2]]) {
+test('personal chalk and Flaka have separate, bounded condition feedback',()=>{
+  for(const [kind,energy] of [['chalk',3],['flare',5]]) {
     const s=play(),t=s.trucks[0];
     assert.ok(markStreet(s,{id:1,kind,author:-1},{vehicle:0}));
     assert.equal(t.energy,energy);
+    assert.equal(t.flareContacts.length,kind==='flare'?1:0);
     if(kind==='flare') assert.equal(s.duel.zones[0].life,9);
     assert.equal(s.duel.score,0);
     assert.equal(s.trucks[1].energy,5);

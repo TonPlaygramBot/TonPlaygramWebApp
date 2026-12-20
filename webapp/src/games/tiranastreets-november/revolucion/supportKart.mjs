@@ -1,6 +1,10 @@
 import { clearPath, sweep } from './arcadePhysics.mjs';
 import { toLocal } from './cityWalk.mjs';
 import { eligible, noPatient, patient } from './fieldTeams.mjs';
+import { debit } from './impactCost.mjs';
+import { noteIncident } from './recovery.mjs';
+import { contactResponse } from './playerResponse.mjs';
+import { capsuleRestY, launchKartMist, mistRadius, signalDuration } from './mistLight.mjs';
 
 // A small return shuttle for the first-aid team. The entrance bay ends
 // before the first truck and leaves a path to the street pickups. The
@@ -12,10 +16,54 @@ export function createSupportKart() {
   return {x:-7.48,z:home,speed:0,distance:0,signal:0,phase:'ready',supporting:0};
 }
 
+/** @param {'gas'|'rubber'} kind */
+function patrolKart(kind,x,z) {
+  return {kind,x,z,yaw:Math.PI,speed:0,distance:0,phase:'idle',
+    aim:0,recoil:0,cooldown:0,age:0,targetId:/** @type {number|null} */ (null),
+    targetX:x-1.01,targetY:kind==='gas' ? capsuleRestY : 1.02,targetZ:z+6,
+    round:{active:false,x:0,y:0,z:0,vx:0,vy:0,vz:0,life:0}};
+}
+
+export function createSupportKarts(z=-16) {
+  return [patrolKart('gas',-4.3,z),patrolKart('rubber',5.3,z)];
+}
+
+// World position of the passenger's release hand or launcher end. The
+// passenger rig and fixed-step flight use exactly the same moving pivot.
+/** @param {{x:number,z:number}} [target] */
+export function supportMuzzle(k,out,target) {
+  const c=Math.cos(k.yaw), sn=Math.sin(k.yaw);
+  const x=k.x+1.01*c-.13*sn, z=k.z-1.01*sn-.13*c;
+  const dx=(target?.x??k.targetX)-x, dz=(target?.z??k.targetZ)-z;
+  const scale=.39/Math.max(.01,Math.hypot(dx,dz));
+  out.x=x+dx*scale;
+  out.y=k.kind==='gas' ? 1.34 : 1.24;
+  out.z=z+dz*scale;
+  return out;
+}
+
+// Keep the moving chassis and its side seat solid for pedestrians. Slide
+// along the nearest edge rather than pushing people down the road.
+export function keepBySupportKarts(person,field) {
+  if (!field?.supportKarts || person.hidden || person.visible===false || Math.abs(person.level||0)>.4) return;
+  for (const k of field.supportKarts) {
+    const x=person.x-(k.x-.33), z=person.z-k.z;
+    const across=1.32-Math.abs(x), along=1.45-Math.abs(z);
+    if (across<=0 || along<=0) continue;
+    if (across<along) {
+      person.x+=(x<0?-across:across);
+      person.vx=0;
+    } else {
+      person.z+=(z<0?-along:along);
+      person.vz=0;
+    }
+  }
+}
+
 function occupied(s,k,z) {
   const dir = Math.sign(z-k.z);
   // One short sweep ahead of the full width, including the side seat.
-  const x = k.x+.23;
+  const x = k.x+(k.kind ? -.33 : .23);
   if (sweep(s,{x,z:k.z},{x,z:z+dir*.14},.995,null)) return true;
   function inPath(p,margin) {
     return !p.hidden && p.visible!==false && Math.abs(p.x-x)<1+margin &&
@@ -32,6 +80,223 @@ function occupied(s,k,z) {
 const needsHelp = p=>eligible(p) && Math.abs(p.level??0)<.35;
 const marcherNeedsHelp = p=>p.side>0 && needsHelp(p);
 
+// Both drivers follow the back of the formation. Ignore outlying officers
+// at the service bays, and avoid chasing the sway of an individual walker.
+function drive(s,k,goal,dt) {
+  const dz=goal-k.z;
+  const brake=k.phase==='aim' || k.phase==='flight';
+  const desired=brake || Math.abs(dz)<.36 ? 0 : Math.sign(dz)*Math.min(3.45,Math.sqrt(7*Math.abs(dz)));
+  // Stop during the visible wind-up, even if the formation was moving
+  // when the passenger spotted the attack.
+  const change=(brake ? 7 : 4)*dt;
+  k.speed+=Math.min(change,Math.max(-change,desired-k.speed));
+  if (!k.speed) return;
+  const step=k.speed*dt;
+  if (occupied(s,k,k.z+step)) { k.speed=0; return; }
+  k.z+=step;
+  k.distance+=step;
+}
+
+// A glance at a bystander, an equipped item or an ordinary call is never
+// enough. Only the visible part of a committed attack opens a warning.
+function attacking(s,id) {
+  const action=(id===-1 ? s.duel.player : s.duel.actors[id].duel).action;
+  return id===-1 && s.session.pushTime>.25 ||
+    action && action.kind!=='bloom' && (action.phase==='active' || action.phase==='follow' && action.spent);
+}
+
+function exposed(s,id) {
+  const player=id===-1, a=player ? s.player : s.duel.actors[id];
+  if (!a || a.hidden || a.visible===false || a.held || a.paired || a.dispersing || a.helper || a.knockedOut ||
+      a.receiving || a.injury || a.eyeSting || a.immune || Math.abs(a.level||0)>.35 ||
+      a.state==='stumble' || a.state==='recover' || a.state==='surrender') return;
+  if (player) {
+    if (s.session.dash || s.stagger || s.session.field.player.immune || s.slip.age>=0) return;
+  } else if (a.faction!=='marcher') return;
+  const pose=player ? s.duel.player : a.duel;
+  if (!pose.fall && !pose.stun && !pose.immunity && !pose.dash && pose.health>0) return a;
+}
+
+// The press crew stands outside the duel roster. Let them occlude a
+// projectile, without ever assigning them a combat ID or a hit reaction.
+function pressBetween(s,a,b) {
+  const x=b.x-a.x,z=b.z-a.z,len=x*x+z*z;
+  for (const p of s.session.field.press.crew) {
+    if (p.hidden || p.visible===false) continue;
+    const t=Math.max(0,Math.min(1,((p.x-a.x)*x+(p.z-a.z)*z)/(len||1)));
+    if ((p.x-a.x-t*x)**2+(p.z-a.z-t*z)**2<.38**2) return true;
+  }
+  return false;
+}
+
+// -2 is outside the player/roster ID space. The shared sweep therefore
+// includes both teams. An intervening officer can stop a rubber round.
+const kartAuthor=-2, roundRadius=.055;
+function visible(s,k,id,a) {
+  const dx=a.x-k.x+1.01, dz=a.z-k.z-.13, d2=dx*dx+dz*dz;
+  if (d2<3.2**2 || d2>18**2 || dz<.55*Math.sqrt(d2)) return false;
+  const from=supportMuzzle(k,{},a), to={x:a.x,y:1.02,z:a.z};
+  if (!clearPath(s,from,to)) return false;
+  return k.kind==='gas' || (!pressBetween(s,from,to) &&
+    sweep(s,from,to,roundRadius,kartAuthor)?.target===id);
+}
+
+// A nearby exchange can still be waiting for a gesture to finish before
+// the pair is reserved. Check both people against the locked landing spot.
+// Once airborne, the capsule and cloud use the ordinary exposure rules.
+function clearLanding(s,x,z) {
+  const actors=s.duel.actors;
+  for (const a of actors) {
+    if (a.faction!=='police' || a.hidden || a.visible===false) continue;
+    const p=actors[a.id===s.contact.attendingId ? s.contact.marcherId : a.contactId];
+    if (p?.faction!=='marcher' || p.hidden || p.visible===false) continue;
+    if ((a.x-x)**2+(a.z-z)**2<mistRadius**2 || (p.x-x)**2+(p.z-z)**2<mistRadius**2) return false;
+  }
+  return true;
+}
+
+function warn(s,k,other) {
+  if (k.kind==='gas' && s.duel.light.phase!=='idle') return;
+  let best=Infinity;
+  for (let i=-1;i<s.duel.actors.length;i++) {
+    if (i===other.targetId || !attacking(s,i)) continue;
+    const a=exposed(s,i);
+    if (!a) continue;
+    const distance=(a.x-k.x+1.01)**2+(a.z-k.z)**2;
+    if (distance>=best || !visible(s,k,i,a)) continue;
+    if (k.kind==='gas' && !clearLanding(s,a.x,a.z)) continue;
+    // When either passenger could respond, leave the right flank to
+    // the closer kart. Never assign the same person to both at once.
+    if (k.kind==='gas' && !other.cooldown && other.targetId===null &&
+        (a.x-other.x+1.01)**2+(a.z-other.z)**2<distance &&
+        visible(s,other,i,a)) continue;
+    best=distance;
+    k.targetId=i;
+    k.targetX=a.x;
+    k.targetZ=a.z;
+  }
+  if (k.targetId===null) return;
+  k.phase='aim';
+  k.age=0;
+  if (k.targetId===-1) {
+    s.notice=k.kind==='gas' ? 'FNSH · Gaz' : 'FNSH · Plumb gome';
+    s.noticeTime=1.2;
+    s.events.push('crackle');
+  }
+}
+
+function rubberContact(s,hit) {
+  const player=hit.target===-1, a=exposed(s,hit.target);
+  if (!a) return;
+  const pose=player ? s.duel.player : a.duel;
+  const blocked=hit.material==='shield' || player && s.session.guard;
+  if (player) {
+    contactResponse(s.feedback,hit.dx,hit.dz,blocked);
+    s.events.push(blocked ? 'clashCall' : 'hit');
+    pose.armor=s.armor;
+  }
+  pose.dx=hit.dx; pose.dz=hit.dz;
+  pose.contactSpan=pose.reaction=blocked ? .24 : .42;
+  pose.softContact=blocked || pose.armor>=8;
+  if (blocked) { pose.panelHit=.24; return; }
+  const points=debit(pose,8,1);
+  noteIncident(s,{...hit,result:'hit',kind:'rubber',points});
+  pose.stun=.18;
+  pose.immunity=1.12;
+  if (player) s.armor=pose.armor;
+  const body=player ? s : a;
+  body.stamina=pose.stamina=Math.max(0,body.stamina-6);
+}
+
+function rest(k) {
+  k.phase='cooldown';
+  k.targetId=null;
+  k.round.active=false;
+  k.age=k.aim=k.recoil=0;
+  k.cooldown=Math.max(k.cooldown,.65);
+}
+
+function launch(s,k) {
+  const from=supportMuzzle(k,k.round);
+  const dx=k.targetX-from.x, dz=k.targetZ-from.z;
+  if (k.kind==='gas') {
+    if (!launchKartMist(s.duel.light,from,{x:k.targetX,z:k.targetZ})) return rest(k);
+    k.cooldown=11;
+  } else {
+    const time=Math.hypot(dx,dz)/21;
+    from.active=true;
+    from.vx=dx/time;
+    from.vy=(k.targetY-from.y)/time;
+    from.vz=dz/time;
+    from.life=time;
+    k.cooldown=6;
+  }
+  k.age=0;
+  k.phase='flight';
+  k.recoil=1;
+}
+
+function flight(s,k,dt) {
+  k.age+=dt;
+  k.recoil=Math.max(0,1-k.age/.23);
+  k.aim=Math.max(0,1-k.age/.43);
+  const r=k.round;
+  if (r.active) {
+    const step=Math.min(dt,r.life);
+    const next={x:r.x+step*r.vx,y:r.y+step*r.vy,z:r.z+step*r.vz};
+    const hit=sweep(s,r,next,roundRadius,kartAuthor);
+    if (pressBetween(s,r,next)) r.active=false;
+    else if (hit) {
+      if (hit.target===k.targetId) rubberContact(s,hit);
+      r.active=false;
+    } else {
+      Object.assign(r,next);
+      r.life-=step;
+      if (r.life<1e-8) r.active=false;
+    }
+  }
+  if (!r.active && k.age>=.43) rest(k);
+}
+
+function patrol(s,dt) {
+  const {crowd,field,director,camera}=s.session;
+  let rear=Infinity;
+  for (const a of crowd.agents) {
+    if (a.unit==='fnsh' && !a.hidden && !a.knockedOut && a.visible!==false && a.bayIndex<0 && !a.duel.withdraw)
+      rear=Math.min(rear,a.z);
+  }
+  const goal=Math.max(-69,Math.min(director.focus.z-4.5,rear-2.55));
+  const pair=field.supportKarts ??= createSupportKarts(goal);
+  const hold=!Number.isFinite(rear) || crowd.line?.time>0 || s.contact.risk || s.contact.respite ||
+    director.event==='calm' || director.event==='disperse' ||
+    camera.kind==='spectator' || camera.kind==='overview';
+  for (const k of pair) {
+    k.cooldown=Math.max(0,k.cooldown-dt);
+    if (hold && (k.phase==='aim' || k.phase==='flight')) rest(k);
+    drive(s,k,goal,dt);
+    if (hold) continue;
+    if (k.phase==='flight') { flight(s,k,dt); continue; }
+    if (k.cooldown>0) continue;
+    if (k.phase!=='aim') {
+      k.phase='idle';
+      warn(s,k,k===pair[0] ? pair[1] : pair[0]);
+    }
+    if (k.phase!=='aim') continue;
+    // Aim only where the attack was witnessed. A sidestep can beat the
+    // shot. A lost line of sight cancels it rather than reacquiring.
+    const a=exposed(s,k.targetId);
+    if (!a || !visible(s,k,k.targetId,a) || (a.x-k.targetX)**2+(a.z-k.targetZ)**2>1.65**2 ||
+        k.kind==='gas' && !clearLanding(s,k.targetX,k.targetZ)) {
+      rest(k);
+      continue;
+    }
+    k.age+=dt;
+    const delay=k.kind==='gas' ? signalDuration : .64;
+    k.aim=Math.min(1,k.age/delay);
+    if (k.age+1e-8>=delay) launch(s,k);
+  }
+}
+
 // Reinforce an existing, uninterrupted volunteer visit. The field team
 // remains the sole owner of assignment, interruption, completion and rewards.
 function currentPatient(s,k,h) {
@@ -44,7 +309,8 @@ function currentPatient(s,k,h) {
 
 export function stepSupportKart(s,dt) {
   const u=s.session, f=u?.field;
-  if (!(dt>0) || s.outcome || s.paused || !f || u.mode!=='free' || !s.tour?.ride || s.tour.walking) return;
+  if (!(dt>0) || !Number.isFinite(dt) || s.outcome || s.paused || !f || u.mode!=='free' || !s.tour?.ride || s.tour.walking) return;
+  patrol(s,dt);
   const k=f.kart ??= createSupportKart();
   // Follow the public gathering, never a particular participant. Injuries
   // change the signal and request a stop, not the vehicle's heading.

@@ -28,7 +28,9 @@ function gate(index) {
   return {name,depth};
 }
 export function supportLine(index) {
-  return {gate:gate(districts[index] ? index : 0), time:0, ready:true, stagger:0, age:0, joined:0, assembling:false, party:/** @type {number[]} */ ([])};
+  return {gate:gate(districts[index] ? index : 0), time:0, ready:true, stagger:0, age:0,
+    officersHurt:0, marchersHurt:0, regroup:0, regroupReady:true, recallPatrols:false,
+    joined:0, assembling:false, party:/** @type {number[]} */ ([])};
 }
 const wait=2, retreat=5, hold=8, total=wait+2*retreat+hold;
 const smooth=t=>t*t*(3-2*t);
@@ -36,20 +38,56 @@ const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
 
 // One hurt actor can regroup alone. The wider group only yields after
 // confirmed losses among several members, or after a vehicle is disabled.
-function strained(agents,trucks) {
-  let present=0, hurt=0, loss=0;
-  for (const a of agents) {
-    if (a.side>0) break;
-    if (a.unit!=='fnsh' || a.hidden || a.visible===false) continue;
-    present++;
-    if (a.duel?.withdraw>0 || a.duel?.health<=48 || a.condition?.load>=.6) hurt++;
-  }
+function strained(line,trucks) {
+  if (line.officersHurt>5) return true;
+  let loss=0;
   for (const t of trucks) {
     if (t.reserveUnit || t.offStreet || t.visible===false || t.painted) continue;
     if (t.recovery>0) return true;
-    if (t.energy<=2) loss++;
+    if (t.energy<=2 || t.flareContacts?.length>=4) loss++;
   }
-  return loss>=2 || (present>0 && hurt+loss>=Math.max(2,Math.ceil(present*.32)));
+  return loss>=2;
+}
+
+// Count identities, not projectiles, and keep each side's threshold
+// independent. The two movements may overlap but never reset each other.
+function countInjuries(line,agents) {
+  line.marchersHurt=line.officersHurt=0;
+  for (const a of agents) {
+    if (a.hidden || a.visible===false || a.held || a.helper) continue;
+    if (a.knockedOut || a.injury>0 || a.duel?.health<=48 || a.condition?.load>=.24 ||
+        a.duel?.withdraw>0 && a.duel.flareCue>0) {
+      if (a.side<0) line.officersHurt++;
+      else line.marchersHurt++;
+    }
+  }
+}
+
+function retreatMarchers(line,agents,s,dt) {
+  if (!line.regroup) {
+    if (line.marchersHurt<=5) line.regroupReady=true;
+    if (line.marchersHurt<=5 || !line.regroupReady) return;
+    line.regroupReady=false;
+    line.regroup=6;
+    if (!s.contact.risk) {
+      s.notice='Turma tërhiqet për t’u rigrupuar';
+      s.noticeTime=2.2;
+    }
+    for (const a of agents) if (a.side>0) {
+      a.lineGoal.z=Math.min(2.65,a.z+4.6);
+      a.lineGoal.x=clamp(a.x+(a.x<0?-1:1)*1.44,-7.7,7.7);
+    }
+  }
+  line.regroup=Math.max(0,line.regroup-dt);
+  for (const a of agents) {
+    if (a.side<0) continue;
+    a.retreating=line.regroup>0 && !a.helper && !a.held && !a.paired && !a.hidden &&
+      a.visible!==false && !a.receiving && a.supportFor<0 && !a.relocating && !a.careRest;
+    if (!a.retreating) continue;
+    a.dispersing=true;
+    a.surge=0;
+    a.closing=a.chanting=false;
+  }
 }
 
 function followVehicle(t,line,frame) {
@@ -76,9 +114,9 @@ function followVehicle(t,line,frame) {
   t.z=t.homeZ-run.span*run.progress;
 }
 
-function freeForLine(a,s) {
+function freeForLine(a,s,recallPatrols) {
   const c=s?.contact;
-  return a.unit==='fnsh' && !a.paired && !a.held && !a.hidden && a.visible!==false &&
+  return (a.unit==='fnsh' || recallPatrols) && !a.evac && !a.knockedOut && !a.paired && !a.held && !a.hidden && a.visible!==false &&
     !a.relocating && !a.duel?.action && !a.duel?.reach && !a.duel?.withdraw &&
     a.id!==c?.ownerId && a.id!==c?.attendingId && a.id!==c?.replyId &&
     a.id!==c?.approachId && !c?.responders?.some(r=>r.id===a.id);
@@ -89,20 +127,24 @@ function freeForLine(a,s) {
 export function stepLine(crowd,frame,dt) {
   const line=crowd.line, s=frame.blockers;
   if (!line || !(dt>0)) return;
+  if (s?.tour?.contest && !s.tour.walking && !s.duel?.practice) {
+    countInjuries(line,crowd.agents);
+    retreatMarchers(line,crowd.agents,s,dt);
+  }
   if (!line.time) {
-    if (!s?.tour?.contest || s.tour.walking || s.duel?.practice || !frame.trucks.length) return;
-    if (!strained(crowd.agents,frame.trucks)) {
+    if (!s?.tour?.contest || s.tour.walking || s.duel?.practice) return;
+    if (!strained(line,frame.trucks)) {
       line.ready=true;
       line.stagger=0;
       return;
     }
-    if (!line.ready || (line.stagger+=dt)<.24) return;
+    if (!line.ready || line.officersHurt<=5 && (line.stagger+=dt)<.24) return;
     line.ready=false;
     line.time=total;
     line.stagger=0;
     // Split once by current street position. Preserve the same side
     // through recovery even if one of the escorts has to drop out.
-    const group=crowd.agents.filter(a=>a.unit==='fnsh' && !a.hidden && a.visible!==false);
+    const group=crowd.agents.filter(a=>a.side<0 && !a.hidden && a.visible!==false);
     group.sort((a,b)=>a.x-b.x || a.id-b.id);
     for (let i=0;i<group.length;i++) group[i].lineLane=i<group.length/2 ? 0 : 1;
     if (!s.contact.risk && line.gate.name) {
@@ -111,22 +153,26 @@ export function stepLine(crowd,frame,dt) {
     }
   }
   line.time=Math.max(0,line.time-dt);
+  // Vehicle service alone only recalls its escorts. If the injury count
+  // crosses the threshold mid-retreat, patrols join for the remaining time.
+  line.recallPatrols=line.time>0 && (line.recallPatrols || line.officersHurt>5);
   line.age=total-line.time;
   for (const t of frame.trucks) followVehicle(t,line,frame);
   let left=0,right=0;
   for (const a of crowd.agents) {
-    if (a.side>0) break;
-    a.fallingBack=line.time>0 && freeForLine(a,s);
+    if (a.side>=0) continue;
+    a.fallingBack=line.time>0 && freeForLine(a,s,line.recallPatrols);
     if (!a.fallingBack) continue;
     const lane=a.lineLane;
     const t=frame.trucks[lane];
-    if (!t || t.reserveUnit) { a.fallingBack=false; continue; }
+    const vacant=!t || t.reserveUnit;
+    if (vacant && !line.recallPatrols) { a.fallingBack=false; continue; }
     const i=lane ? right++ : left++;
     if (line.time<=retreat && i>0) { a.fallingBack=false; continue; }
     const side=lane ? 1 : -1;
     const target=a.lineGoal;
-    const rear=t.homeZ-Math.min(10,refillSpan(t));
-    const depth=t.offStreet || t.state==='refill' ? rear : Math.min(t.z,t.homeZ);
+    const rear=vacant ? frame.focus.z-6 : t.homeZ-Math.min(10,refillSpan(t));
+    const depth=vacant || t.offStreet || t.state==='refill' ? rear : Math.min(t.z,t.homeZ);
     target.x=side*(5.48-(i%5)*1.12);
     target.z=clamp((i ? Math.min(depth,frame.focus.z-3.4) : depth)-1.2*Math.floor(i/5),-68.8,-3);
     a.surge=a.stance=0;
@@ -172,7 +218,7 @@ function invite(crowd,frame,nearby,clear) {
 export function stepGathering(crowd,frame,nearby,clear) {
   const line=crowd.line, s=frame.blockers;
   if (!line) return;
-  const call=!!(s?.session?.calling && frame.action && !frame.guard && !s.contact?.risk &&
+  const call=!!(!line.regroup && s?.session?.calling && frame.action && !frame.guard && !s.contact?.risk &&
     !s.tour?.walking && s.session.near && frame.event!=='disperse' && !s.stagger);
   if (call && !line.assembling && crowd.tick) invite(crowd,frame,nearby,clear);
   line.assembling=call;

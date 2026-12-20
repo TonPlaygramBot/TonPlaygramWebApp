@@ -2,10 +2,12 @@
 // rally ball, and the save file. Positions are in the local street frame.
 import { noteHeat, noteIncident, regroupLoad } from './recovery.mjs';
 import { pressureOfficer, recoverOfficer } from './officerCondition.mjs';
+import { debit } from './impactCost.mjs';
+import { knockDown } from './evacuation.mjs';
 import { arcadeGrip } from './arcadeGrip.mjs';
 import { createVan } from './parkedVan.mjs';
 import { sweep, clearPath } from './arcadePhysics.mjs';
-import { answer, giveColours, groupContact, invite, newChorus, reprise } from './crowdChorus.mjs';
+import { answer, cancelNovaReply, giveColours, groupContact, invite, newChorus, reprise } from './crowdChorus.mjs';
 import { thinkArcade, stepWard, signalLine } from './arcadeMind.mjs';
 import { applySurgeZone } from './surgeZone.mjs';
 import { cameraInput, turnCamera } from './sessionCamera.mjs';
@@ -315,7 +317,7 @@ export function arcadeCamera(s) {
   const eye = {x:s.player.x, y:1.605, z:s.player.z};
   const reach = isFirst(s) ? 0 : Math.max(2.45,3.05 / (view?.zoom || 1));
   const end = {x:eye.x+x*24, y:eye.y+y*24, z:eye.z+z*24};
-  const center = sweep(s,eye,end,0,-1) ?? end;
+  const center = sweep(s,eye,end,0,-1,stoneFlight(s.duel,s.duel?.player?.selected)) ?? end;
   const shoulder = Math.min(1,reach*.4);
   const back = {
     x:eye.x - reach*x + shoulder*Math.cos(yaw),
@@ -368,14 +370,8 @@ function paintMark(duel, c, actor) {
   return { x:0, z:0, facing:0, panelZ, life:panel || c.material === 'asphalt' ? 3.8 : .7 };
 }
 
-// One debit in the accepted contact path. The floating feedback and
-// recovery layers must never independently charge the same contact.
-function debit(target,power,floor=0) {
-  const absorbed = Math.min(target.armor, power);
-  target.armor -= absorbed;
-  const points = Math.min(Math.max(0,target.health-floor),power-absorbed);
-  target.health -= points;
-  return points;
+function stoneFlight(duel,kind) {
+  return kind==='chalk' || (kind==='ink' && !!duel.pebbles);
 }
 
 function impact(s, action, c) {
@@ -388,8 +384,12 @@ function impact(s, action, c) {
   const pebble = d.pebbles && action.kind === 'ink';
   const kit = kits[pebble ? 'chalk' : action.kind];
   const marked = markStreet(s,action,c);
-  function consequence() {
+  function consequence(first=true) {
     if (pressureOfficer(s,a,action,blocked)) interrupt(s,a,a.duel);
+    if (first && c.head && canAffect && !blocked && stoneFlight(d,action.kind)) {
+      knockDown(s,a);
+      if (a.knockedOut) interrupt(s,a,target);
+    }
   }
   let points = 0;
   if (action.group) {
@@ -397,7 +397,7 @@ function impact(s, action, c) {
     // groupContact, including a first shot that met a raised shield.
     const firstRound = a?.faction==='police' && !a.paired && action.round>target?.lastRound;
     groupContact(s,action,c,a);
-    consequence();
+    consequence(firstRound);
     report(s,action,blocked ? 'blocked' : target || marked ? 'hit' : 'miss',c,0,firstRound && canAffect);
     return;
   }
@@ -518,7 +518,7 @@ function release(s, a, hand) {
   const d = s.duel;
   const actor = a.author < 0 ? s.player : d.actors[a.author];
   const radius = kits[a.kind].radius;
-  const barrier = sweep(s,{x:actor.x,y:hand.y,z:actor.z},hand,radius,a.author);
+  const barrier = sweep(s,{x:actor.x,y:hand.y,z:actor.z},hand,radius,a.author,stoneFlight(d,a.kind));
   if (barrier) return impact(s,a,barrier);
   const center = a.point ?? arcadeCamera(s).center;
   const x = center.x-hand.x, y = center.y-hand.y, z = center.z-hand.z;
@@ -537,7 +537,7 @@ function fly(s, dt) {
     b.age += dt;
     const next = { x:b.x+b.vx*dt, y:b.y+(b.vy-b.gravity*dt/2)*dt, z:b.z+b.vz*dt };
     b.vy -= b.gravity*dt;
-    const c = sweep(s,b,next,kits[b.kind].radius,b.resting ? null : b.action.author);
+    const c = sweep(s,b,next,kits[b.kind].radius,b.resting ? null : b.action.author,stoneFlight(s.duel,b.kind));
     if (c && !b.resting) {
       impact(s,b.action,c);
       // Chalk becomes a harmless tumbling prop after the first contact.
@@ -735,9 +735,10 @@ export function finishArcade(s,dt) {
     v.stamina = a.stamina*scale;
     v.morale = a.morale*scale;
     if (u) v.balance = a.balance;
-    if (v.action?.group && (a.dispersing || a.paired || a.distress || a.starBreak || a.slipping || a.hidden))
+    if (v.action?.group && (a.dispersing || a.paired || a.distress || a.starBreak || a.slipping || a.hidden ||
+        a.evac || a.knockedOut || cancelNovaReply(s,a)))
       interrupt(s,a,v);
-    if (a.relocating || a.helper || a.injury || a.eyeSting || v.withdraw || v.stun || v.fall || v.reach || a.held || a.visible === false || a.state === 'stumble' || a.state === 'recover')
+    if (a.evac || a.knockedOut || a.retreating || a.relocating || a.helper || a.injury || a.eyeSting || v.withdraw || v.stun || v.fall || v.reach || a.held || a.visible === false || a.state === 'stumble' || a.state === 'recover')
       interrupt(s,a,v);
     if (!v.action) v.facing = -a.yaw;
     if (!v.brain) v.guard = a.shield || 0;

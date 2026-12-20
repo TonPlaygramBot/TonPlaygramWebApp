@@ -1,6 +1,6 @@
 import { closeLens, stepReport } from './reportage.mjs';
 import { conditionStride, stepRecovery } from './recovery.mjs';
-import { nextWave, scheduleWater, waveSpeed } from './waveCue.mjs';
+import { nearbyWave, nextWave, scheduleWater, waterImpact, waveSpeed } from './waveCue.mjs';
 import { collectSupplies } from './streetSupplies.mjs';
 import { stepDistricts } from './districtLife.mjs';
 import { startStarMist } from './starMist.mjs';
@@ -193,16 +193,17 @@ function notify(s, event, text = '') {
 }
 
 function pressure(s, dt) {
+  const aim=dt>0 && nearbyWave(s);
   const reactive=dt>0 && nextWave(s);
-  if (!s.duel.practice && (reactive || s.elapsed >= s.nextEffect)) {
+  if (!s.duel.practice && (aim || reactive || s.elapsed >= s.nextEffect)) {
     const list = s.chapter.pressure;
     const type = s.session ? 'water' : list[s.sequence++ % list.length];
     const p = s.player;
     if (!s.session) s.nextEffect = s.elapsed + 6.2 - s.stage * .65 - s.index * .25;
     if (type === 'water') {
-      const truck = nextTruck(s.trucks, s.previousTruck);
+      const truck = aim?.truck ?? nextTruck(s.trucks, s.previousTruck);
       if (truck) {
-        scheduleWater(s,truck,reactive);
+        scheduleWater(s,truck,reactive,aim);
         notify(s, 'warning');
       } else if (s.session) {
         // Recheck after service without manufacturing a phantom warning.
@@ -228,10 +229,18 @@ function pressure(s, dt) {
         continue;
       }
       if (h.age < 0) continue;
-      h.z += Math.min(h.age, dt) * waveSpeed;
+      if (!h.fixed) h.z += Math.min(h.age, dt) * waveSpeed;
       const contact = waterContact(s.player, h, effect);
       if (contact !== 'dry') s.wet = 3.6;
       if (contact !== 'slip') continue;
+      if (h.directed) {
+        if (waterImpact(s,s.player,h)) {
+          s.stagger=Math.max(s.stagger,.65*(hasBonus(s.equipped,'helmet') ? staggerFactor : 1));
+          notify(s,'splash');
+          notify(s,'hit','Valë uji · Humbje ekuilibri');
+        }
+        continue;
+      }
       // Overlapping waves still wet the jacket but never replay a fall
       // in progress, including the last frames of Turi standing back up.
       if (s.slip.age >= 0) h.hit = true;

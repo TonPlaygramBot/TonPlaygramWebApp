@@ -1,5 +1,5 @@
 import { guideMotion, ringRadius, stopGuide } from './rallyGuide.mjs';
-import { stepSupportKart } from './supportKart.mjs';
+import { stepSupportKart, keepBySupportKarts } from './supportKart.mjs';
 import { createField, stepField } from './fieldTeams.mjs';
 import { noteCollision } from './recovery.mjs';
 import { keepByVan } from './newsroom.mjs';
@@ -180,7 +180,10 @@ export function stepSession(s, input, dt, effects) {
     camera: spectator ? camera : s.player
   }, dt);
   keepInLane(s.player, s.stage, s.trucks);
-  if (u.field) keepByVan(s.player);
+  if (u.field) {
+    keepByVan(s.player);
+    keepBySupportKarts(s.player,u.field);
+  }
   s.player.z = Math.max(-72, Math.min(3, s.player.z));
   const cue = stepInteraction(u.item, frame, !!input.use && !spectator && !s.stagger, dt);
   if (cue) s.events.push(cue);
