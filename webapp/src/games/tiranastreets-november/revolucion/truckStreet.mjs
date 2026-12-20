@@ -183,9 +183,19 @@ export function createKalajaPaving() {
     const [a,b]=[-49,-24].map(z=>{
       const centre=-.1515+.0815*(z+51.0386)/48.0186;
       const offsets=[3.1,3.1,3.28,3.46,3.55,5.125,6.7,6.79,6.97,7.15,7.15];
-      const strip=offsets.map((x,j)=>({
-        x:centre+side*x,y:j===0 || j===10 ? -.096 : .002,z,u:side*x/3,v:z/3
-      }));
+      if (side>0 && z===-49) offsets[5]=rows[1][1].x-centre;
+      const strip=offsets.map((offset,j)=>{
+        const x=centre+side*offset;
+        let end=z;
+        if (side>0 && z===-49) {
+          // Trim the mall-side paving to the actual angled edge. A
+          // square end leaves a wedge of lawn between the two walks.
+          const k=x<rows[1][1].x ? 0 : 1;
+          const p=rows[k][1],q=rows[k+1][1];
+          end=p.z+(q.z-p.z)*(x-p.x)/(q.x-p.x);
+        }
+        return {x,y:j===0 || j===10 ? -.096 : .002,z:end,u:side*offset/3,v:end/3};
+      });
       return side<0 ? strip.reverse() : strip;
     });
     for (let j=0;j<bands.length;j++) {

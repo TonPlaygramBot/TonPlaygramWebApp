@@ -640,6 +640,9 @@ it('paves the Kalaja approach and both George Bush sidewalks without covering th
       for (const x of [-6.6,-3.5,3.5,6.8]) expect(height(x,z)).toBeCloseTo(.002,4);
       for (const x of [-8,-2.9,0,2.9,8]) expect(height(x,z)).toBeUndefined();
     }
+    // There must be no unpaved strip at the angled turn from Bush.
+    for (const x of [3.4,4.9,6.85]) for (let z=-48.9;z>=-52;z-=.05)
+      expect(height(x,z)).toBeCloseTo(.002,4);
     expect(path.geometry.getAttribute('position').count/3).toBeLessThan(320);
     const release=[path.geometry,path.material,path.material.map!].map(asset=>vi.spyOn(asset,'dispose'));
     road.update([],eye,2,false,false,1);
