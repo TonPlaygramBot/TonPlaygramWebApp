@@ -9,8 +9,8 @@ import { createOpponent, runTexasCharacterPoseAction, texasModels } from '../web
 import { createTexasTuriSeat } from '../webapp/src/pages/Games/shared/texasTuriSeat.js';
 import { advanceTexasContactSound, queueTexasContactSound, releaseModel } from '../webapp/src/pages/Games/shared/texasSeatAssets.js';
 import {
-  CARD_D, CARD_H, CARD_W, CHIP_PITCH, TABLE_HEIGHT, TEXAS_CHIP_TIMING, TEXAS_FOLD_TIMING,
-  TEXAS_INSPECT_TIMING, seatSurface, texasChipReleasePoint, peekHand, updateTexasCardPeek,
+  CARD_D, CARD_H, CARD_W, CHIP_PITCH, TABLE_HEIGHT, TABLE_RADIUS, TEXAS_CHIP_TIMING, TEXAS_FOLD_TIMING,
+  TEXAS_INSPECT_TIMING, TEXAS_CARDS_TIMING, seatSurface, texasChipReleasePoint, peekHand, updateTexasCardPeek,
   holePosition, placeCard
 } from '../webapp/src/pages/Games/shared/texasSurface.js';
 
@@ -43,11 +43,14 @@ function chipFactory(t) {
 // Cache the real vertices driven by the distal joints of the seated clone.
 function skinClearance(arena, bones) {
   const digits = new Set([...bones].filter(([name]) => /hand(thumb|index|middle|ring|pinky)3$/.test(name)).map(([,bone]) => bone));
-  const pads = [];
+  const pads = [], sleeves = [];
+  const forearms = new Set([bones.get('leftforearm'), bones.get('rightforearm')]);
   arena.traverse(mesh => {
     if (!mesh.isSkinnedMesh) return;
     const {skinWeight,skinIndex} = mesh.geometry.attributes;
     for (let i=0; i<skinWeight.count; i++) {
+      const primary = mesh.skeleton.bones[skinIndex.getX(i)];
+      if (forearms.has(primary)) sleeves.push({mesh,i});
       for (let j=0; j<4; j++) {
         if (skinWeight.getComponent(i,j) > .1 && digits.has(mesh.skeleton.bones[skinIndex.getComponent(i,j)])) {
           pads.push({mesh,i});
@@ -57,7 +60,8 @@ function skinClearance(arena, bones) {
     }
   });
   assert.ok(pads.length > 0);
-  return (raisedCards = null, touch = null) => {
+  assert.ok(sleeves.length > 0);
+  return (raisedCards = null, touch = null, rail = false) => {
     arena.updateMatrixWorld(true);
     const vertex = point();
     const inverse = arena.matrixWorld.clone().invert();
@@ -93,6 +97,16 @@ function skinClearance(arena, bones) {
         const tolerance = digit.endsWith('middle') ? 2 * CARD_D : CARD_D;
         assert.ok(gap > -.002 && gap < tolerance, digit + ' skin contact ' + gap);
       }
+    }
+    if (rail) {
+      let sleeveGap = Infinity;
+      for (const {mesh,i} of sleeves) {
+        mesh.getVertexPosition(i,vertex).applyMatrix4(mesh.matrixWorld).applyMatrix4(inverse);
+        if (Math.hypot(vertex.x, vertex.z) < TABLE_RADIUS) {
+          sleeveGap = Math.min(sleeveGap, vertex.y - TABLE_HEIGHT);
+        }
+      }
+      assert.ok(sleeveGap > -.002, 'sleeve crosses the rail by ' + -sleeveGap);
     }
     let minimum = Infinity;
     for (const {mesh,i} of pads) {
@@ -155,6 +169,30 @@ for (const local of [false, true]) test((local ? 'Turi' : 'Opponent') +
     updateTexasCardPeek(seat, now, false);
     pose(now);
   };
+  const tap = vertex => vertex.y - TABLE_HEIGHT;
+  const relaxed = local ? { lefthandindex: tap, righthandindex: tap } : { lefthandmiddle: tap, righthandmiddle: tap };
+  // A rig can first appear while the cards are already lifted. Cache
+  // contact only after the leaned torso settles, then refit on seat moves.
+  frame(local ? 850 : 515);
+  for (const radius of [3.31, 3.034, 3.424, 3.31]) {
+    group.position.copy(seat.forward).multiplyScalar(radius).setY(.698);
+    const { duration } = local ? TEXAS_INSPECT_TIMING : TEXAS_CARDS_TIMING;
+    frame(duration + 60);
+    const level = clearance(null, relaxed, true);
+    assert.ok(level > -.002 && level < .004, 'resting pads meet the rail ' + level);
+    const start = side.map((_,i) => pad(i));
+    for (const p of start) {
+      const depth = p.dot(seat.forward);
+      assert.ok(depth > 1.9 && depth < 2.15, 'resting hand behind the rack');
+    }
+    frame(local ? 125 : 799);
+    const travel = clearance(null, null, true);
+    assert.ok(travel > .05 && travel < .14, 'fingers pass low over the rail ' + travel);
+    for (const at of [1, duration - 1]) {
+      frame(at);
+      for (const [i,p] of start.entries()) assert.ok(p.distanceTo(pad(i)) < .005, 'steady transition at ' + at);
+    }
+  }
   for (const age of local ? [250,380,510,850,1190,1320,1450] : [340,405,466,584,680]) {
     frame(age);
     const pinched = local ? [380, 510, 850, 1190, 1320].includes(age) : [466, 584].includes(age);
@@ -213,7 +251,6 @@ for (const local of [false, true]) test((local ? 'Turi' : 'Opponent') +
   frame(TEXAS_FOLD_TIMING.duration + 5);
   assert.ok(shoulder.quaternion.angleTo(rest) < .001);
 
-  const tap = vertex => vertex.y - TABLE_HEIGHT;
   const brace = { lefthandindex: tap, lefthandmiddle: tap };
   const support = () => {
     const depth = pad(1).dot(seat.forward);
@@ -231,10 +268,14 @@ for (const local of [false, true]) test((local ? 'Turi' : 'Opponent') +
       assert.ok(pad(0).y > TABLE_HEIGHT + .075, 'index rebounds above the rail');
       continue;
     }
-    const height = clearance(null, { ...brace, righthandindex: tap, righthandmiddle: tap });
+    const height = clearance(null, { ...brace, righthandindex: tap, righthandmiddle: tap }, true);
     assert.ok(height > -.002 && height < .012, 'skin makes light contact on a check at ' + height);
     assert.ok(pad(0).dot(seat.forward) < 2.1, 'taps are visible on the playing surface');
   }
+
+  group.position.copy(seat.forward).multiplyScalar(3.424).setY(.698);
+  frame(180);
+  clearance(null, { ...brace, righthandindex: tap, righthandmiddle: tap }, true);
 
   const factory = chipFactory(t);
   const rack = { perRow: 3, spacing: CHIP_PITCH, rowSpacing: CHIP_PITCH, jitter: 0,
@@ -269,7 +310,7 @@ for (const local of [false, true]) test((local ? 'Turi' : 'Opponent') +
       assert.ok(error < .029, 'contact missed by ' + error + ' at ' + age + 'ms for wager ' + amount);
       assert.ok(pad(0).y > TABLE_HEIGHT);
       support();
-      const level = clearance(null, { ...brace, righthandindex: onChip, righthandmiddle: onChip });
+      const level = clearance(null, { ...brace, righthandindex: onChip, righthandmiddle: onChip }, true);
       assert.ok(level > -.002, 'wager crosses the felt at ' + age);
     }
     const released = handoff + 65;

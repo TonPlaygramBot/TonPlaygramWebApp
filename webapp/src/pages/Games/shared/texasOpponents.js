@@ -131,7 +131,9 @@ export function createOpponent(source,theme,layout) {
     head.rotation.x = headRest.x+.11+.23*peek+breathe;
     head.rotation.y = headRest.y+(reduced ? 0 : .12*Math.sin(clock*.67+seat.index*2));
     const reach = referenceFold ? texasActionLean(seat,phase) : (peek ? .09 : .26)*effort;
-    spine.rotation.x = spineRest.x + (referenceFold ? 0 : .058) + breathe + reach;
+    // The seated hands rest on the rail. Keep most breathing motion at
+    // the head so the cached finger contact survives idle frames.
+    spine.rotation.x = spineRest.x + (referenceFold ? breathe * .12 : .058 + breathe) + reach;
     hands(seat.pokerAction,phase,seat.group,root.position.y-baseY,seat);
   }
   return {root,bones,pose};
@@ -162,6 +164,7 @@ export function createTexasOpponents({themes, layout, load}) {
     if (actor.root.parent!==seat.group) seat.group.add(actor.root);
     actor.root.position.y = entry.y + cushionHeight(seat,layout.seatTop);
     plantTexasSeatedShoes(actor.root, actor.bones, seat.group, entry.shoes, layout.floor);
+    actor.pose(seat,0,true);
   }
   async function mount(entry) {
     if (disposed || entry.actor) return;
