@@ -125,3 +125,19 @@ export function frontBeat(a, time) {
     default: return phase>1.5 && phase<3.8 ? 1 : .23;
   }
 }
+
+// The lead and the two supporting voices retain their own rhythm. Deeper
+// rows answer for one phrase, then rest their arms instead of waving for
+// the entire chant. The shared simulation time survives camera changes.
+export function marcherBeat(a, time, calm) {
+  if (a.state!=='chant' || a.helper || a.held || a.paired || a.scattered || a.dispersing ||
+      a.injury || a.eyeSting || a.duel?.action || a.duel?.fall || a.duel?.stun) return 0;
+  if (calm) return .72;
+  const age = time-a.answerAt;
+  if (a.answerAt>=0 && age>=0 && age<1.15) {
+    return .96-.64*Math.max(0,(age-.65)*2);
+  }
+  if (a.part) return frontBeat(a,time);
+  const phrase = (time + 4.8 - .1*a.depth + .42*a.phase) % 4.8;
+  return phrase<1.56 ? .84 : .16;
+}

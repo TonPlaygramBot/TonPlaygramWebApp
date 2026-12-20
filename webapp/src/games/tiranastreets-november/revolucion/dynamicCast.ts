@@ -1,6 +1,6 @@
 import { sampleRig, visibleStride } from './castTiming.mjs';
 import { frontRowPalette } from './marchPalette.mjs';
-import { frontBeat } from './crowdRhythm.mjs';
+import { marcherBeat } from './crowdRhythm.mjs';
 import type { District } from './districtLife.mjs';
 import { ensembleYaw, joinWeight, panelFrame, sampleStreetPose, streetPose } from './ensemblePose.mjs';
 import { fallPose, posing } from './arcadeGrip.mjs';
@@ -659,7 +659,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       const gait = a.motion ?? a.gait;
       pose.stride = gait ? visibleStride(gait,calm)*(1-fall-down) :
         damp(pose.stride,Math.min(1,Math.hypot(a.vx,a.vz)/1.75)*(1-fall-down),12,dt);
-      const chanting = a.part ? (calm ? .72 : frontBeat(a,march.elapsed)) : 1;
+      const chanting = s.mode==='free' ? marcherBeat(a,march.elapsed,calm) : 1;
       pose.rally = damp(pose.rally,a.state === 'chant' ? chanting : press ? .62 : 0,8,dt);
       // Outcomes can move an officer backward while the shield is still
       // facing the gathering. Reverse the walk cycle on both detail tiers.
@@ -688,7 +688,12 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       const x = pose.x-march.player.x, z = pose.z-march.player.z;
       const ahead = x*forward-z*right;
       const side = Math.abs(x*right+z*forward);
-      const hideProp = !!a.helper || a.scattered || engaged || (first ? ahead < 2.8 && side < 1.9 : follow && ahead < 1.5 && side < 1.9);
+      // A spare borrowed socket shouldn't give a bystander a placard or
+      // turn a sign carrier into a flag bearer on a camera change.
+      const socket = 'seed' in actor ? actor.seed%6 : -1;
+      const wrongProp = s.mode==='free' && (socket===0 && a.part!=='flag' || socket===2 && a.part!=='sign');
+      const hideProp = wrongProp || !!a.helper || a.scattered || engaged ||
+        (first ? ahead < 2.8 && side < 1.9 : follow && ahead < 1.5 && side < 1.9);
       const between = follow && ahead < -.1 && ahead > -boom && side < .56 &&
         1.1 - ahead*(camera.position.y-1.1)/boom < 1.96;
       const ally = a.faction === 'marcher';
@@ -709,7 +714,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
           const handsFree = a.duel?.action ? 1-joinWeight(a.duel.action) : 1-Math.max(cue.pair,cue.held);
           actor.animate(march.elapsed,pose.stride,pose.rally*handsFree,-1,.57*Math.max(tip,flinch,press*handsFree),
             hideProp,Math.max(a.aiding,.9*steadying),eyes,hurt,a.gait?.cycle,
-            a.gait?.landing ? a.gait.lastRun : a.gait?.run);
+            a.gait?.landing ? a.gait.lastRun : a.gait?.run,s.mode==='free' ? a : undefined);
         }
         else actor.animate(entry.elapsed,pose.stride,Math.max(a.shield,flinch,press),0,retreat,a.motion?.cycle,
           a.motion ? march.elapsed+.37*a.id : undefined);
@@ -751,7 +756,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
         const gait = a.motion ?? a.gait;
         const stride = gait ? visibleStride(gait,calm) : Math.min(1,Math.hypot(a.vx,a.vz)/1.75);
         const phase = gait ? gait.cycle*phases : (a.phase+march.elapsed*4)%phases;
-        batches.add(a,colour(a.id),street.y,0,0,stride,a.state==='chant' ? .9 : 0,
+        batches.add(a,colour(a.id),street.y,0,0,stride,marcherBeat(a,march.elapsed,calm),
           phase,a.yaw+street.yaw,calm,distantCue,x,z);
         remaining--;
       }

@@ -186,6 +186,15 @@ export function sampleStreetPose(out, a, agents, contact, elapsed, dt, calm, bea
   out.glance=Math.max(-.65,Math.min(.65,(flow?.glance ?? 0)+.49*turn));
   out.nod=flow?.nod ?? 0;
   out.lean=Math.max(-1,Math.min(1,(flow?.lean ?? 0)-.42*turn));
+  // Look first, then nod as the arm rises. Passing and care already have
+  // a subject, and reduced motion retains just the raised hand.
+  if (flow && !flow.remaining && a.answerAt>=0 && !a.aiding && !a.receiving &&
+      !a.injury && !a.eyeSting && !a.paired && !a.scattered && a.state!=='react') {
+    const age=elapsed-a.answerAt;
+    const look=smooth((age+.13)/.22)*(1-smooth((age-.19)/.57));
+    out.glance+=(a.answerTurn-out.glance)*look;
+    out.nod+=.145*smooth(age/.15)*(1-smooth((age-.15)/.32));
+  }
   out.active = Math.max(Math.abs(out.glance),out.nod,Math.abs(out.lean),out.warn,out.advance,out.cover,out.retreat,out.fatigue,out.pair,out.held,out.beacon)>.01;
   officerCue(out,a,contact,elapsed,calm);
   return out;
