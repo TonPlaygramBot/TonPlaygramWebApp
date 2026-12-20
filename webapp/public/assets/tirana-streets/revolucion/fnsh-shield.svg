@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" width="160" height="160">
+  <title>FNSH shield</title>
+  <defs>
+    <radialGradient id="bg" cx=".34" cy=".28" r=".82">
+      <stop stop-color="#39688f"/><stop offset="1" stop-color="#0b1d34"/>
+    </radialGradient>
+    <linearGradient id="rim">
+      <stop stop-color="#3f5971"/><stop offset=".1" stop-color="#ecfcff"/>
+      <stop offset=".48" stop-color="#bedae6"/><stop offset=".93" stop-color="#6895ac"/><stop offset="1" stop-color="#203751"/>
+    </linearGradient>
+    <linearGradient id="panel" x2=".84" y2="1">
+      <stop stop-color="#d1ffff"/><stop offset=".35" stop-color="#78b7d7"/><stop offset="1" stop-color="#416d91"/>
+    </linearGradient>
+    <path id="sheet" d="M44 28Q45 18 55 16Q80 12 105 16Q115 18 116 28V131Q115 141 105 143Q80 147 55 143Q45 141 44 131Z"/>
+  </defs>
+  <rect width="160" height="160" rx="26" fill="url(#bg)"/>
+  <g fill="none" stroke="#abd6ff" opacity=".24">
+    <circle cx="80" cy="80" r="58"/><circle cx="80" cy="80" r="62" stroke-dasharray="1 7"/>
+  </g>
+  <g transform="rotate(-11 80 80)">
+    <use href="#sheet" x="4" y="5" fill="#081528" stroke="#081528" stroke-width="5"/>
+    <use href="#sheet" fill="url(#panel)" stroke="url(#rim)" stroke-width="5"/>
+    <path d="M52 34Q53 25 60 24Q80 21 100 24Q107 25 108 34V126Q107 135 100 135Q80 139 60 135Q53 134 52 126Z" fill="none" stroke="#e8feff" stroke-width="1.5"/>
+    <path d="M82 18L99 19L49 108V76ZM106 21L109 23L50 127V120Z" fill="#fff" opacity=".37"/>
+    <path d="M46 54Q80 50 114 54V87Q80 83 46 87Z" fill="#102841"/>
+    <g fill="#fff" font-family="Arial, sans-serif" text-anchor="middle" font-weight="900">
+      <text x="80" y="69" font-size="14.5">POLICIA</text>
+      <text x="81" y="80" font-size="9" letter-spacing="1.6">FNSH</text>
+    </g>
+    <path d="M50 77H61M99 77H110" stroke="#ff524a" stroke-width="3"/>
+    <g fill="#b7dce9" stroke="#365270" stroke-width="1.8">
+      <circle cx="61" cy="46" r="3"/><circle cx="99" cy="46" r="3"/>
+      <circle cx="61" cy="95" r="3"/><circle cx="99" cy="95" r="3"/>
+    </g>
+  </g>
+</svg>

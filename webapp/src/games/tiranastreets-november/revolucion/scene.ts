@@ -54,6 +54,7 @@ import { starGesture } from './mistLight.mjs';
 import { createStarMist } from './starMistView';
 import { createStreetTraffic } from './streetTraffic';
 import { createSupportFleet } from './supportFleet';
+import { createFallenKit } from './fallenKit';
 import { createCityMarkers } from './cityMarkers';
 import { districts } from './cityWalk.mjs';
 import { createNeonShow } from './neonShow';
@@ -244,6 +245,7 @@ function buildMarch(
   city.scene.add(ambient.group,aidPost.group);
   const fleet = createWaterFleet(shadeTemplate);
   const support = createSupportFleet(shadeTemplate);
+  const fallen = createFallenKit(scene);
   let marks: ReturnType<typeof createStreetMarks> | undefined;
   let traffic: ReturnType<typeof createStreetTraffic> | undefined;
   const nearbyFleet = createDistrictFleet(fleet,support,shadeTemplate);
@@ -399,6 +401,8 @@ function buildMarch(
     atmosphere.update(march, reduceMotion.matches);
     if (!session) dynamic?.reset();
     if (props) props.group.visible = !!session;
+    fallen.update(session?.field && !march.tour?.walking && !intro && !previewRows && !previewTruck
+      ? session.crowd.kit.drops : [], reduceMotion.matches);
     ambient.group.visible = false;
     aidPost.group.visible = false;
     const district = march.tour?.district ?? -1;
@@ -1213,6 +1217,7 @@ function buildMarch(
     patrol.dispose();
     neon.dispose();
     support.dispose();
+    fallen.dispose();
     crowd.dispose();
     disposeVisuals(street);
     city.destroy();

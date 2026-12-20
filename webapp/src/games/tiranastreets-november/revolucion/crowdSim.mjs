@@ -6,7 +6,8 @@ import { regroupState, stepRegroup } from './regroup.mjs';
 import { passingState, readPassing, yieldingToPlayer } from './pedestrianFlow.mjs';
 import { conditionStride, noteCollision, tickCondition } from './recovery.mjs';
 import { officerRun } from './officerResponse.mjs';
-import { rescueState, rescueVelocity, stepRescue } from './evacuation.mjs';
+import { rescueState, rescueVelocity, stepRescue, unavailableOfficer } from './evacuation.mjs';
+import { equipmentState } from './equipmentDrops.mjs';
 import { keepBySupportKarts } from './supportKart.mjs';
 import { stepGathering, stepLine, supportLine } from './supportLine.mjs';
 import { marchRhythm, rhythmGoal, stepRhythm } from './crowdRhythm.mjs';
@@ -111,7 +112,7 @@ export function createCrowd(count = 60, seed = 27, tension = 45, district = 0, f
   }
   chooseVisitors(agents);
   return {
-    agents, line:free ? supportLine(district) : null, rhythm:marchRhythm(), barrier:{observer:-1, age:0}, tick: 0, event: '', heads: new Int16Array(columns * rows), next: new Int16Array(size),
+    agents, kit:equipmentState(), evacuated:0, line:free ? supportLine(district) : null, rhythm:marchRhythm(), barrier:{observer:-1, age:0}, tick: 0, event: '', heads: new Int16Array(columns * rows), next: new Int16Array(size),
     metrics: { contacts: 0, nearby: 0, stumbles: 0, tension: scale(tension), meanMorale: 75,
       collision: 0, pressure: 0, pressureX: 0, pressureZ: 0, unbraced: false, touching: false, pushed: false, pushedId: -1, pairs: 0, decisions: 0 }
   };
@@ -128,7 +129,7 @@ function change(a, state) {
 
 function availableForRow(a) {
   const v = a.duel;
-  return a.unit === 'fnsh' && !a.evac && !a.knockedOut && !a.fallingBack && !a.hidden && a.visible !== false && !a.paired && !a.held &&
+  return a.unit === 'fnsh' && !unavailableOfficer(a) && !a.fallingBack && !a.hidden && a.visible !== false && !a.paired && !a.held &&
     !a.relocating && !a.dispersing && !a.injury && !a.eyeSting && !a.distress && !a.slipping &&
     a.balance > 22 && a.stamina > 22 && a.state !== 'stumble' && a.state !== 'recover' &&
     !v?.stun && !v?.fall && !v?.action && !v?.withdraw && !v?.rejoin && !v?.painted && !v?.panelRest;
@@ -390,12 +391,12 @@ function leaveRoom(a, frame, clearance, dt) {
 function move(a, frame, dt, free) {
   const duel = a.duel;
   const owner=frame.blockers?.contact;
-  if (a.evac || a.knockedOut || owner?.baton?.age>=0 && owner.ownerId===a.id) {
+  if (unavailableOfficer(a) || owner?.baton?.age>=0 && owner.ownerId===a.id) {
     a.shield=a.surge=a.stance=0;
     a.closing=a.responding=a.chanting=false;
-    if (a.evac || a.knockedOut) rescueVelocity(a,frame,dt);
+    if (unavailableOfficer(a)) rescueVelocity(a,frame,dt);
     else a.vx=a.vz=0;
-    limitStep(a,frame.blockers,dt);
+    if (frame.blockers || frame.recovery) limitStep(a,frame.blockers ?? frame.recovery,dt);
     a.x+=a.vx*dt;
     a.z+=a.vz*dt;
     constrain(a,frame);
@@ -553,7 +554,7 @@ function collide(a, b, dt, metrics, blockers, free) {
   const opposing = a.side !== b.side;
   const reach = body + (opposing ? shield(a, nx, nz) + shield(b, -nx, -nz) : 0);
   if ((opposing || d2 < 1.65 ** 2) && !openContact(blockers,a,b)) return;
-  if (opposing && !a.evac && !b.evac && !a.knockedOut && !b.knockedOut &&
+  if (opposing && !unavailableOfficer(a) && !unavailableOfficer(b) &&
       !a.relocating && !b.relocating && !a.held && !b.held && !a.helper && !b.helper && !a.injury && !b.injury && !a.eyeSting && !b.eyeSting) {
     const touching = distance < reach + .08;
     notice(a, b, distance, touching);
@@ -621,7 +622,7 @@ function canPress(a, frame) {
   const s = frame.blockers, v = a.duel;
   return s?.session?.mode === 'free' && frame.event !== 'calm' && frame.event !== 'disperse' &&
     s.session.camera?.kind !== 'spectator' && s.session.camera?.kind !== 'overview' &&
-    a.id !== s.contact?.ownerId && !a.knockedOut && !a.evac && !a.fallingBack && !a.relocating && !a.injury && !a.held && !a.paired && !a.dispersing &&
+    a.id !== s.contact?.ownerId && !unavailableOfficer(a) && !a.fallingBack && !a.relocating && !a.injury && !a.held && !a.paired && !a.dispersing &&
     a.state !== 'stumble' && a.state !== 'recover' && !v?.stun && !v?.fall &&
     !v?.painted && !v?.rejoin && !v?.withdraw && !v?.action;
 }
@@ -641,7 +642,7 @@ function meetPlayer(a, frame, metrics, responder, dt) {
   const nx = distance > 0 ? dx / distance : 0, nz = distance > 0 ? dz / distance : -a.side;
   const reach = body + (ally ? 0 : shield(a, nx, nz));
   const guarded = frame.guard && facesContact(frame.playerFacing,p,a);
-  if (!ally && !a.relocating) {
+  if (!ally && !a.relocating && !unavailableOfficer(a)) {
     if (responder === a) notice(a, p, distance);
     else a.danger = Math.min(a.danger, distance);
     if (!a.duel?.withdraw && !a.duel?.painted && !a.paired) {
@@ -707,7 +708,7 @@ function react(a, frame, dt, free) {
   a.resolve = scale(a.resolve + dt * (.17 * (a.morale - a.resolve) - stress * .2));
   a.balance = Math.max(0, Math.min(100, a.balance + dt * (a.touching ? -9 : 29)) - a.impact);
   a.cooldown = Math.max(0, a.cooldown - dt);
-  if (a.evac || a.knockedOut) {
+  if (unavailableOfficer(a)) {
     a.contactTime=a.shield=0;
     a.contactId=-1;
     change(a,a.knockedOut ? 'react' : speed2>.08 ? 'walk' : 'idle');
@@ -792,7 +793,7 @@ export function stepCrowd(crowd, frame, dt) {
   let responder = null, closest = cell * cell;
   for (const a of agents) {
     a.touching = a.startled = false;
-    if (a.lightStep && (a.lightStep.ready <= frame.time || a.evac || a.knockedOut)) a.lightStep = undefined;
+    if (a.lightStep && (a.lightStep.ready <= frame.time || unavailableOfficer(a))) a.lightStep = undefined;
     if (a.held) {
       a.heldTime = Math.max(0, a.heldTime - dt);
       a.held = a.heldTime > 0;
@@ -820,7 +821,7 @@ export function stepCrowd(crowd, frame, dt) {
     // At most one actor answers a player call. The rest interact with
     // nearby NPCs, even if the player is standing in the crowd.
     if (frame.action && !frame.guard && !frame.push && a.side < 0 &&
-        playerDistance < closest && !a.dispersing && !a.duel?.reach && !a.duel?.withdraw && !a.duel?.painted) {
+        playerDistance < closest && !unavailableOfficer(a) && !a.dispersing && !a.duel?.reach && !a.duel?.withdraw && !a.duel?.painted) {
       responder = a;
       closest = playerDistance;
     }

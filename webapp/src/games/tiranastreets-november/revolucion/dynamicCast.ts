@@ -9,10 +9,12 @@ import type { OfficerContact } from './arcadePose';
 import * as THREE from 'three';
 import { humanoidBones, solveHumanoidLimb } from '../street-career/humanoidRig.mjs';
 import { crowdSizes, type startSession } from './session.mjs';
-import type { CrowdAgent as Agent } from './crowdSim.mjs';
+import type { CrowdAgent } from './crowdSim.mjs';
 import type { loadCrowd } from './cast';
 import type { loadPolice } from './police';
 
+// The free-protest controller temporarily hides riders from the street.
+type Agent = CrowdAgent & { hidden?:boolean; visible?:boolean };
 type March = { contact?: OfficerContact & {approachId?:number}; duel?: { light: ReturnType<typeof startLight> }; elapsed: number; player: {x:number, z:number, vx:number, vz:number}; session?: ReturnType<typeof startSession> | null };
 type Person = ReturnType<Awaited<ReturnType<typeof loadCrowd>>['createPerson']>;
 type Officer = ReturnType<Awaited<ReturnType<typeof loadPolice>>['officer']>;
@@ -200,6 +202,23 @@ function createBatches(scene: THREE.Group, people: Person[], officers: Officer[]
   }
   const glass = officers[0].group.getObjectByName('FNSH shield')!.children[0] as THREE.Mesh;
   const shields = batch(glass.geometry, glass.material as THREE.Material, true);
+  shields.name='FNSH · distant shields';
+  // One low-detail belt batch for the whole street. Keep it separate from
+  // the body atlas so a dropped prop cannot reappear on a camera cut.
+  const belt=officers[0].group.getObjectByName('FNSH · belt baton');
+  let batons:THREE.InstancedMesh|undefined;
+  const socket=new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(2.76,0,-.22))
+    .setPosition(.231,1.025,.051);
+  if (belt instanceof THREE.Mesh) {
+    const shaft=new THREE.CylinderGeometry(.02,.024,.617,7).translate(0,.1975,0);
+    const colors=new Float32Array(shaft.attributes.position.count*3);
+    const tint=new THREE.Color(0x242830);
+    for (let i=0;i<colors.length;i+=3) tint.toArray(colors,i);
+    shaft.setAttribute('color',new THREE.BufferAttribute(colors,3));
+    bodies.add(shaft);
+    batons=batch(shaft,belt.material,true);
+    batons.name='FNSH · distant batons';
+  }
   return {
     clear(front = false) {
       featured = front && !!jackets;
@@ -221,7 +240,8 @@ function createBatches(scene: THREE.Group, people: Person[], officers: Officer[]
       const index = actor.count++;
       transform.position.set(x, floor, z);
       const duel = a.duel;
-      const panelActive = a.unit === 'fnsh' && duel && (duel.panelDown || duel.guard || duel.panelHit || duel.action || cue.warn || duel.reach);
+      const equipped = a.unit==='fnsh' && !a.equipmentDropped && !a.knockedOut;
+      const panelActive = equipped && duel && (duel.panelDown || duel.guard || duel.panelHit || duel.action || cue.warn || duel.reach);
       if (panelActive) {
         const side = duel.dx*Math.cos(yaw) - duel.dz*Math.sin(yaw);
         const reach = duel.reach ?? 0;
@@ -275,8 +295,10 @@ function createBatches(scene: THREE.Group, people: Person[], officers: Officer[]
       weights[(frame+1) % phases] = (phase-frame)*gait;
       weights[phases] = alert*(1-join);
       actor.setMorphAt(index,proxy);
-      if (a.unit === 'fnsh') {
-        if (panelActive) {
+      if (equipped) {
+        if (batons) batons.setMatrixAt(batons.count++,panel.multiplyMatrices(transform.matrix,socket));
+        if (cue.assist || cue.limping) panel.makeRotationY(Math.PI).setPosition(0,1.03,.299);
+        else if (panelActive) {
           panel.makeRotationFromEuler(panelEuler.set(panelPose.pitch,panelPose.yaw,panelPose.roll,'YXZ'));
           panel.setPosition(panelPose.x,panelPose.y,panelPose.z);
         } else panel.makeTranslation(0,.98 + .135*a.shield,-.33);
@@ -476,6 +498,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
     for (const entry of roster) {
       entry.balance?.restore();
       if ('seed' in entry.actor) entry.actor.outfit?.clear(true);
+      else entry.actor.arcade?.(null,false);
       if (entry.skin) entry.skin.material = entry.wardrobe!;
       entry.actor.group.rotation.set(0,0,0,'XYZ');
       entry.actor.group.visible = false;
@@ -539,6 +562,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
     for (const a of live ?? []) {
       const pose = poses[a.id];
       pose.selected = false;
+      if (a.hidden || a.visible===false) continue;
       pose.x = near ? near.x + cos*a.x + sin*a.z : a.x;
       pose.z = near ? near.z - sin*a.x + cos*a.z : a.z;
       bounds.center.set(pose.x,floor+1.13,pose.z);
@@ -563,7 +587,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       // budget. Beyond the street, their red silhouette uses the atlas.
       const striking = a.faction==='police' && (a.duel?.action?.variant==='jab' ||
         contact?.baton?.ownerId===a.id && contact.baton.age>=0);
-      const priority = striking ? .08 : a.evac || a.knockedOut ? .10 : a.helper ? .065 : a.receiving || a.together ? .12 :
+      const priority = striking ? .08 : a.evac || a.knockedOut || a.limping ? .07 : a.helper ? .065 : a.receiving || a.together ? .12 :
         a.injury || a.eyeSting ? .24 : a.frontRow===0 ? .25 : a.frontRow!=null ? .68 : 1;
       pose.distance = pose.beacon ? -1 : Math.min(distance,eye) *
         Math.min(priority,involved ? .18 : performing ? .34 : pose.slot ? .72 : 1);
@@ -617,7 +641,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       const steadying = a.supportFor>=0 && !a.duel?.action && !involved && !waterFall ?
         smoothstep(a.together,0,.34) : 0;
       const stumbling = a.state === 'stumble' || a.state === 'recover';
-      const engaged = stumbling || !!involved || !!cue.beacon || posing(a.duel) || !!a.duel?.panelHit ||
+      const engaged = cue.dropped || cue.limping || stumbling || !!involved || !!cue.beacon || posing(a.duel) || !!a.duel?.panelHit ||
         !!(cue.assist || cue.care || a.aiding || a.eyeSting || a.injury || waterFall || a.receiving || steadying || a.careRest);
       const down = calm ? 0 : fallPose(waterFall || a.duel?.fall);
       const fall = calm || down ? 0 : a.state === 'stumble' ? smoothstep(a.stateTime,0,.42) :
@@ -654,7 +678,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
         pitch -= .076*bracing;
         roll += .028*bracing*Math.sin(a.phase);
       }
-      const jointCare = cue.care && pose.slot?.actor.arcade;
+      const jointCare = (cue.care || cue.limping || cue.assist) && pose.slot?.actor.arcade;
       if (!jointCare && !calm && hurt && a.faction==='police' && !down && !fall) {
         pitch -= .095*hurt;
         roll += (a.id%2 ? .052 : -.052)*hurt;
@@ -730,9 +754,9 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       }
       // Reuse the planted-foot pose on street slips, keeping the old
       // stumble/recover timing independent of the arcade simulation.
-      if (waterFall && !calm && actor.arcade) {
+      if (!cue.dropped && !cue.limping && waterFall && !calm && actor.arcade) {
         actor.arcade({...a.duel,fall:waterFall},calm);
-      } else if (fall && actor.arcade) {
+      } else if (!cue.dropped && !cue.limping && fall && actor.arcade) {
         // Travel through the low part of the clip (.91 to .68) during
         // the pause before rising, even as the simulation resets stateTime.
         const t = a.stateTime;
@@ -746,6 +770,15 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       }
       if (atLens || between) fade.fade(group);
     }
+    // Resolve paired hands after all poses, independent of the order in
+    // which distance sorting lent out the two (or three) skeletons.
+    for (const entry of roster) {
+      if (entry.owner<0 || !('rescue' in entry.actor)) continue;
+      const cue=poses[entry.owner].street;
+      if (cue.link<0) continue;
+      const peer=poses[cue.link].slot?.actor;
+      if (peer && 'rescue' in peer) entry.actor.rescue.link(peer.rescue.sockets,cue);
+    }
     // Other gatherings stay in their own local coordinates. Transform at
     // submission only, after frustum testing and without moving their rigs.
     let remaining = capacity;
@@ -754,6 +787,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       const c = Math.cos(street.yaw), sn = Math.sin(street.yaw);
       for (const a of street.crowd.agents as Agent[]) {
         if (!remaining) break;
+        if (a.hidden || a.visible===false) continue;
         const x = street.x + c*a.x + sn*a.z, z = street.z - sn*a.x + c*a.z;
         bounds.center.set(x,street.y+1.13,z);
         if (target && !frustum.intersectsSphere(bounds)) continue;

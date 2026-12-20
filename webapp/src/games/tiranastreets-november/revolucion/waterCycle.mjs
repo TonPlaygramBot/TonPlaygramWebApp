@@ -43,10 +43,11 @@ const reserveBays = new Map([
 export function createTrucks(stage, district = -1) {
   const extra = stage === 0 ? reserveBays.get(district) : undefined;
   const bays = parkingFor(stage);
-  // At the narrow plaza the original right-hand run crossed a building.
-  // Keep the cycle duration and stop both rolls short of the crossing.
+  // The plaza's right lane and the narrow street's left lane end early
+  // at buildings. Keep the full vehicle inside each clear stretch.
   const slots = bays.map(bay => ({
-    ...bay, reserveUnit: false, travelLimit: extra && district === 4 ? (bay.x < 0 ? 11 : 7) : 23
+    ...bay, reserveUnit: false, travelLimit: extra && district === 4 ? (bay.x < 0 ? 11 : 7)
+      : stage===0 && district===6 && bay.x<0 ? 6.5 : 23
   }));
   if (extra) extra.forEach((depth, i) => {
     if (depth == null) return;
@@ -60,6 +61,7 @@ export function createTrucks(stage, district = -1) {
   return slots.map(bay => ({
     ...bay, id: bay.model + (bay.reserveUnit ? '-2' : '-1'),
     homeZ: bay.z, colour: 0, painted: false, energy: truckCapacity,
+    formation: /** @type {{front:number,rear:number,goal:number,speed:number,holding:boolean}|null} */ (null),
     guardRun: /** @type {{span:number,start:number,progress:number,back:boolean}|null} */ (null),
     recovery: 0, exitZ: bay.z, scored: false, lastRound: -1, lastVolley: -1, flash: 0,
     flareContacts: /** @type {number[]} */ ([]),
@@ -105,16 +107,17 @@ function drain(truck, age) {
   if (t >= 1) truck.state = 'offline';
 }
 
-// Alternate available vehicles, beginning with the first one along the route.
-// The location of the player and the crowd never changes the schedule.
+// Keep the opening order tied to the original bays. If a truck is still
+// catching up with its rank it cannot start another warning.
 export function readyTruck(t) {
   return !t.reserveUnit && !t.offStreet && t.visible!==false && !t.painted && !t.recovery &&
+    (!t.formation || t.z<=t.formation.goal+3) &&
     !t.guardRun && t.state === 'parked' && t.water > 0 && t.energy>0;
 }
 export function nextTruck(trucks, previous) {
   const ready = trucks.filter(readyTruck);
   if (previous) return ready.find(t => t.model !== previous) ?? ready[0];
-  return ready.sort((a, b) => b.homeZ - a.homeZ)[0];
+  return ready.sort((a, b) => (b.formation?.front ?? b.homeZ) - (a.formation?.front ?? a.homeZ))[0];
 }
 
 function leave(truck) {
@@ -142,7 +145,8 @@ export function supplyWave(truck, age, dt) {
 
 // Keep the suspension cycle and scene motion on exactly the same path.
 export function refillSpan(truck) {
-  return Math.min(truck.travelLimit ?? 23, 68 + truck.homeZ);
+  const end=truck.formation?.rear ?? -68;
+  return Math.max(0,Math.min(truck.travelLimit ?? 23,truck.homeZ-end));
 }
 
 // Only the active source can cancel its own scheduled wave. The parked

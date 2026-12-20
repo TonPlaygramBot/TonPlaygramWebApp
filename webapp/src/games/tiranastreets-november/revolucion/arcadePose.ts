@@ -27,7 +27,7 @@ const sides = ['left','right'] as const;
 // channel even if the next mixer tick has zero duration or no matching track.
 export function createArcadePose(
   group: THREE.Group, model: THREE.Object3D, rig: 'turi'|'police'|'marcher',
-  shield?: THREE.Group, curled?: Map<THREE.Bone,THREE.Quaternion>, baton?: THREE.Mesh
+  shield?: THREE.Group, curled?: Map<THREE.Bone,THREE.Quaternion>, baton?: THREE.Mesh, holster?: THREE.Mesh
 ) {
   const bones: Map<string,THREE.Bone> = humanoidBones(model);
   if (rig === 'police') {
@@ -114,6 +114,8 @@ export function createArcadePose(
   let applied = false;
   function restore() {
     if (baton) baton.visible = false;
+    if (holster) holster.visible=true;
+    if (shield) shield.visible=true;
     if (!applied) return;
     for (const {ankle} of limbs) ankle?.position.set(0,0,0);
     for (const track of tracks) track.bone.quaternion.copy(track.rotation);
@@ -137,6 +139,11 @@ export function createArcadePose(
 
   function arcade(state: State, calm: boolean, contact?: OfficerContact, id = -1, street?: ReturnType<typeof streetPose>) {
     restore();
+    const dropped=!!street?.dropped;
+    if (dropped) {
+      if (shield) shield.visible=false;
+      if (holster) holster.visible=false;
+    }
     const officer = rig === 'police' && id >= 0;
     const owner = officer && contact?.ownerId === id;
     const batonAction = owner && contact.baton?.ownerId === id && contact.baton.age >= 0
@@ -148,7 +155,7 @@ export function createArcadePose(
     const cue = street?.active && !batonAction && !state?.action && !state?.fall ? street : null;
     const player = rig === 'turi' && contact && !(contact.baton && contact.baton.age >= 0) && !state?.action && !state?.fall &&
       (contact.ownerId >= 0 && contact.risk > 0 || contact.releasedId >= 0 && contact.respite > 0);
-    if (!state || !(cue || player || owner || attending || released || state.panelHit || posing(state))) return;
+    if (!state || !(holster || cue || player || owner || attending || released || state.panelHit || posing(state))) return;
     applied = true;
     for (const track of tracks) track.rotation.copy(track.bone.quaternion);
     origin.copy(base.position);
@@ -184,6 +191,12 @@ export function createArcadePose(
     const care = cue?.care ?? 0, temple = cue?.temple ?? 0, limp = cue?.limp ?? 0;
     const assist = cue?.assist ?? 0;
     const collapsed = street?.collapsed ?? 0;
+    const supported=cue?.supportGrip ?? 0;
+    const limping=!!cue?.limping;
+    const walking=cue?.escort ? assist : supported;
+    const inward=cue?.inside || 1;
+    const crouch=cue?.escort ? 0 : assist;
+    const sling=limping ? 1 : assist;
     const retreat = cue?.retreat ?? 0, fatigue = cue?.fatigue ?? 0, breath = cue?.breath ?? 0;
     const role = player ? 'player' : owner && !batonAction ? 'owner' : attending ? 'attending' : paired ? 'marcher' : '';
     const contest = contestFrame(struggle,contact,role,calm,previous);
@@ -212,18 +225,25 @@ export function createArcadePose(
     // NPCs enter directly from their walk cycle. Ease their hands in as
     // the windup starts; an equipped player already holds the prop.
     const carry = action && !state.selected ? joinWeight(action) : kind ? 1 : 0;
-    const panelActive = shield && (guard || state.panelDown || state.panelHit || signal || carry);
+    const panelActive = shield && !dropped && (sling || guard || state.panelDown || state.panelHit || signal || carry);
     const seat = panelActive ? panelFrame(panelPose,state,calm,x,signal,carry).seat : 0;
     // Ease each participant's weight over the feet. A flash can pulse
     // several times without restarting the long transition into the action.
     const join = rig === 'marcher' && action ? motion*carry : 0;
     const transfer = join * (wind*(1-release) - .72*Math.sin(Math.PI*wind));
     const variant = rig === 'police' && pad ? action?.variant : undefined;
-    const strike = baton && variant === 'jab' && action && !fall && !state.stun && !signal && !guard
+    const strike = baton && !dropped && variant === 'jab' && action && !fall && !state.stun && !signal && !guard
       ? batonFrame(stroke,action,calm) : undefined;
-    if (strike && baton) {
-      baton.visible = strike.show > .001;
-      baton.scale.setScalar(strike.show);
+    // When the right hand leaves the shield the baton is ready at the
+    // hip. Mount it on the belt instead during an arrest, guard or rescue.
+    const ready=holster && !(dropped || sling || signal || guard || action ||
+      state.stun || state.fall || state.panelHit || react || care || crown || run || owner || attending ||
+      cover || retreat || unwind || settle || steady);
+    if (baton && (ready || strike)) {
+      if (holster) holster.visible=false;
+      const size=holster ? 1 : strike?.show ?? 0;
+      baton.visible=size>.001;
+      baton.scale.setScalar(size);
     }
     const anticipate = Math.sin(Math.PI*wind);
     const pulse = variant && action ?
@@ -233,7 +253,8 @@ export function createArcadePose(
     const press = variant === 'press' ? pulse : 0;
     const jab = variant === 'jab' ? pulse : 0;
     const mist = variant === 'mist' ? pulse : 0;
-    const brace = .135*assist + motion*(.064*press + .037*jab + .035*signal + .057*tug + .034*feint +
+    const hobble=limping ? .063 + motion*gait*(.034+.034*inward*wave) : 0;
+    const brace = .247*crouch + .049*walking + hobble + motion*(.064*press + .037*jab + .035*signal + .057*tug + .034*feint +
       .041*paired + .029*retreat + .031*cover + .021*advance + .019*fatigue +
       .055*pull + .034*contest.press + .021*Math.abs(twist) + .04*releasePlayer);
     // Follow the prop through the turn, including the held charge and each
@@ -245,7 +266,7 @@ export function createArcadePose(
       anticipate - .82*Math.sin(Math.PI*(active+release)*.5);
     const recoil = motion * (react*.30 + fall*.38 - .079*body.settle);
     const sink = .041*gait+.058*run+.051*steady+.047*unwind+.066*settle;
-    const drop = sink + motion * (.64*fall + .065*guard + .035*react + .042*body.catch + .045*anticipate + .04*seat) + brace + .019*join;
+    const drop = sink + .64*fall*(dropped ? 1 : motion) + motion * (.065*guard + .035*react + .042*body.catch + .045*anticipate + .04*seat) + brace + .019*join;
     group.getWorldQuaternion(orientation);
     if (drop) {
       for (const {foot,anchor,shoe,ankle,shin} of limbs) {
@@ -255,8 +276,8 @@ export function createArcadePose(
       }
       group.worldToLocal(base.getWorldPosition(point));
       point.y -= drop;
-      point.x += -.035*gait*swingFoot+.045*lateral-.033*pivot;
-      point.z += .037*unwind-.032*steady-.031*run;
+      point.x += inward*.062*walking-.035*gait*swingFoot+.045*lateral-.033*pivot;
+      point.z += -.102*crouch + .037*unwind-.032*steady-.031*run;
       point.z += .12*fall + motion*(.045*tug+.075*released*separate-.068*press +
         .052*retreat-.041*advance+.044*effort-.062*stretch+.067*releasePlayer+
         .051*pull+.045*z*body.catch) + .048*seat - .061*transfer;
@@ -274,6 +295,12 @@ export function createArcadePose(
             anchor.y = lerp(anchor.y,.104+toe+lift*(.071+.135*run),gait);
             anchor.z = lerp(anchor.z,-sign*wave*(.228+.09*run)*(1-.72*Math.abs(lateral)),gait);
             anchor.x += .13*lateral*sign*wave;
+            if (limping && sign===inward) {
+              // Shorten the step on the sore side and skim the uphill
+              // boot over the road. Keep the healthy leg's planted beat.
+              anchor.z*=.58;
+              anchor.y-=lift*.046*gait;
+            }
           }
           anchor.x += (.075*fall+.03*steady)*sign;
           anchor.z = lerp(anchor.z,sign < 0 ? -.40 : .25,fall);
@@ -324,10 +351,16 @@ export function createArcadePose(
         if (shoulder) tilt(shoulder,0,.085*cue.lean,.14*sign*Math.max(0,-sign*cue.lean));
       }
     }
-    if (assist) {
-      tilt(back,-.21*assist,0,0);
-      tilt(chest,-.159*assist,.087*assist,0);
-      tilt(head,-.145*assist,0,0);
+    if (crouch) {
+      tilt(back,-.32*crouch,0,0);
+      tilt(chest,-.185*crouch,0,0);
+      tilt(head,-.105*crouch,0,0);
+    }
+    if (walking || limping) {
+      const lean=inward*walking;
+      tilt(back,-.08*walking-hobble,0,-.123*lean);
+      tilt(chest,-.045*walking,.061*lean,-.075*lean);
+      tilt(head,limping ? -.155 : .046*walking,-.28*lean,.082*lean);
     }
     if (collapsed) {
       tilt(chest,-.17*collapsed,0,.065*collapsed);
@@ -371,13 +404,12 @@ export function createArcadePose(
       shield.position.set(panelPose.x, panelPose.y-.22*fall*motion-.055*tug,
         panelPose.z+motion*(-.055*press+.044*released*separate));
       shield.rotation.set(panelPose.pitch-.32*fall*motion,panelPose.yaw,panelPose.roll,'YXZ');
-      if (assist || collapsed) {
-        // Lower the panel out of the space between the two bodies.
-        shield.position.lerp(aim.set(-.51,.66,-.035),assist);
-        shield.position.lerp(aim.set(-.19,.39,-.53),collapsed);
-        if (assist) angles.set(.02,1.36,0,'YXZ');
-        else angles.set(-1.19,.09,-.06,'YXZ');
-        shield.quaternion.slerp(turn.setFromEuler(angles),assist || collapsed);
+      if (sling) {
+        // Sling the shield behind the torso to free either inside arm.
+        shield.position.lerp(aim.set(-.045*inward*walking,.91-.035*crouch,.34),sling);
+        shield.position.x-=.47*Math.sin(Math.PI*sling);
+        angles.set(-.16-.19*crouch,Math.PI,-.11*inward*walking,'YXZ');
+        shield.quaternion.slerp(turn.setFromEuler(angles),sling);
       }
     }
     if (shield && crown) {
@@ -400,10 +432,13 @@ export function createArcadePose(
       const stance = Math.max(.66*advance,.92*cover,.85*retreat,.94*run,.88*unwind,.68*steady,.67*settle);
       const protect = !hold && !signal && !guard && !paired && !held && !support ? Math.max(pain.hand,care) : 0;
       const freePlayer = player && !hold ? Math.max(pull,releasePlayer) : 0;
-      const seated = shield && !hold && !signal && !guard && !support && stance < .01;
-      const panelHand = shield && !hold && (support || !signal && !protect && (guard || stance < .01));
+      const batonHand=!support && (ready || holster && strike);
+      const linked=walking && sign===inward;
+      const freeArm=sling || dropped || batonHand;
+      const seated = shield && !freeArm && !hold && !signal && !guard && !support && stance < .01;
+      const panelHand = shield && !freeArm && !hold && (support || !signal && !protect && (guard || stance < .01));
       const second = panelActive && !support ? smoothstep(guard,0,.20) : 1;
-      const weight = panelHand || seated ? 1 : Math.max(assist,lift,catching,hold,guard,signal,react,protect,freePlayer,fall,Math.min(1,paired+held),stance,variant ? carry : 0,
+      const weight = panelHand || seated || freeArm ? 1 : Math.max(lift,catching,hold,guard,signal,react,protect,freePlayer,fall,Math.min(1,paired+held),stance,variant ? carry : 0,
         support ? .68*wind*(1-release) : 0);
       if (!weight) continue;
       a.copy(upper.quaternion);
@@ -509,19 +544,27 @@ export function createArcadePose(
             point.lerp(aim.set(.04-.096*x,h-.04*pain.fold,-.235-.045*pain.fold),protect);
           }
         }
+        if (batonHand && !strike) point.set(state.panelDown ? .295 : .37,1.08,-.232);
         if (fall) point.lerp(aim.set(sign*.37,calm ? 1.35 : .27,-.25),fall);
         // The held star uses the camera-aligned local point (.37,1.12,-.54).
         // Set Turi's wrist just behind and beneath its centre.
         if (catching) point.set(.35,1.04,-.452);
         group.localToWorld(point);
       }
-      if (collapsed && (!support || !shield)) {
-        point.lerp(group.localToWorld(aim.set(sign*.36,.63,-.075)),collapsed);
-      }
-      if (assist && cue && (!support || !shield)) {
-        // A shield keeps its supporting hand. Track the adjacent shoulder
-        // with the free hand rather than stretching either forearm.
-        point.lerp(group.localToWorld(aim.set(cue.assistSide,.81,-cue.assistSpan)),assist);
+      if (collapsed) point.lerp(group.localToWorld(aim.set(sign*.39,.64,-.075)),collapsed);
+      if (cue && sling) {
+        // First solve a plausible reach in the actor frame. After both
+        // detailed skeletons are sampled, refine it to their actual joints.
+        if (crouch) {
+          aim.set(cue.assistSide+.103*sign,.821+.08*sign,-cue.assistSpan);
+          point.lerp(group.localToWorld(aim),crouch);
+        } else {
+          point.lerp(group.localToWorld(aim.set(.282*sign,.98,-.123)),sling);
+          if (linked) {
+            aim.set(cue.assistSide-.19*sign,limping ? 1.49 : 1.18,.103-cue.assistSpan);
+            point.lerp(group.localToWorld(aim),walking);
+          }
+        }
       }
       if (lift) {
         const arc = Math.sin(Math.PI*lift);
@@ -532,10 +575,10 @@ export function createArcadePose(
       const armWeight = strike && shield && state.panelDown && !support ? 1 : weight;
       upper.quaternion.slerp(a,1-armWeight);
       lower.quaternion.slerp(b,1-armWeight);
-      if (strike && !support && wristGrip) {
+      if ((strike || batonHand) && !support && wristGrip) {
         // Invert the fixed hand socket so the shaft, curled fingers and
         // wrist share the same turn even as the officer changes heading.
-        goal.setFromEuler(angles.set(strike.pitch,strike.yaw,strike.roll,'YXZ'))
+        goal.setFromEuler(angles.set(strike?.pitch ?? -.34,strike?.yaw ?? -.12,strike?.roll ?? 0,'YXZ'))
           .multiply(wristGrip).premultiply(orientation);
       } else if (lit) {
         goal.copy(wristFrame).premultiply(orientation);
@@ -550,7 +593,9 @@ export function createArcadePose(
           if (kind === 'chalk') aim.set(-.24,.86,-.62);
         }
         if (warning && !support) aim.set(.09-.19*reach,1,-.09-.58*reach);
-        if ((assist || collapsed) && (!support || !shield)) aim.set(-.28*sign,-.39,-.69);
+        if (crouch) aim.set(-.22*sign,-.25,-.91);
+        if (collapsed || sling && !crouch) aim.set(-.12*sign,-.94,-.31);
+        if (linked) aim.set(.89*sign,limping ? -.14 : .11,.19);
         if (paired || held) {
           const rest = paired ? held : 1;
           aim.set(-sign*lerp(.19,.69,rest),lerp(.71,-.14,rest),-.57);
@@ -573,7 +618,7 @@ export function createArcadePose(
       const open = 1-.86*active*(1-release);
       const gripCurl = pad ? .26 : glyph ? support ? .8 : .6-.53*glyph.open :
         nova ? (support ? .83 : .88)-.029*light : toss ? (flare ? .75 : .54)*open : .54;
-      const curl = variant ? variant === 'jab' ? .89 : support ? .32 : .04 :
+      const curl = batonHand ? .92 : linked || crouch ? .36 : variant ? variant === 'jab' ? .89 : support ? .32 : .04 :
         hold && !signal && !guard ? gripCurl : held ? .42 : paired ? .33*effort :
         freePlayer ? .45*contest.press : protect ? .23*protect :
         signal ? reach*.38 : .61*run+.17*settle;
@@ -585,5 +630,56 @@ export function createArcadePose(
       }
     }
   }
-  return {restore, arcade};
+  // Called only for a pair of detailed rigs after both mixers. Taking
+  // the world-space socket here avoids a one-frame lag on turns, even
+  // when camera priority puts the helper first in the render list.
+  const sockets={group,arms:limbs};
+  function link(peer:typeof sockets, cue:ReturnType<typeof streetPose>) {
+    const weight=cue.assist || cue.supportGrip;
+    if (!weight || !applied) return;
+    const partner=peer.group.worldToLocal(group.getWorldPosition(point)).x<0 ? peer.arms[0] : peer.arms[1];
+    for (const arm of limbs) {
+      const {hand,sign,side}=arm;
+      if (cue.escort || cue.limping) {
+        if (sign!==cue.inside) continue;
+        peer.group.worldToLocal(partner.upper.getWorldPosition(aim));
+        aim.x+=sign*(cue.limping ? .129 : .083);
+        aim.y+=cue.limping ? .114 : -.163;
+        aim.z+=cue.limping ? -.188 : .161;
+        peer.group.localToWorld(aim);
+      } else {
+        // Spread the hands along the same upper arm, one above the
+        // elbow and one near the shoulder, leaving both wrists straight.
+        partner.upper.getWorldPosition(aim).lerp(partner.lower.getWorldPosition(axis),sign<0 ? .86 : .29);
+      }
+      group.worldToLocal(aim);
+      if (!cue.limping && !cue.escort) aim.z+=.043;
+      else aim.x-=.057*sign;
+      hand.getWorldPosition(point).lerp(group.localToWorld(aim),weight);
+      hand.getWorldQuaternion(goal);
+      solveHumanoidLimb(model,bones,side,point);
+      if (cue.limping || cue.escort) {
+        // Swing the elbow around the shoulder-to-wrist line without
+        // moving the contact. The upper arm crosses behind the neck,
+        // the lower supporting arm behind the waist.
+        arm.upper.getWorldPosition(point);
+        hand.getWorldPosition(axis).sub(point).normalize();
+        arm.lower.getWorldPosition(aim).sub(point).projectOnPlane(axis).normalize();
+        point.set(0,cue.limping ? .76 : -.29,cue.limping ? .71 : 1).applyQuaternion(orientation)
+          .projectOnPlane(axis).normalize();
+        turn.setFromUnitVectors(aim,point);
+        arm.upper.getWorldQuaternion(goal);
+        turn.multiply(goal);
+        goal.slerp(turn,weight);
+        arm.upper.quaternion.copy(arm.upper.parent!.getWorldQuaternion(inverse).invert().multiply(goal));
+        hand.getWorldQuaternion(goal);
+        axis.copy(arm.axis).applyQuaternion(goal);
+        aim.set(sign*.19,cue.limping ? -.96 : .18,cue.limping ? -.36 : .29)
+          .normalize().applyQuaternion(orientation);
+        goal.premultiply(turn.setFromUnitVectors(axis,aim));
+      }
+      hand.quaternion.copy(hand.parent!.getWorldQuaternion(inverse).invert().multiply(goal));
+    }
+  }
+  return {restore, arcade, rescue:{sockets,link}};
 }

@@ -1,12 +1,15 @@
+import {walkOut} from '../webapp/src/games/tiranastreets-november/revolucion/cityTour.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {begin,step} from '../webapp/src/games/tiranastreets-november/revolucion/campaign.mjs';
+import {begin,step,joinTour} from '../webapp/src/games/tiranastreets-november/revolucion/campaign.mjs';
 import {preset} from '../webapp/src/games/tiranastreets-november/revolucion/session.mjs';
 import {finishArcade} from '../webapp/src/games/tiranastreets-november/revolucion/arcade.mjs';
 import {sampleStreetPose,streetPose} from '../webapp/src/games/tiranastreets-november/revolucion/ensemblePose.mjs';
 import {sweep} from '../webapp/src/games/tiranastreets-november/revolucion/arcadePhysics.mjs';
 import {stepLine} from '../webapp/src/games/tiranastreets-november/revolucion/supportLine.mjs';
 import {tick} from '../webapp/src/games/tiranastreets-november/revolucion/fixedClock.mjs';
+import {handoff,legInjury,knockDown} from '../webapp/src/games/tiranastreets-november/revolucion/evacuation.mjs';
+import {vanBay} from '../webapp/src/games/tiranastreets-november/revolucion/parkedVan.mjs';
 
 const idle={x:0,y:0};
 function setup() {
@@ -80,12 +83,42 @@ test('the fall waits for both helpers, holds through extraction and releases all
   step(s,idle,0);
   assert.equal(p.knockedOut,remaining);
   assert.equal(p.z,z);
-  run(s,192);
-  assert.ok(p.z<z-1.5);
-  run(s,105);
+  // The old pull stopped after a few metres. The two escorts now turn
+  // together and carry the same patient across to the van's kerb.
+  assert.ok(p.equipmentDropped);
+  assert.equal(s.session.crowd.kit.drops.length,1);
+  for (let i=0;i<1000 && !p.delivered;i++) {
+    const x=p.x,z=p.z;
+    run(s,1);
+    assert.ok(Math.hypot(p.x-x,p.z-z)<.06);
+    assert.ok(p.knockedOut && p.crew.length===2);
+  }
+  assert.ok(p.delivered && Math.hypot(p.x-handoff.x,p.z-handoff.z)<.26);
+  assert.ok(Math.hypot(p.x-vanBay.x,p.z-vanBay.z)<4.3);
+  assert.equal(s.session.crowd.evacuated,1);
+  assert.equal(s.session.crowd.kit.drops[0].z,-10);
+  run(s,115);
   assert.ok(!p.duel.fall && !p.knockedOut && !a.evac && !b.evac && !p.crew.length);
+  assert.ok(!p.equipmentDropped);
   assert.ok(p.duel.rejoin>0);
   assert.equal(setup().duel.actors[0].knockedOut,0);
+});
+
+test('a walking patient uses one shoulder, keeps the kit and receives care beside the van',()=>{
+  const s=setup(), [p]=s.duel.actors;
+  legInjury(s,p);
+  run(s,120);
+  assert.ok(p.limping && !p.knockedOut && !p.duel.fall && p.supportGrip>.9);
+  assert.equal(p.crew.length,1);
+  assert.equal(s.session.crowd.kit.drops.length,0);
+  const escort=s.duel.actors[p.crew[0]];
+  assert.equal(escort.evac.patient,p.id);
+  for (let i=0;i<1000 && !p.delivered;i++) run(s,1);
+  assert.ok(p.delivered && p.limping && p.crew.length===1);
+  assert.ok(Math.hypot(p.x-handoff.x,p.z-handoff.z)<.26);
+  run(s,115);
+  assert.ok(!p.limping && !escort.evac && !p.supportGrip && p.duel.rejoin>0);
+  assert.equal(s.session.crowd.evacuated,1);
 });
 
 test('one officer cannot transport a peer, and a new barrier breaks a live grip',()=>{
@@ -134,4 +167,31 @@ test('six distinct concurrent casualties trigger each side independently, with n
   for(let i=0;i<22;i++) stepLine(crowd,f,1);
   assert.ok(!line.time && !line.regroup && !protesters.some(a=>a.retreating));
   assert.ok(!line.recallPatrols && !police.some(a=>a.fallingBack));
+});
+
+test('a full Piramida crowd can unload a team at the van even when one shoulder meets the kerb',()=>{
+  const s=begin(0,false,{...preset('free'),count:100,tension:20});
+  run(s,30);
+  const p=s.duel.actors[4];
+  knockDown(s,p);
+  for (let i=0;i<1800 && p.extraction && !s.outcome;i++) run(s,1);
+  assert.ok(p.delivered && !p.extraction && !p.crew.length);
+  assert.equal(s.session.crowd.evacuated,1);
+});
+
+test('a live recovery keeps the same identities and kit when the player walks out and back',()=>{
+  const s=setup(), [p]=s.duel.actors;
+  const {kit}=s.session.crowd;
+  shot(s,'chalk');
+  run(s,90);
+  const left=p.crew[0], right=p.crew[1], before=p.z;
+  assert.ok(p.supportGrip && p.knockedOut && p.duel.fall && kit.drops.length===1);
+  assert.ok(walkOut(s));
+  run(s,32);
+  assert.ok(p.z<before && p.knockedOut && p.duel.fall);
+  assert.ok(joinTour(s));
+  assert.equal(s.session.crowd.agents[p.id],p);
+  assert.deepEqual(p.crew,[left,right]);
+  assert.equal(s.session.crowd.kit,kit);
+  assert.equal(kit.drops.length,1);
 });

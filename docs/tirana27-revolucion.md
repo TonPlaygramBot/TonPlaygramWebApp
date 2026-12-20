@@ -20,6 +20,10 @@ Use **Afrohu** to approach the yellow circle. Press **Bashko** there to start th
 
 In Free Protest a confirmed impact that an officer can see may bring the next water warning or mist signal forward. The existing warning, flight and recovery stages still run on the simulation clock. The fleet cannot create waves from empty, absent, repositioning or offline trucks.
 
+The two active trucks track the FNSH formation along their own lanes. A small shift at the opening gathering leaves the vehicles parked. Water warnings hold the source and its target steady. A building or reserve unit limits travel. If the formation moves past that limit, the truck waits off street until the bay is clear. Each vehicle resumes from its current position after service.
+
+The visual reference for the light and dark cabs, protective screens, lamps, flags and roof assemblies was [Top Channel’s photo report of 28 November 2026](https://top-channel.tv/2026/11/28/foto-lajm-autobote-nen-flake-te-rinj-qe-koordinohen-per-te-hedhur-molotove-cfare-nuk-u-pa-nga-protesta-e-sotme0/). The vehicles are original scene models. No news photography is included in the game.
+
 When enough of the group or its vehicles have lost condition, available FNSH members fall back with the mobile trucks. The district selects the nearest civic approach behind the formation using the game's street markers. The retreat stops within the local vehicle lanes, at most ten scene units from the original bays. These markers approximate the direction of an institution. The simulation does not route vehicles through adjacent districts or into buildings. Existing waves finish first and service takes priority. A rear guard stays with the trucks as the group returns. Persistent damage cannot retrigger the same withdrawal each frame.
 
 ### Zërat e Tiranës
@@ -227,7 +231,15 @@ An individual response needs a visible local event. Crowd encounters bind one of
 
 After an observed attack or active resistance in Free Protest, the officer in contact with Turi must land three distinct baton contacts before the hold. A wind-up commits the officer to a direction. Guards, dodges, loss of contact and obstructions can interrupt the sequence. Each contact advances the arrest and drives the pose without applying another health or stun penalty. Passive encounters keep their existing hold.
 
-An unobstructed Guri or Llastiqe head contact can knock an officer down for 6.4 seconds. Two free colleagues must both reach the officer and establish their grips before moving the group. Interruption or an obstacle can break the link. The officer can still recover alone. The pose uses the existing planted fall and stand-up animation, followed by a 2.4-second grace period.
+### FNSH assistance and lost equipment
+
+In Free Protest, a Guri or Llastiqe hit on an exposed head can bring an officer down. Two available colleagues must reach opposite sides before they can move the patient. An exposed FNSH leg hit uses one walking companion. The stone sweep follows two separate legs based on rig dimensions, heading and relative motion. It does not sample the animated boot mesh every frame. An intervening shield, wall or vehicle takes priority.
+
+The crew follows the street to the kerb beside the district’s parked FNSH Sprinter. Handoff waits if the van is temporarily alight. Helpers release when they lose contact or an obstruction intervenes. A patient without a crew has a 6.4 s recovery window. The clock allows more time for travel once the crew establishes contact, with a timeout for a blocked route and a 2.4 s grace period after recovery. The crew stays in its own district when Turi leaves. Nearby districts use their usual reduced simulation rate. A return to the van ends at the kerb. There is no interior boarding scene.
+
+Every FNSH officer in the formation carries a rubber baton. A downed officer leaves a shield and baton on the road. Some kits also contain a spray bottle. A walking patient keeps the equipment. On foot, walk within 1.32 game metres of a clear landing after 0.8 s to collect the kit. Up to eight kits remain for 75 seconds of active play in each district. A new attempt clears floor items.
+
+The pause panel and **My NFTs → Game collectibles** show the three souvenirs. They use per-item local storage keys under `tirana27.revolucion.fnsh.v1.`. They have no TPG value, wallet transaction, mint, conversion or transfer. Storage failure keeps them available in the current session. Repeated collections grant no additional value.
 
 ### Contact and scoring
 

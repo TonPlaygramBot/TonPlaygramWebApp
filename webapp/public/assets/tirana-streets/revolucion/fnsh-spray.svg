@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" width="160" height="160">
+  <title>FNSH pepper spray</title>
+  <defs>
+    <radialGradient id="bg" cx=".36" cy=".28" r=".84">
+      <stop stop-color="#586883"/><stop offset="1" stop-color="#101d30"/>
+    </radialGradient>
+    <linearGradient id="body">
+      <stop stop-color="#101926"/><stop offset=".24" stop-color="#44536a"/>
+      <stop offset=".62" stop-color="#1d2a3a"/><stop offset="1" stop-color="#080f1d"/>
+    </linearGradient>
+    <linearGradient id="orange">
+      <stop stop-color="#e23a17"/><stop offset=".24" stop-color="#ff9240"/>
+      <stop offset=".59" stop-color="#fa5f1c"/><stop offset="1" stop-color="#b62617"/>
+    </linearGradient>
+    <linearGradient id="band">
+      <stop stop-color="#63849a"/><stop offset=".29" stop-color="#f5ffff"/><stop offset="1" stop-color="#667590"/>
+    </linearGradient>
+  </defs>
+  <rect width="160" height="160" rx="26" fill="url(#bg)"/>
+  <g fill="none" stroke="#abd6ff" opacity=".25">
+    <circle cx="80" cy="80" r="58"/><circle cx="80" cy="80" r="62" stroke-dasharray="1 7"/>
+  </g>
+  <g transform="rotate(12 80 80)">
+    <rect x="62" y="48" width="53" height="103" rx="13" fill="#081528" opacity=".7"/>
+    <rect x="53" y="41" width="54" height="103" rx="12" fill="url(#body)" stroke="#0d1420" stroke-width="2"/>
+    <rect x="55" y="135" width="50" height="6" rx="2.5" fill="url(#band)"/>
+    <path d="M53 62H107V122H53Z" fill="url(#orange)"/>
+    <path d="M53 67H107M53 117H107" stroke="#ffbf6d" stroke-width="2"/>
+    <path d="M59 74H101V108H59Z" fill="#182435"/>
+    <text x="80" y="98" text-anchor="middle" fill="#fff4e2" font-family="Arial, sans-serif" font-size="21" font-weight="900">OC</text>
+    <path d="M61 52V128" opacity=".47" stroke="white" stroke-width="2"/>
+    <rect x="59" y="37" width="42" height="11" rx="5" fill="url(#band)"/>
+    <path d="M58 42V20Q58 14 65 14H95Q102 14 102 20V42Z" fill="url(#body)" stroke="#0c1520" stroke-width="2"/>
+    <path d="M64 16H95Q103 16 103 24V28H76Z" fill="url(#orange)"/>
+    <circle cx="68" cy="30" r="7" fill="#101924" stroke="#a2b9c8" stroke-width="2"/>
+    <circle cx="68" cy="30" r="3" fill="#ef6428"/>
+  </g>
+</svg>

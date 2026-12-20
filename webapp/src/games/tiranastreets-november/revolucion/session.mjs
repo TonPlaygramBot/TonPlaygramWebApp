@@ -1,6 +1,8 @@
 import { guideMotion, ringRadius, stopGuide } from './rallyGuide.mjs';
 import { stepSupportKart, keepBySupportKarts } from './supportKart.mjs';
 import { createField, stepField } from './fieldTeams.mjs';
+import { stepEquipment } from './equipmentDrops.mjs';
+import { clearPath } from './arcadePhysics.mjs';
 import { noteCollision } from './recovery.mjs';
 import { keepByVan } from './newsroom.mjs';
 import { createCrowd, crowdCount, stepCrowd } from './crowdSim.mjs';
@@ -185,6 +187,7 @@ export function stepSession(s, input, dt, effects) {
     keepBySupportKarts(s.player,u.field);
   }
   s.player.z = Math.max(-72, Math.min(3, s.player.z));
+  if (u.field) stepEquipment(s,dt,clearPath);
   const cue = stepInteraction(u.item, frame, !!input.use && !spectator && !s.stagger, dt);
   if (cue) s.events.push(cue);
   if (u.item.score > u.relief) {

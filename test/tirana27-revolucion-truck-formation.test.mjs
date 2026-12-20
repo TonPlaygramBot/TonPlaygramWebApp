@@ -1,0 +1,157 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {begin} from '../webapp/src/games/tiranastreets-november/revolucion/campaign.mjs';
+import {preset} from '../webapp/src/games/tiranastreets-november/revolucion/session.mjs';
+import {stepLine} from '../webapp/src/games/tiranastreets-november/revolucion/supportLine.mjs';
+import {tick} from '../webapp/src/games/tiranastreets-november/revolucion/fixedClock.mjs';
+import {scheduleWater,waveNotice} from '../webapp/src/games/tiranastreets-november/revolucion/waveCue.mjs';
+import {districts,toWorld} from '../webapp/src/games/tiranastreets-november/revolucion/cityWalk.mjs';
+import {collide} from '../webapp/src/games/tiranastreets-november/shared/engine.mjs';
+import {
+  moveTrucks,nextTruck,readyTruck,refillSpan,serviceSeconds,supplyWave,suspendTruck
+} from '../webapp/src/games/tiranastreets-november/revolucion/waterCycle.mjs';
+
+function setup(district=1) {
+  const s=begin(0,false,{...preset('free'),count:60,district});
+  const {crowd,director}=s.session;
+  const frame={blockers:s,trucks:s.trucks,hazards:s.hazards,focus:director.focus};
+  const rank=crowd.agents.filter(a=>a.unit==='fnsh' && a.fleetSlot<0);
+  function advance(z,dt=tick) {
+    frame.focus.z=z;
+    for (const a of rank) a.z=z-2;
+    moveTrucks(s.trucks,dt);
+    stepLine(crowd,frame,dt);
+  }
+  return {s,crowd,frame,rank,advance};
+}
+
+test('the two mobile trucks follow the line in every district, wait at blocked lanes and return smoothly',()=>{
+  for (const district of districts.keys()) {
+    const {s,advance}=setup(district);
+    const pair=s.trucks.slice(0,2), reserve=structuredClone(s.trucks.slice(2));
+    const last=pair.map(t=>t.z);
+    for (let i=0;i<60*60;i++) {
+      const focus=-10-Math.min(42,1.6*Math.min(i,60*60-i)*tick);
+      advance(focus);
+      for (const [index,t] of pair.entries()) {
+        const {front,rear,holding}=t.formation;
+        assert.ok(Math.abs(t.z-last[index])<=3*tick+1e-9);
+        last[index]=t.z;
+        assert.ok(t.z>=rear-1e-9 && t.z<=front+1e-9);
+        assert.equal(t.offStreet,holding);
+        if (holding) {
+          assert.equal(readyTruck(t),false);
+          assert.ok(Math.abs(t.z-rear)<.02);
+        } else if (readyTruck(t)) {
+          assert.ok(t.z<focus-2);
+        }
+        if (i===30*60 && rear<=focus-6) assert.ok(Math.abs(t.z-(focus-5.65))<.1);
+      }
+    }
+    assert.ok(pair.every(t=>readyTruck(t) && t.water===1));
+    assert.deepEqual(s.trucks.slice(2),reserve);
+  }
+});
+
+test('the mobile lanes clear buildings and same-side reserves over the full refill span',()=>{
+  for (const district of districts.keys()) {
+    const {s,advance}=setup(district);
+    advance(-10);
+    for (const t of s.trucks.slice(0,2)) {
+      const {front,rear}=t.formation;
+      const reserve=s.trucks.find(r=>r.reserveUnit && r.x*t.x>0);
+      if (reserve) assert.ok(rear-reserve.z>8);
+      assert.ok(t.homeZ-refillSpan(t)>=rear);
+      const c=Math.cos(t.yaw),sn=Math.sin(t.yaw);
+      for (let z=front;z>=rear;z-=.5) {
+        for (const dx of [-1.28,0,1.28]) for (const dz of [-3.5,0,3.5]) {
+          const point=toWorld(district,{x:t.x+dx*c+dz*sn,z:z-dx*sn+dz*c});
+          assert.equal(collide(point,.15),false,district+' · '+t.id+' at '+z);
+        }
+      }
+    }
+  }
+});
+
+test('the end of a blocked lane stays clear until a visitor leaves the bay',()=>{
+  const {s,frame,advance}=setup(4);
+  const t=s.trucks[1];
+  for (let i=0;i<6*60;i++) advance(-30);
+  assert.ok(t.offStreet);
+  const z=t.z;
+  frame.player={x:t.x,z};
+  advance(-10);
+  assert.ok(t.offStreet);
+  frame.player.x=0;
+  advance(-10);
+  assert.ok(!t.offStreet && Math.abs(t.z-z)<3*tick);
+});
+
+test('a warning holds its source and endpoint while the opposite side follows FNSH',()=>{
+  const {s,advance}=setup(3);
+  const [left,right]=s.trucks;
+  const start=right.z;
+  scheduleWater(s,right,true,{x:2,z:-14});
+  const h=s.hazards[0];
+  assert.ok(waveNotice(s));
+  for (let i=0;i<275;i++) {
+    h.age+=tick;
+    assert.ok(supplyWave(right,h.age,tick));
+    advance(-24);
+    assert.equal(right.z,start);
+    assert.equal(h.z,-14);
+    assert.equal(h.x,2);
+    assert.equal(h.source,right.model);
+  }
+  assert.ok(right.state==='flow' && right.water<.1);
+  assert.ok(left.z<-28);
+  assert.equal(waveNotice(s),'');
+});
+
+test('refill and repair rejoin a moving rank at the new bay without jumping to the old one',()=>{
+  for (const repair of [false,true]) {
+    const {s,advance,frame}=setup(3);
+    // Neighbouring gatherings also advance these vehicles without live input.
+    frame.blockers=undefined;
+    const t=s.trucks[1], start=t.z;
+    if (repair) suspendTruck(t,s.hazards);
+    else supplyWave(t,3,3);
+    const duration=repair ? serviceSeconds : 17;
+    let last=t.z;
+    for (let i=0;i<(duration+.5)*60;i++) {
+      advance(-10-Math.min(20,i*tick*1.5));
+      assert.ok(Math.abs(t.z-last)<12*tick);
+      last=t.z;
+    }
+    assert.equal(t.state,'parked');
+    assert.equal(t.water,1);
+    assert.ok(t.z<start-20 && Math.abs(t.z+35.65)<.1);
+    assert.equal(t.z,t.homeZ);
+  }
+});
+
+test('late escorts return with the rank and officers receiving assistance never set the vehicle goal',()=>{
+  const {s,rank,frame,crowd,advance}=setup(1);
+  const t=s.trucks[1];
+  rank[0].limping=true;
+  rank[0].z=-60;
+  for (const a of rank.slice(1)) a.z=-22;
+  stepLine(crowd,frame,tick);
+  assert.equal(crowd.line.officersHurt,1);
+  assert.ok(Math.abs(t.formation.goal+25.65)<.01);
+  crowd.line.time=12;
+  let previous=t.z;
+  for (let i=0;i<13*60;i++) {
+    advance(-20);
+    assert.equal(rank[0].fallingBack,false);
+    assert.ok(Math.abs(previous-t.z)<3.01*tick);
+    if (i===60*4) {
+      assert.ok(t.guardRun);
+      assert.equal(nextTruck([t]),undefined);
+    }
+    previous=t.z;
+  }
+  assert.equal(t.guardRun,null);
+  assert.equal(t.z,t.homeZ);
+  assert.ok(t.z<-25);
+});

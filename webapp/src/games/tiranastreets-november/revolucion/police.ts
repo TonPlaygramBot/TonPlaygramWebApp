@@ -304,16 +304,26 @@ export async function loadPolice(signal = new AbortController().signal) {
         instances.set(group, mixer);
         const stand = mixer.clipAction(idle).play();
         const step = mixer.clipAction(walk).setEffectiveWeight(0).play();
+        // Mount before the first idle sample. The belt follows the pelvis,
+        // while the hand socket retains the authored grip during swings.
+        const holster=unit==='fnsh' ? batonTemplate.clone() : undefined;
+        if (holster) {
+          holster.name='FNSH · belt baton';
+          holster.visible=true;
+          holster.position.set(.231,1.025,.051);
+          holster.rotation.set(2.76,0,-.22);
+          group.getObjectByName('root')!.attach(holster);
+        }
         mixer.setTime(seed * .37);
         const shield = unit === 'fnsh' ? shieldTemplate.clone() : undefined;
         const pose = shieldPose(group.children[0], shield, seed);
         if (shield) group.add(shield);
         const baton = batonTemplate.clone();
         group.getObjectByName('wristR')!.add(baton);
-        const extra = createArcadePose(group,group.children[0],'police',shield,undefined,baton);
+        const extra = createArcadePose(group,group.children[0],'police',shield,undefined,baton,holster);
         pose.update(0,0,0);
         return {
-          group, arcade:extra.arcade, walkDuration: walk.duration,
+          group, arcade:extra.arcade, rescue:extra.rescue, walkDuration: walk.duration,
           animate(dt: number, stride: number, alert = 0, surrender = 0, retreat = false, cycle?: number, idleTime?: number) {
             extra.restore();
             // Free walkers already supply a normalized weight. The legacy
