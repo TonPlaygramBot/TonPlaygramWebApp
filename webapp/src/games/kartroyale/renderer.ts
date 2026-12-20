@@ -39,6 +39,8 @@ import {ActionCareerWorld} from './ActionCareerWorld';
 import {planNightShowdown,createNightShowdown,type NightShowdownStatus} from './nightShowdown.mjs';
 import {createNightBoulevardLayer,createNightShowdownCues} from './NightBoulevardLayer';
 import {NIGHT_BOULEVARD_ID,NIGHT_BOULEVARD_LIGHT,isNightBoulevard} from './nightBoulevard.mjs';
+import {raceLampSites} from './raceEdgeFixtures.mjs';
+import {buildingClearance,waterClearance} from './raceCourse.mjs';
 import {RaceStartGate} from './RaceStartGate';
 import {createRacingRoadside} from './RacingRoadside';
 import {STEERING_WHEEL_ANGLE,passingSide} from './driverPose.mjs';
@@ -937,7 +939,7 @@ export class KartRenderer {
     this.release(this.world, true);
     this.world.clear();
     this.jobGuide=null;
-    const sampleCount = track.points.length;
+    const lampSites=this.freeDriving?[]:raceLampSites(track,buildingClearance,waterClearance);
     const m = new T.Object3D();
     if(!this.freeDriving){
     const geo = createRaceSurfaceGeometry(track);
@@ -963,22 +965,20 @@ export class KartRenderer {
     this.world.add(this.effects.group);
     this.contacts = new KartGround();
     this.world.add(this.contacts.shade,this.contacts.rubber);
-    m.scale.set(1, 1, 1);
-    if(!this.freeDriving){
+    if(lampSites.length){
     const posts = new T.InstancedMesh(
         new T.BoxGeometry(0.13, 6, 0.13),
         new T.MeshStandardMaterial({ color: '#444f52', metalness: 0.6 }),
-        24
+        lampSites.length
       ),
       lamps = new T.InstancedMesh(
         new T.BoxGeometry(2.6, 0.12, 0.5),
         new T.MeshBasicMaterial({ color: nightLighting ? NIGHT_BOULEVARD_LIGHT.fixture : '#e5f5ec' }),
-        24
+        lampSites.length
       );
-    for (let i = 0; i < 24; i++) {
-      const p = track.points[Math.floor(i * sampleCount / 24)],
-        o = track.width / 2 + 3;
-      m.position.set(p.x - Math.cos(p.yaw) * o, 3+surfaceHeight(track,p.x,p.z), p.z + Math.sin(p.yaw) * o);
+    for (let i=0;i<lampSites.length;i++) {
+      const p=lampSites[i];
+      m.position.set(p.x,3+surfaceHeight(track,p.x,p.z),p.z);
       m.rotation.set(0, p.yaw, 0);
       m.updateMatrix();
       posts.setMatrixAt(i, m.matrix);
@@ -1000,7 +1000,7 @@ export class KartRenderer {
       this.skyFill.color.set(n.fill);this.skyFill.groundColor.set(n.ground);this.skyFill.intensity=n.fillIntensity;
       this.shadow.color.set(n.sun);this.shadow.intensity=n.direct;
       this.scene.background=new T.Color(n.sky);this.scene.fog=new T.FogExp2(n.fog,.0018);
-      this.world.add(createNightBoulevardLayer(track));
+      if(lampSites.length)this.world.add(createNightBoulevardLayer(track,lampSites));
       const route=this.nightBoulevard && planNightShowdown(track);
       if(route){
         this.nightShowdown=createNightShowdown(route);

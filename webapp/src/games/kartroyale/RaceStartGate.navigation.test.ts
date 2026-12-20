@@ -6,6 +6,8 @@ import {makeTrack,TRACKS} from './simulation.mjs';
 import {ROAD_SURFACE_Y} from './roadFeel.mjs';
 import {trackSurface} from './tyreBarrierCore.mjs';
 import {createKerbLayer} from './KerbLayer';
+import {raceLampSites} from './raceEdgeFixtures.mjs';
+import {buildingClearance,waterClearance} from './raceCourse.mjs';
 import {createNightBoulevardLayer} from './NightBoulevardLayer';
 import {createRacingRoadside} from './RacingRoadside';
 
@@ -88,7 +90,9 @@ it('uses contrasting painted shoulders and one set of active reflectors after da
   }
   expect(colors.size).toBe(2);
   expect(colors.has(0xffffff)).toBe(false);
-  const lights=createNightBoulevardLayer(track);
+  const sites=raceLampSites(track,buildingClearance,waterClearance);
+  const lights=createNightBoulevardLayer(track,sites);
+  expect((lights.children[0] as T.InstancedMesh).count).toBe(sites.length);
   expect(lights.children).toHaveLength(1);
   for(const night of [false,true]){
     const edge=createRacingRoadside(track,night);

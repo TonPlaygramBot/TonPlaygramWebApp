@@ -67,3 +67,34 @@ export function raceEdgeFixtures(track){
   }
   return out;
 }
+
+// The ribbon can widen suddenly or turn back on itself, even where the
+// nominal race width is narrow. Place lights once for both day and night.
+export function raceLampSites(track,buildingClearance,waterClearance){
+  const sites=[],points=track.points,road=trackSurface(track);
+  const start=points[0],sx=Math.sin(start.yaw),sz=Math.cos(start.yaw);
+  const count=Math.min(24,points.length);
+  for(let i=0;i<count;i++){
+    const at=Math.floor(i*points.length/count),step=Math.max(1,Math.floor(points.length/count/4));
+    search:for(const shift of [0,step,-step]){
+      const p=points[(at+shift+points.length)%points.length];
+      const dx=-Math.cos(p.yaw),dz=Math.sin(p.yaw),width=p.width??track.width;
+      for(const side of [1,-1]){
+        for(const inset of [3,1.8,.95]){
+          const distance=side*(width/2+inset);
+          const x=p.x+dx*distance,z=p.z+dz*distance;
+          const forward=(x-start.x)*sx+(z-start.z)*sz;
+          const across=(x-start.x)*sz-(z-start.z)*sx;
+          if(Math.abs(forward)<1.8&&Math.abs(across)<(start.width??track.width)/2+2.7)continue;
+          if(road.clearance(x,z,1)<.7||sites.some(q=>(q.x-x)**2+(q.z-z)**2<16))continue;
+          // The luminaire spans 2.6 metres. Its entire footprint must
+          // clear mapped buildings, even if the slender post would fit.
+          if(buildingClearance(x,z)<1.4||waterClearance(x,z)<.25)continue;
+          sites.push({x,z,yaw:p.yaw,width,poolX:p.x+dx*side*width*.14,poolZ:p.z+dz*side*width*.14});
+          break search;
+        }
+      }
+    }
+  }
+  return sites;
+}
