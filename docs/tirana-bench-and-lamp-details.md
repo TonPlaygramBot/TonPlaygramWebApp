@@ -16,6 +16,16 @@ The artist's interpretation follows materials and backrests where tagged. Defaul
 
 The existing lighting registry has 13,723 fixtures. Of these, 815 have an OSM pole anchor and 12,908 are existing road-based estimates. The close layer adds pedestal collars, tapered fasteners, curved metal arms, cooling fins, reflector housings and lens surrounds. It preserves the single eight-arm Lana fixture and keeps its original crown geometry. Existing point light limits, night colours, illumination curves and movement rules still apply.
 
+## Pedestrian clearance
+
+A second offline pass keeps the original seat inventory as `BENCH_INPUT`. It checks rotated seat edges against the middle 1.2 m of separate footways and the inner 1.2 m of supported sidewalk sides. A seat touching both counts once, under footways. The sidewalk test uses the mapped side, the carriageway mask and its bend joins. These distances are game dimensions. The adjusted positions are estimates.
+
+Only a shift along the local normal on the same side is eligible. Moves stop at 1.25 m and the final seat stays within the original 2.01 m limit of its source point. Existing Rinia stone pads are fixed. The fitter reserves all four support positions and rejects new conflicts with roadways, walls, buildings, water, signs, trees, parked vehicles, transit hardware and other seats. Ambiguous fits keep the old seat. A separate navigation test samples the clipped paving under all four supports.
+
+The first fit clears 65 of 145 separate path conflicts and 87 of 290 additional sidewalk conflicts. It retains all 3,288 source IDs. Examples include node 11092558110 on Rruga Myslym Shyri and node 12207207037 on Rruga Fuat Toptani.
+
+The sparse output is applied once to `BENCHES`. The instanced kits, residents and race-ribbon checks all read these positions. No new per-frame spatial queries are required.
+
 ## Runtime limits
 
 - Up to 48 seats from six instanced kits within 200 m. Battery mode allows 24 within 110 m and disables seat shadow casting. A race ribbon still excludes sites with a 1.1 m clearance.
@@ -31,6 +41,8 @@ Run from the repository root with pyosmium, Python 3.11+ and Node 24.
 ```sh
 python3 webapp/scripts/tirana/extract_bench_details.py /path/to/albania.osm.pbf > /tmp/benches.json
 node webapp/scripts/tirana/compileBenchDetails.mjs /tmp/benches.json
-npm run test:navigation --prefix webapp -- StreetFurniture --maxWorkers=1 --minWorkers=1
+node webapp/scripts/tirana/compileBenchWalkFits.mjs
+node --test test/tiranaBenchWalkFits.test.mjs
+npm run test:navigation --prefix webapp -- BenchWalkFits StreetFurniture --maxWorkers=1 --minWorkers=1
 node --test --test-concurrency=1 test/tiranaLightingSigns.test.cjs test/tiranaUrbanDaylight.test.mjs
 ```

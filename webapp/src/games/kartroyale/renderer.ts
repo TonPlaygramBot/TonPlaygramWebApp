@@ -39,6 +39,9 @@ import {ActionCareerWorld} from './ActionCareerWorld';
 import {planNightShowdown,createNightShowdown,type NightShowdownStatus} from './nightShowdown.mjs';
 import {createNightBoulevardLayer,createNightShowdownCues} from './NightBoulevardLayer';
 import {NIGHT_BOULEVARD_ID,NIGHT_BOULEVARD_LIGHT,isNightBoulevard} from './nightBoulevard.mjs';
+import {raceLampSites} from './raceEdgeFixtures.mjs';
+import {buildingClearance,waterClearance} from './raceCourse.mjs';
+import {RaceStartGate} from './RaceStartGate';
 import {createRacingRoadside} from './RacingRoadside';
 import {STEERING_WHEEL_ANGLE,passingSide} from './driverPose.mjs';
 import {driverCamera,rushRearCamera} from './DriverCamera';
@@ -295,6 +298,7 @@ export class KartRenderer {
   private cockpitModels = new Map<string,T.Group>();
   private cockpitForward = new T.Vector3();
   private kartId = 'apex';
+  private startGate?: RaceStartGate;
   private scenery: TiranaScenery | null = null;
   private driverModels: T.Group[] = [];
   private releaseTuriSurface?: () => void;
@@ -914,6 +918,7 @@ export class KartRenderer {
   private createWorld(track: Track, cupTheme?: string) {
     const nightLighting = this.nightBoulevard || cupTheme === 'Night';
     const weather = cupTheme ? (cupTheme === 'Rain' ? 'rain' : 'dry') : this.roadWeather;
+    this.startGate=undefined;
     this.wetRoad=undefined;
     this.combatEffects?.dispose();this.combatEffects=null;
     this.actionWorld?.dispose();this.actionWorld=null;
@@ -934,7 +939,7 @@ export class KartRenderer {
     this.release(this.world, true);
     this.world.clear();
     this.jobGuide=null;
-    const sampleCount = track.points.length;
+    const lampSites=this.freeDriving?[]:raceLampSites(track,buildingClearance,waterClearance);
     const m = new T.Object3D();
     if(!this.freeDriving){
     const geo = createRaceSurfaceGeometry(track);
@@ -945,83 +950,12 @@ export class KartRenderer {
       this.wetRoad=attachRaceRainRoad(surface.material);
     applyRaceAsphalt(track,surface.material);
     this.world.add(surface);
-    this.world.add(createRacingRoadside(track));
+    this.world.add(createRacingRoadside(track,nightLighting));
     // TiranaCityScene already renders the city's mapped and bridge railings.
     // Keep the city layout instead of adding unverified rails at every race edge.
     this.world.add(createKerbLayer(track),createCornerWarningLayer(track,nightLighting));
-    const start = track.points[0],
-      startWidth = start.width ?? track.width,
-      checker = new T.InstancedMesh(
-        new T.BoxGeometry(startWidth / 15, 0.02, 1.2),
-        new T.MeshStandardMaterial({ roughness: 0.7 }),
-        30
-      );
-    for (let i = 0; i < 30; i++) {
-      const lane = ((i % 15) - 7) * (startWidth / 15),
-        d = Math.floor(i / 15) * 1.2;
-      m.position.set(
-        start.x - Math.cos(start.yaw) * lane + Math.sin(start.yaw) * d,
-        0.14 + surfaceHeight(track,start.x,start.z),
-        start.z + Math.sin(start.yaw) * lane + Math.cos(start.yaw) * d
-      );
-      m.rotation.set(0, start.yaw, 0);
-      m.updateMatrix();
-      checker.setMatrixAt(i, m.matrix);
-      checker.setColorAt(
-        i,
-        new T.Color((i + Math.floor(i / 15)) % 2 ? '#15191c' : '#f1f0e7')
-      );
-    }
-    checker.receiveShadow=true;
-    this.world.add(checker);
-    const arch = new T.Group();
-    arch.position.set(start.x, surfaceHeight(track,start.x,start.z), start.z);
-    arch.rotation.y = start.yaw;
-    const metal = new T.MeshStandardMaterial({
-      color: '#232c31',
-      metalness: 0.55,
-      roughness: 0.5
-    });
-    for (const s of [-1, 1]) {
-      const pole = new T.Mesh(new T.BoxGeometry(0.5, 6, 0.6), metal);
-      pole.position.set(s * (startWidth / 2 + 1), 3, 0);
-      pole.castShadow=pole.receiveShadow=true;
-      arch.add(pole);
-    }
-    const beam = new T.Mesh(
-      new T.BoxGeometry(startWidth + 2.5, 1.1, 0.7),
-      metal
-    );
-    beam.position.y = 5.65;
-    beam.castShadow=beam.receiveShadow=true;
-    arch.add(beam);
-    const canvas = document.createElement('canvas');
-    canvas.width = 1024;
-    canvas.height = 128;
-    const ctx = canvas.getContext('2d');
-    if (ctx) {
-      ctx.fillStyle = COLORS[0];
-      ctx.fillRect(0, 0, 1024, 128);
-      ctx.fillStyle = '#172018';
-      ctx.font = '900 78px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('TIRANA RACING STREETS', 512, 92);
-      const tex = new T.CanvasTexture(canvas);
-      tex.userData.ephemeral = true;
-      tex.anisotropy=Math.min(4,this.renderer.capabilities.getMaxAnisotropy());
-      tex.colorSpace = T.SRGBColorSpace;
-      // Each face points out of the metal beam. A double-sided single
-      // plane shows the reverse (mirrored) texture to the starting grid.
-      const signGeometry=new T.PlaneGeometry(startWidth,1);
-      const signMaterial=new T.MeshBasicMaterial({map:tex});
-      for(const side of [-1,1]){
-        const sign=new T.Mesh(signGeometry,signMaterial);
-        sign.position.set(0,5.65,side*.36);
-        sign.rotation.y=side<0?Math.PI:0;
-        arch.add(sign);
-      }
-    }
-    this.world.add(arch);
+    this.startGate=new RaceStartGate(track,this.renderer.capabilities.getMaxAnisotropy());
+    this.world.add(this.startGate.group);
     }
     if(!this.openSprint&&!this.branchSprint)this.world.add(createBoostPadLayer(track),createRoadBumpLayer(track),createJumpRampLayer(track));
     this.scenery = new TiranaScenery(track,!!this.freeDriving,nightLighting);
@@ -1031,22 +965,20 @@ export class KartRenderer {
     this.world.add(this.effects.group);
     this.contacts = new KartGround();
     this.world.add(this.contacts.shade,this.contacts.rubber);
-    m.scale.set(1, 1, 1);
-    if(!this.freeDriving){
+    if(lampSites.length){
     const posts = new T.InstancedMesh(
         new T.BoxGeometry(0.13, 6, 0.13),
         new T.MeshStandardMaterial({ color: '#444f52', metalness: 0.6 }),
-        24
+        lampSites.length
       ),
       lamps = new T.InstancedMesh(
         new T.BoxGeometry(2.6, 0.12, 0.5),
         new T.MeshBasicMaterial({ color: nightLighting ? NIGHT_BOULEVARD_LIGHT.fixture : '#e5f5ec' }),
-        24
+        lampSites.length
       );
-    for (let i = 0; i < 24; i++) {
-      const p = track.points[Math.floor(i * sampleCount / 24)],
-        o = track.width / 2 + 3;
-      m.position.set(p.x - Math.cos(p.yaw) * o, 3+surfaceHeight(track,p.x,p.z), p.z + Math.sin(p.yaw) * o);
+    for (let i=0;i<lampSites.length;i++) {
+      const p=lampSites[i];
+      m.position.set(p.x,3+surfaceHeight(track,p.x,p.z),p.z);
       m.rotation.set(0, p.yaw, 0);
       m.updateMatrix();
       posts.setMatrixAt(i, m.matrix);
@@ -1068,7 +1000,7 @@ export class KartRenderer {
       this.skyFill.color.set(n.fill);this.skyFill.groundColor.set(n.ground);this.skyFill.intensity=n.fillIntensity;
       this.shadow.color.set(n.sun);this.shadow.intensity=n.direct;
       this.scene.background=new T.Color(n.sky);this.scene.fog=new T.FogExp2(n.fog,.0018);
-      this.world.add(createNightBoulevardLayer(track));
+      if(lampSites.length)this.world.add(createNightBoulevardLayer(track,lampSites));
       const route=this.nightBoulevard && planNightShowdown(track);
       if(route){
         this.nightShowdown=createNightShowdown(route);
@@ -2228,6 +2160,7 @@ export class KartRenderer {
       }
     }
     try {
+      if(this.world.visible) this.startGate?.update(this.state,this.countdown,this.time);
       if(this.world.visible && this.scenery) this.relief.draw(this.renderer,this.scene,this.camera,this.scenery.localLights);
       else this.renderer.render(this.scene, this.camera);
     } catch (error) {

@@ -145,9 +145,12 @@ export class CurbBatch {
     const [x0,z0,x1,z1]=this.bounds;
     for(let i=0;i<p.count;i+=3){
       const ids=[index(i),index(i+1),index(i+2)];
+      // A clipped sliver can collapse to A-A-B at Float32 or grid
+      // precision. Its opposing edges must not cancel a real exterior
+      // edge already owned by an adjacent pavement triangle.
+      if(ids[0]===ids[1]||ids[1]===ids[2]||ids[2]===ids[0])continue;
       for(let j=0;j<3;j++){
         const k=(j+1)%3,id=ids[j],next=ids[k];
-        if(id===next)continue;
         const key=id*67108864+next;
         if(this.edges.delete(next*67108864+id)||this.edges.has(key))continue;
         const a=point(i+j),b=point(i+k);

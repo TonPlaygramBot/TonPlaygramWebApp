@@ -8,6 +8,16 @@ import {boundaryTint,fenceCloseUp,hedgeFinish,hedgeUnit,stoneTones,wallFinish,wa
 import {yardGateGeometry} from './yardGateArt';
 import {mappedGateLeaves,mappedHedgeCells,mappedPerimeterCells,type GateLeaf,type HedgePanel} from './mappedPerimeterPlan.mjs';
 import {wallVisibleKeys,WALL_CELL,type WallPanel} from './perimeterWallCore.mjs';
+import type {PavingSource} from '../tirana-neighbourhood/raisedPaving';
+import {FENCE_PAVING} from './fencePavingData.mjs';
+import {FENCE_RAILS} from './fenceProfile.mjs';
+
+// Keys include both clipped ends. A remapped span cannot inherit the fit
+// of its predecessor merely by sharing a way ID.
+const pavingFits=new Map(FENCE_PAVING.map(([id,ax,az,bx,bz,h,d,style,mask])=>
+  [[id,ax,az,bx,bz,h,d,style].join(','),mask] as const));
+const MAX_RISE=.125; // normalized fraction of the available panel height
+const SILL_Y=.23+.06; // raised walk plus six centimetres of daylight
 
 const FRAME_STREAM_LIMIT=3;
 const RETIRE_BUFFER=60;
@@ -78,8 +88,10 @@ export class MappedPerimeterWalls {
   private readonly cornerGeometry=cornerUnit();
   private readonly probe = new T.Object3D();
   private retired=false;
+  private readonly hasPaving:boolean;
 
-  constructor(world:Pick<typeof WORLD,'roads'|'buildings'|'water'>, options:StreetDetailOptions={}){
+  constructor(world:Pick<typeof WORLD,'roads'|'buildings'|'water'>, options:StreetDetailOptions & {paving?:PavingSource}={}){
+    this.hasPaving=!!options.paving;
     const excluded=options.track?ribbonExclusion(options.track):undefined;
     this.cells=mappedPerimeterCells(world,excluded);
     this.hedges=mappedHedgeCells(world,excluded);
@@ -222,34 +234,54 @@ export class MappedPerimeterWalls {
       const walls=panels.filter(p=>p.style===style);
       if(walls.length)this.masonry(cell,style,walls);
     }
-    const buckets=new Map<FenceStyle,{bay:ReturnType<typeof fenceVisualBays>[number];id:number}[]>();
+    const buckets=new Map<FenceStyle,{bay:ReturnType<typeof fenceVisualBays>[number];id:number;weight:number}[]>();
     for(const p of panels){
       if(!isFenceStyle(p.style))continue;
       const rows=buckets.get(p.style)??[];
-      for(const bay of fenceVisualBays({...p,style:p.style},groundHeight))rows.push({bay,id:p.id});
+      const mask=this.hasPaving?pavingFits.get([p.id,...p.a,...p.b,p.height,p.depth,p.style].join(','))??0:0;
+      const [,y,,,h]=FENCE_RAILS[p.style][0];
+      for(const [i,bay] of fenceVisualBays({...p,style:p.style},groundHeight).entries()){
+        const rise=(mask&(1<<i))?(SILL_Y-bay.y)/bay.height-(y-h/2):0;
+        rows.push({bay,id:p.id,weight:T.MathUtils.clamp(rise/MAX_RISE,0,1)});
+      }
       buckets.set(p.style,rows);
     }
     for(const [style,bays] of buckets){
       if(!bays.length)continue;
+      const fitted=bays.some(b=>b.weight>0);
       for(const detail of [true,false]){
-        const k=style+':'+detail;
+        const k=style+':'+detail+':'+fitted;
         let geo=this.fenceGeometry.get(k);
         if(!geo){
           geo=detail?fenceCloseUp(style):fenceUnitGeometry(style,false);
           if(!detail)geo.setAttribute('color',new T.BufferAttribute(new Float32Array(geo.attributes.position.count*3).fill(1),3));
+          if(fitted){
+            // A single shared morph changes only the rail and its fixings.
+            // Feet, caps, openings, footprint and draw count stay unchanged.
+            const raised=detail?fenceCloseUp(style,MAX_RISE):fenceUnitGeometry(style,false,MAX_RISE);
+            geo.morphAttributes.position=[raised.attributes.position];
+            geo.morphAttributes.normal=[raised.attributes.normal];
+            raised.dispose();
+          }
           this.fenceGeometry.set(k,geo);
         }
         const batch=new T.InstancedMesh(geo,this.fenceMaterials[style],bays.length);
+        const pose=fitted?new T.Mesh(geo,this.fenceMaterials[style]):undefined;
         batch.name=style+(detail?':near':':far');
         batch.receiveShadow=true;
         for(let i=0;i<bays.length;i++){
-          const {bay,id}=bays[i];
+          const {bay,id,weight}=bays[i];
+          if(pose){
+            pose.morphTargetInfluences![0]=weight;
+            batch.setMorphAt(i,pose);
+          }
           node.position.set(bay.x-x0,bay.y,bay.z-z0);
           node.rotation.set(0,bay.yaw,0);
           node.scale.set(bay.width,bay.height,Math.min(.20,bay.depth));
           node.updateMatrix();batch.setMatrixAt(i,node.matrix);
           batch.setColorAt(i,boundaryTint(style,id));
         }
+        if(batch.morphTexture)batch.morphTexture.needsUpdate=true;
         batch.instanceMatrix.needsUpdate=true;
         if(batch.instanceColor)batch.instanceColor.needsUpdate=true;
         batch.computeBoundingSphere();root.add(batch);

@@ -27,8 +27,9 @@ export function tableHandBones(bones) {
 }
 
 // The two bundled skins do not use the same flexion axis for each phalanx.
-// Calibrate once against the uncurled palm, not Euler X in the authored frame.
-export function createTableFingerBend(bones, side, tile = false) {
+// Calibrate once against the uncurled palm. The optional surface gap is
+// expressed in knuckle widths and used only for poses with a support fit.
+export function createTableFingerBend(bones, side, tile = false, surfaceGapRatio = 0) {
   const key = side + 'hand';
   const hand = bones.get(key);
   if (!hand) return () => {};
@@ -88,6 +89,7 @@ export function createTableFingerBend(bones, side, tile = false) {
   const thumbTip = bones.get(key + 'thumb4');
   const base = bones.get(key + 'thumb1');
   const opposition = q();
+  const surfaceOpposition = surfaceGapRatio ? q() : opposition;
   const setback = v();
   const abduction = v();
   const bend = q();
@@ -112,18 +114,21 @@ export function createTableFingerBend(bones, side, tile = false) {
     const ray = base.worldToLocal(position(thumbTip));
     const thumbInverse = base.getWorldQuaternion(q()).invert();
     abduction.crossVectors(ray, across.applyQuaternion(thumbInverse)).normalize();
-    const gap = base.worldToLocal(index.clone()).distanceTo(base.worldToLocal(pinky.clone())) *
-      (tile ? .27 : .215);
+    const width = base.worldToLocal(index.clone()).distanceTo(base.worldToLocal(pinky.clone()));
     const reach = contact.length() * ray.length();
     if (reach > 1e-10) {
-      const cosine = (contact.lengthSq() + ray.lengthSq() - gap * gap) / (2 * reach);
       setback.crossVectors(contact, forwardPalm.negate().applyQuaternion(thumbInverse)).normalize();
-      contact.applyAxisAngle(setback, Math.acos(T.MathUtils.clamp(cosine, -1, 1)));
-      opposition.setFromUnitVectors(ray.normalize(), contact.normalize());
+      const fit = (rotation, gap) => {
+        const cosine = (contact.lengthSq() + ray.lengthSq() - gap * gap) / (2 * reach);
+        const aim = contact.clone().applyAxisAngle(setback, Math.acos(T.MathUtils.clamp(cosine, -1, 1)));
+        rotation.setFromUnitVectors(ray.clone().normalize(), aim.normalize());
+      };
+      fit(opposition, width * (tile ? .27 : .215));
+      if (surfaceGapRatio) fit(surfaceOpposition, width * surfaceGapRatio);
     }
     for (const f of joints) f.joint.quaternion.copy(f.rest);
   }
-  return (curl, pinch, aperture = 0) => {
+  return (curl, pinch, aperture = 0, support = null) => {
     const closing = canPinch ? T.MathUtils.clamp((pinch?.opposition ?? 0) / fullPressure, 0, 1) : 0;
     for (const f of joints) {
       const amount = pinch?.[f.digit] ?? pinch?.support ?? curl;
@@ -146,12 +151,13 @@ export function createTableFingerBend(bones, side, tile = false) {
         rotation.multiply(bend.setFromAxisAngle(f.lateral, pinch.spread * spread[f.digit] * arc));
       }
       if (closing && f.digit === 'thumb') {
-        if (f.segment === 1) rotation.multiply(bend.identity().slerp(opposition, closing));
+        if (f.segment === 1) rotation.multiply(bend.identity().slerp(support ? surfaceOpposition : opposition, closing));
         const flex = T.MathUtils.lerp(angle, f.segment === 1 ? 0 : f.weight * 1.65, closing);
         rotation.multiply(bend.setFromAxisAngle(f.axis, flex));
       } else {
-        const flex = closing && f.digit === 'index'
-          ? T.MathUtils.lerp(angle, closedIndex[f.segment - 1], closing)
+        const contact = f.digit === 'index' ? closedIndex : support?.[f.digit];
+        const flex = closing && contact
+          ? T.MathUtils.lerp(angle, contact[f.segment - 1], closing)
           : angle;
         rotation.multiply(bend.setFromAxisAngle(f.axis, flex));
       }

@@ -9,7 +9,7 @@ export const isFenceStyle=(value:unknown):value is FenceStyle=>typeof value==='s
 
 /** Artist-authored repeating modules, not a claim about a surveyed individual
  * fence. Return separate reusable near/far geometry only; no collider. */
-export function fenceUnitGeometry(style:FenceStyle,detail:boolean):T.BufferGeometry {
+export function fenceUnitGeometry(style:FenceStyle,detail:boolean,rise=0):T.BufferGeometry {
   const parts:T.BufferGeometry[]=[];
   const capped=style==='metal-rail'&&detail;
   const height=capped?.96:POST_TOP;
@@ -18,9 +18,10 @@ export function fenceUnitGeometry(style:FenceStyle,detail:boolean):T.BufferGeome
     if(capped)parts.push(new T.BoxGeometry(.064,POST_TOP-height,1)
       .translate(postCenter(side,.064),(POST_TOP+height)/2,0));
   }
-  parts.push(...FENCE_RAILS[style].map(fenceBeam));
-  if(style==='metal-rail')parts.push(...ironPickets(detail));
-  else if(style==='wire-mesh')parts.push(wireLattice(detail));
+  const [lower,upper]=FENCE_RAILS[style];
+  parts.push(fenceBeam(lower,rise),fenceBeam(upper));
+  if(style==='metal-rail')parts.push(...ironPickets(detail,rise));
+  else if(style==='wire-mesh')parts.push(wireLattice(detail,rise));
   else {
     const n=detail?5:3;
     for(let i=0;i<n;i++)parts.push(new T.BoxGeometry(.075,.712,.275)
