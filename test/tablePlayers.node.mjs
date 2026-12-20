@@ -615,6 +615,89 @@ for (const kind of ['domino', 'murlan']) {
   });
 }
 
+// A valid thumb-to-index pinch can still leave the little finger beneath
+// the cloth. Check the actual animated skins, including the local Turi.
+function fingerClearance({ root, bones }) {
+  const digits = new Set([...bones].filter(([name]) =>
+    /hand(thumb|index|middle|ring|pinky)[123]$/.test(name)).map(([, bone]) => bone));
+  const samples = [];
+  root.traverse(mesh => {
+    if (!mesh.isSkinnedMesh) return;
+    const { skinWeight, skinIndex } = mesh.geometry.attributes;
+    for (let i = 0; i < skinIndex.count; i++) {
+      for (let j = 0; j < 4; j++) {
+        if (skinWeight.getComponent(i, j) <= .4 ||
+            !digits.has(mesh.skeleton.bones[skinIndex.getComponent(i, j)])) continue;
+        samples.push({ mesh, i });
+        break;
+      }
+    }
+  });
+  assert.ok(samples.length > 50);
+  return () => {
+    const inverse = root.parent.matrixWorld.clone().invert(), point = vector();
+    let min = Infinity;
+    for (const { mesh, i } of samples) {
+      mesh.getVertexPosition(i, point).applyMatrix4(mesh.matrixWorld).applyMatrix4(inverse);
+      if (point.z > .365) min = Math.min(min, point.y - (.76 - .46));
+    }
+    return min;
+  };
+}
+
+for (const kind of ['domino', 'murlan']) {
+  test(kind + ' · fingers and braced pieces clear the cloth, eyes lead the throw', async t => {
+    const tile = kind === 'domino';
+    const { controller, parent } = table({ kind, count: 2, handStyle: tile ? null : murlanSeatGrip });
+    t.after(() => controller.dispose());
+    const actors = await controller.ready;
+    for (const [seat, actor] of actors.entries()) {
+      const frame = actor.root.parent, clearance = fingerClearance(actor);
+      const make = (index, count) => {
+        const mesh = new T.Object3D();
+        const pose = controller.slot(seat, index, count, mesh.position);
+        mesh.quaternion.copy(frame.quaternion);
+        if (pose) {
+          if (!tile) mesh.rotateY(Math.PI).rotateX(pose.pitch).rotateZ(pose.roll);
+          mesh.scale.setScalar(pose.scale * (tile ? .131 : 1));
+        } else {
+          mesh.position.set(-.095, .412, .43).applyMatrix4(frame.matrix);
+          mesh.scale.setScalar(frame.scale.y * (tile ? .09 : .49));
+        }
+        return mesh;
+      };
+      for (const [round, count] of [7, 7, 1].entries()) {
+        const sign = round % 2 ? 1 : -1;
+        const selected = make(sign < 0 ? 0 : count - 1, count);
+        const hand = Array.from({ length: count - 1 }, (_, i) => make(i, count - 1));
+        controller.prepareHand(seat, hand.length);
+        const players = [];
+        players[seat] = { hand };
+        const to = vector().set(-sign * .88, .302, 1.28).applyMatrix4(frame.matrix);
+        const at = seat * 6000 + round * 2000;
+        controller.begin(seat, selected.position, to, at, 1000, 0, {
+          rotation: selected.quaternion, height: selected.scale.y * (tile ? 2 : .4368)
+        });
+        const head = actor.bones.get('head');
+        const initial = head.rotation.y;
+        let closest = Infinity;
+        for (const phase of [0, .11, .2, .35, .48, .53, .62, .72, .81, .92, 1]) {
+          const now = at + phase * 1000;
+          controller.update(now, null, seat, false, players, mesh => mesh);
+          parent.updateMatrixWorld(true);
+          closest = Math.min(closest, clearance());
+          if (phase === .48) assert.ok((head.rotation.y - initial) * -sign > .18);
+          if (tile && seat && hand.length) controller.renderHands(now, players, mesh => mesh, () => {
+            const edge = hand[0];
+            assert.ok(edge.position.y - edge.scale.y >= .725, 'rack stays above table');
+          });
+        }
+        assert.ok(Number.isFinite(closest) && closest > 0, 'minimum skin clearance ' + closest);
+      }
+    }
+  });
+}
+
 test('Domino draw catches the traveling tile without replacing an active catch', async () => {
   const { controller, parent, motion } = table({ kind: 'domino', deferLocal: true, count: 2 });
   try {
