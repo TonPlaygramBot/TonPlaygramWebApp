@@ -4126,6 +4126,7 @@ function TexasHoldemArena({ search, onSceneError }) {
       potStack.visible = false;
       seatGroups.forEach((seat, index) => {
         seat.pokerAction = null;
+        seat.wagerGrip = null;
         seat.potContribution = 0;
         seat.lastBet = 0;
         chipFactory.setAmount(potSeatStacks[index], 0, { mode: 'stack' });
@@ -4249,6 +4250,7 @@ function TexasHoldemArena({ search, onSceneError }) {
             endLift: potSeatStacks[idx].children.length * chipFactory.chipHeight,
             contactTiming: { ...TEXAS_CHIP_TIMING, startedAt: seat.pokerActionAt },
             compactCarry: true,
+            onGrip: grip => { seat.wagerGrip = grip; },
             onComplete: applyPotGain
           });
         }

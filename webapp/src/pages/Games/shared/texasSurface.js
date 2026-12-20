@@ -99,14 +99,21 @@ export const TEXAS_CARDS_TIMING = Object.freeze({
   duration: 880, contact: 340, lift: 466, lower: 584, release: 680
 });
 
-export function texasHoleCardLift(age) {
-  const { contact, lift, lower, release } = TEXAS_CARDS_TIMING;
-  return .34 * THREE.MathUtils.smoothstep(age, contact, lift) *
+// Preserve the player's longer, higher inspection. The approach and
+// return belong to the same gesture, including on a slow render frame.
+export const TEXAS_INSPECT_TIMING = Object.freeze({
+  duration: 1700, contact: 250, lift: 510, lower: 1190, release: 1450
+});
+
+export function texasHoleCardLift(age, action = 'CARDS') {
+  const inspect = action === 'INSPECT';
+  const { contact, lift, lower, release } = inspect ? TEXAS_INSPECT_TIMING : TEXAS_CARDS_TIMING;
+  return (inspect ? Math.PI / 3 : .34) * THREE.MathUtils.smoothstep(age, contact, lift) *
     (1 - THREE.MathUtils.smoothstep(age, lower, release));
 }
 
 export function texasCardTouchPoint(seat, age, out = new THREE.Vector3(), index = 0) {
-  const angle = texasHoleCardLift(age);
+  const angle = texasHoleCardLift(age, seat.pokerAction);
   const span = CARD_H - .025;
   out.copy(seat.cardAnchor)
     .addScaledVector(seat.right, (index - .5) * CARD_W * 1.08)
@@ -254,8 +261,8 @@ export function canPeekHand(seat) {
 // Run in the same frame as the arm solve. A fold or new deal can take
 // ownership via cancelCardMotion without a late callback moving the mesh.
 export function updateTexasCardPeek(seat, now, reduced) {
-  const angle = !reduced && !seat.folded && seat.pokerAction === 'CARDS'
-    ? texasHoleCardLift(now - seat.pokerActionAt) : 0;
+  const angle = !reduced && !seat.folded && (seat.pokerAction === 'CARDS' || seat.pokerAction === 'INSPECT')
+    ? texasHoleCardLift(now - seat.pokerActionAt, seat.pokerAction) : 0;
   for (const mesh of seat.cardMeshes) {
     let turn = hinged.get(mesh);
     if (!turn && angle && mesh.visible && !frames.has(mesh)) {
@@ -268,14 +275,10 @@ export function updateTexasCardPeek(seat, now, reduced) {
   }
 }
 
-// Keep the larger, slower first-person inspection for the local player.
+// No independent animation loop. A bet, check or fold can immediately
+// return the cards to the felt and take ownership of Turi's wrists.
 export function peekHand(seat) {
   if (!canPeekHand(seat)) return;
-  seat.cardMeshes.forEach(mesh => {
-    const turn = createCardHinge(seat, mesh);
-    animate(mesh, 1700, t => {
-      const phase = Math.min(1, t / 0.3, (1 - t) / 0.3);
-      turn(THREE.MathUtils.smoothstep(phase, 0, 1) * Math.PI / 3);
-    });
-  });
+  seat.pokerAction = 'INSPECT';
+  seat.pokerActionAt = performance.now();
 }

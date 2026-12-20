@@ -11,7 +11,7 @@ import { createMurlanStyleTable, TABLE_SHAPE_OPTIONS } from '../../../utils/murl
 import {
   TABLE_HEIGHT, TABLE_RADIUS, CARD_W, CARD_H, CARD_D, COMMUNITY_CARD_SCALE, CHIP_PITCH,
   seatSurface, holePosition, foldPosition, potPilePosition,
-  computePotAnchor, computeCommunitySlotPosition, placeCard, peekHand, cancelCardMotion
+  computePotAnchor, computeCommunitySlotPosition, placeCard, peekHand, updateTexasCardPeek, cancelCardMotion
 } from './texasSurface.js';
 
 const down = new THREE.Vector3(0, -1, 0);
@@ -142,7 +142,9 @@ describe('Texas Hold’em playing surface', () => {
     step(450);
     expect(mesh.position.distanceTo(target)).toBeLessThan(1e-6);
     peekHand(seat);
+    expect(frames.size).toBe(0);
     step(1100);
+    updateTexasCardPeek(seat, clock, false);
     expect(bounds(mesh).min.y).toBeGreaterThanOrEqual(TABLE_HEIGHT - 1e-6);
     expect(bounds(mesh).max.y).toBeGreaterThan(TABLE_HEIGHT + 0.3);
     placeCard(mesh, foldPosition(computePotAnchor(), 3), seat.forward, { duration: 420 });
