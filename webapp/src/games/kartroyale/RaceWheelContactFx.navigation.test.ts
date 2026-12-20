@@ -69,9 +69,52 @@ describe('Racing rear-wheel contact presentation',()=>{
       frame(3,{drifting:true,airborne:true});
       expect(ground.rubber.count).toBe(2);
     } finally {
-      (ground.shade.material as T.MeshBasicMaterial).map?.dispose();
       for(const mesh of [ground.shade,ground.rubber]){
+        (mesh.material as T.MeshBasicMaterial).map?.dispose();
         mesh.geometry.dispose();(mesh.material as T.Material).dispose();mesh.dispose();
+      }
+    }
+  });
+
+  it('extends the same two strips to the interpolated tyre contacts between samples',()=>{
+    const ground=new KartGround(),visual=new T.Group(),axles=fittedAxles([]);
+    const motion={lift:0,tumble:0,wheelTravel:[0,0,0,0],deckPitch:0,leftSteer:0,rightSteer:0} as KartMotion;
+    const r=Object.freeze(state({drifting:true,yawRate:1.3,velocityYaw:.48}));
+    const frame=(z:number,commit:boolean,enabled=true)=>{
+      visual.position.set(0,2.13,z);
+      ground.begin();ground.add(r,visual,axles,motion,commit,false,enabled);ground.end();
+    };
+    const matrix=new T.Matrix4();
+    try{
+      frame(0,true);
+      for(let tick=1;tick<=8;tick++){
+        const z=tick*.2;
+        frame(z,tick===8);
+        expect(ground.rubber.count).toBe(2);
+        const widths=[];
+        for(let i=0;i<2;i++){
+          ground.rubber.getMatrixAt(i,matrix);
+          const end=new T.Vector3(0,0,.5).applyMatrix4(matrix);
+          expect(Math.abs(end.z-z-axles[i+2].z)).toBeLessThan(.005);
+          expect(end.x).toBeCloseTo(axles[i+2].x,5);
+          widths.push(new T.Vector3().setFromMatrixScale(matrix).x);
+        }
+        expect(widths[1]).toBeGreaterThan(widths[0]);
+      }
+      frame(1.8,false);
+      expect(ground.rubber.count).toBe(4);
+      frame(25,false);
+      expect(ground.rubber.count).toBe(4);
+      frame(25.2,false,false);
+      frame(25.4,true);
+      expect(ground.rubber.count).toBe(4);
+      const map=ground.rubber.material.map as T.DataTexture;
+      expect(map.userData.ephemeral).toBe(true);
+      expect(map.image.data?.[3]).toBe(0);
+      expect(map.image.data?.[32*4+3]).toBeGreaterThan(75);
+    }finally{
+      for(const mesh of [ground.shade,ground.rubber]){
+        mesh.material.map?.dispose();mesh.geometry.dispose();mesh.material.dispose();mesh.dispose();
       }
     }
   });

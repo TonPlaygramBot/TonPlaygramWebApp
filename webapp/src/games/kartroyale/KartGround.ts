@@ -15,7 +15,7 @@ export function fittedAxles(wheels:T.Object3D[]) {
     const point=wheel?.getWorldPosition(new T.Vector3());
     return {
       x:point?.x??(index%2===0?.63:-.63), z:point?.z??(index<2?.6:-.6),
-      previous:new T.Vector3(), marking:false
+      previous:new T.Vector3(), marking:false, liveSegment:-1
     };
   });
 }
@@ -36,6 +36,23 @@ export function contactMap() {
   return map;
 }
 
+// Longitudinal rubber drag with scuffed shoulders. Leave the ends open so
+// successive segments join without a crosswise gap at high speed.
+function rubberMap(){
+  const size=64,pixels=new Uint8Array(size*size*4).fill(255);
+  let seed=641;
+  const random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+  for(let x=0;x<size;x++){
+    const edge=T.MathUtils.smoothstep(Math.min(x,size-1-x),0,9);
+    const drag=.64+.36*random();
+    for(let z=0;z<size;z++)pixels[(z*size+x)*4+3]=Math.round(255*edge*drag*(.54+.46*random()));
+  }
+  const map=new T.DataTexture(pixels,size,size);
+  map.magFilter=T.LinearFilter;map.minFilter=T.LinearMipmapLinearFilter;
+  map.generateMipmaps=true;map.userData.ephemeral=true;map.needsUpdate=true;
+  return map;
+}
+
 const batch=(capacity:number,material:T.MeshBasicMaterialParameters)=>{
   const mesh=new T.InstancedMesh(new T.PlaneGeometry(1,1).rotateX(-Math.PI/2),
     new T.MeshBasicMaterial({transparent:true,depthWrite:false,...material}),capacity);
@@ -49,8 +66,8 @@ const batch=(capacity:number,material:T.MeshBasicMaterialParameters)=>{
  * when the directional shadow map is disabled on mobile. The two rear contact
  * paths feed the existing 512-segment tyre mark budget independently. */
 export class KartGround {
-  readonly shade=batch(maxDrivers*5,{map:contactMap(),color:0x121212,opacity:.42});
-  readonly rubber=batch(trailBudget,{color:0x161616,opacity:.32});
+  readonly shade=batch(maxDrivers*5,{map:contactMap(),color:0x101010,opacity:.56});
+  readonly rubber=batch(trailBudget,{map:rubberMap(),color:0x101010,opacity:.64});
   private transform=new T.Object3D();
   private tail=0;
   private changed=false;
@@ -73,7 +90,7 @@ export class KartGround {
   }
 
   add(r:Racer,visual:T.Group,axles:ReturnType<typeof fittedAxles>,motion:KartMotion,
-      drawTrace:boolean,lowDetail:boolean){
+      drawTrace:boolean,lowDetail:boolean,traceEnabled=true){
     const {x,y,z}=visual.position;
     const yaw=visual.rotation.y, s=Math.sin(yaw), c=Math.cos(yaw);
     const airborne=r.airborne || motion.lift>.02 || Math.abs(motion.tumble)>.02;
@@ -82,7 +99,7 @@ export class KartGround {
     // road below, never onto that interpolated height during flight.
     const road=(r.airborne?(r.groundY??y-.13-jump):y-.13)+ROAD_SURFACE_Y+.013;
     const spin=r.drifting || (r.braking && r.acceleration < -15);
-    const mark=visual.visible && spin && !r.retired && !r.finished && !airborne && r.speed>6;
+    const mark=traceEnabled && visual.visible && spin && !r.retired && !r.finished && !airborne && r.speed>6;
     const [fl,fr,rl,rr]=motion.wheelTravel;
     const track=Math.max(.6,axles[0].x-axles[1].x);
     const base=Math.max(.7,axles[0].z-axles[2].z);
@@ -102,25 +119,41 @@ export class KartGround {
       const py=road+motion.wheelTravel[i]-Math.sin(motion.deckPitch)*patch.z;
       const steering=i===0?motion.leftSteer:i===1?motion.rightSteer:0;
       if(!lowDetail)this.shadow(px,py,pz,yaw+steering,pitch,roll,.43,.53);
-      if(i<2 || !mark || !drawTrace)continue;
+      if(i<2 || !mark)continue;
 
       const last=patch.previous;
-      if(patch.marking){
+      if(!patch.marking){
+        patch.liveSegment=-1;
+        last.set(px,py,pz);
+        patch.marking=true;
+      }else{
         const dx=px-last.x,dy=py-last.y,dz=pz-last.z;
         const length=Math.hypot(dx,dy,dz);
         // Break at network corrections, respawns and changes in elevation.
-        if(length>.02 && length<6 && Math.abs(dy)<.7){
+        if(length>=6||Math.abs(dy)>=.7){
+          patch.liveSegment=-1;
+          last.set(px,py,pz);
+        }else if(length>.02){
+          // Extend one live segment to the interpolated tyre every frame.
+          // Commit at the renderer's normal cadence, keeping the 512-slot
+          // ring even on 120 Hz displays. Outside tyres carry more load.
+          if(patch.liveSegment<0||patch.liveSegment<this.tail-trailBudget)patch.liveSegment=this.tail++;
+          const load=clamp(-(r.yawRate||0)*r.speed*Math.sign(patch.x)/30,-1,1);
+          const slip=clamp(Math.abs(Math.sin((r.velocityYaw??r.yaw)-r.yaw))*r.speed/5,0,1);
+          const width=.178+.036*load+.054*slip;
           const m=this.transform;
           m.position.set(px-dx*.5,py-dy*.5,pz-dz*.5);
           m.rotation.set(-Math.asin(dy/length),Math.atan2(dx,dz),0,'YXZ');
-          m.scale.set(.16,1,length+.025);
+          m.scale.set(width,1,length+.008);
           m.updateMatrix();
-          this.rubber.setMatrixAt(this.tail++%trailBudget,m.matrix);
+          this.rubber.setMatrixAt(patch.liveSegment%trailBudget,m.matrix);
           this.changed=true;
+          if(drawTrace){
+            patch.liveSegment=-1;
+            last.set(px,py,pz);
+          }
         }
       }
-      last.set(px,py,pz);
-      patch.marking=true;
     }
   }
   end(){

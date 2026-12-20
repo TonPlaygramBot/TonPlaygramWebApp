@@ -60,7 +60,7 @@ import {RaceSky,setShadowQuality,trackRaceSun} from './RaceLighting';
 import { RacePresentation, type Quality } from './RacePresentation';
 import { defaultKartForSlot } from './vehicleCatalog.mjs';
 import { prepareVehicleAsset } from './vehicleAssetAdapter';
-import { applyRacingKartFinish } from './kartSurfaceFinish.mjs';
+import { applyRacingKartFinish, bindTyreSpin } from './kartSurfaceFinish.mjs';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
   STEP,
@@ -251,7 +251,7 @@ interface KartRig {
   nose?:T.Object3D;
   wheels: T.Object3D[];
   front: T.Object3D[];
-  rolling: {wheel:T.Object3D; index:number; rest:number; inverseScale:number}[];
+  rolling: {wheel:T.Object3D; index:number; rest:number; inverseScale:number; blur?:{value:number}}[];
   spin: number;
   wheelRadius: number;
   driverEye?: T.Vector3;
@@ -705,7 +705,7 @@ export class KartRenderer {
     for(const wheel of rig.wheels){
       const index=['fl','fr','rl','rr'].findIndex(suffix=>wheel.name.endsWith(suffix));
       const scale=wheel.parent?.getWorldScale(this.vector).y ?? 1;
-      rig.rolling.push({wheel,index,rest:wheel.position.y,inverseScale:1/Math.max(.01,scale)});
+      rig.rolling.push({wheel,index,rest:wheel.position.y,inverseScale:1/Math.max(.01,scale),blur:bindTyreSpin(wheel)});
     }
     const helmet = low || (slot === 0 && this.streetDriver);
     const driverModel = this.driverModels[helmet ? 1 : 0];
@@ -1035,8 +1035,9 @@ export class KartRenderer {
     rig.exhaust?.update(r,dt,this.motionTime,this.reducedMotion,
       this.quality==='performance' || r.id!==this.me);
     rig.spin = rig.motion.wheelSpin;
-    for (const {wheel,index,rest,inverseScale} of rig.rolling) {
+    for (const {wheel,index,rest,inverseScale,blur} of rig.rolling) {
       wheel.rotation.x = index < 0 ? rig.spin : rig.motion.wheelAngles[index];
+      if(blur&&index>=0)blur.value=rig.motion.tyreBlur(index);
       if(index>=0)wheel.position.y=rest+rig.motion.wheelTravel[index]*inverseScale;
     }
     for (const front of rig.front)
@@ -1910,7 +1911,8 @@ export class KartRenderer {
         const pose=replayFrame.racers.find(p=>p.id===r.id);
         return pose?{...r,...pose,impactId:0,suspension:undefined,velocityYaw:pose.velocityYaw??pose.yaw}:r;
       }):this.racers;
-      const tracing=this.state==='racing' && !this.paused && now-this.skidAt>65;
+      const traceEnabled=this.state==='racing' && !this.paused;
+      const tracing=traceEnabled && now-this.skidAt>65;
       if(tracing)this.skidAt=now;
       this.contacts?.begin();
       for (const r of visualRacers) {
@@ -1957,7 +1959,7 @@ export class KartRenderer {
           now,visualRacers
         );
         const rig=this.rigs.get(v);
-        if(rig)this.contacts?.add(r,v,rig.axles,rig.motion,tracing&&!rejoined,this.quality==='performance');
+        if(rig)this.contacts?.add(r,v,rig.axles,rig.motion,tracing,this.quality==='performance',traceEnabled&&!rejoined);
       }
       this.contacts?.end();
       const me = visualRacers.find((r) => r.id === this.me);
