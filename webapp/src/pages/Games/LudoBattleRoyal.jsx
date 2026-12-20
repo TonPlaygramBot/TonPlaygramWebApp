@@ -6,7 +6,7 @@ import { applyLudoSeatedHumanPose as applySeatedHumanPose, alignLudoHumanFeet as
 import { applyTuriSeatedPose } from '../../games/shared/turiSeatedPose.js';
 import { TURI_CHARACTER } from '../../config/playerCharacter.js';
 import { SEATED_PLAYER_VIEW, resolveSeatedPlayerEyePosition } from '../../utils/seatedPlayerView';
-import { ludoTableFrame, prepareLudoParkedWeapon, parkLudoWeapon } from '../../utils/ludoTabletopLayout';
+import { ludoTableFrame, prepareLudoParkedWeapon, parkLudoWeapon, parkLudoSideDisplay } from '../../utils/ludoTabletopLayout';
 import {createLudoMissileFx,createLudoExplosionFx,updateLudoExplosionFx} from '../../utils/ludoMissilePresentation';
 import { createLudoBlenderModel } from '../../utils/ludoBlenderMeshes';
 import { createLudoWeaponHands, createLudoWeaponMotion, restLudoHands } from '../../utils/ludoWeaponGrip.ts';
@@ -7606,11 +7606,11 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
       const optionIndex = playerIndex > 0 ? aiLoadoutByPlayer[playerIndex]?.captureAnimationIndex ?? 0 : humanOptionIndex;
       const selectedCaptureAnimationId =
         CAPTURE_ANIMATION_OPTIONS[optionIndex]?.id ?? CAPTURE_ANIMATION_OPTIONS[0]?.id ?? 'missileJavelin';
-      if (entry?.jet) entry.jet.visible = selectedCaptureAnimationId === 'fighterJetAttack';
-      if (entry?.helicopter) entry.helicopter.visible = selectedCaptureAnimationId === 'helicopterAttack';
-      if (entry?.drone) entry.drone.visible = selectedCaptureAnimationId === 'ukrainianDroneAttack';
-      if (entry?.droneTruck) entry.droneTruck.visible = selectedCaptureAnimationId === 'droneAttack';
-      if (entry?.missile) entry.missile.visible = selectedCaptureAnimationId === 'missileJavelin';
+      if (entry?.jet) entry.jet.visible = entry.jet.userData.ludoParkingAvailable !== false && selectedCaptureAnimationId === 'fighterJetAttack';
+      if (entry?.helicopter) entry.helicopter.visible = entry.helicopter.userData.ludoParkingAvailable !== false && selectedCaptureAnimationId === 'helicopterAttack';
+      if (entry?.drone) entry.drone.visible = entry.drone.userData.ludoParkingAvailable !== false && selectedCaptureAnimationId === 'ukrainianDroneAttack';
+      if (entry?.droneTruck) entry.droneTruck.visible = entry.droneTruck.userData.ludoParkingAvailable !== false && selectedCaptureAnimationId === 'droneAttack';
+      if (entry?.missile) entry.missile.visible = entry.missile.userData.ludoParkingAvailable !== false && selectedCaptureAnimationId === 'missileJavelin';
       if (entry?.weaponRack) {
         const showFirearm = FIREARM_CAPTURE_ANIMATION_IDS.has(selectedCaptureAnimationId);
         const showActionButton =
@@ -7733,6 +7733,21 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         ) ?? arena.boardLookTarget;
       orientFirearmRackTowardBoardCenter(weaponRackFx.root, firearmAimTarget);
       orientWeaponHolderTowardBoardCenter(weaponRackFx, firearmAimTarget);
+      // Each seat shows only one reserve vehicle. Measure its footprint
+      // after orienting, and keep its stored rest position with the display.
+      const frame = arena.boardGroup && ludoTableFrame(arena.boardGroup, arena.seatAnchors[playerIndex], RAW_BOARD_SIZE / 2);
+      const dice = diceRef.current;
+      const dicePositions = (dice?.userData?.railPositions ?? []).map(point => dice.parent.localToWorld(point.clone()));
+      const obstacles = [...(stateRef.current?.tokens ?? []).flat(), weaponRackFx.root];
+      for (const [model, rest] of [
+        [jetFx.root, jetPark], [helicopterFx.root, helicopterPark], [droneFx.root, dronePark],
+        [missileFx.root, missilePark], [droneTruckFx.root, droneTruckPark]
+      ]) {
+        model.userData.ludoParkingAvailable = Boolean(frame && parkLudoSideDisplay({
+          model, frame, table: arena.tableInfo, obstacles, dicePositions
+        }));
+        if (model.userData.ludoParkingAvailable) rest.copy(model.position);
+      }
       arena.scene.add(jetFx.root);
       arena.scene.add(helicopterFx.root);
       arena.scene.add(droneFx.root);
@@ -11005,9 +11020,8 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
 
           stopCaptureVehicleSounds();
           if (parkedVehicleToRestore?.isObject3D && parkedLaunch?.isVector3) {
-            parkedVehicleToRestore.visible = true;
+            parkedVehicleToRestore.visible = parkedVehicleToRestore.userData.ludoParkingAvailable !== false;
             parkedVehicleToRestore.position.copy(parkedLaunch);
-            parkedVehicleToRestore.position.y = tableSurfaceY + 0.002 + CAPTURE_PARKED_LIFT_OFFSET_Y;
             orientCaptureVehicleTowardBoardCenter(parkedVehicleToRestore, boardLookTargetRef.current ?? new THREE.Vector3());
           }
           if (isDroneAttack && parkedDronePayload?.isObject3D) {
