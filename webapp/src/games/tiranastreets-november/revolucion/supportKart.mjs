@@ -275,7 +275,7 @@ function patrol(s,dt) {
   const {crowd,field,director,camera}=s.session;
   let rear=Infinity;
   for (const a of crowd.agents) {
-    if (a.unit==='fnsh' && !a.hidden && !a.knockedOut && !a.limping && !a.evac &&
+    if (a.unit==='fnsh' && !a.hidden && !a.boarding && !a.knockedOut && !a.limping && !a.evac &&
         a.visible!==false && a.bayIndex<0 && a.fleetSlot<0 && !a.duel.withdraw)
       rear=Math.min(rear,a.z);
   }

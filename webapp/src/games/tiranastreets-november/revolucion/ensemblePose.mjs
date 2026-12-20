@@ -109,7 +109,7 @@ export function streetPose() {
   return {
     sprint:0,gait:0,cycle:0,brace:0,unwind:0,settle:0,pivot:0,lateral:0,
     care:0, temple:0, limp:0, assist:0, assistSpan:0, assistSide:0, collapsed:0,
-    dropped:false, limping:false, escort:false, supportGrip:0, link:-1, inside:0,
+    dropped:false, limping:false, escort:false, supportGrip:0, link:-1, inside:0, duck:0, passage:false,
     partnerId:-1, pairTime:0, pairYaw:0, pairEffort:0,
     active:false, warn:0, advance:0, cover:0, retreat:0, fatigue:0, breath:0, beacon:0,
     pair:0, held:0, reach:0, effort:0, tug:0, span:0, yaw:0, glance:0, nod:0, lean:0
@@ -172,6 +172,8 @@ export function sampleStreetPose(out, a, agents, contact, elapsed, dt, calm, bea
   const patient=a.evac && agents?.[a.evac.patient];
   out.dropped=!!(a.equipmentDropped || a.knockedOut);
   out.limping=!!a.limping;
+  out.duck=a.duck || 0;
+  out.passage=!!a.boarding;
   out.escort=!!patient?.limping;
   out.collapsed=a.knockedOut ? smooth((1.3-v.fall)/.42)*smooth(v.fall/.68) : 0;
   const release=gripFade(patient);
@@ -201,7 +203,7 @@ export function sampleStreetPose(out, a, agents, contact, elapsed, dt, calm, bea
       out.assistSpan=Math.min(.66,Math.max(.32,-dx*sn-dz*c));
     }
   }
-  const busy = !!(a.evac || a.limping || out.dropped || v?.action || v?.fall || v?.stun || v?.panelHit || partner ||
+  const busy = !!(a.boarding || a.evac || a.limping || out.dropped || v?.action || v?.fall || v?.stun || v?.panelHit || partner ||
     owner || a.id===contact?.releasedId);
   const mode = !busy && officer && !v?.withdraw ? v?.brain?.mode : '';
   // The travelling star can finish a gesture just as another animation
@@ -245,7 +247,7 @@ export function sampleStreetPose(out, a, agents, contact, elapsed, dt, calm, bea
     smooth(injury.remaining/.59)*(.54+.46*smooth((injury.load||0)/.55));
   out.temple=injury?.kind==='dazed' || injury?.kind==='eyes' ? out.care : 0;
   out.limp=injury?.kind==='limp' || injury?.kind==='fall' ? out.care : 0;
-  out.active = out.limping || out.dropped || Math.max(out.assist,out.care,Math.abs(out.glance),out.nod,Math.abs(out.lean),out.warn,out.advance,out.cover,out.retreat,out.fatigue,out.pair,out.held,out.beacon)>.01;
+  out.active = !!a.boarding || out.limping || out.dropped || Math.max(out.assist,out.care,Math.abs(out.glance),out.nod,Math.abs(out.lean),out.warn,out.advance,out.cover,out.retreat,out.fatigue,out.pair,out.held,out.beacon)>.01;
   officerCue(out,a,contact,elapsed,calm);
   return out;
 }

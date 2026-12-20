@@ -653,6 +653,12 @@ function constrain(d, actor) {
 }
 
 function affect(d,s,a,p,dt) {
+  if (a.boarding) {
+    p.prevX=a.x;
+    p.prevZ=a.z;
+    p.surge=undefined;
+    return;
+  }
   if (d.zones.length || p.surge) {
     const previous=p.surge;
     applySurgeZone(s,a,p,dt);
@@ -753,7 +759,7 @@ export function finishArcade(s,dt) {
     }
     if (!v.action) v.facing = -a.yaw;
     if (!v.brain) v.guard = a.shield || 0;
-    constrain(d,a);
+    if (!a.boarding) constrain(d,a);
   }
   constrain(d,s.player);
   thinkArcade(s,dt,(actor) => {

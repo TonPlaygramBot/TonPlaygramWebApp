@@ -297,7 +297,7 @@ function createBatches(scene: THREE.Group, people: Person[], officers: Officer[]
       actor.setMorphAt(index,proxy);
       if (equipped) {
         if (batons) batons.setMatrixAt(batons.count++,panel.multiplyMatrices(transform.matrix,socket));
-        if (cue.assist || cue.limping) panel.makeRotationY(Math.PI).setPosition(0,1.03,.299);
+        if (a.boarding || cue.assist || cue.limping) panel.makeRotationY(Math.PI).setPosition(0,1.03,.299);
         else if (panelActive) {
           panel.makeRotationFromEuler(panelEuler.set(panelPose.pitch,panelPose.yaw,panelPose.roll,'YXZ'));
           panel.setPosition(panelPose.x,panelPose.y,panelPose.z);
@@ -587,7 +587,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       // budget. Beyond the street, their red silhouette uses the atlas.
       const striking = a.faction==='police' && (a.duel?.action?.variant==='jab' ||
         contact?.baton?.ownerId===a.id && contact.baton.age>=0);
-      const priority = striking ? .08 : a.evac || a.knockedOut || a.limping ? .07 : a.helper ? .065 : a.receiving || a.together ? .12 :
+      const priority = a.boarding ? .025 : striking ? .08 : a.evac || a.knockedOut || a.limping ? .07 : a.helper ? .065 : a.receiving || a.together ? .12 :
         a.injury || a.eyeSting ? .24 : a.frontRow===0 ? .25 : a.frontRow!=null ? .68 : 1;
       pose.distance = pose.beacon ? -1 : Math.min(distance,eye) *
         Math.min(priority,involved ? .18 : performing ? .34 : pose.slot ? .72 : 1);
@@ -641,7 +641,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       const steadying = a.supportFor>=0 && !a.duel?.action && !involved && !waterFall ?
         smoothstep(a.together,0,.34) : 0;
       const stumbling = a.state === 'stumble' || a.state === 'recover';
-      const engaged = cue.dropped || cue.limping || stumbling || !!involved || !!cue.beacon || posing(a.duel) || !!a.duel?.panelHit ||
+      const engaged = !!a.boarding || cue.dropped || cue.limping || stumbling || !!involved || !!cue.beacon || posing(a.duel) || !!a.duel?.panelHit ||
         !!(cue.assist || cue.care || a.aiding || a.eyeSting || a.injury || waterFall || a.receiving || steadying || a.careRest);
       const down = calm ? 0 : fallPose(waterFall || a.duel?.fall);
       const fall = calm || down ? 0 : a.state === 'stumble' ? smoothstep(a.stateTime,0,.42) :
@@ -702,7 +702,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
         const rally = a.duel?.reach ? .64 : pose.rally;
         // The distant atlas can lean and turn without another morph key.
         const shift=calm || travelling || !cue.active ? 0 : 1;
-        batches.add(a,pose.colour,floor,pitch+.84*down-.18*shift*cue.nod,roll+.22*down+.05*shift*cue.lean,
+        batches.add(a,pose.colour,floor+a.boardRise,pitch+.84*down-.18*shift*cue.nod-.18*a.duck,roll+.22*down+.05*shift*cue.lean,
           pose.stride,rally,pose.phase,yaw+.18*shift*cue.glance,calm,cue,pose.x,pose.z);
         shadows.push(pose);
         continue;
@@ -712,7 +712,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       const {group} = actor;
       group.visible = true;
       if (a.wet || rain) wet.push(group);
-      group.position.set(pose.x,floor,pose.z);
+      group.position.set(pose.x,floor+a.boardRise,pose.z);
       group.rotation.set(pitch,yaw,roll,'YXZ');
       // Test the player-to-lens corridor in camera space. A nearby placard
       // can mask the whole action on a phone even when its owner stands aside.
@@ -797,7 +797,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
         const gait = a.motion ?? a.gait;
         const stride = gait ? visibleStride(gait,calm) : Math.min(1,Math.hypot(a.vx,a.vz)/1.75);
         const phase = gait ? gait.cycle*phases : (a.phase+march.elapsed*4)%phases;
-        batches.add(a,colour(a.id),street.y,0,0,stride,marcherBeat(a,march.elapsed,calm),
+        batches.add(a,colour(a.id),street.y+a.boardRise,-.18*a.duck,0,stride,marcherBeat(a,march.elapsed,calm),
           phase,a.yaw+street.yaw,calm,distantCue,x,z);
         remaining--;
       }

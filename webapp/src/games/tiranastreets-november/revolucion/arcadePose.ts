@@ -196,7 +196,10 @@ export function createArcadePose(
     const walking=cue?.escort ? assist : supported;
     const inward=cue?.inside || 1;
     const crouch=cue?.escort ? 0 : assist;
-    const sling=limping ? 1 : assist;
+    const duck=cue?.duck ?? 0;
+    // Keep the shield on the back as the helper lets go of the patient.
+    // Moving it to the hand here would sweep it through the open panel.
+    const sling=limping || cue?.passage ? 1 : assist;
     const retreat = cue?.retreat ?? 0, fatigue = cue?.fatigue ?? 0, breath = cue?.breath ?? 0;
     const role = player ? 'player' : owner && !batonAction ? 'owner' : attending ? 'attending' : paired ? 'marcher' : '';
     const contest = contestFrame(struggle,contact,role,calm,previous);
@@ -265,7 +268,7 @@ export function createArcadePose(
       toss ? -.96*anticipate+.87*wind*(1-release) :
       anticipate - .82*Math.sin(Math.PI*(active+release)*.5);
     const recoil = motion * (react*.30 + fall*.38 - .079*body.settle);
-    const sink = .041*gait+.058*run+.051*steady+.047*unwind+.066*settle;
+    const sink = .041*gait+.058*run+.051*steady+.047*unwind+.066*settle+.155*duck;
     const drop = sink + .64*fall*(dropped ? 1 : motion) + motion * (.065*guard + .035*react + .042*body.catch + .045*anticipate + .04*seat) + brace + .019*join;
     group.getWorldQuaternion(orientation);
     if (drop) {
@@ -293,6 +296,9 @@ export function createArcadePose(
             // Preserve that pitch and lift the ankle by the sole offset.
             const toe = .006*Math.abs(wave)+.043*Math.max(0,-sign*wave)**2;
             anchor.y = lerp(anchor.y,.104+toe+lift*(.071+.135*run),gait);
+            // Bring the leading boot clear of the running board without
+            // offsetting both feet from the simulated floor together.
+            anchor.y += .15*lift*duck*gait;
             anchor.z = lerp(anchor.z,-sign*wave*(.228+.09*run)*(1-.72*Math.abs(lateral)),gait);
             anchor.x += .13*lateral*sign*wave;
             if (limping && sign===inward) {
@@ -350,6 +356,11 @@ export function createArcadePose(
       for (const {shoulder,sign} of limbs) {
         if (shoulder) tilt(shoulder,0,.085*cue.lean,.14*sign*Math.max(0,-sign*cue.lean));
       }
+    }
+    if (duck) {
+      tilt(back,-.22*duck,0,0);
+      tilt(chest,-.135*duck,0,0);
+      tilt(head,-.16*duck,0,0);
     }
     if (crouch) {
       tilt(back,-.32*crouch,0,0);

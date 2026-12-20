@@ -1,7 +1,8 @@
 // Short, non-graphic recovery in Free Protest. All parties remain indexed
 // by the crowd. There are no temporary actors or timers outside its clock.
 import { dropEquipment } from './equipmentDrops.mjs';
-import { vanBay, vanLit } from './parkedVan.mjs';
+import { canBoard, handoff, kerbZ, startBoarding, stepBoarding } from './vanBoarding.mjs';
+export { handoff };
 const duration=6.4;
 const release=.74;
 // Stay one body width apart. The pull itself adds a lead along the lane,
@@ -12,12 +13,13 @@ const distance2=(a,b)=>(a.x-b.x)**2+(a.z-b.z)**2;
 export function rescueState() {
   return {knockedOut:0, limping:false, supportGrip:0, equipmentDropped:false,
     extraction:0, careTime:0, routeAge:0, delivered:false,
+    boarding:0, boardX:0, boardZ:0, boarded:false, leaving:false, boardRise:0, duck:0,
     evac:/** @type {{patient:number,wing:number,grip:number}|null} */(null),
     crew:/** @type {number[]} */([]), rescueZ:0, retreating:false};
 }
 
 export function unavailableOfficer(a) {
-  return !!(a?.limping || a?.knockedOut || a?.equipmentDropped || a?.evac);
+  return !!(a?.limping || a?.knockedOut || a?.equipmentDropped || a?.evac || a?.boarding);
 }
 
 export function legInjury(s,a) {
@@ -53,7 +55,7 @@ function startRescue(s,a,limp) {
 
 function free(a,s) {
   const c=s.contact,v=a.duel;
-  return a.side<0 && v && !a.knockedOut && !a.limping && !a.held && !a.paired && !a.hidden && a.visible!==false &&
+  return a.side<0 && v && !a.boarding && !a.knockedOut && !a.limping && !a.held && !a.paired && !a.hidden && a.visible!==false &&
     !a.injury && !a.eyeSting && !a.slipping && !a.relocating && !a.divert && !a.lightStep &&
     !v.withdraw && !v.rejoin && !v.action && !v.stun && !v.fall && !v.reaction && !v.reach &&
     v.health>35 && a.stamina>18 && a.state!=='stumble' && a.state!=='recover' &&
@@ -64,7 +66,10 @@ function free(a,s) {
 function releaseCrew(p,agents) {
   for (const id of p.crew) {
     const a=agents[id];
-    if (a.evac?.patient===p.id) a.evac=null;
+    if (a.evac?.patient===p.id) {
+      a.evac=null;
+      a.boarding=0;
+    }
   }
   p.crew.length=0;
   p.supportGrip=0;
@@ -104,10 +109,6 @@ function recruit(crowd,p,s,nearby,clear) {
   }
 }
 
-// Stretcher access on the street-facing side of the parked FNSH van.
-// The van itself is on the pavement outside the movement boundary.
-// Unload at the kerb so no actor has to cross the invisible street edge.
-export const handoff = Object.freeze({x:-8.32,z:vanBay.z+vanBay.halfDepth*.60});
 const laneX = -3.8;
 const maxJourney=64;
 function turnTo(a,desired,dt,rate) {
@@ -120,12 +121,13 @@ function advance(p,agents,s,dt) {
   // Once abreast of the van, turn to the pavement with the shoulders
   // across the direction of travel. Both escorts must fit the same gap.
   const pulling=!p.limping && p.routeAge<1.7 && p.z>p.rescueZ+.2;
-  const approach=Math.abs(p.z-handoff.z)>1.1 && p.x>handoff.x+2;
+  const stopZ=kerbZ(s.duel.van);
+  const approach=Math.abs(p.z-stopZ)>1.1 && p.x>handoff.x+2;
   const goalX=pulling?p.x:approach?laneX:handoff.x;
-  const goalZ=pulling?p.rescueZ:handoff.z;
+  const goalZ=pulling?p.rescueZ:stopZ;
   const dx=goalX-p.x, dz=goalZ-p.z;
-  const near=distance2(p,handoff)<.25**2;
-  const ready=s.duel.van && !vanLit(s.duel.van,s.elapsed);
+  const near=(p.x-handoff.x)**2+(p.z-stopZ)**2<.25**2;
+  const ready=canBoard(s.duel.van,s.elapsed);
   if (!pulling && !near && Math.hypot(dx,dz)>.04) {
     const flip=p.limping?-1:1;
     turnTo(p,Math.atan2(dx*flip,dz*flip),dt,2.45);
@@ -149,11 +151,7 @@ function advance(p,agents,s,dt) {
       p.crew.every(id=>distance2(agents[id],p)<1.22**2))) return;
   p.routeAge+=dt;
   if (near) {
-    if (ready && !p.delivered) {
-      p.delivered=true;
-      p.extraction=1.8;
-      s.session.crowd.evacuated++;
-    }
+    if (ready) startBoarding(p,agents,s.duel.van);
     return;
   }
   // Hold short of the bay if the vehicle is temporarily unavailable.
@@ -175,6 +173,10 @@ export function stepRescue(crowd,frame,dt,nearby,clear) {
     if (p.side>0) break;
     if (!p.extraction) continue;
     const v=p.duel;
+    if (p.boarding) {
+      stepBoarding(p,crowd,s,dt,releaseCrew);
+      continue;
+    }
     p.careTime+=dt;
     p.lineGoal.x=p.x;
     p.lineGoal.z=p.z;
@@ -182,13 +184,16 @@ export function stepRescue(crowd,frame,dt,nearby,clear) {
       const a=crowd.agents[id];
       return !free(a,s) || a.evac?.patient!==p.id || !clear(s,p,a) || distance2(p,a)>49;
     })) releaseCrew(p,crowd.agents);
-    if (!p.crew.length && !p.delivered && p.extraction>2 && (crowd.tick+p.id)%8===0)
+    if (!p.crew.length && p.extraction>2 && (crowd.tick+p.id)%8===0)
       recruit(crowd,p,s,nearby,clear);
-    if (p.crew.length && !p.delivered) advance(p,crowd.agents,s,dt);
+    if (p.crew.length) advance(p,crowd.agents,s,dt);
+    // Once the door is reserved, only its clock may release these actors,
+    // including a group that reached the kerb on its last travel tick.
+    if (p.boarding) continue;
     // The initial recovery window remains bounded if a team never gets
     // there. An established grip buys travel time, also bounded in case
     // a moving obstruction closes a previously clear route.
-    const travelling=!p.delivered && p.crew.length && p.routeAge>0 && p.careTime<maxJourney;
+    const travelling=p.crew.length && p.routeAge>0 && p.careTime<maxJourney;
     p.extraction=Math.max(travelling?2.3:0,p.extraction-dt);
     if (!p.limping) {
       p.knockedOut=p.extraction;
@@ -205,10 +210,6 @@ export function stepRescue(crowd,frame,dt,nearby,clear) {
     v.rejoin=2.4;
     v.balance=p.balance=72;
     p.regroupRest=1.6;
-    if (p.delivered) {
-      v.health=Math.max(v.health,65);
-      p.stamina=Math.max(p.stamina,60);
-    }
   }
 }
 

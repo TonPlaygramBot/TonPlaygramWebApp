@@ -795,6 +795,14 @@ export function stepCrowd(crowd, frame, dt) {
   let responder = null, closest = cell * cell;
   for (const a of agents) {
     a.touching = a.startled = false;
+    // The passage runs outside the street grid. Neither project a person
+    // back onto the kerb nor insert an out-of-range cell into the row above.
+    if (a.boarding) {
+      a.cell=next[a.id]=-1;
+      a.playerTouch=false;
+      a.neighbours=a.impact=0;
+      continue;
+    }
     if (a.lightStep && (a.lightStep.ready <= frame.time || unavailableOfficer(a))) a.lightStep = undefined;
     if (a.held) {
       a.heldTime = Math.max(0, a.heldTime - dt);
@@ -832,6 +840,12 @@ export function stepCrowd(crowd, frame, dt) {
     heads[a.cell] = a.id;
   }
   for (const a of agents) {
+    if (a.boarding) {
+      if (a.motion) stepOfficerMotion(a,frame.blockers?.contact,dt,frame.player);
+      metrics.tension+=a.tension;
+      metrics.meanMorale+=a.morale;
+      continue;
+    }
     for (let row = a.cell - columns; row <= a.cell + columns; row += columns) {
       for (let key = row - 1; key <= row + 1; key++) {
         // Lists are descending by id. Stop on self to visit a pair only once.
