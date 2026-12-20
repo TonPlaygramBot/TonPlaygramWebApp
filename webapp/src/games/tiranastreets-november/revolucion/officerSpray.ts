@@ -1,14 +1,4 @@
 import * as THREE from 'three';
-import { sprayTiming } from './sprayTiming.mjs';
-
-// Align only the rendered officer during a confirmed spray. Ease from
-// the walking heading along the shorter arc, with no change to patrol AI.
-export function sprayYaw(yaw:number, officer:{x:number;z:number}, player:{x:number;z:number}, age:number) {
-  const {raise,emit,lower}=sprayTiming;
-  const amount=THREE.MathUtils.smoothstep(age,-raise,0)*(1-THREE.MathUtils.smoothstep(age,emit,emit+lower));
-  const turn=Math.atan2(officer.x-player.x,officer.z-player.z)-yaw;
-  return yaw+Math.atan2(Math.sin(turn),Math.cos(turn))*amount;
-}
 
 // Hold and arcade mist can overlap on different officers. All rigs share
 // the same jet geometry. Only a rig that actually sprays needs uniforms.

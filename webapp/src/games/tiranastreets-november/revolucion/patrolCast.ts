@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { solveHumanoidLimb } from '../street-career/humanoidRig.mjs';
-import { sampleStreetPose, streetPose } from './ensemblePose.mjs';
-import { sprayYaw } from './officerSpray';
+import { sampleStreetPose, sprayYaw, streetPose } from './ensemblePose.mjs';
 import type { OfficerContact } from './arcadePose';
 import type { begin } from './campaign.mjs';
 import type { loadPolice } from './police';
