@@ -4,17 +4,23 @@ import { ensureAccountId, getPlayerId } from '../../utils/telegram.js';
 import { gearFor, gameAt, giftsFor, recipients } from './gameGear.js';
 import { equipGear, selectedGear } from './gearSelection.js';
 import { GIFT_BY_ID } from '../../utils/nftGifts.js';
-import { gameTokenUrl } from './gameToken.js';
+import { gameThumbnail, fallbackToken } from './gameToken.js';
 import { createGiftCheckout, formatGiftPrice } from './giftCheckout.js';
 import GiftDialog from './GiftDialog.jsx';
 import './quickGifts.css';
 
 export function GameToken({ gift, className = '', alt = '' }) {
+  const thumb = gameThumbnail(gift);
+  if (!thumb) return null;
   return (
     <img
+      key={gift.id}
       alt={alt}
       className={`game-token ${className}`}
-      src={gameTokenUrl(gift)}
+      src={thumb.src}
+      style={{ objectPosition: thumb.position }}
+      loading="lazy"
+      onError={(event) => fallbackToken(event.currentTarget, gift)}
       decoding="async"
       draggable={false}
     />
@@ -292,7 +298,7 @@ export default function QuickGifts({
                   </button>
                 )}
               </div>
-              <div className="qg-grid">
+              <div className="qg-grid" key={query}>
                 {list.map((g) => {
                   const gear = gearFor(g.id);
                   return (
@@ -300,6 +306,7 @@ export default function QuickGifts({
                       type="button"
                       disabled={busy || uncertain}
                       key={g.id}
+                      style={{ '--qg-tint': g.color }}
                       aria-pressed={g.id === selected?.id}
                       onClick={() => {
                         select(g);
@@ -331,43 +338,46 @@ export default function QuickGifts({
                 {!selected ? (
                   <p>
                     {free
-                      ? 'Pick a gift, then cheer a computer player. Free, no collectible.'
-                      : 'Pick a gift, then tap the recipient to send.'}
+                      ? 'Pick a gift to cheer a computer player for free.'
+                      : 'Pick a gift, then tap a name to send.'}
                   </p>
                 ) : (
-                  <>
-                    <p>
-                      <b>{profile.title}</b> ·{' '}
-                      {free ? 'Free table reaction' : profile.label + ' · ' + profile.hint}
-                    </p>
-                    {outside ? (
+                  <p>
+                    <b>{profile.title}</b> ·{' '}
+                    {free ? 'Free table reaction' : profile.label + ' · ' + profile.hint}
+                  </p>
+                )}
+                {outside ? (
+                  selected && (
+                    <button
+                      disabled={busy || uncertain || !manual.trim()}
+                      type="button"
+                      onClick={() => deliver({ id: manual.trim(), name: manual.trim(), manual: true })}
+                    >
+                      Send {formatGiftPrice(selected.price)} TPG gift to {manual.trim() || 'account'}
+                    </button>
+                  )
+                ) : (
+                  <div className="qg-players">
+                    {seats.map((p) => (
                       <button
-                        disabled={busy || uncertain || !manual.trim()}
+                        key={`${p.index}-${p.id}`}
                         type="button"
-                        onClick={() => deliver({ id: manual.trim(), name: manual.trim(), manual: true })}
+                        className={p.practice ? 'qg-cheer' : 'qg-paid'}
+                        disabled={!selected || busy || uncertain}
+                        onClick={() => deliver(p)}
                       >
-                        Send {formatGiftPrice(selected.price)} TPG gift to {manual.trim() || 'account'}
+                        <strong>{p.name}</strong>
+                        <span>
+                          {p.practice
+                            ? 'Cheer · Free'
+                            : selected
+                              ? 'Send · ' + formatGiftPrice(selected.price) + ' TPG'
+                              : 'Send gift'}
+                        </span>
                       </button>
-                    ) : (
-                      <div className="qg-players">
-                        {seats.map((p) => (
-                          <button
-                            key={`${p.index}-${p.id}`}
-                            type="button"
-                            disabled={busy || uncertain}
-                            onClick={() => deliver(p)}
-                          >
-                            <strong>{p.name}</strong>
-                            <span>
-                              {p.practice
-                                ? 'Cheer · Free'
-                                : 'Send · ' + formatGiftPrice(selected.price) + ' TPG'}
-                            </span>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </>
+                    ))}
+                  </div>
                 )}
                 {busy && <span role="status">Sending…</span>}
                 {error && (

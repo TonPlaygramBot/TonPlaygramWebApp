@@ -1,6 +1,6 @@
 import { buildGameSculpture } from './gameSculpture';
 import { gearFor } from './gameGear.js';
-import { gameTokenUrl } from './gameToken.js';
+import { gameThumbnail, fallbackToken } from './gameToken.js';
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -231,8 +231,16 @@ export default function GiftViewer({ gift, original=false }: { gift: GiftDefinit
     } catch {cleanup();setUnavailable(true);}
     return cleanup;
   },[gift.id,original]);
+  const thumbnail = !original && gameThumbnail(gift);
   return <div className="gift-viewer-wrap">
     <div className="gift-viewer" ref={host} role="img" aria-label={`Interactive 3D model of ${name}`} style={{display:unavailable?'none':undefined}} />
-    {unavailable?<><img className="gift-viewer-fallback" src={original?giftArtworkUrl(gift):gameTokenUrl(gift)} onError={event => { const fallback = giftFallbackUrl(gift); if (event.currentTarget.src !== fallback) event.currentTarget.src = fallback; }} alt={name}/><p className="gift-muted">3D is unavailable on this device. Artwork is shown.</p></>:<div className="gift-viewer-help"><span>Drag to rotate · Pinch to zoom</span><button type="button" onClick={()=>reset.current()}>Reset view</button></div>}
+    {unavailable ? <>
+      {thumbnail ? <img key={gift.id} className="gift-viewer-fallback" alt={name}
+        style={{objectPosition: thumbnail.position, objectFit: 'cover', width: 'min(100%, 270px)', height: 'auto', aspectRatio: '1', marginInline: 'auto'}}
+        src={thumbnail.src} onError={event => fallbackToken(event.currentTarget, gift)} />
+      : <img key="original" className="gift-viewer-fallback" src={giftArtworkUrl(gift)}
+        onError={event => { const fallback = giftFallbackUrl(gift); if (event.currentTarget.src !== fallback) event.currentTarget.src = fallback; }} alt={name}/>}
+      <p className="gift-muted">3D is unavailable on this device. Artwork is shown.</p>
+    </> : <div className="gift-viewer-help"><span>Drag to rotate · Pinch to zoom</span><button type="button" onClick={()=>reset.current()}>Reset view</button></div>}
   </div>;
 }

@@ -18,6 +18,8 @@
   will-change: transform, opacity;
 }
 .tpg-flight > img {
+  object-fit: cover;
+  border-radius: 0;
   filter: drop-shadow(0 4px 5px #03081888);
 }
 .tpg-flight > i {
@@ -65,6 +67,7 @@
 }
 .tpg-flight-receipt > img {
   position: static;
+  flex-shrink: 0;
   width: 34px;
   height: 34px;
 }

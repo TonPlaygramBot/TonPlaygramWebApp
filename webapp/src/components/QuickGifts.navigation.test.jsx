@@ -283,3 +283,40 @@ it('a game can mount its own player in seat 1 and cheer seat 0 without touching 
   await render(null);
   expect(query('.tpg-flight')).toBeNull();
 });
+
+it('shows stable seats before choosing, distinguishes free cheers, and clears spend on search', async () => {
+  await render(popup());
+  const seat = query('.qg-players button.qg-paid');
+  const cheer = query('.qg-players button.qg-cheer');
+  expect(seat.disabled).toBe(true);
+  expect(cheer.disabled).toBe(true);
+  await tap('.qg-grid button');
+  expect(query('.qg-players button')).toBe(seat);
+  expect(seat.disabled).toBe(false);
+  expect(seat.textContent).toContain('200 TPG');
+  expect(cheer.textContent).toContain('Cheer · Free');
+  const field = query('.qg-search input');
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, 'double six');
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  expect(seat.disabled).toBe(true);
+  expect(query('.qg-grid strong').textContent).toBe('Double Six');
+  expect(query('.qg-grid img').src).toMatch(/tiles\.webp$/);
+  await tap('.qg-players button');
+  expect(sendGift).not.toHaveBeenCalled();
+});
+
+it('uses local game renders without a canvas and falls back to the same token if WebP fails', async () => {
+  await render(popup());
+  const images = [...document.querySelectorAll('.qg-grid img')];
+  expect(new Set(images.map(img=>img.src)).size).toBe(16);
+  expect(new Set(images.map(img=>img.src+img.style.objectPosition)).size).toBe(NFT_GIFTS.length);
+  expect(query('.qg-grid canvas')).toBeNull();
+  const first = images[0];
+  expect(first.loading || first.getAttribute('loading')).toBe('lazy');
+  await act(async () => first.dispatchEvent(new Event('error')));
+  expect(first.getAttribute('src')).toBe(gameTokenUrl(giftsFor('ludobattleroyal')[0]));
+  await tap('.qg-grid button');
+  expect(query('.qg-grid img').getAttribute('src')).toBe(first.getAttribute('src'));
+});
