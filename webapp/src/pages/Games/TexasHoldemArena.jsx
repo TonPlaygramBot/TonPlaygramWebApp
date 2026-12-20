@@ -537,6 +537,7 @@ function showTexasShowdownCards(three, award) {
 function setCardHighlight(mesh, highlighted) {
   if (!mesh?.userData) return;
   const desired = Boolean(highlighted);
+  if (mesh.userData.showdownBorder) mesh.userData.showdownBorder.visible = desired;
   const current = Boolean(mesh.userData.isHighlighted);
   if (desired === current) {
     return;
@@ -3588,6 +3589,19 @@ function TexasHoldemArena({ search, onSceneError }) {
       });
 
 
+      const frame = new THREE.Shape();
+      const hole = new THREE.Path();
+      const rect = (path, width, height) => {
+        const x = width / 2, y = height / 2;
+        path.moveTo(-x, -y).lineTo(x, -y).lineTo(x, y).lineTo(-x, y).closePath();
+      };
+      // This small physical border remains legible under bright venue lighting,
+      // without masking card faces or depending on emissive color contrast.
+      rect(frame, CARD_W + .02, CARD_H + .02);
+      rect(hole, CARD_W - .02, CARD_H - .02);
+      frame.holes.push(hole);
+      const showdownBorderGeometry = new THREE.ShapeGeometry(frame);
+      const showdownBorderMaterial = new THREE.MeshBasicMaterial({ color: '#ffd455', toneMapped: false });
       const communityMeshes = Array.from({ length: 5 }, (_, idx) => {
         const mesh = createCardMesh({ rank: 'A', suit: 'S' }, cardGeometry, faceCache, cardTheme);
         mesh.position.copy(
@@ -3599,6 +3613,11 @@ function TexasHoldemArena({ search, onSceneError }) {
         );
         mesh.visible = false;
         mesh.scale.setScalar(COMMUNITY_CARD_SCALE);
+        const border = new THREE.Mesh(showdownBorderGeometry, showdownBorderMaterial);
+        border.position.z = CARD_D / 2 + .001;
+        border.visible = false;
+        mesh.add(border);
+        mesh.userData.showdownBorder = border;
         mesh.castShadow = true;
         arenaGroup.add(mesh);
         return mesh;
@@ -3671,6 +3690,8 @@ function TexasHoldemArena({ search, onSceneError }) {
         faceCache,
         seatGroups,
         communityMeshes,
+        showdownBorderGeometry,
+        showdownBorderMaterial,
         potStack,
         potSeatStacks,
         potLabel,
@@ -4086,6 +4107,8 @@ function TexasHoldemArena({ search, onSceneError }) {
           disposeCardMaterials(mesh);
           mesh.removeFromParent();
         });
+        threeRef.current.showdownBorderGeometry.dispose();
+        threeRef.current.showdownBorderMaterial.dispose();
         threeRef.current.cardGeometry.dispose();
         threeRef.current.faceCache.forEach(texture => texture.dispose());
         threeRef.current.faceCache.clear();
