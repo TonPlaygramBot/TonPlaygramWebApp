@@ -1,6 +1,6 @@
 // A short co-operative arcade round. The invitation stores a fixed world
 // point, never an actor reference. Each colour token still has to reach it.
-import { pulseInterval } from './streetStatus.mjs';
+import { chorusInterval, chorusPulses } from './nova.mjs';
 import { nearbyActors } from './crowdSim.mjs';
 import { novaClearance, occupied } from './crowdLights.mjs';
 import { clearPath } from './arcadePhysics.mjs';
@@ -111,8 +111,8 @@ export function invite(s,leader,action,view,start) {
     if (kind==='nova') {
       v.pitch=Math.atan2(point.y-1.25,Math.hypot(x-a.x,z-a.z));
       // One shared beat, including when frames skip several simulation ticks.
-      act.wind=pulseInterval*2;
-      act.active=pulseInterval*6;
+      act.wind=chorusInterval*2;
+      act.active=chorusInterval*chorusPulses;
     } else {
       act.wind+=.085*chosen.length;
       if (kind==='ink') act.charge=.58;

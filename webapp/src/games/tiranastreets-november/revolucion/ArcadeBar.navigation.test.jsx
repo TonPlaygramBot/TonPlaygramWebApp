@@ -206,20 +206,20 @@ test('a Nova gesture survives spending the last charge and permits steering afte
   player.action = {...kits.nova, phase: 'active', pulses: 1, age: .24};
   render();
   const snapshot = arcadeHUD(state);
-  expect(host.querySelector('.rv-tag-feedback').textContent).toContain('19/20');
-  expect(host.querySelectorAll('.rv-tag-ring path[stroke=currentColor]')).toHaveLength(19);
+  expect(host.querySelector('.rv-tag-feedback').textContent).toContain('23/24');
+  expect(host.querySelectorAll('.rv-tag-ring path[stroke=currentColor]')).toHaveLength(23);
   pointer(tag, 'pointermove', 3, 320, 450);
   pointer(tag, 'pointerup');
   player.action.pulses = 4;
   render();
   expect(snapshot.action.pulses).toBe(1);
-  expect(host.querySelector('.rv-tag-feedback').textContent).toContain('16/20');
+  expect(host.querySelector('.rv-tag-feedback').textContent).toContain('20/24');
   pointer(tag, 'pointerdown', 4);
   pointer(tag, 'pointermove', 4, 240, 450);
   pointer(tag, 'pointerup', 4);
   player.action.pulses = novaPulses;
   render();
-  expect(host.querySelector('.rv-tag-feedback').textContent).toContain('0/20');
+  expect(host.querySelector('.rv-tag-feedback').textContent).toContain('0/24');
   pointer(tag, 'pointerdown', 5);
   pointer(tag, 'pointermove', 5, 200, 250);
   pointer(tag, 'pointerup', 5);
@@ -245,7 +245,7 @@ test('active chain counts down, the score stays visible and the record survives 
   expect(host.querySelector('.rv-kit-record').textContent).toBe('Rekord ×8');
 });
 
-test('a tap and a later drag steer one Nova through twenty pulses in the campaign', () => {
+test('a tap and a later drag steer one Nova through twenty-four pulses in the campaign', () => {
   state = begin(0);
   const d = state.duel;
   const start = d.player.ammo.nova;
@@ -263,7 +263,7 @@ test('a tap and a later drag steer one Nova through twenty pulses in the campaig
   pointer(tag, 'pointerdown');
   pointer(tag, 'pointerup');
   advance(18);
-  expect(host.querySelector('.rv-tag-feedback').textContent).toContain('19/20');
+  expect(host.querySelector('.rv-tag-feedback').textContent).toContain('23/24');
   const yaw = d.yaw;
   pointer(tag, 'pointerdown', 6);
   pointer(tag, 'pointermove', 6, 350, 500);
@@ -271,7 +271,7 @@ test('a tap and a later drag steer one Nova through twenty pulses in the campaig
   advance(Math.ceil((kits.nova.wind + kits.nova.active)/tick) - 18);
   expect(d.yaw).toBeGreaterThan(yaw);
   expect(d.player.action.pulses).toBe(novaPulses);
-  expect(host.querySelector('.rv-tag-feedback').textContent).toContain('0/20');
+  expect(host.querySelector('.rv-tag-feedback').textContent).toContain('0/24');
   advance(54);
   expect(d.held).toBe(false);
   expect(d.player.action).toBeNull();

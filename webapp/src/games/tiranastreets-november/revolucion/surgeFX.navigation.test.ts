@@ -9,6 +9,7 @@ import { createSurgeFX } from './surgeFX';
 import { novaFrame } from './arcadeGrip.mjs';
 import { starStart, starSpacing, starCount } from './festivalStick';
 import { pulseInterval } from './streetStatus.mjs';
+import { novaFlight, novaColour } from './nova.mjs';
 
 const start = () => ({
   elapsed: 1.4,
@@ -97,23 +98,57 @@ it('follows every pulse of a full charge and clears after a kit change', () => {
   commandArcade(state, { type: 'down' });
   commandArcade(state, { type: 'up' });
   const seen = new Set<number>();
+  const launched = new Map<number,number>();
   const duration = kits.nova.wind + kits.nova.active + kits.nova.follow + kits.nova.recovery;
   for (let i = 0; i < Math.ceil((duration+.2)/tick); i++) {
     step(state, { x: 0, y: 0, action: false, sprint: false }, tick);
     fx.update(state, false);
+    for (const b of state.duel.shots) {
+      if (b.kind!=='nova' || launched.has(b.action.id)) continue;
+      const beat=launched.size;
+      expect(b.action.novaBeat).toBe(beat);
+      expect(b.action.time).toBeCloseTo(kits.nova.wind+beat*pulseInterval,2);
+      expect(b.gravity).toBe(2*novaFlight(beat).lift);
+      launched.set(b.action.id,beat);
+    }
     for (const impact of state.duel.effects) {
       if (impact.kind !== 'nova' || seen.has(impact.id)) continue;
+      expect(impact.novaBeat).toBe(launched.get(impact.id));
       expect(pool('Stardust').count).toBeGreaterThan(0);
       expect(pool('Nova').count).toBe(1);
       seen.add(impact.id);
     }
   }
   expect(seen.size).toBe(novaPulses);
+  expect(launched.size).toBe(24);
   commandArcade(state, { type: 'select', kind: 'ink' });
   step(state, { x: 0, y: 0, action: false, sprint: false }, tick);
   fx.update(state, false);
   expect(fx.group.visible).toBe(false);
   expect(fx.group.children.every(m => (m as T.InstancedMesh).count === 0)).toBe(true);
+});
+
+it('opens a skyward shot on its flight clock without creating a contact, zone or point',()=>{
+  const state=begin(0,false,{...preset('sandbox'),count:30});
+  commandArcade(state,{type:'select',kind:'nova'});
+  commandArcade(state,{type:'aim',x:0,y:.73});
+  commandArcade(state,{type:'down'});
+  commandArcade(state,{type:'up'});
+  const advance=()=>step(state,{x:0,y:0,action:false,sprint:false},tick);
+  for(let i=0;i<18;i++) advance();
+  const b=state.duel.shots.find(item=>item.action.novaBeat===0)!;
+  expect(b.life).toBeLessThan(1.3);
+  const time=b.life-b.age;
+  const end=new T.Vector3(b.x+b.vx*time,b.y+(b.vy-b.gravity*time/2)*time,b.z+b.vz*time);
+  commandArcade(state,{type:'cancel'});
+  for(let i=0;i<Math.ceil(time/tick);i++) advance();
+  const result=state.duel.effects.find(e=>e.id===b.action.id)!;
+  expect(result).toMatchObject({airburst:true,result:'miss',material:'',target:null,points:0});
+  expect(end.distanceTo(new T.Vector3(result.x,result.y,result.z))).toBeLessThan(.0001);
+  expect(state.duel.zones).toHaveLength(0);
+  expect(state.duel.score).toBe(0);
+  fx.update(state,false);
+  expect(pool('Stardust').count).toBeGreaterThan(0);
 });
 
 it('renders the flight, first impact, circle and final expiry from simulation time only', () => {
@@ -171,6 +206,26 @@ it('leaves fire visible without a red or yellow pavement decal in Free Protest',
     fx.update(s,calm);
     expect(pool('Sun circles').count).toBe(1);
   }
+});
+
+it('follows a burning officer after the projectile expires and clears the uniform at extinction',()=>{
+  const frame=begin(0,false,preset('free'));
+  const officer=frame.duel.actors[0], v=officer.duel;
+  v.flareCue=4;
+  v.flareSources=[1];
+  fx.update(frame,false);
+  const lights=pool('Firelight'), first=origin(lights), count=lights.count;
+  expect(first.y).toBeGreaterThan(.55);
+  expect(count).toBeGreaterThan(0);
+  officer.x+=2;
+  v.flareSources.push(2);
+  fx.update(frame,false);
+  expect(lights.count).toBeGreaterThan(count);
+  expect(origin(lights).x-first.x).toBeCloseTo(2);
+  expect(pool('Sun circles').count).toBe(0);
+  v.flareCue=0;
+  fx.update(frame,false);
+  expect(fx.group.visible).toBe(false);
 });
 
 it('keeps attached effects on their moving props, without a second floor circle', () => {
@@ -288,6 +343,49 @@ it('animates a spherical bloom, delayed twin rings and a falling crown at the sa
   fx.update(s,true);
   expect(pool('Stardust').count).toBe(0);
   expect(pool('Firelight').count).toBe(2);
+});
+
+it('carries the player beat through six trajectories and eight colours despite interleaved contact IDs',()=>{
+  const hues=new Set<string>(), shapes=new Set<string>(), wakes=new Set<number>();
+  for (let beat=0;beat<novaPulses;beat++) {
+    const item=shot('nova'), profile=novaFlight(beat);
+    Object.assign(item.action,{id:4+beat*12,novaBeat:beat});
+    item.gravity=profile.lift*2;
+    s.duel.shots=[item];
+    s.duel.effects=[];
+    fx.update(s,false);
+    const lights=pool('Firelight'), trail=data(lights);
+    const tint=()=>lights.instanceColor!.array.slice(0,3);
+    const head=tint();
+    expect(head).toEqual(new Float32Array(new T.Color(novaColour(beat)).toArray()));
+    expect(trail[6]).toBe(4);
+    expect(trail[2]).toBeCloseTo(item.z-profile.wake*item.vz,5);
+    expect(trail[1]).toBeCloseTo(item.y-profile.wake*item.vy-profile.lift*profile.wake**2,5);
+    wakes.add(trail[2]);
+    hues.add(head.join());
+    const e={...effect('nova'),id:item.action.id,novaBeat:beat,age:.17,nx:.6,nz:-.8};
+    s.duel.effects=[e];
+    s.duel.shots=[];
+    fx.update(s,false);
+    expect(tint()).toEqual(head);
+    const sparks=data(pool('Stardust'));
+    // An unrelated actor's action must not change the outcome on replay.
+    e.id++;
+    fx.update(s,false);
+    expect(data(pool('Stardust'))).toEqual(sparks);
+    const ys=[];
+    for(let j=0;j<sparks.length;j+=16){
+      expect((sparks[j+12]-e.x)*e.nx+(sparks[j+14]-e.z)*e.nz).toBeLessThan(1e-5);
+      ys.push(sparks[j+13].toFixed(2));
+    }
+    if (beat<6) shapes.add(ys.join());
+    fx.update(s,true);
+    expect(pool('Stardust').count).toBe(0);
+    expect(lights.count).toBe(2);
+  }
+  expect(hues.size).toBe(8);
+  expect(wakes.size).toBe(6);
+  expect(shapes.size).toBe(6);
 });
 
 it('animates rising ember trails on the zone clock and drops them in reduced motion', () => {

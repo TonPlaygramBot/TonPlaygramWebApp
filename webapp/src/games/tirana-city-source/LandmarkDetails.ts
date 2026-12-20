@@ -94,9 +94,12 @@ export function landmarkDetails(profile:ReferenceProfile,edges:FacadeEdge[],heig
    for(let y=2;y<height-1;y+=style==='toptani'?6:4){
     if(style==='toptani'){
      for(let u=pitch/2;u<e.length;u+=pitch){
-      wall(e,glass,u,y+1.2,Math.min(3.8,e.length-.4),4.3,.14,.15);
-      wall(e,white,u,y-.95,4.4,.23,.8,.4);
-      for(let i=0;i<3;i++)wall(e,0xbac5c0,u-1.4+i*1.25,y+1.2,.5,4.3,.12,.29);
+      // Trim only the last partial bay. Full sills previously crossed the
+      // next wall on the short, curved return towards Xhorxh Bush.
+      const width=Math.min(4.4,e.length-(u-2.2)-.08),scale=width/4.4,centre=u-2.2+width/2;
+      wall(e,glass,centre,y+1.2,3.8*scale,4.3,.14,.15);
+      wall(e,white,centre,y-.95,width,.23,.8,.4);
+      for(let i=0;i<3;i++)wall(e,0xbac5c0,centre+(-1.4+i*1.25)*scale,y+1.2,.5*scale,4.3,.12,.29);
      }
     }else{
      wall(e,0x55595b,e.length/2,y,e.length,.55,.12,.1);

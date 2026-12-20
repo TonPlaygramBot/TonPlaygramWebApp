@@ -3,7 +3,7 @@ import { contestReadings, decideDistrict, startContest } from './districtContest
 import { conditionStride, createCondition } from './recovery.mjs';
 import { createSupplies, supplyLimits } from './streetSupplies.mjs';
 import { clearBays, createDistrictLife, leaveGathering, resumeGathering, opening } from './districtLife.mjs';
-import { createRide } from './cityRide.mjs';
+import { createFootTravel } from './cityRide.mjs';
 import { districts, toWorld, toLocal, directionsTo, refreshGuide, walkCity, leavesLane, gatheringAt } from './cityWalk.mjs';
 import { startStreetKit } from './streetKit.mjs';
 import { createTraffic } from './cityTraffic.mjs';
@@ -47,8 +47,8 @@ export function startTour(session, seed) {
     life:session.mode === 'free' ? createDistrictLife() : null,
     supplies:session.mode === 'free' ? createSupplies() : null,
     streetKit:session.mode === 'free' ? startStreetKit() : null,
-    ride:session.mode === 'free' ? createRide(district) : null,
-    district, seed, destination: -1, walking: false, y: 0,
+    ride:session.mode === 'free' ? createFootTravel() : null,
+    district, seed, destination: -1, guided: false, walking: false, y: 0,
     leftLane: false, joinSerial: 0, traffic: createTraffic(session.config.seed,session.mode === 'free'),
     kit: /** @type {import('./arcade.mjs').Kit | null} */ (null),
     aim: /** @type {{kind:string,pitch:number,travelPitch:number}|null} */ (null),
@@ -82,12 +82,26 @@ export function cityReadings(s) {
     district: t.district, destination: t.destination, walking: t.walking,
     nearby: t.nearby, heading: t.next.yaw - s.session.camera.yaw, distance: t.next.distance,
     origin, open, yaw:s.session.camera.yaw-districts[district].yaw,
-    bend:t.walking && t.destination>=0 ? t.bend : null,
+    bend:t.destination>=0 ? t.bend : null,
     get distances() {
       return distances ??= districts.map((_,i)=>directionsTo(district,origin,i,open).distance);
     },
     contest: contestReadings(t), completed: [...t.completed], rounds: t.rounds[t.district]
   };
+}
+
+// A map pin only changes directions. Keep the current encounter and all
+// held inputs until the actual boundary crossing. Photo walks and relay
+// legs still use explicit departures and stops.
+export function guideDistrict(s, destination) {
+  const t = s.tour;
+  if (!t?.life || s.outcome || !Number.isInteger(destination) ||
+      destination < -1 || destination >= districts.length) return false;
+  if (t.report && t.report.district !== destination) stopReport(s);
+  t.destination = !t.walking && destination === t.district ? -1 : destination;
+  t.guided = t.destination >= 0;
+  refresh(s);
+  return true;
 }
 
 // A natural exit and a menu departure share the same transition. Suspend
@@ -136,6 +150,7 @@ export function walkOut(s, destination = -1) {
     t.walking = true;
   }
   if (t.report && t.report.district!==destination) stopReport(s);
+  t.guided = false;
   t.destination = destination;
   refresh(s);
   return true;
@@ -146,9 +161,11 @@ export function walkOut(s, destination = -1) {
 // a departure point. A wall or a pending arrest keeps the normal collision.
 export function tryLeave(s, previousX, previousZ) {
   const t = s.tour, p = s.player;
-  if (!t || t.walking || (p.x === previousX && p.z === previousZ) || !leavesLane(t.district,p,!!t.ride)) return false;
-  if (!walkOut(s)) return false;
-  const moved = walkCity(t.district, {x:previousX,z:previousZ}, p,!!t.ride);
+  if (!t || t.walking || (p.x === previousX && p.z === previousZ) || !leavesLane(t.district,p,!!t.ride,!!t.life)) return false;
+  const guided = t.guided;
+  if (!walkOut(s,guided ? t.destination : -1)) return false;
+  t.guided = guided;
+  const moved = walkCity(t.district, {x:previousX,z:previousZ}, p,!!t.ride,true,!!t.life);
   p.x = moved.x;
   p.z = moved.z;
   t.y = moved.y;
@@ -166,7 +183,7 @@ export function stepWalk(s, input, dt, create) {
   const speed = conditionStride(t.care) * (s.sprinting ? 7.6 : 4.2) / Math.max(1,magnitude);
   const ease = 1 - Math.exp(-12*dt);
   const vx = p.vx + (x*speed - p.vx) * ease, vz = p.vz + (-y*speed - p.vz) * ease;
-  const moved = clearBays(t,p,walkCity(t.district, p, {x:p.x+vx*dt, z:p.z+vz*dt},!!t.ride));
+  const moved = clearBays(t,p,walkCity(t.district, p, {x:p.x+vx*dt, z:p.z+vz*dt},!!t.ride,true,!!t.life));
   p.vx = (moved.x - p.x) / dt;
   p.vz = (moved.z - p.z) / dt;
   p.x = moved.x;
@@ -174,12 +191,11 @@ export function stepWalk(s, input, dt, create) {
   t.y = moved.y;
   if (u.camera.kind === 'first') u.playerYaw = -u.camera.yaw;
   else if (Math.hypot(p.vx,p.vz) > .12) u.playerYaw = Math.atan2(-p.vx,-p.vz);
-  if (!t.leftLane && leavesLane(t.district, p,!!t.ride)) t.leftLane = true;
-  // A marked route may pass through several gatherings en route to its
-  // chosen ring. Preserve the explicit Join control for those walks.
-  if (create && t.destination < 0 && !s.contact.risk) {
+  if (!t.leftLane && leavesLane(t.district, p,!!t.ride,!!t.life)) t.leftLane = true;
+  // Skip intermediate gatherings on a pinned route.
+  if (create && (t.destination < 0 || t.guided) && !s.contact.risk) {
     const i = gatheringAt(t.district, p, !t.leftLane);
-    if (i >= 0 && enter(s,create,i,true)) return;
+    if (i >= 0 && (!t.guided || i === t.destination) && enter(s,create,i,true)) return;
   }
   if ((t.time -= dt) <= 0) refresh(s);
 }
@@ -190,6 +206,7 @@ export const actionGoal = 5;
 export function scoreTour(s,dt=0) {
   const t = s.tour;
   if (!t || t.walking) return;
+  if (t.guided && (t.time -= dt) <= 0) refresh(s);
   const u = s.session, i = t.district;
   t.rounds[i] = u.rounds;
   t.progress[i] = u.progress;
@@ -310,7 +327,7 @@ function enter(s, create, i, automatic) {
   next.duel.player.ammo = {...s.duel.player.ammo};
   next.duel.bob = s.duel.bob;
   next.duel.shake = s.duel.shake;
-  Object.assign(t,{walking:false, district:i, y:0, destination:-1, nearby:-1, leftLane:false, kit:null, aim:null});
+  Object.assign(t,{walking:false, guided:false, district:i, y:0, destination:-1, nearby:-1, leftLane:false, kit:null, aim:null});
   if (t.streetKit) t.streetKit.marks.length = 0;
   refreshGuide(t,next.player);
   t.joinSerial++;

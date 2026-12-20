@@ -3,6 +3,7 @@ import { festivalGrain } from './festivalGlow';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { gripPoint, type Effect, type Shot, type ArcadePose, type startArcade } from './arcade.mjs';
 import { novaFrame } from './arcadeGrip.mjs';
+import { novaAnswer, novaColour, novaFlight } from './nova.mjs';
 import { festivalStick, starCount, starStart, starSpacing } from './festivalStick';
 
 type Frame = { player: { x: number; z: number }; duel: ReturnType<typeof startArcade>; elapsed?: number; session?: { mode:string } | null };
@@ -17,7 +18,6 @@ const sun = 0xffc24f, ember = 0xff500e, rose = 0xff367b, white = 0xfff7c4, aqua 
 const maxShots = 32, maxCarriers = 9, maxZones = 6;
 const spriteBudget = 672, sparkBudget = 528;
 const sparkColors = [white, sun, rose, ember, sun, aqua];
-const novaColors = [0xff384b, 0x31d7ff, 0xfeac26, 0xc84dff];
 const willow = (spread:number, age:number, rise:number) => 4*rise*spread*(1-spread) - 3.2*age*age;
 
 // A festival light and a blown-glass flask with a round seal. Pack all
@@ -115,7 +115,7 @@ export function crystal(capacity = maxShots + maxCarriers) {
 
 // A single camera-facing draw contains smoke, curling flame, soft haloes
 // and bright star cores. Columns store per-instance data, not orientation.
-const smoke = 0, fire = 1, halo = 2, gleam = 3, streak = 4, bloom = 5;
+const smoke = 0, fire = 1, halo = 2, gleam = 3, streak = 4, bloom = 5, reflection = 6;
 function sprites(grain: T.DataTexture) {
   const m = new T.ShaderMaterial({
     transparent: true, depthWrite: false, toneMapped: false,
@@ -131,7 +131,11 @@ function sprites(grain: T.DataTexture) {
         phase = instanceMatrix[0].z;
         mode = instanceMatrix[1].z;
         tint = instanceColor;
-        if (mode > 3.5 && mode < 4.5) {
+        if (mode > 5.5) {
+          // A diffuse pool of reflected light on the road travels with
+          // the comet. Keep it in this same batch, even on mobile.
+          eye += modelViewMatrix * vec4(p.x*instanceMatrix[0].x,0.,-p.y*instanceMatrix[1].y,0.);
+        } else if (mode > 3.5 && mode < 4.5) {
           vec4 tail = modelViewMatrix * vec4(instanceMatrix[0].xyz,1.);
           vec4 tangent = eye-tail;
           eye = mix(tail,eye,uv.x);
@@ -210,6 +214,8 @@ function sprites(grain: T.DataTexture) {
           float glow = 1.-smoothstep(.08,1.,transverse);
           a = smoothstep(0.,.71,u) * (.56*glow+.44*core) * feather;
           c = mix(c,vec3(1.,.99,.78),core*(.27+.73*u));
+        } else if (mode > 5.5) {
+          a = exp(-4.6*d)*feather;
         } else {
           // Expanding scalloped rim with a core that cools before its edge.
           float theta = atan(p.y,p.x);
@@ -368,7 +374,7 @@ function buildPool(group: T.Group) {
     const matrix = pose.matrix.elements;
     const beat = calm ? 0 : Math.max(0,(a?.pulses ?? 0)-1);
     const row = beat % starCount;
-    const shade = novaColors[beat % novaColors.length];
+    const shade = novaColour(beat);
     const r = .102 + frame.pulse * .047;
     const band = starStart + row*starSpacing;
     light(halo, x-matrix[8]*band, y-matrix[9]*band, z-matrix[10]*band,
@@ -381,21 +387,27 @@ function buildPool(group: T.Group) {
     const { x, y, z, kind, age, vx, vy, vz, gravity = 0 } = item;
     if (!isSurge(kind) || age < 0 || age >= item.life) return;
     const nova = kind === 'nova';
-    const shade = nova ? novaColors[item.action.id % novaColors.length] : ember;
+    const beat = item.action.novaBeat ?? item.action.id;
+    const flight = nova && !item.action.group ? novaFlight(item.action.novaBeat ?? 0) : null;
+    const shade = nova ? novaColour(beat) : ember;
     const t = calm ? 0 : age;
     if (!calm && age > 0) {
       // Sample the actual path backwards, stopping at the release pose.
-      const lagTime = Math.min(age, nova ? .107 : .082);
+      const wake = flight?.wake ?? (nova ? .107 : .082);
+      const lagTime = Math.min(age, wake);
       trail(x, y, z, x - vx * lagTime, y - vy * lagTime - .5 * gravity * lagTime * lagTime,
-        z - vz * lagTime, nova ? .124 : .052, .96, shade, gravity*lagTime*lagTime/8);
+        z - vz * lagTime, flight?.width ?? (nova ? .124 : .052), .96, shade, gravity*lagTime*lagTime/8);
       // A loose cone in the plane across the velocity. Falling grit below
       // the path must stay behind the projectile even at a steep elevation.
       const speed = Math.hypot(vx,vy,vz) || 1;
       const horizontal = Math.hypot(vx,vz);
       const sx = horizontal ? -vz/horizontal : 1, sz = horizontal ? vx/horizontal : 0;
+      const twist = flight?.shape==='rings';
+      const fork = twist || flight?.shape==='fan';
+      const rain = flight?.shape==='willow' || flight?.shape==='palm';
       const n = item.action.group ? 3 : nova ? 8 : 6;
       for (let i = n; i > 0; i--) {
-        const lag = i * (item.action.group ? .024 : .013);
+        const lag = i * (item.action.group ? .024 : flight ? wake/n : .013);
         if (lag > age) continue;
         const u = i / (n + 1);
         const ax = x - vx * lag, az = z - vz * lag;
@@ -403,25 +415,45 @@ function buildPool(group: T.Group) {
         const radius = (nova ? .194 : .097) * (1 - .48 * u);
         if (nova || i%2) light(halo, ax, ay, az, radius, radius, .55*(1-u), t, i>1 ? shade : sun);
         if (i % 2 === 0) {
-          const a = item.action.id + t*8 + i*2.4;
-          const side = .17*u*cos(a), up = .17*u*sin(a);
+          // Detached points flare out across the direction of travel.
+          // The split tails rotate, while hanging gold tips cool and drop.
+          const a = twist ? age*13+i*PI/2 : fork ? (i-1)*PI/4 : beat+t*8+i*2.4;
+          const side = (fork ? .39 : .17)*u*cos(a);
+          const up = (fork ? .41 : .17)*u*sin(a) - (rain ? .29*u*u : 0);
           const ex = ax + sx*side - sz*vy/speed*up;
           const ey = ay + horizontal/speed*up - 4.9*lag*lag;
           const ez = az + sz*side + sx*vy/speed*up;
-          const hue = i%4 ? white : shade;
+          const hue = rain ? sun : i%4 ? white : shade;
           spark(ex,ey,ez,a,.016*(1-.5*u),1.76,hue);
-          if (nova) {
+          if (fork) {
+            // A pair of curling wakes for the rings, four straight
+            // diverging filaments for the fan. All end on the same tip.
+            const bend=twist ? (i%4 ? .19 : -.19)*u : 0;
+            trail(x,y,z,ex,ey,ez,.067,.91,i%4 ? shade : twist ? aqua : sun,bend);
+          } else if (nova) {
             // End each short offshoot before the launch point.
-            const dt = Math.min(age-lag,.008);
-            trail(ex,ey,ez,ex-vx*dt,ey-vy*dt,ez-vz*dt,.035,.83*(1-u*u),hue);
+            const dt = Math.min(age-lag,rain ? .028 : .008);
+            trail(ex,ey,ez,ex-vx*dt,ey-vy*dt-.5*gravity*dt*dt,ez-vz*dt,
+              .035,.83*(1-u*u),hue,rain ? .03 : 0);
+            if (flight?.shape==='star') light(gleam,ex,ey,ez,.096,.096,1-.48*u,0,hue);
+            if (rain) {
+              const lift=flight?.shape==='willow' ? .14 : -.07;
+              trail(ex,ey,ez,ax+vx*lag*.54,ay+vy*lag*.54,az+vz*lag*.54,.056,.87,hue,lift*u);
+            }
           } else light(smoke,ax,ay+.12*u,az,.06+.14*u,.1+.09*u,.5*(1-u),a,0x624546);
         }
       }
     }
     if (!nova) return bottle(x, y, z, Math.atan2(-vx,-vz), .1-t*8.2, t*4,
       Math.min(.135,.01*Math.hypot(vx,vz))*smoothstep(t,0,.052));
-    light(halo, x, y, z, .29, .29, .97, t, shade);
-    light(gleam, x, y, z, .175, .17, 1, t, sun);
+    const head = calm || !flight ? .29 : .12+1.75*flight.width;
+    light(halo, x, y, z, head, head, .97, t, shade);
+    const glint = !calm && flight?.shape==='star' ? .265 : .175;
+    light(gleam, x, y, z, glint, glint, 1, t, white);
+    if (!calm && flight && y<2.6) {
+      const spill=.58+.56*y;
+      light(reflection,x,.053,z,spill,spill,.38*(1-smoothstep(y,.16,2.6)),0,shade);
+    }
   }
 
   function burst(e: Effect & {nx?:number; nz?:number}, calm: boolean) {
@@ -430,30 +462,42 @@ function buildPool(group: T.Group) {
     const flare = kind === 'flare';
     const fade = 1 - smoothstep(age, .085, .56);
     const spread = calm ? .43 : 1 - Math.exp(-7 * age);
-    const shade = flare ? ember : novaColors[id % novaColors.length];
-    // The same event ID selects the timbre in MarchAudio. Shape and tint
-    // cycle separately, so neighbouring blooms have distinct silhouettes.
-    const style = id % 3;
+    // Crowd replies and legacy records have no player beat. Their three
+    // original shapes still follow the corresponding sound cue.
+    const beat = e.novaBeat ?? id;
+    const shade = flare ? ember : novaColour(beat);
+    const style = novaFlight(e.novaBeat ?? id%3).shape;
     const blocked = e.material === 'shield';
     // The sweep supplies an inward normal on glass, metal and shields.
     // Glancing hits should spread along the surface, not the line of aim.
     const {nx:normalX=0,nz:normalZ=0} = e;
     const normal = Math.hypot(normalX,normalZ);
-    const surface = normal > 0 || blocked;
+    const flat = !flare && (style==='star' || style==='fan');
+    const surface = normal > 0 || blocked || flat;
     const nx = normal ? normalX / normal : e.dx, nz = normal ? normalZ / normal : e.dz;
-    const strength = (flare && e.material === 'metal' ? 1.28 : blocked ? .83 : 1) * (e.group ? .72 : 1);
+    const scale = e.airburst ? 2.5 : 1;
+    const strength = scale * (flare && e.material === 'metal' ? 1.28 : blocked ? .83 : 1) * (e.group ? .72 : 1);
     if (fade > 0) {
       const r = (.235 + spread * (flare ? 1.1 : .92)) * strength;
       light(halo, x, y, z, r, r, .85 * fade, 0, shade);
       light(gleam, x, y, z, .42 * r, .52 * r, fade, 0, sun);
       if (!calm) {
-        if (flare || style === 0) light(bloom, x, y, z, r, r, fade * (flare ? .9 : .54), age*2.1, shade);
-        else if (style === 1) {
+        if (flare || style === 'peony') light(bloom, x, y, z, r, r, fade * (flare ? .9 : .54), age*2.1, shade);
+        else if (style === 'rings') {
           light(bloom,x,y,z,r*1.38,r*.94,fade*.8,age*2.1,shade);
-          if (age > .092) {
-            const inner = strength*(1-Math.exp(-8*(age-.092)));
+          if (age > novaAnswer) {
+            const inner = strength*(1-Math.exp(-8*(age-novaAnswer)));
             light(bloom,x,y,z,inner*.94,inner*1.04,fade*.78,age*2.1,white);
           }
+        } else if (style==='star') {
+          light(gleam,x,y,z,r*1.42,r*1.42,fade*.51,0,shade);
+        } else if (style==='fan' && age>novaAnswer) {
+          const opening=1-Math.exp(-9*(age-novaAnswer));
+          light(bloom,x,y+.38*opening,z,r*opening,r*.6*opening,fade*.58,age,shade);
+        }
+        if (!flare && !e.group && y<2.6) {
+          const spill=(1.25+.96*spread)*strength;
+          light(reflection,x,.054,z,spill,spill,.46*fade*(1-smoothstep(y,.35,2.6)),0,shade);
         }
       }
     }
@@ -462,7 +506,7 @@ function buildPool(group: T.Group) {
       // The same short-lived batch lights up the lingering pastel smoke.
       const opacity = smoothstep(age,.01,.19)*(1-smoothstep(age,.21,.7));
       for (let i=0; i<3; i++) {
-        const a = 2.4*i+id;
+        const a = 2.4*i+beat;
         const r = (.12 + .36*spread)*strength;
         const w = (.14+.48*spread)*strength;
         const dx = surface ? r*(sin(a)*nz-.28*nx) : r*cos(a);
@@ -488,30 +532,56 @@ function buildPool(group: T.Group) {
     const sparks = e.group ? 8 : 24;
     const shrink = 1 - smoothstep(age, .32, .7);
     for (let i = 0; i < sparks; i++) {
-      let a = i * 2.39996 + id * 1.1;
+      let a = i * 2.39996 + beat * 1.1;
       const glass = flare && i % 3 !== 0;
       let r = spread * (.4 + .13 * (i % 5));
       let height = spread * (.19 + .115 * (i % 13)) - age * age * (glass ? 4.5 : 2.1);
       let hue = glass ? (i % 2 ? aqua : 0xffefe0) : sparkColors[i % sparkColors.length];
       let rise = 0, time = age, rate = 7, drop = 1.32;
       if (!flare) {
-        if (style === 0) {
+        if (style === 'peony') {
           // Evenly distribute the points over an expanding chrysanthemum.
           const latitude = 2*(i+.5)/sparks - 1;
           r = spread * Math.sqrt(1-latitude*latitude);
           height = spread * latitude - drop*age*age;
           hue = i % 4 ? shade : white;
-        } else if (style === 1) {
+        } else if (style === 'rings') {
           // Offset the second ring to match the answering pop.
           const inner = i % 2;
-          time = Math.max(0, age - inner*.092);
+          time = Math.max(0, age - inner*novaAnswer);
           if (inner && !time) continue;
           rate = 8;
           drop = 1.12;
-          a = tau*i/sparks + id*.37;
+          a = tau*i/sparks + beat*.37;
           r = (1-Math.exp(-rate*time))*(inner ? .78 : 1.16);
           height = r*((inner ? .83 : -.49)*cos(a)+.17*sin(a)) - drop*time*time;
           hue = inner ? white : shade;
+        } else if (style==='star') {
+          // Eight long points with pairs of short, differently coloured
+          // shoulders. Project the silhouette along the contact plane.
+          a = tau*i/sparks;
+          r = spread*(i%3 ? .53 : 1.35);
+          height = r*cos(a)-drop*time*time;
+          hue = i%3 ? novaColour(beat+2) : white;
+        } else if (style==='fan') {
+          // The second layer opens on the answering pop, above the first.
+          const upper=i%2;
+          time=age-upper*novaAnswer;
+          if (time<0) continue;
+          rate=8;
+          drop=2.45;
+          a=(i/(sparks-1)-.5)*(upper ? 1.92 : 2.8);
+          r=(1-Math.exp(-rate*time))*(upper ? 1.69 : 1.26);
+          height=r*cos(a)-drop*time*time;
+          hue=upper ? sun : shade;
+        } else if (style==='palm') {
+          // Six clusters branch out from a narrow rising column.
+          a = Math.floor(i/4)*tau/6+.071*(i%4)+beat*.28;
+          const outer=i%4;
+          r=spread*(.24+.35*outer);
+          drop=3.8;
+          height=spread*(1.89-.18*outer)-drop*time*time;
+          hue=outer===3 ? white : outer ? shade : sun;
         } else {
           // Golden willow. Longer trailing droplets settle below the crown.
           r = spread * (1.12 + .31*sin(i*1.7));
@@ -520,7 +590,10 @@ function buildPool(group: T.Group) {
           hue = i % 3 === 0 ? shade : i % 2 ? white : sun;
         }
       }
-      const size = (glass ? .041 : .021) * shrink;
+      const size = (glass ? .041 : .021) * shrink * scale;
+      r*=scale;
+      height*=scale;
+      drop*=scale;
       // A block fans the lights over the face of the panel. Keep the
       // first pop on the sim contact, and its tail on the arrival side.
       const along = (blocked ? .54 : .87)*r*sin(a), lift = r*(.18 + .14*cos(a));
@@ -531,13 +604,13 @@ function buildPool(group: T.Group) {
         // Sample two earlier points on the same arch. The head descends
         // while the middle of the tail is still bright above it.
         const back = .11 + .68*age, mid = (back+1)*.5;
-        const h = blocked ? .64 : 1;
+        const h = blocked ? .64 : scale;
         // Invert the same exponential drag used by the head. Distances
         // halfway along a streak occur earlier than halfway in time.
         const by = Math.max(.028,y+willow(back*spread,-Math.log1p(-back*spread)/7,rise)*h);
         const my = Math.max(.028,y+willow(mid*spread,-Math.log1p(-mid*spread)/7,rise)*h);
-        trail(x+dx,py,z+dz,x+back*dx,by,z+back*dz,.046,fade,hue,Math.max(0,my-(py+by)*.5));
-      } else if (!flare && !rise && time>0 && age<.56 && (!e.group || (style===1 ? i%4<2 : i%2===0))) {
+        trail(x+dx,py,z+dz,x+back*dx,by,z+back*dz,.046*scale,fade,hue,Math.max(0,my-(py+by)*.5));
+      } else if (!flare && !rise && time>0 && age<.56 && (!e.group || (style==='rings' ? i%4<2 : i%2===0))) {
         // Sample the delayed ring or sphere on its own clock. The lighter
         // ends cool into pinpricks while the heavy stars keep falling.
         const previous = Math.max(0,time-.145-.064*cos(a));
@@ -545,8 +618,12 @@ function buildPool(group: T.Group) {
         const h = blocked ? .64 : 1;
         const by = Math.max(.028,y + h*((height+drop*time*time)*fraction-drop*previous*previous));
         const bend = h*drop*(time-previous)**2*.25;
-        const width = (.056+.018*sin(a+time*9))*(1-.66*time);
-        trail(x+dx,py,z+dz,x+fraction*dx,by,z+fraction*dz,width,fade,hue,bend);
+        const width = ((style==='palm' ? .078 : .056)+.018*sin(a+time*9))*(1-.66*time);
+        trail(x+dx,py,z+dz,x+fraction*dx,by,z+fraction*dz,width*scale,fade,hue,bend);
+        if (!e.group && i%3===0) {
+          const shine=.5+.5*sin(25*time+a*9);
+          light(gleam,x+dx,py,z+dz,.088*scale,.088*scale,fade*(.23+.63*shine),time,hue);
+        }
       } else if (flare && !glass && fade && !e.group) {
         const f = .28 + age;
         trail(x+dx,py,z+dz,x+f*dx,y+f*(py-y),z+f*dz,.049,fade,sun,.35*age*age);
@@ -555,6 +632,30 @@ function buildPool(group: T.Group) {
         if (glint > .5) light(gleam,x+dx,py,z+dz,.093,.14,glint*fade,0,white);
       }
       spark(x + dx, py, z + dz, a + age * 6, size, glass ? 1.89 : 1.74, hue, glass);
+    }
+  }
+
+  // The burn rides on the moving uniform. Keep the face readable, and
+  // use the existing soft sprite budget rather than per-person lights.
+  function onUniform(actor: Frame['duel']['actors'][number], t:number, calm:boolean) {
+    const v=actor.duel;
+    if (!v?.flareCue || actor.hidden || actor.visible===false || actor.held) return;
+    const fade=smoothstep(v.flareCue,0,.55);
+    const heat=Math.min(3,v.flareSources?.length || 1);
+    const base=(actor.level ?? 0)+(v.fall ? .22 : .83);
+    const n=calm ? 5 : 7+heat*2;
+    for (let i=0;i<n;i++) {
+      const a=actor.yaw+i*tau/n;
+      const phase=i*2.34+actor.id;
+      const x=actor.x+.294*cos(a),z=actor.z+.278*sin(a);
+      const y=base+.16+.175*sin(phase);
+      const h=(.4+.092*heat)*(.86+.23*sin(phase+t*7.8))*fade;
+      light(fire,x,y+.4*h,z,.29,h,.94*fade,phase+t*3.6,ember,calm ? 0 : .18*h);
+      if (i%3===0) light(halo,x,y,z,.54,.63,.55*fade,t,sun);
+      if (!calm && i%2===0) {
+        const u=(t*.92+i*.37)%1;
+        light(smoke,x+.18*u,y+.39+u*.91,z,.32+.53*u,.46+.39*u,.42*(1-u)*fade,phase+u,0x756960);
+      }
     }
   }
 
@@ -658,6 +759,7 @@ function buildPool(group: T.Group) {
         if (++count===maxCarriers) break;
       }
       for (const b of shots) fly(b, calm);
+      if (frame.session?.mode==='free') for (const a of frame.duel.actors) onUniform(a,t,calm);
       for (const z of zones) field(z, calm,frame.session?.mode==='free');
       for (const e of effects) burst(e, calm);
       for (const mesh of batches) {
@@ -706,7 +808,8 @@ export function createSurgeFX() {
       pool?.clear();
       if (disposed || !d) return;
       if (!isSurge(d.player.action?.kind ?? d.player.selected) && !d.shots.some(hasArt) &&
-          !d.effects.some(hasArt) && !d.zones.some(hasArt) && !(d.engaged && d.actors.some(performing))) return;
+          !d.effects.some(hasArt) && !d.zones.some(hasArt) && !(d.engaged && d.actors.some(performing)) &&
+          !d.actors.some((a:Frame['duel']['actors'][number])=>a.duel?.flareCue>0)) return;
       pool ??= buildPool(group);
       pool.draw(frame, calm, offset);
     },

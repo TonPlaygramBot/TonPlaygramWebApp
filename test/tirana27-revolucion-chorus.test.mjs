@@ -41,7 +41,7 @@ for (const kind of ['chalk','nova','flare','ink','bloom']) {
     assert.equal(d.chorus.blocks,hits.filter(e=>e.result==='blocked').length);
     assert.equal(d.chorus.contacts,hits.filter(e=>e.result==='hit').length);
     assert.equal(d.last.author,-1);
-    assert.equal(s.events.filter(e=>e==='novaPulse').length,kind==='nova'?20:0);
+    assert.equal(s.events.filter(e=>e==='novaPulse').length,kind==='nova'?24:0);
     assert.ok(d.score<=1);
     assert.ok(d.shots.length<=32);
     assert.equal(walkOut(s),true);

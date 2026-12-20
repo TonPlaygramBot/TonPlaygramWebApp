@@ -59,7 +59,7 @@ export function ReportJournal({ report:r, here, distances, select, expanded }: {
         <small>Rreth {chosenWalk?.meters??plan.meters} m · {2*stops.length} pamje · numrat në hartë</small>
         {chosenWalk && <strong role="status">{chosenWalk.done?'Itinerari u krye':chosenWalk.pages.length+' / '+stops.length+' ndalesa'} · {chosenWalk.score}/{stops.length*200} pikë</strong>}
         {chosenWalk?.done ? <PhotoEdition key={'series-'+route} stops={stops} title={photoWalks[route].title} pages={chosenWalk.pages}/> :
-          <p>Ec ose shko me kart. Në çdo ndalesë hap kamerën në këmbë. Pas dy pamjeve udhëzimet kalojnë te ndalesa tjetër.</p>}
+          <p>Ec drejt shenjës dhe hap kamerën në çdo ndalesë. Pas dy pamjeve udhëzimet kalojnë te ndalesa tjetër.</p>}
         {(!chosenWalk || chosenWalk.done) && <button className="rv-start-walk" type="button" onClick={()=>select({walk:route,distances})}>
           <Navigation2 size={16} aria-hidden/>{chosenWalk?'Përsërite itinerarin':'Nis itinerarin'} · {districts[plan.stops[0]].short}
         </button>}

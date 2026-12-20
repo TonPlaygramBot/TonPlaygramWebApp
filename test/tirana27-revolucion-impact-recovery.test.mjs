@@ -66,12 +66,17 @@ for (const faction of ['marcher','police']) {
     assert.equal(c.kind,'dazed');
     if (a.faction==='police') assert.match(statusLabel(s,hit),/Trullosje/);
     const before=structuredClone(c);
-    for(let i=0;i<19;i++)shot('nova',volley);
+    if (faction==='police') {
+      assert.equal(v.balance,77);
+      assert.equal(v.stun,.24);
+    }
+    for(let i=1;i<24;i++)shot('nova',volley);
     assert.deepEqual(c,before);
     assert.equal(v.health,100);
     tickCondition(c,a,1);
     const later=shot('nova',{volley:{id:45,scored:false}});
-    assert.ok(later.points>0 && later.points===100-v.health);
+    assert.equal(later.points,faction==='police' ? 7 : 4);
+    assert.equal(later.points,100-v.health);
     assert.ok(c.load>before.load && c.load<=1);
     assert.equal(c.remaining,before.remaining-1);
     const regroup=()=>stepRegroup({agents:[a],tick:1},{blockers:s},tick,()=>{},()=>true);

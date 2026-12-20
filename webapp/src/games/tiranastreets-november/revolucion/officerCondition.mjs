@@ -5,12 +5,28 @@ const fatigue = { pad:22, chalk:36, ink:36, bloom:16, flare:44, nova:24 };
 // 66 resolve, with a separate grace period and a lower exit threshold.
 const floor = 45;
 export const flareRetreat = 5.6;
+export const fireLimit = 3;
 export const novaBraceTime = .58;
 
 export function pressureOfficer(s, actor, action, blocked) {
   if (s.session?.mode !== 'free' || actor?.faction !== 'police' || actor.held ||
-      actor.hidden || !Number.isFinite(actor.resolve) || actor.visible === false || !actor.duel || actor.duel.withdraw > 0) return false;
+      actor.hidden || !Number.isFinite(actor.resolve) || actor.visible === false || !actor.duel) return false;
   const v=actor.duel;
+  if (v.withdraw>0) {
+    // A fresh, unblocked burst can prolong an existing fire twice. Never
+    // restart the reaction, reuse a zone, or refresh an ordinary retreat.
+    const sources=v.flareSources;
+    if (v.flareCue>0 && !blocked && action.kind==='flare' && !action.group && action.author===-1 &&
+        Number.isInteger(action.id) && sources?.length && sources.length<fireLimit && !sources.includes(action.id)) {
+      sources.push(action.id);
+      v.flareCue+=1.5;
+      v.withdraw+=1.5;
+      v.panelRest=actor.regroup=v.withdraw;
+      actor.resolve=Math.max(0,actor.resolve-8);
+      v.stamina=Math.max(0,v.stamina-5);
+    }
+    return false;
+  }
   if (action.group) {
     if (actor.paired || action.round <= v.groupLoad) return false;
     v.groupLoad = action.round;
@@ -29,13 +45,16 @@ export function pressureOfficer(s, actor, action, blocked) {
       v.guard = actor.shield = 0;
       v.panelRest = Math.max(v.panelRest,.85);
     }
-    // A Nova block absorbs half the strain. The volley/round latch above
+    // A Nova block absorbs half the base strain. The volley/round latch above
     // covers every light, even when the panel lowers between two pulses.
     if (action.kind !== 'nova') return false;
     v.novaBrace = novaBraceTime;
   }
   if (v.rejoin > 0) return false;
-  const loss = fatigue[action.kind] * (action.group ? .45 : 1) * (blocked ? .5 : 1);
+  // Only a direct player hit gets the extra strain. Shielded contacts
+  // and chorus responses retain their previous costs and recovery.
+  const strain = !blocked && !action.group && action.kind==='nova' ? 27 : fatigue[action.kind];
+  const loss = strain * (action.group ? .45 : 1) * (blocked ? .5 : 1);
   actor.resolve = Math.max(0,actor.resolve - loss);
   if (!blocked) {
     v.stamina = Math.max(0,v.stamina - loss * .35);
@@ -43,12 +62,16 @@ export function pressureOfficer(s, actor, action, blocked) {
     v.reaction = Math.max(v.reaction,.26);
   }
   // A personal Flaka contact signals an immediate, longer retreat. Group
-  // echoes still use the normal fatigue threshold. Neither refreshes a retreat.
+  // echoes still use the normal fatigue threshold.
   const flare = !action.group && action.kind === 'flare';
   if (!flare && actor.resolve > floor && v.health > 35 && v.stamina >= 22 && !v.painted) return false;
 
   v.withdraw = flare ? flareRetreat : 3.2;
   v.flareCue = flare ? v.withdraw : 0;
+  if (flare) {
+    v.flareSources=[action.id ?? -1];
+    actor.extinguishing=null;
+  }
   v.novaBrace = 0;
   v.guard = actor.shield = actor.surge = v.yieldTime = 0;
   v.reach = 0;
@@ -63,7 +86,8 @@ export function recoverOfficer(actor,dt) {
   if (v.withdraw > 0) {
     v.withdraw = Math.max(0,v.withdraw-dt);
     if (v.withdraw < 1e-9) v.withdraw = 0;
-    if (v.flareCue) v.flareCue = v.withdraw;
+    if (v.flareCue) v.flareCue = Math.max(0,Math.min(v.withdraw,v.flareCue-dt));
+    if (!v.flareCue && v.flareSources?.length) v.flareSources.length=0;
     v.guard = actor.shield = 0;
     if (!v.withdraw) {
       // A short grace period makes one withdrawal finite even in a busy crowd.

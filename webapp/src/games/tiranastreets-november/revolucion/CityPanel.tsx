@@ -60,13 +60,13 @@ export function CityPanel({ view: v, choose, enter, leave, onBrowse, report, rep
   const sheet = useRef<HTMLDialogElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
   const title = useId();
-  const target = v.walking ? districts[v.destination] : undefined;
+  const target = districts[v.destination];
   const nearby = v.walking ? districts[v.nearby] : undefined;
   const arrived = !!nearby && nearby === target;
   const current = districts[v.district];
   const decided = (id: number) => v.completed.includes(id) || v.contest?.police.includes(id);
   // Offer directions only after a result. Never change course automatically.
-  const suggest = v.contest && !v.walking && !primaryRoute && decided(v.district);
+  const suggest = v.contest && !target && !v.walking && !primaryRoute && decided(v.district);
   const next = suggest || open ? nextGathering(v) : -1;
 
   useEffect(() => {
@@ -143,7 +143,7 @@ export function CityPanel({ view: v, choose, enter, leave, onBrowse, report, rep
         {v.origin && <RouteMap position={v} initial={target?v.destination:next>=0?next:v.district}
           won={v.completed} lost={v.contest?.police??[]} travel={go}/>}
         <p lang="sq">Për udhëzime, prek një numër dhe pastaj “Nisu”, ose zgjidh një lagje nga lista.
-          Mund të ecësh edhe pa zgjedhur një rrugë.</p>
+          Shenja të udhëzon në këmbë. Beteja vazhdon gjatë rrugës.</p>
         {v.contest && <p lang="sq" className="rv-city-total">Protestuesit {v.completed.length} · {v.contest.police.length} Policia · Fiton pala me {v.contest.goal} zona</p>}
         <ol>
           {districts.map(({ name, short }, id) => {
@@ -151,7 +151,7 @@ export function CityPanel({ view: v, choose, enter, leave, onBrowse, report, rep
             const lost=v.contest?.police.includes(id);
             const here = v.walking ? id === v.nearby : id === v.district;
             return <li key={id}>
-              <button type="button" data-district={id} aria-pressed={v.walking && id === v.destination}
+              <button type="button" data-district={id} aria-pressed={id === v.destination}
                 aria-current={here ? 'location' : undefined} onClick={() => go(id)}>
                 {done ? <Check size={18} role="img" aria-label="Completed" /> :
                   lost ? <span className="rv-police-zone" aria-label="Policia">P</span> :

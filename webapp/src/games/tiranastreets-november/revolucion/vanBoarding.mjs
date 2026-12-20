@@ -126,6 +126,7 @@ export function stepBoarding(p,crowd,s,dt,releaseCrew) {
   if (p.knockedOut) p.duel.fall=.82;
   if (t<enter+shut) return;
   p.boarded=p.hidden=p.delivered=true;
+  p.legHit=null;
   crowd.evacuated++;
   p.knockedOut=p.duel.fall=0;
   p.equipmentDropped=false;

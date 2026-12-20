@@ -60,7 +60,9 @@ import { createStreetTraffic } from './streetTraffic';
 import { createSupportFleet } from './supportFleet';
 import { createFallenKit } from './fallenKit';
 import { createCityMarkers } from './cityMarkers';
-import { districts } from './cityWalk.mjs';
+import { districts, toWorld } from './cityWalk.mjs';
+import { createToptaniFrontages } from './toptaniFrontages';
+import { createParkFrontages } from './parkFrontages';
 import { createNeonShow } from './neonShow';
 import { neonActive } from './neon.mjs';
 import { createCivicScene } from './civicScene';
@@ -173,8 +175,7 @@ function buildMarch(
   const displayMist = createStarMist(scene);
   const journey = new THREE.Group();
   const markers = createCityMarkers();
-  street.add(journey);
-  journey.add(markers.group);
+  street.add(journey, markers.group);
   let frame = -1;
   let walking = false;
   const supplies = createSupplyView();
@@ -199,6 +200,8 @@ function buildMarch(
   const shadeTemplate = vehicleShadow();
   const ambient = createAmbientCity(createPerson, shadeTemplate);
   const aidPost = createAidPost(createPerson);
+  let frontage: ReturnType<typeof createToptaniFrontages> | undefined;
+  let parks: ReturnType<typeof createParkFrontages> | undefined;
   let rails:ReturnType<typeof createStreetRails> | undefined;
   city.scene.add(ambient.group,aidPost.group);
   const fleet = createWaterFleet(shadeTemplate);
@@ -372,6 +375,27 @@ function buildMarch(
       city.scene.add(rails.group);
     }
     if (rails) rails.group.visible=atCorner;
+    // Scenery stays in city coordinates when the local protest frame rotates.
+    // Build each batch once on approach and let Three cull the individual sites.
+    if (march.tour?.life && !intro && !previewRows && !previewTruck) {
+      const here = toWorld(district, march.player);
+      const mall = Math.hypot(here.x - 379, here.z - 39) < 205;
+      const garden = Math.hypot(here.x + 80, here.z - 330) < 195 ||
+        Math.hypot(here.x - 541, here.z - 160) < 160;
+      if (mall && !frontage) {
+        frontage = createToptaniFrontages();
+        city.scene.add(frontage.group);
+      }
+      if (garden && !parks) {
+        parks = createParkFrontages();
+        city.scene.add(parks.group);
+      }
+      if (frontage) frontage.group.visible = mall;
+      if (parks) parks.group.visible = garden;
+    } else {
+      if (frontage) frontage.group.visible = false;
+      if (parks) parks.group.visible = false;
+    }
     const remote=march.tour?.walking ? neighbours[0] : null;
     const crew=remote ? remote.distance<62 && remote.field.press :
       !march.tour?.walking && session?.field?.press;
@@ -396,6 +420,9 @@ function buildMarch(
     }
     landingShade.visible = false;
     journey.visible = !!march.tour?.walking;
+    markers.group.visible = journey.visible || !!march.tour?.guided;
+    if (!journey.visible && march.tour?.guided)
+      markers.update(march.tour, march.player, time, reduceMotion.matches);
     if (walking !== journey.visible) {
       walking = journey.visible;
       (walking ? journey : scene).add(turi.group, drone, landingShade);
@@ -842,7 +869,7 @@ function buildMarch(
     halo.material.color.setHex(contact.risk >= .3 ? 0xff3446 : contact.risk ? 0xff8a32 : gold);
     halo.position.set(p.x, .055, p.z);
     halo.scale.setScalar(.61 + (reduceMotion.matches ? 0 : cheerPulse(cheerAge) * .28));
-    guide.visible = destination.visible && !near && slipView < .3;
+    guide.visible = !march.tour?.guided && destination.visible && !near && slipView < .3;
     const d = Math.max(.1, distance(p, target));
     guide.position.set(p.x + (target.x - p.x) / d * 2.45, .19, p.z + (target.z - p.z) / d * 2.45);
     guide.rotation.y = Math.atan2(p.x - target.x, p.z - target.z);
@@ -1166,6 +1193,8 @@ function buildMarch(
     traffic?.dispose();
     aidPost.dispose();
     rails?.dispose();
+    frontage?.dispose();
+    parks?.dispose();
     ambient.dispose();
     props?.dispose();
     atmosphere.dispose();

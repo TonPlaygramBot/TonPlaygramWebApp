@@ -14,7 +14,7 @@ const damp = (v,target,dt) => {
 export function officerMotion(id,x,z) {
   const offset = (id*.618034+.17)%1;
   return {
-    x,z, yaw:Math.PI, cycle:offset, stride:0, sprint:0, landing:0, lastStride:0, lastRun:0, pivot:0, lateral:0, brace:0,
+    x,z, yaw:Math.PI, cycle:offset, stride:0, limpDistance:0, sprint:0, landing:0, lastStride:0, lastRun:0, pivot:0, lateral:0, brace:0,
     role:'watch', age:0, weight:0, facing:0, tracking:false, unwind:0, settle:0, offset, rest:.47+.22*offset
   };
 }
@@ -50,6 +50,8 @@ export function stepOfficerMotion(a,c,dt,player) {
   stepLanding(m,m.sprint,!rebase && !grounded,dt);
   if (rebase) m.sprint=m.stride=m.lateral=m.pivot=m.settle=0;
   const moving=grounded && !rebase && dist>.00001;
+  if (!a.limping) m.limpDistance=0;
+  else if (moving && (a.supportGrip || a.boarding)) m.limpDistance+=dist;
   const speed=moving ? Math.min(dist/dt,Math.hypot(a.vx,a.vz)+.3) : 0;
   const sin=Math.sin(a.yaw), cos=Math.cos(a.yaw);
   const side=moving ? (dx*cos-dz*sin)/dist : 0;
@@ -101,7 +103,22 @@ export function stepOfficerMotion(a,c,dt,player) {
 // transition immediately even if the movement record is one tick behind.
 export function officerCue(out,a,c,elapsed,calm) {
   out.sprint=out.gait=out.cycle=out.brace=out.unwind=out.settle=out.pivot=out.lateral=0;
+  out.bend=out.hop=out.plant=out.compress=0;
   const m=a.motion, v=a.duel;
+  if (out.legHit) {
+    // Sit onto the sound leg, then hop in short steps. For the first
+    // 60% of each step its boot travels back exactly as far as the body
+    // advances. Only move it forward while the colleague bears weight.
+    out.bend=ramp(a.careTime/.18)*ramp(a.extraction/.55);
+    if (!m || calm) return;
+    const length=.56, phase=(m.limpDistance/length+.3)%1;
+    const flight=Math.max(0,(phase-.6)/.4);
+    const stride=m.stride*out.bend*(a.boarding ? 1 : out.supportGrip);
+    out.plant=length*(phase-.3-ramp(flight))*stride;
+    out.hop=Math.sin(Math.PI*flight)**2*stride;
+    out.compress=Math.sin(Math.PI*Math.min(1,phase/.6))**2*stride;
+    return;
+  }
   if (!m || calm || v?.action || v?.fall || v?.stun || v?.reaction || v?.panelHit ||
       a.state==='stumble' || a.state==='recover' || a.slipAge>=0 || a.held || out.beacon) return;
   const pair=participant(a,c) || a.paired;

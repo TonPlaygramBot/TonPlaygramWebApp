@@ -99,7 +99,7 @@ function rankDepth(agents,frame) {
   for (const a of agents) {
     if (a.side>0) break;
     if (a.unit!=='fnsh' || a.fleetSlot>=0 || a.bayIndex>=0 || a.hidden || a.visible===false ||
-        a.boarding || a.knockedOut || a.limping || a.evac || a.fallingBack || a.held || a.paired || a.responding ||
+        a.extinguishing || a.boarding || a.knockedOut || a.limping || a.evac || a.fallingBack || a.held || a.paired || a.responding ||
         a.relocating || a.rush || a.duel?.withdraw || a.duel?.fall) continue;
     near=Math.max(near,a.z);
     far=Math.min(far,a.z);
@@ -192,7 +192,7 @@ function followVehicle(t,line,frame,dt) {
 
 function freeForLine(a,s,recallPatrols) {
   const c=s?.contact;
-  return (a.unit==='fnsh' || recallPatrols) && !a.boarding && !a.evac && !a.knockedOut && !a.limping && !a.paired && !a.held && !a.hidden && a.visible!==false &&
+  return (a.unit==='fnsh' || recallPatrols) && !a.extinguishing && !a.boarding && !a.evac && !a.knockedOut && !a.limping && !a.paired && !a.held && !a.hidden && a.visible!==false &&
     !a.relocating && !a.duel?.action && !a.duel?.reach && !a.duel?.withdraw &&
     a.id!==c?.ownerId && a.id!==c?.attendingId && a.id!==c?.replyId &&
     a.id!==c?.approachId && !c?.responders?.some(r=>r.id===a.id);

@@ -107,10 +107,13 @@ export function panelFrame(out, state, calm, lateral, signal = 0, carry = 0) {
 // borrowed skeleton. No animation callbacks advance the two-person sequence.
 export function streetPose() {
   return {
+    panic:0,flinchBeat:0,extinguisher:false,
     sprint:0,gait:0,cycle:0,brace:0,unwind:0,settle:0,pivot:0,lateral:0,
     care:0, temple:0, limp:0, assist:0, assistSpan:0, assistSide:0, collapsed:0,
     custodyPose:/** @type {import('./custody.mjs').CustodyPose|null} */(null),
     dropped:false, limping:false, escort:false, supportGrip:0, link:-1, inside:0, duck:0, passage:false,
+    legHit:/** @type {import('./arcadePhysics.mjs').LegHit|null} */(null),
+    bend:0, hop:0, plant:0, compress:0,
     partnerId:-1, pairTime:0, pairYaw:0, pairEffort:0,
     active:false, warn:0, advance:0, cover:0, retreat:0, fatigue:0, breath:0, beacon:0,
     pair:0, held:0, reach:0, effort:0, tug:0, span:0, yaw:0, glance:0, nod:0, lean:0
@@ -173,6 +176,7 @@ export function sampleStreetPose(out, a, agents, contact, elapsed, dt, calm, bea
   const patient=a.evac && agents?.[a.evac.patient];
   out.dropped=!!(a.equipmentDropped || a.knockedOut);
   out.limping=!!a.limping;
+  out.legHit=out.limping ? a.legHit ?? null : null;
   out.duck=a.duck || 0;
   out.passage=!!a.boarding;
   out.escort=!!patient?.limping;
@@ -250,6 +254,15 @@ export function sampleStreetPose(out, a, agents, contact, elapsed, dt, calm, bea
   out.limp=injury?.kind==='limp' || injury?.kind==='fall' ? out.care : 0;
   out.active = !!a.boarding || out.limping || out.dropped || Math.max(out.assist,out.care,Math.abs(out.glance),out.nod,Math.abs(out.lean),out.warn,out.advance,out.cover,out.retreat,out.fatigue,out.pair,out.held,out.beacon)>.01;
   officerCue(out,a,contact,elapsed,calm);
+  out.panic=officer && !out.dropped && !a.evac && !a.limping && !a.boarding && !a.custodyPose &&
+    !v?.fall && v?.flareCue ? smooth(v.flareCue/.46) : 0;
+  out.flinchBeat=calm || !out.panic ? 0 : Math.sin(elapsed*10.6+a.id*.45);
+  out.extinguisher=!!a.extinguishing;
+  if (out.extinguisher || out.panic) {
+    out.active=true;
+    out.yaw=a.yaw;
+    out.care=out.beacon=out.cover=out.warn=0;
+  }
   out.custodyPose=a.custodyPose ?? null;
   if (out.custodyPose) {
     out.active=true;

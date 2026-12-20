@@ -20,7 +20,7 @@ function available(a,s) {
       d.action || d.yieldTime || d.painted || d.brain?.ward?.active ||
       a.id===s.duel.partner || a.id===c.marcherId) return false;
   if (a.side>0) return true;
-  return a.unit==='fnsh' && !unavailableOfficer(a) && !a.fallingBack &&
+  return a.unit==='fnsh' && !a.extinguishing && !unavailableOfficer(a) && !a.fallingBack &&
     a.id!==c.ownerId && a.id!==c.replyId && a.id!==c.approachId && a.id!==c.attendingId &&
     !c.responders.some(r=>r.id===a.id) &&
     !(s.duel.light?.emitterId===a.id && s.duel.light.phase==='signal');

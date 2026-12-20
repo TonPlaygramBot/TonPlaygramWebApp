@@ -1,5 +1,6 @@
 // Surface navigation for Free Protest. Source geometry is the same central
 // street snapshot used by the rendered roads and ambient traffic.
+import { cafeWalls, parkHedges } from './parkEdges.mjs';
 import { WORLD } from '../shared/centralWorld.mjs';
 import { streetLabel } from '../../tirana-street-detail/streetLabels.mjs';
 import { inside } from '../../tirana-city-completion/placementCore.mjs';
@@ -45,7 +46,7 @@ function segments(ax, az, bx, bz, cx, cz, dx, dz) {
 
 function clearance() {
   const grid = index();
-  function add(p, water = 0) {
+  function add(p, water = 0, isWater = false, hedge = false) {
     let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
     for (const [x, z] of p) {
       x0 = Math.min(x, x0);
@@ -53,10 +54,11 @@ function clearance() {
       x1 = Math.max(x, x1);
       z1 = Math.max(z, z1);
     }
-    grid.add({ p, water, x0, z0, x1, z1, mark: 0 }, x0, z0, x1, z1, water / 2);
+    grid.add({ p, water, isWater, hedge, x0, z0, x1, z1, mark: 0 }, x0, z0, x1, z1, water / 2);
   }
   for (const b of WORLD.buildings) add(b.p);
-  for (const w of WORLD.water) add(w.line || w, w.width || 0);
+  for (const w of WORLD.water) add(w.line || w, w.width || 0, true);
+  for (const line of [...cafeWalls,...parkHedges]) add(line, .74, false, true);
   let serial = 0;
   const safe = ({ a: [ax, az], b: [bx, bz], bridge }, radius) => {
     serial++;
@@ -72,7 +74,7 @@ function clearance() {
     for (let x = tile(x0); x <= tile(x1); x++)
       for (let z = tile(z0); z <= tile(z1); z++) {
         for (const o of grid.at(x * cellSize, z * cellSize)) {
-          if (o.mark === serial || (o.water && bridge)) continue;
+          if (o.mark === serial || o.hedge || (o.water && bridge)) continue;
           o.mark = serial;
           const h = o.water / 2;
           if (o.x0 - h > x1 || o.z0 - h > z1 || o.x1 + h < x0 || o.z1 + h < z0) continue;
@@ -91,24 +93,31 @@ function clearance() {
   // The same footprint grid can test the camera boom. Water, map limits
   // and road boundaries are not walls. Include the near plane in the
   // clearance and check whole edges, including thin facade corners.
-  function cameraClear(ax,az,bx,bz,pad) {
+  function clear(ax,az,bx,bz,pad,ground) {
+    if (ground) {
+      const [west,north,east,south] = WORLD.bounds;
+      if (bx < west+pad || bz < north+pad || bx > east-pad || bz > south-pad) return false;
+    }
     serial++;
     const x0=Math.min(ax,bx)-pad, x1=Math.max(ax,bx)+pad;
     const z0=Math.min(az,bz)-pad, z1=Math.max(az,bz)+pad;
     for (let x=tile(x0);x<=tile(x1);x++) for (let z=tile(z0);z<=tile(z1);z++) {
       for (const o of grid.at(x*cellSize,z*cellSize)) {
-        if (o.mark===serial || o.water) continue;
+        if (o.mark===serial || (!ground && (o.isWater || o.hedge))) continue;
         o.mark=serial;
-        if (o.x0>x1 || o.x1<x0 || o.z0>z1 || o.z1<z0) continue;
+        const h=o.water/2;
+        if (o.x0-h>x1 || o.x1+h<x0 || o.z0-h>z1 || o.z1+h<z0) continue;
         const p=o.p;
-        for (let i=0,j=p.length-1;i<p.length;j=i++) {
-          if (segments(ax,az,bx,bz,p[j][0],p[j][1],p[i][0],p[i][1])<pad*pad) return false;
+        if (ground && !h && inside(bx,bz,p)) return false;
+        for (let i=h?1:0,j=h?0:p.length-1;i<p.length;j=i++) {
+          if (segments(ax,az,bx,bz,p[j][0],p[j][1],p[i][0],p[i][1])<(pad+h)**2) return false;
         }
       }
     }
     return true;
   }
-  return {safe,cameraClear};
+  return {safe, cameraClear:(ax,az,bx,bz,pad)=>clear(ax,az,bx,bz,pad,false),
+    canStep:(ax,az,bx,bz)=>clear(ax,az,bx,bz,.34,true)};
 }
 
 const contains = (segment, p) => gapSq(p.x, p.z, segment.a.x, segment.a.z, segment.b.x, segment.b.z) <= segment.radius ** 2 + 1e-6;
@@ -133,7 +142,7 @@ function parking(roads, lanes) {
 // A shared endpoint makes a turn. Link the network to the authored paths
 // only where a player can actually step from one surface onto the other.
 export function createStreets(corridors, lanes) {
-  const {safe,cameraClear} = clearance(), nodes = new Map(), roads = [], grid = index();
+  const {safe,cameraClear,canStep} = clearance(), nodes = new Map(), roads = [], grid = index();
   function node([x, z]) {
     const id = Math.round(x * 100) * 1e6 + Math.round(z * 100);
     if (!nodes.has(id)) nodes.set(id, { x, z, edges: [], cost: Infinity });
@@ -301,6 +310,27 @@ export function createStreets(corridors, lanes) {
         stride = leg;
       }
     }
+    // A foot traveller on a lawn or plaza may be outside every road.
+    // Find a visible connection back to the graph, without cutting through
+    // the pond or a building. Only queried for directions, never per actor.
+    if (!next) {
+      const seen = new Set();
+      for (let k=0; k<=5 && !next; k++) {
+        for (let i=-k;i<=k;i++) for (let j=-k;j<=k;j++) {
+          if (Math.max(Math.abs(i),Math.abs(j)) !== k) continue;
+          for (const r of grid.at(p.x+i*cellSize,p.z+j*cellSize)) {
+            for (const node of [r.a,r.b]) {
+              if (seen.has(node)) continue;
+              seen.add(node);
+              const total = distance(p,node) + node.cost;
+              if (total >= best || !canStep(p.x,p.z,node.x,node.z)) continue;
+              best = total;
+              next = node;
+            }
+          }
+        }
+      }
+    }
     return next ? { next, distance: best, exit: next.exit } : null;
   }
   // Reuse the clearance-tested grid. Return coordinates only, without
@@ -317,5 +347,5 @@ export function createStreets(corridors, lanes) {
     }
     return lanes;
   }
-  return { nearest, route, crosses, lanesAt, cameraClear, parking: parking(active, lanes) };
+  return { nearest, route, crosses, lanesAt, cameraClear, canStep, parking: parking(active, lanes) };
 }

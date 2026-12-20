@@ -174,6 +174,8 @@ test('a walking patient uses one shoulder, keeps the kit and receives care insid
   assert.ok(p.limping && p.crew.length===1);
   checkPassage(s,p);
   assert.ok(!p.limping && !escort.evac && !p.supportGrip && p.duel.rejoin>0);
+  assert.equal(p.legHit,null);
+  assert.equal(p.motion.limpDistance,0);
   assert.equal(s.session.crowd.evacuated,1);
 });
 

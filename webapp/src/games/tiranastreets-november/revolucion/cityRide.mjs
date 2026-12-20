@@ -14,6 +14,17 @@ const fleet = /** @type {const} */ (['sedan','van','hatch']);
 /** @typedef {{id:number,x:number,y:number,z:number,yaw:number}} Kart */
 /** @typedef {{x:number,y:number,z:number,yaw:number,speed:number,distance:number,unit:'Shqiponja'|'Operacionalja',kind:'kart'|'sedan'|'van'|'hatch'}} Pursuer */
 
+// Free Protest still needs road names and the open street network, but
+// never allocates civilian kart bays. Police karts belong to supportKart.
+export function createFootTravel() {
+  return {
+    parked:/** @type {Kart[]} */ ([]), near:/** @type {number[]} */ ([]), active:-1, speed:0, distance:0, steer:0,
+    braking:false, rear:false, viewYaw:0, freeLook:0, refresh:0, cooldown:0, contact:0,
+    chasers:/** @type {Pursuer[]} */ ([]), runs:0, escaped:0, next:0,
+    trail:/** @type {Array<{x:number,y:number,z:number,at:number}>} */ ([]), notice:'', timer:0
+  };
+}
+
 /** @type {Kart[] | undefined} */
 let parking;
 export function createRide(district) {
@@ -25,12 +36,8 @@ export function createRide(district) {
     ]);
     parking = [...bays,...openParking()].map((p,id)=>({...p,id}));
   }
-  const r = {
-    parked:parking.slice(), near:/** @type {number[]} */ ([]), active:-1, speed:0, distance:0, steer:0,
-    braking:false, rear:false, viewYaw:0, freeLook:0, refresh:0, cooldown:0, contact:0,
-    chasers:/** @type {Pursuer[]} */ ([]), runs:0, escaped:0, next:0,
-    trail:/** @type {Array<{x:number,y:number,z:number,at:number}>} */ ([]), notice:'', timer:0
-  };
+  const r = createFootTravel();
+  r.parked = parking.slice();
   updateBays(r,districts[district]);
   return r;
 }
@@ -53,7 +60,7 @@ function updateBays(r,p) {
 
 export function updateParking(s,dt) {
   const t=s.tour, r=t?.ride;
-  if (!r) return;
+  if (!r?.parked.length) return;
   r.timer=Math.max(0,r.timer-dt);
   r.cooldown=Math.max(0,r.cooldown-dt);
   if ((r.refresh-=dt)<=0) updateBays(r,toWorld(t.district,s.player));
@@ -109,7 +116,7 @@ function notice(r,text) {
 // for a walking exit. The actual player stays in the current district frame.
 export function changeRide(s,walkOut,endTraffic) {
   const t=s.tour, r=t?.ride;
-  if (!r || s.outcome) return false;
+  if (!r?.parked.length || s.outcome) return false;
   if (r.active>=0) {
     if (Math.abs(r.speed)>1) {
       r.braking=true;

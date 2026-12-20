@@ -7,8 +7,7 @@ import { symptomLabel } from './recovery.mjs';
 // Free Protest uses one arcade meter per entity, independent of its mesh,
 // paint material, model and orientation. Never infer real component state.
 export const novaStock = 9;
-export const novaPulses = 20;
-export const pulseInterval = .18;
+export { novaPulses, pulseInterval } from './nova.mjs';
 
 // Local height of the runners on the cast mesh. Land in the same street
 // frame the camera and contacts use, even after leaving the district.
@@ -176,7 +175,7 @@ export function markStreet(state,action,hit) {
   } else if (!truck && (chip || action.kind==='nova')) {
     prop.energy=0;
   } else if (action.kind==='flare' || chip || (truck && (action.kind==='pad' || action.kind==='nova'))) {
-    const cost = action.group ? 1 : action.kind === 'flare' || chip ? 2 : 1;
+    const cost = action.group || action.kind === 'pad' ? 1 : 2;
     prop.energy = Math.max(0,prop.energy-cost);
   } else return false;
   if (truck && (!truck.energy || truck.painted)) suspendTruck(truck,state.hazards);

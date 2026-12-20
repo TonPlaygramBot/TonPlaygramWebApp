@@ -51,9 +51,9 @@ for(const kind of ['chalk','ink','nova','flare','pad','bloom']){
 test('one cost per shared turn and one per personal volley, independent of actor count',()=>{
   const {s,a}=gathering();
   for(let i=0;i<12;i++) pressureOfficer(s,a,{author:-1,kind:'nova',volley:{id:8}},false);
-  assert.equal(a.resolve,66);
+  assert.equal(a.resolve,63);
   for(let i=0;i<18;i++) pressureOfficer(s,a,{author:i%3,group:true,round:8,kind:'nova'},false);
-  assert.equal(a.resolve,66-24*.45);
+  assert.equal(a.resolve,63-24*.45);
   const before=a.resolve;
   pressureOfficer(s,a,{author:0,group:true,round:7,kind:'nova'},false);
   assert.equal(a.resolve,before);
@@ -61,7 +61,7 @@ test('one cost per shared turn and one per personal volley, independent of actor
   assert.ok(a.resolve<before);
 });
 
-test('a blocked Nova uses half resolve cost once for the player and once for the whole chorus',()=>{
+test('a blocked Nova uses half the base resolve cost once for the player and once for the whole chorus',()=>{
   const {s,a,v}=gathering();
   const personal={author:-1,kind:'nova',volley:{id:8}};
   const shared={author:1,kind:'nova',group:true,round:8};

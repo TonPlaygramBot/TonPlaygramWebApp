@@ -69,7 +69,26 @@ it('aligns the limestone frieze, curved hotel windows and assembly pediment to t
     expect(letters.max.x-letters.min.x).toBeCloseTo(17.46,2);
     expect(letters.max.z-letters.min.z).toBeGreaterThan(.08);
     const cornice=layer.group.getObjectByName('Kuvendi · pediment and window surrounds') as T.Mesh;
-    expect(cornice.parent!.name).toBe('Kuvendi: public plenary entrance');
+    const entrance=cornice.parent!;
+    expect(entrance.name).toBe('Kuvendi: public plenary entrance');
+    // The doorway is the original OSM node between two collinear edges.
+    // The full Blender group faces the driveway, including the one shield.
+    const marker=buildings.find(b=>b.id==='256162012')!.p.find(([x,z])=>x===376.93&&z===162.5)!;
+    const normal=entrance.getWorldDirection(new T.Vector3());
+    const driveway=new T.Vector3(382.97-marker[0],0,160.22-marker[1]).normalize();
+    expect(normal.dot(driveway)).toBeGreaterThan(.999);
+    expect(entrance.position.x-normal.x*.1).toBeCloseTo(marker[0],3);
+    expect(entrance.position.z-normal.z*.1).toBeCloseTo(marker[1],3);
+    expect(entrance.scale.x*23).toBeCloseTo(15.15,1);
+    expect(arms.parent).toBe(entrance);
+    expect(layer.group.getObjectsByProperty('name',entrance.name)).toHaveLength(1);
+    expect(layer.group.getObjectsByProperty('name',arms.name)).toHaveLength(1);
+    // The merged automatic windows are in city space. Neither half of
+    // the entrance wall should contribute generic panes behind the door.
+    expect(count('256162012',(x,y,z)=>{
+      const dx=x-marker[0],dz=z-marker[1],depth=dx*normal.x+dz*normal.z;
+      return y>1&&y<9&&Math.abs(dx*normal.z-dz*normal.x)<6&&depth>.1&&depth<.55;
+    })).toBe(0);
     cornice.geometry.computeBoundingBox();
     const box=cornice.geometry.boundingBox!;
     expect(box.max.y).toBeGreaterThan(14);

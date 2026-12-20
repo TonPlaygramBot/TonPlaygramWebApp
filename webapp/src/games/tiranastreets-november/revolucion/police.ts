@@ -2,6 +2,7 @@ import { createOfficerBaton } from './officerBaton.mjs';
 import { createPepperSpray } from './fallenKit';
 import { spraySocket } from './equipmentDrops.mjs';
 import { createArcadePose } from './arcadePose';
+import { legScuff } from './legScuff';
 import { headwear, hoodie, type OfficerUnit } from './officerHeadwear';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -328,11 +329,18 @@ export async function loadPolice(signal = new AbortController().signal) {
         const baton = batonTemplate.clone();
         group.getObjectByName('wristR')!.add(baton);
         const extra = createArcadePose(group,group.children[0],'police',shield,undefined,baton,holster,spray);
+        let mark:ReturnType<typeof legScuff>|undefined;
         pose.update(0,0,0);
         return {
-          group, arcade:extra.arcade, rescue:extra.rescue, walkDuration: walk.duration,
+          group, rescue:extra.rescue, walkDuration: walk.duration,
+          arcade(...args:Parameters<typeof extra.arcade>) {
+            const hit=args[4]?.legHit;
+            if (hit) (mark??=legScuff(group,materials))(hit);
+            extra.arcade(...args);
+          },
           animate(dt: number, stride: number, alert = 0, surrender = 0, retreat = false, cycle?: number, idleTime?: number) {
             extra.restore();
+            mark?.();
             // Free walkers already supply a normalized weight. The legacy
             // parade uses a speed fraction and maintains its original pace.
             const weight = THREE.MathUtils.clamp(cycle == null ? stride * 3 : stride, 0, 1);

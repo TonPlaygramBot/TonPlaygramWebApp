@@ -19,7 +19,7 @@ import { WORLD } from '../tiranastreets/shared/world.mjs';
 import { REFERENCE_BUILDINGS, type ReferenceProfile } from './profiles.mjs';
 import { facadeEdges, type FacadeEdge } from './sourceCore.mjs';
 import { landmarkBuildings } from './landmarkCatalog.mjs';
-import { CLASSICAL_WINDOW_PANE, civicBuildingDetails } from './CivicBuildingDetails';
+import { CLASSICAL_WINDOW_PANE, civicBuildingDetails, parliamentFront } from './CivicBuildingDetails';
 import { landmarkDetails } from './LandmarkDetails';
 import {ROGNER_RED} from './RognerRoof';
 import {hotelMunicipalEntrances} from './HotelMunicipalEntrances';
@@ -307,7 +307,7 @@ export class ReferenceFacades {
         const mesh=new T.Mesh(geometry,material);mesh.castShadow=color!==MARKET_GLAZING;mesh.receiveShadow=true;group.add(mesh);
       }
       if(profile.style==='parliament'){
-        const front=edges.filter(e=>e.length>4).sort((a,b)=>-b.nx*2+Math.log(b.length)+a.nx*2-Math.log(a.length))[0];
+        const front=parliamentFront(edges);
         if(front){this.parliament=new ParliamentEntrance(front);group.add(this.parliament.group);}
       }
       this.group.add(group);this.entries.push({group,x:b.p.reduce((s,p)=>s+p[0],0)/b.p.length,z:b.p.reduce((s,p)=>s+p[1],0)/b.p.length});

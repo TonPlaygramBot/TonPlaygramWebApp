@@ -12,6 +12,7 @@ const distance2=(a,b)=>(a.x-b.x)**2+(a.z-b.z)**2;
 
 export function rescueState() {
   return {knockedOut:0, limping:false, supportGrip:0, equipmentDropped:false,
+    legHit:/** @type {import('./arcadePhysics.mjs').LegHit|null} */(null),
     extraction:0, careTime:0, routeAge:0, delivered:false,
     boarding:0, boardX:0, boardZ:0, boarded:false, leaving:false, boardRise:0, duck:0,
     evac:/** @type {{patient:number,wing:number,grip:number}|null} */(null),
@@ -22,18 +23,21 @@ export function unavailableOfficer(a) {
   return !!(a?.limping || a?.knockedOut || a?.equipmentDropped || a?.evac || a?.boarding);
 }
 
-export function legInjury(s,a) {
-  if (a?.unit==='fnsh') startRescue(s,a,true);
+export function legInjury(s,a,hit={side:1,height:.5,angle:0}) {
+  if (a?.unit==='fnsh') startRescue(s,a,hit);
 }
 
 export function knockDown(s,a) {
-  startRescue(s,a,false);
+  startRescue(s,a,null);
 }
 
-function startRescue(s,a,limp) {
+function startRescue(s,a,hit) {
   if (s.session?.mode!=='free' || !a || a.faction!=='police' || a.paired || a.held ||
       a.hidden || a.visible===false || unavailableOfficer(a) || a.duel.rejoin || a.immune) return;
-  const v=a.duel;
+  const v=a.duel,limp=!!hit;
+  a.extinguishing=null;
+  a.legHit=hit;
+  if (a.motion) a.motion.limpDistance=0;
   a.limping=limp;
   a.knockedOut=limp ? 0 : duration;
   a.extraction=duration;
@@ -43,7 +47,8 @@ function startRescue(s,a,limp) {
   a.rescueZ=Math.max(-69,a.z-4.6);
   a.surge=a.stance=a.shield=a.vx=a.vz=0;
   a.responding=a.closing=a.relocating=a.fallingBack=false;
-  v.guard=v.reach=v.yieldTime=v.withdraw=0;
+  v.guard=v.reach=v.yieldTime=v.withdraw=v.flareCue=0;
+  if (v.flareSources) v.flareSources.length=0;
   v.action=null;
   v.fall=limp ? 0 : 1.3;
   v.immunity=duration+1;
@@ -56,7 +61,7 @@ function startRescue(s,a,limp) {
 function free(a,s) {
   const c=s.contact,v=a.duel;
   return a.side<0 && v && !a.boarding && !a.knockedOut && !a.limping && !a.held && !a.paired && !a.hidden && a.visible!==false &&
-    !a.injury && !a.eyeSting && !a.slipping && !a.relocating && !a.divert && !a.lightStep &&
+    !a.extinguishing && !v.flareCue && !a.injury && !a.eyeSting && !a.slipping && !a.relocating && !a.divert && !a.lightStep &&
     !v.withdraw && !v.rejoin && !v.action && !v.stun && !v.fall && !v.reaction && !v.reach &&
     v.health>35 && a.stamina>18 && a.state!=='stumble' && a.state!=='recover' &&
     c.ownerId!==a.id && c.approachId!==a.id && c.attendingId!==a.id && c.replyId!==a.id &&
@@ -87,7 +92,8 @@ function recruit(crowd,p,s,nearby,clear) {
   let left,right,cost=Infinity;
   for (const a of choices) {
     if (p.limping) {
-      const d=distance2(a,p);
+      const side=p.legHit.side;
+      const d=(a.x-p.x-spacing*Math.cos(p.yaw)*side)**2+(a.z-p.z+spacing*Math.sin(p.yaw)*side)**2;
       if (d<cost) { cost=d; left=a; }
       continue;
     }
@@ -99,9 +105,9 @@ function recruit(crowd,p,s,nearby,clear) {
   }
   for (const a of [left,right]) {
     if (!a) continue;
-    const wing=p.limping
-      ? ((a.x-p.x)*Math.cos(p.yaw)-(a.z-p.z)*Math.sin(p.yaw)>0 ? -1 : 1)
-      : a===left?-1:1;
+    // The injured side stays against the supporting shoulder even on
+    // the turn into the van. Leave the weight-bearing foot clear.
+    const wing=p.limping ? -p.legHit.side : a===left?-1:1;
     a.evac={patient:p.id,wing,grip:0};
     a.surge=a.stance=a.shield=a.duel.guard=0;
     a.fallingBack=a.responding=a.closing=false;
@@ -207,6 +213,7 @@ export function stepRescue(crowd,frame,dt,nearby,clear) {
     releaseCrew(p,crowd.agents);
     if (p.extraction) continue;
     p.limping=p.equipmentDropped=false;
+    p.legHit=null;
     v.rejoin=2.4;
     v.balance=p.balance=72;
     p.regroupRest=1.6;

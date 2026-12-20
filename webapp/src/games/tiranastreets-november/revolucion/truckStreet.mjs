@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { WORLD } from '../shared/centralWorld.mjs';
+import { facadeEdges } from '../../tirana-city-source/sourceCore.mjs';
 import { toLocal } from './cityWalk.mjs';
 import { toptaniIndex, toptaniPosts } from './toptani.mjs';
 
@@ -179,6 +181,7 @@ export function createKalajaPaving() {
   }
   // Continue the same stone under the Bush barricades. The inner
   // edges follow both white lines, leaving the carriageway open.
+  const bushEdge=[];
   for (const side of [-1,1]) {
     const [a,b]=[-49,-24].map(z=>{
       const centre=-.1515+.0815*(z+51.0386)/48.0186;
@@ -196,12 +199,70 @@ export function createKalajaPaving() {
         }
         return {x,y:j===0 || j===10 ? -.096 : .002,z:end,u:side*offset/3,v:end/3};
       });
+      if (side>0) bushEdge.push(strip[9]);
       return side<0 ? strip.reverse() : strip;
     });
     for (let j=0;j<bands.length;j++) {
       colour.setHex(bands[j]);
       vertex(a[j]); vertex(b[j]); vertex(b[j+1]);
       vertex(a[j]); vertex(b[j+1]); vertex(a[j+1]);
+    }
+  }
+  // Fit the two walks to the mitred 1.68 m Toptani threshold. Its
+  // southeast return touches the existing promenade, so cut the infill
+  // into two polygons at the actual intersections. No new draw or solid.
+  const mall=WORLD.buildings.find(b=>b.id==='177186612');
+  if (mall) {
+    const edges=facadeEdges(mall.p);
+    const lip=edges.map((e,i)=>{
+      const p=edges[(i+edges.length-1)%edges.length];
+      const scale=1.68/(1+p.nx*e.nx+p.nz*e.nz);
+      return toLocal(kuvendiDistrict,{x:e.a[0]+scale*(p.nx+e.nx),z:e.a[1]+scale*(p.nz+e.nz)});
+    });
+    const walk=rows.map(row=>row[1]);
+    const along=(a,b,t)=>({x:a.x+t*(b.x-a.x),z:a.z+t*(b.z-a.z)});
+    const meet=(a,b,c,d)=>{
+      const side=p=>(p.x-c.x)*(d.z-c.z)-(p.z-c.z)*(d.x-c.x);
+      return along(a,b,side(a)/(side(a)-side(b)));
+    };
+    function infill(outline) {
+      const plan=outline.map(p=>new THREE.Vector2(p.x,p.z));
+      colour.setHex(stone);
+      for(const [a,b,c] of THREE.ShapeUtils.triangulateShape(plan,[])) {
+        for(const i of [a,c,b]){
+          const {x,z}=outline[i];
+          vertex({x,z,y:.002,u:x/3,v:z/3});
+        }
+      }
+    }
+    const end=along(lip[17],lip[18],(-24-lip[17].z)/(lip[18].z-lip[17].z));
+    infill([bushEdge[1],bushEdge[0],...walk.slice(2,7),meet(lip[7],lip[6],walk[6],walk[7]),
+      ...lip.slice(7,18),end]);
+    const west=along(walk[10],walk[11],(lip[0].x-walk[10].x)/(walk[11].x-walk[10].x));
+    infill([meet(lip[6],lip[5],walk[7],walk[8]),...walk.slice(8,11),west,...lip.slice(0,6)]);
+    // Opposite the mall, follow the three actual shop walls. Leave the
+    // planted verge and its mapped trees open, linking both ends of the
+    // existing Bush sidewalk to the narrow walk past the shop entrances.
+    const frontage=[];
+    for(const [id,indices] of [
+      ['409325635',[19,18,17,16,15,14,13]],
+      ['409325655',[0,10,9,8,7,6]],
+      ['660616285',[2]]
+    ]) {
+      const host=WORLD.buildings.find(b=>b.id===id);
+      if (!host) continue;
+      for(const i of indices) {
+        const [x,z]=host.p[i];
+        frontage.push(toLocal(kuvendiDistrict,{x,z}));
+      }
+    }
+    if(frontage.length){
+      const verge=-9.92;
+      infill([...frontage,{x:verge,z:frontage.at(-1).z},{x:verge,z:frontage[0].z}]);
+      for(const z of [-47,-26]){
+        const link=t=>({x:-.1515+.0815*(t+51.0386)/48.0186-7.15,z:t});
+        infill([link(z),link(z+1.88),{x:verge,z:z+1.88},{x:verge,z}]);
+      }
     }
   }
   // Staggered 75 × 37.5 cm flags. Bake joints, edge highlights and

@@ -206,7 +206,7 @@ test('a continuous display has both visible blocks and open recovery beats, with
     }
     d.sounds.length=0;
   }
-  assert.equal(marks.length,20);
+  assert.equal(marks.length,24);
   assert.equal(new Set(marks.map(m=>m.effect.id)).size,marks.length);
   assert.ok(marks.some(m=>m.effect.result==='blocked' && m.level>.2));
   assert.ok(marks.some(m=>m.effect.result==='hit' && !m.level && m.phase==='recover'));

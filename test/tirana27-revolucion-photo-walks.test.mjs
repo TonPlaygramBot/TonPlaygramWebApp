@@ -101,11 +101,12 @@ test('current run and best prints differ on a repeat, rewards cannot be farmed a
  assert.equal(r.walk,walk);
 });
 
-test('parking at the selected photo stop leaves the assignment and walking camera available',()=>{
+test('the retired drive input at a photo stop leaves the assignment and walking camera available',()=>{
  const s=play(1),tick=(drive=false)=>step(s,{x:0,y:0,drive},1/60);
  assert.ok(start(s));
  tick(true);
- assert.equal(rideHUD(s).driving,true);
+ assert.equal(rideHUD(s).driving,false);
+ assert.equal(rideHUD(s).available,false);
  assert.equal(rideHUD(s).joinOnPark,false);
  tick(true);tick();
  assert.equal(s.tour.walking,true);

@@ -73,9 +73,7 @@ function wristRibbon() {
 // Borrow Turi's original scene-owned shells, paint and skyline texture.
 // Only the transforms belong to this rig. The Quaternius head is broader
 // than Turi's and has a higher hairline, including the long-hair variation.
-type Headgear=Record<'mask'|'goggles'|'helmet',T.Group> & {motorbike?:T.Group};
-// Stable per marcher across changes to the active animation budget.
-const headwearById=[0,3,4,7,0,1,6,2];
+type Headgear=Record<'mask'|'goggles'|'helmet',T.Group>;
 function protectiveWear(source:Headgear) {
   const rig=new T.Group();
   rig.name='Marcher · headgear';
@@ -90,15 +88,17 @@ function protectiveWear(source:Headgear) {
   const mask=fit(source.mask,.052,.022,1.1,1.04,1.08);
   mask.rotation.x=.19;
   const goggles=fit(source.goggles,.113,.004,1.12,1.1,1.13);
-  const helmet=fit(source.helmet,.231,.018,1.2,1.12,1.2);
-  return {rig, equip(flags:number,hooded=false) {
-    // Clear the thicker nose wrap while retaining the borrowed skyline
-    // lens and keeping the original fit on ordinary marchers.
+  // Seat the shell over the raised hood, just clear of the lens trim.
+  const helmet=fit(source.helmet,.262,.001,1.28,1.16,1.34);
+  return {rig, equip(hooded:boolean) {
+    // The inner wrap is thicker across the nose and cheeks. Move both
+    // filters forward with it when a pooled rig changes rows.
+    mask.scale.set(hooded?1.18:1.1,hooded?1.14:1.04,hooded?1.15:1.08);
+    mask.position.z=hooded?.04:.022;
     goggles.scale.set(hooded?1.21:1.12,hooded?1.39:1.1,hooded?1.17:1.13);
     goggles.position.z=hooded?.009:.004;
-    mask.visible=!!(flags&1);
-    goggles.visible=!!(flags&2);
-    helmet.visible=!!(flags&4);
+    mask.visible=goggles.visible=true;
+    helmet.visible=hooded;
   }};
 }
 
@@ -404,8 +404,6 @@ export function crowdWardrobe(source:T.Group|undefined, owned:T.Object3D[]) {
   let jacketPattern:T.BufferGeometry|undefined;
   let rainPattern:T.BufferGeometry|undefined;
   const slickers=new Map<number,T.MeshPhongMaterial>();
-  const blackShell=new T.MeshPhongMaterial({color:0x111217, specular:0x474753, shininess:57, side:T.DoubleSide});
-  const smokedGlass=new T.MeshPhongMaterial({color:0x3b414e, specular:0x8d9aab, shininess:86});
   const coveredBody=new Map<T.BufferGeometry,T.BufferGeometry>();
   // Three small luminous wristbands share one unlit material. They read
   // clearly at dusk without adding a point light or a flashing effect.
@@ -413,7 +411,6 @@ export function crowdWardrobe(source:T.Group|undefined, owned:T.Object3D[]) {
     new T.MeshBasicMaterial({color:0xffe4a1, toneMapped:false, side:T.DoubleSide}));
   band.name='Marcher · light band';
   owned.push(hood,collar,band);
-  const coveredHair=new Map<T.BufferGeometry,T.BufferGeometry>();
   const pool:ReturnType<typeof volunteer>[]=[];
   owned.push(face,ribbon);
   if (source) {uniform(source); owned.push(source);}
@@ -446,15 +443,28 @@ export function crowdWardrobe(source:T.Group|undefined, owned:T.Object3D[]) {
       raincoat.material=material;
       body.add(raincoat);
     }
-    if(storyTone!=null) coat(storyTone);
+    function protect(hooded:boolean) {
+      if (!shared) return;
+      if (!gear) {
+        gear=protectiveWear(shared);
+        borrowed.add(gear.rig);
+      }
+      gear.equip(hooded);
+      bones.get('head')!.add(gear.rig);
+    }
+    function storyClothes() {
+      if (storyTone==null) return;
+      coat(storyTone);
+      protect(false);
+    }
+    storyClothes();
     let scarf:T.Mesh|undefined;
     let wrist:T.Mesh|undefined;
     let lightBand:T.Mesh|undefined;
-    let hoodTop:T.Mesh|undefined, neck:T.Mesh|undefined, helmet:T.Group|undefined;
+    let hoodTop:T.Mesh|undefined, neck:T.Mesh|undefined;
     function clear(story=false) {
       frame.visible=true;
       raincoat?.removeFromParent();
-      if(story && storyTone!=null) coat(storyTone);
       if (body && original) body.geometry=original;
       gear?.rig.removeFromParent();
       scarf?.removeFromParent();
@@ -463,12 +473,12 @@ export function crowdWardrobe(source:T.Group|undefined, owned:T.Object3D[]) {
       hoodTop?.removeFromParent();
       jacket?.removeFromParent();
       neck?.removeFromParent();
-      helmet?.removeFromParent();
       if (helper) {
         helper.model.removeFromParent();
         pool.push(helper);
         helper=undefined;
       }
+      if(story) storyClothes();
     }
     function assign(id:number, isHelper:boolean, frontRow?:number|null, part?:string) {
       clear();
@@ -519,28 +529,6 @@ export function crowdWardrobe(source:T.Group|undefined, owned:T.Object3D[]) {
         }
         neck ??= collar.clone();
         bones.get('chest')?.add(neck);
-        if(frontRow===0 && shared?.motorbike) {
-          if(!helmet) {
-            // Borrow the game's original visor, hinges and vents. Only the
-            // finish changes. Never repaint the collectible or own its map.
-            helmet=shared.motorbike.clone();
-            helmet.name='Marcher · black motorcycle helmet';
-            helmet.visible=true;
-            helmet.position.set(0,.107,.009);
-            helmet.rotation.set(-.056,0,0);
-            helmet.scale.set(1.055,1,1.036);
-            const shell=helmet.getObjectByName('Pearl racing shell');
-            const visor=helmet.getObjectByName('Panoramic ice mirror');
-            if (shell instanceof T.Mesh) shell.material=blackShell;
-            if (visor instanceof T.Mesh) {
-              smokedGlass.map=visor.material.map;
-              visor.material=smokedGlass;
-            }
-            borrowed.add(helmet);
-          }
-          head.add(helmet);
-          return;
-        }
         if (part==='light') {
           lightBand ??= band.clone();
           bones.get('righthand')?.add(lightBand);
@@ -549,32 +537,7 @@ export function crowdWardrobe(source:T.Group|undefined, owned:T.Object3D[]) {
         head.add(hoodTop);
       }
       if(!featured && storyTone!=null) coat(marchColour(id));
-      const flags=featured ? 2 : headwearById[id%headwearById.length];
-      if (!flags || !shared) return;
-      if (!gear) {
-        gear=protectiveWear(shared);
-        borrowed.add(gear.rig);
-      }
-      // Tuck the fringe under the brim instead of scaling up the shell.
-      // The two shared variants retain the authored scalp and longer back.
-      if ((flags&4) && body && original?.userData.hair) {
-        let fitted=coveredHair.get(original);
-        if (!fitted) {
-          fitted=original.clone();
-          const p=fitted.getAttribute('position');
-          const {start,count}=original.userData.hair;
-          for (let i=start;i<start+count;i++) {
-            const u=smoothstep(p.getY(i),1.653,1.745);
-            p.setXYZ(i,p.getX(i)*(1-.17*u),p.getY(i)-.03*u,lerp(p.getZ(i),.052,.21*u));
-          }
-          coveredHair.set(original,fitted);
-          // Both geometries may be detached when scene teardown runs.
-          owned.push(new T.Mesh(fitted,body.material),new T.Mesh(original,body.material));
-        }
-        body.geometry=fitted;
-      }
-      gear.equip(flags,featured);
-      head.add(gear.rig);
+      protect(featured);
     }
     return {assign,clear,get volunteer(){return helper;}};
   }
@@ -583,11 +546,7 @@ export function crowdWardrobe(source:T.Group|undefined, owned:T.Object3D[]) {
     // Remove even active pieces before the crowd's recursive disposal.
     for (const rig of borrowed) rig.removeFromParent();
     borrowed.clear();
-    coveredHair.clear();
     coveredBody.clear();
-    blackShell.dispose();
-    smokedGlass.map=null;
-    smokedGlass.dispose();
     pool.length=0;
     shared=undefined;
   };

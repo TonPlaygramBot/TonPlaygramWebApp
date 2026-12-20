@@ -1,5 +1,6 @@
 import { FootstepClock, WATER_FOLEY, wetSole } from '../recordedFootsteps.mjs';
 import { recordedStreetClip, STREET_AUDIO_FILES } from '../recordedStreetAudio.mjs';
+import { novaAnswer } from './nova.mjs';
 import type { ArtCue } from './artActions.mjs';
 
 const phrases = {
@@ -25,7 +26,7 @@ type Surface = 'metal' | 'plastic';
 type Position = { x: number; z: number };
 type ArcadeCue = Position & {
   result: string; material: string; kind: string; variant?: string; group?: boolean; pebble?: boolean;
-  id?: number; author?: number; target?: number | null; time?: number;
+  id?: number; author?: number; target?: number | null; time?: number; novaBeat?: number; airburst?: boolean;
 };
 const voiceLimit = 12;
 const priority = (e: ArcadeCue) => e.author === -1 || e.target === -1 ? 2 : e.group || e.result==='chime' ? 1 : 0;
@@ -171,15 +172,15 @@ function arcadeClip(ctx: AudioContext, noise: AudioBuffer, texture: string) {
     sweep(0,103+16*pop,281,.058,.49);
     sweep(.005,218+23*pop,197,.049,.23);
     brush(.015,.23,.48,.014,.23);
-    // Follow the three Nova silhouettes in surgeFX. Body, answer and
-    // falling shimmer are all part of the cached buffer, not extra voices.
+    // The six shapes share three cached sounds. Keep the second layer
+    // and falling shimmer in the same buffer to preserve the voice limit.
     if (pop === 0) {
       sweep(.012,78,62,.092,.32);
       brush(.033,.28,.38,.021,.11);
     } else if (pop === 1) {
-      sweep(.092,163,211,.045,.35);
-      brush(.086,.035,.8,.05,.97);
-      sweep(.094,322,62,.037,.19);
+      sweep(novaAnswer,163,211,.045,.35);
+      brush(novaAnswer-.006,.035,.8,.05,.97);
+      sweep(novaAnswer+.002,322,62,.037,.19);
     } else {
       for (let i=0;i<5;i++) {
         const at = .074+.046*i;
@@ -526,10 +527,10 @@ export class MarchAudio {
         }
         const { pan, volume } = spatialCue(eye, yaw, event);
         if (volume<.035) continue;
-        const air = !event.material && event.result!=='chime';
+        const air = !event.material && !event.airburst && event.result!=='chime';
         const response = !air && event.group && now>=this.nextResponse;
         const layer = air ? 'miss' : event.variant==='mist' ? 'mist' :
-          event.kind==='nova' ? novaPops[(event.id ?? 0)%novaPops.length] : event.pebble ? 'chalk' : event.kind;
+          event.kind==='nova' ? novaPops[(event.novaBeat ?? event.id ?? 0)%novaPops.length] : event.pebble ? 'chalk' : event.kind;
         // Keep the short pulse cue audible even during a full crowd response.
         const reserve = duel.player.action?.kind==='nova' ? 1 : 0;
         const slots = voiceLimit - (rank===2 ? reserve : 4) - this.arcadeVoices.size;

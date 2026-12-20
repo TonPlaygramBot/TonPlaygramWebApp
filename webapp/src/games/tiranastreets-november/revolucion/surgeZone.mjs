@@ -1,8 +1,9 @@
 import { clearPath, sweep } from './arcadePhysics.mjs';
 import { nearbyActors } from './crowdSim.mjs';
 import { keepInLane } from './streetLayout.mjs';
+import { fireLimit } from './officerCondition.mjs';
 
-/** @typedef {{time:number, rest:number, dx:number, dz:number}} Surge */
+/** @typedef {{time:number, rest:number, dx:number, dz:number, seen?:number[], fires?:number[]}} Surge */
 const duration = .55;
 
 function stepAside(s, a, dx, dz) {
@@ -39,6 +40,9 @@ export function applySurgeZone(s, actor, p, dt) {
     if (pulse.rest <= 0) pulse = p.surge = undefined;
   }
   let source, distance = Infinity, remaining = 0;
+  const officer=s.session?.mode==='free' && actor.faction==='police';
+  const seen=officer ? pulse?.seen ?? [] : null;
+  const fires=officer ? pulse?.fires ?? [] : null;
   const level = actor.level ?? 0;
   for (const zone of d.zones) {
     if (zone.kind !== 'flare' || zone.cosmetic || zone.age < 0 || zone.age >= zone.life ||
@@ -51,6 +55,10 @@ export function applySurgeZone(s, actor, p, dt) {
       distance = gap;
     }
     remaining = Math.max(remaining, zone.life - zone.age);
+    if (seen && seen.length<fireLimit && !seen.includes(zone.id)) {
+      seen.push(zone.id);
+      fires.push(zone.id);
+    }
   }
   if (!source) {
     if (pulse) pulse.time = duration;
@@ -62,6 +70,7 @@ export function applySurgeZone(s, actor, p, dt) {
     const dx = length ? (actor.x - source.x) / length : side;
     const dz = length ? (actor.z - source.z) / length : 0;
     pulse = p.surge = {time:0, rest:1.25, dx, dz};
+    if (officer) Object.assign(pulse,{seen,fires});
     // Preserve the last few energy points and any stronger reaction.
     p.stamina -= Math.min(7, Math.max(0, p.stamina - 8));
     if (!p.reaction && !p.fall && !p.stun) {

@@ -5,7 +5,8 @@ import { hasRails, localRails, railHit } from './railCollision.mjs';
 // All tests run in the march's local frame. A sweep spans exactly one simulation
 // tick. Times are fractions of the segment, including contacts at both ends.
 /** @typedef {'body'|'shield'|'asphalt'|'metal'|'glass'|'wall'} Material */
-/** @typedef {{t:number,x:number,y:number,z:number,dx:number,dz:number,nx:number,nz:number,material:Material,head?:boolean,leg?:boolean,target:number|null,vehicle?:number,van?:boolean,custody?:boolean,obstacle?:number,drone?:boolean}} Contact */
+/** @typedef {{side:number,height:number,angle:number}} LegHit */
+/** @typedef {{t:number,x:number,y:number,z:number,dx:number,dz:number,nx:number,nz:number,material:Material,head?:boolean,leg?:boolean,legHit?:LegHit,target:number|null,vehicle?:number,van?:boolean,custody?:boolean,obstacle?:number,drone?:boolean}} Contact */
 
 const miss = Infinity;
 const epsilon = 1e-9;
@@ -56,10 +57,15 @@ function legs(x,y,z,dx,dy,dz,r,facing) {
   const across=x*c+z*sn, depth=x*sn-z*c;
   const da=dx*c+dz*sn, dd=dx*sn-dz*c;
   const offset=.205-.09*y, change=-.09*dy;
-  return Math.min(
-    cylinder(across-offset,y,depth,da-change,dy,dd,hip,r,.105),
-    cylinder(across+offset,y,depth,da+change,dy,dd,hip,r,.105)
-  );
+  const right=cylinder(across-offset,y,depth,da-change,dy,dd,hip,r,.105);
+  const left=cylinder(across+offset,y,depth,da+change,dy,dd,hip,r,.105);
+  const t=Math.min(right,left);
+  if (t===miss) return null;
+  // Store the struck trouser leg in the actor frame at contact. By the
+  // end of this tick the other leg can have crossed the same world point.
+  const side=right<=left ? 1 : -1;
+  const radial=across+t*da-side*(offset+t*change);
+  return {t,side,height:Math.max(.08,Math.min(hip,y+t*dy)),angle:Math.atan2(radial,depth+t*dd)};
 }
 
 function edge(distance, velocity) {
@@ -82,7 +88,7 @@ function cap(x,y,z,dx,dy,dz,r) {
 
 /** @returns {Contact | null} */
 function trace(s, from, to, r, authorId, camera = false, stone = false) {
-  let head = false, leg = false;
+  let head = false, legHit;
   const x = from.x, y = from.y ?? 1, z = from.z;
   const dx = to.x - x, dy = (to.y ?? 1) - y, dz = to.z - z;
   let t = edge(y - r, -dy);
@@ -267,19 +273,20 @@ function trace(s, from, to, r, authorId, camera = false, stone = false) {
           const level = .77 + .34*state.guard;
           const shield = box(u*c + v*sn, levelY, depth, du*c + dv*sn, dy, forward,
             -.36, .36, level-.57, level+.57, .32, .41, r);
-          if (shield < t) { t = shield; material = 'shield'; target = id; head = leg = false; nx = -sn; nz = c; }
+          if (shield < t) { t = shield; material = 'shield'; target = id; head = false; legHit=undefined; nx = -sn; nz = c; }
         }
       }
       const split = stone && !down && actor.faction==='police' && s.session?.mode==='free';
       const base = split && actor.unit==='fnsh' ? hip : 0;
       const body = cylinder(u,levelY-base,v,du,dy,dv,down ? .64 : split ? 1.46-base : 1.79,r);
       const top = split ? cap(u,levelY-1.63,v,du,dy,dv,r) : miss;
-      const lower = base && Math.min(levelY,levelY+dy)<=base+r ?
-        legs(u,levelY,v,du,dy,dv,r,state?.facing ?? -(actor.yaw || 0)) : miss;
+      const hit = base && Math.min(levelY,levelY+dy)<=base+r ?
+        legs(u,levelY,v,du,dy,dv,r,state?.facing ?? -(actor.yaw || 0)) : null;
+      const lower=hit?.t ?? miss;
       if (body < t || top < t || lower < t) {
         t=Math.min(body,top,lower);
         head=top<body && top<lower;
-        leg=lower<body && lower<top;
+        legHit=hit && lower<body && lower<top ? hit : undefined;
         material='body'; target=id; nx=nz=0;
       }
     }
@@ -287,7 +294,7 @@ function trace(s, from, to, r, authorId, camera = false, stone = false) {
   if (t === miss) return null;
   const length = Math.hypot(dx, dz);
   return { t, x: x + t*dx, y: y + t*dy, z: z + t*dz, material, target, nx, nz,
-    ...(head ? {head:true} : leg ? {leg:true} : {}),
+    ...(head ? {head:true} : legHit ? {leg:true,legHit} : {}),
     ...(target!==null ? {} : drone ? {drone} : custody ? {van,custody} : van ? {van} : vehicle!==undefined ? {vehicle} : obstacle!==undefined ? {obstacle} : {}),
     dx: length ? dx / length : 0, dz: length ? dz / length : 0 };
 }

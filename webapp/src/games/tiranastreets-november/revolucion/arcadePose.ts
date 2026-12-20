@@ -294,7 +294,9 @@ export function createArcadePose(
     const duck=cue?.duck ?? 0;
     // Keep the shield on the back as the helper lets go of the patient.
     // Moving it to the hand here would sweep it through the open panel.
-    const sling=limping || cue?.passage ? 1 : assist;
+    const panic=cue?.panic ?? 0, beat=cue?.flinchBeat ?? 0;
+    const extinguisher=cue?.extinguisher;
+    const sling=limping || cue?.passage || extinguisher ? 1 : Math.max(assist,panic);
     const retreat = cue?.retreat ?? 0, fatigue = cue?.fatigue ?? 0, breath = cue?.breath ?? 0;
     const role = player ? 'player' : owner && !batonAction ? 'owner' : attending ? 'attending' : paired ? 'marcher' : '';
     const contest = contestFrame(struggle,contact,role,calm,previous);
@@ -351,7 +353,9 @@ export function createArcadePose(
     const press = variant === 'press' ? pulse : 0;
     const jab = variant === 'jab' ? pulse : 0;
     const mist = variant === 'mist' ? pulse : 0;
-    const hobble=limping ? .063 + motion*gait*(.034+.034*inward*wave) : 0;
+    const sore=cue?.legHit?.side ?? 0, bend=cue?.bend ?? 0;
+    const hop=cue?.hop ?? 0, load=cue?.compress ?? 0;
+    const hobble=sore ? .058*bend+.044*load-.049*hop : limping ? .063 : 0;
     const brace = .247*crouch + .049*walking + hobble + motion*(.064*press + .037*jab + .035*signal + .057*tug + .034*feint +
       .041*paired + .029*retreat + .031*cover + .021*advance + .019*fatigue +
       .055*pull + .034*contest.press + .021*Math.abs(twist) + .04*releasePlayer);
@@ -375,6 +379,7 @@ export function createArcadePose(
       group.worldToLocal(base.getWorldPosition(point));
       point.y -= drop;
       point.x += inward*.062*walking-.035*gait*swingFoot+.045*lateral-.033*pivot;
+      point.x -= sore*bend*(.111-.093*supported);
       point.z += -.102*crouch + .037*unwind-.032*steady-.031*run;
       point.z += .12*fall + motion*(.045*tug+.075*released*separate-.068*press +
         .052*retreat-.041*advance+.044*effort-.062*stretch+.067*releasePlayer+
@@ -396,12 +401,14 @@ export function createArcadePose(
             anchor.y += .15*lift*duck*gait;
             anchor.z = lerp(anchor.z,-sign*wave*(.228+.09*run)*(1-.72*Math.abs(lateral)),gait);
             anchor.x += .13*lateral*sign*wave;
-            if (limping && sign===inward) {
-              // Shorten the step on the sore side and skim the uphill
-              // boot over the road. Keep the healthy leg's planted beat.
-              anchor.z*=.58;
-              anchor.y-=lift*.046*gait;
-            }
+          }
+          if (bend) {
+            // Fold the injured knee forward, heel tucked behind. Keep the
+            // other ankle under the hip and clear the step on the hop.
+            const raised=sign===sore;
+            anchor.x=lerp(anchor.x,sign*(raised ? .176 : .117),bend);
+            anchor.z=raised ? lerp(anchor.z,.146+.043*hop,bend) : anchor.z+(cue?.plant ?? 0);
+            anchor.y+=raised ? .257*bend+.049*hop-.026*load : (.084+.078*duck)*hop;
           }
           anchor.x += (.075*fall+.03*steady)*sign;
           anchor.z = lerp(anchor.z,sign < 0 ? -.40 : .25,fall);
@@ -412,6 +419,7 @@ export function createArcadePose(
         }
         solveHumanoidLimb(model,bones,side,group.localToWorld(anchor),true);
         if (!ankle) foot.quaternion.copy(foot.parent!.getWorldQuaternion(inverse).invert().multiply(shoe));
+        if (bend && sign===sore) tilt(foot,-.50*bend-.11*hop,.055*sign*bend,0);
         if (sign > 0 && feint) tilt(foot,.19*feint,0,0);
       }
     }
@@ -463,9 +471,9 @@ export function createArcadePose(
       tilt(head,-.105*crouch,0,0);
     }
     if (walking || limping) {
-      const lean=inward*walking;
-      tilt(back,-.08*walking-hobble,0,-.123*lean);
-      tilt(chest,-.045*walking,.061*lean,-.075*lean);
+      const lean=inward*walking*(limping ? 1.27 : .84);
+      tilt(back,-.08*walking-hobble,0,-.123*lean+.107*sore*bend*(1-supported));
+      tilt(chest,-.045*walking,.061*lean,-.075*lean-.046*load*lean);
       tilt(head,limping ? -.155 : .046*walking,-.28*lean,.082*lean);
     }
     if (collapsed) {
@@ -492,6 +500,11 @@ export function createArcadePose(
         tilt(shoulder,0,.092*sign*pain.fold+.079*twist,.184*sign*raise);
       }
     }
+    if (panic) {
+      tilt(back,-.14*panic,.13*beat*panic,-.09*beat*panic);
+      tilt(chest,-.085*panic,.17*beat*panic,.07*beat*panic);
+      tilt(head,-.19*panic,-.31*beat*panic,.12*beat*panic);
+    }
     if (crown && !calm) {
       tilt(chest,.092*crown,0,0);
       tilt(head,.28*crown,0,0);
@@ -512,7 +525,7 @@ export function createArcadePose(
       shield.rotation.set(panelPose.pitch-.32*fall*motion,panelPose.yaw,panelPose.roll,'YXZ');
       if (sling) {
         // Sling the shield behind the torso to free either inside arm.
-        shield.position.lerp(aim.set(-.045*inward*walking,.91-.035*crouch,.34),sling);
+        shield.position.lerp(aim.set(-.045*inward*walking,.91-.035*crouch-hobble,.34),sling);
         shield.position.x-=.47*Math.sin(Math.PI*sling);
         angles.set(-.16-.19*crouch,Math.PI,-.11*inward*walking,'YXZ');
         shield.quaternion.slerp(turn.setFromEuler(angles),sling);
@@ -665,7 +678,7 @@ export function createArcadePose(
           aim.set(cue.assistSide+.103*sign,.821+.08*sign,-cue.assistSpan);
           point.lerp(group.localToWorld(aim),crouch);
         } else {
-          point.lerp(group.localToWorld(aim.set(.282*sign,.98,-.123)),sling);
+          point.lerp(group.localToWorld(aim.set(sign*(.282+.071*bend),.98-hobble,-.123-.078*load)),sling);
           if (linked) {
             aim.set(cue.assistSide-.19*sign,limping ? 1.49 : 1.18,.103-cue.assistSpan);
             point.lerp(group.localToWorld(aim),walking);
@@ -676,6 +689,15 @@ export function createArcadePose(
         const arc = Math.sin(Math.PI*lift);
         point.lerp(group.localToWorld(aim.set(sign*.30,1.99,-.14)),lift);
         point.addScaledVector(axis.set(.13*sign,0,-.27).applyQuaternion(orientation),arc);
+      }
+      if (panic) {
+        // Alternate a shoulder pat and a lifted palm without replacing
+        // the retreat clip or moving the planted feet.
+        const raised=.5+.5*sign*beat;
+        aim.set(sign*(-.085+.56*raised),1.21+.57*raised,-.32-.104*(1-raised));
+        point.lerp(group.localToWorld(aim),panic);
+      } else if (extinguisher) {
+        point.copy(group.localToWorld(support ? aim.set(-.22,1.22,-.51) : aim.set(.24,1.13,-.35)));
       }
       solveHumanoidLimb(model,bones,side,point);
       const armWeight = strike && shield && state.panelDown && !support ? 1 : weight;
@@ -724,7 +746,7 @@ export function createArcadePose(
       const open = 1-.86*active*(1-release);
       const gripCurl = pad ? .26 : glyph ? support ? .8 : .6-.53*glyph.open :
         nova ? (support ? .83 : .88)-.029*light : toss ? (flare ? .75 : .54)*open : .54;
-      const curl = batonHand ? .92 : linked || crouch ? .36 : variant ? variant === 'jab' ? .89 : support ? .32 : .04 :
+      const curl = extinguisher ? .79 : batonHand ? .92 : linked || crouch ? .36 : variant ? variant === 'jab' ? .89 : support ? .32 : .04 :
         hold && !signal && !guard ? gripCurl : held ? .42 : paired ? .33*effort :
         freePlayer ? .45*contest.press : protect ? .23*protect :
         signal ? reach*.38 : .61*run+.17*settle;
@@ -763,9 +785,9 @@ export function createArcadePose(
       if (cue.escort || cue.limping) {
         if (sign!==cue.inside) continue;
         peer.group.worldToLocal(partner.upper.getWorldPosition(aim));
-        aim.x+=sign*(cue.limping ? .129 : .083);
-        aim.y+=cue.limping ? .114 : -.163;
-        aim.z+=cue.limping ? -.188 : .161;
+        aim.x+=sign*(cue.limping ? .104 : .083);
+        aim.y+=cue.limping ? .052 : -.163;
+        aim.z+=cue.limping ? -.166 : .161;
         peer.group.localToWorld(aim);
       } else {
         // Spread the hands along the same upper arm, one above the

@@ -638,8 +638,17 @@ it('paves the Kalaja approach and both George Bush sidewalks without covering th
     }
     for (const z of [-48.8,-44.65,-24.5]) {
       for (const x of [-6.6,-3.5,3.5,6.8]) expect(height(x,z)).toBeCloseTo(.002,4);
-      for (const x of [-8,-2.9,0,2.9,8]) expect(height(x,z)).toBeUndefined();
+      for (const x of [-2.9,0,2.9]) expect(height(x,z)).toBeUndefined();
+      if(z===-24.5)expect(height(-8,z)).toBeCloseTo(.002,4);
+      else expect(height(-8,z)).toBeUndefined();
+      expect(height(8,z)).toBeCloseTo(.002,4);
     }
+    // The curved corner, gate recess and opposite shop thresholds now
+    // meet the sidewalk. The planted verge stays open between crossings.
+    for(const [x,z] of [[16,-50],[20,-50],[27,-51],[60,-17],[55,-23],[70,-13],
+      [-11,-40],[-12,-27],[-8,-25],[-8,-46]]) expect(height(x,z)).toBeCloseTo(.002,4);
+    for(const [x,z] of [[-7.75,-28.4],[-9.37,-48.18],[-9.10,-52.13]])
+      expect(height(x,z)).toBeUndefined();
     // There must be no unpaved strip at the angled turn from Bush.
     for (const x of [3.4,4.9,6.85]) for (let z=-48.9;z>=-52;z-=.05)
       expect(height(x,z)).toBeCloseTo(.002,4);

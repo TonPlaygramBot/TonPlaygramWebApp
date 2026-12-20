@@ -21,7 +21,8 @@ function clearNovaPath(crowd, frame, nearby, shot) {
   // A shot starts at the hand, not the centre of the camera. Stop at the
   // same first panel, vehicle, street or opposing body as the live sweep.
   const time=Math.min(13/speed,shot.life);
-  const tip={x:x+time*vx,y:y+time*vy,z:z+time*vz};
+  const gravity=shot.gravity ?? 0;
+  const tip={x:x+time*vx,y:y+time*(vy-.5*gravity*time),z:z+time*vz};
   const hit=sweep(s,shot,tip,action.radius,-1);
   const length=speed*time*(hit?.t ?? 1);
   if (length<.15) return;
@@ -37,7 +38,8 @@ function clearNovaPath(crowd, frame, nearby, shot) {
         (old?.ring && old.end>now)) return;
     const ahead=(a.x-x)*dx+(a.z-z)*dz;
     const across=(a.z-z)*dx-(a.x-x)*dz;
-    const level=a.level ?? 0, height=y+ahead*vy/speed-level;
+    const travel=ahead/speed;
+    const level=a.level ?? 0, height=y+travel*(vy-.5*gravity*travel)-level;
     const continuing=old?.lane?.round===round && old.end>now;
     if (ahead<0 || ahead>length || Math.abs(across)>(continuing ? 1.95 : novaClearance) ||
         height<-.1 || height>2.1 || !clearPath(s,shot,{x:a.x,y:level+1,z:a.z})) return;
@@ -113,7 +115,7 @@ export function readLightCues(crowd, frame, nearby) {
         (!z.age || crowd.tick % 6 === 0)) cue(z,z.radius+.85,true);
   }
   for (const e of d.effects) {
-    if (e.age === 0 && (e.kind === 'nova' || e.kind === 'flare')) cue(e,3.45,false);
+    if (!e.airburst && e.age === 0 && (e.kind === 'nova' || e.kind === 'flare')) cue(e,3.45,false);
   }
   for (const b of d.shots) {
     if (b.age!==0) continue;

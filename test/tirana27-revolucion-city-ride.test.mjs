@@ -3,12 +3,18 @@ import assert from 'node:assert/strict';
 import { begin, joinTour, step } from '../webapp/src/games/tiranastreets-november/revolucion/campaign.mjs';
 import { preset } from '../webapp/src/games/tiranastreets-november/revolucion/session.mjs';
 import { fixedClock, tick } from '../webapp/src/games/tiranastreets-november/revolucion/fixedClock.mjs';
-import { rideHUD } from '../webapp/src/games/tiranastreets-november/revolucion/cityRide.mjs';
+import { createRide, rideHUD } from '../webapp/src/games/tiranastreets-november/revolucion/cityRide.mjs';
 import { districts, openParking, toLocal, toWorld } from '../webapp/src/games/tiranastreets-november/revolucion/cityWalk.mjs';
 import { markStreet } from '../webapp/src/games/tiranastreets-november/revolucion/streetStatus.mjs';
 import { walkOut } from '../webapp/src/games/tiranastreets-november/revolucion/cityTour.mjs';
 
-const play = (district=0) => begin(0,false,{...preset('free'),district});
+// Retain the physics contract for the old driver module in isolation.
+// The game itself only ever constructs an empty foot-travel context.
+function play(district=0) {
+  const run = begin(0,false,{...preset('free'),district});
+  run.tour.ride = createRide(district);
+  return run;
+}
 const idle={x:0,y:0};
 const toggle={...idle,drive:true};
 const gas={...idle,gas:true};
@@ -17,22 +23,19 @@ function run(s,command,ticks=1) {
   for (let i=0; i<ticks; i++) step(s,command,tick);
 }
 
-test('a kart is reachable at every gathering with no district selection, bystanders or Story save changes',()=>{
+test('all gatherings keep the police pair but no playable karts or boarding shortcut',()=>{
   for(const i of districts.keys()) {
-    const s=play(i), t=s.tour, r=t.ride;
-    assert.equal(r.parked.length,districts.length*2+openParking().length);
-    assert.equal(rideHUD(s).available,true);
-    run(s,toggle);
-    assert.equal(t.walking,true);
-    assert.equal(r.active,i*2);
-    assert.equal(t.destination,-1);
-    assert.equal(joinTour(s),false);
-    assert.equal(r.chasers.length,0);
-    run(s,toggle);
+    const s=begin(0,false,{...preset('free'),district:i}), t=s.tour;
     run(s,idle);
-    assert.equal(r.active,-1);
+    assert.equal(s.session.field.supportKarts.length,2);
+    assert.deepEqual(t.ride.parked,[]);
+    assert.deepEqual(t.ride.near,[]);
+    assert.equal(rideHUD(s).available,false);
+    run(s,toggle);
+    assert.equal(t.ride.active,-1);
     assert.equal(t.walking,false);
-    assert.equal(t.joinSerial,1);
+    assert.equal(joinTour(s),false);
+    assert.equal(t.joinSerial,0);
     assert.equal(t.district,i);
   }
   for(const s of [begin(0),begin(0,true),begin(0,false,preset('sandbox'))]) {
