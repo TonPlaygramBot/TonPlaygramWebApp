@@ -6,7 +6,7 @@ import {raceEdgeFixtures} from './raceEdgeFixtures.mjs';
 
 // Cast grate slots and a reflector with an inset amber lens. The texture
 // wraps onto a shallow box. Mip filtering keeps it stable in the distance.
-function finish(drain:boolean){
+function finish(drain:boolean,night:boolean){
   const w=64,h=128,texels=new Uint8Array(w*h*4);
   for(let j=0;j<h;j++)for(let i=0;i<w;i++){
     const x=Math.min(i,w-1-i),y=Math.min(j,h-1-j);
@@ -29,11 +29,16 @@ function finish(drain:boolean){
   map.magFilter=T.LinearFilter;
   map.userData.ephemeral=true;
   map.needsUpdate=true;
-  return new T.MeshStandardMaterial({map,roughness:drain?.74:.43,metalness:drain?.42:.12});
+  const material=new T.MeshStandardMaterial({map,roughness:drain?.74:.43,metalness:drain?.42:.12});
+  if(night&&!drain){
+    material.emissive.set('#ffedcd');
+    material.emissiveMap=map;
+  }
+  return material;
 }
 
 /** Flush fittings use separate sites on the joined asphalt, inside the kerb. */
-export function createRacingRoadside(track:Track){
+export function createRacingRoadside(track:Track,night=false){
   const group=new T.Group();
   group.name='Racing road edge reflectors and drainage';
   const fixtures=raceEdgeFixtures(track),matrix=new T.Object3D();
@@ -42,7 +47,7 @@ export function createRacingRoadside(track:Track){
     if(!batch.length)continue;
     const height=drain?.014:.018;
     const shape=new T.BoxGeometry(drain?.25:.09,height,drain?.55:.22);
-    const mesh=new T.InstancedMesh(shape,finish(drain),batch.length);
+    const mesh=new T.InstancedMesh(shape,finish(drain,night),batch.length);
     mesh.name=drain?'Drain grates':'Road studs';
     mesh.receiveShadow=true;
     batch.forEach(({x,z,yaw},i)=>{

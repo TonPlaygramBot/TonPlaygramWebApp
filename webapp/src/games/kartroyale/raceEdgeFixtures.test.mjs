@@ -12,6 +12,11 @@ test('reflectors and drain grates on every circuit clear each other and the actu
     assert.deepEqual(placed,raceEdgeFixtures(track));
     assert.ok(placed.some(p=>p.drain) && placed.some(p=>!p.drain),id);
     assert.ok(placed.length<=1000 && placed.length>track.length/14,id);
+    const start=track.points[0],fx=Math.sin(start.yaw),fz=Math.cos(start.yaw);
+    for(const fixture of placed){
+      const dx=fixture.x-start.x,dz=fixture.z-start.z,r=fixture.drain?.31:.13;
+      assert.ok(Math.abs(dx*fx+dz*fz)>=.6+r || Math.abs(dx*fz-dz*fx)>=(start.width??track.width)/2+r,id);
+    }
     const lines=[];
     for(const polygon of road.polygons)for(const ring of polygon){
       for(let i=1;i<ring.length;i++)lines.push([ring[i-1],ring[i]]);

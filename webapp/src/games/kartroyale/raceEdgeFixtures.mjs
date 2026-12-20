@@ -34,6 +34,7 @@ export function raceEdgeFixtures(track){
   }
   const limit=Math.min(1000,2*Math.floor(track.length/12));
   if(!limit)return out;
+  const start=track.points[0],fx=Math.sin(start.yaw),fz=Math.cos(start.yaw);
   const interval=Math.max(12,perimeter/limit);
   for(const {length,spans} of runs){
     const count=Math.floor(length/interval);
@@ -48,6 +49,9 @@ export function raceEdgeFixtures(track){
       // A disk covering the whole fixture must clear even the wide kerb
       // (0.08 + 0.55/2), including its 9 mm end cap. Skip tight corners.
       const radius=drain?.31:.13;
+      // Leave the entire two-row timing stripe clear at the finish line.
+      const dx=x-start.x,dz=z-start.z;
+      if(Math.abs(dx*fx+dz*fz)<.6+radius && Math.abs(dx*fz-dz*fx)<(start.width??track.width)/2+radius)continue;
       const near=grid.get(key(Math.floor(x/CELL),Math.floor(z/CELL)))||[];
       let safe=true;
       for(const e of near){
