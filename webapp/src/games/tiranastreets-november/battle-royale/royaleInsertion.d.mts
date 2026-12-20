@@ -1,5 +1,5 @@
 type XYZ={x:number;y:number;z:number};
-type DropTarget=XYZ&{roof?:boolean};
+type DropTarget=XYZ&{roof?:boolean;terraceId?:string};
 type World={residentialRoofStairs?:readonly {buildingId:string;start:XYZ}[];surface(x:number,z:number,below?:number):number;clearance(p:XYZ,height:number,radius?:number):boolean};
 type Player={x:number;z:number;speed:number;heading:number;carId?:string|null;aircraftId?:string|null};
 type Body={y:number;yaw:number;grounded:boolean;vx:number;vy:number;vz:number};
