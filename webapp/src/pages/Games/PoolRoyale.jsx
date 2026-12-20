@@ -25313,7 +25313,10 @@ const shotPowerRef = useRef(0);
             : orbitSnapshot
               ? { orbitSnapshot }
               : null;
-          const actionView = allowLongShotCameraSwitch
+          // A rail-first shot already has a dedicated, impact-timed camera.
+          // Do not schedule the legacy action view, which outranks top-view in
+          // updateCamera and would otherwise render the wrong pose.
+          const actionView = allowLongShotCameraSwitch && !rebound
             ? makeActionCameraView(
                 cue,
                 shotPrediction.ballId,
