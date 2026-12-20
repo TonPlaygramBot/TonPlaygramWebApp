@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {pyramidConcreteTile,pyramidConcreteUV,pyramidGlazing} from './PyramidConcrete';
 import {clockStone,clockUVs} from './ClockFinish';
+import {eyesFacadeMaterial,updateEyesFacadeSky} from './EyesFacadeFinish';
 import {museumDistanceMaterial,museumFinish,museumMaterial,museumTile} from './MuseumFinish';
 import {landmarkNearDistance} from './landmarkVisibility.mjs';
 import {buildNativeModel, MATERIALS} from './nativeModels.mjs';
@@ -44,7 +45,9 @@ export class NativeLandmarkLayer {
   private clockTile?:THREE.DataTexture;
   private museumTile?:THREE.DataTexture;
   private museumDistance?:THREE.MeshStandardMaterial;
-  constructor(readonly locations: readonly NativeLandmark[],{pyramidConcrete=false}: {pyramidConcrete?:boolean}={}) {
+  private eyesFacade = new Map<'glass'|'slate'|'gold', THREE.MeshStandardMaterial>();
+  constructor(readonly locations: readonly NativeLandmark[],
+    {pyramidConcrete=false, eyesFacade=false}: {pyramidConcrete?:boolean; eyesFacade?:boolean}={}) {
     this.group.name = 'Tirana:original-landmark-recreations';
     this.group.userData.provenance = 'Original approximate meshes; not Google Earth scans';
     const materials = new Map<string, THREE.MeshStandardMaterial>();
@@ -94,7 +97,16 @@ export class NativeLandmarkLayer {
           if (sculpture) geometry.setAttribute('color', sculptureFinish(part.positions, part.normals, bronze));
           geometry.computeBoundingBox();
           geometry.computeBoundingSphere();
-          const material = glass ? this.pyramidGlass! : museum && detail === 'far' ? this.museumDistance! : materials.get(key)!;
+          let eyes: THREE.MeshStandardMaterial | undefined;
+          const surface = part.material;
+          if (eyesFacade && l.id === 'eyes' && (surface === 'glass' || surface === 'slate' || surface === 'gold')) {
+            eyes = this.eyesFacade.get(surface);
+            if (!eyes) {
+              eyes = eyesFacadeMaterial(surface);
+              this.eyesFacade.set(surface, eyes);
+            }
+          }
+          const material = eyes ?? (glass ? this.pyramidGlass! : museum && detail === 'far' ? this.museumDistance! : materials.get(key)!);
           const mesh = new THREE.Mesh(geometry, material);
           mesh.name = `${l.id}:${detail}:${part.material}`;
           mesh.castShadow = detail === 'near';
@@ -119,6 +131,9 @@ export class NativeLandmarkLayer {
     const day=THREE.MathUtils.clamp(daylight,0,1);
     this.pyramidGlass.userData.pyramidSkyGain.value=.16*Math.max(day,.04);
     this.pyramidGlass.userData.pyramidSkyWeather.value.set(THREE.MathUtils.clamp(cloud,0,1),1-day);
+  }
+  setEyesFacadeSkyLight(daylight: number, cloud: number) {
+    for (const material of this.eyesFacade.values()) updateEyesFacadeSky(material, daylight, cloud);
   }
   setBatteryMode(enabled: boolean) {
     this.battery = enabled;
@@ -146,6 +161,7 @@ export class NativeLandmarkLayer {
     this.pyramidTile?.dispose();
     this.museumTile?.dispose();
     this.museumDistance?.map?.dispose();
+    this.eyesFacade.clear();
     this.group.clear();
   }
 }

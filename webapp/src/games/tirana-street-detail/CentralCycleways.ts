@@ -10,15 +10,15 @@ type Blocked=(x:number,z:number,pad:number)=>boolean;
 
 // One 20 m repeat per travel pattern. Increasing V follows OSM way order.
 // Canvas textures flip vertically, so the upward arrow is on the right.
-function finish(twoWay:boolean){
+function finish(twoWay:boolean,neutral=false){
  const canvas=document.createElement('canvas');
  canvas.width=128;canvas.height=1024;
  const c=canvas.getContext('2d');
- const material=new T.MeshStandardMaterial({color:0x476450,roughness:.94});
+ const material=new T.MeshStandardMaterial({color:neutral?0x454647:0x476450,roughness:.94});
  if(!c)return material;
  const shade=c.createLinearGradient(0,0,128,0);
- shade.addColorStop(0,'#384e43');shade.addColorStop(.37,'#527263');
- shade.addColorStop(.76,'#4a6b59');shade.addColorStop(1,'#394d42');
+ shade.addColorStop(0,neutral?'#363638':'#384e43');shade.addColorStop(.37,neutral?'#494a4c':'#527263');
+ shade.addColorStop(.76,neutral?'#424345':'#4a6b59');shade.addColorStop(1,neutral?'#343537':'#394d42');
  c.fillStyle=shade;c.fillRect(0,0,128,1024);
  c.fillStyle=c.strokeStyle='#edeade';
  for(const x of [3,121])c.fillRect(x,0,4,1024);
@@ -47,6 +47,35 @@ function finish(twoWay:boolean){
  return material;
 }
 
+// Only the existing authored Myslym projection and the two documented
+// February 2026 source edges can opt into the neutral bed.
+const myslymWay='way/173691260';
+function reviewedMyslymSection(s:{nodes:readonly string[];evidence?:string}){
+ const [a,b]=s.nodes;
+ return s.evidence==='osm-side-track-estimated-offset'&&
+  ((a==='1854612499'&&b==='11106084034')||(a==='11106084034'&&b==='6882923945'));
+}
+function reviewedFinish(stock:T.MeshStandardMaterial){
+ const neutral=finish(false,true),material=stock.clone(),map=neutral.map;
+ neutral.dispose();
+ if(!map||!material.map){map?.dispose();return {material};}
+ material.customProgramCacheKey=()=> 'tirana27-myslym-cycle-bed-v1';
+ material.onBeforeCompile=(shader)=>{
+  shader.uniforms.myslymNeutralMap={value:map};
+  shader.vertexShader=shader.vertexShader
+   .replace('#include <common>','#include <common>\nattribute float cycleFinish;\nvarying float vCycleFinish;')
+   .replace('#include <uv_vertex>','#include <uv_vertex>\nvCycleFinish = cycleFinish;');
+  shader.fragmentShader=shader.fragmentShader
+   .replace('#include <common>','#include <common>\nuniform sampler2D myslymNeutralMap;\nvarying float vCycleFinish;')
+   .replace('#include <map_fragment>',`if (vCycleFinish > 0.5) {
+     diffuseColor *= texture2D(myslymNeutralMap, vMapUv);
+    } else {
+     #include <map_fragment>
+    }`);
+ };
+ return {material,map};
+}
+
 // Bevelled precast edging. The long axis is scaled to fit each available
 // gap, so ends never overlap on bends. A buried skirt seats it in the verge.
 function edging(){
@@ -70,10 +99,11 @@ export class CentralCycleways {
  private readonly loaded=new Map<CyclePath,T.Group>();
  private readonly materials=new Map<boolean,T.MeshStandardMaterial>();
  private context?:CycleContext;
+ private reviewed?:ReturnType<typeof reviewedFinish>;
  private retired=false;
  private kerb?:T.BufferGeometry;
  private concrete?:T.MeshStandardMaterial;
- constructor(private world:object,private details:RoadDetails,private blocked?:Blocked,private roadY=.09){
+ constructor(private world:object,private details:RoadDetails,private blocked?:Blocked,private roadY=.09,private myslymNeutral=false){
   this.paths=cyclePaths(details.sideTracks?.length?[...details.cycles,...details.sideTracks]:details.cycles);
   this.group.name='Tirana: surveyed cycle paths';
  }
@@ -82,7 +112,8 @@ export class CentralCycleways {
  }
  private *build(path:CyclePath){
   if(!this.context)return;
-  const plan=yield* buildCyclePath(path,this.context,this.blocked,this.roadY);
+  const scoped=this.myslymNeutral&&path.way===myslymWay&&!path.twoWay;
+  const plan=yield* buildCyclePath(path,this.context,this.blocked,this.roadY,scoped?reviewedMyslymSection:undefined);
   const root=new T.Group();root.name=path.way;
   root.userData={twoWay:path.twoWay,tiles:plan.tiles,gaps:plan.skipped,kerbs:plan.kerbs.length};
   if(plan.positions.length){
@@ -91,7 +122,12 @@ export class CentralCycleways {
    const g=new T.BufferGeometry();
    g.setAttribute('position',new T.Float32BufferAttribute(plan.positions,3));
    g.setAttribute('uv',new T.Float32BufferAttribute(plan.uv,2));g.computeVertexNormals();
-   const surface=new T.Mesh(g,this.materials.get(path.twoWay));
+   let material=this.materials.get(path.twoWay)!;
+   if(plan.finish?.some(Boolean)){
+    this.reviewed??=reviewedFinish(material);
+    if(this.reviewed.map){g.setAttribute('cycleFinish',new T.Uint8BufferAttribute(plan.finish,1));material=this.reviewed.material;}
+   }
+   const surface=new T.Mesh(g,material);
    surface.receiveShadow=true;surface.name='Asphalt and directional paint';root.add(surface);
   }
   if(plan.kerbs.length){
@@ -130,6 +166,7 @@ export class CentralCycleways {
   });
   this.group.clear();this.group.removeFromParent();
   this.kerb?.dispose();this.concrete?.dispose();
+  this.reviewed?.map?.dispose();this.reviewed?.material.dispose();
   for(const material of this.materials.values()){material.map?.dispose();material.dispose();}
   this.materials.clear();
  }

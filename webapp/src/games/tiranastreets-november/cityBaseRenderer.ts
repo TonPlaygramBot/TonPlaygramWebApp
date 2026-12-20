@@ -1,3 +1,6 @@
+import {installSamiLana,markSamiLana,samiLanaPalette} from './samiLanaFinish';
+import {COKO_FRONTAGE_PALETTE,installCokoFrontage,markCokoFrontage} from './cokoFrontageFinish';
+import {BLLOKU_FRONTAGE_PALETTE,installBllokuFrontage,markBllokuFrontage} from './bllokuFrontageFinish';
 import {bllokuCubeCladding} from './bllokuCubeCladding';
 import {upperWindowCentres} from '../tirana-city-source/centralStoreys.mjs';
 import {coversCrossing} from '../tirana-street-detail/sharedRoadDetails.mjs';
@@ -149,14 +152,14 @@ export class CityRenderer {
   private racingFleet = new ImportedAssetVisuals();
   readonly collectionFleet = new CollectionVehicleVisuals();
   readonly driverInterior = new DriverInterior();
- private urbanRoads=new UrbanRoadCells();
+ private urbanRoads=new UrbanRoadCells(true,true);
   private worldTextures = new Set<THREE.Texture>();
   private manualUntil = 0;
   private lastDriven?:{id:string;heading:number};
   private lastTarget = new THREE.Vector3(SPAWN.x, 0, SPAWN.z);
   private landmarkText: THREE.Sprite[] = [];
-  readonly referenceFacades = new ReferenceFacades(undefined,undefined,{financeFinish:true});
-  readonly agedHousing = new AgedHousingLayer();
+  readonly referenceFacades = new ReferenceFacades(undefined,undefined,{financeFinish:true,etcCurtainFinish:true,operaPorticoFinish:true,mondialLighting:true});
+  readonly agedHousing = new AgedHousingLayer(undefined,true,undefined,true);
   private treePoints: Point[] = [];
   private mappedTreeCells: {group: THREE.Group; x:number; z:number}[] = [];
   readonly bikeFleet=new BikeVisuals();
@@ -191,7 +194,7 @@ export class CityRenderer {
     this.scene.add(this.sunlight, this.sunlight.target);
     this.landscape=new LandscapeVisuals();
     this.scene.add(this.landscape.group);
-    this.atmosphere=new CinematicAtmosphere(this.scene,this.renderer);
+    this.atmosphere=new CinematicAtmosphere(this.scene,this.renderer,undefined,true);
     this.outdoorEnvironment=new OutdoorEnvironment(this.scene,this.renderer);
     this.forces.configure(this.renderer);
     this.racingFleet.configure(this.renderer);
@@ -381,6 +384,9 @@ export class CityRenderer {
       }
       const paletteIndex = Number(b.id) % colors.length;
       colorCentralFacade(geo, b, colors[paletteIndex]);
+      if(paletteIndex===BLLOKU_FRONTAGE_PALETTE)markBllokuFrontage(geo,b);
+      if(paletteIndex===COKO_FRONTAGE_PALETTE)markCokoFrontage(geo,b);
+      if(samiLanaPalette(paletteIndex))markSamiLana(geo,b);
       buckets.get(key)!.geos[paletteIndex].push(geo);
       const cladding=bllokuCubeCladding(b);
       if(cladding)this.scene.add(cladding);
@@ -440,6 +446,9 @@ export class CityRenderer {
     for (const [key, bucket] of buckets) {
       bucket.geos.forEach((geos, i) => {
         const material = this.material(colors[i], {vertexColors: true});
+        if(i===BLLOKU_FRONTAGE_PALETTE)installBllokuFrontage(material);
+        if(i===COKO_FRONTAGE_PALETTE)installCokoFrontage(material);
+        if(samiLanaPalette(i))installSamiLana(material);
         this.shellMaterials.push(material);
         if (key === "city" && geos.length) this.soloBackgroundMaterials[i] = material;
         const mesh = this.merged(geos, material, bucket.group);

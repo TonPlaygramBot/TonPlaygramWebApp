@@ -214,8 +214,9 @@ function nearFurniture(p,tile){
  return inside(p.x,p.z,tile)||tile.some((a,i)=>segmentDistance(p.x,p.z,a,tile[(i+1)%4])<p.radius+.2);
 }
 
-export function* buildCyclePath(path,context,blocked=()=>false,roadY=.09){
- const positions=[],uv=[],kerbs=[];
+export function* buildCyclePath(path,context,blocked=()=>false,roadY=.09,reviewedSection){
+ const positions=[],uv=[],kerbs=[],finish=reviewedSection?[]:undefined;
+ let reviewed=0;
  const furniture=path.way==='way/670005929'?stopClearances():[];
  let chain=0,skipped=0,tiles=0,run=0,start=0;
  // A painted symbol is almost four metres long. Phase the 20 m repeat
@@ -240,10 +241,12 @@ export function* buildCyclePath(path,context,blocked=()=>false,roadY=.09){
    if((f(b[0])-x0)*(f(c[1])-z0)-(f(c[0])-x0)*(f(b[1])-z0)>=0)continue;
    for(const [x,z,u,v] of [a,b,c]){
     positions.push(x,y,z);uv.push(u,v/20);
+    if(finish)finish.push(reviewed);
    }
   }
  }
  for(const [index,s] of path.sections.entries()){
+  reviewed=reviewedSection?.(s)?1:0;
   const {length,ux,uz,width}=s,half=width/2;
   const left=join(s,path.sections[index-1],0,1),right=join(s,path.sections[index+1],1,0);
   const count=Math.ceil(length/2),step=length/count;
@@ -301,5 +304,5 @@ export function* buildCyclePath(path,context,blocked=()=>false,roadY=.09){
   chain+=length;
  }
  closeRun(chain);
- return {positions,uv,kerbs,skipped,tiles};
+ return {positions,uv,kerbs,skipped,tiles,...(finish?{finish}:null)};
 }

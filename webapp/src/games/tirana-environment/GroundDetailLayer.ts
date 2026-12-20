@@ -3,7 +3,7 @@ import {MedianPlanting} from './MedianPlanting';
 import {MappedCourts,overCourt} from './MappedCourts';
 import {overParkApron} from './parkAprons';
 import * as T from 'three';
-import {squarePavingTexture} from './SquarePaving';
+import {squarePavingTexture,squareStonePalette} from './SquarePaving';
 import {ParkGroundCover} from './ParkGroundCover';
 import {CHANNEL_RINGS} from './riverGeometry';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -14,7 +14,7 @@ import {insideRing,seededParkPoints,roadCorridor,PAVING_REFERENCES} from './surf
 import {ribbonExclusion} from '../tirana-street-detail/roadDetailCore.mjs';
 import type {StreetDetailOptions} from '../tirana-street-detail/StreetDetailLayer';
 type Polygon=number[][][];
-export type ParkGroundOptions={parkFinish?:'leafy-lawn'};
+export type ParkGroundOptions={parkFinish?:'leafy-lawn';squareStoneFinish?:boolean};
 /** Add detail only inside recorded green/paved polygons. Trees are authored
  * infill within those boundaries, NOT claimed satellite-detected tree centres. */
 export class GroundDetailLayer {
@@ -33,7 +33,6 @@ export class GroundDetailLayer {
     const {polygons:parks,failures}=clipParkSurfaces(world.parks||[],cutRings,world.roads);
     for(const failure of failures)errors.push(`Park ${failure.index+1} clipping failed: ${failure.message}`);
     const make=(polygon:Polygon,y:number)=>{const shape=new T.Shape(polygon[0].map(p=>new T.Vector2(p[0],-p[1])));for(const h of polygon.slice(1))shape.holes.push(new T.Path(h.map(p=>new T.Vector2(p[0],-p[1]))));const geo=new T.ShapeGeometry(shape).rotateX(-Math.PI/2).translate(0,y,0),pos=geo.getAttribute('position'),uv=geo.getAttribute('uv');for(let i=0;i<pos.count;i++)uv.setXY(i,pos.getX(i)/6,pos.getZ(i)/6);return geo;};
-    const add=(polygons:Polygon[],y:number,material:T.Material)=>{for(const p of polygons){const geo=make(p,y),mesh=new T.Mesh(geo,material);mesh.receiveShadow=true;this.group.add(mesh);}};
     const grass=new T.MeshStandardMaterial({color:'#83916c',roughness:1,polygonOffset:true,polygonOffsetFactor:-1});
     const trackBlocked=options.track?ribbonExclusion(options.track):()=>false;
     this.median=new MedianPlanting(world.roads??[],trackBlocked);
@@ -61,10 +60,17 @@ export class GroundDetailLayer {
     if(square&&!options.track&&!options.useBasePaving){
       const area=(world.areas||[]).filter((p:number[][])=>insideRing([square.x,square.z],p));
       if(area.length){
-        const tex=squarePavingTexture();
+        const tex=squarePavingTexture(options.squareStoneFinish===true);
         this.textures.add(tex);
-        const material=new T.MeshStandardMaterial({map:tex,roughness:.75,polygonOffset:true,polygonOffsetFactor:-2});
-        add(area.map((p:number[][])=>[p]),.072,material);
+        const material=new T.MeshStandardMaterial({map:tex,roughness:.75,polygonOffset:true,polygonOffsetFactor:-2,
+          vertexColors:options.squareStoneFinish===true});
+        for(const p of area){
+          const geometry=make([p],.072);
+          if(material.vertexColors)squareStonePalette(geometry);
+          const mesh=new T.Mesh(geometry,material);
+          mesh.receiveShadow=true;
+          this.group.add(mesh);
+        }
       }
     }
     // The large OSM plaza polygon intentionally intersects these separately
