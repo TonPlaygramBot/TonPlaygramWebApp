@@ -1994,3 +1994,58 @@
   border-left: 7px solid #73faff;
 }
 .tr-game:not([data-screen='match']) .tr-ball-edge { display: none; }
+
+/* Use the wide court instead of cropping the old portrait shell. Keep
+   the existing camera, touch bindings and current match on rotation. */
+@media (orientation: landscape) and (min-width: 600px) and (max-height: 540px) {
+  .tr-game:not(.tr-inline) {
+    --tr-wide-left: max(12px, env(safe-area-inset-left, 0px));
+    --tr-wide-right: max(12px, env(safe-area-inset-right, 0px));
+    max-width: none;
+    min-height: 0;
+  }
+  .tr-game:not(.tr-inline) .tr-top {
+    padding-left: var(--tr-wide-left);
+    padding-right: var(--tr-wide-right);
+  }
+  .tr-game:not(.tr-inline) :is(.tr-panel,.tr-modal) {
+    left: var(--tr-wide-left);
+    right: var(--tr-wide-right);
+  }
+  .tr-game:not(.tr-inline)[data-screen=match] {
+    --tr-score-end: calc(56px + var(--tr-safe-top));
+    --tr-wide-score: clamp(178px, 28%, 255px);
+    --tr-wide-tools: clamp(210px, 34%, 320px);
+    --tr-control-height: 0px;
+  }
+  .tr-game:not(.tr-inline)[data-screen=match] .tr-scoreboard {
+    left: var(--tr-wide-left);
+    right: auto;
+    width: var(--tr-wide-score);
+  }
+  .tr-game:not(.tr-inline)[data-screen=match] :is(.tr-score-head,.tr-score-row) {
+    grid-template-columns: minmax(0, 1fr) 31px 35px 36px;
+  }
+  .tr-game:not(.tr-inline)[data-screen=match] .tr-score-row > b { width: 36px; }
+  .tr-game:not(.tr-inline)[data-screen=match] :is(.tr-court,.tr-vignette) {
+    left: 0;
+    right: 0;
+    bottom: var(--tr-safe-bottom);
+  }
+  .tr-game:not(.tr-inline)[data-screen=match] .tr-call {
+    left: calc(var(--tr-wide-left) + var(--tr-wide-score) + 8px);
+    right: var(--tr-wide-right);
+  }
+  .tr-game:not(.tr-inline)[data-screen=match] .tr-moment {
+    left: calc(var(--tr-wide-left) + var(--tr-wide-score) + 8px);
+  }
+  .tr-game:not(.tr-inline)[data-screen=match] .tr-touch-hud {
+    left: auto;
+    right: var(--tr-wide-right);
+    width: var(--tr-wide-tools);
+  }
+  .tr-game:not(.tr-inline)[data-screen=match] .tr-touch-state {
+    grid-template-columns: minmax(0,1fr) minmax(76px,1.15fr) minmax(0,1fr);
+    gap: 5px;
+  }
+}
