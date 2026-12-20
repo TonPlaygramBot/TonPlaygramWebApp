@@ -300,3 +300,107 @@ export function generatedPavingRing(road,caps){
  }
  return roadRing(road,road.w+(road.walk?0:3.8),.06,caps);
 }
+
+// Resolve only explicit OSM junctions inside a single render district.
+// Approaches retain their pavement, paint, graph and collision dimensions.
+// Untagged centre roads and grade-separated crossings have no shared owner.
+const surfaceRoad = r=>r.way!=null&&r.nodeA!=null&&r.nodeB!=null&&
+  r.w>0&&Number.isFinite(r.w)&&!r.walk&&!r.cycle&&!r.bridge&&!r.tunnel&&
+  Number(r.layer??r.tags?.layer??0)===0&&!['bridge','tunnel','covered','ford']
+    .some(k=>r.tags?.[k]&&r.tags[k]!=='no');
+
+function arm(r,id){
+  const [a,b]=r.nodeA===id?[r.a,r.b]:[r.b,r.a];
+  const dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);
+  return {r,a,x:dx/len,z:dz/len,len};
+}
+const dot=(a,b)=>a.x*b.x+a.z*b.z;
+
+/** A narrower branch can meet the same through street on both ends.
+ * A strict width ordering prevents cycles, even for very short branches.
+ * Never claim across a district seam or a non-planar terrain transition. */
+export function* junctionCutSteps(roads,bends,onPlane){
+  const nodes=new Map(),cuts=new Map();
+  for(let i=0;i<roads.length;i++){
+    if(i%512===511)yield;
+    const r=roads[i];
+    if(!surfaceRoad(r))continue;
+    for(const id of [r.nodeA,r.nodeB]){
+      const list=nodes.get(id);
+      if(list)list.push(r);else nodes.set(id,[r]);
+    }
+  }
+  let budget=0;
+  for(const [id,list] of nodes){
+    if(++budget===512){budget=0;yield;}
+    if(list.length<3||list.length>4)continue;
+    const arms=list.map(r=>arm(r,id)).sort((a,b)=>b.r.w-a.r.w);
+    const [left,right,third]=arms;
+    if(left.r.w!==right.r.w||right.r.w<=third.r.w||
+       arms.some(({a,len})=>!(len>.1)||a[0]!==left.a[0]||a[1]!==left.a[1])||
+       dot(left,right)>-.94)continue;
+    if(left.r.way!==right.r.way&&!(left.r.name&&left.r.name===right.r.name&&left.r.highway===right.r.highway))continue;
+    const rings=[left,right].map(({r})=>roadRing(r,r.w,.06,bends));
+    if(!rings.every(ring=>ring&&isConvex(ring)&&ring.every(onPlane)))continue;
+    for(const branch of arms.slice(2)){
+      if(branch.r.way===left.r.way||branch.r.way===right.r.way||
+         Math.max(Math.abs(dot(left,branch)),Math.abs(dot(right,branch)))>.72)continue;
+      const masks=cuts.get(branch.r)??[];
+      masks.push(...rings);
+      cuts.set(branch.r,masks);
+    }
+  }
+  return cuts;
+}
+
+/**
+ * Keep the strip's original tessellation for terrain sampling. Only a triangle
+ * crossing the mouth of the branch needs new positions. Adjacent fragments
+ * share vertices to nanometre precision within this strip, never across materials.
+ */
+export function cutJunctionStrip(batch,first,masks,y,style,projection){
+  const {positions,indices,styles}=batch;
+  const strip=indices.splice(first);
+  if(!strip.length)return;
+  const start=Math.min(...strip);
+  const source=positions.splice(start*3);
+  styles.length=start*2;
+  const byPosition=new Map();
+  const vertex=i=>[source[(i-start)*3],source[(i-start)*3+2]];
+  const insert=([x,z])=>{
+    const key=Math.round(x*1e9)+':'+Math.round(z*1e9);
+    let i=byPosition.get(key);
+    if(i===undefined){
+      i=positions.length/3;
+      const u=projection?Math.max(-1,Math.min(1,x*projection.x+z*projection.z+projection.bias)):0;
+      positions.push(x,y,z);
+      styles.push(style,Math.round(127+127*u));
+      byPosition.set(key,i);
+    }
+    return i;
+  };
+  const clips=masks.map(ring=>({ring,box:bounds(ring)}));
+  for(let i=0;i<strip.length;i+=3){
+    const triangle=[vertex(strip[i]),vertex(strip[i+1]),vertex(strip[i+2])];
+    const [x,z,X,Z]=bounds(triangle);
+    let parts=[triangle];
+    for(const {ring,box:[a,b,A,B]} of clips){
+      if(x>=A||X<=a||z>=B||Z<=b)continue;
+      parts=parts.flatMap(part=>subtractConvex(part,ring));
+      if(!parts.length)break;
+    }
+    // An infinite separating line can split a triangle outside the actual
+    // mask. Keep the original triangle when no area was removed.
+    const area=parts.reduce((sum,p)=>sum+Math.abs(signedArea(p)),0);
+    if(Math.abs(signedArea(triangle))-area<1e-8)parts=[triangle];
+    for(const part of parts){
+      const a=insert(part[0]);
+      let b=insert(part[1]);
+      for(let j=2;j<part.length;j++){
+        const c=insert(part[j]);
+        if(a!==b&&a!==c&&b!==c)indices.push(a,b,c);
+        b=c;
+      }
+    }
+  }
+}

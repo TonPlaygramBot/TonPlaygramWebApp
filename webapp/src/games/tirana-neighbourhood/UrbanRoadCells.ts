@@ -12,7 +12,7 @@ import {CellWorkQueue} from './cellWorkQueue.mjs';
 import {EnvironmentMaterials} from '../tirana-environment/EnvironmentMaterials';
 import {WORLD} from '../tiranastreets/shared/world.mjs';
 import {surfaceGeometry} from '../tirana-environment/riverGeometry';
-import {staticRoadBends,roadRing,splitRoadCells,type Road} from '../tirana-environment/roadSurfaceCore.mjs';
+import {staticRoadBends,roadRing,splitRoadCells,junctionCutSteps,cutJunctionStrip,type Road} from '../tirana-environment/roadSurfaceCore.mjs';
 import {asphaltFinish,ASPHALT_WEAR_GLSL,streetWearBands,warpAsphaltUV} from '../tirana-environment/asphaltWear.mjs';
 import {alignPavement,grassMedian,pavementFinish,pathAggregate,PAVEMENT_FINISH_GLSL} from '../tirana-environment/pavementFinish.mjs';
 import {URBAN_ASPHALT} from '../tirana-environment/urbanDaylight.mjs';
@@ -546,6 +546,7 @@ export class UrbanRoadCells {
     roads=near.concat(next,rest);
     priority=Math.min(16,near.length);
    }
+   const cuts=yield* junctionCutSteps(d.roads,this.bends,([x,z])=>urbanDistance(x,z)===0);
    for(let start=0;start<roads.length;start+=256){
     const drive:number[]=[],walk:number[]=[],driveStyles:number[]=[],walkStyles:number[]=[];
     const road=flatBatch(),path=flatBatch();
@@ -581,9 +582,11 @@ export class UrbanRoadCells {
        }
       }else if(ring.every(p=>urbanDistance(p[0],p[1])===0)){
        const batch=r.walk?path:road;
+       const firstIndex=batch.indices.length;
        appendStreetStrip(batch,ring,r.w,y,packedStyle,lateral);
-       // Each strip adds at most 514 vertices. Flush before it can
-       // overflow the 16-bit batch or monopolise a streaming turn.
+       const masks=cuts.get(record);
+       if(masks)cutJunctionStrip(batch,firstIndex,masks,y,packedStyle,lateral);
+       // Flush the district's indexed batch before another strip.
        if(batch.positions.length>=4096*3){publish(batch,!!r.walk);yield;}
       }else for(let i=1;i<ring.length-1;i++){
        const [a,b,c]=[ring[0],ring[i],ring[i+1]],face=(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])>0?[a,c,b]:[a,b,c];
