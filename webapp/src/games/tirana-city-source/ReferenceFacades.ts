@@ -1,3 +1,4 @@
+import {internationalHotelExterior,INTERNATIONAL_HOTEL_WAY} from './InternationalHotelExterior';
 import {MONDIAL_SOFFIT_KEY,mondialNightWeight,mondialSoffitMaterial,reviewedMondial} from './MondialSoffitLighting';
 import {financeFinishKind,financeFinishMaterial,financeFinishTile,financeFinishUV} from './FinanceFacadeFinish';
 import {POLICE_BLUE,policeLettering,policeNameBay} from './PoliceLettering';
@@ -40,7 +41,7 @@ export class ReferenceFacades {
   private mosque?:BlenderMosque;
   private parliament?:ParliamentEntrance;
   private podium?:TwinTowersFront;
-  constructor(world=WORLD, onlyIds?:ReadonlySet<string>, {financeFinish=false,etcCurtainFinish=false,operaPorticoFinish=false,mondialLighting=false}:{mondialLighting?:boolean;financeFinish?:boolean;etcCurtainFinish?:boolean;operaPorticoFinish?:boolean}={}) {
+  constructor(world=WORLD, onlyIds?:ReadonlySet<string>, {financeFinish=false,etcCurtainFinish=false,operaPorticoFinish=false,mondialLighting=false,internationalHotel=false}:{internationalHotel?:boolean;mondialLighting?:boolean;financeFinish?:boolean;etcCurtainFinish?:boolean;operaPorticoFinish?:boolean}={}) {
     this.group.name='Tirana:photo-referenced-institution-facades';
     if(!onlyIds || onlyIds.has(podiumId)){
       const edge=podiumFace(world.buildings.find(b=>b.id===podiumId));
@@ -58,6 +59,15 @@ export class ReferenceFacades {
       const group=new T.Group(),height=b.visualHeightSource?b.h:profile.height??b.h;
       group.name=profile.name;group.userData={osmWay:b.id,site:b.site,reference:profile.source,referenceDate:profile.date,
         geometryAccuracy:'Original interpretation on retained footprint; dimensions not surveyed'};
+      if(internationalHotel&&b.id===INTERNATIONAL_HOTEL_WAY){
+        const centre=internationalHotelExterior(b.p,(key,mesh)=>{
+          this.materials.set(key,mesh.material);group.add(mesh);
+        });
+        if(centre){
+          group.userData.geometryAccuracy='Exterior estimate: separate tower and low veranda volume';
+          this.group.add(group);this.entries.push({group,...centre});continue;
+        }
+      }
       if(b.id===OPERA_WAY){
         this.opera=operaPalace(b.p,height,operaPorticoFinish);
         if(this.opera){
@@ -314,5 +324,5 @@ export class ReferenceFacades {
     }
     for(const entry of this.entries)entry.group.visible=Math.hypot(entry.x-viewer.x,entry.z-viewer.z)<2400;
   }
-  dispose(){if(this.disposed)return;this.disposed=true;this.opera?.grain.dispose();this.financeTile?.dispose();this.podium?.dispose();this.mosque?.dispose();this.parliament?.dispose();this.group.removeFromParent();this.group.traverse(o=>{if(o instanceof T.Mesh||o instanceof T.LineSegments){o.geometry.dispose();if(o instanceof T.LineSegments)(o.material as T.Material).dispose();}});this.materials.forEach(m=>m.dispose());this.group.clear();}
+  dispose(){if(this.disposed)return;this.disposed=true;this.opera?.grain.dispose();this.financeTile?.dispose();this.podium?.dispose();this.mosque?.dispose();this.parliament?.dispose();this.group.removeFromParent();this.group.traverse(o=>{if(o instanceof T.Mesh||o instanceof T.LineSegments){o.geometry.dispose();if(o instanceof T.LineSegments)(o.material as T.Material).dispose();}});this.materials.forEach((m,key)=>{if(key==='tirana-international-lettering')m.map?.dispose();m.dispose();});this.group.clear();}
 }
