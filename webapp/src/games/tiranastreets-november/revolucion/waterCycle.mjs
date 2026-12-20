@@ -39,16 +39,38 @@ const reserveBays = new Map([
   [4, [43, 39]], [5, [56, 47]]
 ]);
 
+// Local game-space bays, ordered like cityWalk.districts. Each side has
+// [offset from centre, depth, inward yaw, optional end of usable lane].
+// The square opens out. On the boulevard the bodies run parallel to the
+// kerb. Preserve the short travel lanes at Toptani and on Rruga e Durrësit.
+// Story checkpoints, practice and the vehicle gallery keep their own marks.
+const gatheringBays = [
+  [[8.20, 17.40, .106], [8.20, 16.50, .096]], // Skënderbej
+  [[7.95, 18.50, 0],    [7.85, 16.70, 0]],    // Piramida
+  [[7.782, 18.50, 0],   [7.95, 16.70, 0]],    // Dajti, narrow cycle-strip margin
+  // The theatre trees split the verges. Stop before the next trunk,
+  // even when the lane itself would be clear of buildings.
+  [[11.15, 18.75, 0, 41.5], [8.25, 16.75, .09, 23.35]], // Teatri
+  [[9.50, 18.30, 0, 34], [8.15, 16.90, .052, 21]], // Toptani
+  [[8.40, 18.00, .03],  [8.10, 16.90, .04]],  // Bashkia
+  [[8.45, 22.50, .17, 29.5], [8.25, 16.90, .072]] // Durrësit
+];
+
 /** @param {number} stage @param {number} [district] */
 export function createTrucks(stage, district = -1) {
   const extra = stage === 0 ? reserveBays.get(district) : undefined;
   const bays = parkingFor(stage);
-  // The plaza's right lane and the narrow street's left lane end early
-  // at buildings. Keep the full vehicle inside each clear stretch.
-  const slots = bays.map(bay => ({
-    ...bay, reserveUnit: false, travelLimit: extra && district === 4 ? (bay.x < 0 ? 11 : 7)
-      : stage===0 && district===6 && bay.x<0 ? 6.5 : 23
-  }));
+  const pair = stage === 0 ? gatheringBays[district] : undefined;
+  const slots = bays.map((bay,i) => {
+    if (!pair) return {...bay, reserveUnit:false, travelLimit:23};
+    const [offset,depth,inset,end]=pair[i], side=Math.sign(bay.x);
+    // The refill clock can run before the formation's first simulation
+    // step, including when the player starts in a neighbouring district.
+    const reserve=extra?.[i];
+    const limit=Math.min(end ?? Infinity, reserve==null ? Infinity : reserve-8.5);
+    return {model:bay.model, x:side*offset, z:-depth, yaw:Math.PI-side*inset,
+      reserveUnit:false, travelLimit:Math.min(23,limit-depth)};
+  });
   if (extra) extra.forEach((depth, i) => {
     if (depth == null) return;
     const side = i ? 1 : -1;
@@ -244,11 +266,14 @@ export function moveTrucks(trucks, dt) {
 // Once the foam settles only the fringe remains.
 export const slickScale = .68;
 export function hasFoam(age) { return age >= 0 && age < flowSeconds * .52; }
-export function waterContact(p, patch, size) {
-  if (patch.age < 0 || patch.age >= flowSeconds) return 'dry';
+export function patchDistanceSquared(p, patch, size) {
   const dx = (p.x - patch.x) / size.width;
   const dz = (p.z - patch.z) / size.depth;
-  const d2 = dx * dx + dz * dz;
+  return dx * dx + dz * dz;
+}
+export function waterContact(p, patch, size) {
+  if (patch.age < 0 || patch.age >= flowSeconds) return 'dry';
+  const d2 = patchDistanceSquared(p, patch, size);
   if (d2 > 1) return 'dry';
   return hasFoam(patch.age) && d2 <= slickScale * slickScale ? 'slip' : 'wet';
 }

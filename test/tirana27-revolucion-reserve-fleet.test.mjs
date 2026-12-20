@@ -13,7 +13,6 @@ import {
 } from '../webapp/src/games/tiranastreets-november/revolucion/waterCycle.mjs';
 
 const paired = [0, 1, 4, 5];
-const withReserves = [...paired, 2];
 test('sessions choose the local fleet without carrying festival markings into a restart, story or practice', () => {
   for (const mode of ['free','sandbox']) {
     for (const district of districts.keys()) {
@@ -65,7 +64,7 @@ test('reserve vehicles cannot become duplicate sources or inherit a refill cycle
 });
 
 test('each full vehicle footprint and visible refill run fits the city with a clear centre aisle', () => {
-  for (const district of withReserves) {
+  for (const district of districts.keys()) {
     const trucks = createTrucks(0, district);
     for (const truck of trucks) {
       const c = Math.cos(truck.yaw), s = Math.sin(truck.yaw);
@@ -105,7 +104,16 @@ test('boulevard additions fit the road and leave fixtures, parked karts and pick
   ];
   for (const district of [1, 2]) {
     const s = begin(0, false, {...preset('free'), district});
-    assert.deepEqual(s.trucks.slice(0, 2), createTrucks(0));
+    const active=s.trucks.slice(0,2);
+    assert.deepEqual(active.map(t=>t.model),createTrucks(0).map(t=>t.model));
+    assert.ok(active.every(t=>!t.reserveUnit && t.yaw===Math.PI));
+    assert.ok(Math.abs(active[0].z-active[1].z)<2);
+    for (const truck of active) {
+      for (const dx of [-1.28, 1.28]) for (const dz of [-3.5, 3.5]) {
+        const corner=toWorld(district,{x:truck.x+dx,z:truck.z+dz});
+        assert.ok(onCarriageway(corner.x,corner.z),district+' '+truck.id+' tyre over kerb');
+      }
+    }
     const reserve = s.trucks.filter(t => t.reserveUnit);
     assert.equal(reserve.length, district === 1 ? 2 : 1);
     for (const truck of reserve) {

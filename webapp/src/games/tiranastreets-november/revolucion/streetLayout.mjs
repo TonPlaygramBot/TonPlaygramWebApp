@@ -17,13 +17,16 @@ export function keepInLane(person, stage, trucks = parkingFor(stage)) {
   const side = person.x < 0 ? -1 : 1;
   // More than one occupied bay may share a verge. Use the nearest visible
   // body even when the first truck on that side is away refilling.
-  let dz = Infinity;
+  let edge = 8.7;
   for (let i = 0; i < trucks.length; i++) {
     const truck = trucks[i];
     if (truck.x * side <= 0 || truck.state === 'refill' || truck.offStreet || truck.visible === false) continue;
-    dz = Math.min(dz, Math.abs(person.z - truck.z));
+    const dz = Math.abs(person.z - truck.z);
+    // A wider lay-by leaves its original walking aisle open. Only a
+    // body that actually extends into the lane should narrow it.
+    const aisle = Math.max(6.05, Math.abs(truck.x)-2.4);
+    edge = Math.min(edge, aisle + Math.max(0, dz - 3.85) * .94);
   }
-  const edge = Math.min(8.7, 6.05 + Math.max(0, dz - 3.85) * .94);
   person.x = side * Math.min(Math.abs(person.x), edge);
 }
 

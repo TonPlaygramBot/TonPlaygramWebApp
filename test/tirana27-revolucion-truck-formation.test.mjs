@@ -7,6 +7,8 @@ import {tick} from '../webapp/src/games/tiranastreets-november/revolucion/fixedC
 import {scheduleWater,waveNotice} from '../webapp/src/games/tiranastreets-november/revolucion/waveCue.mjs';
 import {districts,toWorld} from '../webapp/src/games/tiranastreets-november/revolucion/cityWalk.mjs';
 import {collide} from '../webapp/src/games/tiranastreets-november/shared/engine.mjs';
+import {MAPPED_TREES} from '../webapp/src/games/tirana-city-source/registry.mjs';
+import {toLocal} from '../webapp/src/games/tiranastreets-november/revolucion/cityWalk.mjs';
 import {
   moveTrucks,nextTruck,readyTruck,refillSpan,serviceSeconds,supplyWave,suspendTruck
 } from '../webapp/src/games/tiranastreets-november/revolucion/waterCycle.mjs';
@@ -57,6 +59,7 @@ test('the mobile lanes clear buildings and same-side reserves over the full refi
   for (const district of districts.keys()) {
     const {s,advance}=setup(district);
     advance(-10);
+    const trunks=MAPPED_TREES.map(p=>toLocal(district,p)).filter(p=>Math.abs(p.x)<14 && p.z< -8 && p.z> -74);
     for (const t of s.trucks.slice(0,2)) {
       const {front,rear}=t.formation;
       const reserve=s.trucks.find(r=>r.reserveUnit && r.x*t.x>0);
@@ -64,6 +67,11 @@ test('the mobile lanes clear buildings and same-side reserves over the full refi
       assert.ok(t.homeZ-refillSpan(t)>=rear);
       const c=Math.cos(t.yaw),sn=Math.sin(t.yaw);
       for (let z=front;z>=rear;z-=.5) {
+        for (const tree of trunks) {
+          const u=(tree.x-t.x)*c-(tree.z-z)*sn, v=(tree.x-t.x)*sn+(tree.z-z)*c;
+          const gap=Math.hypot(Math.max(0,Math.abs(u)-1.28),Math.max(0,Math.abs(v)-3.5));
+          assert.ok(gap>.3,district+' · '+t.id+' crosses a tree at '+z);
+        }
         for (const dx of [-1.28,0,1.28]) for (const dz of [-3.5,0,3.5]) {
           const point=toWorld(district,{x:t.x+dx*c+dz*sn,z:z-dx*sn+dz*c});
           assert.equal(collide(point,.15),false,district+' · '+t.id+' at '+z);
@@ -110,7 +118,9 @@ test('a warning holds its source and endpoint while the opposite side follows FN
 
 test('refill and repair rejoin a moving rank at the new bay without jumping to the old one',()=>{
   for (const repair of [false,true]) {
-    const {s,advance,frame}=setup(3);
+    // Travel on the unobstructed boulevard. The theatre's tree-lined
+    // right bay now ends before this test's far turnaround.
+    const {s,advance,frame}=setup(1);
     // Neighbouring gatherings also advance these vehicles without live input.
     frame.blockers=undefined;
     const t=s.trucks[1], start=t.z;
@@ -125,7 +135,8 @@ test('refill and repair rejoin a moving rank at the new bay without jumping to t
     }
     assert.equal(t.state,'parked');
     assert.equal(t.water,1);
-    assert.ok(t.z<start-20 && Math.abs(t.z+35.65)<.1);
+    assert.equal(start,-16.7);
+    assert.ok(Math.abs((start-t.z)-18.95)<.1 && Math.abs(t.z+35.65)<.1);
     assert.equal(t.z,t.homeZ);
   }
 });

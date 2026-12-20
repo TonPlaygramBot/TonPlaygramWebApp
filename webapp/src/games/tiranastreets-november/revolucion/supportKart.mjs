@@ -9,8 +9,21 @@ import { capsuleRestY, launchKartMist, mistRadius, signalDuration } from './mist
 // A small return shuttle for the first-aid team. The entrance bay ends
 // before the first truck and leaves a path to the street pickups. The
 // passenger side faces the gathering. Reverse out on the same clear strip.
-const home = -1.8, stop = -15;
+const home = -1.8, farStop = -15;
 const radius = 11;
+
+// Reserve the return lane even when the truck is out for service. Its
+// rotated body reaches at most 3.73 m from centre, the shuttle another
+// 1.05 m, leaving over .7 m between the two vehicles at the stop.
+function shuttleStop(trucks,k) {
+  let stop=farStop;
+  for (const t of trucks) {
+    if (t.reserveUnit || t.x>=0 || Math.abs(t.x-k.x)>3) continue;
+    const front=t.formation?.front ?? t.homeZ ?? t.z;
+    stop=Math.max(stop,front+5.5);
+  }
+  return Math.min(home,stop);
+}
 
 export function createSupportKart() {
   return {x:-7.48,z:home,speed:0,distance:0,signal:0,phase:'ready',supporting:0};
@@ -262,7 +275,8 @@ function patrol(s,dt) {
   const {crowd,field,director,camera}=s.session;
   let rear=Infinity;
   for (const a of crowd.agents) {
-    if (a.unit==='fnsh' && !a.hidden && !a.knockedOut && a.visible!==false && a.bayIndex<0 && !a.duel.withdraw)
+    if (a.unit==='fnsh' && !a.hidden && !a.knockedOut && !a.limping && !a.evac &&
+        a.visible!==false && a.bayIndex<0 && a.fleetSlot<0 && !a.duel.withdraw)
       rear=Math.min(rear,a.z);
   }
   const goal=Math.max(-69,Math.min(director.focus.z-4.5,rear-2.55));
@@ -318,16 +332,19 @@ export function stepSupportKart(s,dt) {
     u.crowd.agents.some(marcherNeedsHelp);
   const busy=present || u.director.event==='arrival' || u.director.event==='march' ||
     u.director.event==='clash' || u.director.event==='disperse';
+  const stop=shuttleStop(s.trucks,k);
   const goal=busy ? Math.max(stop,Math.min(home,u.director.focus.z+4)) : home;
   const delta=goal-k.z;
   const direction=Math.sign(delta);
   const wanted=direction*Math.min(direction<0?3.7:1.8,Math.sqrt(8*Math.abs(delta)));
   const speed=k.speed+Math.max(-dt*4,Math.min(dt*4,wanted-k.speed));
-  const z=k.z+(Math.sign(speed)===direction && Math.abs(delta)<=Math.abs(speed*dt)?delta:speed*dt);
+  const travel=Math.sign(speed)===direction && Math.abs(delta)<=Math.abs(speed*dt) ? delta : speed*dt;
+  // A call can end while the shuttle is braking towards the truck.
+  const z=Math.max(Math.min(k.z,stop),k.z+travel);
   const blocked=z!==k.z && occupied(s,k,z);
   if (!blocked) k.z=z;
   k.distance=home-k.z;
-  k.speed=blocked || k.z===goal ? 0 : speed;
+  k.speed=blocked || k.z===goal || k.z===stop && speed<0 ? 0 : speed;
   k.phase=blocked?'yield':k.speed<0?'arrive':k.speed>0?'return':busy?'support':'ready';
   k.signal=Math.max(0,Math.min(1,k.signal+(present && !k.speed ? 3 : -5)*dt));
   k.supporting=0;
