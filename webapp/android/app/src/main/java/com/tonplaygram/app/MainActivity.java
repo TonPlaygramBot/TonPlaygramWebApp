@@ -1,5 +1,6 @@
 package com.tonplaygram.app;
 
+import android.content.pm.ActivityInfo;
 import android.net.Uri;
 import android.os.Bundle;
 import android.webkit.WebResourceRequest;
@@ -21,6 +22,7 @@ import java.util.Set;
 
 public class MainActivity extends BridgeActivity {
     private boolean foreground;
+    private boolean gameplayRotationEnabled;
     private String gameplayRoute;
     private Integer previousSystemBarsBehavior;
 
@@ -63,8 +65,19 @@ public class MainActivity extends BridgeActivity {
     }
 
     private void applyGameplayNavigation() {
-        boolean hide = foreground && gameplayRoute != null && bridge != null && GameplayNavigationRoutes.canHide(
+        boolean gameplay = foreground && gameplayRoute != null && bridge != null && GameplayNavigationRoutes.canHide(
             bridge.getLocalUrl(), bridge.getWebView().getUrl(), gameplayRoute);
+        // Do not force a rotation while an external activity or Android system
+        // dialog covers the game. Re-evaluate the latest route on resume.
+        if (foreground && gameplayRotationEnabled != gameplay) {
+            gameplayRotationEnabled = gameplay;
+            // USER follows Android's rotation preference; SENSOR would ignore
+            // the user's rotation lock. Restore the manifest's authored portrait.
+            int orientation = gameplay ? ActivityInfo.SCREEN_ORIENTATION_USER
+                : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT;
+            if (getRequestedOrientation() != orientation) setRequestedOrientation(orientation);
+        }
+        boolean hide = gameplay;
         // Don't call hide again while playing: Android's edge gesture must be
         // free to reveal transient navigation bars without being overridden.
         if (hide == (previousSystemBarsBehavior != null)) return;
