@@ -6,6 +6,7 @@ import {Exterior,face,type Face} from './CentralArchitecture';
 
 export const OPERA_WAY='1249637844';
 const portico=4.42,floor=1.05,soffit=14.72;
+const pierStoneTag=256; // whole texture repeats; only exact pier front faces use this UV band
 const glass=[0x637c86,0x486876,0x556e71,0x69818d,0x546f7a];
 const pale=[0xe4dbcb,0xeae2d4,0xd8d1c3,0xddd5c7,0xe3daca];
 const red=[0xb78d7c,0xb58f7e,0xaf8474,0xbc9582,0xb38a79];
@@ -248,10 +249,11 @@ function palaceShell(footprint:number[][],e:FacadeEdge,height:number,o:Exterior)
 }
 
 /** Geometry batches use baked material variation. No per-bay objects, model
- * request, texture download, custom shader or frame-time geometry creation. */
-export function operaPalace(footprint:number[][],height:number){
-  const e=operaFront(footprint);
-  if(!e||height<16)return;
+ * request, texture download or frame-time geometry creation. */
+export function operaPalace(footprint:number[][],height:number,porticoFinish=false){
+  const front=operaFront(footprint);
+  if(!front||height<16)return;
+  const e=front;
   const shell=new Exterior(),details=new Exterior();
   const wings=palaceShell(footprint,e,height,shell);
   porticoStone(shell,details,e,height);
@@ -264,8 +266,26 @@ export function operaPalace(footprint:number[][],height:number){
       const y=p.getY(i);
       // World-space projection gives the corner returns the same stone
       // scale as the front panels. Glass retains a separate PBR batch.
-      if(batch==='stone')uv.setXY(i,(Math.abs(n.getX(i))>.72?p.getZ(i):p.getX(i))/3,
-        (Math.abs(n.getY(i))>.72?p.getZ(i):y)/3);
+      if(batch==='stone'){
+        const x=p.getX(i),z=p.getZ(i);
+        const facing=pale.includes(color)&&n.getX(i)*e.nx+n.getZ(i)*e.nz>.999;
+        const depth=(x-e.x)*e.nx+(z-e.z)*e.nz;
+        // Narrow opt-in: the sixteen long pier-front quads and the existing
+        // fascia panel faces, never the stairs, buttresses, returns or doors.
+        const pier=porticoFinish&&facing&&Math.abs(depth+.046)<.001&&y>=floor-.001&&y<=soffit+.001;
+        const fascia=porticoFinish&&facing&&Math.abs(depth-.137)<.001&&y>soffit&&y<height;
+        uv.setXY(i,(Math.abs(n.getX(i))>.72?z:x)/3+(pier?pierStoneTag:0),
+          (Math.abs(n.getY(i))>.72?z:y)/3);
+        if(fascia){
+          const shade=1+.024*Math.sin(x*2.7+z*.3+y);
+          // Archival views show a continuous pale stone band. Soften the
+          // alternating accent colours without hiding the real panel gaps.
+          rgb[3*i]=T.MathUtils.lerp(base.r,.748,.68)*255*shade;
+          rgb[3*i+1]=T.MathUtils.lerp(base.g,.727,.68)*255*shade;
+          rgb[3*i+2]=T.MathUtils.lerp(base.b,.677,.68)*255*shade;
+          continue;
+        }
+      }
       const shade=batch==='windows' ? .59+.72*((y+.25)%4.45)/4.45 :
         1+.024*Math.sin(p.getX(i)*2.7+p.getZ(i)*.3+y)+.033*n.getY(i);
       rgb[3*i]=base.r*255*shade;
@@ -288,7 +308,25 @@ export function operaPalace(footprint:number[][],height:number){
     const window=key==='windows',name=key==='letters';
     const material=new T.MeshStandardMaterial({vertexColors:true,roughness:window ? .27 : name ? .35 : .83,
       metalness:window ? .22 : name ? .59 : .025});
-    if(key==='stone')material.map=grain;
+    if(key==='stone'){
+      material.map=grain;
+      if(porticoFinish){
+        material.customProgramCacheKey=()=> 'tirana27-opera-pier-stone-v1';
+        material.onBeforeCompile=shader=>{
+          shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
+            // One subtle flush stone joint between each existing modelled
+            // horizontal reveal. Distant fragments revert to the old surface.
+            float operaCourse=(vMapUv.y*3.-${floor.toFixed(4)})/${((soffit-floor)/8).toFixed(5)};
+            float operaWidth=max(fwidth(operaCourse),.0001);
+            if(vMapUv.x>${(pierStoneTag/2).toFixed(1)}){
+              float nearCourse=1.-smoothstep(.018,.17,operaWidth);
+              float fineJoint=1.-smoothstep(.003,.012+operaWidth*.55,abs(fract(operaCourse)-.5));
+              float courseTone=smoothstep(.49,.52,fract(operaCourse));
+              diffuseColor.rgb*=mix(vec3(1.),vec3(.982,1.003,1.019)-vec3(.056*courseTone+.19*fineJoint),nearCourse);
+            }`);
+        };
+      }
+    }
     if(window)material.userData.environmentWindow=true;
     const mesh=new T.Mesh(geometry,material);
     mesh.name='Tirana:Opera:'+key;

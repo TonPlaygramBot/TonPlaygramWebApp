@@ -7,6 +7,8 @@ import type {FacadeEdge} from './sourceCore.mjs';
 type Add=(color:number,g:T.BufferGeometry)=>void;
 type Box=(color:number,x:number,y:number,z:number,w:number,h:number,d:number,yaw?:number)=>void;
 type Wall=(e:FacadeEdge,color:number,u:number,y:number,w:number,h:number,d:number,offset?:number)=>void;
+export const CLASSICAL_WINDOW_PANE=0x354e58;
+
 const STYLES=new Set(['orthodox-annex','st-paul','namazgja','prime-minister','presidency','parliament','gallery','hotel-dajti','children-theatre','house-leaves','archaeology','rectorate','polytechnic-tower','polytechnic-wing','interior','health','infrastructure','education','agriculture','finance','jordan-misja','concert-hall','xheko','monarc','twin-towers','aba','sacred-heart']);
 
 /** Authored details from dated, inspected exteriors, never photogrammetry.
@@ -20,7 +22,7 @@ export function civicBuildingDetails(p:ReferenceProfile,edges:FacadeEdge[],heigh
  const cx=(minX+maxX)/2,cz=(minZ+maxZ)/2,width=maxX-minX,depth=maxZ-minZ;
  const direction=p.front??[0,-1];
  const front=style==='prime-minister'?exteriorFrontage(edges,direction):edges.filter(e=>e.length>4).sort((a,b)=>(b.nx*direction[0]+b.nz*direction[1])*2+Math.log(b.length)-(a.nx*direction[0]+a.nz*direction[1])*2-Math.log(a.length))[0];
- const glass=0x354e58,wood=0x655246,slate=0x566976;
+ const glass=CLASSICAL_WINDOW_PANE,wood=0x655246,slate=0x566976;
  const at=(e:FacadeEdge,u:number,y:number,offset=.2)=>new T.Vector3(e.a[0]+e.ux*u+e.nx*offset,y,e.a[1]+e.uz*u+e.nz*offset);
  const place=(e:FacadeEdge,g:T.BufferGeometry,u:number,y:number,offset=.2)=>{const v=at(e,u,y,offset);return g.rotateY(Math.atan2(e.nx,e.nz)).translate(v.x,v.y,v.z);};
  const arch=(e:FacadeEdge,u:number,y:number,w:number,hh:number,color=glass)=>{

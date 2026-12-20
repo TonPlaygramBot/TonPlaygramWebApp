@@ -46,7 +46,7 @@ export class CityRenderer extends BaseCityRenderer {
     this.scene.add(this.imported.group);
     const {landmarks,issues}=resolveNativeLandmarks(WORLD);
     const replacement=replaceLegacyCityLandmarks(this.scene,landmarks,'tiranastreets');
-    this.nativeLandmarks=new NativeLandmarkLayer(landmarks,{pyramidConcrete:true});
+    this.nativeLandmarks=new NativeLandmarkLayer(landmarks,{pyramidConcrete:true, eyesFacade:true});
     this.scene.add(this.nativeLandmarks.group);
     this.scene.userData.tiranaLandmarks={issues,...replacement};
     if (!sceneryOnly) {
@@ -60,7 +60,7 @@ export class CityRenderer extends BaseCityRenderer {
     this.cityDetails=attachEnhancements(this.scene,undefined,{
       paving:this, leafLight:true, riniaWaterFinish:true, riniaSeatFlags:true,
       // The campaign already has a scanned plaza surface on the city mesh.
-      useBasePaving: sceneryOnly, stableParkSurfaces:true, parkFinish:'leafy-lawn', supplementalTrees:SOLO_STREET_TREE_INFILL, photoFacades:true, modeledGlass:true, streetGlassWeather:this.streetGlassWeather, reviewedPaintResponse:true, cullFarTrees:true,bridgeCloseTreeDetail:true,compactTreeTransfer:true,sourceDistantBroadleaf:true,
+      useBasePaving: sceneryOnly, squareStoneFinish:true, tabakeveArchFinish:true, myslymCycleFinish:true, stableParkSurfaces:true, parkFinish:'leafy-lawn', supplementalTrees:SOLO_STREET_TREE_INFILL, photoFacades:true, modeledGlass:true, streetGlassWeather:this.streetGlassWeather, reviewedPaintResponse:true, cullFarTrees:true,bridgeCloseTreeDetail:true,compactTreeTransfer:true,sourceDistantBroadleaf:true,
       soloSignals:{fixtures:SOLO_SIGNAL_FIXTURES,phaseAt:phaseForSoloSignal},mapTree:withVerifiedTreeMetadata},{
       ...WORLD, parks:[...WORLD.parks, recreation.park],
       areas:[...WORLD.areas, recreation.skate, ...recreation.pitches]
@@ -71,6 +71,7 @@ export class CityRenderer extends BaseCityRenderer {
     if(this.ownDetailUpdate)beginCityFrame(this.targetFps);
     if(state){const viewer=state.players[playerId];if(viewer){this.buses?.update(state,viewer,dt,this.quality==='battery',this.cockpitCamera&&!lobby?viewer.carId:undefined);this.cityStores.update(state,viewer);}}
     this.nativeLandmarks.setPyramidSkyLight(1-this.atmosphere.current.night,this.atmosphere.current.cloud);
+    this.nativeLandmarks.setEyesFacadeSkyLight(this.atmosphere.current.daylight,this.atmosphere.current.cloud);
     this.cityDetails.setRetailTime(this.atmosphere.current.hour,this.atmosphere.weekday);
     this.cityDetails.boulevardLights.setNight(this.atmosphere.current.night);
     if(this.ownDetailUpdate)this.cityDetails.update(view?.elapsed ?? state?.elapsed ?? 0,this.camera,view?.target ?? state?.players[playerId],this.quality==='battery');

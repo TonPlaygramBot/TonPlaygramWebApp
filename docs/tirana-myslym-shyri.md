@@ -35,3 +35,7 @@ The shared scene now offsets those mounts towards the outer verge before
 race exclusions and indexing. Two-post boards reserve both feet. This
 keeps the street name, direction and source anchor unchanged. Fourteen
 estimated tree locations were adjusted for the space around signs.
+
+## Tirana 27 street-reference material pass
+
+The [13 February 2026 street-level view](https://panoramax.xyz/#pic=08e37b49-11a0-4f6b-a63b-35c75979ef85) shows a dark neutral cycle surface, not the green artwork assumption. The [adjacent view](https://panoramax.xyz/#pic=5ecea06e-b8c6-4fd7-89ad-25d9bc3a25f4) supports this location but is partly obscured. This visual-only opt-in changes the asphalt finish just on the existing `173691260:3` and `:4` projection (node pairs `1854612499→11106084034→6882923945`), not the rest of the way. Original marking layout, UVs, cutouts, width, geometry and draw grouping remain unchanged; shared/default and Racing routes keep the original finish. No source pixels are redistributed.

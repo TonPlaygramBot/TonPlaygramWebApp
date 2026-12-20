@@ -37,3 +37,25 @@ for(const [label,world] of [['Tirana 27',tirana],['Racing',racing]] as const){
     }finally{layer.dispose();}
   });
 }
+
+it('keeps ETC glazing reflective at night without changing the other curtain walls',()=>{
+  const layer=new ReferenceFacades(tirana,new Set(ids),{etcCurtainFinish:true});
+  const defaultLayer=new ReferenceFacades(tirana,new Set(ids));
+  try{
+    const meshes=(id:string)=>layer.group.children.find(g=>g.userData.osmWay===id)!.children as T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>[];
+    // These three colours are also used on Taivani, including the dark bands.
+    for(const colour of [0x28434a,0x345663,0x435c68]){
+      const prior=defaultLayer.group.children.find(g=>g.userData.osmWay==='535208028')!.children as T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>[];
+      const old=prior.find(m=>m.material.color.getHex()===colour)!.material;
+      expect(old.userData.environmentWindow).toBe(true);
+      const etc=meshes('535208028').find(m=>m.material.color.getHex()===colour)!.material;
+      const taivani=meshes('236569963').find(m=>m.material.color.getHex()===colour)!.material;
+      expect(etc).not.toBe(taivani);
+      expect(etc.roughness).toBe(taivani.roughness);
+      expect(etc.metalness).toBe(taivani.metalness);
+      expect(etc.userData.environmentWindow).toBeUndefined();
+      expect(etc.emissive.getHex()).toBe(0);
+      expect(taivani.userData.environmentWindow).toBe(true);
+    }
+  }finally{layer.dispose();defaultLayer.dispose();}
+});

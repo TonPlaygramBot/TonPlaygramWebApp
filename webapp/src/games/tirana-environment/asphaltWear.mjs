@@ -1,11 +1,24 @@
 // The remaining six asphalt finish IDs encode the three source-backed
 // conditions on the two generic base colours (ordinary and residential).
 // OSM smoothness describes ride quality. It guides our visual wear only.
-export function asphaltFinish(road,style) {
+// February 2026 dated ground-level photo, not a new OSM smoothness tag.
+// Guard both oriented endpoints and only the three visibly documented spans.
+const donBoskoWear = new Map([
+ ['175802318:1',[-1346.32,-999.87,-1328.45,-1008.16]],
+ ['175802318:2',[-1328.45,-1008.16,-1320.62,-1011.79]],
+ ['175802318:3',[-1320.62,-1011.79,-1286.05,-1024.49]]
+]);
+export function asphaltFinish(road,style,reviewStreetFinish=false) {
  const tags=road.tags;
  if((style!==0&&style!==23)||tags?.surface!=='asphalt'||road.walk||road.cycle||
     road.bridge||road.tunnel||Number(road.layer??tags.layer??0)!==0||tags.covered==='yes')return style;
  const condition=tags.smoothness;
+ if(reviewStreetFinish&&style===23&&condition==null&&String(road.way)==='175802318'&&
+    tags.highway==='residential'&&tags.lanes==='1'&&tags.oneway==='yes'&&
+    !['private','no'].includes(road.access??tags.access)){
+  const p=donBoskoWear.get(road.id);
+  if(p&&road.a[0]===p[0]&&road.a[1]===p[1]&&road.b[0]===p[2]&&road.b[1]===p[3])return 31;
+ }
  const start=style===23?29:26;
  switch(condition){
   case 'excellent':return start;

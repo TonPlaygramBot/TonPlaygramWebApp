@@ -1,0 +1,4 @@
+# Ura e Tabakëve · arch rim finish
+The [8 September 2024 street-level photograph by Cruiser21](https://commons.wikimedia.org/wiki/File:Most_Garbarzy_(wrzesie%C5%84_2024).jpg), CC BY-SA 4.0, is a visual reference only. Its broad pale rim reads as separate dressed stones around the main arch, against larger, irregular wall masonry. The authored appearance uses subtly varied beige-gray wedges and quieter mortar edges; it is not a measurement of stone sizes or a photo texture. For historical context see the [Albanian National Tourism Agency](https://akt.gov.al/en/tanners-bridge/).
+
+Tirana 27 opts in to the finish on the five existing bridge surfaces' single rim mesh. One 64×64 original procedural tile and per-vertex wedge tints stay in the existing batch. No source photo pixels, downloads, mesh count, coordinates, index, UV, collider, movement, lighting configuration, sidewall/deck/curbs or game behaviour change. Shared defaults and tracks retain the original rim.

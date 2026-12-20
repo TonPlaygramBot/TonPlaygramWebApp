@@ -39,3 +39,34 @@ test('does not decorate glass or unrelated classical façades even when they sha
  expect(financeFinishKind('agriculture',0x355545,0xba5e4b,0xe1c586)).toBeUndefined();
  expect(financeFinishKind('finance',0xba5e4b,0xba5e4b,0xe1c586)).toBe('plaster');
 });
+
+test('uses stock city reflections only for the existing Finance pane batches',()=>{
+ const nearby=new Set([...ways,'460696070']);
+ const original=new ReferenceFacades(undefined,nearby);
+ const upgraded=new ReferenceFacades(undefined,nearby,{financeFinish:true});
+ const groups=(layer:ReferenceFacades)=>layer.group.children.filter(group=>nearby.has(group.userData.osmWay));
+ try{
+   const originalGroups=groups(original),upgradedGroups=groups(upgraded);
+   expect(originalGroups).toHaveLength(3);
+   for(const [i,b] of upgradedGroups.entries()){
+     const a=originalGroups[i];
+     expect(b.userData.osmWay).toBe(a.userData.osmWay);
+     expect(b.children).toHaveLength(a.children.length);
+     const findPane=(g:T.Object3D)=>g.children.find(child=>child instanceof T.Mesh&&
+       (child.material as T.MeshStandardMaterial).color.getHex()===0x354e58) as T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>;
+     const before=findPane(a), after=findPane(b);
+     expect(after.geometry.getAttribute('position').array).toEqual(before.geometry.getAttribute('position').array);
+     expect(after.geometry.getAttribute('normal').array).toEqual(before.geometry.getAttribute('normal').array);
+     expect(after.geometry.getAttribute('uv').array).toEqual(before.geometry.getAttribute('uv').array);
+     expect(after.receiveShadow).toBe(before.receiveShadow);
+     expect(after.material.roughness).toBe(ways.has(b.userData.osmWay) ? .29 : before.material.roughness);
+     expect(after.material.metalness).toBe(0);
+     expect(after.material.transparent).toBe(false);
+     expect(after.material.emissive.getHex()).toBe(0);
+     expect(after.material.userData.environmentWindow).toBeUndefined();
+     expect(after.material.envMap).toBeNull(); // assigned by the existing scene environment
+     expect(after.material.map).toBeNull();
+     expect(after.material.color.getHex()).toBe(before.material.color.getHex());
+   }
+ }finally{original.dispose();upgraded.dispose();}
+});

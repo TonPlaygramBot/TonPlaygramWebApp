@@ -97,7 +97,9 @@ export function streetElevation(building, length, rows, start) {
      }
      const greenCanvas=long&&j===5&&(i===1||i===3);
      if(greenCanvas||long&&j===3&&i<=3||!long&&j===1&&i===1){
+      const cloth=parts.length;
       awning(u,y+.10,Math.min(step*.86,3.9),greenCanvas?0x626e4c:0xb4a489);
+      if(greenCanvas)parts[cloth].surface=4; // striped olive canvas, reference Feb 12
      }
      if(i===2||i===4){
       if(j===1||long&&j===6)condenser(u+step*.385,y+.47,false);
@@ -149,6 +151,7 @@ export function streetElevation(building, length, rows, start) {
    break;
   }
   case '1185063314':{ // Don Bosko: the red rounded corner stack is separate from the other bays.
+   parts[0].surface=3; // Alternate tan brick infill, pale piers and grey slab lines.
    const cream=0xe2d4b8, red=0x82443e;
    upper((y,i)=>{
     const u=length*.775,w=length*.25;
