@@ -38,6 +38,12 @@ const createSwatches = (baseHex) => [
   adjustHex(baseHex, 0.3)
 ]
 
+export const ROYAL_CLOTH_FINISH = Object.freeze({
+  metalness: 0,
+  roughness: 1,
+  envMapIntensity: 0.16
+})
+
 const CABAN_DETAIL = Object.freeze({
   bumpMultiplier: 1.22,
   sheen: 0.58,

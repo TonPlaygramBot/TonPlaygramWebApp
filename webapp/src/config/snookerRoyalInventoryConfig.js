@@ -1,4 +1,4 @@
-import { SNOOKER_ROYALE_CLOTH_VARIANTS } from './snookerRoyalClothPresets.js';
+import { SNOOKER_ROYALE_CLOTH_VARIANTS, SNOOKER_TABLE_CLOTHS } from './snookerRoyalClothPresets.js';
 import { polyHavenThumb, swatchThumbnail } from './storeThumbnails.js';
 import { COMPACT_ROOM_RECEIPTS } from './retiredRoomReceipts.js';
 
@@ -95,7 +95,7 @@ export const SNOOKER_ROYALE_DEFAULT_UNLOCKS = Object.freeze({
   tableFinish: ['peelingPaintWeathered'],
   chromeColor: ['gold'],
   railMarkerColor: ['gold'],
-  clothColor: [SNOOKER_ROYALE_CLOTH_VARIANTS[0].id],
+  clothColor: [SNOOKER_TABLE_CLOTHS[0].id, SNOOKER_ROYALE_CLOTH_VARIANTS[0].id],
   cueStyle: ['birch-frost'],
   pocketLiner: ['plastic-black'],
   environmentHdri: [SNOOKER_ROYALE_DEFAULT_HDRI_ID],
@@ -126,7 +126,7 @@ export const SNOOKER_ROYALE_OPTION_LABELS = Object.freeze({
     gold: 'Gold'
   }),
   clothColor: Object.freeze(
-    SNOOKER_ROYALE_CLOTH_VARIANTS.reduce((acc, variant) => {
+    SNOOKER_TABLE_CLOTHS.reduce((acc, variant) => {
       acc[variant.id] = variant.name;
       return acc;
     }, {})
@@ -367,8 +367,8 @@ export const SNOOKER_ROYALE_DEFAULT_LOADOUT = [
   { type: 'railMarkerColor', optionId: 'gold', label: 'Gold Diamond Markers' },
   {
     type: 'clothColor',
-    optionId: SNOOKER_ROYALE_CLOTH_VARIANTS[0].id,
-    label: SNOOKER_ROYALE_CLOTH_VARIANTS[0].name
+    optionId: SNOOKER_TABLE_CLOTHS[0].id,
+    label: SNOOKER_TABLE_CLOTHS[0].name
   },
   { type: 'cueStyle', optionId: 'birch-frost', label: 'Birch Frost Cue' },
   { type: 'pocketLiner', optionId: 'plastic-black', label: 'Plastic Black Pocket Jaws' },

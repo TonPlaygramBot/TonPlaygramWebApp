@@ -11,6 +11,10 @@ import { build } from '../webapp/node_modules/esbuild/lib/main.js';
 import * as THREE from '../webapp/node_modules/three/build/three.module.js';
 import { GLTFLoader } from '../webapp/node_modules/three/examples/jsm/loaders/GLTFLoader.js';
 import { readSnookerViewMetrics } from '../scripts/read-snooker-view-metrics.mjs';
+import { bindSnookerCloth } from '../webapp/src/pages/Games/snookerRoyalCloth.js';
+import { POOL_ROYALE_CLOTH_VARIANTS } from '../webapp/src/config/poolRoyaleClothPresets.js';
+import { SNOOKER_ROYALE_CLOTH_VARIANTS } from '../webapp/src/config/snookerRoyalClothPresets.js';
+import { SNOOKER_ROYALE_DEFAULT_LOADOUT, SNOOKER_ROYALE_DEFAULT_UNLOCKS } from '../webapp/src/config/snookerRoyalInventoryConfig.js';
 import { buildSnookerProfile, SNOOKER_PROFILE_URL } from '../webapp/src/pages/Games/snookerProceduralTable.js';
 
 const temp=await mkdtemp(join(tmpdir(),'snooker-table-test-'));
@@ -140,6 +144,7 @@ test('rail centers rebound, solid cloth never pots, and placements respect actua
 
 test('production constructor publishes one mapping; decorative tables cannot overwrite it',async()=>{
   const context={THREE,configureUploadedSnookerTextures,createUploadedSnookerMapping,fitUploadedSnookerModel,
+    bindSnookerCloth,CLOTH_QUALITY:{textureSize:128,bumpScaleMultiplier:1},
     loadSnookerTable: () => buildSnookerProfile(profile, decodeImage),
     AbortController, requestAnimationFrame: () => 1, cancelAnimationFrame() {},
     uploadedTableMapping:null,CUSHION_SEGMENTS:[],RAIL_LIMIT_X:0,RAIL_LIMIT_Y:0,
@@ -150,9 +155,17 @@ test('production constructor publishes one mapping; decorative tables cannot ove
   const scene=new THREE.Scene(),world=new THREE.Group();scene.add(world);
   const active=create(world,null,true),first=context.uploadedTableMapping;
   const decor=create(world,null,false);
+  const applyFinish = vm.runInContext('(' + definitions.get('applyTableFinishToTable') + ')',context);
+  const saved = SNOOKER_ROYALE_CLOTH_VARIANTS[0];
+  applyFinish(active.group, { clothTextureKey: saved.id });
   assert.equal(context.uploadedTableMapping,first);
   assert.equal(await active.group.userData.ready,true);
   assert.equal(await decor.group.userData.ready,true);
+  assert.equal(active.clothMat.color.getHex(), saved.baseColor, 'keep a saved finish selected during load');
+  assert.equal(active.cushionMat.color.getHex(), saved.baseColor);
+  assert.equal(decor.clothMat.color.getHex(), POOL_ROYALE_CLOTH_VARIANTS[0].baseColor);
+  applyFinish(active.group, { clothTextureKey: POOL_ROYALE_CLOTH_VARIANTS[0].id });
+  assert.equal(active.clothMat.color.getHex(), decor.clothMat.color.getHex());
   assert.equal(active.group.userData.pockets.length,6);
   context.POCKET_IDS=['TL','TR','BL','BR','TM','BM'];
   const cameraTarget=vm.runInContext(`(${definitions.get('getPocketCenterById')})`,context);
@@ -173,4 +186,87 @@ test('unchanged manual orbit and overhead helpers match September 11',async()=>{
   const expected=JSON.parse(await readFile(new URL('./fixtures/snooker-morning-cameras.json',import.meta.url),'utf8'));
   for(const [name,hash] of Object.entries(expected.functions))
     assert.equal(createHash('sha256').update(definitions.get(name)).digest('hex'),hash,`${name} diverged from ${expected.commit}`);
+});
+
+test('Snooker and Pool share a starter, retain green, and keep paid tones locked', () => {
+  const starter = POOL_ROYALE_CLOTH_VARIANTS[0];
+  assert.equal(SNOOKER_ROYALE_DEFAULT_LOADOUT.find(item => item.type === 'clothColor').optionId, starter.id);
+  assert.deepEqual(SNOOKER_ROYALE_DEFAULT_UNLOCKS.clothColor, [starter.id, SNOOKER_ROYALE_CLOTH_VARIANTS[0].id]);
+});
+
+test('Royal cloth follows the slate and cushions, keeps the baulk D and spots, and skips unused map downloads', async t => {
+  class TestImageData {
+    constructor(width, height) {
+      this.width = width;
+      this.height = height;
+      this.data = new Uint8ClampedArray(width * height * 4);
+    }
+  }
+  const previous = globalThis.ImageData;
+  globalThis.ImageData = TestImageData;
+  t.after(() => {
+    if (previous === undefined) delete globalThis.ImageData;
+    else globalThis.ImageData = previous;
+  });
+  const closed = [];
+  const table = await buildSnookerProfile(profile, async () => ({ close: () => closed.push(true) }));
+  const slate = table.scene.getObjectByName('Object_107');
+  const cushion = table.scene.getObjectByName('Object_82');
+  const originalUV = slate.geometry.attributes.uv.array.slice();
+  const bed = new THREE.MeshStandardMaterial();
+  const rail = new THREE.MeshStandardMaterial();
+  const cloth = bindSnookerCloth(table.scene, mapping, bed, rail,
+    { textureSize: 128, bumpScaleMultiplier: 1 }, { getMaxAnisotropy: () => 16 });
+  assert.equal(closed.length, 3);
+  cloth.setFinish();
+  const starter = POOL_ROYALE_CLOTH_VARIANTS[0];
+  for (const mesh of [slate, cushion]) {
+    const { map, bumpMap, color, roughness } = mesh.material;
+    assert.equal(color.getHex(), starter.baseColor);
+    assert.equal(roughness, 1);
+    assert.equal(map.userData.tone, starter.id);
+    assert.equal(map.colorSpace, THREE.SRGBColorSpace);
+    assert.equal(bumpMap.colorSpace, THREE.NoColorSpace);
+    assert.equal(map.channel, 1);
+    assert.equal(bumpMap.channel, 1);
+    assert.equal(map.anisotropy, 12);
+    assert.deepEqual(map.repeat.toArray(), [1.52, 1.52]);
+    assert.equal(map.image.data, bumpMap.image.data);
+    assert.equal(mesh.geometry.attributes.uv1.count, mesh.geometry.attributes.position.count);
+  }
+  const { position, uv1 } = slate.geometry.attributes;
+  const origin = new THREE.Vector3().fromBufferAttribute(position, 0);
+  const last = new THREE.Vector3().fromBufferAttribute(position, position.count - 1);
+  const span = last.applyMatrix4(slate.matrixWorld).sub(origin.applyMatrix4(slate.matrixWorld));
+  const texels = (uv1.getX(uv1.count - 1) - uv1.getX(0)) * bed.map.image.width;
+  assert.ok(Math.abs(texels - (span.x + span.y) * 2048 * (8.11358 / 2.03993)) < 0.01);
+  assert.equal(bed.map.source, rail.map.source);
+  assert.deepEqual(slate.geometry.attributes.uv.array, originalUV);
+  const lines = cloth.markings.geometry.attributes.position;
+  const points = Array.from({ length: lines.count }, (_, i) => new THREE.Vector3().fromBufferAttribute(lines, i));
+  for (const [x, z] of Object.values(mapping.spots)) {
+    assert.ok(points.some(p => p.distanceTo(new THREE.Vector3(x, 0, z)) < 1e-4));
+  }
+  const [x, z] = mapping.spots.brown;
+  const d = z - Math.abs(mapping.spots.green[0] - x);
+  assert.ok(points.some(p => Math.abs(p.x-x) < 1e-4 && Math.abs(p.z-d) < radius*.07));
+  const requests = [];
+  await table.refine(new AbortController().signal, async url => {
+    requests.push(url);
+    return { ok: false };
+  });
+  assert.equal(requests.length, 18);
+  assert.ok(requests.every(url => !/table-1[234]\.jpg/.test(url)));
+  const first = bed.map;
+  let disposed = 0;
+  first.addEventListener('dispose', () => { disposed++; });
+  cloth.setFinish({ clothTextureKey: starter.id });
+  assert.equal(bed.map, first);
+  cloth.setFinish({ clothTextureKey: SNOOKER_ROYALE_CLOTH_VARIANTS[0].id });
+  assert.equal(disposed, 1);
+  assert.notEqual(bed.map, first);
+  assert.equal(rail.map.source, bed.map.source);
+  cloth.dispose();
+  table.dispose();
+  assert.equal(closed.length, 21);
 });
