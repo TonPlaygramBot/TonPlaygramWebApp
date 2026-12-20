@@ -10,6 +10,8 @@ import {KARTS,createRacer,equipKart,stepRace,STEP,RACE_LIMIT} from '../webapp/sr
 import {courseRoadSurface,buildingClearance} from '../webapp/src/games/kartroyale/raceCourse.mjs';
 import {circuitSides} from '../webapp/src/games/kartroyale/trackEdges.mjs';
 import {normaliseVehicleDimensions} from '../webapp/src/games/kartroyale/vehicleAssetConfig.mjs';
+import {FUTURE_KART_BY_ID} from '../webapp/src/games/kartroyale/futureKartConcepts.mjs';
+import {buildFutureKart} from '../webapp/src/games/kartroyale/futureKartModel.mjs';
 import {KART_LENGTH,DRIVER_HEIGHT,kartBodyWidth} from '../webapp/src/games/kartroyale/racingDimensions.mjs';
 
 const key=(a,b)=>[a.join(','),b.join(',')].sort().join('|');
@@ -50,11 +52,15 @@ test('rounded main-road surfaces have room for two real karts and remain inside 
   }
 });
 
-test('all fitted GLB widths agree with shared collision and AI footprints',async()=>{
+async function loadRaceBody(id){
+  if(FUTURE_KART_BY_ID.has(id))return buildFutureKart(id);
+  const bytes=readFileSync(new URL(`../webapp/public/assets/kart-royale/karts/${id}.glb`,import.meta.url));
+  return (await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.length),'')).scene;
+}
+test('all fitted GLB and procedural widths agree with shared collision and AI footprints',async()=>{
   assert.equal(DRIVER_HEIGHT,1.76);
   for(const kart of KARTS){
-    const b=readFileSync(new URL(`../webapp/public/assets/kart-royale/karts/${kart.id}.glb`,import.meta.url));
-    const {scene}=await new GLTFLoader().parseAsync(b.buffer.slice(b.byteOffset,b.byteOffset+b.length),'');
+    const scene=await loadRaceBody(kart.id);
     const bounds=new T.Box3().setFromObject(scene),fit=normaliseVehicleDimensions({min:bounds.min.toArray(),max:bounds.max.toArray()});
     scene.scale.setScalar(fit.scale);scene.position.set(...fit.offset);
     const size=new T.Box3().setFromObject(scene).getSize(new T.Vector3());

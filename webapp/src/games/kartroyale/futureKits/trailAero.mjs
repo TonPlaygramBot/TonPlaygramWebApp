@@ -8,11 +8,13 @@ function trail(k) {
   const bright=m('Trail damper brushed steel','#aeb1af',.83,.41);
   const coil=m('Trail orange spring lacquer','#ed6d26',.26,.46);
   const satin=m('Trail faded fastener steel','#666a60',.68,.56);
+  // Narrow spine between the boots. The wide shoulders
+  // now start ahead of the pedals and the shield follows the narrower spine.
   loft('Trail raised pointed bonnet',[
-    [.38,.275,.35,.62],[.58,.273,.30,.60],[.83,.221,.26,.56],
-    [1.01,.184,.24,.45],[1.19,.159,.24,.30]],ember);
+    [.38,.072,.35,.59],[.58,.092,.30,.60],[.84,.106,.26,.56],
+    [.90,.240,.24,.517],[1.01,.208,.24,.45],[1.19,.159,.24,.30]],ember);
   loft('Trail bonnet inset heat shield',[
-    [.53,.152,.588,.611],[.65,.171,.562,.597],[.84,.127,.519,.555],
+    [.53,.058,.581,.608],[.65,.067,.562,.597],[.84,.081,.519,.568],
     [.98,.093,.460,.480]],dark);
   loft('Trail swept skid plate',[
     [.78,.30,.137,.162],[1.01,.294,.143,.171],[1.17,.278,.188,.228],
@@ -23,18 +25,18 @@ function trail(k) {
       [-.85,.107,.22,.39,x],[-.43,.117,.21,.42,x],
       [.16,.096,.19,.36,x],[.48,.060,.22,.30,s*.40]],ember);
     tube('Trail outer armour support',[s*.53,.24,-.54],[s*.51,.23,.31],.018,satin);
-    tube('Trail upper wishbone',[s*.23,.40,.73],[s*.584,.295,.82],.017,dark);
-    tube('Trail upper wishbone brace',[s*.35,.40,.56],[s*.584,.295,.82],.015,dark);
+    tube('Trail upper wishbone',[s*.23,.40,.90],[s*.584,.295,.82],.017,dark);
+    tube('Trail upper wishbone brace',[s*.37,.185,.70],[s*.584,.295,.82],.015,dark);
     tube('Trail lower wishbone',[s*.28,.17,.69],[s*.585,.242,.84],.020,bright);
     tube('Trail lower wishbone brace',[s*.31,.18,.51],[s*.585,.242,.84],.018,dark);
     // A compact helical coil around each angled damper, not tyre jewellery.
-    tube('Trail shock piston',[s*.356,.552,.788],[s*.57,.298,.805],.028,bright);
+    tube('Trail shock piston',[s*.215,.41,.90],[s*.57,.298,.805],.028,bright);
     const turns=low?3:5, coilPoints=[];
     for(let i=0;i<=turns*6;i++){
       const u=i/(turns*6),a=u*Math.PI*2*turns;
-      coilPoints.push([s*(.371+.178*u)+Math.cos(a)*.030,
-        .531-.212*u+Math.cos(a)*s*.023,
-        .798+Math.sin(a)*.043]);
+      coilPoints.push([s*(.23+.318*u)+Math.cos(a)*.030,
+        .401-.082*u+Math.cos(a)*s*.023,
+        .893-.083*u+Math.sin(a)*.043]);
     }
     path('Trail exposed progressive coil',coilPoints,.008,coil);
     tube('Trail rear hoop brace',[s*.329,.93,-.51],[s*.485,.34,-1.03],.017,bright);
@@ -54,8 +56,8 @@ function trail(k) {
   path('Trail low bumper bar',[
     [-.35,.245,1.09],[-.27,.225,1.25],[.27,.225,1.25],[.35,.245,1.09]],.019,grip);
   if(!low){
-    for(const dx of [-.111,-.037,.037,.111]){
-      box('Trail vent slat',[dx,.574,.682],[.013,.02,.114],grip);
+    for(const dx of [-.045,-.015,.015,.045]){
+      box('Trail vent slat',[dx,.59,.682],[.013,.02,.114],grip).rotation.x=.18;
     }
   }
 }
@@ -70,7 +72,7 @@ function aero(k) {
     [.95,.49,.125,.147],[1.09,.632,.125,.157],[1.21,.729,.124,.156],
     [1.285,.674,.123,.147]],dark);
   loft('Aero central cream spine',[
-    [.27,.123,.348,.582],[.52,.167,.27,.518],[.76,.170,.205,.392],
+    [.27,.083,.348,.582],[.52,.094,.27,.518],[.76,.102,.205,.392],
     [.965,.137,.151,.317],[1.163,.118,.151,.289],
     [1.275,.126,.149,.251]],pearl);
   loft('Aero molded green spine insert',[
