@@ -1,4 +1,3 @@
-import useGameOrientation from '../../hooks/useGameOrientation.js';
 import { currencyLabel } from '../../utils/currencyDisplay.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
@@ -2379,7 +2378,6 @@ function applyLocalAction(previous, action, amount) {
 }
 
 function TexasHoldemArena({ search, onSceneError }) {
-  useGameOrientation('landscape');
   const mountRef = useRef(null);
   const threeRef = useRef(null);
   const animationRef = useRef(null);
@@ -3291,7 +3289,13 @@ function TexasHoldemArena({ search, onSceneError }) {
       transitionFrame = requestAnimationFrame(step);
     };
 
-    const controlsInset = () => parseFloat(getComputedStyle(mount).scrollPaddingBottom) || 0;
+
+    let showdownBottom = -.7;
+    const controlsInset = () => {
+      const inset = parseFloat(getComputedStyle(mount).scrollPaddingBottom) || 0;
+      if (mount.clientHeight) showdownBottom = -1 + (inset + 14) * 2 / mount.clientHeight;
+      return inset;
+    };
     const applySeatedCamera = (width, height, options = {}) => {
       if (!humanSeat) return;
       stopTransition();
@@ -3990,7 +3994,7 @@ function TexasHoldemArena({ search, onSceneError }) {
         const deltaSeconds = Math.max(0, Math.min(0.1, appliedMs / 1000));
         const presentation = showdownAnimationRef.current;
         if (gameStateRef.current?.stage === 'showdown') {
-          presentation.advance?.(deltaSeconds, reducedMotion?.matches);
+          presentation.advance?.(time, reducedMotion?.matches);
         }
         three.chipFactory.update(deltaSeconds, time);
         for (const seat of seatGroups) {
@@ -4005,9 +4009,15 @@ function TexasHoldemArena({ search, onSceneError }) {
             if (focus && !(winner && reducedMotion?.matches)) {
               const targetSeat = seatGroups[focus.seat];
               const point = winner ? presentation.point : null;
+              const landscape = winner && three.camera.aspect > 1;
               facePokerSeat(headAnglesRef.current, cameraBasisRef.current, three.camera,
                 targetSeat, winner ? Math.min(focus.weight, deltaSeconds * 6) : focus.weight,
-                winner ? { point, self: targetSeat?.isHuman } : undefined);
+                winner ? {
+                  point,
+                  self: targetSeat?.isHuman,
+                  board: landscape ? presentation.board : null,
+                  bottom: showdownBottom
+                } : undefined);
             }
           }
           applyHeadOrientation();
@@ -4477,7 +4487,13 @@ function TexasHoldemArena({ search, onSceneError }) {
       paintPot(presentation.pendingValue);
       presentation.active = presentation.pendingValue > 0;
     };
-    let next = 0, elapsed = 0;
+    const surfaceY = three.tableInfo?.surfaceY ?? TABLE_HEIGHT;
+    presentation.board = [0, 4].flatMap((idx) => [-1, 1].map((side) =>
+      computeCommunitySlotPosition(idx, { ...three.communityAxes, surfaceY })
+        .addScaledVector(three.communityAxes.right, (idx === 0 ? -1 : 1) * CARD_W * COMMUNITY_CARD_SCALE / 2)
+        .addScaledVector(three.communityAxes.forward, side * CARD_H * COMMUNITY_CARD_SCALE / 2)));
+    let next = 0;
+    const firstFlightAt = performance.now() + 300;
     const selectAward = (award) => {
       presentation.award = award;
       presentation.point = null;
@@ -4485,7 +4501,7 @@ function TexasHoldemArena({ search, onSceneError }) {
     };
     selectAward(awards[0]);
     paintPot(totalPot);
-    presentation.advance = (delta, reduced = motion?.matches) => {
+    presentation.advance = (now, reduced = motion?.matches) => {
       if (reduced) {
         // Don't animate the viewpoint or flying stacks in reduced motion.
         // Keep showing each recipient's exact hand, without merging card sets.
@@ -4495,32 +4511,37 @@ function TexasHoldemArena({ search, onSceneError }) {
           awards.forEach((award) => settle(award, presentation.seatPending[award.seat] ?? 0));
         }
       }
-      elapsed += delta;
-      if (next >= awards.length || elapsed < (next === 0 ? .30 : 1.04)) return;
-      const award = awards[next++];
-      elapsed = 0;
-      selectAward(award);
-      if (reduced || !presentation.seatPending[award.seat]) return;
-      const seat = seatGroups[award.seat];
-      chipFactory.animateTransfer(award.amount, {
-        scene: arenaGroup,
-        start: potStack.position,
-        mid: seat.betAnchor,
-        end: seat.chipAnchor,
-        startLayout: { ...potLayout, ...POT_TRANSFER_LOCK_LAYOUT },
-        midLayout: seat.tableLayout,
-        endLayout: seat.railLayout,
-        pauseDuration: 0,
-        toMidDuration: .32,
-        toEndDuration: .42,
-        onTrack: (point) => { presentation.point = point; },
-        onComplete: (value) => {
-          settle(award, value);
-          if (!presentation.seatPending[award.seat] && presentation.award === award) presentation.point = null;
+      let startAt = firstFlightAt + next * 1040;
+      while (next < awards.length && now >= startAt) {
+        const award = awards[next++];
+        selectAward(award);
+        if (reduced || !presentation.seatPending[award.seat]) {
+          startAt = firstFlightAt + next * 1040;
+          continue;
         }
-      });
+        const seat = seatGroups[award.seat];
+        chipFactory.animateTransfer(award.amount, {
+          scene: arenaGroup,
+          start: potStack.position,
+          mid: seat.betAnchor,
+          end: seat.chipAnchor,
+          startLayout: { ...potLayout, ...POT_TRANSFER_LOCK_LAYOUT },
+          midLayout: seat.tableLayout,
+          endLayout: seat.railLayout,
+          pauseDuration: 0,
+          toMidDuration: .32,
+          toEndDuration: .42,
+          startAt,
+          onTrack: (point) => { presentation.point = point; },
+          onComplete: (value) => {
+            settle(award, value);
+            if (!presentation.seatPending[award.seat] && presentation.award === award) presentation.point = null;
+          }
+        });
+        startAt = firstFlightAt + next * 1040;
+      }
     };
-    if (motion?.matches) presentation.advance(0, true);
+    if (motion?.matches) presentation.advance(performance.now(), true);
   }, [gameState, sceneReady]);
 
   useEffect(() => {

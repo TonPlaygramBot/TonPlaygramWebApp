@@ -38,6 +38,35 @@ export function createTurnSeatFocus(motion = globalThis.matchMedia?.('(prefers-r
   };
 }
 
+// Keep the board above the controls during the landscape winner pan. Only
+// widen the lens: the horizontal and vertical focus stay on the award.
+function fitAwardZoom(zoom, camera, basis, yaw, pitch, award, x, y, z) {
+  const p = camera.projectionMatrix.elements;
+  const baseYaw = Math.atan2(basis.baseForward.x, basis.baseForward.z);
+  const viewYaw = baseYaw + yaw;
+  const elevation = Math.asin(basis.baseForward.y) + pitch;
+  const fX = Math.sin(viewYaw), fZ = Math.cos(viewYaw);
+  const c = Math.cos(elevation), s = Math.sin(elevation);
+  const { position } = basis;
+  const left = -.91 + p[8], right = .91 + p[8];
+  const bottom = award.bottom + p[9], top = .89 + p[9];
+  const include = (px, py, pz) => {
+    const planar = px * fX + pz * fZ;
+    const depth = planar * c + py * s;
+    if (depth <= .03) return;
+    const dx = (-px * fZ + pz * fX) * p[0] / (depth * camera.zoom);
+    const dy = (py * c - planar * s) * p[5] / (depth * camera.zoom);
+    if (dx > 0 && right > 0) zoom = Math.min(zoom, right / dx);
+    if (dx < 0 && left < 0) zoom = Math.min(zoom, left / dx);
+    if (dy > 0 && top > 0) zoom = Math.min(zoom, top / dy);
+    if (dy < 0 && bottom < 0) zoom = Math.min(zoom, bottom / dy);
+  };
+  for (const point of award.board) include(point.x - position.x, point.y - position.y, point.z - position.z);
+  if (award.point) include(award.point.x - position.x, award.point.y - position.y, award.point.z - position.z);
+  include(x, y, z);
+  return zoom;
+}
+
 // The poker camera looks from the seated player's eyes. Aim between
 // the hands and face in the visible part of the asymmetric frustum.
 export function facePokerSeat(angles, basis, camera, seat, weight, award) {
@@ -64,12 +93,24 @@ export function facePokerSeat(angles, basis, camera, seat, weight, award) {
     const tangent = Math.abs((handX*z - handZ*x) / (handX*x + handZ*z));
     const scale = projection[0] / camera.zoom;
     zoom = Math.min(zoom, .82 / (scale * Math.max(.01, tangent)));
-    const ratio = zoom / camera.zoom;
+    let ratio = zoom / camera.zoom;
     yaw = Math.atan2(baseForward.z * x - baseForward.x * z, baseForward.x * x + baseForward.z * z)
       + Math.atan(projection[8] / (ratio * projection[0]));
     pitch = Math.atan2(y, Math.hypot(x, z)) - Math.asin(baseForward.y)
       - Math.atan((.24 + projection[9]) / (ratio * projection[5]));
     pitch = Math.max(-.38, Math.min(.59, pitch));
+    if (award?.board?.length) {
+      for (let i = 0; i < 2; i++) {
+        zoom = fitAwardZoom(zoom, camera, basis, yaw, pitch, award,
+          targetX - position.x, targetY - position.y, targetZ - position.z);
+        ratio = zoom / camera.zoom;
+        yaw = Math.atan2(baseForward.z * x - baseForward.x * z, baseForward.x * x + baseForward.z * z)
+          + Math.atan(projection[8] / (ratio * projection[0]));
+        pitch = Math.atan2(y, Math.hypot(x, z)) - Math.asin(baseForward.y)
+          - Math.atan((.24 + projection[9]) / (ratio * projection[5]));
+        pitch = Math.max(-.38, Math.min(.59, pitch));
+      }
+    }
   }
   if (Math.abs(zoom - camera.zoom) > 1e-6) {
     camera.zoom += (zoom - camera.zoom) * weight;
