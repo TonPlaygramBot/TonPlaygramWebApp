@@ -71,7 +71,7 @@ export class DriverDynamics {
  constructor(){this.reset();}
  reset(){
   this.time=undefined;
-  this.lean=this.pitch=this.twist=this.gaze=this.roll=this.nod=this.brakeBrace=this.tuck=0;
+  this.lean=this.pitch=this.twist=this.gaze=this.roll=this.nod=this.brakeBrace=this.tuck=this.shoulderBrace=0;
   this.impactId=0;this.hitAt=this.downAt=this.glanceAt=-10;
   this.side=this.forward=this.down=this.lastLoad=this.look=0;
   this.neighbour=0;
@@ -144,6 +144,11 @@ export class DriverDynamics {
     Math.max(boost,draft*.7)*clamp((speed-9)/12,0,1)*(1-Math.abs(turn)*.8);
   this.tuck=blend(this.tuck,tuck,tuck>this.tuck?6:14);
   const slide=r.drifting?slip*driving:0;
+  // Share the lateral load across both shoulders when countersteering.
+  // Axle compression leads the slower trunk and releases over the crest.
+  const support=clamp(Math.abs(slide)*1.6+Math.max(0,climb)*.8+
+    Math.max(0,bump)*1.2+this.brakeBrace*.55,0,1);
+  this.shoulderBrace=blend(this.shoulderBrace,support,support>this.shoulderBrace?24:9);
   // Countersteering turns the rack outwards but the driver should keep
   // spotting the exit. Blend towards the actual arc as the rear steps out.
   const counter=steer*load>0 ? clamp(Math.abs(slide)*4,0,1) : 0;
@@ -162,6 +167,7 @@ export class DriverDynamics {
   const trunk=this.pitch+shoulderLoad+this.tuck*.092;
   const result=driverPose(steer,0,0,0,time+finite(r.slot)*.71,reduced,
    {side:this.lean*.30,forward:trunk*.25,brake,throttle});
+  result.shoulderBrace=this.shoulderBrace;
   result.headYaw=this.gaze;
   result.headPitch=clamp(this.nod-this.brakeBrace*.017-this.tuck*.025,-.09,.14);
   result.headRoll=this.roll;

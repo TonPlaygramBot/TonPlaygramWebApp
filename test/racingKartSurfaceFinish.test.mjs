@@ -33,6 +33,17 @@ for(const id of roster)for(const low of [false,true]){
   assert.deepEqual(after.pivots,before.pivots);assert.equal(after.draws,before.draws);
   if(low)assert.equal(after.triangles,before.triangles);
   else assert.ok(after.triangles>before.triangles&&after.triangles-before.triangles<=1100);
+  const wheel=scene.getObjectByName('steering_wheel');
+  const trim=wheel.children.filter(m=>m.material?.map?.name==='Steering alignment tape and hub');
+  assert.equal(trim.length,low?0:2);
+  if(!low){
+    const [rim,hub]=trim;
+    assert.equal(rim.material.map,hub.material.map);
+    assert.equal(rim.material.map.image.data.byteLength,32768);
+    scene.traverse(m=>{
+      if(m.isMesh&&m.material?.map===rim.material.map)assert.equal(m.parent,wheel);
+    });
+  }
   let tyres=0,coated=0;const maps=new Set();
   scene.traverse(o=>{if(o.isMesh&&o.material?.name==='Slick vulcanised rubber'){
      tyres++;assert.ok(o.geometry.attributes.color.normalized);

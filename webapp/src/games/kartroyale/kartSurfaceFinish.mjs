@@ -157,6 +157,56 @@ function panelPatina(mesh, low){
   g.setAttribute('color',new T.BufferAttribute(data,3,true));return g;
 }
 
+// A centre stripe makes countersteer legible over the driver's shoulder.
+// Project across the curved top of the rim in wheel space so the tape wraps
+// the tube and stays aligned on both GLB and procedural karts. The lower
+// half of this small atlas supplies the boss with a woven cover and studs.
+function steeringTrim(){
+  const width=128,height=64,pixels=new Uint8Array(width*height*4);
+  for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+    const u=(x+.5)/width-.5,v=((y%32)+.5)/32-.5;
+    const i=(y*width+x)*4;
+    if(y>=32){
+      const stripe=y>44?Math.abs(u):1;
+      const shade=39+3*Math.sin(13*x+7*y);
+      if(stripe<.064)pixels.set([250,179,50,255],i);
+      else if(stripe>.085&&stripe<.106)pixels.set([240,236,218,255],i);
+      else pixels.set([shade,shade+2,shade+4,255],i);
+    }else{
+      const stud=Math.hypot((Math.abs(u)-.27)*2,Math.abs(v)-.28);
+      const weave=42+6*Math.sin(x*.8+y*1.6);
+      const dash=Math.abs(u-v*.16);
+      const shade=stud<.032?24:stud<.067?156:stud<.088?20:weave;
+      if(Math.abs(v)<.22&&dash<.085&&dash>.012)
+        pixels.set(u-v*.16>0?[252,179,50,255]:[226,226,218,255],i);
+      else pixels.set([shade,shade+4,shade+6,255],i);
+    }
+  }
+  const map=new T.DataTexture(pixels,width,height);
+  map.name='Steering alignment tape and hub';
+  map.colorSpace=T.SRGBColorSpace;
+  map.magFilter=T.LinearFilter;map.minFilter=T.LinearMipmapLinearFilter;
+  map.generateMipmaps=true;map.needsUpdate=true;
+  return map;
+}
+
+function dressSteering(mesh,map){
+  const rim=mesh.material.name==='Moulded bumper polymer';
+  const g=mesh.geometry,p=g.getAttribute('position'),uv=g.getAttribute('uv');
+  if(!uv)return;
+  // The concept karts have a narrower hub shifted up from the axle.
+  if(!rim)g.computeBoundingBox();
+  const width=rim?.16:(g.boundingBox.max.x-g.boundingBox.min.x)/.75;
+  for(let i=0;i<p.count;i++){
+    const x=p.getX(i),y=p.getY(i);
+    uv.setXY(i,.5+x/width,rim?Math.max(.55,.60+y*1.5):.25+y/.16);
+  }
+  // The polymer also appears on the bumpers. Isolate only these two slots.
+  mesh.material=mesh.material.clone();
+  mesh.material.color.set(0xffffff);
+  mesh.material.map=map;
+}
+
 function addMachinedRim(mesh, wheel, side) {
   const original=mesh.geometry;
   if(!original.index||!['position','normal','uv'].every(k=>original.hasAttribute(k))||
@@ -210,6 +260,7 @@ export function applyRacingKartFinish(root, low=false) {
   }
   const roughnessMap=!low&&slots.some(m=>m.material.name===paint)?microFinish():null;
   const slickMap=!low&&slots.some(m=>m.material.name===tyre)?slickFinish():null;
+  let steeringMap;
   for(const m of slots){
     const source=m.material;
     if(!mats.has(source))mats.set(source,newFinish(source,low,roughnessMap));
@@ -221,6 +272,10 @@ export function applyRacingKartFinish(root, low=false) {
     if(source.name===tyre||skinnedSurfaces.has(source.name)){
       originalGeometry.add(m.geometry);
       m.geometry=source.name===tyre?wear(m.geometry,low):panelPatina(m,low);
+      if(!low&&m.parent?.name==='steering_wheel'&&
+          (source.name==='Moulded bumper polymer'||source.name==='Satin composite')){
+        dressSteering(m,steeringMap??=steeringTrim());
+      }
     }
   }
   // Within each loaded GLB, materials and attributes may be shared.
