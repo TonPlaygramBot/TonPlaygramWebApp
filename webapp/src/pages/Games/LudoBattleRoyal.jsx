@@ -1,3 +1,4 @@
+import { ludoChairBearing } from '../../utils/ludoSeatLayout.js';
 import { createLudoSeatCamera } from '../../utils/ludoSeatCamera';
 import { bindDiceBoardGestures, zoomDiceBoard, recenterDiceBoardYaw } from '../../utils/diceBoardGestures.mjs';
 import { ludoParkedWeaponLength } from '../../utils/ludoParkedWeaponScale.js';
@@ -3650,7 +3651,6 @@ const SEAT_THICKNESS = 0.09 * MODEL_SCALE * STOOL_SCALE;
 const BACK_HEIGHT = 0.68 * MODEL_SCALE * STOOL_SCALE;
 const CARD_SCALE = 0.95;
 const CARD_W = 0.4 * MODEL_SCALE * CARD_SCALE;
-const HUMAN_SEAT_ROTATION_OFFSET = Math.PI / 8;
 const AI_CHAIR_GAP = CARD_W * 0.74;
 const CHAIR_BASE_HEIGHT = BASE_TABLE_HEIGHT - SEAT_THICKNESS * 1.1;
 const STOOL_HEIGHT = CHAIR_BASE_HEIGHT + SEAT_THICKNESS;
@@ -3680,12 +3680,6 @@ const clampPlayerCount = (value) =>
     1,
     DEFAULT_PLAYER_COUNT
   );
-const CUSTOM_CHAIR_ANGLES = [
-  THREE.MathUtils.degToRad(90),
-  THREE.MathUtils.degToRad(0),
-  THREE.MathUtils.degToRad(270),
-  THREE.MathUtils.degToRad(180)
-];
 const AI_ROLL_DELAY_MS = 2000;
 const AI_EXTRA_TURN_DELAY_MS = 1600;
 const HUMAN_ROLL_DELAY_MS = 1880;
@@ -8467,12 +8461,10 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
       const diceShapeLift = isShapedLudoTable(table?.themeId) ? SHAPED_TABLE_DICE_SURFACE_LIFT : 0;
       const heightWorld = heightLocal * scaleWorld.y;
 
-      const fallbackDirs = [
-        new THREE.Vector3(0, 0, 1),
-        new THREE.Vector3(1, 0, 0),
-        new THREE.Vector3(0, 0, -1),
-        new THREE.Vector3(-1, 0, 0)
-      ];
+      const fallbackDirs = Array.from({ length: activePlayerCount }, (_, playerIndex) => {
+        const bearing = ludoChairBearing(playerIndex, activePlayerCount);
+        return new THREE.Vector3(Math.cos(bearing), 0, Math.sin(bearing));
+      });
 
       const rails = [];
       const rolls = [];
@@ -9049,8 +9041,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
     const chairs = [];
     const chairSupportsArmrest = inferChairSupportsArmrest(stoolTheme);
     for (let i = 0; i < activePlayerCount; i += 1) {
-      const fallbackAngle = Math.PI / 2 - HUMAN_SEAT_ROTATION_OFFSET - (i / activePlayerCount) * Math.PI * 2;
-      const angle = CUSTOM_CHAIR_ANGLES[i] ?? fallbackAngle;
+      const angle = ludoChairBearing(i, activePlayerCount);
       const forward = new THREE.Vector3(Math.cos(angle), 0, Math.sin(angle));
       const seatRadius =
         AI_CHAIR_RADIUS +
