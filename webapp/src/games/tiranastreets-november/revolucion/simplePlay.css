@@ -1,0 +1,157 @@
+/* The game also runs in embedded browsers without the app's CSS reset. */
+.rv, .rv *, .rv *::before, .rv *::after { box-sizing: border-box; }
+.rv .rv-brief .rv-top { justify-content: space-between; }
+.rv .rv-story .rv-quick-start { gap: 9px; }
+.rv .rv-story .rv-quick-start > p { margin: 0; line-height: 1.4; }
+.rv .rv-story .rv-quick-start .rv-primary {
+  min-height: 54px;
+  border: 0;
+  border-radius: 14px;
+  justify-content: space-between;
+  padding-inline: 18px;
+  font-weight: 850;
+}
+.rv .rv-brief .rv-kicker { gap: 8px; }
+.rv .rv-brief .rv-kicker .rv-crest { width: 32px; height: 32px; }
+.rv .rv-brief .rv-relay-entry {
+  align-items: center;
+  grid-template-columns: auto 1fr;
+  margin: 0;
+  gap: 12px;
+}
+.rv .rv-relay-entry button { padding: 0 12px; }
+.rv .rv-relay-entry small { color: #eee4d7; font-size: 12px; }
+.rv .rv-brief .rv-story { padding-bottom: 12px; }
+.rv .rv-deck-option {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  gap: 8px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.rv .rv-deck-option input { accent-color: var(--mint); width: 20px; height: 20px; }
+.rv .rv-call-progress {
+  fill: none;
+  stroke: #086d64;
+  stroke-width: 5px;
+  transform: rotate(-90deg);
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.rv .rv-live .rv-controls .rv-action[data-ready=true] {
+  color: #062d33;
+  background: var(--mint);
+  border-color: #e6fff4;
+}
+.rv .rv-kit-sheet { overscroll-behavior: contain; }
+.rv[data-simple=true] .rv-live-score .rv-gear { flex-wrap: wrap; }
+.rv[data-simple=true] .rv-live .rv-controls .rv-action[data-ready=false] {
+  color: var(--gold);
+  border-color: var(--gold);
+  background: #131e2bea;
+}
+.rv[data-simple=true] .rv-live .rv-live-hint {
+  color: #101c2a;
+  background: var(--gold);
+  font-weight: 850;
+}
+.rv[data-simple=true] .rv-live .rv-live-hint[data-ready=true] { background: var(--mint); }
+.rv[data-simple=true] .rv-live .rv-live-items button:not(:disabled) {
+  color: var(--paper);
+  background: var(--glass);
+  border: var(--edge);
+}
+.rv[data-simple=true] .rv-live .rv-live-items[data-star=true] button:not(:disabled) {
+  color: var(--ink);
+  background: var(--mint);
+}
+
+/* Leave the middle open for camera gestures. Supplementary actions share
+   the bottom edge. The stick, guard and main action never switch sides. */
+@media (min-height:551px) {
+  .rv[data-simple=true] {
+    --pocket: clamp(86px,27vw,128px);
+    --small: clamp(48px,14vw,58px);
+  }
+  .rv[data-simple=true] .rv-arcade[data-story=false] .rv-kit-toggle,
+  .rv[data-simple=true] .rv-live[data-walking=false] .rv-board,
+  .rv[data-simple=true] .rv-live .rv-live-items {
+    position: absolute;
+    bottom: var(--bottom);
+    left: auto;
+    right: var(--x);
+    max-width: var(--pocket);
+    width: var(--pocket);
+    height: 46px;
+    margin: 0;
+    gap: 6px;
+    border-radius: 14px;
+    font-size: 12px;
+    flex-direction: row;
+    transform: none;
+  }
+  .rv[data-simple=true] .rv-live[data-walking=false] .rv-board {
+    left: var(--x);
+    right: auto;
+    color: var(--paper);
+    background: var(--glass);
+    border: var(--edge);
+  }
+  .rv[data-simple=true] .rv-live .rv-live-items {
+    right: calc(50% - var(--pocket) / 2);
+    justify-content: center;
+  }
+  .rv[data-simple=true] .rv-live .rv-live-items button {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    padding: 2px 5px;
+    height: 100%;
+    gap: 4px;
+    font-size: 12px;
+    line-height: 1.15;
+    white-space: normal;
+  }
+  .rv[data-simple=true] .rv-live .rv-dodge { right: var(--inside); }
+  .rv[data-simple=true] .rv-live .rv-focus { right: var(--x); bottom: var(--high); }
+  .rv[data-simple=true] .rv-live .rv-live-hint {
+    bottom: var(--high);
+    height: 40px;
+    display: flex;
+    align-items: center;
+    padding-inline: 12px;
+    font-size: 12px;
+  }
+  .rv[data-simple=true] .rv-live .rv-live-vitals { line-height: 1.1; }
+  .rv[data-simple=true] .rv-live .rv-live-vitals span { white-space: nowrap; }
+  .rv[data-simple=true] .rv-live[data-walking=false] .rv-parking { display: none; }
+
+}
+.rv[data-simple=true][data-kit-active=true] .rv-live-hint { bottom: calc(var(--high, var(--bottom)) + 52px); }
+.rv .rv-live .rv-controls .rv-action:has(.rv-call-progress) { overflow: visible; }
+.rv .rv-live .rv-controls .rv-action svg.rv-call-progress { width: 100%; height: 100%; }
+.rv .rv-live-pause .rv-kit-help { row-gap: 6px; }
+@media (min-height:551px) {
+  .rv[data-simple=true] .rv-live[data-walking=false] .rv-guard,
+  .rv[data-simple=true] .rv-live .rv-dodge {
+    font-size: clamp(10px, 2.65vw, 11px);
+    border-radius: 38%;
+  }
+}
+
+/* Pause both layouts behind the equipment sheet, including the map button. */
+.rv:has(.rv-kit-sheet) .rv-live { visibility: hidden; }
+.rv .rv-archive summary {
+  cursor: pointer;
+  font-weight: 750;
+  color: var(--gold);
+  min-height: 44px;
+  align-content: center;
+  border-top: 1px solid #ffffff32;
+  margin-top: 10px;
+}
+.rv .rv-archive summary:focus-visible { outline: 2px solid var(--gold); }

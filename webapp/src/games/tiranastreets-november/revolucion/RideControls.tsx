@@ -26,7 +26,7 @@ export function KartPrompt({ride,board}:{ride:Info;board:()=>void}) {
       <ArrowUp size={16} style={{transform:'rotate('+guide.angle+'rad)'}}/>{guide.name} · {guide.meters} m
     </span>}
     {ride.distance>=0 && ride.distance<=28 && (ride.available ? <button type="button" className="rv-board" aria-keyshortcuts="M" {...touchAction(board)}>
-    <CarFront size={18}/>Drive kart<kbd>M</kbd>
+    <CarFront size={18}/>Hip<kbd>M</kbd>
   </button> : <span className="rv-parking">
     <ArrowUp size={16} style={{transform:'rotate('+ride.angle+'rad)'}}/>Kart · {ride.distance} m
   </span>)}
