@@ -5,7 +5,7 @@ import * as T from '../webapp/node_modules/three/build/three.module.js';
 import { GLTFLoader } from '../webapp/node_modules/three/examples/jsm/loaders/GLTFLoader.js';
 import { clone } from '../webapp/node_modules/three/examples/jsm/utils/SkeletonUtils.js';
 import { applyLudoSeatedHumanPose } from '../webapp/src/utils/ludoSeatedPose.js';
-import { createLudoWeaponHands, createLudoWeaponMotion } from '../webapp/src/utils/ludoWeaponGrip.ts';
+import { createLudoWeaponHands, createLudoWeaponMotion, restLudoHands } from '../webapp/src/utils/ludoWeaponGrip.ts';
 import { prepareSnakeFirearm, readSnakeWeaponContacts } from '../webapp/src/utils/snakeWeaponGrip.ts';
 import { tipPosition } from '../webapp/src/games/chess/anatomicalHand.ts';
 
@@ -42,10 +42,14 @@ function fixture(who, id, seat = 0) {
   actor.scale.setScalar(1.033);
   actor.userData.playerCharacterId = who;
   const rig = save(actor), hands = createLudoWeaponHands(rig);
+  let relax;
   const idle = () => {
     applyLudoSeatedHumanPose(rig, 'idle', 1, 0, {}, { idleBreathAmp: 0 }, !(seat % 2));
+    relax?.();
     scene.updateMatrixWorld(true);
   };
+  idle();
+  relax = restLudoHands(hands);
   idle();
   const rifle = id.includes('Rifle');
   const parked = prepareSnakeFirearm(weapons[id].clone(), id, rifle ? .8 : .4);
@@ -148,4 +152,23 @@ for (const who of Object.keys(actors)) for (const id of Object.keys(weapons)) {
 
 test('an incomplete imported hand keeps the original mount', () => {
   assert.equal(createLudoWeaponHands({}), undefined);
+});
+
+
+test('RPM wrists settle above the lap on both stool types in every rotated seat', () => {
+  for (let seat = 0; seat < 4; seat++) {
+    const { rig, hands, update } = fixture('rpm', 'polyAssaultRifle01Attack', seat);
+    for (const time of [0, timing.durationMs]) {
+      update(time);
+      for (const side of ['left', 'right']) {
+        const wrist = world(rig[side + 'Hand']);
+        const shoulder = world(rig[side + 'UpperArm']);
+        const axis = world(rig[side === 'right' ? 'leftUpperArm' : 'rightUpperArm']).sub(shoulder).normalize();
+        const inboard = wrist.clone().sub(shoulder).dot(axis) / hands.arm;
+        assert.ok(inboard > -.04 && inboard < .21, 'hand stays within chair width');
+        assert.ok(wrist.y < shoulder.y - hands.arm * .42);
+        assert.ok(wrist.y > world(rig[side + 'LowerLeg']).y);
+      }
+    }
+  }
 });

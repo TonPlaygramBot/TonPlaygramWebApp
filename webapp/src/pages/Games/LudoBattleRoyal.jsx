@@ -9,7 +9,7 @@ import { SEATED_PLAYER_VIEW, resolveSeatedPlayerEyePosition } from '../../utils/
 import { ludoTableFrame, prepareLudoParkedWeapon, parkLudoWeapon } from '../../utils/ludoTabletopLayout';
 import {createLudoMissileFx,createLudoExplosionFx,updateLudoExplosionFx} from '../../utils/ludoMissilePresentation';
 import { createLudoBlenderModel } from '../../utils/ludoBlenderMeshes';
-import { createLudoWeaponHands, createLudoWeaponMotion } from '../../utils/ludoWeaponGrip.ts';
+import { createLudoWeaponHands, createLudoWeaponMotion, restLudoHands } from '../../utils/ludoWeaponGrip.ts';
 import { snakeWeaponProfile } from '../../utils/snakeWeaponGrip.ts';
 import { createLudoDiceFlight, LUDO_DICE_FLIGHT_MS, createLudoDiceHand, createLudoDiceContact, createLudoDiceThrow, updateLudoDiceThrow, poseLudoDiceContact, LUDO_DICE_TIMING } from '../../utils/ludoDiceMotion.ts';
 import { createFallbackLudoToken, hasVisibleLudoToken, setLudoTileHighlight, updateLudoTileGlow } from '../../utils/ludoTokenPresentation.ts';
@@ -9092,6 +9092,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         applySeatedHumanPose(rig, 'idle', 1, 0, {}, {}, chair.supportsArmrest !== false);
         const shoeClearance = (rig.characterId === 'turi' ? 0.21 : 0.13) * LUDO_FURNITURE_UNIT;
         alignSeatedHumanFeetToGroundPlane(actor, rig, LUDO_TABLE_FLOOR_Y + shoeClearance);
+        const restHands = restLudoHands(weaponHands);
         const actionHelpers = createSeatedHumanActionHelpers(actor, rig);
         seatedHumanActorsRef.current.push({
           playerIndex,
@@ -9099,6 +9100,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
           rig,
           diceHand,
           weaponHands,
+          restHands,
           actionHelpers,
           chairSupportsArmrest: chair.supportsArmrest !== false
         });
@@ -9455,6 +9457,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
               entry.diceMotion = null;
             } else {
               applySeatedHumanPose(rig, 'idle', 1, 0, {}, { idleBreathAmp: 0 }, entry.chairSupportsArmrest !== false);
+              entry.restHands?.();
               const frame = updateLudoDiceThrow(diceMotion.action, now - diceMotion.startMs);
               if (frame.released) diceMotion.resolve(true);
               if (frame.done) entry.diceMotion = null;
@@ -9472,6 +9475,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
             const contact = entry.diceReach.contact;
             if (contact) {
               applySeatedHumanPose(rig, 'idle', 1, 0, {}, { idleBreathAmp: 0 }, entry.chairSupportsArmrest !== false);
+              entry.restHands?.();
               const elapsed = now - entry.diceReach.startMs;
               const reach = smoother01(elapsed / LUDO_DICE_TIMING.reach);
               const grip = smoother01((elapsed - LUDO_DICE_TIMING.reach) / (LUDO_DICE_TIMING.close - LUDO_DICE_TIMING.reach));
@@ -9494,6 +9498,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
             pose.motionTuning,
             entry?.chairSupportsArmrest !== false
           );
+          if (pose.mode === 'idle') entry.restHands?.();
           let hasContactTarget = false;
           const poseToHelperKey = {
             reachDice: 'dicePickup',
@@ -10082,6 +10087,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
               const physical = !!handWeaponAttachment?.motion;
               applySeatedHumanPose(attackerEntry.rig, physical ? 'idle' : aimMode, 1, physical ? 0 : .85,
                 {}, { idleBreathAmp: 0 }, attackerEntry.chairSupportsArmrest !== false);
+              if (physical) attackerEntry.restHands?.();
               attackerEntry.actor.updateMatrixWorld(true);
             }
             const elapsed = performance.now() - volleyStart;

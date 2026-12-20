@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { calibrateHandRig, solveFingerContact, type HandProfile } from '../games/chess/anatomicalHand.ts';
-import { solveArm, world, type Rig } from './ludoHumanMotion.ts';
+import { applyHandGrip, calibrateHandRig, solveFingerContact, type HandProfile } from '../games/chess/anatomicalHand.ts';
+import { solveArm, world, palmOrientation, type Rig } from './ludoHumanMotion.ts';
 import { snakeAimQuaternion, snakeWeaponProfile } from './snakeWeaponGrip.ts';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -94,7 +94,7 @@ function bindGrip(profile: HandProfile, side: Side, radius: number, trigger: THR
     solveArm(rig, side, palm, point, rotation, !support);
     start?.forEach((q, i) => chain[i].quaternion.slerp(q, 1 - reach));
     for (const { bone, bind, closed, pressed } of poses) {
-      bone.quaternion.copy(bind).slerp(closed, pressure);
+      bone.quaternion.slerp(bind, reach).slerp(closed, pressure);
       if (pressed) bone.quaternion.slerp(pressed, pull * pressure);
     }
     hand.updateWorldMatrix(true, true);
@@ -156,5 +156,35 @@ export function createLudoWeaponMotion(hands: Hands, weapon: THREE.Object3D,
       left?.(rig, weapon.localToWorld(support.clone()), barrel, up, phase(lift, .02, .77), phase(lift, .42, .9), 0);
       return ms >= pickup && remaining > 260;
     }
+  };
+}
+
+
+// The RPM armrests in the shared seated pose are authored for another bind
+// frame. Fit relaxed palms over the knees once and replay local rotations
+// with the moving torso. Turi already has a dedicated seated arm solution.
+export function restLudoHands(hands?: Hands) {
+  if (!hands || hands.rig.characterId === 'turi') return;
+  const { rig, profiles, arm } = hands;
+  const pose: { bone: THREE.Bone; rotation: THREE.Quaternion }[] = [];
+  const forward = V(0, -.12, 1).applyQuaternion(rig.root.getWorldQuaternion(Q())).normalize();
+  const down = V(0, -1, 0);
+  for (const side of ['right', 'left'] as const) {
+    const profile = profiles[side];
+    if (!profile?.fingers.Middle || !rig[side + 'UpperArm'] || !rig[side + 'ForeArm']) continue;
+    const hand = profile.hand;
+    const palm = new THREE.Object3D();
+    palm.position.copy(hand.worldToLocal(world(profile.fingers.Middle.chain[0]))).multiplyScalar(.82);
+    const inward = forward.clone().cross(down).multiplyScalar(side === 'right' ? 1 : -1);
+    const target = world(rig[side + 'UpperArm']).addScaledVector(forward, arm * .62)
+      .addScaledVector(inward, arm * .095).addScaledVector(down, arm * .53);
+    solveArm(rig, side, palm, target, palmOrientation(rig, side, inward, forward.clone().negate()));
+    applyHandGrip(rig, side, .17);
+    const chain = [rig[side + 'UpperArm'], rig[side + 'ForeArm'], hand,
+      ...Object.values(profile.fingers).flatMap(finger => finger.chain)];
+    for (const bone of chain) pose.push({ bone, rotation: bone.quaternion.clone() });
+  }
+  return () => {
+    for (const { bone, rotation } of pose) bone.quaternion.copy(rotation);
   };
 }
