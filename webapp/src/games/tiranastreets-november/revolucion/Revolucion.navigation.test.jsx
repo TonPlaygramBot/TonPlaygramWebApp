@@ -707,17 +707,11 @@ test('Free Protest walks to another gathering, joins it and restarts at the sele
   click('.rv-city-toggle');
   expect(host.querySelector('[data-district="3"] [aria-label="Completed"]')).toBeTruthy();
   click('[data-district="0"]');
-  expect(s.tour).toMatchObject({ walking: true, destination: 0, district: 3 });
+  expect(s.tour).toMatchObject({ walking: false, guided:true, destination: 0, district: 3 });
+  expect(s.session).toBe(u);
   expect(host.querySelector('.rv-city-compass')).toBeTruthy();
-  expect(host.querySelector('.rv-city-join, .rv-quick, .rv-arcade, .rv-live-items, .rv-action, .rv-guard')).toBeNull();
+  expect(host.querySelector('.rv-quick')).toBeTruthy();
   expect(host.querySelector('.rv-sprint')).toBeTruthy();
-  key('KeyC');
-  key('Digit3');
-  key('KeyF');
-  await frame();
-  expect(s.duel.player.selected).toBeNull();
-  expect(s.art).toBeNull();
-  expect(u.item.phase).toBe('loose');
   const streetName=host.querySelector('.rv-live-score strong').textContent;
   click('[aria-label="Pause"]');
   expect(host.querySelector('.rv-live-pause h2').textContent).toBe(streetName);
@@ -727,17 +721,14 @@ test('Free Protest walks to another gathering, joins it and restarts at the sele
   expect(s.player).toEqual(paused);
   click('.rv-live-pause .rv-primary');
   // Walk the actual route on the simulated pavement without moving the spawn.
-  for (let i = 0; i < 2600 && s.tour.nearby !== 0; i++) {
+  for (let i = 0; i < 2600 && s.tour.district !== 0; i++) {
     const bearing = s.tour.next.yaw - u.camera.yaw;
     step(s, { x: Math.sin(bearing), y: Math.cos(bearing), sprint: true }, 1/60);
   }
   await frame();
-  expect(host.querySelector('.rv-city-join')?.textContent).toContain('Skënderbej');
-  expect(host.querySelector('.rv-city-toggle').textContent).toContain('Arrived');
-  expect(host.querySelector('.rv-city-compass')).toBeNull();
-  expect(s.session).toBe(u);
-  click('.rv-city-join');
-  await frame();
+  expect(host.querySelector('.rv-city-toggle').textContent).toContain('Skënderbej');
+  expect(host.querySelector('.rv-city-join, .rv-city-compass')).toBeNull();
+  expect(s.session.camera).toBe(u.camera);
   expect(s.tour).toMatchObject({ walking: false, district: 0, completed: [3] });
   expect(s.session.rounds).toBe(0);
   expect(s.tour.rounds[3]).toBe(2);
@@ -818,78 +809,28 @@ test('Free Protest quick row selects the action, with the original festival acti
   expect(s.art?.kind).toBe('fireworks');
 });
 
-test('kart pedals release on lost capture, pause freezes a pursuit and park restores the same street', async () => {
+test('Free Protest keeps the foot HUD, police pair and pause after a legacy M key press', async()=>{
   const s = await launchFree();
   showFullDeck();
-  const ride = s.tour.ride;
-  click('.rv-board');
-  await frame();
-  expect(ride.active).toBe(2); // First kart parked at the Pyramid
-  expect(host.querySelector('.rv-drive')).toBeTruthy();
-  expect(host.querySelector('.rv-quick,.rv-action,.rv-kit-toggle')).toBeNull();
-  function touch(control,type,pointerId=9) {
-    const e = new MouseEvent(type, {bubbles:true, cancelable:true});
-    Object.defineProperty(e,'pointerId',{value:pointerId});
-    act(()=>control.dispatchEvent(e));
-  }
-  const gas=host.querySelector('[data-pedal=gas]');
-  gas.setPointerCapture=vi.fn();
-  touch(gas,'pointerdown');
-  await frame();
-  expect(gas.setPointerCapture).toHaveBeenCalledWith(9);
-  const started=ride.speed;
-  expect(started).toBeGreaterThan(0);
-  touch(gas,'pointercancel',10);
-  await frame();
-  expect(ride.speed).toBeGreaterThan(started);
-  const held=ride.speed;
-  touch(gas,'lostpointercapture');
-  await frame();
-  expect(ride.speed).toBeLessThan(held);
-  touch(gas,'pointerdown');
-  for(let i=0;i<32;i++)await frame();
-  expect(ride.chasers).toHaveLength(2);
-  expect(host.querySelector('.rv-chasing').textContent).toMatch(/Shqiponja.*Operacionalja/);
-  key('KeyR');
-  await frame();
-  expect(ride.rear).toBe(true);
-  click('[aria-label="Pause"]');
-  const position = ride.distance;
-  expect(ride.rear).toBe(false);
-  await frame(5000);
-  expect(ride.distance).toBe(position);
-  expect(ride.chasers).toHaveLength(2);
-  click('.rv-live-pause .rv-primary');
-  const speed=ride.speed;
-  await frame();
-  expect(ride.speed).toBeLessThan(speed);
-  click('.rv-park');
-  await frame();
-  expect(ride.braking).toBe(true);
-  for(let i=0;i<14;i++)await frame();
-  expect(ride.active).toBe(-1);
-  expect(s.tour.walking).toBe(false);
-  expect(host.querySelector('.rv-quick')).toBeTruthy();
-  expect(ride.chasers).toHaveLength(0);
-  expect(localStorage.getItem(saveKey)).toBe(save);
-});
-
-test('M buffers a short kart interaction until the next simulation step and ignores repeats',async()=>{
-  const s=await launchFree();
-  const active=()=>s.tour.ride.active;
+  const pair = s.session.field.supportKarts;
+  expect(pair).toHaveLength(2);
+  expect(host.querySelector('.rv-board, .rv-drive, [data-pedal]')).toBeNull();
   key('KeyM');
   key('KeyM','keyup');
   await frame(2);
-  expect(active()).toBe(-1);
   await frame();
-  expect(active()).toBe(2);
   key('KeyM','keydown',{repeat:true});
   await frame();
-  expect(active()).toBe(2);
-  key('KeyM');
+  expect(s.tour.ride.active).toBe(-1);
+  expect(host.querySelector('.rv-quick')).toBeTruthy();
+  click('[aria-label="Pause"]');
+  const before=structuredClone(pair);
+  await frame(5000);
+  expect(structuredClone(pair)).toEqual(before);
+  click('.rv-live-pause .rv-primary');
   await frame();
-  expect(active()).toBe(-1);
-  expect(host.querySelector('.rv-live')).toBeTruthy();
+  expect(s.session.field.supportKarts).toBe(pair);
+  expect(localStorage.getItem(saveKey)).toBe(save);
 });
 
 test('Free Protest collects a moving star with a kit selected and returns it once after pause', async () => {
@@ -1316,30 +1257,25 @@ test('opening Districts relinquishes active controls and old contacts cannot ste
   next.send('pointercancel',4);
 });
 
-test('changing the driving camera preserves separately held rear and accelerator contacts', async()=>{
+test('marking another battle retains the current kit, ammunition, camera and live opponents',async()=>{
   const s = await launchFree();
-  click('.rv-board');
+  key('Digit3');
+  key('Digit3','keyup');
   await frame();
-  const gas = finger('[data-pedal=gas]'), rear = finger('[data-pedal=rear]');
-  gas.send('pointerdown',1);
-  rear.send('pointerdown',2);
+  const {selected,ammo}=s.duel.player;
+  expect(selected).toBeTruthy();
+  const actors=s.duel.actors, camera=s.session.camera;
+  click('.rv-city-toggle');
+  click('[data-district="4"]');
   await frame();
-  const ride = s.tour.ride, speed = ride.speed;
-  expect(speed).toBeGreaterThan(0);
-  expect(ride.rear).toBe(true);
-  const change = finger('[aria-label="Change driving camera"]');
-  change.send('pointerdown',3);
-  change.send('pointerup',3);
-  expect(s.session.camera.kind).toBe('first');
-  await frame();
-  expect(ride.speed).toBeGreaterThan(speed);
-  expect(ride.rear).toBe(true);
-  rear.send('pointercancel',2);
-  const fast = ride.speed;
-  await frame();
-  expect(ride.rear).toBe(false);
-  expect(ride.speed).toBeGreaterThan(fast);
-  gas.send('pointerup',1);
+  expect(s.tour).toMatchObject({walking:false,guided:true,destination:4});
+  expect(s.duel.actors).toBe(actors);
+  expect(s.session.camera).toBe(camera);
+  expect(s.duel.player.selected).toBe(selected);
+  expect(s.duel.player.ammo).toBe(ammo);
+  click('.rv-city-toggle');
+  click('.rv-city-leave');
+  expect(s.tour).toMatchObject({walking:false,guided:false,destination:-1});
 });
 
 test('kit opens under another finger and releases hidden controls, quick changes keep movement',async()=>{
@@ -1514,7 +1450,8 @@ test('a completed district offers a walk to a remaining gathering without telepo
   expect(host.querySelector('.rv-city-next')).toBeNull();
   const {x,z}=s.player;
   click('.rv-next-area');
-  expect(t.walking).toBe(true);
+  expect(t.walking).toBe(false);
+  expect(t.guided).toBe(true);
   expect(t.destination).toBeGreaterThanOrEqual(0);
   expect(t.completed).not.toContain(t.destination);
   expect(Math.hypot(x-s.player.x,z-s.player.z)).toBeLessThan(.01);

@@ -18,9 +18,8 @@ import { touchAction } from '../touchActions';
 import { useHeldControl } from './useHeldControl';
 import { MovementStick } from '../MovementStick';
 import { captureCityPointer } from '../captureCityPointer';
-import { KartPrompt, RideControls } from './RideControls';
 import { rideHUD } from './cityRide.mjs';
-import { continueTour, walkOut } from './cityTour.mjs';
+import { continueTour, guideDistrict, walkOut } from './cityTour.mjs';
 import { begin, joinTour, step } from './campaign.mjs';
 import { flareLimit, truckCapacity } from './waterCycle.mjs';
 import { arrestTime, warningTime } from './contact.mjs';
@@ -181,7 +180,7 @@ function ResistanceButton({ input, progress }: { input: { tap: boolean, held: bo
 export default function Revolucion({ onExit }: { onExit: () => void }) {
   const [setup, setSetup] = useState<SessionConfig>(() => ({ ...preset('free'), count:100, district:1 }));
   const [run, setRun] = useState<(SessionConfig & {relay?:boolean}) | null>(null);
-  const controls = useRef<{drive?:boolean, gas?:boolean, brake?:boolean, rear?:boolean, guard?: boolean, dodge?: boolean, use?: boolean, stamp?: boolean, streetItem?: Motif, mark?:boolean, event?: EventKey}>({});
+  const controls = useRef<{guard?: boolean, dodge?: boolean, use?: boolean, stamp?: boolean, streetItem?: Motif, mark?:boolean, event?: EventKey}>({});
   const relayHeld = useRef(false);
   const [relayClosed, setRelayClosed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -316,7 +315,6 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
     setBrowsing(false);
     resistance.current.tap = resistance.current.held = false;
     cancelArcade(march);
-    if (march.tour?.ride) march.tour.ride.rear=false;
     audio.enable(false);
     request.current = undefined;
     releaseDisplay();
@@ -360,7 +358,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
           look(march.view, (Number(held('KeyL')) - Number(held('KeyJ'))) * dt * 1.6,
             (Number(held('KeyI')) - Number(held('KeyK'))) * dt);
         }
-        let holding = pad.action || held('KeyE') || held('Space');
+        const holding = pad.action || held('KeyE') || held('Space');
         const tapped = pad.tap || actionTap.current;
         const input = {
           x: pad.x + Number(held('KeyD') || held('ArrowRight')) - Number(held('KeyA') || held('ArrowLeft')),
@@ -375,8 +373,6 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         const padActions = controls.current;
         const liveInput = (march.session || march.duel.player.selected) ? {
           ...input, ...padActions,
-          brake: padActions.brake || held('Space'),
-          rear: padActions.rear || held('KeyR'),
           guard: padActions.guard || held('KeyR'),
           lookX: Number(held('KeyL')) - Number(held('KeyJ')),
           lookY: Number(held('KeyI')) - Number(held('KeyK')),
@@ -386,7 +382,6 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
           Object.assign(input, cameraInput(march.view, input.x, input.y));
         }
         tick(dt, (slice: number) => {
-          const driving = (march.tour?.ride?.active ?? -1) >= 0;
           const walking = march.tour?.walking;
           step(march, liveInput ?? input, slice);
           const kit = march.session?.crowd.kit;
@@ -412,22 +407,12 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
             updated = -Infinity;
           }
           if (march.tour?.walking !== walking) updated = -Infinity;
-          if (driving !== ((march.tour?.ride?.active ?? -1) >= 0)) {
-            // The touch surfaces unmount on a seat change. Do not let
-            // their last values spill into the next fixed substep.
-            touch.current.x = touch.current.y = 0;
-            holding = pad.tap = pad.action = pad.sprint = false;
-            keys.current.clear();
-            if (liveInput) Object.assign(liveInput,{x:0,y:0,sprint:false,guard:false,action:false,gas:false,brake:false,rear:false});
-            padActions.gas = padActions.brake = padActions.rear = padActions.guard = false;
-            updated = -Infinity;
-          }
           if (liveInput) {
             liveInput.dodge = padActions.dodge = liveInput.use = padActions.use = false;
             liveInput.streetItem = padActions.streetItem = undefined;
             liveInput.mark = padActions.mark = false;
             liveInput.event = padActions.event = undefined;
-            liveInput.drive = padActions.drive = liveInput.stamp = padActions.stamp = false;
+            liveInput.stamp = padActions.stamp = false;
             liveInput.art = liveInput.neon = undefined;
             liveInput.cheer = false;
             liveInput.action = holding;
@@ -551,6 +536,10 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   function travel(destination?: number) {
     stopGuide(march.session);
     clearRelayHold();
+    if (march.tour?.life && destination != null && (destination >= 0 || march.tour.guided)) {
+      if (guideDistrict(march, destination)) setView(hud(march));
+      return;
+    }
     const changed = destination == null ? joinTour(march) : walkOut(march, destination);
     if (!changed) return;
     releaseDisplay();
@@ -673,17 +662,8 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         if (!e.repeat) reporting('lens');
         return;
       }
-      if (e.code === 'KeyM' && !e.altKey && !e.ctrlKey && !e.metaKey && march.tour?.ride) {
-        e.preventDefault();
-        if (!e.repeat) controls.current.drive = true;
-        return;
-      }
-      if ((march.tour?.ride?.active ?? -1)>=0 && e.code==='KeyR') {
-        if (!e.altKey && !e.ctrlKey && !e.metaKey) { e.preventDefault(); keys.current.add(e.code); }
-        return;
-      }
       const kitKey = kitKeys.get(e.code);
-      if (march.tour?.walking && march.tour.streetKit && (march.tour.ride?.active ?? -1) < 0 &&
+      if (march.tour?.walking && march.tour.streetKit &&
           (kitKey || e.code === 'KeyB') && !e.ctrlKey && !e.altKey && !e.metaKey) {
         e.preventDefault();
         if (!e.repeat && !march.contact.risk) {
@@ -791,10 +771,10 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   const liveTuri = livePlayer && !view.live?.city?.walking;
   const cheerLabel = view.cheer === 'spent' ? 'Next objective' : view.cheer === 'busy' ? 'Wait' : '+' + cheerBonus + (view.live ? 's sprint' : 's');
   const kit = !!view.arcade?.selected;
-  const simple = !!liveTuri && !fullDeck && !view.ride?.driving;
+  const simple = !!liveTuri && !fullDeck;
   const focused = simple && !relay && !view.live?.report?.lens;
   const guide = focused && !kit && !!view.live?.canGuide;
-  const route = focused && !kit && view.live?.city && board?.owner && !view.live.contact &&
+  const route = focused && !kit && view.live?.city && view.live.city.destination < 0 && board?.owner && !view.live.contact &&
     !view.live.approaching && !view.live.push ? nextGathering(view.live.city) : -1;
   const handsBusy = !!view.arcade?.action || march.session?.item.phase === 'passing';
   const artLocked = handsBusy || view.cheer === 'playing' || neonActive(view.neon);
@@ -894,13 +874,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       <button type="button" className="rv-back" onClick={()=>setPhase('result')}>Kalo</button>
     </div>}
     {playing && !view.escort && <ResponseLens lens={lens}/>}
-    {playing && march.session && view.ride?.driving && <RideControls ride={view.ride}
-      camera={march.session.camera} change={toggleView} tools={<>{soundButton}{pauseButton}
-        {relay?.status === 'running' && <time lang="sq" className="rv-relay-drive">Sinjali {relay.index+1}/3 · {Math.ceil(relay.time)}s</time>}</>}
-      move={(x,y)=>{touch.current.x=x; touch.current.y=y;}}
-      park={()=>{controls.current.drive=true;}}
-      press={(key,on)=>{controls.current[key]=on;}}/>}
-    {playing && !view.escort && march.session && view.live && !view.ride?.driving && <LiveHUD view={view.live} street={view.ride?.street} camera={march.session.camera}
+    {playing && !view.escort && march.session && view.live && <LiveHUD view={view.live} street={view.ride?.street} camera={march.session.camera}
       simple={simple} focused={focused} primaryRoute={route >= 0} controlsHidden={browsing || kitOpen} reporting={reporting} browse={active => { if (active) clearRelayHold(); setBrowsing(active); }} travel={travel} stamp={() => { controls.current.stamp = true; }} changeCamera={toggleView} queue={e => controls.current.event = e}
       activity={relay && !browsing && !kitOpen && !view.live.report?.lens &&
         <RelayCard run={relay} view={relayView(relay,march)} hold={down => {relayHeld.current = down;}}
@@ -911,7 +885,6 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       {liveTuri && !simple && classicActions}
       {view.bag && !view.live.report?.lens && <StreetBag bag={view.bag} select={kind=>{controls.current.streetItem=kind;}}
         mark={()=>{controls.current.mark=true;}}/>}
-      {livePlayer && !view.live.report?.lens && !view.contact.risk && view.ride && <KartPrompt ride={view.ride} board={()=>{controls.current.drive=true;}}/>}
       {livePlayer && <ContactWarning contact={view.contact} />}
       {!browsing && !kitOpen && <div className="rv-controls">
         <MovementStick fastInput className="rv-stick" label={view.live.camera === 'spectator' ? 'Move camera' : 'Move Turi'}
@@ -951,7 +924,8 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         <h2>{cityResult ? won ? 'Protestuesit fituan Tiranën' : 'Policia fitoi Tiranën' : phase === 'paused' ? pausedTitle : view.outcome === 'arrested' ? 'Turi u arrestua' : won ? 'Tubimi përfundoi' : view.outcome === 'dispersed' ? 'Turma u shpërnda' : 'Koha mbaroi'}</h2>
         {cityResult && view.outcome==='arrested' && <p lang="sq">Turi u arrestua.</p>}
         {board && <p lang="sq" className="rv-city-total">Protestuesit {view.live.city!.completed.length} · {board.police.length} Policia</p>}
-        {pausedView?.city?.walking ? <p>Shëndet {pausedView.health} · Energji {pausedView.stamina}</p> :
+        {pausedView?.city && <p>Shëndet {pausedView.health} · Energji {pausedView.stamina}</p>}
+        {!pausedView?.city?.walking &&
           <p>{view.live.rounds} thirrje · {view.live.score} pasime · {view.live.tension}% tension{view.live.pressure > 0 && ' · ' + view.live.pressure + '% presion'}</p>}
         {phase === 'paused' && <>
           <div className="rv-resume-row">
@@ -986,7 +960,6 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
           <p>Ndërro kamerën me V. Përdor I J K L për të parë përreth dhe + / − për zmadhim. Në pamjen Vëzhgo kamera lëviz lirshëm.</p>
           <p>Tensioni tregon gjendjen e gjithë turmës. Presioni tregon sa i rrethuar është Turi. Për ndihmë ndiq shigjetën te Parku Rinia dhe ndalo për dy sekonda.</p>
           {board && <p lang="sq">Pala e parë që fiton {board.goal} zona fiton Tiranën. Mbaje grupin te pika e grumbullimit. Kur njëra palë tërhiqet, tjetra fiton terren. Nëse Turi rrëzohet pa shëndet, humbet vendosmërinë ose arrestohet, policia fiton zonën e hapur.</p>}
-          <p>Pranë një karti prek «Hip» ose shtyp M. Drejto me levën ose A/D, ec me W, kthehu mbrapsht me S, freno me Space dhe shiko pas me R. Për të zbritur shtyp M.</p>
           <p>Shtyje levën deri në fund për të vrapuar. Në kontakt prek «Shty». Gjatë një ndalimi prek ose mbaj «Rezisto» (H).</p>
           <p>Prek «Afrohu» për të ecur deri te pika e grumbullimit. Prek «Ndalo» ose përdor levën për të marrë drejtimin. Kur të shfaqet «Bashko», shtyp E për të nisur thirrjen dhe përsëri për ta ndalur. Me F merr, mban dhe pason topin te rrethi i kaltër. Mbaj R për mbrojtje ose prek Q për shmangie.</p>
           {view.live.report && <p lang="sq">Prek Reportazh dhe zgjidh lagjen. Ndiq shigjetat deri te unaza, hap kamerën me O ose me prekje dhe mbaji të dyja pamjet në qendër. Albumi ruan rezultatin më të mirë për çdo lagje.</p>}

@@ -58,10 +58,13 @@ test('all seven gatherings keep the same moving people, poses and fleet while le
   }
 });
 
-test('a kart enters Piramida with the same world-space cast and vehicles it saw on the approach',()=>{
+test('Turi enters Piramida on foot with the same world-space cast and vehicles it saw on the approach',()=>{
   const s=play(2,100);
-  run(s,1,{...idle,drive:true});
-  run(s,780,{...idle,gas:true});
+  assert.equal(walkOut(s,1),true);
+  for(let k=0;k<2900 && s.tour.next.distance>2;k++) {
+    const bearing=s.tour.next.yaw-s.session.camera.yaw;
+    step(s,{x:Math.sin(bearing),y:Math.cos(bearing),sprint:true},tick);
+  }
   const view=visibleDistricts(s);
   assert.equal(view[0].index,1);
   assert.ok(view.some(r=>r.index===2));
@@ -73,7 +76,7 @@ test('a kart enters Piramida with the same world-space cast and vehicles it saw 
     const local=transform(next,a);
     assert.ok(gap(toWorld(2,local),toWorld(1,a))<1e-6);
   }
-  run(s,1,{...idle,drive:true});
+  assert.equal(walkOut(s,-1),true);
   run(s,68);
   assert.equal(s.tour.district,1);
   assert.equal(s.tour.walking,false);

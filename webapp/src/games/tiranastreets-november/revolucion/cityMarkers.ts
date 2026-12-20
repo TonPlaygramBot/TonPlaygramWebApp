@@ -45,6 +45,9 @@ export function createCityMarkers() {
     new THREE.MeshBasicMaterial({ color:0x151322, transparent:true, opacity:.27, depthWrite:false }));
   group.add(shadow);
   function update(t:Tour, p:{x:number,z:number}, time:number, calm:boolean) {
+    // The compass and arrows can now be active before the first crossing.
+    // Keep the battle's own shadow and hide travel-only arrival props.
+    const directionsOnly=t.guided && !t.walking;
     const filming=!!t.report?.lens;
     group.visible=!filming;
     if (filming) return -1;
@@ -54,7 +57,7 @@ export function createCityMarkers() {
       subjectRing.position.set(subject.x,subject.height+1.13+(calm?0:.09*Math.sin(time*3)),subject.z);
       subjectRing.rotation.y=Math.atan2(p.x-subject.x,p.z-subject.z);
     }
-    shadow.visible = (t.ride?.active ?? -1) < 0;
+    shadow.visible = !directionsOnly && (t.ride?.active ?? -1) < 0;
     shadow.position.set(p.x,t.y+.027,p.z);
     let closest = -1, range = 60;
     markers.forEach(({base,light},i) => {
@@ -64,8 +67,8 @@ export function createCityMarkers() {
       const selected = t.destination === i;
       // Free Protest tours have a district contest. The gold gem and
       // arrows still mark the destination without the ground circle.
-      base.visible = d < 130 && !(selected && t.contest);
-      light.visible = d < 130 && d > 5;
+      base.visible = !directionsOnly && d < 130 && !(selected && t.contest);
+      light.visible = !directionsOnly && d < 130 && d > 5;
       if (d >= 130) return;
       base.material = light.material = selected ? yellow : mint;
       base.position.set(at.x,at.y+.075,at.z);

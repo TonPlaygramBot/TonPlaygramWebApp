@@ -3,8 +3,7 @@ import assert from 'node:assert/strict';
 import { begin, step } from '../webapp/src/games/tiranastreets-november/revolucion/campaign.mjs';
 import { preset } from '../webapp/src/games/tiranastreets-november/revolucion/session.mjs';
 import { tick } from '../webapp/src/games/tiranastreets-november/revolucion/fixedClock.mjs';
-import { cityReadings, walkOut } from '../webapp/src/games/tiranastreets-november/revolucion/cityTour.mjs';
-import { rideHUD } from '../webapp/src/games/tiranastreets-november/revolucion/cityRide.mjs';
+import { cityReadings, guideDistrict } from '../webapp/src/games/tiranastreets-november/revolucion/cityTour.mjs';
 import { districts, openParking, toLocal, toWorld, routePreview, firstBend } from '../webapp/src/games/tiranastreets-november/revolucion/cityWalk.mjs';
 import { mapLayout, mapPaper, width, height } from '../webapp/src/games/tiranastreets-november/revolucion/routeMap.mjs';
 
@@ -59,16 +58,16 @@ test('sheet distances use streets and remain a snapshot after moving Turi',()=>{
   assert.equal(v.distances,v.distances);
 });
 
-for(const finish of [false,true]) test('parking a marked kart '+(finish?'at the destination joins the gathering':'on the way keeps the route on foot'),()=>{
+for(const finish of [false,true]) test('a map pin '+(finish?'joins on foot at the destination':'keeps the route on foot'),()=>{
   const s=play(2), t=s.tour;
-  const run=(input,n=1)=>{for(let i=0;i<n;i++) step(s,{x:0,y:0,...input},tick);};
-  assert.equal(walkOut(s,1),true);
-  run({drive:true});
-  assert.equal(t.ride.active,4);
-  run({gas:true},finish?780:300);
-  assert.equal(rideHUD(s).joinOnPark,finish);
-  run({drive:true});
-  run({},75);
+  assert.equal(guideDistrict(s,1),true);
+  assert.equal(t.walking,false);
+  const clock=s.elapsed;
+  for(let k=0;k<(finish?3300:1250) && t.district!==1;k++){
+    const turn=t.next.yaw-s.session.camera.yaw;
+    step(s,{x:Math.sin(turn),y:Math.cos(turn),sprint:true},tick);
+  }
+  assert.ok(s.elapsed>clock);
   assert.equal(t.ride.active,-1);
   assert.equal(t.walking,!finish);
   assert.equal(t.destination,finish?-1:1);
@@ -77,6 +76,8 @@ for(const finish of [false,true]) test('parking a marked kart '+(finish?'at the 
     assert.equal(t.waypoints.length,0);
   } else {
     assert.ok(t.waypoints.length>0 && t.waypoints.every(p=>Number.isFinite(p.y)));
+    // Compare both routes at the same clock sample.
+    guideDistrict(s,1);
     assert.ok(Math.abs(t.next.distance-cityReadings(s).distances[1])<.01);
   }
 });

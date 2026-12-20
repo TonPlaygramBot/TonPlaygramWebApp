@@ -150,7 +150,7 @@ function projection(p, { a, dx, dz, lengthSq }) {
 // The encounter lane is just inside its wider paved corridor. Test beyond
 // the kerb before a lateral exit so brushing an ordinary wall cannot make
 // a crowd disappear. Both ends of the lane extend onto the path network.
-export function leavesLane(index, { x, z }, open = false) {
+export function leavesLane(index, { x, z }, open = false, freeGround = false) {
   if (z < -72 || z > 3) return true;
   if (Math.abs(x) <= 8.7) return false;
   if (open) {
@@ -158,6 +158,11 @@ export function leavesLane(index, { x, z }, open = false) {
     // Check the seam itself, then take one projected step to distinguish
     // an angled exit from a thin sliver beside an ordinary wall.
     const side = Math.sign(x), seam = { x: side * 9.02, z };
+    if (freeGround) {
+      const a = toWorld(index, {x:side*8.7,z});
+      const b = toWorld(index, {x:side*9.35,z});
+      if (network().canStep(a.x,a.z,b.x,b.z)) return true;
+    }
     if (length(seam, walkCity(index, seam, seam, true)) > 1e-6) return false;
     return length(seam, walkCity(index, seam, { x: seam.x + side, z }, true)) > .2;
   }
@@ -224,7 +229,7 @@ function constrain(p, open = false, fromX = p.x, fromZ = p.z, limitSq = Infinity
   return p;
 }
 
-export function walkCity(index, from, to, open = false, pedestrian = true) {
+export function walkCity(index, from, to, open = false, pedestrian = true, freeGround = false) {
   const p = toWorld(index, from);
   // Normal fixed steps use one projection. Split longer displacements so a
   // single step cannot skip pavement corners or jump between parallel roads.
@@ -239,7 +244,25 @@ export function walkCity(index, from, to, open = false, pedestrian = true) {
     const x = p.x, z = p.z;
     p.x += dx;
     p.z += dz;
-    constrain(p, open, x, z, limitSq, pedestrian);
+    if (freeGround && open && pedestrian && stepSq > 0) {
+      const {canStep} = network();
+      // Preserve existing decks, lanes and bridge heights. When projection
+      // would tether the walker to the road, sweep the actual ground step.
+      const tx=p.x, tz=p.z;
+      constrain(p, true, x, z, limitSq, true);
+      const paved = Math.abs(tx-p.x)+Math.abs(tz-p.z) < 1e-7;
+      if (!paved || (p.y < .17 && !canStep(x,z,tx,tz))) {
+        if (canStep(x,z,tx,tz)) {
+          p.x=tx;
+          p.z=tz;
+          p.y=.08;
+        } else if (!paved || canStep(x,z,x,z)) {
+          // Slide along walls, never through corners.
+          p.x=dx && canStep(x,z,tx,z) ? tx : x;
+          p.z=dz && canStep(p.x,z,p.x,tz) ? tz : z;
+        }
+      }
+    } else constrain(p, open, x, z, limitSq, pedestrian);
     if (open) slideRails(p,x,z,streetRails,pedestrian ? .34 : .78);
   }
   return toLocal(index, p);
@@ -264,7 +287,10 @@ export function directionsTo(index, from, targetIndex, open = false, trace) {
     // Prefer the nearby kerb only where all intervening surfaces meet.
     const spur=firstAidPath, t=projection(world,spur);
     const onSpur=(world.x-spur.a.x-t*spur.dx)**2+(world.z-spur.a.z-t*spur.dz)**2<=spur.radius**2+1e-6;
-    const link = onSpur || gap < 9 && network().crosses(world, p)
+    // From an open verge a perpendicular return avoids routing a walker
+    // along the outside of parked vehicles to a distant intersection.
+    const footLink = gap < 16 && network().canStep(world.x,world.z,p.x,p.z);
+    const link = onSpur || footLink || gap < 9 && network().crosses(world, p)
       ? { next: p, exit: p, distance: gap }
       : network().route(world);
     if (link) {
