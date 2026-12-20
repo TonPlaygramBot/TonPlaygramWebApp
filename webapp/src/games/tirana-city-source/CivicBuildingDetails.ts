@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {exteriorFrontage} from './entranceCore.mjs';
+import {exteriorFrontage, facadeRuns} from './entranceCore.mjs';
 import {kryeministriaFront} from './KryeministriaFront';
 import type {ReferenceProfile} from './profiles.mjs';
 import type {FacadeEdge} from './sourceCore.mjs';
@@ -8,6 +8,20 @@ type Add=(color:number,g:T.BufferGeometry)=>void;
 type Box=(color:number,x:number,y:number,z:number,w:number,h:number,d:number,yaw?:number)=>void;
 type Wall=(e:FacadeEdge,color:number,u:number,y:number,w:number,h:number,d:number,offset?:number)=>void;
 export const CLASSICAL_WINDOW_PANE=0x354e58;
+
+// Node 12352092446 splits the projecting face of way 256162012. Merge
+// its two collinear parts for the ornament only, preserving the footprint.
+export function parliamentFront(edges:FacadeEdge[]):FacadeEdge|undefined {
+ const x=376.93,z=162.50;
+ const front=facadeRuns(edges).find(e=>Math.abs((x-e.a[0])*e.nx+(z-e.a[1])*e.nz)<.03 &&
+   Math.hypot(x-e.x,z-e.z)<e.length/2);
+ if(!front)return;
+ // The mapped doorway is just off centre. Fit the existing balanced
+ // pilasters between the nearer end and its reflection about the door.
+ const {ux,uz}=front;
+ const half=front.length/2-Math.abs((x-front.x)*ux+(z-front.z)*uz);
+ return {...front,x,z,length:2*half,a:[x-ux*half,z-uz*half],b:[x+ux*half,z+uz*half]};
+}
 
 const STYLES=new Set(['orthodox-annex','st-paul','namazgja','prime-minister','presidency','parliament','gallery','hotel-dajti','children-theatre','house-leaves','archaeology','rectorate','polytechnic-tower','polytechnic-wing','interior','health','infrastructure','education','agriculture','finance','jordan-misja','concert-hall','xheko','monarc','twin-towers','aba','sacred-heart']);
 
@@ -21,7 +35,8 @@ export function civicBuildingDetails(p:ReferenceProfile,edges:FacadeEdge[],heigh
  const minX=Math.min(...xs),maxX=Math.max(...xs),minZ=Math.min(...zs),maxZ=Math.max(...zs);
  const cx=(minX+maxX)/2,cz=(minZ+maxZ)/2,width=maxX-minX,depth=maxZ-minZ;
  const direction=p.front??[0,-1];
- const front=style==='prime-minister'?exteriorFrontage(edges,direction):edges.filter(e=>e.length>4).sort((a,b)=>(b.nx*direction[0]+b.nz*direction[1])*2+Math.log(b.length)-(a.nx*direction[0]+a.nz*direction[1])*2-Math.log(a.length))[0];
+ const front=style==='parliament'?parliamentFront(edges):
+  style==='prime-minister'?exteriorFrontage(edges,direction):edges.filter(e=>e.length>4).sort((a,b)=>(b.nx*direction[0]+b.nz*direction[1])*2+Math.log(b.length)-(a.nx*direction[0]+a.nz*direction[1])*2-Math.log(a.length))[0];
  const glass=CLASSICAL_WINDOW_PANE,wood=0x655246,slate=0x566976;
  const at=(e:FacadeEdge,u:number,y:number,offset=.2)=>new T.Vector3(e.a[0]+e.ux*u+e.nx*offset,y,e.a[1]+e.uz*u+e.nz*offset);
  const place=(e:FacadeEdge,g:T.BufferGeometry,u:number,y:number,offset=.2)=>{const v=at(e,u,y,offset);return g.rotateY(Math.atan2(e.nx,e.nz)).translate(v.x,v.y,v.z);};
@@ -86,7 +101,7 @@ export function civicBuildingDetails(p:ReferenceProfile,edges:FacadeEdge[],heigh
  }
  for(const e of edges){
   wall(e,p.trim,e.length/2,h-.18,e.length,.36,.45,.09);
-  if(style==='prime-minister'&&front&&e.nx*front.nx+e.nz*front.nz>.999&&
+  if((style==='prime-minister'||style==='parliament')&&front&&e.nx*front.nx+e.nz*front.nz>.999&&
     Math.abs((e.a[0]-front.a[0])*front.nx+(e.a[1]-front.a[1])*front.nz)<.1)continue;
   if(e.length<2.3)continue;
   const n=Math.max(1,Math.floor(e.length/3.5)),pitch=e.length/n;
@@ -164,7 +179,7 @@ export function civicBuildingDetails(p:ReferenceProfile,edges:FacadeEdge[],heigh
   const rows=style==='polytechnic-tower'?5:style==='concert-hall'?3:Math.max(2,Math.round(h/3.6));
   for(let row=0;row<rows;row++)for(let i=0;i<n;i++){
    const u=(i+.5)*pitch,y=(row+.55)*h/rows;
-   if(e===front&&['parliament','children-theatre','polytechnic-tower'].includes(style))continue;
+   if(e===front&&['children-theatre','polytechnic-tower'].includes(style))continue;
    window(e,u,y,Math.min(1.6,pitch-.7),Math.min(2,h/rows*.6),classical||style==='hotel-dajti'||style==='monarc');
    if(classical&&row===1){
     if(style==='infrastructure'||style==='agriculture')arch(e,u,y+1.2,1.95,1.1,p.trim);

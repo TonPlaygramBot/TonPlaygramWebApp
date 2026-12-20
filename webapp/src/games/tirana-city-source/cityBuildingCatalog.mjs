@@ -102,8 +102,8 @@ export const CITY_BUILDING_CATALOG = {
     "color": 12044234,
     "trim": 13938003,
     "front": [
-      -1,
-      0
+      0.93,
+      -0.369
     ],
     "features": "Four pale pilasters with gold capitals frame the timber entrance. The red shield and raised lettering follow the 2017 photograph of the assembly hall near Namazgja.",
     "height": 12,
