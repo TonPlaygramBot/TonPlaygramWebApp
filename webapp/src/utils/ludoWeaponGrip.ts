@@ -43,22 +43,34 @@ function bindGrip(profile: HandProfile, side: Side, radius: number, trigger: THR
   const scale = hand.getWorldScale(V()).x;
   const length = hand.worldToLocal(world(fingers.Middle!.chain[0])).length();
   const depth = THREE.MathUtils.clamp(radius / scale + length * .16, length * .29, length * .52);
+  const heel = length * .96;
   const palm = new THREE.Object3D();
-  palm.position.copy(forward).multiplyScalar(length * .96).addScaledVector(inward, depth);
+  palm.position.copy(forward).multiplyScalar(heel).addScaledVector(inward, depth);
 
-  // Keep the wrist in line with the forearm. The support hand cups the
-  // underside, while the index on the shooting hand follows the trigger.
-  const tilt = side === 'right' ? .27 : .53;
+  // The support palm cups the underside. On a straight stock, lower the
+  // firing hand before fitting the index to the trigger below the grip.
+  const support = side === 'left';
+  const tilt = support ? .53 : trigger.y < 0 ? .10 : .27;
   const c = Math.cos(tilt), s = Math.sin(tilt);
+  const drop = support ? 0 : THREE.MathUtils.clamp((length * .27 - trigger.y / scale) * .6, 0, length * .21);
+  palm.position.addScaledVector(radial, drop * c).addScaledVector(forward, drop * s);
+
+  // Turi's proximal segments are shorter relative to the palm than RPM's.
+  // A fixed curl made short fingertips bury themselves in the fore-end.
+  const curl = phase(fingers.Middle!.chain[1].position.length() / length, .25, .45);
+  const wrap = support ? [.31 + .18 * curl, .74, .48]
+    : [.38 + .52 * curl, .95 + .33 * curl, .62 + .21 * curl];
   const poses = Object.values(fingers).flatMap(finger => {
     const triggerFinger = side === 'right' && finger === fingers.Index;
-    const curls = finger.thumb ? [.33, .44, .38] : triggerFinger ? [.14, .38, .25] : [.73, 1.08, .71];
+    const curls = finger.thumb ? [.23, .32, .21] : triggerFinger ? [.14, .38, .25]
+      : finger === fingers.Index ? [wrap[0] - .14, .59, .38] : wrap;
+    const delay = finger.thumb ? .27 : finger === fingers.Pinky ? .18 : finger === fingers.Ring ? .09 : 0;
     const poses = finger.joints.map((joint, i) => {
       const { bone, bind } = joint;
       const closed = bind.clone();
       if (finger.thumb && i === 0) closed.multiply(Q().setFromAxisAngle(joint.oppositionAxis, .43));
       closed.multiply(Q().setFromAxisAngle(joint.flexAxis, curls[i]));
-      return { bone, bind, closed, pressed: triggerFinger ? Q() : null };
+      return { bone, bind, closed, delay, pressed: triggerFinger ? Q() : null };
     });
     if (triggerFinger) {
       const target = palm.position.clone()
@@ -78,10 +90,9 @@ function bindGrip(profile: HandProfile, side: Side, radius: number, trigger: THR
     return poses;
   });
 
-  return (rig: Rig, point: THREE.Vector3, barrel: THREE.Vector3, up: THREE.Vector3,
+  const apply = (rig: Rig, point: THREE.Vector3, barrel: THREE.Vector3, up: THREE.Vector3,
           reach: number, pressure: number, pull: number, scoop = 0) => {
     if (reach <= 0) return;
-    const support = side === 'left';
     const across = support ? barrel.clone() : up.clone();
     const fingers = support ? barrel.clone().cross(up) : barrel.clone();
     const twist = across.clone().cross(fingers);
@@ -105,12 +116,16 @@ function bindGrip(profile: HandProfile, side: Side, radius: number, trigger: THR
     solveArm(rig, side, palm, point, rotation, !support);
     start?.forEach((q, i) => chain[i].quaternion.slerp(q, 1 - reach));
     if (support && start) hand.quaternion.copy(hand.parent!.getWorldQuaternion(Q()).invert().multiply(rotation));
-    for (const { bone, bind, closed, pressed } of poses) {
-      bone.quaternion.slerp(bind, reach).slerp(closed, pressure);
+    for (const { bone, bind, closed, delay, pressed } of poses) {
+      // Close from the middle finger outwards and release the thumb first.
+      bone.quaternion.slerp(bind, reach).slerp(closed, phase(pressure, delay, 1));
       if (pressed) bone.quaternion.slerp(pressed, pull * pressure);
     }
     hand.updateWorldMatrix(true, true);
   };
+  // In the held prop's frame +X runs along the barrel and +Y is up.
+  const wrist = support ? V(-heel * s, -depth, -heel * c) : V(-heel * c, -heel * s - drop, depth);
+  return { apply, wrist: wrist.multiplyScalar(scale) };
 }
 
 // The same measured, +X-forward model wrapper is used on the rail and in
@@ -136,6 +151,10 @@ export function createLudoWeaponMotion(hands: Hands, weapon: THREE.Object3D,
   const left = twoHanded && profiles.left?.fingers.Middle && rig.leftUpperArm && rig.leftForeArm
     ? bindGrip(profiles.left, 'left', meta.gripRadius * heldScale, trigger) : null;
   const bore = (meta.muzzle[1] - grip.y) * heldScale;
+  // Brace long props nearer the shoulder. Recoil pivots about the butt
+  // for a supported prop and about the wrist for a one-handed prop.
+  const fulcrum = left ? V().fromArray(meta.stock).sub(grip).multiplyScalar(heldScale) : right.wrist;
+  const extension = left ? THREE.MathUtils.clamp(-fulcrum.x / arm + .2, .48, .56) : .90;
   const muzzle = new THREE.Object3D();
   muzzle.position.fromArray(meta.muzzle);
   const ejection = new THREE.Object3D();
@@ -147,7 +166,7 @@ export function createLudoWeaponMotion(hands: Hands, weapon: THREE.Object3D,
       const pickup = timing.pickupLeadMs * .65;
       const remaining = timing.durationMs - ms;
       const reach = phase(ms, 0, pickup * .8) * phase(remaining, 0, 210);
-      const close = phase(ms, pickup * .8, pickup) * phase(remaining, 190, 260);
+      const close = phase(ms, pickup * .58, pickup) * phase(remaining, 165, 260);
       const lift = phase(ms, pickup, timing.preFireLeadMs) * phase(remaining, 260, 650);
       // Turn the shoulders toward off-axis tokens rather than leaving the
       // supporting palm behind when the fore-end leaves its reach.
@@ -159,17 +178,28 @@ export function createLudoWeaponMotion(hands: Hands, weapon: THREE.Object3D,
         rig.spine.quaternion.premultiply(basis.clone().invert().multiply(twist).multiply(basis));
       }
       const shoulder = world(rig.rightUpperArm);
-      if (rig.leftUpperArm) shoulder.lerp(world(rig.leftUpperArm), left ? .265 : .4);
+      if (rig.leftUpperArm) shoulder.lerp(world(rig.leftUpperArm), left ? .185 : .4);
       const toward = target.clone().sub(shoulder).setY(0).normalize();
-      const ready = shoulder.addScaledVector(toward, arm * (left ? .56 : .90));
-      ready.y -= arm * (left ? .26 : .22);
+      const ready = shoulder.addScaledVector(toward, arm * extension);
+      ready.y -= arm * .22;
       const aiming = snakeAimQuaternion(ready, target, bore);
-      const orientation = startRotation.clone().slerp(aiming, lift)
-        .multiply(Q().setFromAxisAngle(V(0, 0, 1), kick * recoil));
+      const orientation = startRotation.clone().slerp(aiming, lift);
+      const pivot = parkedGrip.clone().lerp(ready, lift);
+      pivot.y += arm * .08 * Math.sin(lift * Math.PI);
+      // The volley supplies a linear recovery ramp. Ease into rest even
+      // when frames are skipped. Solve both arms from the displaced grip.
+      const impact = phase(recoil, 0, 1) * lift;
+      if (impact > 0) {
+        const travel = arm * (left ? .027 : .014) * impact;
+        const pitch = kick * (left ? .74 : 2.15) * impact;
+        const rotation = Q().setFromAxisAngle(V(0, 0, 1), pitch);
+        const offset = fulcrum.clone().sub(fulcrum.clone().applyQuaternion(rotation));
+        offset.x -= travel;
+        pivot.add(offset.applyQuaternion(orientation));
+        orientation.multiply(rotation);
+      }
       const barrel = V(1).applyQuaternion(orientation);
       const up = V(0, 1).applyQuaternion(orientation);
-      const pivot = parkedGrip.clone().lerp(ready, lift).addScaledVector(barrel, -arm * .027 * recoil);
-      pivot.y += arm * .18 * Math.sin(lift * Math.PI);
       const scale = THREE.MathUtils.lerp(startScale, heldScale, lift);
       weapon.scale.setScalar(scale).divide(parent.getWorldScale(V()));
       weapon.quaternion.copy(parent.getWorldQuaternion(Q()).invert().multiply(orientation));
@@ -177,14 +207,14 @@ export function createLudoWeaponMotion(hands: Hands, weapon: THREE.Object3D,
       weapon.updateWorldMatrix(false, true);
       // Release the index while the other fingers still support the prop.
       const pull = phase(ms, timing.preFireLeadMs - 125, timing.preFireLeadMs)
-        * phase(remaining, 650, 1000) * (.62 + .38 * recoil);
-      right(rig, pivot, barrel, up, reach, close, pull, rackTilt * (1 - phase(lift, .1, .74)));
+        * phase(remaining, 650, 1000) * (.72 + .28 * impact);
+      right.apply(rig, pivot, barrel, up, reach, close, pull, rackTilt * (1 - phase(lift, .1, .74)));
       if (left) {
         // Start the reach at pickup and ease out through the release.
         // Applying a second smoothstep to lift compressed this motion
         // into just a few frames when lowering the weapon.
         const supportReach = phase(ms, pickup, timing.preFireLeadMs - 160) * phase(remaining, 220, 600);
-        left(rig, weapon.localToWorld(support.clone()), barrel, up, supportReach, phase(lift, .33, .87), 0);
+        left.apply(rig, weapon.localToWorld(support.clone()), barrel, up, supportReach, phase(supportReach, .55, 1), 0);
       }
       return ms >= pickup && remaining > 260;
     }
