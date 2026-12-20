@@ -1,3 +1,5 @@
+import { makeCupTrack } from './tiranaCupTracks.mjs';
+import { CUP_STAGES, CUP_GRID, CUP_NAMES, cupGrid, type Round } from './tiranaCup.mjs';
 import type {LineCue,LineMode} from './drivingLine.mjs';
 import {DrivingLineLayer} from './DrivingLineLayer';
 import {sprintGuidance,sprintSplit,type SprintChoice,type SprintGuide} from './sprintGuidance.mjs';
@@ -895,7 +897,9 @@ export class KartRenderer {
   private nightBoulevard = false;
   private nightShowdown?:ReturnType<typeof createNightShowdown>;
   private nightShowdownCues?:T.InstancedMesh;
-  private createWorld(track: Track) {
+  private createWorld(track: Track, cupTheme?: string) {
+    const nightLighting = this.nightBoulevard || cupTheme === 'Night';
+    const weather = cupTheme ? (cupTheme === 'Rain' ? 'rain' : 'dry') : this.roadWeather;
     this.wetRoad=undefined;
     this.combatEffects?.dispose();this.combatEffects=null;
     this.actionWorld?.dispose();this.actionWorld=null;
@@ -923,14 +927,14 @@ export class KartRenderer {
     if(!track.terrainMode)refineSurface(geo,8);
     const surface = new T.Mesh(geo, new T.MeshStandardMaterial({color:surfaceColor(track),map:this.roadMaps[0],normalMap:this.roadMaps[1],roughnessMap:this.roadMaps[2],roughness:URBAN_ASPHALT.roughness,metalness:URBAN_ASPHALT.metalness,normalScale:new T.Vector2().setScalar(URBAN_ASPHALT.normalStrength)}));
     surface.name = 'Rounded closed-event race surface'; surface.receiveShadow = true;
-    if(useRainRoad(this.roadWeather,{network:this.network,freeDriving:!!this.freeDriving,surface:track.surface}))
+    if(useRainRoad(weather,{network:this.network,freeDriving:!!this.freeDriving,surface:track.surface}))
       this.wetRoad=attachRaceRainRoad(surface.material);
     applyRaceAsphalt(track,surface.material);
     this.world.add(surface);
     this.world.add(createRacingRoadside(track));
     // TiranaCityScene already renders the city's mapped and bridge railings.
     // Keep the city layout instead of adding unverified rails at every race edge.
-    this.world.add(createKerbLayer(track),createCornerWarningLayer(track,this.nightBoulevard));
+    this.world.add(createKerbLayer(track),createCornerWarningLayer(track,nightLighting));
     const start = track.points[0],
       startWidth = start.width ?? track.width,
       checker = new T.InstancedMesh(
@@ -1002,7 +1006,7 @@ export class KartRenderer {
     this.world.add(arch);
     }
     if(!this.openSprint&&!this.branchSprint)this.world.add(createBoostPadLayer(track),createRoadBumpLayer(track),createJumpRampLayer(track));
-    this.scenery = new TiranaScenery(track,!!this.freeDriving,this.nightBoulevard);
+    this.scenery = new TiranaScenery(track,!!this.freeDriving,nightLighting);
     this.world.add(this.scenery.group);
     this.itemEffects = new RaceItemEffects(group=>new LudoImpactVisuals(group,3));this.world.add(this.itemEffects.group);
     this.effects = new RaceEffects(this.camera,this.reducedMotion);
@@ -1018,7 +1022,7 @@ export class KartRenderer {
       ),
       lamps = new T.InstancedMesh(
         new T.BoxGeometry(2.6, 0.12, 0.5),
-        new T.MeshBasicMaterial({ color: this.nightBoulevard ? NIGHT_BOULEVARD_LIGHT.fixture : '#e5f5ec' }),
+        new T.MeshBasicMaterial({ color: nightLighting ? NIGHT_BOULEVARD_LIGHT.fixture : '#e5f5ec' }),
         24
       );
     for (let i = 0; i < 24; i++) {
@@ -1040,21 +1044,21 @@ export class KartRenderer {
     this.shadow.color.set(URBAN_DAY_COLORS.sun);this.shadow.intensity=light.direct;
     this.scene.background = new T.Color(track.sky ?? '#adc8d2');
     this.scene.fog = new T.FogExp2('#c5d2cc', .0017);
-    if (this.nightBoulevard) {
+    if (nightLighting) {
       const n=NIGHT_BOULEVARD_LIGHT;
       this.renderer.toneMappingExposure=n.exposure;this.scene.environmentIntensity=n.environment;
       this.skyFill.color.set(n.fill);this.skyFill.groundColor.set(n.ground);this.skyFill.intensity=n.fillIntensity;
       this.shadow.color.set(n.sun);this.shadow.intensity=n.direct;
       this.scene.background=new T.Color(n.sky);this.scene.fog=new T.FogExp2(n.fog,.0018);
       this.world.add(createNightBoulevardLayer(track));
-      const route=planNightShowdown(track);
+      const route=this.nightBoulevard && planNightShowdown(track);
       if(route){
         this.nightShowdown=createNightShowdown(route);
         this.nightShowdownCues=createNightShowdownCues(track,route);
         this.world.add(this.nightShowdownCues);
       }
     }
-    if(this.wetRoad&&!this.nightBoulevard){
+    if(this.wetRoad&&!nightLighting){
       this.skyFill.intensity*=1.15;this.shadow.intensity*=.57;
       this.scene.background=new T.Color(this.wetRoad.phase.tint);
       this.scene.fog=new T.FogExp2(this.wetRoad.phase.fog,.0019);
@@ -1167,6 +1171,25 @@ export class KartRenderer {
     this.track = freeRoam?{...makeTrack(id),terrainMode:'regional'}:careerLoadout?makeCareerCourse(id):makeTrack(id);
     this.battleDriftMeter=this.battleCareerMission===DRIFT_BATTLE_MISSION_ID?createBattleDriftMeter(this.track):undefined;
     this.freeDriving=freeRoam?freeRoamWorld():null;
+    this.prepareLocalGrid(freeRoam);
+  }
+  startTiranaCup(rounds: Round[]) {
+    const stage = CUP_STAGES[rounds.length];
+    if (!stage) throw new Error('Cup already complete');
+    const track = makeCupTrack(stage.id);
+    this.resetActionModes();
+    this.freeDriving = null;
+    this.streetDriver = this.timeTrial = this.captainDuel = false;
+    this.streetSupplies = this.ghostRecorder = this.cityJob = null;
+    this.battleCareerMission = this.battleDriftMeter = undefined;
+    this.track = track;
+    this.prepareLocalGrid(false, rounds);
+    this.enableGridLaunch();
+    if (stage.theme === 'Rain') this.enableRivalRun();
+    this.followCircuitPace();
+  }
+  private prepareLocalGrid(freeRoam: boolean, rounds?: Round[]) {
+    const grid = rounds && cupGrid(rounds);
     this.me = 'you';
     this.network = false;
     this.authoritativeResults = null;
@@ -1177,12 +1200,20 @@ export class KartRenderer {
     this.racers = this.captainDuel ? createCaptainGrid(this.track,this.kartId) : Array.from({ length: freeRoam||this.timeTrial?1:6 }, (_, i) =>
       createRacer(
         this.track,
-        i === 0 ? 'you' : `ai-${i}`,
-        ['You', 'Nova', 'Rift', 'Jett', 'Onyx', 'Flux'][i],
-        i,
+        CUP_GRID[i],
+        CUP_NAMES[i],
+        grid ? grid.indexOf(CUP_GRID[i]) : i,
         i > 0
       )
     );
+    // Grid order changes after each stage. Preserve each driver's kart and
+    // colour across the series independently of where they start.
+    if (grid) this.racers.forEach((r, i) => {
+      if (i) {
+        equipKart(r, defaultKartForSlot(i).id);
+        r.color = COLORS[i];
+      }
+    });
     this.racers[0].color = this.color;
     equipKart(this.racers[0], this.kartId);
     if(freeRoam){
@@ -1191,7 +1222,7 @@ export class KartRenderer {
       r.groundY=surfaceHeight(this.track,p.x,p.z);r.jumpY=r.groundY;
       r.roamRecovery={x:p.x,z:p.z,yaw:p.yaw};
     }
-    this.createWorld(this.track);
+    this.createWorld(this.track, rounds && CUP_STAGES[rounds.length].theme);
     this.addRacers();
     if(this.timeTrial)this.installGhost(ghostKey(this.track,this.kartId));
     this.state = freeRoam?'racing':'countdown';
@@ -1595,7 +1626,7 @@ export class KartRenderer {
   private finish() {
     this.releaseDrivingLine();
     const localHighlights=this.canRecordLocalHighlights()?this.localHighlights.finish(this.time,this.racers,this.me,
-      {mode:this.rivalRun?'exhibition':this.branchSprint?'branch':'circuit',route:this.branchSprint?.drivers[0].timing.route}):undefined;
+      {mode:this.rivalRun||this.track.lapLimit===1?'exhibition':this.branchSprint?'branch':'circuit',route:this.branchSprint?.drivers[0].timing.route}):undefined;
     this.onFinish({
       rivalRun:this.rivalRun?.report(this.racers.some(r=>r.id===this.me&&r.finished),
         standings(this.racers).findIndex(r=>r.id===this.me)+1),
@@ -1670,7 +1701,8 @@ export class KartRenderer {
       this.lookTarget.set(foot.x+Math.sin(foot.yaw)*10,y+(driver?1.45:1.25),foot.z+Math.cos(foot.yaw)*10);
     } else if(!driver && visual){
       this.chase.pose(this.camera.position,this.lookTarget,visual.position,visual.rotation.y,r,0,
-        this.rigs.get(visual)?.motion.boost||0,this.reducedMotion,this.camera.aspect<.85);
+        this.rigs.get(visual)?.motion.boost||0,this.reducedMotion,this.camera.aspect<.85,
+        this.freeDriving || this.branchSprint ? undefined : this.track);
     } else if(driver&&human instanceof TuriKartDriver){
       human.eye(this.camera.position);
       this.lookTarget.set(this.camera.position.x+Math.sin(r.yaw)*24,this.camera.position.y-.3,this.camera.position.z+Math.cos(r.yaw)*24);
@@ -2061,7 +2093,8 @@ export class KartRenderer {
         } else {
           this.camera.near = 0.15;
           this.chase.pose(this.camera.position,this.lookTarget,v.position,v.rotation.y,me,
-            running||replayFrame?dt:0,this.rigs.get(v)?.motion.boost||0,this.reducedMotion,this.camera.aspect<.85);
+            running||replayFrame?dt:0,this.rigs.get(v)?.motion.boost||0,this.reducedMotion,this.camera.aspect<.85,
+            this.freeDriving || this.branchSprint ? undefined : this.track);
           this.camera.lookAt(this.lookTarget);
           this.camera.rotateZ(this.chase.bank);
         }
@@ -2106,7 +2139,7 @@ export class KartRenderer {
             lapTime: Math.max(0, this.time - (me.lapStartedAt || 0)),
             bestLap: me.telemetry?.bestLap || 0,
             boost: me.boost,
-            lap: Math.min(3, Math.max(1, me.lap)),
+            lap: Math.min(this.track.lapLimit ?? 3, Math.max(1, me.lap)),
             position:
               (this.timeTrial && this.network ? trialStandings(this.racers) : standings(this.racers)).findIndex((r) => r.id === this.me) + 1,
             time: this.time,
