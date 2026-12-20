@@ -536,14 +536,29 @@ export function poseAthlete(
     world(wristTarget.x, wristTarget.y, wristTarget.z),
     pole(-1, -0.5, 0)
   );
+  // On the backhand the left hand guides the handle into the strike,
+  // releases through the follow-through, then balances the recovery step.
+  // A queued ball across the court should not snap the wrist to the grip.
+  const supportWeight =
+    wing <= 0 || contact?.serve
+      ? 0
+      : contact
+        ? 1 - THREE.MathUtils.smoothstep(elapsed, .055, .32)
+        : Math.max(loading, reach);
+  const offHand = vec(
+    .21+follow*.24+loading*.16+shift.x,
+    1.12+step*.06-follow*.17+shift.y,
+    .34+loading*.17+shift.z
+  );
+  if (serving) offHand.set(.12+holdOffset(state)*.7,1.18+Math.min(.8,lift*1.21),.31);
+  else if (supportWeight > 0) offHand.lerp(
+    wrist.clone().addScaledVector(direction, .105),
+    supportWeight
+  );
   limb(
     rig,
     ['upperarm_l', 'lowerarm_l', 'hand_l'],
-    serving
-      ? world(.12+holdOffset(state)*.7,1.18+Math.min(.8,lift*1.21),.31)
-      : wing>0 && (ready || contact && !contact.serve)
-        ? world(wrist.x+direction.x*.105,wrist.y+direction.y*.105,wrist.z+direction.z*.105)
-        : world(.21+follow*.24+loading*.16+shift.x,1.12+step*.06-follow*.17+shift.y,.34+loading*.17+shift.z),
+    world(offHand.x, offHand.y, offHand.z),
     pole(1, -0.4, 0)
   );
   // Wrap the fingers around the grip instead of leaving a flat open hand.

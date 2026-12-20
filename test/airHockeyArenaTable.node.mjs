@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from '../webapp/node_modules/three/build/three.module.js';
-import { buildAirHockeyArenaPieces, buildAirHockeyArenaTable, arenaTableMetrics } from '../webapp/src/components/airHockey/arenaTable.mjs';
+import { buildAirHockeyArenaPieces, buildAirHockeyArenaTable, arenaTableMetrics, rinkDecalMetrics } from '../webapp/src/components/airHockey/arenaTable.mjs';
 import { bindAirHockeyPointer } from '../webapp/src/components/airHockey/pointer.mjs';
 import { AIR_HOCKEY_DIMENSIONS as D, SOURCE_FIELD as S } from '../webapp/src/components/airHockey/model.ts';
 import { resolveAirHockeyRails } from '../webapp/src/components/airHockey/collisions.ts';
@@ -9,6 +9,15 @@ import { resolveAirHockeyRails } from '../webapp/src/components/airHockey/collis
 const field = { w: D.playfieldWidth, h: D.playfieldHeight, goalW: D.playfieldWidth * S.goalHalfWidth / S.halfWidth };
 const bounds = (object) => new THREE.Box3().setFromObject(object);
 const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < .00005, `${actual} differs from ${expected}`);
+
+test('rink perforations use a square physical pitch and circular holes on the existing atlas', () => {
+  for (const size of [[768, 1536], [512, 1024], [1440, 900]]) {
+    const [width, height] = size;
+    const { yPerX, columnPitch, rowPitch } = rinkDecalMetrics(field, width, height);
+    near(columnPitch * field.w / width, rowPitch * field.h / height);
+    near(1.55 * field.w / width, 1.55 * yPerX * field.h / height);
+  }
+});
 
 test('authored table aligns with the simulation surface, end openings, side rails and floor', () => {
   const goalMaterial = new THREE.MeshStandardMaterial();

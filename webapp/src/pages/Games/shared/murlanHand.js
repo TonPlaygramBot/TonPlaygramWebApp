@@ -97,7 +97,12 @@ export function createMurlanHand(
     parent.updateWorldMatrix(true, false);
     camToArena.copy(parent.matrixWorld).invert().multiply(camera.matrixWorld);
     turn.setFromRotationMatrix(camToArena);
-    const px = (2 * depth) / (height * camera.projectionMatrix.elements[5]);
+    const projection = camera.projectionMatrix.elements;
+    const px = (2 * depth) / (height * projection[5]);
+    // Keep the screen-locked fan stationary even if the table uses a shifted
+    // lens (e.g. to show the public trick on a short landscape screen).
+    const lensX = (depth * projection[8]) / projection[0];
+    const lensY = (depth * projection[9]) / projection[5];
     const size = (cardWidth * px) / cardW;
     let settled = true;
     for (let i = 0; i < fan.length; i++) {
@@ -116,8 +121,8 @@ export function createMurlanHand(
       const rise = raise * item.level + FAN_CROWN * crown;
       target
         .set(
-          offset * spacing * px,
-          (bottom + ((cardWidth * cardH) / cardW) * 0.5 + rise - height * 0.5) * px,
+          offset * spacing * px + lensX,
+          (bottom + ((cardWidth * cardH) / cardW) * 0.5 + rise - height * 0.5) * px + lensY,
           -depth
         )
         .applyMatrix4(camToArena);

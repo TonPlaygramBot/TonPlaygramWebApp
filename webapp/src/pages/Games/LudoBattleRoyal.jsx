@@ -1,3 +1,4 @@
+import { ludoChairBearing } from '../../utils/ludoSeatLayout.js';
 import { createLudoSeatCamera } from '../../utils/ludoSeatCamera';
 import { bindDiceBoardGestures, zoomDiceBoard, recenterDiceBoardYaw } from '../../utils/diceBoardGestures.mjs';
 import { ludoParkedWeaponLength } from '../../utils/ludoParkedWeaponScale.js';
@@ -6,7 +7,7 @@ import { applyLudoSeatedHumanPose as applySeatedHumanPose, alignLudoHumanFeet as
 import { applyTuriSeatedPose } from '../../games/shared/turiSeatedPose.js';
 import { TURI_CHARACTER } from '../../config/playerCharacter.js';
 import { SEATED_PLAYER_VIEW, resolveSeatedPlayerEyePosition } from '../../utils/seatedPlayerView';
-import { ludoTableFrame, prepareLudoParkedWeapon, parkLudoWeapon } from '../../utils/ludoTabletopLayout';
+import { ludoTableFrame, prepareLudoParkedWeapon, parkLudoWeapon, parkLudoSideDisplay } from '../../utils/ludoTabletopLayout';
 import {createLudoMissileFx,createLudoExplosionFx,updateLudoExplosionFx} from '../../utils/ludoMissilePresentation';
 import { createLudoBlenderModel } from '../../utils/ludoBlenderMeshes';
 import { createLudoWeaponHands, createLudoWeaponMotion, restLudoHands } from '../../utils/ludoWeaponGrip.ts';
@@ -3650,7 +3651,6 @@ const SEAT_THICKNESS = 0.09 * MODEL_SCALE * STOOL_SCALE;
 const BACK_HEIGHT = 0.68 * MODEL_SCALE * STOOL_SCALE;
 const CARD_SCALE = 0.95;
 const CARD_W = 0.4 * MODEL_SCALE * CARD_SCALE;
-const HUMAN_SEAT_ROTATION_OFFSET = Math.PI / 8;
 const AI_CHAIR_GAP = CARD_W * 0.74;
 const CHAIR_BASE_HEIGHT = BASE_TABLE_HEIGHT - SEAT_THICKNESS * 1.1;
 const STOOL_HEIGHT = CHAIR_BASE_HEIGHT + SEAT_THICKNESS;
@@ -3680,12 +3680,6 @@ const clampPlayerCount = (value) =>
     1,
     DEFAULT_PLAYER_COUNT
   );
-const CUSTOM_CHAIR_ANGLES = [
-  THREE.MathUtils.degToRad(90),
-  THREE.MathUtils.degToRad(0),
-  THREE.MathUtils.degToRad(270),
-  THREE.MathUtils.degToRad(180)
-];
 const AI_ROLL_DELAY_MS = 2000;
 const AI_EXTRA_TURN_DELAY_MS = 1600;
 const HUMAN_ROLL_DELAY_MS = 1880;
@@ -7606,11 +7600,11 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
       const optionIndex = playerIndex > 0 ? aiLoadoutByPlayer[playerIndex]?.captureAnimationIndex ?? 0 : humanOptionIndex;
       const selectedCaptureAnimationId =
         CAPTURE_ANIMATION_OPTIONS[optionIndex]?.id ?? CAPTURE_ANIMATION_OPTIONS[0]?.id ?? 'missileJavelin';
-      if (entry?.jet) entry.jet.visible = selectedCaptureAnimationId === 'fighterJetAttack';
-      if (entry?.helicopter) entry.helicopter.visible = selectedCaptureAnimationId === 'helicopterAttack';
-      if (entry?.drone) entry.drone.visible = selectedCaptureAnimationId === 'ukrainianDroneAttack';
-      if (entry?.droneTruck) entry.droneTruck.visible = selectedCaptureAnimationId === 'droneAttack';
-      if (entry?.missile) entry.missile.visible = selectedCaptureAnimationId === 'missileJavelin';
+      if (entry?.jet) entry.jet.visible = entry.jet.userData.ludoParkingAvailable !== false && selectedCaptureAnimationId === 'fighterJetAttack';
+      if (entry?.helicopter) entry.helicopter.visible = entry.helicopter.userData.ludoParkingAvailable !== false && selectedCaptureAnimationId === 'helicopterAttack';
+      if (entry?.drone) entry.drone.visible = entry.drone.userData.ludoParkingAvailable !== false && selectedCaptureAnimationId === 'ukrainianDroneAttack';
+      if (entry?.droneTruck) entry.droneTruck.visible = entry.droneTruck.userData.ludoParkingAvailable !== false && selectedCaptureAnimationId === 'droneAttack';
+      if (entry?.missile) entry.missile.visible = entry.missile.userData.ludoParkingAvailable !== false && selectedCaptureAnimationId === 'missileJavelin';
       if (entry?.weaponRack) {
         const showFirearm = FIREARM_CAPTURE_ANIMATION_IDS.has(selectedCaptureAnimationId);
         const showActionButton =
@@ -7733,6 +7727,21 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         ) ?? arena.boardLookTarget;
       orientFirearmRackTowardBoardCenter(weaponRackFx.root, firearmAimTarget);
       orientWeaponHolderTowardBoardCenter(weaponRackFx, firearmAimTarget);
+      // Each seat shows only one reserve vehicle. Measure its footprint
+      // after orienting, and keep its stored rest position with the display.
+      const frame = arena.boardGroup && ludoTableFrame(arena.boardGroup, arena.seatAnchors[playerIndex], RAW_BOARD_SIZE / 2);
+      const dice = diceRef.current;
+      const dicePositions = (dice?.userData?.railPositions ?? []).map(point => dice.parent.localToWorld(point.clone()));
+      const obstacles = [...(stateRef.current?.tokens ?? []).flat(), weaponRackFx.root];
+      for (const [model, rest] of [
+        [jetFx.root, jetPark], [helicopterFx.root, helicopterPark], [droneFx.root, dronePark],
+        [missileFx.root, missilePark], [droneTruckFx.root, droneTruckPark]
+      ]) {
+        model.userData.ludoParkingAvailable = Boolean(frame && parkLudoSideDisplay({
+          model, frame, table: arena.tableInfo, obstacles, dicePositions
+        }));
+        if (model.userData.ludoParkingAvailable) rest.copy(model.position);
+      }
       arena.scene.add(jetFx.root);
       arena.scene.add(helicopterFx.root);
       arena.scene.add(droneFx.root);
@@ -8467,12 +8476,10 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
       const diceShapeLift = isShapedLudoTable(table?.themeId) ? SHAPED_TABLE_DICE_SURFACE_LIFT : 0;
       const heightWorld = heightLocal * scaleWorld.y;
 
-      const fallbackDirs = [
-        new THREE.Vector3(0, 0, 1),
-        new THREE.Vector3(1, 0, 0),
-        new THREE.Vector3(0, 0, -1),
-        new THREE.Vector3(-1, 0, 0)
-      ];
+      const fallbackDirs = Array.from({ length: activePlayerCount }, (_, playerIndex) => {
+        const bearing = ludoChairBearing(playerIndex, activePlayerCount);
+        return new THREE.Vector3(Math.cos(bearing), 0, Math.sin(bearing));
+      });
 
       const rails = [];
       const rolls = [];
@@ -9049,8 +9056,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
     const chairs = [];
     const chairSupportsArmrest = inferChairSupportsArmrest(stoolTheme);
     for (let i = 0; i < activePlayerCount; i += 1) {
-      const fallbackAngle = Math.PI / 2 - HUMAN_SEAT_ROTATION_OFFSET - (i / activePlayerCount) * Math.PI * 2;
-      const angle = CUSTOM_CHAIR_ANGLES[i] ?? fallbackAngle;
+      const angle = ludoChairBearing(i, activePlayerCount);
       const forward = new THREE.Vector3(Math.cos(angle), 0, Math.sin(angle));
       const seatRadius =
         AI_CHAIR_RADIUS +
@@ -9348,6 +9354,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
     const handContactTarget = new THREE.Vector3();
     const actionPoint = new THREE.Vector3();
     const seatEye = new THREE.Vector3();
+    const renderHeadScale = new THREE.Vector3();
 
     const step = (now) => {
       const timing = frameTimingRef.current;
@@ -9592,13 +9599,13 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
           look.yaw = reduced ? 0 : recenterDiceBoardYaw(look.yaw, delta);
           look.pitch = reduced ? 0 : recenterDiceBoardYaw(look.pitch, delta);
         }
-        const eye = resolveSeatedPlayerEyePosition(selfActor?.rig?.head, boardLookTarget, seatEye)
-          ? seatEye : cameraSeatLockPositionRef.current;
+        const hasPlayerEye = resolveSeatedPlayerEyePosition(selfActor?.rig?.head, boardLookTarget, seatEye);
+        const eye = hasPlayerEye ? seatEye : cameraSeatLockPositionRef.current;
         const followed = view.followObject;
         const moving = followed?.parent && (state?.animation?.token === followed || captureFxRef.current);
         const action = moving ? followed.getWorldPosition(actionPoint) : view.currentTarget;
         framing.update(eye, boardLookTarget, action, arenaState?.tableInfo?.surfaceY ?? boardLookTarget.y,
-          look, delta, reduced);
+          look, delta, reduced, hasPlayerEye);
       } else {
         camera.updateMatrixWorld();
       }
@@ -9655,7 +9662,21 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         setSeatAnchors([]);
       }
 
-      renderer.render(scene, camera);
+      // First-person presentation hides only the local head while this
+      // frame is drawn. The real rig (and its hand/badge calculations)
+      // always retains its original scale for the next update.
+      const localHead = !overheadRef.current && !cinematic && framing.isPlayerEye()
+        ? selfActor?.rig?.head
+        : null;
+      if (localHead) {
+        renderHeadScale.copy(localHead.scale);
+        localHead.scale.multiplyScalar(0.001);
+      }
+      try {
+        renderer.render(scene, camera);
+      } finally {
+        if (localHead) localHead.scale.copy(renderHeadScale);
+      }
       animationId = requestAnimationFrame(step);
     };
     animationId = requestAnimationFrame(step);
@@ -11005,9 +11026,8 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
 
           stopCaptureVehicleSounds();
           if (parkedVehicleToRestore?.isObject3D && parkedLaunch?.isVector3) {
-            parkedVehicleToRestore.visible = true;
+            parkedVehicleToRestore.visible = parkedVehicleToRestore.userData.ludoParkingAvailable !== false;
             parkedVehicleToRestore.position.copy(parkedLaunch);
-            parkedVehicleToRestore.position.y = tableSurfaceY + 0.002 + CAPTURE_PARKED_LIFT_OFFSET_Y;
             orientCaptureVehicleTowardBoardCenter(parkedVehicleToRestore, boardLookTargetRef.current ?? new THREE.Vector3());
           }
           if (isDroneAttack && parkedDronePayload?.isObject3D) {

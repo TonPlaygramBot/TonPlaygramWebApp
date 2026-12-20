@@ -408,3 +408,30 @@ test('the table return plants both feet and recovers the imported hips under eit
     assert.ok(rig.stance.hips.position.equals(start));
   }
 });
+
+test('Tennis backhands release the guiding hand continuously before idle recovery', () => {
+  for (const seat of [0, 1]) {
+    const { model } = turiJoints();
+    const rig = bindTuriAthlete(model);
+    const root = new THREE.Group();
+    const { racket } = createTennisRacket(0xdcff47);
+    const sign = seat === 0 ? 1 : -1;
+    root.add(model, racket);
+    root.rotation.y = sign > 0 ? Math.PI : 0;
+    const s = createTennis();
+    s.phase = 'rally';
+    Object.assign(s.players[seat], { x: 0, z: 0, swingAt: 2 });
+    Object.assign(s.ball, { x: -.75 * sign, z: -1 * sign, y: 1.14, serve: false, last: seat });
+    const pose = (at) => {
+      s.time = 2 + at;
+      poseAthlete(rig, root, racket, s, seat, 0, 0);
+      return position(rig.bones.get('hand_l'));
+    };
+    const start = pose(0);
+    assert.equal(rig.contact.wing, 1);
+    assert.ok(start.distanceTo(position(rig.bones.get('hand_r'))) < .45);
+    const before = pose(.549);
+    const after = pose(.551);
+    assert.ok(before.distanceTo(after) < .015, 'backhand recovery snaps by ' + before.distanceTo(after) + ' m');
+  }
+});

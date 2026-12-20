@@ -58,7 +58,7 @@ export function cueStrokeIsClear({tip, back, pull = 0}, options) {
 
 export function resolveCueShotClearance({
   spin, posesFor, balls = [], boxes = [], clothY, tipRadius, buttRadius,
-  baseElevation = 0, maxElevation = Math.PI / 9
+  baseElevation = 0, maxElevation = Math.PI / 9, isStrokeClear = cueStrokeIsClear
 }) {
   const requested = {
     x: Number.isFinite(spin?.x) ? spin.x : 0,
@@ -74,7 +74,7 @@ export function resolveCueShotClearance({
   const clear = (offset, elevation) => {
     const sample = posesFor(offset, elevation);
     const poses = Array.isArray(sample) ? sample : [sample];
-    return poses.length > 0 && poses.every(pose => pose && cueStrokeIsClear(pose, obstacles));
+    return poses.length > 0 && poses.every(pose => pose && isStrokeClear(pose, obstacles));
   };
   const findElevation = offset => {
     if (clear(offset, min)) return min;

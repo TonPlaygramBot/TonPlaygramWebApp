@@ -1,11 +1,15 @@
 import {streetElevation} from './streetElevation.mjs';
 import {regionalWindowBayDimensions} from './wallWindows.mjs';
 import {cityFacadeCharacter} from './districtFacadeCharacter.mjs';
+import {REVIEWED_BUILDING_HEIGHTS} from '../tirana-city-source/reviewedBuildingHeights.mjs';
+
+const LIVIDA_WAY='725969177';
+const LIVIDA_ARCHIVE=REVIEWED_BUILDING_HEIGHTS[LIVIDA_WAY];
 
 // The exact archived footprint and use are checked
 // by reviewedBuildingHeight before any of these visual parts can be drawn.
 // See docs/tirana-reviewed-building-heights.md for photographic references.
-export function reviewedFrontage(building, edge, rows) {
+export function reviewedFrontage(building, edge, rows, reviewedPaintResponse=false) {
  const parts=[];
  if(building.reviewedWall==null||rows.length!==building.visualLevels)return parts;
  const start=building.p.indexOf(edge.a);
@@ -24,7 +28,14 @@ export function reviewedFrontage(building, edge, rows) {
  const ochre=building.id==='1196135182'&&start===2;
  const optik=building.id==='471736071'&&(start===2||start===3);
  const royal=building.id==='1243582165'&&(start===2||start===1);
- const livida=building.id==='725969177'&&start===3;
+ const livida=building.id===LIVIDA_WAY&&start===3;
+ // The retained photo-derived height proves the archived identity and ordered ring.
+ // Prefer any new recorded exterior finish rather than projecting over it.
+ const lividaFinish=reviewedPaintResponse&&livida&&building.h===16&&
+  building.visualHeightSource===LIVIDA_ARCHIVE.photo&&building.p.length===LIVIDA_ARCHIVE.vertices&&
+  building.p.every(([x,z],i)=>Math.round(x*100)===LIVIDA_ARCHIVE.cm[i*2]&&Math.round(z*100)===LIVIDA_ARCHIVE.cm[i*2+1])&&
+  !['building:material','building:colour','building:color','facade:material','facade:colour','facade:color']
+   .some(key=>building.tags?.[key]!=null);
  const one=building.id==='725983913'&&(start===8||start===0);
  const bora=building.id==='726180756'&&start===2;
  const rossmann=building.id==='1188700754'&&(start===0||start===1);
@@ -113,10 +124,11 @@ export function reviewedFrontage(building, edge, rows) {
   const {columns}=regionalWindowBayDimensions(length,cityFacadeCharacter(building));
   if(!columns)return parts;
   const pitch=length/columns;
-  const balcony=(u,y,w,color)=>{
+  const balcony=(u,y,w,color,frontSurface)=>{
    const bottom=y-1.47;
    add(u,bottom,.41,w,.14,.87,frame);
    add(u,bottom+.54,.8,w,.98,.13,color);
+   if(frontSurface)parts[parts.length-1].surface=frontSurface;
    add(u,bottom+1.07,.81,w,.07,.15,metal);
    for(const sign of [-1,1])add(u+sign*(w-.1)*.5,bottom+.54,.39,.1,.98,.77,color);
   };
@@ -262,8 +274,9 @@ export function reviewedFrontage(building, edge, rows) {
      const u=(col+.5)*pitch,w=pitch*.87;
      if(livida){
       if(col%3!==2){
-       balcony(u,y,w,0xe0d9cf);
-       add(u,y-.89,.89,w*.72,.13,.04,0x878884);
+       balcony(u,y,w,lividaFinish?0xbdbcb4:0xe0d9cf,lividaFinish?5:undefined);
+       add(u,y-.89,.89,w*.72,.13,.04,lividaFinish?0xbdbcb4:0x878884);
+       if(lividaFinish)parts[parts.length-1].surface=6;
       }else if(i%2===0)cooler(u+pitch*.3,y-.97);
      }else if(one){
       if(col%3===0){

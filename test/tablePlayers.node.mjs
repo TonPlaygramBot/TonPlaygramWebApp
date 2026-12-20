@@ -512,6 +512,25 @@ test('Murlan pairs and five-card plays keep one grip until their original landin
   }
 });
 
+test('wide Murlan lens shift does not move or resize the touch hand on screen', () => {
+  const width = 844, height = 390;
+  const camera = new T.PerspectiveCamera(48, width / height, .1, 100);
+  const arena = new T.Group();
+  const hand = createMurlanHand(.3, .42, 1.08, { matches: true });
+  const cards = Array.from({ length: 18 }, () => new T.Object3D());
+  hand.resize(width, height);
+  cards.forEach(mesh => hand.add(mesh, false, false, 0, 0));
+  const sample = () => cards.map(mesh => [mesh.position.clone().project(camera), mesh.scale.x]);
+  hand.update(camera, arena, 16);
+  const baseline = sample();
+  camera.setViewOffset(width, height, 0, 81.9, width, height);
+  hand.update(camera, arena, 32);
+  sample().forEach(([pose, size], i) => {
+    assert.ok(pose.distanceTo(baseline[i][0]) < 1e-9);
+    assert.equal(size, baseline[i][1]);
+  });
+});
+
 test('seated Murlan fans follow the original bottom-hand crown and tilt without changing its pixels', () => {
   for (const width of [360, 390, 430]) {
     const height = 844;

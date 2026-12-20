@@ -1,5 +1,6 @@
 import { MAX_CUE_TIP_OFFSET_RATIO, MAX_SPIN_OFFSET, normalizeSpinInput } from './poolRoyaleSpinUtils.js';
 import { resolveCueShotClearance } from './shared/cueShotClearance.js';
+import { poolRoyaleStrokeIsClear } from './poolRoyaleCueStrokeClearance.js';
 
 /** Match the angular impulse's contact coordinates. Changing cue elevation
  * rotates the leather cap, not the requested point on the white ball. */
@@ -22,13 +23,66 @@ export function poolRoyaleCuePose({ ball, aim, spin, elevation, radius, tipRadiu
   return { tip, back: { x: tip.x - axis.x * length, y: tip.y - axis.y * length, z: tip.z - axis.z * length }, pull };
 }
 
+// Envelope for createPoolRoyalCue: spherical leather nose, the leather
+// and ferrule, then the tapered wood/stripe and the spherical butt cap.
+export function poolRoyaleCueEnvelope(radius, tipRadius, buttRadius, frontRatio = 0.28) {
+  const scale = radius / 0.0525;
+  const woodStart = 0.0375 * scale;
+  return length => {
+    const woodLength = length - woodStart;
+    if (!(woodLength > 0)) return [{ from: 0, to: length, radius: buttRadius }];
+    const frontLength = woodLength * frontRatio;
+    const rearShaft = (woodLength - frontLength) * 0.55;
+    const woodTip = 0.008 * scale;
+    const woodButt = 0.025 * scale;
+    const join = woodTip + (woodButt - woodTip) * frontRatio;
+    const sections = [
+      { from: tipRadius, to: 0.0225 * scale, radius: tipRadius },
+      { from: 0.0225 * scale, to: woodStart, radius: Math.max(tipRadius, woodTip) }
+    ];
+    let start = woodStart;
+    for (const [span, fromRadius, toRadius, count] of [
+      [frontLength, woodTip, join, 5],
+      [rearShaft, join, woodButt, 5],
+      [woodLength - frontLength - rearShaft, woodButt * 1.001, woodButt * 1.001, 1]
+    ]) {
+      for (let i = 0; i < count; i++) {
+        sections.push({ from: start + span * i / count, to: start + span * (i + 1) / count,
+          radius: fromRadius + (toRadius - fromRadius) * (i + 1) / count });
+      }
+      start += span;
+    }
+    sections.push({ from: length, to: length, radius: buttRadius });
+    const stripeTail = (woodLength - frontLength) * 0.03;
+    sections.push({ from: length, to: length + stripeTail, radius: woodButt * 1.001 });
+    return sections;
+  };
+}
+
 export function solvePoolRoyaleCue(options) {
   const { ball, balls, boxes, aim, spin, clothY, radius, tipRadius, buttRadius, length, pull, baseElevation, maxElevation } = options;
   const posesFor = (offset, elevation) =>
     poolRoyaleCuePose({ ball, aim, spin: offset, elevation, radius, tipRadius, length, pull });
-  const solved = resolveCueShotClearance({
-    spin: normalizeSpinInput(spin), posesFor, balls, boxes, clothY, tipRadius, buttRadius,
-    baseElevation, maxElevation
-  });
-  return { ...solved, pose: posesFor(solved.spin, solved.elevation) };
+  const requested = normalizeSpinInput(spin);
+  const profile = poolRoyaleCueEnvelope(radius, tipRadius, buttRadius);
+  const constraints = { posesFor, balls, boxes, clothY, tipRadius, buttRadius,
+    isStrokeClear: (pose, obstacles) => poolRoyaleStrokeIsClear(pose, { ...obstacles, profile }),
+    baseElevation, maxElevation };
+  let solved = resolveCueShotClearance({ ...constraints, spin: requested });
+  let raisedContact = false;
+  // A frozen ball can leave only the upper face accessible. Offer the least
+  // measured lift above centre ONLY for a neutral request; do not reverse
+  // requested draw/side spin, or silently change the aiming direction.
+  if (solved.blocked && requested.x === 0 && requested.y === 0) {
+    for (const ratio of [0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1]) {
+      const y = MAX_SPIN_OFFSET * ratio;
+      const candidate = resolveCueShotClearance({ ...constraints, spin: { x: 0, y } });
+      if (!candidate.blocked) {
+        solved = { ...candidate, limited: true };
+        raisedContact = true;
+        break;
+      }
+    }
+  }
+  return { ...solved, raisedContact, pose: posesFor(solved.spin, solved.elevation) };
 }
