@@ -18,15 +18,20 @@ export function appendStreetStrip(
   const [a,b,c,d] = ring;
   const length = Math.max(distance(a,b),distance(d,c));
   const cap = Math.max(distance(a,d),distance(b,c));
-  // A bend may extend one corner along the road. Include the largest
-  // longitudinal offset in the diagonal budget, even on the skewed end.
+  // Budget the skewed ends across the road. Along it, choose the shorter
+  // diagonal of each quad instead of subdividing for the worst-case skew.
   const across = Math.min(16,Math.ceil(cap/CROSS_STEP));
-  const offset = Math.sqrt(Math.max(0,cap*cap-width*width))/across;
-  const step = Math.sqrt(Math.max(0,STREET_EDGE**2-(width/across)**2))-offset;
+  const step = Math.sqrt(Math.max(0,STREET_EDGE**2-(width/across)**2));
   // Bound a malformed source to 256 quads. The measured network needs
   // fewer than 200 for even its longest/widest individual road strip.
   const along = Math.min(Math.floor(256/across),Math.ceil(length/Math.max(1,step)));
   const stride = along+1;
+  // The long edges are parallel. The sign of the midpoint's longitudinal
+  // shift selects the shorter diagonal and is the same for every row.
+  const ux=b[0]-a[0],uz=b[1]-a[1];
+  const start=(d[0]-a[0])*ux+(d[1]-a[1])*uz;
+  const end=(c[0]-b[0])*ux+(c[1]-b[1])*uz;
+  const change=(end-start)/along;
   for(let k=0;k<=across;k++) {
     const t = k/across;
     const x0 = a[0]+t*(d[0]-a[0]), z0 = a[1]+t*(d[1]-a[1]);
@@ -37,7 +42,10 @@ export function appendStreetStrip(
       const i = out.positions.length/3;
       out.positions.push(x,y,z);
       out.styles.push(style,Math.round(127+edge*127));
-      if(k && j) out.indices.push(i-stride-1,i-stride,i,i-stride-1,i,i-1);
+      if(k && j) {
+        if(start+(j-.5)*change>1e-8)out.indices.push(i-stride-1,i-stride,i-1,i-stride,i,i-1);
+        else out.indices.push(i-stride-1,i-stride,i,i-stride-1,i,i-1);
+      }
     }
   }
 }

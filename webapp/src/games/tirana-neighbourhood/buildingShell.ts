@@ -10,6 +10,7 @@ import {CITY_FACADE_HILLSIDE_PLASTER,SOURCE_REVIEWED_PAINT,cityBuildingFacadeCla
 import {kodraPlasterWall} from './kodraPriftit.mjs';
 import {resolveExterior,sourceBuildingColour,splitRestaurant,windowRows} from './buildingAppearance';
 import {houseFace,houseGrid,housingProfile,mappedHouseRoof} from '../tirana-east/housingCore.mjs';
+import {selimGable} from './selimGable';
 import {cityFacadeCharacter} from './districtFacadeCharacter.mjs';
 import {wallWindowProjection,windowVertex} from './wallWindows.mjs';
 // A district batch shares roof vertices inside each ring and four vertices
@@ -134,7 +135,7 @@ export function appendBuildingShell(b:any,positions:number[],colors:number[],fac
  // A house retains its original pitched silhouette while the close kit
  // loads or is evicted. The flat cap under it closes the existing shell.
  // Expand only these small, flat-shaded roof facets in the same batch.
- const roof=profile?.kind==='house'?mappedHouseRoof(b):null;
+ const roof=profile?.kind==='house'?mappedHouseRoof(b):selimGable(b);
  if(roof){
   const {anchor,mesh:{p,n,c}}=roof;
   for(let i=0;i<p.length;i+=3){

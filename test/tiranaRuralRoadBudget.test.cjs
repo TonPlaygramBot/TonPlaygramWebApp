@@ -16,6 +16,7 @@ test('one long hillside road yields within tessellation and bounded meshes retai
  let emitted=0;
  const layout={'../tiranastreets/shared/streetLayout.mjs':{SIDEWALK_HEIGHT:.23}};
  const {UrbanRoadCells}=load('tirana-neighbourhood/UrbanRoadCells.ts',{
+  '../tirana-environment/squarePavingContact':{},
   ...layout,'../tirana-street-detail/sharedRoadDetails.mjs':{STREET_DETAILS:{decals:[]}},
   './sidewalkLevels':load('tirana-neighbourhood/sidewalkLevels.ts',{three:T,...layout}),
   './streetSampling':load('tirana-neighbourhood/streetSampling.ts',{three:T}),

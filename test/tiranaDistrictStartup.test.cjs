@@ -8,9 +8,10 @@ function load(file,deps){
 }
 class Finish{create(){return new T.MeshStandardMaterial();}apply(){}dispose(){}}
 const terrain={buildingGround:()=>0,groundHeight:()=>0,urbanDistance:()=>0};
-const appearance={resolveExterior:b=>b,sourceBuildingColour:()=>new T.Color(.7,.7,.7),windowRows:()=>[]};
+const appearance={resolveExterior:b=>b,sourceBuildingColour:()=>new T.Color(.7,.7,.7),windowRows:()=>[],splitRestaurant:()=>null};
 let shell, wallWindows, facadeDeps, urbanDaylight;
-const upper = load('tirana-neighbourhood/upperFacade.ts', {});
+const upper = load('tirana-neighbourhood/upperFacade.ts', {three:T});
+const ringGlass=load('tirana-city-source/RingCurtainGlass.ts',{});
 const drape=load('tirana-east/drapeGeometry.ts',{three:T,'./terrainCore.mjs':terrain});
 const streetSampling=load('tirana-neighbourhood/streetSampling.ts',{three:T});
 let CellWorkQueue,roadCore,corridorMaterials,asphaltWear,pavementFinish;
@@ -22,10 +23,14 @@ test.before(async()=>{
  corridorMaterials=await import('../webapp/src/games/tirana-neighbourhood/streetCorridorMaterial.mjs');
  wallWindows=await import('../webapp/src/games/tirana-neighbourhood/wallWindows.mjs');
  urbanDaylight=await import('../webapp/src/games/tirana-environment/urbanDaylight.mjs');
+ const heights=await import('../webapp/src/games/tirana-city-source/reviewedBuildingHeights.mjs');
  facadeDeps={
+  './selimGable':load('tirana-neighbourhood/selimGable.ts',{three:T,'../tirana-city-source/reviewedBuildingHeights.mjs':heights}),
+  '../tirana-city-source/RingCurtainGlass':ringGlass,
+  './streetTrimFinish':load('tirana-neighbourhood/streetTrimFinish.ts',{}),
   './partyWalls.mjs':await import('../webapp/src/games/tirana-neighbourhood/partyWalls.mjs'),
   '../tirana-environment/buildingSurfaceUV.mjs':await import('../webapp/src/games/tirana-environment/buildingSurfaceUV.mjs'),
-  '../tirana-city-source/reviewedBuildingHeights.mjs':await import('../webapp/src/games/tirana-city-source/reviewedBuildingHeights.mjs'),
+  '../tirana-city-source/reviewedBuildingHeights.mjs':heights,
   './siteFormwork':load('tirana-neighbourhood/siteFormwork.ts',{three:T,'../tirana-city-source/sourceCore.mjs':{}}),
   './upperFacade':upper,
   // These synthetic shells have no tags and no window rows. Keep the
@@ -33,6 +38,7 @@ test.before(async()=>{
   './lowRiseFacade':{lowRiseFinish:()=>0},
   './upperWallFinish':{upperWallEligible:()=>false,UPPER_WALL:16},
   './facadePhotomaterials':load('tirana-neighbourhood/facadePhotomaterials.ts',{
+   '../tirana-city-source/RingCurtainGlass':ringGlass,
    three:T,'./upperFacade':upper,'./wallWindows.mjs':wallWindows,
    './upperWallRelief':load('tirana-neighbourhood/upperWallRelief.ts',{}),
    './lowRiseRelief':load('tirana-neighbourhood/lowRiseRelief.ts',{})
@@ -60,6 +66,7 @@ function buildings(rows){
 function roads(rows){
  const layout={'../tiranastreets/shared/streetLayout.mjs':{SIDEWALK_HEIGHT:.23}};
  const {UrbanRoadCells}=load('tirana-neighbourhood/UrbanRoadCells.ts',{
+  '../tirana-environment/squarePavingContact':{},
   ...layout,'../tirana-street-detail/sharedRoadDetails.mjs':{STREET_DETAILS:{decals:[]}},
   './sidewalkLevels':load('tirana-neighbourhood/sidewalkLevels.ts',{three:T,...layout}),
   './streetSampling':streetSampling,
@@ -179,6 +186,20 @@ function sampledArea(geometry,repeat,y){
  }
  return area;
 }
+
+test('skewed strips take the shorter diagonal without adding rows on either turn',()=>{
+ for(const shift of [-2,2]){
+  const batch={positions:[],indices:[],styles:[]};
+  const ring=[[0,2.5],[12,2.5],[12+shift,-2.5],[shift,-2.5]];
+  streetSampling.appendStreetStrip(batch,ring,5,.09,0);
+  assert.equal(batch.indices.length,12);
+  const p=batch.positions;
+  for(let i=0;i<batch.indices.length;i++){
+   const a=3*batch.indices[i],b=3*batch.indices[i%3===2?i-2:i+1];
+   assert.ok(Math.hypot(p[a]-p[b],p[a+2]-p[b+2])<=streetSampling.STREET_EDGE);
+  }
+ }
+});
 
 test('urban strips sample long roads, bent ends, bridges and paths without moving their footprint',()=>{
  const rows=[
