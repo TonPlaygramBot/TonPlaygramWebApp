@@ -1,3 +1,4 @@
+import {squarePathContact,SQUARE_CONTACT_PATH_Y,SQUARE_CONTACT_PATH_DETAIL_Y} from '../tirana-environment/squarePavingContact';
 import {CrossingSlopes,CurbBatch,CURB_STYLE,PATH_LEVEL} from './sidewalkLevels';
 import {SIDEWALK_HEIGHT} from '../tiranastreets/shared/streetLayout.mjs';
 import {STREET_DETAILS} from '../tirana-street-detail/sharedRoadDetails.mjs';
@@ -423,7 +424,8 @@ export class UrbanRoadCells {
  private asphalt=new T.MeshStandardMaterial({color:0x777b78,roughness:URBAN_ASPHALT.roughness,metalness:URBAN_ASPHALT.metalness});
  private pavement=new T.MeshStandardMaterial({color:0xb5afa3,roughness:.92});
  private textures=new Set<T.Texture>();
- constructor(loadTextures=true,private readonly reviewStreetFinish=false){
+ constructor(loadTextures=true,private readonly reviewStreetFinish=false,
+   private readonly plazaContact?:ReturnType<typeof squarePathContact>){
   this.materials=new EnvironmentMaterials(loadTextures);this.materials.apply(this.pavement,'concrete_pavement');this.asphalt.userData.environmentSurface=true;
   this.asphalt.userData.environmentRoad=true;this.asphalt.normalScale.setScalar(URBAN_ASPHALT.normalStrength);
   applyStreetWeathering(this.asphalt,.31);applyStreetWeathering(this.pavement,.22,true);
@@ -557,7 +559,8 @@ export class UrbanRoadCells {
     for(let index=start;index<Math.min(start+256,roads.length);index++){
      const record=roads[index],ring=roadRing(record,record.w,.06,this.bends);
      const r=reviewedSurface(record),style=streetSurfaceStyle(r);
-     if(ring){const positions=r.walk?walk:drive,y=r.bridge?.16:r.walk?.071:.09;
+     if(ring){const positions=r.walk?walk:drive;
+      const y=this.plazaContact?.(r,ring)?SQUARE_CONTACT_PATH_Y:r.bridge?.16:r.walk?.071:.09;
       const lateral=r.walk&&style===20?pathAggregate(r):streetProjection(r,style);
       const packedStyle=r.walk?pavementFinish(r,style):asphaltFinish(r,style,this.reviewStreetFinish)+32*streetWearBands(r,style);
       if(ring.every(p=>urbanDistance(p[0],p[1])===0)){
@@ -635,7 +638,9 @@ export class UrbanRoadCells {
    for(const item of pavingCell(cell,this.bends)){
     if(!item){yield;continue;}
     const {r,polygon:cleared,frame,base,projection,right,raised}=item;
-    const geometry=drapeGeometry(surfaceGeometry(cleared,raised?SIDEWALK_HEIGHT:PATH_LEVEL,PAVEMENT_REPEAT_METRES),PAVEMENT_REPEAT_METRES);
+    const level=!raised&&cleared.every(ring=>this.plazaContact?.(r,ring))
+      ?SQUARE_CONTACT_PATH_DETAIL_Y:raised?SIDEWALK_HEIGHT:PATH_LEVEL;
+    const geometry=drapeGeometry(surfaceGeometry(cleared,level,PAVEMENT_REPEAT_METRES),PAVEMENT_REPEAT_METRES);
     if(cleared[0].every(p=>urbanDistance(p[0],p[1])===0))samplePaving(geometry,PAVEMENT_REPEAT_METRES);
     if(raised&&projection)sides.add(geometry,r.w,projection,frame);
     const pos=geometry.getAttribute('position'),styles=new Uint8Array(pos.count*2);

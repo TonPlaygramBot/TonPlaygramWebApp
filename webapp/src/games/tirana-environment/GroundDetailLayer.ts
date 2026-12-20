@@ -8,13 +8,14 @@ import {ParkGroundCover} from './ParkGroundCover';
 import {CHANNEL_RINGS} from './riverGeometry';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {clipParkSurfaces,parkTrackCuts} from './parkClip.mjs';
+import {isSquarePavingPolygon,SQUARE_CONTACT_STONE_Y} from './squarePavingContact';
 import {SKENDERBEJ_GREEN_RINGS} from './skenderbejGardenData.mjs';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
-import {insideRing,seededParkPoints,roadCorridor,PAVING_REFERENCES} from './surfaceCore.mjs';
+import {seededParkPoints,roadCorridor,PAVING_REFERENCES} from './surfaceCore.mjs';
 import {ribbonExclusion} from '../tirana-street-detail/roadDetailCore.mjs';
 import type {StreetDetailOptions} from '../tirana-street-detail/StreetDetailLayer';
 type Polygon=number[][][];
-export type ParkGroundOptions={parkFinish?:'leafy-lawn';squareStoneFinish?:boolean};
+export type ParkGroundOptions={parkFinish?:'leafy-lawn';squareStoneFinish?:boolean;squarePavingContact?:boolean};
 /** Add detail only inside recorded green/paved polygons. Trees are authored
  * infill within those boundaries, NOT claimed satellite-detected tree centres. */
 export class GroundDetailLayer {
@@ -58,14 +59,15 @@ export class GroundDetailLayer {
     const square=world.landmarks?.find((p:any)=>p.id==='square');
     // Change only mapped pedestrian areas containing the documented square anchor.
     if(square&&!options.track&&!options.useBasePaving){
-      const area=(world.areas||[]).filter((p:number[][])=>insideRing([square.x,square.z],p));
+      const area=(world.areas||[]).filter((p:number[][])=>isSquarePavingPolygon(square,p));
       if(area.length){
         const tex=squarePavingTexture(options.squareStoneFinish===true);
         this.textures.add(tex);
         const material=new T.MeshStandardMaterial({map:tex,roughness:.75,polygonOffset:true,polygonOffsetFactor:-2,
-          vertexColors:options.squareStoneFinish===true});
+          vertexColors:options.squareStoneFinish===true,
+          polygonOffsetUnits:options.squarePavingContact?-2:0});
         for(const p of area){
-          const geometry=make([p],.072);
+          const geometry=make([p],options.squarePavingContact?SQUARE_CONTACT_STONE_Y:.072);
           if(material.vertexColors)squareStonePalette(geometry);
           const mesh=new T.Mesh(geometry,material);
           mesh.receiveShadow=true;
