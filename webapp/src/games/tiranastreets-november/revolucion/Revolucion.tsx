@@ -353,6 +353,8 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       const dt = Math.max(0, Math.min((now - previous) / 1000, .15));
       previous = now;
       if (playing) {
+        const selectedBefore = march.duel.player.selected;
+        const rescueBefore = march.session?.field?.player.rescue;
         const held = (code: string) => keys.current.has(code);
         const pad = touch.current;
         const tap = request.current;
@@ -435,7 +437,11 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         const responsive = march.contact.risk > 0 || march.session?.camera.kind === 'first';
         const hudDelay = march.session ? (responsive ? 50 : 85) : (march.clash.active ? 25 : 55);
         const done = !!march.outcome && !march.player.custodyPose;
-        if (now - updated > hudDelay || done) {
+        // Publish changes to the available controls with the simulation tick
+        // that accepted them. Keep ordinary counters on the slower HUD clock.
+        const controlsChanged = selectedBefore !== march.duel.player.selected ||
+          rescueBefore !== march.session?.field?.player.rescue;
+        if (controlsChanged || now - updated > hudDelay || done) {
           updated = now;
           setView(hud(march));
         }

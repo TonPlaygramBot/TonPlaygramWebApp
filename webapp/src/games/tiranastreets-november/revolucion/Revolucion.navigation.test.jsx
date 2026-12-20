@@ -1513,8 +1513,10 @@ test('non-primary thumb can tap a kit slot without a browser click',async()=>{
   expect(s.duel.commands).toHaveLength(0);
   ink.send('pointerup',2);
   expect(s.duel.commands).toEqual([{type:'select',kind:'ink'}]);
-  await frame();
+  await frame(20);
   expect(s.duel.player.selected).toBe('ink');
+  // A successful pick should display the action on the first simulation frame.
+  expect(host.querySelector('.rv-arcade').dataset.kit).toBe('ink');
 });
 
 test('Afrohu commits on release, stops at the circle and leaves Bashko to the player',async()=>{
