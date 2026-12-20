@@ -4310,7 +4310,8 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
         !immediate && isPlayAction && actionCardIdSet.has(card.id) && wasInAnyHand;
       const move = shouldPrecisionPlacePlayedCard && !usePacket && three.people?.begin(
         actionPlayerIndex, mesh.position.clone(), target, playStart,
-        PRECISE_CARD_PLACE_DURATION_MS, idx - (tableCount-1)/2
+        PRECISE_CARD_PLACE_DURATION_MS, idx - (tableCount-1)/2,
+        { rotation: mesh.quaternion, height: CARD_H * handScale }
       );
       setMeshPosition(
         mesh,
@@ -4347,7 +4348,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
     });
     if (packetAnimations.length > 1) {
       const packetMoves = three.people?.beginPacket(actionPlayerIndex, packetAnimations.map((anim) => ({
-        from: anim.from, to: anim.to, rotation: anim.gripRotation
+        from: anim.from, to: anim.to, rotation: anim.gripRotation, height: CARD_H * anim.handScale
       })), playStart, PRECISE_CARD_PLACE_DURATION_MS);
       if (packetMoves) {
         packetAnimations.forEach((anim, index) => {
@@ -5662,9 +5663,9 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
             threeStateRef.current.dealing = false;
             setDealing(false);
           }
-          threeStateRef.current.people?.update(time, camera, gameStateRef.current.activePlayer);
-          updateSeatAnchors();
           const store = threeStateRef.current;
+          store.people?.update(time, camera, state.activePlayer, false, store.renderedState?.players, heldCard);
+          updateSeatAnchors();
           if (store.people) store.people.renderHands(time, store.renderedState?.players, heldCard, renderFrame);
           else renderFrame();
         }

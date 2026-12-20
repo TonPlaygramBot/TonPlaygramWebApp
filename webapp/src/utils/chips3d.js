@@ -301,6 +301,7 @@ export function createChipFactory(renderer, { cardWidth }) {
       toEndDuration = 0.6,
       contactTiming,
       compactCarry = false,
+      onGrip,
       onComplete
     } = options;
     if (!scene || amount <= 0 || !start || !mid || !end) return;
@@ -318,6 +319,15 @@ export function createChipFactory(renderer, { cardWidth }) {
     // Keep the first one centred under the fingertip on the release path.
     const piles = Math.min(3, Math.ceil(chips.length / 6));
     const pileOffsets = [0, radius * 2.08, -radius * 2.08];
+    // Pick the nearest chip in the owner's rack that ends up in the
+    // central stack. A short final row need not have a centre slot.
+    let lead = 0;
+    if (grouped && onGrip) {
+      for (let i = piles; i < chips.length; i += piles) {
+        const next = startOffsets[i % capacity], best = startOffsets[lead % capacity];
+        if (next.z > best.z || (next.z === best.z && Math.abs(next.x) <= Math.abs(best.x))) lead = i;
+      }
+    }
 
     chips.forEach((chip, index) => {
       const mesh = createChipMesh(chip.denom);
@@ -335,6 +345,8 @@ export function createChipFactory(renderer, { cardWidth }) {
       const endPos = composePosition(end, endLayout, endOffsets[index], endLift);
       if (grouped && endLayout.perRow === 1 && !endLayout.rowSpacing) endPos.y += index * height;
       mesh.position.copy(startPos);
+      // Only two points are shared. Retain no mesh or scene in the seat.
+      if (grouped && onGrip && index === lead) onGrip({ point: mesh.position, release: midPos, radius, height });
       scene.add(mesh);
       movingChips.push({
         mesh,

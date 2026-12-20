@@ -14,6 +14,7 @@ export const texasModels = {
 };
 
 export function runTexasCharacterPoseAction(seat, action) {
+  seat.wagerGrip = null;
   seat.pokerAction = action;
   seat.pokerActionAt = performance.now();
 }

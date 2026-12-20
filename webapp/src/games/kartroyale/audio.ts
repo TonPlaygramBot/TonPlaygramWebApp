@@ -117,6 +117,7 @@ export class KartAudio {
   private lastLap = 0;
   private wasAirborne = false;
   private lastImpact = 0;
+  private lastRush?: Frame['rush'];
   private lastBoost = 0;
   private lastCorner = 0;
   private wasBoosting = false;
@@ -278,6 +279,20 @@ export class KartAudio {
     }
     this.lastLap = laps;
 
+    const prior=this.lastRush, rush=frame.rush;
+    if(live && prior && rush) {
+      if(rush.shots>prior.shots){
+        this.burst(.24,.095,1420);
+        this.tone(250,.22,.085,65);
+      }
+      if(rush.blocks>prior.blocks){
+        const perfect=rush.perfects>prior.perfects;
+        this.tone(380,.18,.058,perfect?1270:640);
+        this.burst(.12,.043,3400);
+      }
+      if(rush.hits>prior.hits) this.tone(960,.095,.055,720);
+    }
+    this.lastRush=rush;
     const combatShot = frame.combat?.shotId || 0, explosion = frame.combat?.explosionId || 0;
     if (same && combatShot > this.lastCombatShot) this.burst(.075, .075, 2600);
     if (same && explosion > this.lastExplosion) this.burst(.45, .2, 500);
@@ -295,6 +310,7 @@ export class KartAudio {
   }
 
   silence() {
+    this.lastRush=undefined;
     this.cueFrame = null;
     if (!this.context || !this.rig) return;
     const now = this.context.currentTime;

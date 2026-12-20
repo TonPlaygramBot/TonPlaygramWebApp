@@ -545,6 +545,76 @@ test('seated Murlan fans follow the original bottom-hand crown and tilt without 
   assert.ok(thirteen >= .33 && thirteen <= .34, 'wide enough to visibly match the local fan');
 });
 
+for (const kind of ['domino', 'murlan']) {
+  test(kind + ' · both hands straddle the live mesh faces during pickup, carry and release', async t => {
+    const tile = kind === 'domino';
+    const { controller, parent } = table({ kind, handStyle: tile ? null : murlanSeatGrip });
+    t.after(() => controller.dispose());
+    parent.scale.setScalar(1.16);
+    const actors = await controller.ready;
+    const players = [];
+    for (const seat of [1, 2, 3]) {
+      const { root, bones } = actors[seat];
+      const frame = root.parent;
+      const make = (index, count) => {
+        const mesh = new T.Object3D();
+        const pose = controller.slot(seat, index, count, mesh.position);
+        mesh.quaternion.copy(frame.quaternion);
+        if (tile) mesh.rotateZ(.003);
+        else mesh.rotateY(Math.PI).rotateX(pose.pitch).rotateZ(pose.roll);
+        mesh.scale.setScalar(pose.scale * (tile ? .131 : 1));
+        return mesh;
+      };
+      // Work in the parent space of the actual visible pieces, independent
+      // of the rotated seat and the scaled world transform.
+      function check(side, center, rotation, thickness) {
+        const tip = name => parent.worldToLocal(
+          bones.get(side + 'hand' + name + '4').getWorldPosition(vector())
+        ).sub(center).applyQuaternion(rotation.clone().invert());
+        const thumb = tip('thumb'), index = tip('index');
+        assert.ok(thumb.z * index.z < 0, side + ' fingertips must be on opposite faces');
+        assert.ok(Math.abs(thumb.z) > thickness / 2 && Math.abs(index.z) > thickness / 2);
+        assert.ok(Math.abs(thumb.z + index.z) < .001, 'no drift through the face');
+        assert.ok(Math.hypot(thumb.x - index.x, thumb.y - index.y) < .001, 'pads line up');
+        assert.ok(Math.abs(index.x) < (tile ? .029 : .05) && Math.abs(index.y) < .07);
+      }
+      const at = seat * 2000;
+      const count = !tile && seat === 2 ? 5 : 1;
+      const pieces = Array.from({ length: count }, (_, i) => {
+        const mesh = make(seat === 3 ? 8 : i, 9);
+        return { from: mesh.position, to: vector().set(i * .2, .738, 0), rotation: mesh.quaternion,
+          height: mesh.scale.y * (tile ? 2 : .4368) };
+      });
+      const [first] = pieces;
+      const moves = count > 1 ? controller.beginPacket(seat, pieces, at, 1000)
+        : [controller.begin(seat, first.from, first.to, at, 1000, 0, first)];
+      const hand = Array.from({ length: 9 - count }, (_, i) => make(i, 9 - count));
+      players[seat] = { hand };
+      const left = tile && seat === 3;
+      const edge = left ? hand[0] : hand.at(-1);
+      for (const phase of [.2, .295, .415, .48]) {
+        const now = at + phase * 1000;
+        controller.update(now, null, seat, false, players, mesh => mesh);
+        const center = moves.reduce((sum, move) => sum.add(controller.place(move, phase, vector())),
+          vector()).divideScalar(count);
+        check(left ? 'left' : 'right', center, pieces[Math.floor(count / 2)].rotation, tile ? .013 : .0038 * count);
+        controller.renderHands(now, players, mesh => mesh, () => {
+          check(left ? 'right' : 'left', edge.position, edge.quaternion, tile ? .013 : .0038);
+        });
+      }
+      if (tile) {
+        const incoming = first.from.clone();
+        assert.ok(controller.receive(seat, first.from, at + 1000, 1000, incoming, first));
+        for (const phase of [.75, .80, .86]) {
+          incoming.lerp(first.to, .004);
+          controller.update(at + 1000 + phase * 1000, null, seat);
+          check(left ? 'left' : 'right', incoming, first.rotation, .013);
+        }
+      }
+    }
+  });
+}
+
 test('Domino draw catches the traveling tile without replacing an active catch', async () => {
   const { controller, parent, motion } = table({ kind: 'domino', deferLocal: true, count: 2 });
   try {

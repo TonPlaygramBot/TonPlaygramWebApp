@@ -563,3 +563,34 @@ it('sets up each Cup leg, preserves driver identity on a reversed grid and resto
  expect(game.rivalRun).toBeUndefined();
  expect(game.drivingLine).toBeUndefined();
 });
+
+it('runs Rocket Rush on the selected circuit, latches taps, clears them on pause and leaves no equipment behind',()=>{
+ game.startRocketRush('tirana-prokop-mima');
+ expect(game.inRocketRush).toBe(true);
+ expect(game.racers.map((r:any)=>r.slot)).toEqual([5,0,1,2,3,4]);
+ expect(game.racers.every((r:any)=>r.raceItem==='rocket')).toBe(true);
+ game.countdown=0;game.state='racing';
+ const me=game.racers[0];
+ game.queueRushTap('shield');game.queueRushTap('useItem');
+ game.pause(true);advance(.2);game.pause(false);advance(.1);
+ expect(me.itemShield).toBe(0);
+ expect(me.rush.shots).toBe(0);
+ game.queueRushTap('shield');game.queueRushTap('useItem');
+ game.queueRushTap('useItem');
+ game.input.throttle=true;
+ advance(.15);
+ expect(me.rush.shots).toBe(1);
+ expect(me.itemShield).toBeGreaterThan(.85);
+ const snapshot=frame.mock.lastCall?.[0].rush;
+ expect(snapshot.shots).toBe(1);
+ const reload=me.rush.reload;
+ game.pause(true);advance(.35);
+ expect(me.rush.reload).toBe(reload);
+ game.pause(false);advance(.1);
+ expect(snapshot.reload).toBeGreaterThan(me.rush.reload);
+ game.finish();
+ expect(finish.mock.lastCall?.[0].rush.shots).toBe(1);
+ game.startLocal('tirana-prokop-mima','pro');
+ expect(game.inRocketRush).toBe(false);
+ expect(game.racers.every((r:any)=>!r.rush&&!r.itemShield&&!r.raceItem)).toBe(true);
+});

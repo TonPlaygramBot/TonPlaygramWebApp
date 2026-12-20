@@ -1,3 +1,4 @@
+import { mappedEntrance } from '../tirana-city-completion/facadeCore.mjs';
 import { eastOwnsWall } from '../tirana-tabakeve/eastAnchors.mjs';
 import { mappedApartmentWindowRows } from '../tirana-neighbourhood/mappedApartmentWindowRows.mjs';
 import { facadeEdges } from '../tirana-city-source/sourceCore.mjs';
@@ -21,7 +22,9 @@ export function regionAt(x: number, z: number) {
 /** Finite facade operations. Roof items require a genuinely interior flat roof point. */
 export function buildingDetails(b: any, overlapsShop?: ShopOpening): Detail[] {
   const result: Detail[] = [], base = buildingGround(b);
-  const edges = facadeEdges(b.p).filter((e: any) => e.length > 3).sort((a: any,b: any) => b.length-a.length).slice(0,4);
+  const walls = facadeEdges(b.p);
+  const door = mappedEntrance(b,walls);
+  const edges = walls.filter((e: any) => e.length > 3).sort((a: any,b: any) => b.length-a.length).slice(0,4);
   const add = (model:string,x:number,y:number,z:number,yaw=0,sx=1,sy=1) => result.push({model,x,y:y+base,z,yaw,sx,sy});
   const dressed = !!housingProfile(b);
   const apartments = !!mappedApartmentWindowRows(b);
@@ -30,7 +33,13 @@ export function buildingDetails(b: any, overlapsShop?: ShopOpening): Detail[] {
     // downpipes. Keep the roof and neighbouring faces on the original kit.
     if (eastOwnsWall(b,e)) continue;
     const place = (model:string,u:number,y:number,offset=.06,sx=1,sy=1) => add(model,e.a[0]+e.ux*u+e.nx*offset,y,e.a[1]+e.uz*u+e.nz*offset,e.yaw,sx,sy);
-    const reserved=(u:number,w:number)=>overlapsShop?.(b.id,e.a[0]+e.ux*u,e.a[1]+e.uz*u,e.nx,e.nz,w);
+    // Keep the existing porch and pipe kit off the entrance node, even if
+    // its wall is shorter than the four longest edges selected above.
+    const reserved=(u:number,w:number)=>{
+      const x=e.a[0]+e.ux*u,z=e.a[1]+e.uz*u;
+      return door && Math.hypot(x-door.x,z-door.z)<1.375*door.scaleX+w/2+.1 ||
+        overlapsShop?.(b.id,x,z,e.nx,e.nz,w);
+    };
     place('plinth',e.length/2,0,.1,e.length);
     place('gutter',e.length/2,b.h-.08,.17,e.length);
     if(!reserved(.22,.13))place('downpipe',.22,0,.15,1,b.h);
@@ -51,7 +60,7 @@ export function buildingDetails(b: any, overlapsShop?: ShopOpening): Detail[] {
       if(floor>0&&col%3===1&&!dressed)place('balcony',u,y-.93,.1);
       if(floor>0&&col%3===0)place('ac',u+.95,y-.45,.08);
     }
-    if(index===0&&!dressed&&b.h<14&&!reserved(e.length/2,2.75))place('porch',e.length/2,0);
+    if(!door&&index===0&&!dressed&&b.h<14&&!reserved(e.length/2,2.75))place('porch',e.length/2,0);
   }
   const x=b.p.reduce((s:number,p:number[])=>s+p[0]/b.p.length,0),z=b.p.reduce((s:number,p:number[])=>s+p[1]/b.p.length,0);
   if(b.roofShape==='flat' && !b.holes?.length && containsPoint(x,z,b.p))add('tank',x,b.h+.04,z);

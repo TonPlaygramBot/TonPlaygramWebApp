@@ -34,7 +34,7 @@ export function storeBook(book,storage) {
 // Only regular three-lap local AI finishes award marks. Other formats retain
 // their own records, rules, opponents and rewards.
 export function scoreCircuit(book,result,wet) {
-  if(!result || result.online || result.openSprint || result.nightBoulevard || result.timeTrial ||
+  if(!result || result.online || result.rush || result.openSprint || result.nightBoulevard || result.timeTrial ||
     result.battleCareerMission || result.captainDuel || result.actionCareer || result.combat || result.cityJob) return;
   const index=result.racers.findIndex(p=>p.id===result.playerId);
   const me=result.racers[index];

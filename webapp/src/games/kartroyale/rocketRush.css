@@ -1,0 +1,32 @@
+.rr-remake .rr-rush-launch {
+  background:linear-gradient(108deg,#3b2220,#1a2632 77%);
+  border-color:#e89561a6;
+}
+.rr-rush-launch > svg:first-child { color:#ffac73 }
+.rr-rush-score {
+  display:grid; gap:5px; border-left:3px solid #ffab72; padding:8px 12px;
+  background:#0e1e2b; font:600 12px/1.35 system-ui; color:#e8eff4;
+}
+.rr-rush-score strong { color:#ffbd87; letter-spacing:.08em }
+.kart-rush {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px;
+  font:800 10px/1.1 system-ui; font-variant-numeric:tabular-nums;
+}
+.kart-rush > span {
+  grid-column:1/-1; padding:5px 0; text-align:center; color:white;
+  background:#0d1f30ed; border-radius:7px; letter-spacing:.04em; pointer-events:none;
+}
+.kart-rush > span[data-urgent=true] { color:#ffe6ce; background:#752e20; }
+.kart-controls .kart-rush button {
+  --accent:#ffb172;
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px;
+  min-width:0; min-height:56px; padding:3px 0; border:1px solid var(--accent);
+  border-radius:12px; color:var(--accent); font:bold clamp(9px,2.6vw,11px)/1 system-ui;
+  touch-action:none; background:linear-gradient(to top,#67352a,#261f22);
+}
+.kart-controls .kart-rush button + button {
+  --accent:#86eeff; background:linear-gradient(to top,#104961,#0b2638);
+}
+.kart-controls .kart-rush button:disabled { background:#111d2be8; border-color:#99b3c380; color:#c9dbe7; }
+.kart-controls .kart-rush button[data-armed=true] { color:white; background:#04687d; border-color:#affaff; }
+.kart-controls .kart-rush button:active:enabled { background:var(--accent); color:#122130; }

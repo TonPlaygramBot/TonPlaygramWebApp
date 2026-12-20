@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { createTableFingerBend } from './tableHandPose.js';
 import {
   CARD_H, CARD_W, TABLE_RADIUS, holePosition, texasChipReleasePoint, texasWagerProgress,
-  texasCardTouchPoint, texasHoleCardLift, TEXAS_CARDS_TIMING, TEXAS_CHIP_TIMING, TEXAS_FOLD_TIMING
+  texasCardTouchPoint, texasHoleCardLift, TEXAS_CARDS_TIMING, TEXAS_INSPECT_TIMING, TEXAS_CHIP_TIMING, TEXAS_FOLD_TIMING
 } from './texasSurface.js';
 import { humanoidBones, solveHumanoidLimb } from '../../../games/tiranastreets/street-career/humanoidRig.mjs';
 
@@ -85,6 +85,7 @@ export function plantTexasSeatedShoes(root, bones, chair, profile, floor) {
 
 const contactTiming = {
   CARDS: { ...TEXAS_CARDS_TIMING, follow: TEXAS_CARDS_TIMING.release + 48 },
+  INSPECT: { ...TEXAS_INSPECT_TIMING, follow: TEXAS_INSPECT_TIMING.release + 56 },
   FOLD: TEXAS_FOLD_TIMING,
   CHIP: { contact: TEXAS_CHIP_TIMING.pickup, release: TEXAS_CHIP_TIMING.release,
     follow: TEXAS_CHIP_TIMING.release + 65, duration: TEXAS_CHIP_TIMING.rest },
@@ -109,10 +110,13 @@ export function texasActionLean(seat, phase) {
   const { contact, follow, duration } = contactTiming[action];
   const age = phase * duration;
   const press = THREE.MathUtils.smoothstep(age,0,contact) * (1-THREE.MathUtils.smoothstep(age,follow,duration));
-  if (action === 'CHIP') return (.58 + .24 * texasWagerProgress(age)) * press;
+  if (action === 'CHIP') return (.40 + .25 * texasWagerProgress(age)) * press;
   if (action === 'CHECK') return .12 * press;
   const radius = Math.hypot(seat.group.position.x, seat.group.position.z);
-  return THREE.MathUtils.clamp(.58 + 1.2 * (radius - 3.31), .25, .58) * press;
+  const lean = THREE.MathUtils.clamp(.41 + (radius - 3.31), .21, .41);
+  // The owner's near edges move away as the cards stand up. Follow
+  // with the chest, keeping both wrists within the measured arm span.
+  return (lean + (action === 'INSPECT' ? .115 * texasHoleCardLift(age, action) : 0)) * press;
 }
 
 export function texasActionPhase(seat, now, reduced) {
@@ -121,10 +125,10 @@ export function texasActionPhase(seat, now, reduced) {
   return !reduced && elapsed>0 && elapsed<duration ? elapsed/duration : 0;
 }
 
-// Target the upper surface near the owner's edge of the first face-down card.
+// Target the upper surface near the owner's edge of each face-down card.
 // Use its actual mesh coordinates, not hand-size assumptions or screen pixels.
-export function texasFoldTouchPoint(seat, out = new THREE.Vector3()) {
-  out.copy(seat.cardAnchor).addScaledVector(seat.right,-CARD_W*.54);
+export function texasFoldTouchPoint(seat, out = new THREE.Vector3(), index = 0) {
+  out.copy(seat.cardAnchor).addScaledVector(seat.right, (index - .5) * CARD_W * 1.08);
   out.addScaledVector(seat.forward,CARD_H*.5-.025);
   out.y += .012;
   return out;
@@ -132,6 +136,15 @@ export function texasFoldTouchPoint(seat, out = new THREE.Vector3()) {
 
 // Touch the side of the wager stack on the same clock as the chip meshes.
 export function texasChipHandTouchPoint(seat, age, out = new THREE.Vector3()) {
+  const grip = seat.wagerGrip;
+  if (grip) {
+    // Both vectors live in arena space. The chip factory updates them
+    // before the skeleton pass. Do not chase a chip sliding to the pot.
+    out.copy(age < TEXAS_CHIP_TIMING.release ? grip.point : grip.release);
+    out.addScaledVector(seat.forward, grip.radius);
+    out.y += grip.height * .85;
+    return out;
+  }
   const u = texasWagerProgress(age);
   texasChipReleasePoint(seat,out)
     .lerp(seat.chipAnchor, 1 - u)
@@ -195,7 +208,7 @@ function createFoldElbowClearance(bones, side) {
 // The same index pad contacts a card, a chip stack or the felt. Evaluate
 // the animated fingers before subtracting the wrist-to-tip offset. A bind
 // pose offset would let the hand drift off the object as the fingers flex.
-function createReferenceContactHand(root, bones, side) {
+function createReferenceContactHand(root, bones, side, calibratedPads) {
   const wrist = bones.get(side + 'hand');
   const digit = name => bones.get(side + 'hand' + name);
   const tip = digit('index4'), index = digit('index1'), pinky = digit('pinky1');
@@ -237,6 +250,11 @@ function createReferenceContactHand(root, bones, side) {
   const offset = new THREE.Vector3();
   const edge = new THREE.Vector3();
   const worldTarget = new THREE.Vector3();
+  const thumbPad = new THREE.Vector3(), thumbGoal = new THREE.Vector3();
+  const correction = new THREE.Quaternion(), neutral = new THREE.Quaternion();
+  const shoulder = bones.get(side + 'shoulder');
+  const collarRest = shoulder?.quaternion.clone();
+  const collar = new THREE.Quaternion(), up = new THREE.Vector3();
   const clearElbow = createFoldElbowClearance(bones, side);
   // Fan the resting hands toward one another, palms above the rail.
   solveHumanoidLimb(root,bones,side,worldTarget.set(-sign*.29,.67,.66));
@@ -245,14 +263,20 @@ function createReferenceContactHand(root, bones, side) {
   wrist.quaternion.copy(wrist.parent.getWorldQuaternion(parentWorld).invert().multiply(restWorld)).normalize();
 
   return (chair, seat, rest, action, age) => {
+    if (shoulder) shoulder.quaternion.copy(collarRest);
     if (!age) { flex(0); return; }
-    const cards = action === 'CARDS';
+    const cards = action === 'CARDS' || action === 'INSPECT';
+    const fold = action === 'FOLD';
     const chip = action === 'CHIP';
     const check = action === 'CHECK';
-    const { contact, release, follow, duration } = contactTiming[action];
+    const timing = contactTiming[action];
+    // Both cards are pushed, in the same order as their slide animations.
+    const lag = fold && side === 'left' ? timing.separation : 0;
+    const contact = timing.contact + lag, release = timing.release + lag;
+    const follow = timing.follow + lag, duration = timing.duration;
     const press = THREE.MathUtils.smoothstep(age,0,contact) *
       (1-THREE.MathUtils.smoothstep(age,follow,duration));
-    const active = cards || side === 'right';
+    const active = cards || fold || side === 'right';
     if (!active) {
       flex(0);
       // Brace the free hand against the lean instead of sending it through
@@ -260,6 +284,15 @@ function createReferenceContactHand(root, bones, side) {
       solveHumanoidLimb(root,bones,side,chair.localToWorld(worldTarget.copy(rest)));
       chair.getWorldQuaternion(goalWorld).multiply(restWorld);
     } else {
+      // Protract each clavicle before solving its arm. The head can
+      // stay above the wrists even when a card is tilted a full 60°.
+      if (shoulder && !check) {
+        const reach = chip ? .46 + .16 * texasWagerProgress(age) :
+          action === 'INSPECT' ? .44 + .18 * texasHoleCardLift(age, action) : .44;
+        up.set(0, 1, 0).transformDirection(chair.matrixWorld);
+        shoulder.parent.getWorldQuaternion(collar).invert();
+        shoulder.quaternion.premultiply(pitch.setFromAxisAngle(up.applyQuaternion(collar), sign * reach * press));
+      }
       const carry = THREE.MathUtils.smoothstep(age,release,follow);
       const pinch = THREE.MathUtils.smoothstep(age,contact*.42,contact) *
         (1 - THREE.MathUtils.smoothstep(age,release,follow));
@@ -273,16 +306,23 @@ function createReferenceContactHand(root, bones, side) {
       grip.ring = .25 * press + (check ? .25 * checkTap(age - 13) : .24 * load);
       grip.pinky = .32 * press + (check ? .15 * checkTap(age - 18) : .10 * load);
       grip.spread = .42 * press - .35 * load;
+      grip.opposition = cards ? (calibratedPads ? .62 : .92) * pinch : 0;
       flex(0, grip);
       if (thumb && thumbTip) {
         // Keep the thumb raised until the wrist clears the felt.
         const lift = cards || check ? press : pinch;
-        thumb.rotateOnAxis(thumbAxis, (chip ? .48 : cards ? .34 : check ? .24 : .74) * lift);
+        thumb.rotateOnAxis(thumbAxis, (chip ? .48 : cards ? .34 * (1 - pinch) : check ? .24 : .74) * lift);
       }
       if (cards) texasCardTouchPoint(seat, age, edge, side === 'right' ? 0 : 1);
       else if (chip) texasChipHandTouchPoint(seat, age, edge);
       else if (check) texasCheckTouchPoint(seat, edge);
-      else texasFoldTouchPoint(seat, edge);
+      else texasFoldTouchPoint(seat, edge, side === 'right' ? 0 : 1);
+      if (cards && calibratedPads) {
+        const angle = texasHoleCardLift(age, action);
+        const clearance = (side === 'right' ? .006 : .004) * THREE.MathUtils.smoothstep(angle, .26, 1.05);
+        edge.addScaledVector(seat.forward, -clearance * Math.sin(angle));
+        edge.y += clearance * Math.cos(angle);
+      }
       seat.group.parent.localToWorld(edge);
       chair.worldToLocal(edge);
       if (check) edge.y += .082 * (1 - tap);
@@ -294,7 +334,7 @@ function createReferenceContactHand(root, bones, side) {
       goalWorld.copy(contactWorld).multiply(restWorld);
       // Follow the card hinge and let a small wrist extension lift
       // the two tapping fingers between knocks.
-      const angle = cards ? .38 * texasHoleCardLift(age) : check ? -.075 * (1 - tap) : 0;
+      const angle = cards ? .38 * texasHoleCardLift(age, action) : check ? -.075 * (1 - tap) : 0;
       if (angle) contactWorld.multiply(pitch.setFromAxisAngle(acrossTable, angle));
       goalWorld.slerp(contactWorld.multiply(facing),press);
       wrist.getWorldScale(scale);
@@ -307,11 +347,34 @@ function createReferenceContactHand(root, bones, side) {
     }
     wrist.parent.getWorldQuaternion(parentWorld).invert();
     wrist.quaternion.copy(parentWorld.multiply(goalWorld)).normalize();
+    if (cards && thumb && thumbTip && grip.opposition) {
+      // Seat-specific correction after IK. Bring the thumb under the
+      // near edge once there is space and keep its pad off the felt.
+      const arena = seat.group.parent;
+      const angle = texasHoleCardLift(age, action);
+      arena.worldToLocal(tip.getWorldPosition(thumbGoal));
+      thumbGoal.addScaledVector(seat.forward, .034 * Math.cos(angle) + .022 * Math.sin(angle))
+        .addScaledVector(seat.right, sign * .012);
+      thumbGoal.y = Math.max(seat.cardAnchor.y + (calibratedPads ? .038 : .018), thumbGoal.y - .026);
+      if (calibratedPads) {
+        // The distal thumb skin extends past the contact marker. Allow
+        // room behind the card as it rises, fading out against the felt.
+        const clearance = (side === 'right' ? .063 : .030) * THREE.MathUtils.smoothstep(angle, .12, .65);
+        thumbGoal.addScaledVector(seat.forward, clearance * Math.sin(angle));
+        thumbGoal.y -= clearance * Math.cos(angle);
+      }
+      thumb.worldToLocal(arena.localToWorld(thumbGoal)).normalize();
+      thumb.worldToLocal(thumbTip.getWorldPosition(thumbPad)).normalize();
+      correction.setFromUnitVectors(thumbPad, thumbGoal);
+      const limit = calibratedPads && side === 'right' ? .32 + .07 * THREE.MathUtils.smoothstep(angle, .12, .54) : .32;
+      correction.rotateTowards(neutral, Math.max(0, correction.angleTo(neutral) - limit));
+      thumb.quaternion.multiply(correction.slerp(neutral, 1 - grip.opposition));
+    }
   };
 }
 // Rest targets are captured before placement in a chair. Solve in world
 // space only during the gesture, then restore the calibrated joint angles.
-export function applyTexasHandAction(root, bones, { referenceFold = false } = {}) {
+export function applyTexasHandAction(root, bones, { referenceFold = false, calibratedPads = false } = {}) {
 
   const point = new THREE.Vector3();
   const chips = new THREE.Vector3();
@@ -321,7 +384,7 @@ export function applyTexasHandAction(root, bones, { referenceFold = false } = {}
   const arms = ['left','right'].map(side=>{
     const upper = bones.get(side+'arm'), lower = bones.get(side+'forearm');
     const wrist = bones.get(side+'hand');
-    const contactHand = referenceFold ? createReferenceContactHand(root,bones,side) : null;
+    const contactHand = referenceFold ? createReferenceContactHand(root,bones,side,calibratedPads) : null;
     const origin = wrist.getWorldPosition(new THREE.Vector3());
     return {side, upper, lower, wrist, origin, contactHand, a:upper.quaternion.clone(), b:lower.quaternion.clone(), palm:wrist.quaternion.clone(),
       thumb:bones.get(side+'handthumb1'), thumbRest:bones.get(side+'handthumb1')?.quaternion.clone()};
@@ -344,6 +407,7 @@ export function applyTexasHandAction(root, bones, { referenceFold = false } = {}
           contactHand(chair,seat,point,action,phase * contactTiming[action].duration);
           continue;
         }
+        contactHand();
       }
       if (side==='right' && foldingWrist) {
         wrist.quaternion.copy(palm);

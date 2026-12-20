@@ -159,7 +159,7 @@ export class FacadeCompletionLayer {
    const capacity=Math.min(batch[0].instanceMatrix.count,battery?(p.model==='window_bay'?320:50):Infinity);if(batch[0].count>=capacity)continue;
    if(p.model==='window_bay')this.windows.include(batch[0].count,p,viewer,battery);
    if(p.model==='balcony_bay')this.balconies.include(p,viewer,battery);
-   this.dummy.position.set(p.x,p.y,p.z);this.dummy.rotation.set(0,p.yaw,0);this.dummy.scale.set(p.model==='window_bay'?(p.scaleX??1):1,p.model==='window_bay'?(p.scaleY??1):1,1);this.dummy.updateMatrix();
+   this.dummy.position.set(p.x,p.y,p.z);this.dummy.rotation.set(0,p.yaw,0);this.dummy.scale.set(p.scaleX??1,p.scaleY??1,1);this.dummy.updateMatrix();
    if(p.model==='window_bay'||p.model==='balcony_bay')this.apartmentTrim.include(p,this.dummy.matrix,viewer,battery);
    if(p.model==='window_bay')this.shades.include(p,this.dummy.matrix,viewer,battery);
    if(p.model==='entrance_bay'){

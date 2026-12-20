@@ -1,3 +1,4 @@
+import {RUSH,rushShot,stepRush,rushBlock} from './rocketRush.mjs';
 import {damageRacer} from './collisions.mjs';
 import { sampleCircuitDistance, cornerSpeedLimit } from './circuitMetrics.mjs';
 
@@ -39,12 +40,24 @@ function distanceToSegment(x, z, ax, az, bx, bz) {
   const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
   return { distance: Math.hypot(x - ax - dx * t, z - az - dz * t), t };
 }
+// First contact with a moving kart's arcade radius, in relative space.
+// Starting inside it is an immediate hit, including at negligible speed.
+function rushContact(p,nx,nz,old,r,radius){
+  const x=p.x-old.x, z=p.z-old.z;
+  const dx=nx-r.x-x, dz=nz-r.z-z;
+  const outside=x*x+z*z-radius*radius;
+  if(outside<=0)return 0;
+  const closing=-(x*dx+z*dz),speed2=dx*dx+dz*dz;
+  const root=closing*closing-speed2*outside;
+  if(closing<=0||root<0)return Infinity;
+  return outside/(closing+Math.sqrt(root));
+}
 // Stay within the nearby road corridor instead of shooting across city blocks.
 function rocketOnRoad(p, track) {
   const count = track.points.length;
   let nearest = null;
   for (let offset = -8; offset <= 8; offset++) {
-    const index = ((p.index || 0) + offset + count) % count;
+    const index = (((p.index || 0) + offset) % count + count) % count;
     const a = track.points[index], b = track.points[(index + 1) % count];
     const d = distanceToSegment(p.x, p.z, a.x, a.z, b.x, b.z).distance;
     if (!nearest || d < nearest.distance) nearest = { distance: d, index,
@@ -92,6 +105,7 @@ export function shouldAIUseRaceItem(r, racers, track, time) {
   if (!r.raceItem || !active(r) || r.itemUseHeld || time < 2) return false;
   if (r.raceItem === 'rocket') {
     if (r.airborne || r.itemRocket) return false;
+    if (r.rush) return rushShot(r,racers,RACE_ITEM_RULES.rocketSpeed,RACE_ITEM_RULES.rocketLife);
     return !!targetAhead(r, racers);
   }
   if (r.raceItem === 'tireRepair') return (r.tireDamage || 0) > 0;
@@ -112,11 +126,13 @@ export function shouldAIUseRaceItem(r, racers, track, time) {
 export function stepRaceItems(racers, track, dt, time, previousPositions = []) {
   if (!Number.isFinite(dt) || dt <= 0 || !Number.isFinite(time)) return;
   dt = Math.min(dt, .05);
-  const pickups = raceItemPickups(track);
+  const rush = !!racers[0]?.rush;
+  if (rush) stepRush(racers,dt);
+  const pickups = rush ? null : raceItemPickups(track);
   for (let i = 0; i < racers.length; i++) {
     const r = racers[i];
     initializeRaceItems(r);
-    r.itemShield = Math.max(0, r.itemShield - dt);
+    if (!r.rush) r.itemShield = Math.max(0, r.itemShield - dt);
     r.itemHitImmunity = Math.max(0, r.itemHitImmunity - dt);
     r.tireDamage = Math.max(0, r.tireDamage - dt);
     if (r.tireHazard && time >= r.tireHazard.expiresAt) r.tireHazard = null;
@@ -124,7 +140,7 @@ export function stepRaceItems(racers, track, dt, time, previousPositions = []) {
     const rising = pressed && !r.itemUseHeld;
     r.itemUseHeld = pressed;
     if (!active(r)) { r.itemRocket = null; r.itemShield = 0; r.tireHazard = null; r.tireDamage = 0; continue; }
-    if (!r.raceItem && time > 1 && !r.airborne && r.speed > 1) {
+    if (pickups && !r.raceItem && time > 1 && !r.airborne && r.speed > 1) {
       const old = previousPositions[i] || r;
       for (const p of pickups) {
         if (time < (r.itemCooldowns[p.id] || 0)) continue;
@@ -156,6 +172,11 @@ export function stepRaceItems(racers, track, dt, time, previousPositions = []) {
       r.boost = Math.min(100, (r.boost || 0) + 20);
       r.boostEvent = (r.boostEvent || 0) + 1;
     } else if(kind === 'rocket') {
+      if (r.rush) {
+        r.rush.shots++;
+        r.rush.launchKick=1;
+        r.rush.reload=RUSH.reload;
+      }
       const s = Math.sin(r.yaw), c = Math.cos(r.yaw);
       const offset = (r.bodyLength || 2) * .5 + .5;
       r.itemRocket = { id: r.itemEvent, x: r.x + s * offset, z: r.z + c * offset,
@@ -196,22 +217,43 @@ export function stepRaceItems(racers, track, dt, time, previousPositions = []) {
     if (!rocketOnRoad(roadProbe, track)) { owner.itemRocket = null; continue; }
     p.index = roadProbe.index;
     let hit = null;
-    for (const target of racers) {
+    for (let i=0;i<racers.length;i++) {
+      const target=racers[i];
       if (target === owner || !active(target) || target.airborne ||
           Math.abs(p.y - ((target.groundY || 0) + .65)) > 2.5) continue;
-      const test = distanceToSegment(target.x, target.z, p.x, p.z, nx, nz);
-      if (test.distance <= RACE_ITEM_RULES.rocketRadius + (target.bodyWidth || 1.27) * .35 &&
-          (!hit || test.t < hit.t || (test.t === hit.t && String(target.id) < String(hit.target.id)))) hit = { target, t: test.t };
+      const radius=RACE_ITEM_RULES.rocketRadius+(target.bodyWidth||1.27)*.35;
+      // Preserve ordinary ranked race collision rules.
+      let t;
+      if (rush) t=rushContact(p,nx,nz,previousPositions[i]||target,target,radius);
+      else {
+        const test=distanceToSegment(target.x,target.z,p.x,p.z,nx,nz);
+        t=test.distance<=radius?test.t:Infinity;
+      }
+      if (t<=1 && (!hit || t<hit.t || (t===hit.t && String(target.id)<String(hit.target.id)))) hit={target,t};
     }
-    if (hit) { hits.push({ owner, target: hit.target, pickup:p }); owner.itemRocket = null; }
+    if (hit) { hits.push({ owner, target: hit.target, pickup:p, t:hit.t }); owner.itemRocket = null; }
     else { p.x = nx; p.z = nz; p.life -= dt; if (p.life <= 0) owner.itemRocket = null; }
   }
   const impacted = new Set();
-  for (const { owner, target, pickup } of hits) {
+  if (rush && hits.length>1) hits.sort((a,b)=>a.t-b.t||String(a.owner.id).localeCompare(String(b.owner.id)));
+  for (const { owner, target, pickup, t } of hits) {
     event(owner, 'hit');
-    if (target.itemShield > 0) { event(target, 'blocked'); continue; }
+    const contact={at:time, x:pickup.x+pickup.vx*dt*t, y:pickup.y, z:pickup.z+pickup.vz*dt*t,
+      yaw:Math.atan2(pickup.vx,pickup.vz)};
+    if (target.itemShield > 0) {
+      event(target, 'blocked');
+      target.itemDeflect={...contact,id:target.itemEvent};
+      if(target.rush)rushBlock(target);
+      continue;
+    }
     if (target.itemHitImmunity > 0 || impacted.has(target)) continue;
     impacted.add(target);
+    target.itemImpact={...contact,id:(target.impactId||0)+1};
+    if (owner.rush) {
+      owner.rush.hits++;
+      owner.rush.lastCue='hit';
+      owner.rush.cueTime=.85;
+    }
     const loss=damageRacer(target,RACE_ITEM_RULES.hitDamage);
     target.damageRear=Math.min(100,(target.damageRear||0)+loss);
     target.speed *= RACE_ITEM_RULES.hitSpeedFactor;

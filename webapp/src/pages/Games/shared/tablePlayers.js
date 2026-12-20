@@ -88,6 +88,23 @@ function supportOffset(entry, tile, phase, out) {
   return out.set(entry.action.leftHanded ? -shift : shift, tile ? -.023 : -.037, -.048).multiplyScalar(weight);
 }
 
+// Sample the actual upright mesh before it turns flat. The pieces are in
+// table space, whereas both the IK targets and the grips are in chair space.
+// In Murlan the card back faces the table, so its local +Z faces the player.
+function gripSurface(seat, piece, tile, out = { normal: v(), offset: v(), relative: q() }) {
+  if (!piece?.rotation || !(piece.height > 0)) return null;
+  const relative = out.relative.copy(seat.frame.quaternion).invert().multiply(piece.rotation);
+  const normal = out.normal.set(0, 0, 1).applyQuaternion(relative);
+  if (normal.z < 0) normal.negate();
+  // A screen-facing card during an orbit can be nearly edge-on to Turi.
+  // Keep the usual reach pose in that case instead of twisting the wrist.
+  if (normal.z < .6) return null;
+  out.height = piece.height;
+  const height = Math.min(.24, piece.height / seat.frame.scale.y);
+  out.offset.set(0, height * (tile ? .24 : -.23), 0).applyQuaternion(relative);
+  return out;
+}
+
 // A direction alone leaves the palm free to spin with the elbow. Use the
 // knuckle row to recover a second axis and aim both in the chair's frame.
 function armFor(root, bones, side, frame, tile, handStyle) {
@@ -114,19 +131,32 @@ function armFor(root, bones, side, frame, tile, handStyle) {
   };
   const pressure = closedGrip.opposition;
   flex(restCurl, closedGrip, closedGrip.aperture ?? (.455 - .195 * pressure));
-  const pad = local('index4').lerp(local('thumb4'), .5).sub(knuckle).multiplyScalar(unit);
+  const thumb = local('thumb4'), index = local('index4');
+  const padAxis = v().subVectors(index, thumb).normalize();
+  const pad = index.lerp(thumb, .5).sub(knuckle).multiplyScalar(unit);
   flex(0);
   knuckle.multiplyScalar(unit);
-  const offset = v(), center = v();
-  return (contact, axis, curl, pinch) => {
+  const offset = v(), center = v(), alignment = q();
+  return (contact, axis, curl, pinch, surface) => {
     for (let i = 0; i < joints.length; i++) joints[i].quaternion.copy(rests[i]);
     normal.set(-1, .18 * sign, 0);
     across.crossVectors(normal, axis).normalize();
     normal.crossVectors(axis, across);
     rotation.setFromRotationMatrix(basis.makeBasis(across, normal, axis)).multiply(inverse);
     if (pinch?.wristRoll) rotation.premultiply(world.setFromAxisAngle(axis, sign * pinch.wristRoll));
-    offset.copy(knuckle).applyQuaternion(rotation);
-    if (pinch?.opposition) {
+    if (pinch?.opposition && surface) {
+      // Bring the pads onto opposite sides of the tilted face, then solve
+      // the arm from the *measured* pinch midpoint. Roll in and out with
+      // the fingers to avoid a pop at the contact or release boundary.
+      const weight = Math.min(1, pinch.opposition / pressure);
+      alignment.setFromUnitVectors(center.copy(padAxis).applyQuaternion(rotation), surface.normal);
+      rotation.premultiply(world.identity().slerp(alignment, weight));
+      offset.copy(knuckle).addScaledVector(pad, weight).applyQuaternion(rotation)
+        .addScaledVector(surface.offset, -weight);
+    } else {
+      offset.copy(knuckle).applyQuaternion(rotation);
+    }
+    if (pinch?.opposition && !surface) {
       // Keep thumb and index on opposite faces as the wrist turns. Spend
       // the rest of the short knuckle offset along the face, not through it.
       center.copy(pad).applyQuaternion(rotation);
@@ -161,6 +191,8 @@ function poseActor(entry, tile) {
   const launchAxis = new T.Vector3(0.21, -0.11, 0.97).normalize();
   const openPalmAxis = new T.Vector3(-0.24, 0.25, 0.94).normalize();
   const tileGrip = {}, braceGrip = {}, catchGrip = {};
+  const edgeSurface = { normal: v(), offset: v(), relative: q() };
+  const edgePiece = { rotation: null, height: 0 };
   const passGrip = { wristRoll: 0, thumb: 0, index: 0, support: 0 };
   const support = v(),
     rest = v(),
@@ -169,7 +201,7 @@ function poseActor(entry, tile) {
     dir = v();
   const handStyle = entry.handStyle;
   let previousTime, attention = 0;
-  return (now, active, still) => {
+  return (now, active, still, edge) => {
     const move = entry.action;
     const phase = move ? T.MathUtils.clamp((now - move.at) / move.duration, 0, 1) : 0;
     const reach = move && !still ? step(phase, 0, 0.42) * (1 - step(phase, 0.56, 1)) : 0;
@@ -223,7 +255,25 @@ function poseActor(entry, tile) {
     // aside, keeping the thumb behind the frontmost layer.
     braceAxis.x += (tile ? .16 : -.4) * support.x;
     braceAxis.normalize();
-    braceHand(rest.set(span * sign, height + .005 * brace, gripRest?.leftZ ?? slot).add(support), braceAxis, braceGrip.support, braceGrip);
+    rest.set(span * sign, height + .005 * brace, gripRest?.leftZ ?? slot);
+    // The surviving hand may already have reflowed after the play. Follow
+    // its outside mesh through that animation, including the mirrored rack.
+    let edgeGrip;
+    if (brace && move.surface && edge?.visible) {
+      edgePiece.rotation = edge.quaternion;
+      edgePiece.height = tile ? 2 * edge.scale.y : move.surface.height;
+      edgeGrip = gripSurface(entry, edgePiece, tile, edgeSurface);
+      if (edgeGrip) {
+        if (tile) edgeGrip.offset.set(0, 0, 0);
+        else {
+          dir.set(1, 0, 0).applyQuaternion(edgeGrip.relative);
+          edgeGrip.offset.addScaledVector(dir, Math.sign(dir.x) * .032);
+        }
+        rest.lerp(gripTarget.copy(edge.position).applyMatrix4(entry.inverse), brace);
+      }
+    }
+    braceGrip.opposition = edgeGrip ? (tile ? .82 : .96) * brace : 0;
+    braceHand(rest.add(support), braceAxis, braceGrip.support, braceGrip, edgeGrip);
     rest.set(-span * sign, height, slot);
     point.copy(rest);
     if (play && !still) {
@@ -258,10 +308,10 @@ function poseActor(entry, tile) {
         // Approach the rack first; take over from the *current* tile only
         // when it is close enough to catch. Fingers follow into the slot.
         gripTarget.copy(move.incoming).applyMatrix4(entry.inverse);
-        gripTarget.x = T.MathUtils.clamp(gripTarget.x, -.315, .315);
+        gripTarget.x = T.MathUtils.clamp(gripTarget.x, -.36, .36);
         gripTarget.y = T.MathUtils.clamp(gripTarget.y, .36, .515);
         gripTarget.z = T.MathUtils.clamp(gripTarget.z, .32, .56);
-        gripTarget.x -= sign * .014;
+        if (!move.surface) gripTarget.x -= sign * .014;
         gripTarget.lerp(move.catchPoint, 1 - step(phase, .60, .72));
         point.lerp(gripTarget, intercept);
         const aim = sign * T.MathUtils.clamp(.33 + point.x * sign * 1.75, .025, .94);
@@ -312,7 +362,9 @@ function poseActor(entry, tile) {
     }
     if (move?.incoming && !still) {
       const close = step(phase, .57, .75) * (1 - step(phase, .88, 1));
-      catchGrip.opposition = .8 * close;
+      catchGrip.opposition = .82 * close;
+      catchGrip.thumb = curl + (baseCurl + 1.16 - curl) * close;
+      catchGrip.index = curl + (baseCurl + .94 - curl) * close;
       catchGrip.support = curl;
       catchGrip.wristRoll = -.135 * close;
       pinch = catchGrip;
@@ -328,7 +380,7 @@ function poseActor(entry, tile) {
       passGrip.support = T.MathUtils.lerp(curl, 0.16, offer);
       pinch = passGrip;
     }
-    activeHand(point, dir, curl, pinch);
+    activeHand(point, dir, curl, pinch, move?.surface);
     if (phase >= 1) entry.action = null;
   };
 }
@@ -500,7 +552,7 @@ export function createTablePlayers({
     return entry;
   });
   const eye = v();
-  function update(now, camera, current, overhead = false) {
+  function update(now, camera, current, overhead = false, players, meshFor) {
     if (closed) return;
     if (camera) parent.worldToLocal(camera.getWorldPosition(eye));
     const tick = Math.floor(now * 0.024);
@@ -516,7 +568,9 @@ export function createTablePlayers({
       if (frame.visible && !seat.ready) seat.ready = seat.mount();
       if (!seat.pose || !frame.visible || (!seat.action && tick === seat.last)) continue;
       seat.last = tick;
-      seat.pose(now, current === seat.index, !!motion?.matches);
+      const remaining = !seat.isLocal && seat.action?.type === 'PLAY' && players?.[seat.index]?.hand;
+      const edge = remaining?.length && meshFor?.(remaining[seat.action.leftHanded ? 0 : remaining.length - 1]);
+      seat.pose(now, current === seat.index, !!motion?.matches, edge);
     }
   }
   function brace(index, now, out) {
@@ -576,7 +630,7 @@ export function createTablePlayers({
       scale: unit * (tile ? Math.min(0.71, 4.72 / Math.max(1, count - 1)) : 0.41)
     };
   }
-  function receive(index, end, at, duration, incoming) {
+  function receive(index, end, at, duration, incoming, piece) {
     const seat = seats[index];
     if (!seat || seat.isLocal || closed || motion?.matches) return false;
     const current = seat.action;
@@ -589,7 +643,8 @@ export function createTablePlayers({
     catchPoint.x = T.MathUtils.clamp(catchPoint.x, -.315, .315);
     catchPoint.z -= .07;
     const leftHanded = tile && !!incoming && catchPoint.x > .18;
-    seat.action = { type: 'DRAW', at, duration, catchPoint, incoming, leftHanded };
+    seat.action = { type: 'DRAW', at, duration, catchPoint, incoming, leftHanded,
+      surface: gripSurface(seat, piece, tile) };
     return true;
   }
 
@@ -601,7 +656,7 @@ export function createTablePlayers({
     const passYaw = target ? T.MathUtils.clamp(Math.atan2(target.x, target.z), -0.48, 0.48) : 0;
     seat.action = { type, at, duration: type === 'PASS' ? 680 : 810, passYaw };
   }
-  function begin(index, from, to, at, duration, offset = 0) {
+  function begin(index, from, to, at, duration, offset = 0, piece) {
     const seat = seats[index];
     if (!seat || closed || motion?.matches || (seat.isLocal && !seat.frame.visible)) return null;
     // Keep an oversized touch card or the far end of a long rack within
@@ -617,7 +672,7 @@ export function createTablePlayers({
     );
     const move = prepareFlight({
       type: 'PLAY',
-      grip, release, land, leftHanded,
+      grip, release, land, leftHanded, surface: gripSurface(seat, piece, tile),
       at,
       duration,
       from,
@@ -634,11 +689,12 @@ export function createTablePlayers({
     if (!seat || seat.isLocal || members.length < 2) return null;
     const average = (key) => members.reduce((out, member) => out.add(member[key]), v())
       .multiplyScalar(1 / members.length);
-    const packet = begin(index, average('from'), average('to'), at, duration);
+    const middle = members[Math.floor(members.length / 2)];
+    const packet = begin(index, average('from'), average('to'), at, duration, 0, middle);
     if (!packet) return null;
     // Same rigid overlap in pickup/carry for every card, then let each
     // real mesh separate to its original landing slot after the fingers open.
-    const rotation = members[Math.floor(members.length / 2)].rotation;
+    const rotation = middle.rotation;
     return members.map(({ from, to }, cardIndex) => {
       const centered = cardIndex - (members.length - 1) / 2;
       const packetOffset = v().set(centered * 0.012, 0, centered * 0.004)

@@ -1,1 +1,2 @@
 export function facadeModules(building:any,options?:{allowEstimatedHeight?:boolean;overlapsShop?:ReturnType<typeof import('../tirana-street-life/shopWindows.mjs').storefrontOpenings>}):{x:number;y:number;z:number;yaw:number;buildingId:string;model:string;scaleX?:number;scaleY?:number;flat?:{style:string;column:number;row:number;ground:boolean;sill:boolean}}[];
+export function mappedEntrance(building:any,edges:import('../tirana-city-source/sourceCore.mjs').FacadeEdge[]):{x:number;z:number;yaw:number;scaleX:number}|undefined;

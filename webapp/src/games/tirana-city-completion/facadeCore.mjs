@@ -6,7 +6,13 @@ import {buildingGround} from '../tirana-east/terrainCore.mjs';
 import {facadeEdges} from '../tirana-city-source/sourceCore.mjs';
 import {allowsFacadeAirConditioner} from '../tirana-city-source/shopfrontClimate.mjs';
 import {eastOwnsWall} from '../tirana-tabakeve/eastAnchors.mjs';
+import {fitEntrance} from './mappedEntrance.mjs';
+import {ENTRANCE_POINTS} from './entrancePoints.mjs';
 import {hash} from './placementCore.mjs';
+export function mappedEntrance(b,edges){
+ return fitEntrance(b,edges,ENTRANCE_POINTS[b.id]);
+}
+
 const LOW_HOMES=new Set(['house','detached','semidetached_house','villa','terrace']);
 function lowHomeGroundBays(b){
  const tags=b.tags||{},roof=Number(b.roofHeight)||0;
@@ -23,6 +29,7 @@ export function facadeModules(b,{allowEstimatedHeight=false,overlapsShop}={}){
  const style=cityFacadeCharacter(b);
  const edges=facadeEdges(b.p);if(!edges.length)return [];
  const front=edges.reduce((a,b)=>a.length>b.length?a:b);
+ const entrance=mappedEntrance(b,edges);
  const lowHome=lowHomeGroundBays(b);
  const apartmentRows=mappedApartmentWindowRows(b);
  // Only enrich the already mapped residential grid. A generic building tag
@@ -77,8 +84,12 @@ export function facadeModules(b,{allowEstimatedHeight=false,overlapsShop}={}){
   // The generic longest-edge door falls in the Vjosa restaurant frontage.
   // Its threshold, glass doors and signage are owned by TabakeveQuarterLayer.
   const vjosa=String(b.id)==='651919189'&&Math.hypot(e.x-937.11,e.z-215.525)<.001;
-  if(!vjosa&&(b.minHeight||0)<.2&&e===front&&e.length>5&&
+  if(!entrance&&!vjosa&&(b.minHeight||0)<.2&&e===front&&e.length>5&&
      !overlapsShop?.(b.id,e.x,e.z,e.nx,e.nz,2.75))modules.push({x:e.a[0]+e.ux*e.length/2,z:e.a[1]+e.uz*e.length/2,y:datum+1.25,yaw:Math.atan2(e.nx,e.nz),buildingId:b.id,model:'entrance_bay'});
  }
+ // Only one ground-level doorway. If a storefront owns this position,
+ // leave it to the storefront instead of moving it back to another wall.
+ if(entrance&&!overlapsShop?.(b.id,entrance.x,entrance.z,Math.sin(entrance.yaw),Math.cos(entrance.yaw),2.75*entrance.scaleX))
+  modules.push({...entrance,y:buildingGround(b)+1.25,buildingId:b.id,model:'entrance_bay'});
  return modules;
 }

@@ -69,7 +69,19 @@ export function createTexasTuriSeat({
       });
       model.bones = tableHandBones(humanoidBones(model.actor));
       if (floor) model.shoes = texasStandingShoeProfile(template);
-      model.hands = applyTexasHandAction(model.actor, model.bones, { referenceFold: true });
+      // Turi's unweighted end markers stop short of the skinned pads.
+      // Ratios measured from the bundled GLB's distal vertices along
+      // each finger axis. Do not scale the mesh or any weighted link.
+      // Calibrate only the seated clone, before measuring grip and flexion.
+      for (const side of ['left', 'right']) {
+        const pads = side === 'left' ? { index: 2.39, middle: 1.91, ring: 2, pinky: 1.88, thumb: 2.11 } :
+          { index: 1.88, middle: 1.86, ring: 1.95, pinky: 1.66, thumb: 1.77 };
+        for (const [finger, length] of Object.entries(pads)) {
+          const end = model.bones.get(side + 'hand' + finger + '4');
+          if (end && !end.children.length) end.position.multiplyScalar(length);
+        }
+      }
+      model.hands = applyTexasHandAction(model.actor, model.bones, { referenceFold: true, calibratedPads: true });
       model.spine = model.bones.get('spine');
       model.spineX = model.spine.rotation.x;
       mount.visible = false;
@@ -132,9 +144,9 @@ export function createTexasTuriSeat({
     const {rig} = model;
     const t = frame/24;
     const lean = texasActionLean(current,phase);
-    model.spine.rotation.x = model.spineX + lean * (current.pokerAction === 'CHIP' ? 1.14 : 1);
+    model.spine.rotation.x = model.spineX + lean;
     model.hands(current.pokerAction,phase,mount,0,current);
-    rig.head.rotation.x = rig.saved.get(rig.head).rotation.x + .074 + .021*Math.sin(t*1.54);
+    rig.head.rotation.x = rig.saved.get(rig.head).rotation.x + .074 + .021*Math.sin(t*1.54) - .52 * lean;
     rig.head.rotation.y = rig.saved.get(rig.head).rotation.y + .12*Math.sin(t*.94);
   }
 

@@ -16,6 +16,9 @@ export interface Input {
   fire: boolean;
 }
 export interface Racer {
+  rush?:import('./rocketRush.mjs').RushState;
+  itemImpact?:import('./raceItems.mjs').ItemContact;
+  itemDeflect?:import('./raceItems.mjs').ItemContact;
   raceItem?:import('./raceItems.mjs').RaceItemKind|null;
   tireHazard?:import('./raceItems.mjs').RaceTireHazard|null;
   tireDamage?:number;
