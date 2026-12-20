@@ -4112,6 +4112,7 @@ function TexasHoldemArena({ search, onSceneError }) {
       potStack.visible = false;
       seatGroups.forEach((seat, index) => {
         seat.pokerAction = null;
+        seat.regrip = null;
         seat.wagerGrip = null;
         seat.potContribution = 0;
         seat.lastBet = 0;

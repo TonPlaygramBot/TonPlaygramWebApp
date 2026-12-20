@@ -1,3 +1,4 @@
+import { POOL_ROYALE_CLOTH_VARIANTS } from './poolRoyaleClothPresets.js';
 import { polyHavenThumb } from './storeThumbnails.js';
 
 const normalizeHex = (value) => {
@@ -186,3 +187,9 @@ const createVariantsForMaterial = (material) => {
 export const SNOOKER_ROYALE_CLOTH_VARIANTS = Object.freeze(
   MATERIAL_SERIES.flatMap((material) => createVariantsForMaterial(material))
 );
+
+// The shared starter is free. Store and reward IDs still use the original catalogue.
+export const SNOOKER_TABLE_CLOTHS = Object.freeze([
+  POOL_ROYALE_CLOTH_VARIANTS[0],
+  ...SNOOKER_ROYALE_CLOTH_VARIANTS
+]);

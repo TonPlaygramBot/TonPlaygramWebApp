@@ -14,6 +14,7 @@ import {MatureTreeLayer,type TreeLayerOptions} from '../tirana-street-life/Matur
 import {nearbyIndex} from '../tirana-street-life/streetModels.mjs';
 import {ribbonExclusion} from '../tirana-street-detail/roadDetailCore.mjs';
 type Point={x:number;z:number};
+type HedgeOwner={readonly hedgeRevision:number;ownsShrub(p:Point & {sourceId?:string}):boolean};
 export type SoloSignalPresentation = {
  fixtures:readonly Fixture[];
  phaseAt:(id:string,seconds:number)=>'red'|'amber'|'green'|null;
@@ -57,7 +58,9 @@ export class CityCompletionLayer {
  private activeLenses:{id:string;index:number;lit:number}[]=[];
  private rows=1;private color=new T.Color();
  private readonly paving?:PavingSource;
- constructor(options:TreeLayerOptions & {standalone?:boolean;paving?:PavingSource}={},data=CITY_COMPLETION,private readonly controls?:SoloSignalPresentation, readTree?:(tree:CanopyTree)=>CanopyTree){
+ private hedgeRevision=-1;
+ constructor(options:TreeLayerOptions & {standalone?:boolean;paving?:PavingSource}={},data=CITY_COMPLETION,private readonly controls?:SoloSignalPresentation, readTree?:(tree:CanopyTree)=>CanopyTree,
+   private readonly hedges?:HedgeOwner){
   this.paving=options.paving;
   this.group.name='Tirana:mapped-city-completion';
   this.group.add(this.litterDetail.group,this.dumpsterDetail.group);
@@ -130,16 +133,26 @@ export class CityCompletionLayer {
  update(seconds:number,viewer?:Point,battery=false,treeCamera?:T.Camera){
   if(this.dead||!viewer)return;
   this.trees.update(seconds,viewer,battery,false,treeCamera);
-  if(seconds>=this.last&&seconds-this.last<.25){this.updateSignalLenses(seconds);return;}this.last=seconds;
+  const refresh=seconds<this.last||seconds-this.last>=.25;
+  const revision=this.hedges?.hedgeRevision??0;
+  if(!refresh&&revision===this.hedgeRevision){this.updateSignalLenses(seconds);return;}
+  this.hedgeRevision=revision;
+  if(refresh)this.last=seconds;
   const radius=battery?110:210;
   // Each fixture has one support height for all its material batches,
   // label, signal lenses and replacement GLB. Never mutate source rows.
   const mounted=new Map<Placement,number>();
   let boards=battery?64:128;
   for(const [name,b] of this.batches){
+   // Stream-in can precede the next fixture tick. Refresh just the
+   // plants on that frame, keeping the other batches on their own clock.
+   if(!refresh&&name!=='shrub')continue;
+   const owner=name==='shrub'?this.hedges:undefined;
    const isBoard=name==='sign_pole'||name==='direction_pole';
    const limit=battery?Math.min(b.capacity,40):b.capacity;
-   const points=b.near(viewer,radius,isBoard?Math.min(limit,boards):limit);let n=0;
+   // Filter before applying the 40/220 visible shrub cap. A hidden
+   // sample must not consume a slot needed by its visible neighbour.
+   const points=b.near(viewer,radius,owner?Infinity:isBoard?Math.min(limit,boards):limit);let n=0;
    if(isBoard)boards-=points.length;
    if(name!=='shrub')for(const p of points)mounted.set(p,fixtureBase(this.paving,p.x,p.z,p.y??.065));
    const detail=name==='litter_bin'?this.litterDetail:name==='waste_container'?this.dumpsterDetail:undefined;
@@ -147,7 +160,8 @@ export class CityCompletionLayer {
    // Baked small bins start at +8 cm. Both wheeled meshes start at +1.5 cm.
    const toe=name==='litter_bin' ? .08 : name==='waste_container' ? .015 : 0;
    for(const p of points){
-    if(upgraded?.has(p))continue;
+    if(n>=limit)break;
+    if(owner?.ownsShrub(p)||upgraded?.has(p))continue;
     const scale=p.scale||1;
     // Shrub roots meet the terrain underneath the decorative grass.
     const y=(mounted.get(p)??p.y??groundHeight(p.x,p.z))-toe*scale;
@@ -157,6 +171,7 @@ export class CityCompletionLayer {
    }
    for(const mesh of b.meshes){mesh.count=n;mesh.visible=n>0;mesh.castShadow=!battery&&name!=='shrub';mesh.instanceMatrix.needsUpdate=true;}
   }
+  if(!refresh){this.updateSignalLenses(seconds);return;}
   this.signs.count=0;this.lenses.count=0;this.activeLenses.length=0;
   const uv=this.signs.geometry.getAttribute('instanceAtlas') as T.InstancedBufferAttribute;
   // Draw faces from the exact pole batches. A second, shared nearest-N

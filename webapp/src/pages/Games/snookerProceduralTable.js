@@ -139,7 +139,16 @@ export async function buildSnookerProfile(bytes, decode = decodeImage) {
   })).sort((a, b) => b.rank - a.rank);
   async function refine(signal, request = fetch) {
     if (globalThis.navigator?.connection?.saveData) return;
+    // A game can replace the starter baize before this pass. Don't download
+    // or resurrect its detached 4K maps. Raw profile viewers retain all maps.
+    const attached = new Set();
+    scene.traverse(({ material }) => {
+      if (material) for (const value of Object.values(material)) {
+        if (value?.isTexture) attached.add(value);
+      }
+    });
     for (const { index } of order) {
+      if (!attached.has(maps[index])) continue;
       if (signal.aborted) return;
       try {
         const response = await request(directory + recipe.images[index].file, { signal, priority: 'low' });

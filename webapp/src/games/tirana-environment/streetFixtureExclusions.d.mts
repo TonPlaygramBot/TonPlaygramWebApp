@@ -3,3 +3,4 @@ export const hiddenLampNodes:ReadonlySet<string>;
 export const hiddenLampPositions:ReadonlySet<string>;
 export const hiddenStreetObjects:ReadonlySet<string>;
 export const hiddenInfillTrees:ReadonlySet<string>;
+export const fittedLampBases: ReadonlyMap<string,readonly [number,number]>;

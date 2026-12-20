@@ -14,8 +14,13 @@ import { poolRoyalHudLayout, POOL_SPIN_DIAMETER_PX, POOL_AVATAR_SIZE_PX, poolRoy
 import { PoolRoyalPocketLights } from './shared/poolRoyalPocketLights.ts';
 import { createShowoodTableGeometry, closestPointOnPoolCushion, raycastPoolCushions, projectPoolBallFromCushions, groundShowoodTableLegs } from './shared/poolRoyaleShowoodGeometry.js';
 import { createShowoodTemplate } from './poolRoyaleShowoodTable.js';
-import { fillPoolCloth } from './poolRoyaleWeave.js';
-import { refinePoolCloth } from './poolRoyaleClothDetail.js';
+import {
+  applyRoyalClothLook,
+  createRoyalClothMaps,
+  refinePoolCloth,
+  ROYAL_CLOTH_BUMP,
+  ROYAL_CLOTH_REPEAT
+} from './poolRoyaleClothDetail.js';
 import polygonClipping from 'polygon-clipping';
 import * as BufferGeometryUtils from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -3957,7 +3962,6 @@ const CLOTH_TEXTURE_SIZE = CLOTH_QUALITY.textureSize;
 const CLOTH_THREAD_PITCH = 12 * 1.48; // slightly denser thread spacing for a sharper weave
 const CLOTH_THREADS_PER_TILE = CLOTH_TEXTURE_SIZE / CLOTH_THREAD_PITCH;
 const CLOTH_PATTERN_SCALE = 0.76; // match Snooker Royal's single tighter cloth weave so Pool Royal no longer shows mixed pattern sizes
-const CLOTH_TEXTURE_REPEAT_HINT = 1.52;
 const POLYHAVEN_PATTERN_REPEAT_SCALE = 1;
 const EXTERNAL_TABLE_CLOTH_REPEAT_SCALE = 2.35; // base normalization for external GLB cloth UV spans
 const POLYHAVEN_ANISOTROPY_BOOST = 9;
@@ -4178,15 +4182,6 @@ const createClothTextures = (() => {
     clone.needsUpdate = true;
     return clone;
   };
-  const toRgb = (hex) => {
-    const color = new THREE.Color(hex ?? 0xffffff);
-    return {
-      r: Math.round(color.r * 255),
-      g: Math.round(color.g * 255),
-      b: Math.round(color.b * 255)
-    };
-  };
-
   const loadTexture = (loader, url, isColor) =>
     new Promise((resolve, reject) => {
       if (!url) {
@@ -4223,7 +4218,7 @@ const createClothTextures = (() => {
     const profile = getRuntimeTextureProfile();
     texture.wrapS = THREE.RepeatWrapping;
     texture.wrapT = THREE.RepeatWrapping;
-    texture.repeat.set(CLOTH_TEXTURE_REPEAT_HINT, CLOTH_TEXTURE_REPEAT_HINT);
+    texture.repeat.set(ROYAL_CLOTH_REPEAT, ROYAL_CLOTH_REPEAT);
     const anisotropyBoost = isPolyHaven ? POLYHAVEN_ANISOTROPY_BOOST : 1;
     const requestedAnisotropy = profile.anisotropy * anisotropyBoost;
     texture.anisotropy = resolveTextureAnisotropy(requestedAnisotropy);
@@ -4291,35 +4286,8 @@ const createClothTextures = (() => {
     }
   };
 
-  const generateProceduralClothTextures = (preset) => {
-    if (typeof document === 'undefined') {
-      return { map: null, bump: null };
-    }
-    const target = getRuntimeTextureProfile().textureSize;
-    const SIZE = Math.min(target, 128);
-    const palette = preset.palette || CLOTH_TEXTURE_PRESETS[DEFAULT_CLOTH_TEXTURE_KEY].palette;
-    const shadow = toRgb(palette.shadow);
-    const base = toRgb(palette.base);
-    const accent = toRgb(palette.accent);
-    const highlight = toRgb(palette.highlight);
-    const sparkleScale = Number.isFinite(preset.sparkle) ? preset.sparkle : 1;
-    const strayScale = Number.isFinite(preset.stray) ? preset.stray : 1;
-
-    const image = new ImageData(SIZE, SIZE);
-    const weave = { shadow, base, accent, highlight, sparkleScale, strayScale };
-    fillPoolCloth(image.data, SIZE, weave, target / SIZE);
-
-    const colorMap = new THREE.CanvasTexture(image);
-    applySRGBColorSpace(colorMap);
-    applyTextureDefaults(colorMap);
-    colorMap.userData.weave = weave;
-    colorMap.userData.tone = preset.id;
-
-    const bumpMap = new THREE.DataTexture(image.data, SIZE, SIZE, THREE.RGBAFormat);
-    applyTextureDefaults(bumpMap);
-
-    return { map: colorMap, bump: bumpMap, mapSource: 'procedural' };
-  };
+  const generateProceduralClothTextures = (preset) =>
+    createRoyalClothMaps(preset, getRuntimeTextureProfile().textureSize, applyTextureDefaults);
 
   const ensurePolyHavenTextures = (preset, cacheKey) => {
     // Caban colour ids describe local palettes, not remote asset names.
@@ -7896,7 +7864,7 @@ export function Table3D(
     clothMapSource === 'polyhaven' ? POLYHAVEN_PATTERN_REPEAT_SCALE : 1;
   const baseRepeatApplied = baseRepeat * polyRepeatScale;
   const baseBumpScale =
-    (0.64 * 1.52 * 1.34 * 1.26 * 1.18 * 1.12) *
+    ROYAL_CLOTH_BUMP *
     CLOTH_QUALITY.bumpScaleMultiplier *
     (isPolyHavenCloth ? 1.35 : 1);
   const flattenedBumpScale = baseBumpScale * 0.48;
@@ -11460,11 +11428,7 @@ function applyPoolRoyaleShowoodClothLibraryMaterial(mat, control, option, finish
     assignTexture('bumpMap', textures.normal ? null : textures.bump);
     assignTexture('roughnessMap', textures.roughness);
   }
-  if (mat.color && option?.color) mat.color.set(option.color);
-  if (mat.emissive && mat.color) mat.emissive.copy(mat.color).multiplyScalar(0.045);
-  if ('metalness' in mat) mat.metalness = option?.metalness ?? 0;
-  if ('roughness' in mat) mat.roughness = option?.roughness ?? mat.roughness ?? 1;
-  if ('envMapIntensity' in mat) mat.envMapIntensity = option?.envMapIntensity ?? 0;
+  applyRoyalClothLook(mat, option);
   mat.userData = {
     ...(mat.userData || {}),
     poolRoyaleMatchProceduralClothRepeat: true

@@ -4,7 +4,7 @@ import type {WORLD} from '../tiranastreets/shared/world.mjs';
 import {ribbonExclusion} from '../tirana-street-detail/roadDetailCore.mjs';
 import type {StreetDetailOptions} from '../tirana-street-detail/StreetDetailLayer';
 import {fenceUnitGeometry,fenceVisualBays,isFenceStyle,type FenceStyle} from './fenceVisualArt';
-import {boundaryTint,fenceCloseUp,hedgeUnit,stoneTones,wallFinish,wallUnit,type StoneStyle} from './perimeterFinishes';
+import {boundaryTint,fenceCloseUp,hedgeFinish,hedgeUnit,stoneTones,wallFinish,wallUnit,type StoneStyle} from './perimeterFinishes';
 import {yardGateGeometry} from './yardGateArt';
 import {mappedGateLeaves,mappedHedgeCells,mappedPerimeterCells,type GateLeaf,type HedgePanel} from './mappedPerimeterPlan.mjs';
 import {wallVisibleKeys,WALL_CELL,type WallPanel} from './perimeterWallCore.mjs';
@@ -69,6 +69,8 @@ export class MappedPerimeterWalls {
   private readonly fenceGeometry=new Map<string,T.BufferGeometry>();
   private readonly cells:Map<string,WallPanel[]>;
   private readonly hedges:Map<string,HedgePanel[]>;
+  private readonly hedgeWays=new Map<string,{key:string;panel:HedgePanel}[]>();
+  hedgeRevision=0;
   private readonly gates:Map<string,GateLeaf[]>;
   private gateFinish?:{near:T.BufferGeometry;far:T.BufferGeometry;material:T.MeshStandardMaterial};
   private hedgeFinish?:{near:T.BufferGeometry;far:T.BufferGeometry;material:T.MeshStandardMaterial};
@@ -81,9 +83,29 @@ export class MappedPerimeterWalls {
     const excluded=options.track?ribbonExclusion(options.track):undefined;
     this.cells=mappedPerimeterCells(world,excluded);
     this.hedges=mappedHedgeCells(world,excluded);
+    for(const [key,panels] of this.hedges)for(const panel of panels){
+      const way='way/'+panel.id;
+      const runs=this.hedgeWays.get(way)??[];
+      runs.push({key,panel});
+      this.hedgeWays.set(way,runs);
+    }
     this.gates=mappedGateLeaves(world,this.cells,excluded);
     this.corners=cornerIndex(this.cells);
     this.group.name='Tirana:mapped-residential-perimeter-walls';
+  }
+
+  // The older Blender shrubs sample whole OSM ways, including stretches
+  // clipped out of this plan. Only claim a sample on a *visible* matching
+  // span. A 15 mm tolerance covers rounding of both centimetre datasets.
+  ownsShrub({x,z,sourceId}:{x:number;z:number;sourceId?:string}){
+    const runs=sourceId&&this.hedgeWays.get(sourceId);
+    if(!runs)return false;
+    for(const {key,panel:{a,b,len}} of runs){
+      const dx=b[0]-a[0],dz=b[1]-a[1],u=x-a[0],v=z-a[1];
+      const t=Math.max(0,Math.min(1,(u*dx+v*dz)/(len*len)));
+      if((u-t*dx)**2+(v-t*dz)**2<=.015**2&&this.loaded.get(key)?.root.visible)return true;
+    }
+    return false;
   }
 
   private masonry(cell:Cell,style:StoneStyle,panels:WallPanel[]){
@@ -159,7 +181,7 @@ export class MappedPerimeterWalls {
   private greenery(cell:Cell,panels:HedgePanel[]){
     const finish=this.hedgeFinish??={
       near:hedgeUnit(true),far:hedgeUnit(false),
-      material:new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.94})
+      material:hedgeFinish()
     };
     const count=panels.reduce((sum,p)=>sum+Math.ceil(p.len/2),0);
     const near=new T.InstancedMesh(finish.near,finish.material,count);
@@ -237,7 +259,7 @@ export class MappedPerimeterWalls {
     const leaves=this.gates.get(key);
     if(leaves?.length)this.entrances(cell,leaves);
     const hedges=this.hedges.get(key);
-    if(hedges?.length)this.greenery(cell,hedges);
+    if(hedges?.length){this.greenery(cell,hedges);this.hedgeRevision++;}
     const corners=this.corners.get(key);
     if(corners){
       // Both detail levels share one cap per join, even across a cell seam.
@@ -283,6 +305,7 @@ export class MappedPerimeterWalls {
     const visible=wallVisibleKeys(x,z,radius), active=new Set(visible);
     const retained=new Set(wallVisibleKeys(x,z,radius+RETIRE_BUFFER));
     for(const [key,cell] of this.loaded){
+      if(cell.root.visible!==active.has(key)&&this.hedges.has(key))this.hedgeRevision++;
       if(!retained.has(key)){this.release(cell);this.loaded.delete(key);}
       else{
         cell.root.visible=active.has(key);
@@ -312,9 +335,10 @@ export class MappedPerimeterWalls {
       this.gateFinish.material.dispose();
       this.gateFinish=undefined;
     }
-    this.hedges.clear();
+    this.hedges.clear();this.hedgeWays.clear();this.hedgeRevision++;
     if(this.hedgeFinish){
       this.hedgeFinish.near.dispose();this.hedgeFinish.far.dispose();
+      this.hedgeFinish.material.map?.dispose();
       this.hedgeFinish.material.dispose();
       this.hedgeFinish=undefined;
     }

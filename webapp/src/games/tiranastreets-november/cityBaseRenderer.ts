@@ -194,6 +194,7 @@ export class CityRenderer {
     this.sunlight.shadow.normalBias = 0.08;
     this.scene.add(this.sunlight, this.sunlight.target);
     this.landscape=new LandscapeVisuals();
+    this.landscape.lighting.paving=this.urbanRoads;
     this.scene.add(this.landscape.group);
     this.atmosphere=new CinematicAtmosphere(this.scene,this.renderer,undefined,true);
     this.outdoorEnvironment=new OutdoorEnvironment(this.scene,this.renderer);

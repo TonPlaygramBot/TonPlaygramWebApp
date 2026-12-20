@@ -4,6 +4,7 @@ import * as T from 'three';
 import {nearbyIndex} from '../tirana-street-life/streetModels.mjs';
 import {STREET_LIFE} from '../tirana-street-life/registry.mjs';
 import {LAMPS} from './urbanLampRegistry.mjs';
+import {fixtureContact,type PavingSource} from '../tirana-neighbourhood/raisedPaving';
 import {groundHeight} from '../tirana-east/terrainCore.mjs';
 import {localLampStrength,urbanLightLevel,URBAN_NIGHT_LAMPS as night} from './urbanLightingCore.mjs';
 
@@ -135,6 +136,9 @@ export class UrbanLighting {
  private crownBulbs=new T.InstancedMesh(this.unit,this.bulb,crownCapacity*8);
  private stems=new LampBatch([[this.shafts,1],[this.bulbs,1]]);
  private bases=new LampBatch([[this.collars,1]]);
+ paving?:PavingSource;
+ private mounted:Lamp[]=[];
+ private lastMount=-Infinity;
  private closeArms=new LampBatch([[this.curvedArms,1]]);
  private farArms=new LampBatch([[this.poles,2]]);
  private crowns=new LampBatch([[this.crownShafts,1],[this.crownArms,16],[this.crownHeads,8],[this.crownBulbs,8]]);
@@ -185,7 +189,9 @@ export class UrbanLighting {
    this.dummy.position.set(x,y,z);this.dummy.scale.set(w,h,d);this.dummy.rotation.set(0,yaw,tilt,'YXZ');
    this.dummy.updateMatrix();mesh.setMatrixAt(slot,this.dummy.matrix);
   };
+  this.mounted.length=this.bases.selected.size;
   this.bases.commit((p,i)=>{
+   this.mounted[i]=p;
    const width=p.style==='lana-boulevard-crown'?1.44:1;
    box(this.collars,i,p.x,this.base(p),p.z,width,1,width,p.yaw);
   });
@@ -215,11 +221,36 @@ export class UrbanLighting {
   });
   this.shafts.castShadow=!battery;
  }
+ // The shaft already continues into the ground. Slide the metal sleeve
+ // only, keeping the bulb, emitter and far LOD at their designed height.
+ // A pavement tile may arrive while the camera is still.
+ private seatPedestals(seconds:number,streamed:boolean){
+  if(!this.paving||(!streamed&&seconds>=this.lastMount&&seconds-this.lastMount<.3))return;
+  this.lastMount=seconds;
+  const attr=this.collars.instanceMatrix;
+  let changed=false;
+  for(let i=0;i<this.mounted.length;i++){
+   const p=this.mounted[i],ground=this.base(p);
+   const walk=fixtureContact(this.paving,p.x,p.z,ground+.1);
+   // The pedestal foot begins 20 mm above its model origin.
+   const y=Math.fround(walk===undefined?ground:walk-.02);
+   const slot=i*16+13;
+   if(attr.array[slot]===y)continue;
+   attr.array[slot]=y;
+   changed=true;
+  }
+  if(changed){
+   attr.clearUpdateRanges();
+   attr.addUpdateRange(0,this.mounted.length*16);
+   attr.needsUpdate=true;
+  }
+ }
  update(viewer:{x:number;z:number},seconds:number,battery=false,environment?:{night?:number;daylight?:number;hour?:number}){
   if(this.dead||!Number.isFinite(viewer.x)||!Number.isFinite(viewer.z))return;
   const moved2=(viewer.x-this.lastX)**2+(viewer.z-this.lastZ)**2;
   // Refresh immediately after a camera cut, restart or quality change.
-  if(battery!==this.lastBattery||seconds<this.last||moved2>=9*9||moved2>0&&seconds-this.last>=.3){
+  const streamed=battery!==this.lastBattery||seconds<this.last||moved2>=9*9||moved2>0&&seconds-this.last>=.3;
+  if(streamed){
    this.last=seconds;this.lastX=viewer.x;this.lastZ=viewer.z;this.lastBattery=battery;
    const selected=this.near(viewer,battery?200:480,battery?90:280);
    this.streamFixtures(selected,viewer,battery);
@@ -234,6 +265,7 @@ export class UrbanLighting {
    const shops=this.shops(viewer,35,battery?1:2);
    this.shopLights.forEach((light,i)=>{const p=shops[i];light.userData.lightAvailable=!!p;if(!p)light.intensity=0;if(p)light.position.set(p.x+Math.sin(p.yaw)*.9,groundHeight(p.x,p.z)+2.3,p.z+Math.cos(p.yaw)*.9);});
   }
+  this.seatPedestals(seconds,streamed);
   // The small light pool follows the viewer between geometry refreshes.
   for(let i=0;i<this.lights.length;i++){
    const light=this.lights[i],p=this.emitters[i];
@@ -253,7 +285,7 @@ export class UrbanLighting {
  dispose(){
   if(this.dead)return;
   this.dead=true;
-  this.heights.clear();this.emitters.length=0;
+  this.heights.clear();this.emitters.length=0;this.mounted.length=0;this.paving=undefined;
   for(const batch of [this.stems,this.bases,this.closeArms,this.farArms,this.crowns])batch.clear();
   for(const mesh of [this.collars,this.curvedArms,this.shafts,this.poles,this.bulbs,this.crownShafts,this.crownArms,this.crownHeads,this.crownBulbs])mesh.dispose();
   this.curvedArms.geometry.dispose();this.collars.geometry.dispose();this.trimMetal.dispose();this.crownHeads.geometry.dispose();this.crownSteel.dispose();

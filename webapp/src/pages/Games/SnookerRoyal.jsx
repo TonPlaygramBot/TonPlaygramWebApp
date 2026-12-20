@@ -13,6 +13,7 @@ import { royalAimView, royalCameraBlendFromDrag } from './shared/royalCameraCont
 import polygonClipping from 'polygon-clipping';
 import * as BufferGeometryUtils from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { bindSnookerCloth } from './snookerRoyalCloth.js';
 import { loadSnookerTable } from './snookerProceduralTable.js';
 import {
   createUploadedSnookerMapping,
@@ -87,7 +88,7 @@ import {
   SNOOKER_ROYALE_BASE_VARIANTS,
   SNOOKER_ROYALE_OPTION_LABELS
 } from '../../config/snookerRoyalInventoryConfig.js';
-import { SNOOKER_ROYALE_CLOTH_VARIANTS } from '../../config/snookerRoyalClothPresets.js';
+import { SNOOKER_ROYALE_CLOTH_VARIANTS, SNOOKER_TABLE_CLOTHS } from '../../config/snookerRoyalClothPresets.js';
 import { polyHavenThumb } from '../../config/storeThumbnails.js';
 import {
   getCachedSnookerRoyalInventory,
@@ -2850,7 +2851,7 @@ const makeClothDetail = (overrides = {}) => ({
 
 // Cloth library powered by curated presets defined in snookerRoyalClothPresets.
 const CLOTH_LIBRARY = Object.freeze(
-  SNOOKER_ROYALE_CLOTH_VARIANTS.map((variant) =>
+  SNOOKER_TABLE_CLOTHS.map((variant) =>
     Object.freeze({
       id: variant.id,
       label: variant.name,
@@ -6725,7 +6726,7 @@ function createAccentMesh(accent, dims) {
   return mesh;
 }
 
-function UploadedTable3D(parent, renderer, isGameplayTable) {
+function UploadedTable3D(parent, renderer, isGameplayTable, finish) {
   const mapping = createUploadedSnookerMapping(PLAY_W, PLAY_H, BALL_R);
   if (isGameplayTable) {
     uploadedTableMapping = mapping;
@@ -6757,7 +6758,16 @@ function UploadedTable3D(parent, renderer, isGameplayTable) {
   const controller = new AbortController();
   let release;
   let frame;
+  let cloth;
+  // A player can change the finish while the table profile is loading.
+  table.userData.setClothFinish = next => {
+    finish = next;
+    cloth?.setFinish(next);
+  };
   table.userData.disposeTable = () => {
+    cloth?.dispose();
+    cloth = null;
+    delete table.userData.setClothFinish;
     controller.abort();
     if (frame != null) cancelAnimationFrame(frame);
     release?.();
@@ -6771,11 +6781,10 @@ function UploadedTable3D(parent, renderer, isGameplayTable) {
     release = result.dispose;
     const model = result.scene;
     configureUploadedSnookerTextures(model, renderer?.capabilities?.getMaxAnisotropy?.() ?? 1);
-    model.traverse(node => {
-      if (!node.isMesh) return;
-      if (node.name === 'Object_107') { clothMat.copy(node.material); node.material = clothMat; }
-      else if (node.name === 'Object_82') { cushionMat.copy(node.material); node.material = cushionMat; }
-    });
+    cloth = bindSnookerCloth(model, mapping, clothMat, cushionMat, CLOTH_QUALITY, renderer?.capabilities);
+    cloth.setFinish(finish);
+    cloth.markings.position.y = clothY + mapping.ballRadius * 0.006;
+    table.add(cloth.markings);
     table.add(fitUploadedSnookerModel(model, mapping, clothY, FLOOR_Y - TABLE_Y));
     table.userData.loadState = 'ready';
     if (result.refine) {
@@ -6810,7 +6819,7 @@ function Table3D(
   );
   applyTablePhysicsSpec(tableSizeMeta);
   if (resolvedTableVisualModel === TABLE_MODEL_OPENSOURCE) {
-    return UploadedTable3D(parent, renderer, isGameplayTable);
+    return UploadedTable3D(parent, renderer, isGameplayTable, finish);
   }
   if (isGameplayTable) uploadedTableMapping = null;
 
@@ -11285,6 +11294,10 @@ function Table3D(
 
 function applyTableFinishToTable(table, finish) {
   if (!table || !finish) return;
+  if (table.userData?.setClothFinish) {
+    table.userData.setClothFinish(finish);
+    return;
+  }
   const finishInfo = table.userData?.finish;
   if (!finishInfo?.parts) return;
   const resolvedFinish =

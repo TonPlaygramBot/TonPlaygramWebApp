@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {lampBuildingTest} from '../webapp/scripts/tirana/fitLampBases.mjs';
+import {WORLD} from '../webapp/src/games/tiranastreets/shared/world.mjs';
 import {compileStreetClearance,output} from '../webapp/scripts/tirana/compileStreetClearance.mjs';
 import {resolveLampOwners,streetFixtureClearance} from '../webapp/scripts/tirana/streetFixtureClearance.mjs';
 import {CITY_COMPLETION} from '../webapp/src/games/tirana-city-completion/data.mjs';
 import {CANOPY_CANDIDATES,CANOPY_TREES} from '../webapp/src/games/tirana-street-life/canopyRegistry.mjs';
-import {keepInferredTree,keepStreetObject} from '../webapp/src/games/tirana-environment/fixturePlacement.mjs';
+import {keepInferredTree,keepStreetObject,siteKey} from '../webapp/src/games/tirana-environment/fixturePlacement.mjs';
 import {LAMPS,LAMP_CANDIDATES,LIT_LAMP_IDS,keepStaticFixture} from '../webapp/src/games/tirana-environment/urbanLampRegistry.mjs';
 import {streetPropCandidates,STREET_SOLIDS,STREET_PROPS} from '../webapp/src/games/tiranastreets/shared/streetDressing.mjs';
 import {PUBLIC_RACK_NODES} from '../webapp/scripts/tirana/publicRackNodes.mjs';
@@ -44,7 +46,7 @@ test('the light and static kits cannot own the same source post, and estimates y
 });
 
 test('both city layers match the regenerated pedestrian masks, without displacing mapped nodes',t=>{
-  const {code,summary,conflict,visible,racks,walking}=compileStreetClearance();
+  const {code,summary,conflict,visible,racks,walking,original,moved,omitted}=compileStreetClearance();
   t.diagnostic(JSON.stringify(summary));
   assert.equal(code,readFileSync(output,'utf8'),'Run node webapp/scripts/tirana/compileStreetClearance.mjs');
   assert.ok(summary.duplicateNodes>700);
@@ -54,6 +56,29 @@ test('both city layers match the regenerated pedestrian masks, without displacin
   const ids=new Set(staticLights.map(p=>p.id));
   for (const id of LIT_LAMP_IDS) assert.ok(!ids.has(id),id);
   for (const lamp of visible) assert.equal(conflict(lamp,lamp.style==='lana-boulevard-crown'?.23:.19),undefined);
+  // Compare the independently regenerated pre-fit inventory with every
+  // illuminated pole visible in both worlds, including the racing collider.
+  const hits=lampBuildingTest(WORLD.buildings);
+  const blocking=original.filter(p=>p.style==='street-arm'&&hits(p));
+  assert.ok(blocking.length>0);
+  assert.deepEqual(new Set(blocking.map(siteKey)),new Set([...moved.keys(),...omitted]));
+  assert.ok(blocking.every(p=>p.sourceNodeId==null));
+  assert.ok(LAMPS.every(p=>p.style!=='street-arm'||!hits(p)));
+  const current=new Map(LAMPS.map(p=>[siteKey(p),p]));
+  for(const p of original){
+    if(p.style!=='street-arm'||omitted.includes(siteKey(p)))continue;
+    const movedPoint=moved.get(siteKey(p));
+    if(!movedPoint){
+      assert.deepEqual(current.get(siteKey(p)),p);
+      continue;
+    }
+    const [x,z]=movedPoint,fit=current.get(siteKey({x,z}));
+    assert.deepEqual(fit,{...p,x,z});
+    assert.ok(Math.hypot(x-p.x,z-p.z)<=4.001);
+    assert.ok(Math.abs((x-p.x)*Math.cos(p.yaw)-(z-p.z)*Math.sin(p.yaw))<.001);
+    assert.ok(!hits(fit,.19));
+    assert.ok(!walking.blocked({...fit,radius:.28,halfWidth:.19,halfDepth:.19}));
+  }
   const old=LAMP_CANDIDATES.find(p=>Math.hypot(p.x-18.28,p.z-160.52)<.01);
   assert.equal(old.road,'Bulevardi Dëshmorët e Kombit');
   assert.equal(conflict(old,.19),'path');
@@ -116,4 +141,17 @@ test('the 1.2 m path guard uses the rotated box and ignores elevated roads',()=>
   assert.equal(check({...prop,yaw:Math.PI/2}),true);
   assert.equal(check({...prop,halfDepth:.62}),true);
   assert.equal(walkingClearance([{...road,bridge:true}]).blocked({...prop,halfDepth:.62}),false);
+});
+
+test('a post footprint respects courtyard voids, high floors, arm overhangs and cell seams',()=>{
+  const wall={p:[[32,0],[42,0],[42,10],[32,10]],holes:[[[34,2],[40,2],[40,8],[34,8]]],h:9};
+  const hits=lampBuildingTest([wall]);
+  const p={x:31.94,z:5,height:6.4,yaw:Math.PI};
+  assert.equal(hits(p),wall);
+  assert.equal(hits({...p,x:31.80}),undefined);
+  assert.equal(hits({...p,x:31,yaw:0}),wall);
+  assert.equal(hits({...p,x:37}),undefined);
+  assert.equal(hits({...p,x:34.1}),wall);
+  assert.equal(lampBuildingTest([{...wall,minHeight:7}])(p),undefined);
+  assert.equal(lampBuildingTest([{...wall,h:3.2}])({...p,x:31,yaw:0}),undefined);
 });

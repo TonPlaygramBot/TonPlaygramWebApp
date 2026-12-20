@@ -157,7 +157,8 @@ for (const local of [false, true]) test((local ? 'Turi' : 'Opponent') +
   };
   for (const age of local ? [250,380,510,850,1190,1320,1450] : [340,405,466,584,680]) {
     frame(age);
-    if (local) assert.ok(clearance(age === 850 ? seat.cardMeshes : null) > -.002, 'skinned fingertips above felt at ' + age);
+    const pinched = local ? [380, 510, 850, 1190, 1320].includes(age) : [466, 584].includes(age);
+    assert.ok(clearance(pinched ? seat.cardMeshes : null) > -.002, 'skinned fingertips above felt at ' + age);
     for (const i of [0,1]) {
       assert.ok(pad(i).distanceTo(edge(i)) < .025, 'both index pads stay on the moving card edges');
       assert.ok(pad(i,'thumb').distanceTo(pad(i)) < .063, 'thumb closes on the card');
@@ -166,8 +167,33 @@ for (const local of [false, true]) test((local ? 'Turi' : 'Opponent') +
     }
   }
   const {contact,release,separation} = TEXAS_FOLD_TIMING;
-  frame(local ? TEXAS_INSPECT_TIMING.lift : 490);
-  runTexasCharacterPoseAction(seat,'FOLD');
+  const inspect = local ? 'INSPECT' : 'CARDS';
+  for (const action of ['CHIP', 'CHECK', 'FOLD']) {
+    runTexasCharacterPoseAction(seat, inspect);
+    frame(local ? TEXAS_INSPECT_TIMING.lift : 490);
+    const fingers = () => [pad(0), pad(1), pad(0, 'thumb'), pad(1, 'thumb')];
+    let previous = fingers();
+    runTexasCharacterPoseAction(seat, action);
+    const { lower } = seat.regrip;
+    const deadline = action === 'CHIP' ? TEXAS_CHIP_TIMING.pickup : action === 'CHECK' ? 170 : contact;
+    for (let age = 0; age < deadline; age += 8) {
+      frame(age);
+      const current = fingers();
+      for (let index = 0; index < current.length; index++) {
+        const travel = current[index].distanceTo(previous[index]);
+        assert.ok(travel < (age ? .10 : .001), action + ' teleported digit ' + index + ' by ' + travel);
+      }
+      assert.ok(clearance() > -.002, action + ' crosses the felt at ' + age);
+      if (age <= lower) {
+        for (const i of [0,1]) assert.ok(pad(i).distanceTo(edge(i)) < .025, 'hinge and pads lower together');
+      }
+      previous = current;
+    }
+    frame(deadline);
+    assert.equal(seat.shownCardAngle, 0);
+    if (action === 'CHECK') clearance(null, { righthandindex: p => p.y - TABLE_HEIGHT });
+    if (action === 'CHIP') assert.ok(pad(0).distanceTo(seat.chipAnchor) < .07);
+  }
   frame(contact);
   const approach = joint('righthand');
   frame(contact + separation);

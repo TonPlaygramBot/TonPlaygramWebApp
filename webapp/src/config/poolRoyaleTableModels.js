@@ -1,4 +1,4 @@
-import { POOL_ROYALE_CLOTH_VARIANTS } from './poolRoyaleClothPresets.js'
+import { POOL_ROYALE_CLOTH_VARIANTS, ROYAL_CLOTH_FINISH } from './poolRoyaleClothPresets.js'
 import { polyHavenThumb, swatchThumbnail } from './storeThumbnails.js'
 
 export const POOL_ROYALE_TABLE_MODEL_STORAGE_KEY = 'poolRoyaleTableModel'
@@ -96,9 +96,7 @@ const buildShowoodClothOptions = () =>
         textureKey: variant.id,
         sourceId: variant.sourceId,
         thumbnail: variant.thumbnail,
-        metalness: 0,
-        roughness: 1,
-        envMapIntensity: 0.16
+        ...ROYAL_CLOTH_FINISH
       })
       return acc
     }, {})

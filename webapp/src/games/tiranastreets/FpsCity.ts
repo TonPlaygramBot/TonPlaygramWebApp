@@ -91,6 +91,7 @@ export class FpsCity {
       buildings: WORLD.buildings.length, roads: WORLD.roads.length, assetErrors: [] as string[] };
     this.surfaceMaterials = new EnvironmentMaterials(loadAssets);
     this.landscape = new LandscapeVisuals(loadAssets, this.raceClearance);
+    this.landscape.lighting.paving=this.urbanRoads;
     this.group.add(this.landscape.group);
     const facadeExcluded=new Set([...resolveNativeLandmarks(WORLD).landmarks.map(l=>String(l.buildingId)),...ROCK_REPLACEMENT_IDS,...Object.keys(REFERENCE_BUILDINGS),...LANDMARK_REPLACED_IDS,...FUEL_CANOPY_IDS,...AGED_HOUSING_IDS]);
     this.realisticFacades=new RealisticFacadeLayer(WORLD,facadeExcluded,loadAssets,this.raceClearance);

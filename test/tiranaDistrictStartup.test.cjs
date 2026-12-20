@@ -299,3 +299,91 @@ test('first-frame asphalt follows a changed viewpoint even when other layers use
   assert.ok(Math.abs(roofAt(layer,89,500)[0].point.y-.09)<.00001);
  }finally{settings.runCityWork=run;layer.dispose();}
 });
+
+test('shared asphalt has one top at a narrow side street in either district order',()=>{
+ const road=(a,b,nodeA,nodeB,w,way,surface)=>({a,b,w,nodeA,nodeB,way,highway:'residential',tags:{surface}});
+ const left=road([3,20],[20,20],1,2,7,'major','asphalt');
+ const right=road([20,20],[44,20],2,3,7,'major','asphalt');
+ const side=road([20,20],[22,34],2,4,4,'minor','concrete');
+ for(const rows of [[left,right,side],[side,left,right]]){
+  const layer=roads(rows),d=layer.districts[0];
+  try{
+   layer.selectedDistricts.add(d);
+   for(const _ of layer.buildDistrict(d)){}
+   for(const [x,z] of [[20.5,21.85],[20.33,23.45],[20.33,23.55],[21.02,27.24]]){
+    const hits=roofAt(layer,x,z);
+    assert.equal(hits.length,1,'no second top or hole at '+x+','+z);
+    const styles=hits[0].object.geometry.attributes.corridorMaterial;
+    assert.equal(styles.getX(hits[0].face.a)%32,z<23.5?23:19);
+   }
+  }finally{layer.dispose();}
+ }
+});
+
+test('junction trim conserves the projected road union across mapped districts',async()=>{
+ const {WORLD}=await import('../webapp/src/games/tiranastreets/shared/world.mjs');
+ const {urbanDistance}=await import('../webapp/src/games/tirana-east/terrainCore.mjs');
+ const {roadRing,signedArea,subtractConvex,staticRoadBends,junctionCutSteps,cutJunctionStrip}=roadCore;
+ const bends=staticRoadBends(WORLD.roads),districts=new Map();
+ for(const road of WORLD.roads){
+  const {a,b}=road,key=Math.floor((a[0]+b[0])/1920)+':'+Math.floor((a[1]+b[1])/1920);
+  if(!districts.has(key))districts.set(key,[]);
+  districts.get(key).push(road);
+ }
+ function outside(p,masks){
+  let parts=[p];
+  for(const mask of masks)parts=parts.flatMap(part=>subtractConvex(part,mask));
+  return parts.reduce((sum,p)=>sum+Math.abs(signedArea(p)),0);
+ }
+ let affected=0,joined=0,removed=0,residual=0;
+ const flat=([x,z])=>urbanDistance(x,z)===0;
+ for(const rows of districts.values()){
+  const gen=junctionCutSteps(rows,bends,flat);
+  let step=gen.next();while(!step.done)step=gen.next();
+  if(step.value.size)affected++;
+  for(const [r,masks] of step.value){
+   const ring=roadRing(r,r.w,.06,bends);
+   if(!ring.every(flat))continue;
+   const expected=outside(ring,masks);
+   removed+=Math.abs(signedArea(ring))-expected;
+   const batch={positions:[],indices:[],styles:[]};
+   const style=corridorMaterials.streetSurfaceStyle(r);
+   const projection=corridorMaterials.streetProjection(r,style);
+   streetSampling.appendStreetStrip(batch,ring,r.w,.09,style,projection);
+   cutJunctionStrip(batch,0,masks,.09,style,projection);
+   assert.equal(batch.styles.length/2,batch.positions.length/3);
+   let area=0;
+   for(let i=0;i<batch.indices.length;i+=3){
+    const tri=batch.indices.slice(i,i+3).map(j=>[batch.positions[j*3],batch.positions[j*3+2]]);
+    const a=-signedArea(tri);
+    assert.ok(a>=-1e-7,r.id);
+    area+=a;residual+=Math.abs(a-outside(tri,masks));
+   }
+   assert.ok(Math.abs(area-expected)<1e-5,r.id);
+   joined++;
+  }
+ }
+ assert.ok(affected>65&&joined>4000&&removed>50000);
+ assert.ok(residual<.0001);
+});
+
+test('junctions keep independently streamed, unverified and elevated road strips intact',()=>{
+ const left={a:[-17,0],b:[0,0],w:7,way:1,nodeA:1,nodeB:2};
+ const right={a:[0,0],b:[19,0],w:7,way:1,nodeA:2,nodeB:3};
+ const branch={a:[0,0],b:[0,13],w:4,way:2,nodeA:2,nodeB:4};
+ const cuts=(rows,flat=()=>true)=>{
+  const gen=roadCore.junctionCutSteps(rows,roadCore.roadBendCaps(rows),flat);
+  let out=gen.next();while(!out.done)out=gen.next();
+  return out.value;
+ };
+ const rows=[left,right,branch],snapshot=structuredClone(rows);
+ assert.equal(cuts(rows).get(branch).length,2);
+ assert.equal(cuts(rows,([x])=>x>=-12).size,0,'through road leaves the terrain plane');
+ assert.equal(cuts([left,branch]).size,0,'other half of junction still unloaded');
+ assert.equal(cuts([left,{...right,way:3},branch]).size,0,'unrelated through roads');
+ for(const patch of [{nodeA:null},{nodeA:5},{w:7},{a:[0,.05]},{walk:true},{layer:1},
+  {tunnel:true},{bridge:true},{cycle:true},{tags:{covered:'yes'}},{b:[10,1]}]){
+  assert.equal(cuts([left,right,{...branch,...patch}]).size,0,JSON.stringify(patch));
+ }
+ assert.deepEqual(rows,snapshot);
+});

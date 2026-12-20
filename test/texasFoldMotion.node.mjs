@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import * as T from '../webapp/node_modules/three/build/three.module.js';
 import {
   clearTexasFoldSlot, createTexasFoldPile, flatOrientation, foldPosition, holePosition,
-  placeCard, placeFoldedCard, seatSurface, TEXAS_FOLD_TIMING, texasHoleCardFace
+  placeCard, placeFoldedCard, seatSurface, TEXAS_FOLD_TIMING, texasHoleCardFace, updateTexasCardPeek
 } from '../webapp/src/pages/Games/shared/texasSurface.js';
+import { runTexasCharacterPoseAction } from '../webapp/src/pages/Games/shared/texasOpponents.js';
 import { texasActionPhase } from '../webapp/src/pages/Games/shared/texasSeatAssets.js';
 
 globalThis.requestAnimationFrame ??= () => 0;
@@ -135,4 +136,60 @@ test('a lower seat folding 180 ms later does not snap or restart the first pair'
     assert.equal(mesh.userData.foldHand, undefined);
     assert.equal(mesh.userData.foldLayer, undefined);
   });
+});
+
+test('a fold puts down a raised hand before release, including skipped frames and reduced motion', t => {
+  let id = 0;
+  const ticks = new Map();
+  t.mock.method(globalThis, 'requestAnimationFrame', fn => { ticks.set(++id, fn); return id; });
+  t.mock.method(globalThis, 'cancelAnimationFrame', key => ticks.delete(key));
+  const pile = new T.Vector3(.08, 1.36, -.2);
+  for (const scenario of ['normal', 'slow', 'reduced', 'cancelled']) {
+    const seat = seatSurface(3, 7);
+    const flat = flatOrientation(seat.forward);
+    seat.cardMeshes = [0,1].map(index => {
+      const mesh = new T.Object3D();
+      placeCard(mesh, holePosition(seat,index), seat.forward);
+      return mesh;
+    });
+    runTexasCharacterPoseAction(seat, 'INSPECT');
+    updateTexasCardPeek(seat, seat.pokerActionAt + 850, false);
+    const raised = seat.cardMeshes.map(mesh => mesh.position.clone());
+    runTexasCharacterPoseAction(seat, 'FOLD');
+    seat.folded = true;
+    const { release, separation, slide } = TEXAS_FOLD_TIMING;
+    seat.cardMeshes.forEach((mesh,index) => {
+      mesh.userData.face = 'back';
+      placeFoldedCard(mesh,seat,index,pile,index,seat.forward,seat.pokerActionAt);
+      assert.ok(mesh.position.distanceTo(raised[index]) < 1e-6);
+    });
+    const frame = age => {
+      const now = seat.pokerActionAt + age;
+      const work = [...ticks.values()];
+      ticks.clear();
+      for (const tick of work) tick(now);
+      updateTexasCardPeek(seat,now,scenario === 'reduced');
+    };
+    if (scenario !== 'slow') {
+      frame(54);
+      for (const mesh of seat.cardMeshes) {
+        assert.equal(mesh.userData.face, 'back');
+        const expected = scenario === 'reduced' ? 0 : Math.PI / 6;
+        assert.ok(Math.abs(mesh.quaternion.angleTo(flat) - expected) < 1e-6);
+      }
+      frame(release - 1);
+      seat.cardMeshes.forEach((mesh,index) => assert.ok(mesh.position.distanceTo(holePosition(seat,index)) < 1e-6));
+    }
+    if (scenario === 'cancelled') {
+      seat.cardMeshes.forEach(mesh => placeCard(mesh,pile,seat.forward));
+      assert.equal(ticks.size, 0);
+    }
+    frame(release + separation + slide + 1);
+    assert.equal(ticks.size, 0);
+    assert.equal(seat.regrip, null);
+    seat.cardMeshes.forEach((mesh,index) => {
+      const expected = scenario === 'cancelled' ? pile : foldPosition(pile,index);
+      assert.ok(mesh.position.distanceTo(expected) < 1e-6, 'stale hinge cannot rewind the slide');
+    });
+  }
 });

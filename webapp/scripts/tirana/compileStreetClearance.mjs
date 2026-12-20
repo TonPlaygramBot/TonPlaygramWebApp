@@ -1,6 +1,7 @@
-// Offline spatial checks. Only rejected sites are needed in the game.
+// Offline spatial checks. Ship only exclusions, fitted estimates and the rack inventory.
 import {readFileSync,writeFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
+import {fitLampBases} from './fitLampBases.mjs';
 import {resolveLampOwners,streetFixtureClearance} from './streetFixtureClearance.mjs';
 import {WORLD} from '../../src/games/tiranastreets/shared/world.mjs';
 import {streetPropCandidates} from '../../src/games/tiranastreets/shared/streetDressing.mjs';
@@ -35,21 +36,25 @@ export function compileStreetClearance() {
   const hiddenLampNodes=[...new Set([...mappedIds,...staticLamps.map(p=>p.id)])]
     .filter(id=>!litIds.has(id)&&!decorativeIds.has(id));
   const hiddenLampPositions=rejected.filter(p=>p.sourceNodeId==null).map(siteKey);
-  const visible=[...lamps,...staticLamps.filter(p=>decorativeIds.has(p.id))];
-  const poles=spatialIndex(visible,p=>[p.x,p.z,p.x,p.z],32);
+  const original=[...lamps,...staticLamps.filter(p=>decorativeIds.has(p.id))];
+  const poles=spatialIndex(original,p=>[p.x,p.z,p.x,p.z],32);
   const props=streetPropCandidates();
   const walking=walkingClearance(WORLD.roads);
   const hiddenStreetObjects=props.filter(p=>walking.blocked(p)||conflict(p,p.radius) ||
     poles(p.x,p.z,p.radius+.23).some(q=>Math.hypot(q.x-p.x,q.z-p.z)<p.radius+.23))
     .map(p=>p.name+'@'+siteKey(p));
   const hidden=new Set(hiddenStreetObjects);
-  const racks=publicRacks(conflict,visible,props.filter(p=>!hidden.has(p.name+'@'+siteKey(p))),walking);
+  const retained=props.filter(p=>!hidden.has(p.name+'@'+siteKey(p)));
+  const racks=publicRacks(conflict,original,retained,walking);
+  const {visible,moved,omitted}=fitLampBases(WORLD,original,retained,racks,walking,conflict);
+  hiddenLampPositions.push(...omitted);
   // Preserve individually mapped trunks even where an estimated path
   // width intersects them. Only remove procedurally spaced infill.
   const infill=allTrees.filter(t=>['mapped-tree-row','estimated-area-canopy'].includes(t.zone));
   const hiddenInfillTrees=infill.filter(p=>['path','crossing'].includes(conflict(p,Math.max(.27,p.crown*.045)))).map(p=>p.id);
   const summary={
-    lampCandidates:LAMP_CANDIDATES.length,illuminated:lamps.length,
+    lampCandidates:LAMP_CANDIDATES.length,illuminated:lamps.length-omitted.length,
+    estimatedRefitted:moved.size,estimatedNoRoom:omitted.length,
     duplicateNodes:staticLamps.filter(p=>mappedIds.has(p.id)).length,
     duplicateKeptOnce:staticLamps.filter(p=>litIds.has(p.id)).length,
     mappedLights:litIds.size,staticBefore:staticLamps.length,staticAfter:decorativeIds.size,
@@ -69,7 +74,9 @@ export function compileStreetClearance() {
   }
   code+='// Public rack node, X, Z, type, capacity, representative yaw and paving height.\n';
   code+='export const publicRackRows=[\n'+racks.map(p=>'  '+JSON.stringify(p)).join(',\n')+'\n];\n';
-  return {code,summary,conflict,visible,racks,walking};
+  code+='// Estimated pole key and fitted game coordinates along the same street.\n';
+  code+='export const fittedLampBases=new Map([\n'+[...moved].map(p=>'  '+JSON.stringify(p)).join(',\n')+'\n]);\n';
+  return {code,summary,conflict,visible,racks,walking,original,moved,omitted};
 }
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url) {
   const {code,summary}=compileStreetClearance();

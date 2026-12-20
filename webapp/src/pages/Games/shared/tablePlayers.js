@@ -183,6 +183,63 @@ function armFor(root, bones, side, frame, tile, handStyle) {
   };
 }
 
+// Latch each outside piece in chair space. Domino rebuilds its meshes
+// when a tile leaves, so retaining mesh references loses the pickup pose.
+function rackEdge(entry, tile, side) {
+  const surface = { normal: v(), offset: v(), relative: q(), point: v() };
+  const piece = { height: 0, rotation: q() };
+  const next = v(), along = v();
+  const prior = { point: v(), rotation: q(), height: 0 };
+  let held = false, started;
+  return (mesh, active, play, phase) => {
+    // Open from the old edge, not the newly reflowed row. The throwing
+    // hand uses the departing piece through release, then finds its new slot.
+    if (active && play && phase < .7) return held && phase < .1 ? surface : null;
+    if (!active && play && started !== entry.action.at) {
+      started = entry.action.at;
+      prior.height = held ? piece.height : 0;
+      prior.point.copy(surface.point);
+      prior.rotation.copy(piece.rotation);
+    }
+    if (!mesh?.visible) {
+      // The last mesh has moved to the placement animation. Release its
+      // old corner gradually until the throwing hand takes the weight.
+      if (!active && play && held && entry.handCount === 0 && phase < grip) return surface;
+      held = false;
+      return null;
+    }
+    next.copy(mesh.position).applyMatrix4(entry.inverse);
+    // Never reach after a distant deal or catch a tile while still in flight.
+    if (Math.abs(next.x) > .37 || next.z < .3 || next.z > .51 ||
+        next.y < .38 || next.y > .5) {
+      held = false;
+      return null;
+    }
+    const geometry = mesh.geometry;
+    if (!tile && geometry && !geometry.boundingBox) geometry.computeBoundingBox?.();
+    const bounds = geometry?.boundingBox;
+    const height = tile ? 2 * mesh.scale.y : bounds
+      ? (bounds.max.y - bounds.min.y) * mesh.scale.y : entry.action?.surface?.height;
+    if (!(height > 0)) return null;
+    const settle = prior.height && play && !active ? step(phase, 0, .16) : 1;
+    surface.point.lerpVectors(prior.point, next, settle);
+    piece.rotation.slerpQuaternions(prior.rotation, mesh.quaternion, settle);
+    piece.height = T.MathUtils.lerp(prior.height, height, settle);
+    held = !!gripSurface(entry, piece, tile, surface);
+    if (!held) return null;
+    along.set(1, 0, 0).applyQuaternion(surface.relative);
+    if (tile) {
+      // A narrow rack still needs clearance beneath the curled little finger.
+      const h = piece.height / entry.frame.scale.y;
+      surface.offset.set(0, Math.min(h * .35, Math.max(.028, h * .16)), 0).applyQuaternion(surface.relative);
+      surface.offset.addScaledVector(along, side * Math.sign(along.x) * h * .15);
+    } else {
+      surface.offset.addScaledVector(along, side * Math.sign(along.x) * .032);
+    }
+    return surface;
+  };
+}
+
 function poseActor(entry, tile) {
   const { root, bones } = entry.actor;
   const { frame, index } = entry;
@@ -196,8 +253,9 @@ function poseActor(entry, tile) {
   const launchAxis = new T.Vector3(0.21, -0.11, 0.97).normalize();
   const openPalmAxis = new T.Vector3(-0.24, 0.25, 0.94).normalize();
   const tileGrip = {}, braceGrip = {}, catchGrip = {};
-  const edgeSurface = { normal: v(), offset: v(), relative: q() };
-  const edgePiece = { rotation: null, height: 0 };
+  const leftEdge = rackEdge(entry, tile, 1), rightEdge = rackEdge(entry, tile, -1);
+  const holdingGrip = {}, fingers = ['thumb', 'index', 'middle', 'ring', 'pinky'];
+  const edgeRoll = tile ? -.475 : -.045;
   const passGrip = { wristRoll: 0, thumb: 0, index: 0, support: 0 };
   const support = v(),
     rest = v(),
@@ -206,7 +264,7 @@ function poseActor(entry, tile) {
     dir = v();
   const handStyle = entry.handStyle;
   let previousTime, attention = 0;
-  return (now, active, still, edge) => {
+  return (now, active, still, first, last) => {
     const move = entry.action;
     const phase = move ? T.MathUtils.clamp((now - move.at) / move.duration, 0, 1) : 0;
     const reach = move && !still ? step(phase, 0, 0.42) * (1 - step(phase, 0.56, 1)) : 0;
@@ -275,23 +333,18 @@ function poseActor(entry, tile) {
     braceAxis.x += (tile ? .16 : -.4) * support.x;
     braceAxis.normalize();
     rest.set(span * sign, height + .005 * brace, T.MathUtils.lerp(gripRest?.leftZ ?? slot, slot, relax));
-    // The surviving hand may already have reflowed after the play. Follow
-    // its outside mesh through that animation, including the mirrored rack.
-    let edgeGrip;
-    if (brace && move.surface && edge?.visible) {
-      edgePiece.rotation = edge.quaternion;
-      edgePiece.height = tile ? 2 * edge.scale.y : move.surface.height;
-      edgeGrip = gripSurface(entry, edgePiece, tile, edgeSurface);
-      if (edgeGrip) {
-        if (tile) edgeGrip.offset.multiplyScalar(.5);
-        else {
-          dir.set(1, 0, 0).applyQuaternion(edgeGrip.relative);
-          edgeGrip.offset.addScaledVector(dir, Math.sign(dir.x) * .032);
-        }
-        rest.lerp(gripTarget.copy(edge.position).applyMatrix4(entry.inverse), brace);
-      }
+    // The support hand carries the remaining pieces all the way back to
+    // rest. Give a single piece to one hand instead of overlapping two grips.
+    const leftContact = leftEdge(last, leftHanded, play && !still, phase);
+    const rightContact = rightEdge(first, !leftHanded, play && !still, phase);
+    const edgeGrip = leftHanded ? rightContact : leftContact;
+    const returning = leftHanded ? leftContact : rightContact;
+    const supportWeight = empty ? 1 - step(phase, 0, grip) : 1;
+    if (edgeGrip) {
+      rest.lerp(edgeGrip.point, supportWeight);
+      braceGrip.wristRoll = T.MathUtils.lerp(braceGrip.wristRoll, edgeRoll, supportWeight);
     }
-    braceGrip.opposition = edgeGrip ? (tile ? .82 : .96) * brace : 0;
+    braceGrip.opposition = edgeGrip ? (tile ? .82 : .96) * supportWeight : 0;
     braceHand(rest.add(support), braceAxis, braceGrip.support, braceGrip, edgeGrip);
     rest.set(-span * sign, height, slot);
     point.copy(rest);
@@ -401,7 +454,30 @@ function poseActor(entry, tile) {
       pinch = passGrip;
     }
     const restWeight = play && !still ? step(phase, .61, 1) : 1 - turnPalm;
-    activeHand(point, dir, curl, pinch, move?.surface, palmRest * restWeight);
+    const regrip = still || !move ? 1 : play
+      ? 1 - step(phase, 0, .1) + step(phase, .7, 1)
+      : pass ? 1 - step(phase, .03, .23) + step(phase, .75, 1)
+      : 1 - step(phase, .22, .42) + step(phase, .92, 1);
+    if (returning && regrip > 0) {
+      point.lerp(gripTarget.copy(returning.point).add(support), regrip);
+      holdingGrip.opposition = T.MathUtils.lerp(pinch?.opposition ?? 0, tile ? .82 : .96, regrip);
+      holdingGrip.wristRoll = T.MathUtils.lerp(pinch?.wristRoll ?? 0, edgeRoll, regrip);
+      holdingGrip.spread = (pinch?.spread ?? 0) * (1 - regrip);
+      holdingGrip.aperture = pinch?.aperture;
+      for (const finger of fingers) {
+        holdingGrip[finger] = T.MathUtils.lerp(pinch?.[finger] ?? pinch?.support ?? curl, baseCurl, regrip);
+      }
+      pinch = holdingGrip;
+    }
+    if (!still && (play || pass) && (first || last)) {
+      // Route the thumb around the exposed edge before opening and
+      // before closing again. A straight lerp pushes it through the fan.
+      const leave = pass ? step(phase, 0, .12) * (1 - step(phase, .24, .44))
+        : step(phase, 0, .085) * (1 - step(phase, .09, grip)) * .54;
+      const clear = step(phase, .56, .78) * (1 - step(phase, .9, 1));
+      point.x -= sign * (tile ? .104 : .153) * (leave + clear);
+    }
+    activeHand(point, dir, curl, pinch, pinch === holdingGrip ? returning : move?.surface, palmRest * restWeight);
     if (phase >= 1) entry.action = null;
   };
 }
@@ -590,9 +666,10 @@ export function createTablePlayers({
       if (!seat.pose || !frame.visible || (!seat.action && tick === seat.last)) continue;
       seat.last = tick;
       if (tile) seat.handCount = players?.[seat.index]?.hand?.length;
-      const remaining = !seat.isLocal && seat.action?.type === 'PLAY' && players?.[seat.index]?.hand;
-      const edge = remaining?.length && meshFor?.(remaining[seat.action.leftHanded ? 0 : remaining.length - 1]);
-      seat.pose(now, current === seat.index, !!motion?.matches, edge);
+      const remaining = !seat.isLocal && players?.[seat.index]?.hand;
+      const first = remaining?.length > 1 && meshFor?.(remaining[0]);
+      const last = remaining?.length && meshFor?.(remaining[remaining.length - 1]);
+      seat.pose(now, current === seat.index, !!motion?.matches, first, last);
     }
   }
   function brace(index, now, out) {

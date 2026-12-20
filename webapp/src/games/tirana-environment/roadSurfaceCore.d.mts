@@ -16,3 +16,5 @@ export function generatedPavingRing(road:Road,caps?:BendCaps):number[][]|null;
 export function isConvex(ring:number[][]):boolean;
 export function signedArea(ring:number[][]):number;
 export function subtractConvex(subject:number[][],mask:number[][]):number[][][];
+export function junctionCutSteps(roads:readonly Road[],bends:BendCaps,onPlane:(point:number[])=>boolean):Generator<undefined,Map<Road,Polygon>>;
+export function cutJunctionStrip(batch:{positions:number[];styles:number[];indices:number[]},first:number,masks:Polygon,y:number,style:number,projection?:{x:number;z:number;bias:number}):void;

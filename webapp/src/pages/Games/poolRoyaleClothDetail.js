@@ -1,11 +1,60 @@
-import { Source } from 'three';
+import * as THREE from 'three';
 import { fillPoolCloth } from './poolRoyaleWeave.js';
+
+export const ROYAL_CLOTH_REPEAT = 1.52;
+export const ROYAL_CLOTH_BUMP = 0.64 * 1.52 * 1.34 * 1.26 * 1.18 * 1.12;
+
+const toRgb = (hex) => {
+  const color = new THREE.Color(hex ?? 0xffffff);
+  return {
+    r: Math.round(color.r * 255),
+    g: Math.round(color.g * 255),
+    b: Math.round(color.b * 255)
+  };
+};
+
+export function createRoyalClothMaps(preset, target, applyTextureDefaults) {
+  if (typeof ImageData === 'undefined') {
+    return { map: null, bump: null };
+  }
+  const SIZE = Math.min(target, 128);
+  const palette = preset.palette;
+  const shadow = toRgb(palette.shadow);
+  const base = toRgb(palette.base);
+  const accent = toRgb(palette.accent);
+  const highlight = toRgb(palette.highlight);
+  const sparkleScale = Number.isFinite(preset.sparkle) ? preset.sparkle : 1;
+  const strayScale = Number.isFinite(preset.stray) ? preset.stray : 1;
+
+  const image = new ImageData(SIZE, SIZE);
+  const weave = { shadow, base, accent, highlight, sparkleScale, strayScale };
+  fillPoolCloth(image.data, SIZE, weave, target / SIZE);
+
+  const colorMap = new THREE.CanvasTexture(image);
+  colorMap.colorSpace = THREE.SRGBColorSpace;
+  applyTextureDefaults(colorMap);
+  colorMap.userData.weave = weave;
+  colorMap.userData.tone = preset.id;
+
+  const bumpMap = new THREE.DataTexture(image.data, SIZE, SIZE, THREE.RGBAFormat);
+  applyTextureDefaults(bumpMap);
+
+  return { map: colorMap, bump: bumpMap, mapSource: 'procedural' };
+}
+
+export function applyRoyalClothLook(mat, option) {
+  if (mat.color && option?.color) mat.color.set(option.color);
+  if (mat.emissive && mat.color) mat.emissive.copy(mat.color).multiplyScalar(0.045);
+  if ('metalness' in mat) mat.metalness = option?.metalness ?? 0;
+  if ('roughness' in mat) mat.roughness = option?.roughness ?? mat.roughness ?? 1;
+  if ('envMapIntensity' in mat) mat.envMapIntensity = option?.envMapIntensity ?? 0;
+}
 
 // Keep each mesh's UV transforms, colour space and filters. WebGL textures
 // cannot be resized after upload, so release their old allocation first.
 function upgrade(materials, pixels, size) {
-  const image = new Source(new ImageData(pixels, size, size));
-  const relief = new Source({ data: pixels, width: size, height: size });
+  const image = new THREE.Source(new ImageData(pixels, size, size));
+  const relief = new THREE.Source({ data: pixels, width: size, height: size });
   for (const { map, bumpMap } of materials) {
     for (const texture of [map, bumpMap]) {
       if (!texture) continue;
