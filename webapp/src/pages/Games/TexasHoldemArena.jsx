@@ -30,7 +30,7 @@ import {
   TABLE_HEIGHT, TABLE_RADIUS, CARD_W, CARD_H, CARD_D, COMMUNITY_CARD_SCALE, CHIP_PITCH, TEXAS_CHIP_TIMING, texasChipReleasePoint,
   seatAngle, seatSurface, holePosition, createTexasFoldPile, clearTexasFoldSlot, potPilePosition, texasHoleCardFace,
   computePotAnchor, computeCommunitySlotPosition, flatOrientation, frameTexasSeat, frameTexasOverhead,
-  cancelCardMotion, placeCard, peekHand
+  cancelCardMotion, placeCard, peekHand, canPeekHand, updateTexasCardPeek, TEXAS_CARDS_TIMING
 } from './shared/texasSurface.js';
 import { FLAG_EMOJIS } from '../../utils/flagEmojis.js';
 import { AVATARS } from '../../components/AvatarPickerModal.jsx';
@@ -324,7 +324,7 @@ const TURN_INDICATOR_HEIGHT = 0.008 * MODEL_SCALE;
 const FRAME_TIME_CATCH_UP_MULTIPLIER = 3;
 const CAMERA_TURN_SNAP_EPSILON = THREE.MathUtils.degToRad(0.25);
 const CAMERA_TURN_DURATION_MS = 240;
-const DEAL_CARD_ANIMATION_MS = 340;
+const DEAL_CARD_ANIMATION_MS = TEXAS_CARDS_TIMING.contact;
 const DEAL_CARD_STEP_DELAY_MS = 90;
 
 const DRACO_DECODER_PATH = '/vendor/three/examples/jsm/libs/draco/gltf/';
@@ -4119,6 +4119,7 @@ function TexasHoldemArena({ search, onSceneError }) {
     handleResize();
 
     const frames = createArenaFramePacer();
+    const reducedMotion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
     const animate = (time) => {
       const three = threeRef.current;
       if (!three) {
@@ -4130,6 +4131,7 @@ function TexasHoldemArena({ search, onSceneError }) {
       if (appliedMs !== null) {
         const deltaSeconds = Math.max(0, Math.min(0.1, appliedMs / 1000));
         three.chipFactory.update(deltaSeconds, time);
+        for (const seat of seatGroups) updateTexasCardPeek(seat, time, reducedMotion?.matches);
         if (transitionFrame === null) applyHeadOrientation();
         turi.update(three.camera, headAnglesRef.current.yaw, time / 1000, overheadViewRef.current);
         opponents.update(time, overheadViewRef.current);
@@ -4253,6 +4255,7 @@ function TexasHoldemArena({ search, onSceneError }) {
       potDisplayRef.current = 0;
       potStack.visible = false;
       seatGroups.forEach((seat, index) => {
+        seat.pokerAction = null;
         seat.potContribution = 0;
         seat.lastBet = 0;
         chipFactory.setAmount(potSeatStacks[index], 0, { mode: 'stack' });
@@ -4305,12 +4308,13 @@ function TexasHoldemArena({ search, onSceneError }) {
         } else if (!prevPlayer?.hand?.[cardIdx] || prevPlayer.folded || enteringShowdown) {
           clearTexasFoldSlot(mesh);
           const deal = !state.showdown && !prevPlayer?.hand?.[cardIdx];
+          const startedAt = performance.now();
           if (deal && cardIdx === 1) {
             runTexasCharacterPoseAction(seat, 'CARDS');
-            seat.pokerActionAt += order * DEAL_CARD_STEP_DELAY_MS;
+            seat.pokerActionAt = startedAt + order * DEAL_CARD_STEP_DELAY_MS;
           }
           placeCard(mesh, holePosition(seat, cardIdx), seat.forward, deal ? {
-            deck: deckAnchor, duration: DEAL_CARD_ANIMATION_MS, delay: order * DEAL_CARD_STEP_DELAY_MS
+            deck: deckAnchor, startedAt, duration: DEAL_CARD_ANIMATION_MS, delay: order * DEAL_CARD_STEP_DELAY_MS
           } : {});
         }
       });
@@ -4357,6 +4361,8 @@ function TexasHoldemArena({ search, onSceneError }) {
           applyPotGain(betDelta);
         } else {
           runTexasCharacterPoseAction(seat, 'CHIP');
+          const rackSlots = seat.railLayout.perRow ** 2;
+          seat.wagerLift = Math.ceil(seat.chipStack.children.length / rackSlots) * chipFactory.chipHeight;
           chipFactory.animateTransfer(betDelta, {
             scene: arenaGroup,
             start: seat.chipAnchor,
@@ -4365,6 +4371,8 @@ function TexasHoldemArena({ search, onSceneError }) {
             startLayout: seat.railLayout,
             midLayout: seat.tableLayout,
             endLayout: { ...potLayout, ...POT_TRANSFER_LOCK_LAYOUT },
+            startLift: seat.wagerLift,
+            endLift: potSeatStacks[idx].children.length * chipFactory.chipHeight,
             contactTiming: { ...TEXAS_CHIP_TIMING, startedAt: seat.pokerActionAt },
             compactCarry: true,
             onComplete: applyPotGain
@@ -4547,12 +4555,14 @@ function TexasHoldemArena({ search, onSceneError }) {
     }
     if (typeof focusIndex !== 'number') return;
     const seat = three.seatGroups?.[focusIndex];
+    const inspect = canPeekHand(seat) && !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches &&
+      (!seat.pokerAction || performance.now() - seat.pokerActionAt >= TEXAS_CARDS_TIMING.duration);
     if (seat?.isHuman) {
       resetCameraToStartView();
-      peekHand(seat);
+      if (inspect) peekHand(seat);
       return;
     }
-    peekHand(seat);
+    if (inspect) runTexasCharacterPoseAction(seat, 'CARDS');
     turnCameraTowardsSeat(focusIndex, { animate: true });
   }, [
     sceneReady,

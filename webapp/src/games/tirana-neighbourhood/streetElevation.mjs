@@ -1,5 +1,6 @@
 // Visual approximations of the street-facing upper storeys only. Edge indices
-// are bound to the checked footprints. See docs/tirana-street-elevations.md.
+// are bound to the checked footprints. See docs/tirana-reviewed-street-fronts.md,
+// docs/tirana-reviewed-corner-port.md and docs/tirana-west-lake-fronts.md.
 // All parts share the existing cell trim batch. No additional textures.
 export function streetElevation(building, length, rows, start) {
  const parts=[];
@@ -48,6 +49,19 @@ export function streetElevation(building, length, rows, start) {
  };
  const cap=(color)=>band(h-.10,.15,.16,.34,color);
  const upper=fn=>rows.forEach(({y},i)=>{if(i>0)fn(y,i);});
+ const shutter=(u,y,w,drop,color)=>{
+  add(u,y+.83-drop/2,.224,w,drop,.038,color);
+  parts[parts.length-1].surface=2;
+  add(u,y+.83-drop,.247,w,.052,.034,0x8b8479);
+ };
+ const terrace=(u,y,w,slab,rail,open=false)=>{
+  add(u,y-1.39,.31,w,.15,.63,slab);
+  if(!open)add(u,y-1.11,.55,w,.43,.12,slab);
+  for(const dy of open?[-1.20,-1.00,-.80,-.59]:[-.84,-.59])add(u,y+dy,.55,w,.044,.05,rail);
+  const sections=Math.ceil(w/1.38);
+  for(let j=0;j<=sections;j++)
+   add(u+(j/sections-.5)*(w-.08),y-(open?.95:.74),.55,.04,open?.76:.35,.05,rail);
+ };
 
  // Keep the low-detail projection visible until this whole cell is ready.
  // The backing then covers baked windows including the ones between bays.
@@ -56,6 +70,143 @@ export function streetElevation(building, length, rows, start) {
  const skinHeight=h-.04-bottom;
  parts.push({u:length/2,y:bottom+skinHeight/2,z:.04,w:length-.018,h:skinHeight,d:.084,color:wall});
  switch(id){
+  case '1184338118':{ // Bajram Curri. Violet plaster and continuous pale string courses.
+   const bays=16,step=length/bays;
+   upper((y,i)=>{
+    band(y-1.31,.12,.13,.23,light);
+    for(let j=0;j<bays;j++){
+     const u=(j+.5)*step,wide=j%4===0||j%4===3;
+     pane(u,y,wide?2.59:1.67,1.88,light,glass);
+     if(!wide&&((i===2&&j%4===1)||(i===3&&j%4===2)))shutter(u,y,1.51,i===2?.75:1.43,0xc4beb6);
+     if(!wide&&i===2&&j%4===1)condenser(u,y-1.10,false);
+    }
+   });
+   cap(0x685650);
+   break;
+  }
+  case '1539134582':{ // Delvina. The short return beside the blue balcony sign.
+   upper((y,i)=>{
+    const left=.36*length,right=.77*length;
+    pane(left,y,1.68);
+    pane(right,y,i===3?3.31:1.85,1.86);
+    if(i===3){
+     shutter(left,y,1.52,1.13,0xa76040);
+     awning(right,y+.16,3.75,0xd9cdb7);
+    }
+    if(i===4){
+     shutter(left,y,1.52,.65,0x506155);
+     shutter(right,y,1.69,.67,0x506155);
+     condenser(right-.43,y-1.10,true);
+    }
+    if(i===5)for(const u of [left,right]){
+     add(u,y-.78,.28,1.89,.23,.25,0x835e4a);
+     add(u,y-.59,.28,1.79,.16,.19,0x697351);
+    }
+   });
+   cap(0x85776d);
+   break;
+  }
+  case '380042288':{ // AMF. Single vertical stack and pale projecting corner panel.
+   const frame=0xbebdb7;
+   upper(y=>pane(.45*length,y,1.68,2.05,frame,shade));
+   add(.83*length,bottom+skinHeight/2,.115,.324*length,skinHeight,.21,frame);
+   add(.83*length,bottom+skinHeight/2,.23,.292*length,skinHeight-.43,.04,light);
+   cap(light);
+   break;
+  }
+  case '480743939':{ // Selim Brahja. The iron rail continues around the corner.
+   const y=rows[1].y,gable=start===0;
+   for(const f of gable?[.23,.49,.75]:[.31,.61])
+    pane(f*length,y,gable?1.78:2.12,2.19,0x695447,shade);
+   terrace(length/2,y,length-.08,wall,0x493e38);
+   band(h-.13,.30,.21,.6,0x6c6f6e);
+   break;
+  }
+  case '1267688573':{ // Ali Demi. Plain brick return with a slim window stack.
+   parts[0].surface=1;
+   upper(y=>{
+    pane(.28*length,y,1.51,1.68,0xbdb4a8);
+    pane(.64*length,y,1.55,1.72,0xc6bdb1);
+   });
+   cap(0x79665a);
+   break;
+  }
+  case '449530204':{ // Zhan d’Ark. The edge runs from the gap back towards the bridge.
+   const ochre=0xcaad78;
+   upper((y,i)=>{
+    if(i===1){
+     const step=length/6;
+     for(let j=0;j<6;j++)pane((j+.5)*step,y,step-.04,2.25,dark,glass);
+     band(y+1.22,.30,.15,.55,dark);
+     return;
+    }
+    for(const f of [.31,.77]){
+     const u=f*length,w=length*.286;
+     if(i===6||(i===4&&f<.5)){
+      pane(u,y,w-.56,2.23,ochre,shade);
+      terrace(u,y,w,ochre,0x625d51);
+     }else pane(u,y,w,1.79,0xd5cdbf,glass);
+     if(i===5&&f<.5)awning(u,y+.18,w,0x97846e);
+    }
+    pane(length*.081,y,1.04,1.38);
+    if(i===3||i===5||i===7)condenser(length*.139,y-.42,false);
+   });
+   break;
+  }
+  case '1307773703':{ // Dafinave. The two blue terraces step out below the cream top floor.
+   const cream=0xe0d3ba,blue=0x739eb7,wood=0x634f43;
+   upper((y,i)=>{
+    if(i===3)band(y-.08,.05,3,.099,cream);
+    for(const f of [.31,.55,.79]){
+     if(i===1&&f>.7)continue;
+     pane(length*f,y,1.92,2.07,wood,f===.55?glass:shade);
+     if(i===2&&f!==.55)shutter(length*f,y,1.76,.95,0x997a5f);
+    }
+    const span=i===1?.70:.98;
+    terrace(length*span/2+.06,y,length*span,i===3?light:blue,i===3?dark:light);
+    if(i===2){
+     for(const f of [.42,.69])condenser(length*f,y+.81,false);
+     band(y+1.27,.29,.12,.58,0x905746);
+    }
+   });
+   band(h-.13,.32,.19,.65,0x844c3e);
+   break;
+  }
+  case '1232994921':{ // Shtjefen Gjecovi. Pale tiles, narrow lights and recessed balconies.
+   const joint=0xaa9383,brick=0x9d604a;
+   add(.035*length,bottom+skinHeight/2,.045,.069*length,skinHeight,.084,brick);
+   for(let j=1;j<8;j++)add(length*j/8,bottom+skinHeight/2,.019,.033,skinHeight,.045,joint);
+   upper((y,i)=>{
+    for(const dy of [-1.27,.33])band(y+dy,.02,.035,.048,joint);
+    pane(length*.135,y,1.38,2.22,joint,shade);
+    for(const dy of [-1.05,-.86,-.67])add(length*.135,y+dy,.27,1.52,.044,.05,light);
+    for(const f of [.25,.43,.565,.685,.89]){
+     const w=f===.43||f===.565?1.02:1.94;
+     pane(length*f,y,w,1.88,0xd7caba,glass);
+     if(i===2&&(f===.25||f===.685||f===.89))shutter(length*f,y,w-.16,f===.685?.81:1.46,0xbcb5a8);
+    }
+   });
+   break;
+  }
+  case '1317722127':{ // Pjetër Budi. Paired balconies and green piers on the street wall.
+   const red=0xa35041;
+   for(const f of [.21,.405,.663,.904]){
+    const u=f*length,w=.151*length;
+    add(u,bottom+skinHeight/2,.05,w,skinHeight,.096,red);
+    parts[parts.length-1].surface=1;
+    upper((y,i)=>{
+     pane(u,y,w*.7,2.09,light,shade);
+     terrace(u,y,w+.18,light,0x66645e,true);
+     if(i===1&&f===.21)awning(u,y+.08,w+.11,0xd2c0ac);
+    });
+   }
+   upper((y,i)=>{
+    for(const f of [.056,.535,.784])pane(length*f,y,1.73,1.62);
+    if(i===1)shutter(length*.535,y,1.57,1.40,0xd9d4c8);
+    if(i===1||i===2)condenser(length*.727,y-.21,false);
+   });
+   break;
+  }
   case '1176728866':
   case '1176728867':{ // Dritan Hoxha. Narrow white ribs run down both street ends.
    const west=id==='1176728867',bays=west?10:9,step=length/bays;

@@ -18,11 +18,11 @@ Three.js receives two slopes per instance on edge, cycle-bed and cycle-edge batc
 | Samples replaced by the existing cycle border | 1,049 |
 | Samples combined with a contiguous neighbour | 401,226 |
 | White edge instances retained in the city index | 240,581 |
-| Joined pairs of white edge ends | 14,450 |
+| Joined pairs of white edge ends | 41,443 |
 | Lane bends with matched cycle offsets | 92 |
 | Other matching cycle path bends | 256 |
 | White edge instances in a 220 m radius at the bend | 681 of 1,200 slots |
 
-The cycle counts are measured before individual crossing and visibility cuts. The index figures measure geometry and selection workload. They do not measure frame rate, total visible city area or actual on-street markings.
+The [local street joins](tirana-arterial-joins.md#local-streets) connect 26,993 additional pairs, up from 14,450. The sample, cycle ownership and white edge instance counts are unchanged. The cycle counts are measured before individual crossing and visibility cuts. The index figures measure geometry and selection workload. They do not measure frame rate, total visible city area or actual on-street markings.
 
 Reproduce the counts using `node --test --test-isolation=none test/tiranaPaintJoins*.test.mjs`. Run `npm run test:navigation --prefix webapp -- PaintJoins.navigation PriorityStencils.navigation CrossingApproaches.navigation CentralCycleways.navigation` to test Three.js batches, cap resets and race exclusions.

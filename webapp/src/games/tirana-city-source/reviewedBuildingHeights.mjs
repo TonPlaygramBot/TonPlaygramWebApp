@@ -1,4 +1,5 @@
 import {REVIEWED_CORNER_LEVELS} from './reviewedCornerLevels.mjs';
+import {REVIEWED_STREET_LEVELS} from './reviewedStreetLevels.mjs';
 import {REVIEWED_WEST_LAKE_LEVELS} from './reviewedWestLakeLevels.mjs';
 import {PHOTO_CHECKED_OCCUPANCY,REVIEWED_INDOOR_LEVELS} from './reviewedIndoorLevels.mjs';
 // © OpenStreetMap contributors, ODbL 1.0. Reviewed against the archived
@@ -9,6 +10,7 @@ import {PHOTO_CHECKED_OCCUPANCY,REVIEWED_INDOOR_LEVELS} from './reviewedIndoorLe
 export const REVIEWED_BUILDING_HEIGHTS=Object.freeze({
  ...REVIEWED_INDOOR_LEVELS,
  ...REVIEWED_CORNER_LEVELS,
+ ...REVIEWED_STREET_LEVELS,
  ...REVIEWED_WEST_LAKE_LEVELS,
  ...PHOTO_CHECKED_OCCUPANCY,
  '404972899':{previous:12,anchor:[288.24,-222.82],vertices:65,version:4,levels:17,

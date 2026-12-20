@@ -1,7 +1,8 @@
 import * as THREE from 'three';
+import { tableHandBones } from './tableHandPose.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { humanoidBones } from '../../../games/tiranastreets/street-career/humanoidRig.mjs';
-import { releaseModel, cushionHeight, texasActionPhase, applyTexasHandAction, texasStandingShoeProfile, plantTexasSeatedShoes } from './texasSeatAssets.js';
+import { releaseModel, cushionHeight, texasActionLean, texasActionPhase, applyTexasHandAction, texasStandingShoeProfile, plantTexasSeatedShoes } from './texasSeatAssets.js';
 import { TURI_CHARACTER } from '../../../config/playerCharacter.js';
 import { createRestoredSeatedHumanActor } from './seatedHumanActors.js';
 
@@ -66,9 +67,11 @@ export function createTexasTuriSeat({
         obj.frustumCulled = false;
         obj.raycast = () => {};
       });
-      model.bones = humanoidBones(model.actor);
+      model.bones = tableHandBones(humanoidBones(model.actor));
       if (floor) model.shoes = texasStandingShoeProfile(template);
-      model.hands = applyTexasHandAction(model.actor, model.bones);
+      model.hands = applyTexasHandAction(model.actor, model.bones, { referenceFold: true });
+      model.spine = model.bones.get('spine');
+      model.spineX = model.spine.rotation.x;
       mount.visible = false;
       refit();
       return model;
@@ -123,11 +126,14 @@ export function createTexasTuriSeat({
       camera.quaternion.slerp(centered.setFromRotationMatrix(framing),reveal);
     }
     const frame = reduced?.matches ? 0 : Math.floor(seconds*24);
-    if (frame === lastFrame) return;
+    const phase = texasActionPhase(current,seconds*1000,reduced?.matches);
+    if (!phase && frame === lastFrame) return;
     lastFrame = frame;
     const {rig} = model;
     const t = frame/24;
-    model.hands(current.pokerAction,texasActionPhase(current,seconds*1000,reduced?.matches),mount,0,current);
+    const lean = texasActionLean(current,phase);
+    model.spine.rotation.x = model.spineX + lean * (current.pokerAction === 'CHIP' ? 1.14 : 1);
+    model.hands(current.pokerAction,phase,mount,0,current);
     rig.head.rotation.x = rig.saved.get(rig.head).rotation.x + .074 + .021*Math.sin(t*1.54);
     rig.head.rotation.y = rig.saved.get(rig.head).rotation.y + .12*Math.sin(t*.94);
   }

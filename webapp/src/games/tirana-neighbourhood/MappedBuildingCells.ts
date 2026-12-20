@@ -12,6 +12,7 @@ import * as T from 'three';
 import {CellWorkQueue} from './cellWorkQueue.mjs';
 import {sourceSurfaceClass,installFacadePhotomaterials} from './facadePhotomaterials';
 import {appendBuildingShell,shellGeometry,type ShellBatch} from './buildingShell';
+import {hasSelimGable} from './selimGable';
 import {allRoof,resolveExterior,sourceBuildingColour,splitRestaurant,windowRows,taggedRoofColour} from './buildingAppearance';
 import {reviewedFrontage} from './reviewedFrontage.mjs';
 import {installStreetTrimFinish,streetTrimUv} from './streetTrimFinish';
@@ -309,7 +310,14 @@ export class MappedBuildingCells {
   for(const source of buildings){
    const original=resolveExterior(source);
    const base=buildingGround(original.foundation??original),b={...original,h:original.h+base,minHeight:(original.minHeight||0)+base};
-   if(!detailOnly){
+   const gabled=hasSelimGable(original);
+   if(!detailOnly&&gabled){
+    // Use the same pitched shell in standalone previews and streamed districts.
+    const positions:number[]=[],colors:number[]=[],classes=this.photoFacades?[]:undefined;
+    appendBuildingShell(original,positions,colors,classes,undefined,undefined,undefined,base);
+    const windows=classes?new Array(positions.length/3*4).fill(0):undefined;
+    shells.push(shellGeometry(positions,colors,classes,windows));
+   }else if(!detailOnly){
    const shape=new T.Shape(b.p.map((p:number[])=>new T.Vector2(p[0],-p[1])));
    for(const h of b.holes??[])shape.holes.push(new T.Path(h.map((p:number[])=>new T.Vector2(p[0],-p[1]))));
    const geo=new T.ExtrudeGeometry(shape,{depth:Math.max(.1,b.h-(b.minHeight||0)),bevelEnabled:false,steps:1}).rotateX(-Math.PI/2).translate(0,b.minHeight||0,0);
@@ -345,14 +353,14 @@ export class MappedBuildingCells {
    if(detailOnly&&housingProfile(original)?.kind==='house'&&mappedHouseRoof(original))continue;
    // A generic concrete overlay used to hide the source-coloured cap at
    // close range. Keep the cap itself visible for explicitly tagged roofs.
-   if(!taggedRoofColour(original)){
+   if(!gabled&&!taggedRoofColour(original)){
     const roof=surfaceGeometry([b.p,...(b.holes??[])],b.h+.018,3);
     roofs.push(roof.toNonIndexed());roof.dispose();
    }
    const coping=this.photoFacades && upperWallEligible(original);
    const shapeTag=b.tags?.['roof:shape']||b.roofShape;
    const edges=facadeEdges(b.p);
-   if(!shapeTag||shapeTag==='flat')for(const edge of edges){
+   if(!gabled&&(!shapeTag||shapeTag==='flat'))for(const edge of edges){
      if(edge.length<1||coveredTo(this.partyWalls.get(edge.a),base)>=original.h-.02)continue;
      if(coping){roofs.push(parapetTrim(edge,b.h));continue;}
      appendCoping(edge,b.h,copingPositions,copingNormals,copingUvs);

@@ -1,5 +1,5 @@
 import {distance,inside,spatialIndex} from '../tirana-city-completion/placementCore.mjs';
-import {roadBendCaps,roadRing} from '../tirana-environment/roadSurfaceCore.mjs';
+import {staticRoadBends,roadRing} from '../tirana-environment/roadSurfaceCore.mjs';
 import {roadsNear} from '../tiranastreets/shared/streetLayout.mjs';
 import {WORLD} from '../tiranastreets/shared/world.mjs';
 import {retailDoor} from './streetModels.mjs';
@@ -10,7 +10,7 @@ import {retailDoor} from './streetModels.mjs';
 const strips=new WeakMap();
 let bends;
 export function curbConflict(x,z,radius){
- bends??=roadBendCaps(WORLD.roads);
+ bends??=staticRoadBends(WORLD.roads);
  for(const road of roadsNear(x,z)){
   if(road.bridge||road.tunnel)continue;
   if(!strips.has(road))strips.set(road,roadRing(road,road.w+.04+2*1.2,.1,bends));

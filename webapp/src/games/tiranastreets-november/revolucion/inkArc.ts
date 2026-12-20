@@ -68,7 +68,8 @@ export function createInkArc() {
       }
     }
   }
-  function update(s:March, calm:boolean) {
+  const up = new THREE.Vector3(0,1,0);
+  function update(s:March, calm:boolean, offset?: THREE.Vector3) {
     const p = s.duel?.player;
     const a = p?.action;
     group.visible = !!p && (a?.kind ?? p.selected)==='ink' && !p.fall && !p.reach &&
@@ -77,6 +78,8 @@ export function createInkArc() {
     vertices = indices = 0;
     group.position.set(s.player.x,group.position.y,s.player.z);
     group.rotation.y = -p.facing;
+    if (offset) mesh.position.copy(offset).applyAxisAngle(up,p.facing);
+    else mesh.position.set(0,0,0);
     const {anchor,orb,charge,open} = inkGesture(p);
     const t = calm ? 0 : s.elapsed ?? 0;
     const w = .135+.018*charge;

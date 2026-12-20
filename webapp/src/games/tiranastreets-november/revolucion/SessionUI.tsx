@@ -1,3 +1,4 @@
+import { canGuide } from './rallyGuide.mjs';
 import { reportReadings } from './reportage.mjs';
 import { Viewfinder, type ReportAction } from './Reportage';
 import { recoveryLabel } from './recovery.mjs';
@@ -11,7 +12,8 @@ import { starStatus } from './starMist.mjs';
 import { neonActive } from './neon.mjs';
 import { GearBar } from './GearBar';
 import { useEffect, useState, type ReactNode } from 'react';
-import { ChevronDown, ArrowRight, ArrowUp, Camera, Check, ChevronsRight, Crosshair, Hand, CloudFog, Stamp, Users, X } from 'lucide-react';
+import { ChevronDown, Ellipsis, ArrowRight, ArrowUp, Camera, Check, ChevronsRight, Crosshair, Hand, CloudFog, Stamp, Users, X } from 'lucide-react';
+import { districts } from './cityWalk.mjs';
 import { eventNames } from './director.mjs';
 import { crowdSizes, type SessionConfig } from './session.mjs';
 import { officerCount } from './crowdSim.mjs';
@@ -47,8 +49,8 @@ export function Setup({ config, select, launch, challenge, previews }: {
   const city = supportsWalk(config);
   return <div className="rv-quick-start" lang="sq">
     <h2>Tubim i lirë</h2>
-    {city && <p>Ndiq shigjetën. Brenda rrethit prek «Bashko» një herë për çdo thirrje. Fito 4 zona.</p>}
-    <button type="button" className="rv-primary" onClick={launch}>Luaj tani <ArrowRight aria-hidden="true" /></button>
+    {city && <p>Prek «Afrohu», pastaj «Bashko». Fito 4 zona për të fituar Tiranën.</p>}
+    <button type="button" className="rv-primary" onClick={launch}><span>Luaj tani</span>{city && <small>{districts[config.district ?? 0].short}</small>}<ArrowRight aria-hidden="true" /></button>
     {challenge}
     <details className="rv-start-settings">
       <summary>Opsione dhe kontrolle</summary>
@@ -92,6 +94,7 @@ export function sessionHUD(s: March) {
   const aid = aidLabel(s);
   const dx = u.target.x - s.player.x, dz = u.target.z - s.player.z;
   return {
+    canGuide: canGuide(s), guiding: !!u.guide,
     wave:waveNotice(s), approaching: s.contact.approachId>=0,
     unit: agents[s.contact.approachId]?.unit, health:Math.ceil(s.duel.player.health),
     sight:attached && s.feedback.veil>.25, unsteady:attached && u.camera.arcade && u.camera.focusLoad>.25,
@@ -172,8 +175,8 @@ function CareCue({label}:{label:string}) {
     style={{verticalAlign:'middle',transform:'rotate('+turn*45+'deg)'}}/></>;
 }
 
-export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge, tools, children, travel, stamp, browse, controlsHidden, reporting, activity, diagnostics, simple}: {
-  simple?: boolean;
+export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge, tools, children, travel, stamp, browse, controlsHidden, reporting, activity, diagnostics, simple, focused, primaryRoute}: {
+  simple?: boolean; focused?: boolean; primaryRoute?: boolean;
   reporting?:ReportAction, activity?:ReactNode, diagnostics?:ReactNode,
   controlsHidden?: boolean, browse?: (active:boolean)=>void, street?: string, travel: (destination?:number) => void, view: Readings, camera: SessionCamera, changeCamera: () => void, queue: (event: EventKey) => void,
   use: () => void, dodge: () => void, tools: ReactNode, children: ReactNode, stamp?: () => void
@@ -188,6 +191,8 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
   const exposure = v.sight && v.unsteady ? 'Shikim dhe fokus i kufizuar' :
     v.sight ? 'Shikim i kufizuar' : v.unsteady ? 'Fokus i dobësuar' : '';
   const board=v.city?.contest;
+  const concise = focused && !detail && !!v.city && !!board;
+  const area = v.city && districts[v.city.district]?.short;
   const callsNeeded = v.score > 0 || v.tags > 0 ? 1 : 2;
   const approach = !v.approaching ? '' : v.unit==='shqiponjat' ? 'Shqiponjat po afrohen' :
     v.unit==='operacionalja' ? 'Operacionalja po afrohet' : 'FNSH po afrohet';
@@ -197,8 +202,11 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
     <small className="rv-care" lang="sq" role="status" aria-live={v.care.endsWith('%') ? 'off' : 'polite'}>
       <CareCue label={v.care}/>
     </small> : null;
-  const alert = v.wave || approach || exposure || (v.warning ? 'Po vjen uji' : v.message || (!care && v.care) || (v.wet ? 'U lage' : ''));
-  return <section className="rv-hud rv-live" data-report={!!v.report?.lens} data-camera={v.camera} data-walking={!!walking} data-sprint={v.sprinting}>
+  const message = v.message === 'Smoke ahead · Go around the bin' ? 'Tym përpara · Shmang koshin' :
+    v.message === 'Regroup' ? 'Ribashkohu me turmën' :
+    v.message === 'Delivery  ·  +15 resolve' ? 'Pasim · +15 vendosmëri' : v.message;
+  const alert = v.wave || approach || exposure || (v.warning ? 'Po vjen uji' : message || (!care && v.care) || (v.wet ? 'U lage' : ''));
+  return <section className="rv-hud rv-live" data-compact={!!concise} data-report={!!v.report?.lens} data-camera={v.camera} data-walking={!!walking} data-sprint={v.sprinting}>
     {!controlsHidden && <SessionLook camera={camera} />}
     {v.report?.lens && <Viewfinder report={v.report}/>}
     <div className="rv-vignette" data-hit={v.hit} />
@@ -207,16 +215,17 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
         <div>
           <button type="button" className="rv-stats-toggle" aria-expanded={detail} data-regrouping={v.regrouping} aria-label="Statistikat e zonës"
             onClick={() => setExpanded(!detail)}>
-            <strong title={walking ? street : undefined}>{walking ? street || 'Tirana' : v.event}</strong>
-            <time>{Math.floor(v.seconds/60)}:{String(v.seconds%60).padStart(2,'0')}</time>
+            <strong title={walking ? street : undefined}>{concise ? area : walking ? street || 'Tirana' : v.event}</strong>
+            {concise ? <span className="rv-zones">{v.city!.completed.length}/{board!.goal} zona</span> :
+            <time>{Math.floor(v.seconds/60)}:{String(v.seconds%60).padStart(2,'0')}</time>}
             <ChevronDown aria-hidden size={15}/>
           </button>
         </div>
         {board && !spectator && <section className="rv-contest" lang="sq" aria-label="Rezultati i qytetit">
-          <span>Protestuesit <b>{v.city!.completed.length}</b></span>
-          <span aria-label="Shëndeti i Turit">♥ {v.health}</span>
-          <span><b>{board.police.length}</b> Policia</span>
-          {!walking && <i role="meter" aria-label="Kontrolli i zonës" aria-valuemin={-100} aria-valuemax={100} aria-valuenow={board.lead}>
+          {!concise && <span>Protestuesit <b>{v.city!.completed.length}</b></span>}
+          <span className="rv-hp" aria-label="Shëndeti i Turit">♥ {v.health}</span>
+          {!concise && <span><b>{board.police.length}</b> Policia</span>}
+          {!walking && !concise && <i role="meter" aria-label="Kontrolli i zonës" aria-valuemin={-100} aria-valuemax={100} aria-valuenow={board.lead}>
             <i style={{width:(50+board.lead/2)+'%'}}/>
           </i>}
         </section>}
@@ -256,7 +265,7 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
           <span>+{v.chorus.count} në grup</span>
           <span aria-label="Kontakte dhe bllokime">{v.chorus.contacts} prekje · {v.chorus.blocks} pritje</span>
         </div>}
-        {!spectator && (detail || Object.values(v.equipped).some(Boolean)) && <GearBar equipped={v.equipped} armor={v.armor} />}
+        {!concise && !spectator && (detail || Object.values(v.equipped).some(Boolean)) && <GearBar equipped={v.equipped} armor={v.armor} />}
         {detail && v.stars && !spectator && !v.light?.glove && <MistStatus status={v.stars} />}
         {detail && !!v.assisted && !v.light && !v.chorus && <small lang="sq" className="rv-assisted">✚ Ndihma të dhëna · {v.assisted}</small>}
         {v.light && <MistGuide cue={v.light} />}
@@ -270,9 +279,11 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
         {!walking && v.mode === 'sandbox' && <button className="rv-back" aria-expanded={events} onClick={() => show(!events)}>
           {events ? <X size={16}/> : <CloudFog size={16}/>}Events
         </button>}
-        {!v.contact && !spectator && (walking || !events) && v.city && <CityPanel reporting={reporting} report={v.report} onBrowse={browse} view={v.city} choose={travel} enter={() => travel()} leave={() => travel(-1)} />}
+        {!v.contact && !spectator && (walking || !events) && v.city && <CityPanel primaryRoute={primaryRoute} reporting={reporting} report={v.report} onBrowse={browse} view={v.city} choose={travel} enter={() => travel()} leave={() => travel(-1)} />}
       </div>
     </div>
+    {concise && !controlsHidden && !v.contact && !v.starReady && <button className="rv-more" type="button"
+      onClick={() => setExpanded(true)}><Ellipsis size={20} aria-hidden/>Më shumë</button>}
     {traffic?.lancia && traffic.colour < 3 && traffic.canStamp && stamp &&
       <button type="button" className="rv-stamp" lang="sq" aria-label="Ngjyros" aria-keyshortcuts="F"
         onKeyDown={e => { if (e.code === 'Enter' || e.code === 'Space') e.stopPropagation(); }}
@@ -286,7 +297,7 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
     {walking ? null : spectator ? <div className="rv-live-hint">Spectator · Move to explore</div> : <>
       {(!v.kit || v.calling) && !activity && !controlsHidden && !v.contact && !v.report?.lens && !board?.owner &&
         <div className="rv-live-hint" lang="sq" data-ready={v.near}>
-          {v.near ? v.push ? 'Prek «Shty»' : v.calling ? 'Qëndro në rreth' : 'Prek «Bashko»' :
+          {focused && v.canGuide && !v.guiding ? 'Ndiq rrethin' : v.guiding ? 'Po afrohesh' : v.near ? v.push ? 'Prek «Shty»' : v.calling ? 'Qëndro në rreth' : 'Prek «Bashko»' :
             <><ArrowUp size={16} aria-hidden="true" style={{transform: 'rotate(' + v.heading + 'rad)'}} />{v.meters} m · Ndiq rrethin</>}
         </div>}
       <div className="rv-live-vitals">

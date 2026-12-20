@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { chipCarryProgress } from '../../../utils/chips3d.js';
 
 // Arena coordinates. Card positions describe mesh centres, chip positions
 // describe the bottom of a stack. Never add the chip half-height twice.
@@ -92,9 +93,33 @@ export function potPilePosition(anchor, right, index, count) {
   return anchor.clone().addScaledVector(right, (index - (count - 1) / 2) * CHIP_PITCH);
 }
 
-// One clock drives the folding wrist and both face-down cards.
+// Both hands pick up the near edges after the second card lands. The
+// opposing edge stays on the felt and the cards keep their private faces.
+export const TEXAS_CARDS_TIMING = Object.freeze({
+  duration: 880, contact: 340, lift: 466, lower: 584, release: 680
+});
+
+export function texasHoleCardLift(age) {
+  const { contact, lift, lower, release } = TEXAS_CARDS_TIMING;
+  return .34 * THREE.MathUtils.smoothstep(age, contact, lift) *
+    (1 - THREE.MathUtils.smoothstep(age, lower, release));
+}
+
+export function texasCardTouchPoint(seat, age, out = new THREE.Vector3(), index = 0) {
+  const angle = texasHoleCardLift(age);
+  const span = CARD_H - .025;
+  out.copy(seat.cardAnchor)
+    .addScaledVector(seat.right, (index - .5) * CARD_W * 1.08)
+    .addScaledVector(seat.forward, span * Math.cos(angle) - CARD_H / 2);
+  out.y += .012 + span * Math.sin(angle);
+  return out;
+}
+
 // Frame-clock offsets for the right wrist and the visible wager chips.
 export const TEXAS_CHIP_TIMING = Object.freeze({ pickup: 227, release: 535, rest: 810, settle: 1010 });
+export function texasWagerProgress(age) {
+  return chipCarryProgress(age, TEXAS_CHIP_TIMING.pickup, TEXAS_CHIP_TIMING.release);
+}
 export function texasChipReleasePoint(seat, out = new THREE.Vector3()) {
   return out.copy(seat.betAnchor).lerp(seat.chipAnchor, 0.38);
 }
@@ -114,9 +139,11 @@ export function flatOrientation(forward) {
 // A card can have exactly one writer. A fold supersedes a peek or deal,
 // while a camera update or a change of fabric never moves a resting card.
 const frames = new WeakMap();
+const hinged = new WeakMap();
 export function cancelCardMotion(mesh) {
   if (frames.has(mesh)) cancelAnimationFrame(frames.get(mesh));
   frames.delete(mesh);
+  hinged.delete(mesh);
 }
 
 function animate(mesh, duration, update, delay = 0, startedAt = performance.now()) {
@@ -206,20 +233,49 @@ export function placeFoldedCard(mesh, seat, cardIndex, pile, layer, facing, star
   });
 }
 
+function createCardHinge(seat, mesh) {
+  const origin = mesh.position.clone();
+  const flat = mesh.quaternion.clone();
+  const pivot = seat.forward.clone().multiplyScalar(-CARD_H / 2);
+  const hinge = new THREE.Quaternion();
+  const offset = new THREE.Vector3();
+  return angle => {
+    hinge.setFromAxisAngle(seat.right, angle);
+    mesh.position.copy(origin).add(pivot).sub(offset.copy(pivot).applyQuaternion(hinge));
+    mesh.quaternion.copy(flat).premultiply(hinge);
+  };
+}
+
+export function canPeekHand(seat) {
+  return seat && !seat.folded && seat.cardMeshes.every(mesh =>
+    mesh.visible && !frames.has(mesh) && !hinged.has(mesh));
+}
+
+// Run in the same frame as the arm solve. A fold or new deal can take
+// ownership via cancelCardMotion without a late callback moving the mesh.
+export function updateTexasCardPeek(seat, now, reduced) {
+  const angle = !reduced && !seat.folded && seat.pokerAction === 'CARDS'
+    ? texasHoleCardLift(now - seat.pokerActionAt) : 0;
+  for (const mesh of seat.cardMeshes) {
+    let turn = hinged.get(mesh);
+    if (!turn && angle && mesh.visible && !frames.has(mesh)) {
+      turn = createCardHinge(seat, mesh);
+      hinged.set(mesh, turn);
+    }
+    if (!turn) continue;
+    turn(angle);
+    if (!angle) hinged.delete(mesh);
+  }
+}
+
+// Keep the larger, slower first-person inspection for the local player.
 export function peekHand(seat) {
-  if (!seat || seat.folded || seat.cardMeshes.some(mesh => !mesh.visible || frames.has(mesh))) return;
+  if (!canPeekHand(seat)) return;
   seat.cardMeshes.forEach(mesh => {
-    const origin = mesh.position.clone();
-    const flat = mesh.quaternion.clone();
-    // Rotate about the edge across from the owner, not the card centre.
-    const pivot = seat.forward.clone().multiplyScalar(-CARD_H / 2);
-    const hinge = new THREE.Quaternion();
-    const offset = new THREE.Vector3();
+    const turn = createCardHinge(seat, mesh);
     animate(mesh, 1700, t => {
       const phase = Math.min(1, t / 0.3, (1 - t) / 0.3);
-      hinge.setFromAxisAngle(seat.right, phase * Math.PI / 3);
-      mesh.position.copy(origin).add(pivot).sub(offset.copy(pivot).applyQuaternion(hinge));
-      mesh.quaternion.copy(flat).premultiply(hinge);
+      turn(THREE.MathUtils.smoothstep(phase, 0, 1) * Math.PI / 3);
     });
   });
 }

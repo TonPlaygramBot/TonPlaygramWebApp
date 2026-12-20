@@ -113,6 +113,8 @@ export function walkOut(s, destination = -1) {
     Object.assign(s.duel.light,startLight());
     s.feedback = createResponse();
     u.camera.focusLoad = 0;
+    u.guide = null;
+    u.arrival = 0;
     s.chanting = u.calling = u.action = u.guard = u.push = false;
     u.dash = u.dashX = u.dashY = u.cooldown = u.pushTime = u.impact = 0;
     s.stagger = s.blur = s.gearNoticeTime = s.noticeTime = 0;

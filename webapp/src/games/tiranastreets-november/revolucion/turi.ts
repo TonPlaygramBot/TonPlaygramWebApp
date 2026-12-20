@@ -1,5 +1,6 @@
 import { driverPose } from '../../kartroyale/driverPose.mjs';
 import { solveHumanoidGrip, mapTuriHandAnatomy, calibrateHumanoidFist, poseHumanoidFist, correctTuriWalkFingers } from '../street-career/humanoidHands.mjs';
+import { createTuriCarry } from './turiCarry';
 import { createArcadePose } from './arcadePose';
 import { streetPose } from './ensemblePose.mjs';
 import * as THREE from 'three';
@@ -15,7 +16,7 @@ import { disposeWeaponResources as disposeModel } from '../weaponModelResources'
 import { createGearModels } from './gearModels';
 import { createCheerBat } from './cheerBat';
 import { cheerDuration, cheerPulse } from './cheer.mjs';
-import { artDuration, festivalFrame } from './artActions.mjs';
+import { artDuration, festivalFrame, releaseTime } from './artActions.mjs';
 import { createFestivalSign } from './festivalSign';
 import { createStarSouvenir } from './starSouvenir';
 import { slingDuration } from './neon.mjs';
@@ -247,6 +248,38 @@ function player(gltf: GLTF, original: boolean) {
   // Only the souvenir gesture opens the index finger to tap the pendant.
   const fingerRest = new Map(fingers.map(({bone, open}) => [bone, open] as const));
   const { hands } = seatPose;
+  const rightDigits = fingers.filter(({bone}) => bone.parent === hand || bone.parent?.parent === hand ||
+    bone.parent?.parent?.parent === hand);
+  // Set the palm frame independently of the walk/run wrist roll. Keep the
+  // mixer's finger sample so a held frame never curls a digit a second time.
+  const normal = new THREE.Vector3(), direction = new THREE.Vector3();
+  const wristRest = hand.quaternion.clone().invert();
+  const arm = bones.get('rightarm')!, elbow = bones.get('rightforearm')!;
+  const upperRest = arm.quaternion.clone(), lowerRest = elbow.quaternion.clone();
+  const roll = new THREE.Quaternion(), axis = hand.position.clone().normalize();
+  function grip(weight: number, closure: number) {
+    model.localToWorld(point);
+    direction.transformDirection(model.matrixWorld);
+    normal.transformDirection(model.matrixWorld);
+    // The arm can travel past vertical. A fixed seed keeps the IK twist
+    // independent of which arm was swinging forward on the running clip.
+    arm.quaternion.copy(upperRest);
+    elbow.quaternion.copy(lowerRest);
+    solveHumanoidGrip(model,hands,'right',point,direction,normal,0);
+    // Pronation belongs on the forearm. Project the desired rotation onto
+    // the elbow-to-wrist axis, then counter it at the wrist to keep contact.
+    roll.multiplyQuaternions(hand.quaternion,wristRest);
+    const twist = roll.x*axis.x + roll.y*axis.y + roll.z*axis.z;
+    roll.set(axis.x*twist,axis.y*twist,axis.z*twist,roll.w).normalize();
+    elbow.quaternion.multiply(roll);
+    hand.quaternion.premultiply(roll.invert());
+    if (!posingFingers) for (const { bone, base } of fingers) base.copy(bone.quaternion);
+    posingFingers = true;
+    for (const {bone,open} of rightDigits) {
+      palm.copy(open).slerp(curled.get(bone)!,closure);
+      bone.quaternion.slerp(palm,weight);
+    }
+  }
   const pointer = new Set([1,2,3].map(i => hands.get('righthandindex' + i)));
   for (const side of ['left', 'right'] as const) poseHumanoidFist(model, hands, side, 1, fingerRest);
   const curled = new Map<THREE.Bone, THREE.Quaternion>();
@@ -324,6 +357,7 @@ function player(gltf: GLTF, original: boolean) {
   }
 
   const extra = createArcadePose(group,model,'turi',undefined,curled);
+  const carry = createTuriCarry(group,hands);
   const starPose = streetPose();
   let engaged = false, readiness = 0;
   function arcade(state: Parameters<typeof extra.arcade>[0], calm: boolean, star = 0, contact?: Parameters<typeof extra.arcade>[2]) {
@@ -333,6 +367,7 @@ function player(gltf: GLTF, original: boolean) {
     starPose.active = starPose.beacon > 0;
     engaged = !!(contest || state?.selected || state?.action || state?.guard || starPose.active);
     extra.arcade(state,calm,contact,-1,starPose);
+    carry.blend(state);
     if (contest || state?.selected || state?.action || starPose.active ||
         state?.contactSpan && state.reaction || contact && contact.releasedId >= 0 && contact.respite > .65)
       fitCuffs(1.08,false,0);
@@ -340,6 +375,7 @@ function player(gltf: GLTF, original: boolean) {
   let lift = 0, scanWeight = 0, callWeight = 0, callBeat = 0;
   function animate(dt: number, stride: number, rally: boolean, briefing = false, tossAge = -1, cheerAge = -1, showAge = -1, reduced = false, slipAge = -1, firstPerson = false, risk = 0, slingAge = -1, tall = false, lookPitch = 0, feedback?: ReturnType<typeof createResponse>,
     care?: ReturnType<typeof import('./recovery.mjs').createCondition> | null, turnLean = 0, signalScan = 0, callProgress = -1) {
+    carry.begin(dt, briefing || !!riding || slipAge >= 0);
     extra.restore();
     seatPose.restore();
     const slip = reduced ? 0 : slipWeight(slipAge);
@@ -370,6 +406,10 @@ function player(gltf: GLTF, original: boolean) {
     const flinch = Math.max(guard, sting, cough);
     readiness = THREE.MathUtils.damp(readiness, engaged && !briefing ? 1 : 0, 20, dt);
     engaged = false;
+    // A smooth start and stop leave room for the elbow to lead the wrist.
+    const lifting = rally && !inflatable.visible && !painting && !riding;
+    lift = THREE.MathUtils.clamp(lift + dt * (lifting ? 1/.26 : -1/.32),0,1);
+    const raised = painting || pose > 0 ? 0 : Math.max(THREE.MathUtils.smoothstep(lift,0,1), raise);
     const faceAhead = Math.max(raise, toss, pose, slip, flinch, display, readiness, step.forward);
     idle.setEffectiveWeight((1 - moving) * (1 - faceAhead));
     forward.setEffectiveWeight((1 - moving) * faceAhead);
@@ -409,14 +449,12 @@ function player(gltf: GLTF, original: boolean) {
       seatPose.apply(riding, reduced);
       return;
     }
-    lift = THREE.MathUtils.damp(lift, rally && !painting ? 1 : 0, 12, dt);
     // Anchor the two accents to earned progress. Don't restart a looping
     // cheer when the render rate changes or a partially completed call resumes.
     const speaking = callProgress >= 0 && rally && !painting && !firstPerson && !reduced &&
       !briefing && !slip && !risk && !pose && !inflatable.visible;
     callWeight = THREE.MathUtils.damp(callWeight, speaking ? 1 : 0, 11, dt);
     if (speaking) callBeat = Math.sin(callProgress * Math.PI * 4 - Math.PI / 2);
-    const raised = painting || pose > 0 ? 0 : Math.max(lift, raise);
     if (slip > 0) {
       const { open, brace, rise } = balance.apply(slipAge, slip);
       // Reach outward for balance unless the hands already have a task.
@@ -439,8 +477,22 @@ function player(gltf: GLTF, original: boolean) {
       const bounce = .335 + .115 * cheerPulse(cheerAge);
       // The wide crowd salute is outside a portrait eye view. Keep the
       // inflatable in front of the shoulder and bob it to the same beat.
-      if (firstPerson && inflatable.visible) reach('right', .105, bounce - .52, .50);
-      else reach('right', -.24 + .06 * voice, THREE.MathUtils.lerp(wave, bounce, raise), .13 + .08 * voice - .055 * beat);
+      model.worldToLocal(bones.get('rightarm')!.getWorldPosition(point));
+      if (firstPerson && inflatable.visible) point.add(rightPalm.set(.105,bounce-.52,.50));
+      else {
+        const open = reduced ? 0 : Math.sin(raised*Math.PI);
+        point.add(rightPalm.set(-.22 + .06*voice - .06*open,
+          THREE.MathUtils.lerp(wave,bounce,raise),.17 + .08*voice - .055*beat + .09*open));
+      }
+      // Open the palm to the crowd, or wrap it around the vertical handle.
+      if (inflatable.visible) {
+        direction.set(.28,.32,1);
+        normal.set(-1,0,.28);
+      } else {
+        direction.set(-.19,.96,.16);
+        normal.set(.24,-.09,1);
+      }
+      grip(raised,inflatable.visible ? .98 : .07);
       for (const { bone, base } of upperBody) bone.quaternion.slerp(base, 1 - raised);
     }
     if (inflatable.visible) {
@@ -451,21 +503,25 @@ function player(gltf: GLTF, original: boolean) {
       inflatable.scale.setScalar(raise);
     }
     if (toss > 0) {
-      // A playful sweep, with a little extra bounce past the .42 s release.
+      // The ball waits at .19 and the art preview at .22. Cradle both at
+      // the same point, dip into the wind-up, then pass through release
+      // at speed. A forward elbow target avoids flipping the shoulder as
+      // the hand crosses the hip.
       for (const { bone, beforeToss } of upperBody) beforeToss.copy(bone.quaternion);
-      const sweep = THREE.MathUtils.smoothstep(tossAge, .15, .54);
-      const arc = Math.sin(Math.PI * sweep);
-      const rebound = THREE.MathUtils.smoothstep(tossAge, .42, .59);
-      bones.get('spine1')!.rotateX(.11 - .18 * sweep);
-      bones.get('spine2')!.rotateY(.43 * sweep - .13).rotateZ(.11 * arc);
-      reach('left', .24 + .09 * arc, -.34 + .11 * arc, .14 - .26 * sweep);
-      if (firstPerson) {
-        // Display the artwork in the open palm before it leaves the frame.
-        reach('right', .142 + .05 * sweep, -.1 + .16 * arc - .17 * rebound, .46 + .1 * sweep);
-      } else {
-        reach('right', -.14 - .14 * arc, -.35 + .65 * sweep, -.08 + .52 * Math.sin(1.9 * sweep) - .14 * rebound);
-      }
-      hand.rotateZ(.22 * arc);
+      const sweep = THREE.MathUtils.smoothstep(tossAge,.22,releaseTime+.10);
+      const dip = Math.sin(Math.PI * THREE.MathUtils.smoothstep(tossAge,.22,releaseTime));
+      const recover = THREE.MathUtils.smoothstep(tossAge,releaseTime+.08,.86);
+      const extend = sweep * (1-recover);
+      const motion = reduced ? 0 : 1;
+      bones.get('spine1')!.rotateX(motion*(.055 + .05*dip + .043*extend));
+      bones.get('spine2')!.rotateY(motion*(.34*extend - .10*dip)).rotateZ(.056*motion*dip);
+      reach('left',.13+.075*dip,-.28+.06*dip,.24-.18*extend);
+      if (firstPerson) point.set(-.10+.045*extend,1.305+.094*extend-.048*dip,.434+.094*extend);
+      else point.set(-.371+.046*extend-.058*dip,1.072+.151*extend-.075*dip,.274+.276*extend-.116*dip);
+      const open = THREE.MathUtils.smoothstep(tossAge,releaseTime-.065,releaseTime+.058);
+      direction.set(.09,.16+.31*extend-.26*open,1);
+      normal.set(.12,1,0);
+      grip(toss,.41-.38*open);
       for (const { bone, beforeToss } of upperBody) bone.quaternion.slerp(beforeToss, 1 - toss);
     }
     // Preserve the feet from the walk clip. The saved upper-body sample
@@ -570,7 +626,7 @@ function player(gltf: GLTF, original: boolean) {
     body: model.getObjectByName('player-authored-transform')!, headScale,
     idle: idle.getClip(), walk: walk.getClip(), run: run.getClip(), origin
   };
-  return { group, animate, arcade, drive, handPosition, festivalPosition, souvenir: ornament, wear, displayModels, broadcast, dispose };
+  return { group, animate, arcade, drive, carryOffset: carry.offset, handPosition, festivalPosition, souvenir: ornament, wear, displayModels, broadcast, dispose };
 }
 
 // Same Turi selection, fallback and byte cache as Street Career. Both GLBs embed

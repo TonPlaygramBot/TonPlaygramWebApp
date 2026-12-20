@@ -25,15 +25,21 @@ test('a 120 FPS cap on a healthy 60 Hz display does not downgrade quality',()=>{
  const q=new quality.AutomaticGraphics('high');for(let i=0;i<20;i++)q.sample(60,120);assert.equal(q.preset,'high');
 });
 // These streaming fixtures have no mapped tags, finish or window pass.
-const upper=load('tirana-neighbourhood/upperFacade.ts');
+const upper=load('tirana-neighbourhood/upperFacade.ts',{three:T});
 const wallWindows=require('../webapp/src/games/tirana-neighbourhood/wallWindows.mjs');
+const heights=require('../webapp/src/games/tirana-city-source/reviewedBuildingHeights.mjs');
+const ringGlass=load('tirana-city-source/RingCurtainGlass.ts');
 const surfaces={
+ './selimGable':load('tirana-neighbourhood/selimGable.ts',{three:T,'../tirana-city-source/reviewedBuildingHeights.mjs':heights}),
+ '../tirana-city-source/RingCurtainGlass':ringGlass,
+ './streetTrimFinish':load('tirana-neighbourhood/streetTrimFinish.ts'),
  './partyWalls.mjs':require('../webapp/src/games/tirana-neighbourhood/partyWalls.mjs'),
  '../tirana-environment/buildingSurfaceUV.mjs':require('../webapp/src/games/tirana-environment/buildingSurfaceUV.mjs'),
- '../tirana-city-source/reviewedBuildingHeights.mjs':require('../webapp/src/games/tirana-city-source/reviewedBuildingHeights.mjs'),
- './buildingAppearance':{resolveExterior:b=>b,sourceBuildingColour:()=>new T.Color(.7,.7,.7),windowRows:()=>[]},
+ '../tirana-city-source/reviewedBuildingHeights.mjs':heights,
+ './buildingAppearance':{resolveExterior:b=>b,sourceBuildingColour:()=>new T.Color(.7,.7,.7),windowRows:()=>[],splitRestaurant:()=>null},
  './lowRiseFacade':{lowRiseFinish:()=>0},'./upperWallFinish':{},'./upperFacade':upper,
  './facadePhotomaterials':load('tirana-neighbourhood/facadePhotomaterials.ts',{
+  '../tirana-city-source/RingCurtainGlass':ringGlass,
   three:T,'./upperFacade':upper,'./wallWindows.mjs':wallWindows,
   './upperWallRelief':load('tirana-neighbourhood/upperWallRelief.ts'),
   './lowRiseRelief':load('tirana-neighbourhood/lowRiseRelief.ts')
@@ -47,7 +53,7 @@ const surfaces={
 };
 const shell=load('tirana-neighbourhood/buildingShell.ts',{three:T,'../tirana-east/terrainCore.mjs':{buildingGround:()=>0},'../tirana-east/housingCore.mjs':{housingProfile:()=>null},...surfaces});
 class Finish{create(){return new T.MeshStandardMaterial();}dispose(){}}
-const {CellWorkQueue:Queue}=load('tirana-neighbourhood/cellWorkQueue.mjs');
+const {CellWorkQueue:Queue}=require('../webapp/src/games/tirana-neighbourhood/cellWorkQueue.mjs');
 const {MappedBuildingCells}=load('tirana-neighbourhood/MappedBuildingCells.ts',{
  three:T,'../tiranastreets/renderSettings':{CITY_RADIUS:{battery:2200,high:3200},CITY_CACHE:{battery:320,high:700},runCityWork(q){q.run(1000,600);}},
  '../tirana-east/housingCore.mjs':{housingProfile:()=>null},'../tirana-east/terrainCore.mjs':{buildingGround:()=>0},

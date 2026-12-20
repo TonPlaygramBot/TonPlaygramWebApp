@@ -5532,6 +5532,8 @@ const tableParts = {};
 const chairs = [];
 let seatedPlayers = null;
 let occupiedChairs = 0;
+const heldTile = tile => tile.mesh;
+const renderDominoFrame = () => renderer.render(scene, camera);
 function updateTablePlayers(now) {
   seatedPlayers?.update(now, camera, current, cameraViewMode === VIEW_MODES.twoD);
 }
@@ -6245,7 +6247,9 @@ const XMAX = CLOTH_RADIUS - CHAIN_EDGE_PADDING;
 const ZMAX = CLOTH_RADIUS - CHAIN_EDGE_PADDING;
 const DOMINO_LIFT_OFFSET = DOMINO_WIDTH * 0.035;
 const HAND_Y = RAIL_TOP + TILE_UP_HALF - DOMINO_WIDTH * 0.03 + DOMINO_LIFT_OFFSET;
-const CHAIN_TILE_Y = CLOTH_TOP + DOMINO_WIDTH * 0.02 + DOMINO_LIFT_OFFSET;
+// The flat body has a local thickness of .22 along Z. Its lower face
+// meets the cloth at the end of the flight and stays there on rebuild.
+const CHAIN_TILE_Y = CLOTH_TOP + DOMINO_WIDTH * 0.11;
 
 function getTileSpanAlongChain(isDouble = false) {
   return (isDouble ? DOMINO_WIDTH : DOMINO_LENGTH) * 0.5;
@@ -8525,8 +8529,11 @@ function makeDomino(
 
   // Dots per your code — top & bottom faces (in body coordinates)
   if (faceUp) {
-    addPips(body, a, -0.8);
-    addPips(body, b, 0.2);
+    const pips = new THREE.Group();
+    pips.name = 'dominoPips';
+    addPips(pips, a, -0.8);
+    addPips(pips, b, 0.2);
+    body.add(pips);
   }
 
   group.add(body);
@@ -9483,8 +9490,10 @@ function spawnPlacementAnimation(
   const startTime = performance.now();
   const move = cameraViewMode === VIEW_MODES.threeD &&
     seatedPlayers?.begin(sourceSeat, start, end, startTime, duration || PLACE_ANIM_DURATION);
+  const hiddenPips = move && sourceSeat !== human && !revealAllHands && mesh.getObjectByName('dominoPips');
+  if (hiddenPips) hiddenPips.visible = false;
   placementAnimations.push({
-    move, mesh,
+    move, mesh, hiddenPips,
     start,
     end,
     startQuat,
@@ -11502,16 +11511,20 @@ function updateDrawAnimations(now) {
       continue;
     }
     mesh.visible = true;
-    const ease = THREE.MathUtils.smoothstep(t, 0, 1);
+    const catchTile = anim.tile && !anim.opening && anim.seatIndex !== human &&
+      cameraViewMode === VIEW_MODES.threeD && !drawMotion?.matches && seatedPlayers;
+    // Arrive upright within fingertip reach by the catch at .72, even
+    // for the far rack. Leave the final few centimetres to the hand.
+    const ease = catchTile ? 1 - (1 - t) ** 4 * (1 + 4 * t) : THREE.MathUtils.smoothstep(t, 0, 1);
     mesh.position.lerpVectors(anim.start, anim.end, ease);
     mesh.position.y += Math.sin(ease * Math.PI) * anim.arc;
     if (anim.tile) {
       // One physical tile travels all the way into its final hand slot.
       // Opponent racks are still built without pips, even during the turn.
-      const turn = THREE.MathUtils.smoothstep(t, .28, .93);
+      const turn = catchTile ? THREE.MathUtils.smoothstep(t, .18, .72) : THREE.MathUtils.smoothstep(t, .28, .93);
       mesh.quaternion.slerpQuaternions(anim.startQuat, anim.endQuat, turn);
       mesh.scale.set(DOMINO_WIDTH, DOMINO_LENGTH / 2, DOMINO_WIDTH).lerp(anim.endScale, ease);
-      if (!anim.opening && anim.seatIndex !== human && cameraViewMode === VIEW_MODES.threeD && !drawMotion?.matches) {
+      if (catchTile) {
         // Preserve one live position through renderHands() replacing the mesh.
         anim.catchTravel ??= new THREE.Vector3();
         anim.catchTravel.copy(mesh.position);
@@ -11584,19 +11597,17 @@ function updatePlacementAnimations(now) {
     const elapsed = timestamp - anim.startTime;
     const duration = anim.duration || PLACE_ANIM_DURATION;
     const t = duration > 0 ? Math.min(1, elapsed / duration) : 1;
-    const rotateT = smoothPlacementStep(PLACE_ANIM_LIFT_END, PLACE_ANIM_LOWER_END, t);
+    const rotateT = anim.move
+      ? smoothPlacementStep(anim.move.release, anim.move.land, t)
+      : smoothPlacementStep(PLACE_ANIM_LIFT_END, PLACE_ANIM_LOWER_END, t);
 
     if (anim.move && seatedPlayers) seatedPlayers.place(anim.move, t, anim.mesh.position);
     else anim.mesh.position.copy(resolvePrecisionPlacementPosition(anim, t));
-    if (anim.endQuat && anim.startQuat) {
-      const quat = anim.startQuat.clone().slerp(anim.endQuat, rotateT);
-      anim.mesh.quaternion.copy(quat);
-    }
-
-    if (anim.endScale && anim.startScale) {
-      const scale = anim.startScale.clone().lerp(anim.endScale, rotateT);
-      anim.mesh.scale.copy(scale);
-    }
+    if (anim.hiddenPips) anim.hiddenPips.visible = t >= anim.move.release;
+    if (anim.endQuat && anim.startQuat)
+      anim.mesh.quaternion.slerpQuaternions(anim.startQuat, anim.endQuat, rotateT);
+    if (anim.endScale && anim.startScale)
+      anim.mesh.scale.lerpVectors(anim.startScale, anim.endScale, rotateT);
 
     if (t >= 1) {
       if (anim.segment) {
@@ -11785,7 +11796,8 @@ function tick(now) {
     }
     enforceSeatedCameraLock();
     updateTablePlayers(current);
-    renderer.render(scene, camera);
+    if (seatedPlayers) seatedPlayers.renderHands(current, players, heldTile, renderDominoFrame);
+    else renderDominoFrame();
   } catch (error) {
     console.error('Domino Royal render loop failed', error);
     contextLost = true;

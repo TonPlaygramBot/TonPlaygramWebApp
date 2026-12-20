@@ -22,10 +22,9 @@ const specialApron=r=>isShallvaretFrontage(r)||BRRYLI_APRON_IDS.has(r.id)||
   (r.name==='Rruga e Elbasanit'&&r.tags?.sidewalk==='no'&&
     (String(r.way)==='624942332'||String(r.way)==='624942344'));
 
-/** [start tangent, end tangent, optional shared-end bits]. Local streets
- * retain their outer-only bend treatment. On through roads, share both
- * edges of the bisector, including straight joins. Scale by each strip's
- * half width so the road, cutting mask and paving use the same cross-section.
+/** [start tangent, end tangent, optional shared-end bits]. Share both edges
+ * of the bisector, including straight joins. Scale by each strip's half width
+ * so the road, cutting mask and paving use the same cross-section.
  * The generator lets streamed consumers budget the network scans. */
 export function* roadBendSteps(roads, exclusions=occupiedCorners) {
   const caps=new WeakMap(),degree=new Map();
@@ -49,27 +48,28 @@ export function* roadBendSteps(roads, exclusions=occupiedCorners) {
         a.b[0]!==b.a[0] || a.b[1]!==b.a[1] || a.nodeB!==b.nodeA) continue;
     const local=a.way&&a.w<=8&&
       (a.highway==='residential'||a.highway==='living_street'||a.highway==='service');
-    if(!local){
-      const sameWay=a.way&&arterialClasses.has(a.highway);
-      const centre=archived(a)&&archived(b)&&a.name&&a.name===b.name&&degree.get(a.b.join(':'))===2;
-      if(!(sameWay||centre)||Number(a.layer??a.tags?.layer??0)!==0||Number(b.layer??b.tags?.layer??0)!==0||
-        specialApron(a)||specialApron(b)||exclusions.has(a.b.join(':')))continue;
-    }
+    const sameWay=a.way&&arterialClasses.has(a.highway);
+    const centre=archived(a)&&archived(b)&&a.name&&a.name===b.name&&degree.get(a.b.join(':'))===2;
+    if(!(local||sameWay||centre))continue;
     const ax=a.b[0]-a.a[0], az=a.b[1]-a.a[1], bx=b.b[0]-b.a[0], bz=b.b[1]-b.a[1];
     const lengthA=Math.hypot(ax,az), lengthB=Math.hypot(bx,bz);
     const dot=ax*bx+az*bz;
     if (dot<=0 || Math.min(lengthA,lengthB)<.5) continue;
     const turn=(ax*bz-az*bx)/(lengthA*lengthB+dot);
-    // At most 40% from either end, even at the widest outside corner.
-    // An inner edge always keeps at least 20% of its original length.
     const reach=Math.abs(turn)*(a.w/2+1.9);
-    const fraction=local ? .7 : .4;
-    if (!(reach<=Math.min(1.9,lengthA*fraction,lengthB*fraction))||(local&&reach<=.06))continue;
-    const start=caps.get(a)??[0,0];
+    // Keep at least 20% of each inner edge, even between two tight bends.
+    // For local streets trim only at a positively identified source node.
+    // The outer corner never goes beyond the existing local strip.
+    const shared=reach<=Math.min(1.9,lengthA*.4,lengthB*.4)&&(!local||!!a.nodeB)&&
+      Number(a.layer??a.tags?.layer??0)===0&&Number(b.layer??b.tags?.layer??0)===0&&
+      !specialApron(a)&&!specialApron(b)&&!exclusions.has(a.b.join(':'));
+    // Keep the former outside-only treatment on other eligible local bends.
+    if(!shared&&!(local&&reach>.06&&reach<=Math.min(1.9,lengthA*.7,lengthB*.7)))continue;
+    const start=caps.get(a)??[0,0,0];
     start[1]=turn;
-    if(!local)start[2]=(start[2]||0)|2;
+    if(shared)start[2]|=2;
     caps.set(a,start);
-    caps.set(b,local?[turn,0]:[turn,0,1]);
+    caps.set(b,[turn,0,shared?1:0]);
   }
   return caps;
 }
@@ -79,6 +79,14 @@ export function roadBendCaps(roads, exclusions) {
   let step=steps.next();
   while(!step.done)step=steps.next();
   return step.value;
+}
+
+// Only static full-city consumers opt in. Keep edited networks, partial
+// lists and offline exclusion passes on the uncached roadBendCaps path.
+const fixedBends=new WeakMap();
+export function staticRoadBends(roads) {
+  if(!fixedBends.has(roads))fixedBends.set(roads,roadBendCaps(roads));
+  return fixedBends.get(roads);
 }
 
 export function roadRing(road, width = road.w, extension = .06, caps) {
@@ -111,8 +119,8 @@ const maskPad=width=>width/2+2.5+1.9;
 /** One broad phase for the static city. A plaza and a sidewalk share the
  * exact carriageway shape but disagree about bridges. Grass also yields to
  * footways and aprons. Materialize the two shapes only in queried cells. */
-export function roadSurfaceMasks(roads, size = 64) {
-  const bins = new Map(), caps = roadBendCaps(roads);
+export function roadSurfaceMasks(roads, size = 64, caps = roadBendCaps(roads)) {
+  const bins = new Map();
   for (let i=0;i<roads.length;i++) {
     const {a,b,w,tunnel}=roads[i];
     if(tunnel||!Number.isFinite(w))continue;

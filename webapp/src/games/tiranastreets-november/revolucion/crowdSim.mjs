@@ -90,7 +90,7 @@ export function createCrowd(count = 60, seed = 27, tension = 45, district = 0, f
       surge: 0, regroup: 0, challenge: false, nearX: x, nearZ: z, closing: false,
       nearId: -1, contactId: -1, contactTime: 0, playerPress: 0, playerTouch: false,
       baySide: 0, bayIndex: -1,
-      chanting: false, dispersing: false, starBreak: 0, cell: 0, startled: false,
+      chanting: false, answerAt: -1, answerTurn: 0, dispersing: false, starBreak: 0, cell: 0, startled: false,
       held: false, heldTime: 0, paired: false, fleetSlot: -1
     };
   });
@@ -140,9 +140,12 @@ function stepBarrier(crowd, frame, dt) {
     for (const a of agents) {
       if (a.side > 0) break;
       const d = (a.x-p.x)**2 + (a.z-p.z)**2;
-      if (d > best || !availableForRow(a) || !facesContact(-a.yaw,a,p) || !openContact(s,a,p)) continue;
+      // A half-step along the line shouldn't hand the cue back and forth
+      // between two equally close officers.
+      const score = d - (a.id===barrier.observer ? .65 : 0);
+      if (d > 4.2**2 || score > best || !availableForRow(a) || !facesContact(-a.yaw,a,p) || !openContact(s,a,p)) continue;
       observer = a;
-      best = d;
+      best = score;
     }
   }
   barrier.observer = observer?.id ?? -1;
@@ -156,10 +159,23 @@ function stepBarrier(crowd, frame, dt) {
     let active = false;
     if (observer) {
       const d = (a.x-observer.x)**2 + (a.z-observer.z)**2;
-      active = a === observer || (d < 4.4**2 && barrier.age > .045 + .018*a.phase && openContact(s,observer,a));
+      active = a === observer || (d < 4.4**2 && barrier.age > .055 + .059*Math.sqrt(d) + .011*a.phase && openContact(s,observer,a));
     }
     a.stance = clamp(a.stance + dt*(active ? 3.4 : -2.5),0,1);
   }
+}
+
+// The director can still say "gather" during a local exchange. Slowing
+// the front row twice (at the slot and on the final step) breaks a live
+// approach. Keep the relaxed gait behind them and when calm returns.
+const frontRow = a => a.depth < 1.1;
+function canSettle(a, frame) {
+  const duel = frame.blockers?.duel;
+  if (!frontRow(a) || frame.event === 'calm' || !duel?.engaged) return true;
+  // Engaged persists for the whole district. Only follow an active cue
+  // and allow a single encounter to finish before resuming idle sway.
+  const until = duel.chorus?.until;
+  return !duel.player?.action && (!until || frame.time > until + 3);
 }
 
 // Each character has an independent destination on the street, a walking pace,
@@ -167,7 +183,7 @@ function stepBarrier(crowd, frame, dt) {
 function decide(a, frame, distance2, dt, free) {
   const { event, time, action, focus } = frame;
   const police = a.side < 0;
-  const influence = distance2 < 4.8 ** 2 && action && !police;
+  const called = distance2 < 4.8 ** 2 && action && !police;
   const sway = Math.sin(time * .7 + a.phase);
   const retreating = a.lightStep && a.lightStep.end > time;
   a.dispersing = a.relocating || retreating || !!a.duel?.withdraw || a.held || a.starBreak > 0 ||
@@ -190,10 +206,12 @@ function decide(a, frame, distance2, dt, free) {
   const tense = a.tension > 72 && (!free || engaged || frame.tension > 72);
   const close = !a.scattered && !a.helper && !a.injury && !a.eyeSting && !a.dispersing && event !== 'calm' && (event === 'clash' || tense ||
     follow || free && chorus?.until > time && chorus.contacts >= 2);
-  a.closing = close && (!free || a.depth < 1.1 && a.balance > 25 && a.stamina > 25 &&
+  a.closing = close && (!free || frontRow(a) && a.balance > 25 && a.stamina > 25 &&
     !a.duel?.rejoin && !a.regroup && (reply > .5 || Math.cos(1.45*a.offset + .58*time) > .13));
   const grouping = event === 'gather' || event === 'arrival';
-  const spread = a.dispersing ? 1.21 : grouping ? .89 : 1;
+  const settled = free && canSettle(a,frame) && !a.dispersing && !a.closing && !a.scattered &&
+    (event==='gather' || event==='chant' || event==='calm');
+  const spread = a.dispersing ? 1.21 : settled && !police ? 1.04 : grouping ? .89 : 1;
   const spacing = event === 'march' ? (free ? 1.74 : 1.04) : (free ? 2.04 : 1.72);
   // A moving crowd has a wider front than a stationary chant. The gap
   // reopens progressively behind the few actors with a contact animation.
@@ -208,11 +226,18 @@ function decide(a, frame, distance2, dt, free) {
   // While travelling, sway within half a slot. Adjacent marchers keep
   // their own cadence without swapping paths every few steps.
   const marching = margin && event==='march' && !a.scattered;
-  const swayWidth = a.swayWidth*(1-.64*reply)*(marching ? .5 : 1);
+  // At a stop, one small weight transfer followed by a pause. The old
+  // circular destination could cross both neighbours' walking lanes.
+  const swayWidth = a.swayWidth*(1-.64*reply)*(settled ? .28 : marching ? .5 : 1);
+  const shift = settled ? clamp(2.4*Math.sin(time*(.54+.026*a.phase)+a.phase),-1,1) : sway;
   const joining = event === 'arrival' && a.id % 4 === 1;
-  const lane = a.offset * (joining ? .43 : spread);
-  a.goal.x = clamp(focus.x + lane + swayWidth * sway, -8.3, 8.3);
-  a.goal.z = clamp(focus.z - (frame.ground || 0) * (police ? 1 : .68) + a.side * (a.depth * (joining ? .4 : 1) + gap + margin + swayWidth * Math.cos(time * .92 + a.phase)), -69.7, 2.8);
+  // Stagger the deeper rows so faces and the paths between ranks remain
+  // visible from street level. Keep the underlying marching slot intact.
+  const stagger = settled && !police ? .38*a.swayWidth*Math.cos(a.depth*1.4) : 0;
+  const lane = a.offset * (joining ? .43 : spread) + stagger;
+  a.goal.x = clamp(focus.x + lane + swayWidth * shift, -8.3, 8.3);
+  const drift = settled ? shift * Math.cos(a.phase) : Math.cos(time * .92 + a.phase);
+  a.goal.z = clamp(focus.z - (frame.ground || 0) * (police ? 1 : .68) + a.side * (a.depth * (joining ? .4 : 1) + gap + margin + swayWidth * drift), -69.7, 2.8);
   // Front-row offsets are signed. A negative one must not cancel the
   // minimum space for a walking bystander on an inward sway.
   if (margin && event==='march') {
@@ -251,6 +276,19 @@ function decide(a, frame, distance2, dt, free) {
     const edge = clamp((Math.abs(a.z - truck.z) - 4) / 2, 0, 1);
     a.goal.x *= .69 + .31 * edge;
   }
+  // A real call reaches the nearest available marchers first. Capture a
+  // single glance on its leading edge, without tracking a moving player.
+  const listening = free && called && !frame.push && !frame.guard && !a.helper &&
+    !a.dispersing && !a.scattered && !a.paired && !a.injury && !a.eyeSting && !a.receiving &&
+    a.supportFor<0 && !a.duel?.action && !a.duel?.fall && !a.duel?.stun &&
+    a.state!=='stumble' && a.state!=='recover' && openContact(frame.blockers,a,frame.player);
+  if (!listening) a.answerAt = -1;
+  else if (a.answerAt<0) {
+    a.answerAt = time + .12 + .083*Math.sqrt(distance2) + .023*a.phase;
+    const turn = Math.atan2(a.x-frame.player.x,a.z-frame.player.z)-a.yaw;
+    a.answerTurn = clamp(Math.atan2(Math.sin(turn),Math.cos(turn)),-.54,.54);
+  }
+  const influence = free ? listening && time>=a.answerAt : called;
   a.chanting = !a.relocating && !police && (influence || event === 'chant' || grouping && sway > .4);
   rhythmGoal(a,frame);
   if (influence && !a.scattered) {
@@ -412,7 +450,10 @@ function move(a, frame, dt, free) {
   // ease to a stop for the last step of care, then walk back into the group.
   const ease = a.careRest && !diverted && !light ? 1-.68*a.careRest/1.15 : 1;
   const mobile = !fallen && !waiting && !a.paired && !duel?.action;
-  const step = mobile && gap>=.16 ? ease * speed * Math.min(1.8, pace / gap) : 0;
+  const arrive = free && canSettle(a,frame) && target===a.goal && !a.surge && !a.closing && !a.dispersing && !a.relocating &&
+    !duel?.withdraw && !duel?.yieldTime && !a.stance && !a.passing.remaining;
+  const step = mobile && gap>=.16 ? ease * speed * Math.min(1.8, pace / gap) *
+    (arrive ? Math.min(1,(gap-.16)/.13) : 1) : 0;
   const blend = 1 - Math.exp(-(fallen ? 3.5 : 6.2) * dt);
   // Paired footsteps only after the validated transition into hold.
   // Both actors sample the same velocity on the same fixed step.
@@ -666,16 +707,17 @@ function react(a, frame, dt, free) {
   else change(a, speed2 > .08 ? 'walk' : 'idle');
   // Keep the shoulders facing the gathering through shuffles. Let the reverse gait
   // take a step back. Use separate start/stop speeds to avoid oscillation.
-  const ordinary=free && a.side>0 && !a.dispersing && !a.surge && !a.paired && !a.touching &&
+  const ordinary=free && !a.dispersing && !a.surge && !a.paired && !a.touching &&
     !a.helper && !a.lightStep && !a.receiving && !a.together && a.supportFor<0 &&
-    !a.relocating && !a.injury && !a.eyeSting && !duel?.action && !duel?.brain?.looking;
+    !a.relocating && !a.injury && !a.eyeSting && !duel?.action && !duel?.brain?.looking &&
+    (a.side>0 || !a.closing && !duel?.withdraw && !duel?.reach);
   a.travelling=ordinary && speed2>(a.travelling ? .58**2 : 1.04**2);
   const facing = a.lightStep && a.lightStep.end > frame.time && speed2 > .23 ? Math.atan2(-a.vx,-a.vz) :
     (a.receiving || a.supportFor>=0 || a.together) && !a.divert ? a.assistYaw :
     duel?.withdraw > 0 ? Math.PI : duel?.action ? -duel.facing : duel?.brain?.looking ? -duel.brain.heading :
     a.stance > .15 ? Math.PI : a.surge && a.challenge ? Math.atan2(a.x - a.nearX, a.z - a.nearZ) :
-    ordinary && !a.travelling ? -.34*a.vx :
-    speed2 > .23 && !a.touching ? Math.atan2(-a.vx, -a.vz) :
+    ordinary && !a.travelling && a.bayIndex < 0 ? (a.side<0 ? Math.PI+.29*a.vx : -.34*a.vx) :
+    (ordinary ? a.travelling : speed2 > .23) && !a.touching ? Math.atan2(-a.vx, -a.vz) :
     a.bayIndex >= 0 ? Math.PI-a.baySide*(.65+.26*Math.sin(frame.time+a.phase)) : a.side < 0 ? Math.PI : 0;
   const turn = facing - a.yaw;
   const angle=Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-6*dt));

@@ -9,9 +9,8 @@ import {WORLD as streets} from '../tiranastreets/shared/world.mjs';
 import {WORLD as november} from '../tiranastreets-november/shared/world.mjs';
 import {WORLD as racing} from '../kartroyale/racingWorld.mjs';
 
-test('reviewed regional shells, visible storeys, collision and distant silhouettes agree',()=>{
- const rawBuildings=[...NEIGHBOURHOOD.buildings,...EAST.buildings];
- for(const [id,height,levels] of [['838247433',25.6,8],['1210631491',22.4,7],['1512253127',25.6,8],
+const rawBuildings=[...NEIGHBOURHOOD.buildings,...EAST.buildings];
+const samples=[['838247433',25.6,8],['1210631491',22.4,7],['1512253127',25.6,8],
   ['383063109',6.4,2],['456810062',6.4,2],['474922329',12.8,4],['726001462',6.4,2],['1248895609',6.4,2],
   ['1188700754',25.6,8],['725980211',25.6,8],['443666780',22.4,7],
   ['462428113',16,5],['462428112',16,5],['1264125166',6.4,2],['443666789',19.2,6],
@@ -19,8 +18,12 @@ test('reviewed regional shells, visible storeys, collision and distant silhouett
   ['651919188',16,5],
   ['1176728866',28.8,9],['1176728867',28.8,9],['1303992485',9.6,3],['1290434628',22.4,7],
   ['1300707933',9.6,3],['1300707934',9.6,3],['1300707929',9.6,3],
+  ['1184338118',16,5],['1539134582',19.2,6],['380042288',9.6,3],['480743939',6.4,2],
+  ['1267688573',12.8,4],['449530204',25.6,8],['1307773703',12.8,4],['1232994921',22.4,7],['1317722127',12.8,4],
   ['732730001',9.6,3],['424832544',19.2,6],['1268839477',12.8,4],['1210708944',12.8,4],['1185063314',12.8,4],
-  ['713119300',6.4,2],['56015578',9.6,3],['1211063208',9.6,3],['1241934700',12.8,4]] as const){
+  ['713119300',6.4,2],['56015578',9.6,3],['1211063208',9.6,3],['1241934700',12.8,4]] as const;
+for(const [id,height,levels] of samples){
+ test(`${id} regional shells, visible storeys, collision and distant silhouettes agree`,()=>{
   const raw=rawBuildings.find(b=>b.id===id);
   expect(raw.h).toBe(id==='838247433'?1:3.2);
   const wall=new THREE.MeshStandardMaterial(),glass=new THREE.MeshStandardMaterial();
@@ -53,7 +56,7 @@ test('reviewed regional shells, visible storeys, collision and distant silhouett
    });
    // The central room is higher than all four corners of the restaurant.
    if(id==='1264125166')for(const y of corners)expect(y-buildingGround(raw)).toBeCloseTo(3.2,4);
-   expect(top-buildingGround(raw)).toBeCloseTo(height,4);
+   expect(top-buildingGround(raw)).toBeCloseTo(id==='480743939'?8.8:height,4);
   }
   try{
    checkTop(close);
@@ -69,5 +72,5 @@ test('reviewed regional shells, visible storeys, collision and distant silhouett
    close.traverse(o=>{if(o instanceof THREE.Mesh)o.geometry.dispose();});
    cells.dispose();wall.dispose();glass.dispose();
   }
- }
-},30000);
+ },30000);
+}

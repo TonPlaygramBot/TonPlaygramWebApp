@@ -22,7 +22,7 @@ type CityView = MapPosition & {
 };
 
 type CityProps = {
-  report?:ReportView|null, reporting?:ReportAction, onBrowse?: (active:boolean)=>void, view: CityView, choose: (id: number) => void, enter: () => void, leave: () => void
+  primaryRoute?:boolean, report?:ReportView|null, reporting?:ReportAction, onBrowse?: (active:boolean)=>void, view: CityView, choose: (id: number) => void, enter: () => void, leave: () => void
 };
 
 const meters = (distance: number) => Math.ceil(distance) + ' m';
@@ -41,7 +41,20 @@ function stopActivation(event: KeyboardEvent<HTMLButtonElement>) {
   if (event.code === 'Enter' || event.code === 'Space') event.stopPropagation();
 }
 
-export function CityPanel({ view: v, choose, enter, leave, onBrowse, report, reporting }: CityProps) {
+// Both the hand-held control and the map must suggest the same unfinished
+// gathering. Reading distances invokes the city router, so do it on demand.
+export function nextGathering(v: CityView) {
+  const here = v.walking ? v.nearby : v.district;
+  const distances = v.distances;
+  let next = -1;
+  for (let i=0; i<distances.length; i++) {
+    if (i===here || v.completed.includes(i) || v.contest?.police.includes(i)) continue;
+    if (next<0 || distances[i]<distances[next]) next=i;
+  }
+  return next;
+}
+
+export function CityPanel({ view: v, choose, enter, leave, onBrowse, report, reporting, primaryRoute }: CityProps) {
   const [journalOpen, setJournalOpen] = useState(false);
   const [open, setOpen] = useState(false);
   const sheet = useRef<HTMLDialogElement>(null);
@@ -53,13 +66,8 @@ export function CityPanel({ view: v, choose, enter, leave, onBrowse, report, rep
   const current = districts[v.district];
   const decided = (id: number) => v.completed.includes(id) || v.contest?.police.includes(id);
   // Offer directions only after a result. Never change course automatically.
-  let next = -1;
-  const suggest = v.contest && !v.walking && decided(v.district);
-  if (suggest || open) {
-    for (let i=0;i<v.distances.length;i++) {
-      if (i!==(v.walking?v.nearby:v.district) && !decided(i) && (next<0 || v.distances[i]<v.distances[next])) next=i;
-    }
-  }
+  const suggest = v.contest && !v.walking && !primaryRoute && decided(v.district);
+  const next = suggest || open ? nextGathering(v) : -1;
 
   useEffect(() => {
     const el = sheet.current;

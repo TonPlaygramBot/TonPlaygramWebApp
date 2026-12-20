@@ -306,12 +306,15 @@ export async function loadCrowd(signal: AbortSignal) {
         frame.add(cam);
       }
 
-      const offset = seed * 2.41;
-      let last = -1, wasCaring = false, wasIdle = false;
+      let last = -1, lastId = -1, wasCaring = false, wasIdle = false, wasHidden = false;
       function animate(time: number, stride: number, rally: number, cheerAge = -1, risk = 0, hideProp = false, aid = 0, eyes = 0, hurt = 0,
-                       cycle?: number, sprint = 0) {
+                       cycle?: number, sprint = 0, person?: {id:number, phase:number}) {
         extra.restore();
         if (!group.visible) return;
+        // Keep breathing, arm choice and gesture timing with this person
+        // even when the same skeleton last carried another marcher's sign.
+        const id = person?.id ?? seed;
+        const offset = person?.phase ?? seed*2.41;
         const stopped = risk > .3;
         const caring = aid > 0 || eyes > 0 || hurt > 0;
         if (wasCaring !== caring) last=-1;
@@ -323,7 +326,9 @@ export async function loadCrowd(signal: AbortSignal) {
         const wasCheering = !!prop?.visible;
         // Background spectators only need a low-frequency idle update.
         const resting = !cheering && !wasCheering && !stride && !caring && !stopped && rally < .15;
-        if (resting && wasIdle && time >= last && time - last < .1) return;
+        if (resting && wasIdle && lastId===id && wasHidden===hideProp && time >= last && time - last < .1) return;
+        lastId=id;
+        wasHidden=hideProp;
         wasIdle=resting;
         last = time;
         if (cheering !== wasCheering) {
@@ -345,7 +350,7 @@ export async function loadCrowd(signal: AbortSignal) {
           arm.posed = false;
         }
         locomotion(time + offset,walkWeight,cycle,sprint);
-        const cheer = Math.sin(time * 5 + offset);
+        const cheer = Math.sin(time * (person ? 4.1+.52*Math.cos(offset) : 5) + offset);
         for (const arm of arms) {
           const {side,direction,upper,lower,a,b} = arm;
           let amount = 1;
@@ -381,8 +386,9 @@ export async function loadCrowd(signal: AbortSignal) {
           }
           else {
             amount = THREE.MathUtils.smoothstep(rally,.18,.92);
-            if (!amount || (!wave && seed % 4 === (direction > 0 ? 2 : 3))) continue;
-            point.set(direction*(.29+.11*cheer+.042*(seed%4)),1.73+.107*cheer,-.18-.03*(seed%3));
+            const waving = person ? mast?.visible : wave;
+            if (!amount || (!waving && id % 4 === (direction > 0 ? 2 : 3))) continue;
+            point.set(direction*(.29+.11*cheer+.042*(id%4)),1.73+.107*cheer,-.18-.03*(id%3));
           }
           arm.posed = true;
           a.copy(upper.quaternion);

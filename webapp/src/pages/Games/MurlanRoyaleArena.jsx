@@ -7,8 +7,8 @@ import React, {
 } from 'react';
 import * as THREE from 'three';
 import MurlanPlayAssist from './shared/MurlanPlayAssist.jsx';
-import { bindHandStroke, createMurlanHand } from './shared/murlanHand.js';
-import { createTablePlayers, fitSeatModel, TABLE_CARD_RELEASE } from './shared/tablePlayers.js';
+import { bindHandStroke, createMurlanHand, poseMurlanPlay } from './shared/murlanHand.js';
+import { createTablePlayers, fitSeatModel } from './shared/tablePlayers.js';
 import { murlanSeatGrip } from './shared/murlanSeatGrip.js';
 import { applyTuriSeatedPose } from '../../games/shared/turiSeatedPose.js';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -4447,6 +4447,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
           new THREE.Euler(-Math.PI / 2 + COMMUNITY_CARD_TOP_TILT, communityFanYaw, 0)
         );
         mesh.scale.setScalar(handScale);
+        if (move && !actionPlayer.isHuman) updateCardFace(mesh, 'back');
         if (usePacket) packetAnimations.push(animation);
       }
     });
@@ -5500,7 +5501,10 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
         textureCache: threeStateRef.current.textureCache,
         preferredTextureSizes: activeTextureResolutionOrder
       });
-      if (disposed) return;
+      if (disposed) {
+        if (chairBuild?.chairTemplate) disposeObjectResources(chairBuild.chairTemplate);
+        return;
+      }
       const chairTemplate = chairBuild.chairTemplate;
       threeStateRef.current.chairTemplate = chairTemplate;
       threeStateRef.current.chairMaterials = chairBuild.materials;
@@ -5817,21 +5821,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
                 anim.mesh.position.lerpVectors(anim.from, anim.to, flight);
                 anim.mesh.position.y += Math.sin(flight * Math.PI) * anim.liftArc;
               }
-              const packet = anim.move?.packet;
-              const turn = THREE.MathUtils.smoothstep(t, packet ? TABLE_CARD_RELEASE : anim.move ? .31 : 0, .89);
-              if (packet) {
-                if (t < TABLE_CARD_RELEASE) {
-                  anim.mesh.quaternion.slerpQuaternions(
-                    anim.gripRotation, anim.move.packetRotation, THREE.MathUtils.smoothstep(t, 0, .2)
-                  );
-                } else {
-                  updateCardFace(anim.mesh, 'front');
-                  anim.mesh.quaternion.slerpQuaternions(anim.move.packetRotation, anim.landingRotation, turn);
-                }
-              } else {
-                anim.mesh.quaternion.slerpQuaternions(anim.gripRotation, anim.landingRotation, turn);
-              }
-              anim.mesh.scale.setScalar(THREE.MathUtils.lerp(anim.handScale, COMMUNITY_CARD_SCALE, turn));
+              if (poseMurlanPlay(anim, t, COMMUNITY_CARD_SCALE)) updateCardFace(anim.mesh, 'front');
               if (t < 1) return true;
               anim.mesh.userData.animation = null;
               return false;
@@ -5890,6 +5880,8 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
         updateRigContactHelpers(store);
       };
 
+      const renderFrame = () => renderer.render(scene, camera);
+      const heldCard = card => threeStateRef.current.cardMap.get(card.id)?.mesh;
       const animate = (time) => {
         const timing = frameTimingRef.current;
         if (frames.take(time, timing.targetMs, timing.maxMs) !== null) {
@@ -5903,7 +5895,9 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
           }
           threeStateRef.current.people?.update(time, camera, gameStateRef.current.activePlayer);
           updateSeatAnchors();
-          renderer.render(scene, camera);
+          const store = threeStateRef.current;
+          if (store.people) store.people.renderHands(time, store.renderedState?.players, heldCard, renderFrame);
+          else renderFrame();
         }
         frameId = requestAnimationFrame(animate);
       };

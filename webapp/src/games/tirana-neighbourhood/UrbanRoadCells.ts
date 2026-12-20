@@ -12,7 +12,7 @@ import {CellWorkQueue} from './cellWorkQueue.mjs';
 import {EnvironmentMaterials} from '../tirana-environment/EnvironmentMaterials';
 import {WORLD} from '../tiranastreets/shared/world.mjs';
 import {surfaceGeometry} from '../tirana-environment/riverGeometry';
-import {roadBendCaps,roadRing,splitRoadCells,type Road} from '../tirana-environment/roadSurfaceCore.mjs';
+import {staticRoadBends,roadRing,splitRoadCells,type Road} from '../tirana-environment/roadSurfaceCore.mjs';
 import {asphaltFinish,ASPHALT_WEAR_GLSL,streetWearBands,warpAsphaltUV} from '../tirana-environment/asphaltWear.mjs';
 import {alignPavement,grassMedian,pavementFinish,pathAggregate,PAVEMENT_FINISH_GLSL} from '../tirana-environment/pavementFinish.mjs';
 import {URBAN_ASPHALT} from '../tirana-environment/urbanDaylight.mjs';
@@ -411,7 +411,7 @@ export class UrbanRoadCells {
  readonly group=new T.Group();
  private materials:EnvironmentMaterials;
  private cells:Map<string,Cell>;
- private readonly bends=roadBendCaps(WORLD.roads);
+ private readonly bends=staticRoadBends(WORLD.roads);
  private visible=new Set<Cell>();private cache=new Set<Cell>();
  private districts:District[]=[];private districtJobs=new CellWorkQueue();
  private districtCache=new Set<District>();private selectedDistricts=new Set<District>();

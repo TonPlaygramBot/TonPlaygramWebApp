@@ -79,6 +79,18 @@ it('uses the shared hand position, keeps Nova through its pulses and hides the s
   expect(fx.group.visible).toBe(false);
 });
 
+it('moves the light stick with the hand during a swap while the projectile stays on course',()=>{
+  s.duel.player.selected='nova';
+  s.duel.player.facing=.74;
+  s.duel.shots.push(shot('flare'));
+  fx.update(s,false);
+  const stick=origin(pool('Nova')), flask=origin(pool('Flare crystal'));
+  const offset=new T.Vector3(.17,-.12,.23);
+  fx.update(s,false,offset);
+  expect(origin(pool('Nova')).distanceTo(stick.add(offset))).toBeLessThan(1e-5);
+  expect(origin(pool('Flare crystal')).distanceTo(flask)).toBeLessThan(1e-5);
+});
+
 it('follows every pulse of a full charge and clears after a kit change', () => {
   const state = begin(0, false, { ...preset('sandbox'), practice: 'panel', count: 30 });
   commandArcade(state, { type: 'select', kind: 'nova' });

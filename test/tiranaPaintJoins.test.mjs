@@ -48,6 +48,18 @@ test('white stripes do not span missing samples, separate streets or an actual s
   assert.equal(stop.paintStats.joins,0);
 });
 
+test('local edge paint meets at a verified bend and keeps gaps at driveways and unmarked sections',()=>{
+  const [a,b]=roads.map((r,i)=>({...r,way:'123',highway:'residential',nodeA:i+1,nodeB:i+2}));
+  const {paintStats,decals}=buildRoadDetails({roads:[a,b]});
+  assert.equal(paintStats.joins,2);
+  const ends=decals.filter(p=>p.endSlope!=null),starts=decals.filter(p=>p.startSlope!=null);
+  for(let i=0;i<2;i++)seam(ends[i],starts[i]);
+  const drive={way:'456',highway:'service',w:4,a:b.a,b:[20,-12],nodeA:b.nodeA};
+  for(const list of [[a,b,drive],[a,{...b,tags:{lane_markings:'no'}}],[a,{...b,nodeA:5}]]){
+    assert.equal(buildRoadDetails({roads:list}).paintStats.joins,0);
+  }
+});
+
 test('Luigj Gurakuqi lane and both borders follow the same bends without reshaping the recorded route',()=>{
   const rows=mappedCycling(WORLD,CITY_SOURCE).segments.filter(s=>s.way==='way/174414678').slice(0,7);
   assert.equal(rows.length,7);

@@ -119,7 +119,7 @@ function Hold({ tag, send, disabled, active, steer = false, zoom = 1, children }
     }}>{children}</button>;
 }
 
-function TagMeter({ view }: { view: View }) {
+function TagMeter({ view, simple }: { view: View, simple?:boolean }) {
   const a = view.action;
   const charging = a?.phase === 'wind' && view.selected === 'ink';
   const pulses = a && view.selected === 'nova' && a.phase !== 'recover' ? novaPulses - a.pulses : null;
@@ -128,11 +128,11 @@ function TagMeter({ view }: { view: View }) {
   const progress = a ? charging ? a.charge : recovering ? 1 - (rest ?? 0) / a.recovery :
     a.phase === 'wind' ? a.age / a.wind : 1 : 0;
   const pct = Math.round(100 * Math.min(1, Math.max(0, progress || 0)));
-  const text = view.fall > 0 ? 'Getting up' : view.stun > 0 ? 'Stunned' :
-    charging ? 'Charge ' + pct + '%' : recovering ? 'Recover ' + pct + '%' :
+  const text = view.fall > 0 ? 'Po ngrihesh' : view.stun > 0 ? 'I trullosur' :
+    charging ? (simple?'Tërhiq ':'Charge ') + pct + '%' : recovering ? (simple?'Rikuperim ':'Recover ') + pct + '%' :
     pulses !== null ? (pulses ? 'Drejto' : 'Mbaroi') + ' · ' + pulses + '/' + novaPulses :
-    view.guard > .1 ? 'Guard' : view.tired ? 'Low stamina' :
-    !a && view.selected && !count(view, view.selected) ? 'Empty · Switch kit' : '';
+    view.guard > .1 ? 'Mbrojtje' : view.tired ? 'Pak energji' :
+    !a && view.selected && !count(view, view.selected) ? 'Mbaroi · Ndërro pajisjen' : '';
   return <>
     <svg className="rv-tag-ring" aria-hidden="true" viewBox="-24 -24 48 48" fill="none" strokeWidth="2.5">
       <circle stroke="#190f19b3" r="18" strokeWidth="4" />
@@ -201,7 +201,7 @@ export function ArcadeBar({ view, story, send, children, camera, browsing, onShe
   return <div className="rv-arcade" role="group" aria-label="Arcade kit"
     data-story={story} data-kit={selected ?? 'none'}>
     {selected && !open && !browsing && <>
-      <TagMeter view={view} />
+      <TagMeter view={view} simple={simple} />
       <div className="rv-tag-stats">
         <span title="Health" role="img" aria-label={'Health ' + view.health}><Heart size={13} />{view.health}</span>
         <span title="Armor" role="img" aria-label={'Armor ' + view.armor}><Shield size={13} />{view.armor}</span>

@@ -2,6 +2,22 @@ import * as T from 'three';
 
 const FAN_CROWN = 9;
 
+// A held card retains its hand size and orientation. Only a packet
+// rotates into alignment before pickup. Return true once faces can show.
+export function poseMurlanPlay(anim, t, tableScale) {
+  const { mesh, move, gripRotation, landingRotation, handScale } = anim;
+  const release = move?.release ?? 0;
+  const turn = T.MathUtils.smoothstep(t, release, move?.land ?? .89);
+  if (move?.packetRotation && t < release) {
+    mesh.quaternion.slerpQuaternions(gripRotation, move.packetRotation,
+      T.MathUtils.smoothstep(t, 0, move.grip));
+  } else {
+    mesh.quaternion.slerpQuaternions(move?.packetRotation ?? gripRotation, landingRotation, turn);
+  }
+  mesh.scale.setScalar(T.MathUtils.lerp(handScale, tableScale, turn));
+  return t >= release;
+}
+
 // Dimensionless profile shared by the touch hand and the seated 3D hands.
 // Only the coordinate system and overall size differ.
 export function murlanFanShape(index, count, out = {}) {

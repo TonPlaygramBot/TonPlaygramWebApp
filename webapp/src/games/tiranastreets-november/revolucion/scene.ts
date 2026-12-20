@@ -621,7 +621,7 @@ function buildMarch(
         arcade ??= createArcadeEffects();
         if (arcade.group.parent !== journey) journey.add(arcade.group);
         arcade.group.position.y = t.y + rise;
-        arcade.carry(p,carried,march.duel.pebbles,calm);
+        arcade.carry(p,carried,march.duel.pebbles,calm,turi.carryOffset);
       } else turi.arcade(march.duel.player,calm,0,march.contact);
       markers.update(t, p, time, calm);
       const eye = driving && t.ride?.rear ? {...session.camera,yaw:session.camera.yaw+Math.PI} : session.camera;
@@ -1135,14 +1135,14 @@ function buildMarch(
       arcade ??= createArcadeEffects();
       if (arcade.group.parent !== scene) scene.add(arcade.group);
       arcade.group.position.y = floor;
-      arcade.update(march, calm);
+      arcade.update(march, calm,turi.carryOffset);
       if (duel.player.selected === 'ink') {
         if (!inkArc) {
           inkArc = createInkArc();
           scene.add(inkArc.group);
         }
         inkArc.group.position.y = floor;
-        inkArc.update(march,calm);
+        inkArc.update(march,calm,turi.carryOffset);
       }
       if (surge || duel.engaged || duel.player.selected === 'nova' || duel.player.selected === 'flare') {
         if (!surge) {
@@ -1150,7 +1150,7 @@ function buildMarch(
           scene.add(surge.group);
         }
         surge.group.position.y = floor;
-        surge.update(march,calm);
+        surge.update(march,calm,turi.carryOffset);
       }
     }
     crowdWater.finish(calm, session ? dynamic?.wet : undefined);

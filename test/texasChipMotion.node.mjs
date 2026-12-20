@@ -76,6 +76,41 @@ test('leaving a hand cancels pending wagers, and a legacy payout keeps its origi
   assert.equal(scene.children.length, 0);
 });
 
+test('large wagers stay within a hand span and preserve horizontal speed through release', t => {
+  const { scene, factory, mid, at, completed, options } = fixture(t);
+  const { pickup, release, settle } = TEXAS_CHIP_TIMING;
+  const height = factory.chipHeight;
+  const rail = { perRow: 3, spacing: CHIP_PITCH, rowSpacing: CHIP_PITCH, jitter: 0 };
+  factory.animateTransfer(10999, {
+    ...options, startLayout: rail, midLayout: rail, startLift: height, endLift: 2 * height,
+    endLayout: { perRow: 1, spacing: 0, rowSpacing: 0, jitter: 0 },
+    compactCarry: true, contactTiming: { ...TEXAS_CHIP_TIMING, startedAt: at }
+  });
+  const chips = [...scene.children];
+  assert.ok(chips.length > 9);
+  const sample = age => {
+    factory.update(.016, at + age);
+    return chips[0].position.clone().setY(0);
+  };
+  sample(pickup);
+  assert.ok(chips.every(chip => chip.position.y >= mid.y + height));
+  const before = sample(release - .1);
+  const contact = sample(release);
+  assert.ok(contact.distanceTo(mid.clone().setY(0)) < 1e-8);
+  for (const chip of chips) {
+    assert.ok(chip.position.clone().setY(0).distanceTo(contact) < CHIP_PITCH);
+  }
+  const arrival = contact.clone().sub(before);
+  const departure = sample(release + .1).sub(contact);
+  assert.ok(arrival.length() > .0001);
+  assert.ok(arrival.distanceTo(departure) < .002 * arrival.length());
+  sample(settle);
+  chips.forEach((chip, i) => {
+    assert.ok(Math.abs(chip.position.y - mid.y - (i + 2.5) * height) < 1e-7);
+  });
+  assert.equal(completed.reduce((sum, value) => sum + value, 0), 10999);
+});
+
 test('Texas keeps 4 and 6 wager chips together at actual rail/table spacing until release', t => {
   t.mock.method(Math, 'random', () => .5);
   const { scene, factory, mid, at, completed, options } = fixture(t);

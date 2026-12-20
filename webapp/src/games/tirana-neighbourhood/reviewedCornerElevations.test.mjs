@@ -16,6 +16,15 @@ const examples=[
  {id:'1303992485',edges:[7],levels:3,limit:70},
  {id:'1290434628',edges:[20],levels:7,limit:100},
  ...['1300707933','1300707934','1300707929'].map(id=>({id,edges:[3],levels:3,limit:135})),
+ {id:'1184338118',edges:[1],levels:5,limit:360},
+ {id:'1539134582',edges:[5],levels:6,limit:100},
+ {id:'380042288',edges:[0],levels:3,limit:20},
+ {id:'480743939',edges:[0,3],levels:2,limit:100},
+ {id:'1267688573',edges:[6],levels:4,limit:70},
+ {id:'449530204',edges:[2],levels:8,limit:300},
+ {id:'1307773703',edges:[2],levels:4,limit:130},
+ {id:'1232994921',edges:[0],levels:7,limit:290},
+ {id:'1317722127',edges:[4],levels:4,limit:300},
 ];
 for(const {id,edges,levels,limit} of examples){
  const source=NEIGHBOURHOOD.buildings.find(b=>b.id===id);
