@@ -49,6 +49,8 @@ export class RaceItemEffects {
   private shields=this.batch(new T.SphereGeometry(1,12,8),12,true);
   constructor(impactFactory?:(group:T.Group)=>ImpactPresentation){
     this.group.name='Tirana Racing Streets · race pickups';
+    this.boxes.name='Race pickup boxes';this.rings.name='Race pickup rings';
+    this.flames.name='Arcade rocket exhaust';this.shields.name='Race item shields';
     this.rockets.name='Arcade rocket shell';this.trailsMesh.name='Arcade rocket trail';this.flash.name='Race impact flash';
     this.tireTraps.name='Tire trap arcade markers';
     this.group.add(this.boxes,this.rings,this.tireTraps,this.rockets,this.flames,this.shields,this.impacts,this.trailsMesh,this.flash);
