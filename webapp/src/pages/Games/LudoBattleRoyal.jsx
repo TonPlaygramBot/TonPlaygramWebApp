@@ -1,3 +1,4 @@
+import { createLudoMuzzleFx } from '../../utils/ludoMuzzleFx.ts';
 import { createLudoSeatCamera } from '../../utils/ludoSeatCamera';
 import { bindDiceBoardGestures, zoomDiceBoard, recenterDiceBoardYaw } from '../../utils/diceBoardGestures.mjs';
 import { ludoParkedWeaponLength } from '../../utils/ludoParkedWeaponScale.js';
@@ -28,7 +29,6 @@ import {
   createCaliberProjectileFx,
   createCaliberShellCasingFx,
   createBulletAerodynamicRingsFx,
-  createCaptureMuzzleFx,
   createCaptureTargetReticleFx,
   getLudoFirearmTiming,
   getLudoFirearmBallistics,
@@ -10028,7 +10028,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
             ...seatedHumanActionRef.current,
             captureEndMs: volleyStart + durationMs
           };
-          const muzzleFx = createCaptureMuzzleFx();
+          const muzzleFx = createLudoMuzzleFx(mergedBallistics.bulletRadius, cadenceMs);
           const tracers = Array.from({ length: 10 }, () => createCaptureBulletTracerFx('#ffe39a'));
           const shells = Array.from({ length: shots }, () => createCaliberShellCasingFx(mergedBallistics));
           const { pelletsPerShot } = firearmTiming;
@@ -10146,32 +10146,20 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
                 handWeaponAttachment.muzzle.getWorldPosition(muzzleOrigin);
               }
             }
-            muzzleFx.root.position.copy(muzzleOrigin);
-            muzzleFx.root.visible = elapsed >= preFireLeadMs && elapsedShooting >= 0 && elapsedShooting < shots * cadenceMs;
+            muzzleFx.update(elapsedShooting, shotIdx, weaponAnimationActive, muzzleOrigin, muzzleTarget, handWeaponAttachment);
             targetReticle.root.position.copy(muzzleTarget);
             targetReticle.root.position.y += 0.003;
-            targetReticle.root.visible = elapsed >= pickupLeadMs + reloadLeadMs && elapsedShooting >= 0 && elapsedShooting < shots * cadenceMs;
+            targetReticle.root.visible = weaponAnimationActive;
             const reticlePulse = 0.86 + Math.sin(elapsed * 0.012) * 0.16;
             targetReticle.ring.scale.setScalar(reticlePulse);
             targetReticle.horizontal.material.opacity = clamp(0.5 + reticlePulse * 0.4, 0, 1);
             targetReticle.vertical.material.opacity = clamp(0.5 + reticlePulse * 0.4, 0, 1);
-            if (elapsed >= preFireLeadMs && elapsedShooting >= 0 && elapsedShooting < shots * cadenceMs) {
-              if (shotIdx !== lastAudibleShot) {
-                lastAudibleShot = shotIdx;
-                playCaptureWeaponSourceSound(resolvedCaptureAnimationId, {
-                  volume: 0.8 * getGameVolume(),
-                  muted: !settingsRef.current.soundEnabled
-                });
-
-              }
-              const pulse = 1 - ((elapsedShooting % cadenceMs) / Math.max(1, cadenceMs));
-              muzzleFx.flash.scale.setScalar(0.76 + pulse * 1.08);
-              muzzleFx.flash.material.opacity = clamp(0.18 + pulse * 0.92, 0, 1);
-              muzzleFx.smoke.scale.setScalar(0.72 + pulse * 0.56);
-              muzzleFx.smoke.material.opacity = clamp(0.14 + pulse * 0.34, 0, 0.6);
-            } else {
-              muzzleFx.root.visible = false;
-              targetReticle.root.visible = false;
+            if (weaponAnimationActive && shotIdx !== lastAudibleShot) {
+              lastAudibleShot = shotIdx;
+              playCaptureWeaponSourceSound(resolvedCaptureAnimationId, {
+                volume: 0.8 * getGameVolume(),
+                muted: !settingsRef.current.soundEnabled
+              });
             }
             tracers.forEach((entry, idx) => {
               const active = weaponAnimationActive && (FIREARM_SCATTER_PROJECTILE_IDS.has(resolvedCaptureAnimationId)
@@ -10333,6 +10321,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
             [muzzleFx.root, targetReticle.root, aerodynamicRings, ...tracers.map((entry) => entry.root), ...shells, ...bullets].forEach((obj) => {
               obj?.parent?.remove?.(obj);
             });
+            muzzleFx.dispose();
             [...bullets, ...shells].forEach((object) => object?.userData?.dispose?.());
             handWeaponAttachment?.release?.();
             if (attackerEntry?.propMotion === firearmOwner) attackerEntry.propMotion = null;
