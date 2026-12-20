@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {FENCE_RAILS,POST_TOP,fenceBeam,fencePost,ironPickets,postCenter,wireLattice} from './fenceProfile.mjs';
+import {FENCE_RAILS,POST_TOP,POST_WIDTH,fenceBeam,ironPickets,wireLattice} from './fenceProfile.mjs';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type {FenceStyle} from './fenceVisualArt';
 
@@ -85,7 +85,8 @@ function moduleParts(){
   function box(x:number,y:number,z:number,w:number,h:number,d:number,light:number){
     add(new T.BoxGeometry(w,h,d).translate(x,y,z),light);
   }
-  function finish(){
+  function finish(extra?:T.BufferGeometry){
+    if(extra)parts.push(extra);
     const geometry=mergeGeometries(parts)!;
     for(const part of parts)part.dispose();
     geometry.computeBoundingBox();
@@ -131,15 +132,70 @@ function ironStrap(){
   return mesh;
 }
 
-export function fenceCloseUp(style:FenceStyle){
-  const {box,add,finish}=moduleParts();
-  const timber=style==='wood-rail',wire=style==='wire-mesh';
+// Two half-posts meet at the surveyed bay endpoint. Use the same shaft
+// as the distant mesh, with a continuous cast shoe and a peaked cap at
+// close range. The old overlapping boxes also had hidden horizontal faces.
+// Reuse those triangles for the sockets that hold the upper metal rail.
+function fenceEnds(style:FenceStyle){
+  type Point=[number,number,number];
+  const positions:number[]=[],colours:number[]=[],indices:number[]=[];
+  const [,rail]=FENCE_RAILS[style];
   for(const side of [-1,1]){
-    add(fencePost(side,.96),1);
-    box(postCenter(side,.063),.056,0,.063,.112,.94,1.47);
-    box(postCenter(side,.059),.946,0,.059,.03,.92,.62);
-    box(postCenter(side,.064),POST_TOP-.015,0,.064,.03,1,1.42);
+    function face(a:Point,b:Point,c:Point,d:Point|null,light:number){
+      const start=positions.length/3;
+      for(const [x,y,z] of d?[a,b,c,d]:[a,b,c]){
+        // A half turn at the other end preserves outward winding. Bake
+        // foot weathering and contact shade under the overhanging lip.
+        positions.push(side*x,y,side*z);
+        const dust=1-T.MathUtils.smoothstep(y,0,.112);
+        const shade=light*(1-.23*dust);
+        colours.push(shade*(1+.28*dust),shade,shade*(1-.19*dust));
+      }
+      indices.push(start,start+1,start+2);
+      if(d)indices.push(start,start+2,start+3);
+    }
+    function band(first:Point[],second:Point[],light:number){
+      for(let i=0;i<4;i++){
+        const next=(i+1)%4;
+        face(first[i],first[next],second[next],second[i],light);
+      }
+    }
+    function profile(w:number,y:number,z:number):Point[]{
+      return [[.5-w,y,z],[.5,y,z],[.5,y,-z],[.5-w,y,-z]];
+    }
+    const shoe=profile(.063,0,.47),base=profile(POST_WIDTH,.112,.365);
+    const shoulder=profile(POST_WIDTH,.927,.365);
+    const lip=profile(.064,.951,.5),rim=profile(.064,.967,.5);
+    band(shoe,base,1.24);
+    band(base,shoulder,.98);
+    band(shoulder,lip,.58);
+    band(lip,rim,1.32);
+    for(let i=0;i<4;i++)
+      face(rim[i],rim[(i+1)%4],[.5,POST_TOP,0],null,1.49);
+
+    if(style==='wood-rail')continue;
+    // One flared collar per end. Its narrow end nests inside the beam
+    // and its wide end inside the post, so no end plates are visible.
+    const [,y,offset,,h,d]=rail;
+    const z=side*offset;
+    function socket(x:number,rise:number,reach:number):Point[]{
+      return [[x,y+rise,z+reach],[x,y-rise,z+reach],
+        [x,y-rise,z-reach],[x,y+rise,z-reach]];
+    }
+    band(socket(.405,h/2-.001,d/2-.003),socket(.449,h/2+.012,d/2+.06),1.46);
   }
+  const geometry=new T.BufferGeometry();
+  geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+  geometry.setAttribute('color',new T.Float32BufferAttribute(colours,3));
+  geometry.setAttribute('uv',new T.BufferAttribute(new Float32Array(positions.length/3*2),2));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+export function fenceCloseUp(style:FenceStyle){
+  const {add,finish}=moduleParts();
+  const timber=style==='wood-rail',wire=style==='wire-mesh';
   const [lower,upper]=FENCE_RAILS[style];
   add(fenceBeam(lower),wire?.87:.77);
   add(fenceBeam(upper),wire?1.13:timber?.77:.81);
@@ -159,7 +215,7 @@ export function fenceCloseUp(style:FenceStyle){
     add(ironStrap(),1.26);
     ironPickets(true).forEach((bar,i)=>add(bar,.95+.068*(i%3)));
   }
-  return finish();
+  return finish(fenceEnds(style));
 }
 
 // A clipped hedge panel has its long axis on X. The same evergreen core,
@@ -181,24 +237,37 @@ export function hedgeUnit(detail:boolean) {
   const stride=section.length,steps=4;
   for(let j=0;j<=steps;j++){
     for(const [i,[z,y]] of section.entries()){
-      const v=point(j/steps-.5,y*(.95+.076*random()),z*(.94+.094*random()),
+      // A neighbouring bay may be rotated by 180 degrees. Pin both end
+      // rings to one symmetric profile so its clipped shoulders meet ours.
+      const end=j===0||j===steps;
+      const [otherZ,otherY]=section[stride-1-i];
+      const height=y*(.95+.076*random()),width=z*(.94+.094*random());
+      const v=point(j/steps-.5,end?(y+otherY)*.5:height,end?(z-otherZ)*.5:width,
         y>.8?0x617939:y>.5?0x345828:0x283d23,.48+.44*y+.2*random());
       if(j&&i)indices.push(v-stride-1,v,v-1,v-stride-1,v-stride,v);
     }
   }
   const last=steps*stride;
   for(let i=1;i<stride-1;i++)indices.push(0,i+1,i,last,last+i,last+i+1);
+  // Attach the stem to an actual triangle on the undulating shell.
+  // A uniform depth left leaves floating off the sides or buried in the
+  // crown. Spend more samples on the two broad flanks than on the top.
+  const strips=[1,7,2,6,1,7,3,5,4];
   if(detail)for(let i=0;i<81;i++){
-    const side=(i%2?1:-1),top=i%3===0;
-    const x=(random()-.5)*.91, dx=.02+random()*.019;
-    const y=top?.891+random()*.03:.125+random()*.664;
-    const z=top?(random()-.5)*.56:side*(.378+.051*random());
-    const tip=top?.017:side*.061;
-    const tint=i%5?0x668b42:0x8da048,light=.32+y*y*.73+random()*.14;
-    const a=point(x-dx,y-.02,z,tint,.62*light);
-    point(x+dx*.27,y-.009,z+tip*.8,tint,.86*light);
-    point(x+dx,y+.076,z+tip,tint,light*1.17);
-    point(x-dx*.73,y+.042,z+tip*.35,tint,light);
+    const strip=strips[i%strips.length],bay=i%steps;
+    const triangle=6*(bay*(stride-1)+strip)+3*Math.floor(random()*2);
+    const u=.14+.49*random(),w=(1-u)*(.16+.68*random());
+    const at=(axis:number)=>positions[3*indices[triangle]+axis]*u+
+      positions[3*indices[triangle+1]+axis]*w+positions[3*indices[triangle+2]+axis]*(1-u-w);
+    const x=at(0),y=at(1),z=at(2),side=z<0?-1:1;
+    const drift=(random()-.5)*.038,half=side*(.012+random()*.014);
+    const reach=side*Math.min(.495-Math.abs(z),.071+.038*random());
+    const rise=strip>=3&&strip<=5 ? Math.min(.997-y,.048+random()*.03) : -.057-random()*.049;
+    const tint=i%5?0x668b42:0x8da048,light=.34+y*y*.64+random()*.19;
+    const a=point(x,y,z,tint,.64*light);
+    point(x+.44*drift-half,y+.44*rise,z+.32*reach,tint,.86*light);
+    point(x+drift,y+rise,z+reach,tint,light*1.17);
+    point(x+.55*drift+half,y+.55*rise,z+.44*reach,tint,light);
     indices.push(a,a+1,a+2,a,a+2,a+3);
   }
   const geometry=new T.BufferGeometry();
