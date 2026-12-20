@@ -31,7 +31,7 @@ import { createStepSpray } from './stepSpray';
 import { createCrowdWater } from './crowdWater';
 import { hasFoam, previewBreakdown, previewStep, previewTrucks, slickScale } from './waterCycle.mjs';
 import { createFootRipples, createWeatherEffects } from './weatherEffects';
-import { keepInLane, parkingFor } from './streetLayout.mjs';
+import { keepInLane } from './streetLayout.mjs';
 import { assemblyZ } from './formation.mjs';
 import { createOfficerGroup } from './officerGroup';
 import { createGearDisplays } from './gearDisplays';
@@ -250,8 +250,7 @@ function buildMarch(
   let traffic: ReturnType<typeof createStreetTraffic> | undefined;
   const nearbyFleet = createDistrictFleet(fleet,support,shadeTemplate);
   street.add(support.group,nearbyFleet.group);
-  const truckShadows = { white: shadeTemplate, black: shadeTemplate.clone() };
-  street.add(fleet.reserve, fleet.white, fleet.black, truckShadows.white, truckShadows.black);
+  street.add(fleet.reserve, fleet.white, fleet.black);
   const unit = createOfficerGroup(scene, police);
   const patrol = createPatrolScene(police.vehicle, shadeTemplate);
   street.add(patrol.group);
@@ -476,19 +475,13 @@ function buildMarch(
       patrol.group.position.set(0,gallery ? 0 : floor,0);
       patrol.group.rotation.y = 0;
       patrol.group.visible = gallery === 'patrol';
-      for (const bay of parkingFor(stage)) {
+      for (const bay of displayTrucks) {
         const truck = fleet[bay.model];
         // Centre the selected vehicle on a clear stretch of the same street.
         if (gallery === 'leak') truck.position.set(bay.model === 'white' ? -3 : 3, 0, -17);
         else if (gallery === 'pair') truck.position.set(bay.model === 'white' ? -2.45 : 2.45, 0, bay.model === 'white' ? -17.5 : -17);
-        else if (gallery) truck.position.set(Math.sign(bay.x) * .5, 0, -17);
-        else truck.position.set(bay.x, 0, bay.z);
-        truck.rotation.y = gallery ? Math.PI : bay.yaw;
-        const shade = truckShadows[bay.model];
-        truck.visible = shade.visible = !gallery || gallery === 'pair' || gallery === 'leak' || gallery === bay.model;
-        shade.position.set(truck.position.x, .035, truck.position.z);
-        shade.rotation.y = truck.rotation.y;
-        shade.scale.set(1.77, 1, bay.model === 'white' ? 4.05 : 3.85);
+        else truck.position.set(Math.sign(bay.x) * .5, 0, -17);
+        truck.visible = gallery === 'pair' || gallery === 'leak' || gallery === bay.model;
       }
       street.updateMatrixWorld(true);
     }
@@ -503,13 +496,13 @@ function buildMarch(
       else if (gallery === 'leak') previewBreakdown(displayTrucks, galleryTime, reduceMotion.matches);
       else if (!reduceMotion.matches) previewStep(displayTrucks, dt);
       for (const display of displayTrucks) {
-        const truck = fleet[display.model], shadow = truckShadows[display.model];
+        const truck = fleet[display.model];
         const offset = gallery === 'pair' && display.model === 'white' ? -.5 : 0;
-        truck.position.z = shadow.position.z = display.z + offset;
+        truck.position.z = display.z + offset;
         const angle = gallery === 'leak' ? Math.sign(truck.position.x) * .52 :
           gallery === 'pair' ? .27 : Math.sign(display.x) * .28;
         const turn = 1 - THREE.MathUtils.smoothstep(display.homeZ - display.z, 0, 4);
-        truck.rotation.y = shadow.rotation.y = Math.PI + angle * turn;
+        truck.rotation.y = Math.PI + angle * turn;
       }
       if (gallery !== 'patrol') fleet.update(galleryTime, reduceMotion.matches, gallery === 'pair', displayTrucks);
       wetView?.update(galleryTime, reduceMotion.matches);
@@ -594,7 +587,7 @@ function buildMarch(
         patrol.group.rotation.y = closest.yaw;
         patrol.update(closest.patrolAge,calm);
       }
-      truckShadows.white.visible = truckShadows.black.visible = fleet.white.visible = fleet.black.visible = false;
+      fleet.white.visible = fleet.black.visible = false;
       festivalGlow.group.visible = false;
       const link = activeRelay && activeRelay.progress>0 ? relayView(activeRelay,march) : null;
       const linking = !!(link?.nearby && link.settled && !link.blocked);
@@ -802,13 +795,8 @@ function buildMarch(
     patrol.group.rotation.y = 0;
     patrol.group.visible = !civic && (!!previewRows || !!march.tour?.life || p.z < -16);
     if (patrol.group.visible) patrol.update(previewRows ? -1 : march.patrolAge, calm);
-    for (const model of ['white', 'black'] as const) {
-      const truck = fleet[model], shadow = truckShadows[model];
-      const tank = march.trucks.find(t => !t.reserveUnit && t.model === model);
-      truck.visible = shadow.visible = !!tank && !tank.offStreet && tank.state !== 'refill' && !previewRows && !civic;
-      if (tank) truck.position.z = shadow.position.z = tank.z;
-    }
-    if (!civic) fleet.update(time, calm, false, march.trucks, atmosphere.presentation?.night, !previewRows,
+    if (civic) fleet.white.visible = fleet.black.visible = false;
+    else fleet.update(time, calm, false, march.trucks, atmosphere.presentation?.night, !previewRows,
       session?.field ? march.hazards.find(h=>h.type==='water' && h.age<0)?.source : undefined, march.hazards);
     marcherHalo.visible = false;
     if (!session) marchers.forEach(({ group, animate, arcade: pose }, i) => {

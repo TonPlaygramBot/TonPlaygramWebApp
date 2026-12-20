@@ -13,13 +13,55 @@ function game(range) {
   const s=begin(0,false,preset('free'));
   s.gearPickups=[];
   const t=s.trucks[1];
-  if (range) Object.assign(s.player,{x:t.x-range,z:t.z});
+  if (range) {
+    // With the two cabs together the opposite side is closer beyond
+    // the centreline. Isolate the white source for its range checks.
+    s.trucks[0].visible=false;
+    Object.assign(s.player,{x:t.x-range,z:t.z});
+  }
   return s;
 }
 function advance(s,frames,input=idle) {
   for (let i=0;i<frames;i++) step(s,input,tick);
 }
-const wall={minX:5,maxX:6,minY:0,maxY:4,minZ:-16,maxZ:-12,material:'glass'};
+// Place the wall across the actual bay in the starting district.
+const bayZ=game().trucks[1].z;
+const wall={minX:5,maxX:6,minY:0,maxY:4,minZ:bayZ-2,maxZ:bayZ+2,material:'glass'};
+
+test('where the two marked areas overlap only the closest visible truck starts a wave',()=>{
+  const s=game(9);
+  const [black,white]=s.trucks;
+  assert.equal(nearbyWave(s).truck,white);
+  black.visible=true;
+  assert.equal(nearbyWave(s).truck,black);
+  advance(s,110);
+  assert.equal(s.hazards.filter(h=>h.type==='water').length,1);
+  assert.equal(s.hazards[0].source,black.model);
+  assert.ok(black.water<1 && white.water===1);
+  assert.ok(s.player.vx>0);
+});
+
+test('the moving line yields only pending water over a close encounter, never an active stream',()=>{
+  // Cross into contact after the cue has already started. Keep the same
+  // owner and body positions across the three alternative wave states.
+  const s=begin(0,false,{...preset('free'),seed:9});
+  for (let i=0;i<300 && !s.contact.risk;i++) step(s,{x:0,y:1},tick);
+  assert.ok(s.contact.risk && s.contact.ownerId>=0);
+  const h=s.hazards.find(h=>h.type==='water');
+  assert.ok(h.fixed && h.age<0);
+  const far=structuredClone(s), flowing=structuredClone(s);
+  far.hazards.find(h=>h.type==='water').x=-6;
+  flowing.hazards.find(h=>h.type==='water').age=.1;
+  advance(s,1);
+  assert.ok(!s.hazards.some(h=>h.type==='water'));
+  assert.equal(waveNotice(s),'');
+  assert.equal(s.trucks.find(t=>t.model===h.source).water,1);
+  advance(far,1);
+  assert.ok(far.hazards.some(h=>h.type==='water' && h.age<0));
+  advance(flowing,1);
+  assert.ok(flowing.hazards.some(h=>h.type==='water' && h.hit));
+  assert.ok(flowing.trucks.find(t=>t.model===h.source).water<1);
+});
 
 test('one fixed 1.8 s warning gives Turi time to step out of the foam',()=>{
   const s=game(7.5);

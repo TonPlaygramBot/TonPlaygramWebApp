@@ -22,7 +22,7 @@ import { civicChapter, civicRadius, civicRoute, startCivic, stepCivic } from './
 import { cheerItem, startCheerPickup, stepCheer } from './cheer.mjs';
 import { armorCapacity, blurFactor, gearFor, hasBonus, mistFactor, staggerFactor } from './gear.mjs';
 import { keepInLane } from './streetLayout.mjs';
-import { createTrucks, flowSeconds, moveTrucks, nextTruck, retireTruck, supplyWave, waterContact } from './waterCycle.mjs';
+import { createTrucks, flowSeconds, moveTrucks, nextTruck, patchDistanceSquared, retireTruck, supplyWave, waterContact } from './waterCycle.mjs';
 import { neonActive, startNeon, stepNeon } from './neon.mjs';
 
 // Distances are in scene units. The march travels towards negative Z.
@@ -221,6 +221,16 @@ function pressure(s, dt) {
   }
   for (const h of s.hazards) {
     const effect = effects[h.type];
+    // A close encounter can start during the warning as the truck keeps
+    // its place with the group. Cancel only an overlapping pending spray.
+    // Never redirect a marked patch or grant immunity to running water.
+    if (h.type==='water' && h.directed && h.fixed && h.age<0 && s.contact.risk) {
+      const owner=s.session?.crowd.agents[s.contact.ownerId];
+      if (patchDistanceSquared(s.player,h,effect)<=1 || owner && patchDistanceSquared(owner,h,effect)<=1) {
+        h.age=effect.life;
+        continue;
+      }
+    }
     h.age += dt;
     if (h.type === 'water') {
       const truck = s.trucks.find(t => !t.reserveUnit && t.model === h.source);

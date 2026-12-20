@@ -194,23 +194,23 @@ export function visibleDistricts(s) {
   return visible.sort((a,b)=>a.distance-b.distance || a.index-b.index);
 }
 
-const vanCos = Math.cos(vanBay.yaw), vanSin = Math.sin(vanBay.yaw);
-function aroundVan(t, index, from, p, kart) {
+function aroundBody(t, index, from, p, kart, body, halfWidth, halfDepth) {
+  const c = Math.cos(body.yaw), s = Math.sin(body.yaw);
   const margin = kart ? .78 : .34;
-  const side = vanBay.halfWidth + margin, end = vanBay.halfDepth + margin;
-  const dx = p.x-vanBay.x, dz = p.z-vanBay.z;
-  let x = vanCos*dx - vanSin*dz, z = vanSin*dx + vanCos*dz;
+  const side = halfWidth + margin, end = halfDepth + margin;
+  const dx = p.x-body.x, dz = p.z-body.z;
+  let x = c*dx - s*dz, z = s*dx + c*dz;
   if (Math.abs(x)>=side || Math.abs(z)>=end) return;
   const prev = toLocal(index,toWorld(t.district,from));
-  const px = prev.x-vanBay.x, pz = prev.z-vanBay.z;
-  const u = vanCos*px-vanSin*pz, v = vanSin*px+vanCos*pz;
+  const px = prev.x-body.x, pz = prev.z-body.z;
+  const u = c*px-s*pz, v = s*px+c*pz;
   // Slide along the rotated body, keeping the tangent of the input step.
   // Allow the player to escape if the bay streamed in around them.
   if (Math.abs(u)>=side-1e-6) x = Math.sign(u)*side;
   else if (Math.abs(v)>=end-1e-6) z = Math.sign(v)*end;
   else return;
-  p.x = vanBay.x + vanCos*x + vanSin*z;
-  p.z = vanBay.z - vanSin*x + vanCos*z;
+  p.x = body.x + c*x + s*z;
+  p.z = body.z - s*x + c*z;
   return walkCity(t.district,from,toLocal(t.district,toWorld(index,p)),true);
 }
 
@@ -225,7 +225,7 @@ export function clearBays(t, from, next, kart=false) {
     const p = toLocal(r.index,world);
     if (Math.abs(p.y)>1 || p.z>2 || p.z< -78) continue;
     if (Math.abs(p.x-vanBay.x)<6 && Math.abs(p.z-vanBay.z)<6) {
-      const moved = aroundVan(t,r.index,from,p,kart);
+      const moved = aroundBody(t,r.index,from,p,kart,vanBay,vanBay.halfWidth,vanBay.halfDepth);
       if (moved) return moved;
     }
     if (Math.abs(p.x)>12) continue;
@@ -238,18 +238,13 @@ export function clearBays(t, from, next, kart=false) {
       else continue;
       return walkCity(t.district,from,toLocal(t.district,toWorld(r.index,p)),true);
     }
-    const width = kart ? 2.65 : 2.35, depth = kart ? 4.7 : 4.1;
     for (const car of r.trucks) {
       if (car.offStreet || car.state==='refill' || car.visible===false ||
-          Math.abs(p.x-car.x)>=width || Math.abs(p.z-car.z)>=depth) continue;
-      const before = toLocal(r.index,toWorld(t.district,from));
-      const dx = before.x-car.x, dz = before.z-car.z;
-      // A returning vehicle must never trap a player already inside its bay.
-      if (Math.abs(dx)<width && Math.abs(dz)<depth) continue;
-      if (Math.abs(dx)>=width) p.x = car.x+Math.sign(dx)*width;
-      else p.z = car.z+Math.sign(dz)*depth;
-      const clipped = toLocal(t.district,toWorld(r.index,p));
-      return walkCity(t.district,from,clipped,true);
+          Math.abs(p.x-car.x)>3 || Math.abs(p.z-car.z)>5) continue;
+      // Include the outer trim in the nearest-body test. The old fixed
+      // bay rectangle extended into the aisle at parallel kerbs.
+      const moved=aroundBody(t,r.index,from,p,kart,car,1.38,3.5);
+      if (moved) return moved;
     }
   }
   return next;

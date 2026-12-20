@@ -10,6 +10,7 @@ import {
 } from './waterCycle.mjs';
 import { createTruckCondition } from './truckCondition';
 import { monitorReach } from './waterMonitor';
+import { truckOnStreet } from './truckStreet.mjs';
 
 type TankView = ReturnType<typeof createTrucks>[number];
 
@@ -280,6 +281,20 @@ export function createWaterFleet(shadeTemplate?: THREE.Mesh) {
     const first = mesh.geometry.userData.permanent;
     const earned = (mesh.geometry.attributes.position.count-first)*colour/3;
     mesh.geometry.setDrawRange(ink ? 0 : first, earned + (ink ? first : 0));
+  }
+
+  // The shadow follows the mount in both street and gallery shots. Keep
+  // it outside the suspension so a leaning body never tilts the pavement.
+  function contactShadow(root: THREE.Group, tanker: boolean) {
+    if (!shadeTemplate) return;
+    const shade = shadeTemplate.clone();
+    shade.visible = true;
+    shade.position.set(0, .035, 0);
+    shade.rotation.set(0, 0, 0);
+    shade.scale.set(1.77, 1, tanker ? 4.05 : 3.85);
+    shade.updateMatrix();
+    shade.matrixAutoUpdate = false;
+    root.add(shade);
   }
 
   function truck(tanker: boolean) {
@@ -701,6 +716,7 @@ export function createWaterFleet(shadeTemplate?: THREE.Mesh) {
     // The suspension moves the cab and tank independently of the axles.
     // Both children still share the same pivot when the vehicle turns.
     mount.add(root, ...wheels);
+    contactShadow(mount,tanker);
     return mount;
   }
   const white = truck(true), black = truck(false);
@@ -759,16 +775,7 @@ export function createWaterFleet(shadeTemplate?: THREE.Mesh) {
       mesh.matrixAutoUpdate = false;
       root.add(mesh);
     }
-    if (shadeTemplate) {
-      const shade = shadeTemplate.clone();
-      shade.visible = true;
-      shade.position.set(0, .035, 0);
-      shade.rotation.set(0, 0, 0);
-      shade.scale.set(1.77, 1, i ? 3.85 : 4.05);
-      shade.updateMatrix();
-      shade.matrixAutoUpdate = false;
-      root.add(shade);
-    }
+    contactShadow(root,i === 0);
     reserve.add(root);
     return {root, light, lamps, indicators};
   }
@@ -776,7 +783,7 @@ export function createWaterFleet(shadeTemplate?: THREE.Mesh) {
   const primary: (TankView | undefined)[] = [];
   return {
     white, black, reserve, roadParts: { white: roadParts[0], black: roadParts[1] },
-    update(time: number, reducedMotion: boolean, pair: boolean, trucks: readonly TankView[], night = 0, showReserve = true, warningSource?: string, hazards?: readonly WaterCue[]) {
+    update(time: number, reducedMotion: boolean, pair: boolean, trucks: readonly TankView[], night = 0, showVehicles = true, warningSource?: string, hazards?: readonly WaterCue[]) {
       if (disposed) return;
       primary[0] = primary[1] = undefined;
       reserve.visible = false;
@@ -784,7 +791,7 @@ export function createWaterFleet(shadeTemplate?: THREE.Mesh) {
       for (const tank of trucks) {
         const i = tank.model === 'white' ? 0 : 1;
         if (!tank.reserveUnit) { primary[i] = tank; continue; }
-        if (!showReserve || tank.offStreet || tank.state === 'refill') continue;
+        if (!showVehicles || !truckOnStreet(tank)) continue;
         const {root, light, lamps, indicators} = parked[i] ??= parkedVehicle(i);
         condition(i + 2, root, tank, reducedMotion);
         livery(i + 2, root, tank.colour, tank.painted);
@@ -806,11 +813,22 @@ export function createWaterFleet(shadeTemplate?: THREE.Mesh) {
       }
       sprays.forEach((spray, i) => {
         const tank = primary[i];
+        // Live streets pass their hazard list even when it is empty. Bind
+        // the district's full pose before converting a patch to cab space.
+        // Gallery cameras supply their own staging and have no street list.
+        if (hazards) {
+          const mount = i === 0 ? white : black;
+          mount.visible = showVehicles && !!tank && truckOnStreet(tank);
+          if (tank) {
+            mount.position.set(tank.x, 0, tank.z);
+            mount.rotation.y = tank.yaw;
+          }
+        }
         livery(i, bodies[i], tank?.colour, tank?.painted);
         condition(i, bodies[i], tank, reducedMotion);
         // Galleries have no live street cue. In play the stream only exists
         // while the identified primary truck and its own patch both exist.
-        const flowing = tank?.state === 'flow' && !tank.offStreet && tank.water > 0;
+        const flowing = tank?.state === 'flow' && truckOnStreet(tank) && tank.water > 0;
         const wave = flowing ? hazards?.find(h => h.type === 'water' && h.source === tank.model && h.age >= 0) : undefined;
         const age = flowing && (!hazards || wave) ? tank.flowAge : -1;
         const failed = tank?.state === 'draining' || tank?.state === 'offline';

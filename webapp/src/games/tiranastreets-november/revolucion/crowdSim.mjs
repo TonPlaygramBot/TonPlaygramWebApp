@@ -14,11 +14,11 @@ import { marchRhythm, rhythmGoal, stepRhythm } from './crowdRhythm.mjs';
 import { keepInLane, shieldReadiness } from './streetLayout.mjs';
 import { avoidWave, noPatient, volunteerState } from './fieldTeams.mjs';
 import { keepByVan } from './newsroom.mjs';
-import { waterContact } from './waterCycle.mjs';
+import { createTrucks, waterContact } from './waterCycle.mjs';
 import { waterImpact } from './waveCue.mjs';
 import { clearPath } from './arcadePhysics.mjs';
 import { readLightCues, lightTarget, limitStep } from './crowdLights.mjs';
-import { assignPosts, bayWeight, crowdCount, crowdLayout, gatheringUnit, officerCount } from './crowdLayout.mjs';
+import { assignPosts, attendantX, bayWeight, crowdCount, crowdLayout, gatheringUnit, officerCount } from './crowdLayout.mjs';
 import { lineWeight } from './responseBeat.mjs';
 import { chooseVisitors, visitBay } from './bayWalk.mjs';
 export { crowdCount, officerCount };
@@ -98,19 +98,11 @@ export function createCrowd(count = 60, seed = 27, tension = 45, district = 0, f
       baySide: 0, bayIndex: -1, responding:false, fallingBack:false, lineLane:-1, lineGoal:{x,z},
       joining:false, joinAt:0,
       chanting: false, answerAt: -1, answerTurn: 0, dispersing: false, starBreak: 0, cell: 0, startled: false,
-      held: false, heldTime: 0, paired: false, fleetSlot: -1
+      held: false, heldTime: 0, paired: false, fleetSlot: -1, attendingBay:false
     };
   });
-  if (free) {
-    assignPosts(agents,officers,layout);
-    // Assign once by stable actor ID. Keep the centre of the existing
-    // formation available for the director, even in the smallest session.
-    const crew = agents.filter(a=>a.unit==='fnsh');
-    const count = Math.min(4, Math.ceil(crew.length/4));
-    crew.sort((a,b)=>b.depth-a.depth);
-    for (let i=0;i<count;i++) crew[i].fleetSlot=i;
-  }
-  chooseVisitors(agents);
+  if (free) assignPosts(agents,officers,layout);
+  chooseVisitors(agents,free ? createTrucks(0,district) : undefined);
   return {
     agents, kit:equipmentState(), evacuated:0, line:free ? supportLine(district) : null, rhythm:marchRhythm(), barrier:{observer:-1, age:0}, tick: 0, event: '', heads: new Int16Array(columns * rows), next: new Int16Array(size),
     metrics: { contacts: 0, nearby: 0, stumbles: 0, tension: scale(tension), meanMorale: 75,
@@ -264,23 +256,26 @@ function decide(a, frame, distance2, dt, free) {
       a.goal.z = Math.max(-69.7,a.goal.z-(a.postDepth-a.depth));
     }
   }
-  if (free && a.fleetSlot>=0 && !a.paired && !a.injury && !a.dispersing &&
+  let attended;
+  if (free && a.fleetSlot>=0 && !a.stance && !a.paired && !a.injury && !a.dispersing &&
       !a.eyeSting && !a.relocating && !a.duel?.action && !a.duel?.reach) {
     const truck=frame.trucks[a.fleetSlot];
     const weight=truck && !truck.offStreet && truck.visible!==false ? bayWeight(focus,truck) : 0;
     if (weight && (truck.state==='parked' || truck.state==='flow')) {
       // Parked vehicles are part of the gathering. Keep a nearby actor
       // within its lane. Departures, service and returns get a clear bay.
-      a.goal.x += (Math.sign(truck.x)*(4.84+.16*sway)-a.goal.x)*weight;
-      a.goal.z += (clamp(truck.z+.36*sway,-69.7,2.8)-a.goal.z)*weight;
+      attended=truck;
+      a.goal.x += (attendantX(truck)+.12*sway-a.goal.x)*weight;
+      a.goal.z += (clamp(truck.z+.82+.12*sway,-69.7,2.8)-a.goal.z)*weight;
       a.closing = false;
     }
   }
+  a.attendingBay=!!attended;
   // Steer away from the vehicle envelope before contact. A returning
   // tanker gives walkers time to clear its parking space during the last
   // part of the refill, without reactivating the collider prematurely.
   for (const truck of frame.trucks) {
-    if (truck.offStreet || truck.state === 'refill' && truck.water < .77) continue;
+    if (truck===attended || truck.offStreet || truck.state === 'refill' && truck.water < .77) continue;
     if (Math.abs(a.z - truck.z) >= 6 || a.goal.x * truck.x <= 0) continue;
     const edge = clamp((Math.abs(a.z - truck.z) - 4) / 2, 0, 1);
     a.goal.x *= .69 + .31 * edge;
@@ -420,7 +415,7 @@ function move(a, frame, dt, free) {
   const diverted = a.divert>0 || a.patient!==noPatient || withPeer;
   const target = diverted ? a.helpingGoal : light ?? bay ?? (intent?.moving && !a.scattered &&
     (!a.stance || intent.challenge || intent.mode === 'avoid' || frame.blockers?.contact?.replyId === a.id) ? intent : a.goal);
-  let dx = target.x - a.x, dz = target.z - a.z;
+  let dx = target.x - a.x, dz = target.z - a.z, keepingPace=false;
   if (a.relocating && !diverted) {
     dx=a.regroupGoal.x-a.x;
     dz=a.regroupGoal.z-a.z;
@@ -455,6 +450,10 @@ function move(a, frame, dt, free) {
     const weight = 1 - .62 / Math.max(.62, Math.sqrt(rx * rx + rz * rz));
     dx = dx * .16 + rx * weight;
     dz = dz * .16 + rz * weight;
+  } else if ((bay || a.attendingBay && target===a.goal) && !a.injury && !a.eyeSting &&
+      !a.stance && !a.dispersing && !a.closing && a.stamina>35) {
+    const truck=frame.trucks[bay ? a.bayIndex : a.fleetSlot];
+    keepingPace=!!truck?.formation && Math.abs(truck.formation.speed)>.1;
   }
   // Use the last completed neighbourhood sample. A bystander slows and
   // steps out of personal space instead of crowding an existing encounter.
@@ -479,6 +478,9 @@ function move(a, frame, dt, free) {
   }
   if (run) pace=run.speed;
   else if ((a.fallingBack || a.retreating) && !diverted) pace=2.65+.007*a.stamina;
+  // A moving cab can outpace the slowest visitor. Close the gap while
+  // it's rolling, easing back to a walk before the last step.
+  else if (keepingPace) pace+=Math.max(0,3.2-pace)*clamp((gap-.4)/1.1,0,1);
   const speed = a.divert>0 ? 1.45 : a.patient!==noPatient ? 1.75 :
     duel?.slow > 0 || a.eyeSting>0 || a.injury>0 ? .46 :
     !run && frame.blockers?.contact?.approachId===a.id ? 1.34 : conditionStride(a.condition);
@@ -510,7 +512,7 @@ function move(a, frame, dt, free) {
   const room=bystander && mobile && !a.helper && !a.injury && !a.eyeSting && !a.careRest &&
     !a.held && !a.distress && !a.scattered && !duel?.yieldTime &&
     leaveRoom(a,frame,yielding && plan.task==='pass' ? .93 : 1.16,dt);
-  if ((a.joining || a.fallingBack || a.retreating || run || room || passing || linked || diverted || waiting || a.careRest || light || bay || visiting || a.scattered || a.relocating || a.stance) && frame.blockers) limitStep(a,frame.blockers,dt);
+  if ((a.joining || a.fallingBack || a.retreating || run || room || passing || linked || diverted || waiting || a.careRest || light || bay || visiting || a.attendingBay || a.scattered || a.relocating || a.stance) && frame.blockers) limitStep(a,frame.blockers,dt);
   a.x += a.vx * dt;
   a.z += a.vz * dt;
   constrain(a, frame);

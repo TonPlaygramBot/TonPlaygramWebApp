@@ -36,6 +36,22 @@ export function bayWeight(focus, truck) {
   return Math.max(0,Math.min(1,(focus.z-truck.z-.75)/2));
 }
 
+// Stay on the street side of the front door. The parked models use
+// different insets at each gathering, as do the parallel boulevard bays.
+export function attendantX(truck) {
+  // At Toptani the pedestrian strip is on the inner side of the trees.
+  const limit=Math.abs(truck.x)>10 ? 8.1 : 6.02;
+  return Math.sign(truck.x)*Math.min(limit,Math.abs(truck.x)-3.04);
+}
+
+// Moving the initial feet also moves the stride sampler. Keep the original
+// row coordinates intact for when the vehicle leaves or the march passes.
+export function startAtBay(a,truck) {
+  const x=attendantX(truck), z=truck.z+.82;
+  a.x=a.nearX=a.goal.x=a.lineGoal.x=a.motion.x=x;
+  a.z=a.nearZ=a.goal.z=a.lineGoal.z=a.motion.z=z;
+}
+
 // Keep all original identifiers, headcounts and FNSH totals. Free Protest
 // has a separate Operacionalja cast on the walk between gatherings.
 export function gatheringUnit(layout, index, free) {

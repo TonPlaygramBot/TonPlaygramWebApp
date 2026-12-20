@@ -5,6 +5,8 @@ import {preset} from '../webapp/src/games/tiranastreets-november/revolucion/sess
 import {stepField} from '../webapp/src/games/tiranastreets-november/revolucion/fieldTeams.mjs';
 import {leaveGathering,resumeGathering} from '../webapp/src/games/tiranastreets-november/revolucion/districtLife.mjs';
 import {stepSupportKart} from '../webapp/src/games/tiranastreets-november/revolucion/supportKart.mjs';
+import {stepLine} from '../webapp/src/games/tiranastreets-november/revolucion/supportLine.mjs';
+import {moveTrucks,serviceSeconds,supplyWave,suspendTruck} from '../webapp/src/games/tiranastreets-november/revolucion/waterCycle.mjs';
 import {districts,toWorld} from '../webapp/src/games/tiranastreets-november/revolucion/cityWalk.mjs';
 
 const dt=1/60;
@@ -43,12 +45,58 @@ test('a local shuttle yields to pedestrians, walls and parked vehicles before re
     s.duel.walls.length=0;
     advance(s,6);
     assert.equal(k.phase,'support');
-    assert.equal(k.z,-15);
-    assert.equal(k.distance,13.2);
+    // The theatre's outer bay sits beyond the trees, on a separate
+    // strip. Here the shuttle can use its full approach beside it.
+    const limit=district===3 ? -15 : Math.max(-15,s.trucks[0].homeZ+5.5);
+    assert.ok(Math.abs(k.x-s.trucks[0].x)>3 || k.z-s.trucks[0].homeZ>=5.5);
+    assert.equal(k.z,limit);
+    assert.equal(k.distance,-1.8-limit);
     d.event='calm';
     advance(s,10);
     assert.equal(k.phase,'ready');
     assert.equal(k.distance,0);
+  }
+});
+
+test('the aid shuttle leaves the entire left truck approach clear through refill and repair',()=>{
+  for (const repair of [false,true]) {
+    const s=live(),{field,crowd,director}=s.session;
+    const t=s.trucks[0], front=t.homeZ;
+    // Isolate the moving fleet from temporary stops for people.
+    for (const p of [...crowd.agents,...field.press.crew]) p.hidden=true;
+    director.event='march';
+    director.focus.z=-41;
+    const frame={trucks:s.trucks,hazards:s.hazards,focus:director.focus};
+    function run(seconds) {
+      for(let i=0;i<seconds*60;i++) {
+        const last=field.kart?.z ?? -1.8;
+        moveTrucks(s.trucks,dt);
+        stepLine(crowd,frame,dt);
+        stepSupportKart(s,dt);
+        const k=field.kart;
+        assert.ok(k.z-t.z>=5.5-1e-8);
+        assert.ok(k.z-front>=5.5-1e-8);
+        assert.ok(Math.abs(k.z-last)<=3.71*dt);
+      }
+    }
+    run(8);
+    assert.ok(t.z<front-10);
+    assert.equal(field.kart.z,front+5.5);
+    if (repair) suspendTruck(t,s.hazards);
+    else supplyWave(t,3,3);
+    run(10);
+    assert.equal(t.state,'refill');
+    assert.equal(field.kart.z,front+5.5);
+    director.focus.z=-10;
+    // Give the eased final approach time to settle after leaving service.
+    run((repair ? serviceSeconds : 17)-10+7);
+    assert.equal(t.state,'parked');
+    assert.ok(Math.abs(t.z-front)<.01);
+    assert.equal(field.kart.phase,'support');
+    director.event='calm';
+    run(5);
+    assert.equal(field.kart.phase,'ready');
+    assert.equal(field.kart.distance,0);
   }
 });
 

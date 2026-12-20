@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {begin} from '../webapp/src/games/tiranastreets-november/revolucion/campaign.mjs';
+import {toWorld} from '../webapp/src/games/tiranastreets-november/revolucion/cityWalk.mjs';
+import {createCrowd,stepCrowd} from '../webapp/src/games/tiranastreets-november/revolucion/crowdSim.mjs';
+import {tick} from '../webapp/src/games/tiranastreets-november/revolucion/fixedClock.mjs';
+import {preset} from '../webapp/src/games/tiranastreets-november/revolucion/session.mjs';
+import {createTrucks} from '../webapp/src/games/tiranastreets-november/revolucion/waterCycle.mjs';
+import {collide} from '../webapp/src/games/tiranastreets-november/shared/engine.mjs';
+
+const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
+
+test('at frame zero the live crew starts on its own side of the cab, leaving a staffed row',()=>{
+  for (let district=0;district<7;district++) for (const count of [30,60,100]) {
+    const s=begin(0,false,{...preset('free'),district,count});
+    const actors=s.session.crowd.agents, officers=actors.filter(a=>a.unit==='fnsh');
+    assert.ok(officers.some(a=>a.fleetSlot<0 && !a.baySide && Math.abs(a.z+10)<3.5));
+    for (const a of officers) {
+      assert.equal(s.duel.actors[a.id],a);
+      assert.ok(!collide(toWorld(district,a),.34));
+      if (a.baySide) {
+        assert.equal(a.fleetSlot,-1);
+        assert.equal(Math.sign(a.x),a.baySide);
+      }
+      if (a.fleetSlot>=0) {
+        const t=s.trucks[a.fleetSlot];
+        assert.ok(!t.reserveUnit && t.x*a.offset>0);
+      }
+    }
+    // The smallest streets have only two FNSH actors, including one
+    // visitor. Every larger cast can cover both mobile bays at startup.
+    for (const index of officers.length===2 ? [1] : [0,1]) {
+      const t=s.trucks[index];
+      const a=officers.find(a=>(a.fleetSlot===index || a.baySide===Math.sign(t.x)) && distance(a,t)<3.6);
+      assert.ok(a,`district ${district}, count ${count}, missing bay ${index}`);
+      assert.ok(a.x*t.x>0 && Math.abs(a.x)<Math.abs(t.x)-2.7 && Math.abs(a.x)<8.3);
+      assert.equal(distance(a,a.motion),0);
+      assert.equal(distance(a,a.goal),0);
+      assert.ok(actors.every(b=>a===b || distance(a,b)>.78));
+    }
+  }
+});
+
+test('a steady march carries the crew with the cabs and releases nearby reserves after passing',()=>{
+  const crowd=createCrowd(60,2027,45,0,true), trucks=createTrucks(0,0);
+  const frame={mode:'free',event:'march',stage:0,time:0,tension:45,focus:{x:0,z:-10},
+    player:{x:0,z:0,vx:0,vz:0},hazards:[],trucks};
+  const crew=crowd.agents.filter(a=>a.fleetSlot>=0);
+  const visitors=crowd.agents.filter(a=>a.baySide);
+  const reached=new Set();
+  assert.equal(crew.length,2);
+  for (let i=0;i<1900;i++) {
+    frame.time=i*tick;
+    frame.focus.z=-10-1.65*frame.time;
+    stepCrowd(crowd,frame,tick);
+    for (const a of crew) {
+      const t=trucks[a.fleetSlot];
+      if (t.offStreet) continue;
+      assert.ok(t.x*a.x>0 && distance(a,t)<4.5 && distance(a,t)>2.6);
+    }
+    for (const a of visitors) {
+      const t=trucks[a.bayIndex];
+      if (!t?.reserveUnit) continue;
+      assert.ok(t.x*a.x>0 && Math.abs(t.z-a.z)<9.1 && frame.focus.z>t.z);
+      if (distance(a,t)<3.8) reached.add(t.id);
+    }
+  }
+  assert.equal(reached.size,2);
+  assert.ok(crew.every(a=>!a.attendingBay && a.goal.z<frame.focus.z));
+  assert.ok(visitors.every(a=>a.bayIndex<0 && a.z<-60));
+});

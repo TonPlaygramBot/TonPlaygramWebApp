@@ -348,6 +348,58 @@ it('carries both fleets through a rotated district boundary using shared instanc
   shadow.material.dispose();
 });
 
+it('keeps the same cab and shadow transforms on approach and after entering each district', () => {
+  const {fleet,street,shadow} = fixture();
+  const support = createSupportFleet(shadow);
+  vi.spyOn(support,'update').mockImplementation(()=>{});
+  const road = createDistrictFleet(fleet,support,shadow);
+  street.add(road.group);
+  function frame(index:number) {
+    const d = districts[index];
+    street.position.set(d.x,d.y,d.z);
+    street.rotation.y = d.yaw;
+    street.updateMatrixWorld(true);
+  }
+  function approach(label:string,slot:number) {
+    const batch = road.group.getObjectByName(label) as THREE.InstancedMesh;
+    const pose = new THREE.Matrix4();
+    batch.getMatrixAt(slot,pose);
+    return pose.premultiply(batch.matrixWorld);
+  }
+  function samePose(object:THREE.Object3D, before:THREE.Matrix4) {
+    // Instance matrices use float32 positions, including the street offset.
+    const values = object.matrixWorld.elements;
+    before.elements.forEach((v,i)=>expect(values[i]).toBeCloseTo(v,4));
+  }
+  try {
+    for (const [index,d] of districts.entries()) {
+      const from = (index+1)%districts.length;
+      const trucks = createTrucks(0,index).filter(t=>!t.reserveUnit).reverse();
+      const district = {index,...toLocal(from,d),yaw:d.yaw-districts[from].yaw,trucks};
+      road.update([district],new THREE.Vector3(),1,true,true);
+      frame(from);
+      const before = trucks.map((t,j)=>({
+        body:approach(t.model+' · body',0), shade:approach('Contact shadows',j)
+      }));
+      fleet.update(1,true,false,trucks,0,true,undefined,[]);
+      frame(index);
+      for (const [j,t] of trucks.entries()) {
+        const mount = fleet[t.model];
+        expect(mount.visible).toBe(true);
+        expect(mount.position.toArray()).toEqual([t.x,0,t.z]);
+        expect(mount.rotation.y).toBe(t.yaw);
+        const parts = meshes(mount);
+        const pos = fleet.roadParts[t.model].body.geometry.attributes.position;
+        samePose(parts.find(m=>m.geometry.attributes.position===pos)!,before[j].body);
+        samePose(parts.find(m=>m.geometry===shadow.geometry)!,before[j].shade);
+      }
+    }
+  } finally {
+    road.dispose(); support.dispose(); fleet.dispose();
+    shadow.geometry.dispose(); shadow.material.dispose();
+  }
+});
+
 it('rolls the wheels as the formation advances even when the truck is already at its moving stop', () => {
   const {fleet, shadow} = fixture();
   const trucks = createTrucks(0);
@@ -374,8 +426,9 @@ it('attaches the live spray to the current patch in the rotated district, indepe
   street.rotation.y=-1.29;
   for (const tank of createTrucks(0)) {
     const mount=fleet[tank.model];
-    mount.position.set(tank.x,0,tank.z);
-    mount.rotation.y=tank.yaw;
+    // A gallery or previous gathering can leave an unrelated pose on this rig.
+    mount.position.set(.5,0,-17);
+    mount.rotation.y=.3;
     const jet=mount.getObjectByName('Windblown water') as THREE.Mesh<THREE.InstancedBufferGeometry,THREE.ShaderMaterial>;
     const {start,end,bow,head,intensity,clock,live}=jet.material.uniforms;
     const monitor = mount.getObjectByName('Roof · water monitor')!;
@@ -398,10 +451,15 @@ it('attaches the live spray to the current patch in the rotated district, indepe
       expect(jet.visible).toBe(false);
     }
     for(const [age,x] of [[.2,-3],[1.3,0],[2.4,3]]) {
+      tank.x+=.16;
+      tank.yaw-=.04;
+      tank.z-=.22;
       patch.age=tank.flowAge=age;
       patch.x=x;
       patch.z=tank.z+6.5*age;
       show();
+      expect(mount.position.toArray()).toEqual([tank.x,0,tank.z]);
+      expect(mount.rotation.y).toBe(tank.yaw);
       expect(jet.visible).toBe(true);
       expect(head.value).toBe(1);
       expect(live.value).toBe(true);
@@ -423,9 +481,15 @@ it('attaches the live spray to the current patch in the rotated district, indepe
     expect(monitor.quaternion.w).toBe(1);
     tank.offStreet=true;
     show();
+    expect(mount.visible).toBe(false);
     expect(jet.visible).toBe(false);
     tank.offStreet=false;
+    mount.visible=true;
+    mount.position.set(2.45,0,-17);
+    mount.rotation.y=Math.PI+.27;
     fleet.update(180,false,true,[tank]);
+    expect(mount.position.toArray()).toEqual([2.45,0,-17]);
+    expect(mount.rotation.y).toBe(Math.PI+.27);
     expect(live.value).toBe(false);
     expect(jet.visible).toBe(true);
     expect(intensity.value).toBe(1);
@@ -435,6 +499,56 @@ it('attaches the live spray to the current patch in the rotated district, indepe
   fleet.dispose();
   shadow.geometry.dispose();
   shadow.material.dispose();
+});
+
+it('paves only the Kuvendi tanker strips, with one surface shared across the district boundary',()=>{
+  const {fleet,shadow}=fixture();
+  const support=createSupportFleet(shadow);
+  vi.spyOn(support,'update').mockImplementation(()=>{});
+  const road=createDistrictFleet(fleet,support,shadow);
+  const eye=new THREE.Vector3();
+  const bays=()=>road.group.getObjectByName('Kuvendi · paved tanker bays') as
+    THREE.Mesh<THREE.BufferGeometry,THREE.MeshLambertMaterial>|undefined;
+  try {
+    road.update([],eye,0,false,false,0);
+    expect(bays()).toBeUndefined();
+    const trucks = createTrucks(0,4);
+    const remote = {index:4,...toLocal(0,districts[4]),yaw:districts[4].yaw-districts[0].yaw,trucks};
+    road.update([remote],eye,1,false,true);
+    const surface=bays()!;
+    expect(surface.visible).toBe(true);
+    const point=new THREE.Vector3(8,0,-16);
+    const before=toWorld(0,surface.localToWorld(point.clone()));
+    road.update([],eye,2,false,false,4);
+    expect(bays()).toBe(surface);
+    const after=toWorld(4,surface.localToWorld(point.clone()));
+    expect(before.x).toBeCloseTo(after.x,5);
+    expect(before.y).toBeCloseTo(after.y,5);
+    expect(before.z).toBeCloseTo(after.z,5);
+    const down = new THREE.Vector3(0,-1,0);
+    const ground = (x:number,z:number)=>new THREE.Raycaster(new THREE.Vector3(x,2,z),down)
+      .intersectObject(surface,false)[0]?.point;
+    for (const tank of trucks) {
+      for (const z of [tank.z,tank.z-tank.travelLimit]) {
+        for (const x of [tank.x-1,tank.x+1]) {
+          expect(ground(x,z)!.y).toBeGreaterThan(-.02);
+          expect(ground(x,z)!.y).toBeLessThan(.035);
+        }
+      }
+    }
+    // Check the grass just outside each slab even where the mature
+    // trees set the left bay farther back from the centre line.
+    for (const x of [-2.9,0,2.9,trucks[1].x+2.4,trucks[0].x-2.4]) expect(ground(x,-17)).toBeUndefined();
+    expect(ground(8,-30)).toBeUndefined();
+    road.update([],eye,3,false,false,1);
+    expect(surface.visible).toBe(false);
+    const release=[surface.geometry,surface.material,surface.material.map!].map(item=>vi.spyOn(item,'dispose'));
+    road.dispose();
+    for (const item of release) expect(item).toHaveBeenCalledOnce();
+  } finally {
+    road.dispose(); support.dispose(); fleet.dispose();
+    shadow.geometry.dispose(); shadow.material.dispose();
+  }
 });
 
 it('retains the extra scenery in both street frames without touching the simulation or rebuilding static batches',()=>{
@@ -457,10 +571,11 @@ it('retains the extra scenery in both street frames without touching the simulat
     const saved=JSON.stringify(districtsInView);
     const extras=[...districtParking.values()].flat().length;
     road.update(districtsInView,eye,0,false,true);
-    expect(road.group.children).toHaveLength(8);
+    const batches = road.group.children.filter(obj=>obj instanceof THREE.InstancedMesh);
+    expect(batches).toHaveLength(8);
+    expect(road.group.children).toHaveLength(9);
     expect(shades.count).toBe(districtsInView.reduce((n,d)=>n+d.trucks.length,0)+extras);
-    for (const obj of road.group.children) {
-      const mesh=obj as THREE.InstancedMesh;
+    for (const mesh of batches) {
       expect(mesh.count).toBeLessThanOrEqual(mesh.instanceMatrix.count);
     }
     for(const [index,row] of districtParking) {

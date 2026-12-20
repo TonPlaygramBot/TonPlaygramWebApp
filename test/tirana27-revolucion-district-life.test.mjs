@@ -116,6 +116,25 @@ test('occupied street bays are solid when passing through another district',()=>
   assert.deepEqual(clearBays(s.tour,a,b,true),b);
 });
 
+test('both tanker edges follow the parked body angle on foot and in a kart during a crossing',()=>{
+  for (const district of [0,1,4]) {
+    const s=play(district);
+    walkOut(s);
+    for (const truck of s.tour.life.records[district].trucks.slice(0,2)) {
+      const sign=Math.sign(truck.x);
+      const at=(x,z)=>transform(truck,{x:x*sign,z});
+      for (const kart of [true,false]) for (const z of [-2,2]) {
+        const side=1.38+(kart?.78:.34);
+        const from=at(side+.15,z), into=at(side-.1,z+.03);
+        const stop=clearBays(s.tour,from,into,kart);
+        assert.ok(gap(stop,at(side,z+.03))<1e-6,district+' '+truck.id);
+        assert.equal(clearBays(s.tour,stop,from,kart),from);
+        assert.equal(clearBays(s.tour,into,from,kart),from);
+      }
+    }
+  }
+});
+
 test('streamed movement is deterministic across rendering rates, far districts sleep and legacy sessions are isolated',()=>{
   function replay(hz) {
     const s=play(0,60), clock=fixedClock();
