@@ -3,7 +3,10 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { TURI_MODEL_URL } from '../../../config/playerCharacter.js';
 import { humanoidBones, solveHumanoidLimb } from '../../../games/tiranastreets/street-career/humanoidRig.mjs';
 import { createOpponent } from './texasOpponents.js';
+import { createTableFingerBend } from './tableHandPose.js';
 import { releaseModel } from './texasSeatAssets.js';
+
+export { createTableFingerBend };
 
 // The same bundled Ready Player Me rig used by Checkers/Chess. Ludo and
 // Snake use the uncompressed variant. Don't substitute the athlete bodies.
@@ -52,97 +55,55 @@ export function placementPoint(move, t, out) {
   return out.lerpVectors(slide, to, step(t, land, 1));
 }
 
-// The two bundled skins do not use the same flexion axis for each phalanx.
-// Calibrate once against the uncurled palm, not Euler X in the authored frame.
-export function createTableFingerBend(bones, side) {
-  const key = side + 'hand';
-  const hand = bones.get(key);
-  if (!hand) return () => {};
-  const position = (joint) => joint?.getWorldPosition(v());
-  const wrist = position(hand), index = position(bones.get(key + 'index1'));
-  const middle = position(bones.get(key + 'middle1'));
-  const pinky = position(bones.get(key + 'pinky1'));
-  const thumb = position(bones.get(key + 'thumb3'));
-  const palm = middle && index && pinky
-    ? middle.clone().sub(wrist).cross(index.clone().sub(pinky)).normalize()
-    : null;
-  if (palm && thumb?.sub(wrist).dot(palm) < 0) palm.negate();
-
-  const joints = [];
-  for (const digit of ['thumb', 'index', 'middle', 'ring', 'pinky']) {
-    for (let segment = 1; segment <= 3; segment++) {
-      const joint = bones.get(key + digit + segment);
-      if (!joint) continue;
-      const next = bones.get(key + digit + (segment + 1));
-      const previous = bones.get(key + digit + (segment - 1));
-      const axis = v();
-      if (palm?.lengthSq()) {
-        const point = position(joint);
-        const forward = next ? position(next).sub(point) : previous ? point.sub(position(previous)) : null;
-        // Thumb opposition steers its tip towards the index rather than
-        // curling as if the thumb had the same hinge as the other digits.
-        const direction = digit === 'thumb' && index
-          ? index.clone().sub(position(joint)).normalize().addScaledVector(palm, 0.4)
-          : palm;
-        if (forward) axis.crossVectors(forward.normalize(), direction);
-      }
-      if (axis.lengthSq() < 1e-6) axis.set(1, 0, 0);
-      else axis.applyQuaternion(joint.getWorldQuaternion(q()).invert()).normalize();
-      joints.push({
-        joint, digit, axis,
-        rest: joint.quaternion.clone().normalize(),
-        weight: digit === 'thumb' ? [0.17, 0.11, 0.085][segment - 1] : [0.14, 0.26, 0.20][segment - 1]
-      });
-    }
-  }
-  const bend = q();
-  return (curl, pinch) => {
-    for (const f of joints) {
-      const amount = pinch ? (f.digit === 'thumb' || f.digit === 'index' ? pinch[f.digit] : pinch.support) : curl;
-      f.joint.quaternion.copy(f.rest).multiply(
-        bend.setFromAxisAngle(f.axis, f.weight * T.MathUtils.clamp(amount, -0.25, 2.1))
-      );
-    }
-  };
+// Clear the throwing forearm with a single rigid shift. The host uses this
+// same offset for every remaining card or tile, keeping their order intact.
+function supportOffset(entry, tile, phase, out) {
+  if (entry.isLocal || entry.action?.type !== 'PLAY') return out.set(0, 0, 0);
+  const weight = step(phase, .035, .35) * (1 - step(phase, .61, .98));
+  const shift = tile ? .232 : .188;
+  return out.set(entry.action.leftHanded ? -shift : shift, tile ? -.023 : -.037, -.048).multiplyScalar(weight);
 }
 
-// Orient the knuckles along a table-space direction after each elbow solve.
-// Compute axes from bind data to support the different hands on the four skins.
+// A direction alone leaves the palm free to spin with the elbow. Use the
+// knuckle row to recover a second axis and aim both in the chair's frame.
 function armFor(root, bones, side, frame) {
-  const hand = bones.get(side + 'hand'),
-    knuckle = bones.get(side + 'handmiddle1');
-  const dir = knuckle ? hand.worldToLocal(knuckle.getWorldPosition(v())).normalize() : null;
-  const wristToGrip = knuckle
-    ? T.MathUtils.clamp(
-      frame.worldToLocal(hand.getWorldPosition(v())).distanceTo(frame.worldToLocal(knuckle.getWorldPosition(v()))),
-      .035, .14
-    )
-    : .094;
-  const joints = ['arm', 'forearm', 'hand'].map((key) => bones.get(side + key));
+  const key = side + 'hand', hand = bones.get(key);
+  const joints = ['arm', 'forearm', 'hand'].map((name) => bones.get(side + name));
   const rests = joints.map((j) => j.quaternion.clone().normalize());
   const flex = createTableFingerBend(bones, side);
-  const target = v(),
-    direction = v(),
-    parent = q(),
-    delta = q(),
-    world = q(),
-    roll = q();
+  const local = name => hand.worldToLocal(bones.get(key + name).getWorldPosition(v()));
+  const target = v(), across = v(), normal = v(), basis = new T.Matrix4();
+  const parent = q(), world = q(), rotation = q();
+  const sign = side === 'right' ? 1 : -1;
+  const unit = hand.getWorldScale(v()).y / frame.getWorldScale(v()).y;
+  const knuckle = local('middle1');
+  const forward = knuckle.clone().normalize();
+  across.copy(local('index1')).sub(local('pinky1'));
+  normal.crossVectors(forward, across).normalize();
+  across.crossVectors(normal, forward);
+  const inverse = q().setFromRotationMatrix(basis.makeBasis(across, normal, forward)).invert();
+  // Calibrate once on this skin. The pinch rests beside the near edge of
+  // the item, while the palm stays on the outside of the rack.
+  flex(.47, { opposition: 1 });
+  const pad = local('index4').lerp(local('thumb4'), .5).sub(knuckle).multiplyScalar(unit);
+  flex(0);
+  pad.clampLength(0, .055);
+  knuckle.multiplyScalar(unit);
+  const offset = v();
   return (contact, axis, curl, pinch) => {
     for (let i = 0; i < joints.length; i++) joints[i].quaternion.copy(rests[i]);
-    target.copy(contact).addScaledVector(axis, -wristToGrip);
+    normal.set(-1, .18 * sign, 0);
+    across.crossVectors(normal, axis).normalize();
+    normal.crossVectors(axis, across);
+    rotation.setFromRotationMatrix(basis.makeBasis(across, normal, axis)).multiply(inverse);
+    if (pinch?.wristRoll) rotation.premultiply(world.setFromAxisAngle(axis, sign * pinch.wristRoll));
+    offset.copy(knuckle).addScaledVector(pad, pinch?.opposition ?? 0).applyQuaternion(rotation);
+    target.copy(contact).sub(offset);
     solveHumanoidLimb(root, bones, side, frame.localToWorld(target));
-    if (dir) {
-      hand.getWorldQuaternion(world);
-      direction.copy(dir).applyQuaternion(world);
-      target.copy(axis).transformDirection(frame.matrixWorld);
-      world.premultiply(delta.setFromUnitVectors(direction, target));
-      // Roll around the contact axis, keeping the solved wrist position.
-      if (pinch) world.premultiply(roll.setFromAxisAngle(target, pinch.wristRoll));
-      hand.quaternion
-        .copy(hand.parent.getWorldQuaternion(parent).invert().multiply(world))
-        .normalize();
-    }
-    flex(curl, pinch);
+    frame.getWorldQuaternion(world).multiply(rotation);
+    hand.quaternion.copy(hand.parent.getWorldQuaternion(parent).invert().multiply(world)).normalize();
+    const aperture = pinch?.aperture ?? (.455 - .195 * (pinch?.opposition ?? 0));
+    flex(curl, pinch, aperture);
   };
 }
 
@@ -155,13 +116,13 @@ function poseActor(entry, tile) {
     baseSpine = spine.rotation.clone();
   const left = armFor(root, bones, 'left', frame),
     right = armFor(root, bones, 'right', frame);
-  const leftAxis = new T.Vector3(-0.72, 0.42, 0.48).normalize();
-  const rightAxis = new T.Vector3(0.72, 0.42, 0.48).normalize();
-  const launchAxis = new T.Vector3(0.22, -0.35, 0.9).normalize();
+  const braceAxis = v(), activeAxis = v();
+  const launchAxis = new T.Vector3(0.21, -0.11, 0.97).normalize();
   const openPalmAxis = new T.Vector3(-0.24, 0.25, 0.94).normalize();
-  const tileGrip = { wristRoll: 0, thumb: 0, index: 0, support: 0 };
+  const tileGrip = {}, braceGrip = {}, catchGrip = {};
   const passGrip = { wristRoll: 0, thumb: 0, index: 0, support: 0 };
-  const rest = v(),
+  const support = v(),
+    rest = v(),
     point = v(),
     gripTarget = v(),
     dir = v();
@@ -175,13 +136,13 @@ function poseActor(entry, tile) {
     const breathing = still ? 0 : Math.sin(now * 0.0019 + index * 2) * 0.012;
     const pass = move?.type === 'PASS';
     // Read the rack first, then acknowledge the next seat with an open palm.
-    const passMotion = tile && pass && !still;
+    const passMotion = pass && !still;
     const glance = passMotion ? step(phase, 0, 0.19) * (1 - step(phase, 0.21, 0.46)) : 0;
     const offer = passMotion ? step(phase, 0.14, 0.45) * (1 - step(phase, 0.56, 0.98)) : 0;
     const nod = passMotion ? step(phase, 0.4, 0.53) * (1 - step(phase, 0.54, 0.73)) : 0;
     const play = move?.type === 'PLAY';
     const side = entry.isLocal ? -1 : 1;
-    if (!tile || still || previousTime === undefined || now < previousTime) attention = Number(active);
+    if (still || previousTime === undefined || now < previousTime) attention = Number(active);
     else attention = T.MathUtils.damp(attention, Number(active), 11, Math.min((now - previousTime) / 1000, 0.1));
     previousTime = now;
     head.rotation.x = baseHead.x + 0.24 + breathing - 0.075 * attention - 0.115 * reach + 0.17 * glance + 0.075 * nod;
@@ -191,25 +152,63 @@ function poseActor(entry, tile) {
       0.12 * reach * side + (move?.passYaw ?? 0) * offer;
     spine.rotation.x = baseSpine.x + 0.093 + breathing + 0.046 * attention + 0.2 * reach;
     spine.rotation.y = baseSpine.y + 0.096 * reach + (move?.passYaw ?? 0) * 0.24 * offer;
-    // The left hand braces the fan or the end of the rack. The right hand
-    // travels to the selected piece, carries it, then opens on release.
+    // One hand braces the fan or rack as the other lifts a piece.
     const gripRest = handStyle && !entry.isLocal ? handStyle.rest(entry.span, entry.handCount) : null;
-    const span = gripRest?.x ?? entry.span;
+    const span = gripRest?.x ?? entry.span + (tile && !entry.isLocal ? .029 : 0);
     const height = gripRest?.y ?? (tile ? 0.394 : 0.373);
-    const slot = gripRest?.z ?? (tile ? 0.392 : 0.306);
-    left(rest.set(span, height, slot), leftAxis, gripRest?.curl ?? 0.8);
-    rest.set(-span, height, slot);
+    const slot = gripRest?.z ?? (tile ? .478 : .306);
+    // The forearms are nearly parallel at a wide rack and converge as
+    // it empties. The support hand takes a little of the load at pickup.
+    const inward = T.MathUtils.clamp(.74 - span * 1.9, .035, .57);
+    // Use the nearer hand for the far end of a long rack. Both hands
+    // retain their own idle curl before and after changing roles.
+    const leftHanded = !still && move?.leftHanded;
+    const sign = leftHanded ? -1 : 1;
+    const baseCurl = leftHanded ? .8 : .47;
+    const braceHand = leftHanded ? right : left;
+    const activeHand = leftHanded ? left : right;
+    braceAxis.set(-inward * sign, .11, 1).normalize();
+    activeAxis.set(inward * sign, .11, 1).normalize();
+    launchAxis.x = sign * Math.abs(launchAxis.x);
+    const brace = play && !still ? step(phase, .015, .14) * (1 - step(phase, release, .77)) : 0;
+    braceGrip.support = (leftHanded ? .47 : gripRest?.curl ?? .8) + .16 * brace;
+    braceGrip.thumb = braceGrip.support + .26 * brace;
+    braceGrip.index = braceGrip.support + .08 * brace;
+    braceGrip.wristRoll = -.045 * brace;
+    supportOffset(entry, tile, still ? 0 : phase, support);
+    braceAxis.x += (tile ? .16 : .9) * support.x;
+    braceAxis.normalize();
+    braceHand(rest.set(span * sign, height + .005 * brace, gripRest?.leftZ ?? slot).add(support), braceAxis, braceGrip.support, braceGrip);
+    rest.set(-span * sign, height, slot);
     point.copy(rest);
     if (play && !still) {
       if (phase < grip) {
-        point.lerp(gripTarget.copy(move.pick).applyMatrix4(entry.inverse), step(phase, 0, grip));
+        const approach = step(phase, 0, grip);
+        point.lerp(gripTarget.copy(move.pick).applyMatrix4(entry.inverse), approach);
+        const clearance = 4 * approach * (1 - approach);
+        point.z -= .032 * clearance;
+        point.y += (tile ? .064 : .038) * clearance;
       } else {
         placementPoint(move, Math.min(phase, release), point).applyMatrix4(entry.inverse);
-        point.lerp(rest, step(phase, 0.55, 1));
+        const follow = step(phase, release, .59) * (1 - step(phase, .59, .83));
+        // Open around the outer corner as the released piece turns flat.
+        point.x -= sign * (tile ? .08 : .136) * follow;
+        point.z += .024 * follow;
+        point.y += .026 * follow;
+        const recover = step(phase, .56, 1);
+        point.lerp(rest, recover);
+        point.y += .04 * 4 * recover * (1 - recover);
       }
-      const touch = step(phase, 0, grip) * (1 - step(phase, 0.55, 1));
-      point.y -= (tile ? 0.018 : 0.046) * touch;
-      point.z -= (tile ? 0.037 : 0.018) * touch;
+      const touch = step(phase, 0, grip) * (1 - step(phase, .56, 1));
+      const aim = sign * T.MathUtils.clamp(.33 + point.x * sign * 1.75, .025, .94);
+      activeAxis.x += (aim - activeAxis.x) * touch;
+      if (!tile && handStyle) {
+        // Keep knuckles outside the near corner and wrap fingers across
+        // the back of the card, with the thumb on the player's side.
+        point.x -= .032 * touch;
+        point.y -= .024 * touch;
+        point.z += .022 * touch;
+      }
     } else if (move?.catchPoint && !still) {
       const intercept = move.incoming
         ? step(phase, .36, .72) * (1 - step(phase, .92, 1))
@@ -218,12 +217,14 @@ function poseActor(entry, tile) {
         // Approach the rack first; take over from the *current* tile only
         // when it is close enough to catch. Fingers follow into the slot.
         gripTarget.copy(move.incoming).applyMatrix4(entry.inverse);
-        gripTarget.x = T.MathUtils.clamp(gripTarget.x, -.28, .185);
+        gripTarget.x = T.MathUtils.clamp(gripTarget.x, -.315, .315);
         gripTarget.y = T.MathUtils.clamp(gripTarget.y, .36, .515);
-        gripTarget.z = T.MathUtils.clamp(gripTarget.z, .32, .56) - .044;
-        gripTarget.y -= .022;
+        gripTarget.z = T.MathUtils.clamp(gripTarget.z, .32, .56);
+        gripTarget.x -= sign * .014;
         gripTarget.lerp(move.catchPoint, 1 - step(phase, .60, .72));
         point.lerp(gripTarget, intercept);
+        const aim = sign * T.MathUtils.clamp(.33 + point.x * sign * 1.75, .025, .94);
+        activeAxis.x += (aim - activeAxis.x) * intercept;
       } else {
         point.lerp(move.catchPoint, intercept);
         point.y += .063 * intercept * (1 - step(phase, .74, .94));
@@ -237,8 +238,8 @@ function poseActor(entry, tile) {
       point.z += (pass ? 0.09 : 0.128) * reach;
     }
     dir
-      .copy(rightAxis)
-      .lerp(launchAxis, tile && (pass || still) ? 0 :
+      .copy(activeAxis)
+      .lerp(launchAxis, !play || still ? 0 :
         step(phase, grip, release) * (1 - step(phase, 0.62, 1)))
       .lerp(openPalmAxis, offer)
       .normalize();
@@ -246,28 +247,41 @@ function poseActor(entry, tile) {
       ? .88 * step(phase, .63, .75) * (1 - step(phase, .92, 1))
         - .24 * step(phase, .36, .56) * (1 - step(phase, .63, .75))
       : 0;
-    const curl = 0.47 + holding * 0.88 - reach * 0.28 + catchCurl;
-    let pinch = play && !still && !entry.isLocal ? handStyle?.pinch?.(phase, grip, release) : null;
-    if (tile && play && !still) {
+    const curl = baseCurl + holding * 0.88 - reach * 0.28 + catchCurl;
+    let pinch = play && !still ? handStyle?.pinch?.(phase, grip, release) : null;
+    if (play && !still && !pinch) {
       // Spread the pickup digits during approach, close before the tile
       // leaves its rack, and soften the remaining fingers after release.
       const preshape = step(phase, 0, 0.085) * (1 - step(phase, 0.1, grip));
       const close = step(phase, 0.11, grip) * (1 - step(phase, release, 0.59));
       const open = step(phase, release, 0.57) * (1 - step(phase, 0.57, 0.78));
-      tileGrip.thumb = 0.47 + close * 1.16 - 0.56 * preshape - 0.34 * open;
-      tileGrip.index = 0.47 + close * 0.94 - 0.52 * preshape - 0.39 * open;
-      tileGrip.support = 0.47 + close * 0.27;
-      tileGrip.wristRoll = -0.055 * close + 0.085 * open;
+      tileGrip.thumb = baseCurl + close * 1.16 - 0.56 * preshape - 0.34 * open;
+      tileGrip.index = baseCurl + close * 0.94 - 0.52 * preshape - 0.39 * open;
+      tileGrip.support = baseCurl + close * 0.27;
+      tileGrip.wristRoll = -.78 * step(phase, .02, grip) * (1 - step(phase, release, .65)) + .12 * open;
+      tileGrip.opposition = (tile ? .82 : .96) * step(phase, .055, grip) * (1 - step(phase, release, .65));
+      tileGrip.spread = .42 * preshape + .56 * open;
+      tileGrip.middle = baseCurl + .73 * step(phase, .085, .21) * (1 - step(phase, release + .018, .67));
+      tileGrip.ring = baseCurl + .56 * step(phase, .11, .225) * (1 - step(phase, release + .036, .69));
+      tileGrip.pinky = baseCurl + .39 * step(phase, .13, .24) * (1 - step(phase, release + .054, .71));
       pinch = tileGrip;
     }
+    if (move?.incoming && !still) {
+      const close = step(phase, .57, .75) * (1 - step(phase, .88, 1));
+      catchGrip.opposition = .8 * close;
+      catchGrip.support = curl;
+      catchGrip.wristRoll = -.135 * close;
+      pinch = catchGrip;
+    }
     if (offer > 0) {
-      passGrip.wristRoll = 0.64 * offer;
+      passGrip.wristRoll = 1.02 * offer;
+      passGrip.spread = .93 * offer;
       passGrip.thumb = T.MathUtils.lerp(curl, 0.18, offer);
       passGrip.index = T.MathUtils.lerp(curl, 0.06, offer);
       passGrip.support = T.MathUtils.lerp(curl, 0.16, offer);
       pinch = passGrip;
     }
-    right(point, dir, curl, pinch);
+    activeHand(point, dir, curl, pinch);
     if (phase >= 1) entry.action = null;
   };
 }
@@ -394,6 +408,8 @@ export function createTablePlayers({
       isLocal,
       handStyle,
       inverse: frame.matrix.clone().invert(),
+      braceOffset: v(),
+      bracedMeshes: [],
       span: 0.105,
       action: null,
       last: -1
@@ -456,6 +472,38 @@ export function createTablePlayers({
       seat.pose(now, current === seat.index, !!motion?.matches);
     }
   }
+  function brace(index, now, out) {
+    const seat = seats[index], action = seat?.action;
+    if (!action || closed || motion?.matches) return out.set(0, 0, 0);
+    return supportOffset(seat, tile, (now - action.at) / action.duration, out)
+      .multiplyScalar(unit).applyQuaternion(seat.frame.quaternion);
+  }
+  // Apply the supporting hand's offset only to the pieces still in the
+  // hand. Restore canonical positions before any other animation, camera
+  // change or online snapshot can sample them as fresh pickup origins.
+  function renderHands(now, players, meshFor, render) {
+    try {
+      for (const seat of seats) {
+        if (!seat.frame.visible || !seat.action) continue;
+        const offset = brace(seat.index, now, seat.braceOffset);
+        if (!offset.lengthSq()) continue;
+        const hand = players?.[seat.index]?.hand;
+        if (!hand) continue;
+        for (const piece of hand) {
+          const mesh = meshFor(piece);
+          if (!mesh?.visible) continue;
+          seat.bracedMeshes.push(mesh);
+          mesh.position.add(offset);
+        }
+      }
+      render();
+    } finally {
+      for (const seat of seats) {
+        for (const mesh of seat.bracedMeshes) mesh.position.sub(seat.braceOffset);
+        seat.bracedMeshes.length = 0;
+      }
+    }
+  }
   function prepareHand(index, count) {
     const seat = seats[index];
     if (!seat || !handStyle) return;
@@ -491,9 +539,10 @@ export function createTablePlayers({
       return false;
     }
     const catchPoint = end.clone().applyMatrix4(seat.inverse);
-    catchPoint.x = T.MathUtils.clamp(catchPoint.x, -.25, .18);
+    catchPoint.x = T.MathUtils.clamp(catchPoint.x, -.315, .315);
     catchPoint.z -= .07;
-    seat.action = { type: 'DRAW', at, duration, catchPoint, incoming };
+    const leftHanded = tile && !!incoming && catchPoint.x > .18;
+    seat.action = { type: 'DRAW', at, duration, catchPoint, incoming, leftHanded };
     return true;
   }
 
@@ -511,11 +560,12 @@ export function createTablePlayers({
     // Keep an oversized touch card or the far end of a long rack within
     // the visible reach of the wrist before the carry starts.
     const pick = from.clone().applyMatrix4(seat.inverse);
-    pick.x = T.MathUtils.clamp(pick.x, -0.28, 0.185);
+    pick.x = T.MathUtils.clamp(pick.x, tile ? -.315 : -.28, tile ? .315 : .185);
     pick.y = T.MathUtils.clamp(pick.y, 0.4, handStyle ? 0.488 : 0.468);
     pick.z = T.MathUtils.clamp(pick.z, 0.32, 0.466);
+    const leftHanded = tile && !seat.isLocal && pick.x > .18;
     pick.applyMatrix4(seat.frame.matrix);
-    const launch = new T.Vector3(-0.06 + offset * 0.029, tile ? 0.428 : 0.495, 0.562).applyMatrix4(
+    const launch = new T.Vector3((leftHanded ? .124 : -.124) + offset * .029, tile ? 0.428 : 0.495, 0.562).applyMatrix4(
       seat.frame.matrix
     );
     const slide = to
@@ -523,6 +573,7 @@ export function createTablePlayers({
       .addScaledVector(v().subVectors(launch, to).setY(0).normalize(), tile ? 0.048 : 0.088);
     const move = {
       type: 'PLAY',
+      grip, release, land, leftHanded,
       at,
       duration,
       from,
@@ -567,6 +618,8 @@ export function createTablePlayers({
   }
   return {
     update,
+    brace,
+    renderHands,
     slot,
     prepareHand,
     gesture,

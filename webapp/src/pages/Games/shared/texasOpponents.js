@@ -1,9 +1,9 @@
 import * as THREE from 'three';
+import { tableHandBones } from './tableHandPose.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { humanoidBones, solveHumanoidLimb } from '../../../games/tiranastreets/street-career/humanoidRig.mjs';
-import { releaseModel, cushionHeight, texasActionPhase, applyTexasHandAction, texasStandingShoeProfile, plantTexasSeatedShoes } from './texasSeatAssets.js';
-import { TEXAS_CHIP_TIMING, TEXAS_FOLD_TIMING } from './texasSurface.js';
+import { releaseModel, cushionHeight, texasActionLean, texasActionPhase, applyTexasHandAction, texasStandingShoeProfile, plantTexasSeatedShoes } from './texasSeatAssets.js';
 
 // Only three local files across up to seven opponents. Keep the bundled
 // Chess rig and the CC0 Quaternius meshes under their existing game terms.
@@ -53,7 +53,7 @@ export function createOpponent(source,theme,layout) {
   const root = cloneSkeleton(source);
   root.name = 'Texas · ' + theme.id;
   root.updateMatrixWorld(true);
-  const bones = humanoidBones(root);
+  const bones = tableHandBones(humanoidBones(root));
   const hips = bones.get('hips'), head = bones.get('head'), spine = bones.get('spine');
   if (!hips || !head || !spine) throw new Error('Missing opponent skeleton');
   root.traverse(obj => {
@@ -114,12 +114,6 @@ export function createOpponent(source,theme,layout) {
       world.premultiply(new THREE.Quaternion().setFromUnitVectors(direction,rest));
       hand.quaternion.copy(hand.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(world));
     }
-    for (const finger of ['index','middle','ring','pinky']) {
-      for (let j=1;j<=3;j++) {
-        const joint = bones.get(side+'hand'+finger+j);
-        if (joint) joint.rotation.x -= j===1 ? .12 : .24;
-      }
-    }
   }
   const headRest=head.rotation.clone(), spineRest=spine.rotation.clone();
   const baseY=root.position.y;
@@ -133,23 +127,8 @@ export function createOpponent(source,theme,layout) {
     const breathe = reduced ? 0 : Math.sin(clock*1.64+seat.index)*.013;
     head.rotation.x = headRest.x+.11+.23*peek+breathe;
     head.rotation.y = headRest.y+(reduced ? 0 : .12*Math.sin(clock*.67+seat.index*2));
-    let reach = (peek ? .09 : .26)*effort;
-    if (referenceFold && phase && seat.pokerAction === 'FOLD') {
-      const {contact,follow,duration} = TEXAS_FOLD_TIMING;
-      const age = phase * duration;
-      const chairRadius = Math.hypot(seat.group.position.x,seat.group.position.z);
-      const foldLean = THREE.MathUtils.clamp(.52 + 1.2*(chairRadius-3.31),.19,.52);
-      reach = foldLean * THREE.MathUtils.smoothstep(age,0,contact) *
-        (1-THREE.MathUtils.smoothstep(age,follow,duration));
-    }
-    if (referenceFold && phase && seat.pokerAction === 'CHIP') {
-      const { pickup, release, rest } = TEXAS_CHIP_TIMING;
-      const age = phase * rest;
-      const extension = THREE.MathUtils.smoothstep(age, pickup, release);
-      reach = (.52 + .24 * extension) * THREE.MathUtils.smoothstep(age, 0, pickup) *
-        (1 - THREE.MathUtils.smoothstep(age, release, rest));
-    }
-    spine.rotation.x = spineRest.x+.058+breathe+reach;
+    const reach = referenceFold ? texasActionLean(seat,phase) : (peek ? .09 : .26)*effort;
+    spine.rotation.x = spineRest.x + (referenceFold ? 0 : .058) + breathe + reach;
     hands(seat.pokerAction,phase,seat.group,root.position.y-baseY,seat);
   }
   return {root,bones,pose};
@@ -226,11 +205,12 @@ export function createTexasOpponents({themes, layout, load}) {
   function update(now,overhead) {
     if (disposed || overhead) return;
     const frame=Math.floor(now*.024);
-    if (frame===lastFrame) return;
+    const sameFrame = frame === lastFrame;
     lastFrame=frame;
     for (const {seat,actor} of registrations) {
       if (!actor || !seat) continue;
-      if (slowIdle && (frame+seat.index)%2 && !(now-seat.pokerActionAt<1000)) continue;
+      const active = !reduced?.matches && now >= seat.pokerActionAt && now - seat.pokerActionAt < 1000;
+      if (!active && (sameFrame || (slowIdle && (frame+seat.index)%2))) continue;
       actor.pose(seat,now,reduced?.matches);
     }
   }

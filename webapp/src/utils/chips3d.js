@@ -14,6 +14,12 @@ const DENOMINATIONS = [
   { value: 1000, color: '#1fb3d6' }
 ];
 
+// Accelerate under the fingers. The chip must still be moving at release.
+export function chipCarryProgress(age, pickup, release) {
+  const t = THREE.MathUtils.clamp((age - pickup) / (release - pickup), 0, 1);
+  return t * t;
+}
+
 // A synchronized transfer remains on the rail until contact, follows the
 // wrist towards release, and only then slides towards the pot.
 export function sampleContactChip(chip, now, height) {
@@ -22,7 +28,7 @@ export function sampleContactChip(chip, now, height) {
   if (age <= pickup) {
     chip.mesh.position.copy(chip.start);
   } else if (age < release) {
-    const u = THREE.MathUtils.smoothstep(age, pickup, release);
+    const u = chipCarryProgress(age, pickup, release);
     chip.mesh.position.lerpVectors(chip.start, chip.mid, u);
     if (chip.gatherOffset) {
       const carry = release - pickup;
@@ -34,8 +40,13 @@ export function sampleContactChip(chip, now, height) {
     }
     chip.mesh.position.y += 4 * u * (1 - u) * height * 1.6;
   } else {
-    const u = THREE.MathUtils.smoothstep(age, release, settle);
-    chip.mesh.position.lerpVectors(chip.mid, chip.end, u);
+    const t = THREE.MathUtils.clamp((age - release) / (settle - release), 0, 1);
+    chip.mesh.position.lerpVectors(chip.mid, chip.end, t * t * (3 - 2 * t));
+    // Cubic Hermite departure. Keep the wrist's horizontal velocity at
+    // release, then let the stack coast to a stop at its own pot slot.
+    const tangent = 2 * (settle - release) / (release - pickup) * t * (1 - t) ** 2;
+    chip.mesh.position.x += (chip.mid.x - chip.start.x - (chip.gatherOffset?.x ?? 0)) * tangent;
+    chip.mesh.position.z += (chip.mid.z - chip.start.z - (chip.gatherOffset?.z ?? 0)) * tangent;
   }
   return age >= settle;
 }
@@ -298,25 +309,31 @@ export function createChipFactory(renderer, { cardWidth }) {
     const startLayout = buildLayout(null, startLayoutOverride);
     const midLayout = buildLayout(null, midLayoutOverride ?? startLayoutOverride);
     const endLayout = buildLayout(null, endLayoutOverride ?? startLayoutOverride);
-    const startOffsets = layoutOffsets(chips.length, startLayout);
-    const midOffsets = layoutOffsets(chips.length, midLayout);
+    const grouped = contactTiming && compactCarry;
+    const capacity = grouped ? startLayout.perRow ** 2 : chips.length;
+    const startOffsets = layoutOffsets(Math.min(capacity, chips.length), startLayout);
+    const midOffsets = grouped ? null : layoutOffsets(chips.length, midLayout);
     const endOffsets = layoutOffsets(chips.length, endLayout);
-    // A hand-sized wager should look like one stack, not a spread of chips.
-    // Keep the existing choreography for batches too tall for one grip.
-    const grouped = contactTiming && compactCarry && chips.length <= 6;
+    // A large wager moves in neighbouring stacks within one hand span.
+    // Keep the first one centred under the fingertip on the release path.
+    const piles = Math.min(3, Math.ceil(chips.length / 6));
+    const pileOffsets = [0, radius * 2.08, -radius * 2.08];
 
     chips.forEach((chip, index) => {
       const mesh = createChipMesh(chip.denom);
-      const startPos = composePosition(start, startLayout, startOffsets[index] ?? { x: 0, z: 0 }, startLift);
-      const centred = { x: 0, z: 0 };
-      const midPos = composePosition(mid, midLayout, grouped ? centred : midOffsets[index] ?? centred, midLift);
+      const startPos = composePosition(start, startLayout, startOffsets[index % capacity], startLift);
+      startPos.y += Math.floor(index / capacity) * height;
+      const offset = grouped ? { x: pileOffsets[index % piles], z: 0 } : midOffsets[index];
+      const midPos = composePosition(mid, midLayout, offset, midLift);
       let gatherOffset;
       if (grouped) {
-        midPos.y += index * height;
-        gatherOffset = composePosition(start, startLayout, centred, startLift).sub(startPos);
-        gatherOffset.y += index * height;
+        const layer = Math.floor(index / piles) * height;
+        midPos.y += layer;
+        gatherOffset = composePosition(start, startLayout, offset, startLift).sub(startPos);
+        gatherOffset.y += layer;
       }
-      const endPos = composePosition(end, endLayout, endOffsets[index] ?? { x: 0, z: 0 }, endLift);
+      const endPos = composePosition(end, endLayout, endOffsets[index], endLift);
+      if (grouped && endLayout.perRow === 1 && !endLayout.rowSpacing) endPos.y += index * height;
       mesh.position.copy(startPos);
       scene.add(mesh);
       movingChips.push({
