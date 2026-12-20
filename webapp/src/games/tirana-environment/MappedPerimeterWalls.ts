@@ -3,33 +3,15 @@ import {groundHeight} from '../tirana-east/terrainCore.mjs';
 import type {WORLD} from '../tiranastreets/shared/world.mjs';
 import {ribbonExclusion} from '../tirana-street-detail/roadDetailCore.mjs';
 import type {StreetDetailOptions} from '../tirana-street-detail/StreetDetailLayer';
-import {CLIPPED_WALL_PANELS} from './clippedPerimeterWallData.mjs';
 import {fenceUnitGeometry,fenceVisualBays,isFenceStyle,type FenceStyle} from './fenceVisualArt';
-import {boundaryTint,fenceCloseUp,stoneTones,wallFinish,wallUnit,type StoneStyle} from './perimeterFinishes';
-import {RESIDENTIAL_AREA_BOUNDARY_PANELS} from './mappedResidentialAreaBoundaryData.mjs';
-import {RESIDENTIAL_RETURN_PANELS} from './mappedResidentialReturnData.mjs';
-import {RESIDENTIAL_FRONTAGE_PANELS} from './mappedResidentialFrontageData.mjs';
-import {ORDINARY_BOUNDARY_PANELS} from './mappedOrdinaryBoundaryData.mjs';
-import {PITCH_FENCES} from './mappedPitchFences.mjs';
-import {BOUNDARY_INFILL} from './mappedBoundaryInfill.mjs';
-import {BOUNDARY_EXTENSIONS} from './mappedBoundaryExtensions.mjs';
-import {buildWallCells,wallVisibleKeys,WALL_CELL,type WallPanel} from './perimeterWallCore.mjs';
+import {boundaryTint,fenceCloseUp,hedgeUnit,stoneTones,wallFinish,wallUnit,type StoneStyle} from './perimeterFinishes';
+import {yardGateGeometry} from './yardGateArt';
+import {mappedGateLeaves,mappedHedgeCells,mappedPerimeterCells,type GateLeaf,type HedgePanel} from './mappedPerimeterPlan.mjs';
+import {wallVisibleKeys,WALL_CELL,type WallPanel} from './perimeterWallCore.mjs';
 
 const FRAME_STREAM_LIMIT=3;
 const RETIRE_BUFFER=60;
 type Cell={root:T.Group; near:T.InstancedMesh[]; far:T.InstancedMesh[];gx:number;gz:number;detailed?:boolean;};
-
-// © OpenStreetMap contributors, ODbL 1.0. Geofabrik Albania 2026-12-12,
-// SHA-256 93533235b8a08b2dd9cdb975e0164b4be210d3d215c2c0dd8c665b714169dfdf.
-// These ways gained fence_type=railing with the same ordered node IDs as
-// the September archive. Only the type is transferred. Six ways have moved
-// nodes, so retain the project's clipped alignment and estimated heights.
-const reviewedRailings=new Set([
-  // Dritan Hoxha, 15 October. Version 2 except 1184906110 (version 3).
-  1184247133,1184320832,1184323879,1184323880,1184323881,1184323883,1184906110,
-  // Llazi Miho, 10 October. Version 2.
-  1239504783,1239504784,1239504790,1239510957,1239510958,1239510959,1239510964,1239510967
-]);
 
 type Corner={x:number;z:number;panel:WallPanel};
 function cornerIndex(cells:Map<string,WallPanel[]>){
@@ -72,7 +54,7 @@ function cornerUnit(){
   return geometry;
 }
 
-/** A map-sourced visual layer only: no changes to collision, track or navigation. */
+/** Stream the shared perimeter plan without tying collision to camera distance. */
 export class MappedPerimeterWalls {
   readonly group = new T.Group();
   private readonly shell = new T.BoxGeometry();
@@ -86,21 +68,20 @@ export class MappedPerimeterWalls {
   };
   private readonly fenceGeometry=new Map<string,T.BufferGeometry>();
   private readonly cells:Map<string,WallPanel[]>;
+  private readonly hedges:Map<string,HedgePanel[]>;
+  private readonly gates:Map<string,GateLeaf[]>;
+  private gateFinish?:{near:T.BufferGeometry;far:T.BufferGeometry;material:T.MeshStandardMaterial};
+  private hedgeFinish?:{near:T.BufferGeometry;far:T.BufferGeometry;material:T.MeshStandardMaterial};
   private readonly corners:Map<string,Corner[]>;
   private readonly cornerGeometry=cornerUnit();
   private readonly probe = new T.Object3D();
   private retired=false;
 
   constructor(world:Pick<typeof WORLD,'roads'|'buildings'|'water'>, options:StreetDetailOptions={}){
-    const panels=[
-      ...CLIPPED_WALL_PANELS,...ORDINARY_BOUNDARY_PANELS,
-      ...RESIDENTIAL_AREA_BOUNDARY_PANELS,...RESIDENTIAL_FRONTAGE_PANELS,...RESIDENTIAL_RETURN_PANELS,
-      ...BOUNDARY_EXTENSIONS,...BOUNDARY_INFILL,...PITCH_FENCES
-    ];
-    this.cells=buildWallCells(panels,world,options.track?ribbonExclusion(options.track):undefined,{preclipped:true});
-    for(const rows of this.cells.values())for(const p of rows){
-      if(p.style==='wire-mesh'&&!p.surveyedHeight&&reviewedRailings.has(p.id))p.style='metal-rail';
-    }
+    const excluded=options.track?ribbonExclusion(options.track):undefined;
+    this.cells=mappedPerimeterCells(world,excluded);
+    this.hedges=mappedHedgeCells(world,excluded);
+    this.gates=mappedGateLeaves(world,this.cells,excluded);
     this.corners=cornerIndex(this.cells);
     this.group.name='Tirana:mapped-residential-perimeter-walls';
   }
@@ -153,6 +134,58 @@ export class MappedPerimeterWalls {
     cell.far.push(far);
   }
 
+  private entrances(cell:Cell,leaves:GateLeaf[]){
+    const finish=this.gateFinish??={
+      near:yardGateGeometry(true),far:yardGateGeometry(false),
+      material:new T.MeshStandardMaterial({vertexColors:true,roughness:.68,metalness:.14})
+    };
+    const near=new T.InstancedMesh(finish.near,finish.material,leaves.length);
+    const far=new T.InstancedMesh(finish.far,finish.material,leaves.length);
+    const node=this.probe,origin=cell.root.position;
+    leaves.forEach(({x,z,yaw,height},i)=>{
+      node.position.set(x-origin.x,groundHeight(x,z),z-origin.z);
+      node.rotation.set(0,yaw,0);
+      node.scale.set(1.05,height,.10);
+      node.updateMatrix();
+      near.setMatrixAt(i,node.matrix);far.setMatrixAt(i,node.matrix);
+    });
+    near.name='Tirana:folded-gate:near';far.name='Tirana:folded-gate:far';
+    near.receiveShadow=far.receiveShadow=true;
+    near.computeBoundingSphere();far.computeBoundingSphere();
+    cell.root.add(near,far);
+    cell.near.push(near);cell.far.push(far);
+  }
+
+  private greenery(cell:Cell,panels:HedgePanel[]){
+    const finish=this.hedgeFinish??={
+      near:hedgeUnit(true),far:hedgeUnit(false),
+      material:new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.94})
+    };
+    const count=panels.reduce((sum,p)=>sum+Math.ceil(p.len/2),0);
+    const near=new T.InstancedMesh(finish.near,finish.material,count);
+    const far=new T.InstancedMesh(finish.far,finish.material,count);
+    const node=this.probe,origin=cell.root.position,tint=new T.Color();
+    let index=0;
+    for(const p of panels){
+      const n=Math.ceil(p.len/2),dx=p.b[0]-p.a[0],dz=p.b[1]-p.a[1];
+      node.scale.set(p.len/n,p.height,p.depth);
+      for(let j=0;j<n;j++){
+        const t=(j+.5)/n,x=p.a[0]+dx*t,z=p.a[1]+dz*t;
+        node.position.set(x-origin.x,groundHeight(x,z),z-origin.z);
+        node.rotation.set(0,Math.atan2(-dz,dx)+((p.id+j)%2?Math.PI:0),0);
+        node.updateMatrix();
+        tint.setScalar(.86+.025*((p.id+p.edgeIndex+j)%10));
+        near.setMatrixAt(index,node.matrix);far.setMatrixAt(index,node.matrix);
+        near.setColorAt(index,tint);far.setColorAt(index,tint);index++;
+      }
+    }
+    near.name='Tirana:yard-hedge:near';far.name='Tirana:yard-hedge:far';
+    near.receiveShadow=far.receiveShadow=true;
+    near.computeBoundingSphere();far.computeBoundingSphere();
+    cell.root.add(near,far);
+    cell.near.push(near);cell.far.push(far);
+  }
+
   private load(key:string,panels:WallPanel[]){
     const [gx,gz]=key.split(':').map(Number), x0=gx*WALL_CELL,z0=gz*WALL_CELL;
     const root=new T.Group();root.name=key;root.position.set(x0,0,z0);
@@ -196,6 +229,10 @@ export class MappedPerimeterWalls {
         (detail?cell.near:cell.far).push(batch);
       }
     }
+    const leaves=this.gates.get(key);
+    if(leaves?.length)this.entrances(cell,leaves);
+    const hedges=this.hedges.get(key);
+    if(hedges?.length)this.greenery(cell,hedges);
     const corners=this.corners.get(key);
     if(corners){
       // Both detail levels share one cap per join, even across a cell seam.
@@ -250,8 +287,8 @@ export class MappedPerimeterWalls {
     let added=0;
     for(const key of visible){
       const panels=this.cells.get(key);
-      if(panels&&!this.loaded.has(key)){
-        this.selectDetail(this.load(key,panels),x,z,battery);
+      if((panels||this.hedges.has(key))&&!this.loaded.has(key)){
+        this.selectDetail(this.load(key,panels??[]),x,z,battery);
         if(++added>=FRAME_STREAM_LIMIT)break;
       }
     }
@@ -264,6 +301,18 @@ export class MappedPerimeterWalls {
     this.loaded.clear();
     this.cells.clear();
     this.corners.clear();
+    this.gates.clear();
+    if(this.gateFinish){
+      this.gateFinish.near.dispose();this.gateFinish.far.dispose();
+      this.gateFinish.material.dispose();
+      this.gateFinish=undefined;
+    }
+    this.hedges.clear();
+    if(this.hedgeFinish){
+      this.hedgeFinish.near.dispose();this.hedgeFinish.far.dispose();
+      this.hedgeFinish.material.dispose();
+      this.hedgeFinish=undefined;
+    }
     this.cornerGeometry.dispose();
     this.shell.dispose();
     this.material.dispose();

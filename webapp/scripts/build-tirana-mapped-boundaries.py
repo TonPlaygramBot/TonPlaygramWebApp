@@ -24,7 +24,7 @@ SENSITIVE_BUFFER = 75
 MIN_SPAN = .55
 STYLES = {
     'wire-mesh': (1.4, .18), 'metal-rail': (1.25, .18), 'wood-rail': (1.05, .18),
-    'stone': (1.2, .35), 'concrete': (1.55, .24), 'masonry': (1.4, .24),
+    'hedge': (1.1, .55), 'stone': (1.2, .35), 'concrete': (1.55, .24), 'masonry': (1.4, .24),
 }
 FENCE = {
     'chain_link': 'wire-mesh', 'wire': 'wire-mesh', 'wire_mesh': 'wire-mesh',
@@ -59,6 +59,8 @@ def ground_line(t):
 
 def strip_style(t):
     kind=t['barrier']
+    if kind=='hedge':
+        return 'hedge'
     if kind=='fence':
         material=t.get('material')
         form=t.get('fence_type')
@@ -98,8 +100,9 @@ def strictly_inside_strip(a,b,area):
     return True
 
 def prepare(raw,digest,already_mapped=(),*,residential_areas_only=False, residential_frontage=False,
-            residential_returns=False, return_context=RETURN_CONTEXT):
-    residential_frontage = residential_frontage or residential_returns
+            residential_returns=False, return_context=RETURN_CONTEXT, yard_enclosures=False):
+    residential_frontage = residential_frontage or residential_returns or yard_enclosures
+    kinds = ('wall','fence','hedge') if yard_enclosures else ('wall','fence')
     return_label=f'residential street {STREET_CONTEXT}–{return_context} m'
     if residential_areas_only and residential_frontage:
         raise ValueError("Choose only one residential context")
@@ -153,7 +156,7 @@ def prepare(raw,digest,already_mapped=(),*,residential_areas_only=False, residen
                 and t.get('access') not in RESTRICTED and t.get('layer','0')=='0'
                 and t.get('bridge') in (None,'no') and t.get('tunnel') in (None,'no')):
             for a,b in zip(pts,pts[1:]):
-                for cell in W.grid_bins(a,b,return_context if residential_returns else STREET_CONTEXT):
+                for cell in W.grid_bins(a,b,return_context if residential_returns or yard_enclosures else STREET_CONTEXT):
                     streets[cell].append((a,b))
         if ((residential_areas_only or residential_frontage) and t.get('landuse')=='residential' and t.get('access') not in RESTRICTED
                 and len(ns)>=4 and ns[0]==ns[-1] and len(set(ns[:-1]))==len(ns)-1):
@@ -163,7 +166,7 @@ def prepare(raw,digest,already_mapped=(),*,residential_areas_only=False, residen
                 span=(pts,list(zip(pts,pts[1:])))
                 for cell in W.grid_bins(a,b):
                     residential_areas[cell].append(span)
-        if residential_frontage:
+        if residential_frontage and not yard_enclosures:
             continue
         idx,reach=(homes,HOME_CONTEXT) if t.get('building') in W.HOME else (parks,PARK_CONTEXT) if t.get('leisure')=='park' and t.get('access') not in RESTRICTED and len(ns)>=4 and ns[0]==ns[-1] else (None,0)
         if idx is not None:
@@ -186,7 +189,7 @@ def prepare(raw,digest,already_mapped=(),*,residential_areas_only=False, residen
     omitted_segments=collections.Counter()
     for e in sorted(ways.values(),key=lambda e:e['id']):
         t=e.get('tags',{}); kind=t.get('barrier')
-        if kind not in ('wall','fence'):
+        if kind not in kinds:
             continue
         source[kind]+=1
         ns=e.get('nodes',()); id=e['id']
@@ -216,6 +219,11 @@ def prepare(raw,digest,already_mapped=(),*,residential_areas_only=False, residen
         if 'height' in t and height is None:
             omissions[kind]['out-of-range explicit height']+=1
             continue
+        if kind=='hedge' and 'width' in t:
+            depth=W.metres(t['width'],.2,1.2)
+            if depth is None:
+                omissions[kind]['unsupported hedge width']+=1
+                continue
         if kind=='wall':
             depth=W.metres(t.get('width'),.12,.60) or depth
         pts=way_points(e)
@@ -249,11 +257,13 @@ def prepare(raw,digest,already_mapped=(),*,residential_areas_only=False, residen
                     # the JS clearance pass rejects overlaps per span instead.
                     if residential_frontage:
                         street_distance=min((W.distance(centre,m,n) for m,n in streets.get(cell,())), default=math.inf)
-                        if street_distance<=STREET_CONTEXT:
+                        if yard_enclosures and any(W.distance(centre,m,n)<=HOME_CONTEXT for m,n in homes.get(cell,())):
+                            context='residential'
+                        elif street_distance<=STREET_CONTEXT:
                             context='residential street'
                         elif any(strictly_inside_strip(p,q,area) for area in residential_areas.get(cell,())):
                             context='residential polygon'
-                        elif residential_returns and street_distance<=return_context:
+                        elif (residential_returns or yard_enclosures) and street_distance<=return_context:
                             context=return_label
                         else:
                             omitted_segments['outside residential area and street context']+=1
@@ -285,7 +295,7 @@ def prepare(raw,digest,already_mapped=(),*,residential_areas_only=False, residen
         sha256=digest,bbox=raw.get('selection',{}).get('bbox'),license='ODbL-1.0',
         acquiredAt=raw.get('receipts',[{}])[-1].get('acquiredAt'),
         attribution='© OpenStreetMap contributors',sourceWays=dict(source),
-        eligibleWays={k:len(supported[k]) for k in ('wall','fence')},
+        eligibleWays={k:len(supported[k]) for k in kinds},
         eligibleRows=len(out),contexts=dict(output_context),
         omittedWays={k:dict(v) for k,v in omissions.items()},
         screenedSpans=dict(omitted_segments)))

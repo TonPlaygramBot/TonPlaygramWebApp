@@ -14,7 +14,10 @@ function roadBounds(r){
           Math.max(r.a[0],r.b[0])+pad,Math.max(r.a[1],r.b[1])+pad];
 }
 export function wallWorldMask(world){
-  if(cached.has(world))return cached.get(world);
+  // The simulation and scenery wrap the same clearance arrays. Do not
+  // allocate a second set of city-wide spatial indexes for a new wrapper.
+  const saved=cached.get(world.buildings);
+  if(saved&&saved.roads===world.roads&&saved.water===world.water)return saved.clear;
   const roads=spatialIndex(world.roads.filter(r=>!r.tunnel&&r.w>0),roadBounds);
   const buildings=spatialIndex(world.buildings.filter(b=>b.p?.length>=3),b=>bounds(b.p));
   const water=spatialIndex(world.water.filter(w=>w.line?.length>1),w=>bounds(w.line));
@@ -44,7 +47,8 @@ export function wallWorldMask(world){
   };
   const clear=(a,b,depth)=>prepare(a,b,depth)(a,b);
   clear.prepare=prepare;
-  cached.set(world,clear);return clear;
+  cached.set(world.buildings,{roads:world.roads,water:world.water,clear});
+  return clear;
 }
 // Recover the safe portions of mapped rows that touch a clearance boundary.
 export function splitClearRow(a,b,clear){

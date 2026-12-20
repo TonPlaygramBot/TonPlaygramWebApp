@@ -161,3 +161,51 @@ export function fenceCloseUp(style:FenceStyle){
   }
   return finish();
 }
+
+// A clipped hedge panel has its long axis on X. The same evergreen core,
+// including its two end faces beside a gate, survives at both distances.
+// Folded leaves stay inside the cleared footprint, without alpha planes.
+export function hedgeUnit(detail:boolean) {
+  const positions:number[]=[],colours:number[]=[],indices:number[]=[];
+  let seed=357;
+  const random=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
+  const tone=new T.Color();
+  function point(x:number,y:number,z:number,tint:number,light:number){
+    tone.setHex(tint).multiplyScalar(light);
+    colours.push(tone.r,tone.g,tone.b);
+    positions.push(x,y,z);
+    return positions.length/3-1;
+  }
+  const section=[[-.26,0],[-.39,.15],[-.43,.66],[-.34,.86],[-.17,.94],
+    [.14,.94],[.34,.88],[.43,.63],[.385,.15],[.26,0]];
+  const stride=section.length,steps=4;
+  for(let j=0;j<=steps;j++){
+    for(const [i,[z,y]] of section.entries()){
+      const v=point(j/steps-.5,y*(.95+.076*random()),z*(.94+.094*random()),
+        y>.8?0x617939:y>.5?0x345828:0x283d23,.48+.44*y+.2*random());
+      if(j&&i)indices.push(v-stride-1,v,v-1,v-stride-1,v-stride,v);
+    }
+  }
+  const last=steps*stride;
+  for(let i=1;i<stride-1;i++)indices.push(0,i+1,i,last,last+i,last+i+1);
+  if(detail)for(let i=0;i<81;i++){
+    const side=(i%2?1:-1),top=i%3===0;
+    const x=(random()-.5)*.91, dx=.02+random()*.019;
+    const y=top?.891+random()*.03:.125+random()*.664;
+    const z=top?(random()-.5)*.56:side*(.378+.051*random());
+    const tip=top?.017:side*.061;
+    const tint=i%5?0x668b42:0x8da048,light=.32+y*y*.73+random()*.14;
+    const a=point(x-dx,y-.02,z,tint,.62*light);
+    point(x+dx*.27,y-.009,z+tip*.8,tint,.86*light);
+    point(x+dx,y+.076,z+tip,tint,light*1.17);
+    point(x-dx*.73,y+.042,z+tip*.35,tint,light);
+    indices.push(a,a+1,a+2,a,a+2,a+3);
+  }
+  const geometry=new T.BufferGeometry();
+  geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+  geometry.setAttribute('color',new T.Float32BufferAttribute(colours,3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  geometry.computeBoundingBox();
+  return geometry;
+}

@@ -13,11 +13,11 @@ const PIN='dca70c5d585b90c6c042b033bb4bfb001da8b297d7767b2cd927bb1875611602';
 // One spatial batch per material/cell at runtime. Max is an upper bound, not a target.
 export const BOUNDARY_LIMITS=Object.freeze({perCell:30,cityTotal:2500});
 const fence=new Set(['wire-mesh','metal-rail','wood-rail']),wall=new Set(['masonry','concrete','stone']);
-const kind=style=>fence.has(style)?'fence':'wall';
+const kind=style=>style==='hedge'?'hedge':fence.has(style)?'fence':'wall';
 const round=v=>+v.toFixed(6);
 const asRow=p=>[p.id,p.edgeIndex,...p.a.map(round),...p.b.map(round),p.height,p.depth,p.style,p.surveyedHeight];
 const totalLength=rows=>Math.round(rows.reduce((sum,r)=>sum+Math.hypot(r[4]-r[2],r[5]-r[3]),0)*100)/100;
-const byKind=rows=>Object.fromEntries(['fence','wall'].map(k=>{const g=rows.filter(r=>kind(r[8])===k);return [k,{ways:new Set(g.map(r=>r[0])).size,panels:g.length,metres:totalLength(g)}];}));
+const byKind=rows=>Object.fromEntries((rows.some(r=>r[8]==='hedge')?['fence','wall','hedge']:['fence','wall']).map(k=>{const g=rows.filter(r=>kind(r[8])===k);return [k,{ways:new Set(g.map(r=>r[0])).size,panels:g.length,metres:totalLength(g)}];}));
 const key=p=>Math.floor(p.x/WALL_CELL)+':'+Math.floor(p.z/WALL_CELL);
 const near=(a,b,c,d,gap)=>Math.min(a[0],b[0])-gap<=Math.max(c[0],d[0])&&
  Math.max(a[0],b[0])+gap>=Math.min(c[0],d[0])&&Math.min(a[1],b[1])-gap<=Math.max(c[1],d[1])&&Math.max(a[1],b[1])+gap>=Math.min(c[1],d[1]);
@@ -58,9 +58,9 @@ const ribbonProbe=(p,track,exclude)=>{
  return false;
 };
 
-export function compile(input,{streets=STREETS,racing=RACING,tracks=TRACKS.map(({id})=>makeTrack(id)),established=ESTABLISHED,limits=BOUNDARY_LIMITS,clearFixtures,reserveEstablished=false}={}){
+export function compile(input,{streets=STREETS,racing=RACING,tracks=TRACKS.map(({id})=>makeTrack(id)),established=ESTABLISHED,limits=BOUNDARY_LIMITS,clearFixtures,reserveEstablished=false,allowHedges=false}={}){
  if(input.provenance.sha256!==PIN)throw new Error('Unexpected intermediate archive pin');
- if(!input.rows.every(r=>Array.isArray(r)&&r.length===10&&[...r.slice(0,8)].every(Number.isFinite)&&(fence.has(r[8])||wall.has(r[8]))&&typeof r[9]==='boolean'))throw new Error('Invalid mapped boundary tuple');
+ if(!input.rows.every(r=>Array.isArray(r)&&r.length===10&&[...r.slice(0,8)].every(Number.isFinite)&&(fence.has(r[8])||wall.has(r[8])||allowHedges&&r[8]==='hedge')&&typeof r[9]==='boolean'))throw new Error('Invalid mapped boundary tuple');
  const good=new Map(), cutoff={racingWorld:0,rounding:0,activeRibbons:0,existingOrParallel:0,perCell:0,cityTotal:0};
  const streetClear=wallWorldMask(streets),raceClear=wallWorldMask(racing),ribbons=tracks.map(t=>[t,ribbonExclusion(t)]);
  const open=[...buildWallCells(input.rows,streets).values()].flat();

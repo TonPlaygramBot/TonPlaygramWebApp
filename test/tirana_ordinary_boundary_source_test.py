@@ -44,6 +44,20 @@ class OrdinarySourceTests(unittest.TestCase):
         self.assertEqual({r[0] for r in C.prepare(fixture(*ordinary),C.PIN)['rows']},{100})
         self.assertFalse(C.prepare(fixture(*ordinary,node(3,0,65,{'amenity':'police'})),C.PIN)['rows'])
 
+    def test_yard_hedges_preserve_gate_intervals_and_require_residential_context(self):
+        source=fixture(
+            node(1,-7,0),node(2,0,0,{'barrier':'gate','width':'3 m'}),node(3,7,0),
+            node(4,0,-3),node(5,3,-3),node(6,3,-5),node(11,0,200),node(12,6,200),
+            way(100,[1,2,3],{'barrier':'hedge','height':'1.5','width':'0.64 m'}),
+            way(101,[4,5,6,4],{'building':'house'}),
+            way(102,[11,12],{'barrier':'hedge'}),
+            way(103,[1,3],{'barrier':'hedge','width':'6'}),
+            way(104,[1,3],{'barrier':'hedge','access':'private'}))
+        self.assertFalse(C.prepare(source,C.PIN)['rows'])
+        rows=C.prepare(source,C.PIN,yard_enclosures=True)['rows']
+        self.assertEqual([r[0] for r in rows],[100,100])
+        self.assertTrue(all(r[6:]==[1.5,.64,'hedge',True] and (r[4]<=-1.68 or r[2]>=1.68) for r in rows))
+
     def test_does_not_reemit_existing_ways_and_is_deterministic(self):
         a=fixture(node(1,0,0),node(2,8,0),node(3,8,8),node(4,0,8),
             way(12,[1,2,3,4,1],{'leisure':'park'}),way(15,[1,2],{'barrier':'wall','wall':'stone'}),

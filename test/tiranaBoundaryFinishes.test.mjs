@@ -6,10 +6,10 @@ import {boundaryTint,fenceCloseUp,stoneTones,wallFinish,wallUnit} from '../webap
 import {FENCE_STYLES,fenceUnitGeometry} from '../webapp/src/games/tirana-environment/fenceVisualArt.ts';
 import {WALL_CELL} from '../webapp/src/games/tirana-environment/perimeterWallCore.mjs';
 
-// Resolve the two extensionless imports exactly as the Vite client does.
+// Resolve the extensionless imports exactly as the Vite client does.
 const entry=new URL('../webapp/src/games/tirana-environment/MappedPerimeterWalls.ts',import.meta.url);
 const hooks=registerHooks({resolve(id,context,next){
-  if(context.parentURL===entry.href && ['./fenceVisualArt','./perimeterFinishes'].includes(id))id+='.ts';
+  if(context.parentURL===entry.href && ['./fenceVisualArt','./perimeterFinishes','./yardGateArt'].includes(id))id+='.ts';
   return next(id,context);
 }});
 const {MappedPerimeterWalls}=await import(entry.href).finally(()=>hooks.deregister());

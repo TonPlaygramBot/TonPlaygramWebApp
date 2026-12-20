@@ -16,6 +16,7 @@ import {COURTS} from '../webapp/src/games/tirana-environment/courtSites.mjs';
 import {buildWallCells,wallSegmentDistance} from '../webapp/src/games/tirana-environment/perimeterWallCore.mjs';
 import {BOUNDARY_INFILL} from '../webapp/src/games/tirana-environment/mappedBoundaryInfill.mjs';
 import {BOUNDARY_EXTENSIONS} from '../webapp/src/games/tirana-environment/mappedBoundaryExtensions.mjs';
+import {YARD_ENCLOSURES,YARD_HEDGES,YARD_OPENINGS} from '../webapp/src/games/tirana-environment/mappedYardEnclosures.mjs';
 import {YARD_INFILL_ROWS} from '../webapp/src/games/tirana-environment/yardInfillData.mjs';
 import {bounds,spatialIndex} from '../webapp/src/games/tirana-city-completion/placementCore.mjs';
 
@@ -173,7 +174,7 @@ test('Ali Demi pitch fences stay outside the playing areas, with an open end and
 });
 
 test('frontage stays clear of kiosks, gate aprons, existing railings, pedestrian paths and all racing triangles',()=>{
-  const all=[...rows,...extra,...BOUNDARY_EXTENSIONS,...BOUNDARY_INFILL,...PITCH_FENCES];
+  const all=[...rows,...extra,...BOUNDARY_EXTENSIONS,...BOUNDARY_INFILL,...PITCH_FENCES,...YARD_ENCLOSURES,...YARD_HEDGES];
   const tracks=TRACKS.map(t=>makeTrack(t.id)),clear=fixtureClearance(tracks);
   for(const world of [streets,racing]){
     const panels=[...cells(all,world).values()].flat();
@@ -183,5 +184,41 @@ test('frontage stays clear of kiosks, gate aprons, existing railings, pedestrian
   for(const track of tracks){
     assert.equal(total(cells(all,racing,track)),all.length);
     assert.ok(all.every(r=>!stripTouchesTrack(r.slice(2,4),r.slice(4,6),r[7]+.055,track)));
+  }
+});
+
+test('December yard fences and hedge strips preserve openings and never double a displaced alignment',()=>{
+  const earlier=[...previous,...rows,...extra,...BOUNDARY_EXTENSIONS,...BOUNDARY_INFILL,...PITCH_FENCES];
+  const added=[...YARD_ENCLOSURES,...YARD_HEDGES];
+  const prior=cells(earlier,streets),merged=cells([...earlier,...added],streets);
+  assert.equal(total(merged),earlier.length+added.length);
+  assert.ok(total(merged)<=returns.limits.cityTotal);
+  for(const [key,list] of merged)assert.ok(list.length<=Math.max(returns.limits.perCell,prior.get(key)?.length??0));
+  assert.ok(YARD_HEDGES.every(r=>r[8]==='hedge'));
+  const near=spatialIndex(YARD_INFILL_ROWS,r=>bounds([r.slice(0,2),r.slice(2,4)]));
+  const panels=[...cells(added,streets).values()].flat();
+  assert.deepEqual([panels.length,new Set(panels.map(p=>p.id)).size,
+    panels.reduce((n,p)=>n+p.len,0).toFixed(2)],[73,12,'466.66']);
+  for(const p of panels){
+    assert.ok(!conflictsWithExisting(p.a,p.b,p.depth,earlier));
+    for(const y of near(p.x,p.z,p.len/2+4))
+      assert.ok(wallSegmentDistance(p.a,p.b,y.slice(0,2),y.slice(2,4))>=(y[6]?3:.9)+(p.depth+.055)/2);
+    const old=earlier.find(r=>r[0]===p.id&&r[1]===p.edgeIndex);
+    if(old){
+      const [,,x,z,u,v]=old;
+      for(const [a,b] of [p.a,p.b])
+        assert.ok(Math.abs((a-x)*(v-z)-(b-z)*(u-x))<.011*Math.hypot(u-x,v-z));
+    }
+  }
+  assert.equal(YARD_OPENINGS.length,2);
+  const all=[...merged.values()].flat();
+  for(const [x,z,width,dx,dz,id] of YARD_OPENINGS){
+    assert.ok(width>=1.4);
+    assert.ok(Math.abs(Math.hypot(dx,dz)-1)<1e-8);
+    for(const sign of [-1,1]){
+      const u=x+sign*dx*width/2,v=z+sign*dz*width/2;
+      assert.ok(all.some(p=>p.id===id&&[p.a,p.b].some(([a,b])=>Math.hypot(a-u,b-v)<.001)));
+    }
+    assert.ok(all.every(p=>wallSegmentDistance(p.a,p.b,[x,z],[x,z])>=width/2-.001));
   }
 });
