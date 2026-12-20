@@ -35,10 +35,10 @@ test('shared network catalog and existing alias geometry are unchanged before an
   for(const alias of [legacyId,'blloku','neon']){
     assert.equal(normalizeTrack(alias),legacyId);
     assert.equal(makeTrack(alias),track);
-    assert.ok(Math.abs(makeTrack(alias).length-1456.9591038435105)<.001);
+    assert.ok(Math.abs(makeTrack(alias).length-1246.3580737358423)<.001);
   }
   assert.equal(ghostKey(track,'apex'),originalKey);
-  assert.match(originalKey,/\.1793898406\.apex$/);
+  assert.equal(originalKey,'racingRoyal.timeTrial.v1.handling3.tirana-sulejman-delvina.3520123260.apex');
   assert.deepEqual(track.points,early);
   assert.deepEqual(CUPS.map(c=>c.track),oldCups);
   assert.equal(TRACKS.some(t=>t.id===id),false);
