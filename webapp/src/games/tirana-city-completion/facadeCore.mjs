@@ -1,3 +1,6 @@
+import {mappedStoreys} from '../tirana-neighbourhood/mappedStoreys.mjs';
+import {plainCivilianWall} from '../tirana-neighbourhood/plainCivilianWall.mjs';
+import {coveredTo,firstExposedRow} from '../tirana-neighbourhood/partyWalls.mjs';
 import {upperWindowCentres} from '../tirana-city-source/centralStoreys.mjs';
 import {cityFacadeCharacter} from '../tirana-neighbourhood/districtFacadeCharacter.mjs';
 import {regionalWindowBayDimensions,regionalWindowHeight,windowBayDimensions,windowGlassWidth} from '../tirana-neighbourhood/wallWindows.mjs';
@@ -5,7 +8,7 @@ import {mappedApartmentWindowRows} from '../tirana-neighbourhood/mappedApartment
 import {buildingGround} from '../tirana-east/terrainCore.mjs';
 import {facadeEdges} from '../tirana-city-source/sourceCore.mjs';
 import {allowsFacadeAirConditioner} from '../tirana-city-source/shopfrontClimate.mjs';
-import {eastOwnsWall} from '../tirana-tabakeve/eastAnchors.mjs';
+import {anchors,eastOwnsWall} from '../tirana-tabakeve/eastAnchors.mjs';
 import {fitEntrance} from './mappedEntrance.mjs';
 import {ENTRANCE_POINTS} from './entrancePoints.mjs';
 import {hash} from './placementCore.mjs';
@@ -21,9 +24,25 @@ function lowHomeGroundBays(b){
    LOW_HOMES.has(tags.building)&&(b.minHeight||0)<.2&&wallHeight>=2.8&&b.h<=5.7;
 }
 
+const bespokeFronts=new Set(anchors.map(([id])=>String(id)));
+
+// These generic outlines have an explicit floor count, but their use is
+// unknown. Fit only their existing upper panes. Apartments, houses, civic
+// sites, shop owners and custom elevations retain their own layout.
+export function mappedFacadeStoreys(b){
+ const t=b.tags;
+ if(!b.neighbourhood||b.eastern||t?.building!=='yes'||!t['building:levels']||
+    t['building:min_level']||t['roof:height']||t['roof:levels']||b.roofHeight||b.holes?.length||
+    (t['roof:shape']&&t['roof:shape']!=='flat')||bespokeFronts.has(String(b.id))||
+    (b.roofShape&&b.roofShape!=='flat')||b.reviewedWall!=null||b.reviewedElevation!=null||
+    b.originalHeight!=null||b.visualLevels!=null||!plainCivilianWall(b))return null;
+ const rows=mappedStoreys(b);
+ return rows&&rows.length>=2&&rows.length<=80&&b.h/rows.length>=2.25&&b.h/rows.length<=5.5?rows:null;
+}
+
 /** Match the streamed shell's window rhythm; never add floors or replace a
  * photo-specific landmark. Bay detail is architectural interpretation. */
-export function facadeModules(b,{allowEstimatedHeight=false,overlapsShop}={}){
+export function facadeModules(b,{allowEstimatedHeight=false,overlapsShop,partyWalls,publicShell=false}={}){
  if(!b.p?.length||!Number.isFinite(b.h)||b.h<3||b.heightSource==='unknown'&&!b.levels&&!allowEstimatedHeight||b.tags?.building==='construction'||b.tags?.construction)return [];
  const modules=[],seed=hash(b.id),residential=['apartments','residential'].includes(b.tags?.building);
  const style=cityFacadeCharacter(b);
@@ -36,27 +55,32 @@ export function facadeModules(b,{allowEstimatedHeight=false,overlapsShop}={}){
  // or a private-house kit is not enough evidence of an apartment facade.
  const flats=residential&&apartmentRows&&style&&!b.part&&!b.name&&!b.sourceBuildingId&&
   !b.tags.shop&&!b.tags.tourism&&!b.tags.office&&!b.tags.craft;
- const datum=apartmentRows?buildingGround(b):0;
- const rows=apartmentRows?apartmentRows.filter(row=>row.ornament):[];
- if(!apartmentRows) for(const y of upperWindowCentres(b,Math.max((b.minHeight||0)+1.7,4.7),b.h-1,3.2))rows.push({y,height:1.51});
+ const storeys=apartmentRows||publicShell?null:mappedFacadeStoreys(b);
+ const aligned=apartmentRows||storeys;
+ const datum=aligned?buildingGround(b):0;
+ const rows=apartmentRows?apartmentRows.filter(row=>row.ornament):storeys?.slice(1)??[];
+ if(!aligned) for(const y of upperWindowCentres(b,Math.max((b.minHeight||0)+1.7,4.7),b.h-1,3.2))rows.push({y,height:1.51});
  for(const [i,e] of edges.entries()){
   const dedicated=eastOwnsWall(b,e);
-  const fallback=(apartmentRows?regionalWindowBayDimensions:windowBayDimensions)(e.length,style);
+  const fallback=(aligned?regionalWindowBayDimensions:windowBayDimensions)(e.length,style);
   const narrow=apartmentRows&&!fallback.columns&&e.length>=2.6;
   const columns=narrow?1:fallback.columns;
   const glassWidth=narrow?windowGlassWidth(e.length,Math.min(1.08,style?.maxGlass??1.08)):fallback.glassWidth;
   if(!columns)continue;
   // Native baked glazing spans 1.34 x 1.51 m. At an aligned bay its glass
   // faces sit in front of the merged fallback plane (+.055m), not on it.
-  const scaleX=apartmentRows?glassWidth/1.34:style?Math.max(.8,Math.min(1.23,glassWidth/1.45)):1;
-  const offset=apartmentRows ? .065 : 0;
-  for(const [floor,row] of rows.entries())for(let j=0;j<columns;j++){
+  const scaleX=aligned?glassWidth/1.34:style?Math.max(.8,Math.min(1.23,glassWidth/1.45)):1;
+  const offset=aligned ? .065 : 0;
+  // Ignore rows already hidden in the exact neighbouring footprint.
+  const first=storeys?firstExposedRow(rows,coveredTo(partyWalls?.get(e.a),datum)):0;
+  for(let floor=first;floor<rows.length;floor++)for(let j=0;j<columns;j++){
+   const row=rows[floor];
    const u=(j+.5)*e.length/columns,x=e.a[0]+e.ux*u+e.nx*offset,z=e.a[1]+e.uz*u+e.nz*offset;
    if(overlapsShop?.upper?.(b.id,x,z,e.nx,e.nz,1.80*scaleX))continue;
    const y=datum+row.y;
    const base={x,z,y,yaw:Math.atan2(e.nx,e.nz),buildingId:b.id};
    const balcony=residential&&e.length>11&&j%3===1&&(seed+i)%3!==0;
-   const window={...base,model:'window_bay',scaleX,scaleY:apartmentRows?regionalWindowHeight(row.height,style)/1.51:1};
+   const window={...base,model:'window_bay',scaleX,scaleY:aligned?regionalWindowHeight(row.height,style)/1.51:1};
    if(flats&&!dedicated){
     // Preserve the source row number, including the unadorned retail tier.
     const ground=!apartmentRows[0].ornament;
