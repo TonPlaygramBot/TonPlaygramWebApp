@@ -658,8 +658,9 @@ export function createWaterFleet(shadeTemplate?: THREE.Mesh) {
         // Fade out at either end of the refill run to settle without a pop.
         const travel = tank ? tank.homeZ - tank.z : 0;
         const span = tank ? refillSpan(tank) : 0;
-        const moving = tank?.state === 'leaving' || tank?.state === 'returning';
-        const phase = moving && span > 0 ? travel / span : 0;
+        const run = tank?.guardRun;
+        const moving = !!run || tank?.state === 'leaving' || tank?.state === 'returning';
+        const phase = run ? run.progress : moving && span > 0 ? travel / span : 0;
         const load = moving && !reducedMotion ? 4 * phase * (1 - phase) : 0;
         const front = Math.sin(travel * 1.9), rear = Math.sin((travel - 4.45) * 1.9);
         bodies[i].position.y = -.145 * sink + .014 * load * (front + rear);
@@ -667,7 +668,7 @@ export function createWaterFleet(shadeTemplate?: THREE.Mesh) {
         const flash = reducedMotion ? 0 : (tank?.flash ?? 0) / truckFlashSeconds;
         bodies[i].rotation.z = load * .007 * Math.sin(travel * 2.31)
           + .027 * flash * Math.sin(flash * 2 * pi);
-        const progress = tank?.state === 'leaving' ? phase : 1 - phase;
+        const progress = run?.back || tank?.state === 'leaving' ? phase : 1 - phase;
         lights[i].uniforms.brake.value = moving && !reducedMotion ? THREE.MathUtils.smoothstep(progress, .71, .98) : 0;
         lights[i].uniforms.pulse.value = reducedMotion ? 0 : Math.sin(time * 5 + i * 1.3);
         beams[i].visible = !failed;

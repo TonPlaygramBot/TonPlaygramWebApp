@@ -2,6 +2,7 @@ import { localGlassContact, recordGlass, markVan, vanLabel } from './parkedVan.m
 import { serviceTruck, suspendTruck, truckFlashSeconds, truckStatus } from './waterCycle.mjs';
 import { cancelDroneSignal } from './mistLight.mjs';
 import { landingOffset } from './streetObstacles.mjs';
+import { symptomLabel } from './recovery.mjs';
 
 // Free Protest uses one arcade meter per entity, independent of its mesh,
 // paint material, model and orientation. Never infer real component state.
@@ -217,6 +218,7 @@ export function statusLabel(s,c) {
     if (actor.duel.withdraw>0) return 'Tërheqje';
     if (actor.duel.guard>.2 && c.material==='shield')
       return c.kind==='nova' || actor.duel.novaBrace ? 'Mburojë · Qëndresa '+Math.round(actor.resolve)+'%' : 'Mburojë';
+    if (actor.condition?.remaining && c.material==='body') return symptomLabel(actor.condition);
     if (actor.resolve<65 && c.material==='body') return 'Qëndresa · '+Math.round(actor.resolve)+'%';
   }
   return '';

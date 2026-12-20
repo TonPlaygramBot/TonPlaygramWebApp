@@ -1,0 +1,117 @@
+import { facesContact, nearbyActors, openContact } from './crowdSim.mjs';
+import { sweep } from './arcadePhysics.mjs';
+
+// A short response to a visible incident in Free Protest. The two side
+// positions are destinations on the street. Only the original lead can
+// close the gap, and the ordinary contact clock still owns both hands.
+export const responseRange = 5.8;
+const square = (a,b) => (a.x-b.x)**2+(a.z-b.z)**2;
+const watching = s => {
+  const u=s.session, v=s.duel.player;
+  return u?.mode==='free' && !s.tour?.walking && !s.outcome && !s.contact.respite &&
+    !s.contact.alertRest && !u.dash && !v.dash && !v.fall && !v.stun && v.health>0 &&
+    !(s.slip.age>=0 && s.slip.age<1.1) && u.director.event!=='calm' &&
+    u.director.event!=='disperse' && u.camera.kind!=='spectator' && u.camera.kind!=='overview';
+};
+
+function ready(s,a) {
+  const v=a?.duel;
+  return v && a.faction==='police' && !a.fallingBack && !a.dispersing && !a.relocating &&
+    !a.paired && !a.held && !a.injury && !a.eyeSting && !a.slipping && !a.distress &&
+    a.state!=='stumble' && a.state!=='recover' && a.stamina>=22 && a.balance>22 &&
+    !v.withdraw && !v.rejoin && !v.reach && !v.painted && !v.stun && !v.fall &&
+    !v.action && !v.reaction && !v.brain?.ward?.active && !v.brain?.rest && v.health>0 &&
+    square(a,s.player)<=responseRange**2 && openContact(s,a,s.player);
+}
+
+// Recheck before movement, as a dodge, an obstacle or a change in health
+// may have occurred since the last completed contact tick.
+export function officerRun(s,a) {
+  const c=s?.contact;
+  if (!c?.responders?.length || a.side>0 || c.ownerId===a.id) return;
+  const run=c.responders.find(entry=>entry.id===a.id);
+  if (run && !run.delay && watching(s) && ready(s,a)) return run;
+}
+
+// Read each resolved player action once, including a multi-pulse Nova.
+// A missed shot, a group response or a sound alone never reveals Turi.
+// Keep the original one-to-one arcade reply at arm's length.
+export function observeContact(s,dt) {
+  const c=s.contact,d=s.duel,u=s.session;
+  if (u.mode!=='free' || !d.engaged) return;
+  for (let i=d.effects.length-1;i>=0;i--) {
+    const cue=d.effects[i];
+    if (cue.id<=c.observedSerial || cue.age>dt+1e-6 || cue.age<0 || cue.author!==-1 ||
+        cue.group || cue.kind==='bloom' || (cue.result!=='hit' && cue.result!=='blocked')) continue;
+    const subject=u.crowd.agents[cue.target];
+    if (subject?.faction!=='police') continue;
+    c.observedSerial=cue.id;
+    if (!watching(s) || !openContact(s,subject,s.player)) return;
+    c.incidentAt=s.elapsed;
+    if (c.ownerId>=0 || c.replyId>=0 || c.approachId>=0) return;
+    let best=Infinity, witness=-1;
+    nearbyActors(u.crowd,s.player,responseRange,a=>{
+      // The officer just struck may need to brace or recover first.
+      const distance=square(a,s.player)+(a===subject ? responseRange**2 : 0);
+      if (distance>=best || square(a,subject)>4.8**2 || !ready(s,a) ||
+          !facesContact(-a.yaw,a,s.player) || !openContact(s,a,subject)) return;
+      best=distance;
+      witness=a.id;
+    });
+    if (witness>=0) {
+      c.observedAt=s.elapsed;
+      if (square(subject,s.player)>1.65**2 || subject.duel.withdraw || subject.duel.painted)
+        c.observedBy=witness;
+    }
+    return;
+  }
+}
+
+function support(s,lead,ux,uz,side) {
+  const p=s.player, c=s.contact;
+  // Aim for a fixed spot off the lead's shoulder. No moving target or
+  // second pressure source. Leave the way back out of the gathering clear.
+  const x=p.x+1.6*ux+side*1.8*uz, z=p.z+1.6*uz-side*1.8*ux;
+  const goal={x,z,y:(p.level??0)+.5};
+  let id=-1, best=responseRange**2;
+  nearbyActors(s.session.crowd,p,responseRange,a=>{
+    const distance=square(a,goal);
+    if (a===lead || distance>=best || distance<.55**2 || square(a,p)<2.3**2 ||
+        ((a.x-p.x)*uz-(a.z-p.z)*ux)*side<=0 || !ready(s,a) ||
+        a.duel.brain?.challenge || a.duel.brain?.target!=null ||
+        !facesContact(-a.yaw,a,p) || !openContact(s,a,lead) ||
+        sweep(s,{x:a.x,z:a.z,y:goal.y},goal,.33,null)) return;
+    best=distance;
+    id=a.id;
+  });
+  if (id>=0) c.responders.push({id,x,z,lead:false,speed:3.9,delay:.07*c.responders.length});
+}
+
+// Hold one small team for the approach and warning. Never replace a
+// withdrawn helper mid-run. Releasing the leader also ends this response.
+export function stepResponse(s,dt) {
+  const c=s.contact, group=c.responders, agents=s.session.crowd.agents;
+  const id=c.approachId>=0 ? c.approachId : c.ownerId;
+  if (c.observedBy!==id) c.observedBy=-1;
+  if (id<0 || (c.ownerId>=0 && c.phase!=='warn') || !watching(s)) {
+    group.length=0;
+    return;
+  }
+  const lead=agents[id], p=s.player;
+  const length=Math.max(.01,Math.sqrt(square(lead,p)));
+  const ux=(lead.x-p.x)/length, uz=(lead.z-p.z)/length;
+  if (group[0]?.id!==id) {
+    group.length=0;
+    group.push({id,lead:true,x:lead.x,z:lead.z,speed:4.35,delay:0});
+    support(s,lead,ux,uz,-1);
+    support(s,lead,ux,uz,1);
+  }
+  group[0].x=p.x+.98*ux;
+  group[0].z=p.z+.98*uz;
+  for (let i=group.length-1;i>0;i--) {
+    const slot=group[i], a=agents[slot.id];
+    if (!ready(s,a) || !openContact(s,a,lead) || square(slot,p)<2**2 ||
+        square(a,p)<2**2) group.splice(i,1);
+    else slot.delay=Math.max(0,slot.delay-dt);
+  }
+}

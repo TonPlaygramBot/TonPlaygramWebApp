@@ -1,49 +1,78 @@
 import { AID_POST, aidPostDistance } from './aidPost.mjs';
 import { toLocal, toWorld } from './cityWalk.mjs';
 
-// A short, non-graphic recovery layer. The contact solver is the sole
-// authority for points, armour, knockdown, and whether contact happened.
+// A short, non-graphic recovery layer. The contact solver remains the
+// authority for points, armour, knockdown and whether contact happened.
 const names = {
   strain:'Krah i lënduar', limp:'Këmbë e lënduar', dazed:'Trullosje',
   heat:'Djegie', fall:'Humbje ekuilibri', eyes:'Irritim i syve'
 };
 const treatmentTime = 2;
+export const regroupLoad = .6;
 export function createCondition() {
-  return {kind:'', remaining:0, grace:0, treatment:0, visits:0, thanks:0};
+  return {kind:'', source:'', load:0, remaining:0, grace:0, treatment:0, visits:0, thanks:0};
 }
-function mark(c,kind,seconds) {
-  // A continuous effect is one episode. Repeated samples cannot
-  // perpetually restart the limp. A fall may supersede a lighter symptom.
-  if (c.grace || (c.remaining && kind!=='fall') || c.kind==='fall') return;
+
+// An episode has one deadline. A distinct impact can deepen it but cannot
+// keep restarting it. A fall still owns the pose and its existing timer.
+function accumulate(c,source,kind,seconds,amount) {
+  if (!c || c.grace || !(amount>0)) return;
   c.treatment=0;
   c.thanks=0;
-  c.kind=kind;
-  c.remaining=seconds;
+  const before=c.load||0;
+  if (!c.remaining) c.remaining=seconds;
+  if (c.kind!=='fall' && (!c.kind || amount>=before)) {
+    c.kind=kind;
+    c.source=source;
+  }
+  c.load=Math.min(1,before+amount);
 }
+
+// Called only by the accepted crowd collision branches, never for proximity.
+export function noteCollision(c) {
+  accumulate(c,'collision','strain',4,.28);
+}
+
+// The surface solver owns occlusion, vertical clearance and re-entry.
+// One contact per exposure, even if several rings overlap on the ground.
+export function noteHeat(s,actor) {
+  if (!s.tour?.care || !s.session?.field || s.paused || s.outcome) return;
+  const player=actor===s.player;
+  const patient=player ? s.session.field.player : actor;
+  const pose=player ? s.duel.player : actor.duel;
+  if (patient.immune || pose.withdraw || pose.rejoin || pose.fall) return;
+  accumulate(player ? s.tour.care : actor.condition,'flare','heat',5,.44);
+}
+
 export function conditionStride(c) {
   if (!c?.remaining) return 1;
   const loss=c.kind==='limp' || c.kind==='fall' ? .34 : c.kind==='eyes' ? .12 : .19;
-  return 1-loss*Math.min(1,c.remaining);
+  return 1-(loss+.18*(c.load||0))*Math.min(1,c.remaining);
 }
 
 export function noteIncident(s,e) {
-  if (!s.tour?.care || !s.session?.field || e.result!=='hit' || e.material!=='body' ||
+  if (!s.tour?.care || !s.session?.field || s.paused || s.outcome || e.result!=='hit' || e.material!=='body' ||
       e.kind==='bloom' || e.variant==='mist') return;
   const player=e.target===-1;
   const a=player ? s.session.field.player : s.duel.actors[e.target];
-  if (!a || a.immune) return;
-  const v=player ? s.duel.player : a.duel;
-  if (!(e.points>0 || v?.flareCue>0)) return;
+  if (!a || a.immune || a.hidden || a.visible===false || a.held) return;
   const c=player ? s.tour.care : a.condition;
-  if (!c) return;
-  c.treatment=0;
-  const kind=v?.flareCue>0 ? 'heat' : e.y<.75 ? 'limp' : e.y>1.48 ? 'dazed' : 'strain';
-  mark(c,kind,kind==='limp' ? 6 : 4);
+  const scale=e.group ? .4 : 1;
+  if (e.kind==='flare') return accumulate(c,'flare','heat',6,.74*scale);
+  if (e.kind==='nova') return accumulate(c,'nova','dazed',6.5,.48*scale);
+  const stone=e.kind==='chalk' || e.pebble;
+  // Armour can absorb an entire stone or pad. Group echoes are already
+  // charged against resolve and never take health.
+  if (!(e.points>0)) return;
+  const height=e.y-(a.level||0);
+  const kind=height<.75 ? 'limp' : height>1.48 ? 'dazed' : 'strain';
+  accumulate(c,stone ? 'stone' : e.kind||'pad',kind,kind==='limp' ? 6 : 4,
+    Math.min(.55,.15+.025*e.points));
 }
 
 function clear(c) {
-  c.kind='';
-  c.remaining=c.treatment=0;
+  c.kind=c.source='';
+  c.load=c.remaining=c.treatment=0;
   c.grace=4;
 }
 export function assist(s,p,player) {
@@ -59,21 +88,32 @@ export function assist(s,p,player) {
 }
 
 export function tickCondition(c,p,dt) {
-  if (!c || !(dt>0)) return;
+  if (!c || !(dt>0) || !Number.isFinite(dt)) return;
   c.grace=Math.max(0,c.grace-dt);
   c.thanks=Math.max(0,c.thanks-dt);
   if (c.remaining>0) {
-    c.remaining=Math.max(0,c.remaining-dt);
+    const before=c.remaining;
+    c.remaining=before-dt<1e-9 ? 0 : before-dt;
+    c.load=(c.load||0)*(c.remaining/before);
     if (!c.remaining) {
-      c.kind='';
+      c.kind=c.source='';
       c.grace=1;
     }
   }
-  if (p?.injury>0) mark(c,'fall',p.injury);
-  else if (p?.eyeSting>0) mark(c,'eyes',p.eyeSting);
+  if (c.grace) return;
+  if (p?.injury>0 && c.kind!=='fall') {
+    c.kind='fall';
+    c.source||='fall';
+    c.load=Math.max(.46,c.load||0);
+    c.remaining=p.injury;
+    c.treatment=c.thanks=0;
+  } else if (p?.eyeSting>0 && !c.remaining) accumulate(c,'eyes','eyes',p.eyeSting,.18);
 }
 
 const distance=s=>aidPostDistance(toWorld(s.tour.district,s.player));
+export function symptomLabel(c) {
+  return c?.remaining && names[c.kind] ? names[c.kind]+' '+Math.ceil(c.remaining)+' s' : '';
+}
 const needsHelp=(s,c)=>c.remaining>0 || s.duel.player.health<100 ||
   s.session.field.player.injury>0 || s.session.field.player.eyeSting>0;
 
@@ -116,6 +156,6 @@ export function recoveryLabel(s) {
   const local=toLocal(s.tour.district,AID_POST);
   const yaw=Math.atan2(local.x-s.player.x,s.player.z-local.z)-s.session.camera.yaw;
   const arrow='↑↗→↘↓↙←↖'[(Math.round(4*yaw/Math.PI)%8+8)%8];
-  const symptom=c.remaining ? names[c.kind]+' '+Math.ceil(c.remaining)+' s · ' : '';
-  return symptom+'Ndihma · Rinia '+Math.ceil(d)+' m '+arrow;
+  const symptom=symptomLabel(c);
+  return (symptom ? symptom+' · ' : '')+'Ndihma · Rinia '+Math.ceil(d)+' m '+arrow;
 }

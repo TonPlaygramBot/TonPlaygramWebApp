@@ -4,7 +4,9 @@ import { officerMotion, stepOfficerMotion, returnStride } from './officerMotion.
 import { marcherGait, stepMarcherGait } from './marcherGait.mjs';
 import { regroupState, stepRegroup } from './regroup.mjs';
 import { passingState, readPassing, yieldingToPlayer } from './pedestrianFlow.mjs';
-import { conditionStride } from './recovery.mjs';
+import { conditionStride, noteCollision, tickCondition } from './recovery.mjs';
+import { officerRun } from './officerResponse.mjs';
+import { stepGathering, stepLine, supportLine } from './supportLine.mjs';
 import { marchRhythm, rhythmGoal, stepRhythm } from './crowdRhythm.mjs';
 import { keepInLane, shieldReadiness } from './streetLayout.mjs';
 import { avoidWave, noPatient, volunteerState } from './fieldTeams.mjs';
@@ -89,7 +91,8 @@ export function createCrowd(count = 60, seed = 27, tension = 45, district = 0, f
       danger: 10, neighbours: 0, cooldown: 0, impact: 0, slipping: false,
       surge: 0, regroup: 0, challenge: false, nearX: x, nearZ: z, closing: false,
       nearId: -1, contactId: -1, contactTime: 0, playerPress: 0, playerTouch: false,
-      baySide: 0, bayIndex: -1,
+      baySide: 0, bayIndex: -1, responding:false, fallingBack:false, lineLane:-1, lineGoal:{x,z},
+      joining:false, joinAt:0,
       chanting: false, answerAt: -1, answerTurn: 0, dispersing: false, starBreak: 0, cell: 0, startled: false,
       held: false, heldTime: 0, paired: false, fleetSlot: -1
     };
@@ -105,7 +108,7 @@ export function createCrowd(count = 60, seed = 27, tension = 45, district = 0, f
   }
   chooseVisitors(agents);
   return {
-    agents, rhythm:marchRhythm(), barrier:{observer:-1, age:0}, tick: 0, event: '', heads: new Int16Array(columns * rows), next: new Int16Array(size),
+    agents, line:free ? supportLine(district) : null, rhythm:marchRhythm(), barrier:{observer:-1, age:0}, tick: 0, event: '', heads: new Int16Array(columns * rows), next: new Int16Array(size),
     metrics: { contacts: 0, nearby: 0, stumbles: 0, tension: scale(tension), meanMorale: 75,
       collision: 0, pressure: 0, pressureX: 0, pressureZ: 0, unbraced: false, touching: false, pushed: false, pushedId: -1, pairs: 0, decisions: 0 }
   };
@@ -122,7 +125,7 @@ function change(a, state) {
 
 function availableForRow(a) {
   const v = a.duel;
-  return a.unit === 'fnsh' && !a.hidden && a.visible !== false && !a.paired && !a.held &&
+  return a.unit === 'fnsh' && !a.fallingBack && !a.hidden && a.visible !== false && !a.paired && !a.held &&
     !a.relocating && !a.dispersing && !a.injury && !a.eyeSting && !a.distress && !a.slipping &&
     a.balance > 22 && a.stamina > 22 && a.state !== 'stumble' && a.state !== 'recover' &&
     !v?.stun && !v?.fall && !v?.action && !v?.withdraw && !v?.rejoin && !v?.painted && !v?.panelRest;
@@ -143,7 +146,8 @@ function stepBarrier(crowd, frame, dt) {
       // A half-step along the line shouldn't hand the cue back and forth
       // between two equally close officers.
       const score = d - (a.id===barrier.observer ? .65 : 0);
-      if (d > 4.2**2 || score > best || !availableForRow(a) || !facesContact(-a.yaw,a,p) || !openContact(s,a,p)) continue;
+      if (d > 4.2**2 || score > best || !availableForRow(a) || s.contact?.responders?.some(r=>r.id===a.id) ||
+          !facesContact(-a.yaw,a,p) || !openContact(s,a,p)) continue;
       observer = a;
       best = score;
     }
@@ -152,7 +156,8 @@ function stepBarrier(crowd, frame, dt) {
   barrier.age = observer ? Math.min(1,barrier.age+dt) : 0;
   for (const a of agents) {
     if (a.side > 0) break;
-    if (!availableForRow(a) || a.id === s?.contact?.ownerId || a.id === s?.contact?.approachId) {
+    if (!availableForRow(a) || a.id === s?.contact?.ownerId || a.id === s?.contact?.approachId ||
+        s?.contact?.responders?.some(r=>r.id===a.id)) {
       a.stance = 0;
       continue;
     }
@@ -343,7 +348,7 @@ function senseStreet(a, frame, dt) {
 function respond(a, dt, busy) {
   a.regroup = Math.max(0, a.regroup - dt);
   if (a.regroup) return;
-  const canJoin = a.challenge && a.closing && !busy && !a.duel?.painted && !a.dispersing && !a.distress && a.balance > 25 &&
+  const canJoin = !a.fallingBack && a.challenge && a.closing && !busy && !a.duel?.painted && !a.dispersing && !a.distress && a.balance > 25 &&
     (a.x - a.goal.x) ** 2 + (a.z - a.goal.z) ** 2 < 2.6 ** 2;
   if (a.surge > 0) {
     a.surge = canJoin ? Math.max(0, a.surge - dt) : 0;
@@ -387,8 +392,10 @@ function move(a, frame, dt, free) {
   respond(a, dt, intent || fallen || duel?.action || duel?.reach);
   const light = a.lightStep && lightTarget(a,frame.time);
   const visiting = a.bayIndex >= 0;
-  const bay = a.baySide && !a.stance ? visitBay(a,frame) : undefined;
-  if (a.stance) a.bayIndex = -1;
+  const run = free && a.side<0 && !fallen && !light ? officerRun(frame.blockers,a) : undefined;
+  a.responding = !!run;
+  const bay = a.baySide && !a.stance && !run && !a.fallingBack ? visitBay(a,frame) : undefined;
+  if (a.stance || run || a.fallingBack) a.bayIndex = -1;
   const diverted = a.divert>0 || a.patient!==noPatient || withPeer;
   const target = diverted ? a.helpingGoal : light ?? bay ?? (intent?.moving && !a.scattered &&
     (!a.stance || intent.challenge || intent.mode === 'avoid' || frame.blockers?.contact?.replyId === a.id) ? intent : a.goal);
@@ -401,6 +408,12 @@ function move(a, frame, dt, free) {
     // avoidance, street, vehicle and building constraints.
     dx = a.goal.x - a.x;
     dz = Math.min(0, Math.max(-69.5,frame.focus.z - a.depth - 4.5) - a.z);
+  } else if (!diverted && !light && (a.fallingBack || a.joining && frame.time>=a.joinAt)) {
+    dx=a.lineGoal.x-a.x;
+    dz=a.lineGoal.z-a.z;
+  } else if (run) {
+    dx=run.x-a.x;
+    dz=run.z-a.z;
   } else if (frame.blockers?.session?.mode === 'free' && (frame.blockers.contact?.ownerId === a.id ||
       frame.blockers.contact?.approachId === a.id) &&
       !a.dispersing && !fallen && openContact(frame.blockers,a,frame.player)) {
@@ -443,16 +456,18 @@ function move(a, frame, dt, free) {
       !a.helper && !a.injury && !a.eyeSting && !duel?.yieldTime && a.stamina>35) {
     pace+=Math.max(0,2.25-pace)*clamp((gap-1.25)/2,0,1);
   }
+  if (run) pace=run.speed;
+  else if (a.fallingBack && !diverted) pace=2.65+.007*a.stamina;
   const speed = a.divert>0 ? 1.45 : a.patient!==noPatient ? 1.75 :
     duel?.slow > 0 || a.eyeSting>0 || a.injury>0 ? .46 :
-    frame.blockers?.contact?.approachId===a.id ? 1.34 : conditionStride(a.condition);
+    !run && frame.blockers?.contact?.approachId===a.id ? 1.34 : conditionStride(a.condition);
   // Stay on the ordinary movement and collision clock. Let the patient
   // ease to a stop for the last step of care, then walk back into the group.
   const ease = a.careRest && !diverted && !light ? 1-.68*a.careRest/1.15 : 1;
   const mobile = !fallen && !waiting && !a.paired && !duel?.action;
-  const arrive = free && canSettle(a,frame) && target===a.goal && !a.surge && !a.closing && !a.dispersing && !a.relocating &&
+  const arrive = free && !run && canSettle(a,frame) && target===a.goal && !a.surge && !a.closing && !a.dispersing && !a.relocating &&
     !duel?.withdraw && !duel?.yieldTime && !a.stance && !a.passing.remaining;
-  const step = mobile && gap>=.16 ? ease * speed * Math.min(1.8, pace / gap) *
+  const step = mobile && gap>=.16 ? ease * speed * Math.min(run ? 2.6 : 1.8, pace / gap) *
     (arrive ? Math.min(1,(gap-.16)/.13) : 1) : 0;
   const blend = 1 - Math.exp(-(fallen ? 3.5 : 6.2) * dt);
   // Paired footsteps only after the validated transition into hold.
@@ -464,7 +479,7 @@ function move(a, frame, dt, free) {
   // A stationary walker can take one sideways step. Keep the original
   // goal so they naturally return when Turi has passed.
   const yielding=mobile && yieldingToPlayer(plan);
-  const passing=(step || yielding) && plan.remaining && !diverted && !a.surge && !a.closing && !a.stance
+  const passing=!run && !a.fallingBack && (step || yielding) && plan.remaining && !diverted && !a.surge && !a.closing && !a.stance
     ? Math.min(1,plan.remaining*6) : 0;
   const forward=step*(1-passing*plan.brake)*(a.motion ? returnStride(a,contact) : 1);
   const lateral=passing*(yielding ? Math.min(1.95,pace*speed) : Math.min(1.28,gap*step*.72));
@@ -474,7 +489,7 @@ function move(a, frame, dt, free) {
   const room=bystander && mobile && !a.helper && !a.injury && !a.eyeSting && !a.careRest &&
     !a.held && !a.distress && !a.scattered && !duel?.yieldTime &&
     leaveRoom(a,frame,yielding && plan.task==='pass' ? .93 : 1.16,dt);
-  if ((room || passing || linked || diverted || waiting || a.careRest || light || bay || visiting || a.scattered || a.relocating || a.stance) && frame.blockers) limitStep(a,frame.blockers,dt);
+  if ((a.joining || a.fallingBack || run || room || passing || linked || diverted || waiting || a.careRest || light || bay || visiting || a.scattered || a.relocating || a.stance) && frame.blockers) limitStep(a,frame.blockers,dt);
   a.x += a.vx * dt;
   a.z += a.vz * dt;
   constrain(a, frame);
@@ -585,7 +600,7 @@ function canPress(a, frame) {
   const s = frame.blockers, v = a.duel;
   return s?.session?.mode === 'free' && frame.event !== 'calm' && frame.event !== 'disperse' &&
     s.session.camera?.kind !== 'spectator' && s.session.camera?.kind !== 'overview' &&
-    a.id !== s.contact?.ownerId && !a.relocating && !a.injury && !a.held && !a.paired && !a.dispersing &&
+    a.id !== s.contact?.ownerId && !a.fallingBack && !a.relocating && !a.injury && !a.held && !a.paired && !a.dispersing &&
     a.state !== 'stumble' && a.state !== 'recover' && !v?.stun && !v?.fall &&
     !v?.painted && !v?.rejoin && !v?.withdraw && !v?.action;
 }
@@ -687,9 +702,10 @@ function react(a, frame, dt, free) {
   if (!a.balance && !a.cooldown) {
     // Charge a fall in sustained body contact once, on the transition.
     // The separate action solver owns any simultaneous hit reaction.
-    if (frame.blockers?.tour?.contest && a.touching && duel?.health>0 && !duel.reaction &&
+    if (frame.blockers?.tour?.contest && !a.immune && a.touching && duel?.health>0 && !duel.reaction &&
         !duel.stun && !duel.fall && !duel.withdraw && !a.relocating && !a.regroupRest) {
       duel.health=Math.max(1,duel.health-(a.stamina<25 ? 16 : 10));
+      noteCollision(a.condition);
       a.resolve=scale(a.resolve-8);
     }
     a.cooldown = 3;
@@ -713,6 +729,8 @@ function react(a, frame, dt, free) {
     (a.side>0 || !a.closing && !duel?.withdraw && !duel?.reach);
   a.travelling=ordinary && speed2>(a.travelling ? .58**2 : 1.04**2);
   const facing = a.lightStep && a.lightStep.end > frame.time && speed2 > .23 ? Math.atan2(-a.vx,-a.vz) :
+    a.responding ? Math.atan2(a.x-frame.player.x,a.z-frame.player.z) :
+    a.fallingBack && !a.divert && speed2<1 ? Math.PI :
     (a.receiving || a.supportFor>=0 || a.together) && !a.divert ? a.assistYaw :
     duel?.withdraw > 0 ? Math.PI : duel?.action ? -duel.facing : duel?.brain?.looking ? -duel.brain.heading :
     a.stance > .15 ? Math.PI : a.surge && a.challenge ? Math.atan2(a.x - a.nearX, a.z - a.nearZ) :
@@ -733,6 +751,8 @@ export function stepCrowd(crowd, frame, dt) {
   readLightCues(crowd,frame,nearbyActors);
   if (free) {
     stepRegroup(crowd,frame,dt,nearbyActors,openContact);
+    stepLine(crowd,frame,dt);
+    stepGathering(crowd,frame,nearbyActors,openContact);
     stepBarrier(crowd,frame,dt);
     readPassing(crowd,frame,dt,nearbyActors,openContact);
   }
@@ -760,6 +780,7 @@ export function stepCrowd(crowd, frame, dt) {
     }
     if (frame.blockers?.session?.field) avoidWave(a,frame,dt);
     else if (frame.mode==='free') {
+      if (a.condition) tickCondition(a.condition,a,dt);
       a.injury=Math.max(0,a.injury-dt);
       a.eyeSting=Math.max(0,a.eyeSting-dt);
       a.slipAge=-1;

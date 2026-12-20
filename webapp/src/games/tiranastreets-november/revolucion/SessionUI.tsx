@@ -95,7 +95,7 @@ export function sessionHUD(s: March) {
   const dx = u.target.x - s.player.x, dz = u.target.z - s.player.z;
   return {
     canGuide: canGuide(s), guiding: !!u.guide,
-    wave:waveNotice(s), approaching: s.contact.approachId>=0,
+    wave:waveNotice(s), approaching: s.contact.approachId>=0, responders:s.contact.responders.length,
     unit: agents[s.contact.approachId]?.unit, health:Math.ceil(s.duel.player.health),
     sight:attached && s.feedback.veil>.25, unsteady:attached && u.camera.arcade && u.camera.focusLoad>.25,
     care:aid || recoveryLabel(s), assisted:u.field?.assisted??0, chorus,
@@ -111,7 +111,8 @@ export function sessionHUD(s: March) {
       gatheringNames[u.director.event as EventKey], tension: Math.round(u.tension),
     retreat: agents.reduce((n,a) => n + (a.duel?.withdraw ? 1 : 0),0),
     marchers, officers: agents.length - marchers, contacts: metrics.contacts,
-    calling: u.calling, push: !u.calling && metrics.touching && !u.pushTime && s.stamina >= 12, guard: u.guard, action: u.action,
+    calling: u.calling, joined:u.crowd.line?.joined ?? 0,
+    push: !u.calling && metrics.touching && !u.pushTime && s.stamina >= 12, guard: u.guard, action: u.action,
     rounds: u.rounds, progress: u.progress, near: u.near, camera: u.camera.kind, heading: Math.atan2(dx,-dz) - u.camera.yaw,
     meters: Math.round(Math.hypot(dx,dz)), seconds: Math.floor(s.elapsed),
     stamina: Math.round(s.stamina), resolve: Math.round(s.resolve), dodge: u.cooldown <= 0 && s.stamina >= 18,
@@ -194,7 +195,8 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
   const concise = focused && !detail && !!v.city && !!board;
   const area = v.city && districts[v.city.district]?.short;
   const callsNeeded = v.score > 0 || v.tags > 0 ? 1 : 2;
-  const approach = !v.approaching ? '' : v.unit==='shqiponjat' ? 'Shqiponjat po afrohen' :
+  const approach = !v.approaching ? '' : v.responders>1 ? 'Policia po afrohet · Largohu' :
+    v.unit==='shqiponjat' ? 'Shqiponjat po afrohen' :
     v.unit==='operacionalja' ? 'Operacionalja po afrohet' : 'FNSH po afrohet';
   // Keep directions in the scorecard during recovery so transient messages
   // cannot replace them. A nearby aid post alone stays a low-priority hint.
@@ -297,7 +299,7 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
     {walking ? null : spectator ? <div className="rv-live-hint">Spectator · Move to explore</div> : <>
       {(!v.kit || v.calling) && !activity && !controlsHidden && !v.contact && !v.report?.lens && !board?.owner &&
         <div className="rv-live-hint" lang="sq" data-ready={v.near}>
-          {focused && v.canGuide && !v.guiding ? 'Ndiq rrethin' : v.guiding ? 'Po afrohesh' : v.near ? v.push ? 'Prek «Shty»' : v.calling ? 'Qëndro në rreth' : 'Prek «Bashko»' :
+          {focused && v.canGuide && !v.guiding ? 'Ndiq rrethin' : v.guiding ? 'Po afrohesh' : v.near ? v.push ? 'Prek «Shty»' : v.calling ? v.joined ? 'Bashkë · +'+v.joined : 'Qëndro në rreth' : 'Prek «Bashko»' :
             <><ArrowUp size={16} aria-hidden="true" style={{transform: 'rotate(' + v.heading + 'rad)'}} />{v.meters} m · Ndiq rrethin</>}
         </div>}
       <div className="rv-live-vitals">

@@ -3,12 +3,23 @@
 // Use the scene's three stage lanes. Nothing tracks an individual actor.
 export const waveSpeed=6.5;
 const interval=21;
+// The observation comes from a resolved contact. A continuous volley
+// cannot restart a current warning or bypass a service trip.
+export function recentIncident(s) {
+  const u=s.session, elapsed=s.elapsed-s.contact?.incidentAt;
+  return elapsed>=0 && elapsed<.65 && u?.mode==='free' && !s.duel.practice && !s.tour?.walking &&
+    !s.outcome && !s.contact.risk && !s.contact.respite && !u.crowd.line?.time &&
+    u.camera.kind!=='spectator' && u.camera.kind!=='overview' &&
+    u.director.event!=='calm' && u.director.event!=='disperse';
+}
 export function nextWave(s) {
   const u=s.session;
   if (!u?.field || s.elapsed<s.waveRetry || !Number.isFinite(s.nextEffect) || s.tour?.walking ||
       u.camera.kind==='spectator' || u.camera.kind==='overview' ||
       u.director.event==='calm' || u.director.event==='disperse') return false;
   const round=s.duel.chorus;
+  if (recentIncident(s) && (!s.previousTruck || s.nextEffect-s.elapsed<=interval-8) &&
+      !s.hazards.some(h=>h.type==='water')) return true;
   return !!(round && round.until>s.elapsed && round.members.length &&
     round.contacts+round.blocks>=2 && s.previousTruck &&
     s.nextEffect-s.elapsed<=interval-11 && !s.hazards.some(h=>h.type==='water'));
