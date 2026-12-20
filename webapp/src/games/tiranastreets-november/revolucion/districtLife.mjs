@@ -6,7 +6,7 @@ import { startDirector, direct } from './director.mjs';
 import { createTrucks, moveTrucks } from './waterCycle.mjs';
 import { createField, resetField } from './fieldTeams.mjs';
 import { mediaBay } from './newsroom.mjs';
-import { custodyBayFor, vanBayFor } from './parkedVan.mjs';
+import { custodyBayFor, vanPose } from './parkedVan.mjs';
 import { recoverOfficer } from './officerCondition.mjs';
 import { toptaniIndex, toptaniFocus } from './toptani.mjs';
 
@@ -226,9 +226,9 @@ export function clearBays(t, from, next, kart=false) {
     if (!r) continue;
     const p = toLocal(r.index,world);
     if (Math.abs(p.y)>1 || p.z< -78) continue;
-    if (p.z>-16 && p.z<9) {
+    if (p.z<0) {
       for (let i=0;i<2;i++) {
-        const van=i ? custodyBayFor(r.index) : vanBayFor(r.index);
+        const van=i ? custodyBayFor(r.index) : vanPose(r.van,r.index);
         if (Math.abs(p.x-van.x)>4 || Math.abs(p.z-van.z)>5) continue;
         const moved = aroundBody(t,r.index,from,p,kart,van,van.halfWidth,van.halfDepth);
         if (moved) return moved;

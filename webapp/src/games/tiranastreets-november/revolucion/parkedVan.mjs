@@ -2,30 +2,33 @@ import { FORCE_VEHICLE_BOUNDS } from '../shared/albanianForces.mjs';
 
 // Both Sprinters and the local arcade sweep use the same poses
 // and the bounds of the original GLB at its native scale.
-const id = 'fnsh_armored_van';
+const id = 'police_van';
 const bounds = FORCE_VEHICLE_BOUNDS.find(unit => unit.id === id);
 export const vanBay = Object.freeze({
-  id, x: -11.65, z: -5.6, yaw: Math.PI + .29,
+  id, x: -11.65, z: -21.75, yaw: Math.PI,
   halfWidth: Number(bounds.w)/2, halfDepth: Number(bounds.d)/2, height: Number(bounds.h)
 });
-// Leave room for the Dajti shuttle and the theatre's trees. The
-// Durrësit facade fills most of the verge beyond the entrance.
-const insetBay=Object.freeze({...vanBay,z:-4.75});
-// At Toptani the side street runs between the two parked vans. Pull
-// the rear corner inside the building line at the turn.
-const toptaniBay=Object.freeze({...vanBay,x:-10.92,z:-6.8});
-const durresitBay=Object.freeze({...vanBay,z:0});
+// Doors open inwards. Both vehicles sit beyond the initial rank and
+// beyond the tanker rollback; the Durrësit service strip is on the right.
+// Keep the mapped trees and the angled Kalaja frontage clear at Toptani.
+const right = (x,z)=>Object.freeze({...vanBay,x,z,yaw:0});
+const medicalBays=[
+  vanBay,vanBay,vanBay,right(10.65,-33.2),right(11.6,-67.2),vanBay,right(10.45,-54.1)
+];
+const transfer=right(11.65,-35.4);
+const custodyBays=[
+  transfer,transfer,right(11.65,-27),right(11.52,-25.5),
+  Object.freeze({...vanBay,x:-11.2,z:-62.55}),right(11.65,-28.3),right(10.45,-46.1)
+];
 export function vanBayFor(index=0) {
-  if (index===4) return toptaniBay;
-  return index===2 || index===3 ? insetBay : index===6 ? durresitBay : vanBay;
+  return medicalBays[index] ?? vanBay;
 }
-// Keep the second sliding door clear of the tanker lane. The narrower
-// Durrësit pavement only fits one, so turn the second van across the street.
-const custodyBay=Object.freeze({...vanBay,z:1.95});
-const insetCustody=Object.freeze({...vanBay,z:2.95});
-const durresitCustody=Object.freeze({...vanBay,x:-vanBay.x,z:1.1,yaw:.29});
 export function custodyBayFor(index=0) {
-  return index===2 || index===3 ? insetCustody : index===6 ? durresitCustody : custodyBay;
+  return custodyBays[index] ?? transfer;
+}
+/** @param {VanUnit|undefined} van */
+export function vanPose(van,index=van?.district) {
+  return van?.transit ?? vanBayFor(index);
 }
 export const supportRange = 34;
 export const vanLightSeconds = 9;
@@ -54,7 +57,7 @@ export function recordGlass(state, point) {
   list.push(point);
 }
 
-/** @typedef {{cracked:boolean,litAt:number,district?:number,glassHits?:GlassContact[],doorOpen?:number,doorOwner?:number}} VanUnit */
+/** @typedef {{cracked:boolean,litAt:number,district?:number,glassHits?:GlassContact[],transit?:ReturnType<typeof vanBayFor>,doorOpen?:number,doorOwner?:number}} VanUnit */
 /** @typedef {VanUnit & {custody?:VanUnit}} VanState */
 /** @returns {VanUnit} */
 function vanState(district) {
@@ -76,7 +79,7 @@ export function markVan(van, elapsed, action, contact) {
   if (contact.custody) van=van.custody;
   if (!van) return false;
   if (action.kind === 'chalk' || action.kind === 'ink') {
-    const bay=contact.custody ? custodyBayFor(van.district) : vanBayFor(van.district);
+    const bay=contact.custody ? custodyBayFor(van.district) : vanPose(van);
     const point=localGlassContact(bay,elapsed,contact);
     if (!point) return false;
     // Glazing spans only the cabin belt. Leave contacts with solid bodywork

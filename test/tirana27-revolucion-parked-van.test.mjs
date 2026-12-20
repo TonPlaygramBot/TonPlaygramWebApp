@@ -30,7 +30,8 @@ test('the FNSH bay clears mapped trees and walls, with matching live and travel 
       const end=Math.abs(dx*sn+dz*c)-bay.halfDepth;
       assert.ok(Math.hypot(Math.max(0,side),Math.max(0,end))>.3,`district ${district} tree`);
     }
-    if (![2,3,4,6].includes(district)) continue;
+    s.player.z=bay.z;
+    assert.ok(bay.z+bay.halfDepth<Math.min(...s.duel.actors.filter(a=>a.unit==='fnsh').map(a=>a.z)));
     for (const x of [-bay.halfWidth,0,bay.halfWidth]) for (const z of [-bay.halfDepth,0,bay.halfDepth]) {
       assert.equal(collide(toWorld(district,at(x,z)),.15),false,`district ${district} building`);
     }
@@ -38,9 +39,9 @@ test('the FNSH bay clears mapped trees and walls, with matching live and travel 
     assert.ok(hit?.van);
     assert.ok(markStreet(s,{kind:'chalk',author:-1},hit));
     assert.ok(Math.abs(van.glassHits[0].z)<1e-6);
+    s.player.z=0;
     assert.ok(walkOut(s));
-    // The Durrësit walkable strip reaches the cab end of the van. At
-    // the doorway the city pavement already stops short of the body.
+    // Check the cab end in each district, including both right-hand bays.
     for (const kart of [false,true]) {
       const edge=-bay.halfWidth-(kart?.78:.34);
       const z=-2.9;
@@ -76,12 +77,14 @@ test('the second Sprinter has its own accessible door, collision, glass and ligh
       assert.ok(Math.abs(p.x)>8.7);
       assert.equal(collide(toWorld(district,p),.15),false,`district ${district} wall`);
     }
+    s.player.z=bay.z;
+    assert.ok(bay.z+bay.halfDepth<Math.min(...s.duel.actors.filter(a=>a.unit==='fnsh').map(a=>a.z)));
     const from=at(-3.6,0,1.6),to=at(0,0,1.6);
     const hit=sweep(s,from,to);
     assert.ok(hit?.van && hit.custody,`district ${district} panel`);
     assert.ok(cameraBlocked(s,from,to,.15));
     const door=at(vanDoorway.x,vanDoorway.z,1.6);
-    assert.equal(sweep(s,{x:0,z:0,y:1.6},door,.115)?.custody,true,`district ${district} door`);
+    assert.equal(sweep(s,{x:0,z:bay.z,y:1.6},door,.115)?.custody,true,`district ${district} door`);
     assert.ok(markStreet(s,{kind:'ink',author:-1},hit));
     assert.equal(custody.glassHits.length,1);
     assert.ok(custody.cracked && !van.cracked && !van.glassHits);
@@ -89,6 +92,7 @@ test('the second Sprinter has its own accessible door, collision, glass and ligh
     assert.ok(vanLit(custody,s.elapsed) && !vanLit(van,s.elapsed));
     assert.match(statusLabel(s,hit),/Flakë/);
     assert.doesNotMatch(statusLabel(s,{van:true}),/Flakë/);
+    s.player.z=0;
     assert.ok(walkOut(s));
     for (const kart of [false,true]) {
       const edge=-bay.halfWidth-(kart?.78:.34);
@@ -101,9 +105,11 @@ test('the second Sprinter has its own accessible door, collision, glass and ligh
 });
 
 function play(s,kind,bay=vanBay) {
+  // The two doors are behind the line. Step abreast of the bay for a
+  // clear ray and a within-range throw, outside the crowd and tankers.
+  s.player.z=bay.z;
   commandArcade(s,{type:'select',kind});
   advance(s);
-  // From the entrance the vehicle centre lines up with a metal post.
   // Follow the actual door pane as each parked van changes position.
   const c=Math.cos(bay.yaw),sn=Math.sin(bay.yaw);
   const x=bay.x+c*vanDoorway.x+sn*vanDoorway.z;
@@ -145,17 +151,17 @@ for (const kind of ['chalk','ink','flare']) for (const second of [false,true]) {
 }
 
 test('a divider, the original kerb for character sweeps and the first body take priority', () => {
-  const s=start(), eye={x:0,y:1.5,z:0}, end={x:vanBay.x,y:1.5,z:vanBay.z};
+  const s=start(), eye={x:0,y:1.5,z:vanBay.z}, end={x:vanBay.x,y:1.5,z:vanBay.z};
   assert.equal(sweep(s,eye,end,.32,null).material,'wall');
   assert.equal(sweep(begin(0,false,preset('sandbox')),eye,end).material,'wall');
   const remote=start();
   remote.player.z = -65;
   assert.equal(sweep(remote,eye,end).material,'wall');
   const actor=s.duel.actors.find(a=>a.faction==='police');
-  Object.assign(actor,{x:end.x*.4,z:end.z*.4,hidden:false});
+  Object.assign(actor,{x:end.x*.4,z:end.z,hidden:false});
   assert.equal(sweep(s,eye,end).target,actor.id);
   assert.equal(sweep(s,eye,end).van,undefined);
-  s.duel.walls.push({minX:-8,maxX:8,minY:0,maxY:4,minZ:-2,maxZ:-2,material:'wall'});
+  s.duel.walls.push({minX:-2,maxX:-2,minY:0,maxY:4,minZ:vanBay.z-3,maxZ:vanBay.z+3,material:'wall'});
   const center=play(s,'ink');
   assert.equal(center.material,'wall');
   assert.equal(s.duel.last.van,undefined);
@@ -173,6 +179,7 @@ test('the parked view retains glass through re-entry while light expires on the 
   for (let i=0;i<60;i++) advance(s);
   assert.ok(markStreet(s,action,{van:true}));
   assert.equal(van.litAt,began);
+  s.player.z=0;
   assert.ok(walkOut(s));
   assert.equal(s.tour.life.records[s.tour.district].van,van);
   assert.ok(joinTour(s));
@@ -180,6 +187,7 @@ test('the parked view retains glass through re-entry while light expires on the 
   step(s,{x:0,y:0},0);
   assert.ok(vanLit(van,s.elapsed));
   assert.equal(vanLit(van,began+vanLightSeconds),false);
+  s.player.z=0;
   assert.ok(walkOut(s));
   for (let i=0;i<vanLightSeconds/tick;i++) advance(s);
   assert.ok(joinTour(s));
@@ -187,4 +195,56 @@ test('the parked view retains glass through re-entry while light expires on the 
   assert.ok(s.duel.van.cracked);
   assert.match(statusLabel(s,{van:true}),/Xhama/);
   assert.deepEqual(start().duel.van,{cracked:false,litAt:-1,custody:{cracked:false,litAt:-1}});
+});
+
+test('a heavily depleted line boards, withdraws, then disembarks without using the custody door',()=>{
+  const s=begin(0,false,{...preset('free'),district:4,count:60,tension:10});
+  s.nextEffect=Infinity;
+  s.session.director.duration=100;
+  const {crowd}=s.session,{van}=s.duel;
+  const responders=crowd.agents.filter(a=>a.side<0);
+  for (const a of responders.slice(0,6)) a.condition.load=.45;
+  const positions=new Set(),ids=new Set();
+  let opened=false,moving=false;
+  const home=vanBayFor(4);
+  let last=home.z;
+  for (let i=0;i<2400;i++) {
+    advance(s);
+    const task=van.withdrawal;
+    if (!task && moving && !responders.some(a=>a.shuttleSeat)) break;
+    if (task) {
+      assert.equal(task.label,'Kuvendi');
+      positions.add(task.phase);
+      for (const id of task.seated) ids.add(id);
+    }
+    opened ||= van.doorOpen>0;
+    assert.ok(!van.custody.doorOpen && van.custody.doorOwner==null);
+    if (van.transit) {
+      assert.ok(opened && ids.size>0 && van.doorOwner==null && van.doorOpen===0);
+      assert.ok(Math.abs(van.transit.z-last)<7*tick);
+      for (const id of ids) {
+        const officer=crowd.agents[id];
+        assert.ok(officer.boarded && officer.hidden && officer.shuttleSeat);
+        assert.ok(Math.abs(officer.z-van.transit.z)<.4);
+      }
+      last=van.transit.z;
+      if (!moving && Math.abs(last-home.z)>3) {
+        moving=true;
+        const lens={x:home.x-2.8,y:1.5,z:last+2.5};
+        const end={...lens,x:home.x};
+        assert.ok(cameraBlocked(s,lens,end,.05));
+        step(s,{x:0,y:0},0);
+        assert.equal(van.transit.z,last);
+      }
+    }
+  }
+  assert.ok(opened && moving && ids.size===2);
+  assert.deepEqual([...positions],['collect','out','guard','back']);
+  assert.ok(!van.transit && !van.withdrawal && !van.doorOpen);
+  assert.equal(crowd.evacuated,0);
+  assert.equal(crowd.takenIn,0);
+  for (const id of ids) {
+    const a=crowd.agents[id];
+    assert.ok(!a.boarded && !a.hidden && !a.boarding && !a.shuttleSeat);
+  }
 });
