@@ -9,8 +9,12 @@ import * as THREE from 'three';
 import MurlanPlayAssist from './shared/MurlanPlayAssist.jsx';
 import { bindHandStroke, createMurlanHand, poseMurlanPlay } from './shared/murlanHand.js';
 import { createTurnSeatFocus } from './shared/turnSeatFocus.js';
-import { createTablePlayers, fitSeatModel, TABLE_CARD_RELEASE } from './shared/tablePlayers.js';
+import { createTablePlayers, fitSeatModel } from './shared/tablePlayers.js';
 import { murlanSeatGrip } from './shared/murlanSeatGrip.js';
+import {
+  MURLAN_LAND_READ_MS, MURLAN_OPPONENT_HEIGHT,
+  murlanCameraBlend, murlanCameraZoom, murlanUnderlay
+} from './shared/murlanPresentation.js';
 import { applyTuriSeatedPose } from '../../games/shared/turiSeatedPose.js';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -4180,6 +4184,9 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
     // The commentary effect has already advanced prevStateRef by this point.
     // Compare against the last hand actually displayed in this scene.
     const previous = three.renderedState;
+    const underlay = murlanUnderlay(previous, state, three.trickUnderlay);
+    three.trickUnderlay = underlay;
+    const underlayIds = new Set(underlay.map(({ id }) => id));
     three.renderedState = state;
     const selectionSet = new Set(selection);
     const handsVisible = new Set();
@@ -4263,6 +4270,22 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
     }
     const communityLookTarget = humanSeat?.focus?.clone().addScaledVector(humanSeat.forward, 2.4 * MODEL_SCALE)
       ?? tableLookBase.clone();
+    // Leave the old trick centered beneath the newest combo rather than
+    // sweeping it to the discard side while the next combo is being read.
+    const stackStep = CARD_D * COMMUNITY_CARD_SCALE;
+    underlay.forEach((card, index) => {
+      const mesh = cardMap.get(card.id)?.mesh;
+      if (!mesh) return;
+      mesh.visible = true;
+      applyTableCardLayering(mesh, index, 8);
+      mesh.scale.setScalar(COMMUNITY_CARD_SCALE);
+      updateCardFace(mesh, 'front');
+      setCommunityCardLegibility(mesh, false);
+      const target = tableAnchor.clone();
+      target.y = tableAnchor.y - CARD_SURFACE_OFFSET + stackStep * (index + 0.5);
+      setMeshPosition(mesh, target, communityLookTarget,
+        { face: 'front', flat: true }, immediate, three.animations);
+    });
     const orderedTableCards = [...state.tableCards].reverse();
     const actionPlayerIndex = Number.isInteger(state.lastAction?.playerIndex) ? state.lastAction.playerIndex : null;
     const actionPlayer = actionPlayerIndex != null ? state.players[actionPlayerIndex] : null;
@@ -4280,7 +4303,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
       if (!immediate && mesh.userData.animation?.played && previous?.lastActionId === state.lastActionId) return;
       const tableLayerIndex = tableCount - 1 - idx;
       updateCardFace(mesh, 'front');
-      applyTableCardLayering(mesh, tableLayerIndex, 8);
+      applyTableCardLayering(mesh, underlay.length + tableLayerIndex, 8);
       const handScale = mesh.scale.x;
       mesh.scale.setScalar(COMMUNITY_CARD_SCALE);
       setCommunityCardLegibility(mesh, true);
@@ -4293,7 +4316,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
       } else {
         target.x += lateralOffset + COMMUNITY_CARD_LEFT_SHIFT;
       }
-      target.y = tableAnchor.y - CARD_SURFACE_OFFSET + CARD_D * COMMUNITY_CARD_SCALE * (0.5 + tableLayerIndex);
+      target.y = tableAnchor.y - CARD_SURFACE_OFFSET + stackStep * (0.5 + underlay.length + tableLayerIndex);
       const wasInAnyHand = previous?.players?.some((prevPlayer) =>
         prevPlayer?.hand?.some((prevCard) => prevCard.id === card.id)
       );
@@ -4323,7 +4346,9 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
       );
       const animation = mesh.userData.animation;
       if (shouldPrecisionPlacePlayedCard && animation) {
-        three.turnFocus?.hold(actionPlayerIndex, playStart + PRECISE_CARD_PLACE_DURATION_MS * TABLE_CARD_RELEASE);
+        const until = playStart + PRECISE_CARD_PLACE_DURATION_MS + MURLAN_LAND_READ_MS;
+        three.cardFocus = { actionId: state.lastActionId, until, anchor: tableAnchor };
+        three.turnFocus?.hold(actionPlayerIndex, until);
         animation.played = true;
         animation.move = move;
         animation.start = playStart;
@@ -4356,7 +4381,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
       .addScaledVector(pileForwardAxis, DISCARD_PILE_FORWARD_SHIFT)
       .addScaledVector(pileRightAxis, DISCARD_PILE_RIGHT_SHIFT)
       .add(new THREE.Vector3(0, DISCARD_PILE_OFFSET.y, 0));
-    state.discardPile.forEach((card, idx) => {
+    state.discardPile.filter(({ id }) => !underlayIds.has(id)).forEach((card, idx) => {
       const entry = cardMap.get(card.id);
       if (!entry) return;
       const mesh = entry.mesh;
@@ -5333,7 +5358,8 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
 
       threeStateRef.current.people = createTablePlayers({
         kind: 'murlan', parent: arenaGroup, chairs: seatConfigs.map(seat => seat.chair),
-        human: humanSeatIndex, tableHeight: TABLE_HEIGHT, handStyle: murlanSeatGrip
+        human: humanSeatIndex, tableHeight: TABLE_HEIGHT, handStyle: murlanSeatGrip,
+        opponentHeight: MURLAN_OPPONENT_HEIGHT
       });
       let initialCharacterRoster = [];
       if (ENABLE_LEGACY_CHARACTER_SKINS && characterTheme) {
@@ -5607,6 +5633,8 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
       controls.addEventListener('change', () => { if (orbiting) turnFocus.manual(); });
       controls.addEventListener('end', () => { orbiting = false; });
       const aim = new THREE.Vector3();
+      const reduced = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
+      let previousCameraTime = 0;
       const renderFrame = () => renderer.render(scene, camera);
       const heldCard = card => threeStateRef.current.cardMap.get(card.id)?.mesh;
       const animate = (time) => {
@@ -5615,19 +5643,35 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
           stepAnimations(time);
           const state = gameStateRef.current;
           const focus = turnFocus.step(state.status === 'PLAYING' ? state.activePlayer : null, time);
-          if (focus && !orbiting) {
+          const follow = Boolean(focus) && !orbiting;
+          const { cardFocus } = threeStateRef.current;
+          const readingCards = follow && !reduced?.matches && cardFocus &&
+            cardFocus.actionId === state.lastActionId && time < cardFocus.until;
+          const blend = murlanCameraBlend(previousCameraTime || time, time, reduced?.matches);
+          previousCameraTime = time;
+          let focusKind = 'default';
+          if (follow) {
             const seat = seatConfigs[focus.seat];
-            if (seat && !state.players[focus.seat]?.isHuman) {
+            if (readingCards) {
+              aim.copy(cardFocus.anchor);
+              focusKind = 'cards';
+            } else if (seat && !state.players[focus.seat]?.isHuman) {
               aim.copy(seat.focus);
               aim.y += .15 * MODEL_SCALE;
+              focusKind = 'opponent';
             } else aim.copy(cameraDefaultTargetRef.current);
-            // Change only the sightline. Keep the touch fan and the eye
-            // point at the local chair, including on a remote player's pass.
+            // Only the sightline and lens change. The seated eye and the
+            // screen-space touch fan keep their original position and size.
             aim.sub(camera.position).setLength(targetDistance).add(camera.position);
-            controls.target.lerp(aim, focus.weight);
+            controls.target.lerp(aim, blend);
+          }
+          const zoom = murlanCameraZoom(focusKind, reduced?.matches, camera.aspect < 1);
+          if (Math.abs(zoom - camera.zoom) > 1e-4) {
+            camera.zoom += (zoom - camera.zoom) * blend;
+            camera.updateProjectionMatrix();
           }
           controls.update();
-          enforceRotationOnlyCamera(Boolean(focus) && !orbiting);
+          enforceRotationOnlyCamera(follow);
           const settled = fan.update(camera, arenaGroup, time);
           if (settled && threeStateRef.current.dealing) {
             threeStateRef.current.dealing = false;

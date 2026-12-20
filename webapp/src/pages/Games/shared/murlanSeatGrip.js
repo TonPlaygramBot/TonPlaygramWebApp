@@ -9,13 +9,13 @@ const ease = (value, from, to) => {
 // scene meshes so dealing, playing and face-down privacy use one path.
 export const murlanSeatGrip = Object.freeze({
   centerY: 0.455,
-  crownHeight: 0.018,
+  crownHeight: 0.033,
   frontZ: 0.374,
   layerGap: 0.0048,
   pitch: -0.14,
   cardScale: 0.49,
   span(count) {
-    return Math.min(0.336, Math.max(0, count - 1) * 0.048);
+    return Math.min(0.350, Math.max(0, count - 1) * 0.048);
   },
   rest(span, count) {
     if (count === 0) return { x: 0.138, y: 0.327, z: 0.365, curl: 0.25 };
