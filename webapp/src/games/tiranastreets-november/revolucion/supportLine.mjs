@@ -3,11 +3,12 @@
 // never a path across a building or a teleport to another gathering.
 import {districts,toLocal,toWorld} from './cityWalk.mjs';
 import {routeFor} from './route.mjs';
+import {vanBayFor} from './parkedVan.mjs';
+import {rallyVan, stepWithdrawal} from './vanWithdrawal.mjs';
 import {refillSpan} from './waterCycle.mjs';
 
 const approaches = [
   ['Kryeministria',routeFor(4)],
-  ['Teatri',toWorld(3,{x:0,z:-57})],
   ['Kuvendi',toWorld(4,{x:0,z:-51.1})],
   ['Bashkia',toWorld(5,{x:0,z:-54})],
   ['Ministria e Arsimit',toWorld(6,{x:0,z:-60})]
@@ -169,7 +170,12 @@ function followVehicle(t,line,frame,dt) {
     // acceleration as its remaining travel interval becomes shorter.
     const start=Math.max(wait,line.age);
     const duration=Math.min(retreat,total-retreat-start);
-    const span=Math.min(2*duration,refillSpan(t),Math.max(0,line.gate.depth+t.homeZ-1));
+    // Keep the boarding strip clear while officers fall back to a van.
+    const van=frame.blockers?.duel?.van;
+    const bay=van?.withdrawal && vanBayFor(van.district);
+    const clearance=bay && Math.sign(t.x)===Math.sign(bay.x) && bay.z<t.homeZ ?
+      Math.max(0,t.homeZ-bay.z-4.75) : Infinity;
+    const span=Math.min(clearance,2*duration,refillSpan(t),Math.max(0,line.gate.depth+t.homeZ-1));
     t.guardRun={span,start,progress:0,back:true};
   }
   const run=t.guardRun;
@@ -203,6 +209,7 @@ function freeForLine(a,s,recallPatrols) {
 export function stepLine(crowd,frame,dt) {
   const line=crowd.line, s=frame.blockers;
   if (!line || !(dt>0)) return;
+  stepWithdrawal(crowd,frame,dt);
   const goal=rankDepth(crowd.agents,frame);
   for (const t of frame.trucks) alignVehicle(t,frame,goal,dt);
   if (s?.tour?.contest && !s.tour.walking && !s.duel?.practice) {
@@ -233,6 +240,9 @@ export function stepLine(crowd,frame,dt) {
   line.time=Math.max(0,line.time-dt);
   // Vehicle service alone only recalls its escorts. If the injury count
   // crosses the threshold mid-retreat, patrols join for the remaining time.
+  if (line.time>0 && !line.recallPatrols && line.officersHurt>5 && s?.duel?.van) {
+    rallyVan(line,s.duel.van);
+  }
   line.recallPatrols=line.time>0 && (line.recallPatrols || line.officersHurt>5);
   line.age=total-line.time;
   for (const t of frame.trucks) followVehicle(t,line,frame,dt);
@@ -241,6 +251,11 @@ export function stepLine(crowd,frame,dt) {
     if (a.side>=0) continue;
     a.fallingBack=line.time>0 && freeForLine(a,s,line.recallPatrols);
     if (!a.fallingBack) continue;
+    if (a.shuttlePath) {
+      a.surge=a.stance=0;
+      a.closing=false;
+      continue;
+    }
     const lane=a.lineLane;
     const t=frame.trucks[lane];
     const vacant=!t || t.reserveUnit;

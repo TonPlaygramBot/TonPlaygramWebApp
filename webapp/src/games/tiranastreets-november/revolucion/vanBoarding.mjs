@@ -1,20 +1,17 @@
-import { vanBay, vanBayFor, vanDoorway as door, vanLit } from './parkedVan.mjs';
+import { vanBayFor, vanDoorway as door, vanLit } from './parkedVan.mjs';
 
 // One door per district. The street ends at |x|=8.7. Only the patient and
 // the helpers actually holding them can follow the short path beyond it.
-const sn=Math.sin(vanBay.yaw), c=Math.cos(vanBay.yaw);
 const kerb=-3.36, inside=-.08;
-const toward=Math.atan2(-c,sn);
-export const handoff=Object.freeze({
-  x:vanBay.x+c*kerb+sn*door.z, z:vanBay.z-sn*kerb+c*door.z
-});
-// The walking lane stays put even where the van is closer to the kerb.
-function localKerb(bay) {
-  return kerb+(vanBay.x-bay.x)/c;
+const toward=bay=>bay.yaw-Math.PI/2;
+export function rendezvous(van) {
+  const bay=vanBayFor(van?.district);
+  return {x:bay.x+Math.cos(bay.yaw)*kerb,z:kerbZ(van)};
 }
+export const handoff=Object.freeze(rendezvous(undefined));
 export function kerbZ(van) {
   const bay=vanBayFor(van?.district);
-  return bay.z-sn*localKerb(bay)+c*door.z;
+  return bay.z+Math.cos(bay.yaw)*door.z;
 }
 const enter=2.8, shut=.55, returnCrew=4.25, treatment=6;
 const ease=(x,a,b)=>{
@@ -23,7 +20,7 @@ const ease=(x,a,b)=>{
 };
 
 export function canBoard(van,time) {
-  return van && van.doorOwner==null && !vanLit(van,time);
+  return van && !van.transit && van.doorOwner==null && !vanLit(van,time);
 }
 
 function reserve(a) {
@@ -54,12 +51,12 @@ function moveTo(a,x,z,dt,yaw) {
 
 function cross(p,t,dt,exit,bay) {
   const u=ease(t,0,enter);
-  const edge=localKerb(bay);
+  const edge=kerb, c=Math.cos(bay.yaw);
   const x=edge+(inside-edge)*u;
   const align=ease(t,0,.75);
-  moveTo(p,bay.x+c*x+sn*door.z+(p.boardX-handoff.x)*(1-align),
-    bay.z-sn*x+c*door.z+(p.boardZ-bay.z+sn*edge-c*door.z)*(1-align),dt,
-    toward+(exit || p.knockedOut ? Math.PI : 0));
+  moveTo(p,bay.x+c*x+(p.boardX-bay.x-c*edge)*(1-align),
+    bay.z+c*door.z+(p.boardZ-bay.z-c*door.z)*(1-align),dt,
+    toward(bay)+(exit || p.knockedOut ? Math.PI : 0));
   p.boardRise=door.stepY*ease(x,door.stepX-.46,door.stepX)+
     (door.floor-door.stepY)*ease(x,door.stepX,door.x+.09);
   p.duck=ease(x,door.stepX-.69,door.stepX);
@@ -69,6 +66,7 @@ function cross(p,t,dt,exit,bay) {
 function accompany(p,agents,t,x,dt,bay) {
   // Hands separate at the running board. Helpers step back on the pavement
   // instead of either following through the bodywork or snapping to the lane.
+  const c=Math.cos(bay.yaw);
   const contact=1-ease(x,door.stepX-.49,door.x+.13);
   const align=ease(t,0,.96)*(1-ease(t,enter-.42,returnCrew));
   p.supportGrip=contact;
@@ -78,9 +76,9 @@ function accompany(p,agents,t,x,dt,bay) {
     const edge=Math.min(x,door.stepX-.46);
     a.evac.grip=contact;
     a.boarding=t;
-    moveTo(a,a.boardX+align*(bay.x+c*edge+sn*z-a.boardX),
-      a.boardZ+align*(bay.z-sn*edge+c*z-a.boardZ),dt,
-      t>enter ? toward+Math.PI : p.limping ? toward : Math.atan2(a.x-p.x,a.z-p.z));
+    moveTo(a,a.boardX+align*(bay.x+c*edge-a.boardX),
+      a.boardZ+align*(bay.z+c*z-a.boardZ),dt,
+      t>enter ? toward(bay)+Math.PI : p.limping ? toward(bay) : Math.atan2(a.x-p.x,a.z-p.z));
   }
 }
 
@@ -100,12 +98,12 @@ export function stepBoarding(p,crowd,s,dt,releaseCrew) {
         delete van.doorOwner;
       }
     }
-    if (t<enter+shut+treatment || !canBoard(van,s.elapsed)) return;
+    if (p.shuttleSeat && van.withdrawal || t<enter+shut+treatment || !canBoard(van,s.elapsed)) return;
     van.doorOwner=p.id;
     p.boarded=p.hidden=false;
     p.leaving=true;
     p.boarding=Number.EPSILON;
-    p.yaw=toward+Math.PI;
+    p.yaw=toward(bay)+Math.PI;
     p.state='walk';
     return;
   }
@@ -115,7 +113,7 @@ export function stepBoarding(p,crowd,s,dt,releaseCrew) {
     if (t<enter+shut) return;
     delete van.doorOwner;
     p.boarding=p.extraction=0;
-    p.leaving=false;
+    p.leaving=p.shuttleSeat=false;
     p.duel.rejoin=2.4;
     p.regroupRest=1.6;
     return;
@@ -125,7 +123,14 @@ export function stepBoarding(p,crowd,s,dt,releaseCrew) {
   accompany(p,crowd.agents,t,x,dt,bay);
   if (p.knockedOut) p.duel.fall=.82;
   if (t<enter+shut) return;
-  p.boarded=p.hidden=p.delivered=true;
+  p.boarded=p.hidden=true;
+  if (p.shuttleSeat) {
+    // Able officers have no helpers to release. The next person can
+    // use the door as soon as it shuts, without counting a medical visit.
+    delete van.doorOwner;
+    return;
+  }
+  p.delivered=true;
   p.legHit=null;
   crowd.evacuated++;
   p.knockedOut=p.duel.fall=0;

@@ -54,7 +54,7 @@ const gatheringBays = [
   [[11.15, 13.6, 0, 41.5], [8.25, 12.6, .09, 23.35]], // Teatri
   [[9.50, 14.50, 0, 34], [8.15, 12.6, .052, 21]], // Toptani, clear the medical van
   [[8.35, 13.35, 0],     [8.10, 12.6, .04]],  // Bashkia
-  [[8, 13.35, 0, 29.5],  [8.25, 12.6, .072]] // Durrësit
+  [[8, 13.35, 0, 29.5],  [8.25, 12.6, .072, 37.6]] // Durrësit, before the two service vans
 ];
 
 /** @param {number} stage @param {number} [district] */

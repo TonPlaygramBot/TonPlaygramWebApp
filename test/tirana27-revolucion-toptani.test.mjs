@@ -64,17 +64,17 @@ test('fixed posts keep their full footprint through resupply and the gate stays 
   }
 });
 
-test('an escort started beyond the barrier walks through a real opening to the custody van',()=>{
+test('an escort started on the mall side of the barrier walks through a real opening to the custody van',()=>{
   const s=start(),a=s.duel.actors[0],p=s.player;
-  Object.assign(p,{x:-3,z:-46});
-  Object.assign(a,{x:-3.7,z:-46});
+  Object.assign(p,{x:-3,z:-43.3});
+  Object.assign(a,{x:-3.7,z:-43.3});
   s.outcome='arrested';
   beginCustody(s,a,p);
   let crossed=false;
   for(let i=0;i<2400 && p.custodyPose;i++){
     const prev=p.z;
     step(s,{x:0,y:0},tick);
-    if(prev<toptaniRails[0].z && p.z>=toptaniRails[0].z){
+    if(prev>toptaniRails[0].z && p.z<=toptaniRails[0].z){
       crossed=true;
       assert.ok(Math.abs(p.x)<1.35 || p.x< -6.55 || p.x>6.8);
     }

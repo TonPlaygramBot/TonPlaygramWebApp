@@ -1,7 +1,7 @@
 // Short, non-graphic recovery in Free Protest. All parties remain indexed
 // by the crowd. There are no temporary actors or timers outside its clock.
 import { dropEquipment } from './equipmentDrops.mjs';
-import { canBoard, handoff, kerbZ, startBoarding, stepBoarding } from './vanBoarding.mjs';
+import { canBoard, handoff, rendezvous, startBoarding, stepBoarding } from './vanBoarding.mjs';
 export { handoff };
 const duration=6.4;
 const release=.74;
@@ -14,7 +14,7 @@ export function rescueState() {
   return {knockedOut:0, limping:false, supportGrip:0, equipmentDropped:false,
     legHit:/** @type {import('./arcadePhysics.mjs').LegHit|null} */(null),
     extraction:0, careTime:0, routeAge:0, delivered:false,
-    boarding:0, boardX:0, boardZ:0, boarded:false, leaving:false, boardRise:0, duck:0,
+    boarding:0, shuttleSeat:false, shuttlePath:false, boardX:0, boardZ:0, boarded:false, leaving:false, boardRise:0, duck:0,
     evac:/** @type {{patient:number,wing:number,grip:number}|null} */(null),
     crew:/** @type {number[]} */([]), rescueZ:0, retreating:false};
 }
@@ -115,7 +115,7 @@ function recruit(crowd,p,s,nearby,clear) {
   }
 }
 
-const laneX = -3.8;
+const laneX = 1.1;
 const maxJourney=64;
 function turnTo(a,desired,dt,rate) {
   const angle=desired-a.yaw;
@@ -127,12 +127,12 @@ function advance(p,agents,s,dt) {
   // Once abreast of the van, turn to the pavement with the shoulders
   // across the direction of travel. Both escorts must fit the same gap.
   const pulling=!p.limping && p.routeAge<1.7 && p.z>p.rescueZ+.2;
-  const stopZ=kerbZ(s.duel.van);
-  const approach=Math.abs(p.z-stopZ)>1.1 && p.x>handoff.x+2;
-  const goalX=pulling?p.x:approach?laneX:handoff.x;
+  const {x:stopX,z:stopZ}=rendezvous(s.duel.van);
+  const approach=Math.abs(p.z-stopZ)>1.1 && Math.abs(p.x-stopX)>2;
+  const goalX=pulling?p.x:approach?Math.sign(stopX)*laneX:stopX;
   const goalZ=pulling?p.rescueZ:stopZ;
   const dx=goalX-p.x, dz=goalZ-p.z;
-  const near=(p.x-handoff.x)**2+(p.z-stopZ)**2<.25**2;
+  const near=(p.x-stopX)**2+(p.z-stopZ)**2<.25**2;
   const ready=canBoard(s.duel.van,s.elapsed);
   if (!pulling && !near && Math.hypot(dx,dz)>.04) {
     const flip=p.limping?-1:1;
@@ -161,7 +161,7 @@ function advance(p,agents,s,dt) {
     return;
   }
   // Hold short of the bay if the vehicle is temporarily unavailable.
-  if (!ready && !approach && !pulling && p.x<laneX) return;
+  if (!ready && !approach && !pulling && Math.abs(p.x)>laneX) return;
   p.lineGoal.x=goalX;
   p.lineGoal.z=goalZ;
   const lead=Math.min(1,.3/Math.max(.01,Math.hypot(dx,dz)));

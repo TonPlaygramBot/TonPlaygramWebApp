@@ -5,7 +5,7 @@ export const ringRadius = 3.1;
 export function canGuide(s) {
   const u = s.session;
   return !!(u?.mode === 'free' && !s.outcome && !u.near && !u.calling &&
-    !u.guard && !u.dash && !u.recovering && !u.crowd.metrics.touching &&
+    !u.field?.player.rescue && !u.guard && !u.dash && !u.recovering && !u.crowd.metrics.touching &&
     !s.stagger && !s.contact.risk && !s.tour?.walking && !s.tour?.report?.lens &&
     !s.tour?.contest?.zones[s.tour.district].owner &&
     (u.camera.kind === 'follow' || u.camera.kind === 'orbit' || u.camera.kind === 'first') &&

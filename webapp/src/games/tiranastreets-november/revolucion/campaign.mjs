@@ -243,6 +243,7 @@ function pressure(s, dt) {
       }
       if (h.age < 0) continue;
       if (!h.fixed) h.z += Math.min(h.age, dt) * waveSpeed;
+      if (s.session?.field?.player.rescue) continue;
       const contact = waterContact(s.player, h, effect);
       if (contact !== 'dry') s.wet = 3.6;
       if (contact !== 'slip') continue;
@@ -519,7 +520,9 @@ export function step(s, input, dt) {
   if (s.tour) updateObstacles(s,dt);
   input = prepareArcade(s, input, dt);
   if (s.session) {
-    walk(s, sessionMove(s, input, dt), dt);
+    const motion=sessionMove(s,input,dt);
+    if (!s.session.field?.player.rescue) walk(s,motion,dt);
+    else input={x:0,y:0};
     if (s.tour?.walking) return;
     input = liveActivities(s, input, dt);
     pressure(s, dt);
@@ -530,7 +533,7 @@ export function step(s, input, dt) {
     stepResponse(s,dt);
     if (s.tour) resolveObstacles(s,dt);
     stepRecovery(s,dt);
-    if (s.tour?.supplies) collectSupplies(s,dt);
+    if (s.tour?.supplies && !s.session.field?.player.rescue) collectSupplies(s,dt);
     scoreTour(s,dt);
     return;
   }

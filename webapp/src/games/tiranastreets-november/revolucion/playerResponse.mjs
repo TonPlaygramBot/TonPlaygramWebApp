@@ -6,7 +6,7 @@ import { inMist } from './mistLight.mjs';
 export function createResponse() {
   return {
     wet:0, mist:0, veil:0, sting:0, breath:0, haze:false, inCloud:false,
-    contact:0, blocked:false, bearing:0, pulse:0
+    eyeAge:0, contact:0, blocked:false, bearing:0, pulse:0
   };
 }
 
@@ -22,6 +22,30 @@ export function contactResponse(r,dx,dz,blocked=false) {
   r.contact=blocked ? .34 : .54;
   r.blocked=blocked;
   r.bearing=Math.atan2(-dx,dz);
+}
+
+// The first exposure clouds the lens for up to 2.6 seconds. Clear air
+// shortens the tail. Saturating the clock prevents the same sustained
+// cloud from cycling the effect once a player has regained sight.
+const eyeDuration=2.6;
+function eyeResponse(s,exposed,dt) {
+  const r=s.feedback, p=s.session.field?.player;
+  const protectedEyes=hasBonus(s.equipped,'goggles') || s.starMist.glove.taken || p?.immune>0;
+  // A short exit or a treatment must not start another vignette on
+  // re-entering the same plume. The field team marks it until it clears.
+  const eyes=exposed && !protectedEyes && (!p?.eyesExposed || r.eyeAge>0 && p.eyeSting>0);
+  const treating=p?.eyeSting>0 && p.help>.2;
+  if (eyes || r.eyeAge>0) r.eyeAge=Math.min(eyeDuration,r.eyeAge+dt);
+  const remaining=eyes ? eyeDuration-r.eyeAge : 2-r.eyeAge;
+  const fade=ease(remaining/1.1);
+  if (protectedEyes || treating) {
+    r.veil=Math.max(0,Math.min(fade,r.veil-dt*(protectedEyes ? 4 : 1.45)));
+  } else if (eyes) {
+    r.veil=Math.min(fade,r.veil+dt*2.1);
+  } else {
+    r.veil=Math.min(fade,Math.max(0,r.veil-dt*(r.eyeAge<.35 ? 2.4 : .42)));
+  }
+  if (!r.veil && !r.inCloud) r.eyeAge=0;
 }
 
 export function stepResponse(s,dt) {
@@ -40,9 +64,8 @@ export function stepResponse(s,dt) {
     // pickup still clears exposure, and the full helmet covers both.
     const c=s.session.camera;
     const exposed=r.inCloud && c.kind!=='overview';
-    const eyes=exposed && !hasBonus(s.equipped,'goggles');
     const focus=exposed && !hasBonus(s.equipped,'mask');
-    r.veil=eyes ? Math.min(1,r.veil+dt*2.1) : Math.max(0,r.veil-dt*1.35);
+    eyeResponse(s,exposed,dt);
     c.focusLoad=focus ? Math.min(1,c.focusLoad+dt*1.6) : Math.max(0,c.focusLoad-dt*2.3);
   }
   const mist=Math.max(!r.haze ? ease(s.blur/1.7) : 0, r.inCloud ? 1 : 0)*mask;

@@ -4,14 +4,14 @@ import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { loadCityAssetBytes } from '../cityAssetBytes.mjs';
 import { FORCE_ASSET_BY_ID } from '../shared/albanianForces.mjs';
 import { COLLECTION_BY_ID } from '../shared/vehicleCollection.mjs';
-import { custodyBayFor, vanBay, vanBayFor, vanLit, vanLightSeconds, supportRange, type VanState } from './parkedVan.mjs';
+import { custodyBayFor, vanBay, vanBayFor, vanPose, vanLit, vanLightSeconds, supportRange, type VanState } from './parkedVan.mjs';
 import { modelFractures } from './paneFracture';
 import { createVanDoor } from './vanDoor';
 import { plume, plumeNoise } from './patrolScene';
 import { prepareVehicleMaterials } from '../vehicleMaterials';
 import { disposeWeaponResources as disposeModels } from '../weaponModelResources';
 
-// Static scenery on the two outer verges of the gathering. Neither
+// Two white Career Sprinters share one shell and the original door pivots. Neither
 // vehicle enters the playable strip (|x| <= 8.7) or a moving truck's bay.
 // Both GLBs keep their original scale, livery, embedded maps and attribution.
 const spaces = [
@@ -30,11 +30,16 @@ type Display = {
 // smoke, and the clock and condition always come from the current street.
 function vanDisplay(root: THREE.Group, model: THREE.Group) {
   const door = model.getObjectByName('Sprinter_coachwork') ? createVanDoor(root,model) : undefined;
+  const wheels: THREE.Object3D[] = [];
+  model.traverse(o=>{ if (o.name.startsWith('Wheel_')) wheels.push(o); });
+  const radius=Number(FORCE_ASSET_BY_ID.get(vanBay.id)!.wheelRadius);
   let glass: ReturnType<typeof modelFractures>;
   let grain: THREE.DataTexture | undefined;
   const wisps: ReturnType<typeof plume>[] = [];
   return {
     update(state: VanState | undefined, time: number, calm: boolean) {
+      const roll=state?.transit ? (state.transit.z-vanBayFor(state.district).z)*Math.cos(state.transit.yaw)/radius : 0;
+      for (const wheel of wheels) wheel.rotation.z=roll;
       if (state?.cracked && !glass) {
         glass = modelFractures(model,'Sprinter_windows','FNSH · frosted cracks');
         if (glass) root.add(glass.group);
@@ -215,7 +220,7 @@ export function createSupportFleet(shadeTemplate: THREE.Mesh) {
     const index=district?.index ?? fleet?.district;
     for (const { root,light,van,custody } of displays) {
       if (custody && session?.mode!=='free') { root.visible=false; continue; }
-      const bay=custody ? custodyBayFor(index) : vanBayFor(index);
+      const bay=custody ? custodyBayFor(index) : vanPose(fleet,index);
       const state=custody ? fleet?.custody : fleet;
       if (van) {
         root.position.set(bay.x,0,bay.z);

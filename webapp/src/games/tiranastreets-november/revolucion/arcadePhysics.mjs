@@ -1,4 +1,5 @@
-import { custodyBayFor, vanBayFor, supportRange } from './parkedVan.mjs';
+import { ambulanceActive, ambulanceBody } from './ambulanceBody.mjs';
+import { custodyBayFor, vanPose, supportRange } from './parkedVan.mjs';
 import { unavailableOfficer } from './evacuation.mjs';
 import { hasRails, localRails, railHit } from './railCollision.mjs';
 
@@ -100,11 +101,11 @@ function trace(s, from, to, r, authorId, camera = false, stone = false) {
   // ray and token sweeps share the wider boundary, but movement, separation
   // and contact probes retain their normal limits. The camera tests solids.
   const fleet=s.duel?.van;
-  const medical=vanBayFor(fleet?.district), transfer=custodyBayFor(fleet?.district);
+  const medical=vanPose(fleet), transfer=custodyBayFor(fleet?.district);
   const px=s.player?.x ?? x, pz=s.player?.z ?? z;
   const first=!!fleet && (camera || authorId===-1 && (px-medical.x)**2+(pz-medical.z)**2<supportRange**2);
   const second=!!fleet?.custody && (camera || authorId===-1 && (px-transfer.x)**2+(pz-transfer.z)**2<supportRange**2);
-  const left=first || second && transfer.x<0, right=second && transfer.x>0;
+  const left=first && medical.x<0 || second && transfer.x<0, right=first && medical.x>0 || second && transfer.x>0;
   const rails=hasRails(s);
   let rightEdge=right ? 14.5 : 8.7;
   if (rails && authorId===-1) {
@@ -158,6 +159,22 @@ function trace(s, from, to, r, authorId, camera = false, stone = false) {
         nx = horizontal ? Math.sign(dx) : 0;
         nz = horizontal ? 0 : Math.sign(dz);
       }
+    }
+  }
+
+  // Camera clearance probes also choose the ambulance's own path.
+  // The medical vehicle blocks projectiles but has no damage rewards.
+  const ambulance=s.session?.field?.ambulance;
+  if (!camera && ambulanceActive(ambulance)) {
+    const {halfWidth:w,halfDepth:d,height,offset}=ambulanceBody;
+    const ox=x-ambulance.x, oz=z-ambulance.z+offset*ambulance.direction;
+    const hit=box(ox,y,oz,dx,dy,dz,-w,w,0,height,-d,d,r);
+    if (hit<t) {
+      t=hit;
+      material='metal';
+      const sideFace=Math.abs(ox+t*dx)>=w+r-epsilon;
+      nx=sideFace ? Math.sign(dx) : 0;
+      nz=sideFace ? 0 : Math.sign(dz);
     }
   }
 
@@ -254,6 +271,7 @@ function trace(s, from, to, r, authorId, camera = false, stone = false) {
       if (authorId >= 0 && (i === -1 ? s.contact?.risk || s.contact?.respite : actors[i]?.id === s.contact?.ownerId)) continue;
       const actor = i === -1 ? s.player : actors[i];
       if (!actor || actor.visible === false || actor.hidden || actor.held || actor.boarding) continue;
+      if (i===-1 && s.session?.field?.player.rescue==='aboard') continue;
       if (i !== -1 && actor.state === 'surrender') continue;
       const id = i === -1 ? -1 : actor.id;
       if (id === authorId || (i === -1 ? playerTeam : actor.faction) === team) continue;

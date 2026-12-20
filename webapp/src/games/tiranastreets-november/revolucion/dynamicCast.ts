@@ -1,5 +1,6 @@
 import { escortCycle } from './custodyMotion.mjs';
 import { createFireKit } from './fireKit.mjs';
+import { createSalineSpray } from './salineSpray.mjs';
 import { sampleRig, visibleStride } from './castTiming.mjs';
 import { frontRowPalette, marchColour as colour } from './marchPalette.mjs';
 import { distantHeadgear, distantOutfit } from './distantHeadgear.mjs';
@@ -385,16 +386,50 @@ function balance(actor: Person | Officer) {
     const foot = bones.get(side+'foot')!;
     const joints = [bones.get(side+'upleg')!,bones.get(side+'leg')!,foot].map(bone =>
       ({bone, rotation:new THREE.Quaternion()}));
-    return {side,foot,joints,point:new THREE.Vector3(),rotation:new THREE.Quaternion()};
+    return {side,foot,joints,point:new THREE.Vector3(),rotation:new THREE.Quaternion(),rest:foot.position.clone()};
   });
   const parent = new THREE.Quaternion();
-  let drop = 0;
+  const arms = (['left','right'] as const).map(side => ({
+    side, joints:['arm','forearm'].map(key=>({bone:bones.get(side+key)!, rotation:new THREE.Quaternion()}))
+  }));
+  let drop = 0, lying=false;
   return {
     restore() {
-      if (!drop) return;
+      if (!drop && !lying) return;
       for (const part of group.children) part.position.y += drop;
       for (const leg of legs) for (const joint of leg.joints) joint.bone.quaternion.copy(joint.rotation);
+      if (lying) for(const leg of legs) leg.foot.position.copy(leg.rest);
+      if (lying) for (const arm of arms) for (const joint of arm.joints) joint.bone.quaternion.copy(joint.rotation);
       drop = 0;
+      lying=false;
+    },
+    lieDown() {
+      // Idle has one foot forward. Place both heels on the same plane
+      // and settle the wrists inside the side rails for this frame only.
+      lying=true;
+      for (const leg of legs) {
+        const sign=leg.side==='left'?1:-1;
+        for (const joint of leg.joints) joint.rotation.copy(joint.bone.quaternion);
+        leg.foot.getWorldQuaternion(leg.rotation);
+        // The authored foot is a separate controller. Drive the shin
+        // through its existing ankle target, then bring the shoe with it.
+        const {ankle,shin}=actor.rescue.sockets.arms[sign===1 ? 0 : 1];
+        leg.rest.copy(leg.foot.position);
+        if (ankle) {
+          shin.worldToLocal(leg.foot.getWorldPosition(ankle.position));
+          bones.set(leg.side+'foot',ankle);
+        }
+        solveHumanoidLimb(root,bones,leg.side,root.localToWorld(leg.point.set(sign*.096,.046,-.03)),true);
+        if (ankle) {
+          leg.foot.position.copy(leg.foot.parent!.worldToLocal(ankle.getWorldPosition(leg.point)));
+          bones.set(leg.side+'foot',leg.foot);
+        }
+        leg.foot.quaternion.copy(leg.foot.parent!.getWorldQuaternion(parent).invert().multiply(leg.rotation));
+      }
+      for(const arm of arms) {
+        for(const joint of arm.joints) joint.rotation.copy(joint.bone.quaternion);
+        solveHumanoidLimb(root,bones,arm.side,root.localToWorld(legs[0].point.set(arm.side==='left'?.21:-.21,.97,.055)));
+      }
     },
     apply(weight: number) {
       if (weight <= 0) return;
@@ -527,6 +562,9 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
   const ringMatrix = new THREE.Matrix4();
   scene.add(rings);
   let fireKit:ReturnType<typeof createFireKit>|undefined;
+  let rinse:ReturnType<typeof createSalineSpray>|undefined;
+  const wetTarget=new THREE.Vector3();
+  const playerEyes=playerSockets?.group.getObjectByName('Tirana 27 · ice goggles');
   let primary: Agent[] | undefined;
   const wet: THREE.Group[] = [];
   let batches: ReturnType<typeof createBatches> | undefined;
@@ -536,6 +574,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
 
   function reset() {
     fireKit?.hide();
+    rinse?.hide();
     if (!active) return;
     fade.restore();
     for (const entry of roster) {
@@ -572,6 +611,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
     if (!s) return;
     primary = live;
     fireKit?.hide();
+    rinse?.hide();
     rings.count = 0;
     const yawOffset = near?.yaw ?? 0;
     const cos = Math.cos(yawOffset), sin = Math.sin(yawOffset);
@@ -588,6 +628,8 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
     if (dt > 0) mean = damp(mean,Math.min(.08,dt),1.5,dt);
     light = mean > (light ? .023 : .033);
     const focus = s.camera.kind === 'spectator' ? s.camera : march.player;
+    const field=travelling ? undefined : s.field;
+    const cot=field?.ambulance?.cot;
     const first = s.camera.kind === 'first';
     const farView = camera.position.y > 15;
     const follow = s.camera.kind === 'follow' || s.camera.kind === 'orbit';
@@ -607,13 +649,14 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       const pose = poses[a.id];
       pose.selected = false;
       if (a.hidden || a.visible===false) continue;
-      pose.x = near ? near.x + cos*a.x + sin*a.z : a.x;
-      pose.z = near ? near.z - sin*a.x + cos*a.z : a.z;
+      const onCot=a.rescue==='loading' && cot?.carrying && field?.ambulance.patient===a.id;
+      pose.x = onCot ? cot.x : near ? near.x + cos*a.x + sin*a.z : a.x;
+      pose.z = onCot ? cot.z : near ? near.z - sin*a.x + cos*a.z : a.z;
       bounds.center.set(pose.x,floor+1.13,pose.z);
       if (target && !frustum.intersectsSphere(bounds)) continue;
       const eye = (camera.position.x - pose.x)**2 + (camera.position.z - pose.z)**2;
       // Exclude a body crossing the lens, but keep the player collider active.
-      if (camera.position.y < 2.1 && eye < .26) continue;
+      if (!onCot && camera.position.y < 2.1 && eye < .26) continue;
       const distance = (pose.x - focus.x)**2 + (pose.z - focus.z)**2;
       // Keep the actor in the current warning or release on a real rig,
       // even in a dense cluster with many closer bystanders.
@@ -645,6 +688,10 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
           (patient.x-camera.position.x)**2+(patient.z-camera.position.z)**2);
         if (range<14**2) pose.distance=Math.min(pose.distance,-.25+range*.001+(a.evac ? .0001 : 0));
       }
+      if (field && (a.rescue || a.aiding || a.receiving) && Math.min(distance,eye)<16**2) {
+        pose.distance=Math.min(pose.distance,-.7+Math.min(distance,eye)*.001);
+      }
+      if (onCot) pose.distance=-1;
       order.push(a);
     }
     order.sort((a,b) => poses[a.id].distance - poses[b.id].distance);
@@ -683,7 +730,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
           actor.elapsed = actor.credit = 0;
           actor.fresh = true;
           if (actor.skin) actor.skin.material = a.frontRow!=null && !a.helper ? dark : wardrobe.get(a.helper ? 1 : pose.colour)!;
-          if ('seed' in actor.actor) actor.actor.outfit?.assign(a.id,!!a.helper,a.frontRow,a.part);
+          if ('seed' in actor.actor) actor.actor.outfit?.assign(a.id,!!a.helper,a.frontRow,a.part,a.id===s.field?.helpers[0]);
         }
       }
       const cue = pose.street;
@@ -691,14 +738,15 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       else if (travelling && (a.motion || a.custodyPose)) sampleStreetPose(cue,a,live,undefined,march.elapsed,dt,calm);
       else cue.yaw = ensembleYaw(a);
       const involved = !travelling && (a.id === march.contact?.ownerId || a.id === march.contact?.releasedId || cue.pair || cue.held);
+      const carrying=a.rescue==='loading' && cot?.carrying && field?.ambulance.patient===a.id;
       const waterFall = (a.slipAge ?? -1) >= 0 ? 1.3-a.slipAge : 0;
       const steadying = a.supportFor>=0 && !a.duel?.action && !involved && !waterFall ?
         smoothstep(a.together,0,.34) : 0;
       const stumbling = a.state === 'stumble' || a.state === 'recover';
       const custody=cue.custodyPose;
-      const engaged = !!a.extinguishing || !!cue.panic || !!custody || !!a.boarding || cue.dropped || cue.limping || stumbling || !!involved || !!cue.beacon || posing(a.duel) || !!a.duel?.panelHit ||
+      const engaged = !!a.rescue || !!a.extinguishing || !!cue.panic || !!custody || !!a.boarding || cue.dropped || cue.limping || stumbling || !!involved || !!cue.beacon || posing(a.duel) || !!a.duel?.panelHit ||
         !!(cue.assist || cue.care || a.aiding || a.eyeSting || a.injury || waterFall || a.receiving || steadying || a.careRest);
-      const down = calm ? 0 : fallPose(waterFall || a.duel?.fall);
+      const down = a.rescue && calm ? 1 : calm ? 0 : fallPose(waterFall || a.duel?.fall);
       const fall = calm || down ? 0 : a.state === 'stumble' ? smoothstep(a.stateTime,0,.42) :
         a.state === 'recover' ? 1 - smoothstep(a.stateTime,.08,.82) : 0;
       const flinch = a.state === 'react' && !a.duel?.panelHit ? Math.sin(Math.PI * smoothstep(a.stateTime,0,.31)) : 0;
@@ -722,7 +770,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
         pitch = (dz*Math.cos(yaw)+dx*Math.sin(yaw))*impact;
         roll = (dz*Math.sin(yaw)-dx*Math.cos(yaw))*impact;
       }
-      const eyes = smoothstep(a.eyeSting ?? 0,0,.45);
+      const eyes = smoothstep(a.eyeSting ?? 0,0,.45)*(1-smoothstep(a.help,0,.2));
       const regroupLean = a.relocating ? Math.min(.36,a.regroupAge) : Math.max(0,(a.regroupRest ?? 0)-2.64);
       const hurt = smoothstep(Math.max(a.injury ?? 0,a.condition?.remaining ?? 0,regroupLean,
         Math.max(0,(a.careRest ?? 0)-.65)),0,.48);
@@ -771,9 +819,19 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       const {actor} = entry;
       const {group} = actor;
       group.visible = true;
+      if ('seed' in actor) actor.outfit?.rinse(a.eyeSting && a.help && !a.rescue ? a.help : 0);
       if (a.wet || rain) wet.push(group);
       group.position.set(pose.x,floor+(custody?.rise ?? a.boardRise),pose.z);
       group.rotation.set(pitch,yaw,roll,'YXZ');
+      if (carrying && 'seed' in actor) {
+        // The cot's origin is the mattress midpoint. This rig rotates
+        // around its feet, so translate the soles toward the foot end.
+        group.position.set(cot.x+.86*Math.sin(cot.yaw),cot.y+.079,cot.z+.86*Math.cos(cot.yaw));
+        group.rotation.set(Math.PI/2,cot.yaw+Math.PI,0,'YXZ');
+        actor.animate(march.elapsed,0,0,-1,0,true,0,0,0,0,0,a);
+        (entry.balance ??= balance(actor)).lieDown();
+        continue;
+      }
       const aid=a.extinguishing;
       if (aid && !travelling) {
         const patient=s.crowd.agents[aid.target];
@@ -801,11 +859,13 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       const volunteer = 'seed' in actor && actor.outfit?.volunteer;
       const sample = sampleRig(entry,dt,interval,engaged || fall || flinch || (!volunteer && entry.hideProp !== hideProp));
       if (volunteer) {
+        const visit=a.patient===-1 ? field?.player : live?.[a.patient];
+        const rinsing=!!visit?.eyeSting && visit.help>0 && visit.assigned===a.id && !visit.rescue;
         if (sample) {
-          volunteer.pose(a, march.elapsed,pose.stride,pose.phase*Math.PI/2,Math.max(fall,down),calm);
+          volunteer.pose(a, march.elapsed,pose.stride,pose.phase*Math.PI/2,Math.max(fall,down),calm,rinsing,!!visit?.rescue);
           entry.elapsed=0;
         }
-        if (atLens || between) fade.fade(group);
+        if (between || atLens && !(a.patient===-1 && a.aiding)) fade.fade(group);
         continue;
       }
       if (sample) {
@@ -829,7 +889,8 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       }
       // Reuse the planted-foot pose on street slips, keeping the old
       // stumble/recover timing independent of the arcade simulation.
-      if (custody) actor.arcade(a.duel,calm,undefined,a.id,cue);
+      if (a.rescue && calm) (entry.balance ??= balance(actor)).apply(1);
+      else if (custody) actor.arcade(a.duel,calm,undefined,a.id,cue);
       else if (!cue.dropped && !cue.limping && waterFall && !calm && actor.arcade) {
         actor.arcade({...a.duel,fall:waterFall},calm);
       } else if (!cue.dropped && !cue.limping && fall && actor.arcade) {
@@ -860,6 +921,32 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       if (cue.link<0) continue;
       const peer=poses[cue.link].slot?.actor;
       if (peer) entry.actor.rescue.link(peer.rescue.sockets,cue);
+    }
+    // Emit from the squeezed bottle to the actual eye socket after both
+    // the helper's wrist and the patient's head have finished moving.
+    if (field) for (const id of field.helpers) {
+      const h=s.crowd.agents[id];
+      const actor=poses[id].slot?.actor;
+      if (!actor || !h.aiding || !('seed' in actor)) continue;
+      const player=h.patient===-1;
+      const p=player ? field.player : live?.[h.patient];
+      if (!p?.help || p.assigned!==id) continue;
+      const peer=player ? playerSockets : poses[h.patient]?.slot?.actor.rescue.sockets;
+      if (p.rescue) {
+        if (peer) actor.outfit?.volunteer?.support(peer.arms[0].upper,h.aiding);
+        continue;
+      }
+      if (!p.eyeSting) continue;
+      const wrist=actor.outfit?.volunteer?.wrist ?? actor.rescue.sockets.arms[1].hand;
+      if (player && first) wetTarget.copy(camera.position);
+      else if (!player && peer) {
+        const head=peer.group.getObjectByName('Head')!;
+        scene.worldToLocal(head.localToWorld(wetTarget.set(0,.111,.117)));
+      }
+      else if (player && playerEyes) scene.worldToLocal(playerEyes.localToWorld(wetTarget.set(0,0,playerEyes.visible ? .155 : .112)));
+      else wetTarget.set(p.x,floor+1.64,p.z);
+      rinse ??= createSalineSpray(scene);
+      rinse.draw(wrist,wetTarget,p.help,calm);
     }
     // Other gatherings stay in their own local coordinates. Transform at
     // submission only, after frustum testing and without moving their rigs.
@@ -899,6 +986,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
     reset();
     fade.dispose();
     fireKit?.dispose();
+    rinse?.dispose();
     rings.removeFromParent();
     rings.dispose();
     rings.geometry.dispose();

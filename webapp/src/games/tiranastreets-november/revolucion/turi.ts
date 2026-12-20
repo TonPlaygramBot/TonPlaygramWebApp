@@ -61,10 +61,10 @@ function attachGear(model: THREE.Group, bones: Map<string, THREE.Bone>, original
   fit(gear.motorbike, head, original ? 1.677 : 1.663, .003);
   gear.vest.rotation.x = original ? -.11 : -.09;
   fit(gear.vest, bones.get('spine1')!, original ? 1.306 : 1.278, original ? -.037 : -.012);
-  function wear(equipped: Record<keyof typeof gear, boolean>) {
+  function wear(equipped: Record<keyof typeof gear, boolean>, rinsing=false) {
     gear.motorbike.visible = equipped.motorbike;
     gear.mask.visible = equipped.mask && !equipped.motorbike;
-    gear.goggles.visible = equipped.goggles && !equipped.motorbike;
+    gear.goggles.visible = !rinsing && equipped.goggles && !equipped.motorbike;
     gear.helmet.visible = equipped.helmet && !equipped.motorbike;
     gear.vest.visible = equipped.vest;
   }
@@ -108,6 +108,18 @@ export function createKartSeat(model: THREE.Group, bones: Map<string, THREE.Bone
     hips.position.copy(base);
     posed = false;
   }
+  // Keep the idle breathing sample, but support both heels on the mattress
+  // through the whole lift, irrespective of the preceding fall or stride.
+  function restOnCot(group: THREE.Group) {
+    restore();
+    for (const {bone,saved} of rest) saved.copy(bone.quaternion);
+    base.copy(hips.position);
+    posed=true;
+    for (const [side,,sign] of sides) {
+      group.localToWorld(point.set(-sign*.102,.08,.047));
+      solveHumanoidLimb(model,bones,side,point,true);
+    }
+  }
   function apply(seat: KartSeat, calm: boolean) {
     restore();
     for (const {bone, rotation, saved} of rest) {
@@ -132,7 +144,7 @@ export function createKartSeat(model: THREE.Group, bones: Map<string, THREE.Bone
       solveHumanoidLimb(model,bones,side,point,true);
     }
   }
-  return { restore, apply, hands };
+  return { restore, apply, hands, restOnCot };
 }
 
 function player(gltf: GLTF, original: boolean) {
@@ -628,7 +640,7 @@ function player(gltf: GLTF, original: boolean) {
     body: model.getObjectByName('player-authored-transform')!, headScale,
     idle: idle.getClip(), walk: walk.getClip(), run: run.getClip(), origin
   };
-  return { group, animate, arcade, rescue:extra.rescue, drive, carryOffset: carry.offset, handPosition, festivalPosition, souvenir: ornament, wear, displayModels, broadcast, dispose };
+  return { group, animate, arcade, restOnCot: () => seatPose.restOnCot(group), rescue:extra.rescue, drive, carryOffset: carry.offset, handPosition, festivalPosition, souvenir: ornament, wear, displayModels, broadcast, dispose };
 }
 
 // Same Turi selection, fallback and byte cache as Street Career. Both GLBs embed

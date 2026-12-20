@@ -3,14 +3,14 @@ import { afterEach, expect, it, vi } from 'vitest';
 import * as T from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { loadCityAssetBytes } from '../cityAssetBytes.mjs';
-import { createVan, vanDoorway as bay } from './parkedVan.mjs';
+import { createVan, vanBay, vanDoorway as bay, type VanState } from './parkedVan.mjs';
 import { createSupportFleet } from './supportFleet';
 
 vi.mock('../cityAssetBytes.mjs',()=>({loadCityAssetBytes:vi.fn()}));
 afterEach(()=>vi.restoreAllMocks());
 
 it('opens the actual Sprinter skin and glass, then restores the same panel on a district switch',async()=>{
-  const bytes=await readFile('public/assets/tirana-streets/albanian-forces/glb/fnsh_armored_van.glb');
+  const bytes=await readFile('public/assets/tirana-streets/albanian-forces/glb/police_van.glb');
   const loader=new GLTFLoader();
   loader.register(()=>({name:'HEADLESS_TEXTURES',loadTexture:async()=>new T.Texture()}));
   const glb=await loader.parseAsync(Uint8Array.from(bytes).buffer,'');
@@ -22,13 +22,25 @@ it('opens the actual Sprinter skin and glass, then restores the same panel on a 
   } as unknown as CanvasRenderingContext2D);
   const shadow=new T.Mesh(new T.PlaneGeometry(),new T.MeshBasicMaterial());
   const fleet=createSupportFleet(shadow);
-  const van=createVan();
+  const van:VanState=createVan();
   const state={session:{mode:'free'},duel:{van},elapsed:4};
   try {
     fleet.update(state,false);
     await fleet.whenIdle();
     fleet.update(state,false);
     const root=fleet.group.getObjectByName('FNSH')!;
+    const wheel=root.getObjectByName('Wheel_FL')!;
+    const custody=fleet.group.getObjectByName('FNSH · custody')!;
+    const parked=custody.position.clone();
+    van.transit={...vanBay,z:vanBay.z-8};
+    fleet.update(state,false);
+    expect(root.position.z).toBeCloseTo(van.transit.z);
+    expect(Math.abs(wheel.rotation.z)).toBeGreaterThan(1);
+    expect(custody.position.distanceTo(parked)).toBe(0);
+    delete van.transit;
+    fleet.update(state,false);
+    expect(root.position.z).toBe(vanBay.z);
+    expect(wheel.rotation.z).toBe(0);
     const frame=root.getObjectByName('FNSH · access')!;
     const panel=root.getObjectByName('FNSH · sliding door')!;
     const step=root.getObjectByName('FNSH · boarding step') as T.Mesh;

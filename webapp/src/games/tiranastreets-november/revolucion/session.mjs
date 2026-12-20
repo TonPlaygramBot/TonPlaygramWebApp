@@ -1,5 +1,6 @@
 import { guideMotion, ringRadius, stopGuide } from './rallyGuide.mjs';
 import { stepSupportKart, keepBySupportKarts } from './supportKart.mjs';
+import { stepRescues } from './fieldRescue.mjs';
 import { createField, stepField } from './fieldTeams.mjs';
 import { stepEquipment } from './equipmentDrops.mjs';
 import { clearPath } from './arcadePhysics.mjs';
@@ -85,6 +86,7 @@ export function sessionMove(s, input, dt) {
   const u = s.session;
   const motion = stepCamera(u.camera, s.player, input, dt);
   guideMotion(s, input, motion, dt);
+  if (u.field?.player.rescue) return { x:0, y:0, sprint:false };
   const active = u.camera.kind !== 'spectator' && s.stagger <= 0 && !u.recovering;
   const magnitude = Math.hypot(motion.x, motion.y);
   u.cooldown = Math.max(0, u.cooldown - dt);
@@ -182,6 +184,7 @@ export function stepSession(s, input, dt, effects) {
   if (s.elapsed>chorus.hold) chorus.ground=Math.max(0,chorus.ground-dt*.52);
   stepField(s,dt,effects);
   stepSupportKart(s,dt);
+  stepRescues(s,dt);
   const {x,z}=s.player;
   stepCrowd(u.crowd, {
     ground:chorus.ground,
@@ -216,7 +219,7 @@ export function stepSession(s, input, dt, effects) {
   }
   const pressure = u.crowd.metrics.pressure;
   u.impact = Math.max(0, u.impact - dt);
-  if (pressure > .65 && (!u.guard || u.crowd.metrics.unbraced) && !u.dash && !u.impact) {
+  if (!u.field?.player.rescue && pressure > .65 && (!u.guard || u.crowd.metrics.unbraced) && !u.dash && !u.impact) {
     u.impact = 1.5;
     if (s.slip.age < 0) contactResponse(s.feedback, u.crowd.metrics.pressureX, u.crowd.metrics.pressureZ);
     const absorbed = Math.min(s.armor, 5);

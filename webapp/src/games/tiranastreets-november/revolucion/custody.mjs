@@ -20,7 +20,7 @@ function point(bay,x,z) {
   return {x:bay.x+c*x+sn*z,z:bay.z-sn*x+c*z};
 }
 export function custodyStop(bay) {
-  return point(bay,-3.42,door.z);
+  return point(bay,Math.min(-3.42,8.15-Math.abs(bay.x)),door.z);
 }
 function reserve(a,role,peerId) {
   a.custodyPose={role,peerId,grip:0,strike:0,impact:0,step:0,stride:0,duck:0,rise:0};
@@ -100,7 +100,7 @@ function clear(s,a,b,r=.52) {
 
 // A small visibility graph around the occupied bays and solid dividers.
 // Static traffic never requires a search through the whole city grid.
-function route(s,p,stop) {
+export function routeToVan(s,p,stop) {
   if (clear(s,p,stop)) return [stop];
   const nodes=[p,stop];
   function corners(bay,w,d) {
@@ -188,7 +188,7 @@ function approach(s,t,p,a,dt,van,now) {
   const nearest=gap(p,t.stop);
   if (t.age>.54 && nearest>.035 && (ready || nearest>1.85)) {
     if (!t.path.length && t.stuck<=0) {
-      t.path=route(s,p,t.stop);
+      t.path=routeToVan(s,p,t.stop);
       if (!t.path.length) t.stuck=.65;
     }
     if (t.stuck>0) t.stuck-=dt;
@@ -228,7 +228,8 @@ function board(s,t,p,a,van,dt) {
   const bay=custodyBayFor(van.district);
   const time=t.inside+=dt;
   van.doorOpen=smooth(time/.61)*(1-smooth((time-enter)/(close-enter)));
-  const x=-3.42+3.34*smooth(time/enter);
+  const kerb=Math.min(-3.42,8.15-Math.abs(bay.x));
+  const x=kerb+(-.08-kerb)*smooth(time/enter);
   const pos=point(bay,x,door.z);
   turn(t,bay.yaw-Math.PI/2,dt);
   const grip=1-smooth((time-.9)/.86);

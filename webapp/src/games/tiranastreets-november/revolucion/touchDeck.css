@@ -305,7 +305,6 @@
     transform: none;
     top: auto;
   }
-  .rv .rv-live:has(+ .rv-arcade .rv-kit-sheet) :is(.rv-live-items, .rv-controls, .rv-focus, .rv-dodge) { visibility: hidden; }
   .rv .rv-resist, .rv .rv-released {
     bottom: var(--high, calc(var(--bottom) + 120px));
     width: min(190px, 52vw);

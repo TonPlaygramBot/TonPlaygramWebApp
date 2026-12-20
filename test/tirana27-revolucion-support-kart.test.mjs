@@ -49,7 +49,7 @@ test('a local shuttle yields to pedestrians, walls and parked vehicles before re
     advance(s,6);
     assert.equal(k.phase,'support');
     // The theatre's attendant walks in the shuttle lane, too.
-    const limit=district===4 ? kerbZ(s.duel.van)+2.65 : Math.max(-15,s.trucks[0].homeZ+5.5);
+    const limit=district===4 ? -4.55 : Math.max(-15,s.trucks[0].homeZ+5.5);
     if (district===4) {
       // The foremost escort is .78 m ahead of the handoff. Include
       // shoulder clearance, the kart's end and the side street itself.
@@ -66,7 +66,7 @@ test('a local shuttle yields to pedestrians, walls and parked vehicles before re
   }
 });
 
-test('the Toptani karts hold clear of the crossing while the shuttle stays at the van',()=>{
+test('the Toptani karts hold clear of the crossing while the shuttle stays at the entrance',()=>{
   const s=live(toptaniIndex),{field,director}=s.session;
   director.event='march';
   stepSupportKart(s,dt);
@@ -79,7 +79,8 @@ test('the Toptani karts hold clear of the crossing while the shuttle stays at th
     advance(s,4);
     assert.deepEqual(pair.map(k=>k.z),parked);
     assert.ok(pair.every(k=>!k.speed && !k.distance));
-    assert.equal(field.kart.z,kerbZ(s.duel.van)+2.65);
+    assert.equal(field.kart.z,-4.55);
+    assert.ok(kerbZ(s.duel.van)<Math.min(...parked));
   }
 });
 

@@ -158,6 +158,12 @@ test('bystanders on the Durrësit crossing make room for both walkers without st
   assert.equal(s.outcome,'arrested');
   assert.equal(p.custodyPose.peerId,a.id);
   const people=s.duel.actors.filter(b=>!b.boarding && !b.hidden && b.visible!==false);
+  // The new bay lies beyond the formed ranks. Put a bystander directly
+  // on the crossing so this continues to exercise the escort sidestep.
+  const walker=people.find(b=>b.side>0 && !b.held && !b.paired && !b.injury && !b.aiding && !b.receiving && !b.duel.action);
+  const stop=custodyStop(custodyBayFor(6));
+  walker.x=(p.x+stop.x)/2;
+  walker.z=(p.z+stop.z)/2;
   const from=people.map(b=>({x:b.x,z:b.z}));
   let closest=Infinity;
   for(let i=0;i<1500 && p.custodyPose;i++) {

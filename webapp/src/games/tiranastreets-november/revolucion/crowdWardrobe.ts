@@ -61,6 +61,48 @@ function faceScarf() {
   return finish();
 }
 
+// One silhouette belongs to the first volunteer, regardless of which pooled
+// body she borrows. A scalloped crown and curled locks use one vertex palette.
+function goldenCurls() {
+  const {panel,append,finish}=accessory('Shamikuqet · kaçurrela');
+  const shades=[0xb67b3a,0xe6b268,0xc98e46,0xf3cb85,0xd99d52];
+  function crown(angle:number,v:number):[number,number,number] {
+    const front=smoothstep(cos(angle),.4,.96);
+    const low=-.95+1.3*front;
+    const phi=lerp(low,PI/2,v);
+    const ripple=.005*cos(13*angle+3*sin(8*v))+.003*sin(25*angle);
+    return [(.109+ripple)*sin(angle)*cos(phi),.112+.127*sin(phi),
+      (.129+ripple)*cos(angle)*cos(phi)-.006];
+  }
+  panel(42,12,0xa56833,(u,v)=>crown(2*PI*u,v));
+  for(let i=0;i<32;i++) {
+    const a=i*2*PI/32;
+    const front=smoothstep(cos(a),.47,.94);
+    const length=(1-front)*(.088+.062*cos(8*i));
+    const nodes:T.Vector3[]=[];
+    for(let j=0;j<=24;j++) {
+      const v=j/24,phase=i*2.4+v*(16+7*sin(i));
+      const [x,y,z]=crown(a+.25*(1-v),.89*(1-v));
+      const curl=.013*(1-front*.57)*(.58+.42*v);
+      nodes.push(new T.Vector3(x+curl*cos(phase)+.012*sin(a)*v,y-length*v*v,
+        z+curl*sin(phase)+.009*cos(a)*v));
+    }
+    const path=new T.CatmullRomCurve3(nodes);
+    const strand=new T.TubeGeometry(path,24,.0125+.004*cos(a*3),5,false);
+    const p=strand.attributes.position,tip=new T.Vector3();
+    for(let row=20;row<=24;row++) {
+      const centre=path.getPointAt(row/24);
+      for(let j=0;j<6;j++) {
+        const k=row*6+j;
+        tip.fromBufferAttribute(p,k).lerp(centre,(row-20)/4);
+        p.setXYZ(k,tip.x,tip.y,tip.z);
+      }
+    }
+    append(strand,shades[i%5]);
+  }
+  return finish();
+}
+
 function wristRibbon() {
   const {panel,append,finish}=accessory('Shamikuqet · lidhëse dore');
   panel(14,5,red,(u,v)=>[.041*sin(u*2*PI),-.065+.075*v+.004*cos(4*PI*u),.038*cos(u*2*PI)]);
@@ -99,7 +141,16 @@ function protectiveWear(source:Headgear) {
     goggles.position.z=hooded?.009:.004;
     mask.visible=goggles.visible=true;
     helmet.visible=hooded;
-  }};
+    rinse(0);
+  },rinse};
+  function rinse(elapsed:number) {
+    // Expose the eyes while the volunteer rinses them. The hooded group
+    // removes the lens entirely because the brim covers their foreheads.
+    const lift=smoothstep(elapsed,0,.18);
+    goggles.visible=!(helmet.visible && lift>.35);
+    goggles.position.y=.113+.079*lift;
+    goggles.rotation.x=-.15*lift;
+  }
 }
 
 // Keep the skinned seam shading and weights of the original CC0 operator.
@@ -260,6 +311,11 @@ function uniform(source:T.Group) {
   if (!(body instanceof T.SkinnedMesh) || Array.isArray(body.material)) return;
   source.updateMatrixWorld(true);
   const hair=source.getObjectByName('Hair_Buns');
+  const brows=source.getObjectByName('Eyebrows');
+  if (brows instanceof T.SkinnedMesh) {
+    brows.material=brows.material.clone();
+    brows.material.color.set(0x693f26);
+  }
   if (hair instanceof T.SkinnedMesh) hair.material.color.set(0x412622);
   const g=body.geometry, p=new T.Vector3();
   const colours=g.getAttribute('color');
@@ -328,18 +384,35 @@ export async function loadVolunteer(signal:AbortSignal) {
 }
 
 type Rescue = {aiding?:number; injury?:number; eyeSting?:number};
-function volunteer(source:T.Group,face:T.Mesh,ribbon:T.Mesh) {
+function volunteer(source:T.Group,face:T.Mesh,ribbon:T.Mesh,curls:T.Mesh) {
   const model=clone(source);
   model.name='Shamikuqet';
   model.rotation.y=PI;
   const limbs=humanoidBoneGroups(model);
   const bones=limbs[0];
   bones.get('head')!.add(face.clone());
-  bones.get('righthand')!.add(ribbon.clone());
+  const wrist=bones.get('righthand')!;
+  wrist.add(ribbon.clone());
+  const locks=curls.clone(), buns=model.getObjectByName('Hair_Buns');
+  bones.get('head')!.add(locks);
+  function fit(id:number,blonde:boolean) {
+    locks.visible=blonde;
+    if (buns) buns.visible=!blonde;
+    if (blonde) model.scale.set(.835,.907,.866);
+    else model.scale.setScalar(id%2?.962:1);
+  }
   const hips=bones.get('hips')!, head=bones.get('head')!, back=bones.get('spine1')!;
   const origin=hips.position.clone();
   const rotations=[back,head];
   for(const side of sides) for (const part of ['arm','forearm','hand','upleg','leg','foot']) rotations.push(bones.get(side+part)!);
+  const grip:T.Bone[]=[];
+  for(const digit of ['index','middle','ring','pinky']) for(const n of [1,2,3]) {
+    const bone=bones.get('righthand'+digit+n);
+    if (bone) {grip.push(bone);rotations.push(bone);}
+  }
+  // +Y points along the fingers in the athlete hand. Turn the thumb up
+  // and close the fingers toward the palm as the bottle is lifted.
+  const palm=new T.Quaternion(0,Math.SQRT1_2,Math.SQRT1_2,0);
   const rest=rotations.map(b=>b.quaternion.clone());
   const point = new T.Vector3(), footRotation = new T.Quaternion();
   const copies:{joint:T.Bone;hair:T.Bone}[]=[];
@@ -349,32 +422,37 @@ function volunteer(source:T.Group,face:T.Mesh,ribbon:T.Mesh) {
     const hair = model.getObjectByName(joint.name+'_1');
     if (hair instanceof T.Bone) copies.push({joint,hair});
   }
-  function pose(status:Rescue, time:number, stride:number, phase:number, fall:number, calm:boolean) {
+  function pose(status:Rescue, time:number, stride:number, phase:number, fall:number, calm:boolean, rinse=false, collapsed=false) {
     const eyes=smoothstep(status.eyeSting ?? 0,0,.4)*(1-fall);
     const hurt=smoothstep(status.injury ?? 0,0,.4)*(1-fall);
     const aid=(status.aiding ?? 0)*(1-fall)*(1-eyes);
     const reach=calm?0:sin(time*5.5)*aid;
     const gait=stride*(1-fall)*(1-aid);
-    const drop=.15*aid+.53*fall+.07*hurt+.022*gait*(1-cos(phase*2));
+    const kneel=collapsed ? aid : 0;
+    const lift=rinse ? aid : 0;
+    const drop=.15*aid+.35*kneel-.11*lift+.53*fall+.07*hurt+.022*gait*(1-cos(phase*2));
     for(let i=0;i<rotations.length;i++) rotations[i].quaternion.copy(rest[i]);
     hips.position.copy(origin);
     // The asset root has a -90 degree X rotation, so hip height is local Z.
     hips.position.z-=drop;
-    back.rotateX(.32*aid+.41*fall+.19*hurt+.025*reach);
-    head.rotateX(.1*aid+.15*eyes-.11*fall);
+    back.rotateX(.32*aid+.14*kneel-.21*lift+.41*fall+.19*hurt+.025*reach);
+    head.rotateX(.1*aid+.15*kneel-.23*lift+.15*eyes-.11*fall);
     model.updateWorldMatrix(true,true);
     for (const side of sides) {
       const s=side==='left'?1:-1;
       const foot=bones.get(side+'foot')!;
       foot.getWorldQuaternion(footRotation);
       point.set(.112*s,.072+Math.max(0,s*cos(phase))*.094*gait,-.076+s*(sin(phase)*.237*gait+.085*aid));
+      point.z+=s<0 ? -.41*kneel : .24*kneel;
       solveHumanoidLimb(model,bones,side,model.localToWorld(point),true);
       foot.quaternion.copy(foot.parent!.getWorldQuaternion(pointRotation).invert().multiply(footRotation));
+      if (s<0 && kneel) foot.rotateX(1.11*kneel);
       point.set(s*.217, .95-drop+.048*gait, .02-s*.19*gait*sin(phase));
       if (aid) {
         point.x=lerp(point.x,s*.158,aid);
-        point.y=lerp(point.y,1.2-s*.142+.031*reach,aid);
-        point.z=lerp(point.z,.545,aid);
+        point.y=lerp(point.y,1.2-s*.142+.031*reach,aid)-.53*kneel+(s<0?.155:.085)*lift;
+        point.z=lerp(point.z,.545,aid)+.067*kneel-.114*lift;
+        if (s<0) point.x+=.049*lift;
       }
       if (eyes && s<0) {
         point.x=lerp(point.x,-.077,eyes);
@@ -384,13 +462,27 @@ function volunteer(source:T.Group,face:T.Mesh,ribbon:T.Mesh) {
       point.z+=.35*fall;
       solveHumanoidLimb(model,bones,side,model.localToWorld(point));
     }
+    if (lift) {
+      model.getWorldQuaternion(footRotation).multiply(palm);
+      wrist.quaternion.slerp(wrist.parent!.getWorldQuaternion(pointRotation).invert().multiply(footRotation),lift);
+      for(let i=0;i<grip.length;i++) grip[i].rotateX((i%3===0?.82:1.01)*lift);
+    }
     for (const {joint,hair} of copies) {
       hair.position.copy(joint.position);
       hair.quaternion.copy(joint.quaternion);
     }
   }
   const pointRotation = new T.Quaternion();
-  return {model,pose};
+  function support(shoulder:T.Bone,weight:number) {
+    shoulder.getWorldPosition(point);
+    model.worldToLocal(point);
+    point.z-=.104;
+    point.y+=.025;
+    wrist.getWorldPosition(target).lerp(model.localToWorld(point),weight);
+    solveHumanoidLimb(model,bones,'right',target);
+  }
+  const target=new T.Vector3();
+  return {model,pose,wrist,fit,support};
 }
 
 // Ownership stays with loadCrowd's existing single resource collection.
@@ -412,6 +504,7 @@ export function crowdWardrobe(source:T.Group|undefined, owned:T.Object3D[]) {
   band.name='Marcher · light band';
   owned.push(hood,collar,band);
   const pool:ReturnType<typeof volunteer>[]=[];
+  let curls:T.Mesh|undefined;
   owned.push(face,ribbon);
   if (source) {uniform(source); owned.push(source);}
   function outfitFor(group:T.Group,frame:T.Group,bones:JointMap,storyTone?:number) {
@@ -480,15 +573,16 @@ export function crowdWardrobe(source:T.Group|undefined, owned:T.Object3D[]) {
       }
       if(story) storyClothes();
     }
-    function assign(id:number, isHelper:boolean, frontRow?:number|null, part?:string) {
+    function assign(id:number, isHelper:boolean, frontRow?:number|null, part?:string, blonde=false) {
       clear();
       if (isHelper && source) {
         helper=pool.pop();
         if (!helper) {
-          helper=volunteer(source,face,ribbon);
+          curls ??= goldenCurls();
+          helper=volunteer(source,face,ribbon,curls);
           owned.push(helper.model);
         }
-        helper.model.scale.setScalar(id%2?.962:1);
+        helper.fit(id,blonde);
         group.add(helper.model);
         frame.visible=false;
         return;
@@ -539,7 +633,7 @@ export function crowdWardrobe(source:T.Group|undefined, owned:T.Object3D[]) {
       if(!featured && storyTone!=null) coat(marchColour(id));
       protect(featured);
     }
-    return {assign,clear,get volunteer(){return helper;}};
+    return {assign,clear,rinse:(elapsed:number)=>gear?.rinse(elapsed),get volunteer(){return helper;}};
   }
   outfitFor.shareHeadgear=(models:Headgear)=>{shared=models;};
   outfitFor.detach=()=>{

@@ -434,6 +434,120 @@ describe('Marcher wardrobe and aid poses',()=>{
     fabric.dispose();
   });
 
+  it('keeps the short curly volunteer distinct through pool reuse and releases her treatment grip',async()=>{
+    const owned:T.Object3D[]=[];
+    const make=crowdWardrobe(await athlete(),owned);
+    const a=marcher(make), b=marcher(make);
+    a.outfit.assign(9,true,null,'',true);
+    b.outfit.assign(11,true);
+    const {model,pose}=a.outfit.volunteer!;
+    const locks=model.getObjectByName('Shamikuqet · kaçurrela') as T.Mesh;
+    expect(locks.visible).toBe(true);
+    expect(locks.parent?.name).toBe('Head');
+    expect(model.getObjectByName('Hair_Buns')!.visible).toBe(false);
+    expect(model.scale.x).toBeLessThan(model.scale.y);
+    expect(model.scale.y).toBeLessThan(b.outfit.volunteer!.model.scale.y);
+    const finger=model.getObjectByName('index_02_r')!, hand=model.getObjectByName('hand_r')!;
+    const height=()=>hand.getWorldPosition(new T.Vector3()).y;
+    const rest=finger.quaternion.clone();
+    pose({aiding:1},1,0,0,0,false,true);
+    const raised=height();
+    expect(rest.angleTo(finger.quaternion)).toBeGreaterThan(.6);
+    pose({aiding:1},1,0,0,0,false,false,true);
+    expect(height()).toBeLessThan(raised-.45);
+    expect(rest.angleTo(finger.quaternion)).toBeLessThan(.001);
+    a.outfit.clear();
+    a.outfit.assign(12,true);
+    expect(a.outfit.volunteer!.model===model).toBe(true);
+    expect(locks.visible).toBe(false);
+    expect(model.getObjectByName('Hair_Buns')!.visible).toBe(true);
+    const dispose=vi.spyOn(locks.geometry,'dispose');
+    releaseModels(owned);
+    expect(dispose).toHaveBeenCalledOnce();
+  });
+
+  it('follows the patient while rinsing, stops on interruption, and places only the loaded marcher on the cot',async()=>{
+    mockLocalModels();
+    const crowd=await loadCrowd(new AbortController().signal), police=await loadPolice();
+    const gear=createGearModels(true);
+    crowd.shareHeadgear(gear);
+    const people=Array.from({length:8},(_,i)=>crowd.createPerson('marcher',i,true));
+    const scene=new T.Group(), camera=new T.PerspectiveCamera();
+    const officers=[police.officer(0)];
+    scene.add(...people.map(p=>p.group),officers[0].group);
+    const cast=createDynamicCast(scene,people,officers);
+    const session=startSession({...preset('free'),count:100});
+    const march={session,elapsed:1,player:{x:0,z:0,vx:0,vz:0}};
+    const field=session.field!, actors=session.crowd.agents;
+    const h=actors[field.helpers[0]], p=actors.find(a=>a.side>0 && !a.helper && a.frontRow==null)!;
+    for (const a of actors) Object.assign(a,{visible:a===p || a===h,x:0,z:-3});
+    Object.assign(h,{patient:p.id,aiding:1,yaw:Math.PI});
+    Object.assign(p,{z:-2,assigned:h.id,receiving:true,eyeSting:2,help:.12});
+    camera.position.set(1.5,1.6,-2.5);
+    const draw=(calm=false)=>cast.draw(march,camera,1/60,0,calm);
+    const instance=(name:string)=>scene.getObjectByName(name) as T.InstancedMesh;
+    let destroy;
+    try {
+      draw();
+      const wash=instance('Shamikuqet · shpëlarje'), bottle=instance('Shamikuqet · serum fiziologjik');
+      destroy=vi.spyOn(wash.geometry,'dispose');
+      expect(bottle.count).toBe(1);
+      expect(wash.visible).toBe(false);
+      const body=people.find(a=>a.group.visible && a.group.position.z===-2)!.group;
+      const eye=body.getObjectByName('Head')!;
+      const matrix=new T.Matrix4();
+      function nearest() {
+        const point=eye.localToWorld(new T.Vector3(0,.111,.117));
+        let distance=Infinity;
+        for (let i=0;i<wash.count;i++) {
+          wash.getMatrixAt(i,matrix);
+          distance=Math.min(distance,new T.Vector3().setFromMatrixPosition(matrix).distanceTo(point));
+        }
+        return distance;
+      }
+      p.help=.6;
+      draw();
+      expect(wash.count).toBeGreaterThan(20);
+      expect(nearest()).toBeLessThan(.075);
+      const lens=body.getObjectByName('Tirana 27 · ice goggles')!;
+      expect(lens.position.y).toBeGreaterThan(.18);
+      p.x=.26;
+      draw(true);
+      expect(nearest()).toBeLessThan(.075);
+      const fixed=wash.instanceMatrix.array.slice();
+      // Hold the breathing clip still and advance the spray clock alone.
+      p.help+=.2;
+      draw(true);
+      expect([...wash.instanceMatrix.array]).toEqual([...fixed]);
+      p.assigned=-1;
+      p.help=0;
+      draw();
+      expect(bottle.count+wash.count).toBe(0);
+      expect(lens.position.y).toBeLessThan(.12);
+      Object.assign(p,{rescue:'loading',injury:1,eyeSting:0,receiving:false});
+      h.aiding=0;
+      field.ambulance.patient=p.id;
+      const cot=field.ambulance.cot;
+      Object.assign(cot,{carrying:true,x:1.1,y:.72,z:-5,yaw:Math.PI/2});
+      draw();
+      const head=eye.getWorldPosition(new T.Vector3());
+      expect(head.x).toBeLessThan(cot.x-.4);
+      expect(head.y).toBeGreaterThan(cot.y);
+      expect(head.y).toBeLessThan(cot.y+.34);
+      expect(body.getObjectByName('FootL')!.getWorldPosition(head).x).toBeGreaterThan(cot.x+.55);
+      p.rescue='';
+      cot.carrying=false;
+      draw();
+      expect(eye.getWorldPosition(head).y).toBeGreaterThan(1.2);
+    } finally {
+      cast.dispose();
+      police.dispose();
+      crowd.dispose();
+      releaseModels(Object.values(gear));
+    }
+    expect(destroy).toHaveBeenCalledOnce();
+  },20_000);
+
   it('animates independent GLB helpers, fits both scarves, keeps hair aligned and reuses released rigs',async()=>{
     const owned:T.Object3D[]=[];
     const make=crowdWardrobe(await athlete(),owned);

@@ -40,7 +40,7 @@ test('only the Free and Sandbox sessions share parked vehicles, one beacon and b
   expect(parser).toHaveBeenCalledTimes(2);
   expect(releaseWorker).toHaveBeenCalledTimes(1);
   expect(vi.mocked(loadCityAssetBytes).mock.calls.map(([url]) => url)).toEqual([
-    expect.stringContaining('/albanian-forces/glb/fnsh_armored_van.glb'),
+    expect.stringContaining('/albanian-forces/glb/police_van.glb'),
     expect.stringContaining('/vehicle-collection/benz.glb')
   ]);
   expect(fleet.group.children.filter(car=>car.visible)).toHaveLength(2);
@@ -114,6 +114,7 @@ test('support units retain their GLBs and contact shadows across a travel frame 
   // Crossing the boundary must preserve both the van and its camera mask.
   for (const index of [6,3,0]) {
     const bay=vanBayFor(index);
+    eye.z=bay.z;
     support.update(travel,false,eye,{...street,index});
     expect(root.position.z).toBe(bay.z);
     const other=support.group.getObjectByName('FNSH · custody')!;
