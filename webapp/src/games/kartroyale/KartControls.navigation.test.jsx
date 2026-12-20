@@ -340,3 +340,31 @@ it('softens small corrections, preserves quick steering and blends back to full 
     }
   }
 });
+
+it('Rocket Rush isolates rear fire from a held pedal and distinguishes aiming from incoming shots',()=>{
+  const rush={hits:1,ready:true,reload:0,recharge:0};
+  const hold=vi.fn(input.hold);
+  mount({rush,hold,raceItemCues:{aim:'front',rearClear:true}});
+  const back=host.querySelector('[aria-label="Shoot rear rocket"]');
+  const gas=host.querySelector('.kart-gas');
+  const strip=()=>host.querySelector('.kart-rush span').textContent;
+  expect(strip()).toBe('FRONT · AIMING');
+  expect(back.dataset.lined).toBe('true');
+  for(const btn of [back,gas])btn.setPointerCapture=vi.fn();
+  evt(gas,'pointerdown',1);
+  evt(back,'pointerdown',2);
+  evt(back,'pointercancel',2);
+  expect(hold).toHaveBeenCalledWith('control:2','shootBack',true);
+  expect(input.read().throttle).toBe(true);
+  evt(gas,'pointerup',1);
+  mount({rush:{...rush,ready:false,reload:2},raceItemCues:{incoming:'rocket',side:'rear'}});
+  expect(strip()).toBe('REAR · SHIELD');
+  expect(back.disabled).toBe(true);
+  expect(host.querySelector('[aria-label="Shoot rocket"]').disabled).toBe(true);
+  mount({rush:{...rush,chase:1.72}});
+  expect(strip()).toBe('PASS · 1.7s');
+  mount({rush:{...rush,cue:'pass'}});
+  expect(strip()).toBe('PASS · TURBO');
+  mount();
+  expect(host.querySelector('.kart-rush')).toBeNull();
+});

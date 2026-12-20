@@ -13,3 +13,14 @@ export function driverCamera(camera:PerspectiveCamera,target:Vector3,origin:Vect
   camera.lookAt(target);
   camera.updateProjectionMatrix();
 }
+
+/** Rush has a rear launcher. Centre the lens above the back axle on its
+ * actual firing axis, regardless of cockpit selection or chassis tumble. */
+export function rushRearCamera(camera:PerspectiveCamera,target:Vector3,origin:Vector3,yaw:number){
+  const x=Math.sin(yaw), z=Math.cos(yaw);
+  camera.position.set(origin.x-x*.88,origin.y+1.44,origin.z-z*.88);
+  target.set(origin.x-x*8,origin.y+.65,origin.z-z*8);
+  camera.near=.06;
+  camera.fov=MathUtils.clamp(MathUtils.radToDeg(2*Math.atan(.53/camera.aspect)),58,98);
+  camera.lookAt(target);
+}

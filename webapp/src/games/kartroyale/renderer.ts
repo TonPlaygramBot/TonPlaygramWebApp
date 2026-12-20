@@ -41,7 +41,7 @@ import {createNightBoulevardLayer,createNightShowdownCues} from './NightBoulevar
 import {NIGHT_BOULEVARD_ID,NIGHT_BOULEVARD_LIGHT,isNightBoulevard} from './nightBoulevard.mjs';
 import {createRacingRoadside} from './RacingRoadside';
 import {STEERING_WHEEL_ANGLE,passingSide} from './driverPose.mjs';
-import {driverCamera} from './DriverCamera';
+import {driverCamera,rushRearCamera} from './DriverCamera';
 import { KartDriver } from './KartDriver';
 import { TuriKartDriver } from './TuriKartDriver';
 import { prepareHumanMaterials } from '../tiranastreets-november/street-career/humanMaterials.mjs';
@@ -341,7 +341,7 @@ export class KartRenderer {
   private countdown = 3;
   private gridLaunch?: GridLaunch;
   private rush=false;
-  private rushShot=false;
+  private rushShot:'useItem'|'shootBack'|undefined;
   private rushShield=false;
   private rivalRun?:RivalRun;
   private gridLaunchApplied?: boolean;
@@ -1192,10 +1192,10 @@ export class KartRenderer {
     equipRush(this.racers);
   }
   // Latch quick phone taps independently. Both can arrive between physics ticks.
-  queueRushTap(action:'shield'|'useItem') {
+  queueRushTap(action:'shield'|'useItem'|'shootBack') {
     if(!this.rush || this.paused || this.state!=='racing' || this.network)return;
     if(action==='shield')this.rushShield=true;
-    else this.rushShot=true;
+    else this.rushShot??=action; // First tap wins when two fingers share a physics frame.
   }
   startTiranaCup(rounds: Round[]) {
     const stage = CUP_STAGES[rounds.length];
@@ -1233,7 +1233,7 @@ export class KartRenderer {
     );
     // Grid order changes after each stage. Preserve each driver's kart and
     // colour across the series independently of where they start.
-    if (grid) this.racers.forEach((r, i) => {
+    if (grid || this.rush) this.racers.forEach((r, i) => {
       if (i) {
         equipKart(r, defaultKartForSlot(i).id);
         r.color = COLORS[i];
@@ -1468,7 +1468,7 @@ export class KartRenderer {
     this.rivalRun=createRivalRun(this.track.length);
   }
   private resetActionModes(){
-    this.rush=this.rushShot=this.rushShield=false;
+    this.rush=false;this.clearRushTaps();
     this.rivalRun=undefined;
     this.gridLaunch=undefined;this.gridLaunchApplied=undefined;
     this.releaseDrivingLine();
@@ -1701,9 +1701,13 @@ export class KartRenderer {
     this.localRecovery=true;
     this.sendRecovery=this.network;
   }
+  private clearRushTaps() {
+    this.rushShot=undefined;
+    this.rushShield=false;
+  }
   clearInput() {
     if(this.gridLaunchApplied===undefined)this.gridLaunch?.cancelHold();
-    this.rushShot=this.rushShield=false;
+    this.clearRushTaps();
     this.localRecovery=this.sendRecovery=false;
     Object.assign(this.input, neutral());
     this.combatInput.reload=false;
@@ -1850,8 +1854,8 @@ export class KartRenderer {
               if(assist)me.turbo=Math.max(me.turbo,assist);
             }
             if (me) {
-              me.input = this.rush ? {...drivingInput, shield:this.rushShield, useItem:this.rushShot} : drivingInput;
-              this.rushShot=this.rushShield=false;
+              me.input = this.rush ? {...drivingInput, shield:this.rushShield, useItem:!!this.rushShot, shootBack:this.rushShot==='shootBack'} : drivingInput;
+              this.clearRushTaps();
             }
             if(this.branchSprint){
               const {drivers,rivals}=this.branchSprint;
@@ -2049,7 +2053,8 @@ export class KartRenderer {
         }
         const driver = this.cameraMode === 'driver'&&!this.rearView;
         if(this.rearView){
-          driverCamera(this.camera,this.lookTarget,v.position,v.rotation.y,me.kartId==='oopi');
+          if(this.rush)rushRearCamera(this.camera,this.lookTarget,v.position,me.yaw);
+          else driverCamera(this.camera,this.lookTarget,v.position,v.rotation.y,me.kartId==='oopi');
         } else if (foot) {
           this.chase.reset();
           const height=(foot.groundY||0)+(foot.jumpHeight||0);
