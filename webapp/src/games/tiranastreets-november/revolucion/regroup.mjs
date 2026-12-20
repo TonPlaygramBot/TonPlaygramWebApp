@@ -8,7 +8,7 @@ export function regroupState() {
 }
 
 const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
-const eligible=a=>a && !a.boarding && !a.knockedOut && !a.limping && !a.evac && !a.helper && !a.held && !a.paired && !a.hidden && a.visible!==false;
+const eligible=a=>a && !a.extinguishing && !a.boarding && !a.knockedOut && !a.limping && !a.evac && !a.helper && !a.held && !a.paired && !a.hidden && a.visible!==false;
 const ready=a=>eligible(a) && !a.relocating && !a.dispersing && !a.injury && !a.eyeSting &&
   !a.duel?.withdraw && !a.duel?.fall && (a.duel?.health??100)>35;
 const square=(a,b)=>(a.x-b.x)**2+(a.z-b.z)**2;

@@ -18,14 +18,14 @@ function tag(s,kind) {
   advance(s,90);
 }
 
-test('Free Protest spends one charge per twenty-pulse display and restarts with nine',()=>{
+test('Free Protest spends one charge per twenty-four-pulse display and restarts with nine',()=>{
   const s=play();
   assert.equal(s.duel.player.ammo.nova,9);
   tag(s,'nova');
   assert.equal(s.duel.player.ammo.nova,8);
-  assert.ok(s.duel.player.action.pulses<20);
+  assert.ok(s.duel.player.action.pulses<24);
   advance(s,165);
-  assert.equal(s.events.filter(x=>x==='novaPulse').length,20);
+  assert.equal(s.events.filter(x=>x==='novaPulse').length,24);
   assert.equal(s.duel.player.ammo.nova,8);
   assert.equal(play().duel.player.ammo.nova,9);
 });

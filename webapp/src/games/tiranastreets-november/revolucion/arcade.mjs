@@ -17,6 +17,7 @@ import { canPlayNeon, linkPaint, neonActive, paintContact } from './neon.mjs';
 import { startLight } from './mistLight.mjs';
 import { contactResponse } from './playerResponse.mjs';
 import { createDroneState, markStreet, followBursts, novaPulses, pulseInterval, novaStock, statusLabel } from './streetStatus.mjs';
+import { chorusInterval, chorusPulses, novaFlight, novaSkyHeight } from './nova.mjs';
 export { novaPulses };
 export const chainWindow = 4;
 
@@ -26,14 +27,14 @@ export const kits = {
   ink:   { wind: .24, active: .12, follow: .16, recovery: .48, cost: 7, points: 9, balance: 18, radius: .09 },
   bloom: { wind: .45, active: .15, follow: .26, recovery: .54, cost: 14, points: 8, balance: 21, radius: .14 },
   flare: { wind: .41, active: .17, follow: .29, recovery: .49, cost: 12, points: 0, balance: 0, radius: .11 },
-  nova:  { wind: .23, active: novaPulses*pulseInterval, follow: .18, recovery: .46, cost: 16, points: 0, balance: 14, radius: .075 }
+  nova:  { wind: .23, active: novaPulses*pulseInterval, follow: .18, recovery: .46, cost: 16, points: 0, balance: 23, radius: .075 }
 };
 /** @typedef {keyof typeof kits} Kit */
 /** @typedef {{x:number,y:number,z:number}} Spot */
-/** @typedef {{id:number,author:number,kind:Kit,age:number,phase:'wind'|'active'|'follow'|'recover',charge:number,wind:number,active:number,follow:number,recovery:number,spent:boolean,resolved:boolean,targets:number[],time:number,hand:Spot|null,group?:boolean,round?:number,lead?:boolean,point?:Spot,combo?:number,pulses?:number,volley?:{id:number,scored:boolean},variant?:'press'|'jab'|'feint'|'mist'}} Action */
+/** @typedef {{id:number,author:number,kind:Kit,age:number,phase:'wind'|'active'|'follow'|'recover',charge:number,wind:number,active:number,follow:number,recovery:number,spent:boolean,resolved:boolean,targets:number[],time:number,hand:Spot|null,group?:boolean,round?:number,lead?:boolean,point?:Spot,combo?:number,pulses?:number,novaBeat?:number,volley?:{id:number,scored:boolean},variant?:'press'|'jab'|'feint'|'mist'}} Action */
 /** @typedef {ReturnType<typeof pose>} ArcadePose */
 /** @typedef {{x:number,z:number,facing:number,life:number,panelZ?:number}} PaintMark */
-/** @typedef {{id:number,author:number,age:number,kind:Kit,material:string,result:string,dx:number,dz:number,target:number|null,time:number,points:number,head?:boolean,leg?:boolean,group?:boolean,pebble?:boolean,paint?:PaintMark,variant?:'press'|'jab'|'feint'|'mist',vehicle?:number,van?:boolean,drone?:boolean,obstacle?:number,panelReset?:boolean} & Spot} Effect */
+/** @typedef {{id:number,author:number,age:number,kind:Kit,material:string,result:string,dx:number,dz:number,target:number|null,time:number,points:number,novaBeat?:number,airburst?:boolean,head?:boolean,leg?:boolean,group?:boolean,pebble?:boolean,paint?:PaintMark,variant?:'press'|'jab'|'feint'|'mist',vehicle?:number,van?:boolean,drone?:boolean,obstacle?:number,panelReset?:boolean} & Spot} Effect */
 /** @typedef {{age:number,kind:Kit,vx:number,vy:number,vz:number,gravity:number,life:number,action:Action,resting:boolean} & Spot} Shot */
 /** @typedef {{type:string,kind?:Kit|null,x?:number,y?:number}} Command */
 const clamp = n => Math.max(0, Math.min(100, n));
@@ -45,7 +46,7 @@ export function pose(facing) {
     selected: /** @type {Kit|null} */ (null), action: /** @type {Action|null} */ (null),
     brain: /** @type {import('./arcadeMind.mjs').ArcadeBrain|undefined} */ (undefined),
     surge: /** @type {import('./surgeZone.mjs').Surge | undefined} */ (undefined),
-    withdraw:0, flareCue:0, rejoin:0, groupLoad:0, volleyLoad:0,
+    withdraw:0, flareCue:0, flareSources:/** @type {number[]} */ ([]), rejoin:0, groupLoad:0, volleyLoad:0,
     contactSpan:0, softContact:false, panelHit:0, novaBrace:0, lastRound:0, yieldTime:0, yieldX:0, yieldZ:0,
     painted: false, turn: 0, panelTags: 0, panelRest: 0, guard: 0, panelDown: false, reach: 0, reaction: 0, dx: 0, dz: 0, stun: 0, fall: 0, immunity: 0,
     dash: 0, cooldown: 0, slow: 0, rest: 0, facing, pitch: 0, health: 100, armor: 0, stamina: 100, balance: 100, morale: 80,
@@ -122,10 +123,11 @@ function report(s, a, result, contact, points = 0, canAffect = true) {
     }
   }
   const e = { id:a.id, kind:a.kind, author:a.author, variant:a.variant, age:0, time:s.elapsed, points, ...(a.group ? {group:true} : {}), ...contact, result };
+  if (a.novaBeat != null) e.novaBeat = a.novaBeat;
   if (d.pebbles && a.kind === 'ink') e.pebble = true;
   if (first && canAffect) noteIncident(s,e);
   if (result !== 'interrupted') {
-    if (e.material) {
+    if (e.material || e.airburst) {
       if (d.effects.length >= 24) d.effects.shift();
       d.effects.push(e);
     }
@@ -136,7 +138,7 @@ function report(s, a, result, contact, points = 0, canAffect = true) {
     contactResponse(s.feedback,e.dx,e.dz,result === 'blocked');
   if (a.author === -1 || e.target === -1) {
     d.last = e;
-    const feedback = e.panelReset ? 'Shield resting' :
+    const feedback = e.airburst ? 'Fishekzjarrë në qiell' : e.panelReset ? 'Shield resting' :
       a.kind === 'flare' && e.material === 'asphalt' ? 'Unaza e flakës' :
       (a.kind === 'nova' || a.kind === 'flare') && result === 'hit' ? 'Kontakt' :
       e.vehicle != null && a.kind === 'bloom' ? 'Festival colour +1' :
@@ -397,7 +399,7 @@ function impact(s, action, c) {
     const limb=(c.head || c.leg) && stoneFlight(d,action.kind);
     if (first && canAffect && !blocked && (collapse || limb)) {
       if (collapse || c.head) knockDown(s,a);
-      else legInjury(s,a);
+      else legInjury(s,a,c.legHit);
       if (unavailableOfficer(a)) interrupt(s,a,target);
     }
   }
@@ -431,14 +433,14 @@ function impact(s, action, c) {
         const condition=player ? s.tour.care : a.condition;
         const patient=player ? s.session.field.player : a;
         if (!patient.immune && !condition?.grace && condition?.load>0) {
-          const strength=action.kind==='flare' ? 12 : 8;
+          const strength=action.kind==='flare' ? 12 : action.author===-1 ? 16 : 8;
           points=debit(target,Math.ceil(strength*condition.load),1);
         }
       }
-      if (!blocked && action.kind === 'nova' && !target.immunity) {
-        target.balance = clamp(target.balance - kit.balance);
+      if (canAffect && !blocked && action.kind === 'nova' && !target.immunity) {
+        target.balance = clamp(target.balance - (action.author===-1 ? kit.balance : 14));
         target.immunity = .72;
-        target.stun = .16;
+        target.stun = action.author===-1 ? .24 : .16;
         interrupt(s,a,target);
       }
       if (action.author === -1 && !action.volley?.scored && (!blocked || !action.volley)) {
@@ -533,10 +535,14 @@ function release(s, a, hand) {
   const center = a.point ?? arcadeCamera(s).center;
   const x = center.x-hand.x, y = center.y-hand.y, z = center.z-hand.z;
   const distance = Math.max(.001,Math.hypot(x,y,z));
-  const speed = a.kind === 'nova' ? 20 : a.kind === 'ink' ? 23+11*a.charge : a.kind === 'bloom' ? 11 : 14;
+  const flight = a.kind === 'nova' ? novaFlight(a.novaBeat ?? 0) : null;
+  const speed = flight ? flight.speed : a.kind === 'ink' ? 23+11*a.charge : a.kind === 'bloom' ? 11 : 14;
   const time = distance/speed;
-  const lift = a.kind === 'ink' || a.kind === 'nova' ? 0 : a.kind === 'bloom' ? 6 : 3;
-  d.shots.push({ ...hand, action:a, kind:a.kind, age:0, life:2.4, resting:false,
+  const lift = flight ? flight.lift : a.kind === 'ink' ? 0 : a.kind === 'bloom' ? 6 : 3;
+  // Clear sky has no contact surface. Finish that flight at the same
+  // point the reticle sampled, preserving the entire sweep up to it.
+  const life = a.novaBeat!=null && center.y>=novaSkyHeight ? time : 2.4;
+  d.shots.push({ ...hand, action:a, kind:a.kind, age:0, life, resting:false,
     vx:x/time,vy:y/time+lift*time,vz:z/time,gravity:2*lift });
 }
 
@@ -544,9 +550,10 @@ function fly(s, dt) {
   const list = s.duel.shots;
   for (let i=list.length-1; i>=0; i--) {
     const b = list[i];
-    b.age += dt;
-    const next = { x:b.x+b.vx*dt, y:b.y+(b.vy-b.gravity*dt/2)*dt, z:b.z+b.vz*dt };
-    b.vy -= b.gravity*dt;
+    const span = b.action.novaBeat!=null ? Math.min(dt,b.life-b.age) : dt;
+    b.age += span;
+    const next = { x:b.x+b.vx*span, y:b.y+(b.vy-b.gravity*span/2)*span, z:b.z+b.vz*span };
+    b.vy -= b.gravity*span;
     const c = sweep(s,b,next,kits[b.kind].radius,b.resting ? null : b.action.author,stoneFlight(s.duel,b.kind));
     if (c && !b.resting) {
       impact(s,b.action,c);
@@ -566,7 +573,12 @@ function fly(s, dt) {
       }
     }
     if (c || b.age >= b.life) {
-      if (!b.action.resolved) report(s,b.action,'miss',{...next,dx:0,dz:0,material:'',target:null});
+      if (!b.action.resolved) {
+        if (b.action.novaBeat!=null && next.y>=novaSkyHeight) {
+          const speed=Math.hypot(b.vx,b.vz) || 1;
+          report(s,b.action,'miss',{...next,dx:b.vx/speed,dz:b.vz/speed,airburst:true,material:'',target:null});
+        } else report(s,b.action,'miss',{...next,dx:0,dz:0,material:'',target:null});
+      }
       list.splice(i,1);
     } else Object.assign(b,next);
   }
@@ -610,12 +622,12 @@ function animate(s, actor, p, dt) {
   }
   const phase = a.age-a.wind;
   a.phase = phase < a.active ? 'active' : phase < a.active+a.follow ? 'follow' : 'recover';
-  if (a.kind === 'nova' && a.phase === 'active' && a.pulses < (a.group ? 6 : novaPulses) &&
-      phase >= a.pulses * pulseInterval && s.duel.shots.length < (a.group ? 24 : 32)) {
+  if (a.kind === 'nova' && a.phase === 'active' && a.pulses < (a.group ? chorusPulses : novaPulses) &&
+      phase >= a.pulses * (a.group ? chorusInterval : pulseInterval) && s.duel.shots.length < (a.group ? 24 : 32)) {
     // One fixed step is shorter than the interval. Each child samples
     // the current view and hand at its own beat, even inside a long frame.
     const index = a.pulses++;
-    const pulse = { ...a, id:index ? ++s.duel.serial : a.id, time:s.elapsed };
+    const pulse = { ...a, id:index ? ++s.duel.serial : a.id, time:s.elapsed, novaBeat:a.group ? undefined : index };
     if (!a.group) s.events.push('novaPulse');
     release(s,pulse,gripPoint(actor,p));
   }
@@ -657,7 +669,9 @@ function constrain(d, actor) {
 }
 
 function affect(d,s,a,p,dt) {
-  if (a.boarding) {
+  // A patient and both escorts have a shared, solved foot path. A ground
+  // effect must not apply a separate sidestep or queue a burn after care.
+  if (a.boarding || a.faction==='police' && unavailableOfficer(a)) {
     p.prevX=a.x;
     p.prevZ=a.z;
     p.surge=undefined;
@@ -666,10 +680,16 @@ function affect(d,s,a,p,dt) {
   if (d.zones.length || p.surge) {
     const previous=p.surge;
     applySurgeZone(s,a,p,dt);
-    // A ring's existing exposure latch includes overlaps and re-entry.
+    // One movement reaction per exposure. Only distinct fires can add
+    // heat to an officer, including a later ring in the same footprint.
     if (p.surge && p.surge!==previous) {
       noteHeat(s,a);
-      if (a.faction==='police' && pressureOfficer(s,a,{kind:'flare',author:-1},false)) interrupt(s,a,p);
+    }
+    if (p.surge?.fires) {
+      for (const id of p.surge.fires) {
+        if (pressureOfficer(s,a,{id,kind:'flare',author:-1},false)) interrupt(s,a,p);
+      }
+      p.surge.fires.length=0;
     }
   }
   for (const z of d.zones) {

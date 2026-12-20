@@ -16,7 +16,7 @@ function deplete(s,vehicle=0) {
   for (const kind of ['chalk','pad','flare','chalk']) hit(s,kind,vehicle);
 }
 
-test('a live display registers twenty contacts but spends one vehicle segment',()=>{
+test('a live display registers twenty-four pulses and spends two vehicle segments once',()=>{
   const s=play(), t=s.trucks[0];
   s.nextEffect=Infinity;
   Object.assign(t,{x:0,z:-6,yaw:0});
@@ -27,10 +27,10 @@ test('a live display registers twenty contacts but spends one vehicle segment',(
   commandArcade(s,{type:'down'});
   commandArcade(s,{type:'up'});
   for (let i=0; i<275; i++) step(s,{x:0,y:0},1/60);
-  assert.equal(s.events.filter(e=>e==='novaPulse').length,20);
+  assert.equal(s.events.filter(e=>e==='novaPulse').length,24);
   assert.equal(s.duel.last.vehicle,0);
   assert.equal(s.duel.last.result,'hit');
-  assert.equal(t.energy,truckCapacity-1);
+  assert.equal(t.energy,truckCapacity-2);
   assert.equal(t.flash,0);
   assert.equal(s.duel.score,0);
 });
@@ -44,11 +44,11 @@ test('interleaved support and player displays each have an independent cap per u
     assert.ok(hit(s,'nova',0,wave));
     assert.ok(hit(s,'nova',0,group));
   }
-  assert.equal(t.energy,3);
+  assert.equal(t.energy,2);
   hit(s,'nova',1,wave);
-  assert.equal(s.trucks[1].energy,4);
+  assert.equal(s.trucks[1].energy,3);
   for (let i=0; i<7; i++) hit(s,'flare',0,{author,group:true,round:6});
-  assert.equal(t.energy,3);
+  assert.equal(t.energy,2);
   assert.equal(t.flareContacts.length,0);
   assert.equal(s.duel.zones.length,1);
   assert.equal(s.duel.zones[0].author,author);

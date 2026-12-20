@@ -5,6 +5,7 @@ import {preset} from '../webapp/src/games/tiranastreets-november/revolucion/sess
 import {sweep} from '../webapp/src/games/tiranastreets-november/revolucion/arcadePhysics.mjs';
 import {commandArcade,finishArcade,kits,prepareArcade} from '../webapp/src/games/tiranastreets-november/revolucion/arcade.mjs';
 import {liveContact} from '../webapp/src/games/tiranastreets-november/revolucion/contact.mjs';
+import {sampleStreetPose,streetPose} from '../webapp/src/games/tiranastreets-november/revolucion/ensemblePose.mjs';
 import {tick} from '../webapp/src/games/tiranastreets-november/revolucion/fixedClock.mjs';
 
 function scene() {
@@ -22,17 +23,23 @@ function scene() {
 test('stone sweeps follow the local height, bearing and relative motion of both FNSH legs',()=>{
   const s=scene(), a=s.duel.actors[0];
   const hit=(x,y,r=0,stone=true)=>sweep(s,{x,y,z:-9},{x,y,z:-11},r,-1,stone);
-  for (const x of [-.17,.17]) assert.ok(hit(x,.35).leg);
+  for (const x of [-.17,.17]) {
+    const contact=hit(x,.35);
+    assert.ok(contact.leg);
+    assert.equal(contact.legHit.side,-Math.sign(x));
+    assert.equal(contact.legHit.height,.35);
+    assert.ok(Math.abs(contact.legHit.angle)<.1);
+  }
   assert.equal(hit(0,.35),null);
   assert.equal(hit(.30,.35),null);
   assert.ok(!hit(.17,1.2).leg);
   assert.ok(!hit(.17,.35,.09,false).leg);
   a.duel.facing=Math.PI/2;
-  assert.ok(hit(0,.35).leg);
+  assert.equal(hit(0,.35).legHit.side,1);
   a.duel.facing=Math.PI;
   a.level=.74;
   assert.equal(hit(.17,.35),null);
-  assert.ok(hit(.17,1.1).leg);
+  assert.ok(Math.abs(hit(.17,1.1).legHit.height-.36)<1e-6);
   a.level=0;
   a.duel.fall=1;
   assert.ok(!hit(.17,.35).leg);
@@ -42,6 +49,7 @@ test('stone sweeps follow the local height, bearing and relative motion of both 
   const point={x:0,y:.4,z:-10};
   const crossing=sweep(s,point,point,.09,-1,true);
   assert.ok(crossing.leg && crossing.t>0 && crossing.t<.5);
+  assert.equal(crossing.legHit.side,-1);
 });
 
 test('a raised shield intercepts covered shots while the feet below its moving edge remain exposed',()=>{
@@ -51,7 +59,7 @@ test('a raised shield intercepts covered shots while the feet below its moving e
     a.duel.guard=1;
     const panel=hit(.54-radius+.01);
     assert.equal(panel.material,'shield');
-    assert.ok(!panel.leg && !panel.head);
+    assert.ok(!panel.leg && !panel.head && !panel.legHit);
     assert.ok(hit(.54-radius-.01).leg);
     a.duel.guard=.5;
     assert.equal(hit(.32).material,'shield');
@@ -92,9 +100,9 @@ test('the live aim, hand release, flight and automatic ward resolve one contact 
   }
 });
 
-function shot(s,kind,y) {
+function shot(s,kind,y,offset=.17) {
   const d=s.duel, a=d.actors[0];
-  d.shots.push({kind,x:a.x+.17,y,z:a.z+1,vx:0,vy:0,vz:-90,age:0,gravity:0,life:1,
+  d.shots.push({kind,x:a.x+offset,y,z:a.z+1,vx:0,vy:0,vz:-90,age:0,gravity:0,life:1,
     action:{id:++d.serial,kind,author:-1,targets:[]}});
   finishArcade(s,tick);
   return d.last;
@@ -106,6 +114,9 @@ test('each stone type starts one limp and a single escort, with no repeated stun
     const hit=shot(s,kind,.32);
     assert.equal(hit.result,'hit');
     assert.ok(hit.leg && !hit.head && a.limping && !a.knockedOut);
+    assert.equal(a.legHit.side,-1);
+    shot(s,kind,.55,-.17);
+    assert.equal(a.legHit,hit.legHit);
     assert.equal(a.duel.fall,0);
     for (let i=0;i<40;i++) step(s,{x:0,y:0},tick);
     assert.equal(a.crew.length,1);
@@ -122,6 +133,65 @@ test('each stone type starts one limp and a single escort, with no repeated stun
     assert.equal(a.extraction,left);
     assert.deepEqual(a.crew,[helper.id]);
   }
+});
+
+test('the same injured knee stays beside its escort through the turn and over each hop',()=>{
+  for (const side of [-1,1]) {
+    const s=scene(), a=s.duel.actors[0], pose=streetPose();
+    const hit=shot(s,'chalk',.46,-side*.16);
+    assert.equal(hit.legHit.side,side);
+    let raised=0,planted=0;
+    const sample=(calm=false)=>sampleStreetPose(pose,a,s.duel.actors,s.contact,s.elapsed,tick,calm);
+    for (let i=0;i<210;i++) {
+      step(s,{x:0,y:0},tick);
+      if (a.supportGrip<1) continue;
+      const helper=s.duel.actors[a.crew[0]];
+      assert.equal(helper.evac.wing,-side);
+      const {hop,plant,compress,inside,bend,legHit}=sample();
+      assert.equal(inside,side);
+      assert.equal(legHit,hit.legHit);
+      assert.equal(bend,1);
+      if (hop>.75) raised++;
+      if (compress>.75) planted++;
+      if (raised===1) {
+        step(s,{x:0,y:0},0);
+        const paused=sample();
+        assert.deepEqual([paused.hop,paused.plant],[hop,plant]);
+        assert.equal(sample(true).hop,0);
+        assert.equal(pose.bend,1);
+      }
+    }
+    assert.ok(planted>=4 && raised>=4);
+    assert.ok(a.motion.limpDistance>1);
+    assert.equal(a.crew.length,1);
+  }
+});
+
+test('an unassisted officer recovers in place, then clears both the scuff and the raised boot',()=>{
+  const s=scene(),[a,l,r]=s.duel.actors;
+  l.visible=r.visible=false;
+  shot(s,'ink',.48);
+  for(let i=0;i<70;i++) step(s,{x:0,y:0},tick);
+  const pose=streetPose();
+  const sample=()=>sampleStreetPose(pose,a,s.duel.actors,s.contact,s.elapsed,tick,false);
+  assert.equal(sample().bend,1);
+  assert.equal(pose.hop,0);
+  for(let i=0;i<350;i++) step(s,{x:0,y:0},tick);
+  assert.equal(a.legHit,null);
+  assert.equal(sample().bend,0);
+  assert.equal(pose.legHit,null);
+});
+
+test('rescue clears a pending fire response and does not give the same officer two sets of hand targets',()=>{
+  const s=scene(), [a]=s.duel.actors;
+  a.extinguishing={target:1};
+  a.duel.flareCue=2;
+  a.duel.flareSources=[88];
+  shot(s,'chalk',.35);
+  assert.ok(a.limping);
+  assert.equal(a.extinguishing,null);
+  assert.equal(a.duel.flareCue,0);
+  assert.deepEqual(a.duel.flareSources,[]);
 });
 
 test('other contacts do not start an FNSH leg rescue',()=>{

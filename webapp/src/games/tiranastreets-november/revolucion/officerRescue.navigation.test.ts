@@ -187,6 +187,52 @@ it('puts both helpers on opposite arms and mirrors an assisted limp without drif
   } finally { dispose(); }
 },30_000);
 
+it('hops on the sound leg, keeps the other knee folded and releases the cloth mark with the rig',async()=>{
+  const {agents,draw,rig,dispose}=await actors();
+  try {
+    draw();
+    const patient=agents[0], cloth=(g:T.Group)=>(g.getObjectByName('Batch_Woven_navy_uniform') as T.Mesh).material;
+    const clean=cloth(rig(0));
+    Object.assign(patient,{limping:true,supportGrip:1,careTime:2,extraction:4});
+    for (const side of [-1,1]) {
+      const i=side===1 ? 1 : 2, bad=side===1 ? 'R':'L', good=side===1 ? 'L':'R';
+      const helper=agents[i];
+      Object.assign(agents[3-i],{visible:false,evac:null});
+      Object.assign(helper,{visible:true,evac:{patient:0,wing:-side,grip:1}});
+      Object.assign(patient,{crew:[i],legHit:{side,height:.48,angle:.08}});
+      const frame=(distance:number,calm=false)=>{
+        Object.assign(patient.motion!,{limpDistance:distance,stride:1,cycle:distance*1.7});
+        draw(false,calm);
+        const p=rig(0),h=rig(i);
+        const joint=(name:string)=>p.worldToLocal(pos(p,name));
+        const foot=joint('foot'+bad),knee=joint('lowerleg01'+bad);
+        expect(foot.y).toBeGreaterThan(.29);
+        expect(foot.z-knee.z).toBeGreaterThan(.31);
+        expect(pos(p,'wrist'+bad).distanceTo(pos(h,'upperarm01'+good))).toBeLessThan(.21);
+        expect(pos(h,'wrist'+good).distanceTo(pos(p,'upperarm01'+bad))).toBeLessThan(.30);
+        expect(cloth(p)).not.toBe(clean);
+        expect(cloth(h)).toBe(clean);
+        return joint('foot'+good);
+      };
+      const loaded=frame(0),push=frame(.12),flight=frame(.28);
+      expect(loaded.y).toBeLessThan(.12);
+      expect(push.z-loaded.z).toBeCloseTo(.12,3);
+      expect(push.y).toBeCloseTo(loaded.y,4);
+      expect(flight.y).toBeGreaterThan(loaded.y+.075);
+      draw(true);
+      expect(rig(0).worldToLocal(pos(rig(0),'foot'+good)).distanceTo(flight)).toBeLessThan(1e-5);
+      expect(rig(i).visible).toBe(true);
+      expect(frame(.28).distanceTo(flight)).toBeLessThan(1e-5);
+      expect(frame(.28,true).y).toBeCloseTo(loaded.y,4);
+    }
+    Object.assign(patient,{limping:false,legHit:null,crew:[],supportGrip:0});
+    Object.assign(patient.motion!,{stride:0});
+    draw();
+    expect(cloth(rig(0))).toBe(clean);
+    for (const foot of ['footR','footL']) expect(rig(0).worldToLocal(pos(rig(0),foot)).y).toBeLessThan(.12);
+  } finally { dispose(); }
+},30_000);
+
 it('maintains the custody grip on Turi and a marcher through a single sweep, a camera cut and release',async()=>{
   const {agents,draw,rig,turi,people,dispose}=await actors(true);
   try {

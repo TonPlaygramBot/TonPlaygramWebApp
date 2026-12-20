@@ -8,6 +8,9 @@ import { crowdWardrobe } from './crowdWardrobe';
 import { frontRowPalette } from './marchPalette.mjs';
 import { createGearModels } from './gearModels';
 import { loadCrowd } from './cast';
+import { loadPolice } from './police';
+import { createDynamicCast } from './dynamicCast';
+import { preset, startSession } from './session.mjs';
 
 afterEach(()=>{vi.unstubAllGlobals();vi.restoreAllMocks();});
 
@@ -154,16 +157,14 @@ describe('Marcher wardrobe and aid poses',()=>{
     const lens=source.goggles.getObjectByName('Skyline mirror') as T.Mesh;
     const cleanLens=vi.spyOn(lens.material as T.Material,'dispose');
     const cleanShell=vi.spyOn((source.helmet.children[0] as T.Mesh).geometry,'dispose');
-    const cleanHair=[];
     source.goggles.visible=false;
     source.goggles.position.set(10,1,0);
     for (const seed of [1,2]) {
-      const {group,outfit,animate}=crowd.createPerson('marcher',seed);
+      const {group,outfit,animate}=crowd.createPerson('marcher',seed,true);
       const body=group.getObjectByName('Marcher') as T.SkinnedMesh;
       const original=body.geometry;
-      outfit!.assign(3,false);
+      outfit!.assign(3,false,3);
       const fitted=body.geometry;
-      cleanHair.push(vi.spyOn(fitted,'dispose'));
       expect(fitted!==original).toBe(true);
       expect(fitted.getAttribute('position').count).toBe(original.getAttribute('position').count);
       expect(fitted.getAttribute('skinWeight').count).toBe(original.getAttribute('skinWeight').count);
@@ -178,18 +179,28 @@ describe('Marcher wardrobe and aid poses',()=>{
       const mirror=mounted.getObjectByName(lens.name) as T.Mesh;
       expect(mirror.material===lens.material).toBe(true);
       expect(mirror.getWorldPosition(new T.Vector3()).distanceTo(mounted.parent!.getWorldPosition(new T.Vector3()))).toBeLessThan(.22);
-      outfit!.assign(1,false);
-      expect(mounted.getObjectByName(source.helmet.name)?.visible).toBe(false);
-      expect(body.geometry===original).toBe(true);
-      outfit!.assign(0,false);
+      // Every former gear selection gets both mask and goggles; only
+      // a black-jacketed wearer keeps the hard hat.
+      for (let id=0;id<16;id++) {
+        outfit!.assign(id,false);
+        expect(mounted.parent?.name).toBe('Head');
+        expect(mounted.getObjectByName(source.helmet.name)?.visible).toBe(false);
+        expect(mounted.getObjectByName(source.mask.name)?.visible).toBe(true);
+        expect(mounted.getObjectByName(source.goggles.name)?.visible).toBe(true);
+        expect(body.geometry===original).toBe(true);
+        outfit!.assign(id,false,id);
+        expect(mounted.getObjectByName(source.helmet.name)?.visible).toBe(true);
+        expect(body.geometry===fitted).toBe(true);
+      }
+      outfit!.clear();
       expect(mounted.parent).toBeNull();
-      outfit!.assign(11,false);
-      expect(body.geometry===fitted).toBe(true);
+      outfit!.clear(true);
+      expect(mounted.parent?.name).toBe('Head');
+      expect(mounted.getObjectByName(source.helmet.name)?.visible).toBe(false);
     }
     expect(source.goggles.position.x).toBe(10);
     expect(source.goggles.visible).toBe(false);
     crowd.dispose();
-    for (const dispose of cleanHair) expect(dispose).toHaveBeenCalledOnce();
     expect(cleanLens).not.toHaveBeenCalled();
     expect(cleanShell).not.toHaveBeenCalled();
     releaseModels(Object.values(source));
@@ -204,12 +215,12 @@ describe('Marcher wardrobe and aid poses',()=>{
     crowd.shareHeadgear(source);
     const dark=frontRowPalette();
     const darkDispose=vi.spyOn(dark,'dispose');
-    const player=source.motorbike.getObjectByName('Pearl racing shell') as T.Mesh;
-    const lens=source.motorbike.getObjectByName('Panoramic ice mirror') as T.Mesh;
+    const player=source.helmet.children[0] as T.Mesh;
+    const lens=source.goggles.getObjectByName('Skyline mirror') as T.Mesh;
     const playerMap=vi.spyOn((lens.material as T.MeshPhongMaterial).map!,'dispose');
     const originalFinish=player.material;
     const helmetGeometry=vi.spyOn(player.geometry,'dispose');
-    source.motorbike.visible=false;
+    source.helmet.visible=false;
     const actor=crowd.createPerson('marcher',1);
     const body=actor.group.getObjectByName('Marcher') as T.SkinnedMesh;
     const original=body.geometry, ordinary=body.material;
@@ -236,15 +247,17 @@ describe('Marcher wardrobe and aid poses',()=>{
     expect(fitted!==original).toBe(true);
     expect(fitted.index!.count).toBeLessThan(original.index!.count);
     expect(fitted.getAttribute('skinWeight').count).toBe(original.getAttribute('skinWeight').count);
-    const helmet=actor.group.getObjectByName('Marcher · black motorcycle helmet')!;
+    const helmet=actor.group.getObjectByName(source.helmet.name)!;
+    expect(actor.group.getObjectByName(source.motorbike.name)).toBeUndefined();
+    expect(actor.group.getObjectByName(source.mask.name)?.visible).toBe(true);
+    expect(actor.group.getObjectByName(source.goggles.name)?.visible).toBe(true);
     expect(helmet.visible).toBe(true);
-    expect(helmet.parent?.name).toBe('Head');
+    expect(helmet.parent?.parent?.name).toBe('Head');
     expect(actor.group.getObjectByName('Marcher · hoodie collar')?.parent?.name).toBe('Chest');
     const shell=helmet.getObjectByName(player.name) as T.Mesh;
     expect(shell.geometry===player.geometry).toBe(true);
-    expect(shell.material!==originalFinish).toBe(true);
-    const darkPaint=vi.spyOn(shell.material as T.Material,'dispose');
-    expect(source.motorbike.visible).toBe(false);
+    expect(shell.material===originalFinish).toBe(true);
+    expect(source.helmet.visible).toBe(false);
     expect(player.material===originalFinish).toBe(true);
 
     outfit.assign(12,false,4,'light');
@@ -252,7 +265,7 @@ describe('Marcher wardrobe and aid poses',()=>{
     expect(light.parent).toBeTruthy();
     outfit.assign(12,false,17,'voice');
     expect(light.parent).toBeNull();
-    expect(helmet.parent).toBeNull();
+    expect(helmet.parent?.parent?.name).toBe('Head');
     expect(body.geometry===fitted).toBe(true);
     const hood=actor.group.getObjectByName('Marcher · raised hood')!;
     expect(hood.parent?.name).toBe('Head');
@@ -265,7 +278,7 @@ describe('Marcher wardrobe and aid poses',()=>{
     body.material=ordinary;
     outfit.assign(12,true,0);
     expect(hood.parent).toBeNull();
-    expect(helmet.parent).toBeNull();
+    expect(helmet.parent?.parent).toBeNull();
     expect(outfit.volunteer).toBeDefined();
     expect(jacket.parent).toBeNull();
     expect(body.geometry===original).toBe(true);
@@ -274,7 +287,6 @@ describe('Marcher wardrobe and aid poses',()=>{
     expect(actor.group.getObjectByName('Marcher · hoodie collar')).toBeUndefined();
     crowd.dispose();
     expect(release).toHaveBeenCalledOnce();
-    expect(darkPaint).toHaveBeenCalledOnce();
     expect(jacketRelease).toHaveBeenCalledOnce();
     expect(darkDispose).not.toHaveBeenCalled();
     expect(playerMap).not.toHaveBeenCalled();
@@ -285,6 +297,72 @@ describe('Marcher wardrobe and aid poses',()=>{
     dark.map!.dispose();
     dark.dispose();
   });
+
+  it('keeps hats on the front and face protection off volunteers across near and distant cuts',async()=>{
+    mockLocalModels();
+    const crowd=await loadCrowd(new AbortController().signal), police=await loadPolice();
+    const gear=createGearModels(true);
+    crowd.shareHeadgear(gear);
+    const people=Array.from({length:8},(_,i)=>crowd.createPerson('marcher',i,true));
+    const scene=new T.Group(), camera=new T.PerspectiveCamera();
+    const officers=[police.officer(0)];
+    scene.add(...people.map(p=>p.group),officers[0].group);
+    const cast=createDynamicCast(scene,people,officers);
+    const session=startSession({...preset('free'),count:100});
+    const march={session,elapsed:1,player:{x:0,z:0,vx:0,vz:0}};
+    const actors=session.crowd.agents;
+    const trio=[actors.find(a=>a.frontRow===0)!,actors.find(a=>a.side>0 && !a.helper && a.frontRow==null)!,
+      actors.find(a=>a.helper)!];
+    for (const a of actors) Object.assign(a,{visible:trio.includes(a),x:trio.indexOf(a)-1,z:-3});
+    const draw=(far:boolean)=>{
+      camera.position.set(0,far?22:1.6,2);
+      cast.draw(march,camera,0,0,false);
+    };
+    const find=(i:number)=>people.find(({group:g})=>g.visible && g.position.x===i-1)!.group;
+    const maps=new Map<T.Texture,ReturnType<typeof vi.spyOn>>();
+    try {
+      draw(false);
+      expect(find(0).getObjectByName(gear.helmet.name)?.visible).toBe(true);
+      expect(find(1).getObjectByName(gear.helmet.name)?.visible).toBe(false);
+      expect(find(2).getObjectByName('Marcher · headgear')).toBeUndefined();
+      draw(true);
+      const batches=scene.children.filter((mesh):mesh is T.InstancedMesh<T.BufferGeometry,T.MeshPhongMaterial>=>
+        mesh instanceof T.InstancedMesh && mesh.visible && !!mesh.morphTexture);
+      expect(batches).toHaveLength(3);
+      expect(new Set(batches.map(mesh=>mesh.geometry)).size).toBe(1);
+      const {attributes,morphAttributes}=batches[0].geometry;
+      const uv=attributes.uv;
+      const lens=Array.from({length:uv.count},(_,i)=>i).find(i=>uv.getY(i)<.5 && Math.floor(uv.getX(i)*8)===2)!;
+      const poses=morphAttributes.position!;
+      expect(poses).toHaveLength(8);
+      expect(poses.every(p=>p.getY(lens)>1.3)).toBe(true);
+      expect(Math.abs(poses[0].getY(lens)-poses[1].getY(lens))).toBeGreaterThan(.002);
+      for (const mesh of batches) {
+        const matrix=new T.Matrix4();
+        mesh.getMatrixAt(0,matrix);
+        const role=matrix.elements[12]+1;
+        const map=mesh.material.map as T.DataTexture;
+        maps.set(map,vi.spyOn(map,'dispose'));
+        expect(mesh.material.alphaTest).toBeGreaterThan(0);
+        // The first row contains the mask, lenses and hat. The same
+        // geometry has an opaque hard hat only on the featured batch.
+        const opaque=(slot:number)=>map.image.data![slot*4+3]===255;
+        expect(opaque(0)).toBe(role!==2);
+        expect(opaque(2)).toBe(role!==2);
+        expect(opaque(5)).toBe(role===0);
+      }
+      draw(false);
+      expect(find(0).getObjectByName(gear.mask.name)?.visible).toBe(true);
+      expect(find(1).getObjectByName(gear.goggles.name)?.visible).toBe(true);
+      expect(find(2).getObjectByName('Marcher · headgear')).toBeUndefined();
+    } finally {
+      cast.dispose();
+      police.dispose();
+      crowd.dispose();
+      releaseModels(Object.values(gear));
+    }
+    for (const release of maps.values()) expect(release).toHaveBeenCalledOnce();
+  },20_000);
 
   it('keeps a cloth opening behind the lens and both gloves welded through motion',async()=>{
     mockLocalModels();

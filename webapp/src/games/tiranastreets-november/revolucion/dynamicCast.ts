@@ -1,6 +1,8 @@
 import { escortCycle } from './custodyMotion.mjs';
+import { createFireKit } from './fireKit.mjs';
 import { sampleRig, visibleStride } from './castTiming.mjs';
 import { frontRowPalette, marchColour as colour } from './marchPalette.mjs';
+import { distantHeadgear, distantOutfit } from './distantHeadgear.mjs';
 import { marcherBeat } from './crowdRhythm.mjs';
 import type { District } from './districtLife.mjs';
 import { ensembleYaw, joinWeight, panelFrame, sampleStreetPose, streetPose } from './ensemblePose.mjs';
@@ -68,7 +70,7 @@ function bakeBody(actor: Person | Officer) {
         dst = vertices++;
         cell.set(key, dst);
         samples.push(i);
-        if (civilian) uv.push(u, .5);
+        if (civilian) uv.push(u, .75);
         else if (colour && material.vertexColors && texturedSkin)
           colours.push(tint.r * colour.getX(i), tint.g * colour.getY(i), tint.b * colour.getZ(i));
         else if (colour && material.vertexColors) colours.push(colour.getX(i), colour.getY(i), colour.getZ(i));
@@ -85,6 +87,14 @@ function bakeBody(actor: Person | Officer) {
     }
   });
 
+  const head = civilian ? root.getObjectByName('Head') : undefined;
+  const gear = head && distantHeadgear();
+  if (gear) {
+    const texel = gear.getAttribute('uv');
+    for (const i of gear.index!.array) indices.push(vertices+i);
+    for (let i=0;i<texel.count;i++) uv.push(texel.getX(i),texel.getY(i));
+    vertices+=texel.count;
+  }
   const inverse = new THREE.Matrix4(), transform = new THREE.Matrix4();
   const point = new THREE.Vector3();
   function pose() {
@@ -98,6 +108,14 @@ function bakeBody(actor: Person | Officer) {
       for (const index of samples) {
         skin.getVertexPosition(index, point).applyMatrix4(transform);
         positions.setXYZ(i++, point.x, point.y, point.z);
+      }
+    }
+    if (head && gear) {
+      transform.multiplyMatrices(inverse,head.matrixWorld);
+      const source = gear.getAttribute('position');
+      for (let j=0;j<source.count;j++) {
+        point.fromBufferAttribute(source,j).applyMatrix4(transform);
+        positions.setXYZ(i++,point.x,point.y,point.z);
       }
     }
     return positions;
@@ -149,6 +167,7 @@ function bakeBody(actor: Person | Officer) {
   }
   actor.animate(0,0,0);
   root.visible = false;
+  gear?.dispose();
   body.morphAttributes.position = shapes;
   return body;
 }
@@ -184,16 +203,24 @@ function createBatches(scene: THREE.Group, people: Person[], officers: Officer[]
   }
   const civilian = bakeBody(people.find(person => person.seed % 6 === 3)!);
   const palette = new Map<number, THREE.InstancedMesh>();
+  const fabrics = new Set<THREE.Texture>();
+  function dressed(source: THREE.Material, role?: string) {
+    const outfit = distantOutfit(source,role);
+    fabrics.add(outfit.map);
+    materials.add(outfit);
+    return outfit;
+  }
   for (const {group,seed} of people) {
     if (palette.has(seed%8)) continue;
     const source = group.getObjectByName('Marcher') as THREE.SkinnedMesh;
-    palette.set(seed%8,batch(civilian,(source.material as THREE.Material).clone()));
+    palette.set(seed%8,batch(civilian,dressed(source.material as THREE.Material)));
   }
   // Keep the eight civilian pose textures. Reserve two slots for the
   // black front row and red volunteers only while they are on the street.
   const helpers=palette.get(1);
   const burgundy=helpers?.material;
-  const red=people[0].helperPalette;
+  const red=people[0].helperPalette && dressed(people[0].helperPalette,'helper');
+  const frontFabric=dressed(dark,'front');
   const jackets = palette.get(7);
   const ordinary = jackets?.material;
   let featured = false;
@@ -235,7 +262,7 @@ function createBatches(scene: THREE.Group, people: Person[], officers: Officer[]
   return {
     clear(front = false) {
       featured = front && !!jackets;
-      if (jackets && ordinary) jackets.material = featured ? dark : ordinary;
+      if (jackets && ordinary) jackets.material = featured ? frontFabric : ordinary;
       if (helpers && burgundy && red) helpers.material = featured ? red : burgundy;
       for (const mesh of meshes) {
         mesh.visible = false;
@@ -332,6 +359,7 @@ function createBatches(scene: THREE.Group, people: Person[], officers: Officer[]
         mesh.removeFromParent();
         mesh.dispose();
       }
+      for (const map of fabrics) map.dispose();
       for (const material of materials) material.dispose();
       for (const body of bodies) body.dispose();
       rows.clear();
@@ -498,6 +526,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
   rings.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   const ringMatrix = new THREE.Matrix4();
   scene.add(rings);
+  let fireKit:ReturnType<typeof createFireKit>|undefined;
   let primary: Agent[] | undefined;
   const wet: THREE.Group[] = [];
   let batches: ReturnType<typeof createBatches> | undefined;
@@ -506,6 +535,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
   let light = false;
 
   function reset() {
+    fireKit?.hide();
     if (!active) return;
     fade.restore();
     for (const entry of roster) {
@@ -541,6 +571,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
     if (s !== active || primary !== live) reset();
     if (!s) return;
     primary = live;
+    fireKit?.hide();
     rings.count = 0;
     const yawOffset = near?.yaw ?? 0;
     const cos = Math.cos(yawOffset), sin = Math.sin(yawOffset);
@@ -602,15 +633,25 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
         contact?.baton?.ownerId===a.id && contact.baton.age>=0);
       const priority = a.boarding ? .025 : striking ? .08 : a.evac || a.knockedOut || a.limping ? .07 : a.helper ? .065 : a.receiving || a.together ? .12 :
         a.injury || a.eyeSting ? .24 : a.frontRow===0 ? .25 : a.frontRow!=null ? .68 : 1;
-      pose.distance = a.custodyPose ? -2 : pose.beacon ? -1 : Math.min(distance,eye) *
+      pose.distance = a.custodyPose ? -2 : !travelling && a.extinguishing ? -1.5 :
+        pose.beacon ? -1 : !farView && !travelling && a.duel?.flareCue ? -.5 : Math.min(distance,eye) *
         Math.min(priority,involved ? .18 : performing ? .34 : pose.slot ? .72 : 1);
+      // The atlas cannot plant a single boot or link two shoulders.
+      // Keep a nearby pair together in the existing rig budget, using
+      // the patient's distance even when the helper is slightly closer.
+      const patient=a.evac ? live?.[a.evac.patient] : a;
+      if (!travelling && patient?.legHit) {
+        const range=Math.min((patient.x-focus.x)**2+(patient.z-focus.z)**2,
+          (patient.x-camera.position.x)**2+(patient.z-camera.position.z)**2);
+        if (range<14**2) pose.distance=Math.min(pose.distance,-.25+range*.001+(a.evac ? .0001 : 0));
+      }
       order.push(a);
     }
     order.sort((a,b) => poses[a.id].distance - poses[b.id].distance);
     const budget = {civilian: light ? 9 : 16, fnsh: light ? 3 : 7, shqiponjat: 2, operacionalja: 2};
     for (const a of order) {
       const pose = poses[a.id];
-      if ((farView && !pose.beacon && !a.custodyPose) || pose.distance > (light ? 81 : 196)) break;
+      if ((farView && pose.distance>=0) || pose.distance > (light ? 81 : 196)) break;
       if (budget[a.unit] > 0) {
         budget[a.unit]--;
         pose.selected = true;
@@ -655,7 +696,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
         smoothstep(a.together,0,.34) : 0;
       const stumbling = a.state === 'stumble' || a.state === 'recover';
       const custody=cue.custodyPose;
-      const engaged = !!custody || !!a.boarding || cue.dropped || cue.limping || stumbling || !!involved || !!cue.beacon || posing(a.duel) || !!a.duel?.panelHit ||
+      const engaged = !!a.extinguishing || !!cue.panic || !!custody || !!a.boarding || cue.dropped || cue.limping || stumbling || !!involved || !!cue.beacon || posing(a.duel) || !!a.duel?.panelHit ||
         !!(cue.assist || cue.care || a.aiding || a.eyeSting || a.injury || waterFall || a.receiving || steadying || a.careRest);
       const down = calm ? 0 : fallPose(waterFall || a.duel?.fall);
       const fall = calm || down ? 0 : a.state === 'stumble' ? smoothstep(a.stateTime,0,.42) :
@@ -733,6 +774,14 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       if (a.wet || rain) wet.push(group);
       group.position.set(pose.x,floor+(custody?.rise ?? a.boardRise),pose.z);
       group.rotation.set(pitch,yaw,roll,'YXZ');
+      const aid=a.extinguishing;
+      if (aid && !travelling) {
+        const patient=s.crowd.agents[aid.target];
+        if (patient?.duel?.flareCue) {
+          fireKit ??= createFireKit(scene);
+          fireKit.draw(group,patient,aid.spray,camera,calm);
+        }
+      }
       // Test the player-to-lens corridor in camera space. A nearby placard
       // can mask the whole action on a phone even when its owner stands aside.
       const x = pose.x-march.player.x, z = pose.z-march.player.z;
@@ -771,7 +820,9 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
             hideProp,Math.max(a.aiding,.9*steadying),eyes,hurt,a.gait?.cycle,
             a.gait?.landing ? a.gait.lastRun : a.gait?.run,s.mode==='free' ? a : undefined);
         }
-        else actor.animate(entry.elapsed,pose.stride,Math.max(a.shield,flinch,press),0,retreat,a.motion?.cycle,
+        // An injured officer uses one planted boot throughout the rescue.
+        // Keep the underlying walking clip from rocking it onto its toe.
+        else actor.animate(entry.elapsed,cue.legHit ? 0 : pose.stride,Math.max(a.shield,flinch,press),0,retreat,a.motion?.cycle,
           a.motion ? march.elapsed+.37*a.id : undefined);
         entry.hideProp = hideProp;
         entry.elapsed = 0;
@@ -847,6 +898,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
   function dispose() {
     reset();
     fade.dispose();
+    fireKit?.dispose();
     rings.removeFromParent();
     rings.dispose();
     rings.geometry.dispose();

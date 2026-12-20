@@ -6,6 +6,7 @@ import { regroupState, stepRegroup } from './regroup.mjs';
 import { passingState, readPassing, yieldingToPlayer } from './pedestrianFlow.mjs';
 import { conditionStride, noteCollision, tickCondition } from './recovery.mjs';
 import { officerRun } from './officerResponse.mjs';
+import { stepOfficerFire } from './officerFire.mjs';
 import { runClock, stepRun } from './fnshRun.mjs';
 import { rescueState, rescueVelocity, stepRescue, unavailableOfficer } from './evacuation.mjs';
 import { equipmentState } from './equipmentDrops.mjs';
@@ -106,6 +107,7 @@ export function createCrowd(count = 60, seed = 27, tension = 45, district = 0, f
       joining:false, joinAt:0, rush:/** @type {import('./fnshRun.mjs').RunStep | undefined} */ (undefined),
       chanting: false, answerAt: -1, answerTurn: 0, dispersing: false, starBreak: 0, cell: 0, startled: false,
       custodyPose:/** @type {import('./custody.mjs').CustodyPose|null} */(null),
+      extinguishing:/** @type {import('./officerFire.mjs').FireResponse|null} */(null),
       held: false, heldTime: 0, paired: false, fleetSlot: -1, attendingBay:false
     };
   });
@@ -440,13 +442,17 @@ function move(a, frame, dt, free) {
     !a.injury && !a.eyeSting && !fallen && !light ? a.rush : undefined);
   if (run && a.rush) a.surge=0;
   if (run?.role==='yield') a.chanting=a.closing=false;
-  const bay = a.baySide && !a.stance && !run && !a.fallingBack ? visitBay(a,frame) : undefined;
-  if (a.stance || run || a.fallingBack) a.bayIndex = -1;
+  const fire=a.extinguishing;
+  const bay = a.baySide && !a.stance && !run && !a.fallingBack && !fire ? visitBay(a,frame) : undefined;
+  if (a.stance || run || a.fallingBack || fire) a.bayIndex = -1;
   const diverted = a.divert>0 || a.patient!==noPatient || withPeer;
   const target = diverted ? a.helpingGoal : light ?? bay ?? (intent?.moving && !a.scattered &&
     (!a.stance || intent.challenge || intent.mode === 'avoid' || frame.blockers?.contact?.replyId === a.id) ? intent : a.goal);
   let dx = target.x - a.x, dz = target.z - a.z, keepingPace=false;
-  if (a.relocating && !diverted) {
+  if (fire) {
+    dx=fire.x-a.x;
+    dz=fire.z-a.z;
+  } else if (a.relocating && !diverted) {
     dx=a.regroupGoal.x-a.x;
     dz=a.regroupGoal.z-a.z;
   } else if (duel?.withdraw > 0) {
@@ -507,7 +513,8 @@ function move(a, frame, dt, free) {
       !a.helper && !a.injury && !a.eyeSting && !duel?.yieldTime && a.stamina>35) {
     pace+=Math.max(0,2.25-pace)*clamp((gap-1.25)/2,0,1);
   }
-  if (run) pace=run.speed;
+  if (fire) pace=4.55;
+  else if (run) pace=run.speed;
   else if ((a.fallingBack || a.retreating) && !diverted) pace=2.65+.007*a.stamina;
   // A moving cab can outpace the slowest visitor. Close the gap while
   // it's rolling, easing back to a walk before the last step.
@@ -521,7 +528,7 @@ function move(a, frame, dt, free) {
   const mobile = !fallen && !waiting && !a.paired && !duel?.action;
   const arrive = free && !run && canSettle(a,frame) && target===a.goal && !a.surge && !a.closing && !a.dispersing && !a.relocating &&
     !duel?.withdraw && !duel?.yieldTime && !a.stance && !a.passing.remaining;
-  const step = mobile && gap>=.16 ? ease * speed * Math.min(run ? 2.6 : 1.8, pace / gap) *
+  const step = mobile && gap>=.16 ? ease * speed * Math.min(run || fire ? 2.6 : 1.8, pace / gap) *
     (arrive ? Math.min(1,(gap-.16)/.13) : 1) : 0;
   const blend = 1 - Math.exp(-(fallen ? 3.5 : 6.2) * dt);
   // Paired footsteps only after the validated transition into hold.
@@ -533,7 +540,7 @@ function move(a, frame, dt, free) {
   // A stationary walker can take one sideways step. Keep the original
   // goal so they naturally return when Turi has passed.
   const yielding=mobile && yieldingToPlayer(plan);
-  const passing=!run && !a.fallingBack && (step || yielding) && plan.remaining && !diverted && !a.surge && !a.closing && !a.stance
+  const passing=!run && !fire && !a.fallingBack && (step || yielding) && plan.remaining && !diverted && !a.surge && !a.closing && !a.stance
     ? Math.min(1,plan.remaining*6) : 0;
   const forward=step*(1-passing*plan.brake)*(a.motion ? returnStride(a,contact) : 1);
   const lateral=passing*(yielding ? Math.min(1.95,pace*speed) : Math.min(1.28,gap*step*.72));
@@ -543,7 +550,7 @@ function move(a, frame, dt, free) {
   const room=bystander && mobile && !a.helper && !a.injury && !a.eyeSting && !a.careRest &&
     !a.held && !a.distress && !a.scattered && !duel?.yieldTime &&
     leaveRoom(a,frame,yielding && plan.task==='pass' ? .93 : 1.16,dt);
-  if ((a.joining || a.fallingBack || a.retreating || run || room || passing || linked || diverted || waiting || a.careRest || light || bay || visiting || a.attendingBay || a.scattered || a.relocating || a.stance) && frame.blockers) limitStep(a,frame.blockers,dt);
+  if ((fire || a.joining || a.fallingBack || a.retreating || run || room || passing || linked || diverted || waiting || a.careRest || light || bay || visiting || a.attendingBay || a.scattered || a.relocating || a.stance) && frame.blockers) limitStep(a,frame.blockers,dt);
   constrain(a,frame,dt);
 }
 
@@ -654,7 +661,7 @@ function canPress(a, frame) {
   const s = frame.blockers, v = a.duel;
   return s?.session?.mode === 'free' && frame.event !== 'calm' && frame.event !== 'disperse' &&
     s.session.camera?.kind !== 'spectator' && s.session.camera?.kind !== 'overview' &&
-    a.id !== s.contact?.ownerId && !unavailableOfficer(a) && !a.fallingBack && !a.relocating && !a.injury && !a.held && !a.paired && !a.dispersing &&
+    a.id !== s.contact?.ownerId && !a.extinguishing && !unavailableOfficer(a) && !a.fallingBack && !a.relocating && !a.injury && !a.held && !a.paired && !a.dispersing &&
     a.state !== 'stumble' && a.state !== 'recover' && !v?.stun && !v?.fall &&
     !v?.painted && !v?.rejoin && !v?.withdraw && !v?.action;
 }
@@ -750,7 +757,7 @@ function react(a, frame, dt, free) {
   const id = a.side < 0 && a.touching && a.challenge && canPress(a,frame) ? a.nearId : -1;
   a.contactTime = id < 0 ? 0 : id === a.contactId ? a.contactTime + dt : dt;
   a.contactId = id;
-  const ready = !duel?.withdraw && a.unit === 'fnsh' && !a.dispersing && !a.cooldown
+  const ready = !duel?.withdraw && !a.extinguishing && a.unit === 'fnsh' && !a.dispersing && !a.cooldown
     ? (duel?.brain ? duel.guard : Math.max(a.stance,shieldReadiness(a.danger))) : 0;
   a.shield += (ready - a.shield) * (1 - Math.exp(-7 * dt));
   a.stateTime += dt;
@@ -788,7 +795,8 @@ function react(a, frame, dt, free) {
     !a.relocating && !a.injury && !a.eyeSting && !duel?.action && !duel?.brain?.looking &&
     (a.side>0 || !a.closing && !duel?.withdraw && !duel?.reach);
   a.travelling=ordinary && speed2>(a.travelling ? .58**2 : 1.04**2);
-  const facing = a.lightStep && a.lightStep.end > frame.time && speed2 > .23 ? Math.atan2(-a.vx,-a.vz) :
+  const facing = a.extinguishing ? a.extinguishing.yaw :
+    a.lightStep && a.lightStep.end > frame.time && speed2 > .23 ? Math.atan2(-a.vx,-a.vz) :
     a.responding ? Math.atan2(a.x-frame.player.x,a.z-frame.player.z) :
     a.rush && !a.rush.delay && !a.paired && !a.touching && speed2>.23 ? Math.atan2(-a.vx,-a.vz) :
     a.fallingBack && !a.divert && speed2<1 ? Math.PI :
@@ -813,6 +821,7 @@ export function stepCrowd(crowd, frame, dt) {
   if (free) {
     stepRescue(crowd,frame,dt,nearbyActors,openContact);
     stepCustody(frame.blockers ?? frame.recovery,dt);
+    stepOfficerFire(crowd,frame,dt,openContact);
     stepRegroup(crowd,frame,dt,nearbyActors,openContact);
     stepLine(crowd,frame,dt);
     stepGathering(crowd,frame,nearbyActors,openContact);

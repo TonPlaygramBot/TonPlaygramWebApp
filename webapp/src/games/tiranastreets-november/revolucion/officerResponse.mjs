@@ -17,7 +17,7 @@ const watching = s => {
 
 function ready(s,a) {
   const v=a?.duel;
-  return v && a.faction==='police' && !unavailableOfficer(a) && !a.fallingBack && !a.dispersing && !a.relocating &&
+  return v && a.faction==='police' && !a.extinguishing && !unavailableOfficer(a) && !a.fallingBack && !a.dispersing && !a.relocating &&
     !a.paired && !a.held && !a.injury && !a.eyeSting && !a.slipping && !a.distress &&
     a.state!=='stumble' && a.state!=='recover' && a.stamina>=22 && a.balance>22 &&
     !v.withdraw && !v.rejoin && !v.reach && !v.painted && !v.stun && !v.fall &&
