@@ -23,7 +23,9 @@ export class RacePresentation {
     const limit = limits[quality];
     const previous = this.ceiling;
     const native = Math.max(.5, dpr || 1);
-    this.ceiling = Math.min(native, limit.ratio,
+    // A low-DPI display can still resolve thin rails via bounded supersampling.
+    const requested=quality==='high'?Math.max(native,1.5):native;
+    this.ceiling = Math.min(requested, limit.ratio,
       Math.max(.65, Math.sqrt(limit.pixels / Math.max(1, width * height))));
     this.floor = Math.min(this.ceiling, 1);
     // Keep the learned scale on rotation. New races start with a moderate

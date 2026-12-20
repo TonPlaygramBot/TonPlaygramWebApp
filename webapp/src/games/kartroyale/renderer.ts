@@ -53,6 +53,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { isMilitaryVehicle } from './militaryVehicleCatalog.mjs';
 import { KART_ASSETS, cockpitStyle, COCKPIT_URL } from './vehicleAssetConfig.mjs';
 import { loadRacingKartScene, loadRaceModel, loadRacingTuri, raceRigLoads } from './loadRacingKartAsset';
+import {RaceSky,setShadowQuality,trackRaceSun} from './RaceLighting';
 import { RacePresentation, type Quality } from './RacePresentation';
 import { defaultKartForSlot } from './vehicleCatalog.mjs';
 import { prepareVehicleAsset } from './vehicleAssetAdapter';
@@ -313,7 +314,8 @@ export class KartRenderer {
   private skidAt = 0;
   private shadow: T.DirectionalLight;
   private readonly skyFill = new T.HemisphereLight(0xd7eaff, 0x303923, 2.1);
-  private environment: T.WebGLRenderTarget;
+  private environment?: T.WebGLRenderTarget;
+  private raceSky?: RaceSky;
   private visuals = new Map<string, T.Group>();
   private track = makeTrack();
   private racers: Racer[] = [];
@@ -379,8 +381,10 @@ export class KartRenderer {
     this.clearInput();
     this.accumulator = 0;
     // Detach stale render-target handles before Three switches GPU contexts.
+    this.raceSky?.reset(this.scene);
     this.scene.environment = null;
-    this.environment.dispose();
+    this.environment?.dispose();
+    this.environment=undefined;
     this.shadow.shadow.map?.dispose();
     this.shadow.shadow.map = null;
     this.onError(RACE_GRAPHICS_PAUSED);
@@ -404,6 +408,7 @@ export class KartRenderer {
     this.resetPresentation();
     this.last = performance.now();
     this.accumulator = 0;
+    this.raceSky?.restore(this.scene,this.renderer);
     this.graphicsPaused = false;
     this.onError('');
   };
@@ -765,6 +770,7 @@ export class KartRenderer {
   setQuality(q: Quality) {
     this.quality = q;
     this.renderer.shadowMap.enabled = q !== 'performance';
+    setShadowQuality(this.shadow,q,this.renderer.capabilities.maxTextureSize);
     this.cityAt = 0;
     this.resize();
   }
@@ -805,6 +811,8 @@ export class KartRenderer {
     this.garage.visible = true;
     this.resetPresentation();
     this.renderer.toneMappingExposure = 1.03;
+    this.raceSky?.dome.removeFromParent();
+    this.scene.environment=this.environment?.texture??null;
     this.scene.environmentIntensity = .83;
     this.skyFill.color.set(0xdbeaff);this.skyFill.groundColor.set(0x56616a);this.skyFill.intensity=1.62;
     this.shadow.color.set(0xfff1dc);this.shadow.intensity=2.37;
@@ -819,7 +827,7 @@ export class KartRenderer {
     camera.left=camera.bottom=-span;
     camera.right=camera.top=span;
     camera.updateProjectionMatrix();
-    this.shadow.shadow.normalBias=span<4?.006:.035;
+    setShadowQuality(this.shadow,this.quality,this.renderer.capabilities.maxTextureSize);
   }
   private openSprint?:{route:OpenSprintId;driver:OpenDriver;marker?:T.Group;markedGate?:number};
   private branchSprint?:{
@@ -964,6 +972,7 @@ export class KartRenderer {
         new T.Color((i + Math.floor(i / 15)) % 2 ? '#15191c' : '#f1f0e7')
       );
     }
+    checker.receiveShadow=true;
     this.world.add(checker);
     const arch = new T.Group();
     arch.position.set(start.x, surfaceHeight(track,start.x,start.z), start.z);
@@ -976,6 +985,7 @@ export class KartRenderer {
     for (const s of [-1, 1]) {
       const pole = new T.Mesh(new T.BoxGeometry(0.5, 6, 0.6), metal);
       pole.position.set(s * (startWidth / 2 + 1), 3, 0);
+      pole.castShadow=pole.receiveShadow=true;
       arch.add(pole);
     }
     const beam = new T.Mesh(
@@ -983,6 +993,7 @@ export class KartRenderer {
       metal
     );
     beam.position.y = 5.65;
+    beam.castShadow=beam.receiveShadow=true;
     arch.add(beam);
     const canvas = document.createElement('canvas');
     canvas.width = 1024;
@@ -997,6 +1008,7 @@ export class KartRenderer {
       ctx.fillText('TIRANA RACING STREETS', 512, 92);
       const tex = new T.CanvasTexture(canvas);
       tex.userData.ephemeral = true;
+      tex.anisotropy=Math.min(4,this.renderer.capabilities.getMaxAnisotropy());
       tex.colorSpace = T.SRGBColorSpace;
       // Each face points out of the metal beam. A double-sided single
       // plane shows the reverse (mirrored) texture to the starting grid.
@@ -1069,6 +1081,8 @@ export class KartRenderer {
       this.scene.background=new T.Color(this.wetRoad.phase.tint);
       this.scene.fog=new T.FogExp2(this.wetRoad.phase.fog,.0019);
     }
+    this.raceSky??=new RaceSky();
+    this.raceSky.enter(this.scene,this.renderer,nightLighting?'night':this.wetRoad?'rain':'dry');
     this.camera.far = 2800;
     this.garage.visible = false;
     this.garage.removeFromParent();
@@ -1816,6 +1830,7 @@ export class KartRenderer {
       this.camera.updateProjectionMatrix();
     } else {
       if (!this.paused && (this.state !== 'finished'||this.localReplay)) this.motionTime += dt;
+      this.raceSky?.update(this.motionTime,this.presentation.battery,this.reducedMotion);
       this.wetRoad?.update(this.motionTime,!this.reducedMotion&&this.quality!=='performance');
       const beforePhysics=this.time;
       if (!this.paused) {
@@ -2145,8 +2160,7 @@ export class KartRenderer {
           driver,
           this.wetRoad?.sampleWater
         );
-        this.shadow.position.set(viewer.x + 14, (viewer.groundY||0)+25, viewer.z + 12);
-        this.shadow.target.position.set(viewer.x, viewer.groundY||0, viewer.z);
+        trackRaceSun(this.shadow,viewer.x,viewer.groundY||0,viewer.z);
         if (now - this.uiAt > 90) {
           this.uiAt = now;
           this.onFrame({
@@ -2267,6 +2281,8 @@ export class KartRenderer {
     this.itemEffects?.dispose();this.itemEffects=null;
     this.effects?.dispose();
     this.scenery?.dispose();
+    this.raceSky?.dispose(this.scene);
+    this.shadow.dispose();
     if (!this.world.parent) this.release(this.world,true);
     if (!this.garage.parent) this.release(this.garage,true);
     this.release(this.scene, true);
@@ -2277,7 +2293,7 @@ export class KartRenderer {
     this.kartLowModels.forEach((model) => this.release(model, true));
     this.textures.forEach((t) => t.dispose());
     this.textures.clear();
-    this.environment.dispose();
+    this.environment?.dispose();
     this.relief.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
