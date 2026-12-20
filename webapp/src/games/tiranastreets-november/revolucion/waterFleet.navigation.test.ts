@@ -220,6 +220,31 @@ it('reuses a single condition mesh per vehicle while preserving independent lamp
   shadow.geometry.dispose(); shadow.material.dispose();
 });
 
+it('shows each of six Flaka contacts on one mesh and clears all marks after service', () => {
+  const {fleet,shadow}=fixture();
+  const [tank]=createTrucks(0);
+  let count=0;
+  for (let shot=1;shot<=6;shot++) {
+    tank.flareContacts.push(shot);
+    if (shot===6) {
+      tank.energy=0;
+      suspendTruck(tank,[]);
+    }
+    fleet.update(shot,true,false,[tank]);
+    const marks=meshes(fleet[tank.model]).filter(m=>m.name==='Free Protest · vehicle condition');
+    expect(marks).toHaveLength(1);
+    expect(marks[0].visible).toBe(true);
+    expect(marks[0].geometry.drawRange.count).toBeGreaterThan(count);
+    count=marks[0].geometry.drawRange.count;
+  }
+  moveTrucks([tank],tank.recovery);
+  fleet.update(7,true,false,[tank]);
+  expect(fleet[tank.model].getObjectByName('Free Protest · vehicle condition')!.visible).toBe(false);
+  fleet.dispose();
+  shadow.geometry.dispose();
+  shadow.material.dispose();
+});
+
 it('fades the remaining water splash and settles suspension before a service departure', () => {
   const {fleet, shadow} = fixture();
   const trucks = createTrucks(0, 4);

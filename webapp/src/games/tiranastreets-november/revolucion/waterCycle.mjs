@@ -8,6 +8,9 @@ const refillSeconds = 9;
 // Free Protest. One whole-vehicle arcade meter, independent of the water
 // supply, campaign retirements and the artwork on each individual mesh.
 export const truckCapacity = 5;
+// Count Turi's direct contacts separately from ordinary marks and group
+// rounds. Each truck keeps at most one service cycle's worth of shot IDs.
+export const flareLimit = 6;
 export const truckFlashSeconds = .38;
 export const serviceRestSeconds = 4;
 export const serviceSeconds = serviceRestSeconds + 2 * travelSeconds + 12;
@@ -15,6 +18,10 @@ export const serviceSeconds = serviceRestSeconds + 2 * travelSeconds + 12;
 export function truckStatus(t) {
   if (t.painted) return 'Me bojë';
   if (t.recovery > 0) return 'Rikthim ' + Math.ceil(t.recovery) + 's';
+  if (t.flareContacts?.length && t.energy) {
+    const wear=t.energy<truckCapacity ? ' · '+t.energy+'/'+truckCapacity : '';
+    return 'Flaka ' + t.flareContacts.length + '/' + flareLimit + wear;
+  }
   return t.energy ? t.energy + '/' + truckCapacity : 'Jashtë loje';
 }
 
@@ -55,6 +62,7 @@ export function createTrucks(stage, district = -1) {
     homeZ: bay.z, colour: 0, painted: false, energy: truckCapacity,
     guardRun: /** @type {{span:number,start:number,progress:number,back:boolean}|null} */ (null),
     recovery: 0, exitZ: bay.z, scored: false, lastRound: -1, lastVolley: -1, flash: 0,
+    flareContacts: /** @type {number[]} */ ([]),
     glassHits: /** @type {import('./parkedVan.mjs').GlassContact[]} */ ([]),
     glassTime: 0,
     water: 1, flowAge: 0, travelAge: 0,
@@ -99,9 +107,12 @@ function drain(truck, age) {
 
 // Alternate available vehicles, beginning with the first one along the route.
 // The location of the player and the crowd never changes the schedule.
+export function readyTruck(t) {
+  return !t.reserveUnit && !t.offStreet && t.visible!==false && !t.painted && !t.recovery &&
+    !t.guardRun && t.state === 'parked' && t.water > 0 && t.energy>0;
+}
 export function nextTruck(trucks, previous) {
-  const ready = trucks.filter(t => !t.reserveUnit && !t.offStreet && t.visible!==false &&
-    !t.guardRun && t.state === 'parked' && t.water > 0);
+  const ready = trucks.filter(readyTruck);
   if (previous) return ready.find(t => t.model !== previous) ?? ready[0];
   return ready.sort((a, b) => b.homeZ - a.homeZ)[0];
 }
@@ -156,6 +167,7 @@ export function serviceTruck(t, remaining) {
     t.state = 'parked';
     t.water = 1;
     t.energy = truckCapacity;
+    if (t.flareContacts) t.flareContacts.length=0;
     if (t.glassHits) t.glassHits.length=0;
     t.reserve = 0;
     t.z = t.homeZ;

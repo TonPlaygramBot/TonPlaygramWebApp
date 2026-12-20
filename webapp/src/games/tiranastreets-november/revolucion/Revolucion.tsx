@@ -21,6 +21,7 @@ import { KartPrompt, RideControls } from './RideControls';
 import { rideHUD } from './cityRide.mjs';
 import { continueTour, walkOut } from './cityTour.mjs';
 import { begin, joinTour, step } from './campaign.mjs';
+import { flareLimit, truckCapacity } from './waterCycle.mjs';
 import { arrestTime, warningTime } from './contact.mjs';
 import { supportUnits, unitSizes } from './formation.mjs';
 import { createStreet } from './scene';
@@ -59,15 +60,17 @@ const tankLabels: Record<TankReading['state'], string> = {
 const movementKeys = new Set(['KeyA', 'KeyD', 'KeyW', 'KeyS', 'ArrowLeft', 'ArrowRight', 'ArrowUp',
   'ArrowDown', 'ShiftLeft', 'ShiftRight', 'KeyE', 'Space', 'KeyI', 'KeyJ', 'KeyK', 'KeyL']);
 
-type TankReading = Pick<March['trucks'][number], 'model' | 'state' | 'water' | 'energy' | 'painted'>;
-const tankReadings = (trucks: March['trucks']) => trucks.filter(t => !t.reserveUnit).map(({model, state, water, energy, painted}) => ({model, state, water, energy, painted}));
+type TankReading = Pick<March['trucks'][number], 'model' | 'state' | 'water' | 'energy' | 'painted'> & { flares:number };
+const tankReadings = (trucks: March['trucks']) => trucks.filter(t => !t.reserveUnit)
+  .map(({model, state, water, energy, painted, flareContacts}) => ({model, state, water, energy, painted, flares:flareContacts.length}));
 
 function TankLevels({trucks, preview}: {trucks: TankReading[], preview?: keyof typeof truckNames}) {
   return <div className="rv-water-levels">
-    {trucks.map(({model, state, water, energy, painted}) => {
+    {trucks.map(({model, state, water, energy, painted, flares}) => {
       if (preview && preview !== 'pair' && preview !== 'leak' && preview !== model) return null;
       const level = Math.round(water * 100);
-      const condition = !preview && (painted ? 'Bojë' : energy < 5 && energy > 0 ? energy + '/5' : '');
+      const condition = !preview && (painted ? 'Bojë' : !energy ? '' : flares ? 'F ' + flares + '/' + flareLimit :
+        energy < truckCapacity ? energy + '/' + truckCapacity : '');
       return <div key={model} role="meter" data-state={state} aria-valuenow={level}
         aria-valuemin={0} aria-valuemax={100} aria-label={model + ' truck water · ' + tankLabels[state] + (condition ? ' · ' + condition : '')}>
         <Truck size={16} fill={model === 'white' ? '#f6fbff' : '#080b12'} aria-hidden="true" />

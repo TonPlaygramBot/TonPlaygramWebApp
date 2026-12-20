@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { truckCapacity, truckFlashSeconds, type createTrucks } from './waterCycle.mjs';
+import { flareLimit, truckCapacity, truckFlashSeconds, type createTrucks } from './waterCycle.mjs';
 
 type Truck = ReturnType<typeof createTrucks>[number];
 
@@ -26,21 +26,21 @@ export function createTruckCondition(tanker: boolean, originZ: number) {
   const front = tanker ? -3.464 : -3.274;
   const rear = tanker ? 3.31 : 3.121;
   // Interleave each panel's four copies. Dim the spent segments together.
-  for (let j = 0; j < truckCapacity; j++) {
-    const k = j - (truckCapacity - 1) / 2;
+  for (let j = 0; j < flareLimit; j++) {
+    const k = j - (flareLimit - 1) / 2;
     for (const sign of [-1,1]) {
       plate(sign*side, level, 1.1 - sign*k*.32, sign*Math.PI/2, .137, .059, .036, 0, 0xffffff);
     }
     plate(-k*.22, 1.338, front, Math.PI, .095, .049, .027, 0, 0xffffff);
     plate(k*.22, 1.698, rear, 0, .095, .049, .027, 0, 0xffffff);
   }
-  for (let i = 0; i < truckCapacity; i++) {
+  for (let i = 0; i < flareLimit; i++) {
     starts.push(vertices.length / 3);
     const tilt = i % 2 ? .064 : -.046;
     for (const sign of [-1, 1]) {
-      const seed = (i*3 + sign + 1) % truckCapacity;
+      const seed = (i*5 + sign + 1) % flareLimit;
       const z = .08 + seed*.51;
-      const y = level + .25 + .068*((3*i+2) % truckCapacity);
+      const y = level + .25 + .068*((5*i+2) % flareLimit);
       const yaw = sign*Math.PI/2;
       for (let j = 0; j < 3; j++) {
         const width = .22 - j*.042;
@@ -67,14 +67,17 @@ export function createTruckCondition(tanker: boolean, originZ: number) {
   return {
     mesh,
     update(tank: Truck | undefined, reduced: boolean) {
-      const live = tank && !tank.painted ? tank.energy : truckCapacity;
-      mesh.visible = live < truckCapacity;
+      // A direct Flaka mark spends one of six bands. Ordinary damage
+      // retains the separate five-point gauge, scaled onto the same mesh.
+      const live = !tank || tank.painted ? flareLimit : Math.min(
+        flareLimit-tank.flareContacts.length, Math.ceil(flareLimit*tank.energy/truckCapacity));
+      mesh.visible = live < flareLimit;
       if (!mesh.visible || !tank) return;
       if (previous !== live) {
         previous = live;
-        geometry.setDrawRange(0,starts[truckCapacity-live]);
-        const band = starts[0] / truckCapacity;
-        for (let i = 0; i < truckCapacity; i++) {
+        geometry.setDrawRange(0,starts[flareLimit-live]);
+        const band = starts[0] / flareLimit;
+        for (let i = 0; i < flareLimit; i++) {
           colour.setHex(i < live ? (live > 2 ? 0xffbb2c : 0xff5327) : live ? 0x231c20 : 0xc32c27);
           for (let j = i * band; j < (i+1) * band; j++) rgb.setXYZ(j,colour.r,colour.g,colour.b);
         }

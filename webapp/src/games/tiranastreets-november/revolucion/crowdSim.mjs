@@ -12,6 +12,7 @@ import { keepInLane, shieldReadiness } from './streetLayout.mjs';
 import { avoidWave, noPatient, volunteerState } from './fieldTeams.mjs';
 import { keepByVan } from './newsroom.mjs';
 import { waterContact } from './waterCycle.mjs';
+import { waterImpact } from './waveCue.mjs';
 import { clearPath } from './arcadePhysics.mjs';
 import { readLightCues, lightTarget, limitStep } from './crowdLights.mjs';
 import { assignPosts, bayWeight, crowdCount, crowdLayout, gatheringUnit, officerCount } from './crowdLayout.mjs';
@@ -325,12 +326,16 @@ function senseStreet(a, frame, dt) {
     if (h.type === 'water') {
       const hit = waterContact(a, h, size);
       if (hit !== 'dry') a.wet = 3.6;
+      if (h.directed) {
+        if (hit==='slip' && waterImpact(frame.blockers,a,h)) slip=true;
+        continue;
+      }
       if (hit === 'slip') {slip = true; lateral = a.x-h.x;}
     } else if (((a.x - h.x) / size.width) ** 2 + ((a.z - h.z) / size.depth) ** 2 <= 1) {
       a.distress = .64;
     }
   }
-  if (slip && !a.slipping && !a.cooldown) {
+  if (slip && !a.slipping && !a.cooldown && a.slipAge!==0) {
     a.impact = 100;
     a.vz += 2.4;
     if (frame.blockers?.session?.field) {

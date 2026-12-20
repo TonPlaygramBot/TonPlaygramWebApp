@@ -48,7 +48,8 @@ test('interleaved support and player displays each have an independent cap per u
   hit(s,'nova',1,wave);
   assert.equal(s.trucks[1].energy,4);
   for (let i=0; i<7; i++) hit(s,'flare',0,{author,group:true,round:6});
-  assert.equal(t.energy,2);
+  assert.equal(t.energy,3);
+  assert.equal(t.flareContacts.length,0);
   assert.equal(s.duel.zones.length,1);
   assert.equal(s.duel.zones[0].author,author);
   for (let i=0; i<8; i++) hit(s,'bloom',0,{author,group:true,round:7});
@@ -57,8 +58,21 @@ test('interleaved support and player displays each have an independent cap per u
   assert.equal(hit(s,'chalk',0,{author:-1,group:true,round:8}),false);
   hit(s,'chalk',0,{author,group:true,round:9});
   hit(s,'chalk',0,{author,group:true,round:10});
+  hit(s,'chalk',0,{author,group:true,round:11});
   assert.equal(t.energy,0);
   assert.equal(s.duel.score,0);
+});
+
+test('prior ordinary wear remains visible and does not lower the six distinct Flaka requirement',()=>{
+  const s=play(), t=s.trucks[0];
+  hit(s,'chalk');
+  hit(s,'chalk');
+  for (let i=0;i<5;i++) hit(s,'flare');
+  assert.equal(t.energy,1);
+  assert.equal(truckStatus(t),'Flaka 5/6 · 1/5');
+  hit(s,'flare');
+  assert.equal(t.state,'offline');
+  assert.equal(s.duel.score,1);
 });
 
 test('only the affected unit cancels water; the parked twin recovers in place without taking a turn',()=>{
