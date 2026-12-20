@@ -13,7 +13,8 @@ function closest(racers: Racer[], player: Racer) {
   let a = 38 * 38, b = a;
   for (const r of racers) {
     if (r === player || r.disconnected || r.retired || r.finished) continue;
-    const d = (r.x - player.x) ** 2 + (r.z - player.z) ** 2;
+    const height = (r.groundY || 0) + (r.jumpHeight || 0) - (player.groundY || 0) - (player.jumpHeight || 0);
+    const d = (r.x - player.x) ** 2 + (r.z - player.z) ** 2 + height ** 2;
     if (d < a) {
       second = first; b = a;
       first = r; a = d;
@@ -40,8 +41,7 @@ function buildRig(c: AudioContext, muted: boolean) {
     const gain = c.createGain();
     gain.gain.value = 0;
     node.connect(gain);
-    if (pan) { gain.connect(pan); pan.connect(master); }
-    else gain.connect(master);
+    gain.connect(pan ?? master);
     gains.push(gain);
     return gain.gain;
   };
@@ -63,12 +63,6 @@ function buildRig(c: AudioContext, muted: boolean) {
   tone(8.3, 'sine').connect(vibration);
   vibration.connect(engine.detune);
   const whine = tone(100, 'triangle'), whineLevel = output(whine);
-  const rivals = Array.from({length: 2}, () => {
-    const osc = tone(38, 'triangle');
-    const pan = c.createStereoPanner?.();
-    return {osc, level: output(osc, pan), pan, id: ''};
-  });
-
   const noise = c.createBuffer(1, c.sampleRate, c.sampleRate);
   const buffer = noise.getChannelData(0);
   let seed = 7141;
@@ -76,8 +70,8 @@ function buildRig(c: AudioContext, muted: boolean) {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     buffer[i] = seed / 2147483648 - 1;
   }
-  // Independent phases and rates keep the five bands from moving in unison.
-  const band = (hz: number, q: number, offset: number) => {
+  // Independent phases and rates keep the bands from moving in unison.
+  const band = (hz: number, q: number, offset: number, pan?: StereoPannerNode) => {
     const source = c.createBufferSource(), eq = c.createBiquadFilter();
     source.buffer = noise;
     source.loop = true;
@@ -88,8 +82,19 @@ function buildRig(c: AudioContext, muted: boolean) {
     source.connect(eq);
     source.start(0, offset);
     loops.push(source);
-    return {level: output(eq), hz: eq.frequency, q: eq.Q};
+    return {level: output(eq, pan), hz: eq.frequency, q: eq.Q};
   };
+  // One panner per rival carries both the exhaust note and the air
+  // displaced by an overtake. The same voices cover the entire field.
+  const rivals = Array.from({length: 2}, (_, i) => {
+    const osc = tone(38, 'triangle'), eq = c.createBiquadFilter();
+    eq.type = 'lowpass';
+    osc.connect(eq);
+    const pan = c.createStereoPanner?.();
+    pan?.connect(master);
+    const rush = band(900, .72, i ? .68 : .26, pan);
+    return {osc, level: output(eq, pan), cutoff: eq.frequency, rush, pan, id: ''};
+  });
   const tire = band(1750, 2.8, 0), wind = band(380, .7, .18),
     intake = band(210, .8, .37), road = band(620, .45, .58), grit = band(1600, 1.25, .81);
 
@@ -105,7 +110,7 @@ export class KartAudio {
   private rig: Rig | null = null;
   private family?: Motor;
   private waves = new Map<Motor, PeriodicWave>();
-  private transients = new Set<AudioScheduledSourceNode>();
+  private transients = new Map<AudioScheduledSourceNode, GainNode>();
   private cueFrame: CueFrame | null = null;
   private lastShift = 0;
   private lastGear = 1;
@@ -113,6 +118,7 @@ export class KartAudio {
   private wasAirborne = false;
   private lastImpact = 0;
   private lastBoost = 0;
+  private lastCorner = 0;
   private wasBoosting = false;
   private lastCombatShot = 0;
   private lastExplosion = 0;
@@ -138,6 +144,7 @@ export class KartAudio {
   setMuted(m: boolean) {
     this.muted = m;
     if (this.context && this.rig) {
+      if (m) this.releaseEffects();
       this.rig.master.gain.setTargetAtTime(m ? 0 : masterLevel, this.context.currentTime, .025);
     }
   }
@@ -164,8 +171,9 @@ export class KartAudio {
     }
 
     // HUD snapshots are sparse. The audio clock smooths the spaces between them.
-    r.engine.frequency.setTargetAtTime(mix.pitch, now, .046);
-    r.engineLevel.setTargetAtTime(mix.engine, now, .035);
+    const shifting = mix.family !== 'electric' && (frame.powertrain?.shift || 0) > 0;
+    r.engine.frequency.setTargetAtTime(mix.pitch, now, shifting ? .023 : .046);
+    r.engineLevel.setTargetAtTime(mix.engine, now, shifting ? .012 : .035);
     r.filter.frequency.setTargetAtTime(mix.filter, now, .065);
     r.vibration.gain.setTargetAtTime(mix.flutter, now, .09);
     r.whine.frequency.setTargetAtTime(mix.whineHz, now, .072);
@@ -191,10 +199,16 @@ export class KartAudio {
       voice.id = n?.id || '';
       if (n && player) {
         const pass = rivalMix(player, n);
-        voice.pan?.pan.setTargetAtTime(pass.pan, now, .07);
+        voice.pan?.pan.setTargetAtTime(pass.pan, now, .043);
         voice.osc.frequency.setTargetAtTime(pass.pitch, now, .053);
         voice.level.setTargetAtTime(pass.volume, now, .07);
-      } else voice.level.setTargetAtTime(0, now, .08);
+        voice.cutoff.setTargetAtTime(pass.cutoff, now, .053);
+        voice.rush.level.setTargetAtTime(pass.rush, now, .037);
+        voice.rush.hz.setTargetAtTime(pass.rushHz, now, .06);
+      } else {
+        voice.level.setTargetAtTime(0, now, .08);
+        voice.rush.level.setTargetAtTime(0, now, .049);
+      }
     });
 
     // Snapshot counters also exist in online sessions. Do not replay stale
@@ -221,8 +235,11 @@ export class KartAudio {
     const shift = frame.powertrain?.shiftId || 0, gear = frame.powertrain?.gear || 1;
     if (live && shift > this.lastShift && mix.family !== 'electric') {
       const up = gear > this.lastGear;
-      this.burst(.066, .086, up ? 810 : 540);
-      this.tone(up ? 168 : 86, .108, .091, up ? 63 : 155);
+      // Shape a short cut or a rev-matched blip around the current rpm.
+      const exhaust = mix.pitch * 2;
+      this.burst(.065, up ? .072 : .055, up ? 810 : 540);
+      this.tone(up ? exhaust * 1.7 : exhaust * .63, up ? .079 : .12,
+        up ? .064 : .078, up ? exhaust * .7 : exhaust * 1.14);
     }
     this.lastShift = shift;
     this.lastGear = gear;
@@ -235,7 +252,17 @@ export class KartAudio {
     this.wasAirborne = !!frame.airborne;
     if (live && frame.impactId > this.lastImpact) this.crash(Math.max(0, Math.min(1, frame.impact || 0)), frame.impactMaterial);
     this.lastImpact = frame.impactId;
-    if (live && (frame.boostEvent > this.lastBoost || (mix.surge && !this.wasBoosting))) {
+    // A clean corner refills the tank. Reserve the acceleration rush for
+    // actual boost and let the reward ring rise with the first three tiers.
+    const corner = frame.cornerCue?.bonus ? frame.cornerCue.count : 0;
+    const award = live && corner && corner !== this.lastCorner && frame.boostEvent > this.lastBoost;
+    this.lastCorner = corner;
+    if (award) {
+      const note = corner === 1 ? 523 : corner === 2 ? 659 : 784;
+      this.tone(note, .094, .045, note);
+      this.tone(note * 1.5, .16, .034, note * 1.5, .067);
+    }
+    if (live && (frame.boostEvent > this.lastBoost + (award ? 1 : 0) || (mix.surge && !this.wasBoosting))) {
       this.burst(.36, .09, 1950);
       this.tone(158, .33, .063, 680);
       if (!frame.freeRoam) this.tone(784, .19, .042, 988, .085);
@@ -272,8 +299,23 @@ export class KartAudio {
     if (!this.context || !this.rig) return;
     const now = this.context.currentTime;
     for (const g of this.rig.gains) g.gain.setTargetAtTime(0, now, .025);
-    for (const source of this.transients) {
-      try { source.stop(); } catch {}
+    this.releaseEffects();
+  }
+
+  private releaseEffects() {
+    const now = this.context?.currentTime || 0;
+    for (const [source, gain] of this.transients) {
+      // Fade impacts at their current envelope value before cutting audio.
+      // Also stop delayed notes that have not started yet.
+      const level = gain.gain;
+      if (level.cancelAndHoldAtTime) level.cancelAndHoldAtTime(now);
+      else {
+        const value = level.value;
+        level.cancelScheduledValues?.(now);
+        level.setValueAtTime(value, now);
+      }
+      level.linearRampToValueAtTime(0, now + .008);
+      try { source.stop(now + .009); } catch {}
     }
     this.transients.clear();
   }
@@ -287,7 +329,7 @@ export class KartAudio {
     if (filter) { source.connect(filter); filter.connect(g); }
     else source.connect(g);
     g.connect(this.rig!.master);
-    this.transients.add(source);
+    this.transients.set(source, g);
     source.onended = () => {
       this.transients.delete(source);
       source.disconnect();
@@ -336,6 +378,7 @@ export class KartAudio {
         try { s.stop(); } catch {}
         s.disconnect();
       }
+      for (const rival of this.rig.rivals) rival.pan?.disconnect();
       this.rig.master.disconnect();
       this.rig.limiter.disconnect();
     }

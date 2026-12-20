@@ -67,6 +67,32 @@ describe('race drivetrain', () => {
     expect(rivalMix(racer({yaw:Math.PI}),racer({x:-1,z:0})).pan).toBeLessThan(0);
     expect(rivalMix(player,racer({x:40})).volume).toBe(0);
   });
+
+  it('loads the intake on the grid, cuts it on a shift and feeds it back before the clutch closes', () => {
+    const staged = driveMix(frame({countdown:1}),racer());
+    const idle = driveMix(frame({countdown:1,throttle:0}),racer());
+    expect(staged.intake).toBeGreaterThan(idle.intake);
+    expect(staged.engine).toBeGreaterThan(idle.engine);
+    expect(driveMix(frame({countdown:1}),racer({kartId:'photon'})).intake).toBe(0);
+    const load = (shift:number) => driveMix(frame({powertrain:{gear:3,shift,shiftId:3,rpm:5500}}),racer()).engine;
+    expect(load(.14)).toBeLessThan(load(.04));
+    expect(load(.04)).toBeLessThan(load(0));
+    expect(driveMix(frame({retired:true}),racer()).intake).toBe(0);
+  });
+
+  it('makes a close pass audible on the correct side and respects drift and road height', () => {
+    const player = racer(), rival = racer({x:2,speed:39,velocityYaw:0});
+    const pass = rivalMix(player,rival);
+    expect(pass.pan).toBeLessThan(-.5);
+    expect(pass.rush).toBeGreaterThan(.1);
+    expect(rivalMix(player,{...rival,z:6}).rush).toBeLessThan(pass.rush);
+    expect(rivalMix(player,{...rival,z:-4}).rushHz).toBeGreaterThan(rivalMix(player,{...rival,z:4}).rushHz);
+    expect(rivalMix(player,{...rival,groundY:5}).rush).toBe(0);
+    expect(rivalMix(player,{...rival,speed:player.speed,yaw:1}).rush).toBe(0);
+    expect(rivalMix(player,{...rival,velocityYaw:Math.PI/2}).pitch).toBeLessThan(pass.pitch);
+    expect(rivalMix(player,{...rival,kartId:'ooli'}).cutoff).toBeLessThan(pass.cutoff);
+    expect(rivalMix(player,{...rival,z:40,speed:60}).rushHz).toBeGreaterThan(0);
+  });
 });
 
 function param() {
@@ -93,6 +119,56 @@ class TestAudio {
 afterEach(()=>vi.unstubAllGlobals());
 
 describe('Web Audio lifecycle', () => {
+  it('reserves the turbo cue for acceleration and plays the streak once per corner', () => {
+    const ctx=new TestAudio();
+    vi.stubGlobal('AudioContext', function(){return ctx;});
+    const sound = new KartAudio();
+    sound.unlock();
+    const loops = ctx.sources.length;
+    sound.update(frame(),true);
+    const award=frame({time:2,boostEvent:1,cornerCue:{count:1,bonus:6}});
+    sound.update(award,true);
+    sound.update({...award,time:2.1},true);
+    expect(ctx.sources).toHaveLength(loops+2);
+    expect(ctx.sources[loops].frequency.setValueAtTime).toHaveBeenCalledWith(523,0);
+    sound.update({...award,boostEvent:2,time:2.2,turbo:1},true);
+    expect(ctx.sources).toHaveLength(loops+5);
+    const tier2=frame({time:3,boostEvent:3,cornerCue:{count:2,bonus:9},turbo:.2});
+    sound.update(tier2,true);
+    expect(ctx.sources).toHaveLength(loops+7);
+    expect(ctx.sources[loops+5].frequency.setValueAtTime).toHaveBeenCalledWith(659,0);
+    sound.setMuted(true);
+    expect(ctx.sources[loops+6].stop).toHaveBeenLastCalledWith(.009);
+    sound.update(tier2,false);
+    sound.setMuted(false);
+    sound.update(tier2,true);
+    expect(ctx.sources).toHaveLength(loops+7);
+    sound.destroy();
+  });
+
+  it('shares two spatial voices through close passes and releases both at teardown', () => {
+    const pans:ReturnType<typeof param>[]=[];
+    const ctx=Object.assign(new TestAudio(),{createStereoPanner:()=>{
+      const pan=param();
+      pans.push(pan);
+      return {...node(),pan};
+    }});
+    vi.stubGlobal('AudioContext', function(){return ctx;});
+    const sound = new KartAudio();
+    sound.unlock();
+    const loops=ctx.sources.length;
+    const left=racer({x:2,speed:39,id:'left'}), right=racer({x:-3,speed:36,id:'right'});
+    for(let i=-5;i<7;i++){
+      sound.update(frame({time:2+i/10,racers:[racer(),{...left,z:i},{...right,z:-i*.5}]}),true);
+    }
+    expect(pans).toHaveLength(2);
+    expect(ctx.sources).toHaveLength(loops);
+    expect(pans[0].setTargetAtTime.mock.calls.every(([pan])=>pan>0)).toBe(true);
+    expect(pans[1].setTargetAtTime.mock.calls.every(([pan])=>pan<0)).toBe(true);
+    sound.destroy();
+    expect(ctx.sources.every(source=>source.stop.mock.calls.length)).toBe(true);
+  });
+
   it('keeps a fixed driving graph, caps simultaneous effects and suppresses duplicate events across pauses', () => {
     const ctx=new TestAudio();
     vi.stubGlobal('AudioContext', function(){return ctx;});
