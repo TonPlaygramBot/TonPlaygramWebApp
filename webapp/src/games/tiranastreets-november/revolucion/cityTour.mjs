@@ -113,7 +113,7 @@ export function walkOut(s, destination = -1) {
     Object.assign(s.duel.light,startLight());
     s.feedback = createResponse();
     u.camera.focusLoad = 0;
-    s.chanting = u.action = u.guard = u.push = false;
+    s.chanting = u.calling = u.action = u.guard = u.push = false;
     u.dash = u.dashX = u.dashY = u.cooldown = u.pushTime = u.impact = 0;
     s.stagger = s.blur = s.gearNoticeTime = s.noticeTime = 0;
     s.view.held = undefined;
@@ -194,12 +194,14 @@ export function scoreTour(s,dt=0) {
   const previous=t.contest?.zones[i].owner;
   if (!decideDistrict(s,!!calls || s.duel.score>=actionGoal,dt)) {
     if (!previous && t.contest?.zones[i].owner==='police') {
+      if (u.calling) u.calling = u.action = s.chanting = false;
       s.notice=districts[i].short+' · Zona e policisë · Rigrupohu';
       s.noticeTime=3;
       if (!s.outcome) s.events.push('clashCounter');
     }
     return;
   }
+  if (u.calling) u.calling = u.action = s.chanting = false;
   t.completed.push(i);
   // One refill per district, never on repeat entries.
   if (s.duel.score >= actionGoal) {

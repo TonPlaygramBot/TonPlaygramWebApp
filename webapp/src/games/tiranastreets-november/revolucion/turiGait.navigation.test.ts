@@ -318,3 +318,30 @@ it('holds a sidestep through duplicate frames and reverses a turn on the same su
   expect(sample(dt,0,true,true).transfer).toBe(0);
   expect(sample(dt,0,false,false).transfer).toBe(0);
 });
+
+it('keeps Turi grounded through both call accents and releases the raised hand after an interruption',async()=>{
+  loadLocalAssets();
+  const {actor,point}=await avatar(), rest=await avatar();
+  try {
+    for(let i=0;i<40;i++) {
+      actor.animate(1/60,0,false);
+      rest.step(0);
+    }
+    const samples:number[]=[];
+    for(let i=0;i<=120;i++) {
+      actor.animate(1/60,0,true,false,-1,-1,-1,false,-1,false,0,-1,false,0,undefined,null,0,0,i/120);
+      rest.step(0);
+      if(i%30===0) samples.push(point('righthand').y-point('rightarm').y);
+      expect(point('righttoebase').distanceTo(rest.point('righttoebase'))).toBeLessThan(.035);
+    }
+    expect(Math.min(samples[1],samples[3])-samples[2]).toBeGreaterThan(.065);
+    for (let i=0;i<60;i++) {
+      actor.animate(1/60,0,false);
+      rest.step(0);
+    }
+    expect(point('righthand').distanceTo(rest.point('righthand'))).toBeLessThan(.025);
+  } finally {
+    actor.dispose();
+    rest.actor.dispose();
+  }
+},20_000);
