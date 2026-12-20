@@ -8441,6 +8441,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
     });
 
     state.startPads = updatedPads;
+    cameraTurnStateRef.current.framing?.setRails(dice, dice.userData.railPositions, updatedPads);
   }, [activePlayerCount]);
 
   const configureDiceAnchors = useCallback(
