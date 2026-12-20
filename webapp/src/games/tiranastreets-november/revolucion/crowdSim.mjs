@@ -165,6 +165,19 @@ function stepBarrier(crowd, frame, dt) {
   }
 }
 
+// The director can still say "gather" during a local exchange. Slowing
+// the front row twice (at the slot and on the final step) breaks a live
+// approach. Keep the relaxed gait behind them and when calm returns.
+const frontRow = a => a.depth < 1.1;
+function canSettle(a, frame) {
+  const duel = frame.blockers?.duel;
+  if (!frontRow(a) || frame.event === 'calm' || !duel?.engaged) return true;
+  // Engaged persists for the whole district. Only follow an active cue
+  // and allow a single encounter to finish before resuming idle sway.
+  const until = duel.chorus?.until;
+  return !duel.player?.action && (!until || frame.time > until + 3);
+}
+
 // Each character has an independent destination on the street, a walking pace,
 // and a different phase of the chant. The two groups meet at the event focus.
 function decide(a, frame, distance2, dt, free) {
@@ -193,10 +206,10 @@ function decide(a, frame, distance2, dt, free) {
   const tense = a.tension > 72 && (!free || engaged || frame.tension > 72);
   const close = !a.scattered && !a.helper && !a.injury && !a.eyeSting && !a.dispersing && event !== 'calm' && (event === 'clash' || tense ||
     follow || free && chorus?.until > time && chorus.contacts >= 2);
-  a.closing = close && (!free || a.depth < 1.1 && a.balance > 25 && a.stamina > 25 &&
+  a.closing = close && (!free || frontRow(a) && a.balance > 25 && a.stamina > 25 &&
     !a.duel?.rejoin && !a.regroup && (reply > .5 || Math.cos(1.45*a.offset + .58*time) > .13));
   const grouping = event === 'gather' || event === 'arrival';
-  const settled = free && !a.dispersing && !a.closing && !a.scattered &&
+  const settled = free && canSettle(a,frame) && !a.dispersing && !a.closing && !a.scattered &&
     (event==='gather' || event==='chant' || event==='calm');
   const spread = a.dispersing ? 1.21 : settled && !police ? 1.04 : grouping ? .89 : 1;
   const spacing = event === 'march' ? (free ? 1.74 : 1.04) : (free ? 2.04 : 1.72);
@@ -437,7 +450,7 @@ function move(a, frame, dt, free) {
   // ease to a stop for the last step of care, then walk back into the group.
   const ease = a.careRest && !diverted && !light ? 1-.68*a.careRest/1.15 : 1;
   const mobile = !fallen && !waiting && !a.paired && !duel?.action;
-  const arrive = free && target===a.goal && !a.surge && !a.closing && !a.dispersing && !a.relocating &&
+  const arrive = free && canSettle(a,frame) && target===a.goal && !a.surge && !a.closing && !a.dispersing && !a.relocating &&
     !duel?.withdraw && !duel?.yieldTime && !a.stance && !a.passing.remaining;
   const step = mobile && gap>=.16 ? ease * speed * Math.min(1.8, pace / gap) *
     (arrive ? Math.min(1,(gap-.16)/.13) : 1) : 0;

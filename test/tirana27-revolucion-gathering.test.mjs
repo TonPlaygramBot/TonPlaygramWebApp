@@ -103,3 +103,21 @@ test('rear ranks alternate raised hands and rest without interrupting care or re
     assert.equal(marcherBeat(a,0,false),0);
   }
 });
+
+test('a group cue changes only the front slots and an old cue cannot keep the line moving',()=>{
+  function slots(until) {
+    const {crowd,frame,run}=square();
+    frame.time=10;
+    frame.blockers={duel:{engaged:true,chorus:{until,contacts:0},walls:[]}};
+    const walkers=crowd.agents.filter(a=>a.side>0 && !a.helper);
+    const front=walkers.find(a=>a.depth<1.1);
+    const rear=walkers.find(a=>a.depth>=1.1);
+    run();
+    return [front.goal.x,rear.goal.x];
+  }
+  const idle=slots(0), active=slots(11);
+  assert.notEqual(active[0],idle[0]);
+  assert.equal(active[1],idle[1]);
+  assert.deepEqual(slots(9),active);
+  assert.deepEqual(slots(6),idle);
+});
