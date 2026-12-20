@@ -5546,7 +5546,7 @@ let occupiedChairs = 0;
 const heldTile = tile => tile.mesh;
 const renderDominoFrame = () => renderer.render(scene, camera);
 function updateTablePlayers(now) {
-  seatedPlayers?.update(now, camera, current, cameraViewMode === VIEW_MODES.twoD);
+  seatedPlayers?.update(now, camera, current, cameraViewMode === VIEW_MODES.twoD, players, heldTile);
 }
 
 function centerFurnitureInRoom() {
@@ -9500,7 +9500,8 @@ function spawnPlacementAnimation(
 
   const startTime = performance.now();
   const move = cameraViewMode === VIEW_MODES.threeD &&
-    seatedPlayers?.begin(sourceSeat, start, end, startTime, duration || PLACE_ANIM_DURATION);
+    seatedPlayers?.begin(sourceSeat, start, end, startTime, duration || PLACE_ANIM_DURATION,
+      0, { rotation: startQuat, height: 2 * startScale.y });
   if (move) turnFocus?.hold(sourceSeat, startTime + move.duration * move.release);
   const hiddenPips = move && sourceSeat !== human && !revealAllHands && mesh.getObjectByName('dominoPips');
   if (hiddenPips) hiddenPips.visible = false;
@@ -11544,7 +11545,8 @@ function updateDrawAnimations(now) {
         anim.catchTravel.copy(mesh.position);
         if (!anim.received && t >= .36 && t < .72 && seatedPlayers) {
           anim.received = seatedPlayers.receive(
-            anim.seatIndex, anim.end, anim.startTime + (anim.delay || 0), anim.duration, anim.catchTravel
+            anim.seatIndex, anim.end, anim.startTime + (anim.delay || 0), anim.duration, anim.catchTravel,
+            { rotation: anim.endQuat, height: 2 * anim.endScale.y }
           );
         }
       }
