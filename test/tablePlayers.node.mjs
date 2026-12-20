@@ -668,8 +668,123 @@ function fingerSkin({ root, bones }) {
       assert.ok(nearest < .012, side + digit + ' loses grip by ' + nearest);
     }
   }
-  return { clearance, contact };
+  // Sample inside the flat faces, excluding the rounded rims.
+  function crossedPiece(side, pieces, tile = false) {
+    const inverse = root.parent.parent.matrixWorld.clone().invert();
+    const point = vector(), local = vector();
+    const half = tile ? vector().set(.48,.99,.08) : vector().set(.15,.21,.0039);
+    const planes = pieces.map(piece => {
+      piece.updateMatrix();
+      return piece.matrix.clone().invert();
+    });
+    for (const { mesh, i, finger } of samples) {
+      if (!finger.startsWith(side)) continue;
+      mesh.getVertexPosition(i, point).applyMatrix4(mesh.matrixWorld).applyMatrix4(inverse);
+      for (const plane of planes) {
+        local.copy(point).applyMatrix4(plane);
+        if (Math.abs(local.x) < half.x && Math.abs(local.y) < half.y && Math.abs(local.z) < half.z) {
+          return finger;
+        }
+      }
+    }
+    return null;
+  }
+  return { clearance, contact, crossedPiece };
 }
+
+test('Murlan peels a far card clear of the live fan without crossing the wrist or the supporting fingers', async t => {
+  const { controller, parent } = table({ count: 2, deferLocal: true, handStyle: murlanSeatGrip });
+  t.after(() => controller.dispose());
+  const [, actor] = await controller.ready;
+  const frame = actor.root.parent;
+  const { contact, crossedPiece } = fingerSkin(actor);
+  const geometry = new RoundedBoxGeometry(.312, .4368, .0078, 2, .003);
+  t.after(() => geometry.dispose());
+  const fan = count => Array.from({length: count}, (_, i) => {
+    const m = new T.Object3D();
+    const slot = controller.slot(1, i, count, m.position);
+    m.quaternion.copy(frame.quaternion);
+    m.rotateY(Math.PI).rotateX(slot.pitch).rotateZ(slot.roll);
+    m.scale.setScalar(slot.scale);
+    m.geometry = geometry;
+    return m;
+  });
+  for (const count of [7, 13, 27]) {
+    const players = [null, {hand: fan(count)}];
+    const at = count * 2000;
+    const update = now => {
+      controller.update(now, null, 1, false, players, mesh => mesh);
+      parent.updateMatrixWorld(true);
+    };
+    update(at-100);
+    const card = players[1].hand.at(-1);
+    const end = vector().set(.135,.728,.22);
+    players[1].hand = fan(count - 1);
+    const move = controller.begin(1, card.position.clone(), end, at, 1000, 0, {
+      rotation: card.quaternion, height: card.scale.y * .4368
+    });
+    assert.ok(controller.place(move, 0, vector()).distanceTo(card.position)<1e-6);
+    assert.ok(controller.place(move, 1, vector()).distanceTo(end)<1e-6);
+    assert.ok(move.pickYaw > 0, 'eyes still identify the original slot');
+    for (const phase of [.12,.15,.18,.2,.22,.25,.28,.32,.4,.48]) {
+      const now = at + phase*1000;
+      update(now);
+      controller.renderHands(now, players, mesh => mesh, () => {
+        const hand = players[1].hand;
+        assert.equal(crossedPiece('right', hand), null, 'reaching across ' + count + ' cards at ' + phase);
+        if (phase >= move.grip) {
+          contact('right', false, controller.place(move, phase, vector()), card);
+          contact('left', false, hand.at(-1).position, hand.at(-1));
+        }
+      });
+    }
+    update(at+1000);
+  }
+});
+
+test('Domino lifts the centre tile clear of its neighbours and peels the fingers off the moving face', async t => {
+  const { controller, parent } = table({ kind: 'domino', count: 2, deferLocal: true });
+  t.after(() => controller.dispose());
+  const [, actor] = await controller.ready;
+  const frame = actor.root.parent;
+  const { contact, crossedPiece, clearance } = fingerSkin(actor);
+  const rack = count => Array.from({length: count}, (_, i) => {
+    const piece = new T.Object3D();
+    const slot = controller.slot(1, i, count, piece.position);
+    piece.scale.setScalar(slot.scale * .131);
+    piece.quaternion.copy(frame.quaternion);
+    return piece;
+  });
+  const players = [null, {hand: rack(7)}];
+  const update = now => {
+    controller.update(now, null, 1, false, players, mesh => mesh);
+    parent.updateMatrixWorld(true);
+  };
+  update(0);
+  const played = players[1].hand[3];
+  const start = played.quaternion.clone(), scale = played.scale.y;
+  const landing = start.clone().multiply(new T.Quaternion().setFromAxisAngle(vector().set(1,0,0),-Math.PI/2));
+  const move = controller.begin(1, played.position.clone(), vector().set(-.02,.305,1.2).applyMatrix4(frame.matrix),
+    100, 1000, 0, { rotation: start, height: scale * 2 });
+  players[1].hand = rack(6);
+  for (const phase of [.105,.145,.17,.2,.22,.28,.48,.54,.55,.56,.58]) {
+    const now = 100 + phase*1000;
+    const turn = T.MathUtils.smoothstep(phase, move.release, move.land);
+    controller.place(move, phase, played.position);
+    played.quaternion.slerpQuaternions(start, landing, turn);
+    played.scale.setScalar(T.MathUtils.lerp(scale,.131,turn));
+    update(now);
+    controller.renderHands(now, players, mesh => mesh, () => {
+      assert.ok(clearance() > 0);
+      assert.equal(crossedPiece('right', players[1].hand, true), null, 'rack at ' + phase);
+      if (phase >= move.grip && phase <= move.release) {
+        contact('right', true, played.position, played);
+      } else if (phase > move.release) {
+        assert.equal(crossedPiece('right', [played], true), null, 'released tile at ' + phase);
+      }
+    });
+  }
+});
 
 for (const kind of ['domino', 'murlan']) {
   test(kind + ' · fingers and braced pieces clear the cloth, eyes lead the throw', async t => {
