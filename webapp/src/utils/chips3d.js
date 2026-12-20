@@ -304,6 +304,7 @@ export function createChipFactory(renderer, { cardWidth }) {
       contactTiming,
       compactCarry = false,
       onGrip,
+      onTrack,
       onComplete
     } = options;
     if (!scene || amount <= 0 || !start || !mid || !end) return;
@@ -352,6 +353,7 @@ export function createChipFactory(renderer, { cardWidth }) {
       mesh.position.copy(startPos);
       // Only two points are shared. Retain no mesh or scene in the seat.
       if (grouped && onGrip && index === lead) onGrip({ point: mesh.position, release: midPos, radius, height });
+      if (index === lead) onTrack?.(mesh.position);
       scene.add(mesh);
       movingChips.push({
         mesh,

@@ -40,20 +40,27 @@ export function createTurnSeatFocus(motion = globalThis.matchMedia?.('(prefers-r
 
 // The poker camera looks from the seated player's eyes. Aim between
 // the hands and face in the visible part of the asymmetric frustum.
-export function facePokerSeat(angles, basis, camera, seat, weight) {
+export function facePokerSeat(angles, basis, camera, seat, weight, award) {
   let yaw = 0, pitch = 0;
   let zoom = basis.baseZoom ?? camera.zoom;
   const projection = camera.projectionMatrix.elements;
-  if (seat && !seat.isHuman) {
+  if (seat && (!seat.isHuman || award)) {
     const { position, baseForward } = basis;
-    const x = seat.seatPos.x - seat.forward.x * .6 - position.x;
-    const z = seat.seatPos.z - seat.forward.z * .6 - position.z;
-    const y = seat.cardAnchor.y + .61 - position.y;
+    const end = award?.self ? seat.chipAnchor : seat.seatPos;
+    const offset = award?.self ? 0 : -.6;
+    const point = award?.point;
+    const mix = point ? (award.self ? .65 : .50) : 0;
+    const targetX = end.x + seat.forward.x * offset;
+    const targetZ = end.z + seat.forward.z * offset;
+    const targetY = award?.self ? end.y : seat.cardAnchor.y + .61;
+    const x = targetX + mix * ((point?.x ?? targetX) - targetX) - position.x;
+    const z = targetZ + mix * ((point?.z ?? targetZ) - targetZ) - position.z;
+    const y = targetY + mix * ((point?.y ?? targetY) - targetY) - position.y;
     // From the adjacent chair the player's face and card grip can span
     // more than a phone's whole horizontal field of view. Open the lens
     // just enough for both, retaining the local eye and HUD offset.
-    const handX = seat.cardAnchor.x - position.x;
-    const handZ = seat.cardAnchor.z - position.z;
+    const handX = (point ?? seat.cardAnchor).x - position.x;
+    const handZ = (point ?? seat.cardAnchor).z - position.z;
     const tangent = Math.abs((handX*z - handZ*x) / (handX*x + handZ*z));
     const scale = projection[0] / camera.zoom;
     zoom = Math.min(zoom, .82 / (scale * Math.max(.01, tangent)));
