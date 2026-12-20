@@ -4,6 +4,7 @@ import { createFirstPersonArms } from '../../games/checkers/checkersHumanActors.
 import { bindBoardPointer } from '../../utils/boardPointer.mjs';
 import { saveBoneRig, addBoneRot, applySeatedBoardPose } from '../../games/chess/seatedHumanRig.ts';
 import { createSeatedHumanModelLibrary } from '../../games/chess/seatedHumanModel.js';
+import { measureCaptureLift, placeCapturedPiece } from '../../games/chess/captureTravel.js';
 import { PHYSICAL_MOVE_DURATION_MS, samplePhysicalMove, updatePhysicalPieceMove } from '../../games/chess/physicalPieceMove.ts';
 import { START_FEN, PROMOTIONS, parseFEN, boardToFEN, cloneBoard, boardToWireBoard, parseWireBoard, inBoard, genMoves, findKing, isSquareAttacked, applyMove, revertMove, isPlayerInCheck, generateMoves, legalMoves, anyLegal, enPassantCaptureSquare, getBoardState, setBoardState, positionKey, getGameOutcome, getTimeoutOutcome, DRAW_LABELS } from '../../games/chess/chessRules.mjs';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -4025,6 +4026,19 @@ function buildBeautifulGamePiece(type, colorHex, accentHex, scale = 1) {
       makeSmoothMaterial(colorHex, { roughness, metalness: 0.2 })
     );
 
+  // Join the royal finials to the collar instead of suspending a torus
+  // and a sphere above the stem. The cap overlaps both neighboring pieces.
+  const buildCrownSeat = (radius, rise) => buildLathe([
+    new THREE.Vector2(0.1 * scale, -rise + collarHeight * 0.84),
+    new THREE.Vector2(radius * 0.78, -0.064 * scale),
+    new THREE.Vector2(radius * 1.12, -0.033 * scale),
+    new THREE.Vector2(radius * 1.12, 0.012 * scale),
+    new THREE.Vector2(radius, 0.037 * scale),
+    new THREE.Vector2(radius * 0.74, 0.028 * scale),
+    new THREE.Vector2(radius * 0.48, 0.085 * scale),
+    new THREE.Vector2(0, 0.085 * scale)
+  ]);
+
   const collar = new THREE.Mesh(
     buildLathe([
       new THREE.Vector2(0, 0),
@@ -4051,31 +4065,50 @@ function buildBeautifulGamePiece(type, colorHex, accentHex, scale = 1) {
     body.position.y = baseHeight;
     g.add(body);
     const crenel = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.26 * scale, 0.28 * scale, 0.22 * scale, 32, 1, false),
+      new THREE.CylinderGeometry(0.29 * scale, 0.25 * scale, 0.13 * scale, 32),
       makeSmoothMaterial(accentHex ?? colorHex, { roughness: 0.24, metalness: 0.26 })
     );
-    crenel.position.y = baseHeight + bodyHeight * 0.72 + 0.1 * scale;
+    crenel.position.y = baseHeight + bodyHeight * 0.7 + 0.055 * scale;
     g.add(crenel);
+    // All six crenellations share one geometry, even on the mobile fallback.
+    const battlements = Array.from({ length: 6 }, (_, i) => {
+      const arc = new THREE.Shape();
+      const a = i * Math.PI / 3;
+      const b = a + Math.PI / 5;
+      arc.absarc(0, 0, 0.28 * scale, a, b, false);
+      arc.absarc(0, 0, 0.164 * scale, b, a, true);
+      arc.closePath();
+      return arc;
+    });
+    const merlons = new THREE.Mesh(new THREE.ExtrudeGeometry(battlements, {
+      depth: 0.107 * scale, curveSegments: 3, bevelSize: 0.006 * scale,
+      bevelThickness: 0.006 * scale, bevelSegments: 1
+    }).rotateX(-Math.PI / 2), crenel.material);
+    merlons.position.y = crenel.position.y + 0.062 * scale;
+    g.add(merlons);
   } else if (type === 'N') {
     const body = buildBody(bodyRadius * 0.88, bodyHeight * 0.7, 0.28);
     body.position.y = baseHeight;
     g.add(body);
     const shape = new THREE.Shape();
-    shape.moveTo(0, 0);
-    shape.quadraticCurveTo(0.05 * scale, 0.1 * scale, -0.02 * scale, 0.22 * scale);
-    shape.quadraticCurveTo(-0.08 * scale, 0.35 * scale, 0.05 * scale, 0.48 * scale);
-    shape.quadraticCurveTo(0.25 * scale, 0.72 * scale, 0.12 * scale, 0.9 * scale);
-    shape.quadraticCurveTo(0.02 * scale, 1.05 * scale, -0.06 * scale, 0.88 * scale);
-    shape.quadraticCurveTo(-0.18 * scale, 0.65 * scale, -0.12 * scale, 0.35 * scale);
-    shape.quadraticCurveTo(-0.2 * scale, 0.1 * scale, 0, 0);
+    // Center the neck on the plinth. A broad mane, a pointed ear and a
+    // projecting muzzle distinguish the knight from the bishop in profile.
+    shape.moveTo(-0.255, 0);
+    shape.bezierCurveTo(-0.27, 0.42, -0.19, 0.68, 0.025, 0.77);
+    shape.lineTo(0.073, 0.894);
+    shape.lineTo(0.135, 0.767);
+    shape.lineTo(0.203, 0.728);
+    shape.lineTo(0.334, 0.521);
+    shape.lineTo(0.309, 0.432);
+    shape.lineTo(0.218, 0.43);
+    shape.lineTo(0.076, 0.521);
+    shape.bezierCurveTo(0.02, 0.37, 0.198, 0.212, 0.229, 0);
+    shape.closePath();
     const geo = new THREE.ExtrudeGeometry(shape, {
-      depth: 0.22 * scale,
-      bevelEnabled: true,
-      bevelThickness: 0.04 * scale,
-      bevelSize: 0.05 * scale,
-      bevelSegments: 4
+      depth: 0.21, bevelThickness: 0.04, bevelSize: 0.023, bevelSegments: 3
     });
-    geo.translate(-0.12 * scale, 0, -0.1 * scale);
+    geo.translate(0, 0, -0.105);
+    geo.scale(scale, scale, scale);
     const head = new THREE.Mesh(geo, makeSmoothMaterial(colorHex, { roughness: 0.3, metalness: 0.26 }));
     head.rotation.y = Math.PI / 2;
     head.position.y = baseHeight + bodyHeight * 0.55;
@@ -4084,7 +4117,7 @@ function buildBeautifulGamePiece(type, colorHex, accentHex, scale = 1) {
     const body = buildBody(bodyRadius * 0.92, bodyHeight * 0.78, 0.24);
     body.position.y = baseHeight;
     g.add(body);
-    collar.position.y = baseHeight + bodyHeight * 0.8;
+    collar.position.y = baseHeight + bodyHeight * 0.77;
     g.add(collar);
     const dome = new THREE.Mesh(
       new THREE.SphereGeometry(0.18 * scale, 24, 16),
@@ -4096,14 +4129,13 @@ function buildBeautifulGamePiece(type, colorHex, accentHex, scale = 1) {
     const body = buildBody(bodyRadius * 1.02, bodyHeight * 0.88, 0.22);
     body.position.y = baseHeight;
     g.add(body);
-    collar.position.y = baseHeight + bodyHeight * 0.9;
+    collar.position.y = baseHeight + bodyHeight * 0.87;
     g.add(collar);
     const crown = new THREE.Group();
     const ring = new THREE.Mesh(
-      new THREE.TorusGeometry(crownRadius, 0.05 * scale, 12, 32),
+      buildCrownSeat(crownRadius, 0.28 * scale),
       makeSmoothMaterial(accentHex ?? colorHex, { roughness: 0.22, metalness: 0.24 })
     );
-    ring.rotation.x = Math.PI / 2;
     const orb = new THREE.Mesh(
       new THREE.SphereGeometry(0.1 * scale, 24, 16),
       makeSmoothMaterial(accentHex ?? colorHex, { roughness: 0.18, metalness: 0.26 })
@@ -4116,14 +4148,13 @@ function buildBeautifulGamePiece(type, colorHex, accentHex, scale = 1) {
     const body = buildBody(bodyRadius * 1.08, bodyHeight * 0.95, 0.2);
     body.position.y = baseHeight;
     g.add(body);
-    collar.position.y = baseHeight + bodyHeight * 0.98;
+    collar.position.y = baseHeight + bodyHeight * 0.94;
     g.add(collar);
     const crown = new THREE.Group();
     const ring = new THREE.Mesh(
-      new THREE.TorusGeometry(crownRadius * 1.05, 0.048 * scale, 12, 32),
+      buildCrownSeat(crownRadius * 1.05, 0.32 * scale),
       makeSmoothMaterial(accentHex ?? colorHex, { roughness: 0.2, metalness: 0.26 })
     );
-    ring.rotation.x = Math.PI / 2;
     const orb = new THREE.Mesh(
       new THREE.SphereGeometry(0.11 * scale, 24, 16),
       makeSmoothMaterial(accentHex ?? colorHex, { roughness: 0.16, metalness: 0.28 })
@@ -9387,7 +9418,7 @@ function Chess3D({
         const idx = zone.push(targetMesh) - 1;
         const row = Math.floor(idx / 8);
         const col = idx % 8;
-        const captureSpacing = tile * 0.68;
+        const captureSpacing = tile * 0.9;
         const captureRowSpacing = tile * 0.9;
         const captureY = currentPieceYOffset;
         const capX = (col - 3.5) * captureSpacing;
@@ -9399,7 +9430,7 @@ function Chess3D({
         animatePieceTo(
           targetMesh,
           new THREE.Vector3(capX, captureY, capZ),
-          0.35
+          0.35, undefined, true
         );
         pieceMeshes[captureR][captureC] = null;
       }
@@ -9697,12 +9728,13 @@ function Chess3D({
     const piecePosition = (r, c, y = currentPieceYOffset) =>
       new THREE.Vector3(c * tile - half + tile / 2, y, r * tile - half + tile / 2);
 
-    const animatePieceTo = (mesh, target, duration = 0.28, onComplete) => {
+    const animatePieceTo = (mesh, target, duration = 0.28, onComplete, toTray = false) => {
       if (!mesh) return;
       const anim = {
         mesh,
         start: mesh.position.clone(),
         target: target.clone(),
+        lift: toTray ? measureCaptureLift(mesh, target, allPieceMeshes, tile) : 0,
         duration: Math.max(0.05, duration),
         elapsed: 0,
         onComplete
@@ -10039,8 +10071,8 @@ function Chess3D({
           const anim = activePieceAnimations[i];
           anim.elapsed += animDt;
           const t = clamp01(anim.elapsed / anim.duration);
-          const eased = 1 - (1 - t) * (1 - t);
-          anim.mesh.position.lerpVectors(anim.start, anim.target, eased);
+          if (anim.lift) placeCapturedPiece(anim, t);
+          else anim.mesh.position.lerpVectors(anim.start, anim.target, 1 - (1 - t) * (1 - t));
           if (t >= 1) {
             anim.mesh.position.copy(anim.target);
             activePieceAnimations.splice(i, 1);
@@ -10111,11 +10143,17 @@ function Chess3D({
             sideReach: action.sideReach
           });
           if (action?.mesh) {
-            const frame = samplePhysicalMove(u, action.from, action.to, SEATED_HUMAN_PICK_LIFT_HEIGHT);
+            // By pickup the last capture has left the board and, in
+            // castling, the king has landed before the rook starts to lift.
+            if (u >= 0.3 && action.clearance == null) {
+              action.clearance = measureCaptureLift(action.mesh, action.to, allPieceMeshes, tile);
+            }
+            const clearance = action.clearance ?? SEATED_HUMAN_PICK_LIFT_HEIGHT;
+            const frame = samplePhysicalMove(u, action.from, action.to, clearance);
             applySeatedHumanPose(entry.rig, 'reachPiece', frame.reach, frame.grip, {
               forwardReach: action.forwardReach, sideReach: action.sideReach
             });
-            updatePhysicalPieceMove(entry.rig, action, u, SEATED_HUMAN_PICK_LIFT_HEIGHT);
+            updatePhysicalPieceMove(entry.rig, action, u, clearance);
           }
           if (u >= 1) {
             if (action?.mesh) action.mesh.position.copy(action.to);
