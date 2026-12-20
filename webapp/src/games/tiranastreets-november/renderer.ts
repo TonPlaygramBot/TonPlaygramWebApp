@@ -60,7 +60,7 @@ export class CityRenderer extends BaseCityRenderer {
     this.cityDetails=attachEnhancements(this.scene,undefined,{
       paving:this, leafLight:true, riniaWaterFinish:true, riniaSeatFlags:true,
       // The campaign already has a scanned plaza surface on the city mesh.
-      useBasePaving: sceneryOnly, squareStoneFinish:true, tabakeveArchFinish:true, myslymCycleFinish:true, stableParkSurfaces:true, parkFinish:'leafy-lawn', supplementalTrees:SOLO_STREET_TREE_INFILL, photoFacades:true, modeledGlass:true, streetGlassWeather:this.streetGlassWeather, reviewedPaintResponse:true, cullFarTrees:true,bridgeCloseTreeDetail:true,compactTreeTransfer:true,sourceDistantBroadleaf:true,
+      useBasePaving: sceneryOnly, squareStoneFinish:true,squarePavingContact:true, tabakeveArchFinish:true, myslymCycleFinish:true, stableParkSurfaces:true, parkFinish:'leafy-lawn', supplementalTrees:SOLO_STREET_TREE_INFILL, photoFacades:true, modeledGlass:true, streetGlassWeather:this.streetGlassWeather, reviewedPaintResponse:true, cullFarTrees:true,bridgeCloseTreeDetail:true,compactTreeTransfer:true,sourceDistantBroadleaf:true,
       soloSignals:{fixtures:SOLO_SIGNAL_FIXTURES,phaseAt:phaseForSoloSignal},mapTree:withVerifiedTreeMetadata},{
       ...WORLD, parks:[...WORLD.parks, recreation.park],
       areas:[...WORLD.areas, recreation.skate, ...recreation.pitches]
