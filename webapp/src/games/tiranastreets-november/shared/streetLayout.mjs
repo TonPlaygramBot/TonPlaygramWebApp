@@ -1,4 +1,5 @@
 import { WORLD } from './world.mjs';
+import { spatialIndex } from '../../tirana-city-completion/placementCore.mjs';
 import { CITY_COMPLETION } from '../../tirana-city-completion/data.mjs';
 import { OSM_SIGNAL_NODES } from './verifiedStreetFixtureData.mjs';
 import { resolveVerifiedSignals } from './verifiedSignalCore.mjs';
@@ -17,19 +18,20 @@ export const segmentDistance = (x, z, a, b) => {
   );
   return Math.hypot(x - a[0] - dx * t, z - a[1] - dz * t);
 };
-const footprint = WORLD.buildings.map((b) => ({
+// Keep exact clearance tests after discarding blocks outside the query.
+const footprintsAt = spatialIndex(WORLD.buildings.map((b) => ({
   minX: Math.min(...b.p.map((p) => p[0])),
   maxX: Math.max(...b.p.map((p) => p[0])),
   minZ: Math.min(...b.p.map((p) => p[1])),
   maxZ: Math.max(...b.p.map((p) => p[1]))
-}));
+})), b => [b.minX,b.minZ,b.maxX,b.maxZ], 80);
 function shopSite() {
   for (let radius = 22; radius <= 100; radius += 9) {
     for (let i = 0; i < 24; i++) {
       const x = -59.39 + Math.cos((i * Math.PI) / 12) * radius;
       const z = 126.25 + Math.sin((i * Math.PI) / 12) * radius;
       if (
-        footprint.some(
+        footprintsAt(x,z,6).some(
           (b) =>
             x + 6 > b.minX && x - 6 < b.maxX && z + 6 > b.minZ && z - 5 < b.maxZ
         )
@@ -150,9 +152,9 @@ export function pavementHeight(x, z) {
   return height;
 }
 
-const poleClear = (x,z) => !onCarriageway(x,z,.28)
+export const poleClear = (x,z) => !onCarriageway(x,z,.28)
   && Math.abs(x-SHOP.x)+Math.abs(z-SHOP.z)>13
-  && !footprint.some(b=>x>=b.minX-.2 && x<=b.maxX+.2 && z>=b.minZ-.2 && z<=b.maxZ+.2);
+  && !footprintsAt(x,z,.2).some(b=>x>=b.minX-.2 && x<=b.maxX+.2 && z>=b.minZ-.2 && z<=b.maxZ+.2);
 export const VERIFIED_SIGNALS = resolveVerifiedSignals(OSM_SIGNAL_NODES,CITY_COMPLETION.fixtures,roadsNear,poleClear);
 const junctions = new Map();
 for (const road of WORLD.roads) {
@@ -197,7 +199,7 @@ for (const j of [...junctions.values()]
     if (
       onCarriageway(poleX, poleZ, 0.35) ||
       Math.abs(poleX - SHOP.x) + Math.abs(poleZ - SHOP.z) <= 13 ||
-      footprint.some(
+      footprintsAt(poleX,poleZ).some(
         (b) =>
           poleX >= b.minX &&
           poleX <= b.maxX &&

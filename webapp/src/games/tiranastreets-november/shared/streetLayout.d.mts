@@ -12,6 +12,7 @@ export type Signal = Point & {
   name: string;
   axis: number;
 };
+export function poleClear(x:number,z:number):boolean;
 export const SIGNALS: Signal[];
 export const VERIFIED_SIGNALS: Signal[];
 export const SOLO_SIGNAL_FIXTURES: (import('../../tirana-city-completion/data.mjs').Fixture)[];
