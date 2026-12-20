@@ -57,11 +57,20 @@ export function contestFrame(out, contact, role, calm, previous = undefined) {
   return out;
 }
 
+// Return the torso along the same shortest arc as the hands. Waiting for
+// the action to disappear snaps the whole body to its walking direction.
+function actionBlend(action, lead) {
+  const start = smooth(action.age / Math.max(.001,lead*action.wind));
+  if (!action.recovery) return start;
+  const end = action.age-action.wind-action.active-action.follow;
+  return start*(1-smooth(end/action.recovery));
+}
+
 export function ensembleYaw(a) {
   const v = a.duel, action = v?.action;
   if (!Number.isFinite(v?.facing)) return a.yaw;
-  const weight = action ? smooth(action.age / Math.max(.001,action.wind*.78)) :
-    a.unit === 'fnsh' ? smooth((v.guard || 0) * 5) : 0;
+  const guard = a.unit === 'fnsh' ? smooth((v.guard || 0)*5) : 0;
+  const weight = action ? Math.max(guard,actionBlend(action,.78)) : guard;
   if (!weight) return a.yaw;
   const turn = -v.facing - a.yaw;
   return a.yaw + Math.atan2(Math.sin(turn),Math.cos(turn))*weight;
@@ -69,9 +78,7 @@ export function ensembleYaw(a) {
 
 // The NPC fades in from locomotion rather than starting in a carry pose.
 export function joinWeight(action) {
-  const start = smooth(action.age / Math.max(.001,.44*action.wind));
-  const end = action.age - action.wind - action.active - action.follow;
-  return start * (1-smooth(end/Math.max(.001,action.recovery)));
+  return actionBlend(action,.44);
 }
 
 // Write to a persistent per-rig scratch frame. Panel contact has a sharp

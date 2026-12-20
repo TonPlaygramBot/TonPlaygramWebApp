@@ -32,6 +32,13 @@ function key(code, type = 'keydown', options = {}) {
   act(() => { window.dispatchEvent(new KeyboardEvent(type, { code, cancelable: true, ...options })); });
 }
 
+function showFullDeck() {
+  click('.rv-kit-toggle');
+  click('.rv-deck-option input');
+  click('[aria-label="Close kit"]');
+  expect(host.querySelector('.rv').dataset.simple).toBe('false');
+}
+
 function checkTuriActions() {
   // Check the actual actionable shortcuts, including disabled fieldsets.
   const buttons = host.querySelectorAll('.rv-art button, .rv-neon button');
@@ -270,6 +277,7 @@ test('Free Protest pause drops buffered buttons and cancels a held action withou
   await frame();
   const s = last(), p = s.duel.player;
   const initial = p.ammo.ink;
+  showFullDeck();
   click('.rv-kit-toggle');
   click('button[data-kit=ink]');
   await frame();
@@ -383,6 +391,7 @@ test('equipped session dodge, camera transitions and restarting a walk use disti
 
 test('retired actions stay absent from quick controls, Kit and both number rows', async () => {
   const s = await launchFree();
+  showFullDeck();
   checkTuriActions();
   click('.rv-kit-toggle');
   const items = host.querySelectorAll('.rv-original-actions button');
@@ -431,6 +440,7 @@ test.each([['.rv-tag', s => s.duel.held], ['.rv-guard', s => s.duel.player.guard
 
 test('Free Protest switches from Kit to a pebble combo, scores on Tag contact and returns to art', async () => {
   const s = await launchFree();
+  showFullDeck();
   checkTuriActions();
   click('.rv-kit-toggle');
   click('button[data-kit=pad]');
@@ -503,12 +513,19 @@ test('the Kit sheet shares Turi’s pickups and can swap an idle tag item for th
   await frame();
   expect(s.duel.player.selected).toBe('ink');
   click('.rv-kit-toggle');
+  click('.rv-archive summary');
   expect(host.querySelectorAll('.rv-original-actions button')).toHaveLength(5);
   expect(host.querySelectorAll('.rv-original li')).toHaveLength(s.gearPickups.length + 2);
   expect(host.querySelector('.rv-original ul').textContent).toContain('Builder’s glove');
   const vest = s.gearPickups.find(pickup => pickup.id === 'vest');
   Object.assign(s.player, { x: vest.x, z: vest.z });
   await frame();
+  // A paused menu cannot collect a pickup on Turi's behalf.
+  expect(s.equipped.vest).toBeFalsy();
+  click('[aria-label="Close kit"]');
+  await frame();
+  click('.rv-kit-toggle');
+  click('.rv-archive summary');
   expect(host.querySelector('.rv-original li[data-on=true]')?.textContent).toContain('armor');
   click('.rv-original-actions [aria-keyshortcuts="Shift+4"]');
   await frame();
@@ -547,6 +564,7 @@ test('Free Protest exchanges Kit and rally ball with both the touch button and F
 
 test.each(['touch', 'keyboard'])('Free Protest displays collected gear alongside Kit and starts Cheer via %s', async input => {
   const s = await launchFree();
+  showFullDeck();
   expect(host.querySelectorAll('.rv-gear .rv-gear-item')).toHaveLength(0);
   expect(host.querySelector('.rv-cheer')).toBeNull();
   key('KeyZ');
@@ -579,6 +597,7 @@ test('leaving the gallery restores the whole equipment sheet and waits for free 
   click('.rv-preview-back');
   const s = await launchFree();
   expect(s.civic).toBeFalsy();
+  showFullDeck();
   checkTuriActions();
   click('.rv-kit-toggle');
   expect(host.querySelectorAll('.rv-original-actions button')).toHaveLength(5);
@@ -599,6 +618,7 @@ test('Free Protest walks to another gathering, joins it and restarts at the sele
   click('.rv-primary');
   await frame();
   const s = last(), u = s.session;
+  showFullDeck();
   expect(s.tour.district).toBe(3);
   expect(host.querySelector('.rv-city-toggle').textContent).toContain('Teatri');
   // Complete this gathering using the same moving objective as the live HUD.
@@ -623,7 +643,7 @@ test('Free Protest walks to another gathering, joins it and restarts at the sele
   const streetName=host.querySelector('.rv-live-score strong').textContent;
   click('[aria-label="Pause"]');
   expect(host.querySelector('.rv-live-pause h2').textContent).toBe(streetName);
-  expect(host.querySelector('.rv-live-pause').textContent).toContain('Health '+Math.ceil(s.duel.player.health));
+  expect(host.querySelector('.rv-live-pause').textContent).toContain('Shëndet '+Math.ceil(s.duel.player.health));
   const paused = { ...s.player };
   await frame(1000);
   expect(s.player).toEqual(paused);
@@ -699,6 +719,7 @@ test('Turi can walk out without Districts, stamp the passing car, pause and resi
 
 test('Free Protest quick row selects the action, with the original festival activity still separate', async () => {
   const s=await launchFree();
+  showFullDeck();
   for (const [digit,kind] of [['3','chalk'],['4','flare'],['5','nova']]) {
     click('.rv-art [aria-keyshortcuts="'+digit+'"]');
     await frame();
@@ -721,6 +742,7 @@ test('Free Protest quick row selects the action, with the original festival acti
 
 test('kart pedals release on lost capture, pause freezes a pursuit and park restores the same street', async () => {
   const s = await launchFree();
+  showFullDeck();
   const ride = s.tour.ride;
   click('.rv-board');
   await frame();
@@ -941,7 +963,7 @@ test.each([true,false])('pause puts Resume first and resets framing without movi
   click('[aria-label="Pause"]');
   await frame();
   const panel=host.querySelector('.rv-live-pause');
-  expect(panel.querySelector('input,button,summary').textContent).toContain('Resume');
+  expect(panel.querySelector('input,button,summary').textContent).toContain('Vazhdo');
   expect(panel.querySelector('details')?.open).toBe(false);
   const draws=street.draw.mock.calls.length;
   const player={...s.player};
@@ -1132,6 +1154,7 @@ function finger(selector) {
 
 test('simultaneous stick, view, zoom and dodge work without a compatibility click',async()=>{
   const s = await launchFree(), camera = s.session.camera;
+  showFullDeck();
   const stick = finger('.rv-stick'), view = finger('.rv-view-drag');
   const zoom = finger('.rv-focus'), dodge = finger('.rv-dodge');
   stick.el.getBoundingClientRect=()=>({left:15,top:640,width:100,height:100});
@@ -1240,6 +1263,7 @@ test('changing the driving camera preserves separately held rear and accelerator
 
 test('kit opens under another finger and releases hidden controls, quick changes keep movement',async()=>{
   const s = await launchFree();
+  showFullDeck();
   const stick = finger('.rv-stick'), guard = finger('.rv-guard');
   stick.el.getBoundingClientRect=()=>({left:15,top:640,width:100,height:100});
   stick.send('pointerdown',1,65,655);
@@ -1288,17 +1312,63 @@ test('launches a timed relay through Revolucion, holds a signal, and does not al
   const clock = host.querySelector('.rv-relay-card time').textContent;
   key('Escape');
   await frame(5000);
-  const resume=Array.from(host.querySelectorAll('button')).find(b=>b.textContent.trim()==='Resume');
+  const resume=Array.from(host.querySelectorAll('button')).find(b=>b.textContent.trim()==='Vazhdo');
   expect(resume).toBeTruthy();
   act(() => resume.click());
   await frame();
   expect(host.querySelector('.rv-relay-card time').textContent).toBe(clock);
   key('Escape');
-  const back=Array.from(host.querySelectorAll('button')).find(b=>b.textContent.trim()==='Free Protest');
+  const back=Array.from(host.querySelectorAll('button')).find(b=>b.textContent.trim()==='Tubim i lirë');
   expect(back).toBeTruthy();
   act(() => back.click());
   const free = await launchFree();
   expect(free.tour.walking).toBe(false);
   expect(host.querySelector('.rv-relay-card')).toBeNull();
   expect(localStorage.getItem(saveKey)).toBe(save);
+});
+
+test('simple controls default to one call per tap, cancel on pause and keep full controls optional', async () => {
+  const s = await launchFree(), u = s.session;
+  expect(host.querySelector('.rv').dataset.simple).toBe('true');
+  expect(host.querySelector('.rv-quick, .rv-swap, .rv-focus, .rv-sprint')).toBeNull();
+  Object.assign(s.player,{...u.target,vx:0,vz:0});
+  await frame();
+  const call = finger('.rv-action');
+  call.send('pointerdown', 3);
+  call.send('pointerup', 3);
+  await frame();
+  expect(u.calling).toBe(true);
+  expect(host.querySelector('.rv-call-progress')).toBeTruthy();
+  await frame();
+  const partial = u.progress;
+  click('[aria-label="Pause"]');
+  expect(u.calling).toBe(false);
+  click('.rv-live-pause .rv-primary');
+  await frame();
+  expect(u.progress).toBe(partial);
+  click('.rv-action');
+  for (let i=0;i<35;i++) await frame();
+  expect(u.rounds).toBe(1);
+  expect(u.progress).toBe(0);
+  expect(u.calling).toBe(false);
+  showFullDeck();
+  checkTuriActions();
+  expect(host.querySelector('.rv-focus')).toBeTruthy();
+});
+
+test('the equipment sheet freezes the gathering, drops movement and dispatches one selection after closing',async()=>{
+  const s = await launchFree();
+  key('KeyW');
+  await frame();
+  const elapsed = s.elapsed;
+  click('.rv-kit-toggle');
+  await frame(9000);
+  expect(s.elapsed).toBe(elapsed);
+  expect(frames.size).toBe(0);
+  click('button[data-kit=ink]');
+  await frame();
+  expect(s.duel.player.selected).toBe('ink');
+  expect(s.elapsed).toBeCloseTo(elapsed + .1);
+  expect(Math.abs(s.player.vz)).toBeLessThan(1.6);
+  expect(host.querySelector('.rv-focus')).toBeTruthy();
 });

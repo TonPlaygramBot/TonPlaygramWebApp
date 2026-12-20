@@ -49,6 +49,9 @@ export function direct(session, request, dt) {
     }
     session.weather = d.event === 'rain' ? 'rain' : session.config.weather;
   }
+  // Keep participants gathered around the speaker during a call. The
+  // event clock still runs and the march continues from the same spot.
+  if (session.calling) return change;
   const dx = d.target.x - d.focus.x, dz = d.target.z - d.focus.z;
   const ratio = Math.min(1, 1.65 * dt / Math.max(.001, Math.hypot(dx, dz)));
   d.focus.x += dx * ratio;

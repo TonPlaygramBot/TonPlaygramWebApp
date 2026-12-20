@@ -25,7 +25,17 @@ import './touchDeck.css';
 type March = ReturnType<typeof begin>;
 export type EventKey = keyof typeof eventNames;
 const walkTip = 'Fito 4 nga 7 zonat. Përdor levën majtas për të ecur nëpër Tiranë. Shtyje deri në fund për të vrapuar. Hyr në zonën e një tubimi për t’u bashkuar automatikisht.';
-const cameras = { follow: 'Follow', first: '1P', orbit: 'Orbit', overview: 'Map', spectator: 'Spectate' };
+const cameras = { follow: 'Pas', first: '1P', orbit: 'Orbitë', overview: 'Hartë', spectator: 'Vëzhgo' };
+const gatheringNames: Record<EventKey,string> = {
+  gather:'Tubim', march:'Marshim', chant:'Thirrje', clash:'Përballje',
+  disperse:'Shpërndarje', arrival:'Ardhje', rain:'Rrebesh', calm:'Qetësi'
+};
+function itemPrompt(prompt:string) {
+  if (prompt === 'Pick up') return 'Merr topin';
+  if (prompt === 'Equip') return 'Mbaj topin';
+  if (prompt === 'Pass') return 'Paso';
+  return prompt;
+}
 const list = <T extends object>(o: T) => Object.keys(o) as (keyof T)[];
 
 export function Setup({ config, select, launch, challenge, previews }: {
@@ -37,7 +47,7 @@ export function Setup({ config, select, launch, challenge, previews }: {
   const city = supportsWalk(config);
   return <div className="rv-quick-start" lang="sq">
     <h2>Tubim i lirë</h2>
-    {city && <p>Fito 4 nga 7 zonat. Ndiq shigjetën deri te rrethi dhe mbaj «Bashko».</p>}
+    {city && <p>Ndiq shigjetën. Brenda rrethit prek «Bashko» një herë për çdo thirrje. Fito 4 zona.</p>}
     <button type="button" className="rv-primary" onClick={launch}>Luaj tani <ArrowRight aria-hidden="true" /></button>
     {challenge}
     <details className="rv-start-settings">
@@ -95,10 +105,10 @@ export function sessionHUD(s: March) {
     regrouping: rhythm.phase==='return' && !s.tour?.walking,
     mode: u.mode, event: rhythm.phase==='spread' ? 'Shpërndarje' :
       rhythm.phase==='return' ? `Rigrupim · ${rhythm.returned}/${rhythm.participants}` :
-      eventNames[u.director.event as EventKey], tension: Math.round(u.tension),
+      gatheringNames[u.director.event as EventKey], tension: Math.round(u.tension),
     retreat: agents.reduce((n,a) => n + (a.duel?.withdraw ? 1 : 0),0),
     marchers, officers: agents.length - marchers, contacts: metrics.contacts,
-    push: metrics.touching && !u.pushTime && s.stamina >= 12, guard: u.guard, action: u.action,
+    calling: u.calling, push: !u.calling && metrics.touching && !u.pushTime && s.stamina >= 12, guard: u.guard, action: u.action,
     rounds: u.rounds, progress: u.progress, near: u.near, camera: u.camera.kind, heading: Math.atan2(dx,-dz) - u.camera.yaw,
     meters: Math.round(Math.hypot(dx,dz)), seconds: Math.floor(s.elapsed),
     stamina: Math.round(s.stamina), resolve: Math.round(s.resolve), dodge: u.cooldown <= 0 && s.stamina >= 18,
@@ -162,7 +172,8 @@ function CareCue({label}:{label:string}) {
     style={{verticalAlign:'middle',transform:'rotate('+turn*45+'deg)'}}/></>;
 }
 
-export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge, tools, children, travel, stamp, browse, controlsHidden, reporting, activity, diagnostics}: {
+export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge, tools, children, travel, stamp, browse, controlsHidden, reporting, activity, diagnostics, simple}: {
+  simple?: boolean;
   reporting?:ReportAction, activity?:ReactNode, diagnostics?:ReactNode,
   controlsHidden?: boolean, browse?: (active:boolean)=>void, street?: string, travel: (destination?:number) => void, view: Readings, camera: SessionCamera, changeCamera: () => void, queue: (event: EventKey) => void,
   use: () => void, dodge: () => void, tools: ReactNode, children: ReactNode, stamp?: () => void
@@ -177,6 +188,7 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
   const exposure = v.sight && v.unsteady ? 'Shikim dhe fokus i kufizuar' :
     v.sight ? 'Shikim i kufizuar' : v.unsteady ? 'Fokus i dobësuar' : '';
   const board=v.city?.contest;
+  const callsNeeded = v.score > 0 || v.tags > 0 ? 1 : 2;
   const approach = !v.approaching ? '' : v.unit==='shqiponjat' ? 'Shqiponjat po afrohen' :
     v.unit==='operacionalja' ? 'Operacionalja po afrohet' : 'FNSH po afrohet';
   // Keep directions in the scorecard during recovery so transient messages
@@ -185,7 +197,7 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
     <small className="rv-care" lang="sq" role="status" aria-live={v.care.endsWith('%') ? 'off' : 'polite'}>
       <CareCue label={v.care}/>
     </small> : null;
-  const alert = v.wave || approach || exposure || (v.warning ? 'Water wave' : v.message || (!care && v.care) || (v.wet ? 'Wet' : ''));
+  const alert = v.wave || approach || exposure || (v.warning ? 'Po vjen uji' : v.message || (!care && v.care) || (v.wet ? 'U lage' : ''));
   return <section className="rv-hud rv-live" data-report={!!v.report?.lens} data-camera={v.camera} data-walking={!!walking} data-sprint={v.sprinting}>
     {!controlsHidden && <SessionLook camera={camera} />}
     {v.report?.lens && <Viewfinder report={v.report}/>}
@@ -221,17 +233,17 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
             <GearBar equipped={v.equipped} armor={v.armor}/>}
         </> : <>
         {board?.owner ? <small lang="sq" className="rv-owner">{board.owner==='police' ? 'Zona e policisë' : 'Zona u fitua'} · {v.city!.completed.length+board.police.length}/7</small> :
-        v.kit && v.city ? <>
+        v.kit && v.city && !v.calling ? <>
           <div lang="sq"><span>{v.city.completed.includes(v.city.district) ? 'Zona u fitua' : 'Pikë për zonën'}</span><span>{Math.min(actionGoal,v.tags)}/{actionGoal}</span></div>
           <meter min={0} max={actionGoal} value={Math.min(v.tags,actionGoal)} aria-label="Pikë për zonën" />
         </> : <>
-          <div lang="sq"><span>Thirrje · {Math.min(2, v.rounds)}/2</span>{detail && <span>Pasime · {v.score}</span>}</div>
+          <div lang="sq"><span>Thirrje · {Math.min(callsNeeded, v.rounds)}/{callsNeeded}</span>{detail && <span>Pasime · {v.score}</span>}</div>
           {(detail || (!activity && v.near)) && <meter min={0} max={1} value={v.progress} aria-label="Progresi i thirrjes" />}
         </>}
         {(detail || v.pressure > 0) && <div className="rv-crowd-state">
           <span>Tension {v.tension}%</span>
           {v.pressure > 0 ? <span role="meter" aria-label="Crowd pressure" aria-valuemin={0} aria-valuemax={100}
-            aria-valuenow={v.pressure}>Pressure {v.pressure}%</span> :
+            aria-valuenow={v.pressure}>Presion {v.pressure}%</span> :
             <small>{v.contacts} {v.contacts === 1 ? "contact" : "contacts"}</small>}
         </div>}
         {detail && <>
@@ -270,29 +282,29 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
     {!walking && events && <div className="rv-direct" role="group" aria-label="Trigger event">
       {list(eventNames).map(key => <button key={key} onClick={() => {queue(key);show(false)}}>{eventNames[key]}</button>)}
     </div>}
-    {!walking && !v.contact && alert && <div className="rv-live-alert" data-wave={!!v.wave} data-aid={alert===v.care} role="status">{alert===v.care ? <CareCue label={alert}/> : alert}</div>}
+    {!walking && !controlsHidden && !v.contact && alert && <div className="rv-live-alert" data-wave={!!v.wave} data-aid={alert===v.care} role="status">{alert===v.care ? <CareCue label={alert}/> : alert}</div>}
     {walking ? null : spectator ? <div className="rv-live-hint">Spectator · Move to explore</div> : <>
-      {!v.kit && !activity && !controlsHidden && !v.contact && !v.report?.lens && !board?.owner &&
+      {(!v.kit || v.calling) && !activity && !controlsHidden && !v.contact && !v.report?.lens && !board?.owner &&
         <div className="rv-live-hint" lang="sq" data-ready={v.near}>
-          {v.near ? v.push ? 'Prek «Shty»' : 'Mbaj «Bashko»' :
+          {v.near ? v.push ? 'Prek «Shty»' : v.calling ? 'Qëndro në rreth' : 'Prek «Bashko»' :
             <><ArrowUp size={16} aria-hidden="true" style={{transform: 'rotate(' + v.heading + 'rad)'}} />{v.meters} m · Ndiq rrethin</>}
         </div>}
       <div className="rv-live-vitals">
-        <span>Resolve {v.resolve}</span><i><b style={{width:v.resolve+'%'}} /></i>
-        <span>{v.boost ? 'Sprint +' + v.boost + 's' : 'Stamina ' + v.stamina}</span><i><b style={{width:v.stamina+'%'}} /></i>
+        <span>Vendosmëri {v.resolve}</span><i><b style={{width:v.resolve+'%'}} /></i>
+        <span>{v.boost ? 'Sprint +' + v.boost + 's' : 'Energji ' + v.stamina}</span><i><b style={{width:v.stamina+'%'}} /></i>
       </div>
       <div className="rv-live-items" data-star={v.starReady || undefined}>
-        {v.prompt && <button disabled={!v.ballReady} {...touchAction(use,v.ballReady)} aria-keyshortcuts="F"><Hand size={17} />{v.prompt}</button>}
+        {v.prompt && (!simple || !v.calling || v.starReady) && <button disabled={!v.ballReady} {...touchAction(use,v.ballReady)} aria-keyshortcuts="F"><Hand size={17} />{itemPrompt(v.prompt)}</button>}
         {detail && v.hint && <small>{v.hint}</small>}
       </div>
-      {v.camera !== 'overview' && <button className="rv-focus" type="button"
+      {v.camera !== 'overview' && (!simple || v.kit) && <button className="rv-focus" type="button"
         aria-label="Aim zoom" aria-pressed={v.zoom > 1.05}
         {...touchAction(() => zoomCamera(camera, (camera.zoom > 1.05 ? 1 : 1.6) / camera.zoom))}>
         <Crosshair size={21} aria-hidden="true" />
-        {v.zoom > 1.05 ? v.zoom.toFixed(1) + '×' : 'Aim'}
+        {v.zoom > 1.05 ? v.zoom.toFixed(1) + '×' : 'Syno'}
       </button>}
       <button type="button" className="rv-dodge" {...touchAction(dodge,v.dodge)} disabled={!v.dodge} aria-keyshortcuts="Q">
-        <ChevronsRight size={20} aria-hidden="true" />Dodge
+        <ChevronsRight size={20} aria-hidden="true" />Shmang
       </button>
     </>}
     {children}

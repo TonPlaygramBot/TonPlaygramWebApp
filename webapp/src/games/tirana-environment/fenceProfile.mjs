@@ -42,3 +42,55 @@ export function wireLattice(detail){
   mesh.computeVertexNormals();
   return mesh;
 }
+
+// The post foot is below grade and the ends of both rails are fully
+// inside the posts. Their twelve triangles pay for the sixth far picket.
+export function fencePost(side,height){
+  const post=new T.BoxGeometry(POST_WIDTH,height,.73).translate(postCenter(side,POST_WIDTH),height/2,0);
+  post.setIndex(Array.from(post.index.array).filter(i=>post.attributes.normal.getY(i)!==-1));
+  post.clearGroups();
+  return post;
+}
+
+export function fenceBeam([x,y,z,w,h,d]){
+  const beam=new T.BoxGeometry(w,h,d).translate(x,y,z);
+  beam.setIndex(Array.from(beam.index.array).filter(i=>beam.attributes.normal.getX(i)===0));
+  beam.clearGroups();
+  return beam;
+}
+
+// Folded finials on four flat facets. The lower end is buried in the
+// crossbar so its two hidden triangles can go towards the peak instead.
+// Split the normals at each crease without creating any extra draw calls.
+function ironPicket(x,tip){
+  const positions=[],indices=[];
+  const corners=[[-1,-1],[1,-1],[1,1],[-1,1]];
+  const foot=.173, shoulder=tip-.068;
+  for(let i=0;i<4;i++){
+    const [a,b]=corners[i], [c,d]=corners[(i+1)%4];
+    const j=positions.length/3;
+    positions.push(x+.006*a,foot,.104*b, x+.006*c,foot,.104*d,
+      x+.010*a,shoulder,.117*b, x+.010*c,shoulder,.117*d,
+      x+.010*a,shoulder,.117*b, x,tip,0, x+.010*c,shoulder,.117*d);
+    indices.push(j,j+2,j+1,j+2,j+3,j+1,j+4,j+5,j+6);
+  }
+  const mesh=new T.BufferGeometry();
+  mesh.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+  mesh.setAttribute('uv',new T.BufferAttribute(new Float32Array(positions.length/3*2),2));
+  mesh.setIndex(indices);
+  mesh.computeVertexNormals();
+  return mesh;
+}
+
+// At distance keep the mirrored pairs of taller bars, including their
+// finials. Re-spacing the bars would move them sideways at the LOD seam.
+export function ironPickets(detail){
+  const bars=[];
+  for(let i=0;i<10;i++){
+    const short=Math.min(i,9-i)%2;
+    if(short&&!detail)continue;
+    const x=-.39+i*.78/9;
+    bars.push(ironPicket(x,.96-.2*x*x-.048*short));
+  }
+  return bars;
+}

@@ -46,7 +46,7 @@ function pedestrian(path,i,seed,side=0) {
     direction:stop ? -away : 1,
     phase:stop ? travel+pause*phase : cycle*phase,
     forward:Math.atan2(-path.dx,-path.dz)+(stop && away>0?Math.PI:0),
-    glance:0
+    glance:0,passSide:0
   };
 }
 
@@ -103,7 +103,11 @@ function walkerPose(w,seconds) {
 
 function pedestrians(life,viewer) {
   const now=life.clock+life.remainder;
-  if (now>=life.refresh || distance2(viewer,life.viewer)>100) {
+  const relocated=distance2(viewer,life.viewer)>100;
+  if (now>=life.refresh || relocated) {
+    // A district jump culls the old pavement before walkers can finish
+    // passing. Do not remember their side when Turi comes back.
+    if (relocated) for (const w of life.nearWalks) w.passSide=0;
     life.refresh=now+.25;
     life.viewer.x=viewer.x;
     life.viewer.z=viewer.z;
@@ -125,13 +129,20 @@ function pedestrians(life,viewer) {
     const d=distance2(w,viewer);
     if (d>limits.walkingRange**2) continue;
     if (d<3.5**2 && !w.side && w.path.paired && !w.waiting) {
-      // Only a solo walker on a wide, checked pavement can step aside.
       const p=w.path;
-      const side=(viewer.x-w.x)*p.dz-(viewer.z-w.z)*p.dx;
-      const shift=(side<0?-.54:.54)*smooth(1-d/12.25);
+      // Choose once per pass. Even a stationary visitor on the centreline
+      // can appear to change sides as the walker's coordinates round off.
+      if (!w.passSide) {
+        const across=(viewer.x-p.x)*p.dz-(viewer.z-p.z)*p.dx;
+        w.passSide=across<-.001?-1:1;
+      }
+      // Clear the .72 m exclusion below. Paired paths are >=2.5 m wide
+      // and have .98 m road clearance at 1 m intervals, leaving at least
+      // sqrt(.98² - .5²) m of lateral room between consecutive samples.
+      const shift=w.passSide*.84*smooth(1-d/12.25);
       w.x-=p.dz*shift;
       w.z+=p.dx*shift;
-    }
+    } else w.passSide=0;
     if (distance2(w,viewer)<.72**2 || active.some(o=>distance2(o,w)<1)) continue;
     active.push(w);
     if (active.length===limits.walkers) break;

@@ -470,6 +470,7 @@ export class RoyaleMatch3D{
      const acknowledge=b.royalePulse>.3&&!called&&localMotion.active&&Math.hypot(localMotion.vx,localMotion.vz)<.8&&
       gap(b,p)<9&&Math.abs(localMotion.y-b.y)<1.2&&floor.clear(raised(b),raised(localMotion),traffic());
      const follow=rendezvous??this.link.insideGoal(b,localMotion,arena,floor,traffic,this.time)??
+      this.link.stairGoal(b,localMotion,arena,floor,traffic)??
       (acknowledge?{type:'buddy',point:{x:b.x,z:b.z},wait:true}:buddyGoal(b,p,arena,floor,checkpoint,localMotion,traffic));
      if(follow){goal=follow;if(called)b.retreat=null;}
     }
@@ -499,6 +500,7 @@ export class RoyaleMatch3D{
    // A bot already moving toward a zone or hiding spot keeps moving.
    if(lostPoints)b.recoverUntil=Math.max(b.recoverUntil??0,this.time+.24+(i%3)*.06);
    if(b.retreat)goal={type:'retreat',point:b.retreat};
+   if(isAlly&&!goal.stairs)this.link.stairs=null;
    b.goal=goal;
    b.royaleNavigation=goal.navigation??null;
    if(isAlly)b.royaleAid=goal.aid??null;
@@ -534,7 +536,7 @@ export class RoyaleMatch3D{
      if(point===p){this.playerTagTimes.push(this.time);playerTagSources.push(b);}
      tags.set(point,(tags.get(point)||0)+TAG_POINTS);
     }
-   }else if(d<(type==='retreat'?.55:type==='zone'?Math.min(1.9,radius*.1):type==='buddy'?(goal.pace ? .22 : .85):1.9)&&type!=='contest'&&type!=='pickup'){
+   }else if(d<(type==='retreat'?.55:type==='zone'?Math.min(1.9,radius*.1):type==='buddy'?(goal.stopDistance??(goal.pace ? .22 : .85)):1.9)&&type!=='contest'&&type!=='pickup'){
     // Hold the reached game position until the retreat window ends.
     if(type!=='retreat'){
      if(type==='buddy'&&goal.wait)face(b,Math.atan2(p.x-b.x,p.z-b.z),elapsed);
@@ -545,7 +547,7 @@ export class RoyaleMatch3D{
      if(opponent?.health>0&&!floor.clear(raised(b),raised(opponent,opponent===p?sim.body.y:opponent.y),cars??=sim.cars()))b.anim='cover';
     }
    }else{
-    const goalKey=type==='contest'||type==='pickup'||type==='search'?type+':'+point.id:type;
+    const goalKey=goal.stairs?'stairs':type==='contest'||type==='pickup'||type==='search'?type+':'+point.id:type;
     if(b.goalKey!==goalKey){b.wallRun=null;b.goalKey=goalKey;b.blocked=0;b.detour=0;b.escapeUntil=0;}
     const x0=b.x,z0=b.z;
     const waypoint=this.routes.waypoint(b,point,goalKey,this.time,floor,()=>cars??=sim.cars());

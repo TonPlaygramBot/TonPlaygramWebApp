@@ -1,3 +1,5 @@
+import { stepLanding } from './castTiming.mjs';
+
 // Distance belongs to the person, even out of view or between borrowed
 // skeletons. One cycle is two steps. The support foot in operator.glb's
 // Walk travels ~.45 m from phase .10 to .35, and in Run ~.36 m in .15.
@@ -6,7 +8,7 @@ const runLength = 2.4;
 const unit = x => Math.max(0,Math.min(1,x));
 
 export function marcherGait(id,x,z) {
-  return { x, z, cycle:(id*.618034+.23)%1, stride:0, run:0, turn:0 };
+  return { x, z, cycle:(id*.618034+.23)%1, stride:0, run:0, turn:0, landing:0, lastStride:0, lastRun:0 };
 }
 
 export function stepMarcherGait(a,dt) {
@@ -18,8 +20,10 @@ export function stepMarcherGait(a,dt) {
   const distance=Math.hypot(dx,dz);
   // Rebase on street transitions and while another pose owns the legs.
   // Neither a warp nor a fall should advance the next planted foot.
-  if (distance>dt*7+.035 || a.state==='stumble' || a.state==='recover' ||
-      a.slipAge>=0 || a.duel?.fall || a.hidden) {
+  const rebase=distance>dt*7+.035 || a.hidden;
+  const falling=a.state==='stumble' || a.state==='recover' || a.slipAge>=0 || a.duel?.fall;
+  stepLanding(g,g.run,!rebase && falling,dt);
+  if (rebase || falling) {
     g.stride=g.run=g.turn=0;
     return;
   }

@@ -310,10 +310,13 @@ export async function loadPolice(signal = new AbortController().signal) {
         pose.update(0,0,0);
         return {
           group, arcade:extra.arcade, walkDuration: walk.duration,
-          animate(dt: number, stride: number, alert = 0, surrender = 0, retreat = false, cycle?: number) {
+          animate(dt: number, stride: number, alert = 0, surrender = 0, retreat = false, cycle?: number, idleTime?: number) {
             extra.restore();
-            const weight = THREE.MathUtils.clamp(stride * 3, 0, 1);
-            stand.setEffectiveWeight(1 - weight);
+            // Free walkers already supply a normalized weight. The legacy
+            // parade uses a speed fraction and maintains its original pace.
+            const weight = THREE.MathUtils.clamp(cycle == null ? stride * 3 : stride, 0, 1);
+            if (idleTime != null) stand.time=idleTime%idle.duration;
+            stand.setEffectiveWeight(1-weight).setEffectiveTimeScale(idleTime == null ? 1 : 0);
             // Absolute cycle belongs to the actor, never the borrowed rig.
             if (cycle != null) step.time=cycle*walk.duration;
             step.setEffectiveWeight(weight).setEffectiveTimeScale(cycle != null ? 0 : (retreat ? -1 : 1) * (.5 + 1.2 * stride));

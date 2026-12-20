@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {FENCE_RAILS,POST_TOP,POST_WIDTH,postCenter,wireLattice} from './fenceProfile.mjs';
+import {FENCE_RAILS,POST_TOP,fenceBeam,fencePost,ironPickets,postCenter,wireLattice} from './fenceProfile.mjs';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export const FENCE_STYLES = ['metal-rail','wire-mesh','wood-rail'] as const;
@@ -7,40 +7,25 @@ export type FenceStyle=(typeof FENCE_STYLES)[number];
 const styles=new Set<string>(FENCE_STYLES);
 export const isFenceStyle=(value:unknown):value is FenceStyle=>typeof value==='string'&&styles.has(value);
 
-type Part=readonly [x:number,y:number,z:number,w:number,h:number,d:number,turn?:number];
-const make=(p:Part)=>new T.BoxGeometry(p[3],p[4],p[5]).rotateZ(p[6]??0).translate(p[0],p[1],p[2]);
-function frame(style:FenceStyle,capped=false):Part[]{
-  const h=capped?.96:POST_TOP;
-  const parts:Part[]=[];
-  for(const side of [-1,1]){
-    parts.push([postCenter(side,POST_WIDTH),h/2,0,POST_WIDTH,h,.73]);
-    if(capped)parts.push([postCenter(side,.064),(POST_TOP+h)/2,0,.064,POST_TOP-h,1]);
-  }
-  parts.push(...FENCE_RAILS[style]);
-  return parts;
-}
-const metal:(detail:boolean)=>Part[]=detail=>{
-  const p=frame('metal-rail',detail);
-  const n=detail?10:5;
-  for(let i=0;i<n;i++){
-    const x=-.39+i*(.78/(n-1));
-    p.push([x,.548,0,.018,.75,.26]);
-  }
-  return p;
-};
-const wood=(detail:boolean):Part[]=>{
-  const p=frame('wood-rail');
-  const n=detail?5:3;
-  for(let i=0;i<n;i++)p.push([-.39+i*(.78/(n-1)),.492,.135,.075,.712,.275]);
-  return p;
-};
-
 /** Artist-authored repeating modules, not a claim about a surveyed individual
  * fence. Return separate reusable near/far geometry only; no collider. */
 export function fenceUnitGeometry(style:FenceStyle,detail:boolean):T.BufferGeometry {
-  const frameParts=style==='wire-mesh'?frame(style):(style==='wood-rail'?wood:metal)(detail);
-  const parts:T.BufferGeometry[]=frameParts.map(make);
-  if(style==='wire-mesh')parts.push(wireLattice(detail));
+  const parts:T.BufferGeometry[]=[];
+  const capped=style==='metal-rail'&&detail;
+  const height=capped?.96:POST_TOP;
+  for(const side of [-1,1]){
+    parts.push(fencePost(side,height));
+    if(capped)parts.push(new T.BoxGeometry(.064,POST_TOP-height,1)
+      .translate(postCenter(side,.064),(POST_TOP+height)/2,0));
+  }
+  parts.push(...FENCE_RAILS[style].map(fenceBeam));
+  if(style==='metal-rail')parts.push(...ironPickets(detail));
+  else if(style==='wire-mesh')parts.push(wireLattice(detail));
+  else {
+    const n=detail?5:3;
+    for(let i=0;i<n;i++)parts.push(new T.BoxGeometry(.075,.712,.275)
+      .translate(-.39+i*(.78/(n-1)),.492,.135));
+  }
   const out=mergeGeometries(parts);
   for(const p of parts)p.dispose();
   if(!out)throw Error('Unable to merge fence art');

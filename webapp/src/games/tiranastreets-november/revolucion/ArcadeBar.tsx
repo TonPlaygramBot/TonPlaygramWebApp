@@ -159,7 +159,8 @@ function TagMeter({ view }: { view: View }) {
   </>;
 }
 
-export function ArcadeBar({ view, story, send, children, camera, browsing, onSheetChange }: {
+export function ArcadeBar({ view, story, send, children, camera, browsing, onSheetChange, simple, fullDeck, setFullDeck }: {
+  simple?: boolean; fullDeck?: boolean; setFullDeck?: (value: boolean) => void;
   view: View; story: boolean; send: Send; children?: ReactNode; camera?: string; browsing?: boolean;
   onSheetChange?: (open: boolean) => void;
 }) {
@@ -171,6 +172,12 @@ export function ArcadeBar({ view, story, send, children, camera, browsing, onShe
     onSheetChange(true);
     return () => onSheetChange(false);
   }, [open, onSheetChange]);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: KeyboardEvent) => { if (e.code === 'Escape') setOpen(false); };
+    window.addEventListener('keydown', close);
+    return () => window.removeEventListener('keydown', close);
+  }, [open]);
   const id = useId();
   const { selected } = view;
   // Track the last two confirmed picks. Rejected commands and temporary
@@ -213,7 +220,7 @@ export function ArcadeBar({ view, story, send, children, camera, browsing, onShe
         </Hold>
       </div>
     </>}
-    {!story && !open && swap && <button type="button" className="rv-swap" disabled={busy}
+    {!story && !open && swap && (!simple || selected) && <button type="button" className="rv-swap" disabled={busy}
       aria-label={'Quick swap · ' + items[swap].title + ' · ' + count(view, swap)}
       title={'Quick swap · ' + items[swap].title}
       {...touchAction(() => select(swap), !busy)}>
@@ -221,16 +228,20 @@ export function ArcadeBar({ view, story, send, children, camera, browsing, onShe
     </button>}
     <button type="button" className="rv-kit-toggle" aria-label="Kit" aria-controls={open ? id : undefined}
       aria-expanded={open} {...touchAction(() => setOpen(!open))}>
-      {open ? <X size={18} /> : <Backpack size={18} />}Kit
+      {open ? <X size={18} /> : <Backpack size={18} />}{simple ? 'Pajisje' : 'Kit'}
     </button>
     {open && <div id={id} className="rv-kit-sheet" onClick={e => {
-      if (e.target instanceof Element && e.target.closest('.rv-original-actions button:enabled')) setOpen(false);
+      if (e.target instanceof Element && e.target.closest('.rv-original button:enabled')) setOpen(false);
     }} role="group" aria-label={children ? 'Equipment' : 'Choose tag item'}>
       <header><strong>Pajisjet</strong>
         {view.bestChain > 0 && <span className="rv-kit-record"><Trophy size={14} />Rekord ×{view.bestChain}</span>}
-        {selected && <button type="button" aria-keyshortcuts="T" onClick={() => select(null)} disabled={busy}>Stow</button>}
+        {selected && <button type="button" aria-keyshortcuts="T" onClick={() => select(null)} disabled={busy}>Lëre</button>}
         <button type="button" aria-label="Close kit" onClick={() => setOpen(false)}><X size={18} /></button>
       </header>
+      {setFullDeck && <label className="rv-deck-option" lang="sq">
+        <input type="checkbox" checked={!!fullDeck} onChange={e=>setFullDeck(e.target.checked)} />
+        Shfaq të gjitha komandat
+      </label>}
       <div>
         {(Object.keys(items) as Kit[]).map(kind => {
           const item = items[kind];
@@ -243,7 +254,10 @@ export function ArcadeBar({ view, story, send, children, camera, browsing, onShe
         })}
       </div>
       <small>Llastiqet përdorin guralecë. Rrëshqit për të drejtuar {novaPulses} dritat e fishekzjarrëve.</small>
-      {children}
+      {simple && children ? <details className="rv-archive">
+        <summary>Art dhe koleksione</summary>
+        {children}
+      </details> : children}
     </div>}
   </div>;
 }
