@@ -109,7 +109,7 @@ function puffMaterial() {
         float edge = 1.-smoothstep(.57,.89,r);
         float sheen = 1.-smoothstep(.02,.2,length(p-vec2(-.26,.36)));
         vec3 color = mix(tint,vec3(1.),.22+.15*p.y+.55*sheen);
-        // Negative opacity encodes dry mineral dust in the same batch.
+        // Negative opacity encodes soft dust or mist in the same batch.
         if (opacity < 0.) {
           float grain = sin(17.*p.x+phase)*sin(16.*p.y+5.*p.x);
           edge = 1.-smoothstep(.04,.97,r+.062*grain);
@@ -495,8 +495,8 @@ export function createArcadeEffects() {
       const r = scale*spread*(i ? .31+.04*i : 0);
       const size = scale*(.13+.19*spread)*(i%2 ? .81 : 1);
       pose.position.set(x+r*cos(a), y+scale*spread*(.2+.07*(i%3)), z+r*sin(a));
-      pose.scale.set(size*1.12,size,opacity);
-      put(puffs,color.setHex(mist ? (i%2 ? 0xd2faff : 0x70ccfc) : confetti[i]));
+      pose.scale.set(size*1.12,size,mist ? -opacity : opacity);
+      put(puffs,color.setHex(mist ? (i%2 ? 0xd78e51 : 0x884323) : confetti[i]));
     }
   }
 
@@ -678,9 +678,9 @@ export function createArcadeEffects() {
       if (duel.engaged) for (const actor of duel.actors) {
         const a = actor.duel?.action;
         if (!a || actor.visible === false || actor.hidden || actor.held) continue;
-        // The officer's actual wrist carries the baton. Keep the hit
+        // The officer's wrist carries the baton or spray. Keep the hit
         // feedback, but never draw a second floating pad over the grip.
-        if (actor.faction === 'police' && a.variant === 'jab') continue;
+        if (actor.faction === 'police' && (a.variant === 'jab' || a.variant === 'mist')) continue;
         if (a.kind==='pad' ? pads++>=4 : !a.group || participants++>=maxMarchers) continue;
         held(actor,actor.duel,calm);
       }

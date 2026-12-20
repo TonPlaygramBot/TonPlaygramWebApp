@@ -786,6 +786,7 @@ export class MarchAudio {
         this.note(now + .135, 1830, .43, .12, 2160, 'sine');
         return;
       case 'disoriented':
+        this.swell(now, 3800, 2250);
         // Two soft heartbeat pairs. A quiet overtone keeps the pulse audible on phones.
         for (const at of [now, now + .45]) {
           this.note(at, 105, .34, .38, 58, 'sine');

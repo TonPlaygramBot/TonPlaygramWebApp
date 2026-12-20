@@ -61,7 +61,8 @@ export function createHazardView(scene: THREE.Group) {
       // The truck lights and sound announce a wave in Free Protest. The
       // actual spray, foam and weather effects have their own meshes.
       edge.visible = area.visible = !free || (!warning && h.type !== 'haze' && h.type !== 'pulse');
-      const color = warning ? 0xff5447 : effect.color;
+      const dye = h.type === 'water' ? h.waterDye : undefined;
+      const color = warning ? 0xff5447 : dye || effect.color;
       group.position.set(h.x, .03, h.z);
       edge.material.color.setHex(color);
       area.material.color.setHex(color);
@@ -72,7 +73,7 @@ export function createHazardView(scene: THREE.Group) {
       core.material.color.setHex(warning ? 0xffa34e : 0xffffff);
       area.material.opacity = warning ? .21 + (reducedMotion ? 0 : .11 * Math.sin(time * 9)) : .14;
       weather.group.visible = !warning;
-      if (!warning) weather.update(h.type, h.age, reducedMotion);
+      if (!warning) weather.update(h.type, h.age, reducedMotion, dye);
     },
     dispose() {
       weather.dispose();

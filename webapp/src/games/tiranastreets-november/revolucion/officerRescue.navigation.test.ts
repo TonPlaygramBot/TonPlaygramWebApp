@@ -6,6 +6,10 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { loadTuri } from './turi';
 import { loadCrowd } from './cast';
 import { loadPolice } from './police';
+import { startContact } from './contact.mjs';
+import { createFoot } from './patrolFoot.mjs';
+import { createPatrolCast } from './patrolCast';
+import { sprayTiming } from './sprayTiming.mjs';
 import { createDynamicCast } from './dynamicCast';
 import { preset, startSession } from './session.mjs';
 import { kits, pose } from './arcade.mjs';
@@ -50,7 +54,7 @@ async function actors(player=false) {
   };
   const rig=(index:number)=>officers.find(({group:g})=>g.visible && g.position.x===session.crowd.agents[index].x)!.group;
   const dispose=()=>{cast.dispose();turi?.dispose();police.dispose();crowd.dispose();};
-  return {agents:session.crowd.agents,officers,scene,turi,people,draw,rig,dispose};
+  return {agents:session.crowd.agents,officers,scene,turi,people,draw,rig,dispose,police,march};
 }
 const pos=(group:T.Group,name:string)=>group.getObjectByName(name)!.getWorldPosition(new T.Vector3());
 const props=(g:T.Group)=>['FNSH shield','FNSH · belt baton','Police · rubber baton'].map(n=>g.getObjectByName(n)!.visible);
@@ -301,3 +305,101 @@ it('maintains the custody grip on Turi and a marcher through a single sweep, a c
     expect(people.find(a=>a.group.visible)!.group.position.y).toBe(0);
   } finally { dispose(); }
 },60_000);
+
+const handSpray=(g:T.Group)=>g.getObjectByName('Police · hand spray')!;
+const jet=(g:T.Group)=>g.getObjectByName('Police · brown spray') as T.Mesh<T.InstancedBufferGeometry,T.ShaderMaterial>;
+const jetEnd=(g:T.Group)=>jet(g).localToWorld(jet(g).material.uniforms.travel.value.clone());
+
+it('aims the single wrist can from its nozzle at the player even when the FPS lens fades the body',async()=>{
+  const {march,agents,draw,scene,rig,dispose}=await actors();
+  const contact=startContact(0,{z:0});
+  Object.assign(march,{contact});
+  march.session.camera.kind='first';
+  Object.assign(agents[0],{x:.18,z:-.8,yaw:1.78});
+  const cue=contact.pepper;
+  Object.assign(cue,{ownerId:0,range:Math.hypot(.18,.8),age:-.12});
+  let released;
+  try {
+    draw();
+    const group=rig(0), can=handSpray(group);
+    expect(can.parent?.name).toBe('wristR');
+    expect(can.visible).toBe(true);
+    expect(spray(group).visible).toBe(false);
+    expect(handSpray(rig(1)).visible).toBe(false);
+    expect(jet(group)).toBeUndefined();
+    const wrist=pos(group,'wristR');
+    cue.age=0;
+    draw();
+    const stream=jet(group);
+    expect(stream.visible).toBe(true);
+    expect(stream.parent).toBe(can);
+    expect(stream.position.toArray()).toEqual([0,.097,-.039]);
+    expect(stream.geometry.instanceCount).toBeLessThan(200);
+    const nozzle=group.worldToLocal(stream.getWorldPosition(new T.Vector3()));
+    const halfWidth=(cue.range+nozzle.z)*Math.tan(44*Math.PI/180)*360/800;
+    expect(Math.abs(nozzle.x)).toBeLessThan(.8*halfWidth);
+    expect(pos(group,'wristR').distanceTo(wrist)).toBeGreaterThan(.04);
+    expect(scene.worldToLocal(jetEnd(group)).distanceTo(new T.Vector3(0,1.59,0))).toBeLessThan(.001);
+    released=vi.spyOn(stream.geometry,'dispose');
+    cue.age=.15;
+    draw();
+    const phase=stream.material.uniforms.phase.value;
+    expect(phase).toBeGreaterThan(0);
+    draw();
+    expect(stream.material.uniforms.phase.value).toBe(phase);
+    draw(false,true);
+    expect(stream.material.uniforms.phase.value).toBe(0);
+    expect(stream.material.uniforms.strength.value).toBeGreaterThan(0);
+    cue.age=sprayTiming.emit;
+    draw();
+    expect(stream.visible).toBe(false);
+    expect(can.visible).toBe(true);
+    cue.age=sprayTiming.emit+sprayTiming.lower;
+    draw();
+    expect(can.visible).toBe(false);
+    expect(spray(group).visible).toBe(true);
+    cue.age=.1;
+    Object.assign(agents[0].duel!,{action:{...kits.pad,kind:'pad',variant:'jab',age:.21}});
+    draw();
+    expect(props(group)).toEqual([true,false,true]); // jab draws the baton, never the can
+    expect(can.visible).toBe(false);
+    expect(stream.visible).toBe(false);
+    Object.assign(agents[0].duel!,{action:null});
+    Object.assign(agents[0],{equipmentDropped:true});
+    draw();
+    expect(can.visible || spray(group).visible).toBe(false);
+  } finally { dispose(); }
+  expect(released).toHaveBeenCalledOnce();
+},30_000);
+
+it('shares spray geometry across independent pad and street-patrol clocks without spraying from a car seat',async()=>{
+  const {police,march,scene,dispose}=await actors();
+  const patrol=createPatrolCast(police);
+  scene.add(patrol.group);
+  const crew=createFoot(), contact=startContact(0,{z:0});
+  const state={...march,contact,tour:{walking:true,traffic:{crew,car:{kind:'van',phase:'pursuit'}}}} as unknown as Parameters<typeof patrol.update>[0];
+  const draw=()=>patrol.update(state,0,false);
+  try {
+    const [a,b]=crew;
+    Object.assign(a,{visible:true,exit:1,x:.34,z:-.94});
+    Object.assign(b,{visible:true,exit:1,x:2,z:-1});
+    Object.assign(contact.pepper,{ownerId:a.id,age:.2,range:Math.hypot(a.x,a.z)});
+    const action={...kits.pad,kind:'pad',variant:'mist',age:kits.pad.wind+.05};
+    Object.assign(b.duel,{action});
+    draw();
+    const left=patrol.group.getObjectByName(a.unit) as T.Group;
+    const right=patrol.group.getObjectByName(b.unit) as T.Group;
+    expect(scene.worldToLocal(jetEnd(left)).distanceTo(new T.Vector3(0,1.59,0))).toBeLessThan(.001);
+    expect(jet(left).visible && jet(right).visible).toBe(true);
+    expect(jet(left).geometry).toBe(jet(right).geometry);
+    expect(jet(left).material).not.toBe(jet(right).material);
+    expect(jet(left).material.uniforms.phase.value).not.toBe(jet(right).material.uniforms.phase.value);
+    action.age=kits.pad.wind+kits.pad.active+.03;
+    draw();
+    expect(jet(left).visible).toBe(true);
+    expect(jet(right).visible).toBe(false);
+    a.exit=.4;
+    draw();
+    expect(handSpray(left).visible || jet(left).visible).toBe(false);
+  } finally { patrol.dispose();dispose(); }
+},30_000);

@@ -3,10 +3,10 @@ import { bindWaterMonitor } from './waterMonitor';
 import { flowSeconds } from './waterCycle.mjs';
 import { driftPeriod, sprayHead, sprayPoint } from './windSprayPath.mjs';
 
-export type WaterCue = {type: string; source?: string; x: number; z: number; age: number};
+export type WaterCue = {type: string; source?: string; x: number; z: number; age: number; waterDye?: number};
 
 // A single draw for three overlapping layers of streaks, wisps and fine spray.
-const waterColor = (blue: boolean) => new THREE.Color(blue ? 0x006c98 : 0xc5d7de);
+const waterColor = (blue: boolean) => blue ? 0x006c98 : 0xc5d7de;
 
 function spray(blue: boolean) {
   let seed = 15;
@@ -38,7 +38,7 @@ function spray(blue: boolean) {
   const material = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, toneMapped: false, side: THREE.DoubleSide,
     uniforms: {
-      grain: {value: grain}, tint: {value: waterColor(blue)},
+      grain: {value: grain}, tint: {value: new THREE.Color(waterColor(blue))}, dyed: {value: false},
       start: {value: start}, end: {value: end}, bow: {value: bow},
       clock: {value: 0}, head: {value: 0}, period: {value: driftPeriod},
       live: {value: false}, intensity: {value: 1}
@@ -126,6 +126,7 @@ function spray(blue: boolean) {
     fragmentShader: `
       uniform sampler2D grain;
       uniform vec3 tint;
+      uniform bool dyed;
       varying vec2 point, drift;
       varying float alpha, light;
       void main() {
@@ -136,8 +137,9 @@ function spray(blue: boolean) {
           + .16 * texture2D(grain, uv * 6.1).r;
         float puff = 1. - smoothstep(.04, 1., r2 + (.5 - n) * .93);
         float foam = clamp(light + (n - .44) * 1.8, 0., 1.);
-        // Preserve the blue centre through overlapping translucent wisps.
-        vec3 c = mix(tint, vec3(1.), vec3(foam * foam * foam, foam, foam));
+        // Neutral highlights on tinted water keep the brown mist warm.
+        float core = foam * foam * foam;
+        vec3 c = mix(tint, vec3(1.), dyed ? vec3(core) : vec3(core, foam, foam));
         gl_FragColor = vec4(c, alpha * puff * smoothstep(.23, .81, n) * (1. - r2));
         #include <colorspace_fragment>
       }`
@@ -158,13 +160,15 @@ export function createWindSpray(truck: THREE.Group, black: boolean, monitor: THR
   const galleryEnd = uniforms.end.value.clone();
   const galleryBow = uniforms.bow.value.clone();
   return {
-    update(time: number, reduced: boolean, pair: boolean, flowAge: number, wave?: WaterCue) {
+    update(time: number, reduced: boolean, pair: boolean, flowAge: number, wave?: WaterCue, dye = 0) {
       const live = !!wave && wave.age >= 0 && wave.age < flowSeconds;
       const head = wave ? (live && flowAge >= 0 ? 1 : 0) : sprayHead(flowAge, reduced);
       mist.visible = head > 0;
       uniforms.head.value = head;
       uniforms.live.value = live;
       if (!mist.visible) { aim(); return; }
+      uniforms.dyed.value = dye !== 0;
+      uniforms.tint.value.setHex(dye || waterColor(black));
       if (wave) {
         // Both points are in this gathering's own street frame. Invert only
         // the mount transform, so rotated districts cannot shift the splash.

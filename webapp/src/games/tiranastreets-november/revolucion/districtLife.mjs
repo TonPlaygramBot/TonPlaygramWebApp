@@ -8,12 +8,13 @@ import { createField, resetField } from './fieldTeams.mjs';
 import { mediaBay } from './newsroom.mjs';
 import { custodyBayFor, vanPose } from './parkedVan.mjs';
 import { recoverOfficer } from './officerCondition.mjs';
-import { toptaniIndex, toptaniFocus } from './toptani.mjs';
+import { toptaniIndex } from './toptani.mjs';
+import { openingFocus } from './crowdLayout.mjs';
 
 const openings = ['gather', 'march', 'chant', 'arrival', 'clash', 'gather', 'march'];
 export function opening(director, index, free=true) {
   director.event = openings[index];
-  if (free && index===toptaniIndex) director.focus.z=director.target.z=toptaniFocus;
+  director.focus.z=director.target.z=openingFocus(index,free);
   if (director.event === 'march') director.target.z = -21;
 }
 

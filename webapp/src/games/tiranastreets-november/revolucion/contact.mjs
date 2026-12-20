@@ -1,4 +1,6 @@
+import { sprayTiming } from './sprayTiming.mjs';
 import { assemblyZ, chapterRows, startFormation, stepFormation, supportSlots, unitSizes } from './formation.mjs';
+import { pepperExposure } from './playerResponse.mjs';
 import { checkpointPush } from './clash.mjs';
 import { blurFactor, hasBonus } from './gear.mjs';
 import { keepInLane } from './streetLayout.mjs';
@@ -52,7 +54,7 @@ export function startContact(stage, firstStop) {
     risk: 0, distress: 0, officer: -1, warned: false, stung: false, nextWarning: 0,
     tug: 0, resistance: 0, pressAge: 0, pressed: false, holdAge: -1, waitForRelease: false,
     contested: false, braced: false, replyId: -1, replyTime: 0, replySerial: -1,
-    baton: startBaton(),
+    baton: startBaton(), pepper: { ownerId:-1, age:0, range:0 },
     respite: 0, releasedId: -1, alert: false, pressedIn: false, alertRest: 0, approachId: -1, approachTime: 0,
     incidentAt: -10, observedAt: -10, observedSerial: -1, observedBy: -1,
     responders: /** @type {{id:number,lead:boolean,x:number,z:number,speed:number,delay:number}[]} */ ([]),
@@ -217,7 +219,13 @@ function phase(officer, risk) {
   return risk < warningTime / arrestTime ? 'warn' : extension < 1 ? 'reach' : 'hold';
 }
 
+function stopSpray(c) {
+  c.pepper.ownerId = -1;
+  c.pepper.age = c.pepper.range = 0;
+}
+
 function releasePlayer(c) {
+  stopSpray(c);
   resetBaton(c.baton);
   if (c.alert) c.alertRest = respiteTime;
   c.alert = c.pressedIn = false;
@@ -715,8 +723,20 @@ function advanceContact(s, officer, owner, dt) {
   // Passive play still gets the ordinary arrest. A stale button, walking
   // through the city or a last tap in the hold cannot extend the deadline.
   const effort = c.resistance > .32 && c.pressAge <= fadeDelay;
-  if (s.session?.mode === 'free' && !s.tour?.walking && next >= warning &&
-      (c.baton.age >= 0 || c.phase !== 'hold' && (c.baton.assault || effort))) {
+  const baton = s.session?.mode === 'free' && !s.tour?.walking &&
+    (c.baton.age >= 0 || c.phase !== 'hold' && (c.baton.assault || effort));
+  // The same hand cannot raise the can and a baton together. Only the
+  // validated officer owns this clock, including during a street patrol.
+  const jet = c.pepper;
+  if (baton || c.braced) stopSpray(c);
+  else if (!c.stung && next * arrestTime >= warningTime - sprayTiming.raise) {
+    jet.ownerId = officer.id;
+    jet.age = next * arrestTime - warningTime;
+  } else if (jet.ownerId === officer.id) jet.age += dt;
+  if (jet.age >= sprayTiming.emit + sprayTiming.lower) stopSpray(c);
+  if (jet.ownerId === officer.id) jet.range = Math.hypot(officer.x-s.player.x,officer.z-s.player.z);
+
+  if (baton && next >= warning) {
     const result = stepBaton(s,officer,dt);
     if (result === 'miss' || result === 'block') return breakFree(s,officer);
     c.stung = true;
@@ -755,6 +775,7 @@ function advanceContact(s, officer, owner, dt) {
     if (c.braced) {
       s.events.push('clashBeat');
     } else {
+      pepperExposure(s);
       c.distress = 1;
       s.stagger = Math.max(s.stagger, c.contested ? .42 : .32);
       s.events.push('disoriented');

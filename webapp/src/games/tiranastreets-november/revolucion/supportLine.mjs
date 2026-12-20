@@ -91,26 +91,25 @@ function retreatMarchers(line,agents,s,dt) {
   }
 }
 
-// The advancing side faces +Z. Place the front doors level with the rank,
-// so the cab leads and the attendants walk beside it.
+// The advancing side faces +Z. The midpoint of each truck leads the
+// standing rank, leaving the whole cab in front and the tank alongside.
 // Bay attendants, escorts and responders must not pull their own truck.
 function rankDepth(agents,frame) {
   const centre=frame.focus.z-(frame.ground || 0)-2;
-  let sum=0,count=0,near=-Infinity,far=Infinity;
+  let count=0,near=-Infinity,second=-Infinity;
   for (const a of agents) {
     if (a.side>0) break;
     if (a.unit!=='fnsh' || a.fleetSlot>=0 || a.bayIndex>=0 || a.hidden || a.visible===false ||
         a.extinguishing || a.boarding || a.knockedOut || a.limping || a.evac || a.fallingBack || a.held || a.paired || a.responding ||
         a.relocating || a.rush || a.duel?.withdraw || a.duel?.fall) continue;
-    near=Math.max(near,a.z);
-    far=Math.min(far,a.z);
-    sum+=a.z;
+    if (a.z>=near) { second=near; near=a.z; }
+    else second=Math.max(second,a.z);
     count++;
   }
-  // Drop the two extremes so a single straggler cannot drag both trucks
-  // away from the group. Small street detachments use their front member.
-  const rank=count>2 ? (sum-near-far)/(count-2) : count ? near : centre;
-  return Math.min(centre,rank)-.7;
+  // Follow the front row, independent of the number of rows behind it.
+  // Ignore one lone runner when there are enough officers to do so.
+  const rank=count>2 ? second : count ? near : centre;
+  return Math.min(centre,rank)+.8;
 }
 
 function alignVehicle(t,frame,goal,dt) {
@@ -140,7 +139,7 @@ function alignVehicle(t,frame,goal,dt) {
   }
   // A lane that ends at a wall cannot serve a line that has passed it.
   // Wait at that same off-street stop until the line comes back into reach.
-  if (goal<f.rear-3 && t.z<=f.rear+.01 && t.state==='parked') {
+  if (goal<f.rear-2.4 && t.z<=f.rear+.01 && t.state==='parked') {
     f.holding=t.offStreet=true;
     t.state='offline';
     f.speed=0;
@@ -151,7 +150,7 @@ function alignVehicle(t,frame,goal,dt) {
   // Leave the initial bay only after the group has moved beyond the
   // ordinary shuffle of a stationary gathering. Small adjustments here
   // would continually redirect the visitors walking beside the cab.
-  const staged=t.homeZ===f.front && goal>=f.front-2.5;
+  const staged=t.homeZ===f.front && goal>=f.front-1.05;
   const gap=staged ? 0 : clamp(f.goal,f.rear,f.front)-t.homeZ;
   const speed=clamp(gap*3,-3,2.4);
   f.speed+=clamp(speed-f.speed,-6*dt,6*dt);

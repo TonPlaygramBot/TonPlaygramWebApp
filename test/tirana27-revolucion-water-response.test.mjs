@@ -54,10 +54,10 @@ test('where the two marked areas overlap only the closest visible truck starts a
 });
 
 test('the moving line yields only pending water over a close encounter, never an active stream',()=>{
-  // The front vehicles can now warn before Turi reaches the row. Place
-  // the pending patch over the pair to test the actual overlap boundary.
+  // The forward cabs warn sooner. Sprint to the row while the cue is
+  // still pending, then place its patch over the pair to test the overlap.
   const s=begin(0,false,{...preset('free'),seed:9});
-  for (let i=0;i<300 && !s.contact.risk;i++) step(s,{x:0,y:1},tick);
+  for (let i=0;i<300 && !s.contact.risk;i++) step(s,{x:0,y:1,sprint:true},tick);
   assert.ok(s.contact.risk && s.contact.ownerId>=0);
   const h=s.hazards.find(h=>h.type==='water');
   assert.ok(h.fixed && h.age<0);

@@ -9,12 +9,14 @@ import {direct} from '../webapp/src/games/tiranastreets-november/revolucion/dire
 import {toptaniIndex,toptaniFocus} from '../webapp/src/games/tiranastreets-november/revolucion/toptani.mjs';
 import {createTrucks} from '../webapp/src/games/tiranastreets-november/revolucion/waterCycle.mjs';
 import {stepSupportKart} from '../webapp/src/games/tiranastreets-november/revolucion/supportKart.mjs';
+import {custodyBayFor,vanBayFor} from '../webapp/src/games/tiranastreets-november/revolucion/parkedVan.mjs';
+import {mediaBay} from '../webapp/src/games/tiranastreets-november/revolucion/newsroom.mjs';
 import {collide} from '../webapp/src/games/tiranastreets-november/shared/engine.mjs';
 
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 
 test('at frame zero the live crew starts on its own side of the cab, leaving a staffed row',()=>{
-  for (let district=0;district<7;district++) for (const count of [30,60,100]) {
+  for (let district=0;district<7;district++) for (const count of [30,56,60,75,85,100]) {
     const s=begin(0,false,{...preset('free'),district,count});
     const actors=s.session.crowd.agents, officers=actors.filter(a=>a.unit==='fnsh');
     if (officers.length>2)
@@ -39,6 +41,7 @@ test('at frame zero the live crew starts on its own side of the cab, leaving a s
       assert.ok(a.x*t.x>0 && Math.abs(a.x)<8.3);
       if (district===toptaniIndex) {
         // Measure from the actual flank or nose of the turned truck.
+        if (index===0) assert.ok(a.z<t.z);
         const c=Math.cos(t.yaw),sn=Math.sin(t.yaw);
         const u=(a.x-t.x)*c-(a.z-t.z)*sn,v=(a.x-t.x)*sn+(a.z-t.z)*c;
         const gap=Math.hypot(Math.max(0,Math.abs(u)-1.28),Math.max(0,Math.abs(v)-3.5));
@@ -81,10 +84,12 @@ test('Free Protest starts either side of the Toptani rails and keeps the march a
   assert.ok(sandbox.crowd.agents.some(a=>Math.abs(a.z+10)<2));
 });
 
-test('the mobile bumpers lead the officers and both patrol karts stage behind all FNSH posts',()=>{
+test('the mobile cabs lead the officers and both patrol karts and vans stage behind FNSH',()=>{
   for (let district=0;district<7;district++) for (const count of [30,60,100]) {
     const s=begin(0,false,{...preset('free'),district,count});
     const row=s.session.crowd.agents.filter(a=>a.unit==='fnsh');
+    for (const van of [vanBayFor(district),custodyBayFor(district)])
+      assert.ok(row.every(a=>a.z>van.z+van.halfDepth+.4));
     stepSupportKart(s,tick);
     const karts=s.session.field.supportKarts;
     assert.equal(karts.length,2);
@@ -98,7 +103,10 @@ test('the mobile bumpers lead the officers and both patrol karts stage behind al
         assert.ok(!collide(toWorld(district,k),1));
         continue;
       }
-      assert.ok(row.every(a=>a.z<t.z+3.5));
+      // The whole cab leads, even at the smaller gatherings where both
+      // officers stand at the flanks. The press van stays clear in front.
+      assert.ok(row.every(a=>a.z<t.z-.25),district+' · '+count+' · '+t.id);
+      assert.ok(t.z+3.73<mediaBay.z-mediaBay.halfDepth-.5);
       // Include the side seat, mirrors and the rotated body corners.
       const inside=Math.abs(t.x)-1.28*Math.abs(Math.cos(t.yaw))-3.5*Math.abs(Math.sin(t.yaw));
       assert.ok(Math.abs(k.x-.33)+.995<inside);

@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { escortBaton, escortBoot, escortCycle } from './custodyMotion.mjs';
 import type { CustodyPose } from './custody.mjs';
+import type { OfficerSpray } from './officerSpray';
+import { sprayTiming } from './sprayTiming.mjs';
 import { batonFrame } from './officerBaton.mjs';
 import { humanoidBones, solveHumanoidLimb } from '../street-career/humanoidRig.mjs';
 import { arcadeGrip, fallPose, inkGesture, novaFrame, posing } from './arcadeGrip.mjs';
@@ -10,7 +12,8 @@ import { respiteTime, type startContact } from './contact.mjs';
 
 export type OfficerContact = Pick<ReturnType<typeof startContact>,
   'ownerId'|'attendingId'|'risk'|'marcherRisk'|'resistance'|'pressAge'|'releasedId'|'respite'> &
-  { baton?:ReturnType<typeof startContact>['baton']; tug?:number; marcherId?:number; marcherEffort?:number; marcherTug?:number };
+  { pepper?:ReturnType<typeof startContact>['pepper'];
+    baton?:ReturnType<typeof startContact>['baton']; tug?:number; marcherId?:number; marcherEffort?:number; marcherTug?:number };
 
 type Action = {
   kind: string, age: number, wind: number, active: number, follow: number, recovery: number,
@@ -30,7 +33,7 @@ const sides = ['left','right'] as const;
 export function createArcadePose(
   group: THREE.Group, model: THREE.Object3D, rig: 'turi'|'police'|'marcher',
   shield?: THREE.Group, curled?: Map<THREE.Bone,THREE.Quaternion>, baton?: THREE.Mesh, holster?: THREE.Mesh,
-  spray?: THREE.Mesh
+  spray?: THREE.Mesh, emitter?: OfficerSpray
 ) {
   const bones: Map<string,THREE.Bone> = humanoidBones(model);
   if (rig === 'police') {
@@ -116,6 +119,7 @@ export function createArcadePose(
   const panelPose = {x:0,y:0,z:0,roll:0,pitch:0,yaw:0,seat:0};
   let applied = false, stepping = false;
   function restore() {
+    emitter?.hide();
     if (baton) baton.visible = false;
     if (holster) holster.visible=true;
     if (spray) spray.visible=true;
@@ -226,7 +230,7 @@ export function createArcadePose(
     }
   }
 
-  function arcade(state: State, calm: boolean, contact?: OfficerContact, id = -1, street?: ReturnType<typeof streetPose>) {
+  function arcade(state: State, calm: boolean, contact?: OfficerContact, id = -1, street?: ReturnType<typeof streetPose>, mistRange=1.4) {
     restore();
     const dropped=!!street?.dropped;
     if (dropped) {
@@ -238,6 +242,17 @@ export function createArcadePose(
     const owner = officer && contact?.ownerId === id;
     const batonAction = owner && contact.baton?.ownerId === id && contact.baton.age >= 0
       ? contact.baton : undefined;
+    // A contact and a standalone pad response use distinct clocks.
+    // Neither the clip nor the particle phase can apply a gameplay hit.
+    const canSpray=officer && emitter && !batonAction && !dropped && !state?.fall && !state?.stun &&
+      !street?.limping && !street?.extinguisher;
+    const pepper=canSpray && !state?.action && contact?.pepper?.ownerId===id ? contact.pepper : undefined;
+    const mistAction=canSpray && state?.action?.kind==='pad' && state.action.variant==='mist' ? state.action : undefined;
+    const age=mistAction ? mistAction.age-mistAction.wind : pepper?.age;
+    const duration=mistAction?.active ?? sprayTiming.emit;
+    const range=pepper?.range ?? mistRange;
+    const draw=age==null ? 0 : smoothstep(age,-(mistAction?.wind ?? sprayTiming.raise),0)*
+      (1-smoothstep(age,duration,duration+(mistAction?.follow ?? sprayTiming.lower)));
     const attending = officer && contact?.attendingId === id;
     const respite = officer && contact?.releasedId === id ? contact.respite : 0;
     const out = (1-respite)*respiteTime;
@@ -245,7 +260,7 @@ export function createArcadePose(
     const cue = street?.active && !batonAction && !state?.action && !state?.fall ? street : null;
     const player = rig === 'turi' && contact && !(contact.baton && contact.baton.age >= 0) && !state?.action && !state?.fall &&
       (contact.ownerId >= 0 && contact.risk > 0 || contact.releasedId >= 0 && contact.respite > 0);
-    if (!street?.custodyPose && (!state || !(holster || cue || player || owner || attending || released || state.panelHit || posing(state)))) return;
+    if (!street?.custodyPose && (!state || !(holster || cue || player || pepper || owner || attending || released || state.panelHit || posing(state)))) return;
     applied = true;
     for (const track of tracks) track.rotation.copy(track.bone.quaternion);
     origin.copy(base.position);
@@ -306,7 +321,7 @@ export function createArcadePose(
     const releasePlayer = player ? contest.release : 0;
     const twist = (paired || player ? -1 : 1)*contest.turn;
     const separate = released ? smoothstep(out,0,.21) : 0;
-    const signal = Math.max(reach+warning,released);
+    const signal = Math.max(reach+warning,released,draw);
     const guard = (state.guard ?? 0)*(1-signal);
     const fall = fallPose(state.fall);
     const recovering = 1-smoothstep(state.fall ?? 0,.4,.85);
@@ -516,6 +531,10 @@ export function createArcadePose(
       tilt(head,-.14*palm,-.48*palm,.031*palm);
     }
 
+    if (draw && !calm) {
+      tilt(chest,-.041*draw,.16*draw,0);
+      tilt(head,.024*draw,-.127*draw,0);
+    }
     const grip = carry && !variant ? glyph?.orb ?? arcadeGrip(state,calm) : undefined;
     if (shield && panelActive) {
       // Set an absolute centre instead of adding another lift to the base
@@ -553,7 +572,8 @@ export function createArcadePose(
       const freePlayer = player && !hold ? Math.max(pull,releasePlayer) : 0;
       const batonHand=!support && (ready || holster && strike);
       const linked=walking && sign===inward;
-      const freeArm=sling || dropped || batonHand;
+      const sprayHand=!support && draw && emitter;
+      const freeArm=sling || dropped || batonHand || sprayHand;
       const seated = shield && !freeArm && !hold && !signal && !guard && !support && stance < .01;
       const panelHand = shield && !freeArm && !hold && (support || !signal && !protect && (guard || stance < .01));
       const second = panelActive && !support ? smoothstep(guard,0,.20) : 1;
@@ -699,6 +719,13 @@ export function createArcadePose(
       } else if (extinguisher) {
         point.copy(group.localToWorld(support ? aim.set(-.22,1.22,-.51) : aim.set(.24,1.13,-.35)));
       }
+      if (sprayHand) {
+        // Shorten the reach and tuck the elbow toward the centre line
+        // at close range to keep the nozzle inside a narrow portrait view.
+        const span=THREE.MathUtils.clamp(range-.45,.22,.48);
+        const right=THREE.MathUtils.clamp(.03+.25*(range-span),.11,.264);
+        point.lerp(group.localToWorld(aim.set(right,1.456,-span)),draw);
+      }
       solveHumanoidLimb(model,bones,side,point);
       const armWeight = strike && shield && state.panelDown && !support ? 1 : weight;
       upper.quaternion.slerp(a,1-armWeight);
@@ -737,7 +764,23 @@ export function createArcadePose(
         aim.normalize().applyQuaternion(orientation);
         goal.premultiply(turn.setFromUnitVectors(axis,aim));
       }
+      if (sprayHand && wristGrip) {
+        // Aim from the actual IK wrist, allowing for the nozzle above it.
+        group.worldToLocal(hand.getWorldPosition(point));
+        const yaw=Math.atan2(point.x-.03,point.z+range);
+        const pitch=Math.atan2(1.59-point.y-sprayHand.nozzleHeight,Math.hypot(point.x,point.z+range));
+        wristFrame.setFromEuler(angles.set(pitch,yaw,0,'YXZ')).multiply(wristGrip).premultiply(orientation);
+        goal.slerp(wristFrame,draw);
+      } else if (draw && panelHand && support && shield) {
+        // Use the shield rig's left-hand socket as the panel swings aside.
+        shield.getWorldQuaternion(wristFrame).multiply(turn.setFromEuler(angles.set(-Math.PI/2,Math.PI+.63,0,'XYZ')));
+        goal.slerp(wristFrame,draw);
+      }
       hand.quaternion.copy(hand.parent!.getWorldQuaternion(inverse).invert().multiply(goal)).slerp(c,1-weight);
+      if (sprayHand && age!=null && draw>.04) {
+        if (spray) spray.visible=false;
+        sprayHand.show(group.localToWorld(aim.set(0,1.59,-range)),age/duration,calm);
+      }
       if (panelHand) {
         const open = Math.max(1-second,lift);
         if (open) for (const finger of arm.fingers) finger.bone.quaternion.slerp(finger.open,open);
@@ -746,7 +789,7 @@ export function createArcadePose(
       const open = 1-.86*active*(1-release);
       const gripCurl = pad ? .26 : glyph ? support ? .8 : .6-.53*glyph.open :
         nova ? (support ? .83 : .88)-.029*light : toss ? (flare ? .75 : .54)*open : .54;
-      const curl = extinguisher ? .79 : batonHand ? .92 : linked || crouch ? .36 : variant ? variant === 'jab' ? .89 : support ? .32 : .04 :
+      const curl = sprayHand ? .78*smoothstep(draw,0,.07) : extinguisher ? .79 : batonHand ? .92 : linked || crouch ? .36 : variant ? variant === 'jab' ? .89 : support ? .32 : .04 :
         hold && !signal && !guard ? gripCurl : held ? .42 : paired ? .33*effort :
         freePlayer ? .45*contest.press : protect ? .23*protect :
         signal ? reach*.38 : .61*run+.17*settle;

@@ -1,3 +1,4 @@
+import { sprayTiming } from './sprayTiming.mjs';
 import { officerCue } from './officerMotion.mjs';
 import { arrestTime, warningTime, resistRepeat, respiteTime } from './contact.mjs';
 import { lineWeight } from './responseBeat.mjs';
@@ -9,6 +10,15 @@ const smooth = t => {
   t = Math.min(1, Math.max(0,t));
   return t*t*(3-2*t);
 };
+
+// Turn the rendered officer towards the player along the shorter arc.
+// Both on-foot patrols and the standing ranks keep their walking heading.
+export function sprayYaw(yaw, officer, player, age) {
+  const {raise,emit,lower}=sprayTiming;
+  const amount=smooth(1+age/raise)*(1-smooth((age-emit)/lower));
+  const turn=Math.atan2(officer.x-player.x,officer.z-player.z)-yaw;
+  return yaw+Math.atan2(Math.sin(turn),Math.cos(turn))*amount;
+}
 
 export const warningWeight = risk => smooth(risk / (warningTime / arrestTime * .56));
 

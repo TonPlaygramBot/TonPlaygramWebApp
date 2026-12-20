@@ -1,4 +1,5 @@
 import type { RefObject } from 'react';
+import { hasBonus } from './gear.mjs';
 import type { begin } from './campaign.mjs';
 import './responseLens.css';
 
@@ -17,6 +18,7 @@ export function ResponseLens({ lens }: { lens:RefObject<HTMLDivElement> }) {
     <div className="rv-mist-rim"/>
     <div className="rv-saline"><i/><i/><i/></div>
     <div className="rv-distress"/>
+    <div className="rv-pepper"/>
     <div className="rv-contact-rim"><i/></div>
   </div>;
 }
@@ -31,7 +33,8 @@ export function drawResponse(node:HTMLDivElement|null,s:ReturnType<typeof begin>
   // clock also stops the spray on interruption or when treatment ends.
   const p=s.session?.field?.player;
   const rinse=p && !p.rescue && p.eyeSting>0 && p.help>.2 && p.help<1.1 ? (p.help-.2)/.9 : 0;
-  if (off || !(rinse || r.wet || r.mist || r.veil || r.sting || r.pulse)) {
+  const sting=hasBonus(s.equipped,'mask') ? 0 : r.sting;
+  if (off || !(rinse || r.wet || r.mist || r.veil || sting || r.pepper || r.pulse)) {
     if (!node.hidden) node.hidden=true;
     return;
   }
@@ -49,7 +52,9 @@ export function drawResponse(node:HTMLDivElement|null,s:ReturnType<typeof begin>
   style.setProperty('--veil',r.veil.toFixed(3));
   node.dataset.veil=String(r.veil>0);
   node.dataset.focus=String(!!camera?.arcade && (camera.focusLoad ?? 0)>.25);
-  style.setProperty('--sting',r.sting.toFixed(3));
+  style.setProperty('--sting',sting.toFixed(3));
+  node.dataset.pepper=String(r.pepper>0);
+  if (r.pepper) style.setProperty('--pepper',r.pepper.toFixed(3));
   style.setProperty('--contact',r.pulse.toFixed(3));
   if (r.pulse) {
     style.setProperty('--bearing',(r.bearing-(camera?.yaw ?? s.view.yaw))+'rad');

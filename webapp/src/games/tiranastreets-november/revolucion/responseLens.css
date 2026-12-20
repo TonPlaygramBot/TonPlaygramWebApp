@@ -113,6 +113,23 @@
   .rv-response .rv-distress::before { transform: translateY(calc(3% - 6% * var(--sting))); }
 }
 
+/* Close spray briefly obscures the world under the HUD. The opening
+   follows the fixed simulation clock with no always-on blur pass. */
+.rv-response:not([data-pepper=true]) .rv-pepper { display:none; }
+.rv-pepper {
+  opacity:var(--pepper);
+  background:
+    radial-gradient(ellipse 80% 22% at 51% 48%, #7b3d17d9, #3c1b0bf5 41%, #120906 94%),
+    radial-gradient(circle at 22% 53%, #da8a40, transparent 26%),
+    radial-gradient(circle at 75% 48%, #99551d, transparent 32%);
+}
+@media (prefers-reduced-motion:no-preference) {
+  .rv-pepper {
+    -webkit-backdrop-filter:blur(5px);
+    backdrop-filter:blur(5px);
+  }
+}
+
 /* Two peripheral fans of saline across the eyes. The outer and inner
    beads separate during the rinse, with no movement in reduced mode. */
 .rv-response:not([data-rinse=true]) .rv-saline { display:none; }

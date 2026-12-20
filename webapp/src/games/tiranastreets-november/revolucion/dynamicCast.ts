@@ -6,7 +6,7 @@ import { frontRowPalette, marchColour as colour } from './marchPalette.mjs';
 import { distantHeadgear, distantOutfit } from './distantHeadgear.mjs';
 import { marcherBeat } from './crowdRhythm.mjs';
 import type { District } from './districtLife.mjs';
-import { ensembleYaw, joinWeight, panelFrame, sampleStreetPose, streetPose } from './ensemblePose.mjs';
+import { ensembleYaw, joinWeight, panelFrame, sampleStreetPose, sprayYaw, streetPose } from './ensemblePose.mjs';
 import { fallPose, posing } from './arcadeGrip.mjs';
 import { starGesture, type startLight } from './mistLight.mjs';
 import type { OfficerContact } from './arcadePose';
@@ -513,7 +513,9 @@ function cameraFade() {
     restore,
     fade(group: THREE.Group) {
       group.traverseVisible(mesh => {
-        if (!(mesh instanceof THREE.Mesh)) return;
+        // Keep dynamic uniforms on the real jet. A faded material clone
+        // would freeze both its length and motion on the first FPS frame.
+        if (!(mesh instanceof THREE.Mesh) || mesh.userData.liveSpray) return;
         const source = mesh.material;
         touched.set(mesh,source);
         if (Array.isArray(source)) {
@@ -655,8 +657,10 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       bounds.center.set(pose.x,floor+1.13,pose.z);
       if (target && !frustum.intersectsSphere(bounds)) continue;
       const eye = (camera.position.x - pose.x)**2 + (camera.position.z - pose.z)**2;
+      const spraying = !travelling && a.faction==='police' &&
+        (march.contact?.pepper?.ownerId===a.id || a.duel?.action?.variant==='mist');
       // Exclude a body crossing the lens, but keep the player collider active.
-      if (!onCot && camera.position.y < 2.1 && eye < .26) continue;
+      if (!spraying && !onCot && camera.position.y < 2.1 && eye < .26) continue;
       const distance = (pose.x - focus.x)**2 + (pose.z - focus.z)**2;
       // Keep the actor in the current warning or release on a real rig,
       // even in a dense cluster with many closer bystanders.
@@ -676,7 +680,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
         contact?.baton?.ownerId===a.id && contact.baton.age>=0);
       const priority = a.boarding ? .025 : striking ? .08 : a.evac || a.knockedOut || a.limping ? .07 : a.helper ? .065 : a.receiving || a.together ? .12 :
         a.injury || a.eyeSting ? .24 : a.frontRow===0 ? .25 : a.frontRow!=null ? .68 : 1;
-      pose.distance = a.custodyPose ? -2 : !travelling && a.extinguishing ? -1.5 :
+      pose.distance = spraying ? -2.5 : a.custodyPose ? -2 : !travelling && a.extinguishing ? -1.5 :
         pose.beacon ? -1 : !farView && !travelling && a.duel?.flareCue ? -.5 : Math.min(distance,eye) *
         Math.min(priority,involved ? .18 : performing ? .34 : pose.slot ? .72 : 1);
       // The atlas cannot plant a single boot or link two shoulders.
@@ -737,7 +741,8 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       if (s.mode === 'free' && !travelling) sampleStreetPose(cue,a,s.crowd.agents,march.contact,march.elapsed,dt,calm,pose.beacon);
       else if (travelling && (a.motion || a.custodyPose)) sampleStreetPose(cue,a,live,undefined,march.elapsed,dt,calm);
       else cue.yaw = ensembleYaw(a);
-      const involved = !travelling && (a.id === march.contact?.ownerId || a.id === march.contact?.releasedId || cue.pair || cue.held);
+      const spraying = !travelling && a.id===march.contact?.pepper?.ownerId ? march.contact.pepper : undefined;
+      const involved = !travelling && (spraying || a.id === march.contact?.ownerId || a.id === march.contact?.releasedId || cue.pair || cue.held);
       const carrying=a.rescue==='loading' && cot?.carrying && field?.ambulance.patient===a.id;
       const waterFall = (a.slipAge ?? -1) >= 0 ? 1.3-a.slipAge : 0;
       const steadying = a.supportFor>=0 && !a.duel?.action && !involved && !waterFall ?
@@ -751,7 +756,8 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
         a.state === 'recover' ? 1 - smoothstep(a.stateTime,.08,.82) : 0;
       const flinch = a.state === 'react' && !a.duel?.panelHit ? Math.sin(Math.PI * smoothstep(a.stateTime,0,.31)) : 0;
       const press = a.state === 'contact' ? smoothstep(a.stateTime,0,.15)*(1-cue.pair) : 0;
-      const yaw = (a.helper && a.aiding ? a.yaw : cue.yaw) + yawOffset;
+      const yaw = spraying ? sprayYaw(cue.yaw,pose,march.player,spraying.age) :
+        (a.helper && a.aiding ? a.yaw : cue.yaw) + yawOffset;
       const glow = a.duel?.flareCue ?? 0;
       if (glow > 0) {
         const r = (.94 + (calm ? 0 : .07 * Math.sin(glow*6))) * Math.min(1,glow*3);
@@ -822,6 +828,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       if ('seed' in actor) actor.outfit?.rinse(a.eyeSting && a.help && !a.rescue ? a.help : 0);
       if (a.wet || rain) wet.push(group);
       group.position.set(pose.x,floor+(custody?.rise ?? a.boardRise),pose.z);
+      if (spraying) pitch=roll=0;
       group.rotation.set(pitch,yaw,roll,'YXZ');
       if (carrying && 'seed' in actor) {
         // The cot's origin is the mattress midpoint. This rig rotates
@@ -902,7 +909,13 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
           .68*(1 - Math.max(0,t-.08)/.74) + .115*(1-smoothstep(t,0,.08));
         actor.arcade({...a.duel,fall:remaining},calm);
       } else {
-        actor.arcade?.(a.duel,calm,travelling ? undefined : march.contact,a.id,cue);
+        let mistRange;
+        if (!travelling && a.duel?.action?.variant==='mist') {
+          const id=a.duel.brain?.target;
+          const target=id===-1 ? march.player : id!=null ? live?.[id] : undefined;
+          if (target) mistRange=Math.min(1.65,Math.hypot(pose.x-target.x,pose.z-target.z));
+        }
+        actor.arcade?.(a.duel,calm,travelling ? undefined : march.contact,a.id,cue,mistRange);
         if (fall) (entry.balance ??= balance(actor)).apply(fall);
       }
       if (atLens || between) fade.fade(group);

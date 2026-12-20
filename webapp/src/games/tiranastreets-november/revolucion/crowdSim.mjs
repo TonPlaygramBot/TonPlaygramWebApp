@@ -21,8 +21,8 @@ import { createTrucks, waterContact } from './waterCycle.mjs';
 import { waterImpact } from './waveCue.mjs';
 import { clearPath } from './arcadePhysics.mjs';
 import { readLightCues, lightTarget, limitStep } from './crowdLights.mjs';
-import { assignPosts, attendantX, attendantZ, bayWeight, crowdCount, crowdLayout, gatheringUnit, officerCount } from './crowdLayout.mjs';
-import { toptaniFocus, toptaniIndex } from './toptani.mjs';
+import { assignPosts, attendantX, attendantZ, bayWeight, crowdCount, crowdLayout, gatheringUnit, officerCount, openingFocus } from './crowdLayout.mjs';
+import { toptaniIndex } from './toptani.mjs';
 import { hasRails, slideRails } from './railCollision.mjs';
 import { lineWeight } from './responseBeat.mjs';
 import { chooseVisitors, visitBay } from './bayWalk.mjs';
@@ -64,7 +64,7 @@ export function createCrowd(count = 60, seed = 27, tension = 45, district = 0, f
   const officers = officerCount(size, district);
   const layout = crowdLayout(district);
   const junction = free && district===toptaniIndex;
-  const focus = junction ? toptaniFocus : -10;
+  const focus = openingFocus(district,free);
   const random = () => ((seed = Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296;
   const agents = Array.from({ length: size }, (_, id) => {
     const police = id < officers;

@@ -97,7 +97,7 @@ export function sessionHUD(s: March) {
     canGuide: canGuide(s), guiding: !!u.guide,
     wave:waveNotice(s), approaching: s.contact.approachId>=0, responders:s.contact.responders.length,
     unit: agents[s.contact.approachId]?.unit, health:Math.ceil(s.duel.player.health),
-    sight:attached && s.feedback.veil>.25, unsteady:attached && u.camera.arcade && u.camera.focusLoad>.25,
+    sight:attached && Math.max(s.feedback.veil,s.feedback.pepper)>.25, unsteady:attached && u.camera.arcade && u.camera.focusLoad>.25,
     rescue:u.field?.player.rescue ?? '', care:aid || recoveryLabel(s), assisted:u.field?.assisted??0, chorus,
     recovering:!!(aid || s.tour?.care?.remaining || s.tour?.care?.thanks || s.duel.player.health < 100),
     contact: s.contact.risk > 0 || (!!s.tour?.walking && (s.contact.distress > 0 || s.contact.marcherRisk > 0)),

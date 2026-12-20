@@ -42,19 +42,19 @@ const reserveBays = new Map([
 
 // Local game-space bays, ordered like cityWalk.districts. Each side has
 // [offset from centre, depth, inward yaw, optional end of usable lane].
-// Stage the noses ahead of the standing rank. Leave clearance at the
-// press van and preserve the right-hand lead for the opening warning.
+// Stage both cabs ahead of the standing rank, with a slight
+// right-hand lead for the opening warning. FNSH flank the tanks.
 // Story checkpoints, practice and the vehicle gallery keep their own marks.
 const gatheringBays = [
-  [[8.00, 13.35, .05], [8.20, 12.6, .096]], // Skënderbej
-  [[7.95, 13.35, 0],    [7.85, 12.6, 0]],    // Piramida
-  [[7.782, 12.7, 0],    [7.95, 12.6, 0]],    // Dajti, narrow cycle-strip margin
+  [[8.00, 11.25, .05], [8.20, 11.15, .096]], // Skënderbej
+  [[7.95, 11.25, 0],    [7.85, 11.15, 0]],    // Piramida
+  [[7.782, 11.25, 0],   [7.95, 11.15, 0]],    // Dajti, narrow cycle-strip margin
   // The theatre trees split the verges. Stop before the next trunk,
   // even when the lane itself would be clear of buildings.
-  [[11.15, 13.6, 0, 41.5], [8.25, 12.6, .09, 23.35]], // Teatri
+  [[11.15, 13.6, 0, 41.5], [8.25, 13.35, .09, 23.35]], // Teatri
   [[9.50, 14.50, 0, 34], [8.15, 12.6, .052, 21]], // Toptani, clear the medical van
-  [[8.35, 13.35, 0],     [8.10, 12.6, .04]],  // Bashkia
-  [[8, 13.35, 0, 29.5],  [8.25, 12.6, .072, 37.6]] // Durrësit, before the two service vans
+  [[8.35, 11.25, 0],     [8.10, 11.15, .04]],  // Bashkia
+  [[8, 11.25, 0, 29.5],  [8.25, 11.15, .072, 37.6]] // Durrësit, before the two service vans
 ];
 
 /** @param {number} stage @param {number} [district] */
@@ -97,7 +97,7 @@ export function createTrucks(stage, district = -1, free = true) {
     flareContacts: /** @type {number[]} */ ([]),
     glassHits: /** @type {import('./parkedVan.mjs').GlassContact[]} */ ([]),
     glassTime: 0,
-    water: 1, flowAge: 0, travelAge: 0,
+    water: 1, flowAge: 0, travelAge: 0, jetsStarted: 0,
     drainAge: 0, reserve: 0, offStreet: false,
     state: /** @type {TruckState} */ ('parked')
   }));
@@ -141,7 +141,7 @@ function drain(truck, age) {
 // catching up with its rank it cannot start another warning.
 export function readyTruck(t) {
   return !t.reserveUnit && !t.offStreet && t.visible!==false && !t.painted && !t.recovery &&
-    (!t.formation || t.z<=t.formation.goal+3) &&
+    (!t.formation || t.z<=t.formation.goal+2.4) &&
     !t.guardRun && t.state === 'parked' && t.water > 0 && t.energy>0;
 }
 export function nextTruck(trucks, previous) {
@@ -156,6 +156,15 @@ function leave(truck) {
   truck.water = 0;
 }
 
+// The lead white truck and its black partner normally take turns. Stepping
+// two slots per tank cycles through all three looks even with one cab away.
+// An undyed wave retains the original blue/white highlights of its source.
+const waterDyes = [0, 0xba895b, 0x018c84];
+export function waterDye(truck, pending = false) {
+  const cycle = Math.max(0, (truck.jetsStarted ?? 0) - (pending ? 0 : 1));
+  return waterDyes[(2 * cycle + Number(truck.model === 'black')) % waterDyes.length];
+}
+
 // One clock drives the ground cue, the visible water and the gauge. A lost
 // source cancels even a pending warning, with no invisible area left behind.
 export function supplyWave(truck, age, dt) {
@@ -163,6 +172,7 @@ export function supplyWave(truck, age, dt) {
       (truck.state !== 'parked' && truck.state !== 'flow')) return false;
   if (truck.water <= 0) { leave(truck); return false; }
   if (age < 0) return truck.state === 'parked';
+  if (truck.state === 'parked') truck.jetsStarted = (truck.jetsStarted ?? 0) + 1;
   truck.state = 'flow';
   truck.flowAge = age;
   truck.water = Math.max(0, truck.water - Math.min(age, dt) / flowSeconds);

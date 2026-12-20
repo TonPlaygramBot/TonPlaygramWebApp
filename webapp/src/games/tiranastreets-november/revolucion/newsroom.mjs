@@ -6,7 +6,8 @@ import { limitStep } from './crowdLights.mjs';
 import { keepInLane } from './streetLayout.mjs';
 import { slickScale, waterContact } from './waterCycle.mjs';
 
-export const mediaBay = Object.freeze({x:8.18, z:-5.1, yaw:Math.PI, halfWidth:1, halfDepth:2.5});
+// Keep the right-hand press van clear of the forward cab and theatre trees.
+export const mediaBay = Object.freeze({x:7.5, z:-4.3, yaw:Math.PI, halfWidth:1, halfDepth:2.5});
 export function keepByVan(a) {
   const dz = Math.abs(a.z-mediaBay.z);
   if (dz < 3.6) a.x = Math.min(a.x,mediaBay.x-1.36+Math.max(0,dz-2.5)*1.6);

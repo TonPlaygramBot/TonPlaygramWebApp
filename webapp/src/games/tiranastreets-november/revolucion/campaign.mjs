@@ -13,7 +13,7 @@ import { startArcade, prepareArcade, finishArcade } from './arcade.mjs';
 import { updateObstacles, resolveObstacles } from './streetObstacles.mjs';
 import { moveDrone } from './streetStatus.mjs';
 import { stepLight } from './mistLight.mjs';
-import { contactResponse, createResponse, stepResponse, strideScale } from './playerResponse.mjs';
+import { contactResponse, createResponse, pepperExposure, stepResponse, strideScale } from './playerResponse.mjs';
 import { normalizeConfig, startSession, sessionMove, stepSession } from './session.mjs';
 import { stepArt } from './artActions.mjs';
 import { checkpointPush, startClash, stepClash } from './clash.mjs';
@@ -111,7 +111,7 @@ export const effects = {
   water: { label: 'Water wave', color: 0x3dcfff, width: 4.4, depth: 1.5, life: flowSeconds, damage: 16 },
   drone: { label: 'Tear gas · Drone', color: 0xc8e1ca, width: 4.2, depth: 4.2, life: 5, damage: 12 },
   mist: { label: 'Tear gas · Street', color: 0xd0c1ff, width: 5.4, depth: 2.8, life: 4, damage: 10 },
-  haze: { label: 'Pepper spray haze', color: 0xff7847, width: 3, depth: 3, life: 3, damage: 15 },
+  haze: { label: 'Pepper spray haze', color: 0x965728, width: 3, depth: 3, life: 3, damage: 15 },
   pulse: { label: 'Rubber bullet pulse', color: 0xff5081, width: 4.2, depth: 4.2, life: 1, damage: 20 }
 };
 
@@ -144,7 +144,7 @@ export function begin(stage, bonus = false, config = null) {
   if (session) stage = 0;
   if (bonus) stage = civicRoute;
   const chapter = bonus ? civicChapter : chapters[stage];
-  /** @type {Array<{type: keyof typeof effects, x: number, z: number, age: number, hit: boolean, source?: 'white'|'black'}>} */
+  /** @type {Array<{type: keyof typeof effects, x: number, z: number, age: number, hit: boolean, source?: 'white'|'black', waterDye?: number}>} */
   const hazards = [];
   /** @type {Array<'shutter' | 'objective' | 'rally' | 'pickup' | 'warning' | 'hit' | 'splash' | 'surrender' | 'win' | 'lose' | 'cheer' | 'encore' | 'clashBeat' | 'clashCall' | 'clashCounter' | 'clashBreak' | 'lineWarning' | 'disoriented' | 'marcherHeld' | 'drain' | 'crackle' | 'brake' | 'carDoor' | 'passBy' | 'novaPulse' | import('./artActions.mjs').ArtCue | import('./neon.mjs').NeonCue>} */
   const events = [];
@@ -283,6 +283,7 @@ function pressure(s, dt) {
     else if (h.type === 'pulse') contactResponse(s.feedback,dx,dz);
     else {
       s.feedback.haze = h.type === 'haze';
+      if (s.feedback.haze) pepperExposure(s);
       s.blur = 1.7 * (hasBonus(s.equipped, 'goggles') ? blurFactor : 1);
     }
     const notice = absorbed ? 'Armor −' + absorbed + (loss ? ' · Resolve −' + loss : '') : effect.label + '  −' + loss;
@@ -418,6 +419,7 @@ function advance(s, input, dt) {
     s.contact.risk = s.contact.marcherRisk = s.contact.distress = 0;
     s.contact.officer = s.contact.attending = s.contact.marcherIndex = -1;
     s.blur = 0;
+    s.feedback = createResponse();
     notify(s, 'surrender');
     stepSurrender(s, dt);
   } else {
