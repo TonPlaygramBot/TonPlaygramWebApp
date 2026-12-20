@@ -1,4 +1,8 @@
-import { mappedEntrance } from '../tirana-city-completion/facadeCore.mjs';
+import { coveredTo,firstExposedRow,type PartyWalls } from '../tirana-neighbourhood/partyWalls.mjs';
+import { CIVIC_EXTERIORS } from '../tirana-city-source/CivicExteriorSites';
+import { cityFacadeCharacter } from '../tirana-neighbourhood/districtFacadeCharacter.mjs';
+import { regionalWindowBayDimensions,regionalWindowHeight } from '../tirana-neighbourhood/wallWindows.mjs';
+import { mappedEntrance,mappedFacadeStoreys } from '../tirana-city-completion/facadeCore.mjs';
 import { eastOwnsWall } from '../tirana-tabakeve/eastAnchors.mjs';
 import { mappedApartmentWindowRows } from '../tirana-neighbourhood/mappedApartmentWindowRows.mjs';
 import { facadeEdges } from '../tirana-city-source/sourceCore.mjs';
@@ -20,7 +24,7 @@ export function regionAt(x: number, z: number) {
   return REGIONS.map(r => ({ r, d: Math.hypot(x-r.x,z-r.z)/r.radius })).filter(v => v.d < 1).sort((a,b) => a.d-b.d)[0]?.r.id;
 }
 /** Finite facade operations. Roof items require a genuinely interior flat roof point. */
-export function buildingDetails(b: any, overlapsShop?: ShopOpening): Detail[] {
+export function buildingDetails(b: any, overlapsShop?: ShopOpening, partyWalls?:PartyWalls): Detail[] {
   const result: Detail[] = [], base = buildingGround(b);
   const walls = facadeEdges(b.p);
   const door = mappedEntrance(b,walls);
@@ -28,6 +32,8 @@ export function buildingDetails(b: any, overlapsShop?: ShopOpening): Detail[] {
   const add = (model:string,x:number,y:number,z:number,yaw=0,sx=1,sy=1) => result.push({model,x,y:y+base,z,yaw,sx,sy});
   const dressed = !!housingProfile(b);
   const apartments = !!mappedApartmentWindowRows(b);
+  const grid = apartments || dressed || CIVIC_EXTERIORS.has(String(b.id)) ? null : mappedFacadeStoreys(b);
+  const style = grid ? cityFacadeCharacter(b) : null;
   for (const [index,e] of edges.entries()) {
     // The dedicated upper-floor layer includes its own corner trims and
     // downpipes. Keep the roof and neighbouring faces on the original kit.
@@ -46,19 +52,31 @@ export function buildingDetails(b: any, overlapsShop?: ShopOpening): Detail[] {
     // The apartment layer already matches the storey tags. A second grid
     // capped at eight floors clips its windows, AC boxes and balcony rails.
     if (apartments) continue;
-    const floors = Math.max(1,Math.min(8,Math.round(b.levels||b.h/3.2))), step=b.h/floors;
-    const bays = Math.min(6,Math.floor(e.length/3.6));
-    for(let floor=0;floor<floors;floor++)for(let col=0;col<bays;col++){
-      const u=(col+.5)*e.length/bays,y=step*floor+Math.min(1.65,step*.52);
+    // Keep the regional budget, but select actual bays rather than stretching
+    // six columns or eight tiers over a larger, explicitly mapped facade.
+    const span=grid ? regionalWindowBayDimensions(e.length,style) : null;
+    const floors = Math.max(1,Math.min(8,grid?.length ?? Math.round(b.levels||b.h/3.2))), step=b.h/floors;
+    const columns=span?.columns ?? Math.floor(e.length/3.6);
+    const bays = Math.min(6,columns);
+    const first=grid?firstExposedRow(grid,coveredTo(partyWalls?.get(e.a),base)):0;
+    for(let floor=first;floor<floors;floor++)for(let col=0;col<bays;col++){
+      const slot=span?Math.floor((col+.5)*columns/bays):col;
+      const u=(slot+.5)*e.length/(span?columns:bays);
+      const y=grid?.[floor].y ?? step*floor+Math.min(1.65,step*.52);
       if(y+.95>b.h)continue;
       // Bespoke two-storey glazing also owns its upper sill, balcony
       // and AC space. Ordinary ground-floor tenants keep the upper grid.
       if(floor>0&&overlapsShop?.upper?.(b.id,e.a[0]+e.ux*u,e.a[1]+e.uz*u,e.nx,e.nz,2.1))continue;
-      // Include the projecting 1.80 m sill. The same column upstairs
-      // still owns its full window, balcony and air conditioner.
-      if(!dressed&&(floor>0||!reserved(u,1.8)))place('window',u,y);
+      if(grid&&span&&!floor){
+        // The city kit already owns the upper panes. Keep the ground kit
+        // and place its sill outside any existing door or storefront.
+        const width=span.glassWidth/1.4;
+        const height=regionalWindowHeight(grid[floor].height,style)/1.5;
+        const porch=!door&&index===0&&Math.abs(u-e.length/2)<1.5+.9*width;
+        if(!porch&&!reserved(u,1.8*width))place('window',u,y,.06,width,height);
+      }else if(!grid&&!dressed&&(floor>0||!reserved(u,1.8)))place('window',u,y);
       if(floor>0&&col%3===1&&!dressed)place('balcony',u,y-.93,.1);
-      if(floor>0&&col%3===0)place('ac',u+.95,y-.45,.08);
+      if(floor>0&&col%3===0)place('ac',u+(span?e.length/columns*.36:.95),y-.45,.08);
     }
     if(!door&&index===0&&!dressed&&b.h<14&&!reserved(e.length/2,2.75))place('porch',e.length/2,0);
   }

@@ -1,10 +1,10 @@
-import {RUSH,rushShot,stepRush,rushBlock} from './rocketRush.mjs';
+import {RUSH,ROCKET_IMPACT,rushTumbling,rushShot,stepRush,rushBlock,rushApproach,rushLine,windUpRush,markRushPass,stepRushPass} from './rocketRush.mjs';
 import {damageRacer} from './collisions.mjs';
 import { sampleCircuitDistance, cornerSpeedLimit } from './circuitMetrics.mjs';
 
 export const RACE_ITEM_RULES = Object.freeze({ pickupRadius: 2.25, pickupCooldown: 12,
   shieldDuration: 4, boostDuration: 1.8, rocketSpeed: 52, rocketLife: 1.7,
-  rocketRadius: 1.1, hitDamage: 12, tumbleDuration: .92, hazardLifetime: 12, tireDamageDuration: 10, hitSpeedFactor: .68, hitImmunity: 1.5, maxPickups: 24 });
+  rocketRadius: 1.1, hitDamage: 12, hazardLifetime: 12, tireDamageDuration: 10, hitSpeedFactor: .68, ...ROCKET_IMPACT, maxPickups: 24 });
 const active = r => !r.finished && !r.retired && !r.disconnected;
 const layouts = new WeakMap();
 /** Geometry only is cached; race state lives entirely on racers and survives snapshots.
@@ -89,6 +89,25 @@ function targetAhead(r, racers) {
 // The warning follows the moving pickup. It clears when a kart moves away
 // or passes it. No targeting state survives a change of lane.
 export function getRaceItemCues(r, racers) {
+  if(r.rush && active(r) && !r.airborne) {
+    let nearest=1.15,side,aim;
+    const x=Math.sin(r.yaw),z=Math.cos(r.yaw);
+    for(const o of racers) {
+      if(o===r || !active(o))continue;
+      const eta=rushApproach(r,o);
+      if(eta<nearest) {
+        nearest=eta;
+        side=(o.itemRocket.x-r.x)*x+(o.itemRocket.z-r.z)*z<0?'rear':'front';
+      } else if(o.rush?.aim && o.rush.aimId===r.id) {
+        aim=(o.x-r.x)*x+(o.z-r.z)*z<0?'rear':'front';
+      }
+    }
+    const {rocketSpeed,rocketLife}=RACE_ITEM_RULES;
+    const ready=r.raceItem==='rocket' && !r.itemRocket && !rushTumbling(r);
+    return {incoming:side?'rocket':null,side,aim,
+      frontClear:ready&&!!rushLine(r,racers,rocketSpeed,rocketLife),
+      rearClear:ready&&!!rushLine(r,racers,rocketSpeed,rocketLife,true)};
+  }
   if (active(r) && !r.airborne) for (const other of racers) {
     const p = other.itemRocket;
     if (!p || other.id === r.id || !active(other)) continue;
@@ -105,7 +124,7 @@ export function shouldAIUseRaceItem(r, racers, track, time) {
   if (!r.raceItem || !active(r) || r.itemUseHeld || time < 2) return false;
   if (r.raceItem === 'rocket') {
     if (r.airborne || r.itemRocket) return false;
-    if (r.rush) return rushShot(r,racers,RACE_ITEM_RULES.rocketSpeed,RACE_ITEM_RULES.rocketLife);
+    if (r.rush) return !rushTumbling(r) && rushShot(r,racers,RACE_ITEM_RULES.rocketSpeed,RACE_ITEM_RULES.rocketLife);
     return !!targetAhead(r, racers);
   }
   if (r.raceItem === 'tireRepair') return (r.tireDamage || 0) > 0;
@@ -127,7 +146,16 @@ export function stepRaceItems(racers, track, dt, time, previousPositions = []) {
   if (!Number.isFinite(dt) || dt <= 0 || !Number.isFinite(time)) return;
   dt = Math.min(dt, .05);
   const rush = !!racers[0]?.rush;
-  if (rush) stepRush(racers,dt);
+  if (rush) {
+    stepRush(racers,dt);
+    for(const r of racers) if(r.rush?.chase)stepRushPass(r,racers,track.length,dt);
+    // Observe the same prepared grid before any driver releases a shot.
+    for(const r of racers) if(r.rush && r.ai && active(r)) {
+      const direction=windUpRush(r,racers,dt,RACE_ITEM_RULES.rocketSpeed,RACE_ITEM_RULES.rocketLife);
+      r.input.useItem=!!direction;
+      r.input.shootBack=direction==='rear';
+    }
+  }
   const pickups = rush ? null : raceItemPickups(track);
   for (let i = 0; i < racers.length; i++) {
     const r = racers[i];
@@ -153,7 +181,7 @@ export function stepRaceItems(racers, track, dt, time, previousPositions = []) {
     }
     if (!rising || !r.raceItem) continue;
     const kind = r.raceItem;
-    if (kind === 'rocket' && (r.itemRocket || r.airborne)) continue;
+    if (kind === 'rocket' && (r.itemRocket || r.airborne || (r.rush && rushTumbling(r)))) continue;
     if (kind === 'tireRepair' && r.tireDamage <= 0) continue;
     if (kind === 'hazard') {
       if (r.tireHazard || r.airborne || r.speed <= 2) continue;
@@ -172,16 +200,20 @@ export function stepRaceItems(racers, track, dt, time, previousPositions = []) {
       r.boost = Math.min(100, (r.boost || 0) + 20);
       r.boostEvent = (r.boostEvent || 0) + 1;
     } else if(kind === 'rocket') {
+      const rear=!!r.rush && r.input.shootBack===true;
       if (r.rush) {
         r.rush.shots++;
+        if(rear)r.rush.rearShots++;
         r.rush.launchKick=1;
         r.rush.reload=RUSH.reload;
       }
-      const s = Math.sin(r.yaw), c = Math.cos(r.yaw);
+      const direction=rear?-1:1;
+      const s = direction*Math.sin(r.yaw), c = direction*Math.cos(r.yaw);
       const offset = (r.bodyLength || 2) * .5 + .5;
       r.itemRocket = { id: r.itemEvent, x: r.x + s * offset, z: r.z + c * offset,
         y: (r.groundY || 0) + .65, index: r.index, vx: s * RACE_ITEM_RULES.rocketSpeed,
         vz: c * RACE_ITEM_RULES.rocketSpeed, life: RACE_ITEM_RULES.rocketLife };
+      if(rear)r.itemRocket.rear=true;
     }
   }
   // Arcade trap is swept against the previous/current racing positions.
@@ -251,11 +283,15 @@ export function stepRaceItems(racers, track, dt, time, previousPositions = []) {
     target.itemImpact={...contact,id:(target.impactId||0)+1};
     if (owner.rush) {
       owner.rush.hits++;
+      if(pickup.rear)owner.rush.rearHits++;
+      else markRushPass(owner,target,track.length);
       owner.rush.lastCue='hit';
       owner.rush.cueTime=.85;
     }
     const loss=damageRacer(target,RACE_ITEM_RULES.hitDamage);
-    target.damageRear=Math.min(100,(target.damageRear||0)+loss);
+    const dot=Math.cos(contact.yaw-target.yaw);
+    const panel=!rush || dot>.55 ? 'damageRear' : dot<-.55 ? 'damageFront' : 'damageSide';
+    target[panel]=Math.min(100,(target[panel]||0)+loss);
     target.speed *= RACE_ITEM_RULES.hitSpeedFactor;
     target.turbo=0;
     target.impactId=(target.impactId||0)+1;
@@ -266,6 +302,11 @@ export function stepRaceItems(racers, track, dt, time, previousPositions = []) {
     target.impactCooldown=.3;
     target.hitFlash = Math.max(target.hitFlash || 0, .3);
     target.itemHitImmunity = RACE_ITEM_RULES.hitImmunity;
+    if(target.rush) {
+      target.rush.aim='';
+      target.rush.aimId=null;
+      target.rush.aimTime=0;
+    }
     event(target, 'hit');
   }
 }

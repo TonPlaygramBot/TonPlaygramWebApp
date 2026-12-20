@@ -725,7 +725,7 @@ it('resumes only completed Cup rounds, preserves the selected circuit and isolat
 it('offers Rocket Rush locally, supports both controls and restarts without writing records',async()=>{
  const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
  const driver={id:'me',name:'Me',x:0,z:70,yaw:0,lap:1,nextGate:1,index:0,speed:12};
- const rush={ready:true,hits:3,shots:6,blocks:2,perfects:1,reload:0,recharge:0,cue:''};
+ const rush={ready:true,hits:3,shots:6,rearHits:1,rearShots:2,passes:1,blocks:2,perfects:1,reload:0,recharge:0,cue:''};
  try {
   await act(async()=>root.render(<BaseKartRoyale getSocket={async()=>testSocket()}/>));
   const game=harness.game;
@@ -743,11 +743,13 @@ it('offers Rocket Rush locally, supports both controls and restarts without writ
   expect(host.querySelector('.kart-rush').textContent).toContain('3 / 3 HITS');
   await act(async()=>host.querySelector('[aria-label="Shoot rocket"]').click());
   await act(async()=>host.querySelector('[aria-label="Raise shield"]').click());
-  expect(game.queueRushTap.mock.calls).toEqual([['useItem'],['shield']]);
+  await act(async()=>host.querySelector('[aria-label="Shoot rear rocket"]').click());
+  expect(game.queueRushTap.mock.calls).toEqual([['useItem'],['shield'],['shootBack']]);
   const before={...localStorage};
   await act(async()=>game.onFinish({trackId:firstTrack,playerId:'me',racers:[{...driver,finished:true,finishTime:90}],
     elapsed:90,rush,online:false}));
   expect(host.textContent).toContain('CHALLENGE COMPLETE');
+  expect(host.textContent).toContain('Rear hits · 1 / 2 · Turbo passes · 1');
   expect({...localStorage}).toEqual(before);
   await clickText(host,'RACE AGAIN');
   expect(game.startRocketRush).toHaveBeenCalledTimes(2);

@@ -30,10 +30,14 @@ export function rivalAllowsBoost(role,track,near,racer){
 }
 
 export function localTrackRival(racer,trackId){
- if(!localBattleRival(racer,true)||typeof trackId!=='string'||!trackId)return undefined;
+ // Rocket Rush puts the player in the last row. Driver identity and
+ // driving style stay together when the five rivals move up one slot.
+ const driver=racer.rush ? racer.slot+1 : racer.slot;
+ if(!racer.ai || driver<1 || driver>5 || racer.id!=='ai-'+driver ||
+    typeof trackId!=='string'||!trackId)return undefined;
  let hash=2166136261;
  for(let i=0;i<trackId.length;i++)hash=Math.imul(hash^trackId.charCodeAt(i),16777619)>>>0;
- return circuitRoles[(racer.slot-1+hash%circuitRoles.length)%circuitRoles.length];
+ return circuitRoles[(driver-1+hash%circuitRoles.length)%circuitRoles.length];
 }
 
 // Sprinters wait for enough straight track before starting a new pass. Once

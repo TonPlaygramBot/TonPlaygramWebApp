@@ -144,3 +144,16 @@ test('Texas keeps 4 and 6 wager chips together at actual rail/table spacing unti
     assert.equal(completed.reduce((sum,value)=>sum+value,0), amount);
   }
 });
+
+test('a fractional frame clock settles chips exactly at the deadline', t => {
+  const { scene, factory, completed, options } = fixture(t);
+  const startedAt = 1996.954457;
+  const deadline = startedAt + TEXAS_CHIP_TIMING.settle;
+  factory.animateTransfer(20, { ...options, contactTiming: { ...TEXAS_CHIP_TIMING, startedAt } });
+  factory.update(.016, deadline - .01);
+  assert.deepEqual(completed, []);
+  factory.update(.016, deadline);
+  assert.equal(scene.children.length, 0);
+  factory.update(.016, deadline + .01);
+  assert.deepEqual(completed, [20]);
+});

@@ -83,19 +83,42 @@ export function plantTexasSeatedShoes(root, bones, chair, profile, floor) {
   }
 }
 
+const CHECK_TIMING = { contact: 170, repeat: 338, release: 365, follow: 395, duration: 580 };
 const contactTiming = {
   CARDS: { ...TEXAS_CARDS_TIMING, follow: TEXAS_CARDS_TIMING.release + 48 },
   INSPECT: { ...TEXAS_INSPECT_TIMING, follow: TEXAS_INSPECT_TIMING.release + 56 },
   FOLD: TEXAS_FOLD_TIMING,
   CHIP: { contact: TEXAS_CHIP_TIMING.pickup, release: TEXAS_CHIP_TIMING.release,
     follow: TEXAS_CHIP_TIMING.release + 65, duration: TEXAS_CHIP_TIMING.rest },
-  CHECK: { contact: 170, release: 365, follow: 395, duration: 580 }
+  CHECK: CHECK_TIMING
 };
+
+// Each cue belongs to one pose. A new action or deal cancels pending
+// sounds. After a slow frame skip stale impacts instead of replaying a burst.
+export function queueTexasContactSound(seat, sound) {
+  seat.contactSound = { action: seat.pokerAction, startedAt: seat.pokerActionAt, sound, firstPlayed: false };
+}
+
+export function advanceTexasContactSound(seat, now, play) {
+  const cue = seat.contactSound;
+  if (!cue) return;
+  if (seat.pokerAction !== cue.action || seat.pokerActionAt !== cue.startedAt) {
+    seat.contactSound = null;
+    return;
+  }
+  const tap = cue.action === 'CHECK';
+  const repeat = tap && now >= cue.startedAt + CHECK_TIMING.repeat;
+  const at = cue.startedAt + (repeat ? CHECK_TIMING.repeat : contactTiming[cue.action].contact);
+  if (now < at || (cue.firstPlayed && !repeat)) return;
+  if (tap && !repeat) cue.firstPlayed = true;
+  else seat.contactSound = null;
+  if (now - at <= 100) play(cue.sound);
+}
 
 function checkTap(age) {
   const step = THREE.MathUtils.smoothstep;
-  return step(age, 105, 170) * (1 - step(age, 188, 255)) +
-    step(age, 268, 338) * (1 - step(age, 352, 430));
+  return step(age, 105, CHECK_TIMING.contact) * (1 - step(age, 188, 255)) +
+    step(age, 268, CHECK_TIMING.repeat) * (1 - step(age, 352, 430));
 }
 
 export function texasCheckTouchPoint(seat, out = new THREE.Vector3()) {
@@ -110,7 +133,7 @@ export function texasActionLean(seat, phase) {
   const { contact, follow, duration } = contactTiming[action];
   const age = phase * duration;
   const press = THREE.MathUtils.smoothstep(age,0,contact) * (1-THREE.MathUtils.smoothstep(age,follow,duration));
-  if (action === 'CHIP') return (.40 + .25 * texasWagerProgress(age)) * press;
+  if (action === 'CHIP') return (.40 + .29 * texasWagerProgress(age)) * press;
   if (action === 'CHECK') return .12 * press;
   const radius = Math.hypot(seat.group.position.x, seat.group.position.z);
   const lean = THREE.MathUtils.clamp(.41 + (radius - 3.31), .21, .41);
@@ -298,11 +321,21 @@ function createReferenceContactHand(root, bones, side, calibratedPads) {
         (1 - THREE.MathUtils.smoothstep(age,release,follow));
       const tap = check ? checkTap(age) : 0;
       const load = check ? tap : pinch;
+      // Load the fingers against the felt before a fold. For a wager,
+      // straighten the leading finger as the moving stack picks up speed.
+      const stroke = fold ? THREE.MathUtils.smoothstep(age, contact, release) : chip ? texasWagerProgress(age) : 0;
       grip.thumb = .42 * load;
       // The index leads a check and the middle finger lands an instant
       // later. Keep the two shorter fingers curled clear of the surface.
       grip.index = check ? .1 * press + .59 * tap : .32 * press + (chip ? .62 : .38) * load;
-      grip.middle = .14 * press + (check ? .91 * checkTap(age - 8) : (chip ? 1.06 : .8) * load);
+      if (check) {
+        // Distal lengths differ on the two meshes. Stagger the second
+        // finger but let both pads make the same light double knock.
+        grip.middle = .14 * press + (calibratedPads ? .83 : 1.035) * checkTap(age - 8);
+      } else {
+        grip.index += (fold ? .12 : -.10) * stroke * load;
+        grip.middle = .14 * press + (chip ? 1.06 - .09 * stroke : .8 + .12 * stroke) * load;
+      }
       grip.ring = .25 * press + (check ? .25 * checkTap(age - 13) : .24 * load);
       grip.pinky = .32 * press + (check ? .15 * checkTap(age - 18) : .10 * load);
       grip.spread = .42 * press - .35 * load;
@@ -311,7 +344,9 @@ function createReferenceContactHand(root, bones, side, calibratedPads) {
       if (thumb && thumbTip) {
         // Keep the thumb raised until the wrist clears the felt.
         const lift = cards || check ? press : pinch;
-        thumb.rotateOnAxis(thumbAxis, (chip ? .48 : cards ? .34 * (1 - pinch) : check ? .24 : .74) * lift);
+        const raise = cards ? .34 * (1 - pinch) : check || calibratedPads ? .24 :
+          chip ? .46 + .07 * stroke : .74;
+        thumb.rotateOnAxis(thumbAxis, raise * lift);
       }
       if (cards) texasCardTouchPoint(seat, age, edge, side === 'right' ? 0 : 1);
       else if (chip) texasChipHandTouchPoint(seat, age, edge);
@@ -323,18 +358,29 @@ function createReferenceContactHand(root, bones, side, calibratedPads) {
         edge.addScaledVector(seat.forward, -clearance * Math.sin(angle));
         edge.y += clearance * Math.cos(angle);
       }
+      if (fold) {
+        // Rest the pad against the top of the card as the wrist loads.
+        // Turi's longer left fingertip clears it slightly earlier.
+        edge.y += calibratedPads ? (side === 'left' ? .002 * (1 - stroke) : -.001) : -.004;
+      }
+      if (chip && seat.wagerGrip) {
+        // Both GLBs have a small radial offset between the index
+        // marker and the skin at the rim of the moving chip.
+        edge.addScaledVector(seat.forward, calibratedPads ? .009 : -.002);
+      }
       seat.group.parent.localToWorld(edge);
       chair.worldToLocal(edge);
-      if (check) edge.y += .082 * (1 - tap);
+      if (check) edge.y += .082 * (1 - tap) - (calibratedPads ? .004 : .007) * tap;
       else {
-        edge.z += (chip ? .035 : cards ? -.035 : .20) * carry;
+        edge.z += (chip ? .075 : cards ? -.035 : .20) * carry;
         edge.y += (cards ? .055 : .09) * carry;
       }
       chair.getWorldQuaternion(contactWorld);
       goalWorld.copy(contactWorld).multiply(restWorld);
       // Follow the card hinge and let a small wrist extension lift
       // the two tapping fingers between knocks.
-      const angle = cards ? .38 * texasHoleCardLift(age, action) : check ? -.075 * (1 - tap) : 0;
+      const angle = cards ? .38 * texasHoleCardLift(age, action) : check ? -.075 * (1 - tap) :
+        (fold ? .096 : -.065) * stroke * pinch;
       if (angle) contactWorld.multiply(pitch.setFromAxisAngle(acrossTable, angle));
       goalWorld.slerp(contactWorld.multiply(facing),press);
       wrist.getWorldScale(scale);

@@ -5,6 +5,20 @@ type Spring = { position:number; velocity:number };
 type WheelCentre = Readonly<{ x:number; z:number }>;
 const clamp=(n:number,a:number,b:number)=>Math.max(a,Math.min(b,n));
 const number=(value:number|undefined,fallback=0)=>Number.isFinite(value)?value!:fallback;
+const smoothStep=(progress:number)=>{
+  const t=clamp(progress,0,1);
+  return t*t*(3-2*t);
+};
+
+// Item impacts keep driving physics active. Read the same authoritative
+// timer for the visible chassis, wheel contacts and particle emitters.
+export function rocketRollAge(r:Racer){
+  return RACE_ITEM_RULES.hitImmunity-number(r.itemHitImmunity);
+}
+export function rollingKart(r:Racer){
+  const age=rocketRollAge(r);
+  return number(r.rollTime)>0 || (age>=0 && age<RACE_ITEM_RULES.tumbleDuration);
+}
 /** Signed contact-patch roll. Drives only the rendered axle, not grip or physics. */
 export function kartWheelRate(r:Racer,index:number,steer:number,radius:number,centre?:WheelCentre){
   const speed=clamp(number(r.speed),-80,80);
@@ -62,27 +76,55 @@ export class KartMotion {
   private wheelRates=[0,0,0,0];
   private initialized=false;
   private readonly touchdown=new LandingResponse();
+  private rollId?:number;
+  private rollSide=1;
   // Motion shared by the seat, wheels, exhaust and steering pivots.
   lift=0; deckPitch=0; tumble=0;
+  rollBrace=0; rollSettle=0;
   pitch=0; roll=0; height=0; wheelSpin=0; leftSteer=0; rightSteer=0; boost=0;
   update(r:Racer,dt:number,radius=.28,reduced=false,axles?:readonly WheelCentre[]) {
     dt=clamp(Number.isFinite(dt)?dt:0,0,.1);
     if(dt===0)return;
     const speed=Number.isFinite(r.speed)?r.speed:0;
-    const airborne=r.airborne===true;
+    const airborne=r.airborne===true||(!reduced&&rollingKart(r));
     const hop=clamp(number(r.hop),0,.24);
     this.lift=reduced?0:clamp(number(r.lift),0,2)+Math.sin(hop/.24*Math.PI)*.18;
     this.deckPitch=reduced?0:clamp(number(r.jumpPitch),-.6,.6);
     this.tumble=reduced?0:number(r.rollAngle);
     // Read the authoritative race clock. A replay or dropped render frame
     // cannot start another tumble, shift the kart or tilt the chase camera.
-    const age=RACE_ITEM_RULES.hitImmunity-number(r.itemHitImmunity);
-    if(!reduced && age>=0 && age<RACE_ITEM_RULES.tumbleDuration && !r.rollTime){
-      const u=age/RACE_ITEM_RULES.tumbleDuration;
-      const angle=2*Math.PI*u*u*(3-2*u);
-      const clearance=.88*Math.abs(Math.sin(angle))+1.42*Math.max(0,-Math.cos(angle));
-      this.tumble=angle;
-      this.lift+=clearance+.42*Math.sin(Math.PI*u);
+    const age=rocketRollAge(r),duration=RACE_ITEM_RULES.tumbleDuration;
+    this.rollBrace=this.rollSettle=0;
+    if(!reduced && r.rollTime>0){
+      // Real side collisions retain the host's entire roll trajectory.
+      this.rollBrace=smoothStep(this.lift/.23);
+    }else if(!reduced && age>=0 && age<duration+.5){
+      const hit=r.itemImpact;
+      if(!hit)this.rollSide=1;
+      else if(hit.id!==this.rollId){
+        // Latch the side once. Steering while the car is inverted cannot
+        // reverse the roll. Older snapshots retain the original direction.
+        const across=Math.sin(hit.yaw-r.yaw);
+        this.rollSide=across>.10?-1:1;
+      }
+      this.rollId=hit?.id;
+      const after=age-duration;
+      this.rollBrace=smoothStep(age/.15)*(1-smoothStep(after/.22));
+      if(after<0){
+        const u=age/duration;
+        const angle=2*Math.PI*smoothStep(u);
+        const clearance=.88*Math.abs(Math.sin(angle))+1.42*Math.max(0,-Math.cos(angle));
+        this.tumble=angle*this.rollSide;
+        this.lift+=clearance+.42*Math.sin(Math.PI*u);
+        // Pitch back on the way up and spot the landing on descent.
+        this.deckPitch-=.072*Math.sin(2*Math.PI*u);
+      }else if(!r.airborne){
+        // The first tyre to touch the road loads that side's suspension.
+        // Damped recoil finishes before the immunity clock expires.
+        this.rollSettle=Math.sin(after*24)*Math.exp(-after*8)*(1-smoothStep(after*2));
+      }
+    }else if(!r.itemHitImmunity){
+      this.rollId=undefined;
     }
 
     const landing=this.touchdown.sample(r,dt,reduced);
@@ -166,9 +208,10 @@ export class KartMotion {
     const bodyPitch=spring(this.pitchSpring,pitch);
     const bodyRoll=spring(this.rollSpring,roll);
     const bodyHeight=spring(this.heightSpring,height-(reduced?0:.008*this.gridLoad));
-    this.pitch=(crest?clamp(bodyPitch,axlePitch-.095,axlePitch+.095):bodyPitch)+landing*.021;
-    this.roll=crest?clamp(bodyRoll,axleRoll-.10,axleRoll+.10):bodyRoll;
-    this.height=(crest?clamp(bodyHeight,deck-.047,deck+.047):bodyHeight)-landing*.093;
+    const impact=Math.abs(landing)>Math.abs(this.rollSettle)?landing:this.rollSettle;
+    this.pitch=(crest?clamp(bodyPitch,axlePitch-.095,axlePitch+.095):bodyPitch)+impact*.021;
+    this.roll=(crest?clamp(bodyRoll,axleRoll-.10,axleRoll+.10):bodyRoll)+this.rollSide*this.rollSettle*.044;
+    this.height=(crest?clamp(bodyHeight,deck-.047,deck+.047):bodyHeight)-impact*.093;
   }
 }
 

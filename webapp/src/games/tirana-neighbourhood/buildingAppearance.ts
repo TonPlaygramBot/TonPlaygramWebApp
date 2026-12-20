@@ -1,3 +1,4 @@
+import {mappedStoreys} from './mappedStoreys.mjs';
 import {EXTERIOR_FIELDS,EXTERIOR_REVISIONS} from './exteriorRevisions.mjs';
 import {resolveConstruction} from './constructionStatus.mjs';
 import {mappedApartmentWindowRows} from './mappedApartmentWindowRows.mjs';
@@ -77,11 +78,6 @@ export function windowRows(b:any){
 }
 function wallRows(b:any){
  const apartmentRows=mappedApartmentWindowRows(b);if(apartmentRows)return apartmentRows;
- const low=Math.max(0,b.minHeight||0),height=b.h-low;
- const levels=Number(b.tags?.['building:levels']??b.visualLevels),minimum=Number(b.tags?.['building:min_level']||0);
- const count=Number.isInteger(levels)&&levels>minimum&&levels<=100?levels-minimum:0;
- if(count&&height/count>=1.8&&height/count<=7){
-  const storey=height/count;return Array.from({length:count},(_,i)=>({y:low+(i+.52)*storey,height:Math.min(1.65,storey*.55)}));
- }
+ const storeys=mappedStoreys(b);if(storeys)return storeys;
  const rows=[];for(let y=firstWindowHeight(b);y<b.h-1;y+=3.2)rows.push({y,height:1.65});return rows;
 }

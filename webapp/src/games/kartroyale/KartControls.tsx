@@ -173,9 +173,12 @@ export function KartControls({hold,release,rush,showPickups=true,steeringProfile
   const itemLabel=raceItem==='rocket'?'SHOOT':raceItem==='tireRepair'?'REPAIR':raceItem==='hazard'?'TRAP':raceItem?.toUpperCase()||'PICKUP';
   const itemAction=raceItem==='rocket'?'Shoot arcade pickup':raceItem==='tireRepair'?'Repair punctured tires':raceItem==='hazard'?'Drop virtual tire trap':raceItem?`Use ${raceItem} pickup`:'Collect a race pickup';
   const warning=raceItemCues?.incoming;
+  const threat=warning?raceItemCues?.side:raceItemCues?.aim;
   const rushAlert=rush&&(rush.cue==='counter'?'PERFECT · TURBO':
-    warning?(itemShield?'GUARDED':rush.recharge?'DODGE':'SHIELD NOW'):
-    rush.cue==='hit'?'HIT +1':rush.cue==='blocked'?'BLOCKED':rush.hits+' / '+RUSH.goal+' HITS');
+    threat?(threat==='front'?'FRONT':'REAR')+' · '+(itemShield?'GUARDED':rush.recharge?'DODGE':warning?'SHIELD':'AIMING'):
+    rush.cue==='pass'?'PASS · TURBO':rush.cue==='hit'?'HIT +1':rush.cue==='blocked'?'BLOCKED':
+    rush.chase>0?'PASS · '+rush.chase.toFixed(1)+'s':rush.hits+' / '+RUSH.goal+' HITS');
+  const reload=rush&&rush.reload>0?rush.reload.toFixed(1)+'s':'WAIT';
   const ItemIcon=raceItem&&pickupIcons[raceItem]||Package;
   return <div className="kart-controls" aria-label="Kart driving controls" data-pedal={pedal}>
     <span className="kart-drift-status" id={pedalHelpId}>Slide between gas and brake. The middle coasts. Press drift directly to drift.</span>
@@ -198,10 +201,14 @@ export function KartControls({hold,release,rush,showPickups=true,steeringProfile
     <button ref={brakeButton} aria-describedby={pedalHelpId} disabled={disabled} className={`kart-brake kart-center-control${active('brake')}`} {...touch('brake',true)} aria-label="Brake; keep held after stopping to reverse"><CirclePause size={19} aria-hidden="true"/>{reversing?'REV':'BRAKE'}</button>
     <div className="kart-right-controls">
       {rush&&<div className="kart-rush" role="group" aria-label="Rocket Rush">
-        <span role="status" data-urgent={!!warning&&!itemShield}>{rushAlert}</span>
-        <button disabled={disabled||!rush.ready} {...touch('useItem',true)}
+        <span role="status" data-urgent={!!threat&&!itemShield}>{rushAlert}</span>
+        <button disabled={disabled||!rush.ready} {...touch('shootBack',true)} data-lined={raceItemCues?.rearClear}
+          aria-label="Shoot rear rocket" aria-keyshortcuts="B" onClick={e=>{if(!e.detail)hold('rush:rear','shootBack',true);}}>
+          <Rocket size={19} aria-hidden/>{rush.ready?'BACK':reload}
+        </button>
+        <button disabled={disabled||!rush.ready} {...touch('useItem',true)} data-lined={raceItemCues?.frontClear}
           aria-label="Shoot rocket" aria-keyshortcuts="E" onClick={e=>{if(!e.detail)hold('rush:shot','useItem',true);}}>
-          <Rocket size={19} aria-hidden/>{rush.ready?'SHOOT':rush.reload>0?rush.reload.toFixed(1)+'s':'WAIT'}
+          <Rocket size={19} aria-hidden/>{rush.ready?'FRONT':reload}
         </button>
         <button disabled={disabled||rush.recharge>0} {...touch('shield',true)}
           aria-label="Raise shield" aria-keyshortcuts="Q" data-armed={rush.armed||itemShield>0}

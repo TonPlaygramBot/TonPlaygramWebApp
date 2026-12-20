@@ -168,13 +168,18 @@ export class MappedPerimeterWalls {
     let index=0;
     for(const p of panels){
       const n=Math.ceil(p.len/2),dx=p.b[0]-p.a[0],dz=p.b[1]-p.a[1];
+      // Maintain a single foliage family down each mapped way. Vary
+      // individual clumps by world position so a new clipping panel
+      // does not restart the same repeating light-to-dark sequence.
+      const warmth=(Math.imul(p.id,2654435761)>>>0)/4294967296-.5;
       node.scale.set(p.len/n,p.height,p.depth);
       for(let j=0;j<n;j++){
         const t=(j+.5)/n,x=p.a[0]+dx*t,z=p.a[1]+dz*t;
+        const hash=Math.imul(Math.round(x*100),374761393)^Math.imul(Math.round(z*100),668265263);
         node.position.set(x-origin.x,groundHeight(x,z),z-origin.z);
-        node.rotation.set(0,Math.atan2(-dz,dx)+((p.id+j)%2?Math.PI:0),0);
+        node.rotation.set(0,Math.atan2(-dz,dx)+(hash&1?Math.PI:0),0);
         node.updateMatrix();
-        tint.setScalar(.86+.025*((p.id+p.edgeIndex+j)%10));
+        tint.setRGB(1+.31*warmth,1+.08*warmth,1-.38*warmth).multiplyScalar(.88+.22*(hash>>>0)/4294967296);
         near.setMatrixAt(index,node.matrix);far.setMatrixAt(index,node.matrix);
         near.setColorAt(index,tint);far.setColorAt(index,tint);index++;
       }

@@ -9,7 +9,8 @@
 }
 .rr-rush-score strong { color:#ffbd87; letter-spacing:.08em }
 .kart-rush {
-  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px;
+  display:grid; grid-template-columns:repeat(3,minmax(44px,1fr)); gap:5px;
+  width:clamp(148px,42vw,176px); align-self:flex-end;
   font:800 10px/1.1 system-ui; font-variant-numeric:tabular-nums;
 }
 .kart-rush > span {
@@ -24,7 +25,12 @@
   border-radius:12px; color:var(--accent); font:bold clamp(9px,2.6vw,11px)/1 system-ui;
   touch-action:none; background:linear-gradient(to top,#67352a,#261f22);
 }
-.kart-controls .kart-rush button + button {
+.kart-rush button:first-of-type svg { transform:rotate(135deg) }
+.kart-rush button:nth-of-type(2) svg { transform:rotate(-45deg) }
+.kart-controls .kart-rush button[data-lined=true]:enabled {
+  color:#231505; background:#ffbd74; border-color:#fff2b7;
+}
+.kart-controls .kart-rush button:last-of-type {
   --accent:#86eeff; background:linear-gradient(to top,#104961,#0b2638);
 }
 .kart-controls .kart-rush button:disabled { background:#111d2be8; border-color:#99b3c380; color:#c9dbe7; }

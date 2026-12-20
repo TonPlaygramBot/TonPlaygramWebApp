@@ -1,3 +1,4 @@
+import { indexPartyWalls,type PartyWalls } from '../tirana-neighbourhood/partyWalls.mjs';
 import * as T from 'three';
 import { WORLD } from '../tiranastreets/shared/world.mjs';
 import { NEIGHBOURHOOD } from '../tirana-neighbourhood/data.mjs';
@@ -17,6 +18,7 @@ export class RegionalArchitecture {
   private meshes=new Map<string,{mesh:T.InstancedMesh;triangles:number}>();
   private material=new T.MeshStandardMaterial({vertexColors:true,roughness:.78});
   private dummy=new T.Object3D();
+  private partyWalls:PartyWalls;
   private near:(p:{x:number;z:number},radius:number,count:number)=>{x:number;z:number;b:any}[];
   private pending=false;private dead=false;private last=-Infinity;private retryAt=0;
   private loadKit:()=>Promise<{KIT:Kit}>;
@@ -27,6 +29,7 @@ export class RegionalArchitecture {
       const x=b.p.reduce((s:number,p:number[])=>s+p[0]/b.p.length,0),z=b.p.reduce((s:number,p:number[])=>s+p[1]/b.p.length,0);
       return {x,z,b,region:regionAt(x,z)};
     }).filter(s=>s.region);
+    this.partyWalls=indexPartyWalls(sites.map(s=>s.b));
     this.near=nearbyIndex(sites) as typeof this.near;this.group.userData.coverage=Object.fromEntries([...new Set(sites.map(s=>s.region))].map(r=>[r,sites.filter(s=>s.region===r).length]));
   }
   private async load(seconds:number){
@@ -55,7 +58,7 @@ export class RegionalArchitecture {
       const p=this.meshes.get(d.model);if(!p||p.mesh.count>=CAPS[d.model]||triangles+p.triangles>budget)return;
       this.dummy.position.set(d.x,d.y,d.z);this.dummy.rotation.set(0,d.yaw,0);this.dummy.scale.set(d.sx,d.sy,1);this.dummy.updateMatrix();p.mesh.setMatrixAt(p.mesh.count++,this.dummy.matrix);triangles+=p.triangles;
     };
-    for(const s of sites)for(const d of buildingDetails(s.b,this.overlapsShop))place(d);
+    for(const s of sites)for(const d of buildingDetails(s.b,this.overlapsShop,this.partyWalls))place(d);
     for(const e of reservoirEdges){
       place({model:'coping',x:e.x,y:groundHeight(e.x,e.z),z:e.z,yaw:e.yaw,sx:e.length,sy:1});
     }

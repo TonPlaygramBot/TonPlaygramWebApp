@@ -594,3 +594,26 @@ it('runs Rocket Rush on the selected circuit, latches taps, clears them on pause
  expect(game.inRocketRush).toBe(false);
  expect(game.racers.every((r:any)=>!r.rush&&!r.itemShield&&!r.raceItem)).toBe(true);
 });
+
+it('Rush frames the road behind and latches the first firing direction independently from camera and shield',()=>{
+ game.startRocketRush('tirana-prokop-mima');
+ game.countdown=0;game.state='racing';
+ const me=game.racers[0];
+ game.setRearView(true);
+ advance(.1);
+ const gaze=game.camera.getWorldDirection(new T.Vector3());
+ expect(gaze.x*Math.sin(me.yaw)+gaze.z*Math.cos(me.yaw)).toBeLessThan(-.95);
+ game.queueRushTap('shootBack');
+ game.setRearView(false);
+ game.queueRushTap('useItem');
+ game.queueRushTap('shield');
+ advance(.1);
+ expect(me.rush.rearShots).toBe(1);
+ expect(me.rush.shots).toBe(1);
+ expect(me.itemShield).toBeGreaterThan(0);
+ expect(me.itemRocket.vx*Math.sin(me.yaw)+me.itemRocket.vz*Math.cos(me.yaw)).toBeLessThan(-50);
+ game.finish();
+ expect(finish.mock.lastCall?.[0].rush.rearShots).toBe(1);
+ game.startRocketRush('tirana-brryli');
+ expect(game.racers[0].rush.rearShots).toBe(0);
+});

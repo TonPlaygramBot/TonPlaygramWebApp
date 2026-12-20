@@ -1,3 +1,4 @@
+import {indexPartyWalls,type PartyWalls} from '../tirana-neighbourhood/partyWalls.mjs';
 import * as T from 'three';
 import type {ShopOpening} from '../tirana-regional-detail/layout';
 import {CivicExteriorLayer} from '../tirana-city-source/CivicExteriorLayer';
@@ -45,6 +46,7 @@ export class FacadeCompletionLayer {
  private trim=new DoorTrim(this.group);
  private plaques=new AddressPlaques(this.group);
  private paints=new WeakMap<ReturnType<typeof facadeModules>[number],number>();
+ private partyWalls:PartyWalls;
  private near:ReturnType<typeof spatialIndex>;
  private cache=new Map<string,ReturnType<typeof facadeModules>>();
  private batches=new Map<string,T.InstancedMesh[]>();private materials=new Map<string,T.Material>();
@@ -62,6 +64,7 @@ export class FacadeCompletionLayer {
   const eligible=buildings.filter(b=>!HERO_IDS.has(b.id)&&!COMPLETED_BUILDING_IDS.has(b.id)&&!AGED_HOUSING_IDS.has(b.id)&&
     !NEIGHBOURHOOD_REFERENCE_PROFILES[b.id]&&b.reviewedWall==null&&resolved.get(String(b.id))?.reviewedWall==null)
    .map(b=>resolved.has(String(b.id))?{...b,h:resolved.get(String(b.id))!.h}:b);
+  this.partyWalls=indexPartyWalls(eligible);
   this.near=spatialIndex(eligible,(b:any)=>bounds(b.p));this.group.name='Tirana:Blender-near-facade-completion';
   for(const name of MODELS){
    this.batches.set(name,bakedParts(name).map(p=>{
@@ -124,11 +127,11 @@ export class FacadeCompletionLayer {
   for(const b of buildings){
     let bays=this.cache.get(b.id);
     if(!bays){
-      bays=facadeModules(b,{allowEstimatedHeight:true,overlapsShop:this.overlapsShop});
+      const publicShell=CIVIC_EXTERIORS.has(String(b.id));
+      bays=facadeModules(b,{allowEstimatedHeight:true,publicShell,overlapsShop:this.overlapsShop,partyWalls:this.partyWalls});
       this.cache.set(b.id,bays);
       this.apartmentTrim.register(b,bays,this.shades.register);
       const door=bays.find(p=>p.model==='entrance_bay');
-      const publicShell=CIVIC_EXTERIORS.has(String(b.id));
       if(publicShell){
         // The generic kit uses a local datum. Match the streamed school shell.
         const base=buildingGround(b);

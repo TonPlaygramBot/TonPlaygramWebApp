@@ -11,6 +11,7 @@ import {LAMCE_ID} from '../tirana-tabakeve/lamceFrontage';
 import {BIG_LONDON_TENANT} from '../tirana-tabakeve/bigLondonFacade';
 import * as T from 'three';
 import {ParkFurniture} from './ParkFurniture';
+import type {PavingSource} from './raisedPaving';
 import {OldTownPublicRealmLayer} from './OldTownPublicRealmLayer';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -47,7 +48,7 @@ export class NeighbourhoodLayer {
  private pending=new Set<string>();
  private geometries=new Set<T.BufferGeometry>();private materials=new Set<T.Material>();private textures=new Map<string,T.Texture>();
  private last=-Infinity;private dead=false;private disposed=false;private dummy=new T.Object3D();
- constructor(options:StreetDetailOptions & {photoFacades?: boolean;modeledGlass?:boolean;streetGlassWeather?:StreetGlassWeather;reviewedPaintResponse?: boolean;todiSparOwned?: boolean;lejLajOwned?: boolean;bigLondonOwned?: boolean;lamceOwned?: boolean;vjosaOwned?: boolean}={}){
+ constructor(options:StreetDetailOptions & {paving?:PavingSource;photoFacades?: boolean;modeledGlass?:boolean;streetGlassWeather?:StreetGlassWeather;reviewedPaintResponse?: boolean;todiSparOwned?: boolean;lejLajOwned?: boolean;bigLondonOwned?: boolean;lamceOwned?: boolean;vjosaOwned?: boolean}={}){
   this.parkFurniture=new ParkFurniture(options);
   this.oldTown=new OldTownPublicRealmLayer(options);
   this.mapped=new MappedNeighbourhood(true, options.photoFacades,options.reviewedPaintResponse,options.modeledGlass,options.streetGlassWeather);

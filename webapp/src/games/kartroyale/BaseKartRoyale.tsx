@@ -473,9 +473,9 @@ export default function KartRoyale({
         else if(key==='r'){combatHeld.current.hold(`key:${key}`,'reload',true);if(!e.repeat)engine.current?.queueCombatReload();}
         else heldInput.current.hold(`key:${key}`,key==='f'?'fire':'shield',true);
         apply();
-      }else if ((key==='q'||key==='e')&&engine.current?.inRocketRush) {
+      }else if ((key==='q'||key==='e'||key==='b')&&engine.current?.inRocketRush) {
         e.preventDefault();
-        if(!e.repeat)engine.current.queueRushTap(key==='q'?'shield':'useItem');
+        if(!e.repeat)engine.current.queueRushTap(key==='q'?'shield':key==='b'?'shootBack':'useItem');
       }else if (mapping[key]) {
         e.preventDefault(); heldInput.current.hold(`key:${key}`, ...mapping[key]); apply();
       }
@@ -1349,7 +1349,7 @@ export default function KartRoyale({
                 <button className="kr-secondary kr-captain-launch rr-rush-launch"
                   disabled={!loaded||!!error||!!room||!!session||busy} onClick={()=>start({rush:true})}>
                   <Rocket size={20} aria-hidden/><span><b>ROCKET RUSH</b>
-                    <small>{track.name} · Land {RUSH.goal} hits and reach the podium. Time your shield for turbo and a reload.</small>
+                    <small>{track.name} · Land {RUSH.goal} hits and reach the podium. Shoot ahead or behind. Pass a kart you hit for turbo.</small>
                   </span><ArrowRight size={17} aria-hidden/>
                 </button>
               {mode==='ai'&&selectedFormat==='race'&&<button className="kr-secondary kr-captain-launch"
@@ -1461,13 +1461,13 @@ export default function KartRoyale({
             hold={(id,key,value)=>{
               if(modalRef.current)return;
               audio.current?.unlock();
-              if(engine.current?.inRocketRush&&(key==='useItem'||key==='shield')){
+              if(engine.current?.inRocketRush&&(key==='useItem'||key==='shootBack'||key==='shield')){
                 if(value===true)engine.current.queueRushTap(key);
                 return;
               }
               heldInput.current.hold(id,key,value);if(engine.current)Object.assign(engine.current.input,heldInput.current.read());}}
             release={id=>{heldInput.current.release(id);if(engine.current)Object.assign(engine.current.input,heldInput.current.read());}}/>
-          <div className="rr-key-hint">{practice?'↑ GAS · ← → STEER · SPACE DRIFT · SHIFT BOOST · ↓ BRAKE · T END RUN':hud?.rush?'E SHOOT · Q SHIELD · ↑ GAS · ← → STEER · SHIFT BOOST':hud?.combat?'F FIRE · Q SHIELD · R RELOAD · E EMP · ↑ GAS · ← → STEER':!showPickups?'↑ GAS · ← → STEER · SPACE DRIFT · SHIFT BOOST · ↓ BRAKE · T RECOVER':'↑ GAS · ← → STEER · SPACE DRIFT · SHIFT BOOST · E USE PICKUP · HOLD ↓ BRAKE / REVERSE'}</div>
+          <div className="rr-key-hint">{practice?'↑ GAS · ← → STEER · SPACE DRIFT · SHIFT BOOST · ↓ BRAKE · T END RUN':hud?.rush?'E FRONT · B BACK · V LOOK BACK · Q SHIELD · ↑ GAS · ← → STEER':hud?.combat?'F FIRE · Q SHIELD · R RELOAD · E EMP · ↑ GAS · ← → STEER':!showPickups?'↑ GAS · ← → STEER · SPACE DRIFT · SHIFT BOOST · ↓ BRAKE · T RECOVER':'↑ GAS · ← → STEER · SPACE DRIFT · SHIFT BOOST · E USE PICKUP · HOLD ↓ BRAKE / REVERSE'}</div>
         </div>
       )}
       {screen==='results'&&watchingReplay&&<aside className="rr-branch-replay" aria-label="Finish replay">
@@ -1509,6 +1509,7 @@ export default function KartRoyale({
             {result.rush&&<div className="rr-rush-score" role="status">
               <strong>{finishedMe?.finished&&place<=3&&result.rush.hits>=RUSH.goal?'CHALLENGE COMPLETE':'TARGET · '+RUSH.goal+' HITS + PODIUM'}</strong>
               <span>{result.rush.hits} hits / {result.rush.shots} fired · {result.rush.blocks} blocked · {result.rush.perfects} perfect</span>
+              <span>Rear hits · {result.rush.rearHits} / {result.rush.rearShots} · Turbo passes · {result.rush.passes}</span>
             </div>}
             {result.rivalRun&&<p className="kr-notice" role="status">{result.rivalRun.medal?result.rivalRun.medal.toUpperCase()+' MEDAL · ':''}{result.rivalRun.passes} clean overtakes. Three distinct rivals and a podium finish earn gold. No credits or records saved.</p>}
             {result.nightBoulevard&&<p className="kr-notice">Watch for rivals taking the inside or saving boost for the straight. No credits or records saved.</p>}

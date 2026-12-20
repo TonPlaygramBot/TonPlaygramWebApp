@@ -2,6 +2,7 @@ import * as T from 'three';
 import type { Racer } from './simulation.mjs';
 import {racingRearWheelContacts} from './raceWetContact.mjs';
 import {landingPuffCount,landingPuffPose} from './landingTyreVfx.mjs';
+import {rollingKart} from './KartMotion';
 const COUNT = 192;
 type SmokeKind = 0 | 1 | 2; // contact haze, hot exhaust, damaged engine
 const amount=(x:number,min:number,max:number)=>Math.max(min,Math.min(max,x));
@@ -9,7 +10,7 @@ const finite=(x:number|undefined,fallback=0)=>Number.isFinite(x)?x!:fallback;
 const electric=new Set(['photon','vortex','aegis','ion-02','forge-06']);
 /** Arcade visual cues only; no change to terrain, forces or state. */
 export function kartSmokeCue(r:Racer,reduced=false):{kind:SmokeKind,rate:number}|null{
-  if(r.retired||r.finished||r.disconnected||r.rollTime>0||r.airborne)return null;
+  if(r.retired||r.finished||r.disconnected||rollingKart(r)||r.airborne)return null;
   if(![r.x,r.z,r.yaw,r.speed].every(Number.isFinite))return null;
   const speed=Math.abs(r.speed), yaw=finite(r.yaw), lateral=speed*Math.abs(Math.sin(finite(r.velocityYaw,yaw)-yaw));
   const sliding=r.drifting&&speed>7;
@@ -33,6 +34,7 @@ export class TyreSmoke {
   private seeds = Float32Array.from({length: COUNT}, (_,i) => ((i*31+7)%127)/127);
   private cursor = 0;
   private airborne = new Set<string>();
+  private rolling = new Set<string>();
   private electricBoost = new Set<string>();
   private landing = new Uint8Array(COUNT);
   private credits = new Map<string, number>();
@@ -90,10 +92,24 @@ export class TyreSmoke {
     }
     for (const id of this.airborne)
       if (!present.has(id)) this.airborne.delete(id);
+    for (const id of this.rolling)
+      if (!present.has(id)) this.rolling.delete(id);
     for (const id of this.electricBoost)
       if (!present.has(id)) this.electricBoost.delete(id);
     for (const r of racers) {
-      const count = landingPuffCount(this.airborne.has(r.id), r, this.reducedMotion);
+      if(rollingKart(r)){
+        this.rolling.add(r.id);
+        this.airborne.delete(r.id);
+        this.wetCredits.delete(r.id);this.wetTyres.delete(r.id);
+        continue;
+      }
+      // Consume the transition once, even on repeated network snapshots.
+      // A wet landing uses the normal splash below instead of dry smoke.
+      const recovered=this.rolling.delete(r.id);
+      const dust=recovered&&!r.airborne&&!r.disconnected&&!r.finished&&!r.retired&&
+        !this.reducedMotion&&r.speed>4&&[r.x,r.z,r.yaw].every(Number.isFinite)&&
+        (!wetSurface||wetSurface(r.x,r.z)<.39);
+      const count = dust?4:landingPuffCount(this.airborne.has(r.id), r, this.reducedMotion);
       if (r.airborne === true) this.airborne.add(r.id);
       else this.airborne.delete(r.id);
       for (let j = 0; j < count; j++) {
@@ -186,7 +202,7 @@ export class TyreSmoke {
     this.alpha.fill(0);
     this.geometry.attributes.opacity.needsUpdate = true;
     this.credits.clear();this.wetCredits.clear();this.wetTyres.clear();
-    this.airborne.clear();this.electricBoost.clear();
+    this.airborne.clear();this.rolling.clear();this.electricBoost.clear();
   }
   dispose() {
     this.mesh.removeFromParent();
