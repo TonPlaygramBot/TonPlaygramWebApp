@@ -138,7 +138,14 @@ test('a tumbling driver cannot launch or telegraph until the tyres settle, inclu
   step([r,t],12);
   assert.equal(r.rush.shots,0);
   assert.equal(rushStatus(r).ready,true);
+  assert.equal(rushStatus(t).ready,true);
+  // Both drivers recovered together. The target still has immunity for
+  // longer than a rocket would take to arrive. Wait for a valid lane.
+  assert.equal(t.rush.aim,'');
+  assert.equal(shouldAIUseRaceItem(t,[r,t],track,5),false);
+  step([r,t],22);
   assert.equal(t.rush.aim,'rear');
+  assert.equal(r.rush.shots,0);
   r.input.useItem=false;
   step([r,t]);
   r.input.useItem=true;
