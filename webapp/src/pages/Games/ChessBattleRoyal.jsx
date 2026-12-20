@@ -10938,42 +10938,9 @@ function Chess3D({
           costClassName="text-[11px] uppercase tracking-[0.18em] text-white/70 mt-2 flex items-center justify-center gap-2"
           sendButtonClassName={chatGiftActionButtonClass}
           noteClassName="text-[10px] uppercase tracking-[0.18em] text-white/60 text-center"
-          onGiftSent={({ from, to, gift }) => {
-            const start = document.querySelector(`[data-player-index="${from}"]`);
-            const end = document.querySelector(`[data-player-index="${to}"]`);
-            if (!start || !end) return;
-            const s = start.getBoundingClientRect();
-            const e = end.getBoundingClientRect();
-            const cx = window.innerWidth / 2;
-            const cy = window.innerHeight / 2;
-            let icon;
-            if (typeof gift.icon === 'string' && gift.icon.match(/\.(png|jpg|jpeg|webp|svg)$/)) {
-              icon = document.createElement('img');
-              icon.src = gift.icon;
-              icon.className = 'w-5 h-5';
-            } else {
-              icon = document.createElement('div');
-              icon.textContent = gift.icon;
-              icon.style.fontSize = '24px';
-            }
-            icon.style.position = 'fixed';
-            icon.style.left = '0px';
-            icon.style.top = '0px';
-            icon.style.pointerEvents = 'none';
-            icon.style.transform = `translate(${s.left + s.width / 2}px, ${s.top + s.height / 2}px) scale(1)`;
-            icon.style.zIndex = '9999';
-            document.body.appendChild(icon);
-            const giftSound = giftSounds[gift.id];
-            if (effectiveSoundEnabled) chessGiftAudio.play(gift.id, giftSound, getGameVolume());
-            const animation = icon.animate(
-              [
-                { transform: `translate(${s.left + s.width / 2}px, ${s.top + s.height / 2}px) scale(1)` },
-                { transform: `translate(${cx}px, ${cy}px) scale(3)`, offset: 0.5 },
-                { transform: `translate(${e.left + e.width / 2}px, ${e.top + e.height / 2}px) scale(1)` },
-              ],
-              { duration: 3500, easing: 'linear' },
-            );
-            animation.onfinish = () => icon.remove();
+          seatFlight
+          onGiftSent={({ gift }) => {
+            if (effectiveSoundEnabled) chessGiftAudio.play(gift.id, giftSounds[gift.id], getGameVolume());
           }}
         />
       </div>

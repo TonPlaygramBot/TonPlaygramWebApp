@@ -74,8 +74,8 @@ export default function DominoRoyalArena({ loadRuntime = importRuntime, onLobby 
 
   return (
     <div className="relative h-full w-full bg-black">
-      {giftTable && <GiftPopup open players={giftTable.players} senderIndex={giftTable.human}
-        onGiftSent={giftTable.play} onClose={()=>setGiftTable(null)}/>}
+      <GiftPopup open={Boolean(giftTable)} players={giftTable?.players} senderIndex={giftTable?.human}
+        seatFlight onGiftSent={giftTable?.play} onClose={()=>setGiftTable(null)}/>
       {failed && <SceneStartupError onReload={() => window.location.reload()} onLobby={onLobby} />}
       <div id="app" />
       <div id="status" role="status">Ready</div>

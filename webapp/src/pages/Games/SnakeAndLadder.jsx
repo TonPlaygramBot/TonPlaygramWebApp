@@ -3385,43 +3385,9 @@ export default function SnakeAndLadder() {
               onClose={() => setShowGift(false)}
             players={players.map((p, i) => ({ ...p, index: i, isAI: !isMultiplayer && i > 0, name: getPlayerName(i) }))}
               senderIndex={myIdx}
-              onGiftSent={({ from, to, gift }) => {
-                const start = document.querySelector(`[data-player-index="${from}"]`);
-                const end = document.querySelector(`[data-player-index="${to}"]`);
-                if (start && end) {
-                const s = start.getBoundingClientRect();
-                const e = end.getBoundingClientRect();
-                const cx = window.innerWidth / 2;
-                const cy = window.innerHeight / 2;
-                let icon;
-                if (typeof gift.icon === 'string' && gift.icon.match(/\.(png|jpg|jpeg|webp|svg)$/)) {
-                  icon = document.createElement('img');
-                  icon.src = gift.icon;
-                  icon.className = 'w-5 h-5';
-                } else {
-                  icon = document.createElement('div');
-                  icon.textContent = gift.icon;
-                  icon.style.fontSize = '24px';
-                }
-                icon.style.position = 'fixed';
-                icon.style.left = '0px';
-                icon.style.top = '0px';
-                icon.style.pointerEvents = 'none';
-                icon.style.transform = `translate(${s.left + s.width / 2}px, ${s.top + s.height / 2}px) scale(1)`;
-                icon.style.zIndex = '9999';
-                document.body.appendChild(icon);
+              seatFlight
+              onGiftSent={({ gift }) => {
                 snakeGiftAudio.play(gift.id, giftSounds[gift.id], SNAKE_SFX.bomb);
-                const animation = icon.animate(
-                  [
-                    { transform: `translate(${s.left + s.width / 2}px, ${s.top + s.height / 2}px) scale(1)` },
-                    { transform: `translate(${cx}px, ${cy}px) scale(3)`, offset: 0.5 },
-                    { transform: `translate(${e.left + e.width / 2}px, ${e.top + e.height / 2}px) scale(1)` },
-                  ],
-                  // Slow down gift animation to roughly 3.5 seconds
-                  { duration: 3500, easing: 'linear' },
-                );
-                animation.onfinish = () => icon.remove();
-              }
               }}
             />
           );

@@ -25796,43 +25796,6 @@ const shotPowerRef = useRef(0);
     ),
     [avatarSizeClass]
   );
-  const animateGift = useCallback((fromIndex, toIndex, gift) => {
-    if (!gift) return;
-    const icon =
-      typeof gift.icon === 'string' && gift.icon.match(/\.(png|jpg|jpeg|webp|svg)$/)
-        ? Object.assign(document.createElement('img'), { src: gift.icon })
-        : Object.assign(document.createElement('div'), { textContent: gift.icon });
-    icon.style.position = 'fixed';
-    icon.style.left = '0';
-    icon.style.top = '0';
-    icon.style.pointerEvents = 'none';
-    icon.style.width = '24px';
-    icon.style.height = '24px';
-    icon.style.fontSize = '24px';
-    icon.style.zIndex = '9999';
-    document.body.appendChild(icon);
-    const start = document
-      .querySelector(`[data-snooker-player="${fromIndex}"]`)
-      ?.getBoundingClientRect();
-    const end = document
-      .querySelector(`[data-snooker-player="${toIndex}"]`)
-      ?.getBoundingClientRect();
-    const cx = window.innerWidth / 2;
-    const cy = window.innerHeight / 2;
-    const startX = start ? start.left + start.width / 2 : 24;
-    const startY = start ? start.top + start.height / 2 : window.innerHeight - 80;
-    const endX = end ? end.left + end.width / 2 : window.innerWidth - 24;
-    const endY = end ? end.top + end.height / 2 : window.innerHeight / 2;
-    const animation = icon.animate(
-      [
-        { transform: `translate(${startX}px, ${startY}px) scale(1)` },
-        { transform: `translate(${cx}px, ${cy}px) scale(3)`, offset: 0.5 },
-        { transform: `translate(${endX}px, ${endY}px) scale(1)` }
-      ],
-      { duration: 1200, easing: 'ease-in-out', fill: 'forwards' }
-    );
-    animation.onfinish = () => icon.remove();
-  }, []);
 
   return (
     <div className="w-full h-[100dvh] bg-black text-white overflow-hidden select-none">
@@ -26954,7 +26917,7 @@ const shotPowerRef = useRef(0);
         costClassName="text-[11px] uppercase tracking-[0.18em] text-white/70 mt-2 flex items-center justify-center gap-2"
         sendButtonClassName={chatGiftActionButtonClass}
         noteClassName="text-[10px] uppercase tracking-[0.18em] text-white/60 text-center"
-        onGiftSent={({ from, to, gift }) => animateGift(from, to, gift)}
+        seatFlight muted={muted}
       />
       <InfoPopup open={showInfo} onClose={() => setShowInfo(false)} title="Snooker Royal Rules">
         <ul className="text-sm text-subtext list-disc list-inside space-y-1">

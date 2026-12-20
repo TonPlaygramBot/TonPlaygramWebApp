@@ -2666,7 +2666,7 @@ export default function SnookerRoyalProvided({ gameTitle = 'Snooker Royal Provid
             </button>
           </div>
         ) : null}
-        <GiftPopup
+        <GiftPopup seatFlight
           open={showGift}
           onClose={() => setShowGift(false)}
           players={giftPlayers}

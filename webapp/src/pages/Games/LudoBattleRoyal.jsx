@@ -97,7 +97,6 @@ import {
   isLudoOptionUnlocked,
   ludoBattleAccountId
 } from '../../utils/ludoBattleInventory.js';
-import { giftSounds } from '../../utils/giftSounds.js';
 import { playLudoDiceRollSfx, playLudoTokenStepSfx, ludoWeaponSoundUrl, playLudoPresentationSfx } from '../../utils/ludoSfx.js';
 import { socket } from '../../utils/socket.js';
 import { loadExactUkrainianDroneModel } from '../../utils/ukrainianDroneModel.js';
@@ -7033,7 +7032,6 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
   const sixRollSoundRef = useRef(null);
   const hahaSoundRef = useRef(null);
   const hahaStopTimeoutRef = useRef(null);
-  const giftBombSoundRef = useRef(null);
   const aiTimeoutRef = useRef(null);
   const diceClearTimeoutRef = useRef(null);
   const humanRollTimeoutRef = useRef(null);
@@ -8590,7 +8588,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
   useEffect(() => {
     const applyVolume = (baseVolume) => {
       const level = settingsRef.current.soundEnabled ? baseVolume : 0;
-      [moveSoundRef, captureSoundRef, missileLaunchSoundRef, missileImpactSoundRef, firearmShotSoundRef, firearmShellSoundRef, firearmGlassSoundRef, droneSoundRef, fighterJetSoundRef, helicopterSoundRef, cheerSoundRef, diceSoundRef, diceRewardSoundRef, sixRollSoundRef, hahaSoundRef, giftBombSoundRef].forEach((ref) => {
+      [moveSoundRef, captureSoundRef, missileLaunchSoundRef, missileImpactSoundRef, firearmShotSoundRef, firearmShellSoundRef, firearmGlassSoundRef, droneSoundRef, fighterJetSoundRef, helicopterSoundRef, cheerSoundRef, diceSoundRef, diceRewardSoundRef, sixRollSoundRef, hahaSoundRef].forEach((ref) => {
         if (ref.current) {
           ref.current.volume = level;
           if (!settingsRef.current.soundEnabled) {
@@ -8625,7 +8623,6 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
     diceRewardSoundRef.current = new Audio('/assets/sounds/successful.mp3');
     sixRollSoundRef.current = null;
     hahaSoundRef.current = new Audio('/assets/sounds/Haha.mp3');
-    giftBombSoundRef.current = new Audio(bombSound);
     applyVolume(vol);
     const onVolChange = () => {
       applyVolume(getGameVolume());
@@ -8818,7 +8815,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
     settingsRef.current.soundEnabled = soundEnabled;
     const baseVolume = getGameVolume();
     const level = soundEnabled ? baseVolume : 0;
-      [moveSoundRef, captureSoundRef, missileLaunchSoundRef, missileImpactSoundRef, droneSoundRef, fighterJetSoundRef, helicopterSoundRef, cheerSoundRef, diceSoundRef, diceRewardSoundRef, sixRollSoundRef, hahaSoundRef, giftBombSoundRef].forEach((ref) => {
+      [moveSoundRef, captureSoundRef, missileLaunchSoundRef, missileImpactSoundRef, droneSoundRef, fighterJetSoundRef, helicopterSoundRef, cheerSoundRef, diceSoundRef, diceRewardSoundRef, sixRollSoundRef, hahaSoundRef].forEach((ref) => {
       if (ref.current) {
         ref.current.muted = !soundEnabled;
         ref.current.volume = level;
@@ -12507,91 +12504,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
             name: player.name
           }))}
           senderIndex={0}
-          onGiftSent={({ from, to, gift }) => {
-            const start = document.querySelector(`[data-player-index="${from}"]`);
-            const end = document.querySelector(`[data-player-index="${to}"]`);
-            if (start && end) {
-              const s = start.getBoundingClientRect();
-              const e = end.getBoundingClientRect();
-              const cx = window.innerWidth / 2;
-              const cy = window.innerHeight / 2;
-              let icon;
-              if (typeof gift.icon === 'string' && gift.icon.match(/\.(png|jpg|jpeg|webp|svg)$/)) {
-                icon = document.createElement('img');
-                icon.src = gift.icon;
-                icon.className = 'w-5 h-5';
-              } else {
-                icon = document.createElement('div');
-                icon.textContent = gift.icon;
-                icon.style.fontSize = '24px';
-              }
-              icon.style.position = 'fixed';
-              icon.style.left = '0px';
-              icon.style.top = '0px';
-              icon.style.pointerEvents = 'none';
-              icon.style.transform = `translate(${s.left + s.width / 2}px, ${s.top + s.height / 2}px) scale(1)`;
-              icon.style.zIndex = '9999';
-              document.body.appendChild(icon);
-              const giftSound = giftSounds[gift.id];
-              if (gift.id === 'laugh_bomb' && soundEnabled) {
-                giftBombSoundRef.current.currentTime = 0;
-                giftBombSoundRef.current.play().catch(() => {});
-                playHahaSound();
-              } else if (gift.id === 'coffee_boost' && soundEnabled) {
-                const audio = new Audio(giftSound);
-                audio.volume = getGameVolume();
-                audio.currentTime = 4;
-                audio.play().catch(() => {});
-                setTimeout(() => {
-                  audio.pause();
-                }, 4000);
-              } else if (gift.id === 'baby_chick' && soundEnabled) {
-                const audio = new Audio(giftSound);
-                audio.volume = getGameVolume();
-                audio.play().catch(() => {});
-              } else if (gift.id === 'magic_trick' && soundEnabled) {
-                const audio = new Audio(giftSound);
-                audio.volume = getGameVolume();
-                audio.play().catch(() => {});
-                setTimeout(() => {
-                  audio.pause();
-                }, 4000);
-              } else if (gift.id === 'fireworks' && soundEnabled) {
-                const audio = new Audio(giftSound);
-                audio.volume = getGameVolume();
-                audio.play().catch(() => {});
-                setTimeout(() => {
-                  audio.pause();
-                }, 6000);
-              } else if (gift.id === 'surprise_box' && soundEnabled) {
-                const audio = new Audio(giftSound);
-                audio.volume = getGameVolume();
-                audio.play().catch(() => {});
-                setTimeout(() => {
-                  audio.pause();
-                }, 5000);
-              } else if (gift.id === 'bullseye' && soundEnabled) {
-                const audio = new Audio(giftSound);
-                audio.volume = getGameVolume();
-                setTimeout(() => {
-                  audio.play().catch(() => {});
-                }, 2500);
-              } else if (giftSound && soundEnabled) {
-                const audio = new Audio(giftSound);
-                audio.volume = getGameVolume();
-                audio.play().catch(() => {});
-              }
-              const animation = icon.animate(
-                [
-                  { transform: `translate(${s.left + s.width / 2}px, ${s.top + s.height / 2}px) scale(1)` },
-                  { transform: `translate(${cx}px, ${cy}px) scale(3)`, offset: 0.5 },
-                  { transform: `translate(${e.left + e.width / 2}px, ${e.top + e.height / 2}px) scale(1)` },
-                ],
-                { duration: 3500, easing: 'linear' },
-              );
-              animation.onfinish = () => icon.remove();
-            }
-          }}
+          seatFlight muted={!soundEnabled} bombSound={bombSound}
         />
       </div>
     </div>

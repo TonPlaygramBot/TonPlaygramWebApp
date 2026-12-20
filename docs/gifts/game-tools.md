@@ -4,6 +4,8 @@
 
 Open the gift menu. Pick a token, then tap a seat showing **Send · [price] TPG**. The seat button confirms the spend. A computer seat shows **Cheer · Free** and plays a local reaction. No account, collectible, reward or balance entry is created for a computer. Use **Account ID** for someone outside the table. Entering an ID takes an extra step.
 
+When the server confirms delivery, the token travels to the recipient's avatar. The curve follows a moving avatar. A short receipt replaces the motion if the avatar is off screen or reduced motion is enabled. If another account takes that seat while the payment is pending, the menu keeps the original recipient's receipt. Changing the search clears the selection.
+
 The game has priority in the menu. All 86 catalog IDs have game titles and artwork across 16 families. Search also matches the original name on the receipt. Prices, original receipt icons and the optional original 3D viewer remain tied to the existing catalog.
 
 In your collection or the shop, open a gift and choose **Game 3D** to inspect its game piece. Drag to rotate, pinch to zoom or tap **Reset view**. **Original** still shows the original collectible. The menu starts with the icon so opening it does not start a 3D renderer. If WebGL is unavailable, the artwork stays available.
@@ -37,5 +39,5 @@ Run from the repository root with MongoDB binaries available for the isolated te
 ```sh
 node --experimental-test-module-mocks --test bot/tests/accountGifts.test.js bot/tests/accountIdentitySecurity.test.js
 node --test test/giftCatalog.node.mjs test/giftArtworkAssets.node.mjs test/dominoRoyalLifecycle.node.mjs test/snakeGiftAudio.node.mjs test/chessGiftAudio.node.mjs
-npm run test:navigation --prefix webapp -- QuickGifts GiftIcon.navigation Nfts.navigation WalletBalance gameTextChat --maxWorkers=1
+npm run test:navigation --prefix webapp -- QuickGifts GiftFlight GiftIcon.navigation Nfts.navigation WalletBalance gameTextChat --maxWorkers=1
 ```

@@ -6003,6 +6003,7 @@ function refreshSeatBadges(avatars = [], names = []) {
       isSelf: idx === human
     });
     badge.style.setProperty('--timer-gradient', gradient);
+    badge.dataset.giftSeat = String(idx);
     seatBadges.push(badge);
   });
   seatOverlay.style.setProperty('--timer-gradient', gradient);
@@ -11403,9 +11404,8 @@ function openGiftModal() {
         isAI: !!seat?.isAI || (!DOMINO_ONLINE_MODE && index!==human)
       };
     });
-    showGifts({players,human,play:({from,to,gift})=>{
+    showGifts({players,human,play:({gift})=>{
       if (listenerSignal.aborted) return;
-      animateGift(from,to,gift);
       if(GIFT_SOUNDS[gift.id]) playEffectSound(GIFT_SOUNDS[gift.id],{
         delay:gift.id==='bullseye'?2500:0
       });

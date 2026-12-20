@@ -207,12 +207,20 @@ export default function QuickGifts({
     }
     if (!alive.current) return;
     setBusy(false);
-    if (seatFlight && !recipient && target.index != null && !target.manual) close.current?.();
+    // The account can leave after payment has been submitted. Keep its receipt
+    // and never celebrate a different person who inherited the seat.
+    const atSeat =
+      !target.manual &&
+      latest.current.some(
+        (p) => p.index === target.index && p.id === target.id && p.practice === target.practice
+      );
+    if (seatFlight && !recipient && atSeat) close.current?.();
     else setSent({ gift: selected, target });
     // A failed local effect must never cause a second debit.
     onComplete?.({
       gift: selected,
-      playerIndex: target.index,
+      name: target.name,
+      playerIndex: atSeat ? target.index : undefined,
       recipient: target.id,
       practice: target.practice,
       result

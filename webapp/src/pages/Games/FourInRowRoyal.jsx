@@ -1782,10 +1782,10 @@ export default function FourInRowRoyal() {
       <header className="four-match-header">
         <div className="four-brand"><span className="four-brand-mark" aria-hidden="true">④</span><div><h1>4 in a row</h1><span>ROYAL TABLE · {cols} × {rows}</span></div></div>
         <div className="four-players">
-          <div className={`four-player ${turn === 'player' && !winner ? 'is-turn' : ''}`} data-self-player="true">
+          <div data-gift-seat="0" className={`four-player ${turn === 'player' && !winner ? 'is-turn' : ''}`} data-self-player="true">
             <span className="four-player-avatar"><img src={avatar || '/assets/icons/profile.svg'} alt={username} /><span className="four-chip-dot player" /></span><div><strong>{username}</strong><span>{reserveCount(board, 'player')} chips left</span></div><span className="four-player-tag">YOU</span>
           </div>
-          <div className={`four-player ${turn === 'ai' && !winner ? 'is-turn' : ''}`}>
+          <div data-gift-seat="1" className={`four-player ${turn === 'ai' && !winner ? 'is-turn' : ''}`}>
             <span className="four-chip-dot rival" /><div><strong>{onlineMode ? 'Online rival' : 'AI rival'}</strong><span>{reserveCount(board, 'ai')} chips left</span></div>
           </div>
         </div>
@@ -1939,7 +1939,7 @@ export default function FourInRowRoyal() {
         order={['gift']}
       />
 
-      <GiftPopup
+      <GiftPopup seatFlight
         open={showGift}
         onClose={() => setShowGift(false)}
         players={[
