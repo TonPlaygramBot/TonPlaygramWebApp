@@ -38,7 +38,7 @@ In Free Protest at Toptani, the crowd gathers beside the curve of the shopping c
 
 Three trucks hold distinct positions. The black truck on Bush and the white truck by the Kalaja connector have separate water supplies. They remain visible and solid during a 17-second resupply. The third truck at the Parliament driveway is a parked reserve. It never draws a third stream. The mall outline, promenade and driveway follow the project's street data, including OpenStreetMap ways 177186612 and 458859558. Placement of the crowd, railings and vehicles is game design.
 
-The water trucks lead the formation on moving routes. The side crews start on the flanks of the cabs and the two support karts start behind them. Each officer has one assignment, leaving room for the central group in small gatherings. Temporary visitors can move to a reserve once the march reaches it. The side crews and the people providing aid stay out of the moving rank calculation. A small shift at the opening gathering leaves the vehicles parked. Water warnings hold the source and its target steady. If a close encounter begins inside a pending fixed patch, the warning clears without using water. A spray already in progress continues. A building or reserve unit limits travel. If the formation moves past that limit, the truck waits off street until the bay is clear. Each vehicle resumes from its current position after service.
+Seen from the gathering, the water trucks lead on moving routes. FNSH start behind the cabs and beside the tanks. The two support karts and both FNSH vans start behind the officers. At Toptani the three fixed posts still cover separate streets. Each officer has one assignment, leaving room for the central group in small gatherings. Temporary visitors can move to a reserve once the march reaches it. The side crews and the people providing aid stay out of the moving rank calculation. A small shift at the opening gathering leaves the vehicles parked. Water warnings hold the source and its target steady. If a close encounter begins inside a pending fixed patch, the warning clears without using water. A spray already in progress continues. A building or reserve unit limits travel. If the formation moves past that limit, the truck waits off street until the bay is clear. Each vehicle resumes from its current position after service.
 
 The visual reference for the light and dark cabs, protective screens, lamps and roof assemblies was [Top Channel’s photo report of 28 November 2026](https://top-channel.tv/2026/11/28/foto-lajm-autobote-nen-flake-te-rinj-qe-koordinohen-per-te-hedhur-molotove-cfare-nuk-u-pa-nga-protesta-e-sotme0/). Both trucks now have bare roofs around the water outlets and lights. The marchers keep their flags. The vehicles are original scene models. No news photography is included in the game.
 
@@ -315,6 +315,8 @@ Each story route has a white tanker and a black truck in opposite side lanes. Bo
 
 Select **UJË** in the briefing to see both trucks on wet asphalt with low mist. Choose **White** or **Black** for a closer view, or **Both** to see the pair again. The gallery shows a shortened refill cycle with percentages for each truck. Select **Leak** to watch both trucks drain or **Patrol** to see the FNSH and Operacionalja cars up close. The scenes repeat. Return with the back arrow or Escape. The gallery leaves mission time and saved progress unchanged.
 
+Each water source cycles through its original colour, light brown and blue-green. The two cabs start at different points in the sequence. A cancelled warning keeps its colour for the next attempt. The nozzle, foam and ground splash share one tint for the duration of the wave. All three colours use the same pressure and tank rules.
+
 ### Water in story missions
 
 The two gauges below the equipment icons show which trucks are ready. Each scheduled water event needs a truck in its bay with water remaining. The vehicles take turns. When both are away, the event is skipped. Free Protest rechecks availability after two seconds without spawning an invisible wave. A three-second wave empties one gauge. The empty truck backs away for four seconds, spends nine seconds offscreen refilling and takes four seconds to return. Pause freezes this cycle. Restarting resets both gauges.
@@ -359,11 +361,15 @@ The highlighted buttons show the next ingredient. A print counts when it touches
 
 ### Mission gear
 
+During a close encounter the officer raises a can in the last 0.24 seconds of the warning. A successful guard or a break in contact before release prevents exposure. A baton action takes priority over the spray. The brown stream lasts 0.38 seconds and the hand lowers over the next 0.24 seconds. A separate officer gesture can also cause exposure when an unblocked hit reaches Turi.
+
+Without protection, vision closes briefly and returns within 1.9 seconds. Leaving after contact stops the jet while the eyes recover. Overlapping sprays cannot refresh the effect during recovery. Ski goggles reduce the peak and shorten the effect by 70%. The mask and full-face helmet protect sight while the spray remains visible. The HUD and movement controls stay accessible. Tear gas keeps its own separate eye and breathing effects.
+
 Walk over a floating piece of gear to equip it. Each story chapter has five pickups. The red full-face motorbike helmet is near the start, across from the inflatable bat. Pause to check the active bonuses and remaining armor.
 
 | Pickup | Bonus |
 | --- | --- |
-| Gas mask | Halves the resolve cost of mist and drone zones. |
+| Gas mask | Prevents temporary loss of sight from pepper spray and halves the resolve cost of mist and drone zones. |
 | Ski goggles | Cut the duration of screen blur by 70%. |
 | Builder’s helmet | Halves the time Turi staggers. |
 | Bulletproof vest | Adds 30 armor points. Armor absorbs the remaining cost after the mask bonus, then any excess comes out of resolve. |
