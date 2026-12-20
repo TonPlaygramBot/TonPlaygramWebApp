@@ -79,10 +79,8 @@ export function createLudoSeatCamera(
   const setEyeView = (enable: boolean) => {
     eyesActive = enable;
     const compact = 1 - MathUtils.smoothstep(camera.aspect, 0.5, 1.14);
-    const fov = enable ? MathUtils.lerp(homeFov, 105, compact) : homeFov;
-    const near = enable ? Math.max(homeNear, 0.28 * compact) : homeNear;
-    // The eye fit can back up on a tall phone. Clip the local collar before
-    // it can fill the lower screen, while keeping hands and the die in front.
+    const fov = enable ? MathUtils.lerp(homeFov, 116, compact) : homeFov;
+    const near = homeNear;
     if (fov !== camera.fov || near !== camera.near) {
       camera.fov = fov;
       camera.near = near;
