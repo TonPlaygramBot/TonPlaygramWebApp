@@ -71,7 +71,7 @@ test('fallback matrix upload prefix matches active tree count', () => {
 test('racing foliage options reach mature trees only; completion keeps its original caller camera and options', () => {
  const source=get('tirana-expansion/WorldEnhancements.ts');
  assert.match(source,/this.cullFarTrees=!!options.cullFarTrees/);
- assert.match(source,/this.cityCompletion=new CityCompletionLayer\(options, undefined, options.soloSignals, options.mapTree\)/);
+ assert.match(source,/this.cityCompletion=new CityCompletionLayer\(options, undefined, options.soloSignals, options.mapTree, this.perimeterWalls\)/);
  assert.match(source,/this.cityCompletion.update\(seconds,viewer,battery,this.cullFarTrees\?camera:undefined\)/);
  assert.match(source,/new MatureTreeLayer\([\s\S]{0,130}options.matureTreeFoliage\?{\.\.\.options,\.\.\.options.matureTreeFoliage}:options/);
  const racing=get('tiranastreets/TiranaCityScene.ts');

@@ -1,5 +1,4 @@
-import {softenCanopySun} from './leafCardShape';
-import {CrownFoliage,canopyTint,foldLeafCards,lightLeafCards} from './CrownFoliage';
+import {CrownFoliage,softenCanopySun,canopyTint,foldLeafCards,lightLeafCards} from './CrownFoliage';
 import {keepSquareTree} from '../tirana-environment/publicRealmCore.mjs';
 import {withKavajeCanopy} from './kavajeCanopy.mjs';
 import {useMediumTree,importedTreeBudget,selectImportedTree} from './treeLodPolicy.mjs';
@@ -101,19 +100,19 @@ export class MatureTreeLayer {
  private frustum=new T.Frustum();private projection=new T.Matrix4();private treeBounds=new T.Sphere();
  private cullFarTrees:boolean;private bridgeCloseTreeDetail:boolean;
  constructor(trees:Tree[]=CANOPY_TREES,options:TreeLayerOptions={}){
+  const blocked=options.track?ribbonExclusion(options.track):null;
+  const eligible=trees.map(withKavajeCanopy).filter(t=>keepSquareTree(t)&&pointInUrbanBounds(t,Math.max(1,t.crown/2))&&(!blocked||!blocked(t.x,t.z,Math.max(.8,t.crown*.75))));
+  if(options.sourceDistantBroadleaf&&eligible.some(t=>t.shape!=='column'))this.crown=new CrownFoliage(this.group,options.leafLight);
   const makeTree=(path:string)=>new ImportedTreeLayer(
-   options.compactTreeTransfer?()=>loadCompactTree(path):undefined,path,undefined,undefined,options.leafLight
+   options.compactTreeTransfer?()=>loadCompactTree(path):undefined,path,undefined,undefined,options.leafLight,this.crown?.breeze
   );
   this.imported=makeTree('/assets/tirana-streets/city-realism/urban-tree.glb');
   this.mediumImported=makeTree('/assets/tirana-streets/city-realism/urban-tree-lod1.glb');
   this.cullFarTrees=!!options.cullFarTrees;this.bridgeCloseTreeDetail=!!options.bridgeCloseTreeDetail;
   this.group.name='Tirana:mature-boulevard-and-square-trees';this.group.add(this.imported.group,this.mediumImported.group);
-  const blocked=options.track?ribbonExclusion(options.track):null;
-  const eligible=trees.map(withKavajeCanopy).filter(t=>keepSquareTree(t)&&pointInUrbanBounds(t,Math.max(1,t.crown/2))&&(!blocked||!blocked(t.x,t.z,Math.max(.8,t.crown*.75))));
   if(options.sourceDistantBroadleaf){
-   if(eligible.some(t=>t.shape!=='column'))this.crown=new CrownFoliage(this.group,options.leafLight);
    if(eligible.some(t=>t.shape==='upright')){
-    this.plane=new ImportedTreeLayer(undefined,'/assets/tirana-streets/city-realism/plane-kiln-lod.glb',['upright'],this.crown&&{twig:this.crown.twig,grain:this.bark},options.leafLight);
+    this.plane=new ImportedTreeLayer(undefined,'/assets/tirana-streets/city-realism/plane-kiln-lod.glb',['upright'],this.crown&&{twig:this.crown.twig,grain:this.bark},options.leafLight,this.crown?.breeze);
     this.plane.group.name='Tirana:Kiln-plane-upright-3D';
     this.group.add(this.plane.group);
    }
@@ -151,11 +150,14 @@ export class MatureTreeLayer {
    const detail=lod===0,geometry=lod===2?distantTreeGeometry(shape):treeGeometry(shape,detail,!!this.crown);
    const trunk=new T.InstancedMesh(geometry.wood,wood,capacity),leaves=new T.InstancedMesh(geometry.leaves,(detail||lod===1&&this.crown)?leafNear:leafFar,capacity);
    for(const mesh of [trunk,leaves]){mesh.count=0;mesh.frustumCulled=false;mesh.castShadow=detail;mesh.receiveShadow=true;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);this.group.add(mesh);}
+   if(lod<2)this.crown?.breeze.bind(leaves);
    this.batches.push({shape,lod,wood:trunk,leaves});
   }
  }
  update(seconds:number,viewer?:{x:number;z:number},battery=false,force=false,camera?:T.Camera){
   if(this.dead||!viewer)return;
+  // The wind clock also advances during the stationary-camera LOD fast path.
+  this.crown?.breeze.update(seconds,battery,viewer);
   if(this.distanceLayers?.length){
    let scene:T.Object3D|null=this.group;
    while(scene&&!(scene instanceof T.Scene))scene=scene.parent;
@@ -294,7 +296,9 @@ function treeWood(height:number,centres:number[][],detail:boolean){
   const [x,y,z,r]=rings[Math.floor(i/(sides+1))];
   const radius=r*(1+.13*Math.cos(3*uv.getX(i)*Math.PI*2));
   p.setXYZ(i,x+radius*p.getX(i),y,z+radius*p.getZ(i));
-  uv.setY(i,y*3);
+  // Three full wraps fit the trunk circumference. Keep the UV seam at
+  // integer multiples so the finer grain still closes at the back.
+  uv.setXY(i,uv.getX(i)*3,y*8);
  }
  trunk.computeVertexNormals();
  // Average duplicate seam normals without welding the UV seam.
@@ -321,6 +325,8 @@ function treeWood(height:number,centres:number[][],detail:boolean){
   limb.translate(mid.x,mid.y,mid.z);
   const q=limb.getAttribute('position');
   for(let j=sides+1;j<2*(sides+1);j++)q.setXYZ(j,q.getX(j)+dir.x*.11,q.getY(j)-dir.y*.11,q.getZ(j)+dir.z*.11);
+  const barkUV=limb.getAttribute('uv'),repeats=dir.length()*8;
+  for(let j=0;j<barkUV.count;j++)barkUV.setY(j,barkUV.getY(j)*repeats);
   limb.computeVertexNormals();
   pieces.push(limb);
  }
@@ -329,18 +335,31 @@ function treeWood(height:number,centres:number[][],detail:boolean){
  return wood;
 }
 
-// Small, repeatable grain for the generated meshes only. Shared by all four
+// Small, repeatable grain for the generated wood and plane glTF. Shared by all four
 // species and their detail levels, mipmapped to avoid grain shimmer in motion.
 function barkGrain(){
  const width=64,height=128,bytes=new Uint8Array(width*height*4);
+ // Elongated, peeling plates with broken narrow seams. Each octave wraps
+ // both ways so the texture meets at the trunk UV seam and up the limbs.
+ const seed=Float32Array.from({length:256},(_,i)=>hash(i));
+ const smooth=(f:number)=>f*f*(3-2*f);
+ function noise(u:number,v:number,n:number){
+  const x=u*n,y=v*n*.5,i=Math.floor(x),j=Math.floor(y);
+  const x0=i&(n-1),x1=(i+1)&(n-1),y0=(j&(n/2-1))*43,y1=((j+1)&(n/2-1))*43;
+  const fx=smooth(x-i),fy=smooth(y-j);
+  return (1-fy)*((1-fx)*seed[(x0+y0)&255]+fx*seed[(x1+y0)&255])
+    +fy*((1-fx)*seed[(x0+y1)&255]+fx*seed[(x1+y1)&255]);
+ }
  for(let y=0;y<height;y++)for(let x=0;x<width;x++){
-  const v=y*Math.PI*2/height;
-  const u=x+.9*Math.sin(v*2+x*.1)+.46*Math.sin(v*5+x*.3);
-  const stripe=Math.floor(u*.5),rough=hash((stripe+32)%32+19);
-  const furrow=Math.max(0,1-Math.abs(u-2*stripe-1)*2.4);
-  const shade=Math.min(1,.77+rough*.21-.28*furrow+.14*(hash(y*width+x)-.5));
+  const u=x/width,v=y/height;
+  const plate=noise(u,v,8),chip=noise(u,v,16),grain=noise(u,v,32);
+  const edge=plate*.63+chip*.27+grain*.1-.49;
+  const crack=Math.max(0,1-16*Math.abs(edge));
+  const rim=Math.max(0,1-15*Math.abs(edge-.08));
+  const shade=T.MathUtils.clamp(.63+.22*plate+.2*grain+.12*rim-.36*crack+.11*(hash(y*width+x)-.5),.2,1);
   const i=4*(y*width+x);
-  bytes[i]=Math.round(249*shade);bytes[i+1]=Math.round(242*shade);bytes[i+2]=Math.round(225*shade);bytes[i+3]=255;
+  bytes[i]=Math.round(255*shade);bytes[i+1]=Math.round((225+28*chip)*shade);
+  bytes[i+2]=Math.round((192+46*chip)*shade);bytes[i+3]=255;
  }
  const texture=new T.DataTexture(bytes,width,height);
  texture.wrapS=texture.wrapT=T.RepeatWrapping;

@@ -1,4 +1,5 @@
 import * as T from 'three';
+import type {CanopyBreeze} from './CanopyBreeze';
 import {foldLeafCards,lightLeafCards,finishPlaneBark,softenCanopySun} from './leafCardShape';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {updateActiveTreeInstances} from './DistantBroadleafLayer';
@@ -27,7 +28,8 @@ export class ImportedTreeLayer {
  constructor(private loadSource:SourceLoader=async()=>
   (await new GLTFLoader().loadAsync(this.sourcePath)).scene,
   private sourcePath='/assets/tirana-streets/city-realism/urban-tree.glb',
-  private shapes:readonly string[]=['garden','umbrella'],private planeDetails?:{twig:T.Texture;grain:T.Texture},private leafLight=false){
+  private shapes:readonly string[]=['garden','umbrella'],private planeDetails?:{twig:T.Texture;grain:T.Texture},private leafLight=false,
+  private breeze?:CanopyBreeze){
   this.group.name='Tirana:imported-close-canopy';
  }
  get ready(){return this.meshes.length>0&&!this.dead;}
@@ -84,6 +86,7 @@ export class ImportedTreeLayer {
     this.meshes.push(mesh);this.group.add(mesh);
    }
    for(const material of litMaterials)softenCanopySun(material);
+   if(this.breeze)for(const mesh of this.leafParts)this.breeze.bind(mesh,diameter,size.y);
    this.group.userData.status='ready';
   }).catch(error=>{
    this.failed=true;this.group.userData.status='fallback';
