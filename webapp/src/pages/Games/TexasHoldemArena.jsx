@@ -10,6 +10,7 @@ import { createArenaFramePacer } from '../../games/shared/arenaFramePacer.js';
 import { pokerReadout } from '../../games/shared/arenaReadout.js';
 import { finishTexasControlTap, movedOffTexasControl } from './texasControlTap.mjs';
 import { createTurnSeatFocus, facePokerSeat } from './shared/turnSeatFocus.js';
+import { advanceTexasContactSound, queueTexasContactSound } from './shared/texasSeatAssets.js';
 import { createTexasTuriSeat } from './shared/texasTuriSeat.js';
 import { createTexasOpponents, runTexasCharacterPoseAction } from './shared/texasOpponents.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
@@ -233,6 +234,9 @@ function detectPreferredFrameRateId() {
   return 'qhd90';
 }
 
+// Select the last isolated knock and card tap, and skip the quiet
+// lead-in on the two bundled chip recordings. Offsets are in seconds.
+const SOUND_ONSET = { knock: 2.55, fold: .96, allIn: .17, callRaise: .12 };
 const MODEL_SCALE = 0.75;
 const ARENA_GROWTH = 1.45;
 const BASE_TABLE_HEIGHT = 1.08 * MODEL_SCALE;
@@ -2669,31 +2673,10 @@ function TexasHoldemArena({ search, onSceneError }) {
   const playSound = useCallback((name) => {
     const audio = soundsRef.current?.[name];
     if (!audio || isGameMuted()) return;
-    const volume = getGameVolume();
-    if (name === 'knock') {
-      const knockAudio = audio.cloneNode(true);
-      knockAudio.currentTime = Math.min(knockAudio.duration || 1, 1);
-      knockAudio.volume = volume;
-      knockAudio.play().catch(() => {});
-      window.setTimeout(() => {
-        try {
-          knockAudio.pause();
-          knockAudio.src = '';
-        } catch (error) {
-          console.debug('Failed to pause knock sound', error);
-        }
-      }, 420);
-      return;
-    }
-    audio.currentTime = 0;
-    audio.volume = volume;
+    audio.currentTime = SOUND_ONSET[name] ?? 0;
+    audio.volume = getGameVolume();
     audio.play().catch(() => {});
   }, []);
-
-  const playCheckKnock = useCallback(() => {
-    playSound('knock');
-    window.setTimeout(() => playSound('knock'), 300);
-  }, [playSound]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof Audio === 'undefined') return undefined;
@@ -3997,7 +3980,10 @@ function TexasHoldemArena({ search, onSceneError }) {
       if (appliedMs !== null) {
         const deltaSeconds = Math.max(0, Math.min(0.1, appliedMs / 1000));
         three.chipFactory.update(deltaSeconds, time);
-        for (const seat of seatGroups) updateTexasCardPeek(seat, time, reducedMotion?.matches);
+        for (const seat of seatGroups) {
+          updateTexasCardPeek(seat, time, reducedMotion?.matches);
+          advanceTexasContactSound(seat, time, playSound);
+        }
         if (transitionFrame === null) {
           if (!overheadViewRef.current) {
             const state = gameStateRef.current;
@@ -4219,6 +4205,7 @@ function TexasHoldemArena({ search, onSceneError }) {
       // between streets, so it cannot be used as a pot contribution.
       const bet = Math.max(0, Math.round(player.totalBet ?? 0));
       const betDelta = Math.max(0, bet - seat.lastBet);
+      let animatedBet = false;
       if (!state.showdown && betDelta > 0 && arenaGroup) {
         const applyPotGain = (value) => {
           potDisplayRef.current = Math.min(potTargetRef.current, potDisplayRef.current + value);
@@ -4234,6 +4221,7 @@ function TexasHoldemArena({ search, onSceneError }) {
           // Forced bets and skipped animations still update the displayed pot.
           applyPotGain(betDelta);
         } else {
+          animatedBet = true;
           runTexasCharacterPoseAction(seat, 'CHIP');
           three.turnFocus.hold(idx, seat.pokerActionAt + TEXAS_CHIP_TIMING.release);
           const rackSlots = seat.railLayout.perRow ** 2;
@@ -4275,19 +4263,21 @@ function TexasHoldemArena({ search, onSceneError }) {
       }
 
       if (player.folded && !(prevPlayer?.folded)) {
-        playSound('fold');
+        if (foldStartedAt != null) queueTexasContactSound(seat, 'fold');
+        else playSound('fold');
       }
       const currentStatus = player.status || '';
       const previousStatus = prevPlayer?.status || '';
       if (currentStatus !== previousStatus) {
         if (currentStatus === 'All-in') {
-          playSound('allIn');
+          if (animatedBet) queueTexasContactSound(seat, 'allIn');
+          else playSound('allIn');
         } else if (currentStatus === 'Check') {
           if (!justFolded) {
             runTexasCharacterPoseAction(seat, 'CHECK');
             three.turnFocus.hold(idx, seat.pokerActionAt + 365);
+            queueTexasContactSound(seat, 'knock');
           }
-          playCheckKnock();
         } else if (
           currentStatus === 'Call' ||
           currentStatus === 'Bet' ||
@@ -4295,7 +4285,8 @@ function TexasHoldemArena({ search, onSceneError }) {
           currentStatus.startsWith('SB') ||
           currentStatus.startsWith('BB')
         ) {
-          playSound('callRaise');
+          if (animatedBet) queueTexasContactSound(seat, 'callRaise');
+          else playSound('callRaise');
         }
       }
       seat.lastStatus = currentStatus;
@@ -4362,7 +4353,6 @@ function TexasHoldemArena({ search, onSceneError }) {
     sceneReady,
     gameState,
     overheadView,
-    playCheckKnock,
     playSound
   ]);
 

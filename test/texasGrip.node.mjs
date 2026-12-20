@@ -7,7 +7,7 @@ import { TURI_MODEL_URL } from '../webapp/src/config/playerCharacter.js';
 import { createChipFactory } from '../webapp/src/utils/chips3d.js';
 import { createOpponent, runTexasCharacterPoseAction, texasModels } from '../webapp/src/pages/Games/shared/texasOpponents.js';
 import { createTexasTuriSeat } from '../webapp/src/pages/Games/shared/texasTuriSeat.js';
-import { releaseModel } from '../webapp/src/pages/Games/shared/texasSeatAssets.js';
+import { advanceTexasContactSound, queueTexasContactSound, releaseModel } from '../webapp/src/pages/Games/shared/texasSeatAssets.js';
 import {
   CARD_D, CARD_H, CARD_W, CHIP_PITCH, TABLE_HEIGHT, TEXAS_CHIP_TIMING, TEXAS_FOLD_TIMING,
   TEXAS_INSPECT_TIMING, seatSurface, texasChipReleasePoint, peekHand, updateTexasCardPeek,
@@ -57,7 +57,7 @@ function skinClearance(arena, bones) {
     }
   });
   assert.ok(pads.length > 0);
-  return (raisedCards = null) => {
+  return (raisedCards = null, touch = null) => {
     arena.updateMatrixWorld(true);
     const vertex = point();
     const inverse = arena.matrixWorld.clone().invert();
@@ -76,6 +76,22 @@ function skinClearance(arena, bones) {
           }
           assert.ok(nearest > -.001 && nearest < .004, side + ' ' + digit + ' card clearance ' + nearest);
         }
+      }
+    }
+    if (touch) {
+      for (const [digit, distance] of Object.entries(touch)) {
+        const bone = bones.get(digit + '3');
+        let gap = Infinity;
+        for (const {mesh,i} of pads) {
+          const primary = mesh.geometry.attributes.skinIndex.getX(i);
+          if (mesh.skeleton.bones[primary] !== bone) continue;
+          mesh.getVertexPosition(i,vertex).applyMatrix4(mesh.matrixWorld).applyMatrix4(inverse);
+          gap = Math.min(gap, distance(vertex));
+        }
+        // The index bears the load. The companion finger follows within
+        // two card thicknesses, including the shorter Chess glove.
+        const tolerance = digit.endsWith('middle') ? 2 * CARD_D : CARD_D;
+        assert.ok(gap > -.002 && gap < tolerance, digit + ' skin contact ' + gap);
       }
     }
     let minimum = Infinity;
@@ -152,12 +168,19 @@ for (const local of [false, true]) test((local ? 'Turi' : 'Opponent') +
   const {contact,release,separation} = TEXAS_FOLD_TIMING;
   frame(local ? TEXAS_INSPECT_TIMING.lift : 490);
   runTexasCharacterPoseAction(seat,'FOLD');
+  frame(contact);
+  const approach = joint('righthand');
   frame(contact + separation);
   assert.ok(clearance() > -.002, 'both hands clear the felt at fold');
   for (const i of [0,1]) {
     assert.ok(pad(i).distanceTo(edge(i)) < .025, 'fold takes over from the lifted pose');
     assert.ok(seat.cardMeshes[i].position.distanceTo(holePosition(seat,i)) < 1e-8);
   }
+  const onCard = vertex => vertex.y - TABLE_HEIGHT - CARD_D;
+  clearance(null, { righthandindex: onCard, lefthandindex: onCard });
+  frame(release);
+  assert.ok(joint('righthand').y > approach.y + .03, 'wrist loads before pushing the card');
+  clearance(null, { righthandindex: onCard });
   frame(release + separation);
   assert.ok(pad(1).distanceTo(edge(1)) < .025);
   assert.ok(pad(0).y > pad(1).y + .01, 'first hand lifts before second');
@@ -167,7 +190,8 @@ for (const local of [false, true]) test((local ? 'Turi' : 'Opponent') +
   runTexasCharacterPoseAction(seat,'CHECK');
   for (const age of [180, 346]) {
     frame(age);
-    const height = clearance();
+    const tap = vertex => vertex.y - TABLE_HEIGHT;
+    const height = clearance(null, { righthandindex: tap, righthandmiddle: tap });
     assert.ok(height > -.002 && height < .012, 'skin makes light contact on a check at ' + height);
   }
 
@@ -195,9 +219,51 @@ for (const local of [false, true]) test((local ? 'Turi' : 'Opponent') +
       assert.ok(error < .029, 'contact missed by ' + error + ' at ' + age + 'ms for wager ' + amount);
       assert.ok(pad(0).y > TABLE_HEIGHT);
     }
+    const {radius, height} = seat.wagerGrip;
+    clearance(null, { righthandindex: vertex => {
+      const delta = vertex.sub(chip.position);
+      return Math.max(Math.abs(delta.y) - height / 2, Math.hypot(delta.x, delta.z) - radius);
+    } });
     factory.update(.016,seat.pokerActionAt + settle);
     pose(seat.pokerActionAt + settle);
-    assert.equal(chip.parent,null);
+    assert.ok(!chip.parent, 'chip detaches after transfer at ' + seat.pokerActionAt + 'ms');
     assert.ok(shoulder.quaternion.angleTo(rest) < .001);
+  }
+});
+
+test('contact sounds follow the pose clock once, coalesce skipped taps and cancel on interruption', () => {
+  const seat = { pokerAction: 'CHECK', pokerActionAt: 1000 };
+  const sounds = [];
+  const step = age => advanceTexasContactSound(seat, seat.pokerActionAt + age, name => sounds.push(name));
+  queueTexasContactSound(seat, 'knock');
+  step(169);
+  assert.deepEqual(sounds, []);
+  step(170);
+  step(180);
+  step(337);
+  assert.deepEqual(sounds, ['knock']);
+  step(338);
+  step(356);
+  assert.deepEqual(sounds, ['knock', 'knock']);
+  queueTexasContactSound(seat, 'knock');
+  step(371);
+  assert.equal(sounds.length, 3);
+  queueTexasContactSound(seat, 'knock');
+  step(1000);
+  assert.equal(sounds.length, 3);
+  for (const [action, sound, contact] of [
+    ['CHIP', 'allIn', TEXAS_CHIP_TIMING.pickup], ['FOLD', 'fold', TEXAS_FOLD_TIMING.contact]
+  ]) {
+    seat.pokerAction = action;
+    queueTexasContactSound(seat, sound);
+    step(contact - 1);
+    assert.notEqual(sounds.at(-1), sound);
+    step(contact);
+    assert.equal(sounds.at(-1), sound);
+    queueTexasContactSound(seat, sound);
+    seat.pokerActionAt += 100;
+    const count = sounds.length;
+    step(contact);
+    assert.equal(sounds.length, count);
   }
 });
