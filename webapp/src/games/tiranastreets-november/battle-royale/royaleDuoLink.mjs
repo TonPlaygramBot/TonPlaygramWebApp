@@ -7,6 +7,8 @@ const eyes=q=>({x:q.x,y:q.y+1,z:q.z});
 // A curb or small enclosed plaza can block every stop on a single arc.
 // Keep alternate distances inside the existing shared-recovery radius.
 const around=[[0,4],[.87,4],[-.87,4],[Math.PI,4],[0,5.5],[0,2.5]];
+// Some landings face a wall and only open alongside the rail.
+const exitTurns=[0,.82,-.82,1.9,-1.9];
 const safe=(q,ring,margin)=>gap(q,ring)<=ring.radius-margin;
 
 function groundAt(world,x,z,y){
@@ -16,9 +18,73 @@ function groundAt(world,x,z,y){
  return world.clearance(point,1.78,.36)?point:null;
 }
 
+// Join a flight already underfoot, including the short landing after a
+// corner. A runner on the street underneath must still use the entrance.
+function stairLeg(ally,path){
+ for(let i=path.length-1;i>0;i--){
+  const a=path[i-1],b=path[i],dx=b.x-a.x,dz=b.z-a.z;
+  const t=((ally.x-a.x)*dx+(ally.z-a.z)*dz)/(dx*dx+dz*dz);
+  if(t<0||t>1||Math.abs(ally.y-a.y-t*(b.y-a.y))>.8)continue;
+  if(Math.hypot(ally.x-a.x-t*dx,ally.z-a.z-t*dz)<.55)return i;
+ }
+ return 0;
+}
+
 export class DuoLink {
  headingTo=null;
  meeting=null;
+ stairs=null;
+
+ // Only the existing Royale staircases connect floors. Approach the open
+ // end, finish any landing turn, then return to normal shoulder spacing.
+ // The regular swept movement still decides every individual step.
+ stairGoal(ally,motion,arena,world,cars){
+  let plan=this.stairs;
+  this.stairs=null;
+  const routes=world.royaleRoofStairs;
+  if(!motion.active||!routes?.length||!safe(motion,arena.outlook,2))return null;
+  const nearExit=p=>Math.abs(p.y-motion.y)<.55&&gap(p,motion)<12;
+  const inside=p=>safe(p,arena.outlook,2);
+  if(!plan||!nearExit(plan.path.at(-1))){
+   if(Math.abs(ally.y-motion.y)<1.2)return null;
+   const up=motion.y>ally.y;
+   plan=null;
+   for(const route of routes){
+    const from=up?route.start:route.roof,to=up?route.roof:route.start;
+    if(!nearExit(to)||gap(ally,from)>24)continue;
+    const path=route.turn?[from,route.turn,to]:[from,to];
+    const leg=stairLeg(ally,path);
+    if(!leg&&Math.abs(from.y-ally.y)>.55)continue;
+    if(!path.every(inside)||!world.clear(eyes(to),eyes(motion),cars()))continue;
+    plan={path,leg};
+    break;
+   }
+  }
+  if(!plan||!plan.path.every(inside))return null;
+  const {path}=plan;
+  const point=path[plan.leg];
+  if(gap(ally,point)<.1&&Math.abs(ally.y-point.y)<.35)plan.leg++;
+  if(plan.leg===path.length)return null;
+  this.stairs=plan;
+  // When Turi stands at the foot, step clear of the final tread on a
+  // checked continuation instead of declaring a meetup in his space.
+  const separation=gap(ally,motion);
+  if(separation<2.1&&Math.abs(ally.y-motion.y)<.6&&world.clear(eyes(ally),eyes(motion),cars())){
+   if(separation>=1.25)return {type:'buddy',point:{x:ally.x,z:ally.z},wait:true};
+   const end=path.at(-1),previous=path.at(-2);
+   if(end.y<previous.y&&plan.leg===path.length-1){
+    const angle=Math.atan2(end.z-previous.z,end.x-previous.x);
+    for(const turn of exitTurns){
+     const exit=groundAt(world,end.x+2*Math.cos(angle+turn),end.z+2*Math.sin(angle+turn),end.y);
+     if(exit&&inside(exit)&&gap(exit,motion)>=1.35&&world.clear(eyes(end),eyes(exit),cars()))
+      return {type:'buddy',point:exit,navigation:'trail',stairs:true,stopDistance:.08};
+    }
+   }
+   this.stairs=null;
+   return null;
+  }
+  return {type:'buddy',point:path[plan.leg],navigation:'trail',stairs:true,stopDistance:.08};
+ }
 
  // Start early only on a visible, on-foot approach to the current marker.
  // A short grace period bridges a slow step, never a departure or a lost ray.
