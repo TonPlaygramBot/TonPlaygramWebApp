@@ -1,6 +1,7 @@
 import { guideMotion, ringRadius, stopGuide } from './rallyGuide.mjs';
 import { stepSupportKart } from './supportKart.mjs';
 import { createField, stepField } from './fieldTeams.mjs';
+import { noteCollision } from './recovery.mjs';
 import { keepByVan } from './newsroom.mjs';
 import { createCrowd, crowdCount, stepCrowd } from './crowdSim.mjs';
 import { districts } from './cityWalk.mjs';
@@ -209,6 +210,7 @@ export function stepSession(s, input, dt, effects) {
     if (collision>2.5 && s.tour?.contest && s.slip.age<0 && !s.duel.player.fall && !s.duel.player.stun) {
       const loss=Math.round((collision-2.5)*(5-absorbed));
       s.duel.player.health=Math.max(0,s.duel.player.health-loss);
+      if (loss>0 && !u.field?.player.immune) noteCollision(s.tour.care);
     }
     // A second contact cannot shorten recovery from a simultaneous slip.
     const duration = .24 * (hasBonus(s.equipped, 'helmet') ? staggerFactor : 1);

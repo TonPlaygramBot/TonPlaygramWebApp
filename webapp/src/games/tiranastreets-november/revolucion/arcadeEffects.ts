@@ -61,19 +61,31 @@ function festivalCapsule() {
     new THREE.MeshStandardMaterial({ map, emissiveMap:map, emissive:0xffffff, emissiveIntensity:.34, roughness:.31 }),maxProps);
 }
 
-// One camera-facing batch for the pastel clouds. The unused Z scale of the
-// quad holds opacity. Unlike additive halos these stay legible in sunlight.
+// One translucent batch for clouds, stone shadows and brief motion blur.
+// All three modes use column three to hold the style and opacity.
 function puffMaterial() {
   return new THREE.ShaderMaterial({
     transparent:true, depthWrite:false, toneMapped:false,
     vertexShader: `
       varying vec2 p;
       varying vec3 tint;
-      varying float opacity, phase;
+      varying float opacity, phase, style;
       void main(){
         p = position.xy;
         vec4 eye = modelViewMatrix * instanceMatrix[3];
-        eye.xy += p * vec2(instanceMatrix[0].x,instanceMatrix[1].y);
+        style = instanceMatrix[2].x;
+        if (style > 1.5) {
+          // A flat patch on the street, foreshortened by the camera.
+          eye += modelViewMatrix * vec4(p.x*instanceMatrix[0].x,0.,-p.y*instanceMatrix[1].y,0.);
+        } else if (style > .5) {
+          vec4 tail = modelViewMatrix * vec4(instanceMatrix[0].xyz,1.);
+          vec2 d = tail.xy*eye.z - eye.xy*tail.z;
+          vec2 normal = vec2(-d.y,d.x) / max(.0001,length(d));
+          eye = mix(tail,eye,uv.x);
+          eye.xy += normal*p.y*instanceMatrix[1].y;
+        } else {
+          eye.xy += p * vec2(instanceMatrix[0].x,instanceMatrix[1].y);
+        }
         tint = instanceColor;
         opacity = instanceMatrix[2].z;
         phase = float(gl_InstanceID)*2.4;
@@ -82,8 +94,16 @@ function puffMaterial() {
     fragmentShader: `
       varying vec2 p;
       varying vec3 tint;
-      varying float opacity, phase;
+      varying float opacity, phase, style;
       void main(){
+        if (style > .5) {
+          float r = dot(p,p);
+          float a = style > 1.5 ? exp(-4.3*r) :
+            smoothstep(-1.,.92,p.x)*(1.-smoothstep(.09,.86,abs(p.y)));
+          gl_FragColor = vec4(tint,opacity*a*(1.-smoothstep(.72,1.,r)));
+          #include <colorspace_fragment>
+          return;
+        }
         float angle = atan(p.y,p.x);
         float r = length(p) + .067*cos(5.*angle+phase) + .036*sin(7.*angle);
         float edge = 1.-smoothstep(.57,.89,r);
@@ -286,6 +306,7 @@ export function createArcadeEffects() {
   const pane = new THREE.InstancedMesh(box, panelMaterial(true), 2);
   const batches = [chalk, paint, pod, flecks, ripple, pools, solid, pane, rings, lights, puffs];
   const pose = new THREE.Object3D(), color = new THREE.Color();
+  const trace = new THREE.Matrix4();
   // An instanced bound computed on the first frame is stale once objects
   // move. The scene's depth test still occludes all particles behind props.
   for (const batch of batches) {
@@ -386,8 +407,36 @@ export function createArcadeEffects() {
     show(kind, action?.charge ?? 0, true);
   }
 
+  function traceCard(mode:number,tint:number) {
+    if (puffs.count>=puffs.instanceMatrix.count) return;
+    trace.elements[8] = mode;
+    puffs.setMatrixAt(puffs.count,trace);
+    puffs.setColorAt(puffs.count,color.setHex(tint));
+    puffs.count++;
+  }
+
+  // The body remains a single lit mesh. A short exposure and a diffuse
+  // ground shadow make its path and rebound visible against busy scenery.
+  function stoneTrace(item: Shot, size:number) {
+    const {x,y,z,vx,vy,vz,age,gravity=0} = item;
+    const ground = 1-smoothstep(y,.12,1.9);
+    if (ground>0) {
+      const radius = size*(2.25+2.7*y);
+      trace.makeScale(radius,radius*.83,.58*ground).setPosition(x,.037,z);
+      traceCard(2,0x1b1816);
+    }
+    if (item.resting || !age) return;
+    const exposure = Math.min(age,.034,.62/(Math.hypot(vx,vy,vz)||1));
+    const tailY = y-vy*exposure-.5*gravity*exposure**2;
+    trace.makeScale(x-vx*exposure,size,.63).setPosition(x,pose.position.y,z);
+    trace.elements[1] = tailY;
+    trace.elements[2] = z-vz*exposure;
+    traceCard(1,0xc6b8a6);
+  }
+
   function shot(item: Shot, calm: boolean) {
     const { x, y, z, age, kind } = item;
+    if (age<0 || age>=item.life) return;
     const t = calm ? 0 : age;
     pose.position.set(x, y, z);
     const chip = kind === 'chalk' || (kind === 'ink' && pebbles);
@@ -397,16 +446,30 @@ export function createArcadeEffects() {
       const r = kits[kind].radius;
       const size = kind === 'ink' ? pebbleRadius : chalkRadius;
       pose.position.y -= (r-size*.8)*(1-smoothstep(y,r,r+.18));
-      pose.rotation.set(t*16, t*7, .52+t*11);
+      const speed = kind==='ink' ? 23 : 16;
+      pose.rotation.set(.21-t*speed,Math.atan2(-item.vx,-item.vz)+t*3,.52+t*9,'YXZ');
+      if (!calm) stoneTrace(item,size);
     } else pose.rotation.set(t*8, t*5, .52+t*4);
     show(kind, 0);
+    if (chip) pose.rotation.set(0,0,0,'XYZ');
     if (calm || item.resting) return;
-    color.setHex(chip ? foam : colorOf(kind));
+    color.setHex(colorOf(kind));
     for (let i = 1; i <= 4; i++) {
       const lag = i * .008;
       if (age <= lag) break;
-      pose.position.set(x-item.vx*lag, y-item.vy*lag, z-item.vz*lag);
-      pose.scale.setScalar((5-i)*(chip ? .006 : .017));
+      pose.position.set(x-item.vx*lag, y-item.vy*lag-.5*(item.gravity??0)*lag*lag, z-item.vz*lag);
+      if (chip) {
+        // A few mineral grains peel off the stone in the slipstream.
+        // Keep them small, irregular and cooler than the flame sparks.
+        const angle = i*2.4 + (item.action?.id ?? 0);
+        const width = (5-i)*(kind==='ink' ? .0017 : .0025);
+        pose.position.x+=lag*1.34*sin(angle);
+        pose.position.y+=lag*(1.42*cos(angle)-4.9*lag);
+        pose.position.z-=lag*1.34*sin(angle+.68);
+        pose.rotation.set(angle+t*8,angle,angle-t*11);
+        pose.scale.set(width,width*1.5,width*.68);
+        color.setHex(i%2 ? 0xa9937e : 0xe0d6c7);
+      } else pose.scale.setScalar((5-i)*.017);
       if (kind === 'bloom') color.setHex(confetti[i]);
       put(flecks,color);
       if (kind === 'bloom' && i%2 === 0) {
@@ -483,9 +546,10 @@ export function createArcadeEffects() {
   // bias dust away from a vertical panel, following the original contact.
   function chalkDust(hit: Effect & { nx?: number; nz?: number }, floor: boolean, fade: number) {
     const { x,y,z,age,id,material } = hit;
-    const nx = hit.nx ?? hit.dx, nz = hit.nz ?? hit.dz;
+    const nx = hit.nx || hit.nz ? hit.nx ?? 0 : hit.dx;
+    const nz = hit.nx || hit.nz ? hit.nz ?? 0 : hit.dz;
     const spread = 1-Math.exp(-age*8.7);
-    const size = material==='shield' ? .69 : floor ? 1.12 : .91;
+    const size = (material==='shield' ? .69 : floor ? 1.12 : .91)*(hit.pebble ? .73 : 1);
     const radius = size*(.09+.21*spread);
     const count = hit.group ? 2 : floor ? 5 : 4;
     pose.rotation.set(0,0,0);
@@ -493,8 +557,9 @@ export function createArcadeEffects() {
       const a = id*1.7 + i*2.4;
       const side = radius*sin(a);
       const r = (.23+.12*cos(a))*spread;
-      const dx = floor ? side : side*nz-r*nx;
-      const dz = floor ? radius*cos(a) : -side*nx-r*nz;
+      const drift = spread*(.13+.055*i)*size;
+      const dx = floor ? side+hit.dx*drift : side*nz-r*nx;
+      const dz = floor ? radius*cos(a)+hit.dz*drift : -side*nx-r*nz;
       const dy = floor ? (.06+.04*i)*spread : radius*.87*cos(a)+.37*age;
       pose.position.set(x+dx,Math.max(.04,y+dy),z+dz);
       pose.scale.set(1.15*radius,radius*(floor ? .63 : .96),-.54*fade);
@@ -505,7 +570,7 @@ export function createArcadeEffects() {
   function burst(hit: Effect & {variant?:string;nx?:number;nz?:number}, calm: boolean, duel: ReturnType<typeof startArcade>) {
     const { x, y, z, age, material, result, id } = hit;
     const kind = hit.pebble ? 'chalk' : hit.kind;
-    if (result === 'interrupted' || !material) return;
+    if (result === 'interrupted' || !material || age<0) return;
     if (hit.variant === 'mist') return puff(hit,true,calm,.48);
     if (kind === 'bloom') return partyPop(hit,calm);
     const floor = material === 'asphalt' || y < .12;
@@ -514,12 +579,12 @@ export function createArcadeEffects() {
     const tint = kind==='ink' ? ink : material==='shield' ? mint :
       material==='glass' ? 0x94eeff : material==='metal' ? 0xffd793 :
       soft ? 0xf2e5cb : material==='asphalt' ? 0xa09888 : 0xdccbb0;
-    const radius = (kind === 'ink' ? .265 : soft ? .19 : .32) * (calm ? 1 : .32 + .68*smoothstep(age, 0, .16));
+    const radius = (kind === 'ink' ? .265 : soft ? .19 : hit.pebble ? .23 : .32) * (calm ? 1 : .32 + .68*smoothstep(age, 0, .16));
     const fade = 1-smoothstep(age, .11, soft ? .29 : material==='shield' ? .34 : .7);
     const mark = hit.paint;
     let yaw = mark?.panelZ != null ? 0 : hit.nx || hit.nz ?
       Math.atan2(hit.nx ?? 0,hit.nz ?? 0) : Math.atan2(-hit.dx, -hit.dz);
-    const elevation = mark ? .045 : Math.max(y,.053);
+    const elevation = mark ? .045 : floor && kind==='chalk' ? .042 : Math.max(y,.053);
     pose.position.set(x, floor ? elevation : y, mark?.panelZ ?? z);
     if (mark && hit.target != null) {
       const actor = duel.actors[hit.target];
@@ -548,7 +613,8 @@ export function createArcadeEffects() {
       const a = 2.39996*i + id*1.73;
       const r = (.22 + (i%5)*.093) * (1-Math.exp(-age*8)) * (soft ? .42 : 1);
       const lift = r * ((hard ? .55 : .95) + .41*cos(4*a)) - 3.4*age*age;
-      const size = (.014 + .008*(i%3))*fade;
+      const mineral = kind==='chalk' && !soft;
+      const size = (.014 + .008*(i%3))*fade*(hit.pebble ? .74 : 1);
       let vx=cos(a), vz=sin(a);
       // Scatter fragments back into the visible half-space, never
       // through the support panel. Surface normals point inward.
@@ -558,7 +624,19 @@ export function createArcadeEffects() {
         vx-=nx*back;
         vz-=nz*back;
       }
-      pose.position.set(x+r*vx,Math.max(.03, y+lift),z+r*vz);
+      let height=y+lift, distance=r;
+      if (mineral && floor) {
+        // Small chips skip once along the approach direction and settle.
+        // The large stone itself continues to use the simulated rebound.
+        const rise = .96+.25*(i%5);
+        const contact = rise/4.9;
+        const after = Math.max(0,age-contact);
+        height = size + Math.max(0,after ? after*(.36*rise-4.9*after) : age*(rise-4.9*age));
+        distance = (1.05+.29*(i%4))*(Math.min(age,contact)+.43*Math.min(after,.36*contact));
+        vx+=.54*hit.dx;
+        vz+=.54*hit.dz;
+      }
+      pose.position.set(x+distance*vx,Math.max(size,height),z+distance*vz);
       pose.rotation.set(a, age*7, a + age*4);
       pose.scale.set(size, size*(hard ? 3.1 : kind === 'ink' ? 1.24 : 1.8),size);
       put(flecks,color);
@@ -600,6 +678,9 @@ export function createArcadeEffects() {
       if (duel.engaged) for (const actor of duel.actors) {
         const a = actor.duel?.action;
         if (!a || actor.visible === false || actor.hidden || actor.held) continue;
+        // The officer's actual wrist carries the baton. Keep the hit
+        // feedback, but never draw a second floating pad over the grip.
+        if (actor.faction === 'police' && a.variant === 'jab') continue;
         if (a.kind==='pad' ? pads++>=4 : !a.group || participants++>=maxMarchers) continue;
         held(actor,actor.duel,calm);
       }

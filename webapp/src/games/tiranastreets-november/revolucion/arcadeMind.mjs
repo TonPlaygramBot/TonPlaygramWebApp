@@ -30,7 +30,7 @@ function createBrain(a, seed) {
 /** @typedef {ReturnType<typeof createBrain>} ArcadeBrain */
 
 function available(s, actor) {
-  return !actor.relocating && !actor.helper && !actor.injury && !actor.eyeSting && actor.visible !== false && !actor.hidden && !actor.held && !actor.paired &&
+  return !actor.fallingBack && !actor.relocating && !actor.helper && !actor.injury && !actor.eyeSting && actor.visible !== false && !actor.hidden && !actor.held && !actor.paired &&
     actor.id !== s.duel.partner && actor.id !== s.contact?.ownerId && actor.state !== 'surrender' &&
     actor.duel && actor.duel.health > 0 && !actor.duel.reach && !(actor.duel.withdraw > 0);
 }
@@ -414,7 +414,7 @@ export function thinkArcade(s, dt, start) {
   const game = s.duel;
   if (!(dt > 0) || !game?.engaged || s.civic || s.outcome || s.contact?.surrenderTime) return;
   let claimed = null, invited = null;
-  let resting = game.partner >= 0;
+  let resting = game.partner >= 0 || s.contact?.approachId>=0;
   let active = 0;
   for (const a of game.actors) {
     const d = a.duel;
@@ -451,6 +451,16 @@ export function thinkArcade(s, dt, start) {
       b.rest = Math.max(.45,b.rest);
       continue;
     }
+    if (a.fallingBack) {
+      reset(b,'regroup');
+      b.response=undefined;
+      b.pressure=b.challenge=b.playerRest=d.reach=0;
+      const steady=a.unit==='fnsh' && Math.cos(a.yaw)<-.55 && !a.injury && !a.eyeSting &&
+        !a.held && !a.paired && !a.slipping && a.state!=='stumble' && a.state!=='recover' &&
+        !d.stun && !d.fall && !d.panelRest && !d.reaction && !d.action && d.stamina>20 && d.balance>24;
+      d.guard=a.shield=steady ? Math.min(.55,d.guard+dt*2) : 0;
+      continue;
+    }
     if (!available(s, a) || d.stun || d.fall || a.state === 'stumble' || a.state === 'recover') {
       reset(b, 'recover');
       d.guard = 0;
@@ -484,6 +494,14 @@ export function thinkArcade(s, dt, start) {
     }
     d.facing = -a.yaw;
     if (b.ward?.active) continue;
+    // Only one approach is shown at once. Helpers keep their own stop
+    // positions and never acquire an individual tag or second warning.
+    if (s.contact?.responders?.some(r=>r.id===a.id)) {
+      reset(b,'approach');
+      d.guard=0;
+      b.next=0;
+      continue;
+    }
     if (b.next <= 0) {
       b.next = s.session?.mode === 'free' && (b.challenge || b.pressure)
         ? .10 + random(b) * .08 : .19 + random(b) * .16;

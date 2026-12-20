@@ -1,3 +1,5 @@
+import { regroupLoad } from './recovery.mjs';
+
 // Temporary withdrawal is a movement state, independent of a district's
 // score. Both teams use the same health and resolve scale (0..100) here.
 export function regroupState() {
@@ -67,7 +69,7 @@ export function stepRegroup(crowd,frame,dt,visit,clear) {
     if (!a.relocating) {
       // Ordinary tiredness and a stumble already have their own animations.
       // The existing officer retreat remains in charge until the return.
-      const depleted=v.health<=35 || a.resolve<=20 ||
+      const depleted=v.health<=35 || a.resolve<=20 || a.condition?.load>=regroupLoad ||
         a.condition?.remaining>0 && (v.health<55 || a.stamina<14);
       if (!eligible(a) || a.regroupRest || v.withdraw || v.rejoin || !depleted) continue;
       a.relocating=true;

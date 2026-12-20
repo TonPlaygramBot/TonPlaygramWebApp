@@ -31,28 +31,52 @@ const release = TABLE_CARD_RELEASE;
 const grip = 0.2;
 const land = 0.89;
 
-// The actor and the real in-game piece share this timeline. No duplicate
-// meshes, hidden card faces or completion callbacks are needed.
+// Derivatives are in arena units per normalized action. Cache them at
+// pickup so the fingertips, packet and free flight share one release speed.
+function prepareFlight(move, maxSlide) {
+  const { launch, to, arc, packet } = move;
+  // For a nearby destination allow a shorter skid. The piece should
+  // never travel backwards or accelerate when it hits the cloth.
+  const delta = v().subVectors(launch, to).setY(0);
+  const fraction = Math.min(maxSlide / Math.max(1e-6, delta.length()),
+    (1 - land) / (1 - land + 2 * (land - release)));
+  const slide = to.clone().addScaledVector(delta, fraction);
+  move.slide = slide;
+  const velocity = v().subVectors(slide, launch).divideScalar(land - release);
+  const slideLength = slide.distanceTo(to);
+  const horizontal = Math.hypot(velocity.x, velocity.z);
+  move.braking = slideLength > 1e-6 ? Math.max(2, horizontal * (1 - land) / slideLength) : 2;
+  velocity.y += 4 * arc / (land - release);
+  if (packet) {
+    // Individual cards separate only after the packet leaves the hand.
+    move.fanOut = velocity.subVectors(packet.velocity, velocity).multiplyScalar(land - release);
+  } else move.velocity = velocity;
+  return move;
+}
+
 export function placementPoint(move, t, out) {
   const { from, pick, launch, to, slide, arc } = move;
-  if (move.packet && t < release) {
-    if (t <= grip) return out.lerpVectors(from, pick, step(t, 0, grip));
-    return placementPoint(move.packet, t, out).add(move.packetOffset);
-  }
   if (t <= grip) return out.lerpVectors(from, pick, step(t, 0, grip));
   if (t < release) {
-    const u = step(t, grip, release);
-    out.lerpVectors(pick, launch, u);
-    out.y += Math.sin(u * Math.PI) * arc * 0.6;
+    if (move.packet) return placementPoint(move.packet, t, out).add(move.packetOffset);
+    const u = (t - grip) / (release - grip);
+    out.lerpVectors(pick, launch, step(u, 0, 1));
+    // Load the wrist, then flick along the actual flight tangent. The
+    // extra lift has zero slope at pickup and release.
+    out.y += 9.6 * (u * (1 - u)) ** 2 * arc;
+    if (move.velocity) out.addScaledVector(move.velocity, (release - grip) * (u - 1) * u ** 6);
     return out;
   }
   if (t < land) {
     const u = (t - release) / (land - release);
     out.lerpVectors(launch, slide, u);
+    if (move.fanOut) out.addScaledVector(move.fanOut, u * (1 - u) ** 2);
     out.y += 4 * u * (1 - u) * arc;
     return out;
   }
-  return out.lerpVectors(slide, to, step(t, land, 1));
+  // Lose vertical velocity at the cloth, then brake along the surface.
+  const u = T.MathUtils.clamp((t - land) / (1 - land), 0, 1);
+  return out.lerpVectors(slide, to, 1 - (1 - u) ** (move.braking ?? 2));
 }
 
 // Clear the throwing forearm with a single rigid shift. The host uses this
@@ -66,11 +90,11 @@ function supportOffset(entry, tile, phase, out) {
 
 // A direction alone leaves the palm free to spin with the elbow. Use the
 // knuckle row to recover a second axis and aim both in the chair's frame.
-function armFor(root, bones, side, frame) {
+function armFor(root, bones, side, frame, tile, handStyle) {
   const key = side + 'hand', hand = bones.get(key);
   const joints = ['arm', 'forearm', 'hand'].map((name) => bones.get(side + name));
   const rests = joints.map((j) => j.quaternion.clone().normalize());
-  const flex = createTableFingerBend(bones, side);
+  const flex = createTableFingerBend(bones, side, tile);
   const local = name => hand.worldToLocal(bones.get(key + name).getWorldPosition(v()));
   const target = v(), across = v(), normal = v(), basis = new T.Matrix4();
   const parent = q(), world = q(), rotation = q();
@@ -82,14 +106,18 @@ function armFor(root, bones, side, frame) {
   normal.crossVectors(forward, across).normalize();
   across.crossVectors(normal, forward);
   const inverse = q().setFromRotationMatrix(basis.makeBasis(across, normal, forward)).invert();
-  // Calibrate once on this skin. The pinch rests beside the near edge of
-  // the item, while the palm stays on the outside of the rack.
-  flex(.47, { opposition: 1 });
+  // Measure the two pads at the actual pickup aperture. The thin card
+  // and the wider tile sit at different depths between the fingers.
+  const restCurl = side === 'right' ? .47 : .8;
+  const closedGrip = handStyle?.pinch?.(grip, grip, release) ?? {
+    opposition: tile ? .82 : .96, thumb: restCurl + 1.16, index: restCurl + .94
+  };
+  const pressure = closedGrip.opposition;
+  flex(restCurl, closedGrip, closedGrip.aperture ?? (.455 - .195 * pressure));
   const pad = local('index4').lerp(local('thumb4'), .5).sub(knuckle).multiplyScalar(unit);
   flex(0);
-  pad.clampLength(0, .055);
   knuckle.multiplyScalar(unit);
-  const offset = v();
+  const offset = v(), center = v();
   return (contact, axis, curl, pinch) => {
     for (let i = 0; i < joints.length; i++) joints[i].quaternion.copy(rests[i]);
     normal.set(-1, .18 * sign, 0);
@@ -97,7 +125,20 @@ function armFor(root, bones, side, frame) {
     normal.crossVectors(axis, across);
     rotation.setFromRotationMatrix(basis.makeBasis(across, normal, axis)).multiply(inverse);
     if (pinch?.wristRoll) rotation.premultiply(world.setFromAxisAngle(axis, sign * pinch.wristRoll));
-    offset.copy(knuckle).addScaledVector(pad, pinch?.opposition ?? 0).applyQuaternion(rotation);
+    offset.copy(knuckle).applyQuaternion(rotation);
+    if (pinch?.opposition) {
+      // Keep thumb and index on opposite faces as the wrist turns. Spend
+      // the rest of the short knuckle offset along the face, not through it.
+      center.copy(pad).applyQuaternion(rotation);
+      const card = !tile && pinch.aperture !== undefined;
+      const radius = card ? .092 : .054;
+      const z = T.MathUtils.clamp(center.z, -radius * .8, radius * .8);
+      if (card) center.set(.083, .027, z);
+      const radiusXY = Math.sqrt(radius * radius - z * z);
+      const radial = Math.min(1, radiusXY / Math.max(.001, Math.hypot(center.x, center.y)));
+      center.set(center.x * radial, center.y * radial, z);
+      offset.addScaledVector(center, pinch.opposition / pressure);
+    }
     target.copy(contact).sub(offset);
     solveHumanoidLimb(root, bones, side, frame.localToWorld(target));
     frame.getWorldQuaternion(world).multiply(rotation);
@@ -114,8 +155,8 @@ function poseActor(entry, tile) {
     spine = bones.get('spine');
   const baseHead = head.rotation.clone(),
     baseSpine = spine.rotation.clone();
-  const left = armFor(root, bones, 'left', frame),
-    right = armFor(root, bones, 'right', frame);
+  const left = armFor(root, bones, 'left', frame, tile, entry.handStyle),
+    right = armFor(root, bones, 'right', frame, tile, entry.handStyle);
   const braceAxis = v(), activeAxis = v();
   const launchAxis = new T.Vector3(0.21, -0.11, 0.97).normalize();
   const openPalmAxis = new T.Vector3(-0.24, 0.25, 0.94).normalize();
@@ -139,9 +180,11 @@ function poseActor(entry, tile) {
     const passMotion = pass && !still;
     const glance = passMotion ? step(phase, 0, 0.19) * (1 - step(phase, 0.21, 0.46)) : 0;
     const offer = passMotion ? step(phase, 0.14, 0.45) * (1 - step(phase, 0.56, 0.98)) : 0;
+    const turnPalm = passMotion ? step(phase, .21, .46) * (1 - step(phase, .63, .91)) : 0;
+    const lower = passMotion ? step(phase, .51, .66) * (1 - step(phase, .66, .87)) : 0;
     const nod = passMotion ? step(phase, 0.4, 0.53) * (1 - step(phase, 0.54, 0.73)) : 0;
     const play = move?.type === 'PLAY';
-    const side = entry.isLocal ? -1 : 1;
+    const side = move?.leftHanded ? -1 : 1;
     if (still || previousTime === undefined || now < previousTime) attention = Number(active);
     else attention = T.MathUtils.damp(attention, Number(active), 11, Math.min((now - previousTime) / 1000, 0.1));
     previousTime = now;
@@ -151,7 +194,7 @@ function poseActor(entry, tile) {
       (still ? 0 : 0.085 * Math.sin(now * 0.00076 + index * 1.3)) +
       0.12 * reach * side + (move?.passYaw ?? 0) * offer;
     spine.rotation.x = baseSpine.x + 0.093 + breathing + 0.046 * attention + 0.2 * reach;
-    spine.rotation.y = baseSpine.y + 0.096 * reach + (move?.passYaw ?? 0) * 0.24 * offer;
+    spine.rotation.y = baseSpine.y + 0.096 * reach * side + (move?.passYaw ?? 0) * 0.24 * offer;
     // One hand braces the fan or rack as the other lifts a piece.
     const gripRest = handStyle && !entry.isLocal ? handStyle.rest(entry.span, entry.handCount) : null;
     const span = gripRest?.x ?? entry.span + (tile && !entry.isLocal ? .029 : 0);
@@ -176,7 +219,9 @@ function poseActor(entry, tile) {
     braceGrip.index = braceGrip.support + .08 * brace;
     braceGrip.wristRoll = -.045 * brace;
     supportOffset(entry, tile, still ? 0 : phase, support);
-    braceAxis.x += (tile ? .16 : .9) * support.x;
+    // Turn the supporting palm around the fan edge as the cards move
+    // aside, keeping the thumb behind the frontmost layer.
+    braceAxis.x += (tile ? .16 : -.4) * support.x;
     braceAxis.normalize();
     braceHand(rest.set(span * sign, height + .005 * brace, gripRest?.leftZ ?? slot).add(support), braceAxis, braceGrip.support, braceGrip);
     rest.set(-span * sign, height, slot);
@@ -189,7 +234,10 @@ function poseActor(entry, tile) {
         point.z -= .032 * clearance;
         point.y += (tile ? .064 : .038) * clearance;
       } else {
-        placementPoint(move, Math.min(phase, release), point).applyMatrix4(entry.inverse);
+        placementPoint(move, Math.min(phase, release), point);
+        // The palm coasts briefly with the piece, then peels away.
+        const lag = T.MathUtils.clamp(phase - release, 0, .10);
+        point.addScaledVector(move.velocity, lag * (1 - lag / .10) ** 3).applyMatrix4(entry.inverse);
         const follow = step(phase, release, .59) * (1 - step(phase, .59, .83));
         // Open around the outer corner as the released piece turns flat.
         point.x -= sign * (tile ? .08 : .136) * follow;
@@ -202,13 +250,6 @@ function poseActor(entry, tile) {
       const touch = step(phase, 0, grip) * (1 - step(phase, .56, 1));
       const aim = sign * T.MathUtils.clamp(.33 + point.x * sign * 1.75, .025, .94);
       activeAxis.x += (aim - activeAxis.x) * touch;
-      if (!tile && handStyle) {
-        // Keep knuckles outside the near corner and wrap fingers across
-        // the back of the card, with the thumb on the player's side.
-        point.x -= .032 * touch;
-        point.y -= .024 * touch;
-        point.z += .022 * touch;
-      }
     } else if (move?.catchPoint && !still) {
       const intercept = move.incoming
         ? step(phase, .36, .72) * (1 - step(phase, .92, 1))
@@ -230,12 +271,15 @@ function poseActor(entry, tile) {
         point.y += .063 * intercept * (1 - step(phase, .74, .94));
       }
     } else if (passMotion) {
-      point.x -= 0.045 * offer;
-      point.y += 0.095 * offer;
-      point.z += 0.075 * offer;
+      // Ease away from the rack before showing the palm. The wrist
+      // settles first and the fingertips relax a little later.
+      point.x += -.063 * offer + .06 * move.passYaw * turnPalm;
+      point.y += .109 * offer - .035 * lower;
+      point.z += .069 * turnPalm;
+      openPalmAxis.set(-.18 + .28 * move.passYaw, .17 - .22 * lower, .96).normalize();
     } else if (move && !still) {
-      point.y += (pass ? -0.057 : 0.087) * reach;
-      point.z += (pass ? 0.09 : 0.128) * reach;
+      point.y += .087 * reach;
+      point.z += .128 * reach;
     }
     dir
       .copy(activeAxis)
@@ -258,7 +302,7 @@ function poseActor(entry, tile) {
       tileGrip.thumb = baseCurl + close * 1.16 - 0.56 * preshape - 0.34 * open;
       tileGrip.index = baseCurl + close * 0.94 - 0.52 * preshape - 0.39 * open;
       tileGrip.support = baseCurl + close * 0.27;
-      tileGrip.wristRoll = -.78 * step(phase, .02, grip) * (1 - step(phase, release, .65)) + .12 * open;
+      tileGrip.wristRoll = (tile ? -1.05 : -.78) * step(phase, .02, grip) * (1 - step(phase, release, .65)) + .12 * open;
       tileGrip.opposition = (tile ? .82 : .96) * step(phase, .055, grip) * (1 - step(phase, release, .65));
       tileGrip.spread = .42 * preshape + .56 * open;
       tileGrip.middle = baseCurl + .73 * step(phase, .085, .21) * (1 - step(phase, release + .018, .67));
@@ -274,8 +318,11 @@ function poseActor(entry, tile) {
       pinch = catchGrip;
     }
     if (offer > 0) {
-      passGrip.wristRoll = 1.02 * offer;
-      passGrip.spread = .93 * offer;
+      passGrip.wristRoll = 1.32 * turnPalm + .12 * offer - .13 * lower;
+      passGrip.spread = .88 * turnPalm;
+      passGrip.middle = T.MathUtils.lerp(curl, .05, turnPalm);
+      passGrip.ring = T.MathUtils.lerp(curl, .15, turnPalm) + .12 * lower;
+      passGrip.pinky = T.MathUtils.lerp(curl, .26, turnPalm) + .21 * lower;
       passGrip.thumb = T.MathUtils.lerp(curl, 0.18, offer);
       passGrip.index = T.MathUtils.lerp(curl, 0.06, offer);
       passGrip.support = T.MathUtils.lerp(curl, 0.16, offer);
@@ -546,10 +593,10 @@ export function createTablePlayers({
     return true;
   }
 
-  function gesture(index, type, at) {
+  function gesture(index, type, at, nextIndex) {
     const seat = seats[index];
     if (!seat || type === 'PLAY') return;
-    const next = tile && type === 'PASS' ? seats[(index + 1) % seats.length] : null;
+    const next = type === 'PASS' ? seats[nextIndex] ?? seats[(index + 1) % seats.length] : null;
     const target = next ? next.frame.position.clone().applyMatrix4(seat.inverse) : null;
     const passYaw = target ? T.MathUtils.clamp(Math.atan2(target.x, target.z), -0.48, 0.48) : 0;
     seat.action = { type, at, duration: type === 'PASS' ? 680 : 810, passYaw };
@@ -568,10 +615,7 @@ export function createTablePlayers({
     const launch = new T.Vector3((leftHanded ? .124 : -.124) + offset * .029, tile ? 0.428 : 0.495, 0.562).applyMatrix4(
       seat.frame.matrix
     );
-    const slide = to
-      .clone()
-      .addScaledVector(v().subVectors(launch, to).setY(0).normalize(), tile ? 0.048 : 0.088);
-    const move = {
+    const move = prepareFlight({
       type: 'PLAY',
       grip, release, land, leftHanded,
       at,
@@ -580,9 +624,8 @@ export function createTablePlayers({
       pick,
       launch,
       to,
-      slide,
       arc: unit * (tile ? 0.066 : 0.116)
-    };
+    }, tile ? .048 : .088);
     if (!seat.action || seat.action.at !== at) seat.action = move;
     return move;
   }
@@ -601,11 +644,10 @@ export function createTablePlayers({
       const packetOffset = v().set(centered * 0.012, 0, centered * 0.004)
         .multiplyScalar(unit).applyQuaternion(rotation);
       const launch = packet.launch.clone().add(packetOffset);
-      const slide = to.clone().addScaledVector(v().subVectors(launch, to).setY(0).normalize(), 0.088);
-      return {
+      return prepareFlight({
         ...packet, packet, packetOffset, packetRotation: rotation,
-        from, to, pick: packet.pick.clone().add(packetOffset), launch, slide
-      };
+        from, to, pick: packet.pick.clone().add(packetOffset), launch
+      }, .088);
     });
   }
   function dispose() {

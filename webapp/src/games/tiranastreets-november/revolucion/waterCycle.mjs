@@ -53,6 +53,7 @@ export function createTrucks(stage, district = -1) {
   return slots.map(bay => ({
     ...bay, id: bay.model + (bay.reserveUnit ? '-2' : '-1'),
     homeZ: bay.z, colour: 0, painted: false, energy: truckCapacity,
+    guardRun: /** @type {{span:number,start:number,progress:number,back:boolean}|null} */ (null),
     recovery: 0, exitZ: bay.z, scored: false, lastRound: -1, lastVolley: -1, flash: 0,
     glassHits: /** @type {import('./parkedVan.mjs').GlassContact[]} */ ([]),
     glassTime: 0,
@@ -99,7 +100,8 @@ function drain(truck, age) {
 // Alternate available vehicles, beginning with the first one along the route.
 // The location of the player and the crowd never changes the schedule.
 export function nextTruck(trucks, previous) {
-  const ready = trucks.filter(t => !t.reserveUnit && t.state === 'parked' && t.water > 0);
+  const ready = trucks.filter(t => !t.reserveUnit && !t.offStreet && t.visible!==false &&
+    !t.guardRun && t.state === 'parked' && t.water > 0);
   if (previous) return ready.find(t => t.model !== previous) ?? ready[0];
   return ready.sort((a, b) => b.homeZ - a.homeZ)[0];
 }
@@ -113,7 +115,8 @@ function leave(truck) {
 // One clock drives the ground cue, the visible water and the gauge. A lost
 // source cancels even a pending warning, with no invisible area left behind.
 export function supplyWave(truck, age, dt) {
-  if (!truck || truck.reserveUnit || (truck.state !== 'parked' && truck.state !== 'flow')) return false;
+  if (!truck || truck.reserveUnit || truck.guardRun || truck.offStreet || truck.visible===false ||
+      (truck.state !== 'parked' && truck.state !== 'flow')) return false;
   if (truck.water <= 0) { leave(truck); return false; }
   if (age < 0) return truck.state === 'parked';
   truck.state = 'flow';
@@ -134,6 +137,7 @@ export function refillSpan(truck) {
 // Only the active source can cancel its own scheduled wave. The parked
 // extras may share a model with it but never supply water.
 export function suspendTruck(truck, hazards) {
+  truck.guardRun=null;
   // A short, purely visual splash only uses water still on board.
   truck.reserve = truck.painted || truck.reserveUnit ? 0 : truck.water;
   truck.state = 'offline';

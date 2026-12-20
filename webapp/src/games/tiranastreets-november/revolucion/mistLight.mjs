@@ -1,4 +1,5 @@
 import { clearPath } from './arcadePhysics.mjs';
+import { recentIncident } from './waveCue.mjs';
 
 // This optional arcade event shares the clock with the three gold bonuses.
 // Its meeting point is the director's fixed circle, never an actor's future position.
@@ -104,7 +105,7 @@ export function cancelDroneSignal(l) {
   if (l?.source==='drone' && l.phase==='signal') endLight(l);
 }
 
-const available = (s,a) => a.unit==='fnsh' && !a.hidden && a.visible!==false && !a.dispersing &&
+const available = (s,a) => a.unit==='fnsh' && !a.fallingBack && !a.hidden && a.visible!==false && !a.dispersing &&
   !a.paired && !a.held && !a.duel.painted && !a.duel.fall && !a.duel.stun &&
   !a.duel.withdraw && !a.duel.action && !a.duel.reach && !a.duel.guard && !a.duel.panelHit &&
   !a.duel.brain?.ward?.active && a.id!==s.contact.ownerId && a.id!==s.contact.attendingId &&
@@ -145,6 +146,9 @@ export function stepLight(s,input,dt) {
   l.age+=dt;
   const opening=l.phase==='idle';
   if (opening) {
+    // A witnessed exchange shortens the quiet interval. Leave the full
+    // visible warning, arc, catch and return windows on the regular clock.
+    if (l.age>=2.5 && l.age<idleDuration-1.25 && recentIncident(s)) l.age=idleDuration-1.25;
     if (l.age<idleDuration) return input;
     if (director.event==='disperse' || camera.kind==='spectator') {
       l.age=idleDuration;

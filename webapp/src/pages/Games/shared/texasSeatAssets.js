@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { createTableFingerBend } from './tableHandPose.js';
 import {
   CARD_H, CARD_W, TABLE_RADIUS, holePosition, texasChipReleasePoint, texasWagerProgress,
-  texasCardTouchPoint, TEXAS_CARDS_TIMING, TEXAS_CHIP_TIMING, TEXAS_FOLD_TIMING
+  texasCardTouchPoint, texasHoleCardLift, TEXAS_CARDS_TIMING, TEXAS_CHIP_TIMING, TEXAS_FOLD_TIMING
 } from './texasSurface.js';
 import { humanoidBones, solveHumanoidLimb } from '../../../games/tiranastreets/street-career/humanoidRig.mjs';
 
@@ -230,6 +230,8 @@ function createReferenceContactHand(root, bones, side) {
   const restWorld = new THREE.Quaternion();
   const goalWorld = new THREE.Quaternion();
   const contactWorld = new THREE.Quaternion();
+  const pitch = new THREE.Quaternion();
+  const acrossTable = new THREE.Vector3(1, 0, 0);
   const parentWorld = new THREE.Quaternion();
   const scale = new THREE.Vector3();
   const offset = new THREE.Vector3();
@@ -264,14 +266,18 @@ function createReferenceContactHand(root, bones, side) {
       const tap = check ? checkTap(age) : 0;
       const load = check ? tap : pinch;
       grip.thumb = .42 * load;
-      grip.index = .32 * press + (chip ? .62 : .38) * load;
-      grip.middle = .12 * press + (check ? .42 : .23) * load;
-      grip.ring = .16 * press + .13 * load;
-      grip.pinky = .22 * press + .07 * load;
+      // The index leads a check and the middle finger lands an instant
+      // later. Keep the two shorter fingers curled clear of the surface.
+      grip.index = check ? .1 * press + .59 * tap : .32 * press + (chip ? .62 : .38) * load;
+      grip.middle = .14 * press + (check ? .91 * checkTap(age - 8) : (chip ? 1.06 : .8) * load);
+      grip.ring = .25 * press + (check ? .25 * checkTap(age - 13) : .24 * load);
+      grip.pinky = .32 * press + (check ? .15 * checkTap(age - 18) : .10 * load);
       grip.spread = .42 * press - .35 * load;
       flex(0, grip);
       if (thumb && thumbTip) {
-        thumb.rotateOnAxis(thumbAxis, (chip ? .48 : cards ? .34 : check ? .24 : .74) * pinch);
+        // Keep the thumb raised until the wrist clears the felt.
+        const lift = cards || check ? press : pinch;
+        thumb.rotateOnAxis(thumbAxis, (chip ? .48 : cards ? .34 : check ? .24 : .74) * lift);
       }
       if (cards) texasCardTouchPoint(seat, age, edge, side === 'right' ? 0 : 1);
       else if (chip) texasChipHandTouchPoint(seat, age, edge);
@@ -286,6 +292,10 @@ function createReferenceContactHand(root, bones, side) {
       }
       chair.getWorldQuaternion(contactWorld);
       goalWorld.copy(contactWorld).multiply(restWorld);
+      // Follow the card hinge and let a small wrist extension lift
+      // the two tapping fingers between knocks.
+      const angle = cards ? .38 * texasHoleCardLift(age) : check ? -.075 * (1 - tap) : 0;
+      if (angle) contactWorld.multiply(pitch.setFromAxisAngle(acrossTable, angle));
       goalWorld.slerp(contactWorld.multiply(facing),press);
       wrist.getWorldScale(scale);
       wrist.worldToLocal(tip.getWorldPosition(offset)).multiply(scale).applyQuaternion(goalWorld);

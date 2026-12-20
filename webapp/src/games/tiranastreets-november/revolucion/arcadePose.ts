@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { batonFrame } from './officerBaton.mjs';
 import { humanoidBones, solveHumanoidLimb } from '../street-career/humanoidRig.mjs';
 import { arcadeGrip, fallPose, inkGesture, novaFrame, posing } from './arcadeGrip.mjs';
 import { bodyFrame, expressionFrame } from './responseBeat.mjs';
@@ -26,7 +27,7 @@ const sides = ['left','right'] as const;
 // channel even if the next mixer tick has zero duration or no matching track.
 export function createArcadePose(
   group: THREE.Group, model: THREE.Object3D, rig: 'turi'|'police'|'marcher',
-  shield?: THREE.Group, curled?: Map<THREE.Bone,THREE.Quaternion>
+  shield?: THREE.Group, curled?: Map<THREE.Bone,THREE.Quaternion>, baton?: THREE.Mesh
 ) {
   const bones: Map<string,THREE.Bone> = humanoidBones(model);
   if (rig === 'police') {
@@ -96,6 +97,8 @@ export function createArcadePose(
       a:upper.quaternion.clone(), b:lower.quaternion.clone(), c:hand.quaternion.clone()
     };
   });
+  const stroke = {x:0,y:0,z:0,pitch:0,yaw:0,roll:0,turn:0,show:0};
+  const wristGrip = baton?.quaternion.clone().invert();
   const tracks = joints.map(bone => ({bone, rotation:bone.quaternion.clone()}));
   const origin = new THREE.Vector3(), panel = new THREE.Vector3();
   const oldPanel = new THREE.Quaternion(), orientation = new THREE.Quaternion();
@@ -110,6 +113,7 @@ export function createArcadePose(
   const panelPose = {x:0,y:0,z:0,roll:0,pitch:0,yaw:0,seat:0};
   let applied = false;
   function restore() {
+    if (baton) baton.visible = false;
     if (!applied) return;
     for (const {ankle} of limbs) ankle?.position.set(0,0,0);
     for (const track of tracks) track.bone.quaternion.copy(track.rotation);
@@ -175,6 +179,7 @@ export function createArcadePose(
     const wave = gait ? Math.sin(cycle) : 0, swingFoot = gait ? Math.cos(cycle) : 0;
     const stretch = cue ? cue.reach*smoothstep(cue.span,.34,.575) : 0;
     const advance = cue?.advance ?? 0, cover = cue?.cover ?? 0;
+    const care = cue?.care ?? 0, temple = cue?.temple ?? 0, limp = cue?.limp ?? 0;
     const retreat = cue?.retreat ?? 0, fatigue = cue?.fatigue ?? 0, breath = cue?.breath ?? 0;
     const role = player ? 'player' : owner ? 'owner' : attending ? 'attending' : paired ? 'marcher' : '';
     const contest = contestFrame(struggle,contact,role,calm,previous);
@@ -210,6 +215,12 @@ export function createArcadePose(
     const join = rig === 'marcher' && action ? motion*carry : 0;
     const transfer = join * (wind*(1-release) - .72*Math.sin(Math.PI*wind));
     const variant = rig === 'police' && pad ? action?.variant : undefined;
+    const strike = baton && variant === 'jab' && action && !fall && !state.stun && !signal && !guard
+      ? batonFrame(stroke,action,calm) : undefined;
+    if (strike && baton) {
+      baton.visible = strike.show > .001;
+      baton.scale.setScalar(strike.show);
+    }
     const anticipate = Math.sin(Math.PI*wind);
     const pulse = variant && action ?
       smoothstep(action.age,action.wind*.6,action.wind+.43*action.active) *
@@ -223,7 +234,7 @@ export function createArcadePose(
       .055*pull + .034*contest.press + .021*Math.abs(twist) + .04*releasePlayer);
     // Follow the prop through the turn, including the held charge and each
     // distinct light pulse. The free shoulder leads before the hand arcs out.
-    const swing = variant ? -.32*anticipate+.62*jab+.36*mist-.27*feint :
+    const swing = strike ? strike.turn : variant ? -.32*anticipate+.62*jab+.36*mist-.27*feint :
       glyph ? -.47*glyph.charge+.13*glyph.open :
       nova ? .38*carry+.17*anticipate-.12*light :
       toss ? -.96*anticipate+.87*wind*(1-release) :
@@ -309,6 +320,14 @@ export function createArcadePose(
         if (shoulder) tilt(shoulder,0,.085*cue.lean,.14*sign*Math.max(0,-sign*cue.lean));
       }
     }
+    if (care) {
+      // Keep the feet on the ground. Take weight off one side in step
+      // with the gait and let the shoulders fold towards the injury.
+      const shift = motion*limp*(.078+.064*Math.sin(cycle));
+      tilt(back,-.083*care,0,shift);
+      tilt(chest,-.063*care,.119*(care-temple),-.052*care);
+      tilt(head,-.121*care,-.064*care,.13*temple-.48*shift);
+    }
     if (pain.hand || contest.press || twist) {
       tilt(chest,-.073*pain.fold-.046*contest.press,.18*twist,.052*x*pain.fold);
       if (neck) tilt(neck,-.083*pain.fold,-.082*x*pain.shrug,.051*twist);
@@ -358,7 +377,7 @@ export function createArcadePose(
       // A lowered panel stays on the support arm. The other arm rejoins
       // the second handle smoothly as the panel rises.
       const stance = Math.max(.66*advance,.92*cover,.85*retreat,.94*run,.88*unwind,.68*steady,.67*settle);
-      const protect = !hold && !signal && !guard && !paired && !held && !support ? pain.hand : 0;
+      const protect = !hold && !signal && !guard && !paired && !held && !support ? Math.max(pain.hand,care) : 0;
       const freePlayer = player && !hold ? Math.max(pull,releasePlayer) : 0;
       const seated = shield && !hold && !signal && !guard && !support && stance < .01;
       const panelHand = shield && !hold && (support || !signal && !protect && (guard || stance < .01));
@@ -403,6 +422,9 @@ export function createArcadePose(
         if (variant) {
           if (support) {
             point.set(-.27-.11*feint,1.26+.12*anticipate,-.265-.31*press+.08*feint);
+          } else if (strike) {
+            point.set(strike.x,strike.y,strike.z);
+            if (shield && state.panelDown) point.lerp(aim.set(.27,1.04,-.265),1-carry);
           } else {
             // Glove and forearm follow the moving glow. Only the light ring
             // stretches beyond the avatar during the active tag.
@@ -455,8 +477,16 @@ export function createArcadePose(
             if (second<1) point.set(.27,1.04,-.265);
             else group.worldToLocal(shield.localToWorld(point.set(.18,.16,.209)));
           }
-          const h = state.softContact ? 1.34 : 1.06;
-          point.lerp(aim.set(.04-.096*x,h-.04*pain.fold,-.235-.045*pain.fold),protect);
+          if (care) {
+            if (temple) aim.set(.167,rig==='police' ? 1.625 : 1.51,-.246);
+            else if (limp) aim.set(.237,.954,-.19);
+            else aim.set(-.051,1.265,-.294);
+            if (!seated) group.worldToLocal(hand.getWorldPosition(point));
+            point.lerp(aim,care);
+          } else {
+            const h = state.softContact ? 1.34 : 1.06;
+            point.lerp(aim.set(.04-.096*x,h-.04*pain.fold,-.235-.045*pain.fold),protect);
+          }
         }
         if (fall) point.lerp(aim.set(sign*.37,calm ? 1.35 : .27,-.25),fall);
         // The held star uses the camera-aligned local point (.37,1.12,-.54).
@@ -470,9 +500,15 @@ export function createArcadePose(
         point.addScaledVector(axis.set(.13*sign,0,-.27).applyQuaternion(orientation),arc);
       }
       solveHumanoidLimb(model,bones,side,point);
-      upper.quaternion.slerp(a,1-weight);
-      lower.quaternion.slerp(b,1-weight);
-      if (lit) {
+      const armWeight = strike && shield && state.panelDown && !support ? 1 : weight;
+      upper.quaternion.slerp(a,1-armWeight);
+      lower.quaternion.slerp(b,1-armWeight);
+      if (strike && !support && wristGrip) {
+        // Invert the fixed hand socket so the shaft, curled fingers and
+        // wrist share the same turn even as the officer changes heading.
+        goal.setFromEuler(angles.set(strike.pitch,strike.yaw,strike.roll,'YXZ'))
+          .multiply(wristGrip).premultiply(orientation);
+      } else if (lit) {
         goal.copy(wristFrame).premultiply(orientation);
       } else {
         hand.getWorldQuaternion(goal);
@@ -490,7 +526,8 @@ export function createArcadePose(
           aim.set(-sign*lerp(.19,.69,rest),lerp(.71,-.14,rest),-.57);
         }
         if (freePlayer) aim.set(-.43*sign,.62,-.55);
-        if (protect) aim.lerp(point.set(-1,.18,.08),protect);
+        if (temple && !support) aim.set(-.38,1,.21);
+        else if (protect) aim.lerp(point.set(-1,.18,.08),protect);
         if (variant === 'jab' && !support) aim.set(-.12,.28,-1);
         if (lift) aim.lerp(point.set(-sign*.39,1,.075),lift);
         if (catching) aim.set(.15,.32,-1);

@@ -1,6 +1,6 @@
 // Color clash is opt-in. Its IDs are independent of street art, the shared
 // rally ball, and the save file. Positions are in the local street frame.
-import { noteIncident } from './recovery.mjs';
+import { noteHeat, noteIncident, regroupLoad } from './recovery.mjs';
 import { pressureOfficer, recoverOfficer } from './officerCondition.mjs';
 import { arcadeGrip } from './arcadeGrip.mjs';
 import { createVan } from './parkedVan.mjs';
@@ -100,7 +100,7 @@ export function gripPoint(actor, pose, calm = false) {
   return { x: actor.x + sn*g.forward + cs*g.right, y:g.height, z:actor.z - cs*g.forward + sn*g.right };
 }
 
-function report(s, a, result, contact, points = 0) {
+function report(s, a, result, contact, points = 0, canAffect = true) {
   const d = s.duel;
   if (a.resolved) return;
   a.resolved = true;
@@ -120,8 +120,8 @@ function report(s, a, result, contact, points = 0) {
     }
   }
   const e = { id:a.id, kind:a.kind, author:a.author, variant:a.variant, age:0, time:s.elapsed, points, ...(a.group ? {group:true} : {}), ...contact, result };
-  if (first) noteIncident(s,e);
   if (d.pebbles && a.kind === 'ink') e.pebble = true;
+  if (first && canAffect) noteIncident(s,e);
   if (result !== 'interrupted') {
     if (e.material) {
       if (d.effects.length >= 24) d.effects.shift();
@@ -196,6 +196,10 @@ function start(s, state, author, kind) {
   // Contact, release, interruption and the NPC response clock are unchanged.
   if (author === -1 && s.duel.pebbles && (kind === 'chalk' || kind === 'ink'))
     state.action.recovery = .14;
+  // Keep aim, guard, steering and release timing responsive. A tired
+  // participant needs a little longer before starting the next action.
+  const load=author===-1 ? s.tour?.care?.load : s.duel.actors[author]?.condition?.load;
+  if (load>=regroupLoad) state.action.recovery+=.35*load;
   if (kind === 'nova') {
     state.action.pulses = 0;
     state.action.volley = {id:state.action.id, scored:false};
@@ -364,12 +368,23 @@ function paintMark(duel, c, actor) {
   return { x:0, z:0, facing:0, panelZ, life:panel || c.material === 'asphalt' ? 3.8 : .7 };
 }
 
+// One debit in the accepted contact path. The floating feedback and
+// recovery layers must never independently charge the same contact.
+function debit(target,power,floor=0) {
+  const absorbed = Math.min(target.armor, power);
+  target.armor -= absorbed;
+  const points = Math.min(Math.max(0,target.health-floor),power-absorbed);
+  target.health -= points;
+  return points;
+}
+
 function impact(s, action, c) {
   if (action.resolved) return;
   const d = s.duel;
   const blocked = c.material === 'shield';
   const a = c.target === -1 ? s.player : d.actors[c.target];
   const target = c.target === -1 ? d.player : a?.duel;
+  const canAffect = !target?.fall && !target?.withdraw && !target?.rejoin;
   const pebble = d.pebbles && action.kind === 'ink';
   const kit = kits[pebble ? 'chalk' : action.kind];
   const marked = markStreet(s,action,c);
@@ -378,9 +393,12 @@ function impact(s, action, c) {
   }
   let points = 0;
   if (action.group) {
+    // Each member has its own shot array. Share the same round latch as
+    // groupContact, including a first shot that met a raised shield.
+    const firstRound = a?.faction==='police' && !a.paired && action.round>target?.lastRound;
     groupContact(s,action,c,a);
     consequence();
-    report(s,action,blocked ? 'blocked' : target || marked ? 'hit' : 'miss',c);
+    report(s,action,blocked ? 'blocked' : target || marked ? 'hit' : 'miss',c,0,firstRound && canAffect);
     return;
   }
   // The volley shares its target list. Later sparks still have a contact
@@ -395,6 +413,18 @@ function impact(s, action, c) {
       target.dx = c.dx;
       target.dz = c.dz;
       target.reaction = blocked ? .24 : .36;
+      // A single light affects pace and resolve. Another distinct unblocked
+      // contact during recovery can wear armour, then health. Keep one point
+      // so a light alone never ends a run. Later sparks share action.targets.
+      if (canAffect && c.material==='body' && s.tour?.care && s.session?.field) {
+        const player=c.target===-1;
+        const condition=player ? s.tour.care : a.condition;
+        const patient=player ? s.session.field.player : a;
+        if (!patient.immune && !condition?.grace && condition?.load>0) {
+          const strength=action.kind==='flare' ? 12 : 8;
+          points=debit(target,Math.ceil(strength*condition.load),1);
+        }
+      }
       if (!blocked && action.kind === 'nova' && !target.immunity) {
         target.balance = clamp(target.balance - kit.balance);
         target.immunity = .72;
@@ -412,7 +442,7 @@ function impact(s, action, c) {
       d.zones.push({id:action.id,author:action.author,kind:'flare',x:c.x,y:.015,z:c.z,age:0,life:s.session?.mode === 'free' ? 5.5 : 3.2,radius:1.8});
     }
     consequence();
-    report(s,action,blocked ? 'blocked' : (target || marked) ? 'hit' : 'miss',c);
+    report(s,action,blocked ? 'blocked' : (target || marked) ? 'hit' : 'miss',c,points,canAffect);
     return;
   }
   // Festival colour changes a vehicle's livery. Personal colour tags
@@ -443,10 +473,7 @@ function impact(s, action, c) {
       if (c.target === -1) s.contact.distress = Math.max(.45, s.contact.distress);
     } else if (!target.fall) {
       const power = kit.points + (action.kind === 'ink' && !pebble ? Math.round(5 * action.charge) : 0);
-      const absorbed = Math.min(target.armor, power);
-      target.armor -= absorbed;
-      points = Math.min(target.health, power - absorbed);
-      target.health -= points;
+      points = debit(target,power);
       target.balance = clamp(target.balance - kit.balance);
       target.morale = clamp(target.morale - 5);
       if (!target.immunity || !target.health) {
@@ -484,7 +511,7 @@ function impact(s, action, c) {
     }
   }
   consequence();
-  report(s, action, blocked ? 'blocked' : target || painted || marked ? 'hit' : 'miss', c, points);
+  report(s, action, blocked ? 'blocked' : target || painted || marked ? 'hit' : 'miss', c, points,canAffect);
 }
 
 function release(s, a, hand) {
@@ -624,8 +651,10 @@ function affect(d,s,a,p,dt) {
     const previous=p.surge;
     applySurgeZone(s,a,p,dt);
     // A ring's existing exposure latch includes overlaps and re-entry.
-    if (!previous && p.surge && a.faction==='police' &&
-        pressureOfficer(s,a,{kind:'flare',author:-1},false)) interrupt(s,a,p);
+    if (p.surge && p.surge!==previous) {
+      noteHeat(s,a);
+      if (a.faction==='police' && pressureOfficer(s,a,{kind:'flare',author:-1},false)) interrupt(s,a,p);
+    }
   }
   for (const z of d.zones) {
     if (z.kind === 'flare' || z.cosmetic || z.age >= z.life || (a.x-z.x)**2+(a.z-z.z)**2 > z.radius*z.radius ||
@@ -669,6 +698,7 @@ function resetArcade(s) {
 export function finishArcade(s,dt) {
   const d = s.duel, p = d.player, u = s.session;
   if (s.outcome || s.contact.surrenderTime) return resetArcade(s);
+  if (s.paused || !(dt>0)) return;
   if (u?.crowd.metrics.pushed && !d.practice) {
     d.engaged = true;
     signalLine(s,d.actors[u.crowd.metrics.pushedId]);

@@ -9,6 +9,7 @@ import { installTonPlayGramArena } from '../../games/shared/tonPlayGramArena.js'
 import { createArenaFramePacer } from '../../games/shared/arenaFramePacer.js';
 import { pokerReadout } from '../../games/shared/arenaReadout.js';
 import { finishTexasControlTap, movedOffTexasControl } from './texasControlTap.mjs';
+import { createTurnSeatFocus, facePokerSeat } from './shared/turnSeatFocus.js';
 import { createTexasTuriSeat } from './shared/texasTuriSeat.js';
 import { createTexasOpponents, runTexasCharacterPoseAction } from './shared/texasOpponents.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
@@ -30,7 +31,7 @@ import {
   TABLE_HEIGHT, TABLE_RADIUS, CARD_W, CARD_H, CARD_D, COMMUNITY_CARD_SCALE, CHIP_PITCH, TEXAS_CHIP_TIMING, texasChipReleasePoint,
   seatAngle, seatSurface, holePosition, createTexasFoldPile, clearTexasFoldSlot, potPilePosition, texasHoleCardFace,
   computePotAnchor, computeCommunitySlotPosition, flatOrientation, frameTexasSeat, frameTexasOverhead,
-  cancelCardMotion, placeCard, peekHand, canPeekHand, updateTexasCardPeek, TEXAS_CARDS_TIMING
+  cancelCardMotion, placeCard, peekHand, canPeekHand, updateTexasCardPeek, TEXAS_CARDS_TIMING, TEXAS_FOLD_TIMING
 } from './shared/texasSurface.js';
 import { FLAG_EMOJIS } from '../../utils/flagEmojis.js';
 import { AVATARS } from '../../components/AvatarPickerModal.jsx';
@@ -313,7 +314,6 @@ const OVERHEAD_PINCH_SENSITIVITY = 0.0025;
 const PORTRAIT_CAMERA_PLAYER_FOCUS_BLEND = 0.48;
 const PORTRAIT_CAMERA_PLAYER_FOCUS_FORWARD_PULL = CARD_W * -0.02;
 const PORTRAIT_CAMERA_PLAYER_FOCUS_HEIGHT = CARD_SURFACE_OFFSET * 0.69;
-const COMMUNITY_REVEAL_CAMERA_HOLD_MS = 2000;
 const CHIP_VALUES = [1000, 500, 100, 50, 20, 10, 5, 2, 1];
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
 const TURN_DURATION = 30;
@@ -322,8 +322,6 @@ const TURN_INDICATOR_INNER_RADIUS = CARD_W * 0.24;
 const TURN_INDICATOR_OUTER_RADIUS = CARD_W * 0.36;
 const TURN_INDICATOR_HEIGHT = 0.008 * MODEL_SCALE;
 const FRAME_TIME_CATCH_UP_MULTIPLIER = 3;
-const CAMERA_TURN_SNAP_EPSILON = THREE.MathUtils.degToRad(0.25);
-const CAMERA_TURN_DURATION_MS = 240;
 const DEAL_CARD_ANIMATION_MS = TEXAS_CARDS_TIMING.contact;
 const DEAL_CARD_STEP_DELAY_MS = 90;
 
@@ -1463,12 +1461,6 @@ function clampValue(value, min, max) {
   return Math.min(Math.max(value, low), high);
 }
 
-function hasSeatAvatar(state, index) {
-  if (!state?.players || typeof index !== 'number' || index < 0) return false;
-  const player = state.players[index];
-  return Boolean(player && player.avatar);
-}
-
 function createSeatLayout(count, tableInfo) {
   return Array.from({ length: count }, (_, i) => {
     const anchors = seatSurface(i, count, tableInfo.surfaceY);
@@ -2380,9 +2372,6 @@ function TexasHoldemArena({ search, onSceneError }) {
   const mountRef = useRef(null);
   const threeRef = useRef(null);
   const animationRef = useRef(null);
-  const cameraTurnAnimRef = useRef(null);
-  const communityFocusTimeoutRef = useRef(null);
-  const communityRevealHoldUntilRef = useRef(0);
   const [sceneReady, setSceneReady] = useState(false);
   const headAnglesRef = useRef({ yaw: 0, pitch: 0 });
   const humanSeatRef = useRef(null);
@@ -2773,134 +2762,6 @@ function TexasHoldemArena({ search, onSceneError }) {
     camera.position.copy(basis.position);
     camera.up.copy(finalUp);
     camera.lookAt(basis.position.clone().add(finalForward));
-  }, []);
-
-  const stopCameraTurnAnimation = useCallback(() => {
-    if (cameraTurnAnimRef.current != null) {
-      cancelAnimationFrame(cameraTurnAnimRef.current);
-      cameraTurnAnimRef.current = null;
-    }
-  }, []);
-
-  const turnCameraTowardsSeat = useCallback(
-    (seatIndex, options = {}) => {
-      const three = threeRef.current;
-      if (overheadViewRef.current || !three || typeof seatIndex !== 'number' || seatIndex < 0) {
-        return;
-      }
-      const seat = three.seatGroups?.[seatIndex];
-      const basis = cameraBasisRef.current;
-      if (!seat?.seatPos || !basis?.position) {
-        return;
-      }
-
-      const seatGroups = three.seatGroups ?? [];
-      const humanSeat = seatGroups.find((entry) => entry?.isHuman) ?? seatGroups[0] ?? null;
-      let topSeatIndex = -1;
-      if (humanSeat?.forward) {
-        let bestDot = -Infinity;
-        seatGroups.forEach((entry, idx) => {
-          if (!entry?.forward || idx === seatIndex || entry.isHuman) return;
-          const candidateDot = entry.forward.clone().normalize().dot(humanSeat.forward.clone().normalize().negate());
-          if (candidateDot > bestDot) {
-            bestDot = candidateDot;
-            topSeatIndex = idx;
-          }
-        });
-      }
-      const lockToStartView = seat.isHuman || seatIndex === topSeatIndex;
-      if (lockToStartView) {
-        stopCameraTurnAnimation();
-        headAnglesRef.current.yaw = 0;
-        headAnglesRef.current.pitch = 0;
-        applyHeadOrientation();
-        return;
-      }
-      const aimTarget = seat.chipRailAnchor ?? seat.chipAnchor ?? seat.seatPos;
-      const fromCamera = aimTarget.clone().sub(basis.position);
-      fromCamera.y = 0;
-      if (fromCamera.lengthSq() <= 1e-6) {
-        return;
-      }
-      fromCamera.normalize();
-
-      const forwardFlat = basis.baseForward.clone();
-      forwardFlat.y = 0;
-      if (forwardFlat.lengthSq() <= 1e-6) {
-        return;
-      }
-      forwardFlat.normalize();
-
-      const currentYaw = headAnglesRef.current.yaw;
-      const targetOffsetYaw = Math.atan2(
-        forwardFlat.clone().cross(fromCamera).dot(WORLD_UP),
-        forwardFlat.dot(fromCamera)
-      );
-      // Auto-tracking should never sweep the hand or river off the screen.
-      // Manual dragging retains the full view behind the player's chair.
-      const panLimit = THREE.MathUtils.degToRad(three.camera.aspect < 1 ? 0 : 9);
-      const targetYaw = THREE.MathUtils.clamp(targetOffsetYaw, -panLimit, panLimit);
-      const yawDelta = THREE.MathUtils.euclideanModulo(targetYaw - currentYaw + Math.PI, Math.PI * 2) - Math.PI;
-
-      if (Math.abs(yawDelta) <= CAMERA_TURN_SNAP_EPSILON || options.animate === false) {
-        stopCameraTurnAnimation();
-        headAnglesRef.current.yaw = targetYaw;
-        headAnglesRef.current.pitch = 0;
-        applyHeadOrientation();
-        return;
-      }
-
-      stopCameraTurnAnimation();
-      const startYaw = currentYaw;
-      const startTime = performance.now();
-      const duration = options.durationMs ?? CAMERA_TURN_DURATION_MS;
-      const animateStep = (now) => {
-        const t = Math.min(1, (now - startTime) / Math.max(1, duration));
-        const eased = t * (2 - t);
-        headAnglesRef.current.yaw = startYaw + yawDelta * eased;
-        headAnglesRef.current.pitch = 0;
-        applyHeadOrientation();
-        if (t < 1) {
-          cameraTurnAnimRef.current = requestAnimationFrame(animateStep);
-        } else {
-          headAnglesRef.current.yaw = targetYaw;
-          cameraTurnAnimRef.current = null;
-        }
-      };
-      cameraTurnAnimRef.current = requestAnimationFrame(animateStep);
-    },
-    [applyHeadOrientation, stopCameraTurnAnimation]
-  );
-
-
-  const resetCameraToStartView = useCallback(() => {
-    stopCameraTurnAnimation();
-    if (
-      Math.abs(headAnglesRef.current.yaw) > CAMERA_TURN_SNAP_EPSILON ||
-      Math.abs(headAnglesRef.current.pitch) > CAMERA_TURN_SNAP_EPSILON
-    ) {
-      headAnglesRef.current.yaw = 0;
-      headAnglesRef.current.pitch = 0;
-      applyHeadOrientation();
-    }
-  }, [applyHeadOrientation, stopCameraTurnAnimation]);
-
-  const findSeatWithAvatar = useCallback((startIndex = 0, options = {}) => {
-    const state = gameStateRef.current;
-    const players = state?.players ?? [];
-    if (!players.length) return null;
-    const skipFolded = options.skipFolded !== false;
-    for (let offset = 0; offset < players.length; offset += 1) {
-      const idx = (startIndex + offset) % players.length;
-      const player = players[idx];
-      if (skipFolded && player?.folded) {
-        continue;
-      }
-      if (hasSeatAvatar(state, idx)) {
-        return idx;
-      }
-    }
-    return null;
   }, []);
 
   useEffect(() => {
@@ -3411,6 +3272,7 @@ function TexasHoldemArena({ search, onSceneError }) {
     const raiseControls = createRaiseControls({ arena: arenaGroup, seat: humanSeat, chipFactory, tableInfo });
     const cameraTarget = new THREE.Vector3(0, TABLE_HEIGHT + CAMERA_TARGET_LIFT, 0);
 
+    const turnFocus = createTurnSeatFocus();
     let transitionFrame = null;
     const stopTransition = () => {
       if (transitionFrame !== null) cancelAnimationFrame(transitionFrame);
@@ -3495,6 +3357,7 @@ function TexasHoldemArena({ search, onSceneError }) {
       const pitchLimits = computeCameraPitchLimits(position, targetForward, { seatTopPoint });
       cameraBasisRef.current = {
         position: position.clone(),
+        baseZoom: camera.zoom,
         baseForward: targetForward,
         baseUp: targetUp,
         baseRight: targetRight,
@@ -3800,6 +3663,7 @@ function TexasHoldemArena({ search, onSceneError }) {
       arenaGroup.add(turnIndicator);
 
       threeRef.current = {
+        turnFocus,
         renderer,
         venue,
         turi,
@@ -4042,6 +3906,8 @@ function TexasHoldemArena({ search, onSceneError }) {
         if (!state.dragged && (Math.abs(dx) > 3 || Math.abs(dy) > 3)) {
           state.dragged = true;
         }
+        if (!state.dragged || overheadViewRef.current) return;
+        turnFocus.manual();
         headAnglesRef.current.yaw = THREE.MathUtils.clamp(
           state.startYaw - dx * HEAD_YAW_SENSITIVITY,
           -CAMERA_HEAD_TURN_LIMIT,
@@ -4132,7 +3998,16 @@ function TexasHoldemArena({ search, onSceneError }) {
         const deltaSeconds = Math.max(0, Math.min(0.1, appliedMs / 1000));
         three.chipFactory.update(deltaSeconds, time);
         for (const seat of seatGroups) updateTexasCardPeek(seat, time, reducedMotion?.matches);
-        if (transitionFrame === null) applyHeadOrientation();
+        if (transitionFrame === null) {
+          if (!overheadViewRef.current) {
+            const state = gameStateRef.current;
+            const actor = state?.stage === 'showdown' ? state.winnerFocusIndex : state?.actionIndex;
+            const focus = turnFocus.step(actor, time);
+            if (focus) facePokerSeat(headAnglesRef.current, cameraBasisRef.current,
+              three.camera, seatGroups[focus.seat], focus.weight);
+          }
+          applyHeadOrientation();
+        }
         turi.update(three.camera, headAnglesRef.current.yaw, time / 1000, overheadViewRef.current);
         opponents.update(time, overheadViewRef.current);
         three.renderer.render(three.scene, three.camera);
@@ -4149,12 +4024,6 @@ function TexasHoldemArena({ search, onSceneError }) {
       venue.dispose();
       window.removeEventListener('resize', handleResize);
       cancelAnimationFrame(animationRef.current);
-      stopCameraTurnAnimation();
-      if (communityFocusTimeoutRef.current) {
-        clearTimeout(communityFocusTimeoutRef.current);
-        communityFocusTimeoutRef.current = null;
-      }
-      communityRevealHoldUntilRef.current = 0;
       element.removeEventListener('pointerdown', handlePointerDown);
       element.removeEventListener('pointermove', handlePointerMove);
       element.removeEventListener('pointerup', handlePointerUp);
@@ -4231,7 +4100,7 @@ function TexasHoldemArena({ search, onSceneError }) {
       mount.removeChild(renderer.domElement);
       threeRef.current = null;
     };
-  }, [stopCameraTurnAnimation]);
+  }, []);
 
   useEffect(() => {
     const three = threeRef.current;
@@ -4248,6 +4117,7 @@ function TexasHoldemArena({ search, onSceneError }) {
     potTargetRef.current = Math.max(0, Math.round(state.pot ?? 0));
     const newHand = !previous || state.handId !== previous.handId;
     const enteringShowdown = state.showdown && previous?.stage !== 'showdown';
+    if (newHand) three.turnFocus.reset();
     if (newHand || enteringShowdown) {
       showdownAnimationRef.current.seatPending = {};
       showdownAnimationRef.current.startingChips = {};
@@ -4279,7 +4149,10 @@ function TexasHoldemArena({ search, onSceneError }) {
       const prevPlayer = newHand ? null : previous?.players?.[idx];
       const justFolded = player.folded && prevPlayer && !prevPlayer.folded;
       const reduceMotion = justFolded && globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-      if (justFolded) runTexasCharacterPoseAction(seat, 'FOLD');
+      if (justFolded) {
+        runTexasCharacterPoseAction(seat, 'FOLD');
+        three.turnFocus.hold(idx, seat.pokerActionAt + TEXAS_FOLD_TIMING.release + TEXAS_FOLD_TIMING.separation);
+      }
       const foldStartedAt = justFolded && !reduceMotion ? seat.pokerActionAt : undefined;
 
       seat.folded = player.folded;
@@ -4361,6 +4234,7 @@ function TexasHoldemArena({ search, onSceneError }) {
           applyPotGain(betDelta);
         } else {
           runTexasCharacterPoseAction(seat, 'CHIP');
+          three.turnFocus.hold(idx, seat.pokerActionAt + TEXAS_CHIP_TIMING.release);
           const rackSlots = seat.railLayout.perRow ** 2;
           seat.wagerLift = Math.ceil(seat.chipStack.children.length / rackSlots) * chipFactory.chipHeight;
           chipFactory.animateTransfer(betDelta, {
@@ -4400,7 +4274,6 @@ function TexasHoldemArena({ search, onSceneError }) {
 
       if (player.folded && !(prevPlayer?.folded)) {
         playSound('fold');
-        turnCameraTowardsSeat(idx, { animate: true, durationMs: 220 });
       }
       const currentStatus = player.status || '';
       const previousStatus = prevPlayer?.status || '';
@@ -4408,7 +4281,10 @@ function TexasHoldemArena({ search, onSceneError }) {
         if (currentStatus === 'All-in') {
           playSound('allIn');
         } else if (currentStatus === 'Check') {
-          if (!justFolded) runTexasCharacterPoseAction(seat, 'CHECK');
+          if (!justFolded) {
+            runTexasCharacterPoseAction(seat, 'CHECK');
+            three.turnFocus.hold(idx, seat.pokerActionAt + 365);
+          }
           playCheckKnock();
         } else if (
           currentStatus === 'Call' ||
@@ -4424,7 +4300,6 @@ function TexasHoldemArena({ search, onSceneError }) {
     });
 
 
-    const newlyRevealedCommunity = [];
     communityMeshes.forEach((mesh, idx) => {
       const sourceIdx = communityMeshes.length - 1 - idx;
       const card = state.community[sourceIdx];
@@ -4447,29 +4322,9 @@ function TexasHoldemArena({ search, onSceneError }) {
       const communityKey = cardKey(card);
       setCardHighlight(mesh, state.showdown && winningCommunity.has(communityKey));
       if (!previous?.community?.[sourceIdx]) {
-        newlyRevealedCommunity.push(idx);
         playSound('flip');
       }
     });
-
-    if (newlyRevealedCommunity.length && !state.showdown) {
-      resetCameraToStartView();
-      const holdUntil = Date.now() + COMMUNITY_REVEAL_CAMERA_HOLD_MS;
-      communityRevealHoldUntilRef.current = holdUntil;
-      if (communityFocusTimeoutRef.current) {
-        clearTimeout(communityFocusTimeoutRef.current);
-        communityFocusTimeoutRef.current = null;
-      }
-      const actionTargetIndex = findSeatWithAvatar(state.actionIndex, { skipFolded: true });
-      if (typeof actionTargetIndex === 'number') {
-        communityFocusTimeoutRef.current = setTimeout(() => {
-          if (Date.now() >= communityRevealHoldUntilRef.current) {
-            turnCameraTowardsSeat(actionTargetIndex, { animate: true, durationMs: 320 });
-          }
-          communityFocusTimeoutRef.current = null;
-        }, COMMUNITY_REVEAL_CAMERA_HOLD_MS);
-      }
-    }
 
     state.players.forEach((player, idx) => {
       const prevPlayer = newHand ? null : previous?.players?.[idx];
@@ -4503,34 +4358,26 @@ function TexasHoldemArena({ search, onSceneError }) {
     };
   }, [
     sceneReady,
-    findSeatWithAvatar,
     gameState,
     overheadView,
     playCheckKnock,
-    playSound,
-    resetCameraToStartView,
-    turnCameraTowardsSeat
+    playSound
   ]);
 
   const currentActionIndex = gameState?.actionIndex;
   const currentStage = gameState?.stage;
-  const winnerFocusIndex = gameState?.winnerFocusIndex;
   useEffect(() => {
     if (currentStage === 'showdown') {
       const indicator = threeRef.current?.turnIndicator;
       if (indicator) {
         indicator.visible = false;
       }
-      if (typeof winnerFocusIndex === 'number') {
-        turnCameraTowardsSeat(winnerFocusIndex, { animate: true, durationMs: 420 });
-      }
       return;
     }
     if (typeof currentActionIndex !== 'number') return;
     const three = threeRef.current;
     if (!three) return;
-    const focusIndex = findSeatWithAvatar(currentActionIndex, { skipFolded: true });
-    const seatForIndicator = typeof focusIndex === 'number' ? three.seatGroups?.[focusIndex] : null;
+    const seatForIndicator = three.seatGroups?.[currentActionIndex];
     const turnIndicator = three.turnIndicator;
     if (turnIndicator) {
       if (!seatForIndicator) {
@@ -4549,29 +4396,18 @@ function TexasHoldemArena({ search, onSceneError }) {
         }
       }
     }
-    if (Date.now() < (communityRevealHoldUntilRef.current || 0)) {
-      resetCameraToStartView();
-      return;
-    }
-    if (typeof focusIndex !== 'number') return;
-    const seat = three.seatGroups?.[focusIndex];
+    const seat = seatForIndicator;
     const inspect = canPeekHand(seat) && !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches &&
       (!seat.pokerAction || performance.now() - seat.pokerActionAt >= TEXAS_CARDS_TIMING.duration);
     if (seat?.isHuman) {
-      resetCameraToStartView();
       if (inspect) peekHand(seat);
       return;
     }
     if (inspect) runTexasCharacterPoseAction(seat, 'CARDS');
-    turnCameraTowardsSeat(focusIndex, { animate: true });
   }, [
     sceneReady,
     currentActionIndex,
-    currentStage,
-    winnerFocusIndex,
-    findSeatWithAvatar,
-    resetCameraToStartView,
-    turnCameraTowardsSeat
+    currentStage
   ]);
 
   useEffect(() => {
@@ -4681,7 +4517,7 @@ function TexasHoldemArena({ search, onSceneError }) {
         });
       });
     });
-  }, [gameState, findSeatWithAvatar, sceneReady]);
+  }, [gameState, sceneReady]);
 
   useEffect(() => {
     if (timerRef.current) {
@@ -4691,7 +4527,6 @@ function TexasHoldemArena({ search, onSceneError }) {
     if (!gameState) return;
     if (gameState.stage === 'showdown') {
       timerRef.current = setTimeout(() => {
-        resetCameraToStartView();
         setGameState((prev) => resetForNextHand(cloneState(prev)));
       }, SHOWDOWN_RESET_DELAY);
       return () => {
@@ -4991,8 +4826,12 @@ function TexasHoldemArena({ search, onSceneError }) {
     const mount = mountRef.current;
     const three = threeRef.current;
     if (!three?.camera) return;
-    const animate = lastViewRef.current !== overheadView;
-    if (animate) controls.cancelTableInput?.();
+    const changingView = lastViewRef.current !== overheadView;
+    const animate = changingView && !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (changingView) {
+      controls.cancelTableInput?.();
+      three.turnFocus.reset();
+    }
     lastViewRef.current = overheadView;
     if (Array.isArray(three.seatGroups)) {
       three.seatGroups.forEach((seat) => {
@@ -5016,14 +4855,13 @@ function TexasHoldemArena({ search, onSceneError }) {
       });
     }
     if (overheadView) {
-      stopCameraTurnAnimation();
       controls.applyOverheadCamera?.({ animate, zoom: overheadZoom });
     } else {
       const width = mount?.clientWidth ?? window.innerWidth;
       const height = mount?.clientHeight ?? window.innerHeight;
       controls.applySeatedCamera?.(width, height, { animate });
     }
-  }, [overheadView, overheadZoom, sceneReady, stopCameraTurnAnimation]);
+  }, [overheadView, overheadZoom, sceneReady]);
 
 
   const triggerLiveAvatarVideo = useCallback(() => {

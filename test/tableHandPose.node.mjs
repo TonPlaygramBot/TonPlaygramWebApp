@@ -63,6 +63,9 @@ for (const kind of ['murlan', 'domino']) {
           const pads = tip('thumb').lerp(tip('index'), .5);
           assert.ok(gap() < .046 && gap() < open * .55, 'thumb closes on the moving index');
           assert.ok(pads.distanceTo(piece) < .079, 'pinch is on the held item');
+          assert.ok(tip('thumb').z < piece.z - .003, 'thumb pad stays behind the piece');
+          assert.ok(tip('index').z > piece.z + .003, 'index pad rests against the outward face');
+          if (tile) assert.ok(Math.abs(pads.x - piece.x) < .044, 'grip stays within the narrow tile');
           if (seat === 1 && phase === .36) {
             const offset = game.brace(seat, start + phase * 1000, v()).applyQuaternion(chair.quaternion.clone().invert());
             assert.ok(offset.x * (left ? -1 : 1) > .16);
@@ -73,9 +76,76 @@ for (const kind of ['murlan', 'domino']) {
         assert.ok(Math.abs(open - gap()) < .001);
         assert.equal(game.brace(seat, start + 1010, v()).length(), 0);
       }
+      const hand = () => point('righthand');
+      const left = point('lefthand');
+      const rest = hand();
+      const index = bones.get('righthandindex2');
+      const curl = index.quaternion.clone();
+      game.gesture(seat, 'PASS', 20000);
+      game.update(20340, null, seat);
+      assert.ok(hand().y - rest.y > .05, 'pass lifts the wrist');
+      assert.ok(index.quaternion.angleTo(curl) > .065, 'index opens on pass');
+      assert.ok(point('lefthand').distanceTo(left) < .02, 'support stays on the rack');
+      game.update(20700, null, seat);
+      assert.ok(hand().distanceTo(rest) < .015);
+      assert.ok(index.quaternion.angleTo(curl) < .001);
     }
   });
 }
+
+test('Murlan directs the open palm to the next active player past an empty seat', async t => {
+  const chairs = [new T.Group(), new T.Group(), new T.Group()];
+  chairs[1].position.set(1, 0, 1);
+  chairs[2].position.set(-1, 0, 1);
+  const game = createTablePlayers({
+    parent: new T.Group(), chairs, kind: 'murlan', human: -1, load,
+    tableHeight: .76, handStyle: murlanSeatGrip
+  });
+  t.after(() => game.dispose());
+  const [{ bones }] = await game.ready;
+  const offer = (at, next) => {
+    game.gesture(0, 'PASS', at, next);
+    game.update(at + 340, null, 0);
+    return {
+      head: bones.get('head').rotation.y,
+      hand: bones.get('righthandmiddle1').getWorldPosition(v()).x
+    };
+  };
+  const adjacent = offer(1000);
+  const across = offer(2000, 2);
+  assert.ok(adjacent.hand > across.hand + .04);
+  assert.ok(adjacent.head > across.head + .65);
+});
+
+test('single pieces and card packets leave the hand and slide on the cloth without a speed jump', async t => {
+  const game = createTablePlayers({
+    parent: new T.Group(), chairs: [new T.Group()], kind: 'murlan', human: -1, load,
+    tableHeight: .76, handStyle: murlanSeatGrip
+  });
+  t.after(() => game.dispose());
+  await game.ready;
+  const cards = [-1, 0, 1].map(n => ({
+    from: v().set(n * .05, .88, .41), to: v().set(.19 * n, .765, 1.8), rotation: new T.Quaternion()
+  }));
+  const single = game.begin(0, cards[0].from, cards[0].to, 0, 1000);
+  const packet = game.beginPacket(0, cards, 1000, 1000);
+  const near = game.begin(0, cards[1].from, single.launch.clone().setY(.765).add(v().set(0,0,.04)), 2000, 1000);
+  assert.ok(near.slide.z > near.launch.z && near.slide.z < near.to.z, 'braking never reverses a short throw');
+  const dt = .000001;
+  for (const move of [single, near, ...packet]) {
+    const at = phase => game.place(move, phase, v());
+    const velocity = (t, delta) => at(t + delta).sub(at(t)).divideScalar(delta);
+    const { release, land } = move;
+    const launch = velocity(release, dt);
+    assert.ok(launch.length() > .1);
+    assert.ok(launch.distanceTo(velocity(release, -dt)) < .002);
+    if (move.packet) assert.ok(launch.distanceTo(move.packet.velocity) < .002);
+    const landing = velocity(land, -dt).setY(0);
+    assert.ok(landing.distanceTo(velocity(land, dt)) < .002);
+    assert.ok(velocity(1, -dt).length() < .001);
+    assert.ok(at(1).distanceTo(move.to) < 1e-8);
+  }
+});
 
 test('Poker hands follow both hinged cards, check twice on the felt and push a raised wager', async t => {
   for (const local of [false, true]) {
@@ -122,13 +192,25 @@ test('Poker hands follow both hinged cards, check twice on the felt and push a r
       }
       assert.ok(pelvis.distanceTo(point('hips')) < 1e-6);
     }
+    pose(seat.pokerActionAt + release + 50);
+    assert.ok(point('righthandthumb4').y > TABLE_HEIGHT + .016, 'thumb clears the lowered cards');
     seat.pokerActionAt = 2000;
     seat.pokerAction = 'CHECK';
+    let wrist;
     for (const age of [180, 255, 346]) {
       pose(seat.pokerActionAt + age);
-      if (age === 255) assert.ok(tip('right').y > TABLE_HEIGHT + .075, 'lift between taps');
-      else assert.ok(tip('right').distanceTo(texasCheckTouchPoint(seat)) < .015);
+      const middle = point('righthandmiddle4').y - TABLE_HEIGHT;
+      if (age === 255) {
+        assert.ok(tip('right').y > TABLE_HEIGHT + .075 && middle > .075, 'lift between taps');
+        assert.ok(Math.abs(point('righthand').y - wrist) < .04, 'fingers lead the rebound');
+      } else {
+        assert.ok(tip('right').distanceTo(texasCheckTouchPoint(seat)) < .015);
+        assert.ok(middle > .005 && middle < .026, 'middle finger lands with the index');
+        wrist = point('righthand').y;
+      }
     }
+    pose(seat.pokerActionAt + 395);
+    assert.ok(point('righthandthumb4').y > TABLE_HEIGHT + .016, 'thumb stays raised after the second tap');
     seat.pokerActionAt = 3000;
     seat.pokerAction = 'CHIP';
     for (const age of [227, 381, 535]) {

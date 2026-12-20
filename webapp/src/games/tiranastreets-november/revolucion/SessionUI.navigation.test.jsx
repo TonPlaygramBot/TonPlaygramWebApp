@@ -185,6 +185,19 @@ test('the approach cue takes precedence, while the walking HUD links an injured 
   expect(host.querySelector('.rv-stick')).toBeTruthy();
 });
 
+test('several approaching officers share one direction before the warning begins',()=>{
+  const s=begin(0,false,preset('free'));
+  s.contact.approachId=0;
+  s.contact.responders=[{id:0,lead:true},{id:1,lead:false}];
+  show(s);
+  expect(host.querySelector('.rv-live-alert').textContent).toBe('Policia po afrohet · Largohu');
+  expect(host.querySelector('.rv-contact')).toBeNull();
+  s.contact.approachId=-1;
+  s.contact.responders=[];
+  show(s);
+  expect(host.textContent).not.toContain('Largohu');
+});
+
 test('the compact score distinguishes local pressure from district tension and clears on leaving',()=>{
   const s=begin(0,false,preset('free'));
   s.session.camera.kind='first';
