@@ -77,7 +77,7 @@ export function startArcade(session, contact) {
     // Free Protest keeps the existing inventory slot and grip animation.
     // Older challenges retain their colour tokens and paint objectives.
     pebbles: session?.mode === 'free',
-    van: session?.mode === 'free' ? createVan() : undefined,
+    van: session?.mode === 'free' ? createVan(session.config.district) : undefined,
     player: pose(0), chorus:newChorus(), light:startLight(), drone:createDroneState(session?.mode==='free'), actors, engaged: false, partner, walls, practice,
     serial: 0, score: 0, message: '', messageTime: 0, held: false, defending: false,
     chain: 0, bestChain: 0, chainTime: 0,

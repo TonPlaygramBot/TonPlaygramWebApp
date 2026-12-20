@@ -1,4 +1,4 @@
-import { vanBay, supportRange } from './parkedVan.mjs';
+import { vanBayFor, supportRange } from './parkedVan.mjs';
 import { unavailableOfficer } from './evacuation.mjs';
 
 // All tests run in the march's local frame. A sweep spans exactly one simulation
@@ -92,6 +92,7 @@ function trace(s, from, to, r, authorId, camera = false, stone = false) {
   // Free Protest's left verge is outside the walking strip. Turi's central
   // ray and token sweeps share the wider boundary, but movement, separation
   // and contact probes retain their normal limits. The camera tests solids.
+  const vanBay = vanBayFor(s.duel?.van?.district);
   const verge = authorId === -1 && !!s.duel?.van &&
     ((s.player?.x ?? x)-vanBay.x)**2 + ((s.player?.z ?? z)-vanBay.z)**2 < supportRange**2;
   const side = Math.min(edge(8.7 - r - x, dx), edge((verge ? 14.5 : 8.7) - r + x, -dx));
@@ -219,7 +220,7 @@ function trace(s, from, to, r, authorId, camera = false, stone = false) {
       // A separate contact attempt owns Turi and its initiator until release.
       if (authorId >= 0 && (i === -1 ? s.contact?.risk || s.contact?.respite : actors[i]?.id === s.contact?.ownerId)) continue;
       const actor = i === -1 ? s.player : actors[i];
-      if (!actor || actor.visible === false || actor.hidden || actor.held) continue;
+      if (!actor || actor.visible === false || actor.hidden || actor.held || actor.boarding) continue;
       if (i !== -1 && actor.state === 'surrender') continue;
       const id = i === -1 ? -1 : actor.id;
       if (id === authorId || (i === -1 ? playerTeam : actor.faction) === team) continue;

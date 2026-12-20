@@ -8,8 +8,21 @@ export const vanBay = Object.freeze({
   id, x: -11.65, z: -9.5, yaw: Math.PI + .29,
   halfWidth: Number(bounds.w)/2, halfDepth: Number(bounds.d)/2, height: Number(bounds.h)
 });
+// The theatre has a tree in the usual bay, and the Durrësit facade
+// fills that verge. Keep the same angle and street-facing door.
+const teatriBay=Object.freeze({...vanBay,z:-4.75});
+const durresitBay=Object.freeze({...vanBay,z:0});
+export function vanBayFor(index=0) {
+  return index===3 ? teatriBay : index===6 ? durresitBay : vanBay;
+}
 export const supportRange = 34;
 export const vanLightSeconds = 9;
+
+// Side of the Sprinter after centring the imported mesh. Its mirrors extend
+// further than the sliding door, so the collision box is not the threshold.
+export const vanDoorway = Object.freeze({
+  x:-.98, z:-.36, width:1.38, floor:.41, header:2.26, stepX:-1.25, stepY:.205
+});
 
 // Only store the last three local contacts. No render dependencies or
 // world-space references survive a change of district or vehicle pose.
@@ -29,9 +42,9 @@ export function recordGlass(state, point) {
   list.push(point);
 }
 
-/** @returns {{cracked:boolean,litAt:number,glassHits?:GlassContact[]}} */
-export function createVan() {
-  return { cracked: false, litAt: -1 };
+/** @returns {{cracked:boolean,litAt:number,district?:number,glassHits?:GlassContact[],doorOpen?:number,doorOwner?:number}} */
+export function createVan(district=0) {
+  return { cracked: false, litAt: -1, ...(district ? {district} : {}) };
 }
 /** @typedef {ReturnType<typeof createVan>} VanState */
 
@@ -44,7 +57,7 @@ export function vanLit(van, elapsed) {
 export function markVan(van, elapsed, action, contact) {
   if (!van || action.author !== -1 || action.group || !contact.van) return false;
   if (action.kind === 'chalk' || action.kind === 'ink') {
-    const point=localGlassContact(vanBay,elapsed,contact);
+    const point=localGlassContact(vanBayFor(van.district),elapsed,contact);
     if (!point) return false;
     // Glazing spans only the cabin belt. Leave contacts with solid bodywork
     // on the existing metal effect, including the gaps between windows.

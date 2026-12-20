@@ -4,6 +4,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { loadCityAssetBytes } from '../cityAssetBytes.mjs';
 import { createSupportFleet } from './supportFleet';
+import { createVan, vanBayFor } from './parkedVan.mjs';
 
 vi.mock('../cityAssetBytes.mjs', () => ({ loadCityAssetBytes: vi.fn() }));
 
@@ -106,6 +107,19 @@ test('support units retain their GLBs and contact shadows across a travel frame 
   support.update(travel,false,eye);
   expect(support.group.getObjectByName('FNSH')).toBe(root);
   expect(root.getWorldPosition(world).distanceTo(root.position)).toBeCloseTo(0);
+  // Streamed districts do not get a damage state until first visited.
+  // Crossing the boundary must preserve both the van and its camera mask.
+  for (const index of [6,3,0]) {
+    const bay=vanBayFor(index);
+    support.update(travel,false,eye,{...street,index});
+    expect(root.position.z).toBe(bay.z);
+    const active={...travel,duel:{van:createVan(index)}};
+    support.update(active,false,new THREE.Vector3(bay.x,1.5,bay.z));
+    expect(root.visible).toBe(false);
+    support.update(active,false,eye);
+    expect(root.position.z).toBe(bay.z);
+    expect(root.visible).toBe(true);
+  }
   expect(parser).toHaveBeenCalledTimes(2);
   support.dispose();
   shadow.geometry.dispose();
