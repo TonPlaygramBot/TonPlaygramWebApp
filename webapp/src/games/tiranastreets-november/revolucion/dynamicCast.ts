@@ -1,3 +1,4 @@
+import { sampleRig, visibleStride } from './castTiming.mjs';
 import { frontRowPalette } from './marchPalette.mjs';
 import { frontBeat } from './crowdRhythm.mjs';
 import type { District } from './districtLife.mjs';
@@ -348,6 +349,8 @@ type Slot = {
   actor: Officer | Person;
   owner: number;
   elapsed: number;
+  credit: number;
+  fresh: boolean;
   balance?: ReturnType<typeof balance>;
   skin?: THREE.SkinnedMesh;
   wardrobe?: THREE.Material | THREE.Material[];
@@ -355,7 +358,7 @@ type Slot = {
 };
 function slot(actor: Officer | Person): Slot {
   const skin = actor.group.getObjectByName('Marcher') as THREE.SkinnedMesh | undefined;
-  return { actor, owner: -1, elapsed: 0, skin, wardrobe: skin?.material };
+  return { actor, owner: -1, elapsed: 0, credit: 0, fresh: true, skin, wardrobe: skin?.material };
 }
 
 // A downward facing, screen-sized chevron keeps the player's silhouette
@@ -593,7 +596,8 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
         if (actor) {
           pose.slot = actor;
           actor.owner = a.id;
-          actor.elapsed = .12;
+          actor.elapsed = actor.credit = 0;
+          actor.fresh = true;
           if (actor.skin) actor.skin.material = a.frontRow!=null && !a.helper ? dark : wardrobe.get(a.helper ? 1 : pose.colour)!;
           if ('seed' in actor.actor) actor.actor.outfit?.assign(a.id,!!a.helper,a.frontRow,a.part);
         }
@@ -653,7 +657,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
         roll += .04*eyes;
       }
       const gait = a.motion ?? a.gait;
-      pose.stride = gait ? gait.stride*(1-fall-down) :
+      pose.stride = gait ? visibleStride(gait,calm)*(1-fall-down) :
         damp(pose.stride,Math.min(1,Math.hypot(a.vx,a.vz)/1.75)*(1-fall-down),12,dt);
       const chanting = a.part ? (calm ? .72 : frontBeat(a,march.elapsed)) : 1;
       pose.rally = damp(pose.rally,a.state === 'chant' ? chanting : press ? .62 : 0,8,dt);
@@ -689,24 +693,26 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
         1.1 - ahead*(camera.position.y-1.1)/boom < 1.96;
       const ally = a.faction === 'marcher';
       const atLens = first && ahead > 0 && ahead < (ally ? 1.97 : .91) && side < .51;
-      entry.elapsed += dt;
       const interval = pose.distance < 25 ? 0 : pose.distance < 64 ? 1/30 : 1/15;
       const volunteer = 'seed' in actor && actor.outfit?.volunteer;
+      const sample = sampleRig(entry,dt,interval,engaged || fall || flinch || (!volunteer && entry.hideProp !== hideProp));
       if (volunteer) {
-        if (entry.elapsed>=interval || engaged || fall) {
+        if (sample) {
           volunteer.pose(a, march.elapsed,pose.stride,pose.phase*Math.PI/2,Math.max(fall,down),calm);
           entry.elapsed=0;
         }
         if (atLens || between) fade.fade(group);
         continue;
       }
-      if (engaged || entry.elapsed >= interval || fall || flinch || entry.hideProp !== hideProp) {
+      if (sample) {
         if ('seed' in actor) {
           const handsFree = a.duel?.action ? 1-joinWeight(a.duel.action) : 1-Math.max(cue.pair,cue.held);
           actor.animate(march.elapsed,pose.stride,pose.rally*handsFree,-1,.57*Math.max(tip,flinch,press*handsFree),
-            hideProp,Math.max(a.aiding,.9*steadying),eyes,hurt,a.gait?.cycle,a.gait?.run);
+            hideProp,Math.max(a.aiding,.9*steadying),eyes,hurt,a.gait?.cycle,
+            a.gait?.landing ? a.gait.lastRun : a.gait?.run);
         }
-        else actor.animate(entry.elapsed,pose.stride,Math.max(a.shield,flinch,press),0,retreat,a.motion?.cycle);
+        else actor.animate(entry.elapsed,pose.stride,Math.max(a.shield,flinch,press),0,retreat,a.motion?.cycle,
+          a.motion ? march.elapsed+.37*a.id : undefined);
         entry.hideProp = hideProp;
         entry.elapsed = 0;
       }
@@ -743,7 +749,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
         const d = bounds.center.distanceTo(camera.position);
         if (d > 235 || (d>80 && (a.id*37%100) > Math.max(14,100-(d-80)*.78))) continue;
         const gait = a.motion ?? a.gait;
-        const stride = gait?.stride ?? Math.min(1,Math.hypot(a.vx,a.vz)/1.75);
+        const stride = gait ? visibleStride(gait,calm) : Math.min(1,Math.hypot(a.vx,a.vz)/1.75);
         const phase = gait ? gait.cycle*phases : (a.phase+march.elapsed*4)%phases;
         batches.add(a,colour(a.id),street.y,0,0,stride,a.state==='chant' ? .9 : 0,
           phase,a.yaw+street.yaw,calm,distantCue,x,z);

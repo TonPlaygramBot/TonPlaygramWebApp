@@ -1,5 +1,5 @@
 import {MathUtils, Quaternion, Vector3, type AnimationAction, type Bone, type Group} from 'three';
-import {createTuriFootwork, placeTuriBoot, type Footwork} from './turiFootwork';
+import {createTuriFootwork, placeTuriBoot, strideRatio, type Footwork} from './turiFootwork';
 import {turiGroundCadence} from '../street-career/groundMotion.mjs';
 import {solveHumanoidLimb} from '../street-career/humanoidRig.mjs';
 
@@ -16,7 +16,7 @@ const approach = (value:number, target:number, step:number) =>
 export function createTuriGait(walk:AnimationAction, run:AnimationAction, model?:Group) {
   const walkLength=cycleLength(walk), runLength=cycleLength(run);
   const footwork=model && createTuriFootwork(model);
-  const pose={moving:0, forward:0, turn:0, steps:{x:0,z:1,pivot:0,phase:0}};
+  const pose={moving:0, forward:0, turn:0, steps:{x:0,z:1,pivot:0,phase:0,transfer:0}};
   let travel=0, jog=0, cadence=0;
   return (dt:number, stride:number, slip:number, turn:number, resting:boolean, calm=false) => {
     if(resting)travel=jog=cadence=pose.forward=pose.turn=0;
@@ -37,7 +37,7 @@ export function createTuriGait(walk:AnimationAction, run:AnimationAction, model?
     if(footwork)pose.steps=footwork(dt,pose.moving,!resting && !slip,calm);
     // Side steps have less travel per cycle on the measured boot paths.
     // Shorten the cycle, retaining the same upper cadence bound for sprints.
-    const metres=MathUtils.lerp(walkLength,runLength,jog)*(1-.36*pose.steps.x**2);
+    const metres=MathUtils.lerp(walkLength,runLength,jog)*strideRatio(pose.steps.x);
     const rate=Math.min(speed/metres,MathUtils.lerp(1.8,2.5,jog));
     cadence=travel ? MathUtils.damp(cadence,rate,28,dt) : 0;
     // A single clock keeps both feet and opposite arm swings in phase.
@@ -70,7 +70,7 @@ export function createTuriBrace(model:Group,bones:Map<string,Bone>) {
       for(const leg of legs)for(const {bone,rotation} of leg.joints)bone.quaternion.copy(rotation);
     },
     apply(low:number,step:Footwork){
-      const steering=Math.max(Math.abs(step.x),1-step.z,Math.abs(step.pivot));
+      const steering=Math.max(Math.abs(step.x),1-step.z,step.transfer);
       weight=Math.max(low,steering>.001 ? steering : 0);
       if(!weight)return;
       base.copy(hips.position);
@@ -81,11 +81,14 @@ export function createTuriBrace(model:Group,bones:Map<string,Bone>) {
       }
       model.worldToLocal(hips.getWorldPosition(point));
       // A wider lateral stance needs a little more leg reach.
-      point.y-=.09*low+.034*Math.abs(step.x)*(1-low);
+      // Shift the pelvis toward the planted foot, keeping the supporting
+      // knee soft enough to turn without stretching or lifting the sole.
+      point.x-=.024*step.transfer*Math.sin(step.phase);
+      point.y-=.09*low+(.034*Math.abs(step.x)+.014*step.transfer)*(1-low);
       hips.position.copy(hips.parent!.worldToLocal(model.localToWorld(point)));
       for(const {side,foot,toe,position,rotation,joints} of legs){
         if(steering>.001 && toe){
-          // Lowering the pelvis moved the toe only along the Y axis.
+          // The weight shift leaves each toe's local Z unchanged.
           const toeZ=model.worldToLocal(toe.getWorldPosition(point)).z;
           const twist=placeTuriBoot(step,model.worldToLocal(position),toeZ,side==='left'?1:-1);
           model.localToWorld(position);
