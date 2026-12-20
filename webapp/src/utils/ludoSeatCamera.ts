@@ -99,6 +99,31 @@ export function createLudoSeatCamera(
   }
   return {
     setRails,
+    /** The overhead orbit is fixed at yaw zero. Keep the bottom row above
+     * the local avatar at 86% height, including on a landscape phone. */
+    overheadFit(polar: number) {
+      let width = radius, front = radius, back = radius;
+      for (const point of rails) {
+        width = Math.max(width, Math.abs(point.x) + margin);
+        front = Math.max(front, point.z + margin);
+        back = Math.max(back, -point.z + margin);
+      }
+      const height = die * 2.2;
+      const vertical = Math.tan(MathUtils.degToRad(camera.fov / 2)) / camera.zoom;
+      const horizontal = vertical * Math.max(0.05, camera.aspect);
+      const sin = Math.sin(polar), cos = Math.cos(polar);
+      const bottom = 0.52, top = 0.9;
+      // Solve for the visible span at the nearest face. Keep a centered
+      // board in portrait, shifting up only when the bottom lane needs it.
+      const depth = Math.max(
+        camera.near + 0.02,
+        width / (horizontal * 0.97),
+        ((front + back) * cos + height * sin) / (vertical * (top + bottom)),
+        (back * cos + height * sin) / (vertical * top)
+      );
+      const targetZ = Math.max(0, front - depth * vertical * bottom / cos);
+      return { targetZ, minimum: depth + height * cos + (front - targetZ) * sin };
+    },
     interrupt,
     center() {
       interrupt();
@@ -192,16 +217,19 @@ export function createLudoSeatCamera(
           const nearTop = nearest * cos + above * sin;
           const nearBottom = nearest * cos - below * sin;
           const farTop = farthest * cos + above * sin;
+          // Leave the local roll and home pieces above the fixed avatar.
+          // Side and far rows can use the rest of the window.
+          const local = point.z > home.z + radius;
           minimum = Math.max(
             minimum,
             nearTop + right / 0.985,
-            nearBottom + bottom / 0.92,
+            nearBottom + bottom / (local ? 0.52 : 0.92),
             farTop + top / 0.92
           );
           distance = Math.max(
             distance,
             nearTop + right / 0.94,
-            nearBottom + bottom / 0.78,
+            nearBottom + bottom / (local ? 0.48 : 0.78),
             farTop + top / 0.78
           );
         }

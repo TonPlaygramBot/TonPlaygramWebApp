@@ -284,6 +284,11 @@ for (const [w, h] of [
       dice.position.copy(stop);
       const action = board.localToWorld(stop.clone());
       draw(action);
+      for (const x of [-1, 1]) for (const y of [-1, 1]) for (const z of [-1, 1]) {
+        const local = stops[0].clone().addScaledVector(new Vector3(x, y, z), die / 2);
+        const p = board.localToWorld(local).project(camera);
+        assert.ok(p.y > -0.52, 'local roll behind avatar: ' + p.toArray());
+      }
       for (const point of pads.flat()) {
         const base = board.localToWorld(point.clone());
         for (const y of [0.026, 0.108])

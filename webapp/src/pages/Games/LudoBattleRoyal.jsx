@@ -7381,7 +7381,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
 
   const userPhotoUrl = avatar || '/assets/icons/profile.svg';
 
-  const applyCameraViewMode = useCallback((nextIs2d) => {
+  const applyCameraViewMode = useCallback((nextIs2d, preserveZoom = false) => {
     const camera = cameraRef.current;
     const controls = controlsRef.current;
     const boardLookTarget = boardLookTargetRef.current;
@@ -7407,15 +7407,18 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
       cancelCameraFocusAnimation();
       cameraTurnStateRef.current.activePriority = -Infinity;
       cameraTurnStateRef.current.followObject = null;
-      const topDownTarget = new THREE.Vector3(0, arenaRef.current?.tableInfo?.surfaceY ?? boardLookTarget.y, 0);
-      const min2dDistance = CAMERA_BASE_RADIUS * CAMERA_2D_MIN_DISTANCE_FACTOR;
-      const max2dDistance = CAMERA_BASE_RADIUS * CAMERA_2D_MAX_DISTANCE_FACTOR;
-      const topDownDistance = getLudoOverheadDistance(camera.aspect);
-      const topDownOffset = new THREE.Vector3(0, topDownDistance, 0.0001);
-      const spherical = new THREE.Spherical().setFromVector3(topDownOffset);
-      spherical.radius = topDownDistance;
-      spherical.phi = clamp(spherical.phi, CAMERA_2D_TOPDOWN_MIN_POLAR, CAMERA_2D_TOPDOWN_MAX_POLAR);
-      camera.position.copy(topDownTarget).add(new THREE.Vector3().setFromSpherical(spherical));
+      const fit = cameraTurnStateRef.current.framing?.overheadFit(CAMERA_2D_TOPDOWN_MIN_POLAR);
+      const topDownTarget = new THREE.Vector3(
+        0, arenaRef.current?.tableInfo?.surfaceY ?? boardLookTarget.y, fit?.targetZ ?? 0
+      );
+      const min2dDistance = fit?.minimum ?? CAMERA_BASE_RADIUS * CAMERA_2D_MIN_DISTANCE_FACTOR;
+      const max2dDistance = Math.max(CAMERA_BASE_RADIUS * CAMERA_2D_MAX_DISTANCE_FACTOR, min2dDistance * 1.5);
+      // Keep the user's magnification relative to the playable bounds when
+      // the host rotates or a new table changes the dice lanes.
+      const topDownDistance = preserveZoom && controls.minDistance > 0
+        ? camera.position.distanceTo(controls.target) * min2dDistance / controls.minDistance
+        : Math.max(getLudoOverheadDistance(camera.aspect), min2dDistance * 1.08);
+      camera.position.setFromSphericalCoords(topDownDistance, CAMERA_2D_TOPDOWN_MIN_POLAR, 0).add(topDownTarget);
       controls.target.copy(topDownTarget);
       controls.enableRotate = false;
       controls.enablePan = false;
@@ -8442,7 +8445,8 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
 
     state.startPads = updatedPads;
     cameraTurnStateRef.current.framing?.setRails(dice, dice.userData.railPositions, updatedPads);
-  }, [activePlayerCount]);
+    if (saved3dCameraStateRef.current && overheadRef.current) applyCameraViewMode(true, true);
+  }, [activePlayerCount, applyCameraViewMode]);
 
   const configureDiceAnchors = useCallback(
     ({ dice, boardGroup, chairs, tableInfo } = {}) => {
@@ -9016,7 +9020,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       if (saved3dCameraStateRef.current && oldAspect !== camera.aspect) {
-        zoomDiceBoard(camera, controls, getLudoOverheadDistance(camera.aspect) / getLudoOverheadDistance(oldAspect));
+        applyCameraViewMode(true, true);
       } else if (overheadRef.current) {
         controls.update();
       }
@@ -9598,6 +9602,8 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         const action = moving ? followed.getWorldPosition(actionPoint) : view.currentTarget;
         framing.update(eye, boardLookTarget, action, arenaState?.tableInfo?.surfaceY ?? boardLookTarget.y,
           look, delta, reduced);
+      } else {
+        camera.updateMatrixWorld();
       }
       // Project badges and cast tap rays with the same view used for rendering.
       if (arenaState?.seatAnchors?.length && camera && !cinematic) {

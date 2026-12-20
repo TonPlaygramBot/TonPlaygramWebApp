@@ -7,6 +7,8 @@ import * as THREE from '../webapp/node_modules/three/build/three.module.js';
 import {OrbitControls} from '../webapp/node_modules/three/examples/jsm/controls/OrbitControls.js';
 import {ARENA_CAMERA_DEFAULTS} from '../webapp/src/utils/arenaCameraConfig.js';
 import {SEATED_PLAYER_VIEW} from '../webapp/src/utils/seatedPlayerView.ts';
+import {createLudoSeatCamera} from '../webapp/src/utils/ludoSeatCamera.ts';
+import {zoomDiceBoard} from '../webapp/src/utils/diceBoardGestures.mjs';
 
 function constants(file) {
   const source=readFileSync(new URL(file,import.meta.url),'utf8');
@@ -82,18 +84,49 @@ test('switching Ludo views during a turn cancels touch, restores the seat and re
     'CAM', 'LUDO_CAMERA_SEAT_LOCK_ENABLED'];
   const source = ludo.source.slice(ludo.source.indexOf('  const applyCameraViewMode ='),
     ludo.source.indexOf('  const players = useMemo', ludo.source.indexOf('  const applyCameraViewMode =')));
-  const toggle = vm.runInNewContext(source + '\nhandleToggleCamera2d', {
+  const framing = createLudoSeatCamera(camera, controls.target, ludo.get('BOARD_RADIUS'), ludo.get('DICE_SIZE'));
+  const board = new THREE.Group(), dice = new THREE.Group();
+  board.add(dice);
+  const rails = [[0, .60], [.628, 0], [0, -.60], [-.628, 0]].map(
+    ([x, z]) => new THREE.Vector3(x, .625, z)
+  );
+  framing.setRails(dice, rails, []);
+  const [toggle, fit] = vm.runInNewContext(source + '\n[handleToggleCamera2d, applyCameraViewMode]', {
     ...Object.fromEntries(constants.map(key => [key, ludo.get(key)])),
     THREE, useCallback: fn => fn, overheadRef, setIsCamera2d: value => ui.push(value),
     cameraRef: {current: camera}, controlsRef: {current: controls}, boardLookTargetRef: {current: target},
     cameraSeatLockPositionRef: {}, arenaRef: {current: {tableInfo: {surfaceY: 0.58}}},
     boardGesturesRef: {current: {cancel: () => releases++}}, saved3dCameraStateRef: {},
-    cameraTurnStateRef: {current: {}}, cancelCameraFocusAnimation() {}, cancelCameraViewAnimation() {}
+    cameraTurnStateRef: {current: {framing}}, cancelCameraFocusAnimation() {}, cancelCameraViewAnimation() {}
   });
   toggle();
   assert.equal(overheadRef.current, true);
   assert.ok(camera.position.y > position.y);
   assert.ok(controls.getPolarAngle() < 0.1);
+  zoomDiceBoard(camera, controls, 0.1);
+  for (const aspect of [390/844, 844/390, 1, 230/1024]) {
+    camera.aspect = aspect;
+    camera.updateProjectionMatrix();
+    fit(true, true);
+    camera.updateMatrixWorld();
+    assert.ok(Math.abs(controls.getDistance() - controls.minDistance) < 1e-7);
+    for (const rail of rails) {
+      for (const x of [-.027, .027]) for (const y of [-.027, .027]) for (const z of [-.027, .027]) {
+        const p = rail.clone().add(new THREE.Vector3(x, y, z)).project(camera);
+        assert.ok(Math.abs(p.x) < .97 && p.y > -.52 && p.y < .9 && Math.abs(p.z) < 1,
+          `cropped or under the local HUD at ${aspect}: ${p.toArray()}`);
+      }
+    }
+  }
+  zoomDiceBoard(camera, controls, 1.15);
+  rails[1].x = .88;
+  framing.setRails(dice, rails, []);
+  fit(true, true);
+  assert.ok(Math.abs(controls.getDistance() / controls.minDistance - 1.15) < 1e-7);
+  camera.updateMatrixWorld();
+  assert.ok(rails[1].clone().project(camera).x < .95);
+  fit(true);
+  assert.ok(controls.getDistance() > controls.minDistance, 'reset leaves room to pinch in');
   toggle();
   assert.equal(overheadRef.current, false);
   assert.equal(releases, 2);
