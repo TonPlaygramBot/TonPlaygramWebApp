@@ -60,7 +60,7 @@ export function startSession(config) {
     mode, config, hour, weather, tension,
     camera: startCamera(), director: startDirector(seed), crowd,
     field: mode==='free' ? createField(crowd) : null,
-    item: createInteraction(), action: false, guard: false, playerYaw: 0,
+    item: createInteraction(), calling: false, action: false, guard: false, playerYaw: 0,
     push: false, pushTime: 0, dash: 0, cooldown: 0, dashX: 0, dashY: 0, impact: 0, recovering: false,
     exhausted:false, target: { x: 0, z: -8 }, near: false, progress: 0, rounds: 0, relief: 0
   };
@@ -97,9 +97,20 @@ export function sessionMove(s, input, dt) {
   if (s.stamina > 22) u.recovering = false;
   u.guard = !!(active && input.guard && !u.dash);
   const wasActive = u.action;
+  // A tap can sustain one call, never a shove or a second call. A held
+  // button still works on approach. Use the last displayed circle on the
+  // initial edge and recheck the position after movement below.
+  const free = u.mode === 'free' && !s.tour?.contest?.zones[s.tour.district].owner;
+  const canCall = free && active && u.near && !u.guard && !u.dash &&
+    u.camera.kind !== 'overview' && !s.contact.risk && !s.duel.player.action &&
+    !s.art && !input.use && !input.art && !input.neon && !input.cheer &&
+    s.cheer.age < 0 && u.item.phase !== 'passing';
+  const stop = u.calling && input.actionTap;
+  if (!canCall || stop) u.calling = false;
+  else if (input.actionTap && !u.crowd.metrics.touching) u.calling = true;
   u.pushTime = Math.max(0, u.pushTime - dt);
-  u.push = active && input.action && !wasActive && !u.guard && !u.dash && !u.pushTime && s.stamina >= 12;
-  u.action = !!(active && input.action && !u.guard && !u.dash);
+  u.push = active && !stop && !u.calling && !!input.action && !wasActive && !u.guard && !u.dash && !u.pushTime && s.stamina >= 12;
+  u.action = !!(active && !stop && (u.calling || input.action) && !u.guard && !u.dash);
   if (u.action && !wasActive) s.events.push('rally');
   s.chanting = u.action && !u.pushTime;
   if (magnitude > .12 && !u.guard && !u.action && u.camera.kind !== 'first') {
@@ -111,11 +122,16 @@ export function sessionMove(s, input, dt) {
 
 function advanceObjective(s, u, dt) {
   // The halo follows the live meeting point, rather than a chapter stop.
-  u.target.x = u.director.focus.x + [-1.5, 2.6, 0][u.rounds % 3];
-  u.target.z = u.director.focus.z + 2.4;
+  if (!u.calling) {
+    u.target.x = u.director.focus.x + [-1.5, 2.6, 0][u.rounds % 3];
+    u.target.z = u.director.focus.z + 2.4;
+  }
   u.near = Math.hypot(s.player.x - u.target.x, s.player.z - u.target.z) <= 3.1;
   const metrics = u.crowd.metrics;
-  const leading = u.action && u.near;
+  if (u.calling && (!u.near || s.stagger || s.contact.risk || !u.action || s.stamina < 1)) {
+    u.calling = u.action = s.chanting = false;
+  }
+  const leading = u.action && u.near && !s.stagger && !s.contact.risk && u.camera.kind !== 'overview';
   const tone = u.director.event;
   const load = Math.min(3, metrics.contacts * 12 / u.config.count);
   const change = tone === 'clash' ? 4 : tone === 'calm' || tone === 'disperse' ? -4 : .45;
@@ -123,6 +139,7 @@ function advanceObjective(s, u, dt) {
     - (leading ? 3 : u.guard ? .6 : 0)));
   if (leading) u.progress += dt * (1 + Math.min(metrics.nearby, 4) * .12) / 3;
   if (u.progress >= 1) {
+    if (u.calling) u.calling = u.action = s.chanting = false;
     u.progress = 0;
     u.rounds++;
     s.resolve = bound(s.resolve + 14);

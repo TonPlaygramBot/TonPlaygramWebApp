@@ -22,3 +22,5 @@
 .rr-grid-go span{padding:4px 10px;border-radius:999px;background:#081925e8;color:#f2ffe4;font-size:clamp(10px,2.7vw,13px);letter-spacing:.07em}
 
 .rr-countdown[data-launch]{pointer-events:none}
+.rr-sector-panel>.rr-corner-cue{align-self:center;font-weight:800;letter-spacing:.35px;color:#d6f6ff;background:#0b1d2cec;padding:3px 7px;border-radius:6px}
+.rr-sector-panel>.rr-corner-cue[data-earned=true]{color:#b9f580}

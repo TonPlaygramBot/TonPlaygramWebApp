@@ -75,7 +75,7 @@ export function createCrowd(count = 60, seed = 27, tension = 45, district = 0, f
       duel: /** @type {import('./arcade.mjs').ArcadePose | undefined} */ (undefined),
       unit: /** @type {CrowdUnit} */ (unit), side, offset, depth, swayWidth: police ? layout.sway : .87,
       motion:free && police ? officerMotion(id,x,z) : undefined,
-      gait:police ? undefined : marcherGait(id,x,z),
+      gait:police ? undefined : marcherGait(id,x,z), travelling:false,
       postX:offset, postDepth:depth, stance:0,
       x, z, vx: 0, vz: 0, yaw: police ? Math.PI : 0,
       goal: { x, z }, phase: random() * Math.PI * 2, pace: 1.45 + random() * 1.15,
@@ -316,6 +316,26 @@ function respond(a, dt, busy) {
   }
 }
 
+// A stationary player can share a marcher's swaying destination. Ease the inward
+// component of that step down to zero, retaining sideways travel. This also
+// works while standing still, when the predictive passing plan has no speed
+// to work with. The normal body solver remains in charge of actual contact.
+function leaveRoom(a, frame, clearance, dt) {
+  const p=frame.player, x=a.x-p.x, z=a.z-p.z;
+  const d2=x*x+z*z;
+  if (d2>=1.52**2 || d2<.0001 || p.vx*p.vx+p.vz*p.vz>.48**2 ||
+      !openContact(frame.blockers,a,p)) return false;
+  const d=Math.sqrt(d2);
+  const radial=(a.vx*x+a.vz*z)/d;
+  const desired=clamp((clearance-d)*3,-1.08,.9);
+  if (radial<desired) {
+    const change=Math.min(15*dt,desired-radial)/d;
+    a.vx+=change*x;
+    a.vz+=change*z;
+  }
+  return true;
+}
+
 function move(a, frame, dt, free) {
   const duel = a.duel;
   const intent = duel?.brain;
@@ -409,7 +429,11 @@ function move(a, frame, dt, free) {
   const lateral=passing*(yielding ? Math.min(1.95,pace*speed) : Math.min(1.28,gap*step*.72));
   a.vx += (dx * forward + lateral*plan.offsetX + (linked ? contact.stepX : 0) - a.vx) * blend;
   a.vz += (dz * forward + lateral*plan.offsetZ + (linked ? contact.stepZ : 0) - a.vz) * blend;
-  if ((passing || linked || diverted || waiting || a.careRest || light || bay || visiting || a.scattered || a.relocating || a.stance) && frame.blockers) limitStep(a,frame.blockers,dt);
+  // A side-step already in progress needs less room than an idle slot.
+  const room=bystander && mobile && !a.helper && !a.injury && !a.eyeSting && !a.careRest &&
+    !a.held && !a.distress && !a.scattered && !duel?.yieldTime &&
+    leaveRoom(a,frame,yielding && plan.task==='pass' ? .93 : 1.16,dt);
+  if ((room || passing || linked || diverted || waiting || a.careRest || light || bay || visiting || a.scattered || a.relocating || a.stance) && frame.blockers) limitStep(a,frame.blockers,dt);
   a.x += a.vx * dt;
   a.z += a.vz * dt;
   constrain(a, frame);
@@ -597,7 +621,7 @@ function meetPlayer(a, frame, metrics, responder, dt) {
   a.playerTouch = live;
 }
 
-function react(a, frame, dt) {
+function react(a, frame, dt, free) {
   const speed2 = a.vx * a.vx + a.vz * a.vz;
   const stress = a.touching ? 22 : a.distress ? 15 : a.danger < 2 ? 7 : 0;
   a.tension += (scale(frame.tension + stress - Math.min(6, a.neighbours)) - a.tension) * dt;
@@ -640,14 +664,22 @@ function react(a, frame, dt) {
   else if (a.chanting) change(a, 'chant');
   else if (a.bayIndex < 0 && (frame.event === 'gather' || frame.event === 'arrival')) change(a, 'gather');
   else change(a, speed2 > .08 ? 'walk' : 'idle');
+  // Keep the shoulders facing the gathering through shuffles. Let the reverse gait
+  // take a step back. Use separate start/stop speeds to avoid oscillation.
+  const ordinary=free && a.side>0 && !a.dispersing && !a.surge && !a.paired && !a.touching &&
+    !a.helper && !a.lightStep && !a.receiving && !a.together && a.supportFor<0 &&
+    !a.relocating && !a.injury && !a.eyeSting && !duel?.action && !duel?.brain?.looking;
+  a.travelling=ordinary && speed2>(a.travelling ? .58**2 : 1.04**2);
   const facing = a.lightStep && a.lightStep.end > frame.time && speed2 > .23 ? Math.atan2(-a.vx,-a.vz) :
     (a.receiving || a.supportFor>=0 || a.together) && !a.divert ? a.assistYaw :
     duel?.withdraw > 0 ? Math.PI : duel?.action ? -duel.facing : duel?.brain?.looking ? -duel.brain.heading :
     a.stance > .15 ? Math.PI : a.surge && a.challenge ? Math.atan2(a.x - a.nearX, a.z - a.nearZ) :
+    ordinary && !a.travelling ? -.34*a.vx :
     speed2 > .23 && !a.touching ? Math.atan2(-a.vx, -a.vz) :
     a.bayIndex >= 0 ? Math.PI-a.baySide*(.65+.26*Math.sin(frame.time+a.phase)) : a.side < 0 ? Math.PI : 0;
   const turn = facing - a.yaw;
-  a.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-6 * dt));
+  const angle=Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-6*dt));
+  a.yaw+=ordinary ? clamp(angle,-4.2*dt,4.2*dt) : angle;
 }
 
 export function stepCrowd(crowd, frame, dt) {
@@ -717,7 +749,7 @@ export function stepCrowd(crowd, frame, dt) {
     }
     meetPlayer(a, frame, metrics, responder, dt);
     constrain(a, frame);
-    react(a, frame, dt);
+    react(a, frame, dt, free);
     if (a.motion) stepOfficerMotion(a,frame.blockers?.contact,dt,frame.player);
     else if (a.gait) stepMarcherGait(a,dt);
     if (a.patient!==noPatient && !a.divert) {

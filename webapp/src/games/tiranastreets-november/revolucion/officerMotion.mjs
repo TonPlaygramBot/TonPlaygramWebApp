@@ -1,3 +1,5 @@
+import { stepLanding } from './castTiming.mjs';
+
 // Free Protest has a finite pool of detailed rigs. Keep stride, attention
 // and the short transition out of an encounter with the simulation actor.
 const ramp = value => {
@@ -12,7 +14,7 @@ const damp = (v,target,dt) => {
 export function officerMotion(id,x,z) {
   const offset = (id*.618034+.17)%1;
   return {
-    x,z, yaw:Math.PI, cycle:offset, stride:0, sprint:0, pivot:0, lateral:0, brace:0,
+    x,z, yaw:Math.PI, cycle:offset, stride:0, sprint:0, landing:0, lastStride:0, lastRun:0, pivot:0, lateral:0, brace:0,
     role:'watch', age:0, weight:0, facing:0, tracking:false, unwind:0, settle:0, offset, rest:.47+.22*offset
   };
 }
@@ -44,7 +46,10 @@ export function stepOfficerMotion(a,c,dt,player) {
   const busy = interrupted || v?.action;
   const pair=!busy && participant(a,c);
   // A district reset or collision correction must not manufacture a sprint.
-  const moving=grounded && dist<dt*7+.035 && dist>.00001;
+  const rebase=a.hidden || dist>dt*7+.035;
+  stepLanding(m,m.sprint,!rebase && !grounded,dt);
+  if (rebase) m.sprint=m.stride=m.lateral=m.pivot=m.settle=0;
+  const moving=grounded && !rebase && dist>.00001;
   const speed=moving ? Math.min(dist/dt,Math.hypot(a.vx,a.vz)+.3) : 0;
   const sin=Math.sin(a.yaw), cos=Math.cos(a.yaw);
   const side=moving ? (dx*cos-dz*sin)/dist : 0;
@@ -80,11 +85,14 @@ export function stepOfficerMotion(a,c,dt,player) {
   m.stride=grounded ? damp(m.stride,stride,dt) : 0;
   m.sprint=busy || pair ? 0 : damp(m.sprint,run,dt);
   m.brace=busy || pair ? 0 : damp(m.brace,braced,dt);
-  const pivot=Math.atan2(Math.sin(turn),Math.cos(turn))/(dt*5);
+  const pivot=rebase ? 0 : Math.atan2(Math.sin(turn),Math.cos(turn))/(dt*5);
   m.pivot+= (Math.min(1,Math.max(-1,pivot))-m.pivot)*(1-Math.exp(-9*dt));
   m.lateral+= (side*stride-m.lateral)*(1-Math.exp(-12*dt));
   if (moving) {
-    const distance = speed*dt / (1.18+.75*m.sprint+.13*m.offset);
+    // Shorter shuffling steps must cover less ground per cycle. Otherwise
+    // the officer slides on a nearly stationary foot during a slow return.
+    const length=(1.18+.75*m.sprint+.13*m.offset)*Math.max(.30,stride);
+    const distance=speed*dt/length;
     m.cycle=(1+m.cycle+(reverse ? -distance : distance))%1;
   }
 }

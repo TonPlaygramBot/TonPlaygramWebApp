@@ -262,3 +262,86 @@ it('raises both real Turi wrists smoothly to sync, while base foot placement sta
     neutral.actor.dispose();
   }
 },20_000);
+
+it('plants the supporting toe in both turning directions and matches lateral stride to pace',async()=>{
+  loadLocalAssets();
+  const {actor,point,step}=await avatar();
+  try{
+    const toes=['lefttoebase','righttoebase'];
+    for(const [speed,turn] of [[0,2.5],[0,-2.5],[0,.9],[0,-.9],[1.5,0],[-1.5,0]]){
+      for(let i=0;i<40;i++)step(0);
+      const previous=toes.map(point);
+      let slip=0, contacts=0;
+      for(let i=0;i<120;i++){
+        actor.group.rotation.y+=turn/60;
+        actor.group.translateX(speed/60);
+        step(Math.abs(speed));
+        for(const [j,key] of toes.entries()){
+          const toe=point(key), before=previous[j];
+          // Absolute ground-plane travel avoids cancellation when Turi
+          // skates in one direction and then pulls the boot back.
+          if(i>20 && toe.y<.069 && before.y<.069){
+            slip+=Math.hypot(toe.x-before.x,toe.z-before.z);
+            contacts++;
+          }
+          previous[j]=toe;
+        }
+      }
+      const label=`${speed} m/s, ${turn} rad/s`;
+      expect(contacts,label).toBeGreaterThan(60);
+      expect(60*slip/contacts,label).toBeLessThan(speed ? .45 : .21);
+    }
+  }finally{actor.dispose();}
+},30_000);
+
+it('holds a sidestep through duplicate frames and reverses a turn on the same support leg',()=>{
+  const model=new T.Group(), sample=createTuriFootwork(model), dt=1/120;
+  sample(dt,0,true,false);
+  for(let i=0;i<40;i++){
+    model.position.x+=.025;
+    sample(dt,1,true,false);
+    const duplicate=sample(dt,1,true,false);
+    if(i>25)expect(duplicate.x).toBeGreaterThan(.99);
+  }
+  for(let i=0;i<60;i++)sample(dt,0,true,false);
+  for(let i=0;i<40;i++){
+    model.rotation.y+=.03;
+    sample(dt,0,true,false);
+    sample(dt,0,true,false);
+  }
+  const before={...sample(0,0,true,false)};
+  expect(before.transfer).toBeGreaterThan(.99);
+  model.rotation.y-=.03;
+  const reversed=sample(dt,0,true,false);
+  expect(reversed.phase).toBeLessThan(before.phase);
+  expect(reversed.transfer).toBeGreaterThan(.99);
+  expect(sample(dt,0,true,true).transfer).toBe(0);
+  expect(sample(dt,0,false,false).transfer).toBe(0);
+});
+
+it('keeps Turi grounded through both call accents and releases the raised hand after an interruption',async()=>{
+  loadLocalAssets();
+  const {actor,point}=await avatar(), rest=await avatar();
+  try {
+    for(let i=0;i<40;i++) {
+      actor.animate(1/60,0,false);
+      rest.step(0);
+    }
+    const samples:number[]=[];
+    for(let i=0;i<=120;i++) {
+      actor.animate(1/60,0,true,false,-1,-1,-1,false,-1,false,0,-1,false,0,undefined,null,0,0,i/120);
+      rest.step(0);
+      if(i%30===0) samples.push(point('righthand').y-point('rightarm').y);
+      expect(point('righttoebase').distanceTo(rest.point('righttoebase'))).toBeLessThan(.035);
+    }
+    expect(Math.min(samples[1],samples[3])-samples[2]).toBeGreaterThan(.065);
+    for (let i=0;i<60;i++) {
+      actor.animate(1/60,0,false);
+      rest.step(0);
+    }
+    expect(point('righthand').distanceTo(rest.point('righthand'))).toBeLessThan(.025);
+  } finally {
+    actor.dispose();
+    rest.actor.dispose();
+  }
+},20_000);

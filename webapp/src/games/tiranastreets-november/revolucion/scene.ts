@@ -305,9 +305,25 @@ function buildMarch(
   scene.add(destination);
   const ring = disc(destination, gold, 1, .937);
   const zone = disc(destination, gold, .25);
+  // A single indexed ring fills with the same progress as the touch control.
+  const callArc = disc(destination, mint, 1, .948);
+  callArc.scale.setScalar(radius * .918);
+  callArc.rotation.y = Math.PI / 2;
   ring.scale.setScalar(radius);
   zone.scale.setScalar(radius);
-  const beacon = new THREE.Mesh(new THREE.OctahedronGeometry(.61), new THREE.MeshBasicMaterial({ color: gold }));
+  // One camera-facing marker. Its point is over the same world-space
+  // centre as the ground ring, even when looking back along the street.
+  const chevron = new THREE.Shape();
+  chevron.moveTo(-.4, .22);
+  chevron.lineTo(0, 0);
+  chevron.lineTo(.4, .22);
+  chevron.lineTo(.4, .08);
+  chevron.lineTo(0, -.16);
+  chevron.lineTo(-.4, .08);
+  chevron.closePath();
+  const beacon = new THREE.Mesh(new THREE.ShapeGeometry(chevron), new THREE.MeshBasicMaterial({
+    color: gold, side: THREE.DoubleSide, toneMapped: false
+  }));
   destination.add(beacon);
   const guide = new THREE.Mesh(new THREE.ConeGeometry(.35, .85, 4).rotateX(-Math.PI / 2),
     new THREE.MeshBasicMaterial({ color: gold }));
@@ -705,7 +721,8 @@ function buildMarch(
     turi.animate(dt, march.tour ? travel.stride : Math.min(1, speed / 7.6), cheer && showAge < 0, intro, tossAge, cheerAge, showAge, reduceMotion.matches,
       first ? -1 : march.slip.age, first || !!eyeView, brace ? .56 : hit ? .52 : contact.risk,
       -1,false,0, play && !equipped && !star && !duel.player.fall && !duel.player.reaction && !session?.item.carried
-        ? march.feedback : undefined, march.tour?.care, equipped || brace || star ? 0 : travel.lean);
+        ? march.feedback : undefined, march.tour?.care, equipped || brace || star ? 0 : travel.lean, 0,
+      session?.calling && !equipped && !star && !session.item.carried ? session.progress : -1);
     if (play) turi.arcade(duel.player, reduceMotion.matches, star, march.contact);
     if (tossAge >= 0 || session?.item.carried) scene.worldToLocal(turi.handPosition(palm));
     if (session) {
@@ -858,18 +875,25 @@ function buildMarch(
     zone.material.color.setHex(tint);
     beacon.material.color.setHex(tint);
     guide.material.color.setHex(tint);
-    destination.visible = !intro && !previewRows && !first && !ending;
+    const resolved = !!(march.tour && march.tour.contest?.zones[march.tour.district].owner);
+    destination.visible = !intro && !previewRows && !first && !ending && !resolved;
+    callArc.visible = !!session && session.progress > 0;
+    if (callArc.visible && session) {
+      const segments = Math.round(56 * Math.min(1, session.progress));
+      callArc.geometry.setDrawRange(0, 6 * segments);
+    }
+    zone.material.opacity = session?.calling ? .14 + .14 * session.progress : .25;
     ring.scale.setScalar(civic ? civicRadius : radius);
     zone.scale.copy(ring.scale);
     destination.position.set(target.x, 0, target.z);
-    beacon.visible = !near;
-    beacon.position.y = 3.3 + (calm ? 0 : Math.sin(time * 4) * .26);
-    beacon.rotation.y = time * 2;
-    halo.visible = session?.camera.kind !== 'first' && !intro && !previewRows && !first && !ending && slipView < .3;
+    beacon.visible = !near && session?.camera.kind !== 'overview';
+    beacon.position.y = 2.95 + (calm ? 0 : Math.sin(time * 3) * .09);
+    beacon.rotation.y = -yaw;
+    halo.visible = (!session || contact.risk > 0 || cheerAge >= 0) && session?.camera.kind !== 'first' && !intro && !previewRows && !first && !ending && slipView < .3;
     halo.material.color.setHex(contact.risk >= .3 ? 0xff3446 : contact.risk ? 0xff8a32 : gold);
     halo.position.set(p.x, .055, p.z);
     halo.scale.setScalar(.61 + (reduceMotion.matches ? 0 : cheerPulse(cheerAge) * .28));
-    guide.visible = !intro && !previewRows && !first && !ending && !near && slipView < .3;
+    guide.visible = destination.visible && !near && slipView < .3;
     const d = Math.max(.1, distance(p, target));
     guide.position.set(p.x + (target.x - p.x) / d * 2.45, .19, p.z + (target.z - p.z) / d * 2.45);
     guide.rotation.y = Math.atan2(p.x - target.x, p.z - target.z);

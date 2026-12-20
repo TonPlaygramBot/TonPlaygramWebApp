@@ -41,6 +41,7 @@ import { modes, preset, type SessionConfig } from './session.mjs';
 import { Setup, LiveHUD, sessionHUD, ballAvailable, type EventKey } from './SessionUI';
 import './originalGear.css';
 import { drawResponse, ResponseLens } from './ResponseLens';
+import './simplePlay.css';
 
 type Phase = 'loading' | 'briefing' | 'preview' | 'playing' | 'paused' | 'result' | 'error';
 type March = ReturnType<typeof begin>;
@@ -121,11 +122,18 @@ function hud(s: March) {
   };
 }
 
-function HoldButton({ sprint, guard, touch, label, active }: {
+function HoldButton({ sprint, guard, touch, label, active, progress }: {
+  progress?: number;
   sprint?: boolean; guard?: boolean; touch: (down: boolean, cancelled: boolean) => void; label: string; active?: boolean;
 }) {
   const hold = useHeldControl(touch);
-  return <button className={sprint ? 'rv-sprint' : guard ? 'rv-guard' : 'rv-action'} data-ready={active} {...hold}>
+  return <button type="button" onClick={e => {
+    // Keyboard/assistive activation doesn't send a captured pointer pair.
+    if (!e.detail && !guard && !sprint) { touch(true, false); touch(false, false); }
+  }} className={sprint ? 'rv-sprint' : guard ? 'rv-guard' : 'rv-action'} data-ready={active} {...hold}>
+    {progress != null && <svg className="rv-call-progress" viewBox="0 0 100 100" aria-hidden="true">
+      <circle cx="50" cy="50" r="47" pathLength="100" strokeDasharray={Math.round(progress*100)+' 100'} />
+    </svg>}
     {sprint ? <Footprints size={20} /> : guard ? <Shield size={18} /> : <Megaphone size={24} />}
     <span>{label}</span><kbd>{sprint ? 'Shift' : guard ? 'R' : 'E'}</kbd>
   </button>;
@@ -153,13 +161,14 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   const [attempt, setAttempt] = useState(0);
   const [browsing, setBrowsing] = useState(false);
   const [kitOpen, setKitOpen] = useState(false);
+  const [fullDeck, setFullDeck] = useState(false);
   const resumeMapAudio = useRef(false);
   const [phase, setPhase] = useState<Phase>('loading');
   const [preview, setPreview] = useState<1 | 2 | 3 | keyof typeof truckNames>(1);
   const previewRows = phase === 'preview' && typeof preview === 'number' ? preview : undefined;
   const previewTruck = phase === 'preview' && typeof preview === 'string' ? preview : undefined;
   const [demo, setDemo] = useState<TankReading[]>([]);
-  const [loading, setLoading] = useState('Loading Turi and the Tirana map');
+  const [loading, setLoading] = useState('Po ngarkohen Turi dhe harta e Tiranës');
   const [reload, setReload] = useState(0);
   const afterLoad = useRef<Phase>('briefing');
   const [muted, setMuted] = useState(false);
@@ -221,7 +230,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
     const frame = requestAnimationFrame(async () => {
       try {
         const street = await createStreet(element, signal, message => {
-          if (!signal.aborted) setLoading(message === 'City ready' ? 'Gathering the march' : message);
+          if (!signal.aborted) setLoading(message === 'City ready' ? 'Po mblidhet turma' : message);
         });
         if (signal.aborted) return street.dispose();
         scene.current = street;
@@ -269,7 +278,12 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
     setRelayClosed(true);
   }
 
+  function cancelCall() {
+    if (march.session?.calling) march.session.calling = march.session.action = march.chanting = false;
+  }
+
   function pause() {
+    cancelCall();
     clearRelayHold();
     setBrowsing(false);
     resistance.current.tap = resistance.current.held = false;
@@ -296,7 +310,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   function retryStreet() {
     if (march.session) pause();
     afterLoad.current = !march.session ? 'briefing' : march.outcome ? 'result' : 'paused';
-    setLoading('Loading Turi and the Tirana map');
+    setLoading('Po ngarkohen Turi dhe harta e Tiranës');
     setPhase('loading');
     setReload(n => n + 1);
   }
@@ -305,7 +319,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
     const street = scene.current;
     // Native modal input is inert. Stop fixed steps, world rendering and
     // the frame clock too, so reading a route cannot cost a gathering.
-    if (!street || phase === 'error' || phase === 'loading' || browsing) return;
+    if (!street || phase === 'error' || phase === 'loading' || browsing || kitOpen) return;
     let ticket = 0, previous = performance.now(), updated = 0;
     const draw = (now: number) => {
       const dt = Math.max(0, Math.min((now - previous) / 1000, .15));
@@ -504,6 +518,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   }
 
   function toggleView() {
+    cancelCall();
     clearRelayHold();
     if (march.tour?.report?.lens) {
       closeLens(march);
@@ -578,11 +593,19 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       window.removeEventListener('pagehide', pause);
       document.removeEventListener('visibilitychange', hidden);
     }
-    if (browsing) {
+    if (browsing || kitOpen) {
+      cancelCall();
       cancelArcade(march);
       resumeMapAudio.current = true;
       audio.enable(false);
-      return detachLifecycle;
+      const sheetKey = (e: KeyboardEvent) => {
+        if (e.code === 'KeyP') pause();
+      };
+      if (kitOpen) window.addEventListener('keydown', sheetKey);
+      return () => {
+        window.removeEventListener('keydown', sheetKey);
+        detachLifecycle();
+      };
     }
     if (resumeMapAudio.current) {
       resumeMapAudio.current = false;
@@ -705,10 +728,10 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       actionTap.current = false;
       touch.current = { x: 0, y: 0, action: false, tap: false, sprint: false };
     };
-  }, [playing, march, browsing, relay]);
+  }, [playing, march, browsing, relay, kitOpen]);
 
   const soundButton = <button className="rv-icon" aria-label={muted ? 'Enable sound' : 'Mute sound'}
-    onClick={() => { audio.enable(playing && muted); setMuted(!muted); }}>
+    onClick={() => { audio.enable(playing && !kitOpen && !browsing && muted); setMuted(!muted); }}>
     {muted ? <VolumeX size={20} /> : <Volume2 size={20} />}
   </button>;
   const lobby = <button className="rv-back" onClick={onExit} aria-label="Tirana 27 lobby">
@@ -720,6 +743,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   const liveTuri = livePlayer && !view.live?.city?.walking;
   const cheerLabel = view.cheer === 'spent' ? 'Next objective' : view.cheer === 'busy' ? 'Wait' : '+' + cheerBonus + (view.live ? 's sprint' : 's');
   const kit = !!view.arcade?.selected;
+  const simple = !!liveTuri && !fullDeck && !view.ride?.driving;
   const handsBusy = !!view.arcade?.action || march.session?.item.phase === 'passing';
   const artLocked = handsBusy || view.cheer === 'playing' || neonActive(view.neon);
   const classicActions = <div className="rv-quick">
@@ -751,7 +775,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
     <p lang="sq">Kit · Z për prekje, X për gurin, C për llastiqen me guralecë, G për Bloom, Y për fishekzjarrët dhe N për Flakën. Tërhiq Vepro për drejtimin. Me tastierë përdor Enter për veprimin, R për mbrojtje, Q për shmangie dhe T për ta hequr pajisjen.</p>
     <p lang="sq">Kur ke vend në inventar, afrohu te rrathët me ngjyrë për të marrë furnizime. Gjatë arrestimit prek ose mbaj Rezisto (H).</p>
   </div>;
-  return <main className="rv" data-kit-active={kit} aria-label="Tirana 27 Revolucion">
+  return <main className="rv" data-simple={simple} data-kit-active={kit} aria-label="Tirana 27 Revolucion">
     <div ref={host} className="rv-world" role="img" aria-label={previewTruck
       ? previewTruck === 'patrol' ? 'Two empty patrol cars with cracked glass' :
         previewTruck === 'leak' ? 'Water draining from two stopped trucks' :
@@ -769,7 +793,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         {soundButton}
       </div>
       <div className="rv-story">
-        <div className="rv-kicker"><img src="/assets/tirana-streets/revolucion/crest.svg" alt="" className="rv-crest" draggable={false} /> Tirana 27 &nbsp; / &nbsp; Single player</div>
+        <div className="rv-kicker"><img src="/assets/tirana-streets/revolucion/crest.svg" alt="" className="rv-crest" draggable={false} /> Tirana 27 &nbsp; / &nbsp; Një lojtar</div>
         <h1>Revolucion</h1>
         <Setup config={setup} select={setSetup} launch={() => launch()}
           challenge={<RelayEntry start={() => launch(true)} />}
@@ -820,14 +844,14 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       park={()=>{controls.current.drive=true;}}
       press={(key,on)=>{controls.current[key]=on;}}/>}
     {playing && march.session && view.live && !view.ride?.driving && <LiveHUD view={view.live} street={view.ride?.street} camera={march.session.camera}
-      controlsHidden={browsing || kitOpen} reporting={reporting} browse={active => { if (active) clearRelayHold(); setBrowsing(active); }} travel={travel} stamp={() => { controls.current.stamp = true; }} changeCamera={toggleView} queue={e => controls.current.event = e}
+      simple={simple} controlsHidden={browsing || kitOpen} reporting={reporting} browse={active => { if (active) clearRelayHold(); setBrowsing(active); }} travel={travel} stamp={() => { controls.current.stamp = true; }} changeCamera={toggleView} queue={e => controls.current.event = e}
       activity={relay && !browsing && !kitOpen && !view.live.report?.lens &&
         <RelayCard run={relay} view={relayView(relay,march)} hold={down => {relayHeld.current = down;}}
           retry={() => launch(true)} exit={closeRelay}/>}
       use={useBall} dodge={() => controls.current.dodge = true}
       tools={<>{soundButton}{pauseButton}</>}
       diagnostics={!view.live.city?.walking && <TankLevels trucks={view.trucks} />}>
-      {liveTuri && classicActions}
+      {liveTuri && !simple && classicActions}
       {view.bag && !view.live.report?.lens && <StreetBag bag={view.bag} select={kind=>{controls.current.streetItem=kind;}}
         mark={()=>{controls.current.mark=true;}}/>}
       {livePlayer && !view.live.report?.lens && !view.contact.risk && view.ride && <KartPrompt ride={view.ride} board={()=>{controls.current.drive=true;}}/>}
@@ -836,65 +860,68 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         <MovementStick fastInput className="rv-stick" label={view.live.camera === 'spectator' ? 'Move camera' : 'Move Turi'}
           disabled={false} deadzone={.08} claim={() => true} release={() => {}}
           move={(x, y) => { touch.current.x = x; touch.current.y = y; }} />
-        <HoldButton sprint label="Vrapo" touch={v => touch.current.sprint = v} />
+        {!simple && <HoldButton sprint label="Vrapo" touch={v => touch.current.sprint = v} />}
         {!view.live.city?.walking && view.live.camera !== 'spectator' && <>
           <HoldButton guard label="Mbrohu" active={view.live.guard} touch={v => controls.current.guard = v} />
-          <HoldButton label={view.live.push ? 'Shty' : 'Bashko'} active={view.live.near}
+          <HoldButton label={view.live.calling ? 'Ndalo' : view.live.push ? 'Shty' : 'Bashko'}
+            active={view.live.near || view.live.push} progress={view.live.calling ? view.live.progress : undefined}
             touch={(down,cancelled) => {
+              if (cancelled) cancelCall();
               touch.current.action = down;
               if (down || cancelled) touch.current.tap = down;
             }} />
         </>}
       </div>}
     </LiveHUD>}
-    {playing && !browsing && !surrender && (!march.session || livePlayer) && (
+    {playing && !browsing && !kitOpen && !surrender && (!march.session || livePlayer) && (
       view.contact.risk > 0 ? <ResistanceButton input={resistance.current} progress={view.contact.resistance} /> :
       view.contact.respite > 0 ? <div className="rv-released" role="status">U çlirove</div> : null)}
-    {playing && !surrender && view.arcade && <ArcadeBar story={false} view={view.arcade} camera={view.live?.camera} browsing={browsing} onSheetChange={setKitOpen}
+    {playing && !surrender && view.arcade && <ArcadeBar story={false} view={view.arcade} camera={view.live?.camera} browsing={browsing} onSheetChange={setKitOpen} simple={simple} fullDeck={fullDeck} setFullDeck={setFullDeck}
       send={command => {
         if (command.type !== 'select' || (!request.current && !controls.current.use))
           commandArcade(march,command);
       }}>
-      <OriginalGear march={march} disabled={handsBusy}
-        choose={choose} />
+      <OriginalGear march={march} disabled={handsBusy} choose={choose} />
     </ArcadeBar>}
     {(phase === 'paused' || phase === 'result') && march.session && view.live && <section className="rv-overlay">
       <div className="rv-panel rv-live-pause">
-        <div className="rv-kicker">{modes.free} · {phase === 'paused' ? 'Paused' : view.outcome === 'arrested' ? 'Encounter ended' : 'Gathering ended'}</div>
-        <h2>{cityResult ? won ? 'Protestuesit fituan Tiranën' : 'Policia fitoi Tiranën' : phase === 'paused' ? pausedTitle : view.outcome === 'arrested' ? 'Turi was arrested' : won ? 'Gathering complete' : view.outcome === 'dispersed' ? 'The crowd dispersed' : 'Time ran out'}</h2>
+        <div className="rv-kicker">{modes.free} · {phase === 'paused' ? 'Pushim' : view.outcome === 'arrested' ? 'Encounter ended' : 'Gathering ended'}</div>
+        <h2>{cityResult ? won ? 'Protestuesit fituan Tiranën' : 'Policia fitoi Tiranën' : phase === 'paused' ? pausedTitle : view.outcome === 'arrested' ? 'Turi u arrestua' : won ? 'Tubimi përfundoi' : view.outcome === 'dispersed' ? 'Turma u shpërnda' : 'Koha mbaroi'}</h2>
         {cityResult && view.outcome==='arrested' && <p lang="sq">Turi u arrestua.</p>}
         {board && <p lang="sq" className="rv-city-total">Protestuesit {view.live.city!.completed.length} · {board.police.length} Policia</p>}
-        {pausedView?.city?.walking ? <p>Health {pausedView.health} · Stamina {pausedView.stamina}</p> :
-          <p>{view.live.rounds} calls · {view.live.score} passes · {view.live.tension}% tension{view.live.pressure > 0 && ' · ' + view.live.pressure + '% pressure'}</p>}
+        {pausedView?.city?.walking ? <p>Shëndet {pausedView.health} · Energji {pausedView.stamina}</p> :
+          <p>{view.live.rounds} thirrje · {view.live.score} pasime · {view.live.tension}% tension{view.live.pressure > 0 && ' · ' + view.live.pressure + '% presion'}</p>}
         {phase === 'paused' && <>
           <div className="rv-resume-row">
-            <button className="rv-primary" onClick={start}><Play size={18} /> Resume</button>
+            <button className="rv-primary" onClick={start}><Play size={18} /> Vazhdo</button>
             {camera && framing && <button type="button" className="rv-reset-view" aria-describedby="rv-reset-tip"
               disabled={camera.pitch === framing.pitch && camera.zoom === framing.zoom}
               onClick={() => { resetCameraFraming(camera); setView(hud(march)); }}>
-              <RotateCcw size={16} aria-hidden="true" /> Reset view
+              <RotateCcw size={16} aria-hidden="true" /> Rivendos pamjen
             </button>}
           </div>
-          <p id="rv-reset-tip">Drag to look and pinch to zoom. Double-tap the scenery to reset tilt and zoom without changing direction.</p>
+          <p id="rv-reset-tip">Rrëshqit për të parë përreth. Prek dy herë për të kthyer kamerën në këndin dhe zmadhimin fillestar.</p>
           {view.live.care && view.live.recovering && <p lang="sq" className="rv-care">{view.live.care}</p>}
           <div className="rv-kit-help">
+            <label lang="sq"><input type="checkbox" name="fullDeck" checked={fullDeck}
+              onChange={e => setFullDeck(e.target.checked)}/> Shfaq të gjitha komandat</label>
             {march.session.mode === 'free' && <label><input type="checkbox" name="sharp" checked={quality === 'sharp'}
-              onChange={e => setQuality(saveStreetQuality(e.target.checked ? 'sharp' : 'auto'))}/> Sharp resolution</label>}
-            <label><input type="checkbox" checked={motion.shake} onChange={e => setMotion({...motion,shake:e.target.checked})}/> Contact shake</label>
-            <label><input type="checkbox" checked={motion.bob} onChange={e => setMotion({...motion,bob:e.target.checked})}/> Head bob</label>
+              onChange={e => setQuality(saveStreetQuality(e.target.checked ? 'sharp' : 'auto'))}/> Rezolucion i lartë</label>}
+            <label><input type="checkbox" checked={motion.shake} onChange={e => setMotion({...motion,shake:e.target.checked})}/> Dridhje në kontakt</label>
+            <label><input type="checkbox" checked={motion.bob} onChange={e => setMotion({...motion,bob:e.target.checked})}/> Lëkundje gjatë ecjes</label>
           </div>
           <details className="rv-instructions">
-          <summary>Controls and objectives</summary>
-          <p>V cycles cameras. Use I J K L to look around and + / − to zoom. Spectator moves the camera independently.</p>
-          <p>Tension tracks the whole gathering. Pressure shows how crowded it is around Turi. For first aid, follow the arrow to Parku Rinia and stand still for two seconds.</p>
+          <summary>Komandat dhe qëllimi</summary>
+          <p>Ndërro kamerën me V. Përdor I J K L për të parë përreth dhe + / − për zmadhim. Në pamjen Vëzhgo kamera lëviz lirshëm.</p>
+          <p>Tensioni tregon gjendjen e gjithë turmës. Presioni tregon sa i rrethuar është Turi. Për ndihmë ndiq shigjetën te Parku Rinia dhe ndalo për dy sekonda.</p>
           {board && <p lang="sq">Pala e parë që fiton {board.goal} zona fiton Tiranën. Mbaje grupin pranë rrethit. Kur njëra palë tërhiqet, tjetra fiton terren. Nëse Turi rrëzohet pa shëndet, humbet vendosmërinë ose arrestohet, policia fiton zonën e hapur.</p>}
-          <p>Tap Drive kart or press M near a kart. Steer with the stick or A/D. Use Gas or W to accelerate, S to reverse, Space to brake and R for a rear view. Park with M to rejoin a gathering.</p>
-          <p>Push the stick fully forward to sprint. Follow the arrow to the ring. Tap Push in contact. During an arrest, tap or hold Rezisto (H) to break free.</p>
-          <p>Hold E in the ring. F picks up, equips and passes the ball to the turquoise circle. Hold R to guard or tap Q to dodge.</p>
+          <p>Pranë një karti prek «Hip» ose shtyp M. Drejto me levën ose A/D, ec me W, kthehu mbrapsht me S, freno me Space dhe shiko pas me R. Për të zbritur shtyp M.</p>
+          <p>Shtyje levën deri në fund për të vrapuar. Në kontakt prek «Shty». Gjatë një ndalimi prek ose mbaj «Rezisto» (H).</p>
+          <p>Në rreth shtyp E një herë për thirrjen dhe përsëri për ta ndalur. Me F merr, mban dhe pason topin te rrethi i kaltër. Mbaj R për mbrojtje ose prek Q për shmangie.</p>
           {view.live.report && <p lang="sq">Prek Reportazh dhe zgjidh lagjen. Ndiq shigjetat deri te unaza, hap kamerën me O ose me prekje dhe mbaji të dyja pamjet në qendër. Albumi ruan rezultatin më të mirë për çdo lagje.</p>}
-          {view.live.city && <><p>Walk straight out of a gathering and enter the next one on foot. Districts is optional. On a marked route, follow the arrows and tap Join at the ring. Earn five points with Kit, lead two calls or combine a call with a pass or point.</p>
+          {view.live.city && <><p>Ec nga një zonë në tjetrën ose zgjidh një drejtim te Harta. Për të fituar zonën bëj dy thirrje, fito pesë pikë me pajisje ose kombino një thirrje me një pasim apo pikë.</p>
           <p lang="sq">Në rrugë hap çantën dhe zgjidh një pajisje. Lër tri shenja të ndryshme me butonin Shenjo ose B, të paktën 6 m larg njëra-tjetrës, për 4 sekonda sprint falas. Shenjat nuk konsumojnë rezervat.</p>
-          <p>While walking, face the passing Lancia and tap Ngjyros (F) three times for a four-second sprint boost. Hold Rezisto (H) during an arrest. Find the builder’s glove to clear the three mist pockets. A blue or violet cue marks a moving capsule. With the glove, tap Kap kapsulën as it arrives or Merr kapsulën inside its ring. Turn the camera and tap Lësho kapsulën for a sprint bonus. F also works.</p></>}
+          <p>Kur kalon Lancia, kthehu nga makina dhe prek «Ngjyros» (F) tri herë për katër sekonda sprint. Me dorezën e punës mund të kapësh kapsulën te shenja blu ose vjollcë. Kthe kamerën dhe prek «Lësho kapsulën» ose F për bonus sprinti.</p></>}
           {kitHelp}
           <GearBar equipped={view.equipped} armor={view.armor} detailed />
           </details>
@@ -903,8 +930,8 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
           onClick={()=>{ if (continueTour(march)) { setView(hud(march)); start(); } }}>
           <Footprints size={17}/> Vazhdo në qytet
         </button>}
-        <button className={phase === 'paused' || board ? 'rv-back' : 'rv-primary'} onClick={() => launch(!!relay)}><RotateCcw size={16}/>Restart simulation</button>
-        <button className="rv-back" onClick={briefing}><ArrowLeft size={16}/>Free Protest</button>
+        <button className={phase === 'paused' || board ? 'rv-back' : 'rv-primary'} onClick={() => launch(!!relay)}><RotateCcw size={16}/>Rifillo lojën</button>
+        <button className="rv-back" onClick={briefing}><ArrowLeft size={16}/>Tubim i lirë</button>
         {lobby}
       </div>
     </section>}

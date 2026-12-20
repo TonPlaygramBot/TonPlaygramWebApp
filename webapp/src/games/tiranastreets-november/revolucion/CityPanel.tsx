@@ -93,7 +93,7 @@ export function CityPanel({ view: v, choose, enter, leave, onBrowse, report, rep
       aria-expanded={open} onKeyDown={stopActivation} onClick={() => setOpen(true)}>
       {target && !arrived ? <Compass heading={v.heading} /> : <MapPin size={17} aria-hidden="true" />}
       <span><strong>{target?.short ?? (v.walking ? 'Explore' : current.short)}</strong>
-        <small>{arrived ? 'Arrived' : target ? meters(v.distance) : 'Districts'}</small>
+        <small>{arrived ? 'Arrived' : target ? meters(v.distance) : 'Harta'}</small>
         {target && !arrived && v.bend && v.bend.meters<80 &&
           <small className="rv-bend" lang="sq">{v.bend.direction} · {v.bend.meters} m</small>}
       </span>

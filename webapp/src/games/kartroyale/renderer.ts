@@ -3,6 +3,7 @@ import {DrivingLineLayer} from './DrivingLineLayer';
 import {sprintGuidance,sprintSplit,type SprintChoice,type SprintGuide} from './sprintGuidance.mjs';
 import {createCircuitPace,type PaceTrace,type PaceGap,type RecordEntry} from './circuitBook.mjs';
 import {recoveryWait} from './raceNavigation.mjs';
+import {createCornerStreak,type CornerCue,type CornerReport} from './cornerStreak.mjs';
 import {createGridLaunch, type GridLaunch} from './gridLaunch.mjs';
 import {createRivalRun,type RivalRun,type RivalRunStatus,type RivalRunReport} from './rivalRun.mjs';
 import {CityRelief} from '../tirana-east/CityRelief';
@@ -171,6 +172,7 @@ export interface Frame {
   tireDamage?: number;
   raceItemCues?: RaceItemCues;
   slipstream: number;
+  cornerCue?: CornerCue;
   rivalRun?: RivalRunStatus;
 }
 const LOCAL_POLISH=Object.freeze({localSteeringPolish:true});
@@ -182,6 +184,7 @@ const LOCAL_RIVAL_RUN=Object.freeze({...LOCAL_TRACK_RIVALS,noRaceItems:true,capt
 export interface Result {
   rivalRun?:RivalRunReport;
   cleanGridLaunch?: boolean;
+  corners?:CornerReport;
   recordedLaps?:GhostRecorder["review"];
   bestPace?:PaceTrace;
   localHighlights?:LocalRaceHighlightResult;
@@ -1347,10 +1350,13 @@ export class KartRenderer {
     this.drivingLine=undefined;
     this.lineMode='off';
   }
+  private corners?:ReturnType<typeof createCornerStreak>;
   private circuitPace?:ReturnType<typeof createCircuitPace>;
   followCircuitPace(entry?:RecordEntry){
-    if(this.state==='countdown'&&this.canRecordLocalHighlights()&&!this.branchSprint&&!this.openSprint)
+    if(this.state==='countdown'&&this.canRecordLocalHighlights()&&!this.branchSprint&&!this.openSprint){
       this.circuitPace=createCircuitPace(this.track,entry);
+      if(!this.rivalRun)this.corners=createCornerStreak(this.track);
+    }
   }
   enableLapGhost(){
     // Only the normal six-kart local start passes through followCircuitPace.
@@ -1416,6 +1422,7 @@ export class KartRenderer {
     }
     this.clearGhost();
     this.circuitPace=undefined;
+    this.corners=undefined;
     this.openSprint=undefined;this.branchSprint=undefined;this.localReplay=undefined;this.localHighlights=createLocalRaceHighlights();
     this.nightBoulevard=false;this.nightShowdown=undefined;this.nightShowdownCues=undefined;
     this.combatEffects?.dispose();this.combatEffects=null;this.combat=null;
@@ -1593,6 +1600,7 @@ export class KartRenderer {
       rivalRun:this.rivalRun?.report(this.racers.some(r=>r.id===this.me&&r.finished),
         standings(this.racers).findIndex(r=>r.id===this.me)+1),
       cleanGridLaunch:this.gridLaunchApplied,
+      corners:this.corners?.report(),
       bestPace:this.circuitPace?.best,
       recordedLaps:!this.network && !this.timeTrial ? this.ghostRecorder?.review : undefined,
       localHighlights:localHighlights??undefined,
@@ -1824,6 +1832,7 @@ export class KartRenderer {
                   : !this.timeTrial&&!this.captainDuel&&!this.combat&&!this.actionCareer
                     ? this.rivalRun?LOCAL_RIVAL_RUN:LOCAL_TRACK_RIVALS : LOCAL_POLISH
               );
+            if(this.corners&&me&&!this.network&&!this.rivalRun)this.corners.step(me,STEP);
             if(this.rivalRun&&me){
               const energy=this.rivalRun.step(me,this.racers,STEP);
               if(energy)me.boost=Math.min(100,me.boost+energy);
@@ -2127,6 +2136,7 @@ export class KartRenderer {
             raceItem: me.raceItem, itemShield: me.itemShield, tireDamage: me.tireDamage,
             raceItemCues: !this.practice && !this.freeDriving && !this.timeTrial && !this.combat && !this.rivalRun ? getRaceItemCues(me,this.racers,this.time) : undefined,
             careerSupplies: !this.network&&this.streetSupplies?{...this.streetSupplies}:undefined,
+            cornerCue:this.practice||this.network?undefined:this.corners?.cue(),
             rivalRun:this.rivalRun?.status(),
             slipstream: me.slipstream || 0
           });

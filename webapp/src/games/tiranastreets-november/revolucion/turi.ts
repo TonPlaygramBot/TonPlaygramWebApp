@@ -337,9 +337,9 @@ function player(gltf: GLTF, original: boolean) {
         state?.contactSpan && state.reaction || contact && contact.releasedId >= 0 && contact.respite > .65)
       fitCuffs(1.08,false,0);
   }
-  let lift = 0, scanWeight = 0;
+  let lift = 0, scanWeight = 0, callWeight = 0, callBeat = 0;
   function animate(dt: number, stride: number, rally: boolean, briefing = false, tossAge = -1, cheerAge = -1, showAge = -1, reduced = false, slipAge = -1, firstPerson = false, risk = 0, slingAge = -1, tall = false, lookPitch = 0, feedback?: ReturnType<typeof createResponse>,
-    care?: ReturnType<typeof import('./recovery.mjs').createCondition> | null, turnLean = 0, signalScan = 0) {
+    care?: ReturnType<typeof import('./recovery.mjs').createCondition> | null, turnLean = 0, signalScan = 0, callProgress = -1) {
     extra.restore();
     seatPose.restore();
     const slip = reduced ? 0 : slipWeight(slipAge);
@@ -410,6 +410,12 @@ function player(gltf: GLTF, original: boolean) {
       return;
     }
     lift = THREE.MathUtils.damp(lift, rally && !painting ? 1 : 0, 12, dt);
+    // Anchor the two accents to earned progress. Don't restart a looping
+    // cheer when the render rate changes or a partially completed call resumes.
+    const speaking = callProgress >= 0 && rally && !painting && !firstPerson && !reduced &&
+      !briefing && !slip && !risk && !pose && !inflatable.visible;
+    callWeight = THREE.MathUtils.damp(callWeight, speaking ? 1 : 0, 11, dt);
+    if (speaking) callBeat = Math.sin(callProgress * Math.PI * 4 - Math.PI / 2);
     const raised = painting || pose > 0 ? 0 : Math.max(lift, raise);
     if (slip > 0) {
       const { open, brace, rise } = balance.apply(slipAge, slip);
@@ -422,12 +428,19 @@ function player(gltf: GLTF, original: boolean) {
       }
     }
     if (raised > .001) {
-      const wave = .46 + .065 * Math.sin(mixer.time * 6);
+      const voice = reduced || firstPerson || inflatable.visible ? 0 : callWeight;
+      const beat = voice * callBeat;
+      if (voice > .001) {
+        bones.get('spine1')!.rotateX(.035 * beat).rotateY(-.06 * voice);
+        bones.get('spine2')!.rotateZ(.045 * beat);
+        bones.get('neck')!.rotateX(-.03 * beat).rotateY(.05 * voice);
+      }
+      const wave = .46 + (1 - voice) * (reduced ? 0 : .065 * Math.sin(mixer.time * 6)) + .078 * beat;
       const bounce = .335 + .115 * cheerPulse(cheerAge);
       // The wide crowd salute is outside a portrait eye view. Keep the
       // inflatable in front of the shoulder and bob it to the same beat.
       if (firstPerson && inflatable.visible) reach('right', .105, bounce - .52, .50);
-      else reach('right', -.24, THREE.MathUtils.lerp(wave, bounce, raise), .13);
+      else reach('right', -.24 + .06 * voice, THREE.MathUtils.lerp(wave, bounce, raise), .13 + .08 * voice - .055 * beat);
       for (const { bone, base } of upperBody) bone.quaternion.slerp(base, 1 - raised);
     }
     if (inflatable.visible) {
