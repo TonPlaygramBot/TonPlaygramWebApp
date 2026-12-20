@@ -371,7 +371,7 @@ export class MappedBuildingCells {
    const finish=this.photoFacades ? facadeFinish(original,character,storeys[0]) || lowRiseFinish(original,storeys) : 0;
    const street=coping && storeys.length>1 && (finish&16) && streetLevelFit(original);
    for(const edge of edges){
-    const details:ReturnType<typeof reviewedFrontage> = original.reviewedWall!=null?reviewedFrontage(original,edge,storeys):gorenjeBalconyParts(original,edge,storeys,this.reviewedPaintResponse);
+    const details:ReturnType<typeof reviewedFrontage> = original.reviewedWall!=null?reviewedFrontage(original,edge,storeys,this.reviewedPaintResponse):gorenjeBalconyParts(original,edge,storeys,this.reviewedPaintResponse);
     if(details.length&&original.reviewedElevation!=null){
      balconyTrim.push(streetTrim(edge,base,details,this.reviewedPaintResponse));
      // Keep observed glazing inside its physical frame. Do not light trim,
@@ -386,6 +386,13 @@ export class MappedBuildingCells {
     }else for(const part of details){
      const box=new T.BoxGeometry(part.w,part.h,part.d);
      const trim=box.toNonIndexed();box.dispose();
+     if(part.surface===5||part.surface===6){
+      const uv=trim.getAttribute('uv'),normal=trim.getAttribute('normal');
+      for(let i=0;i<uv.count;i++)if(normal.getZ(i)>.9){
+       const u=uv.getX(i),v=uv.getY(i);
+       uv.setXY(i,...streetTrimUv(part.surface,part.surface===5?part.w*u:u,part.surface===5?part.h*v:v));
+      }
+     }
      trim.rotateY(edge.yaw).translate(edge.a[0]+edge.ux*part.u+edge.nx*part.z,base+part.y,edge.a[1]+edge.uz*part.u+edge.nz*part.z);
      const color=new T.Color(part.color),rgb=new Float32Array(trim.getAttribute('position').count*3);
      for(let i=0;i<rgb.length;i+=3){rgb[i]=color.r;rgb[i+1]=color.g;rgb[i+2]=color.b;}
