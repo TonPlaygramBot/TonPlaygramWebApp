@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { districts } from './cityWalk.mjs';
+import { createTruckLayBys, kuvendiDistrict, truckOnStreet } from './truckStreet.mjs';
 import type { VanState } from './parkedVan.mjs';
 import type { createWaterFleet } from './waterFleet';
 import type { createSupportFleet } from './supportFleet';
@@ -104,16 +105,30 @@ export function createDistrictFleet(
   }
 
   let staticDistrict: number | undefined;
+  let paving: ReturnType<typeof createTruckLayBys> | undefined;
   function update(streets: readonly Street[], eye: THREE.Vector3, elapsed: number, calm: boolean, travelling = false, activeDistrict = -1) {
     if (disposed) return;
     // The host hides this group at the start of each frame. A district with
     // no visible neighbours needs neither new matrices nor another bounds pass.
     const stationary = !travelling && !streets.length;
     if (stationary && activeDistrict === staticDistrict) {
-      group.visible = shadows.count > 0;
+      group.visible = shadows.count > 0 || !!paving?.mesh.visible;
       return;
     }
     staticDistrict = stationary ? activeDistrict : undefined;
+    // Only Free Protest draws this group. The same surface stays put in
+    // city space when a neighbouring gathering becomes the active street.
+    const bays = !travelling && activeDistrict===kuvendiDistrict
+      ? origin : streets.find(s=>s.index===kuvendiDistrict);
+    if (bays) {
+      if (!paving) {
+        paving = createTruckLayBys();
+        group.add(paving.mesh);
+      }
+      paving.mesh.visible = true;
+      paving.mesh.position.set(bays.x,bays.y,bays.z);
+      paving.mesh.rotation.y = bays.yaw;
+    } else if (paving) paving.mesh.visible = false;
     for (const mesh of batches) mesh.count = 0;
     let nearest: Street | undefined;
     let best = Infinity;
@@ -125,7 +140,7 @@ export function createDistrictFleet(
         nearest = street;
       }
       for (const t of street.trucks) {
-        if (t.offStreet || t.state === 'refill') continue;
+        if (!truckOnStreet(t)) continue;
         const pulse = calm ? 0 : .25 * Math.sin(elapsed * 5 + (t.model === 'black' ? 1.3 : 0));
         place(t,street,c,s,t.state === 'offline',pulse);
       }
@@ -134,7 +149,7 @@ export function createDistrictFleet(
       }
     }
     if (!travelling) park(activeDistrict,origin,1,0);
-    group.visible = shadows.count > 0;
+    group.visible = shadows.count > 0 || !!bays;
     for (const mesh of batches) {
       mesh.visible = mesh.count > 0;
       if (!mesh.visible) continue;
@@ -164,6 +179,7 @@ export function createDistrictFleet(
       disposed = true;
       group.removeFromParent();
       group.clear();
+      paving?.dispose();
       for (const mesh of batches) mesh.dispose();
       lampFinish.dispose();
     }
