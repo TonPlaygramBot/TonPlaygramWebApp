@@ -189,6 +189,18 @@ it('mounts Revolución Turi on each fitted seat and keeps both grips fixed to th
       expect(grip('left').distanceTo(left)).toBeLessThan(.001);
       expect(grip('right').distanceTo(right)).toBeLessThan(.001);
     }
+    // The acceleration pose has to clear both actual steering wheels.
+    wheel.rotation.z=0;
+    const pace={steering:0,speed:30,yaw:0,yawRate:0,acceleration:0};
+    driver.update(pace as any,2,false);
+    const relaxed=bone('head');
+    for(let i=1;i<=30;i++){
+      driver.update({...pace,boosting:true} as any,2+i/60,false);
+      expect(hips.distanceTo(bone('hips'))).toBeLessThan(.0001);
+      expect(grip('left').distanceTo(left)).toBeLessThan(.001);
+      expect(grip('right').distanceTo(right)).toBeLessThan(.001);
+    }
+    expect(bone('head').z-relaxed.z).toBeGreaterThan(.018);
     driver.dispose();
   }
 });

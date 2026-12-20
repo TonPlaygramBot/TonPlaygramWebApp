@@ -8,10 +8,18 @@ import {buildApexTerra} from './futureKits/apexTerra.mjs';
 const origin = new T.Vector3(0,1,0);
 const section=[[-.70,0],[.70,0],[1,.26],[1,.68],[.78,1],[-.78,1],[-1,.68],[-1,.26]];
 
+// Wheel centres in authored metres. The six body kits differ in overall
+// length. After uniform fitting their rear tyre edges sit just inside the
+// same 1.48 m collision footprint. Keep these sockets identical across LODs.
+const axleHalfSpan={
+ 'razor-01':.810,'ion-02':.803,'trail-03':.809,
+ 'aero-04':.799,'drift-05':.805,'forge-06':.802
+};
+
 export function buildFutureKart(id,low=false){
  const spec=FUTURE_KART_BY_ID.get(id);
  if(!spec)throw Error('Unknown concept kart '+id);
- const trail=spec.id==='trail-03', R=spec.radius;
+ const trail=spec.id==='trail-03', R=spec.radius, halfSpan=axleHalfSpan[id];
  const root=new T.Group();root.name=spec.name;
  root.userData={futureKart:id,family:id,units:'metres',wheelRadius:R,factoryFinish:true};
  const group=(name,parent,xyz=[0,0,0])=>{const g=new T.Group();g.name=name;g.position.fromArray(xyz);parent.add(g);return g;};
@@ -65,8 +73,8 @@ export function buildFutureKart(id,low=false){
    path('Bent chassis rails',[[side*.56,.17,-1.04],[side*.43,.18,-.55],[side*.38,.17,.50],[side*.56,.19,.90]],.024,frame);
    tube('Outer support rail',[side*.48,.17,-.59],[side*.46,.17,.5],.024,frame);
    tube('Seat support triangulation',[side*.35,.20,-.60],[side*.25,.61,-.54],.015,steel);
-   tube('Steering track rod',[side*.2,.25,.63],[side*.74,.23,.79],.013,alloy);
-   for(const z of [-.7,.70])tube('Stub axle brackets',[side*.37,.185,z],[side*.77,R,z],.025,frame);
+   tube('Steering track rod',[side*.2,.25,.63],[side*(halfSpan-.04),.23,.79],.013,alloy);
+   for(const z of [-.7,.70])tube('Stub axle brackets',[side*.37,.185,z],[side*(halfSpan-.01),R,z],.025,frame);
  }
  path('Low rear chassis protection',[[ -.62,.197,-.96],[-.56,.197,-1.18],[-.38,.197,-1.270],[.38,.197,-1.270],[.56,.197,-1.18],[.62,.197,-.96]],.021,frame);
  for(const z of [-.86,-.43,.36,.74])tube('Frame crossmember',[-.47,.185,z],[.47,.185,z],.022,frame);
@@ -92,11 +100,11 @@ export function buildFutureKart(id,low=false){
  for(const xyz of [[-.146,0,0],[.146,0,0],[0,-.111,0]])tube('Steering spoke',[0,0,0],xyz,.013,alloy,steer);
  box('Steering centre',[0,.004,.013],[.09,.077,.024],shell,steer);
  box('Race telemetry display',[0,.071,.025],[.109,.033,.022],display,steer);
- tube('Driven rear axle',[-.8,R,-.8],[.8,R,-.8],.019,steel);
+ tube('Driven rear axle',[-halfSpan,R,-.8],[halfSpan,R,-.8],.019,steel);
  for(const s of [-1,1])box('Rear bearing housing',[s*.43,R,-.8],[.075,.095,.105],alloy);
  for(const front of [true,false])for(const s of [-1,1]){
    const postfix=(front?'f':'r')+(s>0?'l':'r');
-   const z=front?.80:-.80,y=R,x=s*.78;
+   const z=front?.80:-.80,y=R,x=s*halfSpan;
    const steerNode=front?group('steer_'+postfix,body,[x,y,z]):body;
    const wheel=group('wheel_'+postfix,steerNode,front?[0,0,0]:[x,y,z]);
    const w=front?.242:.316;

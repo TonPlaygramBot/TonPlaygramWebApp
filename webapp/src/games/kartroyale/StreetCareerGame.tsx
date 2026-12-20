@@ -11,17 +11,21 @@ import { PracticeReport, SectorHud, type Attempt } from './SectorChallenge';
 import type { RecordedLap } from './ghostLap.mjs';
 import { DrivingLineControl, drivingLineKey, readDrivingLine } from './DrivingLineControl';
 import { CareerInRace, CareerLeague, nextEvent, RecoverButton, stages } from './CareerLeague';
-import { createHeldRaceInput } from './heldRaceInput.mjs';
+import { createHeldRaceInput, readSteeringProfile, steeringProfileKey } from './heldRaceInput.mjs';
+import { SteeringSetup } from './SteeringSetup';
 import {
   loadStreetCareer,
   normalizeStreetCareer,
   saveStreetCareer,
   finishStreetStage,
   stageUnlocked,
-  CAREER_PAINTS
+  CAREER_PAINTS,
+  RIBBON_PAINTS,
+  ribbonProgress,
+  type StreetStage
 } from './streetCareer.mjs';
 import { formatTime } from './career';
-import { Package, Pause } from 'lucide-react';
+import { Award, Package, Pause } from 'lucide-react';
 import './kart-controls.css';
 import './streetCareer.css';
 import './portraitRaceLayout.css';
@@ -33,6 +37,25 @@ const storage = () => {
     return undefined;
   }
 };
+type RaceSummary = {
+  id:string;
+  title:string;
+  detail:string;
+  next?:StreetStage;
+  report:TimingReport|null;
+  paint?:typeof RIBBON_PAINTS[number];
+};
+
+function RibbonMeter({stage,frame}:{stage:StreetStage;frame:Frame}) {
+  const {rank,condition,skill,met}=ribbonProgress(stage,frame.position,frame.health,frame.telemetry);
+  return <small className="sc-ribbon-meter" data-met={met} aria-label="Ribbon goals">
+    <Award size={13} aria-hidden="true"/>
+    <b data-met={rank}>{stage.target===1?'Win':'Top '+stage.target}</b>
+    <b data-met={skill}>Skill</b>
+    <b data-met={condition}>90% kart</b>
+  </small>;
+}
+
 export function StreetCareerGame({ onExit }: { onExit: () => void }) {
   const host = useRef<HTMLDivElement>(null),
     engine = useRef<KartRenderer | null>(null),
@@ -49,12 +72,13 @@ export function StreetCareerGame({ onExit }: { onExit: () => void }) {
   const [racing, setRacing] = useState(false),
     [paused, setPaused] = useState(false),
     [suppliesOpen, setSuppliesOpen] = useState(false),
-    [summary, setSummary] = useState<{id:string;title:string;detail:string;report:TimingReport|null}|null>(null),
+    [summary, setSummary] = useState<RaceSummary|null>(null),
     [practice,setPractice] = useState<Attempt|null>(null),
     [ghost,setGhost] = useState(()=>{
       try { return storage()?.getItem(timingPreference)==='on'; } catch { return false; }
     }),
-    [selected,select] = useState(()=>nextEvent(profile,'series')),
+    [selected,select] = useState(()=>stages.find(stage=>stage.id===profile.resume) ?? nextEvent(profile,'series')),
+    [steering,setSteering] = useState(readSteeringProfile),
     [line, setLine] = useState(readDrivingLine),
     [muted, setMuted] = useState(false),
     [camera, setCamera] = useState<'driver' | 'chase'>('driver');
@@ -98,7 +122,7 @@ export function StreetCareerGame({ onExit }: { onExit: () => void }) {
           }
         },
         (result: Result) => {
-          if (!alive || done.current || !active.current) return;
+          if (!alive || done.current || !active.current || result.trackId!==active.current) return;
           done.current = true;
           clear();
           sound.silence();
@@ -113,16 +137,21 @@ export function StreetCareerGame({ onExit }: { onExit: () => void }) {
           const me = result.racers.find(r=>r.id===result.playerId);
           const place = me?.finished ? 'P'+(result.racers.indexOf(me)+1)+' · '+formatTime(me.finishTime) : 'DNF';
           const challenge = !profileRef.current.challenges[stage.id] && out.profile.challenges[stage.id];
+          const ribbon = !profileRef.current.ribbons[stage.id] && out.profile.ribbons[stage.id];
+          const paint = ribbon ? RIBBON_PAINTS.find(p=>p.count===Object.keys(out.profile.ribbons).length) : undefined;
+          const previous = profileRef.current.best[stage.id], best = out.profile.best[stage.id];
+          const improvement = previous && best < previous ? ' · Best by '+formatTime(previous-best) : '';
+          const next = out.completed ? stages.find(s=>s.id===out.profile.resume && s.id!==stage.id) : undefined;
           const stored=persist(out.profile);
           const report=result.lapGhost
             ? finishCareerTiming(stored?storage():undefined,makeCareerCourse(stage.id),out.profile.loadout.kart,result)
             : null;
           setSummary({
-            id:stage.id,report,
+            id:stage.id,report,next,paint,
             title:`${out.completed ? 'Stage completed' : 'Stage not cleared'} · +${out.bonus} career XP`,
-            detail:`${stage.name} · ${place}${challenge?' · Skill earned':''}`
+            detail:`${stage.name} · ${place}${improvement}${challenge?' · Skill earned':''}${ribbon?' · Ribbon earned':''}`
           });
-          select(out.completed?nextEvent(out.profile,stage.series):stage);
+          select(next ?? stage);
           setRacing(false);
           setPaused(false);
           pausedRef.current = false;
@@ -138,6 +167,7 @@ export function StreetCareerGame({ onExit }: { onExit: () => void }) {
         .then(() => {
           if (alive) {
             game.setKart(profileRef.current.loadout.kart);
+            game.setColor(profileRef.current.loadout.paint);
             setReady(true);
           }
         })
@@ -317,6 +347,9 @@ export function StreetCareerGame({ onExit }: { onExit: () => void }) {
     onExit();
   };
   const supplyCount = (hud?.careerSupplies?.rocket ?? 0) + (hud?.careerSupplies?.shield ?? 0);
+  const ribbons = Object.keys(profile.ribbons).length;
+  const skills = Object.keys(profile.challenges).length;
+  const nextPaint = RIBBON_PAINTS.find(p=>ribbons<p.count);
   return (
     <main className="street-career" data-practice={!!practice} aria-label="Tirana Racing Streets career">
       <div className="sc-canvas" ref={host} />
@@ -340,7 +373,7 @@ export function StreetCareerGame({ onExit }: { onExit: () => void }) {
         <section className="sc-board">
           <div className="sc-progress-line">
             <span>{Object.keys(profile.completed).length}/{stages.length} races cleared</span>
-            <span>{Object.keys(profile.challenges).length} skills</span>
+            <span>{skills} {skills===1?'skill':'skills'}</span>
             <b>{profile.xp} XP</b>
           </div>
           {!saved && (
@@ -348,13 +381,33 @@ export function StreetCareerGame({ onExit }: { onExit: () => void }) {
               Device save unavailable. Progress remains only in this session.
             </p>
           )}
-          {summary && <div className="sc-summary" role="status">
-            <div><strong>{summary.title}</strong><span>{summary.detail}</span></div>
-            <button onClick={()=>start(summary.id)} disabled={!ready}>Retry</button>
-          </div>}
+          {summary && <section className="sc-summary" aria-label="Race result">
+            <div role="status"><strong>{summary.title}</strong><span>{summary.detail}</span></div>
+            {summary.paint && <button className="sc-paint-award"
+              disabled={profile.loadout.paint===summary.paint.paint}
+              onClick={()=>customize('paint',summary.paint!.paint)}>
+              <i style={{background:summary.paint.paint}}/>
+              {summary.paint.name} paint · {profile.loadout.paint===summary.paint.paint?'Equipped':'Equip'}
+            </button>}
+            <div className="sc-result-actions">
+              <button onClick={()=>start(summary.id)} disabled={!ready}>Retry</button>
+              {summary.next && <button className="sc-next-stage" onClick={()=>start(summary.next!.id)} disabled={!ready}>
+                Next · {summary.next.name}
+              </button>}
+            </div>
+          </section>}
           {summary?.report&&<TimingDebrief report={summary.report}
             circuit={stages.find(s=>s.id===summary.id)!.name} practice={practise}/>}
           <CareerLeague selected={selected} select={select} ready={ready} profile={profile} start={start}/>
+          <div className="sc-ribbon-card">
+            <Award size={20} aria-hidden="true"/>
+            <div>
+              <strong>{profile.ribbons[selected.id] ? 'Ribbon earned' : 'Earn a ribbon'} · {ribbons}/{stages.length}</strong>
+              <p>Meet the rank and skill goals with 90% kart condition or better in the same race.</p>
+            </div>
+            {nextPaint ? <span><i style={{background:nextPaint.paint}}/>{nextPaint.name} paint · {ribbons}/{nextPaint.count}</span>
+              : <span>All paints unlocked</span>}
+          </div>
           <TimingOption enabled={ghost} kart={profile.loadout.kart} id={selected.id} toggle={()=>{
             setGhost(!ghost);
             try { storage()?.setItem(timingPreference,ghost?'off':'on'); } catch { /* Session only */ }
@@ -395,6 +448,11 @@ export function StreetCareerGame({ onExit }: { onExit: () => void }) {
                 {CAREER_PAINTS.map((p, i) => (
                   <option value={p} key={p}>
                     {['Lime', 'Blue', 'Rose', 'Violet'][i]}
+                  </option>
+                ))}
+                {RIBBON_PAINTS.map(p=>(
+                  <option key={p.paint} value={p.paint} disabled={ribbons<p.count}>
+                    {p.name} · {p.count===1?'1 ribbon':p.count+' ribbons'}
                   </option>
                 ))}
               </select>
@@ -439,7 +497,7 @@ export function StreetCareerGame({ onExit }: { onExit: () => void }) {
           <div className="sc-stages">
             {stages.filter(s=>s.series===selected.series).map((s) => (
               <article key={s.id}>
-                <small>{s.series==='return'?'RETURN':s.series==='cup'?'ROUND':'STAGE'} {s.number} {profile.completed[s.id]&&'· CLEARED'}</small>
+                  <small>{s.series==='return'?'RETURN':s.series==='cup'?'ROUND':'STAGE'} {s.number} {profile.completed[s.id]&&'· CLEARED'} {profile.ribbons[s.id]&&'· RIBBON'}</small>
                 <h2>{s.name}</h2>
                 <p>
                   {s.target===1?'Win':'Top '+s.target} · {s.reward} XP bonus
@@ -475,7 +533,9 @@ export function StreetCareerGame({ onExit }: { onExit: () => void }) {
                 : `LAP ${hud?.lap || 1}/3 · P${hud?.position || 1}`}</strong>
               {practice
                 ? <span>{formatTime(hud?.practice?.elapsed||0)} · Target {formatTime(practice.entry.ghost.sectors[practice.sector-1])}</span>
-                : <span>{formatTime(hud?.time || 0)} · <abbr title="Kart condition">{Math.round(hud?.health ?? 100)}%</abbr></span>}
+                : <span>{formatTime(hud?.time || 0)} · <abbr title="Kart condition">{Math.floor(hud?.health ?? 100)}%</abbr></span>}
+              {!practice && hud && !hud.countdown && !profile.ribbons[selected.id] &&
+                <RibbonMeter stage={selected} frame={hud}/>}
             </div>
             {!paused && (
               <div className="sc-race-actions">
@@ -518,11 +578,13 @@ export function StreetCareerGame({ onExit }: { onExit: () => void }) {
             </div>
           </section>
           <KartControls
+            steeringProfile={steering}
             showPickups={!practice}
             hold={hold}
             release={release}
             disabled={paused}
             boost={hud?.boost || 0}
+            boostEvent={hud?.boostEvent}
             raceItem={hud?.raceItem}
             itemShield={hud?.itemShield} tireDamage={hud?.tireDamage}
             raceItemCues={hud?.raceItemCues}
@@ -550,6 +612,10 @@ export function StreetCareerGame({ onExit }: { onExit: () => void }) {
                   {muted ? 'UNMUTE' : 'MUTE'}
                 </button>
               </div>
+              <SteeringSetup mode={steering} select={mode=>{
+                setSteering(mode);
+                try { storage()?.setItem(steeringProfileKey,mode); } catch { /* Keep the session preference. */ }
+              }}/>
               {practice?<button onClick={()=>practise(practice.entry,practice.sector)}>RESTART SECTOR</button>:<>
               <DrivingLineControl mode={line} select={mode=>{
                 setLine(mode);

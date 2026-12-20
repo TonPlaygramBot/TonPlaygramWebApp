@@ -23,6 +23,32 @@ export function kartWheelRate(r:Racer,index:number,steer:number,radius:number,ce
   const slip=(!front&&!r.braking&&r.drifting&&speed>3)?1+.22*throttle:1;
   return rolling*(1-brake*(front?.48:1))*slip/Math.max(.1,number(radius,.28));
 }
+/** The race reports one impulse followed by a decaying value. Use the same
+ * one-shot compression/rebound curve on the sprung chassis and chase rig,
+ * even when the decaying samples arrive from a low-rate network host. */
+export class LandingResponse {
+  private age=1;
+  private strength=0;
+  private previous=0;
+  reset(contact=0) {
+    this.age=1;
+    this.previous=clamp(number(contact),0,1);
+  }
+  sample(r:Racer,dt:number,reduced:boolean) {
+    const contact=clamp(number(r.landingImpact),0,1);
+    if (reduced || r.airborne) this.reset(contact);
+    else if (dt>0) {
+      if(contact>this.previous+.08){
+        this.age=0;
+        this.strength=contact;
+      }
+      this.previous=contact;
+      this.age+=dt;
+    }
+    return this.age<.55 ? this.strength*Math.sin(this.age*22)*Math.exp(-this.age*8) : 0;
+  }
+}
+
 /** Smooth the shared contact-patch suspension for rendering. Race physics never
  * depends on render FPS; old snapshots retain the cosmetic fallback. */
 export class KartMotion {
@@ -35,9 +61,7 @@ export class KartMotion {
   readonly wheelAngles=[0,0,0,0];
   private wheelRates=[0,0,0,0];
   private initialized=false;
-  private landingAge=1;
-  private landingStrength=0;
-  private previousImpact=0;
+  private readonly touchdown=new LandingResponse();
   // Motion shared by the seat, wheels, exhaust and steering pivots.
   lift=0; deckPitch=0; tumble=0;
   pitch=0; roll=0; height=0; wheelSpin=0; leftSteer=0; rightSteer=0; boost=0;
@@ -61,17 +85,7 @@ export class KartMotion {
       this.lift+=clearance+.42*Math.sin(Math.PI*u);
     }
 
-    // Sample each landing once. landingImpact then decays over multiple ticks,
-    // so restarting a pulse for every positive sample would hold the chassis down.
-    const contact=clamp(number(r.landingImpact),0,1);
-    if(!airborne && !reduced && contact>this.previousImpact+.08){
-      this.landingAge=0;
-      this.landingStrength=contact;
-    }
-    this.previousImpact=contact;
-    this.landingAge=airborne||reduced?1:this.landingAge+dt;
-    const landing=this.landingAge<.55 ?
-      this.landingStrength*Math.sin(this.landingAge*22)*Math.exp(-this.landingAge*8) : 0;
+    const landing=this.touchdown.sample(r,dt,reduced);
     if(reduced){
       for(const spring of [this.pitchSpring,this.rollSpring,this.heightSpring]){
         spring.velocity=spring.position=0;

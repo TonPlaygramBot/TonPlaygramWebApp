@@ -350,3 +350,56 @@ it('opens Career replay on the comparison and sector shown in the debrief',async
     dialog.showModal=showModal;dialog.close=close;
   }
 });
+
+it('turns a complete ribbon attempt into an equippable paint and a one-tap follow-up race', async()=>{
+  await press(host.querySelector('.sc-cta'));
+  const live={lap:3,position:3,time:76,health:89.9,telemetry:{topSpeed:36}};
+  await act(async()=>harness.frame(live));
+  expect(host.querySelector('.sc-ribbon-meter').dataset.met).toBe('false');
+  expect(host.querySelector('.sc-race-progress abbr').textContent).toBe('89%');
+  await act(async()=>harness.frame({...live,health:90}));
+  expect(host.querySelector('.sc-ribbon-meter').dataset.met).toBe('true');
+  const result={playerId:'you',trackId:TRACKS[0].id,racers:[
+    {id:'you',finished:true,finishTime:88,health:90,telemetry:live.telemetry}
+  ]};
+  await act(async()=>harness.finish(result));
+  const read=()=>JSON.parse(localStorage.getItem(STREET_CAREER_KEY));
+  expect(read().xp).toBe(250);
+  expect(host.querySelector('.sc-summary').textContent).toContain('Ribbon earned');
+  await press(host.querySelector('.sc-paint-award'));
+  expect(read().loadout.paint).toBe('#ff651d');
+  expect(host.querySelector('.sc-paint-award').disabled).toBe(true);
+  await press(host.querySelector('.sc-next-stage'));
+  expect(harness.game.setColor).toHaveBeenLastCalledWith('#ff651d');
+  expect(harness.game.startStreetCareer).toHaveBeenLastCalledWith(
+    TRACKS[1].id,'pro',expect.objectContaining({paint:'#ff651d'})
+  );
+  // A late callback from the previous track must not end the new race.
+  await act(async()=>harness.finish(result));
+  expect(host.querySelector('.sc-hud')).not.toBeNull();
+});
+
+it('returns to the next unlocked City Cup race on remount',async()=>{
+  await press(host.querySelectorAll('.sc-series button')[2]);
+  await press(host.querySelector('.sc-cta'));
+  await act(async()=>harness.finish({
+    trackId:'cup-llagami',playerId:'you',
+    racers:[{id:'you',finished:true,finishTime:100,health:70}]
+  }));
+  await act(async()=>root.render(<StreetCareerGame key="again" onExit={()=>{}}/>));
+  expect(host.querySelector('.sc-selected h2').textContent).toContain('Babë Rexha');
+  expect(host.querySelector('.sc-cta').disabled).toBe(false);
+  expect(host.querySelector('.sc-summary')).toBeNull();
+});
+
+it('offers the shared steering preferences during pause and releases held keys', async()=>{
+  await press(host.querySelector('.sc-cta'));
+  await act(async()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:'a'})));
+  expect(harness.game.input.steer).toBe(-1);
+  await press(label('Pause race'));
+  await press(host.querySelector('[role=switch][aria-label="Gas with steering"]'));
+  await press(button('CONTINUE'));
+  expect(harness.game.input.steer).not.toBe(-1);
+  await press(label('Pause race'));
+  expect(host.querySelector('[role=switch][aria-label="Gas with steering"]').checked).toBe(true);
+});

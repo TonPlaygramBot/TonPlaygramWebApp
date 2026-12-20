@@ -5,13 +5,24 @@ import {RACING_CLEARANCE_VERSION} from './racingDimensions.mjs';
 import {circuitSides} from './trackEdges.mjs';
 import {placeRaceStartGrid} from './raceStartGrid.mjs';
 import { WORLD } from './racingWorld.mjs';
+
+// City, career and local Cup events all reference the same immutable snapshot.
+// Keep one source width index, but never share the catalog-specific track cache.
+const edgeKey=(a,b)=>[a.join(','),b.join(',')].sort().join('|');
+let widthIndex;
+function roadWidthIndex(){
+ if(!widthIndex){
+   const widths=new Map();
+   for(const road of WORLD.roads)widths.set(edgeKey(road.a,road.b),road.w);
+   widthIndex=widths;
+ }
+ return widthIndex;
+}
+
 /** Pre-authored source-backed routes. Browser and server use identical geometry. */
 export function buildRaceCatalog(legacy,routes,districtRoutes=[],additionalRoutes=[]){
  const diagnostics=[],cache=new Map();
- // District extensions retain the six map/save IDs and the shared street graph.
- // Build once per revision; geometry never changes during a running race.
- const edgeKey=(a,b)=>[a.join(','),b.join(',')].sort().join('|');
- const roads=new Map(WORLD.roads.map(r=>[edgeKey(r.a,r.b),r.w]));
+ const roads=roadWidthIndex();
  const widthsFor=route=>route.points.map((p,i)=>{
     const width=roads.get(edgeKey(p,route.points[(i+1)%route.points.length]));
     if(!width)throw Error(`Race route left the shared Tirana street network (${route.id}, segment ${i})`);

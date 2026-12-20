@@ -57,7 +57,10 @@ export function driveMix(frame: Frame, player?: Racer) {
   const gas = unit(finite(frame.throttle));
   const revs = Math.min(10800, Math.max(1900, finite(frame.powertrain?.rpm) || 1900 + speed * 180));
   const rpm = frame.countdown ? 2200 + gas * 3200 : revs;
-  const load = running ? gas * (electric || !frame.powertrain?.shift ? 1 : .35) : 0;
+  // The last part of a shift feeds the exhaust back in. Revs on the
+  // starting grid raise intake pressure even though the wheels are locked.
+  const shift = electric ? 0 : unit(finite(frame.powertrain?.shift) / .085);
+  const load = !enabled ? 0 : running ? gas * (1 - .76 * shift) : electric ? 0 : gas * .64;
   const surge = running && (!!player?.boosting || frame.turbo > 0);
   const draft = unit(finite(frame.slipstream) / 1.5);
   const contact = running && !frame.airborne && speed > .2;
@@ -95,18 +98,34 @@ export function driveMix(frame: Frame, player?: Racer) {
 /** Positive pan is camera right. Approach raises pitch, departure lowers it. */
 export function rivalMix(player: Racer, rival: Racer) {
   const dx = rival.x - player.x, dz = rival.z - player.z;
-  const distance = Math.hypot(dx, dz);
+  const height = finite(rival.groundY) + finite(rival.jumpHeight)
+    - finite(player.groundY) - finite(player.jumpHeight);
+  const distance = Math.hypot(dx, dz, height);
   const cos = Math.cos(finite(player.yaw)), sin = Math.sin(finite(player.yaw));
-  const speed = finite(rival.speed), heading = finite(rival.yaw);
-  const vx = speed * Math.sin(heading) - finite(player.speed) * sin;
-  const vz = speed * Math.cos(heading) - finite(player.speed) * cos;
+  // Body yaw is the listener's orientation, but a drifting kart travels
+  // along velocityYaw. Only the motion along the sightline bends pitch.
+  const speed = finite(rival.speed), heading = finite(rival.velocityYaw ?? rival.yaw);
+  const travel = finite(player.velocityYaw ?? player.yaw);
+  const vx = speed * Math.sin(heading) - finite(player.speed) * Math.sin(travel);
+  const vz = speed * Math.cos(heading) - finite(player.speed) * Math.cos(travel);
   const closing = -(vx * dx + vz * dz) / Math.max(1, distance);
-  const pitch = motorFamily(rival.kartId) === 'electric'
+  const family = motorFamily(rival.kartId);
+  const pitch = family === 'electric'
     ? 46 + Math.abs(speed) * 7
     : (finite(rival.powertrain?.rpm) || 2000 + Math.abs(speed) * 180) / 60;
+  // A close pass has a short, directional air rush. Ignore stacked roads
+  // and side-by-side cars holding the same pace. This continuous envelope
+  // also works across sparse network snapshots without a crossing trigger.
+  const sweep = unit((Math.hypot(vx, vz) - 2) / 15);
+  const proximity = unit(1 - distance / 11);
+  const rush = .22 * sweep * proximity ** 2 * unit(1 - Math.abs(height) / 3);
+  const brightness = family === 'electric' ? 1.4 : family === 'touring' ? 3.2
+    : family === 'cross' ? 4.8 : 6.4;
   return {
-    pan: clampPan((-dx * cos + dz * sin) / 6),
+    pan: clampPan((-dx * cos + dz * sin) / Math.max(2.5, distance * .62)),
     pitch: pitch * (1 + .14 * clampPan(closing / 34)),
+    rush, rushHz: 570 + 630 * proximity + 420 * clampPan(closing / 20),
+    cutoff: 165 + pitch * brightness * (.54 + .46 * unit(finite(rival.throttle))),
     volume: .066 * unit(1 - distance / 38) ** 2 * unit(Math.abs(speed) / 6)
   };
 }

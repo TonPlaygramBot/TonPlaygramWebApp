@@ -34,11 +34,13 @@ export function buildApexTerra(id,k){
  const black=k.m('06 Integral dark housing','#272a26',.19,.63);
  const inset=k.m('06 Graphite grille and seals','#343734',.28,.67);
  // Straight shoulders and a clipped edge distinguish this utility chassis.
- k.loft('06 square-shouldered angular bonnet',[[.25,.217,.235,.445],[.52,.239,.215,.435],[.81,.23,.186,.359],[1.062,.205,.169,.280],[1.152,.169,.17,.235]],bronze);
+ k.loft('06 square-shouldered angular bonnet',[
+  [.25,.101,.235,.445],[.52,.108,.215,.435],[.84,.11,.186,.349],
+  [.9,.226,.177,.332],[1.062,.205,.169,.280],[1.152,.169,.17,.235]],bronze);
  k.loft('06 black nose grille surround',[[1.098,.197,.159,.232],[1.166,.182,.156,.231],[1.195,.143,.16,.218]],black);
  for(let i=0;i<(k.low?4:7);i++){
   const z=.58+i*.042, y=.435-(z-.52)*.27;
-  k.box('06 upper slotted grille',[0,y+.003,z],[.25,.012,.016],inset);
+  k.box('06 upper slotted grille',[0,y+.003,z],[.155,.012,.016],inset);
  }
  for(const s of [-1,1]){
   k.loft('06 thick olive nose cheeks',[[.29,.105,.225,.343,s*.31],[.58,.118,.191,.323,s*.34],[.93,.107,.166,.252,s*.34],[1.13,.077,.155,.199,s*.27]],olive);
@@ -51,7 +53,8 @@ export function buildApexTerra(id,k){
   k.path('06 silver battery carry handle',[[s*.441,.728,-1.083],[s*.442,.769,-1.048],[s*.441,.765,-.885],[s*.442,.728,-.850]],.011,steel);
   if(!k.low){
    for(let j=0;j<6;j++)k.box('06 battery cooling vanes',[s*.595,.540,-1.09+j*.049],[.022,.099,.017],inset);
-   for(const z of [.45,.97])k.tube('06 bronze panel fastener',[s*.205,.288+(1-z)*.255,z],[s*.205,.298+(1-z)*.255,z],.008,steel);
+   for(const [x,y,z] of [[.070,.437,.45],[.158,.310,.97]])
+    k.tube('06 bronze panel fastener',[s*x,y,z],[s*x,y+.01,z],.008,steel);
   }
  }
  k.tube('06 uninterrupted front bumper',[ -.128,.267,1.267],[.128,.267,1.267],.023,steel);

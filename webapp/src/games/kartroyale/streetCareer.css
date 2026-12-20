@@ -168,3 +168,75 @@
 }
 .sc-pause-options { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .sc-pause p { margin: 0; font-size: 12px; }
+
+/* Keep the rank, skill and kart target beside the timer and outside the racing line. */
+.sc-ribbon-meter {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  color: #ccdadf;
+}
+.sc-ribbon-meter b { white-space: nowrap; font-weight: 650; }
+.sc-ribbon-meter b[data-met=true] { color: #b9ff48; }
+.sc-ribbon-meter b[data-met=true]::before { content: "✓ "; }
+.sc-ribbon-meter[data-met=true] svg { color: #ffd37a; }
+.street-career .sc-summary {
+  flex-direction: column;
+  align-items: stretch;
+  background: #133748;
+  border: 1px solid #34878b;
+}
+.sc-result-actions { display: flex; gap: 8px; }
+.sc-result-actions button { flex: 1; font-weight: 750; font-size: 13px; }
+.sc-result-actions button + .sc-next-stage {
+  flex: 2;
+  background: #b9ff48;
+  border-color: #b9ff48;
+  color: #092415;
+}
+.street-career .sc-paint-award, .sc-ribbon-card span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-weight: 700;
+  color: #ffdb96;
+}
+.street-career .sc-paint-award { background: #102635; border-color: #887047; }
+.street-career .sc-paint-award:disabled { opacity: 1; border-color: transparent; }
+.sc-paint-award i, .sc-ribbon-card i {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 1px solid #fff6;
+}
+.sc-ribbon-card {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 5px 9px;
+  font-size: 12px;
+  margin: 10px 0;
+  padding: 10px 0;
+  border-bottom: 1px solid #c9f3f920;
+}
+.sc-ribbon-card svg, .sc-ribbon-card strong { color: #ffdb96; }
+.sc-ribbon-card p { color: #c3d9e5; margin: 3px 0 0; line-height: 1.4; }
+.street-career .sc-pause .kr-setting {
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 44px;
+  font-size: 13px;
+}
+.street-career .sc-pause .kr-setting small { display: block; color: #c2d7ce; }
+.street-career .sc-pause input[type=checkbox] { min-width: 20px; height: 20px; accent-color: #b9ff48; }
+@media (max-width: 479px) {
+  .sc-ribbon-card div { display: contents; }
+  .sc-ribbon-card p { grid-column: 2 / -1; grid-row: 2; }
+}
+@media (max-height: 480px), (max-width: 335px) {
+  .sc-ribbon-meter { display: none; }
+}

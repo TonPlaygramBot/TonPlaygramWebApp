@@ -530,3 +530,36 @@ it('presents a recovered kart and its chase camera at the new pose on the very f
  advance(.1);
  expect(reset).toHaveBeenCalledOnce();
 });
+
+it('sets up each Cup leg, preserves driver identity on a reversed grid and restores normal races',async()=>{
+ const {CUP_GRID,CUP_STAGES}=await import('./tiranaCup.mjs');
+ const rounds:{trackId:string;order:string[]}[]=[];
+ let initial:unknown;
+ for(const [index,stage] of CUP_STAGES.entries()){
+  game.startTiranaCup(rounds);
+  expect(game.track.id).toEqual(stage.id);
+  expect(game.track.lapLimit).toBe(1);
+  expect(game.network).toBe(false);
+  expect(game.gridLaunch).toBeDefined();
+  expect(!!game.rivalRun).toBe(index===1);
+  expect(!!game.corners).toBe(index!==1);
+  const roster=game.racers.map((r:any)=>[r.id,r.kartId,r.color]);
+  if(!index)initial=roster;
+  else expect(roster).toEqual(initial);
+  expect(game.racers[0].slot).toBe(index?5:0);
+  game.setDrivingLine('corners');
+  expect(game.drivingLine).toBeTruthy();
+  game.pause(true);advance(.2);
+  expect(game.countdown).toBe(3);
+  game.pause(false);advance(3.4);
+  expect(game.racers.some((r:any)=>r.ai&&r.speed>0)).toBe(true);
+  rounds.push({trackId:stage.id,order:CUP_GRID.slice()});
+ }
+ expect(()=>game.startTiranaCup(rounds)).toThrow();
+ game.showGarage();
+ game.startLocal('tirana-brryli','pro');
+ expect(game.track.lapLimit).toBeUndefined();
+ expect(game.racers[0].slot).toBe(0);
+ expect(game.rivalRun).toBeUndefined();
+ expect(game.drivingLine).toBeUndefined();
+});

@@ -1,0 +1,173 @@
+/* The WebGL turntable and carousels share one viewport on narrow displays. */
+.kr-app.rr-remake {
+  --lime: #b8fa43;
+  --rr-gold: #ffd05e;
+  --rr-edge: #34434e;
+  --rr-night: #0b1117;
+  --rr-head: calc(60px + env(safe-area-inset-top));
+  --rr-stage: clamp(144px, 28.5dvh, 270px);
+}
+.rr-remake.kr-lobby {background:var(--rr-night)}
+.rr-remake.kr-lobby .kr-header {
+  height:var(--rr-head);
+  background:linear-gradient(#0b1117 62%, transparent);
+  padding:env(safe-area-inset-top) 14px 0;
+}
+.rr-remake .kr-header .kr-brand {
+  font:italic 1000 20px/.98 system-ui, sans-serif !important;
+  letter-spacing:-1px;
+  min-height:44px;
+}
+.rr-remake .kr-brand svg {color:#b2c3d1}
+.rr-remake .kr-header .kr-brand > span {font-size:20px}
+.rr-remake .kr-header .kr-brand small {display:block}
+.rr-remake .kr-brand em {color:var(--lime)}
+.rr-remake .kr-brand small {
+  font:750 9px/1 system-ui;
+  letter-spacing:1.35px;
+  color:#abbdc8;
+  margin-top:5px;
+}
+.rr-remake .kr-header-actions {gap:11px}
+.rr-remake .kr-wallet svg {color:var(--rr-gold)}
+.rr-remake .kr-icon {border-radius:12px;border:1px solid var(--rr-edge);background:#17242e}
+.rr-remake .rr-garage-heading {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.rr-remake .kr-lobby-layout {
+  top:var(--rr-head);
+  pointer-events:auto;
+  scrollbar-width:thin;
+  scrollbar-color:#374c5b transparent;
+  padding-top:0;
+}
+.rr-remake .kr-lobby-layout button:focus-visible,.rr-remake summary:focus-visible {
+  outline:2px solid var(--lime);
+  outline-offset:-3px;
+}
+.rr-remake .rr-kart-picker {padding:10px 0 9px;background:linear-gradient(transparent, var(--rr-night) 13%)}
+.rr-remake .rr-kart-title h2 {font:italic 900 23px/1.12 system-ui;letter-spacing:-.8px;margin:2px 0}
+.rr-remake .rr-kart-title p {font:500 12px/1.2 system-ui;color:#adbfca;margin:0}
+.rr-remake .rr-kart-title .kr-label {font:800 10px/1 system-ui;letter-spacing:1.6px;color:var(--lime)}
+.rr-remake .rr-kart-bottom {margin-top:4px}
+.rr-remake .rr-kart-bottom .kr-swatches button {height:40px;width:36px}
+.rr-remake .rr-kart-bottom .kr-swatches button.active:after {inset:6px 4px}
+.rr-remake .kr-controls-panel {
+  background:var(--rr-night);
+  padding:0;
+  border:none;
+  border-radius:0;
+  box-shadow:none;
+  min-width:0;
+}
+.rr-remake .rr-feature {display:flex;gap:9px;margin-bottom:12px}
+.rr-feature button {
+  flex:1;
+  min-height:66px;
+  display:flex;
+  align-items:center;
+  border-radius:13px;
+  text-align:left;
+  padding:11px;
+  gap:8px;
+}
+.rr-feature .rr-cup-entry {
+  flex:1.45;
+  background:repeating-linear-gradient(117deg,transparent 0 13px,#ffd77d44 13px 21px),linear-gradient(110deg,#ffde85,#ffb939);
+  color:#181408;
+  border:0;
+}
+.rr-feature .rr-series {background:#192934;border:1px solid #394d5c;color:#f3f9fc}
+.rr-feature .rr-series svg {color:var(--lime)}
+.rr-feature button svg {flex-shrink:0}
+.rr-feature button svg:last-child {margin-left:auto}
+.rr-feature button span {font:italic 900 clamp(14px,4vw,17px)/1.06 system-ui;letter-spacing:-.45px;text-transform:uppercase}
+.rr-feature button small {display:block;font:650 11px/1.2 system-ui;letter-spacing:0;text-transform:none;margin-top:4px}
+.rr-feature .rr-series small {font-size:11px;color:#b2c6d3}
+.rr-remake .kr-controls-panel .kr-mode-list {display:grid;grid-template-columns:1fr 1fr;gap:0;margin:0;border-bottom:1px solid var(--rr-edge)}
+.rr-remake .kr-controls-panel .kr-mode-list .kr-mode {
+  background:none;
+  border:0;
+  border-bottom:3px solid transparent;
+  border-radius:0;
+  color:#a7b9c7;
+  min-height:44px;
+  box-shadow:none;
+}
+.rr-remake .kr-controls-panel .kr-mode-list .kr-mode.active {color:var(--lime);border-bottom-color:var(--lime)}
+.rr-remake .kr-controls-panel .kr-mode-list .kr-mode svg {color:inherit}
+.rr-remake .kr-mode-list .kr-mode b {font-size:12px;letter-spacing:.05em}
+.rr-remake .kr-options {margin:0;padding:8px 0}
+.rr-remake .kr-track-selector .kr-track-mini {height:61px;width:61px;min-width:61px;border-radius:12px}
+.rr-remake .kr-track-selector h3 {font-size:15px}
+.rr-remake .kr-track-selector .kr-track-arrows {flex-direction:row;gap:5px}
+.rr-remake .kr-track-arrows .kr-icon {height:44px;width:44px;min-width:44px}
+.rr-remake .kr-controls-panel .rr-circuit-tools {margin:8px 0}
+.rr-remake .rr-circuit-tools button {min-height:42px}
+.rr-remake .rr-fold {border-top:1px solid #34434e99;padding:0 2px}
+.rr-remake .rr-fold summary {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  min-height:45px;
+  font:650 13px/1.3 system-ui;
+  color:#c3d4e0;
+  list-style:none;
+  cursor:pointer;
+  touch-action:manipulation;
+}
+.rr-fold summary::-webkit-details-marker {display:none}
+.rr-fold summary:after {content:'+';font-size:19px;color:var(--lime)}
+.rr-fold[open] summary:after {content:'−'}
+.rr-remake .kr-panel-footer {margin-top:4px}
+.rr-remake .kr-start {font:italic 900 18px/1 system-ui !important;border-radius:12px;letter-spacing:.1px}
+.rr-remake .kr-controls-panel .rr-local-launch {margin:4px 0 8px;box-shadow:0 3px 0 #63961d}
+.rr-remake .kr-modal {touch-action:pan-y;overscroll-behavior:contain}
+.rr-remake .rr-cup-brief p {color:#c1d1dc;font:500 13px/1.45 system-ui;margin:12px 0}
+.rr-cup-brief ol {list-style:none;padding:0;display:grid;gap:6px}
+.rr-cup-brief li {background:#0a1822;color:#d3e1e9;border:1px solid #30444f;border-radius:11px;padding:11px;display:flex;align-items:center;gap:12px;font:800 15px/1.3 system-ui}
+.rr-cup-brief li[aria-current] {border-color:#ffcc51;color:#ffdd85;background:#312a1b}
+.rr-cup-brief small {display:flex;align-items:center;gap:4px;margin-top:3px;font:500 12px/1.4 system-ui}
+.rr-cup-brief li>svg {flex-shrink:0}
+.rr-cup-brief li b {margin-left:auto;color:inherit;opacity:.7;font:italic 900 18px/1 system-ui}
+.rr-remake .rr-cup-go {background:var(--rr-gold);box-shadow:0 3px 0 #97621d}
+.rr-remake .rr-points {width:100%;font-size:13px;border-collapse:collapse;margin:14px auto;text-align:right}
+.rr-points caption {text-align:left;color:#b1c6d2;font-size:12px;font-weight:700}
+.rr-points td,.rr-points th {padding:8px 6px;border-bottom:1px solid #34434e;text-align:right}
+.rr-points th:nth-child(2) {text-align:left}
+.rr-points thead {font-size:11px;color:#9eb5c4}
+.rr-points tr[data-me=true] {background:#283928;color:var(--lime);font-weight:800}
+.rr-points td:last-child {font-weight:850}
+.rr-remake .kr-results.rr-cup-finish {background:#101e29;margin:auto;padding:20px;border-radius:19px;border:1px solid #34434e;touch-action:pan-y;max-height:calc(100dvh - 36px);overflow-y:auto}
+.rr-remake .kr-results.rr-cup-finish h2 {font:italic 900 32px/1.2 system-ui;letter-spacing:-1px;margin:9px 0}
+.rr-remake .kr-results.rr-cup-finish p {font-size:13px;margin:8px auto}
+.rr-next-leg b {display:block;color:var(--rr-gold);margin-bottom:4px}
+@media(max-width:899px),(max-height:659px) {
+  .rr-remake.kr-lobby .kr-canvas {height:var(--rr-stage);top:var(--rr-head);bottom:auto;width:100%}
+  .rr-remake .rr-showcase {height:var(--rr-stage);min-height:var(--rr-stage)}
+  .rr-remake .kr-lobby-layout {display:flex;padding:0 14px calc(28px + env(safe-area-inset-bottom))}
+  .rr-remake .kr-controls-panel .rr-local-launch {position:static;width:100%;min-height:54px;margin:0 0 16px}
+}
+@media(min-width:900px) and (min-height:660px){
+  .rr-remake .kr-lobby-layout {display:grid;grid-template-columns:1fr minmax(360px,420px);grid-template-rows:1fr auto;padding:25px 32px;max-width:1290px;column-gap:54px;overflow:hidden}
+  .rr-remake.kr-lobby .kr-canvas {inset:90px 46% 145px 0;height:auto}
+  .rr-remake .rr-showcase {grid-area:1/1}
+  .rr-remake .rr-kart-picker {grid-area:2/1;background:none}
+  .rr-remake .kr-controls-panel {align-self:center;grid-area:1/2/3/3;max-height:100%;overflow:auto;scrollbar-width:thin;padding:15px;border:1px solid var(--rr-edge);border-radius:18px}
+  .rr-remake .kr-garage-bottom {display:none}
+}
+@media (max-height:760px) and (orientation:portrait) {
+  .rr-remake.kr-lobby {--rr-stage:clamp(134px,24dvh,180px)}
+  .rr-remake .rr-kart-title p {display:none}
+  .rr-remake .rr-kart-picker {padding:5px 0}
+  .rr-remake .rr-feature {margin-bottom:6px}
+  .rr-remake .rr-feature button {min-height:54px;padding:7px 10px}
+  .rr-remake .kr-track-selector .kr-track-mini {height:46px;min-width:46px;width:46px}
+  .rr-remake .kr-options {padding:4px 0}
+}
+@media (max-width:359px) {
+  .rr-remake .rr-kart-bottom .rr-stats {gap:4px}
+  .rr-remake .rr-kart-bottom .kr-swatches button {width:30px}
+  .rr-remake .rr-kart-bottom .kr-swatches button.active:after {inset:7px 2px}
+  .rr-remake .rr-feature button {gap:5px;padding:6px}
+  .rr-remake .rr-cup-entry svg:last-child {display:none}
+  .rr-remake .kr-header .kr-brand > span {font-size:16px}
+}

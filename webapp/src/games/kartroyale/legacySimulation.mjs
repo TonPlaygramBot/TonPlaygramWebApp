@@ -284,7 +284,7 @@ export function aiInput(r, track, time, difficulty = 'street', racers = [], opti
   // Aim directly at the committed lane, then unwind the rack early.
   // Sideways momentum near another kart or a ramp can spoil the pass.
   const straight=Math.cos(n.yaw-p.yaw)>.995;
-  const aligning=(tactics.holdPassingLine&&straight)||
+  const aligning=((tactics.evading||tactics.holdPassingLine)&&straight)||
     (Number.isFinite(ramp)&&!tactics.slowPass&&tactics.aiPassUntil>time);
   if(aligning){
     turn=2*wrapAngle(n.yaw-r.yaw)-Math.atan2(lane-n.lane,2+r.speed*.1)-r.yawRate*.25;
@@ -294,6 +294,17 @@ export function aiInput(r, track, time, difficulty = 'street', racers = [], opti
     // the kart reaches its target lane and overshoots the opposite edge.
     // Preserve the full passing line until the other driver is clear.
     turn+=.72*wrapAngle(n.yaw-r.yaw);
+  }
+  // Predict the sideways motion while the steering rack settles. Keep
+  // the passing lane until clear of another driver on a narrowing.
+  if(pace&&straight&&!aligning&&!tactics.slowPass&&!r.airborne&&r.speed>14){
+    const direction=Math.sign(n.lane);
+    const outward=Math.sin(n.yaw-r.velocityYaw)*direction*r.speed;
+    const limit=kartPassingRoom(n.width??track.width,r.bodyWidth);
+    const reserve=tactics.aiPassUntil>Math.max(0,time-PASS_SECONDS) ? .22 : 0;
+    if(outward>0&&Math.abs(n.lane)+outward*.22>limit+reserve){
+      turn+=direction*Math.min(.16,outward*.028);
+    }
   }
   // Look far enough ahead to brake from the faster straight-line pace.
   let safeSpeed = pace?.speed ?? cornerSpeedLimit(track, n, Math.max(45, r.speed * r.speed / 40 + 16)) *
@@ -312,7 +323,7 @@ export function aiInput(r, track, time, difficulty = 'street', racers = [], opti
   const accelerating = !braking && r.speed < safeSpeed - .35;
   const recovery=(r.aiStuckTime||0)>3 && time-(r.recoveryAt??-10)>6?aiRecoveryPose(r,n,track,racers):null;
   return {
-    useItem: shouldAIUseRaceItem(r, racers, track, time),
+    useItem: tactics.shield===true || shouldAIUseRaceItem(r, racers, track, time),
     aiLane, aiPassLane:tactics.aiPassLane, aiPassUntil:tactics.aiPassUntil,
     recover:!!recovery, aiRecovery:recovery,
     throttle: accelerating,
@@ -487,7 +498,7 @@ export function stepRacer(r, raw, track, dt, time, difficulty = 'street', drivin
         if (r.lap > 0) (r.lapTimes ||= []).push(Math.max(0, time - r.lapStartedAt));
         r.lapStartedAt = time;
         r.lap++;
-        if (r.lap > LAPS) {
+        if (r.lap > (track.lapLimit ?? LAPS)) {
           r.finished = true;
           r.finishTime = time;
           r.speed = 0;
@@ -502,7 +513,7 @@ export function stepRacer(r, raw, track, dt, time, difficulty = 'street', drivin
   // segment can never promote a driver to a lap they haven't earned.
   const projected = r.lap - 1 + circuitDistance(track, near) / track.length;
   const offset = verifiedGate ? 0 : Math.min(0, Math.round(r.progress - projected));
-  r.progress = r.finished ? LAPS : projected + offset;
+  r.progress = r.finished ? (track.lapLimit ?? LAPS) : projected + offset;
 }
 export function stepRace(racers, track, dt, time, difficulty = 'street', options) {
   const localSteeringPolish=options?.localSteeringPolish===true;

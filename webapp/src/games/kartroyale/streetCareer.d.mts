@@ -13,6 +13,8 @@ export interface StreetCareer {
   best: Record<string, number>;
   tasks: Record<string, string[]>;
   challenges: Record<string,string>;
+  ribbons: Record<string,string>;
+  resume: string | null;
   xp: number;
   loadout: StreetLoadout;
 }
@@ -39,6 +41,10 @@ export interface StreetStage {
 export const STREET_CAREER_KEY: string;
 export const DRIVER_STYLES: string[];
 export const CAREER_PAINTS: string[];
+export const RIBBON_PAINTS: {name:string;paint:string;count:number}[];
+export function ribbonProgress(stage:StreetStage,place?:number,health?:number,telemetry?:RaceTelemetry):{
+  rank:boolean;condition:boolean;skill:boolean;met:boolean;
+};
 export function careerStages(
   tracks: StageConfig[]
 ): StreetStage[];

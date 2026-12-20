@@ -131,6 +131,7 @@ export interface TrackConfig {
   accent: string;
 }
 export interface Track extends TrackConfig {
+  lapLimit?: 1;
   startGrid?: {minimumWidth:number;turn:number;behind:number;ahead:number};
   roadFeelVersion?: number;
   points: { x: number; z: number; yaw: number; distance: number; width?: number }[];

@@ -1,3 +1,4 @@
+import {rivalHazard} from './rivalHazard.mjs';
 import {kartPassingRoom,KART_WIDTH,KART_LENGTH} from './racingDimensions.mjs';
 import {circuitDistance,sampleCircuitDistance,pointAhead} from './circuitMetrics.mjs';
 import {footprintRadius} from './collisions.mjs';
@@ -340,5 +341,10 @@ export function planRacecraft(r,near,racers,time,defensiveSide=0,allowNewPass=tr
   }
  }
  if(jumping)lane=current;
+ if(circuit&&!blocked&&!alongside&&!jumping){
+  const avoid=rivalHazard(r,near,circuit,racers,time,lane,commit>time||!allowNewPass,laneCost);
+  if(avoid)return {lane:avoid.lane??lane,aiPassLane:avoid.lane??lane,aiPassUntil:commit,
+    speedLimit,blocked,boostSafe:false,evading:avoid.lane!==undefined,shield:avoid.shield};
+ }
  return {lane,aiPassLane:lane,aiPassUntil:commit,speedLimit,blocked,boostSafe,holdPassingLine:!!alongside};
 }

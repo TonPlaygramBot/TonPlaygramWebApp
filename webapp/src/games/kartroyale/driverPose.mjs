@@ -71,7 +71,7 @@ export class DriverDynamics {
  constructor(){this.reset();}
  reset(){
   this.time=undefined;
-  this.lean=this.pitch=this.twist=this.gaze=this.roll=this.nod=this.brakeBrace=0;
+  this.lean=this.pitch=this.twist=this.gaze=this.roll=this.nod=this.brakeBrace=this.tuck=0;
   this.impactId=0;this.hitAt=this.downAt=this.glanceAt=-10;
   this.side=this.forward=this.down=this.lastLoad=this.look=0;
   this.neighbour=0;
@@ -126,23 +126,36 @@ export class DriverDynamics {
   const brakeLoad=r.airborne?0:clamp(brake,0,1)*moving*clamp(-accel*1.35,0,1);
   this.brakeBrace=blend(this.brakeBrace,brakeLoad,brakeLoad>this.brakeBrace?18:8);
   const shoulderLoad=this.brakeBrace*.028;
+  // Crouch behind the wheel while drafting, then tuck further into a
+  // boost. Unload before braking or a jump. The pelvis and rim stay fixed.
+  const draft=clamp(finite(r.slipstream)/1.5,0,1);
+  const boost=clamp(finite(motion?.boost,r.boosting?1:0),0,1);
+  const tuck=r.airborne||r.braking||r.drifting?0:
+    Math.max(boost,draft*.7)*clamp((speed-9)/12,0,1)*(1-Math.abs(turn)*.8);
+  this.tuck=blend(this.tuck,tuck,tuck>this.tuck?6:14);
   const slide=r.drifting?slip:0;
+  // Countersteering turns the rack outwards but the driver should keep
+  // spotting the exit. Blend towards the actual arc as the rear steps out.
+  const counter=steer*load>0 ? clamp(Math.abs(slide)*4,0,1) : 0;
+  const eyeLine=-steer*(.11+.13*moving)+load*.075+slide*.20;
+  const exitLine=load*.28+slide*.07;
   this.lean=blend(this.lean,clamp(turn*.14+slide*.085+this.side*impulse*.17,-.18,.18),9);
   this.pitch=blend(this.pitch,clamp(-accel*.083+brake*moving*.035+
    brace+bump*.18+this.forward*impulse*.22+gridBrace*.050,-.095,.17),12);
-  this.twist=blend(this.twist,turn*.084+check*.065,11);
-  this.gaze=blend(this.gaze,clamp(-steer*(.11+.13*moving)+load*.075+slide*.20+check*.49,-.52,.52),17);
+  this.twist=blend(this.twist,turn*.084+check*.065+counter*load*.038,11);
+  this.gaze=blend(this.gaze,clamp(eyeLine+(exitLine-eyeLine)*counter+check*.49,-.52,.52),17);
   this.roll=blend(this.roll,-turn*.067-finite(motion?.roll)*.6+impulse*this.side*.12,15);
   this.nod=blend(this.nod,clamp(bump*.20-accel*.045-finite(motion?.pitch)*.52-
    finite(motion?.deckPitch)*.62+climb*.046-gridBrace*.037,-.09,.14),16);
+  const trunk=this.pitch+shoulderLoad+this.tuck*.092;
   const result=driverPose(steer,0,0,0,time+finite(r.slot)*.71,reduced,
-   {side:this.lean*.30,forward:(this.pitch+shoulderLoad)*.25,brake,throttle});
+   {side:this.lean*.30,forward:trunk*.25,brake,throttle});
   result.headYaw=this.gaze;
-  result.headPitch=clamp(this.nod-this.brakeBrace*.017,-.09,.14);
+  result.headPitch=clamp(this.nod-this.brakeBrace*.017-this.tuck*.025,-.09,.14);
   result.headRoll=this.roll;
   result.torsoRoll=-this.lean;
   result.torsoYaw=this.twist;
-  result.torsoPitch=this.pitch+shoulderLoad+result.breath*1.65;
+  result.torsoPitch=trunk+result.breath*1.65;
   result.breath-=bump*.022;
   return result;
  }

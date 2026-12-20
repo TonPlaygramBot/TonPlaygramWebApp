@@ -72,6 +72,10 @@ import './city-branch-hud.css';
 import {CircuitTools,CircuitList,SectorReport,roadIsWet} from './CircuitBook';
 import {recordId,readBook,scoreCircuit,storeBook,type Score} from './circuitBook.mjs';
 import './raceGarage.css';
+import { CUP_STAGES, classifyCup, readCup, saveCup, type Round } from './tiranaCup.mjs';
+import { makeCupTrack } from './tiranaCupTracks.mjs';
+import { CupBrief, CupEntry, CupFinish } from './TiranaCup';
+import './royalGrid.css';
 import {LocalRaceChallengePanel,LocalRaceHighlightPanel} from './LocalRaceHighlights';
 import {readLocalRaceHighlights} from './localRaceHighlights.mjs';
 
@@ -101,7 +105,7 @@ const modes = [
 ] as const;
 function CircuitMap({ id, frame }: { id: string; frame?: Frame | null }) {
   // makeTrack caches geometry; importing the garage must not build every route.
-  const t = frame?.track || makeTrack(id);
+  const t = frame?.track || (CUP_STAGES.some(stage => stage.id === id) ? makeCupTrack(id) : makeTrack(id));
   const sector=frame?.practice?.sector;
   const {place,line,section}=useMemo(()=>{
     const scale=42/(Math.max(t.x,t.z)+12);
@@ -183,6 +187,10 @@ export default function KartRoyale({
   const [score,setScore]=useState<Score>();
   const [stored,setStored]=useState(true);
   const regular=useRef(false);
+  const [cup, setCup] = useState<Round[]>(readCup);
+  const [cupStage, setCupStage] = useState<number | null>(null);
+  const cupAttempt = useRef<Round[] | null>(null);
+  const stage = cupStage === null ? null : CUP_STAGES[cupStage];
   const [loaded, setLoaded] = useState(false),
     [error, setError] = useState(''),
     [mode, setMode] = useState<Mode>('ai'),
@@ -231,7 +239,7 @@ export default function KartRoyale({
   const [lineMode,setLineMode]=useState(readDrivingLine);
   const selectLine=(choice:LineMode)=>{
     setLineMode(choice);
-    if(screen==='race'&&(regular.current||sprintActive)&&!session)engine.current?.setDrivingLine(choice);
+    if(screen==='race'&&(regular.current||sprintActive||stage)&&!session)engine.current?.setDrivingLine(choice);
     try { localStorage.setItem(drivingLineKey,choice); } catch {}
   };
   const [lapGhost, setLapGhost] = useState(() => {
@@ -255,7 +263,7 @@ export default function KartRoyale({
         return q==='high'||q==='performance' ? q : 'auto';
       } catch { return 'auto'; }
     }),
-    [modal, setModal] = useState<'settings' | 'help' | 'pause' | 'circuits' | null>(null);
+    [modal, setModal] = useState<'settings' | 'help' | 'pause' | 'circuits' | 'cup' | null>(null);
   const [roadWeather, setRoadWeather] = useState<RaceWeather>(() => {
     try {
       if(new URLSearchParams(window.location.search).has('weather'))
@@ -295,6 +303,15 @@ export default function KartRoyale({
   const finish = useRef<(r: Result) => void>(() => {});
   finish.current = (r) => {
     if (done.current) return;
+    const attempt = cupAttempt.current;
+    if (attempt) {
+      if (sessionRef.current || roomRef.current) return;
+      const nextRounds = classifyCup(attempt, r);
+      if (!nextRounds) return;
+      setCup(nextRounds);
+      setSaved(saveCup(nextRounds));
+      cupAttempt.current = null;
+    }
     done.current = true;
     const next=regular.current && !sessionRef.current && r.trackId===track.id
       ? scoreCircuit(book,r,roadIsWet(track,roadWeather)) : undefined;
@@ -308,6 +325,7 @@ export default function KartRoyale({
     engine.current?.clearInput();
     audio.current?.silence();
     audio.current?.beep(880, 0.3);
+    if (attempt) return;
     if (pendingBattle.current || r.battleCareerMission) {
       const launched = pendingBattle.current;
       pendingBattle.current = undefined;
@@ -729,6 +747,8 @@ export default function KartRoyale({
     audio.current?.silence();
   };
   const garage = () => {
+    cupAttempt.current = null;
+    setCupStage(null);
     setPractice(null);
     heldInput.current.clear();combatHeld.current.clear();
     if (session) {
@@ -745,6 +765,24 @@ export default function KartRoyale({
     setSprintActive(false);
     setSprintError('');
     pendingBattle.current = undefined;
+  };
+  const startCup = () => {
+    if (!loaded || error || busy || mode !== 'ai' || sessionRef.current || roomRef.current ||
+        !engine.current || cupAttempt.current || screenRef.current === 'race') return;
+    const rounds = cup.length === CUP_STAGES.length ? [] : cup;
+    heldInput.current.clear();
+    combatHeld.current.clear();
+    audio.current?.unlock();
+    engine.current.startTiranaCup(rounds);
+    engine.current.setDrivingLine(lineMode);
+    done.current = regular.current = false;
+    cupAttempt.current = rounds;
+    setCupStage(rounds.length);
+    setHud(null);
+    setResult(null);
+    setModal(null);
+    setNotice('');
+    setScreen('race');
   };
   const start = (duel=false,battle?:Result['battleCareerMission'],night=false,rivalRun=false) => {
     if (!loaded || !engine.current || sessionRef.current || busy || ((duel||battle||night||rivalRun)&&(mode!=='ai'||roomRef.current||!!error))) return;
@@ -870,7 +908,7 @@ export default function KartRoyale({
     );
   };
   const selectedFormat = room?.raceFormat || raceFormat;
-  const showPickups = !sprintActive&&!practice&&!hud?.freeRoam&&!hud?.rivalRun;
+  const showPickups = stage?.theme !== 'Rain'&&!sprintActive&&!practice&&!hud?.freeRoam&&!hud?.rivalRun;
   const me = room?.players.find((p) => p.id === session?.playerId),
     host = room?.hostId === session?.playerId,
     finishedMe = result?.racers.find((r) => r.id === result.playerId),
@@ -898,7 +936,7 @@ export default function KartRoyale({
         if (screen !== 'lobby' || !loaded || room || busy || modal) return;
         if (
           (e.target as HTMLElement).closest(
-            'button, a, input, select, textarea, [role="dialog"]'
+            'button, a, input, select, summary, textarea, [role="dialog"]'
           )
         )
           return;
@@ -943,10 +981,8 @@ export default function KartRoyale({
               onClick={onExit || (() => setMode('ai'))}
               aria-label="Return to games"
             >
-              <span className="kr-brand-symbol">TP</span>
-              <span>
-                TONPLAYGRAM<small>RACING DIVISION</small>
-              </span>
+              <ArrowLeft size={18} aria-hidden/>
+              <span>RACING <em>ROYAL</em><small>TONPLAYGRAM · TIRANA</small></span>
             </button>
             <div className="kr-header-actions">
               <span className="kr-wallet">
@@ -964,9 +1000,7 @@ export default function KartRoyale({
             </div>
           </header>
           <main className="kr-lobby-layout">
-            <section className="rr-garage-heading">
-              <span>CITY CIRCUIT SERIES</span><h1>Tirana <em>Racing Streets</em></h1>
-            </section>
+            <h1 className="rr-garage-heading">Tirana Racing Streets</h1>
             <div className="rr-showcase" aria-hidden="true" />
             <section className="rr-kart-picker" aria-label="Choose your kart">
               <div className="rr-kart-title">
@@ -980,7 +1014,12 @@ export default function KartRoyale({
               </div>
             </section>
             <section className="kr-controls-panel">
-              {onCareer&&<button className="kr-mode rr-career-link" disabled={!!room || !!session || busy} onClick={() => {if (!busy && !sessionRef.current && !roomRef.current) onCareer();}}><Flag size={15}/><span>CAREER · TIRANA STREET SERIES</span><ArrowRight size={16}/></button>}
+              {(onCareer || mode==='ai') && <div className="rr-feature">
+                {mode==='ai' && <CupEntry rounds={cup} disabled={!!room || !!session || busy} open={()=>setModal('cup')}/>}
+                {onCareer && <button className="rr-series" disabled={!!room || !!session || busy} onClick={() => {
+                  if (!busy && !sessionRef.current && !roomRef.current) onCareer();
+                }}><Flag size={20} aria-hidden/><span>CAREER <small>· Street series</small></span></button>}
+              </div>}
               <div className="kr-mode-list" aria-label="Race mode">
                 {modes.map((m) => (
                   <button
@@ -1053,17 +1092,7 @@ export default function KartRoyale({
                   </div>
                   <CircuitTools track={track} entry={entry} weather={roadWeather} count={TRACKS.length}
                     browse={()=>setModal('circuits')} toggle={()=>setRoadWeather(roadWeather==='rain'?'dry':'rain')}/>
-                  <DrivingLineControl mode={lineMode} select={selectLine}/>
-                  <button type="button" className="rr-ghost-switch" aria-pressed={lapGhost}
-                    aria-label="Personal lap ghost" aria-describedby="rr-ghost-help"
-                    onClick={()=>{
-                      setLapGhost(!lapGhost);
-                      try { localStorage.setItem('racingRoyal.lapGhost',lapGhost?'off':'on'); } catch {}
-                    }}>
-                    <Ghost size={19} aria-hidden/>
-                    <span>Lap ghost<small id="rr-ghost-help">Chase your best, replay laps and practise sectors.</small></span>
-                    <b>{lapGhost?'ON':'OFF'}</b>
-                  </button>
+
                 </div>
               )}
               {mode === 'online' && (
@@ -1289,6 +1318,22 @@ export default function KartRoyale({
                   </button>
                 )
               )}
+              {mode==='ai' && selectedFormat!=='championship' && <details className="rr-fold">
+                    <summary>Racing line &amp; lap ghost</summary>
+                    <DrivingLineControl mode={lineMode} select={selectLine}/>
+                  <button type="button" className="rr-ghost-switch" aria-pressed={lapGhost}
+                    aria-label="Personal lap ghost" aria-describedby="rr-ghost-help"
+                    onClick={()=>{
+                      setLapGhost(!lapGhost);
+                      try { localStorage.setItem('racingRoyal.lapGhost',lapGhost?'off':'on'); } catch {}
+                    }}>
+                    <Ghost size={19} aria-hidden/>
+                    <span>Lap ghost<small id="rr-ghost-help">Chase your best, replay laps and practise sectors.</small></span>
+                    <b>{lapGhost?'ON':'OFF'}</b>
+                  </button>
+                  </details>}
+              {mode==='ai' && selectedFormat==='race' && <details className="rr-fold rr-events">
+                <summary>Duels, city sprints &amp; battle races</summary>
               {mode==='ai'&&selectedFormat==='race'&&<button className="kr-secondary kr-captain-launch"
                 disabled={!loaded||!!error||!!room||!!session||busy} onClick={()=>start(true)}>
                 <Trophy size={18} aria-hidden="true"/><span><b>ALI DEMI CAPTAIN DUEL</b>
@@ -1327,6 +1372,7 @@ export default function KartRoyale({
                   <small>{!battleComplete?'Complete Vija e parë to unlock':`Brryli · ${driftTarget} drift points · ${driftComplete?'Completed':`${driftMission.xpAward} local XP`}`}</small></span>
                   <ArrowRight size={17} aria-hidden="true"/>
                 </button>}
+              </details>}
               <div className="kr-panel-footer">
                 <span>
                   {selectedFormat === 'championship'
@@ -1335,7 +1381,7 @@ export default function KartRoyale({
                       ? renderOnlineLobby && onlineEntry==='tpg' && selectedFormat==='race'
                         ? 'TPG races · Shared Royal matchmaking'
                         : 'Live races · No entry fee'
-                      : 'Manual gas · Touch & keyboard'}
+                      : 'Touch & keyboard'}
                 </span>
                 <button onClick={() => setModal('help')}>
                   How to play <b>?</b>
@@ -1358,7 +1404,7 @@ export default function KartRoyale({
               <small>GHOST {formatTime(practice.entry.ghost.sectors[practice.sector-1])}</small>
             </div></>:<>
             {sprintActive?<div className="rr-place"><b>{hud?.position||1}</b><span>/{hud?.racers.length||6}<small>POSITION</small></span></div>:<div className="rr-place"><b>{hud?.position || 1}</b><span>/{hud?.racers.length || (captainDuel?2:6)}<small>{driftEvent?`DRIFT ${hud?.battleDriftPoints??0}/${driftTarget}`:battleEvent?'BATTLE CAREER':captainDuel?'CAPTAIN DUEL':hud?.timeTrial?'TIME TRIAL':'POSITION'}</small></span></div>}
-            <div className="rr-lap"><span>{sprintActive?'TO ASTIR':<>LAP <b>{hud?.lap || 1}</b> / 3</>}</span><time aria-label="Current lap time">{formatTime(hud?.lapTime || 0)}</time>
+            <div className="rr-lap"><span>{stage?<>CUP <b>{(cupStage??0)+1}</b> / 3</>:sprintActive?'TO ASTIR':<>LAP <b>{hud?.lap || 1}</b> / 3</>}</span><time aria-label="Current lap time">{formatTime(hud?.lapTime || 0)}</time>
               {driftHint?<small className="rr-drift-hint" data-gain={driftHint==='SCORING'}>{driftHint}</small>
                 :hud?.lapGhost?<small className="rr-lap-ghost">
                 <Ghost size={11} aria-hidden/> {hud.personalBest?'GHOST '+formatTime(hud.personalBest)
@@ -1368,7 +1414,7 @@ export default function KartRoyale({
             </>}
             <button className="kr-icon" aria-label="Pause menu" onClick={()=>setModal('pause')}><Pause size={22}/></button>
           </div>
-          <div className="rr-map">{sprintActive?<SprintMap frame={hud}/>:<CircuitMap id={trackId} frame={hud}/>}</div>
+          <div className="rr-map">{sprintActive?<SprintMap frame={hud}/>:<CircuitMap id={stage?.id??trackId} frame={hud}/>}</div>
           <button className="rr-camera" aria-label={`Switch to ${cameraMode==='driver'?'chase':'driver'} camera`} onClick={()=>setCameraMode(v=>v==='driver'?'chase':'driver')}><Camera size={18}/></button>
           <button type="button" className="rr-recover" aria-label={practice?'End sector attempt':'Recover kart on track'} aria-keyshortcuts="T"
             disabled={!canRecover} title={practice?'End sector attempt':sprintActive?'Return to the last checkpoint':'Recover kart · invalidates the current lap'}
@@ -1378,7 +1424,7 @@ export default function KartRoyale({
           {!modal&&!session&&!hud?.combat&&<RearView onLook={active=>engine.current?.setRearView(active)}/>}
           {sprintActive&&<RouteReadout frame={hud}/>}
           {hud?.nightShowdown==='ahead'&&<p className="rr-showdown-call" role="status">FINAL LAP · BOOST GATE AHEAD</p>}
-          {(hud?.countdown || 0)>0 && <div className="rr-countdown" data-launch={hud?.gridLaunch||undefined} role="status"><div className="rr-start-lights" aria-hidden="true">{[3,2,1].map(n=><i key={n} className={hud!.countdown<=n?'on':''}/>)}</div><span>READY TO RACE</span><b>{hud!.countdown}</b>{hud?.gridLaunch?<p className="rr-grid-instruction">{hud.gridLaunch==='waiting'?'Press and hold GAS when the counter shows 1.':hud.gridLaunch==='staged'?'READY · KEEP HOLDING GAS':hud.gridLaunch==='release'?'For a clean launch, release and press GAS again.':'PRESS AND HOLD GAS NOW'}</p>:practice?<p>Follow the cyan arrows. Amber marks a slower section.<br/>Beat your ghost to the gate.</p>
+          {(hud?.countdown || 0)>0 && <div className="rr-countdown" data-launch={hud?.gridLaunch||undefined} role="status"><div className="rr-start-lights" aria-hidden="true">{[3,2,1].map(n=><i key={n} className={hud!.countdown<=n?'on':''}/>)}</div><span>{stage?stage.name:'READY TO RACE'}</span><b>{hud!.countdown}</b>{hud?.gridLaunch?<p className="rr-grid-instruction">{hud.gridLaunch==='waiting'?'Press and hold GAS when the counter shows 1.':hud.gridLaunch==='staged'?'READY · KEEP HOLDING GAS':hud.gridLaunch==='release'?'For a clean launch, release and press GAS again.':'PRESS AND HOLD GAS NOW'}</p>:practice?<p>Follow the cyan arrows. Amber marks a slower section.<br/>Beat your ghost to the gate.</p>
             :driftEvent?<p>Hold DRIFT as you turn at {Math.ceil(DRIFT_MIN_SPEED*3.6)}+ km/h.<br/>Earn {driftTarget} points over 3 laps.</p>
             :<p>Slide from GAS to BRAKE. Coast in the middle.<br/>Slide the stick up to drift or GAS up to boost. {sprintActive?'Choose a route at Karl Topia.':''}</p>}</div>}
           {hud?.gridLaunch==='clean'&&<div className="rr-grid-go" role="status"><strong>CLEAN LAUNCH</strong><span>EXTRA GRIP OFF THE LINE</span></div>}
@@ -1409,6 +1455,7 @@ export default function KartRoyale({
       {screen==='results'&&practice?.report&&<PracticeReport attempt={practice} start={practiceSector} back={exitPractice}/>}
       {screen === 'results' && result && !watchingReplay && !practice && (
         <div className="kr-results-backdrop">
+          {stage ? <CupFinish rounds={cup} result={result} saved={saved} launch={startCup} leave={garage}/> :
           <section className="kr-results">
             <div className="kr-eyebrow">
               <Flag size={16} /> {result.rivalRun?'TIRANA · RIVAL RUN':result.openSprint?'ALI DEMI → ASTIR':result.nightBoulevard?'LANA · NIGHT RACE':duelResult?'ALI DEMI CAPTAIN DUEL':result.combat?'COMBAT RACE COMPLETE':result.timeTrial?'TIME TRIAL COMPLETE':'RACE COMPLETE'}
@@ -1526,7 +1573,7 @@ export default function KartRoyale({
                 </button>
               </>
             )}
-          </section>
+          </section>}
         </div>
       )}
       {modal && (
@@ -1536,7 +1583,7 @@ export default function KartRoyale({
             role="dialog"
             aria-modal="true"
             aria-label={
-              modal === 'circuits' ? 'Circuits' : modal === 'settings'
+              modal === 'cup' ? 'Tirana Cup' : modal === 'circuits' ? 'Circuits' : modal === 'settings'
                 ? 'Game settings'
                 : modal === 'help'
                   ? 'How to play'
@@ -1552,7 +1599,7 @@ export default function KartRoyale({
             </button>
             <div className="kr-eyebrow">TIRANA RACING STREETS</div>
             <h2>
-              {modal === 'circuits' ? 'Tirana circuits' : modal === 'settings'
+              {modal === 'cup' ? 'Tirana Cup' : modal === 'circuits' ? 'Tirana circuits' : modal === 'settings'
                 ? 'Race setup'
                 : modal === 'help'
                   ? 'Find your racing line.'
@@ -1560,7 +1607,9 @@ export default function KartRoyale({
                     ? 'PIT MENU'
                     : 'TAKE A BREATHER.'}
             </h2>
-            {modal==='circuits' ?
+            {modal==='cup' ?
+              <CupBrief rounds={cup} launch={startCup} disabled={!loaded||!!error||busy}/>
+              : modal==='circuits' ?
               <CircuitList tracks={TRACKS} id={trackId} book={book} weather={roadWeather}
                 choose={id=>{setTrackId(id);setModal(null);}}/>
               : modal === 'settings' ? (
@@ -1734,7 +1783,7 @@ export default function KartRoyale({
                   <Play size={20} /> BACK TO RACING
                 </button>
                 {!session&&<SteeringSetup mode={steering} select={selectSteering}/>}
-                {!session&&(regular.current||sprintActive)&&!practice&&<DrivingLineControl mode={lineMode} select={selectLine}/>}
+                {!session&&(regular.current||sprintActive||stage)&&!practice&&<DrivingLineControl mode={lineMode} select={selectLine}/>}
                 {practice&&<>
                   <button className="kr-secondary kr-full" onClick={()=>practiceSector(practice.entry,practice.sector)}>Restart sector</button>
                   <button className="kr-secondary kr-full" onClick={exitPractice}>Back to race results</button>

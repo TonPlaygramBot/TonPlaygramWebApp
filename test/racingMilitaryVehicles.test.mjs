@@ -37,7 +37,10 @@ function glb(url) {
   return j;
 }
 test('legacy military and city choices migrate to a kart while shared asset URLs remain available', () => {
-  assert.deepEqual(KARTS.map(k=>k.id),['apex','oobi','oodi','ooli','oopi','photon','vortex','aegis']);
+  assert.deepEqual(KARTS.map(k=>k.id),[
+    'apex','oobi','oodi','ooli','oopi','photon','vortex','aegis',
+    'razor-01','ion-02','trail-03','aero-04','drift-05','forge-06'
+  ]);
   for(const v of [...MILITARY_VEHICLES,...VEHICLE_COLLECTION]){
     assert.equal(normalizeKart(v.id),'apex');
     const r=equipKart(createRacer(makeTrack(),'p','Player'),v.id);
