@@ -2,7 +2,7 @@ import type {NPC, Player, State} from '../shared/engine.mjs';
 import type {StreetSimulation} from '../street-career/StreetSimulation.mjs';
 export const ROYALE_ACTOR_KIND:'royale-opponent';
 export const ROYALE_DUO_ALLY_ID:'royale-duo-ally';
-export function chooseRoyaleGoal(bot:{id:string;x:number;z:number;weapon?:string|null;turn?:number;skipPickup?:string|null;skipContest?:string|null;contestId?:string|null;y?:number;zoneRepath?:number;zoneCommitted?:boolean;side?:number},profile:{pace:number;scan:number;engage:number;delay:number;zoneLead?:number;patrol?:number},arena:{center:{x:number;z:number};radius:number;shrinkSpeed?:number},pickups:readonly {id:string;x:number;z:number;y?:number;kind?:string;collected?:boolean}[],others:readonly (NPC|Player)[],index:number,owners?:ReadonlyMap<string,string>):{type:'zone'|'pickup'|'contest'|'roam';point:{x:number;z:number}};
+export function chooseRoyaleGoal(bot:{id:string;x:number;z:number;weapon?:string|null;rounds?:number;reserve?:number;reloadEnd?:number;turn?:number;skipPickup?:string|null;skipContest?:string|null;contestId?:string|null;y?:number;zoneRepath?:number;zoneCommitted?:boolean;side?:number},profile:{pace:number;scan:number;engage:number;delay:number;zoneLead?:number;patrol?:number},arena:{center:{x:number;z:number};radius:number;shrinkSpeed?:number},pickups:readonly {id:string;x:number;z:number;y?:number;kind?:string;weapon?:string;ammo?:number;collected?:boolean}[],others:readonly (NPC|Player)[],index:number,owners?:ReadonlyMap<string,string>):{type:'zone'|'pickup'|'contest'|'roam';point:{x:number;z:number}};
 export type RoyaleWalkGuide={
  degrees:number;detour:boolean;
  trail?:{points:{x:number;z:number}[];meters:number;next:{degrees:number;meters:number}|null};

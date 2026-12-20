@@ -1,6 +1,6 @@
 import { WEAPON_BY_ID } from '../shared/weapons.mjs';
 import { WEAPON_OPTICS } from '../shared/weaponCalibration.mjs';
-import { direction3 } from './spatialCore.mjs';
+import { direction3 } from './direction3.mjs';
 /** Palm frames are expressed in the same upright barrel space as the model.
  * A support hand wraps a pistol grip from the opposite side; it must not use
  * the upward-facing rifle fore-end palm. Three.js world-space limb IK then

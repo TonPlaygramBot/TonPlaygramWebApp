@@ -1,3 +1,4 @@
+import {planVault, vaultSample, occupiedLanding} from './wallTraversal.mjs';
 import {LanaJetSki,LANA_JET_SKI_DOCKS} from './lanaJetSki.mjs';
 import {LanaBridgeWalk} from './lanaBridgeWalk.mjs';
 import {courierArrival} from './dispatchArrival.mjs';
@@ -349,22 +350,13 @@ export class StreetSimulation {
         }
       }
       if (a.kind === 'vault' && t < a.duration && a.from) {
-        const f = Math.min(1, t / a.duration),
-          travel = clamp((f - 0.2) / 0.6, 0, 1),
-          lift = Math.min(1, f / 0.2, (1 - f) / 0.2),
-          next = {
-            x: a.from.x + (a.landing.x - a.from.x) * travel,
-            z: a.from.z + (a.landing.z - a.from.z) * travel,
-            y: a.from.y + (a.landing.y - a.from.y) * travel + lift * 1.1
-          };
-        if (this.world.clearance(next, b.height)) {
+        const next = vaultSample(a, t / a.duration);
+        if (this.world.clearance(next, b.height) && !occupiedLanding(a.landing,this.cars())) {
           p.x = next.x;
           p.z = next.z;
           b.y = next.y;
         } else {
-          b.action = null;
-          b.interaction = 'free';
-          b.grounded = false;
+          this.abortTraversal(a);
         }
       }
       if (a.kind === 'entering' && t < a.duration) {
@@ -396,12 +388,14 @@ export class StreetSimulation {
         else if (a.kind === 'interacting') this.finishInteract(a);
         else if (a.kind === 'vault') {
           const q = a.landing;
-          if (this.world.clearance(q, b.height)) {
+          if (this.world.clearance(q, b.height) && !occupiedLanding(q,this.cars())) {
             p.x = q.x;
             p.z = q.z;
             b.y = q.y;
             b.vy = 0;
             b.grounded = true;
+          } else {
+            this.abortTraversal(a);
           }
           b.interaction = 'free';
         }
@@ -503,6 +497,11 @@ export class StreetSimulation {
       }
       this.event('hurt');
     } else {
+      if (this.state.mode==='royale-local-3d' && target.kind==='royale-opponent' &&
+          !this.isRoyaleAlly(target) && attacker?.id===this.player.id) {
+        // A hit identifies its source. Perception still owns visibility.
+        target.royaleHitBy=attacker.id;
+      }
       target.hitUntil = this.state.elapsed + 0.38;
       target.anim = 'hit';
       if (attacker) {
@@ -518,6 +517,22 @@ export class StreetSimulation {
         target.x = q.x;
         target.z = q.z;
       }
+    }
+  }
+
+  abortTraversal(a) {
+    const p=this.player,b=this.body;
+    cancelActions(p,b);
+    b.grounded=false;
+    b.vy=0;
+    // A moving car can take the landing mid-animation. Restore the known
+    // clear takeoff when possible, otherwise let the motor settle vertically.
+    if(a.from && this.world.clearance(a.from,b.height) && !occupiedLanding(a.from,this.cars())){
+      p.x=a.from.x;
+      p.z=a.from.z;
+      b.y=a.from.y;
+      b.grounded=true;
+      b.groundAt=this.state.elapsed;
     }
   }
 
@@ -903,9 +918,9 @@ export class StreetSimulation {
         a('holster', p.weapon ? 'HOLSTER' : 'DRAW', true, '', 'toggle')
       );
       list.push(a('detonate','DETONATE',this.equipment.charges.length>0));
-      const vault = this.world.vault({ ...p, y: b.y }, b.yaw, b.height);
+      const vault = planVault(this.world, {x:p.x,y:b.y,z:p.z}, b.yaw, b.height, () => this.cars());
       if (vault)
-        list.push(a('vault', 'VAULT', true, !b.grounded ? 'Land first' : ''));
+        list.push(a('vault', vault.climb ? 'CLIMB' : 'VAULT', true, !b.grounded ? 'Land first' : ''));
     }
     if(!this.lanaSki?.current)list.push(...this.access.actions().map(action=>({...action,enabled:!reason,disabledReason:reason})));
     const focus = this.focus();
@@ -1003,16 +1018,11 @@ export class StreetSimulation {
       return false;
     }
     if (id === 'vault') {
-      const landing = this.world.vault({ ...p, y: b.y }, b.yaw, b.height);
-      if (!landing) return false;
+      const plan = planVault(this.world, {x:p.x,y:b.y,z:p.z}, b.yaw, b.height, () => this.cars());
+      if (!plan) return false;
+      b.jumpUntil = -1;
       b.interaction = 'interacting';
-      b.action = {
-        kind: 'vault',
-        start: now,
-        duration: 0.5,
-        landing,
-        from: { x: p.x, y: b.y, z: p.z }
-      };
+      b.action = { kind:'vault', start:now, ...plan };
       this.event('vault');
       return true;
     }

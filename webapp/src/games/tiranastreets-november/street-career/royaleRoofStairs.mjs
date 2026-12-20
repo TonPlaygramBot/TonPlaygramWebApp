@@ -1,4 +1,5 @@
 // Fictional freestanding stairs for unmarked game scenery. Never infer real doors or routes.
+import { mappedHouseRoof } from '../../tirana-east/housingCore.mjs';
 import { ROYALE_ORBIT } from '../battle-royale/royaleInsertion.mjs';
 
 const STEP_LIMIT=.19, WIDTH=2.1, MAX_LOCAL_ROUTES=48, LEGACY_ROUTES=8;
@@ -13,6 +14,44 @@ function roadNear(road,p){
  const [ax,az]=road.a,[bx,bz]=road.b, dx=bx-ax,dz=bz-az;
  const t=Math.max(0,Math.min(1,((p.x-ax)*dx+(p.z-az)*dz)/(dx*dx+dz*dz||1)));
  return Math.hypot(p.x-ax-t*dx,p.z-az-t*dz)<(road.w??3)/2+2;
+}
+// These five source ways identify rendered houses with an explicit floor
+// count and a level collision surface. The external stairs are game additions.
+// Never use the single-floor fallback assigned to an unknown height.
+export const TERRACE_STREETS=Object.freeze([
+ {id:'548698877',levels:1,street:'Mihal Grameno'},
+ {id:'548698890',levels:1,street:'Todi Shkurti'},
+ {id:'534563171',levels:1,street:'Skënder Luarasi'},
+ {id:'548722288',levels:2,street:'Pjetër Budi'},
+ {id:'533358715',levels:2,street:'Grigor Heba'}
+]);
+const homeFloors=new Map(TERRACE_STREETS.map(s=>[s.id,s.levels]));
+export function buildResidentialRoofStairs(world,space,{ground,inside}){
+ const buildings=world.buildings.filter(b=>{
+  const floors=homeFloors.get(String(b.id)),t=b.tags;
+  if(!floors||b.sourceId!==String(b.id)||b.levels!==floors||t?.['building:levels']!==String(floors)||
+     (t.building!=='house'&&t.building!=='detached')||b.h!==floors*3.2||b.minHeight||
+     b.polygons?.length||t.amenity||t.shop||t.tourism||t.construction||t.historic||
+     (b.roofShape&&b.roofShape!=='flat')||(t['roof:shape']&&t['roof:shape']!=='flat'))return false;
+  return !mappedHouseRoof(b);
+ });
+ if(!buildings.length)return [];
+ // Only the streets bounding these small plots can meet an approach.
+ // Avoid constructing the Royale road index on entering Career.
+ const boxes=buildings.map(b=>{
+  const xs=b.p.map(p=>p[0]),zs=b.p.map(p=>p[1]);
+  return [Math.min(...xs)-16,Math.max(...xs)+16,Math.min(...zs)-16,Math.max(...zs)+16];
+ });
+ const roads=world.roads.filter(({a,b,w})=>{
+  const d=(w??3)/2+2;
+  return boxes.some(([x0,x1,z0,z1])=>
+   Math.min(a[0],b[0])-d<x1&&Math.max(a[0],b[0])+d>x0&&
+   Math.min(a[1],b[1])-d<z1&&Math.max(a[1],b[1])+d>z0);
+ });
+ const opts={ground,inside,homes:true,atRoad:p=>roads.some(r=>roadNear(r,p))};
+ const turns=routesFor({buildings},space,{...opts,sideRun:true});
+ const straight=routesFor({buildings},space,{...opts,previous:turns});
+ return [...turns,...straight];
 }
 export function buildRoyaleRoofStairs(world,space,{ground,inside}){
  const cells=new Map();
@@ -37,17 +76,17 @@ export function buildRoyaleRoofStairs(world,space,{ground,inside}){
  });
  return [...existing,...extraSide,...extraStraight];
 }
-function routesFor(world,space,{ground,inside,atRoad,legacy,previous=[],sideRun=false,extraLimit=0}){
+function routesFor(world,space,{ground,inside,atRoad,legacy,previous=[],sideRun=false,extraLimit=0,homes=false}){
  const routes=[], used=new Set(), candidates=[];
  const tracked=new Set(previous.map(r=>r.buildingId));
  const minHeight=legacy?4.5:3.1;
  const depth=legacy?.46:.29;
  for(const b of world.buildings){
-  if(b.name||b.special||b.landmark||b.heightBasis||b.visualHeightSource||(!legacy&&(b.part||b.holes?.length||tracked.has(String(b.id))))||(b.roofHeight??0)>.05||b.h<minHeight||b.h>(sideRun?18:10)||b.p.length>(legacy?10:14))continue;
+  if(b.name||b.special||b.landmark||(!homes&&b.heightBasis)||b.visualHeightSource||(!legacy&&(b.part||b.holes?.length||tracked.has(String(b.id))))||(b.roofHeight??0)>.05||b.h<minHeight||b.h>(sideRun?18:10)||b.p.length>(legacy?10:14))continue;
   const x=b.p.reduce((s,p)=>s+p[0],0)/b.p.length,z=b.p.reduce((s,p)=>s+p[1],0)/b.p.length;
   const dx=x-ROYALE_ORBIT.x,dz=z-ROYALE_ORBIT.z;
   const d=Math.hypot(dx,dz);
-  if(!legacy&&d>(extraLimit?EXTRA_RADIUS:STAIR_RADIUS))continue;
+  if(!homes&&!legacy&&d>(extraLimit?EXTRA_RADIUS:STAIR_RADIUS))continue;
   if(extraLimit&&previous.some(r=>Math.hypot(x-r.roof.x,z-r.roof.z)<19))continue;
   const insideFlight=Math.hypot(dx/ROYALE_ORBIT.rx,dz/ROYALE_ORBIT.rz)<=.93;
   const spacing=extraLimit?EXTRA_SPACING:GRID_SPACING;
@@ -61,7 +100,7 @@ function routesFor(world,space,{ground,inside,atRoad,legacy,previous=[],sideRun=
   if(used.has(bucket))continue;
   const edges=b.p.map((a,i)=>[a,b.p[(i+1)%b.p.length]]).filter(([a,d])=>length(a,d)>4.2).sort(([a,b],[c,d])=>length(c,d)-length(a,b));
   if(sideRun){
-   const route=sideRoute(b,edges,space,{ground,inside,atRoad},[...previous,...routes]);
+   const route=sideRoute(b,edges,space,{ground,inside,atRoad,homes},[...previous,...routes]);
    if(route){used.add(bucket);routes.push(route);}
    continue;
   }
@@ -93,7 +132,7 @@ function routesFor(world,space,{ground,inside,atRoad,legacy,previous=[],sideRun=
     route.treads.some(t=>treads.some(r=>Math.hypot(r.x-t.x,r.z-t.z)<2.9))))continue;
    const land=pos(-.33);
    treads.push({...land,y,w:WIDTH,d:2.57,h:.16,ux,uz,nx,nz});
-   const id='royale-fictional-roof:'+b.id;
+   const id=(homes?'tirana-home-stair:':'royale-fictional-roof:')+b.id;
    if(Math.abs(space.surface(roof.x,roof.z,y+.05)-y)>.001)continue;
    const solids=treads.map((e,i)=>({id:id+':'+i,baseY:0,minY:e.y-e.h,h:e.y,p:footprint(e,ux,uz,nx,nz,e.w,e.d)}));
    // Local capsule barriers track both rails; ends stay open for entry/exit.
@@ -115,7 +154,7 @@ function addRails(solids,id,treads){
  }
 }
 
-function sideRoute(b,edges,space,{ground,inside,atRoad},others){
+function sideRoute(b,edges,space,{ground,inside,atRoad,homes},others){
  // A game-built steel stair runs alongside a blank rear/side wall, then
  // turns onto a short top platform. The entire ascent stays outside the shell.
  const depth=.28, outside=1.55, landingInset=1.55;
@@ -157,7 +196,7 @@ function sideRoute(b,edges,space,{ground,inside,atRoad},others){
     treads.push({...landing,y,w:1.68,d:3.94,h:.16,ux:fx,uz:fz,nx,nz});
     if(others.some(route=>Math.hypot(start.x-route.start.x,start.z-route.start.z)<48&&
      route.treads.some(t=>treads.some(r=>Math.hypot(r.x-t.x,r.z-t.z)<2.9))))continue;
-    const id='royale-fictional-roof:'+b.id;
+    const id=(homes?'tirana-home-stair:':'royale-fictional-roof:')+b.id;
     const solids=treads.map((t,i)=>({id:id+':'+i,baseY:0,minY:t.y-t.h,h:t.y,p:footprint(t,t.ux,t.uz,t.nx,t.nz,t.w,t.d)}));
     addRails(solids,id,treads.slice(0,-1));
     const route={id,buildingId:String(b.id),sideRun:true,start:{...start,y:startY},roof:{...roof,y},treads,solids,turn};

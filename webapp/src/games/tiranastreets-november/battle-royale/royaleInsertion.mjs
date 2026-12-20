@@ -1,4 +1,4 @@
-// A visual-only transport on a bounded, authored orbit around central Tirana.
+// A visual-only transport on a bounded, authored orbit above the chosen Tirana district.
 // It never joins the vehicle fleet; the player is released into the same 3D world.
 export const ROYALE_ORBIT=Object.freeze({x:-17,z:-78,rx:285,rz:238,seconds:34});
 const START=-.72,OPEN=.9,HEIGHT=123,DELTA_LIMIT=.15,MARGIN=22;
@@ -14,20 +14,23 @@ function stableRoof(world,x,z,y,height=1.8){
  return roofSamples.every(([dx,dz])=>Math.abs(world.surface(x+dx,z+dz)-y)<=ROOF_LEVEL_TOLERANCE)&&
    world.clearance({x,z,y:y+.025},height,.36);
 }
-const course=(t)=>{
+const course=(t,orbit)=>{
  const a=START+t*2*Math.PI;
- return {x:ROYALE_ORBIT.x+ROYALE_ORBIT.rx*Math.cos(a),
-   z:ROYALE_ORBIT.z+ROYALE_ORBIT.rz*Math.sin(a),dx:-ROYALE_ORBIT.rx*Math.sin(a),dz:ROYALE_ORBIT.rz*Math.cos(a)};
+ return {x:orbit.x+orbit.rx*Math.cos(a),
+   z:orbit.z+orbit.rz*Math.sin(a),dx:-orbit.rx*Math.sin(a),dz:orbit.rz*Math.cos(a)};
 };
-export function royaleDropPoint(u,v){
+export function royaleDropUv(x,z,orbit=ROYALE_ORBIT){
+ return [.5+(x-orbit.x)/(2*orbit.rx),.5+(z-orbit.z)/(2*orbit.rz)];
+}
+export function royaleDropPoint(u,v,orbit=ROYALE_ORBIT){
  if(!finite(u)||!finite(v))return null;
  const x=(u-.5)*2,z=(v-.5)*2;
  if(Math.hypot(x,z)>.93)return null;
- return {x:ROYALE_ORBIT.x+x*ROYALE_ORBIT.rx,z:ROYALE_ORBIT.z+z*ROYALE_ORBIT.rz};
+ return {x:orbit.x+x*orbit.rx,z:orbit.z+z*orbit.rz};
 }
 export function selectRoyaleDropTarget(route,u,v){
  if(route.released||route.suspended)return false;
- const target=royaleDropPoint(u,v);
+ const target=royaleDropPoint(u,v,route.orbit);
  if(!target)return false;
  const y=route.world.surface(target.x,target.z);
  if(!finite(y)||!route.world.clearance({...target,y:y+.05},1.8,.34))return false;
@@ -40,7 +43,7 @@ export function selectRoyaleDropTarget(route,u,v){
  // for another rooftop sweep each time the aircraft got a little closer.
  const landing={...target,y,...(roof?{roof:true}:{})},windows=[];
  for(let t=Math.max(OPEN,route.elapsed);;t=Math.min(t+.2,ROYALE_ORBIT.seconds)){
-  const at={...course(t/ROYALE_ORBIT.seconds),y:route.y-3};
+  const at={...course(t/ROYALE_ORBIT.seconds,route.orbit),y:route.y-3};
   const dist=Math.hypot(at.x-target.x,at.z-target.z);
   if(canGlideTo(at,landing))windows.push({at,dist,t});
   if(t>=ROYALE_ORBIT.seconds)break;
@@ -69,28 +72,36 @@ function launchAt(world,{x,y,z}){
  if(!finite(floor)||y<floor+8||!world.clearance({x,y,z},1.8,.34))return null;
  return {x,y,z};
 }
-export function createRoyaleInsertion(world){
+export function createRoyaleInsertion(world,buildingId){
+ // Keep the normal aircraft, speed, safe-door checks and manual pin controls.
+ // Offset the ellipse so the stairs are in glide range on the first pass.
+ const stairs=buildingId&&world.residentialRoofStairs?.find(r=>r.buildingId===buildingId);
+ if(buildingId&&!stairs)return null;
+ const orbit=stairs?Object.freeze({...ROYALE_ORBIT,x:stairs.start.x-172,z:stairs.start.z+32}):ROYALE_ORBIT;
  // A level flight over sampled rooftops; the exact jump is rechecked live.
  let y=-Infinity;
  for(let i=0;i<224;i++){
-  const {x,z}=course(i/224),top=world.surface(x,z);
+  const {x,z}=course(i/224,orbit),top=world.surface(x,z);
   if(!finite(top))return null;
   y=Math.max(y,top+MARGIN,world.surface(x,z,-1e6)+HEIGHT);
  }
  if(!finite(y))return null;
- const {x,z}=course(0);
+ const {x,z}=course(0,orbit);
  const fallback=launchAt(world,{x,y:y-3,z});
- return fallback?{world,y,elapsed:0,released:false,fallback}:null;
+ if(!fallback)return null;
+ const route={world,y,elapsed:0,released:false,fallback,orbit};
+ if(stairs&&!selectRoyaleDropTarget(route,...royaleDropUv(stairs.start.x,stairs.start.z,orbit)))return null;
+ return route;
 }
 export function sampleRoyaleInsertion(route){
  const progress=clamp(route.elapsed/ROYALE_ORBIT.seconds,0,1);
- const {x,z,dx,dz}=course(progress),v=Math.hypot(dx,dz),fx=dx/v,fz=dz/v;
+ const {x,z,dx,dz}=course(progress,route.orbit),v=Math.hypot(dx,dz),fx=dx/v,fz=dz/v;
  const launch={x,y:route.y-3,z};
  const inRange=!route.target||(canGlideTo(launch,route.target)&&hasGlideCorridor(route.world,launch,route.target));
  const suspended=route.suspended===true;
  const canJump=!suspended&&!route.released&&route.elapsed>=OPEN&&inRange&&!!launchAt(route.world,launch);
  const dropSeconds=route.target&&route.releaseAt!=null?Math.max(0,Math.ceil(route.releaseAt-route.elapsed)):undefined;
- return {x,y:route.y,z,fx,fz,heading:Math.atan2(-fx,-fz),progress,
+ return {orbit:route.orbit,x,y:route.y,z,fx,fz,heading:Math.atan2(-fx,-fz),progress,
   secondsLeft:Math.max(0,Math.ceil(ROYALE_ORBIT.seconds-route.elapsed)),
   target:route.target,inRange,canJump,dropSeconds,suspended,
   autoJump:!suspended&&!route.released&&(progress>=1||(dropSeconds===0&&canJump))};
@@ -113,7 +124,7 @@ export function releaseRoyaleInsertion(route,sim){
  if(!at)return false;
  const target=route.target&&canGlideTo(at,route.target)&&hasGlideCorridor(route.world,at,route.target)?route.target:undefined;
  if(route.target&&!target&&shot.progress<1)return false;
- const yaw=target?Math.atan2(at.x-target.x,at.z-target.z):Math.atan2(at.x-ROYALE_ORBIT.x,at.z-ROYALE_ORBIT.z);
+ const yaw=target?Math.atan2(at.x-target.x,at.z-target.z):Math.atan2(at.x-route.orbit.x,at.z-route.orbit.z);
  const before={x:p.x,z:p.z,speed:p.speed,heading:p.heading,y:b.y,yaw:b.yaw,
    grounded:b.grounded,vx:b.vx,vz:b.vz,vy:b.vy,parachute:access.parachute};
  Object.assign(p,{x:at.x,z:at.z,speed:9,heading:yaw});

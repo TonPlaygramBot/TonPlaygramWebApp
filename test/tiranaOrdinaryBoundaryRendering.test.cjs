@@ -2,6 +2,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const path=require('node:path');
 const {createRequire}=require('node:module');
+const yards=import('../webapp/src/games/tirana-environment/mappedYardEnclosures.mjs');
 const pitches=import('../webapp/src/games/tirana-environment/mappedPitchFences.mjs');
 const infill=import('../webapp/src/games/tirana-environment/mappedBoundaryInfill.mjs');
 const web=createRequire(path.resolve(__dirname,'../webapp/package.json'));
@@ -29,7 +30,8 @@ test('ordinary wall and fence cells stream both map variants with separate mater
   const {PITCH_FENCES}=await pitches;
   assert.equal(PITCH_FENCES.length,34);
   assert.equal(BOUNDARY_INFILL.length,149);
-  assert.equal(panels.length-fresh.length-BOUNDARY_EXTENSIONS.length-BOUNDARY_INFILL.length-PITCH_FENCES.length,978,'pre-existing inventory');
+  const {YARD_ENCLOSURES}=await yards;
+  assert.equal(panels.length-YARD_ENCLOSURES.length-fresh.length-BOUNDARY_EXTENSIONS.length-BOUNDARY_INFILL.length-PITCH_FENCES.length,978,'pre-existing inventory');
   assert.equal(fresh.length,RESIDENTIAL_FRONTAGE_PANELS.length+RESIDENTIAL_RETURN_PANELS.length,'frontage supplement retained');
   const seen=new Set();
   for(const [key,panels] of layer.cells){
@@ -79,6 +81,10 @@ test('each new source panel has visible cell geometry in both maps',async()=>{
  const {PITCH_FENCES}=await pitches;
  for(const [id,_edge,ax,az,bx,bz] of PITCH_FENCES)expected.add(edgeKey(id,[ax,az],[bx,bz]));
  assert.equal(expected.size,74+RESIDENTIAL_FRONTAGE_PANELS.length+RESIDENTIAL_RETURN_PANELS.length+190+149+34);
+ const {YARD_ENCLOSURES}=await yards;
+ const before=expected.size;
+ for(const [id,_edge,ax,az,bx,bz] of YARD_ENCLOSURES)expected.add(edgeKey(id,[ax,az],[bx,bz]));
+ assert.equal(expected.size,before+YARD_ENCLOSURES.length);
  for(const [name,world] of [['streets',streets],['racing',racing]]){
   const layer=new MappedPerimeterWalls(world,name==='racing'?{track:makeTrack(TRACKS[0].id)}:{});
   const seen=new Set();

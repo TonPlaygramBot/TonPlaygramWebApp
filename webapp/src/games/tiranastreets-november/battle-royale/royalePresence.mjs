@@ -249,7 +249,7 @@ export class RoyalePose {
     q.multiply(this.tmp.setFromAxisAngle(joint.roll,z)).normalize();
   }
 
-  upper(m,native) {
+  upper(m,native,weapon) {
     const drive=m.strength*(native ? .37 : 1),stride=Math.cos(m.phase)*drive;
     const heave=m.inhale*(.013+m.fatigue*.035);
     const lean=.23*m.fatigue+.14*m.low+.09*m.pace-.10*m.brake+.09*m.push+.08*m.yield+.19*m.brace-.085*m.relief;
@@ -260,6 +260,14 @@ export class RoyalePose {
     this.twist(this.hips,0,-.117*stride-swivel,.034*stride+.04*m.shift+.046*m.brace*m.lead);
     this.twist(this.spine,lean+heave,.275*stride+m.gaze*.28+swivel*.65-reach,-.052*stride-.022*m.turn-.055*m.shift-.38*reach);
     this.twist(this.head,-lean*.55-heave*.73+.12*m.fatigue+.18*m.brace+.28*m.nod,m.gaze-.126*stride+.8*reach,.009*m.turn);
+    if(weapon) {
+      // Let the shoulders absorb the same impulse as the prop. The eyes
+      // dip during the handoff, then lead the return to the ready pose.
+      const {aim,reload,kick,guard}=weapon;
+      this.twist(this.spine,.073*aim+.08*guard+.09*reload-.085*kick,
+        .15*aim-.115*reload,.055*guard-.075*reload);
+      this.twist(this.head,-.06*aim+.17*reload+.033*kick,-.13*aim+.08*reload,-.032*guard);
+    }
     if(this.hips&&!native) {
       const hip=this.hips.bone;
       const p=this.root.worldToLocal(hip.getWorldPosition(this.position));

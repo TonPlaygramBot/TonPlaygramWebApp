@@ -9,6 +9,8 @@ import { stepRoyaleWeightTransfer } from '../webapp/src/games/tiranastreets-nove
 import { RoyalePresence } from '../webapp/src/games/tiranastreets-november/battle-royale/royalePresence.mjs';
 import { ROYALE_CATALOGUE, ROYALE_HUMANS, ROYALE_RESERVES } from '../webapp/src/games/tiranastreets-november/battle-royale/royaleHumanRoster.mjs';
 import { HumanoidAnimation } from '../webapp/src/games/tiranastreets-november/street-career/humanoidAnimation.mjs';
+import { royaleOpponentPose } from '../webapp/src/games/tiranastreets-november/street-career/royaleHeldMotion.mjs';
+import { humanoidPalmPoint } from '../webapp/src/games/tiranastreets-november/street-career/humanoidHands.mjs';
 import { humanoidBones } from '../webapp/src/games/tiranastreets-november/street-career/humanoidRig.mjs';
 
 const loader = new GLTFLoader();
@@ -352,4 +354,102 @@ test('the active cast stays at five with two credited game-ready skins and two l
     assert.ok(triangles>20000 && triangles<30000);
     assert.ok(doc.images.length>=1);
   }
+});
+
+test('the actual seven Royale armatures keep both palms on the displayed grips through cover, stride and reload',async()=>{
+ for(const asset of ROYALE_CATALOGUE){
+  const g=await source(asset),{bones,model,root}=instance(g);
+  const a=new HumanoidAnimation(root,model,g.animations,127);
+  root.position.set(9,3,-11);root.rotation.y=.54;
+  a.royaleTravel(0,0,.54,0,true);
+  const n={avatarId:asset.id,kind:'royale-opponent',health:100,heading:.54};
+  const dt=1/60;
+  let time=0;
+  try {
+   for(const [weapon,duration] of [['polyPistol01Attack',1.4],['dragunovAttack',2.7]]){
+    n.weapon=weapon;
+    for(const anim of ['aim','run','cover','reload']){
+     n.anim=anim;n.speed=anim==='run'?5:0;
+     const low=anim==='cover'?1:0;
+     time+=dt;
+     n.reloadUntil=anim==='reload'?time+duration*.5:0;
+     a.royaleTravel(0,n.speed*dt,.54,dt,false);
+     a.royaleResponse(n,time,false);
+     const held=royaleOpponentPose(n,time,0,dt,true,n.speed,low,a.royaleStridePhase);
+     a.update(n,time,dt,n.speed,low,held);
+     for(const side of ['left','right']){
+      const palm=root.worldToLocal(humanoidPalmPoint(bones,side));
+      assert.ok(palm.distanceTo(held[side])<.025,asset.id+' '+weapon+' '+anim+' '+side+' hand');
+     }
+    }
+   }
+  } finally { a.dispose(); }
+ }
+});
+
+test('a moving opponent keeps the dominant palm planted while the other hand leaves and returns',async()=>{
+ const asset=ROYALE_CATALOGUE[0],g=await source(asset),{bones,model,root}=instance(g);
+ const a=new HumanoidAnimation(root,model,g.animations,127);
+ const n={avatarId:asset.id,kind:'royale-opponent',health:100,heading:0,weapon:'polyPistol01Attack',
+  speed:3.5,anim:'run',reloadUntil:1.4};
+ const dt=1/30;
+ let previous,minimum=Infinity,maximum=0;
+ a.royaleTravel(0,0,0,0,true);
+ try {
+  for(let i=0;i<=42;i++) {
+   const t=i*dt;
+   root.position.z=n.speed*t;
+   a.royaleTravel(0,n.speed*dt,0,dt,false);
+   a.royaleResponse(n,t,false);
+   const held=royaleOpponentPose(n,t,0,dt,false,n.speed,0,a.royaleStridePhase);
+   a.update(n,t,dt,n.speed,0,held);
+   const left=root.worldToLocal(humanoidPalmPoint(bones,'left'));
+   const right=root.worldToLocal(humanoidPalmPoint(bones,'right'));
+   assert.ok(right.distanceTo(held.right)<.01,'right palm stays on the weapon');
+   if(previous)assert.ok(left.distanceTo(previous)<.069,'the handoff is continuous');
+   previous=left;
+   const gap=left.distanceTo(right);
+   if(!i||i===42)assert.ok(gap<.06,'both hands meet at either end');
+   minimum=Math.min(minimum,gap);maximum=Math.max(maximum,gap);
+  }
+  assert.ok(maximum-minimum>.17,'the offhand visibly releases and returns');
+ } finally {a.dispose();}
+});
+
+test('Night shares the corrected helmet, anchored over the skull without shifting goggles or editing source buffers',async()=>{
+ const asset=ROYALE_CATALOGUE.find(entry=>entry.id==='royale-night'),g=await source(asset);
+ const a=instance(g),b=instance(g),shell=o=>o.model.getObjectByName('Batch_Ballistic_nylon');
+ const original=shell(a).geometry,old=original.attributes.position.array.slice();
+ const glass=a.model.getObjectByName('Batch_Smoked_glass').geometry;
+ const release=fitRoyaleWardrobe(a.root,a.model,asset.id,1);
+ const releaseB=fitRoyaleWardrobe(b.root,b.model,asset.id,2);
+ const animation=new HumanoidAnimation(a.root,a.model,g.animations,127);
+ let freed=0;
+ try {
+  const mesh=shell(a),{geometry,skeleton}=mesh;
+  assert.notEqual(geometry,original);
+  assert.equal(geometry,shell(b).geometry);
+  geometry.addEventListener('dispose',()=>freed++);
+  assert.equal(a.model.getObjectByName('Batch_Smoked_glass').geometry,glass);
+  const head=skeleton.bones.findIndex(b=>b.name==='head');
+  const check=()=>{
+   const box=new T.Box3(),point=new T.Vector3();
+   const {skinIndex}=geometry.attributes;
+   for(let i=0;i<skinIndex.count;i++){
+    if(skinIndex.getX(i)===head)box.expandByPoint(mesh.localToWorld(mesh.getVertexPosition(i,point)));
+   }
+   const offset=box.getCenter(point).sub(a.loc('head'));
+   assert.ok(Math.hypot(offset.x,offset.z)<.018);
+   assert.ok(offset.y>.114&&offset.y<.136);
+  };
+  check();
+  animation.royaleTravel(0,0,0,0,true);
+  const n={kind:'royale-opponent',health:100,avatarId:asset.id,anim:'aim',weapon:'polyPistol01Attack'};
+  animation.update(n,1,1/30,0,0,royaleOpponentPose(n,1,0,1/30,true,0,0,0));
+  a.root.updateMatrixWorld(true);
+  check();
+ } finally {animation.dispose();release();releaseB();}
+ assert.equal(freed,1);
+ assert.equal(shell(a).geometry,original);
+ assert.deepEqual(original.attributes.position.array,old);
 });
