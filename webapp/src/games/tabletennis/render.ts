@@ -1,5 +1,6 @@
 import { TURI_CHARACTER_ID } from '../../config/playerCharacter.js';
 import * as THREE from 'three';
+import { createTableTennisPaddle } from '../shared/racketEquipment';
 import { SoftwareRenderer } from './software';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { loadCharacter } from './assetLoader';
@@ -170,7 +171,7 @@ export class TableTennisRenderer {
     this.stage.add(this.target, this.landing);
     for (let i = 0; i < 2; i++) {
       const root = new THREE.Group(),
-        paddle = this.paddle();
+        paddle = createTableTennisPaddle();
       this.stage.add(root, paddle);
       this.actors.push({
         root,
@@ -259,32 +260,6 @@ export class TableTennisRenderer {
     net.renderOrder = 0;
     this.stage.add(net);
     this.box(1.83, 0.009, 0.012, 0, 0.908, 0, '#fffae7');
-  }
-  private paddle() {
-    const g = new THREE.Group();
-    const face = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.088, 0.088, 0.012, 32),
-      new THREE.MeshStandardMaterial({ color: '#dc4f42', roughness: 0.9 })
-    );
-    face.rotation.x = Math.PI / 2;
-    g.add(face);
-    const black = new THREE.Mesh(
-      new THREE.CircleGeometry(0.087, 32),
-      new THREE.MeshStandardMaterial({
-        color: '#17232b',
-        roughness: 0.9,
-        side: THREE.DoubleSide
-      })
-    );
-    black.position.z = -0.007;
-    g.add(black);
-    const grip = new THREE.Mesh(
-      new THREE.BoxGeometry(0.033, 0.105, 0.023),
-      new THREE.MeshStandardMaterial({ color: '#c29b65', roughness: 0.85 })
-    );
-    grip.position.y = -0.115;
-    g.add(grip);
-    return g;
   }
   cheer() {
     this.venue?.cheer();
@@ -497,6 +472,7 @@ export class TableTennisRenderer {
           Math.max(0, Math.sin(s.time * 15)) * 0.014 * clamp(speed / 2, 0, 1);
         a.model.rotation.x = 0.025 * clamp(speed / 2, 0, 1);
       }
+      a.paddle.visible = !!a.rig;
       if (a.rig)
         applyHumanPose(
           a.rig,

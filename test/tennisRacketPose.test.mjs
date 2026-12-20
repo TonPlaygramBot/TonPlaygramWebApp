@@ -1,0 +1,259 @@
+import test from 'node:test';
+import { readFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+import { build } from 'esbuild';
+import {
+  createMatch,
+  side,
+  BALL_RADIUS
+} from '../shared/tabletennis/engine.js';
+import {
+  createMatch as createTennis,
+  BALL_RADIUS as TENNIS_RADIUS
+} from '../shared/tennis/engine.js';
+
+const { outputFiles } = await build({
+  stdin: {
+    contents: `
+      export * from './shared/racketEquipment';
+      export { bindRacketGrip } from './shared/racketGrip';
+      export { humanPose, applyHumanPose } from './tabletennis/animation';
+      export { poseAthlete } from './tennis/athlete';
+      export * as THREE from 'three';
+    `,
+    resolveDir: new URL('../webapp/src/games/', import.meta.url).pathname
+  },
+  bundle: true,
+  write: false,
+  platform: 'node',
+  format: 'esm'
+});
+const {
+  bindRacketGrip,
+  createTableTennisPaddle,
+  createTennisRacket,
+  PADDLE_GRIP,
+  RUBBER_FACE,
+  STRING_CENTRE,
+  humanPose,
+  applyHumanPose,
+  poseAthlete,
+  THREE
+} = await import(
+  'data:text/javascript;base64,' +
+    Buffer.from(outputFiles[0].text).toString('base64')
+);
+
+test('racket and paddle have finite, bounded geometry and distinct rubber faces', () => {
+  const paddle = createTableTennisPaddle();
+  const { racket } = createTennisRacket(0xdcff47);
+  for (const gear of [paddle, racket]) {
+    assert.ok(gear.children.length <= 5);
+    let triangles = 0;
+    gear.traverse((part) => {
+      if (!part.isMesh) return;
+      const { index, attributes } = part.geometry;
+      triangles += index.count / 3;
+      for (const attribute of Object.values(attributes))
+        assert.ok(attribute.array.every(Number.isFinite));
+      assert.ok(index.array.every((i) => i < attributes.position.count));
+    });
+    assert.ok(triangles > 0 && triangles < 1600);
+  }
+  for (const z of [1, -1]) {
+    const ray = new THREE.Raycaster(
+      new THREE.Vector3(0, 0, z),
+      new THREE.Vector3(0, 0, -z)
+    );
+    const [hit] = ray.intersectObject(paddle, true);
+    assert.ok(Math.abs(hit.point.z - z * RUBBER_FACE) < 1e-7);
+    const paint = hit.object.geometry.attributes.color;
+    assert.equal(paint.getX(hit.face.a) > 0.5, z > 0);
+  }
+});
+
+test('tennis string bed absorbs one impact, fixes the frame and resets on seek or reduced motion', () => {
+  const { racket, updateStrings } = createTennisRacket(0xff8168);
+  const points = racket.children.find((p) => p.isLineSegments).geometry
+    .attributes.position;
+  assert.equal(points.count, (16 + 19) * 4 * 2);
+  const rest = points.array.slice();
+  updateStrings(0, false);
+  const struck = points.array.slice();
+  assert.ok(points.getZ(19 * 8 + 4) < -0.001);
+  for (let i = 0; i < points.count; i += 8) {
+    assert.ok(Math.abs(points.getZ(i)) < 1e-7);
+    assert.ok(Math.abs(points.getZ(i + 7)) < 1e-7);
+  }
+  const version = points.version;
+  updateStrings(0, false);
+  assert.equal(points.version, version);
+  updateStrings(0.035, false);
+  assert.ok(points.getZ(19 * 8 + 4) > 0);
+  updateStrings(0.13, false);
+  assert.deepEqual(points.array, rest);
+  updateStrings(0, false);
+  assert.deepEqual(points.array, struck);
+  updateStrings(0, true);
+  assert.deepEqual(points.array, rest);
+  updateStrings(0.025, false);
+  updateStrings(-0.1, false);
+  assert.deepEqual(points.array, rest);
+});
+
+test('table strokes use the saved hit, grip and rubber face for either seat after changing ends', () => {
+  for (const endsSwapped of [false, true])
+    for (const seat of [0, 1]) {
+      for (const shot of ['drive', 'backspin', 'serve']) {
+        const s = createMatch();
+        s.endsSwapped = endsSwapped;
+        const sign = side(seat, s);
+        const yaw = sign > 0 ? Math.PI : 0;
+        const stage = new THREE.Group(),
+          root = new THREE.Group();
+        const paddle = createTableTennisPaddle();
+        stage.add(root, paddle);
+        stage.rotation.y = endsSwapped ? Math.PI : 0;
+        const hit = new THREE.Vector3(
+          (shot === 'backspin' ? -0.23 : 0.26) * sign,
+          1.09,
+          sign * 1.3
+        );
+        Object.assign(s, { phase: 'rally', time: 2 });
+        Object.assign(s.players[seat], {
+          x: 0,
+          z: sign * 1.7,
+          swingAt: 2,
+          hitX: hit.x,
+          hitY: hit.y,
+          hitZ: hit.z,
+          hitShot: shot === 'serve' ? 'drive' : shot
+        });
+        Object.assign(s.ball, {
+          last: seat,
+          serve: shot === 'serve',
+          x: 2,
+          y: 2,
+          z: 0
+        });
+        const pose = humanPose(s, seat, yaw);
+        const fallback = { rest: [], bones: {}, followers: [], fingers: [] };
+        applyHumanPose(fallback, pose, stage, root, paddle);
+        const ballLocal = paddle.worldToLocal(stage.localToWorld(hit.clone()));
+        assert.ok(
+          ballLocal.distanceTo(
+            new THREE.Vector3(0, 0, -BALL_RADIUS - RUBBER_FACE)
+          ) < 1e-6
+        );
+        const grip = paddle.localToWorld(new THREE.Vector3(0, -PADDLE_GRIP, 0));
+        assert.ok(
+          grip.distanceTo(stage.localToWorld(pose.rightHand.clone())) < 1e-6
+        );
+        s.time = 2.329;
+        const finish = humanPose(s, seat, yaw);
+        s.time = 2.331;
+        const ready = humanPose(s, seat, yaw);
+        assert.ok(finish.rightHand.distanceTo(ready.rightHand) < 0.001);
+        assert.ok(finish.paddleCenter.distanceTo(ready.paddleCenter) < 0.001);
+      }
+    }
+});
+
+test('court contact points the string centre from the solved hand at the ball surface', () => {
+  for (const seat of [0, 1]) {
+    const sign = seat === 0 ? 1 : -1;
+    const s = createTennis();
+    const root = new THREE.Group(),
+      hand = new THREE.Bone();
+    const { racket } = createTennisRacket(0xdcff47);
+    const rig = {
+      model: new THREE.Group(),
+      bones: new Map([['hand_r', hand]]),
+      rest: new Map(),
+      floorY: 0
+    };
+    root.add(hand, racket, rig.model);
+    root.rotation.y = seat === 0 ? Math.PI : 0;
+    hand.position.set(-0.23, 1.15, 0.35);
+    const centre = hand.position
+      .clone()
+      .addScaledVector(new THREE.Vector3(-0.96, 0, 0.28), STRING_CENTRE);
+    Object.assign(s, { phase: 'rally', time: 2 });
+    Object.assign(s.players[seat], { x: 0, z: 0, swingAt: 2 });
+    Object.assign(s.ball, {
+      x: -sign * centre.x,
+      y: centre.y,
+      z: -sign * (centre.z + TENNIS_RADIUS),
+      serve: false,
+      last: seat
+    });
+    poseAthlete(rig, root, racket, s, seat, 0, 0);
+    assert.ok(racket.position.distanceTo(hand.position) < 1e-7);
+    const actual = new THREE.Vector3(0, STRING_CENTRE, 0)
+      .applyQuaternion(racket.quaternion)
+      .add(racket.position);
+    assert.ok(actual.distanceTo(centre) < 1e-7);
+    assert.ok(
+      new THREE.Vector3(0, 0, 1).applyQuaternion(racket.quaternion).z > 0.9
+    );
+  }
+});
+
+test('Turi uses measured knuckle axes, retaining finger length and a stable grip on both handles', () => {
+  const glb = readFileSync(
+    new URL(
+      '../webapp/public/assets/tirana-streets/players/turi.glb',
+      import.meta.url
+    )
+  );
+  const { nodes } = JSON.parse(
+    glb.subarray(20, 20 + glb.readUInt32LE(12)).toString()
+  );
+  function joint(data) {
+    const b = new THREE.Bone();
+    b.name = data.name;
+    if (data.rotation) b.quaternion.fromArray(data.rotation);
+    if (data.translation) b.position.fromArray(data.translation);
+    for (const child of data.children || []) b.add(joint(nodes[child]));
+    return b;
+  }
+  for (const radius of [0.013, 0.022]) {
+    const hand = joint(nodes.find((n) => n.name.endsWith(':RightHand')));
+    const space = new THREE.Group(),
+      arm = new THREE.Group();
+    arm.add(hand);
+    space.add(arm);
+    const before = [];
+    hand.traverse((b) =>
+      before.push([b, b.position.clone(), b.quaternion.clone()])
+    );
+    const grip = bindRacketGrip(hand, radius);
+    assert.ok(grip);
+    const shaft = new THREE.Vector3(0.4, 0.8, 0.1).normalize();
+    const offset = grip.offset(shaft, new THREE.Vector3(0, 0, 1));
+    assert.ok(offset.length() > 0.07 && offset.length() < 0.13);
+    arm.rotation.x = 0.42;
+    space.rotation.y = Math.PI;
+    grip.close(space);
+    const joints = before.map(([b]) => b.quaternion.clone());
+    grip.close(space);
+    let moved = 0;
+    before.forEach(([bone, position, q], i) => {
+      assert.ok(bone.position.equals(position));
+      assert.ok(bone.quaternion.equals(joints[i]), bone.name);
+      if (q.angleTo(bone.quaternion) > 0.01) moved++;
+    });
+    assert.equal(moved, 16); // wrist and 3 joints per digit, never the tip markers
+    const across = hand.children
+      .find((b) => b.name.endsWith('Thumb1'))
+      .position.clone()
+      .sub(hand.children.find((b) => b.name.endsWith('Pinky1')).position);
+    const direction = across
+      .projectOnPlane(
+        hand.children.find((b) => b.name.endsWith('Middle1')).position
+      )
+      .normalize();
+    direction.applyQuaternion(hand.quaternion).applyQuaternion(arm.quaternion);
+    assert.ok(direction.dot(shaft) > 0.999);
+  }
+});

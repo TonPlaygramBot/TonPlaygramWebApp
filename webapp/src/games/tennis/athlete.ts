@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { clamp, side, GRAVITY, type MatchState, type Seat } from './engine';
+import { bindRacketGrip } from '../shared/racketGrip';
+import { clamp, side, GRAVITY, BALL_RADIUS, type MatchState, type Seat } from './engine';
+import { STRING_CENTRE } from '../shared/racketEquipment';
 
 type Rig = {
   model: THREE.Group;
@@ -7,6 +9,7 @@ type Rig = {
   rest: Map<THREE.Bone, THREE.Quaternion>;
   floorY: number;
   authored: boolean;
+  grip?: ReturnType<typeof bindRacketGrip>;
   contact?: { at:number; wing:number; height:number; spin:number; serve:boolean; across:number; ahead:number };
 };
 const vec = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -67,7 +70,10 @@ export function bindTuriAthlete(model: THREE.Group): Rig {
   ])
     if (!bones.has(required))
       throw Error(`Turi athlete joint missing: ${required}`);
-  return { model, bones, rest, floorY: model.position.y, authored: true };
+  return {
+    model, bones, rest, floorY: model.position.y, authored: true,
+    grip: bindRacketGrip(bones.get('hand_r'), .022)
+  };
 }
 
 export function dressAthlete(
@@ -370,7 +376,7 @@ export function poseAthlete(
       wing:(b.x-b.vx*age-player.x)*sign < -.15 ? 1 : -1,
       across:clamp((player.x-b.x+b.vx*age)*sign,-1.7,1.7),
       ahead:clamp((player.z-b.z+b.vz*age)*sign,.19,1.7),
-      height:clamp(b.y-b.vy*age-GRAVITY*age*age/2,.5,2.35),
+      height:clamp(b.y-b.vy*age-GRAVITY*age*age/2,.5,2.7),
       spin:b.spin,
       serve:b.serve && b.last===seat
     };
@@ -401,9 +407,11 @@ export function poseAthlete(
   const stance = serving ? 1 : contact?.serve ? 1-reset : 0;
   const spring = toss ? THREE.MathUtils.smoothstep(tossTime,.76,1)
     : contact?.serve ? 1-THREE.MathUtils.smoothstep(progress,0,.45) : 0;
+  // Match the shorter authored rig to the fixed 2.7 m service contact.
+  const jump = spring * (rig.authored ? .39 : .15);
   const settle = (wait ? .52 : 0) + loading*.48 + lift*.85;
   rig.model.position.y = rig.floorY - .076 + Math.abs(step)*.023 + breathe -
-    low*.15 - settle*.08 + split*.038 + spring*.15 - extension*.048;
+    low*.15 - settle*.08 + split*.038 + jump - extension*.048;
   const twist=wing*(loading*.46-follow*.61)-stance*.28;
   const torso = rig.bones.get('spine_02');
   if (torso) {
@@ -429,7 +437,7 @@ export function poseAthlete(
     ['r', -1]
   ] as const) {
     const foot=courtStep(stride,sign,across,ahead,split,stance,extension);
-    const ankle=foot.y+spring*.15;
+    const ankle=foot.y+jump;
     limb(
       rig,
       [`thigh_${suffix}`, `calf_${suffix}`, `foot_${suffix}`],
@@ -475,10 +483,25 @@ export function poseAthlete(
     direction.lerp(vec(.92*wing,slice?.65:.34,-.42),loading)
       .lerp(vec(.89*wing,clamp(b.y-1.18,-.64,.64),.43),reach);
   }
+  // Turn the string bed towards the net at impact. Keep the swing's wing
+  // and arc, but use the ball surface rather than its centre as the target.
+  const alignment = contact ? 1 - THREE.MathUtils.smoothstep(elapsed, 0, .14) : 0;
+  let strike: THREE.Vector3 | undefined;
+  if (contact && alignment) {
+    strike = vec(contact.across, contact.height, contact.ahead - BALL_RADIUS);
+    const axis = strike.clone().sub(wrist);
+    axis.z = clamp(axis.z, .02, .26);
+    if (!contact.serve && Math.abs(axis.x) < .24) axis.x = wing * .24;
+    axis.normalize();
+    wrist.lerp(strike.clone().addScaledVector(axis, -STRING_CENTRE), alignment);
+    direction.lerp(axis, alignment);
+  }
+  const palm = rig.grip?.offset(direction.clone().normalize(),vec(0,0,1));
+  const wristTarget = palm ? wrist.clone().sub(palm) : wrist;
   limb(
     rig,
     ['upperarm_r', 'lowerarm_r', 'hand_r'],
-    world(wrist.x, wrist.y, wrist.z),
+    world(wristTarget.x, wristTarget.y, wristTarget.z),
     pole(-1, -0.5, 0)
   );
   limb(
@@ -492,22 +515,36 @@ export function poseAthlete(
     pole(1, -0.4, 0)
   );
   // Wrap the fingers around the grip instead of leaving a flat open hand.
-  for (const finger of ['index', 'middle', 'ring', 'pinky'])
-    for (const joint of ['01', '02', '03']) {
-      rig.bones
-        .get(`${finger}_${joint}_r`)
-        ?.quaternion.multiply(
-          new THREE.Quaternion().setFromAxisAngle(
-            rig.authored ? vec(1, 0, 0) : vec(0, 0, 1),
-            0.75
-          )
-        );
-    }
+  if (rig.grip) rig.grip.close(root);
+  else
+    for (const finger of ['index', 'middle', 'ring', 'pinky'])
+      for (const joint of ['01', '02', '03']) {
+        rig.bones
+          .get(`${finger}_${joint}_r`)
+          ?.quaternion.multiply(
+            new THREE.Quaternion().setFromAxisAngle(
+              rig.authored ? vec(1, 0, 0) : vec(0, 0, 1),
+              0.75
+            )
+          );
+      }
   root.updateWorldMatrix(true, true);
   const hand = rig.bones.get('hand_r');
   if (hand)
     racket.position.copy(root.worldToLocal(hand.getWorldPosition(vec())));
+  if (palm) racket.position.add(palm);
   racket.quaternion.setFromUnitVectors(vec(0, 1, 0), direction.normalize());
+  if (strike) {
+    // At full reach point the racket from the solved wrist, never stretch
+    // the arm. The face is then the forward vector projected onto the blade.
+    const axis = strike.sub(racket.position).normalize();
+    const across = vec().crossVectors(axis, vec(0, 0, 1));
+    if (across.lengthSq() > .0001) {
+      across.normalize();
+      const basis = new THREE.Matrix4().makeBasis(across, axis, vec().crossVectors(across, axis));
+      racket.quaternion.slerp(new THREE.Quaternion().setFromRotationMatrix(basis), alignment);
+    }
+  }
 }
 
 export function disposeAthlete(model: THREE.Object3D) {

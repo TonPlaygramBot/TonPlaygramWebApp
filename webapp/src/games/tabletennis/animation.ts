@@ -1,10 +1,13 @@
 // Serve, forehand and backhand timing/poses restored from LegacyGame.tsx.
 // The original torso, wrist and two-arm IK curves now use the metre-based table.
 import * as THREE from 'three';
+import { bindRacketGrip } from '../shared/racketGrip';
+import { PADDLE_GRIP, RUBBER_FACE } from '../shared/racketEquipment';
 import {
   clamp,
   side,
   TABLE_HEIGHT,
+  BALL_RADIUS,
   type MatchState,
   type Seat
 } from './engine';
@@ -575,11 +578,13 @@ export function humanPose(s: MatchState, seat: Seat, yaw: number) {
       .sub(new THREE.Vector3(p.x, 0, p.z))
       .dot(right) < -0.025 || stroke === 'backspin';
   let action = 'ready',
-    progress = 0;
+    progress = 0,
+    alignment = 0;
   if (serving) {
     if (s.phase === 'toss') {
       action = 'serve';
       progress = clamp01((s.time - s.phaseAt) / 0.465) * 0.7;
+      alignment = THREE.MathUtils.smoothstep(progress, 0.53, 0.69);
     } else if (recent) {
       action = 'serve';
       progress = 0.7 + clamp01(age / 0.3) * 0.3;
@@ -597,6 +602,8 @@ export function humanPose(s: MatchState, seat: Seat, yaw: number) {
     if (approaching < 0.24) {
       action = backhand ? 'backhand' : 'forehand';
       progress = 0.38 * (1 - clamp01(approaching / 0.24));
+      if (s.ball.bounces === 1 && Math.abs(p.x-contact.x) < .52)
+        alignment = .8 * THREE.MathUtils.smoothstep(progress, .25, .38);
     }
   }
   const player = {
@@ -606,11 +613,43 @@ export function humanPose(s: MatchState, seat: Seat, yaw: number) {
     action,
     swingT: progress
   };
-  const pose = tableTennisPose(player, {
+  const ball: PoseBall = {
     pos: contact,
     lastHitBy: serving && s.phase === 'serve' ? null : s.ball.last,
     phase: { kind: serving ? 'serve' : 'rally', server: s.score.server }
-  });
+  };
+  const pose = tableTennisPose(player, ball);
+  // The recorded hit is in stage space even when players change ends. Anchor
+  // the blade here during contact instead of pointing the handle at the ball.
+  if (recent) alignment = 1 - THREE.MathUtils.smoothstep(age, 0, .105);
+  if (alignment) {
+    const sign = side(seat, s);
+    const reach = clamp((p.z-contact.z)*sign - .4, 0, .5);
+    const axis = right.clone().multiplyScalar(action === 'forehand' ? 1 : -1);
+    axis.y = clamp((contact.y-1.08)*2, -.45, .6);
+    axis.z -= sign * reach;
+    axis.normalize();
+    const normal = new THREE.Vector3(0, stroke === 'backspin' ? -.19 : .12, sign);
+    normal.addScaledVector(axis, -normal.dot(axis)).normalize();
+    const centre = contact.clone().addScaledVector(normal, BALL_RADIUS + RUBBER_FACE);
+    // The bottom rim must clear the table on rising returns.
+    centre.y = Math.max(TABLE_HEIGHT + .088, centre.y);
+    const handle = centre.clone().addScaledVector(axis, -PADDLE_GRIP);
+    pose.rightHand.lerp(handle, alignment);
+    pose.paddleGrip.copy(pose.rightHand);
+    pose.paddleCenter.lerp(centre, alignment);
+    pose.faceNormal.lerp(normal, alignment).normalize();
+  }
+  // Ease out of the follow-through before returning control to the ready pose.
+  if (recent && age > .21) {
+    const t = THREE.MathUtils.smoothstep(age, .21, .33);
+    const ready = tableTennisPose({ ...player, action: 'ready', swingT: 0 }, ball);
+    for (const key of ['rightHand','rightElbow','leftHand','leftElbow',
+      'paddleGrip','paddleCenter','faceNormal'] as const)
+      pose[key].lerp(ready[key], t);
+    for (const key of ['torsoLean','torsoYaw','shoulderLift','wristPronation','crouch'] as const)
+      pose[key] = lerp(pose[key], ready[key], t);
+  }
   // The free palm follows the real toss and clears the line to the receiver.
   if (serving && s.phase === 'serve')
     pose.leftHand.set(
@@ -622,7 +661,7 @@ export function humanPose(s: MatchState, seat: Seat, yaw: number) {
     pose.leftHand
       .copy(servePalmPosition(player))
       .addScaledVector(right, -0.1 * clamp01((s.time - s.phaseAt) / 0.2));
-  return { ...pose, action };
+  return { ...pose, action, alignment };
 }
 /** Retain the elbow blend without bringing the shoulder or sleeve into view.
  * Classify each bone and vertex once when a character is loaded. */
@@ -690,6 +729,7 @@ export function bindHuman(model: THREE.Object3D) {
   return {
     bones,
     fingers,
+    grip: bindRacketGrip(bones.rightHand, .013),
     followers,
     rest: captureRestPose(bones),
     right: makeArmChain(
@@ -736,7 +776,10 @@ export function applyHumanPose(
   addLocalRotation(bones.rightShoulder, 0, 0, pose.shoulderLift * 0.3);
   root.updateWorldMatrix(true, true);
   const world = (v: THREE.Vector3) => stage.localToWorld(v.clone());
-  solveTwoBoneArm(rig.right, world(pose.rightElbow), world(pose.rightHand));
+  const yAxis = pose.paddleCenter.clone().sub(pose.paddleGrip).normalize();
+  const offset = rig.grip?.offset(yAxis, pose.faceNormal.clone().negate());
+  const wrist = offset ? pose.rightHand.clone().sub(offset) : pose.rightHand;
+  solveTwoBoneArm(rig.right, world(pose.rightElbow), world(wrist));
   solveTwoBoneArm(rig.left, world(pose.leftElbow), world(pose.leftHand));
   // Point the palm toward the blade, then wrap the fingers around the handle.
   const alignPalm = (
@@ -757,7 +800,8 @@ export function applyHumanPose(
       q.multiply(hand.getWorldQuaternion(new THREE.Quaternion()))
     );
   };
-  alignPalm(
+  if (rig.grip) rig.grip.close(stage);
+  else alignPalm(
     bones.rightHand,
     pose.paddleCenter.clone().sub(pose.paddleGrip).normalize()
   );
@@ -765,7 +809,7 @@ export function applyHumanPose(
     const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(root.quaternion);
     alignPalm(bones.leftHand, forward);
   }
-  for (const finger of rig.fingers) {
+  if (!rig.grip) for (const finger of rig.fingers) {
     finger.bone.quaternion.copy(finger.q);
     addLocalRotation(
       finger.bone,
@@ -783,7 +827,11 @@ export function applyHumanPose(
   const grip = bones.rightHand
     ? stage.worldToLocal(getWorldPos(bones.rightHand))
     : pose.paddleGrip;
-  const yAxis = pose.paddleCenter.clone().sub(pose.paddleGrip).normalize();
+  if (offset) grip.add(offset);
+  // Keep the handle fixed in the hand if IK is at full extension.
+  if (pose.alignment && grip.distanceToSquared(pose.paddleGrip) > 1e-7) {
+    yAxis.lerp(pose.paddleCenter.clone().sub(grip).normalize(), pose.alignment).normalize();
+  }
   const zAxis = pose.faceNormal
     .clone()
     .addScaledVector(yAxis, -pose.faceNormal.dot(yAxis))
@@ -793,5 +841,5 @@ export function applyHumanPose(
   paddle.quaternion.setFromRotationMatrix(
     new THREE.Matrix4().makeBasis(xAxis, yAxis, zAxis)
   );
-  paddle.position.copy(grip).addScaledVector(yAxis, 0.115);
+  paddle.position.copy(grip).addScaledVector(yAxis, PADDLE_GRIP);
 }
