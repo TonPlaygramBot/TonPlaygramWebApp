@@ -140,7 +140,8 @@ export class RaceItemEffects {
   private rockets=this.batch(makeArcadeRocket(),RACERS,false,
     new T.MeshStandardMaterial({vertexColors:true,roughness:.42,metalness:.35,side:T.DoubleSide}));
   private trailsMesh=this.batch(new T.PlaneGeometry(2,2),RACERS*TRAIL_SIZE,true,plumeMaterial());
-  private flash=this.batch(new T.PlaneGeometry(2,2),RACERS*2,true,plumeMaterial(true));
+  // Impact, deflection and one AI launch cue per kart can coincide.
+  private flash=this.batch(new T.PlaneGeometry(2,2),RACERS*3,true,plumeMaterial(true));
   private flames=this.batch(new T.ConeGeometry(.09,.5,8),RACERS);
   private impacts=this.batch(makeWave(),RACERS*3,true,
     new T.MeshBasicMaterial({vertexColors:true,transparent:true,toneMapped:false,depthWrite:false,side:T.DoubleSide}));
@@ -230,6 +231,17 @@ export class RaceItemEffects {
       if(!me.rush&&trap&&trap.expiresAt>time)
         this.put(this.tireTraps,trap.x,trap.y+.035,trap.z,1.6,1.6,1.6,'#ffc675',-Math.PI/2);
       const p=r.itemRocket;
+      const rush=r.rush;
+      if(me.rush&&r.ai&&rush?.aim&&rush.aimTime>0&&!p&&!r.retired&&!r.finished&&!r.disconnected){
+        // The light belongs to the firing bumper. It follows the heading
+        // while a rival turns, and never reveals a hidden target position.
+        const reach=((r.bodyLength||2)*.5+.09)*(rush.aim==='rear'?-1:1);
+        const rise=reduced?.5:1-Math.min(1,rush.aimTime/.2);
+        const width=.19+.15*rise;
+        this.put(this.flash,r.x+Math.sin(r.yaw)*reach,(r.groundY||0)+(r.jumpHeight||0)+.58,
+          r.z+Math.cos(r.yaw)*reach,width,width,width,
+          this.color.setRGB(1.1+rise*.7,.19+rise*.48,.03+rise*.09));
+      }
       if(p){
         const yaw=Math.atan2(p.vx,p.vz),y=p.y;
         this.put(this.rockets,p.x,y,p.z,1,1,1,'#ffffff',Math.PI/2,yaw);

@@ -83,6 +83,11 @@ export class DriverDynamics {
   this.time=time;
   const steer=clamp(finite(motion?.steering,finite(r.steering)),-1,1);
   const speed=finite(r.speed),yaw=finite(r.yaw),yawRate=finite(r.yawRate);
+  // A rocket turnover is visual. Physics still reports a moving kart,
+  // but the driver should not look at a neighbour or lean into a draft.
+  const belt=reduced?0:clamp(finite(motion?.rollBrace),0,1);
+  const touchdown=reduced?0:clamp(finite(motion?.rollSettle),-1,1);
+  const driving=1-belt;
   const brake=finite(motion?.brake,r.braking?1:0);
   const gridBrace=clamp(finite(motion?.gridLoad),0,1);
   const throttle=finite(motion?.throttle,finite(r.throttle));
@@ -103,10 +108,11 @@ export class DriverDynamics {
    this.forward=(Math.sin(yaw)*x+Math.cos(yaw)*z)*size;
   }
   this.impactId=id;
-  if(!reduced&&nearby&&nearby!==this.neighbour&&time-this.glanceAt>1.8){
+  if(!reduced&&!belt&&nearby&&nearby!==this.neighbour&&time-this.glanceAt>1.8){
    this.glanceAt=time;this.look=nearby;
   }
   this.neighbour=nearby;
+  if(belt)this.glanceAt=-10;
   if(reduced)this.hitAt=this.downAt=this.glanceAt=-10;
   const hit=time-this.hitAt,down=time-this.downAt,glance=time-this.glanceAt;
   const bump=down<.55?this.down*Math.sin(down*19)*Math.exp(-down*6):0;
@@ -123,34 +129,36 @@ export class DriverDynamics {
   // after launch, then settles back while the wheel grips stay on the rim.
   const guarding=r.rush?clamp(finite(r.itemShield)*3,0,1):0;
   const shot=r.rush?clamp(finite(r.rush.launchKick),0,1):0;
-  const turn=clamp(load-.28*steer*moving,-1,1);
+  const turn=clamp(load-.28*steer*moving,-1,1)*driving;
   // Brake force settles into the seat first and relaxes more slowly. Seeing
   // the driver's shoulders settle after release helps convey the load
   // without another camera shake or changing steering/pedal physics.
-  const brakeLoad=r.airborne?0:clamp(brake,0,1)*moving*clamp(-accel*1.35,0,1);
+  const brakeLoad=r.airborne?0:clamp(brake,0,1)*moving*clamp(-accel*1.35,0,1)*driving;
   this.brakeBrace=blend(this.brakeBrace,brakeLoad,brakeLoad>this.brakeBrace?18:8);
   const shoulderLoad=this.brakeBrace*.028;
   // Crouch behind the wheel while drafting, then tuck further into a
   // boost. Unload before braking or a jump. The pelvis and rim stay fixed.
   const draft=clamp(finite(r.slipstream)/1.5,0,1);
   const boost=clamp(finite(motion?.boost,r.boosting?1:0),0,1);
-  const tuck=r.airborne||r.braking||r.drifting?0:
+  const tuck=r.airborne||r.braking||r.drifting||belt?0:
     Math.max(boost,draft*.7)*clamp((speed-9)/12,0,1)*(1-Math.abs(turn)*.8);
   this.tuck=blend(this.tuck,tuck,tuck>this.tuck?6:14);
-  const slide=r.drifting?slip:0;
+  const slide=r.drifting?slip*driving:0;
   // Countersteering turns the rack outwards but the driver should keep
   // spotting the exit. Blend towards the actual arc as the rear steps out.
   const counter=steer*load>0 ? clamp(Math.abs(slide)*4,0,1) : 0;
   const eyeLine=-steer*(.11+.13*moving)+load*.075+slide*.20;
   const exitLine=load*.28+slide*.07;
   this.lean=blend(this.lean,clamp(turn*.14+slide*.085+this.side*impulse*.17,-.18,.18),9);
-  this.pitch=blend(this.pitch,clamp(-accel*.083+brake*moving*.035+
-   brace+bump*.18+this.forward*impulse*.22+gridBrace*.050+guarding*.069-shot*.068,-.095,.17),12);
+  // Brace with the shoulders first, then tuck the chin. A shorter head
+  // response at touchdown lets the neck absorb the secondary rebound.
+  this.pitch=blend(this.pitch,clamp((-accel*.083+brake*moving*.035+brace)*driving+
+   belt*.135+touchdown*.085+bump*.18+this.forward*impulse*.22+gridBrace*.050+guarding*.069-shot*.068,-.095,.17),12);
   this.twist=blend(this.twist,turn*.084+check*.065+counter*load*.038,11);
-  this.gaze=blend(this.gaze,clamp(eyeLine+(exitLine-eyeLine)*counter+check*.49,-.52,.52),17);
+  this.gaze=blend(this.gaze,clamp(eyeLine+(exitLine-eyeLine)*counter+check*.49,-.52,.52)*driving,17);
   this.roll=blend(this.roll,-turn*.067-finite(motion?.roll)*.6+impulse*this.side*.12,15);
-  this.nod=blend(this.nod,clamp(bump*.20-accel*.045-finite(motion?.pitch)*.52-
-   finite(motion?.deckPitch)*.62+climb*.046-gridBrace*.037+shot*.067-guarding*.022,-.09,.14),16);
+  this.nod=blend(this.nod,clamp(bump*.20+touchdown*.14+this.pitch*belt*.9-accel*.045*driving-finite(motion?.pitch)*.52-
+   finite(motion?.deckPitch)*.62*driving+climb*.046-gridBrace*.037+shot*.067-guarding*.022,-.09,.14),16);
   const trunk=this.pitch+shoulderLoad+this.tuck*.092;
   const result=driverPose(steer,0,0,0,time+finite(r.slot)*.71,reduced,
    {side:this.lean*.30,forward:trunk*.25,brake,throttle});

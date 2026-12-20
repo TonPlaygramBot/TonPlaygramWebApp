@@ -129,3 +129,27 @@ test('two simultaneous contacts per kart fit the fixed pool and disposal release
   assert.equal(world.children.length,0);
   assert.equal(scene.group.children.length,0);
 });
+
+test('Rush prepares only the firing bumper, tracks the yaw and clears the cue on cancellation',()=>{
+  const scene=new RaceItemEffects(),me=kart(),other=kart('ai');
+  other.ai=true;other.bodyLength=2;other.yaw=Math.PI/2;
+  const field=[me,other];
+  equipRush(field);
+  const rush=other.rush!;
+  rush.aim='rear';rush.aimTime=.24;
+  scene.update(field,me,track,2);
+  const cue=layer(scene,'Race impact flash');
+  assert.equal(cue.count,1);
+  const first=matrix(cue);
+  assert.ok(new Vector3().setFromMatrixPosition(first).x<other.x-1);
+  rush.aimTime=.02;
+  scene.update(field,me,track,2.22);
+  assert.ok(new Vector3().setFromMatrixScale(matrix(cue)).x>new Vector3().setFromMatrixScale(first).x);
+  other.yaw=0; rush.aim='front';
+  scene.update(field,me,track,2.24,true);
+  assert.ok(new Vector3().setFromMatrixPosition(matrix(cue)).z>other.z+1);
+  rush.aim='';
+  scene.update(field,me,track,2.25);
+  assert.equal(cue.count,0);
+  scene.dispose();
+});
