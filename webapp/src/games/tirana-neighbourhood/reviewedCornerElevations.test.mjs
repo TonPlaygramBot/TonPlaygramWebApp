@@ -11,6 +11,11 @@ const examples=[
  {id:'1268839477',edges:[1],levels:4,limit:300},
  {id:'1210708944',edges:[3],levels:4,limit:400},
  {id:'1185063314',edges:[4],levels:4,limit:450},
+ {id:'1176728866',edges:[3],levels:9,limit:200},
+ {id:'1176728867',edges:[2],levels:9,limit:150},
+ {id:'1303992485',edges:[7],levels:3,limit:70},
+ {id:'1290434628',edges:[20],levels:7,limit:100},
+ ...['1300707933','1300707934','1300707929'].map(id=>({id,edges:[3],levels:3,limit:135})),
 ];
 for(const {id,edges,levels,limit} of examples){
  const source=NEIGHBOURHOOD.buildings.find(b=>b.id===id);
@@ -28,6 +33,8 @@ for(const {id,edges,levels,limit} of examples){
    assert.equal(parts.length>0,selected);
    if(!selected)continue;
    assert.ok(parts.some(p=>p.bay));
+   const visibleRows=new Set(parts.filter(p=>p.bay).map(p=>Math.floor(p.y/3.2)));
+   for(let i=1;i<levels;i++)assert.ok(visibleRows.has(i),id+' missing glazing on level '+i);
    for(const p of parts){
     assert.ok(p.w>0&&p.h>0&&p.d>0);
     assert.ok(p.u-p.w/2>=-1e-8&&p.u+p.w/2<=edge.length+1e-8);
@@ -49,5 +56,9 @@ for(const {id,edges,levels,limit} of examples){
   const p=source.p.map((v,i)=>i===1?[v[0]+.03,v[1]]:v);
   const moved={...source,p};
   assert.strictEqual(reviewedBuildingHeight(moved),moved);
+  for(const tag of ['height','building:levels','roof:height']){
+   const tagged={...source,tags:{...source.tags,[tag]:'2'}};
+   assert.strictEqual(reviewedBuildingHeight(tagged),tagged);
+  }
  });
 }

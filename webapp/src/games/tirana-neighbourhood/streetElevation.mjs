@@ -51,11 +51,83 @@ export function streetElevation(building, length, rows, start) {
 
  // Keep the low-detail projection visible until this whole cell is ready.
  // The backing then covers baked windows including the ones between bays.
- // The Hiqmet Buzi frame includes the ground floor. All shops stay clear.
+ // Preserve all existing street-level entrances.
  const bottom=3.24;
  const skinHeight=h-.04-bottom;
  parts.push({u:length/2,y:bottom+skinHeight/2,z:.04,w:length-.018,h:skinHeight,d:.084,color:wall});
  switch(id){
+  case '1176728866':
+  case '1176728867':{ // Dritan Hoxha. Narrow white ribs run down both street ends.
+   const west=id==='1176728867',bays=west?10:9,step=length/bays;
+   for(let j=0;j<=bays;j++){
+    const u=.095+(length-.19)*j/bays;
+    add(u,bottom+skinHeight/2,.20,.17,skinHeight,.39,light);
+   }
+   upper((y,i)=>{
+    band(y-1.44,.17,.16,.35,light);
+    for(let j=0;j<bays;j++){
+     // Alternate solid infill and deep glazing on the bank end.
+     if(west&&(j===0||j===bays-1||(j+i)%3===0))continue;
+     pane((j+.5)*step,y,step-.53,2.46,wall,west?shade:glass);
+    }
+   });
+   cap(light);
+   break;
+  }
+  case '1303992485':{ // Studenti. White balcony aprons and shuttered centre windows.
+   const ivory=0xe5ded3;
+   upper((y,i)=>{
+    for(const f of [.155,.843]){
+     const u=length*f,w=length*.265;
+     pane(u,y,w*.55,2.17,ivory,i===1&&f<.5?0xbfb5a6:shade);
+     add(u,y-1.39,.328,w,.155,.66,ivory);
+     add(u,y-.975,.588,w,.77,.13,ivory);
+     add(u,y-.575,.588,w,.04,.15,0x835048);
+     for(const side of [-1,1])add(u+side*(w/2-.05),y-.975,.266,.1,.77,.52,ivory);
+    }
+    pane(length*.38,y,2.06,1.65,ivory,i===2?0xbcb4a6:glass);
+    pane(length*.608,y,1.93,1.65,ivory,glass);
+   });
+   cap(ivory);
+   break;
+  }
+  case '1290434628':{ // Liqeni i Thatë. Pale stone piers framing deep horizontal openings.
+   upper((y,i)=>{
+    band(y-1.405,.17,.28,.35,wall);
+    const width=length*.82;
+    add(length*.53,y,.081,width,2.27,.145,0x705e51);
+    for(const f of [.315,.67])
+     pane(length*f,y,4.1,2.05,0x816e62,i===1?shade:glass,.18);
+    for(const f of [.088,.966])add(length*f,y,.223,.77,2.81,.43,wall);
+   });
+   cap(wall);
+   break;
+  }
+  case '1300707933':
+  case '1300707934':
+  case '1300707929':{ // The three separate blocks around the Hiqmet Buzi turn.
+   const clay=0xa35b46,graphite=0x47484a;
+   band((bottom+h-.52)/2,.04,h-.52-bottom,.076,clay);
+   upper((y,i)=>{
+    for(const f of [.124,.59]){
+     add(length*f,y-1.21,.13,length*.222,.73,.09,graphite);
+     pane(length*f,y,1.92,2.14,graphite,glass,.16);
+    }
+    for(const f of [.35,.835]){
+     const u=length*f,w=.248*length;
+     pane(u,y,w-.95,2.38,graphite,shade,.15);
+     railBalcony(u,y,w-.83,graphite,graphite);
+     if(i===1){
+      for(const s of [-1,1])add(u+s*(w/2-.204),y-.033,.265,.406,3.08,.55,light);
+      add(u,y+1.28,.265,w,.47,.55,light);
+     }
+     const drop=i===1&&id!=='1300707933'?1.38:.22;
+     add(u,y+1.03-drop/2,.57,w-.89,drop,.10,0xd3c2a6);
+    }
+   });
+   cap(light);
+   break;
+  }
   case '732730001':{ // Sokrat Miho: brown-framed enclosure turning a white corner.
    const painted=0xd6d5ca, timber=0x83573f, concrete=0xb1afa5;
    const cornerAtStart=start===0;
