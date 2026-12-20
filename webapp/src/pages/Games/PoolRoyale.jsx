@@ -144,8 +144,9 @@ import {
   buildPoolSuggestionKey,
   shouldApplyPoolSuggestion
 } from './poolRoyaleAimSuggestion.js';
-import { cueStrokeIsClear } from './shared/cueShotClearance.js';
-import { solvePoolRoyaleCue } from './poolRoyaleCueClearance.js';
+import { poolRoyaleStrokeIsClear } from './poolRoyaleCueStrokeClearance.js';
+import { poolRoyaleCueEnvelope, solvePoolRoyaleCue } from './poolRoyaleCueClearance.js';
+import { framePoolRoyaleRebound, predictPoolRoyaleRebound } from './poolRoyaleBankCamera.js';
 import { advancePoolRoyalCueStroke, POOL_ROYAL_STROKE, referenceCuePull, cueStrikeDuration } from './poolRoyaleCueStrokeTimeline.js';
 import { PoolRoyalShotCamera } from './shared/poolRoyalShotCamera.ts';
 import { clipGuideTravel } from './shared/billiardsGuideGeometry.js';
@@ -21054,7 +21055,31 @@ const shotPowerRef = useRef(0);
           const scale = Number.isFinite(worldScaleFactor) ? worldScaleFactor : WORLD_SCALE;
           const minTargetY = Math.max(baseSurfaceWorldY, BALL_CENTER_Y * scale);
           let overheadApplied = false;
-          if (overheadVariant === 'rail') {
+          const activeRebound = overheadVariant === 'bank' && shotPrediction?.rebound;
+          if (activeRebound) {
+            const targetBall = balls.find(ball => ball.active && ball.id === (firstHit ?? activeRebound.targetId));
+            const framing = framePoolRoyaleRebound(
+              [...activeRebound.points, cue?.active ? cue.pos : null, targetBall?.pos],
+              { aspect: camera.aspect, fov: STANDING_VIEW_FOV, radius: BALL_R, tableWidth: PLAY_W }
+            );
+            if (framing) {
+              const resolvedTarget = new THREE.Vector3(framing.x * scale, minTargetY, framing.z * scale);
+              camera.up.set(0, 0, 1);
+              camera.position.copy(resolvedTarget);
+              camera.position.y += framing.height * scale;
+              camera.fov = STANDING_VIEW_FOV;
+              camera.updateProjectionMatrix();
+              camera.lookAt(resolvedTarget);
+              renderCamera = camera;
+              lookTarget = resolvedTarget;
+              broadcastArgs.focusWorld = resolvedTarget.clone();
+              broadcastArgs.targetWorld = resolvedTarget.clone();
+              broadcastArgs.orbitWorld = camera.position.clone();
+              broadcastArgs.lerp = 0;
+              overheadApplied = true;
+            }
+          }
+          if (!overheadApplied && overheadVariant === 'rail') {
             const overheadCamera = resolveRailOverheadReplayCamera({
               focusOverride: topFocusTarget,
               minTargetY,
@@ -22970,7 +22995,7 @@ const shotPowerRef = useRef(0);
           if (!options.previewOnly && result) {
             spinRef.current = result.spin;
             const constrained = result.blocked || result.limited;
-            spinLegalityRef.current = { blocked: constrained, reason: result.blocked ? 'No clear cue stroke' : constrained ? 'Spin limited by obstruction' : '' };
+            spinLegalityRef.current = { blocked: constrained, reason: result.blocked ? 'No clear cue stroke' : result.raisedContact ? 'Cue contact raised to clear obstruction' : constrained ? 'Spin limited by obstruction' : '' };
             if (updateUi) updateSpinDotPosition(result.spin, constrained);
             spinAppliedRef.current = { ...result.spin, magnitude: Math.hypot(result.spin.x, result.spin.y), mode: 'standard' };
           }
@@ -24802,6 +24827,11 @@ const shotPowerRef = useRef(0);
         if (!payload || payload.applied) return;
         payload.applied = true;
         humanShotCamera.markImpact(performance.now());
+        // Do not cut at power release: preparing the stroke resets the top view.
+        // Cut at the leather impact, before a short rebound can reach its target.
+        if (shotPrediction?.rebound && !replayPlaybackRef.current) {
+          enterTopView(true, { variant: shotPrediction.rebound.keepFullTable ? 'top' : 'bank' });
+        }
         const {
           base,
           aimDir,
@@ -24897,10 +24927,11 @@ const shotPowerRef = useRef(0);
           const ballsList = (ballsRef.current?.length > 0 ? ballsRef.current : balls)
             .filter(b => b?.active && b !== cue && b.id !== cue.id && b.pos)
             .map(b => ({ x: b.pos.x, y: BALL_CENTER_Y, z: b.pos.y, radius: BALL_R }));
-          if (!cueStrokeIsClear({ tip, back }, {
+          if (!poolRoyaleStrokeIsClear({ tip, back }, {
             balls: ballsList, boxes: table.userData.cueSolidBoxes ?? [],
             clothY: BALL_CENTER_Y - BALL_R,
-            tipRadius: CUE_TIP_RADIUS, buttRadius: BALL_R * (0.036 / 0.0525)
+            tipRadius: CUE_TIP_RADIUS, buttRadius: BALL_R * (0.036 / 0.0525),
+            profile: poolRoyaleCueEnvelope(BALL_R, CUE_TIP_RADIUS, BALL_R * (0.036 / 0.0525))
           })) {
             cueStick.visible = false;
             syncCueShadow();
@@ -24990,6 +25021,7 @@ const shotPowerRef = useRef(0);
           toggleChalkAssist(null);
         }
         const shotStartTime = performance.now();
+        const playerSelectedTopView = topViewLockedRef.current && overheadBroadcastVariantRef.current === 'top';
         // Alignment below changes the orbit, lens and look target. Freeze the
         // selected view first so releasing power cannot stand the player up.
         characterShotShooterRef.current = frameSnapshot?.activePlayer === 'B' ? 'B' : 'A';
@@ -25102,6 +25134,8 @@ const shotPowerRef = useRef(0);
         const isLongShot = predictedTravel > LONG_SHOT_DISTANCE;
         const replayTags = new Set();
         if (isLongShot) replayTags.add('long');
+        const rebound = predictPoolRoyaleRebound(prediction, cue, balls, calcTarget, BALL_R);
+        if (rebound) rebound.keepFullTable = playerSelectedTopView;
         shotPrediction = {
           ballId: prediction.targetBall?.id ?? null,
           dir: prediction.targetDir ? prediction.targetDir.clone() : null,
@@ -25111,6 +25145,7 @@ const shotPowerRef = useRef(0);
           railNormal: prediction.railNormal
             ? prediction.railNormal.clone()
             : null,
+          rebound,
           travel: predictedTravel,
           longShot: isLongShot,
           targetInitialPos: prediction.targetBall
@@ -25302,7 +25337,6 @@ const shotPowerRef = useRef(0);
           if (shouldForceImmediateRailOverhead) {
             queuedPocketView = null;
             suspendedActionView = actionView ?? null;
-            enterTopView(true, { variant: 'rail' });
           }
           const earlyPocketView =
             !prioritizeRailOverheadCut &&
@@ -28849,6 +28883,20 @@ const shotPowerRef = useRef(0);
             targetPower.visible = false;
             target.computeLineDistances();
           }
+          if (!poseVisible) {
+            // A white aim guide and impact ring advertise a playable stroke.
+            // Keep the spin obstruction readout but remove the misleading guide.
+            aim.visible = false;
+            aimPower.visible = false;
+            tick.visible = false;
+            impactRing.visible = false;
+            target.visible = false;
+            targetPower.visible = false;
+            cueAfter.visible = false;
+            cueAfterPower.visible = false;
+            if (precisionArea) precisionArea.visible = false;
+            shouldSlowAim = false;
+          }
         } else if (showingRemoteAim) {
           aimFocusRef.current = null;
           aimPower.visible = false;
@@ -29174,7 +29222,7 @@ const shotPowerRef = useRef(0);
                   activeShotView.activationTravel = 0;
                 }
                 queuedPocketView = null;
-                enterTopView(true, { variant: 'rail' });
+                if (!shotPrediction?.rebound) enterTopView(true, { variant: 'rail' });
               }
             }
             if (railImpact) {
