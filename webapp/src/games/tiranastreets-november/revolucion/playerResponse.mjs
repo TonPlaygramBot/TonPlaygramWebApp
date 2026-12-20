@@ -1,4 +1,4 @@
-import { hasBonus, mistFactor } from './gear.mjs';
+import { blurFactor, hasBonus, mistFactor } from './gear.mjs';
 import { inMist } from './mistLight.mjs';
 
 // Only the active player's response is sampled. The HUD and rig are readers
@@ -6,13 +6,36 @@ import { inMist } from './mistLight.mjs';
 export function createResponse() {
   return {
     wet:0, mist:0, veil:0, sting:0, breath:0, haze:false, inCloud:false,
-    eyeAge:0, contact:0, blocked:false, bearing:0, pulse:0
+    eyeAge:0, pepperAge:-1, pepper:0, contact:0, blocked:false, bearing:0, pulse:0
   };
 }
 
 function ease(n) {
   const t=Math.max(0,Math.min(1,n));
   return t*t*(3-2*t);
+}
+
+// One exposure per burst. The lens belongs to the player, so leaving
+// the officer's reach ends the jet without instantly restoring vision.
+// Allow a clear interval even if several officers act in succession.
+export function pepperExposure(s) {
+  if (s.feedback.pepperAge < 0 && !hasBonus(s.equipped,'mask')) s.feedback.pepperAge=0;
+}
+
+function pepperResponse(s,dt) {
+  const r=s.feedback;
+  if (r.pepperAge<0) return;
+  const goggles=hasBonus(s.equipped,'goggles');
+  // Advance the same envelope faster with goggles, including a mid-hit pickup.
+  r.pepperAge+=dt/(goggles ? blurFactor : 1);
+  const age=r.pepperAge;
+  if (hasBonus(s.equipped,'mask') || age>=2.6) {
+    r.pepperAge=-1;
+    r.pepper=0;
+    return;
+  }
+  // Leave time to see the stream leave the nozzle before the eyes close.
+  r.pepper=ease((age-.08)/.19)*ease((1.9-age)/1.22)*(goggles ? .55 : 1);
 }
 
 // Sample the incoming direction on contact. Keep the stronger reaction
@@ -51,6 +74,7 @@ function eyeResponse(s,exposed,dt) {
 export function stepResponse(s,dt) {
   if (!(dt>0)) return;
   const r=s.feedback;
+  pepperResponse(s,dt);
   const close=s.slip.age>=0;
   r.wet=ease(s.wet/3.6)*(close ? 1 : .54);
 

@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { expect, test } from 'vitest';
 import { begin, step } from './campaign.mjs';
 import { preset } from './session.mjs';
-import { contactResponse, stepResponse } from './playerResponse.mjs';
+import { contactResponse, pepperExposure, stepResponse } from './playerResponse.mjs';
 import { drawResponse, ResponseLens } from './ResponseLens';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT=true;
@@ -175,6 +175,39 @@ test('saline follows an uninterrupted eye visit and clears the view during the s
     p.immune=0;
     assist(40);
     expect(s.feedback.veil).toBe(0);
+  } finally {
+    act(()=>root.unmount());
+  }
+});
+
+test('close spray covers the scene only, follows the camera and clears when protected',()=>{
+  const lens=createRef(), root=createRoot(document.createElement('main'));
+  try {
+    act(()=>root.render(<ResponseLens lens={lens}/>));
+    const s=begin(0,false,preset('free')), node=lens.current;
+    pepperExposure(s);
+    stepResponse(s,.4);
+    drawResponse(node,s);
+    expect(node.hidden).toBe(false);
+    expect(node.querySelector('.rv-pepper')).not.toBeNull();
+    expect(node.dataset.pepper).toBe('true');
+    expect(node.dataset.veil).toBe('false');
+    expect(node.style.getPropertyValue('--pepper')).toBe('1.000');
+    s.session.camera.kind='spectator';
+    drawResponse(node,s);
+    expect(node.hidden).toBe(true);
+    s.session.camera.kind='first';
+    s.equipped.mask=true;
+    s.contact.distress=1;
+    stepResponse(s,.02);
+    drawResponse(node,s);
+    expect(node.hidden).toBe(true);
+    s.wet=3;
+    stepResponse(s,.02);
+    drawResponse(node,s);
+    expect(node.hidden).toBe(false);
+    expect(node.dataset.pepper).toBe('false');
+    expect(node.style.getPropertyValue('--sting')).toBe('0.000');
   } finally {
     act(()=>root.unmount());
   }

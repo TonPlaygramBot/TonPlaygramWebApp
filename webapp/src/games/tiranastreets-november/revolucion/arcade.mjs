@@ -15,7 +15,7 @@ import { canPlayNeon, linkPaint, neonActive, paintContact } from './neon.mjs';
 
 
 import { startLight } from './mistLight.mjs';
-import { contactResponse } from './playerResponse.mjs';
+import { contactResponse, pepperExposure } from './playerResponse.mjs';
 import { createDroneState, markStreet, followBursts, novaPulses, pulseInterval, novaStock, statusLabel } from './streetStatus.mjs';
 import { chorusInterval, chorusPulses, novaFlight, novaSkyHeight } from './nova.mjs';
 export { novaPulses };
@@ -482,7 +482,10 @@ function impact(s, action, c) {
       // Keep the touch pose and objective credit without physical damage.
       target.reaction = .24;
     } else if (action.variant === 'mist') {
-      if (c.target === -1) s.contact.distress = Math.max(.45, s.contact.distress);
+      if (c.target === -1) {
+        pepperExposure(s);
+        s.contact.distress = Math.max(.45, s.contact.distress);
+      }
     } else if (!target.fall) {
       const power = kit.points + (action.kind === 'ink' && !pebble ? Math.round(5 * (action.charge ?? 0)) : 0);
       points = debit(target,power);

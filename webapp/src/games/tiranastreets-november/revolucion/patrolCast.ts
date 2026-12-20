@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { solveHumanoidLimb } from '../street-career/humanoidRig.mjs';
 import { sampleStreetPose, streetPose } from './ensemblePose.mjs';
+import { sprayYaw } from './officerSpray';
 import type { OfficerContact } from './arcadePose';
 import type { begin } from './campaign.mjs';
 import type { loadPolice } from './police';
@@ -99,7 +100,7 @@ function streetMotion(actor: Officer, index: number) {
     stride = index*.5;
   }
 
-  function draw(person:Member, van:boolean, contact:OfficerContact|undefined,
+  function draw(person:Member, van:boolean, contact:OfficerContact|undefined, player:March['player'],
     elapsed:number, seconds:number, calm:boolean, shade:ReturnType<typeof groundShadows>['add']) {
     if (shown) restore();
     const exit = clamp(person.exit,0,1);
@@ -109,7 +110,8 @@ function streetMotion(actor: Officer, index: number) {
     speed = shown ? THREE.MathUtils.damp(speed,actual,actual>speed ? 15 : 23,dt) : actual;
     shown = body.visible = true;
     body.position.set(person.x,person.y,person.z);
-    body.rotation.set(0,person.yaw,0);
+    const spraying=free===1 && contact?.pepper?.ownerId===person.id ? contact.pepper : undefined;
+    body.rotation.set(0,spraying ? sprayYaw(person.yaw,person,player,spraying.age) : person.yaw,0);
     const running = smoothstep(speed,1.7,4.1), moving = smoothstep(speed,.1,1.3);
     const length = lerp(1.35,2.92,running);
     stride = (stride+dt*Math.min(2.16,speed/length))%1;
@@ -171,13 +173,13 @@ function streetMotion(actor: Officer, index: number) {
     // On foot the two officers use the same fatigue and withdrawal layer
     // as the crowd. Returning to a seat gives the door animation priority.
     if (free === 1) sampleStreetPose(cue,person,null,contact,elapsed,dt,calm);
-    actor.arcade(person.duel,calm,contact,person.id,free === 1 ? cue : undefined);
-    shade(person.x,person.y,person.z,person.yaw,.55*exit);
+    actor.arcade(person.duel,calm,free === 1 ? contact : undefined,person.id,free === 1 ? cue : undefined);
+    shade(person.x,person.y,person.z,body.rotation.y,.55*exit);
     for (const {foot,rest} of legs) {
       body.worldToLocal(foot.getWorldPosition(local));
       const intensity = 1-smoothstep(local.y-rest.y,.01,.21);
       local.applyQuaternion(body.quaternion).add(body.position);
-      shade(local.x,person.y,local.z,person.yaw,.18*exit*intensity);
+      shade(local.x,person.y,local.z,body.rotation.y,.18*exit*intensity);
     }
   }
   return {draw,hide};
@@ -216,7 +218,7 @@ export function createPatrolCast(police: Awaited<ReturnType<typeof loadPolice>>)
         pool.set(key,rig);
       }
       group.visible = true;
-      rig.draw(person,car.kind==='van',s.contact,s.elapsed ?? 0,dt,calm,shadows.add);
+      rig.draw(person,car.kind==='van',s.contact,s.player,s.elapsed ?? 0,dt,calm,shadows.add);
     }
     shadows.mesh.visible = shadows.mesh.count>0;
     if (shadows.mesh.visible) shadows.mesh.instanceMatrix.needsUpdate = true;

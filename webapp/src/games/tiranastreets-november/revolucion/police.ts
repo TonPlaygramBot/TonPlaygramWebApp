@@ -1,4 +1,5 @@
 import { createOfficerBaton } from './officerBaton.mjs';
+import { createOfficerSprays } from './officerSpray';
 import { createPepperSpray } from './fallenKit';
 import { spraySocket } from './equipmentDrops.mjs';
 import { createArcadePose } from './arcadePose';
@@ -278,6 +279,7 @@ export async function loadPolice(signal = new AbortController().signal) {
     const sprayTemplate = createPepperSpray();
     sprayTemplate.name='FNSH · belt spray';
     sprayTemplate.position.copy(spraySocket);
+    const bindSpray=createOfficerSprays(sprayTemplate,sources);
     sources.push(shieldTemplate,batonTemplate,sprayTemplate);
 
     function instance(frame: THREE.Group) {
@@ -328,7 +330,7 @@ export async function loadPolice(signal = new AbortController().signal) {
         if (shield) group.add(shield);
         const baton = batonTemplate.clone();
         group.getObjectByName('wristR')!.add(baton);
-        const extra = createArcadePose(group,group.children[0],'police',shield,undefined,baton,holster,spray);
+        const extra = createArcadePose(group,group.children[0],'police',shield,undefined,baton,holster,spray,bindSpray(baton));
         let mark:ReturnType<typeof legScuff>|undefined;
         pose.update(0,0,0);
         return {

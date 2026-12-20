@@ -21,6 +21,7 @@ import { captureCityPointer } from '../captureCityPointer';
 import { rideHUD } from './cityRide.mjs';
 import { continueTour, guideDistrict, walkOut } from './cityTour.mjs';
 import { begin, joinTour, step } from './campaign.mjs';
+import { hasBonus } from './gear.mjs';
 import { flareLimit, truckCapacity } from './waterCycle.mjs';
 import { arrestTime, warningTime } from './contact.mjs';
 import { batonLimit } from './batonSequence.mjs';
@@ -110,7 +111,8 @@ const kitKeys = new Map((Object.keys(kitItems) as (keyof typeof kitItems)[])
   .map(id=>['Key'+kitItems[id].key,id] as const));
 
 function hud(s: March) {
-  const { risk, marcherRisk, distress, detained, officers, support, officer, attending, surrender, surrenderTime } = s.contact;
+  const distress = hasBonus(s.equipped, 'mask') ? 0 : s.contact.distress;
+  const { risk, marcherRisk, detained, officers, support, officer, attending, surrender, surrenderTime } = s.contact;
   const units = supportUnits.filter(({unit}) => support.some(person => person.visible && person.unit === unit));
   const closest = support[(risk > 0 ? officer : attending) - officers.length];
   const activeUnit = s.tour?.walking ? s.tour.traffic.crew.find(a => a.id === s.contact.ownerId)?.unit :
@@ -129,7 +131,7 @@ function hud(s: March) {
     contact: { strikes:s.contact.baton.age >= 0 ? s.contact.baton.count : -1,
       contested:s.contact.contested, braced:s.contact.braced, resistance:s.contact.resistance, respite:s.contact.respite, phase:s.contact.phase, marcherPhase:s.contact.marcherPhase, risk, marcherRisk, distress, detained, nearby, units, surrender, surrenderTime },
     cheer: cheerStatus(s), beat: cheerBeats.filter(at => s.cheer.age >= at).length,
-    hit: s.stagger > 0 && !distress, haze: s.blur > 0, outcome: s.outcome, escort: !!s.player.custodyPose
+    hit: s.stagger > 0 && !distress, haze: s.blur > 0 && !(s.feedback.haze && hasBonus(s.equipped, 'mask')), outcome: s.outcome, escort: !!s.player.custodyPose
   };
 }
 

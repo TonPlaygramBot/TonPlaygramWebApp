@@ -8,7 +8,7 @@ export const mistFactor = .5;
 /** @typedef {'mask' | 'goggles' | 'helmet' | 'vest' | 'motorbike'} GearId */
 /** @type {{id: GearId, name: string, benefit: string, color: string}[]} */
 export const gear = [
-  { id: 'mask', name: 'Gas mask', benefit: '50% less mist & drone damage', color: '#55f5bd' },
+  { id: 'mask', name: 'Gas mask', benefit: 'Blocks spray blindness · 50% less mist & drone damage', color: '#55f5bd' },
   { id: 'goggles', name: 'Ski goggles', benefit: '70% shorter blur', color: '#62cdff' },
   { id: 'helmet', name: 'Builder’s helmet', benefit: '50% shorter stagger', color: '#ffcc4a' },
   { id: 'vest', name: 'Bulletproof vest', benefit: '+' + armorCapacity + ' armor', color: '#c19bff' },
