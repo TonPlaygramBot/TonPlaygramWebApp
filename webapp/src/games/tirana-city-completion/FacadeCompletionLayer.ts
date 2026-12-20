@@ -76,6 +76,7 @@ export class FacadeCompletionLayer {
   }
   this.group.userData={eligibleBuildings:eligible.length,accuracy:'Source footprints and existing shell heights, including explicit visual height estimates; authored Blender facade modules',source:'baked fallback'};
  }
+ setNightWindows(){this.windows.setNightWindows();}
  private releaseKit(root:T.Group){
   const geometries=new Set<T.BufferGeometry>(),materials=new Set<T.Material>(),textures=new Set<T.Texture>();
   root.traverse(node=>{if(node instanceof T.Mesh){geometries.add(node.geometry);for(const m of Array.isArray(node.material)?node.material:[node.material])materials.add(m);}});

@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {setRacingWindowLight} from '../tirana-environment/windowLighting';
 import {facadeFinish,paneCode,roomLightGLSL} from '../tirana-neighbourhood/upperFacade';
 import type {facadeModules} from './facadeCore.mjs';
 
@@ -13,12 +14,23 @@ export function roomCode(p:Bay){
   return paneCode(finish,flat.column,flat.row);
 }
 
+// The low byte matches both existing glass passes. Bit 8 distinguishes
+// generic glazing from furnished flats, without adding a draw or attribute.
+export function kitPaneCode(p:Bay){
+  const glazing=p.glazing;
+  if(!glazing)return roomCode(p);
+  const finish=facadeFinish({id:p.buildingId},{id:glazing.style},{y:0});
+  const code=paneCode(finish,glazing.column,glazing.row);
+  return code ? 256+code : 0;
+}
+
 // The near kit already has real mullions, lintels, reveal and sill. Shade the
 // glass itself so the interior disappears behind the frame at oblique angles.
 // The two projection depths separate the lamp and shelving from the curtain.
 const flatGLSL=`
 vec4 apartmentInterior(vec2 pane, vec3 eye, float code, vec2 pixel, vec3 base){
-  float style=floor(code/32.), seed=mod(code,32.);
+  bool furnished=code<256.;
+  float style=floor(mod(code,256.)/32.), seed=mod(code,32.);
   float draw=fract(seed*.28125);
   float aa=max(pixel.x,pixel.y);
   vec2 ray=eye.xy/max(.45,eye.z);
@@ -35,7 +47,7 @@ vec4 apartmentInterior(vec2 pane, vec3 eye, float code, vec2 pixel, vec3 base){
   vec3 plaster=draw>.5 ? vec3(.231,.174,.105) : vec3(.098,.151,.158);
   vec3 room=mix(vec3(.036,.048,.060),plaster,wall*(.33+.6*clamp(back.y,0.,1.)));
   float light=.29+.38*wall;
-  if(aa<.05){
+  if(furnished && aa<.05){
     // Framed print or a small bookcase on the far wall.
     vec2 art=abs(back-vec2(.27,.47));
     if(art.x<.14 && art.y<.19) {
@@ -84,22 +96,48 @@ vec4 apartmentInterior(vec2 pane, vec3 eye, float code, vec2 pixel, vec3 base){
   float sky=smoothstep(.04,.91,pane.y-.53*eye.y);
   room+=base*(.08+.41*sky)+vec3(.028,.051,.076)*sky;
   float side=.5-abs(pane.x-.5);
-  if(draw>.26){
+  bool slim=!furnished && (style==3. || style==5.);
+  if(!slim && draw>.26){
     float cloth=1.-smoothstep(.21-aa,.21+aa,side+.065*pane.y-.13*draw);
     float fold=abs(fract(pane.x*12.+pane.y*.18)-.5)-.25;
     vec3 fabric=draw>.74 ? vec3(.311,.189,.138) : vec3(.418,.393,.333);
     room=mix(room,fabric*(.85+fold*(1.-smoothstep(.012,.07,aa))),cloth*.88);
     light*=1.-cloth*.64;
   }
-  if(seed<16.){
+  float shade=0.;
+  if(!slim && seed<16.){
     float drop=.09+.043*seed;
-    float shade=smoothstep(1.-drop-aa,1.-drop+aa,pane.y);
+    shade=smoothstep(1.-drop-aa,1.-drop+aa,pane.y);
     float ridge=(fract(pane.y*23.)-.5)*(1.-smoothstep(.009,.028,aa));
     vec3 slats=style==2.?vec3(.135,.212,.18):style==1.?vec3(.42,.319,.224):vec3(.35,.358,.33);
     room=mix(room,slats*(1.+.43*ridge),shade);
     light*=1.-shade;
   }
   float occlusion=.44+.56*smoothstep(.012,.128,min(side,1.-pane.y));
+  #ifdef TIRANA_KIT_ROOM
+    // Follow the actual Blender mullion (55 mm) and transom (35 mm,
+    // centred 100 mm above mid-height). Shade the glass next to each
+    // frame and keep a narrow highlight on the edge of the rubber seal.
+    vec2 bar=abs((pane-.5)*vec2(1.34,1.51)-vec2(0.,.10))-vec2(.0275,.0175);
+    float gap=min(min(bar.x,bar.y),min(side*1.34,min(pane.y,1.-pane.y)*1.51));
+    float footprint=max(1.34*pixel.x,1.51*pixel.y);
+    float closeUp=1.-smoothstep(.018,.062,footprint);
+    float gasket=1.-smoothstep(.009-footprint,.009+footprint,gap);
+    float rim=1.-smoothstep(.001,.004+footprint,abs(gap-.014));
+    float contact=1.-smoothstep(.0,.075+footprint,gap);
+    occlusion*=1.-closeUp*(.49*gasket+.29*contact);
+    // Reflect a broad sky and darker street in front of the recessed
+    // surface. Use local view direction so adjacent panes agree as the
+    // camera passes. Exterior blinds stay matte.
+    float horizon=.10+.047*sin(5.*eye.x)+.024*sin(13.*eye.x+.67);
+    float visibleSky=smoothstep(horizon-.04,horizon+.075,-eye.y);
+    vec3 reflection=mix(vec3(.028,.039,.042),mix(vec3(.42,.49,.53),
+      vec3(.13,.22,.31),smoothstep(.12,.86,-eye.y)),visibleSky);
+    float edge=1.-clamp(eye.z,0.,1.);
+    float strength=(.19+.63*edge*edge*edge)*(1.-shade);
+    room=mix(room,reflection,strength)+.054*rim*closeUp;
+    light*=1.-.48*strength;
+  #endif
   return vec4(room*occlusion,light*occlusion);
 }`;
 
@@ -109,7 +147,7 @@ export function roomGlass(m:T.MeshStandardMaterial,layout:'kit'|'housing'){
   const merged=layout==='housing';
   m.name=merged?'Tirana:aged-apartment-panes':'Tirana:apartment-panes';
   m.userData.environmentWindow=true;
-  m.customProgramCacheKey=()=>merged?'tirana-aged-apartment-panes-v2':'tirana-apartment-panes-v3';
+  m.customProgramCacheKey=()=>merged?'tirana-aged-apartment-panes-v2':'tirana-apartment-panes-v4';
   m.onBeforeCompile=shader=>{
     shader.vertexShader=shader.vertexShader
       .replace('#include <common>',`#include <common>
@@ -223,13 +261,17 @@ export class HomeWindows {
     if(!(mesh.material instanceof T.MeshStandardMaterial))return;
     this.material??=roomGlass(mesh.material.clone(),'kit');
     mesh.material=this.material;
-    this.codes=new T.InstancedBufferAttribute(new Uint8Array(mesh.instanceMatrix.count),1);
+    this.codes=new T.InstancedBufferAttribute(new Uint16Array(mesh.instanceMatrix.count),1);
     this.codes.setUsage(T.DynamicDrawUsage);
     mesh.geometry.setAttribute('cityBay',this.codes);
   }
 
+  setNightWindows(){
+    if(this.material)setRacingWindowLight(this.material);
+  }
+
   include(index:number,p:Bay,viewer:{x:number;z:number},battery:boolean){
-    const code=roomCode(p);
+    const code=kitPaneCode(p);
     this.codes?.setX(index,code);
     if(!p.flat?.sill||code%4!==1||this.used>=(battery?lowCount:fullCount))return;
     const dx=viewer.x-p.x,dz=viewer.z-p.z;

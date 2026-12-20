@@ -23,6 +23,9 @@ export function applyWindowLighting(material:T.MeshStandardMaterial){
      // Stable per-flat light, even where a diagonal pane crosses a grid cell.
      // Keep the world-space fallback on ribbons, shopfronts and protected art.
      float bay = floor(vTiranaPane.z+.5);
+     #ifdef TIRANA_KIT_ROOM
+       bay=mod(bay,256.);
+     #endif
      if (bay > .5) totalEmissiveRadiance *= tiranaRoomLight(bay);
      else
    #endif
@@ -33,4 +36,11 @@ export function applyWindowLighting(material:T.MeshStandardMaterial){
  };
  material.customProgramCacheKey=()=>`${key}:tirana-room-lighting-v2`;
  material.needsUpdate=true;
+}
+
+// Racing has a fixed evening sky without the Tirana 27 atmosphere registry.
+export function setRacingWindowLight(material:T.MeshStandardMaterial){
+ if(material.userData.environmentWindow)applyWindowLighting(material);
+ material.emissive.set('#ffe3b0');
+ material.emissiveIntensity=1.15;
 }

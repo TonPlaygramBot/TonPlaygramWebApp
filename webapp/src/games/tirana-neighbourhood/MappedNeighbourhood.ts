@@ -5,7 +5,7 @@ import {pikLotiUpperParts} from '../tirana-tabakeve/pikLotiVolume.mjs';
 import {OBSERVED_HEIGHTS} from '../tirana-city-source/neighbourhoodProfiles.mjs';
 import * as T from 'three';
 import {neighbourhoodCover} from './lanaBankCover';
-import {applyWindowLighting} from '../tirana-environment/windowLighting';
+import {setRacingWindowLight} from '../tirana-environment/windowLighting';
 import {MappedBuildingCells} from './MappedBuildingCells';
 import type {StreetGlassWeather} from './upperFacade';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -77,12 +77,8 @@ export class MappedNeighbourhood {
  }
  // Racing has a fixed evening sky and no CinematicAtmosphere registry.
  setNightWindows(){
-  applyWindowLighting(this.glass);
-  for(const m of [this.glass,this.wall]){
-   if(m===this.wall && !m.userData.environmentLight)continue;
-   m.emissive.set('#ffe3b0');
-   m.emissiveIntensity=1.15;
-  }
+  setRacingWindowLight(this.glass);
+  if(this.wall.userData.environmentLight)setRacingWindowLight(this.wall);
  }
  setPlaster(material:T.MeshStandardMaterial){
   this.wall.map=material.map;this.wall.normalMap=material.normalMap;this.wall.roughnessMap=material.roughnessMap;this.wall.normalScale.copy(material.normalScale);this.wall.needsUpdate=true;

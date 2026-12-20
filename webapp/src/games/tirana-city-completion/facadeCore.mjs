@@ -85,6 +85,10 @@ export function facadeModules(b,{allowEstimatedHeight=false,overlapsShop,partyWa
     // Preserve the source row number, including the unadorned retail tier.
     const ground=!apartmentRows[0].ornament;
     window.flat={style:style.id,column:j,row:floor+Number(ground),ground,sill:!balcony};
+   }else if(storeys&&style&&!dedicated){
+    // This kit covers an existing coded upper window. Retain its original
+    // row across a party wall, without assigning an apartment or fittings.
+    window.glazing={style:style.id,column:j,row:floor+1};
    }
    modules.push(window);
    if(dedicated)continue;

@@ -74,6 +74,30 @@ test('indexed close panes keep winding, UVs, shade and lighting codes, with metr
  }finally{dispose(direct);dispose(compact);cells.dispose();wall.dispose();glass.dispose();}
 });
 
+test('projected glass moves with the close pane at either footprint winding',()=>{
+ const p=[[0,0],[24,18],[15,30],[-9,12]],directions=new Set<boolean>();
+ for(const ring of [p,[...p].reverse()]){
+  const b={id:'oblique',p:ring,h:16,tags:{building:'apartments','building:levels':'5'}};
+  const positions:number[]=[],colors:number[]=[],surface:number[]=[],panes:number[]=[];
+  const batch:ShellBatch={indices:[],normals:[],uv:[]};
+  appendBuildingShell(b,positions,colors,surface,panes,undefined,batch);
+  const g=shellGeometry(positions,colors,surface,panes,batch);
+  try{
+   const {position,normal,uv,cityWindow}=g.attributes;
+   for(let i=ring.length;i<position.count;i+=4){
+    // In source order the first two vertices span the base of this wall.
+    const wallU=uv.getX(i+1)-uv.getX(i),bayU=cityWindow.getX(i+1)-cityWindow.getX(i);
+    const reverse=wallU*bayU>0;
+    const dx=position.getX(i+1)-position.getX(i),dz=position.getZ(i+1)-position.getZ(i);
+    const right=dx*normal.getZ(i)-dz*normal.getX(i);
+    directions.add(reverse);
+    assert.ok(right*(reverse?-bayU:bayU)>0);
+   }
+  }finally{g.dispose();}
+ }
+ assert.equal(directions.size,2);
+});
+
 test('mobile facade texture sampling preserves gradients at mirrored edges, with no additional samplers',()=>{
  const wall=new T.MeshStandardMaterial(),layer=installFacadePhotomaterials(wall,undefined,false);
  try{
@@ -81,6 +105,8 @@ test('mobile facade texture sampling preserves gradients at mirrored edges, with
   wall.onBeforeCompile(shader as Parameters<typeof wall.onBeforeCompile>[0],{} as T.WebGLRenderer);
   assert.match(shader.fragmentShader,/textureGrad\(cityFacadeAtlas,atlasUv,wallDx\*gradient,wallDy\*gradient\)/);
   assert.match(shader.fragmentShader,/cityFacadeAtlasReady > 0.5 && wallDetail > 0./);
+  assert.match(shader.fragmentShader,/if\(reversePane\)paneUv.x=1.-paneUv.x/);
+  assert.match(shader.fragmentShader,/mix\(normal,surfaceNormal,projectedPane\)/);
   assert.equal(Object.keys(shader.uniforms).length,4);
  }finally{layer.dispose();wall.dispose();}
 });

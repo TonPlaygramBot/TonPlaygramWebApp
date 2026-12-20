@@ -76,7 +76,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
   const responseReady = {value: 0};
   const oldCompile = material.onBeforeCompile;
   const oldKey = material.customProgramCacheKey;
-  material.customProgramCacheKey = () => oldKey.call(material) + ':civilian-facade-response-bays-v17:' + Number(reviewedPaintResponse) + ':' + modeledGlass;
+  material.customProgramCacheKey = () => oldKey.call(material) + ':civilian-facade-response-bays-v18:' + Number(reviewedPaintResponse) + ':' + modeledGlass;
   material.onBeforeCompile = (shader, renderer) => {
     oldCompile.call(material, shader, renderer);
     if(modeledGlass)shader.uniforms.tiranaGlassWeather=streetGlassWeatherUniform(material);
@@ -158,9 +158,16 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
         // Only coded glass can emit light, including while the close mesh
         // is queued or evicted. This batch also contains walls and roofs.
         vec3 projectedLight = vec3(0.);
+        float projectedGlaze = 0.;
         bool roomsOn = totalEmissiveRadiance.r > 0.;
         // Window lines soften before they become smaller than a pixel.
-        vec2 aa = max(fwidth(vCityWindow.xy), vec2(.003));
+        vec2 bayDx = dFdx(vCityWindow.xy), bayDy = dFdy(vCityWindow.xy);
+        vec2 aa = max(abs(bayDx)+abs(bayDy), vec2(.003));
+        // The outline can run either way. Wall U always follows (-nz,nx),
+        // opposite the close pane's right vector. Compare the gradients
+        // before branching, keeping row and column IDs in source order.
+        bool reversePane = wallDx.x*bayDx.x + wallDy.x*bayDy.x > 0.;
+        float projectedPane = 0.;
         float packedFinish = floor(vCityWindow.w+.5);
         bool entryFace = packedFinish > .5 && packedFinish < 12.5;
         bool doorway = entryFace && vCityWindow.y < 1. && floor(vCityWindow.x)+1. == packedFinish;
@@ -227,12 +234,15 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
               float ledge = surround.x*(1.-smoothstep(.02,.11,abs(paneUv.y+.09)));
               diffuseColor.rgb *= 1.-closeDetail*(.24*ledge + drip*falloff*(.12+.006*seed));
               if (coverage > .001) {
+                if(reversePane)paneUv.x=1.-paneUv.x;
                 vec4 pane = tiranaPane(paneUv,aa*scale,style,seed,nearGlass,TIRANA_SIGHT TIRANA_STREET_ARGS);
                 diffuseColor.rgb = mix(diffuseColor.rgb,pane.rgb,coverage*closeDetail);
                 // Match the close mesh's fade for curtains, blinds and jambs.
                 float paneDetail = (1.-smoothstep(.035,.15,max(aa.x*scale.x,aa.y*scale.y)))
                                   *(1.-smoothstep(30.,130.,length(vViewPosition)));
                 transmission = mix(1.,pane.a,paneDetail);
+                projectedPane = coverage*paneDetail;
+                projectedGlaze = pane.a;
               }
             }
             if (roomsOn) projectedLight = tiranaRoomLight(style*32.+seed)*coverage*transmission;
@@ -248,6 +258,8 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
           roughnessFactor = sourceFinish>14.5 ? .30 : abs(sourceFinish-10.)<.5 ? .17 : abs(sourceFinish-11.)<.5 ? .39 :
                             abs(sourceFinish-12.)<.5 ? .82 : abs(sourceFinish-13.)<.5 ? .57 : .78;
         }
+        // Keep plaster grain and roughness off the projected glazing.
+        roughnessFactor=mix(roughnessFactor,mix(.74,.25,projectedGlaze),projectedPane);
       `)
       .replace('#include <metalnessmap_fragment>', `
         #include <metalnessmap_fragment>
@@ -257,6 +269,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
         vec3 surfaceNormal = normal;
         #include <normal_fragment_maps>
         if (taggedExterior) normal = surfaceNormal;
+        else if (projectedPane > 0.) normal = normalize(mix(normal,surfaceNormal,projectedPane));
         vec3 q0 = dFdx(-vViewPosition), q1 = dFdy(-vViewPosition);
         if (responseWeight > 0.0) {
           vec3 q1Perp = cross(q1, normal), q0Perp = cross(normal, q0);
