@@ -1,8 +1,9 @@
 // Snake and Ludo have two views of a single Three.js scene. The seated view
-// takes one-finger look, the overhead view takes pinch and wheel zoom. A tap
-// in either view commits on release, after any camera gesture has been ruled out.
+// takes one-finger look, the overhead view takes pinch and wheel zoom.
+// Ludo additionally opts into seated zoom. A tap in either view commits
+// on release, after any camera gesture has been ruled out.
 export function bindDiceBoardGestures(canvas, {
-  overhead, tap, look, endLook, zoom, tapContext = () => true
+  overhead, tap, look, endLook, zoom, tapContext = () => true, seatedZoom = false
 }) {
   const doc = canvas.ownerDocument;
   const win = doc.defaultView;
@@ -54,7 +55,7 @@ export function bindDiceBoardGestures(canvas, {
     if (!point) return;
     const { clientX: x, clientY: y } = event;
     const dx = x - point.x, dy = y - point.y;
-    if (contacts.size === 2 && point.touch && overhead()) {
+    if (contacts.size === 2 && point.touch && (seatedZoom || overhead())) {
       const [a, b] = contacts.values();
       const other = point === a ? b : a;
       if (other.touch) {
@@ -100,7 +101,7 @@ export function bindDiceBoardGestures(canvas, {
     if (doc.hidden) cancel();
   }
   function wheel(event) {
-    if (!overhead()) return;
+    if (!seatedZoom && !overhead()) return;
     event.preventDefault();
     const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 160 : 1);
     zoom(Math.exp(Math.max(-0.2, Math.min(0.2, delta * 0.0014))));
