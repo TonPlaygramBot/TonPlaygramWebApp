@@ -9,7 +9,7 @@ const label = {chalk:'Guri', ink:'Gurë të vegjël', flare:'Flaka'};
 // wearables, parking bays and the continuous central walking line clear.
 // Later rows vary between streets without consuming any crowd random draws.
 const spots = /** @type {const} */ ([
-  ['chalk',-1.95,-4.9], ['flare',1.65,-9.55], ['ink',-3.1,-8.9],
+  ['chalk',-1.95,-4.9], ['flare',1.65,-9.55], ['ink',-2.7,-8.6],
   ['chalk',1.8,-12.7], ['chalk',-5.2,-16.9], ['flare',5.25,-18.3],
   ['ink',1.8,-21.2], ['chalk',-5.35,-24.1], ['flare',-1.7,-27.5],
   ['chalk',5.1,-30], ['ink',-5.2,-33.2], ['chalk',1.7,-36.8],

@@ -24,9 +24,9 @@ const locations = [
   [[-3, -6], [-3, -20], [1.5, -30], [2, -44], [-2.45, -1.8]]
 ];
 
-// Both live marches share the square. Keep the entry lane and the first
-// rally circle clear, with room to collect each item as the crowd moves.
-const squareLocations = [[-5.2, -6.5], [5.4, -9.5], [-4.7, -12], [4, -15], [-3.5, -2]];
+// Keep the helmet on the approach side of the starting line so it can
+// be collected without making immediate contact with a truck attendant.
+const squareLocations = [[-5.2, -6.5], [5.4, -9.5], [-4.7, -10], [4, -15], [-3.5, -2]];
 
 /** @param {GearId} id */
 export function coveredByMotorbike(id) {

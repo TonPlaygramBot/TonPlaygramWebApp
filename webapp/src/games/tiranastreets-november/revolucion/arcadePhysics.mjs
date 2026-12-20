@@ -1,10 +1,10 @@
-import { vanBayFor, supportRange } from './parkedVan.mjs';
+import { custodyBayFor, vanBayFor, supportRange } from './parkedVan.mjs';
 import { unavailableOfficer } from './evacuation.mjs';
 
 // All tests run in the march's local frame. A sweep spans exactly one simulation
 // tick. Times are fractions of the segment, including contacts at both ends.
 /** @typedef {'body'|'shield'|'asphalt'|'metal'|'glass'|'wall'} Material */
-/** @typedef {{t:number,x:number,y:number,z:number,dx:number,dz:number,nx:number,nz:number,material:Material,head?:boolean,leg?:boolean,target:number|null,vehicle?:number,van?:boolean,obstacle?:number,drone?:boolean}} Contact */
+/** @typedef {{t:number,x:number,y:number,z:number,dx:number,dz:number,nx:number,nz:number,material:Material,head?:boolean,leg?:boolean,target:number|null,vehicle?:number,van?:boolean,custody?:boolean,obstacle?:number,drone?:boolean}} Contact */
 
 const miss = Infinity;
 const epsilon = 1e-9;
@@ -89,15 +89,22 @@ function trace(s, from, to, r, authorId, camera = false, stone = false) {
   let target = /** @type {number|null} */ (null);
   // Inward horizontal normals let a spent chalk piece skip along the face.
   let nx = 0, nz = 0;
-  // Free Protest's left verge is outside the walking strip. Turi's central
+  // Free Protest's verges are outside the walking strip. Turi's central
   // ray and token sweeps share the wider boundary, but movement, separation
   // and contact probes retain their normal limits. The camera tests solids.
-  const vanBay = vanBayFor(s.duel?.van?.district);
-  const verge = authorId === -1 && !!s.duel?.van &&
-    ((s.player?.x ?? x)-vanBay.x)**2 + ((s.player?.z ?? z)-vanBay.z)**2 < supportRange**2;
-  const side = Math.min(edge(8.7 - r - x, dx), edge((verge ? 14.5 : 8.7) - r + x, -dx));
-  const wall = Math.min(side,
-    edge(3 - r - z, dz), edge(72 - r + z, -dz));
+  const fleet=s.duel?.van;
+  const medical=vanBayFor(fleet?.district), transfer=custodyBayFor(fleet?.district);
+  const px=s.player?.x ?? x, pz=s.player?.z ?? z;
+  const first=!!fleet && (camera || authorId===-1 && (px-medical.x)**2+(pz-medical.z)**2<supportRange**2);
+  const second=!!fleet?.custody && (camera || authorId===-1 && (px-transfer.x)**2+(pz-transfer.z)**2<supportRange**2);
+  const left=first || second && transfer.x<0, right=second && transfer.x>0;
+  const side = Math.min(edge((right ? 14.5 : 8.7) - r - x, dx), edge((left ? 14.5 : 8.7) - r + x, -dx));
+  // The sliding door can straddle the entrance line. Once a token
+  // crosses the kerb, allow its full radius to reach that visible pane.
+  let entrance=edge(3-r-z,dz);
+  if (second && entrance!==miss && (x+dx*entrance)*Math.sign(transfer.x)>8.7)
+    entrance=edge(transfer.z+4-r-z,dz);
+  const wall = Math.min(side,entrance,edge(72-r+z,-dz));
   if (!camera && wall < t) {
     t = wall; material = 'wall';
     if (wall === side) nx = Math.sign(dx);
@@ -172,9 +179,10 @@ function trace(s, from, to, r, authorId, camera = false, stone = false) {
       ? 'glass' : 'metal';
   }
 
-  let van = false;
-  if ((verge || camera && s.duel?.van) && Math.min(x, x+dx) - r < -8.7) {
-    const {x:bx,z:bz,yaw,halfWidth:w,halfDepth:d,height} = vanBay;
+  let van = false, custody = false;
+  if (left && Math.min(x,x+dx)-r < -8.7 || right && Math.max(x,x+dx)+r > 8.7) for (let i=0;i<2;i++) {
+    if (!(i ? second : first)) continue;
+    const {x:bx,z:bz,yaw,halfWidth:w,halfDepth:d,height} = i ? transfer : medical;
     const c = Math.cos(yaw), sn = Math.sin(yaw);
     const u = (x-bx)*c - (z-bz)*sn, v = (x-bx)*sn + (z-bz)*c;
     const du = dx*c - dz*sn, dv = dx*sn + dz*c;
@@ -182,6 +190,7 @@ function trace(s, from, to, r, authorId, camera = false, stone = false) {
     if (hit < t) {
       t = hit;
       van = true;
+      custody = i===1;
       material = 'metal';
       const sideFace = Math.abs(u+t*du) >= w + r - epsilon;
       nx = sideFace ? c * Math.sign(du) : sn * Math.sign(dv);
@@ -261,7 +270,7 @@ function trace(s, from, to, r, authorId, camera = false, stone = false) {
   const length = Math.hypot(dx, dz);
   return { t, x: x + t*dx, y: y + t*dy, z: z + t*dz, material, target, nx, nz,
     ...(head ? {head:true} : leg ? {leg:true} : {}),
-    ...(target!==null ? {} : drone ? {drone} : van ? {van} : vehicle!==undefined ? {vehicle} : obstacle!==undefined ? {obstacle} : {}),
+    ...(target!==null ? {} : drone ? {drone} : custody ? {van,custody} : van ? {van} : vehicle!==undefined ? {vehicle} : obstacle!==undefined ? {obstacle} : {}),
     dx: length ? dx / length : 0, dz: length ? dz / length : 0 };
 }
 

@@ -33,6 +33,7 @@ export function officerCount(count, district = 0) {
 // Release both kinds of temporary bay visit before their walking goals
 // would strand somebody in the middle of the march.
 export function bayWeight(focus, truck) {
+  if (truck.formation && !truck.reserveUnit) return Math.max(0,Math.min(1,(focus.z-truck.z+.5)/1.5));
   return Math.max(0,Math.min(1,(focus.z-truck.z-.75)/2));
 }
 
@@ -46,8 +47,13 @@ export function attendantX(truck) {
 
 // Moving the initial feet also moves the stride sampler. Keep the original
 // row coordinates intact for when the vehicle leaves or the march passes.
-export function startAtBay(a,truck) {
-  const x=attendantX(truck), z=truck.z+.82;
+export function startAtBay(a,truck,agents) {
+  const x=attendantX(truck);
+  // A cab now shares the depth of the front row. Use the first open
+  // place along its side, retaining the same lateral walking clearance.
+  const offset=[.82,.32,-.18,-.68,-1.18,-1.68,1.32,1.82].find(dz=>
+    agents.every(b=>a===b || (x-b.x)**2+(truck.z+dz-b.z)**2>.81**2));
+  const z=truck.z+(offset ?? .82);
   a.x=a.nearX=a.goal.x=a.lineGoal.x=a.motion.x=x;
   a.z=a.nearZ=a.goal.z=a.lineGoal.z=a.motion.z=z;
 }

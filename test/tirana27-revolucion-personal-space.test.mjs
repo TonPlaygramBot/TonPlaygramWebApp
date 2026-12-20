@@ -82,7 +82,9 @@ test('continuous forward contact offers a warning, a resist window and one outco
 test('a sustained approach from spawn can finish or break free after the full warning',()=>{
   // Keep the live street and its scheduled events running. Previously the
   // first interruption routinely cancelled even an unopposed hold.
-  const s = begin(0,false,{...preset('free'),seed:9});
+  // With the trucks up front use a row where the pair stays in reach
+  // through the entire warning after the earlier water cue.
+  const s = begin(0,false,{...preset('free'),seed:1});
   const c = s.contact;
   for (let i=0;i<300 && !c.risk;i++) step(s,forward,tick);
   assert.equal(c.phase,'warn');

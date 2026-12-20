@@ -45,9 +45,11 @@ test('the two mobile trucks follow the line in every district, wait at blocked l
           assert.equal(readyTruck(t),false);
           assert.ok(Math.abs(t.z-rear)<.02);
         } else if (readyTruck(t)) {
-          assert.ok(t.z<focus-2);
+          // With the doors alongside FNSH, the front bumper leads and
+          // the rear stays behind the line even through a direction change.
+          assert.ok(t.z-3.5<focus-2 && t.z+3.5>focus-2);
         }
-        if (i===30*60 && rear<=focus-6) assert.ok(Math.abs(t.z-(focus-5.65))<.1);
+        if (i===30*60 && rear<=focus-6) assert.ok(Math.abs(t.z-(focus-2.7))<.1);
       }
     }
     assert.ok(pair.every(t=>readyTruck(t) && t.water===1));
@@ -112,7 +114,7 @@ test('a warning holds its source and endpoint while the opposite side follows FN
     assert.equal(h.source,right.model);
   }
   assert.ok(right.state==='flow' && right.water<.1);
-  assert.ok(left.z<-28);
+  assert.ok(left.z<-25 && left.z+3.5>-26);
   assert.equal(waveNotice(s),'');
 });
 
@@ -135,8 +137,8 @@ test('refill and repair rejoin a moving rank at the new bay without jumping to t
     }
     assert.equal(t.state,'parked');
     assert.equal(t.water,1);
-    assert.equal(start,-16.7);
-    assert.ok(Math.abs((start-t.z)-18.95)<.1 && Math.abs(t.z+35.65)<.1);
+    assert.equal(start,-12.6);
+    assert.ok(Math.abs((start-t.z)-20.1)<.1 && Math.abs(t.z+32.7)<.1);
     assert.equal(t.z,t.homeZ);
   }
 });
@@ -149,7 +151,7 @@ test('late escorts return with the rank and officers receiving assistance never 
   for (const a of rank.slice(1)) a.z=-22;
   stepLine(crowd,frame,tick);
   assert.equal(crowd.line.officersHurt,1);
-  assert.ok(Math.abs(t.formation.goal+25.65)<.01);
+  assert.ok(Math.abs(t.formation.goal+22.7)<.01);
   crowd.line.time=12;
   let previous=t.z;
   for (let i=0;i<13*60;i++) {
@@ -164,5 +166,5 @@ test('late escorts return with the rank and officers receiving assistance never 
   }
   assert.equal(t.guardRun,null);
   assert.equal(t.z,t.homeZ);
-  assert.ok(t.z<-25);
+  assert.ok(t.z<-22);
 });

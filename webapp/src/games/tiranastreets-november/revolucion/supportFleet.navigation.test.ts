@@ -4,7 +4,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { loadCityAssetBytes } from '../cityAssetBytes.mjs';
 import { createSupportFleet } from './supportFleet';
-import { createVan, vanBayFor } from './parkedVan.mjs';
+import { createVan, custodyBayFor, vanBayFor } from './parkedVan.mjs';
 
 vi.mock('../cityAssetBytes.mjs', () => ({ loadCityAssetBytes: vi.fn() }));
 
@@ -43,7 +43,10 @@ test('only the Free and Sandbox sessions share parked vehicles, one beacon and b
     expect.stringContaining('/albanian-forces/glb/fnsh_armored_van.glb'),
     expect.stringContaining('/vehicle-collection/benz.glb')
   ]);
-  expect(fleet.group.children.length).toBe(2);
+  expect(fleet.group.children.filter(car=>car.visible)).toHaveLength(2);
+  expect(fleet.group.getObjectByName('FNSH · custody')?.visible).toBe(false);
+  fleet.update(state('free'),false);
+  expect(fleet.group.children).toHaveLength(3);
   expect(fleet.group.getObjectsByProperty('name','Operacionalja · beacon')).toHaveLength(1);
   for (const root of fleet.group.children) {
     expect(root.visible).toBe(true);
@@ -113,9 +116,20 @@ test('support units retain their GLBs and contact shadows across a travel frame 
     const bay=vanBayFor(index);
     support.update(travel,false,eye,{...street,index});
     expect(root.position.z).toBe(bay.z);
+    const other=support.group.getObjectByName('FNSH · custody')!;
+    const second=custodyBayFor(index);
+    expect(other.position.toArray()).toEqual([second.x,0,second.z]);
+    expect(other.rotation.y).toBe(second.yaw);
     const active={...travel,duel:{van:createVan(index)}};
     support.update(active,false,new THREE.Vector3(bay.x,1.5,bay.z));
     expect(root.visible).toBe(false);
+    expect(other.visible).toBe(true);
+    support.update(active,false,new THREE.Vector3(second.x,1.5,second.z));
+    expect(root.visible).toBe(true);
+    expect(other.visible).toBe(false);
+    active.duel.van.custody.doorOpen=1;
+    support.update(active,false,new THREE.Vector3(second.x,1.5,second.z));
+    expect(other.visible).toBe(true);
     support.update(active,false,eye);
     expect(root.position.z).toBe(bay.z);
     expect(root.visible).toBe(true);
@@ -176,6 +190,16 @@ test('the van reuses the imported panes and a bounded smoke pass on both sides o
   expect(smoke.some(w => w.visible)).toBe(false);
   fleet.update(state,false,root.position);
   expect(root.visible).toBe(false);
+  const custody=fleet.group.getObjectByName('FNSH · custody')!;
+  expect(custody.getObjectByName('FNSH · frosted cracks')).toBeUndefined();
+  const pair=createVan();
+  pair.custody.cracked=true;
+  pair.custody.litAt=state.elapsed;
+  fleet.update({...state,duel:{van:pair}},false);
+  expect(glass.visible).toBe(false);
+  expect(smoke.some(w=>w.visible)).toBe(false);
+  expect(custody.getObjectByName('FNSH · frosted cracks')?.visible).toBe(true);
+  expect(custody.getObjectsByProperty('name','FNSH · festival plume').filter(w=>w.visible)).toHaveLength(3);
   fleet.dispose();
   expect(releaseNoise).toHaveBeenCalledTimes(1);
   expect(releaseMap).toHaveBeenCalledTimes(1);
@@ -194,7 +218,7 @@ test('a vehicle transfer timeout can recover on the same live scene without clon
   expect(load).toHaveBeenCalledTimes(3);
   expect(load.mock.calls[2]).toEqual(load.mock.calls[0]);
   expect(parser).toHaveBeenCalledTimes(2);
-  expect(fleet.group.children).toHaveLength(2);
+  expect(fleet.group.children).toHaveLength(3);
   fleet.dispose();
   shadow.geometry.dispose();
   shadow.material.dispose();

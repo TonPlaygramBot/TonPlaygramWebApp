@@ -1,19 +1,31 @@
 import { FORCE_VEHICLE_BOUNDS } from '../shared/albanianForces.mjs';
 
-// A single scenery prop. Rendering and the local arcade sweep use the
-// same pose and the bounds of the original GLB at its native scale.
+// Both Sprinters and the local arcade sweep use the same poses
+// and the bounds of the original GLB at its native scale.
 const id = 'fnsh_armored_van';
 const bounds = FORCE_VEHICLE_BOUNDS.find(unit => unit.id === id);
 export const vanBay = Object.freeze({
-  id, x: -11.65, z: -9.5, yaw: Math.PI + .29,
+  id, x: -11.65, z: -5.6, yaw: Math.PI + .29,
   halfWidth: Number(bounds.w)/2, halfDepth: Number(bounds.d)/2, height: Number(bounds.h)
 });
-// The theatre has a tree in the usual bay, and the Durrësit facade
-// fills that verge. Keep the same angle and street-facing door.
-const teatriBay=Object.freeze({...vanBay,z:-4.75});
+// Leave room for the Dajti shuttle and the theatre's trees. The
+// Durrësit facade fills most of the verge beyond the entrance.
+const insetBay=Object.freeze({...vanBay,z:-4.75});
+// At Toptani the side street runs between the two parked vans. Pull
+// the rear corner inside the building line at the turn.
+const toptaniBay=Object.freeze({...vanBay,x:-10.92,z:-6.8});
 const durresitBay=Object.freeze({...vanBay,z:0});
 export function vanBayFor(index=0) {
-  return index===3 ? teatriBay : index===6 ? durresitBay : vanBay;
+  if (index===4) return toptaniBay;
+  return index===2 || index===3 ? insetBay : index===6 ? durresitBay : vanBay;
+}
+// Keep the second sliding door clear of the tanker lane. The narrower
+// Durrësit pavement only fits one, so turn the second van across the street.
+const custodyBay=Object.freeze({...vanBay,z:1.95});
+const insetCustody=Object.freeze({...vanBay,z:2.95});
+const durresitCustody=Object.freeze({...vanBay,x:-vanBay.x,z:1.1,yaw:.29});
+export function custodyBayFor(index=0) {
+  return index===2 || index===3 ? insetCustody : index===6 ? durresitCustody : custodyBay;
 }
 export const supportRange = 34;
 export const vanLightSeconds = 9;
@@ -42,11 +54,16 @@ export function recordGlass(state, point) {
   list.push(point);
 }
 
-/** @returns {{cracked:boolean,litAt:number,district?:number,glassHits?:GlassContact[],doorOpen?:number,doorOwner?:number}} */
-export function createVan(district=0) {
+/** @typedef {{cracked:boolean,litAt:number,district?:number,glassHits?:GlassContact[],doorOpen?:number,doorOwner?:number}} VanUnit */
+/** @typedef {VanUnit & {custody?:VanUnit}} VanState */
+/** @returns {VanUnit} */
+function vanState(district) {
   return { cracked: false, litAt: -1, ...(district ? {district} : {}) };
 }
-/** @typedef {ReturnType<typeof createVan>} VanState */
+
+export function createVan(district=0) {
+  return {...vanState(district),custody:vanState(district)};
+}
 
 export function vanLit(van, elapsed) {
   return van.litAt >= 0 && elapsed >= van.litAt && elapsed - van.litAt < vanLightSeconds;
@@ -56,8 +73,11 @@ export function vanLit(van, elapsed) {
 // Effects do not spawn playable rings or touch the district score.
 export function markVan(van, elapsed, action, contact) {
   if (!van || action.author !== -1 || action.group || !contact.van) return false;
+  if (contact.custody) van=van.custody;
+  if (!van) return false;
   if (action.kind === 'chalk' || action.kind === 'ink') {
-    const point=localGlassContact(vanBayFor(van.district),elapsed,contact);
+    const bay=contact.custody ? custodyBayFor(van.district) : vanBayFor(van.district);
+    const point=localGlassContact(bay,elapsed,contact);
     if (!point) return false;
     // Glazing spans only the cabin belt. Leave contacts with solid bodywork
     // on the existing metal effect, including the gaps between windows.

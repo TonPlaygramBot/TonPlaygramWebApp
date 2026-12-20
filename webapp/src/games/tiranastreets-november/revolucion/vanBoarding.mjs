@@ -8,8 +8,13 @@ const toward=Math.atan2(-c,sn);
 export const handoff=Object.freeze({
   x:vanBay.x+c*kerb+sn*door.z, z:vanBay.z-sn*kerb+c*door.z
 });
+// The walking lane stays put even where the van is closer to the kerb.
+function localKerb(bay) {
+  return kerb+(vanBay.x-bay.x)/c;
+}
 export function kerbZ(van) {
-  return vanBayFor(van?.district).z-sn*kerb+c*door.z;
+  const bay=vanBayFor(van?.district);
+  return bay.z-sn*localKerb(bay)+c*door.z;
 }
 const enter=2.8, shut=.55, returnCrew=4.25, treatment=6;
 const ease=(x,a,b)=>{
@@ -49,10 +54,11 @@ function moveTo(a,x,z,dt,yaw) {
 
 function cross(p,t,dt,exit,bay) {
   const u=ease(t,0,enter);
-  const x=kerb+(inside-kerb)*u;
+  const edge=localKerb(bay);
+  const x=edge+(inside-edge)*u;
   const align=ease(t,0,.75);
   moveTo(p,bay.x+c*x+sn*door.z+(p.boardX-handoff.x)*(1-align),
-    bay.z-sn*x+c*door.z+(p.boardZ-bay.z+sn*kerb-c*door.z)*(1-align),dt,
+    bay.z-sn*x+c*door.z+(p.boardZ-bay.z+sn*edge-c*door.z)*(1-align),dt,
     toward+(exit || p.knockedOut ? Math.PI : 0));
   p.boardRise=door.stepY*ease(x,door.stepX-.46,door.stepX)+
     (door.floor-door.stepY)*ease(x,door.stepX,door.x+.09);

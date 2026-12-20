@@ -34,6 +34,31 @@ function meshes(group: THREE.Object3D) {
   return result;
 }
 
+it('keeps the police lettering and reflectors without side flags or red cab drapes on either truck',()=>{
+  const {fleet,shadow}=fixture();
+  try {
+    for (const {body,decals} of Object.values(fleet.roadParts)) {
+      const uv=decals.geometry.getAttribute('uv');
+      let text=false,tape=false;
+      for (let i=0;i<uv.count;i++) {
+        if (uv.getY(i)>.83) text=true;
+        if (uv.getY(i)>=.125) continue;
+        if (uv.getX(i)>.625) throw Error('Truck still samples the flag panel');
+        tape=true;
+      }
+      expect(text && tape).toBe(true);
+      const paint=body.geometry.getAttribute('color'), drape=new THREE.Color(0xc4162a);
+      for (let i=0;i<paint.count;i++) {
+        if (Math.abs(paint.getX(i)-drape.r)<1e-5 && Math.abs(paint.getY(i)-drape.g)<1e-5 &&
+            Math.abs(paint.getZ(i)-drape.b)<1e-5) throw Error('Red cab drape still attached');
+      }
+    }
+  } finally {
+    fleet.dispose();
+    shadow.geometry.dispose(); shadow.material.dispose();
+  }
+});
+
 it('lazily adds parked units without copying the primary water systems or inheriting a gallery pose', () => {
   const {fleet, shadow} = fixture();
   const gallery = previewTrucks(1);

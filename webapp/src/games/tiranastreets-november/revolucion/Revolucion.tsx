@@ -130,7 +130,7 @@ function hud(s: March) {
     contact: { strikes:s.contact.baton.age >= 0 ? s.contact.baton.count : -1,
       contested:s.contact.contested, braced:s.contact.braced, resistance:s.contact.resistance, respite:s.contact.respite, phase:s.contact.phase, marcherPhase:s.contact.marcherPhase, risk, marcherRisk, distress, detained, nearby, units, surrender, surrenderTime },
     cheer: cheerStatus(s), beat: cheerBeats.filter(at => s.cheer.age >= at).length,
-    hit: s.stagger > 0 && !distress, haze: s.blur > 0, outcome: s.outcome
+    hit: s.stagger > 0 && !distress, haze: s.blur > 0, outcome: s.outcome, escort: !!s.player.custodyPose
   };
 }
 
@@ -337,7 +337,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   // Freeze inputs just as on pause and leave resumption to the player.
   function retryStreet() {
     if (march.session) pause();
-    afterLoad.current = !march.session ? 'briefing' : march.outcome ? 'result' : 'paused';
+    afterLoad.current = !march.session ? 'briefing' : march.outcome && !march.player.custodyPose ? 'result' : 'paused';
     setLoading('Po ngarkohen Turi dhe harta e Tiranës');
     setPhase('loading');
     setReload(n => n + 1);
@@ -403,7 +403,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
             march.gearNoticeTime = 2.6;
             updated = -Infinity;
           }
-          if (relay && stepRelay(relay, march, {
+          if (!march.outcome && relay && stepRelay(relay, march, {
             held: !kitOpen && (relayHeld.current || held('KeyU')),
             moving: Math.hypot(input.x, input.y) > .08
           }, slice)) {
@@ -447,11 +447,12 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         march.events.length = 0;
         const responsive = march.contact.risk > 0 || march.session?.camera.kind === 'first';
         const hudDelay = march.session ? (responsive ? 50 : 85) : (march.clash.active ? 25 : 55);
-        if (now - updated > hudDelay || march.outcome) {
+        const done = !!march.outcome && !march.player.custodyPose;
+        if (now - updated > hudDelay || done) {
           updated = now;
           setView(hud(march));
         }
-        if (march.outcome) setPhase('result');
+        if (done) setPhase('result');
       }
       try {
         const frameTime = phase === 'paused' || phase === 'result' ? 0 : dt;
@@ -470,7 +471,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         setPhase('error');
         return;
       }
-      if ((playing && !march.outcome) || phase === 'briefing' || phase === 'preview') ticket = requestAnimationFrame(draw);
+      if ((playing && (!march.outcome || march.player.custodyPose)) || phase === 'briefing' || phase === 'preview') ticket = requestAnimationFrame(draw);
     };
     ticket = requestAnimationFrame(draw);
     const resize = () => { if (phase === 'paused' || phase === 'result') street.draw(march, 0, false, undefined, undefined, quality, relay); };
@@ -657,6 +658,10 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
     const down = (e: KeyboardEvent) => {
       if (e.target instanceof Element && e.target.closest('.rv-city-sheet')) return;
       if (e.code === 'Escape' || e.code === 'KeyP') return pause();
+      if (march.player.custodyPose) {
+        if (e.code==='Enter') setPhase('result');
+        return;
+      }
       if (e.code === 'KeyU' && relay?.status === 'running' && !e.altKey && !e.ctrlKey && !e.metaKey) {
         e.preventDefault();
         if (!e.repeat) keys.current.add(e.code);
@@ -883,14 +888,19 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         </button>)}
       </div>}
     </section>}
-    {playing && <ResponseLens lens={lens}/>}
+    {playing && view.escort && <div className="rv-custody" lang="sq">
+      {pauseButton}
+      <strong role="status">Turi u arrestua</strong>
+      <button type="button" className="rv-back" onClick={()=>setPhase('result')}>Kalo</button>
+    </div>}
+    {playing && !view.escort && <ResponseLens lens={lens}/>}
     {playing && march.session && view.ride?.driving && <RideControls ride={view.ride}
       camera={march.session.camera} change={toggleView} tools={<>{soundButton}{pauseButton}
         {relay?.status === 'running' && <time lang="sq" className="rv-relay-drive">Sinjali {relay.index+1}/3 · {Math.ceil(relay.time)}s</time>}</>}
       move={(x,y)=>{touch.current.x=x; touch.current.y=y;}}
       park={()=>{controls.current.drive=true;}}
       press={(key,on)=>{controls.current[key]=on;}}/>}
-    {playing && march.session && view.live && !view.ride?.driving && <LiveHUD view={view.live} street={view.ride?.street} camera={march.session.camera}
+    {playing && !view.escort && march.session && view.live && !view.ride?.driving && <LiveHUD view={view.live} street={view.ride?.street} camera={march.session.camera}
       simple={simple} focused={focused} primaryRoute={route >= 0} controlsHidden={browsing || kitOpen} reporting={reporting} browse={active => { if (active) clearRelayHold(); setBrowsing(active); }} travel={travel} stamp={() => { controls.current.stamp = true; }} changeCamera={toggleView} queue={e => controls.current.event = e}
       activity={relay && !browsing && !kitOpen && !view.live.report?.lens &&
         <RelayCard run={relay} view={relayView(relay,march)} hold={down => {relayHeld.current = down;}}
@@ -925,10 +935,10 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         </>}
       </div>}
     </LiveHUD>}
-    {playing && !browsing && !kitOpen && !surrender && (!march.session || livePlayer) && (
+    {playing && !view.escort && !browsing && !kitOpen && !surrender && (!march.session || livePlayer) && (
       view.contact.risk > 0 && view.contact.strikes < batonLimit ? <ResistanceButton input={resistance.current} progress={view.contact.resistance} /> :
       view.contact.respite > 0 ? <div className="rv-released" role="status">U çlirove</div> : null)}
-    {playing && !surrender && view.arcade && <ArcadeBar story={false} view={view.arcade} camera={view.live?.camera} browsing={browsing} onSheetChange={setKitOpen} simple={simple} fullDeck={fullDeck} setFullDeck={setFullDeck}
+    {playing && !view.escort && !surrender && view.arcade && <ArcadeBar story={false} view={view.arcade} camera={view.live?.camera} browsing={browsing} onSheetChange={setKitOpen} simple={simple} fullDeck={fullDeck} setFullDeck={setFullDeck}
       send={command => {
         if (command.type !== 'select' || (!request.current && !controls.current.use))
           commandArcade(march,command);

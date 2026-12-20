@@ -1,5 +1,8 @@
 export const kitDropLimit=8;
 export const kitReadyAge=.8;
+export const kitPickupRadius=1.32;
+// Shared belt coordinates in the uniform's local frame, in metres.
+export const spraySocket={x:.204,y:1.01,z:.132};
 
 // Item positions belong to the district. The book lives at the UI boundary
 // so bots, replays and server-side tests never read or write browser storage.
@@ -12,10 +15,7 @@ export function dropEquipment(s,a) {
   if (a.unit!=='fnsh' || a.equipmentDropped) return;
   const kit=s.session.crowd.kit;
   if (kit.drops.length>=kitDropLimit) kit.drops.shift();
-  // A fixed subset of the roster carries the third collectible. Changing
-  // districts or repeatedly flooring one officer cannot reroll the item.
-  const spray=(a.id+(s.session.config.seed??0)+(s.tour?.district??0))%3===0;
-  kit.drops.push({id:++kit.next,x:a.x,z:a.z,yaw:a.yaw,age:0,spray});
+  kit.drops.push({id:++kit.next,x:a.x,z:a.z,yaw:a.yaw,age:0,spray:true});
   a.equipmentDropped=true;
 }
 
@@ -26,7 +26,7 @@ export function stepEquipment(s,dt,clearPath) {
   const eligible=!s.tour?.walking && !(s.tour?.ride?.active>=0) && !s.duel.practice &&
     !s.stagger && !s.contact.risk && !s.duel.player.fall && !s.duel.player.stun &&
     u.camera.kind!=='spectator' && u.camera.kind!=='overview' && !u.dash;
-  let closest=-1, best=1.32**2;
+  let closest=-1, best=kitPickupRadius**2;
   for (let i=kit.drops.length-1;i>=0;i--) {
     const d=kit.drops[i];
     d.age+=dt;

@@ -62,6 +62,22 @@
   padding: 0 14px;
 }
 .rv .rv-icon { min-width: 44px; padding: 0; }
+.rv-custody {
+  position: absolute;
+  inset: var(--top) var(--x) auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: auto;
+}
+.rv-custody strong {
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--glass);
+  color: #fff;
+  font-size: 14px;
+}
 .rv-top {
   display: flex;
   gap: 8px;

@@ -65,6 +65,7 @@ export function startSession(config) {
     camera: startCamera(), director: startDirector(seed), crowd,
     field: mode==='free' ? createField(crowd) : null,
     item: createInteraction(), guide: null, arrival: 0, calling: false, action: false, guard: false, playerYaw: 0,
+    inCustody:false, escortAngle:0, escortBlend:0,
     push: false, pushTime: 0, dash: 0, cooldown: 0, dashX: 0, dashY: 0, impact: 0, recovering: false,
     exhausted:false, target: { x: 0, z: -8 }, near: false, progress: 0, rounds: 0, relief: 0
   };

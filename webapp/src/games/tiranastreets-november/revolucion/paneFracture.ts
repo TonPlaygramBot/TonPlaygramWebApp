@@ -1,44 +1,98 @@
 import * as T from 'three';
 import {crackLimit, type GlassContact} from './parkedVan.mjs';
 
-// A single transparent stamp. The outer texels stay empty even with clamp
-// sampling, so a fissure never repeats across a large window.
-function stamp(seed:number) {
+// The fracture grows along fixed lines. Matching contacts paint the same
+// pattern even if an older mark falls out of the three-slot replay buffer.
+const diameter=.69;
+function stamp() {
   const canvas=document.createElement('canvas');
-  canvas.width=canvas.height=256;
-  const ctx=canvas.getContext('2d')!;
-  let state=seed+29;
-  const random=()=> (state=(Math.imul(1664525,state)+1013904223)>>>0)/4294967296;
-  ctx.lineJoin=ctx.lineCap='round';
-  const rays=Array.from({length:17},(_,i)=>(i+random()*.66)*Math.PI*2/17);
-  let previous=rays.map(()=>[128,128]);
-  for (let j=0;j<6;j++) {
-    const next=rays.map(a=>{
-      const r=(5+j*j*4)*(random()*.32+.74);
-      const t=a+.15*(random()-.5);
-      return [128+Math.cos(t)*r,128+Math.sin(t)*r];
-    });
-    next.forEach(([x,y],i)=>{
-      const k=(i+1)%next.length;
-      ctx.beginPath();
-      ctx.moveTo(previous[i][0],previous[i][1]);
-      ctx.lineTo(x,y);
-      if (random()>j*.16) ctx.lineTo(next[k][0],next[k][1]);
-      ctx.lineWidth=j<2 ? 2.6 : .85+random()*.88;
-      ctx.strokeStyle=random()>.34?'#f3fbffeb':'#a7d9ffad';
-      ctx.stroke();
-      if (j>3) return;
-      ctx.lineTo(previous[k][0],previous[k][1]);
-      ctx.fillStyle=j===0?'#081021':random()>.5?'#d2f5ff48':'#02253f45';
-      ctx.fill();
-    });
-    previous=next;
-  }
+  canvas.width=canvas.height=512;
   const map=new T.CanvasTexture(canvas);
   map.colorSpace=T.SRGBColorSpace;
   map.anisotropy=4;
-  map.center.set(.5,.5);
   return map;
+}
+
+function paintCrack(map:T.CanvasTexture,h:GlassContact) {
+  const canvas=map.image as HTMLCanvasElement;
+  canvas.width=512; // clear the old slot, including the transparent margin
+  const ctx=canvas.getContext('2d')!;
+  let state=Math.round(h.x*2267+h.y*4103+h.z*6029+h.at*911);
+  const random=()=> (state=(Math.imul(1664525,state)+1013904223)>>>0)/4294967296;
+  ctx.lineJoin=ctx.lineCap='round';
+  type Point=[number,number];
+  const origin:Point=[256,256];
+  function segment(a:Point,b:Point,w:number,colour:string,offset=0) {
+    ctx.beginPath();
+    ctx.moveTo(a[0]+offset,a[1]+offset);
+    ctx.lineTo(b[0]+offset,b[1]+offset);
+    ctx.lineWidth=w;
+    ctx.strokeStyle=colour;
+    ctx.stroke();
+  }
+  function facet(a:Point,b:Point,c:Point,colour:string) {
+    ctx.beginPath();
+    ctx.moveTo(...a); ctx.lineTo(...b); ctx.lineTo(...c);
+    ctx.fillStyle=colour;
+    ctx.fill();
+  }
+  // The two lips of a fissure catch different amounts of light. Longer
+  // radial cracks kink, branch and taper into the undamaged glass.
+  function fissure(a:Point,b:Point,w:number) {
+    const x=b[0]-a[0], y=b[1]-a[1], bend=(random()-.5)*.19;
+    const p:Point=[a[0]+x*.47-y*bend,a[1]+y*.47+x*bend];
+    segment(a,b,w*2.1,'#020b15a4',.94);
+    segment(a,p,w,random()<.4?'#a1d1e6ca':'#edfcfff4');
+    segment(p,b,w*.87,random()<.45?'#b0def0bf':'#e9faffee');
+    if (w>1.65) segment(a,p,w*.52,'#b9dcf793',-1.4);
+  }
+  const rays:Point[][]=[];
+  const count=23;
+  const turn=random()*Math.PI;
+  for (let i=0;i<count;i++) {
+    let angle=turn+(i+.74*random())*Math.PI*2/count;
+    const line=[origin];
+    const length= i%4===0 ? 12 : 6+Math.floor(7*random());
+    for (let j=1;j<=length;j++) {
+      const r=(2.4+j*j*1.47)*(.89+random()*.21);
+      angle+=.129*(random()-.5);
+      line.push([256+r*Math.cos(angle),256+r*Math.sin(angle)]);
+    }
+    rays.push(line);
+  }
+  rays.forEach((line,i)=>{
+    const neighbour=rays[(i+1)%count];
+    for (let j=1;j<line.length;j++) {
+      const a=line[j-1], b=line[j], c=neighbour[j];
+      const w=Math.max(.43,(2.58-.166*j)*(.68+.53*random()));
+      if (c && (j<4 || random()<(j<7?.58:.14))) {
+        facet(a,b,c,random()<.5?'#09203353':j<5?'#c5eeff4e':'#e1fcff18');
+        fissure(b,c,w*.72);
+      }
+      fissure(a,b,w);
+      if (j<4 || j>11 || random()>.45) continue;
+      let prev=b;
+      const phi=Math.atan2(b[1]-a[1],b[0]-a[0])+(random()<.5?-1:1)*(.44+.63*random());
+      for (let k=0;k<3;k++) {
+        const dir=phi+.72*(random()-.5), reach=4+11*random();
+        const tip:Point=[prev[0]+reach*Math.cos(dir),prev[1]+reach*Math.sin(dir)];
+        fissure(prev,tip,w*(.68-.16*k));
+        prev=tip;
+      }
+    }
+  });
+  // Crushed centre with dark pits, flaked glass and short splinters.
+  for (let i=0;i<200;i++) {
+    const dir=i*2.4, r=4+random()**2*31, l=1+random()*5;
+    const x=256+r*Math.cos(dir), y=256+r*Math.sin(dir);
+    facet([x,y],[x+l*Math.cos(dir),y+l*Math.sin(dir)],
+      [x-2.5*Math.sin(dir),y+2.5*Math.cos(dir)],random()<.28?'#04101db5':'#e3f8ffcf');
+  }
+  for (const [i,line] of rays.entries()) {
+    const next=rays[(i+1)%count];
+    facet(origin,line[2],next[2],random()<.72?'#06111cef':'#31506ac9');
+  }
+  map.needsUpdate=true;
 }
 
 // Weld coincident UV seams to find the original disconnected panes in
@@ -67,23 +121,63 @@ function paneGroups(geometry:T.BufferGeometry) {
   return {positions,index,components};
 }
 
-const flecks=11;
+// Each tumbling chip is two uneven faces and a narrow reflective rim.
+// Animate one small buffer per recent contact, with no physics objects or
+// per-frame allocations. Absolute age also supports seeking and replay.
+const flecks=23;
 function chips() {
-  const vertices=new T.BufferAttribute(new Float32Array(flecks*9),3).setUsage(T.DynamicDrawUsage);
-  const mesh=new T.Mesh(new T.BufferGeometry().setAttribute('position',vertices),
-    new T.MeshBasicMaterial({color:0xcbf1ff,side:T.DoubleSide,transparent:true,depthWrite:false,toneMapped:false}));
+  const vertices=new T.BufferAttribute(new Float32Array(flecks*27),3).setUsage(T.DynamicDrawUsage);
+  const colours=new T.BufferAttribute(new Float32Array(flecks*36),4).setUsage(T.DynamicDrawUsage);
+  const geometry=new T.BufferGeometry().setAttribute('position',vertices).setAttribute('color',colours);
+  const mesh=new T.Mesh(geometry,new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,
+    transparent:true,depthWrite:false,toneMapped:false}));
+  mesh.material.forceSinglePass=true;
   mesh.frustumCulled=false;
   mesh.name='Glass · falling chips';
   mesh.renderOrder=2;
-  return mesh;
+  const centre=new T.Vector3(), across=new T.Vector3(), up=new T.Vector3(), p=new T.Vector3();
+  function vertex(index:number,x:number,y:number,light:number,alpha:number) {
+    p.copy(centre).addScaledVector(across,x).addScaledVector(up,y);
+    vertices.setXYZ(index,p.x,p.y,p.z);
+    colours.setXYZW(index,light*.71,light*.9,light,alpha);
+  }
+  function animate(t:number,hit:T.Vector3,normal:T.Vector3,u:T.Vector3,v:T.Vector3) {
+    mesh.visible=t>0 && t<.66;
+    if (!mesh.visible) return;
+    for (let i=0;i<flecks;i++) {
+      const k=i*2.399+hit.z*2.8, spin=k+t*(12+i*.81), tilt=k*1.77-t*(18+i*.53);
+      const size=.004+.011*((i*13)%flecks)/flecks;
+      const radial=.015+t*(.29+.14*(i%6));
+      centre.copy(hit).addScaledVector(normal,.01+t*(.27+.19*(i%5)))
+        .addScaledVector(u,radial*Math.sin(k)).addScaledVector(v,radial*Math.cos(k)+.21*t);
+      centre.y-=4.905*t*t;
+      // Stop at the paving. Fade one flake at a time as it settles.
+      const floor=T.MathUtils.smoothstep(centre.y,0,.125);
+      const fade=floor*(1-T.MathUtils.smoothstep(t,.31+.034*(i%6),.66));
+      centre.y=Math.max(.028,centre.y);
+      across.copy(u).multiplyScalar(Math.cos(spin)).addScaledVector(v,Math.sin(spin)).multiplyScalar(size);
+      up.copy(u).multiplyScalar(-Math.sin(spin)*Math.cos(tilt)).addScaledVector(v,Math.cos(spin)*Math.cos(tilt))
+        .addScaledVector(normal,Math.sin(tilt)).multiplyScalar(size);
+      const flash=Math.pow(Math.abs(Math.cos(tilt+.46)),10), base=i*9;
+      const light=.24+.74*flash, alpha=fade*(.55+.4*flash);
+      vertex(base,-.65,-.24,light,alpha); vertex(base+1,.18,-1.26,.19,alpha);
+      vertex(base+2,.82,.31,light*.7,alpha);
+      vertex(base+3,-.65,-.24,.46,alpha); vertex(base+4,.82,.31,.69,alpha);
+      vertex(base+5,-.21,1.36,light,alpha*.7);
+      vertex(base+6,-.65,-.24,1,fade); vertex(base+7,-.21,1.36,1,fade);
+      vertex(base+8,-.44,-.16,.87,fade);
+    }
+    vertices.needsUpdate=colours.needsUpdate=true;
+  }
+  return {mesh,animate};
 }
 
 export function paneFractures(surface:T.BufferGeometry, label:string) {
   const {positions,index,components}=paneGroups(surface);
   const group=new T.Group();
   group.name=label+' · contact marks';
-  function makePatch(slot:number) {
-    const map=stamp(slot);
+  function makePatch() {
+    const map=stamp();
     const uv=new T.BufferAttribute(new Float32Array(positions.count*2),2);
     const faces=new T.BufferAttribute(positions.count>65535?new Uint32Array(index.length):new Uint16Array(index.length),1)
       .setUsage(T.DynamicDrawUsage);
@@ -91,11 +185,34 @@ export function paneFractures(surface:T.BufferGeometry, label:string) {
     const mesh=new T.Mesh(geometry,new T.MeshBasicMaterial({map,transparent:true,depthWrite:false,
       toneMapped:false,side:T.DoubleSide,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-1}));
     mesh.name=label;
+    mesh.material.forceSinglePass=true;
     mesh.renderOrder=1;
     group.add(mesh);
-    const fragments=chips();
+    const {mesh:fragments,animate}=chips();
     mesh.add(fragments);
+    const age={value:1};
+    const bounds=new T.Vector2(-100,100);
+    // Reveal the branches from the centre out. A short bright glint travels
+    // with the advancing crack, then leaves only the fractured edges.
+    mesh.material.onBeforeCompile=shader=>{
+      shader.uniforms.fractureAge=age;
+      shader.uniforms.paneBounds={value:bounds};
+      shader.vertexShader='varying float paneZ;\n'+shader.vertexShader.replace(
+        '#include <begin_vertex>','#include <begin_vertex>\n paneZ=position.z;');
+      shader.fragmentShader='varying float paneZ; uniform float fractureAge; uniform vec2 paneBounds;\n'+
+        shader.fragmentShader.replace('#include <map_fragment>',`
+          if (paneZ < paneBounds.x || paneZ > paneBounds.y) discard;
+          #include <map_fragment>
+          float r=length(vMapUv-.5);
+          float wave=.04+fractureAge*4.9;
+          diffuseColor.a*=1.-smoothstep(wave-.037,wave,r);
+          float glint=1.-smoothstep(.0,.125,abs(r-wave+.043));
+          diffuseColor.rgb+=vec3(.38,.53,.6)*glint;
+        `);
+    };
+    mesh.userData.paneBounds=bounds;
     const hit=new T.Vector3(),normal=new T.Vector3(),u=new T.Vector3(),v=new T.Vector3();
+    const faceNormal=new T.Vector3();
     const a=new T.Vector3(),b=new T.Vector3(),c=new T.Vector3(),point=new T.Vector3();
     let last:GlassContact|undefined, matched=false;
 
@@ -113,12 +230,17 @@ export function paneFractures(surface:T.BufferGeometry, label:string) {
         if (!ray.intersectTriangle(a,b,c,false,point)) continue;
         const depth=ray.origin.distanceTo(point);
         if (depth>=nearest || (h.flank?point.x:point.z)*side<=0) continue;
+        // Through the bevel of the A-pillar a side ray could otherwise
+        // find the sloping windscreen behind the solid bodywork.
+        T.Triangle.getNormal(a,b,c,faceNormal);
+        if ((Math.abs(faceNormal.x)>Math.abs(faceNormal.z))!==h.flank) continue;
         nearest=depth;
         pane=components[index[i]];
         hit.copy(point);
-        T.Triangle.getNormal(a,b,c,normal);
+        normal.copy(faceNormal);
       }
       if (pane<0) return false;
+      paintCrack(map,h);
       if(normal.dot(ray.direction)>0) normal.negate();
       u.set(normal.z,0,-normal.x).normalize();
       v.crossVectors(normal,u).normalize();
@@ -130,7 +252,7 @@ export function paneFractures(surface:T.BufferGeometry, label:string) {
       faces.needsUpdate=true;
       for(let i=0;i<positions.count;i++) if (components[i]===pane) {
         point.fromBufferAttribute(positions,i).sub(hit);
-        uv.setXY(i,.5+point.dot(u)/.43,.5+point.dot(v)/.43);
+        uv.setXY(i,.5+point.dot(u)/diameter,.5+point.dot(v)/diameter);
       }
       uv.needsUpdate=true;
       return true;
@@ -143,25 +265,9 @@ export function paneFractures(surface:T.BufferGeometry, label:string) {
       fragments.visible=false;
       if (!mesh.visible || !h) return;
       const t=calm?1:time-h.at;
-      const open=T.MathUtils.smoothstep(t,0,.16);
-      map.repeat.setScalar(1/(.2+.8*open));
-      mesh.material.opacity=.96-.11*open;
-      if (t>=.57 || t<=0) return;
-      fragments.visible=true;
-      fragments.material.opacity=.84*(1-T.MathUtils.smoothstep(t,.22,.57));
-      const pos=fragments.geometry.attributes.position;
-      for (let i=0;i<flecks;i++) {
-        const ang=i*2.4+t*(8+i);
-        const radius=.009+.003*(i%5);
-        point.copy(hit).addScaledVector(normal,.012+t*(.18+.07*(i%4))).addScaledVector(u,t*Math.sin(5*i)*.52);
-        point.y+=t*(.57*Math.cos(i*3.7)+.18-3.33*t);
-        for(let j=0;j<3;j++) {
-          const theta=ang+2.094*j;
-          a.copy(point).addScaledVector(u,radius*Math.cos(theta)).addScaledVector(v,radius*1.7*Math.sin(theta));
-          pos.setXYZ(i*3+j,a.x,a.y,a.z);
-        }
-      }
-      pos.needsUpdate=true;
+      age.value=Math.min(t,1);
+      mesh.material.opacity=1-.09*T.MathUtils.smoothstep(t,.02,.22);
+      animate(t,hit,normal,u,v);
     }
     return {update,dispose(){
       geometry.dispose(); mesh.material.dispose(); map.dispose();
@@ -176,7 +282,7 @@ export function paneFractures(surface:T.BufferGeometry, label:string) {
   const staged={x:box.getCenter(new T.Vector3()).x+.21,y:T.MathUtils.lerp(box.min.y,box.max.y,.76),z:box.min.z,flank:false,at:0};
   return {group,staged,update(hits:readonly GlassContact[],time:number,calm:boolean) {
     group.updateWorldMatrix(true,false);
-    for (let i=patches.length;i<Math.min(crackLimit,hits.length);i++) patches.push(makePatch(i));
+    for (let i=patches.length;i<Math.min(crackLimit,hits.length);i++) patches.push(makePatch());
     for (let i=0;i<patches.length;i++) patches[i].update(hits[i],time,calm);
   },dispose(){
     group.removeFromParent();

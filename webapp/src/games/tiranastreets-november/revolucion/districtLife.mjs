@@ -6,7 +6,7 @@ import { startDirector, direct } from './director.mjs';
 import { createTrucks, moveTrucks } from './waterCycle.mjs';
 import { createField, resetField } from './fieldTeams.mjs';
 import { mediaBay } from './newsroom.mjs';
-import { vanBayFor } from './parkedVan.mjs';
+import { custodyBayFor, vanBayFor } from './parkedVan.mjs';
 import { recoverOfficer } from './officerCondition.mjs';
 
 const openings = ['gather', 'march', 'chant', 'arrival', 'clash', 'gather', 'march'];
@@ -224,10 +224,13 @@ export function clearBays(t, from, next, kart=false) {
     if (!r) continue;
     const p = toLocal(r.index,world);
     if (Math.abs(p.y)>1 || p.z< -78) continue;
-    const vanBay=vanBayFor(r.index);
-    if (Math.abs(p.x-vanBay.x)<6 && Math.abs(p.z-vanBay.z)<6) {
-      const moved = aroundBody(t,r.index,from,p,kart,vanBay,vanBay.halfWidth,vanBay.halfDepth);
-      if (moved) return moved;
+    if (p.z>-16 && p.z<9) {
+      for (let i=0;i<2;i++) {
+        const van=i ? custodyBayFor(r.index) : vanBayFor(r.index);
+        if (Math.abs(p.x-van.x)>4 || Math.abs(p.z-van.z)>5) continue;
+        const moved = aroundBody(t,r.index,from,p,kart,van,van.halfWidth,van.halfDepth);
+        if (moved) return moved;
+      }
     }
     if (p.z>2 || Math.abs(p.x)>12) continue;
     const margin=kart ? .78 : .34;

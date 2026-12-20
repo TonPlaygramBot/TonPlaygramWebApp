@@ -391,8 +391,12 @@ function impact(s, action, c) {
   const marked = markStreet(s,action,c);
   function consequence(first=true) {
     if (pressureOfficer(s,a,action,blocked)) interrupt(s,a,a.duel);
-    if (first && (c.head || c.leg) && canAffect && !blocked && stoneFlight(d,action.kind)) {
-      if (c.head) knockDown(s,a);
+    // A depleted balance or health meter can also start a fall on an
+    // ordinary body hit. Give it the same single kit and rescue as a KO.
+    const collapse=a?.unit==='fnsh' && target?.fall>0;
+    const limb=(c.head || c.leg) && stoneFlight(d,action.kind);
+    if (first && canAffect && !blocked && (collapse || limb)) {
+      if (collapse || c.head) knockDown(s,a);
       else legInjury(s,a);
       if (unavailableOfficer(a)) interrupt(s,a,target);
     }
@@ -478,7 +482,7 @@ function impact(s, action, c) {
     } else if (action.variant === 'mist') {
       if (c.target === -1) s.contact.distress = Math.max(.45, s.contact.distress);
     } else if (!target.fall) {
-      const power = kit.points + (action.kind === 'ink' && !pebble ? Math.round(5 * action.charge) : 0);
+      const power = kit.points + (action.kind === 'ink' && !pebble ? Math.round(5 * (action.charge ?? 0)) : 0);
       points = debit(target,power);
       target.balance = clamp(target.balance - kit.balance);
       target.morale = clamp(target.morale - 5);

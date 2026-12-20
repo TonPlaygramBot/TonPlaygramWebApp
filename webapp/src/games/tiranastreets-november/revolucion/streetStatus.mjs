@@ -215,7 +215,7 @@ export function followBursts(d,trucks) {
 }
 
 export function statusLabel(s,c) {
-  if (c.van && s.duel.van) return vanLabel(s.duel.van,s.elapsed);
+  if (c.van && s.duel.van) return vanLabel(c.custody ? s.duel.van.custody : s.duel.van,s.elapsed);
   const truck=c.vehicle!=null && s.trucks?.[c.vehicle];
   if (truck) return 'Ujë · '+truckStatus(truck);
   if (c.drone) {

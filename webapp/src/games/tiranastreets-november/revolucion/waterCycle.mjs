@@ -41,19 +41,19 @@ const reserveBays = new Map([
 
 // Local game-space bays, ordered like cityWalk.districts. Each side has
 // [offset from centre, depth, inward yaw, optional end of usable lane].
-// The square opens out. On the boulevard the bodies run parallel to the
-// kerb. Preserve the short travel lanes at Toptani and on Rruga e Durrësit.
+// Stage the noses ahead of the standing rank. Leave clearance at the
+// press van and preserve the right-hand lead for the opening warning.
 // Story checkpoints, practice and the vehicle gallery keep their own marks.
 const gatheringBays = [
-  [[8.20, 17.40, .106], [8.20, 16.50, .096]], // Skënderbej
-  [[7.95, 18.50, 0],    [7.85, 16.70, 0]],    // Piramida
-  [[7.782, 18.50, 0],   [7.95, 16.70, 0]],    // Dajti, narrow cycle-strip margin
+  [[8.00, 13.35, .05], [8.20, 12.6, .096]], // Skënderbej
+  [[7.95, 13.35, 0],    [7.85, 12.6, 0]],    // Piramida
+  [[7.782, 12.7, 0],    [7.95, 12.6, 0]],    // Dajti, narrow cycle-strip margin
   // The theatre trees split the verges. Stop before the next trunk,
   // even when the lane itself would be clear of buildings.
-  [[11.15, 18.75, 0, 41.5], [8.25, 16.75, .09, 23.35]], // Teatri
-  [[9.50, 18.30, 0, 34], [8.15, 16.90, .052, 21]], // Toptani
-  [[8.40, 18.00, .03],  [8.10, 16.90, .04]],  // Bashkia
-  [[8.45, 22.50, .17, 29.5], [8.25, 16.90, .072]] // Durrësit
+  [[11.15, 13.6, 0, 41.5], [8.25, 12.6, .09, 23.35]], // Teatri
+  [[9.50, 14.50, 0, 34], [8.15, 12.6, .052, 21]], // Toptani, clear the medical van
+  [[8.35, 13.35, 0],     [8.10, 12.6, .04]],  // Bashkia
+  [[8, 13.35, 0, 29.5],  [8.25, 12.6, .072]] // Durrësit
 ];
 
 /** @param {number} stage @param {number} [district] */
@@ -69,7 +69,7 @@ export function createTrucks(stage, district = -1) {
     const reserve=extra?.[i];
     const limit=Math.min(end ?? Infinity, reserve==null ? Infinity : reserve-8.5);
     return {model:bay.model, x:side*offset, z:-depth, yaw:Math.PI-side*inset,
-      reserveUnit:false, travelLimit:Math.min(23,limit-depth)};
+      reserveUnit:false, laneEnd:end, travelLimit:Math.min(23,limit-depth)};
   });
   if (extra) extra.forEach((depth, i) => {
     if (depth == null) return;

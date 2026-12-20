@@ -181,6 +181,7 @@ export function createVanDoor(root:T.Group,model:T.Group) {
     if (node instanceof T.Mesh && cut(node,inv.clone().multiply(node.matrixWorld),frame,door)) original.push(node);
   });
   const step=finishDoor(frame,door);
+  const chipOrigins=new WeakMap<GlassContact,T.Vector3>();
   frame.add(door);
   frame.visible=false;
   root.add(frame);
@@ -194,8 +195,24 @@ export function createVanDoor(root:T.Group,model:T.Group) {
     step.position.x=.531*(1-T.MathUtils.smoothstep(open,.13,.64));
     glass?.children.forEach((patch,i)=>{
       const hit=hits?.[i];
-      if (hit?.flank && hit.x<0 && hit.z>=front && hit.z<=rear) patch.position.copy(door.position);
+      const flank=hit?.flank && hit.x<0;
+      const moving=flank && hit.z>=front && hit.z<=rear;
+      if (moving) patch.position.copy(door.position);
       else patch.position.set(0,0,0);
+      // The GLB bakes this entire side window into one pane. Trim the
+      // fracture at the physical cut so it never floats in the doorway.
+      const bounds=patch.userData.paneBounds as T.Vector2|undefined;
+      if (flank && open>0) bounds?.set(moving ? front : hit.z>rear ? rear : -100,
+        moving ? rear : hit.z<front ? front : 100);
+      else bounds?.set(-100,100);
+      // Glass which has detached keeps its launch point, even while the
+      // damaged panel is sliding or its contact has moved to a new slot.
+      const chips=patch.children[0];
+      if (hit && chips?.visible) {
+        let origin=chipOrigins.get(hit);
+        if (!origin) chipOrigins.set(hit,origin=patch.position.clone());
+        chips.position.copy(origin).sub(patch.position);
+      } else if (chips) chips.position.set(0,0,0);
     });
   };
 }

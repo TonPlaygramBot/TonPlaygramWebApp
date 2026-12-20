@@ -98,14 +98,10 @@ function fleetAtlas() {
   fill('#141b22', 0, 0, 1024, 184);
   text('POLICIA', 512, 99, 932, 174, '#fafbfc');
   fill('#161f2b', 0, 184, 1024, 200);
-  text('POLICIA', 454, 293, 636, 151, '#f1f4f5');
+  text('POLICIA', 398, 293, 712, 151, '#f1f4f5');
   text('UJË', 902, 293, 139, 78, '#d4dee8');
   fill('#8794a0', 798, 237, 4, 101);
   for (const y of [192,372]) fill('#6b7a87', 5, y, 1014, 3);
-  c.fillStyle='#bf2533';
-  c.fill(new Path2D('M24 232 L70 218 116 232 112 310 Q110 334 70 355 Q30 334 28 310Z'));
-  c.fillStyle='#1c2026';
-  c.fill(new Path2D('M70 268 L59 249 43 252 52 259 59 259 61 273 37 257 39 269 53 281 39 276 42 287 58 298 44 294 48 304 63 308 55 319 64 317 70 329 76 317 85 319 77 308 92 304 96 294 82 298 98 287 101 276 87 281 101 269 103 257 79 273 81 259 88 259 97 252 81 249Z'));
   const glass = c.createLinearGradient(0, 384, 0, 768);
   glass.addColorStop(0, '#0a1015');
   glass.addColorStop(.27, '#394952');
@@ -150,31 +146,6 @@ function fleetAtlas() {
     c.transform(1, 0, -.65, 1, 0, 0);
     fill('#ed2335', 0, 0, 92, 128);
     c.restore();
-  }
-  // A single folded red panel across the water compartment. Draw both
-  // halves of the double-headed eagle from one wing in the tape row.
-  fill('#bd1728', 640,896,384,128);
-  for (const side of [-1,1]) {
-    c.save();
-    c.translate(832,960);
-    c.transform(side*1.72,0,0,.94,0,0);
-    c.fillStyle = '#13161a';
-    c.fill(new Path2D(
-      'M-1 -23 Q9 -27 8 -36 L3 -34 6 -42 3 -48 13 -47 18 -50 24 -47 30 -46 ' +
-      'Q35 -44 33 -39 L29 -43 21 -41 30 -38 20 -37 Q13 -35 19 -29 L16 -28 21 -24 ' +
-      'L16 -22 20 -17 34 -31 33 -36 42 -42 55 -45 Q52 -38 41 -35 L36 -29 ' +
-      'L56 -39 Q55 -31 41 -28 L34 -21 55 -30 Q54 -23 40 -20 L32 -14 55 -21 ' +
-      'Q53 -13 37 -12 L29 -7 53 -12 Q49 -4 33 -4 L26 0 51 -3 Q46 5 30 4 L22 7 ' +
-      'L44 6 Q40 14 23 10 L18 11 33 16 Q26 22 14 12 L9 17 29 25 40 21 46 26 ' +
-      'L37 25 45 32 34 28 31 35 28 28 8 22 20 34 11 31 18 41 9 37 10 46 5 43 -1 56 Z'
-    ));
-    fill('#c5162a', 18,-46,4,2);
-    c.restore();
-  }
-  for (let i=0; i<22; i++) {
-    const x = 646 + i*17;
-    fill('#10070d15', x,896,8,128);
-    fill('#ffd7ad0f', x+8,896,5,128);
   }
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
@@ -338,20 +309,12 @@ export function createWaterFleet(shadeTemplate?: THREE.Mesh) {
       shaft.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(THREE.Object3D.DEFAULT_UP,q.sub(p).normalize()));
       part(shaft,tint,[(a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2]);
     }
-    function sticker(at: Point, w: number, h: number, yaw: number, row: 'front'|'side'|'glass'|'plate'|'tape'|'flag', pitch = 0) {
+    function sticker(at: Point, w: number, h: number, yaw: number, row: 'front'|'side'|'glass'|'plate'|'tape', pitch = 0) {
       const [u,v,width,height] = {
         front: [0,0,1024,184], side: [0,184,1024,200], glass: [0,384,1024,384],
-        plate: [tanker ? 0 : 256,768,256,128], tape: [0,896,640,128], flag: [640,896,384,128]
+        plate: [tanker ? 0 : 256,768,256,128], tape: [0,896,640,128]
       }[row];
-      const geo = new THREE.PlaneGeometry(w,h,row==='flag' ? 28 : 1);
-      if (row==='flag') {
-        const pos = geo.attributes.position;
-        for (let i=0; i<pos.count; i++) {
-          const f = i%29;
-          pos.setZ(i,.006*Math.sin(f*1.74));
-          if (i>=29) pos.setY(i, pos.getY(i) + .01*Math.cos(f*1.22));
-        }
-      }
+      const geo = new THREE.PlaneGeometry(w,h);
       const uv = geo.getAttribute('uv');
       for (let i = 0; i < uv.count; i++) uv.setXY(i,
         (u + 4 + uv.getX(i) * (width - 8)) / 1024,
@@ -492,7 +455,7 @@ export function createWaterFleet(shadeTemplate?: THREE.Mesh) {
       box(charcoal,[s * 1.088,mid,doorZ + .24],[.034,height - .14,.058]);
       box(trim,[s * 1.089,(sill + 1)/2,back - .18],[.018,sill - 1,.025]);
       box(rubber,[s * 1.107,sill - .115,back - .345],[.06,.061,.227],.027);
-      // Twin mirrors, welded arms and the draped banners at the cab corners.
+      // Twin mirrors and welded arms.
       for (const y of [mid-.34,mid+.37]) {
         rod(frame,[s*1.05,y,windshield+.31],[s*1.27,y,windshield+.031],.026);
       }
@@ -500,22 +463,6 @@ export function createWaterFleet(shadeTemplate?: THREE.Mesh) {
       for (const [h,size] of [[.114,.42],[-.215,.19]]) {
         box(frame,[s*1.268,mid+h,windshield+.106],[.191,size,.128],.038);
         box(steel,[s*1.268,mid+h,windshield+.17],[.15,size-.048,.016]);
-      }
-      const top=roof+.364;
-      rod(frame,[s*1.073,.784,nose-.175],[s*1.073,top,nose-.175],.022);
-      disk(trim,[s*1.073,top,nose-.175],.031,.062,[0,0,0],8);
-      const wind = tanker ? .061 : -.043;
-      for (const face of [-1,1]) {
-        const cloth = new THREE.PlaneGeometry(1,1,10,6), p = cloth.attributes.position;
-        for (let j=0;j<p.count;j++) {
-          const u=.5+s*face*p.getX(j), v=.5-p.getY(j);
-          const fold=.072*Math.sin(14*u+1.8*v+s)*(.22+.78*v);
-          const drift=v*v*(wind+.036*Math.sin(4.4*v+2*u));
-          p.setXYZ(j,s*(1.067+(.041+.282*v)*u)+drift,top-.05-v*(1.433+.163*u)+.32*fold,
-            nose-.208-.121*v*u+fold);
-        }
-        cloth.computeVertexNormals();
-        part(cloth,0xc4162a,[0,0,0]);
       }
       box(amber,[s * 1.092,1.093,nose + .194],[.028,.065,.113]);
       box(trim,[s * 1.089,1.427,doorZ],[.021,.671,doorW - .03]);
@@ -598,11 +545,14 @@ export function createWaterFleet(shadeTemplate?: THREE.Mesh) {
         box(trim,[s*panelX,1.874,z],[.03,1.58,.052]);
         box(amber,[s*(panelX+.022),1.088,z],[.024,.061,.105]);
       }
-      const flagWidth = tanker ? 2.03 : 2.178, flagX = panelX+.016;
-      sticker([s*flagX,2.035,1.072],flagWidth,1.326,s*half,'flag');
-      box(highlight,[s*flagX,2.708,1.072],[.035,.022,flagWidth+.09]);
+      // Flush, body-coloured access doors between the two vent panels.
+      const bayWidth = tanker ? 2.03 : 2.178;
       for (const direction of [-1,1]) {
-        const edge = 1.072 + direction*flagWidth/2;
+        const hatch = 1.072 + direction*bayWidth/4;
+        box(trim,[s*panelX,2.027,hatch],[.021,1.241,bayWidth/2-.012]);
+        box(paint,[s*(panelX+.009),2.027,hatch],[.018,1.201,bayWidth/2-.052]);
+        box(frame,[s*(panelX+.021),1.652,hatch],[.018,.068,.174]);
+        const edge = 1.072 + direction*bayWidth/2;
         const outer = direction>0 ? bodyBack : bodyFront;
         const z = (edge+outer)/2, span = Math.abs(edge-outer)-.204;
         box(trim,[s*panelX,2.027,z],[.021,1.241,span]);

@@ -1,3 +1,4 @@
+import { escortCycle } from './custodyMotion.mjs';
 import { sampleRig, visibleStride } from './castTiming.mjs';
 import { frontRowPalette, marchColour as colour } from './marchPalette.mjs';
 import { marcherBeat } from './crowdRhythm.mjs';
@@ -7,6 +8,8 @@ import { fallPose, posing } from './arcadeGrip.mjs';
 import { starGesture, type startLight } from './mistLight.mjs';
 import type { OfficerContact } from './arcadePose';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { spraySocket } from './equipmentDrops.mjs';
 import { humanoidBones, solveHumanoidLimb } from '../street-career/humanoidRig.mjs';
 import { crowdSizes, type startSession } from './session.mjs';
 import type { CrowdAgent } from './crowdSim.mjs';
@@ -203,8 +206,8 @@ function createBatches(scene: THREE.Group, people: Person[], officers: Officer[]
   const glass = officers[0].group.getObjectByName('FNSH shield')!.children[0] as THREE.Mesh;
   const shields = batch(glass.geometry, glass.material as THREE.Material, true);
   shields.name='FNSH · distant shields';
-  // One low-detail belt batch for the whole street. Keep it separate from
-  // the body atlas so a dropped prop cannot reappear on a camera cut.
+  // The baton and can share one removable belt batch. Neither prop is
+  // baked into the uniform, even on neighbouring streets or camera cuts.
   const belt=officers[0].group.getObjectByName('FNSH · belt baton');
   let batons:THREE.InstancedMesh|undefined;
   const socket=new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(2.76,0,-.22))
@@ -215,8 +218,18 @@ function createBatches(scene: THREE.Group, people: Person[], officers: Officer[]
     const tint=new THREE.Color(0x242830);
     for (let i=0;i<colors.length;i+=3) tint.toArray(colors,i);
     shaft.setAttribute('color',new THREE.BufferAttribute(colors,3));
-    bodies.add(shaft);
-    batons=batch(shaft,belt.material,true);
+    const can=new THREE.CylinderGeometry(.036,.038,.22,7,4);
+    const position=can.getAttribute('position');
+    const wrap=new Float32Array(position.count*3);
+    for (let i=0;i<position.count;i++)
+      tint.setHex(position.getY(i)>.06 ? 0x1b2027 : 0xf56d27).toArray(wrap,i*3);
+    can.setAttribute('color',new THREE.BufferAttribute(wrap,3));
+    can.translate(spraySocket.x,spraySocket.y,spraySocket.z).applyMatrix4(socket.clone().invert());
+    const gear=mergeGeometries([shaft,can])!;
+    shaft.dispose();
+    can.dispose();
+    bodies.add(gear);
+    batons=batch(gear,belt.material,true);
     batons.name='FNSH · distant batons';
   }
   return {
@@ -459,7 +472,7 @@ function cameraFade() {
 // Story and the new sessions never run together. Reuse the already loaded
 // characters for the closest participants, assigning a rig until its owner
 // leaves the detailed region. Batches don't allocate a mixer per NPC.
-export function createDynamicCast(scene: THREE.Group, people: Person[], officers: Officer[]) {
+export function createDynamicCast(scene: THREE.Group, people: Person[], officers: Officer[], playerSockets?: Officer['rescue']['sockets']) {
   const roster = [...people,...officers].map(slot);
   const marker = playerMarker();
   const fade = cameraFade();
@@ -589,7 +602,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
         contact?.baton?.ownerId===a.id && contact.baton.age>=0);
       const priority = a.boarding ? .025 : striking ? .08 : a.evac || a.knockedOut || a.limping ? .07 : a.helper ? .065 : a.receiving || a.together ? .12 :
         a.injury || a.eyeSting ? .24 : a.frontRow===0 ? .25 : a.frontRow!=null ? .68 : 1;
-      pose.distance = pose.beacon ? -1 : Math.min(distance,eye) *
+      pose.distance = a.custodyPose ? -2 : pose.beacon ? -1 : Math.min(distance,eye) *
         Math.min(priority,involved ? .18 : performing ? .34 : pose.slot ? .72 : 1);
       order.push(a);
     }
@@ -597,7 +610,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
     const budget = {civilian: light ? 9 : 16, fnsh: light ? 3 : 7, shqiponjat: 2, operacionalja: 2};
     for (const a of order) {
       const pose = poses[a.id];
-      if ((farView && !pose.beacon) || pose.distance > (light ? 81 : 196)) break;
+      if ((farView && !pose.beacon && !a.custodyPose) || pose.distance > (light ? 81 : 196)) break;
       if (budget[a.unit] > 0) {
         budget[a.unit]--;
         pose.selected = true;
@@ -634,14 +647,15 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       }
       const cue = pose.street;
       if (s.mode === 'free' && !travelling) sampleStreetPose(cue,a,s.crowd.agents,march.contact,march.elapsed,dt,calm,pose.beacon);
-      else if (travelling && a.motion) sampleStreetPose(cue,a,live,undefined,march.elapsed,dt,calm);
+      else if (travelling && (a.motion || a.custodyPose)) sampleStreetPose(cue,a,live,undefined,march.elapsed,dt,calm);
       else cue.yaw = ensembleYaw(a);
       const involved = !travelling && (a.id === march.contact?.ownerId || a.id === march.contact?.releasedId || cue.pair || cue.held);
       const waterFall = (a.slipAge ?? -1) >= 0 ? 1.3-a.slipAge : 0;
       const steadying = a.supportFor>=0 && !a.duel?.action && !involved && !waterFall ?
         smoothstep(a.together,0,.34) : 0;
       const stumbling = a.state === 'stumble' || a.state === 'recover';
-      const engaged = !!a.boarding || cue.dropped || cue.limping || stumbling || !!involved || !!cue.beacon || posing(a.duel) || !!a.duel?.panelHit ||
+      const custody=cue.custodyPose;
+      const engaged = !!custody || !!a.boarding || cue.dropped || cue.limping || stumbling || !!involved || !!cue.beacon || posing(a.duel) || !!a.duel?.panelHit ||
         !!(cue.assist || cue.care || a.aiding || a.eyeSting || a.injury || waterFall || a.receiving || steadying || a.careRest);
       const down = calm ? 0 : fallPose(waterFall || a.duel?.fall);
       const fall = calm || down ? 0 : a.state === 'stumble' ? smoothstep(a.stateTime,0,.42) :
@@ -698,11 +712,16 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
         a.vx*Math.sin(yaw)+a.vz*Math.cos(yaw) > .12;
       const step = dt * (2.2 + 3.4*pose.stride);
       pose.phase = gait ? gait.cycle*phases : (pose.phase + (retreat ? -step : step) + phases) % phases;
+      if (custody) {
+        pose.stride=custody.stride;
+        pose.phase=escortCycle(custody.step)*phases;
+        pitch=roll=0;
+      }
       if (!pose.slot) {
         const rally = a.duel?.reach ? .64 : pose.rally;
         // The distant atlas can lean and turn without another morph key.
         const shift=calm || travelling || !cue.active ? 0 : 1;
-        batches.add(a,pose.colour,floor+a.boardRise,pitch+.84*down-.18*shift*cue.nod-.18*a.duck,roll+.22*down+.05*shift*cue.lean,
+        batches.add(a,pose.colour,floor+(custody?.rise ?? a.boardRise),pitch+.84*down-.18*shift*cue.nod-.18*a.duck,roll+.22*down+.05*shift*cue.lean,
           pose.stride,rally,pose.phase,yaw+.18*shift*cue.glance,calm,cue,pose.x,pose.z);
         shadows.push(pose);
         continue;
@@ -712,7 +731,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       const {group} = actor;
       group.visible = true;
       if (a.wet || rain) wet.push(group);
-      group.position.set(pose.x,floor+a.boardRise,pose.z);
+      group.position.set(pose.x,floor+(custody?.rise ?? a.boardRise),pose.z);
       group.rotation.set(pitch,yaw,roll,'YXZ');
       // Test the player-to-lens corridor in camera space. A nearby placard
       // can mask the whole action on a phone even when its owner stands aside.
@@ -741,7 +760,12 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
         continue;
       }
       if (sample) {
-        if ('seed' in actor) {
+        // Custody supplies both planted feet directly from travelled metres.
+        // Sample idle underneath it so a previous sprint cannot roll a boot.
+        if (custody) {
+          if ('seed' in actor) actor.animate(march.elapsed,0,0,-1,0,true,0,0,0,0,0,a);
+          else actor.animate(entry.elapsed,0,0,0,false,0,march.elapsed+.37*a.id);
+        } else if ('seed' in actor) {
           const handsFree = a.duel?.action ? 1-joinWeight(a.duel.action) : 1-Math.max(cue.pair,cue.held);
           actor.animate(march.elapsed,pose.stride,pose.rally*handsFree,-1,.57*Math.max(tip,flinch,press*handsFree),
             hideProp,Math.max(a.aiding,.9*steadying),eyes,hurt,a.gait?.cycle,
@@ -754,7 +778,8 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       }
       // Reuse the planted-foot pose on street slips, keeping the old
       // stumble/recover timing independent of the arcade simulation.
-      if (!cue.dropped && !cue.limping && waterFall && !calm && actor.arcade) {
+      if (custody) actor.arcade(a.duel,calm,undefined,a.id,cue);
+      else if (!cue.dropped && !cue.limping && waterFall && !calm && actor.arcade) {
         actor.arcade({...a.duel,fall:waterFall},calm);
       } else if (!cue.dropped && !cue.limping && fall && actor.arcade) {
         // Travel through the low part of the clip (.91 to .68) during
@@ -773,11 +798,17 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
     // Resolve paired hands after all poses, independent of the order in
     // which distance sorting lent out the two (or three) skeletons.
     for (const entry of roster) {
-      if (entry.owner<0 || !('rescue' in entry.actor)) continue;
+      if (entry.owner<0) continue;
       const cue=poses[entry.owner].street;
+      const custody=cue.custodyPose;
+      if (custody?.role==='escort') {
+        const peer=custody.peerId===-1 ? playerSockets : poses[custody.peerId]?.slot?.actor.rescue.sockets;
+        if (peer) entry.actor.rescue.grasp(peer,custody.grip);
+        continue;
+      }
       if (cue.link<0) continue;
       const peer=poses[cue.link].slot?.actor;
-      if (peer && 'rescue' in peer) entry.actor.rescue.link(peer.rescue.sockets,cue);
+      if (peer) entry.actor.rescue.link(peer.rescue.sockets,cue);
     }
     // Other gatherings stay in their own local coordinates. Transform at
     // submission only, after frustum testing and without moving their rigs.

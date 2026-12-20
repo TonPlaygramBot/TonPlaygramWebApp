@@ -23,6 +23,7 @@ import { createInteractionProps } from './interactionProps';
 import { propFrame } from './session.mjs';
 import { positionCamera } from './sessionCamera.mjs';
 import { createCameraBoom } from './cameraBoom.mjs';
+import { custodyBayFor } from './parkedVan.mjs';
 import { createCityGait, createCityFraming } from './cityContinuity.mjs';
 import { createWaterFleet } from './waterFleet';
 import { createPatrolScene } from './patrolScene';
@@ -578,7 +579,7 @@ function buildMarch(
       focus.y += lift;
       camera.updateProjectionMatrix();
       nearbyFleet.update(neighbours,camera.position,march.elapsed,calm,true);
-      dynamic ??= createDynamicCast(streetCast,marchers,unit.officers);
+      dynamic ??= createDynamicCast(streetCast,marchers,unit.officers,turi.rescue.sockets);
       dynamic.draw(march,camera,dt,0,calm,focus,neighbours,true);
       let castCount = 0;
       if (turi.group.visible && !driving) {
@@ -610,7 +611,8 @@ function buildMarch(
     const contact = march.contact;
     const ending = contact.surrenderTime > 0;
     const civic = previewRows ? null : march.civic;
-    const play = !intro && !previewRows && !civic && !ending;
+    const escort = !!p.custodyPose || !!session?.inCustody;
+    const play = !intro && !previewRows && !civic && !ending && !escort;
     const duel = march.duel;
     const star = play ? starGesture(duel.light,-1) : 0;
     const equipped = play && !!duel.player.selected && session?.camera.kind !== 'spectator' && session?.camera.kind !== 'overview';
@@ -625,7 +627,7 @@ function buildMarch(
     }
     const speed = Math.hypot(p.vx, p.vz);
     const stride = Math.min(1, speed / 4);
-    turi.group.position.set(p.x, rise, p.z);
+    turi.group.position.set(p.x, escort ? p.custodyPose?.rise ?? 0 : rise, p.z);
     const action = march.art;
     const tossAge = action && action.kind !== 'fireworks' ? action.age : session?.item.poseAge ?? -1;
     const exhibit = action && isPrint(action.kind) ? action : null;
@@ -656,19 +658,20 @@ function buildMarch(
       : showAge >= 0 ? 0
       : stride > .1 && !(tossAge >= 0 && tossAge < .72) ? Math.atan2(-p.vx, -p.vz) : 0;
     const turn = angle - turi.group.rotation.y;
-    if (equipped) turi.group.rotation.y = -duel.player.facing;
+    if (escort) turi.group.rotation.y = angle;
+    else if (equipped) turi.group.rotation.y = -duel.player.facing;
     else if (first || liveArt || star) turi.group.rotation.y = -yaw;
     else if (intro) turi.group.rotation.y = Math.PI - (tall ? .12 : .38);
     else turi.group.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-16 * dt));
     const brace = session?.guard || session && session.pushTime > .25;
     const hit = session && session.impact > 1.18;
     turi.wear(march.equipped);
-    turi.animate(dt, march.tour ? travel.stride : Math.min(1, speed / 7.6), cheer && showAge < 0, intro, tossAge, cheerAge, showAge, reduceMotion.matches,
-      first ? -1 : march.slip.age, first || !!eyeView, brace ? .56 : hit ? .52 : contact.risk,
+    turi.animate(dt, escort ? 0 : march.tour ? travel.stride : Math.min(1, speed / 7.6), !escort && cheer && showAge < 0, intro, tossAge, cheerAge, showAge, reduceMotion.matches,
+      first ? -1 : march.slip.age, first || !!eyeView, escort ? 0 : brace ? .56 : hit ? .52 : contact.risk,
       -1,false,0, play && !equipped && !star && !duel.player.fall && !duel.player.reaction && !session?.item.carried
         ? march.feedback : undefined, march.tour?.care, equipped || brace || star ? 0 : travel.lean, 0,
       session?.calling && !equipped && !star && !session.item.carried ? session.progress : -1);
-    if (play) turi.arcade(duel.player, reduceMotion.matches, star, march.contact);
+    if (play || escort) turi.arcade(duel.player, reduceMotion.matches, star, march.contact, p.custodyPose);
     if (tossAge >= 0 || session?.item.carried) scene.worldToLocal(turi.handPosition(palm));
     if (session) {
       if (!props) {
@@ -790,7 +793,7 @@ function buildMarch(
       keepInLane(group.position, stage, march.trucks);
       animate(time, Math.abs(stepAside) * .64, march.index === i ? .9 : .1);
     }));
-    turi.group.visible = !previewRows && (eyeView || first || session?.camera.kind !== 'first');
+    turi.group.visible = !session?.inCustody && !previewRows && (eyeView || first || session?.camera.kind !== 'first');
     if (previewRows) for (const actor of people) actor.group.visible = false;
     const halfWidth = unit.draw(march, dt, previewRows, people, floor, calm);
     breeze.visible = !previewRows && !eyeView && session?.camera.kind !== 'first';
@@ -901,13 +904,29 @@ function buildMarch(
         if (eyeView) focus.set(eye.x+lens.x,eye.y+lens.y+floor,eye.z+lens.z);
         else focus.set(center.x,center.y+floor,center.z);
       } else if (session) positionCamera(session.camera, camera, focus, p, march.trucks);
-      framing.apply(march,camera,focus,equipped,calm);
-      boom.place(march,camera.position,focus,dt,equipped,calm);
+      if (escort) {
+        // Keep both walkers framed, then hold the eye outside the door.
+        // A camera pivot inside the van would collapse the ordinary boom.
+        const bay=custodyBayFor(duel.van?.district);
+        const side=-Math.sign(bay.x);
+        const reach=Math.hypot(p.x-bay.x,p.z-bay.z);
+        const x=bay.x+side*Math.max(1.3,side*(p.x-bay.x));
+        const blend=calm ? 1 : session?.escortBlend ?? 1;
+        const angle=THREE.MathUtils.lerp(session?.escortAngle ?? 0,-.51,blend);
+        const radius=THREE.MathUtils.lerp(tall ? 3.25 : 2.68,tall ? 4.75 : 4.25,blend);
+        camera.position.set(x+side*radius*Math.cos(angle),1.67+.68*blend,
+          p.z+side*radius*Math.sin(angle)-.24*blend);
+        focus.set(x+.1*side*(1-blend),.98+.1*blend,p.z-.24*side);
+        if (reach>3.6) boom.place(march,camera.position,focus,dt,false,calm);
+      } else {
+        framing.apply(march,camera,focus,equipped,calm);
+        boom.place(march,camera.position,focus,dt,equipped,calm);
+      }
       if (session) {
         camera.position.y += viewRise;
         focus.y += viewRise;
         if (session.mode === 'free') nearbyFleet.update(neighbours,camera.position,march.elapsed,calm,false,district);
-        dynamic ??= createDynamicCast(streetCast, marchers, unit.officers);
+        dynamic ??= createDynamicCast(streetCast, marchers, unit.officers,turi.rescue.sockets);
         dynamic.draw(march, camera, dt, floor, calm, focus, neighbours);
       }
     } else if (first) {

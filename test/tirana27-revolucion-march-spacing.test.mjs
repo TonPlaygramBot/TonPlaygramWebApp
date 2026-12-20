@@ -29,7 +29,10 @@ test('both boulevard stops release visitors before the march passes through thei
   // The formation has passed its initial bay. Both mobile units follow
   // the line instead of returning to that empty stretch of boulevard.
   assert.ok(director.focus.z<s.trucks[0].formation.front-6);
-  for (const t of s.trucks.slice(0,2)) assert.ok(t.z+3.5<director.focus.z);
+  for (const t of s.trucks.slice(0,2)) {
+    // A returning truck is still behind its assigned moving bay.
+    assert.ok(t.z<=t.homeZ && t.homeZ<director.focus.z && t.homeZ+3.5>director.focus.z-2);
+  }
   assert.ok(attendant.goal.z<director.focus.z);
   assert.ok(nearest>=1.75,`minimum distance ${nearest}`);
   assert.ok(samples>0 && distance/samples<2,`mean distance to slot ${distance/samples}`);

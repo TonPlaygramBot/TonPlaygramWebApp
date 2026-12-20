@@ -9,6 +9,7 @@ import { startStreetKit } from './streetKit.mjs';
 import { createTraffic } from './cityTraffic.mjs';
 import { novaStock, rememberStreet, restoreStreet } from './streetStatus.mjs';
 import { resetLiveContact } from './contact.mjs';
+import { leaveCustody } from './custody.mjs';
 import { cancelArcade } from './arcade.mjs';
 import { startLight } from './mistLight.mjs';
 import { createResponse } from './playerResponse.mjs';
@@ -229,6 +230,7 @@ export function continueTour(s) {
   resetLiveContact(s);
   s.session.exhausted=false;
   if (arrested) {
+    leaveCustody(s);
     s.contact.respite=1;
     s.resolve=Math.max(50,s.resolve);
     s.stamina=Math.max(45,s.stamina);

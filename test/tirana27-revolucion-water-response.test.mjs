@@ -28,6 +28,18 @@ function advance(s,frames,input=idle) {
 const bayZ=game().trucks[1].z;
 const wall={minX:5,maxX:6,minY:0,maxY:4,minZ:bayZ-2,maxZ:bayZ+2,material:'glass'};
 
+test('the meeting ring allows a call but does not shield a new attack',()=>{
+  const s=begin(0,false,{...preset('free'),district:1});
+  advance(s,1);
+  Object.assign(s.player,{...s.session.target,vx:0,vz:0});
+  assert.equal(nearbyWave(s),undefined);
+  s.session.pushTime=.3;
+  assert.equal(nearbyWave(s).truck,s.trucks[0]);
+  s.session.pushTime=0;
+  s.duel.player.action={kind:'chalk',phase:'active'};
+  assert.equal(nearbyWave(s).truck,s.trucks[0]);
+});
+
 test('where the two marked areas overlap only the closest visible truck starts a wave',()=>{
   const s=game(9);
   const [black,white]=s.trucks;
@@ -42,13 +54,14 @@ test('where the two marked areas overlap only the closest visible truck starts a
 });
 
 test('the moving line yields only pending water over a close encounter, never an active stream',()=>{
-  // Cross into contact after the cue has already started. Keep the same
-  // owner and body positions across the three alternative wave states.
+  // The front vehicles can now warn before Turi reaches the row. Place
+  // the pending patch over the pair to test the actual overlap boundary.
   const s=begin(0,false,{...preset('free'),seed:9});
   for (let i=0;i<300 && !s.contact.risk;i++) step(s,{x:0,y:1},tick);
   assert.ok(s.contact.risk && s.contact.ownerId>=0);
   const h=s.hazards.find(h=>h.type==='water');
   assert.ok(h.fixed && h.age<0);
+  h.z=s.player.z;
   const far=structuredClone(s), flowing=structuredClone(s);
   far.hazards.find(h=>h.type==='water').x=-6;
   flowing.hazards.find(h=>h.type==='water').age=.1;
@@ -85,6 +98,9 @@ test('one fixed 1.8 s warning gives Turi time to step out of the foam',()=>{
 test('a visible foam contact scales by range, spends armour once and pushes away from its own source',()=>{
   for (const [range,cost,vest] of [[4,38,0],[5,38,10],[7.5,31,0],[10,24,0]]) {
     const s=game(range), p=s.duel.player;
+    // The doors are level with FNSH. Keep this a measured distance test
+    // without a shoulder pushing Turi across a damage threshold.
+    for (const a of s.duel.actors) a.hidden=true;
     advance(s,107);
     assert.equal(p.health,100);
     assert.equal(s.tour.care.load,0);

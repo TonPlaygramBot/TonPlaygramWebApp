@@ -8,6 +8,7 @@ import { facesContact, nearbyActors, openContact } from './crowdSim.mjs';
 import { observeContact, responseRange, stepResponse } from './officerResponse.mjs';
 import { batonLimit, resetBaton, startBaton, stepBaton } from './batonSequence.mjs';
 import { unavailableOfficer } from './evacuation.mjs';
+import { beginCustody } from './custody.mjs';
 
 export const crowdSize = 16;
 export const warningTime = .84;
@@ -559,6 +560,7 @@ function crowdAttempt(s, dt) {
   s.events.push('marcherHeld');
   c.recovery = 5;
   clearPair(s);
+  if (free) beginCustody(s,a,p);
 }
 
 // All three groups share one visible approach on a tense street. Before
@@ -763,6 +765,7 @@ function advanceContact(s, officer, owner, dt) {
     if (s.session) clearPair(s);
     else releaseMarcher(c);
     s.outcome = 'arrested';
+    beginCustody(s,officer,s.player);
     s.events.push('lose');
   }
 }
