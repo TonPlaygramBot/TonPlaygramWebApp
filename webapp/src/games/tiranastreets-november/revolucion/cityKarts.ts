@@ -11,8 +11,8 @@ import { createCivilianCar } from './civilianCars';
 import { createStreetVehicle } from './streetVehicles';
 import { districts, toLocal } from './cityWalk.mjs';
 import type { KartSeat } from './turi';
-import { createSupportKartView } from './supportKartView';
-import type { createSupportKart } from './supportKart.mjs';
+import { createResponseKartView, createSupportKartView } from './supportKartView';
+import type { createSupportKart, createSupportKarts } from './supportKart.mjs';
 
 type Vehicle = { x:number; y:number; z:number; yaw:number };
 type Patrol = Vehicle & {
@@ -22,7 +22,7 @@ type Ride = {
   parked:Vehicle[]; near:number[]; active:number; steer:number; speed:number; distance:number; braking?:boolean; chasers:Patrol[];
 };
 type Frame = {
-  session?:{field?:{kart?:ReturnType<typeof createSupportKart>}|null}|null;
+  session?:{field?:{kart?:ReturnType<typeof createSupportKart>; supportKarts?:ReturnType<typeof createSupportKarts>}|null}|null;
   tour?:{district:number; ride?:Ride|null; walking?:boolean}|null;
   elapsed:number; player:{x:number; z:number};
 };
@@ -205,6 +205,7 @@ export function createCityKarts(turi:Pilot, police?:{responder():T.Group}) {
   const pool:{rig:ReturnType<typeof kart>; symbol:typeof icon}[] = [];
   const pursuit = new Map<string,ReturnType<typeof patrolVehicle>>();
   let aid:ReturnType<typeof createSupportKartView>|undefined;
+  const response=new Map<string,ReturnType<typeof createResponseKartView>>();
   let last:Ride|undefined, metres=0, roll=0, previousSpeed=0;
   function update(frame:Frame,dt:number,calm:boolean) {
     if (abort.signal.aborted) return;
@@ -265,6 +266,20 @@ export function createCityKarts(turi:Pilot, police?:{responder():T.Group}) {
       aid.root.visible = true;
       aid.update(state,frame.elapsed,calm,!!tour.walking);
     }
+    for (const crew of response.values()) crew.root.visible=false;
+    const units=frame.session?.field?.supportKarts;
+    if (police && units) for (const unit of units) {
+      if ((unit.x-frame.player.x)**2+(unit.z-frame.player.z)**2>=70**2) continue;
+      let crew=response.get(unit.kind);
+      if (!crew) {
+        crew=createResponseKartView(kart(template ??= racingTemplate(),true),police,unit.kind);
+        response.set(unit.kind,crew);
+        shade(crew.root,true);
+        group.add(crew.root);
+      }
+      crew.root.visible=true;
+      crew.update(unit,frame.elapsed,calm,!!tour.walking);
+    }
     if (ride.active < 0) return;
     if (!ready) ready = patrolDriver(abort.signal).then(source => {
       if (source && abort.signal.aborted) releaseModels([source]);
@@ -293,6 +308,8 @@ export function createCityKarts(turi:Pilot, police?:{responder():T.Group}) {
     group.removeFromParent();
     aid?.detach();
     aid = undefined;
+    for (const crew of response.values()) crew.detach();
+    response.clear();
     for (const vehicle of pursuit.values()) vehicle.dispose();
     if (template) stock.add(template);
     if (driver) stock.add(driver);

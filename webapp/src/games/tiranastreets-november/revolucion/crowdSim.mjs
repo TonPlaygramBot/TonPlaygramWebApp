@@ -6,6 +6,7 @@ import { regroupState, stepRegroup } from './regroup.mjs';
 import { passingState, readPassing, yieldingToPlayer } from './pedestrianFlow.mjs';
 import { conditionStride, noteCollision, tickCondition } from './recovery.mjs';
 import { officerRun } from './officerResponse.mjs';
+import { keepBySupportKarts } from './supportKart.mjs';
 import { stepGathering, stepLine, supportLine } from './supportLine.mjs';
 import { marchRhythm, rhythmGoal, stepRhythm } from './crowdRhythm.mjs';
 import { keepInLane, shieldReadiness } from './streetLayout.mjs';
@@ -307,6 +308,7 @@ function constrain(a, frame) {
   const x = a.x;
   keepInLane(a, frame.stage, frame.trucks);
   if (frame.blockers?.session?.field || frame.mode==='free') keepByVan(a);
+  if (frame.blockers?.session?.field) keepBySupportKarts(a,frame.blockers.session.field);
   if (a.x !== x) a.vx = 0;
   if (a.z < -70 || a.z > 3) {
     a.z = clamp(a.z, -70, 3);

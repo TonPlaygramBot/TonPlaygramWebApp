@@ -1,4 +1,4 @@
-import { clearPath } from './arcadePhysics.mjs';
+import { clearPath, sweep } from './arcadePhysics.mjs';
 import { recentIncident } from './waveCue.mjs';
 
 // This optional arcade event shares the clock with the three gold bonuses.
@@ -16,7 +16,7 @@ function smooth(t) {
 
 export function startLight() {
   return {
-    phase:'idle', source:'drone', emitter:-1, emitterId:-1, age:0, x:0,y:0,z:0,
+    phase:'idle', source:'drone', nextSource:'drone', emitter:-1, emitterId:-1, age:0, x:0,y:0,z:0,
     fromX:0,fromY:0,fromZ:0,toX:0,toZ:0, cloudAge:0,
     chime: /** @type {{kind:string,x:number,z:number}|null} */ (null)
   };
@@ -80,11 +80,39 @@ function startArc(l,source,target,phase) {
   l.phase=phase; l.age=0;
 }
 
+// The kart passenger has already given a visible warning. From this
+// point the existing capsule, glove and exposure clock own the event.
+export function launchKartMist(l,from,landing) {
+  if (l.phase!=='idle') return false;
+  l.nextSource=l.source;
+  l.source='kart';
+  l.emitter=l.emitterId=-1;
+  l.x=from.x; l.y=from.y; l.z=from.z;
+  startArc(l,from,landing,'arrive');
+  l.chime={kind:'starCrown',x:l.x,z:l.z};
+  return true;
+}
+
+export function kartMistPitch(range) {
+  return Math.max(.12,Math.min(.43,Math.atan2(3.4,range)));
+}
+
 // Sample the wake from this same curve. A drone light detaches underneath,
 // drifts across and slows near its ring. The violet cue blooms above the
 // raised hands, then floats down to the same circle.
 export function sampleLight(l, age, out) {
   const t=Math.min(1,Math.max(0,age)/(l.phase==='return' ? .8 : arrivalDuration));
+  if (l.source==='kart' && l.phase==='arrive') {
+    const dx=l.toX-l.fromX, dz=l.toZ-l.fromZ;
+    const range=Math.hypot(dx,dz);
+    // The tangent at departure matches the passenger's launcher. The
+    // same curve drives the shell, the trail and the obstruction test.
+    const rise=range*Math.tan(kartMistPitch(range));
+    out.x=l.fromX+dx*t;
+    out.z=l.fromZ+dz*t;
+    out.y=l.fromY+(capsuleRestY-l.fromY)*t*t+rise*t*(1-t);
+    return t;
+  }
   const drift=smooth(t);
   out.x=l.fromX+(l.toX-l.fromX)*drift;
   out.z=l.fromZ+(l.toZ-l.fromZ)*drift;
@@ -98,7 +126,7 @@ function endLight(l) {
   l.age=0;
   l.emitter=l.emitterId=-1;
   l.chime=null;
-  l.source=l.source==='drone'?'fnsh':'drone';
+  l.source=l.source==='kart' ? l.nextSource : l.source==='drone'?'fnsh':'drone';
 }
 
 export function cancelDroneSignal(l) {
@@ -179,9 +207,23 @@ export function stepLight(s,input,dt) {
   const p=s.duel.player;
   const stopped=s.stagger || p.stun || p.fall || p.action || p.selected || s.art || s.cheer.age>=0;
   // Finish an arrival before considering an input on the boundary tick.
-  if (l.phase==='arrive' && sampleLight(l,l.age,l)===1) {
-    l.phase='cloud'; l.age=0;
-    l.chime={kind:'starCloud',x:l.x,z:l.z};
+  if (l.phase==='arrive') {
+    if (l.source==='kart') {
+      // Test short chords of the same visible arc, including on a long
+      // frame. A moving vehicle can still intercept a launched capsule.
+      const end=Math.min(arrivalDuration,l.age), prev={x:l.x,y:l.y,z:l.z};
+      if (s.session.crowd.line?.time>0) { endLight(l); return input; }
+      for (let age=l.age-dt;age<end;) {
+        age=Math.min(end,age+.05);
+        sampleLight(l,age,l);
+        if (sweep(s,prev,l,.12,null)) { endLight(l); return input; }
+        prev.x=l.x; prev.y=l.y; prev.z=l.z;
+      }
+    }
+    if (sampleLight(l,l.age,l)===1) {
+      l.phase='cloud'; l.age=0;
+      l.chime={kind:'starCloud',x:l.x,z:l.z};
+    }
   }
   const use=input.use && lightPrompt(s);
   if (use && !stopped) {

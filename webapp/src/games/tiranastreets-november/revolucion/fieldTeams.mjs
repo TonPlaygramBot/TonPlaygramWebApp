@@ -27,6 +27,7 @@ export function createField(crowd) {
   }
   dressFront(crowd);
   return {kart: /** @type {ReturnType<typeof import('./supportKart.mjs').createSupportKart>|undefined} */ (undefined),
+    supportKarts: /** @type {ReturnType<typeof import('./supportKart.mjs').createSupportKarts>|undefined} */ (undefined),
     helpers, press:createPress(), assisted:0, awarded:0, mobile:false,
     player:{...careState(), x:0,z:0, seenFall:false, incidentX:0, incidentZ:0, retreat:false}};
 }
@@ -43,6 +44,13 @@ function release(h,p) {
 
 export function resetField(field,crowd) {
   if (!field) return;
+  // Discard active cues and projectiles when leaving this district.
+  for (const k of field.supportKarts ?? []) {
+    k.phase='idle';
+    k.targetId=null;
+    k.speed=k.aim=k.age=k.recoil=0;
+    k.round.active=false;
+  }
   for (const a of crowd.agents) {
     a.aiding=a.divert=0;
     a.patient=noPatient;
