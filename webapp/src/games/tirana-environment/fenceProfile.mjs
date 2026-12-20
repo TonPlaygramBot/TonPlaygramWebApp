@@ -18,7 +18,7 @@ export const FENCE_RAILS={
 // Solid cubes per diamond would multiply the triangle budget on long runs.
 // Keep alternate full-length strands at distance so the pattern never
 // flips between a rectangular grid and diamonds when crossing LOD cells.
-export function wireLattice(detail){
+export function wireLattice(detail,rise=0){
   const positions=[],indices=[];
   const half=detail?.004:.006;
   for(const dir of [-1,1])for(let i=0;i<15;i+=detail?1:2){
@@ -28,8 +28,12 @@ export function wireLattice(detail){
     if(left>=right)continue;
     const index=positions.length/3;
     for(const face of [-1,1]){
-      for(const x of [left,right])for(const offset of [-half,half])
-        positions.push(dir*x,intercept+1.22*x+offset,dir*.047+face*.002);
+      for(const x of [left,right])for(const offset of [-half,half]){
+        const y=intercept+1.22*x;
+        // Re-tension the mesh between the raised sill and the fixed
+        // upper beam. Preserve strand width and the end welds.
+        positions.push(dir*x,y+rise*(.894-y)/(.894-.176)+offset,dir*.047+face*.002);
+      }
       const n=face===-1 ? index : index+4;
       if(dir===face)indices.push(n,n+2,n+1,n+2,n+3,n+1);
       else indices.push(n,n+1,n+2,n+2,n+1,n+3);
@@ -52,8 +56,8 @@ export function fencePost(side,height){
   return post;
 }
 
-export function fenceBeam([x,y,z,w,h,d]){
-  const beam=new T.BoxGeometry(w,h,d).translate(x,y,z);
+export function fenceBeam([x,y,z,w,h,d],rise=0){
+  const beam=new T.BoxGeometry(w,h,d).translate(x,y+rise,z);
   beam.setIndex(Array.from(beam.index.array).filter(i=>beam.attributes.normal.getX(i)===0));
   beam.clearGroups();
   return beam;
@@ -62,10 +66,10 @@ export function fenceBeam([x,y,z,w,h,d]){
 // Folded finials on four flat facets. The lower end is buried in the
 // crossbar so its two hidden triangles can go towards the peak instead.
 // Split the normals at each crease without creating any extra draw calls.
-function ironPicket(x,tip){
+function ironPicket(x,tip,rise){
   const positions=[],indices=[];
   const corners=[[-1,-1],[1,-1],[1,1],[-1,1]];
-  const foot=.173, shoulder=tip-.068;
+  const foot=FENCE_RAILS['metal-rail'][0][1]+rise, shoulder=tip-.068;
   for(let i=0;i<4;i++){
     const [a,b]=corners[i], [c,d]=corners[(i+1)%4];
     const j=positions.length/3;
@@ -84,13 +88,13 @@ function ironPicket(x,tip){
 
 // At distance keep the mirrored pairs of taller bars, including their
 // finials. Re-spacing the bars would move them sideways at the LOD seam.
-export function ironPickets(detail){
+export function ironPickets(detail,rise=0){
   const bars=[];
   for(let i=0;i<10;i++){
     const short=Math.min(i,9-i)%2;
     if(short&&!detail)continue;
     const x=-.39+i*.78/9;
-    bars.push(ironPicket(x,.96-.2*x*x-.048*short));
+    bars.push(ironPicket(x,.96-.2*x*x-.048*short,rise));
   }
   return bars;
 }

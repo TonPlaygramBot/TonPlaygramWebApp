@@ -136,7 +136,7 @@ function ironStrap(){
 // as the distant mesh, with a continuous cast shoe and a peaked cap at
 // close range. The old overlapping boxes also had hidden horizontal faces.
 // Reuse those triangles for the sockets that hold the upper metal rail.
-function fenceEnds(style:FenceStyle){
+function fenceEnds(style:FenceStyle,rise:number){
   type Point=[number,number,number];
   const positions:number[]=[],colours:number[]=[],indices:number[]=[];
   const [,rail]=FENCE_RAILS[style];
@@ -163,7 +163,9 @@ function fenceEnds(style:FenceStyle){
     function profile(w:number,y:number,z:number):Point[]{
       return [[.5-w,y,z],[.5,y,z],[.5,y,-z],[.5-w,y,-z]];
     }
-    const shoe=profile(.063,0,.47),base=profile(POST_WIDTH,.112,.365);
+    // Leave the shoe embedded at its original footing while keeping
+    // its tapered shoulder visible above an attached pavement.
+    const shoe=profile(.063,0,.47),base=profile(POST_WIDTH,.112+1.25*rise,.365);
     const shoulder=profile(POST_WIDTH,.927,.365);
     const lip=profile(.064,.951,.5),rim=profile(.064,.967,.5);
     band(shoe,base,1.24);
@@ -193,14 +195,14 @@ function fenceEnds(style:FenceStyle){
   return geometry;
 }
 
-export function fenceCloseUp(style:FenceStyle){
+export function fenceCloseUp(style:FenceStyle,rise=0){
   const {add,finish}=moduleParts();
   const timber=style==='wood-rail',wire=style==='wire-mesh';
   const [lower,upper]=FENCE_RAILS[style];
-  add(fenceBeam(lower),wire?.87:.77);
+  add(fenceBeam(lower,rise),wire?.87:.77);
   add(fenceBeam(upper),wire?1.13:timber?.77:.81);
   if(wire){
-    add(wireLattice(true),1.36);
+    add(wireLattice(true,rise),1.36);
   }else if(timber){
     for(let i=0;i<7;i++){
       const x=-.39+i*.78/6, h=.688+.021*(i%3);
@@ -213,9 +215,9 @@ export function fenceCloseUp(style:FenceStyle){
     }
   } else {
     add(ironStrap(),1.26);
-    ironPickets(true).forEach((bar,i)=>add(bar,.95+.068*(i%3)));
+    ironPickets(true,rise).forEach((bar,i)=>add(bar,.95+.068*(i%3)));
   }
-  return finish(fenceEnds(style));
+  return finish(fenceEnds(style,rise));
 }
 
 // A shared linear texture carries the fine foliage under the folded
