@@ -327,11 +327,17 @@ function buildPool(group: T.Group) {
     light(fire, x, y, z, .065, .107, .9, phase, ember);
   }
 
-  function carry(actor: Frame['player'], p: ArcadePose, t: number, calm: boolean) {
+  function carry(actor: Frame['player'], p: ArcadePose, t: number, calm: boolean, offset?: T.Vector3) {
     const a = p.action, kind = a?.kind ?? p.selected;
     if (p.fall || p.reach || p.guard > .2 || !isSurge(kind)) return;
     if (kind === 'flare' && (a?.spent || p.ammo?.flare === 0)) return;
-    const { x, y, z } = gripPoint(actor, p, calm);
+    const point = gripPoint(actor, p, calm);
+    if (offset) {
+      point.x += offset.x;
+      point.y += offset.y;
+      point.z += offset.z;
+    }
+    const { x, y, z } = point;
     if (kind === 'flare') return bottle(x, y, z, -p.facing, .1, t * 2);
     const frame = novaFrame(p,calm);
     pose.position.set(x, y, z);
@@ -580,11 +586,11 @@ function buildPool(group: T.Group) {
         mesh.visible = false;
       }
     },
-    draw(frame: Frame, calm: boolean) {
+    draw(frame: Frame, calm: boolean, offset?: T.Vector3) {
       const { zones, shots, effects } = frame.duel;
       // Prioritize grips and flights over decorative particles at capacity.
       const t = calm ? 0 : frame.elapsed ?? 0;
-      carry(frame.player,frame.duel.player,t,calm);
+      carry(frame.player,frame.duel.player,t,calm,offset);
       let count = 1;
       if (frame.duel.engaged) for (const actor of frame.duel.actors) {
         if (!performing(actor)) continue;
@@ -634,7 +640,7 @@ export function createSurgeFX() {
   let disposed = false;
   return {
     group,
-    update(frame: Frame, calm: boolean) {
+    update(frame: Frame, calm: boolean, offset?: T.Vector3) {
       group.visible = false;
       const d = frame.duel;
       pool?.clear();
@@ -642,7 +648,7 @@ export function createSurgeFX() {
       if (!isSurge(d.player.action?.kind ?? d.player.selected) && !d.shots.some(hasArt) &&
           !d.effects.some(hasArt) && !d.zones.some(hasArt) && !(d.engaged && d.actors.some(performing))) return;
       pool ??= buildPool(group);
-      pool.draw(frame, calm);
+      pool.draw(frame, calm, offset);
     },
     dispose() {
       if (disposed) return;

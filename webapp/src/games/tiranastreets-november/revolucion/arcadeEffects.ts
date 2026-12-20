@@ -373,13 +373,14 @@ export function createArcadeEffects() {
     put(ripple,color);
   }
 
-  function held(actor: Actor, state: ArcadePose, calm: boolean) {
+  function held(actor: Actor, state: ArcadePose, calm: boolean, offset?: THREE.Vector3) {
     const { action, facing } = state;
     const kind = action?.kind ?? state.selected;
     if (!kind || kind === 'nova' || kind === 'flare' || state.fall || state.reach || state.guard > .2) return;
     if (kind !== 'pad' && (action?.spent || !state.ammo[kind])) return;
     const point = gripPoint(actor,state);
     pose.position.set(point.x, point.y, point.z);
+    if (offset) pose.position.add(offset);
     const t = calm ? 0 : action?.age ?? 0;
     pose.rotation.set(kind === 'pad' ? -.16 : .21, -facing, t*2);
     show(kind, action?.charge ?? 0, true);
@@ -578,18 +579,18 @@ export function createArcadeEffects() {
   return {
     group,
     // Travel shares the display batches, never old walls, targets or effects.
-    carry(player: Actor, pose: ArcadePose, small: boolean, calm: boolean) {
+    carry(player: Actor, pose: ArcadePose, small: boolean, calm: boolean, offset?: THREE.Vector3) {
       for (const mesh of batches) mesh.count = 0;
       pebbles = small;
-      held(player,pose,calm);
+      held(player,pose,calm,offset);
       publish();
     },
-    update({duel,player}: Frame, calm: boolean) {
+    update({duel,player}: Frame, calm: boolean, offset?: THREE.Vector3) {
       for (const mesh of batches) mesh.count = 0;
       group.visible = !!duel;
       if (!duel) return;
       pebbles = duel.pebbles;
-      held(player,duel.player,calm);
+      held(player,duel.player,calm,offset);
       if (duel.player.selected) guardRing(player,duel.player);
       if (duel.engaged || duel.partner >= 0) for (const actor of duel.actors) {
         if (actor.faction === 'marcher' && actor.visible !== false && !actor.held && !actor.hidden && actor.duel)

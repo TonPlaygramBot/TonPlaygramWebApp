@@ -2,8 +2,12 @@
 import {readFileSync} from 'node:fs';
 import {afterEach,expect,it,vi} from 'vitest';
 import * as T from 'three';
-import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
+import {GLTFLoader,type GLTF} from 'three/examples/jsm/loaders/GLTFLoader.js';
+import {clone} from 'three/examples/jsm/utils/SkeletonUtils.js';
 import {humanoidBones} from '../street-career/humanoidRig.mjs';
+import {humanoidPalmPoint} from '../street-career/humanoidHands.mjs';
+import {arcadeGrip} from './arcadeGrip.mjs';
+import {kits} from './arcade.mjs';
 import {selectedPlayerUrl} from '../playerCatalog.mjs';
 import {loadTuri} from './turi';
 import {createTuriGait} from './turiGait';
@@ -11,6 +15,7 @@ import {createTuriFootwork} from './turiFootwork';
 
 afterEach(()=>{vi.unstubAllGlobals();vi.restoreAllMocks();});
 
+let template: GLTF | undefined;
 function loadLocalAssets(){
   // Use the playable mesh, skeleton, clips and final pose stack in Node.
   vi.stubGlobal('window',{location:{href:'https://example.test/'}});
@@ -23,9 +28,21 @@ function loadLocalAssets(){
     return new Response(readFileSync(new URL('../../../../public'+path,import.meta.url)));
   });
   const parse=GLTFLoader.prototype.parseAsync;
-  vi.spyOn(GLTFLoader.prototype,'parseAsync').mockImplementation(function(this:GLTFLoader,bytes,path){
-    this.register(()=>({name:'EXT_texture_webp',loadTexture:async()=>new T.Texture()}));
-    return parse.call(this,bytes,path);
+  vi.spyOn(GLTFLoader.prototype,'parseAsync').mockImplementation(async function(this:GLTFLoader,bytes,path){
+    // Decode the real GLB and measure bind-space mesh bounds once. Each
+    // actor still gets its own skeleton, materials and animation mixer.
+    if (!template) {
+      this.register(()=>({name:'EXT_texture_webp',loadTexture:async()=>new T.Texture()}));
+      template=await parse.call(this,bytes,path);
+      template.scene.updateMatrixWorld(true);
+      new T.Box3().setFromObject(template.scene);
+    }
+    const scene=clone(template.scene) as T.Group;
+    scene.traverse(mesh=>{
+      if (mesh instanceof T.Mesh) mesh.material=Array.isArray(mesh.material)
+        ? mesh.material.map(m=>m.clone()) : mesh.material.clone();
+    });
+    return {...template,scene,scenes:[scene]};
   });
   vi.spyOn(T.TextureLoader.prototype,'load').mockImplementation(()=>new T.Texture());
 }
@@ -344,4 +361,119 @@ it('keeps Turi grounded through both call accents and releases the raised hand a
     actor.dispose();
     rest.actor.dispose();
   }
+},20_000);
+
+it('keeps alternating toe contacts through a slow walk, shuffle and sprint',async()=>{
+  loadLocalAssets();
+  const {actor,point,step}=await avatar();
+  try {
+    const toes=['lefttoebase','righttoebase'];
+    for (const [speed,side,maxSlide] of [[.5,0,.18],[1.5,1,.28],[5.2,0,.7],[7.6,1,1.6]]) {
+      let slide=0, contacts=0;
+      const lifted=[0,0], previous=toes.map(point);
+      for (let frame=0;frame<180;frame++) {
+        actor.group.position.x+=side*speed/60;
+        actor.group.position.z-=(1-side)*speed/60;
+        step(speed);
+        for (const [i,key] of toes.entries()) {
+          const toe=point(key), last=previous[i];
+          if (frame>35) {
+            lifted[i]=Math.max(lifted[i],toe.y);
+            if (toe.y<.069 && last.y<.069) {
+              slide+=Math.hypot(toe.x-last.x,toe.z-last.z);
+              contacts++;
+            }
+          }
+          previous[i]=toe;
+        }
+      }
+      expect(contacts).toBeGreaterThan(20);
+      expect(Math.min(...lifted)).toBeGreaterThan(.14);
+      expect(60*slide/contacts,speed+' m/s').toBeLessThan(maxSlide);
+    }
+  } finally { actor.dispose(); }
+},30_000);
+
+it('moves the prop with the hand through interrupted selections and releases at the simulated point',async()=>{
+  loadLocalAssets();
+  const {actor,point,step}=await avatar();
+  const street=new T.Group();
+  street.rotation.y=.76;
+  street.add(actor.group);
+  actor.group.rotation.y=-.49;
+  const hands=humanoidBones(actor.group);
+  const atPalm=()=>street.worldToLocal(humanoidPalmPoint(hands,'right'));
+  try {
+    for(let i=0;i<30;i++) step(2.8);
+    let previous=['lefthand','righthand'].map(point);
+    let peak=0, reach=0;
+    for(const [selected,frames] of [['chalk',5],['ink',18],['pad',15],['nova',18],[null,20]] as const) {
+      const state={selected};
+      for(let i=0;i<frames;i++) {
+        step(2.8);
+        actor.arcade(state,false);
+        const next=['lefthand','righthand'].map(point);
+        peak=Math.max(peak,...next.map((p,j)=>p.distanceTo(previous[j])));
+        reach=Math.max(reach,actor.carryOffset.length());
+        if(selected==='chalk' || selected==='ink') {
+          const grip=arcadeGrip(state);
+          const target=new T.Vector3(grip.right,grip.height,-grip.forward)
+            .applyQuaternion(actor.group.quaternion).add(actor.carryOffset);
+          expect(target.distanceTo(atPalm())).toBeLessThan(.14);
+        }
+        if(i===4){
+          const frozen=actor.carryOffset.clone();
+          for(let k=0;k<3;k++){
+            step(2.8,0,0,0);
+            actor.arcade(state,false);
+          }
+          expect(actor.carryOffset.distanceTo(frozen)).toBeLessThan(1e-5);
+          expect(point('righthand').distanceTo(next[1])).toBeLessThan(1e-5);
+        }
+        previous=next;
+      }
+      if(frames>15)expect(actor.carryOffset.length()).toBe(0);
+    }
+    expect(peak).toBeLessThan(.18);
+    expect(reach).toBeGreaterThan(.22);
+    step(2.8);
+    actor.arcade({selected:'chalk',action:{kind:'chalk',...kits.chalk,age:kits.chalk.wind}},false);
+    expect(actor.carryOffset.length()).toBe(0);
+  } finally { actor.dispose(); }
+},20_000);
+
+it('cradles a pass during movement, opens through release and lifts the cheer bat without wrist flips',async()=>{
+  loadLocalAssets();
+  const {actor,point,step}=await avatar();
+  const bones=humanoidBones(actor.group);
+  const wrist=()=>bones.get('righthand')!.getWorldQuaternion(new T.Quaternion());
+  try {
+    for(const speed of [0,3.5]) {
+      for(let i=0;i<35;i++)step(speed);
+      for(const cheer of [false,true]) {
+        let prev=wrist(), peak=0;
+        const palms:T.Vector3[]=[];
+        const frames=cheer ? 142 : 74;
+        for(let i=0;i<frames;i++){
+          const age=i/60, active=cheer && age<2.1;
+          actor.animate(1/60,speed/7.6,active,false,cheer ? -1 : age,active ? age : -1);
+          const next=wrist();
+          peak=Math.max(peak,prev.angleTo(next));
+          prev=next;
+          palms.push(actor.handPosition(new T.Vector3()));
+        }
+        expect(peak).toBeLessThan(.65);
+        if(cheer) {
+          expect(palms[15].y-palms[30].y).toBeGreaterThan(.075);
+          expect(point('righthand').y).toBeLessThan(point('rightarm').y);
+        } else {
+          // The ball can wait here indefinitely before the player passes.
+          expect(palms[12].z).toBeLessThan(-.23);
+          expect(palms[12].y).toBeGreaterThan(1);
+          expect(palms[25].z).toBeLessThan(palms[12].z-.16);
+          expect(palms[28].y).toBeGreaterThan(palms[21].y+.09);
+        }
+      }
+    }
+  } finally { actor.dispose(); }
 },20_000);

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { Vector3 } from '../webapp/node_modules/three/build/three.module.js';
+import { createInkArc } from '../webapp/src/games/tiranastreets-november/revolucion/inkArc.ts';
 import { createArcadeEffects } from '../webapp/src/games/tiranastreets-november/revolucion/arcadeEffects.ts';
 import { gripPoint, kits, startArcade } from '../webapp/src/games/tiranastreets-november/revolucion/arcade.mjs';
 import { MarchAudio, spatialCue } from '../webapp/src/games/tiranastreets-november/revolucion/sound.ts';
@@ -102,6 +104,34 @@ test('held equipment shares the rig position and only one copy exists after rele
   fx.update(state,false);
   assert.equal(fx.group.visible,false);
   fx.dispose();
+});
+
+test('a carry transition moves only the held orb and its ribbon in the street frame',()=>{
+  const fx=createArcadeEffects(), arc=createInkArc();
+  const duel=startArcade(null,{followers:[],officers:[],support:[]});
+  const state={player:{x:3,z:-8},duel,elapsed:1.2};
+  const p=duel.player, offset=new Vector3(.16,-.21,.06);
+  p.selected='ink';
+  p.facing=-1.27;
+  const grip=gripPoint(state.player,p);
+  const target=new Vector3(grip.x,grip.y,grip.z);
+  const bubble=fx.group.children.find(mesh=>mesh.geometry.type==='SphereGeometry');
+  const orb=()=>new Vector3().fromArray(bubble.instanceMatrix.array,12);
+  try {
+    fx.carry(state.player,p,false,false,offset);
+    assert.ok(orb().sub(offset).distanceTo(target)<1e-5);
+    fx.update(state,false,offset);
+    arc.update(state,false,offset);
+    const strip=arc.group.children[0], points=strip.geometry.attributes.position;
+    const near=new Vector3(), center=orb();
+    assert.ok(strip.geometry.index.array.subarray(0,strip.geometry.drawRange.count)
+      .some(i=>strip.localToWorld(near.fromBufferAttribute(points,i)).distanceTo(center)<1e-5));
+    assert.deepEqual(gripPoint(state.player,p),grip);
+    duel.player.selected=null;
+    duel.shots.push({kind:'ink',...grip,age:0,vx:0,vy:0,vz:-1});
+    fx.update(state,false,offset);
+    assert.ok(orb().distanceTo(target)<1e-5);
+  } finally { arc.dispose();fx.dispose(); }
 });
 
 test('maximum arcade effects use bounded buffers and release all shared geometry and materials once', () => {

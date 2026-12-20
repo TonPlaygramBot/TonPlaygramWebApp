@@ -1,21 +1,22 @@
-import { MathUtils, type Vector3, type Group } from 'three';
+import { MathUtils, Vector3, type Group } from 'three';
 
 const turnStep=.85; // radians of root travel between alternating footfalls
 
 // Distribute a full reversal over several frames even with a fast stick flick.
 function follow(current:number, goal:number, dt:number) {
-  return current+MathUtils.clamp(MathUtils.damp(current,goal,21,dt)-current,-8*dt,8*dt);
+  return current+MathUtils.clamp(MathUtils.damp(current,goal,21,dt)-current,-6.5*dt,6.5*dt);
 }
 
 // The authored cycle always walks forward. Read the final model basis and
 // displacement in city metres so a street changing its local axes, a moving
 // camera, or sliding along a wall cannot reverse the footwork.
 export function createTuriFootwork(model: Group) {
-  const step = {x:0, z:1, pivot:0, phase:0, transfer:0};
+  const step = {x:0, z:1, pivot:0, phase:0, transfer:0, plant:0, sprint:0};
   let previousX=0, previousZ=0, yaw=0, ready=false;
-  let side=0, ahead=1, turnGap=0, speed=0;
+  let side=0, ahead=1, turnGap=0, speed=0, stopped=.12;
   function reset() {
-    side=turnGap=speed=step.transfer=0;
+    side=turnGap=speed=step.transfer=step.plant=step.sprint=0;
+    stopped=.12;
     ahead=1;
     step.x=step.phase=step.pivot=0;
     step.z=1;
@@ -38,6 +39,8 @@ export function createTuriFootwork(model: Group) {
     // 90/120 Hz displays can sample the same 60 Hz position twice.
     // Keep that direction through a tick or a short stop blend. Otherwise
     // each duplicate pulls the knees forward in the middle of a shuffle.
+    stopped=distance>1e-5 ? 0 : stopped+dt;
+    step.plant=moving*(1-MathUtils.smoothstep(stopped,.025,.12));
     if(distance>1e-5){
       side=(m[0]*dx+m[2]*dz)/distance;
       ahead=(m[8]*dx+m[10]*dz)/distance;
@@ -72,7 +75,8 @@ export function createTuriFootwork(model: Group) {
 }
 
 // Use the same distance ratio for the clock and the actual boot path.
-export const strideRatio=(lateral:number)=>1-.36*lateral*lateral;
+// Once cadence reaches its ceiling the lateral sprint needs more reach.
+export const strideRatio=(lateral:number,sprint=0)=>1-(.36-.30*sprint)*lateral*lateral;
 
 export type Footwork = ReturnType<ReturnType<typeof createTuriFootwork>>;
 
@@ -83,9 +87,11 @@ export function placeTuriBoot(step:Footwork, ankle:Vector3, toeZ:number, sign:nu
   const stride=toeZ-.10;
   // A shuffle has a shorter swing than a forward run. Keep the centre
   // of the planted toe path linear, then ease the outer reach of the leg.
-  const cross=(toeZ-.016)*strideRatio(step.x), extension=Math.max(0,Math.abs(cross)-.155);
-  const reach=extension ? Math.sign(cross)*(.155+.068*Math.tanh(extension/.068)) : cross;
-  ankle.x=MathUtils.lerp(ankle.x,sign*.283,side) + step.x*reach;
+  const cross=(toeZ-.016)*strideRatio(step.x,step.sprint);
+  const limit=.155+.034*step.sprint;
+  const extension=Math.max(0,Math.abs(cross)-limit);
+  const reach=extension ? Math.sign(cross)*(limit+.068*Math.tanh(extension/.068)) : cross;
+  ankle.x=MathUtils.lerp(ankle.x,sign*(.283+.034*step.sprint),side) + step.x*reach;
   if(ankle.y>.38){
     const lift=.38+.12*Math.tanh((ankle.y-.38)/.12);
     ankle.y=MathUtils.lerp(ankle.y,lift,Math.min(1,side+Math.max(0,-step.z)));
@@ -103,4 +109,28 @@ export function placeTuriBoot(step:Footwork, ankle:Vector3, toeZ:number, sign:nu
   const lift=Math.max(0,sign*Math.sin(step.phase));
   ankle.set(c*ankle.x+s*ankle.z,ankle.y+.065*step.transfer*lift*lift,c*ankle.z-s*ankle.x);
   return twist;
+}
+
+// Hold the supporting toe in the street frame through the short contact
+// interval. The sole keeps the clip's roll and is free before toe-off.
+// Limit the correction on a sudden change of direction or a long sprint.
+export function createToePlant() {
+  const anchor=new Vector3(), delta=new Vector3();
+  let planted=false;
+  function place(weight:number, ankle:Vector3, toe:Vector3, height:number) {
+    if (!weight || height>.165) {
+      planted=false;
+      return;
+    }
+    if (!planted && height<.075) {
+      anchor.copy(toe);
+      planted=true;
+    }
+    if (!planted) return;
+    delta.subVectors(anchor,toe);
+    delta.y=0;
+    delta.clampLength(0,.065);
+    ankle.addScaledVector(delta,weight*(1-MathUtils.smoothstep(height,.07,.165)));
+  }
+  return {place,reset(){planted=false;}};
 }
