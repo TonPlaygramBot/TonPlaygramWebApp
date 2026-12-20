@@ -11,7 +11,7 @@ type Wall=(edge:FacadeEdge,color:number,u:number,y:number,w:number,h:number,d:nu
 
 /** Footprint-aligned exterior accents. The municipal corner is photo-estimated;
  * Rogner's main-door anchor is OSM node 6498475597. No internal layout is inferred. */
-export function hotelMunicipalEntrances(profile:ReferenceProfile,edges:FacadeEdge[],add:Add,wall:Wall,height:number){
+export function hotelMunicipalEntrances(profile:ReferenceProfile,edges:FacadeEdge[],add:Add,wall:Wall,height:number,bashkiaCrownFinish=false){
   if(profile.style==='rogner-canopy'){
     rognerCanopy(edges,add,height);
     return true;
@@ -26,7 +26,7 @@ export function hotelMunicipalEntrances(profile:ReferenceProfile,edges:FacadeEdg
   const found=candidates[0];if(!found)return;
   const {e,u}=found,glass=0x28434a,trim=profile.trim;
   if(!hotel){
-    bashkiaFront(profile,edges,e,u,height,add);
+    bashkiaFront(profile,edges,e,u,height,add,bashkiaCrownFinish);
     return true;
   }
   // The glazed lobby sits behind the separately mapped open canopy.

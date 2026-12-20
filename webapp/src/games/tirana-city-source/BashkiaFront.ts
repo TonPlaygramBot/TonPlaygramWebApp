@@ -9,7 +9,7 @@ const glass=0x28434a, green=0x2d503e, louvre=0x536945, brick=0xa44a36, gold=0xb7
 // windows, round ornaments at attic level and a separate curved brick bay.
 // Heights below are proportions of the retained 9.6 m game shell.
 export function bashkiaFront(p:ReferenceProfile,edges:FacadeEdge[],anchor:FacadeEdge,u:number,
-    height:number,add:(color:number,geometry:T.BufferGeometry)=>void){
+    height:number,add:(color:number,geometry:T.BufferGeometry)=>void,crownFinish=false){
   const o=new Exterior(),trim=p.trim;
   const local=(e:FacadeEdge):Face=>{
     const f=face(e);
@@ -120,7 +120,28 @@ export function bashkiaFront(p:ReferenceProfile,edges:FacadeEdge[],anchor:Facade
   }
   for(let i=-3;i<=3;i++)o.pane(f,shade,i*.227,3.314,.023,.566,.528);
   for(let j=0;j<4;j++)o.pane(f,shade,0,3.05+j*.175,1.77,.024,.532);
-  pediment(f,0,3.94,1.655,.705);
+  if(crownFinish){
+   // Sebleouf (2018), public exterior photograph: an ochre tympanum
+   // sits under two raised limestone bands. Finish only: preserve the
+   // decorative crown's silhouette and keep the opening below untouched.
+   const base=3.94,rake=1.655,peak=base+rake*.54;
+   const rakes=[
+     [rake,peak,.705],
+     [1.56,peak-.064,.768],
+     [1.48,peak-.125,.778],
+     [1.35,peak-.211,.795],
+     [1.31,peak-.239,.741],
+   ];
+   for(let i=0;i<rakes.length-1;i++){
+     const [w,top,out]=rakes[i], [innerW,innerTop,innerOut]=rakes[i+1];
+     const tone=i%2 ? shade : trim;
+     o.quad(tone,f(-w,base,out),f(-innerW,base,innerOut),f(0,innerTop,innerOut),f(0,top,out));
+     o.quad(tone,f(0,top,out),f(0,innerTop,innerOut),f(innerW,base,innerOut),f(w,base,out));
+   }
+   const [field,fieldTop,fieldOut]=rakes[rakes.length-1];
+   o.triangle(p.color,f(-field,base,fieldOut),f(field,base,fieldOut),f(0,fieldTop,fieldOut));
+   o.ledge(f,trim,0,base,rake*2,.095,.785,.595);
+  }else pediment(f,0,3.94,1.655,.705);
   o.ledge(f,trim,0,3.957,.349,1.07,.853,.461);
   for(let i=0;i<4;i++){
     const h=.15*(4-i);

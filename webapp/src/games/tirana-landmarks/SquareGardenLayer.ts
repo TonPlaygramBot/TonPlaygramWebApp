@@ -28,7 +28,47 @@ function marble() {
   return t;
 }
 
-function seatGeometry(wood: boolean, backrest: boolean) {
+/** Original procedural stone aggregate, not sampled from the reference photo.
+ * A toroidal grid makes the tile seamless; this is built once per garden layer. */
+function europaAggregate() {
+  const size = 128, cells = 24;
+  const data = new Uint8Array(size * size * 4);
+  const palette = [[110, 113, 100], [177, 124, 115], [150, 143, 124], [220, 209, 182]];
+  const hash = (x: number, y: number) => {
+    const i = (x + cells) % cells + cells * ((y + cells) % cells);
+    let h = Math.imul(i + 121, 0x45d9f3b);
+    h = Math.imul(h ^ (h >>> 16), 0x45d9f3b);
+    return (h ^ (h >>> 16)) >>> 0;
+  };
+  for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
+    const x = i * cells / size, y = j * cells / size;
+    let shade = [205, 194, 180];
+    let closest = 1;
+    for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
+      const gx = Math.floor(x) + a, gy = Math.floor(y) + b, h = hash(gx, gy);
+      const dx = x - gx - .15 - ((h >>> 8) & 255) * .7 / 255;
+      const dy = y - gy - .15 - ((h >>> 16) & 255) * .7 / 255;
+      const distance = Math.max(Math.abs(dx + .27 * dy), Math.abs(dy - .33 * dx));
+      const radius = .10 + ((h >>> 24) & 31) / 110;
+      if (distance < radius && distance < closest) {
+        closest = distance;
+        shade = palette[h & 3];
+      }
+    }
+    const grain = (hash(i, j) & 15) - 7;
+    data.set([shade[0] + grain, shade[1] + grain, shade[2] + grain, 255], (j * size + i) * 4);
+  }
+  const t = new T.DataTexture(data, size, size);
+  t.colorSpace = T.SRGBColorSpace;
+  t.wrapS = t.wrapT = T.RepeatWrapping;
+  t.generateMipmaps = true;
+  t.magFilter = T.LinearFilter;
+  t.minFilter = T.LinearMipmapLinearFilter;
+  t.needsUpdate = true;
+  return t;
+}
+
+function seatGeometry(wood: boolean, backrest: boolean, aggregate: boolean) {
   const parts: T.BufferGeometry[] = [];
   function part(geometry: T.BufferGeometry, x: number, y: number, z: number, color: number) {
     const g = geometry.index ? geometry.toNonIndexed() : geometry;
@@ -37,20 +77,36 @@ function seatGeometry(wood: boolean, backrest: boolean) {
     const c = new T.Color(color);
     for (let i = 0; i < count; i++) c.toArray(colors, i * 3);
     g.setAttribute('color', new T.BufferAttribute(colors, 3));
-    parts.push(g.translate(x, y, z));
+    g.translate(x, y, z);
+    if (aggregate) {
+      // Preserve aggregate chip size on the long edges, ends and seat surface.
+      const pos = g.attributes.position, normal = g.attributes.normal, uv = g.attributes.uv;
+      for (let i = 0; i < count; i++) {
+        const top = Math.abs(normal.getY(i)) > .65;
+        const end = Math.abs(normal.getX(i)) > Math.abs(normal.getZ(i));
+        uv.setXY(i, (end && !top ? pos.getZ(i) : pos.getX(i)) * 2,
+          (top ? pos.getZ(i) : pos.getY(i)) * 2);
+      }
+    }
+    parts.push(g);
   }
-  for (const s of [-1, 1]) {
-    part(new T.BoxGeometry(.24, .4, .49), s * .78, .19, 0, 0xb7b4ae);
-    if (backrest) part(new T.BoxGeometry(.055, .57, .052).rotateX(-.12), s * .78, .65, -.258, 0x444542);
-  }
-  part(new T.BoxGeometry(1.89, .072, .45), 0, .385, 0, 0x6f6c65);
-  if (!wood) {
-    part(new RoundedBoxGeometry(2.28, .166, .606, 1, .027), 0, .472, 0, 0xfffdfb);
+  if (aggregate) {
+    for (const s of [-1, 0, 1]) {
+      part(new T.BoxGeometry(.36, .4, .49), s * .78, .19, 0, 0xf4eddf);
+    }
+    part(new RoundedBoxGeometry(2.28, .166, .606, 1, .012), 0, .472, 0, 0xfffdfb);
   } else {
-    for (let i = 0; i < 5; i++) {
+    for (const s of [-1, 1]) {
+      part(new T.BoxGeometry(.24, .4, .49), s * .78, .19, 0, 0xb7b4ae);
+      if (backrest) part(new T.BoxGeometry(.055, .57, .052).rotateX(-.12), s * .78, .65, -.258, 0x444542);
+    }
+    part(new T.BoxGeometry(1.89, .072, .45), 0, .385, 0, 0x6f6c65);
+    if (!wood) {
+      part(new RoundedBoxGeometry(2.28, .166, .606, 1, .027), 0, .472, 0, 0xfffdfb);
+    } else for (let i = 0; i < 5; i++) {
       part(new T.BoxGeometry(2.11, .067, .1), 0, .45, (i - 2) * .114, i % 2 ? 0xb0784c : 0x956349);
     }
-    if (backrest) for (let i = 0; i < 3; i++) {
+    if (wood && backrest) for (let i = 0; i < 3; i++) {
       part(new T.BoxGeometry(2.11, .104, .058).rotateX(-.12), 0, .65 + i * .126, -.203 - i * .015, 0xa87553);
     }
   }
@@ -97,10 +153,12 @@ export class SquareGardenLayer {
   private flagsChecked = false;
   private vein?: T.DataTexture;
   private stone?: T.MeshStandardMaterial;
+  private aggregate?: T.DataTexture;
+  private europaStone?: T.MeshStandardMaterial;
   private trim?: T.MeshStandardMaterial;
   private foliage?: T.MeshStandardMaterial;
 
-  constructor(blocked?: Exclusion) {
+  constructor(blocked?: Exclusion, private readonly europaStoneFinish = false) {
     this.blocked = blocked;
     this.group.name = 'Tirana:Skenderbej-and-Opera-gardens';
   }
@@ -127,6 +185,7 @@ export class SquareGardenLayer {
       zone.add(mesh);
     };
     const opera = garden.name === 'Opera';
+    const aggregate = !opera && this.europaStoneFinish;
     const seats: Instance[][] = [[], []], edges: Instance[] = [], plants: Instance[] = [];
     for (const [, x, z, angle, back] of garden.seats) {
       if (!this.blocked?.(x, z, 1.32)) seats[back].push([x, 0, z, angle, 1, 1]);
@@ -142,9 +201,17 @@ export class SquareGardenLayer {
       }
     }
     for (let i = 0; i < seats.length; i++) if (seats[i].length) {
-      this.vein ??= marble();
-      this.stone ??= new T.MeshStandardMaterial({ map: this.vein, roughness: .64, vertexColors: true });
-      batch(i ? 'backed-seats' : 'seats', seats[i], seatGeometry(opera, !!i), this.stone);
+      let material: T.MeshStandardMaterial;
+      if (!aggregate) {
+        this.vein ??= marble();
+        material = this.stone ??= new T.MeshStandardMaterial({ map: this.vein, roughness: .64, vertexColors: true });
+      } else {
+        this.aggregate ??= europaAggregate();
+        material = this.europaStone ??= new T.MeshStandardMaterial({
+          map: this.aggregate, roughness: .87, vertexColors: true
+        });
+      }
+      batch(i ? 'backed-seats' : 'seats', seats[i], seatGeometry(opera, !!i, aggregate), material);
     }
     if (edges.length) {
       this.trim ??= new T.MeshStandardMaterial({ color: 0xb1a793, roughness: .89 });
@@ -190,6 +257,7 @@ export class SquareGardenLayer {
     this.group.removeFromParent();
     this.zones.clear();
     this.stone?.dispose(); this.trim?.dispose(); this.foliage?.dispose(); this.vein?.dispose();
-    this.stone = this.trim = this.foliage = this.vein = undefined;
+    this.europaStone?.dispose(); this.aggregate?.dispose();
+    this.stone = this.trim = this.foliage = this.vein = this.europaStone = this.aggregate = undefined;
   }
 }

@@ -9,13 +9,22 @@ import type {NativeLandmark} from './nativeLocations.mjs';
 
 /** Bake a continuous local-space finish once. Shared edge positions receive
  * the same grain, with patina in sheltered recesses and brighter high points. */
-function sculptureFinish(p: number[], n: number[], bronze: boolean) {
+function sculptureFinish(p: number[], n: number[], bronze: boolean, reviewed: boolean) {
   const rgb = new Uint8Array(p.length);
   for (let i=0; i<p.length; i+=3) {
     const x=p[i], y=p[i+1], z=p[i+2];
     const grain = Math.sin(9*x+3*y+5*z)*Math.sin(7*y+17*z)+.4*Math.sin(25*x+31*y+7*z);
     const wash = Math.sin(2*x+1.3*z+3.7*y+.45*grain);
-    if (bronze) {
+    if (bronze && reviewed) {
+      // Mix weathered copper alloy in linear light. Broad oxidation and
+      // shallow mottling remain visible without copying any reference pixels.
+      const sheltered = .5-.5*n[i+1];
+      const patina = THREE.MathUtils.smoothstep(.39+.26*wash+.09*grain+.17*sheltered,.22,.78);
+      const exposure = .87+.19*(1-sheltered)+.06*grain;
+      rgb[i]   = Math.round(exposure*THREE.MathUtils.lerp(44,16,patina));
+      rgb[i+1] = Math.round(exposure*THREE.MathUtils.lerp(31,37,patina));
+      rgb[i+2] = Math.round(exposure*THREE.MathUtils.lerp(21,31,patina));
+    } else if (bronze) {
       const patina = .48+.24*wash+.13*grain-.12*n[i+1];
       const level = 1+.13*grain+.12*n[i+1];
       rgb[i]   = level*(37-21*patina);
@@ -47,7 +56,7 @@ export class NativeLandmarkLayer {
   private museumDistance?:THREE.MeshStandardMaterial;
   private eyesFacade = new Map<'glass'|'slate'|'gold', THREE.MeshStandardMaterial>();
   constructor(readonly locations: readonly NativeLandmark[],
-    {pyramidConcrete=false, eyesFacade=false}: {pyramidConcrete?:boolean; eyesFacade?:boolean}={}) {
+    {pyramidConcrete=false, eyesFacade=false, skanderbegFinish=false}: {pyramidConcrete?:boolean; eyesFacade?:boolean; skanderbegFinish?:boolean}={}) {
     this.group.name = 'Tirana:original-landmark-recreations';
     this.group.userData.provenance = 'Original approximate meshes; not Google Earth scans';
     const materials = new Map<string, THREE.MeshStandardMaterial>();
@@ -58,7 +67,8 @@ export class NativeLandmarkLayer {
       lod.rotation.y = l.yaw;
       lod.userData = {...l};
       for (const detail of ['near', 'far'] as const) {
-        const data = buildNativeModel(l.id, detail), group = new THREE.Group();
+        const reviewedStatue = l.id === 'skanderbeg' && skanderbegFinish;
+        const data = buildNativeModel(l.id, detail, {skanderbegFinish:reviewedStatue}), group = new THREE.Group();
         group.name = `${l.id}:${detail}`;
         if (l.id === 'museum' && detail === 'near') this.museumDistance ??= museumDistanceMaterial(data);
         for (const part of data.meshes) {
@@ -86,7 +96,7 @@ export class NativeLandmarkLayer {
             materials.set(key,museumMaterial(part.material,this.museumTile));
           }
           if (!materials.has(key)) materials.set(key, new THREE.MeshStandardMaterial(sculpture
-            ? {vertexColors:true, metalness:bronze ? .54 : .01, roughness:bronze ? .48 : .87}
+            ? {vertexColors:true, metalness:bronze ? (reviewedStatue ? .49 : .54) : .01, roughness:bronze ? (reviewedStatue ? .64 : .48) : .87}
             : MATERIALS[part.material]));
           const geometry = new THREE.BufferGeometry();
           geometry.setAttribute('position', new THREE.Float32BufferAttribute(part.positions, 3));
@@ -94,7 +104,7 @@ export class NativeLandmarkLayer {
           if(concrete)geometry.setAttribute('uv',pyramidConcreteUV(part));
           if (shaft) geometry.setAttribute('uv',clockUVs(part));
           if (museum) museumFinish(geometry,part,detail === 'far');
-          if (sculpture) geometry.setAttribute('color', sculptureFinish(part.positions, part.normals, bronze));
+          if (sculpture) geometry.setAttribute('color', sculptureFinish(part.positions, part.normals, bronze, reviewedStatue));
           geometry.computeBoundingBox();
           geometry.computeBoundingSphere();
           let eyes: THREE.MeshStandardMaterial | undefined;

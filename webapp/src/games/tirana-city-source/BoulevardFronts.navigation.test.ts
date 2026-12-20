@@ -177,3 +177,32 @@ it('separates the two roof words and the mapped lobby canopy, keeping a clear vi
     expect(JSON.stringify([hotel,canopy])).toBe(before);
   }finally{layer.dispose();}
 });
+
+it('gives Bashkia a recessed ochre crown inset and two pale rake bands without widening the exterior silhouette',()=>{
+  const source=WORLD.buildings.find(b=>b.id==='175108137')!;
+  const layer=new ReferenceFacades(WORLD,new Set([source.id]),{bashkiaCrownFinish:true});
+  const stock=new ReferenceFacades(WORLD,new Set([source.id]));
+  try{
+    const building=layer.group.children.find(g=>g.userData.osmWay===source.id)!;
+    let relief=false;
+    building.traverse(child=>{
+      if(!(child instanceof T.Mesh) || child.material.color.getHex()!==0xe0b34e)return;
+      const position=child.geometry.attributes.position;
+      for(let i=0;i<position.count;i+=3){
+        const y=position.getY(i),top=position.getY(i+2);
+        if(Math.abs(y-3.94*source.h/9.6)>.001 || Math.abs(position.getY(i+1)-y)>.001)continue;
+        if(Math.abs(top-(3.94+1.655*.54-.239)*source.h/9.6)>.001)continue;
+        const width=Math.hypot(position.getX(i+1)-position.getX(i),position.getZ(i+1)-position.getZ(i));
+        expect(width).toBeCloseTo(2.62,3);
+        relief=true;
+      }
+    });
+    expect(relief).toBe(true);
+    const count=(layer:ReferenceFacades)=>{
+      let triangles=0;
+      layer.group.traverse(o=>{if(o instanceof T.Mesh)triangles+=(o.geometry.index?.count??o.geometry.getAttribute('position').count)/3;});
+      return triangles;
+    };
+    expect(count(layer)-count(stock)).toBe(14);
+  }finally{layer.dispose();stock.dispose();}
+});
