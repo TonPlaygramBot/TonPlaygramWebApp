@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { footTransfer, weightTransfer } from '../shared/racketReach';
 import { bindRacketGrip } from '../shared/racketGrip';
 import { clamp, side, GRAVITY, BALL_RADIUS, type MatchState, type Seat } from './engine';
 import { STRING_CENTRE } from '../shared/racketEquipment';
@@ -360,6 +361,7 @@ export function poseAthlete(
   ahead = 0
 ) {
   for (const [bone, q] of rig.rest) bone.quaternion.copy(q);
+  rig.model.position.x = rig.model.position.z = 0;
   const player = state.players[seat];
   const elapsed = state.time - player.swingAt;
   const hitting = elapsed >= 0 && elapsed < 0.55;
@@ -374,9 +376,9 @@ export function poseAthlete(
     rig.contact={
       at:player.swingAt,
       wing:(b.x-b.vx*age-player.x)*sign < -.15 ? 1 : -1,
-      across:clamp((player.x-b.x+b.vx*age)*sign,-1.7,1.7),
-      ahead:clamp((player.z-b.z+b.vz*age)*sign,.19,1.7),
-      height:clamp(b.y-b.vy*age-GRAVITY*age*age/2,.5,2.7),
+      across:clamp((player.x-b.x+b.vx*age)*sign,-2.2,2.2),
+      ahead:clamp((player.z-b.z+b.vz*age)*sign,.19,2.2),
+      height:clamp(b.y-b.vy*age-GRAVITY*age*age/2,.23,2.7),
       spin:b.spin,
       serve:b.serve && b.last===seat
     };
@@ -432,25 +434,6 @@ export function poseAthlete(
     root.localToWorld(vec(x, y, z));
   const pole = (x: number, y: number, z: number) =>
     vec(x, y, z).transformDirection(root.matrixWorld);
-  for (const [suffix, sign] of [
-    ['l', 1],
-    ['r', -1]
-  ] as const) {
-    const foot=courtStep(stride,sign,across,ahead,split,stance,extension);
-    const ankle=foot.y+jump;
-    limb(
-      rig,
-      [`thigh_${suffix}`, `calf_${suffix}`, `foot_${suffix}`],
-      world(foot.x,ankle,foot.z),
-      pole(foot.toe*2.2,0,1)
-    );
-    aimBone(
-      rig,
-      `foot_${suffix}`,
-      `ball_${suffix}`,
-      world(foot.x+foot.toe,ankle-.04,foot.z+.19)
-    );
-  }
   const wrist = vec(-.17,1.04+breathe-step*.05,.43);
   const direction = vec(.12,.78,.39);
   if (serving) {
@@ -483,18 +466,67 @@ export function poseAthlete(
     direction.lerp(vec(.92*wing,slice?.65:.34,-.42),loading)
       .lerp(vec(.89*wing,clamp(b.y-1.18,-.64,.64),.43),reach);
   }
-  // Turn the string bed towards the net at impact. Keep the swing's wing
-  // and arc, but use the ball surface rather than its centre as the target.
-  const alignment = contact ? 1 - THREE.MathUtils.smoothstep(elapsed, 0, .14) : 0;
+  // Start the outside step while tracking an incoming ball. Keep the frozen
+  // hit point through impact, then unwind towards the recovery step.
+  const shift = vec();
+  const serveRise = toss ? THREE.MathUtils.smoothstep(tossTime,.75,1) : 0;
+  const alignment = contact ? 1 - THREE.MathUtils.smoothstep(elapsed, 0, .14) : serveRise;
+  const transfer = contact ? 1 - THREE.MathUtils.smoothstep(elapsed,.055,.43) : Math.max(serveRise, reach);
+  const shoulder = rig.bones.get('upperarm_r');
+  const elbow = rig.bones.get('lowerarm_r');
+  const hand = rig.bones.get('hand_r');
   let strike: THREE.Vector3 | undefined;
-  if (contact && alignment) {
-    strike = vec(contact.across, contact.height, contact.ahead - BALL_RADIUS);
-    const axis = strike.clone().sub(wrist);
-    axis.z = clamp(axis.z, .02, .26);
-    if (!contact.serve && Math.abs(axis.x) < .24) axis.x = wing * .24;
+  if (transfer && shoulder && elbow && hand) {
+    const arm = root.worldToLocal(shoulder.getWorldPosition(vec()));
+    const forearm = root.worldToLocal(elbow.getWorldPosition(vec()));
+    const length = arm.distanceTo(forearm) + forearm.distanceTo(root.worldToLocal(hand.getWorldPosition(vec())));
+    const target = contact ? vec(contact.across, contact.height, contact.ahead)
+      : toss ? vec(0,2.7,.5) : vec((player.x-b.x)*sign, clamp(b.y,.23,2.7), (player.z-b.z)*sign);
+    if (!contact && distance > 2) { target.x *= 2/distance; target.z *= 2/distance; }
+    const axis = toss || contact?.serve ? vec(.23,.97,.1) : vec(
+      wing * Math.max(.32, Math.abs(target.x - arm.x)),
+      target.y - arm.y,
+      clamp((target.z - .41)*.72,.04,.76)
+    );
     axis.normalize();
-    wrist.lerp(strike.clone().addScaledVector(axis, -STRING_CENTRE), alignment);
-    direction.lerp(axis, alignment);
+    // Offset along the actual face normal, not the court axis. The ball
+    // touches the tilted strings without burying itself in the sweet spot.
+    const face = vec(0,0,1).projectOnPlane(axis).normalize();
+    const centre = target.addScaledVector(face, -BALL_RADIUS);
+    const handle = centre.clone().addScaledVector(axis,-STRING_CENTRE);
+    const aim = handle.clone();
+    if (rig.grip) aim.sub(rig.grip.offset(axis,face));
+    shift.copy(weightTransfer(arm, aim, length, 1.2, transfer));
+    rig.model.position.add(shift);
+    root.updateWorldMatrix(true,true);
+    if (alignment) strike = centre;
+    const aimWeight = contact || toss ? alignment : reach*.86;
+    wrist.add(shift).lerp(handle, aimWeight);
+    direction.lerp(axis, aimWeight);
+  } else if (contact && alignment) {
+    strike = vec(contact.across, contact.height, contact.ahead - BALL_RADIUS);
+  }
+  for (const [suffix, sign] of [
+    ['l', 1],
+    ['r', -1]
+  ] as const) {
+    const foot=courtStep(stride,sign,across,ahead,split,stance,extension);
+    const offset = footTransfer(shift,sign);
+    foot.x += offset.x;
+    foot.z += offset.z;
+    const ankle=foot.y+jump;
+    limb(
+      rig,
+      [`thigh_${suffix}`, `calf_${suffix}`, `foot_${suffix}`],
+      world(foot.x,ankle,foot.z),
+      pole(foot.toe*2.2,0,1)
+    );
+    aimBone(
+      rig,
+      `foot_${suffix}`,
+      `ball_${suffix}`,
+      world(foot.x+foot.toe,ankle-.04,foot.z+.19)
+    );
   }
   const palm = rig.grip?.offset(direction.clone().normalize(),vec(0,0,1));
   const wristTarget = palm ? wrist.clone().sub(palm) : wrist;
@@ -511,7 +543,7 @@ export function poseAthlete(
       ? world(.12+holdOffset(state)*.7,1.18+Math.min(.8,lift*1.21),.31)
       : wing>0 && (ready || contact && !contact.serve)
         ? world(wrist.x+direction.x*.105,wrist.y+direction.y*.105,wrist.z+direction.z*.105)
-        : world(.21+follow*.24+loading*.16,1.12+step*.06-follow*.17,.34+loading*.17),
+        : world(.21+follow*.24+loading*.16+shift.x,1.12+step*.06-follow*.17+shift.y,.34+loading*.17+shift.z),
     pole(1, -0.4, 0)
   );
   // Wrap the fingers around the grip instead of leaving a flat open hand.
@@ -529,7 +561,6 @@ export function poseAthlete(
           );
       }
   root.updateWorldMatrix(true, true);
-  const hand = rig.bones.get('hand_r');
   if (hand)
     racket.position.copy(root.worldToLocal(hand.getWorldPosition(vec())));
   if (palm) racket.position.add(palm);
