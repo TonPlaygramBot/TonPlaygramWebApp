@@ -1,6 +1,6 @@
 # Tirana 27 · Revolucion
 
-Open **Games → Tirana 27 → Play Revolucion** or visit `/games/tiranastreets?mode=revolucion`. **Free Protest** is the only playable mode on this route. Turi can start in any of seven districts, walk between them or drive a parked kart. Street Career has its own entry in the Tirana 27 lobby.
+Open **Games → Tirana 27 → Play Revolucion** or visit `/games/tiranastreets?mode=revolucion`. **Free Protest** is the only playable mode on this route. Turi can start in any of seven districts, walk between them and explore the open spaces along the way. Street Career has its own entry in the Tirana 27 lobby.
 
 ## Starting a run
 
@@ -10,7 +10,11 @@ The shared city uses the same street geometry and model libraries as Career. Out
 
 ### Gathering and regrouping
 
-Regular marchers wear a mix of dark jackets and hooded raincoats. The near rigs carry the garment detail and distant figures retain the matching colours. The black front group and volunteer roles keep their own outfits.
+Regular marchers wear a mix of dark jackets and hooded raincoats. The near rigs carry the garment detail and distant figures retain the matching colours. The black front group wears construction hard hats, sealed goggles and respirators. Regular marchers also wear goggles and respirators. Volunteers, journalists and Turi keep their own outfits. Distant headgear follows the crowd animation atlas.
+
+A stone strike on a lower limb records the side and height on the rig. During an assisted exit the injured leg stays bent, with a small mark following the cloth. The sound foot carries the step and the arm reaches the helper’s shoulder. Nearby pairs receive priority inside the existing animated roster. Reduced motion suppresses the hop.
+
+One available officer per active gathering can run over with an extinguisher. The spray follows the moving patient and shortens the burning state. An interrupted approach releases the assignment. Both the flame and the arm reaction use simulation time. Repeated samples from one patch cannot keep adding time. Up to three distinct contacts intensify the effect, capped at 8.6 seconds.
 
 Each side counts people with active injuries once per district. Six injured marchers start a six-second withdrawal that suspends new calls. Six injured officers recall available patrols and FNSH, including when the vehicle bays are empty. A withdrawal caused solely by truck condition only recalls FNSH. Both sides can fall back at once. Staying above the threshold does not keep restarting either clock.
 
@@ -22,7 +26,7 @@ In Free Protest a confirmed impact that an officer can see may bring the next wa
 
 Outside Toptani the two active trucks track the FNSH formation along their own lanes. The opening positions use the width and available length of each virtual street. Skënderbej uses a wider, gently angled pair. The Piramida and Dajti vehicles run parallel to the kerb. Teatri, Bashkia and Durrësit use their own clearances. The district view, close models, contact shadows and water outlets share the simulated transforms. Story checkpoints and gallery poses keep their original layout.
 
-In Free Protest at Toptani, the crowd gathers beside the curve of the shopping centre on George W. Bush. The assisted approach uses a short run from the original spawn by the karts and slows to a walk near the crowd. Entry from another district keeps the existing world position. Two banks of steel barriers face each approach, one crossing the street at the turn and one crossing Shëtitorja Murat Toptani on the Kalaja side. The openings preserve the walking and kart connections. Visible rail sections stop movement and low throws. The escort to the passenger van can pass through an opening.
+In Free Protest at Toptani, the crowd gathers beside the curve of the shopping centre on George W. Bush. The assisted approach uses a short run from the original spawn and slows to a walk near the crowd. Entry from another district keeps the existing world position. Two banks of steel barriers face each approach, one crossing the street at the turn and one crossing Shëtitorja Murat Toptani on the Kalaja side. The openings preserve the walking and kart connections. Visible rail sections stop movement and low throws. The escort to the passenger van can pass through an opening.
 
 Three trucks hold distinct positions. The black truck on Bush and the white truck by the Kalaja connector have separate water supplies. They remain visible and solid during a 17-second resupply. The third truck at the Parliament driveway is a parked reserve. It never draws a third stream. The mall outline, promenade and driveway follow the project's street data, including OpenStreetMap ways 177186612 and 458859558. Placement of the crowd, railings and vehicles is game design.
 
@@ -44,7 +48,7 @@ When enough of the group or its vehicles have lost condition, available FNSH mem
 
 ### Zërat e Tiranës
 
-Open **Reportazh** during Free Protest. Pick a district in the album, choose **Nis reportazhin** and follow the ordinary route arrows. You can travel by kart. Park and walk the last few metres. The orange halo marks your first subject. **Hap kamerën** or **O** opens a first-person view. Drag to centre the subject, adjust the angle if prompted, and stand still until the shutter clicks. Follow the next cue for the second frame. You can also pan with J/L, tilt with I/K and zoom with pinch or +/−.
+Open **Reportazh** during Free Protest. Pick a district in the album, choose **Nis reportazhin** and follow the ordinary route arrows. Walk to the marked street. The orange halo marks your first subject. **Hap kamerën** or **O** opens a first-person view. Drag to centre the subject, adjust the angle if prompted, and stand still until the shutter clicks. Follow the next cue for the second frame. You can also pan with J/L, tilt with I/K and zoom with pinch or +/−.
 
 Each of the seven stories pairs two views of the gathering, Turi Press or the media van. Turi Press can face the player and raise his own phone during a take. Keep each scene centred for 1.25–1.75 seconds. Drifting or moving too quickly drains the recording meter. The map and pause menu freeze it. Closing the camera retains a completed first frame. Joining a gathering, changing routes or restarting drops an unfinished pair.
 
@@ -87,30 +91,19 @@ Start Free Protest. Turi starts at Piramida unless you change the optional **Sta
 
 1. **Complete a district** by holding local control, earning five Kit points, leading two calls, or combining one call with a successful rally ball pass or a scoring tag. A check appears beside each completed district. You can leave before finishing.
 2. **Walk out** with the stick or WASD. Cross either end of the gathering or a side street connected to the pavement. Walk into another gathering to join it automatically. Turi carries his velocity, view direction, equipment, rally ball and selected Kit across the transition. A small gap between entry and exit prevents repeated switches at the edge.
-3. **Districts** is optional. Choose a destination for a compass and gold arrows. A marked route lets you pass through intermediate gatherings without joining. Tap **Join** at the desired gathering, or **Walk freely** to return to automatic entry. A pending arrest temporarily prevents district changes.
+3. **Districts** is optional. Choose a destination for a compass and gold arrows. A marked route lets you pass through intermediate gatherings without joining. The current encounter stays live until the player walks out. Turi joins the selected gathering on foot when he enters its lane. **Walk freely** clears the pin. A pending arrest temporarily prevents district changes.
 
-Between gatherings you can move, sprint, change camera and pause. On foot, the upper left panel uses the same street or district name as the kart dashboard. It falls back to Tirana outside a named segment. Street activities, crowd encounters and Spectator resume at a gathering. Free Protest connects the original paths and Lana crossing to the shared central street snapshot. The street index covers 6,515 connected segments, including 134 links across mapped plaza paving. The 115 named streets connect to the original districts. Side exits work in both directions, including the paths beside Teatri, Bashkia and Piramida. The area ends at the boundaries of the central snapshot. Building interiors and the wider region remain scenery. On an unmarked walk the arrow suggests a nearby district. Its distance follows the connected path. The route can favour the original paths over shorter side streets.
+Between gatherings you can move, sprint, change camera and pause. The upper left panel shows the street or district name. It falls back to Tirana outside a named segment. Street activities, crowd encounters and Spectator resume at a gathering. Free Protest connects the original paths and Lana crossing to the shared central street snapshot. The street index covers 6,515 connected segments, including 134 links across mapped plaza paving. The 115 named streets connect to the original districts. Side exits work in both directions, including the paths beside Teatri, Bashkia and Piramida. The area ends at the boundaries of the central snapshot. Building interiors and the wider region remain scenery. On an unmarked walk the arrow suggests a nearby district. Its distance follows the connected path. The route can favour the original paths over shorter side streets.
 
 The groups at Dajti, Piramida and the other avenues stay visible as you leave or approach. During travel, the closest crowd uses the existing detailed rigs. More distant groups share their animation atlas. People continue moving, nearby vehicles retain their actual parking and service states and a passing car finishes its route when you join. Each self-contained group keeps its own clock. The active encounter runs at 60 Hz. Nearby background groups tick at 5–15 Hz according to distance. Outside the 245 m streaming radius their state sleeps until you return. Only the current gathering awards progress or resolves player contact.
 
 During one run, each district remembers completed calls, passes, tag score, cleared stars and claimed Cheer and Neon bonuses. Rejoining restores vehicle and drone condition. Turi keeps his gear, remaining Kit stock, health, armor, stamina, resolve and unspent sprint bonus. **Restart simulation** returns to the chosen starting district and clears the tour. Story progress stays in its own save.
 
-### Parked karts and patrols
+### Walking beyond the kerb
 
-Look for the steering wheel symbol. Tap **Drive kart** or press **M** near a kart. Each of the seven gathering areas starts with two karts. Another 152 parking places follow the mapped roads. The game reuses up to five visible kart models plus two pursuit vehicles. The player uses the existing Racing Aero model with the current Turi outfit and a seated pose. Within a run each kart remains at its last parked position in city coordinates.
+Free Protest allocates no player vehicles or parking prompts. The two FNSH support karts still use their own roster. Turi can walk on pavements, road surfaces and lawns inside the central map. The foot sweep checks mapped buildings, water, garden walls and hedges. Decks retain their crossing heights. Paths for traffic and staged photo walks keep their existing route network. A compass pin reconnects a walker on open ground to a visible route where one is available.
 
-| Action | Touch | Keyboard |
-| --- | --- | --- |
-| Drive and turn | Move the stick or hold Gas and steer | W and A/D |
-| Reverse | Pull the stick back | S |
-| Brake | Hold Brake | Space |
-| Look behind | Hold Rear | R |
-| Change view | Camera | V |
-| Park and leave the seat | Park & exit or Park & join | M |
-
-Pursuits alternate the kart driver between Shqiponja and Operacionalja. The second unit rotates through the existing sedan, van and hatchback. A short driving history guides both units through turns. Pulling clear earns a sprint bonus. An uninterrupted patrol stop ends the ride and returns Turi to walking. The on-foot patrol and Lancia challenge pause during driving. These are arcade vehicles constrained by the street surface. Ambient traffic has no physical crash response. Marchers make space as a kart passes. Water trucks retain their parking boundaries as you travel. Holding Rear lets you see the gathering you just left.
-
-The dashboard shows speed, street or gathering name, suggested route and patrol distances. Steer independently of looking. Follow view recentres after a drag. Orbit holds its angle. **Park & join** slows the kart, places Turi on the adjacent pavement and resumes the gathering on entry. A blocked exit leaves Turi seated. Restart resets all kart locations and pursuit state.
+See the [Toptani storefront sources](revolucion-toptani-frontages.md) and [park and café sources](tirana27-revolucion-park-frontages.md) for the photographed details and the artistic estimates.
 
 ### Encounters on foot
 
@@ -190,7 +183,7 @@ Open **Kit** in Free Protest. Use the left stick to move and drag **Vepro** to a
 | Llastiqe | 7 / C | The glowing arc carries a small chalk pebble. Like Guri, it can bounce once and registers only its first contact. |
 | Kristali | G | A festival capsule bursts into confetti at first contact. Tagging a visible truck adds a point and up to three layers of colour. People and shields stop the capsule safely. |
 | Flaka | 4 / N | A luminous glass flask breaks with a local burst and a glass and bass cue. In Free Protest a pavement landing creates a 5.5-second light ring. A vehicle or active bin carries a visual flare for up to nine seconds. A shield blocks the effect. Character health and armor stay intact. |
-| Fishekzjarrë | 5 / Y | Start with nine charges. Tap for twenty pulses over 3.6 seconds. Turi holds the long red-and-gold five-star festival prop with both hands. Drag to steer during the sequence. The whole display costs one charge and earns at most one point. |
+| Fishekzjarrë | 5 / Y | Start with nine charges. Tap for 24 pulses over 3.6 seconds, with six flight and burst shapes and eight colours. Turi holds the long red-and-gold five-star festival prop with both hands. Drag to steer during the sequence. The whole display costs one charge and earns at most one point. |
 | Stow | T | Free your hands for the rally ball. |
 
 **Enter** uses the selected item, **R** holds Guard and **Q** dodges. Llastiqe also works with a held Enter key. A failed gesture, lost focus or pause cancels preparation and retains stock. A released object keeps its own clock and resumes after a pause. Restart creates a new inventory. The bonus art challenge, cheers and galleries keep their existing inputs.
@@ -221,11 +214,11 @@ For a **Neon combo**, start the **Laser** light show with **6**. When **Zgjidh L
 
 A completed Kit action can invite nearby marchers with matching supplies. A cancelled action, an obscured view or a participant who needs to recover cannot start a group turn. Each marcher has two colour specialities, an individual inventory and independent stamina. Remaining supplies stay in that district when Turi goes for a walk. On the group display **në grup** shows who joined, **prekje** counts direct contacts and **pritje** counts blocks.
 
-- Regular actions have staggered animation starts. A fireworks turn lets up to three nearby marchers each spend one charge on six shared beats alongside Turi’s twenty. They follow the point seen when they joined. Turning the camera changes Turi’s own display.
+- Regular actions have staggered animation starts. A fireworks turn lets up to three nearby marchers each spend one charge on six shared beats alongside Turi’s 24. They follow the point seen when they joined. Turning the camera changes Turi’s own display.
 - During an active clash a rested marcher can lead one reprise. Reprises cannot recursively trigger new invitations. The street, visual contact, personal cooldown and per-item stock all matter.
 - Each contact produces its own visual and sound event. Each officer reacts once per group turn. A block consumes stamina. An accepted group tag can lower morale, trigger a short backward step and move the formation. Repeated tags cannot drain health or armor, inflate the score or hold someone indefinitely. The formation recovers as the group pressure subsides.
 - The shield pose is directional and uses preparation, raise, hold, lower and rest phases. The scaled guard used by contact tests drives the pose. Movement, a competing action or a stumble can interrupt it. Close rigs blend the supporting arm, torso and legs. Far rigs share sampled animation poses.
-- Contact audio uses a bounded mix of twelve voices. Flaka has a layered glass burst, echo and crackle. Nova alternates whistles and spatial pops. Chalk has a secondary tap and dust. The kart motor changes with speed and a separate cue follows the pursuit. Both loops stop when Turi leaves the seat, pauses or mutes the game. Misses, shield contacts and body contacts have different sounds. Reduced motion keeps the status and short contact cue.
+- Contact audio uses a bounded mix of twelve voices. Flaka has a layered glass burst, echo and crackle. Nova alternates whistles and spatial pops. Chalk has a secondary tap and dust. Misses, shield contacts and body contacts have different sounds. Reduced motion keeps the status and short contact cue.
 
 The [shared road surfaces](tirana-revolucion-shared-streets.md), [apartment details](tirana-balcony-life.md) and [café windows](tirana-espresso-windows.md) are shared with Racing. Their coverage figures describe the resident map data. Active detail is streamed near the camera.
 
@@ -429,7 +422,7 @@ The campaign is fiction set in 2027. Its election count, reporter, characters an
 
 Open `/games/tiranastreets?mode=revolucion`. Turi is still the playable character. The reporter with a yellow helmet is a separate instance of Turi with an independent skeleton, animation mixer, phone and head visibility. The near model prints PRESS directly onto the front and back of the original dark outfit. Its sewn straps and pockets are part of Turi’s base model. The extra reporter vest has been removed. Two other camera operators alternate between wider views and closer shots. They look at events including crowd contact, falls, people receiving help and weather. Filming is an animation and simulation state. The game does not save video or access the device camera.
 
-Each district keeps a separate crew, van, crowd and assistance count. A single press rig group renders at the nearest visible gathering. The van blocks walking, kart travel and line of sight. The main press rig switches to a cheaper model beyond 24 game units and returns inside 20. The other operators and the van reuse the existing street roster and vehicle geometry. The scarves, volunteer clothing, cameras and PRESS markings are original procedural geometry and materials. The volunteer body is the project's existing CC0 Quaternius female athlete. Missing optional model data falls back to the regular marcher rig with scarves.
+Each district keeps a separate crew, van, crowd and assistance count. A single press rig group renders at the nearest visible gathering. The van blocks walking and line of sight. The main press rig switches to a cheaper model beyond 24 game units and returns inside 20. The other operators and the van reuse the existing street roster and vehicle geometry. The scarves, volunteer clothing, cameras and PRESS markings are original procedural geometry and materials. The volunteer body is the project's existing CC0 Quaternius female athlete. Missing optional model data falls back to the regular marcher rig with scarves.
 
 ### Reading the street
 
@@ -488,7 +481,7 @@ Open **Districts** from an active gathering or while walking. The street map pau
 
 The seven labels use short leader lines to keep touch targets distinct. The small dots mark the actual gathering locations. The blue arrow shows the camera bearing with north up. The yellow line, lengths and first significant turn come from the same road graph as the compass. A side street first joins the connected central network. This is the in-game route and may differ from the shortest public street route. The two-dimensional map does not model temporary obstructions such as a parked vehicle.
 
-A single batch of up to nine arrows follows the street ahead, including turns and changes of height. A marked walk survives boarding a kart and parking along the way. Parking in the selected gathering restores the local scene. **Walk freely** still allows automatic entry without a selected destination. Routes and visits remain in the session and never update chapter saves.
+A single batch of up to nine arrows follows the street ahead, including turns and changes of height. A marked walk restores the selected gathering automatically when Turi enters it. **Walk freely** still allows automatic entry without a selected destination. Routes and visits remain in the session and never update chapter saves.
 
 ### Volunteer visits and regrouping
 
