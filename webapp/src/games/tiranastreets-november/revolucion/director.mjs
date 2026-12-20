@@ -1,3 +1,5 @@
+import { toptaniFocus, toptaniIndex } from './toptani.mjs';
+
 // The simulation owns the random stream. Rendering, camera motion and pauses
 // must never advance it. A queued event takes effect on the next fixed tick.
 export const eventNames = {
@@ -31,6 +33,8 @@ function choose(d, tension, metrics, action, count) {
 
 export function direct(session, request, dt) {
   const d = session.director, { metrics, agents } = session.crowd;
+  // A neighbouring district shares the player's config but owns its index.
+  const junction = session.mode==='free' && (session.index ?? session.config?.district)===toptaniIndex;
   d.age += dt;
   const override = session.mode === 'sandbox' && Object.hasOwn(eventNames, request);
   const breaking = d.age > 2 && session.tension > 89 && d.event !== 'clash' && d.event !== 'disperse';
@@ -41,7 +45,8 @@ export function direct(session, request, dt) {
     d.duration = (d.event === 'clash' ? 3 : 5) + random(d) * 4;
     d.count++;
     if (d.event === 'march' || d.event === 'arrival') {
-      d.target.z = d.focus.z < -49 ? -10 : d.focus.z - 9 - random(d) * 7;
+      d.target.z = junction ? toptaniFocus + random(d) * (-40 - toptaniFocus)
+        : d.focus.z < -49 ? -10 : d.focus.z - 9 - random(d) * 7;
       d.target.x = random(d) * 6 - 3;
     } else {
       d.target.x = d.focus.x;
@@ -51,6 +56,7 @@ export function direct(session, request, dt) {
   }
   // Keep participants gathered around the speaker during a call. The
   // event clock still runs and the march continues from the same spot.
+  if (junction) d.target.z = Math.max(toptaniFocus, Math.min(-40, d.target.z));
   if (session.calling) return change;
   const dx = d.target.x - d.focus.x, dz = d.target.z - d.focus.z;
   const ratio = Math.min(1, 1.65 * dt / Math.max(.001, Math.hypot(dx, dz)));

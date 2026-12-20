@@ -3,6 +3,8 @@ import { relayHoldSeconds, relayView, type startRelay } from './cityRelay.mjs';
 import { createStreetMarks } from './streetMarks';
 import { WalkingPavement } from '../WalkingPavement';
 import { createAidPost } from './aidPostView';
+import { createStreetRails } from './streetRails';
+import { toptaniIndex, toptaniRails } from './toptani.mjs';
 import { createSupplyView } from './streetSuppliesView';
 import { createDistrictFleet } from './districtFleet';
 import { visibleDistricts } from './districtLife.mjs';
@@ -197,6 +199,7 @@ function buildMarch(
   const shadeTemplate = vehicleShadow();
   const ambient = createAmbientCity(createPerson, shadeTemplate);
   const aidPost = createAidPost(createPerson);
+  let rails:ReturnType<typeof createStreetRails> | undefined;
   city.scene.add(ambient.group,aidPost.group);
   const fleet = createWaterFleet(shadeTemplate);
   const support = createSupportFleet(shadeTemplate);
@@ -357,6 +360,18 @@ function buildMarch(
     support.group.visible = nearbyFleet.group.visible = false;
     supplies.group.visible = false;
     const neighbours = visibleDistricts(march);
+    // Both approaches are fixed to the shared world. Entering a district
+    // rotates the street root but must not duplicate or move the barriers.
+    const atCorner = !!march.tour?.life && !intro && !previewRows && !previewTruck &&
+      (district===toptaniIndex || neighbours.some((r:{index:number})=>r.index===toptaniIndex));
+    if (atCorner && !rails) {
+      const d=districts[toptaniIndex];
+      rails=createStreetRails(toptaniRails);
+      rails.group.position.set(d.x,d.y,d.z);
+      rails.group.rotation.y=d.yaw;
+      city.scene.add(rails.group);
+    }
+    if (rails) rails.group.visible=atCorner;
     const remote=march.tour?.walking ? neighbours[0] : null;
     const crew=remote ? remote.distance<62 && remote.field.press :
       !march.tour?.walking && session?.field?.press;
@@ -1150,6 +1165,7 @@ function buildMarch(
     marks?.dispose();
     traffic?.dispose();
     aidPost.dispose();
+    rails?.dispose();
     ambient.dispose();
     props?.dispose();
     atmosphere.dispose();

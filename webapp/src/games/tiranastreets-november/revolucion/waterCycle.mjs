@@ -1,4 +1,5 @@
 import { parkingFor } from './streetLayout.mjs';
+import { toptaniIndex, toptaniPosts } from './toptani.mjs';
 
 // Arcade timing only. Each scheduled wave costs one full gauge.
 export const flowSeconds = 3;
@@ -29,7 +30,7 @@ export const drainSeconds = 5.4;
 export const pushSegments = 6;
 const ease = t => t * t * (3 - 2 * t);
 
-/** @typedef {'parked' | 'flow' | 'leaving' | 'refill' | 'returning' | 'draining' | 'offline'} TruckState */
+/** @typedef {'parked' | 'flow' | 'leaving' | 'refill' | 'returning' | 'supplying' | 'draining' | 'offline'} TruckState */
 
 // Parked scenery beyond the existing runs, [left depth, right depth].
 // The boulevard bays run parallel to the kerb. Leave the Dajti cycle
@@ -57,7 +58,7 @@ const gatheringBays = [
 ];
 
 /** @param {number} stage @param {number} [district] */
-export function createTrucks(stage, district = -1) {
+export function createTrucks(stage, district = -1, free = true) {
   const extra = stage === 0 ? reserveBays.get(district) : undefined;
   const bays = parkingFor(stage);
   const pair = stage === 0 ? gatheringBays[district] : undefined;
@@ -80,8 +81,15 @@ export function createTrucks(stage, district = -1) {
       x: side * (parallel ? 7.84 : 8.35), z: -depth, yaw: parallel ? Math.PI : Math.PI - side * .1
     });
   });
+  // Split the junction across two streets. The original fourth slot is
+  // retained in sandbox only. Each active water source still owns its model.
+  const fixedPost = free && stage===0 && district===toptaniIndex;
+  if (fixedPost) {
+    slots.length=toptaniPosts.length;
+    slots.forEach((slot,i)=>Object.assign(slot,toptaniPosts[i],{travelLimit:0}));
+  }
   return slots.map(bay => ({
-    ...bay, id: bay.model + (bay.reserveUnit ? '-2' : '-1'),
+    ...bay, fixedPost, id: bay.model + (bay.reserveUnit ? '-2' : '-1'),
     homeZ: bay.z, colour: 0, painted: false, energy: truckCapacity,
     formation: /** @type {{front:number,rear:number,goal:number,speed:number,holding:boolean}|null} */ (null),
     guardRun: /** @type {{span:number,start:number,progress:number,back:boolean}|null} */ (null),
@@ -143,7 +151,7 @@ export function nextTruck(trucks, previous) {
 }
 
 function leave(truck) {
-  truck.state = 'leaving';
+  truck.state = truck.fixedPost ? 'supplying' : 'leaving';
   truck.travelAge = 0;
   truck.water = 0;
 }
@@ -202,7 +210,7 @@ export function serviceTruck(t, remaining) {
   }
   const elapsed = serviceSeconds - remaining;
   t.water = 0;
-  if (t.reserveUnit || elapsed < serviceRestSeconds - 1e-8) {
+  if (t.reserveUnit || t.fixedPost || elapsed < serviceRestSeconds - 1e-8) {
     t.state = 'offline';
     t.z = t.exitZ;
     t.travelAge = 0;
@@ -243,6 +251,17 @@ export function moveTrucks(trucks, dt) {
       continue;
     }
     truck.travelAge += dt;
+    // A fixed post has no safe reversing lane around the corner. Retain
+    // the body, collision and normal service duration throughout resupply.
+    if (truck.state==='supplying') {
+      truck.water = Math.min(1,truck.travelAge/(refillSeconds+2*travelSeconds));
+      if (truck.water>=1-1e-8) {
+        truck.state='parked';
+        truck.water=1;
+        truck.flowAge=truck.travelAge=0;
+      }
+      continue;
+    }
     if (truck.state === 'refill') {
       truck.water = Math.min(1, truck.travelAge / refillSeconds);
       if (truck.water >= 1) {

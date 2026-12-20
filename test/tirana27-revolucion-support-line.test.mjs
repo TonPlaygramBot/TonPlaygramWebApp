@@ -55,7 +55,7 @@ test('the same vehicles and moving FNSH back up together, hold, then return with
 });
 
 test('a single injury is local, a depleted line falls back, and service supersedes the retreat',()=>{
-  const s=game(4), c=s.session.crowd, f=frame(s);
+  const s=game(1), c=s.session.crowd, f=frame(s);
   const crew=c.agents.filter(a=>a.unit==='fnsh');
   crew[0].duel.health=30;
   stepLine(c,f,1);
@@ -65,7 +65,7 @@ test('a single injury is local, a depleted line falls back, and service supersed
   stepLine(c,f,0);
   assert.equal(c.line.time,0);
   stepLine(c,f,.25);
-  assert.equal(c.line.gate.name,'Kuvendi');
+  assert.equal(c.line.gate.name,'Kryeministria');
   assert.equal(crew[1].fallingBack,false);
   const t=s.trucks[1];
   assert.ok(t.guardRun);
@@ -87,7 +87,7 @@ test('the bounded rollback replays at different refresh rates in all seven playe
       for(let j=0;j<hz*9;j++) clock(1/hz,dt=>stepLine(c,f,dt));
       assert.ok(c.line.gate.name);
       for(const t of s.trucks) {
-        if(t.reserveUnit) assert.equal(t.z,t.homeZ);
+        if(t.reserveUnit || t.fixedPost) assert.equal(t.z,t.homeZ);
         else assert.ok(t.z<t.homeZ && t.homeZ-t.z<=refillSpan(t));
       }
       return [c.line.time,...s.trucks.map(t=>t.z)];

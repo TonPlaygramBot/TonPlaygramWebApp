@@ -57,7 +57,7 @@ export function createCameraBoom() {
       const room=Math.min(1,Math.max(0,(depth-levelDepth)/.42));
       probe.y=pivot.y+(height<0 && depth>=levelDepth ? height*room : Math.max(height,lift));
       return (walking || !cameraBlocked(march,pivot,probe,pad)) &&
-        clearDistrictView(district,pivot,probe,pad);
+        clearDistrictView(district,pivot,probe,pad,walking && !!march.tour.ride);
     }
 
     const wanted=Math.max(size,minimumBoom);

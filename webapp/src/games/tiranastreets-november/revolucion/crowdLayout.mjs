@@ -37,12 +37,16 @@ export function bayWeight(focus, truck) {
   return Math.max(0,Math.min(1,(focus.z-truck.z-.75)/2));
 }
 
-// Stay on the street side of the front door. The parked models use
-// different insets at each gathering, as do the parallel boulevard bays.
+// At the junction the nearer attendant stands on the outside of the
+// forward cab. The other stays within the walkable lane by the branch.
 export function attendantX(truck) {
-  // At Toptani the pedestrian strip is on the inner side of the trees.
+  if (truck.fixedPost) return truck.x<0 ? truck.x-2.3 : Math.min(7.9,truck.x-4.7);
   const limit=Math.abs(truck.x)>10 ? 8.1 : 6.02;
   return Math.sign(truck.x)*Math.min(limit,Math.abs(truck.x)-3.04);
+}
+
+export function attendantZ(truck) {
+  return truck.z + (truck.fixedPost && truck.x<0 ? 2.5 : .82);
 }
 
 // Moving the initial feet also moves the stride sampler. Keep the original
@@ -51,9 +55,9 @@ export function startAtBay(a,truck,agents) {
   const x=attendantX(truck);
   // A cab now shares the depth of the front row. Use the first open
   // place along its side, retaining the same lateral walking clearance.
-  const offset=[.82,.32,-.18,-.68,-1.18,-1.68,1.32,1.82].find(dz=>
+  const offset=truck.fixedPost ? undefined : [.82,.32,-.18,-.68,-1.18,-1.68,1.32,1.82].find(dz=>
     agents.every(b=>a===b || (x-b.x)**2+(truck.z+dz-b.z)**2>.81**2));
-  const z=truck.z+(offset ?? .82);
+  const z=offset===undefined ? attendantZ(truck) : truck.z+offset;
   a.x=a.nearX=a.goal.x=a.lineGoal.x=a.motion.x=x;
   a.z=a.nearZ=a.goal.z=a.lineGoal.z=a.motion.z=z;
 }

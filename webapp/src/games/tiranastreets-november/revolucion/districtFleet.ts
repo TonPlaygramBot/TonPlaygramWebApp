@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { districts } from './cityWalk.mjs';
-import { createTruckLayBys, kuvendiDistrict, truckOnStreet } from './truckStreet.mjs';
+import { createKalajaPaving, createTruckLayBys, kuvendiDistrict, truckOnStreet } from './truckStreet.mjs';
 import type { VanState } from './parkedVan.mjs';
 import type { createWaterFleet } from './waterFleet';
 import type { createSupportFleet } from './supportFleet';
@@ -21,7 +21,6 @@ type Frame = Pick<Street, 'x'|'y'|'z'|'yaw'>;
 // never enter the shared simulation, so cannot supply water or make contact.
 export const districtParking: ReadonlyMap<number,readonly Vehicle[]> = new Map<number,readonly Vehicle[]>([
   [1, [{model:'white',x:-17.5,z:-37,yaw:Math.PI}, {model:'white',x:-17.5,z:-47,yaw:Math.PI}]],
-  [4, [{model:'black',x:14.3,z:-64,yaw:Math.PI}]],
   [5, [{model:'black',x:-13.3,z:-26,yaw:Math.PI}, {model:'black',x:-13.5,z:-62,yaw:0}]]
 ]);
 const origin = {x:0,y:0,z:0,yaw:0};
@@ -106,6 +105,7 @@ export function createDistrictFleet(
 
   let staticDistrict: number | undefined;
   let paving: ReturnType<typeof createTruckLayBys> | undefined;
+  let promenade: ReturnType<typeof createKalajaPaving> | undefined;
   function update(streets: readonly Street[], eye: THREE.Vector3, elapsed: number, calm: boolean, travelling = false, activeDistrict = -1) {
     if (disposed) return;
     // The host hides this group at the start of each frame. A district with
@@ -123,6 +123,8 @@ export function createDistrictFleet(
     if (bays) {
       if (!paving) {
         paving = createTruckLayBys();
+        promenade = createKalajaPaving();
+        paving.mesh.add(promenade.mesh);
         group.add(paving.mesh);
       }
       paving.mesh.visible = true;
@@ -180,6 +182,7 @@ export function createDistrictFleet(
       group.removeFromParent();
       group.clear();
       paving?.dispose();
+      promenade?.dispose();
       for (const mesh of batches) mesh.dispose();
       lampFinish.dispose();
     }

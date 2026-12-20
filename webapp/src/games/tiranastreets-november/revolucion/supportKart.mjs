@@ -5,6 +5,7 @@ import { debit } from './impactCost.mjs';
 import { noteIncident } from './recovery.mjs';
 import { contactResponse } from './playerResponse.mjs';
 import { kerbZ } from './vanBoarding.mjs';
+import { toptaniIndex } from './toptani.mjs';
 import { capsuleRestY, launchKartMist, mistRadius, signalDuration } from './mistLight.mjs';
 
 // A small return shuttle for the first-aid team. The entrance bay ends
@@ -27,7 +28,7 @@ function shuttleStop(trucks,van) {
   }
   // Toptani's medical door opens across the approach to the truck.
   // Leave the stretcher and its two escorts a clear path to the kerb.
-  if (van?.district===4) stop=Math.max(stop,kerbZ(van)+2.65);
+  if (van?.district===toptaniIndex) stop=Math.max(stop,kerbZ(van)+2.65);
   return Math.min(home,stop);
 }
 
@@ -43,8 +44,8 @@ function patrolKart(kind,x,z) {
     round:{active:false,x:0,y:0,z:0,vx:0,vy:0,vz:0,life:0}};
 }
 
-export function createSupportKarts(z=-16) {
-  return [patrolKart('gas',-4.3,z),patrolKart('rubber',5.3,z)];
+export function createSupportKarts(z=-16, junction=false) {
+  return [patrolKart('gas',junction ? -5.8 : -4.3,z),patrolKart('rubber',5.3,z)];
 }
 
 // World position of the passenger's release hand or launcher end. The
@@ -287,8 +288,11 @@ function patrol(s,dt) {
         a.visible!==false && !a.rush && !s.trucks[a.bayIndex]?.reserveUnit && !a.duel.withdraw)
       rear=Math.min(rear,a.z);
   }
-  const goal=Math.max(-69,Math.min(director.focus.z-5.5,rear-2.55));
-  const pair=field.supportKarts ??= createSupportKarts(goal);
+  // At the corner both karts stay behind the two fixed posts. Following
+  // a moving row here would drive the right kart across the side exit.
+  const junction=s.tour.district===toptaniIndex;
+  const goal=junction ? -57.8 : Math.max(-69,Math.min(director.focus.z-5.5,rear-2.55));
+  const pair=field.supportKarts ??= createSupportKarts(goal,junction);
   const hold=!Number.isFinite(rear) || crowd.line?.time>0 || s.contact.risk || s.contact.respite ||
     director.event==='calm' || director.event==='disperse' ||
     camera.kind==='spectator' || camera.kind==='overview';

@@ -1,5 +1,7 @@
 import { createStreets } from './openStreets.mjs';
 import { routeFor } from './route.mjs';
+import { railFrames, railHit, slideRails } from './railCollision.mjs';
+import { toptaniIndex, toptaniPosts } from './toptani.mjs';
 
 // Authored in CityRenderer metres, following the game's centralWorld streets
 // and plazas. Each local -Z axis runs down the playable length of the street.
@@ -38,6 +40,7 @@ function connect(width, ...points) {
 }
 
 const [square, pyramid, park, theatre, toptani, hall] = districts;
+const streetRails=railFrames(toptani);
 const ahead = (i, metres) => toWorld(i, { x: 0, z: -metres });
 const ends = districts.map((_, i) => ahead(i, 75));
 const promenade = ends[5], crossing = ahead(4, 51.1);
@@ -98,7 +101,15 @@ const corridors=paths.map(corridor);
 // A short pedestrian spur, excluded from the vehicle network, traffic
 // seeds and district route graph. It rejoins the park boulevard at x=7.
 const firstAidPath=corridor({width:3.6,a:toWorld(2,{x:7,z:-32.8}),b:toWorld(2,{x:18.4,z:-32.8,y:-.03})});
-const walks=[...corridors,firstAidPath];
+// The rounded end of the Kalaja lay-by goes beyond the old straight
+// walking strip. Keep it open to visitors without routing traffic into it.
+const sidePost=toptaniPosts[1];
+const apronEnd=d=>toWorld(toptaniIndex,{
+  x:sidePost.x+d*Math.sin(sidePost.yaw),z:sidePost.z+d*Math.cos(sidePost.yaw)
+});
+const kalajaBay=corridor({width:4.8,a:apronEnd(-2.4),b:apronEnd(2.4)});
+const driveways=[...corridors,kalajaBay];
+const walks=[...driveways,firstAidPath];
 
 /** @type {ReturnType<typeof createStreets> | undefined} */
 let openNetwork;
@@ -110,11 +121,13 @@ function network() {
 
 // Keep this read-only. Entering the existing open street session creates
 // the network; a camera query must never build it or modify the route.
-export function clearDistrictView(index,from,to,pad) {
-  if (!openNetwork || !districts[index]) return true;
+export function clearDistrictView(index,from,to,pad,travel=false) {
+  if (!districts[index]) return true;
   const d=districts[index], c=Math.cos(d.yaw), s=Math.sin(d.yaw);
-  return openNetwork.cameraClear(d.x+c*from.x+s*from.z,d.z-s*from.x+c*from.z,
-    d.x+c*to.x+s*to.z,d.z-s*to.x+c*to.z,pad);
+  const x=d.x+c*from.x+s*from.z, z=d.z-s*from.x+c*from.z;
+  const endX=d.x+c*to.x+s*to.z, endZ=d.z-s*to.x+c*to.z;
+  if (travel && railHit(streetRails,x,d.y-toptani.y+from.y,z,endX-x,to.y-from.y,endZ-z,pad)) return false;
+  return !openNetwork || openNetwork.cameraClear(x,z,endX,endZ,pad);
 }
 
 export function openParking() {
@@ -176,7 +189,7 @@ export function gatheringAt(index, position, skipOrigin = false) {
 // Moving diagonally into a kerb keeps the component along the pavement.
 function constrain(p, open = false, fromX = p.x, fromZ = p.z, limitSq = Infinity, pedestrian = true) {
   let best = Infinity, x = p.x, z = p.z, y = p.y;
-  for (const edge of open && pedestrian ? walks : corridors) {
+  for (const edge of !open ? corridors : pedestrian ? walks : driveways) {
     const { a, b, dx, dz, radius } = edge;
     const t = projection(p, edge);
     const rx = p.x - a.x - t * dx, rz = p.z - a.z - t * dz;
@@ -227,6 +240,7 @@ export function walkCity(index, from, to, open = false, pedestrian = true) {
     p.x += dx;
     p.z += dz;
     constrain(p, open, x, z, limitSq, pedestrian);
+    if (open) slideRails(p,x,z,streetRails,pedestrian ? .34 : .78);
   }
   return toLocal(index, p);
 }

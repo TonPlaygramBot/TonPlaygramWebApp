@@ -1,3 +1,5 @@
+import { hasRails, localRails, railHit } from './railCollision.mjs';
+
 // Ambient bins share the fixed campaign clock, never the rendering clock.
 // One off-centre row leaves an uninterrupted central path and a second
 // passage beside it even at the narrowest vehicle bay (x = ±6.05).
@@ -48,6 +50,9 @@ function reserved(s,b) {
 
 function available(s,b) {
   const mist=s.starMist;
+  // Leave a body-width aisle between a bin and the rail. Try the next
+  // candidate in the usual seeded order, including for a three-bin row.
+  if (hasRails(s) && railHit(localRails,b.x,1,b.z,0,0,0,halfDepth+2*body)) return false;
   return !reserved(s,b) && !close(b,s.player,2.25) && !close(b,s.cheer,2.5) &&
     !s.gearPickups.some(p=>close(b,p,2.35)) && !close(b,mist.glove,2.35) &&
     !mist.stars.some(p=>close(b,p,2.85));

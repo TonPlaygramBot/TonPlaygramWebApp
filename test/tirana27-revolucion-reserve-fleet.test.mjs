@@ -12,13 +12,13 @@ import {
   createTrucks, moveTrucks, nextTruck, previewTrucks, refillSpan, retireTruck, supplyWave
 } from '../webapp/src/games/tiranastreets-november/revolucion/waterCycle.mjs';
 
-const paired = [0, 1, 4, 5];
+const paired = [0, 1, 5];
 test('sessions choose the local fleet without carrying festival markings into a restart, story or practice', () => {
   for (const mode of ['free','sandbox']) {
     for (const district of districts.keys()) {
       const config = {...preset(mode), district};
       const first = begin(0, false, config);
-      assert.deepEqual(first.trucks, createTrucks(0, district));
+      assert.deepEqual(first.trucks, createTrucks(0, district, mode==='free'));
       first.trucks[0].colour = 3;
       assert.ok(begin(0, false, config).trucks.every(t => !t.colour));
     }
@@ -31,10 +31,10 @@ test('sessions choose the local fleet without carrying festival markings into a 
 test('reserve counts match available bays and the gallery keeps its original pair', () => {
   for (const i of districts.keys()) {
     const trucks = createTrucks(0, i);
-    assert.equal(trucks.length, paired.includes(i) ? 4 : i === 2 ? 3 : 2);
+    assert.equal(trucks.length, paired.includes(i) ? 4 : i === 2 || i === 4 ? 3 : 2);
     assert.equal(new Set(trucks.map(t => t.id)).size, trucks.length);
     assert.deepEqual(trucks.map(t => t.model), paired.includes(i)
-      ? ['black', 'white', 'white', 'black'] : i === 2 ? ['black', 'white', 'black'] : ['black', 'white']);
+      ? ['black', 'white', 'white', 'black'] : i === 2 ? ['black', 'white', 'black'] : i === 4 ? ['black','white','white'] : ['black', 'white']);
     assert.equal(trucks.filter(t => !t.reserveUnit).length, 2);
   }
   for (let stage = 0; stage < 5; stage++) {
@@ -70,13 +70,14 @@ test('each full vehicle footprint and visible refill run fits the city with a cl
       const c = Math.cos(truck.yaw), s = Math.sin(truck.yaw);
       const span = refillSpan(truck);
       const other = trucks.find(t => t !== truck && t.x * truck.x > 0);
-      if (other) assert.ok(Math.abs(truck.homeZ - span - other.homeZ) > 8);
+      if (other) assert.ok(Math.hypot(truck.x-other.x,truck.homeZ-span-other.homeZ)>8);
       for (let travel = 0; travel <= span; travel += .5) {
         for (let dx = -1.28; dx <= 1.28; dx += .64) {
           for (let dz = -3.5; dz <= 3.5; dz += .5) {
             const x = truck.x + c * dx + s * dz;
             const z = truck.z - travel - s * dx + c * dz;
-            assert.ok(Math.abs(x) > 6.5);
+            // The Bush cab is on the carriageway itself. The centre footpath stays clear.
+            assert.ok(Math.abs(x) > (district===4 ? .5 : 6.5));
             assert.equal(collide(toWorld(district, {x,z}), .15), false, district + ' · ' + truck.id);
           }
         }
@@ -84,8 +85,8 @@ test('each full vehicle footprint and visible refill run fits the city with a cl
       for (let z = truck.z - 6; z <= truck.z + 6; z += .125) {
         const p = { x: Math.sign(truck.x) * 9, z };
         keepInLane(p, 0, trucks);
-        const u = (p.x - truck.x)*c - (z - truck.z)*s;
-        const v = (p.x - truck.x)*s + (z - truck.z)*c;
+        const u = (p.x - truck.x)*c - (p.z - truck.z)*s;
+        const v = (p.x - truck.x)*s + (p.z - truck.z)*c;
         assert.ok(Math.hypot(Math.max(0, Math.abs(u)-1.28), Math.max(0, Math.abs(v)-3.5)) >= .45);
         for (const x of [-6,0,6]) {
           const centre = {x,z};

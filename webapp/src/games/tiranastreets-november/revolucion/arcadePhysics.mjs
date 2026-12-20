@@ -1,5 +1,6 @@
 import { custodyBayFor, vanBayFor, supportRange } from './parkedVan.mjs';
 import { unavailableOfficer } from './evacuation.mjs';
+import { hasRails, localRails, railHit } from './railCollision.mjs';
 
 // All tests run in the march's local frame. A sweep spans exactly one simulation
 // tick. Times are fractions of the segment, including contacts at both ends.
@@ -98,7 +99,15 @@ function trace(s, from, to, r, authorId, camera = false, stone = false) {
   const first=!!fleet && (camera || authorId===-1 && (px-medical.x)**2+(pz-medical.z)**2<supportRange**2);
   const second=!!fleet?.custody && (camera || authorId===-1 && (px-transfer.x)**2+(pz-transfer.z)**2<supportRange**2);
   const left=first || second && transfer.x<0, right=second && transfer.x>0;
-  const side = Math.min(edge((right ? 14.5 : 8.7) - r - x, dx), edge((left ? 14.5 : 8.7) - r + x, -dx));
+  const rails=hasRails(s);
+  let rightEdge=right ? 14.5 : 8.7;
+  if (rails && authorId===-1) {
+    // The seven-metre Kalaja walk crosses the kerb at z=-52.95. Let the
+    // aim ray and subsequent throws reach the parked cab in that opening.
+    const curb=edge(8.7-r-x,dx);
+    if (x>8.7 || curb!==miss && Math.abs(z+dz*curb+52.95)<3.5) rightEdge=17;
+  }
+  const side = Math.min(edge(rightEdge - r - x, dx), edge((left ? 14.5 : 8.7) - r + x, -dx));
   // The sliding door can straddle the entrance line. Once a token
   // crosses the kerb, allow its full radius to reach that visible pane.
   let entrance=edge(3-r-z,dz);
@@ -111,6 +120,15 @@ function trace(s, from, to, r, authorId, camera = false, stone = false) {
     else nz = Math.sign(dz);
   }
   // Opaque scenery, including for line-of-sight and camera probes.
+  if (rails) {
+    const hit=railHit(localRails,x,y,z,dx,dy,dz,r);
+    if (hit && hit.t<t) {
+      t=hit.t;
+      material='metal';
+      nx=hit.nx;
+      nz=hit.nz;
+    }
+  }
   const media = s.session?.field?.press.van;
   if (media && Math.max(x, x + dx) + r >= media.x - media.halfWidth) {
     const {x:bx,z:bz,halfWidth:w,halfDepth:d}=media;
@@ -288,4 +306,11 @@ export function clearPath(s, from, to) {
 // can follow Turi beyond them without losing the solid vehicle/panel tests.
 export function cameraBlocked(s,from,to,radius) {
   return trace(s,from,to,radius,null,true)!==null;
+}
+
+// The Kalaja connector is outside the movement strip. Check the elevated
+// water outlet against actual solids on either side of that seam.
+export function clearOutlet(s,person,truck) {
+  const hit=trace(s,{x:person.x,y:1.25,z:person.z},{x:truck.x,y:2.8,z:truck.z},0,null,true);
+  return hit?.vehicle!=null && s.trucks[hit.vehicle]===truck;
 }

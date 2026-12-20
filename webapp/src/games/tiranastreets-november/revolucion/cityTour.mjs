@@ -17,6 +17,7 @@ import { resetObstacles } from './streetObstacles.mjs';
 import { stepCamera, turnCamera } from './sessionCamera.mjs';
 import { keepInLane } from './streetLayout.mjs';
 import { createTrucks } from './waterCycle.mjs';
+import { toptaniIndex } from './toptani.mjs';
 
 export function supportsWalk(config) {
   return !!config && (config.mode === 'free' || (config.mode === 'sandbox' && !config.practice));
@@ -25,6 +26,7 @@ export function supportsWalk(config) {
 // A venue changes the opening crowd beat and the seeded simulation, never
 // the geometry or saved chapter. The original square keeps its original seed.
 const parked = districts.map((_, i) => createTrucks(0, i));
+const sandboxCorner = createTrucks(0,toptaniIndex,false);
 const wrap = yaw => Math.atan2(Math.sin(yaw), Math.cos(yaw));
 
 export function tourConfig(config) {
@@ -36,7 +38,8 @@ export function tourConfig(config) {
 export function startTour(session, seed) {
   if (!supportsWalk(session?.config)) return null;
   const district = session.config.district ?? 0;
-  opening(session.director,district);
+  opening(session.director,district,session.mode==='free');
+  if (session.mode==='free' && district===toptaniIndex) session.target.z=session.director.focus.z+2.4;
   return {
     report:session.mode==='free' ? createReportage() : null,
     contest:session.mode==='free' ? startContest(districts.length) : null,
@@ -251,10 +254,10 @@ function enter(s, create, i, automatic) {
   const u = s.session, p = toLocal(i, toWorld(t.district, s.player));
   // Wait for clearance alongside a parked vehicle. Joining at a point
   // inside its collider would snap Turi sideways on the following tick.
-  const x = p.x;
+  const x = p.x, z = p.z;
   const record = t.life?.records[i];
-  keepInLane(p,0,record?.trucks ?? parked[i]);
-  if (x !== p.x) return false;
+  keepInLane(p,0,record?.trucks ?? (!t.life && i===toptaniIndex ? sandboxCorner : parked[i]));
+  if (x !== p.x || z !== p.z) return false;
   stopReport(s);
   const next = create(0, false, {...u.config, seed:t.seed, district:i});
   const live = next.session;

@@ -23,6 +23,7 @@ import { civicChapter, civicRadius, civicRoute, startCivic, stepCivic } from './
 import { cheerItem, startCheerPickup, stepCheer } from './cheer.mjs';
 import { armorCapacity, blurFactor, gearFor, hasBonus, mistFactor, staggerFactor } from './gear.mjs';
 import { keepInLane } from './streetLayout.mjs';
+import { hasRails, slideRails } from './railCollision.mjs';
 import { createTrucks, flowSeconds, moveTrucks, nextTruck, patchDistanceSquared, retireTruck, supplyWave, waterContact } from './waterCycle.mjs';
 import { neonActive, startNeon, stepNeon } from './neon.mjs';
 
@@ -156,7 +157,7 @@ export function begin(stage, bonus = false, config = null) {
     player: { x: 0, z: 0, vx: 0, vz: 0, custodyPose:/** @type {import('./custody.mjs').CustodyPose|null} */(null) },
     companion: !bonus && stage === 1 ? { x: 1.5, z: 1, lost: false, moving: false } : null,
     resolve: 100, stamina: 100, boost: 0, stagger: 0, blur: 0, sprinting: false,
-    trucks: bonus ? [] : createTrucks(stage, session && !session.config.practice ? session.config.district ?? 0 : undefined), previousTruck: '', waveRetry: 0, wet: 0, patrolAge: -1,
+    trucks: bonus ? [] : createTrucks(stage, session && !session.config.practice ? session.config.district ?? 0 : undefined, session?.mode==='free'), previousTruck: '', waveRetry: 0, wet: 0, patrolAge: -1,
     clash: startClash(), view: startView(), contact, duel, resistTapped: false, resistHeld: false,
     slip: { age: -1, x: 0, z: 0 }, feedback: createResponse(),
     gearPickups: bonus ? [] : gearFor(stage, !!session),
@@ -307,6 +308,7 @@ function walk(s, input, dt) {
   const previousX = p.x, previousZ = p.z;
   p.x += p.vx * dt;
   p.z += p.vz * dt;
+  if (hasRails(s)) slideRails(p,previousX,previousZ);
   if (s.tour && tryLeave(s, previousX, previousZ)) return;
   p.z = clamp(p.z, -72, 3);
   if (s.civic) {

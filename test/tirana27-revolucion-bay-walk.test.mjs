@@ -4,6 +4,7 @@ import { begin, step } from '../webapp/src/games/tiranastreets-november/revoluci
 import { preset } from '../webapp/src/games/tiranastreets-november/revolucion/session.mjs';
 import { stepCrowd } from '../webapp/src/games/tiranastreets-november/revolucion/crowdSim.mjs';
 import { fixedClock, tick } from '../webapp/src/games/tiranastreets-november/revolucion/fixedClock.mjs';
+import { toptaniIndex } from '../webapp/src/games/tiranastreets-november/revolucion/toptani.mjs';
 
 function start(count = 30, district = 0, mode = 'free') {
   const s = begin(0,false,{...preset(mode),count,district});
@@ -30,6 +31,19 @@ test('Free Protest reuses a small part of the live cast at parked vehicles in al
     const visitors = actors.filter(a=>a.bayIndex>=0);
     assert.equal(actors.length,count);
     assert.ok(actors.some(a=>a.unit==='fnsh' && a.bayIndex<0));
+    if(district===toptaniIndex) {
+      // Only the two permanent attendants work the separate fixed posts.
+      assert.equal(visitors.length,0);
+      const crew=actors.filter(a=>a.attendingBay);
+      assert.deepEqual(crew.map(a=>a.fleetSlot).sort(),[0,1]);
+      for (const a of crew) {
+        assert.equal(a.unit,'fnsh');
+        assert.equal(s.duel.actors[a.id],a);
+        const t=s.trucks[a.fleetSlot];
+        assert.ok(t.fixedPost && t.state==='parked' && a.x*t.x>0);
+      }
+      continue;
+    }
     assert.ok(visitors.length>0 && visitors.length<=2);
     assert.equal(new Set(visitors.map(a=>a.bayIndex)).size,visitors.length);
     for (const a of visitors) {
