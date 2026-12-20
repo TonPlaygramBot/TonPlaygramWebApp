@@ -61,10 +61,13 @@ export function createCityMarkers() {
       const at = toLocal(t.district, districts[i]);
       const d = Math.hypot(p.x-at.x,p.z-at.z);
       if (d < range) { closest = i; range = d; }
-      base.visible = light.visible = d < 130;
-      if (!base.visible) return;
-      light.visible = d > 5;
-      base.material = light.material = t.destination === i ? yellow : mint;
+      const selected = t.destination === i;
+      // Free Protest tours have a district contest. The gold gem and
+      // arrows still mark the destination without the ground circle.
+      base.visible = d < 130 && !(selected && t.contest);
+      light.visible = d < 130 && d > 5;
+      if (d >= 130) return;
+      base.material = light.material = selected ? yellow : mint;
       base.position.set(at.x,at.y+.075,at.z);
       light.position.set(at.x,at.y+3.4+(calm ? 0 : .18*Math.sin(time*2)),at.z);
       if (!calm) light.rotation.y = time;

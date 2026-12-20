@@ -802,7 +802,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
         remaining--;
       }
     }
-    rings.visible = rings.count > 0;
+    rings.visible = s.mode !== 'free' && rings.count > 0;
     if (rings.visible) rings.instanceMatrix.needsUpdate = true;
     batches.flush();
     marker.visible = !travelling && !first && (s.crowd.metrics.nearby >= 3 || s.camera.kind === 'overview' ||

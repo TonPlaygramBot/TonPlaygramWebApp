@@ -31,7 +31,7 @@ export function OriginalGear({ march, disabled, choose }: {
       <button disabled={disabled} aria-keyshortcuts="6" onClick={() => choose('laser')}><ScanLine />Laser</button>
       <button disabled={disabled} aria-keyshortcuts="7" onClick={() => choose('paintball')}><PebbleIcon />Llastiqe</button>
     </div>
-    <h3>Pickups <span>Walk over the rings</span></h3>
+    <h3>Pickups <span>Walk up to the equipment</span></h3>
     <ul>
       {march.gearPickups.map(p => {
         const covered = march.equipped.motorbike && coveredByMotorbike(p.id);

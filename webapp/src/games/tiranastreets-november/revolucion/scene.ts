@@ -29,8 +29,9 @@ import { createPatrolScene } from './patrolScene';
 import { createRainStreet } from './rainStreet';
 import { createStepSpray } from './stepSpray';
 import { createCrowdWater } from './crowdWater';
-import { hasFoam, previewBreakdown, previewStep, previewTrucks, slickScale } from './waterCycle.mjs';
-import { createFootRipples, createWeatherEffects } from './weatherEffects';
+import { previewBreakdown, previewStep, previewTrucks } from './waterCycle.mjs';
+import { createFootRipples } from './weatherEffects';
+import { createHazardView, createRallyRings, disc } from './groundMarkers';
 import { keepInLane } from './streetLayout.mjs';
 import { assemblyZ } from './formation.mjs';
 import { createOfficerGroup } from './officerGroup';
@@ -41,7 +42,7 @@ import { CityRenderer } from '../renderer';
 import { environmentAt } from '../../tirana-environment/weatherCore.mjs';
 import { loadCrowd, createDrone, poseDrone } from './cast';
 import { createAmbientCity } from './ambientCity';
-import { begin, effects, goal, radius, distance, prints, slipDuration } from './campaign.mjs';
+import { begin, goal, radius, distance, prints, slipDuration } from './campaign.mjs';
 import { loadTuri } from './turi';
 import { loadPolice } from './police';
 import { routeFor } from './route.mjs';
@@ -65,19 +66,6 @@ import { civicRadius } from './civicMission.mjs';
 type March = ReturnType<typeof begin>;
 const gold = 0xffd351;
 const mint = 0x51f3c6;
-
-function disc(parent: THREE.Object3D, color: number, opacity: number, inner = 0) {
-  const mesh = new THREE.Mesh(
-    new THREE.RingGeometry(inner, 1, 56).rotateX(-Math.PI / 2),
-    // The square and road decals already bias their depth toward the camera.
-    new THREE.MeshBasicMaterial({
-      color, transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3
-    })
-  );
-  mesh.position.y = .055;
-  parent.add(mesh);
-  return mesh;
-}
 
 // Keep the shadows soft on the mobile renderer without enabling a full shadow pass.
 function vehicleShadow() {
@@ -120,40 +108,6 @@ function poster(index: number) {
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map, depthWrite: false }));
   sprite.scale.setScalar(.95);
   return sprite;
-}
-
-function createEffect(scene: THREE.Group) {
-  const group = new THREE.Group();
-  const weather = createWeatherEffects();
-  scene.add(group);
-  group.add(weather.group);
-  const edge = disc(group, 0xffffff, 1, .96);
-  const area = disc(group, 0xffffff, .35);
-  const core = disc(group, 0xffffff, .93, .88);
-  core.position.y = .105;
-  return {
-    update(h: March['hazards'][number] | undefined, time: number, reducedMotion: boolean) {
-      group.visible = !!h;
-      if (!h) return;
-      const effect = effects[h.type];
-      const warning = h.age < 0;
-      const color = warning ? 0xff5447 : effect.color;
-      group.position.set(h.x, .03, h.z);
-      edge.material.color.setHex(color);
-      area.material.color.setHex(color);
-      edge.scale.set(effect.width, 1, effect.depth);
-      area.scale.copy(edge.scale);
-      core.visible = h.type === 'water' && (warning || hasFoam(h.age));
-      core.scale.set(effect.width * slickScale, 1, effect.depth * slickScale);
-      core.material.color.setHex(warning ? 0xffa34e : 0xffffff);
-      area.material.opacity = warning ? .21 + (reducedMotion ? 0 : .11 * Math.sin(time * 9)) : .14;
-      weather.group.visible = !warning;
-      if (!warning) weather.update(h.type, h.age, reducedMotion);
-    },
-    dispose() {
-      weather.dispose();
-    }
-  };
 }
 
 // Keep a single city and one set of rigs alive through retries and chapter changes.
@@ -297,21 +251,14 @@ function buildMarch(
       landingShade.rotation.y = drone.rotation.y;
     }
   }
-  const hazards = Array.from({ length: 4 }, () => createEffect(scene));
+  const hazards = Array.from({ length: 4 }, () => createHazardView(scene));
   const ripples = createFootRipples();
   const stepSpray = createStepSpray();
   const crowdWater = createCrowdWater();
   scene.add(ripples.mesh, stepSpray.group, crowdWater.group);
   const destination = new THREE.Group();
   scene.add(destination);
-  const ring = disc(destination, gold, 1, .937);
-  const zone = disc(destination, gold, .25);
-  // A single indexed ring fills with the same progress as the touch control.
-  const callArc = disc(destination, mint, 1, .948);
-  callArc.scale.setScalar(radius * .918);
-  callArc.rotation.y = Math.PI / 2;
-  ring.scale.setScalar(radius);
-  zone.scale.setScalar(radius);
+  const rallyRings = createRallyRings(destination, mint);
   // One camera-facing marker. Its point is over the same world-space
   // centre as the ground ring, even when looking back along the street.
   const chevron = new THREE.Shape();
@@ -381,6 +328,7 @@ function buildMarch(
   const spectators: ReturnType<typeof createPerson>[] = [];
   function draw(march: March, dt: number, intro: boolean, previewRows = 0, previewTruck?: Truck, quality: StreetQuality = 'auto', relay: ReturnType<typeof startRelay> | null = null) {
     const session = march.session;
+    const free = session?.mode === 'free';
     const activeRelay = !intro && !previewRows && !previewTruck ? relay : null;
     if (activeRelay && !relayMarkers) {
       relayMarkers = createCityRelayView();
@@ -727,7 +675,7 @@ function buildMarch(
         props = createInteractionProps();
         scene.add(props.group);
       }
-      props.update(session.item, propFrame(march), reduceMotion.matches, session.camera.kind === 'first' ? undefined : palm);
+      props.update(session.item, propFrame(march), reduceMotion.matches, session.camera.kind === 'first' ? undefined : palm, !free);
     }
     if (first && action && tossAge >= 0) {
       // Seat the rounded produce above the palm, clear of the thumb.
@@ -857,31 +805,22 @@ function buildMarch(
       drone.position.y = 5.1 + .28 * Math.sin(time * 2);
       drone.rotation.set(0, time * .56, calm ? 0 : .12 * Math.sin(time * 3));
     }
-    hazards.forEach((area, i) => area.update(march.hazards[i], time, reduceMotion.matches));
+    hazards.forEach((area, i) => area.update(march.hazards[i], time, reduceMotion.matches, free));
     ripples.update(march.slip, reduceMotion.matches);
     stepSpray.group.position.copy(turi.group.position);
     stepSpray.update(march.slip.age, reduceMotion.matches);
     const { target, near, stop, waiting } = goal(march);
     const tint = waiting ? 0x66dfff : near || stop.kind === 'deliver' ? mint : gold;
-    ring.material.color.setHex(tint);
-    zone.material.color.setHex(tint);
+    rallyRings(session, tint, civic ? civicRadius : radius);
     beacon.material.color.setHex(tint);
     guide.material.color.setHex(tint);
     const resolved = !!(march.tour && march.tour.contest?.zones[march.tour.district].owner);
     destination.visible = !intro && !previewRows && !first && !ending && !resolved;
-    callArc.visible = !!session && session.progress > 0;
-    if (callArc.visible && session) {
-      const segments = Math.round(56 * Math.min(1, session.progress));
-      callArc.geometry.setDrawRange(0, 6 * segments);
-    }
-    zone.material.opacity = session?.calling ? .14 + .14 * session.progress : .25;
-    ring.scale.setScalar(civic ? civicRadius : radius);
-    zone.scale.copy(ring.scale);
     destination.position.set(target.x, 0, target.z);
     beacon.visible = !near && session?.camera.kind !== 'overview';
     beacon.position.y = 2.95 + (calm ? 0 : Math.sin(time * 3) * .09);
     beacon.rotation.y = -yaw;
-    halo.visible = (!session || contact.risk > 0 || cheerAge >= 0) && session?.camera.kind !== 'first' && !intro && !previewRows && !first && !ending && slipView < .3;
+    halo.visible = !free && (!session || contact.risk > 0 || cheerAge >= 0) && session?.camera.kind !== 'first' && !intro && !previewRows && !first && !ending && slipView < .3;
     halo.material.color.setHex(contact.risk >= .3 ? 0xff3446 : contact.risk ? 0xff8a32 : gold);
     halo.position.set(p.x, .055, p.z);
     halo.scale.setScalar(.61 + (reduceMotion.matches ? 0 : cheerPulse(cheerAge) * .28));

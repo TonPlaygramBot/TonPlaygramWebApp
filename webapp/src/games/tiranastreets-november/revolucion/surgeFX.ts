@@ -5,7 +5,7 @@ import { gripPoint, type Effect, type Shot, type ArcadePose, type startArcade } 
 import { novaFrame } from './arcadeGrip.mjs';
 import { festivalStick, starCount, starStart, starSpacing } from './festivalStick';
 
-type Frame = { player: { x: number; z: number }; duel: ReturnType<typeof startArcade>; elapsed?: number };
+type Frame = { player: { x: number; z: number }; duel: ReturnType<typeof startArcade>; elapsed?: number; session?: { mode:string } | null };
 type Zone = Frame['duel']['zones'][number];
 
 const { sin, cos, PI } = Math;
@@ -595,15 +595,17 @@ function buildPool(group: T.Group) {
     }
   }
 
-  function field(zone: Zone, calm: boolean) {
+  function field(zone: Zone, calm: boolean, free: boolean) {
     const { x, z, age, life, radius } = zone;
     if (zone.kind !== 'flare' || age < 0 || age >= life) return;
     const y = Math.max(zone.y, .046);
     const t = calm ? 0 : age;
     const fade = smoothstep(life - age, 0, .56);
     if (zone.attached) return attachedField(zone,t,fade,calm);
-    card.makeScale(radius, 1, radius).setPosition(x, y, z);
-    emit(ring, card, color.setRGB(t * 2.4, fade, 0));
+    if (!free) {
+      card.makeScale(radius, 1, radius).setPosition(x, y, z);
+      emit(ring, card, color.setRGB(t * 2.4, fade, 0));
+    }
     if (!calm) {
       for (let i = 0; i < 6; i++) {
         const u = (i * .167 + t * .65) % 1;
@@ -627,7 +629,10 @@ function buildPool(group: T.Group) {
       const phase = i*2.4 + zone.id;
       const heat = calm ? 1 : smoothstep(t,0,.21+.094*sin(phase));
       const drift = calm ? 0 : .053*sin(phase+2.8*t);
-      const r = radius*(.706+.072*sin(a*7)+drift)*heat;
+      // Break up the perimeter into uneven patches when there is no
+      // arcade floor decal. Keep the same particle count and field clock.
+      const spread = free ? .51+.31*sin(phase*1.76) : .706+.072*sin(a*7);
+      const r = radius*(spread+drift)*heat;
       const h = (calm ? .2 : .46+.14*sin(phase+t*6)+.09*cos(a*4-t*3))*heat*(.52+.48*fade);
       light(fire, x + r*cos(a), y + h*.73, z + r*sin(a),
         radius*(calm ? .223 : .206), h, fade*.95*heat, t*2.53+phase, ember,calm ? 0 : .22*h);
@@ -653,7 +658,7 @@ function buildPool(group: T.Group) {
         if (++count===maxCarriers) break;
       }
       for (const b of shots) fly(b, calm);
-      for (const z of zones) field(z, calm);
+      for (const z of zones) field(z, calm,frame.session?.mode==='free');
       for (const e of effects) burst(e, calm);
       for (const mesh of batches) {
         mesh.visible = mesh.count > 0;

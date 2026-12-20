@@ -299,8 +299,8 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
     {walking ? null : spectator ? <div className="rv-live-hint">Spectator · Move to explore</div> : <>
       {(!v.kit || v.calling) && !activity && !controlsHidden && !v.contact && !v.report?.lens && !board?.owner &&
         <div className="rv-live-hint" lang="sq" data-ready={v.near}>
-          {focused && v.canGuide && !v.guiding ? 'Ndiq rrethin' : v.guiding ? 'Po afrohesh' : v.near ? v.push ? 'Prek «Shty»' : v.calling ? v.joined ? 'Bashkë · +'+v.joined : 'Qëndro në rreth' : 'Prek «Bashko»' :
-            <><ArrowUp size={16} aria-hidden="true" style={{transform: 'rotate(' + v.heading + 'rad)'}} />{v.meters} m · Ndiq rrethin</>}
+          {focused && v.canGuide && !v.guiding ? 'Ndiq shigjetën' : v.guiding ? 'Po afrohesh' : v.near ? v.push ? 'Prek «Shty»' : v.calling ? v.joined ? 'Bashkë · +'+v.joined : 'Qëndro këtu' : 'Prek «Bashko»' :
+            <><ArrowUp size={16} aria-hidden="true" style={{transform: 'rotate(' + v.heading + 'rad)'}} />{v.meters} m · Ndiq shigjetën</>}
         </div>}
       <div className="rv-live-vitals">
         <span>Vendosmëri {v.resolve}</span><i><b style={{width:v.resolve+'%'}} /></i>
