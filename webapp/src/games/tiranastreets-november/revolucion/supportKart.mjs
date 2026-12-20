@@ -1,10 +1,8 @@
+import { ambulanceActive, ambulanceBody } from './ambulanceBody.mjs';
 import { clearPath, sweep } from './arcadePhysics.mjs';
 import { toLocal } from './cityWalk.mjs';
 import { eligible, noPatient, patient } from './fieldTeams.mjs';
-import { debit } from './impactCost.mjs';
-import { noteIncident } from './recovery.mjs';
-import { contactResponse } from './playerResponse.mjs';
-import { kerbZ } from './vanBoarding.mjs';
+import { exposed, patrolAuthor, patrolImpact, pressBetween } from './patrolImpact.mjs';
 import { toptaniIndex } from './toptani.mjs';
 import { capsuleRestY, launchKartMist, mistRadius, signalDuration } from './mistLight.mjs';
 
@@ -17,7 +15,7 @@ const radius = 11;
 // Reserve the return lane even when the truck is out for service. Its
 // rotated body reaches at most 3.73 m from centre, the shuttle another
 // 1.05 m, leaving over .7 m between the two vehicles at the stop.
-function shuttleStop(trucks,van) {
+function shuttleStop(trucks,district) {
   let stop=farStop;
   for (const t of trucks) {
     // Even in the wide theatre bay the attendant walks in the shuttle
@@ -26,9 +24,9 @@ function shuttleStop(trucks,van) {
     const front=t.formation?.front ?? t.homeZ ?? t.z;
     stop=Math.max(stop,front+5.5);
   }
-  // Toptani's medical door opens across the approach to the truck.
-  // Leave the stretcher and its two escorts a clear path to the kerb.
-  if (van?.district===toptaniIndex) stop=Math.max(stop,kerbZ(van)+2.65);
+  // Keep the first-aid shuttle at the Toptani entrance, independently
+  // of the police vans which now service the rear of the formation.
+  if (district===toptaniIndex) stop=Math.max(stop,-4.55);
   return Math.min(home,stop);
 }
 
@@ -62,21 +60,33 @@ export function supportMuzzle(k,out,target) {
   return out;
 }
 
-// Keep the moving chassis and its side seat solid for pedestrians. Slide
-// along the nearest edge rather than pushing people down the road.
+// Slide along the nearest face of a vehicle, keeping the tangential
+// part of a pedestrian's motion. The ambulance's yaw is either 0 or π.
+function clearVehicle(person,centreX,centreZ,width,depth) {
+  const x=person.x-centreX, z=person.z-centreZ;
+  const across=width-Math.abs(x), along=depth-Math.abs(z);
+  if (across<=0 || along<=0) return;
+  if (across<along) {
+    person.x+=(x<0?-across:across);
+    person.vx=0;
+  } else {
+    person.z+=(z<0?-along:along);
+    person.vz=0;
+  }
+}
+
 export function keepBySupportKarts(person,field) {
-  if (!field?.supportKarts || person.hidden || person.visible===false || Math.abs(person.level||0)>.4) return;
-  for (const k of field.supportKarts) {
-    const x=person.x-(k.x-.33), z=person.z-k.z;
-    const across=1.32-Math.abs(x), along=1.45-Math.abs(z);
-    if (across<=0 || along<=0) continue;
-    if (across<along) {
-      person.x+=(x<0?-across:across);
-      person.vx=0;
-    } else {
-      person.z+=(z<0?-along:along);
-      person.vz=0;
-    }
+  if (!field || person.hidden || person.visible===false || Math.abs(person.level||0)>.4) return;
+  const a=field.ambulance;
+  // The stretcher owns its patient. Do not separate coupled escorts,
+  // officers passing through their door, or bystanders on another level.
+  if (ambulanceActive(a) && !person.held && !person.paired && !person.evac && !person.boarding &&
+      !person.custodyPose && !person.rescue && !(person.id==null && field.player.rescue)) {
+    const {halfWidth,halfDepth,offset}=ambulanceBody;
+    clearVehicle(person,a.x,a.z-offset*a.direction,halfWidth+.34,halfDepth+.34);
+  }
+  if (field.supportKarts) for (const k of field.supportKarts) {
+    clearVehicle(person,k.x-.33,k.z,1.32,1.45);
   }
 }
 
@@ -125,40 +135,14 @@ function attacking(s,id) {
     action && action.kind!=='bloom' && (action.phase==='active' || action.phase==='follow' && action.spent);
 }
 
-function exposed(s,id) {
-  const player=id===-1, a=player ? s.player : s.duel.actors[id];
-  if (!a || a.hidden || a.visible===false || a.held || a.paired || a.dispersing || a.helper || a.knockedOut ||
-      a.receiving || a.injury || a.eyeSting || a.immune || Math.abs(a.level||0)>.35 ||
-      a.state==='stumble' || a.state==='recover' || a.state==='surrender') return;
-  if (player) {
-    if (s.session.dash || s.stagger || s.session.field.player.immune || s.slip.age>=0) return;
-  } else if (a.faction!=='marcher') return;
-  const pose=player ? s.duel.player : a.duel;
-  if (!pose.fall && !pose.stun && !pose.immunity && !pose.dash && pose.health>0) return a;
-}
-
-// The press crew stands outside the duel roster. Let them occlude a
-// projectile, without ever assigning them a combat ID or a hit reaction.
-function pressBetween(s,a,b) {
-  const x=b.x-a.x,z=b.z-a.z,len=x*x+z*z;
-  for (const p of s.session.field.press.crew) {
-    if (p.hidden || p.visible===false) continue;
-    const t=Math.max(0,Math.min(1,((p.x-a.x)*x+(p.z-a.z)*z)/(len||1)));
-    if ((p.x-a.x-t*x)**2+(p.z-a.z-t*z)**2<.38**2) return true;
-  }
-  return false;
-}
-
-// -2 is outside the player/roster ID space. The shared sweep therefore
-// includes both teams. An intervening officer can stop a rubber round.
-const kartAuthor=-2, roundRadius=.055;
+const roundRadius=.055;
 function visible(s,k,id,a) {
   const dx=a.x-k.x+1.01, dz=a.z-k.z-.13, d2=dx*dx+dz*dz;
   if (d2<3.2**2 || d2>18**2 || dz<.55*Math.sqrt(d2)) return false;
-  const from=supportMuzzle(k,{},a), to={x:a.x,y:1.02,z:a.z};
+  const from=supportMuzzle(k,{},a), to={x:a.x,y:k.kind==='gas' ? 1.45 : k.targetY,z:a.z};
   if (!clearPath(s,from,to)) return false;
   return k.kind==='gas' || (!pressBetween(s,from,to) &&
-    sweep(s,from,to,roundRadius,kartAuthor)?.target===id);
+    sweep(s,from,to,roundRadius,patrolAuthor)?.target===id);
 }
 
 // A nearby exchange can still be waiting for a gesture to finish before
@@ -205,29 +189,6 @@ function warn(s,k,other) {
   }
 }
 
-function rubberContact(s,hit) {
-  const player=hit.target===-1, a=exposed(s,hit.target);
-  if (!a) return;
-  const pose=player ? s.duel.player : a.duel;
-  const blocked=hit.material==='shield' || player && s.session.guard;
-  if (player) {
-    contactResponse(s.feedback,hit.dx,hit.dz,blocked);
-    s.events.push(blocked ? 'clashCall' : 'hit');
-    pose.armor=s.armor;
-  }
-  pose.dx=hit.dx; pose.dz=hit.dz;
-  pose.contactSpan=pose.reaction=blocked ? .24 : .42;
-  pose.softContact=blocked || pose.armor>=8;
-  if (blocked) { pose.panelHit=.24; return; }
-  const points=debit(pose,8,1);
-  noteIncident(s,{...hit,result:'hit',kind:'rubber',points});
-  pose.stun=.18;
-  pose.immunity=1.12;
-  if (player) s.armor=pose.armor;
-  const body=player ? s : a;
-  body.stamina=pose.stamina=Math.max(0,body.stamina-6);
-}
-
 function rest(k) {
   k.phase='cooldown';
   k.targetId=null;
@@ -264,10 +225,10 @@ function flight(s,k,dt) {
   if (r.active) {
     const step=Math.min(dt,r.life);
     const next={x:r.x+step*r.vx,y:r.y+step*r.vy,z:r.z+step*r.vz};
-    const hit=sweep(s,r,next,roundRadius,kartAuthor);
-    if (pressBetween(s,r,next)) r.active=false;
+    const hit=sweep(s,r,next,roundRadius,patrolAuthor);
+    if (pressBetween(s,r,hit ?? next)) r.active=false;
     else if (hit) {
-      if (hit.target===k.targetId) rubberContact(s,hit);
+      patrolImpact(s,hit,'rubber');
       r.active=false;
     } else {
       Object.assign(r,next);
@@ -286,23 +247,27 @@ function patrol(s,dt) {
     // reserve vehicle or an officer on a run must not steer both karts.
     if (a.unit==='fnsh' && !a.hidden && !a.boarding && !a.knockedOut && !a.limping && !a.evac &&
         a.visible!==false && !a.rush && !s.trucks[a.bayIndex]?.reserveUnit && !a.duel.withdraw)
-      rear=Math.min(rear,a.z);
+      rear=Math.min(rear,a.z+Math.min(0,a.vz||0)*.45);
   }
   // At the corner both karts stay behind the two fixed posts. Following
   // a moving row here would drive the right kart across the side exit.
   const junction=s.tour.district===toptaniIndex;
-  const goal=junction ? -57.8 : Math.max(-69,Math.min(director.focus.z-5.5,rear-2.55));
+  const post=junction ? -57.8 : director.focus.z-5.5;
+  const goal=Math.max(-69,Math.min(post,rear-2.75));
   const pair=field.supportKarts ??= createSupportKarts(goal,junction);
   const hold=!Number.isFinite(rear) || crowd.line?.time>0 || s.contact.risk || s.contact.respite ||
     director.event==='calm' || director.event==='disperse' ||
     camera.kind==='spectator' || camera.kind==='overview';
   for (const k of pair) {
     k.cooldown=Math.max(0,k.cooldown-dt);
-    if (hold && (k.phase==='aim' || k.phase==='flight')) rest(k);
-    drive(s,k,goal,dt);
+    // Stop aiming to make room for a rank moving back. Do not fire
+    // through the formation from a stranded kart or chase a lost rank.
+    const outOfLine=k.z>rear-1.65;
+    if ((hold && (k.phase==='aim' || k.phase==='flight')) || (outOfLine && k.phase==='aim')) rest(k);
+    drive(s,k,Number.isFinite(rear) ? goal : k.z,dt);
     if (hold) continue;
     if (k.phase==='flight') { flight(s,k,dt); continue; }
-    if (k.cooldown>0) continue;
+    if (k.cooldown>0 || outOfLine) continue;
     if (k.phase!=='aim') {
       k.phase='idle';
       warn(s,k,k===pair[0] ? pair[1] : pair[0]);
@@ -344,7 +309,7 @@ export function stepSupportKart(s,dt) {
     u.crowd.agents.some(marcherNeedsHelp);
   const busy=present || u.director.event==='arrival' || u.director.event==='march' ||
     u.director.event==='clash' || u.director.event==='disperse';
-  const stop=shuttleStop(s.trucks,s.duel.van);
+  const stop=shuttleStop(s.trucks,s.tour.district);
   const goal=busy ? Math.max(stop,Math.min(home,u.director.focus.z+4)) : home;
   const delta=goal-k.z;
   const direction=Math.sign(delta);

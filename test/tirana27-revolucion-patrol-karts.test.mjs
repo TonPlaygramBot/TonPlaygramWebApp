@@ -200,7 +200,10 @@ test('the launcher shares the live mist arc, catch, return and original event so
   sampleLight(l,arrivalDuration*.0001,to);
   const tangent=Math.atan2(to.y-from.y,Math.hypot(to.x-from.x,to.z-from.z));
   assert.ok(Math.abs(tangent-kartMistPitch(Math.hypot(l.toX-from.x,l.toZ-from.z)))<.001);
+  // Move out of the physical flight path, remaining in the mist.
+  s.player.x+=.8;
   run(s,101);
+  assert.equal(s.duel.player.health,100);
   assert.equal(l.phase,'cloud');
   assert.ok(s.stamina<100);
   s.starMist.glove.taken=true;
@@ -291,5 +294,100 @@ test('a visible marcher can draw a separate warning, with stable timing and no p
     assert.deepEqual(pair,expected);
     leaveGathering(s);
     assert.ok(pair.every(k=>k.phase==='idle' && !k.round.active && !k.aim));
+  }
+});
+
+test('physical rounds collapse the struck character once and reserve only that patient for aid',()=>{
+  for (const player of [true,false]) for (const kind of ['rubber','canister']) {
+    const x=kind==='rubber' ? 4.29 : -5.31;
+    const s=game(player ? x : 0), f=s.session.field;
+    const target=player ? f.player : s.duel.actors.find(a=>a.faction==='marcher' && !a.helper);
+    if (!player) Object.assign(target,{x,z:-6,hidden:false});
+    const pose=player ? s.duel.player : target.duel;
+    attack(s,pose);
+    run(s,163);
+    const id=player ? -1 : target.id;
+    assert.equal(target.incident,kind);
+    assert.equal(target.rescue,'down');
+    assert.ok(pose.fall>0 && target.injury>0);
+    assert.deepEqual(f.patients,[id]);
+    const health=kind==='rubber' ? 92 : 90;
+    assert.equal(pose.health,health);
+    if (kind==='canister') {
+      const l=s.duel.light;
+      assert.equal(l.phase,'cloud');
+      assert.ok(l.drop && l.drop.z<l.toZ && l.drop.y>l.y);
+      assert.equal(l.z,l.drop.z);
+      assert.equal(l.x,l.drop.x);
+    }
+    run(s,90);
+    assert.deepEqual(f.patients,[id]);
+    assert.equal(pose.health,health);
+    if (!player) assert.equal(s.duel.player.health,100);
+    leaveGathering(s);
+    assert.equal(f.patients.length,0);
+    assert.ok(!target.rescue);
+  }
+});
+
+test('a player crossing an airborne round takes the first contact instead of its original target',()=>{
+  for (const x of [-5.31,4.29]) {
+    const s=game(0);
+    const a=s.duel.actors.find(p=>p.faction==='marcher' && !p.helper);
+    Object.assign(a,{x,z:-6,hidden:false});
+    attack(s,a.duel);
+    run(s,48);
+    Object.assign(s.player,{x,z:-7.4});
+    run(s,130);
+    assert.ok(s.duel.player.health<100);
+    assert.deepEqual(s.session.field.patients,[-1]);
+    assert.equal(a.duel.health,100);
+  }
+});
+
+test('a capsule respects armor, a guarded body, active care, catch and pause',()=>{
+  for (const state of ['armor','guard','immune','rescue','catch']) {
+    const s=game(-5.31), f=s.session.field, l=s.duel.light;
+    attack(s);
+    run(s,48);
+    assert.equal(l.phase,'arrive');
+    const snapshot=structuredClone(l);
+    s.paused=true;
+    run(s,120);
+    assert.deepEqual(l,snapshot);
+    s.paused=false;
+    if (state==='armor') s.armor=11;
+    if (state==='guard') s.session.guard=true;
+    if (state==='immune') f.player.immune=2;
+    if (state==='rescue') f.player.rescue='waiting';
+    if (state==='catch') {
+      s.starMist.glove.taken=true;
+      run(s,81);
+      stepLight(s,{use:true},tick);
+      assert.equal(l.phase,'held');
+    }
+    run(s,120);
+    if (state==='armor') assert.equal(s.armor,1);
+    if (state==='guard') assert.ok(s.feedback.blocked);
+    assert.equal(s.duel.player.health,100);
+    assert.deepEqual(f.patients,[]);
+  }
+});
+
+test('a moving ambulance slides walkers along its side but never displaces the loaded patient',()=>{
+  const s=game(), f=s.session.field;
+  for (const direction of [-1,1]) {
+    const a=Object.assign(f.ambulance,{direction,z:-4,x:0,age:1,phase:'arrive',patient:-1});
+    const walker={x:1,z:a.z,vx:-2,vz:1};
+    keepBySupportKarts(walker,f);
+    assert.ok(walker.x>=1.34 && !walker.vx && walker.vz===1);
+    f.player.rescue='loading';
+    Object.assign(s.player,{x:0,z:a.z});
+    keepBySupportKarts(s.player,f);
+    assert.equal(s.player.x,0);
+    f.player.rescue='';
+    a.phase='idle';
+    keepBySupportKarts(s.player,f);
+    assert.equal(s.player.x,0);
   }
 });

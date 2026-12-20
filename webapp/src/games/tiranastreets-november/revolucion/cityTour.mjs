@@ -110,7 +110,7 @@ export function walkOut(s, destination = -1) {
   const t = s.tour;
   if (!t || s.outcome || !Number.isInteger(destination) || destination < -1 || destination >= districts.length) return false;
   const u = s.session;
-  if (u.camera.kind === 'spectator' || s.contact.risk > 0) return false;
+  if (u.camera.kind === 'spectator' || s.contact.risk > 0 || u.field?.player.rescue) return false;
   if (!t.walking) {
     scoreTour(s);
     if (s.outcome) return false;

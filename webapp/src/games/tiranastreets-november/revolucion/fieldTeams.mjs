@@ -1,3 +1,4 @@
+import { rescueLabel, rescueService, resetRescues } from './fieldRescue.mjs';
 import { assist, createCondition, tickCondition } from './recovery.mjs';
 import { dressFront } from './crowdRhythm.mjs';
 import { clearPath } from './arcadePhysics.mjs';
@@ -10,7 +11,8 @@ import { createPress, stepPress } from './newsroom.mjs';
 export const noPatient=-5;
 const visitTime=1.2;
 export function careState() {
-  return {injury:0, eyeSting:0, help:0, assigned:-1, immune:0, exposure:0};
+  return {injury:0, eyeSting:0, help:0, assigned:-1, immune:0, exposure:0, eyesExposed:false,
+    rescue:'', incident:'', rescueAge:0};
 }
 export function volunteerState() {
   return {...careState(), condition:createCondition(), helper:false, aiding:0, patient:noPatient, slipAge:-1,
@@ -26,7 +28,7 @@ export function createField(crowd) {
     helpers.push(a.id);
   }
   dressFront(crowd);
-  return {kart: /** @type {ReturnType<typeof import('./supportKart.mjs').createSupportKart>|undefined} */ (undefined),
+  return { ...rescueService(), kart: /** @type {ReturnType<typeof import('./supportKart.mjs').createSupportKart>|undefined} */ (undefined),
     supportKarts: /** @type {ReturnType<typeof import('./supportKart.mjs').createSupportKarts>|undefined} */ (undefined),
     helpers, press:createPress(), assisted:0, awarded:0, mobile:false,
     player:{...careState(), x:0,z:0, seenFall:false, incidentX:0, incidentZ:0, retreat:false}};
@@ -44,6 +46,7 @@ function release(h,p) {
 
 export function resetField(field,crowd) {
   if (!field) return;
+  resetRescues(field,crowd);
   // Discard active cues and projectiles when leaving this district.
   for (const k of field.supportKarts ?? []) {
     k.phase='idle';
@@ -53,6 +56,8 @@ export function resetField(field,crowd) {
   }
   for (const a of crowd.agents) {
     a.aiding=a.divert=0;
+    a.eyesExposed=false;
+    a.exposure=0;
     a.patient=noPatient;
     a.assigned=-1;
     a.help=0;
@@ -76,7 +81,7 @@ export function resetField(field,crowd) {
 
 const squareDistance=(a,b)=>(a.x-b.x)**2+(a.z-b.z)**2;
 export const eligible=p=>p && !p.hidden && p.visible!==false && !p.held && !p.paired &&
-  !p.helper && !p.duel?.action && (p.injury>0 || p.eyeSting>0 || p.condition?.remaining>0);
+  !p.helper && (!p.rescue || p.rescue==='down') && !p.duel?.action && (p.injury>0 || p.eyeSting>0 || p.condition?.remaining>0);
 
 function recover(p,dt) {
   p.immune=Math.max(0,p.immune-dt);
@@ -85,10 +90,12 @@ function recover(p,dt) {
 }
 
 function sampleEyes(p,cloud,s,dt,rate) {
-  if (p.immune || p.helper || p.eyeSting) return;
+  if (cloud.phase!=='cloud') { p.exposure=0; p.eyesExposed=false; return; }
+  if (p.immune || p.helper || p.eyeSting || p.eyesExposed || p.rescue) return;
   const near=cloud.phase==='cloud' && squareDistance(p,cloud)<mistRadius**2 && clearPath(s,p,cloud);
   p.exposure=Math.max(0,p.exposure+(near ? rate : -1)*dt);
   if (p.exposure>.35) {
+    p.eyesExposed=true;
     p.eyeSting=5.4;
     p.exposure=0;
   }
@@ -119,7 +126,7 @@ function dispatch(s,individual=-1) {
       if (individual>=0 && number!==individual) continue;
       if (!available(h) || Math.abs((h.level??0)-(p.level??0))>.35) continue;
       const d2=squareDistance(h,p);
-      const score=d2-(id===-1?180:p.injury?8:0);
+      const score=d2-(p.rescue ? 450 : 0)-(id===-1?180:p.injury?8:0);
       if (d2>20*20 || score>=best || !clearPath(s,h,p)) continue;
       worker=h;
       best=score;
@@ -159,28 +166,32 @@ function help(s,h,dt) {
   }
   if (!p) return;
   const dx=h.x-p.x,dz=h.z-p.z,d=Math.hypot(dx,dz);
-  h.helpingGoal.x=p.x+dx*.91/(d||1);
-  h.helpingGoal.z=p.z+dz*.91/(d||1);
+  const reach=p.rescue ? .76 : .91;
+  h.helpingGoal.x=p.x+dx*reach/(d||1);
+  h.helpingGoal.z=p.z+dz*reach/(d||1);
   h.assistYaw=Math.atan2(dx,dz);
   h.chanting=h.closing=false;
   h.surge=0;
   const helpingPlayer=h.patient===-1;
   // A volunteer only asks a walker to stop on the last few steps. Turi and
   // press staff retain their own controls. Urgent movement interrupts care.
-  const stable=!(p.slipAge>=0) && !p.duel?.fall && !p.duel?.stun &&
+  const collapsed=p.rescue==='down';
+  const stable=collapsed ? p.rescueAge>=.5 : !(p.slipAge>=0) && !p.duel?.fall && !p.duel?.stun &&
     !p.divert && p.state!=='stumble' && p.state!=='recover';
   if (p.side>0) {
     p.receiving=!field.mobile && stable && d<1.4;
     if (p.receiving) p.assistYaw=Math.atan2(-dx,-dz);
   }
   const ready=d<1.4 && stable &&
-    (!helpingPlayer || (s.slip.age<0 && !s.contact.risk && !field.player.retreat &&
+    (collapsed || !helpingPlayer || (s.slip.age<0 && !s.contact.risk && !field.player.retreat &&
       Math.hypot(s.player.vx,s.player.vz)<1.45 && !s.duel.player.fall));
   h.aiding=Math.min(1,Math.max(0,h.aiding+(ready ? 5 : -7)*dt));
   // Stay together briefly. Walking away breaks the continuous assist.
   p.help=ready ? p.help+dt : 0;
   if (p.help<visitTime) return;
-  p.eyeSting=p.injury=0;
+  if (collapsed) p.rescue='waiting';
+  else p.injury=0;
+  p.eyeSting=0;
   assist(s,p,helpingPlayer);
   p.immune=4;
   field.assisted++;
@@ -250,7 +261,7 @@ export function stepField(s,dt,effects) {
   if (p.retreat && (!p.injury || (p.x-p.incidentX)**2+(p.z-p.incidentZ)**2>=1.8**2)) p.retreat=false;
   if (!s.starMist?.glove.taken && u.camera.kind!=='spectator') {
     sampleEyes(p,s.duel.light,s,dt,hasBonus(s.equipped,'goggles')?.25:1);
-  } else p.exposure=0;
+  } else { p.exposure=0; if (s.duel.light.phase!=='cloud') p.eyesExposed=false; }
   for (const a of u.crowd.agents) {
     tickCondition(a.condition,a,dt);
     if (a.side<0) continue;
@@ -279,10 +290,12 @@ export function aidLabel(s) {
   const f=s.session?.field;
   if (!f || s.tour?.walking || s.session.camera.kind==='spectator') return '';
   const p=f.player;
+  const evacuation=rescueLabel(f);
+  if (evacuation) return evacuation;
   if (!p.injury && !p.eyeSting && !(p.condition?.remaining && p.assigned>=0)) return f.awarded ? 'Ndihma u dha' : '';
   if (s.slip.age>=0) return 'Po rimerr ekuilibrin';
   if (p.retreat) return 'Largohu pak për ndihmë';
-  if (p.help>0) return 'Po merr ndihmë · '+Math.min(99,Math.floor(p.help/visitTime*100))+'%';
+  if (p.help>0) return (p.eyeSting ? 'Serum fiziologjik · ' : 'Po merr ndihmë · ')+Math.min(99,Math.floor(p.help/visitTime*100))+'%';
   const h=s.session.crowd.agents[p.assigned];
   if (!h) return 'Rimëkëmbje · '+Math.ceil(Math.max(p.injury,p.eyeSting))+' s';
   const yaw=Math.atan2(h.x-p.x,p.z-h.z)-s.session.camera.yaw;

@@ -28,7 +28,9 @@ test('the drone cue descends from the air and the capsule can be collected durin
   }
   assert.ok(Math.abs(last-.22)<1e-8);
   stepLight(s,{},.99);
-  Object.assign(s.player,{x:l.x,z:l.z});
+  // Reach sideways with the glove instead of putting Turi's torso
+  // directly in the drop path before the catch window opens.
+  Object.assign(s.player,{x:l.x+.6,z:l.z});
   assert.equal(lightPrompt(s),'');
   stepLight(s,{},.42);
   assert.equal(lightPrompt(s),'Kap kapsulën');
@@ -112,7 +114,7 @@ test('arrival opens a short local gap, then the original goals resume while the 
   step(s,idle,tick);
   const walkers=s.session.crowd.agents.filter(a=>a.faction==='marcher');
   const near=walkers[0], far=walkers.at(-1);
-  Object.assign(l,{phase:'arrive',age:1.64,fromY:3,toX:near.x,toZ:near.z});
+  Object.assign(l,{phase:'arrive',age:1.64,fromY:3,toX:near.x,toZ:near.z+.65});
   const focus={...s.session.director.focus};
   step(s,idle,tick);
   assert.equal(l.phase,'cloud');

@@ -519,6 +519,10 @@ function move(a, frame, dt, free) {
   // A moving cab can outpace the slowest visitor. Close the gap while
   // it's rolling, easing back to a walk before the last step.
   else if (keepingPace) pace+=Math.max(0,3.2-pace)*clamp((gap-.4)/1.1,0,1);
+  const urgent=a.patient===-1 && frame.blockers?.session?.field?.player;
+  // Reach an exposed player while the rinse is still useful. Slow down
+  // through the same arrival curve for the final step beside the face.
+  if (urgent && (urgent.eyeSting || urgent.rescue)) pace=2.95;
   const speed = a.divert>0 ? 1.45 : a.patient!==noPatient ? 1.75 :
     duel?.slow > 0 || a.eyeSting>0 || a.injury>0 ? .46 :
     !run && frame.blockers?.contact?.approachId===a.id ? 1.34 : conditionStride(a.condition);
@@ -609,8 +613,12 @@ function collide(a, b, dt, metrics, blockers, free) {
     // Give a stationary care pair breathing room. Only a bystander yields,
     // so a busy street cannot carry the two participants apart. Retain the
     // ordinary body solver for actual overlap and for the pair itself.
-    const aidingA = free && a.side>0 && (a.receiving || a.together>0 || a.aiding>0 && !blockers?.session?.field?.mobile);
-    const aidingB = free && b.side>0 && (b.receiving || b.together>0 || b.aiding>0 && !blockers?.session?.field?.mobile);
+    // Reserve space one step ahead as a volunteer reaches a collapsed
+    // walker. Other walkers can give way before blocking the final step.
+    const urgent=blockers?.session?.field?.player;
+    const priority=free && (urgent?.rescue || urgent?.eyeSting);
+    const aidingA = free && a.side>0 && (priority && a.patient===-1 || a.receiving || a.together>0 || a.aiding>0 && !blockers?.session?.field?.mobile);
+    const aidingB = free && b.side>0 && (priority && b.patient===-1 || b.receiving || b.together>0 || b.aiding>0 && !blockers?.session?.field?.mobile);
     if (aidingA!==aidingB && distance<1.6) {
       const walker=aidingA ? b : a;
       if (!walker.helper && !walker.held && !walker.paired && !walker.duel?.action &&
@@ -667,6 +675,17 @@ function canPress(a, frame) {
 }
 
 function meetPlayer(a, frame, metrics, responder, dt) {
+  if (frame.blockers?.session?.field?.player.rescue) {
+    a.playerPress=0;
+    a.playerTouch=false;
+    // Keep an open space for the volunteer without moving a downed Turi.
+    const dx=a.x-frame.player.x, dz=a.z-frame.player.z, d=Math.hypot(dx,dz);
+    if (d<1.25 && d>0 && !a.helper && !a.paired && !a.duel?.fall && !a.boarding) {
+      const weight=(1.25-d)*dt*14/d;
+      a.vx+=dx*weight; a.vz+=dz*weight;
+    }
+    return;
+  }
   const p = frame.player;
   const dx = p.x - a.x, dz = p.z - a.z;
   const d2 = dx * dx + dz * dz;
@@ -839,7 +858,7 @@ export function stepCrowd(crowd, frame, dt) {
     a.touching = a.startled = false;
     // The passage runs outside the street grid. Neither project a person
     // back onto the kerb nor insert an out-of-range cell into the row above.
-    if (a.boarding) {
+    if (a.boarding || a.rescue) {
       a.cell=next[a.id]=-1;
       a.playerTouch=false;
       a.neighbours=a.impact=0;
@@ -882,7 +901,7 @@ export function stepCrowd(crowd, frame, dt) {
     heads[a.cell] = a.id;
   }
   for (const a of agents) {
-    if (a.boarding) {
+    if (a.boarding || a.rescue) {
       if (a.motion) stepOfficerMotion(a,frame.blockers?.contact,dt,frame.player);
       metrics.tension+=a.tension;
       metrics.meanMorale+=a.morale;

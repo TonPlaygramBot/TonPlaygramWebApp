@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { begin } from './campaign.mjs';
-import { arrivalDuration, capsuleRestY, mistLifetime, mistRadius, sampleLight, signalDuration } from './mistLight.mjs';
+import { arrivalDuration, capsuleRadius, capsuleRestY, mistLifetime, mistRadius, sampleLight, signalDuration } from './mistLight.mjs';
 import { starFade } from './starMist.mjs';
 
 type March = ReturnType<typeof begin>;
@@ -256,7 +256,8 @@ function liveMist(group: THREE.Group, fog: THREE.Texture) {
     circle.visible = showRadius && (cloud || arrive);
     pulse.visible = !reduced && (arrive || cloud && age<.68);
     if (cloud || arrive) {
-      circle.position.set(arrive ? l.toX-l.x : 0,(s.stage===2 ? -.04 : .04)-l.y,arrive ? l.toZ-l.z : 0);
+      circle.position.set(arrive && !l.drop ? l.toX-l.x : 0,(s.stage===2 ? -.04 : .04)-l.y,
+        arrive && !l.drop ? l.toZ-l.z : 0);
       circle.material.color.setHex(equipped && showRadius ? 0xffd973 : arrive ? color : 0x62fff6);
       circle.material.opacity = arrive ? .89 : .68;
       if (pulse.visible) {
@@ -417,19 +418,23 @@ export function createStarMist(scene: THREE.Group) {
       const fade = cloud ? Math.min(1,Math.max(0,mistLifetime-age)*2.4) : 1;
       const charge = signal && !reduced ? .58+.42*Math.min(1,age/signalDuration) : 1;
       const progress=flying ? age/arrivalDuration : returning ? age/.8 : 0;
-      const roll=reduced ? 0 : (flying || returning) ? PI*2*progress :
+      const tumble=flying && light.drop ? Math.max(0,age-light.drop.age)*9 : 0;
+      const roll=reduced ? 0 : (flying || returning) ? PI*2*progress+tumble :
         cloud ? .32*Math.exp(-age*6)*sin(age*19) : .12*sin(3*t);
       const lift=cloud && !reduced ? rebound(age) : 0;
       const size=held ? .36+.64*(1-Math.min(1,age/.18)) : returning ? .36+.64*Math.min(1,age*5) : charge;
       token.group.position.set(light.x,light.y,light.z);
       token.body.rotation.set(held ? .8*view.pitch : .33*sin(roll),held ? -view.yaw : roll*.5,roll,'YXZ');
-      token.body.scale.setScalar(size);
+      // Narrow the live shell to match its sweep. Keep the three
+      // floating bonuses at their original scale on the shared mesh.
+      const radius=size*capsuleRadius/.325;
+      token.body.scale.set(radius,size,radius);
       token.body.position.y=token.halo.position.y=lift;
       token.body.material.emissive.setHex(signal && light.source==='fnsh' ? 0xd084ff : 0x28fff1);
       token.body.material.emissiveIntensity=1.6+.31*sin(t*4);
       token.halo.material.color.copy(token.body.material.emissive);
       token.halo.material.opacity = reduced ? .33 : .45+.09*sin(t*3.6);
-      token.halo.scale.set(1.68*size,.91*size,1);
+      token.halo.scale.set(.92*size,.91*size,1);
       const clearance=Math.max(0,light.y+lift-capsuleRestY);
       shadow.visible=cloud || flying && clearance<1.5;
       if (shadow.visible) {

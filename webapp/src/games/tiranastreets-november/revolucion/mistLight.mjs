@@ -1,10 +1,12 @@
 import { clearPath, sweep } from './arcadePhysics.mjs';
+import { patrolAuthor, patrolImpact, pressBetween } from './patrolImpact.mjs';
 import { recentIncident } from './waveCue.mjs';
 import { unavailableOfficer } from './evacuation.mjs';
 
 // This optional arcade event shares the clock with the three gold bonuses.
 // Its meeting point is the director's fixed circle, never an actor's future position.
 export const capsuleRestY = .22;
+export const capsuleRadius = .12;
 export const mistRadius = 2;
 export const mistLifetime = 7;
 export const signalDuration = .78;
@@ -19,6 +21,7 @@ export function startLight() {
   return {
     phase:'idle', source:'drone', nextSource:'drone', emitter:-1, emitterId:-1, age:0, x:0,y:0,z:0,
     fromX:0,fromY:0,fromZ:0,toX:0,toZ:0, cloudAge:0,
+    drop: /** @type {{age:number,end:number,x:number,y:number,z:number}|null} */ (null),
     chime: /** @type {{kind:string,x:number,z:number}|null} */ (null)
   };
 }
@@ -65,7 +68,7 @@ export function lightReadings(s) {
   const held=l.phase==='held', sent=l.phase==='return';
   const incoming=l.phase==='signal' || l.phase==='arrive';
   const dx=l.x-s.player.x, forward=s.player.z-l.z;
-  const time=incoming ? arrivalDuration-l.age+(l.phase==='signal'?signalDuration:0) :
+  const time=incoming ? (l.drop?.end ?? arrivalDuration)-l.age+(l.phase==='signal'?signalDuration:0) :
     sent ? .8-l.age : mistLifetime-l.age;
   return {
     source:l.source==='drone' ? 'Dron' : 'FNSH', phase:l.phase,
@@ -78,7 +81,7 @@ export function lightReadings(s) {
 function startArc(l,source,target,phase) {
   l.fromX=source.x; l.fromY=source.y; l.fromZ=source.z;
   l.toX=target.x; l.toZ=target.z;
-  l.phase=phase; l.age=0;
+  l.phase=phase; l.age=0; l.drop=null;
 }
 
 // The kart passenger has already given a visible warning. From this
@@ -102,6 +105,15 @@ export function kartMistPitch(range) {
 // drifts across and slows near its ring. The violet cue blooms above the
 // raised hands, then floats down to the same circle.
 export function sampleLight(l, age, out) {
+  // Keep the original arc for the wake behind the contact point. After
+  // impact the canister loses forward momentum and drops to the pavement.
+  const drop=l.drop;
+  if (l.phase==='arrive' && drop && age>=drop.age) {
+    const u=Math.min(1,(age-drop.age)/(drop.end-drop.age));
+    out.x=drop.x; out.z=drop.z;
+    out.y=drop.y+(capsuleRestY-drop.y)*u*u;
+    return u;
+  }
   const t=Math.min(1,Math.max(0,age)/(l.phase==='return' ? .8 : arrivalDuration));
   if (l.source==='kart' && l.phase==='arrive') {
     const dx=l.toX-l.fromX, dz=l.toZ-l.fromZ;
@@ -126,7 +138,7 @@ function endLight(l) {
   l.phase='idle';
   l.age=0;
   l.emitter=l.emitterId=-1;
-  l.chime=null;
+  l.chime=l.drop=null;
   l.source=l.source==='kart' ? l.nextSource : l.source==='drone'?'fnsh':'drone';
 }
 
@@ -168,8 +180,37 @@ function carry(s,l) {
   l.y=l.fromY+((first ? 1.41+.6*Math.sin(s.session.camera.pitch) : 1.12)-l.fromY)*mix;
 }
 
+// The fixed clock normally advances one short chord. Subdivide long
+// updates as well so a brief crossing or a thin panel cannot be skipped.
+// A held or returned capsule never goes through this impact path.
+function traceArrival(s,l,dt) {
+  if (l.drop || !l.age) return true;
+  const end=Math.min(arrivalDuration,l.age);
+  let age=Math.max(0,l.age-dt);
+  const prev={x:l.x,y:l.y,z:l.z};
+  sampleLight(l,age,prev);
+  while (age<end) {
+    const next=Math.min(end,age+.05);
+    sampleLight(l,next,l);
+    const hit=sweep(s,prev,l,capsuleRadius,patrolAuthor);
+    if (pressBetween(s,prev,hit ?? l)) return false;
+    if (hit) {
+      if (hit.target===null) return false;
+      const at=age+(next-age)*hit.t, {x,y,z}=hit;
+      // Latch the first hit even for a blocked or protected character.
+      // The same landing position drives the visible shell and exposure.
+      l.drop={age:at,end:at+Math.max(.08,Math.sqrt(Math.max(0,y-capsuleRestY)*.115)),x,y,z};
+      patrolImpact(s,hit,'canister');
+      break;
+    }
+    prev.x=l.x; prev.y=l.y; prev.z=l.z;
+    age=next;
+  }
+  return true;
+}
+
 export function stepLight(s,input,dt) {
-  if (!(dt>0)) return input;
+  if (!(dt>0) || !Number.isFinite(dt) || s.paused || s.outcome || s.tour?.walking) return input;
   const l=s.duel.light;
   const {camera,director,item}=s.session;
   l.age+=dt;
@@ -205,27 +246,19 @@ export function stepLight(s,input,dt) {
     if (l.age+1e-8<signalDuration) return input;
     startArc(l,l,director.focus,'arrive');
   }
-  const p=s.duel.player;
-  const stopped=s.stagger || p.stun || p.fall || p.action || p.selected || s.art || s.cheer.age>=0;
   // Finish an arrival before considering an input on the boundary tick.
   if (l.phase==='arrive') {
-    if (l.source==='kart') {
-      // Test short chords of the same visible arc, including on a long
-      // frame. A moving vehicle can still intercept a launched capsule.
-      const end=Math.min(arrivalDuration,l.age), prev={x:l.x,y:l.y,z:l.z};
-      if (s.session.crowd.line?.time>0) { endLight(l); return input; }
-      for (let age=l.age-dt;age<end;) {
-        age=Math.min(end,age+.05);
-        sampleLight(l,age,l);
-        if (sweep(s,prev,l,.12,null)) { endLight(l); return input; }
-        prev.x=l.x; prev.y=l.y; prev.z=l.z;
-      }
+    if ((l.source==='kart' && s.session.crowd.line?.time>0) || !traceArrival(s,l,dt)) {
+      endLight(l);
+      return input;
     }
     if (sampleLight(l,l.age,l)===1) {
       l.phase='cloud'; l.age=0;
       l.chime={kind:'starCloud',x:l.x,z:l.z};
     }
   }
+  const p=s.duel.player;
+  const stopped=s.stagger || p.stun || p.fall || p.action || p.selected || s.art || s.cheer.age>=0;
   const use=input.use && lightPrompt(s);
   if (use && !stopped) {
     if (l.phase==='held') {
