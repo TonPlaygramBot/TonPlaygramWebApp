@@ -46,7 +46,7 @@ export class CityRenderer extends BaseCityRenderer {
     this.scene.add(this.imported.group);
     const {landmarks,issues}=resolveNativeLandmarks(WORLD);
     const replacement=replaceLegacyCityLandmarks(this.scene,landmarks,'tiranastreets');
-    this.nativeLandmarks=new NativeLandmarkLayer(landmarks,{pyramidConcrete:true, eyesFacade:true});
+    this.nativeLandmarks=new NativeLandmarkLayer(landmarks,{pyramidConcrete:true, eyesFacade:true, skanderbegFinish:true});
     this.scene.add(this.nativeLandmarks.group);
     this.scene.userData.tiranaLandmarks={issues,...replacement};
     if (!sceneryOnly) {
@@ -58,7 +58,7 @@ export class CityRenderer extends BaseCityRenderer {
     this.scene.add(this.cityStores.group);
     const recreation = aliDemiSurfaces(WORLD.origin);
     this.cityDetails=attachEnhancements(this.scene,undefined,{
-      paving:this, leafLight:true, riniaWaterFinish:true, riniaSeatFlags:true,
+      paving:this, leafLight:true, riniaWaterFinish:true, riniaSeatFlags:true, europaStoneFinish:true,
       // The campaign already has a scanned plaza surface on the city mesh.
       useBasePaving: sceneryOnly, squareStoneFinish:true,squarePavingContact:true, tabakeveArchFinish:true, myslymCycleFinish:true, stableParkSurfaces:true, parkFinish:'leafy-lawn', supplementalTrees:SOLO_STREET_TREE_INFILL, photoFacades:true, modeledGlass:true, streetGlassWeather:this.streetGlassWeather, reviewedPaintResponse:true, cullFarTrees:true,bridgeCloseTreeDetail:true,compactTreeTransfer:true,sourceDistantBroadleaf:true,
       soloSignals:{fixtures:SOLO_SIGNAL_FIXTURES,phaseAt:phaseForSoloSignal},mapTree:withVerifiedTreeMetadata},{

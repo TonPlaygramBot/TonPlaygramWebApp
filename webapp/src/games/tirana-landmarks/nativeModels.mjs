@@ -381,8 +381,8 @@ function eyes(b,detail){
 }
 const BUILDERS={clock,mosque,pyramid,museum,eyes,skanderbeg};
 export const NATIVE_MODEL_IDS=Object.freeze(Object.keys(BUILDERS));
-export function buildNativeModel(id,lod='near'){
+export function buildNativeModel(id,lod='near',{skanderbegFinish=false}={}){
   if(!Object.hasOwn(BUILDERS,id))throw new Error(`Unknown native landmark ${id}`);
   if(!['near','far'].includes(lod))throw new Error('LOD must be near or far');
-  const b=new Builder();BUILDERS[id](b,lod==='near');return b.finish(id,lod);
+  const b=new Builder();BUILDERS[id](b,lod==='near',skanderbegFinish);return b.finish(id,lod);
 }

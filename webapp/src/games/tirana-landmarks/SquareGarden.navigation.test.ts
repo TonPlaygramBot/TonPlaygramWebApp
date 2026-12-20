@@ -4,7 +4,7 @@ import { SquareGardenLayer } from './SquareGardenLayer';
 import { GARDENS } from './squareGarden.mjs';
 
 it('batches garden furniture on approach, culls it at distance and releases shared resources once', () => {
-  const layer = new SquareGardenLayer();
+  const layer = new SquareGardenLayer(undefined, true);
   layer.update({x: -1200, z: 0});
   expect(layer.group.children).toHaveLength(0);
   layer.update({x: -10, z: 0});
@@ -19,21 +19,22 @@ it('batches garden furniture on approach, culls it at distance and releases shar
   const seats = meshes.filter(m => m.name.endsWith('seats'));
   expect(seats.reduce((n,m) => n + m.count, 0)).toBe(GARDENS.flatMap(g => g.seats).length);
   const materials = new Set(meshes.map(m => m.material as T.MeshStandardMaterial));
-  const vein = (seats[0].material as T.MeshStandardMaterial).map!;
-  expect(materials.size).toBe(3);
+  const maps = new Set(seats.map(seat => (seat.material as T.MeshStandardMaterial).map!));
+  expect(materials.size).toBe(4);
+  expect(maps.size).toBe(2);
   let geometries = 0, textures = 0, released = 0;
   for (const mesh of meshes) {
     expect(mesh.boundingSphere?.radius).toBeLessThan(140);
     mesh.geometry.addEventListener('dispose', () => geometries++);
   }
-  vein.addEventListener('dispose', () => textures++);
+  maps.forEach(t => t.addEventListener('dispose', () => textures++));
   materials.forEach(m => m.addEventListener('dispose', () => released++));
   layer.retire();
   layer.update({x: -10, z: 0});
   expect(layer.group.visible).toBe(false);
   layer.dispose();
   layer.dispose();
-  expect([geometries, textures, released]).toEqual([7, 1, 3]);
+  expect([geometries, textures, released]).toEqual([7, 2, 4]);
   expect(layer.group.children).toHaveLength(0);
 });
 
@@ -103,4 +104,47 @@ it('excludes each mast independently and discards late textures after retirement
     layer.dispose();
     expect(dispose).toHaveBeenCalledOnce();
   } finally { layer.dispose(); load.mockRestore(); }
+});
+
+it('gives all mapped Europa seats three aggregate stone feet without changing placement, bounds or Opera seats', () => {
+  const layer = new SquareGardenLayer(undefined, true);
+  const stock = new SquareGardenLayer();
+  try {
+    layer.update({x: -12, z: 22});
+    stock.update({x: -12, z: 22});
+    layer.update({x: 165, z: -191});
+    const europa = layer.group.getObjectByName('Tirana:garden:Europa:seats') as T.InstancedMesh<T.BufferGeometry, T.MeshStandardMaterial>;
+    const opera = layer.group.getObjectByName('Tirana:garden:Opera:seats') as typeof europa;
+    const baseline = stock.group.getObjectByName('Tirana:garden:Europa:seats') as typeof europa;
+    expect(europa.count).toBe(baseline.count);
+    expect(europa.count).toBe(38);
+    expect(baseline.material.roughness).toBe(.64);
+    expect(baseline.material.map!.image.height).toBe(64);
+    expect(europa.material.roughness).toBe(.87);
+    expect(opera.material.roughness).toBe(.64);
+    const map = europa.material.map as T.DataTexture;
+    expect([map.image.width, map.image.height]).toEqual([128, 128]);
+    expect(map.wrapS).toBe(T.RepeatWrapping);
+    expect(map.colorSpace).toBe(T.SRGBColorSpace);
+    expect(europa.material.map).not.toBe(opera.material.map);
+    const {position} = europa.geometry.attributes;
+    for (const target of [-.78, 0, .78]) {
+      const footEdges = Array.from({length: position.count}, (_, i) => i)
+        .filter(i => position.getY(i) < .12 && Math.abs(position.getX(i) - target) < .19);
+      expect(footEdges.length).toBeGreaterThan(0);
+    }
+    europa.geometry.computeBoundingBox();
+    const size = europa.geometry.boundingBox!.getSize(new T.Vector3());
+    expect(size.x).toBeCloseTo(2.28);
+    expect(size.z).toBeCloseTo(.606);
+    const pose = new T.Object3D();
+    const matrix = new T.Matrix4();
+    GARDENS[0].seats.forEach(([, x, z, angle], i) => {
+      europa.getMatrixAt(i, matrix);
+      pose.position.set(x, 0, z);
+      pose.rotation.y = -angle;
+      pose.updateMatrix();
+      matrix.elements.forEach((v, j) => expect(v).toBeCloseTo(pose.matrix.elements[j], 5));
+    });
+  } finally { layer.dispose(); stock.dispose(); }
 });

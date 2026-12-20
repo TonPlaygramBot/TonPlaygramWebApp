@@ -33,7 +33,7 @@ function loft(b,rows,axis,detail,material='bronze',segments=detail?20:9){
 
 // Split limestone. Derive all six faces from the same lattice so the
 // chipped arrises share their endpoints. Keep the underside and bed level.
-function roughBlock(b,x,y,z,w,h,d,seed) {
+function roughBlock(b,x,y,z,w,h,d,seed,reviewed) {
  const n=4,size=[w,h,d],centre=[x,y+h/2,z];
  const corner=indices=>{
   const code=seed*137+indices[0]+indices[1]*5+indices[2]*25;
@@ -62,18 +62,39 @@ function roughBlock(b,x,y,z,w,h,d,seed) {
    }
    grid.push(row);
   }
+  // Smooth the lighting within each split face, not across its hard
+  // stone edges. Keep the original triangulation and chipped silhouette.
+  const triangles=[], sums=new Map();
   for(let i=0;i<n;i++)for(let j=0;j<n;j++){
    const a=grid[i][j],c=grid[i+1][j],d=grid[i+1][j+1],e=grid[i][j+1];
    const p=side===1?[a,c,d,e]:[a,e,d,c];
    if((i+j+seed)%2)p.push(p.shift());
-   b.quad('pale',...p);
+   if(!reviewed){ b.quad('pale',...p);continue; }
+   for(const tri of [[p[0],p[1],p[2]],[p[0],p[2],p[3]]]){
+    const areaNormal=cross(sub(tri[1],tri[0]),sub(tri[2],tri[0]));
+    if(Math.hypot(...areaNormal)<1e-9)continue;
+    triangles.push([tri,unit(areaNormal)]);
+    for(const vertex of tri){
+     const sum=sums.get(vertex)??[0,0,0];
+     for(let k=0;k<3;k++)sum[k]+=areaNormal[k];
+     sums.set(vertex,sum);
+    }
+   }
+  }
+  for(const [tri,flat] of triangles){
+   const normals=tri.map(vertex=>{
+    const blended=unit(sums.get(vertex));
+    const weight=dot(flat,blended)>.2?.68:0;
+    return unit(flat.map((v,k)=>v*(1-weight)+blended[k]*weight));
+   });
+   b.tri('pale',...tri,normals);
   }
  }
 }
 
 export const SKANDERBEG_POSE=Object.freeze({slabTop:3.52,raisedForeleg:'right',groundedHooves:[[-.57,3.52,-1.28],[-.62,3.52,1.33],[.68,3.52,1.71]],raisedHoof:[.62,5.1,-1.96],saberTip:[.77,10.94,.38]});
 
-export function skanderbeg(b,detail){
+export function skanderbeg(b,detail,reviewed=false){
  // Four unequal courses with broken vertical joints. Keep the broad
  // bedding stones and the cap beneath the original bronze slab.
  for(const [course,[w,d]] of [[4.6,7],[4.11,6.43],[3.93,6.17],[4.02,6.26]].entries()){
@@ -85,7 +106,7 @@ export function skanderbeg(b,detail){
     const cuts=[-d/2,...[1,2,3].map(i=>d*(i/4-.5)+.48*(hash(i+course*15+ix*41)-.5)),d/2];
     for(let iz=0;iz<4;iz++){
      const lo=cuts[iz],hi=cuts[iz+1];
-     roughBlock(b,(left+right)/2,y,(lo+hi)/2,right-left-.023,.834,hi-lo-.023,course*91+ix*17+iz*53);
+     roughBlock(b,(left+right)/2,y,(lo+hi)/2,right-left-.023,.834,hi-lo-.023,course*91+ix*17+iz*53,reviewed);
     }
    }
   }else b.frustum('pale',w,d,y,.85,w-.14,d-.16);
