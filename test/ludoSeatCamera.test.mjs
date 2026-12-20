@@ -449,3 +449,35 @@ test('normal Ludo uses the lower player seat without moving the roll target on r
   draw(null, 1 / 60, true);
   assert.ok(camera.position.distanceTo(portrait) < 1e-9, 'restored identical portrait framing');
 });
+
+test('actual eye mode keeps dice touchable and restores lens for board view', () => {
+  for (const [w, h] of [[360, 800], [390, 844], [430, 932], [667, 375], [844, 390]]) {
+    const { camera, seat, home } = setup(w,h);
+    const { dice, stops } = bindTable(seat);
+    const eye = new Vector3(0, 0.50, 0.90);
+    dice.position.copy(stops[0]);
+    const draw = () => seat.update(eye, home, null, 0.074, neutral, 1/60, true, true);
+    draw();
+    assert.ok(seat.isPlayerEye());
+    assert.ok(camera.position.y < 1.15, 'behind-head portrait fitting must not replace the player viewpoint');
+    const point = dice.getWorldPosition(new Vector3());
+    const p = point.clone().project(camera);
+    assert.ok(Math.abs(p.x) < 0.9 && p.y > -0.52 && p.y < 0.9 && p.z < 1);
+    const ray = new Raycaster();
+    ray.setFromCamera(new Vector2(p.x,p.y), camera);
+    assert.ok(ray.ray.intersectPlane(new Plane(new Vector3(0,1,0), -point.y),new Vector3()).distanceTo(point) < 1e-8);
+    seat.interrupt();
+    assert.equal(camera.fov, 78);
+    assert.equal(seat.isPlayerEye(), false);
+    assert.ok(Number.isFinite(seat.overheadFit(2 * Math.PI/180).minimum));
+    draw();
+    assert.ok(seat.isPlayerEye());
+  }
+});
+
+test('only the local Ludo head is hidden during the rendered player view', () => {
+  const source = readFileSync(new URL('../webapp/src/pages/Games/LudoBattleRoyal.jsx', import.meta.url), 'utf8');
+  assert.match(source, /const selfActor = seatedHumanActorsRef.current\?\.find\(\(entry\) => entry.playerIndex === 0\)/);
+  assert.match(source, /const localHead = !overheadRef.current && !cinematic && framing.isPlayerEye\(\)/);
+  assert.match(source, /renderer\.render\(scene, camera\);\s*\} finally \{\s*if \(localHead\) localHead\.scale\.copy\(renderHeadScale\)/);
+});

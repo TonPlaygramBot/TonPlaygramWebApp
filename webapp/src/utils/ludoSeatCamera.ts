@@ -74,6 +74,21 @@ export function createLudoSeatCamera(
   const shotOffset = new Vector3(),
     seatOffset = new Vector3();
   const homeNear = camera.near;
+  const homeFov = camera.fov;
+  let eyesActive = false;
+  const setEyeView = (enable: boolean) => {
+    eyesActive = enable;
+    const compact = 1 - MathUtils.smoothstep(camera.aspect, 0.5, 1.14);
+    const fov = enable ? MathUtils.lerp(homeFov, 105, compact) : homeFov;
+    const near = enable ? Math.max(homeNear, 0.28 * compact) : homeNear;
+    // The eye fit can back up on a tall phone. Clip the local collar before
+    // it can fill the lower screen, while keeping hands and the die in front.
+    if (fov !== camera.fov || near !== camera.near) {
+      camera.fov = fov;
+      camera.near = near;
+      camera.updateProjectionMatrix();
+    }
+  };
   const desired = new Vector3(),
     aim = new Vector3(),
     focus = new Vector3();
@@ -96,9 +111,11 @@ export function createLudoSeatCamera(
     inShot = false;
     returning = 1;
     restoreNear();
+    setEyeView(false);
   }
   return {
     setRails,
+    isPlayerEye: () => eyesActive && returning >= 1,
     /** The overhead orbit is fixed at yaw zero. Keep the bottom row above
      * the local avatar at 86% height, including on a landscape phone. */
     overheadFit(polar: number) {
@@ -148,6 +165,7 @@ export function createLudoSeatCamera(
       else if (gesture) blocked = true;
       if (!active || blocked || reduced || gesture) return false;
       inShot = true;
+      if (eyesActive) setEyeView(false);
       if (camera.near > 0.025) {
         camera.near = 0.025;
         camera.updateProjectionMatrix();
@@ -161,7 +179,8 @@ export function createLudoSeatCamera(
       surface: number,
       look: Look,
       seconds: number,
-      reduced: boolean
+      reduced: boolean,
+      playerEye = false
     ) {
       const dt = clamp(seconds, 0, 0.1);
       if (inShot) {
@@ -171,6 +190,9 @@ export function createLudoSeatCamera(
         inShot = false;
         restoreNear();
       }
+      // Default Ludo POV uses the actual local eyes; stay in the fit solver
+      // to keep the board, home lanes and projected die reachable.
+      setEyeView(playerEye && finite(eye));
       // Follow the local seat height without inheriting hand/throw jitter.
       const elevation = finite(eye) ? Math.atan2(eye.y - surface, Math.max(0.01, eye.z - home.z)) : 0.78;
       const portrait = clamp((1.1 - camera.aspect) / 0.65, 0, 1);
@@ -186,7 +208,9 @@ export function createLudoSeatCamera(
         ? Math.max(wideSeatTilt, seatTilt)
         : seatTilt;
       const minTilt = playerTilt + (rails.length ? Math.max(0, scale - 1) * 0.36 : 0);
-      const nextTilt = reduced ? minTilt : clamp(elevation, minTilt, 0.98);
+      const nextTilt = eyesActive
+        ? clamp(elevation, 0.36, 0.76)
+        : reduced ? minTilt : clamp(elevation, minTilt, 0.98);
       const instant = !initialized || reduced;
       tilt = MathUtils.lerp(tilt, nextTilt, instant ? 1 : 1 - Math.exp(-5 * dt));
       const follow = !reduced && !look.active && finite(action) ? action : home;
@@ -271,6 +295,10 @@ export function createLudoSeatCamera(
           if (Number.isFinite(dieDistance)) minimum = Math.max(minimum, dieDistance);
         }
         zoomFloor = clamp(minimum / distance, 0.68, 1);
+      }
+      if (eyesActive && finite(eye)) {
+        // Do not push the lens forward into the player's own face.
+        distance = Math.max(distance, eye.distanceTo(focus));
       }
       distance *= Math.max(zoomFloor, scale);
       desired.set(focus.x, focus.y + Math.sin(tilt) * distance, focus.z + Math.cos(tilt) * distance);
