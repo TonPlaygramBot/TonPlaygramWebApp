@@ -401,6 +401,29 @@ function splitSubtract(p,a,b){
   return [...subtractEdges(left,a,1),...subtractEdges(right,b,3)];
 }
 
+// A clip line may split one face all the way to its neighbour even when
+// the neighbour loses no area. Float32 rounding then puts the new point
+// slightly off the neighbour's long edge, opening a crack or a doubled top.
+// Reuse that point in the facing triangle before upload. Only inspect new
+// cut vertices and this strip's indices, never other surfaces in the batch.
+function shareCutVertices(positions,indices,first,cuts){
+  for(const p of cuts){
+    const x=positions[3*p],z=positions[3*p+2];
+    for(let i=first,end=indices.length;i<end;i+=3){
+      if(indices[i]===p||indices[i+1]===p||indices[i+2]===p)continue;
+      for(let j=0;j<3;j++){
+        const a=indices[i+j],b=indices[i+(j+1)%3],c=indices[i+(j+2)%3];
+        const ax=positions[3*a]-x,az=positions[3*a+2]-z;
+        const bx=positions[3*b]-x,bz=positions[3*b+2]-z;
+        if(ax*bx+az*bz>=0||Math.abs(ax*bz-az*bx)>1e-9)continue;
+        indices[i+(j+1)%3]=p;
+        indices.push(p,b,c);
+        break;
+      }
+    }
+  }
+}
+
 /**
  * Keep the strip's original tessellation for terrain sampling. Only a triangle
  * crossing the mouth of the branch needs new positions. Adjacent fragments
@@ -413,9 +436,10 @@ export function cutJunctionStrip(batch,first,masks,y,style,projection){
   const start=Math.min(...strip);
   const source=positions.splice(start*3);
   styles.length=start*2;
-  const byPosition=new Map();
+  const byPosition=new Map(),cuts=[];
   const vertex=i=>[source[(i-start)*3],source[(i-start)*3+2]];
-  const insert=([x,z])=>{
+  const insert=(point,triangle)=>{
+    const [x,z]=point;
     const key=Math.round(x*1e9)+':'+Math.round(z*1e9);
     let i=byPosition.get(key);
     if(i===undefined){
@@ -424,6 +448,7 @@ export function cutJunctionStrip(batch,first,masks,y,style,projection){
       positions.push(x,y,z);
       styles.push(style,Math.round(127+127*u));
       byPosition.set(key,i);
+      if(!triangle.includes(point))cuts.push(i);
     }
     return i;
   };
@@ -451,13 +476,14 @@ export function cutJunctionStrip(batch,first,masks,y,style,projection){
     const area=parts.reduce((sum,p)=>sum+Math.abs(signedArea(p)),0);
     if(Math.abs(signedArea(triangle))-area<1e-8)parts=[triangle];
     for(const part of parts){
-      const a=insert(part[0]);
-      let b=insert(part[1]);
+      const a=insert(part[0],triangle);
+      let b=insert(part[1],triangle);
       for(let j=2;j<part.length;j++){
-        const c=insert(part[j]);
+        const c=insert(part[j],triangle);
         if(a!==b&&a!==c&&b!==c)indices.push(a,b,c);
         b=c;
       }
     }
   }
+  shareCutVertices(positions,indices,first,cuts);
 }
