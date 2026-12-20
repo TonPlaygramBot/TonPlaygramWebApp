@@ -76,3 +76,42 @@ test('failed wood image requests synthesize the original-resolution maps only on
   assert.equal(a.map.image, b.map.image);
   assert.equal(images.length, 2);
 });
+
+test('pending shared maps render a finish tint and flat normal until WebGL can reallocate', t => {
+  const { images, requests } = woodFixture(t);
+  t.mock.method(console, 'warn', () => {});
+  const saved = globalThis.ImageData;
+  globalThis.ImageData = class {
+    constructor(data, width, height) { Object.assign(this, { data, width, height }); }
+  };
+  t.after(() => { if (saved) globalThis.ImageData = saved; else delete globalThis.ImageData; });
+  const wood = { ...options, mapUrl: 'delayed_diff.jpg' };
+  const a = new THREE.MeshStandardMaterial();
+  const b = new THREE.MeshStandardMaterial();
+  applyWoodTextures(a, wood);
+  applyWoodTextures(b, { ...wood, repeat: { x: 2, y: 3 }, rotation: .73 });
+  assert.equal(requests.length, 3);
+  assert.equal(images.length, 0);
+  assert.equal(a.map.image, b.map.image);
+  assert.equal(a.map.image.width, 1);
+  assert.ok(a.map.image.data[0] > a.map.image.data[2] && a.map.image.data[2] > 0);
+  assert.deepEqual([...a.roughnessMap.image.data], [46, 46, 46, 255]);
+  assert.deepEqual([...a.normalMap.image.data], [128, 128, 255, 255]);
+  const released = [];
+  const uv = b.map;
+  for (const map of [a.map, b.map]) map.addEventListener('dispose', () => released.push(map));
+  const fullSize = { width: 2048, height: 1024 };
+  requests[0].texture.image = fullSize;
+  requests[0].complete(requests[0].texture);
+  requests[1].fail(new Error('offline roughness'));
+  requests[2].fail(new Error('offline normal'));
+  assert.equal(released.length, 2);
+  assert.equal(a.map.image, fullSize);
+  assert.equal(b.map.image, fullSize);
+  assert.equal(b.map, uv);
+  assert.deepEqual(b.map.repeat.toArray(), [2, 3]);
+  assert.equal(b.map.rotation, .73);
+  assert.equal(b.roughnessMap.image.width, 8);
+  assert.deepEqual([...b.normalMap.image.data], [128, 128, 255, 255]);
+  assert.equal(images.length, 1);
+});

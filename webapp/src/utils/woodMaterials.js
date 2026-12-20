@@ -94,11 +94,21 @@ const resolveExternalWoodTextureUrls = ({ mapUrl, roughnessMapUrl, normalMapUrl 
 // Source, but tracks each Texture's version independently. Wake those clones
 // once, on either a successful image load or a generated fallback.
 const pendingWoodClones = new WeakMap();
-const loadExternalTexture = (url, isColor, anisotropy, onError) => {
+const pendingWoodPixel = (red, green, blue) =>
+  typeof ImageData === 'function'
+    ? new ImageData(new Uint8ClampedArray([red, green, blue, 255]), 1, 1)
+    : null;
+
+const loadExternalTexture = (url, isColor, anisotropy, preview, onError) => {
   const subscribers = new Set();
   const publish = (loaded) => {
     normalizeExternalTexture(loaded, isColor, anisotropy);
-    for (const clone of subscribers) clone.needsUpdate = true;
+    for (const clone of subscribers) {
+      // Three uses immutable WebGL2 storage. Release the shared 1px allocation
+      // before uploading the final dimensions, retaining each clone's UVs.
+      if (preview && loaded.image !== preview) clone.dispose();
+      clone.needsUpdate = true;
+    }
     subscribers.clear();
     pendingWoodClones.delete(loaded);
   };
@@ -114,6 +124,7 @@ const loadExternalTexture = (url, isColor, anisotropy, onError) => {
       publish(texture);
     }
   );
+  if (preview && !texture.image) texture.image = preview;
   pendingWoodClones.set(texture, subscribers);
   normalizeExternalTexture(texture, isColor, anisotropy);
   return texture;
@@ -128,17 +139,21 @@ const getExternalWoodTextures = (urls, anisotropy = 16, fallbacks = null) => {
   if (cached) return cached;
   const resolved = resolveExternalWoodTextureUrls(urls);
   if (!resolved?.color) return null;
+  const { hue = 25, sat = 0.35, light = 0.5, roughnessBase = 0.18 } = urls;
+  const tint = new THREE.Color().setHSL(hue / 360, sat, light);
+  const color = pendingWoodPixel(tint.r * 255, tint.g * 255, tint.b * 255);
+  const gray = clamp01(roughnessBase) * 255;
   const entry = {
-    map: loadExternalTexture(resolved.color, true, anisotropy, texture => {
+    map: loadExternalTexture(resolved.color, true, anisotropy, color, texture => {
       texture.image = fallbacks.map.image;
     }),
     roughnessMap: resolved.roughness
-      ? loadExternalTexture(resolved.roughness, false, anisotropy, texture => {
+      ? loadExternalTexture(resolved.roughness, false, anisotropy, pendingWoodPixel(gray, gray, gray), texture => {
           texture.image = fallbacks.roughnessMap.image;
         })
       : fallbacks.roughnessMap,
     normalMap: resolved.normal
-      ? loadExternalTexture(resolved.normal, false, anisotropy)
+      ? loadExternalTexture(resolved.normal, false, anisotropy, pendingWoodPixel(128, 128, 255))
       : null
   };
   WOOD_EXTERNAL_TEXTURE_CACHE.set(cacheKey, entry);
@@ -892,7 +907,7 @@ export const applyWoodTextures = (
   let baseTextures = null;
   if (mapUrl) {
     baseTextures = getExternalWoodTextures(
-      { mapUrl, roughnessMapUrl, normalMapUrl },
+      { mapUrl, roughnessMapUrl, normalMapUrl, hue, sat, light, roughnessBase },
       16,
       fallbackTextures
     ) ?? fallbackTextures;
