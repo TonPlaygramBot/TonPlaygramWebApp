@@ -80,3 +80,39 @@
     inset: -18px -22px;
   }
 }
+
+/* Short rotated phone screens have room for the exact same power range, not
+   the 760px portrait track. Match the slider's real pointer rectangle. */
+@media (orientation: landscape) and (max-height: 600px) {
+  .pool-royale-power-shell {
+    top: calc(max(52px, env(safe-area-inset-top, 0px)) + 16px);
+    right: calc(22px + env(safe-area-inset-right, 0px));
+    transform: none;
+  }
+
+  .pool-royale-power-shell .ps.ps-theme-pool-royale {
+    --ps-height: clamp(110px, calc(100dvh - 220px), 360px);
+  }
+
+  .pool-royale-power-shell .ps.ps-theme-pool-royale::after {
+    content: 'PULL';
+    top: -16px;
+  }
+
+  .pool-royale-power-shell .ps.ps-theme-pool-royale .ps-handle {
+    padding-top: 4px;
+    padding-bottom: 4px;
+    gap: 2px;
+  }
+
+  .pool-royale-power-shell .ps.ps-theme-pool-royale .ps-cue-img {
+    max-height: 40px;
+    object-fit: contain;
+  }
+
+  .pool-royale-view-controls {
+    left: calc(12px + env(safe-area-inset-left, 0px)) !important;
+    bottom: clamp(70px, 33dvh, 150px) !important;
+    transform: scale(.78) !important;
+  }
+}

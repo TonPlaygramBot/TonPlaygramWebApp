@@ -1,4 +1,3 @@
-import useGameOrientation from '../../hooks/useGameOrientation.js';
 import { currencyLabel } from '../../utils/currencyDisplay.js';
 import React, {
   Component,
@@ -15479,12 +15478,6 @@ function PoolRoyaleGame({
     }
   }, [isTopDownView, isRailOverheadView]);
 
-  useEffect(() => {
-    if (!isPortrait && isTopDownView) {
-      setIsTopDownView(false);
-      setIsRailOverheadView(false);
-    }
-  }, [isPortrait, isTopDownView]);
   const [activeChalkIndex, setActiveChalkIndex] = useState(null);
   const activeChalkIndexRef = useRef(null);
   const chalkAssistEnabledRef = useRef(false);
@@ -18968,8 +18961,6 @@ const shotPowerRef = useRef(0);
       inHandTopViewRef.current = false;
     }
   }, [hud.inHand, replayActive]);
-
-  useGameOrientation('portrait');
 
   useEffect(() => {
     const host = mountRef.current;
@@ -30677,7 +30668,7 @@ const shotPowerRef = useRef(0);
       sliderInstanceRef.current = null;
       slider.destroy();
     };
-  }, [applySliderLock, applyPower, captureCueStickAnchor, clampPower, showPowerSlider]);
+  }, [applySliderLock, applyPower, captureCueStickAnchor, clampPower, showPowerSlider, isPortrait]);
   useEffect(() => {
     if (shotActive || hud.over || hud.turn !== 0) return;
     const slider = sliderInstanceRef.current;
@@ -31003,6 +30994,12 @@ const shotPowerRef = useRef(0);
   const hideAvatarHudForShot = !isOnlineMatch && (pocketCameraActive || replayActive);
   const controlLayout = poolRoyalHudLayout({ uiScale, portrait: isPortrait,
     bottom: poolRoyalSpinHudBottom(portraitViewport, chromeUiLiftPx) });
+  if (!isPortrait) {
+    const safeRight = 'env(safe-area-inset-right, 0px)';
+    controlLayout.spin.right = `calc(${controlLayout.spin.right}px + ${safeRight})`;
+    controlLayout.avatars.right = `calc(${controlLayout.avatars.right}px + ${safeRight})`;
+    controlLayout.avatars.left = 'calc(8px + env(safe-area-inset-left, 0px))';
+  }
   const avatarStyle = { width: POOL_AVATAR_SIZE_PX, height: POOL_AVATAR_SIZE_PX };
   const avatarSizeClass = 'h-10 w-10';
   const nameWidthClass = usePortraitHudLayout ? 'max-w-[10.5rem]' : 'max-w-[13rem]';
@@ -32370,7 +32367,6 @@ const shotPowerRef = useRef(0);
             type="button"
             aria-pressed={isTopDownView && !isRailOverheadView}
             onClick={() => {
-              if (!isPortrait) return;
               setIsRailOverheadView(false);
               setIsTopDownView(true);
             }}
@@ -32387,7 +32383,6 @@ const shotPowerRef = useRef(0);
             type="button"
             aria-pressed={isTopDownView && isRailOverheadView}
             onClick={() => {
-              if (!isPortrait) return;
               const isActiveRailView = isTopDownView && isRailOverheadView;
               setIsRailOverheadView(true);
               setIsTopDownView(true);
@@ -32724,7 +32719,7 @@ const shotPowerRef = useRef(0);
       {/* Power Slider */}
       {showPowerSlider && !replayActive && (
         <div
-          className="absolute right-3 top-[56%] -translate-y-1/2"
+          className="pool-royale-power-shell absolute right-3 top-[56%] -translate-y-1/2"
           data-ai-taking-shot={aiTakingShot ? 'true' : 'false'}
           data-player-turn={isPlayerTurn ? 'true' : 'false'}
         >
