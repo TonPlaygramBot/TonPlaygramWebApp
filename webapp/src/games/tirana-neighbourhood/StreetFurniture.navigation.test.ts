@@ -124,3 +124,35 @@ it('streams changed slots before a draw and handles cuts, battery changes and re
     expect(xs()).toEqual([0,1,2,3,4,5,6,8,9,10,11,12]);
   }finally{layer.dispose();}
 });
+
+it('seats the pedestal foot on the visible walk without moving the arm, shaft or emitter',()=>{
+  const layer=new UrbanLighting();
+  const g=new T.BufferGeometry();
+  g.setAttribute('position',new T.Float32BufferAttribute([-.5,.21,-.5,.5,.23,-.5,0,.22,.5],3));
+  g.setAttribute('corridorMaterial',new T.Uint8BufferAttribute([32,32,32],1));
+  let loaded=false;
+  layer.paving={raisedPavingAt:()=>loaded?g:undefined};
+  const view={x:0,z:0};
+  const batch=(name:string)=>(layer.group.getObjectByName(name) as T.InstancedMesh).instanceMatrix;
+  const collar=batch('Lamp pedestals');
+  const shaft=batch('Tapered street lamp poles'),arm=batch('Curved LED street arms');
+  try {
+    layer.update(view,0,false);
+    const initial=[shaft.version,arm.version,layer.localLights[0].position.y];
+    expect(collar.array[13]).toBe(0);
+    loaded=true;
+    layer.update(view,.4,false);
+    expect(collar.array[13]+.02).toBeCloseTo(.22,6);
+    const revision=collar.version;
+    layer.update(view,.8,false);
+    expect(collar.version).toBe(revision);
+    expect([shaft.version,arm.version,layer.localLights[0].position.y]).toEqual(initial);
+    layer.update({x:30,z:0},1,true);
+    expect(collar.array[13]).toBe(0);
+    layer.update(view,1.1,true);
+    expect(collar.array[13]+.02).toBeCloseTo(.22,6);
+    loaded=false;
+    layer.update(view,1.6,true);
+    expect(collar.array[13]).toBe(0);
+  }finally{g.dispose();layer.dispose();}
+});
