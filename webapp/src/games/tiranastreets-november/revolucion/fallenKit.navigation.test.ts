@@ -1,7 +1,7 @@
 // @vitest-environment node
 import * as T from 'three';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { kitDropLimit, kitReadyAge } from './equipmentDrops.mjs';
+import { kitDropLimit, kitReadyAge, kitPickupRadius, spraySocket } from './equipmentDrops.mjs';
 import { createFallenKit } from './fallenKit';
 
 beforeEach(()=>{
@@ -32,16 +32,33 @@ function fixture(){
 }
 
 it('keeps falling parts above the street, bounces and settles into a reproducible pose',()=>{
-  const {kit,pose,lowestPoint}=fixture();
+  const {kit,mesh,pose,lowestPoint}=fixture();
   const at=(age:number)=>kit.update([{...drop,age}],false);
   at(0);
   for(const part of parts) expect(pose(part).elements[13]).toBeGreaterThan(.9);
+  const socket=new T.Vector3().copy(spraySocket).applyAxisAngle(new T.Vector3(0,1,0),drop.yaw)
+    .add(new T.Vector3(drop.x,0,drop.z));
+  expect(new T.Vector3().setFromMatrixPosition(pose(parts[3])).distanceTo(socket)).toBeLessThan(1e-5);
   for(let i=0;i<=80;i++){
     at(i/100);
     expect(pose(parts[0])).toEqual(pose(parts[1]));
     for(const part of parts) expect(lowestPoint(part),part+' at '+i+'cs').toBeGreaterThan(.015);
   }
   for(const part of parts.slice(1)) expect(lowestPoint(part),part).toBeLessThan(.026);
+  // In the officer's frame the leading boot extends roughly half a
+  // metre forward. No vertex of the settled rim can lie under it.
+  const local=new T.Matrix4().makeRotationY(drop.yaw).setPosition(drop.x,0,drop.z).invert()
+    .multiply(pose(parts[1]));
+  const rim=mesh(parts[1]).geometry.getAttribute('position');
+  let closest=-Infinity, farthest=0;
+  const point=new T.Vector3();
+  for (let i=0;i<rim.count;i++) {
+    point.fromBufferAttribute(rim,i).applyMatrix4(local);
+    closest=Math.max(closest,point.z);
+    farthest=Math.max(farthest,Math.hypot(point.x,point.z));
+  }
+  expect(closest).toBeLessThan(-.51);
+  expect(farthest).toBeLessThan(kitPickupRadius);
   const settled=parts.map(p=>pose(p));
   at(.523);
   const contact=pose(parts[2]);

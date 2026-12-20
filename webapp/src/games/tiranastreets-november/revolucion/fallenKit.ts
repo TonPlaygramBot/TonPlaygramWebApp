@@ -3,11 +3,14 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { createOfficerBaton } from './officerBaton.mjs';
 import { createShield } from './shield';
-import { kitDropLimit as capacity, kitReadyAge as readyAt, type KitDrop } from './equipmentDrops.mjs';
+import { kitDropLimit as capacity, kitReadyAge as readyAt, kitPickupRadius, spraySocket, type KitDrop } from './equipmentDrops.mjs';
 
 type Drop = Readonly<KitDrop>;
 const { PI, sin, cos } = Math;
 const road = .018;
+// Start at the belt and meet the street on the cylinder's side.
+const sprayImpact=.48, canRadius=.038;
+const sprayLaunch=(4.905*sprayImpact**2+canRadius+road-spraySocket.y)/sprayImpact;
 
 function paint(size:number, draw:(ctx:CanvasRenderingContext2D)=>void) {
   const canvas=document.createElement('canvas');
@@ -20,7 +23,7 @@ function paint(size:number, draw:(ctx:CanvasRenderingContext2D)=>void) {
 
 // A small, rolled steel can with a moulded thumb lever and recessed jet.
 // Reserve one white texel outside the wrap for the vertex-coloured parts.
-function pepperSpray() {
+export function createPepperSpray() {
   const map=paint(256,c=>{
     c.fillStyle='#f56d27';
     c.fillRect(0,0,256,256);
@@ -85,7 +88,7 @@ function streetMark(ring:boolean) {
       const angle=i*PI/2;
       c.beginPath();
       c.arc(128,128,108,angle+.125,angle+PI/2-.125);
-      c.lineWidth=3;
+      c.lineWidth=2;
       c.strokeStyle='#84ffe3';
       c.stroke();
       c.beginPath();
@@ -150,7 +153,7 @@ export function createFallenKit(scene:T.Group) {
     panel.renderOrder=1;
     return {
       shade,marker,panel,rim:batch(edge,'FNSH shield rim'),
-      baton:batch(stick,stick.name),spray:batch(pepperSpray(),'Pepper spray'),
+      baton:batch(stick,stick.name),spray:batch(createPepperSpray(),'Pepper spray'),
       glint:batch(gleam(),'Kit pickup beacon')
     };
   }
@@ -188,8 +191,10 @@ export function createFallenKit(scene:T.Group) {
       const hop=height(t,.467,.2,.13);
       const pitch=.09+(PI/2-.039-.09)*a+(a===1 ? .84*hop : 0);
       const panelY=Math.max(.126+hop,.58*cos(pitch)+.104*sin(pitch));
-      const panelX=-.04-.115*slide, panelZ=-.27+.217*slide;
-      const yaw=.08*drift-.11*(1-slide);
+      // Turn across the lane and skid ahead of the leading boot, leaving
+      // space on both sides of the patient for the helpers' feet.
+      const panelX=-.04*(1-slide), panelZ=-.27-.594*slide;
+      const yaw=T.MathUtils.lerp(-.11+.08*drift,-PI/2,slide);
       place(m.panel,panelX,panelY,panelZ,yaw,pitch);
       m.rim.setMatrixAt(m.rim.count++,part.matrix);
       place(m.shade,panelX,0,panelZ,yaw,0,.95,1,.83+.71*a);
@@ -208,17 +213,18 @@ export function createFallenKit(scene:T.Group) {
       place(m.shade,stickX,0,stickZ,turn,0,.127,1,.83);
 
       if (drop.spray) {
-        const c=Math.min(1,t/.48);
-        const x=.35+.084*slide,z=.13+.338*slide;
+        const c=Math.min(1,t/sprayImpact);
+        const x=T.MathUtils.lerp(spraySocket.x,.434,slide),z=T.MathUtils.lerp(spraySocket.z,.468,slide);
         const spin=.35+.48*slide+drift*.14;
-        const skip=height(t,.48,.25,.211);
-        const angle=PI/2-2*PI*(1-c)+(c===1 ? skip*4.7 : 0);
-        place(m.spray,x,.038+skip,z,spin,angle);
+        const skip=height(t,sprayImpact,sprayLaunch,.211);
+        const angle=PI/2-2.5*PI*(1-c)+(c===1 ? skip*4.7 : 0);
+        place(m.spray,x,canRadius+skip,z,spin,angle);
         place(m.shade,x,0,z,spin,0,.16,1,.32);
       }
       if (drop.age<readyAt) continue;
       const pulse=reduced ? 0 : sin(drop.age*3.4+drop.id);
-      const size=1.97+.028*pulse;
+      // The bright stroke sits 108 pixels from the centre of the 256px texture.
+      const size=(kitPickupRadius-.02+.014*pulse)*256/108/2;
       place(m.marker,0,.002,0,0,0,size,1,size);
       place(m.glint,.65,.26+.04*pulse,-.295,reduced ? .44 : drop.age*1.8,0,.058,.098,.058);
     }
