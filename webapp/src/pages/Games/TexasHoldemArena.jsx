@@ -31,7 +31,7 @@ import { arenaChairStyle, buildArenaChair } from '../../games/shared/arenaFurnit
 import {
   TABLE_HEIGHT, TABLE_RADIUS, CARD_W, CARD_H, CARD_D, COMMUNITY_CARD_SCALE, CHIP_PITCH, TEXAS_CHIP_TIMING, texasChipReleasePoint,
   seatAngle, seatSurface, holePosition, createTexasFoldPile, clearTexasFoldSlot, potPilePosition, texasHoleCardFace,
-  computePotAnchor, computeCommunitySlotPosition, flatOrientation, frameTexasSeat, frameTexasOverhead,
+  computePotAnchor, computeCommunitySlotPosition, createTexasCommunityReveal, flatOrientation, frameTexasSeat, frameTexasOverhead,
   cancelCardMotion, placeCard, peekHand, canPeekHand, updateTexasCardPeek, TEXAS_CARDS_TIMING, TEXAS_FOLD_TIMING
 } from './shared/texasSurface.js';
 import { FLAG_EMOJIS } from '../../utils/flagEmojis.js';
@@ -3658,6 +3658,7 @@ function TexasHoldemArena({ search, onSceneError }) {
         faceCache,
         seatGroups,
         communityMeshes,
+        communityReveal: createTexasCommunityReveal(communityMeshes),
         potStack,
         potSeatStacks,
         potLabel,
@@ -3980,6 +3981,7 @@ function TexasHoldemArena({ search, onSceneError }) {
       if (appliedMs !== null) {
         const deltaSeconds = Math.max(0, Math.min(0.1, appliedMs / 1000));
         three.chipFactory.update(deltaSeconds, time);
+        three.communityReveal.update(time, reducedMotion?.matches);
         for (const seat of seatGroups) {
           updateTexasCardPeek(seat, time, reducedMotion?.matches);
           advanceTexasContactSound(seat, time, playSound);
@@ -4092,7 +4094,6 @@ function TexasHoldemArena({ search, onSceneError }) {
     const three = threeRef.current;
     if (!three) return;
     const { seatGroups, communityMeshes, chipFactory, potStack, potSeatStacks, potLabel, potLayout, foldPileAnchor, deckAnchor, arenaGroup } = three;
-    const rowRotation = three.communityRowRotation ?? COMMUNITY_ROW_ROTATION;
     const cardTheme = CARD_THEMES.find((theme) => theme.id === three.cardThemeId) ?? CARD_THEMES[0];
     const state = gameState;
     if (!state) return;
@@ -4299,26 +4300,19 @@ function TexasHoldemArena({ search, onSceneError }) {
       const card = state.community[sourceIdx];
       if (!card) {
         mesh.position.copy(deckAnchor);
-        mesh.visible = false;
         setCardHighlight(mesh, false);
         return;
       }
-      mesh.visible = true;
       applyCardToMesh(mesh, card, three.cardGeometry, three.faceCache, cardTheme);
-      const surfaceY = three.tableInfo?.surfaceY ?? TABLE_HEIGHT;
-      const slotPosition = computeCommunitySlotPosition(idx, {
-        rotationY: rowRotation,
-        surfaceY,
-        ...three.communityAxes
-      });
-      placeCard(mesh, slotPosition, three.communityAxes.forward);
       setCardFace(mesh, 'front');
       const communityKey = cardKey(card);
       setCardHighlight(mesh, state.showdown && winningCommunity.has(communityKey));
-      if (!previous?.community?.[sourceIdx]) {
-        playSound('flip');
-      }
     });
+    const boardDealt = three.communityReveal.sync(
+      state, { ...three.communityAxes, surfaceY: three.tableInfo?.surfaceY ?? TABLE_HEIGHT },
+      performance.now(), globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    );
+    if (boardDealt) playSound('flip');
 
     state.players.forEach((player, idx) => {
       const prevPlayer = newHand ? null : previous?.players?.[idx];
@@ -4345,7 +4339,6 @@ function TexasHoldemArena({ search, onSceneError }) {
         bet: Math.round(p.bet),
         hand: p.hand.map((card) => (card ? { ...card } : null))
       })),
-      community: state.community.map((card) => (card ? { ...card } : null)),
       pot: state.pot,
       stage: state.stage,
       actionIndex: state.actionIndex
