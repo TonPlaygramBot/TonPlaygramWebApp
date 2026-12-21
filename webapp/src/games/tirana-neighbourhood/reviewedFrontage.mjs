@@ -3,6 +3,8 @@ import {regionalWindowBayDimensions} from './wallWindows.mjs';
 import {cityFacadeCharacter} from './districtFacadeCharacter.mjs';
 import {REVIEWED_BUILDING_HEIGHTS} from '../tirana-city-source/reviewedBuildingHeights.mjs';
 
+const DIBRES_ROYAL_WAY='1243582165';
+const DIBRES_ROYAL_ARCHIVE=REVIEWED_BUILDING_HEIGHTS[DIBRES_ROYAL_WAY];
 const LIVIDA_WAY='725969177';
 const LIVIDA_ARCHIVE=REVIEWED_BUILDING_HEIGHTS[LIVIDA_WAY];
 
@@ -27,7 +29,13 @@ export function reviewedFrontage(building, edge, rows, reviewedPaintResponse=fal
  const sport=building.id==='1196135047'&&(start===4||start===5);
  const ochre=building.id==='1196135182'&&start===2;
  const optik=building.id==='471736071'&&(start===2||start===3);
- const royal=building.id==='1243582165'&&(start===2||start===1);
+ const royal=building.id===DIBRES_ROYAL_WAY&&(start===2||start===1);
+ // Only the photographed projecting corner bay receives clay detail.
+ const royalBrickFinish=reviewedPaintResponse&&royal&&building.h===DIBRES_ROYAL_ARCHIVE.levels*32/10&&
+  building.visualHeightSource===DIBRES_ROYAL_ARCHIVE.photo&&building.p.length===DIBRES_ROYAL_ARCHIVE.vertices&&
+  building.p.every(([x,z],i)=>Math.round(x*100)===DIBRES_ROYAL_ARCHIVE.cm[i*2]&&Math.round(z*100)===DIBRES_ROYAL_ARCHIVE.cm[i*2+1])&&
+  !['building:material','building:colour','building:color','facade:material','facade:colour','facade:color']
+   .some(key=>building.tags?.[key]!=null);
  const livida=building.id===LIVIDA_WAY&&start===3;
  // The retained photo-derived height proves the archived identity and ordered ring.
  // Prefer any new recorded exterior finish rather than projecting over it.
@@ -143,8 +151,9 @@ export function reviewedFrontage(building, edge, rows, reviewedPaintResponse=fal
    band(building.h-.13,.26,.22,.62,eaves);
    const top=building.h-.28;
    const upright=(u,w,d,color)=>add(u,(top+3.34)/2,d,w,top-3.34,.11,color);
-   const enclosed=(u,y,w,color)=>{
+   const enclosed=(u,y,w,color,clay=false)=>{
     add(u,y-.02,.29,w,2.91,.57,color);
+    if(clay)parts[parts.length-1].surface=1;
     add(u,y,.61,w-.27,1.85,.1,frame);
     add(u,y,.68,w-.48,1.64,.08,glass);
     for(const dx of [-1,1])add(u+dx*(w-.42)/6,y,.74,.07,1.67,.06,frame);
@@ -304,7 +313,7 @@ export function reviewedFrontage(building, edge, rows, reviewedPaintResponse=fal
       const corner=royal?(start===2?0:columns-1):(start===2?columns-1:0);
       if(col===corner||start===2&&col%4===1){
        const brick=royal?0xc68466:0xd49876;
-       enclosed(u,y,w,brick);
+       enclosed(u,y,w,brick,royalBrickFinish&&col===corner);
        for(let j=0;j<3;j++)add(u,y-1.17+j*.13,.59,w-.05,.026,.03,0xaa7257);
       }else if(start===2&&col%4===2){
        balcony(u,y,w,optik?0xc79178:0xa1846f);

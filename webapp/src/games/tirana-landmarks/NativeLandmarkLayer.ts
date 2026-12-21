@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {pyramidConcreteTile,pyramidConcreteUV,pyramidGlazing} from './PyramidConcrete';
 import {clockStone,clockUVs} from './ClockFinish';
+import {mosqueMasonryTile,mosqueMasonryUV} from './MosqueMasonry';
 import {eyesFacadeMaterial,updateEyesFacadeSky} from './EyesFacadeFinish';
 import {museumDistanceMaterial,museumFinish,museumMaterial,museumTile} from './MuseumFinish';
 import {landmarkNearDistance} from './landmarkVisibility.mjs';
@@ -42,12 +43,13 @@ export class NativeLandmarkLayer {
   private battery = false;
   private pyramidGlass?:THREE.MeshStandardMaterial;
   private pyramidTile?:THREE.DataTexture;
+  private mosqueTile?:THREE.DataTexture;
   private clockTile?:THREE.DataTexture;
   private museumTile?:THREE.DataTexture;
   private museumDistance?:THREE.MeshStandardMaterial;
   private eyesFacade = new Map<'glass'|'slate'|'gold', THREE.MeshStandardMaterial>();
   constructor(readonly locations: readonly NativeLandmark[],
-    {pyramidConcrete=false, eyesFacade=false}: {pyramidConcrete?:boolean; eyesFacade?:boolean}={}) {
+    {pyramidConcrete=false, eyesFacade=false, weatheredClock=false, mosqueMasonry=false}: {pyramidConcrete?:boolean; eyesFacade?:boolean; weatheredClock?:boolean; mosqueMasonry?:boolean}={}) {
     this.group.name = 'Tirana:original-landmark-recreations';
     this.group.userData.provenance = 'Original approximate meshes; not Google Earth scans';
     const materials = new Map<string, THREE.MeshStandardMaterial>();
@@ -65,21 +67,26 @@ export class NativeLandmarkLayer {
           const bronze = part.material === 'bronze';
           const sculpture = l.id === 'skanderbeg' && (bronze || part.material === 'pale');
           const museum = l.id === 'museum';
+          const masonry = mosqueMasonry && l.id==='mosque' && part.material==='pale';
           const shaft = l.id === 'clock' && part.material === 'stone';
           const reviewedPyramid=pyramidConcrete&&l.id==='pyramid'&&detail==='near';
           const concrete=reviewedPyramid&&part.material==='pale';
           const glass=reviewedPyramid&&part.material==='glass';
           if(glass)this.pyramidGlass??=pyramidGlazing(MATERIALS.glass);
-          const key = concrete ? 'pyramid:closeConcrete' : sculpture || museum || shaft ? l.id + ':' + part.material : part.material;
+          const key = concrete ? 'pyramid:closeConcrete' : sculpture || museum || shaft || masonry ? l.id + ':' + part.material : part.material;
           if(concrete&&!materials.has(key)){
             this.pyramidTile??=pyramidConcreteTile();
             materials.set(key,new THREE.MeshStandardMaterial({
               color:0xf2f1ea, roughness:.91, map:this.pyramidTile,bumpMap:this.pyramidTile,bumpScale:.014
             }));
           }
+          if (masonry && !materials.has(key)) {
+            this.mosqueTile ??= mosqueMasonryTile();
+            materials.set(key, new THREE.MeshStandardMaterial({...MATERIALS.pale,map:this.mosqueTile}));
+          }
           if (shaft && !materials.has(key)) {
-            this.clockTile ??= clockStone();
-            materials.set(key, new THREE.MeshStandardMaterial({map:this.clockTile, color:0xdac3a9, roughness:.89}));
+            this.clockTile ??= clockStone(weatheredClock);
+            materials.set(key, new THREE.MeshStandardMaterial({map:this.clockTile, color:weatheredClock ? 0xded0bc : 0xdac3a9, roughness:.89}));
           }
           if (museum && !materials.has(key)) {
             this.museumTile ??= museumTile();
@@ -92,6 +99,7 @@ export class NativeLandmarkLayer {
           geometry.setAttribute('position', new THREE.Float32BufferAttribute(part.positions, 3));
           geometry.setAttribute('normal', new THREE.Float32BufferAttribute(part.normals, 3));
           if(concrete)geometry.setAttribute('uv',pyramidConcreteUV(part));
+          if (masonry) geometry.setAttribute('uv',mosqueMasonryUV(part));
           if (shaft) geometry.setAttribute('uv',clockUVs(part));
           if (museum) museumFinish(geometry,part,detail === 'far');
           if (sculpture) geometry.setAttribute('color', sculptureFinish(part.positions, part.normals, bronze));
@@ -158,6 +166,7 @@ export class NativeLandmarkLayer {
     geos.forEach(g => g.dispose());
     materials.forEach(m => m.dispose());
     this.clockTile?.dispose();
+    this.mosqueTile?.dispose();
     this.pyramidTile?.dispose();
     this.museumTile?.dispose();
     this.museumDistance?.map?.dispose();

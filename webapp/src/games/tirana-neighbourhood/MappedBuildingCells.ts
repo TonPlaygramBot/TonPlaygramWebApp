@@ -386,11 +386,11 @@ export class MappedBuildingCells {
     }else for(const part of details){
      const box=new T.BoxGeometry(part.w,part.h,part.d);
      const trim=box.toNonIndexed();box.dispose();
-     if(part.surface===5||part.surface===6){
+     if(part.surface===1||part.surface===5||part.surface===6){
       const uv=trim.getAttribute('uv'),normal=trim.getAttribute('normal');
       for(let i=0;i<uv.count;i++)if(normal.getZ(i)>.9){
        const u=uv.getX(i),v=uv.getY(i);
-       uv.setXY(i,...streetTrimUv(part.surface,part.surface===5?part.w*u:u,part.surface===5?part.h*v:v));
+       uv.setXY(i,...streetTrimUv(part.surface,part.surface!==6?part.w*u:u,part.surface!==6?part.h*v:v));
       }
      }
      trim.rotateY(edge.yaw).translate(edge.a[0]+edge.ux*part.u+edge.nx*part.z,base+part.y,edge.a[1]+edge.uz*part.u+edge.nz*part.z);

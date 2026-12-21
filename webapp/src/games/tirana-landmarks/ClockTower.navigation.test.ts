@@ -38,3 +38,40 @@ it('keeps the clock tower belfry open on all sides and shares the masonry tile a
   layer.dispose();
   expect(release).toHaveBeenCalledOnce();
 });
+
+it('changes only the clock stone texture and tint when Tirana 27 opts in', () => {
+  const landmarks = resolveNativeLandmarks(WORLD).landmarks;
+  const sites = landmarks.filter(l => l.id === 'clock' || l.id === 'mosque');
+  const original = new NativeLandmarkLayer(sites);
+  const reviewed = new NativeLandmarkLayer(sites, {weatheredClock:true});
+  for (const [i, baseline] of original.lods.entries()) {
+    const updated = reviewed.lods[i];
+    expect(updated.position.toArray()).toEqual(baseline.position.toArray());
+    expect(updated.rotation.toArray()).toEqual(baseline.rotation.toArray());
+    for (const [j, {object}] of baseline.levels.entries()) {
+      const next = updated.levels[j].object;
+      expect(next.children.map(m=>m.name)).toEqual(object.children.map(m=>m.name));
+      for (const [k, part] of (object.children as T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>[]).entries()) {
+        const other = next.children[k] as typeof part;
+        for (const a of Object.keys(part.geometry.attributes)) {
+          expect(other.geometry.getAttribute(a).array).toEqual(part.geometry.getAttribute(a).array);
+        }
+        const changed = baseline.name.endsWith(':clock') && part.name.endsWith(':stone');
+        if (changed) {
+          const img = part.material.map!.image, newImg = other.material.map!.image;
+          expect([newImg.width,newImg.height]).toEqual([img.width,img.height]);
+          expect(newImg.data.length).toBe(img.data.length);
+          expect(newImg.data).not.toEqual(img.data);
+          expect(other.material.color.getHex()).toBe(0xded0bc);
+          expect(other.material.roughness).toBe(part.material.roughness);
+          expect(other.material.bumpMap).toBeNull();
+        } else {
+          expect(other.material.color.toArray()).toEqual(part.material.color.toArray());
+          expect(other.material.roughness).toBe(part.material.roughness);
+        }
+      }
+    }
+  }
+  original.dispose();
+  reviewed.dispose();
+});
