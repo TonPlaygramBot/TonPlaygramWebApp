@@ -253,8 +253,10 @@ const staleWhileRevalidate = async request => {
   const cached = await cache.match(request);
   const fetchPromise = fetch(request)
     .then(async response => {
-      await cacheResponse(RUNTIME_CACHE, request, response);
-      return response.clone();
+      // CacheStorage is optional: quarantine a quota/storage failure rather
+      // than replacing a successful asset transfer with a network error.
+      await cacheResponse(RUNTIME_CACHE, request, response).catch(() => {});
+      return response;
     })
     .catch(error => {
       if (cached) return cached;
