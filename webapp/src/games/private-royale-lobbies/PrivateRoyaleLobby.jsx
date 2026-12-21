@@ -14,16 +14,10 @@ export const ROYALE_LOBBIES = Object.freeze({
     ai: 'A local ten-pin match. No account or connection required.',
     detail: '10 FRAMES', art: 'lanes'
   }),
-  'rooftop-royale': Object.freeze({
-    id: 'rooftop-royale', title: 'Rooftop Royale', label: 'ROOFTOP PARKOUR',
-    description: 'Read the skyline. Chain each jump. Beat your rival to the finish.',
-    ai: 'Race a local rival through a fictional rooftop course.',
-    detail: 'PARKOUR RACE', art: 'roofs'
-  })
 });
 
-function Stage({ lobby }) {
-  return lobby.art === 'lanes' ? (
+function Stage() {
+  return (
     <svg viewBox="0 0 440 228" aria-hidden="true" focusable="false">
       <defs><linearGradient id="rr-lane" x2="0" y2="1"><stop stopColor="#6a4334"/><stop offset="1" stopColor="#d38a59"/></linearGradient></defs>
       <path d="M0 32h440M0 72h440M0 114h440M48 0l118 111m226-111L274 111" stroke="#815052" strokeOpacity=".45" fill="none"/>
@@ -36,18 +30,6 @@ function Stage({ lobby }) {
       <path d="M212 67h14m-14 5h14" stroke="#f06760" strokeWidth="2"/>
       <circle cx="220" cy="169" r="18" fill="#192130" stroke="#f7a87c" strokeWidth="1.8"/>
       <circle cx="214" cy="161" r="2.8" fill="#eaa47c"/><circle cx="225" cy="162" r="2.8" fill="#eaa47c"/><circle cx="220" cy="168" r="3" fill="#eaa47c"/>
-    </svg>
-  ) : (
-    <svg viewBox="0 0 440 228" aria-hidden="true" focusable="false">
-      <circle cx="330" cy="69" r="43" fill="#dbbb83" opacity=".76"/>
-      <path d="M0 169v-38h32v-31h42V77h40v60h38V93h43v39h28V68h38v58h34V101h49v51h24v-39h41v-23h31v138H0Z" fill="#1c3d4b" stroke="#41616c" strokeOpacity=".5"/>
-      <path d="M0 188l132-42 101 28-121 51H0Zm228-26 96-43 116 24v55l-117 30-95-42Z" fill="#2a5562" stroke="#4b8391" strokeWidth="2"/>
-      <path d="M0 188l132-42 101 28-121 51Zm228-26 96-43 116 24-117 51Z" fill="#517583"/>
-      <path d="M122 185q61-97 135-42" fill="none" stroke="#a8f6e0" strokeWidth="2" strokeDasharray="5 7"/>
-      <path d="m246 136 14 9-18 2" fill="none" stroke="#a8f6e0" strokeWidth="2"/>
-      <path d="m192 109 15-9 13-6m-21 7-5-15m5 14-12 15-15-1m26-13 13 12 18 1" fill="none" stroke="#e2faed" strokeWidth="5" strokeLinecap="round"/>
-      <circle cx="197" cy="81" r="7" fill="#e2faed"/>
-      <path d="M47 156v-19m17 11v-11m101-4v-21m67-38V55m7 17h-14m91 33v-14m58 46v-14" fill="none" stroke="#c7c391" strokeOpacity=".58" strokeWidth="1.5"/>
     </svg>
   );
 }
@@ -96,7 +78,7 @@ function LobbyScreen({ lobby, adapters = {}, onClose }) {
           <h1 id="rrl-title">{lobby.title}</h1>
           <p>{lobby.description}</p>
         </div>
-        <div className="rrl-stage"><Stage lobby={lobby} /><span>{lobby.detail}</span></div>
+        <div className="rrl-stage"><Stage /><span>{lobby.detail}</span></div>
       </section>
       <section className="rrl-modes" aria-labelledby="rrl-mode-heading">
         <h2 id="rrl-mode-heading">Choose mode</h2>
@@ -127,4 +109,3 @@ export default function PrivateRoyaleLobby({ gameId, ...props }) {
 }
 
 export const BowlingRoyaleLobby = (props) => <PrivateRoyaleLobby {...props} gameId="bowling-royale" />;
-export const RooftopRoyaleLobby = (props) => <PrivateRoyaleLobby {...props} gameId="rooftop-royale" />;

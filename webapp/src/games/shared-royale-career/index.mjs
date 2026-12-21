@@ -2,19 +2,11 @@
 export const CAREER_VERSION=1;
 const storagePrefix='tonplaygram:private-royale:career:';
 const bowl=(id,title,description,goal)=>Object.freeze({id,title,description,goal:Object.freeze(goal)});
-const roof=(id,title,description,courseId,maxFalls)=>Object.freeze({
-  id,title,description,courseId,goal:Object.freeze({courseId,checkpoints:2,maxFalls}),
-});
 const PLANS=Object.freeze({
   'bowling-royale':Object.freeze([
     bowl('bowling-first-series','First Series','Finish 10 frames and score at least 65.',{minScore:65,minMarks:0,minStrikes:0}),
     bowl('bowling-lane-reader','Lane Reader','In one full series, score 85 and make at least two strikes or spares in total.',{minScore:85,minMarks:2,minStrikes:0}),
     bowl('bowling-club-final','Club Final','In one full series, score 110 and land at least two strikes.',{minScore:110,minMarks:0,minStrikes:2}),
-  ]),
-  'rooftop-royale':Object.freeze([
-    roof('rooftop-atrium','First Ascent','Finish Atrium after passing both checkpoints.', 'atrium',null),
-    roof('rooftop-terraces','Cross the Terraces','Finish Terraces through both checkpoints with at most two falls.', 'terraces',2),
-    roof('rooftop-skyline','Skyline Final','Finish Skyline through both checkpoints without a fall.', 'skyline',0),
   ]),
 });
 export function getCareerPlan(gameId){return Object.hasOwn(PLANS,gameId)?PLANS[gameId]:undefined;}
@@ -32,23 +24,14 @@ function validRunId(runId,gameId,attemptSeq){
 }
 function normalizeTelemetry(gameId,mission,value){
   if(!object(value))return undefined;
-  if(gameId==='bowling-royale'){
     const {score,pins,strikes,spares,framesPlayed}=value;
     if(framesPlayed!==10||!int(score,0,300)||!int(pins,0,120)||pins>score||
        !int(strikes,0,10)||!int(spares,0,10)||strikes+spares>framesPlayed)return undefined;
     return {score,pins,strikes,spares,framesPlayed};
-  }
-  const {courseId,finished,checkpoints,totalCheckpoints,elapsedMs,falls}=value;
-  if(courseId!==mission.courseId||typeof finished!=='boolean'||totalCheckpoints!==mission.goal.checkpoints||
-     !int(checkpoints,0,totalCheckpoints)||(finished&&checkpoints!==totalCheckpoints)||
-     !int(elapsedMs,1,3600000)||!int(falls,0,2400))return undefined;
-  return {courseId,finished,checkpoints,totalCheckpoints,elapsedMs,falls};
 }
 function passedGoal(gameId,mission,value){
   const g=mission.goal;
-  return gameId==='bowling-royale'
-    ?value.score>=g.minScore&&value.strikes+value.spares>=g.minMarks&&value.strikes>=g.minStrikes
-    :value.finished&&value.checkpoints===g.checkpoints&&(g.maxFalls===null||value.falls<=g.maxFalls);
+  return value.score>=g.minScore&&value.strikes+value.spares>=g.minMarks&&value.strikes>=g.minStrikes
 }
 function normalizeResult(gameId,missions,result,attemptSeq){
   if(!object(result)||!validRunId(result.runId,gameId,attemptSeq)||typeof result.passed!=='boolean')return undefined;
@@ -98,7 +81,7 @@ function view(snapshot){
   if(!plan||!state)return snapshot;
   const active=state.activeRun;
   const mission=active&&plan.find(m=>m.id===active.missionId);
-  return {status:snapshot.status,activeRun:mission?{...active,...(mission.courseId?{courseId:mission.courseId}:{})}:null,
+  return {status:snapshot.status,activeRun:mission?{...active}:null,
     lastResult:state.lastResult,
     missions:plan.map((m,i)=>({...m,status:i<state.completed.length?'completed':i===state.completed.length?'available':'locked',
       firstResult:state.completed[i]??null}))};
@@ -150,14 +133,3 @@ export function commitCareerResult(storage,gameId,value){
   return {status:'recorded',result,progress:view({...s,status:'ok',state})};
 }
 
-// Map the Rooftop runner's public terminal result, not UI counters.
-export function rooftopCareerTelemetry(result){
-  if(!object(result)||result.mode!=='career'||!['finished','timeout'].includes(result.status)||
-     !Number.isFinite(result.seconds)||result.seconds<=0)return null;
-  const mission=PLANS['rooftop-royale'].find(m=>m.courseId===result.courseId);
-  if(!mission)return null;
-  return normalizeTelemetry('rooftop-royale',mission,{
-    courseId:result.courseId,finished:result.status==='finished',elapsedMs:Math.round(result.seconds*1000),
-    falls:result.penalties,checkpoints:result.checkpoints,totalCheckpoints:result.totalCheckpoints,
-  })??null;
-}
