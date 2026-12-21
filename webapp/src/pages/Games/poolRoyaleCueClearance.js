@@ -4,7 +4,7 @@ import { poolRoyaleStrokeIsClear } from './poolRoyaleCueStrokeClearance.js';
 
 /** Match the angular impulse's contact coordinates. Changing cue elevation
  * rotates the leather cap, not the requested point on the white ball. */
-export function poolRoyaleCuePose({ ball, aim, spin, elevation, radius, tipRadius, length, pull }) {
+export function poolRoyaleCuePose({ ball, aim, spin, elevation, radius, tipRadius, length, pull, axialContact = false }) {
   const mag = Math.hypot(aim?.x ?? 0, aim?.z ?? 0);
   const x = mag > 1e-8 ? aim.x / mag : 0;
   const z = mag > 1e-8 ? aim.z / mag : 1;
@@ -13,7 +13,9 @@ export function poolRoyaleCuePose({ ball, aim, spin, elevation, radius, tipRadiu
   const up = sy * MAX_CUE_TIP_OFFSET_RATIO / MAX_SPIN_OFFSET;
   const rear = Math.sqrt(Math.max(0, 1 - side ** 2 - up ** 2));
   const axis = { x: x * Math.cos(elevation), y: -Math.sin(elevation), z: z * Math.cos(elevation) };
-  const normal = { x: -x * rear - z * side, y: up, z: -z * rear + x * side };
+  const normal = axialContact
+    ? { x: -axis.x, y: -axis.y, z: -axis.z }
+    : { x: -x * rear - z * side, y: up, z: -z * rear + x * side };
   // The returned tip is the model's leather apex. Its cap centre is one radius behind it.
   const tip = {
     x: ball.x + normal.x * (radius + tipRadius) + axis.x * tipRadius,
@@ -60,7 +62,7 @@ export function poolRoyaleCueEnvelope(radius, tipRadius, buttRadius, frontRatio 
 }
 
 export function solvePoolRoyaleCue(options) {
-  const { ball, balls, boxes, aim, spin, clothY, radius, tipRadius, buttRadius, length, pull, baseElevation, maxElevation } = options;
+  const { ball, balls, boxes, aim, spin, clothY, radius, tipRadius, buttRadius, length, pull, baseElevation, maxElevation, railBridgeElevation, railMeshIsClear } = options;
   const posesFor = (offset, elevation) =>
     poolRoyaleCuePose({ ball, aim, spin: offset, elevation, radius, tipRadius, length, pull });
   const requested = normalizeSpinInput(spin);
@@ -81,6 +83,38 @@ export function solvePoolRoyaleCue(options) {
         solved = { ...candidate, limited: true };
         raisedContact = true;
         break;
+      }
+    }
+  }
+  // On the rail a centre hit is still possible along a more upright axis:
+  // strike through the centre, but enter the ball at the exposed upper face.
+  // The impulse is coaxial, so this is not a silent change to topspin. Restrict
+  // this fallback to the measured table, neutral spin and a rail-only veto.
+  if (solved.blocked && requested.x === 0 && requested.y === 0 &&
+      boxes?.length && Number.isFinite(railBridgeElevation) && railBridgeElevation > maxElevation) {
+    const noRail = resolveCueShotClearance({ ...constraints, boxes: [], spin: requested });
+    if (!noRail.blocked) {
+      const precise = typeof railMeshIsClear === 'function' ? {
+        ...constraints, boxes: [],
+        isStrokeClear: (pose, obstacles) => poolRoyaleStrokeIsClear(pose, { ...obstacles, profile }) &&
+          railMeshIsClear(pose, profile)
+      } : constraints;
+      if (precise !== constraints) {
+        const neutral = resolveCueShotClearance({ ...precise, spin: requested });
+        if (!neutral.blocked) return { ...neutral, raisedContact: false, railPrecision: true,
+          pose: posesFor(neutral.spin, neutral.elevation) };
+      }
+      const railPoses = (offset, elevation) =>
+        poolRoyaleCuePose({ ball, aim, spin: offset, elevation, radius, tipRadius, length, pull,
+          axialContact: true });
+      const bridge = resolveCueShotClearance({ ...precise, posesFor: railPoses,
+        spin: requested, baseElevation: maxElevation, maxElevation: railBridgeElevation });
+      if (!bridge.blocked) {
+        return {
+          ...bridge, raisedContact: true, axialContact: true, railPrecision: precise !== constraints,
+          contactIndicator: { x: 0, y: Math.sin(bridge.elevation) },
+          pose: railPoses(bridge.spin, bridge.elevation)
+        };
       }
     }
   }

@@ -145,6 +145,7 @@ import {
 } from './poolRoyaleAimSuggestion.js';
 import { poolRoyaleStrokeIsClear } from './poolRoyaleCueStrokeClearance.js';
 import { poolRoyaleCueEnvelope, solvePoolRoyaleCue } from './poolRoyaleCueClearance.js';
+import { createPoolRoyaleRailStrokeCheck } from './poolRoyaleRailStrokeMesh.js';
 import { framePoolRoyaleRebound, predictPoolRoyaleRebound } from './poolRoyaleBankCamera.js';
 import { advancePoolRoyalCueStroke, POOL_ROYAL_STROKE, referenceCuePull, cueStrikeDuration } from './poolRoyaleCueStrokeTimeline.js';
 import { PoolRoyalShotCamera } from './shared/poolRoyalShotCamera.ts';
@@ -13516,6 +13517,9 @@ function mountPoolRoyaleExternalTableModel({
         })
       : null;
   table.userData.externalTable = externalTable;
+  if (externalTable?.group && table.userData.showoodMapped) {
+    table.userData.railMeshIsClear = createPoolRoyaleRailStrokeCheck(table, externalTable.group, BALL_CENTER_Y - BALL_R);
+  }
   parent.add(table);
 
   const baulkZ = baulkLineZ;
@@ -22988,8 +22992,8 @@ const shotPowerRef = useRef(0);
           if (!options.previewOnly && result) {
             spinRef.current = result.spin;
             const constrained = result.blocked || result.limited;
-            spinLegalityRef.current = { blocked: constrained, reason: result.blocked ? 'No clear cue stroke' : result.raisedContact ? 'Cue contact raised to clear obstruction' : constrained ? 'Spin limited by obstruction' : '' };
-            if (updateUi) updateSpinDotPosition(result.spin, constrained);
+            spinLegalityRef.current = { blocked: constrained || result.axialContact, reason: result.blocked ? 'No clear cue stroke' : result.raisedContact ? 'Cue contact raised to clear obstruction' : constrained ? 'Spin limited by obstruction' : '' };
+            if (updateUi) updateSpinDotPosition(result.contactIndicator ?? result.spin, constrained || result.axialContact);
             spinAppliedRef.current = { ...result.spin, magnitude: Math.hypot(result.spin.x, result.spin.y), mode: 'standard' };
           }
           return result;
@@ -24893,7 +24897,11 @@ const shotPowerRef = useRef(0);
             boxes: solidBoxes, clothY: BALL_CENTER_Y - BALL_R,
             radius: BALL_R, tipRadius: CUE_TIP_RADIUS, buttRadius: BALL_R * (0.036 / 0.0525),
             length: cueTipLocal.distanceTo(cueButtLocal), baseElevation: buttTilt,
-            maxElevation: Math.PI / 6
+            maxElevation: Math.PI / 6,
+            // The measured Showood playing surface lets us validate the full
+            // near-rail sweep. Other table models keep their existing solver.
+            railBridgeElevation: table.userData.railMeshIsClear ? Math.PI / 3 : undefined,
+            railMeshIsClear: table.userData.railMeshIsClear
           });
           if (cueClearanceCache.size >= 8) cueClearanceCache.delete(cueClearanceCache.keys().next().value);
           cueClearanceCache.set(key, { boxes: solidBoxes, result });
@@ -24902,6 +24910,7 @@ const shotPowerRef = useRef(0);
 
         function posePoolCue(result, pull = result?.pose?.pull) {
           if (!result || result.blocked) return false;
+          cueStick.userData.railPrecisionStroke = result.railPrecision === true;
           // YXZ tilts along the cue's own heading at every camera azimuth.
           const { tip, back } = result.pose;
           const behind = new THREE.Vector3(back.x - tip.x, back.y - tip.y, back.z - tip.z).normalize();
@@ -24911,6 +24920,7 @@ const shotPowerRef = useRef(0);
           return true;
         }
 
+        const railCullCache = { key: null, clear: false };
         // Older clients and replays can supply their original cue transforms.
         // Keep their ball/result data; hide an intersecting stick visually.
         function hideIntersectingCue() {
@@ -24920,15 +24930,26 @@ const shotPowerRef = useRef(0);
           const ballsList = (ballsRef.current?.length > 0 ? ballsRef.current : balls)
             .filter(b => b?.active && b !== cue && b.id !== cue.id && b.pos)
             .map(b => ({ x: b.pos.x, y: BALL_CENTER_Y, z: b.pos.y, radius: BALL_R }));
-          if (!poolRoyaleStrokeIsClear({ tip, back }, {
+          const pose = { tip, back };
+          const obstacles = {
             balls: ballsList, boxes: table.userData.cueSolidBoxes ?? [],
             clothY: BALL_CENTER_Y - BALL_R,
             tipRadius: CUE_TIP_RADIUS, buttRadius: BALL_R * (0.036 / 0.0525),
             profile: poolRoyaleCueEnvelope(BALL_R, CUE_TIP_RADIUS, BALL_R * (0.036 / 0.0525))
-          })) {
-            cueStick.visible = false;
-            syncCueShadow();
+          };
+          if (poolRoyaleStrokeIsClear(pose, obstacles)) return;
+          if (cueStick.userData.railPrecisionStroke && !replayPlaybackRef.current &&
+              !remoteShotActiveRef.current && table.userData.railMeshIsClear &&
+              poolRoyaleStrokeIsClear(pose, { ...obstacles, boxes: [] })) {
+            const poseKey = [tip.x, tip.y, tip.z, back.x, back.y, back.z].join(',');
+            if (railCullCache.key !== poseKey) {
+              railCullCache.key = poseKey;
+              railCullCache.clear = table.userData.railMeshIsClear(pose, obstacles.profile);
+            }
+            if (railCullCache.clear) return;
           }
+          cueStick.visible = false;
+          syncCueShadow();
         }
 
       // Fire (slider triggers on release)
@@ -25176,7 +25197,8 @@ const shotPowerRef = useRef(0);
           const isBreakShot = isPoolRoyalBreak(frameStateCurrent);
           const shotPowerScale = resolvePoolRoyaleShotPowerScale(clampedPower);
           const powerScale = SHOT_MIN_FACTOR + SHOT_POWER_RANGE * shotPowerScale;
-          const speedBase = SHOT_BASE_SPEED * (isBreakShot ? SHOT_BREAK_MULTIPLIER : 1);
+          const bridgeHorizontal = shotClearance.axialContact ? Math.cos(shotClearance.elevation) : 1;
+          const speedBase = SHOT_BASE_SPEED * (isBreakShot ? SHOT_BREAK_MULTIPLIER : 1) * bridgeHorizontal;
           const base = shotAimDir
             .clone()
             .multiplyScalar(speedBase * powerScale);
