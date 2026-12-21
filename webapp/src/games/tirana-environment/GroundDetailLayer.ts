@@ -9,9 +9,9 @@ import {CHANNEL_RINGS} from './riverGeometry';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {clipParkSurfaces,parkTrackCuts} from './parkClip.mjs';
 import {isSquarePavingPolygon,SQUARE_CONTACT_STONE_Y} from './squarePavingContact';
-import {SKENDERBEJ_GREEN_RINGS} from './skenderbejGardenData.mjs';
+import {parkuEuropaStoneMask,squareGreenSurfaces,squareWaterCuts} from './squareGreenSurfaces';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
-import {seededParkPoints,roadCorridor,PAVING_REFERENCES} from './surfaceCore.mjs';
+import {seededParkPoints,PAVING_REFERENCES} from './surfaceCore.mjs';
 import {ribbonExclusion} from '../tirana-street-detail/roadDetailCore.mjs';
 import type {StreetDetailOptions} from '../tirana-street-detail/StreetDetailLayer';
 type Polygon=number[][][];
@@ -26,7 +26,7 @@ export class GroundDetailLayer {
   private cells:{mesh:T.Object3D;x:number;z:number}[]=[];
   constructor(world:any,options:StreetDetailOptions&ParkGroundOptions={},errors:string[]=[]){
     this.group.name='Tirana:mapped-park-ground-and-stone-paving';this.group.userData={references:PAVING_REFERENCES,accuracy:'Existing OSM area boundaries; authored textures and vegetation infill'};
-    const waterCuts=(world.water||[]).flatMap((w:any)=>Array.isArray(w)?[w]:(w.line||[]).slice(1).map((b:number[],i:number)=>roadCorridor({a:w.line[i],b,w:w.width},.5)).filter(Boolean));
+    const waterCuts=squareWaterCuts(world);
     const racingCuts=parkTrackCuts(options.track);
     const cutRings=[...CHANNEL_RINGS,...waterCuts,...(world.areas||[]),...(world.buildings||[]).map((b:any)=>b.p),...racingCuts];
     // Clip independently on every host. A coincident edge in one park
@@ -66,8 +66,13 @@ export class GroundDetailLayer {
         const material=new T.MeshStandardMaterial({map:tex,roughness:.75,polygonOffset:true,polygonOffsetFactor:-2,
           vertexColors:options.squareStoneFinish===true,
           polygonOffsetUnits:options.squarePavingContact?-2:0});
+        const trim=options.squarePavingContact?parkuEuropaStoneMask(world):undefined;
         for(const p of area){
-          const geometry=make([p],options.squarePavingContact?SQUARE_CONTACT_STONE_Y:.072);
+          const parts=(trim?trim([p]):[[p]]).map(polygon=>make(polygon,options.squarePavingContact?SQUARE_CONTACT_STONE_Y:.072));
+          if(!parts.length)continue;
+          const geometry=parts.length===1?parts[0]:mergeGeometries(parts);
+          if(parts.length>1)for(const part of parts)part.dispose();
+          if(!geometry)continue;
           if(material.vertexColors)squareStonePalette(geometry);
           const mesh=new T.Mesh(geometry,material);
           mesh.receiveShadow=true;
@@ -78,13 +83,7 @@ export class GroundDetailLayer {
     // The large OSM plaza polygon intentionally intersects these separately
     // mapped planting islands. Don't subtract the plaza from this local pass.
     if(square&&world.origin?.[0]===41.3275&&world.origin?.[1]===19.8188){
-      const inPatch=(p:number[][])=>p.some(([x,z])=>x>=-52&&x<=42&&z>=-44&&z<=70)||
-        (Math.min(...p.map(v=>v[0]))<=42&&Math.max(...p.map(v=>v[0]))>=-52&&
-         Math.min(...p.map(v=>v[1]))<=70&&Math.max(...p.map(v=>v[1]))>=-44);
-      const ordinaryCuts=[...waterCuts,...(world.buildings||[]).map((b:any)=>b.p),...(world.roads||[])
-        .filter((r:any)=>!r.tunnel&&!r.bridge&&!r.layer&&inPatch([r.a,r.b]))
-        .map((r:any)=>roadCorridor(r,r.walk?.2:1)).filter(Boolean)].filter(inPatch);
-      const result=clipParkSurfaces(SKENDERBEJ_GREEN_RINGS.map(([,ring])=>ring),[...ordinaryCuts,...racingCuts]);
+      const result=squareGreenSurfaces(world,racingCuts,false,waterCuts);
       for(const failure of result.failures)errors.push('Skenderbej planted island skipped: '+failure.index);
       const parts=result.polygons.map(p=>make(p,.112));
       const geo=parts.length?mergeGeometries(parts):null;

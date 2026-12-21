@@ -4,6 +4,8 @@ type Look = { yaw: number; pitch: number; active: boolean };
 const finite = (p?: Vector3 | null): p is Vector3 =>
   !!p && Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z);
 const clamp = MathUtils.clamp;
+// Match the current Snake & Ladder fixed-lens seated view.
+const SNAKE_STYLE_SEAT_LIFT = 0.18;
 
 /**
  * Keep the bottom seat at +Z. For a point relative to the target, its
@@ -114,6 +116,36 @@ export function createLudoSeatCamera(
   return {
     setRails,
     isPlayerEye: () => eyesActive && returning >= 1,
+    /** The original fixed lens, with the raised seated angle used by Snake.
+     * Keep the modern fit as a reachability guard
+     * and when the player explicitly pinches. */
+    morning(eye: Vector3 | null, turnTarget: Vector3, look: Look) {
+      if (!finite(eye) || !finite(turnTarget) || inShot || returning < 1 ||
+          Math.abs(scale - 1) > 1e-6) return false;
+      const reach = desired.subVectors(turnTarget, eye);
+      reach.y -= SNAKE_STYLE_SEAT_LIFT;
+      if (reach.lengthSq() < 1e-6) return false;
+      setEyeView(false);
+      aim.copy(turnTarget);
+      aim.x -= reach.z * Math.tan(look.yaw);
+      aim.z += reach.x * Math.tan(look.yaw);
+      aim.y += reach.length() * Math.tan(look.pitch);
+      camera.position.copy(eye);
+      camera.position.y += SNAKE_STYLE_SEAT_LIFT;
+      camera.lookAt(aim);
+      camera.updateMatrixWorld();
+      if (!look.active && Math.abs(look.yaw) < 0.01 && Math.abs(look.pitch) < 0.01 && dice?.parent) {
+        dice.getWorldPosition(live).project(camera);
+        if (!(Math.abs(live.x) < 0.94 && live.y > -0.72 && live.y < 0.92 && Math.abs(live.z) < 1)) {
+          return false;
+        }
+      }
+      target.copy(aim);
+      focus.copy(turnTarget);
+      initialized = false;
+      eyesActive = true;
+      return true;
+    },
     /** The overhead orbit is fixed at yaw zero. Keep the bottom row above
      * the local avatar at 86% height, including on a landscape phone. */
     overheadFit(polar: number) {

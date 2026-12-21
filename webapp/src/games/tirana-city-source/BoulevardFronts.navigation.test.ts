@@ -7,6 +7,7 @@ import {BUSINESS_SIGNS} from './businessSignRegistry.mjs';
 import {ROGNER_RED} from './RognerRoof';
 import {automaticBusinessPanel,exteriorFrontage} from './entranceCore.mjs';
 import {ReferenceFacades} from './ReferenceFacades';
+import {BASHKIA_DECORATIVE_IRON} from './BashkiaFront';
 import {landmarkBuildings} from './landmarkCatalog.mjs';
 
 it('aligns the limestone frieze, curved hotel windows and assembly pediment to the retained buildings',()=>{
@@ -144,12 +145,13 @@ it('keeps Bashkia’s curved portal separate from the ten shuttered bays and bat
       const eye=new T.Vector3(39.1-side*.68*view.z,1.58,-12.8+side*.68*view.x)
         .addScaledVector(view,-3);
       const first=new T.Raycaster(eye,view).intersectObject(building,true)[0];
-      expect([0x28434a,0x2d503e]).toContain((first.object as T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>).material.color.getHex());
+      expect([BASHKIA_DECORATIVE_IRON,0x826555]).toContain((first.object as T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>).material.color.getHex());
     }
     expect(bays.size).toBe(10);
     expect(ornaments.size).toBe(9);
     expect(corner).toBeGreaterThan(240);
-    expect(calls).toBeLessThanOrEqual(8);
+    // One dedicated matte iron batch, with no additional triangles.
+    expect(calls).toBeLessThanOrEqual(9);
     expect(triangles).toBeLessThan(10000);
     expect(JSON.stringify(source)).toBe(before);
   }finally{layer.dispose();}

@@ -68,6 +68,8 @@ function lampMetalwork(base:boolean) {
  return geometry;
 }
 
+import {AerialStreetLights} from './AerialStreetLights';
+
 type Lamp=(typeof LAMPS)[number];
 const crownCapacity=Math.min(24,LAMPS.filter(p=>p.style==='lana-boulevard-crown').length);
 
@@ -150,6 +152,7 @@ export class UrbanLighting {
  private lastX=Infinity;private lastZ=Infinity;private lastBattery?:boolean;
  private emitters:Lamp[]=[];
  private heights=new Map<Lamp,number>();
+ private aerial?:AerialStreetLights;
  constructor(blocked?: (x:number,z:number,pad:number)=>boolean){
   this.near=nearbyIndex(blocked?LAMPS.filter(p=>!blocked(p.x,p.z,.15)):LAMPS);
   this.group.name='Tirana:street-and-business-lighting';
@@ -162,6 +165,14 @@ export class UrbanLighting {
   this.shafts.castShadow=true;this.shafts.receiveShadow=true;this.poles.receiveShadow=true;
   for(const light of this.lights){light.userData.environmentLight='street';light.userData.nightIntensity=night.streetIntensity;this.group.add(light);}
   for(const light of this.shopLights){light.userData.environmentLight='business';light.userData.nightIntensity=night.shopIntensity;this.group.add(light);}
+ }
+ enableAerialLampView(){
+  if(this.aerial||this.dead)return;
+  this.aerial=new AerialStreetLights(this.near,groundHeight);
+  this.group.add(this.aerial.points);
+ }
+ updateAerialLampView(camera:T.PerspectiveCamera,seconds:number,battery:boolean,environment:{night?:number;daylight?:number;hour?:number},pixelRatio:number){
+  this.aerial?.update(camera,seconds,battery,urbanLightLevel(environment,'street'),pixelRatio);
  }
  private base(p:Lamp){
   const known=this.heights.get(p);
@@ -285,6 +296,7 @@ export class UrbanLighting {
  dispose(){
   if(this.dead)return;
   this.dead=true;
+  this.aerial?.dispose();this.aerial=undefined;
   this.heights.clear();this.emitters.length=0;this.mounted.length=0;this.paving=undefined;
   for(const batch of [this.stems,this.bases,this.closeArms,this.farArms,this.crowns])batch.clear();
   for(const mesh of [this.collars,this.curvedArms,this.shafts,this.poles,this.bulbs,this.crownShafts,this.crownArms,this.crownHeads,this.crownBulbs])mesh.dispose();

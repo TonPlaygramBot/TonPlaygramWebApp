@@ -9379,6 +9379,8 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
     const handContactTarget = new THREE.Vector3();
     const actionPoint = new THREE.Vector3();
     const seatEye = new THREE.Vector3();
+    const morningEye = new THREE.Vector3();
+    const morningLook = new THREE.Vector3();
     const renderHeadScale = new THREE.Vector3();
 
     const step = (now) => {
@@ -9629,8 +9631,22 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         const followed = view.followObject;
         const moving = followed?.parent && (state?.animation?.token === followed || captureFxRef.current);
         const action = moving ? followed.getWorldPosition(actionPoint) : view.currentTarget;
-        framing.update(eye, boardLookTarget, action, arenaState?.tableInfo?.surfaceY ?? boardLookTarget.y,
-          look, delta, reduced, hasPlayerEye, arenaState?.chairs?.[0]?.railSeatInset ?? 0);
+        const seatInset = arenaState?.chairs?.[0]?.railSeatInset ?? 0;
+        const morningTarget = boardLookTarget;
+        const head = selfActor?.rig?.head;
+        if (!moving && hasPlayerEye && head?.isObject3D) {
+          // Rebuild the old eye anchor without moving the already adjusted seat.
+          head.getWorldPosition(morningEye);
+          morningEye.z += seatInset;
+          morningLook.subVectors(boardLookTarget, morningEye).normalize();
+          morningEye.addScaledVector(morningLook, SEATED_PLAYER_VIEW.forward);
+          morningEye.y += SEATED_PLAYER_VIEW.up;
+        }
+        const morningReady = !moving && hasPlayerEye && framing.morning(morningEye, morningTarget, look);
+        if (!morningReady) {
+          framing.update(eye, boardLookTarget, action, arenaState?.tableInfo?.surfaceY ?? boardLookTarget.y,
+            look, delta, reduced, hasPlayerEye, seatInset);
+        }
       } else {
         camera.updateMatrixWorld();
       }
