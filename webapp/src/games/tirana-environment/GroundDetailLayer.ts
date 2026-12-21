@@ -9,7 +9,9 @@ import {CHANNEL_RINGS} from './riverGeometry';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {clipParkSurfaces,parkTrackCuts} from './parkClip.mjs';
 import {isSquarePavingPolygon,SQUARE_CONTACT_STONE_Y} from './squarePavingContact';
-import {parkuEuropaStoneMask,squareGreenSurfaces,squareWaterCuts} from './squareGreenSurfaces';
+import {skenderbejStoneMask,squareGreenSurfaces,squareWaterCuts} from './squareGreenSurfaces';
+import {cityRoadMasks} from './cityRoadMasks';
+import {cutChannels} from './riverGeometry';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {seededParkPoints,PAVING_REFERENCES} from './surfaceCore.mjs';
 import {ribbonExclusion} from '../tirana-street-detail/roadDetailCore.mjs';
@@ -66,15 +68,20 @@ export class GroundDetailLayer {
         const material=new T.MeshStandardMaterial({map:tex,roughness:.75,polygonOffset:true,polygonOffsetFactor:-2,
           vertexColors:options.squareStoneFinish===true,
           polygonOffsetUnits:options.squarePavingContact?-2:0});
-        const trim=options.squarePavingContact?parkuEuropaStoneMask(world):undefined;
+        const trim=options.squarePavingContact&&world.origin?.[0]===41.3275&&world.origin?.[1]===19.8188?skenderbejStoneMask(world):undefined;
         for(const p of area){
-          const parts=(trim?trim([p]):[[p]]).map(polygon=>make(polygon,options.squarePavingContact?SQUARE_CONTACT_STONE_Y:.072));
+          // Share the base plaza's at-grade asphalt and water boundaries.
+          // This decorative layer must not expose additional stone before
+          // streamed streets arrive or between road pieces.
+          const visible=trim?cutChannels(p).flatMap(rings=>cityRoadMasks().plaza(rings)).flatMap(trim):[[p]];
+          const parts=visible.map(polygon=>make(polygon,options.squarePavingContact?SQUARE_CONTACT_STONE_Y:.072));
           if(!parts.length)continue;
           const geometry=parts.length===1?parts[0]:mergeGeometries(parts);
           if(parts.length>1)for(const part of parts)part.dispose();
           if(!geometry)continue;
           if(material.vertexColors)squareStonePalette(geometry);
           const mesh=new T.Mesh(geometry,material);
+          mesh.name='Tirana:Skenderbej-square-stone';
           mesh.receiveShadow=true;
           this.group.add(mesh);
         }

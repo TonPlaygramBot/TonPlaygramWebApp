@@ -35,3 +35,37 @@ export function parkuEuropaStoneMask(world:World){
     catch{return [paving];}
   };
 }
+
+// Exclusive-area cuts for the Skënderbej stone presentation. Use the actual
+// mapped green output, not a broad rectangular carve or the narrow Europa
+// subset: planting on the east approach has the same ownership as Europa.
+export function skenderbejStoneMask(world:World){
+  if(world.origin?.[0]!==41.3275||world.origin?.[1]!==19.8188)
+    return (paving:number[][][]):number[][][][]=>[paving];
+  const green=squareGreenSurfaces(world).polygons as MultiPolygon;
+  const limits=(ring:Ring)=>ring.reduce<[number,number,number,number]>(([a,b,c,d],[x,z])=>
+    [Math.min(x,a),Math.min(z,b),Math.max(x,c),Math.max(z,d)],
+    [Infinity,Infinity,-Infinity,-Infinity]);
+  const overlaps=([a,b,c,d]:number[],[x,z,u,v]:number[])=>a<u&&c>x&&b<v&&d>z;
+  const buildings=(world.buildings||[]).filter(b=>b.p.length>=3)
+    .map(b=>({ring:b.p,bounds:limits(b.p)}));
+  return (paving:number[][][]):number[][][][]=>{
+    if(!paving[0]?.length)return [paving];
+    const box=limits(paving[0]);
+    const cuts=[
+      ...green.filter(p=>overlaps(limits(p[0]),box)),
+      ...buildings.filter(b=>overlaps(b.bounds,box)).map(b=>[b.ring] as Polygon)
+    ];
+    if(!cuts.length)return [paving];
+    try{return clipping.difference(paving as Polygon,...cuts);}
+    catch{
+      // One coincident boundary must not reintroduce all the other overlaps.
+      let parts:MultiPolygon=[paving as Polygon];
+      for(const cut of cuts){
+        if(!parts.length)break;
+        try{parts=clipping.difference(parts,cut);}catch{/* keep this one surface */}
+      }
+      return parts;
+    }
+  };
+}

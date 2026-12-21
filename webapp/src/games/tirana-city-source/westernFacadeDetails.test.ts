@@ -57,3 +57,28 @@ it('mounts original raised Marinaj lettering on the single photographed road-fac
  expect(Math.max(...depth)-Math.min(...depth)).toBeGreaterThan(.11);
  expect(depth.every(x=>x>.22&&x<.44)).toBe(true);
 });
+
+it('seats the Kristal Center railing and each support inside the associated balcony slab',()=>{
+ const b=streets.buildings.find(x=>x.id==='256326439')!,p=profiles[b.id],edges=facadeEdges(b.p);
+ const pieces:{edge:(typeof edges)[number];u:number;y:number;w:number;h:number;d:number;offset:number}[]=[];
+ westernFacadeDetails(p,edges,b.h,(_color,geo)=>geo.dispose(),(edge,color,u,y,w,h,d,offset=.04)=>{
+   if(color===p.trim)pieces.push({edge,u,y,w,h,d,offset});
+ });
+ const rails=pieces.filter(x=>x.h===.065&&x.d===.09);
+ expect(rails.length).toBeGreaterThan(20);
+ const bars=pieces.filter(x=>x.w===.046&&x.d===.045);
+ expect(bars).toHaveLength(rails.length*4);
+ for(const rail of rails){
+   const slab=pieces.filter(x=>x.edge===rail.edge&&x.u===rail.u&&x.d===.55&&x.y<rail.y).at(-1)!;
+   const railD=rail.offset+rail.d/2;
+   expect(railD).toBeLessThan(slab.offset+slab.d/2);
+   const bayBars=bars.filter(x=>x.edge===rail.edge&&Math.abs(x.u-rail.u)<rail.w/2&&Math.abs((x.y+x.h/2)-(rail.y-rail.h/2))<1e-6);
+   expect(bayBars).toHaveLength(4);
+   for(const bar of bayBars){
+     expect(Math.abs(bar.u-rail.u)+bar.w/2).toBeLessThan(rail.w/2);
+     expect(bar.y-bar.h/2).toBeLessThan(slab.y+slab.h/2);
+     expect(bar.y+bar.h/2).toBeCloseTo(rail.y-rail.h/2,8);
+     expect(bar.offset+bar.d/2).toBeCloseTo(railD,8);
+   }
+ }
+});
