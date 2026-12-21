@@ -1,3 +1,4 @@
+import { resolveLocalChessInitialSet } from '../../games/chess/localChessInitialSet.mjs';
 import SceneStartupError from '../../components/SceneStartupError.jsx';
 import { TURI_CHARACTER_ID } from '../../config/playerCharacter.js';
 import { createFirstPersonArms } from '../../games/checkers/checkersHumanActors.ts';
@@ -7827,6 +7828,9 @@ function Chess3D({
         disposePieceMaterials(pieceMaterials);
       });
       const pieceSetPromise = loadPieceSet(RAW_BOARD_SIZE);
+      const waitForLocalOpening = !onlineRef.current.enabled;
+      let localOpeningReady = !waitForLocalOpening;
+      const buildOpeningFallback = () => cancelled ? null : buildBeautifulGameFallback(RAW_BOARD_SIZE);
       const playAudio = (audioRef, options = {}) => {
         if (!audioRef?.current || !settingsRef.current.soundEnabled) return;
         const { maxDurationMs = null, volume = 1, playbackRate = 1 } = options;
@@ -9013,13 +9017,26 @@ function Chess3D({
       if (currentBoardCleanup) currentBoardCleanup();
     });
 
-    pieceSetPromise
+    const initialPieceSet = waitForLocalOpening
+      ? resolveLocalChessInitialSet(pieceSetPromise, buildOpeningFallback)
+      : pieceSetPromise;
+    const initialSetApplied = initialPieceSet
       .then((assets) => {
-        if (cancelled) return;
+        if (cancelled) return false;
         applyPieceSetAssets(assets, initialPieceSetId, pieceStyleOption);
+        if (!waitForLocalOpening) return true;
+        if (allPieceMeshes.length !== 32) {
+          applyPieceSetAssets(buildOpeningFallback(), initialPieceSetId, pieceStyleOption);
+        }
+        if (allPieceMeshes.length !== 32) {
+          throw new Error('The opening chess set is incomplete');
+        }
+        return true;
       })
       .catch((error) => {
         console.error('Chess Battle Royal: failed to resolve chess set', error);
+        if (waitForLocalOpening && !cancelled) setSceneFailed(true);
+        return false;
       });
 
     if (typeof window !== 'undefined' && import.meta?.env?.DEV) {
@@ -9712,7 +9729,7 @@ function Chess3D({
     let moveHighlightMesh = null;
     let moveHighlightEndMs = 0;
     const getMoveLockRemainingMs = () => Math.max(0, moveLockUntilMs - performance.now());
-    const isMoveInteractionLocked = () => getMoveLockRemainingMs() > 0;
+    const isMoveInteractionLocked = () => !localOpeningReady || getMoveLockRemainingMs() > 0;
     const lockMoveInteraction = (durationMs) => {
       const nowMs = performance.now();
       moveLockUntilMs = Math.max(moveLockUntilMs, nowMs + Math.max(0, durationMs));
@@ -10261,13 +10278,33 @@ function Chess3D({
     window.addEventListener('resize', onResize);
 
     onlineRef.current.applyRemoteMove = syncBoardFromState;
-    if (onlineRef.current.pendingState) {
-      syncBoardFromState(onlineRef.current.pendingState);
-      onlineRef.current.pendingState = null;
-    } else startTimer(uiRef.current.turnWhite);
-    onlineRef.current.requestSync?.();
-    if (shouldTriggerAiMove(true)) {
-      scheduleMoveEffect(aiMove, 220);
+    if (waitForLocalOpening) {
+      const loadingUi = { ...uiRef.current, status: 'Loading chess pieces…' };
+      uiRef.current = loadingUi;
+      setUi(loadingUi);
+      initialSetApplied.then((ready) => {
+        if (!ready || cancelled) return;
+        localOpeningReady = true;
+        const nextUi = {
+          ...uiRef.current,
+          status: uiRef.current.turnWhite ? 'White to move' : 'Black to move'
+        };
+        uiRef.current = nextUi;
+        setUi(nextUi);
+        startTimer(nextUi.turnWhite);
+        if (shouldTriggerAiMove(nextUi.turnWhite)) {
+          scheduleMoveEffect(aiMove, 220);
+        }
+      });
+    } else {
+      if (onlineRef.current.pendingState) {
+        syncBoardFromState(onlineRef.current.pendingState);
+        onlineRef.current.pendingState = null;
+      } else startTimer(uiRef.current.turnWhite);
+      onlineRef.current.requestSync?.();
+      if (shouldTriggerAiMove(true)) {
+        scheduleMoveEffect(aiMove, 220);
+      }
     }
   };
 

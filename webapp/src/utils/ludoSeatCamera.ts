@@ -178,7 +178,8 @@ export function createLudoSeatCamera(
       look: Look,
       seconds: number,
       reduced: boolean,
-      playerEye = false
+      playerEye = false,
+      localSeatInset = 0
     ) {
       const dt = clamp(seconds, 0, 0.1);
       if (inShot) {
@@ -192,7 +193,11 @@ export function createLudoSeatCamera(
       // to keep the board, home lanes and projected die reachable.
       setEyeView(playerEye && finite(eye));
       // Follow the local seat height without inheriting hand/throw jitter.
-      const elevation = finite(eye) ? Math.atan2(eye.y - surface, Math.max(0.01, eye.z - home.z)) : 0.78;
+      // Moving the seat inward must not tilt the familiar player view down.
+      const seatInset = eyesActive ? clamp(localSeatInset, 0, 0.07) : 0;
+      const elevation = finite(eye)
+        ? Math.atan2(eye.y - surface, Math.max(0.01, eye.z + seatInset - home.z))
+        : 0.78;
       const portrait = clamp((1.1 - camera.aspect) / 0.65, 0, 1);
       // The front brim of a seated avatar can cover the die in a wide,
       // shallow view, especially when pinching back from the rail.
@@ -230,6 +235,11 @@ export function createLudoSeatCamera(
       );
       const sin = Math.sin(tilt),
         cos = Math.cos(tilt);
+      // Keep the authored player-eye sightline, but use a little of the
+      // spare framing at the normal seat. Don't add it to a pinch or pan.
+      const closerSeat = eyesActive && rails.length > 0 && !look.active && returning >= 1
+        ? 0.105 * (1 - MathUtils.smoothstep(Math.abs(scale - 1), 0, 0.10))
+        : 0;
       if (rails.length) {
         const vertical = Math.tan(MathUtils.degToRad(camera.fov / 2)) / camera.zoom;
         const horizontal = vertical * Math.max(0.05, camera.aspect);
@@ -275,7 +285,7 @@ export function createLudoSeatCamera(
             farTop + top / 0.78
           );
         }
-        if (dice?.parent && scale < 1) {
+        if (dice?.parent && (scale < 1 || closerSeat > 0)) {
           // Users can inspect a detail without losing the only roll target.
           // Fit a sphere around the rotating die against each frustum plane.
           dice.getWorldPosition(live).sub(focus);
@@ -298,7 +308,21 @@ export function createLudoSeatCamera(
         // Do not push the lens forward into the player's own face.
         distance = Math.max(distance, eye.distanceTo(focus));
       }
-      distance *= Math.max(zoomFloor, scale);
+      const normalDistance = distance * Math.max(zoomFloor, scale);
+      // Reuse the rail solver (including the live die) as the hard limit.
+      // Reducing reach on the existing axis keeps the same viewing angle.
+      if (closerSeat > 0 && finite(eye)) {
+        distance = Math.min(normalDistance, Math.max(
+          Math.max(
+            distance * zoomFloor,
+            distance * (scale - closerSeat) -
+              seatInset * 0.72 * (closerSeat / 0.105)
+          ),
+          eye.distanceTo(focus)
+        ));
+      } else {
+        distance = normalDistance;
+      }
       desired.set(focus.x, focus.y + Math.sin(tilt) * distance, focus.z + Math.cos(tilt) * distance);
       aim.copy(focus);
       // Rotate the sightline, never the board or the selected token.

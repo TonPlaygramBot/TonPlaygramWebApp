@@ -481,3 +481,60 @@ test('only the local Ludo head is hidden during the rendered player view', () =>
   assert.match(source, /const localHead = !overheadRef.current && !cinematic && framing.isPlayerEye\(\)/);
   assert.match(source, /renderer\.render\(scene, camera\);\s*\} finally \{\s*if \(localHead\) localHead\.scale\.copy\(renderHeadScale\)/);
 });
+
+test('slightly closer player view retains the reference sightline and legal die ray', () => {
+  const oldReach = [
+    [320, 900, 1.588637600679928, 0.5421034148671868],
+    [360, 800, 1.372252864150476, 0.4962388681305867],
+    [390, 844, 1.3509472900921917, 0.4909240237012476],
+    [430, 932, 1.3521714133622984, 0.49123395118989566],
+    [667, 375, 1.3457567485427033, 0.25302566702484747],
+    [844, 390, 1.3457567485427033, 0.20796071647132258]
+  ];
+  for (const [w, h, reach, oldEdge] of oldReach) {
+    const { camera, target, home, seat } = setup(w, h);
+    const { dice, stops } = bindTable(seat);
+    const eye = new Vector3(0, 0.50, 0.90);
+    dice.position.copy(stops[0]);
+    seat.update(eye, home, null, 0.074, neutral, 1 / 60, true, true);
+    const delta = camera.position.clone().sub(target);
+    const fraction = delta.length() / reach;
+    assert.ok(fraction >= 0.895 - 1e-10 && fraction < (w < h ? 0.925 : 0.97), String(w));
+    assert.ok(Math.abs(Math.atan2(delta.y, delta.z) -
+      Math.atan2(eye.y - 0.074, eye.z - home.z)) < 1e-9, 'same seat angle');
+    assert.ok(new Vector3(radius, 0.074, 0).project(camera).x > oldEdge * 1.04);
+    const point = dice.getWorldPosition(new Vector3());
+    const projected = point.clone().project(camera);
+    assert.ok(projected.y > -0.52 && Math.abs(projected.x) < 0.94);
+    const ray = new Raycaster();
+    ray.setFromCamera(new Vector2(projected.x, projected.y), camera);
+    assert.ok(ray.ray.intersectPlane(new Plane(new Vector3(0, 1, 0), -point.y), new Vector3())
+      .distanceTo(point) < 1e-8);
+    seat.interrupt();
+    assert.equal(camera.fov, 78);
+  }
+});
+
+test('the closer local chair carries the camera toward the table without moving the die', () => {
+  for (const [w,h] of [[390,844],[667,375],[844,390]]) {
+    const renderAt = (inset) => {
+      const { camera, home, seat } = setup(w,h);
+      const { dice, stops } = bindTable(seat);
+      dice.position.copy(stops[0]);
+      const eye = new Vector3(0, .50, .90 - inset);
+      seat.update(eye, home, null, .074, neutral, 1/60, true, true, inset);
+      const diePoint = dice.getWorldPosition(new Vector3());
+      return { camera, diePoint };
+    };
+    const before = renderAt(0);
+    const firstCloser = renderAt(.04);
+    const after = renderAt(.07);
+    assert.ok(after.camera.position.z <= before.camera.position.z + 1e-9);
+    if (w < h) assert.ok(after.camera.position.z < firstCloser.camera.position.z - .01);
+    const a = before.camera.getWorldDirection(new Vector3());
+    const b = after.camera.getWorldDirection(new Vector3());
+    assert.ok(a.distanceTo(b) < 1e-9, 'same sightline at the new chair position');
+    assert.ok(before.diePoint.distanceTo(after.diePoint) < 1e-12);
+    assert.ok(after.diePoint.clone().project(after.camera).y > -.52);
+  }
+});

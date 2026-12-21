@@ -1,4 +1,4 @@
-import { ludoChairBearing } from '../../utils/ludoSeatLayout.js';
+import { ludoChairBearing, ludoLocalChairInset } from '../../utils/ludoSeatLayout.js';
 import { createLudoSeatCamera } from '../../utils/ludoSeatCamera';
 import { bindDiceBoardGestures, zoomDiceBoard, recenterDiceBoardYaw } from '../../utils/diceBoardGestures.mjs';
 import { ludoParkedWeaponLength } from '../../utils/ludoParkedWeaponScale.js';
@@ -4556,6 +4556,23 @@ function applyTextureSetToModel(model, textureSet, fallbackTexture, maxAnisotrop
   });
 }
 
+// Re-check clearance when players swap either furniture theme without
+// rebuilding the arena. The original rail anchor stays fixed.
+function refitLudoLocalChair(chair, tableInfo, chairTemplate) {
+  if (!chair?.group || !tableInfo || !chairTemplate) return;
+  const currentInset = chair.railSeatInset ?? 0;
+  const outward = chair.group.position.clone().setY(0);
+  const radius = outward.length() + currentInset;
+  if (radius <= 0) return;
+  outward.normalize();
+  const chairFront = new THREE.Box3().setFromObject(chairTemplate).max.z;
+  const tableEdge = tableInfo.getOuterRadius?.(outward) ?? tableInfo.radius;
+  const inset = ludoLocalChairInset(0, radius, tableEdge, chairFront);
+  if (inset === currentInset) return;
+  chair.group.position.addScaledVector(outward, currentInset - inset);
+  chair.railSeatInset = inset;
+}
+
 function tableFloorY(tableInfo, chairs) {
   const bounds = new THREE.Box3();
   const include = (group) => {
@@ -7887,6 +7904,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
       }
       previous?.dispose?.();
 
+      refitLudoLocalChair(arena.chairs?.[0], tableInfo, arena.chairTemplate);
       groundArenaToFloor({ preserveView: true });
       return tableInfo;
     },
@@ -7945,6 +7963,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         group.add(clone);
         group.userData.chairModel = clone;
       });
+      refitLudoLocalChair(arena.chairs?.[0], arena.tableInfo, chairBuild.chairTemplate);
       groundArenaToFloor({ preserveView: true });
       return true;
     },
@@ -8513,7 +8532,9 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         // Keep token resting rails aligned to the previous wooden rail footprint.
         let restRadius = BOARD_RADIUS + 0.075;
         if (chairGroup) {
-          chairGroup.getWorldPosition(seatWorldPos);
+          // The local chair can sit nearer the table without dragging the
+          // authored dice and resting rails inward with it.
+          chairGroup.localToWorld(seatWorldPos.set(0, 0, -(chairList[i].railSeatInset ?? 0)));
           seatWorldPos.setY(0);
           const seatDistance = seatWorldPos.distanceTo(centerXZ);
           if (Number.isFinite(seatDistance) && seatDistance > 0.2) {
@@ -9054,6 +9075,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
     }
 
     const chairs = [];
+    const chairFront = new THREE.Box3().setFromObject(chairTemplate).max.z;
     const chairSupportsArmrest = inferChairSupportsArmrest(stoolTheme);
     for (let i = 0; i < activePlayerCount; i += 1) {
       const angle = ludoChairBearing(i, activePlayerCount);
@@ -9062,7 +9084,10 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         AI_CHAIR_RADIUS +
         CHAIR_GLOBAL_PUSHBACK +
         (i === 0 ? SELF_BOTTOM_CHAIR_EXTRA_PUSHBACK : 0);
-      const seatPos = forward.clone().multiplyScalar(seatRadius);
+      const railSeatInset = ludoLocalChairInset(
+        i, seatRadius, tableInfo.getOuterRadius?.(forward) ?? tableInfo.radius, chairFront
+      );
+      const seatPos = forward.clone().multiplyScalar(seatRadius - railSeatInset);
       seatPos.y = CHAIR_BASE_HEIGHT;
       const group = new THREE.Group();
       group.position.copy(seatPos);
@@ -9078,7 +9103,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
       group.add(avatarAnchor);
 
       arenaGroup.add(group);
-      chairs.push({ group, anchor: avatarAnchor, supportsArmrest: chairSupportsArmrest });
+      chairs.push({ group, anchor: avatarAnchor, supportsArmrest: chairSupportsArmrest, railSeatInset });
     }
     seatedHumanActorsRef.current = [];
     try {
@@ -9605,7 +9630,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         const moving = followed?.parent && (state?.animation?.token === followed || captureFxRef.current);
         const action = moving ? followed.getWorldPosition(actionPoint) : view.currentTarget;
         framing.update(eye, boardLookTarget, action, arenaState?.tableInfo?.surfaceY ?? boardLookTarget.y,
-          look, delta, reduced, hasPlayerEye);
+          look, delta, reduced, hasPlayerEye, arenaState?.chairs?.[0]?.railSeatInset ?? 0);
       } else {
         camera.updateMatrixWorld();
       }
