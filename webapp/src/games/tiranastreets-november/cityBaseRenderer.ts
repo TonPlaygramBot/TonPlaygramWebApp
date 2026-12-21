@@ -843,7 +843,7 @@ export class CityRenderer {
         worldTextures: this.worldTextures,
         maxAnisotropy: this.renderer.capabilities.getMaxAnisotropy(),
         isDisposed: () => this.disposed,
-        applyAfter: facadeGate,
+        applyAfter: facadeGate, signal: playerAbort.signal,
       }));
       const [, city] = await Promise.all([character, cityLoad]);
       if (this.disposed) {

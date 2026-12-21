@@ -1,4 +1,5 @@
 import {grassSurface} from './grassSurface';
+import {deferredSurfaceFinish} from './deferredSurfaceFinish.mjs';
 import * as T from 'three';
 
 type SurfaceSlot = 'map' | 'normalMap' | 'roughnessMap';
@@ -56,7 +57,7 @@ export class EnvironmentMaterials {
   private materials = new Set<T.MeshStandardMaterial>();
   private cache = new Map<string,ReturnType<typeof surfaceCopy>>();
   private dead = false;
-  private expected = new WeakMap<T.MeshStandardMaterial,object>();
+  private finishes = new Map<T.MeshStandardMaterial, {cancel():void}>();
   // Enable finishOnlyWhenReady when scenery may draw during a cold start.
   // That keeps the authored tints and procedural grass until the maps arrive.
   constructor(private loadTextures = true,private finishOnlyWhenReady = false) {}
@@ -100,23 +101,22 @@ export class EnvironmentMaterials {
   }
 
   private deferFinish(material:T.MeshStandardMaterial) {
-    const token={};
-    const decoded:Partial<Record<SurfaceSlot,T.Texture>>={};
-    let remaining=3;
-    this.expected.set(material,token);
-    return (key:SurfaceSlot,copy:ReturnType<typeof surfaceCopy>)=>{
-      if(!copy.entry.failed&&copy.entry.source.image)decoded[key]=copy.texture;
-      if(--remaining!==0||this.dead||this.expected.get(material)!==token)return;
-      // Compile the textured material once, after all three loads settle.
-      for(const [slot,texture] of Object.entries(decoded) as [SurfaceSlot,T.Texture][])
-        material[slot]=texture;
-      if(Object.keys(decoded).length)material.needsUpdate=true;
-    };
+    this.finishes.get(material)?.cancel();
+    const finish=deferredSurfaceFinish<SurfaceSlot,T.Texture>(3,maps=>{
+      if(this.dead)return;
+      for(const [slot,texture] of maps)material[slot]=texture;
+      material.needsUpdate=true;
+    },()=>this.finishes.delete(material));
+    this.finishes.set(material,finish);
+    return (key:SurfaceSlot,copy:ReturnType<typeof surfaceCopy>)=>
+      finish.settle(key,!copy.entry.failed&&copy.entry.source.image?copy.texture:undefined);
   }
 
   dispose() {
     if (this.dead) return;
     this.dead = true;
+    for(const finish of this.finishes.values())finish.cancel();
+    this.finishes.clear();
     for(const [url,{entry,texture}] of this.cache){
       entry.copies.delete(texture);
       entry.settledBindings.delete(texture);

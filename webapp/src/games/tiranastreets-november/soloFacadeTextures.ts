@@ -21,58 +21,88 @@ type FacadeContext = {
   load?: (url: string) => Promise<THREE.Texture>;
   applyAfter?: Promise<boolean>;
   budgetMs?: number;
+  lateBudgetMs?: number;
+  signal?: AbortSignal;
 };
 
 export async function loadSoloFacadeTextures({
   materials, worldTextures, maxAnisotropy, isDisposed,
-  load = url => new THREE.TextureLoader().loadAsync(url), applyAfter, budgetMs = 2200
+  load = url => new THREE.TextureLoader().loadAsync(url), applyAfter, budgetMs = 2200, lateBudgetMs = 4500, signal
 }: FacadeContext) {
-  if (isDisposed() || !materials.length) return;
-  // All families start now. Commit the decoded set in one task, never one
-  // material family per frame; a slow or broken image leaves its fallback.
+  if (signal?.aborted || isDisposed() || !materials.length) return;
+  // Keep the existing opening palette and deadline. The same four downloads
+  // get one bounded chance to replace fallback after opening, never a retry.
   const decoded: (THREE.Texture | undefined)[] = new Array(paints.length);
-  let accepting = true, timer: ReturnType<typeof setTimeout> | undefined;
+  let accepting = true, gate: boolean | undefined;
+  let release!: (ok: false) => void;
+  const cancelled = new Promise<false>(resolve => { release = resolve; });
+  const retire = () => {
+    accepting = false;
+    release(false);
+    flush();
+  };
+  signal?.addEventListener('abort', retire, { once: true });
   const downloads = Promise.allSettled(paints.map(async ({file}, index) => {
     const texture = await load(assetRoot + file);
     if (accepting && !isDisposed()) decoded[index] = texture;
     else texture.dispose();
   }));
-  await Promise.race([downloads, new Promise<void>(resolve => { timer = setTimeout(resolve, budgetMs); })]);
-  clearTimeout(timer);
-  accepting = false;
-  const canApply = applyAfter ? await applyAfter.catch(() => false) : true;
-  if (!canApply || isDisposed()) {
-    decoded.forEach(texture => texture?.dispose());
-    return;
-  }
-  for (const [i, {metres, slots}] of paints.entries()) {
-    const texture = decoded[i];
-    if (!texture) continue;
-    texture.colorSpace = THREE.SRGBColorSpace;
-    texture.wrapS = texture.wrapT = typeof metres === 'number'
-      ? THREE.RepeatWrapping : THREE.MirroredRepeatWrapping;
-    // The existing city mesh has one UV repeat per five world metres.
-    if (typeof metres === 'number') texture.repeat.setScalar(5 / metres);
-    else texture.repeat.set(5 / metres[0], 5 / metres[1]);
-    texture.anisotropy = Math.max(1, Math.min(4, maxAnisotropy));
+  const waitForDownloads = (ms: number) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<void>(resolve => { timer = setTimeout(resolve, ms); });
+    return Promise.race([downloads, deadline, cancelled]).finally(() => clearTimeout(timer));
+  };
+  await waitForDownloads(budgetMs);
+  // Start the grace clock even if the base GLB's apply gate is still pending.
+  // If the GLB is slow, ready textures join the first commit, not a second pop.
+  const late = waitForDownloads(lateBudgetMs).then(() => {
+    accepting = false;
+    if (gate !== undefined) flush();
+  });
+  gate = applyAfter ? await Promise.race([applyAfter.catch(() => false), cancelled]) : !signal?.aborted;
+  if (!gate || isDisposed()) retire();
+  else flush();
+  void late.finally(() => signal?.removeEventListener('abort', retire));
 
-    const applicable = slots.flatMap(i => materials[i] ? [materials[i]] : []);
-    if (!applicable.length) { texture.dispose(); continue; }
-    worldTextures.add(texture);
-    for (const material of applicable) {
-      const replaced = new Set([material.map, material.normalMap, material.roughnessMap]);
-      material.map = texture;
-      // Old bump/roughness belonged to a different brick/concrete scan.
-      material.normalMap = null;
-      material.roughnessMap = null;
-      material.roughness = 0.86;
-      material.needsUpdate = true;
-      for (const previous of replaced) {
-        // Baseline clone ownership is recorded by CityRenderer. Do not
-        // dispose a texture if a remaining background batch still refers to it.
-        if (previous && !materials.some(m =>
-          m.map === previous || m.normalMap === previous || m.roughnessMap === previous
-        ) && worldTextures.delete(previous)) previous.dispose();
+  function flush() {
+    const batch = decoded.splice(0, decoded.length, ...new Array<undefined>(paints.length));
+    if (!gate || signal?.aborted || isDisposed()) {
+      batch.forEach(texture => texture?.dispose());
+      return;
+    }
+    commit(batch);
+  }
+
+  function commit(batch: typeof decoded) {
+    for (const [i, {metres, slots}] of paints.entries()) {
+      const texture = batch[i];
+      if (!texture) continue;
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.wrapS = texture.wrapT = typeof metres === 'number'
+        ? THREE.RepeatWrapping : THREE.MirroredRepeatWrapping;
+      // The existing city mesh has one UV repeat per five world metres.
+      if (typeof metres === 'number') texture.repeat.setScalar(5 / metres);
+      else texture.repeat.set(5 / metres[0], 5 / metres[1]);
+      texture.anisotropy = Math.max(1, Math.min(4, maxAnisotropy));
+
+      const applicable = slots.flatMap(i => materials[i] ? [materials[i]] : []);
+      if (!applicable.length) { texture.dispose(); continue; }
+      worldTextures.add(texture);
+      for (const material of applicable) {
+        const replaced = new Set([material.map, material.normalMap, material.roughnessMap]);
+        material.map = texture;
+        // Old bump/roughness belonged to a different brick/concrete scan.
+        material.normalMap = null;
+        material.roughnessMap = null;
+        material.roughness = 0.86;
+        material.needsUpdate = true;
+        for (const previous of replaced) {
+          // Baseline clone ownership is recorded by CityRenderer. Do not
+          // dispose a texture if a remaining background batch still refers to it.
+          if (previous && !materials.some(m =>
+            m.map === previous || m.normalMap === previous || m.roughnessMap === previous
+          ) && worldTextures.delete(previous)) previous.dispose();
+        }
       }
     }
   }
