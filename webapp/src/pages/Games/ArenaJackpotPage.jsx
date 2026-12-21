@@ -7,9 +7,9 @@ import './arenaJackpotPage.css';
 
 export default function ArenaJackpotPage() {
   const navigate = useNavigate();
-  useTelegramBackButton('/games');
+  useTelegramBackButton('/earn');
   const exit = () => {
-    if (dispatchAppBack() !== true) navigate('/games', { replace: true });
+    if (dispatchAppBack() !== true) navigate('/earn', { replace: true });
   };
   return <div className="arena-jackpot-page"><ArenaJackpot onExit={exit} /></div>;
 }

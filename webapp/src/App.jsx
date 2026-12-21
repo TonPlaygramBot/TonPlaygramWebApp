@@ -234,11 +234,11 @@ export default function App() {
               <Route path="/games" element={<Games />} />
               <Route
                 path={ARENA_JACKPOT_PATH}
-                element={ArenaJackpotPage ? <ArenaJackpotPage /> : <Navigate to="/games" replace />}
+                element={ArenaJackpotPage ? <ArenaJackpotPage /> : <Navigate to="/earn" replace />}
               />
               <Route
                 path={ARENA_JACKPOT_PATH + '/lobby'}
-                element={<Navigate to={ARENA_JACKPOT_ENABLED ? ARENA_JACKPOT_PATH : '/games'} replace />}
+                element={<Navigate to={ARENA_JACKPOT_ENABLED ? ARENA_JACKPOT_PATH : '/earn'} replace />}
               />
               {ROYALE_PREVIEW_GAMES.map(({ id, route }) => (
                 <Route key={id} path={route} element={

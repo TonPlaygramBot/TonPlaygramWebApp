@@ -24,21 +24,17 @@ it('keeps the same 15 original games without the explicit web flag', async () =>
   }
 });
 
-it('appends one web Arcade card without modifying existing cards or invitations', async () => {
+it('enables the Earn route without adding a Games card or invitation', async () => {
   const before = await catalog('');
   const after = await catalog('true');
   expect(after.ARENA_JACKPOT_ENABLED).toBe(true);
-  expect(after.all).toHaveLength(16);
-  expect(after.all.slice(0, 15)).toEqual(before.all);
+  expect(after.ARENA_JACKPOT_PATH).toBe('/earn/arena-jackpot');
+  expect(after.all).toEqual(before.all);
   expect(after.inviteGamesCatalog).toEqual(before.inviteGamesCatalog);
-  expect(after.all[15]).toMatchObject({
-    slug: after.ARENA_JACKPOT_SLUG, route: after.ARENA_JACKPOT_PATH, category: 'Arcade',
-    multiplayer: false, offlinePack: false, badge: 'Single Player'
-  });
-  const image = readFileSync(process.cwd() + '/public' + after.all[15].image, 'utf8');
-  expect(image).toContain('<svg');
-  expect(after.all[15].description).toContain('no monetary value');
-  expect(after.all.some(game => ['bowling-royale', 'rooftop-royale'].includes(game.slug))).toBe(false);
+  const earn = readFileSync(new URL('../pages/Earn.jsx', import.meta.url), 'utf8');
+  expect(earn).toContain('ARENA_JACKPOT_ENABLED && (');
+  expect(earn).toContain('to={ARENA_JACKPOT_PATH}');
+  expect(earn).toContain('No TPG, cash prizes, purchases or wagers');
 });
 
 it('keeps Capacitor native untouched even when the flag is set', async () => {
