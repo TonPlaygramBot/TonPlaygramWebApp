@@ -27,12 +27,6 @@
 .bowg-overlay button,.bowg-not-ready button{min-height:44px;padding:0 17px;border-radius:12px;background:#176360}
 .bowg-controls{border:1px solid #304e58;border-radius:15px;padding:7px 10px 9px;background:#102632}
 .bowg-feedback{text-align:center;color:#d8c18e;margin:0 0 4px;min-height:18px;font-size:12px}
-.bowg-tune{display:grid;grid-template-columns:1fr 1fr;gap:1px 13px}
-.bowg-range{display:grid;align-content:center;min-height:46px;gap:1px;color:#d1e9e8;font-size:11px}
-.bowg-range span{display:flex;justify-content:space-between;gap:6px}
-.bowg-range b{color:var(--mint);font-size:10px;text-align:right}
-.bowg-range input{width:100%;margin:0;height:26px;accent-color:#58d5bd;cursor:pointer;touch-action:pan-y}
-.bowg .bowg-roll{width:100%;min-height:48px;border-radius:13px;background:linear-gradient(130deg,#88efe0,#43baa9);color:#102526;font-weight:850;font-size:16px;box-shadow:inset 0 1px 0 #c6f4e6}
 .bowg button:disabled,.bowg input:disabled{cursor:default;opacity:.56}
 .bowg-not-ready{align-items:center;justify-content:center}
 @media (min-width:780px) and (min-height:540px){.bowg{padding-inline:max(18px,calc((100vw - 740px)/2))}}
@@ -40,3 +34,7 @@
  .bowg{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(230px,1fr);grid-template-areas:'head head' 'lane scores' 'lane controls';grid-template-rows:auto auto 1fr;gap:8px;min-height:100svh}
  .bowg-header{grid-area:head}.bowg-scores{grid-area:scores}.bowg-floor{grid-area:lane;height:auto;min-height:252px}.bowg-controls{grid-area:controls;align-self:end}.bowg-brand h1{font-size:23px}.bowg-scorehead,.bowg-scoreline{min-height:17px}.bowg-label{top:6px}
 }
+
+.bowg-launch-mark{position:absolute;bottom:9%;left:50%;transform:translateX(-50%);display:grid;place-items:center;width:36px;height:36px;box-sizing:border-box;border:1px solid #a3e3d9;border-radius:50%;background:#102530ed;color:#a3e3d9;font-size:21px;font-weight:850;pointer-events:none}
+.bowg-gesture-help{margin:0;color:#b5cfd4;text-align:center;font-size:12px;line-height:1.4}
+@media (orientation:landscape) and (max-height:500px){.bowg{gap:5px;padding-top:max(5px,env(safe-area-inset-top));padding-bottom:max(5px,env(safe-area-inset-bottom))}.bowg-floor{min-height:175px;height:calc(100svh - 144px)}.bowg-controls{padding:4px 6px}.bowg-launch-mark{bottom:6%}}
