@@ -1,3 +1,62 @@
+import {BOWLING_VENUE} from './bowlingVenueLayout.mjs';
+
+// The seating and mechanical return are a bounded Championship-only visual set.
+function buildLounge(T,scene,{box,mat,geometry,material}){
+ const lounge=BOWLING_VENUE.loungeCenter,table=BOWLING_VENUE.tableCenter;
+ const fabric=mat(0x713f31,.89,.02),fabricEdge=mat(0x815043,.83,.02);
+ const leather=mat(0x61372d,.84,.03),base=mat(0x242729,.72,.32),wood=mat(0x634338,.62,.18);
+ const brass=mat(0x977957,.34,.61),darkPad=mat(0x374441,.75,.13);
+ const add=(g,m,x,y,z)=>{const o=new T.Mesh(geometry(g),m);o.position.set(x,y,z);scene.add(o);return o;};
+ function sector(r0,r1,from,to,height,m,y,rounded=.022){
+   const shape=new T.Shape(), segments=12;
+   for(let i=0;i<=segments;i++){
+     const t=from+(to-from)*i/segments, x=r1*Math.cos(t), z=-r1*Math.sin(t);
+     if(!i)shape.moveTo(x,z);else shape.lineTo(x,z);
+   }
+   for(let i=segments;i>=0;i--){
+     const t=from+(to-from)*i/segments;shape.lineTo(r0*Math.cos(t),-r0*Math.sin(t));
+   }
+   shape.closePath();
+   return add(new T.ExtrudeGeometry(shape,{depth:height,steps:1,bevelEnabled:rounded>0,bevelSegments:2,bevelThickness:rounded,bevelSize:rounded}).rotateX(-Math.PI/2),m,lounge[0],y,lounge[2]);
+ }
+ const head=1.14,tail=4.91,pieces=7,step=(tail-head)/pieces;
+ sector(.91,1.51,head,tail,.10,base,.009,.017);
+ sector(.92,1.50,head,tail,.26,wood,.118,.019);
+ sector(.95,1.49,head,tail,.028,brass,.358,.005);
+ for(let i=0;i<pieces;i++){
+  const start=head+i*step+.016,end=head+(i+1)*step-.016;
+  sector(.89,1.50,start,end,.078,i%2?fabric:fabricEdge,.404,.032);
+  sector(1.35,1.52,start,end,.48,leather,.451,.038);
+ }
+ sector(1.36,1.52,head,tail,.043,fabricEdge,.942,.022);
+ const {returnX:x,returnRack}=BOWLING_VENUE;
+ const rubber=mat(0x252e31,.89,.03),metal=mat(0x4e5351,.43,.48),edge=mat(0x167879,.45,.38);
+ const push=(y,z)=>box(metal,.095,.30,.19,x,y,z);
+ for(const z of [2.66,4.34,5.10])push(.13,z);
+ box(base,.73,.51,1.03,x,.225,2.61);
+ box(rubber,.66,.13,1.04,x,.425,2.67);
+ box(edge,.61,.054,.33,x,.513,2.995);
+ box(base,.70,.16,1.45,x,.306,4.82);
+ box(rubber,.64,.048,1.37,x,.376,4.84);
+ const ramp=new T.Mesh(geometry(new T.BoxGeometry(.63,.040,.72)),rubber);
+ ramp.position.set(x,.343,3.80);ramp.rotation.x=-.135;scene.add(ramp);
+ for(const direction of [-1,1]){
+  box(brass,.052,.073,1.39,x+direction*.326,.398,4.84);
+  const slope=new T.Mesh(geometry(new T.BoxGeometry(.055,.054,.69)),brass);
+  slope.position.set(x+direction*.326,.379,3.80);slope.rotation.x=-.135;scene.add(slope);
+ }
+ box(metal,.62,.10,.076,x,.439,4.80);
+ box(rubber,.62,.105,.08,x,.439,5.51);
+ const reserve=add(new T.SphereGeometry(.27,22,14),darkPad,x,returnRack[1]-.025,5.20);
+ reserve.rotation.set(.5,1.2,0);
+ // Keep the horizontal rack trim away from the playable foul line and feet.
+ box(edge,.53,.040,.18,x,.348,5.49);
+ add(new T.CylinderGeometry(.28,.32,.058,36),base,table[0],.027,table[2]).scale.set(1.0,1,.78);
+ add(new T.CylinderGeometry(.093,.144,.55,24),base,table[0],.317,table[2]);
+ add(new T.CylinderGeometry(.56,.54,.082,46),wood,table[0],.625,table[2]).scale.set(1.03,1,.76);
+ add(new T.CylinderGeometry(.573,.573,.029,46),brass,table[0],.616,table[2]).scale.set(1.03,1,.76);
+ add(new T.CylinderGeometry(.537,.54,.019,46),leather,table[0],.674,table[2]).scale.set(1.03,1,.76);
+}
 // Render-only Lane 01 set. Nothing here participates in pin or ball physics.
 export function buildBowlingChampionshipArena(T,scene,{box,mat,geometry,material}){
  const shell=mat(0x101820,.81), trim=mat(0x283238,.56,.35);
@@ -39,5 +98,6 @@ export function buildBowlingChampionshipArena(T,scene,{box,mat,geometry,material
    const panel=new T.Mesh(geometry(new T.PlaneGeometry(6.9,1.617)),material(new T.MeshBasicMaterial({map:texture,toneMapped:false})));
    panel.position.set(0,3.83,-23.10);scene.add(panel);
  }
+ buildLounge(T,scene,{box,mat,geometry,material});
  return ()=>{for(const batch of batches)batch.dispose();texture?.dispose();};
 }

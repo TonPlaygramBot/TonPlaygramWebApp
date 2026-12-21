@@ -2,10 +2,10 @@ import React,{useEffect,useRef,useState} from 'react';
 import {createBowlingMatch,commitBowlingDelivery,simulateBowlingRoll,planBowlingAi,scoreBowlingFrames,bowlingCareerTelemetry} from './bowlingCore.mjs';
 import {createBowlingScene} from './bowlingScene.mjs';
 import './bowlingRoyaleGame.css';
+import {bowlingLaunchPercent,startBowlingTouch,moveBowlingTouch,finishBowlingTouch} from './bowlingTouch.mjs';
 
 const PLAYER='local', AI='ai';
 const fresh=()=>createBowlingMatch({players:[{id:PLAYER,name:'Ti'},{id:AI,name:'Rivali AI'}]});
-const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const center={start:0,aim:0,power:.65,spin:0};
 
 function ScoreCard({match}){
@@ -18,11 +18,8 @@ function ScoreCard({match}){
   </div>)}
  </section>;
 }
-function Range({label,value,min,max,step,render,onChange,disabled}){
- return <label className="bowg-range"><span>{label}<b>{render(value)}</b></span><input type="range" min={min} max={max} step={step} value={value} disabled={disabled} onChange={e=>onChange(Number(e.target.value))}/></label>;
-}
 function BowlingMatch({onExit,onComplete}){
- const [match,setMatch]=useState(fresh), [shot,setShot]=useState(center),[busy,setBusy]=useState(false),[feedback,setFeedback]=useState('Zgjidh drejtimin dhe fuqinë.'),[webgl,setWebgl]=useState('starting'),[revision,setRevision]=useState(0);
+ const [match,setMatch]=useState(fresh), [shot,setShot]=useState(center),[busy,setBusy]=useState(false),[feedback,setFeedback]=useState('Rrëshqit përpara për të hedhur.'),[webgl,setWebgl]=useState('starting'),[revision,setRevision]=useState(0);
  const host=useRef(null), scene=useRef(null), state=useRef(match), mounted=useRef(false), locked=useRef(false), seed=useRef(27), drag=useRef(null);
  const onCompleteRef=useRef(onComplete);
  onCompleteRef.current=onComplete;
@@ -73,15 +70,44 @@ function BowlingMatch({onExit,onComplete}){
 
  function newMatch(){
   if(locked.current)return;
-  const reset=fresh();state.current=reset;seed.current+=79;setMatch(reset);setShot(center);setFeedback('Zgjidh drejtimin dhe fuqinë.');
+  const reset=fresh();state.current=reset;seed.current+=79;setMatch(reset);setShot(center);setFeedback('Rrëshqit përpara për të hedhur.');
  }
  const disabled=busy||isAi||match.complete||webgl!=='ready';
- const nudge=(event)=>{
-  const bounds=host.current.getBoundingClientRect();
-  const value=clamp((event.clientX-bounds.x-bounds.width*.5)/(bounds.width*.33),-1,1);
-  setShot(s=>({...s,start:value}));
+ const point=e=>({x:e.clientX,y:e.clientY,t:e.timeStamp,pointerId:e.pointerId,pointerType:e.pointerType,isPrimary:e.isPrimary});
+ const clearGesture=()=>{if(drag.current){drag.current=null;scene.current?.focus({...shot,isAi});}};
+ useEffect(()=>{
+  window.addEventListener('blur',clearGesture);
+  window.addEventListener('resize',clearGesture);
+  document.addEventListener('visibilitychange',clearGesture);
+  return ()=>{
+   window.removeEventListener('blur',clearGesture);window.removeEventListener('resize',clearGesture);
+   document.removeEventListener('visibilitychange',clearGesture);
+  };
+ },[shot,isAi]);
+ const begin=e=>{
+  if(disabled||locked.current||drag.current)return;
+  const g=startBowlingTouch(point(e),e.currentTarget.getBoundingClientRect());
+  if(!g)return;
+  e.preventDefault();
+  e.currentTarget.setPointerCapture(e.pointerId);
+  drag.current=g;scene.current?.focus({start:g.start,aim:g.start*.616});
  };
- const stop=e=>{if(drag.current===e.pointerId)drag.current=null;};
+ const move=e=>{
+  if(disabled||e.pointerType!=='touch')return;
+  const preview=moveBowlingTouch(drag.current,point(e));
+  if(preview)scene.current?.focus(preview);
+ };
+ const end=e=>{
+  if(e.pointerType!=='touch'||drag.current?.pointerId!==e.pointerId)return;
+  const g=drag.current;drag.current=null;
+  const result=disabled||locked.current?null:finishBowlingTouch(g,point(e),e.currentTarget.getBoundingClientRect());
+  if(result?.shot){deliver(result.shot,PLAYER);return;}
+  if(result?.placement!==undefined){
+   const start=result.placement;setShot({...center,start,aim:start*.616});return;
+  }
+  scene.current?.focus({...shot,isAi});
+ };
+ const cancel=e=>{if(drag.current?.pointerId===e.pointerId)clearGesture();};
  const winner=match.players.find(p=>p.id===match.winner);
  return <main className="bowg">
   <header className="bowg-header">
@@ -91,7 +117,9 @@ function BowlingMatch({onExit,onComplete}){
   </header>
   <ScoreCard match={match}/>
   <section className="bowg-floor" aria-label="Pista e bowlingut">
-   <div className="bowg-lane" ref={host} onPointerDown={e=>{if(disabled||drag.current!==null||e.button>0)return;drag.current=e.pointerId;e.currentTarget.setPointerCapture(e.pointerId);nudge(e);}} onPointerMove={e=>{if(!disabled&&drag.current===e.pointerId)nudge(e);}} onPointerUp={stop} onPointerCancel={stop} onLostPointerCapture={stop}/>
+   <div className="bowg-lane" ref={host} aria-describedby="bowg-gesture-help"
+     onPointerDown={begin} onPointerMove={move} onPointerUp={end} onPointerCancel={cancel} onLostPointerCapture={cancel}/>
+   {!disabled&&<div className="bowg-launch-mark" aria-hidden="true" style={{left:bowlingLaunchPercent(shot.start)+'%'}}>↑</div>}
    <div className="bowg-label">
     <small>{match.complete?'PËRFUNDUAR':('RAUNDI '+(match.frameIndex+1)+' / 10')}</small>
     <strong>{match.complete?'Rezultati final':isAi?'Radha e rivalit':'Radha jote'}</strong>
@@ -101,13 +129,7 @@ function BowlingMatch({onExit,onComplete}){
   </section>
   <section className="bowg-controls" aria-label="Kontrollet e hedhjes">
    <p className="bowg-feedback" role="status">{feedback}</p>
-   <div className="bowg-tune">
-    <Range label="Pozicioni" value={shot.start} min={-1} max={1} step={.02} render={v=>v===0?'Qendër':Math.round(Math.abs(v)*100)+'% '+(v<0?'M':'D')} onChange={start=>setShot(s=>({...s,start}))} disabled={disabled}/>
-    <Range label="Drejtimi" value={shot.aim} min={-1} max={1} step={.02} render={v=>v===0?'Drejt':Math.round(Math.abs(v)*100)+'% '+(v<0?'M':'D')} onChange={aim=>setShot(s=>({...s,aim}))} disabled={disabled}/>
-    <Range label="Fuqi" value={shot.power} min={0} max={1} step={.01} render={v=>Math.round(v*100)+'%'} onChange={power=>setShot(s=>({...s,power}))} disabled={disabled}/>
-    <Range label="Efekti" value={shot.spin} min={-1} max={1} step={.02} render={v=>v===0?'Pa efekt':Math.round(Math.abs(v)*100)+'% '+(v<0?'M':'D')} onChange={spin=>setShot(s=>({...s,spin}))} disabled={disabled}/>
-   </div>
-   <button type="button" className="bowg-roll" disabled={disabled} onClick={()=>deliver(shot,PLAYER)}>{busy?'Në lojë…':isAi?'Prit rivalin':'Hidh topin'}</button>
+   <p className="bowg-gesture-help" id="bowg-gesture-help">Rrëshqit anash për pozicionin. Për të hedhur, rrëshqit lart nga shigjeta. Lakoje lëvizjen për efekt.</p>
   </section>
  </main>;
 }

@@ -1,4 +1,7 @@
 import * as T from 'three';
+import {makeBowlingHumanCast} from './bowlingHumanCast.mjs';
+import {BOWLING_CAST_WINDUP_MS} from './bowlingCastMotion.mjs';
+import {BOWLING_VENUE,sampleBowlingReturn} from './bowlingVenueLayout.mjs';
 import {buildBowlingChampionshipArena} from './bowlingChampionshipArena.mjs';
 import {LANE,PIN_LAYOUT} from './bowlingCore.mjs';
 import {BOWLING_PIN_PROFILE,buildBowlingBallRoll,bowlingPinDirection,sampleBowlingPinFall} from './bowlingMotion.mjs';
@@ -63,24 +66,42 @@ export function createBowlingScene(host,onLost,reduced=false,{championship=false
  });
  recesses.instanceMatrix.needsUpdate=true;ball.add(recesses);
  const fromRotation=new T.Quaternion(),toRotation=new T.Quaternion(),pinAxis=new T.Vector3();
+ const returnAxis=new T.Vector3(),returnRotation=new T.Quaternion();
  const guideGeo=geometry(new T.BufferGeometry()),guide=new T.Line(guideGeo,material(new T.LineBasicMaterial({color:0x83eadd,transparent:true,opacity:.63})));
  const gp=new T.Float32BufferAttribute(new Float32Array(12),3);guideGeo.setAttribute('position',gp);guide.frustumCulled=false;scene.add(guide);
- let id=0,anim=null,dead=false,lost=false;
+ let id=0,anim=null,dead=false,lost=false,lastIdle=0,aimPose={x:0,isAi:false};
+ const cast=championship?makeBowlingHumanCast(r,scene,()=>request(),host):null;
  function request(){if(!id&&!dead&&!lost)id=requestAnimationFrame(draw);}
  function rack(mask){for(const {id,x,z,mesh,shade} of pins){mesh.visible=shade.visible=Boolean(mask&(1<<(id-1)));mesh.rotation.set(0,0,0);mesh.position.set(x,0,z);shade.position.set(x,.014,z);}request();}
  function focus({start=0,aim:heading=0,spin=0,isAi=false}={}){
    const x0=start*.385,target=heading*.625;
    for(let i=0;i<4;i++){const f=i*.22;gp.setXYZ(i,laneX(x0+(target-x0)*f+spin*.192*f**4),.027,laneZ(f*LANE.pinDeckZ));}
    gp.needsUpdate=true;
+   if(!anim){aimPose={x:laneX(x0),isAi};cast?.focus(aimPose.x,S,isAi);}
    if(!anim){ball.visible=shade.visible=true;ball.material=isAi?rival:player;ball.position.set(laneX(x0),R,S);ball.rotation.set(0,0,0);shade.position.set(laneX(x0),.014,S);guide.visible=!isAi;}
    request();
+ }
+ function championshipView(queued=0){
+   if(!championship)return;
+   const k=reduced?0:queued, portrait=c.aspect<1;
+   c.position.set(T.MathUtils.lerp(portrait?-.45:0,-3.38,k),T.MathUtils.lerp(portrait?3.28:4.15,4.07,k),T.MathUtils.lerp(portrait?10.4:8.8,10.0,k));
+   c.lookAt(T.MathUtils.lerp(0,-3.78,k),T.MathUtils.lerp(portrait?.17:.2,.46,k),T.MathUtils.lerp(portrait?-7.25:-8.5,2.86,k));
+   c.fov=T.MathUtils.lerp(portrait?40:35,portrait?47:39,k);c.updateProjectionMatrix();
  }
  function draw(now){
    id=0;
    if(dead||lost)return;
    let resolved;
    if(anim){
-    let a=anim;if(a.start===null)a.start=now;const ms=now-a.start;
+    let a=anim;if(a.start===null)a.start=now;const age=now-a.start;
+    if(!a.returning){
+    if(a.windup>0&&age<a.windup){
+     const pose=cast.pose(age/a.windup*BOWLING_CAST_WINDUP_MS,a.castX,S,R,a.isAi);
+     if(pose){ball.position.fromArray(pose.ball);shade.position.set(ball.position.x,.014,ball.position.z);}
+     r.render(scene,c);request();return;
+    }
+    const ms=age-a.windup;
+    if(a.windup>0)cast.pose(BOWLING_CAST_WINDUP_MS,a.castX,S,R,a.isAi,ms/1000,a.result.knockedCount===10);
     const t=Math.min(a.result.duration,ms/a.scale),samples=a.result.ballPath;
     while(a.i<samples.length-2&&samples[a.i+1].t<t)a.i++;
     const from=samples[a.i],to=samples[Math.min(samples.length-1,a.i+1)];
@@ -99,22 +120,55 @@ export function createBowlingScene(host,onLost,reduced=false,{championship=false
       pin.mesh.position.set(pin.x+pose.x,pose.rise,pin.z+pose.z);
       pin.shade.position.set(pin.mesh.position.x,.014,pin.mesh.position.z);
     }
-    if(ms>=a.result.duration*a.scale+a.fall){anim=null;ball.visible=shade.visible=false;resolved=a.resolve;}
-    else request();
+    if(ms>=a.result.duration*a.scale+a.fall){
+      if(championship){a.returning={at:now,end:ball.position.toArray()};}
+      else{anim=null;ball.visible=shade.visible=false;resolved=a.resolve;}
+    }
+    }
+    if(a.returning){
+      const duration=reduced?105:BOWLING_VENUE.returnTimeMs,phase=Math.min(1,(now-a.returning.at)/duration);
+      const next=sampleBowlingReturn(a.returning.end,phase);host.dataset.bowlingReturn=phase>=1?'rack':next.visible?'visible':'conveyor';
+      const dx=next.x-ball.position.x,dz=next.z-ball.position.z,length=Math.hypot(dx,dz);
+      if(next.visible&&ball.visible&&length>1e-5){
+        returnAxis.set(dz/length,0,-dx/length);
+        returnRotation.setFromAxisAngle(returnAxis,length/R);
+        ball.quaternion.premultiply(returnRotation).normalize();
+      }
+      ball.position.set(next.x,next.y,next.z);
+      ball.visible=next.visible;
+      shade.visible=false;
+      championshipView(T.MathUtils.smoothstep(phase,0,.58)*(1-T.MathUtils.smoothstep(phase,.79,1)));
+      if(phase>=1){anim=null;resolved=a.resolve;}
+    }
+    if(anim)request();
+   }
+   if(!anim&&cast&&!reduced&&document.visibilityState!=='hidden'){
+    const animated=cast.hasAuthoredIdle();
+    if(now-lastIdle>=42||resolved){
+     cast.idle(Math.min(.078,(now-lastIdle)/1000));lastIdle=now;
+     if(ball.visible&&cast.has(aimPose.isAi)){
+      const pose=cast.pose(0,aimPose.x,S,R,aimPose.isAi);
+      if(pose){ball.position.fromArray(pose.ball);shade.position.set(ball.position.x,.014,ball.position.z);}
+     }
+    }else if(animated){request();return;}
+    if(animated)request();
    }
    r.render(scene,c);resolved?.(true);
  }
  function bowl(result,isAi){
    if(anim||dead||lost)return Promise.resolve(false);
+   delete host.dataset.bowlingReturn;
    guide.visible=false;ball.material=isAi?rival:player;ball.visible=shade.visible=true;
    const events=new Map((result.pinEvents||[]).map(e=>[e.id,{...e,direction:bowlingPinDirection(e,motionScale)}]));
    for(const id of result.knockedIds)if(!events.has(id))events.set(id,{t:Math.max(0,result.duration-.18),direction:bowlingPinDirection({dx:0,dz:1},motionScale)});
    const rotations=buildBowlingBallRoll(result.ballPath,motionScale);
-   return new Promise(resolve=>{anim={result,events,rotations,resolve,start:null,i:0,scale:reduced?220:720,fall:reduced?75:390};request();});
+   return new Promise(resolve=>{anim={result,events,rotations,resolve,start:null,i:0,isAi,castX:laneX(result.ballPath[0]?.x??0),windup:!reduced&&cast?.has(isAi)?BOWLING_CAST_WINDUP_MS:0,scale:reduced?220:720,fall:reduced?75:390};request();});
  }
- function resize(){const w=host.clientWidth,h=host.clientHeight;if(!w||!h)return;r.setPixelRatio(Math.min(globalThis.devicePixelRatio||1,1.65));r.setSize(w,h,false);c.aspect=w/h;c.fov=c.aspect<1?40:35;c.updateProjectionMatrix();request();}
+ function resize(){const w=host.clientWidth,h=host.clientHeight;if(!w||!h)return;r.setPixelRatio(Math.min(globalThis.devicePixelRatio||1,1.65));r.setSize(w,h,false);c.aspect=w/h;c.fov=c.aspect<1?40:35;c.updateProjectionMatrix();if(championship&&!anim?.returning)championshipView();request();}
  const contextLost=e=>{e.preventDefault();lost=true;if(id){cancelAnimationFrame(id);id=0;}let a=anim;anim=null;a?.resolve(false);onLost();};
+ const visible=()=>{if(document.visibilityState==='visible')request();};
+ if(cast)document.addEventListener('visibilitychange',visible);
  r.domElement.addEventListener('webglcontextlost',contextLost);r.domElement.setAttribute('aria-hidden','true');host.append(r.domElement);
  const observer=new ResizeObserver(resize);observer.observe(host);resize();rack(1023);focus();
- return {rack,focus,bowl,dispose(){dead=true;observer.disconnect();cancelAnimationFrame(id);anim?.resolve(false);anim=null;r.domElement.removeEventListener('webglcontextlost',contextLost);recesses.dispose();disposeArena();for(const g of gs)g.dispose();for(const m of ms)m.dispose();r.dispose();r.domElement.remove();}};
+ return {rack,focus,bowl,dispose(){dead=true;observer.disconnect();cancelAnimationFrame(id);anim?.resolve(false);anim=null;r.domElement.removeEventListener('webglcontextlost',contextLost);recesses.dispose();if(cast)document.removeEventListener('visibilitychange',visible);cast?.dispose();disposeArena();for(const g of gs)g.dispose();for(const m of ms)m.dispose();r.dispose();r.domElement.remove();}};
 }
