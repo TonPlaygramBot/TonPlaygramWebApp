@@ -19071,6 +19071,7 @@ const shotPowerRef = useRef(0);
         if (shooting) {
           preShotTopViewRef.current = topViewRef.current;
           preShotTopViewLockRef.current = topViewLockedRef.current;
+          preShotBroadcastVariant = overheadBroadcastVariantRef.current;
           shotCameraHoldTimeoutRef.current = window.setTimeout(() => {
             shotCameraHoldTimeoutRef.current = null;
             // Rail-first shots already own their overhead framing from the
@@ -19084,6 +19085,9 @@ const shotPowerRef = useRef(0);
           exitTopView(true);
         } else {
           topViewLockedRef.current = preShotTopViewLockRef.current;
+          if (shotPrediction?.rebound) {
+            overheadBroadcastVariantRef.current = preShotBroadcastVariant;
+          }
         }
         setShotActive(value);
       };
@@ -19129,6 +19133,7 @@ const shotPowerRef = useRef(0);
       let suspendedActionView = null;
       let queuedPocketView = null;
       let shotPrediction = null;
+      let preShotBroadcastVariant = null;
       let lastShotPower = 0;
       let prevCollisions = new Set();
       let cueAnimating = false; // forward stroke animation state
@@ -20187,6 +20192,24 @@ const shotPowerRef = useRef(0);
           return { position, target, fov: RAIL_OVERHEAD_REPLAY_FOV, minTargetY };
         };
 
+        const resolveBankBroadcastCamera = (rebound) => {
+          if (!rebound || rebound.keepFullTable) return null;
+          const scale = Number.isFinite(worldScaleFactor) ? worldScaleFactor : WORLD_SCALE;
+          const tableY = Math.max(baseSurfaceWorldY, BALL_CENTER_Y * scale);
+          // Freeze the authored rail side and angle for this shot. The broadcast
+          // rig itself can move after the cut; do not chase it frame by frame.
+          const anchor = rebound.broadcastAnchor ??= resolveRailOverheadReplayCamera({
+            focusOverride: new THREE.Vector3(playerOffsetRef.current * scale, tableY, 0),
+            minTargetY: tableY,
+            preferredRail: rebound.preferredRail
+          });
+          const targetBall = balls.find(ball => ball.active && ball.id === (firstHit ?? rebound.targetId));
+          return framePoolRoyaleRebound(rebound.points, {
+            anchor, aspect: camera.aspect, radius: BALL_R, scale,
+            extras: [cue?.active ? cue.pos : null, targetBall?.pos]
+          });
+        };
+
         const resolveReplayCameraView = (replayFrameCamera, storedReplayCamera) => {
           const scale = Number.isFinite(worldScaleFactor) ? worldScaleFactor : WORLD_SCALE;
           const minTargetY = Math.max(baseSurfaceWorldY, BALL_CENTER_Y * scale);
@@ -21054,24 +21077,21 @@ const shotPowerRef = useRef(0);
           let overheadApplied = false;
           const activeRebound = overheadVariant === 'bank' && shotPrediction?.rebound;
           if (activeRebound) {
-            const targetBall = balls.find(ball => ball.active && ball.id === (firstHit ?? activeRebound.targetId));
-            const framing = framePoolRoyaleRebound(
-              [...activeRebound.points, cue?.active ? cue.pos : null, targetBall?.pos],
-              { aspect: camera.aspect, fov: STANDING_VIEW_FOV, radius: BALL_R, tableWidth: PLAY_W }
-            );
-            if (framing) {
-              const resolvedTarget = new THREE.Vector3(framing.x * scale, minTargetY, framing.z * scale);
-              camera.up.set(0, 0, 1);
-              camera.position.copy(resolvedTarget);
-              camera.position.y += framing.height * scale;
-              camera.fov = STANDING_VIEW_FOV;
-              camera.updateProjectionMatrix();
-              camera.lookAt(resolvedTarget);
+            const bankCamera = resolveBankBroadcastCamera(activeRebound);
+            if (bankCamera) {
+              camera.up.set(0, 1, 0);
+              camera.position.copy(bankCamera.position);
+              if (camera.fov !== bankCamera.fov) {
+                camera.fov = bankCamera.fov;
+                camera.updateProjectionMatrix();
+              }
+              camera.lookAt(bankCamera.target);
               renderCamera = camera;
-              lookTarget = resolvedTarget;
-              broadcastArgs.focusWorld = resolvedTarget.clone();
-              broadcastArgs.targetWorld = resolvedTarget.clone();
-              broadcastArgs.orbitWorld = camera.position.clone();
+              lookTarget = bankCamera.target;
+              broadcastArgs.focusWorld = bankCamera.target.clone();
+              broadcastArgs.targetWorld = bankCamera.target.clone();
+              broadcastArgs.orbitWorld = bankCamera.position.clone();
+              broadcastArgs.preferredRail = activeRebound.preferredRail;
               broadcastArgs.lerp = 0;
               overheadApplied = true;
             }
@@ -21934,7 +21954,8 @@ const shotPowerRef = useRef(0);
           const targetSnapshot = lastCameraTargetRef.current
             ? lastCameraTargetRef.current.clone()
             : broadcastCamerasRef.current?.defaultFocusWorld?.clone?.() ?? null;
-          const railSnapshot = resolveRailOverheadReplayCamera({
+          const bankSnapshot = resolveBankBroadcastCamera(shotPrediction?.rebound);
+          const railSnapshot = bankSnapshot ?? resolveRailOverheadReplayCamera({
             focusOverride: targetSnapshot,
             minTargetY,
             preferredRail: railOverheadSideRef.current
@@ -21942,7 +21963,7 @@ const shotPowerRef = useRef(0);
           const cameraMode =
             pocketCameraStateRef.current && activeShotView?.mode === 'pocket'
               ? `pocket:${activeShotView?.anchorId ?? activeShotView?.pocketId ?? 'active'}`
-              : 'broadcast';
+              : bankSnapshot ? 'bank-broadcast' : 'broadcast';
           const resolvedPosition = railSnapshot?.position?.clone?.() ?? null;
           const resolvedTarget = railSnapshot?.target?.clone?.() ?? targetSnapshot;
           const resolvedFov = Number.isFinite(railSnapshot?.fov)
@@ -25036,6 +25057,8 @@ const shotPowerRef = useRef(0);
         }
         const shotStartTime = performance.now();
         const playerSelectedTopView = topViewLockedRef.current && overheadBroadcastVariantRef.current === 'top';
+        const selectedRail = topViewLockedRef.current && overheadBroadcastVariantRef.current === 'rail'
+          ? railOverheadSideRef.current : null;
         // Alignment below changes the orbit, lens and look target. Freeze the
         // selected view first so releasing power cannot stand the player up.
         characterShotShooterRef.current = frameSnapshot?.activePlayer === 'B' ? 'B' : 'A';
@@ -25148,8 +25171,12 @@ const shotPowerRef = useRef(0);
         const isLongShot = predictedTravel > LONG_SHOT_DISTANCE;
         const replayTags = new Set();
         if (isLongShot) replayTags.add('long');
-        const rebound = predictPoolRoyaleRebound(prediction, cue, balls, calcTarget, BALL_R);
-        if (rebound) rebound.keepFullTable = playerSelectedTopView;
+        const isBreakShot = isPoolRoyalBreak(frameRef.current ?? null);
+        const rebound = isBreakShot ? null : predictPoolRoyaleRebound(prediction, cue, balls, calcTarget, BALL_R);
+        if (rebound) {
+          rebound.keepFullTable = playerSelectedTopView;
+          rebound.preferredRail = selectedRail ?? (cue.pos.y < 0 ? 'front' : 'back');
+        }
         shotPrediction = {
           ballId: prediction.targetBall?.id ?? null,
           dir: prediction.targetDir ? prediction.targetDir.clone() : null,
@@ -25193,8 +25220,6 @@ const shotPowerRef = useRef(0);
           const shouldRecordReplay = true;
           const preferZoomReplay =
             replayTags.size > 0 && !replayTags.has('long') && !replayTags.has('bank');
-          const frameStateCurrent = frameRef.current ?? null;
-          const isBreakShot = isPoolRoyalBreak(frameStateCurrent);
           const shotPowerScale = resolvePoolRoyaleShotPowerScale(clampedPower);
           const powerScale = SHOT_MIN_FACTOR + SHOT_POWER_RANGE * shotPowerScale;
           const bridgeHorizontal = shotClearance.axialContact ? Math.cos(shotClearance.elevation) : 1;
@@ -25283,10 +25308,7 @@ const shotPowerRef = useRef(0);
             return count;
           })();
           const isCrowdedShot = shotCrowdBallCount >= RAIL_OVERHEAD_CROWD_BALL_THRESHOLD;
-          const isCushionTargetShot =
-            Boolean(shotPrediction?.railNormal) ||
-            Boolean(shotContextRef.current?.cushionAfterContact) ||
-            (shotContextRef.current?.railContactCountAfterContact ?? 0) >= 1;
+          const isCushionTargetShot = Boolean(rebound);
           const forceImmediateRailOverheadView =
             !isShortStraightShot && isCushionTargetShot;
           const prioritizeRailOverheadCut = forceImmediateRailOverheadView;
@@ -25385,7 +25407,9 @@ const shotPowerRef = useRef(0);
             applied: false
           };
 
-          if (cameraRef.current && sphRef.current) {
+          // A manual overhead selection should not be cleared while a bank is
+          // prepared; its React effect could otherwise exit the impact cut.
+          if (cameraRef.current && sphRef.current && !(rebound && preShotTopViewRef.current)) {
             topViewRef.current = false;
             topViewLockedRef.current = false;
             setIsTopDownView(false);
