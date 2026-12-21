@@ -240,3 +240,19 @@ test('controlled diagonal across Showood jaw air clears a false bounding-box col
   assert.notEqual(witness.axialContact, true);
   assert.ok(railMeshIsClear(witness.pose, poolRoyaleCueEnvelope(exact.radius, exact.tipRadius, exact.buttRadius)));
 });
+
+test('the Pool slider resets on a genuine obstruction without accepting a strike animation', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const game = await readFile(new URL('../webapp/src/pages/Games/PoolRoyale.jsx', import.meta.url), 'utf8');
+  const fire = game.slice(game.indexOf('const fire = (committedPowerOverride'), game.indexOf('let aiThinkingHandle'));
+  const preflight = fire.slice(0, fire.indexOf('const appliedSpin = shotClearance.spin;'));
+  assert.match(preflight, /showRuleToast\('Cue blocked[^\n]+\);\s*return false;/);
+  assert.match(preflight, /if \(clampedPower === null\) return false;/);
+  assert.match(fire, /return true;\s*};\s*$/);
+  const handler = game.match(/onCommit: \(value\) => \{[\s\S]*?return accepted;\s*\}/)?.[0];
+  assert.ok(handler);
+  assert.equal(handler.match(/fireRef\.current\?\.\(committedPower\)/g)?.length,1);
+  assert.match(handler,/const accepted = fireRef\.current\?\.\(committedPower\) === true;/);
+  assert.match(handler,/requestAnimationFrame\(\(\) => \{\s*slider\.set\(slider\.min,[^\n]+\n\s*applyPower\(0\);/);
+  assert.doesNotMatch(handler,/shotPowerRef\.current\s*=/);
+});

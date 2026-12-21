@@ -24959,11 +24959,11 @@ const shotPowerRef = useRef(0);
           committedPower: committedPowerOverride, currentPower: powerRef.current,
           minPower: MIN_SHOT_POWER_TO_FIRE
         });
-        if (clampedPower === null) return;
+        if (clampedPower === null) return false;
         const currentHud = hudRef.current;
         const frameSnapshot = frameRef.current ?? frameState;
-        if (currentHud?.inHand && inHandDrag.active) return;
-        if (frameSnapshot?.meta?.state?.pushOutPending) return;
+        if (currentHud?.inHand && inHandDrag.active) return false;
+        if (frameSnapshot?.meta?.state?.pushOutPending) return false;
         const fullTableHandPlacement =
           allowFullTableInHand() && Boolean(frameSnapshot?.meta?.state?.ballInHand);
         const inHandPlacementActive = Boolean(
@@ -24976,7 +24976,7 @@ const shotPowerRef = useRef(0);
           currentHud?.over ||
           replayPlaybackRef.current
         )
-          return;
+          return false;
         const aimDir = aimDirRef.current.clone();
         if (aimDir.lengthSq() < 1e-6) aimDir.set(0, 1);
         else aimDir.normalize();
@@ -24986,7 +24986,7 @@ const shotPowerRef = useRef(0);
         if (!shotClearance || shotClearance.blocked) {
           if (!isAiStroke) {
             showRuleToast('Cue blocked. Change aim or try a higher contact point.');
-            return;
+            return false;
           }
           // An automated player may change line; never silently rotate a human shot.
           const alternate = aimDir.clone();
@@ -25003,7 +25003,7 @@ const shotPowerRef = useRef(0);
               }
             }
           }
-          if (!shotClearance || shotClearance.blocked) return;
+          if (!shotClearance || shotClearance.blocked) return false;
         }
         const appliedSpin = shotClearance.spin;
         if (breakRollStateRef.current !== 'done') {
@@ -25577,6 +25577,7 @@ const shotPowerRef = useRef(0);
               updateCamera();
             }
           }
+          return true;
         };
         let aiThinkingHandle = null;
         const planKey = (plan) =>
@@ -30675,13 +30676,14 @@ const shotPowerRef = useRef(0);
       },
       onCommit: (value) => {
         const committedPower = clampPower(value / 100, 0);
-        shotPowerRef.current = committedPower;
-        powerRef.current = committedPower;
-        fireRef.current?.(committedPower);
+        const accepted = fireRef.current?.(committedPower) === true;
         requestAnimationFrame(() => {
           slider.set(slider.min, { animate: true });
           applyPower(0);
         });
+        // The shared slider otherwise animates and haptically confirms a rejected
+        // release. Leave the selected aim/spin intact for an immediate retry.
+        return accepted;
       }
     });
     sliderInstanceRef.current = slider;
