@@ -1,16 +1,13 @@
 import {useRef,useState} from 'react';
-import {beginCareerRun,commitCareerResult,getCareerPlan,readCareerProgress,rooftopCareerTelemetry} from './index.mjs';
+import {beginCareerRun,commitCareerResult,getCareerPlan,readCareerProgress} from './index.mjs';
 import './career.css';
 
 const copy={
   'bowling-first-series':['Seria e parë','Përfundo 10 raunde me të paktën 65 pikë.'],
   'bowling-lane-reader':['Zotëro korsinë','Në një seri, merr 85 pikë dhe të paktën 2 strike ose spare gjithsej.'],
   'bowling-club-final':['Finalja e klubit','Në një seri, merr 110 pikë dhe të paktën 2 strike.'],
-  'rooftop-atrium':['Ngjitja e parë','Përfundo Atriumin pasi të kalosh të dyja pikat e kontrollit.'],
-  'rooftop-terraces':['Përtej tarracave','Përfundo të dyja pikat e kontrollit dhe finishin, me jo më shumë se 2 rënie.'],
-  'rooftop-skyline':['Finalja Skyline','Përfundo të dyja pikat e kontrollit dhe finishin pa rënë.'],
 };
-const names={'bowling-royale':'Bowling Royale','rooftop-royale':'Rooftop Royale'};
+const names={'bowling-royale':'Bowling Royale'};
 const stateLabel={available:'Gati për lojë',completed:'Përfunduar',locked:'I kyçur'};
 const errorLabel={
   unavailable:'Ruajtja në këtë shfletues nuk është e disponueshme.',
@@ -24,9 +21,7 @@ function deviceStorage(){
   try{return globalThis.localStorage??null;}catch{return null;}
 }
 function scoreLine(telemetry){
-  return 'score' in telemetry
-    ?[telemetry.score+' pikë',telemetry.strikes+' strike',telemetry.spares+' spare'].join(' · ')
-    :[(telemetry.elapsedMs/1000).toFixed(2)+' s',telemetry.checkpoints+'/'+telemetry.totalCheckpoints+' pika',telemetry.falls+' rënie'].join(' · ');
+  return [telemetry.score+' pikë',telemetry.strikes+' strike',telemetry.spares+' spare'].join(' · ');
 }
 
 function CareerScreen({gameId,Runtime,onExit,storageOverride}){
@@ -74,7 +69,7 @@ function CareerScreen({gameId,Runtime,onExit,storageOverride}){
     if(!current||current.runId!==runId)return;
     live.current=null;
     setRun(null);
-    const telemetry=gameId==='rooftop-royale'?rooftopCareerTelemetry(raw):raw;
+    const telemetry=raw;
     if(!telemetry){
       setIssue(errorLabel['invalid-result']);
       return;
@@ -83,7 +78,6 @@ function CareerScreen({gameId,Runtime,onExit,storageOverride}){
   }
 
   if(run){
-    if(gameId==='rooftop-royale')return <Runtime key={run.runId} mode="career" courseId={run.courseId} onExit={leaveRun} onFinish={value=>finish(run.runId,value)}/>;
     // Bowling already has a full local scoreboard against an AI. Career uses
     // that exact game and its one canonical terminal onComplete callback.
     return <Runtime key={run.runId} mode="ai" onExit={leaveRun} onComplete={value=>finish(run.runId,value)}/>;
