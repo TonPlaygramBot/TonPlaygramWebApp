@@ -146,7 +146,7 @@ import {
 import { poolRoyaleStrokeIsClear } from './poolRoyaleCueStrokeClearance.js';
 import { poolRoyaleCueEnvelope, solvePoolRoyaleCue } from './poolRoyaleCueClearance.js';
 import { createPoolRoyaleRailStrokeCheck } from './poolRoyaleRailStrokeMesh.js';
-import { framePoolRoyaleRebound, predictPoolRoyaleRebound } from './poolRoyaleBankCamera.js';
+import { predictPoolRoyaleRebound, selectPoolRoyaleImpactView } from './poolRoyaleBankCamera.js';
 import { advancePoolRoyalCueStroke, POOL_ROYAL_STROKE, referenceCuePull, cueStrikeDuration } from './poolRoyaleCueStrokeTimeline.js';
 import { PoolRoyalShotCamera } from './shared/poolRoyalShotCamera.ts';
 import { clipGuideTravel } from './shared/billiardsGuideGeometry.js';
@@ -21052,31 +21052,7 @@ const shotPowerRef = useRef(0);
           const scale = Number.isFinite(worldScaleFactor) ? worldScaleFactor : WORLD_SCALE;
           const minTargetY = Math.max(baseSurfaceWorldY, BALL_CENTER_Y * scale);
           let overheadApplied = false;
-          const activeRebound = overheadVariant === 'bank' && shotPrediction?.rebound;
-          if (activeRebound) {
-            const targetBall = balls.find(ball => ball.active && ball.id === (firstHit ?? activeRebound.targetId));
-            const framing = framePoolRoyaleRebound(
-              [...activeRebound.points, cue?.active ? cue.pos : null, targetBall?.pos],
-              { aspect: camera.aspect, fov: STANDING_VIEW_FOV, radius: BALL_R, tableWidth: PLAY_W }
-            );
-            if (framing) {
-              const resolvedTarget = new THREE.Vector3(framing.x * scale, minTargetY, framing.z * scale);
-              camera.up.set(0, 0, 1);
-              camera.position.copy(resolvedTarget);
-              camera.position.y += framing.height * scale;
-              camera.fov = STANDING_VIEW_FOV;
-              camera.updateProjectionMatrix();
-              camera.lookAt(resolvedTarget);
-              renderCamera = camera;
-              lookTarget = resolvedTarget;
-              broadcastArgs.focusWorld = resolvedTarget.clone();
-              broadcastArgs.targetWorld = resolvedTarget.clone();
-              broadcastArgs.orbitWorld = camera.position.clone();
-              broadcastArgs.lerp = 0;
-              overheadApplied = true;
-            }
-          }
-          if (!overheadApplied && overheadVariant === 'rail') {
+          if (overheadVariant === 'rail') {
             const overheadCamera = resolveRailOverheadReplayCamera({
               focusOverride: topFocusTarget,
               minTargetY,
@@ -24824,11 +24800,10 @@ const shotPowerRef = useRef(0);
         if (!payload || payload.applied) return;
         payload.applied = true;
         humanShotCamera.markImpact(performance.now());
-        // Do not cut at power release: preparing the stroke resets the top view.
-        // Cut at the leather impact, before a short rebound can reach its target.
-        if (shotPrediction?.rebound && !replayPlaybackRef.current) {
-          enterTopView(true, { variant: shotPrediction.rebound.keepFullTable ? 'top' : 'bank' });
-        }
+        // Match the opening break's authored short-rail broadcast at cue
+        // impact, before the cue ball can bounce into a nearby object ball.
+        const impactView = selectPoolRoyaleImpactView(shotPrediction?.rebound, replayPlaybackRef.current);
+        if (impactView) enterTopView(true, { variant: impactView });
         const {
           base,
           aimDir,
