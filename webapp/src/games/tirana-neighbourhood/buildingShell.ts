@@ -1,3 +1,4 @@
+import {DURRES_RETAIL_PLASTER,durresRetailStreetWall} from './durresRetailFinish';
 import {RING_CURTAIN_CLASS,reviewedRingCurtain} from '../tirana-city-source/RingCurtainGlass';
 import {coveredTo,firstExposedRow,type PartyWalls} from './partyWalls.mjs';
 import {buildingSurfaceUV} from '../tirana-environment/buildingSurfaceUV.mjs';
@@ -23,6 +24,7 @@ const channel=(v:number)=>Math.round(65535*v);
 // Frozen, source-reviewed frontage on Ali Demi. Keep any future surveyed
 // color/material and disable if the ordered outline or height changes.
 const ALI_PANEL_RING=[126258,2390,126350,2635,126656,3455,127206,4358,128226,5199,129571,2704,129061,1970];
+const DURRES_PLASTER=new T.Color(DURRES_RETAIL_PLASTER);
 const ALI_MATTE_PANEL=new T.Color(0xd5d4cc);
 function aliDemiPanels(b:any) {
  if(String(b.id)!=='802962369'||Math.abs(b.h-25.6)>.01||b.holes?.length||b.p?.length*2!==ALI_PANEL_RING.length||
@@ -99,8 +101,9 @@ export function appendBuildingShell(b:any,positions:number[],colors:number[],fac
    // A one-based code masks the doorway on just the lowest row.
    if(span&&uv)for(const vertex of uv)vertex[2]=Math.min(127,span.max)*512+(house?house.entry+1:finish);
    const panel=hasAliPanels&&index===0&&(i===5||i===6);
-   const edgeColor=panel?ALI_MATTE_PANEL:wallColor;
-   const edgeClass=isRing&&index===0?RING_CURTAIN_CLASS:panel?SOURCE_REVIEWED_PAINT:wallFacade;
+   const ochre=reviewedStreetPanels&&!!facades&&index===0&&durresRetailStreetWall(b,i);
+   const edgeColor=panel?ALI_MATTE_PANEL:ochre?DURRES_PLASTER:wallColor;
+   const edgeClass=isRing&&index===0?RING_CURTAIN_CLASS:(panel||ochre)?SOURCE_REVIEWED_PAINT:wallFacade;
    const facade=edgeClass+(span&&index===0 ? articulated : 0);
    if(batch){
     const inv=(reverse?1:-1)/(length||1),nx=dz*inv,nz=-dx*inv;

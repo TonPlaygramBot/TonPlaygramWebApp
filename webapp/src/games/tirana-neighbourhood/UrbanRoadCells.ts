@@ -1,3 +1,5 @@
+import {DURRES_RETAIL_SURFACE_WEIGHT_GLSL} from './durresRetailFinish';
+import {reviewedBridgePavingFor} from '../tirana-environment/reviewedBridgePaving.mjs';
 import {squarePathContact,SQUARE_CONTACT_PATH_Y,SQUARE_CONTACT_PATH_DETAIL_Y} from '../tirana-environment/squarePavingContact';
 import {CrossingSlopes,CurbBatch,CURB_STYLE,PATH_LEVEL} from './sidewalkLevels';
 import {SIDEWALK_HEIGHT} from '../tiranastreets/shared/streetLayout.mjs';
@@ -31,7 +33,7 @@ const distanceToBounds=(viewer:{x:number;z:number},b:number[])=>Math.hypot(Math.
  * from the existing surface geometry (metres), not UVs or camera position, so
  * adjacent cells and district reloads produce exactly the same surface tone.
  * No added texture, draw call, geometry or CPU-side render updates. */
-function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pavement=false){
+function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pavement=false,reviewStreetFinish=false){
  material.onBeforeCompile=shader=>{
   shader.uniforms.urbanWear={value:amount};
   shader.vertexShader=shader.vertexShader
@@ -50,6 +52,7 @@ function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pav
    .replace('#include <common>',`#include <common>
     varying vec2 vUrbanSurface;
     uniform float urbanWear;
+    ${reviewStreetFinish?DURRES_RETAIL_SURFACE_WEIGHT_GLSL:''}
     ${pavement?'varying vec3 vPaving; vec2 jointTilt=vec2(0.);'+PAVEMENT_FINISH_GLSL:'varying float vStreetBands;'+ASPHALT_WEAR_GLSL}
     varying vec2 vCorridorMaterial;
     vec2 stoneBond(vec2 metres,vec2 metresAA,vec2 tile,float stagger){
@@ -346,6 +349,13 @@ function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pav
       diffuseColor.rgb=mix(diffuseColor.rgb,diffuse*vec3(.315,.294,.267),coverage);
     #endif`:
     'vec3 tone=urbanCorridorTone(vUrbanSurface);'}
+    ${reviewStreetFinish?`
+    float durresWeight=durresRetailSurfaceWeight(vUrbanSurface,surfaceId);
+    ${pavement?`// Only the original raised sidewalk, not crossing slabs or curbs.
+    durresWeight*=step(.5,vPaving.z)*(1.-step(1.5,vPaving.z));
+    tone*=mix(vec3(1.),vec3(.80,.91,1.03),durresWeight);`:
+    `tone*=mix(vec3(1.),vec3(1.24,1.20,1.12),durresWeight);`}
+    `:''}
     diffuseColor.rgb*=(1.0+urbanWear*(weathering-.60))*tone;`);
   if(pavement){
    shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_maps>',`vec3 pavementUp=normal;
@@ -421,7 +431,7 @@ function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pav
    shader.fragmentShader=warpAsphaltUV(shader.fragmentShader,T.ShaderChunk,'vUrbanSurface','vStreetBands');
   }
  };
- material.customProgramCacheKey=()=> `tirana-shared-street-weathering-v17-${pavement?'pavement':'asphalt'}`;
+ material.customProgramCacheKey=()=> `tirana-shared-street-weathering-v18-${pavement?'pavement':'asphalt'}-${Number(reviewStreetFinish)}`;
 }
 
 /** One surface owner for the complete city. Cheap asphalt reaches the horizon;
@@ -436,6 +446,7 @@ export class UrbanRoadCells {
  private districtCache=new Set<District>();private selectedDistricts=new Set<District>();
  private tick=0;private last=-Infinity;private dead=false;
  private viewer={x:Infinity,z:Infinity};private battery?:boolean;
+ private reviewedBridgePaving:ReturnType<typeof reviewedBridgePavingFor>;
  private jobs=new CellWorkQueue();
  private roadTurns=0;
  private slopes?:CrossingSlopes;
@@ -445,9 +456,10 @@ export class UrbanRoadCells {
  private textures=new Set<T.Texture>();
  constructor(loadTextures=true,private readonly reviewStreetFinish=false,
    private readonly plazaContact?:ReturnType<typeof squarePathContact>){
+  this.reviewedBridgePaving=reviewedBridgePavingFor(WORLD.roads,reviewStreetFinish);
   this.materials=new EnvironmentMaterials(loadTextures, true);this.materials.apply(this.pavement,'concrete_pavement');this.asphalt.userData.environmentSurface=true;
   this.asphalt.userData.environmentRoad=true;this.asphalt.normalScale.setScalar(URBAN_ASPHALT.normalStrength);
-  applyStreetWeathering(this.asphalt,.31);applyStreetWeathering(this.pavement,.22,true);
+  applyStreetWeathering(this.asphalt,.31,false,reviewStreetFinish);applyStreetWeathering(this.pavement,.22,true,reviewStreetFinish);
   this.cells=splitRoadCells(WORLD.roads,240,this.bends);this.group.name='Tirana:streamed-road-cells';
   // Index source records only. Tessellating every road in the region here used
   // hundreds of MB before the loading UI could paint on a phone.
@@ -577,7 +589,11 @@ export class UrbanRoadCells {
      batch.positions.length=batch.styles.length=batch.indices.length=0;
     };
     for(let index=start;index<Math.min(start+256,roads.length);index++){
-     const record=roads[index],ring=roadRing(record,record.w,.06,this.bends);
+     const record=roads[index],deck=this.reviewedBridgePaving(record);
+     const visual=deck ? {...record,w:deck.width,
+       a:[record.a[0]+deck.ox,record.a[1]+deck.oz],
+       b:[record.b[0]+deck.ox,record.b[1]+deck.oz]} : record;
+     const ring=roadRing(visual,visual.w,.06,this.bends);
      const r=reviewedSurface(record),style=streetSurfaceStyle(r);
      if(ring){const positions=r.walk?walk:drive;
       const y=this.plazaContact?.(r,ring)?SQUARE_CONTACT_PATH_Y:r.bridge?.16:r.walk?.071:.09;
@@ -602,7 +618,7 @@ export class UrbanRoadCells {
       }else if(ring.every(p=>urbanDistance(p[0],p[1])===0)){
        const batch=r.walk?path:road;
        const firstIndex=batch.indices.length;
-       appendStreetStrip(batch,ring,r.w,y,packedStyle,lateral);
+       appendStreetStrip(batch,ring,visual.w,y,packedStyle,lateral);
        const masks=cuts.get(record);
        if(masks){
         cutJunctionStrip(batch,firstIndex,masks,y,packedStyle,lateral);

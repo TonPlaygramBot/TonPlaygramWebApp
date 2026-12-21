@@ -3,6 +3,9 @@ import {Exterior,face,type Face} from './CentralArchitecture';
 import type {FacadeEdge} from './sourceCore.mjs';
 import type {ReferenceProfile} from './profiles.mjs';
 
+// Sebleouf, 2018 (reference only): dark decorative iron with warm medallion rims.
+export const BASHKIA_DECORATIVE_IRON = 0x25211d;
+
 const glass=0x28434a, green=0x2d503e, louvre=0x536945, brick=0xa44a36, gold=0xb79043, shade=0x826555;
 
 // The archived 2018 exterior shows shuttered bays, gables at the lower
@@ -24,12 +27,12 @@ export function bashkiaFront(p:ReferenceProfile,edges:FacadeEdge[],anchor:Facade
     }
     o.ledge(f,trim,x,y,r*2,.095,d+.08,d-.11);
   }
-  function medallion(f:Face,x:number,y:number,r:number,depth:number){
+  function medallion(f:Face,x:number,y:number,r:number,depth:number,rim=trim,centre=gold){
     for(let i=0;i<12;i++){
       const a=i*Math.PI/6,b=a+Math.PI/6;
       const at=(t:number,q:number,d:number)=>f(x+Math.cos(t)*q,y+Math.sin(t)*q,d);
-      o.quad(trim,at(a,r,depth),at(b,r,depth),at(b,r*.76,depth+.04),at(a,r*.76,depth+.04));
-      o.triangle(gold,f(x,y,depth+.13),at(a,r*.76,depth+.04),at(b,r*.76,depth+.04));
+      o.quad(rim,at(a,r,depth),at(b,r,depth),at(b,r*.76,depth+.04),at(a,r*.76,depth+.04));
+      o.triangle(centre,f(x,y,depth+.13),at(a,r*.76,depth+.04),at(b,r*.76,depth+.04));
     }
   }
   function window(f:Face,x:number,y:number,h:number,w:number,closed:boolean,detailed:boolean){
@@ -106,16 +109,16 @@ export function bashkiaFront(p:ReferenceProfile,edges:FacadeEdge[],anchor:Facade
   const f=local({...anchor,x:ax,z:az,nx:length?nx/length:anchor.nx,nz:length?nz/length:anchor.nz});
   o.ledge(f,trim,0,2.21,2.86,3.41,.484);
   o.pane(f,shade,0,2.2,1.95,3.24,.50);
-  o.pane(f,glass,0,2.14,1.77,3.01,.512);
+  o.pane(f,BASHKIA_DECORATIVE_IRON,0,2.14,1.77,3.01,.512);
   for(const side of [-1,1]){
     const x=side*1.268;
     o.ledge(f,trim,x,2.24,.366,3.26,.624,.417);
     for(const y of [.698,3.791])o.ledge(f,trim,x,y,.521,.17,.746,.47);
     for(let j=0;j<5;j++){
       const y=1.03+j*.419;
-      o.pane(f,green,.396*side,y,.698,.39,.52);
-      o.pane(f,glass,.396*side,y,.623,.344,.533);
-      medallion(f,.396*side,y,.123,.547);
+      o.pane(f,shade,.396*side,y,.698,.39,.52);
+      o.pane(f,BASHKIA_DECORATIVE_IRON,.396*side,y,.623,.344,.533);
+      medallion(f,.396*side,y,.123,.547,gold,BASHKIA_DECORATIVE_IRON);
     }
   }
   for(let i=-3;i<=3;i++)o.pane(f,shade,i*.227,3.314,.023,.566,.528);

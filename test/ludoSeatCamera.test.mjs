@@ -1,6 +1,6 @@
 import vm from 'node:vm';
 import { recenterDiceBoardYaw } from '../webapp/src/utils/diceBoardGestures.mjs';
-import { resolveSeatedPlayerEyePosition } from '../webapp/src/utils/seatedPlayerView.ts';
+import { resolveSeatedPlayerEyePosition, SEATED_PLAYER_VIEW } from '../webapp/src/utils/seatedPlayerView.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
@@ -225,6 +225,9 @@ test('the live render loop follows a token, releases it on removal and respects 
     resolveSeatedPlayerEyePosition,
     boardLookTarget: home,
     seatEye: new Vector3(),
+    morningEye: new Vector3(),
+    morningLook: new Vector3(),
+    SEATED_PLAYER_VIEW,
     actionPoint: new Vector3(),
     state: { animation: { token } },
     captureFxRef: ref(null),
@@ -537,4 +540,34 @@ test('the closer local chair carries the camera toward the table without moving 
     assert.ok(before.diePoint.distanceTo(after.diePoint) < 1e-12);
     assert.ok(after.diePoint.clone().project(after.camera).y > -.52);
   }
+});
+
+test('the Snake-style view uses the raised seat and original 78° lens', () => {
+  for (const [w,h] of [[390,844],[844,390]]) {
+    const { camera, target, home, seat } = setup(w,h);
+    const {dice,stops} = bindTable(seat);
+    dice.position.copy(stops[0]);
+    const eye = new Vector3(0,.50,.96);
+    seat.update(eye, home, null, .074, neutral, 1/60, true, true);
+    assert.equal(seat.morning(eye,home,neutral), true);
+    assert.equal(seat.isPlayerEye(), true);
+    assert.equal(camera.fov, 78);
+    assert.ok(camera.position.distanceTo(eye.clone().add(new Vector3(0, .18, 0))) < 1e-12);
+    assert.ok(target.distanceTo(home) < 1e-12);
+    assert.ok(dice.getWorldPosition(new Vector3()).project(camera).y > -.72);
+    seat.zoom(.86);
+    assert.equal(seat.morning(eye,home,neutral), false);
+    seat.center();
+    assert.equal(seat.morning(eye,home,neutral), true);
+  }
+});
+
+test('the morning view leaves an off-screen die to current fit safeguards', () => {
+  const { camera, home, seat } = setup(320,900);
+  const { dice, stops } = bindTable(seat);
+  dice.position.copy(stops[0]).add(new Vector3(0,0,2));
+  const eye = new Vector3(0,.30,.80);
+  assert.equal(seat.morning(eye,home,neutral), false);
+  seat.update(eye,home,null,.074,neutral,1/60,true,true);
+  assert.ok(camera.position.toArray().every(Number.isFinite));
 });

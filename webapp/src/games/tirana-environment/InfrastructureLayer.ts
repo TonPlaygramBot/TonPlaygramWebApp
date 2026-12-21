@@ -1,3 +1,4 @@
+import {reviewedBridgePavingFor} from './reviewedBridgePaving.mjs';
 import {bridgeRailSections,lanaBridgeDeck} from './infrastructureCore.mjs';
 import {CHANNEL_LINER_RUN} from './riverShapeCore.mjs';
 import * as T from 'three';
@@ -153,7 +154,9 @@ export class InfrastructureLayer {
   private pendingBridges=false;
   private railBins=new Map<string,RailPiece[]>();
   private railRows=new Map<T.InstancedMesh,readonly RailRow[]>();
-  constructor(private loadAssets=true, private blocked?: (x:number,z:number,pad:number)=>boolean){
+  private reviewedBridgePaving:ReturnType<typeof reviewedBridgePavingFor>;
+  constructor(private loadAssets=true, private blocked?: (x:number,z:number,pad:number)=>boolean, reviewBridgePaving=false){
+    this.reviewedBridgePaving=reviewedBridgePavingFor(WORLD.roads,reviewBridgePaving);
     this.group.name='Tirana:mapped-bridges-and-roadside-ironwork';
     this.surfaces=new EnvironmentMaterials(loadAssets);
     this.marker.name='Lana · recessed bridge markers';
@@ -252,7 +255,8 @@ export class InfrastructureLayer {
       if(r.walk){
         const finish=deck?.surface??('tags' in r?(r.tags as {surface?:string}|undefined)?.surface:undefined);
         const material=finish==='wood'?wood:finish==='concrete'?concrete:finish==='asphalt'?asphalt:paving;
-        box(material,x,.155,z,r.w,.03,length,yaw);
+        const reviewed=this.reviewedBridgePaving(r);
+        box(material,x+(reviewed?.ox??0),.155,z+(reviewed?.oz??0),reviewed?.width??r.w,.03,length,yaw);
       }
       for(const side of [-1,1]){
         if(!r.walk)box(paving,x+nx*side*(r.w/2+.64),.19,z+nz*side*(r.w/2+.64),1.24,.1,length,yaw);

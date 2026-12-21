@@ -1,6 +1,8 @@
 import {withVerifiedTreeMetadata} from './shared/verifiedStreetDecor.mjs';
 import {phaseForSoloSignal,SOLO_SIGNAL_FIXTURES} from './shared/streetLayout.mjs';
 import {SOLO_STREET_TREE_INFILL} from './soloStreetTreeInfill';
+import {DURRES_RETAIL_TREES,DurresRetailRailings} from './durresRetailStreetscape';
+import {KAVAJE_MEDIAN_TREES,KavajeMedianRail} from './kavajeMedian';
 import {aliDemiSurfaces} from './shared/aliDemiRecreation.mjs';
 import type {GraphicsSetting, GraphicsPreset} from './graphicsQuality';
 import {beginCityFrame} from './renderSettings';
@@ -20,6 +22,7 @@ import type {State} from './shared/engine.mjs';
 import {WeaponStoreInterior} from './WeaponStoreInterior';
 
 // City campaign decorations share one immutable placement list across frames.
+const soloStreetTrees=[...SOLO_STREET_TREE_INFILL,...DURRES_RETAIL_TREES,...KAVAJE_MEDIAN_TREES];
 const props=importedFleet.filter(v=>v.assetId&&!v.racingAsset&&!WEAPON_BY_ID.has(v.assetId))
   .map((v,i)=>({id:`original-${i}`,assetId:v.assetId,x:v.x+ORIGIN.x,z:v.z+ORIGIN.z}));
 
@@ -28,6 +31,8 @@ const props=importedFleet.filter(v=>v.assetId&&!v.racingAsset&&!WEAPON_BY_ID.has
 export class CityRenderer extends BaseCityRenderer {
   protected override get usesSoloSignalControls(): boolean { return true; }
   protected override get usesAliDemiFurniture(): boolean { return true; }
+  private readonly durresRails=new DurresRetailRailings();
+  private readonly kavajeRail=new KavajeMedianRail();
   private detailQuality?:GraphicsPreset;
   private imported=new ImportedAssetVisuals();
   protected cityDetails:ReturnType<typeof attachEnhancements>;
@@ -42,8 +47,9 @@ export class CityRenderer extends BaseCityRenderer {
   readonly cityStores=new CityStores();
   constructor(root:HTMLDivElement, {sceneryOnly = false} = {}) {
     super(root, sceneryOnly);
+    this.landscape.lighting.enableAerialLampView();
     this.imported.configure(this.renderer);
-    this.scene.add(this.imported.group);
+    this.scene.add(this.imported.group,this.durresRails.group,this.kavajeRail.group);
     const {landmarks,issues}=resolveNativeLandmarks(WORLD);
     const replacement=replaceLegacyCityLandmarks(this.scene,landmarks,'tiranastreets');
     this.nativeLandmarks=new NativeLandmarkLayer(landmarks,{pyramidConcrete:true, eyesFacade:true, weatheredClock:true, mosqueMasonry:true});
@@ -60,7 +66,7 @@ export class CityRenderer extends BaseCityRenderer {
     this.cityDetails=attachEnhancements(this.scene,undefined,{
       paving:this, leafLight:true, riniaWaterFinish:true, riniaSeatFlags:true,
       // The campaign already has a scanned plaza surface on the city mesh.
-      useBasePaving: sceneryOnly, squareStoneFinish:true,squarePavingContact:true, tabakeveArchFinish:true, myslymCycleFinish:true, stableParkSurfaces:true, parkFinish:'leafy-lawn', supplementalTrees:SOLO_STREET_TREE_INFILL, photoFacades:true, modeledGlass:true, streetGlassWeather:this.streetGlassWeather, reviewedPaintResponse:true, cullFarTrees:true,bridgeCloseTreeDetail:true,compactTreeTransfer:true,sourceDistantBroadleaf:true,
+      useBasePaving: sceneryOnly, squareStoneFinish:true,squarePavingContact:true, tabakeveArchFinish:true, myslymCycleFinish:true, stableParkSurfaces:true, parkFinish:'leafy-lawn', supplementalTrees:soloStreetTrees, photoFacades:true, modeledGlass:true, streetGlassWeather:this.streetGlassWeather, reviewedPaintResponse:true, cullFarTrees:true,bridgeCloseTreeDetail:true,compactTreeTransfer:true,sourceDistantBroadleaf:true,
       soloSignals:{fixtures:SOLO_SIGNAL_FIXTURES,phaseAt:phaseForSoloSignal},mapTree:withVerifiedTreeMetadata},{
       ...WORLD, parks:[...WORLD.parks, recreation.park],
       areas:[...WORLD.areas, recreation.skate, ...recreation.pitches]
@@ -83,6 +89,8 @@ export class CityRenderer extends BaseCityRenderer {
       this.airMobility.update(state,dt);
       const p=state.players[playerId];if(p)this.imported.update(props,p,this.quality==='battery');
     }
+    this.durresRails.update(this,this.camera.position);
+    this.kavajeRail.update(this,this.camera.position);
     super.render(state,playerId,dt,lobby,view);
   }
   override setQuality(quality:GraphicsSetting) {
@@ -92,6 +100,8 @@ export class CityRenderer extends BaseCityRenderer {
   }
   override destroy() {
     if(this.disposed)return;
+    this.durresRails.dispose();
+    this.kavajeRail.dispose();
     this.cityDetails.dispose();
     this.imported.dispose();
     this.aircraft?.dispose();

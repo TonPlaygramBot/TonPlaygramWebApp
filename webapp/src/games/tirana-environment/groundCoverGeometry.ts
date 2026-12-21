@@ -12,9 +12,10 @@ export function groundPavingMask(){
 
 /** Grass yields to pavement; plazas yield to asphalt. Elevated bridge
  * geometry and underground tunnels do not cut holes in the ground cover. */
-export function groundCoverGeometry(outline:number[][],kind:Cover,plazaY=.052){
+export function groundCoverGeometry(outline:number[][],kind:Cover,plazaY=.052,presentationMask?:(polygon:number[][][])=>number[][][][]){
   const cut=cityRoadMasks()[kind];
-  const pieces=cutChannels(outline).flatMap(rings=>cut(rings));
+  const dry=cutChannels(outline).flatMap(rings=>cut(rings));
+  const pieces=presentationMask?dry.flatMap(presentationMask):dry;
   const geometries=pieces
     .filter(rings=>rings[0]?.length>=3)
     .map(rings=>drapeGeometry(surfaceGeometry(rings,kind==='grass' ? .034 : plazaY),3));
