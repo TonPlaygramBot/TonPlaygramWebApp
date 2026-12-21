@@ -53,11 +53,17 @@ export class KavajeMedianRail {
    const v=q.clone().sub(p),length=v.length();
    this.batch.setMatrixAt(n++,new Matrix4().compose(p.clone().lerp(q,.5),new Quaternion().setFromUnitVectors(new Vector3(0,1,0),v.normalize()),new Vector3(t,length,t)));
   };
+  const mountedPosts=new Set<string>();
   for(const [[x,z],[u,w]] of KAVAJE_MEDIAN_RAILS){
    const y=this.base(paving,x,z),h=this.base(paving,u,w);
    if(y===undefined||h===undefined)continue;
    const p=(v:number)=>new Vector3(x,y+v,z),q=(v:number)=>new Vector3(u,h+v,w);
-   bar(p(.025),p(.91),.058);bar(q(.025),q(.91),.058);
+   // A joint belongs to both neighbouring panels, but its post is one mesh.
+   // Claim it only once both ends of this panel have loaded ground contact.
+   for(const [key,at] of [[`${x},${z}`,p],[`${u},${w}`,q]] as const){
+    if(mountedPosts.has(key))continue;
+    mountedPosts.add(key);bar(at(.025),at(.91),.058);
+   }
    bar(p(.23),q(.23),.036);bar(p(.90),q(.90),.044);bar(p(.25),q(.86),.026);bar(p(.86),q(.25),.026);
   }
   this.batch.count=n;this.batch.instanceMatrix.needsUpdate=true;this.batch.computeBoundingSphere();

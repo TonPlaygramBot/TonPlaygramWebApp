@@ -8,7 +8,7 @@ The street-life renderer shared by Tirana 27 and Racing uses the building and sh
 | --- | --- | --- |
 | Mihal Grameno · [Naty](https://www.openstreetmap.org/node/6808361633) | [12 February 2026](https://panoramax.xyz/#pic=186825da-ab93-4741-805b-929a8c557d6e) | Short pale sign with a maroon name beneath the language-school heading, aluminium frames and blue blinds. The game retains the existing side entrance. The photograph has a central one. |
 | Ali Demi · [Neptun](https://www.openstreetmap.org/node/11678989435) and [Globe](https://www.openstreetmap.org/node/12104265632) | [18 February 2026](https://panoramax.xyz/#pic=152fa8d4-5a3d-497c-9b20-887d73abf68f) | White capitals on blue with a red line at Neptun, blue lettering on a pale panel at Globe farther up the road. Dark window sections. The colours of the distant lettering are approximate. |
-| Ali Demi · [Rossmann Lala](https://www.openstreetmap.org/node/9128749877) | [21 March 2026](https://panoramax.xyz/#pic=ecc9048e-e3a6-41b2-bc82-779d303c18d6) | Dark green lower panels and darker metal uprights. Reuses the reviewed branch sign. |
+| Ali Demi · [Rossmann Lala](https://www.openstreetmap.org/node/9128749877) | [21 March 2026](https://panoramax.xyz/#pic=ecc9048e-e3a6-41b2-bc82-779d303c18d6) | Dark green lower panels and casing, with charcoal metal uprights, crossbars and sill. Reuses the reviewed branch sign and existing geometry. |
 
 ## OpenStreetMap locations with generic window detailing
 

@@ -117,8 +117,17 @@ export function westernFacadeDetails(p:ReferenceProfile,edges:FacadeEdge[],heigh
      if(j%3===0)wall(e,0xa78367,u,Math.min(y,height-floor*.47),pitch*.9,floor*.92,.045,.075);
      wall(e,0x576462,u,y,pitch*.68,floor*.59,.054,.14);
      wall(e,GLASS,u,y,pitch*.61,floor*.53,.045,.19);
-     wall(e,p.trim,u,y-floor*.36,pitch*.91,.18,.55,.3);
-     wall(e,p.trim,u,y-floor*.18,pitch*.91,.065,.09,.6);
+     const slabY=y-floor*.36, railY=y-floor*.18;
+     const slabTop=slabY+.09, railBottom=railY-.0325;
+     wall(e,p.trim,u,slabY,pitch*.91,.18,.55,.3);
+     // Kristal's pale railing sits on its slab, not in front of empty space.
+     // Keep the original ribbon and add shallow supports in the same batch.
+     // Reference: ITE Group's Kristal Center portfolio photograph.
+     wall(e,p.trim,u,railY,pitch*.91,.065,.09,.50);
+     for(const support of [-.39,-.13,.13,.39]){
+      const bottom=slabTop-.025,top=railBottom;
+      if(top>bottom)wall(e,p.trim,u+pitch*support,(bottom+top)/2,.046,top-bottom,.045,.5225);
+     }
     }
    }
   }

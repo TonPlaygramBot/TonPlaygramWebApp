@@ -38,7 +38,7 @@ import {URBAN_GLAZING} from '../tirana-environment/urbanDaylight.mjs';
 import {CinematicAtmosphere} from '../tirana-environment/CinematicAtmosphere';
 import {EnvironmentMaterials} from '../tirana-environment/EnvironmentMaterials';
 import {isSquarePavingPolygon,squarePathContact,SQUARE_CONTACT_BASE_Y} from '../tirana-environment/squarePavingContact';
-import {parkuEuropaStoneMask} from '../tirana-environment/squareGreenSurfaces';
+import {skenderbejStoneMask} from '../tirana-environment/squareGreenSurfaces';
 import {groundCoverGeometry} from '../tirana-environment/groundCoverGeometry';
 import {createWebGLRenderer} from './createWebGLRenderer';
 import {CollectionVehicleVisuals} from './CollectionVehicleVisuals';
@@ -298,11 +298,11 @@ export class CityRenderer {
   private buildStreets() {
     const grass=this.surfaceMaterials.create('grass_path_2',0xb2bc9e,true),stone=this.surfaceMaterials.create('concrete_pavement');
     const square = WORLD.landmarks.find(p=>p.id==='square');
-    const trimEuropa=parkuEuropaStoneMask(WORLD);
+    const trimSquare=skenderbejStoneMask(WORLD);
     for (const [polygons,kind,material] of [[WORLD.parks,'grass',grass],[WORLD.areas,'plaza',stone]] as const)
       for (const p of polygons) {
         const contact = kind==='plaza'&&isSquarePavingPolygon(square,p);
-        const geometry=groundCoverGeometry(p,kind,contact?SQUARE_CONTACT_BASE_Y:undefined,contact?trimEuropa:undefined);
+        const geometry=groundCoverGeometry(p,kind,contact?SQUARE_CONTACT_BASE_Y:undefined,contact?trimSquare:undefined);
         if(!geometry)continue;
         const mesh=new THREE.Mesh(geometry,material);mesh.receiveShadow=true;this.scene.add(mesh);
       }

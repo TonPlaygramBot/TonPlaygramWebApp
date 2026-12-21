@@ -44,6 +44,20 @@ describe('Tirana 27 distant aerial street lamps',()=>{
   expect(layer.material.depthWrite).toBe(false);
   layer.dispose();
  });
+ it('centers the lamp search on the viewed ground at high altitude without increasing the battery query',()=>{
+  const {near,layer,camera}=setup();
+  camera.position.set(0,650,0);
+  camera.lookAt(700,10,0);
+  camera.updateMatrixWorld();
+  layer.update(camera,20,true,1,1);
+  const [anchor,radius,max]=near.mock.calls[0];
+  expect(anchor.x).toBeCloseTo(700);
+  expect(radius).toBe(750);
+  expect(max).toBe(540);
+  expect(layer.geometry.drawRange.count).toBe(540);
+  expect(layer.material.uniforms.reach.value).toBe(1390);
+  layer.dispose();
+ });
  it('bounds the mobile profile, does not restream when stationary, and fades out on descent',()=>{
   const {near,layer,camera,move}=setup();
   move(0,64,0);

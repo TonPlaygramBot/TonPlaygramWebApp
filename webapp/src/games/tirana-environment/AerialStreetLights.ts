@@ -65,11 +65,18 @@ export class AerialStreetLights {
     }
     this.material.uniforms.strength.value=strength;
     this.material.uniforms.pixelScale.value=T.MathUtils.clamp(pixelRatio,.6,1.65);
-    this.material.uniforms.reach.value=battery?1050:1480;
+    // At the top of the civilian flight envelope the boresight-to-ground
+    // distance can exceed the low-aircraft fade range on the battery profile.
+    const highFlight=T.MathUtils.smoothstep(above,220,620);
+    this.material.uniforms.reach.value=(battery?1050:1480)+highFlight*(battery?340:260);
     // Choose the visible footprint, not the avatar's position. A shallow
     // downward look shifts the selection forward without chasing the horizon.
     camera.getWorldDirection(this.forward);
-    const lookAhead=this.forward.y<-.08?Math.min(320,above/-this.forward.y*.45):230;
+    const lowLookAhead=this.forward.y<-.08?Math.min(320,above/-this.forward.y*.45):230;
+    // Keep the same search radius and point cap: move the sampling footprint
+    // toward the actual view at high altitude, rather than growing the query.
+    const highLookAhead=this.forward.y<-.08?Math.min(1150,above/-this.forward.y):lowLookAhead;
+    const lookAhead=T.MathUtils.lerp(lowLookAhead,highLookAhead,highFlight);
     this.center.x=x+this.forward.x*lookAhead;
     this.center.z=z+this.forward.z*lookAhead;
     const moved=(this.center.x-this.lastX)**2+(this.center.z-this.lastZ)**2;
