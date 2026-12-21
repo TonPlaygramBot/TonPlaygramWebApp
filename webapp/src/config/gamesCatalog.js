@@ -1,3 +1,5 @@
+import { royalePreviewCards } from './royalePreviewRelease.js';
+
 const gamesCatalog = [
   {
     name: 'Table Tennis Royal',
@@ -149,6 +151,8 @@ const gamesCatalog = [
     description: 'Classic ludo chaos in a battle royale lobby.'
   }
 ]
+
+gamesCatalog.push(...royalePreviewCards())
 
 export default gamesCatalog
 
