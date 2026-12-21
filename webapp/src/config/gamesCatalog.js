@@ -1,3 +1,6 @@
+import { royalePreviewCards } from './royalePreviewRelease.js';
+import { ARENA_JACKPOT_ENABLED, ARENA_JACKPOT_PATH, ARENA_JACKPOT_SLUG } from './arenaJackpotRelease.js';
+
 const gamesCatalog = [
   {
     name: 'Table Tennis Royal',
@@ -149,6 +152,25 @@ const gamesCatalog = [
     description: 'Classic ludo chaos in a battle royale lobby.'
   }
 ]
+
+if (ARENA_JACKPOT_ENABLED) {
+  gamesCatalog.push({
+    name: 'Arena Jackpot',
+    route: ARENA_JACKPOT_PATH,
+    slug: ARENA_JACKPOT_SLUG,
+    category: 'Arcade',
+    keywords: 'reels bowling kunja arkade free',
+    image: '/assets/icons/arena-jackpot.svg',
+    badge: 'Single Player',
+    multiplayer: false,
+    offlinePack: false,
+    modes: ['Free arcade', 'Bowling bonus'],
+    launchLabel: 'Play Arcade',
+    description: 'Free arcade reels and a bowling challenge. Game points have no monetary value.'
+  })
+}
+
+gamesCatalog.push(...royalePreviewCards())
 
 export default gamesCatalog
 

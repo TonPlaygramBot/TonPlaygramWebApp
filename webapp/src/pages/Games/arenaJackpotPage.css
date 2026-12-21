@@ -1,0 +1,9 @@
+/* Layout locks document scrolling during a game. Keep the free arcade
+   results and recovery controls reachable in the WebView's visible area. */
+.arena-jackpot-page{
+  height:var(--tg-viewport-stable-height,var(--app-viewport-stable-height,var(--app-viewport-height,100dvh)));
+  overflow:auto;
+  overscroll-behavior:contain;
+  background:#091622;
+}
+.arena-jackpot-page .aj-game{min-height:100%;max-width:980px;margin-inline:auto}

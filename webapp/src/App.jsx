@@ -27,6 +27,8 @@ import LegalPage from './pages/LegalPage.jsx';
 import DeleteAccount from './pages/DeleteAccount.jsx';
 import Layout from './components/Layout.jsx';
 import GameRouteBoundary, { MissingPage } from './components/GameRouteBoundary.jsx';
+import { ARENA_JACKPOT_ENABLED, ARENA_JACKPOT_PATH } from './config/arenaJackpotRelease.js';
+import { royalePreviewEnabled, ROYALE_PREVIEW_GAMES } from './config/royalePreviewRelease.js';
 import BackNavigationProvider from './components/BackNavigationProvider.jsx';
 import TonConnectSync from './components/TonConnectSync.jsx';
 import GameGiftTool from './components/gifts/GameGiftTool.jsx';
@@ -51,6 +53,12 @@ const SnakeMultiplayer = React.lazy(
 const SnakeResults = React.lazy(() => import('./pages/Games/SnakeResults.jsx'));
 const Lobby = React.lazy(() => import('./pages/Games/Lobby.jsx'));
 const Games = React.lazy(() => import('./pages/Games.jsx'));
+const ArenaJackpotPage = ARENA_JACKPOT_ENABLED
+  ? React.lazy(() => import('./pages/Games/ArenaJackpotPage.jsx'))
+  : null;
+const RoyalePreviewPage = ROYALE_PREVIEW_GAMES.some(({ id }) => royalePreviewEnabled(id))
+  ? React.lazy(() => import('./pages/Games/RoyalePreviewPage.jsx'))
+  : null;
 const GameTransactions = React.lazy(
   () => import('./pages/GameTransactions.jsx')
 );
@@ -224,6 +232,21 @@ export default function App() {
                 element={<MiningTransactions />}
               />
               <Route path="/games" element={<Games />} />
+              <Route
+                path={ARENA_JACKPOT_PATH}
+                element={ArenaJackpotPage ? <ArenaJackpotPage /> : <Navigate to="/games" replace />}
+              />
+              <Route
+                path={ARENA_JACKPOT_PATH + '/lobby'}
+                element={<Navigate to={ARENA_JACKPOT_ENABLED ? ARENA_JACKPOT_PATH : '/games'} replace />}
+              />
+              {ROYALE_PREVIEW_GAMES.map(({ id, route }) => (
+                <Route key={id} path={route} element={
+                  RoyalePreviewPage && royalePreviewEnabled(id)
+                    ? <RoyalePreviewPage key={id} gameId={id} />
+                    : <Navigate to="/games" replace />
+                } />
+              ))}
               <Route path="/games/*" element={<Navigate to="/games" replace />} />
               <Route
                 path="/games/transactions"
