@@ -13,7 +13,7 @@ const distance = (a:number[], b:number[]) => Math.hypot(a[0]-b[0],a[1]-b[1]);
  * A uniform split of both original triangles would cost O(length²) even
  * on a thin path. Share vertices inside each strip, never across styles. */
 export function appendStreetStrip(
-  out:Strip, ring:number[][], width:number, y:number, style:number, projection?:Projection
+  out:Strip, ring:number[][], width:number, y:number, style:number, projection?:Projection, edgeLimit=STREET_EDGE
 ) {
   const [a,b,c,d] = ring;
   const length = Math.max(distance(a,b),distance(d,c));
@@ -21,7 +21,7 @@ export function appendStreetStrip(
   // Budget the skewed ends across the road. Along it, choose the shorter
   // diagonal of each quad instead of subdividing for the worst-case skew.
   const across = Math.min(16,Math.ceil(cap/CROSS_STEP));
-  const step = Math.sqrt(Math.max(0,STREET_EDGE**2-(width/across)**2));
+  const step = Math.sqrt(Math.max(0,edgeLimit**2-(width/across)**2));
   // Bound a malformed source to 256 quads. The measured network needs
   // fewer than 200 for even its longest/widest individual road strip.
   const along = Math.min(Math.floor(256/across),Math.ceil(length/Math.max(1,step)));

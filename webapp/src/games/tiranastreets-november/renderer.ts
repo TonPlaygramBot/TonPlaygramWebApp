@@ -78,6 +78,7 @@ export class CityRenderer extends BaseCityRenderer {
       ...this.cityDetails.cityCompletion.trees.takeSidewalkRoots(),
     ]);
   }
+  protected override initialCityVisualsReady(){return this.cityDetails.neighbourhood.mapped.ordinaryPlasterReady;}
   override render(state:State|null,playerId:string,dt:number,lobby:boolean,view?:CityView) {
     if(this.ownDetailUpdate)beginCityFrame(this.targetFps);
     if(state){const viewer=state.players[playerId];if(viewer){this.buses?.update(state,viewer,dt,this.quality==='battery',this.cockpitCamera&&!lobby?viewer.carId:undefined);this.cityStores.update(state,viewer);}}

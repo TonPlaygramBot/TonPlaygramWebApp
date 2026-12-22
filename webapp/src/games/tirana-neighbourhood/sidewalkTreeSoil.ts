@@ -110,19 +110,39 @@ function clipDonor(g:Surface,box:Bounds,angle:number):Fragment[]{
 export function minimumTreeSoilHalf(crown?:number){
  return Math.max(.28,Number.isFinite(crown)&&crown!>0?crown!*.055*1.13+.07:0);
 }
-function earthTexture(){
- const size=64,data=new Uint8Array(size*size*4);
- const hash=(x:number,y:number)=>{
-  let n=Math.imul(x+32,73856093)^Math.imul(y+51,19349663);
+/** Shared, seamless garden-soil art for existing accepted beds; no new placements. */
+export function earthTexturePixels(){
+ const size=128,data=new Uint8Array(size*size*4);
+ const wrap=(n:number,period:number)=>(n%period+period)%period;
+ const hash=(x:number,y:number,period=128)=>{
+  let n=Math.imul(wrap(x,period)+32,73856093)^Math.imul(wrap(y,period)+51,19349663);
   n=Math.imul(n^(n>>>13),1274126177);
   return ((n^(n>>>16))>>>0)/4294967296;
  };
+ const noise=(x:number,y:number,period:number)=>{
+  const sx=x*period/size,sy=y*period/size,ix=Math.floor(sx),iy=Math.floor(sy);
+  const a=sx-ix,b=sy-iy,u=a*a*(3-2*a),v=b*b*(3-2*b);
+  const top=hash(ix,iy,period)*(1-u)+hash(ix+1,iy,period)*u;
+  const bottom=hash(ix,iy+1,period)*(1-u)+hash(ix+1,iy+1,period)*u;
+  return top*(1-v)+bottom*v;
+ };
  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
-  const n=hash(x,y),grain=(n-.5)*17+(hash(x>>2,y>>2)-.5)*11;
-  const litter=n>.77&&hash(x>>1,y>>1)>.65;
-  const rgb=litter?[99,81,44]:[71,58,43];
-  data.set([...rgb.map(c=>c+grain),255],4*(y*size+x));
+  const soil=noise(x,y,4),clump=noise(x,y,16),fine=noise(x,y,32);
+  const grain=(soil-.5)*19+(clump-.5)*24+(fine-.5)*10+(hash(x,y)-.5)*15;
+  const cx=Math.floor(x/8),cy=Math.floor(y/8);
+  const seed=hash(cx,cy,16),px=2+4*hash(cx+3,cy+5,16),py=2+4*hash(cx+5,cy+1,16);
+  const dx=x%8-px,dz=y%8-py,ellipse=dx*dx/2.4+dz*dz/1.2;
+  // Tiny, sparse gravel and dry leaf flecks, not white speckle noise.
+  const fleck=seed>.70&&ellipse<1;
+  const rgb=fleck?(seed>.88?[113,94,57]:[96,88,75]):[73,60,44];
+  const relief=fleck?(dz<0?5:-5):0;
+  for(let k=0;k<3;k++)data[(y*size+x)*4+k]=Math.round(rgb[k]+grain+relief);
+  data[(y*size+x)*4+3]=255;
  }
+ return {size,data};
+}
+function earthTexture(){
+ const {size,data}=earthTexturePixels();
  const t=new DataTexture(data,size,size,RGBAFormat,UnsignedByteType);
  t.colorSpace=SRGBColorSpace;t.generateMipmaps=true;t.minFilter=LinearMipmapLinearFilter;
  t.magFilter=LinearFilter;t.needsUpdate=true;return t;

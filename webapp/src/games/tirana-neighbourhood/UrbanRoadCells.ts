@@ -11,6 +11,7 @@ import {urbanDistance} from '../tirana-east/terrainCore.mjs';
 import * as T from 'three';
 import {streetSurfaceStyle,streetProjection,reviewedSurface} from './streetCorridorMaterial.mjs';
 import {appendStreetStrip,compactStreetIndices,samplePaving} from './streetSampling';
+import {alignWalkReliefSteps,publishWalkReliefMesh,WALK_RELIEF_DIRECT_SPAN} from './walkReliefSampling';
 import {CellWorkQueue} from './cellWorkQueue.mjs';
 import {EnvironmentMaterials} from '../tirana-environment/EnvironmentMaterials';
 import {WORLD} from '../tiranastreets/shared/world.mjs';
@@ -526,6 +527,11 @@ export class UrbanRoadCells {
   g.computeBoundingSphere();
   const mesh=new T.Mesh(g,walk?this.pavement:this.asphalt);mesh.receiveShadow=true;return mesh;
  }
+ private *publishSurface(root:T.Group,positions:number[],walk:boolean,styles:number[],indices?:number[]){
+  const mesh=this.surfaceMesh(positions,walk,styles,indices);
+  if(walk)yield* publishWalkReliefMesh(root,mesh,.071);
+  else root.add(mesh);
+ }
  private *appendSurface(root:T.Group,positions:number[],walk:boolean,a:number[],b:number[],c:number[],offset:number,styles:number[],style:number,lateral?:{x:number;z:number;bias:number}):Generator<void,void>{
   const pending=[{a,b,c,depth:0}];
   while(pending.length){
@@ -538,7 +544,7 @@ export class UrbanRoadCells {
     pending.push({a:ab,b:bc,c:ca,depth:depth+1},{a:ca,b:bc,c,depth:depth+1},{a:ab,b,c:bc,depth:depth+1},{a,b:ab,c:ca,depth:depth+1});
     continue;
    }
-   if(positions.length>SURFACE_FLOATS-TRIANGLE_CHUNK_FLOATS){root.add(this.surfaceMesh(positions,walk,styles));positions.length=0;styles.length=0;yield;}
+   if(positions.length>SURFACE_FLOATS-TRIANGLE_CHUNK_FLOATS){yield* this.publishSurface(root,positions,walk,styles);positions.length=0;styles.length=0;yield;}
    const before=positions.length/3;appendGroundTriangle(positions,a,b,c,offset,depth);
    for(let j=before;j<positions.length/3;j++){
     const edge=lateral?Math.max(-1,Math.min(1,positions[j*3]*lateral.x+positions[j*3+2]*lateral.z+lateral.bias)):0;
@@ -611,10 +617,11 @@ export class UrbanRoadCells {
     const drive:number[]=[],walk:number[]=[],driveStyles:number[]=[],walkStyles:number[]=[];
     const road=flatBatch(),path=flatBatch();
     let first:T.Mesh|undefined;
-    const publish=(batch:ReturnType<typeof flatBatch>,footway:boolean)=>{
+    const owner=this;
+    function* publish(batch:ReturnType<typeof flatBatch>,footway:boolean){
      if(!batch.positions.length)return;
      if(first&&!footway){first.removeFromParent();first.geometry.dispose();first=undefined;}
-     root.add(this.surfaceMesh(batch.positions,footway,batch.styles,batch.indices));
+     yield* owner.publishSurface(root,batch.positions,footway,batch.styles,batch.indices);
      batch.positions.length=batch.styles.length=batch.indices.length=0;
     };
     for(let index=start;index<Math.min(start+256,roads.length);index++){
@@ -642,19 +649,19 @@ export class UrbanRoadCells {
         }
         for(let j=0;j<(tri?.count??p.count);j++)path.indices.push(offset+(tri?tri.getX(j):j));
         geometry.dispose();
-        if(path.positions.length>=4096*3){publish(path,true);yield;}
+        if(path.positions.length>=4096*3){yield* publish(path,true);yield;}
        }
       }else if(ring.every(p=>urbanDistance(p[0],p[1])===0)){
        const batch=r.walk?path:road;
        const firstIndex=batch.indices.length;
-       appendStreetStrip(batch,ring,visual.w,y,packedStyle,lateral);
+       appendStreetStrip(batch,ring,visual.w,y,packedStyle,lateral,r.walk&&y===.071?30:undefined);
        const masks=cuts.get(record);
        if(masks){
         cutJunctionStrip(batch,firstIndex,masks,y,packedStyle,lateral);
         compactStreetIndices(batch,firstIndex);
        }
        // Flush the district's indexed batch before another strip.
-       if(batch.positions.length>=4096*3){publish(batch,!!r.walk);yield;}
+       if(batch.positions.length>=4096*3){yield* publish(batch,!!r.walk);yield;}
       }else for(let i=1;i<ring.length-1;i++){
        const [a,b,c]=[ring[0],ring[i],ring[i+1]],face=(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])>0?[a,c,b]:[a,b,c];
        yield* this.appendSurface(root,positions,!!r.walk,face[0],face[1],face[2],y,r.walk?walkStyles:driveStyles,packedStyle,lateral);
@@ -668,9 +675,9 @@ export class UrbanRoadCells {
      }
      if((index-start)%8===7)yield;
     }
-    publish(road,false);publish(path,true);
+    yield* publish(road,false);yield* publish(path,true);
     if(drive.length)root.add(this.surfaceMesh(drive,false,driveStyles));
-    if(walk.length)root.add(this.surfaceMesh(walk,true,walkStyles));
+    if(walk.length)yield* this.publishSurface(root,walk,true,walkStyles);
     if(priority&&!root.parent)this.group.add(root);
     yield;
    }
@@ -731,7 +738,14 @@ export class UrbanRoadCells {
     for(const {polygon,inside} of pieces){
      const level=inside?SQUARE_CONTACT_PATH_DETAIL_Y:raised?SIDEWALK_HEIGHT:PATH_LEVEL;
      const geometry=drapeGeometry(surfaceGeometry(polygon,level,PAVEMENT_REPEAT_METRES),PAVEMENT_REPEAT_METRES);
-     if(polygon[0].every(p=>urbanDistance(p[0],p[1])===0))samplePaving(geometry,PAVEMENT_REPEAT_METRES);
+     parts.push(geometry); // cancelled jobs release in-progress visual geometry
+     if(polygon[0].every(p=>urbanDistance(p[0],p[1])===0)){
+      if(r.walk&&!raised&&!inside){
+       geometry.computeBoundingBox();const {min,max}=geometry.boundingBox!;
+       if(Math.max(max.x-min.x,max.z-min.z)>WALK_RELIEF_DIRECT_SPAN)samplePaving(geometry,PAVEMENT_REPEAT_METRES);
+       yield* alignWalkReliefSteps(geometry,PATH_LEVEL);
+      }else samplePaving(geometry,PAVEMENT_REPEAT_METRES);
+     }
      if(raised&&projection)sides.add(geometry,r.w,projection,frame);
      const pos=geometry.getAttribute('position'),styles=new Uint8Array(pos.count*2);
      const style=pavementFinish(r,base,right),grass=style===29&&grassMedian(r,right);
@@ -746,7 +760,7 @@ export class UrbanRoadCells {
       styles[2*v+1]=grass?255:Math.round(Math.max(0,Math.min(254,encoded)));
      }
      if(frame)alignPavement(frame,projection,pos,geometry.getAttribute('uv'),styles,PAVEMENT_REPEAT_METRES);
-     geometry.setAttribute('corridorMaterial',new T.BufferAttribute(styles,2));parts.push(geometry);
+     geometry.setAttribute('corridorMaterial',new T.BufferAttribute(styles,2));
      if(soil&&isTreeSoilPavement(r,raised,style,grass,right)){
       const ring=polygon[0],bounds=[Infinity,Infinity,-Infinity,-Infinity];
       for(const [x,z] of ring){
