@@ -4,6 +4,7 @@ import { bindRacketGrip } from '../shared/racketGrip';
 import { clamp, side, GRAVITY, BALL_RADIUS, type MatchState, type Seat } from './engine';
 import { STRING_CENTRE } from '../shared/racketEquipment';
 
+type BootProfile = { ankleToSole: number; flatOrientation: THREE.Quaternion };
 type Rig = {
   model: THREE.Group;
   bones: Map<string, THREE.Bone>;
@@ -12,9 +13,38 @@ type Rig = {
   authored: boolean;
   grip?: ReturnType<typeof bindRacketGrip>;
   servePalm?: { center: THREE.Vector3; normal: THREE.Vector3 };
+  boots?: Record<'l'|'r', BootProfile>;
   contact?: { at:number; wing:number; height:number; spin:number; serve:boolean; across:number; ahead:number };
 };
 const vec = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+
+// The authored boot has a deeper sole than the generic athlete's shoe.
+// Measure its actual bind geometry once, including skin and toe weights.
+// Capture the flat authored foot orientation in the model's court space.
+function authoredBootProfiles(model: THREE.Group, bones: Map<string, THREE.Bone>) {
+  const l = bones.get('foot_l'), r = bones.get('foot_r');
+  if (!l || !r) return undefined;
+  const positions = {l:l.getWorldPosition(vec()),r:r.getWorldPosition(vec())};
+  const lowest = {l:Infinity,r:Infinity};
+  const point = vec();
+  model.traverse(o => {
+    const mesh = o as THREE.SkinnedMesh;
+    if (!mesh.isSkinnedMesh) return;
+    const vertices = mesh.geometry.attributes.position;
+    for (let i=0;i<vertices.count;i++) {
+      mesh.getVertexPosition(i,point).applyMatrix4(mesh.matrixWorld);
+      if (point.y>Math.max(positions.l.y,positions.r.y)+.04) continue;
+      const side = Math.abs(point.x-positions.l.x)<Math.abs(point.x-positions.r.x)?'l':'r';
+      lowest[side]=Math.min(lowest[side],point.y);
+    }
+  });
+  const profile = (side:'l'|'r',bone:THREE.Bone) => ({
+    ankleToSole:positions[side].y-lowest[side],
+    flatOrientation:bone.getWorldQuaternion(new THREE.Quaternion())
+  });
+  const result = { l:profile('l',l),r:profile('r',r) };
+  return Object.values(result).every(p=>p.ankleToSole>.035&&p.ankleToSole<.25) ? result : undefined;
+}
 
 /** Bind Mixamo names to the existing court IK without renaming the source rig. */
 export function bindTuriAthlete(model: THREE.Group): Rig {
@@ -74,6 +104,7 @@ export function bindTuriAthlete(model: THREE.Group): Rig {
       throw Error(`Turi athlete joint missing: ${required}`);
   return {
     model, bones, rest, floorY: model.position.y, authored: true,
+    boots: authoredBootProfiles(model,bones),
     grip: bindRacketGrip(bones.get('hand_r'), .022)
   };
 }
@@ -275,7 +306,8 @@ function aimBone(
   const bone = rig.bones.get(name),
     child = rig.bones.get(childName);
   if (!bone || !child || !bone.parent) return;
-  bone.updateWorldMatrix(true, true);
+  // The reads refresh their ancestor paths; walking the entire finger/foot
+  // subtree here repeats work before its IK and grip are even finalized.
   const origin = bone.getWorldPosition(vec());
   const from = child.getWorldPosition(vec()).sub(origin).normalize();
   const to = target.clone().sub(origin).normalize();
@@ -286,7 +318,8 @@ function aimBone(
     .getWorldQuaternion(new THREE.Quaternion())
     .invert();
   bone.quaternion.copy(parent.multiply(delta.multiply(world)));
-  bone.updateWorldMatrix(false, true);
+  // The next joint read refreshes this transform, and poseAthlete flushes
+  // the complete hierarchy after all limb and grip adjustments.
 }
 
 /** Two-bone IK keeps elbows and knees articulated and the racket at the hand. */
@@ -545,7 +578,24 @@ export function poseAthlete(
     const offset = footTransfer(shift,sign);
     foot.x += offset.x;
     foot.z += offset.z;
-    const ankle=foot.y+jump;
+    const boot=rig.boots?.[suffix];
+    const raised=foot.y-.105;
+    let supportReach=1;
+    if (boot) {
+      const hip=rig.bones.get(`thigh_${suffix}`), knee=rig.bones.get(`calf_${suffix}`), ankle=rig.bones.get(`foot_${suffix}`);
+      if (hip && knee && ankle) {
+        const origin=hip.getWorldPosition(vec()),mid=knee.getWorldPosition(vec());
+        const reach=origin.distanceTo(mid)+mid.distanceTo(ankle.getWorldPosition(vec()))-.005;
+        // A high reach or service leap may already lift the whole rig.
+        // Preserve its original airborne pose if the support target is
+        // outside the real leg span, rather than flattening a floating boot.
+        const missing=origin.distanceTo(world(foot.x,.015+boot.ankleToSole+raised+jump,foot.z))-reach;
+        supportReach=1-THREE.MathUtils.smoothstep(missing,-.025,.005);
+      }
+    }
+    // Keep the established swing and service jump heights. Only replace
+    // the generic shoe-depth assumption for the original Turi model.
+    const ankle=boot ? THREE.MathUtils.lerp(foot.y+jump,.015+boot.ankleToSole+raised+jump,supportReach) : foot.y+jump;
     limb(
       rig,
       [`thigh_${suffix}`, `calf_${suffix}`, `foot_${suffix}`],
@@ -558,6 +608,21 @@ export function poseAthlete(
       `ball_${suffix}`,
       world(foot.x+foot.toe,ankle-.04,foot.z+.19)
     );
+    if (boot) {
+      const ankleBone=rig.bones.get(`foot_${suffix}`);
+      if (ankleBone?.parent) {
+        // Level the supporting sole using the original boot orientation.
+        // Fade into the old toe rocker for swing, split-step and takeoff.
+        const plant=supportReach*(1-THREE.MathUtils.smoothstep(raised+jump,.015,.065));
+        if (plant>0) {
+          const yaw=new THREE.Quaternion().setFromAxisAngle(vec(0,1,0),Math.atan2(foot.toe,.19));
+          const flat=root.getWorldQuaternion(new THREE.Quaternion()).multiply(yaw).multiply(boot.flatOrientation);
+          const parent=ankleBone.parent.getWorldQuaternion(new THREE.Quaternion()).invert();
+          ankleBone.quaternion.slerp(parent.multiply(flat),plant);
+          ankleBone.updateWorldMatrix(false,true);
+        }
+      }
+    }
   }
   const palm = rig.grip?.offset(direction.clone().normalize(),vec(0,0,1));
   const wristTarget = palm ? wrist.clone().sub(palm) : wrist;

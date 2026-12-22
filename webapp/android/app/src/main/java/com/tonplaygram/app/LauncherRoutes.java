@@ -16,7 +16,8 @@ final class LauncherRoutes {
     static boolean useNetwork(String method, String path, Set<String> media) {
         if (path == null || path.contains("..") || path.contains("\\")) return false;
         // Otherwise Capacitor answers extensionless API requests with index.html.
-        if (path.startsWith("/api/") || path.startsWith("/socket.io/")) return true;
+        if (path.startsWith("/api/") || path.startsWith("/socket.io/")
+                || path.startsWith("/colyseus/")) return true;
         return ("GET".equals(method) || "HEAD".equals(method))
                 && media.contains(path) && MEDIA_PATH.matcher(path).matches();
     }

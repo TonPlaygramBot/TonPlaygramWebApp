@@ -467,3 +467,45 @@ test('Turi presents a palm-up serve, retains the actual wrist and releases the t
   assert.equal(rig.servePalm,undefined);
  }
 });
+
+test('Tennis IK publishes every original Turi joint without eagerly walking finger subtrees during each limb solve', () => {
+  let updates = 0;
+  const source = THREE.Object3D.prototype.updateMatrix;
+  THREE.Object3D.prototype.updateMatrix = function () {
+    updates++;
+    return source.call(this);
+  };
+  try {
+    for (const seat of [0, 1]) {
+      const { model } = turiJoints(), rig = bindTuriAthlete(model);
+      const root = new THREE.Group(), { racket } = createTennisRacket(0xdcff47);
+      root.add(model, racket);
+      const sign = seat === 0 ? 1 : -1;
+      root.rotation.y = seat === 0 ? Math.PI : 0;
+      root.position.set(.6, 0, sign * 10.8);
+      const s = createTennis();
+      s.score.server = seat;
+      Object.assign(s.players[seat], { x: root.position.x, z: root.position.z });
+      for (const [phase, age] of [
+        ['serve', 0], ['toss', .08], ['toss', .29], ['toss', .59],
+        ['rally', 0], ['rally', .2], ['rally', .54], ['rally', .56]
+      ]) {
+        s.phase = phase;
+        s.time = 2 + age;
+        s.phaseAt = 2;
+        s.players[seat].swingAt = phase === 'rally' ? 2 : -100;
+        Object.assign(s.ball, {last:seat, x: root.position.x+.3, y:1.25, z:sign*9.8});
+        updates = 0;
+        poseAthlete(rig, root, racket, s, seat, .8, .7, -.4);
+        const count = updates;
+        const actual = [...rig.rest.keys()].map(bone => bone.matrixWorld.toArray());
+        root.updateWorldMatrix(true, true);
+        assert.deepEqual([...rig.rest.keys()].map(bone => bone.matrixWorld.toArray()), actual,
+          'published bone matrices must already include every final IK transform');
+        assert.ok(count < 700, 'matrix compose budget: ' + count);
+      }
+    }
+  } finally {
+    THREE.Object3D.prototype.updateMatrix = source;
+  }
+});

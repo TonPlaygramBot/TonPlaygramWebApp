@@ -26,6 +26,22 @@ function closeToEdge(x: number, z: number, ring: Ring, margin: number) {
   return false;
 }
 
+/** Upload only currently drawn matrices/colors. A newly visible mesh is
+ * still written in full by the placement loop; the inactive tail is never
+ * rendered, and the first GL buffer allocation remains unchanged. */
+export function flushParkGroundCover(mesh:T.InstancedMesh,count:number){
+  mesh.count=count;mesh.visible=!!count;
+  for(const attr of [mesh.instanceMatrix,mesh.instanceColor]){
+    if(!attr)continue;
+    attr.clearUpdateRanges();
+    if(count){
+      attr.addUpdateRange(0,count*attr.itemSize);
+      attr.needsUpdate=true;
+    }
+  }
+  if(count)mesh.computeBoundingSphere();
+}
+
 export class ParkGroundCover {
   readonly group=new T.Group();
   private patches: Bounded[]=[];
@@ -118,11 +134,7 @@ export class ParkGroundCover {
         this.meshes[n].setColorAt(counts[n]++,tint);
       }
     }
-    this.meshes.forEach((m,i)=>{
-      m.count=counts[i];m.visible=!!m.count;m.instanceMatrix.needsUpdate=true;
-      if(m.instanceColor)m.instanceColor.needsUpdate=true;
-      if(m.count)m.computeBoundingSphere();
-    });
+    this.meshes.forEach((m,i)=>flushParkGroundCover(m,counts[i]));
   }
 
   retire(){this.retired=true;}

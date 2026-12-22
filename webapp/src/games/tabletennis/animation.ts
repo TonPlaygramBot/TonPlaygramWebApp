@@ -663,10 +663,23 @@ export function humanPose(s: MatchState, seat: Seat, yaw: number) {
       s.ball.y - 0.06,
       s.ball.z + side(seat, s) * 0.09
     );
-  if (serving && s.phase === 'toss')
-    pose.leftHand
-      .copy(servePalmPosition(player))
-      .addScaledVector(right, -0.1 * clamp01((s.time - s.phaseAt) / 0.2));
+  if (serving && s.phase === 'toss') {
+    const elapsed = Math.max(0, s.time - s.phaseAt);
+    const withdrawn = servePalmPosition(player)
+      .addScaledVector(right, -0.1 * clamp01(elapsed / 0.2));
+    // The release starts at the same palm as the held ball. Ease from a
+    // small upward follow-through into the original lateral withdrawal.
+    // Jumping straight to the side target makes the wrist teleport.
+    pose.leftHand.set(s.ball.x, TABLE_HEIGHT + .22 +
+      .018 * THREE.MathUtils.smoothstep(elapsed, 0, .035),
+      s.ball.z + side(seat, s) * .09)
+      .lerp(withdrawn, THREE.MathUtils.smoothstep(elapsed, 0, .14));
+  } else if (serving && recent) {
+    // The recorded service contact starts the stroke while the free hand
+    // is still withdrawn. Rejoin the original follow-through continuously.
+    const withdrawn = servePalmPosition(player).addScaledVector(right, -.1);
+    pose.leftHand.lerp(withdrawn, 1 - THREE.MathUtils.smoothstep(age, 0, .08));
+  }
   return { ...pose, action, alignment, transfer, stepTarget };
 }
 /** Retain the elbow blend without bringing the shoulder or sleeve into view.

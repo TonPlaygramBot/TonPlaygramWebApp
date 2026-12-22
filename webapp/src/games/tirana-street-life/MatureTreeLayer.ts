@@ -5,6 +5,7 @@ import {useMediumTree,importedTreeBudget,selectImportedTree} from './treeLodPoli
 import {loadCompactTree} from './loadCompactTree';
 import {distanceTreeMinDistance,distanceTreeProfiles,updateActiveTreeInstances,type DistantBroadleafLayer} from './DistantBroadleafLayer';
 import {ImportedTreeLayer} from './ImportedTreeLayer';
+import {distantTreeGeometry,treeBatchPlan} from './DistantTreeGeometry';
 import {pointInUrbanBounds} from '../tiranastreets/shared/urbanBounds.mjs';
 import {groundHeight} from '../tirana-east/terrainCore.mjs';
 import * as T from 'three';
@@ -15,7 +16,7 @@ import type {StreetDetailOptions} from '../tirana-street-detail/StreetDetailLaye
 export type TreeLayerOptions=StreetDetailOptions & {cullFarTrees?:boolean; bridgeCloseTreeDetail?:boolean; compactTreeTransfer?:boolean; sourceDistantBroadleaf?:boolean; leafLight?:boolean; recordSidewalkRoots?:boolean};
 type Tree={y?:number;baseOffset?:number;id:string;x:number;z:number;shape:string;height:number;crown:number;seed:number;zone:string};
 const hash=(n:number)=>{const x=Math.sin(n*127.1+311.7)*43758.5453;return x-Math.floor(x);};
-type Batch={shape:string;lod:number;wood:T.InstancedMesh;leaves:T.InstancedMesh};
+type Batch={shape:string;lod:number;alias?:string;wood:T.InstancedMesh;leaves:T.InstancedMesh};
 const shapes=['upright','umbrella','column','garden'];
 const maxTrees=6000,treeRadius=2200,treeMargin=80;
 
@@ -151,14 +152,12 @@ export class MatureTreeLayer {
    const shape=shapes.includes(tree.shape)?tree.shape:'upright';
    counts.set(shape,(counts.get(shape)??0)+1);
   }
-  for(const shape of shapes)for(const lod of [0,1,2]){
-   const capacity=Math.min(counts.get(shape)??0,lod===0?64:lod===1?384:maxTrees);
-   if(!capacity)continue;
+  for(const {shape,lod,capacity,alias} of treeBatchPlan(shapes,counts,maxTrees)){
    const detail=lod===0,geometry=lod===2?distantTreeGeometry(shape):treeGeometry(shape,detail,!!this.crown);
    const trunk=new T.InstancedMesh(geometry.wood,wood,capacity),leaves=new T.InstancedMesh(geometry.leaves,(detail||lod===1&&this.crown)?leafNear:leafFar,capacity);
    for(const mesh of [trunk,leaves]){mesh.count=0;mesh.frustumCulled=false;mesh.castShadow=detail;mesh.receiveShadow=true;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);this.group.add(mesh);}
    if(lod<2)this.crown?.breeze.bind(leaves);
-   this.batches.push({shape,lod,wood:trunk,leaves});
+   this.batches.push({shape,lod,alias,wood:trunk,leaves});
   }
  }
  update(seconds:number,viewer?:{x:number;z:number},battery=false,force=false,camera?:T.Camera){
@@ -197,6 +196,11 @@ export class MatureTreeLayer {
     const levels=this.batchesByShape.get(batch.shape)??[];
     levels[batch.lod]=batch;
     this.batchesByShape.set(batch.shape,levels);
+    if(batch.alias){
+     const aliasLevels=this.batchesByShape.get(batch.alias)??[];
+     aliasLevels[batch.lod]=batch;
+     this.batchesByShape.set(batch.alias,aliasLevels);
+    }
    }
   }
   this.batches.forEach(b=>{b.wood.count=0;b.leaves.count=0;});
@@ -414,17 +418,4 @@ function treeGeometry(shape:string,detail:boolean,leafSprays:boolean){
  const foliage=merge(leaves);
  if(leafSprays)foldLeafCards(foliage);
  return {wood:treeWood(trunkTop,centres,detail),leaves:foliage};
-}
-
-/** 30 triangles per distant tree instead of hundreds of crown/branch triangles. */
-function distantTreeGeometry(shape:string){
- const column=shape==='column',umbrella=shape==='umbrella';
- // The old fixed .62 trunk ended below the .73 underside of an
- // umbrella crown. Use the lowest point of this actual mesh, including
- // the polyhedron's reduced vertical span, and bury the tip inside it.
- const leaves=new T.IcosahedronGeometry(1,0).scale(column?.2:.48,umbrella?.13:.32,column?.2:.43).translate(0,umbrella?.84:.7,0);
- leaves.computeBoundingBox();
- const top=Math.max(.62,leaves.boundingBox!.min.y+.055);
- const wood=new T.CylinderGeometry(.018,.035,top,5,1,true).translate(0,top*.5,0);
- return {wood,leaves};
 }

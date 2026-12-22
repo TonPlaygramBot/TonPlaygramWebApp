@@ -82,6 +82,7 @@ import {
 } from './shared/billiardBallVisuals.js';
 import PoolOnlineTournament from '../../games/pool/PoolOnlineTournament.jsx';
 import { refinePoolRoyalPotPlans, poolRoyalAiAimSpread } from './poolRoyalProAi.js';
+import { createPoolGuideSegmentGeometry, updatePoolGuideSegment } from './poolRoyaleGuideBuffers.js';
 import { selectBilliardsAiPlans, createBilliardsPlanCache } from '../../../../lib/billiardsAiSelection.js';
 import { findBilliardsAiEscape } from './shared/billiardsAiEscape.js';
 import { createCueRackDisplay } from '../../utils/createCueRackDisplay.js';
@@ -6907,8 +6908,7 @@ function updatePowerLinePoints(geom, start, end, powerStrength) {
   if (t <= 0.02) return false;
   const fraction = Math.max(POWER_LINE_MIN_FRACTION, t);
   TMP_VEC3_POWER.copy(end).sub(start).multiplyScalar(fraction).add(start);
-  geom.setFromPoints([start, TMP_VEC3_POWER]);
-  geom.computeBoundingSphere();
+  updatePoolGuideSegment(geom, start, TMP_VEC3_POWER);
   return true;
 }
 
@@ -23663,19 +23663,13 @@ const shotPowerRef = useRef(0);
         depthTest: false,
         depthWrite: false
       });
-      const aimGeom = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(),
-        new THREE.Vector3()
-      ]);
+      const aimGeom = createPoolGuideSegmentGeometry();
       const aim = new THREE.Line(aimGeom, aimMat);
       aim.visible = false;
       aim.renderOrder = 8;
       aim.frustumCulled = false;
       table.add(aim);
-      const aimPowerGeom = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(),
-        new THREE.Vector3()
-      ]);
+      const aimPowerGeom = createPoolGuideSegmentGeometry();
       const aimPower = new THREE.Line(
         aimPowerGeom,
         new THREE.LineBasicMaterial({
@@ -23691,10 +23685,7 @@ const shotPowerRef = useRef(0);
       aimPower.renderOrder = 8;
       aimPower.frustumCulled = false;
       table.add(aimPower);
-      const cueAfterGeom = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(),
-        new THREE.Vector3()
-      ]);
+      const cueAfterGeom = createPoolGuideSegmentGeometry(true);
       const cueAfter = new THREE.Line(
         cueAfterGeom,
         new THREE.LineBasicMaterial({
@@ -23710,10 +23701,7 @@ const shotPowerRef = useRef(0);
       cueAfter.renderOrder = 8;
       cueAfter.frustumCulled = false;
       table.add(cueAfter);
-      const cueAfterPowerGeom = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(),
-        new THREE.Vector3()
-      ]);
+      const cueAfterPowerGeom = createPoolGuideSegmentGeometry();
       const cueAfterPower = new THREE.Line(
         cueAfterPowerGeom,
         new THREE.LineBasicMaterial({
@@ -23729,10 +23717,7 @@ const shotPowerRef = useRef(0);
       cueAfterPower.renderOrder = 8;
       cueAfterPower.frustumCulled = false;
       table.add(cueAfterPower);
-      const tickGeom = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(),
-        new THREE.Vector3()
-      ]);
+      const tickGeom = createPoolGuideSegmentGeometry();
       const tick = new THREE.Line(
         tickGeom,
         new THREE.LineBasicMaterial({
@@ -23747,10 +23732,7 @@ const shotPowerRef = useRef(0);
       tick.frustumCulled = false;
       table.add(tick);
 
-      const targetGeom = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(),
-        new THREE.Vector3()
-      ]);
+      const targetGeom = createPoolGuideSegmentGeometry(true);
       const target = new THREE.Line(
         targetGeom,
         new THREE.LineBasicMaterial({
@@ -23766,10 +23748,7 @@ const shotPowerRef = useRef(0);
       target.renderOrder = 8;
       target.frustumCulled = false;
       table.add(target);
-      const targetPowerGeom = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(),
-        new THREE.Vector3()
-      ]);
+      const targetPowerGeom = createPoolGuideSegmentGeometry();
       const targetPower = new THREE.Line(
         targetPowerGeom,
         new THREE.LineBasicMaterial({
@@ -28576,8 +28555,7 @@ const shotPowerRef = useRef(0);
             swerveActive,
             liftStrength
           );
-          aimGeom.setFromPoints(aimPoints);
-          aimGeom.computeBoundingSphere();
+          updatePoolGuideSegment(aimGeom, aimPoints[0], aimPoints[1]);
           aim.visible = true;
           const powerColor = resolvePowerLineColor(powerStrength);
           aimPower.material.color.copy(powerColor);
@@ -28655,11 +28633,10 @@ const shotPowerRef = useRef(0);
           const primaryColor = aimingWrong ? 0xff5c66 : 0xf1fff9;
           aim.material.color.set(primaryColor);
           aim.material.opacity = 0.55 + 0.35 * powerStrength;
-          tickGeom.setFromPoints([
+          updatePoolGuideSegment(tickGeom,
             end.clone().add(perp.clone().multiplyScalar(AIM_TICK_HALF_LENGTH)),
             end.clone().add(perp.clone().multiplyScalar(-AIM_TICK_HALF_LENGTH))
-          ]);
-          tickGeom.computeBoundingSphere();
+          );
           tick.visible = true;
           if (lookModeRef.current) {
             const lookFocus = targetBall
@@ -28683,8 +28660,7 @@ const shotPowerRef = useRef(0);
           });
           const cueFollowLength = cueFollowPreview.length ?? 0;
           const followEnd = clipPoolGuideEnd(end, cueFollowPreview.dir, cueFollowLength, balls, [cue.id, targetBall?.id]);
-          cueAfterGeom.setFromPoints([end, followEnd]);
-          cueAfterGeom.computeBoundingSphere();
+          updatePoolGuideSegment(cueAfterGeom, end, followEnd);
           cueAfter.visible = cueFollowLength > 1e-5 && end.distanceToSquared(followEnd) > 1e-8;
           cueAfterPower.material.color.copy(resolvePowerLineColor(cuePowerStrength));
           cueAfterPower.material.opacity = 0.35 + 0.45 * cuePowerStrength;
@@ -28697,7 +28673,6 @@ const shotPowerRef = useRef(0);
           const cueBackwards = cueFollowPreview.backwards;
           cueAfter.material.color.setHex(cueBackwards ? 0xff3b3b : 0x7ce7ff);
           cueAfter.material.opacity = 0.35 + 0.35 * cuePowerStrength;
-          cueAfter.computeLineDistances();
           if (impactRingEnabled && targetBall) {
             impactRing.visible = true;
             impactRing.position.set(end.x, tableSurfaceY + 0.002, end.z);
@@ -28832,8 +28807,7 @@ const shotPowerRef = useRef(0);
             );
             const distanceScale = travelScale;
             const tEnd = clipPoolGuideEnd(targetStart, tDir, distanceScale, balls, [cue.id, targetBall.id]);
-            targetGeom.setFromPoints([targetStart, tEnd]);
-            targetGeom.computeBoundingSphere();
+            updatePoolGuideSegment(targetGeom, targetStart, tEnd);
             target.material.color.setHex(0xffd166);
             target.material.opacity = 0.65 + 0.3 * targetPowerStrength;
             target.visible = true;
@@ -28845,15 +28819,13 @@ const shotPowerRef = useRef(0);
               tEnd,
               targetPowerStrength
             );
-            target.computeLineDistances();
           } else if (railNormal && cueDir) {
             const bounceDir = cueFollowPreview?.dir
               ? cueFollowPreview.dir.clone().normalize()
               : new THREE.Vector3(cueDir.x, 0, cueDir.y).normalize();
             const bounceLength = BALL_R * (12 + powerStrength * 18);
             const bounceEnd = clipPoolGuideEnd(end, bounceDir, bounceLength, balls, [cue.id]);
-            targetGeom.setFromPoints([end, bounceEnd]);
-            targetGeom.computeBoundingSphere();
+            updatePoolGuideSegment(targetGeom, end, bounceEnd);
             target.material.color.setHex(0x7ce7ff);
             target.material.opacity = 0.35 + 0.25 * powerStrength;
             target.visible = true;
@@ -28865,17 +28837,14 @@ const shotPowerRef = useRef(0);
               bounceEnd,
               powerStrength
             );
-            target.computeLineDistances();
           } else {
             const fallbackLength = Math.max(BALL_R * 10, BALL_R * (7 + powerStrength * 8));
             const fallbackEnd = end.clone().add(dir.clone().multiplyScalar(fallbackLength));
-            targetGeom.setFromPoints([end, fallbackEnd]);
-            targetGeom.computeBoundingSphere();
+            updatePoolGuideSegment(targetGeom, end, fallbackEnd);
             target.material.color.setHex(0x9fd8ff);
             target.material.opacity = 0.35 + 0.22 * powerStrength;
             target.visible = false;
             targetPower.visible = false;
-            target.computeLineDistances();
           }
           if (!poseVisible) {
             // A white aim guide and impact ring advertise a playable stroke.
@@ -28959,8 +28928,7 @@ const shotPowerRef = useRef(0);
             powerStrength,
             remoteSwerveActive
           );
-          aimGeom.setFromPoints(aimPoints);
-          aimGeom.computeBoundingSphere();
+          updatePoolGuideSegment(aimGeom, aimPoints[0], aimPoints[1]);
           aim.material.color.set(0x7ce7ff);
           aim.material.opacity = 0.55 + 0.35 * powerStrength;
           aim.visible = true;
@@ -28973,11 +28941,10 @@ const shotPowerRef = useRef(0);
             end,
             powerStrength
           );
-          tickGeom.setFromPoints([
+          updatePoolGuideSegment(tickGeom,
             end.clone().add(perp.clone().multiplyScalar(AIM_TICK_HALF_LENGTH)),
             end.clone().add(perp.clone().multiplyScalar(-AIM_TICK_HALF_LENGTH))
-          ]);
-          tickGeom.computeBoundingSphere();
+          );
           tick.visible = true;
           const cueFollowDir = cueDir
             ? new THREE.Vector3(cueDir.x, 0, cueDir.y).normalize()
@@ -28993,8 +28960,7 @@ const shotPowerRef = useRef(0);
           });
           const cueFollowLength = cueFollowPreview.length ?? 0;
           const followEnd = clipPoolGuideEnd(end, cueFollowPreview.dir, cueFollowLength, balls, [cue.id, targetBall?.id]);
-          cueAfterGeom.setFromPoints([end, followEnd]);
-          cueAfterGeom.computeBoundingSphere();
+          updatePoolGuideSegment(cueAfterGeom, end, followEnd);
           cueAfter.visible = cueFollowLength > 1e-5 && end.distanceToSquared(followEnd) > 1e-8;
           cueAfterPower.material.color.copy(resolvePowerLineColor(cuePowerStrength));
           cueAfterPower.material.opacity = 0.35 + 0.45 * cuePowerStrength;
@@ -29007,7 +28973,6 @@ const shotPowerRef = useRef(0);
           const cueBackwards = cueFollowPreview.backwards;
           cueAfter.material.color.setHex(cueBackwards ? 0xff3b3b : 0x7ce7ff);
           cueAfter.material.opacity = 0.35 + 0.35 * cuePowerStrength;
-          cueAfter.computeLineDistances();
           impactRing.visible = false;
           const maxPull = CUE_PULL_BASE;
           const desiredPull = computePullTargetFromPower(powerStrength, maxPull);
@@ -29033,8 +28998,7 @@ const shotPowerRef = useRef(0);
             );
             const distanceScale = travelScale;
             const tEnd = clipPoolGuideEnd(targetStart, tDir, distanceScale, balls, [cue.id, targetBall.id]);
-            targetGeom.setFromPoints([targetStart, tEnd]);
-            targetGeom.computeBoundingSphere();
+            updatePoolGuideSegment(targetGeom, targetStart, tEnd);
             target.material.color.setHex(0xffd166);
             target.material.opacity = 0.65 + 0.3 * targetPowerStrength;
             target.visible = true;
@@ -29046,15 +29010,13 @@ const shotPowerRef = useRef(0);
               tEnd,
               targetPowerStrength
             );
-            target.computeLineDistances();
           } else if (railNormal && cueDir) {
             const bounceDir = cueFollowPreview?.dir
               ? cueFollowPreview.dir.clone().normalize()
               : new THREE.Vector3(cueDir.x, 0, cueDir.y).normalize();
             const bounceLength = BALL_R * (12 + powerStrength * 18);
             const bounceEnd = clipPoolGuideEnd(end, bounceDir, bounceLength, balls, [cue.id]);
-            targetGeom.setFromPoints([end, bounceEnd]);
-            targetGeom.computeBoundingSphere();
+            updatePoolGuideSegment(targetGeom, end, bounceEnd);
             target.material.color.setHex(0x7ce7ff);
             target.material.opacity = 0.35 + 0.25 * powerStrength;
             target.visible = true;
@@ -29066,19 +29028,16 @@ const shotPowerRef = useRef(0);
               bounceEnd,
               powerStrength
             );
-            target.computeLineDistances();
           } else {
             const fallbackLength = Math.max(BALL_R * 10, BALL_R * (7 + powerStrength * 8));
             const fallbackEnd = end
               .clone()
               .add(remoteGuideDir.clone().multiplyScalar(fallbackLength));
-            targetGeom.setFromPoints([end, fallbackEnd]);
-            targetGeom.computeBoundingSphere();
+            updatePoolGuideSegment(targetGeom, end, fallbackEnd);
             target.material.color.setHex(0x9fd8ff);
             target.material.opacity = 0.35 + 0.22 * powerStrength;
             target.visible = false;
             targetPower.visible = false;
-            target.computeLineDistances();
           }
         } else if (canShowCue && activeAiPlan && !previewingAiShot) {
           aim.visible = false;
