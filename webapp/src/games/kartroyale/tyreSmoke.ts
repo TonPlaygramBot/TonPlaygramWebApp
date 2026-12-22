@@ -110,17 +110,25 @@ export class TyreSmoke {
         !this.reducedMotion&&r.speed>4&&[r.x,r.z,r.yaw].every(Number.isFinite)&&
         (!wetSurface||wetSurface(r.x,r.z)<.39);
       const count = dust?4:landingPuffCount(this.airborne.has(r.id), r, this.reducedMotion);
+      const wheels=wetSurface&&racingRearWheelContacts(r);
       if (r.airborne === true) this.airborne.add(r.id);
       else this.airborne.delete(r.id);
       for (let j = 0; j < count; j++) {
         const i = this.cursor++ % COUNT, k = i * 3;
         const [x,y,z,vx,vy,vz] = landingPuffPose(r,j);
+        const patch=wheels?.[j%2];
+        // A regular landing should raise dry dust only at a dry contact.
+        // Keep the wet-wheel splash, including its original particle seed,
+        // rather than adding a grey dust plume through the puddle.
+        if(!dust&&wetSurface&&wetSurface(patch?.x??x,patch?.z??z)>.39){
+          this.age[i]=10;this.landing[i]=0;
+          continue;
+        }
         this.positions[k]=x; this.positions[k+1]=y; this.positions[k+2]=z;
         this.velocity[k]=vx; this.velocity[k+1]=vy; this.velocity[k+2]=vz;
         this.kind[i]=0; this.landing[i]=1; this.age[i]=0;
       }
       let wet=0;
-      const wheels=wetSurface&&racingRearWheelContacts(r);
       if(wetSurface&&wheels){
         let amounts=this.wetCredits.get(r.id);
         if(!amounts){amounts=[0,0];this.wetCredits.set(r.id,amounts);}

@@ -23,10 +23,13 @@ public class MainActivity extends BridgeActivity {
                 getAssets().open("public/pwa/game-packs/android-media.txt"), StandardCharsets.UTF_8))) {
             String path;
             while ((path = paths.readLine()) != null) media.add(path);
-        } catch (FileNotFoundException bundledApp) {
-            return; // Full builds retain Capacitor's default local server.
         } catch (IOException error) {
-            throw new IllegalStateException("Cannot read Android launcher media list", error);
+            // A missing or unreadable media manifest must not prevent the app
+            // from starting. Discard partial entries and retain API routing.
+            media.clear();
+            if (!(error instanceof FileNotFoundException)) {
+                android.util.Log.w("TPGLauncher", "Remote media disabled: could not read launcher media list");
+            }
         }
 
         String origin = bridge.getLocalUrl();

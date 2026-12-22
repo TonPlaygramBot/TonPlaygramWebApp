@@ -6,14 +6,18 @@ type V=[x:number,y:number,z:number];
 // Local X,Y follow the dimensions of the existing glass plane. Local Z is
 // a distance from the actual wall in metres, with the glass at +.055.
 function windowGeometry(planter:boolean) {
-  const vertices:number[]=[],colours:number[]=[],paint:number[]=[];
+  const vertices:number[]=[],colours:number[]=[],paint:number[]=[],surface:number[]=[];
   const tint=new T.Color();
   function triangle(a:V,b:V,c:V,colour:number,stained=false) {
     tint.setHex(colour);
+    // Authored palette classes, not claims about any surveyed exterior.
+    const finish=planter?([0xb56043,0xda8060,0xefb080].includes(colour)?4:colour===0x473425?5:
+      colour===0x799546||colour===0x476b37?6:stained?7:1):stained?2:colour===0xb68a43?3:1;
     for(const v of [a,b,c]){
       vertices.push(...v);
       colours.push(tint.r,tint.g,tint.b);
       paint.push(Number(stained));
+      surface.push(finish);
     }
   }
   function face(a:V,b:V,c:V,d:V,colour:number,stained=false) {
@@ -113,7 +117,8 @@ function windowGeometry(planter:boolean) {
   const g=new T.BufferGeometry()
     .setAttribute('position',new T.Float32BufferAttribute(vertices,3))
     .setAttribute('color',new T.Float32BufferAttribute(colours,3))
-    .setAttribute('paint',new T.Uint8BufferAttribute(paint,1));
+    .setAttribute('paint',new T.Uint8BufferAttribute(paint,1))
+    .setAttribute('sillSurface',new T.Uint8BufferAttribute(surface,1));
   g.computeVertexNormals();
   return g;
 }
@@ -125,16 +130,45 @@ export class WindowSills {
   private readonly batches:T.InstancedMesh[];
   private readonly pose=new T.Object3D();
   private readonly colour=new T.Color();
-  private readonly visible:Sill[]=[];
+  private readonly visible:{sill:Sill;ordinary:boolean}[]=[];
   constructor(group:T.Group){
-    this.finish.customProgramCacheKey=()=> 'Tirana:window-sill-v1';
+    this.finish.customProgramCacheKey=()=> 'Tirana:window-sill-ordinary-v2';
     this.finish.onBeforeCompile=shader=>{
       shader.vertexShader=shader.vertexShader
-        .replace('#include <common>','#include <common>\nattribute float paint;')
-        .replace('#include <color_vertex>','#include <color_vertex>\nif(paint<.5)vColor.xyz=color.xyz;');
+        .replace('#include <common>','#include <common>\nattribute float paint; attribute float sillSurface; attribute float sillOrdinary;\nvarying float vSillSurface; varying float vSillOrdinary; varying vec3 vSillLocal;')
+        .replace('#include <color_vertex>','#include <color_vertex>\nif(paint<.5)vColor.xyz=color.xyz;')
+        .replace('#include <begin_vertex>',`#include <begin_vertex>
+         vSillSurface=sillSurface; vSillOrdinary=sillOrdinary;
+         vSillLocal=position*vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));`);
+      shader.fragmentShader='varying float vSillSurface; varying float vSillOrdinary; varying vec3 vSillLocal;\n'+shader.fragmentShader
+        .replace('#include <color_fragment>',`#include <color_fragment>
+          if(vSillOrdinary>.5 && (vSillSurface<1.5 || (vSillSurface>3.5&&vSillSurface<5.5))){
+            // Original limestone/plaster, terracotta, soil: metric, filtered
+            // small mineral granules. Reviewed/unknown surfaces stay exact.
+            float scale=vSillSurface<1.5?98.:vSillSurface<4.5?120.:72.;
+            vec3 cell=floor(vSillLocal*scale);
+            float fleck=fract(sin(dot(cell,vec3(12.9898,78.233,37.719)))*43758.5453)-.5;
+            float footprint=scale*max(length(dFdx(vSillLocal)),length(dFdy(vSillLocal)));
+            diffuseColor.rgb*=1.+fleck*.17*(1.-smoothstep(.4,1.4,footprint));
+          }
+        `).replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+          if(vSillOrdinary>.5){
+            if(vSillSurface<1.5)roughnessFactor=.87;
+            else if(vSillSurface<2.5)roughnessFactor=.48;
+            else if(vSillSurface<3.5)roughnessFactor=.42;
+            else if(vSillSurface<4.5)roughnessFactor=.81;
+            else if(vSillSurface<5.5)roughnessFactor=.96;
+            else if(vSillSurface<6.5)roughnessFactor=.67;
+          }
+        `).replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>
+          if(vSillOrdinary>.5 && vSillSurface>1.5&&vSillSurface<2.5)metalnessFactor=.11;
+          if(vSillOrdinary>.5 && vSillSurface>2.5&&vSillSurface<3.5)metalnessFactor=.65;
+        `);
     };
     this.batches=normal.map((cap,i)=>{
-      const mesh=new T.InstancedMesh(windowGeometry(i===1),this.finish,cap);
+      const g=windowGeometry(i===1);
+      g.setAttribute('sillOrdinary',new T.InstancedBufferAttribute(new Uint8Array(cap),1).setUsage(T.DynamicDrawUsage));
+      const mesh=new T.InstancedMesh(g,this.finish,cap);
       mesh.name=i?'Tirana:sill-geraniums':'Tirana:sill-ironwork';
       mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
       mesh.setColorAt(0,this.colour);
@@ -153,10 +187,10 @@ export class WindowSills {
     for(const m of this.batches)m.count=0;
     for(const edge of edges){
       if((eye.x-edge.x)*Math.sin(edge.yaw)+(eye.z-edge.z)*Math.cos(edge.yaw)<=0)continue;
-      for(const sill of edge.sills)if(distance(sill)<limit)this.visible.push(sill);
+      for(const sill of edge.sills)if(distance(sill)<limit)this.visible.push({sill,ordinary:edge.ordinarySurface===true});
     }
-    this.visible.sort((a,b)=>distance(a)-distance(b));
-    for(const p of this.visible){
+    this.visible.sort((a,b)=>distance(a.sill)-distance(b.sill));
+    for(const {sill:p,ordinary} of this.visible){
       const m=this.batches[p.design];
       if(m.count>=caps[p.design])continue;
       this.pose.position.set(p.x,p.y,p.z);
@@ -164,13 +198,14 @@ export class WindowSills {
       this.pose.rotation.y=p.yaw;
       this.pose.updateMatrix();
       m.setColorAt(m.count,this.colour.setHex(p.tint));
+      m.geometry.getAttribute('sillOrdinary').setX(m.count,Number(ordinary));
       m.setMatrixAt(m.count++,this.pose.matrix);
     }
     this.visible.length=0;
     for(const m of this.batches){
       m.visible=m.count>0;
       if(!m.visible)continue;
-      for(const a of [m.instanceMatrix,m.instanceColor])if(a){
+      for(const a of [m.instanceMatrix,m.instanceColor,m.geometry.getAttribute('sillOrdinary') as T.InstancedBufferAttribute])if(a){
         a.clearUpdateRanges();
         a.addUpdateRange(0,m.count*a.itemSize);
         a.needsUpdate=true;

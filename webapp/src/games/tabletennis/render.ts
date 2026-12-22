@@ -6,6 +6,7 @@ import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { loadCharacter } from './assetLoader';
 import { buildArena, FRONT_ROW_RADIUS } from './arena';
 import { buildCompetitionTable } from './competitionTable';
+import { instanceCompetitionEquipment } from './equipmentInstances';
 import { installTonPlayGramArena } from '../shared/tonPlayGramArena.js';
 import { CHARACTERS } from './options';
 import { MatchState, Seat, side, clamp, HALF_LENGTH, HALF_WIDTH, queuedReturn } from './engine';
@@ -201,7 +202,9 @@ export class TableTennisRenderer {
     tableCamera(this.camera, w, h);
   }
   private table() {
-    this.stage.add(buildCompetitionTable());
+    const equipment = buildCompetitionTable();
+    this.stage.add(this.renderer instanceof THREE.WebGLRenderer
+      ? instanceCompetitionEquipment(equipment) : equipment);
   }
   cheer() {
     this.venue?.cheer();
@@ -459,6 +462,7 @@ export class TableTennisRenderer {
     root.traverse((o) => {
       const m = o as THREE.Mesh;
       if (!m.isMesh) return;
+      if (m instanceof THREE.InstancedMesh) m.dispose();
       m.geometry.dispose();
       for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
         for (const v of Object.values(mat))

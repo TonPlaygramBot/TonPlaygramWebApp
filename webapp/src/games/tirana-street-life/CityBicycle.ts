@@ -3,13 +3,30 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 
 // Author one indexed bike in metre units. The vertex mask lets each instance
 // recolour the enamel without tinting the tyres, spokes, lamps or saddle.
+// The extra byte distinguishes the authored materials in the same draw;
+// it does not affect geometry, placements, recoloring, or gameplay.
 export function bicycleFinish() {
   const mat = new T.MeshStandardMaterial({ vertexColors: true, roughness: .54, metalness: .23 });
   mat.onBeforeCompile = shader => {
-    shader.vertexShader = 'attribute float enamel;\n' + shader.vertexShader.replace(
-      '#include <color_vertex>', '#include <color_vertex>\nvColor.rgb = mix(color.rgb, vColor.rgb, enamel);');
+    shader.vertexShader = 'attribute float enamel;\nattribute float cycleFinish;\nvarying float vCycleFinish;\n' + shader.vertexShader.replace(
+      '#include <color_vertex>', '#include <color_vertex>\nvColor.rgb = mix(color.rgb, vColor.rgb, enamel);')
+      .replace('#include <begin_vertex>','#include <begin_vertex>\nvCycleFinish=cycleFinish;');
+    shader.fragmentShader='varying float vCycleFinish;\n'+shader.fragmentShader
+      .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+        if(vCycleFinish>0.5&&vCycleFinish<1.5) roughnessFactor=.94;
+        else if(vCycleFinish>1.5&&vCycleFinish<2.5) roughnessFactor=.31;
+        else if(vCycleFinish>2.5&&vCycleFinish<3.5) roughnessFactor=.64;
+        else if(vCycleFinish>3.5&&vCycleFinish<4.5) roughnessFactor=.81;
+        else if(vCycleFinish>4.5&&vCycleFinish<5.5) roughnessFactor=.36;
+        else if(vCycleFinish>5.5&&vCycleFinish<6.5) roughnessFactor=.44;
+      `).replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>
+        if(vCycleFinish>0.5)metalnessFactor=0.;
+        if(vCycleFinish>1.5&&vCycleFinish<2.5)metalnessFactor=.82;
+        else if(vCycleFinish>2.5&&vCycleFinish<3.5)metalnessFactor=.32;
+        else if(vCycleFinish>4.5&&vCycleFinish<5.5)metalnessFactor=.09;
+      `);
   };
-  mat.customProgramCacheKey = () => 'tirana-city-cycle';
+  mat.customProgramCacheKey = () => 'tirana-city-cycle-finish-v2';
   return mat;
 }
 
@@ -28,6 +45,8 @@ export function cityBicycleGeometry() {
     g.deleteAttribute('uv');
     g.setAttribute('enamel',new T.BufferAttribute(new Float32Array(n).fill(tint===paint ? 1 : 0),1));
     g.setAttribute('color',new T.BufferAttribute(rgb,3));
+    const finish=tint===rubber?1:tint===chrome?2:tint===iron?3:tint===leather?4:tint===paint?5:6;
+    g.setAttribute('cycleFinish',new T.Uint8BufferAttribute(new Uint8Array(n).fill(finish),1));
     parts.push(g.translate(x,y,z));
   }
   function tube(tint:number, r:number, a:XYZ, b:XYZ, sides=6) {

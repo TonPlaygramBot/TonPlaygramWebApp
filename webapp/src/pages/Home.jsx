@@ -4,6 +4,7 @@ import ProjectAchievementsCard from '../components/ProjectAchievementsCard.jsx';
 import HomeGamesCard from '../components/HomeGamesCard.jsx';
 import useAppDownload from '../hooks/useAppDownload.js';
 import { AppDownloadPanel } from '../components/PwaDownloadFrame.jsx';
+import AndroidLauncherDownload from '../components/AndroidLauncherDownload.jsx';
 import ThemePicker from '../components/ThemePicker.jsx';
 import HomeIntroduction from '../components/HomeIntroduction.jsx';
 import WelcomeAirdropPreview from '../components/WelcomeAirdropPreview.jsx';
@@ -113,6 +114,7 @@ export default function Home() {
   return (
     <div className="home-page app-theme-page space-y-4">
       <ThemePicker />
+      <AndroidLauncherDownload showPending />
       <HomeIntroduction />
       <HomeGamesCard downloadStatus={appDownload.status} />
       <HomePresaleStatus />
@@ -403,7 +405,7 @@ export default function Home() {
         <span className="text-teal-200" aria-hidden="true">↗</span>
       </a>
       <PlatformHelpAgentCard />
-      <AppDownloadPanel app={appDownload} />
+      <AppDownloadPanel app={appDownload} showAndroidLauncher={false} />
     </div>
   );
 }
