@@ -38,3 +38,16 @@ test('actual licensed bin loads without extra decoders, fits legacy clearance, a
   expect(CITY_COMPLETION.fixtures.filter(p=>p.kind==='waste_container')).toHaveLength(600);
  }finally{layer.dispose();spy.mockRestore();vi.unstubAllGlobals();}
 });
+
+test('blue paint variant leaves all other embedded GLB buffer views unchanged',async()=>{
+ const original=await readFile(new URL('../../../public/assets/tirana-streets/city-realism/dumpster-detail.glb',import.meta.url));
+ const changed=await readFile(new URL('../../../public'+DUMPSTER_BIN_URL,import.meta.url));
+ function parse(b:Buffer){const n=b.readUInt32LE(12);return {json:JSON.parse(b.toString('utf8',20,20+n)),bin:b.subarray(28+n)};}
+ const a=parse(original),b=parse(changed);
+ const av=a.json.bufferViews,bv=b.json.bufferViews;
+ expect(av.length).toBe(bv.length);
+ const view=(x:typeof a,i:number)=>x.bin.subarray(x.json.bufferViews[i].byteOffset,x.json.bufferViews[i].byteOffset+x.json.bufferViews[i].byteLength);
+ for(let i=0;i<av.length;i++)if(i!==1)expect(view(b,i).equals(view(a,i))).toBe(true);
+ expect(view(b,1).equals(view(a,1))).toBe(false);
+ expect(b.json.accessors).toEqual(a.json.accessors);expect(b.json.meshes).toEqual(a.json.meshes);expect(b.json.materials).toEqual(a.json.materials);expect(b.json.nodes).toEqual(a.json.nodes);
+});

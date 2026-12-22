@@ -1,3 +1,4 @@
+import {cityAltitude} from '../tirana-east/cityTerrain.mjs';
 import {millimetreSoilHalf,missingRequiredSoilDisk,recoverTreeSoilPose,type TreeSoilRecoveryRecord} from './sidewalkTreeSoilRecovery';
 import {
   BufferAttribute, BufferGeometry, DataTexture, LinearFilter, LinearMipmapLinearFilter,
@@ -15,7 +16,7 @@ export type TreePaverFit=readonly [id:string,x:number,z:number,half:number,offse
 export type TreePaverFitCache={version:string;rows:readonly TreePaverFit[]};
 const localOrigin={x:0,z:0};
 const WIDTH=TREE_PAVER_COURSE;
-type SurfaceVertex={point:Point;uv:number[];style:number[]};
+type SurfaceVertex={point:Point;uv:number[];style:number[];altitude:number};
 type Fragment={poly:Point[];vertices:SurfaceVertex[];angle:number};
 type BrickBand={box:Bounds;lengthAxis:0|2};
 export function treePaverBands(root:{x:number;z:number},inner:number):BrickBand[]{
@@ -97,7 +98,7 @@ function clipDonor(g:Surface,box:Bounds,angle:number):Fragment[]{
   const x=p.getX(a),u=p.getX(b),w=p.getX(c),z=p.getZ(a),v=p.getZ(b),s=p.getZ(c);
   if(Math.max(x,u,w)<=box[0]||Math.min(x,u,w)>=box[2]||Math.max(z,v,s)<=box[1]||Math.min(z,v,s)>=box[3])continue;
   const cut=clipSoilPatch([point(a),point(b),point(c)],box);
-  if(cut.length)out.push({poly:cut,angle,vertices:[a,b,c].map(i=>({point:point(i),
+  if(cut.length)out.push({poly:cut,angle,vertices:[a,b,c].map(i=>({point:point(i),altitude:cityAltitude(p.getX(i),p.getZ(i)),
    uv:g.uv?[g.uv.getX(i),g.uv.getY(i)]:[p.getX(i)/3,p.getZ(i)/3],
    style:g.style?[g.style.getX(i),g.style.getY(i)]:[4,127]}))});
  }
@@ -167,7 +168,18 @@ function transformPlacement(p:TreeSoilPlacement){
   bounding(h:number){return h*(Math.abs(c)+Math.abs(s));},
  };
 }
-function emitBand(fragment:Fragment,band:BrickBand,positions:number[],uv:number[],codes:number[],st:number[],world:(q:Point)=>Point){
+// CityRelief samples at newly clipped vertices. A bed must follow the
+// original donor face, not independently sample a different terrain plane.
+// Keep local geometry untouched and apply only this visual projection residual.
+export function treeDonorReliefCorrection(point:Point,vertices:SurfaceVertex[],worldPoint:Point=point){
+ const [a,b,c]=vertices,dx=b.point[0]-a.point[0],dz=b.point[2]-a.point[2],
+  ex=c.point[0]-a.point[0],ez=c.point[2]-a.point[2],det=dx*ez-dz*ex;
+ if(Math.abs(det)<1e-12)return 0;
+ const px=point[0]-a.point[0],pz=point[2]-a.point[2];
+ const wa=(px*ez-pz*ex)/det,wb=(dx*pz-dz*px)/det;
+ return a.altitude*(1-wa-wb)+b.altitude*wa+c.altitude*wb-cityAltitude(worldPoint[0],worldPoint[2]);
+}
+function emitBand(fragment:Fragment,band:BrickBand,positions:number[],uv:number[],codes:number[],st:number[],relief:number[],world:(q:Point)=>Point){
  const points=clipSoilPatch(fragment.poly,band.box);
  if(!points.length)return;
  const [a,b,c]=fragment.vertices;
@@ -179,7 +191,8 @@ function emitBand(fragment:Fragment,band:BrickBand,positions:number[],uv:number[
  eachTrianglePoint(points,q=>{
   const px=q[0]-a.point[0],pz=q[2]-a.point[2];
   const wa=(px*ez-pz*ex)/det,wb=(dx*pz-dz*px)/det,w0=1-wa-wb;
-  positions.push(...world(q));
+  const placed=world(q);positions.push(...placed);
+  relief.push(treeDonorReliefCorrection(q,fragment.vertices,placed));
   uv.push(a.uv[0]*w0+b.uv[0]*wa+c.uv[0]*wb,a.uv[1]*w0+b.uv[1]*wa+c.uv[1]*wb);
   codes.push(a.style[0],a.style[1]*w0+b.style[1]*wa+c.style[1]*wb);
   st.push(units*(q[u]-band.box[bu])/length,(q[v]-band.box[bv])/WIDTH);
@@ -263,6 +276,7 @@ export class SidewalkTreeSoil {
    this.material=new MeshStandardMaterial({map:this.texture,roughness:.97,metalness:0,
     polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
   }
+  this.material.userData.tiranaDonorRelief=true;
   return this.material;
  }
  private affected(cell:string){
@@ -297,7 +311,7 @@ export class SidewalkTreeSoil {
   const cell=this.cells.get(owner);if(!cell)return;
   this.removeMesh(cell);cell.beds=0;cell.sidewalkCenters=0;cell.recovery=[];cell.byReason=this.emptyReasons();
   if(!cell.visible)return;
-  const positions:number[]=[],uv:number[]=[],rim:number[]=[],rimUV:number[]=[],rimCodes:number[]=[],rimSt:number[]=[];
+  const positions:number[]=[],uv:number[]=[],rim:number[]=[],rimUV:number[]=[],rimCodes:number[]=[],rimSt:number[]=[],soilRelief:number[]=[],rimRelief:number[]=[];
   const accepted:Array<{id:string;x:number;z:number;half:number;outer:number;offsetX:number;offsetZ:number;angle:number}>=[];
   for(const root of this.owners.get(owner)??[]){
    const original=root.cells.flatMap(k=>this.cells.get(k)?.fragments.get(root.id)??[]);
@@ -329,11 +343,11 @@ export class SidewalkTreeSoil {
     if(this.createRimMaterial){
      for(const {fragment,poly} of local){
       const bandFragment={...fragment,poly,vertices:fragment.vertices.map(v=>({...v,point:mapping.local(v.point)}))};
-      for(const band of treePaverBands(localOrigin,half))emitBand(bandFragment,band,rim,rimUV,rimCodes,rimSt,mapping.world);
+      for(const band of treePaverBands(localOrigin,half))emitBand(bandFragment,band,rim,rimUV,rimCodes,rimSt,rimRelief,mapping.world);
      }
     }
-    for(const {poly} of local)eachTrianglePoint(clipSoilPatch(poly,inner),q=>{
-     positions.push(...mapping.world(q));uv.push((q[0]+half)/(2*half),(q[2]+half)/(2*half));
+    for(const {poly,fragment} of local)eachTrianglePoint(clipSoilPatch(poly,inner),q=>{
+     const placed=mapping.world(q);positions.push(...placed);soilRelief.push(treeDonorReliefCorrection(placed,fragment.vertices));uv.push((q[0]+half)/(2*half),(q[2]+half)/(2*half));
     });
     cell.beds++;accepted.push({id:root.id,x:root.x,z:root.z,half,outer,offsetX,offsetZ,angle});
     return true;
@@ -382,18 +396,21 @@ export class SidewalkTreeSoil {
   if(!positions.length)return;
   const geometry=new BufferGeometry();
   geometry.setAttribute('position',new BufferAttribute(new Float32Array(positions),3));
-  geometry.setAttribute('uv',new BufferAttribute(new Float32Array(uv),2));geometry.computeVertexNormals();
+  geometry.setAttribute('uv',new BufferAttribute(new Float32Array(uv),2));
+  geometry.setAttribute('tiranaDonorReliefCorrection',new BufferAttribute(new Float32Array(soilRelief),1));geometry.computeVertexNormals();
   const mesh=new Mesh(geometry,this.getMaterial());
   mesh.name='Tirana:sidewalk-only square tree soil';mesh.receiveShadow=true;
   mesh.userData={treeSoilBeds:cell.beds,treeSoilCenters:accepted,rejected:cell.byReason};
   cell.group.add(mesh);cell.mesh=mesh;
   if(rim.length&&this.createRimMaterial){
    this.rimMaterial??=this.createRimMaterial();
+   this.rimMaterial.userData.tiranaDonorRelief=true;
    const g=new BufferGeometry();
    g.setAttribute('position',new BufferAttribute(new Float32Array(rim),3));
    g.setAttribute('uv',new BufferAttribute(new Float32Array(rimUV),2));
    g.setAttribute('corridorMaterial',new BufferAttribute(new Float32Array(rimCodes),2));
-   g.setAttribute('treeBrickUv',new BufferAttribute(new Float32Array(rimSt),2));g.computeVertexNormals();
+   g.setAttribute('treeBrickUv',new BufferAttribute(new Float32Array(rimSt),2));
+   g.setAttribute('tiranaDonorReliefCorrection',new BufferAttribute(new Float32Array(rimRelief),1));g.computeVertexNormals();
    cell.rim=new Mesh(g,this.rimMaterial);cell.rim.name='Tirana:single-course tree bed pavers';
    cell.rim.userData.treeSoilRim=true;cell.rim.receiveShadow=true;
    cell.group.add(cell.rim);

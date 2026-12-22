@@ -163,13 +163,20 @@ export class UrbanSigns {
     this.skin.emissiveIntensity=.15;
     this.skin.userData.environmentLight='street';
     this.skin.userData.nightIntensity=.46;
-    this.skin.customProgramCacheKey=()=> 'tirana-regulatory-enamel-v1';
+    this.skin.customProgramCacheKey=()=> 'tirana-regulatory-enamel-metal-v2';
     this.skin.onBeforeCompile=shader=>{
-      // Reuse the linear print colour already fetched by the diffuse pass.
-      shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>',`
-        float enamel=step(${margin/(2*tile*cols)},abs(vMapUv.x-${metalU}));
-        totalEmissiveRadiance*=diffuseColor.rgb*enamel;
-      `);
+      // Printed enamel keeps the existing lighting and PBR settings.
+      // The same full-width gutter mask applies only to unprinted metal.
+      const metal=`(1.0-step(${margin/(2*tile*cols)},abs(vMapUv.x-${metalU})))`;
+      shader.fragmentShader=shader.fragmentShader
+        .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+          roughnessFactor=mix(roughnessFactor,.72,${metal});`)
+        .replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>
+          metalnessFactor=mix(metalnessFactor,.36,${metal});`)
+        .replace('#include <emissivemap_fragment>',`
+          float enamel=step(${margin/(2*tile*cols)},abs(vMapUv.x-${metalU}));
+          totalEmissiveRadiance*=diffuseColor.rgb*enamel;
+        `);
     };
     kinds.forEach((kind,i)=>{
       const mesh=new T.InstancedMesh(buildSign(kind,i),this.skin,limit);

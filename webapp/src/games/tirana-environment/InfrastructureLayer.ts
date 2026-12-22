@@ -11,6 +11,24 @@ import {WATER_PATHS, BED_LEVEL} from './riverGeometry';
 import {segmentDistance} from '../tiranastreets/shared/streetLayout.mjs';
 import {PEDESTRIAN_RAILS} from './pedestrianRailData.mjs';
 
+/** Painted public furniture is dielectric; the existing bright zinc-coloured
+ * collars retain a metal response. No geometry, colour or placement change. */
+function pedestrianCoat(){
+  const material=new T.MeshStandardMaterial({vertexColors:true,metalness:.42,roughness:.53});
+  // Existing palette separates collars from the darker blue-green coat.
+  // Work in linear vertex colour; the neutral cutoff never changes the art.
+  const zinc='step(.32,vColor.r)';
+  material.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader
+      .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+        roughnessFactor=mix(.67,.43,${zinc});`)
+      .replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>
+        metalnessFactor=mix(.09,.62,${zinc});`);
+  };
+  material.customProgramCacheKey=()=> 'tirana-pedestrian-paint-zinc-v1';
+  return material;
+}
+
 // Both LODs stop at the source endpoints. The rail heads, narrow pickets
 // and zinc collars share one vertex-colour draw per level.
 function pedestrianPanel(close:boolean) {
@@ -146,7 +164,7 @@ export class InfrastructureLayer {
   private mappedGuards:T.InstancedMesh;
   private guardGeometry:T.BufferGeometry;
   private guardSteel=new T.MeshStandardMaterial({color:0x8a9292,metalness:.55,roughness:.47});
-  private pedestrianSteel=new T.MeshStandardMaterial({vertexColors:true,metalness:.42,roughness:.53});
+  private pedestrianSteel=pedestrianCoat();
   private pedestrianBays:T.Matrix4[]=[];
   private pedestrianMeshes:T.InstancedMesh[]=[];
   private dead=false;private last=-Infinity;private tick=0;
