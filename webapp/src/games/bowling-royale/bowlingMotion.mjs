@@ -41,15 +41,15 @@ export function bowlingPinDirection(event, { xScale, zScale }) {
   return { x, z, axisX: z, axisZ: -x };
 }
 
-export function sampleBowlingPinFall(direction, elapsed, fallDuration) {
+export function sampleBowlingPinFall(direction, elapsed, fallDuration, profile=BOWLING_PIN_PROFILE, slideDistance=.43) {
   const t = unit(elapsed / Math.max(.001, fallDuration));
   const angle = 1.53 * t*t*(3 - 2*t);
-  const slide = .43 * (1 - (1-t)**2) * Math.min(1, t*5);
+  const slide = slideDistance * (1 - (1-t)**2) * Math.min(1, t*5);
   const sin = Math.sin(angle), cos = Math.cos(angle);
   // Lift by the precise profile contact height instead of sinking the pin's
   // body into the deck while it rotates around its ground-facing axis.
   let supportHeight = 0;
-  for (const [radius, height] of BOWLING_PIN_PROFILE) {
+  for (const [radius, height] of profile) {
     supportHeight = Math.max(supportHeight, radius*sin - height*cos);
   }
   return {

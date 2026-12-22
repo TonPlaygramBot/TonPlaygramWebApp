@@ -47,7 +47,7 @@ export class CityRenderer extends BaseCityRenderer {
   readonly cityStores=new CityStores();
   constructor(root:HTMLDivElement, {sceneryOnly = false} = {}) {
     super(root, sceneryOnly);
-    this.landscape.lighting.enableAerialLampView();
+    this.enableAerialRoadLighting();
     this.imported.configure(this.renderer);
     this.scene.add(this.imported.group,this.durresRails.group,this.kavajeRail.group);
     const {landmarks,issues}=resolveNativeLandmarks(WORLD);

@@ -2,8 +2,10 @@ import * as T from 'three';
 import {HumanModelLoader} from '../tiranastreets-november/HumanModelLoader';
 import {loadPlayerModelBytes} from '../tiranastreets-november/playerModelBytes.mjs';
 import {selectedPlayerUrl} from '../tiranastreets-november/playerCatalog.mjs';
-import {hideAuthoredPlayerWeapon,normalizePlayableHuman,humanoidBoneGroups,solveHumanoidLimb} from '../tiranastreets-november/street-career/humanoidRig.mjs';
-import {bowlingDeliveryPose} from './bowlingCastMotion.mjs';
+import {hideAuthoredPlayerWeapon,normalizePlayableHuman,humanoidBoneGroups,solveHumanoidLimb,HumanoidLegPose} from '../tiranastreets-november/street-career/humanoidRig.mjs';
+import {BOWLING_VENUE} from './bowlingVenueLayout.mjs';
+import {bowlingTurnWaypoints,createBowlingTurnTravel} from './bowlingTurnMotion.mjs';
+import {bowlingDeliveryPose,BOWLING_CAST_WINDUP_MS} from './bowlingCastMotion.mjs';
 
 const RIVAL='/assets/table-tennis/athlete-male.glb';
 const TEAMMATE='/assets/table-tennis/athlete-female.glb';
@@ -45,26 +47,25 @@ async function importActor(url,renderer,signal){
   }
   const fingers=[...bones].filter(([id])=>/^righthand(?:thumb|index|middle|ring|pinky)[123]$/.test(id)).map(([id,bone])=>({id,bone,rest:bone.quaternion.clone()}));
   idle?.play();
-  return {model,bones,fingers,rotations,mixer,idle,step,root:parsed.scene,state:null,
+  return {model,bones,fingers,rotations,mixer,idle,step,root:parsed.scene,state:null,legPose:new HumanoidLegPose(model,bones),seated:0,
    clips:parsed.animations.map(c=>c.name),
    dispose(){mixer.stopAllAction();mixer.uncacheRoot(parsed.scene);disposeVisual(model);}};
  }catch(error){if(parsed)disposeVisual(parsed.scene);throw error;}finally{loader.dispose();}
 }
 
-export function makeBowlingHumanCast(renderer,scene,onChange,host){
+export function makeBowlingHumanCast(renderer,scene,onChange,host,{onTurnReady=()=>{},reduced=false}={}){
  const owner=new AbortController(),signal=owner.signal;
  const models={hero:null,rival:null,teammate:null};
  let stance={x:0,z:2.3,isAi:false};
- let previous=null;
- const note=document.createElement('small');
- note.setAttribute('role','status');
- Object.assign(note.style,{position:'absolute',right:'8px',bottom:'8px',background:'#071923',color:'#edf8fa',padding:'2px 6px',pointerEvents:'none'});
- host.append(note);
+ let previous=null,travel=null,queuedTurn=null,turnReady=true,initialized=false;
+ const seated={hero:{point:BOWLING_VENUE.heroSeat||[-4.077,.514,6.214],yaw:BOWLING_VENUE.heroSeatYaw??-2.980},rival:{point:BOWLING_VENUE.rivalSeat?.[1]===.514?BOWLING_VENUE.rivalSeat:[-5.221,.514,5.762],yaw:BOWLING_VENUE.rivalSeatYaw??2.226}};
+ const approach=()=>[stance.x-.4,-.04,stance.z+1.83];
+ const active=()=>stance.isAi?'rival':'hero';
+ function readiness(value){if(turnReady!==value){turnReady=value;onTurnReady(value);}}
+
  const tag=(kind,status)=>{
   host.dataset[{hero:'bowlingTuri',rival:'bowlingRival',teammate:'bowlingTeammate'}[kind]]=status;
-  note.textContent=host.dataset.bowlingTuri==='unavailable'?'Modeli i Turit nuk u ngarkua.':host.dataset.bowlingTuri==='loading'?'Po ngarkohet Turi…':'';
-  note.hidden=!note.textContent;
-  onChange();
+  onChange(kind,status);
  };
  const ready=(kind,asset)=>importActor(asset,renderer,signal).then(actor=>{
   if(signal.aborted){actor.dispose();return;}
@@ -91,27 +92,114 @@ export function makeBowlingHumanCast(renderer,scene,onChange,host){
   const head=bones.get('head');if(head&&!idle)head.rotateX(.10);
   model.updateMatrixWorld(true);
  }
- function positionIdle(kind,dt){
-  const {x,z,isAi}=stance;
-  const active=kind==='hero'?!isAi:kind==='rival'&&isAi;
-  if(active)watch(models[kind],x-.47,z+1.79,true,dt);
-  else watch(models[kind],kind==='hero'?-.96:kind==='rival'?-5.15:3.61,kind==='hero'?5.86:kind==='rival'?6.45:5.43,false,dt);
+ const local=new T.Vector3(),worldTarget=new T.Vector3();
+ function resetActor(actor){
+  const {bones,mixer,idle,step}=actor;idle?.stop();step?.stop();
+  for(const [bone,base] of actor.rotations)bone.quaternion.copy(base);
+  for(const f of actor.fingers)f.bone.quaternion.copy(f.rest);
+  mixer.update(0);actor.state='travel';
  }
- function focus(x,z,isAi){stance={x,z,isAi};previous=null;idle();}
- function idle(dt=0){positionIdle('hero',dt);positionIdle('rival',dt);positionIdle('teammate',dt);}
- function arm(actor,pose,blend){
+ function restTarget(actor,x,y,z){
+  local.set(x,y,z).applyAxisAngle(T.Object3D.DEFAULT_UP,actor.model.rotation.y).add(actor.model.position);
+  return worldTarget.copy(local);
+ }
+ function sittingPose(actor,amount,seatTop){
+  const {model,bones}=actor;
+  model.updateMatrixWorld(true);
+  const hips=bones.get('hips').getWorldPosition(point);
+  model.position.y+=(seatTop+.11-hips.y)*amount;
+  model.updateMatrixWorld(true);
+  for(const side of ['left','right']){
+   const sign=Math.sign(actor.legPose.feet.get(side)?.x)||(side==='left'?1:-1);
+   const toe=bones.get(side+'foot'),hand=bones.get(side+'hand'),knee=bones.get(side+'leg');
+   if(toe){
+    toe.getWorldPosition(foot);
+    const target=restTarget(actor,sign*.13,.055-model.position.y,.40);
+    foot.lerp(target,amount);solveHumanoidLimb(model,bones,side,foot,true);
+   }
+   if(hand&&knee){
+    hand.getWorldPosition(foot);knee.getWorldPosition(contact);
+    contact.y+=.10;foot.lerp(contact,amount);
+    solveHumanoidLimb(model,bones,side,foot);
+   }
+  }
+ }
+ function applyTravel(actor,kind,frame){
+  resetActor(actor);actor.model.position.fromArray(frame.pos);actor.model.rotation.set(0,frame.yaw,0);
+  actor.model.updateMatrixWorld(true);
+  if(frame.speed>.05)actor.legPose.update(frame.distance*10,Math.min(2.5,frame.speed*1.4));
+  if(frame.sit>0)sittingPose(actor,frame.sit,seated[kind].point[1]);
+  actor.seated=frame.sit;host.dataset[kind==='hero'?'bowlingHeroPose':'bowlingRivalPose']=frame.sit>.99?'seated':frame.speed>.05?'walking':frame.sit>.01?'sitting':'standing';
+ }
+ function placeSeated(kind){
+   const actor=models[kind],seat=seated[kind];if(!actor)return;
+   applyTravel(actor,kind,{pos:[seat.point[0],-.04,seat.point[2]],yaw:seat.yaw,sit:1,speed:0,distance:0});
+ }
+ function positionIdle(kind,dt){
+  if(travel?.kind===kind)return;
+  const actor=models[kind];if(!actor)return;
+  if(kind===active()){
+    if(travel||queuedTurn)return;
+    watch(actor,stance.x-.47,stance.z+1.79,true,dt);actor.seated=0;
+    host.dataset[kind==='hero'?'bowlingHeroPose':'bowlingRivalPose']='standing';
+  }else if(kind==='hero'||kind==='rival')placeSeated(kind);
+  else watch(actor,3.61,5.43,false,dt);
+ }
+ function startTravel(kind,sitting){
+   const actor=models[kind];if(!actor)return false;
+   const from={pos:actor.model.position.toArray(),yaw:actor.model.rotation.y,sit:actor.seated||0};
+   from.pos[1]=-.04;
+   const seat=seated[kind];
+   const path=bowlingTurnWaypoints(from,seat.point,seat.yaw,approach(),sitting);
+   travel={kind,sitting,path:createBowlingTurnTravel(path)};
+   return true;
+ }
+ function nextTurn(){
+  if(queuedTurn){const incoming=queuedTurn;queuedTurn=null;if(startTravel(incoming,false))return;}
+  travel=null;readiness(true);
+ }
+ function focus(x,z,isAi){
+  const last=active();stance={x,z,isAi};previous=null;
+  const now=active();
+  if(initialized&&last!==now){
+    if(reduced){travel=queuedTurn=null;readiness(true);idle();return;}
+    readiness(false);queuedTurn=now;
+    if(!startTravel(last,true))nextTurn();
+  }
+  initialized=true;idle();
+ }
+ function idle(dt=0){
+  if(travel){
+   const task=travel,actor=models[task.kind];
+   if(!actor){nextTurn();}
+   else {
+    const frame=task.path.step(dt);applyTravel(actor,task.kind,frame);
+    if(frame.done){travel=null;if(task.sitting)nextTurn();else readiness(true);}
+   }
+  }
+  positionIdle('hero',dt);positionIdle('rival',dt);positionIdle('teammate',dt);
+ }
+ function arm(actor,pose,blend,radius){
   const {model,bones}=actor,hand=bones.get('righthand');
   contact.fromArray(pose.wrist);
+  // During the final slide keep the wrist outside the ball envelope.
+  // A target inside the sphere makes the authored fingers cross the shell.
+  if(pose.planted>0){
+   direction.fromArray(pose.ball);
+   contact.sub(direction);
+   if(contact.lengthSq()>1e-6)contact.setLength(T.MathUtils.lerp(contact.length(),Math.max(contact.length(),radius+.16),pose.planted*blend));
+   contact.add(direction);
+  }
   solveHumanoidLimb(model,bones,'right',contact);
   // Point the finger fan at the ball without rolling the authored palm about the wrist.
-  const anchor=bones.get('righthandmiddle1');
+  const anchor=bones.get(radius<.15?'righthandmiddle3':'righthandmiddle1');
   if(anchor&&hand.parent){
    hand.getWorldPosition(point);anchor.getWorldPosition(knuckle);
    direction.fromArray(pose.ball).sub(point);
    if(direction.lengthSq()>1e-6&&knuckle.sub(point).lengthSq()>1e-6){
     hand.getWorldQuaternion(world);hand.parent.getWorldQuaternion(parent);
     world.premultiply(delta.setFromUnitVectors(knuckle.normalize(),direction.normalize()));
-    hand.quaternion.slerp(parent.invert().multiply(world),blend*.74);
+    hand.quaternion.slerp(parent.invert().multiply(world),blend*(radius<.15?T.MathUtils.lerp(.74,.98,pose.planted):.74));
    }
   }
   for(const {id,bone,rest} of actor.fingers){
@@ -124,13 +212,18 @@ export function makeBowlingHumanCast(renderer,scene,onChange,host){
  function pose(elapsed,x,z,radius,isAi,rolling=0,strike=false){
   const actor=isAi?models.rival:models.hero;if(!actor)return null;
   const p=bowlingDeliveryPose(elapsed,x,z,radius);
+  // The regulation-size ball sits lower than the legacy oversized visual.
+  // Lower the lunge and increase forward hip flex only as the foot plants.
+  const metric=T.MathUtils.smoothstep(.29-radius,0,.182);
+  p.body[1]-=.14*metric*p.planted;
+  p.lean+=.17*metric*p.planted;
   const {model,bones,mixer,idle,step}=actor;
   if(actor.state!=='delivery'){idle?.stop();step?.reset().play();actor.state='delivery';}
   for(const [bone,base] of actor.rotations)bone.quaternion.copy(base);
   if(step){step.time=p.gait*step.getClip().duration*.90;mixer.update(0);}
   const settle=T.MathUtils.smoothstep(rolling,0,.72);
   model.position.fromArray(p.body);model.position.y+=.19*settle;
-  model.rotation.set(p.lean*(1-settle),Math.PI,0);
+  model.rotation.set(-p.lean*(1-settle),Math.PI,0);
   bones.get('spine')?.rotateX(.13*p.planted*(1-settle));
   bones.get('head')?.rotateX(-.09*p.planted+.24*settle*(strike?-.65:.25));
   model.updateMatrixWorld(true);
@@ -143,7 +236,18 @@ export function makeBowlingHumanCast(renderer,scene,onChange,host){
    p.wrist[1]+=Math.sin(Math.PI*Math.min(1,rolling/.56))*.65;
    p.wrist[2]-=Math.sin(Math.PI*Math.min(1,rolling/.65))*.25;
   }
-  if(settle<.98)arm(actor,p,1-settle);
+  if(settle<.98)arm(actor,p,1-settle,radius);
+  // Keep the ball at the solved hand throughout the windup. The last part of
+  // the slide blends to the unmodified physics splice instead of snapping.
+  if(rolling===0&&elapsed<BOWLING_CAST_WINDUP_MS){
+   bones.get('righthand').getWorldPosition(point);
+   direction.fromArray(p.ball).sub(point);
+   const fade=1-T.MathUtils.smoothstep(elapsed/BOWLING_CAST_WINDUP_MS,.92,1);
+   if(direction.lengthSq()>1e-6){
+    direction.setLength(T.MathUtils.lerp(direction.length(),radius+.16,fade));
+    point.add(direction);p.ball=[point.x,Math.max(radius,point.y),point.z];
+   }
+  }
   if(strike&&rolling>.72){
    const peak=Math.sin(Math.PI*T.MathUtils.smoothstep(rolling,.72,1.6));
    bones.get('leftarm')?.rotateZ(-peak*.28);
@@ -152,6 +256,6 @@ export function makeBowlingHumanCast(renderer,scene,onChange,host){
   previous=p;host.dataset.bowlingMark=p.phase;
   return p;
  }
- return {focus,idle,pose,hasAuthoredIdle:()=>Object.values(models).some(actor=>actor?.idle),has:isAi=>Boolean(isAi?models.rival:models.hero),current:()=>previous,
-  dispose(){owner.abort();note.remove();for(const actor of Object.values(models))actor?.dispose();delete host.dataset.bowlingTuri;delete host.dataset.bowlingRival;delete host.dataset.bowlingTeammate;delete host.dataset.bowlingMark;}};
+ return {focus,idle,pose,turnReady:()=>turnReady,travelling:()=>Boolean(travel||queuedTurn),hasAuthoredIdle:()=>Object.values(models).some(actor=>actor?.idle),has:isAi=>Boolean(isAi?models.rival:models.hero),current:()=>previous,
+  dispose(){owner.abort();for(const actor of Object.values(models))actor?.dispose();delete host.dataset.bowlingTuri;delete host.dataset.bowlingRival;delete host.dataset.bowlingTeammate;delete host.dataset.bowlingMark;delete host.dataset.bowlingHeroPose;delete host.dataset.bowlingRivalPose;}};
 }

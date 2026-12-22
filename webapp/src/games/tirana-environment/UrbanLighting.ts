@@ -166,9 +166,9 @@ export class UrbanLighting {
   for(const light of this.lights){light.userData.environmentLight='street';light.userData.nightIntensity=night.streetIntensity;this.group.add(light);}
   for(const light of this.shopLights){light.userData.environmentLight='business';light.userData.nightIntensity=night.shopIntensity;this.group.add(light);}
  }
- enableAerialLampView(){
+ enableAerialLampView(asphalt?:T.MeshStandardMaterial){
   if(this.aerial||this.dead)return;
-  this.aerial=new AerialStreetLights(this.near,groundHeight);
+  this.aerial=new AerialStreetLights(this.near,groundHeight,asphalt);
   this.group.add(this.aerial.points);
  }
  updateAerialLampView(camera:T.PerspectiveCamera,seconds:number,battery:boolean,environment:{night?:number;daylight?:number;hour?:number},pixelRatio:number){

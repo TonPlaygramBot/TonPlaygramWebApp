@@ -452,6 +452,7 @@ export class UrbanRoadCells {
  private slopes?:CrossingSlopes;
  private opening?:{district:District;mesh:T.Mesh};
  private asphalt=new T.MeshStandardMaterial({color:0x777b78,roughness:URBAN_ASPHALT.roughness,metalness:URBAN_ASPHALT.metalness});
+ get aerialLightingSurface(){return this.asphalt;}
  private pavement=new T.MeshStandardMaterial({color:0xb5afa3,roughness:.92});
  private textures=new Set<T.Texture>();
  constructor(loadTextures=true,private readonly reviewStreetFinish=false,
