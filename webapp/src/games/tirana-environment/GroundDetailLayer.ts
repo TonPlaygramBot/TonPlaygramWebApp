@@ -11,6 +11,7 @@ import {clipParkSurfaces,parkTrackCuts} from './parkClip.mjs';
 import {isSquarePavingPolygon,SQUARE_CONTACT_STONE_Y} from './squarePavingContact';
 import {skenderbejStoneMask,squareGreenSurfaces,squareWaterCuts} from './squareGreenSurfaces';
 import {cityRoadMasks} from './cityRoadMasks';
+import {WORLD} from '../tiranastreets/shared/world.mjs';
 import {cutChannels} from './riverGeometry';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {seededParkPoints,PAVING_REFERENCES} from './surfaceCore.mjs';
@@ -33,7 +34,12 @@ export class GroundDetailLayer {
     const cutRings=[...CHANNEL_RINGS,...waterCuts,...(world.areas||[]),...(world.buildings||[]).map((b:any)=>b.p),...racingCuts];
     // Clip independently on every host. A coincident edge in one park
     // must never discard all the other ground surfaces in the city.
-    const {polygons:parks,failures}=clipParkSurfaces(world.parks||[],cutRings,world.roads);
+    const {polygons:parkCandidates,failures}=clipParkSurfaces(world.parks||[],cutRings,world.roads);
+    // cityBase() gives each renderer its own array but retains static road objects.
+    // Compare every identity: no edited network or race inherits the common mask.
+    const parks=options.parkFinish==='leafy-lawn'&&!options.track&&options.profile!=='racing'&&(world.roads===WORLD.roads||Array.isArray(world.roads)&&world.roads.length===WORLD.roads.length&&world.roads.every((r:any,i:number)=>r===WORLD.roads[i]))
+      ?parkCandidates.flatMap((p,i)=>{try{return cityRoadMasks().grass(p);}catch(e){errors.push('Park pavement mask failed: '+i+' '+String(e));return [p];}})
+      :parkCandidates;
     for(const failure of failures)errors.push(`Park ${failure.index+1} clipping failed: ${failure.message}`);
     const make=(polygon:Polygon,y:number)=>{const shape=new T.Shape(polygon[0].map(p=>new T.Vector2(p[0],-p[1])));for(const h of polygon.slice(1))shape.holes.push(new T.Path(h.map(p=>new T.Vector2(p[0],-p[1]))));const geo=new T.ShapeGeometry(shape).rotateX(-Math.PI/2).translate(0,y,0),pos=geo.getAttribute('position'),uv=geo.getAttribute('uv');for(let i=0;i<pos.count;i++)uv.setXY(i,pos.getX(i)/6,pos.getZ(i)/6);return geo;};
     const grass=new T.MeshStandardMaterial({color:'#83916c',roughness:1,polygonOffset:true,polygonOffsetFactor:-1});
