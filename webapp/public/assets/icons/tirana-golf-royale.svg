@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 380" role="img" aria-label="Golf Royale">
+  <defs>
+   <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#234036"/><stop offset="1" stop-color="#5d6850"/></linearGradient>
+   <linearGradient id="land" x2="1" y2="1"><stop stop-color="#657f43"/><stop offset="1" stop-color="#22392b"/></linearGradient>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h600v380H0z"/>
+  <circle fill="#dbbc78" cx="456" cy="104" r="42"/>
+  <path fill="#73907b" d="m0 238 114-92 63 42 129-110 120 119 73-87 101 111v159H0z"/>
+  <path fill="#263e36" d="M0 242c120-75 151-60 269-40 108 18 182 9 331-24v202H0z"/>
+  <path fill="url(#land)" d="M0 285c133-35 182-47 306-50 69-2 139-17 294-42v187H0z"/>
+  <path fill="none" stroke="#a9a86a" opacity=".5" stroke-width="21" d="M158 380q90-122 262-130"/>
+  <path fill="#e6d0a2" d="M378 248h5v-73h-5zm5-73v29l45-14z"/>
+  <ellipse fill="#192920" cx="380" cy="249" rx="14" ry="5"/>
+  <circle fill="#f6f2d8" cx="217" cy="341" r="11"/>
+  <text x="38" y="65" fill="#e6ce97" font-family="system-ui,sans-serif" font-size="16" letter-spacing="4">TONPLAYGRAM SPORT</text>
+  <text x="35" y="137" fill="#fcf1d2" font-family="Georgia,serif" font-size="61">Golf Royale</text>
+  <text x="40" y="163" fill="#e6ce97" font-family="system-ui,sans-serif" font-size="12" letter-spacing="4">TIRANA</text>
+</svg>

@@ -47,7 +47,8 @@ class RuntimeBoundary extends Component {
 /** An adapter registers only modes that its runtime actually implements.
  * Render receives {gameId, mode, onExit}. Absence means no start control.
  */
-function LobbyScreen({ lobby, adapters = {}, onClose }) {
+function LobbyScreen({ lobby, adapters = {}, onClose, presentation = 'private' }) {
+  const publicLobby = presentation === 'public';
   const [selection, setSelection] = useState(null);
   const active = selection && Object.prototype.hasOwnProperty.call(adapters, selection)
     ? adapters[selection]
@@ -70,7 +71,7 @@ function LobbyScreen({ lobby, adapters = {}, onClose }) {
       <header className="rrl-header">
         {typeof onClose === 'function' && <button className="rrl-back" type="button" onClick={onClose} aria-label="Back to game selection">‹</button>}
         <span className="rrl-eyebrow">TONPLAYGRAM <b>ARENA</b></span>
-        <span className="rrl-preview">PRIVATE REVIEW</span>
+        {!publicLobby && <span className="rrl-preview">PRIVATE REVIEW</span>}
       </header>
       <section className="rrl-hero">
         <div className="rrl-intro">
@@ -89,7 +90,7 @@ function LobbyScreen({ lobby, adapters = {}, onClose }) {
             return (
               <li key={mode.id} className={unlocked ? 'rrl-mode rrl-mode--ready' : 'rrl-mode'}>
                 <span className="rrl-index" aria-hidden="true">{mode.icon}</span>
-                <div><h3>{mode.name}</h3><p>{mode.id === 'ai' ? lobby.ai : mode.description}</p></div>
+                <div><h3>{mode.name}</h3><p>{mode.id === 'ai' ? (publicLobby ? 'Play a local ten-pin match with no account. Internet is needed to load the game.' : lobby.ai) : mode.description}</p></div>
                 {unlocked
                   ? <button type="button" onClick={() => setSelection(mode.id)} aria-label={'Play ' + mode.name}>Play <span aria-hidden="true">›</span></button>
                   : <span className="rrl-unavailable">Not available</span>}
@@ -98,7 +99,7 @@ function LobbyScreen({ lobby, adapters = {}, onClose }) {
           })}
         </ul>
       </section>
-      <footer><span>TEST BUILD</span><span>NO STAKES · NO ACCOUNT ACTIONS</span></footer>
+      <footer>{!publicLobby && <span>TEST BUILD</span>}<span>NO STAKES · NO ACCOUNT ACTIONS</span></footer>
     </main>
   );
 }

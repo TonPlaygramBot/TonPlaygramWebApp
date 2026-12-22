@@ -38,3 +38,5 @@
 .bowg-launch-mark{position:absolute;bottom:9%;left:50%;transform:translateX(-50%);display:grid;place-items:center;width:36px;height:36px;box-sizing:border-box;border:1px solid #a3e3d9;border-radius:50%;background:#102530ed;color:#a3e3d9;font-size:21px;font-weight:850;pointer-events:none}
 .bowg-gesture-help{margin:0;color:#b5cfd4;text-align:center;font-size:12px;line-height:1.4}
 @media (orientation:landscape) and (max-height:500px){.bowg{gap:5px;padding-top:max(5px,env(safe-area-inset-top));padding-bottom:max(5px,env(safe-area-inset-bottom))}.bowg-floor{min-height:175px;height:calc(100svh - 144px)}.bowg-controls{padding:4px 6px}.bowg-launch-mark{bottom:6%}}
+
+.bowg .bowg-sound{flex:0 0 44px;width:44px;height:44px;border-radius:12px;border:1px solid #345460;background:#132936;font-size:20px;padding:0}.bowg .bowg-sound[aria-pressed=true]{opacity:.68}

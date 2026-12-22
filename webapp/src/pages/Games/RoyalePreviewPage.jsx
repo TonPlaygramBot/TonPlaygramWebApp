@@ -21,7 +21,7 @@ export default function RoyalePreviewPage({ gameId }) {
   return <div className="royale-preview-page">
     <GameRouteBoundary>
       <Suspense fallback={<p role="status">Loading game…</p>}>
-        <PrivateRoyaleLobby gameId={gameId} adapters={adapters[gameId]} onClose={close} />
+        <PrivateRoyaleLobby gameId={gameId} adapters={adapters[gameId]} onClose={close} presentation="public" />
       </Suspense>
     </GameRouteBoundary>
   </div>;

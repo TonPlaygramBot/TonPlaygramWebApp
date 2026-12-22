@@ -976,6 +976,9 @@ export class CityRenderer {
     this.manualUntil = this.clock + 2.8;
   }
   setFirstPerson(enabled: boolean) { this.firstPerson = enabled; this.pitch = enabled ? 0 : 0.32; }
+  protected enableAerialRoadLighting() {
+    this.landscape.lighting.enableAerialLampView(this.urbanRoads.aerialLightingSurface);
+  }
   raisedPavingAt(x: number, z: number) { return this.urbanRoads.raisedPavingAt(x, z); }
   /** Optional local presentation seams; the default renderer keeps its contract. */
   protected presentLocalPlayer(_actor: Actor, _state: State, _id: string, _dt: number) { return false; }

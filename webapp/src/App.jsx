@@ -40,6 +40,7 @@ import useNativePushNotifications from './hooks/useNativePushNotifications.js';
 import { BOT_USERNAME } from './utils/constants.js';
 import { isTelegramWebView } from './utils/telegram.js';
 import { applyAppTheme, getStoredTheme } from './utils/appTheme.js';
+import { GOLF_PREVIEW_ENABLED, GOLF_PREVIEW_PATH } from './config/golfPreviewRelease.mjs';
 
 applyAppTheme(getStoredTheme());
 
@@ -52,6 +53,9 @@ const SnakeMultiplayer = React.lazy(
 const SnakeResults = React.lazy(() => import('./pages/Games/SnakeResults.jsx'));
 const Lobby = React.lazy(() => import('./pages/Games/Lobby.jsx'));
 const Games = React.lazy(() => import('./pages/Games.jsx'));
+const GolfRoyalePreviewPage = GOLF_PREVIEW_ENABLED
+  ? React.lazy(() => import('./pages/Games/GolfRoyalePreviewPage.jsx'))
+  : null;
 const RoyalePreviewPage = ROYALE_PREVIEW_GAMES.some(({ id }) => royalePreviewEnabled(id))
   ? React.lazy(() => import('./pages/Games/RoyalePreviewPage.jsx'))
   : null;
@@ -228,6 +232,7 @@ export default function App() {
                 element={<MiningTransactions />}
               />
               <Route path="/games" element={<Games />} />
+              <Route path={GOLF_PREVIEW_PATH} element={GolfRoyalePreviewPage ? <GolfRoyalePreviewPage /> : <Navigate to="/games" replace />} />
               {ROYALE_PREVIEW_GAMES.map(({ id, route }) => (
                 <Route key={id} path={route} element={
                   RoyalePreviewPage && royalePreviewEnabled(id)

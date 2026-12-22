@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {AerialRoadLightmap} from './AerialRoadLightmap';
 
 type Lamp = {x:number;z:number;yaw:number;height:number;style:string};
 type Nearby = (viewer:{x:number;z:number}, radius:number, limit:number)=>Lamp[];
@@ -48,7 +49,9 @@ export class AerialStreetLights {
   private lastTime=-Infinity;
   private lastBattery?:boolean;
   private ground=new Map<Lamp,number>();
-  constructor(private nearby:Nearby, private heightAt:(x:number,z:number)=>number){
+  private readonly roadLightmap?: AerialRoadLightmap;
+  constructor(private nearby:Nearby, private heightAt:(x:number,z:number)=>number, asphalt?:T.MeshStandardMaterial){
+    if(asphalt)this.roadLightmap=new AerialRoadLightmap(asphalt);
     this.geometry.setAttribute('position',this.positions);
     this.geometry.setDrawRange(0,0);
     this.points.name='Tirana: aerial street-lamp visibility';
@@ -59,6 +62,7 @@ export class AerialStreetLights {
     const {x,y,z}=camera.position;
     const above=y-this.heightAt(x,z);
     const strength=street*T.MathUtils.smoothstep(above,AERIAL_ENTRY,AERIAL_FULL)*.88;
+    this.roadLightmap?.setStrength(strength);
     if(!(strength>.002)){
       this.points.visible=false;
       return;
@@ -93,6 +97,7 @@ export class AerialStreetLights {
         const reach=crown?0:1.35;
         this.positions.setXYZ(i,lamp.x+Math.cos(lamp.yaw)*reach,y0+(lamp.height||6.4)+(crown?.42:.055),lamp.z-Math.sin(lamp.yaw)*reach);
       }
+      this.roadLightmap?.rebuild(this.center,selected,count);
       this.geometry.setDrawRange(0,count);
       if(count){
         this.positions.clearUpdateRanges();
@@ -104,6 +109,7 @@ export class AerialStreetLights {
   }
   dispose(){
     this.points.removeFromParent();
+    this.roadLightmap?.dispose();
     this.geometry.dispose();this.material.dispose();this.ground.clear();
   }
 }
