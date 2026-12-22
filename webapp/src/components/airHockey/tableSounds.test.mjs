@@ -69,3 +69,13 @@ test('the actual post handler keeps visual feedback while muted or waiting for a
     assert.equal(timer, 900);
   }
 });
+
+test('runtime dispatches the existing post feedback exactly once without scoring or ordinary rail sound', () => {
+ const source=readFileSync(new URL('../AirHockey3D.jsx', import.meta.url),'utf8');
+ const branch=source.match(/\} else if \(railContact === 'post'\) \{([\s\S]*?)\} else if \(railContact === 'rail'\) \{([\s\S]*?)\}/);
+ assert.ok(branch,'post and rail contacts must dispatch separately in runtime');
+ let post=0,hit=0;
+ const dispatch=new Function('railContact','playPost','playHit',`if(false){}else if(railContact==='post'){${branch[1]}}else if(railContact==='rail'){${branch[2]}}`);
+ dispatch('post',()=>post++,()=>hit++);assert.equal(post,1);assert.equal(hit,0);
+ dispatch('rail',()=>post++,()=>hit++);assert.equal(post,1);assert.equal(hit,1);
+});

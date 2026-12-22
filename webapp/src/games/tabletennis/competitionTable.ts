@@ -8,6 +8,12 @@ const NET_TOP = TABLE_HEIGHT + NET_HEIGHT;
 const POST_OUTSIDE = HALF_WIDTH + NET_POST_OUTSIDE;
 const POST_WIDTH = 0.022;
 const BOARD_THICKNESS = 0.025;
+const APRON_HEIGHT = 0.051;
+const FOOT_HEIGHT = 0.031;
+// Slightly inset the leg ends into the apron so the frame is supported,
+// even when depth precision is reduced on mobile.
+const LEG_TOP = TABLE_HEIGHT - BOARD_THICKNESS - APRON_HEIGHT + 0.003;
+const LEG_HEIGHT = LEG_TOP - FOOT_HEIGHT;
 const LINE_WIDTH = 0.02;
 const CENTRE_WIDTH = 0.003;
 const NET_TAPE = 0.012;
@@ -87,14 +93,14 @@ export function buildCompetitionTable() {
   };
   box('Matte playing bed', 2 * HALF_WIDTH, BOARD_THICKNESS, 2 * HALF_LENGTH,
     0, TABLE_HEIGHT - BOARD_THICKNESS / 2, 0, surface);
-  box('Inset structural apron', 2 * HALF_WIDTH - 0.026, 0.051, 2 * HALF_LENGTH - 0.03,
-    0, TABLE_HEIGHT - BOARD_THICKNESS - 0.051 / 2, 0, apron);
+  box('Inset structural apron', 2 * HALF_WIDTH - 0.026, APRON_HEIGHT, 2 * HALF_LENGTH - 0.03,
+    0, TABLE_HEIGHT - BOARD_THICKNESS - APRON_HEIGHT / 2, 0, apron);
   for (const sign of [-1, 1]) {
     paint('20 mm sideline', LINE_WIDTH, 2 * HALF_LENGTH, sign * (HALF_WIDTH - LINE_WIDTH / 2), 0);
     paint('20 mm end line', 2 * (HALF_WIDTH - LINE_WIDTH), LINE_WIDTH, 0, sign * (HALF_LENGTH - LINE_WIDTH / 2));
     for (const x of [-0.57, 0.57]) {
-      box('Powder-coated table leg', 0.057, 0.64, 0.059, x, 0.351, sign * 0.93, apron);
-      box('Rubber levelling foot', 0.091, 0.031, 0.083, x, 0.0155, sign * 0.93, rubber);
+      box('Powder-coated table leg', 0.057, LEG_HEIGHT, 0.059, x, FOOT_HEIGHT + LEG_HEIGHT / 2, sign * 0.93, apron);
+      box('Rubber levelling foot', 0.091, FOOT_HEIGHT, 0.083, x, FOOT_HEIGHT / 2, sign * 0.93, rubber);
     }
     box('Cross brace', 1.16, 0.036, 0.042, 0, 0.25, sign * 0.93, alloy);
     box('Net post', POST_WIDTH, NET_HEIGHT + 0.043, 0.026,

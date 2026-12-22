@@ -4,7 +4,7 @@ import type {StreetDetailOptions} from '../tirana-street-detail/StreetDetailLaye
 import {MAPPED_PARKS,type MappedAmenity} from './mappedAmenitiesCore.mjs';
 import {nearbyIndex} from '../tirana-street-life/streetModels.mjs';
 import {PARK_FITTINGS} from './parkFittings.mjs';
-import {parkGeometry,type ParkKit} from './parkEquipment';
+import {finishParkEquipmentMaterial,parkGeometry,type ParkKit} from './parkEquipment';
 
 type Site=MappedAmenity & {kit:ParkKit; yaw:number; radius:number; tint:number};
 type Viewer={x:number;z:number};
@@ -17,7 +17,7 @@ export class MappedParkLife {
   readonly group=new T.Group();
   readonly sites:Site[]=[];
   private batches=new Map<ParkKit,T.InstancedMesh>();
-  private material=new T.MeshStandardMaterial({vertexColors:true,roughness:.76});
+  private material=finishParkEquipmentMaterial(new T.MeshStandardMaterial({vertexColors:true,roughness:.76}));
   private near:(viewer:Viewer,radius:number,limit:number)=>Site[];
   private matrix=new T.Matrix4();
   private color=new T.Color();

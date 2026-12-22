@@ -11,6 +11,7 @@ type Rig = {
   floorY: number;
   authored: boolean;
   grip?: ReturnType<typeof bindRacketGrip>;
+  servePalm?: { center: THREE.Vector3; normal: THREE.Vector3 };
   contact?: { at:number; wing:number; height:number; spin:number; serve:boolean; across:number; ahead:number };
 };
 const vec = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -322,6 +323,36 @@ function limb(
   aimBone(rig, names[1], names[2], target);
 }
 
+// Rotate the actual forearm around its longitudinal axis for the underhand
+// toss, instead of twisting the wrist 180 degrees. The wrist position and
+// elbow IK are retained. Palm normal is left-hand anatomical forward × across.
+function servePalmPose(rig: Rig, weight: number) {
+  const elbow = rig.bones.get('lowerarm_l');
+  const wrist = rig.bones.get('hand_l');
+  const index = rig.bones.get('index_01_l');
+  const pinky = rig.bones.get('pinky_01_l');
+  const middle = rig.bones.get('middle_01_l');
+  if (!elbow?.parent || !wrist || !index || !middle || !pinky) return;
+  const origin = wrist.getWorldPosition(vec());
+  const axis = origin.clone().sub(elbow.getWorldPosition(vec())).normalize();
+  const palmCenter = () => middle.getWorldPosition(vec()).lerp(origin,.40);
+  const palmNormal = () => vec().crossVectors(
+    middle.getWorldPosition(vec()).sub(origin),
+    index.getWorldPosition(vec()).sub(pinky.getWorldPosition(vec()))
+  ).normalize();
+  const normal = palmNormal();
+  const from = normal.clone().addScaledVector(axis,-normal.dot(axis)).normalize();
+  const up = vec(0,1,0);
+  const to = up.clone().addScaledVector(axis,-up.dot(axis)).normalize();
+  if (from.lengthSq() < .5 || to.lengthSq() < .5) return;
+  const angle = Math.atan2(axis.dot(vec().crossVectors(from,to)),from.dot(to));
+  const roll = new THREE.Quaternion().setFromAxisAngle(axis,angle*weight);
+  const worldQ = elbow.getWorldQuaternion(new THREE.Quaternion());
+  elbow.quaternion.copy(elbow.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(roll.multiply(worldQ)));
+  elbow.updateWorldMatrix(false,true);
+  rig.servePalm = {center:palmCenter(), normal:palmNormal()};
+}
+
 /** Racket preparation and ball follow the same release from the left hand. */
 export function holdOffset(state: MatchState) {
   if(state.phase==='serve')return .43;
@@ -550,7 +581,14 @@ export function poseAthlete(
     1.12+step*.06-follow*.17+shift.y,
     .34+loading*.17+shift.z
   );
-  if (serving) offHand.set(.12+holdOffset(state)*.7,1.18+Math.min(.8,lift*1.21),.31);
+  if (serving) {
+    const release = toss ? state.time-state.phaseAt : 0;
+    // After the ball leaves the palm, let the lifting hand lag below
+    // the toss rather than overtaking it through the ball.
+    const lag = toss && rig.authored ? .27*THREE.MathUtils.smoothstep(release,.04,.12)*
+      (1-THREE.MathUtils.smoothstep(release,.22,.34)) : 0;
+    offHand.set(.12+holdOffset(state)*.7,1.18+Math.min(.8,lift*1.21)-lag,.31);
+  }
   else if (supportWeight > 0) offHand.lerp(
     wrist.clone().addScaledVector(direction, .105),
     supportWeight
@@ -562,6 +600,11 @@ export function poseAthlete(
     pole(1, -0.4, 0)
   );
   // Wrap the fingers around the grip instead of leaving a flat open hand.
+  rig.servePalm = undefined;
+  if (serving && rig.authored) {
+    const rollWeight = toss ? 1-THREE.MathUtils.smoothstep(state.time-state.phaseAt,.12,.30) : 1;
+    if (rollWeight>0) servePalmPose(rig,rollWeight);
+  }
   if (rig.grip) rig.grip.close(root);
   else
     for (const finger of ['index', 'middle', 'ring', 'pinky'])

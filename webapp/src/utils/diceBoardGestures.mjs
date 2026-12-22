@@ -10,6 +10,10 @@ export function bindDiceBoardGestures(canvas, {
   const contacts = new Map();
   let press = null;
   let looking = false;
+  const layoutBounds = () => {
+    const { left, top, right, bottom } = canvas.getBoundingClientRect();
+    return [left, top, right, bottom];
+  };
 
   function stopLook() {
     if (looking) endLook();
@@ -35,6 +39,7 @@ export function bindDiceBoardGestures(canvas, {
       if (event.isPrimary === false) return;
       press = {
         x, y, time: event.timeStamp, overhead: overhead(), context: tapContext(),
+        bounds: layoutBounds(),
         slop: pointerType === 'touch' ? 12 : 5
       };
     } else {
@@ -88,6 +93,9 @@ export function bindDiceBoardGestures(canvas, {
         candidate.context == null || candidate.context !== tapContext() ||
         event.timeStamp - candidate.time > 420 ||
         Math.hypot(event.clientX - candidate.x, event.clientY - candidate.y) > candidate.slop) return;
+    // Rotation or a WebView inset change can reproject a different die/token
+    // beneath the same finger before the browser emits a resize event.
+    if (layoutBounds().some((value, index) => Math.abs(value - candidate.bounds[index]) > 0.5)) return;
     const rect = canvas.getBoundingClientRect();
     if (event.clientX < rect.left || event.clientX >= rect.right ||
         event.clientY < rect.top || event.clientY >= rect.bottom) return;
@@ -116,6 +124,7 @@ export function bindDiceBoardGestures(canvas, {
   win.addEventListener('pointerup', up, capture);
   win.addEventListener('pointercancel', interrupt, capture);
   win.addEventListener('blur', cancel);
+  win.addEventListener('resize', cancel);
   win.addEventListener('pagehide', cancel);
   doc.addEventListener('visibilitychange', visibility);
 
@@ -131,6 +140,7 @@ export function bindDiceBoardGestures(canvas, {
       win.removeEventListener('pointerup', up, capture);
       win.removeEventListener('pointercancel', interrupt, capture);
       win.removeEventListener('blur', cancel);
+      win.removeEventListener('resize', cancel);
       win.removeEventListener('pagehide', cancel);
       doc.removeEventListener('visibilitychange', visibility);
     }

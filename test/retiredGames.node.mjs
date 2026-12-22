@@ -4,7 +4,7 @@ import games from '../webapp/src/config/gamesCatalog.js';
 import { validateSeatTableRequest } from '../bot/config/onlineGamePolicy.js';
 
 test('retired games cannot be discovered or start new stake reservations', () => {
-  for (const slug of ['royallanes','tavullbattleroyal','backgammon']) {
+  for (const slug of ['royallanes','tavullbattleroyal','backgammon','bowling-royale','bowlingroyale','bowlingroyal','bowling']) {
     assert.equal(games.some(game=>game.slug===slug),false);
     const result=validateSeatTableRequest({gameType:slug,maxPlayers:2,stake:100,matchMeta:{mode:'online',token:'TPG',format:'tenpin'}});
     assert.equal(result.ok,false,slug);

@@ -9,7 +9,7 @@ import { createArenaFramePacer } from '../../games/shared/arenaFramePacer.js';
 import { pokerReadout } from '../../games/shared/arenaReadout.js';
 import { finishTexasControlTap, movedOffTexasControl } from './texasControlTap.mjs';
 import { createTurnSeatFocus, facePokerSeat } from './shared/turnSeatFocus.js';
-import { texasShowdownCardKey, texasShowdownSeats } from './shared/texasShowdown.js';
+import { createTexasShowdownVisualLedger, texasShowdownCardKey, texasShowdownSeats } from './shared/texasShowdown.js';
 import { advanceTexasContactSound, queueTexasContactSound } from './shared/texasSeatAssets.js';
 import { createTexasTuriSeat } from './shared/texasTuriSeat.js';
 import { createTexasOpponents, runTexasCharacterPoseAction } from './shared/texasOpponents.js';
@@ -4018,6 +4018,7 @@ function TexasHoldemArena({ search, onSceneError }) {
           presentation.advance?.(time, reducedMotion?.matches);
         }
         three.chipFactory.update(deltaSeconds, time);
+        if (gameStateRef.current?.stage === 'showdown') presentation.flushArrivals?.();
         for (const seat of seatGroups) {
           updateTexasCardPeek(seat, time, reducedMotion?.matches);
           advanceTexasContactSound(seat, time, playSound);
@@ -4160,6 +4161,7 @@ function TexasHoldemArena({ search, onSceneError }) {
       showdownAnimationRef.current.startingChips = {};
       showdownAnimationRef.current.award = null;
       showdownAnimationRef.current.advance = null;
+      showdownAnimationRef.current.flushArrivals = null;
       showdownAnimationRef.current.point = null;
       chipFactory.cancelTransfers();
       potDisplayRef.current = 0;
@@ -4251,7 +4253,9 @@ function TexasHoldemArena({ search, onSceneError }) {
       const effectiveStarting = Number.isFinite(storedStarting) ? storedStarting : baseStarting;
       const shouldHoldChips = state.showdown &&
         (seatPendingValue > 0 || (enteringShowdown && (player.winnings ?? 0) > 0));
-      const displayChips = shouldHoldChips ? Math.max(0, effectiveStarting) : chipsAmount;
+      const displayChips = shouldHoldChips
+        ? Math.max(0, Number.isFinite(storedStarting) ? chipsAmount - seatPendingValue : effectiveStarting)
+        : chipsAmount;
       seat.chipStack.visible = !seat.isHuman || !three.raiseControls?.group.visible;
       chipFactory.setAmount(seat.chipStack, displayChips, { mode: 'scatter', layout: seat.railLayout });
 
@@ -4461,6 +4465,7 @@ function TexasHoldemArena({ search, onSceneError }) {
     if (gameState.stage !== 'showdown') {
       showdownAnimationRef.current.active = false;
       showdownAnimationRef.current.advance = null;
+      showdownAnimationRef.current.flushArrivals = null;
       return;
     }
     const three = threeRef.current;
@@ -4487,28 +4492,31 @@ function TexasHoldemArena({ search, onSceneError }) {
     }
 
     const startingChips = {};
-    const seatPending = {};
+    const ledger = createTexasShowdownVisualLedger(awards);
+    const seatPending = ledger.pending;
     const seatTargets = {};
     awards.forEach(({ seat, amount }) => {
       const player = gameState.players[seat];
-      seatPending[seat] = amount;
       seatTargets[seat] = Math.max(0, Math.round(player.chips ?? 0));
       startingChips[seat] = Math.max(0, seatTargets[seat] - Math.round(player.winnings ?? amount));
     });
     Object.assign(presentation, { active: true, seatPending, startingChips, pendingValue: totalPot });
     const motion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
-    const settle = (award, value) => {
-      presentation.pendingValue = Math.max(0, presentation.pendingValue - value);
-      presentation.seatPending[award.seat] = Math.max(0, presentation.seatPending[award.seat] - value);
-      if (!presentation.seatPending[award.seat]) {
-        const seat = seatGroups[award.seat];
-        chipFactory.setAmount(seat.chipStack, seatTargets[award.seat], {
-          mode: 'scatter',
-          layout: seat.railLayout
+    // Batch arrivals to at most one rack rebuild per seat per rendered frame.
+    const dirtySeats = new Set();
+    presentation.flushArrivals = () => {
+      dirtySeats.forEach(index => {
+        const seat = seatGroups[index];
+        chipFactory.setAmount(seat.chipStack, Math.max(0, seatTargets[index] - seatPending[index]), {
+          mode: 'scatter', layout: seat.railLayout
         });
-      }
-      paintPot(presentation.pendingValue);
-      presentation.active = presentation.pendingValue > 0;
+      });
+      dirtySeats.clear();
+    };
+    const settle = (award, value) => {
+      if (ledger.land(award.seat, value)) dirtySeats.add(award.seat);
+      presentation.pendingValue = ledger.outstanding;
+      presentation.active = ledger.outstanding > 0;
     };
     const surfaceY = three.tableInfo?.surfaceY ?? TABLE_HEIGHT;
     presentation.board = [0, 4].flatMap((idx) => [-1, 1].map((side) =>
@@ -4531,7 +4539,11 @@ function TexasHoldemArena({ search, onSceneError }) {
         if (presentation.active) {
           chipFactory.cancelTransfers();
           presentation.point = null;
-          awards.forEach((award) => settle(award, presentation.seatPending[award.seat] ?? 0));
+          ledger.finishImmediately();
+          awards.forEach((award) => dirtySeats.add(award.seat));
+          presentation.pendingValue = 0;
+          presentation.active = false;
+          paintPot(0);
         }
       }
       let startAt = firstFlightAt + next * 1040;
@@ -4543,7 +4555,13 @@ function TexasHoldemArena({ search, onSceneError }) {
           continue;
         }
         const seat = seatGroups[award.seat];
-        chipFactory.animateTransfer(award.amount, {
+        const flyingAmount = ledger.launch(award.seat);
+        if (!flyingAmount) {
+          startAt = firstFlightAt + next * 1040;
+          continue;
+        }
+        paintPot(ledger.resting);
+        chipFactory.animateTransfer(flyingAmount, {
           scene: arenaGroup,
           start: potStack.position,
           mid: seat.betAnchor,
@@ -4564,7 +4582,10 @@ function TexasHoldemArena({ search, onSceneError }) {
         startAt = firstFlightAt + next * 1040;
       }
     };
-    if (motion?.matches) presentation.advance(performance.now(), true);
+    if (motion?.matches) {
+      presentation.advance(performance.now(), true);
+      presentation.flushArrivals();
+    }
   }, [gameState, sceneReady]);
 
   useEffect(() => {

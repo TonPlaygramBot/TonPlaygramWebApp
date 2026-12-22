@@ -68,10 +68,10 @@ it('ignores a secondary mouse button or unrelated release and leaves pinch captu
   expect(callbacks.tap).not.toHaveBeenCalled();
 });
 
-it.each(['blur', 'pointercancel', 'lostpointercapture', 'hidden', 'unmount'])(
+it.each(['blur', 'resize', 'webglcontextlost', 'pointercancel', 'lostpointercapture', 'hidden', 'unmount'])(
   'cancels on %s and never activates a tile on a late release', reason => {
     send('pointerdown');
-    if (reason === 'blur') window.dispatchEvent(new Event('blur'));
+    if (reason === 'blur' || reason === 'resize') window.dispatchEvent(new Event(reason));
     else if (reason === 'hidden') {
       vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
       document.dispatchEvent(new Event('visibilitychange'));
@@ -89,3 +89,32 @@ it.each(['blur', 'pointercancel', 'lostpointercapture', 'hidden', 'unmount'])(
     expect(callbacks.tap).not.toHaveBeenCalled();
   }
 );
+
+
+it('rejects a press spanning an inset or canvas re-layout even before a resize event', () => {
+  let bounds = { left: 0, top: 0, right: 390, bottom: 844 };
+  vi.spyOn(canvas, 'getBoundingClientRect').mockImplementation(() => bounds);
+  send('pointerdown');
+  bounds = { ...bounds, left: 12, right: 402 };
+  send('pointerup');
+  expect(callbacks.tap).not.toHaveBeenCalled();
+  expect(callbacks.end).toHaveBeenCalledWith(null);
+  expect(canvas.hasPointerCapture(1)).toBe(false);
+  send('pointerdown');
+  send('pointerup');
+  expect(callbacks.tap).toHaveBeenCalledOnce();
+});
+
+it('releases a camera drag before it can use deltas from a new viewport', () => {
+  let bounds = { left: 0, top: 0, right: 390, bottom: 844 };
+  vi.spyOn(canvas, 'getBoundingClientRect').mockImplementation(() => bounds);
+  send('pointerdown');
+  send('pointermove', 85);
+  bounds = { left: 0, top: 0, right: 844, bottom: 390 };
+  send('pointermove', 120);
+  send('pointerup', 120);
+  expect(callbacks.move).toHaveBeenCalledOnce();
+  expect(callbacks.end).toHaveBeenCalledWith(null);
+  expect(canvas.hasPointerCapture(1)).toBe(false);
+  expect(callbacks.tap).not.toHaveBeenCalled();
+});

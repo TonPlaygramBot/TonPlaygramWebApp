@@ -69,3 +69,25 @@ test('broadleaf and upright card shaders sample the crown atlas while cypress an
  }
  texture.dispose();
 });
+
+
+test('normalizes only composited broadleaf edge colors, preserving alpha, cutoffs, legacy cards and cypress',()=>{
+ const texture=new T.Texture();
+ const profiles=[...distanceTreeProfiles([{shape:'garden'},{shape:'upright'},{shape:'column'}],texture),new DistantBroadleafLayer()];
+ for(const layer of profiles){
+  const material=layer.mesh.material as T.MeshBasicMaterial;
+  const shader={...T.ShaderLib.basic,uniforms:{} as Record<string,T.IUniform>};
+  material.onBeforeCompile(shader as Parameters<typeof material.onBeforeCompile>[0],{} as T.WebGLRenderer);
+  const active=layer!==profiles.at(-1)&&layer.profileId!=='column';
+  expect(shader.fragmentShader.includes('sourceWeight=treeBase.a*(1.-leafWeight)')).toBe(active);
+  expect(shader.fragmentShader.includes('sourceWeight+leafWeight')).toBe(active);
+  expect(shader.fragmentShader.includes('max(treeBase.a,foliage.a)')).toBe(active);
+  expect(shader.fragmentShader).toContain('foliageCutoff-=.14*smoothstep(1.15,6.,texelsPerPixel)');
+  expect(material.alphaTest).toBe(.30);
+  expect(material.depthWrite).toBe(true);
+  expect(material.transparent).toBe(false);
+  expect(layer.mesh.geometry.index?.count).toBe(6);
+  layer.dispose();
+ }
+ texture.dispose();
+});

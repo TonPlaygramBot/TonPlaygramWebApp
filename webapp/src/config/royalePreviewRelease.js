@@ -3,9 +3,7 @@ import { resolveRoyalePreview, ROYALE_PREVIEW_GAMES } from './royalePreviewPolic
 
 export { ROYALE_PREVIEW_GAMES };
 // The game-pack generator imports the catalog directly in Node, which has no Vite env.
-const gates = {
-  'bowling-royale': import.meta.env?.VITE_ENABLE_BOWLING_ROYALE,
-};
+const gates = {};
 const policy = resolveRoyalePreview(gates, Capacitor.isNativePlatform());
 export const royalePreviewEnabled = (id) => policy.some((item) => item.id === id);
 export const royalePreviewCards = () => policy.map(({ id, route, title, image, description }) => ({

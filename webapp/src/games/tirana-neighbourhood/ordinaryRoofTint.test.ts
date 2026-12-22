@@ -47,3 +47,39 @@ it('merges near roof caps with normalized tint and retains neutral parapets and 
   result.traverse(o=>{if(o instanceof T.Mesh)o.geometry.dispose();});cells.dispose();wall.dispose();glass.dispose();
  }
 });
+
+
+it('uses true 1.2 m scan scale only on eligible caps, never on parapets or named roofs',()=>{
+ const ordinary={id:'anonymous-roof-fixture',p:[[0,0],[12,0],[12,8],[0,8]],h:9,tags:{building:'apartments','building:levels':'3'}};
+ const named={...ordinary,name:'synthetic nonordinary control'};
+ expect(ordinaryRoofTint(ordinary)).not.toBeNull();
+ expect(ordinaryRoofTint(named)).toBeNull();
+ const wall=new T.MeshStandardMaterial(),glass=new T.MeshStandardMaterial();
+ const cells=new MappedBuildingCells([ordinary],wall,glass,false,false,false);
+ const groups=[cells.build([ordinary],true,true),cells.build([named],true,true)];
+ try{
+  const material=(cells as unknown as {roof:T.MeshStandardMaterial}).roof;
+  const meshes=groups.map(group=>group.children.find(o=>o instanceof T.Mesh&&o.material===material) as T.Mesh);
+  const [a,b]=meshes.map(m=>m.geometry);
+  expect(a.getAttribute('position').array).toEqual(b.getAttribute('position').array);
+  expect(a.getAttribute('normal').array).toEqual(b.getAttribute('normal').array);
+  expect(a.getAttribute('uv').array.byteLength).toBe(b.getAttribute('uv').array.byteLength);
+  const pos=a.getAttribute('position'),au=a.getAttribute('uv'),bu=b.getAttribute('uv');
+  let caps=0,trim=0;
+  for(let i=0;i<pos.count;i++){
+   if(Math.abs(pos.getY(i)-(ordinary.h+.018))<1e-6){
+    expect(au.getX(i)).toBeCloseTo(pos.getX(i)/1.2,5);
+    expect(au.getY(i)).toBeCloseTo(pos.getZ(i)/1.2,5);
+    expect(bu.getX(i)).toBeCloseTo(pos.getX(i)/3,5);
+    expect(bu.getY(i)).toBeCloseTo(pos.getZ(i)/3,5);
+    caps++;
+   }else{
+    expect(au.getX(i)).toBe(bu.getX(i));expect(au.getY(i)).toBe(bu.getY(i));trim++;
+   }
+  }
+  expect(caps).toBe(6);expect(trim).toBeGreaterThan(0);
+ }finally{
+  groups.forEach(group=>group.traverse(o=>{if(o instanceof T.Mesh)o.geometry.dispose();}));
+  cells.dispose();wall.dispose();glass.dispose();
+ }
+});

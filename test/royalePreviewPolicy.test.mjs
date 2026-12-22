@@ -1,15 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ROYALE_PREVIEW_GAMES, resolveRoyalePreview } from '../webapp/src/config/royalePreviewPolicy.mjs';
-const all = Object.fromEntries(ROYALE_PREVIEW_GAMES.map(({ id }) => [id, 'true']));
-test('unset gates and textual non-true values keep previews off', () => {
+
+test('no retired preview is offered even when a stale deployment enables it', () => {
+  assert.deepEqual(ROYALE_PREVIEW_GAMES, []);
   assert.deepEqual(resolveRoyalePreview(), []);
-  assert.deepEqual(resolveRoyalePreview({ 'bowling-royale': true }), []);
-});
-test('each opt-in exposes only its corresponding original route', () => {
-  for (const game of ROYALE_PREVIEW_GAMES) assert.deepEqual(resolveRoyalePreview({ [game.id]: 'true' }), [game]);
-});
-test('native never advertises these web previews', () => {
-  assert.deepEqual(resolveRoyalePreview(all, true), []);
-  assert.equal(new Set(resolveRoyalePreview(all).map(({ route }) => route)).size, 1);
+  for (const id of ['bowling-royale', 'golf-royale', 'rooftop-royale', 'arena-jackpot']) {
+    assert.deepEqual(resolveRoyalePreview({ [id]: 'true' }), []);
+    assert.deepEqual(resolveRoyalePreview({ [id]: true }), []);
+    assert.deepEqual(resolveRoyalePreview({ [id]: 'true' }, true), []);
+  }
 });

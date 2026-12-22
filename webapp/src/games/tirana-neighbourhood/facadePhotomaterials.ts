@@ -259,7 +259,10 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
             vec3 masonry = lowRiseRelief(diffuseColor.rgb,vCityWindow.xy,vCityFacade.w,vCityWindowSize,aa,mod(finish,16.));
             diffuseColor.rgb = mix(diffuseColor.rgb,masonry,closeDetail*(1.-coverage));
           } else if(streetBase && closeDetail>0. && coverage<1.) {
-            vec3 base=streetWallRelief(diffuseColor.rgb,vCityWindow.xy,vCityWindowSize,aa,mod(finish,16.));
+            // Only the existing protected-exclusion ordinary-plaster packed
+            // flag receives the subpixel mortar filter, independent of map readiness.
+            bool ordinaryMortar=abs(sourceFinish-6.)<.5 && vCityPlasterMode>1.5;
+            vec3 base=streetWallRelief(diffuseColor.rgb,vCityWindow.xy,vCityWindowSize,aa,mod(finish,16.),ordinaryMortar);
             diffuseColor.rgb = mix(diffuseColor.rgb,base,closeDetail*(1.-coverage));
           } else if(vCityFacade.w>=2. && vCityWindow.y>1. && closeDetail>0. && coverage<1.) {
             vec3 upper = upperWallRelief(diffuseColor.rgb,vCityWindow.xy,vCityFacade.w-(vCityFacade.w>=4.?4.:2.),vCityWindow.z,vCityWindowSize,aa,mod(finish,16.));

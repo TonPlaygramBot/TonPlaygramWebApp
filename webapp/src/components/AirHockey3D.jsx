@@ -870,6 +870,7 @@ export default function AirHockey3D({
       clearTimeout(postTimeoutRef.current);
       postTimeoutRef.current = setTimeout(() => setPostPopup(false), 900);
       const lastTouch = lastTouchRef.current;
+      if (lastTouch !== 'player' && lastTouch !== 'ai') return;
       const playerWasLast = lastTouch === 'player';
       const scorerName = playerWasLast ? playerNameRef.current : aiNameRef.current;
       const opponentName = playerWasLast ? aiNameRef.current : playerNameRef.current;
@@ -1445,6 +1446,8 @@ export default function AirHockey3D({
           }
           physicsAccumulatorRef.current = 0;
           break;
+        } else if (railContact === 'post') {
+          playPost();
         } else if (railContact === 'rail') {
           playHit();
         }

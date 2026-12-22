@@ -435,3 +435,35 @@ test('Tennis backhands release the guiding hand continuously before idle recover
     assert.ok(before.distanceTo(after) < .015, 'backhand recovery snaps by ' + before.distanceTo(after) + ' m');
   }
 });
+
+test('Turi presents a palm-up serve, retains the actual wrist and releases the toss without changing match state', () => {
+ for(const seat of [0,1]){
+  const {model}=turiJoints(), rig=bindTuriAthlete(model);
+  const root=new THREE.Group(), {racket}=createTennisRacket(0xdcff47), sign=seat===0?1:-1;
+  root.add(model,racket);root.rotation.y=seat===0?Math.PI:0;
+  root.position.set(1.8*sign,0,12.4*sign);
+  const s=createTennis();s.score.server=seat;
+  Object.assign(s.players[seat],{x:root.position.x,z:root.position.z});
+  Object.assign(s.ball,{x:root.position.x,y:1.25,z:root.position.z-.3*sign,last:seat});
+  s.phase='serve';
+  const state=structuredClone(s);poseAthlete(rig,root,racket,s,seat,0,0);
+  assert.deepEqual(s,state);
+  assert.ok(rig.servePalm.normal.y>.65);
+  const wrist=position(rig.bones.get('hand_l'));
+  assert.ok(wrist.distanceTo(root.localToWorld(new THREE.Vector3(.421,1.18,.31)))<.002);
+  assert.ok(rig.servePalm.center.distanceTo(wrist)>.04);
+  s.phase='toss';s.phaseAt=0;
+  let last=rig.bones.get('lowerarm_l').getWorldQuaternion(new THREE.Quaternion());
+  for(let t=0;t<=.55;t+=.005){
+   s.time=t;s.ball.y=1.25+Math.sin(Math.min(1,t/.65)*Math.PI*.65)*1.6;
+   const snapshot=structuredClone(s);poseAthlete(rig,root,racket,s,seat,0,0);
+   assert.deepEqual(s,snapshot);
+   const q=rig.bones.get('lowerarm_l').getWorldQuaternion(new THREE.Quaternion());
+   if (t<=.34) assert.ok(q.angleTo(last)<.30,'forearm rotation jump at '+t+' : '+q.angleTo(last));
+   if (t>=.30) assert.equal(rig.servePalm,undefined);
+   last=q;
+  }
+  s.phase='rally';s.time=.6;poseAthlete(rig,root,racket,s,seat,0,0);
+  assert.equal(rig.servePalm,undefined);
+ }
+});

@@ -32,3 +32,42 @@ export function texasShowdownSeats(state) {
   }
   return [...seats.values()];
 }
+
+// Visual ownership only: once launched, the same amount is no longer on
+// the central stack. Arrival moves that amount from flight to the recipient.
+// Never change the evaluated result or the authoritative chip balances.
+export function createTexasShowdownVisualLedger(awards) {
+  const pending = Object.fromEntries(awards.map(({ seat, amount }) => [seat, amount]));
+  const airborne = new Map();
+  const launched = new Set();
+  let resting = awards.reduce((sum, award) => sum + award.amount, 0);
+  let outstanding = resting;
+  return {
+    pending,
+    get resting() { return resting; },
+    get outstanding() { return outstanding; },
+    launch(seat) {
+      if (launched.has(seat)) return 0;
+      const amount = pending[seat] ?? 0;
+      if (!amount) return 0;
+      launched.add(seat);
+      airborne.set(seat, amount);
+      resting -= amount;
+      return amount;
+    },
+    land(seat, value) {
+      const amount = Math.min(airborne.get(seat) ?? 0, Math.max(0, value));
+      if (!amount) return 0;
+      airborne.set(seat, airborne.get(seat) - amount);
+      pending[seat] -= amount;
+      outstanding -= amount;
+      return amount;
+    },
+    finishImmediately() {
+      resting = 0;
+      outstanding = 0;
+      airborne.clear();
+      for (const seat of Object.keys(pending)) pending[seat] = 0;
+    }
+  };
+}

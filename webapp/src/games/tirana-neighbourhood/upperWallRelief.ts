@@ -4,7 +4,21 @@ export const upperWallReliefGLSL = `
 // Cut stone base in running bond, upper drip mould, pale jambs and a
 // shaded underside. Work in the projected grid so the relief stops exactly
 // at the first slab on both short and tall blocks.
-vec3 streetWallRelief(vec3 plaster,vec2 bay,vec2 pane,vec2 aa,float seed) {
+// Integrate the physical mortar width over a pixel footprint when it is
+// too fine to resolve. The old smoothstep paints a dark halo even as the
+// width tends to zero. Keep exact old strokes at resolved distances.
+float ordinaryMortarStrip(float p,float radius,float aa) {
+  float resolved=trimStrip(p,radius,aa);
+  if(aa<=radius)return resolved;
+  // Integrate the existing cubic easing across the symmetric strip.
+  // Keep its smooth spatial profile, but normalize the total coverage
+  // to the physical width instead of broadening tiny joints at distance.
+  float ratio=radius/max(aa,.0001);
+  float t=.5*(1.-ratio);
+  float integral=2.*(.5-t+t*t*t*(1.-.5*t));
+  return resolved*clamp(ratio/max(integral,.0001),0.,1.);
+}
+vec3 streetWallRelief(vec3 plaster,vec2 bay,vec2 pane,vec2 aa,float seed,bool ordinaryMortar) {
   vec2 cell=fract(bay)-.5;
   float skirt=.20+.024*mod(seed,4.);
   float base=1.-smoothstep(skirt-aa.y,skirt+aa.y,bay.y);
@@ -12,7 +26,10 @@ vec3 streetWallRelief(vec3 plaster,vec2 bay,vec2 pane,vec2 aa,float seed) {
   vec2 block=bay*bond;
   block.x+=.5*mod(floor(block.y),2.);
   vec2 seam=.5-abs(fract(block)-.5);
-  float mortar=max(trimStrip(seam.x,.009,aa.x*bond.x),trimStrip(seam.y,.035,aa.y*bond.y));
+  vec2 jointAA=aa*bond;
+  float mortar=ordinaryMortar ?
+    max(ordinaryMortarStrip(seam.x,.009,jointAA.x),ordinaryMortarStrip(seam.y,.035,jointAA.y)) :
+    max(trimStrip(seam.x,.009,jointAA.x),trimStrip(seam.y,.035,jointAA.y));
   float grain=mod(floor(block.x)*3.+floor(block.y)*7.+seed,11.);
   vec3 stone=mix(vec3(.51,.59,.6),vec3(.73,.61,.49),step(2.,mod(seed,4.)));
   vec3 wall=plaster*mix(vec3(1.),stone*(.72+.039*grain-.37*mortar),base);

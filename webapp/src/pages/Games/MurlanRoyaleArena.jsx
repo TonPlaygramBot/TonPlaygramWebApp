@@ -13,7 +13,7 @@ import { createTablePlayers, fitSeatModel } from './shared/tablePlayers.js';
 import { murlanSeatGrip } from './shared/murlanSeatGrip.js';
 import {
   MURLAN_LAND_READ_MS, MURLAN_OPPONENT_HEIGHT, MURLAN_ANKLE_ADVANCE,
-  murlanCameraBlend, murlanCameraZoom, murlanUnderlay
+  murlanCameraBlend, murlanCameraZoom, murlanUnderlay, murlanPileLayout
 } from './shared/murlanPresentation.js';
 import { applyTuriSeatedPose } from '../../games/shared/turiSeatedPose.js';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -2853,11 +2853,9 @@ const CARD_D = 0.01 * MODEL_SCALE * CARD_SCALE; // Extra-trimmed thickness to av
 const CARD_SURFACE_OFFSET = CARD_D * 3;
 const DISCARD_PILE_OFFSET = Object.freeze({
   x: 0,
-  y: CARD_H * 1.14,
+  y: CARD_D * .09,
   z: -TABLE_RADIUS * 0.18
 });
-const DISCARD_PILE_FORWARD_SHIFT = -CARD_H * 0.14;
-const DISCARD_PILE_RIGHT_SHIFT = 0;
 const SEAT_DEPTH = 0.95 * MODEL_SCALE * STOOL_SCALE;
 const SEAT_THICKNESS = 0.09 * MODEL_SCALE * STOOL_SCALE;
 const BASE_TABLE_HEIGHT = 0.94 * MODEL_SCALE;
@@ -4377,18 +4375,21 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
 
     const pileRightAxis = humanSeat?.right?.clone()?.normalize?.() ?? new THREE.Vector3(1, 0, 0);
     const pileForwardAxis = humanSeat?.forward?.clone()?.normalize?.() ?? new THREE.Vector3(0, 0, 1);
+    const pile = murlanPileLayout(CARD_W, CARD_H, CARD_D, COMMUNITY_CARD_SCALE, MODEL_SCALE);
+    const feltY = tableAnchor.y - CARD_SURFACE_OFFSET;
     const discardAnchor = tableAnchor
       .clone()
-      .addScaledVector(pileForwardAxis, DISCARD_PILE_FORWARD_SHIFT)
-      .addScaledVector(pileRightAxis, DISCARD_PILE_RIGHT_SHIFT)
-      .add(new THREE.Vector3(0, DISCARD_PILE_OFFSET.y, 0));
+      .addScaledVector(pileForwardAxis, -pile.setback)
+      .addScaledVector(pileRightAxis, pile.side);
+    discardAnchor.y = feltY + pile.height(0);
+    three.discardAnchor.copy(discardAnchor);
     state.discardPile.filter(({ id }) => !underlayIds.has(id)).forEach((card, idx) => {
       const entry = cardMap.get(card.id);
       if (!entry) return;
       const mesh = entry.mesh;
       mesh.visible = true;
       applyTableCardLayering(mesh, idx, 6);
-      mesh.scale.setScalar(1);
+      mesh.scale.set(1, 1, pile.depthScale);
       updateCardFace(mesh, 'front');
       setCommunityCardLegibility(mesh, true);
       const target = discardAnchor.clone();
@@ -4396,14 +4397,13 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
       const scatterZ = (cardIdNoise(card.id, 7) - 0.5) * CARD_H * 0.04;
       target.addScaledVector(pileRightAxis, scatterX);
       target.addScaledVector(pileForwardAxis, scatterZ);
-      target.y += idx * 0.0022;
+      target.y = feltY + pile.height(idx);
       const discardYaw = (cardIdNoise(card.id, 13) - 0.5) * THREE.MathUtils.degToRad(2);
-      const discardTilt = (cardIdNoise(card.id, 17) - 0.5) * THREE.MathUtils.degToRad(0.8);
       setMeshPosition(
         mesh,
         target,
         tableLookBase,
-        { face: 'front', flat: true, flatTiltX: COMMUNITY_CARD_TOP_TILT + discardTilt, flatYawY: discardYaw },
+        { face: 'front', flat: true, flatTiltX: COMMUNITY_CARD_TOP_TILT, flatRollZ: discardYaw },
         immediate,
         three.animations
       );
@@ -4414,11 +4414,13 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
       if (!entry) return;
       const mesh = entry.mesh;
       mesh.visible = true;
-      mesh.scale.setScalar(1);
+      applyTableCardLayering(mesh, idx, 6);
+      mesh.scale.set(1, 1, pile.depthScale);
       updateCardFace(mesh, 'back');
       setBackLogoOrientation(mesh, 'top');
-      const target = tableAnchor.clone().addScaledVector(pileRightAxis, -0.72 * MODEL_SCALE);
-      target.y += 0.052 * MODEL_SCALE + idx * 0.0022;
+      const target = tableAnchor.clone().addScaledVector(pileRightAxis, -pile.side)
+        .addScaledVector(pileForwardAxis, -pile.setback);
+      target.y = feltY + pile.height(idx);
       setMeshPosition(
         mesh,
         target,
@@ -6980,9 +6982,9 @@ function setMeshPosition(mesh, target, lookTarget, orientation, immediate, anima
 }
 
 function orientMesh(mesh, lookTarget, options = {}) {
-  const { face = 'front', flat = false, flatTiltX = 0, flatYawY = 0, yawY = 0, pitchX = 0, rollZ = 0 } = options;
+  const { face = 'front', flat = false, flatTiltX = 0, flatYawY = 0, flatRollZ = 0, yawY = 0, pitchX = 0, rollZ = 0 } = options;
   if (flat) {
-    mesh.rotation.set(-Math.PI / 2 + flatTiltX, (face === 'back' ? Math.PI : 0) + flatYawY, 0);
+    mesh.rotation.set(-Math.PI / 2 + flatTiltX, (face === 'back' ? Math.PI : 0) + flatYawY, flatRollZ);
     return;
   }
   mesh.up.set(0, 1, 0);

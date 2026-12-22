@@ -300,6 +300,8 @@ function poseActor(entry, tile) {
   const holdingGrip = {}, fingers = ['thumb', 'index', 'middle', 'ring', 'pinky'];
   const edgeRoll = tile ? -.475 : -.045;
   const passGrip = { wristRoll: 0, thumb: 0, index: 0, support: 0 };
+  const knockGrip = { wristRoll: 0, knock: 0, support: .47, spread: 0 };
+  const knockAxis = new T.Vector3(-.04, -.42, .9).normalize();
   const support = v(),
     rest = v(),
     point = v(),
@@ -316,6 +318,10 @@ function poseActor(entry, tile) {
     const pass = move?.type === 'PASS';
     // Read the rack first, then acknowledge the next seat with an open palm.
     const passMotion = pass && !still;
+    const knock = passMotion && move.knockPoint;
+    const knockWeight = knock ? step(phase, .10, .33) * (1 - step(phase, .70, .96)) : 0;
+    const knockDip = knock ? step(phase, .33, .47) * (1 - step(phase, .47, .54))
+      + step(phase, .54, .67) * (1 - step(phase, .67, .74)) : 0;
     const glance = passMotion ? step(phase, 0, 0.19) * (1 - step(phase, 0.21, 0.46)) : 0;
     const offer = passMotion ? step(phase, 0.14, 0.45) * (1 - step(phase, 0.56, 0.98)) : 0;
     const turnPalm = passMotion ? step(phase, .21, .46) * (1 - step(phase, .63, .91)) : 0;
@@ -442,6 +448,12 @@ function poseActor(entry, tile) {
         point.lerp(move.catchPoint, intercept);
         point.y += .063 * intercept * (1 - step(phase, .74, .94));
       }
+    } else if (knock) {
+      // Keep the fist above the outer rim while leaving the tile rack,
+      // then make two short, vertical knuckle knocks without pronating.
+      point.lerp(move.knockPoint, knockWeight);
+      point.y += .07 * knockWeight * (1 - knockDip);
+      openPalmAxis.copy(knockAxis);
     } else if (passMotion) {
       // Ease away from the rack before showing the palm. The wrist
       // settles first and the fingertips relax a little later.
@@ -457,7 +469,7 @@ function poseActor(entry, tile) {
       .copy(activeAxis)
       .lerp(launchAxis, !play || still ? 0 :
         step(phase, grip, release) * (1 - step(phase, 0.62, 1)))
-      .lerp(openPalmAxis, offer)
+      .lerp(openPalmAxis, knock ? knockWeight : offer)
       .normalize();
     const catchCurl = move?.incoming && !still
       ? .88 * step(phase, .63, .75) * (1 - step(phase, .92, 1))
@@ -491,7 +503,10 @@ function poseActor(entry, tile) {
       catchGrip.wristRoll = -.42 * close;
       pinch = catchGrip;
     }
-    if (offer > 0) {
+    if (knock) {
+      knockGrip.knock = knockWeight;
+      pinch = knockGrip;
+    } else if (offer > 0) {
       passGrip.wristRoll = 1.32 * turnPalm + .12 * offer - .13 * lower;
       passGrip.spread = .88 * turnPalm;
       passGrip.middle = T.MathUtils.lerp(curl, .05, turnPalm);
@@ -502,7 +517,7 @@ function poseActor(entry, tile) {
       passGrip.support = T.MathUtils.lerp(curl, 0.16, offer);
       pinch = passGrip;
     }
-    const restWeight = play && !still ? step(phase, .61, 1) : 1 - turnPalm;
+    const restWeight = play && !still ? step(phase, .61, 1) : 1 - (knock ? knockWeight : turnPalm);
     const regrip = still || !move ? 1 : play
       ? 1 - step(phase, 0, .1) + step(phase, .7, 1)
       : pass ? 1 - step(phase, .03, .23) + step(phase, .75, 1)
@@ -512,6 +527,7 @@ function poseActor(entry, tile) {
       holdingGrip.opposition = T.MathUtils.lerp(pinch?.opposition ?? 0, tile ? .82 : .96, regrip);
       holdingGrip.wristRoll = T.MathUtils.lerp(pinch?.wristRoll ?? 0, edgeRoll, regrip);
       holdingGrip.spread = (pinch?.spread ?? 0) * (1 - regrip);
+      holdingGrip.knock = (pinch?.knock ?? 0) * (1 - regrip);
       holdingGrip.aperture = pinch?.aperture;
       for (const finger of fingers) {
         holdingGrip[finger] = T.MathUtils.lerp(pinch?.[finger] ?? pinch?.support ?? curl, baseCurl, regrip);
@@ -524,7 +540,7 @@ function poseActor(entry, tile) {
       const leave = pass ? step(phase, 0, .12) * (1 - step(phase, .24, .44))
         : step(phase, 0, .078) * (1 - step(phase, .104, grip)) * .83;
       const clear = step(phase, .56, .78) * (1 - step(phase, .9, 1));
-      point.x -= sign * (tile ? .104 : .153) * (leave + clear);
+      point.x -= sign * (tile ? .104 : .153) * (leave + clear) * (knock ? 1 - knockWeight : 1);
     }
     activeHand(point, dir, curl, pinch, pinch === holdingGrip ? returning : move?.surface, palmRest * restWeight);
     if (phase >= 1) entry.action = null;
@@ -608,6 +624,7 @@ export function createTablePlayers({
   tableHeight,
   kind,
   handStyle = null,
+  passKnock = null,
   opponentHeight = ARENA_BOARD_HUMAN_HEIGHT,
   opponentAnkleAdvance = 0,
   deferLocal = true,
@@ -807,7 +824,8 @@ export function createTablePlayers({
     const next = type === 'PASS' ? seats[nextIndex] ?? seats[(index + 1) % seats.length] : null;
     const target = next ? next.frame.position.clone().applyMatrix4(seat.inverse) : null;
     const passYaw = target ? T.MathUtils.clamp(Math.atan2(target.x, target.z), -0.48, 0.48) : 0;
-    seat.action = { type, at, duration: type === 'PASS' ? 680 : 810, passYaw };
+    const knockPoint = tile && type === 'PASS' && !motion?.matches && passKnock?.(seat.frame, seat.isLocal);
+    seat.action = { type, at, duration: type === 'PASS' ? 680 : 810, passYaw, knockPoint };
   }
   function begin(index, from, to, at, duration, offset = 0, piece) {
     const seat = seats[index];

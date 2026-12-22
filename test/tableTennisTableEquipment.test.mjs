@@ -69,3 +69,24 @@ test('net tape and clamps align with the physical contact envelope', () => {
   assert.ok(boundsOf(weave).min.y >= TABLE_HEIGHT);
   assert.ok(boundsOf(weave).max.y < top.max.y);
 });
+
+test('all four legs are connected to the structural apron and levelling feet', () => {
+  const assembly = buildCompetitionTable();
+  const apron = boundsOf(assembly.getObjectByName('Inset structural apron'));
+  const legs = assembly.children.filter(o => o.name === 'Powder-coated table leg');
+  const feet = assembly.children.filter(o => o.name === 'Rubber levelling foot');
+  assert.equal(legs.length, 4);
+  assert.equal(feet.length, 4);
+  for (const leg of legs) {
+    const foot = feet.find(o => o.position.x === leg.position.x && o.position.z === leg.position.z);
+    assert.ok(foot);
+    const support = boundsOf(leg), base = boundsOf(foot);
+    almost(base.min.y, 0);
+    almost(support.min.y, base.max.y);
+    assert.ok(support.max.y >= apron.min.y);
+    assert.ok(support.max.y - apron.min.y < 0.005);
+    assert.ok(support.max.y < apron.max.y);
+    assert.ok(support.min.x >= apron.min.x && support.max.x <= apron.max.x);
+    assert.ok(support.min.z >= apron.min.z && support.max.z <= apron.max.z);
+  }
+});

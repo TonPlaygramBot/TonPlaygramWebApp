@@ -3,7 +3,7 @@ import test from 'node:test';
 import { poolRoyaleCueEnvelope, poolRoyaleCuePose, solvePoolRoyaleCue } from '../webapp/src/pages/Games/poolRoyaleCueClearance.js';
 import { poolRoyaleStrokeIsClear } from '../webapp/src/pages/Games/poolRoyaleCueStrokeClearance.js';
 import { cueStrokeIsClear } from '../webapp/src/pages/Games/shared/cueShotClearance.js';
-import { createShowoodTableGeometry } from '../webapp/src/pages/Games/shared/poolRoyaleShowoodGeometry.js';
+import { closestPointOnPoolCushion, createShowoodTableGeometry } from '../webapp/src/pages/Games/shared/poolRoyaleShowoodGeometry.js';
 import { mapSpinForPhysics, resolvePoolRoyalCueStrike } from '../webapp/src/pages/Games/poolRoyaleSpinUtils.js';
 
 const R = .0525, ratio = { x: 0, z: 1 };
@@ -255,4 +255,119 @@ test('the Pool slider resets on a genuine obstruction without accepting a strike
   assert.match(handler,/const accepted = fireRef\.current\?\.\(committedPower\) === true;/);
   assert.match(handler,/requestAnimationFrame\(\(\) => \{\s*slider\.set\(slider\.min,[^\n]+\n\s*applyPower\(0\);/);
   assert.doesNotMatch(handler,/shotPowerRef\.current\s*=/);
+});
+
+test('measured corner jaw air restores non-neutral spin at every corner and pull strength, without a coaxial bridge', async () => {
+  const { createShowoodTemplate } = await import('../webapp/src/pages/Games/poolRoyaleShowoodTable.js');
+  const { createPoolRoyaleRailStrokeCheck } = await import('../webapp/src/pages/Games/poolRoyaleRailStrokeMesh.js');
+  const exact = showoodCueConfig();
+  const { radius, tipRadius, buttRadius } = exact;
+  const model = createShowoodTemplate();
+  const table = new model.constructor().add(model);
+  const g = createShowoodTableGeometry({ playWidth: .9906, playLength: 1.9812, ballRadius: radius });
+  model.scale.set(g.fit.scale.x, g.fit.scale.y, g.fit.scale.z);
+  model.position.set(g.fit.position.x, g.fit.position.y, g.fit.position.z);
+  const railMeshIsClear = createPoolRoyaleRailStrokeCheck(table, model, 0);
+  const profile = poolRoyaleCueEnvelope(radius, tipRadius, buttRadius);
+  const yaw = 57 * Math.PI / 180;
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    const ball = { x: sx * .463, y: radius, z: sz * .910 };
+    const aim = { x: -sx * Math.sin(yaw), z: -sz * Math.cos(yaw) };
+    for (const segment of g.segments) {
+      const near = closestPointOnPoolCushion({x:ball.x, y:ball.z}, segment);
+      assert.ok(Math.hypot(near.x-ball.x, near.y-ball.z) > radius, 'cue ball is outside the cushion solid');
+    }
+    assert.ok(g.pockets.every(p => Math.hypot(p.x-ball.x,p.y-ball.z) > p.radius),
+      'cue ball is outside the mapped drop mouth');
+    for (const pull of [.9, 2.5, 12.5]) for (const raw of [{x:.2,y:0},{x:-.2,y:0},{x:0,y:.2},{x:0,y:-.2}]) {
+      const spin = { x: raw.x * sx * sz, y: raw.y };
+      const opts = { ...exact, ball, aim, spin, pull: radius * pull };
+      assert.equal(solvePoolRoyaleCue(opts).blocked, true, 'the old broad boxes include empty jaw space');
+      const fixed = solvePoolRoyaleCue({ ...opts, railBridgeElevation: Math.PI / 3, railMeshIsClear });
+      assert.equal(fixed.blocked, false);
+      assert.equal(fixed.railPrecision, true);
+      assert.equal(fixed.limited, false);
+      assert.equal(fixed.raisedContact, false);
+      assert.notEqual(fixed.axialContact, true);
+      assert.deepEqual(fixed.spin, spin);
+      assert.ok(fixed.elevation <= exact.maxElevation);
+      assert.ok(railMeshIsClear(fixed.pose, profile), 'same original rendered rail checks the complete pullback');
+      assert.ok(poolRoyaleStrokeIsClear(fixed.pose, {...opts, boxes:[], profile}),
+        'retains cloth and ball clearance across the same actual sweep');
+    }
+  }
+  // A real solid or genuinely blocked line must remain blocked; an open
+  // interior shot does not enter the expensive measured mesh fallback.
+  const blocked = { ...exact, ball: { x: 0, y: radius, z: 0 }, spin: { x: .2, y: 0 },
+    boxes: [rail], balls: [{ x: 0, y: radius, z: -2 * radius, radius }],
+    railBridgeElevation: Math.PI / 3, railMeshIsClear };
+  assert.equal(solvePoolRoyaleCue(blocked).blocked, true);
+  const frozen = { ...exact, ball: { x: 0, y: radius, z: -1.9812/2+radius },
+    spin: {x:0,y:-.2}, railBridgeElevation:Math.PI/3, railMeshIsClear };
+  assert.equal(solvePoolRoyaleCue(frozen).blocked, true);
+  const open = { ...exact, ball: {x:0,y:radius,z:0}, spin:{x:.25,y:-.3} };
+  assert.deepEqual(solvePoolRoyaleCue({...open, railBridgeElevation:Math.PI/3, railMeshIsClear}), solvePoolRoyaleCue(open));
+  const jaw = { ...exact, ball: { x: -.463, y: radius, z: -.910 }, aim:{x:Math.sin(yaw),z:Math.cos(yaw)}, spin:{x:.2,y:0},
+    railBridgeElevation:Math.PI/3 };
+  assert.equal(solvePoolRoyaleCue({...jaw,railMeshIsClear:()=>false}).blocked,true,
+    'a rejected or unavailable precise mesh may never silently pass a blocked stroke');
+});
+
+test('the scaled rail index has exact parity with a one-cell triangle scan at live game dimensions', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const { readPoolRoyalMetrics } = await import('../scripts/read-pool-royal-metrics.mjs');
+  const { createShowoodTemplate } = await import('../webapp/src/pages/Games/poolRoyaleShowoodTable.js');
+  const { createPoolRoyaleRailStrokeCheck } = await import('../webapp/src/pages/Games/poolRoyaleRailStrokeMesh.js');
+  const meshModule = new URL('../webapp/src/pages/Games/poolRoyaleRailStrokeMesh.js', import.meta.url);
+  const threeModule = new URL('../webapp/node_modules/three/build/three.module.js', import.meta.url);
+  const original = await readFile(meshModule, 'utf8');
+  // Exhaustive reference: put every rail triangle into one cell, removing all
+  // spatial filtering while retaining the same swept capsule/triangle math.
+  assert.match(original, /const grid = value => Math\.floor\(value \/ cellSize\);/);
+  const bruteSource = original.replace("from 'three'", "from " + JSON.stringify(threeModule.href))
+    .replace('const grid = value => Math.floor(value / cellSize);', 'const grid = () => 0;');
+  const { createPoolRoyaleRailStrokeCheck: exhaustive } = await import(
+    'data:text/javascript;base64,' + Buffer.from(bruteSource).toString('base64'));
+  const m = await readPoolRoyalMetrics(), radius = m.ballR;
+  const scale = m.playL / 1.9812;
+  const g = createShowoodTableGeometry({ playWidth:m.playW, playLength:m.playL, ballRadius:radius });
+  const model = createShowoodTemplate(), table = new model.constructor().add(model);
+  model.scale.set(g.fit.scale.x,g.fit.scale.y,g.fit.scale.z);
+  model.position.set(g.fit.position.x,g.fit.position.y,g.fit.position.z);
+  const indexed = createPoolRoyaleRailStrokeCheck(table, model, 0);
+  const brute = exhaustive(table, model, 0);
+  const live = { radius, clothY:0, tipRadius:m.cueRadius, buttRadius:radius*.036/.0525,
+    length:m.cueLength+.0375*radius/.0525, pull:m.cueGap-radius+m.cuePull };
+  const profile = poolRoyaleCueEnvelope(radius, live.tipRadius, live.buttRadius);
+  let clear=0, blocked=0;
+  for(const sx of [-1,1]) for(const sz of [-1,1]) for(const [x,z] of [[.463,.91],[.46,.065],[.469,.31],[.13,.94],[.12,.3]]) {
+    for(const elevation of [0,.4]) {
+      const yaw = 57 * Math.PI / 180;
+      const pose = poolRoyaleCuePose({...live, ball:{x:sx*x*scale,y:radius,z:sz*z*scale},
+        aim:{x:-sx*Math.sin(yaw),z:-sz*Math.cos(yaw)}, spin:{x:sx*sz*.2,y:-.2}, elevation});
+      const expected = brute(pose,profile);
+      assert.equal(indexed(pose,profile),expected,'swept query must not skip an actual rail triangle');
+      expected ? clear++ : blocked++;
+    }
+  }
+  assert.ok(clear > 0 && blocked > 0, 'exercise both genuine clearance and collisions');
+  const boxes = showoodCueConfig().boxes.map(box => Object.fromEntries(
+    ['min','max'].map(end => [end, Object.fromEntries(['x','y','z'].map(axis => [axis, box[end][axis]*scale]))])));
+  const config = { ...live, boxes, balls:[], baseElevation:Math.asin(m.cueButtLift/m.cueLength),
+    maxElevation:Math.PI/6, railBridgeElevation:Math.PI/3, railMeshIsClear:indexed };
+  for(const sx of [-1,1]) for(const sz of [-1,1]) {
+    const yaw=57*Math.PI/180;
+    const opts = { ...config, ball:{x:sx*.463*scale,y:radius,z:sz*.910*scale},
+      aim:{x:-sx*Math.sin(yaw),z:-sz*Math.cos(yaw)}, spin:{x:sx*sz*.2,y:0} };
+    assert.equal(solvePoolRoyaleCue({...opts,railMeshIsClear:undefined}).blocked,true);
+    const fixed=solvePoolRoyaleCue(opts);
+    assert.equal(fixed.blocked,false);
+    assert.deepEqual(fixed.spin,opts.spin);
+    assert.ok(brute(fixed.pose,profile));
+  }
+  const frozen={ ...config, ball:{x:0,y:radius,z:-m.playL/2+radius},aim:{x:0,z:1},spin:{x:0,y:-.2}};
+  assert.equal(solvePoolRoyaleCue(frozen).blocked,true);
+  const obstructed={ ...config, ball:{x:0,y:radius,z:0},aim:{x:0,z:1},spin:{x:.2,y:0},
+    balls:[{x:0,y:radius,z:-2*radius,radius}] };
+  assert.equal(solvePoolRoyaleCue(obstructed).blocked,true,'actual live-unit blocker remains solid');
 });

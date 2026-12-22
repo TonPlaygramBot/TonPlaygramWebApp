@@ -96,6 +96,7 @@ export function resolveAirHockeyRails(position: Point, velocity: Point, field: R
   const side = field.w / 2 - radius;
   const end = field.h / 2 - radius;
   let bounced = false;
+  let post = false;
   if (Math.abs(position.x) > side) {
     const direction = Math.sign(position.x);
     position.x = direction * side;
@@ -106,10 +107,13 @@ export function resolveAirHockeyRails(position: Point, velocity: Point, field: R
     if (Math.abs(position.x) <= field.goalW / 2 - radius) {
       return position.z < 0 ? 'north-goal' : 'south-goal';
     }
+    // A puck whose edge overlaps the open goal mouth hits the collar.
+    // This classifies the existing end-bumper bounce, not a new collision.
+    post = Math.abs(position.x) < field.goalW / 2 + radius;
     const direction = Math.sign(position.z);
     position.z = direction * end;
     velocity.z = -direction * Math.abs(velocity.z);
     bounced = true;
   }
-  return bounced ? 'rail' : null;
+  return post ? 'post' : bounced ? 'rail' : null;
 }

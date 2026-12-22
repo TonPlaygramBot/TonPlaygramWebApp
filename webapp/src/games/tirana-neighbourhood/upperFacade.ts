@@ -177,7 +177,7 @@ export function installUpperGlass(material: MeshStandardMaterial, lightUpperOnly
   if (lightUpperOnly) material.userData.environmentWindow = true;
   const modeledGlass = material.userData.tiranaStreetGlass === true;
   const previous = material.onBeforeCompile, key = material.customProgramCacheKey();
-  material.customProgramCacheKey = () => key + ':tirana-upper-glass-v7:' + lightUpperOnly + ':' + modeledGlass;
+  material.customProgramCacheKey = () => key + ':tirana-upper-glass-v8:' + lightUpperOnly + ':' + modeledGlass;
   material.onBeforeCompile = (shader, renderer) => {
     previous.call(material, shader, renderer);
     if(modeledGlass)shader.uniforms.tiranaGlassWeather=streetGlassWeatherUniform(material);
@@ -213,7 +213,11 @@ export function installUpperGlass(material: MeshStandardMaterial, lightUpperOnly
         }`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=mix(.74,roughnessFactor,paneMask);' +
         (modeledGlass ? '\nroughnessFactor=mix(roughnessFactor,.22,.74*(vTiranaPane.z>.5 ? paneMask*paneDetail : plainGlaze));' : ''))
-      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor*=paneMask;')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor*=paneMask;' +
+        (modeledGlass && !lightUpperOnly ? `
+// Existing generic residential panes are dielectric glass, not metal.
+          float residentialStyle=floor(floor(vTiranaPane.z+.5)/32.);
+          if(residentialStyle==4. || residentialStyle==6.) metalnessFactor=0.;` : ''))
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance*=paneMask;' +
         (lightUpperOnly ? '\ntotalEmissiveRadiance*=step(.5,vTiranaPane.z);' : ''));
   };

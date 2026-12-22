@@ -35,7 +35,7 @@ const distanceToBounds=(viewer:{x:number;z:number},b:number[])=>Math.hypot(Math.
  * from the existing surface geometry (metres), not UVs or camera position, so
  * adjacent cells and district reloads produce exactly the same surface tone.
  * No added texture, draw call, geometry or CPU-side render updates. */
-function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pavement=false,reviewStreetFinish=false,treeRim=false){
+export function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pavement=false,reviewStreetFinish=false,treeRim=false){
  material.onBeforeCompile=shader=>{
   shader.uniforms.urbanWear={value:amount};
   shader.vertexShader=shader.vertexShader
@@ -358,7 +358,10 @@ function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pav
     #ifdef USE_MAP
       // Suppress the square grid baked into the original slab texture
       // beneath smaller stonework and remove it under untiled paths.
-      float coverage=untiled?1.:surfaceId>25.5?.79:slab?.84:.39*step(.5,vPaving.z);
+      // Restore the measured neutral face tone while retaining its genuine
+      // joint-free scan grain. Other pavement palettes are unchanged.
+      if(curbFace)diffuseColor.rgb*=vec3(1.28,1.40,1.55);
+      float coverage=curbFace?.50:untiled?1.:surfaceId>25.5?.79:slab?.84:.39*step(.5,vPaving.z);
       diffuseColor.rgb=mix(diffuseColor.rgb,diffuse*vec3(.315,.294,.267),coverage);
     #endif`:
     'vec3 tone=urbanCorridorTone(vUrbanSurface);'}
@@ -375,12 +378,29 @@ function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pav
      tone*=1.-.16*max(sideJoint.x,sideJoint.y)*(1.-smoothstep(.13,.42,max(f.x,f.y)));`:''}
     diffuseColor.rgb*=(1.0+urbanWear*(weathering-.60))*tone;`);
   if(pavement){
-   shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_maps>',`vec3 pavementUp=normal;
-    #include <normal_fragment_maps>
+   // The licensed scan is a staggered paver atlas. The original curb UV
+   // metre scale can sample a mirrored, inset joint-free part of one tile
+   // rather than reprinting horizontal slab joints across the cast face.
+   // Match every PBR channel, including tangent normal signs at mirror turns.
+   shader.fragmentShader=shader.fragmentShader
+    .replace('#include <map_fragment>',`
+     bool curbFace=vCorridorMaterial.x>30.5;
+     vec2 curbFlip=vec2(1.),curbSampleUv=vec2(0.);
+     if(curbFace){
+      vec2 curbCycle=mod(vPaving.xy/vec2(.90,.39),2.);
+      curbFlip=1.-2.*step(vec2(1.),curbCycle);
+      curbSampleUv=vec2(.515,.85)+vec2(.30,.13)*(1.-abs(curbCycle-1.));
+     }
+     ${T.ShaderChunk.map_fragment.replaceAll('vMapUv','(curbFace?curbSampleUv:vMapUv)')}
+    `)
+    .replace('#include <normal_fragment_maps>',`vec3 pavementUp=normal;
+    ${T.ShaderChunk.normal_fragment_maps
+      .replaceAll('vNormalMapUv','(curbFace?curbSampleUv:vNormalMapUv)')
+      .replace('mapN.xy *= normalScale;', 'mapN.xy *= normalScale*(curbFace?curbFlip:vec2(1.));')}
     #ifdef USE_NORMALMAP_TANGENTSPACE
-     if(slab||untiled||surfaceId>25.5)normal=mix(normal,pavementUp,untiled?1.:.74);
+     if(slab||untiled||surfaceId>25.5)normal=mix(normal,pavementUp,curbFace?.45:untiled?1.:.74);
      normal=normalize(normal+tbn*vec3(pavementTilt,0.));
-    #endif`).replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+    #endif`).replace('#include <roughnessmap_fragment>',`${T.ShaderChunk.roughnessmap_fragment.replaceAll('vRoughnessMapUv','(curbFace?curbSampleUv:vRoughnessMapUv)')}
     if(untiled)roughnessFactor=roughness;
     else if(slab)roughnessFactor=mix(roughnessFactor,roughness,.76);`);
   }else{
@@ -448,7 +468,7 @@ function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pav
    shader.fragmentShader=warpAsphaltUV(shader.fragmentShader,T.ShaderChunk,'vUrbanSurface','vStreetBands');
   }
  };
- material.customProgramCacheKey=()=> `tirana-shared-street-weathering-v18-${pavement?'pavement':'asphalt'}-${Number(reviewStreetFinish)}-${Number(treeRim)}`;
+ material.customProgramCacheKey=()=> `tirana-shared-street-weathering-${pavement?'v19-curb-scan':'v18'}-${pavement?'pavement':'asphalt'}-${Number(reviewStreetFinish)}-${Number(treeRim)}`;
 }
 
 /** One surface owner for the complete city. Cheap asphalt reaches the horizon;

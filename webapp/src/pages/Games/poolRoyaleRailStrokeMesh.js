@@ -2,8 +2,10 @@ import { Matrix4, Ray, Triangle, Vector3 } from 'three';
 
 const RAIL_SURFACE = /^(?:cushion_(?:long|short)|frame|pocket_(?:corner|side)_holder|bevel_[123]|diamonds)$/;
 const EPS = 1e-15;
-const CELL = .075;
-const grid = value => Math.floor(value / CELL);
+// Size the index cells to the measured table span. The game uses world
+// units tens of times larger than the metre-scale source model; a fixed
+// .075 world-unit grid allocates hundreds of thousands of tiny empty bins.
+const CELL_TO_SHORT_SPAN = .058;
 const clamp01 = n => Math.max(0, Math.min(1, n));
 
 // Closest segments, including an interior/stationary endpoint and parallel case.
@@ -29,10 +31,12 @@ function segmentDistanceSquared(p, q, a, b, tmp) {
 /** Lazily index the actual mounted Showood playing surfaces in table-local space.
  * The six projected cushion boxes are useful for ordinary aim, but include air
  * at jaws and miss taller pocket hardware. Use the full rendered mesh for any
- * otherwise blocked, automatically elevated neutral shot. */
+ * otherwise blocked shot on this measured table. */
 export function createPoolRoyaleRailStrokeCheck(table, surface, clothY) {
   let index;
   let ready = false;
+  let cellSize;
+  const grid = value => Math.floor(value / cellSize);
   const end = new Vector3();
   let top = -Infinity, queryId = 0;
   const start = new Vector3(), direction = new Vector3(), tip = new Vector3();
@@ -46,7 +50,9 @@ export function createPoolRoyaleRailStrokeCheck(table, surface, clothY) {
     const local = new Matrix4().copy(table.matrixWorld).invert();
     const transform = new Matrix4();
     const cells = new Map();
-    let count = 0, cushionCount = 0;
+    const records = [];
+    let loX = Infinity, hiX = -Infinity, loZ = Infinity, hiZ = -Infinity;
+    let cushionCount = 0;
     surface.traverse(mesh => {
       const points = mesh.geometry?.attributes?.position;
       if (!mesh.isMesh || !mesh.visible || !points || !RAIL_SURFACE.test(mesh.name)) return;
@@ -62,18 +68,27 @@ export function createPoolRoyaleRailStrokeCheck(table, surface, clothY) {
         const triangle = new Triangle(a,b,c);
         if (triangle.getArea() <= EPS) continue;
         top = Math.max(top, hiY);
-        const record = { triangle, hiY, loY: Math.min(a.y,b.y,c.y), queryId: 0 };
-        const x0=grid(Math.min(a.x,b.x,c.x)), x1=grid(Math.max(a.x,b.x,c.x));
-        const z0=grid(Math.min(a.z,b.z,c.z)), z1=grid(Math.max(a.z,b.z,c.z));
-        for (let x=x0;x<=x1;x++) for (let z=z0;z<=z1;z++) {
-          const key = `${x},${z}`;
-          if (!cells.has(key)) cells.set(key, []);
-          cells.get(key).push(record);
-        }
-        count += 1;
+        records.push({ triangle, hiY, loY: Math.min(a.y,b.y,c.y), queryId: 0 });
+        loX = Math.min(loX,a.x,b.x,c.x);
+        hiX = Math.max(hiX,a.x,b.x,c.x);
+        loZ = Math.min(loZ,a.z,b.z,c.z);
+        hiZ = Math.max(hiZ,a.z,b.z,c.z);
       }
     });
-    if (count === 0 || cushionCount !== 2) return false;
+    if (!records.length || cushionCount !== 2) return false;
+    const shortSpan = Math.min(hiX-loX, hiZ-loZ);
+    if (!Number.isFinite(shortSpan) || shortSpan <= EPS) return false;
+    cellSize = shortSpan * CELL_TO_SHORT_SPAN;
+    for (const record of records) {
+      const {a,b,c} = record.triangle;
+      const x0=grid(Math.min(a.x,b.x,c.x)), x1=grid(Math.max(a.x,b.x,c.x));
+      const z0=grid(Math.min(a.z,b.z,c.z)), z1=grid(Math.max(a.z,b.z,c.z));
+      for (let x=x0;x<=x1;x++) for (let z=z0;z<=z1;z++) {
+        const key = `${x},${z}`;
+        if (!cells.has(key)) cells.set(key, []);
+        cells.get(key).push(record);
+      }
+    }
     index = cells;
     return true;
   }
