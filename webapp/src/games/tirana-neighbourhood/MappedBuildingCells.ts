@@ -195,6 +195,7 @@ export class MappedBuildingCells {
  private finish:EnvironmentMaterials;
  private roof:T.MeshStandardMaterial;
  private facadeAtlas?: ReturnType<typeof installFacadePhotomaterials>;
+ get ordinaryPlasterReady(){return this.facadeAtlas?.readyPlaster;}
  constructor(buildings:any[],private wall:T.MeshStandardMaterial,private glass:T.MeshStandardMaterial,private aged:boolean,loadTextures=true,private photoFacades=true,private reviewedPaintResponse=false){
   this.balconyMaterial=installStreetTrimFinish(new T.MeshStandardMaterial({vertexColors:true,roughness:.82}),reviewedPaintResponse);
   if(photoFacades)installUpperGlass(this.glass);

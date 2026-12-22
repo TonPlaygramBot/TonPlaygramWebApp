@@ -720,6 +720,7 @@ export class CityRenderer {
     this.forces.update(state,viewer,state.elapsed,0,this.quality==='battery');
     this.collectionFleet.update([...state.cars,...state.traffic],viewer,0);
   }
+  protected initialCityVisualsReady():Promise<unknown>|undefined{return undefined;}
   async load(onProgress?: (message: string) => void) {
     if(this.disposed)return;
     const playerAbort = new AbortController();this.playerAbort = playerAbort;
@@ -899,6 +900,11 @@ export class CityRenderer {
       });
       pending.push(furniture);
       await character;
+      // Wait for a mode's bounded visual pair before the existing ready flag
+      // unblocks Play, without changing the core GLB or old atlas readiness.
+      const initialVisuals=this.initialCityVisualsReady();
+      if(initialVisuals)await initialVisuals;
+      if(this.disposed)return;
 
       this.ready = true;
       onProgress?.("City ready");
