@@ -15,6 +15,7 @@ import {houseFace,houseGrid,housingProfile,mappedHouseRoof} from '../tirana-east
 import {selimGable} from './selimGable';
 import {cityFacadeCharacter} from './districtFacadeCharacter.mjs';
 import {wallWindowProjection,windowVertex} from './wallWindows.mjs';
+import {bareLowRiseEdge} from './narrowFacadeBay';
 // A district batch shares roof vertices inside each ring and four vertices
 // per planar wall only. Corners, courtyard sides, split floors and material
 // transitions remain separate so no normal or pane can bleed across them.
@@ -56,6 +57,7 @@ export function appendBuildingShell(b:any,positions:number[],colors:number[],fac
  const grid=windows&&profile?houseGrid(b,profile):null;
  const rows=windows&&!profile?windowRows(b):[];
  const character=rows.length?cityFacadeCharacter(b):null;
+ const bareEdge=rows.length===1?bareLowRiseEdge(b,rows,character):-1;
  const finish=facadeFinish(b,character,rows[0]) || (windows && rows.length===1 ? lowRiseFinish(b,rows) : 0);
  const articulated=finish && rows.length>1 && upperWallEligible(b)
    ? (finish&16) && streetLevelFit(b) ? UPPER_WALL : UPPER_ONLY
@@ -92,7 +94,7 @@ export function appendBuildingShell(b:any,positions:number[],colors:number[],fac
    const first=other?firstExposedRow(rows,coveredTo(other,base)):0;
    const dx=c[0]-a[0],dz=c[1]-a[1],length=Math.hypot(dx,dz);
    const house=grid&&houseFace(grid,length,i===grid.front);
-   const span=house??(first<rows.length?wallWindowProjection(b,rows,length,character,true,true):null);
+   const span=house??(first<rows.length?wallWindowProjection(b,rows,length,character,true,true,index===0&&i===bareEdge):null);
    // Keep the original projection and floor indices above the neighbour.
    // Split only partially covered walls, at the inter-storey boundary.
    const split=span&&first ? base+(rows[first-1].y+rows[first].y)*.5 : low;

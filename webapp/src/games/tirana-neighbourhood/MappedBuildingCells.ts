@@ -19,6 +19,7 @@ import {installStreetTrimFinish,streetTrimUv} from './streetTrimFinish';
 import {gorenjeBalconyParts} from './gorenjeBalconyParts.mjs';
 import {regionalWindowBayDimensions,regionalWindowHeight} from './wallWindows.mjs';
 import {cityFacadeCharacter} from './districtFacadeCharacter.mjs';
+import {bareLowRiseEdge,narrowFacadeBay} from './narrowFacadeBay';
 import {EnvironmentMaterials} from '../tirana-environment/EnvironmentMaterials';
 import {surfaceGeometry} from '../tirana-environment/riverGeometry';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -368,6 +369,7 @@ export class MappedBuildingCells {
    if(housingProfile(b)||this.aged&&AGED_HOUSING_IDS.has(String(b.id)))continue;
    const character=cityFacadeCharacter(original);
    const storeys=windowRows(original);
+   const bareEdge=this.photoFacades&&storeys.length===1?bareLowRiseEdge(original,storeys,character):-1;
    const finish=this.photoFacades ? facadeFinish(original,character,storeys[0]) || lowRiseFinish(original,storeys) : 0;
    const street=coping && storeys.length>1 && (finish&16) && streetLevelFit(original);
    for(const edge of edges){
@@ -398,7 +400,11 @@ export class MappedBuildingCells {
      for(let i=0;i<rgb.length;i+=3){rgb[i]=color.r;rgb[i+1]=color.g;rgb[i+2]=color.b;}
      trim.setAttribute('color',new T.BufferAttribute(rgb,3));balconyTrim.push(trim);
     }
-    const {columns,glassWidth}=regionalWindowBayDimensions(edge.length,character);if(!columns)continue;
+    const ordinary=regionalWindowBayDimensions(edge.length,character);
+    const narrow=this.photoFacades&&!details.length&&!ordinary.columns?
+     narrowFacadeBay(original,storeys,edge.length,character,original.p.indexOf(edge.a)===bareEdge&&bareEdge>=0):null;
+    const {columns,glassWidth}=narrow??ordinary;if(!columns)continue;
+    const stoneSills:ReturnType<typeof reviewedFrontage>=[];
     const first=firstExposedRow(storeys,coveredTo(this.partyWalls.get(edge.a),base));
     // Custom street elevations supply all upper openings only on the
     // observed edge. Retain the ground-floor glass and every other side.
@@ -409,7 +415,11 @@ export class MappedBuildingCells {
      const u=(j+.5)*edge.length/columns;
      const x=edge.a[0]+edge.ux*u+edge.nx*.055,z=edge.a[1]+edge.uz*u+edge.nz*.055,y=base+row.y,halfW=glassWidth/2,halfH=regionalWindowHeight(row.height,character)/2;
      putGlass(edge,x,y,z,halfW,halfH,code);
+     // Shallow stone lip below the already projected pane, in the existing
+     // merged trim batch. It neither adds a collider nor covers the glass.
+     if(narrow&&row.y-halfH>.14)stoneSills.push({u,y:row.y-halfH-.039,z:.065,w:glassWidth+.16,h:.075,d:.15,color:0xc6bcac});
     }
+    if(stoneSills.length)balconyTrim.push(streetTrim(edge,base,stoneSills,this.reviewedPaintResponse));
    }
   }
   if(copingPositions.length)roofs.push(new T.BufferGeometry()
