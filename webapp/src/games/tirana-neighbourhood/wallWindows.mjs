@@ -42,14 +42,14 @@ export const regionalWindowHeight = (height,character) =>
 // describe the available physical bays unless the caller is painting the
 // complete wall, which can also carry the narrow, paint-only opening.
 export function wallWindowProjection(building, rows, width, character=building.neighbourhood?cityFacadeCharacter(building):districtFacadeCharacter(building),
- regional=false, paintNarrow=rows[0]?.y<3.2) {
+ regional=false, paintNarrow=rows[0]?.y<3.2, forceBare=false) {
  if(!rows.length||building.special||!hasCivilianWindowBays(building.tags)) return null;
  const {columns:normalColumns,glassWidth:normalGlassWidth}=(regional?regionalWindowBayDimensions:windowBayDimensions)(width,character);
  const type=civilianBuildingType(building.tags);
  // Preserve existing modeled windows. Narrow faces get one painted bay only:
  // no extra mesh, no thin corner strips, and no inferred storefront windows.
  const narrow=regional&&paintNarrow&&!normalColumns&&width>=2.6&&
-   (residential.has(type)||(type==='yes'&&building.h-(building.minHeight||0)>=6));
+   (residential.has(type)||(type==='yes'&&(forceBare||building.h-(building.minHeight||0)>=6)));
  const columns=narrow?1:normalColumns;
  const glassWidth=narrow?windowGlassWidth(width,Math.min(1.08,character?.maxGlass??1.08)):normalGlassWidth;
  if(!columns) return null;
