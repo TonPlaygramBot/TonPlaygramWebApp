@@ -81,6 +81,12 @@ test('stage only listed media for network access and keep launch files bundled',
     return Response.json(manifest);
   };
   assert.equal(await verifyHostedMedia(assets, request), 4);
+  const stagedRuntime = path.join(stage, 'assets/runtime.js');
+  await writeFile(stagedRuntime, 'export { };'.slice(0, entries['assets/runtime.js'].length));
+  await assert.rejects(verifyHostedMedia(assets, () => assert.fail('host should not be called')),
+    /SHA-256 mismatch.*runtime/);
+  await writeFile(stagedRuntime, entries['assets/runtime.js']);
+
   const gameModel = manifest.assets.find(asset => asset.url.endsWith('turi.gltf'));
   gameModel.size++;
   await assert.rejects(verifyHostedMedia(assets, request), /missing or changed/);
@@ -90,6 +96,31 @@ test('stage only listed media for network access and keep launch files bundled',
   await assert.rejects(verifyHostedMedia(assets, async () => new Response('', { status: 404 })), /unavailable/);
   await writeFile(path.join(stage, 'pwa/game-packs/android-media.txt'), '/assets/external/url-map.js');
   await assert.rejects(verifyHostedMedia(assets, request), /media list differs/);
+});
+
+test('launcher staging rejects same-size retained drift or missing shell bytes before copying', async t => {
+  const root = await temp(t);
+  const dist = path.join(root, 'dist');
+  const staged = path.join(root, 'staged');
+  const files = {
+    'index.html': '<script type="module" src="/assets/runtime.js"></script>',
+    'assets/runtime.js': 'export const a = 1;',
+    'assets/external/road.jpg': 'image',
+    'version.json': JSON.stringify({ build: 'fixture' }),
+    'pwa/game-packs/index.json': JSON.stringify({ packs: [] })
+  };
+  for (const [name, bytes] of Object.entries(files)) {
+    await mkdir(path.dirname(path.join(dist, name)), { recursive: true });
+    await writeFile(path.join(dist, name), bytes);
+  }
+  await generateBuiltAppPack(dist);
+  await writeFile(path.join(dist, 'assets/runtime.js'), 'export const a = 2;');
+  await assert.rejects(stageLauncher(dist, staged), /SHA-256 mismatch.*runtime/);
+  await assert.rejects(readFile(path.join(staged, 'index.html')), { code: 'ENOENT' });
+  await writeFile(path.join(dist, 'assets/runtime.js'), files['assets/runtime.js']);
+  await rm(path.join(dist, 'index.html'));
+  await assert.rejects(stageLauncher(dist, staged), /missing or wrong size.*index/);
+  await assert.rejects(readFile(path.join(staged, 'index.html')), { code: 'ENOENT' });
 });
 
 test('launcher rejects malformed game paths, duplicate entries and third-party source URLs', () => {

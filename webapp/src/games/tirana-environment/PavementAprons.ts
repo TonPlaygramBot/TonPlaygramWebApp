@@ -9,6 +9,7 @@ import {PavingMasks,PavingPartition} from './pavingPartition';
 import {groundPavingMask} from './groundCoverGeometry';
 import {shopPavingMasks} from '../tirana-street-life/barrikadaPaving.mjs';
 import {CellWorkQueue} from '../tirana-neighbourhood/cellWorkQueue.mjs';
+import {apronWeathering} from './apronWeathering';
 
 type Building=NonNullable<Parameters<typeof largeBuildingAprons>[0]['buildings']>[number];
 type Cell={key:string;x:number;z:number;box:number[];buildings:Building[];mesh?:T.Mesh;used:number};
@@ -32,6 +33,9 @@ export class PavementAprons {
  private readonly hasStreets:boolean;
  constructor(world:{buildings?:Building[];roads?:Road[]},private material:T.Material){
   this.hasStreets=!!world.roads?.length;
+  // Only the dedicated concrete-pavement material, never the adjoining road/park.
+  if(material instanceof T.MeshStandardMaterial && material.name==='Tirana PBR:concrete_pavement')
+   apronWeathering(material);
   this.group.name='Paved large-building frontages';const bins=new Map<string,Cell>();
   for(const b of world.buildings||[]){
    // Centroid-only indexing left identical surfaces in neighbouring cells.

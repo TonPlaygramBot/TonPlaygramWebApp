@@ -3,7 +3,7 @@ import { createArenaSpectators } from '../shared/arenaSpectators.js';
 import { pointLabels, type MatchState, type Surface } from './engine';
 
 /** Small, deterministic textures: no network requests or large stadium assets. */
-export function courtTexture(surface: Surface, surround = false) {
+export function courtTexture(surface: Surface, surround = false, bakedBaselineWear = true) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 512;
   const ctx = canvas.getContext('2d');
@@ -56,7 +56,7 @@ export function courtTexture(surface: Surface, surround = false) {
     }
   }
   // Faint scuffs where players brake and turn, repeated at both baselines.
-  if (!surround) {
+  if (!surround && bakedBaselineWear) {
     ctx.lineWidth=1.4;
     for(let i=0;i<560;i++) {
       const x=256+(random()-random())*216;

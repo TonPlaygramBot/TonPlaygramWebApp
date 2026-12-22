@@ -88,7 +88,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
   const plasterReady={value:0};
   const oldCompile = material.onBeforeCompile;
   const oldKey = material.customProgramCacheKey;
-  material.customProgramCacheKey = () => oldKey.call(material) + ':civilian-facade-response-bays-v20:' + Number(reviewedPaintResponse) + ':' + modeledGlass;
+  material.customProgramCacheKey = () => oldKey.call(material) + ':civilian-facade-response-bays-v21:' + Number(reviewedPaintResponse) + ':' + modeledGlass;
   material.onBeforeCompile = (shader, renderer) => {
     oldCompile.call(material, shader, renderer);
     if(modeledGlass)shader.uniforms.tiranaGlassWeather=streetGlassWeatherUniform(material);
@@ -109,7 +109,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
         // Only recorded surfaces bypass the shared warm plaster and grain.
         float sourceFinish = vCityFacade.z>14.5 && vCityFacade.y<=1.03 ? 6. : vCityFacade.z;
         bool taggedExterior = sourceFinish > 8.5;
-        bool useOrdinaryPlaster = abs(sourceFinish-6.)<.5 && vCityPlasterMode>1.5 && cityOrdinaryPlasterReady>.5;
+        bool useOrdinaryPlaster = (abs(sourceFinish-6.)<.5 || abs(sourceFinish-4.)<.5) && vCityPlasterMode>1.5 && cityOrdinaryPlasterReady>.5;
         float plasterSlot=step(2.5,vCityPlasterMode);
         float plasterFrequency=mix(1.9,1.,plasterSlot);
         bool reviewedPaint = ${reviewedPaintResponse ? "abs(sourceFinish-14.)<.5" : "false"};

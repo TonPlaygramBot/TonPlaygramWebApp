@@ -1,6 +1,8 @@
 import { arenaAssetFilter } from './external-assets/retired-environments.mjs';
 import { execFileSync } from 'node:child_process';
-import { cp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import { cp, lstat, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -52,6 +54,46 @@ export function inspectLauncher(manifest) {
   return totals;
 }
 
+async function verifyBundledAppFiles(directory, manifest, media) {
+  if (!Number.isSafeInteger(manifest.assetCount) || manifest.assetCount !== manifest.assets.length ||
+      !Number.isSafeInteger(manifest.totalBytes)) {
+    throw new Error('Incomplete Android application manifest.');
+  }
+  let bytesInManifest = 0;
+  let hasIndex = false;
+  let hasRuntime = false;
+  const seen = new Set();
+  for (const asset of manifest.assets) {
+    const url = decodeURIComponent(asset.url);
+    if (!url.startsWith('/') || url.startsWith('//') || /[\\\r\n?#]/.test(url) ||
+        path.posix.normalize(url) !== url || url.split('/').map(encodeURIComponent).join('/') !== asset.url ||
+        seen.has(url) || !Number.isSafeInteger(asset.size) || asset.size < 0 || !/^[a-f0-9]{64}$/.test(asset.sha256)) {
+      throw new Error(`Invalid bundled application manifest entry: ${asset.url}`);
+    }
+    seen.add(url);
+    bytesInManifest += asset.size;
+    if (media.has(url)) continue; // CI compares these omitted rows with the hosted manifest instead.
+    if (url === '/index.html') hasIndex = true;
+    if (/^\/assets\/.+\.[cm]?js$/i.test(url)) hasRuntime = true;
+    const file = path.join(directory, url.slice(1));
+    const info = await lstat(file).catch(error => {
+      if (error?.code === 'ENOENT' || error?.code === 'ENOTDIR') return null;
+      throw error;
+    });
+    if (!info?.isFile() || info.size !== asset.size) {
+      throw new Error(`Bundled Android file missing or wrong size: ${asset.url}`);
+    }
+    const digest = createHash('sha256');
+    for await (const chunk of createReadStream(file)) digest.update(chunk);
+    if (digest.digest('hex') !== asset.sha256) {
+      throw new Error(`Bundled Android file SHA-256 mismatch: ${asset.url}`);
+    }
+  }
+  if (!hasIndex || !hasRuntime || manifest.totalBytes !== bytesInManifest) {
+    throw new Error('Incomplete Android application manifest.');
+  }
+}
+
 export async function stageLauncher(distDir, stageDir) {
   const manifest = await readJson(path.join(distDir, manifestPath));
   const media = launcherMedia(manifest);
@@ -64,6 +106,7 @@ export async function stageLauncher(distDir, stageDir) {
   })) {
     throw new Error('Retired assets in Android input. Rebuild the filtered web distribution first.');
   }
+  await verifyBundledAppFiles(distDir, manifest, media);
   await cp(distDir, stageDir, {
     recursive: true,
     filter: file => {
@@ -80,11 +123,14 @@ export async function verifyHostedMedia(assetsDir, fetchImpl = fetch) {
   if (server?.androidScheme !== 'https' || !/^[\w.-]+$/.test(server.hostname || '') || server.url) {
     throw new Error('Android launcher requires a local shell with an HTTPS origin.');
   }
-  const local = launcherMedia(await readJson(path.join(assetsDir, 'public', manifestPath)));
+  const publicDir = path.join(assetsDir, 'public');
+  const localManifest = await readJson(path.join(publicDir, manifestPath));
+  const local = launcherMedia(localManifest);
   const paths = await readFile(path.join(assetsDir, 'public', mediaList), 'utf8');
   if (paths !== [...local.keys()].join('\n') + '\n') {
     throw new Error('Android media list differs from the synchronized manifest.');
   }
+  await verifyBundledAppFiles(publicDir, localManifest, local);
   const response = await fetchImpl(`https://${server.hostname}/${manifestPath}`, {
     redirect: 'error', signal: AbortSignal.timeout(30000)
   });
