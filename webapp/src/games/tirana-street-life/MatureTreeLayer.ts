@@ -350,9 +350,9 @@ function barkGrain(){
  // both ways so the texture meets at the trunk UV seam and up the limbs.
  const seed=Float32Array.from({length:256},(_,i)=>hash(i));
  const smooth=(f:number)=>f*f*(3-2*f);
- function noise(u:number,v:number,n:number){
-  const x=u*n,y=v*n*.5,i=Math.floor(x),j=Math.floor(y);
-  const x0=i&(n-1),x1=(i+1)&(n-1),y0=(j&(n/2-1))*43,y1=((j+1)&(n/2-1))*43;
+ function noise(u:number,v:number,n:number,verticalDiv=2){
+  const rows=n/verticalDiv,x=u*n,y=v*rows,i=Math.floor(x),j=Math.floor(y);
+  const x0=i&(n-1),x1=(i+1)&(n-1),y0=(j&(rows-1))*43,y1=((j+1)&(rows-1))*43;
   const fx=smooth(x-i),fy=smooth(y-j);
   return (1-fy)*((1-fx)*seed[(x0+y0)&255]+fx*seed[(x1+y0)&255])
     +fy*((1-fx)*seed[(x0+y1)&255]+fx*seed[(x1+y1)&255]);
@@ -360,10 +360,16 @@ function barkGrain(){
  for(let y=0;y<height;y++)for(let x=0;x<width;x++){
   const u=x/width,v=y/height;
   const plate=noise(u,v,8),chip=noise(u,v,16),grain=noise(u,v,32);
+  // Subtle, broken longitudinal fibres are warped by the underlying plates.
+  // Every octave retains integer repeat periods in both UV axes.
+  const warp=u+.065*(noise(u,v,8)-.5);
+  const fibre=noise(warp,v,32,8),longGrain=noise(warp,v,16,8);
   const edge=plate*.63+chip*.27+grain*.1-.49;
   const crack=Math.max(0,1-16*Math.abs(edge));
   const rim=Math.max(0,1-15*Math.abs(edge-.08));
-  const shade=T.MathUtils.clamp(.63+.22*plate+.2*grain+.12*rim-.36*crack+.11*(hash(y*width+x)-.5),.2,1);
+  const fissure=Math.pow(Math.max(0,1-13*Math.abs(fibre-.45)),2);
+  const shade=T.MathUtils.clamp(.665+.20*plate+.11*grain+.105*rim-.23*crack
+    +.14*(longGrain-.5)-.21*fissure+.075*(hash(y*width+x)-.5),.2,1);
   const i=4*(y*width+x);
   bytes[i]=Math.round(255*shade);bytes[i+1]=Math.round((225+28*chip)*shade);
   bytes[i+2]=Math.round((192+46*chip)*shade);bytes[i+3]=255;
