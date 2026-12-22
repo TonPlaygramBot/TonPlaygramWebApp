@@ -1,5 +1,4 @@
 import { royalePreviewCards } from './royalePreviewRelease.js';
-import { golfPreviewCards } from './golfPreviewRelease.mjs';
 
 const gamesCatalog = [
   {
@@ -153,7 +152,7 @@ const gamesCatalog = [
   }
 ]
 
-gamesCatalog.push(...royalePreviewCards(), ...golfPreviewCards())
+gamesCatalog.push(...royalePreviewCards())
 
 export default gamesCatalog
 
