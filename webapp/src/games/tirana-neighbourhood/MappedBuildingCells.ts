@@ -13,7 +13,7 @@ import {CellWorkQueue} from './cellWorkQueue.mjs';
 import {sourceSurfaceClass,installFacadePhotomaterials} from './facadePhotomaterials';
 import {appendBuildingShell,shellGeometry,type ShellBatch} from './buildingShell';
 import {hasSelimGable} from './selimGable';
-import {allRoof,resolveExterior,sourceBuildingColour,splitRestaurant,windowRows,taggedRoofColour} from './buildingAppearance';
+import {allRoof,resolveExterior,sourceBuildingColour,splitRestaurant,windowRows,taggedRoofColour,ordinaryRoofTint} from './buildingAppearance';
 import {reviewedFrontage} from './reviewedFrontage.mjs';
 import {installStreetTrimFinish,streetTrimUv} from './streetTrimFinish';
 import {gorenjeBalconyParts} from './gorenjeBalconyParts.mjs';
@@ -137,6 +137,37 @@ function streetTrim(edge:FacadeEdge,base:number,parts:ReturnType<typeof reviewed
   .setAttribute('uv',new T.BufferAttribute(uv,2));
 }
 
+
+type NarrowSillEntry={edge:FacadeEdge;base:number;parts:ReturnType<typeof reviewedFrontage>};
+// Battery work slices keep the same stone sill vertices and material, but
+// write their ordinary rectangular geometry directly into one buffer. Avoid
+// allocating and immediately merging/discarding one typed buffer per facade.
+function narrowSillBatch(entries:readonly NarrowSillEntry[]){
+ const template=copingCorners??=copingTemplate(),count=template.length*entries.reduce((n,entry)=>n+entry.parts.length,0);
+ const positions=new Float32Array(count*3),normals=new Float32Array(count*3);
+ const colors=new Float32Array(count*3),uv=new Float32Array(count*2);
+ const tint=new T.Color();
+ let i=0,j=0;
+ for(const {edge,base,parts} of entries){
+  const {nx,nz}=edge;
+  for(const part of parts){
+   tint.setHex(part.color);
+   const cx=edge.a[0]+edge.ux*part.u+nx*part.z,cz=edge.a[1]+edge.uz*part.u+nz*part.z;
+   for(const v of template){
+    const x=v.x*part.w,y=v.y*part.h,z=v.z*part.d;
+    positions[i]=cx+nz*x+nx*z;positions[i+1]=base+part.y+y;positions[i+2]=cz-nx*x+nz*z;
+    normals[i]=nz*v.nx+nx*v.nz;normals[i+1]=v.ny;normals[i+2]=-nx*v.nx+nz*v.nz;
+    colors[i]=tint.r;colors[i+1]=tint.g;colors[i+2]=tint.b;
+    uv[j++]=v.u;uv[j++]=v.v;i+=3;
+   }
+  }
+ }
+ return new T.BufferGeometry().setAttribute('position',new T.BufferAttribute(positions,3))
+  .setAttribute('normal',new T.BufferAttribute(normals,3))
+  .setAttribute('color',new T.BufferAttribute(colors,3))
+  .setAttribute('uv',new T.BufferAttribute(uv,2));
+}
+
 function combine(parts:T.BufferGeometry[]){
  if(parts.length===1)return parts[0];
  const geometry=mergeGeometries(parts,false);
@@ -168,7 +199,7 @@ export class MappedBuildingCells {
   this.balconyMaterial=installStreetTrimFinish(new T.MeshStandardMaterial({vertexColors:true,roughness:.82}),reviewedPaintResponse);
   if(photoFacades)installUpperGlass(this.glass);
   if(photoFacades)this.facadeAtlas=installFacadePhotomaterials(this.wall,undefined,loadTextures,undefined,reviewedPaintResponse);
-  this.finish=new EnvironmentMaterials(loadTextures,true);this.roof=this.finish.create('rough_concrete',0xa5a396);
+  this.finish=new EnvironmentMaterials(loadTextures,true);this.roof=this.finish.create('rough_concrete',0xa5a396);this.roof.vertexColors=true;
   // These observed residential shells are owned by mapped cells, not the
   // base renderer. Resolve before bucketing so silhouettes and close details
   // use the same source height as collision, without changing other buildings.
@@ -291,6 +322,7 @@ export class MappedBuildingCells {
  build(buildings:any[],detailOnly=false,indexGlass=false){
   const group=new T.Group(),shells:T.BufferGeometry[]=[],windows:T.BufferGeometry[]=[],roofs:T.BufferGeometry[]=[],balconyTrim:T.BufferGeometry[]=[];
   const siteParts:T.BufferGeometry[]=[];
+  const stoneSillEntries:NarrowSillEntry[]=[];
   const copingPositions:number[]=[],copingNormals:number[]=[],copingUvs:number[]=[];
   const indices:number[]=[],pane=indexGlass?indexedPane:expandedPane;
   const windowPositions:number[]=[],windowNormals:number[]=[],windowUvs:number[]=[],bayCodes:number[]=[];
@@ -323,7 +355,7 @@ export class MappedBuildingCells {
    for(const h of b.holes??[])shape.holes.push(new T.Path(h.map((p:number[])=>new T.Vector2(p[0],-p[1]))));
    const geo=new T.ExtrudeGeometry(shape,{depth:Math.max(.1,b.h-(b.minHeight||0)),bevelEnabled:false,steps:1}).rotateX(-Math.PI/2).translate(0,b.minHeight||0,0);
    const pos=geo.getAttribute('position'),normal=geo.getAttribute('normal'),uv=geo.getAttribute('uv');
-   const wallColor=sourceBuildingColour(b),roofColor=sourceBuildingColour(b,false);
+   const wallColor=sourceBuildingColour(b),roofColor=sourceBuildingColour(original,false);
    const colors=new Float32Array(pos.count*3);
    for(let i=0;i<pos.count;i++){
     uv.setXY(i,...buildingSurfaceUV(pos.getX(i),pos.getY(i),pos.getZ(i),normal.getX(i),normal.getY(i),normal.getZ(i)));
@@ -356,7 +388,14 @@ export class MappedBuildingCells {
    // close range. Keep the cap itself visible for explicitly tagged roofs.
    if(!gabled&&!taggedRoofColour(original)){
     const roof=surfaceGeometry([b.p,...(b.holes??[])],b.h+.018,3);
-    roofs.push(roof.toNonIndexed());roof.dispose();
+    const cap=roof.toNonIndexed();roof.dispose();
+    const tint=ordinaryRoofTint(original);
+    if(tint){
+     const rgb=new Uint8Array(cap.getAttribute('position').count*3);
+     for(let i=0;i<rgb.length;i+=3)rgb.set(tint,i);
+     cap.setAttribute('color',new T.Uint8BufferAttribute(rgb,3,true));
+    }
+    roofs.push(cap);
    }
    const coping=this.photoFacades && upperWallEligible(original);
    const shapeTag=b.tags?.['roof:shape']||b.roofShape;
@@ -419,14 +458,24 @@ export class MappedBuildingCells {
      // merged trim batch. It neither adds a collider nor covers the glass.
      if(narrow&&row.y-halfH>.14)stoneSills.push({u,y:row.y-halfH-.039,z:.065,w:glassWidth+.16,h:.075,d:.15,color:0xc6bcac});
     }
-    if(stoneSills.length)balconyTrim.push(streetTrim(edge,base,stoneSills,this.reviewedPaintResponse));
+    if(stoneSills.length){
+     if(this.battery===true)stoneSillEntries.push({edge,base,parts:stoneSills});
+     else balconyTrim.push(streetTrim(edge,base,stoneSills,this.reviewedPaintResponse));
+    }
    }
   }
+  if(stoneSillEntries.length)balconyTrim.push(narrowSillBatch(stoneSillEntries));
   if(copingPositions.length)roofs.push(new T.BufferGeometry()
    .setAttribute('position',new T.Float32BufferAttribute(copingPositions,3))
    .setAttribute('normal',new T.Float32BufferAttribute(copingNormals,3))
    .setAttribute('uv',new T.Float32BufferAttribute(copingUvs,2)));
   if(windowPositions.length)windows.push(new T.BufferGeometry().setIndex(indexGlass?indices:null).setAttribute('position',new T.Float32BufferAttribute(windowPositions,3)).setAttribute('normal',new T.Float32BufferAttribute(windowNormals,3)).setAttribute('uv',new T.Uint8BufferAttribute(windowUvs,2)).setAttribute('cityBay',new T.Uint8BufferAttribute(bayCodes,1)));
+  // Untouched parapets, caps and explicit/non-ordinary roofs stay neutral
+  // under the same material. Merge requires identical normalized attributes.
+  for(const roof of roofs)if(!roof.getAttribute('color')){
+   const rgb=new Uint8Array(roof.getAttribute('position').count*3).fill(255);
+   roof.setAttribute('color',new T.Uint8BufferAttribute(rgb,3,true));
+  }
   for(const [parts,material,detail] of [[shells,this.wall,false],[windows,this.glass,true],[roofs,this.roof,false]] as const){
    if(!parts.length)continue;const geo=combine(parts);
    const mesh=new T.Mesh(geo,material);mesh.castShadow=!detail;mesh.receiveShadow=true;mesh.userData.windows=detail;group.add(mesh);

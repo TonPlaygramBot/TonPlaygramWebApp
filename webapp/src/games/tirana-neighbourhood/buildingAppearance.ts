@@ -4,6 +4,8 @@ import {resolveConstruction} from './constructionStatus.mjs';
 import {mappedApartmentWindowRows} from './mappedApartmentWindowRows.mjs';
 import {canStyleBuilding,districtFinish} from './districtBuildingPalette.mjs';
 import {housingProfile} from '../tirana-east/housingCore.mjs';
+import {plainCivilianWall} from './plainCivilianWall.mjs';
+import {CIVIC_EXTERIORS} from '../tirana-city-source/CivicExteriorSites';
 import * as T from 'three';
 // Bosco has a low wing at each end. Keep the original footprint for the
 // shop and for world queries. Only the rendered upper volume steps in.
@@ -37,10 +39,23 @@ export function taggedRoofColour(b:any) {
 }
 
 /** Use explicit source finishes before the neutral, estimated game palette. */
+// Low-contrast original concrete roof palette on otherwise anonymous flat
+// civilian shells only. It is visual variation, not surveyed roof material.
+export function ordinaryRoofTint(b:any):readonly [number,number,number]|null{
+ const t=b.tags||{},shape=t['roof:shape']||b.roofShape;
+ if(!Number.isFinite(b.h)||b.h<3||!plainCivilianWall(b)||CIVIC_EXTERIORS.has(String(b.id))||
+    b.reviewedCentralRelation||b.reviewedWall!=null||b.reviewedElevation!=null||b.originalHeight!=null||b.visualLevels!=null||
+    b.holes?.length||b.roofHeight||t.operator||t.official_name||t.emergency||t.police||t.security||t.access||
+    (shape&&shape!=='flat')||Object.keys(t).some(k=>k.startsWith('roof:')&&k!=='roof:shape')||housingProfile(b))return null;
+ const n=Array.from(String(b.id)).reduce((a,c)=>(Math.imul(a,31)+c.charCodeAt(0))>>>0,17);
+ const palette=[[255,255,255],[224,230,237],[237,232,222],[204,212,217]] as const;
+ return palette[n%palette.length];
+}
 export function sourceBuildingColour(b:any,districtWalls=true){
  if(!districtWalls){
   const roof=taggedRoofColour(b);
   if(roof)return roof;
+  const tint=ordinaryRoofTint(b);if(tint)return new T.Color(0xa5a396).multiply(new T.Color().setRGB(tint[0]/255,tint[1]/255,tint[2]/255));
  }
  const value=districtWalls?String(b.tags?.['building:colour']||'').trim().toLowerCase():'';
  if(/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/.test(value)||Object.hasOwn(T.Color.NAMES,value))return new T.Color(value);
