@@ -92,8 +92,13 @@ test('only the solo renderer opts in, using existing mature tree instancing',()=
  const solo=readFileSync(new URL('tiranastreets-november/renderer.ts',game),'utf8');
  const racing=readFileSync(new URL('tiranastreets/TiranaCityScene.ts',game),'utf8');
  const shared=readFileSync(new URL('tirana-expansion/WorldEnhancements.ts',game),'utf8');
- assert.match(solo,/supplementalTrees:\s*SOLO_STREET_TREE_INFILL/);
- assert.doesNotMatch(racing,/supplementalTrees|SOLO_STREET_TREE_INFILL/);
+ const sources=solo.match(/const\s+soloStreetTrees\s*=\s*\[([^\]]+)\]/)?.[1]
+   .split(',').map(item=>item.trim()).filter(Boolean);
+ assert.deepEqual(sources,['...SOLO_STREET_TREE_INFILL','...DURRES_RETAIL_TREES','...KAVAJE_MEDIAN_TREES']);
+ assert.match(solo,/supplementalTrees:\s*sceneryOnly\?soloStreetTrees:\[\.\.\.soloStreetTrees,\.\.\.KAVAJE_21_CURBSIDE_TREES\]/);
+ assert.match(solo,/enableSidewalkTreeSoil\(\[\s*\.\.\.this\.cityDetails\.matureTrees\.takeSidewalkRoots\(\),\s*\.\.\.this\.cityDetails\.cityCompletion\.trees\.takeSidewalkRoots\(\),/);
+ assert.match(solo,/recordSidewalkRoots:true/);
+ assert.doesNotMatch(racing,/supplementalTrees|SOLO_STREET_TREE_INFILL|enableSidewalkTreeSoil|recordSidewalkRoots/);
  // Both cities now share river and square trees. The optional solo inventory
  // still has to reach the same renderer, including when metadata is applied.
  assert.match(shared,/const matureTrees=\[\.\.\.seatBankTrees\(CANOPY_TREES\)\.filter\(keepRiniaTree\),\.\.\.SQUARE_GARDEN_TREES,\.\.\.LANA_TREES,\.\.\.\(options.supplementalTrees\?\?\[\]\)\]/);

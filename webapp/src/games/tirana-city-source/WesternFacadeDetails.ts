@@ -72,8 +72,17 @@ export function westernFacadeDetails(p:ReferenceProfile,edges:FacadeEdge[],heigh
      const y=(i+.55)*floor;
      if(painted&&j%2===0&&(i+j)%3!==0)arrow(add,e,u,y-.83,Math.min(2.4,pitch*.73),((i+j)%4===0?.45:0));
      if(balcony){
-      wall(e,p.trim,u,y-floor*.36,pitch*.92,.21,.56,.31);
-      wall(e,0x525955,u,y-floor*.19,pitch*.84,.09,.14,.63);
+      const slabY=y-floor*.36,railY=y-floor*.19;
+      wall(e,p.trim,u,slabY,pitch*.92,.21,.56,.31);
+      // Keep the original outer cap face (.70m); give it thickness
+      // toward the slab so the cap actually touches its new apron.
+      wall(e,0x525955,u,railY,pitch*.84,.09,.22,.59);
+      // The archived Kavajës street photographs show solid balcony
+      // aprons. Seat the existing cap on an opaque apron inside the
+      // slab edge, rather than leaving a visibly floating ribbon.
+      const apronBottom=slabY+.105-.015,apronTop=railY-.045+.012;
+      if(apronTop>apronBottom)wall(e,0xb4b3aa,u,(apronBottom+apronTop)/2,
+       pitch*.84,apronTop-apronBottom,.22,.47);
       wall(e,0xb4b3aa,u,y+floor*.04,pitch*.96,floor*.75,.055,.1);
      }
      wall(e,0xc6c8b8,u,y,pitch*(balcony?.7:.51),floor*.51,.055,.155);

@@ -12,7 +12,7 @@ import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {CANOPY_TREES} from './canopyRegistry.mjs';
 import {ribbonExclusion} from '../tirana-street-detail/roadDetailCore.mjs';
 import type {StreetDetailOptions} from '../tirana-street-detail/StreetDetailLayer';
-export type TreeLayerOptions=StreetDetailOptions & {cullFarTrees?:boolean; bridgeCloseTreeDetail?:boolean; compactTreeTransfer?:boolean; sourceDistantBroadleaf?:boolean; leafLight?:boolean};
+export type TreeLayerOptions=StreetDetailOptions & {cullFarTrees?:boolean; bridgeCloseTreeDetail?:boolean; compactTreeTransfer?:boolean; sourceDistantBroadleaf?:boolean; leafLight?:boolean; recordSidewalkRoots?:boolean};
 type Tree={y?:number;baseOffset?:number;id:string;x:number;z:number;shape:string;height:number;crown:number;seed:number;zone:string};
 const hash=(n:number)=>{const x=Math.sin(n*127.1+311.7)*43758.5453;return x-Math.floor(x);};
 type Batch={shape:string;lod:number;wood:T.InstancedMesh;leaves:T.InstancedMesh};
@@ -93,6 +93,12 @@ export class MatureTreeLayer {
  private mediumReady=false;private mediumUnavailable=false;private mediumIds=new Set<string>();
  private batches:Batch[]=[];private materials:T.Material[]=[];private texture:T.CanvasTexture;
  private batchesByShape?:Map<string,Batch[]>;
+ private sidewalkRoots?:readonly Tree[];
+ takeSidewalkRoots(){
+  const roots=this.sidewalkRoots??[];
+  this.sidewalkRoots=undefined;
+  return roots;
+ }
  private near:ReturnType<typeof treeIndex>;
  private dummy=new T.Object3D();private color=new T.Color();
  private viewer={x:Infinity,z:Infinity};private battery?:boolean;
@@ -102,6 +108,7 @@ export class MatureTreeLayer {
  constructor(trees:Tree[]=CANOPY_TREES,options:TreeLayerOptions={}){
   const blocked=options.track?ribbonExclusion(options.track):null;
   const eligible=trees.map(withKavajeCanopy).filter(t=>keepSquareTree(t)&&pointInUrbanBounds(t,Math.max(1,t.crown/2))&&(!blocked||!blocked(t.x,t.z,Math.max(.8,t.crown*.75))));
+  if(options.recordSidewalkRoots)this.sidewalkRoots=eligible;
   if(options.sourceDistantBroadleaf&&eligible.some(t=>t.shape!=='column'))this.crown=new CrownFoliage(this.group,options.leafLight);
   const makeTree=(path:string)=>new ImportedTreeLayer(
    options.compactTreeTransfer?()=>loadCompactTree(path):undefined,path,undefined,undefined,options.leafLight,this.crown?.breeze

@@ -43,6 +43,9 @@ import {groundCoverGeometry} from '../tirana-environment/groundCoverGeometry';
 import {createWebGLRenderer} from './createWebGLRenderer';
 import {CollectionVehicleVisuals} from './CollectionVehicleVisuals';
 import {UrbanRoadCells} from '../tirana-neighbourhood/UrbanRoadCells';
+import {REVIEWED_TREE_PAVER_FITS} from './treePaverFits.generated';
+import {SidewalkTreeSoil,type TreeSoilSeed,type TreePaverFitCache} from '../tirana-neighbourhood/sidewalkTreeSoil';
+import {makeTreeSoilVeto} from './treeSoilSites';
 import {DriverInterior} from './DriverInterior';
 import {driverEye,driverFov,driverDirection,driverUp} from './shared/driverView.mjs';
 import {AgedHousingLayer} from '../tirana-city-source/AgedHousingLayer';
@@ -978,6 +981,10 @@ export class CityRenderer {
   setFirstPerson(enabled: boolean) { this.firstPerson = enabled; this.pitch = enabled ? 0 : 0.32; }
   protected enableAerialRoadLighting() {
     this.landscape.lighting.enableAerialLampView(this.urbanRoads.aerialLightingSurface);
+  }
+  protected enableSidewalkTreeSoil(roots:readonly TreeSoilSeed[],
+    cache:TreePaverFitCache=REVIEWED_TREE_PAVER_FITS,recoverOwner?:(cell:string)=>boolean|'wide'){
+    this.urbanRoads.enableTreeSoil(new SidewalkTreeSoil(roots,makeTreeSoilVeto(),cache,recoverOwner));
   }
   raisedPavingAt(x: number, z: number) { return this.urbanRoads.raisedPavingAt(x, z); }
   /** Optional local presentation seams; the default renderer keeps its contract. */

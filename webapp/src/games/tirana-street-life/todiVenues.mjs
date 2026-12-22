@@ -69,7 +69,18 @@ function shard(site) {
   planter(side*3.218,2.37);
  }
  box(steel,0,2.728,1.405,7.4,.181,2.57);
- for(let j=-5;j<=5;j++)box(0x624333,j*.69,2.853,1.39,.065,.098,2.47);
+ // Taut canvas panels over the existing terrace, inside the existing
+ // canopy envelope; the fascia and warm practical lights stay untouched.
+ for(let j=0;j<7;j++){
+  const x=(j-3)*1.04;
+  box(j%2?0x3b5450:0x415b54,x,2.93,1.385,1.04,.052,2.443,-.035);
+ }
+ for(let j=-3;j<=3;j++)box(0x80938a,j*1.04-.52,2.963,1.385,.024,.022,2.443,-.035);
+ // Expose the canvas below the opaque fascia, within the existing
+ // canopy footprint. The top meets the fascia underside; the separate
+ // warm light and original title remain in front and above the fabric.
+ for(let j=0;j<14;j++)box(j%2?0x667e72:0x7c9585,(j-6.5)*.52,2.42,2.57,.522,.225,.035);
+ box(0xadb9a8,0,2.308,2.578,7.31,.027,.03);
  box(0x122d2a,0,2.852,2.636,7.4,.644,.134);
  box(brass,0,3.176,2.623,7.4,.04,.185);
  light(0,2.52,2.638,7.08);
@@ -233,4 +244,47 @@ export function todiVenues(world,occupied,{clear,blocked,avoid}){
   fronts.push(model);
  }
  return fronts;
+}
+
+// Commercial facade continuity only: shallow, unlettered game-art cladding
+// along the mapped Grand perimeter between the two existing public venues.
+// Never bridge a roadway or span between polygon edges, invent another
+// occupied shop, extend the host footprint, or add collision.
+export function todiGrandConnectors(world,occupied,shard,kings,blocked){
+ if(!shard||!kings||kings.id!==TODI_KINGS_ID||kings.buildingId!==grand)return [];
+ const hosts=world.buildings.filter(b=>String(b.id)===grand);
+ if(hosts.length!==1)return [];
+ const edges=facadeEdges(hosts[0].p);
+ const start=edges.findIndex(e=>e.a[0]===venues[0].edge[0]&&e.a[1]===venues[0].edge[1]);
+ const end=edges.findIndex(e=>segmentDistance(kings.x,kings.z,e.a,e.b)<.12&&
+   Math.abs(Math.sin(e.yaw-kings.yaw))<.01&&Math.cos(e.yaw-kings.yaw)>.99);
+ if(start<0||end<=start||end-start>22)return [];
+ const out=[];
+ for(let i=start;i<=end;i++){
+  const e=edges[i],from=i===start?(e.length+shard.width)/2+.12:.02;
+  const to=i===end?((kings.x-e.a[0])*e.ux+(kings.z-e.a[1])*e.uz)-kings.width/2-.12:e.length-.02;
+  const width=to-from;if(width<.35)continue;
+  const u=(from+to)/2,x=e.a[0]+e.ux*u,z=e.a[1]+e.uz*u,depth=.10;
+  if(blocked?.(x,z,Math.hypot(width/2,depth)+.12))continue;
+  const a=[e.a[0]+e.ux*from+e.nx*depth,e.a[1]+e.uz*from+e.nz*depth],
+    b=[e.a[0]+e.ux*to+e.nx*depth,e.a[1]+e.uz*to+e.nz*depth];
+  if(world.roads.some(r=>!r.bridge&&!r.tunnel&&
+     Math.min(r.a[0],r.b[0])<x+width/2+r.w/2+1&&Math.max(r.a[0],r.b[0])>x-width/2-r.w/2-1&&
+     Math.min(r.a[1],r.b[1])<z+width/2+r.w/2+1&&Math.max(r.a[1],r.b[1])>z-width/2-r.w/2-1&&
+     wallSegmentDistance(a,b,r.a,r.b)<r.w/2+.15))continue;
+  if(occupied.some(s=>s.id!==shard.id&&s.id!==kings.id&&
+     segmentDistance(s.x,s.z,a,b)<(s.width??3)/2+.20))continue;
+  const {model,box}=shop({id:'todi-grand-commercial-link/'+i,key:'link',x,z,yaw:e.yaw,width,depth});
+  // Preserve openings as currently modeled: high matching cornice plus
+  // low plinth and restrained, narrow vertical seam at each free bay.
+  box(0x837770,0,.14,.035,width,.27,.055);
+  box(0x243436,0,2.78,.038,width,.36,.07);
+  box(0xb38f65,0,2.575,.067,width,.036,.058);
+  for(let j=0;j<=Math.floor(width/2);j++){
+   const pos=(j/(Math.floor(width/2)+1)-.5)*width+.08;
+   box(0x837770,pos,1.35,.035,.055,2.13,.05);
+  }
+  out.push(model);
+ }
+ return out;
 }
