@@ -56,6 +56,12 @@ export const skyFragment=`
     vec3 sun=normalize(sunDirection);
     float facing=dot(d,sun);
     float limb=max(0.,1.-facing);
+    // Subtle daylight scattering: preserve the horizon strip, heavy overcast
+    // and night exactly. No new texture fetch or extra render pass.
+    float airAboveHorizon=smoothstep(.015,.085,altitude);
+    float skyDay=(1.-smoothstep(.02,.40,night))*(1.-smoothstep(.30,.88,cloud));
+    float lowAir=airAboveHorizon*(1.-smoothstep(.10,.44,altitude));
+    color+=mix(vec3(.018,.038,.074),vec3(.11,.064,.026),smoothstep(-.50,.83,facing))*lowAir*skyDay;
     float low=1.-smoothstep(.01,.42,altitude);
     color+=vec3(.8,.21,.047)*exp(-limb*5.)*low*twilight;
     vec3 glow=mix(vec3(1.,.9,.73),vec3(1.,.48,.16),twilight);
@@ -74,6 +80,11 @@ export const skyFragment=`
     vec3 base=mix(vec3(.46,.55,.65),vec3(.17,.23,.31),cloud);
     vec3 cloudLight=mix(lit,base,.29*cloud+.66*depth);
     cloudLight+=glow*(1.-depth)*exp(-limb*8.)*(.36+.64*twilight);
+    // Single-scattering approximation on the existing cloud density field.
+    float cloudRim=(1.-smoothstep(.08,.61,depth))*smoothstep(edge-.045,edge+.035,body);
+    float cloudDay=skyDay*airAboveHorizon;
+    cloudLight+=glow*(.045+.095*smoothstep(-.38,.74,facing))*cloudRim*cloudDay;
+    cloudLight*=1.-.055*depth*cloudDay;
     float disk=smoothstep(.99982,.99996,facing);
     color+=glow*disk*4.*(1.-night);
 

@@ -8,6 +8,7 @@ import { SoftwareRenderer } from './software';
 import { athleteUrl, loadAthlete } from './assetLoader';
 import { dressAthlete, poseAthlete, disposeAthlete, holdOffset } from './athlete';
 import { buildStadium, courtTexture } from './stadium';
+import { installCourtBaselineFinish } from './courtBaselineFinish';
 import {
   BALL_RADIUS,
   HALF_WIDTH,
@@ -53,6 +54,7 @@ export class TennisRenderer {
   surround: THREE.Mesh;
   stadium: ReturnType<typeof buildStadium>;
   surface: Surface | null = null;
+  private courtFinish?: ReturnType<typeof installCourtBaselineFinish>;
   surfaceMaps = new Map<
     Surface,
     [THREE.Texture | null, THREE.Texture | null]
@@ -284,6 +286,8 @@ export class TennisRenderer {
     };
     this.surround = box(23, 0.22, 38, 0xffffff, 0, -0.099, 0);
     this.court = box(10.97, 0.03, 23.77, 0xffffff, 0, 0, 0);
+    if(this.renderer instanceof THREE.WebGLRenderer)
+      this.courtFinish=installCourtBaselineFinish(this.court.material as THREE.MeshStandardMaterial);
     this.setSurface('hard');
     this.surround.renderOrder = -100;
     this.court.renderOrder = -99;
@@ -470,9 +474,10 @@ export class TennisRenderer {
   setSurface(surface: Surface) {
     if (this.surface === surface) return;
     this.surface = surface;
+    this.courtFinish?.select(surface);
     let maps = this.surfaceMaps.get(surface);
     if (!maps) {
-      maps = [courtTexture(surface), courtTexture(surface, true)];
+      maps = [courtTexture(surface, false, !this.courtFinish), courtTexture(surface, true)];
       this.surfaceMaps.set(surface, maps);
     }
     [this.court, this.surround].forEach((mesh, i) => {

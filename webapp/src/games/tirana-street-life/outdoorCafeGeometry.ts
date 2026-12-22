@@ -79,6 +79,7 @@ class Surface {
  private colors:number[]=[];
  private rgb=new T.Color();
  private latheBands:[number,number,number,number][]=[];
+ get vertexCount(){return this.positions.length/3;}
  triangle(color:number,a:Point,b:Point,c:Point,r=1,s=r,t=r){
   this.positions.push(...a,...b,...c);
   const rgb=this.rgb.setHex(color);
@@ -487,9 +488,26 @@ export function cafeDeckGeometry(){
 export const planterFoot={radius:.117,sides:12} as const;
 export function shopPlanterGeometry(){
  const pot=new Surface();
+ // Record each authored surface without changing geometry, normals or colour.
+ // UV coordinates are packed beside the finish code, only on a leaf.
+ const finish:number[]=[];
+ const finishThrough=(code:number,uv?:readonly (readonly [number,number])[])=>{
+  let i=0;
+  while(finish.length/3<pot.vertexCount){
+   const p=uv?.[i++];
+   finish.push(code,p?Math.round(p[0]*255):0,p?Math.round(p[1]*255):0);
+  }
+ };
  pot.turned(0x9e553c,0,0,[[planterFoot.radius,0],[.129,.038],[.131,.066],[.168,.306],[.181,.31],[.184,.361],[.158,.37]],planterFoot.sides);
+ finishThrough(1);
  pot.turned(0x643e2c,0,0,[[.158,.37],[.153,.335],[0,.335]],12);
+ finishThrough(2);
  pot.turned(0xcb8d68,0,0,[[.164,.259],[.167,.27]],12);
+ finishThrough(3);
+ const lowUV=[.5,0] as const,tipUV=[.5,1] as const,midUV=[.5,.54] as const;
+ const leftUV=[0,.48] as const,rightUV=[1,.48] as const;
+ const leafLeft=[lowUV,leftUV,midUV,leftUV,tipUV,midUV] as const;
+ const leafRight=[lowUV,midUV,rightUV,midUV,tipUV,rightUV] as const;
  for(let i=0;i<44;i++){
   const a=i*2.3999632,r=.054+.012*(i%16);
   const edge=.385+.29*(1-r/.248)+.047*Math.sin(i*8);
@@ -499,18 +517,24 @@ export function shopPlanterGeometry(){
   const leaf=(side:number)=>radial(mid[0],mid[2],.04,mid[1]-.038,a+side*Math.PI/2);
   const green=[0x51682d,0x789343,0x3c592d,0x607e3f][i%4];
   pot.quad(green,low,leaf(-1),tip,mid,.43,.86,.93,1.13);
+  finishThrough(4,leafLeft);
   pot.quad(green,low,mid,tip,leaf(1),.45,1,.87,.71);
+  finishThrough(4,leafRight);
  }
  for(let i=0;i<8;i++){
   const a=i*2.3999632,r=.06+.017*i;
   const p=radial(0,0,r,.685-.14*(r/.19)+.052*Math.sin(i*6.8),a);
   pot.rail(0x517531,[p[0]*.48,.37,p[2]*.48],p,.005,3);
+  finishThrough(5);
   for(let j=0;j<7;j++){
    const d=j*tau/7;
    pot.triangle(i%3?0xd34348:0xffbaaa,p,
     radial(p[0],p[2],.048,p[1]+.033,d-.55),
     radial(p[0],p[2],.046,p[1]+.021,d+.55),.54,1.1,1);
   }
+  finishThrough(6);
  }
- return pot.geometry();
+ const geometry=pot.geometry();
+ geometry.setAttribute('planterFinish',new T.Uint8BufferAttribute(finish,3));
+ return geometry;
 }

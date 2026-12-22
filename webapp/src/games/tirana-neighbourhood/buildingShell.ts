@@ -54,7 +54,9 @@ export function appendBuildingShell(b:any,positions:number[],colors:number[],fac
  const wallFacade=facades ? sourceSurfaceClass(b)||(kodraPlasterWall(b)?CITY_FACADE_HILLSIDE_PLASTER:cityBuildingFacadeClass(b)) : 0;
  const weatherWall=reviewedStreetPanels&&(wallFacade===4||wallFacade===6)&&plainCivilianWall(b);
  const t=b.tags||{};
- const newPlaster=weatherWall&&wallFacade===6&&!CIVIC_EXTERIORS.has(String(b.id))&&!b.reviewedCentralRelation&&
+ // Both anonymous residential (4) and generic civilian (6) walls can
+ // use the existing higher-detail licensed plaster scan, never tagged/reviewed.
+ const newPlaster=weatherWall&&!CIVIC_EXTERIORS.has(String(b.id))&&!b.reviewedCentralRelation&&
    b.reviewedWall==null&&b.reviewedElevation==null&&!t.operator&&!t.official_name&&!t.emergency&&!t.police&&!t.security&&!t.access;
  const weatherBits=weatherWall?(newPlaster?ordinaryPlasterWeatherBits(b.id):64):0;
  const roofFacade=facades ? sourceSurfaceClass(b,true):0;

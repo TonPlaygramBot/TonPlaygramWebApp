@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {pavementHeight,SIDEWALK_HEIGHT} from '../tiranastreets/shared/streetLayout.mjs';
 import {planterFoot,shopPlanterGeometry} from './outdoorCafeGeometry';
+import {shopPlanterMaterial,smoothShopPlanterFoliage} from './shopPlanterFinish';
 import {nearbyIndex} from './streetModels.mjs';
 import {SHOP_LANDINGS,SHOP_PLANTERS,type Joint} from './shopPavingData.mjs';
 import {shopPavingRows as allRows} from './barrikadaPaving.mjs';
@@ -86,8 +87,7 @@ export class ShopPavingLayer {
  private readonly indices=new T.BufferAttribute(new Uint16Array(MAX_INDICES),1).setUsage(T.DynamicDrawUsage);
  readonly mesh=new T.Mesh(this.geometry,limestone());
  private readonly near:ReturnType<typeof nearbyIndex<Site>>;
- private readonly pots=new T.InstancedMesh(shopPlanterGeometry(),
-  new T.MeshStandardMaterial({vertexColors:true,roughness:.87,side:T.DoubleSide}),24);
+ private readonly pots=new T.InstancedMesh(smoothShopPlanterFoliage(shopPlanterGeometry()),shopPlanterMaterial(),24);
  private readonly shape=new T.Object3D();
  private lastX=Infinity;
  private lastZ=Infinity;
