@@ -3,7 +3,9 @@ import type {Mount,RoofEdge} from './rooflineLayout';
 
 type V=[number,number,number];
 type Profile=[height:number,projection:number,colour:number,finish?:number];
-// UV.y selects coloured metal (0), clay (1), neutral trim (2) or stone (3).
+// UV.y selects coloured finish (0), clay (1), neutral trim (2), stone (3),
+// neutral zinc (4), tinted zinc (5) or original straight round zinc run (6).
+// Codes 4–6 retain their legacy colour rules.
 // UV.x spans one unit of edge. Its final width comes from the instance matrix.
 function geometry(design:'clay'|'cornice'|'pipe'|'shade'){
   const points:number[]=[],rgb:number[]=[],uv:number[]=[];
@@ -40,9 +42,9 @@ function geometry(design:'clay'|'cornice'|'pipe'|'shade'){
       }
     }
     // Folded zinc channel with a rolled lip and darker bed.
-    sweep(-.5,.5,[[.083,.1,0x787771,2],[.077,.19,0x424541,2],[.09,.256,0x878980,2],
-      [.111,.261,0xb3b3a8,2],[.103,.274,0x737875,2],[.042,.269,0x595d5c,2],
-      [-.009,.222,0x424744,2],[-.013,.142,0x404441,2],[.009,.096,0x363a36,2],[.029,.087,0]]);
+    sweep(-.5,.5,[[.083,.1,0x787771,4],[.077,.19,0x424541,4],[.09,.256,0x878980,4],
+      [.111,.261,0xb3b3a8,4],[.103,.274,0x737875,4],[.042,.269,0x595d5c,4],
+      [-.009,.222,0x424744,4],[-.013,.142,0x404441,4],[.009,.096,0x363a36,4],[.029,.087,0]]);
   } else if(design==='pipe'){
     // The two bends meet the gutter and the foot of the wall. Three
     // stepped collars pin the vertical run to the facade.
@@ -58,10 +60,14 @@ function geometry(design:'clay'|'cornice'|'pipe'|'shade'){
     }));
     for(let j=1;j<circle.length;j++)for(let i=0;i<7;i++){
       const k=(i+1)%7,prev=circle[j-1],next=circle[j];
-      sheet(prev[i],prev[k],next[k],next[i],j===1||j===7||j===11?0xc5c8c3:0xffffff);
+      // The cylindrical straight run already exists. Its authored rings
+      // identify the faces eligible for interpolated radial shading only.
+      const round=rings[j-1][1]===.092&&rings[j][1]===.092&&
+        rings[j-1][2]===.055&&rings[j][2]===.055;
+      sheet(prev[i],prev[k],next[k],next[i],j===1||j===7||j===11?0xc5c8c3:0xffffff,round?6:5);
     }
     for(const y of [-.375,-2.827]){
-      sweep(-.026,.026,[[y+.023,.006,0x77796e,2],[y+.023,.069,0x484e49,2],[y-.023,.069,0]]);
+      sweep(-.026,.026,[[y+.023,.006,0x77796e,4],[y+.023,.069,0x484e49,4],[y-.023,.069,0]]);
     }
     const foot=circle[circle.length-1];
     for(let i=1;i<6;i++)tri(foot[0],foot[i],foot[i+1],0x1d1e19,2);
@@ -95,17 +101,25 @@ function geometry(design:'clay'|'cornice'|'pipe'|'shade'){
 
 function finish(){
   const material=new T.MeshStandardMaterial({vertexColors:true,roughness:.78,side:T.DoubleSide});
-  material.customProgramCacheKey=()=> 'Tirana:low-rise-roofline-v1';
+  material.customProgramCacheKey=()=> 'Tirana:low-rise-roofline-v2';
   material.onBeforeCompile=shader=>{
     shader.vertexShader=shader.vertexShader
-      .replace('#include <common>','#include <common>\nvarying vec2 vRoofEdge;')
+      .replace('#include <common>','#include <common>\nattribute float ordinaryRoofMaterial;\nvarying vec2 vRoofEdge;\nvarying float vRoofZinc;')
+      .replace('#include <beginnormal_vertex>',`#include <beginnormal_vertex>
+        // Preserve the seven-sided outline and every hard collar or bend.
+        // Only the straight round body gets smooth radial shading, and
+        // only for the existing anonymous ordinary-roof gate.
+        if(ordinaryRoofMaterial>.5 && uv.y>5.5)
+          objectNormal=normalize(vec3(position.x,0.,position.z-.092));`)
       .replace('#include <color_vertex>',`#include <color_vertex>
+        float oldFinish=uv.y>3.5?(uv.y>4.5?0.:2.):uv.y;
         #ifdef USE_INSTANCING_COLOR
-          if(abs(uv.y-2.)<.5)vColor.xyz=color.xyz;
+          if(abs(oldFinish-2.)<.5)vColor.xyz=color.xyz;
         #endif
-        vRoofEdge=vec2(uv.x*length(instanceMatrix[0].xyz),uv.y);`);
+        vRoofEdge=vec2(uv.x*length(instanceMatrix[0].xyz),oldFinish);
+        vRoofZinc=ordinaryRoofMaterial*step(3.5,uv.y);`);
     shader.fragmentShader=shader.fragmentShader
-      .replace('#include <common>','#include <common>\nvarying vec2 vRoofEdge;')
+      .replace('#include <common>','#include <common>\nvarying vec2 vRoofEdge;\nvarying float vRoofZinc;')
       .replace('#include <color_fragment>',`#include <color_fragment>
         float bay = vRoofEdge.x*(vRoofEdge.y>2.5?1.38:4.8);
         float pixel=max(fwidth(bay),.001);
@@ -115,7 +129,14 @@ function finish(){
           float tint=.92+.16*fract(floor(bay)*.613);
           if(vRoofEdge.y<1.5)tint*=1.15-1.62*lip*lip;
           diffuseColor.rgb *= mix(tint*(1.-.46*joint),1.,smoothstep(.12,.48,pixel));
-        }`);
+        }
+        float zinc=step(.5,vRoofZinc);`)
+      .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+        // Weathered zinc reflects the existing outdoor environment.
+        // Clay, neutral plaster trim, cloth and legacy zinc are unchanged.
+        roughnessFactor=mix(roughnessFactor,.50,zinc);`)
+      .replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>
+        metalnessFactor=mix(metalnessFactor,.46,zinc);`);
   };
   return material;
 }
@@ -132,6 +153,7 @@ export class Roofline {
       const m=new T.InstancedMesh(geometry(name),this.material,caps[i]);
       m.name='Tirana:roofline-'+name;
       m.instanceMatrix.setUsage(T.DynamicDrawUsage);
+      m.geometry.setAttribute('ordinaryRoofMaterial',new T.InstancedBufferAttribute(new Uint8Array(caps[i]),1).setUsage(T.DynamicDrawUsage));
       m.setColorAt(0,this.tint);m.instanceColor?.setUsage(T.DynamicDrawUsage);
       m.visible=m.frustumCulled=false;m.receiveShadow=true;m.count=0;
       group.add(m);
@@ -143,7 +165,7 @@ export class Roofline {
     const limit=battery?34**2:69**2;
     const max=battery?economy:caps;
     this.batches.forEach(m=>m.count=0);
-    const include=(index:number,p:Mount)=>{
+    const include=(index:number,p:Mount,ordinary=false)=>{
       const m=this.batches[index];
       if(m.count>=max[index])return;
       this.pose.position.set(p.x,p.y,p.z);
@@ -151,19 +173,20 @@ export class Roofline {
       this.pose.rotation.y=p.yaw;
       this.pose.updateMatrix();
       m.setColorAt(m.count,this.tint.setHex(p.tint));
+      (m.geometry.getAttribute('ordinaryRoofMaterial') as T.InstancedBufferAttribute).setX(m.count,Number(ordinary));
       m.setMatrixAt(m.count++,this.pose.matrix);
     };
     for(const e of edges.sort((a,b)=>distance(a)-distance(b))){
       if(distance(e)>limit)break;
       if(this.batches[e.profile].count>=max[e.profile])continue;
-      include(e.profile,e);
-      if(e.pipe)include(2,e.pipe);
+      include(e.profile,e,e.ordinarySurface);
+      if(e.pipe)include(2,e.pipe,e.ordinarySurface);
       for(const shade of e.shades)include(3,shade);
     }
     for(const m of this.batches){
       m.visible=m.count>0;
       if(!m.visible)continue;
-      for(const a of [m.instanceMatrix,m.instanceColor])if(a){
+      for(const a of [m.instanceMatrix,m.instanceColor,m.geometry.getAttribute('ordinaryRoofMaterial') as T.InstancedBufferAttribute])if(a){
         a.clearUpdateRanges();
         a.addUpdateRange(0,m.count*a.itemSize);
         a.needsUpdate=true;

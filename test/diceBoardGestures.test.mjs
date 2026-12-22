@@ -34,7 +34,7 @@ function setup(overhead = false, seatedZoom = false) {
     });
     if (timeStamp != null) Object.defineProperty(e, "timeStamp", { value: timeStamp });
     const target = type === 'visibilitychange' ? doc :
-      ['pointerup', 'pointercancel', 'blur', 'pagehide'].includes(type) ? win : canvas;
+      ['pointerup', 'pointercancel', 'blur', 'pagehide', 'resize'].includes(type) ? win : canvas;
     target.dispatchEvent(e);
     return e;
   };
@@ -174,7 +174,7 @@ test('unmount removes every board, window and visibility listener', () => {
   dispose();
   for (const [target, events] of [
     [doc, ['visibilitychange']],
-    [doc.defaultView, ['pointerup', 'pointercancel', 'blur', 'pagehide']],
+    [doc.defaultView, ['pointerup', 'pointercancel', 'blur', 'pagehide', 'resize']],
     [canvas, ['pointerdown', 'pointermove', 'lostpointercapture', 'wheel', 'webglcontextlost']]
   ]) {
     for (const event of events) assert.equal(getEventListeners(target, event).length, 0, event);
@@ -196,3 +196,32 @@ test('Ludo opts into seated zoom without leaving a pending tap or a captured fin
   assert.ok(event.defaultPrevented && state.zoom > 0.5);
   dispose();
 });
+
+for (const overhead of [true, false]) {
+  test(`viewport rotation cancels a pending tap before the die can be activated (overhead=${overhead})`, () => {
+    const {canvas, send, state, captures, dispose} = setup(overhead);
+    send('pointerdown');
+    canvas.getBoundingClientRect = () => ({left: 0, top: 0, right: 800, bottom: 360});
+    send('pointerup');
+    assert.deepEqual(state.actions, []);
+    assert.equal(captures.size, 0);
+    send('pointerdown');
+    send('pointerup');
+    assert.deepEqual(state.actions, [['tap', 100]]);
+    dispose();
+  });
+  test(`resize cancels active look/pinch cleanly (overhead=${overhead})`, () => {
+    const {send, state, captures, dispose} = setup(overhead, true);
+    send('pointerdown');
+    send('pointermove', 130);
+    send('pointerdown', 180, 2);
+    send('resize');
+    assert.equal(captures.size, 0);
+    send('pointermove', 220, 2);
+    send('pointerup', 220, 2);
+    send('pointerup', 130);
+    assert.equal(state.zoom, 1);
+    assert.equal(state.actions.some(action => action[0] === 'tap'), false);
+    dispose();
+  });
+}

@@ -2,6 +2,8 @@ import * as T from 'three';
 
 const v = () => new T.Vector3();
 const q = () => new T.Quaternion();
+const KNOCK_THUMB_FLEX = [.28, .48, .32];
+const KNOCK_FINGER_FLEX = [.85, 1.32, .98];
 
 // On Turi both chains are present but the labels are exchanged. The
 // anatomical thumb starts close to the wrist, well behind the knuckles.
@@ -129,11 +131,15 @@ export function createTableFingerBend(bones, side, tile = false, surfaceGapRatio
     for (const f of joints) f.joint.quaternion.copy(f.rest);
   }
   return (curl, pinch, aperture = 0, support = null) => {
+    const knock = T.MathUtils.clamp(pinch?.knock ?? 0, 0, 1);
     const closing = canPinch ? T.MathUtils.clamp((pinch?.opposition ?? 0) / fullPressure, 0, 1) : 0;
     for (const f of joints) {
       const amount = pinch?.[f.digit] ?? pinch?.support ?? curl;
       const weight = f.weight * (weights[f.digit] ?? 1);
-      const angle = weight * T.MathUtils.clamp(amount, -1, 2.1);
+      const normalAngle = weight * T.MathUtils.clamp(amount, -1, 2.1);
+      // Domino's knock uses a compact fist, not a fully splayed pass.
+      const fist = f.digit === 'thumb' ? KNOCK_THUMB_FLEX : KNOCK_FINGER_FLEX;
+      const angle = knock ? T.MathUtils.lerp(normalAngle, fist[f.segment - 1], knock) : normalAngle;
       const rotation = f.joint.quaternion.copy(f.rest);
       if (aperture && f.digit === 'thumb' && f.segment === 1 && setback.lengthSq()) {
         rotation.multiply(bend.setFromAxisAngle(setback, aperture * (1 - closing)));

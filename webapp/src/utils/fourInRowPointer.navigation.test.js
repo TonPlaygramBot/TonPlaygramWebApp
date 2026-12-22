@@ -68,3 +68,16 @@ it('cancels multi-finger input, capture loss and blur without submitting late re
   }
   expect(controls.submit).not.toHaveBeenCalled();
 });
+
+it('never drops a chip when the held column is reprojected by a layout change', () => {
+  let bounds = {left:0, top:0, right:390, bottom:844};
+  vi.spyOn(canvas,'getBoundingClientRect').mockImplementation(() => bounds);
+  send('pointerdown', 55);
+  bounds = {left:0, top:0, right:844, bottom:390};
+  send('pointerup', 55);
+  expect(controls.submit).not.toHaveBeenCalled();
+  expect(controls.hover).toHaveBeenLastCalledWith(null);
+  send('pointerdown',55);
+  send('pointerup',55);
+  expect(controls.submit).toHaveBeenCalledExactlyOnceWith(1);
+});

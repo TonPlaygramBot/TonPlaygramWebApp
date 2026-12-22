@@ -7,24 +7,24 @@ const capacities=[30,24],economy=[9,7];
 // Coordinates in the native Blender window frame. UV.x distinguishes the
 // enamel or timber finish from neutral trim. UV.y marks the moving fabric.
 function shadeGeometry(timber:boolean,capacity:number){
-  const positions:number[]=[],rgb:number[]=[],uv:number[]=[];
+  const positions:number[]=[],rgb:number[]=[],uv:number[]=[],cloth:number[]=[];
   const tint=new T.Color();
-  function tri(a:V,b:V,c:V,paint:number,dyed=false,fold=false){
+  function tri(a:V,b:V,c:V,paint:number,dyed=false,fold=false,fabric=false){
     tint.setHex(paint);
     for(const p of [a,b,c]){
       positions.push(...p);
       rgb.push(tint.r,tint.g,tint.b);
-      uv.push(Number(dyed),Number(fold));
+      uv.push(Number(dyed),Number(fold));cloth.push(Number(fabric));
     }
   }
-  function quad(a:V,b:V,c:V,d:V,paint:number,dyed=false,fold=false){
-    tri(a,b,c,paint,dyed,fold);
-    tri(c,d,a,paint,dyed,fold);
+  function quad(a:V,b:V,c:V,d:V,paint:number,dyed=false,fold=false,fabric=false){
+    tri(a,b,c,paint,dyed,fold,fabric);
+    tri(c,d,a,paint,dyed,fold,fabric);
   }
   // A folded cross section running left to right across the opening.
   function strip(x:number,right:number,y:number,z:number,endY:number,endZ:number,
-    paint:number,dyed=false,fold=false){
-    quad([x,y,z],[right,y,z],[right,endY,endZ],[x,endY,endZ],paint,dyed,fold);
+    paint:number,dyed=false,fold=false,fabric=false){
+    quad([x,y,z],[right,y,z],[right,endY,endZ],[x,endY,endZ],paint,dyed,fold,fabric);
   }
   // Aluminium headbox and return flanges. The window origin is 65 mm
   // forward of the plaster. Leave the pane and upper slab untouched.
@@ -60,14 +60,14 @@ function shadeGeometry(timber:boolean,capacity:number){
     for(let i=0;i<11;i++){
       const x=(i/11-.5)*1.924,r=((i+1)/11-.5)*1.924,m=(x+r)*.5;
       const dye=i%2===0,colour=dye?0xfffcf7:0xf9ebcb;
-      strip(x,r,.86,.2,.668,.553,colour,dye,true);
-      strip(x,r,.668,.553,.407,1.054,colour,dye,true);
-      strip(x,r,.407,1.054,.366,1.051,0xe2d4b6,dye,true);
-      strip(x,r,.366,1.051,.282,1.051,colour,dye,true);
+      strip(x,r,.86,.2,.668,.553,colour,dye,true,true);
+      strip(x,r,.668,.553,.407,1.054,colour,dye,true,true);
+      strip(x,r,.407,1.054,.366,1.051,0xe2d4b6,dye,true,true);
+      strip(x,r,.366,1.051,.282,1.051,colour,dye,true,true);
       const left:V=[x,.282,1.051],right:V=[r,.282,1.051];
       const a:V=[m-.059,.237,1.049],b:V=[m,.214,1.048],c:V=[m+.059,.237,1.049];
-      quad(left,a,c,right,colour,dye,true);
-      tri(a,b,c,colour,dye,true);
+      quad(left,a,c,right,colour,dye,true,true);
+      tri(a,b,c,colour,dye,true,true);
     }
     for(const x of [-.849,.849]){
       strip(x-.021,x+.021,.841,.195,.361,1.031,0xd3cbbd,false,true);
@@ -80,6 +80,7 @@ function shadeGeometry(timber:boolean,capacity:number){
     .setAttribute('position',new T.Float32BufferAttribute(positions,3))
     .setAttribute('color',new T.Float32BufferAttribute(rgb,3))
     .setAttribute('uv',new T.Float32BufferAttribute(uv,2))
+    .setAttribute('shadeCloth',new T.Uint8BufferAttribute(cloth,1))
     .setAttribute('extension',new T.InstancedBufferAttribute(new Float32Array(capacity),1).setUsage(T.DynamicDrawUsage));
   geometry.computeVertexNormals();
   return geometry;
@@ -93,12 +94,29 @@ export class UpperShades {
   private readonly tint=new T.Color();
   private readonly batches:T.InstancedMesh[];
   constructor(group:T.Group){
-    this.finish.customProgramCacheKey=()=> 'Tirana:upper-shades-v1';
+    this.finish.customProgramCacheKey=()=> 'Tirana:upper-shades-v2-cloth';
     this.finish.onBeforeCompile=shader=>{
       shader.vertexShader=shader.vertexShader
-        .replace('#include <common>','#include <common>\nattribute float extension;')
+        .replace('#include <common>','#include <common>\nattribute float extension;\nattribute float shadeCloth;\nvarying vec4 vShadeFabric;')
         .replace('#include <color_vertex>','#include <color_vertex>\nif(uv.x<.5)vColor.xyz=color.xyz;')
-        .replace('#include <begin_vertex>','#include <begin_vertex>\nif(uv.y>.5)transformed.yz=mix(vec2(.86,.2),transformed.yz,extension);');
+        .replace('#include <begin_vertex>','#include <begin_vertex>\nvShadeFabric=vec4(position,shadeCloth);\nif(uv.y>.5)transformed.yz=mix(vec2(.86,.2),transformed.yz,extension);');
+      // Local cloth coordinates follow the original folding fabric. No new
+      // texture samples; the weave disappears below a pixel in the distance.
+      shader.fragmentShader=shader.fragmentShader
+        .replace('#include <common>','#include <common>\nvarying vec4 vShadeFabric;')
+        .replace('#include <color_fragment>',`
+          #include <color_fragment>
+          float clothMask=step(.5,vShadeFabric.w);
+          vec2 threads=vec2(vShadeFabric.x,vShadeFabric.y+vShadeFabric.z)*vec2(180.,160.);
+          float threadPixel=max(fwidth(threads.x),fwidth(threads.y));
+          float threadDetail=1.-smoothstep(.22,.75,threadPixel);
+          float warp=sin(threads.x*6.2831853),weft=sin(threads.y*6.2831853);
+          diffuseColor.rgb*=1.+clothMask*threadDetail*(.028*warp*weft+.012*weft);
+        `)
+        .replace('#include <roughnessmap_fragment>',`
+          #include <roughnessmap_fragment>
+          roughnessFactor=mix(roughnessFactor,.91,clothMask);
+        `);
     };
     this.batches=capacities.map((limit,i)=>{
       const mesh=new T.InstancedMesh(shadeGeometry(i===1,limit),this.finish,limit);

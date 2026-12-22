@@ -9,21 +9,24 @@ export class Parts {
   private positions: number[] = [];
   private normals: number[] = [];
   private colors: number[] = [];
+  private finishCodes: number[] = [];
+  constructor(private ordinaryParkFinish=false){}
   private indices: number[] = [];
-  private add(g:T.BufferGeometry, tint:number) {
+  private add(g:T.BufferGeometry, tint:number, verticalWood=false) {
     const p=g.getAttribute('position'), n=g.getAttribute('normal');
     const offset=this.positions.length/3, color=new T.Color(tint);
     for(let i=0;i<p.count;i++){
       this.positions.push(p.getX(i),p.getY(i),p.getZ(i));
       this.normals.push(n.getX(i),n.getY(i),n.getZ(i));
       this.colors.push(color.r,color.g,color.b);
+      if(this.ordinaryParkFinish)this.finishCodes.push(parkFinishCode(tint,verticalWood));
     }
     if(g.index)for(let i=0;i<g.index.count;i++)this.indices.push(offset+g.index.getX(i));
     else for(let i=0;i<p.count;i++)this.indices.push(offset+i);
     g.dispose();
   }
   box(center:V, size:V, tint:number, pitch=0, roll=0){
-    this.add(new T.BoxGeometry(...size).rotateX(pitch).rotateZ(roll).translate(...center),tint);
+    this.add(new T.BoxGeometry(...size).rotateX(pitch).rotateZ(roll).translate(...center),tint,size[1]>size[0]);
   }
   rod(a:V,b:V,r:number,tint:number,sides=7) {
     const axis=new T.Vector3(...b).sub(new T.Vector3(...a));
@@ -36,6 +39,7 @@ export class Parts {
     g.setAttribute('position',new T.Float32BufferAttribute(this.positions,3));
     g.setAttribute('normal',new T.Float32BufferAttribute(this.normals,3));
     g.setAttribute('color',new T.Float32BufferAttribute(this.colors,3));
+    if(this.ordinaryParkFinish)g.setAttribute('parkFinish',new T.Uint8BufferAttribute(this.finishCodes,1));
     g.setIndex(this.indices);
     g.computeBoundingSphere();
     return g;
@@ -45,6 +49,63 @@ export class Parts {
 const iron=0x294649, bolt=0xc1bcb0, red=0xd54e37, honey=0xeab947, teal=0x157f85;
 const timber=[0xa56840,0xb97a46,0xa3653b,0xc98752,0xb97039];
 const floor=.128;
+
+// Existing authored kit palette describes the surface; the code is not
+// a claim about the material of any surveyed park. It never affects geometry.
+function parkFinishCode(tint:number,verticalWood:boolean){
+  if(tint===bolt)return 1; // exposed bolt or pivot
+  if([iron,red,honey,teal,0xea8231,0xec7052].includes(tint))return 2; // coated metal/plastic
+  if(timber.includes(tint)||tint===0xb27d4a)return verticalWood?6:3;
+  if([0x554743,0x447888,0xb75e4a,0xffdd82,0xfce8bd,0x292b2f].includes(tint))return 4;
+  if(tint===0xbab8ab||tint===0xb1aea2)return 5;
+  return 0;
+}
+
+/** Keep one material and one draw per kit, but distinguish the existing
+ * weathered hardware, painted frame, hardwood, rubber and stone.
+ * Every triangle has one constant authored surface code. */
+export function finishParkEquipmentMaterial(material:T.MeshStandardMaterial){
+  material.customProgramCacheKey=()=> 'tirana-ordinary-park-material-v1';
+  material.onBeforeCompile=shader=>{
+    shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nattribute float parkFinish;\nvarying float vParkFinish;\nvarying vec3 vParkLocal;')
+      .replace('#include <begin_vertex>','#include <begin_vertex>\nvParkFinish = parkFinish;\nvParkLocal = position;');
+    shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nvarying float vParkFinish;\nvarying vec3 vParkLocal;')
+      .replace('#include <color_fragment>',`#include <color_fragment>
+        vec3 parkFootprint=max(abs(dFdx(vParkLocal)),abs(dFdy(vParkLocal)));
+        if((vParkFinish>2.5&&vParkFinish<3.5)||vParkFinish>5.5) {
+          // Fine grain follows the intended long dimension of the timber, with
+          // a weaker irregular band at wider scale and derivative fade.
+          float along=vParkFinish>5.5?vParkLocal.y:vParkLocal.x;
+          float across=vParkFinish>5.5?vParkLocal.z+vParkLocal.x:vParkLocal.z+vParkLocal.y;
+          float footprint=vParkFinish>5.5?parkFootprint.z+parkFootprint.x:parkFootprint.z+parkFootprint.y;
+          float broad=sin(across*112.+sin(along*9.)*1.5+sin(along*21.6)*.65);
+          float fine=sin(across*590.+sin(along*13.)*2.4+sin(across*47.)*2.);
+          diffuseColor.rgb*=1.+.08*broad*(1.-smoothstep(.002,.025,footprint))
+            +.045*fine*(1.-smoothstep(.001,.006,footprint));
+        } else if(vParkFinish>3.5&&vParkFinish<5.5) {
+          // Small, non-directional crumbs in the existing rubber or stone,
+          // disappearing as the projection falls below one cell per pixel.
+          float scale=vParkFinish<4.5?145.:85.;
+          vec3 cell=floor(vParkLocal*scale);
+          float fleck=fract(sin(dot(cell,vec3(12.9898,78.233,37.719)))*43758.5453)-.5;
+          float footprint=scale*max(parkFootprint.x,max(parkFootprint.y,parkFootprint.z));
+          diffuseColor.rgb*=1.+fleck*.17*(1.-smoothstep(.4,1.3,footprint));
+        }
+      `)
+      .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+        if(vParkFinish>0.5&&vParkFinish<1.5) roughnessFactor=.48;
+        else if(vParkFinish>1.5&&vParkFinish<2.5) roughnessFactor=.46;
+        else if(vParkFinish>2.5&&vParkFinish<3.5) roughnessFactor=.60;
+        else if(vParkFinish>3.5&&vParkFinish<4.5) roughnessFactor=.96;
+        else if(vParkFinish>4.5&&vParkFinish<5.5) roughnessFactor=.91;
+        else if(vParkFinish>5.5) roughnessFactor=.60;`)
+      .replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>
+        if(vParkFinish>0.5&&vParkFinish<1.5) metalnessFactor=.65;
+        else if(vParkFinish>1.5&&vParkFinish<2.5) metalnessFactor=.06;`);
+  };
+  return material;
+}
+
 
 function seat(p:Parts){
   // A jointed stone pad, bowed iron armrests and separated hardwood slats.
@@ -149,7 +210,7 @@ function swing(p:Parts){
 }
 
 export function parkGeometry(kind:ParkKit) {
-  const p=new Parts();
+  const p=new Parts(true);
   if(kind==='bench')seat(p);
   else {
     rubber(p,kind==='rocker'?1.70:2.91,kind==='swings'?0x447888:0xb75e4a);

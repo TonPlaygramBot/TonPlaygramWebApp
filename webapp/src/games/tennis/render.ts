@@ -734,6 +734,16 @@ export class TennisRenderer {
     // Keep the held ball visible beside the body, then converge on the
     // simulation's toss before the racket contacts it.
     this.ball.position.x -= side(s.score.server)*holdOffset(s);
+    const palm = this.actors[s.score.server]?.rig?.servePalm;
+    if (palm && (s.phase === 'serve' || s.phase === 'toss')) {
+      const grip = s.phase === 'serve' ? 1 :
+        1-THREE.MathUtils.smoothstep(s.time-s.phaseAt,.04,.15);
+      if (grip>0) {
+        const held = this.renderPosition.copy(palm.center).addScaledVector(
+          palm.normal,BALL_RADIUS*this.ball.scale.x+.048);
+        this.ball.position.lerp(held,grip);
+      }
+    }
     this.ball.rotation.z += s.ball.vx * dt;
     this.ball.rotation.x += s.ball.vz * dt;
     const shown = this.ball.position;

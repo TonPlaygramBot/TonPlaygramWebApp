@@ -29,3 +29,19 @@ export function murlanCameraZoom(focusKind, reduced, portrait) {
   if (focusKind === 'cards') return portrait ? 1.06 : 1.09;
   return focusKind === 'opponent' ? 1.04 : 1;
 }
+
+// Collected cards are a flat physical stack, in separate stable slots on the
+// felt. Use a thinner profile only for stored cards; the played and held cards
+// regain their original full three-dimensional scale through their own paths.
+export function murlanPileLayout(cardWidth, cardHeight, cardDepth, publicScale, modelScale = 1) {
+  const depthScale = .18;
+  const thickness = cardDepth * depthScale;
+  const gap = .00015 * modelScale;
+  // Longitudinal clearance remains valid even for the widest public combo.
+  const side = Math.max(.56 * modelScale, cardWidth * .85);
+  const setback = cardHeight * (publicScale + 1) * .5 + .12 * modelScale;
+  return {
+    side, setback, depthScale, thickness,
+    height(index) { return thickness * .5 + gap + index * (thickness + gap); }
+  };
+}

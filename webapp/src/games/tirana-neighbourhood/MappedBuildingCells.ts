@@ -388,9 +388,12 @@ export class MappedBuildingCells {
    // A generic concrete overlay used to hide the source-coloured cap at
    // close range. Keep the cap itself visible for explicitly tagged roofs.
    if(!gabled&&!taggedRoofColour(original)){
-    const roof=surfaceGeometry([b.p,...(b.holes??[])],b.h+.018,3);
-    const cap=roof.toNonIndexed();roof.dispose();
     const tint=ordinaryRoofTint(original);
+    // Rough concrete is a 1.2 m-wide CC0 photographic scan, not a 3 m slab.
+    // Restore pore scale solely on the existing anonymous flat-roof gate;
+    // keep authored/civic/nonordinary caps, parapets, and coarse shells intact.
+    const roof=surfaceGeometry([b.p,...(b.holes??[])],b.h+.018,tint?1.2:3);
+    const cap=roof.toNonIndexed();roof.dispose();
     if(tint){
      const rgb=new Uint8Array(cap.getAttribute('position').count*3);
      for(let i=0;i<rgb.length;i+=3)rgb.set(tint,i);

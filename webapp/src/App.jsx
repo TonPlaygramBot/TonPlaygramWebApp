@@ -27,7 +27,6 @@ import LegalPage from './pages/LegalPage.jsx';
 import DeleteAccount from './pages/DeleteAccount.jsx';
 import Layout from './components/Layout.jsx';
 import GameRouteBoundary, { MissingPage } from './components/GameRouteBoundary.jsx';
-import { royalePreviewEnabled, ROYALE_PREVIEW_GAMES } from './config/royalePreviewRelease.js';
 import BackNavigationProvider from './components/BackNavigationProvider.jsx';
 import TonConnectSync from './components/TonConnectSync.jsx';
 import GameGiftTool from './components/gifts/GameGiftTool.jsx';
@@ -52,9 +51,6 @@ const SnakeMultiplayer = React.lazy(
 const SnakeResults = React.lazy(() => import('./pages/Games/SnakeResults.jsx'));
 const Lobby = React.lazy(() => import('./pages/Games/Lobby.jsx'));
 const Games = React.lazy(() => import('./pages/Games.jsx'));
-const RoyalePreviewPage = ROYALE_PREVIEW_GAMES.some(({ id }) => royalePreviewEnabled(id))
-  ? React.lazy(() => import('./pages/Games/RoyalePreviewPage.jsx'))
-  : null;
 const GameTransactions = React.lazy(
   () => import('./pages/GameTransactions.jsx')
 );
@@ -228,13 +224,15 @@ export default function App() {
                 element={<MiningTransactions />}
               />
               <Route path="/games" element={<Games />} />
-              {ROYALE_PREVIEW_GAMES.map(({ id, route }) => (
-                <Route key={id} path={route} element={
-                  RoyalePreviewPage && royalePreviewEnabled(id)
-                    ? <RoyalePreviewPage key={id} gameId={id} />
-                    : <Navigate to="/games" replace />
-                } />
-              ))}
+              {/* Explicit lobby routes outrank the generic /games/:game/lobby route. */}
+              <Route path="/games/bowling-royale/lobby" element={<Navigate to="/games" replace />} />
+              <Route path="/games/bowling-royale/*" element={<Navigate to="/games" replace />} />
+              <Route path="/games/bowlingroyale/lobby" element={<Navigate to="/games" replace />} />
+              <Route path="/games/bowlingroyale/*" element={<Navigate to="/games" replace />} />
+              <Route path="/games/bowlingroyal/lobby" element={<Navigate to="/games" replace />} />
+              <Route path="/games/bowlingroyal/*" element={<Navigate to="/games" replace />} />
+              <Route path="/games/bowling/lobby" element={<Navigate to="/games" replace />} />
+              <Route path="/games/bowling/*" element={<Navigate to="/games" replace />} />
               <Route path="/games/*" element={<Navigate to="/games" replace />} />
               <Route
                 path="/games/transactions"

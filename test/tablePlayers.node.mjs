@@ -23,7 +23,7 @@ async function glb(url) {
   ).scene;
 }
 
-function table({ kind = 'murlan', human = 0, count = 4, load = glb, deferLocal = false, handStyle } = {}) {
+function table({ kind = 'murlan', human = 0, count = 4, load = glb, deferLocal = false, handStyle, passKnock } = {}) {
   const parent = new T.Group();
   parent.position.set(4, 0.056, -8);
   parent.rotation.y = 0.48;
@@ -42,6 +42,7 @@ function table({ kind = 'murlan', human = 0, count = 4, load = glb, deferLocal =
     kind,
     tableHeight: 0.725,
     handStyle,
+    passKnock,
     human,
     load,
     motion,
@@ -446,6 +447,90 @@ test('Domino reads the rack, opens a palm to pass, and returns planted on real r
     }
   } finally {
     played.controller.dispose(); calm.controller.dispose();
+  }
+});
+
+test('Domino tabletop knock bends the actual clothed rig fingers, taps twice and returns', async t => {
+  const top = .352;
+  const played = table({kind: 'domino', count: 2, passKnock: (frame, isLocal) =>
+    vector().set(-.43, top + (isLocal ? .088 : .078), .64)});
+  t.after(() => played.controller.dispose());
+  const actors = await played.controller.ready;
+  for (const [seat, actor] of actors.entries()) {
+    const frame = actor.root.parent, bones = actor.bones;
+    const sample = [];
+    const digits = new Set([...bones].filter(([name]) => /^righthand(thumb|index|middle|ring|pinky)[123]$/.test(name)).map(([,b]) => b));
+    actor.root.traverse(mesh => {
+      if (!mesh.isSkinnedMesh) return;
+      const {skinWeight, skinIndex} = mesh.geometry.attributes;
+      for (let i = 0; i < skinIndex.count; i++) {
+        for (let j = 0; j < 4; j++) {
+          if (skinWeight.getComponent(i,j) > .4 && digits.has(mesh.skeleton.bones[skinIndex.getComponent(i,j)])) {
+            sample.push([mesh,i]); break;
+          }
+        }
+      }
+    });
+    assert.ok(sample.length > 50);
+    const point = vector();
+    const local = name => frame.worldToLocal(bones.get(name).getWorldPosition(vector()));
+    const clearance = () => {
+      played.parent.updateMatrixWorld(true);
+      let lowest = Infinity;
+      for (const [mesh, i] of sample) {
+        mesh.getVertexPosition(i,point).applyMatrix4(mesh.matrixWorld);
+        frame.worldToLocal(point);
+        if (point.z > .365) lowest = Math.min(lowest,point.y-top);
+      }
+      return lowest;
+    };
+    const at = 1000+seat*1600;
+    played.controller.update(at,null,seat);
+    const rest = ['righthand','lefthand','hips','leftfoot','rightfoot'].map(local);
+    played.controller.gesture(seat,'PASS',at);
+    for (const fraction of [.33, .47, .54, .67]) {
+      played.controller.update(at+fraction*680,null,seat);
+      const gap = clearance();
+      if (fraction === .47 || fraction === .67) assert.ok(gap >= -.002 && gap < .006, 'knuckle skin contact '+gap);
+      else assert.ok(gap > .055, 'fist lifts between contacts '+gap);
+      const forearm = local('righthand').sub(local('rightforearm')).normalize();
+      const hand = local('righthandmiddle1').sub(local('righthand')).normalize();
+      assert.ok(forearm.angleTo(hand)<1.15,'wrist stays within natural flexion');
+      for (const name of ['hips','leftfoot','rightfoot']) assert.ok(local(name).distanceTo(rest[['righthand','lefthand','hips','leftfoot','rightfoot'].indexOf(name)])<1e-5);
+    }
+    played.controller.update(at+680,null,seat);
+    assert.ok(local('righthand').distanceTo(rest[0])<.026);
+    assert.ok(local('lefthand').distanceTo(rest[1])<.026);
+  }
+});
+
+test('Domino tabletop knock preserves the rack and the supporting grip', async t => {
+  const {controller,parent}=table({kind:'domino',count:2,deferLocal:true,
+    passKnock:()=>vector().set(-.43,.43,.64)});
+  t.after(()=>controller.dispose());
+  const [,actor] = await controller.ready;
+  const frame = actor.root.parent, {contact,crossedPiece}=fingerSkin(actor);
+  const pieces = Array.from({length:7}, (_,i) => {
+    const mesh = new T.Object3D(), slot = controller.slot(1,i,7,mesh.position);
+    mesh.quaternion.copy(frame.quaternion);
+    mesh.scale.setScalar(slot.scale*.131);
+    return mesh;
+  });
+  const players=[null,{hand:pieces}];
+  controller.update(100,null,1,false,players,m=>m);
+  const rest=pieces.map(p=>p.position.clone());
+  controller.gesture(1,'PASS',1000);
+  for(const fraction of [.1,.2,.33,.47,.54,.67,.8,.9,1]) {
+    const now=1000+fraction*680;
+    controller.update(now,null,1,false,players,m=>m);
+    parent.updateMatrixWorld(true);
+    controller.renderHands(now,players,m=>m,()=>{
+      const last=pieces.at(-1);
+      contact('left',true,last.position,last);
+      if(fraction>=.1 && fraction<=.9) assert.equal(crossedPiece('right',pieces,true),null,'knock crosses rack at '+fraction);
+      if(fraction===1) contact('right',true,pieces[0].position,pieces[0]);
+    });
+    pieces.forEach((piece,i)=>assert.ok(piece.position.distanceTo(rest[i])<1e-7));
   }
 });
 

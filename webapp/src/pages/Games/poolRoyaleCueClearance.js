@@ -86,11 +86,13 @@ export function solvePoolRoyaleCue(options) {
       }
     }
   }
-  // On the rail a centre hit is still possible along a more upright axis:
-  // strike through the centre, but enter the ball at the exposed upper face.
-  // The impulse is coaxial, so this is not a silent change to topspin. Restrict
-  // this fallback to the measured table, neutral spin and a rail-only veto.
-  if (solved.blocked && requested.x === 0 && requested.y === 0 &&
+  // A jaw's broad cushion box can include open air. If it vetoes a
+  // stroke, retry against the mounted measured table, retaining the cloth,
+  // other balls, original elevation limit and the requested spin direction.
+  // Non-neutral requests may only recover through this exact-mesh retry:
+  // a more upright coaxial rail bridge remains available for neutral hits only.
+  const neutralRequest = requested.x === 0 && requested.y === 0;
+  if (solved.blocked && (neutralRequest || typeof railMeshIsClear === 'function') &&
       boxes?.length && Number.isFinite(railBridgeElevation) && railBridgeElevation > maxElevation) {
     const noRail = resolveCueShotClearance({ ...constraints, boxes: [], spin: requested });
     if (!noRail.blocked) {
@@ -100,9 +102,10 @@ export function solvePoolRoyaleCue(options) {
           railMeshIsClear(pose, profile)
       } : constraints;
       if (precise !== constraints) {
-        const neutral = resolveCueShotClearance({ ...precise, spin: requested });
-        if (!neutral.blocked) return { ...neutral, raisedContact: false, railPrecision: true,
-          pose: posesFor(neutral.spin, neutral.elevation) };
+        const preciseHit = resolveCueShotClearance({ ...precise, spin: requested });
+        if (!preciseHit.blocked) return { ...preciseHit, raisedContact: false, railPrecision: true,
+          pose: posesFor(preciseHit.spin, preciseHit.elevation) };
+        if (!neutralRequest) return { ...solved, raisedContact, pose: posesFor(solved.spin, solved.elevation) };
       }
       const railPoses = (offset, elevation) =>
         poolRoyaleCuePose({ ball, aim, spin: offset, elevation, radius, tipRadius, length, pull,
