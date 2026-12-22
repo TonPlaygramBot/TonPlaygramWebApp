@@ -84,9 +84,9 @@ export function createBowlingScene(host,onLost,reduced=false,{championship=false
  function championshipView(queued=0){
    if(!championship)return;
    const k=reduced?0:queued, portrait=c.aspect<1;
-   c.position.set(T.MathUtils.lerp(portrait?-.22:0,-3.38,k),T.MathUtils.lerp(portrait?2.38:2.65,4.07,k),T.MathUtils.lerp(portrait?6.65:6.55,10.0,k));
-   c.lookAt(T.MathUtils.lerp(0,-3.78,k),T.MathUtils.lerp(portrait?.17:.2,.46,k),T.MathUtils.lerp(portrait?-4.25:-5.8,2.86,k));
-   c.fov=T.MathUtils.lerp(portrait?44:38,portrait?47:39,k);c.updateProjectionMatrix();
+   c.position.set(T.MathUtils.lerp(portrait?-.22:0,-3.38,k),T.MathUtils.lerp(portrait?2.38:2.9,4.07,k),T.MathUtils.lerp(portrait?6.65:8.4,10.0,k));
+   c.lookAt(T.MathUtils.lerp(0,-3.78,k),T.MathUtils.lerp(portrait?.17:.1,.46,k),T.MathUtils.lerp(portrait?-4.25:-.4,2.86,k));
+   c.fov=T.MathUtils.lerp(portrait?44:42,portrait?47:39,k);c.updateProjectionMatrix();
  }
  function draw(now){
    id=0;
@@ -114,8 +114,8 @@ export function createBowlingScene(host,onLost,reduced=false,{championship=false
      ball.position.set(laneX(x),R-drop,laneZ(z));
      if(championship&&!reduced){
       const blend=T.MathUtils.smoothstep(t,.45,1.3), follow=Math.max(-13.25,laneZ(z)+3.2);
-      c.position.set(T.MathUtils.lerp(c.aspect<1?-.22:0,0,blend),T.MathUtils.lerp(c.aspect<1?2.38:2.65,1.65,blend),T.MathUtils.lerp(c.aspect<1?6.65:6.55,follow,blend));
-      c.lookAt(0,.12,T.MathUtils.lerp(c.aspect<1?-4.25:-5.8,Math.min(-8.5,laneZ(z)-2.5),blend));
+      c.position.set(T.MathUtils.lerp(c.aspect<1?-.22:0,0,blend),T.MathUtils.lerp(c.aspect<1?2.38:2.9,1.65,blend),T.MathUtils.lerp(c.aspect<1?6.65:8.4,follow,blend));
+      c.lookAt(0,c.aspect<1?.12:T.MathUtils.lerp(.1,.12,blend),T.MathUtils.lerp(c.aspect<1?-4.25:-.4,Math.min(-8.5,laneZ(z)-2.5),blend));
      }
      const current=a.rotations[a.i], next=a.rotations[Math.min(a.rotations.length-1,a.i+1)];
      if(current&&next)ball.quaternion.copy(fromRotation.fromArray(current)).slerp(toRotation.fromArray(next),f);

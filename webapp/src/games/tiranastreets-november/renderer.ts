@@ -1,6 +1,7 @@
 import {withVerifiedTreeMetadata} from './shared/verifiedStreetDecor.mjs';
 import {phaseForSoloSignal,SOLO_SIGNAL_FIXTURES} from './shared/streetLayout.mjs';
 import {SOLO_STREET_TREE_INFILL} from './soloStreetTreeInfill';
+import {KAVAJE_21_CURBSIDE_TREES} from './kavaje21TreeFrontage';
 import {DURRES_RETAIL_TREES,DurresRetailRailings} from './durresRetailStreetscape';
 import {KAVAJE_MEDIAN_TREES,KavajeMedianRail} from './kavajeMedian';
 import {aliDemiSurfaces} from './shared/aliDemiRecreation.mjs';
@@ -64,14 +65,18 @@ export class CityRenderer extends BaseCityRenderer {
     this.scene.add(this.cityStores.group);
     const recreation = aliDemiSurfaces(WORLD.origin);
     this.cityDetails=attachEnhancements(this.scene,undefined,{
-      paving:this, leafLight:true, riniaWaterFinish:true, riniaSeatFlags:true,
+      paving:this, leafLight:true, recordSidewalkRoots:true, riniaWaterFinish:true, riniaSeatFlags:true,
       // The campaign already has a scanned plaza surface on the city mesh.
-      useBasePaving: sceneryOnly, squareStoneFinish:true,squarePavingContact:true, tabakeveArchFinish:true, myslymCycleFinish:true, stableParkSurfaces:true, parkFinish:'leafy-lawn', supplementalTrees:soloStreetTrees, photoFacades:true, modeledGlass:true, streetGlassWeather:this.streetGlassWeather, reviewedPaintResponse:true, cullFarTrees:true,bridgeCloseTreeDetail:true,compactTreeTransfer:true,sourceDistantBroadleaf:true,
+      useBasePaving: sceneryOnly, squareStoneFinish:true,squarePavingContact:true, tabakeveArchFinish:true, myslymCycleFinish:true, stableParkSurfaces:true, parkFinish:'leafy-lawn', supplementalTrees:sceneryOnly?soloStreetTrees:[...soloStreetTrees,...KAVAJE_21_CURBSIDE_TREES], photoFacades:true, modeledGlass:true, streetGlassWeather:this.streetGlassWeather, reviewedPaintResponse:true, cullFarTrees:true,bridgeCloseTreeDetail:true,compactTreeTransfer:true,sourceDistantBroadleaf:true,
       soloSignals:{fixtures:SOLO_SIGNAL_FIXTURES,phaseAt:phaseForSoloSignal},mapTree:withVerifiedTreeMetadata},{
       ...WORLD, parks:[...WORLD.parks, recreation.park],
       areas:[...WORLD.areas, recreation.skate, ...recreation.pitches]
     });
     this.cityDetails.bindBuildings(this.scene,[this.nativeLandmarks.group,this.referenceFacades.group]);
+    this.enableSidewalkTreeSoil([
+      ...this.cityDetails.matureTrees.takeSidewalkRoots(),
+      ...this.cityDetails.cityCompletion.trees.takeSidewalkRoots(),
+    ]);
   }
   override render(state:State|null,playerId:string,dt:number,lobby:boolean,view?:CityView) {
     if(this.ownDetailUpdate)beginCityFrame(this.targetFps);

@@ -3,6 +3,7 @@ import {RING_CURTAIN_CLASS,reviewedRingCurtain} from '../tirana-city-source/Ring
 import {coveredTo,firstExposedRow,type PartyWalls} from './partyWalls.mjs';
 import {buildingSurfaceUV} from '../tirana-environment/buildingSurfaceUV.mjs';
 import {UPPER_WALL,UPPER_ONLY,upperWallEligible,streetLevelFit} from './upperWallFinish';
+import {plainCivilianWall} from './plainCivilianWall.mjs';
 import {lowRiseFinish} from './lowRiseFacade';
 import {facadeFinish} from './upperFacade';
 import {buildingGround} from '../tirana-east/terrainCore.mjs';
@@ -49,6 +50,7 @@ export function appendBuildingShell(b:any,positions:number[],colors:number[],fac
  const low=base+(b.minHeight||0),high=base+Math.max((b.minHeight||0)+.1,b.h);
  const wallColor=sourceBuildingColour(b),roofColor=sourceBuildingColour(b,false);
  const wallFacade=facades ? sourceSurfaceClass(b)||(kodraPlasterWall(b)?CITY_FACADE_HILLSIDE_PLASTER:cityBuildingFacadeClass(b)) : 0;
+ const weatherWall=reviewedStreetPanels&&(wallFacade===4||wallFacade===6)&&plainCivilianWall(b);
  const roofFacade=facades ? sourceSurfaceClass(b,true):0;
  const profile=housingProfile(b);
  const grid=windows&&profile?houseGrid(b,profile):null;
@@ -103,7 +105,7 @@ export function appendBuildingShell(b:any,positions:number[],colors:number[],fac
    const panel=hasAliPanels&&index===0&&(i===5||i===6);
    const ochre=reviewedStreetPanels&&!!facades&&index===0&&durresRetailStreetWall(b,i);
    const edgeColor=panel?ALI_MATTE_PANEL:ochre?DURRES_PLASTER:wallColor;
-   const edgeClass=isRing&&index===0?RING_CURTAIN_CLASS:(panel||ochre)?SOURCE_REVIEWED_PAINT:wallFacade;
+   const edgeClass=isRing&&index===0?RING_CURTAIN_CLASS:(panel||ochre)?SOURCE_REVIEWED_PAINT:wallFacade+(weatherWall?64:0);
    const facade=edgeClass+(span&&index===0 ? articulated : 0);
    if(batch){
     const inv=(reverse?1:-1)/(length||1),nx=dz*inv,nz=-dx*inv;

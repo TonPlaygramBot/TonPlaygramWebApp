@@ -7,8 +7,11 @@ import {BOWLING_VENUE} from './bowlingVenueLayout.mjs';
 import {bowlingTurnWaypoints,createBowlingTurnTravel} from './bowlingTurnMotion.mjs';
 import {bowlingDeliveryPose,BOWLING_CAST_WINDUP_MS} from './bowlingCastMotion.mjs';
 
-const RIVAL='/assets/table-tennis/athlete-male.glb';
-const TEAMMATE='/assets/table-tennis/athlete-female.glb';
+// Reuse the bundled, clothed city citizens (existing Ready Player Me terms).
+// Both source files include full jackets, trousers and shoes; never fall back
+// to the unoutfitted sports base meshes. Turi keeps his exact selected asset.
+const RIVAL='/assets/tirana-streets/population/citizen-0.glb';
+const TEAMMATE='/assets/tirana-streets/population/citizen-1.glb';
 const required=['hips','head','rightarm','rightforearm','righthand','leftupleg','leftleg','leftfoot'];
 function disposeVisual(root){
  const gs=new Set(),ms=new Set(),ts=new Set(),ss=new Set(),images=new Set();
@@ -46,8 +49,10 @@ async function importActor(url,renderer,signal){
     const bone=bones.get(id);if(bone)rotations.set(bone,bone.quaternion.clone());
   }
   const fingers=[...bones].filter(([id])=>/^righthand(?:thumb|index|middle|ring|pinky)[123]$/.test(id)).map(([id,bone])=>({id,bone,rest:bone.quaternion.clone()}));
+  const footRest=new Map();
+  for(const k of ['leftfoot','rightfoot'])if(bones.get(k))footRest.set(k,bones.get(k).getWorldQuaternion(new T.Quaternion()));
   idle?.play();
-  return {model,bones,fingers,rotations,mixer,idle,step,root:parsed.scene,state:null,legPose:new HumanoidLegPose(model,bones),seated:0,
+  return {model,bones,footRest,fingers,rotations,mixer,idle,step,root:parsed.scene,state:null,legPose:new HumanoidLegPose(model,bones),seated:0,
    clips:parsed.animations.map(c=>c.name),
    dispose(){mixer.stopAllAction();mixer.uncacheRoot(parsed.scene);disposeVisual(model);}};
  }catch(error){if(parsed)disposeVisual(parsed.scene);throw error;}finally{loader.dispose();}
@@ -71,7 +76,7 @@ export function makeBowlingHumanCast(renderer,scene,onChange,host,{onTurnReady=(
   if(signal.aborted){actor.dispose();return;}
   models[kind]=actor;scene.add(actor.model);
   positionIdle(kind,0);
-  actor.model.name=kind==='hero'?'Original Turi bowling':'Original arcade rival';
+  actor.model.name=kind==='hero'?'Original Turi bowling':kind==='rival'?'Original arcade rival':'Original bowling spectator';
   tag(kind,kind==='hero'?'original':actor.idle?'authored-idle':'procedural-rig');
  }).catch(()=>{if(!signal.aborted)tag(kind,'unavailable');});
  tag('hero','loading');tag('rival','loading');tag('teammate','loading');
@@ -89,6 +94,7 @@ export function makeBowlingHumanCast(renderer,scene,onChange,host,{onTurnReady=(
   for(const [bone,base] of actor.rotations)bone.quaternion.copy(base);
   for(const f of actor.fingers)f.bone.quaternion.copy(f.rest);
   mixer.update(dt);
+  if(!idle){relaxArm(actor,'left');relaxArm(actor,'right');}
   const head=bones.get('head');if(head&&!idle)head.rotateX(.10);
   model.updateMatrixWorld(true);
  }
@@ -102,6 +108,19 @@ export function makeBowlingHumanCast(renderer,scene,onChange,host,{onTurnReady=(
  function restTarget(actor,x,y,z){
   local.set(x,y,z).applyAxisAngle(T.Object3D.DEFAULT_UP,actor.model.rotation.y).add(actor.model.position);
   return worldTarget.copy(local);
+ }
+ // No authored idle/walk clips are present in the clothed resident assets.
+ // Their rest pose is an A-stance: use the actual rig for relaxed hands and
+ // a small swing instead of leaving the arms suspended sideways.
+ function relaxArm(actor,side,swing=0,balance=0){
+  const {model,bones}=actor,hips=bones.get('hips'),hand=bones.get(side+'hand');
+  if(!hips||!hand||!bones.get(side+'forearm'))return;
+  const sign=Math.sign(actor.legPose.feet.get(side)?.x)||(side==='left'?1:-1);
+  hips.getWorldPosition(point);
+  direction.set(sign*(.24+.12*balance),-.12,.04+swing)
+   .applyAxisAngle(T.Object3D.DEFAULT_UP,model.rotation.y);
+  contact.copy(point).add(direction);
+  solveHumanoidLimb(model,bones,side,contact);
  }
  function sittingPose(actor,amount,seatTop){
   const {model,bones}=actor;
@@ -127,13 +146,17 @@ export function makeBowlingHumanCast(renderer,scene,onChange,host,{onTurnReady=(
  function applyTravel(actor,kind,frame){
   resetActor(actor);actor.model.position.fromArray(frame.pos);actor.model.rotation.set(0,frame.yaw,0);
   actor.model.updateMatrixWorld(true);
-  if(frame.speed>.05)actor.legPose.update(frame.distance*10,Math.min(2.5,frame.speed*1.4));
+  if(frame.speed>.05){
+   actor.legPose.update(frame.distance*10,Math.min(2.5,frame.speed*1.4));
+   const sway=Math.sin(frame.distance*10)*Math.min(.16,frame.speed*.08);
+   relaxArm(actor,'left',sway);relaxArm(actor,'right',-sway);
+  }else if(!actor.idle){relaxArm(actor,'left');relaxArm(actor,'right');}
   if(frame.sit>0)sittingPose(actor,frame.sit,seated[kind].point[1]);
   actor.seated=frame.sit;host.dataset[kind==='hero'?'bowlingHeroPose':'bowlingRivalPose']=frame.sit>.99?'seated':frame.speed>.05?'walking':frame.sit>.01?'sitting':'standing';
  }
  function placeSeated(kind){
-   const actor=models[kind],seat=seated[kind];if(!actor)return;
-   applyTravel(actor,kind,{pos:[seat.point[0],-.04,seat.point[2]],yaw:seat.yaw,sit:1,speed:0,distance:0});
+   const actor=models[kind],seat=seated[kind];if(!actor||actor.state==='seated')return;
+   applyTravel(actor,kind,{pos:[seat.point[0],-.04,seat.point[2]],yaw:seat.yaw,sit:1,speed:0,distance:0});actor.state='seated';
  }
  function positionIdle(kind,dt){
   if(travel?.kind===kind)return;
@@ -217,6 +240,9 @@ export function makeBowlingHumanCast(renderer,scene,onChange,host,{onTurnReady=(
   const metric=T.MathUtils.smoothstep(.29-radius,0,.182);
   p.body[1]-=.14*metric*p.planted;
   p.lean+=.17*metric*p.planted;
+  // The clothed resident has no authored walk/lunge clips. Its longer leg
+  // geometry requires a higher pelvis; a deeper forward flex keeps contact.
+  if(!actor.step){p.body[1]+=.14*metric*p.planted;p.lean+=.11*metric*p.planted;p.body[2]+=.35*metric*p.planted;}
   const {model,bones,mixer,idle,step}=actor;
   if(actor.state!=='delivery'){idle?.stop();step?.reset().play();actor.state='delivery';}
   for(const [bone,base] of actor.rotations)bone.quaternion.copy(base);
@@ -229,13 +255,29 @@ export function makeBowlingHumanCast(renderer,scene,onChange,host,{onTurnReady=(
   model.updateMatrixWorld(true);
   if(p.planted>.01){
    const b=bones.get('leftfoot');
-   if(b){b.getWorldPosition(foot);foot.lerp(contact.set(x-.56,.055,z+.29),p.planted*(1-settle));
+   if(b){b.getWorldPosition(foot);foot.lerp(contact.set(x-.56,actor.step?.055:.100,z+.29),p.planted*(1-settle));
      solveHumanoidLimb(model,bones,'left',foot,true);}
+  }
+  if(!step&&p.planted>.01){
+   const b=bones.get('rightfoot');if(b){
+    b.getWorldPosition(foot);
+    foot.lerp(contact.set(x-.16,.15,z+1.02),p.planted*(1-settle));
+    solveHumanoidLimb(model,bones,'right',foot,true);
+   }
+  }
+  if(!step&&p.planted>.01){
+   for(const key of ['leftfoot','rightfoot']){
+    const b=bones.get(key),rest=actor.footRest.get(key);if(!b?.parent||!rest)continue;
+    world.setFromAxisAngle(T.Object3D.DEFAULT_UP,Math.PI).multiply(rest);
+    b.parent.getWorldQuaternion(parent);
+    b.quaternion.slerp(parent.invert().multiply(world),p.planted*(1-settle));
+   }
   }
   if(rolling>0){
    p.wrist[1]+=Math.sin(Math.PI*Math.min(1,rolling/.56))*.65;
    p.wrist[2]-=Math.sin(Math.PI*Math.min(1,rolling/.65))*.25;
   }
+  if(!step){relaxArm(actor,'left',-.08*p.planted*(1-settle),p.planted*(1-settle));relaxArm(actor,'right');}
   if(settle<.98)arm(actor,p,1-settle,radius);
   // Keep the ball at the solved hand throughout the windup. The last part of
   // the slide blends to the unmodified physics splice instead of snapping.

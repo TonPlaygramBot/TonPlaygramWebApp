@@ -12,7 +12,7 @@ import {awningPlan,type Cover} from './awningPlan';
 import {ProjectingSigns,projectingSign} from './ProjectingSigns';
 import {ShopLettering} from './ShopLettering';
 import {NEIGHBOURHOOD} from '../tirana-neighbourhood/data.mjs';
-import {todiVenues,kingsTrim} from './todiVenues.mjs';
+import {todiVenues,kingsTrim,todiGrandConnectors} from './todiVenues.mjs';
 import {drawTodiSign} from './todiSigns';
 import {CoffeeCounterLayer} from './CoffeeCounterLayer';
 import {coffeeCounters,counterTrim,type Counter} from './coffeeCounters.mjs';
@@ -78,6 +78,7 @@ export class StreetLifeLayer {
  private west?:ReturnType<typeof createWestTerrace>;
  private disposed=false;private dead=false;private last=-Infinity;
  private near:(p:Point,r:number,n:number)=>Model[];
+ private nearTodi?:(p:Point,r:number,n:number)=>Model[];
  private nearArterial?:(p:Point,r:number,n:number)=>Model[];
  private surfaces?:ReturnType<typeof transitFinish>;
  private meshes=new Map<string,T.InstancedMesh>();
@@ -94,7 +95,7 @@ export class StreetLifeLayer {
  constructor(data:Data=STREET_LIFE,options:StreetDetailOptions&{paving?:PavingSource}={},private labelsOnly=false,tradesOnly=false,regionalMarkets?:ReadonlyMap<string,number>){
   this.group.name='Tirana:mapped-storefronts-stops-and-fuel';
   const blocked=options.track?ribbonExclusion(options.track):null;
-  const models:Model[]=[];
+  const models:Model[]=[],todiConnectors:Model[]=[];
   if(!labelsOnly&&!tradesOnly&&data===STREET_LIFE){this.projecting=new ProjectingSigns();this.group.add(this.projecting.mesh);this.tradeSigns=new TradeSignLayer();this.group.add(this.tradeSigns.group);}
   let authoredEntrances=0,regionalMarketCount=0,foodWindows=0;
   let counters:Map<string,Counter>|undefined;
@@ -125,9 +126,13 @@ export class StreetLifeLayer {
    else if(artisti)terraces=generic(false);
    models.push(...mottaGardenModels(WORLD,{clear:clearCafe,blocked:blocked??undefined,
     avoid:(x,z,pad)=>avoidCafe(x,z,pad)||terraces.some(t=>Math.hypot(x-t.x,z-t.z)<pad+t.radius)}));
-   models.push(...todiVenues(NEIGHBOURHOOD,[...stores,...ARTERIAL_FRONTAGES,...LOCAL_SHOPS,...NEIGHBOURHOOD.storefronts],{
+   const todiOccupied=[...stores,...ARTERIAL_FRONTAGES,...LOCAL_SHOPS,...NEIGHBOURHOOD.storefronts];
+   const todi=todiVenues(NEIGHBOURHOOD,todiOccupied,{
     clear:clearCafe,blocked,avoid:(x,z,pad)=>avoidCafe(x,z,pad)||terraces.some(t=>Math.hypot(x-t.x,z-t.z)<pad+t.radius)
-   }).filter(m=>pointInUrbanBounds(m,5)));
+   }).filter(m=>pointInUrbanBounds(m,5));
+   models.push(...todi);
+   todiConnectors.push(...todiGrandConnectors(NEIGHBOURHOOD,todiOccupied,todi.find(m=>m.key==='shard'),
+    NEIGHBOURHOOD.storefronts.find(s=>kingsTrim(s)!==null),blocked).filter(m=>pointInUrbanBounds(m,5)));
    counters=coffeeCounters(candidates,{
     clear:clearCafe,blocked,walks:WORLD.roads,
     avoid:(x,z,pad)=>avoidCafe(x,z,pad)||curbConflict(x,z,pad)||terraces.some(t=>Math.hypot(x-t.x,z-t.z)<pad+t.radius)
@@ -353,8 +358,8 @@ export class StreetLifeLayer {
   this.glassMaterial.userData.environmentLight='business';
   this.glassMaterial.userData.nightIntensity=.42;
   // Existing budgets plus up to 12 verified-source fronts x 24 boxes.
-  const boxExtra=arterial.length?12*24:0;
-  const capacity=retailCapacity(models,arterial,this.labelsOnly);
+  const boxExtra=(arterial.length?12*24:0)+todiConnectors.reduce((sum,m)=>sum+m.parts.length,0);
+  const capacity=retailCapacity([...models,...todiConnectors],arterial,this.labelsOnly);
   for(const shape of this.labelsOnly?(authoredEntrances?['box']:models.some(m=>m.parts.length>0)?['box']:[]):['box','glass','cylinder',...(models.some(model=>model.parts.some(p=>p.shape==='cone'))?['cone']:[])]){
    const geo=shape==='cylinder'?new T.CylinderGeometry(1,1,1,8):shape==='cone'?new T.ConeGeometry(1,1,8):new T.BoxGeometry(1,1,1);
    const limit=this.labelsOnly?(authoredEntrances||regionalMarketCount?48*24:48):6720+(shape==='box'?boxExtra:0);
@@ -387,6 +392,7 @@ export class StreetLifeLayer {
   geometry.setAttribute('instanceShopPower',new T.InstancedBufferAttribute(new Float32Array(384),1).setUsage(T.DynamicDrawUsage));
   this.labels=new T.InstancedMesh(geometry,this.signMaterial,384);this.labels.count=0;this.labels.frustumCulled=false;this.labels.instanceMatrix.setUsage(T.DynamicDrawUsage);this.group.add(this.labels);
   this.near=nearbyIndex(models);if(arterial.length)this.nearArterial=nearbyIndex(arterial);
+  if(todiConnectors.length)this.nearTodi=nearbyIndex(todiConnectors);
   this.group.userData={coffeeCounters:counters?.size??0,foodWindows,arterialFrontages:arterial.length,reviewedFrontages:reviewedFronts.length,storefronts:stores.length,stops:data.stops.length,fuel:data.fuel.length,authoredEntrances,regionalMarketCount,facadeBillboards:models.filter(m=>m.type==='facade-billboard').map(m=>FACADE_BILLBOARD_PROVENANCE.find(p=>p.id===m.id)),accuracy:'OSM locations and names; original approximate exteriors. Advertising locations authored.'};
  }
  private requestSurface(){
@@ -462,6 +468,7 @@ export class StreetLifeLayer {
   if(this.dead||!viewer||(!force&&seconds>=this.last&&seconds-this.last<.2))return;this.last=seconds;
   const selected=this.near(viewer,battery?100:185,this.labelsOnly?(battery?24:48):(battery?40:96));
    if(this.nearArterial)selected.push(...this.nearArterial(viewer,battery?76:145,battery?4:12));
+   if(this.nearTodi)selected.push(...this.nearTodi(viewer,battery?45:70,22));
   this.projecting?.begin();
   this.windows?.begin();
   this.lettering?.begin();

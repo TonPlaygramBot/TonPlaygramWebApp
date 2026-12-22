@@ -10,3 +10,5 @@ export function todiVenues(world:typeof NEIGHBOURHOOD,occupied:readonly (Point&{
  avoid:(x:number,z:number,pad:number)=>boolean;
  blocked?:((x:number,z:number,pad:number)=>boolean)|null;
 }):Venue[];
+
+export function todiGrandConnectors(world:typeof NEIGHBOURHOOD,occupied:readonly (Point&{id:string;width?:number})[],shard?:Venue,kings?:unknown,blocked?:((x:number,z:number,pad:number)=>boolean)|null):Venue[];

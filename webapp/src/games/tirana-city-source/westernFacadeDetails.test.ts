@@ -82,3 +82,27 @@ it('seats the Kristal Center railing and each support inside the associated balc
    }
  }
 });
+
+it('seats every Pallati me Shigjeta balcony cap on a solid apron without enlarging its footprint',()=>{
+ const b=streets.buildings.find(x=>x.id==='712391761')!,p=profiles[b.id],edges=facadeEdges(b.p);
+ const pieces:{edge:(typeof edges)[number];color:number;u:number;y:number;w:number;h:number;d:number;offset:number}[]=[];
+ westernFacadeDetails(p,edges,b.h,(_color,geo)=>geo.dispose(),(edge,color,u,y,w,h,d,offset=.04)=>{
+  pieces.push({edge,color,u,y,w,h,d,offset});
+ });
+ const caps=pieces.filter(x=>x.color===0x525955&&x.h===.09&&x.d===.22);
+ const aprons=pieces.filter(x=>x.color===0xb4b3aa&&x.d===.22);
+ expect(caps.length).toBeGreaterThan(20);
+ expect(aprons).toHaveLength(caps.length);
+ for(const cap of caps){
+  const slab=pieces.filter(x=>x.edge===cap.edge&&x.u===cap.u&&x.d===.56&&x.y<cap.y).at(-1)!;
+  const apron=aprons.find(x=>x.edge===cap.edge&&x.u===cap.u&&x.y<cap.y&&x.y>slab.y)!;
+  expect(apron).toBeDefined();
+  expect(apron.y-apron.h/2).toBeLessThan(slab.y+slab.h/2);
+  expect(apron.y+apron.h/2).toBeGreaterThan(cap.y-cap.h/2);
+  expect(apron.offset+apron.d/2).toBeLessThanOrEqual(slab.offset+slab.d/2+1e-8);
+  expect(apron.offset+apron.d/2).toBeGreaterThan(cap.offset-cap.d/2);
+  expect(cap.offset+cap.d/2).toBeCloseTo(.70,8);
+  expect(apron.w).toBe(cap.w);
+  expect(apron.w).toBeLessThan(slab.w);
+ }
+});
