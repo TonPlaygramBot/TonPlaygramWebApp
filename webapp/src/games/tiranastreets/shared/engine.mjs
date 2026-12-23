@@ -5,6 +5,7 @@ import {initPoliceDispatch} from './policeDispatch.mjs';
 import {vehiclePolygonContact,slideVehicle} from './vehicleContacts.mjs';
 import {driveVehicle} from './vehicleDynamics.mjs';
 import {importedFleet,IMPORTED_PLACEMENT_ORIGIN} from '../../blackwater/shared/importedPlacements.mjs';
+import {tiranaImportedScenery} from '../../tirana-landmarks/tiranaImportedScenery.mjs';
 import {VEHICLE_COLLECTION} from './vehicleCollection.mjs';
 import {COLLECTION_PLACEMENTS} from './collectionPlacements.mjs';
 import { WORLD } from './world.mjs';
@@ -363,7 +364,7 @@ for(const water of waterSegments){const margin=water.width/2+6;
  for(let x=Math.floor((Math.min(water.a[0],water.b[0])-margin)/40);x<=Math.floor((Math.max(water.a[0],water.b[0])+margin)/40);x++)
   for(let z=Math.floor((Math.min(water.a[1],water.b[1])-margin)/40);z<=Math.floor((Math.max(water.a[1],water.b[1])+margin)/40);z++){const key=`${x},${z}`;if(!waterCells.has(key))waterCells.set(key,[]);waterCells.get(key).push(water);}
 }
-const importedSolids=importedFleet.filter(a=>a.assetId).map(a=>{const x=a.x+IMPORTED_PLACEMENT_ORIGIN.x,z=a.z+IMPORTED_PLACEMENT_ORIGIN.z;return {id:'imported-'+a.assetId,h:a.h,p:[[x-a.w/2,z-a.d/2],[x+a.w/2,z-a.d/2],[x+a.w/2,z+a.d/2],[x-a.w/2,z+a.d/2]]};});
+const importedSolids=tiranaImportedScenery(importedFleet).filter(a=>a.assetId).map(a=>{const x=a.x+IMPORTED_PLACEMENT_ORIGIN.x,z=a.z+IMPORTED_PLACEMENT_ORIGIN.z;return {id:'imported-'+a.assetId,h:a.h,p:[[x-a.w/2,z-a.d/2],[x+a.w/2,z-a.d/2],[x+a.w/2,z+a.d/2],[x-a.w/2,z+a.d/2]]};});
 const collisionBuildings = [...importedSolids,...urbanMonumentSolids(),...parliamentGardenSolids(),...WORLD.buildings.filter(b=>!FUEL_CANOPY_IDS.has(b.id)&&!ROCK_REPLACEMENT_IDS.has(String(b.id))),...skanderbegBuildingSolids(WORLD),...fuelCanopyObstacles().filter(b=>b.minY===0)];
 // Read-only geometry contract for the optional local 3D player system.
 export const collisionSolids = [...collisionBuildings, ...fuelCanopyObstacles().filter(b=>b.minY>0)];

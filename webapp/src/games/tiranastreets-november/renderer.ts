@@ -12,6 +12,7 @@ import {BusVisuals} from './population/BusVisuals';
 import {CityStores} from './population/CityStores';
 import {ImportedAssetVisuals} from './ImportedAssetVisuals';
 import {importedFleet,IMPORTED_PLACEMENT_ORIGIN as ORIGIN} from '../blackwater-november/shared/importedPlacements.mjs';
+import {tiranaImportedScenery} from '../tirana-landmarks/tiranaImportedScenery.mjs';
 import {WEAPON_BY_ID} from './shared/weapons.mjs';
 import {CityRenderer as BaseCityRenderer, type CityView} from './cityBaseRenderer';
 import {WORLD} from './shared/world.mjs';
@@ -24,7 +25,7 @@ import {WeaponStoreInterior} from './WeaponStoreInterior';
 
 // City campaign decorations share one immutable placement list across frames.
 const soloStreetTrees=[...SOLO_STREET_TREE_INFILL,...DURRES_RETAIL_TREES,...KAVAJE_MEDIAN_TREES];
-const props=importedFleet.filter(v=>v.assetId&&!v.racingAsset&&!WEAPON_BY_ID.has(v.assetId))
+const props=tiranaImportedScenery(importedFleet).filter(v=>v.assetId&&!v.racingAsset&&!WEAPON_BY_ID.has(v.assetId))
   .map((v,i)=>({id:`original-${i}`,assetId:v.assetId,x:v.x+ORIGIN.x,z:v.z+ORIGIN.z}));
 
 /** Preserve input, loading, gameplay and camera implementation while replacing
@@ -72,6 +73,7 @@ export class CityRenderer extends BaseCityRenderer {
       ...WORLD, parks:[...WORLD.parks, recreation.park],
       areas:[...WORLD.areas, recreation.skate, ...recreation.pitches]
     });
+    this.trimEuropaLowerGrass(this.cityDetails.ground.europaUnderlay);
     this.cityDetails.bindBuildings(this.scene,[this.nativeLandmarks.group,this.referenceFacades.group]);
     this.enableSidewalkTreeSoil([
       ...this.cityDetails.matureTrees.takeSidewalkRoots(),
