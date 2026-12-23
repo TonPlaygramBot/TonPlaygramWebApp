@@ -3873,9 +3873,6 @@ const PORTRAIT_CAMERA_EXTRA_LIFT = 0.18;
 const CAMERA_PLAYER_CENTER_X_EPSILON = 0.0001;
 const CAMERA_LOOK_YAW_LIMIT = THREE.MathUtils.degToRad(26);
 const CAMERA_LOOK_YAW_DRAG_FACTOR = 0.0055;
-const CAMERA_LOOK_PITCH_LIMIT = THREE.MathUtils.degToRad(12);
-const CAMERA_LOOK_MIN_PITCH = THREE.MathUtils.degToRad(-6);
-const CAMERA_LOOK_PITCH_DRAG_FACTOR = -0.0038;
 const LUDO_CAMERA_CUSTOM_LOOK_ENABLED = true;
 const CAMERA_TOUCH_PULL_FORWARD_FACTOR = 0;
 const CAMERA_TOUCH_PULL_FORWARD_MAX_RATIO = 0;
@@ -7398,6 +7395,9 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
 
     if (nextIs2d) {
       cameraTurnStateRef.current.framing?.interrupt();
+      cameraLookStateRef.current.yaw = 0;
+      cameraLookStateRef.current.pitch = 0;
+      cameraLookStateRef.current.active = false;
       if (!saved3dCameraStateRef.current) {
         saved3dCameraStateRef.current = {
           position: camera.position.clone(),
@@ -9346,19 +9346,16 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         if (attemptHumanSelection(clientX, clientY)) return;
         attemptDiceRoll(clientX, clientY);
       },
-      look(dx, dy) {
+      look(dx) {
         if (!LUDO_CAMERA_CUSTOM_LOOK_ENABLED) return;
         const look = cameraLookStateRef.current;
-        if (!look.active) framing.interrupt();
         look.active = true;
         look.yaw = clamp(
           look.yaw + dx * CAMERA_LOOK_YAW_DRAG_FACTOR,
           -CAMERA_LOOK_YAW_LIMIT, CAMERA_LOOK_YAW_LIMIT
         );
-        look.pitch = clamp(
-          look.pitch + dy * CAMERA_LOOK_PITCH_DRAG_FACTOR,
-          CAMERA_LOOK_MIN_PITCH, CAMERA_LOOK_PITCH_LIMIT
-        );
+        // Ludo turns its head left/right only; keep the original elevation.
+        look.pitch = 0;
         if (stateRef.current?.turn === 0) preserveUserTurnCameraRef.current = true;
       },
       endLook() {
@@ -9366,7 +9363,11 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
       },
       zoom(scale) {
         if (overheadRef.current) zoomDiceBoard(camera, controls, scale);
-        else framing.zoom(scale);
+        else {
+          cameraLookStateRef.current.yaw = 0;
+          cameraLookStateRef.current.pitch = 0;
+          framing.zoom(scale);
+        }
       }
     });
 
@@ -9614,18 +9615,23 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
       const look = cameraLookStateRef.current;
       const pose = firearmCinematicCameraPoseRef.current;
       const reduced = !!motionPreference?.matches;
-      const cinematic = !overheadRef.current && framing.shot(
+      if (!look.active && !overheadRef.current) {
+        look.yaw = reduced ? 0 : recenterDiceBoardYaw(look.yaw, delta);
+      }
+      look.pitch = 0;
+      const manualSeatLook = !overheadRef.current && framing.manualYaw(look);
+      const cinematic = !manualSeatLook && !overheadRef.current && framing.shot(
         dynamicFirearmCameraRef.current && !!pose, reduced, look.active
       );
       if (cinematic) {
         applyLudoCinematicPose(camera.position, controls.target, pose, delta);
         camera.lookAt(controls.target);
         camera.updateMatrixWorld();
-      } else if (!overheadRef.current) {
-        if (!look.active) {
-          look.yaw = reduced ? 0 : recenterDiceBoardYaw(look.yaw, delta);
-          look.pitch = reduced ? 0 : recenterDiceBoardYaw(look.pitch, delta);
-        }
+      } else if (!overheadRef.current && !manualSeatLook) {
+        // Initial view may not have a saved pose yet; establish the neutral
+        // seated frame before applying a queued manual yaw on the next frame.
+        const neutralLook = (look.active || look.yaw !== 0)
+          ? { active: false, yaw: 0, pitch: 0 } : look;
         const hasPlayerEye = resolveSeatedPlayerEyePosition(selfActor?.rig?.head, boardLookTarget, seatEye);
         const eye = hasPlayerEye ? seatEye : cameraSeatLockPositionRef.current;
         const followed = view.followObject;
@@ -9634,7 +9640,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         const seatInset = arenaState?.chairs?.[0]?.railSeatInset ?? 0;
         const morningTarget = boardLookTarget;
         const head = selfActor?.rig?.head;
-        if (!moving && hasPlayerEye && head?.isObject3D) {
+        if (hasPlayerEye && head?.isObject3D) {
           // Rebuild the old eye anchor without moving the already adjusted seat.
           head.getWorldPosition(morningEye);
           morningEye.z += seatInset;
@@ -9642,10 +9648,16 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
           morningEye.addScaledVector(morningLook, SEATED_PLAYER_VIEW.forward);
           morningEye.y += SEATED_PLAYER_VIEW.up;
         }
-        const morningReady = !moving && hasPlayerEye && framing.morning(morningEye, morningTarget, look);
-        if (!morningReady) {
-          framing.update(eye, boardLookTarget, action, arenaState?.tableInfo?.surfaceY ?? boardLookTarget.y,
-            look, delta, reduced, hasPlayerEye, seatInset);
+        const autoSeatLook = framing.automaticYaw(moving ? action : null, delta, reduced, CAMERA_LOOK_YAW_LIMIT);
+        if (!autoSeatLook) {
+          const morningReady = hasPlayerEye && framing.morning(morningEye, morningTarget, neutralLook);
+          if (!morningReady) {
+            // This also initializes the neutral seat after a resize or a
+            // deliberate cinematic return. Motion never changes its fit.
+            framing.update(eye, boardLookTarget, null, arenaState?.tableInfo?.surfaceY ?? boardLookTarget.y,
+              neutralLook, delta, reduced, hasPlayerEye, seatInset);
+          }
+          framing.rememberSeatedPose();
         }
       } else {
         camera.updateMatrixWorld();
