@@ -148,6 +148,7 @@ export default function GameLiveAvatarOverlay({ gameSlug, children, onlineOnly =
 
 function LiveAvatarSession({ gameSlug, roomId, previewOnly, children }) {
   const { search } = useLocation();
+  const compactChessFrame = gameSlug === 'chessbattleroyale';
   const isCheckers = gameSlug === 'checkersbattleroyal';
   const isPool = gameSlug === 'poolroyale';
   const compactCall = isCheckers || isPool;
@@ -693,6 +694,7 @@ function LiveAvatarSession({ gameSlug, roomId, previewOnly, children }) {
           className={`fixed right-3 ${isPool ? "z-[55]" : "z-[18]"} flex flex-col gap-2 pointer-events-auto ${usesOpponentAvatar ? 'w-auto' : 'w-28'}`}
           style={{
             top: 'max(4.75rem, env(safe-area-inset-top))',
+            ...(compactChessFrame ? { right: 'max(12px, env(safe-area-inset-right, 0px))' } : {}),
             ...(isPool ? {
               top: 'auto', bottom: 'max(12px, env(safe-area-inset-bottom))',
               left: '50%', right: 'auto', transform: 'translateX(-50%)'
@@ -709,12 +711,24 @@ function LiveAvatarSession({ gameSlug, roomId, previewOnly, children }) {
           aria-live="polite"
         >
           {!usesOpponentAvatar && gameSlug !== 'murlanroyale' ? (
-            <div className="h-36 w-28" style={{ minWidth: overlayRect.width, minHeight: overlayRect.height }}>
+            <div
+              className={compactChessFrame ? 'ml-auto shrink-0 overflow-hidden rounded-full' : 'h-36 w-28'}
+              style={compactChessFrame
+                ? { width: overlayRect.width, height: overlayRect.height, ...AVATAR_FRAME_STYLES }
+                : { minWidth: overlayRect.width, minHeight: overlayRect.height }}
+            >
               {liveChat.remotePeers[0] ? (
-                <RemoteVideo peer={liveChat.remotePeers[0]} />
+                <RemoteVideo peer={liveChat.remotePeers[0]} avatarOnly={compactChessFrame} />
               ) : (
-                <div className="flex h-full items-center justify-center rounded-2xl bg-slate-950/90 px-3 text-center text-[10px] font-semibold text-white/70 shadow-xl ring-1 ring-white/20">
-                  {liveChat.error || 'Waiting for opponent to activate live video…'}
+                <div className={compactChessFrame
+                  ? 'flex h-full items-center justify-center bg-slate-950/90 text-[10px] text-white/70'
+                  : 'flex h-full items-center justify-center rounded-2xl bg-slate-950/90 px-3 text-center text-[10px] font-semibold text-white/70 shadow-xl ring-1 ring-white/20'}>
+                  {compactChessFrame ? (
+                    <>
+                      <span aria-hidden="true">…</span>
+                      <span className="sr-only">{liveChat.error || 'Waiting for opponent to activate live video…'}</span>
+                    </>
+                  ) : liveChat.error || 'Waiting for opponent to activate live video…'}
                 </div>
               )}
             </div>

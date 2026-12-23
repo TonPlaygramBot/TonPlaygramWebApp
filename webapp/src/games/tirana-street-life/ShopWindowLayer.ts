@@ -344,6 +344,8 @@ function glassShader(shader:T.WebGLProgramParametersWithUniforms) {
       vec2 shutter=(vShopUV+.038*slope)*vRoom.zw;
       shutter.y-=uncovered*vRoom.w;
       float ribWidth=fwidth(shutter.y)/.073;
+      vec3 transmittedRoom;
+      vec3 opaqueShutter=vec3(0.);
       if(uncovered<1. && (shutter.y>=0. || uncovered==0.)){
         float row=shutter.y/.073;
         float rib=fract(row);
@@ -355,10 +357,16 @@ function glassShader(shader:T.WebGLProgramParametersWithUniforms) {
         vec2 vent=abs(fract(vec2(shutter.x/.095,row))-.5);
         float holes=(1.-smoothstep(.11,.21,vent.y))*(1.-smoothstep(.20,.31,vent.x));
         float slots=step(1.55,shutter.y)*holes*fade;
+        // The shutter's opaque painted metal reflects light but does not
+        // emit the artificial light used to represent a room behind glass.
+        // Preserve the original leakage through the perforated vent slots.
+        transmittedRoom=.076*interior*slots*mix(.95,.22,lit);
+        opaqueShutter=metal*slat*(.48+.52*foot)*(1.-slots);
         interior=mix(metal*slat*(.48+.52*foot),.076*interior,slots);
         interior*=mix(.95,.22,lit);
-      }else if(uncovered<1.){
-        interior*=.62+.38*smoothstep(.0,.082,-shutter.y);
+      }else{
+        if(uncovered<1.)interior*=.62+.38*smoothstep(.0,.082,-shutter.y);
+        transmittedRoom=interior;
       }
       vec2 seal = min(vMapUv,1.-vMapUv);
       float shade = .72+.28*smoothstep(.0,.045,min(seal.x,seal.y));
@@ -381,10 +389,15 @@ function glassShader(shader:T.WebGLProgramParametersWithUniforms) {
       sheen=mix(sheen,vec3(.22,.17,.13)*(.61-.44*bayMask.x*bayMask.y+.29*ledge),
                 reflection*(.32+.22*fresnel)*(1.-.8*lit));
       float transmission = shade * (1.-.72*fresnel);
-      diffuseColor.rgb *= mix(1.,.27,lit)*(.28*transmission*interior + sheen);
+      // The opaque part is lit by scene lights rather than room brightness.
+      // Remove only its old, room-dimmed diffuse term before applying a
+      // conservative painted-metal reflectance through the outer glass.
+      float roomDim=mix(1.,.27,lit);
+      diffuseColor.rgb *= roomDim*(.28*transmission*interior + sheen) +
+        transmission*opaqueShutter*(.70-.28*roomDim*mix(.95,.22,lit));
     `)
     .replace('#include <emissivemap_fragment>',`
-      totalEmissiveRadiance = interior*transmission*(vec3(.53)+totalEmissiveRadiance) + .20*sheen;
+      totalEmissiveRadiance = transmittedRoom*transmission*(vec3(.53)+totalEmissiveRadiance) + .20*sheen;
     `);
 }
 
@@ -418,7 +431,7 @@ export class ShopWindowLayer {
       shader.uniforms.shopService=this.service;
       glassShader(shader);
     };
-    material.customProgramCacheKey=()=> 'tirana-shop-room-v11';
+    material.customProgramCacheKey=()=> 'tirana-shop-room-v12';
     this.mesh=new T.InstancedMesh(geometry,material,capacity);
     this.mesh.name='Tirana · street window displays';
     this.mesh.frustumCulled=false;
