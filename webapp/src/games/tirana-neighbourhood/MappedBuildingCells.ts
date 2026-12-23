@@ -19,7 +19,7 @@ import {installStreetTrimFinish,streetTrimUv} from './streetTrimFinish';
 import {gorenjeBalconyParts} from './gorenjeBalconyParts.mjs';
 import {regionalWindowBayDimensions,regionalWindowHeight} from './wallWindows.mjs';
 import {cityFacadeCharacter} from './districtFacadeCharacter.mjs';
-import {bareLowRiseEdge,narrowFacadeBay} from './narrowFacadeBay';
+import {bareLowRiseEdge,narrowFacadeBay,ordinarySillEligible} from './narrowFacadeBay';
 import {EnvironmentMaterials} from '../tirana-environment/EnvironmentMaterials';
 import {surfaceGeometry} from '../tirana-environment/riverGeometry';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -190,7 +190,7 @@ export class MappedBuildingCells {
  private detailTurn=0;
  private districtCache=new Set<District>();private selectedDistricts=new Set<District>();
  private lookup=new Map<string,Bucket>();private cached=new Set<Bucket>();private selected=new Set<Bucket>();
- private fronts:Front[]=[];private priority?:Bucket;private frontViewer={x:Infinity,z:Infinity};
+ private fronts:Front[]=[];private priority?:Bucket;private authoredPriority?:Bucket;private frontViewer={x:Infinity,z:Infinity};
  private jobs=new CellWorkQueue();private viewer={x:Infinity,z:Infinity};private battery?:boolean;private dead=false;
  private finish:EnvironmentMaterials;
  private roof:T.MeshStandardMaterial;
@@ -416,6 +416,7 @@ export class MappedBuildingCells {
    const bareEdge=this.photoFacades&&storeys.length===1?bareLowRiseEdge(original,storeys,character):-1;
    const finish=this.photoFacades ? facadeFinish(original,character,storeys[0]) || lowRiseFinish(original,storeys) : 0;
    const street=coping && storeys.length>1 && (finish&16) && streetLevelFit(original);
+   const ordinarySills=this.photoFacades&&ordinarySillEligible(original,storeys,edges.map(edge=>edge.length),character);
    for(const edge of edges){
     const details:ReturnType<typeof reviewedFrontage> = original.reviewedWall!=null?reviewedFrontage(original,edge,storeys,this.reviewedPaintResponse):gorenjeBalconyParts(original,edge,storeys,this.reviewedPaintResponse);
     if(details.length&&original.reviewedElevation!=null){
@@ -449,7 +450,8 @@ export class MappedBuildingCells {
      narrowFacadeBay(original,storeys,edge.length,character,original.p.indexOf(edge.a)===bareEdge&&bareEdge>=0):null;
     const {columns,glassWidth}=narrow??ordinary;if(!columns)continue;
     const stoneSills:ReturnType<typeof reviewedFrontage>=[];
-    const first=firstExposedRow(storeys,coveredTo(this.partyWalls.get(edge.a),base));
+    const covered=coveredTo(this.partyWalls.get(edge.a),base);
+    const first=firstExposedRow(storeys,covered);
     // Custom street elevations supply all upper openings only on the
     // observed edge. Retain the ground-floor glass and every other side.
     const end=original.reviewedElevation!=null&&details.length&&!details[0].keepPanes?1:storeys.length;
@@ -461,10 +463,11 @@ export class MappedBuildingCells {
      putGlass(edge,x,y,z,halfW,halfH,code);
      // Shallow stone lip below the already projected pane, in the existing
      // merged trim batch. It neither adds a collider nor covers the glass.
-     if(narrow&&row.y-halfH>.14)stoneSills.push({u,y:row.y-halfH-.039,z:.065,w:glassWidth+.16,h:.075,d:.15,color:0xc6bcac});
+     if((narrow&&row.y-halfH>.14)||
+        (ordinarySills&&!narrow&&!details.length&&ordinary.columns>0&&row.y-halfH>2.2&&row.y-halfH-.0765>covered+.02))stoneSills.push({u,y:row.y-halfH-.039,z:.065,w:glassWidth+.16,h:.075,d:.15,color:0xc6bcac});
     }
     if(stoneSills.length){
-     if(this.battery===true)stoneSillEntries.push({edge,base,parts:stoneSills});
+     if(this.battery===true||ordinarySills&&!narrow)stoneSillEntries.push({edge,base,parts:stoneSills});
      else balconyTrim.push(streetTrim(edge,base,stoneSills,this.reviewedPaintResponse));
     }
    }
@@ -525,6 +528,16 @@ export class MappedBuildingCells {
   }
   return near;
  }
+ private pickContainingDetail(viewer:Point,detailRadius:number){
+  // In Battery, a 240 m cell corner is outside the normal 150 m job radius.
+  // Reuse only the current visible cell and the existing shell dependency.
+  const key=Math.floor(viewer.x/240)*240+120+':'+(Math.floor(viewer.z/240)*240+120);
+  const b=this.lookup.get(key);
+  if(!b||!this.selected.has(b)||!b.root?.visible||b.detail||
+     viewerDistance(this.viewer,b)<detailRadius**2||viewerDistance(viewer,b)>=240**2)return undefined;
+  const districtKey=Math.floor(b.x/960)+':'+Math.floor(b.z/960);
+  return this.nearbyShells.some(d=>d.key===districtKey)?b:undefined;
+ }
  private syncDetailJobs(detailRadius:number){
   const tasks:{key:string;create:()=>Generator<void,void>}[]=[];
   const enqueue=(b:Bucket)=>tasks.push({key:b.x+":"+b.z+":detail",create:()=>this.details(b)});
@@ -538,7 +551,7 @@ export class MappedBuildingCells {
   const detailRadius=battery?150:330;
   if(settingsChanged||battery&&viewerDistance(viewer,this.frontViewer)>=FRONT_RECHECK**2){
    this.frontViewer={x:viewer.x,z:viewer.z};
-   this.priority=battery?this.pickFront(viewer):undefined;
+   this.authoredPriority=battery?this.pickFront(viewer):undefined;
   }
   if(settingsChanged||viewerDistance(viewer,this.viewer)>45**2){
    this.viewer={x:viewer.x,z:viewer.z};this.battery=battery;this.frame++;
@@ -549,13 +562,17 @@ export class MappedBuildingCells {
    }
    selected.sort((a,b)=>distance(a)-distance(b));this.selected=new Set(selected);
    for(const b of selected){b.used=this.frame;if(!b.root&&distance(b)<(battery?240:420)**2)this.coarse(b).next();}
+   this.priority=this.authoredPriority??(battery?this.pickContainingDetail(viewer,detailRadius):undefined);
    this.syncDetailJobs(detailRadius);
    for(const b of this.cached){b.root!.visible=this.selected.has(b);if(b.detail)b.detail.traverse(o=>{if(o instanceof T.Mesh)o.castShadow=!battery&&distance(b)<240**2;});if(b.detail)b.detail.visible=distance(b)<(battery?240:420)**2;}
    const stale=[...this.cached].filter(b=>!this.selected.has(b)).sort((a,b)=>a.used-b.used);
    while(this.cached.size>(battery?CITY_CACHE.battery:CITY_CACHE.high)&&stale.length){const b=stale.shift()!;this.release(b.root!);b.root=undefined;b.detail=undefined;this.cached.delete(b);}
    // Close detail has a separate cache; distant shells retain no window meshes.
    for(const b of this.cached)if(b.detail&&distance(b)>600**2){this.release(b.detail);b.detail=undefined;}
-  }else if(this.priority!==previousPriority)this.syncDetailJobs(detailRadius);
+  }else{
+   this.priority=this.authoredPriority??(battery?this.pickContainingDetail(viewer,detailRadius):undefined);
+   if(this.priority!==previousPriority)this.syncDetailJobs(detailRadius);
+  }
   // Spend at most one in five streaming slices on nearby detail while
   // distant districts load. Both queues still share one frame allowance.
   const detail=!this.districtJobs.length||
