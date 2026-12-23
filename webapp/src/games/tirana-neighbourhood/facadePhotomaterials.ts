@@ -5,6 +5,7 @@ import {streetGlassWeatherUniform,upperPaneGLSL} from './upperFacade';
 import * as T from 'three';
 import {civilianBuildingType} from './wallWindows.mjs';
 import {startOptionalStartupPair} from './optionalStartupPair';
+import {CIVIC_EXTERIORS} from '../tirana-city-source/CivicExteriorSites';
 
 export const CITY_FACADE_RESPONSE = '/assets/tirana-streets/environment/civilian-facade-response-v1.webp';
 export const CITY_FACADE_ATLAS = '/assets/tirana-streets/environment/civilian-wall-atlas-v1.webp';
@@ -24,7 +25,18 @@ type Tags = Record<string, string | undefined>;
 // Each class fits the spare low nibble of the existing facade byte.
 // The opaque PBR response is a renderer preset, not measured reflectance.
 export const SOURCE_TONE=9,SOURCE_GLASS=10,SOURCE_METAL=11,SOURCE_STONE=12,SOURCE_SHEET=13,SOURCE_REVIEWED_PAINT=14;
-export function sourceSurfaceClass(b:{neighbourhood?:boolean;tags?:Tags;reviewedWall?:number},roof=false){
+// Class 9 keeps the authored tone. Its previously unused 64 bit identifies
+// an explicitly recorded, ordinary unreviewed brick wall only.
+const SOURCE_PAINTED_BRICK = SOURCE_TONE + 64;
+type SurfaceBuilding = {neighbourhood?:boolean;tags?:Tags;reviewedWall?:number;id?:string|number;name?:unknown;special?:unknown;part?:unknown;sourceBuildingId?:unknown;reviewedElevation?:unknown;reviewedCentralRelation?:unknown;siteUnderConstruction?:unknown;originalHeight?:unknown;visualLevels?:unknown};
+function paintedBrickEligible(b:SurfaceBuilding) {
+ const t=b.tags??{};
+ return b.id!=null&&!CIVIC_EXTERIORS.has(String(b.id))&&!b.name&&!b.special&&!b.part&&!b.sourceBuildingId&&
+   b.reviewedWall==null&&b.reviewedElevation==null&&!b.reviewedCentralRelation&&!b.siteUnderConstruction&&b.originalHeight==null&&b.visualLevels==null&&
+   homes.has(t.building??'')&&t['building:material']==='brick'&&t['building:levels']!=='0'&&
+   !['name','operator','official_name','emergency','police','security','access','construction','historic','amenity','military','building:part','facade:material','facade:colour','facade:color','building:color'].some(key=>t[key]);
+}
+export function sourceSurfaceClass(b:SurfaceBuilding,roof=false){
  if(!b.neighbourhood||!b.tags)return 0;
  const material=b.tags[roof?'roof:material':'building:material'];
  switch(material){
@@ -36,7 +48,8 @@ export function sourceSurfaceClass(b:{neighbourhood?:boolean;tags?:Tags;reviewed
  // A verified paint tone need not turn its exterior into untextured plastic.
  if(!roof&&b.reviewedWall!=null)return SOURCE_REVIEWED_PAINT;
  const colour=b.tags[roof?'roof:colour':'building:colour']?.trim().toLowerCase();
- return colour&&(/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/.test(colour)||Object.hasOwn(T.Color.NAMES,colour))?SOURCE_TONE:0;
+ const validTone=colour&&(/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/.test(colour)||Object.hasOwn(T.Color.NAMES,colour));
+ return validTone?(!roof&&paintedBrickEligible(b)?SOURCE_PAINTED_BRICK:SOURCE_TONE):0;
 }
 
 const homes = new Set(['apartments', 'residential', 'house', 'detached', 'terrace', 'semidetached_house', 'villa', 'dormitory']);
@@ -90,7 +103,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
   const plasterReady={value:0};
   const oldCompile = material.onBeforeCompile;
   const oldKey = material.customProgramCacheKey;
-  material.customProgramCacheKey = () => oldKey.call(material) + ':civilian-facade-response-bays-v21:' + Number(reviewedPaintResponse) + ':' + modeledGlass + (coatingSupported?':licensed-coating-macro-v1':'');
+  material.customProgramCacheKey = () => oldKey.call(material) + ':civilian-facade-response-bays-v22:' + Number(reviewedPaintResponse) + ':' + modeledGlass + (coatingSupported?':licensed-coating-macro-v1':'');
   material.onBeforeCompile = (shader, renderer) => {
     const ordinaryCoatingMacro=coatingSupported;
     const upperReliefSource=ordinaryCoatingMacro?upperWallReliefGLSL
@@ -111,7 +124,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
     shader.uniforms.cityOrdinaryPlasterReady=plasterReady;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float cityFacadeClass;\nattribute vec4 cityWindow;\nvarying vec4 vCityFacade;\nvarying vec4 vCityWindow;\nvarying vec2 vCityWindowSize;\nvarying float vCityWallWeather;\nvarying float vCityPlasterMode;')
-      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvCityFacade = vec4(uv, mod(cityFacadeClass,16.), step(2.5,cityWindow.y * 128.)+2.*mod(floor(cityFacadeClass/16.),4.));\nvCityWallWeather = step(63.5,cityFacadeClass);\nvCityPlasterMode = floor(cityFacadeClass/64.);\nfloat cityMeta = floor(cityWindow.z*65535.+.5);\nvCityWindow = vec4(cityWindow.xy * vec2(24.,128.) - vec2(0.,2.),floor(cityMeta/512.),mod(cityMeta,512.));\nfloat baySize = floor(cityWindow.w * 65535. + .5);\nvCityWindowSize = vec2(floor(baySize / 256.), mod(baySize, 256.)) / 510.;');
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvCityFacade = vec4(uv, mod(cityFacadeClass,16.), step(2.5,cityWindow.y * 128.)+2.*mod(floor(cityFacadeClass/16.),4.));\nvCityWallWeather = mod(cityFacadeClass,16.)==9. ? 0. : step(63.5,cityFacadeClass);\nvCityPlasterMode = floor(cityFacadeClass/64.);\nfloat cityMeta = floor(cityWindow.z*65535.+.5);\nvCityWindow = vec4(cityWindow.xy * vec2(24.,128.) - vec2(0.,2.),floor(cityMeta/512.),mod(cityMeta,512.));\nfloat baySize = floor(cityWindow.w * 65535. + .5);\nvCityWindowSize = vec2(floor(baySize / 256.), mod(baySize, 256.)) / 510.;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform sampler2D cityFacadeAtlas;\nuniform float cityFacadeAtlasReady;\nuniform sampler2D cityFacadeResponse;\nuniform float cityFacadeResponseReady;\nuniform sampler2D cityOrdinaryPlasterColor;\nuniform sampler2D cityOrdinaryPlasterResponse;\nuniform float cityOrdinaryPlasterReady;\nvarying vec4 vCityFacade;\nvarying vec4 vCityWindow;\nvarying vec2 vCityWindowSize;\nvarying float vCityWallWeather;\nvarying float vCityPlasterMode;\n' + (modeledGlass ? '#define TIRANA_STREET_GLASS\n' : '') + (ordinaryCoatingMacro?'uniform float cityOrdinaryCoatingEnabled;\n':'') + upperPaneGLSL + lowRiseReliefGLSL + upperReliefSource)
       .replace('#include <map_fragment>', `
@@ -119,6 +132,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
         // Only recorded surfaces bypass the shared warm plaster and grain.
         float sourceFinish = vCityFacade.z>14.5 && vCityFacade.y<=1.03 ? 6. : vCityFacade.z;
         bool taggedExterior = sourceFinish > 8.5;
+        bool paintedBrick = sourceFinish==9. && vCityPlasterMode==1.;
         bool useOrdinaryPlaster = (abs(sourceFinish-6.)<.5 || abs(sourceFinish-4.)<.5) && vCityPlasterMode>1.5 && cityOrdinaryPlasterReady>.5;
         float plasterSlot=step(2.5,vCityPlasterMode);
         float plasterFrequency=mix(1.9,1.,plasterSlot);
@@ -176,8 +190,8 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
         float wallResolution = useOrdinaryPlasterColor ? 448. * plasterFrequency : 208.;
         float wallSpan = max(dot(wallDx,wallDx),dot(wallDy,wallDy)) * wallResolution * wallResolution;
         float wallDetail = 1.-smoothstep(64.,324.,wallSpan);
-        if ((!taggedExterior || reviewedPaint) && sourceFinish > 0.5 && (useOrdinaryPlasterColor || cityFacadeAtlasReady > 0.5) && wallDetail > 0.) {
-          float c = vCityFacade.z;
+        if ((!taggedExterior || reviewedPaint || paintedBrick) && sourceFinish > 0.5 && (useOrdinaryPlasterColor || cityFacadeAtlasReady > 0.5) && wallDetail > 0.) {
+          float c = paintedBrick ? 1. : vCityFacade.z;
           vec2 slot = c < 1.5 ? vec2(0.,1.) : c < 2.5 || c > 5.5 ? vec2(1.,1.) :
             c < 3.5 || c > 4.5 ? vec2(0.,0.) : vec2(1.,0.);
           vec2 repeat = useOrdinaryPlasterColor ? vec2(plasterFrequency) : c < 1.5 ? vec2(2.3, 2.5) : c < 2.5 ? vec2(2.2,1.8) : vec2(1.9);
@@ -193,7 +207,12 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
             photo=textureGrad(cityOrdinaryPlasterColor,plasterUv,wallDx*plasterGradient,wallDy*plasterGradient).rgb;
           }else photo = textureGrad(cityFacadeAtlas,atlasUv,wallDx*gradient,wallDy*gradient).rgb;
           float strength = c > 7.5 ? .54 : c > 6.5 ? .43 : c > 5.5 ? .22 : c > 3.5 ? .30 : .56;
-          if (reviewedPaint) {
+          if (paintedBrick) {
+            // Neutral luminance from the existing licensed brick tile. Keep
+            // the authored RGB chromaticity, with no invented normal map.
+            float grain = dot(photo,vec3(.2126,.7152,.0722));
+            diffuseColor.rgb *= mix(1.,clamp(grain/.24804,.5,1.5),.56*wallDetail);
+          } else if (reviewedPaint) {
             // Neutral grain preserves the documented paint hue. Broad patch
             // variation reads as aged coating, not painted-on brick or cracks.
             float grain = dot(photo,vec3(.2126,.7152,.0722));
