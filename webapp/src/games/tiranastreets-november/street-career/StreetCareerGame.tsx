@@ -11,7 +11,7 @@ import {MovementStick} from '../MovementStick';
 import {CameraFrame,StreetLook,cameraViewLabel} from '../CameraSurface';
 import {DEFAULT_SETTINGS} from './settings';
 import {CityStatusHud} from './CityStatusHud';
-import {ArrowDown, ArrowUp, Crosshair, Hand, Map as MapIcon, Menu as MenuIcon, RotateCw, Shield, Zap} from 'lucide-react';
+import {ArrowDown, ArrowUp, Crosshair, Hand, Map as MapIcon, Smartphone, BriefcaseBusiness, Settings as SettingsIcon, LayoutGrid, ChevronLeft, RotateCw, Shield, Zap} from 'lucide-react';
 import {CameraOverlay} from '../OpticalSight';
 import {touchAction} from '../touchActions';
 import {useStreetButtons} from './useStreetButtons';
@@ -114,7 +114,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
     const stop=phone?phone.stage==='travel'?phoneStop:null:friend?friend.stage==='drive'?friendStop:null:story.stage==='drive'?returnStops[story.stop]:null;
     runtime.current?.setDestination(stop?{...stop,name:phone?'Pika e zarfit':friend?'Pika e kujtimeve':story.stop===0?'Pika e takimit':'Pika e shënimit'}:null);
   },[storyPreview,view?.ready,story.stage,story.stop,friend?.stage,phone?.stage,session]);
-  const [journalPage, setJournalPage] = useState<'jobs' | 'operations' | 'settings'>('jobs');
+  const [journalPage, setJournalPage] = useState<'home' | 'jobs' | 'operations' | 'settings'>('home');
   useEffect(() => {
     setError('');
     setView(null);
@@ -183,11 +183,18 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
       d?.close();
     };
   }, [panel]);
+  // The launcher unmounts when an app opens. Restore keyboard/screen-reader
+  // focus to the app heading, not to the game underneath the native modal.
+  useEffect(() => {
+    const d = modal.current;
+    if (panel === 'journal' && d?.open && d.classList.contains('tsc-phone-dialog'))
+      d.querySelector<HTMLElement>('h2')?.focus();
+  }, [panel, journalPage]);
   const reset = () => runtime.current?.input.releaseAll();
   const open = (p: Panel) => {
     runtime.current?.pause();
     reset();
-    if (p === 'journal') setJournalPage('jobs');
+    if (p === 'journal') setJournalPage('home');
     setPanel(p);
   };
   const resume = () => {
@@ -282,7 +289,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
         <strong>TIRANA 27<small>{storyPreview?'STORY PREVIEW':mission?.operation?'CITY OPERATION':'CITY CAMPAIGN'}</small></strong>
         <nav className="tsc-header-actions" aria-label="City controls">
           <button type="button" className="tsc-map-button" aria-label="Open city map" {...touchAction(() => open('map'))}><MapIcon size={16} aria-hidden="true"/><span>MAP</span></button>
-          <button type="button" className="tsc-menu-button" {...touchAction(() => open('journal'))}><MenuIcon size={16} aria-hidden="true"/><span>MENU</span></button>
+          <button type="button" className="tsc-menu-button tsc-phone-button" aria-label="Open game phone" {...touchAction(() => open('journal'))}><Smartphone size={21} aria-hidden="true"/></button>
         </nav>
       </header>
       {failure && (
@@ -482,11 +489,11 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
       {panel && !failure && (
         <dialog
           ref={modal}
-          className="tsc-dialog"
+          className={`tsc-dialog${panel === 'journal' && !recovery && !storyPreview ? ' tsc-phone-dialog' : ''}`}
           aria-label={
             recovery ? 'Career mission recovery' :
             panel === 'journal'
-              ? 'Career journal'
+              ? (storyPreview ? 'Career journal' : 'Tirana game phone')
               : panel === 'arsenal'
                 ? 'Street arsenal'
                 : panel === 'economy'
@@ -498,10 +505,11 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
             resume();
           }}
         >
+          {panel==='journal' && !recovery && !storyPreview && <div className="tsc-phone-status" aria-hidden="true"><span>TPG · GAME PHONE</span><i/><span>● ▰</span></div>}
           <header>
-            <h2>
+            <h2 tabIndex={panel==='journal' && !recovery && !storyPreview ? -1 : undefined}>
               {recovery ? 'Mission ended' : panel === 'journal'
-                ? 'Your name in Tirana'
+                ? (storyPreview ? 'Your name in Tirana' : journalPage==='home' ? 'Tirana 27' : journalPage==='jobs' ? 'Jobs & progress' : journalPage==='settings' ? 'Settings' : 'Operations')
                 : panel === 'arsenal'
                   ? 'Arben · Arsenal'
                   : panel === 'economy'
@@ -547,11 +555,12 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                   </section>
                 ) : panel === 'journal' ? (
                   <>
-                    <nav className="tsc-journal-tabs" aria-label="Career menu">
-                      <button aria-pressed={journalPage === 'jobs'} onClick={() => setJournalPage('jobs')}>JOBS & PROGRESS</button>
-                      <button aria-pressed={journalPage === 'operations'} onClick={() => setJournalPage('operations')}>OPERATIONS</button>
-                      <button aria-pressed={journalPage === 'settings'} onClick={() => setJournalPage('settings')}>SETTINGS</button>
-                    </nav>
+                    <div className="tsc-phone-app" key={journalPage}>
+                    {journalPage === 'home' && <nav className="tsc-journal-tabs tsc-phone-grid" aria-label="Career menu">
+                      <button onClick={() => setJournalPage('jobs')}><BriefcaseBusiness aria-hidden="true"/><span>JOBS & PROGRESS</span></button>
+                      <button onClick={() => setJournalPage('operations')}><LayoutGrid aria-hidden="true"/><span>OPERATIONS</span></button>
+                      <button onClick={() => setJournalPage('settings')}><SettingsIcon aria-hidden="true"/><span>SETTINGS</span></button>
+                    </nav>}
                     {journalPage === 'settings' && <section aria-label="Graphics and performance">
                       <a href="/assets/tirana-streets/environment/tirana-clock-portal-credits.html" target="_blank" rel="noopener noreferrer">Tirana photo credits</a>
                       <h3>Graphics & performance</h3>
@@ -561,7 +570,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                       <label>Blood traces <input type="checkbox" checked={view.settings.bloodEffects} onChange={e=>runtime.current?.setSettings({bloodEffects:e.target.checked})}/></label>
                       <label>Show performance <input type="checkbox" checked={view.settings.showPerformance} onChange={e=>runtime.current?.setSettings({showPerformance:e.target.checked})}/></label>
                     </section>}
-                    {journalPage !== 'settings' && <>
+                    {journalPage !== 'settings' && journalPage !== 'home' && <>
                     {mission && <section className="tsc-briefing" aria-label="Mission briefing">
                       <small>CURRENT JOB · {mission.title}</small>
                       <h3>{objective.title}</h3>
@@ -759,6 +768,12 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                         />
                       </label>
                     </section>}
+                    </div>
+                    <nav className="tsc-phone-nav" aria-label="Phone navigation">
+                      <button type="button" aria-label="Back to phone home" disabled={journalPage==='home'} onClick={()=>setJournalPage('home')}><ChevronLeft aria-hidden="true"/></button>
+                      <button type="button" aria-label="Phone home" onClick={()=>setJournalPage('home')}><span className="tsc-phone-home-glyph" aria-hidden="true"/></button>
+                      <button type="button" aria-label="Close game phone" disabled={!view.ready || view.state.phase === 'finished'} onClick={resume}><Smartphone aria-hidden="true"/></button>
+                    </nav>
                   </>
                 ) : !storyPreview && panel === 'arsenal' ? (
                   <StreetArsenal

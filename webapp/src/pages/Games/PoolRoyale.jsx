@@ -30323,6 +30323,19 @@ const shotPowerRef = useRef(0);
           // Physics, input and room updates keep their own cadence.
           if (liveFrames.take(now, frameTiming?.targetMs) !== null) {
             hideIntersectingCue();
+            // Final render-time clearance can veto a pose after the aim guide
+            // was generated. Never advertise a locally unavailable stroke.
+            if (canShowCue && isPlayerTurn && !shooting && !cueAnimating && !cueStick.visible) {
+              aim.visible = false;
+              aimPower.visible = false;
+              tick.visible = false;
+              impactRing.visible = false;
+              target.visible = false;
+              targetPower.visible = false;
+              cueAfter.visible = false;
+              cueAfterPower.visible = false;
+              if (chalkAreaRef.current) chalkAreaRef.current.visible = false;
+            }
             renderer.render(scene, frameCamera ?? camera);
             const errorState = renderLoopErrorRef.current;
             if (errorState.count > 0 || errorState.lastAt > 0) {

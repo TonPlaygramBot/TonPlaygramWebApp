@@ -77,6 +77,14 @@ export function createLudoSeatCamera(
     seatOffset = new Vector3();
   const homeNear = camera.near;
   const homeFov = camera.fov;
+  // Snapshot the last normally rendered seated pose. Manual yaw must not run
+  // the rail-fit solver: that solver changes distance/FOV with look.active.
+  const yawPosition = new Vector3(), yawTarget = new Vector3();
+  const yawDirection = new Vector3(), yawAxis = new Vector3(0, 1, 0);
+  let yawFov = homeFov, yawNear = homeNear, yawZoom = camera.zoom;
+  let yawSeatValid = false, yawLocked = false, yawPlayerEye = false;
+  let autoYaw = 0;
+  const autoDirection = new Vector3(), baseDirection = new Vector3();
   let eyesActive = false;
   const setEyeView = (enable: boolean) => {
     eyesActive = enable;
@@ -107,14 +115,81 @@ export function createLudoSeatCamera(
     camera.updateProjectionMatrix();
   };
   function interrupt() {
+    yawSeatValid = false;
+    yawLocked = false;
+    autoYaw = 0;
     blocked = true;
     inShot = false;
     returning = 1;
     restoreNear();
     setEyeView(false);
   }
+  function drawYawPose(yaw: number) {
+    eyesActive = yawPlayerEye;
+    if (camera.fov !== yawFov || camera.near !== yawNear || camera.zoom !== yawZoom) {
+      camera.fov = yawFov;
+      camera.near = yawNear;
+      camera.zoom = yawZoom;
+      camera.updateProjectionMatrix();
+    }
+    camera.position.copy(yawPosition);
+    yawDirection.subVectors(yawTarget, yawPosition).applyAxisAngle(yawAxis, -yaw);
+    target.copy(yawPosition).add(yawDirection);
+    camera.lookAt(target);
+    camera.updateMatrixWorld();
+  }
   return {
     setRails,
+    /** Called only after the normal seated camera has rendered its pose. */
+    rememberSeatedPose() {
+      if (yawLocked || autoYaw !== 0 || inShot || returning < 1 ||
+          !finite(camera.position) || !finite(target) ||
+          camera.position.distanceToSquared(target) < 1e-10) return;
+      yawPosition.copy(camera.position);
+      yawTarget.copy(target);
+      yawFov = camera.fov;
+      yawNear = camera.near;
+      yawZoom = camera.zoom;
+      yawPlayerEye = eyesActive;
+      yawSeatValid = true;
+    },
+    /** Automatic action tracking uses the same fixed seat and rotates yaw
+     * only. Existing authored cinematic shots remain separate. */
+    automaticYaw(point: Vector3 | null, seconds: number, reduced: boolean, limit: number) {
+      if (!yawSeatValid || inShot || returning < 1 || yawLocked ||
+          !Number.isFinite(limit) || limit < 0) return false;
+      let desiredYaw = 0;
+      if (finite(point) && !reduced) {
+        baseDirection.subVectors(yawTarget, yawPosition);
+        autoDirection.subVectors(point, yawPosition);
+        if (baseDirection.x * baseDirection.x + baseDirection.z * baseDirection.z > 1e-10 &&
+            autoDirection.x * autoDirection.x + autoDirection.z * autoDirection.z > 1e-10) {
+          desiredYaw = clamp(Math.atan2(
+            baseDirection.x * autoDirection.z - baseDirection.z * autoDirection.x,
+            baseDirection.x * autoDirection.x + baseDirection.z * autoDirection.z
+          ), -limit, limit);
+        }
+      }
+      if (!point && autoYaw === 0) return false;
+      autoYaw = reduced ? 0 : MathUtils.lerp(autoYaw, desiredYaw, 1 - Math.exp(-5 * clamp(seconds, 0, 0.1)));
+      if (Math.abs(autoYaw) < 1e-4 && desiredYaw === 0) autoYaw = 0;
+      drawYawPose(autoYaw);
+      return true;
+    },
+    /** Hold the original eye point and lens through the entire drag and
+     * auto-recenter. Rotate a direction, not an orbit radius or fit target. */
+    manualYaw(look: Look) {
+      if (!yawSeatValid || !Number.isFinite(look.yaw)) return false;
+      if (!look.active && look.yaw === 0 && !yawLocked) return false;
+      yawLocked = true;
+      autoYaw = 0;
+      blocked = true;
+      inShot = false;
+      returning = 1;
+      drawYawPose(look.yaw);
+      if (!look.active && look.yaw === 0) yawLocked = false;
+      return true;
+    },
     isPlayerEye: () => eyesActive && returning >= 1,
     /** The original fixed lens, with the raised seated angle used by Snake.
      * Keep the modern fit as a reachability guard
@@ -178,6 +253,10 @@ export function createLudoSeatCamera(
     },
     zoom(factor: number) {
       if (!(factor > 0) || !Number.isFinite(factor)) return;
+      // Explicit pinch remains separate from one-finger yaw.
+      yawSeatValid = false;
+      yawLocked = false;
+      autoYaw = 0;
       // A pinch during a shot takes control without teleporting to the seat.
       blocked = true;
       restoreNear();
@@ -195,6 +274,7 @@ export function createLudoSeatCamera(
       else if (gesture) blocked = true;
       if (!active || blocked || reduced || gesture) return false;
       inShot = true;
+      autoYaw = 0;
       if (eyesActive) setEyeView(false);
       if (camera.near > 0.025) {
         camera.near = 0.025;

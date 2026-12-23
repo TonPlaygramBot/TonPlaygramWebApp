@@ -178,7 +178,7 @@ test('camera integration has one render-time pose writer and cleans up the viewp
     new URL('../webapp/src/pages/Games/LudoBattleRoyal.jsx', import.meta.url),
     'utf8'
   );
-  const start = src.indexOf('const cinematic = !overheadRef.current && framing.shot(');
+  const start = src.indexOf('const cinematic = !manualSeatLook && !overheadRef.current && framing.shot(');
   const end = src.indexOf('renderer.render(scene, camera);', start);
   assert.ok(start > 0 && end > start);
   const beforeDraw = src.slice(start, end);
@@ -189,7 +189,7 @@ test('camera integration has one render-time pose writer and cleans up the viewp
   assert.match(src, /hostObserver\?\.disconnect\(\)/);
 });
 
-test('the live render loop follows a token, releases it on removal and respects overhead mode', () => {
+test('the live render loop follows a token by yaw only, releases it on removal and respects overhead mode', () => {
   const src = readFileSync(
     new URL('../webapp/src/pages/Games/LudoBattleRoyal.jsx', import.meta.url),
     'utf8'
@@ -214,6 +214,7 @@ test('the live render loop follows a token, releases it on removal and respects 
     arenaRef: ref({ tableInfo: { surfaceY: 0.074 } }),
     seatedHumanActorsRef: ref([{ playerIndex: 0, rig: { head } }]),
     cameraTurnStateRef,
+    CAMERA_LOOK_YAW_LIMIT: 26 * Math.PI/180,
     cameraLookStateRef: ref(flags),
     cameraSeatLockPositionRef: ref(null),
     dynamicFirearmCameraRef: ref(false),
@@ -234,11 +235,20 @@ test('the live render loop follows a token, releases it on removal and respects 
     recenterDiceBoardYaw,
     applyLudoCinematicPose
   });
-  step();
+  step(); // establish normal seat before the automatic look begins
+  const fixed = camera.position.clone(), lens = camera.fov;
+  for (let i = 0; i < 32; i++) {
+    step();
+    assert.ok(camera.position.equals(fixed));
+    assert.equal(camera.fov, lens);
+  }
   assert.ok(target.x < 0);
-  checkVisible(camera, 'token focus');
   token.position.x = 0.45;
-  for (let i = 0; i < 32; i++) step();
+  for (let i = 0; i < 32; i++) {
+    step();
+    assert.ok(camera.position.equals(fixed));
+    assert.equal(camera.fov, lens);
+  }
   assert.ok(target.x > 0);
   layer.remove(token);
   flags.yaw = 0.3;
@@ -570,4 +580,111 @@ test('the morning view leaves an off-screen die to current fit safeguards', () =
   assert.equal(seat.morning(eye,home,neutral), false);
   seat.update(eye,home,null,.074,neutral,1/60,true,true);
   assert.ok(camera.position.toArray().every(Number.isFinite));
+});
+
+
+test('manual lateral drag preserves approved eye point, pitch, lens and ray at all player views', () => {
+  for (const [w,h] of [[320,900],[360,800],[390,844],[430,932],[667,375],[844,390],[1024,768]]) {
+    for (const mode of ['morning','fit']) {
+      const { camera, target, home, seat } = setup(w,h);
+      const { dice, stops } = bindTable(seat);
+      dice.position.copy(stops[0]);
+      const eye = new Vector3(0,.50,.96);
+      seat.update(eye,home,null,.074,neutral,1/60,true,true,.04);
+      if (mode === 'morning' && !seat.morning(eye,home,neutral)) continue;
+      seat.rememberSeatedPose();
+      const fixed = camera.position.clone(), direction = camera.getWorldDirection(new Vector3());
+      const diePoint = dice.getWorldPosition(new Vector3());
+      const dieBefore = diePoint.clone().project(camera);
+      assert.ok(Math.abs(dieBefore.x)<.94 && dieBefore.y>-.72 && dieBefore.y<.92 && Math.abs(dieBefore.z)<1);
+      const fov = camera.fov, near = camera.near, zoom = camera.zoom;
+      for (const angle of [-26,-15,-5,0,5,15,26]) {
+        assert.equal(seat.manualYaw({active:true,yaw:angle*Math.PI/180,pitch:.12}),true);
+        const next = camera.getWorldDirection(new Vector3());
+        assert.ok(camera.position.equals(fixed), mode+' '+w+' fixed eye');
+        assert.ok(next.distanceTo(direction.clone().applyAxisAngle(new Vector3(0,1,0),-angle*Math.PI/180)) < 1e-10);
+        assert.equal(camera.fov,fov); assert.equal(camera.near,near); assert.equal(camera.zoom,zoom);
+        // Same current camera both renders and raycasts. An intentional
+        // lateral look may crop the opposite edge without zooming out.
+        const point=camera.position.clone().addScaledVector(next,.8);
+        const projected=point.clone().project(camera);
+        const ray=new Raycaster();
+        ray.setFromCamera(new Vector2(projected.x,projected.y),camera);
+        assert.ok(ray.ray.distanceToPoint(point)<1e-9);
+      }
+      let yaw=26*Math.PI/180;
+      for (let i=0;i<181;i++) {
+        yaw=recenterDiceBoardYaw(yaw,1/60);
+        seat.manualYaw({active:false,yaw,pitch:0});
+        assert.ok(camera.position.equals(fixed));
+        assert.equal(camera.fov,fov);
+      }
+      assert.equal(yaw,0);
+      assert.ok(camera.getWorldDirection(new Vector3()).distanceTo(direction)<1e-10);
+      const dieAfter=dice.getWorldPosition(new Vector3()).project(camera);
+      assert.ok(dieAfter.distanceTo(dieBefore)<1e-10, 'exact original die screen position after recenter');
+      const dieRay = new Raycaster();
+      dieRay.setFromCamera(new Vector2(dieAfter.x,dieAfter.y),camera);
+      assert.ok(dieRay.ray.intersectPlane(new Plane(new Vector3(0,1,0),-diePoint.y),new Vector3()).distanceTo(diePoint)<1e-9);
+      // Explicit pinch is retained; old snapshot cannot override that view.
+      seat.zoom(.9);
+      assert.equal(seat.manualYaw({active:true,yaw:.1,pitch:0}),false);
+      seat.interrupt();
+      assert.equal(seat.manualYaw({active:true,yaw:.2,pitch:0}),false);
+    }
+  }
+});
+
+test('automatic tracking and recenter hold seat and lens, and reduced motion stays neutral', () => {
+  for (const [w,h] of [[390,844],[844,390]]) {
+    const { camera, target, home, seat } = setup(w,h);
+    const {dice,stops}=bindTable(seat); dice.position.copy(stops[0]);
+    const eye=new Vector3(0,.50,.96);
+    seat.update(eye,home,null,.074,neutral,1/60,true,true);
+    seat.rememberSeatedPose();
+    const fixed=camera.position.clone(), base=camera.getWorldDirection(new Vector3()), lens=camera.fov;
+    for (const x of [-.8,.8]) {
+      for(let i=0;i<60;i++) {
+        assert.ok(seat.automaticYaw(new Vector3(x,.12,.1),1/60,false,26*Math.PI/180));
+        assert.ok(camera.position.equals(fixed)); assert.equal(camera.fov,lens);
+        assert.ok(Math.abs(camera.getWorldDirection(new Vector3()).y-base.y)<1e-12);
+      }
+      assert.ok(Math.sign(camera.getWorldDirection(new Vector3()).x-base.x)===Math.sign(x));
+    }
+    for(let i=0;i<180;i++) {
+      seat.automaticYaw(null,1/60,false,26*Math.PI/180);
+      assert.ok(camera.position.equals(fixed)); assert.equal(camera.fov,lens);
+    }
+    assert.ok(camera.getWorldDirection(new Vector3()).distanceTo(base)<1e-10);
+    assert.ok(seat.automaticYaw(new Vector3(.7,.3,.2),1/60,true,26*Math.PI/180));
+    assert.ok(camera.getWorldDirection(new Vector3()).distanceTo(base)<1e-10);
+  }
+});
+
+
+test('production Ludo gesture callback accepts horizontal yaw only and preserves separate zoom controls', () => {
+  const src=readFileSync(new URL('../webapp/src/pages/Games/LudoBattleRoyal.jsx',import.meta.url),'utf8');
+  const start=src.indexOf('      look(dx) {');
+  const end=src.indexOf('    });',start);
+  assert.ok(start>0&&end>start);
+  const flags={active:false,yaw:0,pitch:0}, ref=current=>({current});
+  const calls=[];
+  const overheadRef=ref(false);
+  const api=vm.runInNewContext('({'+src.slice(start,end)+'})',{
+    LUDO_CAMERA_CUSTOM_LOOK_ENABLED:true,
+    CAMERA_LOOK_YAW_DRAG_FACTOR:.0055,CAMERA_LOOK_YAW_LIMIT:26*Math.PI/180,
+    clamp:(x,min,max)=>Math.max(min,Math.min(max,x)),
+    cameraLookStateRef:ref(flags),stateRef:ref({turn:0}),
+    preserveUserTurnCameraRef:ref(false),
+    framing:{zoom:x=>calls.push(['seatZoom',x]),interrupt:()=>calls.push(['unexpectedInterrupt'])},
+    overheadRef,camera:{},controls:{},zoomDiceBoard:(_c,_o,x)=>calls.push(['overheadZoom',x])
+  });
+  api.look(0,90);
+  assert.equal(flags.yaw,0); assert.equal(flags.pitch,0);
+  api.look(1000,-1000); assert.equal(flags.yaw,26*Math.PI/180); assert.equal(flags.pitch,0);
+  api.look(-1000,1000); assert.equal(flags.yaw,-26*Math.PI/180); assert.equal(flags.pitch,0);
+  api.endLook(); assert.equal(flags.active,false); assert.deepEqual(calls,[]);
+  api.zoom(.9); assert.equal(flags.yaw,0); assert.deepEqual(calls,[['seatZoom',.9]]);
+  overheadRef.current=true; api.zoom(1.1);
+  assert.deepEqual(calls,[['seatZoom',.9],['overheadZoom',1.1]]);
 });
