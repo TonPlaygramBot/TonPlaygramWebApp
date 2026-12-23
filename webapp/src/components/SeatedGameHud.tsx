@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, type ReactNode, type MouseEvent } from 'react';
 import AvatarTimer from './AvatarTimer.jsx';
 import BottomLeftIcons from './BottomLeftIcons.jsx';
+import './SeatedGameHud.css';
 
 export const seatedGameClassName = 'fixed inset-0 bg-[#0c1020] text-white touch-pan-y select-none';
 
@@ -155,25 +156,25 @@ export function SeatedGameActions({ overhead, onCamera, onGift, onWeapon, weapon
   weaponOpen?: boolean;
 }) {
   return (
-    <>
+    <div className="seated-game-actions">
       {onWeapon && (
         <button type="button" onClick={onWeapon} aria-label="Open quick weapon swap" aria-expanded={weaponOpen}
-          className="pointer-events-auto absolute bottom-[8.15rem] right-3 z-20 flex h-9 w-9 items-center justify-center rounded-full border border-amber-200/40 bg-black/65 text-base text-amber-100 shadow-[0_8px_22px_rgba(15,23,42,0.55)] transition hover:border-amber-100/70 hover:bg-black/80">
+          className="seated-game-action seated-game-action--compact pointer-events-auto absolute bottom-[8.15rem] right-3 z-20 flex h-9 w-9 items-center justify-center rounded-full border border-amber-200/40 bg-black/65 text-base text-amber-100 shadow-[0_8px_22px_rgba(15,23,42,0.55)] transition hover:border-amber-100/70 hover:bg-black/80">
           ⇄
         </button>
       )}
-      <BottomLeftIcons className="absolute right-4 top-[5.2rem] z-20 pointer-events-auto"
+      <BottomLeftIcons className="seated-game-action absolute right-4 top-[5.2rem] z-20 pointer-events-auto"
         showInfo={false} showGift={false} order={['mute']}
         buttonClassName={roundButton} iconClassName="h-5 w-5" labelClassName="sr-only"
         muteIconOn={<SoundIcon muted />} muteIconOff={<SoundIcon />} />
-      <BottomLeftIcons className="absolute right-4 top-[8.7rem] z-20 pointer-events-auto"
+      <BottomLeftIcons className="seated-game-action absolute right-4 top-[8.7rem] z-20 pointer-events-auto"
         showInfo={false} showGift={false} showMute={false} showCamera2d
         camera2dActive={overhead} onCamera2d={onCamera} order={['camera2d']}
         buttonClassName={roundButton} iconClassName="h-5 w-5" labelClassName="sr-only" />
-      <BottomLeftIcons className="absolute bottom-14 right-3 z-20 pointer-events-auto"
+      <BottomLeftIcons className="seated-game-action absolute bottom-14 right-3 z-20 pointer-events-auto"
         onGift={onGift} showInfo={false} showMute={false} order={['gift']}
         buttonClassName={socialButton} iconClassName="text-[1.35rem] leading-none"
         labelClassName="text-[0.6rem] font-extrabold uppercase tracking-[0.08em] leading-none" />
-    </>
+    </div>
   );
 }
