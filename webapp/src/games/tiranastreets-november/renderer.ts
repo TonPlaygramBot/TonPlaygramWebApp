@@ -1,3 +1,4 @@
+import {supportsOrdinaryCoating} from '../tirana-neighbourhood/ordinaryCoatingQuality';
 import {withVerifiedTreeMetadata} from './shared/verifiedStreetDecor.mjs';
 import {phaseForSoloSignal,SOLO_SIGNAL_FIXTURES} from './shared/streetLayout.mjs';
 import {SOLO_STREET_TREE_INFILL} from './soloStreetTreeInfill';
@@ -36,6 +37,7 @@ export class CityRenderer extends BaseCityRenderer {
   private readonly durresRails=new DurresRetailRailings();
   private readonly kavajeRail=new KavajeMedianRail();
   private detailQuality?:GraphicsPreset;
+  private readonly allowOrdinaryCoating:boolean;
   private imported=new ImportedAssetVisuals();
   protected cityDetails:ReturnType<typeof attachEnhancements>;
   protected ownDetailUpdate=true;
@@ -49,6 +51,9 @@ export class CityRenderer extends BaseCityRenderer {
   readonly cityStores=new CityStores();
   constructor(root:HTMLDivElement, {sceneryOnly = false} = {}) {
     super(root, sceneryOnly);
+    // Conservative launch scope: playable Tirana renderer with High quality
+    // selected by the existing controls/governor, not the scenery adapter.
+    this.allowOrdinaryCoating=!sceneryOnly;
     this.enableAerialRoadLighting();
     this.imported.configure(this.renderer);
     this.scene.add(this.imported.group,this.durresRails.group,this.kavajeRail.group);
@@ -83,6 +88,10 @@ export class CityRenderer extends BaseCityRenderer {
   protected override initialCityVisualsReady(){return this.cityDetails.neighbourhood.mapped.ordinaryPlasterReady;}
   override render(state:State|null,playerId:string,dt:number,lobby:boolean,view?:CityView) {
     if(this.ownDetailUpdate)beginCityFrame(this.targetFps);
+    this.cityDetails.neighbourhood.mapped.setOrdinaryCoating(
+      this.allowOrdinaryCoating && supportsOrdinaryCoating(this.renderer.capabilities) && !this.renderer.getContext().isContextLost(),
+      this.quality==='high'
+    );
     if(state){const viewer=state.players[playerId];if(viewer){this.buses?.update(state,viewer,dt,this.quality==='battery',this.cockpitCamera&&!lobby?viewer.carId:undefined);this.cityStores.update(state,viewer);}}
     this.nativeLandmarks.setPyramidSkyLight(1-this.atmosphere.current.night,this.atmosphere.current.cloud);
     this.nativeLandmarks.setEyesFacadeSkyLight(this.atmosphere.current.daylight,this.atmosphere.current.cloud);
