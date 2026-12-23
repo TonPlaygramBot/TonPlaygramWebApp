@@ -2,7 +2,7 @@ import {refineSurface} from '../tirana-east/refineSurface';
 import * as T from 'three';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {largeBuildingAprons} from './urbanLightingCore.mjs';
-import {cutChannels,surfaceGeometry} from './riverGeometry';
+import {cutChannels} from './riverGeometry';
 import {cutRoads} from './roadSurfaceRegistry';
 import {bounds,clipRingToBounds,type Polygon,type Road} from './roadSurfaceCore.mjs';
 import {PavingMasks,PavingPartition} from './pavingPartition';
@@ -22,6 +22,21 @@ function shopMask(){
   for(const mask of shopPavingMasks())shopIndex.add(mask);
  }
  return shopIndex;
+}
+
+// Same triangulation and metre UVs as surfaceGeometry, batched only within
+// an existing four-ring work slice. Keep the merge's single-material grouping.
+function apronShape(rings:Polygon){
+ const shape=new T.Shape(rings[0].map(p=>new T.Vector2(p[0],-p[1])));
+ for(const hole of rings.slice(1))shape.holes.push(new T.Path(hole.map(p=>new T.Vector2(p[0],-p[1]))));
+ return shape;
+}
+function apronBatchGeometry(shapes:T.Shape[]){
+ const geometry=new T.ShapeGeometry(shapes).rotateX(-Math.PI/2).translate(0,.074,0);
+ const p=geometry.getAttribute('position'),uv=geometry.getAttribute('uv');
+ for(let i=0;i<p.count;i++)uv.setXY(i,p.getX(i)/3,p.getZ(i)/3);
+ geometry.clearGroups();
+ return geometry;
 }
 
 /** A façade strip is the last paving layer. Leave all road and path donors
@@ -57,19 +72,29 @@ export class PavementAprons {
   return groundPavingMask()(polygon).flatMap(cutRoads).flatMap(area=>shopMask().cut(area));
  }
  private *build(cell:Cell){
-  const parts:T.BufferGeometry[]=[],solids=new PavingMasks();
+  const parts:T.BufferGeometry[]=[],shapes:T.Shape[]=[],solids=new PavingMasks();
+  // Bound each batch below the 16-bit index cutoff. A single exceptionally
+  // large patch can exceed it exactly as before.
+  let shapeVertexBudget=0;
+  const flush=()=>{if(shapes.length){parts.push(apronBatchGeometry(shapes));shapes.length=0;shapeVertexBudget=0;}};
+  const append=(patch:Polygon)=>{
+   const bound=patch.reduce((n,ring)=>n+ring.length+1,0);
+   if(shapes.length&&shapeVertexBudget+bound>60000)flush();
+   shapes.push(apronShape(patch));shapeVertexBudget+=bound;
+  };
   const partition=new PavingPartition(solids);
   for(const b of cell.buildings)solids.addBuilding(b);
   try{
    let count=0;
    for(const ring of largeBuildingAprons({buildings:cell.buildings},PAD)){
-    if(count>0&&count%4===0)yield;
+    if(count>0&&count%4===0){flush();yield;}
     count++;
     const strip=clipRingToBounds(ring,cell.box);
     if(strip.length<3)continue;
     for(const dry of cutChannels(strip))for(const candidate of this.offStreets(dry))
-     for(const patch of partition.claim(candidate,false))parts.push(surfaceGeometry(patch,.074));
+     for(const patch of partition.claim(candidate,false))append(patch);
    }
+   flush();
    const geometry=parts.length?mergeGeometries(parts,false):new T.BufferGeometry();
    if(geometry){cell.mesh=new T.Mesh(refineSurface(geometry),this.material);cell.mesh.name='Pavement apron cell';cell.mesh.receiveShadow=true;this.group.add(cell.mesh);}
   }finally{for(const g of parts)g.dispose();}

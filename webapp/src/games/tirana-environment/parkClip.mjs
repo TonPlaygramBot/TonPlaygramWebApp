@@ -71,6 +71,9 @@ function parkMasks(parkRings,cutRings,roads,failures) {
   // A road's padded endpoints conservatively bound its rotated corridor.
   // Only construct the five-point mask where a park could actually need it.
   for(const road of roads){
+    // Buried roads do not occupy the visible park surface. Match the
+    // at-grade road mask and leave bridges/other clearance rules intact.
+    if(road.tunnel)continue;
     const {a,b,w}=road,pad=road.walk?.2:2.5,reach=w/2+pad;
     if(!a||!b||Math.max(a[0],b[0])+reach<west||Math.min(a[0],b[0])-reach>east||
        Math.max(a[1],b[1])+reach<north||Math.min(a[1],b[1])-reach>south)continue;

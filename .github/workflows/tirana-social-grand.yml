@@ -11,6 +11,7 @@ on:
       - 'bot/services/exploreRooms.mjs'
       - 'test/tirana*'
       - 'test/fixtures/tiranaRaceSourcePair.json'
+      - 'scripts/smoke-built-civilian-city.mjs'
       - '.github/workflows/tirana-social-grand.yml'
 permissions:
   contents: read
@@ -33,6 +34,9 @@ jobs:
           npm ci --no-audit --no-fund
           npm ci --prefix bot --no-audit --no-fund
           npm ci --prefix webapp --no-audit --no-fund
+      - name: Park surfaces and local visual fixture regression
+        run: node --test test/tiranaParkTunnelSurface.test.mjs test/tiranaParkSurfaces.test.mjs
+
       - name: Social consent, bounds, sources and actual AI race completion
         run: node --test test/tiranaSocialExplore.test.mjs test/tiranaGrandCircuits.test.mjs test/tiranaExploreMediaGround.test.mjs test/tiranaSocialGrand.integration.test.mjs test/tiranaStreetCareer.test.mjs test/tiranaStreetDetail.test.mjs test/tiranaRegionalDetails.test.mjs test/tiranaRegionSource.test.mjs test/tiranaRegionalValidation.test.mjs
       - name: Shared city simulation and geographic regressions
@@ -41,3 +45,9 @@ jobs:
         run: cd webapp && npx tsc --noEmit -p tsconfig.json
       - name: Full production webapp build
         run: npm --prefix webapp run build
+      - name: Install hosted Chromium for the built app smoke
+        timeout-minutes: 5
+        run: node_modules/.bin/playwright install --with-deps chromium
+      - name: Real built civilian city, no backend or off-origin traffic
+        timeout-minutes: 3
+        run: timeout --signal=TERM --kill-after=10s 120s node scripts/smoke-built-civilian-city.mjs
