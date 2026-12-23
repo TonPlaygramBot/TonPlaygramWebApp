@@ -85,11 +85,11 @@ export class TennisAudio {
       ).then(() => {});
     }
     // Resume inside the input gesture, before awaiting sample decoding (iOS).
-    if (this.ctx.state === 'suspended') await this.ctx.resume();
+    if (this.ctx.state !== 'running' && this.ctx.state !== 'closed') await this.ctx.resume();
     await this.decoding;
   }
   tone(freq: number, duration: number, at = 0, volume = 0.08) {
-    if (!this.ctx || !this.gain || !this.enabled) return;
+    if (!this.ctx || this.ctx.state !== 'running' || !this.gain || !this.enabled) return;
     const c = this.ctx,
       o = c.createOscillator(),
       g = c.createGain(),
@@ -104,7 +104,7 @@ export class TennisAudio {
     o.stop(t + duration);
   }
   sample(name: string, rate = 1, point?: { x: number; z: number }) {
-    if (!this.ctx || !this.gain || !this.enabled) return;
+    if (!this.ctx || this.ctx.state !== 'running' || !this.gain || !this.enabled) return;
     const b = this.buffers[name];
     if (!b) {
       this.tone(name === 'hit' ? 260 : 140, 0.07);
@@ -124,7 +124,7 @@ export class TennisAudio {
     node.start();
   }
   crowd() {
-    if (!this.ctx || !this.gain || !this.enabled) return;
+    if (!this.ctx || this.ctx.state !== 'running' || !this.gain || !this.enabled) return;
     const src = this.ctx.createBufferSource();
     src.buffer = this.buffers.crowd ??= applause(this.ctx);
     src.connect(this.gain);

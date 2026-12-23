@@ -106,3 +106,60 @@ test('point audio follows the online seat and mute silences already-playing audi
   sound.enabled = true;
   assert.deepEqual(gainChanges, [0, 0.5]);
 });
+
+test('Tennis feedback consumes events while audio is unavailable, without queuing stale sound', async () => {
+  const audio = new TennisAudio();
+  const starts = [], resumes = [], gainChanges = [];
+  let closed = 0;
+  const parameter = () => ({ value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {},
+    setTargetAtTime(value) { gainChanges.push(value); } });
+  const context = {
+    state: 'suspended', currentTime: 2,
+    resume() { resumes.push(this.state); this.state = 'running'; return Promise.resolve(); },
+    close() { closed++; this.state = 'closed'; return Promise.resolve(); },
+    createGain() { return { gain: parameter(), connect(target) { return target; } }; },
+    createOscillator() { return { frequency: parameter(), connect(target) { return target; },
+      start() { starts.push(context.state); }, stop() {} }; },
+    createBufferSource() { return { playbackRate: parameter(), connect(target) { return target; },
+      start() { starts.push(context.state); } }; }
+  };
+  audio.ctx = context;
+  audio.gain = context.createGain();
+  // Existing decoded effects; no decoding, assets or browser timing needed for scheduling assertions.
+  audio.buffers = { hit: {}, bounce: {}, step: {}, crowd: {} };
+  const batch = ['hit','bounce','fault','point','win'].map((type,i)=>({id:i+1,type,seat:0,label:''}));
+  audio.events(batch);
+  assert.equal(audio.lastEvent, 5);
+  assert.deepEqual(starts, [], 'suspended context must not retain old effects');
+  context.state = 'interrupted';
+  audio.events([{id:6,type:'hit',seat:0,label:''}]);
+  audio.sample('step');
+  assert.deepEqual(starts, [], 'interrupted context must not queue footsteps or contacts');
+  assert.deepEqual(resumes, [], 'ordinary frame events must never resume audio');
+  await audio.unlock();
+  assert.deepEqual(resumes, ['interrupted']);
+  audio.events(batch);
+  audio.events([{id:6,type:'hit',seat:0,label:''}]);
+  assert.deepEqual(starts, [], 'consumed old events stay consumed after resume');
+  audio.events([{id:7,type:'hit',seat:0,label:''}]);
+  audio.events([{id:7,type:'hit',seat:0,label:''}]);
+  assert.deepEqual(starts, ['running']);
+  audio.enabled = false;
+  audio.events([{id:8,type:'hit',seat:0,label:''}]);
+  audio.enabled = true;
+  audio.events([{id:8,type:'hit',seat:0,label:''}]);
+  assert.deepEqual(starts, ['running']);
+  assert.deepEqual(gainChanges, [0,.5]);
+  context.state = 'suspended';
+  await audio.unlock();
+  assert.deepEqual(resumes, ['interrupted','suspended']);
+  await audio.unlock();
+  assert.equal(resumes.length,2, 'running audio is not resumed again');
+  context.state = 'closed';
+  await audio.unlock();
+  assert.equal(resumes.length,2, 'closed audio is not resumed');
+  audio.dispose();
+  assert.equal(closed,1);
+  assert.equal(audio.ctx,null);
+  assert.deepEqual(audio.buffers,{});
+});
