@@ -9636,7 +9636,13 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         const eye = hasPlayerEye ? seatEye : cameraSeatLockPositionRef.current;
         const followed = view.followObject;
         const moving = followed?.parent && (state?.animation?.token === followed || captureFxRef.current);
-        const action = moving ? followed.getWorldPosition(actionPoint) : view.currentTarget;
+        // Offline and online rolls share the visible die's isRolling flag.
+        // Use its live point for yaw only; the fixed neutral seat/lens stays put.
+        const activeDie = diceRef.current;
+        const rolling = activeDie?.parent && activeDie.visible && activeDie.userData?.isRolling;
+        const action = moving
+          ? followed.getWorldPosition(actionPoint)
+          : rolling ? activeDie.getWorldPosition(actionPoint) : view.currentTarget;
         const seatInset = arenaState?.chairs?.[0]?.railSeatInset ?? 0;
         const morningTarget = boardLookTarget;
         const head = selfActor?.rig?.head;
@@ -9648,7 +9654,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
           morningEye.addScaledVector(morningLook, SEATED_PLAYER_VIEW.forward);
           morningEye.y += SEATED_PLAYER_VIEW.up;
         }
-        const autoSeatLook = framing.automaticYaw(moving ? action : null, delta, reduced, CAMERA_LOOK_YAW_LIMIT);
+        const autoSeatLook = framing.automaticYaw(moving || rolling ? action : null, delta, reduced, CAMERA_LOOK_YAW_LIMIT);
         if (!autoSeatLook) {
           const morningReady = hasPlayerEye && framing.morning(morningEye, morningTarget, neutralLook);
           if (!morningReady) {

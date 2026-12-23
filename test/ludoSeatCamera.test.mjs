@@ -189,7 +189,8 @@ test('camera integration has one render-time pose writer and cleans up the viewp
   assert.match(src, /hostObserver\?\.disconnect\(\)/);
 });
 
-test('the live render loop follows a token by yaw only, releases it on removal and respects overhead mode', () => {
+for (const [w,h] of [[320,900],[360,800],[390,844],[430,932],[667,375],[844,390],[1024,768]])
+  test('the live render loop follows die and token by yaw only at '+w+'×'+h, () => {
   const src = readFileSync(
     new URL('../webapp/src/pages/Games/LudoBattleRoyal.jsx', import.meta.url),
     'utf8'
@@ -197,11 +198,13 @@ test('the live render loop follows a token by yaw only, releases it on removal a
   const end = src.indexOf('// Project badges and cast tap rays');
   const start = src.lastIndexOf('const arenaState = arenaRef.current;', end);
   assert.ok(start > 0 && end > start);
-  const { camera, home, seat, target } = setup();
+  const { camera, home, seat, target } = setup(w,h);
   const layer = new Group(),
     token = new Group(),
+    dice = new Group(),
     head = new Group();
-  layer.add(token);
+  layer.add(token, dice);
+  dice.userData.isRolling = false;
   token.position.set(-0.45, 0.12, 0.35);
   head.position.set(0, 0.52, 0.98);
   const ref = (current) => ({ current });
@@ -210,6 +213,7 @@ test('the live render loop follows a token by yaw only, releases it on removal a
   const cameraTurnStateRef = ref({ followObject: token, currentTarget: home });
   const step = vm.runInNewContext('()=>{' + src.slice(start, end) + '}', {
     camera,
+    diceRef: ref(dice),
     controls: { target },
     arenaRef: ref({ tableInfo: { surfaceY: 0.074 } }),
     seatedHumanActorsRef: ref([{ playerIndex: 0, rig: { head } }]),
@@ -243,6 +247,11 @@ test('the live render loop follows a token by yaw only, releases it on removal a
     assert.equal(camera.fov, lens);
   }
   assert.ok(target.x < 0);
+  dice.position.set(.628,.22,0);
+  dice.userData.isRolling = true;
+  for (let i = 0; i < 30; i++) step();
+  assert.ok(target.x < 0, 'the currently followed token has precedence');
+  dice.userData.isRolling = false;
   token.position.x = 0.45;
   for (let i = 0; i < 32; i++) {
     step();
@@ -251,6 +260,47 @@ test('the live render loop follows a token by yaw only, releases it on removal a
   }
   assert.ok(target.x > 0);
   layer.remove(token);
+  for (let i = 0; i < 180; i++) step();
+  assert.ok(Math.abs(target.x) < 1e-5);
+  const neutralDirection = camera.getWorldDirection(new Vector3());
+  // The same isRolling flag is used in offline and online roll presentation.
+  for (const [x,z] of [[0,.60], [.628,0], [0,-.60], [-.628,0]]) {
+    dice.userData.isRolling = true;
+    for (const phase of [0,.5,1]) {
+      dice.position.set(x * (1-phase*.5),.22+Math.sin(phase*Math.PI)*.24,z*(1-phase*.5));
+      for (let i = 0; i < 60; i++) {
+        step();
+        assert.ok(camera.position.equals(fixed));
+        assert.equal(camera.fov,lens);
+        assert.equal(camera.zoom,1);
+        assert.ok(Math.abs(camera.getWorldDirection(new Vector3()).y-neutralDirection.y)<1e-12);
+      }
+      if (x) assert.equal(Math.sign(target.x),Math.sign(x));
+      else assert.ok(Math.abs(target.x)<1e-5);
+    }
+    dice.userData.isRolling = false;
+    for (let i = 0; i < 180; i++) step();
+    assert.ok(camera.getWorldDirection(new Vector3()).distanceTo(neutralDirection)<1e-10);
+  }
+  // A hidden or detached object may retain stale rolling metadata.
+  dice.position.set(.628,.22,0);
+  dice.visible = false;
+  dice.userData.isRolling = true;
+  for (let i = 0; i < 30; i++) step();
+  assert.ok(Math.abs(target.x)<1e-5);
+  layer.remove(dice);
+  dice.visible = true;
+  for (let i = 0; i < 30; i++) step();
+  assert.ok(Math.abs(target.x)<1e-5);
+  layer.add(dice);
+  flags.active = true;
+  flags.yaw = -.2;
+  step();
+  assert.ok(target.x < 0, 'manual look overrides a die rolling to the right');
+  assert.ok(camera.position.equals(fixed));
+  assert.equal(camera.fov,lens);
+  dice.userData.isRolling = false;
+  flags.active = false;
   flags.yaw = 0.3;
   flags.pitch = 0.12;
   for (let i = 0; i < 180; i++) step();
