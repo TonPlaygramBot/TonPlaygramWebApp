@@ -297,12 +297,12 @@ export class StreetCareerRuntime {
     this.emit();
     this.raf = requestAnimationFrame(this.loop);
   }
-  async load(progress: (message: string) => void) {
+  async load(progress: (message: string) => void, careerAppearance = false) {
     if (this.owner) void loadWeaponStoreAccount().then(a=>{
       // The signed endpoint returns explicit account unlocks only.
       this.grantWeapons(a.ownedWeaponIds,a.accountId);
     }).catch(()=>{});
-    await Promise.all([this.renderer.load(progress), this.renderer.bodyRig.prepare(this.state.players.local.weapon)]);
+    await Promise.all([this.renderer.load(progress, careerAppearance), this.renderer.bodyRig.prepare(this.state.players.local.weapon)]);
     if (this.disposed || this.graphicsError) return;
     if (this.renderer.bodyRig.errors.length)
       throw Error('Your weapon could not load. Reload to retry.');

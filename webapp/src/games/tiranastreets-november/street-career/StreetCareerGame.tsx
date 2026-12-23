@@ -14,6 +14,7 @@ import {CityStatusHud} from './CityStatusHud';
 import {ArrowDown, ArrowUp, Crosshair, Hand, Map as MapIcon, Smartphone, BriefcaseBusiness, Settings as SettingsIcon, LayoutGrid, ChevronLeft, RotateCw, Shield, Zap} from 'lucide-react';
 import {CameraOverlay} from '../OpticalSight';
 import {touchAction} from '../touchActions';
+import {menuClickAction} from '../menuClickAction';
 import {useStreetButtons} from './useStreetButtons';
 import {
   useEffect,
@@ -63,7 +64,7 @@ const actionIcons: Record<string, typeof ArrowUp> = {
   jump: ArrowUp, rest: ArrowDown, rise: ArrowUp, crouch: ArrowDown, vault: ArrowUp, interact: Hand,
   aim: Crosshair, guard: Shield, reload: RotateCw, kick: Zap, holster: Hand
 };
-export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='normal', storyPreview=false }: { onExit: () => void; initialOperation?:string; initialDifficulty?:string; storyPreview?:boolean }) {
+export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='normal', storyPreview=false, careerAppearance=false }: { onExit: () => void; initialOperation?:string; initialDifficulty?:string; storyPreview?:boolean; careerAppearance?:boolean }) {
   const root = useRef<HTMLDivElement>(null),
     runtime = useRef<StreetCareerRuntime>(),
     modal = useRef<HTMLDialogElement>(null);
@@ -139,7 +140,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
         void g
           .load((m) => {
             if (!cancelled) setLoading(m);
-          })
+          }, careerAppearance)
           .then(() => {
             if (!cancelled) {
               if (document.hidden) setPanel('journal');
@@ -174,7 +175,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
       g?.dispose();
       runtime.current = undefined;
     };
-  }, [session,initialOperation,initialDifficulty,storyPreview]);
+  }, [session,initialOperation,initialDifficulty,storyPreview,careerAppearance]);
   useEffect(() => {
     const d = modal.current;
     if (panel && d && !d.open) d.showModal();
@@ -288,8 +289,8 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
       <header className="tsc-header">
         <strong>TIRANA 27<small>{storyPreview?'STORY PREVIEW':mission?.operation?'CITY OPERATION':'CITY CAMPAIGN'}</small></strong>
         <nav className="tsc-header-actions" aria-label="City controls">
-          <button type="button" className="tsc-map-button" aria-label="Open city map" {...touchAction(() => open('map'))}><MapIcon size={16} aria-hidden="true"/><span>MAP</span></button>
-          <button type="button" className="tsc-menu-button tsc-phone-button" aria-label="Open game phone" {...touchAction(() => open('journal'))}><Smartphone size={21} aria-hidden="true"/></button>
+          <button type="button" className="tsc-map-button" aria-label="Open city map" {...menuClickAction(() => open('map'))}><MapIcon size={16} aria-hidden="true"/><span>MAP</span></button>
+          <button type="button" className="tsc-menu-button tsc-phone-button" aria-label="Open game phone" {...menuClickAction(() => open('journal'))}><Smartphone size={21} aria-hidden="true"/></button>
         </nav>
       </header>
       {failure && (
@@ -392,7 +393,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
           </div>
           {(driving||riding) && <output className="tsc-speedometer" aria-label="Vehicle speed"><strong>{Math.round(Math.abs(p.speed)*3.6)}</strong><span>km/h</span><small>{p.speed<-.5?'R':Math.abs(p.speed)<.5?'N':'D'}</small></output>}
           <nav className="tsc-tools" aria-label="Camera controls">
-            {!riding&&<button type="button" aria-keyshortcuts="N" aria-label={flying?'Change aircraft camera view':driving?'Change driving camera view':'Change walking camera view'} {...touchAction(()=>runtime.current?.cycleCamera())}>
+            {!riding&&<button type="button" aria-keyshortcuts="N" aria-label={flying?'Change aircraft camera view':driving?'Change driving camera view':'Change walking camera view'} {...menuClickAction(()=>runtime.current?.cycleCamera())}>
               CAMERA · {cameraViewLabel(flying?runtime.current?.simulation.flight.view||'pilot':driving?view.settings.drivingView:view.settings.walkingView)}
             </button>}
           </nav>

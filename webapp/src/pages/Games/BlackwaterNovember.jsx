@@ -6,6 +6,7 @@ import { unifiedEntry } from '../../games/blackwater-november/unifiedEntry.mjs';
 import { TiranaLoading } from '../../games/blackwater-november/TiranaLoading';
 import { GameModeBoundary } from '../../games/shared/GameModeBoundary';
 import { PlayerPicker } from '../../games/tiranastreets-november/PlayerPicker';
+import { isStrictCareerEntry } from '../../games/tiranastreets-november/street-career/careerAppearanceGate.mjs';
 import { selectedPlayerAsset } from '../../games/tiranastreets-november/playerCatalog.mjs';
 import { loadStreetCareer } from '../../games/blackwater-november/streetCareerEntry';
 import { useEffect, useState } from 'react';
@@ -53,7 +54,7 @@ export default function BlackwaterNovember() {
     <Suspense fallback={<TiranaLoading onBack={onExit}/>}><RoyaleCity onExit={onExit}/></Suspense>
   </GameModeBoundary>;
   const game = <GameModeBoundary onBack={onExit}><Suspense fallback={<TiranaLoading onBack={onExit} />}>
-    <StreetCareer key={storyPreview?'ch01-return-preview':operation ?? 'city'} onExit={onExit} initialOperation={operation} initialDifficulty={difficulty} storyPreview={storyPreview} />
+    <StreetCareer key={storyPreview?'ch01-return-preview':operation ?? 'city'} onExit={onExit} initialOperation={operation} initialDifficulty={difficulty} storyPreview={storyPreview} careerAppearance={isStrictCareerEntry(search,storyPreview)} />
   </Suspense></GameModeBoundary>;
   return storyPreview ? <StoryCareerGate onExit={onExit}>{game}</StoryCareerGate> : game;
 }
