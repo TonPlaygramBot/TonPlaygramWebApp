@@ -525,8 +525,12 @@ export class MappedBuildingCells {
    const batches=new Map<T.Material,T.BufferGeometry[]>();
    root.traverse(o=>{if(o instanceof T.Mesh){const material=o.material as T.Material;if(!batches.has(material))batches.set(material,[]);batches.get(material)!.push(o.geometry);}});
    root.clear();
+   // The visibility/shadow pass ran before this generator advanced. Apply
+   // the same anchored policy now so stationary users see the completed
+   // detail's intended shadows without waiting for a later camera move.
+   const castDetailShadow=this.battery===false&&viewerDistance(this.viewer,bucket)<240**2;
    for(const [material,parts] of batches){
-    const mesh=new T.Mesh(combine(parts),material);mesh.receiveShadow=true;root.add(mesh);
+    const mesh=new T.Mesh(combine(parts),material);mesh.castShadow=castDetailShadow;mesh.receiveShadow=true;root.add(mesh);
    }
    bucket.detail=root;bucket.root?.add(root);
   }finally{if(bucket.detail!==root)this.release(root);}
