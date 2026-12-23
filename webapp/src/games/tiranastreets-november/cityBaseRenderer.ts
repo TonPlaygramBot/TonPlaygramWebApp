@@ -38,7 +38,7 @@ import {URBAN_GLAZING} from '../tirana-environment/urbanDaylight.mjs';
 import {CinematicAtmosphere} from '../tirana-environment/CinematicAtmosphere';
 import {EnvironmentMaterials} from '../tirana-environment/EnvironmentMaterials';
 import {isSquarePavingPolygon,squarePathContact,SQUARE_CONTACT_BASE_Y} from '../tirana-environment/squarePavingContact';
-import {skenderbejStoneMask} from '../tirana-environment/squareGreenSurfaces';
+import {skenderbejStoneMask,type EuropaUnderlayMask} from '../tirana-environment/squareGreenSurfaces';
 import {groundCoverGeometry} from '../tirana-environment/groundCoverGeometry';
 import {createWebGLRenderer} from './createWebGLRenderer';
 import {CollectionVehicleVisuals} from './CollectionVehicleVisuals';
@@ -130,6 +130,7 @@ export class CityRenderer {
   readonly atmosphere: CinematicAtmosphere;
   protected readonly streetGlassWeather={value:new THREE.Vector2()};
   private surfaceMaterials=new EnvironmentMaterials(true, true);
+  private readonly baseParkMeshes:{mesh:THREE.Mesh;outline:number[][]}[]=[];
   private root: HTMLDivElement;
   private clock = 0;
   private sampleTime = 0;
@@ -308,6 +309,7 @@ export class CityRenderer {
         const geometry=groundCoverGeometry(p,kind,contact?SQUARE_CONTACT_BASE_Y:undefined,contact?trimSquare:undefined);
         if(!geometry)continue;
         const mesh=new THREE.Mesh(geometry,material);mesh.receiveShadow=true;this.scene.add(mesh);
+        if(kind==='grass')this.baseParkMeshes.push({mesh,outline:p});
       }
     const white = this.material(0xe9e3c7);
     const paintGeo: THREE.BufferGeometry[] = [];
@@ -329,6 +331,34 @@ export class CityRenderer {
     this.merged(paintGeo, white);
     for(const water of WORLD.water)if(Array.isArray(water))this.polygon(water,0,0x507f83,.075);
     // Source DEM mountains are owned by WorldEnhancements.
+  }
+
+  /** Called only after the actual mapped Europa grass batch attaches.
+   * All other park meshes, stone/contact geometry and materials stay intact. */
+  protected trimEuropaLowerGrass(mask?:EuropaUnderlayMask){
+    const parks=this.baseParkMeshes.splice(0);
+    if(!mask)return;
+    for(const {mesh,outline} of parks){
+      if(!mask.overlaps(outline))continue;
+      let changed=false,seen=false,retained=false;
+      try{
+        const next=groundCoverGeometry(outline,'grass',undefined,polygon=>{
+          seen=true;
+          const pieces=mask.cut(polygon);
+          if(pieces.length!==1||pieces[0]!==polygon)changed=true;
+          if(pieces.length)retained=true;
+          return pieces;
+        });
+        if(!changed){next?.dispose();continue;}
+        if(next){
+          const old=mesh.geometry;mesh.geometry=next;old.dispose();
+        }else if(seen&&!retained){
+          // Entire lower park footprint is inside the verified upper lawn.
+          mesh.removeFromParent();mesh.geometry.dispose();
+        }
+        // If a rebuild failed while exterior fragments remain, retain old.
+      }catch{/* Keep the existing fallback mesh on any failed rebuild. */}
+    }
   }
 
   private buildBlocks() {

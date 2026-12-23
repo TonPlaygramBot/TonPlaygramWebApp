@@ -1,4 +1,5 @@
 import clipping,{type Polygon,type MultiPolygon} from 'polygon-clipping';
+import type {BufferGeometry} from 'three';
 import {clipParkSurfaces} from './parkClip.mjs';
 import {roadCorridor} from './surfaceCore.mjs';
 import {SKENDERBEJ_GREEN_RINGS} from './skenderbejGardenData.mjs';
@@ -68,4 +69,50 @@ export function skenderbejStoneMask(world:World){
       return parts;
     }
   };
+}
+
+/** Only the existing Europa bed footprint that was actually emitted by the
+ * upper lawn mesh may replace the older lower park presentation. */
+export type EuropaUnderlayMask = {
+  overlaps(ring:Ring):boolean;
+  cut(polygon:number[][][]):number[][][][];
+};
+export function europaUnderlayMask(emitted:number[][][][]):EuropaUnderlayMask|undefined {
+  if(!emitted.length)return;
+  const bounds=(ring:Ring)=>ring.reduce<[number,number,number,number]>(([a,b,c,d],[x,z])=>
+    [Math.min(a,x),Math.min(b,z),Math.max(c,x),Math.max(d,z)],[Infinity,Infinity,-Infinity,-Infinity]);
+  const intersects=([a,b,c,d]:number[],[x,z,u,v]:number[])=>a<u&&c>x&&b<v&&d>z;
+  const raw=SKENDERBEJ_GREEN_RINGS.filter(([id])=>europaIds.has(id)).map(([,ring])=>[ring] as Polygon);
+  let lawn:MultiPolygon;
+  try{lawn=clipping.intersection(emitted as MultiPolygon,raw);}
+  catch{return;}
+  if(!lawn.length)return;
+  const pieces=lawn.map(polygon=>({polygon,box:bounds(polygon[0])}));
+  const near=(ring:Ring)=>{const box=bounds(ring);return pieces.filter(piece=>intersects(piece.box,box));};
+  return {
+    overlaps:ring=>near(ring).length>0,
+    cut:polygon=>{
+      if(!polygon[0]?.length)return [polygon];
+      const cuts=near(polygon[0]).map(p=>p.polygon);
+      if(!cuts.length)return [polygon];
+      try{
+        if(!clipping.intersection(polygon as Polygon,cuts).length)return [polygon];
+        return clipping.difference(polygon as Polygon,cuts);
+      }catch{return [polygon];}
+    }
+  };
+}
+
+export function hasCompleteParkSurface(polygon:Ring[],geometry:BufferGeometry){
+  const expected=polygon.reduce((sum,ring,i)=>sum+(i?-1:1)*Math.abs(ring.reduce((a,[x,z],k)=>
+    a+x*ring[(k+1)%ring.length][1]-z*ring[(k+1)%ring.length][0],0))/2,0);
+  const p=geometry.getAttribute('position'),index=geometry.index,count=index?.count??p?.count??0;
+  if(!(expected>0)||!p||count<3||count%3)return false;
+  let actual=0;
+  for(let k=0;k<count;k+=3){
+    const a=index?index.getX(k):k,b=index?index.getX(k+1):k+1,c=index?index.getX(k+2):k+2;
+    actual+=Math.abs((p.getX(b)-p.getX(a))*(p.getZ(c)-p.getZ(a))-
+      (p.getZ(b)-p.getZ(a))*(p.getX(c)-p.getX(a)))/2;
+  }
+  return Number.isFinite(actual)&&Math.abs(actual-expected)<=Math.max(.0002,expected*.00002);
 }

@@ -9,7 +9,7 @@ import {CHANNEL_RINGS} from './riverGeometry';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {clipParkSurfaces,parkTrackCuts} from './parkClip.mjs';
 import {isSquarePavingPolygon,SQUARE_CONTACT_STONE_Y} from './squarePavingContact';
-import {skenderbejStoneMask,squareGreenSurfaces,squareWaterCuts} from './squareGreenSurfaces';
+import {skenderbejStoneMask,squareGreenSurfaces,squareWaterCuts,europaUnderlayMask,hasCompleteParkSurface,type EuropaUnderlayMask} from './squareGreenSurfaces';
 import {cityRoadMasks} from './cityRoadMasks';
 import {WORLD} from '../tiranastreets/shared/world.mjs';
 import {cutChannels} from './riverGeometry';
@@ -26,6 +26,7 @@ export class GroundDetailLayer {
   private readonly cover:ParkGroundCover;
   private readonly courts:MappedCourts;
   private readonly median:MedianPlanting;
+  readonly europaUnderlay?:EuropaUnderlayMask;
   private cells:{mesh:T.Object3D;x:number;z:number}[]=[];
   constructor(world:any,options:StreetDetailOptions&ParkGroundOptions={},errors:string[]=[]){
     this.group.name='Tirana:mapped-park-ground-and-stone-paving';this.group.userData={references:PAVING_REFERENCES,accuracy:'Existing OSM area boundaries; authored textures and vegetation infill'};
@@ -99,6 +100,7 @@ export class GroundDetailLayer {
       const result=squareGreenSurfaces(world,racingCuts,false,waterCuts);
       for(const failure of result.failures)errors.push('Skenderbej planted island skipped: '+failure.index);
       const parts=result.polygons.map(p=>make(p,.112));
+      const complete=result.polygons.filter((p,i)=>hasCompleteParkSurface(p,parts[i]));
       const geo=parts.length?mergeGeometries(parts):null;
       for(const part of parts)part.dispose();
       if(geo){
@@ -107,6 +109,9 @@ export class GroundDetailLayer {
         mesh.name='Tirana:Skenderbej-mapped-green-islands';
         mesh.receiveShadow=true;
         this.group.add(mesh);
+        // Never carve a lower/fallback lawn unless the real upper surface
+        // has been triangulated, merged and attached successfully.
+        this.europaUnderlay=europaUnderlayMask(complete);
       }
     }
     if(this.group.children.some(o=>o instanceof T.Mesh&&o.material===grass)){
