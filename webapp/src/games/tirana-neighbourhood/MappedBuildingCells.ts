@@ -205,11 +205,12 @@ export class MappedBuildingCells {
  private roof:T.MeshStandardMaterial;
  private facadeAtlas?: ReturnType<typeof installFacadePhotomaterials>;
  get ordinaryPlasterReady(){return this.facadeAtlas?.readyPlaster;}
- setOrdinaryCoating(supported:boolean,high:boolean){
+ setOrdinaryCoating(supported:boolean,high:boolean,manualHigh=false){
   this.facadeAtlas?.setOrdinaryCoating(supported,high);
   // The existing CityRenderer forwards support only for its playable host
-  // (never sceneryOnly) and the resolved High tier. Other callers default off.
-  const enabled=supported&&high&&this.photoFacades&&this.reviewedPaintResponse;
+  // (never sceneryOnly) and the resolved High tier. A separate explicit manual High opt-in
+  // defaults false, including callers in Auto that resolve to High.
+  const enabled=supported&&high&&manualHigh&&this.photoFacades&&this.reviewedPaintResponse;
   if(this.modularShellHigh&&!enabled)
    for(const d of this.modularFallbacks.keys())this.releaseModularFallback(d,true);
   this.modularShellHigh=enabled;
