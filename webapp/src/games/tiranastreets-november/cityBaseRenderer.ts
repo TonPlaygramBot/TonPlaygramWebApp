@@ -43,6 +43,7 @@ import {skenderbejStoneMask,type EuropaUnderlayMask} from '../tirana-environment
 import {groundCoverGeometry} from '../tirana-environment/groundCoverGeometry';
 import {createWebGLRenderer} from './createWebGLRenderer';
 import {CollectionVehicleVisuals} from './CollectionVehicleVisuals';
+import {canPoseScooterRider,presentScooterRider,restoreScooterRider} from './scooterRiderPose';
 import {UrbanRoadCells} from '../tirana-neighbourhood/UrbanRoadCells';
 import {REVIEWED_TREE_PAVER_FITS} from './treePaverFits.generated';
 import {SidewalkTreeSoil,type TreeSoilSeed,type TreePaverFitCache} from '../tirana-neighbourhood/sidewalkTreeSoil';
@@ -1118,7 +1119,7 @@ export class CityRenderer {
     if (this.ready && state) {
       const active = new Set<string>();
       if(!this.bikeFleet.group.parent)this.scene.add(this.bikeFleet.group);
-      this.bikeFleet.update([...state.cars,...state.traffic,...state.npcs.filter(n=>n.motion==='cycle'&&n.health>0)],p||SPAWN,dt,this.quality==='battery');
+      this.bikeFleet.update([...state.cars,...state.traffic,...state.npcs.filter(n=>n.motion==='cycle'&&n.health>0)],p||SPAWN,dt,this.quality==='battery',canPoseScooterRider(this.models.get('character')));
       this.collectionFleet.update([...state.cars,...state.traffic],p||SPAWN,dt,p?.carId);
       this.racingFleet.update(state.cars.filter(c=>c.racingAsset),p||SPAWN,this.quality==="battery");
       this.forces.update(state, p || SPAWN, state.elapsed, dt, this.quality === "battery");
@@ -1270,6 +1271,8 @@ export class CityRenderer {
         a.group.visible = true;
         a.group.position.set(car.x, groundHeight(car.x,car.z)+(this.bikeFleet.owns(car)?.16:-.25), car.z);
         a.group.rotation.set(0, car.heading + Math.PI, 0);
+        if(car.bikeType==='city-scooter'&&presentScooterRider(a.group,this.bikeFleet.getRoot(car.id)))continue;
+        restoreScooterRider(a.group);
         a.mixer?.update(dt);
         this.seated(a.group, state.elapsed, this.bikeFleet.owns(car));
         a.group.scale.setScalar(0.83);
