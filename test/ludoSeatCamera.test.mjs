@@ -572,14 +572,35 @@ test('the Snake-style view uses the raised seat and original 78° lens', () => {
   }
 });
 
-test('the morning view leaves an off-screen die to current fit safeguards', () => {
-  const { camera, home, seat } = setup(320,900);
-  const { dice, stops } = bindTable(seat);
-  dice.position.copy(stops[0]).add(new Vector3(0,0,2));
-  const eye = new Vector3(0,.30,.80);
-  assert.equal(seat.morning(eye,home,neutral), false);
-  seat.update(eye,home,null,.074,neutral,1/60,true,true);
-  assert.ok(camera.position.toArray().every(Number.isFinite));
+test('the Snake-style morning view never zooms out to follow a remote or rolling die', () => {
+  for (const [w,h] of [[320,900],[360,800],[390,844],[430,932],[667,375],[844,390],[1024,768]]) {
+    for (const eye of [new Vector3(0,.50,.96),new Vector3(0,.50,.90),new Vector3(.02,.58,.92)]) {
+      const { camera, target, home, seat } = setup(w,h);
+      const { dice, stops } = bindTable(seat);
+      dice.position.copy(stops[0]);
+      assert.equal(seat.morning(eye,home,neutral), true);
+      const fixed = camera.position.clone(), direction = camera.getWorldDirection(new Vector3());
+      const localDie = dice.getWorldPosition(new Vector3()).project(camera);
+      assert.ok(Math.abs(localDie.x)<.94 && localDie.y>-.72 && localDie.y<.92 && Math.abs(localDie.z)<1);
+      for (const stop of [...stops, stops[0].clone().add(new Vector3(0,0,2)), stops[0]]) {
+        dice.position.copy(stop);
+        assert.equal(seat.morning(eye,home,neutral), true);
+        assert.ok(camera.position.equals(fixed));
+        assert.ok(camera.getWorldDirection(new Vector3()).distanceTo(direction)<1e-10);
+        assert.ok(target.equals(home));
+        assert.equal(camera.fov,78);
+        assert.equal(camera.zoom,1);
+      }
+      assert.ok(dice.getWorldPosition(new Vector3()).project(camera).distanceTo(localDie)<1e-10);
+      // Explicit user zoom is still separate and can use the full rail fit.
+      seat.zoom(.86);
+      assert.equal(seat.morning(eye,home,neutral),false);
+      seat.update(eye,home,null,.074,neutral,1/60,true,true);
+      seat.center();
+      assert.equal(seat.morning(eye,home,neutral),true);
+      assert.ok(camera.position.equals(fixed));
+    }
+  }
 });
 
 
