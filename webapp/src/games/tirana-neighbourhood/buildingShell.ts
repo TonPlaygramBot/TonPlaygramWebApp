@@ -37,8 +37,81 @@ function aliDemiPanels(b:any) {
  return b.p.every(([x,z]:number[],i:number)=>Math.round(x*100)===ALI_PANEL_RING[i*2]&&Math.round(z*100)===ALI_PANEL_RING[i*2+1]);
 }
 
+
+// A complete render-only modular envelope for ordinary small apartment
+// shells: all four planar walls are rebuilt as recessed spandrel fields
+// and structural bands. No layout/portal/position/collision is changed.
+// The original roof, wall projection, color and facade material stay put.
+type ShellBand={lo:number;hi:number};
+export type OrdinaryShellBudget={remaining:number};
+function modularShellBands(b:any,rows:readonly {y:number;height:number}[],character:any,partyWalls?:PartyWalls):ShellBand[]|null{
+ const t=b.tags||{};
+ if(!b.neighbourhood||b.eastern||b.special||b.part||b.sourceBuildingId||!plainCivilianWall(b)||
+    CIVIC_EXTERIORS.has(String(b.id))||b.reviewedCentralRelation||b.reviewedWall!=null||b.reviewedElevation!=null||
+    b.originalHeight!=null||b.visualLevels!=null||b.holes?.length||b.roofHeight||b.minHeight||
+    b.siteUnderConstruction||housingProfile(b)||b.p?.length!==4||rows.length<2||rows.length>3||
+    Number(t['building:levels'])!==rows.length||!['yes','residential','apartments'].includes(t.building)||
+    (b.roofShape&&b.roofShape!=='flat')||(t['roof:shape']&&t['roof:shape']!=='flat')||
+    Object.keys(t).some(k=>k.startsWith('roof:')&&k!=='roof:shape')||
+    ['name','operator','official_name','emergency','police','security','access','historic','military','amenity','entrance','building:material','building:colour','building:color','facade:material','facade:colour','facade:color'].some(k=>t[k]!=null))return null;
+ if(!Number.isFinite(b.h)||b.h<5||b.h>13||b.p.some((p:number[])=>!p||p.length!==2||p.some(v=>!Number.isFinite(v))||partyWalls?.get(p)))return null;
+ const ring=b.p as number[][],lengths=ring.map((p,i)=>Math.hypot(ring[(i+1)%4][0]-p[0],ring[(i+1)%4][1]-p[1]));
+ if(lengths.some(length=>length<5||length>25||!Number.isFinite(length)))return null;
+ let sign=0;
+ for(let i=0;i<4;i++){
+  const p=ring[i],q=ring[(i+1)%4],r=ring[(i+2)%4],a=[q[0]-p[0],q[1]-p[1]],c=[r[0]-q[0],r[1]-q[1]];
+  const dot=(a[0]*c[0]+a[1]*c[1])/(lengths[i]*lengths[(i+1)%4]),cross=a[0]*c[1]-a[1]*c[0];
+  if(Math.abs(dot)>.035||!cross||(sign&&Math.sign(cross)!==sign))return null;
+  sign=Math.sign(cross);
+  // No new window bays. Only walls already fully projected by the old shell.
+  if(!wallWindowProjection(b,rows,lengths[i],character,true,true))return null;
+ }
+ const bands:ShellBand[]=[];
+ for(let i=0;i<rows.length;i++){
+  const r=rows[i];
+  if(!Number.isFinite(r.y+r.height)||r.height<.8||r.height>2.4||r.y-r.height/2<.2||r.y+r.height/2>b.h-.2)return null;
+  if(i===rows.length-1)break;
+  const next=rows[i+1],lo=r.y+r.height/2+.20,hi=next.y-next.height/2-.20;
+  // Only the existing blank inter-storey field is recessed, never existing
+  // glazing or the old sill/surround. A .20 m buffer covers pane packing.
+  if(!Number.isFinite(hi-lo)||hi-lo<.50)return null;
+  bands.push({lo,hi});
+ }
+ return bands;
+}
+const MODULAR_RECESS=.12,MODULAR_MARGIN=.28,MODULAR_BEVEL=.10;
+function appendModularWall(
+ a:number[],c:number[],base:number,low:number,high:number,reverse:boolean,bands:readonly ShellBand[],
+ facade:number,windowCorners:number[][],edgeColor:T.Color,positions:number[],colors:number[],facades:number[],windows:number[],batch:ShellBatch
+){
+ const dx=c[0]-a[0],dz=c[1]-a[1],length=Math.hypot(dx,dz);
+ const inv=(reverse?1:-1)/length,nx=dz*inv,nz=-dx*inv;
+ const xCuts=[0,MODULAR_MARGIN,MODULAR_MARGIN+MODULAR_BEVEL,length-MODULAR_MARGIN-MODULAR_BEVEL,length-MODULAR_MARGIN,length];
+ const yCuts=[low,...bands.flatMap(({lo,hi})=>[base+lo,base+lo+MODULAR_BEVEL,base+hi-MODULAR_BEVEL,base+hi]),high];
+ const u0=(-nz*a[0]+nx*a[1])/4,u1=(-nz*c[0]+nx*c[1])/4;
+ const rgb=[channel(edgeColor.r*.95),channel(edgeColor.g*.95),channel(edgeColor.b*.95)];
+ const point=(x:number,y:number)=>{
+  const u=x/length,v=(y-low)/(high-low);
+  const innerX=x>=MODULAR_MARGIN+MODULAR_BEVEL&&x<=length-MODULAR_MARGIN-MODULAR_BEVEL;
+  const innerY=bands.some(({lo,hi})=>y>=base+lo+MODULAR_BEVEL&&y<=base+hi-MODULAR_BEVEL);
+  const depth=innerX&&innerY?MODULAR_RECESS:0;
+  return {p:[a[0]+dx*u-nx*depth,y,a[1]+dz*u-nz*depth],uv:[u0+(u1-u0)*u,y/4],
+   window:windowCorners[0].map((_,k)=>Math.round(
+     (windowCorners[0][k]*(1-u)+windowCorners[1][k]*u)*(1-v)+(windowCorners[3][k]*(1-u)+windowCorners[2][k]*u)*v))};
+ };
+ for(let i=0;i<xCuts.length-1;i++)for(let j=0;j<yCuts.length-1;j++){
+  const q=[point(xCuts[i],yCuts[j]),point(xCuts[i+1],yCuts[j]),point(xCuts[i+1],yCuts[j+1]),point(xCuts[i],yCuts[j+1])];
+  for(const ids of reverse?[[0,2,1],[0,3,2]]:[[0,1,2],[0,2,3]]){
+   const [p,s,t]=ids.map(k=>q[k].p),u=[s[0]-p[0],s[1]-p[1],s[2]-p[2]],v=[t[0]-p[0],t[1]-p[1],t[2]-p[2]];
+   const x=u[1]*v[2]-u[2]*v[1],y=u[2]*v[0]-u[0]*v[2],z=u[0]*v[1]-u[1]*v[0],m=1/Math.hypot(x,y,z);
+   for(const k of ids){const o=q[k];batch.indices.push(positions.length/3);positions.push(...o.p);batch.normals.push(short(x*m),short(y*m),short(z*m));
+    batch.uv.push(...o.uv);colors.push(...rgb);facades.push(facade);windows.push(...o.window);}
+  }
+ }
+}
+
 /** Direct footprint walls/roofs: no extrusion objects, window planes or trim boxes. */
-export function appendBuildingShell(b:any,positions:number[],colors:number[],facades?:number[],windows?:number[],partyWalls?:PartyWalls,batch?:ShellBatch,base=buildingGround(b),reviewedStreetPanels=false){
+export function appendBuildingShell(b:any,positions:number[],colors:number[],facades?:number[],windows?:number[],partyWalls?:PartyWalls,batch?:ShellBatch,base=buildingGround(b),reviewedStreetPanels=false,panelBudget?:OrdinaryShellBudget){
  const tiers=splitRestaurant(b);
  if(tiers){
   for(const tier of tiers)appendBuildingShell(tier,positions,colors,facades,windows,partyWalls,batch,base,reviewedStreetPanels);
@@ -69,6 +142,12 @@ export function appendBuildingShell(b:any,positions:number[],colors:number[],fac
  const articulated=finish && rows.length>1 && upperWallEligible(b)
    ? (finish&16) && streetLevelFit(b) ? UPPER_WALL : UPPER_ONLY
    : 0;
+ // Fail closed on all direct/legacy, reviewed, partially occluded or
+ // unsupported surfaces. A whole building reserves once, then all four walls
+ // use the modular topology in the existing indexed district geometry.
+ const modular=panelBudget?.remaining===1&&batch&&facades&&windows&&reviewedStreetPanels&&newPlaster
+  ? modularShellBands(b,rows,character,partyWalls):null;
+ if(modular&&panelBudget)panelBudget.remaining=0;
  const triangle=(a:number[],c:number[],d:number[],shade:number,facade=0,color=roofColor,bays=[0,0,0,0,0,0,0,0,0,0,0,0])=>{
   if(facades)facades.push(facade,facade,facade);
   if(windows)windows.push(...bays);
@@ -116,6 +195,10 @@ export function appendBuildingShell(b:any,positions:number[],colors:number[],fac
    const edgeColor=panel?ALI_MATTE_PANEL:ochre?DURRES_PLASTER:wallColor;
    const edgeClass=isRing&&index===0?RING_CURTAIN_CLASS:(panel||ochre)?SOURCE_REVIEWED_PAINT:wallFacade+weatherBits;
    const facade=edgeClass+(span&&index===0 ? articulated : 0);
+   if(modular&&batch&&facades&&windows&&uv&&index===0&&split===low){
+    appendModularWall(a,c,base,low,high,reverse,modular,facade,uv,edgeColor,positions,colors,facades,windows,batch);
+    continue;
+   }
    if(batch){
     const inv=(reverse?1:-1)/(length||1),nx=dz*inv,nz=-dx*inv;
     const u=(-nz*a[0]+nx*a[1])/4,v=(-nz*c[0]+nx*c[1])/4;
