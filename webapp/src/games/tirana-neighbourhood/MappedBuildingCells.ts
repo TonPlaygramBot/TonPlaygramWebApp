@@ -588,6 +588,16 @@ export class MappedBuildingCells {
    cachedDistricts:this.districtCache.size,loadedDistricts,pendingDistricts:this.selectedDistricts.size-loadedDistricts,
    ready:loadedDistricts===this.selectedDistricts.size,radius:SHELL_RADIUS};
  }
+ /** Startup reuses only the existing eligible containing cell. */
+ prepareInitialLocalDetail(viewer:Point,battery:boolean):'pending'|'ready'|'not-needed'{
+  if(this.dead)return 'not-needed';
+  this.update(viewer,battery);
+  const key=Math.floor(viewer.x/240)*240+120+':'+(Math.floor(viewer.z/240)*240+120);
+  const b=this.lookup.get(key);
+  if(!b||!this.selected.has(b)||!b.root?.visible)return 'not-needed';
+  if(b.detail)return 'ready';
+  return b===this.priority||viewerDistance(this.viewer,b)<(battery?150:330)**2?'pending':'not-needed';
+ }
  private release(root:T.Group){root.traverse(o=>{if(o instanceof T.Mesh)o.geometry.dispose();});root.clear();root.removeFromParent();}
  dispose(){
   if(this.dead)return;

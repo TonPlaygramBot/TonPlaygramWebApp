@@ -41,7 +41,8 @@ import {
 } from './StreetSimulation.mjs';
 import { captureCheckpoint, restoreCheckpoint, capturePickupState, restorePickupState, rollbackPickupState } from './checkpointCore.mjs';
 import { loadSettings, type StreetSettings } from './settings';
-import {FramePacer} from '../renderSettings';
+import {beginCityFrame,FramePacer} from '../renderSettings';
+import {waitForInitialLocalDetail,type InitialLocalDetailOutcome} from './initialLocalDetail';
 import {PausedRenderBudget} from './pausedRenderBudget.mjs';
 import {fixedStepBudget} from '../shared/frameBudget.mjs';
 import {WORLD} from '../shared/world.mjs';
@@ -220,6 +221,8 @@ export class StreetCareerRuntime {
   readonly owner?:string;
   private ownedWeapons = new Set<string>();
   private disposed = false;
+  private initialDetailAbort?:AbortController;
+  initialLocalDetailOutcome:InitialLocalDetailOutcome='not-needed';
   private raf = 0;
   private last = 0;
   private accumulator = 0;
@@ -302,14 +305,38 @@ export class StreetCareerRuntime {
       // The signed endpoint returns explicit account unlocks only.
       this.grantWeapons(a.ownedWeaponIds,a.accountId);
     }).catch(()=>{});
-    await Promise.all([this.renderer.load(progress, careerAppearance), this.renderer.bodyRig.prepare(this.state.players.local.weapon)]);
+    const prepareDetails=!this.storyPreview&&!this.royalePreview;
+    const rendererProgress=prepareDetails?(message:string)=>progress(message==='City ready'?'Preparing local visuals':message):progress;
+    await Promise.all([this.renderer.load(rendererProgress, careerAppearance), this.renderer.bodyRig.prepare(this.state.players.local.weapon)]);
     if (this.disposed || this.graphicsError) return;
     if (this.renderer.bodyRig.errors.length)
       throw Error('Your weapon could not load. Reload to retry.');
+    if(prepareDetails){
+      progress('Preparing nearby building details');
+      const controller=new AbortController(),pacer=new FramePacer();
+      this.initialDetailAbort=controller;
+      try{
+        this.initialLocalDetailOutcome=await waitForInitialLocalDetail({
+          signal:controller.signal,
+          shouldAbort:()=>this.disposed||!!this.graphicsError||document.hidden||this.renderer.renderer.getContext().isContextLost(),
+          step:()=>{
+            if(!pacer.shouldRender(performance.now(),this.renderer.targetFps))return 'pending';
+            beginCityFrame(this.renderer.targetFps);
+            return this.renderer.details.neighbourhood.mapped.prepareInitialLocalDetail(this.state.players.local,this.renderer.quality==='battery');
+          }
+        });
+      }finally{
+        if(this.initialDetailAbort===controller)this.initialDetailAbort=undefined;
+      }
+      if(this.disposed||this.graphicsError)return;
+      progress(this.initialLocalDetailOutcome==='ready'||this.initialLocalDetailOutcome==='not-needed'
+        ?'City ready':'Nearby details will continue loading');
+    }
     this.ready = true;
     this.emit();
   }
   private blur = () => {
+    this.initialDetailAbort?.abort();
     this.pause();
     this.openPanel('journal');
   };
@@ -319,6 +346,7 @@ export class StreetCareerRuntime {
   };
   private contextLost = (e: Event) => {
     e.preventDefault();
+    this.initialDetailAbort?.abort();
     this.pause();
     this.ready = false;
     this.graphicsError = this.royalePreview?'The graphics connection was interrupted. Return to loadout to start a fresh match.':'The graphics connection was interrupted. Retry to continue from your saved progress.';
@@ -904,6 +932,7 @@ export class StreetCareerRuntime {
     if (this.disposed) return;
     this.persist();
     this.disposed = true;
+    this.initialDetailAbort?.abort();
     cancelAnimationFrame(this.raf);
     window.removeEventListener('blur', this.blur);
     window.removeEventListener('pagehide', this.blur);
