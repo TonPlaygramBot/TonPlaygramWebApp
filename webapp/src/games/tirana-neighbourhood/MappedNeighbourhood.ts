@@ -25,6 +25,7 @@ export class MappedNeighbourhood {
  private cells:Cell[]=[];
  private buildingCells:MappedBuildingCells;
  get ordinaryPlasterReady(){return this.buildingCells.ordinaryPlasterReady;}
+ prepareInitialLocalDetail(viewer:{x:number;z:number},battery:boolean){return this.buildingCells.prepareInitialLocalDetail(viewer,battery);}
  setOrdinaryCoating(supported:boolean,high:boolean){this.buildingCells.setOrdinaryCoating(supported,high);}
  private textures=new Set<T.Texture>();
  private dead=false;
