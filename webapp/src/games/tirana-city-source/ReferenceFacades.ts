@@ -29,6 +29,45 @@ import {businessBuildingDetails} from './BusinessBuildingDetails';
 import {MARKET_GLAZING,marketExterior,NINE_STOREY_IDS,nineStoreyBays} from './oldTownExterior.mjs';
 import {cityBusinessDetails} from './CityBusinessDetails';
 
+// LandmarkDetails generates this authored color for its existing mall/hotel
+// panes. Keep a separate, opt-in material key so the same color in unrelated
+// buildings retains its original finish.
+const COMMERCIAL_GLASS_KEY='commercial:exterior-glazing';
+const isCommercialGlass=(style:string,color:number)=>
+  (style==='toptani'||style==='plaza')&&color===0x365867;
+function commercialGlassMaterial(color:number,night:{value:number}){
+  const material=new T.MeshStandardMaterial({
+    name:'Tirana:commercial:exterior-glazing',color,roughness:.24,metalness:0
+  });
+  material.customProgramCacheKey=()=> 'tirana-commercial-exterior-glazing-v1';
+  material.onBeforeCompile=shader=>{
+    if(!shader.fragmentShader.includes('#include <common>')||
+       !shader.fragmentShader.includes('#include <lights_fragment_end>'))return;
+    shader.uniforms.tiranaCommercialGlassNight=night;
+    shader.fragmentShader=shader.fragmentShader
+      .replace('#include <common>','#include <common>\nuniform float tiranaCommercialGlassNight;')
+      .replace('#include <lights_fragment_end>', `
+        #include <lights_fragment_end>
+        #ifndef USE_ENVMAP
+        // Approximate the existing exterior sky and ground reflection without
+        // an extra texture/capture pass. A real environment map wins when present.
+        vec3 commercialView=normalize(vViewPosition);
+        vec3 commercialRay=inverseTransformDirection(reflect(-commercialView,normal),viewMatrix);
+        float commercialHorizon=smoothstep(-.24,.09,commercialRay.y);
+        float commercialHeight=smoothstep(.02,.91,commercialRay.y);
+        vec3 commercialDay=mix(vec3(.18,.17,.15),
+           mix(vec3(.47,.53,.60),vec3(.23,.42,.69),commercialHeight),commercialHorizon);
+        vec3 commercialNight=mix(vec3(.013,.017,.023),
+           mix(vec3(.048,.061,.082),vec3(.018,.028,.055),commercialHeight),commercialHorizon);
+        float commercialCos=clamp(dot(normal,commercialView),0.,1.);
+        float commercialFresnel=.04+.91*pow(1.-commercialCos,5.);
+        reflectedLight.indirectSpecular+=mix(commercialDay,commercialNight,
+            tiranaCommercialGlassNight)*commercialFresnel*.66;
+        #endif
+      `);
+  };
+  return material;
+}
 /** Recognizable, photo-informed details fitted to existing footprints. Dimensions
  * retain game estimates. No claim of photogrammetry, surveyed height or exact bays. */
 export class ReferenceFacades {
@@ -37,12 +76,13 @@ export class ReferenceFacades {
   private materials=new Map<number|string,T.MeshStandardMaterial>();
   private financeTile?:T.DataTexture;
   private readonly mondialNight={value:0};
+  private readonly commercialGlassNight={value:0};
   private opera?:ReturnType<typeof operaPalace>;
   private disposed=false;
   private mosque?:BlenderMosque;
   private parliament?:ParliamentEntrance;
   private podium?:TwinTowersFront;
-  constructor(world=WORLD, onlyIds?:ReadonlySet<string>, {financeFinish=false,etcCurtainFinish=false,operaPorticoFinish=false,mondialLighting=false,internationalHotel=false}:{internationalHotel?:boolean;mondialLighting?:boolean;financeFinish?:boolean;etcCurtainFinish?:boolean;operaPorticoFinish?:boolean}={}) {
+  constructor(world=WORLD, onlyIds?:ReadonlySet<string>, {financeFinish=false,etcCurtainFinish=false,operaPorticoFinish=false,mondialLighting=false,internationalHotel=false,commercialGlassFinish=false}:{commercialGlassFinish?:boolean;internationalHotel?:boolean;mondialLighting?:boolean;financeFinish?:boolean;etcCurtainFinish?:boolean;operaPorticoFinish?:boolean}={}) {
     this.group.name='Tirana:photo-referenced-institution-facades';
     if(!onlyIds || onlyIds.has(podiumId)){
       const edge=podiumFace(world.buildings.find(b=>b.id===podiumId));
@@ -278,12 +318,13 @@ export class ReferenceFacades {
         // ETC's existing commercial curtain wall is not apartment glazing.
         // An opt-in key avoids removing lights from shared colors elsewhere.
         const etcGlazing=etcCurtainFinish&&profile.style==='etc'&&glass;
+        const commercialGlass=commercialGlassFinish&&isCommercialGlass(profile.style,color);
         const mondialWall=mondialLighting&&profile.style==='mondial'&&color===profile.color&&reviewedMondial(b,height);
-        const key=mondialWall?MONDIAL_SOFFIT_KEY:financePane?'finance:exterior-glazing':finish?`finance:${color}`:etcGlazing?`etc-curtain:${color}`:color;
+        const key=commercialGlass?COMMERCIAL_GLASS_KEY:mondialWall?MONDIAL_SOFFIT_KEY:financePane?'finance:exterior-glazing':finish?`finance:${color}`:etcGlazing?`etc-curtain:${color}`:color;
         if(finish)financeFinishUV(geometry);
         if(!this.materials.has(key)){
           if(finish&&finish!=='shutter')this.financeTile??=financeFinishTile();
-          this.materials.set(key,mondialWall?mondialSoffitMaterial(color,this.mondialNight):financePane?new T.MeshStandardMaterial({
+          this.materials.set(key,commercialGlass?commercialGlassMaterial(color,this.commercialGlassNight):mondialWall?mondialSoffitMaterial(color,this.mondialNight):financePane?new T.MeshStandardMaterial({
             name:'Tirana:finance:exterior-glazing',color,roughness:.29,metalness:0
           }):finish?financeFinishMaterial(color,finish,this.financeTile)
             :new T.MeshStandardMaterial({color,roughness:glass?.33:.88,metalness:glass?.22:0}));
@@ -303,7 +344,7 @@ export class ReferenceFacades {
           material.side=T.DoubleSide;
           material.forceSinglePass=true;material.transparent=true;material.opacity=.61;
           material.depthWrite=false;material.roughness=.42;material.metalness=.04;
-        }else if(glass&&!etcGlazing)material.userData.environmentWindow=true;
+        }else if(glass&&!etcGlazing&&!commercialGlass)material.userData.environmentWindow=true;
         const mesh=new T.Mesh(geometry,material);mesh.castShadow=color!==MARKET_GLAZING;mesh.receiveShadow=true;group.add(mesh);
       }
       if(profile.style==='parliament'){
@@ -315,6 +356,7 @@ export class ReferenceFacades {
   }
   update(viewer?:{x:number;z:number},battery=false,night=0){
     if(!viewer||this.disposed)return;
+    if(this.materials.has(COMMERCIAL_GLASS_KEY))this.commercialGlassNight.value=T.MathUtils.clamp(Number.isFinite(night)?night:0,0,1);
     if(this.materials.has(MONDIAL_SOFFIT_KEY))this.mondialNight.value=mondialNightWeight(night);
     const lettering=this.materials.get(POLICE_BLUE);
     if(lettering)lettering.emissiveIntensity=.045+.94*T.MathUtils.clamp(night,0,1);
