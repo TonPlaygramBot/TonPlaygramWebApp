@@ -124,3 +124,63 @@ export function clipParkSurfaces(parkRings, cutRings, roads=[]) {
   }
   return {polygons, failures, retries};
 }
+
+/** One visible owner for overlapping, already-clipped ordinary park surfaces.
+ * Only a successfully triangulated render surface can own area. A missing
+ * mask, exceeded budget or failed triangulation retains the original donor
+ * rather than introducing a hole. Do not use this to change grass/trees or
+ * world/collision polygons. */
+export function ownParkSurfaceGeometry(polygons,make,complete,dispose){
+ const bins=new Map(),parts=[],failures=[];
+ const cell=128,MAX_BINS=256,MAX_OWNERS=48,MAX_PIECES=128,MAX_VISITS=512;
+ const keys=box=>{
+  const [x,z,X,Z]=box.map(v=>Math.floor(v/cell));
+  const count=(X-x+1)*(Z-z+1);
+  if(!Number.isFinite(count)||count<=0||count>MAX_BINS)return null;
+  const result=[];
+  for(let i=x;i<=X;i++)for(let j=z;j<=Z;j++)result.push(i+':'+j);
+  return result;
+ };
+ let serial=0;
+ function register(polygon){
+  const box=bounds(polygon[0]),cells=keys(box);
+  if(!cells)return;
+  const owner={polygon,box,order:serial++};
+  for(const key of cells){let bin=bins.get(key);if(!bin)bins.set(key,bin=[]);bin.push(owner);}
+ }
+ function original(polygon,index,reason){
+  if(reason)failures.push({index,message:reason});
+  const geometry=make(polygon);parts.push(geometry);
+  // An incomplete original donor must never cut any later surface.
+  if(complete(polygon,geometry))register(polygon);
+ }
+ for(const [index,polygon] of polygons.entries()){
+  if(!polygon?.[0]?.length){original(polygon,index,'Invalid park ownership input');continue;}
+  const box=bounds(polygon[0]),cells=keys(box);
+  if(!cells){original(polygon,index,'Park ownership bin budget');continue;}
+  const near=new Set();let visits=0;
+  candidates:for(const key of cells)for(const owner of bins.get(key)??[]){
+   if(++visits>MAX_VISITS)break candidates;
+   const [x,z,X,Z]=owner.box;
+   if(box[0]>=X||box[2]<=x||box[1]>=Z||box[3]<=z)continue;
+   near.add(owner);if(near.size>MAX_OWNERS)break candidates;
+  }
+  if(near.size>MAX_OWNERS||visits>MAX_VISITS){original(polygon,index,'Park ownership mask budget');continue;}
+  if(!near.size){original(polygon,index);continue;}
+  const temp=[];
+  try{
+   const masks=[...near].sort((a,b)=>a.order-b.order).map(o=>o.polygon);
+   const pieces=clipping.difference(polygon,...masks);
+   if(pieces.length>MAX_PIECES)throw Error('Park ownership fragment budget');
+   for(const piece of pieces){
+    const geo=make(piece);temp.push({piece,geo});
+    if(!complete(piece,geo))throw Error('Incomplete park ownership geometry');
+   }
+  }catch(error){
+   for(const {geo} of temp)dispose(geo);
+   original(polygon,index,String(error));continue;
+  }
+  for(const {piece,geo} of temp){parts.push(geo);register(piece);}
+ }
+ return {parts,failures};
+}

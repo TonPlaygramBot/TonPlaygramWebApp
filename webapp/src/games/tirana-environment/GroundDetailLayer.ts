@@ -7,7 +7,7 @@ import {squarePavingTexture,squareStonePalette} from './SquarePaving';
 import {ParkGroundCover} from './ParkGroundCover';
 import {CHANNEL_RINGS} from './riverGeometry';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import {clipParkSurfaces,parkTrackCuts} from './parkClip.mjs';
+import {clipParkSurfaces,parkTrackCuts,ownParkSurfaceGeometry} from './parkClip.mjs';
 import {isSquarePavingPolygon,SQUARE_CONTACT_STONE_Y} from './squarePavingContact';
 import {skenderbejStoneMask,squareGreenSurfaces,squareWaterCuts,europaUnderlayMask,hasCompleteParkSurface,type EuropaUnderlayMask} from './squareGreenSurfaces';
 import {cityRoadMasks} from './cityRoadMasks';
@@ -38,8 +38,10 @@ export class GroundDetailLayer {
     const {polygons:parkCandidates,failures}=clipParkSurfaces(world.parks||[],cutRings,world.roads);
     // cityBase() gives each renderer its own array but retains static road objects.
     // Compare every identity: no edited network or race inherits the common mask.
-    const parks=options.parkFinish==='leafy-lawn'&&!options.track&&options.profile!=='racing'&&(world.roads===WORLD.roads||Array.isArray(world.roads)&&world.roads.length===WORLD.roads.length&&world.roads.every((r:any,i:number)=>r===WORLD.roads[i]))
-      ?parkCandidates.flatMap((p,i)=>{try{return cityRoadMasks().grass(p);}catch(e){errors.push('Park pavement mask failed: '+i+' '+String(e));return [p];}})
+    const activeRoadMask=options.parkFinish==='leafy-lawn'&&!options.track&&options.profile!=='racing'&&(world.roads===WORLD.roads||Array.isArray(world.roads)&&world.roads.length===WORLD.roads.length&&world.roads.every((r:any,i:number)=>r===WORLD.roads[i]))
+    let roadMaskFailed=false;
+    const parks=activeRoadMask
+      ?parkCandidates.flatMap((p,i)=>{try{return cityRoadMasks().grass(p);}catch(e){roadMaskFailed=true;errors.push('Park pavement mask failed: '+i+' '+String(e));return [p];}})
       :parkCandidates;
     for(const failure of failures)errors.push(`Park ${failure.index+1} clipping failed: ${failure.message}`);
     const make=(polygon:Polygon,y:number)=>{const shape=new T.Shape(polygon[0].map(p=>new T.Vector2(p[0],-p[1])));for(const h of polygon.slice(1))shape.holes.push(new T.Path(h.map(p=>new T.Vector2(p[0],-p[1]))));const geo=new T.ShapeGeometry(shape).rotateX(-Math.PI/2).translate(0,y,0),pos=geo.getAttribute('position'),uv=geo.getAttribute('uv');for(let i=0;i<pos.count;i++)uv.setXY(i,pos.getX(i)/6,pos.getZ(i)/6);return geo;};
@@ -54,7 +56,9 @@ export class GroundDetailLayer {
     if(parks.length){
       // A numerically recovered park should not cost a draw per fragment.
       const y=options.profile==='racing'?.02:.061;
-      const parts=parks.map(p=>make(p,y));
+      const ownership=activeRoadMask&&!roadMaskFailed?ownParkSurfaceGeometry(parks,p=>make(p,y),hasCompleteParkSurface,g=>g.dispose()):undefined;
+      for(const failure of ownership?.failures??[])errors.push('Park surface ownership held: '+failure.index+' '+failure.message);
+      const parts=ownership?.parts??parks.map(p=>make(p,y));
       const geometry=mergeGeometries(parts);
       for(const part of parts)part.dispose();
       if(geometry){
