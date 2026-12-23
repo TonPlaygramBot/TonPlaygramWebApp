@@ -20,6 +20,61 @@ const NET_TAPE = 0.012;
 const NET_OPENING = 0.011;
 const FIBRE = 0.0010;
 
+// Rounded manufactured edges on the existing hardware. Deform an indexed
+// 3x3 box lattice toward a rounded cuboid; keep the exact authored outer
+// dimensions, face centres, stock BoxGeometry parameters and mesh names.
+// Those parameters are also the equipment batch key.
+function hardwareBox(w: number, h: number, d: number, bevel: number) {
+  const geometry = new THREE.BoxGeometry(w, h, d, 3, 3, 3);
+  const p = geometry.attributes.position, n = geometry.attributes.normal;
+  const r = Math.min(bevel, w / 2, h / 2, d / 2);
+  const a = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i) / w, y = p.getY(i) / h, z = p.getZ(i) / d;
+    // The interior lattice vertices are +/-1/6. Make the face interiors
+    // planar; only the outer ring vertices contribute a rounded normal.
+    const direction = (v: number) => Math.abs(v) < 0.25 ? 0 : Math.sign(v);
+    a.set(direction(x), direction(y), direction(z)).normalize();
+    p.setXYZ(i,
+      Math.sign(x) * (w / 2 - r) + r * a.x,
+      Math.sign(y) * (h / 2 - r) + r * a.y,
+      Math.sign(z) * (d / 2 - r) + r * a.z);
+    n.setXYZ(i, a.x, a.y, a.z);
+  }
+  return geometry;
+}
+
+// The clamp's handwheel uses a moulded twelve-lobe grip and softly tapered
+// ends. Keep its original ten-sided proxy's exact outer X/Z/Y bounds and
+// existing mounting position, so the surrounding metal and rubber still
+// fit. A stock indexed CylinderGeometry retains normal equipment batching.
+function clampKnobGeometry() {
+  const r = 0.0085, height = 0.031, sides = 48, rings = 4;
+  const g = new THREE.CylinderGeometry(r, r, height, sides, rings);
+  const p = g.attributes.position, n = g.attributes.normal;
+  const xEnvelope = Math.sin(2 * Math.PI / 5);
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), z = p.getZ(i), y = p.getY(i);
+    const angle = Math.atan2(x, z);
+    const end = Math.abs(y) > height * 0.49;
+    const flutes = 0.88 + 0.12 * (0.5 + 0.5 * Math.cos(angle * 12));
+    const taper = end ? 0.79 : 1;
+    const insetY = end || Math.abs(y) < 0.001 ? y : Math.sign(y) * (height / 2 - 0.0012);
+    p.setXYZ(i, x * xEnvelope * flutes * taper, insetY, z * flutes * taper);
+  }
+  g.computeVertexNormals();
+  // CylinderGeometry duplicates the radial UV seam. Their normals must
+  // meet smoothly, but keep the cap/side hard normal boundary separate.
+  const average = new THREE.Vector3(), other = new THREE.Vector3();
+  for (let j = 0; j <= rings; j++) {
+    const first = j * (sides + 1), last = first + sides;
+    average.fromBufferAttribute(n, first).add(other.fromBufferAttribute(n, last)).normalize();
+    n.setXYZ(first, average.x, average.y, average.z);
+    n.setXYZ(last, average.x, average.y, average.z);
+  }
+  return g;
+}
+
 function addWeave(group: THREE.Group, left: number, right: number) {
   const y0 = TABLE_HEIGHT + 0.0012, y1 = NET_TOP - NET_TAPE;
   const vertices: number[] = [];
@@ -50,12 +105,67 @@ function addWeave(group: THREE.Group, left: number, right: number) {
   net.receiveShadow = true;
   group.add(net);
 }
+// Matte coated playing surface. A small deterministic periodic grain tile
+// gives the close camera real normal/roughness response without changing
+// tabletop colour, markings, geometry or the shared contact physics.
+function tablePaintMaps() {
+  const size = 128, tileMetres = 0.128, reliefMetres = 0.000085;
+  let seed = 71921;
+  const random = () => ((seed = Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  const field = (n: number) => Float32Array.from({ length: n * n }, random);
+  const coarse = field(16), medium = field(32), fine = field(size);
+  const smooth = (t: number) => t * t * (3 - 2 * t);
+  const periodic = (values: Float32Array, n: number, x: number, y: number) => {
+    const u = x * n / size, v = y * n / size;
+    const i = Math.floor(u), j = Math.floor(v);
+    const a = smooth(u - i), b = smooth(v - j);
+    const at = (ix: number, iy: number) => values[(iy % n) * n + ix % n];
+    return (at(i, j) * (1 - a) + at(i + 1, j) * a) * (1 - b) +
+      (at(i, j + 1) * (1 - a) + at(i + 1, j + 1) * a) * b;
+  };
+  const height = new Float32Array(size * size);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const i = y * size + x;
+    height[i] = 0.18 * periodic(coarse, 16, x, y) +
+      0.32 * periodic(medium, 32, x, y) + 0.50 * fine[i];
+  }
+  const normalPixels = new Uint8Array(size * size * 4);
+  const roughPixels = new Uint8Array(size * size * 4);
+  // Wrapped central differences are continuous across the periodic tile.
+  // The 1 mm texel and 85 μm relief bound the slope to a matte paint grain.
+  const at = (x: number, y: number) => height[(y & (size - 1)) * size + (x & (size - 1))];
+  const encode = (v: number) => Math.round(127.5 + v * 127.5);
+  const slopeScale = reliefMetres * size / (2 * tileMetres);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const i = y * size + x, j = i * 4;
+    const dx = -(at(x + 1, y) - at(x - 1, y)) * slopeScale;
+    const dy = -(at(x, y + 1) - at(x, y - 1)) * slopeScale;
+    const length = Math.hypot(dx, dy, 1);
+    normalPixels[j] = encode(dx / length); normalPixels[j + 1] = encode(dy / length);
+    normalPixels[j + 2] = encode(1 / length); normalPixels[j + 3] = 255;
+    const rough = Math.round(241 + 14 * height[i]);
+    roughPixels[j] = roughPixels[j + 1] = roughPixels[j + 2] = rough;
+    roughPixels[j + 3] = 255;
+  }
+  const texture = (data: Uint8Array, name: string) => {
+    const map = new THREE.DataTexture(data, size, size);
+    map.name = name;
+    map.colorSpace = THREE.NoColorSpace;
+    map.wrapS = map.wrapT = THREE.RepeatWrapping;
+    map.repeat.set(2 * HALF_WIDTH / tileMetres, 2 * HALF_LENGTH / tileMetres);
+    map.magFilter = THREE.LinearFilter; map.minFilter = THREE.LinearMipmapLinearFilter;
+    map.generateMipmaps = true; map.anisotropy = 4; map.needsUpdate = true;
+    return map;
+  };
+  return { normalMap: texture(normalPixels, 'Competition table paint grain normal'),
+    roughnessMap: texture(roughPixels, 'Competition table paint grain roughness') };
+}
 
 export function buildCompetitionTable() {
   const group = new THREE.Group();
   group.name = 'Competition table assembly';
   const surface = new THREE.MeshStandardMaterial({
-    color: '#155473', roughness: 0.97, metalness: 0
+    color: '#155473', roughness: 0.97, metalness: 0, ...tablePaintMaps()
   });
   const apron = new THREE.MeshStandardMaterial({
     color: '#13212d', roughness: 0.55, metalness: 0.12
@@ -74,7 +184,17 @@ export function buildCompetitionTable() {
   });
   const box = (name: string, w: number, h: number, d: number,
     x: number, y: number, z: number, mat: THREE.MeshStandardMaterial, shadow = true) => {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    const bevel = name === 'Powder-coated table leg' ? 0.0025
+      : name === 'Rubber levelling foot' ? 0.004
+      : name === 'Cross brace' ? 0.0018
+      : name === 'Net post' ? 0.0015
+      : name === 'Net clamp arm' ? 0.0015
+      : name === 'Net clamp rubber pad' ? 0.0007
+      : name === 'Net clamp upper jaw' ? 0.0009
+      : name === 'Net top binding' ? 0.0007
+      : 0;
+    const geometry = bevel ? hardwareBox(w, h, d, bevel) : new THREE.BoxGeometry(w, h, d);
+    const mesh = new THREE.Mesh(geometry, mat);
     mesh.name = name;
     mesh.position.set(x, y, z);
     mesh.renderOrder = y > TABLE_HEIGHT ? 0 : y > 0.72 ? -2 : y > 0.6 ? -4 : -5;
@@ -112,7 +232,7 @@ export function buildCompetitionTable() {
       sign * (HALF_WIDTH - 0.014), TABLE_HEIGHT + 0.002, 0, rubber, false);
     box('Net clamp upper jaw', 0.045, 0.006, 0.042,
       sign * (HALF_WIDTH - 0.014), TABLE_HEIGHT + 0.007, 0, alloy);
-    const screw = new THREE.Mesh(new THREE.CylinderGeometry(0.0085, 0.0085, 0.031, 10), rubber);
+    const screw = new THREE.Mesh(clampKnobGeometry(), rubber);
     screw.name = 'Clamp adjustment knob';
     screw.position.set(sign * (HALF_WIDTH - 0.012), TABLE_HEIGHT - 0.064, 0);
     screw.castShadow = true;
