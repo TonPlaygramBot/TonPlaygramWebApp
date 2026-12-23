@@ -19,7 +19,7 @@ import {installStreetTrimFinish,streetTrimUv} from './streetTrimFinish';
 import {gorenjeBalconyParts} from './gorenjeBalconyParts.mjs';
 import {regionalWindowBayDimensions,regionalWindowHeight} from './wallWindows.mjs';
 import {cityFacadeCharacter} from './districtFacadeCharacter.mjs';
-import {bareLowRiseEdge,narrowFacadeBay,ordinarySillEligible} from './narrowFacadeBay';
+import {bareLowRiseEdge,narrowFacadeBay,ordinarySillEligible,ordinarySurroundPaneCount,reserveOrdinarySurround,ORDINARY_SURROUND_CELL_PANES,type OrdinarySurroundBudget} from './narrowFacadeBay';
 import {EnvironmentMaterials} from '../tirana-environment/EnvironmentMaterials';
 import {surfaceGeometry} from '../tirana-environment/riverGeometry';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -321,7 +321,7 @@ export class MappedBuildingCells {
   while(this.districtCache.size>DISTRICT_CACHE&&stale.length)this.releaseDistrict(stale.shift()!);
  }
  private releaseDistrict(d:District){if(d.root)this.release(d.root);d.root=undefined;d.ready=false;this.districtCache.delete(d);}
- build(buildings:any[],detailOnly=false,indexGlass=false){
+ build(buildings:any[],detailOnly=false,indexGlass=false,surroundBudget:OrdinarySurroundBudget={remaining:0}){
   const group=new T.Group(),shells:T.BufferGeometry[]=[],windows:T.BufferGeometry[]=[],roofs:T.BufferGeometry[]=[],balconyTrim:T.BufferGeometry[]=[];
   const siteParts:T.BufferGeometry[]=[];
   const stoneSillEntries:NarrowSillEntry[]=[];
@@ -417,6 +417,7 @@ export class MappedBuildingCells {
    const finish=this.photoFacades ? facadeFinish(original,character,storeys[0]) || lowRiseFinish(original,storeys) : 0;
    const street=coping && storeys.length>1 && (finish&16) && streetLevelFit(original);
    const ordinarySills=this.photoFacades&&ordinarySillEligible(original,storeys,edges.map(edge=>edge.length),character);
+   const ordinarySurrounds=ordinarySills&&reserveOrdinarySurround(surroundBudget,ordinarySurroundPaneCount(original,storeys,edges.map(edge=>edge.length),character));
    for(const edge of edges){
     const details:ReturnType<typeof reviewedFrontage> = original.reviewedWall!=null?reviewedFrontage(original,edge,storeys,this.reviewedPaintResponse):gorenjeBalconyParts(original,edge,storeys,this.reviewedPaintResponse);
     if(details.length&&original.reviewedElevation!=null){
@@ -463,8 +464,19 @@ export class MappedBuildingCells {
      putGlass(edge,x,y,z,halfW,halfH,code);
      // Shallow stone lip below the already projected pane, in the existing
      // merged trim batch. It neither adds a collider nor covers the glass.
-     if((narrow&&row.y-halfH>.14)||
-        (ordinarySills&&!narrow&&!details.length&&ordinary.columns>0&&row.y-halfH>2.2&&row.y-halfH-.0765>covered+.02))stoneSills.push({u,y:row.y-halfH-.039,z:.065,w:glassWidth+.16,h:.075,d:.15,color:0xc6bcac});
+     const ordinarySill=ordinarySills&&!narrow&&!details.length&&ordinary.columns>0&&row.y-halfH>2.2&&row.y-halfH-.0765>covered+.02;
+     if((narrow&&row.y-halfH>.14)||ordinarySill)stoneSills.push({u,y:row.y-halfH-.039,z:.065,w:glassWidth+.16,h:.075,d:.15,color:0xc6bcac});
+     // Three outside edges, no overlap with the existing pane (including
+     // its shader-authored rim). The pane is .055m forward of the wall and
+     // the external rim projects to .105m, so this creates a physical reveal.
+     // Use the same sill batch/material; no new draw or texture allocation.
+     if(ordinarySill&&ordinarySurrounds&&glassWidth>=.6&&halfH>=.3){
+      const w=.06,z=.05,d=.11,color=0xc6bcac;
+      // Finish the two jambs exactly on the sill top and lintel underside.
+      const bottom=row.y-halfH-.0015,top=row.y+halfH;
+      for(const sign of [-1,1])stoneSills.push({u:u+sign*(halfW+w/2),y:(bottom+top)/2,z,w,h:top-bottom,d,color});
+      stoneSills.push({u,y:top+w/2,z,w:glassWidth+2*w,h:w,d,color});
+     }
     }
     if(stoneSills.length){
      if(this.battery===true||ordinarySills&&!narrow)stoneSillEntries.push({edge,base,parts:stoneSills});
@@ -506,7 +518,10 @@ export class MappedBuildingCells {
   // Each sub-batch limits work and bounds allocations to a few building walls.
   const root=new T.Group();
   try{
-   for(let i=0;i<bucket.buildings.length;i+=3){root.add(this.build(bucket.buildings.slice(i,i+3),true,true));yield;}
+   // One bounded visual budget across all incremental slices. Allocation is
+   // source-order deterministic, independent of Battery/High cache settings.
+   const surroundBudget={remaining:ORDINARY_SURROUND_CELL_PANES};
+   for(let i=0;i<bucket.buildings.length;i+=3){root.add(this.build(bucket.buildings.slice(i,i+3),true,true,surroundBudget));yield;}
    const batches=new Map<T.Material,T.BufferGeometry[]>();
    root.traverse(o=>{if(o instanceof T.Mesh){const material=o.material as T.Material;if(!batches.has(material))batches.set(material,[]);batches.get(material)!.push(o.geometry);}});
    root.clear();

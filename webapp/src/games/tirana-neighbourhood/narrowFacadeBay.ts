@@ -6,7 +6,7 @@ import {CIVIC_EXTERIORS} from '../tirana-city-source/CivicExteriorSites';
 import {housingProfile} from '../tirana-east/housingCore.mjs';
 import {plainCivilianWall} from './plainCivilianWall.mjs';
 import {mappedApartmentWindowRows} from './mappedApartmentWindowRows.mjs';
-import {regionalWindowBayDimensions,wallWindowProjection,windowBayDimensions,windowGlassWidth} from './wallWindows.mjs';
+import {regionalWindowBayDimensions,regionalWindowHeight,wallWindowProjection,windowBayDimensions,windowGlassWidth} from './wallWindows.mjs';
 type Row={y:number;height:number};
 type Character=Parameters<typeof regionalWindowBayDimensions>[1];
 
@@ -61,4 +61,32 @@ export function ordinarySillEligible(b:any,rows:readonly Row[],lengths:readonly 
  }
  const panes=rows.length*lengths.reduce((count,length)=>count+regionalWindowBayDimensions(length,character).columns,0);
  return panes>0&&panes<=24;
+}
+
+/** Add a small external physical surround around the existing glass datum.
+ * No new or recessed wall openings: only the glass appears back from the
+ * stone rim. Keep the previously accepted sill as the base of the surround. */
+export function ordinarySurroundPaneCount(b:any,rows:readonly Row[],lengths:readonly number[],character:Character) {
+ if(!ordinarySillEligible(b,rows,lengths,character))return 0;
+ const upper=rows.filter(row=>row.y-regionalWindowHeight(row.height,character)/2>2.2);
+ // No lintel over the existing roof or an adjoining upper row.
+ if(!upper.length||upper.some(row=>{
+  const half=regionalWindowHeight(row.height,character)/2;
+  return !Number.isFinite(half)||half<=0||row.y+half+.06>b.h-.12||
+   rows.some(other=>other!==row&&other.y>row.y&&row.y+half+.06>other.y-regionalWindowHeight(other.height,character)/2-.08);
+ }))return 0;
+ const panes=upper.length*lengths.reduce((count,length)=>count+regionalWindowBayDimensions(length,character).columns,0);
+ return panes>0&&panes<=16?panes:0;
+}
+
+// This visual pass reserves complete buildings in existing source order.
+// Share the same object across a cell's incremental build slices; never
+// partially dress a building or let quality toggles alter cached geometry.
+export const ORDINARY_SURROUND_CELL_PANES=16;
+export type OrdinarySurroundBudget={remaining:number};
+export function reserveOrdinarySurround(budget:OrdinarySurroundBudget,panes:number){
+ if(!Number.isInteger(budget.remaining)||budget.remaining<0||budget.remaining>ORDINARY_SURROUND_CELL_PANES||
+   !Number.isInteger(panes)||panes<=0||panes>budget.remaining)return false;
+ budget.remaining-=panes;
+ return true;
 }
