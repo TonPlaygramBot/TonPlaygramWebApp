@@ -92,7 +92,8 @@ export class CityRenderer extends BaseCityRenderer {
     if(this.ownDetailUpdate)beginCityFrame(this.targetFps);
     this.cityDetails.neighbourhood.mapped.setOrdinaryCoating(
       this.allowOrdinaryCoating && supportsOrdinaryCoating(this.renderer.capabilities) && !this.renderer.getContext().isContextLost(),
-      this.quality==='high'
+      this.quality==='high',
+      this.qualitySetting==='high' && this.quality==='high'
     );
     if(state){const viewer=state.players[playerId];if(viewer){this.buses?.update(state,viewer,dt,this.quality==='battery',this.cockpitCamera&&!lobby?viewer.carId:undefined);this.cityStores.update(state,viewer);}}
     this.nativeLandmarks.setPyramidSkyLight(1-this.atmosphere.current.night,this.atmosphere.current.cloud);
