@@ -15,7 +15,7 @@ export const streetTrimUv=(kind:1|2|3|4|5|6,x:number,y:number):[number,number]=>
 
 export function installStreetTrimFinish(material:MeshStandardMaterial,reviewedPaintResponse=false){
  const previous=material.onBeforeCompile, key=material.customProgramCacheKey;
- material.customProgramCacheKey=()=>key.call(material)+(reviewedPaintResponse?':tirana-trim-relief-v4':':tirana-trim-relief-v1');
+ material.customProgramCacheKey=()=>key.call(material)+(reviewedPaintResponse?':tirana-trim-relief-v5':':tirana-trim-relief-v2');
  material.onBeforeCompile=(shader,renderer)=>{
   previous.call(material,shader,renderer);
   shader.vertexShader=shader.vertexShader
@@ -76,7 +76,10 @@ export function installStreetTrimFinish(material:MeshStandardMaterial,reviewedPa
      vec2 line=min(fract(cell),1.-fract(cell));
      vec2 jointAA=trimPixels/vec2(.225,.086);
      vec2 face=smoothstep(vec2(.035),vec2(.065)+jointAA,line);
-     float detail=1.-smoothstep(.006,.038,trimPixels.y);
+     // Both axes represent metres. Convert the width footprint into
+     // equivalent course height so oblique views fade the cell tint too.
+     float brickCourseFootprint=max(trimPixels.y,trimPixels.x*(.086/.225));
+     float detail=1.-smoothstep(.006,.038,brickCourseFootprint);
      float tone=fract(dot(floor(cell),vec2(.4142,.7321)));
      trimTone=mix(1.,mix(.71,.94+.17*tone,face.x*face.y),detail);
      trimRoughness=mix(roughness,.90,detail);
