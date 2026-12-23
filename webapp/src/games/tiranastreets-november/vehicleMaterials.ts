@@ -2,14 +2,31 @@ import * as T from 'three';
 /** Imported GLTF materials retain their UVs, maps, colors and roughness. Only
  * texture sampling and transparent depth behavior are normalized. No image
  * downloads, replacement skins or per-instance texture copies are introduced. */
-export function prepareVehicleMaterials(root:T.Object3D){
+// Exact ordinary Benz original window-pane materials. Exclude only known
+// uniformly translucent windows from the opaque depth-shadow pass. The body,
+// alpha-tested grilles, lenses and any mixed-material mesh keep their shadows.
+const BENZ_WINDOW_PANES=new Map<string,number>([
+ ['Meshesmiutufrontglass1Mtl',.455172061920166],
+ ['Meshesmiutulrrearglass1Mtl',.5019609928131104],
+ ['Meshesmiuturearglass1Mtl',.5019609928131104],
+ ['Meshesmiuturrrearglass1Mtl',.5019609928131104]
+]);
+function isOriginalBenzPane(material:T.Material){
+ if(!(material instanceof T.MeshStandardMaterial))return false;
+ const expected=BENZ_WINDOW_PANES.get(material.name);
+ return expected!==undefined&&material.transparent&&material.alphaTest===0&&
+  Math.abs(material.opacity-expected)<1e-5&&!material.map&&!material.alphaMap;
+}
+export function prepareVehicleMaterials(root:T.Object3D,{collectionAssetId}:{collectionAssetId?:string}={}){
  const textures=new Set<T.Texture>(),materials=new Set<T.Material>();
  const dataTextures=new Set<T.Texture>();
  let transparent=0;
  root.traverse(object=>{
   if(!(object instanceof T.Mesh))return;
   object.receiveShadow=true;object.castShadow=true;
-  for(const material of Array.isArray(object.material)?object.material:[object.material]){
+  const slots=Array.isArray(object.material)?object.material:[object.material];
+  if(collectionAssetId==='benz'&&slots.length&&slots.every(isOriginalBenzPane))object.castShadow=false;
+  for(const material of slots){
    materials.add(material);
    if(!(material instanceof T.MeshStandardMaterial))continue;
    for(const texture of [material.normalMap,material.roughnessMap,material.metalnessMap,material.aoMap,material.bumpMap,material.displacementMap,material.alphaMap])if(texture)dataTextures.add(texture);

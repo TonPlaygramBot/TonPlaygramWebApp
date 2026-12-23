@@ -77,7 +77,7 @@ export class CollectionVehicleVisuals {
       if(id==='driver')this.human=root;
       else {
         prepareModelWheels(root,id);
-        prepareVehicleMaterials(root);
+        prepareVehicleMaterials(root,{collectionAssetId:id});
         this.sources.set(id,{root,used:this.frame});
       }
       root=undefined;
