@@ -41,3 +41,24 @@ export function narrowFacadeBay(b:any,rows:readonly Row[],length:number,characte
    !eligible(b)||!wallWindowProjection(b,rows,length,character,true,true,forceBare))return null;
  return {columns:1,glassWidth:windowGlassWidth(length,Math.min(1.08,character?.maxGlass??1.08))};
 }
+
+/** The existing ordinary upper glass is flat. Reuse the narrow-bay stone
+ * sill design, without adding any new openings or changing a wall/collider.
+ * Count every existing regional pane conservatively before allowing any
+ * sills: large blocks retain the original appearance rather than partial
+ * detailing or an unbounded mesh. */
+export function ordinarySillEligible(b:any,rows:readonly Row[],lengths:readonly number[],character:Character) {
+ if(!eligible(b)||rows.length<2||b.tags?.operator||b.tags?.official_name||b.tags?.emergency||
+   b.tags?.police||b.tags?.security||b.tags?.access||b.special||!lengths.length||
+   lengths.some(length=>!Number.isFinite(length)||length<=0))return false;
+ // Only conventional rectangular walls in this first geometry pass. An
+ // acute corner can make two outward sill lips meet despite per-edge spacing.
+ if(b.p?.length!==4||lengths.length!==4)return false;
+ for(let i=0;i<4;i++){
+  const p=b.p[i],q=b.p[(i+1)%4],r=b.p[(i+2)%4];
+  const dot=((q[0]-p[0])*(r[0]-q[0])+(q[1]-p[1])*(r[1]-q[1]))/(lengths[i]*lengths[(i+1)%4]);
+  if(!Number.isFinite(dot)||Math.abs(dot)>.1)return false;
+ }
+ const panes=rows.length*lengths.reduce((count,length)=>count+regionalWindowBayDimensions(length,character).columns,0);
+ return panes>0&&panes<=24;
+}
