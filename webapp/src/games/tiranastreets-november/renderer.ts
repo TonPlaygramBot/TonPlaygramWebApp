@@ -38,6 +38,7 @@ export class CityRenderer extends BaseCityRenderer {
   private readonly kavajeRail=new KavajeMedianRail();
   private detailQuality?:GraphicsPreset;
   private readonly allowOrdinaryCoating:boolean;
+  private readonly allowDetailedPlanters:boolean;
   private imported=new ImportedAssetVisuals();
   protected cityDetails:ReturnType<typeof attachEnhancements>;
   protected ownDetailUpdate=true;
@@ -54,6 +55,7 @@ export class CityRenderer extends BaseCityRenderer {
     // Conservative launch scope: playable Tirana renderer with High quality
     // selected by the existing controls/governor, not the scenery adapter.
     this.allowOrdinaryCoating=!sceneryOnly;
+    this.allowDetailedPlanters=!sceneryOnly;
     this.enableAerialRoadLighting();
     this.imported.configure(this.renderer);
     this.scene.add(this.imported.group,this.durresRails.group,this.kavajeRail.group);
@@ -112,6 +114,9 @@ export class CityRenderer extends BaseCityRenderer {
   }
   override setQuality(quality:GraphicsSetting) {
     super.setQuality(quality);
+    this.cityDetails?.boulevardPlanters.setManualHighDetail(
+      this.allowDetailedPlanters && this.qualitySetting==='high' && this.quality==='high'
+    );
     this.nativeLandmarks?.setBatteryMode(this.quality==='battery');
     this.weaponStore?.setBatteryMode(this.quality==='battery');
   }
