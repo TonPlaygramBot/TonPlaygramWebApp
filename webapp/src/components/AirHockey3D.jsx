@@ -855,7 +855,7 @@ export default function AirHockey3D({
 
     const tableSounds = createAirHockeyTableSounds({
       readClip: (id) => audioRef.current[id],
-      isMuted: isGameMuted,
+      isMuted: () => document.hidden || isGameMuted(),
       isReady: () => audioStartedRef.current,
       getVolume: getGameVolume
     });
@@ -1323,7 +1323,12 @@ export default function AirHockey3D({
     };
     const onBlur = () => { focused = false; suspendInput(); };
     const onFocus = () => { focused = true; };
-    const onVisibilityChange = () => { if (document.hidden) suspendInput(); };
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        tableSounds.stop();
+        suspendInput();
+      }
+    };
     window.addEventListener('blur', onBlur);
     window.addEventListener('focus', onFocus);
     document.addEventListener('visibilitychange', onVisibilityChange);
