@@ -116,12 +116,89 @@ function rampGeometry(geo:T.BufferGeometry,ramps:Crossing[],repeat:number){
 }
 
 type PavingAxis={x:number;z:number};
-type Edge={a:Point;b:Point;bevel:number;axis?:PavingAxis};
+type Edge={a:Point;b:Point;bevel:number;axis?:PavingAxis;keepShortRemainder?:boolean};
 type Attribute=T.BufferAttribute|T.InterleavedBufferAttribute;
 // Coordinate keys cover the mapped area at sub-millimetre precision.
 const vertexKey=(p:Attribute,i:number)=>Math.round(p.getX(i)*2048)*134217728+Math.round(p.getZ(i)*2048);
 const alongCell=(a:number,b:number,min:number,max:number)=>
   Math.abs(a-b)<.001 && (Math.abs(a-min)<.001||Math.abs(a-max)<.001);
+
+// Clipped neighbours need not share the same triangulation. A long
+// leftover edge can oppose two shorter edges along one continuous top.
+// Restrict this second pass to un-bevelled runs on the exact snapped line,
+// with a single opposite owner and matching actual 3D points.
+function gridGcd(a:number,b:number):number{
+ a=Math.abs(a);b=Math.abs(b);while(b){const next=a%b;a=b;b=next;}return a;
+}
+type Run={edge:Edge;start:number;end:number;lo:number;hi:number;removed:[number,number][]};
+function pointOnRun(run:Run,t:number):Point{
+ const {a,b}=run.edge, f=(t-run.start)/(run.end-run.start);
+ return [a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f,a[2]+(b[2]-a[2])*f];
+}
+function* exteriorRuns(edges:Iterable<Edge>):Generator<void,Edge[]>{
+ const all=[...edges], groups=new Map<string,Run[]>(),runs=new Map<Edge,Run>();
+ let budget=0;
+ for(const edge of all){
+  if(++budget===384){budget=0;yield;}
+  const ax=Math.round(edge.a[0]*2048),az=Math.round(edge.a[2]*2048),
+    bx=Math.round(edge.b[0]*2048),bz=Math.round(edge.b[2]*2048);
+  if(![ax,az,bx,bz].every(Number.isSafeInteger))continue;
+  const dx=bx-ax,dz=bz-az;
+  if(!Number.isSafeInteger(dx)||!Number.isSafeInteger(dz))continue;
+  const g=gridGcd(dx,dz);if(!g)continue;
+  const sign=dx<0||dx===0&&dz<0?-1:1,ux=dx/g*sign,uz=dz/g*sign;
+  const useX=Math.abs(ux)>=Math.abs(uz),start=useX?ax:az,end=useX?bx:bz;
+  const offset=ux*az-uz*ax;
+  if(!Number.isSafeInteger(offset))continue;
+  const key=ux+':'+uz+':'+offset;
+  const run:Run={edge,start,end,lo:Math.min(start,end),hi:Math.max(start,end),removed:[]};
+  runs.set(edge,run);const group=groups.get(key);if(group)group.push(run);else groups.set(key,[run]);
+ }
+ for(const group of groups.values()){
+  if(++budget===384){budget=0;yield;}
+  if(group.length<2)continue;
+  const events=new Map<number,{begin:Run[];end:Run[]}>();
+  const event=(p:number)=>{let e=events.get(p);if(!e)events.set(p,e={begin:[],end:[]});return e;};
+  for(const run of group){
+   if(++budget===384){budget=0;yield;}
+   event(run.lo).begin.push(run);event(run.hi).end.push(run);
+  }
+  const points=[...events.keys()].sort((a,b)=>a-b),active=new Set<Run>();
+  for(let i=0;i+1<points.length;i++){
+   if(++budget===384){budget=0;yield;}
+   const t=points[i],u=points[i+1],e=events.get(t)!;
+   for(const r of e.end)active.delete(r);for(const r of e.begin)active.add(r);
+   // More than two owners are ambiguous, and same-side or vertically
+   // separated edges are not evidence of an internal shared boundary.
+   if(active.size!==2)continue;
+   const [a,b]=active;
+   if(a.edge.bevel||b.edge.bevel||(a.start<a.end)===(b.start<b.end))continue;
+   const matches=(p:number)=>{const v=pointOnRun(a,p),w=pointOnRun(b,p);
+    return Math.abs(v[0]-w[0])<=1e-6&&Math.abs(v[1]-w[1])<=1e-6&&Math.abs(v[2]-w[2])<=1e-6;};
+   if(!matches(t)||!matches(u))continue;
+   a.removed.push([t,u]);b.removed.push([t,u]);
+  }
+ }
+ const output:Edge[]=[];
+ for(const edge of all){
+  if(++budget===384){budget=0;yield;}
+  const r=runs.get(edge);
+  if(!r?.removed.length){output.push(edge);continue;}
+  let at=r.lo;
+  const pieces:[number,number][]=[];
+  for(const [lo,hi] of r.removed){if(lo>at)pieces.push([at,lo]);at=Math.max(at,hi);}
+  if(at<r.hi)pieces.push([at,r.hi]);
+  if(r.start>r.end)pieces.reverse();
+  for(const [lo,hi] of pieces){
+   const a=pointOnRun(r,r.start<r.end?lo:hi),b=pointOnRun(r,r.start<r.end?hi:lo);
+   // The original minimum applies to the authored edge, not to a
+   // newly exposed portion of an originally drawable edge.
+   const keepShortRemainder=Math.hypot(edge.b[0]-edge.a[0],edge.b[2]-edge.a[2])>=.005;
+   output.push({...edge,a,b,keepShortRemainder});
+  }
+ }
+ return output;
+}
 
 /** One edge accumulator per visible paving cell. Keep only the outline of
  * the actual triangles after river, carriageway and terrain clipping. This
@@ -169,15 +246,16 @@ export class CurbBatch {
   }
   *geometry():Generator<void,T.BufferGeometry|undefined>{
     this.vertices.clear();
+    const edges=yield* exteriorRuns(this.edges.values());
     let count=0;
-    for(const edge of this.edges.values())count+=edge.bevel?12:6;
-    if(!count)return;
+    for(const edge of edges)count+=edge.bevel?12:6;
+    if(!count){this.edges.clear();return;}
     const pos=new Float32Array(count*3),uv=new Float32Array(count*2);
     let i=0,budget=0;
-    for(const {a,b,bevel,axis} of this.edges.values()){
+    for(const {a,b,bevel,axis,keepShortRemainder} of edges){
       if(++budget===384){budget=0;yield;}
       const dx=b[0]-a[0],dz=b[2]-a[2],length=Math.hypot(dx,dz);
-      if(length<.005)continue;
+      if(length===0||length<.005&&!keepShortRemainder)continue;
       const nx=-dz/length,nz=dx/length;
       // The front follows the same signed metre coordinate as the top.
       // Recomputing it from a short clipped edge magnifies Float32 noise
