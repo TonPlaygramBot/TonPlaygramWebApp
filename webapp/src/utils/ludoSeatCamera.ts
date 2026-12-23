@@ -192,8 +192,7 @@ export function createLudoSeatCamera(
     },
     isPlayerEye: () => eyesActive && returning >= 1,
     /** The original fixed lens, with the raised seated angle used by Snake.
-     * Keep the modern fit as a reachability guard
-     * and when the player explicitly pinches. */
+     * Keep the modern fit for explicit pinch, unavailable eye and shot return. */
     morning(eye: Vector3 | null, turnTarget: Vector3, look: Look) {
       if (!finite(eye) || !finite(turnTarget) || inShot || returning < 1 ||
           Math.abs(scale - 1) > 1e-6) return false;
@@ -209,12 +208,9 @@ export function createLudoSeatCamera(
       camera.position.y += SNAKE_STYLE_SEAT_LIFT;
       camera.lookAt(aim);
       camera.updateMatrixWorld();
-      if (!look.active && Math.abs(look.yaw) < 0.01 && Math.abs(look.pitch) < 0.01 && dice?.parent) {
-        dice.getWorldPosition(live).project(camera);
-        if (!(Math.abs(live.x) < 0.94 && live.y > -0.72 && live.y < 0.92 && Math.abs(live.z) < 1)) {
-          return false;
-        }
-      }
+      // Match Snake's fixed seated lens. A rolling or remote die may leave the
+      // current sightline; it must not force the whole table to zoom out.
+      // Explicit pinch and overhead still use the rail-fit solver.
       target.copy(aim);
       focus.copy(turnTarget);
       initialized = false;
