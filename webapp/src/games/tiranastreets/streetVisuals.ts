@@ -367,6 +367,14 @@ export class StreetVisuals {
     }
   }
   dispose() {
+    // The city owns these instanced batches, not the source meshes they share.
+    // Three releases their per-instance GPU attributes on InstancedMesh.dispose.
+    for (const {group} of this.tiles) {
+      group.traverse(object => {
+        if (object instanceof T.InstancedMesh) object.dispose();
+      });
+    }
+    this.tiles.length = 0;
     this.signs.dispose();
     this.textures.forEach((t) => t.dispose());
     this.phaseMaterials.forEach((m) => m.dispose());
