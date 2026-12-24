@@ -103,3 +103,70 @@ export function createBilliardsGuideMemo() {
     clear() { key = null; value = undefined; }
   };
 }
+
+/** Only admit isolated direct contacts on the inner cloth. The existing
+ * general guide remains responsible for rails, jaws, cluster and break cases. */
+export function canUseFixedTargetGuide({
+  cue, target, balls, radius, speed, railLimitX, railLimitY
+}) {
+  if (!cue?.active || !target?.active || !cue.pos || !target.pos || !Array.isArray(balls) ||
+      !balls.includes(cue) || !balls.includes(target) ||
+      !(radius>0) || !(speed>0) || !Number.isFinite(railLimitX) || !Number.isFinite(railLimitY)) return false;
+  const a=cue.pos,b=target.pos;
+  // Full half-tick overshoot + short post-contact chord on either side.
+  const wallMargin=4*radius+speed*.5;
+  const inside=p=>Math.abs(p.x)<railLimitX-wallMargin && Math.abs(p.y)<railLimitY-wallMargin;
+  if(!inside(a)||!inside(b))return false;
+  const dx=b.x-a.x,dy=b.y-a.y,len2=dx*dx+dy*dy;
+  if(len2<=4*radius*radius)return false;
+  const clearance=5*radius+speed*.5;
+  for(const ball of balls){
+    if(!ball?.active||ball===cue||ball===target)continue;
+    const p=ball.pos;
+    if(!p||!Number.isFinite(p.x)||!Number.isFinite(p.y))return false;
+    const t=Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/len2));
+    if(Math.hypot(p.x-a.x-t*dx,p.y-a.y-t*dy)<=clearance)return false;
+  }
+  return true;
+}
+
+/** Visual-only prediction for the fixed 120Hz Snooker clock. The actual
+ * scene's detached-ball motion callback supplies velocity and position for
+ * each half-tick (including stop/rolling behavior). Unlike the geometric
+ * aiming ray, the outgoing lines must use the discrete contact normal. */
+export function billiardsFixedTargetGuide({
+  incoming, spin, speed, radius, targetOffset, restitution, ballFriction,
+  contactEpsilon, stepMotion, maxSteps=2048, traceSteps=60
+}) {
+  const forward=unit(incoming);
+  if (mag(forward)<1e-8 || !(speed>0) || !(radius>0) ||
+      !targetOffset || !Number.isFinite(targetOffset.x) || !Number.isFinite(targetOffset.y) ||
+      typeof stepMotion !== 'function') return null;
+  const initial=resolvePoolRoyalCueStrike({spin,direction:forward,speed,radius});
+  let state={...initial,position:{x:0,y:0}};
+  const contactRadius=2*radius+contactEpsilon;
+  const centerProjection=dot(targetOffset,forward);
+  let response=null, steps=0;
+  for(;steps<maxSteps;steps++) {
+    state=stepMotion(state);
+    const offset={x:targetOffset.x-state.position.x,y:targetOffset.y-state.position.y};
+    if(mag(offset)<=contactRadius) {
+      response=predictPoolRoyalImpact(state,unit(offset),radius,restitution,ballFriction);
+      break;
+    }
+    // This selected target cannot be hit after the planar path passes its
+    // center. Suppress outgoing guides rather than claim a ghost collision.
+    if(dot(state.position,forward)>centerProjection || mag(state.velocity)===0) break;
+  }
+  if(!response) return null;
+  const trace=post=>{
+    let s={...post,position:{x:0,y:0}};
+    for(let i=0;i<traceSteps;i++){
+      s=stepMotion(s);
+      if(mag(s.position)>=radius*2)break;
+    }
+    return {direction:unit(s.position),strength:Math.min(1,mag(s.position)/(radius*2))};
+  };
+  return {cue:trace(response.cue),object:trace(response.object),contactCue:response.cue,
+    contactObject:response.object,approachSteps:steps+1};
+}
