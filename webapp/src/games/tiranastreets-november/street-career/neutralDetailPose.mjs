@@ -7,6 +7,28 @@ export function neutralDetailTravel(animation,n,speed,travel,dt,discontinuity){
  const blend=T.MathUtils.damp(animation.walkBlend,clamp(speed/.8,0,1),14,dt);
  return Number.isFinite(blend)?travel/Math.max(.5,blend):travel;
 }
+// Consolidate only exact, private palettes. Three updates each distinct
+// skeleton once per render frame; the imported scene and other actors keep
+// their own skeletons. Mesh bind matrices, morphs, geometry and materials stay.
+export function shareNeutralSkeletonPalettes(model,source){
+ const sourcePalettes=new Set(),privateBones=new Set(),meshes=[];
+ source.traverse(o=>{if(o.isSkinnedMesh)sourcePalettes.add(o.skeleton);});
+ model.traverse(o=>{if(o.isBone)privateBones.add(o);if(o.isSkinnedMesh)meshes.push(o);});
+ const palettes=[],retired=new Set();
+ for(const mesh of meshes){
+  const s=mesh.skeleton;
+  if(!s||sourcePalettes.has(s)||s.boneTexture||!s.bones.length||
+     s.boneInverses.length!==s.bones.length||s.bones.some(b=>!privateBones.has(b)))continue;
+  const existing=palettes.find(p=>p.bones.length===s.bones.length&&
+    p.bones.every((b,i)=>b===s.bones[i]&&p.boneInverses[i].equals(s.boneInverses[i])));
+  if(!existing){palettes.push(s);continue;}
+  if(existing!==s){mesh.skeleton=existing;retired.add(s);}
+ }
+ const retained=new Set(meshes.map(m=>m.skeleton));
+ for(const s of retired)if(!retained.has(s))s.dispose();
+ return retained.size;
+}
+
 export class NeutralDetailPose{
  constructor(root,normalizer,model,bones,profile=NEUTRAL_DETAIL_PROFILES[0]){
   if(!verifyNeutralDetailRig(model,profile))throw Error('Pinned civilian rig mismatch');

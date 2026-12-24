@@ -23,6 +23,44 @@ function validScooterDetail(scene:T.Group,rigs:RollingWheel[]){
   box.min.distanceTo(new T.Vector3(-.472,-.03,-.98))<eps&&
   box.max.distanceTo(new T.Vector3(.472,1.302,.98))<eps;
 }
+/** Subtle repeatable micrograin for the original nearby scooter upholstery.
+ * The GLB has no UVs or images. Add one linear normal map and UV attribute
+ * only to the verified body-leather mesh; leave positions and wheel rig intact. */
+function prepareScooterUpholstery(root:T.Group){
+ let applied=0;
+ root.traverse(o=>{
+  if(!(o instanceof T.Mesh)||o.name!=='body-leather'||Array.isArray(o.material))return;
+  const material=o.material,geometry=o.geometry,p=geometry.getAttribute('position');
+  if(!(material instanceof T.MeshStandardMaterial)||material.name!=='Charcoal vinyl seat'||
+      material.normalMap||!p||p.count!==288||geometry.getAttribute('uv'))return;
+  const uv=new Float32Array(p.count*2),tile=.064;
+  for(let i=0;i<p.count;i++){uv[2*i]=p.getX(i)/tile;uv[2*i+1]=(p.getZ(i)+.35*p.getY(i))/tile;}
+  geometry.setAttribute('uv',new T.BufferAttribute(uv,2));
+  const n=128,mask=n-1,heights=new Float32Array(n*n),pixels=new Uint8Array(n*n*4);
+  let seed=0x53656174;
+  for(let i=0;i<heights.length;i++){seed=(Math.imul(seed,1664525)+1013904223)>>>0;heights[i]=seed/4294967296;}
+  function h(x:number,y:number){return heights[((y&mask)*n+(x&mask))];}
+  for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+   // Periodic central differences with peripheral samples avoid hard specks.
+   const dx=(h(x+1,y)-h(x-1,y))*.35+
+     (h(x+1,y+1)+h(x+1,y-1)-h(x-1,y+1)-h(x-1,y-1))*.15;
+   const dy=(h(x,y+1)-h(x,y-1))*.35+
+     (h(x+1,y+1)+h(x-1,y+1)-h(x+1,y-1)-h(x-1,y-1))*.15;
+   const inv=1/Math.hypot(dx,dy,1),i=4*(y*n+x);
+   pixels[i]=Math.round(127.5*(1-dx*inv));
+   pixels[i+1]=Math.round(127.5*(1-dy*inv));
+   pixels[i+2]=Math.round(127.5*(1+inv));pixels[i+3]=255;
+  }
+  const normal=new T.DataTexture(pixels,n,n,T.RGBAFormat);
+  normal.name='TPG scooter upholstery micrograin';
+  normal.colorSpace=T.NoColorSpace;normal.wrapS=normal.wrapT=T.RepeatWrapping;
+  normal.magFilter=T.LinearFilter;normal.minFilter=T.LinearMipmapLinearFilter;
+  normal.generateMipmaps=true;normal.anisotropy=4;normal.needsUpdate=true;
+  material.normalMap=normal;material.normalScale.set(.32,.32);material.needsUpdate=true;
+  applied++;
+ });
+ return applied;
+}
 /** Shared wheel geometry with a lightweight fallback for battery mode. */
 export class BikeVisuals{
  readonly group=new T.Group();readonly errors=new Map<string,string>();
@@ -45,7 +83,9 @@ export class BikeVisuals{
    // The scooter and motorcycle exports place their axle below the tire
    // radius. Raise the complete model so the rubber does not enter the road.
    scene.userData.groundOffset=Math.max(0,-new T.Box3().setFromObject(scene).min.y);
-   scene.traverse(o=>{if(o instanceof T.Mesh){o.castShadow=true;o.receiveShadow=true;}});this.sources.set(id,scene);
+   scene.traverse(o=>{if(o instanceof T.Mesh){o.castShadow=true;o.receiveShadow=true;}});
+   if(id===SCOOTER_DETAIL)prepareScooterUpholstery(scene);
+   this.sources.set(id,scene);
   }catch(e){if(!this.dead)this.errors.set(id,String(e));}finally{this.pending.delete(id);}
  }
  update(entries:readonly Rider[],viewer:{x:number;z:number},dt:number,battery=false,scooterRiderReady=false){
