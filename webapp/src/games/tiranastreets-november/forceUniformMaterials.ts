@@ -40,6 +40,27 @@ export function prepareForceUniform(root: T.Object3D, id: string) {
   const navy = [...materials].find(material => material.name === 'Woven navy uniform');
   const originals = new Map([...materials].map(material => [material, material.color.clone()]));
 
+  // Keep the authored woven normal/roughness maps: no extra texture or
+  // vertex stream. Restrict this finish to the existing explicit fabric slots.
+  for (const material of materials) {
+    if (material.name !== 'Woven navy uniform' && material.name !== 'Shqiponjat red fabric' && material.name !== 'Ballistic nylon') continue;
+    material.metalness = 0;
+    // Mapped roughness remains authored. A high scalar keeps flat legacy
+    // color-only cloth from looking like varnished plastic.
+    if (!material.roughnessMap) material.roughness = Math.max(.82, material.roughness);
+    if (material.normalMap && material.userData.tpgForceClothRelief !== 1) {
+      // The material marker survives Three.js clones and prevents shared cloth
+      // from receiving the same enhancement again through another root.
+      // Strengthen subtle authored fabric relief without introducing texture
+      // detail that is not present, or overriding an intentional zero scale.
+      const relief = (value: number) => Math.sign(value) * Math.min(.75, Math.abs(value) * 4 / 3);
+      material.normalScale.x = relief(material.normalScale.x);
+      material.normalScale.y = relief(material.normalScale.y);
+      material.userData.tpgForceClothRelief = 1;
+    }
+    material.needsUpdate = true;
+  }
+
   for (const material of materials) {
     // These slots are lettering and its backing on the people only. They were
     // exported as metallic vehicle paint, which made the name strips glint.
