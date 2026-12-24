@@ -13,6 +13,8 @@ import {facadeEdges} from '../tirana-city-source/sourceCore.mjs';
 import {colorCentralFacade} from '../tirana-neighbourhood/districtFacadeTint';
 import {isTorreDrinExterior,tintTorreDrinWalls,torreDrinUpperPanes} from './torreDrinUpperVisual.mjs';
 import {centralAnonymousRoofEligible,partitionCentralAnonymousRoof} from './centralAnonymousRoofs.mjs';
+import {centralReliefPalette,markCentralRelief} from './centralReliefGrid.mjs';
+import {installCentralRelief} from './centralReliefMaterial';
 import {DEDICATED_ACCESS_BUILDING_IDS} from '../tiranastreets/shared/rooftopSiteConfig.mjs';
 import {StreetBasketVisuals} from './streetBasketVisuals.mjs';
 import {aliDemiFurnitureVisible, buildAliDemiFurniture} from './aliDemiFurniture.mjs';
@@ -135,6 +137,7 @@ export class CityRenderer {
   readonly atmosphere: CinematicAtmosphere;
   protected readonly streetGlassWeather={value:new THREE.Vector2()};
   private surfaceMaterials=new EnvironmentMaterials(true, true);
+  private readonly centralReliefQuality={value:0};
   private readonly baseParkMeshes:{mesh:THREE.Mesh;outline:number[][]}[]=[];
   private root: HTMLDivElement;
   private clock = 0;
@@ -441,6 +444,14 @@ export class CityRenderer {
       const roofEligible=!dedicated&&!cladding&&!DETAIL_IDS.has(b.id)&&!AGED_HOUSING_IDS.has(String(b.id))&&
         !INSTITUTION_BUILDING_IDS.has(String(b.id))&&!REAL_STOREFRONT_BUILDING_IDS.has(String(b.id))&&
         !DEDICATED_ACCESS_BUILDING_IDS.has(String(b.id))&&centralAnonymousRoofEligible(b,archetype);
+      // Use the very same existing generic window rows. No relief on named,
+      // reviewed, dedicated, replacement or scaled detail shells.
+      let centralReliefRows:number[]|undefined;
+      if(!this.sceneryOnly&&key==='city'&&centralReliefPalette(paletteIndex)){
+        const halfH=archetype?.halfHeight??.64;
+        centralReliefRows=roofEligible?upperWindowCentres(b,4,b.h-Math.max(1,halfH+.2),3.3):undefined;
+        markCentralRelief(THREE,geo,b,archetype,centralReliefRows??[],halfH,roofEligible);
+      }
       const cap=roofEligible?partitionCentralAnonymousRoof(THREE,geo):null;
       if(cap){buckets.get(key)!.geos[paletteIndex].push(cap.shell);anonymousRoofGeos.push(cap.roof);geo.dispose();}
       else buckets.get(key)!.geos[paletteIndex].push(geo);
@@ -448,7 +459,7 @@ export class CityRenderer {
       if (AGED_HOUSING_IDS.has(String(b.id))) continue;
       const frontage = archetype;
       const halfH=frontage?.halfHeight??(frontage?.id==='blloku'?.85:.64);
-      const centres=upperWindowCentres(b,4,b.h-Math.max(1,halfH+.2),3.3);
+      const centres=centralReliefRows??upperWindowCentres(b,4,b.h-Math.max(1,halfH+.2),3.3);
       if (frontage) {
         // Replace painted-looking continuous ribbons on these walls, using the
         // same existing glass batch. Only two triangles per outward-facing bay.
@@ -508,6 +519,7 @@ export class CityRenderer {
         if(i===BLLOKU_FRONTAGE_PALETTE)installBllokuFrontage(material);
         if(i===COKO_FRONTAGE_PALETTE)installCokoFrontage(material);
         if(samiLanaPalette(i))installSamiLana(material);
+        if(!this.sceneryOnly&&key==='city'&&centralReliefPalette(i))installCentralRelief(material,this.centralReliefQuality);
         this.shellMaterials.push(material);
         if (key === "city" && geos.length) this.soloBackgroundMaterials[i] = material;
         const mesh = this.merged(geos, material, bucket.group);
@@ -1077,6 +1089,7 @@ export class CityRenderer {
   }
   private applyGraphics(preset: GraphicsPreset) {
     this.quality = preset;
+    this.centralReliefQuality.value=!this.sceneryOnly&&preset!=='battery'?1:0;
     const profile = GRAPHICS_PROFILES[preset];
     this.renderer.shadowMap.enabled = profile.shadows;
     if(this.sunlight.shadow.mapSize.x !== profile.shadowSize) {
