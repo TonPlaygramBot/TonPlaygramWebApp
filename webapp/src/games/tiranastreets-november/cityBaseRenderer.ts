@@ -11,6 +11,7 @@ import {cityFacadeCharacter} from '../tirana-neighbourhood/districtFacadeCharact
 import {windowBayDimensions} from '../tirana-neighbourhood/wallWindows.mjs';
 import {facadeEdges} from '../tirana-city-source/sourceCore.mjs';
 import {colorCentralFacade} from '../tirana-neighbourhood/districtFacadeTint';
+import {isTorreDrinExterior,tintTorreDrinWalls,torreDrinUpperPanes} from './torreDrinUpperVisual.mjs';
 import {StreetBasketVisuals} from './streetBasketVisuals.mjs';
 import {aliDemiFurnitureVisible, buildAliDemiFurniture} from './aliDemiFurniture.mjs';
 import { addClockPortalPhoto } from './clockPortalPhoto';
@@ -386,6 +387,7 @@ export class CityRenderer {
         cz = b.p.reduce((s, p) => s + p[1], 0) / b.p.length;
       // Eight city shell draws are cheaper on phones than hundreds of tiny chunks.
       const dedicated=ECONOMY_BUILDING_IDS.has(String(b.id));
+      const drinExterior=!dedicated&&isTorreDrinExterior(b);
       const key = dedicated ? String(b.id) : "city";
       if (!buckets.has(key)) {
         const group = new THREE.Group();
@@ -425,6 +427,7 @@ export class CityRenderer {
       }
       const paletteIndex = Number(b.id) % colors.length;
       colorCentralFacade(geo, b, colors[paletteIndex]);
+      if(drinExterior)tintTorreDrinWalls(b,geo);
       if(paletteIndex===BLLOKU_FRONTAGE_PALETTE)markBllokuFrontage(geo,b);
       if(paletteIndex===COKO_FRONTAGE_PALETTE)markCokoFrontage(geo,b);
       if(samiLanaPalette(paletteIndex))markSamiLana(geo,b);
@@ -466,6 +469,11 @@ export class CityRenderer {
         }
         continue;
       }
+      // Optional original upper façade treatment: same shell and glass batch.
+      // Fail closed to all previous ribbons if the reviewed identity changes.
+      const drin=drinExterior?torreDrinUpperPanes(THREE,b,facadeEdges(b.p),centres):null;
+      if(drin)windowGeos.push(drin.geometry);
+      const ribbonCentres=drin?.lowerCentres??centres;
       // Window ribbons follow actual facades; geometry is merged, not thousands of draw calls.
       for (let i = 0; i < b.p.length; i++) {
         const a = b.p[i],
@@ -474,7 +482,7 @@ export class CityRenderer {
           dz = c[1] - a[1],
           length = Math.hypot(dx, dz);
         if (length < 6 || length > 120) continue;
-        for (const y of centres) {
+        for (const y of ribbonCentres) {
           const g = new THREE.BoxGeometry(Math.max(1, length - 2), 1.25, 0.16);
           g.setAttribute('uv',new THREE.Uint8BufferAttribute(g.getAttribute('uv').array,2));
           g.setAttribute('cityBay',new THREE.Uint8BufferAttribute(new Uint8Array(g.getAttribute('position').count),1));
