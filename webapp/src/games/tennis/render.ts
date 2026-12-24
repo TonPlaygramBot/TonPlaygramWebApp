@@ -26,6 +26,7 @@ import { reviewBall, CENTRE_LINE_HALF } from '../../../../shared/tennis/court';
 import { BallProjection, playerCamera, fingerDirection, tapPlacement, type CameraView } from './camera';
 import { drillTarget } from './career';
 import { BallVisualMotion, visibleBallFloor } from './ballVisualMotion';
+import { placeHeldServeBall } from './heldServeBall';
 import { createTennisBall } from './ballFelt';
 
 export const decode = (data: string) =>
@@ -782,16 +783,9 @@ export class TennisRenderer {
     // Keep the held ball visible beside the body, then converge on the
     // simulation's toss before the racket contacts it.
     this.ball.position.x -= side(s.score.server)*holdOffset(s);
-    const palm = this.actors[s.score.server]?.rig?.servePalm;
-    if (palm && (s.phase === 'serve' || s.phase === 'toss')) {
-      const grip = s.phase === 'serve' ? 1 :
-        1-THREE.MathUtils.smoothstep(s.time-s.phaseAt,.04,.15);
-      if (grip>0) {
-        const held = this.renderPosition.copy(palm.center).addScaledVector(
-          palm.normal,BALL_RADIUS*this.ball.scale.x+.048);
-        this.ball.position.lerp(held,grip);
-      }
-    }
+    const server = this.actors[s.score.server];
+    placeHeldServeBall(this.ball.position,this.renderPosition,server?.rig?.servePalm,
+      server?.asset,this.ball.scale.x,s);
     this.ballMotion.turn(this.ball, s);
     const shown = this.ball.position;
     this.ballShadow.position.set(shown.x, 0.045, shown.z);
