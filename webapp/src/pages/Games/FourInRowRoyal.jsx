@@ -5,7 +5,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { createArenaArmchair, createArenaTable } from '../../games/shared/arenaLoungeFurniture.mjs';
-import { createMoldedTokenGeometry, createChamferedBoardFaceGeometry, createRoundedBoardFrameGeometry, createBoardHoleRims } from '../../games/fourinrow/boardVisuals.mjs';
+import { createMoldedTokenGeometry, createChamferedBoardFaceGeometry, createRoundedBoardFrameGeometry, createBoardHoleRims, createGroundedBoardSupport } from '../../games/fourinrow/boardVisuals.mjs';
 import { installTonPlayGramArena } from '../../games/shared/tonPlayGramArena.js';
 import { duelReadout } from '../../games/shared/arenaReadout.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -106,7 +106,6 @@ const TABLE_HEIGHT =
 const CHAIR_DISTANCE = TABLE_RADIUS + 0.025 + (TABLE_HEIGHT / 0.76) * 0.08;
 const BOARD_TABLE_CLEARANCE = 0.015 * BOARD_AND_CHIPS_SCALE;
 const BOARD_VERTICAL_LIFT = 0.06 * BOARD_AND_CHIPS_SCALE;
-const BOARD_BASE_THICKNESS = 0.12 * BOARD_AND_CHIPS_SCALE;
 const BOARD_FRAME_THICKNESS = 0.12 * BOARD_AND_CHIPS_SCALE;
 const BOARD_FACE_THICKNESS = 0.028 * BOARD_AND_CHIPS_SCALE;
 const BOARD_SLOT_GAP = 0.15 * BOARD_AND_CHIPS_SCALE;
@@ -907,7 +906,6 @@ export default function FourInRowRoyal() {
     applyWoodFinish(trimMat, selectedBoardFrameFinish, 'frame', { x: 1, y: 1 });
 
     const boardThickness = BOARD_FACE_THICKNESS;
-    const boardBaseY = boardBottomY - BOARD_BASE_THICKNESS / 2;
     const boardShape = new THREE.Shape();
     boardShape.moveTo(-boardWidth / 2, -boardHeight / 2);
     boardShape.lineTo(boardWidth / 2, -boardHeight / 2);
@@ -971,65 +969,15 @@ export default function FourInRowRoyal() {
     topBackRail.position.z = -topFrontRail.position.z;
     boardGroup.add(topFrontRail, topBackRail);
 
-    const bottomRail = new THREE.Mesh(
-      createRoundedBoardFrameGeometry(
-        boardWidth + frameSideWidth * 2,
-        BOARD_FRAME_THICKNESS,
-        BOARD_FRAME_DEPTH
-      ),
-      railMat
-    );
-    bottomRail.position.set(
-      0,
-      boardCenterY - boardHeight / 2 - BOARD_FRAME_THICKNESS / 2,
-      BOARD_FRAME_CENTER_Z
-    );
-    boardGroup.add(bottomRail);
-
-    const sideOffset = boardWidth / 2 + frameSideWidth / 2;
-    const leftRail = new THREE.Mesh(
-      createRoundedBoardFrameGeometry(
-        frameSideWidth,
-        boardHeight + BOARD_FRAME_THICKNESS * 2,
-        BOARD_FRAME_DEPTH
-      ),
-      railMat
-    );
-    leftRail.position.set(-sideOffset, boardCenterY, BOARD_FRAME_CENTER_Z);
-    const rightRail = leftRail.clone();
-    rightRail.position.x = sideOffset;
-    boardGroup.add(leftRail, rightRail);
-
-    const legHeight = boardHeight * 0.66;
-    const legY = boardBaseY - legHeight / 2 - 0.02 * BOARD_AND_CHIPS_SCALE;
-    const legLeft = new THREE.Mesh(
-      createRoundedBoardFrameGeometry(
-        0.16 * BOARD_AND_CHIPS_SCALE,
-        legHeight,
-        0.2 * BOARD_AND_CHIPS_SCALE
-      ),
-      trimMat
-    );
-    legLeft.position.set(-sideOffset, legY, BOARD_FRAME_CENTER_Z);
-    const legRight = legLeft.clone();
-    legRight.position.x = sideOffset;
-    boardGroup.add(legLeft, legRight);
-
-    const footY = TABLE_HEIGHT + 0.02 * BOARD_AND_CHIPS_SCALE;
-    const footGeo = createRoundedBoardFrameGeometry(
-      0.54 * BOARD_AND_CHIPS_SCALE,
-      0.16 * BOARD_AND_CHIPS_SCALE,
-      0.28 * BOARD_AND_CHIPS_SCALE
-    );
-    const leftFoot = new THREE.Mesh(footGeo, railMat);
-    leftFoot.position.set(
-      -sideOffset - 0.04 * BOARD_AND_CHIPS_SCALE,
-      footY,
-      BOARD_FRAME_CENTER_Z
-    );
-    const rightFoot = leftFoot.clone();
-    rightFoot.position.x = sideOffset + 0.04 * BOARD_AND_CHIPS_SCALE;
-    boardGroup.add(leftFoot, rightFoot);
+    // Ground the display on the same authored tabletop as the reserve
+    // discs. The board playfield, top entry rail and cell centers stay put.
+    const boardSupport = createGroundedBoardSupport({
+      boardWidth, boardHeight, boardBottomY, tableHeight: TABLE_HEIGHT,
+      frameThickness: BOARD_FRAME_THICKNESS, sideWidth: frameSideWidth,
+      frameDepth: BOARD_FRAME_DEPTH, visualScale: BOARD_AND_CHIPS_SCALE,
+      railMaterial: railMat, soleMaterial: trimMat
+    });
+    boardGroup.add(boardSupport.group);
 
     // Keep the board and frame facing the player at the default start camera.
     boardGroup.rotation.y = 0;
@@ -1234,6 +1182,7 @@ export default function FourInRowRoyal() {
       tableFurnitureRef.current = null;
       chairMeshesRef.current = [];
       controls.dispose();
+      boardSupport.dispose();
       holeRims.dispose();
       holeRimGeo.dispose();
       holeRimMat.dispose();
