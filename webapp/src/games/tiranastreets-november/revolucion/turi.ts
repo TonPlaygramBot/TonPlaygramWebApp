@@ -62,11 +62,20 @@ function attachGear(model: THREE.Group, bones: Map<string, THREE.Bone>, original
   gear.vest.rotation.x = original ? -.11 : -.09;
   fit(gear.vest, bones.get('spine1')!, original ? 1.306 : 1.278, original ? -.037 : -.012);
   function wear(equipped: Record<keyof typeof gear, boolean>, rinsing=false) {
-    gear.motorbike.visible = equipped.motorbike;
-    gear.mask.visible = equipped.mask && !equipped.motorbike;
-    gear.goggles.visible = !rinsing && equipped.goggles && !equipped.motorbike;
-    gear.helmet.visible = equipped.helmet && !equipped.motorbike;
+    // Full-face motorbike shell owns the complete head silhouette while worn.
+    // Keep equipment state intact so selected accessories are restored visually
+    // when the shell is no longer equipped. The vest is never affected.
+    const fullFace = equipped.motorbike === true;
     gear.vest.visible = equipped.vest;
+    gear.motorbike.visible = fullFace;
+    gear.mask.visible = false;
+    gear.goggles.visible = false;
+    gear.helmet.visible = false;
+    if (!fullFace) {
+      gear.mask.visible = equipped.mask;
+      gear.goggles.visible = !rinsing && equipped.goggles;
+      gear.helmet.visible = equipped.helmet;
+    }
   }
   return { wear, displayModels };
 }
