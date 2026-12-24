@@ -16,7 +16,7 @@ import {royaleOpponentPose,type HeldDisplayPose} from './royaleHeldMotion.mjs';
 import {HumanoidAnimation} from './humanoidAnimation.mjs';
 import {humanoidBones} from './humanoidRig.mjs';
 import {NeutralDetailReservation,neutralDetailProfileForUrl,neutralCivilianPose,verifyNeutralDetailBytes,verifyNeutralDetailRig} from './neutralDetailRoster.mjs';
-import {NeutralDetailPose,neutralDetailTravel} from './neutralDetailPose.mjs';
+import {NeutralDetailPose,neutralDetailTravel,shareNeutralSkeletonPalettes} from './neutralDetailPose.mjs';
 import {prepareHumanMaterials} from './humanMaterials.mjs';
 
 type Actor={neutralDetail?:NeutralDetailPose;releaseKit?:()=>void;root:T.Group;model:T.Object3D;asset:string;role:string;animation:HumanoidAnimation;gaitSpeed:number;royaleCrouch:number;royaleStanceOffset:number;weightTransfer:{pitch:number;roll:number};poseTime:number;heldAim?:number;heldId?:string;placed:boolean;shadow:boolean;deathAt?:number;label:T.Sprite};
@@ -141,6 +141,7 @@ export class SharedHumans {
     }
     const detailProfile=neutralDetailProfileForUrl(asset.url);
     const neutralDetail=detailProfile?new NeutralDetailPose(root,normalizer,model,bones,detailProfile):undefined;
+    if(neutralDetail)shareNeutralSkeletonPalettes(model,g.scene);
     const actor:Actor={neutralDetail,root,model,asset:asset.id,role,animation:new HumanoidAnimation(root,model,g.animations,detailProfile?.visualSeed??stableActorHash(n.id)),gaitSpeed:0,royaleCrouch:0,royaleStanceOffset:.06,weightTransfer:{pitch:0,roll:0},poseTime:0,placed:false,shadow:true,label};
     if(n.kind==='royale-opponent'){
       const seed=stableActorHash(n.id);

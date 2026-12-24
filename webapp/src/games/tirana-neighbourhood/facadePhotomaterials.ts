@@ -110,7 +110,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
   const plasterReady={value:0};
   const oldCompile = material.onBeforeCompile;
   const oldKey = material.customProgramCacheKey;
-  material.customProgramCacheKey = () => oldKey.call(material) + ':civilian-facade-response-bays-v24:' + Number(reviewedPaintResponse) + ':' + modeledGlass + (coatingSupported?':licensed-coating-macro-v1':'');
+  material.customProgramCacheKey = () => oldKey.call(material) + ':civilian-facade-response-bays-v25:' + Number(reviewedPaintResponse) + ':' + modeledGlass + (coatingSupported?':licensed-coating-macro-v1':'');
   material.onBeforeCompile = (shader, renderer) => {
     const ordinaryCoatingMacro=coatingSupported;
     const upperReliefSource=ordinaryCoatingMacro?upperWallReliefGLSL
@@ -246,6 +246,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
         vec3 projectedLight = vec3(0.);
         float projectedGlaze = 0.;
         float wallCoverage = 0.;
+        ${reviewedPaintResponse?'float ordinaryLowRiseReliefHeight=0.; float ordinaryLowRiseReliefMask=0.;':''}
         ${ordinaryCoatingMacro?'float coatingAccentMask=0.;':''}
         bool roomsOn = totalEmissiveRadiance.r > 0.;
         // Window lines soften before they become smaller than a pixel.
@@ -301,6 +302,12 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
           if(packedFinish>=256. && closeDetail>0. && coverage<1.) {
             vec3 masonry = lowRiseRelief(diffuseColor.rgb,vCityWindow.xy,vCityFacade.w,vCityWindowSize,aa,mod(finish,16.));
             diffuseColor.rgb = mix(diffuseColor.rgb,masonry,closeDetail*(1.-coverage));
+            ${reviewedPaintResponse?`// Existing ordinary class flag and both authorized plaster maps
+            // must be ready. Glass/door/roof/reviewed/office/legacy stay exact.
+            if(useOrdinaryPlaster && (abs(sourceFinish-4.)<.5 || abs(sourceFinish-6.)<.5)){
+              ordinaryLowRiseReliefHeight=ordinaryLowRiseHeight(vCityWindow.xy,vCityFacade.w,vCityWindowSize,aa,mod(finish,16.))*closeDetail;
+              ordinaryLowRiseReliefMask=closeDetail*(1.-smoothstep(.001,.10,coverage));
+            }` :''}
           } else if(streetBase && closeDetail>0. && coverage<1.) {
             // Only the existing protected-exclusion ordinary-plaster packed
             // flag receives the subpixel mortar filter, independent of map readiness.
@@ -413,6 +420,19 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
         if (taggedExterior) normal = surfaceNormal;
         else if (projectedPane > 0.) normal = normalize(mix(normal,surfaceNormal,projectedPane));
         vec3 q0 = dFdx(-vViewPosition), q1 = dFdy(-vViewPosition);
+        ${reviewedPaintResponse?`// Evaluate derivatives outside varying control flow to keep
+        // neighbouring GL fragments coherent. The scalar height is zero
+        // on all nonordinary/uncoded and fallback surfaces.
+        vec2 ordinaryLowRiseD = vec2(dFdx(ordinaryLowRiseReliefHeight),dFdy(ordinaryLowRiseReliefHeight));
+        if (ordinaryLowRiseReliefMask>.001 && projectedPane<.001) {
+          vec3 r1=cross(q1,surfaceNormal), r2=cross(surfaceNormal,q0);
+          float det=dot(q0,r1);
+          if(abs(det)>1e-10){
+            vec3 gradient=sign(det)*(r1*ordinaryLowRiseD.x+r2*ordinaryLowRiseD.y)/abs(det);
+            gradient*=min(1.,.45/max(length(gradient),1e-8));
+            normal=normalize(normal-gradient*ordinaryLowRiseReliefMask);
+          }
+        }` :''}
         if (responseWeight > 0.0) {
           vec3 q1Perp = cross(q1, normal), q0Perp = cross(normal, q0);
           vec3 u = q1Perp * uvDx.x + q0Perp * uvDy.x;
