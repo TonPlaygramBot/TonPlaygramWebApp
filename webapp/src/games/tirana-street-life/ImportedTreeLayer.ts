@@ -5,6 +5,24 @@ import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {updateActiveTreeInstances} from './DistantBroadleafLayer';
 import {disposeWeaponResources} from '../tiranastreets/weaponModelResources';
 
+/** Source photo leaves have black RGB outside their alpha cutouts. Recover
+ * the colour lost by mip filtering only when minified; preserve opaque
+ * texels, base-level colour, alpha, depth, normals and all existing maps. */
+export function preserveImportedLeafMipColour(material:T.MeshStandardMaterial){
+ const before=material.onBeforeCompile,key=material.customProgramCacheKey();
+ const sample=T.ShaderChunk.map_fragment.replace('diffuseColor *= sampledDiffuseColor;',`
+  vec2 leafPixels=vec2(textureSize(map,0));
+  float leafFootprint=max(length(dFdx(vMapUv)*leafPixels),length(dFdy(vMapUv)*leafPixels));
+  float leafRecovery=.8*smoothstep(1.,2.,leafFootprint);
+  sampledDiffuseColor.rgb*=mix(1.,1./max(.45,sampledDiffuseColor.a),leafRecovery);
+  diffuseColor *= sampledDiffuseColor;`);
+ material.onBeforeCompile=(shader,renderer)=>{
+  before.call(material,shader,renderer);
+  shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',sample);
+ };
+ material.customProgramCacheKey=()=>key+':tirana-imported-leaf-mip-v1';
+}
+
 export type ImportedTree = {x:number; y?:number; z:number; height:number; crown:number; seed:number; shape:string; zone?:string; tint?:T.Color};
 type SourceLoader = () => Promise<T.Group>;
 /** Close-range glTF canopy. Keep every original mesh/material/UV attribute, with
@@ -60,6 +78,7 @@ export class ImportedTreeLayer {
    if(!foot.isEmpty())foot.getCenter(center);
    this.normalizer.makeScale(1/diameter,1/size.y,1/diameter).multiply(new T.Matrix4().makeTranslation(-center.x,-bounds.min.y,-center.z));
    const litMaterials=new Set<T.MeshStandardMaterial>();
+   const mipMaterials=new Set<T.MeshStandardMaterial>();
    for(const part of parts){
     const mesh=new T.InstancedMesh(part.geometry,part.material,this.capacity);
     const material=part.material;
@@ -77,6 +96,9 @@ export class ImportedTreeLayer {
       material.map=this.planeDetails.twig;
       lightLeafCards(material);
       foldLeafCards(part.geometry,diameter,size.y);
+     }
+     if(material.name==='island_tree_02_leaves'&&material.alphaTest>0&&material.map&&!mipMaterials.has(material)){
+      preserveImportedLeafMipColour(material);mipMaterials.add(material);
      }
      if(this.leafLight)litMaterials.add(material);
     }
