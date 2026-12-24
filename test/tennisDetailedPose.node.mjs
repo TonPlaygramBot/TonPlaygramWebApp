@@ -10,9 +10,10 @@ export {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 export * as ath from './athlete';
 export * as eng from './engine';
 export * as eq from '../shared/racketEquipment';
-export {DETAILED_TENNIS_FIT} from './detailedLocalActor.mjs';
+export {DETAILED_TENNIS_FIT,DETAILED_TENNIS_ID} from './detailedLocalActor.mjs';
+export {placeHeldServeBall} from './heldServeBall';
 `,resolveDir:new URL('../webapp/src/games/tennis/',import.meta.url).pathname},bundle:true,write:false,platform:'node',format:'esm'});
-const {T,GLTFLoader,ath,eng,eq,DETAILED_TENNIS_FIT}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].text).toString('base64'));
+const {T,GLTFLoader,ath,eng,eq,DETAILED_TENNIS_FIT,DETAILED_TENNIS_ID,placeHeldServeBall}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].text).toString('base64'));
 test('pinned optional athletic tennis pose grounds shoes and preserves engine state through both seats',async()=>{
 globalThis.self=globalThis;globalThis.createImageBitmap=async()=>({width:1,height:1,close(){}});globalThis.ProgressEvent=class{};
 const buf=fs.readFileSync(new URL('../webapp/public/assets/tirana-streets/population/neutral-detail-athletic-ac27945a.glb',import.meta.url));assert.equal(crypto.createHash('sha256').update(buf).digest('hex'),'ac27945aef775747e676f5be47ccfac0c24298be88e58d91e1e8b6e692c445b6');const {scene:model}=await new GLTFLoader().parseAsync(buf.buffer.slice(buf.byteOffset,buf.byteOffset+buf.byteLength),'');
@@ -26,7 +27,7 @@ if(rig.servePalm&&s.score.server===seat&&(s.phase==='serve'||s.phase==='toss')){
  const scale=s.phase==='serve'?.52:.52+.48*T.MathUtils.smoothstep(s.time-s.phaseAt,0,.4);
  const grip=s.phase==='serve'?1:1-T.MathUtils.smoothstep(s.time-s.phaseAt,.04,.15);
  const rendered=new T.Vector3(s.ball.x-eng.side(s.score.server)*ath.holdOffset(s),s.ball.y,s.ball.z);
- if(grip>0)rendered.lerp(rig.servePalm.center.clone().addScaledVector(rig.servePalm.normal,eng.BALL_RADIUS*scale+.048),grip);
+ placeHeldServeBall(rendered,new T.Vector3(),rig.servePalm,DETAILED_TENNIS_ID,scale,s);
  let min=Infinity;for(const [m,j] of hand.l){m.getVertexPosition(j,v).applyMatrix4(m.matrixWorld);min=Math.min(min,v.distanceTo(rendered)-eng.BALL_RADIUS*scale);}serveBall={min,grip};
 }
 out.frames.push({seat,i,serveBall,racket:racket.position.toArray(),racketQ:racket.quaternion.toArray(),ball:[s.ball.x,s.ball.y,s.ball.z],root:root.position.toArray(),string:racket.localToWorld(new T.Vector3(0,eq.STRING_CENTRE,0)).toArray(),frozen:rig.contact&&{...rig.contact},phase:s.phase,contact:rig.contact?.serve?'serve':rig.contact?.wing===1?'backhand':rig.contact?'forehand':null,t:s.time-s.phaseAt,age:s.time-p.swingAt,feet:floor,r:contact(hand.r),l:contact(hand.l),palm:rig.servePalm?.center.toArray(),normal:rig.servePalm?.normal.toArray()});}}

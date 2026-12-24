@@ -34,8 +34,8 @@ test('Tennis optional appearance has one exact source and actor, default fallbac
 const buf=fs.readFileSync(new URL('../webapp/public/assets/tirana-streets/population/neutral-detail-athletic-ac27945a.glb',import.meta.url));const bytes=buf.buffer.slice(buf.byteOffset,buf.byteOffset+buf.byteLength);
 let assertions=0;const equal=(a,b,msg)=>{assert.equal(a,b,msg);assertions++},ok=(v,msg)=>{assert.ok(v,msg);assertions++},same=(a,b,msg)=>{assert.deepEqual(a,b,msg);assertions++};
 equal(crypto.createHash('sha256').update(buf).digest('hex'),api.DETAILED_TENNIS_SHA);equal(buf.length,7753584);
-equal(cat.listArenaCharacters('tennisroyal','sport-local-player').length,2);equal(cat.listArenaCharacters('tennisroyal','sport-local-player')[0].id,api.DETAILED_TENNIS_ID);
-equal(cat.listArenaCharacters('tennisroyal','seated').length,0);same(api.detailedTennisAppearances(),[{id:api.DETAILED_TENNIS_ID,name:'Athletic white tee'},{id:api.BROADBUILD_TENNIS_ID,name:'Casual broad build'}]);same(api.detailedTennisAppearance(),{id:api.DETAILED_TENNIS_ID,name:'Athletic white tee'});
+equal(cat.listArenaCharacters('tennisroyal','sport-local-player').length,3);equal(cat.listArenaCharacters('tennisroyal','sport-local-player')[0].id,api.DETAILED_TENNIS_ID);
+equal(cat.listArenaCharacters('tennisroyal','seated').length,0);same(api.detailedTennisAppearances(),[{id:api.DETAILED_TENNIS_ID,name:'Athletic white tee'},{id:api.BROADBUILD_TENNIS_ID,name:'Casual broad build'},{id:api.CASUAL_WOMAN_TENNIS_ID,name:'Casual woman'}]);same(api.detailedTennisAppearance(),{id:api.DETAILED_TENNIS_ID,name:'Athletic white tee'});
 const parse=async b=>(await new GLTFLoader().parseAsync(b,'')).scene;
 const fresh=()=>new Response(buf,{headers:{'Content-Length':String(buf.length)}});
 const setup=()=>{const view=new host.Fixture(),root=new T.Group(),model=new T.Group(),rig={model,contact:{at:1}};root.add(model);const actor={root,model,rig,asset:TURI_MODEL_URL};view.actors=[actor];return {view,actor,root,model,rig}};
@@ -58,7 +58,7 @@ const candidate=actor.model;let draws=0,triangles=0,bones=0;const geo=new Set(),
 const broadBuf=fs.readFileSync(new URL('../webapp/public/assets/tirana-streets/population/neutral-detail-broadbuild-195a4aac.glb',import.meta.url));
 equal(broadBuf.length,7567576);equal(crypto.createHash('sha256').update(broadBuf).digest('hex'),api.BROADBUILD_TENNIS_SHA);
 const broad=setup(),broadFresh=()=>new Response(broadBuf,{headers:{'Content-Length':String(broadBuf.length)}});
-route=async(url,o)=>{fetches++;equal(url,cat.listArenaCharacters('tennisroyal','sport-local-player')[1].url);equal(o.credentials,'same-origin');return broadFresh();};
+route=async(url,o)=>{fetches++;equal(url,api.detailedTennisProfile(api.BROADBUILD_TENNIS_ID).url);equal(o.credentials,'same-origin');return broadFresh();};
 equal(await broad.view.selectDetailedLocalAppearance(true,true,false,yes,'neutral-detail-sportbob-v1'),false);
 equal(broad.view.detailedLocalAppearanceAvailability(),'ready');equal(fetches,1);
 const broadPending=broad.view.selectDetailedLocalAppearance(true,true,false,yes,api.BROADBUILD_TENNIS_ID);
@@ -68,6 +68,20 @@ let broadJoints=0,broadDraws=0,broadTris=0;broad.actor.model.traverse(o=>{if(o.i
 equal(await broad.view.selectDetailedLocalAppearance(true,true,false,yes,api.DETAILED_TENNIS_ID),false);
 equal(broad.view.clearDetailedLocalAppearance(),true);equal(broad.actor.model,broad.model);equal(broad.actor.rig,broad.rig);equal(broad.actor.asset,TURI_MODEL_URL);equal(broad.root.children.length,1);equal(fetches,2);
 equal(await broad.view.selectDetailedLocalAppearance(true,true,false,yes,api.BROADBUILD_TENNIS_ID),false);
+const femaleBuf=fs.readFileSync(new URL('../webapp/public/assets/tirana-streets/population/neutral-detail-female-7540d6ed.glb',import.meta.url));
+equal(femaleBuf.length,8044904);equal(crypto.createHash('sha256').update(femaleBuf).digest('hex'),api.CASUAL_WOMAN_TENNIS_SHA);
+const female=setup();let femaleFetches=0;route=async(url,o)=>{
+  femaleFetches++;equal(url,api.detailedTennisProfile(api.CASUAL_WOMAN_TENNIS_ID).url);
+  ok(o.signal instanceof AbortSignal);return new Response(femaleBuf);
+};
+equal(await female.view.selectDetailedLocalAppearance(true,true,false,yes,api.CASUAL_WOMAN_TENNIS_ID),true);
+equal(female.actor.asset,api.CASUAL_WOMAN_TENNIS_ID);equal(female.root.children.length,1);equal(female.model.parent,null);ok(female.actor.rig.grip);
+equal(await female.view.selectDetailedLocalAppearance(true,true,false,yes,api.BROADBUILD_TENNIS_ID),false);
+equal(female.view.clearDetailedLocalAppearance(),true);equal(female.actor.model,female.model);equal(female.actor.rig,female.rig);equal(female.actor.asset,TURI_MODEL_URL);
+equal(female.root.children.length,1);equal(femaleFetches,1);equal(await female.view.selectDetailedLocalAppearance(true,true,false,yes,api.CASUAL_WOMAN_TENNIS_ID),false);
+const freshFemale=setup();equal(await freshFemale.view.selectDetailedLocalAppearance(true,true,false,yes,api.CASUAL_WOMAN_TENNIS_ID),true);equal(femaleFetches,2);freshFemale.view.clearDetailedLocalAppearance();
+const femaleMismatch=setup();route=async()=>new Response(broadBuf);
+equal(await femaleMismatch.view.selectDetailedLocalAppearance(true,true,false,yes,api.CASUAL_WOMAN_TENNIS_ID),false);equal(femaleMismatch.actor.model,femaleMismatch.model);equal(femaleMismatch.root.children.length,1);
 const broadMismatch=setup();route=async()=>new Response(buf);
 equal(await broadMismatch.view.selectDetailedLocalAppearance(true,true,false,yes,api.BROADBUILD_TENNIS_ID),false);equal(broadMismatch.actor.model,broadMismatch.model);equal(broadMismatch.root.children.length,1);
 const wrong=setup(),bad=Buffer.from(buf);bad[99]^=1;route=async()=>new Response(bad);equal(await wrong.view.selectDetailedLocalAppearance(true,true,false,yes),false);equal(wrong.actor.model,wrong.model);equal(wrong.root.children.length,1);

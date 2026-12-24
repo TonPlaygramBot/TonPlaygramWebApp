@@ -18,10 +18,25 @@ export const BROADBUILD_TENNIS_FIT=Object.freeze({
     Pinky: Object.freeze([0, 0.4178307767786086, 0.4751561602618173, -0.065]),
   })
 });
+// Casual Woman alone has a separately validated exact grip and held-ball clearance.
+export const CASUAL_WOMAN_TENNIS_ID='neutral-detail-female-v1';
+export const CASUAL_WOMAN_TENNIS_SHA='7540d6edaeeaab70f3e263db8f7503d3c9a91a4001cf8782a0155567013d0a8a';
+export const CASUAL_WOMAN_TENNIS_FIT=Object.freeze({
+  along:0.9008110632374883,inward:0.014165857654064895,shaft:-0.037982474477030334,
+  finger:0.2008634771686047,thumb:0.7599022296257318,
+  digits:Object.freeze({
+    Thumb:Object.freeze([0.5239365559071303,0.15857942670118064,0.0011766107752919364,0.3652560473760321]),
+    Index:Object.freeze([0.12038278893381357,0.8885410520788282,0.39483876421535385,0.13]),
+    Middle:Object.freeze([0.004871794208884239,1.1477061024634168,0.626490243896842,-0.09858794374857098]),
+    Ring:Object.freeze([0.32402909584343437,0.5992746952688321,0.41524582887068395,-0.10093300566542894]),
+    Pinky:Object.freeze([0,0.3373400010270998,0.3345890008730348,0.037997402883134794])
+  })
+});
 const SLUG = 'tennisroyal', ROLE = 'sport-local-player';
 const PROFILES=Object.freeze([
   Object.freeze({id:DETAILED_TENNIS_ID,sha256:DETAILED_TENNIS_SHA,bytes:7753584,url:'/assets/tirana-streets/population/neutral-detail-athletic-ac27945a.glb',fit:DETAILED_TENNIS_FIT}),
-  Object.freeze({id:BROADBUILD_TENNIS_ID,sha256:BROADBUILD_TENNIS_SHA,bytes:7567576,url:'/assets/tirana-streets/population/neutral-detail-broadbuild-195a4aac.glb',fit:BROADBUILD_TENNIS_FIT})
+  Object.freeze({id:BROADBUILD_TENNIS_ID,sha256:BROADBUILD_TENNIS_SHA,bytes:7567576,url:'/assets/tirana-streets/population/neutral-detail-broadbuild-195a4aac.glb',fit:BROADBUILD_TENNIS_FIT}),
+  Object.freeze({id:CASUAL_WOMAN_TENNIS_ID,sha256:CASUAL_WOMAN_TENNIS_SHA,bytes:8044904,url:'/assets/tirana-streets/population/neutral-detail-female-7540d6ed.glb',fit:CASUAL_WOMAN_TENNIS_FIT})
 ]);
 const matches=(c,p)=>c?.id===p.id&&c.sha256===p.sha256&&c.bytes===p.bytes&&c.url===p.url;
 export function detailedTennisProfile(id=DETAILED_TENNIS_ID) {
