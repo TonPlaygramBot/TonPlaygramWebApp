@@ -4,6 +4,8 @@ import { createTableTennisPaddle } from '../shared/racketEquipment';
 import { SoftwareRenderer } from './software';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { loadCharacter } from './assetLoader';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { DETAILED_TT_ID, DETAILED_TT_FIT, createDetailedLocalLoader, dataSaverEnabled } from './detailedLocalActor.mjs';
 import { buildArena, FRONT_ROW_RADIUS } from './arena';
 import { buildCompetitionTable } from './competitionTable';
 import { createTableBallPresentation, updateTableBallShadow } from './ballPresentation.mjs';
@@ -63,6 +65,8 @@ export class TableTennisRenderer {
   private venue?: ReturnType<typeof installTonPlayGramArena>;
   private currentMatch?: MatchState;
   private currentLab?: ReturnLab | null;
+  private detailedWanted = false;
+  private detailedLoader?: ReturnType<typeof createDetailedLocalLoader>;
 
   constructor(
     private host: HTMLElement,
@@ -193,11 +197,21 @@ export class TableTennisRenderer {
   cheer() {
     this.venue?.cheer();
   }
-  async appearance(arena: string, characters: string[]) {
+  async appearance(arena: string, characters: string[], detailedLocal = false, onDetailedUnavailable?: () => void) {
     this.arena.setTheme(arena);
+    const wanted = detailedLocal && characters[0] === DETAILED_TT_ID && this.renderer instanceof THREE.WebGLRenderer && !dataSaverEnabled();
+    if (!wanted && this.detailedWanted) this.detailedLoader?.cancel();
+    this.detailedWanted = wanted;
+    if (characters[0] === DETAILED_TT_ID && detailedLocal && !wanted) onDetailedUnavailable?.();
     await Promise.all([
-      ...characters.map(async (id, n) => {
+      ...characters.map(async (requested, n) => {
         const a = this.actors[n];
+        if (requested === DETAILED_TT_ID && n === 0 && wanted) {
+          if (a.id !== DETAILED_TT_ID) await this.mountDetailedLocal(a, onDetailedUnavailable);
+          return;
+        }
+        // Unknown or remote requests cannot use the newly admitted local model.
+        const id = requested === DETAILED_TT_ID ? (n === 0 ? TURI_CHARACTER_ID : 'athlete-female') : requested;
         if (a.id === id) return;
         a.id = id;
         try {
@@ -213,7 +227,8 @@ export class TableTennisRenderer {
           a.parts = [];
           if (a.model) {
             a.root.remove(a.model);
-            this.disposeObject(a.model);
+            if (a.rig?.detailedAthlete) this.disposeDetailedObject(a.model);
+            else this.disposeObject(a.model);
           }
           const model = clone(template);
           a.model = model;
@@ -318,6 +333,63 @@ export class TableTennisRenderer {
       })
     ]);
   }
+  // Optional actor is prepared completely off the current model. It is not a
+  // gameplay entity, and its geometry/materials/active morphs are not repainted.
+  private async mountDetailedLocal(a: Actor, onUnavailable?: () => void) {
+    a.id = DETAILED_TT_ID; // invalidate a stale regular asset load
+    const loader = this.detailedLoader ??= createDetailedLocalLoader({
+      parse: async bytes => (await new GLTFLoader().parseAsync(bytes, '')).scene,
+      discard: model => this.disposeDetailedObject(model)
+    });
+    const model = await loader.load({manualOptIn:true, solo:true, saver:dataSaverEnabled()});
+    if (this.dead || !this.detailedWanted || a.id !== DETAILED_TT_ID) {
+      if (model) this.disposeDetailedObject(model);
+      return;
+    }
+    let parts: Actor['parts'] = [];
+    try {
+      if (!model) throw Error('Detailed player unavailable');
+      const box = new THREE.Box3().setFromObject(model);
+      const height = box.max.y - box.min.y;
+      if (!Number.isFinite(height) || height <= 0) throw Error('Detailed player scale');
+      model.scale.multiplyScalar(SCENE_SCALE.playerHeight / height);
+      model.position.y = -box.min.y * SCENE_SCALE.playerHeight / height;
+      model.visible = false;
+      a.root.add(model); // synchronous preparation; current actor still visible
+      a.root.updateWorldMatrix(true, true);
+      const rig = bindHuman(model, true, DETAILED_TT_FIT);
+      if (!rig.right || !rig.left || !rig.grip || !rig.stance || !rig.detailedSoles) throw Error('Detailed player pose not available');
+      model.traverse(o => {
+        const mesh = o as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        mesh.castShadow = true; mesh.receiveShadow = true;
+        mesh.frustumCulled = false; mesh.renderOrder = 1;
+        const full = mesh.geometry;
+        const indices = (mesh as THREE.SkinnedMesh).isSkinnedMesh ? firstPersonArmIndices(mesh as THREE.SkinnedMesh) : [];
+        const arms = indices.length ? full.clone() : null;
+        if (arms) {arms.setIndex(indices); arms.clearGroups();}
+        parts.push({mesh, full, arms});
+      });
+      if (!parts.some(part => part.arms)) throw Error('Detailed player first person arms unavailable');
+      for(const part of a.parts) {part.mesh.geometry = part.full; part.arms?.dispose();}
+      if (a.model) {
+        a.root.remove(a.model);
+        if(a.rig?.detailedAthlete) this.disposeDetailedObject(a.model);
+        else this.disposeObject(a.model);
+      }
+      a.model = model; a.rig = rig; a.groundY = model.position.y;
+      a.parts = parts; parts = [];
+      model.visible = true;
+    } catch {
+      for(const part of parts) part.arms?.dispose();
+      if(model){model.removeFromParent(); this.disposeDetailedObject(model);}
+      a.id = ''; // let existing Turi fallback flow run on the next appearance
+      loader.cancel();
+      this.detailedWanted = false;
+      onUnavailable?.();
+      this.report('High detail player unavailable. Returning to Turi.');
+    }
+  }
   draw(s: MatchState, seat: Seat, playing: boolean, lab?: ReturnLab | null) {
     if (this.dead) return;
     this.seat = seat;
@@ -392,7 +464,10 @@ export class TableTennisRenderer {
       a.yaw += turn * (1 - Math.exp(-10 * dt));
       a.root.position.set(p.x, 0, p.z);
       a.root.rotation.y = a.yaw;
-      if (a.model) {
+      if (a.model && a.rig?.detailedAthlete) {
+        a.model.position.y = a.groundY;
+        a.model.rotation.x = 0; // detailed leg fit owns planted shoe contacts
+      } else if (a.model) {
         a.model.position.y =
           a.groundY +
           Math.max(0, Math.sin(s.time * 15)) * 0.014 * clamp(speed / 2, 0, 1);
@@ -439,6 +514,14 @@ export class TableTennisRenderer {
       this.host.clientHeight
     );
   }
+  private disposeDetailedObject(root: THREE.Object3D) {
+    const skeletons = new Set<THREE.Skeleton>();
+    root.traverse(o => {
+      if((o as THREE.SkinnedMesh).isSkinnedMesh) skeletons.add((o as THREE.SkinnedMesh).skeleton);
+    });
+    for(const skeleton of skeletons) skeleton.dispose();
+    this.disposeObject(root);
+  }
   private disposeObject(root: THREE.Object3D) {
     root.traverse((o) => {
       const m = o as THREE.Mesh;
@@ -454,12 +537,18 @@ export class TableTennisRenderer {
   }
   dispose() {
     this.dead = true;
+    this.detailedWanted = false;
+    this.detailedLoader?.cancel();
     this.resize.disconnect();
     for (const actor of this.actors)
       for (const part of actor.parts) {
         part.mesh.geometry = part.full;
         part.arms?.dispose();
       }
+    // Dispose detailed bone textures exactly once before ordinary scene cleanup.
+    for(const actor of this.actors) if(actor.rig?.detailedAthlete && actor.model) {
+      actor.model.removeFromParent(); this.disposeDetailedObject(actor.model);
+    }
     this.venue?.dispose();
     this.currentMatch = undefined;
     this.currentLab = undefined;

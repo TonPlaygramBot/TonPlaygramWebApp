@@ -3,7 +3,7 @@ import { calibrateHandRig, type HandBoneRig } from '../chess/anatomicalHand';
 
 // Bind once on the imported hand, in its resting pose. The terminal marker on
 // each Mixamo chain describes the pad position and is not another joint.
-export function bindRacketGrip(hand: THREE.Bone | undefined, radius: number) {
+export function bindRacketGrip(hand: THREE.Bone | undefined, radius: number, fit={along: .89,inward:0,shaft:0,finger:1,thumb:1}) {
   if (!hand?.parent) return;
   const wrist = hand, forearm = hand.parent;
   const rig: HandBoneRig = { rightHand: hand };
@@ -50,7 +50,7 @@ export function bindRacketGrip(hand: THREE.Bone | undefined, radius: number) {
           new THREE.Quaternion().setFromAxisAngle(j.oppositionAxis, 0.39)
         );
       q.multiply(
-        new THREE.Quaternion().setFromAxisAngle(j.flexAxis, angles[i])
+        new THREE.Quaternion().setFromAxisAngle(j.flexAxis, angles[i]*(finger.thumb?fit.thumb:fit.finger))
       );
       return { bone: j.bone, q };
     })
@@ -75,8 +75,8 @@ export function bindRacketGrip(hand: THREE.Bone | undefined, radius: number) {
         .multiply(basis);
       return offset
         .copy(along)
-        .multiplyScalar(length * 0.89)
-        .addScaledVector(inward, radius + length * 0.105);
+        .multiplyScalar(length * fit.along)
+        .addScaledVector(inward, radius + length * 0.105 + fit.inward).addScaledVector(shaft,fit.shaft);
     },
     close(space: THREE.Object3D) {
       forearm.getWorldQuaternion(parent).invert();
