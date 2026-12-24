@@ -51,8 +51,9 @@ vec3 tiranaWindowReflection(vec3 ray, float cosine, vec3 room, float coverage) {
   vec3 sky = mix(vec3(.31,.32,.31),vec3(.16,.20,.23),smoothstep(.17,.93,ray.y));
   float edge = 1.-clamp(cosine,0.,1.);
   float fresnel = .04+.96*edge*edge*edge*edge*edge;
-  // A broad gray sky is diffuse and nearly neutral. At night fade only
-  // this exterior sky component; do not dim rooms, curtains or street mass.
+  // A broad gray sky is diffuse and nearly neutral. At night the incident
+  // sky radiance, not the angular Fresnel weight, becomes darker. Keep the
+  // street proxy and independently controlled room emission unchanged.
   float overcast = smoothstep(.22,.90,tiranaGlassWeather.x);
   float night = clamp(tiranaGlassWeather.y,0.,1.);
   float skyLuma = dot(sky,vec3(.2126,.7152,.0722));
@@ -62,8 +63,12 @@ vec3 tiranaWindowReflection(vec3 ray, float cosine, vec3 room, float coverage) {
   float exposedSky = coverage*smoothstep(.06,.60,ray.y);
   float roomLuma = dot(room,vec3(.2126,.7152,.0722));
   room = mix(room,vec3(roomLuma),.76*overcast*exposedSky*(1.-night));
+  // Restrained cool night-sky proxy, brighter toward the horizon.
+  // This keeps oblique panes reflective without showing a bright day sky.
+  vec3 nightSky = mix(vec3(.025,.031,.043),vec3(.009,.015,.027),smoothstep(.17,.93,ray.y));
+  sky = mix(sky,nightSky,night);
   vec3 exterior = mix(skyline,sky,visibleSky);
-  float strength = coverage*(.24+.62*fresnel)*(1.-.88*night*visibleSky);
+  float strength = coverage*(.24+.62*fresnel);
   return mix(room,exterior,strength);
 }`;
 
@@ -111,7 +116,13 @@ vec4 tiranaPane(vec2 uvPane, vec2 pixel, float style, float seed, vec3 glassBase
                   * smoothstep(.018-aa,.018+aa,crossbar);
   // Light on the lower sill, darker upper jamb, sky falling off toward street.
   float sky = smoothstep(.24,.72,uvPane.y - .20 * sight.y);
-  vec3 tint = glassBase * (.45 + .014*seed) + vec3(.048,.081,.108)*sky;
+  // The older painted-in sky term is also incident light, not paint or
+  // an occupied-room light. Dim it only for opt-in sky-facing night panes.
+  float paintedSkyDaylight=1.;
+  #ifdef TIRANA_STREET_GLASS
+    paintedSkyDaylight=1.-.84*clamp(tiranaGlassWeather.y,0.,1.)*smoothstep(.06,.60,reflectionRay.y);
+  #endif
+  vec3 tint = glassBase * (.45 + .014*seed) + vec3(.048,.081,.108)*sky*paintedSkyDaylight;
   // Fixed outer frame, recessed glazing and a deeper curtain track. The
   // jamb on the far side of the opening becomes visible when passing a flat.
   float nearby = 1.-smoothstep(.024,.09,aa);
@@ -124,7 +135,7 @@ vec4 tiranaPane(vec2 uvPane, vec2 pixel, float style, float seed, vec3 glassBase
   float ceiling = smoothstep(.76-aa,.83+aa,room.y);
   float grazing = 1.-clamp(sight.z,0.,1.);
   tint *= 1.-.28*nearby*ceiling;
-  tint += vec3(.052,.089,.112)*grazing*grazing*sky;
+  tint += vec3(.052,.089,.112)*grazing*grazing*sky*paintedSkyDaylight;
   float draw = fract(seed*.28125);
   float curtain = 0.;
   if (!slim && draw > .26) {
@@ -180,7 +191,7 @@ export function installUpperGlass(material: MeshStandardMaterial, lightUpperOnly
   if (lightUpperOnly) material.userData.environmentWindow = true;
   const modeledGlass = material.userData.tiranaStreetGlass === true;
   const previous = material.onBeforeCompile, key = material.customProgramCacheKey();
-  material.customProgramCacheKey = () => key + ':tirana-upper-glass-v8:' + lightUpperOnly + ':' + modeledGlass;
+  material.customProgramCacheKey = () => key + (modeledGlass ? ':tirana-upper-glass-v9:' : ':tirana-upper-glass-v8:') + lightUpperOnly + ':' + modeledGlass;
   material.onBeforeCompile = (shader, renderer) => {
     previous.call(material, shader, renderer);
     if(modeledGlass)shader.uniforms.tiranaGlassWeather=streetGlassWeatherUniform(material);

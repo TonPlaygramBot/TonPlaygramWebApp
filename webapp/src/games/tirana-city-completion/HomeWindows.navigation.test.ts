@@ -211,7 +211,7 @@ it('keeps the ordinary weather bit separate from stable room and planter codes',
     expect(shader.fragmentShader).toContain('code=mod(code,512.)');
     expect(shader.fragmentShader).toContain('metalnessFactor*=smoothstep(38.,82.,length(vViewPosition))');
     expect(shader.fragmentShader.match(/vec3 tiranaWindowReflection\(/g)).toHaveLength(1);
-    expect(material.customProgramCacheKey()).toBe('tirana-apartment-weather-panes-v1');
+    expect(material.customProgramCacheKey()).toBe('tirana-apartment-weather-panes-v2');
     const aged=roomGlass(new T.MeshStandardMaterial(),'housing',weather);
     try{
       const legacy={...T.ShaderLib.standard,uniforms:{...T.ShaderLib.standard.uniforms}};

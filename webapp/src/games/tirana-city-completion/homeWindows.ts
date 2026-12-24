@@ -100,7 +100,13 @@ vec4 apartmentInterior(vec2 pane, vec3 eye, float code, vec2 pixel, vec3 base, v
   #endif
   // View-dependent reflection, drawn in front of the room.
   float sky=smoothstep(.04,.91,pane.y-.53*eye.y);
-  room+=base*(.08+.41*sky)+vec3(.028,.051,.076)*sky;
+  float paintedSkyDaylight=1.;
+  #ifdef TIRANA_KIT_WEATHER_GLASS
+    // Match the projected pane's incident-light reduction, but only for
+    // the already marked ordinary apartment glass (not generic/legacy).
+    if(ordinaryWeather)paintedSkyDaylight=1.-.84*clamp(tiranaGlassWeather.y,0.,1.)*smoothstep(.06,.60,reflectionRay.y);
+  #endif
+  room+=base*(.08+.41*sky*paintedSkyDaylight)+vec3(.028,.051,.076)*sky*paintedSkyDaylight;
   float side=.5-abs(pane.x-.5);
   bool slim=!furnished && (style==3. || style==5.);
   float fabricCoverage=0.;
@@ -161,7 +167,7 @@ export function roomGlass(m:T.MeshStandardMaterial,layout:'kit'|'housing',weathe
   m.name=merged?'Tirana:aged-apartment-panes':'Tirana:apartment-panes';
   m.userData.environmentWindow=true;
   const weatherGlass=!merged&&!!weather;
-  m.customProgramCacheKey=()=>merged?'tirana-aged-apartment-panes-v2':weatherGlass?'tirana-apartment-weather-panes-v1':'tirana-apartment-panes-v4';
+  m.customProgramCacheKey=()=>merged?'tirana-aged-apartment-panes-v2':weatherGlass?'tirana-apartment-weather-panes-v2':'tirana-apartment-panes-v4';
   m.onBeforeCompile=shader=>{
     if(weatherGlass)shader.uniforms.tiranaGlassWeather=weather!;
     shader.vertexShader=shader.vertexShader
