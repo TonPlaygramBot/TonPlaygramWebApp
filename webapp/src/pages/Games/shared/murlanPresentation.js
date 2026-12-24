@@ -14,6 +14,29 @@ export function murlanUnderlay(previous, state, existing = []) {
   }).slice(-5); // Bound physical pile height; older public cards go to discard.
 }
 
+// A PASS advances the authoritative action id, but it does not replace the
+// public combo. The current card flight and read window must survive it.
+// A new play, cleared trick or backwards/reconnected state invalidates it.
+export function murlanSamePublicPlay(previous, state) {
+  const before = previous?.tableCards;
+  const after = state?.tableCards;
+  const last = previous?.lastActionId;
+  const next = state?.lastActionId;
+  return Number.isInteger(last) && Number.isInteger(next) && next >= last &&
+    (next === last || state.lastAction?.type === 'PASS') &&
+    Array.isArray(before) && Array.isArray(after) && before.length > 0 &&
+    before.length === after.length && before.every((card, i) =>
+      card?.id != null && card.id === after[i]?.id);
+}
+
+export function murlanReadingPlay(focus, state, now) {
+  if (!focus || !(now < focus.until)) return false;
+  return murlanSamePublicPlay({
+    lastActionId: focus.actionId,
+    tableCards: focus.cards
+  }, state);
+}
+
 export const MURLAN_LAND_READ_MS = 350;
 export const MURLAN_OPPONENT_HEIGHT = 2.63;
 export const MURLAN_ANKLE_ADVANCE = .085;
