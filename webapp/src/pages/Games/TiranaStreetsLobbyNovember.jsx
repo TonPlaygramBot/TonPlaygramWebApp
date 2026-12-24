@@ -38,11 +38,6 @@ export default function TiranaStreetsLobby(){
           <p>Explore Tirana as Turi. Join the crowd and move freely between seven protest areas.</p>
           <Link className="tsl-launch" to="/games/tiranastreets?mode=revolucion">Play Revolucion</Link>
         </article>
-        <article className="tsl-card">
-          <h2>TonPlayGram Festival</h2>
-          <p>Visit the separate seasonal 3D venue and find all 15 game pavilions. No Career session is loaded.</p>
-          <Link className="tsl-launch" to="/games/tiranastreets/festival">Visit Festival</Link>
-        </article>
         <article className="tsl-card tsl-featured">
           <h2>Career</h2>
           <p>Take on story jobs and district operations, or explore the city at your own pace.</p>
