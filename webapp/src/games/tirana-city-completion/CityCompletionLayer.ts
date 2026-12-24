@@ -8,6 +8,7 @@ import {RECYCLING_DETAIL,updateWasteDetails} from './recyclingDetail';
 import {todiWasteRestorations} from './todiWasteRestorations.mjs';
 import {pointInUrbanBounds} from '../tiranastreets/shared/urbanBounds.mjs';
 import * as T from 'three';
+import {applyDecorativeUrbanFinish} from '../tirana-environment/decorativeUrbanFinish';
 import {CITY_COMPLETION,type Fixture} from './data.mjs';
 import type {CanopyTree} from '../tirana-street-life/canopyRegistry.mjs';
 import {bakedParts,bakedMaterial} from './bakedGeometry';
@@ -86,12 +87,17 @@ export class CityCompletionLayer {
   for(const name of new Set(fixtures.map(p=>model(p.kind)).concat('shrub'))){
    const capacity=name==='shrub'?220:name==='traffic_signals'?signalLimit:96;
    const meshes=bakedParts(name).map(p=>{
-    if(!this.materials.has(p.material))this.materials.set(p.material,bakedMaterial(p.material));
+    const paintBin=name==='waste_container'&&p.material==='green';
+    const materialKey=paintBin?'waste_container:blue-painted-steel':p.material;
+    if(!this.materials.has(materialKey)){
+     const m=bakedMaterial(p.material);
+     this.materials.set(materialKey,paintBin?applyDecorativeUrbanFinish(m,'blue-painted-steel'):m);
+    }
     if(name==='shrub'){
      prepareShrub(p.geometry);
-     this.materials.get(p.material)!.vertexColors=true;
+     this.materials.get(materialKey)!.vertexColors=true;
     }
-    const mesh=new T.InstancedMesh(dressFixture(name,p.material,p.geometry),this.materials.get(p.material)!,capacity);mesh.count=0;mesh.frustumCulled=false;mesh.receiveShadow=true;mesh.castShadow=name!=='shrub';mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);this.group.add(mesh);return mesh;
+    const mesh=new T.InstancedMesh(dressFixture(name,p.material,p.geometry),this.materials.get(materialKey)!,capacity);mesh.count=0;mesh.frustumCulled=false;mesh.receiveShadow=true;mesh.castShadow=name!=='shrub';mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);this.group.add(mesh);return mesh;
    });
    this.batches.set(name,{meshes,capacity,near:nearbyIndex(name==='shrub'?data.shrubs.filter(p=>!exclusion(p.x,p.z,1)):fixtures.filter(p=>model(p.kind)===name))});
   }

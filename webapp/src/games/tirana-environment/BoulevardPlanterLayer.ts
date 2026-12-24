@@ -1,4 +1,6 @@
 import * as T from 'three';
+import {applyDecorativeUrbanFinish} from './decorativeUrbanFinish';
+import {EnvironmentMaterials} from './EnvironmentMaterials';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {groundHeight} from '../tirana-east/terrainCore.mjs';
 import {MAPPED_CYCLING} from '../tirana-city-source/registry.mjs';
@@ -13,8 +15,17 @@ function trough() {
   const shape=new T.Shape().moveTo(-w/2,-d/2).lineTo(w/2,-d/2).lineTo(w/2,d/2).lineTo(-w/2,d/2).closePath();
   shape.holes.push(new T.Path().moveTo(-w/2+.075,-d/2+.065).lineTo(-w/2+.075,d/2-.065)
     .lineTo(w/2-.075,d/2-.065).lineTo(w/2-.075,-d/2+.065).closePath());
-  return new T.ExtrudeGeometry(shape,{depth:h-.054,steps:1,bevelEnabled:true,bevelSegments:1,bevelThickness:.018,bevelSize:.018})
+  const geometry=new T.ExtrudeGeometry(shape,{depth:h-.054,steps:1,bevelEnabled:true,bevelSegments:1,bevelThickness:.018,bevelSize:.018})
     .rotateX(-Math.PI/2).translate(0,.025,0);
+  // Meter-based planar UVs on the stock pot only; geometry/normal and
+  // bounds remain untouched. Scale is an authored decorative tile size.
+  const p=geometry.getAttribute('position'),n=geometry.getAttribute('normal'),uv=geometry.getAttribute('uv');
+  for(let i=0;i<p.count;i++){
+    const nx=Math.abs(n.getX(i)),ny=Math.abs(n.getY(i)),nz=Math.abs(n.getZ(i));
+    const xy=ny>=nx&&ny>=nz?[p.getX(i),p.getZ(i)]:nx>=nz?[p.getZ(i),p.getY(i)]:[p.getX(i),p.getY(i)];
+    uv.setXY(i,xy[0]/1.4,xy[1]/1.4);
+  }
+  return geometry;
 }
 
 function foliage() {
@@ -106,6 +117,7 @@ export class BoulevardPlanterLayer {
   readonly group=new T.Group();
   private meshes:T.InstancedMesh[]=[];
   private retired=false;
+  private troughSurface?:EnvironmentMaterials;
   private basePlanting?:T.BufferGeometry;
   private highPlanting?:T.BufferGeometry;
   constructor(world:typeof WORLD,options:StreetDetailOptions={}) {
@@ -117,8 +129,11 @@ export class BoulevardPlanterLayer {
     if(!entries.length)return;
     const planting=foliage();
     this.basePlanting=planting;
+    const troughMaterial=applyDecorativeUrbanFinish(new T.MeshStandardMaterial({color:0xd8cbb2,roughness:.96}),'cast-stone');
+    this.troughSurface=new EnvironmentMaterials(true,true);
+    this.troughSurface.apply(troughMaterial,'rough_concrete');
     for (const [g,m] of [
-      [trough(),new T.MeshStandardMaterial({color:0xd8cbb2,roughness:.96})],
+      [trough(),troughMaterial],
       [planting,new T.MeshStandardMaterial({vertexColors:true,roughness:.93})]
     ] as const) {
       const batch=new T.InstancedMesh(g,m,entries.length);
@@ -158,6 +173,7 @@ export class BoulevardPlanterLayer {
     if(this.highPlanting)geometries.add(this.highPlanting);
     geometries.forEach(g=>g.dispose());
     this.basePlanting=undefined;this.highPlanting=undefined;
+    this.troughSurface?.dispose();this.troughSurface=undefined;
     for(const mesh of this.meshes){(mesh.material as T.Material).dispose();mesh.dispose();}
     this.meshes=[];this.group.clear();this.group.removeFromParent();
   }
