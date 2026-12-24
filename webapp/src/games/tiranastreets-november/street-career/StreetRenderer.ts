@@ -490,7 +490,9 @@ export class StreetRenderer extends CityRenderer {
         state.elapsed,
         dt,
         this.quality === 'battery',
-        this.camera
+        this.camera,
+        state.mode==='solo'&&state.phase==='active'&&dt>0&&!lobby&&!replay&&this.qualitySetting==='high'&&this.quality==='high',
+        state.mode==='solo'
       );
     this.details.update(
       state?.elapsed || 0,
