@@ -308,13 +308,13 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
             vec3 base=streetWallRelief(diffuseColor.rgb,vCityWindow.xy,vCityWindowSize,aa,mod(finish,16.),ordinaryMortar);
             diffuseColor.rgb = mix(diffuseColor.rgb,base,closeDetail*(1.-coverage));
           } else if(vCityFacade.w>=2. && vCityWindow.y>1. && closeDetail>0. && coverage<1.) {
-            vec3 upper;
             if(abs(sourceFinish-5.)<.5 && vCityFacade.w>3.5 && finish>=160. && finish<192.) {
-              upper=officeUpperRelief(diffuseColor.rgb,vCityWindow.xy,vCityWindowSize,aa,mod(finish,16.));
+              vec3 office=officeUpperRelief(diffuseColor.rgb,vCityWindow.xy,vCityWindowSize,aa,mod(finish,16.));
+              diffuseColor.rgb = mix(diffuseColor.rgb,office,closeDetail*(1.-coverage));
             }else{
-              upper=upperWallRelief(diffuseColor.rgb,vCityWindow.xy,vCityFacade.w-(vCityFacade.w>=4.?4.:2.),vCityWindow.z,vCityWindowSize,aa,mod(finish,16.)${ordinaryCoatingMacro?',coatingAccentMask':''});
+              vec3 upper = upperWallRelief(diffuseColor.rgb,vCityWindow.xy,vCityFacade.w-(vCityFacade.w>=4.?4.:2.),vCityWindow.z,vCityWindowSize,aa,mod(finish,16.)${ordinaryCoatingMacro?',coatingAccentMask':''});
+              diffuseColor.rgb = mix(diffuseColor.rgb,upper,closeDetail*(1.-coverage));
             }
-            diffuseColor.rgb = mix(diffuseColor.rgb,upper,closeDetail*(1.-coverage));
           }
           if(finish > .5 && (closeDetail > 0. || (roomsOn && coverage > .001)) &&
              (streetBase || vCityWindow.y > step(16.,mod(finish,32.)))) {
