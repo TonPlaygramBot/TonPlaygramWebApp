@@ -1,5 +1,5 @@
 import {ringCurtainGLSL} from '../tirana-city-source/RingCurtainGlass';
-import {upperWallReliefGLSL,officeUpperReliefGLSL} from './upperWallRelief';
+import {upperWallReliefGLSL,officeUpperReliefGLSL,ordinaryUpperWallHeightGLSL} from './upperWallRelief';
 import {lowRiseReliefGLSL} from './lowRiseRelief';
 import {streetGlassWeatherUniform,upperPaneGLSL} from './upperFacade';
 import * as T from 'three';
@@ -110,7 +110,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
   const plasterReady={value:0};
   const oldCompile = material.onBeforeCompile;
   const oldKey = material.customProgramCacheKey;
-  material.customProgramCacheKey = () => oldKey.call(material) + (modeledGlass?':civilian-facade-response-bays-v26:':':civilian-facade-response-bays-v25:') + Number(reviewedPaintResponse) + ':' + modeledGlass + (coatingSupported?':licensed-coating-macro-v1':'');
+  material.customProgramCacheKey = () => oldKey.call(material) + (modeledGlass?':civilian-facade-response-bays-v26:':':civilian-facade-response-bays-v25:') + Number(reviewedPaintResponse) + ':' + modeledGlass + (reviewedPaintResponse?':ordinary-upper-trim-v1':'') + (coatingSupported?':licensed-coating-macro-v1':'');
   material.onBeforeCompile = (shader, renderer) => {
     const ordinaryCoatingMacro=coatingSupported;
     const upperReliefSource=ordinaryCoatingMacro?upperWallReliefGLSL
@@ -133,7 +133,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
       .replace('#include <common>', '#include <common>\nattribute float cityFacadeClass;\nattribute vec4 cityWindow;\nvarying vec4 vCityFacade;\nvarying vec4 vCityWindow;\nvarying vec2 vCityWindowSize;\nvarying float vCityWallWeather;\nvarying float vCityPlasterMode;')
       .replace('#include <uv_vertex>', '#include <uv_vertex>\nvCityFacade = vec4(uv, mod(cityFacadeClass,16.), step(2.5,cityWindow.y * 128.)+2.*mod(floor(cityFacadeClass/16.),4.));\nvCityWallWeather = mod(cityFacadeClass,16.)==9. ? 0. : step(63.5,cityFacadeClass);\nvCityPlasterMode = floor(cityFacadeClass/64.);\nfloat cityMeta = floor(cityWindow.z*65535.+.5);\nvCityWindow = vec4(cityWindow.xy * vec2(24.,128.) - vec2(0.,2.),floor(cityMeta/512.),mod(cityMeta,512.));\nfloat baySize = floor(cityWindow.w * 65535. + .5);\nvCityWindowSize = vec2(floor(baySize / 256.), mod(baySize, 256.)) / 510.;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D cityFacadeAtlas;\nuniform float cityFacadeAtlasReady;\nuniform sampler2D cityFacadeResponse;\nuniform float cityFacadeResponseReady;\nuniform sampler2D cityOrdinaryPlasterColor;\nuniform sampler2D cityOrdinaryPlasterResponse;\nuniform float cityOrdinaryPlasterReady;\nvarying vec4 vCityFacade;\nvarying vec4 vCityWindow;\nvarying vec2 vCityWindowSize;\nvarying float vCityWallWeather;\nvarying float vCityPlasterMode;\n' + (modeledGlass ? '#define TIRANA_STREET_GLASS\n' : '') + (ordinaryCoatingMacro?'uniform float cityOrdinaryCoatingEnabled;\n':'') + upperPaneGLSL + lowRiseReliefGLSL + upperReliefSource + officeUpperReliefGLSL)
+      .replace('#include <common>', '#include <common>\nuniform sampler2D cityFacadeAtlas;\nuniform float cityFacadeAtlasReady;\nuniform sampler2D cityFacadeResponse;\nuniform float cityFacadeResponseReady;\nuniform sampler2D cityOrdinaryPlasterColor;\nuniform sampler2D cityOrdinaryPlasterResponse;\nuniform float cityOrdinaryPlasterReady;\nvarying vec4 vCityFacade;\nvarying vec4 vCityWindow;\nvarying vec2 vCityWindowSize;\nvarying float vCityWallWeather;\nvarying float vCityPlasterMode;\n' + (modeledGlass ? '#define TIRANA_STREET_GLASS\n' : '') + (ordinaryCoatingMacro?'uniform float cityOrdinaryCoatingEnabled;\n':'') + upperPaneGLSL + lowRiseReliefGLSL + upperReliefSource + officeUpperReliefGLSL + (reviewedPaintResponse?ordinaryUpperWallHeightGLSL:""))
       .replace('#include <map_fragment>', `
         // Keep the standard texture sample and its derivatives coherent.
         // Only recorded surfaces bypass the shared warm plaster and grain.
@@ -246,7 +246,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
         vec3 projectedLight = vec3(0.);
         float projectedGlaze = 0.;
         float wallCoverage = 0.;
-        ${reviewedPaintResponse?'float ordinaryLowRiseReliefHeight=0.; float ordinaryLowRiseReliefMask=0.;':''}
+        ${reviewedPaintResponse?'float ordinaryWallReliefHeight=0.; float ordinaryWallReliefMask=0.;':''}
         ${ordinaryCoatingMacro?'float coatingAccentMask=0.;':''}
         bool roomsOn = totalEmissiveRadiance.r > 0.;
         // Window lines soften before they become smaller than a pixel.
@@ -305,8 +305,8 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
             ${reviewedPaintResponse?`// Existing ordinary class flag and both authorized plaster maps
             // must be ready. Glass/door/roof/reviewed/office/legacy stay exact.
             if(useOrdinaryPlaster && (abs(sourceFinish-4.)<.5 || abs(sourceFinish-6.)<.5)){
-              ordinaryLowRiseReliefHeight=ordinaryLowRiseHeight(vCityWindow.xy,vCityFacade.w,vCityWindowSize,aa,mod(finish,16.))*closeDetail;
-              ordinaryLowRiseReliefMask=closeDetail*(1.-smoothstep(.001,.10,coverage));
+              ordinaryWallReliefHeight=ordinaryLowRiseHeight(vCityWindow.xy,vCityFacade.w,vCityWindowSize,aa,mod(finish,16.))*closeDetail;
+              ordinaryWallReliefMask=closeDetail*(1.-smoothstep(.001,.10,coverage));
             }` :''}
           } else if(streetBase && closeDetail>0. && coverage<1.) {
             // Only the existing protected-exclusion ordinary-plaster packed
@@ -321,6 +321,15 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
             }else{
               vec3 upper = upperWallRelief(diffuseColor.rgb,vCityWindow.xy,vCityFacade.w-(vCityFacade.w>=4.?4.:2.),vCityWindow.z,vCityWindowSize,aa,mod(finish,16.)${ordinaryCoatingMacro?',coatingAccentMask':''});
               diffuseColor.rgb = mix(diffuseColor.rgb,upper,closeDetail*(1.-coverage));
+              ${reviewedPaintResponse?`// The existing clean/weathered ordinary wall flag gates
+              // metric trim slopes. Room panes, unclassified/reviewed materials,
+              // office panels, legacy renderer and failed texture load stay exact.
+              if(useOrdinaryPlaster && (abs(sourceFinish-4.)<.5 || abs(sourceFinish-6.)<.5)){
+                float trimInset=max(d.x-vCityWindowSize.x,d.y-vCityWindowSize.y);
+                float trimClearance=smoothstep(.003,.026,trimInset);
+                ordinaryWallReliefHeight=ordinaryUpperWallHeight(vCityWindow.xy,vCityFacade.w-(vCityFacade.w>=4.?4.:2.),vCityWindow.z,vCityWindowSize,aa)*closeDetail*trimClearance;
+                ordinaryWallReliefMask=closeDetail*(1.-smoothstep(.001,.10,coverage))*trimClearance;
+              }` :''}
             }
           }
           if(finish > .5 && (closeDetail > 0. || (roomsOn && coverage > .001)) &&
@@ -423,14 +432,14 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
         ${reviewedPaintResponse?`// Evaluate derivatives outside varying control flow to keep
         // neighbouring GL fragments coherent. The scalar height is zero
         // on all nonordinary/uncoded and fallback surfaces.
-        vec2 ordinaryLowRiseD = vec2(dFdx(ordinaryLowRiseReliefHeight),dFdy(ordinaryLowRiseReliefHeight));
-        if (ordinaryLowRiseReliefMask>.001 && projectedPane<.001) {
+        vec2 ordinaryWallD = vec2(dFdx(ordinaryWallReliefHeight),dFdy(ordinaryWallReliefHeight));
+        if (ordinaryWallReliefMask>.001 && projectedPane<.001) {
           vec3 r1=cross(q1,surfaceNormal), r2=cross(surfaceNormal,q0);
           float det=dot(q0,r1);
           if(abs(det)>1e-10){
-            vec3 gradient=sign(det)*(r1*ordinaryLowRiseD.x+r2*ordinaryLowRiseD.y)/abs(det);
+            vec3 gradient=sign(det)*(r1*ordinaryWallD.x+r2*ordinaryWallD.y)/abs(det);
             gradient*=min(1.,.45/max(length(gradient),1e-8));
-            normal=normalize(normal-gradient*ordinaryLowRiseReliefMask);
+            normal=normalize(normal-gradient*ordinaryWallReliefMask);
           }
         }` :''}
         if (responseWeight > 0.0) {

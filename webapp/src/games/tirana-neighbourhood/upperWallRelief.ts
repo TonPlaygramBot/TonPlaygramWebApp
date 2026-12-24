@@ -160,3 +160,27 @@ vec3 officeUpperRelief(vec3 substrate,vec2 bay,vec2 pane,vec2 aa,float seed) {
   return mix(substrate,wall,away);
 }
 `;
+
+// Only the simulated shallow profiles of the existing anonymous upper wall.
+// Heights are metres, never offsets to vertices, openings or collision bounds.
+export const ordinaryUpperWallHeightGLSL = `
+float ordinaryUpperProfile(float offset,float radius,float aa) {
+  // Rounded bevel instead of differentiating the one-pixel painted edge.
+  float bevel=max(radius*.80,aa);
+  return trimStrip(offset,radius,bevel)*min(1.,radius/max(aa,.001));
+}
+float ordinaryUpperWallHeight(vec2 bay,float y,float floors,vec2 pane,vec2 aa) {
+  vec2 cell=fract(bay)-.5;
+  vec2 outside=abs(cell)-pane;
+  float rim=max(outside.x,outside.y);
+  float pixel=max(aa.x,aa.y);
+  float moulding=ordinaryUpperProfile(rim-.032,.031,pixel);
+  float sill=ordinaryUpperProfile(cell.y+pane.y+.056,.019,aa.y)
+    *(1.-smoothstep(.065,.092+aa.x,outside.x));
+  float course=ordinaryUpperProfile(.5-abs(cell.y),.029,aa.y);
+  float cap=ordinaryUpperProfile((1.-y)*floors-.063,.041,aa.y);
+  // The slab and surround already exist in upperWallRelief's albedo.
+  // Below one pixel their metric profile fades rather than broadens.
+  return max(.020*moulding,max(.038*sill,max(.029*course,.034*cap)));
+}
+`;
