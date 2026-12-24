@@ -3,7 +3,7 @@ import {RING_CURTAIN_CLASS,reviewedRingCurtain} from '../tirana-city-source/Ring
 import {coveredTo,firstExposedRow,type PartyWalls} from './partyWalls.mjs';
 import {buildingSurfaceUV} from '../tirana-environment/buildingSurfaceUV.mjs';
 import {UPPER_WALL,UPPER_ONLY,upperWallEligible,streetLevelFit} from './upperWallFinish';
-import {plainCivilianWall} from './plainCivilianWall.mjs';
+import {plainCivilianWall,plainOfficeUpperWall} from './plainCivilianWall.mjs';
 import {CIVIC_EXTERIORS} from '../tirana-city-source/CivicExteriorSites';
 import {lowRiseFinish} from './lowRiseFacade';
 import {facadeFinish} from './upperFacade';
@@ -139,9 +139,11 @@ export function appendBuildingShell(b:any,positions:number[],colors:number[],fac
  const character=rows.length?cityFacadeCharacter(b):null;
  const bareEdge=rows.length===1?bareLowRiseEdge(b,rows,character):-1;
  const finish=facadeFinish(b,character,rows[0]) || (windows && rows.length===1 ? lowRiseFinish(b,rows) : 0);
+ const officeUpper=reviewedStreetPanels&&!!batch&&!!facades&&!!windows&&wallFacade===5&&character?.id==='city-retail'&&
+   !CIVIC_EXTERIORS.has(String(b.id))&&plainOfficeUpperWall(b,rows);
  const articulated=finish && rows.length>1 && upperWallEligible(b)
    ? (finish&16) && streetLevelFit(b) ? UPPER_WALL : UPPER_ONLY
-   : 0;
+   : officeUpper ? UPPER_ONLY : 0;
  // Fail closed on all direct/legacy, reviewed, partially occluded or
  // unsupported surfaces. A whole building reserves once, then all four walls
  // use the modular topology in the existing indexed district geometry.

@@ -126,3 +126,37 @@ vec3 upperWallRelief(vec3 plaster,vec2 bay,float y,float floors,vec2 pane,vec2 a
   return wall;
 }
 `;
+
+// Separate anonymous-office finish: neutral panel edges and banded spandrels
+// follow existing projected bays. No surface displacement, new texture reads,
+// room/infrastructure inference or changed apertures; the earlier residential
+// program remains unchanged, including its coating-macro out parameter.
+export const officeUpperReliefGLSL = `
+float officeJoint(float p,float radius,float aa) {
+  return trimStrip(p,radius,aa)*min(1.,radius/max(aa,.0001));
+}
+vec3 officeUpperRelief(vec3 substrate,vec2 bay,vec2 pane,vec2 aa,float seed) {
+  vec2 cell=fract(bay)-.5;
+  vec2 outside=abs(cell)-pane;
+  float clearance=max(outside.x,outside.y);
+  float away=smoothstep(.004,.034,clearance);
+  float detail=1.-smoothstep(.013,.058,max(aa.x,aa.y));
+  // Retain the licensed concrete substrate/colour. Broad spandrel bands and
+  // side piers share a restrained grey tone, rather than residential pigments.
+  float spandrel=trimStrip(.5-abs(cell.y),.100,aa.y)*away;
+  float pier=trimStrip(.5-abs(cell.x),.058,aa.x)*away;
+  vec3 cooler=mix(vec3(.86,.91,.93),vec3(.91,.93,.92),step(8.,seed));
+  vec3 wall=substrate*mix(vec3(1.),cooler,spandrel*.90+pier*.20*(1.-spandrel));
+  // Narrow clean joints stay outside the original apertures. Their coverage
+  // integrates through a pixel so bands do not thicken into dark moire.
+  float floorJoint=officeJoint(.5-abs(cell.y)-.072,.006,aa.y);
+  float panelJoint=officeJoint(.5-abs(cell.x)-.019,.004,aa.x);
+  float headJoint=trimStrip(outside.y-.034,.012,aa.y)*(1.-smoothstep(.012,.058,outside.x));
+  float jamb=trimStrip(clearance-.025,.017,max(aa.x,aa.y));
+  float sill=trimStrip(cell.y+pane.y+.045,.014,aa.y)*(1.-smoothstep(.035,.070,outside.x));
+  float shadow=trimStrip(cell.y+pane.y+.073,.012,aa.y)*(1.-smoothstep(.04,.075,outside.x));
+  wall*=1.-detail*away*(.27*max(floorJoint,panelJoint)+.17*headJoint+.19*shadow);
+  wall=mix(wall,substrate*1.15,detail*away*max(jamb*.67,sill*.85));
+  return mix(substrate,wall,away);
+}
+`;

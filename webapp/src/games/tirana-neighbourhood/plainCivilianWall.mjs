@@ -13,10 +13,9 @@ import {kodraPlasterWall} from './kodraPriftit.mjs';
 const otherShops = new Set(ADDITIONAL_COMMERCIAL_FRONTAGES.map(s=>String(s.buildingId)));
 
 // Both wall treatments defer to surveyed, named and separately authored exteriors.
-export function plainCivilianWall(b) {
+function plainWallOwner(b) {
   const t=b.tags;
-  if (!t || (t.building!=='yes' && t.building!=='residential' && t.building!=='apartments') ||
-    !b.id || b.name || b.part || b.sourceBuildingId || t.name || t['building:part'] ||
+  if (!t || !b.id || b.name || b.part || b.sourceBuildingId || t.name || t['building:part'] ||
     t.shop || t.office || t.craft || t.tourism || t.man_made || t.religion ||
     !canStyleBuilding(b) || (b.minHeight||0)!==0) return false;
   const id=String(b.id);
@@ -24,4 +23,24 @@ export function plainCivilianWall(b) {
     NEIGHBOURHOOD_REFERENCE_PROFILES[id] || AGED_HOUSING_IDS.has(id) || otherShops.has(id) || ARTERIAL_FRONTAGE_HOSTS.has(id) || LOCAL_HOSTS.has(id) ||
     groundRetailHeight(b)>0 || kodraPlasterWall(b)) return false;
   return true;
+}
+
+export function plainCivilianWall(b) {
+  const type=b.tags?.building;
+  return (type==='yes'||type==='residential'||type==='apartments')&&plainWallOwner(b);
+}
+
+// Anonymous office shells only; this is a representative game finish, not
+// a claim about the real facade. Preserve all named, reviewed and owned art.
+export function plainOfficeUpperWall(b, rows) {
+  const t=b.tags||{},levels=Number(t['building:levels']);
+  if(t.building!=='office'||!b.neighbourhood||b.eastern||!Number.isInteger(levels)||levels<2||levels>8||levels!==rows.length||
+     !Number.isFinite(b.h)||b.h/levels<2.6||b.h/levels>4.8||!Array.isArray(b.p)||b.p.length<3||b.p.some(p=>!Array.isArray(p)||p.length!==2||p.some(v=>!Number.isFinite(v)))||b.holes?.length||b.roofHeight||
+     b.reviewedWall!=null||b.reviewedElevation!=null||b.reviewedCentralRelation||b.originalHeight!=null||b.visualLevels!=null||b.siteUnderConstruction||
+     (b.roofShape&&b.roofShape!=='flat')||(t['roof:shape']&&t['roof:shape']!=='flat')||
+     Object.keys(t).some(k=>(k.startsWith('roof:')&&k!=='roof:shape')||k.startsWith('addr:')||
+       ['name','official_name','operator','brand','emergency','police','security','access','government','healthcare','military','historic','amenity','building:min_level','building:colour','building:color','building:material','facade:colour','facade:color','facade:material','entrance'].includes(k))||
+     rows.some((r,i)=>!Number.isFinite(r.y+r.height)||r.height<.8||r.height>2.3||r.y-r.height/2<.2||r.y+r.height/2>b.h-.2||
+       (i>0&&r.y-r.height/2<rows[i-1].y+rows[i-1].height/2+.20)))return false;
+  return plainWallOwner(b);
 }
