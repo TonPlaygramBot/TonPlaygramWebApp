@@ -65,3 +65,42 @@ test('host scope: no persistence of detailed ID, local only and old materials sk
   assert.doesNotMatch(lobby,/DETAILED_TT_ID|neutral-detail-athletic/);
   assert.doesNotMatch(route,/DETAILED_TT_ID|neutral-detail-athletic/);
 });
+
+
+test('detail selector checks renderer before consuming the one appearance attempt',async()=>{
+  const r=await fs.readFile(new URL('../webapp/src/games/tabletennis/render.ts',import.meta.url),'utf8');
+  const g=await fs.readFile(new URL('../webapp/src/games/tabletennis/Game.tsx',import.meta.url),'utf8');
+  const begin=r.indexOf('  canOfferDetailedLocalAppearance() {'),end=r.indexOf('  async appearance(',begin);
+  assert.ok(begin>=0&&end>begin);
+  // Execute the exact production predicate with controlled renderer capabilities.
+  class WebGLRenderer {}
+  class SoftwareRenderer {}
+  let saver=false;
+  const Fixture=new Function('THREE','dataSaverEnabled','return class Fixture{'+r.slice(begin,end)+'}')({WebGLRenderer},()=>saver);
+  const host=new Fixture();
+  host.dead=false;host.renderer=new SoftwareRenderer();
+  assert.equal(host.canOfferDetailedLocalAppearance(),false);
+  host.renderer=new WebGLRenderer();
+  assert.equal(host.canOfferDetailedLocalAppearance(),true);
+  saver=true;assert.equal(host.canOfferDetailedLocalAppearance(),false);
+  saver=false;host.dead=true;assert.equal(host.canOfferDetailedLocalAppearance(),false);
+  host.dead=false;assert.equal(host.canOfferDetailedLocalAppearance(),true);
+  const choiceStart=g.indexOf('if(id === DETAILED_TT_ID) {');
+  const choiceEnd=g.indexOf('setCharacter(id);\n                      if (!inline)',choiceStart);
+  assert.ok(choiceStart>=0&&choiceEnd>choiceStart);
+  const choose=new Function('id','DETAILED_TT_ID','detailedOption','detailedAttempted','online','modeRef','renderer','setDetailedAttempted','setCharacter',g.slice(choiceStart,choiceEnd));
+  let attempts=0,choices=0;
+  const run=(view,attempted=false,online=false,mode='ai',option={})=>choose(DETAILED_TT_ID,DETAILED_TT_ID,option,attempted,online,{current:mode},{current:view},()=>attempts++,()=>choices++);
+  run(null);assert.equal(attempts,0);
+  host.renderer=new SoftwareRenderer();run(host);assert.equal(attempts,0);
+  host.renderer=new WebGLRenderer();saver=true;run(host);assert.equal(attempts,0);
+  saver=false;run(host,true);run(host,false,true);run(host,false,false,'career');run(host,false,false,'ai',null);assert.equal(attempts,0);assert.equal(choices,0);
+  run(host);assert.equal(attempts,1);assert.equal(choices,1);
+  run(host,true);assert.equal(attempts,1);assert.equal(choices,1);
+  assert.match(g,/const detailedReady = renderer\.current\?\.canOfferDetailedLocalAppearance\(\) === true/);
+  assert.match(g,/disabled=\{c\.id === DETAILED_TT_ID && !detailedReady\}/);
+  assert.match(g,/' · High detail unavailable'/);
+  assert.match(r,/const wanted = detailedLocal && characters\[0\] === DETAILED_TT_ID && this\.canOfferDetailedLocalAppearance\(\)/);
+  assert.match(r,/if \(!wanted && this\.detailedWanted\) this\.detailedLoader\?\.cancel\(\)/);
+  assert.match(r,/if \(characters\[0\] === DETAILED_TT_ID && detailedLocal && !wanted\) onDetailedUnavailable\?\.\(\)/);
+});
