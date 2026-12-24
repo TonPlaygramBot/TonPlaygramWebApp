@@ -238,7 +238,7 @@ export async function loadCrowd(signal: AbortSignal) {
     map.colorSpace = THREE.SRGBColorSpace;
     const fabric = new THREE.MeshLambertMaterial({map});
     const signs = [
-      placard('ZGJEDHJE TË LIRA','#fff3db','#231926',1.38,.43),
+      placard('MIRATONI LIGJIN','#fff3db','#14783f',1.38,.43),
       placard('DORËHEQJE','#ce162b','#fff',1.38,.43)
     ];
     const badge = placard('TV','#085489','#fff',.24,.105);
