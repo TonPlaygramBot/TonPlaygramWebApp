@@ -3,6 +3,7 @@ import { ArcadeCareer } from '../ArcadeCareer';
 import React, { useEffect, useRef, useState } from 'react';
 import { Button } from './Button';
 import { TennisRenderer } from './render';
+import { detailedTennisAppearance, dataSaverEnabled } from './detailedLocalActor.mjs';
 import { CAMERA_VIEWS, type CameraView } from './camera';
 import { TennisAudio } from './audio';
 import { launchSpeed, nextSwingId } from './courtRead';
@@ -112,7 +113,8 @@ export default function TennisGame({
     practice = useRef<ServeChallenge | null>(null),
     bestServes = useRef<Record<Surface,number>>({hard:0,clay:0,grass:0}),
     exhibitionLevel = useRef(2),
-    nextSwing = useRef(0);
+    nextSwing = useRef(0),
+    detailEpoch = useRef(0);
   const [screen, setScreen] = useState<
       'home' | 'career' | 'online' | 'match' | 'help' | 'credits'
     >('home'),
@@ -125,6 +127,7 @@ export default function TennisGame({
     [assist, setAssist] = useState(true),
     [hints, setHints] = useState(true),
     [eco, setEco] = useState(false),
+    [detailStatus,setDetailStatus] = useState<'default'|'loading'|'selected'|'unavailable'>('default'),
     [cameraView, setCameraView] = useState<CameraView>('close'),
     [practicing, setPracticing] = useState(false),
     [replaying, setReplaying] = useState(false),
@@ -146,6 +149,22 @@ export default function TennisGame({
     [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle');
   const launched = useRef(false);
   const refreshOverlay = () => setRevision(n => n + 1);
+  const detailedOption=detailedTennisAppearance();
+  const localExhibition=()=>running.current&&pausedRef.current&&!roomRef.current&&!practice.current&&!playback.current&&
+    ['quick','set','full'].includes(modeRef.current)&&frame.current.config.ai&&!frame.current.drill&&frame.current.phase!=='over';
+  const resetDetailedAppearance=()=>{
+    detailEpoch.current++;
+    const used=renderer.current?.clearDetailedLocalAppearance();
+    setDetailStatus(used?'unavailable':'default');
+  };
+  const chooseDetailedAppearance=async()=>{
+    if(!detailedOption||detailStatus!=='default'||eco||dataSaverEnabled()||!localExhibition())return;
+    const view=renderer.current;if(!view)return;
+    const attempt=++detailEpoch.current;
+    setDetailStatus('loading');
+    const installed=await view.selectDetailedLocalAppearance(true,true,eco,localExhibition);
+    if(detailEpoch.current===attempt)setDetailStatus(installed?'selected':'unavailable');
+  };
   const clearStroke = () => {
     precision.current = null;
     charging.current = false;
@@ -382,6 +401,7 @@ export default function TennisGame({
     document.addEventListener('visibilitychange', hidden);
     return () => {
       cancelAnimationFrame(raf);
+      detailEpoch.current++;
       view.dispose();
       audio.current?.dispose();
       window.removeEventListener('blur', blur);
@@ -487,6 +507,7 @@ export default function TennisGame({
     audio.current?.unlock().catch(() => {});
   };
   const reset = () => {
+    resetDetailedAppearance();
     input.current = { ...neutralInput(), assist };
     clearTouch();
     stats.current = freshStats();
@@ -554,6 +575,7 @@ export default function TennisGame({
         (running.current && !pausedRef.current && frame.current.phase !== 'over')) return;
     clearTouch();
     unlock();
+    resetDetailedAppearance();
     const surfaceForPractice = screen === 'match' ? frame.current.config.surface : surface;
     practice.current = new ServeChallenge(surfaceForPractice, kind => {
       const a = audio.current;
@@ -594,6 +616,7 @@ export default function TennisGame({
   const openReplay = () => {
     const clip = recorder.current.best;
     if (!clip || (!pausedRef.current && frame.current.phase !== 'over')) return;
+    resetDetailedAppearance();
     clearTouch();
     if (renderer.current) renderer.current.guides = false;
     playback.current = new RallyPlayback(clip);
@@ -611,6 +634,7 @@ export default function TennisGame({
   const pause = () => {
     if (roomRef.current || frame.current.phase === 'over') return;
     const next = !pausedRef.current;
+    if(!next&&detailStatus==='loading')resetDetailedAppearance();
     pausedRef.current = next;
     setPaused(next);
     setStrokeMenu(false);
@@ -650,6 +674,7 @@ export default function TennisGame({
     }
   };
   const openRoom = async (join: boolean) => {
+    resetDetailedAppearance();
     setBusy(true);
     setError('');
     unlock();
@@ -1513,6 +1538,16 @@ export default function TennisGame({
                   </select>
                 </label>
               )}
+              {detailedOption && !drill && !room && hud.config.ai && ['quick','set','full'].includes(modeRef.current) && (
+                <label>
+                  <span>Player appearance<small>Optional for this local AI session only</small></span>
+                  {detailStatus==='selected' ? <button type="button" onClick={resetDetailedAppearance}>Use Turi</button> :
+                    <button type="button" onClick={chooseDetailedAppearance}
+                      disabled={detailStatus!=='default'||eco||dataSaverEnabled()}>
+                      {detailStatus==='loading'?'Loading…':detailStatus==='unavailable'?'Turi retained':detailedOption.name}
+                    </button>}
+                </label>
+              )}
               <label>
                 <span>
                   Auto movement<small>{assist ? 'Player follows the ball' : 'Run with the left pad'}</small>
@@ -1540,7 +1575,7 @@ export default function TennisGame({
                 <input
                   type="checkbox"
                   checked={eco}
-                  onChange={(e) => setEco(e.target.checked)}
+                  onChange={(e) => { if(e.target.checked)resetDetailedAppearance();setEco(e.target.checked); }}
                 />
               </label>
               <label>

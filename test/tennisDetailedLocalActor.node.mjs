@@ -1,0 +1,70 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import crypto from 'node:crypto';
+import {build} from 'esbuild';
+const render=fs.readFileSync(new URL('../webapp/src/games/tennis/render.ts',import.meta.url),'utf8');
+const game=fs.readFileSync(new URL('../webapp/src/games/tennis/Game.tsx',import.meta.url),'utf8');
+const begin=render.indexOf('  async selectDetailedLocalAppearance');
+const end=render.indexOf('  private async loadActorModel',begin);
+assert.ok(begin>=0&&end>begin);
+const methods=render.slice(begin,end);
+const {outputFiles}=await build({stdin:{contents:`
+import * as THREE from 'three';
+import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
+import {bindTuriAthlete} from './athlete';
+import {createDetailedTennisLoader,discardDetailedTennisModel,DETAILED_TENNIS_FIT,DETAILED_TENNIS_ID,dataSaverEnabled} from './detailedLocalActor.mjs';
+import {TURI_MODEL_URL} from '../../config/playerCharacter.js';
+const athleteUrl=(seat,own)=>TURI_MODEL_URL;
+class SoftwareRenderer{}
+export class Fixture{disposed=false;seat=0;quality='high';renderer={};actors=[];detailedEpoch=0;${methods}};
+export {SoftwareRenderer,GLTFLoader,TURI_MODEL_URL};
+export * from './detailedLocalActor.mjs';
+export * from '../../config/arenaCivilianCharacters.mjs';
+export * as T from 'three';
+`,resolveDir:new URL('../webapp/src/games/tennis/',import.meta.url).pathname,loader:'ts'},bundle:true,write:false,platform:'node',format:'esm'});
+const api=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].text).toString('base64'));
+const {T,GLTFLoader,TURI_MODEL_URL}=api,host=api,cat=api;
+test('Tennis optional appearance has one exact source and actor, default fallback, and fail-closed cancellation',async()=>{
+  globalThis.self=globalThis;
+  globalThis.createImageBitmap=async()=>({width:1,height:1,close(){}});
+  globalThis.ProgressEvent=class{};
+  const savedFetch=globalThis.fetch;
+  try {
+const buf=fs.readFileSync(new URL('../webapp/public/assets/tirana-streets/population/neutral-detail-athletic-ac27945a.glb',import.meta.url));const bytes=buf.buffer.slice(buf.byteOffset,buf.byteOffset+buf.byteLength);
+let assertions=0;const equal=(a,b,msg)=>{assert.equal(a,b,msg);assertions++},ok=(v,msg)=>{assert.ok(v,msg);assertions++},same=(a,b,msg)=>{assert.deepEqual(a,b,msg);assertions++};
+equal(crypto.createHash('sha256').update(buf).digest('hex'),api.DETAILED_TENNIS_SHA);equal(buf.length,7753584);
+equal(cat.listArenaCharacters('tennisroyal','sport-local-player').length,1);equal(cat.listArenaCharacters('tennisroyal','sport-local-player')[0].id,api.DETAILED_TENNIS_ID);
+equal(cat.listArenaCharacters('tennisroyal','seated').length,0);same(api.detailedTennisAppearance(),{id:api.DETAILED_TENNIS_ID,name:'Athletic white tee'});
+const parse=async b=>(await new GLTFLoader().parseAsync(b,'')).scene;
+const fresh=()=>new Response(buf,{headers:{'Content-Length':String(buf.length)}});
+const setup=()=>{const view=new host.Fixture(),root=new T.Group(),model=new T.Group(),rig={model,contact:{at:1}};root.add(model);const actor={root,model,rig,asset:TURI_MODEL_URL};view.actors=[actor];return {view,actor,root,model,rig}};
+const realFetch=globalThis.fetch;let route;globalThis.fetch=(url,o)=>String(url).startsWith('blob:')||String(url?.url).startsWith('blob:')?realFetch(url,o):route(url,o);let fetches=0;route=async(url,o)=>{fetches++;equal(url,cat.listArenaCharacters('tennisroyal','sport-local-player')[0].url);equal(o.credentials,'same-origin');ok(o.signal instanceof AbortSignal);return fresh();};
+const f=setup(),{view,actor,root,model,rig}=f;const yes=()=>true,no=()=>false;
+equal(await view.selectDetailedLocalAppearance(false,true,false,yes),false);equal(await view.selectDetailedLocalAppearance(true,false,false,yes),false);equal(await view.selectDetailedLocalAppearance(true,true,true,yes),false);equal(await view.selectDetailedLocalAppearance(true,true,false,no),false);equal(fetches,0);equal(view.clearDetailedLocalAppearance(),false);
+view.quality='low';equal(await view.selectDetailedLocalAppearance(true,true,false,yes),false);view.quality='high';
+view.seat=1;equal(await view.selectDetailedLocalAppearance(true,true,false,yes),false);view.seat=0;
+view.renderer=new host.SoftwareRenderer();equal(await view.selectDetailedLocalAppearance(true,true,false,yes),false);view.renderer={};equal(fetches,0);
+const pending=view.selectDetailedLocalAppearance(true,true,false,yes);equal(actor.model,model);equal(root.children.length,1);equal(await view.selectDetailedLocalAppearance(true,true,false,yes),false);equal(await pending,true);equal(fetches,1);equal(root.children.length,1);equal(model.parent,null);equal(actor.asset,api.DETAILED_TENNIS_ID);ok(actor.model!==model);ok(actor.rig.detail);ok(actor.rig.grip);ok(actor.rig.soles.l.length&&actor.rig.soles.r.length);
+const candidate=actor.model;let draws=0,triangles=0,bones=0;const geo=new Set(),mat=new Set(),tex=new Set(),skel=new Set();candidate.traverse(o=>{if(o.isBone)bones++;if(o.isSkinnedMesh){draws++;triangles+=(o.geometry.index?.count??o.geometry.attributes.position.count)/3;geo.add(o.geometry);skel.add(o.skeleton);for(const m of Array.isArray(o.material)?o.material:[o.material]){mat.add(m);for(const t of Object.values(m))if(t?.isTexture)tex.add(t);}}});equal(draws,8);equal(triangles,37532);equal(bones,52);let disposed=0;for(const item of [...geo,...mat,...tex])item.addEventListener('dispose',()=>disposed++);let skelDisposed=0;for(const sk of skel){const old=sk.dispose.bind(sk);sk.dispose=()=>{skelDisposed++;old()};}equal(view.clearDetailedLocalAppearance(),true);equal(actor.model,model);equal(actor.rig,rig);equal(actor.asset,TURI_MODEL_URL);equal(rig.contact,undefined);equal(root.children.length,1);equal(candidate.parent,null);equal(disposed,geo.size+mat.size+tex.size);equal(skelDisposed,skel.size);equal(view.clearDetailedLocalAppearance(),true);equal(await view.selectDetailedLocalAppearance(true,true,false,yes),false);equal(fetches,1);equal(disposed,geo.size+mat.size+tex.size);
+const wrong=setup(),bad=Buffer.from(buf);bad[99]^=1;route=async()=>new Response(bad);equal(await wrong.view.selectDetailedLocalAppearance(true,true,false,yes),false);equal(wrong.actor.model,wrong.model);equal(wrong.root.children.length,1);
+const stale=setup();let releaseFetch;route=()=>new Promise(r=>releaseFetch=r);const stalePending=stale.view.selectDetailedLocalAppearance(true,true,false,yes);equal(stale.view.clearDetailedLocalAppearance(),true);releaseFetch(fresh());equal(await stalePending,false);equal(stale.actor.model,stale.model);equal(stale.root.children.length,1);
+const staleScope=setup();let allowed=true,releaseScope;route=()=>new Promise(r=>releaseScope=r);const promise=staleScope.view.selectDetailedLocalAppearance(true,true,false,()=>allowed);allowed=false;releaseScope(fresh());equal(await promise,false);equal(staleScope.actor.model,staleScope.model);equal(staleScope.root.children.length,1);
+let parsed=0,discarded=0;const malformed=api.createDetailedTennisLoader({fetcher:async()=>fresh(),parse:async()=>{parsed++;return new T.Group()},discard:()=>discarded++});equal(await malformed.load({manualOptIn:true,solo:true,saver:false}),null);equal(parsed,1);equal(discarded,1);
+let releaseParse,enterParse;const parsing=new Promise(r=>enterParse=r);const late=api.createDetailedTennisLoader({fetcher:async()=>fresh(),parse:()=>{enterParse();return new Promise(r=>releaseParse=r)},discard:()=>discarded++});const latePending=late.load({manualOptIn:true,solo:true,saver:false});await parsing;late.cancel();releaseParse(await parse(bytes));equal(await latePending,null);equal(discarded,2);
+const size=api.createDetailedTennisLoader({fetcher:async()=>new Response(buf,{headers:{'Content-Length':'10'}}),parse:async()=>{throw Error('must not parse')},discard:()=>{throw Error('must not discard')}});equal(await size.load({manualOptIn:true,solo:true,saver:false}),null);
+
+  }finally{globalThis.fetch=savedFetch;}
+});
+test('scope and visibility gates never persist or weaken gameplay',()=>{
+  assert.match(game,/\['quick','set','full'\]\.includes\(modeRef\.current\)&&frame\.current\.config\.ai&&!frame\.current\.drill/);
+  assert.match(game,/running\.current&&pausedRef\.current&&!roomRef\.current&&!practice\.current&&!playback\.current/);
+  assert.match(game,/if\(!next&&detailStatus==='loading'\)resetDetailedAppearance\(\)/);
+  assert.match(game,/const reset = \(\) => \{\s*resetDetailedAppearance\(\)/);
+  assert.match(game,/const openRoom = async \(join: boolean\) => \{\s*resetDetailedAppearance\(\)/);
+  assert.match(game,/detailEpoch\.current\+\+;\s*view\.dispose\(\)/);
+  assert.match(render,/if\(quality==='low'\)this\.clearDetailedLocalAppearance\(\)/);
+  assert.match(render,/setLocalSeat\(seat: Seat\) \{\s*if \(seat === this\.seat\) return;\s*this\.clearDetailedLocalAppearance\(\)/);
+  assert.match(render,/dispose\(\) \{\s*this\.disposed = true;\s*this\.clearDetailedLocalAppearance\(\)/);
+  assert.doesNotMatch(game,/localStorage\.[^(]*\(.*detail/i);
+});

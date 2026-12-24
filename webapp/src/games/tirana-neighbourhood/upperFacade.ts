@@ -39,27 +39,8 @@ vec3 tiranaRoomLight(float bay) {
 }
 `;
 
-/** Upper-floor relief on the existing panes. No extra maps or draw calls.
- * The alpha returned here is exposed glass, also used for room lighting. */
-export const upperPaneGLSL = `
-${roomLightGLSL}
-// Interpolated normals already account for rotated instances. A flat-shaded
-// host has no vNormal and gets the straight-on version of the reveal.
-#ifdef FLAT_SHADED
-  #define TIRANA_SIGHT vec3(0.,0.,1.)
-#else
-  #define TIRANA_SIGHT tiranaSight(vViewPosition, vNormal, mat3(viewMatrix))
-#endif
-#ifdef TIRANA_STREET_GLASS
-  uniform vec2 tiranaGlassWeather; // cloud, night from the existing city clock
-  #define TIRANA_RAY_PARAM ,vec3 reflectionRay
-  #ifdef FLAT_SHADED
-    #define TIRANA_REFLECTED_RAY vec3(0.,0.,1.)
-  #else
-    #define TIRANA_REFLECTED_RAY (reflect(-normalize(vViewPosition), normalize(vNormal)) * mat3(viewMatrix))
-  #endif
-  #define TIRANA_STREET_ARGS ,TIRANA_REFLECTED_RAY
-// World-facing horizon proxy: no per-building reflection pass, no new map.
+// Reuse the same world-facing sky and street reflection in the close kit.
+export const windowReflectionGLSL = `// World-facing horizon proxy: no per-building reflection pass, no new map.
 // A pane seen from below reflects sky; from above, darker street mass.
 // Angular softening stands in for imperfect exterior glazing, not a mirror.
 vec3 tiranaWindowReflection(vec3 ray, float cosine, vec3 room, float coverage) {
@@ -84,7 +65,29 @@ vec3 tiranaWindowReflection(vec3 ray, float cosine, vec3 room, float coverage) {
   vec3 exterior = mix(skyline,sky,visibleSky);
   float strength = coverage*(.24+.62*fresnel)*(1.-.88*night*visibleSky);
   return mix(room,exterior,strength);
-}
+}`;
+
+/** Upper-floor relief on the existing panes. No extra maps or draw calls.
+ * The alpha returned here is exposed glass, also used for room lighting. */
+export const upperPaneGLSL = `
+${roomLightGLSL}
+// Interpolated normals already account for rotated instances. A flat-shaded
+// host has no vNormal and gets the straight-on version of the reveal.
+#ifdef FLAT_SHADED
+  #define TIRANA_SIGHT vec3(0.,0.,1.)
+#else
+  #define TIRANA_SIGHT tiranaSight(vViewPosition, vNormal, mat3(viewMatrix))
+#endif
+#ifdef TIRANA_STREET_GLASS
+  uniform vec2 tiranaGlassWeather; // cloud, night from the existing city clock
+  #define TIRANA_RAY_PARAM ,vec3 reflectionRay
+  #ifdef FLAT_SHADED
+    #define TIRANA_REFLECTED_RAY vec3(0.,0.,1.)
+  #else
+    #define TIRANA_REFLECTED_RAY (reflect(-normalize(vViewPosition), normalize(vNormal)) * mat3(viewMatrix))
+  #endif
+  #define TIRANA_STREET_ARGS ,TIRANA_REFLECTED_RAY
+${windowReflectionGLSL}
 #else
   #define TIRANA_RAY_PARAM
   #define TIRANA_STREET_ARGS
