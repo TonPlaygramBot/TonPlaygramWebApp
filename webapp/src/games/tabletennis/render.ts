@@ -197,9 +197,12 @@ export class TableTennisRenderer {
   cheer() {
     this.venue?.cheer();
   }
+  canOfferDetailedLocalAppearance() {
+    return !this.dead && this.renderer instanceof THREE.WebGLRenderer && !dataSaverEnabled();
+  }
   async appearance(arena: string, characters: string[], detailedLocal = false, onDetailedUnavailable?: () => void) {
     this.arena.setTheme(arena);
-    const wanted = detailedLocal && characters[0] === DETAILED_TT_ID && this.renderer instanceof THREE.WebGLRenderer && !dataSaverEnabled();
+    const wanted = detailedLocal && characters[0] === DETAILED_TT_ID && this.canOfferDetailedLocalAppearance();
     if (!wanted && this.detailedWanted) this.detailedLoader?.cancel();
     this.detailedWanted = wanted;
     if (characters[0] === DETAILED_TT_ID && detailedLocal && !wanted) onDetailedUnavailable?.();
