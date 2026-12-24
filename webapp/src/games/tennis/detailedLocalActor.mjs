@@ -3,13 +3,39 @@ import { createArenaCivilianReservation, listArenaCharacters } from '../../confi
 export const DETAILED_TENNIS_ID = 'neutral-detail-athletic-v1';
 export const DETAILED_TENNIS_SHA = 'ac27945aef775747e676f5be47ccfac0c24298be88e58d91e1e8b6e692c445b6';
 export const DETAILED_TENNIS_FIT = Object.freeze({"along":0.9008110632374883,"inward":0.014165857654064895,"shaft":-0.037982474477030334,"finger":0.2008634771686047,"thumb":0.7599022296257318});
+export const BROADBUILD_TENNIS_ID='neutral-detail-broadbuild-v1';
+export const BROADBUILD_TENNIS_SHA='195a4aac10ec159a8ecda7bb7855ae86f27ebcdc5de087e32c80e084dcb2dcf4';
+// Exact Broadbuild pose validated against its SHA and measured grip geometry.
+// Precomputed per-digit closure, never a runtime solver or a default Turi edit.
+export const BROADBUILD_TENNIS_FIT=Object.freeze({
+  along: 0.8754741664245725, inward: 0.013872444716119208, shaft: -0.06498477849703282,
+  finger: 0.2037212434411049, thumb: 0.5457180396080018,
+  digits: Object.freeze({
+    Thumb: Object.freeze([0.5893245786428452, 0.15584973769728094, 0.10174451894126833, 0.3082456450728307]),
+    Index: Object.freeze([0.4324112467467785, 0.5987729245098308, 0.6279325692448765, 0.046226481324993074]),
+    Middle: Object.freeze([0.04770641401410103, 1.32682724960614, 0.3532852542120964, -0.10804118948173709]),
+    Ring: Object.freeze([0.33016755357384686, 0.6299379105912521, 0.6554472240025643, 0.11236807539942674]),
+    Pinky: Object.freeze([0, 0.4178307767786086, 0.4751561602618173, -0.065]),
+  })
+});
 const SLUG = 'tennisroyal', ROLE = 'sport-local-player';
-const BYTES = 7753584;
-const matches = c => c?.id === DETAILED_TENNIS_ID && c.sha256 === DETAILED_TENNIS_SHA && c.bytes === BYTES &&
-  c.url === '/assets/tirana-streets/population/neutral-detail-athletic-ac27945a.glb';
+const PROFILES=Object.freeze([
+  Object.freeze({id:DETAILED_TENNIS_ID,sha256:DETAILED_TENNIS_SHA,bytes:7753584,url:'/assets/tirana-streets/population/neutral-detail-athletic-ac27945a.glb',fit:DETAILED_TENNIS_FIT}),
+  Object.freeze({id:BROADBUILD_TENNIS_ID,sha256:BROADBUILD_TENNIS_SHA,bytes:7567576,url:'/assets/tirana-streets/population/neutral-detail-broadbuild-195a4aac.glb',fit:BROADBUILD_TENNIS_FIT})
+]);
+const matches=(c,p)=>c?.id===p.id&&c.sha256===p.sha256&&c.bytes===p.bytes&&c.url===p.url;
+export function detailedTennisProfile(id=DETAILED_TENNIS_ID) {
+  const p=PROFILES.find(profile=>profile.id===id);
+  if(!p)return;
+  const c=listArenaCharacters(SLUG,ROLE).find(c=>matches(c,p));
+  return c?{...p,name:c.name}:undefined;
+}
 export function detailedTennisAppearance() {
-  const c = listArenaCharacters(SLUG, ROLE).find(matches);
-  return c ? {id:c.id,name:c.name} : undefined;
+  const p=detailedTennisProfile();
+  return p?{id:p.id,name:p.name}:undefined;
+}
+export function detailedTennisAppearances() {
+  return PROFILES.map(p=>detailedTennisProfile(p.id)).filter(Boolean).map(p=>({id:p.id,name:p.name}));
 }
 export function dataSaverEnabled() {
   return typeof navigator !== 'undefined' && navigator.connection?.saveData === true;
@@ -50,18 +76,20 @@ export function createDetailedTennisLoader({
   }
   return {
     pending:()=>pending,
-    async load({manualOptIn=false, solo=false, saver=true}={}) {
+    async load({manualOptIn=false, solo=false, saver=true, id=DETAILED_TENNIS_ID}={}) {
       if(closed || used || pending || !manualOptIn || !solo || saver) return null;
+      const profile=detailedTennisProfile(id);
+      if(!profile)return null;
       used=true;
-      const c=reservation.request(DETAILED_TENNIS_ID,{manualHigh:true,solo:true,batterySaver:false});
-      if(!matches(c)){cancel();return null;}
+      const c=reservation.request(profile.id,{manualHigh:true,solo:true,batterySaver:false});
+      if(!matches(c,profile)){cancel();return null;}
       pending=true; controller=new AbortController();
       const signal=controller.signal;
       let model;
       const timeout=setTimeout(cancel,20000);
       try {
         const response=await fetcher(c.url,{signal,credentials:'same-origin'});
-        const bytes=await readExact(response,BYTES,signal);
+        const bytes=await readExact(response,profile.bytes,signal);
         if(closed || signal.aborted || !await reservation.verifyBytes(bytes)) throw Error('Detailed player verification failed');
         if(closed || signal.aborted) throw Error('Cancelled');
         model=await parse(bytes);

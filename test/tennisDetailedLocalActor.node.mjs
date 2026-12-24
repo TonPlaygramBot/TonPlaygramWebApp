@@ -13,7 +13,7 @@ const {outputFiles}=await build({stdin:{contents:`
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {bindTuriAthlete} from './athlete';
-import {createDetailedTennisLoader,discardDetailedTennisModel,DETAILED_TENNIS_FIT,DETAILED_TENNIS_ID,dataSaverEnabled} from './detailedLocalActor.mjs';
+import {createDetailedTennisLoader,discardDetailedTennisModel,detailedTennisProfile,DETAILED_TENNIS_ID,dataSaverEnabled} from './detailedLocalActor.mjs';
 import {TURI_MODEL_URL} from '../../config/playerCharacter.js';
 const athleteUrl=(seat,own)=>TURI_MODEL_URL;
 class SoftwareRenderer{}
@@ -34,8 +34,8 @@ test('Tennis optional appearance has one exact source and actor, default fallbac
 const buf=fs.readFileSync(new URL('../webapp/public/assets/tirana-streets/population/neutral-detail-athletic-ac27945a.glb',import.meta.url));const bytes=buf.buffer.slice(buf.byteOffset,buf.byteOffset+buf.byteLength);
 let assertions=0;const equal=(a,b,msg)=>{assert.equal(a,b,msg);assertions++},ok=(v,msg)=>{assert.ok(v,msg);assertions++},same=(a,b,msg)=>{assert.deepEqual(a,b,msg);assertions++};
 equal(crypto.createHash('sha256').update(buf).digest('hex'),api.DETAILED_TENNIS_SHA);equal(buf.length,7753584);
-equal(cat.listArenaCharacters('tennisroyal','sport-local-player').length,1);equal(cat.listArenaCharacters('tennisroyal','sport-local-player')[0].id,api.DETAILED_TENNIS_ID);
-equal(cat.listArenaCharacters('tennisroyal','seated').length,0);same(api.detailedTennisAppearance(),{id:api.DETAILED_TENNIS_ID,name:'Athletic white tee'});
+equal(cat.listArenaCharacters('tennisroyal','sport-local-player').length,2);equal(cat.listArenaCharacters('tennisroyal','sport-local-player')[0].id,api.DETAILED_TENNIS_ID);
+equal(cat.listArenaCharacters('tennisroyal','seated').length,0);same(api.detailedTennisAppearances(),[{id:api.DETAILED_TENNIS_ID,name:'Athletic white tee'},{id:api.BROADBUILD_TENNIS_ID,name:'Casual broad build'}]);same(api.detailedTennisAppearance(),{id:api.DETAILED_TENNIS_ID,name:'Athletic white tee'});
 const parse=async b=>(await new GLTFLoader().parseAsync(b,'')).scene;
 const fresh=()=>new Response(buf,{headers:{'Content-Length':String(buf.length)}});
 const setup=()=>{const view=new host.Fixture(),root=new T.Group(),model=new T.Group(),rig={model,contact:{at:1}};root.add(model);const actor={root,model,rig,asset:TURI_MODEL_URL};view.actors=[actor];return {view,actor,root,model,rig}};
@@ -54,6 +54,22 @@ const actorBefore=view.actors;view.actors=[];equal(view.detailedLocalAppearanceA
 const rigBefore=actor.rig;actor.rig=null;equal(view.detailedLocalAppearanceAvailability(),'loading');actor.rig=rigBefore;equal(view.detailedLocalAppearanceAvailability(),'ready');
 const pending=view.selectDetailedLocalAppearance(true,true,false,yes);equal(actor.model,model);equal(root.children.length,1);equal(await view.selectDetailedLocalAppearance(true,true,false,yes),false);equal(await pending,true);equal(view.detailedLocalAppearanceAvailability(),'used');equal(fetches,1);equal(root.children.length,1);equal(model.parent,null);equal(actor.asset,api.DETAILED_TENNIS_ID);ok(actor.model!==model);ok(actor.rig.detail);ok(actor.rig.grip);ok(actor.rig.soles.l.length&&actor.rig.soles.r.length);
 const candidate=actor.model;let draws=0,triangles=0,bones=0;const geo=new Set(),mat=new Set(),tex=new Set(),skel=new Set();candidate.traverse(o=>{if(o.isBone)bones++;if(o.isSkinnedMesh){draws++;triangles+=(o.geometry.index?.count??o.geometry.attributes.position.count)/3;geo.add(o.geometry);skel.add(o.skeleton);for(const m of Array.isArray(o.material)?o.material:[o.material]){mat.add(m);for(const t of Object.values(m))if(t?.isTexture)tex.add(t);}}});equal(draws,8);equal(triangles,37532);equal(bones,52);let disposed=0;for(const item of [...geo,...mat,...tex])item.addEventListener('dispose',()=>disposed++);let skelDisposed=0;for(const sk of skel){const old=sk.dispose.bind(sk);sk.dispose=()=>{skelDisposed++;old()};}equal(view.clearDetailedLocalAppearance(),true);equal(actor.model,model);equal(actor.rig,rig);equal(actor.asset,TURI_MODEL_URL);equal(rig.contact,undefined);equal(root.children.length,1);equal(candidate.parent,null);equal(disposed,geo.size+mat.size+tex.size);equal(skelDisposed,skel.size);equal(view.clearDetailedLocalAppearance(),true);equal(view.detailedLocalAppearanceAvailability(),'used');equal(await view.selectDetailedLocalAppearance(true,true,false,yes),false);equal(fetches,1);equal(disposed,geo.size+mat.size+tex.size);
+// Optional Broadbuild uses its own exact pinned body and precomputed pose.
+const broadBuf=fs.readFileSync(new URL('../webapp/public/assets/tirana-streets/population/neutral-detail-broadbuild-195a4aac.glb',import.meta.url));
+equal(broadBuf.length,7567576);equal(crypto.createHash('sha256').update(broadBuf).digest('hex'),api.BROADBUILD_TENNIS_SHA);
+const broad=setup(),broadFresh=()=>new Response(broadBuf,{headers:{'Content-Length':String(broadBuf.length)}});
+route=async(url,o)=>{fetches++;equal(url,cat.listArenaCharacters('tennisroyal','sport-local-player')[1].url);equal(o.credentials,'same-origin');return broadFresh();};
+equal(await broad.view.selectDetailedLocalAppearance(true,true,false,yes,'neutral-detail-sportbob-v1'),false);
+equal(broad.view.detailedLocalAppearanceAvailability(),'ready');equal(fetches,1);
+const broadPending=broad.view.selectDetailedLocalAppearance(true,true,false,yes,api.BROADBUILD_TENNIS_ID);
+equal(await broad.view.selectDetailedLocalAppearance(true,true,false,yes,api.DETAILED_TENNIS_ID),false);equal(broad.actor.model,broad.model);
+equal(await broadPending,true);equal(broad.actor.asset,api.BROADBUILD_TENNIS_ID);equal(broad.root.children.length,1);equal(broad.model.parent,null);equal(fetches,2);
+let broadJoints=0,broadDraws=0,broadTris=0;broad.actor.model.traverse(o=>{if(o.isBone)broadJoints++;if(o.isSkinnedMesh){broadDraws++;broadTris+=o.geometry.index.count/3;}});equal(broadJoints,52);equal(broadDraws,8);equal(broadTris,34650);ok(broad.actor.rig.grip);
+equal(await broad.view.selectDetailedLocalAppearance(true,true,false,yes,api.DETAILED_TENNIS_ID),false);
+equal(broad.view.clearDetailedLocalAppearance(),true);equal(broad.actor.model,broad.model);equal(broad.actor.rig,broad.rig);equal(broad.actor.asset,TURI_MODEL_URL);equal(broad.root.children.length,1);equal(fetches,2);
+equal(await broad.view.selectDetailedLocalAppearance(true,true,false,yes,api.BROADBUILD_TENNIS_ID),false);
+const broadMismatch=setup();route=async()=>new Response(buf);
+equal(await broadMismatch.view.selectDetailedLocalAppearance(true,true,false,yes,api.BROADBUILD_TENNIS_ID),false);equal(broadMismatch.actor.model,broadMismatch.model);equal(broadMismatch.root.children.length,1);
 const wrong=setup(),bad=Buffer.from(buf);bad[99]^=1;route=async()=>new Response(bad);equal(await wrong.view.selectDetailedLocalAppearance(true,true,false,yes),false);equal(wrong.actor.model,wrong.model);equal(wrong.root.children.length,1);
 const stale=setup();let releaseFetch;route=()=>new Promise(r=>releaseFetch=r);const stalePending=stale.view.selectDetailedLocalAppearance(true,true,false,yes);equal(stale.view.clearDetailedLocalAppearance(),true);releaseFetch(fresh());equal(await stalePending,false);equal(stale.actor.model,stale.model);equal(stale.root.children.length,1);
 const staleScope=setup();let allowed=true,releaseScope;route=()=>new Promise(r=>releaseScope=r);const promise=staleScope.view.selectDetailedLocalAppearance(true,true,false,()=>allowed);allowed=false;releaseScope(fresh());equal(await promise,false);equal(staleScope.actor.model,staleScope.model);equal(staleScope.root.children.length,1);

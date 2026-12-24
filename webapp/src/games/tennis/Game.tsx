@@ -3,7 +3,7 @@ import { ArcadeCareer } from '../ArcadeCareer';
 import React, { useEffect, useRef, useState } from 'react';
 import { Button } from './Button';
 import { TennisRenderer } from './render';
-import { detailedTennisAppearance } from './detailedLocalActor.mjs';
+import { detailedTennisAppearances } from './detailedLocalActor.mjs';
 import { CAMERA_VIEWS, type CameraView } from './camera';
 import { TennisAudio } from './audio';
 import { launchSpeed, nextSwingId } from './courtRead';
@@ -149,7 +149,7 @@ export default function TennisGame({
     [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle');
   const launched = useRef(false);
   const refreshOverlay = () => setRevision(n => n + 1);
-  const detailedOption=detailedTennisAppearance();
+  const detailedOptions=detailedTennisAppearances();
   const detailAvailability=renderer.current?.detailedLocalAppearanceAvailability(eco)??'loading';
   const detailHint=detailStatus==='selected'||detailStatus==='loading'?'Optional for this local AI session only':
     detailStatus==='unavailable'||detailAvailability==='used'?'Turi retained for this court.':
@@ -165,13 +165,13 @@ export default function TennisGame({
     const used=renderer.current?.clearDetailedLocalAppearance();
     setDetailStatus(used?'unavailable':'default');
   };
-  const chooseDetailedAppearance=async()=>{
+  const chooseDetailedAppearance=async(id:string)=>{
     const view=renderer.current;
-    if(!view||!detailedOption||detailStatus!=='default'||!localExhibition()||
+    if(!view||!detailedOptions.some(option=>option.id===id)||detailStatus!=='default'||!localExhibition()||
       view.detailedLocalAppearanceAvailability(eco)!=='ready')return;
     const attempt=++detailEpoch.current;
     setDetailStatus('loading');
-    const installed=await view.selectDetailedLocalAppearance(true,true,eco,localExhibition);
+    const installed=await view.selectDetailedLocalAppearance(true,true,eco,localExhibition,id);
     if(detailEpoch.current===attempt)setDetailStatus(installed?'selected':'unavailable');
   };
   const clearStroke = () => {
@@ -1552,14 +1552,15 @@ export default function TennisGame({
                   </select>
                 </label>
               )}
-              {detailedOption && !drill && !room && hud.config.ai && ['quick','set','full'].includes(modeRef.current) && (
+              {detailedOptions.length>0 && !drill && !room && hud.config.ai && ['quick','set','full'].includes(modeRef.current) && (
                 <label>
                   <span>Player appearance<small>{detailHint}</small></span>
-                  {detailStatus==='selected' ? <button type="button" onClick={resetDetailedAppearance}>Use Turi</button> :
-                    <button type="button" onClick={chooseDetailedAppearance}
+                  {detailStatus==='selected' ? <button type="button" className="tr-appearance-restore" aria-label="Use Turi" onClick={resetDetailedAppearance}>Use Turi</button> :
+                    <select aria-label="Player appearance" value="" onChange={e=>void chooseDetailedAppearance(e.currentTarget.value)}
                       disabled={detailStatus!=='default'||detailAvailability!=='ready'}>
-                      {detailStatus==='loading'?'Loading…':detailStatus==='unavailable'||detailAvailability==='used'?'Turi retained':detailedOption.name}
-                    </button>}
+                      <option value="" disabled>{detailStatus==='loading'?'Loading…':detailStatus==='unavailable'||detailAvailability==='used'?'Turi retained':'Choose player'}</option>
+                      {detailedOptions.map(option=><option key={option.id} value={option.id}>{option.name}</option>)}
+                    </select>}
                 </label>
               )}
               <label>

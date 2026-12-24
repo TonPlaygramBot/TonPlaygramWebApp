@@ -8,7 +8,7 @@ import { SoftwareRenderer } from './software';
 import { athleteUrl, loadAthlete } from './assetLoader';
 import { dressAthlete, bindTuriAthlete, poseAthlete, disposeAthlete, holdOffset } from './athlete';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { createDetailedTennisLoader, discardDetailedTennisModel, DETAILED_TENNIS_FIT, DETAILED_TENNIS_ID, dataSaverEnabled } from './detailedLocalActor.mjs';
+import { createDetailedTennisLoader, discardDetailedTennisModel, detailedTennisProfile, DETAILED_TENNIS_ID, dataSaverEnabled } from './detailedLocalActor.mjs';
 import { buildStadium, courtTexture } from './stadium';
 import { installCourtBaselineFinish } from './courtBaselineFinish';
 import {
@@ -537,10 +537,11 @@ export class TennisRenderer {
   // A private one-source reservation, available only after an explicit
   // local exhibition choice. Keep the original Turi detached for immediate
   // restoration (never mount two players in the same seat).
-  async selectDetailedLocalAppearance(manualOptIn:boolean, solo:boolean, saver:boolean, stillAllowed:()=>boolean) {
+  async selectDetailedLocalAppearance(manualOptIn:boolean, solo:boolean, saver:boolean, stillAllowed:()=>boolean, id:string=DETAILED_TENNIS_ID) {
     const allowed=()=>!this.disposed&&this.seat===0&&this.quality!=='low'&&
       !(this.renderer instanceof SoftwareRenderer)&&!dataSaverEnabled()&&manualOptIn&&solo&&!saver&&stillAllowed();
-    if(this.detailedLocalAppearanceAvailability(saver)!=='ready'||!allowed())return false;
+    const profile=detailedTennisProfile(id);
+    if(!profile||this.detailedLocalAppearanceAvailability(saver)!=='ready'||!allowed())return false;
     const actor=this.actors[this.seat];
     const original=actor?.model, originalRig=actor?.rig, originalAsset=actor?.asset;
     if(!original||!originalRig||originalAsset!==athleteUrl(this.seat,this.seat))return false;
@@ -550,7 +551,7 @@ export class TennisRenderer {
       discard:discardDetailedTennisModel
     });
     this.detailedLoader=loader;
-    const model=await loader.load({manualOptIn,solo,saver});
+    const model=await loader.load({manualOptIn,solo,saver,id:profile.id});
     if(!model)return false;
     if(epoch!==this.detailedEpoch||!allowed()||actor.model!==original||actor.rig!==originalRig||actor.asset!==originalAsset||
        !(model instanceof THREE.Group)){
@@ -558,7 +559,7 @@ export class TennisRenderer {
     }
     let rig:ReturnType<typeof bindTuriAthlete>;
     try{
-      rig=bindTuriAthlete(model,DETAILED_TENNIS_FIT);
+      rig=bindTuriAthlete(model,profile.fit);
       if(!rig.grip||!rig.boots||!rig.soles?.l.length||!rig.soles?.r.length)throw Error('Detailed tennis pose unavailable');
     }catch{
       discardDetailedTennisModel(model);loader.cancel();return false;
@@ -568,7 +569,7 @@ export class TennisRenderer {
     this.detailedOriginal={actor,model:original,rig:originalRig,asset:originalAsset};
     actor.root.remove(original);
     actor.root.add(model);
-    actor.model=model;actor.rig=rig;actor.asset=DETAILED_TENNIS_ID;
+    actor.model=model;actor.rig=rig;actor.asset=profile.id;
     return true;
   }
   clearDetailedLocalAppearance(){

@@ -67,7 +67,8 @@ const ADMISSIONS = Object.freeze([
     slug:'tiranastreets', role:'neutral-city-npc', id:c.id, sha256:c.sha256
   })),
   Object.freeze({slug:'tabletennisroyal', role:'sport-local-player', id:'neutral-detail-athletic-v1', sha256:'ac27945aef775747e676f5be47ccfac0c24298be88e58d91e1e8b6e692c445b6'}),
-  Object.freeze({slug:'tennisroyal', role:'sport-local-player', id:'neutral-detail-athletic-v1', sha256:'ac27945aef775747e676f5be47ccfac0c24298be88e58d91e1e8b6e692c445b6'})
+  Object.freeze({slug:'tennisroyal', role:'sport-local-player', id:'neutral-detail-athletic-v1', sha256:'ac27945aef775747e676f5be47ccfac0c24298be88e58d91e1e8b6e692c445b6'}),
+  Object.freeze({slug:'tennisroyal', role:'sport-local-player', id:'neutral-detail-broadbuild-v1', sha256:'195a4aac10ec159a8ecda7bb7855ae86f27ebcdc5de087e32c80e084dcb2dcf4'})
 ]);
 function admitted(slug,role,c){
   return slugs.has(slug) && withinBudget(c) &&
