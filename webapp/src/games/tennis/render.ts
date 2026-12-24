@@ -23,6 +23,8 @@ import {
 import { reviewBall, CENTRE_LINE_HALF } from '../../../../shared/tennis/court';
 import { BallProjection, playerCamera, fingerDirection, tapPlacement, type CameraView } from './camera';
 import { drillTarget } from './career';
+import { BallVisualMotion, visibleBallFloor } from './ballVisualMotion';
+import { createTennisBall } from './ballFelt';
 
 export const decode = (data: string) =>
   Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
@@ -68,6 +70,7 @@ export class TennisRenderer {
   private readonly landing = this.guide('Incoming bounce',0x73faff);
   private readonly aim = this.guide('Your placement',0xe8ff56);
   private readonly renderPosition = new THREE.Vector3();
+  private readonly ballMotion = new BallVisualMotion();
   private readonly viewport = new THREE.Vector2(1, 1);
   private readonly ballProjection = new BallProjection();
   private readonly ballEdge = document.createElement('span');
@@ -350,38 +353,7 @@ export class TennisRenderer {
     );
     const centreStrap = box(0.045, 0.91, 0.05, 0xf3f1df, 0, 0.46, 0.008);
     centreStrap.castShadow = true;
-    const ballMat = new THREE.MeshStandardMaterial({
-      color: 0xdcff36,
-      roughness: 0.72,
-      emissive: 0x7c8a0b,
-      emissiveIntensity: 0.18
-    });
-    this.ball = new THREE.Mesh(
-      new THREE.SphereGeometry(BALL_RADIUS, 16, 12),
-      ballMat
-    );
-    this.ball.castShadow = true;
-    const seam = Array.from({ length: 65 }, (_, i) => {
-      const t = (i / 64) * Math.PI * 2,
-        bend = Math.sin(t * 2) * 0.7;
-      return new THREE.Vector3(
-        Math.sin(t),
-        Math.cos(t) * Math.cos(bend),
-        Math.cos(t) * Math.sin(bend)
-      ).multiplyScalar(BALL_RADIUS * 1.005);
-    });
-    this.ball.add(
-      new THREE.Mesh(
-        new THREE.TubeGeometry(
-          new THREE.CatmullRomCurve3(seam, true),
-          64,
-          0.006,
-          3,
-          true
-        ),
-        new THREE.MeshStandardMaterial({ color: 0xf3f5d7, roughness: 1 })
-      )
-    );
+    this.ball = createTennisBall();
     this.root.add(this.ball);
     this.ballShadow = new THREE.Mesh(
       new THREE.CircleGeometry(0.24, 20),
@@ -603,6 +575,7 @@ export class TennisRenderer {
     else if (this.practiceBull) this.practiceBull.visible = false;
     this.stadium.group.visible = !review;
     if (review) {
+      this.ballMotion.reset();
       this.ballEdge.hidden = true;
       const elapsed = s.time - review.startedAt;
       const points: number[] = [];
@@ -730,12 +703,7 @@ export class TennisRenderer {
       this.cameraView
     );
     this.snapCamera = this.reviewing = false;
-    if (smooth && s.phase === 'rally')
-      this.ball.position.lerp(
-        this.renderPosition.set(s.ball.x, s.ball.y, s.ball.z),
-        1 - Math.exp(-dt * 22)
-      );
-    else this.ball.position.set(s.ball.x, s.ball.y, s.ball.z);
+    this.ballMotion.place(s, dt, smooth, this.ball.position);
     // Keep the held ball visible beside the body, then converge on the
     // simulation's toss before the racket contacts it.
     this.ball.position.x -= side(s.score.server)*holdOffset(s);
@@ -749,22 +717,18 @@ export class TennisRenderer {
         this.ball.position.lerp(held,grip);
       }
     }
-    this.ball.rotation.z += s.ball.vx * dt;
-    this.ball.rotation.x += s.ball.vz * dt;
+    this.ballMotion.turn(this.ball, s);
     const shown = this.ball.position;
     this.ballShadow.position.set(shown.x, 0.045, shown.z);
     this.ballShadow.scale.setScalar((0.7 + s.ball.y * 0.17)*this.ball.scale.x);
     (this.ballShadow.material as THREE.MeshBasicMaterial).opacity =
       0.48 / (1 + s.ball.y * 0.18);
     this.trackRallyBall(s, !replay && !practice);
+    this.ballMotion.observe(shown);
     this.trail.forEach((t, i) => {
-      const lag = (i + 1) * 0.012;
-      t.position.set(
-        shown.x - s.ball.vx * lag,
-        shown.y - s.ball.vy * lag,
-        shown.z - s.ball.vz * lag
-      );
-      t.visible = !this.reducedMotion && s.phase === 'rally' && t.position.y > BALL_RADIUS && lag <= s.time-s.phaseAt;
+      t.visible = !this.reducedMotion && !replay && s.phase === 'rally' &&
+        this.ballMotion.past((i + 1) * .012, t.position) &&
+        t.position.y > BALL_RADIUS;
     });
     this.renderer.render(this.scene, this.camera);
   }
@@ -775,10 +739,12 @@ export class TennisRenderer {
       return;
     }
     const point = this.ballProjection;
+    point.outside(this.camera, this.ball.position, this.viewport.x, this.viewport.y);
+    this.ball.scale.setScalar(point.scale);
+    visibleBallFloor(this.ball.position, this.ball.scale.x);
     const outside = point.outside(
       this.camera, this.ball.position, this.viewport.x, this.viewport.y
     );
-    this.ball.scale.setScalar(point.scale);
     const show = outside && live && this.guides && s.ball.last !== this.seat;
     if (show) {
       marker.style.transform =

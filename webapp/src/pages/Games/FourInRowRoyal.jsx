@@ -5,6 +5,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { createArenaArmchair, createArenaTable } from '../../games/shared/arenaLoungeFurniture.mjs';
+import { createMoldedTokenGeometry, createChamferedBoardFaceGeometry, createRoundedBoardFrameGeometry } from '../../games/fourinrow/boardVisuals.mjs';
 import { installTonPlayGramArena } from '../../games/shared/tonPlayGramArena.js';
 import { duelReadout } from '../../games/shared/arenaReadout.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -115,9 +116,6 @@ const BOARD_FRAME_SIDE_WIDTH = 0.12 * BOARD_AND_CHIPS_SCALE;
 const BOARD_TOP_RAIL_DEPTH = 0.046 * BOARD_AND_CHIPS_SCALE;
 const BOARD_FRAME_CENTER_Z = 0;
 const TOKEN_THICKNESS = BOARD_SLOT_GAP * 0.9;
-const TOKEN_DOME_RADIUS = slotRadius => slotRadius * 0.9 * TOKEN_SIZE_BOOST;
-const TOKEN_RIM_RADIUS_FACTOR = 0.9 * TOKEN_SIZE_BOOST;
-const TOKEN_RIM_TUBE = TOKEN_THICKNESS * 0.1 * TOKEN_SIZE_BOOST;
 const CONNECT4_WOOD = '#4b2b1f';
 const CONNECT4_WOOD_DARK = '#2d170f';
 const CONNECT4_PANEL = '#efe9d5';
@@ -596,63 +594,23 @@ export default function FourInRowRoyal() {
   const createTokenMesh = (token) => {
     const material = new THREE.MeshStandardMaterial({
       color: token === 'player' ? CONNECT4_RED : CONNECT4_BLUE,
-      roughness: token === 'player' ? 0.35 : 0.3,
-      metalness: 0.03
-    });
-    const rimMat = new THREE.MeshStandardMaterial({
-      color: token === 'player' ? '#ff8c78' : '#8bc8ff',
-      roughness: 0.5,
-      metalness: 0.02
+      roughness: token === 'player' ? 0.36 : 0.34,
+      metalness: 0,
+      vertexColors: true
     });
     const tokenMesh = new THREE.Group();
-    const highlightMaterials = [material, rimMat].filter(
-      (mat) => mat && 'emissive' in mat
-    );
-    const domeRadius = TOKEN_DOME_RADIUS(slotRadius);
     const body = new THREE.Mesh(
-      new THREE.CylinderGeometry(
-        slotRadius * 0.94 * TOKEN_SIZE_BOOST,
-        slotRadius * 0.94 * TOKEN_SIZE_BOOST,
-        TOKEN_THICKNESS,
-        42
-      ),
+      createMoldedTokenGeometry(slotRadius, TOKEN_THICKNESS, TOKEN_SIZE_BOOST),
       material
     );
-    const domeA = new THREE.Mesh(
-      new THREE.SphereGeometry(
-        domeRadius,
-        36,
-        20,
-        0,
-        Math.PI * 2,
-        0,
-        Math.PI / 2
-      ),
-      material
-    );
-    domeA.scale.y = TOKEN_THICKNESS * 0.035 / domeRadius;
-    domeA.rotation.x = Math.PI;
-    domeA.position.y = -TOKEN_THICKNESS * 0.5;
-    const domeB = domeA.clone();
-    domeB.rotation.x = 0;
-    domeB.position.y = TOKEN_THICKNESS * 0.5;
-    const rim = new THREE.Mesh(
-      new THREE.TorusGeometry(
-        slotRadius * TOKEN_RIM_RADIUS_FACTOR,
-        TOKEN_RIM_TUBE,
-        12,
-        36
-      ),
-      rimMat
-    );
-    rim.rotation.x = Math.PI / 2;
-    tokenMesh.add(body, domeA, domeB, rim);
-    tokenMesh.traverse(node => { if (node.isMesh) { node.castShadow = true; node.receiveShadow = true; } });
+    body.castShadow = true;
+    body.receiveShadow = true;
+    tokenMesh.add(body);
     tokenMesh.rotation.x = Math.PI / 2;
     tokenMesh.userData = {
       baseY: 0,
       highlightPhase: Math.random() * Math.PI * 2,
-      highlightMaterials,
+      highlightMaterials: [material],
       isWinning: false
     };
     return tokenMesh;
@@ -978,11 +936,7 @@ export default function FourInRowRoyal() {
       }
     }
 
-    const boardFaceGeo = new THREE.ExtrudeGeometry(boardShape, {
-      depth: boardThickness,
-      bevelEnabled: false,
-      curveSegments: 42
-    });
+    const boardFaceGeo = createChamferedBoardFaceGeometry(boardShape, boardThickness);
     const boardFaceFront = new THREE.Mesh(boardFaceGeo, boardFaceMat);
     const boardFaceBack = boardFaceFront.clone();
     boardFaceFront.position.set(
@@ -1004,7 +958,7 @@ export default function FourInRowRoyal() {
     const frameSideWidth = BOARD_FRAME_SIDE_WIDTH;
     const topRailDepth = BOARD_TOP_RAIL_DEPTH;
     const topFrontRail = new THREE.Mesh(
-      new THREE.BoxGeometry(
+      createRoundedBoardFrameGeometry(
         boardWidth + frameSideWidth * 2,
         BOARD_FRAME_THICKNESS,
         topRailDepth
@@ -1021,7 +975,7 @@ export default function FourInRowRoyal() {
     boardGroup.add(topFrontRail, topBackRail);
 
     const bottomRail = new THREE.Mesh(
-      new THREE.BoxGeometry(
+      createRoundedBoardFrameGeometry(
         boardWidth + frameSideWidth * 2,
         BOARD_FRAME_THICKNESS,
         BOARD_FRAME_DEPTH
@@ -1037,7 +991,7 @@ export default function FourInRowRoyal() {
 
     const sideOffset = boardWidth / 2 + frameSideWidth / 2;
     const leftRail = new THREE.Mesh(
-      new THREE.BoxGeometry(
+      createRoundedBoardFrameGeometry(
         frameSideWidth,
         boardHeight + BOARD_FRAME_THICKNESS * 2,
         BOARD_FRAME_DEPTH
@@ -1052,7 +1006,7 @@ export default function FourInRowRoyal() {
     const legHeight = boardHeight * 0.66;
     const legY = boardBaseY - legHeight / 2 - 0.02 * BOARD_AND_CHIPS_SCALE;
     const legLeft = new THREE.Mesh(
-      new THREE.BoxGeometry(
+      createRoundedBoardFrameGeometry(
         0.16 * BOARD_AND_CHIPS_SCALE,
         legHeight,
         0.2 * BOARD_AND_CHIPS_SCALE
@@ -1065,7 +1019,7 @@ export default function FourInRowRoyal() {
     boardGroup.add(legLeft, legRight);
 
     const footY = TABLE_HEIGHT + 0.02 * BOARD_AND_CHIPS_SCALE;
-    const footGeo = new THREE.BoxGeometry(
+    const footGeo = createRoundedBoardFrameGeometry(
       0.54 * BOARD_AND_CHIPS_SCALE,
       0.16 * BOARD_AND_CHIPS_SCALE,
       0.28 * BOARD_AND_CHIPS_SCALE

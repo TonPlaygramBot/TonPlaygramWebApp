@@ -1,4 +1,5 @@
 import { bindDiceBoardGestures, zoomDiceBoard, recenterDiceBoardYaw } from '../utils/diceBoardGestures.mjs';
+import { acquireBoardSurfaceFinish, releaseBoardSurfaceFinish } from '../utils/boardSurfaceFinish.js';
 import { colorChessTokenMaterial, loadChessBattleRoyalTokenPieces } from '../utils/ludoChessPieces.ts';
 import { resolveLudoDiceCameraTarget, LUDO_CAMERA_PRESENTATION } from '../utils/ludoCameraPresentation';
 import { ludoParkedWeaponLength } from '../utils/ludoParkedWeaponScale.js';
@@ -2215,7 +2216,7 @@ export function updateSnakeBoardLabels(labelGroup, guides) {
   }
 }
 
-function createTileMaterialSet(baseColor, palette = {}) {
+function createTileMaterialSet(baseColor, palette = {}, normalMap = null) {
   const topBlend = Number.isFinite(palette.topBlend) ? palette.topBlend : 0.08;
   const topColor = palette.topColor
     ? toThreeColor(palette.topColor, baseColor)
@@ -2229,10 +2230,12 @@ function createTileMaterialSet(baseColor, palette = {}) {
 
   const topMaterial = new THREE.MeshPhysicalMaterial({
     color: topColor,
-    roughness: Number.isFinite(palette.topRoughness) ? palette.topRoughness : 0.26,
-    metalness: Number.isFinite(palette.topMetalness) ? palette.topMetalness : 0.34,
-    clearcoat: Number.isFinite(palette.topClearcoat) ? palette.topClearcoat : 0.62,
-    clearcoatRoughness: Number.isFinite(palette.topClearcoatRoughness) ? palette.topClearcoatRoughness : 0.18,
+    roughness: Number.isFinite(palette.topRoughness) ? palette.topRoughness : 0.39,
+    metalness: Number.isFinite(palette.topMetalness) ? palette.topMetalness : 0.08,
+    clearcoat: Number.isFinite(palette.topClearcoat) ? palette.topClearcoat : 0.42,
+    clearcoatRoughness: Number.isFinite(palette.topClearcoatRoughness) ? palette.topClearcoatRoughness : 0.28,
+    normalMap,
+    normalScale: new THREE.Vector2(0.68, 0.68),
     emissive: toThreeColor(palette.topEmissive, 0x101321),
     emissiveIntensity: Number.isFinite(palette.topEmissiveIntensity) ? palette.topEmissiveIntensity : 0.28,
     envMapIntensity: Number.isFinite(palette.topEnvMapIntensity) ? palette.topEnvMapIntensity : 0.82
@@ -2241,8 +2244,10 @@ function createTileMaterialSet(baseColor, palette = {}) {
 
   const sideMaterial = new THREE.MeshStandardMaterial({
     color: sideColor,
-    roughness: Number.isFinite(palette.sideRoughness) ? palette.sideRoughness : 0.62,
-    metalness: Number.isFinite(palette.sideMetalness) ? palette.sideMetalness : 0.12,
+    roughness: Number.isFinite(palette.sideRoughness) ? palette.sideRoughness : 0.68,
+    metalness: Number.isFinite(palette.sideMetalness) ? palette.sideMetalness : 0.04,
+    normalMap,
+    normalScale: new THREE.Vector2(0.45, 0.45),
     emissive: toThreeColor(palette.sideEmissive, 0x080c18),
     emissiveIntensity: Number.isFinite(palette.sideEmissiveIntensity) ? palette.sideEmissiveIntensity : 0.14,
     envMapIntensity: Number.isFinite(palette.sideEnvMapIntensity) ? palette.sideEnvMapIntensity : 0.32
@@ -2852,6 +2857,8 @@ function buildSnakeBoard(
 ) {
   const boardRoot = new THREE.Group();
   boardGroup.add(boardRoot);
+  const { normalMap } = acquireBoardSurfaceFinish(boardRoot);
+  disposeHandlers.push(() => releaseBoardSurfaceFinish(boardRoot));
 
   const boardRotationRoot = new THREE.Group();
   boardRoot.add(boardRotationRoot);
@@ -2887,8 +2894,10 @@ function buildSnakeBoard(
       new THREE.BoxGeometry(sizeX, sizeY, sizeZ),
       new THREE.MeshStandardMaterial({
         color: layerColor,
-        roughness: 0.58,
-        metalness: 0.18,
+        roughness: 0.72,
+        metalness: 0.045,
+        normalMap,
+        normalScale: new THREE.Vector2(0.32, 0.22),
         emissive: layerColor.clone().lerp(PYRAMID_WALL_ACCENT, 0.32),
         emissiveIntensity: 0.08,
         envMapIntensity: 0.48
@@ -2979,7 +2988,7 @@ function buildSnakeBoard(
     const baseColor = useReferenceSpiral
       ? SPIRAL_REFERENCE_COLORS[(tileSpec.id - 1) % SPIRAL_REFERENCE_COLORS.length]
       : new THREE.Color(tileSpec.color);
-    const materialSet = createTileMaterialSet(baseColor, boardTheme);
+    const materialSet = createTileMaterialSet(baseColor, boardTheme, normalMap);
     const baseY = floors[tileSpec.id >= 49 ? 3 : getTileLevelById(tileSpec.id)];
     const treadY = tileSpec.y + tileHeight / 2;
     const tileGeo = makeRoundedBoxGeometry(
