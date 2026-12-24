@@ -463,6 +463,7 @@ export default function TableTennisGame({
     : character === 'athlete-female'
       ? 'athlete-male-gold'
       : 'athlete-female';
+  const detailedReady = renderer.current?.canOfferDetailedLocalAppearance() === true;
   const allowDetailedLocal = Boolean(detailedOption && detailedAttempted && actor0 === DETAILED_TT_ID &&
     !room.current && modeRef.current === 'ai' && seat === 0 && view === 'match');
   useEffect(() => {
@@ -1046,7 +1047,8 @@ export default function TableTennisGame({
                     onChange={(e) => {
                       const id = e.target.value;
                       if(id === DETAILED_TT_ID) {
-                        if(!detailedOption || detailedAttempted || online || modeRef.current !== 'ai') return;
+                        if(!detailedOption || detailedAttempted || online || modeRef.current !== 'ai' ||
+                          !renderer.current?.canOfferDetailedLocalAppearance()) return;
                         setDetailedAttempted(true);
                         setCharacter(id);
                         return; // never persist this session-only opt-in
@@ -1065,8 +1067,8 @@ export default function TableTennisGame({
                   >
                     {[...characterChoices, ...(detailedOption && modeRef.current === 'ai' &&
                       (!detailedAttempted || character === DETAILED_TT_ID) ? [detailedOption] : [])].map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.id === DETAILED_TT_ID ? c.name + ' · High detail (this match)' : c.name}
+                      <option key={c.id} value={c.id} disabled={c.id === DETAILED_TT_ID && !detailedReady}>
+                        {c.id === DETAILED_TT_ID ? c.name + (detailedReady ? ' · High detail (this match)' : ' · High detail unavailable') : c.name}
                       </option>
                     ))}
                   </select>
