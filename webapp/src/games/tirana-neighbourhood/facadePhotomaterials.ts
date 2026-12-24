@@ -110,7 +110,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
   const plasterReady={value:0};
   const oldCompile = material.onBeforeCompile;
   const oldKey = material.customProgramCacheKey;
-  material.customProgramCacheKey = () => oldKey.call(material) + ':civilian-facade-response-bays-v25:' + Number(reviewedPaintResponse) + ':' + modeledGlass + (coatingSupported?':licensed-coating-macro-v1':'');
+  material.customProgramCacheKey = () => oldKey.call(material) + (modeledGlass?':civilian-facade-response-bays-v26:':':civilian-facade-response-bays-v25:') + Number(reviewedPaintResponse) + ':' + modeledGlass + (coatingSupported?':licensed-coating-macro-v1':'');
   material.onBeforeCompile = (shader, renderer) => {
     const ordinaryCoatingMacro=coatingSupported;
     const upperReliefSource=ordinaryCoatingMacro?upperWallReliefGLSL
