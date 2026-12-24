@@ -1,0 +1,67 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import {createDetailedLocalLoader,detailedLocalAppearance,DETAILED_TT_ID,DETAILED_TT_SHA} from '../webapp/src/games/tabletennis/detailedLocalActor.mjs';
+import {listArenaCharacters} from '../webapp/src/config/arenaCivilianCharacters.mjs';
+const chosen=listArenaCharacters('tabletennisroyal','sport-local-player');
+const asset=chosen.find(c=>c.id===DETAILED_TT_ID);
+const opts={manualOptIn:true,solo:true,saver:false};
+test('only exact one local sport receipt; no online or career admission',()=>{
+  assert.equal(chosen.length,1);
+  assert.equal(asset.sha256,DETAILED_TT_SHA);
+  assert.equal(detailedLocalAppearance().id,DETAILED_TT_ID);
+  assert.equal(listArenaCharacters('tabletennisroyal','sport-remote-player').length,0);
+  assert.equal(listArenaCharacters('tabletennisroyal','sport-career-player').length,0);
+});
+function setup(cfg={}){
+  const count={request:0,fetch:0,verify:0,claim:0,parse:0,discard:0,close:0,cancelRead:0};
+  const reservation={
+    request(id,o){count.request++;assert.equal(id,asset.id);assert.deepEqual(o,{manualHigh:true,solo:true,batterySaver:false});return cfg.receipt===undefined?asset:cfg.receipt},
+    async verifyBytes(buf){count.verify++;assert.equal(buf.byteLength,asset.bytes);return cfg.verify!==false},
+    claim(model,actor){count.claim++;assert.equal(actor,'tabletennis-local');return cfg.claim!==false},
+    close(){count.close++}
+  };
+  const response=(len=asset.bytes,declared=String(len))=>{let read=0;return {ok:cfg.ok!==false,headers:{get:n=>n==='Content-Length'?declared:null},body:{cancel:async()=>{count.cancelRead++},getReader(){return {read:async()=>read++?{done:true}:{done:false,value:new Uint8Array(len)},cancel:async()=>{count.cancelRead++},releaseLock(){}}}}}};
+  const loader=createDetailedLocalLoader({reservation,fetcher:async(url,o)=>{count.fetch++;assert.equal(url,asset.url);assert.equal(o.credentials,'same-origin');return response(cfg.len,cfg.declared)},parse:async()=>{count.parse++;if(cfg.waitParse)await cfg.waitParse;return {model:true}},discard:()=>count.discard++});
+  return {count,loader};
+}
+test('no load without explicit opt-in, local AI or when saver',async()=>{
+  for(let o of [{...opts,manualOptIn:false},{...opts,solo:false},{...opts,saver:true}]){
+    const {loader,count}=setup();assert.equal(await loader.load(o),null);assert.equal(count.fetch,0);assert.equal(count.request,0);loader.cancel();
+  }
+});
+for(let [name,cfg,expect] of [['wrong receipt',{receipt:{...asset,sha256:'bad'}},{fetch:0,parse:0}],['header mismatch',{len:asset.bytes-1},{fetch:1,parse:0}],['short',{len:asset.bytes-1,declared:null},{fetch:1,parse:0}],['oversize',{len:asset.bytes+1,declared:null},{fetch:1,parse:0}],['sha fail',{verify:false},{fetch:1,parse:0}],['rig fail',{claim:false},{fetch:1,parse:1,discard:1}],['http fail',{ok:false},{fetch:1,parse:0}]]){
+  test(name+' holds fallback and cannot retry',async()=>{
+    const {loader,count}=setup(cfg);assert.equal(await loader.load(opts),null);for(const [k,v] of Object.entries(expect))assert.equal(count[k],v);assert.equal(await loader.load(opts),null);assert.equal(count.fetch,expect.fetch);
+  });
+}
+test('success consumes one source and one actor',async()=>{
+  const {loader,count}=setup();assert.deepEqual(await loader.load(opts),{model:true});assert.equal(count.claim,1);assert.equal(await loader.load(opts),null);assert.equal(count.fetch,1);loader.cancel();
+});
+test('cancelled pending parse discarded, cannot claim or duplicate',async()=>{
+  let release;const waitParse=new Promise(resolve=>release=resolve),{loader,count}=setup({waitParse});
+  const pending=loader.load(opts);while(count.parse===0)await Promise.resolve();assert.equal(loader.pending(),true);assert.equal(await loader.load(opts),null);assert.equal(count.fetch,1);
+  loader.cancel();release();assert.equal(await pending,null);assert.equal(count.discard,1);assert.equal(count.claim,0);
+});
+test('real exact 7.75 MB GLB receipt and imported rig verified before actor',async()=>{
+  const source=await fs.readFile(new URL('../webapp/public'+asset.url,import.meta.url));
+  globalThis.self=globalThis;globalThis.createImageBitmap=async()=>({width:1,height:1,close(){}});globalThis.ProgressEvent??=class{};
+  const {GLTFLoader}=await import('../webapp/node_modules/three/examples/jsm/loaders/GLTFLoader.js');
+  const loader=createDetailedLocalLoader({fetcher:async()=>new Response(source,{headers:{'Content-Length':String(source.length)}}),parse:async buf=>(await new GLTFLoader().parseAsync(buf,'')).scene,discard:()=>{}});
+  const model=await loader.load(opts);assert.ok(model);let morphs=0,bones=0;model.traverse(o=>{if(o.isBone)bones++;if(o.isSkinnedMesh)morphs+=o.morphTargetInfluences?.filter(x=>x!==0).length??0;});
+  assert.equal(bones,52);assert.equal(morphs,14);assert.equal(await loader.load(opts),null);loader.cancel();
+});
+test('host scope: no persistence of detailed ID, local only and old materials skipped',async()=>{
+  const r=await fs.readFile(new URL('../webapp/src/games/tabletennis/render.ts',import.meta.url),'utf8');
+  const g=await fs.readFile(new URL('../webapp/src/games/tabletennis/Game.tsx',import.meta.url),'utf8');
+  const lobby=await fs.readFile(new URL('../webapp/src/pages/Games/TableTennisRoyalLobby.jsx',import.meta.url),'utf8');
+  const route=await fs.readFile(new URL('../webapp/src/pages/Games/TableTennisRoyal.jsx',import.meta.url),'utf8');
+  assert.match(r,/requested === DETAILED_TT_ID && n === 0 && wanted/);
+  assert.match(r,/this\.renderer instanceof THREE\.WebGLRenderer && !dataSaverEnabled\(\)/);
+  assert.match(r,/bindHuman\(model, true, DETAILED_TT_FIT\)/);
+  assert.match(g,/launch\?\.mode === 'ai' && !launch\.returns/);
+  assert.match(g,/!room\.current && modeRef\.current === 'ai' && seat === 0/);
+  assert.match(g,/setCharacter\(id\);\s*return; \/\/ never persist this session-only opt-in/);
+  assert.doesNotMatch(lobby,/DETAILED_TT_ID|neutral-detail-athletic/);
+  assert.doesNotMatch(route,/DETAILED_TT_ID|neutral-detail-athletic/);
+});

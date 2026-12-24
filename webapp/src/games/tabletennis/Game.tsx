@@ -28,6 +28,7 @@ import {
   TOUR
 } from './career';
 import { CHARACTERS, ARENAS, type AppearanceChoices } from './options';
+import { DETAILED_TT_ID, detailedLocalAppearance, dataSaverEnabled } from './detailedLocalActor.mjs';
 import { TAP_POWER } from '../../../../shared/tabletennis/swipe';
 import { TableTouches, touchShot, type TouchResult } from './touch';
 import {
@@ -65,6 +66,11 @@ export default function TableTennisGame({
 }) {
   const characterChoices = appearanceChoices?.characters || CHARACTERS;
   const arenaChoices = appearanceChoices?.arenas || ARENAS;
+  const [detailedAttempted,setDetailedAttempted] = useState(false);
+  // Appearance pilot is an explicit local AI session choice, not a saved
+  // preference or a room/network character. Existing launch choice is untouched.
+  const detailedOption = !inline && launch?.mode === 'ai' && !launch.returns && !dataSaverEnabled()
+    ? detailedLocalAppearance() : undefined;
   const court = useRef<HTMLDivElement>(null),
     resumeButton = useRef<HTMLButtonElement>(null),
     host = useRef<HTMLDivElement>(null),
@@ -457,9 +463,12 @@ export default function TableTennisGame({
     : character === 'athlete-female'
       ? 'athlete-male-gold'
       : 'athlete-female';
+  const allowDetailedLocal = Boolean(detailedOption && detailedAttempted && actor0 === DETAILED_TT_ID &&
+    !room.current && modeRef.current === 'ai' && seat === 0 && view === 'match');
   useEffect(() => {
-    void renderer.current?.appearance(arena, [actor0, actor1]);
-  }, [arena, actor0, actor1, graphics]);
+    void renderer.current?.appearance(arena, [actor0, actor1], allowDetailedLocal,
+      () => setCharacter(previous => previous === DETAILED_TT_ID ? 'turi' : previous));
+  }, [arena, actor0, actor1, graphics, allowDetailedLocal]);
   useEffect(() => {
     let alive = true;
     if (launch?.mode === 'career') {
@@ -1035,21 +1044,29 @@ export default function TableTennisGame({
                     aria-label="Human player"
                     value={character}
                     onChange={(e) => {
-                      setCharacter(e.target.value);
+                      const id = e.target.value;
+                      if(id === DETAILED_TT_ID) {
+                        if(!detailedOption || detailedAttempted || online || modeRef.current !== 'ai') return;
+                        setDetailedAttempted(true);
+                        setCharacter(id);
+                        return; // never persist this session-only opt-in
+                      }
+                      setCharacter(id);
                       if (!inline)
                         try {
                           localStorage.setItem(
                             'tableTennisSelectedHumanCharacter',
-                            e.target.value
+                            id
                           );
                         } catch {
                           /* Session choice still works. */
                         }
                     }}
                   >
-                    {characterChoices.map((c) => (
+                    {[...characterChoices, ...(detailedOption && modeRef.current === 'ai' &&
+                      (!detailedAttempted || character === DETAILED_TT_ID) ? [detailedOption] : [])].map((c) => (
                       <option key={c.id} value={c.id}>
-                        {c.name}
+                        {c.id === DETAILED_TT_ID ? c.name + ' · High detail (this match)' : c.name}
                       </option>
                     ))}
                   </select>
