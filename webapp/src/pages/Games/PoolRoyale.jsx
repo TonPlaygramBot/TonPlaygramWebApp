@@ -147,7 +147,7 @@ import {
 import { poolRoyaleStrokeIsClear } from './poolRoyaleCueStrokeClearance.js';
 import { poolRoyaleCueEnvelope, solvePoolRoyaleCue } from './poolRoyaleCueClearance.js';
 import { createPoolRoyaleRailStrokeCheck } from './poolRoyaleRailStrokeMesh.js';
-import { predictPoolRoyaleRebound, selectPoolRoyaleImpactView } from './poolRoyaleBankCamera.js';
+import { predictPoolRoyaleRebound, selectPoolRoyaleImpactView, framePoolRoyaleRailFollow, measurePoolRoyaleRailContext } from './poolRoyaleBankCamera.js';
 import { advancePoolRoyalCueStroke, POOL_ROYAL_STROKE, referenceCuePull, cueStrikeDuration } from './poolRoyaleCueStrokeTimeline.js';
 import { PoolRoyalShotCamera } from './shared/poolRoyalShotCamera.ts';
 import { clipGuideTravel } from './shared/billiardsGuideGeometry.js';
@@ -19065,6 +19065,7 @@ const shotPowerRef = useRef(0);
       scene.add(world);
       worldRef.current = world;
       let worldScaleFactor = WORLD_SCALE * (tableSizeRef.current?.scale ?? 1);
+      let railFollowTableContext = null;
       let cue;
       let clothMat;
       let cushionMat;
@@ -20280,6 +20281,34 @@ const shotPowerRef = useRef(0);
           return { position: resolvedPosition, target: resolvedTarget, fov: resolvedFov, minTargetY };
         };
 
+        const resolveRailBankFollow = (rebound, railCamera) => {
+          if (!shooting || !rebound?.broadcastActive || rebound.keepFullTable || rebound.targetId == null) return null;
+          const scale = Number.isFinite(worldScaleFactor) ? worldScaleFactor : WORLD_SCALE;
+          const railSide = railOverheadSideRef.current;
+          if (rebound.broadcastScale !== scale || rebound.broadcastSide !== railSide) {
+            if (!railCamera) return null;
+            rebound.broadcastAnchor = railCamera;
+            rebound.broadcastScale = scale;
+            rebound.broadcastSide = railSide;
+          }
+          const anchor = rebound.broadcastAnchor;
+          if (!anchor) return null;
+          const targetId = firstHit ?? rebound.targetId;
+          if (rebound.followTargetId !== targetId) {
+            rebound.followTargetId = targetId;
+            rebound.followTargetPosition = null;
+          }
+          const liveTarget = balls.find(ball => ball.active && ball.id === targetId);
+          if (liveTarget?.pos) rebound.followTargetPosition = liveTarget.pos.clone();
+          return framePoolRoyaleRailFollow(rebound.points, {
+            anchor, aspect: camera.aspect, radius: BALL_R,
+            scale,
+            cuePoint: cue?.active ? cue.pos : null,
+            targetPoint: rebound.followTargetPosition, contact: firstHit != null,
+            tableContext: railFollowTableContext ?? []
+          });
+        };
+
         const updateCamera = () => {
           const replayPlaybackActive = Boolean(replayPlaybackRef.current);
           activeHumanCueViewRef.current =
@@ -21088,7 +21117,7 @@ const shotPowerRef = useRef(0);
           const minTargetY = Math.max(baseSurfaceWorldY, BALL_CENTER_Y * scale);
           let overheadApplied = false;
           if (overheadVariant === 'rail') {
-            const overheadCamera = resolveRailOverheadReplayCamera({
+            const railCamera = resolveRailOverheadReplayCamera({
               focusOverride: topFocusTarget,
               minTargetY,
               preferredRail:
@@ -21096,6 +21125,8 @@ const shotPowerRef = useRef(0);
                   ? railOverheadSideRef.current
                   : null
             });
+            const bankCamera = resolveRailBankFollow(shotPrediction?.rebound, railCamera);
+            const overheadCamera = bankCamera ?? railCamera;
             if (overheadCamera?.position) {
               const resolvedTarget = overheadCamera.target ?? topFocusTarget;
               camera.up.set(0, 1, 0);
@@ -21112,10 +21143,10 @@ const shotPowerRef = useRef(0);
               broadcastArgs.targetWorld = resolvedTarget.clone();
               broadcastArgs.orbitWorld = overheadCamera.position.clone();
               broadcastArgs.preferredRail = railOverheadSideRef.current;
-              if (broadcastCamerasRef.current) {
+              if (!bankCamera && broadcastCamerasRef.current) {
                 broadcastCamerasRef.current.defaultFocusWorld = resolvedTarget.clone();
               }
-              broadcastArgs.lerp = 0.12;
+              broadcastArgs.lerp = bankCamera ? 0 : 0.12;
               overheadApplied = true;
             }
           }
@@ -21945,7 +21976,9 @@ const shotPowerRef = useRef(0);
           const targetSnapshot = lastCameraTargetRef.current
             ? lastCameraTargetRef.current.clone()
             : broadcastCamerasRef.current?.defaultFocusWorld?.clone?.() ?? null;
-          const railSnapshot = resolveRailOverheadReplayCamera({
+          const bankSnapshot = topViewRef.current && overheadBroadcastVariantRef.current === 'rail'
+            ? resolveRailBankFollow(shotPrediction?.rebound, null) : null;
+          const railSnapshot = bankSnapshot ?? resolveRailOverheadReplayCamera({
             focusOverride: targetSnapshot,
             minTargetY,
             preferredRail: railOverheadSideRef.current
@@ -21953,7 +21986,7 @@ const shotPowerRef = useRef(0);
           const cameraMode =
             pocketCameraStateRef.current && activeShotView?.mode === 'pocket'
               ? `pocket:${activeShotView?.anchorId ?? activeShotView?.pocketId ?? 'active'}`
-              : 'broadcast';
+              : bankSnapshot ? 'bank-broadcast' : 'broadcast';
           const resolvedPosition = railSnapshot?.position?.clone?.() ?? null;
           const resolvedTarget = railSnapshot?.target?.clone?.() ?? targetSnapshot;
           const resolvedFov = Number.isFinite(railSnapshot?.fov)
@@ -23544,8 +23577,9 @@ const shotPowerRef = useRef(0);
             });
           }
         }
-        if (changed) {
+        if (changed || railFollowTableContext === null) {
           world.updateMatrixWorld(true);
+          railFollowTableContext = measurePoolRoyaleRailContext(table, nextScale);
         }
         return changed;
       };
@@ -24817,6 +24851,9 @@ const shotPowerRef = useRef(0);
         // Match the opening break's authored short-rail broadcast at cue
         // impact, before the cue ball can bounce into a nearby object ball.
         const impactView = selectPoolRoyaleImpactView(shotPrediction?.rebound, replayPlaybackRef.current);
+        if (impactView === 'rail' && !isPoolRoyalBreak(frameRef.current ?? null)) {
+          shotPrediction.rebound.broadcastActive = true;
+        }
         if (impactView) enterTopView(true, { variant: impactView });
         const {
           base,
