@@ -97,15 +97,18 @@ test('Snooker Royal starts physics at rendered tip contact and waits before shot
     new URL('../webapp/src/pages/Games/SnookerRoyal.jsx', import.meta.url),
     'utf8'
   );
-  const contact = source.indexOf('const contactTip = resolveCueBallContact(');
-  const snap = source.indexOf('cueStick.position.copy(impactPos);', contact);
+  const contact = source.indexOf('poseCue(clearedShot, 0);');
+  const storedImpact = source.indexOf('const impactPos = cueStick.position.clone();', contact);
+  const arm = source.indexOf('if (sample.hitArmed && !shotImpactApplied)', storedImpact);
+  const snap = source.indexOf('cueStick.position.copy(impactPos);', arm);
   const impact = source.indexOf('applyCueBallImpact();', snap);
-  assert.ok(contact > 0 && snap > contact && impact > snap);
+  assert.ok(contact > 0 && storedImpact > contact && arm > storedImpact && snap > arm && impact > snap);
   assert.match(source, /if \(shooting && !shotImpactPending\)/);
   assert.match(source, /resolvePoolRoyalReleasePower\(\{/);
   assert.match(source, /deliverOrQueueSnookerShot\(\{/);
   assert.match(source, /shotImpactFallbackTimer = window\.setTimeout/);
-  assert.match(source, /new PoolRoyalHumanPlayers\(world,/);
+  assert.match(source, /createSnookerReachPresentation\(\{/);
+  assert.match(source, /syncCueReach\(renderCamera\);\s*renderer\.render\(scene, renderCamera\);/);
 });
 
 test('rest feet touch the cloth and the grip lies on the shaft at different reach lengths', () => {
