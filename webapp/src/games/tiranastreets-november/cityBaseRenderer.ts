@@ -12,6 +12,8 @@ import {windowBayDimensions} from '../tirana-neighbourhood/wallWindows.mjs';
 import {facadeEdges} from '../tirana-city-source/sourceCore.mjs';
 import {colorCentralFacade} from '../tirana-neighbourhood/districtFacadeTint';
 import {isTorreDrinExterior,tintTorreDrinWalls,torreDrinUpperPanes} from './torreDrinUpperVisual.mjs';
+import {centralAnonymousRoofEligible,partitionCentralAnonymousRoof} from './centralAnonymousRoofs.mjs';
+import {DEDICATED_ACCESS_BUILDING_IDS} from '../tiranastreets/shared/rooftopSiteConfig.mjs';
 import {StreetBasketVisuals} from './streetBasketVisuals.mjs';
 import {aliDemiFurnitureVisible, buildAliDemiFurniture} from './aliDemiFurniture.mjs';
 import { addClockPortalPhoto } from './clockPortalPhoto';
@@ -80,9 +82,9 @@ import {
 import { ReferenceFacades } from '../tirana-city-source/ReferenceFacades';
 import { REFERENCE_BUILDINGS } from '../tirana-city-source/profiles.mjs';
 import { LANDMARK_REPLACED_IDS } from '../tirana-city-source/landmarkCatalog.mjs';
-import { MAPPED_TREES } from '../tirana-city-source/registry.mjs';
+import { MAPPED_TREES, INSTITUTION_BUILDING_IDS } from '../tirana-city-source/registry.mjs';
 import {keepSquareTree} from '../tirana-environment/publicRealmCore.mjs';
-import {MATURE_TREE_IDS,FUEL_CANOPY_IDS} from '../tirana-street-life/registry.mjs';
+import {MATURE_TREE_IDS,FUEL_CANOPY_IDS,REAL_STOREFRONT_BUILDING_IDS} from '../tirana-street-life/registry.mjs';
 
 const ASSETS = "/assets/tirana-streets/";
 const Y = new THREE.Vector3(0, 1, 0);
@@ -374,6 +376,7 @@ export class CityRenderer {
       { geos: THREE.BufferGeometry[][]; windows: THREE.BufferGeometry[]; group: THREE.Group }
     >();
     const windowGeos: THREE.BufferGeometry[] = [];
+    const anonymousRoofGeos: THREE.BufferGeometry[] = [];
     const upperGlass = () => {
       const glass=this.material(0x506971, URBAN_GLAZING);
       glass.userData.tiranaStreetGlass=true;
@@ -431,9 +434,16 @@ export class CityRenderer {
       if(paletteIndex===BLLOKU_FRONTAGE_PALETTE)markBllokuFrontage(geo,b);
       if(paletteIndex===COKO_FRONTAGE_PALETTE)markCokoFrontage(geo,b);
       if(samiLanaPalette(paletteIndex))markSamiLana(geo,b);
-      buckets.get(key)!.geos[paletteIndex].push(geo);
       const cladding=bllokuCubeCladding(b);
       if(cladding)this.scene.add(cladding);
+      // Shared photogrammetric concrete on existing anonymous upper caps only.
+      // Keep dedicated ownership, reviewed facades and their LODs untouched.
+      const roofEligible=!dedicated&&!cladding&&!DETAIL_IDS.has(b.id)&&!AGED_HOUSING_IDS.has(String(b.id))&&
+        !INSTITUTION_BUILDING_IDS.has(String(b.id))&&!REAL_STOREFRONT_BUILDING_IDS.has(String(b.id))&&
+        !DEDICATED_ACCESS_BUILDING_IDS.has(String(b.id))&&centralAnonymousRoofEligible(b,archetype);
+      const cap=roofEligible?partitionCentralAnonymousRoof(THREE,geo):null;
+      if(cap){buckets.get(key)!.geos[paletteIndex].push(cap.shell);anonymousRoofGeos.push(cap.roof);geo.dispose();}
+      else buckets.get(key)!.geos[paletteIndex].push(geo);
       if (DETAIL_IDS.has(b.id)) continue;
       if (AGED_HOUSING_IDS.has(String(b.id))) continue;
       const frontage = archetype;
@@ -504,6 +514,12 @@ export class CityRenderer {
         if (mesh) mesh.castShadow = true;
       });
       this.merged(bucket.windows,upperGlass(),bucket.group);
+    }
+    // One global extra draw, with the already shared city concrete PBR
+    // source. No new texture URLs, geometry triangles or per-property draw.
+    if(anonymousRoofGeos.length){
+      const roofs=this.surfaceMaterials.create('rough_concrete',0xb9b7af);
+      const mesh=this.merged(anonymousRoofGeos,roofs);if(mesh)mesh.castShadow=true;
     }
     this.merged(
       windowGeos,
