@@ -1193,22 +1193,29 @@ export default function AirHockey3D({
     );
     const hit = new THREE.Vector3();
 
-    const isLowerHalfTouch = (clientY) => {
+    const projectTouch = (clientX, clientY) => {
       const r = renderer.domElement.getBoundingClientRect();
-      return clientY >= r.top + r.height * 0.5;
+      if (!(r.width > 0 && r.height > 0) ||
+          !Number.isFinite(clientX) || !Number.isFinite(clientY)) return null;
+      ndc.x = ((clientX - r.left) / r.width) * 2 - 1;
+      ndc.y = -((clientY - r.top) / r.height) * 2 + 1;
+      // Input can arrive after a camera/viewport change, before the next render.
+      camera.updateMatrixWorld();
+      ray.setFromCamera(ndc, camera);
+      return ray.ray.intersectPlane(plane, hit);
+    };
+
+    const isPlayerHalfTouch = (event) => {
+      const fieldPoint = projectTouch(event.clientX, event.clientY);
+      return fieldPoint !== null && fieldPoint.z >= tableCenterZ;
     };
 
     const touchToXZ = (clientX, clientY) => {
-      const r = renderer.domElement.getBoundingClientRect();
-      ndc.x = ((clientX - r.left) / r.width) * 2 - 1;
-      ndc.y = -((clientY - r.top) / r.height) * 2 + 1;
-      ray.setFromCamera(ndc, camera);
-      if (!ray.ray.intersectPlane(plane, hit)) {
-        return { x: you.position.x, z: you.position.z };
-      }
+      const fieldPoint = projectTouch(clientX, clientY);
+      if (!fieldPoint) return { x: you.position.x, z: you.position.z };
       return {
-        x: clamp(hit.x, -PLAYFIELD.w / 2 + MALLET_RADIUS, PLAYFIELD.w / 2 - MALLET_RADIUS),
-        z: clamp(hit.z, online ? MALLET_RADIUS : 0, PLAYFIELD.h / 2 - MALLET_RADIUS)
+        x: clamp(fieldPoint.x, -PLAYFIELD.w / 2 + MALLET_RADIUS, PLAYFIELD.w / 2 - MALLET_RADIUS),
+        z: clamp(fieldPoint.z, online ? MALLET_RADIUS : 0, PLAYFIELD.h / 2 - MALLET_RADIUS)
       };
     };
 
@@ -1305,7 +1312,7 @@ export default function AirHockey3D({
     let focused = true;
     const localSuspended = () => localClock && (localOverlayRef.current || document.hidden || !focused);
     const drag = bindAirHockeyPointer(renderer.domElement, {
-      canStart: (event) => !gameOverRef.current && !localSuspended() && isLowerHalfTouch(event.clientY),
+      canStart: (event) => !gameOverRef.current && !localSuspended() && isPlayerHalfTouch(event),
       onMove,
       onStop() {
         playerMotion.target.x = you.position.x;
@@ -1477,8 +1484,18 @@ export default function AirHockey3D({
 
     raf.current = requestAnimationFrame(tick);
 
+    let viewportWidth = host.clientWidth;
+    let viewportHeight = host.clientHeight;
     const onResize = () => {
-      fitCameraToTable();
+      const width = host.clientWidth;
+      const height = host.clientHeight;
+      if (width !== viewportWidth || height !== viewportHeight) {
+        // Do not reuse a held drag after the table moves under the pointer.
+        drag.cancel();
+        viewportWidth = width;
+        viewportHeight = height;
+      }
+      if (width > 0 && height > 0) fitCameraToTable();
     };
     window.addEventListener('resize', onResize);
 
