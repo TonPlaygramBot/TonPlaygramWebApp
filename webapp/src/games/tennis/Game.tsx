@@ -3,7 +3,7 @@ import { ArcadeCareer } from '../ArcadeCareer';
 import React, { useEffect, useRef, useState } from 'react';
 import { Button } from './Button';
 import { TennisRenderer } from './render';
-import { detailedTennisAppearance, dataSaverEnabled } from './detailedLocalActor.mjs';
+import { detailedTennisAppearance } from './detailedLocalActor.mjs';
 import { CAMERA_VIEWS, type CameraView } from './camera';
 import { TennisAudio } from './audio';
 import { launchSpeed, nextSwingId } from './courtRead';
@@ -150,6 +150,14 @@ export default function TennisGame({
   const launched = useRef(false);
   const refreshOverlay = () => setRevision(n => n + 1);
   const detailedOption=detailedTennisAppearance();
+  const detailAvailability=renderer.current?.detailedLocalAppearanceAvailability(eco)??'loading';
+  const detailHint=detailStatus==='selected'||detailStatus==='loading'?'Optional for this local AI session only':
+    detailStatus==='unavailable'||detailAvailability==='used'?'Turi retained for this court.':
+    detailAvailability==='graphics'?'Detailed players require WebGL. Turi is available.':
+    detailAvailability==='saver'?'Turn off battery saver and data saver to enable detailed players.':
+    detailAvailability==='loading'?'Waiting for the original player to load.':
+    detailAvailability==='unavailable'?'Detailed player unavailable. Turi is retained.':
+    'Optional for this local AI session only';
   const localExhibition=()=>running.current&&pausedRef.current&&!roomRef.current&&!practice.current&&!playback.current&&
     ['quick','set','full'].includes(modeRef.current)&&frame.current.config.ai&&!frame.current.drill&&frame.current.phase!=='over';
   const resetDetailedAppearance=()=>{
@@ -158,8 +166,9 @@ export default function TennisGame({
     setDetailStatus(used?'unavailable':'default');
   };
   const chooseDetailedAppearance=async()=>{
-    if(!detailedOption||detailStatus!=='default'||eco||dataSaverEnabled()||!localExhibition())return;
-    const view=renderer.current;if(!view)return;
+    const view=renderer.current;
+    if(!view||!detailedOption||detailStatus!=='default'||!localExhibition()||
+      view.detailedLocalAppearanceAvailability(eco)!=='ready')return;
     const attempt=++detailEpoch.current;
     setDetailStatus('loading');
     const installed=await view.selectDetailedLocalAppearance(true,true,eco,localExhibition);
@@ -225,6 +234,7 @@ export default function TennisGame({
     try {
       view = new TennisRenderer(canvas.current, 0);
       renderer.current = view;
+      view.onDetailedAppearanceReadinessChange=refreshOverlay;
       audio.current = new TennisAudio();
       view.ready.then(() => {
         if (!view.disposed) setReady(!view.loadError);
@@ -399,8 +409,12 @@ export default function TennisGame({
     );
     window.addEventListener('blur', blur);
     document.addEventListener('visibilitychange', hidden);
+    const connection=(navigator as Navigator & {connection?:EventTarget}).connection;
+    connection?.addEventListener?.('change',refreshOverlay);
     return () => {
       cancelAnimationFrame(raf);
+      view.onDetailedAppearanceReadinessChange=undefined;
+      connection?.removeEventListener?.('change',refreshOverlay);
       detailEpoch.current++;
       view.dispose();
       audio.current?.dispose();
@@ -1540,11 +1554,11 @@ export default function TennisGame({
               )}
               {detailedOption && !drill && !room && hud.config.ai && ['quick','set','full'].includes(modeRef.current) && (
                 <label>
-                  <span>Player appearance<small>Optional for this local AI session only</small></span>
+                  <span>Player appearance<small>{detailHint}</small></span>
                   {detailStatus==='selected' ? <button type="button" onClick={resetDetailedAppearance}>Use Turi</button> :
                     <button type="button" onClick={chooseDetailedAppearance}
-                      disabled={detailStatus!=='default'||eco||dataSaverEnabled()}>
-                      {detailStatus==='loading'?'Loading…':detailStatus==='unavailable'?'Turi retained':detailedOption.name}
+                      disabled={detailStatus!=='default'||detailAvailability!=='ready'}>
+                      {detailStatus==='loading'?'Loading…':detailStatus==='unavailable'||detailAvailability==='used'?'Turi retained':detailedOption.name}
                     </button>}
                 </label>
               )}
