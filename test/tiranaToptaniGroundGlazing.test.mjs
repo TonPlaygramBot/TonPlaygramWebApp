@@ -71,10 +71,10 @@ function verifyToptaniGroundGlazing({T,WORLD,landmarkBuildings,REFERENCE_BUILDIN
  const summary=r=>({triangles:r.geometries.reduce((s,x)=>s+x.g.attributes.position.count/3,0),
   geometries:r.geometries.length,colors:new Set(r.geometries.map(x=>x.color)).size});
  assert.deepEqual(summary(actual),{triangles:8408,geometries:2041,colors:4});
- // Existing adjacent style code paths retain the exact baseline geometry
- // count/material count with the same controlled footprint. No extra
- // material key, mesh/draw batch, or renderer initialization is involved.
- for(const [style,expected] of [['plaza',{triangles:32796,geometries:5433,colors:2}],['teg',{triangles:2056,geometries:776,colors:4}]]){
+ // Keep existing adjacent-style controls on the same footprint. TEG's
+ // baseline is unchanged; Plaza's intentional upper-facet change has its
+ // own active-world test and this updated exact batch/triangle count.
+ for(const [style,expected] of [['plaza',{triangles:17174,geometries:3077,colors:2}],['teg',{triangles:2056,geometries:776,colors:4}]]){
   const r=run({style,site:style,trim:0xe8e6db,color:0xd7d4c8});
   assert.deepEqual(summary(r),expected);
   r.geometries.forEach(x=>x.g.dispose());

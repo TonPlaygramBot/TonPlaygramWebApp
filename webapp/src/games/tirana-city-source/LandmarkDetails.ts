@@ -162,6 +162,37 @@ export function landmarkDetails(profile:ReferenceProfile,edges:FacadeEdge[],heig
   const pitch=style==='plaza'?2.8:style==='mangalem'?3.6:3.8;
   const count=Math.max(1,Math.floor(e.length/pitch));
   for(let y=1.8;y<height-.9;y+=floor){
+   if(style==='plaza'&&y>4&&e.length>=4){
+    // TID Tower's architect describes an approximately half-open,
+    // half-closed rough skin. Interpret the alternating angled stone
+    // and glazed cells on the unchanged upper shell, not the entry level.
+    // Panel pitch and relief are artistic estimates, not a facade survey.
+    const inset=.52,span=e.length-2*inset;
+    const columns=Math.max(2,Math.round(span/1.85)),cell=span/columns;
+    const lower=y-floor/2+.06,upper=Math.min(y+floor/2-.06,height-.29);
+    const h=upper-lower,level=Math.round((y-1.8)/floor);
+    if(h>0)for(let i=0;i<columns;i++){
+     const u=inset+(i+.5)*cell,w=cell-.08;
+     if((level+i)%2===0){
+      // Solid angled exterior slab; its maximum projection is less
+      // than the existing boxed sill envelope. Four fitted corners keep
+      // the prism within the current edge, clear of angled returns.
+      const left=u-w/2,right=u+w/2,high=.69,low=.32;
+      const a=i%2?high:low,b=i%2?low:high;
+      const corners=[[left,.08],[right,.08],[right,b],[left,a]];
+      const panel=new T.Shape(corners.map(([v,d])=>new T.Vector2(
+       e.a[0]+e.ux*v+e.nx*d,-(e.a[1]+e.uz*v+e.nz*d))));
+      add(white,new T.ExtrudeGeometry(panel,{depth:h,bevelEnabled:false,steps:1})
+       .rotateX(-Math.PI/2).translate(0,lower,0));
+     }else{
+      // Tall reflectant pane stays opaque-backed like the existing model.
+      // Reuse the existing weather-aware commercial glass material.
+      wall(e,glass,u,(lower+upper)/2,w,h,.08,.24);
+      wall(e,white,u,(lower+upper)/2,.045,h,.08,.30);
+     }
+    }
+    continue;
+   }
    if(['grand','delijorgji','sheraton'].includes(style))wall(e,white,e.length/2,y-1.2,e.length,.35,.24,.22);
    for(let i=0;i<count;i++){
     const u=(i+.5)*e.length/count,w=Math.min(1.85,e.length/count-.45);
