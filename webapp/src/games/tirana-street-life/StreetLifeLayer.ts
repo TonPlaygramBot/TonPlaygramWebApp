@@ -1,3 +1,4 @@
+import {paintGenericFasciaText} from './genericFasciaText';
 import {stopMount} from './stopMount';
 import type {PavingSource} from '../tirana-neighbourhood/raisedPaving';
 import {finish,transitFinish} from './TransitFinish';
@@ -322,7 +323,9 @@ export class StreetLifeLayer {
      ctx.fillText(s.text,0,19,maxWidth);
     }
     ctx.font='bold 9px Arial';ctx.fillText(s.caption,0,38,maxWidth);ctx.restore();
-   }else ctx.fillText(s.text,x+128,y+24,240);
+   }else if(s.brand||span!==1||!paintGenericFasciaText(ctx,x,y,s.text,s.s[0],s.s[1])){
+    ctx.fillText(s.text,x+128,y+24,240);
+   }
    if(s.text==='TIRANË'){ctx.globalAlpha=.16;for(let k=0;k<8;k++)ctx.fillRect(x+k*32,y+35,18,13);ctx.globalAlpha=1;}
   });
   this.atlas=new T.CanvasTexture(canvas);this.atlas.colorSpace=T.SRGBColorSpace;this.atlas.anisotropy=2;
