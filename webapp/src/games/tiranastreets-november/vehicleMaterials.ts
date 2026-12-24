@@ -17,15 +17,23 @@ function isOriginalBenzPane(material:T.Material){
  return expected!==undefined&&material.transparent&&material.alphaTest===0&&
   Math.abs(material.opacity-expected)<1e-5&&!material.map&&!material.alphaMap;
 }
+function isUniformTranslucentSurface(material:T.Material){
+ return material instanceof T.MeshStandardMaterial&&material.transparent&&
+  material.blending===T.NormalBlending&&material.alphaTest===0&&
+  /glass|windshield|windscreen|window/i.test(material.name)&&
+  material.opacity>=0&&material.opacity<=.65&&!material.map&&!material.alphaMap;
+}
 export function prepareVehicleMaterials(root:T.Object3D,{collectionAssetId}:{collectionAssetId?:string}={}){
  const textures=new Set<T.Texture>(),materials=new Set<T.Material>();
+ const colorViews=new Map<T.Texture,T.Texture>();
  const dataTextures=new Set<T.Texture>();
  let transparent=0;
  root.traverse(object=>{
   if(!(object instanceof T.Mesh))return;
   object.receiveShadow=true;object.castShadow=true;
   const slots=Array.isArray(object.material)?object.material:[object.material];
-  if(collectionAssetId==='benz'&&slots.length&&slots.every(isOriginalBenzPane))object.castShadow=false;
+  if(slots.length&&(slots.every(isUniformTranslucentSurface)||
+   (collectionAssetId==='benz'&&slots.every(isOriginalBenzPane))))object.castShadow=false;
   for(const material of slots){
    materials.add(material);
    if(!(material instanceof T.MeshStandardMaterial))continue;
@@ -39,7 +47,11 @@ export function prepareVehicleMaterials(root:T.Object3D,{collectionAssetId}:{col
     // GLTF normally creates separate texture views for color/data semantics.
     // A custom asset may share one object: keep its normal/roughness data linear
     // and let the color material own a separate GPU texture view of the image.
-    const color=dataTextures.has(texture)?texture.clone():texture;
+    let color=texture;
+    if(dataTextures.has(texture)){
+     color=colorViews.get(texture)??texture.clone();
+     colorViews.set(texture,color);
+    }
     color.colorSpace=T.SRGBColorSpace;color.needsUpdate=true;material[key]=color;
    }
    for(const value of Object.values(material))if(value instanceof T.Texture){

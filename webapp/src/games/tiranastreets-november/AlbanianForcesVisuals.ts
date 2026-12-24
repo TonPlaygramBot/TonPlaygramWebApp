@@ -1,6 +1,7 @@
 import {HumanModelLoader} from './HumanModelLoader';
 import {loadCityAssetBytes} from './cityAssetBytes.mjs';
 import {prepareForceUniform} from './forceUniformMaterials';
+import {attachFictionalBackCode,FictionalBackCodes} from './fictionalBackCode';
 import {prepareHumanMaterials} from './street-career/humanMaterials.mjs';
 import {applyForceLOD,loadForceLOD,type ForceLOD} from './forceLOD';
 import {alignVehicle} from '../tirana-east/terrainTransforms';
@@ -30,6 +31,7 @@ type Actor = {
   gaitSpeed?:number;
   poseTime?:number;
   lod?:boolean;
+  releaseBackCode?:()=>void;
 };
 
 /** Prefetch final models outside their visible range. Generic role models are
@@ -39,6 +41,7 @@ export class AlbanianForcesVisuals {
   readonly errors = new Map<string, string>();
   private loader = new HumanModelLoader();
   configure(renderer:T.WebGLRenderer){this.loader.configure(renderer);}
+  private readonly backCodes = new FictionalBackCodes();
   private sources = new Map<string, Source>();
   private actors = new Map<string, Actor>();
   private pending = new Map<string, AbortController>();
@@ -120,6 +123,9 @@ export class AlbanianForcesVisuals {
         o.material = Array.isArray(o.material) ? o.material.map(privateLamp) : privateLamp(o.material);
       }
     });
+    if (asset.id === 'fnsh_officer') {
+      actor.releaseBackCode = attachFictionalBackCode(root,this.backCodes.codeFor(key));
+    }
     if (asset.category === 'person') {
       actor.mixer = new T.AnimationMixer(root);
       const idle = source.gltf.animations.find(c => c.name === 'Idle');
@@ -248,6 +254,7 @@ export class AlbanianForcesVisuals {
     const skeletons=new Set<T.Skeleton>();actor.root.traverse(o=>{if(o instanceof T.SkinnedMesh)skeletons.add(o.skeleton);});
     skeletons.forEach(s=>s.dispose());
     actor.lamps.forEach(lamp => lamp.material.dispose());
+    actor.releaseBackCode?.();
     clearWeaponInstance(actor.root);
     actor.root.removeFromParent();
     this.actors.delete(key);
@@ -269,6 +276,7 @@ export class AlbanianForcesVisuals {
     for (const source of this.sources.values()){source.releaseMaterials?.();disposeWeaponResources([source.frame]);source.lod?.forEach(g=>g.dispose());}
     this.sources.clear(); this.desired.clear(); this.errors.clear();this.retries.clear();
     for(const resolve of this.waiters.splice(0))resolve();
+    this.backCodes.dispose();
     this.loader.dispose();this.group.removeFromParent();
   }
 }
