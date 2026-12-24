@@ -32,7 +32,23 @@ const heavyPacks = [
     excludeFiles: [
       'assets/tirana-streets/materials/leafy-grass-diff.webp',
       'assets/tirana-streets/materials/leafy-grass-nor_gl.webp',
-      'assets/tirana-streets/materials/leafy-grass-rough.webp'
+      'assets/tirana-streets/materials/leafy-grass-rough.webp',
+      // Detailed solo citizen profiles are optional runtime loads, never Racing pack dependencies.
+      'assets/tirana-streets/population/neutral-detail-male-ab894360.glb',
+      'assets/tirana-streets/population/neutral-detail-athletic-ac27945a.glb',
+      'assets/tirana-streets/population/neutral-detail-formal-fc24f345.glb',
+      'assets/tirana-streets/population/neutral-detail-olderformal-b23355e5.glb',
+      'assets/tirana-streets/population/neutral-detail-workwear-92faabb8.glb',
+      'assets/tirana-streets/population/neutral-detail-female-7540d6ed.glb',
+      'assets/tirana-streets/population/neutral-detail-darkbob-9d1cbd03.glb',
+      'assets/tirana-streets/population/neutral-detail-elegantcurls-562043dc.glb',
+      'assets/tirana-streets/population/neutral-detail-olderjacket-a77337c2.glb',
+      'assets/tirana-streets/population/neutral-detail-longhair-a58bdfed.glb',
+      'assets/tirana-streets/population/neutral-detail-sportbob-d65de101.glb',
+      'assets/tirana-streets/population/neutral-detail-broadbuild-195a4aac.glb',
+      'assets/tirana-streets/population/neutral-detail-workwearcurls-fd463e76.glb',
+      'assets/tirana-streets/population/neutral-detail-burgundy-f32b65af.glb',
+      'assets/tirana-streets/population/neutral-detail-elegantbob-d4c1dcc4.glb'
     ],
     dependencies: ['shared-tirana-vehicles', 'shared-table-games']
   },
