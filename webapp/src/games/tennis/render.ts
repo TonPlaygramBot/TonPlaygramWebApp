@@ -6,7 +6,9 @@ import { incomingBounce, placementGuide } from './courtRead';
 import type { Input } from './engine';
 import { SoftwareRenderer } from './software';
 import { athleteUrl, loadAthlete } from './assetLoader';
-import { dressAthlete, poseAthlete, disposeAthlete, holdOffset } from './athlete';
+import { dressAthlete, bindTuriAthlete, poseAthlete, disposeAthlete, holdOffset } from './athlete';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { createDetailedTennisLoader, discardDetailedTennisModel, DETAILED_TENNIS_FIT, DETAILED_TENNIS_ID, dataSaverEnabled } from './detailedLocalActor.mjs';
 import { buildStadium, courtTexture } from './stadium';
 import { installCourtBaselineFinish } from './courtBaselineFinish';
 import {
@@ -45,6 +47,9 @@ export class TennisRenderer {
   camera = new THREE.PerspectiveCamera(39, 1, 0.1, 160);
   cameraView: CameraView = 'close';
   private snapCamera = true;
+  private detailedLoader?:ReturnType<typeof createDetailedTennisLoader>;
+  private detailedEpoch=0;
+  private detailedOriginal?:{actor:Actor;model:THREE.Group;rig:NonNullable<Actor['rig']>;asset:string};
   renderer: THREE.WebGLRenderer | SoftwareRenderer;
   root = new THREE.Group();
   clock = 0;
@@ -388,6 +393,7 @@ export class TennisRenderer {
     this.resizeToFit();
   }
   setQuality(quality: 'low' | 'high') {
+    if(quality==='low')this.clearDetailedLocalAppearance();
     this.quality = quality;
     this.renderer.setPixelRatio(
       Math.min(devicePixelRatio || 1, quality === 'low' ? 1 : 1.65)
@@ -496,6 +502,7 @@ export class TennisRenderer {
   }
   setLocalSeat(seat: Seat) {
     if (seat === this.seat) return;
+    this.clearDetailedLocalAppearance();
     // The online assignment arrives after loading the court. Move Turi's
     // already decoded rig across the net instead of loading the GLB again.
     const previous = this.actors[this.seat], local = this.actors[seat];
@@ -523,6 +530,57 @@ export class TennisRenderer {
       void this.loadActorModel(actor, n as Seat);
     });
   }
+  // A private one-source reservation, available only after an explicit
+  // local exhibition choice. Keep the original Turi detached for immediate
+  // restoration (never mount two players in the same seat).
+  async selectDetailedLocalAppearance(manualOptIn:boolean, solo:boolean, saver:boolean, stillAllowed:()=>boolean) {
+    const allowed=()=>!this.disposed&&this.seat===0&&this.quality!=='low'&&
+      !(this.renderer instanceof SoftwareRenderer)&&!dataSaverEnabled()&&manualOptIn&&solo&&!saver&&stillAllowed();
+    if(this.detailedLoader||!allowed())return false;
+    const actor=this.actors[this.seat];
+    const original=actor?.model, originalRig=actor?.rig, originalAsset=actor?.asset;
+    if(!original||!originalRig||originalAsset!==athleteUrl(this.seat,this.seat))return false;
+    const epoch=this.detailedEpoch;
+    const loader=createDetailedTennisLoader({
+      parse:async bytes=>(await new GLTFLoader().parseAsync(bytes,'')).scene,
+      discard:discardDetailedTennisModel
+    });
+    this.detailedLoader=loader;
+    const model=await loader.load({manualOptIn,solo,saver});
+    if(!model)return false;
+    if(epoch!==this.detailedEpoch||!allowed()||actor.model!==original||actor.rig!==originalRig||actor.asset!==originalAsset||
+       !(model instanceof THREE.Group)){
+      discardDetailedTennisModel(model);loader.cancel();return false;
+    }
+    let rig:ReturnType<typeof bindTuriAthlete>;
+    try{
+      rig=bindTuriAthlete(model,DETAILED_TENNIS_FIT);
+      if(!rig.grip||!rig.boots||!rig.soles?.l.length||!rig.soles?.r.length)throw Error('Detailed tennis pose unavailable');
+    }catch{
+      discardDetailedTennisModel(model);loader.cancel();return false;
+    }
+    // No await between validating ownership, detaching the fallback, and
+    // installing the candidate, so the render loop cannot see both.
+    this.detailedOriginal={actor,model:original,rig:originalRig,asset:originalAsset};
+    actor.root.remove(original);
+    actor.root.add(model);
+    actor.model=model;actor.rig=rig;actor.asset=DETAILED_TENNIS_ID;
+    return true;
+  }
+  clearDetailedLocalAppearance(){
+    this.detailedEpoch++;
+    this.detailedLoader?.cancel();
+    const previous=this.detailedOriginal;
+    this.detailedOriginal=undefined;
+    if(previous){
+      const {actor,model,rig,asset}=previous;
+      if(actor.model&&actor.model!==model)discardDetailedTennisModel(actor.model);
+      actor.root.add(model);actor.model=model;actor.rig=rig;actor.asset=asset;
+      rig.contact=undefined;
+    }
+    return !!this.detailedLoader;
+  }
+
   private async loadActorModel(actor: Actor, seat: Seat) {
     const localSeat = this.seat;
     const asset = athleteUrl(seat, localSeat);
@@ -754,6 +812,7 @@ export class TennisRenderer {
   }
   dispose() {
     this.disposed = true;
+    this.clearDetailedLocalAppearance();
     this.ballEdge.remove();
     this.resize.disconnect();
     this.stadium.fans?.dispose();

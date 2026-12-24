@@ -20,14 +20,15 @@ test('single shared neutral roster, existing assets and no accidental preload',(
     assert.equal(c.preserveMaterials,true);
   }
 });
-test('only neutral city and one validated opt-in Table Tennis role are admitted; saved defaults and invalid IDs fall back',()=>{
+test('only neutral city and two validated opt-in racket sports roles are admitted; saved defaults and invalid IDs fall back',()=>{
   assert.equal(listArenaCharacters('tiranastreets','neutral-city-npc').length,15);
   for(const {slug} of gamesCatalog)for(const role of ['player','seated','sport','cue','spectator','unknown']){
     assert.deepEqual(listArenaCharacters(slug,role),[]);
     for(const c of characters)assert.equal(resolveArenaCharacter(slug,role,c.id),TURI_CHARACTER);
   }
   assert.deepEqual(listArenaCharacters('tabletennisroyal','sport-local-player').map(c=>c.id),['neutral-detail-athletic-v1']);
-  for(const {slug} of gamesCatalog) if(slug!=='tabletennisroyal') assert.deepEqual(listArenaCharacters(slug,'sport-local-player'),[]);
+  assert.deepEqual(listArenaCharacters('tennisroyal','sport-local-player').map(c=>c.id),['neutral-detail-athletic-v1']);
+  for(const {slug} of gamesCatalog) if(!['tabletennisroyal','tennisroyal'].includes(slug)) assert.deepEqual(listArenaCharacters(slug,'sport-local-player'),[]);
   const legacy={id:'legacy'};
   assert.equal(resolveArenaCharacter('tiranastreets','neutral-city-npc','invalid',legacy),legacy);
   assert.equal(resolveArenaCharacter('tiranastreets','neutral-city-npc','turi'),TURI_CHARACTER);

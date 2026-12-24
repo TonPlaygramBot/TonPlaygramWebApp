@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {setRacingWindowLight} from '../tirana-environment/windowLighting';
-import {facadeFinish,paneCode,roomLightGLSL} from '../tirana-neighbourhood/upperFacade';
+import {facadeFinish,paneCode,roomLightGLSL,windowReflectionGLSL,type StreetGlassWeather} from '../tirana-neighbourhood/upperFacade';
 import type {facadeModules} from './facadeCore.mjs';
 
 type Bay=ReturnType<typeof facadeModules>[number];
@@ -28,7 +28,13 @@ export function kitPaneCode(p:Bay){
 // glass itself so the interior disappears behind the frame at oblique angles.
 // The two projection depths separate the lamp and shelving from the curtain.
 const flatGLSL=`
-vec4 apartmentInterior(vec2 pane, vec3 eye, float code, vec2 pixel, vec3 base){
+vec4 apartmentInterior(vec2 pane, vec3 eye, float code, vec2 pixel, vec3 base, vec3 reflectionRay){
+  #ifdef TIRANA_KIT_WEATHER_GLASS
+    // Bit 9 is only set by the existing ordinary anonymous apartment gate.
+    // Remove it before the existing room style, blind and light calculations.
+    bool ordinaryWeather=code>=512.;
+    code=mod(code,512.);
+  #endif
   bool furnished=code<256.;
   float style=floor(mod(code,256.)/32.), seed=mod(code,32.);
   float draw=fract(seed*.28125);
@@ -97,12 +103,14 @@ vec4 apartmentInterior(vec2 pane, vec3 eye, float code, vec2 pixel, vec3 base){
   room+=base*(.08+.41*sky)+vec3(.028,.051,.076)*sky;
   float side=.5-abs(pane.x-.5);
   bool slim=!furnished && (style==3. || style==5.);
+  float fabricCoverage=0.;
   if(!slim && draw>.26){
     float cloth=1.-smoothstep(.21-aa,.21+aa,side+.065*pane.y-.13*draw);
     float fold=abs(fract(pane.x*12.+pane.y*.18)-.5)-.25;
     vec3 fabric=draw>.74 ? vec3(.311,.189,.138) : vec3(.418,.393,.333);
     room=mix(room,fabric*(.85+fold*(1.-smoothstep(.012,.07,aa))),cloth*.88);
     light*=1.-cloth*.64;
+    fabricCoverage=cloth;
   }
   float shade=0.;
   if(!slim && seed<16.){
@@ -135,7 +143,12 @@ vec4 apartmentInterior(vec2 pane, vec3 eye, float code, vec2 pixel, vec3 base){
       vec3(.13,.22,.31),smoothstep(.12,.86,-eye.y)),visibleSky);
     float edge=1.-clamp(eye.z,0.,1.);
     float strength=(.19+.63*edge*edge*edge)*(1.-shade);
-    room=mix(room,reflection,strength)+.054*rim*closeUp;
+    #ifdef TIRANA_KIT_WEATHER_GLASS
+      if(ordinaryWeather)
+        room=tiranaWindowReflection(reflectionRay,eye.z,room,(1.-shade)*(1.-.30*fabricCoverage))+.054*rim*closeUp;
+      else
+    #endif
+        room=mix(room,reflection,strength)+.054*rim*closeUp;
     light*=1.-.48*strength;
   #endif
   return vec4(room*occlusion,light*occlusion);
@@ -143,12 +156,14 @@ vec4 apartmentInterior(vec2 pane, vec3 eye, float code, vec2 pixel, vec3 base){
 
 /** The Blender kit has local vertices and instance transforms. The older
  * apartment blocks bake each pane's yaw and position into one merged mesh. */
-export function roomGlass(m:T.MeshStandardMaterial,layout:'kit'|'housing'){
+export function roomGlass(m:T.MeshStandardMaterial,layout:'kit'|'housing',weather?:StreetGlassWeather){
   const merged=layout==='housing';
   m.name=merged?'Tirana:aged-apartment-panes':'Tirana:apartment-panes';
   m.userData.environmentWindow=true;
-  m.customProgramCacheKey=()=>merged?'tirana-aged-apartment-panes-v2':'tirana-apartment-panes-v4';
+  const weatherGlass=!merged&&!!weather;
+  m.customProgramCacheKey=()=>merged?'tirana-aged-apartment-panes-v2':weatherGlass?'tirana-apartment-weather-panes-v1':'tirana-apartment-panes-v4';
   m.onBeforeCompile=shader=>{
+    if(weatherGlass)shader.uniforms.tiranaGlassWeather=weather!;
     shader.vertexShader=shader.vertexShader
       .replace('#include <common>',`#include <common>
         attribute float cityBay;
@@ -172,6 +187,7 @@ export function roomGlass(m:T.MeshStandardMaterial,layout:'kit'|'housing'){
         varying vec3 vTiranaPane;
         varying vec3 vRoomEye;
         ${merged?'':'#define TIRANA_KIT_ROOM'}
+        ${weatherGlass?'#define TIRANA_KIT_WEATHER_GLASS\nuniform vec2 tiranaGlassWeather;\n'+windowReflectionGLSL:''}
         ${roomLightGLSL}
         ${flatGLSL}`)
       .replace('#include <color_fragment>',`#include <color_fragment>
@@ -181,11 +197,23 @@ export function roomGlass(m:T.MeshStandardMaterial,layout:'kit'|'housing'){
           float detail=1.-smoothstep(38.,82.,length(vViewPosition));
           paneLight=.52;
           if(detail>0.){
-            vec4 flatColor=apartmentInterior(vTiranaPane.xy,normalize(vRoomEye),floor(vTiranaPane.z+.5),panePixel,diffuseColor.rgb);
+            vec3 reflectionRay=vec3(0.,0.,1.);
+            #if defined(TIRANA_KIT_WEATHER_GLASS) && !defined(FLAT_SHADED)
+              if(vTiranaPane.z>=511.5)reflectionRay=reflect(-normalize(vViewPosition),normalize(vNormal))*mat3(viewMatrix);
+            #endif
+            vec4 flatColor=apartmentInterior(vTiranaPane.xy,normalize(vRoomEye),floor(vTiranaPane.z+.5),panePixel,diffuseColor.rgb,reflectionRay);
             diffuseColor.rgb=mix(diffuseColor.rgb,flatColor.rgb,detail);
             paneLight=mix(paneLight,flatColor.a,detail);
           }
         }`)
+      .replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>
+        #ifdef TIRANA_KIT_WEATHER_GLASS
+          // The old Blender pane is 50% metal. Ordinary mineral glass is
+          // dielectric, matching the existing distant residential finish.
+          // Keep the far-tier and every unmarked material response unchanged.
+          if(vTiranaPane.z>=511.5)
+            metalnessFactor*=smoothstep(38.,82.,length(vViewPosition));
+        #endif`)
       .replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\ntotalEmissiveRadiance*=paneLight;');
   };
   return m;
@@ -255,11 +283,11 @@ export class HomeWindows {
   private color=new T.Color();
   private used=0;
 
-  constructor(private parent:T.Group){}
+  constructor(private parent:T.Group,private weather?:StreetGlassWeather){}
 
   bind(mesh:T.InstancedMesh){
     if(!(mesh.material instanceof T.MeshStandardMaterial))return;
-    this.material??=roomGlass(mesh.material.clone(),'kit');
+    this.material??=roomGlass(mesh.material.clone(),'kit',this.weather);
     mesh.material=this.material;
     this.codes=new T.InstancedBufferAttribute(new Uint16Array(mesh.instanceMatrix.count),1);
     this.codes.setUsage(T.DynamicDrawUsage);
@@ -270,9 +298,9 @@ export class HomeWindows {
     if(this.material)setRacingWindowLight(this.material);
   }
 
-  include(index:number,p:Bay,viewer:{x:number;z:number},battery:boolean){
+  include(index:number,p:Bay,viewer:{x:number;z:number},battery:boolean,ordinaryWeather=false){
     const code=kitPaneCode(p);
-    this.codes?.setX(index,code);
+    this.codes?.setX(index,this.weather&&ordinaryWeather&&p.flat&&code>0&&code<256?code+512:code);
     if(!p.flat?.sill||code%4!==1||this.used>=(battery?lowCount:fullCount))return;
     const dx=viewer.x-p.x,dz=viewer.z-p.z;
     const distance=battery?24:42;
