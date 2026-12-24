@@ -31,17 +31,17 @@ function pedestrianCoat(){
 
 // Both LODs stop at the source endpoints. The rail heads, narrow pickets
 // and zinc collars share one vertex-colour draw per level.
-function pedestrianPanel(close:boolean) {
+export function pedestrianPanel(close:boolean) {
   const positions:number[]=[],colors:number[]=[];
   const color=new T.Color();
-  const part=(x:number,y:number,w:number,h:number,d:number,paint:number,axis:'x'|'y')=>{
+  const part=(x:number,y:number,w:number,h:number,d:number,paint:number,axis:'x'|'y',capEnds=false)=>{
     color.setHex(paint);
     const box=new T.BoxGeometry(w,h,d).translate(x,y,0);
     const p=box.attributes.position, n=box.attributes.normal, index=box.index!;
     for(let i=0;i<index.count;i++) {
       const k=index.getX(i);
       // Ends concealed in the frame and feet against paving.
-      if(axis==='x'?n.getX(k)!==0:n.getY(k)<0||n.getY(k)>0&&y+h/2<.99)continue;
+      if(!capEnds&&(axis==='x'?n.getX(k)!==0:n.getY(k)<0||n.getY(k)>0&&y+h/2<.99))continue;
       positions.push(p.getX(k),p.getY(k),p.getZ(k));
       const shade=.77+.23*p.getY(k);
       colors.push(color.r*shade,color.g*shade,color.b*shade);
@@ -51,12 +51,28 @@ function pedestrianPanel(close:boolean) {
   for(const x of [-.481,.481]){
     part(x,.5,.038,1,.073,0x344344,'y');
     if(close) {
-      part(x,.121,.037,.091,.096,0x495457,'y');
-      part(x,.91,.037,.026,.088,0xc3a66f,'y');
+      part(x,.121,.037,.091,.096,0x495457,'y',true);
+      part(x,.91,.037,.026,.088,0xc3a66f,'y',true);
     }
   }
   part(0,.214,.94,.043,.048,0x324345,'x');
-  part(0,.961,.946,.064,.077,0x657977,'x');
+  if(close){
+    // The exposed handrail is folded steel: chamfer its four long edges
+    // within the existing envelope. The hidden ends still meet the same posts.
+    const y=.961,w=.946,h=.064,d=.077,b=.006;
+    const profile=[[-h/2,-d/2+b],[-h/2,d/2-b],[-h/2+b,d/2],[h/2-b,d/2],
+      [h/2,d/2-b],[h/2,-d/2+b],[h/2-b,-d/2],[-h/2+b,-d/2]];
+    color.setHex(0x657977);
+    const point=(x:number,p:number[])=>{
+      positions.push(x,y+p[0],p[1]);
+      const shade=.77+.23*(y+p[0]);colors.push(color.r*shade,color.g*shade,color.b*shade);
+    };
+    for(let i=0;i<profile.length;i++){
+      const a=profile[i],b=profile[(i+1)%profile.length];
+      point(-w/2,a);point(w/2,a);point(w/2,b);
+      point(-w/2,a);point(w/2,b);point(-w/2,b);
+    }
+  }else part(0,.961,.946,.064,.077,0x657977,'x');
   if(close)part(0,.82,.94,.028,.044,0x435354,'x');
   const count=close?9:3;
   for(let i=1;i<=count;i++)
