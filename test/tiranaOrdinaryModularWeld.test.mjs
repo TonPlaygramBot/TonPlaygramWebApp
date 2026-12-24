@@ -4,8 +4,10 @@ const legacy="function appendModularWall(\n a:number[],c:number[],base:number,lo
 const source=readFileSync(new URL('../webapp/src/games/tirana-neighbourhood/buildingShell.ts',import.meta.url),'utf8'),active=source.slice(source.indexOf('function appendModularWall('),source.indexOf('/** Direct footprint',source.indexOf('function appendModularWall('))).trim();
 const compile=function compile(src){let s=src.replaceAll(' as number[]','').replace('typeof grid[number][number]','ReturnType<typeof point>').replace(/:readonly ShellBand\[\]|:number\[\]\[\]|:number\[\]|:number|:boolean|:T.Color|:ShellBatch|:ReturnType<typeof point>|:typeof a/g,"").replace("new Map<string,number>()","new Map()");return new Function("short","channel","MODULAR_RECESS","MODULAR_MARGIN","MODULAR_BEVEL",s+"\nreturn appendModularWall")(v=>Math.round(32767*v),v=>Math.round(65535*v),.12,.28,.10)};
 const run=function run(f,a,c,base,low,high,reverse,bands){const positions=[],colors=[],facades=[],windows=[],batch={indices:[],normals:[],uv:[]};f(a,c,base,low,high,reverse,bands,119,[[0,0,4000,32768],[40000,0,4000,32768],[40000,65535,4000,32768],[0,65535,4000,32768]],{r:.7,g:.6,b:.5},positions,colors,facades,windows,batch); return {positions,colors,facades,windows,batch}};
+// A packed Int16 normal has no signed-zero distinction. Compare the actual GPU
+// representation, but assert raw inputs are finite so packing cannot mask NaN.
 const old=compile(legacy),next=compile(active),expand=(o,attr,size)=>o.batch.indices.flatMap(i=>attr.slice(i*size,i*size+size));
-test('ordinary modular shell weld preserves every legacy triangle and attribute',()=>{let seed=6;const rand=()=>((seed=(1664525*seed+1013904223)>>>0)/4294967296);for(let k=0;k<120;k++){const len=5+rand()*20,angle=rand()*Math.PI*2,a=[-2000+rand()*4000,-2000+rand()*4000],c=[a[0]+len*Math.cos(angle),a[1]+len*Math.sin(angle)],base=rand()*110,high=base+9,reverse=k%2===0,bands=k%3===0?[{lo:3.1,hi:4},{lo:6,hi:7}]:[{lo:3.1,hi:5}];const x=run(old,a,c,base,base,high,reverse,bands),y=run(next,a,c,base,base,high,reverse,bands);assert.equal(x.batch.indices.length,y.batch.indices.length);assert.ok(y.positions.length<x.positions.length*.5);for(const [u,v,size] of [[x.positions,y.positions,3],[x.colors,y.colors,3],[x.facades,y.facades,1],[x.windows,y.windows,4],[x.batch.normals,y.batch.normals,3],[x.batch.uv,y.batch.uv,2]])assert.deepEqual(expand(x,u,size),expand(y,v,size));}});
+test('ordinary modular shell weld preserves every legacy triangle and attribute',()=>{let seed=6;const rand=()=>((seed=(1664525*seed+1013904223)>>>0)/4294967296);for(let k=0;k<120;k++){const len=5+rand()*20,angle=rand()*Math.PI*2,a=[-2000+rand()*4000,-2000+rand()*4000],c=[a[0]+len*Math.cos(angle),a[1]+len*Math.sin(angle)],base=rand()*110,high=base+9,reverse=k%2===0,bands=k%3===0?[{lo:3.1,hi:4},{lo:6,hi:7}]:[{lo:3.1,hi:5}];const x=run(old,a,c,base,base,high,reverse,bands),y=run(next,a,c,base,base,high,reverse,bands);assert.equal(x.batch.indices.length,y.batch.indices.length);assert.ok(y.positions.length<x.positions.length*.5);assert.ok(x.batch.normals.every(Number.isFinite)&&y.batch.normals.every(Number.isFinite));for(const [u,v,size] of [[x.positions,y.positions,3],[x.colors,y.colors,3],[x.facades,y.facades,1],[x.windows,y.windows,4],[Array.from(new Int16Array(x.batch.normals)),Array.from(new Int16Array(y.batch.normals)),3],[x.batch.uv,y.batch.uv,2]])assert.deepEqual(expand(x,u,size),expand(y,v,size));}});
 
 const host=readFileSync(new URL('../webapp/src/games/tirana-neighbourhood/MappedBuildingCells.ts',import.meta.url),'utf8');
 const geomSource=source.slice(source.indexOf('export function shellGeometry(')).replace('export function','function').replace(/:number\[\]|\?:ShellBatch|\?:number\[\]/g,'');
@@ -29,4 +31,25 @@ test('no budget, ownership, LOD or fallback policy change in weld-only candidate
  assert.match(host,/MODULAR_DISTRICT_LIMIT=8/);assert.match(host,/MODULAR_FALLBACK_CELL_BYTES=256\*1024, MODULAR_FALLBACK_TOTAL_BYTES=1024\*1024/);
  assert.match(host,/\{remaining:1\}:undefined/);assert.match(host,/footprints\[i\].distance<=330\?panelBudget:undefined/);
  assert.match(host,/panelBefore===1&&panelBudget\?\.remaining===0/);assert.match(host,/panelBudget.remaining=-1/);assert.match(host,/fallback.mesh.geometry=fallback.geometry;detailed.dispose\(\)/);assert.match(host,/this.modularShellHigh&&!enabled/);
+});
+
+test('mixed wall batch keeps prior vertices, winding, bounding sphere and packed attributes across index-width transition',()=>{
+ const start=()=>({positions:[0,0,0,1,0,0,0,0,1],colors:Array(9).fill(40000),facades:[0,0,0],windows:Array(12).fill(0),batch:{indices:[0,1,2],normals:[0,32767,0,0,32767,0,0,32767,0],uv:[0,0,1,0,0,1]}});
+ const x=start(),y=start();
+ for(let k=0;k<500;k++){
+  const angle=k*.319,len=5+(k%20)*.9,b=[k%25*30,Math.floor(k/25)*30],c=[b[0]+len*Math.cos(angle),b[1]+len*Math.sin(angle)];
+  const base=k%9*.4,bands=k%2?[{lo:3.1,hi:5}]:[{lo:3.1,hi:4},{lo:6,hi:7}],corners=[[0,0,4000,32768],[40000,0,4000,32768],[40000,65535,4000,32768],[0,65535,4000,32768]],color={r:.7,g:.6,b:.5};
+  for(const [f,out] of [[old,x],[next,y]])f(b,c,base,base,base+9,k%2===1,bands,119,corners,color,out.positions,out.colors,out.facades,out.windows,out.batch);
+ }
+ const a=shellGeometry(x.positions,x.colors,x.facades,x.windows,x.batch),b=shellGeometry(y.positions,y.colors,y.facades,y.windows,y.batch);
+ try{
+  assert.equal(a.index.array.constructor,Uint32Array);assert.equal(b.index.array.constructor,Uint16Array);
+  assert.equal(a.index.count,b.index.count);assert.deepEqual(Array.from(a.index.array.slice(0,3)),Array.from(b.index.array.slice(0,3)));
+  assert.deepEqual(a.boundingSphere.center.toArray(),b.boundingSphere.center.toArray());assert.equal(a.boundingSphere.radius,b.boundingSphere.radius);
+  for(const key of Object.keys(a.attributes)){
+   const u=a.attributes[key],v=b.attributes[key];assert.equal(u.array.constructor,v.array.constructor);assert.equal(u.itemSize,v.itemSize);assert.equal(u.normalized,v.normalized);
+   for(let i=0;i<a.index.count;i++)for(let j=0;j<u.itemSize;j++)assert.equal(u.array[a.index.array[i]*u.itemSize+j],v.array[b.index.array[i]*v.itemSize+j]);
+  }
+  assert.ok(bytes(b)<bytes(a)*.5);
+ }finally{a.dispose();b.dispose();}
 });
