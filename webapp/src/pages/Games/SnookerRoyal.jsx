@@ -42,7 +42,7 @@ import '../../../../pool-royale-power-slider.css';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { SnookerCareerMatch, SnookerTournamentMatch } from '../../games/snooker/SnookerCareer';
 import { resolveSnookerLaunchOptions } from '../../games/snooker/launchOptions';
-import { consumeSnookerPhysicsTime } from '../../games/snooker/physicsClock';
+import { consumeSnookerPhysicsTime, SNOOKER_PHYSICS_STEP_SCALE } from '../../games/snooker/physicsClock';
 import { clampBallInHand, projectPointerToSnookerTable } from '../../games/snooker/ballInHand';
 import { findSnookerRespotPosition, SNOOKER_RESPOT_ORDER } from '../../games/snooker/respot';
 import {
@@ -138,7 +138,7 @@ import { resolvePocketMouthAimPoint } from './poolRoyalePocketAim.js';
 import SnookerShotCoach from './SnookerShotCoach.jsx';
 import SnookerMatchHud from './SnookerMatchHud.tsx';
 import { poolRoyalHudLayout, POOL_SPIN_DIAMETER_PX, poolRoyalUiScale, poolRoyalSpinHudBottom } from './poolRoyalHudLayout.js';
-import { billiardsPhysicalGuide, firstGuidePocketPolygonDistance, createBilliardsGuideMemo } from './billiardsPhysicalGuide.js';
+import { billiardsPhysicalGuide, billiardsFixedTargetGuide, canUseFixedTargetGuide, firstGuidePocketPolygonDistance, createBilliardsGuideMemo } from './billiardsPhysicalGuide.js';
 import { raycastPoolCushions } from './shared/poolRoyaleShowoodGeometry.js';
 import { clipGuideTravel } from './shared/billiardsGuideGeometry.js';
 import { inspectSnookerDirectContact, isSnookerObstructed } from '../../utils/snookerVisibility.js';
@@ -6241,14 +6241,36 @@ function applyRailImpulse(ball, impact) {
   }
 }
 
-function resolvePhysicalLineGuide(cue, direction, prediction, spin, power, breaking, clearance, memo) {
+function resolvePhysicalLineGuide(cue, direction, prediction, spin, power, breaking, clearance, memo, balls) {
   if (!cue || clearance?.blocked || (!prediction.targetDir && !prediction.railNormal)) { memo?.clear(); return null; }
   // With no pull yet, preview an ordinary middle-strength shot; while pulling
   // use exactly the existing launch-power mapping and geometry-derived spin.
   const previewPower = power > 1e-6 ? power : .5;
   const speed = SHOT_BASE_SPEED * (breaking ? SHOT_BREAK_MULTIPLIER : 1) *
     resolveSnookerRoyalShotPowerScale(previewPower, SHOT_MIN_FACTOR, SHOT_POWER_RANGE);
-  const compute = () => billiardsPhysicalGuide({
+  const fixedTargetEligible = !breaking && previewPower < MAX_POWER_BOUNCE_THRESHOLD &&
+    prediction.targetDir && canUseFixedTargetGuide({ cue, target: prediction.targetBall, balls,
+      radius: BALL_R, speed, railLimitX: RAIL_LIMIT_X, railLimitY: RAIL_LIMIT_Y });
+  const compute = () => {
+    if (fixedTargetEligible) {
+      // A detached preview-only ball runs the exact host cloth/stop solver.
+      // Its vectors are reused throughout the preview, not shared with gameplay.
+      const scratch = { id: 'guide', pos: new THREE.Vector2(), vel: new THREE.Vector2(), omega: new THREE.Vector3() };
+      return billiardsFixedTargetGuide({ incoming: direction, spin, speed, radius: BALL_R,
+        targetOffset: prediction.targetBall.pos.clone().sub(cue.pos),
+        restitution: PHYSICS_PROFILE.restitution, ballFriction: BALL_BALL_FRICTION,
+        contactEpsilon: BALL_CONTACT_EPS, stepMotion: state => {
+          scratch.pos.set(state.position.x, state.position.y);
+          scratch.vel.set(state.velocity.x, state.velocity.y);
+          scratch.omega.set(state.omega.x, state.omega.y, state.omega.z);
+          stepPoolRoyalBallMotion(scratch, SNOOKER_PHYSICS_STEP_SCALE);
+          return { position: { x: scratch.pos.x, y: scratch.pos.y },
+            velocity: { x: scratch.vel.x, y: scratch.vel.y },
+            omega: { x: scratch.omega.x, y: scratch.omega.y, z: scratch.omega.z } };
+        }
+      });
+    }
+    return billiardsPhysicalGuide({
     incoming: direction, spin, speed, distance: prediction.tHit,
     targetNormal: prediction.targetDir, railNormal: prediction.railNormal,
     radius: BALL_R, restitution: PHYSICS_PROFILE.restitution, ballFriction: BALL_BALL_FRICTION,
@@ -6268,7 +6290,8 @@ function resolvePhysicalLineGuide(cue, direction, prediction, spin, power, break
       applyRailImpulse(ball,impact);
       return {velocity:{x:ball.vel.x,y:ball.vel.y},omega:{x:ball.omega.x,y:ball.omega.y,z:ball.omega.z}};
     }
-  });
+    });
+  };
   // Active authored mappings replace the segment array/table mapping when
   // their geometry changes. Nonmapped fallback rails are cheap but depend
   // on more legacy scene variables, so do not memoize that case.
@@ -6279,7 +6302,7 @@ function resolvePhysicalLineGuide(cue, direction, prediction, spin, power, break
     prediction.targetBall?.id, prediction.targetBall?.pos.x, prediction.targetBall?.pos.y,
     prediction.targetDir?.x, prediction.targetDir?.y, prediction.railNormal?.x, prediction.railNormal?.y,
     spin?.x, spin?.y, power, speed, breaking, clearance?.axialContact, clearance?.elevation,
-    CUSHION_SEGMENTS, uploadedTableMapping, RAIL_LIMIT_X, RAIL_LIMIT_Y, CUSHION_RESTITUTION,
+    fixedTargetEligible, CUSHION_SEGMENTS, uploadedTableMapping, RAIL_LIMIT_X, RAIL_LIMIT_Y, CUSHION_RESTITUTION,
     SIDE_POCKET_SPAN, CUSHION_CUT_ANGLE, SIDE_POCKET_PHYSICS_CUT_ANGLE
   ];
   return memo.read(key, compute);
@@ -23903,7 +23926,7 @@ const shotPowerRef = useRef(0);
           const guidePrediction = calcTarget(cue, guideAimDir2D, balls, true);
           const { impact, targetDir, cueDir, targetBall, railNormal } = guidePrediction;
           const physicalGuide = resolvePhysicalLineGuide(cue, guideAimDir2D, guidePrediction,
-            physicsSpin, powerStrength, Boolean(frameRef.current?.meta?.breakInProgress), clearedAim, physicalGuideMemo);
+            physicsSpin, powerStrength, Boolean(frameRef.current?.meta?.breakInProgress), clearedAim, physicalGuideMemo, balls);
           const start = new THREE.Vector3(cue.pos.x, BALL_CENTER_Y, cue.pos.y);
           let end = new THREE.Vector3(impact.x, BALL_CENTER_Y, impact.y);
           const dir = baseAimDir.clone();
@@ -24152,7 +24175,7 @@ const shotPowerRef = useRef(0);
           const guidePrediction = calcTarget(cue, guideAimDir2D, balls, true);
           const { impact, targetDir, cueDir, targetBall, railNormal } = guidePrediction;
           const physicalGuide = resolvePhysicalLineGuide(cue, guideAimDir2D, guidePrediction,
-            remotePhysicsSpin, powerStrength, Boolean(frameRef.current?.meta?.breakInProgress), remoteCue, physicalGuideMemo);
+            remotePhysicsSpin, powerStrength, Boolean(frameRef.current?.meta?.breakInProgress), remoteCue, physicalGuideMemo, balls);
           const start = new THREE.Vector3(cue.pos.x, BALL_CENTER_Y, cue.pos.y);
           let end = new THREE.Vector3(impact.x, BALL_CENTER_Y, impact.y);
           const aimPoints = buildSwerveAimLinePoints(
