@@ -73,3 +73,22 @@ export function createChamferedBoardFaceGeometry(shape, thickness) {
 export function createRoundedBoardFrameGeometry(width,height,depth) {
   return new RoundedBoxGeometry(width,height,depth,1,Math.min(width,height,depth)*0.085);
 }
+
+/** Both slot mouths have one material and identical geometry. Batch their
+ * static, translation-only transforms without changing a single rim vertex. */
+export function createBoardHoleRims(geometry, material, rows, cols, worldFromCell, mouthZ) {
+  const rims = new THREE.InstancedMesh(geometry, material, rows * cols * 2);
+  const transform = new THREE.Matrix4();
+  let index = 0;
+  for (let r = 0; r < rows; r += 1) {
+    for (let c = 0; c < cols; c += 1) {
+      const [x, y] = worldFromCell(r, c);
+      rims.setMatrixAt(index++, transform.makeTranslation(x, y, mouthZ));
+      rims.setMatrixAt(index++, transform.makeTranslation(x, y, -mouthZ));
+    }
+  }
+  rims.instanceMatrix.needsUpdate = true;
+  rims.computeBoundingBox();
+  rims.computeBoundingSphere();
+  return rims;
+}
