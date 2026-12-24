@@ -1,3 +1,4 @@
+import {installTreeSoilRelief} from './treeSoilMaterial';
 import {cityAltitude} from '../tirana-east/cityTerrain.mjs';
 import {millimetreSoilHalf,missingRequiredSoilDisk,recoverTreeSoilPose,type TreeSoilRecoveryRecord} from './sidewalkTreeSoilRecovery';
 import {
@@ -112,7 +113,7 @@ export function minimumTreeSoilHalf(crown?:number){
  return Math.max(.28,Number.isFinite(crown)&&crown!>0?crown!*.055*1.13+.07:0);
 }
 /** Shared, seamless garden-soil art for existing accepted beds; no new placements. */
-export function earthTexturePixels(){
+export function earthTexturePixels(packHeight=false){
  const size=128,data=new Uint8Array(size*size*4);
  const wrap=(n:number,period:number)=>(n%period+period)%period;
  const hash=(x:number,y:number,period=128)=>{
@@ -127,6 +128,15 @@ export function earthTexturePixels(){
   const bottom=hash(ix,iy+1,period)*(1-u)+hash(ix+1,iy+1,period)*u;
   return top*(1-v)+bottom*v;
  };
+ // Precompute the small periodic pebble catalogue once per tile;
+ // the neighbouring lookup never recomputes hashes or trigonometry.
+ const stones=packHeight?Array.from({length:256},(_,index)=>{
+  const tx=index%16,ty=Math.floor(index/16),selector=hash(tx,ty,16);
+  const turn=hash(tx+4,ty+8,16)*Math.PI;
+  return {selector,x:8*hash(tx+3,ty+5,16),z:8*hash(tx+5,ty+1,16),
+   c:Math.cos(turn),s:Math.sin(turn),rx:.8+1.65*hash(tx+7,ty+11,16),
+   rz:.7+1.15*hash(tx+9,ty+2,16),colour:selector>.91?[121,99,58]:selector>.79?[107,99,88]:[92,82,65]};
+ }):[];
  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
   const soil=noise(x,y,4),clump=noise(x,y,16),fine=noise(x,y,32);
   const grain=(soil-.5)*19+(clump-.5)*24+(fine-.5)*10+(hash(x,y)-.5)*15;
@@ -138,12 +148,38 @@ export function earthTexturePixels(){
   const rgb=fleck?(seed>.88?[113,94,57]:[96,88,75]):[73,60,44];
   const relief=fleck?(dz<0?5:-5):0;
   for(let k=0;k<3;k++)data[(y*size+x)*4+k]=Math.round(rgb[k]+grain+relief);
-  data[(y*size+x)*4+3]=255;
+  if(packHeight){
+   // Neighbouring jittered cells let gravel cluster and cross the
+   // artificial 8 px grid. Rounded irregular footprints and a darker
+   // contact ring replace the repetitive rows of equal-size flecks.
+   let gravel=0,contact=0,gravelHeight=0,pebble=[96,88,75];
+   for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++){
+    const tx=cx+i,ty=cy+j,stone=stones[wrap(ty,16)*16+wrap(tx,16)];
+    if(stone.selector<.64)continue;
+    const ox=x-(tx*8+stone.x),oz=y-(ty*8+stone.z);
+    const u=ox*stone.c+oz*stone.s,v=-ox*stone.s+oz*stone.c;
+    const d=Math.hypot(u/stone.rx,v/stone.rz);
+    const face=Math.max(0,Math.min(1,(1.13-d)/.30));
+    contact=Math.max(contact,Math.max(0,1-Math.abs(d-1)/.32)*.16);
+    if(face>gravel){
+     gravel=face;gravelHeight=Math.max(0,1-d*d)*.37;
+     pebble=stone.colour;
+    }
+   }
+   const earth=[73,60,44],clod=(clump-.5)*12+(fine-.5)*8;
+   for(let k=0;k<3;k++){
+    const dark=(earth[k]+grain+clod)*(1-contact*(1-gravel));
+    data[(y*size+x)*4+k]=Math.round(Math.max(0,Math.min(255,dark*(1-gravel)+(pebble[k]+grain*.42)*gravel)));
+   }
+   // Linear height in the spare byte; no extra texture or sampler.
+   const height=.20+.20*soil+.23*clump+.15*fine+gravelHeight;
+   data[(y*size+x)*4+3]=Math.round(Math.min(1,height)*255);
+  }else data[(y*size+x)*4+3]=255;
  }
  return {size,data};
 }
 function earthTexture(){
- const {size,data}=earthTexturePixels();
+ const {size,data}=earthTexturePixels(true);
  const t=new DataTexture(data,size,size,RGBAFormat,UnsignedByteType);
  t.colorSpace=SRGBColorSpace;t.generateMipmaps=true;t.minFilter=LinearMipmapLinearFilter;
  t.magFilter=LinearFilter;t.needsUpdate=true;return t;
@@ -273,8 +309,8 @@ export class SidewalkTreeSoil {
  private getMaterial(){
   if(!this.material){
    this.texture=earthTexture();
-   this.material=new MeshStandardMaterial({map:this.texture,roughness:.97,metalness:0,
-    polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
+   this.material=installTreeSoilRelief(new MeshStandardMaterial({map:this.texture,roughness:.97,metalness:0,
+    polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}));
   }
   this.material.userData.tiranaDonorRelief=true;
   return this.material;
