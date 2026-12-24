@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { footTransfer, weightTransfer } from '../shared/racketReach';
-import { bindRacketGrip } from '../shared/racketGrip';
+import { bindRacketGrip, type RacketGripFit } from '../shared/racketGrip';
 import { clamp, side, GRAVITY, BALL_RADIUS, type MatchState, type Seat } from './engine';
 import { STRING_CENTRE } from '../shared/racketEquipment';
 
@@ -49,7 +49,7 @@ function authoredBootProfiles(model: THREE.Group, bones: Map<string, THREE.Bone>
 }
 
 /** Bind Mixamo names to the existing court IK without renaming the source rig. */
-export function bindTuriAthlete(model: THREE.Group, fit?: {along:number;inward:number;shaft:number;finger:number;thumb:number}): Rig {
+export function bindTuriAthlete(model: THREE.Group, fit?: RacketGripFit): Rig {
   const bounds = new THREE.Box3().setFromObject(model);
   const scale = 1.75 / (bounds.max.y - bounds.min.y);
   model.scale.multiplyScalar(scale);
@@ -701,7 +701,10 @@ export function poseAthlete(
   if (serving && rig.authored) {
     const rollWeight = toss ? 1-THREE.MathUtils.smoothstep(state.time-state.phaseAt,.12,.30) : 1;
     if (rollWeight>0) servePalmPose(rig,rollWeight);
-    if(rig.detail&&rig.servePalm)rig.servePalm.center.addScaledVector(rig.servePalm.normal,-.016);
+    // servePalmPose mutates this optional field; TypeScript cannot infer the
+    // assignment across that call after the explicit reset above.
+    const servePalm=rig.servePalm as Rig['servePalm'];
+    if(rig.detail&&servePalm)servePalm.center.addScaledVector(servePalm.normal,-.016);
   }
   if (rig.grip) rig.grip.close(root);
   else

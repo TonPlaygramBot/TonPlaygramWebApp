@@ -1523,6 +1523,7 @@
   color: #c7e0d9;
 }
 .tr-game .tr-settings select,
+.tr-game .tr-settings .tr-appearance-restore,
 .tr-game .tr-replay select,
 .tr-game .tr-replay button {
   background-color: #173e47;
