@@ -86,6 +86,7 @@ export class MatureTreeLayer {
  readonly group=new T.Group();private disposed=false;private dead=false;private last=-Infinity;
  private crown?:CrownFoliage;
  private readonly bark=barkGrain();
+ private barkNormal?:T.DataTexture;
  private distanceIds?:Set<string>;
  private distanceLayers?:DistantBroadleafLayer[];private distanceReady?:number;private eye=new T.Vector3();
  private imported:ImportedTreeLayer;private importedReady=false;
@@ -142,6 +143,15 @@ export class MatureTreeLayer {
    this.texture=new T.CanvasTexture(canvas);this.texture.colorSpace=T.SRGBColorSpace;
   }
   const wood=new T.MeshStandardMaterial({color:0x978b78,map:this.bark,roughness:1});
+  // Only the existing near fallback trunks in the enhanced city path.
+  // LOD0 is disabled in battery mode; all other materials stay original.
+  const woodDetail=this.crown&&options.leafLight?wood.clone():wood;
+  if(woodDetail!==wood){
+   this.barkNormal=barkSurfaceNormal(this.bark);
+   woodDetail.normalMap=this.barkNormal;
+   woodDetail.normalScale.set(.65,.65);
+   this.materials.push(woodDetail);
+  }
   const leafNear=new T.MeshStandardMaterial({map:this.texture,color:this.crown?0xf7ffe6:0x71815b,roughness:.94,alphaTest:this.crown?.24:.45,side:T.DoubleSide});
   if(this.crown){lightLeafCards(leafNear);if(options.leafLight)softenCanopySun(leafNear);}
   const leafFar=new T.MeshStandardMaterial({color:0x526945,roughness:1,flatShading:true});this.materials.push(wood,leafNear,leafFar);
@@ -154,7 +164,7 @@ export class MatureTreeLayer {
   }
   for(const {shape,lod,capacity,alias} of treeBatchPlan(shapes,counts,maxTrees)){
    const detail=lod===0,geometry=lod===2?distantTreeGeometry(shape):treeGeometry(shape,detail,!!this.crown);
-   const trunk=new T.InstancedMesh(geometry.wood,wood,capacity),leaves=new T.InstancedMesh(geometry.leaves,(detail||lod===1&&this.crown)?leafNear:leafFar,capacity);
+   const trunk=new T.InstancedMesh(geometry.wood,detail?woodDetail:wood,capacity),leaves=new T.InstancedMesh(geometry.leaves,(detail||lod===1&&this.crown)?leafNear:leafFar,capacity);
    for(const mesh of [trunk,leaves]){mesh.count=0;mesh.frustumCulled=false;mesh.castShadow=detail;mesh.receiveShadow=true;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);this.group.add(mesh);}
    if(lod<2)this.crown?.breeze.bind(leaves);
    this.batches.push({shape,lod,alias,wood:trunk,leaves});
@@ -289,7 +299,7 @@ export class MatureTreeLayer {
   }
  }
  retire(){this.dead=true;}
- dispose(){if(this.disposed)return;this.disposed=true;this.dead=true;this.distanceLayers?.forEach(layer=>layer.dispose());this.imported.dispose();this.mediumImported.dispose();this.plane?.dispose();this.mediumIds.clear();this.group.removeFromParent();this.batches.forEach(b=>{b.wood.dispose();b.leaves.dispose();b.wood.geometry.dispose();b.leaves.geometry.dispose();});this.bark.dispose();this.materials.forEach(m=>m.dispose());if(this.crown)this.crown.dispose();else this.texture.dispose();this.group.clear();}
+ dispose(){if(this.disposed)return;this.disposed=true;this.dead=true;this.distanceLayers?.forEach(layer=>layer.dispose());this.imported.dispose();this.mediumImported.dispose();this.plane?.dispose();this.mediumIds.clear();this.group.removeFromParent();this.batches.forEach(b=>{b.wood.dispose();b.leaves.dispose();b.wood.geometry.dispose();b.leaves.geometry.dispose();});this.barkNormal?.dispose();this.bark.dispose();this.materials.forEach(m=>m.dispose());if(this.crown)this.crown.dispose();else this.texture.dispose();this.group.clear();}
 }
 
 // Four tapered sections share each ring. The bottom is slightly flared,
@@ -381,6 +391,30 @@ function barkGrain(){
  const texture=new T.DataTexture(bytes,width,height);
  texture.wrapS=texture.wrapT=T.RepeatWrapping;
  texture.generateMipmaps=true;texture.minFilter=T.LinearMipmapLinearFilter;texture.magFilter=T.LinearFilter;texture.needsUpdate=true;
+ return texture;
+}
+
+/** Tile-consistent tangent relief from the already authored bark grain.
+ * One small shared linear texture; positive Z keeps every normal in its
+ * outward hemisphere. No position, UV, colour or instance changes. */
+function barkSurfaceNormal(source:T.DataTexture){
+ const {data,width,height}=source.image;
+ const texels=new Uint8Array(width*height*4);
+ const red=(x:number,y:number)=>data[4*(((y+height)%height)*width+(x+width)%width)]/255;
+ for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+  // The bark's longitudinal ridges are more pronounced across than along
+  // the fibre. Central differences explicitly include the wrapped seam.
+  const dx=(red(x+1,y)-red(x-1,y))*2.1,dy=(red(x,y+1)-red(x,y-1))*1.35;
+  const inv=1/Math.hypot(dx,dy,1),i=4*(y*width+x);
+  texels[i]=Math.round(127.5*(1-dx*inv));
+  texels[i+1]=Math.round(127.5*(1-dy*inv));
+  texels[i+2]=Math.round(127.5*(1+inv));texels[i+3]=255;
+ }
+ const texture=new T.DataTexture(texels,width,height);
+ texture.wrapS=texture.wrapT=T.RepeatWrapping;
+ texture.colorSpace=T.NoColorSpace;
+ texture.generateMipmaps=true;texture.minFilter=T.LinearMipmapLinearFilter;
+ texture.magFilter=T.LinearFilter;texture.needsUpdate=true;
  return texture;
 }
 
