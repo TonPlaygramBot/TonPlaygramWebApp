@@ -2,21 +2,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import * as THREE from '../webapp/node_modules/three/build/three.module.js';
-import { parse } from '@babel/parser';
 import { poolRoyalHudLayout, poolRoyalSpinHudBottom, poolRoyalUiScale } from '../webapp/src/pages/Games/poolRoyalHudLayout.js';
-import { poolCueGuideResponse } from '../webapp/src/pages/Games/poolRoyaleGuideResponse.js';
-import { normalizeSpinInput, spinFromScreenPoint } from '../webapp/src/pages/Games/poolRoyaleSpinUtils.js';
+import { billiardsPhysicalGuide } from '../webapp/src/pages/Games/billiardsPhysicalGuide.js';
+import { spinFromScreenPoint } from '../webapp/src/pages/Games/poolRoyaleSpinUtils.js';
 
 const source = (name) => readFileSync(new URL(`../webapp/src/pages/Games/${name}.jsx`, import.meta.url), 'utf8');
 const snooker = source('SnookerRoyal');
 const pool = source('PoolRoyale');
-function extractFunction(src, name) {
-  const node = parse(src, { sourceType: 'module', plugins: ['jsx'] }).program.body
-    .find((n) => n.type === 'FunctionDeclaration' && n.id.name === name);
-  assert.ok(node, name);
-  return new Function('THREE', 'poolCueGuideResponse', 'normalizeSpinInput', 'BALL_R',
-    `return (${src.slice(node.start,node.end)})`)(THREE, poolCueGuideResponse, normalizeSpinInput, 1);
-}
 test('Snooker and Pool use the same spin-only sizing and placement by graphics rate and input', () => {
   for (const src of [pool, snooker]) {
     assert.match(src, /poolRoyalSpinHudBottom\(portraitViewport, chromeUiLiftPx\)/);
@@ -41,26 +33,21 @@ test('Snooker and Pool use the same spin-only sizing and placement by graphics r
     }
   }
 });
-test('Snooker follow/draw/stun and side-spin aim forecasts match actual Pool adapter', () => {
-  const snookerGuide = extractFunction(snooker, 'resolveCueFollowGuide');
-  const poolGuide = extractFunction(pool, 'resolveCueFollowPreview');
-  const aim = new THREE.Vector2(0, 1);
-  const tangent = new THREE.Vector2(1, 0);
-  const to3 = v => v && new THREE.Vector3(v.x, 0, v.y);
-  for (const ballImpact of [false, true]) for (const powerStrength of [0, .2, 1]) {
-    for (const spin of [{x:0,y:0},{x:0,y:.68},{x:0,y:-.68},{x:.5,y:0},{x:-.4,y:.5}]) {
-      for (const target of [null, new THREE.Vector2(0,1), new THREE.Vector2(.6,.8)]) {
-        const cueDir = target?.x === 0 ? null : tangent;
-        const alignment = Math.abs(target?.dot(aim) ?? 0);
-        const cuePowerStrength = powerStrength * Math.sqrt(1 - alignment ** 2);
-        const expected = poolGuide({ cueDir:to3(cueDir), aimDir:to3(aim), spin, powerStrength, cuePowerStrength, ballImpact });
-        const actual = snookerGuide(cueDir, aim, target, spin, powerStrength, ballImpact);
-        assert.ok(actual.direction.distanceTo(expected.dir) < 1e-12);
-        assert.ok(Math.abs(actual.length - expected.length) < 1e-12);
-        assert.equal(actual.backwards, expected.backwards);
-      }
-    }
+test('Both visible guides use real contact motion with legal applied spin, rather than inventing initial swerve', () => {
+  for (const src of [pool,snooker]) {
+    assert.match(src,/billiardsPhysicalGuide\(/);
+    assert.match(src,/physicalCueLine\(physicalGuide, guideAimDir2D, powerStrength\)/);
+    assert.match(src,/physicalGuide\.object\.direction\.x/);
+    assert.match(src,/if \(!cueStick\.visible\)/);
   }
-  assert.match(snooker, /resolveCueFollowGuide\(\s*cueDir, guideAimDir2D, targetDir, physicsSpin/);
-  assert.match(snooker, /resolveCueFollowGuide\(\s*cueDir, guideAimDir2D, targetDir, remotePhysicsSpin/);
+  const base={incoming:{x:0,y:1}, speed:1.8, distance:18, targetNormal:{x:.3,y:Math.sqrt(1-.09)},
+    radius:1.3,restitution:.96,ballFriction:.105,cushionRestitution:.96,railFriction:.16};
+  const angles=[-.75,0,.75].map(x=>{
+    const response=billiardsPhysicalGuide({...base,spin:{x,y:0}});
+    assert.ok(response);
+    return Math.atan2(response.object.direction.x,response.object.direction.y);
+  });
+  assert.ok(angles[0]<angles[1] && angles[1]<angles[2]);
+  assert.equal(billiardsPhysicalGuide({...base,speed:0,spin:{x:0,y:0}}),null);
+  assert.equal(billiardsPhysicalGuide({...base,targetNormal:null,spin:{x:0,y:0}}),null);
 });

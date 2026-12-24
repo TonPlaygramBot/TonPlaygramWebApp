@@ -151,7 +151,7 @@ import { predictPoolRoyaleRebound, selectPoolRoyaleImpactView } from './poolRoya
 import { advancePoolRoyalCueStroke, POOL_ROYAL_STROKE, referenceCuePull, cueStrikeDuration } from './poolRoyaleCueStrokeTimeline.js';
 import { PoolRoyalShotCamera } from './shared/poolRoyalShotCamera.ts';
 import { clipGuideTravel } from './shared/billiardsGuideGeometry.js';
-import { poolCueGuideResponse } from './poolRoyaleGuideResponse.js';
+import { billiardsPhysicalGuide, createBilliardsGuideMemo } from './billiardsPhysicalGuide.js';
 import { PoolCompetitionMatch } from '../../games/pool/PoolCompetitionMatch.jsx';
 import { PoolMatchHud } from './PoolMatchHud.jsx';
 import { poolCalledBallOptions, positionPocketCallButton, restorePendingBilliardsLayout } from './shared/billiardsPresentationState.js';
@@ -6854,6 +6854,57 @@ function applyRailImpulse(ball, impact) {
   }
 }
 
+function resolvePhysicalLineGuide(cue, direction, prediction, spin, power, breaking, clearance, memo) {
+  if (!cue || clearance?.blocked || (!prediction.targetDir && !prediction.railNormal)) { memo?.clear(); return null; }
+  // With no pull yet, preview an ordinary middle-strength shot; while pulling
+  // use exactly the existing launch-power mapping and geometry-derived spin.
+  const previewPower = power > 1e-6 ? power : .5;
+  const speed = SHOT_BASE_SPEED * (breaking ? SHOT_BREAK_MULTIPLIER : 1) *
+    (SHOT_MIN_FACTOR + SHOT_POWER_RANGE * resolvePoolRoyaleShotPowerScale(previewPower)) * (clearance?.axialContact ? Math.cos(clearance.elevation) : 1);
+  const compute = () => billiardsPhysicalGuide({
+    incoming: direction, spin, speed, distance: prediction.tHit,
+    targetNormal: prediction.targetDir, railNormal: prediction.railNormal,
+    radius: BALL_R, restitution: PHYSICS_PROFILE.restitution, ballFriction: BALL_BALL_FRICTION,
+    cushionRestitution: CUSHION_RESTITUTION, railFriction: RAIL_FRICTION,
+    dt: SPIN_FIXED_DT, slidingFriction: SPIN_KINETIC_FRICTION,
+    rollingFriction: ROLLING_RESISTANCE, gravity: SPIN_GRAVITY, spinDamping: SPIN_ANGULAR_DAMPING,
+    railResponse: state => {
+      // Call the very same rail motor on an isolated temporary ball. The
+      // mapped Snooker motor can already reflect velocity before the impulse.
+      const ball = {
+        pos: prediction.impact.clone().addScaledVector(direction, BALL_R * .0001),
+        vel: new THREE.Vector2(state.velocity.x,state.velocity.y),
+        omega: new THREE.Vector3(state.omega.x,state.omega.y,state.omega.z)
+      };
+      const impact = reflectRails(ball);
+      if (!impact) return null;
+      applyRailImpulse(ball,impact);
+      return {velocity:{x:ball.vel.x,y:ball.vel.y},omega:{x:ball.omega.x,y:ball.omega.y,z:ball.omega.z}};
+    }
+  });
+  // Active authored mappings replace the segment array/table mapping when
+  // their geometry changes. Nonmapped fallback rails are cheap but depend
+  // on more legacy scene variables, so do not memoize that case.
+  if (!memo || (prediction.railNormal && !CUSHION_SEGMENTS[0]?.mapped)) return compute();
+  const key = [
+    cue.id, cue.pos.x, cue.pos.y, direction.x, direction.y,
+    prediction.tHit, prediction.impact.x, prediction.impact.y,
+    prediction.targetBall?.id, prediction.targetBall?.pos.x, prediction.targetBall?.pos.y,
+    prediction.targetDir?.x, prediction.targetDir?.y, prediction.railNormal?.x, prediction.railNormal?.y,
+    spin?.x, spin?.y, power, speed, breaking, clearance?.axialContact, clearance?.elevation,
+    CUSHION_SEGMENTS, SHOWOOD_GEOMETRY, RAIL_LIMIT_X, RAIL_LIMIT_Y, CUSHION_RESTITUTION,
+    SIDE_POCKET_SPAN, CUSHION_CUT_ANGLE, SIDE_POCKET_PHYSICS_CUT_ANGLE
+  ];
+  return memo.read(key, compute);
+}
+
+function physicalCueLine(response, incoming, power) {
+  const dir = new THREE.Vector3(response?.cue?.direction?.x ?? 0,0,response?.cue?.direction?.y ?? 0);
+  const strength = response?.cue?.strength ?? 0;
+  return {dir, direction:dir, length:BALL_R*(5+23*Math.max(0,power))*strength,
+    backwards:dir.x*incoming.x+dir.z*incoming.y<0};
+}
+
 function resolveSwerveAimDir(
   aimDir,
   _spin,
@@ -6949,22 +7000,6 @@ function resolveTargetSpinDeflection(
   return dir;
 }
 
-function resolveCueFollowPreview({ cueDir, aimDir, spin, powerStrength, cuePowerStrength, ballImpact = false }) {
-  const transfer = powerStrength > 1e-5 ? cuePowerStrength / powerStrength : (cueDir ? 1 : 0);
-  const response = poolCueGuideResponse({
-    incoming: { x: aimDir.x, y: aimDir.z },
-    tangent: cueDir ? { x: cueDir.x, y: cueDir.z } : null,
-    transfer,
-    spinY: normalizeSpinInput(spin)?.y ?? 0,
-    ballImpact
-  });
-  const dir = new THREE.Vector3(response.direction.x, 0, response.direction.y);
-  return {
-    dir,
-    length: response.strength > 1e-5 ? BALL_R * (5 + 23 * Math.max(0, powerStrength)) * response.strength : 0,
-    backwards: dir.dot(aimDir) < 0
-  };
-}
 
 function clipPoolGuideEnd(start, direction, maxDistance, balls, ignoreIds) {
   const mapped = CUSHION_SEGMENTS[0]?.mapped;
@@ -24795,7 +24830,7 @@ const shotPowerRef = useRef(0);
           clearPlayerSpin = true
         } = payload;
         const launchSpeed = base?.length?.() ??
-          SHOT_BASE_SPEED * (SHOT_MIN_FACTOR + SHOT_POWER_RANGE * clampedPower);
+          SHOT_BASE_SPEED * (SHOT_MIN_FACTOR + SHOT_POWER_RANGE * resolvePoolRoyaleShotPowerScale(clampedPower));
         const strike = resolvePoolRoyalCueStrike({
           spin: physicsSpin,
           direction: aimDir,
@@ -28196,11 +28231,13 @@ const shotPowerRef = useRef(0);
   const liveFrames = createArenaFramePacer();
   let lastLiveSyncSentAt = 0;
   let lastLiveAimSentAt = 0;
+  const physicalGuideMemo = createBilliardsGuideMemo();
   const step = (now) => {
     if (disposed) return;
     try {
       const playback = replayPlaybackRef.current;
         if (playback) {
+          physicalGuideMemo.clear();
           const frameTiming = frameTimingRef.current;
           const targetReplayFrameTime =
             frameTiming && Number.isFinite(frameTiming.targetMs)
@@ -28486,6 +28523,7 @@ const shotPowerRef = useRef(0);
           currentHud?.turn === 1 &&
           remoteAimFresh;
 
+        if (!canShowCue) physicalGuideMemo.clear();
         sidePocketAimRef.current = false;
         if (canShowCue && (isPlayerTurn || previewingAiShot || aiCueViewActive)) {
           const baseAimDir = new THREE.Vector3(aimDir.x, 0, aimDir.y);
@@ -28507,11 +28545,10 @@ const shotPowerRef = useRef(0);
             swerveActive,
             liftStrength
           );
-          const { impact, targetDir, cueDir, targetBall, railNormal } = calcTarget(
-            cue,
-            guideAimDir2D,
-            balls
-          );
+          const guidePrediction = calcTarget(cue, guideAimDir2D, balls);
+          const { impact, targetDir, cueDir, targetBall, railNormal } = guidePrediction;
+          const physicalGuide = resolvePhysicalLineGuide(cue, guideAimDir2D, guidePrediction,
+            physicsSpin, powerStrength, isPoolRoyalBreak(frameRef.current ?? null), liveClearance, physicalGuideMemo);
           if (isPlayerTurn && !shooting) {
             const pocket = resolveLikelyPocketIntent({ ball: targetBall, direction: targetDir })?.pocketId ?? null;
             const ballId = targetBall?.id ?? null;
@@ -28646,18 +28683,7 @@ const shotPowerRef = useRef(0);
           } else {
             aimFocusRef.current = null;
           }
-          const cueFollowDir = cueDir
-            ? new THREE.Vector3(cueDir.x, 0, cueDir.y).normalize()
-            : null;
-          const cueFollowPreview = resolveCueFollowPreview({
-            cueDir: cueFollowDir,
-            aimDir: dir,
-            spin: aimPreviewSpin,
-            powerStrength,
-            cuePowerStrength,
-            ballImpact: Boolean(targetBall),
-            liftStrength
-          });
+          const cueFollowPreview = physicalCueLine(physicalGuide, guideAimDir2D, powerStrength);
           const cueFollowLength = cueFollowPreview.length ?? 0;
           const followEnd = clipPoolGuideEnd(end, cueFollowPreview.dir, cueFollowLength, balls, [cue.id, targetBall?.id]);
           updatePoolGuideSegment(cueAfterGeom, end, followEnd);
@@ -28795,9 +28821,9 @@ const shotPowerRef = useRef(0);
           }
           updateChalkVisibility(visibleChalkIndex);
           cueStick.visible = poseVisible;
-          if (targetDir && targetBall) {
+          if (physicalGuide?.object?.strength > 1e-5 && targetDir && targetBall) {
             const travelScale = BALL_R * (14 + targetPowerStrength * 22);
-            const rawTargetDir = new THREE.Vector3(targetDir.x, 0, targetDir.y);
+            const rawTargetDir = new THREE.Vector3(physicalGuide.object.direction.x, 0, physicalGuide.object.direction.y);
             const tDir =
               rawTargetDir.lengthSq() > 1e-8 ? rawTargetDir.normalize() : dir.clone();
             const targetStart = new THREE.Vector3(
@@ -28819,7 +28845,7 @@ const shotPowerRef = useRef(0);
               tEnd,
               targetPowerStrength
             );
-          } else if (railNormal && cueDir) {
+          } else if (railNormal && cueDir && physicalGuide?.cue?.strength > 1e-5) {
             const bounceDir = cueFollowPreview?.dir
               ? cueFollowPreview.dir.clone().normalize()
               : new THREE.Vector3(cueDir.x, 0, cueDir.y).normalize();
@@ -28887,11 +28913,8 @@ const shotPowerRef = useRef(0);
             powerStrength,
             remoteSwerveActive
           );
-          const { impact, targetDir, cueDir, targetBall, railNormal } = calcTarget(
-            cue,
-            guideAimDir2D,
-            balls
-          );
+          const guidePrediction = calcTarget(cue, guideAimDir2D, balls);
+          const { impact, targetDir, cueDir, targetBall, railNormal } = guidePrediction;
           const impactDir =
             targetDir && (targetDir.x || targetDir.y)
               ? TMP_VEC3_IMPACT.set(targetDir.x, 0, targetDir.y)
@@ -28912,6 +28935,12 @@ const shotPowerRef = useRef(0);
           let end = new THREE.Vector3(impact.x, BALL_CENTER_Y, impact.y);
           const remoteGuideDir3 = new THREE.Vector3(guideAimDir2D.x, 0, guideAimDir2D.y);
           const remoteGuideDir = remoteGuideDir3.lengthSq() > 1e-8 ? remoteGuideDir3.normalize() : baseDir.clone();
+          const maxPull = CUE_PULL_BASE;
+          const desiredPull = computePullTargetFromPower(powerStrength, maxPull);
+          const remoteClearance = applySpinConstraints(remoteGuideDir, false,
+            { spin: remoteAimState?.spin, pull: desiredPull, previewOnly: true });
+          const physicalGuide = resolvePhysicalLineGuide(cue, guideAimDir2D, guidePrediction,
+            mapSpinForPhysics(remoteClearance?.spin ?? remoteSpinNormalized), powerStrength, isPoolRoyalBreak(frameRef.current ?? null), remoteClearance, physicalGuideMemo);
           const perp = new THREE.Vector3(-remoteGuideDir.z, 0, remoteGuideDir.x);
           if (perp.lengthSq() > 1e-8) perp.normalize();
           if (start.distanceTo(end) < 1e-4) {
@@ -28946,18 +28975,7 @@ const shotPowerRef = useRef(0);
             end.clone().add(perp.clone().multiplyScalar(-AIM_TICK_HALF_LENGTH))
           );
           tick.visible = true;
-          const cueFollowDir = cueDir
-            ? new THREE.Vector3(cueDir.x, 0, cueDir.y).normalize()
-            : null;
-          const cueFollowPreview = resolveCueFollowPreview({
-            cueDir: cueFollowDir,
-            aimDir: remoteGuideDir,
-            spin: aimPreviewSpin,
-            powerStrength,
-            cuePowerStrength,
-            ballImpact: Boolean(targetBall),
-            liftStrength: 0
-          });
+          const cueFollowPreview = physicalCueLine(physicalGuide, guideAimDir2D, powerStrength);
           const cueFollowLength = cueFollowPreview.length ?? 0;
           const followEnd = clipPoolGuideEnd(end, cueFollowPreview.dir, cueFollowLength, balls, [cue.id, targetBall?.id]);
           updatePoolGuideSegment(cueAfterGeom, end, followEnd);
@@ -28974,21 +28992,17 @@ const shotPowerRef = useRef(0);
           cueAfter.material.color.setHex(cueBackwards ? 0xff3b3b : 0x7ce7ff);
           cueAfter.material.opacity = 0.35 + 0.35 * cuePowerStrength;
           impactRing.visible = false;
-          const maxPull = CUE_PULL_BASE;
-          const desiredPull = computePullTargetFromPower(powerStrength, maxPull);
           computeCuePull(desiredPull, maxPull, {
             smoothingOverride: resolveCueStrokeProfile(
               cueStrokeAnimationStyleRef.current ?? DEFAULT_CUE_STROKE_STYLE,
               powerStrength
             ).pullSmoothing
           });
-          const remoteClearance = applySpinConstraints(remoteGuideDir, false,
-            { spin: remoteAimState?.spin, pull: desiredPull, previewOnly: true });
           cueStick.visible = posePoolCue(remoteClearance);
           updateChalkVisibility(null);
-          if (targetDir && targetBall) {
+          if (physicalGuide?.object?.strength > 1e-5 && targetDir && targetBall) {
             const travelScale = BALL_R * (14 + targetPowerStrength * 22);
-            const rawTargetDir = new THREE.Vector3(targetDir.x, 0, targetDir.y);
+            const rawTargetDir = new THREE.Vector3(physicalGuide.object.direction.x, 0, physicalGuide.object.direction.y);
             const tDir =
               rawTargetDir.lengthSq() > 1e-8 ? rawTargetDir.normalize() : baseDir.clone();
             const targetStart = new THREE.Vector3(
@@ -29010,7 +29024,7 @@ const shotPowerRef = useRef(0);
               tEnd,
               targetPowerStrength
             );
-          } else if (railNormal && cueDir) {
+          } else if (railNormal && cueDir && physicalGuide?.cue?.strength > 1e-5) {
             const bounceDir = cueFollowPreview?.dir
               ? cueFollowPreview.dir.clone().normalize()
               : new THREE.Vector3(cueDir.x, 0, cueDir.y).normalize();
@@ -29038,6 +29052,10 @@ const shotPowerRef = useRef(0);
             target.material.opacity = 0.35 + 0.22 * powerStrength;
             target.visible = false;
             targetPower.visible = false;
+          }
+          if (!cueStick.visible) {
+            aim.visible = aimPower.visible = tick.visible = impactRing.visible = false;
+            cueAfter.visible = cueAfterPower.visible = target.visible = targetPower.visible = false;
           }
         } else if (canShowCue && activeAiPlan && !previewingAiShot) {
           aim.visible = false;
