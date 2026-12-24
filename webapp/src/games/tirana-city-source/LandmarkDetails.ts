@@ -57,6 +57,7 @@ export function landmarkDetails(profile:ReferenceProfile,edges:FacadeEdge[],heig
  }
  if(!['grand','mangalem','delijorgji','studenti','studenti-renovated','teg','qtu','ring','toptani','sky','sheraton','stadium','plaza','congress'].includes(style))return false;
  const glass=0x365867,white=profile.trim;
+ const broadToptaniEdge=style==='toptani'?edges.reduce<FacadeEdge|undefined>((best,e)=>!best||e.length>best.length?e:best,undefined):undefined;
  for(const e of edges){
   wall(e,white,e.length/2,height-.14,e.length,.28,.36,.09);
   if(e.length<1)continue;
@@ -97,9 +98,29 @@ export function landmarkDetails(profile:ReferenceProfile,edges:FacadeEdge[],heig
       // Trim only the last partial bay. Full sills previously crossed the
       // next wall on the short, curved return towards Xhorxh Bush.
       const width=Math.min(4.4,e.length-(u-2.2)-.08),scale=width/4.4,centre=u-2.2+width/2;
-      wall(e,glass,centre,y+1.2,3.8*scale,4.3,.14,.15);
-      wall(e,white,centre,y-.95,width,.23,.8,.4);
-      for(let i=0;i<3;i++)wall(e,0xbac5c0,centre+(-1.4+i*1.25)*scale,y+1.2,.5*scale,4.3,.12,.29);
+      // Ground glazing on the broad existing commercial frontage only:
+      // tall panes, slim seam and stone apron are exterior design details,
+      // not a surveyed doorway or a new access point. Preserve the shell.
+      // Short/angled returns and all upper bays retain the existing treatment.
+      if(y===2&&e.length>=16&&e===broadToptaniEdge){
+       const pane=3.8*scale,base=.35,top=5.35,paneH=top-base,paneY=(top+base)/2;
+       wall(e,glass,centre,paneY,pane,paneH,.14,.15);
+       wall(e,white,centre,.19,width,.26,.18,.4);
+       // Existing pale panel colour, with the broad fins replaced by slim
+       // applied jambs and one vertical meeting rail. No new material batch.
+       for(const side of [-1,1]){
+        wall(e,0xbac5c0,centre+side*(pane/2-.08*scale),paneY-.065,.16*scale,paneH-.13,.12,.29);
+       }
+       wall(e,0xbac5c0,centre,paneY-.065,.075*scale,paneH-.13,.12,.29);
+       wall(e,0xbac5c0,centre,top-.065,pane,.13,.12,.29);
+       // Transom segments terminate at jambs and centre mullion.
+       const inner=pane/2-.1975*scale;
+       for(const side of [-1,1])wall(e,0xbac5c0,centre+side*(.0375*scale+inner/2),3.12,inner,.095,.12,.29);
+      }else{
+       wall(e,glass,centre,y+1.2,3.8*scale,4.3,.14,.15);
+       wall(e,white,centre,y-.95,width,.23,.8,.4);
+       for(let i=0;i<3;i++)wall(e,0xbac5c0,centre+(-1.4+i*1.25)*scale,y+1.2,.5*scale,4.3,.12,.29);
+      }
      }
     }else{
      wall(e,0x55595b,e.length/2,y,e.length,.55,.12,.1);
