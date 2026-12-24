@@ -102,6 +102,10 @@ function addWeave(group: THREE.Group, left: number, right: number) {
     color: '#1b2329', roughness: 0.99, side: THREE.DoubleSide
   }));
   net.name = 'Competition net weave';
+  // The compatibility renderer's opaque seam outline is intended for skin
+  // and broad surfaces. At mobile scale it would make these real 1 mm
+  // fibres several times thicker and unnecessarily obscure the far court.
+  net.userData.softwareSeamStroke = false;
   net.receiveShadow = true;
   group.add(net);
 }
