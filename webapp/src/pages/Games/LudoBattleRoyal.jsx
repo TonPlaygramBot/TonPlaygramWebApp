@@ -1,4 +1,5 @@
 import { ludoChairBearing, ludoLocalChairInset } from '../../utils/ludoSeatLayout.js';
+import { acquireBoardSurfaceFinish, releaseBoardSurfaceFinish } from '../../utils/boardSurfaceFinish.js';
 import { createLudoSeatCamera } from '../../utils/ludoSeatCamera';
 import { bindDiceBoardGestures, zoomDiceBoard, recenterDiceBoardYaw } from '../../utils/diceBoardGestures.mjs';
 import { ludoParkedWeaponLength } from '../../utils/ludoParkedWeaponScale.js';
@@ -4174,8 +4175,11 @@ async function getAbgAssets(renderer) {
   return abgAssetPromise;
 }
 
-function cloneBoardMaterial(base, color) {
-  const mat = base?.clone?.() ?? new THREE.MeshStandardMaterial({ color });
+function cloneBoardMaterial(base, color, normalMap) {
+  const mat = base?.clone?.() ?? new THREE.MeshStandardMaterial({
+    color, roughness: 0.46, metalness: 0.015, envMapIntensity: 0.85,
+    normalMap: normalMap ?? null, normalScale: new THREE.Vector2(0.9, 0.9)
+  });
   if (mat.color) {
     mat.color.set(color);
   }
@@ -6955,6 +6959,7 @@ const areColorArraysEqual = (a = [], b = []) => {
 
 function disposeBoardGroup(group) {
   if (!group) return;
+  releaseBoardSurfaceFinish(group);
   group.traverse((node) => {
     if (node.isMesh) {
       node.geometry?.dispose?.();
@@ -9821,6 +9826,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         });
         disposeChairAssets(arena.chairTemplate, arena.chairMaterials);
         disposeBoardGroup(arena.pendingBoardSkin?.group);
+        releaseBoardSurfaceFinish(arena.boardGroup);
         arena.venue.dispose();
         arena.tableInfo?.dispose?.();
       }
@@ -12600,11 +12606,12 @@ async function buildLudoBoard(
 ) {
   const scene = boardGroup;
 
-  const lightBoardMat = cloneBoardMaterial(null, 0xfef9ef);
-  const darkBoardMat = cloneBoardMaterial(null, 0xdccfb0);
   const defaultTokenTypeSequence =
     tokenStyleOption?.typeSequence?.length ? tokenStyleOption.typeSequence : TOKEN_TYPE_SEQUENCE;
   const abgPrototypes = await getAbgAssets(renderer);
+  const { normalMap } = acquireBoardSurfaceFinish(scene);
+  const lightBoardMat = cloneBoardMaterial(null, 0xfef9ef, normalMap);
+  const darkBoardMat = cloneBoardMaterial(null, 0xdccfb0, normalMap);
 
   const trackTileMeshes = new Array(RING_STEPS).fill(null);
   const homeColumnTiles = Array.from({ length: playerCount }, () =>

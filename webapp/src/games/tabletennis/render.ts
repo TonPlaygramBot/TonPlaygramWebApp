@@ -6,6 +6,7 @@ import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { loadCharacter } from './assetLoader';
 import { buildArena, FRONT_ROW_RADIUS } from './arena';
 import { buildCompetitionTable } from './competitionTable';
+import { createTableBallPresentation, updateTableBallShadow } from './ballPresentation.mjs';
 import { instanceCompetitionEquipment } from './equipmentInstances';
 import { installTonPlayGramArena } from '../shared/tonPlayGramArena.js';
 import { CHARACTERS } from './options';
@@ -132,27 +133,10 @@ export class TableTennisRenderer {
       });
     }
     this.table();
-    const bmat = new THREE.MeshStandardMaterial({
-      color: '#fff7dc',
-      roughness: 0.9,
-      emissive: '#7b642b',
-      emissiveIntensity: 0.25
-    });
-    this.ball = new THREE.Mesh(new THREE.SphereGeometry(0.02, 16, 12), bmat);
-    this.ball.castShadow = true;
-    this.ball.renderOrder = 3;
-    this.stage.add(this.ball);
-    this.shadow = new THREE.Mesh(
-      new THREE.CircleGeometry(0.045, 20),
-      new THREE.MeshBasicMaterial({
-        color: '#071826',
-        transparent: true,
-        opacity: 0.5,
-        depthWrite: false
-      })
-    );
-    this.shadow.rotation.x = -Math.PI / 2;
-    this.stage.add(this.shadow);
+    const presentation = createTableBallPresentation(this.renderer instanceof THREE.WebGLRenderer);
+    this.ball = presentation.ball;
+    this.shadow = presentation.shadow;
+    this.stage.add(this.ball, this.shadow);
     this.target = new THREE.Mesh(
       new THREE.RingGeometry(0.86, 1, 48),
       new THREE.MeshBasicMaterial({
@@ -351,10 +335,7 @@ export class TableTennisRenderer {
       { x: localPlayer.x, z: localPlayer.z }
     );
     this.ball.position.set(s.ball.x, s.ball.y, s.ball.z);
-    this.shadow.position.set(s.ball.x, 0.766, s.ball.z);
-    this.shadow.visible =
-      Math.abs(s.ball.x) < 0.76 && Math.abs(s.ball.z) < 1.37;
-    this.shadow.scale.setScalar(clamp(1 + (s.ball.y - 0.78), 1, 2));
+    updateTableBallShadow(this.shadow, s.ball);
     const practice = s.practice;
     this.target.visible = Boolean(
       playing && practice?.drill.kind === 'target' && s.phase !== 'over'

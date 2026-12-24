@@ -6,6 +6,24 @@ const clamp = value => MathUtils.clamp(value,0,1);
 const smooth = t => clamp(t)**2*(3-2*clamp(t));
 const stable = samples.land.frames.at(-1);
 
+const TURI_BOOT_SUPPORT=Object.freeze([68678,68923,68947,69186,69187,69188,69202,69205,69365,69375,69413,69433,69602,69902,69978,70078,89842,89872,90160,90163,90164,90539,90568,90572,90592,90594,90783,90800,91153]);
+function canonicalBootMesh(root){
+  let chosen;
+  root.traverse(mesh=>{
+    if(chosen||!mesh.isSkinnedMesh||mesh.skeleton?.bones.length!==66||mesh.geometry?.attributes?.position?.count!==105634)return;
+    const words=new Float32Array(1),bits=new Uint32Array(words.buffer);let h=2166136261>>>0;
+    const add=v=>{words[0]=v;h=Math.imul(h^bits[0],16777619)>>>0;};
+    for(const key of ['position','skinIndex','skinWeight']){
+      const a=mesh.geometry.attributes[key];if(!a||a.count!==105634||typeof a.getComponent!=='function')return;
+      for(let i=0;i<a.count;i++)for(let c=0;c<a.itemSize;c++)add(a.getComponent(i,c));
+    }
+    for(const m of mesh.skeleton.boneInverses)for(const v of m.elements)add(v);
+    if(h===0xce3cb75e)chosen=mesh;
+  });
+  return chosen;
+}
+
+
 export function sampleJumpFoot(phase,progress,side,out) {
   const clip=samples[phase];
   if(!clip||!Number.isFinite(progress))return false;
@@ -56,6 +74,7 @@ export class JumpPresentationClock {
 export class TuriJumpPresentation {
   constructor(root,bones,restFeet){
     this.clock=new JumpPresentationClock();
+    this.bootMesh=canonicalBootMesh(root);this.bootPoint=new Vector3();
     this.pose=new TuriTraversalPose(root,bones);
     this.goals=new Map(restFeet);
     this.offset=new Vector3();this.target=new Vector3();this.airStart=new Vector3();
@@ -131,7 +150,17 @@ export class TuriJumpPresentation {
       // clearance after IK so the support boot never sinks with the pelvis.
       const root=this.pose.root,foot=this.pose.bones.get(this.lead+'foot');
       const clearance=root.worldToLocal(foot.getWorldPosition(this.target)).y-this.goals.get(this.lead).y;
-      const drop=MathUtils.clamp(clearance,0,flex*motion.weight);
+      let drop=MathUtils.clamp(clearance,0,flex*motion.weight);
+      // Exact matching canonical skin only. Keep both physical and visual fallback paths unchanged otherwise.
+      // Measure boot surface after IK rather than using ankle pivot height as sole clearance.
+      if(this.bootMesh){
+        root.updateMatrixWorld(true);this.bootMesh.skeleton.update();let min=Infinity;
+        for(const i of TURI_BOOT_SUPPORT){
+          this.bootMesh.getVertexPosition(i,this.bootPoint).applyMatrix4(this.bootMesh.matrixWorld);
+          min=Math.min(min,this.bootPoint.y);
+        }
+        if(Number.isFinite(min))drop=Math.min(drop,.026,Math.max(0,min-standingY-.002));
+      }
       root.position.y=standingY-drop;
       this.absorb('spine',1.2*drop);
       this.absorb('neck',-.78*drop);
