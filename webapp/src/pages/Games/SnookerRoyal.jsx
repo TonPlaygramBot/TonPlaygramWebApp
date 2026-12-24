@@ -72,6 +72,7 @@ import {
   integrateBallRotation,
   syncBallContactShadow
 } from './shared/billiardBallVisuals.js';
+import { createBilliardBallRenderLod } from './shared/billiardBallRenderLod.js';
 import { selectShot as selectUkAiShot } from '../../../../lib/poolUkAdvancedAi.js';
 import { selectBilliardsAiPlans, createBilliardsPlanCache } from '../../../../lib/billiardsAiSelection.js';
 import { findBilliardsAiEscape } from './shared/billiardsAiEscape.js';
@@ -18019,6 +18020,7 @@ const shotPowerRef = useRef(0);
         const dom = renderer.domElement;
         dom.style.touchAction = 'none';
         const balls = [];
+        const ballRenderLod = createBilliardBallRenderLod(BALL_GEOMETRY, BALL_R);
         let project;
         let replayTrail;
 
@@ -23770,7 +23772,7 @@ const shotPowerRef = useRef(0);
             }
             const frameCamera = updateCamera();
             cueReach.hide(); // replay does not record accessory state yet
-            renderer.render(scene, frameCamera ?? camera);
+            ballRenderLod.render(renderer, scene, frameCamera ?? camera, balls);
             const finished = elapsed >= duration || elapsed - duration >= REPLAY_TIMEOUT_GRACE_MS;
             if (finished) {
               finishReplayPlayback(playback);
@@ -25210,7 +25212,7 @@ const shotPowerRef = useRef(0);
           // Physics, input and room updates keep their own cadence.
           if (liveFrames.take(now, frameTiming?.targetMs) !== null) {
             syncCueReach(renderCamera);
-            renderer.render(scene, renderCamera);
+            ballRenderLod.render(renderer, scene, renderCamera, balls);
           }
           const shouldStreamAim =
             isOnlineMatch &&
@@ -25411,6 +25413,7 @@ const shotPowerRef = useRef(0);
         cueGalleryStateRef.current.position?.set(0, 0, 0);
         cueGalleryStateRef.current.target?.set(0, 0, 0);
         sceneRef.current = null;
+        ballRenderLod.dispose();
         renderer.dispose();
         rendererRef.current = null;
       };

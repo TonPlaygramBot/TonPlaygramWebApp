@@ -80,6 +80,7 @@ import {
   integrateBallRotation,
   syncBallContactShadow
 } from './shared/billiardBallVisuals.js';
+import { createBilliardBallRenderLod } from './shared/billiardBallRenderLod.js';
 import PoolOnlineTournament from '../../games/pool/PoolOnlineTournament.jsx';
 import { refinePoolRoyalPotPlans, poolRoyalAiAimSpread } from './poolRoyalProAi.js';
 import { createPoolGuideSegmentGeometry, updatePoolGuideSegment } from './poolRoyaleGuideBuffers.js';
@@ -21944,6 +21945,7 @@ const shotPowerRef = useRef(0);
         const dom = renderer.domElement;
         dom.style.touchAction = 'none';
         const balls = [];
+        const ballRenderLod = createBilliardBallRenderLod(BALL_GEOMETRY, BALL_R);
         let project;
         let replayTrail;
 
@@ -28341,7 +28343,7 @@ const shotPowerRef = useRef(0);
             }
             const frameCamera = updateCamera();
             hideIntersectingCue();
-            renderer.render(scene, frameCamera ?? camera);
+            ballRenderLod.render(renderer, scene, frameCamera ?? camera, balls);
             const finished = elapsed >= duration || elapsed - duration >= REPLAY_TIMEOUT_GRACE_MS;
             if (finished) {
               finishReplayPlayback(playback);
@@ -30391,7 +30393,7 @@ const shotPowerRef = useRef(0);
               cueAfterPower.visible = false;
               if (chalkAreaRef.current) chalkAreaRef.current.visible = false;
             }
-            renderer.render(scene, frameCamera ?? camera);
+            ballRenderLod.render(renderer, scene, frameCamera ?? camera, balls);
             const errorState = renderLoopErrorRef.current;
             if (errorState.count > 0 || errorState.lastAt > 0) {
               errorState.count = 0;
@@ -30624,6 +30626,7 @@ const shotPowerRef = useRef(0);
         breakDiceAnchorsRef.current = null;
         rollBreakDie3DRef.current = async () => 1;
         sceneRef.current = null;
+        ballRenderLod.dispose();
         renderer.dispose();
         rendererRef.current = null;
       };
