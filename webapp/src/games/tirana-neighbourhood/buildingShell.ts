@@ -99,14 +99,28 @@ function appendModularWall(
    window:windowCorners[0].map((_,k)=>Math.round(
      (windowCorners[0][k]*(1-u)+windowCorners[1][k]*u)*(1-v)+(windowCorners[3][k]*(1-u)+windowCorners[2][k]*u)*v))};
  };
- for(let i=0;i<xCuts.length-1;i++)for(let j=0;j<yCuts.length-1;j++){
-  const q=[point(xCuts[i],yCuts[j]),point(xCuts[i+1],yCuts[j]),point(xCuts[i+1],yCuts[j+1]),point(xCuts[i],yCuts[j+1])];
-  for(const ids of reverse?[[0,2,1],[0,3,2]]:[[0,1,2],[0,2,3]]){
-   const [p,s,t]=ids.map(k=>q[k].p),u=[s[0]-p[0],s[1]-p[1],s[2]-p[2]],v=[t[0]-p[0],t[1]-p[1],t[2]-p[2]];
-   const x=u[1]*v[2]-u[2]*v[1],y=u[2]*v[0]-u[0]*v[2],z=u[0]*v[1]-u[1]*v[0],m=1/Math.hypot(x,y,z);
-   for(const k of ids){const o=q[k];batch.indices.push(positions.length/3);positions.push(...o.p);batch.normals.push(short(x*m),short(y*m),short(z*m));
+ // Cache each original grid vertex once. Share an index only when the
+ // complete original vertex data and packed normal agree.
+ const grid=xCuts.map(x=>yCuts.map(y=>({...point(x,y),normalKeys:[] as number[],vertexIndices:[] as number[]})));
+ const emit=(a:typeof grid[number][number],b:typeof a,c:typeof a)=>{
+  const q=reverse?[a,c,b]:[a,b,c];
+  const [p,s,t]=q.map(k=>k.p),u=[s[0]-p[0],s[1]-p[1],s[2]-p[2]],v=[t[0]-p[0],t[1]-p[1],t[2]-p[2]];
+  const x=u[1]*v[2]-u[2]*v[1],y=u[2]*v[0]-u[0]*v[2],z=u[0]*v[1]-u[1]*v[0],m=1/Math.hypot(x,y,z);
+  const normal=[short(x*m),short(y*m),short(z*m)];
+  for(const o of q){
+   // Only identical position, normal, UV and packed projection may share
+   // an index. Flat seams with different normals keep independent vertices.
+   const key=(normal[0]+32768)*4294967296+(normal[1]+32768)*65536+normal[2]+32768;
+   const hit=o.normalKeys.indexOf(key);let index=o.vertexIndices[hit];
+   if(hit<0){index=positions.length/3;o.normalKeys.push(key);o.vertexIndices.push(index);positions.push(...o.p);batch.normals.push(...normal);
     batch.uv.push(...o.uv);colors.push(...rgb);facades.push(facade);windows.push(...o.window);}
+   batch.indices.push(index);
   }
+ };
+ // Preserve the exact old triangle order and diagonal in every cell.
+ for(let i=0;i<xCuts.length-1;i++)for(let j=0;j<yCuts.length-1;j++){
+  emit(grid[i][j],grid[i+1][j],grid[i+1][j+1]);
+  emit(grid[i][j],grid[i+1][j+1],grid[i][j+1]);
  }
 }
 
