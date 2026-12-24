@@ -1119,7 +1119,7 @@ export class CityRenderer {
     if (this.ready && state) {
       const active = new Set<string>();
       if(!this.bikeFleet.group.parent)this.scene.add(this.bikeFleet.group);
-      this.bikeFleet.update([...state.cars,...state.traffic,...state.npcs.filter(n=>n.motion==='cycle'&&n.health>0)],p||SPAWN,dt,this.quality==='battery',canPoseScooterRider(this.models.get('character')));
+      this.bikeFleet.update([...state.cars,...state.traffic,...state.npcs.filter(n=>n.motion==='cycle'&&n.health>0)],p||SPAWN,dt,this.quality==='battery',canPoseScooterRider(this.models.get('character')),state.traffic);
       this.collectionFleet.update([...state.cars,...state.traffic],p||SPAWN,dt,p?.carId);
       this.racingFleet.update(state.cars.filter(c=>c.racingAsset),p||SPAWN,this.quality==="battery");
       this.forces.update(state, p || SPAWN, state.elapsed, dt, this.quality === "battery");
@@ -1364,6 +1364,7 @@ export class CityRenderer {
     }
     this.facades?.update(target, dt, this.quality === "battery", this.camera);
     this.atmosphere.update(this.clock,this.camera,this.quality === "battery");
+    this.bikeFleet.setLampNight(this.atmosphere.current.night);
     // Shared by the existing ordinary window draws, with no new clock/pass.
     this.streetGlassWeather.value.set(this.atmosphere.current.cloud,this.atmosphere.current.night);
     this.landscape.update(target,this.clock,this.quality === "battery",this.atmosphere.current);

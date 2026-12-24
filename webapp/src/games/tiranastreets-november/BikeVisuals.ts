@@ -5,7 +5,7 @@ import {groundHeight} from '../tirana-east/terrainCore.mjs';
 import {alignVehicle} from '../tirana-east/terrainTransforms';
 import {disposeWeaponResources} from './weaponModelResources';
 import {prepareModelWheels,collectRollingWheels,rollWheels,type RollingWheel} from './rollingWheels';
-type Rider={id:string;x:number;z:number;heading:number;speed?:number;bikeType?:string;model?:string;motion?:string;forceVehicle?:string};
+type Rider={id:string;x:number;z:number;heading:number;speed?:number;driver?:string|null;bikeType?:string;model?:string;motion?:string;forceVehicle?:string};
 const DETAIL = new Set(['city-bicycle','street-motorcycle']);
 const SCOOTER='city-scooter',SCOOTER_MOBILE=SCOOTER+'-mobile',SCOOTER_DETAIL=SCOOTER+'-detail';
 const replacements=new Set([SCOOTER_MOBILE,SCOOTER_DETAIL]);
@@ -61,12 +61,66 @@ function prepareScooterUpholstery(root:T.Group){
  });
  return applied;
 }
+// The original detailed civilian motorcycle already has dedicated front and
+// tail lenses. Use one shared bounded luminous variant for occupied/traffic
+// bikes only; never touch its separate amber indicators or the mixed
+// headlamp/plate mesh in the cheaper original/battery model.
+const MOTORCYCLE_DETAIL='street-motorcycle-detail';
+type MotorcycleLamp={name:string;original:T.MeshStandardMaterial;lit:T.MeshStandardMaterial;strength:number};
+function prepareMotorcycleLamps(root:T.Group){
+ const meshes:T.Mesh[]=[];
+ root.traverse(o=>{if(o instanceof T.Mesh)meshes.push(o);});
+ const targets=[
+  {name:'Tirana_Mobility_CC0_lamp',material:'lamp',vertices:130,indices:372,color:[.9,.95,1],strength:.85},
+  {name:'Tirana_Mobility_CC0_tail',material:'tail',vertices:384,indices:564,color:[.58,.015,.008],strength:.55}
+ ];
+ const lamps:MotorcycleLamp[]=[];
+ for(const target of targets){
+  const matches=meshes.filter(m=>m.name===target.name);
+  if(matches.length!==1){for(const lamp of lamps)lamp.lit.dispose();return undefined;}
+  const mesh=matches[0],m=mesh.material,g=mesh.geometry;
+  if(!(m instanceof T.MeshStandardMaterial)||m.name!==target.material||
+     g.getAttribute('position')?.count!==target.vertices||g.index?.count!==target.indices||
+     Object.values(m).some(v=>v instanceof T.Texture)||m.transparent||m.opacity!==1||
+     m.blending!==T.NormalBlending||m.alphaTest!==0||m.metalness!==0||m.emissiveIntensity!==1||
+     Math.abs(m.roughness-.32)>1e-5||m.emissive.r!==0||m.emissive.g!==0||m.emissive.b!==0||
+     [m.color.r,m.color.g,m.color.b].some((v,i)=>Math.abs(v-target.color[i])>1e-5)||
+     meshes.filter(o=>Array.isArray(o.material)?o.material.includes(m):o.material===m).length!==1){
+   for(const lamp of lamps)lamp.lit.dispose();return undefined;
+  }
+  lamps.push({name:target.name,original:m,lit:m.clone(),strength:target.strength});
+ }
+ return lamps;
+}
+function updateMotorcycleLampLevel(lamps:MotorcycleLamp[],level:number){
+ for(const lamp of lamps)lamp.lit.emissive.copy(lamp.original.color).multiplyScalar(lamp.strength*level);
+}
+function applyMotorcycleLampMaterials(root:T.Group,lamps:MotorcycleLamp[],active:boolean){
+ if(root.userData.motorcycleLampsActive===active)return;
+ // A new clone already starts with the original unlit material.
+ if(active||root.userData.motorcycleLampsActive===true)
+  root.traverse(o=>{
+   if(!(o instanceof T.Mesh))return;
+   for(const lamp of lamps)if(o.name===lamp.name&&(o.material===lamp.original||o.material===lamp.lit))
+    o.material=active?lamp.lit:lamp.original;
+  });
+ root.userData.motorcycleLampsActive=active;
+}
+
 /** Shared wheel geometry with a lightweight fallback for battery mode. */
 export class BikeVisuals{
  readonly group=new T.Group();readonly errors=new Map<string,string>();
  private sources=new Map<string,T.Group>();private actors=new Map<string,T.Group>();
  private wheels=new Map<string,RollingWheel[]>();
  private pending=new Set<string>();private dead=false;
+ private motorcycleLamps?:MotorcycleLamp[];
+ private motorcycleLampLevel=0;
+ setLampNight(night:number){
+  const level=T.MathUtils.smoothstep(Number.isFinite(night)?night:0,.18,.80);
+  if(level===this.motorcycleLampLevel)return;
+  this.motorcycleLampLevel=level;
+  if(this.motorcycleLamps)updateMotorcycleLampLevel(this.motorcycleLamps,level);
+ }
  constructor(){this.group.name='Tirana:five-bicycle-and-motorcycle-types';}
  has(id:string){return this.actors.has(id);}
  getRoot(id:string){return this.actors.get(id);}
@@ -85,10 +139,14 @@ export class BikeVisuals{
    scene.userData.groundOffset=Math.max(0,-new T.Box3().setFromObject(scene).min.y);
    scene.traverse(o=>{if(o instanceof T.Mesh){o.castShadow=true;o.receiveShadow=true;}});
    if(id===SCOOTER_DETAIL)prepareScooterUpholstery(scene);
+   if(id===MOTORCYCLE_DETAIL){
+    this.motorcycleLamps=prepareMotorcycleLamps(scene);
+    if(this.motorcycleLamps)updateMotorcycleLampLevel(this.motorcycleLamps,this.motorcycleLampLevel);
+   }
    this.sources.set(id,scene);
   }catch(e){if(!this.dead)this.errors.set(id,String(e));}finally{this.pending.delete(id);}
  }
- update(entries:readonly Rider[],viewer:{x:number;z:number},dt:number,battery=false,scooterRiderReady=false){
+ update(entries:readonly Rider[],viewer:{x:number;z:number},dt:number,battery=false,scooterRiderReady=false,traffic:readonly Rider[]=[]){
   if(this.dead)return;
   const selected=entries.filter(e=>bikeFor(e)&&Math.hypot(e.x-viewer.x,e.z-viewer.z)<(battery?110:190))
    .sort((a,b)=>Math.hypot(a.x-viewer.x,a.z-viewer.z)-Math.hypot(b.x-viewer.x,b.z-viewer.z)).slice(0,battery?20:48);
@@ -139,6 +197,8 @@ export class BikeVisuals{
       rigs.forEach((w,i)=>{w.angle=previous.angles[i]??0;w.pivot.quaternion.setFromAxisAngle(w.axis,w.angle).multiply(w.rest);});
     }
    }
+   if(key===MOTORCYCLE_DETAIL&&this.motorcycleLamps)
+    applyMotorcycleLampMaterials(root,this.motorcycleLamps,this.motorcycleLampLevel>0&&(!!e.driver||traffic.includes(e)));
    // NPC snapshots can retain a speed hint while stopped. Actual displacement
    // also gives the right direction when reversing, instead of spinning in place.
    const speed=root.userData.placed&&dt>0?((e.x-root.position.x)*-Math.sin(e.heading)+(e.z-root.position.z)*-Math.cos(e.heading))/dt:0;
@@ -147,5 +207,5 @@ export class BikeVisuals{
    if(Math.abs(speed)<80)rollWheels(this.wheels.get(e.id)!,speed,dt);
   }
  }
- dispose(){this.dead=true;this.group.removeFromParent();this.actors.clear();this.wheels.clear();disposeWeaponResources([...this.sources.values()]);this.sources.clear();}
+ dispose(){this.dead=true;this.group.removeFromParent();this.actors.clear();this.wheels.clear();if(this.motorcycleLamps)for(const lamp of this.motorcycleLamps)lamp.lit.dispose();this.motorcycleLamps=undefined;disposeWeaponResources([...this.sources.values()]);this.sources.clear();}
 }
