@@ -15,6 +15,7 @@ import * as BufferGeometryUtils from 'three/examples/jsm/utils/BufferGeometryUti
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { bindSnookerCloth } from './snookerRoyalCloth.js';
 import { loadSnookerTable } from './snookerProceduralTable.js';
+import { createSnookerReachPresentation } from './snookerReachPresentation.js';
 import {
   createUploadedSnookerMapping,
   configureUploadedSnookerTextures,
@@ -19735,6 +19736,24 @@ const shotPowerRef = useRef(0);
       // thin side already faces the cue ball so no extra rotation
       cueStick.visible = false;
       table.add(cueStick);
+      // Independent visual sibling in the table's exact local coordinates.
+      // No accessory meshes participate in ray/shot clearance or ball physics.
+      const cueReach = createSnookerReachPresentation({
+        table, cueStick, cueTipLocal, cueButtLocal,
+        unitScale: OBJECT_MM_TO_UNITS * 1000,
+        dimensions: {
+          cueBodyLength: cueLen, tipLead: connectorHeight + tipLen,
+          tipRadius: CUE_TIP_RADIUS, tipShaftRadius, joinRadius, buttShaftRadius,
+          buttCapRadius: .03 * SCALE, frontLength, rearShaftLength
+        }
+      });
+      let reachSolution = null;
+      let reachFailed = false;
+      let reachLayoutSolution = null;
+      let reachLayoutBoxes = null;
+      let reachObstacles = [];
+      const reachEye = new THREE.Vector3(), reachBall = new THREE.Vector3();
+      const reachEyeTarget = new THREE.Vector3(), reachAimTarget = new THREE.Vector3();
       applySelectedCueStyle(cueStyleIndexRef.current ?? cueStyleIndex);
 
       let characterShotShooter = frameRef.current?.activePlayer === 'B' ? 'B' : 'A';
@@ -20667,6 +20686,53 @@ const shotPowerRef = useRef(0);
         cueClearanceBoxes = result;
         return result;
       };
+      const syncCueReach = (renderCamera) => {
+        if (reachFailed) return;
+        // Existing render phases stay authoritative; during follow-through
+        // the pre-impact plan stays fixed and moving-ball risk can remove a prop.
+        if (!reachSolution || !cueStick.visible ||
+            (shooting && !cueAnimating) ||
+            replayPlaybackRef.current || cueGalleryStateRef.current?.active ||
+            inHandPlacementModeRef.current || (!cue?.active && !cueAnimating) ||
+            (table.userData.uploadedTable && table.userData.loadState !== 'ready')) {
+          cueReach.hide();
+          return;
+        }
+        try {
+          const boxes = boundsForCue();
+          const followingThrough = cueAnimating && !shotImpactPending;
+          if (followingThrough || reachLayoutSolution !== reachSolution || reachLayoutBoxes !== boxes) {
+            reachObstacles = balls.filter(b => b?.active).map(b => ({
+              x: b.pos.x, y: BALL_CENTER_Y + (b.lift ?? 0), z: b.pos.y, radius: BALL_R
+            }));
+            reachLayoutSolution = reachSolution;
+            reachLayoutBoxes = boxes;
+          }
+          // Keep the rest stationary across pullback / strike. Existing fire
+          // captures the cue-ball anchor before arming the shot.
+          if (cueAnimating) reachBall.copy(cueStickAnchorRef.current).setY(BALL_CENTER_Y);
+          else reachBall.set(cue.pos.x, BALL_CENTER_Y, cue.pos.y);
+          table.worldToLocal(renderCamera.getWorldPosition(reachEye));
+          const field = table.userData.mapping?.field;
+          const aimPosition = aim.visible ? aimGeom.getAttribute('position') : null;
+          const aimTarget = aimPosition?.count > 1
+            ? reachAimTarget.fromBufferAttribute(aimPosition, aimPosition.count - 1) : null;
+          const eyeTarget = cue?.active
+            ? reachEyeTarget.set(cue.pos.x, BALL_CENTER_Y + (cue.lift ?? 0), cue.pos.y) : reachBall;
+          cueReach.pose({
+            solution: reachSolution, cueBall: reachBall,
+            tableW: field ? 2 * Math.min(-field.minX, field.maxX) : PLAY_W,
+            tableL: field ? 2 * Math.min(-field.minY, field.maxY) : PLAY_H,
+            clothY: BALL_CENTER_Y - BALL_R,
+            boxes, balls: reachObstacles, eye: reachEye, aimTarget, eyeTarget, followingThrough
+          });
+        } catch (error) {
+          // A missing context or visual failure cannot block the shot.
+          reachFailed = true;
+          try { cueReach.dispose(); } catch {}
+          console.warn('Snooker reach accessory unavailable.', error);
+        }
+      };
       const solveCue = (direction, rawSpin, power, baseElevation = 0) => {
         const forward = new THREE.Vector3(direction?.x ?? 0, 0, direction?.y ?? 1);
         if (forward.lengthSq() < 1e-8) forward.set(0, 0, 1);
@@ -21157,6 +21223,7 @@ const shotPowerRef = useRef(0);
           if (cue?.pos) {
             cueStickAnchorRef.current.set(cue.pos.x, CUE_Y, cue.pos.y);
           }
+          reachSolution = clearedShot;
           poseCue(clearedShot, clearedShot.idle);
           const idlePos = cueStick.position.clone();
           poseCue(clearedShot, Math.max(clearedShot.idle,clearedShot.pull));
@@ -23679,6 +23746,7 @@ const shotPowerRef = useRef(0);
               replayFrameCameraRef.current = null;
             }
             const frameCamera = updateCamera();
+            cueReach.hide(); // replay does not record accessory state yet
             renderer.render(scene, frameCamera ?? camera);
             const finished = elapsed >= duration || elapsed - duration >= REPLAY_TIMEOUT_GRACE_MS;
             if (finished) {
@@ -23806,6 +23874,7 @@ const shotPowerRef = useRef(0);
           currentHud?.turn === 1 &&
           remoteAimFresh;
 
+        if (!cueAnimating) reachSolution = null;
         if (!canShowCue) physicalGuideMemo.clear();
         sidePocketAimRef.current = false;
         if (canShowCue && (isPlayerTurn || previewingAiShot)) {
@@ -24028,6 +24097,7 @@ const shotPowerRef = useRef(0);
           }
           updateChalkVisibility(clearedAim.blocked ? null : visibleChalkIndex);
           cueStick.visible = !clearedAim.blocked;
+          reachSolution = cueStick.visible ? clearedAim : null;
           if (physicalGuide?.object?.strength > 1e-5 && targetDir && targetBall) {
             const travelScale = BALL_R * (14 + powerStrength * 22);
             const tDir = new THREE.Vector3(physicalGuide.object.direction.x, 0, physicalGuide.object.direction.y);
@@ -24116,6 +24186,7 @@ const shotPowerRef = useRef(0);
           impactRing.visible = false;
           if (!remoteCue.blocked) poseCue(remoteCue, Math.max(remoteCue.idle, remoteCue.pull));
           cueStick.visible = !remoteCue.blocked;
+          reachSolution = cueStick.visible ? remoteCue : null;
           updateChalkVisibility(null);
           if (physicalGuide?.object?.strength > 1e-5 && targetDir && targetBall) {
             const travelScale = BALL_R * (14 + powerStrength * 22);
@@ -24181,6 +24252,7 @@ const shotPowerRef = useRef(0);
           const aiCue = solveCue(planDir, activeAiPlan.spin, powerTarget);
           if (!aiCue.blocked) poseCue(aiCue, Math.max(aiCue.idle, aiCue.pull));
           cueStick.visible = !aiCue.blocked;
+          reachSolution = cueStick.visible ? aiCue : null;
         } else {
           aimFocusRef.current = null;
           aim.visible = false;
@@ -25114,6 +25186,7 @@ const shotPowerRef = useRef(0);
           const renderCamera = frameCamera ?? camera;
           // Physics, input and room updates keep their own cadence.
           if (liveFrames.take(now, frameTiming?.targetMs) !== null) {
+            syncCueReach(renderCamera);
             renderer.render(scene, renderCamera);
           }
           const shouldStreamAim =
@@ -25246,6 +25319,7 @@ const shotPowerRef = useRef(0);
         lightingRigRef.current = null;
         worldRef.current = null;
         activeRenderCameraRef.current = null;
+        cueReach.dispose();
         cueBodyRef.current = null;
         resolveSpinDialRef.current = null;
         tipGroupRef.current = null;
