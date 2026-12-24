@@ -5,7 +5,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { createArenaArmchair, createArenaTable } from '../../games/shared/arenaLoungeFurniture.mjs';
-import { createMoldedTokenGeometry, createChamferedBoardFaceGeometry, createRoundedBoardFrameGeometry } from '../../games/fourinrow/boardVisuals.mjs';
+import { createMoldedTokenGeometry, createChamferedBoardFaceGeometry, createRoundedBoardFrameGeometry, createBoardHoleRims } from '../../games/fourinrow/boardVisuals.mjs';
 import { installTonPlayGramArena } from '../../games/shared/tonPlayGramArena.js';
 import { duelReadout } from '../../games/shared/arenaReadout.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -122,9 +122,6 @@ const CONNECT4_PANEL = '#efe9d5';
 const CONNECT4_RED = '#e3342f';
 const CONNECT4_BLUE = '#2d79d8';
 const DROP_PREVIEW_DELAY = 0.04;
-const WIN_HIGHLIGHT_SCALE_BASE = 1.04;
-const WIN_HIGHLIGHT_SCALE_PULSE = 0.035;
-const WIN_HIGHLIGHT_BOUNCE = 0.032 * BOARD_AND_CHIPS_SCALE;
 const DRACO_DECODER_PATH = '/vendor/three/examples/jsm/libs/draco/gltf/';
 const BASIS_TRANSCODER_PATH = '/vendor/three/examples/jsm/libs/basis/';
 const FOUR_IN_ROW_MENU_TOP_CLASS = 'four-menu-position';
@@ -1043,26 +1040,9 @@ export default function FourInRowRoyal() {
       16,
       42
     );
-    for (let r = 0; r < rows; r += 1) {
-      for (let c = 0; c < cols; c += 1) {
-        const [x, y] = worldFromCell(r, c);
-        const frontRim = new THREE.Mesh(holeRimGeo, holeRimMat);
-        frontRim.position.set(
-          x,
-          y,
-          BOARD_SLOT_GAP / 2 +
-            boardThickness +
-            0.0012 * BOARD_AND_CHIPS_SCALE
-        );
-        const backRim = frontRim.clone();
-        backRim.position.z = -(
-          BOARD_SLOT_GAP / 2 +
-          boardThickness +
-          0.0012 * BOARD_AND_CHIPS_SCALE
-        );
-        boardGroup.add(frontRim, backRim);
-      }
-    }
+    const holeRims = createBoardHoleRims(holeRimGeo, holeRimMat, rows, cols, worldFromCell,
+      BOARD_SLOT_GAP / 2 + boardThickness + 0.0012 * BOARD_AND_CHIPS_SCALE);
+    boardGroup.add(holeRims);
 
     const capacity = reserveCapacity(rows, cols);
     for (const token of ['player', 'ai']) {
@@ -1187,14 +1167,11 @@ export default function FourInRowRoyal() {
         if (!token || token.userData.isFalling) return;
         token.userData.isWinning = true;
         const phase = token.userData.highlightPhase || 0;
-        const pulse =
-          WIN_HIGHLIGHT_SCALE_BASE +
-          Math.sin(elapsed * 4 + phase) * WIN_HIGHLIGHT_SCALE_PULSE;
-        token.scale.setScalar(pulse);
-        token.position.y =
-          (token.userData.baseY ?? token.position.y) +
-          Math.max(0, Math.sin(elapsed * 4 + phase)) * WIN_HIGHLIGHT_BOUNCE;
-        token.rotation.z = Math.sin(elapsed * 4 + phase) * 0.08;
+        // Discs are physically captive between the board plates. Keep the
+        // accepted cell pose and pulse only the existing visual highlight.
+        token.scale.setScalar(1);
+        token.position.y = token.userData.baseY ?? token.position.y;
+        token.rotation.z = 0;
         const glow = 0.42 + Math.max(0, Math.sin(elapsed * 4 + phase)) * 0.8;
         token.userData.highlightMaterials?.forEach((mat) => {
           mat.emissive.copy(mat.color).multiplyScalar(glow);
@@ -1257,6 +1234,9 @@ export default function FourInRowRoyal() {
       tableFurnitureRef.current = null;
       chairMeshesRef.current = [];
       controls.dispose();
+      holeRims.dispose();
+      holeRimGeo.dispose();
+      holeRimMat.dispose();
       piecesGroupRef.current?.children.forEach(disposeTokenMesh);
       piecesMapRef.current.clear();
       fallingPiecesRef.current = [];
