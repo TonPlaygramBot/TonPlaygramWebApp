@@ -11,6 +11,8 @@ export const CITY_FACADE_RESPONSE = '/assets/tirana-streets/environment/civilian
 export const CITY_FACADE_ATLAS = '/assets/tirana-streets/environment/civilian-wall-atlas-v1.webp';
 export const ORDINARY_PLASTER_COLOR='/assets/tirana-streets/environment/ordinary-plaster-color-v1.webp';
 export const ORDINARY_PLASTER_RESPONSE='/assets/tirana-streets/environment/ordinary-plaster-response-v1.webp';
+export const ORDINARY_PLINTH_COLOR='/assets/tirana-streets/environment/ordinary-plaster-plinth-color-v2.webp';
+export const ORDINARY_PLINTH_RESPONSE='/assets/tirana-streets/environment/ordinary-plaster-plinth-response-v2.webp';
 // Stable art variation in the two spare facade byte bits. 128 is cleaner,
 // 192 is more weathered; lower class and articulation bits are unchanged.
 export function ordinaryPlasterWeatherBits(id:string|number){
@@ -108,9 +110,11 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
   const plasterColor={value:null as T.Texture|null};
   const plasterResponse={value:null as T.Texture|null};
   const plasterReady={value:0};
+  const plasterAtlasHeight={value:512};
+  const plinthReady={value:0};
   const oldCompile = material.onBeforeCompile;
   const oldKey = material.customProgramCacheKey;
-  material.customProgramCacheKey = () => oldKey.call(material) + (modeledGlass?':civilian-facade-response-bays-v26:':':civilian-facade-response-bays-v25:') + Number(reviewedPaintResponse) + ':' + modeledGlass + (reviewedPaintResponse?':ordinary-upper-trim-v1':'') + (coatingSupported?':licensed-coating-macro-v1':'');
+  material.customProgramCacheKey = () => oldKey.call(material) + (modeledGlass?':civilian-facade-response-bays-v26:':':civilian-facade-response-bays-v25:') + Number(reviewedPaintResponse) + ':' + modeledGlass + (reviewedPaintResponse?':ordinary-upper-trim-v1':'') + (coatingSupported?':licensed-coating-macro-v1':'')+':ordinary-plinth-scan-v1';
   material.onBeforeCompile = (shader, renderer) => {
     const ordinaryCoatingMacro=coatingSupported;
     const upperReliefSource=ordinaryCoatingMacro?upperWallReliefGLSL
@@ -129,11 +133,13 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
     shader.uniforms.cityOrdinaryPlasterColor=plasterColor;
     shader.uniforms.cityOrdinaryPlasterResponse=plasterResponse;
     shader.uniforms.cityOrdinaryPlasterReady=plasterReady;
+    shader.uniforms.cityOrdinaryPlasterAtlasHeight=plasterAtlasHeight;
+    shader.uniforms.cityOrdinaryPlinthReady=plinthReady;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float cityFacadeClass;\nattribute vec4 cityWindow;\nvarying vec4 vCityFacade;\nvarying vec4 vCityWindow;\nvarying vec2 vCityWindowSize;\nvarying float vCityWallWeather;\nvarying float vCityPlasterMode;')
       .replace('#include <uv_vertex>', '#include <uv_vertex>\nvCityFacade = vec4(uv, mod(cityFacadeClass,16.), step(2.5,cityWindow.y * 128.)+2.*mod(floor(cityFacadeClass/16.),4.));\nvCityWallWeather = mod(cityFacadeClass,16.)==9. ? 0. : step(63.5,cityFacadeClass);\nvCityPlasterMode = floor(cityFacadeClass/64.);\nfloat cityMeta = floor(cityWindow.z*65535.+.5);\nvCityWindow = vec4(cityWindow.xy * vec2(24.,128.) - vec2(0.,2.),floor(cityMeta/512.),mod(cityMeta,512.));\nfloat baySize = floor(cityWindow.w * 65535. + .5);\nvCityWindowSize = vec2(floor(baySize / 256.), mod(baySize, 256.)) / 510.;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D cityFacadeAtlas;\nuniform float cityFacadeAtlasReady;\nuniform sampler2D cityFacadeResponse;\nuniform float cityFacadeResponseReady;\nuniform sampler2D cityOrdinaryPlasterColor;\nuniform sampler2D cityOrdinaryPlasterResponse;\nuniform float cityOrdinaryPlasterReady;\nvarying vec4 vCityFacade;\nvarying vec4 vCityWindow;\nvarying vec2 vCityWindowSize;\nvarying float vCityWallWeather;\nvarying float vCityPlasterMode;\n' + (modeledGlass ? '#define TIRANA_STREET_GLASS\n' : '') + (ordinaryCoatingMacro?'uniform float cityOrdinaryCoatingEnabled;\n':'') + upperPaneGLSL + lowRiseReliefGLSL + upperReliefSource + officeUpperReliefGLSL + (reviewedPaintResponse?ordinaryUpperWallHeightGLSL:""))
+      .replace('#include <common>', '#include <common>\nuniform sampler2D cityFacadeAtlas;\nuniform float cityFacadeAtlasReady;\nuniform sampler2D cityFacadeResponse;\nuniform float cityFacadeResponseReady;\nuniform sampler2D cityOrdinaryPlasterColor;\nuniform sampler2D cityOrdinaryPlasterResponse;\nuniform float cityOrdinaryPlasterReady;\nuniform float cityOrdinaryPlasterAtlasHeight;\nuniform float cityOrdinaryPlinthReady;\nvarying vec4 vCityFacade;\nvarying vec4 vCityWindow;\nvarying vec2 vCityWindowSize;\nvarying float vCityWallWeather;\nvarying float vCityPlasterMode;\n' + (modeledGlass ? '#define TIRANA_STREET_GLASS\n' : '') + (ordinaryCoatingMacro?'uniform float cityOrdinaryCoatingEnabled;\n':'') + upperPaneGLSL + lowRiseReliefGLSL + upperReliefSource + officeUpperReliefGLSL + (reviewedPaintResponse?ordinaryUpperWallHeightGLSL:""))
       .replace('#include <map_fragment>', `
         // Keep the standard texture sample and its derivatives coherent.
         // Only recorded surfaces bypass the shared warm plaster and grain.
@@ -162,7 +168,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
         vec3 responseTexel = vec3(.5,.5,.86);
         vec2 detailMirror = mod(detailUv, 2.0);
         vec2 detailFlip = useOrdinaryPlaster && !paintedPlaster ? vec2(1.) : vec2(1.0) - 2.0 * step(vec2(1.0), detailMirror);
-        vec2 scaleAtlas = (useOrdinaryPlaster ? 447. / vec2(1024.,512.) : 239.0 / vec2(512.0,256.0)) * detailFlip;
+        vec2 scaleAtlas = (useOrdinaryPlaster ? 447. / vec2(1024.,cityOrdinaryPlasterAtlasHeight) : 239.0 / vec2(512.0,256.0)) * detailFlip;
         vec2 atlasDx = uvDx*scaleAtlas, atlasDy = uvDy*scaleAtlas;
         // Fade the normal response before a footprint reaches the neighbouring
         // atlas slot. Do not let a mirrored seam collapse the UV derivative.
@@ -174,7 +180,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
           vec2 uvAtlas = vec2(.5 * concreteResponse, 0.0) +
             (vec2(8.5) + mirroredTile * 239.0) / vec2(512.0,256.0);
           if(useOrdinaryPlaster){
-            vec2 plasterUv=vec2(.5*plasterSlot,0.)+(vec2(32.5)+(paintedPlaster?mirroredTile:fract(detailUv))*447.)/vec2(1024.,512.);
+            vec2 plasterUv=vec2(.5*plasterSlot,0.)+(vec2(32.5)+(paintedPlaster?mirroredTile:fract(detailUv))*447.)/vec2(1024.,cityOrdinaryPlasterAtlasHeight);
             responseTexel=textureGrad(cityOrdinaryPlasterResponse,plasterUv,atlasDx,atlasDy).rgb;
           }else responseTexel = textureGrad(cityFacadeResponse, uvAtlas, atlasDx, atlasDy).rgb;
         }
@@ -210,8 +216,8 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
           vec2 atlasUv = .5 * slot + (24.0 + tile * 208.0) / 512.0;
           vec3 photo;
           if(useOrdinaryPlasterColor){
-            vec2 plasterUv=vec2(.5*plasterSlot,0.)+(vec2(32.5)+(paintedPlaster?tile:fract(vCityFacade.xy*repeat))*447.)/vec2(1024.,512.);
-            vec2 plasterGradient=(paintedPlaster?mirror:vec2(1.))*repeat * 447./vec2(1024.,512.);
+            vec2 plasterUv=vec2(.5*plasterSlot,0.)+(vec2(32.5)+(paintedPlaster?tile:fract(vCityFacade.xy*repeat))*447.)/vec2(1024.,cityOrdinaryPlasterAtlasHeight);
+            vec2 plasterGradient=(paintedPlaster?mirror:vec2(1.))*repeat * 447./vec2(1024.,cityOrdinaryPlasterAtlasHeight);
             photo=textureGrad(cityOrdinaryPlasterColor,plasterUv,wallDx*plasterGradient,wallDy*plasterGradient).rgb;
           }else photo = textureGrad(cityFacadeAtlas,atlasUv,wallDx*gradient,wallDy*gradient).rgb;
           float strength = c > 7.5 ? .54 : c > 6.5 ? .43 : c > 5.5 ? .22 : c > 3.5 ? .30 : .56;
@@ -246,6 +252,17 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
         vec3 projectedLight = vec3(0.);
         float projectedGlaze = 0.;
         float wallCoverage = 0.;
+        // Existing ordinary anonymous class gate only. A 0.527 m
+        // joint-free crop from the licensed scan supplies the stone grain.
+        float plinthWeight=0.;
+        vec2 plinthUv=vCityFacade.xy*(2./.52734375);
+        vec2 plinthDx=wallDx*(2./.52734375),plinthDy=wallDy*(2./.52734375);
+        vec2 plinthFlip=vec2(1.);
+        float plinthSpan=max(dot(plinthDx,plinthDx),dot(plinthDy,plinthDy))*224.*224.;
+        float plinthDetail=1.-smoothstep(25.,196.,plinthSpan);
+        vec3 plinthResponse=vec3(.5,.5,.85);
+        bool ordinaryPlinth=cityOrdinaryPlinthReady>.5 && useOrdinaryPlaster && !paintedPlaster &&
+          (abs(sourceFinish-4.)<.5||abs(sourceFinish-6.)<.5);
         ${reviewedPaintResponse?'float ordinaryWallReliefHeight=0.; float ordinaryWallReliefMask=0.;':''}
         ${ordinaryCoatingMacro?'float coatingAccentMask=0.;':''}
         bool roomsOn = totalEmissiveRadiance.r > 0.;
@@ -302,6 +319,16 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
           if(packedFinish>=256. && closeDetail>0. && coverage<1.) {
             vec3 masonry = lowRiseRelief(diffuseColor.rgb,vCityWindow.xy,vCityFacade.w,vCityWindowSize,aa,mod(finish,16.));
             diffuseColor.rgb = mix(diffuseColor.rgb,masonry,closeDetail*(1.-coverage));
+            if(ordinaryPlinth && !roomsOn && !entryFace){
+              // Match the exact original two-course skirt and retain all
+              // mortar, drip cap, jambs and window aperture edges.
+              float y=vCityFacade.w, cap=.135+.016*mod(finish,4.);
+              float tile=vCityWindow.x*5.+.5*step(.5,y/cap);
+              float grout=max(trimStrip(fract(tile+.5)-.5,.016,aa.x*5.),trimStrip(y-cap*.5,.003,aa.y*1.7));
+              float frameClear=smoothstep(.065,.10,max(d.x-vCityWindowSize.x,d.y-vCityWindowSize.y));
+              plinthWeight=closeDetail*plinthDetail*(1.-smoothstep(.001,.06,coverage))*
+                (1.-smoothstep(cap-.026,cap-.010,y))*(1.-grout)*frameClear;
+            }
             ${reviewedPaintResponse?`// Existing ordinary class flag and both authorized plaster maps
             // must be ready. Glass/door/roof/reviewed/office/legacy stay exact.
             if(useOrdinaryPlaster && (abs(sourceFinish-4.)<.5 || abs(sourceFinish-6.)<.5)){
@@ -314,6 +341,18 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
             bool ordinaryMortar=abs(sourceFinish-6.)<.5 && vCityPlasterMode>1.5;
             vec3 base=streetWallRelief(diffuseColor.rgb,vCityWindow.xy,vCityWindowSize,aa,mod(finish,16.),ordinaryMortar);
             diffuseColor.rgb = mix(diffuseColor.rgb,base,closeDetail*(1.-coverage));
+            if(ordinaryPlinth && !roomsOn && !entryFace){
+              // Preserve the original three-course street skirt grid and
+              // its projection; only solid faces get the photographic stone.
+              float skirt=.20+.024*mod(finish,4.);
+              vec2 bond=vec2(4.,3./skirt), block=vCityWindow.xy*bond;
+              block.x+=.5*mod(floor(block.y),2.);
+              vec2 seam=.5-abs(fract(block)-.5),jointAA=aa*bond;
+              float grout=max(ordinaryMortarStrip(seam.x,.009,jointAA.x),ordinaryMortarStrip(seam.y,.035,jointAA.y));
+              float frameClear=smoothstep(.065,.10,max(d.x-vCityWindowSize.x,d.y-vCityWindowSize.y));
+              plinthWeight=closeDetail*plinthDetail*(1.-smoothstep(.001,.06,coverage))*
+                (1.-smoothstep(skirt-.045,skirt-.021,vCityWindow.y))*(1.-grout)*frameClear;
+            }
           } else if(vCityFacade.w>=2. && vCityWindow.y>1. && closeDetail>0. && coverage<1.) {
             if(abs(sourceFinish-5.)<.5 && vCityFacade.w>3.5 && finish>=160. && finish<192.) {
               vec3 office=officeUpperRelief(diffuseColor.rgb,vCityWindow.xy,vCityWindowSize,aa,mod(finish,16.));
@@ -361,6 +400,23 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
             if (roomsOn) projectedLight = tiranaRoomLight(style*32.+seed)*coverage*transmission;
           }
         }
+        if(plinthWeight>.001){
+          vec2 plinthCycle=mod(plinthUv,2.);
+          plinthFlip=1.-2.*step(vec2(1.),plinthCycle);
+          vec2 tile=1.-abs(plinthCycle-1.);
+          // The old two 512-pixel slots stay at the bottom of the atlas.
+          // The added isolated 256-square slot has a 16-pixel gutter.
+          vec2 scale=223./vec2(1024.,cityOrdinaryPlasterAtlasHeight);
+          vec2 atlasUv=(vec2(16.5,528.5)+tile*223.)/vec2(1024.,cityOrdinaryPlasterAtlasHeight);
+          vec2 dx=plinthDx*plinthFlip*scale,dy=plinthDy*plinthFlip*scale;
+          vec3 stone=textureGrad(cityOrdinaryPlasterColor,atlasUv,dx,dy).rgb;
+          float stoneLuma=dot(stone,vec3(.2126,.7152,.0722));
+          // Normalized real mineral grain retains the established base tint
+          // and all authored mortar colours. Avoid a baked colour shift.
+          diffuseColor.rgb *= mix(1.,clamp(stoneLuma/0.111313,.49,1.65),.88*plinthWeight);
+          plinthResponse=textureGrad(cityOrdinaryPlasterResponse,atlasUv,dx,dy).rgb;
+          responseWeight *= 1.-plinthWeight;
+        }
         // Ordinary anonymous render-only walls: broad coating variance and faint
         // moisture tracks, at metre-scale. No extra samples or geometry.
         float wearWeight = vCityWallWeather * (1.-wallCoverage) *
@@ -395,8 +451,8 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
           ? (1.-smoothstep(24.,78.,length(vViewPosition)))*pow(1.-wallCoverage,2.)*frameClearance*baseClearance*accentClearance
           : 0.;
         if(macroWeight>.005){
-          vec2 macroScale=447./vec2(1024.,512.);
-          vec2 macroUv=vec2(.5,0.)+(vec2(32.5)+macroTile*447.)/vec2(1024.,512.);
+          vec2 macroScale=447./vec2(1024.,cityOrdinaryPlasterAtlasHeight);
+          vec2 macroUv=vec2(.5,0.)+(vec2(32.5)+macroTile*447.)/vec2(1024.,cityOrdinaryPlasterAtlasHeight);
           vec3 coating=textureGrad(cityOrdinaryPlasterColor,macroUv,macroDx*macroFlip*macroScale,macroDy*macroFlip*macroScale).rgb;
           // Weathered slot linear luminance mean measured ~.481. Do not
           // paint the facade a new hue or imprint anything on the glazing.
@@ -415,6 +471,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
           if (paintedPlaster) roughnessFactor = mix(roughnessFactor,clamp(responseTexel.b,.59,1.),responseWeight*.45);
         }
         // Keep plaster grain and roughness off the projected glazing.
+        roughnessFactor=mix(roughnessFactor,clamp(plinthResponse.b,.59,1.),plinthWeight*.65);
         if (wearWeight > .001) roughnessFactor=clamp(roughnessFactor-wear*.35,.04,1.);
         ${ordinaryCoatingMacro?'if(abs(ordinaryCoatingContrast)>.000001) roughnessFactor=clamp(roughnessFactor+ordinaryCoatingContrast*.29,.04,1.);':''}
         roughnessFactor=mix(roughnessFactor,mix(.74,.25,projectedGlaze),projectedPane);
@@ -442,6 +499,13 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
             normal=normalize(normal-gradient*ordinaryWallReliefMask);
           }
         }` :''}
+        if(plinthWeight>.001){
+          vec3 a=cross(q1,normal),b=cross(normal,q0);
+          vec3 u=a*plinthDx.x+b*plinthDy.x,v=a*plinthDx.y+b*plinthDy.y;
+          float basis=max(dot(u,u),dot(v,v));
+          vec2 tilt=(plinthResponse.rg*2.-1.)*plinthFlip*plinthWeight*.42;
+          if(basis>1e-9)normal=normalize(normal+(u*tilt.x+v*tilt.y)*inversesqrt(basis));
+        }
         if (responseWeight > 0.0) {
           vec3 q1Perp = cross(q1, normal), q0Perp = cross(normal, q0);
           vec3 u = q1Perp * uvDx.x + q0Perp * uvDy.x;
@@ -476,14 +540,25 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
   }, () => false) : Promise.resolve(false);
   // Optional static pair: leave the previous material active until both maps
   // are ready. Existing injected loaders retain their original two-map contract.
-  const plasterGate=loadTextures&&!load&&reviewedPaintResponse?startOptionalStartupPair([
-    ()=>defaultTextureLoader(ORDINARY_PLASTER_COLOR),()=>defaultTextureLoader(ORDINARY_PLASTER_RESPONSE)
+  const installPlasterPair=(extended:boolean)=>startOptionalStartupPair([
+    ()=>defaultTextureLoader(extended?ORDINARY_PLINTH_COLOR:ORDINARY_PLASTER_COLOR),
+    ()=>defaultTextureLoader(extended?ORDINARY_PLINTH_RESPONSE:ORDINARY_PLASTER_RESPONSE)
   ],(a,b)=>{
+    const height=extended?768:512;
+    if(a.image?.width!==1024||b.image?.width!==1024||a.image?.height!==height||b.image?.height!==height)throw Error('Invalid ordinary facade atlas');
     a.colorSpace=T.SRGBColorSpace; b.colorSpace=T.NoColorSpace;
     for(const map of [a,b]){map.minFilter=T.LinearMipmapLinearFilter;map.magFilter=T.LinearFilter;map.anisotropy=2;}
-    plasterColor.value=a;plasterResponse.value=b;plasterReady.value=1;
-  },map=>map.dispose()):undefined;
-  const readyPlaster=plasterGate?.ready??Promise.resolve(false);
+    plasterColor.value=a;plasterResponse.value=b;plasterAtlasHeight.value=height;
+    plasterReady.value=1;plinthReady.value=extended?1:0;
+  },map=>map.dispose());
+  let plasterGate=loadTextures&&!load&&reviewedPaintResponse?installPlasterPair(true):undefined;
+  const readyPlaster=plasterGate?.ready.then(ok=>{
+    if(ok||dead)return ok;
+    // If either new member is unavailable or invalid, restore the exact
+    // original licensed plaster pair; never expose a partial atlas.
+    plasterGate=installPlasterPair(false);
+    return plasterGate.ready;
+  })??Promise.resolve(false);
   return { ready, readyResponse, readyPlaster, setOrdinaryCoating(supported:boolean, high:boolean) {
     if(dead)return;
     const next=supported===true&&reviewedPaintResponse&&modeledGlass;
@@ -498,6 +573,6 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
     material.needsUpdate = true;
     atlas.value?.dispose(); atlas.value = null; atlasReady.value = 0;
     responseAtlas.value?.dispose(); responseAtlas.value = null; responseReady.value = 0;
-    plasterColor.value?.dispose();plasterColor.value=null;plasterResponse.value?.dispose();plasterResponse.value=null;plasterReady.value=0;
+    plasterColor.value?.dispose();plasterColor.value=null;plasterResponse.value?.dispose();plasterResponse.value=null;plasterReady.value=0;plinthReady.value=0;plasterAtlasHeight.value=512;
   }};
 }
