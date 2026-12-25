@@ -13,7 +13,7 @@ const {outputFiles}=await build({stdin:{contents:`
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {bindTuriAthlete} from './athlete';
-import {createDetailedTennisLoader,discardDetailedTennisModel,detailedTennisProfile,DETAILED_TENNIS_ID,dataSaverEnabled} from './detailedLocalActor.mjs';
+import {createDetailedTennisLoader,discardDetailedTennisModel,detailedTennisProfile,DETAILED_TENNIS_ID,CASUAL_WOMAN_TENNIS_ID,dataSaverEnabled} from './detailedLocalActor.mjs';
 import {TURI_MODEL_URL} from '../../config/playerCharacter.js';
 import {athleteUrl} from './assetLoader';
 class SoftwareRenderer{}
@@ -91,9 +91,9 @@ let parsed=0,discarded=0;const malformed=api.createDetailedTennisLoader({fetcher
 let releaseParse,enterParse;const parsing=new Promise(r=>enterParse=r);const late=api.createDetailedTennisLoader({fetcher:async()=>fresh(),parse:()=>{enterParse();return new Promise(r=>releaseParse=r)},discard:()=>discarded++});const latePending=late.load({manualOptIn:true,solo:true,saver:false});await parsing;late.cancel();releaseParse(await parse(bytes));equal(await latePending,null);equal(discarded,2);
 const size=api.createDetailedTennisLoader({fetcher:async()=>new Response(buf,{headers:{'Content-Length':'10'}}),parse:async()=>{throw Error('must not parse')},discard:()=>{throw Error('must not discard')}});equal(await size.load({manualOptIn:true,solo:true,saver:false}),null);
 
-// Every admitted detailed source can instead occupy the AI seat, with Turi
+// Every visually admitted opponent source can occupy the AI seat, with Turi
 // never detached, and still consumes the original one-source court budget.
-for(const [id,source] of [[api.DETAILED_TENNIS_ID,buf],[api.BROADBUILD_TENNIS_ID,broadBuf],[api.CASUAL_WOMAN_TENNIS_ID,femaleBuf]]){
+for(const [id,source] of [[api.DETAILED_TENNIS_ID,buf],[api.BROADBUILD_TENNIS_ID,broadBuf]]){
   const f=setup();let requests=0;
   route=async(url,o)=>{requests++;equal(url,api.detailedTennisProfile(id).url);ok(o.signal instanceof AbortSignal);return new Response(source);};
   equal(f.view.detailedLocalAppearanceAvailability(false,'opponent'),'ready');
@@ -120,6 +120,9 @@ for(const [id,source] of [[api.DETAILED_TENNIS_ID,buf],[api.BROADBUILD_TENNIS_ID
   equal(f.opponentRoot.children.length,1);equal(f.actor.model,f.model);equal(f.rig.contact.at,1);
   equal(await f.view.selectDetailedLocalAppearance(true,true,false,yes,id),false);equal(requests,1);
 }
+const rejectedFemaleOpponent=setup();let rejectedFetches=0;route=async()=>{rejectedFetches++;throw Error('unapproved female opponent must never fetch');};
+equal(await rejectedFemaleOpponent.view.selectDetailedLocalAppearance(true,true,false,yes,api.CASUAL_WOMAN_TENNIS_ID,'opponent'),false);
+equal(rejectedFetches,0);equal(rejectedFemaleOpponent.opponent.model,rejectedFemaleOpponent.opponentModel);equal(rejectedFemaleOpponent.actor.model,rejectedFemaleOpponent.model);equal(rejectedFemaleOpponent.view.detailedLocalAppearanceAvailability(false,'opponent'),'ready');
 const staleOpponent=setup();let releaseOpponent;route=()=>new Promise(r=>releaseOpponent=r);
 const waitingOpponent=staleOpponent.view.selectDetailedLocalAppearance(true,true,false,yes,api.DETAILED_TENNIS_ID,'opponent');
 equal(staleOpponent.view.clearDetailedLocalAppearance(),true);releaseOpponent(fresh());equal(await waitingOpponent,false);
@@ -142,6 +145,8 @@ test('scope and visibility gates never persist or weaken gameplay',()=>{
   assert.match(game,/disabled=\{detailStatus!=='default'\|\|availability!=='ready'\}/);
   assert.match(game,/availability==='graphics'\?'Detailed players require WebGL\.'/);
   assert.match(game,/AI opponent appearance/);
+  assert.match(game,/opponentDetailedOptions=detailedOptions\.filter\(option=>option\.id!==CASUAL_WOMAN_TENNIS_ID\)/);
+  assert.match(render,/if\(target==='opponent'&&id===CASUAL_WOMAN_TENNIS_ID\)return false/);
   assert.match(game,/Restore default opponent/);
   assert.match(game,/view\.onDetailedAppearanceReadinessChange=refreshOverlay/);
   assert.match(game,/view\.onDetailedAppearanceReadinessChange=undefined/);
