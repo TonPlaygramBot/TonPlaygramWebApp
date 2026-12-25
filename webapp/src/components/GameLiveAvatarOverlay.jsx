@@ -521,7 +521,7 @@ function LiveAvatarSession({ gameSlug, roomId, previewOnly, children }) {
     : remoteHasVideo ? 'Video call'
     : singleRemote?.mediaState?.camera === false ? 'Opponent camera off'
     : 'Remote video not assigned to a verified avatar; audio remains available.');
-  const inlineStatus = liveChat.error ? 'Call unavailable' : liveChat.verifyingAccount ? 'Verifying…' : !liveChat.localStream ? 'Starting…' : previewOnly ? '' : !liveChat.isConnected ? 'Joining…' : !liveChat.remotePeers.some(p => p.stream) ? 'Waiting…' : remoteHasVideo ? '' : singleRemote?.mediaState?.camera === false ? 'Camera off' : 'Unassigned';
+  const inlineStatus = liveChat.error ? 'Call off' : liveChat.verifyingAccount ? 'Verifying…' : !liveChat.localStream ? 'Starting…' : previewOnly ? '' : !liveChat.isConnected ? 'Joining…' : !liveChat.remotePeers.some(p => p.stream) ? 'Waiting…' : remoteHasVideo ? '' : singleRemote?.mediaState?.camera === false ? 'Camera off' : 'Unassigned';
 
   return (
     <>
@@ -661,8 +661,8 @@ function LiveAvatarSession({ gameSlug, roomId, previewOnly, children }) {
             {!previewOnly && <button
               type="button"
               onClick={liveChat.toggleMicrophone}
-              disabled={isPool && !liveChat.isConnected}
-              className={`flex ${compactCall ? 'h-11 w-11' : 'h-9 w-9'} items-center justify-center rounded-full text-sm text-white shadow-lg ${liveChat.mediaState.microphone ? 'bg-emerald-600' : 'bg-rose-600'}`}
+              disabled={!liveChat.localStream || ((isPool || isSnooker) && !liveChat.isConnected)}
+              className={`flex ${compactCall ? 'h-11 w-11' : 'h-9 w-9'} items-center justify-center rounded-full text-sm text-white shadow-lg disabled:opacity-40 ${liveChat.mediaState.microphone ? 'bg-emerald-600' : 'bg-rose-600'}`}
               aria-label={liveChat.mediaState.microphone ? 'Turn microphone off' : 'Turn microphone on'}
             >
               {liveChat.mediaState.microphone ? '🎙️' : '🔇'}
@@ -670,8 +670,8 @@ function LiveAvatarSession({ gameSlug, roomId, previewOnly, children }) {
             {!audioOnly ? <button
               type="button"
               onClick={liveChat.toggleCamera}
-              disabled={isPool && !liveChat.isConnected}
-              className={`flex ${compactCall ? 'h-11 w-11' : 'h-9 w-9'} items-center justify-center rounded-full text-sm text-white shadow-lg ${liveChat.mediaState.camera ? 'bg-emerald-600' : 'bg-rose-600'}`}
+              disabled={!liveChat.localStream || ((isPool || isSnooker) && !liveChat.isConnected)}
+              className={`flex ${compactCall ? 'h-11 w-11' : 'h-9 w-9'} items-center justify-center rounded-full text-sm text-white shadow-lg disabled:opacity-40 ${liveChat.mediaState.camera ? 'bg-emerald-600' : 'bg-rose-600'}`}
               aria-label={liveChat.mediaState.camera ? 'Turn camera off' : 'Turn camera on'}
             >
               {liveChat.mediaState.camera ? '📹' : '🚫'}
