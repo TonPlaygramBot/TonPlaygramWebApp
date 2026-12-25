@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { createTennisRacket } from '../shared/racketEquipment';
 import { BULL, OUTER, type ServeChallenge } from './serveChallenge';
 import type { RallyPlayback } from './replay';
-import { incomingBounce, placementGuide } from './courtRead';
+import { incomingBounce, placementGuide, shotContactAnchor, shotReleaseContactAnchor } from './courtRead';
 import type { Input } from './engine';
 import { SoftwareRenderer } from './software';
 import { athleteUrl, loadAthlete } from './assetLoader';
@@ -25,7 +25,7 @@ import {
   CONTACT_RADIUS
 } from './engine';
 import { reviewBall, CENTRE_LINE_HALF } from '../../../../shared/tennis/court';
-import { BallProjection, playerCamera, fingerDirection, tapPlacement, type CameraView } from './camera';
+import { BallProjection, playerCamera, fingerDirection, swipeProjectionAnchor, tapPlacement, type CameraView } from './camera';
 import { drillTarget } from './career';
 import { BallVisualMotion, visibleBallFloor } from './ballVisualMotion';
 import { placeHeldServeBall } from './heldServeBall';
@@ -417,10 +417,12 @@ export class TennisRenderer {
     this.cameraView = view;
     this.snapCamera = true;
   }
-  shotDirection(dx: number, dy: number, s: MatchState) {
-    const p = this.actors[this.seat]?.root.position ?? s.players[this.seat];
-    const z = this.cameraView === 'eyes' ? p.z - 2 * side(this.seat) : p.z;
-    return fingerDirection(this.camera, { x: p.x, y: 1.2, z }, dx, dy);
+  shotDirection(dx: number, dy: number, s: MatchState, release=false) {
+    if(Math.hypot(dx,dy)<.001)return null;
+    const p=this.actors[this.seat]?.root.position??s.players[this.seat];
+    const contact=release?shotReleaseContactAnchor(s,this.seat):shotContactAnchor(s,this.seat);
+    const anchor=swipeProjectionAnchor(this.camera,this.cameraView,this.seat,p,contact);
+    return fingerDirection(this.camera,anchor,dx,dy);
   }
 
   placementAt(clientX: number, clientY: number) {
@@ -892,3 +894,4 @@ export class TennisRenderer {
     this.renderer.domElement.remove();
   }
 }
+

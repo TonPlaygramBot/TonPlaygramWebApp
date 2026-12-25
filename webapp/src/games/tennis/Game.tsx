@@ -109,6 +109,7 @@ export default function TennisGame({
     touches = useRef(new Set<number>()),
     charging = useRef(false),
     gesture = useRef<Swipe | null>(null),
+    gestureViewport = useRef<{width:number;height:number}|null>(null),
     precision = useRef<PrecisionHold | null>(null),
     stats = useRef(freshStats()),
     recorder = useRef(new RallyRecorder()),
@@ -214,6 +215,7 @@ export default function TennisGame({
     charging.current = false;
     pointer.current = null;
     gesture.current = null;
+    gestureViewport.current = null;
     touches.current.clear();
     if (renderer.current) renderer.current.intent = null;
     setCharge(0);
@@ -743,9 +745,14 @@ export default function TennisGame({
     input.current.shot = v;
     setStrokeMenu(false);
   };
+  const sameGestureViewport = (element:HTMLDivElement) => {
+    const start=gestureViewport.current;
+    return !!start && start.width===element.clientWidth && start.height===element.clientHeight;
+  };
   const move = (e: React.PointerEvent<HTMLDivElement>) => {
     if (pointer.current !== e.pointerId) return;
     if (gesture.current) {
+      if(!sameGestureViewport(e.currentTarget)){clearStroke();return;}
       const coalesced = e.nativeEvent.getCoalescedEvents?.() || [];
       for (const point of coalesced)
         sampleSwipe(
@@ -831,6 +838,11 @@ export default function TennisGame({
   const finishCourtTouch = (e: React.PointerEvent<HTMLDivElement>) => {
     touches.current.delete(e.pointerId);
     if (pointer.current !== e.pointerId || !gesture.current) return;
+    if(!sameGestureViewport(e.currentTarget)){
+      clearStroke();
+      if(e.currentTarget.hasPointerCapture?.(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);
+      return;
+    }
     sampleSwipe(gesture.current, e.clientX, e.clientY, e.timeStamp);
     const { power, dx, dy } = readSwipe(gesture.current);
     if (canHit()) {
@@ -839,7 +851,7 @@ export default function TennisGame({
         : null;
       input.current.placement = placement;
       input.current.direction =
-        renderer.current?.shotDirection(dx, dy, frame.current) ?? null;
+        renderer.current?.shotDirection(dx, dy, frame.current, true) ?? null;
       chooseAim(placement ? placement.x * side(own) / HALF_WIDTH : dx);
       unlock();
       release(power);
@@ -849,6 +861,7 @@ export default function TennisGame({
     }
     pointer.current = null;
     gesture.current = null;
+    gestureViewport.current = null;
     if (e.currentTarget.hasPointerCapture?.(e.pointerId))
       e.currentTarget.releasePointerCapture(e.pointerId);
   };
@@ -936,6 +949,7 @@ export default function TennisGame({
           if (touches.current.size > 1) {
             pointer.current = null;
             gesture.current = null;
+            gestureViewport.current = null;
             charging.current = false;
             setCharge(0);
             return;
@@ -943,6 +957,7 @@ export default function TennisGame({
           if (pointer.current !== null) return;
           setStrokeMenu(false);
           pointer.current = e.pointerId;
+          gestureViewport.current={width:e.currentTarget.clientWidth,height:e.currentTarget.clientHeight};
           gesture.current = beginSwipe(
             e.clientX,
             e.clientY,
@@ -1862,3 +1877,4 @@ export default function TennisGame({
     </div>
   );
 }
+
