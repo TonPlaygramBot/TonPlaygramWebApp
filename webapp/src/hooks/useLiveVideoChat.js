@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { socket } from '../utils/socket.js';
+import { getCurrentSocialCallProof, socket } from '../utils/socket.js';
+import {currentProofMatches, verifyBilliardsCallIdentity} from '../utils/billiardsCallIdentity.js';
 
 const turnUrls = String(import.meta.env.VITE_WEBRTC_TURN_URLS || import.meta.env.VITE_WEBRTC_TURN_URL || '')
   .split(',')
@@ -26,11 +27,13 @@ const RTC_CONFIG = {
 const EMPTY_MEDIA_STATE = Object.freeze({ microphone: true, camera: true });
 const MAX_REMOTE_PEERS = 3;
 
-export default function useLiveVideoChat({ roomId, displayName, enabled, video = true, localOnly = false }) {
+export default function useLiveVideoChat({ roomId, displayName, enabled, video = true, localOnly = false, matchAccountId = '' }) {
   const [isConnected, setIsConnected] = useState(false);
   const [remotePeers, setRemotePeers] = useState([]);
   const [mediaState, setMediaState] = useState(EMPTY_MEDIA_STATE);
   const [error, setError] = useState('');
+  const [verifyingAccount,setVerifyingAccount] = useState(false);
+  const authAbortRef=useRef(null);
   const [localStream, setLocalStream] = useState(null);
   const localStreamRef = useRef(null);
   const peersRef = useRef(new Map());
@@ -187,6 +190,9 @@ export default function useLiveVideoChat({ roomId, displayName, enabled, video =
 
   const stopLiveChat = useCallback(() => {
     sessionGenerationRef.current += 1;
+    authAbortRef.current?.abort();
+    authAbortRef.current=null;
+    setVerifyingAccount(false);
     // A cancelled permission sheet may still resolve later. Let a new explicit
     // start proceed; the generation check will dispose of the old capture.
     startPromiseRef.current = null;
@@ -228,7 +234,18 @@ export default function useLiveVideoChat({ roomId, displayName, enabled, video =
           const devices = localOnly ? 'Camera is' : 'Camera and microphone are';
           throw new Error(`${devices} unavailable in this browser. Open TonPlaygram over HTTPS or inside Telegram with media permissions enabled.`);
         }
-        if (!localOnly && !socket.connected) socket.connect();
+        let verifiedProof=null;
+        if (securedBilliardRoom) {
+          setVerifyingAccount(true);
+          const controller=new AbortController();
+          authAbortRef.current=controller;
+          try {
+            verifiedProof=await verifyBilliardsCallIdentity({socket,matchAccountId,readProof:getCurrentSocialCallProof,signal:controller.signal});
+          } finally {
+            if(authAbortRef.current===controller){authAbortRef.current=null;setVerifyingAccount(false);}
+          }
+          if (sessionGeneration!==sessionGenerationRef.current) return;
+        } else if (!localOnly && !socket.connected) socket.connect();
         const stream = await navigator.mediaDevices.getUserMedia({
           audio: !localOnly && {
             echoCancellation: true,
@@ -255,6 +272,10 @@ export default function useLiveVideoChat({ roomId, displayName, enabled, video =
           return;
         }
 
+        if (securedBilliardRoom && (!socket.connected || !currentProofMatches(verifiedProof,getCurrentSocialCallProof()))) {
+          stream.getTracks().forEach(track=>track.stop());
+          throw new Error('Your sign-in or game connection changed. Close and retry the call.');
+        }
         localStreamRef.current = stream;
         setLocalStream(stream);
         const nextMediaState = {
@@ -278,15 +299,17 @@ export default function useLiveVideoChat({ roomId, displayName, enabled, video =
         const message = mediaError instanceof Error
           ? mediaError.message
           : localOnly ? 'Unable to access the camera.' : 'Unable to access camera and microphone.';
+        if(securedBilliardRoom) deniedBilliardRoomRef.current=true;
         setError(message);
-        console.error('live chat media init failed', mediaError);
+        // Never log a signed credential or auth payload.
+        console.error('live chat startup failed');
       } finally {
         if (startPromiseRef.current === startPromise) startPromiseRef.current = null;
       }
     });
     startPromiseRef.current = startPromise;
     return startPromise;
-  }, [displayName, enabled, isConnected, localOnly, safeRoomId, securedBilliardRoom, video]);
+  }, [displayName, enabled, isConnected, localOnly, safeRoomId, securedBilliardRoom, video, matchAccountId]);
 
   const toggleTrack = useCallback((kind) => {
     const stream = localStreamRef.current;
@@ -432,6 +455,7 @@ export default function useLiveVideoChat({ roomId, displayName, enabled, video =
 
   return {
     error,
+    verifyingAccount,
     isConnected,
     localStream,
     mediaState,
