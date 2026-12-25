@@ -38,6 +38,12 @@ export function plainRecordedStoneWall(b) {
  return t?.['building:material']==='stone'&&plainWallOwner(b,true);
 }
 
+// Preserve all existing owner exclusions for explicitly recorded bare concrete.
+export function plainRecordedConcreteWall(b) {
+ const t=b.tags;
+ return t?.['building:material']==='concrete'&&plainWallOwner(b,true);
+}
+
 export function plainCivilianWall(b) {
   const type=b.tags?.building;
   return (type==='yes'||type==='residential'||type==='apartments')&&plainWallOwner(b);

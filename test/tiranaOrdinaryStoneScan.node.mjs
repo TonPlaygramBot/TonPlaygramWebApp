@@ -13,7 +13,7 @@ test('stone material bit only for anonymous explicitly bare-stone owner, no roof
  assert.match(owner,/HERO_IDS\.has\(id\).*COMPLETED_BUILDING_IDS\.has\(id\).*DEDICATED_ACCESS_BUILDING_IDS\.has\(id\)/);
  assert.match(shader,/t\['building:material'\]==='stone'&&t\.building!=='dormitory'/);
  assert.match(shader,/t\['building:colour'\]==null&&t\['building:color'\]==null/);
- assert.match(shader,/\*\(mod\(cityFacadeClass,16\.\)==12\. \? 0\. : 1\.\)/);
+ assert.match(shader,/\*\(mod\(cityFacadeClass,16\.\)==12\. \|\| mod\(cityFacadeClass,16\.\)==3\. \? 0\. : 1\.\)/);
 });
 test('stone uses only existing v2 scan and retains authored tint/window mask/source roughness fallback',()=>{
  assert.match(shader,/abs\(sourceFinish-12\.\)<\.5 && abs\(vCityPlasterMode-1\.\)<\.5/);
