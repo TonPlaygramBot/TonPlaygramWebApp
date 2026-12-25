@@ -8,7 +8,7 @@ import { SoftwareRenderer } from './software';
 import { athleteUrl, loadAthlete } from './assetLoader';
 import { dressAthlete, bindTuriAthlete, poseAthlete, disposeAthlete, holdOffset } from './athlete';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { createDetailedTennisLoader, discardDetailedTennisModel, detailedTennisProfile, DETAILED_TENNIS_ID, CASUAL_WOMAN_TENNIS_ID, CASUAL_CITIZEN_TENNIS_ID, dataSaverEnabled } from './detailedLocalActor.mjs';
+import { createDetailedTennisLoader, discardDetailedTennisModel, detailedTennisProfile, DETAILED_TENNIS_ID, CASUAL_WOMAN_TENNIS_ID, dataSaverEnabled } from './detailedLocalActor.mjs';
 import { correctCasualWomanDepth } from '../shared/casualWomanMaterialDepth.mjs';
 import { buildStadium, courtTexture } from './stadium';
 import { installCourtBaselineFinish } from './courtBaselineFinish';
@@ -541,7 +541,6 @@ export class TennisRenderer {
   // for immediate restoration; never mount two people in the same seat.
   async selectDetailedLocalAppearance(manualOptIn:boolean, solo:boolean, saver:boolean, stillAllowed:()=>boolean, id:string=DETAILED_TENNIS_ID, target:'player'|'opponent'='player') {
     if(target!=='player'&&target!=='opponent')return false;
-    if(target==='player'&&id===CASUAL_CITIZEN_TENNIS_ID)return false;
     const actorSeat:Seat=target==='opponent'?1:this.seat;
     const allowed=()=>!this.disposed&&this.seat===0&&this.quality!=='low'&&
       !(this.renderer instanceof SoftwareRenderer)&&!dataSaverEnabled()&&manualOptIn&&solo&&!saver&&stillAllowed();
