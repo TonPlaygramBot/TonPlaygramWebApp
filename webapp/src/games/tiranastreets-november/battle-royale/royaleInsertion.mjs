@@ -90,7 +90,11 @@ export function createRoyaleInsertion(world,buildingId){
  const fallback=launchAt(world,{x,y:y-3,z});
  if(!fallback)return null;
  const route={world,y,elapsed:0,released:false,fallback,orbit};
- if(stairs&&!selectRoyaleDropTarget(route,...royaleDropUv(stairs.start.x,stairs.start.z,orbit)))return null;
+ if(stairs){
+  if(!selectRoyaleDropTarget(route,...royaleDropUv(stairs.start.x,stairs.start.z,orbit)))return null;
+  // A manual pin replaces the whole target, including the house label.
+  route.target.terraceId=stairs.buildingId;
+ }
  return route;
 }
 export function sampleRoyaleInsertion(route){

@@ -98,7 +98,8 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
  const orbit=flight?.orbit??ROYALE_ORBIT;
  const roads=useMemo(()=>inFlight?cityPlannerRoads(orbit):'',[inFlight,orbit]);
  const target=flight?.target;
- const street=useMemo(()=>target?nearestStreet(WORLD.roads,target.x,target.z):'',[target]);
+ const terrace=target?.terraceId&&TERRACE_STREETS.find(t=>t.id===target.terraceId)?.street;
+ const street=useMemo(()=>target&&!terrace?nearestStreet(WORLD.roads,target.x,target.z):'',[target,terrace]);
  const pin=flight?.target?dropUv(flight.target.x,flight.target.z,orbit):null;
  const roofPin=flight?.target?.roof===true;
  const gameOver=!!(view?.royale?.playerEliminated||view?.royale?.result);
@@ -202,7 +203,7 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
    <div><strong>Flight over Tirana</strong><small>Choose where to jump · {view.insertion.secondsLeft}s</small>
     <progress aria-label="Flight progress" value={view.insertion.progress} max={1}/>
     <small role="status">{dropNotice||'Tap or drag to place a landing pin'}</small>
-    {pin&&<small>{roofPin?'Rooftop':'Landing'}{street?' near '+street:''} · {view.insertion.canJump?'Clear':'Wait'}
+    {pin&&<small>{terrace?terrace+' · stairs':roofPin?'Rooftop':'Landing'}{street?' near '+street:''} · {view.insertion.canJump?'Clear':'Wait'}
      {view.insertion.dropSeconds?' · Auto in '+view.insertion.dropSeconds+'s':''}</small>}
    </div>
    <div className="tsc-royale-flight-buttons">

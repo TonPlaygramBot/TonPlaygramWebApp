@@ -188,3 +188,13 @@ test('mapped city insertion touches down on stable roofs without legacy street s
  }
  assert.ok(touchDowns>=4,`Only ${touchDowns} mapped roofs passed the landing test`);
 });
+
+test('the preselected staircase keeps its own address until a manual pin replaces it',()=>{
+ const world={...flat,residentialRoofStairs:[{buildingId:'home',start:{x:1300,y:0,z:800}}]};
+ const flight=createRoyaleInsertion(world,'home');
+ assert.equal(sampleRoyaleInsertion(flight).target.terraceId,'home');
+ assert.equal(selectRoyaleDropTarget(flight,1,1),false);
+ assert.equal(sampleRoyaleInsertion(flight).target.terraceId,'home');
+ assert.equal(selectRoyaleDropTarget(flight,.82,.5),true);
+ assert.equal(sampleRoyaleInsertion(flight).target.terraceId,undefined);
+});
