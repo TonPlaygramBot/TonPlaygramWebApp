@@ -16,11 +16,16 @@ export const BROADBUILD_TT_FIT=Object.freeze({...{"along":0.8661749507579952,"in
     Ring:Object.freeze([0.3051327843219042,1.0398132294300013,0.19082875082269313,0.008541688616387544]),
     Pinky:Object.freeze([0.20699575431644918,0.38131543378112837,0.4441181187139591,0.06824411637615413])
 })});
+export const CASUAL_CITIZEN_TT_ID='neutral-detail-male-v1';
+export const CASUAL_CITIZEN_TT_SHA='ab894360132bf7eccfec4b2471242a8080cf91b14e0ec1bbcdbe542751061dc0';
+// Independent exact-source contact measurements validate the same immutable hand and serve fit.
+export const CASUAL_CITIZEN_TT_FIT=BROADBUILD_TT_FIT;
 const SLUG = 'tabletennisroyal', ROLE = 'sport-local-player';
 const PROFILES = Object.freeze([
  Object.freeze({id:DETAILED_TT_ID,sha256:DETAILED_TT_SHA,bytes:7753584,url:'/assets/tirana-streets/population/neutral-detail-athletic-ac27945a.glb',fit:DETAILED_TT_FIT}),
  Object.freeze({id:CASUAL_WOMAN_TT_ID,sha256:CASUAL_WOMAN_TT_SHA,bytes:8044904,url:'/assets/tirana-streets/population/neutral-detail-female-7540d6ed.glb',fit:CASUAL_WOMAN_TT_FIT}),
- Object.freeze({id:BROADBUILD_TT_ID,sha256:BROADBUILD_TT_SHA,bytes:7567576,url:'/assets/tirana-streets/population/neutral-detail-broadbuild-195a4aac.glb',fit:BROADBUILD_TT_FIT})
+ Object.freeze({id:BROADBUILD_TT_ID,sha256:BROADBUILD_TT_SHA,bytes:7567576,url:'/assets/tirana-streets/population/neutral-detail-broadbuild-195a4aac.glb',fit:BROADBUILD_TT_FIT}),
+ Object.freeze({id:CASUAL_CITIZEN_TT_ID,sha256:CASUAL_CITIZEN_TT_SHA,bytes:7974196,url:'/assets/tirana-streets/population/neutral-detail-male-ab894360.glb',fit:CASUAL_CITIZEN_TT_FIT})
 ]);
 export function isDetailedTTId(id) {return PROFILES.some(p=>p.id===id);}
 const matches=(c,p)=>c?.id===p.id&&c.sha256===p.sha256&&c.bytes===p.bytes&&c.url===p.url;

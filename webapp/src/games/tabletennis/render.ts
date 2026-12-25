@@ -5,7 +5,7 @@ import { SoftwareRenderer } from './software';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { loadCharacter } from './assetLoader';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { DETAILED_TT_ID, CASUAL_WOMAN_TT_ID, BROADBUILD_TT_ID, isDetailedTTId, correctCasualWomanDepth, detailedTTProfile, createDetailedLocalLoader, dataSaverEnabled } from './detailedLocalActor.mjs';
+import { DETAILED_TT_ID, CASUAL_WOMAN_TT_ID, BROADBUILD_TT_ID, CASUAL_CITIZEN_TT_ID, isDetailedTTId, correctCasualWomanDepth, detailedTTProfile, createDetailedLocalLoader, dataSaverEnabled } from './detailedLocalActor.mjs';
 import { buildArena, FRONT_ROW_RADIUS } from './arena';
 import { buildCompetitionTable } from './competitionTable';
 import { createTableBallPresentation, updateTableBallShadow } from './ballPresentation.mjs';
@@ -363,7 +363,7 @@ export class TableTennisRenderer {
       model.visible = false;
       a.root.add(model); // synchronous preparation; current actor still visible
       a.root.updateWorldMatrix(true, true);
-      const opponentServeFit=opponent&&(id===DETAILED_TT_ID||id===BROADBUILD_TT_ID);
+      const opponentServeFit=opponent&&(id===DETAILED_TT_ID||id===BROADBUILD_TT_ID||id===CASUAL_CITIZEN_TT_ID);
       const rig = bindHuman(model, true, profile.fit, id === CASUAL_WOMAN_TT_ID, opponentServeFit);
       if (!rig.right || !rig.left || !rig.grip || !rig.stance || !rig.detailedSoles || ((id === CASUAL_WOMAN_TT_ID || opponentServeFit) && !rig.femaleFreeArm)) throw Error('Detailed player pose not available');
       model.traverse(o => {

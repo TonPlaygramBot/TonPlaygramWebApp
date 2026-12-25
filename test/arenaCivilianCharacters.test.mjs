@@ -26,7 +26,7 @@ test('only neutral city and two validated opt-in racket sports roles are admitte
     assert.deepEqual(listArenaCharacters(slug,role),[]);
     for(const c of characters)assert.equal(resolveArenaCharacter(slug,role,c.id),TURI_CHARACTER);
   }
-  assert.deepEqual(listArenaCharacters('tabletennisroyal','sport-local-player').map(c=>c.id),['neutral-detail-athletic-v1','neutral-detail-female-v1','neutral-detail-broadbuild-v1']);
+  assert.deepEqual(listArenaCharacters('tabletennisroyal','sport-local-player').map(c=>c.id),['neutral-detail-male-v1','neutral-detail-athletic-v1','neutral-detail-female-v1','neutral-detail-broadbuild-v1']);
   assert.deepEqual(listArenaCharacters('tennisroyal','sport-local-player').map(c=>c.id),['neutral-detail-male-v1','neutral-detail-athletic-v1','neutral-detail-female-v1','neutral-detail-broadbuild-v1']);
   for(const {slug} of gamesCatalog) if(!['tabletennisroyal','tennisroyal'].includes(slug)) assert.deepEqual(listArenaCharacters(slug,'sport-local-player'),[]);
   const legacy={id:'legacy'};

@@ -22,3 +22,7 @@ export { correctCasualWomanDepth } from "../shared/casualWomanMaterialDepth.mjs"
 export const BROADBUILD_TT_ID: 'neutral-detail-broadbuild-v1';
 export const BROADBUILD_TT_SHA: string;
 export const BROADBUILD_TT_FIT: import('../shared/racketGrip').RacketGripFit;
+
+export const CASUAL_CITIZEN_TT_ID: 'neutral-detail-male-v1';
+export const CASUAL_CITIZEN_TT_SHA: string;
+export const CASUAL_CITIZEN_TT_FIT: typeof BROADBUILD_TT_FIT;
