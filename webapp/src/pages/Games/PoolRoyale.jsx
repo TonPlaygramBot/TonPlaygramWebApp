@@ -3887,7 +3887,7 @@ const POCKET_LINER_OPTIONS = Object.freeze(
   )
 );
 
-function createPocketLinerMaterials(option) {
+function createPocketLinerMaterials(option, { observe = true } = {}) {
   const selection = option ?? POCKET_LINER_OPTIONS[0];
   const textures = ensurePocketPlasticTextures(selection);
   const baseColor = new THREE.Color(selection?.baseColor ?? '#ffffff');
@@ -3926,7 +3926,7 @@ function createPocketLinerMaterials(option) {
   applyPocketPlasticTextureDefaults(rimMaterial.map, { isColor: true });
   applyPocketPlasticTextureDefaults(rimMaterial.normalMap);
   applyPocketPlasticTextureDefaults(rimMaterial.roughnessMap);
-  registerPocketPlasticConsumer([jawMaterial, rimMaterial]);
+  if (observe) registerPocketPlasticConsumer([jawMaterial, rimMaterial]);
   jawMaterial.needsUpdate = true;
   rimMaterial.needsUpdate = true;
   return { jawMaterial, rimMaterial };
@@ -11476,10 +11476,15 @@ function applyPoolRoyaleShowoodPocketJawMaterial(mat, option, finishInfo = null)
   const linerId = option?.pocketLinerId || DEFAULT_POCKET_LINER_OPTION_ID;
   const linerOption = POCKET_LINER_OPTIONS.find((entry) => entry.id === linerId) ||
     POCKET_LINER_OPTIONS[0];
-  const liners = createPocketLinerMaterials(linerOption);
-  const source = liners?.jawMaterial || finishInfo?.materials?.pocketJaw;
-  copyPoolRoyaleMaterialLook(mat, source);
-  mat.needsUpdate = true;
+  const liners = createPocketLinerMaterials(linerOption, { observe: false });
+  try {
+    const source = liners?.jawMaterial || finishInfo?.materials?.pocketJaw;
+    copyPoolRoyaleMaterialLook(mat, source);
+    mat.needsUpdate = true;
+  } finally {
+    liners.jawMaterial.dispose();
+    liners.rimMaterial.dispose();
+  }
 }
 
 function classifyPoolRoyaleShowoodReferencePart(child, material) {
