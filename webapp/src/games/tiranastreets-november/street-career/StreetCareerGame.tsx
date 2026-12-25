@@ -7,6 +7,7 @@ import {RadioControls} from '../radio/RadioControls';
 import {firstShiftPrompt} from './firstShiftPrompt.mjs';
 import {MissionReadout} from '../MissionReadout';
 import {GraphicsControl} from '../GraphicsControl';
+import {NEUTRAL_DETAIL_PROFILES} from './neutralDetailRoster.mjs';
 import {MovementStick} from '../MovementStick';
 import {CameraFrame,StreetLook,cameraViewLabel} from '../CameraSurface';
 import {DEFAULT_SETTINGS} from './settings';
@@ -52,6 +53,8 @@ const friendStop = previewCourierStops[0] ?? null;
 const phoneStop = returnStops[0] ?? null;
 import '../city.css';
 import './street-career.css';
+const neutralProfileLabel=(identity:string)=>identity==='Tirana-Civilian-Standard-PBR-Finish-Pilot'?'Civilian male':identity==='TPG-Civilian-Female-Standard'?'Civilian female':identity.replace(/^adult-/,'').replace(/-/g,' ').replace(/^\w/,s=>s.toUpperCase());
+const neutralDetailStageText:Record<string,string>={unavailable:'Unavailable in this mode.',closed:'Detail admission has ended for this session.',mounted:'One detailed civilian is mounted in the scene, not necessarily in view.',unpinned:'Waiting for an eligible ordinary civilian.',failed:'Detail model could not load. Original civilians are retained.',waiting:'Model ready; waiting for a normal civilian mount.',loading:'Model queued or loading.'};
 const storage = () => {
   try {
     return window.localStorage;
@@ -74,6 +77,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
     [loading, setLoading] = useState('Loading Tirana'),
     [difficulty, setDifficulty] = useState(initialDifficulty);
   const [session, setSession] = useState(0);
+  const [,refreshNeutralPreference]=useState(0);
   const [story,setStory]=useState(()=>storyPreview?readReturnPreview(storage()):readReturnPreview());
   const [storySaved,setStorySaved]=useState(true);
   const [friend,setFriend]=useState(()=>storyPreview?readMissingFriendPreview(storage(),story):null);
@@ -567,7 +571,16 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                       <h3>Graphics & performance</h3>
                       <FrameRateControl value={view.settings.targetFps} onChange={targetFps => runtime.current?.setSettings({targetFps})}/>
                       <GraphicsControl value={view.settings.quality} resolved={runtime.current?.renderer.quality} onChange={quality=>runtime.current?.setSettings({quality})} />
-                      <p>{view.fps} FPS · {view.metrics.p95} ms frame time (95th percentile)</p>
+                      {runtime.current&&(()=>{
+                         const humans=runtime.current.renderer.humans;
+                         const detail=humans.neutralDetailStatus;
+                         return <div className="ts-graphics-control"><label>Detailed civilian <select aria-label="Detailed civilian appearance" value={detail.identity??''} disabled={detail.locked} onChange={e=>{if(humans.setNeutralDetailPreference(e.target.value||null))refreshNeutralPreference(v=>v+1);}}>
+                           <option value="">Automatic selection</option>{NEUTRAL_DETAIL_PROFILES.map(profile=><option key={profile.identity} value={profile.identity}>{neutralProfileLabel(profile.identity)}</option>)}
+                         </select></label>
+                         <small role="status" style={{display:"block"}}>{detail.stage==='unpinned'&&view.settings.quality!=='high'?'Select manual High graphics to enable this optional model.':neutralDetailStageText[detail.stage]} {view.paused&&'Resume play for civilian admission to continue.'}</small>
+                         <small style={{display:"block",marginTop:4}}>One profile and one ordinary civilian per session. Choice locks when a profile is reserved; start a new session to change it. Turi is unchanged.</small></div>;
+                       })()}
+                       <p>{view.fps} FPS · {view.metrics.p95} ms frame time (95th percentile)</p>
                       <label>Blood traces <input type="checkbox" checked={view.settings.bloodEffects} onChange={e=>runtime.current?.setSettings({bloodEffects:e.target.checked})}/></label>
                       <label>Show performance <input type="checkbox" checked={view.settings.showPerformance} onChange={e=>runtime.current?.setSettings({showPerformance:e.target.checked})}/></label>
                     </section>}

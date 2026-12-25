@@ -15,6 +15,8 @@ export function verifyNeutralDetailBytes(bytes:ArrayBuffer,profile?:NeutralDetai
 export function verifyNeutralDetailRig(model:import('three').Object3D,profile?:NeutralDetailProfile):boolean;
 export class NeutralDetailReservation{
  wantsSource(manualHigh:boolean):boolean;
+ setPreferred(identity:string|null):boolean;
+ preferredIdentity():string|null;
  selectProfile(manualHigh:boolean,seed?:number):NeutralDetailProfile|null;
  selectedProfile():NeutralDetailProfile|null;
  isClosed():boolean;

@@ -63,6 +63,16 @@ export class SharedHumans {
   }
   has(id:string){return this.actors.has(id);}
   get loadedCount(){return this.actors.size;}
+  setNeutralDetailPreference(identity:string|null){return !this.dead&&this.neutralSoloScope!==false&&this.neutralDetailReservation.setPreferred(identity);}
+  get neutralDetailStatus(){
+    const reservation=this.neutralDetailReservation;
+    const profile=reservation.selectedProfile();
+    const url=profile?.asset.url;
+    const locked=this.dead||this.neutralSoloScope===false||reservation.isClosed()||!!profile;
+    const mounted=Array.from(this.actors.values()).some(a=>!!a.neutralDetail);
+    const stage=this.dead||this.neutralSoloScope===false?'unavailable':mounted?'mounted':reservation.isClosed()?'closed':!url?'unpinned':this.failed.has(url)?'failed':this.sources.has(url)?'waiting':'loading';
+    return {identity:profile?.identity??reservation.preferredIdentity(),locked,stage};
+  }
   private request(asset:SharedAsset){
     if(this.requested.has(asset.url)||this.dead)return;
     this.requested.add(asset.url);this.queue.push(asset);this.pump();
