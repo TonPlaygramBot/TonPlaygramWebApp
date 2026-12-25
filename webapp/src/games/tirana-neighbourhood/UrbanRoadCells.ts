@@ -358,6 +358,17 @@ export function applyStreetWeathering(material:T.MeshStandardMaterial,amount:num
     bool untiled=(surfaceId>19.5&&surfaceId<20.5)||(surfaceId>25.5&&surfaceId<26.5)||(surfaceId>28.5&&surfaceId<29.5);
     vec2 pavementTilt;
     vec3 tone=tiranaPavingEdge(urbanCorridorTone(tilePoint),vPaving.xy,vPaving.z,vCorridorMaterial.y/48.,pavementTilt);
+    // The curb scan is joint-free. Match its painted joint with opposing
+    // slopes on the signed face UV, fading before the detail aliases.
+    if(curbFace){
+     float along=vPaving.x/.96;
+     float signedCut=(fract(along+.5)-.5)*.96;
+     float spread=clamp(fwidth(vPaving.x),.001,.16);
+     float rim=1.-smoothstep(.006,.023+spread,abs(abs(signedCut)-.019));
+     float footprint=max(spread,fwidth(vPaving.y));
+     float fade=1.-smoothstep(.023,.11,footprint);
+     pavementTilt.x-=.31*clamp(signedCut/max(.006,spread),-1.,1.)*rim*fade;
+    }
     // The signed texture axis reverses on one sidewalk. The joint
     // pattern measures outwards from the kerb on both sides.
     float orientation=sign(dot(vec2(dFdx(tilePoint.y),dFdy(tilePoint.y)),
@@ -529,7 +540,7 @@ export function applyStreetWeathering(material:T.MeshStandardMaterial,amount:num
    shader.fragmentShader=warpAsphaltUV(shader.fragmentShader,T.ShaderChunk,'vUrbanSurface','vStreetBands');
   }
  };
- material.customProgramCacheKey=()=> `tirana-shared-street-weathering-${pavement?'v19-curb-scan':'v18'}-${pavement?'pavement':'asphalt'}-${Number(reviewStreetFinish)}-${Number(treeRim)}${pavement&&!treeRim&&pathScan?'-shared-asphalt-path-v1':''}`;
+ material.customProgramCacheKey=()=> `tirana-shared-street-weathering-${pavement?'v20-curb-relief':'v18'}-${pavement?'pavement':'asphalt'}-${Number(reviewStreetFinish)}-${Number(treeRim)}${pavement&&!treeRim&&pathScan?'-shared-asphalt-path-v1':''}`;
 }
 
 /** One surface owner for the complete city. Cheap asphalt reaches the horizon;
