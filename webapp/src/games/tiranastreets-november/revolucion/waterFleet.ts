@@ -11,6 +11,7 @@ import {
 import { createTruckCondition } from './truckCondition';
 import { monitorReach } from './waterMonitor';
 import { truckOnStreet } from './truckStreet.mjs';
+import { createFleetWheelFinish } from './wheelFinish.mjs';
 
 type TankView = ReturnType<typeof createTrucks>[number];
 
@@ -156,6 +157,7 @@ function fleetAtlas() {
 export function createWaterFleet(shadeTemplate?: THREE.Mesh) {
   const map = fleetAtlas();
   const finish = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .63, metalness: .19 });
+  const wheelFinish = createFleetWheelFinish();
   const decals = new THREE.MeshBasicMaterial({ map, toneMapped: false });
   const paintFinish = new THREE.MeshBasicMaterial({
     vertexColors: true, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2
@@ -347,10 +349,10 @@ export function createWaterFleet(shadeTemplate?: THREE.Mesh) {
       for (const s of [-1,1]) {
         const axis: Point = [0,0,half];
         const start = body.length;
-        disk(rubber,[s * .973,.465,z],.465,.328,axis);
-        part(new THREE.TorusGeometry(.361,.082,6,24),0x222429,[s * 1.078,.465,z],[0,half,0]);
-        disk(steel,[s * 1.132,.465,z],.289,.036,axis);
-        disk(0x535f6a,[s * 1.153,.465,z],.245,.021,axis);
+        disk(rubber,[s * .973,.465,z],.465,.328,axis,36);
+        part(new THREE.TorusGeometry(.361,.082,8,36),0x222429,[s * 1.078,.465,z],[0,half,0]);
+        disk(steel,[s * 1.132,.465,z],.289,.036,axis,36);
+        disk(0x535f6a,[s * 1.153,.465,z],.245,.021,axis,36);
         disk(steel,[s * 1.168,.465,z],.134,.041,axis,12);
         disk(charcoal,[s * 1.194,.465,z],.078,.036,axis,12);
         for (let i = 0; i < 8; i++) {
@@ -371,7 +373,7 @@ export function createWaterFleet(shadeTemplate?: THREE.Mesh) {
       const pair = mergeGeometries(wheelParts)!.translate(0, -.465, -z);
       for (const g of wheelParts) g.dispose();
       geometries.push(pair);
-      const wheel = new THREE.Mesh(pair, finish);
+      const wheel = new THREE.Mesh(pair, wheelFinish);
       wheel.position.set(0, .465, z);
       wheels.push(wheel);
       root.add(wheel);
@@ -852,7 +854,7 @@ export function createWaterFleet(shadeTemplate?: THREE.Mesh) {
       white.removeFromParent();
       black.removeFromParent();
       for (const g of geometries) g.dispose();
-      for (const m of [finish, decals, paintFinish, ...lights, glowBlue, warning, ...beacons]) m.dispose();
+      for (const m of [finish, wheelFinish, decals, paintFinish, ...lights, glowBlue, warning, ...beacons]) m.dispose();
       map.dispose();
     }
   };
