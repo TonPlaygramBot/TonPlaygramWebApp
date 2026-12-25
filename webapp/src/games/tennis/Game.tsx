@@ -3,7 +3,7 @@ import { ArcadeCareer } from '../ArcadeCareer';
 import React, { useEffect, useRef, useState } from 'react';
 import { Button } from './Button';
 import { TennisRenderer } from './render';
-import { detailedTennisAppearances } from './detailedLocalActor.mjs';
+import { detailedTennisAppearances, CASUAL_WOMAN_TENNIS_ID } from './detailedLocalActor.mjs';
 import { CAMERA_VIEWS, type CameraView } from './camera';
 import { TennisAudio } from './audio';
 import { launchSpeed, nextSwingId } from './courtRead';
@@ -151,13 +151,14 @@ export default function TennisGame({
   const launched = useRef(false);
   const refreshOverlay = () => setRevision(n => n + 1);
   const detailedOptions=detailedTennisAppearances();
+  const opponentDetailedOptions=detailedOptions.filter(option=>option.id!==CASUAL_WOMAN_TENNIS_ID);
   const detailAvailability=renderer.current?.detailedLocalAppearanceAvailability(eco)??'loading';
   const opponentDetailAvailability=renderer.current?.detailedLocalAppearanceAvailability(eco,'opponent')??'loading';
   const detailHint=(target:'player'|'opponent')=>{
     const availability=target==='player'?detailAvailability:opponentDetailAvailability;
     if(detailStatus==='selected')return detailTarget===target?'Optional for this local AI session only':'Only one detailed appearance per court';
     if(detailStatus==='loading')return detailTarget===target?'Loading selected appearance…':'Only one detailed appearance per court';
-    return detailStatus==='unavailable'||availability==='used'?'Default player retained for this court.':
+    return detailStatus==='unavailable'||availability==='used'?'Default appearance retained for this court.':
       availability==='graphics'?'Detailed players require WebGL.':
       availability==='saver'?'Turn off battery saver and data saver to enable detailed players.':
       availability==='loading'?'Waiting for the original player to load.':
@@ -173,7 +174,7 @@ export default function TennisGame({
   };
   const chooseDetailedAppearance=async(id:string,target:'player'|'opponent')=>{
     const view=renderer.current;
-    if(!view||!detailedOptions.some(option=>option.id===id)||detailStatus!=='default'||!localExhibition()||
+    if(!view||!(target==='player'?detailedOptions:opponentDetailedOptions).some(option=>option.id===id)||detailStatus!=='default'||!localExhibition()||
       view.detailedLocalAppearanceAvailability(eco,target)!=='ready')return;
     const attempt=++detailEpoch.current;
     setDetailTarget(target);
@@ -1572,8 +1573,8 @@ export default function TennisGame({
                         <button type="button" className="tr-appearance-restore" aria-label={restoreLabel} onClick={resetDetailedAppearance}>{restoreLabel}</button> :
                         <select aria-label={label} value="" onChange={e=>void chooseDetailedAppearance(e.currentTarget.value,target)}
                           disabled={detailStatus!=='default'||availability!=='ready'}>
-                          <option value="" disabled>{detailStatus==='loading'&&detailTarget===target?'Loading…':detailStatus!=='default'||availability==='used'?'Default retained':isPlayer?'Choose player':'Choose opponent'}</option>
-                          {detailedOptions.map(option=><option key={option.id} value={option.id}>{option.name}</option>)}
+                          <option value="" disabled>{detailStatus==='loading'&&detailTarget===target?'Loading…':detailStatus!=='default'||availability==='used'?'Default':isPlayer?'Choose player':'Choose opponent'}</option>
+                          {(isPlayer?detailedOptions:opponentDetailedOptions).map(option=><option key={option.id} value={option.id}>{option.name}</option>)}
                         </select>}
                     </label>;
                   })}
