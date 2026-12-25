@@ -1,3 +1,4 @@
+import { snakeTreadLink } from '../utils/snakeTreadLink.mjs';
 import { bindDiceBoardGestures, zoomDiceBoard, recenterDiceBoardYaw } from '../utils/diceBoardGestures.mjs';
 import { acquireBoardSurfaceFinish, releaseBoardSurfaceFinish } from '../utils/boardSurfaceFinish.js';
 import { colorChessTokenMaterial, loadChessBattleRoyalTokenPieces } from '../utils/ludoChessPieces.ts';
@@ -226,12 +227,12 @@ const DEFAULT_HIGHLIGHT_COLORS = Object.freeze({
 });
 
 const PYRAMID_CONCRETE_LIGHT = new THREE.Color('#f8fafc');
-const PYRAMID_CONCRETE_SHADOW = new THREE.Color('#64748b');
-const PYRAMID_CONCRETE_ACCENT = new THREE.Color('#38bdf8');
-const PYRAMID_CONCRETE_BASE = new THREE.Color('#0f172a');
-const PYRAMID_WALL_LIGHT = new THREE.Color('#cbd5e1');
-const PYRAMID_WALL_DARK = new THREE.Color('#1e293b');
-const PYRAMID_WALL_ACCENT = new THREE.Color('#22d3ee');
+const PYRAMID_CONCRETE_SHADOW = new THREE.Color('#9d9183');
+const PYRAMID_CONCRETE_ACCENT = new THREE.Color('#9b8b73');
+const PYRAMID_CONCRETE_BASE = new THREE.Color('#272724');
+const PYRAMID_WALL_LIGHT = new THREE.Color('#c9c0af');
+const PYRAMID_WALL_DARK = new THREE.Color('#4d463d');
+const PYRAMID_WALL_ACCENT = new THREE.Color('#786b59');
 
 const PYRAMID_PLATFORM_THICKNESS = TILE_SIZE * 0.48 * PYRAMID_HEIGHT_MULTIPLIER;
 const PYRAMID_LEVEL_GAP = TILE_SIZE * 0.12 * PYRAMID_HEIGHT_MULTIPLIER;
@@ -252,8 +253,8 @@ const TILE_SIDE_COLOR = new THREE.Color('#334155');
 const TILE_BOTTOM_COLOR = new THREE.Color('#0f172a');
 const TILE_SIDE_EMISSIVE_SCALE = 0.32;
 const TILE_BOTTOM_EMISSIVE_SCALE = 0.14;
-const SPIRAL_PATH_COLOR = new THREE.Color('#0f172a');
-const SPIRAL_PATH_EMISSIVE = new THREE.Color('#38bdf8');
+const SPIRAL_PATH_COLOR = new THREE.Color('#b39a65');
+const SPIRAL_PATH_EMISSIVE = new THREE.Color('#211b10');
 const MILESTONE_RING_COLOR = new THREE.Color('#f8fafc');
 
 const BENTONITE_EXTRA_SHRINK = [0.85, 0.92];
@@ -2163,14 +2164,23 @@ function drawTileLabel(canvas, number, kind) {
   ctx.textBaseline = 'middle';
   const radius = size * 0.44;
   const ring = ctx.createLinearGradient(size * 0.18, size * 0.18, size * 0.82, size * 0.82);
-  ring.addColorStop(0, 'rgba(255,255,255,0.92)');
-  ring.addColorStop(1, 'rgba(56,189,248,0.72)');
+  ring.addColorStop(0, '#f8e5b9');
+  ring.addColorStop(0.55, '#b8a170');
+  ring.addColorStop(1, '#726038');
   ctx.beginPath();
   ctx.arc(size / 2, size / 2, radius, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(10,26,44,0.79)';
+  const enamel = ctx.createRadialGradient(size * 0.36, size * 0.26, size * 0.04, size * 0.5, size * 0.5, radius);
+  enamel.addColorStop(0, '#27374b');
+  enamel.addColorStop(1, '#111b29');
+  ctx.fillStyle = enamel;
   ctx.fill();
-  ctx.lineWidth = size * 0.035;
+  ctx.lineWidth = size * 0.025;
   ctx.strokeStyle = ring;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(size / 2, size / 2, radius - size * 0.023, 0, Math.PI * 2);
+  ctx.lineWidth = size * 0.005;
+  ctx.strokeStyle = 'rgba(240,217,174,0.35)';
   ctx.stroke();
 
   ctx.font = `800 ${size * 0.54}px 'Inter', 'Segoe UI', sans-serif`;
@@ -2233,10 +2243,10 @@ function createTileMaterialSet(baseColor, palette = {}, normalMap = null) {
     color: topColor,
     roughness: Number.isFinite(palette.topRoughness) ? palette.topRoughness : 0.39,
     metalness: Number.isFinite(palette.topMetalness) ? palette.topMetalness : 0.08,
-    clearcoat: Number.isFinite(palette.topClearcoat) ? palette.topClearcoat : 0.42,
-    clearcoatRoughness: Number.isFinite(palette.topClearcoatRoughness) ? palette.topClearcoatRoughness : 0.28,
+    clearcoat: Number.isFinite(palette.topClearcoat) ? palette.topClearcoat : 0.2,
+    clearcoatRoughness: Number.isFinite(palette.topClearcoatRoughness) ? palette.topClearcoatRoughness : 0.42,
     normalMap,
-    normalScale: new THREE.Vector2(0.68, 0.68),
+    normalScale: new THREE.Vector2(0.42, 0.42),
     emissive: toThreeColor(palette.topEmissive, 0x101321),
     emissiveIntensity: Number.isFinite(palette.topEmissiveIntensity) ? palette.topEmissiveIntensity : 0.28,
     envMapIntensity: Number.isFinite(palette.topEnvMapIntensity) ? palette.topEnvMapIntensity : 0.82
@@ -2965,13 +2975,13 @@ function buildSnakeBoard(
       new THREE.BoxGeometry(sizeX, sizeY, sizeZ),
       new THREE.MeshStandardMaterial({
         color: layerColor,
-        roughness: 0.72,
-        metalness: 0.045,
+        roughness: 0.82,
+        metalness: 0.015,
         normalMap,
         normalScale: new THREE.Vector2(0.32, 0.22),
         emissive: layerColor.clone().lerp(PYRAMID_WALL_ACCENT, 0.32),
-        emissiveIntensity: 0.08,
-        envMapIntensity: 0.48
+        emissiveIntensity: 0.025,
+        envMapIntensity: 0.38
       })
     );
     mesh.position.y = y;
@@ -3039,12 +3049,10 @@ function buildSnakeBoard(
   tier(3, levelDimensions[2].sizeX * 0.62, levelDimensions[2].sizeZ * 0.44, PYRAMID_CONCRETE_ACCENT);
   const spiralPathMaterial = new THREE.MeshStandardMaterial({
     color: SPIRAL_PATH_COLOR,
-    roughness: 0.42,
-    metalness: 0.38,
+    roughness: 0.38,
+    metalness: 0.62,
     emissive: SPIRAL_PATH_EMISSIVE,
-    emissiveIntensity: 0.2,
-    transparent: true,
-    opacity: 0.82
+    emissiveIntensity: 0.06
   });
   const milestoneRingMaterial = new THREE.MeshStandardMaterial({
     color: MILESTONE_RING_COLOR,
@@ -3092,15 +3100,22 @@ function buildSnakeBoard(
     const from = indexToPosition.get(tileId);
     const to = indexToPosition.get(tileId + 1);
     if (!from || !to) continue;
-    const delta = to.clone().sub(from);
-    const planarLength = Math.hypot(delta.x, delta.z);
-    if (planarLength < 1e-5) continue;
+    const width = TILE_SIZE * 0.12, thickness = tileHeight * 0.08;
+    const link = snakeTreadLink(from, to, preciseTiles[tileId - 1].size, preciseTiles[tileId].size, width, thickness);
+    if (!link) continue;
+    const a = new THREE.Vector3(link.start.x, link.start.y, link.start.z);
+    const z = new THREE.Vector3(link.side.x, link.side.y, link.side.z);
+    const e = new THREE.Vector3(link.end.x, link.end.y, link.end.z);
+    const delta = e.clone().sub(a);
+    const x = delta.clone().normalize();
+    const y = new THREE.Vector3().crossVectors(z, x);
     const connector = new THREE.Mesh(
-      new THREE.BoxGeometry(planarLength, tileHeight * 0.08, TILE_SIZE * 0.16),
+      new THREE.BoxGeometry(delta.length(), thickness, width),
       spiralPathMaterial
     );
-    connector.position.set((from.x + to.x) / 2, (from.y + to.y) / 2 + TILE_LABEL_OFFSET * 0.7, (from.z + to.z) / 2);
-    connector.rotation.y = -Math.atan2(delta.z, delta.x);
+    connector.position.copy(a).lerp(e, 0.5);
+    connector.position.y += TILE_LABEL_OFFSET * 0.7;
+    connector.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
     connector.castShadow = false;
     connector.receiveShadow = true;
     connector.renderOrder = 4;
