@@ -6826,7 +6826,7 @@ function UploadedTable3D(parent, renderer, isGameplayTable, finish) {
     release?.();
     release = null;
   };
-  table.userData.ready = loadSnookerTable(controller.signal).then(result => {
+  table.userData.ready = loadSnookerTable(controller.signal, { replaceBaize: isGameplayTable && typeof ImageData === 'function' }).then(result => {
     if (controller.signal.aborted || !table.parent || !parent.parent) {
       result.dispose();
       return false;
@@ -6836,6 +6836,8 @@ function UploadedTable3D(parent, renderer, isGameplayTable, finish) {
     configureUploadedSnookerTextures(model, renderer?.capabilities?.getMaxAnisotropy?.() ?? 1);
     cloth = bindSnookerCloth(model, mapping, clothMat, cushionMat, CLOTH_QUALITY, renderer?.capabilities);
     cloth.setFinish(finish);
+    if (result.omittedBaize && (!clothMat.map || !clothMat.bumpMap || !cushionMat.map || !cushionMat.bumpMap))
+      throw new Error('Replacement baize not ready');
     cloth.markings.position.y = clothY + mapping.ballRadius * 0.006;
     table.add(cloth.markings);
     table.add(fitUploadedSnookerModel(model, mapping, clothY, FLOOR_Y - TABLE_Y));
