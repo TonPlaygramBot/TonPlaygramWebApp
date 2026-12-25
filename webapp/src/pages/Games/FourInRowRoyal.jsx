@@ -5,7 +5,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { createArenaArmchair, createArenaTable } from '../../games/shared/arenaLoungeFurniture.mjs';
-import { createMoldedTokenGeometry, createChamferedBoardFaceGeometry, createRoundedBoardFrameGeometry, createBoardHoleRims, createGroundedBoardSupport } from '../../games/fourinrow/boardVisuals.mjs';
+import { createMoldedTokenGeometry, createChamferedBoardFaceGeometry, createRoundedBoardFrameGeometry, createBoardHoleRims, createGroundedBoardSupport, createFourInRowRailBrand } from '../../games/fourinrow/boardVisuals.mjs';
 import { installTonPlayGramArena } from '../../games/shared/tonPlayGramArena.js';
 import { duelReadout } from '../../games/shared/arenaReadout.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -29,6 +29,7 @@ import {
 import { MURLAN_TABLE_FINISHES } from '../../config/murlanTableFinishes.js';
 import {
   applyWoodTextures,
+  disposeMaterialWithWood,
   DEFAULT_WOOD_GRAIN_ID,
   WOOD_FINISH_PRESETS,
   WOOD_GRAIN_OPTIONS_BY_ID
@@ -120,6 +121,21 @@ const CONNECT4_WOOD_DARK = '#2d170f';
 const CONNECT4_PANEL = '#efe9d5';
 const CONNECT4_RED = '#e3342f';
 const CONNECT4_BLUE = '#2d79d8';
+const applyBoardFinishPresentation = (boardFaceMat, railMat, trimMat, theme, faceFinish, frameFinish) => {
+  // applyWoodTextures resets base color to white. Reapply the user's chosen
+  // theme afterwards, with a restrained satin finish for the new walnut set.
+  boardFaceMat.color.set(theme?.tint || CONNECT4_PANEL);
+  const royalFace = faceFinish?.id === 'royalWalnutSatin';
+  const royalFrame = frameFinish?.id === 'royalWalnutSatin';
+  boardFaceMat.roughness = royalFace ? .57 : .74;
+  boardFaceMat.clearcoat = royalFace ? .24 : .12;
+  railMat.color.set(royalFrame ? '#b9a48e' : '#ffffff');
+  trimMat.color.set(royalFrame ? '#807061' : '#ffffff');
+  railMat.roughness = royalFrame ? .44 : .52;
+  trimMat.roughness = royalFrame ? .49 : .48;
+  railMat.clearcoat = royalFrame ? .35 : .15;
+  trimMat.clearcoat = royalFrame ? .25 : .12;
+};
 const DROP_PREVIEW_DELAY = 0.04;
 const DRACO_DECODER_PATH = '/vendor/three/examples/jsm/libs/draco/gltf/';
 const BASIS_TRANSCODER_PATH = '/vendor/three/examples/jsm/libs/basis/';
@@ -588,10 +604,13 @@ export default function FourInRowRoyal() {
   };
 
   const createTokenMesh = (token) => {
-    const material = new THREE.MeshStandardMaterial({
+    const material = new THREE.MeshPhysicalMaterial({
       color: token === 'player' ? CONNECT4_RED : CONNECT4_BLUE,
-      roughness: token === 'player' ? 0.36 : 0.34,
+      roughness: token === 'player' ? 0.31 : 0.30,
       metalness: 0,
+      clearcoat: 0.42,
+      clearcoatRoughness: 0.24,
+      ior: 1.48,
       vertexColors: true
     });
     const tokenMesh = new THREE.Group();
@@ -838,21 +857,27 @@ export default function FourInRowRoyal() {
         (item) => item.id === appearance.ringFinish
       ) || FOUR_IN_ROW_RING_FINISH_OPTIONS[0];
 
-    const boardFaceMat = new THREE.MeshStandardMaterial({
+    const boardFaceMat = new THREE.MeshPhysicalMaterial({
       color: selectedBoardTheme?.tint || CONNECT4_PANEL,
-      roughness: 0.74,
-      metalness: 0.02,
+      roughness: 0.62,
+      metalness: 0,
+      clearcoat: 0.24,
+      clearcoatRoughness: 0.4,
       side: THREE.DoubleSide
     });
-    const railMat = new THREE.MeshStandardMaterial({
+    const railMat = new THREE.MeshPhysicalMaterial({
       color: CONNECT4_WOOD,
-      roughness: 0.52,
-      metalness: 0.08
+      roughness: 0.44,
+      metalness: 0,
+      clearcoat: 0.35,
+      clearcoatRoughness: 0.34
     });
-    const trimMat = new THREE.MeshStandardMaterial({
+    const trimMat = new THREE.MeshPhysicalMaterial({
       color: CONNECT4_WOOD_DARK,
-      roughness: 0.48,
-      metalness: 0.1
+      roughness: 0.49,
+      metalness: 0,
+      clearcoat: 0.25,
+      clearcoatRoughness: 0.4
     });
     const holeRimMat = new THREE.MeshStandardMaterial({
       color: selectedRingFinish?.color || '#9a856e',
@@ -904,6 +929,7 @@ export default function FourInRowRoyal() {
     });
     applyWoodFinish(railMat, selectedBoardFrameFinish, 'rail', { x: 1, y: 1 });
     applyWoodFinish(trimMat, selectedBoardFrameFinish, 'frame', { x: 1, y: 1 });
+    applyBoardFinishPresentation(boardFaceMat, railMat, trimMat, selectedBoardTheme, selectedBoardFinish, selectedBoardFrameFinish);
 
     const boardThickness = BOARD_FACE_THICKNESS;
     const boardShape = new THREE.Shape();
@@ -968,6 +994,8 @@ export default function FourInRowRoyal() {
     const topBackRail = topFrontRail.clone();
     topBackRail.position.z = -topFrontRail.position.z;
     boardGroup.add(topFrontRail, topBackRail);
+    const railBrand = createFourInRowRailBrand(boardWidth, BOARD_FRAME_THICKNESS, topRailDepth, topFrontRail, topBackRail);
+    boardGroup.add(railBrand.group);
 
     // Ground the display on the same authored tabletop as the reserve
     // discs. The board playfield, top entry rail and cell centers stay put.
@@ -1183,6 +1211,12 @@ export default function FourInRowRoyal() {
       chairMeshesRef.current = [];
       controls.dispose();
       boardSupport.dispose();
+      railBrand.dispose();
+      boardFaceGeo.dispose();
+      topFrontRail.geometry.dispose();
+      disposeMaterialWithWood(boardFaceMat);
+      disposeMaterialWithWood(railMat);
+      disposeMaterialWithWood(trimMat);
       holeRims.dispose();
       holeRimGeo.dispose();
       holeRimMat.dispose();
@@ -1478,6 +1512,7 @@ export default function FourInRowRoyal() {
     applyFinish(boardFaceMat, boardFinish, 'frame', { x: 0.9, y: 0.9 });
     applyFinish(railMat, boardFrameFinish, 'rail', { x: 1, y: 1 });
     applyFinish(trimMat, boardFrameFinish, 'frame', { x: 1, y: 1 });
+    applyBoardFinishPresentation(boardFaceMat, railMat, trimMat, boardTheme, boardFinish, boardFrameFinish);
   }, [
     appearance.boardTheme,
     appearance.boardFinish,

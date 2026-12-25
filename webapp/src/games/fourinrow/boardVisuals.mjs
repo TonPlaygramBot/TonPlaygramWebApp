@@ -13,10 +13,10 @@ export function createMoldedTokenGeometry(slotRadius, thickness, boost = 1) {
   // The slight crown and groove are mirrored on both faces, including the
   // reserve tokens that are picked up by the existing human animation.
   const bottom = [
-    [0, -.535], [.40, -.531], [.65, -.520],
-    [.72, -.510], [.745, -.498], [.776, -.498], [.800, -.514],
-    [.845, -.528], [.892, -.535], [.925, -.529],
-    [.953, -.506], [.978, -.465], [.990, -.380],
+    [0, -.535], [.42, -.532], [.50, -.527],
+    [.522, -.506], [.552, -.506], [.575, -.529], [.708, -.533],
+    [.733, -.508], [.768, -.508], [.794, -.531],
+    [.900, -.535], [.953, -.506], [.978, -.465],
     [.997, -.24], [1, -.08]
   ];
   const profile = [...bottom, [1, .08], ...bottom.slice(0, -1).reverse().map(([x, y]) => [x, -y])];
@@ -45,9 +45,12 @@ export function createMoldedTokenGeometry(slotRadius, thickness, boost = 1) {
   for(let i=0;i<position.count;i++) {
     const radius=Math.hypot(position.getX(i),position.getZ(i))/r;
     const face=Math.abs(position.getY(i))/h;
-    const groove=face>.48 ? Math.max(0,1-Math.abs(radius-.761)/.039) : 0;
-    const edge=face<.40 ? .035 : 0;
-    colors.fill(1-.11*groove-edge,i*3,i*3+3);
+    const groove = face > .48 ? Math.max(0,1-Math.abs(radius-.537)/.033,1-Math.abs(radius-.7505)/.04) : 0;
+    // Fine tooling around the circular edge stays in shading only: the
+    // rotational contact envelope and all insertion dimensions are unchanged.
+    const angle = Math.atan2(position.getZ(i),position.getX(i));
+    const edge = face < .40 ? .035 + .018 * (.5+.5*Math.cos(angle*24)) : 0;
+    colors.fill(1-.15*groove-edge,i*3,i*3+3);
   }
   geometry.setAttribute('color',new THREE.BufferAttribute(colors,3));
   geometry.computeBoundingBox();
@@ -72,6 +75,36 @@ export function createChamferedBoardFaceGeometry(shape, thickness) {
 /** Real rounded edges within the original wood component box dimensions. */
 export function createRoundedBoardFrameGeometry(width,height,depth) {
   return new RoundedBoxGeometry(width,height,depth,1,Math.min(width,height,depth)*0.085);
+}
+
+/** Thin original monogram on the two exterior top rail faces. It cannot
+ * enter the disc channel and adds no collision geometry or external asset. */
+export function createFourInRowRailBrand(boardWidth, railHeight, railDepth, frontRail, backRail) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 384; canvas.height = 96;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0,0,384,96);
+  ctx.font = '700 62px Arial, sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#e9d9ae'; ctx.fillText('TPG',192,50);
+  ctx.strokeStyle = '#bca57c'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(35,50); ctx.lineTo(110,50); ctx.moveTo(274,50); ctx.lineTo(349,50); ctx.stroke();
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  const height = railHeight * .63;
+  const width = Math.min(boardWidth*.18,height*4);
+  const geometry = new THREE.PlaneGeometry(width,height);
+  const material = new THREE.MeshBasicMaterial({map:texture,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1,toneMapped:false});
+  const group = new THREE.Group();
+  for(const [side,rail] of [[1,frontRail],[-1,backRail]]) {
+    const mark = new THREE.Mesh(geometry,material);
+    mark.position.copy(rail.position);
+    mark.position.z += side*(railDepth/2+.00008);
+    if(side===-1) mark.rotation.y = Math.PI;
+    group.add(mark);
+  }
+  return {group,dispose(){geometry.dispose();material.dispose();texture.dispose();}};
 }
 
 /** Both slot mouths have one material and identical geometry. Batch their

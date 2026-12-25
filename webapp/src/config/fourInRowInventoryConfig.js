@@ -59,10 +59,30 @@ export const FOUR_IN_ROW_BOARD_THEMES = Object.freeze([
   { id: 'iceSilver', label: 'Ice Silver', thumbnail: swatchThumbnail(['#cbd5e1', '#334155']), tint: '#cbd5e1', grid: '#334155' }
 ])
 
-export const FOUR_IN_ROW_BOARD_FINISH_OPTIONS = Object.freeze([...MURLAN_TABLE_FINISHES])
-export const FOUR_IN_ROW_BOARD_FRAME_FINISH_OPTIONS = Object.freeze([...MURLAN_TABLE_FINISHES])
+// A new original free default; retain the former free finish and every
+// purchased finish unchanged rather than repurposing an inventory ID.
+const royalWalnutSatin = Object.freeze({
+  id: 'royalWalnutSatin',
+  label: 'Royal Walnut Satin',
+  description: 'Satin-polished walnut with a subtle warm grain.',
+  price: 0,
+  swatches: ['#765840', '#b39a79'],
+  thumbnail: swatchThumbnail(['#765840', '#b39a79']),
+  woodOption: Object.freeze({ id: 'royalWalnutSatin', label: 'Royal Walnut Satin', presetId: 'walnut', grainId: 'wood_table_001' })
+})
+export const FOUR_IN_ROW_BOARD_FINISH_OPTIONS = Object.freeze([royalWalnutSatin, ...MURLAN_TABLE_FINISHES])
+export const FOUR_IN_ROW_BOARD_FRAME_FINISH_OPTIONS = Object.freeze([royalWalnutSatin, ...MURLAN_TABLE_FINISHES])
 
 export const FOUR_IN_ROW_RING_FINISH_OPTIONS = Object.freeze([
+  {
+    id: 'champagneBrass',
+    label: 'Champagne Brass',
+    thumbnail: swatchThumbnail(['#c6ac7b', '#816a45']),
+    color: '#c6ac7b',
+    metalness: 0.82,
+    roughness: 0.32,
+    price: 0
+  },
   {
     id: 'chrome',
     label: 'Chrome',
@@ -117,9 +137,9 @@ export const FOUR_IN_ROW_BATTLE_DEFAULT_UNLOCKS = Object.freeze({
   chairColor: [FOUR_IN_ROW_CHAIR_OPTIONS[0]?.id],
   tables: [FOUR_IN_ROW_TABLE_OPTIONS[0]?.id],
   tableFinish: [MURLAN_TABLE_FINISHES[0]?.id],
-  boardFinish: [FOUR_IN_ROW_BOARD_FINISH_OPTIONS[0]?.id],
-  boardFrameFinish: [FOUR_IN_ROW_BOARD_FRAME_FINISH_OPTIONS[0]?.id],
-  ringFinish: [FOUR_IN_ROW_RING_FINISH_OPTIONS[0]?.id],
+  boardFinish: [FOUR_IN_ROW_BOARD_FINISH_OPTIONS[0]?.id, FOUR_IN_ROW_BOARD_FINISH_OPTIONS[1]?.id],
+  boardFrameFinish: [FOUR_IN_ROW_BOARD_FRAME_FINISH_OPTIONS[0]?.id, FOUR_IN_ROW_BOARD_FRAME_FINISH_OPTIONS[1]?.id],
+  ringFinish: [FOUR_IN_ROW_RING_FINISH_OPTIONS[0]?.id, FOUR_IN_ROW_RING_FINISH_OPTIONS[1]?.id],
   boardTheme: [FOUR_IN_ROW_BOARD_THEMES[0]?.id],
   boardLayout: [FOUR_IN_ROW_BOARD_LAYOUTS[0]?.id],
   stoneStyle: [FOUR_IN_ROW_STONE_STYLES[0]?.id],
@@ -155,7 +175,7 @@ export const FOUR_IN_ROW_BATTLE_STORE_ITEMS = [
     thumbnail: finish.thumbnail,
     previewShape: 'table'
   })),
-  ...FOUR_IN_ROW_BOARD_FINISH_OPTIONS.slice(1).map((finish, idx) => ({
+  ...FOUR_IN_ROW_BOARD_FINISH_OPTIONS.slice(2).map((finish, idx) => ({
     id: `fourinrow-board-finish-${finish.id}`,
     type: 'boardFinish',
     optionId: finish.id,
@@ -166,7 +186,7 @@ export const FOUR_IN_ROW_BATTLE_STORE_ITEMS = [
     thumbnail: finish.thumbnail,
     previewShape: 'board'
   })),
-  ...FOUR_IN_ROW_BOARD_FRAME_FINISH_OPTIONS.slice(1).map((finish, idx) => ({
+  ...FOUR_IN_ROW_BOARD_FRAME_FINISH_OPTIONS.slice(2).map((finish, idx) => ({
     id: `fourinrow-board-frame-${finish.id}`,
     type: 'boardFrameFinish',
     optionId: finish.id,
@@ -177,7 +197,7 @@ export const FOUR_IN_ROW_BATTLE_STORE_ITEMS = [
     thumbnail: finish.thumbnail,
     previewShape: 'board'
   })),
-  ...FOUR_IN_ROW_RING_FINISH_OPTIONS.slice(1).map((ring, idx) => ({
+  ...FOUR_IN_ROW_RING_FINISH_OPTIONS.slice(2).map((ring, idx) => ({
     id: `fourinrow-ring-${ring.id}`,
     type: 'ringFinish',
     optionId: ring.id,
