@@ -2050,3 +2050,31 @@
     gap: 5px;
   }
 }
+
+/* Automatic stroke and footwork: keep lower controls outside the court in
+   portrait and in a compact side strip in landscape. The precision pad
+   remains optional; the court remains the main touch surface. */
+.tr-game[data-screen=match]:not([data-practice=true]):not([data-replay=true]):not([data-pad=true]) {
+  --tr-control-height: calc(99px + var(--tr-safe-bottom));
+}
+.tr-game[data-screen=match] .tr-touch-state { grid-template-columns:minmax(0,1.4fr) minmax(0,1fr); }
+.tr-game[data-screen=match] .tr-auto .tr-live-cue {
+  min-height:18px; line-height:16px; font-size:11px; font-weight:650;
+  margin:0 auto 4px; padding:1px 2px; border:0; background:transparent;
+  color:#dceafa; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; display:block;
+  text-shadow:none;
+}
+.tr-game[data-screen=match] .tr-score-head span,
+.tr-game[data-screen=match] .tr-match-label,
+.tr-game[data-screen=match] .tr-match-label span,
+.tr-game[data-screen=match] .tr-score-row .tr-player-name,
+.tr-game[data-screen=match] .tr-score-row .tr-set-score,
+.tr-game[data-screen=match] .tr-score-row .tr-games-score {
+  color:#e3edfa; text-shadow:none; -webkit-text-stroke:0;
+}
+@media (orientation: landscape) and (min-width:600px) and (max-height:540px) {
+  .tr-game:not(.tr-inline)[data-screen=match]:not([data-practice=true]):not([data-replay=true]):not([data-pad=true]) {--tr-control-height:0px;}
+  .tr-game:not(.tr-inline)[data-screen=match] .tr-touch-state {grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);}
+  .tr-game:not(.tr-inline)[data-screen=match] .tr-touch-hud {width:clamp(190px,27%,250px);}
+}
+
