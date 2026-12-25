@@ -13,7 +13,8 @@ import { createTablePlayers, fitSeatModel } from './shared/tablePlayers.js';
 import { murlanSeatGrip } from './shared/murlanSeatGrip.js';
 import {
   MURLAN_LAND_READ_MS, MURLAN_OPPONENT_HEIGHT, MURLAN_ANKLE_ADVANCE,
-  murlanCameraBlend, murlanCameraZoom, murlanUnderlay, murlanPileLayout
+  murlanCameraBlend, murlanCameraZoom, murlanUnderlay, murlanPileLayout,
+  murlanSamePublicPlay, murlanReadingPlay
 } from './shared/murlanPresentation.js';
 import { applyTuriSeatedPose } from '../../games/shared/turiSeatedPose.js';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -4184,6 +4185,10 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
     // The commentary effect has already advanced prevStateRef by this point.
     // Compare against the last hand actually displayed in this scene.
     const previous = three.renderedState;
+    const samePublicPlay = murlanSamePublicPlay(previous, state);
+    if (immediate || !murlanReadingPlay(three.cardFocus, state, performance.now())) {
+      three.cardFocus = null;
+    }
     const underlay = murlanUnderlay(previous, state, three.trickUnderlay);
     three.trickUnderlay = underlay;
     const underlayIds = new Set(underlay.map(({ id }) => id));
@@ -4300,8 +4305,10 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
       if (!entry) return;
       const mesh = entry.mesh;
       mesh.visible = true;
-      // A selection-only React render must not restart a flight that is in progress.
-      if (!immediate && mesh.userData.animation?.played && previous?.lastActionId === state.lastActionId) return;
+      // Selection and a fast PASS may rerender the same public cards
+      // before they land. Keep the original hand-contact/landing animation.
+      if (!immediate && samePublicPlay && mesh.userData.animation?.played &&
+          !mesh.userData.animation.cancelled) return;
       const tableLayerIndex = tableCount - 1 - idx;
       updateCardFace(mesh, 'front');
       applyTableCardLayering(mesh, underlay.length + tableLayerIndex, 8);
@@ -4348,7 +4355,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
       const animation = mesh.userData.animation;
       if (shouldPrecisionPlacePlayedCard && animation) {
         const until = playStart + PRECISE_CARD_PLACE_DURATION_MS + MURLAN_LAND_READ_MS;
-        three.cardFocus = { actionId: state.lastActionId, until, anchor: tableAnchor };
+        three.cardFocus = { actionId: state.lastActionId, until, anchor: tableAnchor, cards: state.tableCards };
         three.turnFocus?.hold(actionPlayerIndex, until);
         animation.played = true;
         animation.move = move;
@@ -5049,7 +5056,9 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
     const store = threeStateRef.current;
     const now = performance.now();
     store.people?.gesture(action.playerIndex, action.type, now, gameState.activePlayer);
-    if (action.type === 'PASS') store.turnFocus?.hold(action.playerIndex, now + 420);
+    if (action.type === 'PASS' && !murlanReadingPlay(store.cardFocus, gameState, now)) {
+      store.turnFocus?.hold(action.playerIndex, now + 420);
+    }
     const rig = store.characterRigs?.get(action.playerIndex);
     if (!rig) return;
     runCharacterAction(store, rig, action);
@@ -5661,8 +5670,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
           const focus = turnFocus.step(state.status === 'PLAYING' ? state.activePlayer : null, time);
           const follow = Boolean(focus) && !orbiting;
           const { cardFocus, publicPlayAnchor } = threeStateRef.current;
-          const readingCards = follow && !reduced?.matches && cardFocus &&
-            cardFocus.actionId === state.lastActionId && time < cardFocus.until;
+          const readingCards = follow && !reduced?.matches && murlanReadingPlay(cardFocus, state, time);
           const blend = murlanCameraBlend(previousCameraTime || time, time, reduced?.matches);
           previousCameraTime = time;
           const readWideTrick = follow && camera.aspect > 1 && publicPlayAnchor &&

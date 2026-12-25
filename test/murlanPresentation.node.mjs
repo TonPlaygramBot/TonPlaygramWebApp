@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  murlanUnderlay, murlanCameraBlend, murlanCameraZoom
+  murlanUnderlay, murlanCameraBlend, murlanCameraZoom, murlanSamePublicPlay, murlanReadingPlay
 } from '../webapp/src/pages/Games/shared/murlanPresentation.js';
 
 const [a, b, c, d] = ['A', 'B', 'C', 'D'].map(id => ({ id }));
@@ -48,4 +48,22 @@ test('camera movement is frame-rate independent, capped after suspension and opt
   assert.equal(murlanCameraZoom('default', false, true), 1);
   assert.equal(murlanCameraZoom('opponent', false, true), 1.04);
   assert.equal(murlanCameraZoom('cards', false, true), 1.06);
+});
+
+test('same-trick pass preserves card animation and read period without extending it', () => {
+  const play = state(10, [a,b], []);
+  const pass = state(11, [{id:'A'},{id:'B'}], [], 'PASS');
+  const passAgain = state(12, [a,b], [], 'PASS');
+  const focus = { actionId: 10, cards: play.tableCards, until: 1310 };
+  assert.equal(murlanSamePublicPlay(play, pass), true);
+  assert.equal(murlanSamePublicPlay(pass, passAgain), true);
+  assert.equal(murlanReadingPlay(focus, pass, 200), true);
+  assert.equal(murlanReadingPlay(focus, passAgain, 1309), true);
+  assert.equal(murlanReadingPlay(focus, passAgain, 1310), false);
+  assert.equal(murlanSamePublicPlay(play, state(11,[a,b],[])), false);
+  assert.equal(murlanSamePublicPlay(play,state(11,[b,a],[],'PASS')), false);
+  assert.equal(murlanSamePublicPlay(play,state(11,[],[a,b],'PASS')), false);
+  assert.equal(murlanReadingPlay(focus,state(1,[a,b],[],'PASS'),100), false);
+  assert.equal(murlanReadingPlay(focus,state(13,[c],[]),200), false);
+  assert.equal(murlanSamePublicPlay(null,pass),false);
 });
