@@ -1,12 +1,17 @@
 import fs from 'node:fs';import crypto from 'node:crypto';import assert from 'node:assert/strict';import {build} from 'esbuild';
-const {outputFiles}=await build({stdin:{contents:`export * as T from 'three';export {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js'; export * as anim from './animation';export * as eng from './engine';export * as eq from '../shared/racketEquipment';export {SCENE_SCALE} from './camera';export {calibrateHandRig} from '../chess/anatomicalHand'; export {DETAILED_TT_FIT,CASUAL_WOMAN_TT_FIT,BROADBUILD_TT_FIT} from './detailedLocalActor.mjs';`,resolveDir:new URL('../webapp/src/games/tabletennis/',import.meta.url).pathname},bundle:true,write:false,platform:'node',format:'esm'});
-const {T,GLTFLoader,anim,eng,eq,SCENE_SCALE,DETAILED_TT_FIT,CASUAL_WOMAN_TT_FIT,BROADBUILD_TT_FIT,calibrateHandRig}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].text).toString('base64'));
+const {outputFiles}=await build({stdin:{contents:`export * as T from 'three';export {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js'; export * as anim from './animation';export * as eng from './engine';export * as eq from '../shared/racketEquipment';export {SCENE_SCALE} from './camera';export {calibrateHandRig} from '../chess/anatomicalHand'; export {DETAILED_TT_FIT,CASUAL_WOMAN_TT_FIT,BROADBUILD_TT_FIT,CASUAL_CITIZEN_TT_FIT} from './detailedLocalActor.mjs';`,resolveDir:new URL('../webapp/src/games/tabletennis/',import.meta.url).pathname},bundle:true,write:false,platform:'node',format:'esm'});
+const {T,GLTFLoader,anim,eng,eq,SCENE_SCALE,DETAILED_TT_FIT,CASUAL_WOMAN_TT_FIT,BROADBUILD_TT_FIT,CASUAL_CITIZEN_TT_FIT,calibrateHandRig}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].text).toString('base64'));
 globalThis.self=globalThis;globalThis.createImageBitmap=async()=>({width:1,height:1,close(){}});globalThis.ProgressEvent=class{};
-const b=fs.readFileSync(new URL('../webapp/public/assets/tirana-streets/population/neutral-detail-broadbuild-195a4aac.glb',import.meta.url));assert.equal(b.length,7567576);assert.equal(crypto.createHash('sha256').update(b).digest('hex'),'195a4aac10ec159a8ecda7bb7855ae86f27ebcdc5de087e32c80e084dcb2dcf4');
+// The same measured contact and motion thresholds apply independently to every exact model.
+for(const [name,bytes,sha,fit] of [
+ ['neutral-detail-broadbuild-195a4aac.glb',7567576,'195a4aac10ec159a8ecda7bb7855ae86f27ebcdc5de087e32c80e084dcb2dcf4',BROADBUILD_TT_FIT],
+ ['neutral-detail-male-ab894360.glb',7974196,'ab894360132bf7eccfec4b2471242a8080cf91b14e0ec1bbcdbe542751061dc0',CASUAL_CITIZEN_TT_FIT]
+]){
+const b=fs.readFileSync(new URL('../webapp/public/assets/tirana-streets/population/'+name,import.meta.url));assert.equal(b.length,bytes);assert.equal(crypto.createHash('sha256').update(b).digest('hex'),sha);
 const {scene:model}=await new GLTFLoader().parseAsync(b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength),'');
 const stage=new T.Group(), root=new T.Group(),paddle=eq.createTableTennisPaddle();stage.add(root,paddle);
 const box=new T.Box3().setFromObject(model),height=box.max.y-box.min.y;model.scale.multiplyScalar(SCENE_SCALE.playerHeight/height);model.position.y=-box.min.y*SCENE_SCALE.playerHeight/height;root.add(model);root.updateWorldMatrix(true,true);
-const rig=anim.bindHuman(model,true,BROADBUILD_TT_FIT,false,true);assert.ok(rig.left&&rig.right&&rig.grip&&rig.stance&&rig.detailedSoles);
+const rig=anim.bindHuman(model,true,fit,false,true);assert.ok(rig.left&&rig.right&&rig.grip&&rig.stance&&rig.detailedSoles);
 const v=new T.Vector3(),cp=new T.Vector3(),normal=new T.Vector3(),tmp=new T.Vector3();
 const meshes=[],right=[],left=[],shirts=[],names=['Thumb','Index','Middle','Ring','Pinky'],pads=Object.fromEntries(names.map(d=>[d,[]])),groups=Object.fromEntries(names.map(d=>[d,[]])),palm=[];
 const handRig={rightHand:rig.bones.rightHand};for(const d of names){let bone=rig.bones.rightHand.children.find(b=>b.isBone&&b.name.toLowerCase().includes(d.toLowerCase()));handRig['right'+d]=[];while(bone?.isBone&&handRig['right'+d].length<3){handRig['right'+d].push(bone);bone=bone.children.find(b=>b.isBone);}}
@@ -48,6 +53,7 @@ out.minHandGap=Math.min(out.minHandGap,held);out.maxHandGap=Math.max(out.maxHand
 }
 out.frames++;
 }}
-out.actions=[...out.actions];out.phases=[...out.phases];console.log(JSON.stringify(out));
+out.actions=[...out.actions];out.phases=[...out.phases];console.log(JSON.stringify({name,...out}));
 
 assert.equal(out.frames,1800);assert.ok(out.holds>0);assert.ok(out.shirtClearance>=20,'ball sphere clear of shirt');assert.ok(out.minHandGap>=-2&&out.maxHandGap<=5,'held ball near palm');assert.ok(out.maxRightPen<=.5,'paddle penetration below 0.5mm');assert.ok(out.leftPen<=.5,'left hand not in paddle');assert.ok(out.soleMin>=-2,'sole floor');assert.ok(out.maxLeftWristJump<100,'wrist continuity');for(const d of names)assert.ok(out.pads[d].minNear>=3,'every distal pad touches');
+}
