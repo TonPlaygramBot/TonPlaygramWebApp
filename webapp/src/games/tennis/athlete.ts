@@ -12,6 +12,7 @@ type Rig = {
   floorY: number;
   authored: boolean;
   detail?: boolean;
+  verifiedSemantic?: boolean;
   soles?: Record<'l'|'r', Array<{mesh:THREE.SkinnedMesh,index:number}>>;
   grip?: ReturnType<typeof bindRacketGrip>;
   servePalm?: { center: THREE.Vector3; normal: THREE.Vector3 };
@@ -49,7 +50,7 @@ function authoredBootProfiles(model: THREE.Group, bones: Map<string, THREE.Bone>
 }
 
 /** Bind Mixamo names to the existing court IK without renaming the source rig. */
-export function bindTuriAthlete(model: THREE.Group, fit?: RacketGripFit): Rig {
+export function bindTuriAthlete(model: THREE.Group, fit?: RacketGripFit, mapped?:{bone(semantic:string):THREE.Bone|undefined}): Rig {
   const bounds = new THREE.Box3().setFromObject(model);
   const scale = 1.75 / (bounds.max.y - bounds.min.y);
   model.scale.multiplyScalar(scale);
@@ -91,9 +92,14 @@ export function bindTuriAthlete(model: THREE.Group, fit?: RacketGripFit): Rig {
         aliases[`${finger}_0${joint}_${suffix}`] =
           `${side}Hand${finger[0].toUpperCase()}${finger.slice(1)}${joint}`;
   }
-  for (const [alias, name] of Object.entries(aliases)) {
-    const bone = source.get(`mixamorig${name.toLowerCase()}`);
-    if (bone) bones.set(alias, bone);
+  // Only an exact verified decoded scene may supply semantic aliases. If
+  // any binding is missing or belongs to a different scene, use the entire
+  // established legacy alias path, not a mixed partial rig.
+  const verifiedEntries=new Map(mapped?Object.entries(aliases).map(([alias,semantic])=>[alias,mapped.bone(semantic)] as const):[]);
+  const verifiedSemantic=verifiedEntries.size===Object.keys(aliases).length&&[...verifiedEntries.values()].every(bone=>!!bone&&rest.has(bone));
+  for (const [alias,name] of Object.entries(aliases)) {
+    const bone=verifiedSemantic?verifiedEntries.get(alias):source.get(`mixamorig${name.toLowerCase()}`);
+    if(bone)bones.set(alias,bone);
   }
   for (const required of [
     'upperarm_r',
@@ -118,7 +124,7 @@ export function bindTuriAthlete(model: THREE.Group, fit?: RacketGripFit): Rig {
     });
   }
   return {
-    model, bones, rest, floorY: model.position.y, authored: true, detail: !!fit, soles,
+    model, bones, rest, floorY: model.position.y, authored: true, detail: !!fit, verifiedSemantic, soles,
     boots: authoredBootProfiles(model,bones),
     grip: bindRacketGrip(bones.get('hand_r'), .022, fit)
   };
@@ -760,3 +766,4 @@ export function disposeAthlete(model: THREE.Object3D) {
     });
   });
 }
+
