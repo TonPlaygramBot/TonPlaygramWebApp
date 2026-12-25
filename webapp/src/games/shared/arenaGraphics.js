@@ -196,8 +196,23 @@ export function ribbonMap(T,game) {
     c.fillStyle='#fff';c.fillRect(0,0,11,11);
   });
 }
-export function floorMap(T,game,tableSize) {
-  return drawMap(T,1024,1024,(c,emblem,scan)=>{
+// Select once per venue: resizing an uploaded WebGL2 canvas texture can
+// invalidate immutable storage. A higher atlas preserves all existing art and
+// maps each licensed 512-square wood tile at native resolution.
+export function arenaFloorResolution(renderer,game,preset,device=globalThis.navigator) {
+  const billiards=game==='Pool Royale'||game==='Snooker Royal';
+  return billiards && (preset==='qhd90'||preset==='uhd120') &&
+    renderer?.isWebGLRenderer && renderer.capabilities?.isWebGL2===true &&
+    renderer.capabilities.maxTextureSize>=2048 &&
+    Number.isFinite(device?.deviceMemory) && device.deviceMemory>=8 &&
+    device.connection?.saveData!==true ? 2048 : 1024;
+}
+export function floorMap(T,game,tableSize,resolution=1024) {
+  const high=resolution===2048 && (game==='Pool Royale'||game==='Snooker Royal');
+  function paint(size) {
+    const scale=size/1024;
+    return drawMap(T,size,size,(c,emblem,scan)=>{
+    if(scale!==1)c.scale(scale,scale);
     c.translate(512,512);
     const g=c.createRadialGradient(-30,-42,25,0,0,512);
     for(const [v,t] of [[0,'#243447'],[.36,'#37485b'],[.76,'#293c4f'],[.88,'#1d3041'],[1,'#091725']])g.addColorStop(v,t);
@@ -296,7 +311,7 @@ export function floorMap(T,game,tableSize) {
     }
     c.globalAlpha=1;
     ring(489,28,'#071122');
-    c.shadowBlur=20;c.shadowColor='#36dec8';
+    c.shadowBlur=20*scale;c.shadowColor='#36dec8';
     ring(474,3,'#56decc');
     c.shadowBlur=0;
     for(let i=0;i<96;i++){
@@ -305,4 +320,7 @@ export function floorMap(T,game,tableSize) {
     }
   },game==='Pool Royale'||game==='Snooker Royal'
     ? '/assets/arena/woodfloor070-color-512.jpg' : undefined);
+  }
+  if(high){try {const texture=paint(2048);if(texture)return texture;}catch {/* 1K remains available */}}
+  return paint(1024);
 }

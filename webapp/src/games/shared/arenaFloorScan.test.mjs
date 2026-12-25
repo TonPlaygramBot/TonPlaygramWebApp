@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { floorMap, releaseArenaTexture } from './arenaGraphics.js';
+import { floorMap, releaseArenaTexture, arenaFloorResolution } from './arenaGraphics.js';
 class Canvas {
  constructor(){this.calls=[];this.ctx={canvas:this,createRadialGradient:()=>({addColorStop(){}}),createLinearGradient:()=>({addColorStop(){}}),createPattern:()=>({}),getTransform:()=>({}),drawImage:(...a)=>this.calls.push(a)};for(const k of ['save','restore','fillRect','fillText','translate','scale','rotate','beginPath','arc','stroke','fill','setTransform'])this.ctx[k]=()=>{};}
  getContext(){return this.ctx}
@@ -30,3 +30,16 @@ test('unrelated hosts never fetch the scan',()=>{const t=create('Snake & Ladder'
 test('failed scan retains old image and does not mark ready',()=>{const t=create('Pool Royale'),old=t.image;scan().fail();assert.equal(t.image,old);assert.equal(t.userData.floorScanApplied,undefined);t.dispose()});
 test('final disposal before load cancels repaint',()=>{const t=create('Pool Royale'),old=t.image,im=scan();t.dispose();im.load();assert.equal(t.image,old);assert.equal(t.userData.floorScanApplied,undefined)});
 test('context reupload before load preserves callback',()=>{const t=create('Snooker Royal'),old=t.image,im=scan();releaseArenaTexture(t);im.load();assert.notEqual(t.image,old);assert.equal(t.userData.floorScanApplied,true);t.dispose()});
+
+test('high/ultra 2K native scan only on known supported memory without saver',()=>{
+ const yes={isWebGLRenderer:true,capabilities:{isWebGL2:true,maxTextureSize:4096}};
+ for(const game of ['Pool Royale','Snooker Royal','Chess Battle Royal'])for(const preset of ['fhd60','qhd90','uhd120',undefined])for(const memory of [undefined,4,8,16])for(const saver of [undefined,false,true])for(const renderer of [yes,{...yes,capabilities:{...yes.capabilities,isWebGL2:false}},{...yes,capabilities:{...yes.capabilities,maxTextureSize:1024}},undefined]){
+  const expected=game!=='Chess Battle Royal'&&(preset==='qhd90'||preset==='uhd120')&&memory>=8&&saver!==true&&renderer===yes?2048:1024;
+  assert.equal(arenaFloorResolution(renderer,game,preset,{deviceMemory:memory,connection:{saveData:saver}}),expected);
+ }
+});
+test('high res fallback and scanned source keep immutable 2048 dimensions, one source and 16 native tiles',()=>{
+ for(const game of ['Pool Royale','Snooker Royal']){
+  FakeImage.all=[];const t=floorMap(T,game,[1.42,2.84],2048),old=t.image,im=scan();assert.equal(old.width,2048);assert.equal(old.height,2048);im.load();assert.equal(t.image.width,2048);assert.equal(t.image.height,2048);assert.equal(t.image.calls.filter(a=>a[0]===im).length,16);releaseArenaTexture(t);t.dispose();}
+ FakeImage.all=[];const t=floorMap(T,'Chess Battle Royal',[1,1],2048);assert.equal(t.image.width,1024);assert.equal(scan(),undefined);t.dispose();
+});

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { releaseArenaTexture } from './arenaGraphics.js';
+import { releaseArenaTexture, arenaFloorResolution } from './arenaGraphics.js';
 import { buildBowl, buildGalleries } from './arenaBowl.js';
 import { createArenaSpectators } from './arenaSpectators.js';
 
@@ -81,7 +81,8 @@ export function installTonPlayGramArena(scene,renderer,options={}) {
   const footprint=options.tableSize?.map(dimension=>dimension/scale);
   const seatUnit=unitsPerMetre/scale;
   const readout=options.readout;
-  const bowl=build(T,game,group,footprint,seatUnit,typeof readout==='function');
+  const floorResolution=arenaFloorResolution(renderer,game,options.floorPreset);
+  const bowl=build(T,game,group,footprint,seatUnit,typeof readout==='function',floorResolution);
   const crowd=createArenaSpectators(T,bowl.seats,seatUnit,1,bowl.celebration,bowl.eyeLimit);
   group.add(crowd.group);
   group.userData.spectators=bowl.seats.length;

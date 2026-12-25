@@ -15559,6 +15559,7 @@ const shotPowerRef = useRef(0);
           true, replayPlaybackRef.current,
           isTraining && trainingModeRef.current === 'solo'),
         game: 'Snooker Royal',
+        floorPreset: frameQualityRef.current.id,
         radius: roomDepth / 2,
         unitsPerMetre: (TABLE_Y - floorY) / 0.84,
         tableSize: [TABLE.W, TABLE.H],

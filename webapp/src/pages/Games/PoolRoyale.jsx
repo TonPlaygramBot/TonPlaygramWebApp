@@ -19490,6 +19490,7 @@ const shotPowerRef = useRef(0);
           activeVariantRef.current?.id === 'albanian61', replayPlaybackRef.current,
           isTraining && trainingModeRef.current === 'solo'),
         game: 'Pool Royale',
+        floorPreset: frameQualityRef.current.id,
         radius: roomDepth / 2,
         unitsPerMetre: (TABLE_Y - floorY) / 0.78,
         tableSize: [TABLE.W, TABLE.H],
