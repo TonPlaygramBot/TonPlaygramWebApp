@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { TonConnectUIProvider } from '@tonconnect/ui-react';
 
 import LaunchIntent from './components/LaunchIntent.jsx';
+import AndroidGameplayNavigation from './components/AndroidGameplayNavigation.jsx';
 import Home from './pages/Home.jsx';
 import Presale from './pages/Presale.jsx';
 import Earn from './pages/Earn.jsx';
@@ -198,6 +199,7 @@ export default function App() {
 
   return (
     <BrowserRouter>
+      <AndroidGameplayNavigation />
       <BackNavigationProvider>
       <LaunchIntent />
       <GameGiftTool />
