@@ -18,6 +18,7 @@ import {humanoidBones} from './humanoidRig.mjs';
 import {NeutralDetailReservation,neutralDetailProfileForUrl,neutralCivilianPose,verifyNeutralDetailBytes,verifyNeutralDetailRig} from './neutralDetailRoster.mjs';
 import {NeutralDetailPose,neutralDetailTravel,shareNeutralSkeletonPalettes} from './neutralDetailPose.mjs';
 import {prepareHumanMaterials} from './humanMaterials.mjs';
+import {createOrdinaryCitizenTextureSources} from './ordinaryCitizenTextureSources.mjs';
 
 type Actor={neutralDetail?:NeutralDetailPose;releaseKit?:()=>void;root:T.Group;model:T.Object3D;asset:string;role:string;animation:HumanoidAnimation;gaitSpeed:number;royaleCrouch:number;royaleStanceOffset:number;weightTransfer:{pitch:number;roll:number};poseTime:number;heldAim?:number;heldId?:string;placed:boolean;shadow:boolean;deathAt?:number;label:T.Sprite};
 function disposeResources(root:T.Object3D) {
@@ -30,6 +31,8 @@ function disposeResources(root:T.Object3D) {
 export class SharedHumans {
   readonly group=new T.Group(); readonly errors:string[]=[];
   private sources=new Map<string,GLTF>(); private requested=new Set<string>();
+  private ordinaryTextureSources=createOrdinaryCitizenTextureSources();
+  private ordinaryTextureTokens=new WeakMap<GLTF,object>();
   private neutralDetailReservation=new NeutralDetailReservation(); private neutralSoloScope:boolean|undefined;
   private sourceMaterials=new Map<string,()=>void>();
   private failed=new Set<string>();
@@ -87,6 +90,7 @@ export class SharedHumans {
         let skinned=false;g.scene.traverse(o=>{if(o instanceof T.SkinnedMesh)skinned=true;});
         if(!skinned||!Number.isFinite(height)||height<.01){disposeResources(g.scene);throw Error('Not a usable rigged full-body human');}
         if(detailProfile&&!verifyNeutralDetailRig(g.scene,detailProfile)){disposeResources(g.scene);throw Error('Pinned neutral civilian rig mismatch');}
+        if(this.neutralSoloScope===true)this.ordinaryTextureSources.share(g,this.ordinaryTextureTokens.get(g)??null);
         this.sourceMaterials.set(asset.url,prepareHumanMaterials(g.scene,{maxAnisotropy:this.maxAnisotropy}));
         this.failed.delete(asset.url);this.sources.set(asset.url,g);
       }).catch(e=>{if(!this.dead){this.failed.add(asset.url);this.errors.push(`${asset.label}: ${String(e)}. Compatible loaded human or existing actor is retained.`);}}).finally(()=>{this.loading--;this.pump();});
@@ -113,7 +117,10 @@ export class SharedHumans {
         if(bytes.byteLength>16*1024*1024||bytes.byteLength<12||new DataView(bytes).getUint32(0,true)!==0x46546c67)throw Error('Invalid/budget-exceeding GLB');
         const detailProfile=neutralDetailProfileForUrl(asset.url);
         if(detailProfile&&!await verifyNeutralDetailBytes(bytes,detailProfile))throw Error('Pinned neutral civilian bytes mismatch');
-        return await this.loader.parseAsync(bytes,new URL('.',absolute).href);
+        const token=this.neutralSoloScope===true?await this.ordinaryTextureSources.verify(asset.id,url,bytes):null;
+        const g=await this.loader.parseAsync(bytes,new URL('.',absolute).href);
+        if(token)this.ordinaryTextureTokens.set(g,token);
+        return g;
       }catch(e){last=e;}finally{clearTimeout(timer);this.aborts.delete(abort);}
     }
     throw last||Error('No catalog source');
@@ -170,6 +177,7 @@ export class SharedHumans {
     if(neutralSoloScope===false&&this.neutralSoloScope!==false){
       // A deliberate game-mode/session boundary is not a quality downgrade.
       // Keep all non-solo modes on their original visuals and reject late loads.
+      this.ordinaryTextureSources.clear();
       const id=this.neutralDetailReservation.endScope();
       if(id!==null&&this.actors.get(id)?.neutralDetail)this.remove(id);
       const url=this.neutralDetailReservation.selectedProfile()?.asset.url;
@@ -317,7 +325,7 @@ export class SharedHumans {
     if(this.dead)return;this.dead=true;this.queue=[];for(const abort of this.aborts)abort.abort();this.aborts.clear();
     for(const id of [...this.actors.keys()])this.remove(id);
     this.held.dispose();this.sourceMaterials.forEach(release=>release());this.sourceMaterials.clear();
-    for(const g of this.sources.values())disposeResources(g.scene);this.sources.clear();
+    for(const g of this.sources.values())disposeResources(g.scene);this.sources.clear();this.ordinaryTextureSources.clear();
     for(const m of this.signs.values()){m.map?.dispose();m.dispose();}this.signs.clear();this.failed.clear();this.requested.clear();this.loader.dispose();this.group.removeFromParent();
   }
 }
