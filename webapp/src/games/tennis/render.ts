@@ -29,6 +29,7 @@ import { drillTarget } from './career';
 import { BallVisualMotion, visibleBallFloor } from './ballVisualMotion';
 import { placeHeldServeBall } from './heldServeBall';
 import { createTennisBall } from './ballFelt';
+import { createTennisNetWeave } from './netWeave';
 
 export const decode = (data: string) =>
   Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
@@ -317,33 +318,7 @@ export class TennisRenderer {
       const p = box(0.12, 1.14, 0.12, 0x152129, x, 0.57, 0);
       p.castShadow = true;
     }
-    // Every strand follows the tape. A flat top row would poke through its
-    // centre and a dense opaque grid hides the incoming ball on small screens.
-    const netPts: number[] = [];
-    const strand=(x:number,ratio:number)=>
-      .055 + (.84 + .12 * (x/5.6)**2)*ratio;
-    for (let col=0;col<=100;col++) {
-      const x=col*.112-5.6;
-      netPts.push(x,.055,0,x,strand(x,1),0);
-    }
-    for(let row=0;row<10;row++){
-      for(let col=0;col<20;col++){
-        const x=col*.56-5.6;
-        netPts.push(x,strand(x,row/10),0,x+.56,strand(x+.56,row/10),0);
-      }
-    }
-    const ng = new THREE.BufferGeometry();
-    ng.setAttribute('position', new THREE.Float32BufferAttribute(netPts, 3));
-    const net = new THREE.LineSegments(
-      ng,
-      new THREE.LineBasicMaterial({
-        color: 0x04101e,
-        transparent: true,
-        depthWrite: false,
-        opacity: .41
-      })
-    );
-    this.root.add(net);
+    this.root.add(createTennisNetWeave(this.renderer instanceof THREE.WebGLRenderer));
     const tape = new THREE.CatmullRomCurve3([
       new THREE.Vector3(-5.65, 1.05, 0),
       new THREE.Vector3(0, 0.93, 0),
