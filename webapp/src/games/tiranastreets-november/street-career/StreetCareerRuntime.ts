@@ -252,6 +252,9 @@ export class StreetCareerRuntime {
     this.audio.volume = this.settings.volume;
     this.audio.enabled = this.settings.volume > 0;
     this.renderer = new StreetRenderer(root);
+    // High graphics can reserve a source on the first active frame. Restore
+    // the user's visual preference before that frame, without starting a load.
+    if(!storyPreview&&!royalePreview)this.renderer.humans.setNeutralDetailPreference(this.settings.neutralDetailPreference);
     this.renderer.settings = this.settings;
     this.renderer.vehicleView = this.settings.drivingView;
     this.renderer.setQuality(this.settings.quality);
@@ -540,6 +543,8 @@ export class StreetCareerRuntime {
     if (this.simulation.body.resting && patch.walkingView && patch.walkingView !== this.settings.walkingView)
       this.simulation.body.resting = false;
     this.settings = loadSettings({getItem:()=>JSON.stringify({...this.settings,...patch})});
+    if (!this.storyPreview&&!this.royalePreview&&Object.hasOwn(patch,'neutralDetailPreference'))
+      this.renderer.humans.setNeutralDetailPreference(this.settings.neutralDetailPreference);
     if (patch.quality) this.renderer.setQuality(this.settings.quality);
     this.renderer.targetFps = this.settings.targetFps;
     this.renderer.settings = this.settings;
