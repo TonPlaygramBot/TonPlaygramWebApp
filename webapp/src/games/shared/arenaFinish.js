@@ -61,7 +61,7 @@ export function arenaFinish(T, tableSize) {
   const fabricReady={value:0};
   return {
     celebration,
-    dispose(){retired=true;fabricReady.value=0;seatFabric?.dispose();seatFabric=null;},
+    dispose(){if(retired)return;retired=true;fabricReady.value=0;seatFabric?.dispose();seatFabric=null;},
     floor(map) {
       if(!map)return new T.MeshBasicMaterial({toneMapped:false,fog:false,color:0x172335});
       return new T.ShaderMaterial({
@@ -74,7 +74,7 @@ export function arenaFinish(T, tableSize) {
       const material=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,map,toneMapped:false,fog:false});
       if(premium){
         seatFabric=new T.TextureLoader().load('/assets/arena/seat-fabric084-packed-v1.png',texture=>{
-          if(retired){texture.dispose();return;}
+          if(retired)return;
           fabricReady.value=1;
         },undefined,()=>{});
         seatFabric.wrapS=seatFabric.wrapT=T.RepeatWrapping;
