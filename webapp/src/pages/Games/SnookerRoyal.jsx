@@ -26749,6 +26749,8 @@ const shotPowerRef = useRef(0);
 
       <div
         ref={leftControlsRef}
+        inert={(replayActive) ? '' : undefined}
+        aria-hidden={(replayActive) ? true : undefined}
         className={`pointer-events-none absolute z-50 flex flex-col gap-2.5 ${replayActive ? 'opacity-0' : 'opacity-100'} transition-opacity duration-200`}
         style={{
           right: `${rightHudShiftPx}px`,
