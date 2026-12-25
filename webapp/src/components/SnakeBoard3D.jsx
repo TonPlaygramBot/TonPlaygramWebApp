@@ -1,3 +1,6 @@
+import { findSnakePhysicalLayout } from '../../../lib/snakePhysicalLayoutCatalog.mjs';
+import { physicalSnakeRoutePoints } from '../games/snake/physicalRouteData.mjs';
+import { snakeTreadLink } from '../utils/snakeTreadLink.mjs';
 import { bindDiceBoardGestures, zoomDiceBoard, recenterDiceBoardYaw } from '../utils/diceBoardGestures.mjs';
 import { acquireBoardSurfaceFinish, releaseBoardSurfaceFinish } from '../utils/boardSurfaceFinish.js';
 import { colorChessTokenMaterial, loadChessBattleRoyalTokenPieces } from '../utils/ludoChessPieces.ts';
@@ -673,7 +676,7 @@ function buildSpiralGrid(size) {
   return cells;
 }
 
-function createPreciseSnakeTiles(scale = 1) {
+function createPreciseSnakeTiles(scale = 1, physicalApex = false) {
   const center = 3;
   const spiral = buildSpiralGrid(7).slice(0, 48);
   const startColor = new THREE.Color('#22c55e');
@@ -738,6 +741,7 @@ function createPreciseSnakeTiles(scale = 1) {
   });
   preciseTiles.push({
     id: 49,
+    ...(physicalApex ? { width: 0.061 } : {}),
     x: -outwardSpread * 0.54 * scale,
     z: 0,
     y: (2.46 + LEVEL_TWO_TILE_VERTICAL_OFFSET) * scale,
@@ -1048,6 +1052,39 @@ function scaleChessPieceToToken(piece, targetHeight) {
   piece.position.x -= center.x;
   piece.position.z -= center.z;
   piece.position.y -= scaledBox.min.y;
+}
+
+// The physical-layout bank was validated with the largest procedural pawn
+// radius. Verify the actual loaded mesh vertices at the same game scale before
+// admitting any authored piece set to that renderer.
+const collectorPawnFitCache = new WeakMap();
+function collectorPawnFits(prototype) {
+  if (!prototype) return true; // Existing procedural fallback is validated.
+  if (collectorPawnFitCache.has(prototype)) return collectorPawnFitCache.get(prototype);
+  const piece = prototype.clone(true);
+  scaleChessPieceToToken(piece, TOKEN_HEIGHT * CHESS_TOKEN_HEIGHT_SCALE);
+  piece.updateMatrixWorld(true);
+  const vertex = new THREE.Vector3();
+  let valid = true;
+  let count = 0;
+  const maxRadius = TOKEN_RADIUS * 1.65 + 1e-6;
+  piece.traverse(object => {
+    if (!valid || !object.isMesh) return;
+    const positions = object.geometry?.attributes?.position;
+    if (!positions || object.isSkinnedMesh || object.morphTargetInfluences?.some(value => value !== 0)) {
+      valid = false;
+      return;
+    }
+    for (let index = 0; index < positions.count; index++) {
+      vertex.fromBufferAttribute(positions,index).applyMatrix4(object.matrixWorld);
+      count++;
+      if (!Number.isFinite(vertex.lengthSq()) || Math.hypot(vertex.x,vertex.z) > maxRadius ||
+          vertex.y < -1e-6 || vertex.y > TOKEN_HEIGHT + 1e-6) { valid = false; break; }
+    }
+  });
+  valid = valid && count > 0;
+  collectorPawnFitCache.set(prototype, valid);
+  return valid;
 }
 
 function makeHeadMaterial(preset) {
@@ -2841,8 +2878,8 @@ function buildArena(
     async select() {
       if (!supportsDetailedOpponent || !classicEntry || !opponentAppearance?.canSwap?.() ||
           detailedLoader.used() || detailedLoader.pending()) return;
-      const saver = typeof navigator !== 'undefined' &&
-        (navigator.connection?.saveData === true || (navigator.deviceMemory && navigator.deviceMemory < 4));
+      const saver = typeof window !== 'undefined' &&
+        (window.navigator?.connection?.saveData === true || (window.navigator?.deviceMemory && window.navigator.deviceMemory < 4));
       if (saver) { reportOpponent('saver'); return; }
       reportOpponent('loading');
       let root = await detailedLoader.load({manualHigh:true,solo:true,saver:false});
@@ -3292,6 +3329,886 @@ function buildSnakeBoard(
   };
 }
 
+
+// Collision-validated versioned layouts are a separate rendering path.
+// Unknown legacy layouts retain the original appearance and route geometry.
+const COLLECTOR_PYRAMID_CONCRETE_SHADOW = new THREE.Color('#dfcfb1');
+const COLLECTOR_PYRAMID_CONCRETE_ACCENT = new THREE.Color('#d7c5a4');
+const COLLECTOR_PYRAMID_CONCRETE_BASE = new THREE.Color('#c4b294');
+const COLLECTOR_PYRAMID_WALL_LIGHT = new THREE.Color('#e9ddc6');
+const COLLECTOR_PYRAMID_WALL_DARK = new THREE.Color('#d7c8ad');
+const COLLECTOR_PYRAMID_WALL_ACCENT = new THREE.Color('#a89e8a');
+const COLLECTOR_SPIRAL_PATH_COLOR = new THREE.Color('#b39a65');
+const COLLECTOR_SPIRAL_PATH_EMISSIVE = new THREE.Color('#211b10');
+const COLLECTOR_REFERENCE_COLORS = Object.freeze([
+  new THREE.Color('#d9cfb6'),
+  new THREE.Color('#a9b6a1'),
+  new THREE.Color('#eee5d0'),
+  new THREE.Color('#c3b69b')
+]);
+
+function drawCollectorTileLabel(canvas, number, kind) {
+  const size = canvas.width;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, size, size);
+
+  const text = String(number);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const radius = size * 0.44;
+  const ring = ctx.createLinearGradient(size * 0.18, size * 0.18, size * 0.82, size * 0.82);
+  ring.addColorStop(0, '#f8e5b9');
+  ring.addColorStop(0.55, '#b8a170');
+  ring.addColorStop(1, '#726038');
+  ctx.beginPath();
+  ctx.arc(size / 2, size / 2, radius, 0, Math.PI * 2);
+  const enamel = ctx.createRadialGradient(size * 0.36, size * 0.26, size * 0.04, size * 0.5, size * 0.5, radius);
+  enamel.addColorStop(0, '#303838');
+  enamel.addColorStop(0.55, '#1e2929');
+  enamel.addColorStop(1, '#101716');
+  ctx.fillStyle = enamel;
+  ctx.fill();
+  ctx.lineWidth = size * 0.025;
+  ctx.strokeStyle = ring;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(size / 2, size / 2, radius - size * 0.023, 0, Math.PI * 2);
+  ctx.lineWidth = size * 0.005;
+  ctx.strokeStyle = 'rgba(240,217,174,0.35)';
+  ctx.stroke();
+
+  ctx.font = `800 ${size * 0.54}px 'Inter', 'Segoe UI', sans-serif`;
+  ctx.lineWidth = size * 0.075;
+  ctx.strokeStyle = 'rgba(2,6,23,0.9)';
+  ctx.strokeText(text, size / 2, size / 2);
+  ctx.fillStyle = '#fff3d6';
+  ctx.fillText(text, size / 2, size / 2);
+  paintSnakeBadge(ctx, size, kind);
+}
+
+function createCollectorTileLabel(number, tileWidth) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 256;
+  drawCollectorTileLabel(canvas, number, 'tile');
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.anisotropy = 8;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const material = new THREE.MeshBasicMaterial({
+    map: texture,
+    transparent: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1
+  });
+  const planeSize = TILE_SIZE * 0.68;
+  const planeWidth = tileWidth ? Math.min(planeSize,tileWidth * .92) : planeSize;
+  const planeDepth = tileWidth ? Math.min(planeSize,tileWidth * 1.35) : planeSize;
+  const geometry = new THREE.PlaneGeometry(planeWidth, planeDepth);
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.renderOrder = 10;
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.userData = { texture, geometry, number, kind: 'tile' };
+  return mesh;
+}
+
+function updateCollectorSnakeBoardLabels(labelGroup, guides) {
+  for (const { userData } of labelGroup.children) {
+    const { number, texture } = userData;
+    const kind = guides.get(number)?.kind ?? 'tile';
+    if (kind === userData.kind) continue;
+    drawCollectorTileLabel(texture.image, number, kind);
+    texture.needsUpdate = true;
+    userData.kind = kind;
+  }
+}
+
+function createCollectorTileMaterialSet(baseColor, palette = {}, normalMap = null) {
+  const topBlend = Number.isFinite(palette.topBlend) ? palette.topBlend : 0.08;
+  const topColor = palette.topColor
+    ? toThreeColor(palette.topColor, baseColor)
+    : baseColor.clone().lerp(new THREE.Color(0xffffff), topBlend);
+  const sideBase = toThreeColor(palette.side, TILE_SIDE_COLOR);
+  const bottomBase = toThreeColor(palette.bottom, TILE_BOTTOM_COLOR);
+  const sideColor = sideBase.clone().lerp(topColor.clone(), Number.isFinite(palette.sideBlend) ? palette.sideBlend : 0.35);
+  const bottomColor = bottomBase
+    .clone()
+    .lerp(topColor.clone(), Number.isFinite(palette.bottomBlend) ? palette.bottomBlend : 0.2);
+
+  const topMaterial = new THREE.MeshPhysicalMaterial({
+    color: topColor,
+    roughness: Number.isFinite(palette.topRoughness) ? palette.topRoughness : 0.39,
+    metalness: Number.isFinite(palette.topMetalness) ? palette.topMetalness : 0.08,
+    clearcoat: Number.isFinite(palette.topClearcoat) ? palette.topClearcoat : 0.2,
+    clearcoatRoughness: Number.isFinite(palette.topClearcoatRoughness) ? palette.topClearcoatRoughness : 0.42,
+    normalMap,
+    normalScale: new THREE.Vector2(0.42, 0.42),
+    emissive: toThreeColor(palette.topEmissive, 0x101321),
+    emissiveIntensity: Number.isFinite(palette.topEmissiveIntensity) ? palette.topEmissiveIntensity : 0.28,
+    envMapIntensity: Number.isFinite(palette.topEnvMapIntensity) ? palette.topEnvMapIntensity : 0.82
+  });
+  topMaterial.shadowSide = THREE.DoubleSide;
+
+  const sideMaterial = new THREE.MeshStandardMaterial({
+    color: sideColor,
+    roughness: Number.isFinite(palette.sideRoughness) ? palette.sideRoughness : 0.68,
+    metalness: Number.isFinite(palette.sideMetalness) ? palette.sideMetalness : 0.04,
+    normalMap,
+    normalScale: new THREE.Vector2(0.45, 0.45),
+    emissive: toThreeColor(palette.sideEmissive, 0x080c18),
+    emissiveIntensity: Number.isFinite(palette.sideEmissiveIntensity) ? palette.sideEmissiveIntensity : 0.14,
+    envMapIntensity: Number.isFinite(palette.sideEnvMapIntensity) ? palette.sideEnvMapIntensity : 0.32
+  });
+  sideMaterial.shadowSide = THREE.FrontSide;
+
+  const bottomMaterial = new THREE.MeshStandardMaterial({
+    color: bottomColor,
+    roughness: Number.isFinite(palette.bottomRoughness) ? palette.bottomRoughness : 0.7,
+    metalness: Number.isFinite(palette.bottomMetalness) ? palette.bottomMetalness : 0.08,
+    emissive: toThreeColor(palette.bottomEmissive, 0x05070e),
+    emissiveIntensity: Number.isFinite(palette.bottomEmissiveIntensity) ? palette.bottomEmissiveIntensity : 0.1,
+    envMapIntensity: Number.isFinite(palette.bottomEnvMapIntensity) ? palette.bottomEnvMapIntensity : 0.24
+  });
+
+  return {
+    materials: [sideMaterial, sideMaterial, topMaterial, bottomMaterial, sideMaterial, sideMaterial],
+    topMaterial,
+    sideMaterial,
+    bottomMaterial
+  };
+}
+
+
+function createTravertineSurface() {
+  const size = 256, height = 128, data = new Uint8Array(size * height * 4);
+  const fract = n => n - Math.floor(n);
+  const noise = (x,y) => fract(Math.sin(x * 127.1 + y * 311.7) * 43758.5453);
+  for (let y = 0; y < height; y++) for (let x = 0; x < size; x++) {
+    const u=x/size, v=y/height;
+    const value=Math.round(231 + 8*Math.sin(v*19+u*3) + 4*Math.sin(v*46-u*4) - (noise(x,y)>.98?18:0) + 5*(noise(x,y)-.5));
+    const i=(y*size+x)*4;
+    data[i]=value;data[i+1]=Math.round(value*.98);data[i+2]=Math.round(value*.94);data[i+3]=255;
+  }
+  const map=new THREE.DataTexture(data,size,height,THREE.RGBAFormat);
+  map.colorSpace=THREE.SRGBColorSpace;
+  map.magFilter=THREE.LinearFilter;map.minFilter=THREE.LinearMipmapLinearFilter;map.generateMipmaps=true;
+  map.wrapS=map.wrapT=THREE.RepeatWrapping;map.anisotropy=4;map.needsUpdate=true;
+  return map;
+}
+
+
+function buildCollectorSnakeBoard(
+  boardGroup,
+  boardLookTarget,
+  renderer,
+  disposeHandlers = [],
+  onTargetChange = null,
+  appearanceOptions = {}
+) {
+  const boardRoot = new THREE.Group();
+  boardGroup.add(boardRoot);
+  const { normalMap } = acquireBoardSurfaceFinish(boardRoot);
+  const stoneMap = createTravertineSurface();
+  disposeHandlers.push(() => stoneMap.dispose());
+  disposeHandlers.push(() => releaseBoardSurfaceFinish(boardRoot));
+
+  const boardRotationRoot = new THREE.Group();
+  boardRoot.add(boardRotationRoot);
+
+  const boardStaticRoot = new THREE.Group();
+  boardRoot.add(boardStaticRoot);
+
+  const platformGroup = new THREE.Group();
+  boardRotationRoot.add(platformGroup);
+
+  const tileGroup = new THREE.Group();
+  boardRotationRoot.add(tileGroup);
+
+  const requestedBoardTheme = appearanceOptions.board ?? {};
+  const boardTheme = requestedBoardTheme.spiralReference ? {...requestedBoardTheme, side:'#ada392', bottom:'#827761', topRoughness:.45, topMetalness:.025, topClearcoat:.26, topClearcoatRoughness:.35, sideBlend:.46, sideRoughness:.58, sideMetalness:.025} : requestedBoardTheme;
+  const snakeTheme = appearanceOptions.snakeSkin ?? {};
+  const diceTheme = appearanceOptions.dice ?? {};
+  const highlightColors = createHighlightColors(boardTheme);
+  const useReferenceSpiral = boardTheme.spiralReference === true;
+
+  const tileMeshes = new Map();
+  const indexToPosition = new Map();
+  const preciseBoardScale = PRECISE_BOARD_SCALE;
+  const tileHeight = 0.26 * preciseBoardScale;
+
+  const labelGroup = new THREE.Group();
+  boardRotationRoot.add(labelGroup);
+
+  const platformMeshes = [];
+  const railingInfos = [];
+  const addLayer = (sizeX, sizeY, sizeZ, y, color) => {
+    const layerColor = toThreeColor(color, COLLECTOR_PYRAMID_CONCRETE_SHADOW);
+    const mesh = new THREE.Mesh(
+      new THREE.BoxGeometry(sizeX, sizeY, sizeZ),
+      new THREE.MeshStandardMaterial({
+        color: layerColor,
+        roughness: 0.77,
+        metalness: 0,
+        map: stoneMap,
+        bumpMap: stoneMap,
+        bumpScale: 0.00035,
+        emissive: layerColor.clone().lerp(COLLECTOR_PYRAMID_WALL_ACCENT, 0.32),
+        emissiveIntensity: 0.025,
+        envMapIntensity: 0.38
+      })
+    );
+    mesh.position.y = y;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    platformGroup.add(mesh);
+    platformMeshes.push(mesh);
+    return mesh;
+  };
+
+  const preciseTiles = createPreciseSnakeTiles(preciseBoardScale,true);
+  const levelBounds = [
+    { minX: Number.POSITIVE_INFINITY, maxX: Number.NEGATIVE_INFINITY, minZ: Number.POSITIVE_INFINITY, maxZ: Number.NEGATIVE_INFINITY },
+    { minX: Number.POSITIVE_INFINITY, maxX: Number.NEGATIVE_INFINITY, minZ: Number.POSITIVE_INFINITY, maxZ: Number.NEGATIVE_INFINITY },
+    { minX: Number.POSITIVE_INFINITY, maxX: Number.NEGATIVE_INFINITY, minZ: Number.POSITIVE_INFINITY, maxZ: Number.NEGATIVE_INFINITY }
+  ];
+  const levelMargins = [TILE_SIZE * 0.44, TILE_SIZE * 0.4, TILE_SIZE * 0.36];
+  preciseTiles.forEach((tileSpec) => {
+    const level = getTileLevelById(tileSpec.id);
+    const half = tileSpec.size / 2;
+    const halfX = (tileSpec.width ?? tileSpec.size) / 2;
+    const bounds = levelBounds[level];
+    bounds.minX = Math.min(bounds.minX, tileSpec.x - halfX);
+    bounds.maxX = Math.max(bounds.maxX, tileSpec.x + halfX);
+    bounds.minZ = Math.min(bounds.minZ, tileSpec.z - half);
+    bounds.maxZ = Math.max(bounds.maxZ, tileSpec.z + half);
+  });
+  const levelDimensions = levelBounds.map((bounds, index) => {
+    if (!Number.isFinite(bounds.minX) || !Number.isFinite(bounds.maxX) || !Number.isFinite(bounds.minZ) || !Number.isFinite(bounds.maxZ)) {
+      return {
+        sizeX: 10.2 * preciseBoardScale,
+        sizeZ: 10.2 * preciseBoardScale,
+        halfX: (10.2 * preciseBoardScale) / 2,
+        halfZ: (10.2 * preciseBoardScale) / 2
+      };
+    }
+    const margin = levelMargins[index] ?? TILE_SIZE * 0.7;
+    const sizeX = Math.max(TILE_SIZE * 3.6, bounds.maxX - bounds.minX + margin * 2);
+    const sizeZ = Math.max(TILE_SIZE * 3.6, bounds.maxZ - bounds.minZ + margin * 2);
+    return {
+      sizeX,
+      sizeZ,
+      halfX: sizeX / 2,
+      halfZ: sizeZ / 2
+    };
+  });
+
+  addLayer(
+    levelDimensions[0].sizeX * 1.03,
+    0.42 * preciseBoardScale,
+    levelDimensions[0].sizeZ * 1.03,
+    -BASE_DEPTH + 0.21 * preciseBoardScale,
+    COLLECTOR_PYRAMID_CONCRETE_BASE
+  );
+  addLayer(levelDimensions[0].sizeX, 0.24 * preciseBoardScale, levelDimensions[0].sizeZ, -0.05 * preciseBoardScale, COLLECTOR_PYRAMID_WALL_DARK);
+  // Join the tiers at their exact elevations. A tile's rising tread has
+  // its own riser, so the spiral stays supported from every camera angle.
+  const floors = [0.07, 0.88 + LEVEL_ONE_TILE_VERTICAL_OFFSET, 1.66 + LEVEL_TWO_TILE_VERTICAL_OFFSET,
+    2.46 + LEVEL_TWO_TILE_VERTICAL_OFFSET - 0.13].map(y => y * preciseBoardScale);
+  const tier = (level, width, depth, color) => addLayer(
+    width * UPPER_FLOOR_SIDE_SCALE, floors[level] - floors[level - 1], depth * UPPER_FLOOR_SIDE_SCALE,
+    (floors[level] + floors[level - 1]) / 2, color
+  );
+  tier(1, levelDimensions[1].sizeX, levelDimensions[1].sizeZ, COLLECTOR_PYRAMID_CONCRETE_SHADOW);
+  tier(2, levelDimensions[2].sizeX, levelDimensions[2].sizeZ, COLLECTOR_PYRAMID_WALL_LIGHT);
+  tier(3, 0.25 / UPPER_FLOOR_SIDE_SCALE, levelDimensions[2].sizeZ * 0.44, COLLECTOR_PYRAMID_CONCRETE_ACCENT);
+  const spiralPathMaterial = new THREE.MeshStandardMaterial({
+    color: COLLECTOR_SPIRAL_PATH_COLOR,
+    roughness: 0.38,
+    metalness: 0.62,
+    emissive: COLLECTOR_SPIRAL_PATH_EMISSIVE,
+    emissiveIntensity: 0.06
+  });
+  const milestoneRingMaterial = new THREE.MeshStandardMaterial({
+    color: MILESTONE_RING_COLOR,
+    roughness: 0.24,
+    metalness: 0.5,
+    emissive: new THREE.Color('#f59e0b'),
+    emissiveIntensity: 0.18
+  });
+  platformMeshes.push({ material: spiralPathMaterial }, { material: milestoneRingMaterial });
+
+  preciseTiles.forEach((tileSpec) => {
+    const baseColor = useReferenceSpiral
+      ? COLLECTOR_REFERENCE_COLORS[(tileSpec.id - 1) % COLLECTOR_REFERENCE_COLORS.length]
+      : new THREE.Color(tileSpec.color);
+    const materialSet = createCollectorTileMaterialSet(baseColor, boardTheme, normalMap);
+    const baseY = floors[tileSpec.id >= 49 ? 3 : getTileLevelById(tileSpec.id)];
+    const treadY = tileSpec.y + tileHeight / 2;
+    const tileGeo = makeRoundedBoxGeometry(
+      tileSpec.width ?? tileSpec.size,
+      treadY - baseY,
+      tileSpec.size,
+      Math.min(tileSpec.size, tileHeight) * 0.12,
+      5
+    );
+    const tile = new THREE.Mesh(tileGeo, materialSet.materials);
+    tile.position.set(tileSpec.x, (treadY + baseY) / 2, tileSpec.z);
+    tile.castShadow = true;
+    tile.receiveShadow = true;
+    tile.userData.index = tileSpec.id;
+    tile.userData.topMaterial = materialSet.topMaterial;
+    tile.userData.sideMaterial = materialSet.sideMaterial;
+    tile.userData.bottomMaterial = materialSet.bottomMaterial;
+    tile.userData.baseColor = materialSet.topMaterial.color.clone();
+    tileGroup.add(tile);
+    tileMeshes.set(tileSpec.id, tile);
+    const topPosition = new THREE.Vector3(tileSpec.x, tileSpec.y + tileHeight / 2, tileSpec.z);
+    indexToPosition.set(tileSpec.id, topPosition);
+
+    const label = createCollectorTileLabel(tileSpec.id, tileSpec.width);
+    label.position.set(tileSpec.x, topPosition.y + TILE_LABEL_OFFSET, tileSpec.z);
+    labelGroup.add(label);
+  });
+
+  for (let tileId = 1; tileId < TOTAL_BOARD_TILES; tileId += 1) {
+    const from = indexToPosition.get(tileId);
+    const to = indexToPosition.get(tileId + 1);
+    if (!from || !to) continue;
+    const width = TILE_SIZE * 0.12, thickness = tileHeight * 0.08;
+    const link = snakeTreadLink(from, to, preciseTiles[tileId - 1].size, preciseTiles[tileId].size, width, thickness);
+    if (!link) continue;
+    const a = new THREE.Vector3(link.start.x, link.start.y, link.start.z);
+    const z = new THREE.Vector3(link.side.x, link.side.y, link.side.z);
+    const e = new THREE.Vector3(link.end.x, link.end.y, link.end.z);
+    const delta = e.clone().sub(a);
+    const x = delta.clone().normalize();
+    const y = new THREE.Vector3().crossVectors(z, x);
+    const connector = new THREE.Mesh(
+      new THREE.BoxGeometry(delta.length(), thickness, width),
+      spiralPathMaterial
+    );
+    connector.position.copy(a).lerp(e, 0.5);
+    connector.position.y += TILE_LABEL_OFFSET * 0.7;
+    connector.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
+    connector.castShadow = false;
+    connector.receiveShadow = true;
+    connector.renderOrder = 4;
+    tileGroup.add(connector);
+    platformMeshes.push(connector);
+  }
+
+  preciseTiles.forEach((tileSpec) => {
+    if (tileSpec.id % 5 !== 0 && tileSpec.id !== 1 && tileSpec.id !== TOTAL_BOARD_TILES) return;
+    const topPosition = indexToPosition.get(tileSpec.id);
+    if (!topPosition) return;
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(tileSpec.size * 0.36, tileHeight * 0.025, 8, 36),
+      milestoneRingMaterial
+    );
+    ring.position.set(tileSpec.x, topPosition.y + TILE_LABEL_OFFSET * 1.4, tileSpec.z);
+    ring.rotation.x = -Math.PI / 2;
+    ring.castShadow = false;
+    ring.receiveShadow = true;
+    ring.renderOrder = 6;
+    tileGroup.add(ring);
+    platformMeshes.push(ring);
+  });
+
+  const levelPlacements = [
+    { tileTopY: 0.07 * preciseBoardScale + tileHeight },
+    { tileTopY: (0.88 + LEVEL_ONE_TILE_VERTICAL_OFFSET) * preciseBoardScale + tileHeight },
+    { tileTopY: (1.66 + LEVEL_TWO_TILE_VERTICAL_OFFSET) * preciseBoardScale + tileHeight }
+  ];
+  railingInfos.push(
+    {
+      halfSize: Math.max(levelDimensions[0].halfX, levelDimensions[0].halfZ),
+      topY: -0.15 * preciseBoardScale,
+      gapWidth: RAIL_GAP_WIDTH,
+      walkwayCenter: 0,
+      levelIndex: 0
+    },
+    {
+      halfSize: Math.max(levelDimensions[1].halfX, levelDimensions[1].halfZ),
+      topY: (0.07 + LEVEL_ONE_TILE_VERTICAL_OFFSET) * preciseBoardScale,
+      gapWidth: RAIL_GAP_WIDTH,
+      walkwayCenter: 0,
+      levelIndex: 1
+    },
+    {
+      halfSize: Math.max(levelDimensions[2].halfX, levelDimensions[2].halfZ),
+      topY: (0.88 + LEVEL_TWO_TILE_VERTICAL_OFFSET) * preciseBoardScale,
+      gapWidth: RAIL_GAP_WIDTH,
+      walkwayCenter: 0,
+      levelIndex: 2
+    }
+  );
+
+  if (SHOW_BOARD_RAILS) {
+    railingInfos.forEach(({ halfSize, topY, gapWidth, walkwayCenter, levelIndex }) => {
+      const startIndex = LEVEL_START_INDICES[levelIndex] ?? 1;
+      const startPos = indexToPosition.get(startIndex);
+      const entryConfig = getRailingEntryConfig(levelIndex, indexToPosition);
+      let gapCenter;
+      if (entryConfig.center != null) {
+        gapCenter = entryConfig.center;
+      } else if (startPos) {
+        gapCenter = entryConfig.axis === 'z' ? startPos.z : startPos.x;
+      } else {
+        gapCenter = entryConfig.axis === 'z' ? 0 : walkwayCenter;
+      }
+      addChromeRailings(
+        platformGroup,
+        {
+          halfSize,
+          topY,
+          railHeight: RAIL_HEIGHT,
+          gapWidth,
+          gapCenter,
+          entrySide: entryConfig.side,
+          addNet: levelIndex > 0
+        },
+        platformMeshes
+      );
+    });
+  }
+
+  const baseHalf = Math.max(levelDimensions[0].halfX, levelDimensions[0].halfZ);
+  const baseStart = new THREE.Vector3(
+    -baseHalf - TILE_SIZE * 0.8,
+    levelPlacements[0].tileTopY,
+    -baseHalf - TILE_SIZE * 0.6
+  );
+  const apexTop = levelPlacements[levelPlacements.length - 1]?.tileTopY ?? levelPlacements[0].tileTopY;
+
+  const serpentineIndexToXZ = (index) => {
+    if (index < 1) {
+      return baseStart.clone();
+    }
+    if (indexToPosition.has(index)) {
+      return indexToPosition.get(index).clone();
+    }
+    const clamped = Math.min(TOTAL_BOARD_TILES, Math.max(1, Math.floor(index)));
+    const fallback = indexToPosition.get(clamped);
+    if (fallback) return fallback.clone();
+    return new THREE.Vector3(0, apexTop, 0);
+  };
+
+  const laddersGroup = new THREE.Group();
+  boardRotationRoot.add(laddersGroup);
+
+  const snakesGroup = new THREE.Group();
+  boardRotationRoot.add(snakesGroup);
+
+  const boardTokensGroup = new THREE.Group();
+  boardRotationRoot.add(boardTokensGroup);
+
+  const reserveTokensGroup = new THREE.Group();
+  boardStaticRoot.add(reserveTokensGroup);
+
+  const diceGroup = new THREE.Group();
+  const baseLevelTop = levelPlacements[0].tileTopY;
+  const diceBaseY = baseLevelTop + DICE_SIZE * 0.5 + TILE_SIZE * 0.02;
+  const diceAnchorZ =
+    baseHalf +
+    DICE_THROW_LANDING_MARGIN +
+    DICE_RETREAT_EXTRA +
+    DICE_SIZE * 0.5 +
+    DICE_PLAYER_EXTRA_OFFSET;
+  const diceSpacing = DICE_SIZE * 1.35;
+  const diceSet = [];
+  for (let i = 0; i < MAX_DICE; i += 1) {
+    const die = makeDice(diceTheme);
+    die.visible = true;
+    const offsetX = (i - (MAX_DICE - 1) / 2) * diceSpacing;
+    die.position.set(offsetX, diceBaseY, diceAnchorZ);
+    diceGroup.add(die);
+    diceSet.push(die);
+  }
+  boardStaticRoot.add(diceGroup);
+
+  disposeHandlers.push(() => {
+    platformMeshes.forEach((mesh) => {
+      mesh.geometry?.dispose?.();
+      if (Array.isArray(mesh.material)) {
+        const uniqueMaterials = new Set(mesh.material);
+        uniqueMaterials.forEach((mat) => mat?.dispose?.());
+      } else {
+        mesh.material?.dispose?.();
+      }
+    });
+  });
+
+  disposeHandlers.push(() => {
+    labelGroup.children.forEach((sprite) => {
+      if (sprite.material?.map) sprite.material.map.dispose();
+      sprite.material?.dispose?.();
+      sprite.geometry?.dispose?.();
+    });
+  });
+
+  if (boardLookTarget) {
+    boardGroup.updateMatrixWorld(true);
+    const bounds = new THREE.Box3().setFromObject(boardRotationRoot);
+    const center = new THREE.Vector3();
+    bounds.getCenter(center);
+    const targetY = Number.isFinite(boardLookTarget.y) ? boardLookTarget.y : center.y;
+    center.y = targetY;
+    boardLookTarget.copy(center);
+    onTargetChange?.();
+  }
+
+  return {
+    root: boardRoot,
+    physicalLayout: true,
+    rotationRoot: boardRotationRoot,
+    staticRoot: boardStaticRoot,
+    platformGroup,
+    tileMeshes,
+    indexToPosition,
+    laddersGroup,
+    snakesGroup,
+    boardTokensGroup,
+    reserveTokensGroup,
+    serpentineIndexToXZ,
+    potGroup: null,
+    labelGroup,
+    diceGroup,
+    diceSet,
+    diceBaseY,
+    diceAnchorZ,
+    baseLevelTop,
+    highlightColors,
+    tokenPrototypes: null
+  };
+}
+
+
+function makeCollectorRailTexture(theme = {}) {
+  const woodLight=theme.woodLight ?? '#bd9b6d', woodDark=theme.woodDark ?? '#806646';
+  const c=document.createElement('canvas'); c.width=128;c.height=64;
+  const ctx=c.getContext('2d');const g=ctx.createLinearGradient(0,0,0,64);
+  g.addColorStop(0,woodDark);g.addColorStop(.27,woodLight);g.addColorStop(.7,woodLight);g.addColorStop(1,woodDark);
+  ctx.fillStyle=g;ctx.fillRect(0,0,128,64);
+  for(let row=0;row<28;row++){
+    const y=row*2.4, phase=row*1.73;
+    ctx.beginPath();for(let x=0;x<=128;x+=4){const z=y+Math.sin(x*.073+phase)*.65;if(x===0)ctx.moveTo(x,z);else ctx.lineTo(x,z);}
+    ctx.lineWidth=row%5===0?1.1:.45;ctx.strokeStyle=row%3===0?'rgba(24,13,6,.32)':'rgba(255,235,193,.12)';ctx.stroke();
+  }
+  const tex=new THREE.CanvasTexture(c);tex.wrapS=tex.wrapT=THREE.RepeatWrapping;tex.repeat.set(6,1);tex.colorSpace=THREE.SRGBColorSpace;return tex;
+}
+function makeCurvedLadderRail(curve, radius) {
+  const longitudinal=64,radial=8,geo=new THREE.TubeGeometry(curve,longitudinal,radius,radial,false);
+  const pos=geo.attributes.position,v=new THREE.Vector3();
+  for(let i=0;i<=longitudinal;i++){
+    const center=curve.getPointAt(i/longitudinal);
+    for(let j=0;j<=radial;j++){
+      const theta=j/radial*Math.PI*2,scale=.70/Math.max(Math.abs(Math.cos(theta)),Math.abs(Math.sin(theta)));
+      const k=i*(radial+1)+j;v.fromBufferAttribute(pos,k).sub(center).multiplyScalar(scale).add(center);
+      pos.setXYZ(k,v.x,v.y,v.z);
+    }
+  }
+  pos.needsUpdate=true;geo.computeVertexNormals();return geo;
+}
+
+
+function makeCollectorSnakeTexture(theme = {}) {
+  const base = theme.base ?? '#0f5132';
+  const diamond = theme.diamond ?? '#198754';
+  const stroke = theme.stroke ?? 'rgba(255,255,255,0.08)';
+  const canvas = document.createElement('canvas');
+  canvas.width=256; canvas.height=128;
+  const ctx=canvas.getContext('2d');
+  const bright = new THREE.Color(diamond).lerp(new THREE.Color('#d9d7a2'),.21).getStyle();
+  ctx.fillStyle=base;ctx.fillRect(0,0,256,128);
+  // Staggered overlapping scutes; the texture is periodic at both atlas edges.
+  for(let row=-1;row<=16;row++) for(let col=-1;col<=16;col++) {
+    const x=col*16+(row%2?8:0), y=row*8;
+    const shade=ctx.createLinearGradient(x,y-5,x+4,y+7);
+    shade.addColorStop(0,bright);shade.addColorStop(.34,diamond);shade.addColorStop(1,base);
+    ctx.beginPath();ctx.moveTo(x-8,y);ctx.quadraticCurveTo(x-5,y-5,x,y-5);
+    ctx.quadraticCurveTo(x+5,y-5,x+8,y);
+    ctx.quadraticCurveTo(x+6,y+4,x,y+7);ctx.quadraticCurveTo(x-6,y+4,x-8,y);
+    ctx.closePath();ctx.fillStyle=shade;ctx.fill();
+    ctx.lineWidth=.65;ctx.strokeStyle=stroke;ctx.stroke();
+    ctx.beginPath();ctx.moveTo(x-4,y-.8);ctx.quadraticCurveTo(x,y-3,x+4,y-.8);
+    ctx.strokeStyle='rgba(255,255,255,.11)';ctx.lineWidth=.5;ctx.stroke();
+  }
+  const tex=new THREE.CanvasTexture(canvas);
+  tex.wrapS=tex.wrapT=THREE.RepeatWrapping;tex.repeat.set(4,2);tex.anisotropy=4;tex.colorSpace=THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createTaperedSnakeBody(fullCurve, bodyRadius) {
+  const curve=sampleSubCurve(fullCurve, .03, 1, 64);
+  const longitudinal=216, radial=16;
+  const geometry=new THREE.TubeGeometry(curve,longitudinal,bodyRadius,radial,false);
+  const pos=geometry.attributes.position;
+  const cross=new THREE.Vector3();
+  for(let i=0;i<=longitudinal;i++){
+    const t=i/longitudinal,center=curve.getPointAt(t);
+    const taper=t<.78?1:THREE.MathUtils.lerp(1,.31,THREE.MathUtils.smoothstep(t,.78,1));
+    for(let j=0;j<=radial;j++){
+      const k=i*(radial+1)+j;
+      cross.fromBufferAttribute(pos,k).sub(center).multiplyScalar(taper).add(center);
+      pos.setXYZ(k,cross.x,cross.y,cross.z);
+    }
+  }
+  pos.needsUpdate=true;geometry.computeVertexNormals();
+  return geometry;
+}
+
+
+function updateCollectorLadders(group, ladders, snakes, indexToPosition, serpentineIndexToXZ, railTexture, theme = {},plan=null) {
+  while (group.children.length) {
+    const child = group.children.pop();
+    if (child) {
+      child.traverse?.((o) => {
+        if (o.isMesh) {
+          o.geometry.dispose();
+          if (Array.isArray(o.material)) {
+            o.material.forEach((m) => m.dispose?.());
+          } else {
+            o.material.dispose?.();
+          }
+        }
+      });
+    }
+  }
+
+  const matRail = new THREE.MeshStandardMaterial({
+    map: railTexture,
+    color: toThreeColor(theme.ladderRail, 0xffffff),
+    roughness: 0.6,
+    metalness: 0.05
+  });
+  const matRung = new THREE.MeshStandardMaterial({
+    color: toThreeColor(theme.ladderRung, 0xa88757),
+    roughness: 0.53,
+    metalness: 0.08
+  });
+
+  group.userData.paths = new Map();
+
+  const ladderEntries = parseJumpMap(ladders).filter(([a, b]) => b > a);
+  // Resolve lanes against every jump, not only other ladders. This gives a
+  // snake and a ladder that cross the same run different height/side lanes.
+  const allJumpEntries = [
+    ...ladderEntries,
+    ...parseJumpMap(snakes).filter(([a, b]) => b < a)
+  ];
+  const resolveLadderLane = createJumpLaneResolver(allJumpEntries);
+  ladderEntries.filter(([start])=>!plan?.only||plan.only===start).forEach(([start, end]) => {
+    const laneConfig = resolveLadderLane(start);
+    const A = (indexToPosition.get(start) || serpentineIndexToXZ(start)).clone();
+    const B = (indexToPosition.get(end) || serpentineIndexToXZ(end)).clone();
+    const dir = B.clone().sub(A);
+    const len = dir.length();
+    const up = new THREE.Vector3(0, 1, 0);
+    const forward = dir.lengthSq() > 1e-6 ? dir.clone().normalize() : new THREE.Vector3(0, 0, 1);
+    const rightBase = new THREE.Vector3().crossVectors(forward, up);
+    if (rightBase.lengthSq() < 1e-6) {
+      rightBase.set(1, 0, 0);
+    } else {
+      rightBase.normalize();
+    }
+    const railOffset = TILE_SIZE * 0.115;
+    const laneLift = laneConfig.lane * TILE_SIZE * 0.036;
+    const laneSideOffset = laneConfig.direction * laneConfig.lane * TILE_SIZE * 0.028;
+    const baseLift = LADDER_BASE_LIFT;
+    const laneVector = rightBase.clone().multiplyScalar(laneSideOffset).addScaledVector(up, laneLift);
+    const startPoint = pullPointTowardCenter(A.clone().addScaledVector(up, baseLift).add(laneVector), TILE_EDGE_INSET * 0.48);
+    const endPoint = pullPointTowardCenter(B.clone().addScaledVector(up, baseLift).add(laneVector), TILE_EDGE_INSET * 0.48);
+    const arcHeight = Math.max(
+      LADDER_CLEARANCE,
+      LADDER_ARCH_BASE + len * LADDER_ARCH_SCALE + laneConfig.lane * TILE_SIZE * 0.06
+    );
+    const sway = (LADDER_SWAY_BASE + len * LADDER_SWAY_SCALE) * laneConfig.direction;
+    const oneThird = startPoint.clone().lerp(endPoint, 0.34);
+    const twoThird = startPoint.clone().lerp(endPoint, 0.66);
+    oneThird.y += arcHeight * LADDER_INNER_LIFT_RATIO;
+    twoThird.y += arcHeight * LADDER_OUTER_LIFT_RATIO;
+    oneThird.addScaledVector(rightBase, sway * 0.9);
+    twoThird.addScaledVector(rightBase, -sway * 0.7);
+    const centerCurve = new THREE.CatmullRomCurve3(plan?.points?.get(start)??[startPoint,oneThird,twoThird,endPoint]);
+    centerCurve.curveType='centripetal';
+    const leftCurve=new THREE.CatmullRomCurve3(centerCurve.points.map(p=>p.clone().addScaledVector(rightBase,-railOffset)));
+    const rightCurve=new THREE.CatmullRomCurve3(centerCurve.points.map(p=>p.clone().addScaledVector(rightBase,railOffset)));
+    const railGeomA = makeCurvedLadderRail(leftCurve, TILE_SIZE * 0.05);
+    const railGeomB = makeCurvedLadderRail(rightCurve, TILE_SIZE * 0.05);
+    const railA = new THREE.Mesh(railGeomA, matRail.clone());
+    const railB = new THREE.Mesh(railGeomB, matRail.clone());
+    const repeat = Math.max(3, len / (TILE_SIZE * 0.35));
+    railA.material.map.repeat.x = repeat;
+    railB.material.map.repeat.x = repeat;
+    group.add(railA, railB);
+
+    const rungStep = TILE_SIZE * 0.5;
+    const rungCount = Math.max(4, Math.floor(len / rungStep));
+    for (let i = 1; i < rungCount; i++) {
+        const t = i / rungCount;
+        const point = centerCurve.getPoint(t);
+        const rungGeom = makeRoundedBoxGeometry(TILE_SIZE * 0.064, railOffset * 2, TILE_SIZE * 0.042, TILE_SIZE * 0.009, 2);
+        const rung = new THREE.Mesh(rungGeom, matRung);
+        rung.position.copy(point);
+        rung.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), rightBase);
+      group.add(rung);
+    }
+
+    group.userData.paths.set(start, {
+      curve: centerCurve,
+      start: centerCurve.getPoint(0),
+      end: centerCurve.getPoint(1)
+    });
+  });
+}
+
+function updateCollectorSnakes(group, snakes, ladders, indexToPosition, serpentineIndexToXZ, snakeTexture, theme = {},plan=null) {
+  while (group.children.length) {
+    const child = group.children.pop();
+    if (child) {
+      child.traverse?.((o) => {
+        if (o.isMesh) {
+          o.geometry.dispose();
+          if (Array.isArray(o.material)) {
+            o.material.forEach((m) => m.dispose?.());
+          } else {
+            o.material.dispose?.();
+          }
+        }
+      });
+    }
+  }
+
+  const matBody = new THREE.MeshStandardMaterial({
+    map: snakeTexture,
+    color: toThreeColor(theme.body, 0xffffff),
+    roughness: 0.55,
+    metalness: 0.02
+  });
+  const matHead = new THREE.MeshStandardMaterial({
+    color: toThreeColor(theme.head, 0x14532d),
+    roughness: 0.4,
+    metalness: 0.05
+  });
+  const matTail = new THREE.MeshStandardMaterial({
+    color: toThreeColor(theme.tail, 0x1b8060),
+    roughness: 0.55,
+    metalness: 0.05
+  });
+  const matTongue = new THREE.MeshStandardMaterial({
+    color: toThreeColor(theme.tongue, 0xff0000),
+    emissive: toThreeColor(theme.tongueEmissive, 0x440000),
+    roughness: 0.3,
+    metalness: 0.05
+  });
+
+  const entries = parseJumpMap(snakes).filter(([a, b]) => b < a);
+  const allJumpEntries = [
+    ...parseJumpMap(ladders).filter(([a, b]) => b > a),
+    ...entries
+  ];
+  const resolveSnakeLane = createJumpLaneResolver(allJumpEntries);
+
+  group.userData.paths = new Map();
+
+  group.userData.routeMeshes=new Map();
+  entries.filter(([start])=>!plan?.only||plan.only===start).forEach(([start, end]) => {
+    const firstChild=group.children.length;
+    const laneConfig = resolveSnakeLane(start);
+    const baseStart = (indexToPosition.get(start) || serpentineIndexToXZ(start)).clone();
+    const baseEnd = (indexToPosition.get(end) || serpentineIndexToXZ(end)).clone();
+    const segment = baseEnd.clone().sub(baseStart);
+    const forward = segment.lengthSq() > 1e-6 ? segment.clone().normalize() : new THREE.Vector3(0, 0, 1);
+    const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0));
+    if (right.lengthSq() < 1e-6) {
+      right.set(1, 0, 0);
+    } else {
+      right.normalize();
+    }
+    const laneLift = laneConfig.lane * TILE_SIZE * 0.032;
+    const laneSideOffset = laneConfig.direction * laneConfig.lane * TILE_SIZE * 0.03;
+    const laneVector = right.clone().multiplyScalar(laneSideOffset).add(new THREE.Vector3(0, laneLift, 0));
+    const startPoint = pullPointTowardCenter(
+      baseStart.clone().add(new THREE.Vector3(0, SNAKE_BASE_LIFT, 0)).add(laneVector),
+      TILE_EDGE_INSET * 0.46
+    );
+    const endPoint = pullPointTowardCenter(
+      baseEnd.clone().add(new THREE.Vector3(0, SNAKE_BASE_LIFT, 0)).add(laneVector),
+      TILE_EDGE_INSET * 0.46
+    );
+    const pathLen = startPoint.distanceTo(endPoint);
+    const arch = Math.max(SNAKE_CURVE_CLEARANCE, SNAKE_ARCH_BASE + pathLen * SNAKE_ARCH_SCALE);
+    const lateral = (SNAKE_LATERAL_BASE + pathLen * SNAKE_LATERAL_SCALE) * laneConfig.direction;
+    const controlA = startPoint.clone().lerp(endPoint, 0.26);
+    const controlB = startPoint.clone().lerp(endPoint, 0.52);
+    const controlC = startPoint.clone().lerp(endPoint, 0.78);
+    controlA.y += arch * SNAKE_NECK_LIFT_RATIO;
+    controlB.y += arch;
+    controlC.y += arch * SNAKE_TAIL_LIFT_RATIO;
+    controlA.addScaledVector(right, lateral * 1.1);
+    controlB.addScaledVector(right, -lateral * 0.7);
+    controlC.addScaledVector(right, lateral * 0.55);
+    const fullCurve = new THREE.CatmullRomCurve3(plan?.points?.get(start)??[startPoint, controlA, controlB, controlC, endPoint]);
+    fullCurve.curveType = 'centripetal';
+
+    const bodyRadius = TILE_SIZE * 0.066;
+    const bodyMain = new THREE.Mesh(createTaperedSnakeBody(fullCurve, bodyRadius), matBody.clone());
+    bodyMain.material.map.repeat.set(Math.max(4, Math.ceil(pathLen / (TILE_SIZE * 0.4))), 2);
+    group.add(bodyMain);
+    group.userData.paths.set(start, {
+      curve: fullCurve.clone(),
+      start: fullCurve.getPoint(0),
+      end: fullCurve.getPoint(1)
+    });
+
+    const tA = fullCurve.getTangent(0).normalize();
+    const tB = fullCurve.getTangent(1).normalize();
+
+    const headGroup = new THREE.Group();
+    const headR = bodyRadius * 1.28;
+    const headGeom = new THREE.SphereGeometry(headR, 20, 16);
+    const head = new THREE.Mesh(headGeom, matHead);
+    head.scale.set(1.08, 0.65, 1.36);
+    headGroup.add(head);
+    const neck = new THREE.Mesh(new THREE.SphereGeometry(headR, 20, 12), matHead);
+    neck.scale.set(0.79, 0.52, 1.2);
+    neck.position.z = -headR * 0.6;
+    headGroup.add(neck);
+    const eyeGeom = new THREE.SphereGeometry(headR * 0.22, 12, 10);
+    const eyeMat = new THREE.MeshStandardMaterial({
+      color: 0xffe066,
+      emissive: 0x332200,
+      roughness: 0.35
+    });
+    const eyeL = new THREE.Mesh(eyeGeom, eyeMat);
+    const eyeR = eyeL.clone();
+    eyeL.position.set(-headR * 0.73, headR * 0.22, headR * 0.52);
+    eyeR.position.set(headR * 0.73, headR * 0.22, headR * 0.52);
+    headGroup.add(eyeL, eyeR);
+    const tongue = new THREE.Mesh(new THREE.CylinderGeometry(headR * 0.05, headR * 0.05, headR * 2.1, 8, 1), matTongue);
+    tongue.rotation.x = Math.PI / 2;
+    tongue.position.z = headR * 1.75;
+    headGroup.add(tongue);
+    const headPos = fullCurve.getPoint(0).add(tA.clone().multiplyScalar(headR * 0.82));
+    headGroup.position.copy(headPos);
+    const headForward = tA.clone().negate();
+    const headRight = new THREE.Vector3().crossVectors(new THREE.Vector3(0,1,0),headForward);
+    if (headRight.lengthSq()<1e-8) headRight.set(1,0,0); else headRight.normalize();
+    const headUp = new THREE.Vector3().crossVectors(headForward,headRight).normalize();
+    headGroup.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(headRight,headUp,headForward));
+    group.add(headGroup);
+
+    const tailTip = new THREE.Mesh(new THREE.ConeGeometry(bodyRadius * 0.58, bodyRadius * 1.8, 12), matTail);
+    tailTip.position.copy(fullCurve.getPoint(1));
+    tailTip.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tB.clone());
+    group.add(tailTip);
+    group.userData.routeMeshes.set(start,group.children.slice(firstChild));
+  });
+}
+
+
+
+
 function updateTilesHighlight(tileMeshes, highlight, trail, highlightColors = DEFAULT_HIGHLIGHT_COLORS) {
   if (!tileMeshes) return;
   const colors = highlightColors || DEFAULT_HIGHLIGHT_COLORS;
@@ -3342,7 +4259,8 @@ function updateTokens(
     tokenPrototypes = null,
     seatAnchors = [],
     boardRoot = null,
-    tableInfo = null
+    tableInfo = null,
+    physicalApex = false
   } = {}
 ) {
   if (!boardTokensGroup || !reserveTokensGroup) return;
@@ -3389,7 +4307,7 @@ function updateTokens(
     const headPreset = player?.headPreset || null;
     const headPresetId = player?.headPresetId || 'current';
     if (
-      token &&
+      token && !token.userData?.isSliding &&
       (token.userData?.shapeId !== desiredShapeId ||
         token.userData?.pieceType !== desiredPieceType ||
         token.userData?.usesPrototype !== Boolean(basePiecePrototype) ||
@@ -3593,7 +4511,9 @@ function updateTokens(
         const offsetIndex = tilePlayers.indexOf(index);
         const indexForAngle = offsetIndex >= 0 ? offsetIndex : 0;
         // Four pawns use the four corners of the square tile.
-        const angle = (indexForAngle / occupantCount) * Math.PI * 2 + (occupantCount === 4 ? Math.PI / 4 : 0);
+        const apexOffset = physicalApex && (rawPosition === 44 || rawPosition === 48) && occupantCount === 2 ? Math.PI / 2
+          : physicalApex && rawPosition === 48 && occupantCount === 3 ? Math.PI : 0;
+        const angle = (indexForAngle / occupantCount) * Math.PI * 2 + (occupantCount === 4 ? Math.PI / 4 : apexOffset);
         offsetX = Math.cos(angle) * radius;
         offsetZ = Math.sin(angle) * radius;
       }
@@ -4771,6 +5691,20 @@ export default function SnakeBoard3D({
   opponentAppearanceCommand = null,
   onOpponentAppearanceStatus
 }) {
+  const physicalLayout = useMemo(() => findSnakePhysicalLayout(snakes, ladders), [snakes, ladders]);
+  const physicalPlan = useMemo(() => physicalLayout ? {points: physicalSnakeRoutePoints(physicalLayout.id)} : null, [physicalLayout]);
+  const [collectorTokensFit, setCollectorTokensFit] = useState(true);
+  const presentationBusy = Boolean(slide || rollingIndex != null || diceEvent?.phase === 'pass' || diceEvent?.phase === 'start');
+  const presentationBusyRef = useRef(presentationBusy);
+  presentationBusyRef.current = presentationBusy;
+  const pendingLegacyPieces = useRef(false);
+  const collector = Boolean(physicalPlan?.points) && collectorTokensFit;
+  useEffect(() => {
+    if (!presentationBusy && pendingLegacyPieces.current) {
+      pendingLegacyPieces.current = false;
+      setCollectorTokensFit(false);
+    }
+  }, [presentationBusy]);
   const [graphicsError, setGraphicsError] = useState(null);
   const [graphicsRevision, setGraphicsRevision] = useState(0);
   const [inspected, setInspected] = useState(null);
@@ -4825,7 +5759,7 @@ export default function SnakeBoard3D({
   const cameraViewModeRef = useRef(cameraViewMode);
   const [tokenPrototypeVersion, setTokenPrototypeVersion] = useState(0);
   const fallbackAppearanceKey = useMemo(() => JSON.stringify(appearance ?? {}), [appearance]);
-  const keyForEffect = `${appearanceKey ?? fallbackAppearanceKey}:${graphicsRevision}`;
+  const keyForEffect = `${appearanceKey ?? fallbackAppearanceKey}:${graphicsRevision}:${collector ? 'collector' : 'legacy'}`;
   const activePlayerCount = clamp(Math.trunc(Number(playerCount) || 0), 0, DEFAULT_PLAYER_COUNT);
   const appearanceMemo = useMemo(() => appearance || {}, [keyForEffect, appearance]);
   const tokenTheme = appearanceMemo?.token;
@@ -4888,6 +5822,14 @@ export default function SnakeBoard3D({
     loadChessPiecePrototypes(rendererRef.current)
       .then((pieces) => {
         if (!active) return;
+        if (collector && pieces && !Object.values(pieces).every(collectorPawnFits)) {
+          // Keep the selected authored pieces. For an unsupported future asset,
+          // wait for the current presentation to finish, then restore the legacy
+          // renderer before installing the pieces from the existing load cache.
+          if (presentationBusyRef.current) pendingLegacyPieces.current = true;
+          else setCollectorTokensFit(false);
+          return;
+        }
         if (boardRef.current) {
           boardRef.current.tokenPrototypes = pieces;
         }
@@ -4973,7 +5915,7 @@ export default function SnakeBoard3D({
         onStatus:(status)=>opponentGate.current.status?.(status)
       }
     );
-    const board = buildSnakeBoard(
+    const board = (collector ? buildCollectorSnakeBoard : buildSnakeBoard)(
       arena.boardGroup,
       arena.boardLookTarget,
       renderer,
@@ -5048,8 +5990,9 @@ export default function SnakeBoard3D({
 
     railTextureRef.current?.dispose?.();
     snakeTextureRef.current?.dispose?.();
-    railTextureRef.current = makeRailTexture(appearanceMemo.rail);
-    snakeTextureRef.current = makeSnakeTexture(appearanceMemo.snakeSkin);
+    railTextureRef.current = (collector ? makeCollectorRailTexture : makeRailTexture)(appearanceMemo.rail);
+    const collectorSnakeTheme = appearanceMemo.snakeSkin?.id === 'emeraldScales' ? {...appearanceMemo.snakeSkin,base:'#4a6452',diamond:'#849984',head:'#536c55',tail:'#5b755f'} : appearanceMemo.snakeSkin;
+    snakeTextureRef.current = collector ? makeCollectorSnakeTexture(collectorSnakeTheme) : makeSnakeTexture(appearanceMemo.snakeSkin);
 
     fitRef.current = arena.fit;
     arena.fit();
@@ -5373,7 +6316,7 @@ export default function SnakeBoard3D({
 
   useEffect(() => {
     const board = boardRef.current;
-    if (board) updateSnakeBoardLabels(board.labelGroup, guides);
+    if (board) (collector ? updateCollectorSnakeBoardLabels : updateSnakeBoardLabels)(board.labelGroup, guides);
   }, [guides, keyForEffect, activePlayerCount]);
 
   useEffect(() => {
@@ -5409,7 +6352,8 @@ export default function SnakeBoard3D({
       tokenPrototypes: board.tokenPrototypes,
       seatAnchors: board.seatAnchors,
       boardRoot: board.root,
-      tableInfo: board.tableInfo
+      tableInfo: board.tableInfo,
+      physicalApex: collector
     });
 
   }, [
@@ -5426,28 +6370,30 @@ export default function SnakeBoard3D({
 
   useEffect(() => {
     if (!boardRef.current || !railTextureRef.current) return;
-    updateLadders(
+    (collector ? updateCollectorLadders : updateLadders)(
       boardRef.current.laddersGroup,
       ladders,
       snakes,
       boardRef.current.indexToPosition,
       boardRef.current.serpentineIndexToXZ,
-      railTextureRef.current
+      railTextureRef.current,
+      {}, physicalPlan
     );
-  }, [ladders, snakes, ladderOffsets, keyForEffect, activePlayerCount]);
+  }, [ladders, snakes, ladderOffsets, keyForEffect, activePlayerCount, physicalPlan]);
 
   useEffect(() => {
     if (!boardRef.current || !snakeTextureRef.current) return;
-    updateSnakes(
+    (collector ? updateCollectorSnakes : updateSnakes)(
       boardRef.current.snakesGroup,
       snakes,
       ladders,
       boardRef.current.indexToPosition,
       boardRef.current.serpentineIndexToXZ,
       snakeTextureRef.current,
-      snakeTheme
+      collector && snakeTheme?.id === 'emeraldScales' ? {...snakeTheme,base:'#4a6452',diamond:'#849984',head:'#536c55',tail:'#5b755f'} : snakeTheme,
+      physicalPlan
     );
-  }, [snakes, ladders, snakeOffsets, keyForEffect, snakeTheme, activePlayerCount]);
+  }, [snakes, ladders, snakeOffsets, keyForEffect, snakeTheme, activePlayerCount, physicalPlan]);
 
   useEffect(() => {
     if (!slide || !boardRef.current) return;
@@ -5507,8 +6453,8 @@ export default function SnakeBoard3D({
     animationsRef.current.push({
       update: (now) => {
         const t = clamp((now - startTime) / duration, 0, 1);
-        sampleSnakePawn(token.position, startBase, endBase, curve, slide.type, t, TOKEN_HEIGHT, reducedMotion);
-        if (isStep && !reducedMotion) {
+        sampleSnakePawn(token.position, startBase, endBase, curve, slide.type, t, TOKEN_HEIGHT, reducedMotion, collector);
+        if (isStep && !reducedMotion && !collector) {
           const hop = Math.sin(Math.PI * t);
           token.scale.set(originalScale.x * (1 - hop * 0.055), originalScale.y * (1 + hop * 0.09), originalScale.z * (1 - hop * 0.055));
         }

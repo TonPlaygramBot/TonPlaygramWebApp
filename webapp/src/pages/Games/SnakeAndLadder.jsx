@@ -2,6 +2,7 @@ import { currencyLabel } from '../../utils/currencyDisplay.js';
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import coinConfetti from "../../utils/coinConfetti";
 import { snakeDiceReceiver } from '../../utils/snakeDiceReceiver';
+import { chooseSnakePhysicalLayout } from '../../../../lib/snakePhysicalLayoutCatalog.mjs';
 import { balanceLocalRoutes } from '../../utils/snakeRoutes.mjs';
 import { LUDO_DICE_PRESENTATION_MS, LUDO_DICE_TIMING } from '../../utils/ludoDiceMotion';
 import { SNAKE_DICE_PASS_MS } from '../../utils/snakeDicePass';
@@ -939,6 +940,7 @@ function sanitizeJumpMaps(snakesInput = {}, laddersInput = {}, { maxSnakes = 8, 
   return { snakes, ladders };
 }
 
+const lastLocalLayoutByCount = new Map();
 function generateBoardLocal() {
   const boardSize = FINAL_TILE - 1;
   const snakeCount = 6 + Math.floor(Math.random() * 3);
@@ -982,8 +984,13 @@ function generateBoardLocal() {
   }
 
   balanceLocalRoutes(snakes, ladders);
-  const diceCells = generateDiceCellsLocal(snakes, ladders);
-  return { snakes, ladders, diceCells };
+  const snakeCountActual = Object.keys(snakes).length;
+  const ladderCountActual = Object.keys(ladders).length;
+  const countKey = snakeCountActual + ',' + ladderCountActual;
+  const layout = chooseSnakePhysicalLayout(snakeCountActual, ladderCountActual, 'local', Math.random, lastLocalLayoutByCount.get(countKey));
+  if (!layout) return { snakes, ladders, diceCells: generateDiceCellsLocal(snakes, ladders) };
+  lastLocalLayoutByCount.set(countKey, layout.visualLayoutId);
+  return { ...layout, diceCells: generateDiceCellsLocal(layout.snakes, layout.ladders) };
 }
 
 function normalizeDiceCells(cells = {}) {
@@ -2450,7 +2457,6 @@ export default function SnakeAndLadder() {
         updatePosition: (p) => setPos(p),
         setHighlight,
         setTrail,
-        moveSoundRef,
         hahaSoundRef,
         snakes,
         ladders,
@@ -2462,7 +2468,7 @@ export default function SnakeAndLadder() {
         muted,
         onStepSfx: () =>
           playLudoTokenStepSfx({
-            muted,
+            muted: isGameMuted(),
             volume: getGameVolume()
           }),
         FINAL_TILE,
@@ -2651,7 +2657,6 @@ export default function SnakeAndLadder() {
       },
       setHighlight,
       setTrail,
-      moveSoundRef,
       hahaSoundRef,
       snakes,
       ladders,
@@ -2662,6 +2667,7 @@ export default function SnakeAndLadder() {
       badLuckSoundRef,
       muted,
       FINAL_TILE,
+      onStepSfx: () => playLudoTokenStepSfx({ muted: isGameMuted(), volume: getGameVolume() }),
       playerIndex: index,
       currentPosition: current,
       stepDurationMs: 260,
