@@ -17,4 +17,4 @@ export function createDetailedLocalLoader(options:{fetcher?:typeof fetch;parse:(
   cancel():void;
 };
 
-export function correctCasualWomanDepth(model: import("three").Object3D): boolean;
+export { correctCasualWomanDepth } from "../shared/casualWomanMaterialDepth.mjs";

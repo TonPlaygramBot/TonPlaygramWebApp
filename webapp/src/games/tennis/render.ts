@@ -9,6 +9,7 @@ import { athleteUrl, loadAthlete } from './assetLoader';
 import { dressAthlete, bindTuriAthlete, poseAthlete, disposeAthlete, holdOffset } from './athlete';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { createDetailedTennisLoader, discardDetailedTennisModel, detailedTennisProfile, DETAILED_TENNIS_ID, CASUAL_WOMAN_TENNIS_ID, dataSaverEnabled } from './detailedLocalActor.mjs';
+import { correctCasualWomanDepth } from '../shared/casualWomanMaterialDepth.mjs';
 import { buildStadium, courtTexture } from './stadium';
 import { installCourtBaselineFinish } from './courtBaselineFinish';
 import {
@@ -540,8 +541,6 @@ export class TennisRenderer {
   // for immediate restoration; never mount two people in the same seat.
   async selectDetailedLocalAppearance(manualOptIn:boolean, solo:boolean, saver:boolean, stillAllowed:()=>boolean, id:string=DETAILED_TENNIS_ID, target:'player'|'opponent'='player') {
     if(target!=='player'&&target!=='opponent')return false;
-    // The existing female local-player view is retained; her opponent-facing face is held pending visual QA.
-    if(target==='opponent'&&id===CASUAL_WOMAN_TENNIS_ID)return false;
     const actorSeat:Seat=target==='opponent'?1:this.seat;
     const allowed=()=>!this.disposed&&this.seat===0&&this.quality!=='low'&&
       !(this.renderer instanceof SoftwareRenderer)&&!dataSaverEnabled()&&manualOptIn&&solo&&!saver&&stillAllowed();
@@ -564,6 +563,7 @@ export class TennisRenderer {
     }
     let rig:ReturnType<typeof bindTuriAthlete>;
     try{
+      if(target==='opponent'&&id===CASUAL_WOMAN_TENNIS_ID&&!correctCasualWomanDepth(model))throw Error('Detailed opponent material receipt mismatch');
       rig=bindTuriAthlete(model,profile.fit);
       if(!rig.grip||!rig.boots||!rig.soles?.l.length||!rig.soles?.r.length)throw Error('Detailed tennis pose unavailable');
     }catch{

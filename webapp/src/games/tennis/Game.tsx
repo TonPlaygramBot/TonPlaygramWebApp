@@ -3,7 +3,7 @@ import { ArcadeCareer } from '../ArcadeCareer';
 import React, { useEffect, useRef, useState } from 'react';
 import { Button } from './Button';
 import { TennisRenderer } from './render';
-import { detailedTennisAppearances, CASUAL_WOMAN_TENNIS_ID } from './detailedLocalActor.mjs';
+import { detailedTennisAppearances } from './detailedLocalActor.mjs';
 import { CAMERA_VIEWS, type CameraView } from './camera';
 import { TennisAudio } from './audio';
 import { launchSpeed, nextSwingId } from './courtRead';
@@ -151,7 +151,7 @@ export default function TennisGame({
   const launched = useRef(false);
   const refreshOverlay = () => setRevision(n => n + 1);
   const detailedOptions=detailedTennisAppearances();
-  const opponentDetailedOptions=detailedOptions.filter(option=>option.id!==CASUAL_WOMAN_TENNIS_ID);
+  const opponentDetailedOptions=detailedOptions;
   const detailAvailability=renderer.current?.detailedLocalAppearanceAvailability(eco)??'loading';
   const opponentDetailAvailability=renderer.current?.detailedLocalAppearanceAvailability(eco,'opponent')??'loading';
   const detailHint=(target:'player'|'opponent')=>{
