@@ -3,13 +3,13 @@ import {RING_CURTAIN_CLASS,reviewedRingCurtain} from '../tirana-city-source/Ring
 import {coveredTo,firstExposedRow,type PartyWalls} from './partyWalls.mjs';
 import {buildingSurfaceUV} from '../tirana-environment/buildingSurfaceUV.mjs';
 import {UPPER_WALL,UPPER_ONLY,upperWallEligible,streetLevelFit} from './upperWallFinish';
-import {plainCivilianWall,plainOfficeUpperWall} from './plainCivilianWall.mjs';
+import {plainCivilianWall,plainOfficeUpperWall,plainRecordedBrickWall} from './plainCivilianWall.mjs';
 import {CIVIC_EXTERIORS} from '../tirana-city-source/CivicExteriorSites';
 import {lowRiseFinish} from './lowRiseFacade';
 import {facadeFinish} from './upperFacade';
 import {buildingGround} from '../tirana-east/terrainCore.mjs';
 import * as T from 'three';
-import {CITY_FACADE_HILLSIDE_PLASTER,SOURCE_REVIEWED_PAINT,cityBuildingFacadeClass,sourceSurfaceClass,ordinaryPlasterWeatherBits} from './facadePhotomaterials';
+import {CITY_FACADE_HILLSIDE_PLASTER,SOURCE_REVIEWED_PAINT,cityBuildingFacadeClass,sourceSurfaceClass,ordinaryPlasterWeatherBits,ordinaryBareBrickScanEligible} from './facadePhotomaterials';
 import {kodraPlasterWall} from './kodraPriftit.mjs';
 import {resolveExterior,sourceBuildingColour,splitRestaurant,windowRows} from './buildingAppearance';
 import {houseFace,houseGrid,housingProfile,mappedHouseRoof} from '../tirana-east/housingCore.mjs';
@@ -145,7 +145,8 @@ export function appendBuildingShell(b:any,positions:number[],colors:number[],fac
  // use the existing higher-detail licensed plaster scan, never tagged/reviewed.
  const newPlaster=weatherWall&&!CIVIC_EXTERIORS.has(String(b.id))&&!b.reviewedCentralRelation&&
    b.reviewedWall==null&&b.reviewedElevation==null&&!t.operator&&!t.official_name&&!t.emergency&&!t.police&&!t.security&&!t.access;
- const weatherBits=weatherWall?(newPlaster?ordinaryPlasterWeatherBits(b.id):64):0;
+ const weatherBits=weatherWall?(newPlaster?ordinaryPlasterWeatherBits(b.id):64):
+   reviewedStreetPanels&&wallFacade===1&&ordinaryBareBrickScanEligible(b)&&plainRecordedBrickWall(b)?64:0;
  const roofFacade=facades ? sourceSurfaceClass(b,true):0;
  const profile=housingProfile(b);
  const grid=windows&&profile?houseGrid(b,profile):null;

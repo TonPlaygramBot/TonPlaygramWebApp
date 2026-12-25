@@ -13,16 +13,23 @@ import {kodraPlasterWall} from './kodraPriftit.mjs';
 const otherShops = new Set(ADDITIONAL_COMMERCIAL_FRONTAGES.map(s=>String(s.buildingId)));
 
 // Both wall treatments defer to surveyed, named and separately authored exteriors.
-function plainWallOwner(b) {
+function plainWallOwner(b, recordedBrick=false) {
   const t=b.tags;
   if (!t || !b.id || b.name || b.part || b.sourceBuildingId || t.name || t['building:part'] ||
     t.shop || t.office || t.craft || t.tourism || t.man_made || t.religion ||
-    !canStyleBuilding(b) || (b.minHeight||0)!==0) return false;
+    !canStyleBuilding(recordedBrick?{...b,tags:{...t,'building:material':undefined}}:b) || (b.minHeight||0)!==0) return false;
   const id=String(b.id);
   if (HERO_IDS.has(id) || COMPLETED_BUILDING_IDS.has(id) || DEDICATED_ACCESS_BUILDING_IDS.has(id) ||
     NEIGHBOURHOOD_REFERENCE_PROFILES[id] || AGED_HOUSING_IDS.has(id) || otherShops.has(id) || ARTERIAL_FRONTAGE_HOSTS.has(id) || LOCAL_HOSTS.has(id) ||
     groundRetailHeight(b)>0 || kodraPlasterWall(b)) return false;
   return true;
+}
+
+// Existing owner exclusions still apply to explicitly recorded bare brick.
+// Only the material-tag check is bypassed, not any named or protected owner.
+export function plainRecordedBrickWall(b) {
+ const t=b.tags;
+ return t?.['building:material']==='brick'&&plainWallOwner(b,true);
 }
 
 export function plainCivilianWall(b) {

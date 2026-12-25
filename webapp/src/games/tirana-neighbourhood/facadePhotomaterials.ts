@@ -42,6 +42,16 @@ function recordedOrdinaryMasonryEligible(b:SurfaceBuilding) {
    homes.has(t.building??'')&&t['building:levels']!=='0'&&
    !['name','operator','official_name','emergency','police','security','access','construction','historic','amenity','military','building:part','facade:material','facade:colour','facade:color','building:color'].some(key=>t[key]);
 }
+// No new class: spare mode bit for explicitly recorded anonymous bare
+// brick housing only. A named/reviewed/colored/institutional surface may
+// never inherit this ordinary material just because its tag says brick.
+export function ordinaryBareBrickScanEligible(b:SurfaceBuilding){
+ const t=b.tags??{};
+ return !!b.neighbourhood&&recordedOrdinaryMasonryEligible(b)&&
+   t['building:material']==='brick'&&t.building!=='dormitory'&&
+   t['building:colour']==null&&t['building:color']==null&&
+   !['entrance','shop','office','tourism','leisure','healthcare','religion','worship','building:use'].some(k=>t[k]!=null);
+}
 export function sourceSurfaceClass(b:SurfaceBuilding,roof=false){
  if(!b.neighbourhood||!b.tags)return 0;
  const material=b.tags[roof?'roof:material':'building:material'];
@@ -120,7 +130,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
   const panelScanReady={value:0};
   const oldCompile = material.onBeforeCompile;
   const oldKey = material.customProgramCacheKey;
-  material.customProgramCacheKey = () => oldKey.call(material) + (modeledGlass?':civilian-facade-response-bays-v26:':':civilian-facade-response-bays-v25:') + Number(reviewedPaintResponse) + ':' + modeledGlass + (reviewedPaintResponse?':ordinary-upper-trim-v1':'') + (coatingSupported?':licensed-coating-macro-v1':'')+':ordinary-plinth-scan-v1:ordinary-fired-scan-v1:ordinary-panel-scan-v1';
+  material.customProgramCacheKey = () => oldKey.call(material) + (modeledGlass?':civilian-facade-response-bays-v26:':':civilian-facade-response-bays-v25:') + Number(reviewedPaintResponse) + ':' + modeledGlass + (reviewedPaintResponse?':ordinary-upper-trim-v1':'') + (coatingSupported?':licensed-coating-macro-v1':'')+':ordinary-plinth-scan-v1:ordinary-fired-scan-v1:ordinary-panel-scan-v1:ordinary-brick-face-v1';
   material.onBeforeCompile = (shader, renderer) => {
     const ordinaryCoatingMacro=coatingSupported;
     const upperReliefSource=ordinaryCoatingMacro?upperWallReliefGLSL
@@ -145,7 +155,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
     shader.uniforms.cityOrdinaryPanelReady=panelScanReady;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float cityFacadeClass;\nattribute vec4 cityWindow;\nvarying vec4 vCityFacade;\nvarying vec4 vCityWindow;\nvarying vec2 vCityWindowSize;\nvarying float vCityWallWeather;\nvarying float vCityPlasterMode;')
-      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvCityFacade = vec4(uv, mod(cityFacadeClass,16.), step(2.5,cityWindow.y * 128.)+2.*mod(floor(cityFacadeClass/16.),4.));\nvCityWallWeather = mod(cityFacadeClass,16.)==9. ? 0. : step(63.5,cityFacadeClass);\nvCityPlasterMode = floor(cityFacadeClass/64.);\nfloat cityMeta = floor(cityWindow.z*65535.+.5);\nvCityWindow = vec4(cityWindow.xy * vec2(24.,128.) - vec2(0.,2.),floor(cityMeta/512.),mod(cityMeta,512.));\nfloat baySize = floor(cityWindow.w * 65535. + .5);\nvCityWindowSize = vec2(floor(baySize / 256.), mod(baySize, 256.)) / 510.;');
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvCityFacade = vec4(uv, mod(cityFacadeClass,16.), step(2.5,cityWindow.y * 128.)+2.*mod(floor(cityFacadeClass/16.),4.));\nvCityWallWeather = mod(cityFacadeClass,16.)==9. || mod(cityFacadeClass,16.)==1. ? 0. : step(63.5,cityFacadeClass);\nvCityPlasterMode = floor(cityFacadeClass/64.);\nfloat cityMeta = floor(cityWindow.z*65535.+.5);\nvCityWindow = vec4(cityWindow.xy * vec2(24.,128.) - vec2(0.,2.),floor(cityMeta/512.),mod(cityMeta,512.));\nfloat baySize = floor(cityWindow.w * 65535. + .5);\nvCityWindowSize = vec2(floor(baySize / 256.), mod(baySize, 256.)) / 510.;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform sampler2D cityFacadeAtlas;\nuniform float cityFacadeAtlasReady;\nuniform sampler2D cityFacadeResponse;\nuniform float cityFacadeResponseReady;\nuniform sampler2D cityOrdinaryPlasterColor;\nuniform sampler2D cityOrdinaryPlasterResponse;\nuniform float cityOrdinaryPlasterReady;\nuniform float cityOrdinaryPlasterAtlasHeight;\nuniform float cityOrdinaryPlinthReady;\nuniform float cityOrdinaryFiredReady;\nuniform float cityOrdinaryPanelReady;\nvarying vec4 vCityFacade;\nvarying vec4 vCityWindow;\nvarying vec2 vCityWindowSize;\nvarying float vCityWallWeather;\nvarying float vCityPlasterMode;\n' + (modeledGlass ? '#define TIRANA_STREET_GLASS\n' : '') + (ordinaryCoatingMacro?'uniform float cityOrdinaryCoatingEnabled;\n':'') + upperPaneGLSL + lowRiseReliefGLSL + upperReliefSource + officeUpperReliefGLSL + (reviewedPaintResponse?ordinaryUpperWallHeightGLSL:""))
       .replace('#include <map_fragment>', `
@@ -209,6 +219,13 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
           plasterPane=aperture.x*aperture.y*(1.-smoothstep(.08,.32,max(plasterAA.x,plasterAA.y)));
         }
         bool useOrdinaryPlasterColor=useOrdinaryPlaster&&plasterPane<.5;
+        // Retain old brick photo's masonry grid. Its darker/less chromatic
+        // joints explicitly gate new scan microstructure to face interiors.
+        float brickMicroWeight=0.;
+        vec2 brickMicroUv=vCityFacade.xy*vec2(4./.17,4./.037);
+        vec2 brickMicroDx=wallDx*vec2(4./.17,4./.037),brickMicroDy=wallDy*vec2(4./.17,4./.037);
+        vec2 brickMicroFlip=vec2(1.);
+        vec3 brickMicroResponse=vec3(.5,.5,.85);
         float wallResolution = useOrdinaryPlasterColor ? 448. * plasterFrequency : 208.;
         float wallSpan = max(dot(wallDx,wallDx),dot(wallDy,wallDy)) * wallResolution * wallResolution;
         float wallDetail = 1.-smoothstep(64.,324.,wallSpan);
@@ -249,6 +266,36 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
           } else {
             if(useOrdinaryPlasterColor) diffuseColor.rgb *= mix(vec3(1.),clamp(photo/.48,vec3(.55),vec3(1.45)),mix(.72,.64,plasterSlot)*wallDetail);
             else diffuseColor.rgb *= mix(vec3(1.), min(photo * 2.15, vec3(1.30)), (strength+vCityWallWeather*.085)*wallDetail);
+          }
+          if(abs(sourceFinish-1.)<.5 && abs(vCityPlasterMode-1.)<.5 && cityOrdinaryFiredReady>.5 &&
+             !taggedExterior && !paintedBrick && !plasterDoor && totalEmissiveRadiance.r<=0.){
+            float photoLuma=dot(photo,vec3(.2126,.7152,.0722));
+            // Conservative mask measured against the exact existing photo.
+            // Keep all dark grout and frame/window margins, not just a
+            // procedural approximation of the wall's actual brick layout.
+            float face=smoothstep(.19,.29,photo.r-photo.g)*smoothstep(.13,.24,photoLuma);
+            vec2 border=abs(fract(vCityWindow.xy)-.5)-vCityWindowSize;
+            float frameClear=vCityWindow.z>.5?smoothstep(.065,.105,max(border.x,border.y)):1.;
+            float footprint=max(length(brickMicroDx*vec2(224.,96.)),length(brickMicroDy*vec2(224.,96.)));
+            brickMicroWeight=face*wallDetail*frameClear*(1.-smoothstep(.001,.06,plasterPane))*
+              (1.-smoothstep(5.,14.,footprint))*(1.-smoothstep(12.,30.,length(vViewPosition)));
+            if(brickMicroWeight>.001){
+              vec2 cycle=mod(brickMicroUv,2.);
+              brickMicroFlip=1.-2.*step(vec2(1.),cycle);
+              vec2 interior=1.-abs(cycle-1.);
+              float slot=0.; // globally mirror one real face crop without discontinuities
+              vec2 atlasSize=vec2(1024.,cityOrdinaryPlasterAtlasHeight);
+              vec2 scale=vec2(223.,95.)/atlasSize;
+              vec2 grainUv=(vec2(272.5,528.5+128.*slot)+interior*vec2(223.,95.))/atlasSize;
+              vec2 dx=brickMicroDx*brickMicroFlip*scale,dy=brickMicroDy*brickMicroFlip*scale;
+              vec3 scanned=textureGrad(cityOrdinaryPlasterColor,grainUv,dx,dy).rgb;
+              float grain=dot(scanned,vec3(.2126,.7152,.0722));
+              // Actual scan diffuse/normal/roughness microstructure, not
+              // claim that the underlying different photo was the scan.
+              float contrast=clamp(1.+(grain/mix(.167708,.148767,slot)-1.)*1.45,.60,1.48);
+              diffuseColor.rgb*=mix(1.,contrast,.85*brickMicroWeight);
+              brickMicroResponse=textureGrad(cityOrdinaryPlasterResponse,grainUv,dx,dy).rgb;
+            }
           }
         }
         // Low plaster skirt: ground-floor depth cue follows the existing
@@ -600,6 +647,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
         roughnessFactor=mix(roughnessFactor,clamp(plinthResponse.b,.59,1.),plinthWeight*.65);
         roughnessFactor=mix(roughnessFactor,clamp(firedResponse.b,.59,1.),firedWeight*.65);
         roughnessFactor=mix(roughnessFactor,clamp(panelResponse.b,.40,1.),panelWeight*.85);
+        roughnessFactor=mix(roughnessFactor,clamp(brickMicroResponse.b,.59,1.),brickMicroWeight*.8);
         if (wearWeight > .001) roughnessFactor=clamp(roughnessFactor-wear*.35,.04,1.);
         ${ordinaryCoatingMacro?'if(abs(ordinaryCoatingContrast)>.000001) roughnessFactor=clamp(roughnessFactor+ordinaryCoatingContrast*.29,.04,1.);':''}
         roughnessFactor=mix(roughnessFactor,mix(.74,.25,projectedGlaze),projectedPane);
@@ -646,6 +694,13 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
           vec3 u=a*panelDx.x+b*panelDy.x,v=a*panelDx.y+b*panelDy.y;
           float basis=max(dot(u,u),dot(v,v));
           vec2 tilt=(panelResponse.rg*2.-1.)*panelFlip*panelWeight*mix(.35,.65,panelSlot);
+          if(basis>1e-9)normal=normalize(normal+(u*tilt.x+v*tilt.y)*inversesqrt(basis));
+        }
+        if(brickMicroWeight>.001){
+          vec3 a=cross(q1,normal),b=cross(normal,q0);
+          vec3 u=a*brickMicroDx.x+b*brickMicroDy.x,v=a*brickMicroDx.y+b*brickMicroDy.y;
+          float basis=max(dot(u,u),dot(v,v));
+          vec2 tilt=(brickMicroResponse.rg*2.-1.)*brickMicroFlip*brickMicroWeight*.55;
           if(basis>1e-9)normal=normalize(normal+(u*tilt.x+v*tilt.y)*inversesqrt(basis));
         }
         if (responseWeight > 0.0) {
