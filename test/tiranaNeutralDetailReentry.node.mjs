@@ -27,7 +27,7 @@ test('one already pinned model may be shown after ordinary natural reentry, with
 });
 
 const src=fs.readFileSync(new URL('../webapp/src/games/tiranastreets-november/street-career/SharedHumans.ts',import.meta.url),'utf8');
-const start=src.indexOf('    const pendingDetail=');
+const start=src.indexOf('    const readyForReturn=');
 const end=src.indexOf('    for(const n of selected)',start);
 assert.ok(start>=0&&end>start);
 // Execute the actual host eviction loop (not a duplicate helper). All
@@ -42,7 +42,7 @@ const fixture=(opts={})=>{
  const root=new T.Group();root.position.set(opts.x??0,0,opts.z??-25);
  const a={placed:opts.placed??true,neutralDetail:opts.neutralDetail,role:opts.role??'civilian',asset:opts.asset??'tirana-citizen-0',root};
  const actors=new Map([[id,a]]),removed=[],sources=new Map(opts.ready===false?[]:[[profile.asset.url,{}]]);
- const context={neutralDetailReservation:reserve,sources,bounds:new T.Sphere(new T.Vector3(),2.4),frustum,actors,
+ const context={neutralDetailReservation:reserve,neutralReservations:[reserve],neutralPairBudget:true,neutralDetailOwner:new Map(),sources,bounds:new T.Sphere(new T.Vector3(),2.4),frustum,actors,
   remove(id){removed.push(id);actors.delete(id)}};
  const current=npc(id,opts.npc??{}),initialRoot=root.position.clone(),keep=new Set(opts.keep?[id]:[]);
  evict.call(context,opts.npcMissing?[]:[current],{x:0,z:0},opts.noCamera?null:camera,opts.scope!==false,opts.manual!==false,!!opts.battery,keep,stableActorHash,neutralCivilianPose);
