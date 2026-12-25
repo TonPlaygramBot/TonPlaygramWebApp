@@ -163,6 +163,47 @@ function surfaceTexture(wood: boolean): THREE.DataTexture {
   return texture;
 }
 
+// The CC0 ash grain is longitudinal and seam-mirrored across a 4.1 cm
+// circumference (the authored 6.5 mm shaft radius). Keep the complete
+// procedural fallback until the small local scan has loaded. A retired
+// rest cannot resurrect its material or leak a delayed texture.
+function refineAshRestMap(material: THREE.MeshPhysicalMaterial) {
+  if (typeof Image === 'undefined') return;
+  const fallback = material.map;
+  if (!fallback) return;
+  const image = new Image();
+  let retired = false;
+  const retire = () => {
+    retired = true;
+    image.onload = image.onerror = null;
+    material.removeEventListener('dispose', retire);
+  };
+  material.addEventListener('dispose', retire);
+  image.onerror = retire;
+  image.onload = () => {
+    if (retired || material.map !== fallback ||
+        image.naturalWidth !== 64 || image.naturalHeight !== 512) {
+      retire();
+      return;
+    }
+    const grain = new THREE.Texture(image);
+    grain.colorSpace = THREE.SRGBColorSpace;
+    grain.wrapS = grain.wrapT = THREE.RepeatWrapping;
+    grain.minFilter = THREE.LinearMipmapLinearFilter;
+    grain.magFilter = THREE.LinearFilter;
+    grain.generateMipmaps = true;
+    grain.flipY = false;
+    grain.anisotropy = 4;
+    grain.needsUpdate = true;
+    material.map = grain;
+    material.needsUpdate = true;
+    fallback.dispose();
+    retire();
+  };
+  image.decoding = 'async';
+  image.src = '/assets/shared/cue-rest-ash-64x512.png';
+}
+
 /** Blender-authored, bevelled telescopic extension and cast cross-head rest. */
 export function createCueReachEquipment(): CueReachEquipment {
   const group = new THREE.Group();
@@ -186,6 +227,7 @@ export function createCueReachEquipment(): CueReachEquipment {
   const ash = new THREE.MeshPhysicalMaterial({
     color: 0xffffff, map: surfaceTexture(true), roughness: .43, clearcoat: .25
   });
+  refineAshRestMap(ash);
   const extensionShaft = blenderPart('tube', carbon);
   const extensionInner = blenderPart('inner', anodised);
   const extensionLock = blenderPart('lock', rubber);
