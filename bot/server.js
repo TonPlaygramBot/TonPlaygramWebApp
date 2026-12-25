@@ -2207,6 +2207,8 @@ app.get('/api/snake/board/:id', async (req, res) => {
   res.json({
     snakes: room.snakes,
     ladders: room.ladders,
+    visualLayoutVersion: room.visualLayoutVersion ?? null,
+    visualLayoutId: room.visualLayoutId ?? null,
     diceCells: room.diceCells
   });
 });

@@ -2,6 +2,7 @@ import { currencyLabel } from '../../utils/currencyDisplay.js';
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import coinConfetti from "../../utils/coinConfetti";
 import { snakeDiceReceiver } from '../../utils/snakeDiceReceiver';
+import { chooseSnakePhysicalLayout } from '../../../../lib/snakePhysicalLayoutCatalog.mjs';
 import { balanceLocalRoutes } from '../../utils/snakeRoutes.mjs';
 import { LUDO_DICE_PRESENTATION_MS, LUDO_DICE_TIMING } from '../../utils/ludoDiceMotion';
 import { SNAKE_DICE_PASS_MS } from '../../utils/snakeDicePass';
@@ -366,13 +367,11 @@ const BOARD_PALETTE_OPTIONS = Object.freeze([
     topEmissive: '#0c111f',
     sideEmissive: '#0f1624',
     bottomEmissive: '#060a12',
-    topRoughness: 0.45,
-    topMetalness: 0.025,
-    topClearcoat: 0.26,
-    topClearcoatRoughness: 0.35,
-    sideBlend: 0.46,
-    sideRoughness: 0.58,
-    sideMetalness: 0.025,
+    topRoughness: 0.42,
+    topMetalness: 0.14,
+    sideBlend: 0.56,
+    sideRoughness: 0.44,
+    sideMetalness: 0.08,
     highlightNormal: '#f59e0b',
     highlightSnake: '#ef4444',
     highlightLadder: '#22c55e',
@@ -941,6 +940,7 @@ function sanitizeJumpMaps(snakesInput = {}, laddersInput = {}, { maxSnakes = 8, 
   return { snakes, ladders };
 }
 
+const lastLocalLayoutByCount = new Map();
 function generateBoardLocal() {
   const boardSize = FINAL_TILE - 1;
   const snakeCount = 6 + Math.floor(Math.random() * 3);
@@ -984,8 +984,13 @@ function generateBoardLocal() {
   }
 
   balanceLocalRoutes(snakes, ladders);
-  const diceCells = generateDiceCellsLocal(snakes, ladders);
-  return { snakes, ladders, diceCells };
+  const snakeCountActual = Object.keys(snakes).length;
+  const ladderCountActual = Object.keys(ladders).length;
+  const countKey = snakeCountActual + ',' + ladderCountActual;
+  const layout = chooseSnakePhysicalLayout(snakeCountActual, ladderCountActual, 'local', Math.random, lastLocalLayoutByCount.get(countKey));
+  if (!layout) return { snakes, ladders, diceCells: generateDiceCellsLocal(snakes, ladders) };
+  lastLocalLayoutByCount.set(countKey, layout.visualLayoutId);
+  return { ...layout, diceCells: generateDiceCellsLocal(layout.snakes, layout.ladders) };
 }
 
 function normalizeDiceCells(cells = {}) {
