@@ -19,3 +19,8 @@ export function createDetailedTennisLoader(options:{fetcher?:typeof fetch;parse:
  cancel():void;
 };
 export function discardDetailedTennisModel(model:Object3D):void;
+
+export const CASUAL_CITIZEN_TENNIS_ID: 'neutral-detail-male-v1';
+export const CASUAL_CITIZEN_TENNIS_SHA: string;
+export const CASUAL_CITIZEN_TENNIS_FIT: Readonly<RacketGripFit>;
+export function detailedTennisOpponentAppearances(): {id:string;name:string}[];

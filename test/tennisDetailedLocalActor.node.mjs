@@ -13,7 +13,7 @@ const {outputFiles}=await build({stdin:{contents:`
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {bindTuriAthlete} from './athlete';
-import {createDetailedTennisLoader,discardDetailedTennisModel,detailedTennisProfile,DETAILED_TENNIS_ID,CASUAL_WOMAN_TENNIS_ID,dataSaverEnabled} from './detailedLocalActor.mjs';
+import {createDetailedTennisLoader,discardDetailedTennisModel,detailedTennisProfile,DETAILED_TENNIS_ID,CASUAL_WOMAN_TENNIS_ID,CASUAL_CITIZEN_TENNIS_ID,dataSaverEnabled} from './detailedLocalActor.mjs';
 import {TURI_MODEL_URL} from '../../config/playerCharacter.js';
 import {athleteUrl} from './assetLoader';
 import {correctCasualWomanDepth} from '../shared/casualWomanMaterialDepth.mjs';
@@ -35,12 +35,12 @@ test('Tennis optional appearance has one exact source and actor, default fallbac
 const buf=fs.readFileSync(new URL('../webapp/public/assets/tirana-streets/population/neutral-detail-athletic-ac27945a.glb',import.meta.url));const bytes=buf.buffer.slice(buf.byteOffset,buf.byteOffset+buf.byteLength);
 let assertions=0;const equal=(a,b,msg)=>{assert.equal(a,b,msg);assertions++},ok=(v,msg)=>{assert.ok(v,msg);assertions++},same=(a,b,msg)=>{assert.deepEqual(a,b,msg);assertions++};
 equal(crypto.createHash('sha256').update(buf).digest('hex'),api.DETAILED_TENNIS_SHA);equal(buf.length,7753584);
-equal(cat.listArenaCharacters('tennisroyal','sport-local-player').length,3);equal(cat.listArenaCharacters('tennisroyal','sport-local-player')[0].id,api.DETAILED_TENNIS_ID);
+equal(cat.listArenaCharacters('tennisroyal','sport-local-player').length,4);equal(cat.listArenaCharacters('tennisroyal','sport-local-player')[0].id,api.CASUAL_CITIZEN_TENNIS_ID);
 equal(cat.listArenaCharacters('tennisroyal','seated').length,0);same(api.detailedTennisAppearances(),[{id:api.DETAILED_TENNIS_ID,name:'Athletic white tee'},{id:api.BROADBUILD_TENNIS_ID,name:'Casual broad build'},{id:api.CASUAL_WOMAN_TENNIS_ID,name:'Casual woman'}]);same(api.detailedTennisAppearance(),{id:api.DETAILED_TENNIS_ID,name:'Athletic white tee'});
 const parse=async b=>(await new GLTFLoader().parseAsync(b,'')).scene;
 const fresh=()=>new Response(buf,{headers:{'Content-Length':String(buf.length)}});
 const setup=()=>{const view=new host.Fixture(),root=new T.Group(),model=new T.Group(),rig={model,contact:{at:1}};root.add(model);const actor={root,model,rig,asset:TURI_MODEL_URL};const opponentRoot=new T.Group(),opponentModel=new T.Group(),opponentRig={model:opponentModel,contact:{at:2}};opponentRoot.add(opponentModel);const opponent={root:opponentRoot,model:opponentModel,rig:opponentRig,asset:'/assets/table-tennis/athlete-female.glb'};view.actors=[actor,opponent];return {view,actor,root,model,rig,opponent,opponentRoot,opponentModel,opponentRig}};
-const realFetch=globalThis.fetch;let route;globalThis.fetch=(url,o)=>String(url).startsWith('blob:')||String(url?.url).startsWith('blob:')?realFetch(url,o):route(url,o);let fetches=0;route=async(url,o)=>{fetches++;equal(url,cat.listArenaCharacters('tennisroyal','sport-local-player')[0].url);equal(o.credentials,'same-origin');ok(o.signal instanceof AbortSignal);return fresh();};
+const realFetch=globalThis.fetch;let route;globalThis.fetch=(url,o)=>String(url).startsWith('blob:')||String(url?.url).startsWith('blob:')?realFetch(url,o):route(url,o);let fetches=0;route=async(url,o)=>{fetches++;equal(url,api.detailedTennisProfile(api.DETAILED_TENNIS_ID).url);equal(o.credentials,'same-origin');ok(o.signal instanceof AbortSignal);return fresh();};
 const f=setup(),{view,actor,root,model,rig}=f;const yes=()=>true,no=()=>false;
 equal(await view.selectDetailedLocalAppearance(false,true,false,yes),false);equal(await view.selectDetailedLocalAppearance(true,false,false,yes),false);equal(await view.selectDetailedLocalAppearance(true,true,true,yes),false);equal(await view.selectDetailedLocalAppearance(true,true,false,no),false);equal(fetches,0);equal(view.clearDetailedLocalAppearance(),false);
 equal(view.detailedLocalAppearanceAvailability(),'ready');
@@ -128,6 +128,12 @@ for(const [id,source] of [[api.DETAILED_TENNIS_ID,buf],[api.BROADBUILD_TENNIS_ID
   equal(f.opponentRoot.children.length,1);equal(f.actor.model,f.model);equal(f.rig.contact.at,1);
   equal(await f.view.selectDetailedLocalAppearance(true,true,false,yes,id),false);equal(requests,1);
 }
+const casualBuf=fs.readFileSync(new URL('../webapp/public/assets/tirana-streets/population/neutral-detail-male-ab894360.glb',import.meta.url));
+equal(casualBuf.length,7974196);equal(crypto.createHash('sha256').update(casualBuf).digest('hex'),api.CASUAL_CITIZEN_TENNIS_SHA);
+const casual=setup();let casualFetch=0;route=async()=>{casualFetch++;return new Response(casualBuf);};
+equal(await casual.view.selectDetailedLocalAppearance(true,true,false,yes,api.CASUAL_CITIZEN_TENNIS_ID,'player'),false);equal(casualFetch,0);
+equal(await casual.view.selectDetailedLocalAppearance(true,true,false,yes,api.CASUAL_CITIZEN_TENNIS_ID,'opponent'),true);equal(casual.opponent.asset,api.CASUAL_CITIZEN_TENNIS_ID);equal(casual.actor.model,casual.model);equal(casual.opponentRoot.children.length,1);equal(casualFetch,1);equal(casual.view.clearDetailedLocalAppearance(),true);equal(casual.opponent.model,casual.opponentModel);equal(await casual.view.selectDetailedLocalAppearance(true,true,false,yes,api.CASUAL_CITIZEN_TENNIS_ID,'opponent'),false);
+same(api.detailedTennisOpponentAppearances().map(c=>c.id),[api.DETAILED_TENNIS_ID,api.BROADBUILD_TENNIS_ID,api.CASUAL_WOMAN_TENNIS_ID,api.CASUAL_CITIZEN_TENNIS_ID]);
 const staleOpponent=setup();let releaseOpponent;route=()=>new Promise(r=>releaseOpponent=r);
 const waitingOpponent=staleOpponent.view.selectDetailedLocalAppearance(true,true,false,yes,api.DETAILED_TENNIS_ID,'opponent');
 equal(staleOpponent.view.clearDetailedLocalAppearance(),true);releaseOpponent(fresh());equal(await waitingOpponent,false);
@@ -150,7 +156,7 @@ test('scope and visibility gates never persist or weaken gameplay',()=>{
   assert.match(game,/disabled=\{detailStatus!=='default'\|\|availability!=='ready'\}/);
   assert.match(game,/availability==='graphics'\?'Detailed players require WebGL\.'/);
   assert.match(game,/AI opponent appearance/);
-  assert.match(game,/opponentDetailedOptions=detailedOptions;/);
+  assert.match(game,/opponentDetailedOptions=detailedTennisOpponentAppearances\(\);/);
   assert.match(render,/target==='opponent'&&id===CASUAL_WOMAN_TENNIS_ID&&!correctCasualWomanDepth\(model\)/);
   assert.match(game,/Restore default opponent/);
   assert.match(game,/view\.onDetailedAppearanceReadinessChange=refreshOverlay/);
