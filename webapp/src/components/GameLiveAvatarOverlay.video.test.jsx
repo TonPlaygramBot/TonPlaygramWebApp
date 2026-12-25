@@ -8,10 +8,11 @@ import PoolLiveAvatar from './PoolLiveAvatar.jsx';
 import SnookerMatchHud from '../pages/Games/SnookerMatchHud.tsx';
 import { buildGameLiveChatRoomId } from '../utils/liveVideoRoom.js';
 
-const { socket, listeners } = vi.hoisted(() => {
+const { socket, listeners, proofState } = vi.hoisted(() => {
   const listeners = new Map();
   return {
     listeners,
+    proofState: {proof:{initData:'synthetic-signed-telegram'}},
     socket: {
       id: 'self-socket', connected: true, emit: vi.fn(), connect: vi.fn(),
       on: vi.fn((event, handler) => {
@@ -22,7 +23,7 @@ const { socket, listeners } = vi.hoisted(() => {
     }
   };
 });
-vi.mock('../utils/socket.js', () => ({ socket }));
+vi.mock('../utils/socket.js', () => ({ socket, getCurrentSocialCallProof: () => proofState.proof }));
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 describe.each(['checkersbattleroyal', 'poolroyale'])('%s shared live video', (defaultGame) => {
@@ -93,7 +94,10 @@ describe.each(['checkersbattleroyal', 'poolroyale'])('%s shared live video', (de
     gameSlug = defaultGame;
     photoWidth = defaultGame === 'poolroyale' ? 46.4 : 52;
     listeners.clear();
-    socket.emit.mockClear();
+    socket.connected=true;
+    proofState.proof={initData:'synthetic-signed-telegram'};
+    socket.emit.mockReset();
+    socket.emit.mockImplementation((event,payload,ack)=> { if(event==='social:authenticate') ack?.({success:true,accountId:'one'}); });
     connections = [];
     stream = makeStream();
     getUserMedia = vi.fn().mockResolvedValue(stream);
@@ -157,6 +161,65 @@ describe.each(['checkersbattleroyal', 'poolroyale'])('%s shared live video', (de
       expect(button('End video call').parentElement.parentElement.style.bottom).toBe('auto');
     }
   });
+
+  if (defaultGame === 'poolroyale') {
+    it('waits for explicit canonical signed authentication before acquiring media or joining', async () => {
+      let ack;
+      socket.emit.mockImplementation((event,payload,callback)=>{if(event==='social:authenticate')ack=callback;});
+      await mount();
+      await act(async()=>button('Start video call').click());
+      await frame();
+      expect(getUserMedia).not.toHaveBeenCalled();
+      expect(socket.emit).toHaveBeenCalledWith('social:authenticate',{initData:'synthetic-signed-telegram'},expect.any(Function));
+      expect(container.textContent).toContain('Verifying');
+      expect(socket.emit).not.toHaveBeenCalledWith('liveChat:join',expect.anything());
+      await act(async()=>ack({success:true,accountId:'one'})); await frame();
+      expect(getUserMedia).toHaveBeenCalledTimes(1);
+      expect(socket.emit).toHaveBeenCalledWith('liveChat:join',expect.objectContaining({roomId}));
+      await receive('liveChat:participants',{roomId,participants:[]}); await frame();
+      expect(container.textContent).toContain('Waiting');
+      await click('End video call');
+    });
+    it('stale match account rejects without capture or join; game remains interactive',async()=>{
+      socket.emit.mockImplementation((event,payload,ack)=>{if(event==='social:authenticate')ack({success:true,accountId:'canonical-other'});});
+      await mount(); await click('Start video call');
+      expect(getUserMedia).not.toHaveBeenCalled();
+      expect(container.querySelector('[role="alert"]').textContent).toContain('different account');
+      expect(socket.emit).not.toHaveBeenCalledWith('liveChat:join',expect.anything());
+      await click('Take shot');expect(container.querySelector('output').textContent).toBe('1');
+      await click('End video call');
+    });
+    it('late Telegram proof and current Google proof are read only on deliberate retry',async()=>{
+      proofState.proof={};
+      await mount();await click('Start video call');
+      expect(getUserMedia).not.toHaveBeenCalled();
+      expect(socket.emit).not.toHaveBeenCalledWith('social:authenticate',expect.anything(),expect.anything());
+      await click('End video call');
+      proofState.proof={googleIdToken:'synthetic-current-google-proof'};
+      await click('Start video call');
+      expect(socket.emit).toHaveBeenCalledWith('social:authenticate',{googleIdToken:'synthetic-current-google-proof'},expect.any(Function));
+      expect(getUserMedia).toHaveBeenCalledTimes(1);
+      await click('End video call');
+    });
+    it('cancelled pending auth ACK cannot trigger capture or room join',async()=>{
+      let ack;socket.emit.mockImplementation((event,payload,callback)=>{if(event==='social:authenticate')ack=callback;});
+      await mount();await act(async()=>button('Start video call').click());await frame();
+      await click('End video call'); await act(async()=>ack({success:true,accountId:'one'}));await frame();
+      expect(getUserMedia).not.toHaveBeenCalled();expect(socket.emit).not.toHaveBeenCalledWith('liveChat:join',expect.anything());
+    });
+    it('auth timeout, disconnect, and changed proof cannot acquire media',async()=>{
+      let ack;socket.emit.mockImplementation((event,payload,callback)=>{if(event==='social:authenticate')ack=callback;});
+      await mount();await act(async()=>button('Start video call').click());await frame();
+      await act(async()=>vi.advanceTimersByTimeAsync(6001));await frame();
+      expect(container.querySelector('[role="alert"]').textContent).toContain('timed out');expect(getUserMedia).not.toHaveBeenCalled();await click('End video call');
+      await act(async()=>button('Start video call').click());await frame();
+      proofState.proof={};await act(async()=>ack({success:true,accountId:'one'}));await frame();
+      expect(container.querySelector('[role="alert"]').textContent).toContain('sign-in changed');expect(getUserMedia).not.toHaveBeenCalled();await click('End video call');
+      proofState.proof={initData:'synthetic-current'};await act(async()=>button('Start video call').click());await frame();
+      socket.connected=false;await receive('disconnect');await frame();
+      expect(getUserMedia).not.toHaveBeenCalled();await act(async()=>ack({success:true,accountId:'one'}));await frame();expect(getUserMedia).not.toHaveBeenCalled();
+    });
+  }
 
   it('uses one room for both sides while separating matches and other games', () => {
     const params = new URLSearchParams('mode=online&tableId=match-42&accountId=one&side=light');
@@ -247,7 +310,7 @@ describe.each(['checkersbattleroyal', 'poolroyale'])('%s shared live video', (de
   it('ends the old call on a match change and waits for another deliberate tap', async () => {
     await mount();
     await click('Turn on live avatar video');
-    await act(async () => navigate(`/games/${defaultGame}?mode=online&tableId=next-match`));
+    await act(async () => navigate(`/games/${defaultGame}?mode=online&tableId=next-match&accountId=one`));
     await frame();
     expect(stream.getTracks().every((track) => track.stop.mock.calls.length === 1)).toBe(true);
     expect(socket.emit).toHaveBeenCalledWith('liveChat:leave', { roomId });
@@ -567,7 +630,7 @@ describe.each(['checkersbattleroyal', 'poolroyale'])('%s shared live video', (de
       expect(getUserMedia).toHaveBeenCalledTimes(1);
       expect(button('End voice call')).not.toBeNull();
       expect(container.querySelector('video')).toBeNull();
-      await act(async () => navigate('/games/poolroyale?mode=online&tableId=next-match'));
+      await act(async () => navigate('/games/poolroyale?mode=online&tableId=next-match&accountId=one'));
       await frame();
       expect(stream.getTracks().every((track) => track.stop.mock.calls.length === 1)).toBe(true);
       expect(socket.emit).toHaveBeenCalledWith('liveChat:leave', { roomId });
