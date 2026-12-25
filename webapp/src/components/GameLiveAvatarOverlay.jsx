@@ -3,6 +3,9 @@ import { useLocation } from 'react-router-dom';
 import useLiveVideoChat from '../hooks/useLiveVideoChat.js';
 import { buildGameLiveChatRoomId } from '../utils/liveVideoRoom.js';
 import { PoolLiveAvatarContext } from './PoolLiveAvatar.jsx';
+import { fitLiveAvatarDock, fitLiveAvatarFrame } from '../utils/liveAvatarFrame.js';
+
+const activeVideoTrack = (stream) => Boolean(stream?.getVideoTracks?.().some(track => track.readyState !== 'ended' && track.enabled !== false));
 
 function RemoteVideo({ peer, audioOnly = false, muted = false, avatarOnly = false }) {
   const videoRef = useRef(null);
@@ -148,7 +151,6 @@ export default function GameLiveAvatarOverlay({ gameSlug, children, onlineOnly =
 
 function LiveAvatarSession({ gameSlug, roomId, previewOnly, children }) {
   const { search } = useLocation();
-  const compactChessFrame = gameSlug === 'chessbattleroyale';
   const isCheckers = gameSlug === 'checkersbattleroyal';
   const isPool = gameSlug === 'poolroyale';
   const compactCall = isCheckers || isPool;
@@ -174,8 +176,7 @@ function LiveAvatarSession({ gameSlug, roomId, previewOnly, children }) {
     height: 44
   });
   const [opponentRect, setOpponentRect] = useState(null);
-  const [groupOpponentRects, setGroupOpponentRects] = useState([]);
-  const [groupOpponentAnchorElements, setGroupOpponentAnchorElements] = useState([]);
+  const [dockRect, setDockRect] = useState(null);
   const [hasBlockingOverlay, setHasBlockingOverlay] = useState(false);
 
   const displayName = useMemo(() => {
@@ -193,8 +194,15 @@ function LiveAvatarSession({ gameSlug, roomId, previewOnly, children }) {
     displayName,
     enabled: liveMode,
     video: !audioOnly,
-    localOnly: previewOnly
+    localOnly: previewOnly,
+    matchAccountId: new URLSearchParams(search).get('accountId') || ''
   });
+
+  // Do not infer a multiplayer seat from a socket's arrival order or display name.
+  // Preserve the existing single-opponent frame only when both sides are unambiguous.
+  const localHasVideo = liveMode && !audioOnly && liveChat.mediaState.camera !== false && activeVideoTrack(liveChat.localStream);
+  const singleRemote = usesOpponentAvatar && opponentRect && liveChat.remotePeers.length === 1 ? liveChat.remotePeers[0] : null;
+  const remoteHasVideo = Boolean(liveMode && liveChat.isConnected && !audioOnly && singleRemote?.mediaState?.camera !== false && activeVideoTrack(singleRemote?.stream));
 
   useEffect(() => {
     if (liveMode) {
@@ -291,6 +299,22 @@ function LiveAvatarSession({ gameSlug, roomId, previewOnly, children }) {
       return { rect: bestRect, node: bestNode };
     };
 
+    // Read only visible controls and labels. Never hide or enlarge a photo over
+    // another player's controls, a turn label, or the game board's touch targets.
+    const blockingRects = (contexts, photo) => {
+      const blocks = [];
+      const selectors = 'button,[role="button"],input,select,textarea,.rank-name,.rank-number,.ah-player-info,.four-player-tag,[data-player-detail],[data-game-live-blocker],[data-snooker-player] span,[data-snooker-player] [aria-label],[data-pool-avatar-hud] span,[data-pool-avatar-hud] [aria-label],[data-player-index] > span';
+      for (const context of contexts) for (const candidate of context.doc.querySelectorAll(selectors)) {
+        if (candidate.closest('[data-live-avatar-ui]') || candidate === photo ||
+          candidate.contains(photo) || photo?.contains(candidate)) continue;
+        const rect = candidate.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) continue;
+        const style = context.doc.defaultView?.getComputedStyle(candidate);
+        if (style?.display === 'none' || style?.visibility === 'hidden') continue;
+        blocks.push({ left: rect.left + context.offsetX, top: rect.top + context.offsetY, width: rect.width, height: rect.height });
+      }
+      return blocks;
+    };
     const applyRect = () => {
       const pixel = value => isPool || isSnooker ? value : Math.round(value);
       const tolerance = 0.01;
@@ -298,103 +322,59 @@ function LiveAvatarSession({ gameSlug, roomId, previewOnly, children }) {
       const anchors = node ? [node] : [];
       if (!rect) {
         observeAnchors(anchors);
-        if (isPool || isSnooker) { setAnchorElement(null); setOpponentAnchorElement(null); setOpponentRect(null); }
+        setAnchorElement(null); setOpponentAnchorElement(null); setOpponentRect(null); setDockRect(null);
         return;
       }
       const avatarDiameter = Math.min(rect.width, rect.height);
-      const frameDiameter = avatarDiameter;
-      const width = frameDiameter;
-      const height = frameDiameter;
-      const left = Math.max(
-        rect.left - (width - rect.width) / 2,
-        0
-      );
-      const top = Math.max(
-        rect.top - (height - rect.height) / 2,
-        0
-      );
       const activationSize = Math.max(pixel(avatarDiameter), 20);
-      const activationLeft = Math.max(
-        pixel(rect.left + rect.width / 2 - activationSize / 2),
-        0
-      );
-      const activationTop = Math.max(
-        pixel(rect.top + rect.height / 2 - activationSize / 2),
-        0
-      );
+      const activationLeft = Math.max(pixel(rect.left + rect.width / 2 - activationSize / 2), 0);
+      const activationTop = Math.max(pixel(rect.top + rect.height / 2 - activationSize / 2), 0);
       setAnchorElement(node);
-      if (!previewOnly && (usesOpponentAvatar || gameSlug === 'murlanroyale')) {
-        const opponentNodes = [];
-        const opponentBoundsList = [];
-        for (const context of getIframeContexts()) {
-          const selector = isPool ? '[data-pool-avatar="opponent"]' : isSnooker ? '[data-snooker-avatar="opponent"]' : isCheckers
-            ? '[data-self-player="false"] img'
-            : gameSlug === 'domino-royal'
-            ? '[data-player-index]:not([data-self-player="true"]) .seat-badge-core'
-            : '[data-self-player="false"] [data-player-index] img';
-          context.doc.querySelectorAll(selector).forEach((candidate) => {
-            if (opponentNodes.length >= 3) return;
-            const localRect = candidate.getBoundingClientRect();
-            if (localRect.width <= 8 || localRect.height <= 8) return;
-            const diameter = Math.min(localRect.width, localRect.height);
-            opponentNodes.push(candidate);
-            anchors.push(candidate);
-            opponentBoundsList.push({
-              top: localRect.top + context.offsetY + (localRect.height - diameter) / 2,
-              left: localRect.left + context.offsetX + (localRect.width - diameter) / 2,
-              width: diameter,
-              height: diameter
-            });
+      const contexts = getIframeContexts();
+      const opponentNodes = [];
+      const opponentBoundsList = [];
+      if (!previewOnly && usesOpponentAvatar) for (const context of contexts) {
+        const selector = isPool ? '[data-pool-avatar="opponent"]' : isSnooker ? '[data-snooker-avatar="opponent"]' : isCheckers
+          ? '[data-self-player="false"] img'
+          : '[data-player-index]:not([data-self-player="true"]) .seat-badge-core';
+        context.doc.querySelectorAll(selector).forEach(candidate => {
+          if (candidate === node || candidate.contains(node) || node.contains(candidate) || opponentNodes.includes(candidate)) return;
+          const localRect = candidate.getBoundingClientRect();
+          if (localRect.width <= 8 || localRect.height <= 8) return;
+          const diameter = Math.min(localRect.width, localRect.height);
+          opponentNodes.push(candidate); anchors.push(candidate);
+          opponentBoundsList.push({
+            top: localRect.top + context.offsetY + (localRect.height - diameter) / 2,
+            left: localRect.left + context.offsetX + (localRect.width - diameter) / 2,
+            width: diameter, height: diameter
           });
-        }
-        setGroupOpponentAnchorElements((previous) => (
-          previous.length === opponentNodes.length &&
-          previous.every((element, index) => element === opponentNodes[index])
-            ? previous
-            : opponentNodes
-        ));
-        setGroupOpponentRects((previous) => (
-          previous.length === opponentBoundsList.length &&
-          previous.every((bounds, index) => {
-            const nextBounds = opponentBoundsList[index];
-            return bounds.top === nextBounds.top &&
-              bounds.left === nextBounds.left &&
-              bounds.width === nextBounds.width &&
-              bounds.height === nextBounds.height;
-          })
-            ? previous
-            : opponentBoundsList
-        ));
-        setOpponentAnchorElement(usesOpponentAvatar ? opponentNodes[0] || null : null);
-        setOpponentRect(usesOpponentAvatar ? opponentBoundsList[0] || null : null);
+        });
       }
+      const viewport = { width: window.innerWidth, height: window.innerHeight };
+      const localFrame = fitLiveAvatarFrame(rect, viewport, liveMode ? [...blockingRects(contexts, node), ...opponentBoundsList] : []);
+      const { top, left, width, height } = liveMode ? localFrame : { top: Math.max(rect.top + (rect.height-avatarDiameter)/2,0), left: Math.max(rect.left + (rect.width-avatarDiameter)/2,0), width: avatarDiameter, height: avatarDiameter };
+      if (opponentNodes.length === 1) {
+        const other = opponentBoundsList[0];
+        const otherFrame = liveMode ? fitLiveAvatarFrame(other, viewport, [...blockingRects(contexts, opponentNodes[0]), { top, left, width, height }]) : other;
+        setOpponentAnchorElement(opponentNodes[0]);
+        setOpponentRect(prev => prev && Object.keys(otherFrame).every(key => Math.abs(prev[key]-otherFrame[key])<=tolerance) ? prev : otherFrame);
+      } else { setOpponentAnchorElement(null); setOpponentRect(null); }
+      if (isPool && liveMode) {
+        const huds = contexts.flatMap(context => Array.from(context.doc.querySelectorAll('[data-pool-avatar-hud]')).map(hud => {
+          const r=hud.getBoundingClientRect();
+          return {left:r.left+context.offsetX,top:r.top+context.offsetY,width:r.width,height:r.height};
+        }));
+        const candidate=fitLiveAvatarDock(viewport,{left,top,width,height},[...blockingRects(contexts,null),...huds,{left,top,width,height},...opponentBoundsList]);
+        setDockRect(prev=> prev && candidate && Math.abs(prev.left-candidate.left)<tolerance && Math.abs(prev.top-candidate.top)<tolerance ? prev : candidate);
+      } else setDockRect(null);
       observeAnchors(anchors);
       setOverlayRect((prev) => {
-        if (
-          Math.abs(prev.top - top) <= tolerance &&
-          Math.abs(prev.left - left) <= tolerance &&
-          Math.abs(prev.width - width) <= tolerance &&
-          Math.abs(prev.height - height) <= tolerance
-        ) {
-          return prev;
-        }
+        if (Math.abs(prev.top-top)<=tolerance && Math.abs(prev.left-left)<=tolerance && Math.abs(prev.width-width)<=tolerance && Math.abs(prev.height-height)<=tolerance) return prev;
         return { top, left, width, height };
       });
       setActivationRect((prev) => {
-        if (
-          Math.abs(prev.top - activationTop) <= tolerance &&
-          Math.abs(prev.left - activationLeft) <= tolerance &&
-          Math.abs(prev.width - activationSize) <= tolerance &&
-          Math.abs(prev.height - activationSize) <= tolerance
-        ) {
-          return prev;
-        }
-        return {
-          top: activationTop,
-          left: activationLeft,
-          width: activationSize,
-          height: activationSize
-        };
+        if (Math.abs(prev.top-activationTop)<=tolerance && Math.abs(prev.left-activationLeft)<=tolerance && Math.abs(prev.width-activationSize)<=tolerance && Math.abs(prev.height-activationSize)<=tolerance) return prev;
+        return { top: activationTop, left: activationLeft, width: activationSize, height: activationSize };
       });
     };
 
@@ -453,7 +433,7 @@ function LiveAvatarSession({ gameSlug, roomId, previewOnly, children }) {
       window.removeEventListener('orientationchange', scheduleApply);
       window.removeEventListener('scroll', scheduleApply, true);
     };
-  }, [gameSlug, isCheckers, isPool, isSnooker, previewOnly, usesOpponentAvatar, search]);
+  }, [gameSlug, isCheckers, isPool, isSnooker, previewOnly, usesOpponentAvatar, search, liveMode]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
@@ -492,36 +472,22 @@ function LiveAvatarSession({ gameSlug, roomId, previewOnly, children }) {
   useEffect(() => {
     if (!anchorElement) return undefined;
     const previousVisibility = anchorElement.style.visibility;
-    if (liveMode && !audioOnly) anchorElement.style.visibility = 'hidden';
+    if (localHasVideo) anchorElement.style.visibility = 'hidden';
     else anchorElement.style.visibility = previousVisibility || '';
     return () => {
       anchorElement.style.visibility = previousVisibility || '';
     };
-  }, [anchorElement, audioOnly, liveMode]);
+  }, [anchorElement, localHasVideo]);
 
   useEffect(() => {
     if (previewOnly || !opponentAnchorElement) return undefined;
     const previousVisibility = opponentAnchorElement.style.visibility;
-    if (liveMode && !audioOnly) opponentAnchorElement.style.visibility = 'hidden';
+    if (remoteHasVideo) opponentAnchorElement.style.visibility = 'hidden';
     else opponentAnchorElement.style.visibility = previousVisibility || '';
     return () => {
       opponentAnchorElement.style.visibility = previousVisibility || '';
     };
-  }, [opponentAnchorElement, audioOnly, liveMode, previewOnly]);
-
-  useEffect(() => {
-    // Single-opponent layouts already restore this photo in the effect above.
-    if (usesOpponentAvatar) return undefined;
-    const previousVisibility = groupOpponentAnchorElements.map((element) => element.style.visibility);
-    groupOpponentAnchorElements.forEach((element) => {
-      if (liveMode) element.style.visibility = 'hidden';
-    });
-    return () => {
-      groupOpponentAnchorElements.forEach((element, index) => {
-        element.style.visibility = previousVisibility[index] || '';
-      });
-    };
-  }, [groupOpponentAnchorElements, liveMode, usesOpponentAvatar]);
+  }, [opponentAnchorElement, remoteHasVideo, previewOnly]);
 
   useEffect(() => {
     if (previewOnly || typeof window === 'undefined') return undefined;
@@ -546,11 +512,16 @@ function LiveAvatarSession({ gameSlug, roomId, previewOnly, children }) {
     }
   } : null;
   const callType = audioOnly ? 'Voice' : 'Video';
-  const callStatus = !liveChat.localStream
+  const callStatus = liveChat.error || (liveChat.verifyingAccount ? 'Verifying account…' : !liveChat.localStream
     ? `Starting ${callType.toLowerCase()} call…`
-    : liveChat.remotePeers.some((peer) => peer.stream)
-      ? `${callType} call`
-      : 'Waiting for opponent to join…';
+    : previewOnly ? 'Camera preview'
+    : !liveChat.isConnected ? 'Joining call…'
+    : !liveChat.remotePeers.some(peer => peer.stream) ? 'Waiting for opponent to join…'
+    : audioOnly ? 'Voice call'
+    : remoteHasVideo ? 'Video call'
+    : singleRemote?.mediaState?.camera === false ? 'Opponent camera off'
+    : 'Remote video not assigned to a verified avatar; audio remains available.');
+  const inlineStatus = liveChat.error ? 'Call off' : liveChat.verifyingAccount ? 'Verifying…' : !liveChat.localStream ? 'Starting…' : previewOnly ? '' : !liveChat.isConnected ? 'Joining…' : !liveChat.remotePeers.some(p => p.stream) ? 'Waiting…' : remoteHasVideo ? '' : singleRemote?.mediaState?.camera === false ? 'Camera off' : 'Unassigned';
 
   return (
     <>
@@ -561,6 +532,7 @@ function LiveAvatarSession({ gameSlug, roomId, previewOnly, children }) {
         <div
           role="group"
           aria-label="Pool Royal calls"
+          data-live-avatar-ui="true"
           className="fixed z-[55] flex gap-2"
           style={{
             top: 'calc(env(safe-area-inset-top, 0px) + 4.75rem)',
@@ -590,14 +562,12 @@ function LiveAvatarSession({ gameSlug, roomId, previewOnly, children }) {
           </button>
         </div>
       ) : null}
-      {/* Keep audio mounted through Pool/Snooker transitions that remove their
-          avatar HUDs. The matching video is muted so sound plays only once. */}
-      {(isPool || isSnooker) && liveMode && liveChat.remotePeers[0] ? (
-        <RemoteVideo key={liveChat.remotePeers[0].socketId} peer={liveChat.remotePeers[0]} audioOnly />
-      ) : null}
+      {/* Preserve one audio source per participant even when a video cannot be safely assigned. */}
+      {liveMode && liveChat.isConnected && !previewOnly && liveChat.remotePeers.map(peer => <RemoteVideo key={peer.socketId} peer={peer} audioOnly />)}
       {!isPool && !liveMode && anchorElement ? (
         <button
           type="button"
+          data-live-avatar-ui="true"
           aria-label="Turn on live avatar video"
           title="Start video call"
           onClick={() => setCallMode('video')}
@@ -611,93 +581,58 @@ function LiveAvatarSession({ gameSlug, roomId, previewOnly, children }) {
             pointerEvents: hasBlockingOverlay ? 'none' : 'auto'
           }}
         >
-          {compactCall ? (
+          {(compactCall || isSnooker) ? (
             <span aria-hidden="true" className="absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full bg-emerald-700 text-[10px] text-white shadow">📹</span>
           ) : null}
         </button>
       ) : null}
       {liveMode && !audioOnly && anchorElement ? (
-        <button
-          type="button"
-          aria-label={previewOnly ? 'End camera preview' : 'Turn off live avatar video'}
-          onClick={() => setCallMode(null)}
-          className={`fixed ${avatarLayer} overflow-hidden touch-manipulation`}
-          style={{
-            top: `${overlayRect.top}px`,
-            left: `${overlayRect.left}px`,
-            width: `${overlayRect.width}px`,
-            height: `${overlayRect.height}px`,
-            visibility: hasBlockingOverlay ? 'hidden' : 'visible',
-            pointerEvents: hasBlockingOverlay ? 'none' : 'auto',
-            ...(isPool ? POOL_AVATAR_FRAME_STYLES : AVATAR_FRAME_STYLES)
-          }}
-        >
-          <video
-            ref={(node) => {
-              localVideoRef.current = node;
-              if (node) node.srcObject = liveChat.localStream || null;
-            }}
-            autoPlay
-            muted
-            playsInline
-            className="block h-full w-full object-cover scale-x-[-1]"
-          />
-        </button>
+        <>
+          <div data-live-avatar-ui="true" data-live-avatar-frame="self"
+            className={`fixed ${avatarLayer} overflow-hidden pointer-events-none`}
+            style={{
+              top:`${(localHasVideo ? overlayRect : activationRect).top}px`,
+              left:`${(localHasVideo ? overlayRect : activationRect).left}px`,
+              width:`${(localHasVideo ? overlayRect : activationRect).width}px`,
+              height:`${(localHasVideo ? overlayRect : activationRect).height}px`,
+              visibility:hasBlockingOverlay?'hidden':'visible',
+              ...(isPool ? POOL_AVATAR_FRAME_STYLES : AVATAR_FRAME_STYLES),
+              ...(!localHasVideo ? {background:'transparent',boxShadow:'none'} : {})
+            }}>
+            <video ref={node=>{localVideoRef.current=node;if(node)node.srcObject=liveChat.localStream||null;}}
+              autoPlay muted playsInline className="block h-full w-full object-cover scale-x-[-1]"
+              style={{visibility:localHasVideo?'visible':'hidden'}} />
+            {inlineStatus&&<span role={liveChat.error?undefined:'status'} aria-hidden={liveChat.error?true:undefined} aria-label={liveChat.error?undefined:callStatus}
+              className="absolute inset-x-0 bottom-0 bg-slate-950/90 px-0.5 py-0.5 text-center text-[8px] font-semibold leading-tight text-white">{inlineStatus}</span>}
+          </div>
+          {/* The larger presentation is non-interactive. Keep the original
+              avatar-sized stop hit target so an enlarged video never eats play. */}
+          <button type="button" data-live-avatar-ui="true" title={callStatus}
+            aria-label={previewOnly?'End camera preview':'Turn off live avatar video'} onClick={()=>setCallMode(null)}
+            className={`fixed ${avatarLayer} rounded-full bg-transparent touch-manipulation`}
+            style={{ top:`${activationRect.top}px`,left:`${activationRect.left}px`,width:`${activationRect.width}px`,height:`${activationRect.height}px`,
+              visibility:hasBlockingOverlay?'hidden':'visible',pointerEvents:hasBlockingOverlay?'none':'auto',...POOL_AVATAR_FRAME_STYLES,background:'transparent' }} />
+        </>
       ) : null}
-      {liveMode && !previewOnly && !audioOnly && usesOpponentAvatar && opponentRect ? (
-        <div
+      {remoteHasVideo && opponentRect ? (
+        <div data-live-avatar-ui="true" data-live-avatar-frame="opponent"
           className={`fixed ${avatarLayer} overflow-hidden pointer-events-none`}
-          style={{
-            top: `${opponentRect.top}px`,
-            left: `${opponentRect.left}px`,
-            width: `${opponentRect.width}px`,
-            height: `${opponentRect.height}px`,
-            opacity: hasBlockingOverlay ? 0 : 1,
-            ...(isPool ? POOL_AVATAR_FRAME_STYLES : AVATAR_FRAME_STYLES)
-          }}
-        >
-          {liveChat.remotePeers[0] ? (
-            <RemoteVideo peer={liveChat.remotePeers[0]} muted={isPool || isSnooker} avatarOnly />
-          ) : (
-            <div className="flex h-full items-center justify-center bg-slate-950 text-center text-[8px] font-semibold text-white/70">
-              {compactCall && liveChat.error ? 'Camera unavailable' : 'Waiting…'}
-            </div>
-          )}
+          style={{ top:`${opponentRect.top}px`, left:`${opponentRect.left}px`, width:`${opponentRect.width}px`, height:`${opponentRect.height}px`,
+            opacity:hasBlockingOverlay ? 0 : 1, ...(isPool ? POOL_AVATAR_FRAME_STYLES : AVATAR_FRAME_STYLES) }}>
+          <RemoteVideo peer={singleRemote} muted avatarOnly />
         </div>
       ) : null}
-      {liveMode && gameSlug === 'murlanroyale'
-        ? groupOpponentRects.map((rect, index) => (
-            <div
-              key={`murlan-live-seat-${index}`}
-              className="fixed z-[25] overflow-hidden rounded-full pointer-events-none"
-              style={{
-                top: `${rect.top}px`,
-                left: `${rect.left}px`,
-                width: `${rect.width}px`,
-                height: `${rect.height}px`,
-                opacity: hasBlockingOverlay ? 0 : 1,
-                ...AVATAR_FRAME_STYLES
-              }}
-            >
-              {liveChat.remotePeers[index] ? (
-                <RemoteVideo peer={liveChat.remotePeers[index]} avatarOnly />
-              ) : (
-                <div className="flex h-full items-center justify-center bg-slate-950 text-center text-[8px] font-semibold text-white/70">
-                  Waiting…
-                </div>
-              )}
-            </div>
-          ))
-        : null}
       {liveMode && (!isPool || !previewOnly || liveChat.error) ? (
         <div
-          className={`fixed right-3 ${isPool ? "z-[55]" : "z-[18]"} flex flex-col gap-2 pointer-events-auto ${usesOpponentAvatar ? 'w-auto' : 'w-28'}`}
+          data-live-avatar-ui="true"
+          className={`fixed right-3 ${isPool ? "z-[55]" : "z-[18]"} flex flex-col gap-2 pointer-events-auto w-auto`}
           style={{
             top: 'max(4.75rem, env(safe-area-inset-top))',
-            ...(compactChessFrame ? { right: 'max(12px, env(safe-area-inset-right, 0px))' } : {}),
+
             ...(isPool ? {
-              top: 'auto', bottom: 'max(12px, env(safe-area-inset-bottom))',
-              left: '50%', right: 'auto', transform: 'translateX(-50%)'
+              top: dockRect ? `${dockRect.top}px` : 'auto',
+              bottom: dockRect ? 'auto' : 'max(12px, env(safe-area-inset-bottom))',
+              left: dockRect ? `${dockRect.left}px` : '50%', right: 'auto', transform: dockRect ? 'none' : 'translateX(-50%)'
             } : isCheckers ? {
               top: 'auto',
               right: 'auto',
@@ -710,47 +645,24 @@ function LiveAvatarSession({ gameSlug, roomId, previewOnly, children }) {
           }}
           aria-live="polite"
         >
-          {!usesOpponentAvatar && gameSlug !== 'murlanroyale' ? (
-            <div
-              className={compactChessFrame ? 'ml-auto shrink-0 overflow-hidden rounded-full' : 'h-36 w-28'}
-              style={compactChessFrame
-                ? { width: overlayRect.width, height: overlayRect.height, ...AVATAR_FRAME_STYLES }
-                : { minWidth: overlayRect.width, minHeight: overlayRect.height }}
-            >
-              {liveChat.remotePeers[0] ? (
-                <RemoteVideo peer={liveChat.remotePeers[0]} avatarOnly={compactChessFrame} />
-              ) : (
-                <div className={compactChessFrame
-                  ? 'flex h-full items-center justify-center bg-slate-950/90 text-[10px] text-white/70'
-                  : 'flex h-full items-center justify-center rounded-2xl bg-slate-950/90 px-3 text-center text-[10px] font-semibold text-white/70 shadow-xl ring-1 ring-white/20'}>
-                  {compactChessFrame ? (
-                    <>
-                      <span aria-hidden="true">…</span>
-                      <span className="sr-only">{liveChat.error || 'Waiting for opponent to activate live video…'}</span>
-                    </>
-                  ) : liveChat.error || 'Waiting for opponent to activate live video…'}
-                </div>
-              )}
-            </div>
-          ) : null}
-          {compactCall && liveChat.error ? (
+          {liveChat.error ? (
             <p role="alert" className="max-w-[min(16rem,calc(100vw-24px))] rounded-xl bg-slate-950/95 p-3 text-xs text-white">
               {liveChat.error} {previewOnly ? 'Close the camera preview and tap your avatar to retry.' : isPool
                 ? 'End the call, then choose Voice or Video to retry.'
                 : 'Turn off live video and tap your avatar to retry.'}
             </p>
           ) : null}
-          {isPool && !liveChat.error ? (
+          {isPool && !liveChat.error && (audioOnly || !anchorElement) ? (
             <p role="status" className="max-w-[min(16rem,calc(100vw-24px))] rounded-full bg-slate-950/90 px-3 py-1 text-center text-[10px] text-white">
-              {previewOnly ? (liveChat.localStream ? 'Camera preview' : 'Starting camera…') : callStatus}
+              {callStatus}
             </p>
           ) : null}
           {!(isPool && previewOnly) && <div className={`flex justify-center gap-2 ${isCheckers ? 'flex-col items-start' : ''}`}>
             {!previewOnly && <button
               type="button"
               onClick={liveChat.toggleMicrophone}
-              disabled={isPool && !liveChat.isConnected}
-              className={`flex ${compactCall ? 'h-11 w-11' : 'h-9 w-9'} items-center justify-center rounded-full text-sm text-white shadow-lg ${liveChat.mediaState.microphone ? 'bg-emerald-600' : 'bg-rose-600'}`}
+              disabled={!liveChat.localStream || ((isPool || isSnooker) && !liveChat.isConnected)}
+              className={`flex ${compactCall ? 'h-11 w-11' : 'h-9 w-9'} items-center justify-center rounded-full text-sm text-white shadow-lg disabled:opacity-40 ${liveChat.mediaState.microphone ? 'bg-emerald-600' : 'bg-rose-600'}`}
               aria-label={liveChat.mediaState.microphone ? 'Turn microphone off' : 'Turn microphone on'}
             >
               {liveChat.mediaState.microphone ? '🎙️' : '🔇'}
@@ -758,13 +670,13 @@ function LiveAvatarSession({ gameSlug, roomId, previewOnly, children }) {
             {!audioOnly ? <button
               type="button"
               onClick={liveChat.toggleCamera}
-              disabled={isPool && !liveChat.isConnected}
-              className={`flex ${compactCall ? 'h-11 w-11' : 'h-9 w-9'} items-center justify-center rounded-full text-sm text-white shadow-lg ${liveChat.mediaState.camera ? 'bg-emerald-600' : 'bg-rose-600'}`}
+              disabled={!liveChat.localStream || ((isPool || isSnooker) && !liveChat.isConnected)}
+              className={`flex ${compactCall ? 'h-11 w-11' : 'h-9 w-9'} items-center justify-center rounded-full text-sm text-white shadow-lg disabled:opacity-40 ${liveChat.mediaState.camera ? 'bg-emerald-600' : 'bg-rose-600'}`}
               aria-label={liveChat.mediaState.camera ? 'Turn camera off' : 'Turn camera on'}
             >
               {liveChat.mediaState.camera ? '📹' : '🚫'}
             </button> : null}
-            {compactCall ? (
+            {liveMode ? (
               <button
                 type="button"
                 onClick={() => setCallMode(null)}
