@@ -195,10 +195,16 @@ describe.each(['checkersbattleroyal', 'poolroyale'])('%s shared live video', (de
       expect(getUserMedia).not.toHaveBeenCalled();
       expect(socket.emit).not.toHaveBeenCalledWith('social:authenticate',expect.anything(),expect.anything());
       await click('End video call');
+      proofState.proof={initData:'synthetic-late-telegram-proof'};
+      await click('Start video call');
+      expect(socket.emit).toHaveBeenCalledWith('social:authenticate',{initData:'synthetic-late-telegram-proof'},expect.any(Function));
+      expect(getUserMedia).toHaveBeenCalledTimes(1);
+      await click('End video call');
+      stream=makeStream();getUserMedia.mockResolvedValue(stream);
       proofState.proof={googleIdToken:'synthetic-current-google-proof'};
       await click('Start video call');
       expect(socket.emit).toHaveBeenCalledWith('social:authenticate',{googleIdToken:'synthetic-current-google-proof'},expect.any(Function));
-      expect(getUserMedia).toHaveBeenCalledTimes(1);
+      expect(getUserMedia).toHaveBeenCalledTimes(2);
       await click('End video call');
     });
     it('cancelled pending auth ACK cannot trigger capture or room join',async()=>{
