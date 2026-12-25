@@ -671,13 +671,14 @@ export async function loadSeatedHumanTemplate({
   maxAnisotropy = 1,
   targetHeight = 1,
   visualScaleMultiplier = SEATED_HUMAN_VISUAL_SCALE_MULTIPLIER,
-  createLoader
+  createLoader,
+  cacheTemplate = true
 } = {}) {
   const fallbackOption = CHESS_HUMAN_CHARACTER_OPTIONS[0] || {};
   const selectedOption = option || fallbackOption;
   const cacheKey = `${selectedOption.id || fallbackOption.id || 'default'}:${targetHeight}:${visualScaleMultiplier}`;
   const cached = seatedHumanTemplatePromiseById.get(cacheKey);
-  if (cached) return cached;
+  if (cacheTemplate && cached) return cached;
   const promise = (async () => {
     const loader = createLoader ? createLoader(renderer) : null;
     if (!loader?.loadAsync) throw new Error('Missing seated human GLTF loader');
@@ -744,7 +745,9 @@ export async function loadSeatedHumanTemplate({
     };
     return root;
   })();
-  seatedHumanTemplatePromiseById.set(cacheKey, promise);
-  promise.catch(() => seatedHumanTemplatePromiseById.delete(cacheKey));
+  if (cacheTemplate) {
+    seatedHumanTemplatePromiseById.set(cacheKey, promise);
+    promise.catch(() => seatedHumanTemplatePromiseById.delete(cacheKey));
+  }
   return promise;
 }

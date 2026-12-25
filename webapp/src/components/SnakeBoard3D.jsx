@@ -12,6 +12,7 @@ import {
   LUDO_DICE_PRESENTATION_MS, LUDO_DICE_FLIGHT_MS, LUDO_DICE_TIMING, updateLudoDiceThrow
 } from '../utils/ludoDiceMotion';
 import { createSnakeHumanInteraction } from '../utils/snakeHumanInteraction';
+import { createSnakeDetailedOpponentLoader, discardSnakeDetailedModel, fitSnakeDetailedOpponent, polishSnakeDetailedLashes } from '../games/snake/detailedOpponent.mjs';
 import { TURI_CHARACTER, READY_PLAYER_ME_MODEL_URL } from '../config/playerCharacter.js';
 import { HUMAN_CHARACTER_OPTIONS } from '../config/ludoBattleOptions.js';
 import { createRestoredSeatedHumanActor, loadSeatedHumanTemplate } from '../pages/Games/shared/seatedHumanActors.js';
@@ -2533,7 +2534,8 @@ function buildArena(
   appearanceOptions = {},
   playerCount = DEFAULT_PLAYER_COUNT,
   readout,
-  focusObject
+  focusObject,
+  opponentAppearance = null
 ) {
   const arenaTheme = appearanceOptions.arena ?? {};
   const tableTheme = appearanceOptions.tableTheme || {};
@@ -2784,6 +2786,13 @@ function buildArena(
   }
 
   const seatedActors = new Map();
+  const supportsDetailedOpponent = activePlayerCount === 2 && tableTheme?.source !== 'polyhaven' &&
+    chairTheme.source !== 'polyhaven' && arenaChairStyle(chairTheme.id) === 'club';
+  let detailedEntry = null, detailedSource = null, classicEntry = null;
+  const reportOpponent = status => { if (!disposed) opponentAppearance?.onStatus?.(status); };
+  const detailedLoader = supportsDetailedOpponent ? createSnakeDetailedOpponentLoader({
+    parse: async bytes => (await createConfiguredGLTFLoader(renderer).parseAsync(bytes, '')).scene
+  }) : null;
   const loadAvatar = option => loadSeatedHumanTemplate({
     option, renderer, targetHeight: SEATED_HUMAN_TARGET_HEIGHT,
     visualScaleMultiplier: SEATED_HUMAN_VISUAL_SCALE_MULTIPLIER,
@@ -2801,12 +2810,72 @@ function buildArena(
       template.then(model => {
         if (disposed || !model) return;
         const entry = attachSnakeSeatActor(model, group, index);
-        if (entry) seatedActors.set(index, entry);
+        if (entry) {
+          seatedActors.set(index, entry);
+          if (index === 1 && supportsDetailedOpponent) {
+            classicEntry = entry;
+            reportOpponent('ready');
+          }
+        }
       }).catch(error => {
         if (!disposed) console.warn('Unable to load seated Snake & Ladder avatar', error);
       });
     });
   }
+
+  const restoreDetailedOpponent = ({force=false}={}) => {
+    if (!detailedLoader?.used() || (!force && detailedEntry && !opponentAppearance?.canSwap?.())) return;
+    detailedLoader.cancel();
+    if (detailedEntry) {
+      detailedEntry.interaction?.dispose();
+      discardSnakeDetailedModel(detailedEntry.actor, detailedSource);
+      detailedEntry = null; detailedSource = null;
+      if (classicEntry) {
+        chairs[1].group.add(classicEntry.actor);
+        seatedActors.set(1, classicEntry);
+      }
+    }
+    reportOpponent('restored');
+  };
+  const detailedOpponent = {
+    async select() {
+      if (!supportsDetailedOpponent || !classicEntry || !opponentAppearance?.canSwap?.() ||
+          detailedLoader.used() || detailedLoader.pending()) return;
+      const saver = typeof navigator !== 'undefined' &&
+        (navigator.connection?.saveData === true || (navigator.deviceMemory && navigator.deviceMemory < 4));
+      if (saver) { reportOpponent('saver'); return; }
+      reportOpponent('loading');
+      let root = await detailedLoader.load({manualHigh:true,solo:true,saver:false});
+      if (!root) { reportOpponent('restored'); return; }
+      if (disposed || detailedLoader.closed() || !opponentAppearance?.canSwap?.() || !classicEntry) {
+        discardSnakeDetailedModel(root); detailedLoader.cancel(); reportOpponent('restored'); return;
+      }
+      let entry = null;
+      try {
+        if(!polishSnakeDetailedLashes(root)) throw Error('Detailed lash material unavailable');
+        // Verified root exists only within this scene. Normalization uses the
+        // real seated loader but deliberately bypasses its shared Promise cache.
+        root = await loadSeatedHumanTemplate({
+          option: {id:'neutral-detail-male-v1',modelUrls:['/assets/tirana-streets/population/neutral-detail-male-ab894360.glb'],preserveMaterials:true},
+          renderer,targetHeight:SEATED_HUMAN_TARGET_HEIGHT,visualScaleMultiplier:SEATED_HUMAN_VISUAL_SCALE_MULTIPLIER,
+          maxAnisotropy:Math.min(8,renderer.capabilities.getMaxAnisotropy()),cacheTemplate:false,
+          createLoader:()=>({loadAsync:async()=>({scene:root})})
+        });
+        if (disposed || detailedLoader.closed() || !opponentAppearance?.canSwap?.()) throw Error('Scene changed');
+        entry = attachSnakeSeatActor(root, chairs[1].group, 1);
+        if (!entry || !fitSnakeDetailedOpponent(entry)) throw Error('Unusable detailed seated fit');
+        classicEntry.actor.removeFromParent();
+        detailedEntry=entry; detailedSource=root; seatedActors.set(1,entry);
+        reportOpponent('detailed');
+      } catch {
+        entry?.interaction?.dispose();
+        discardSnakeDetailedModel(entry?.actor,root); detailedLoader.cancel(); reportOpponent('restored');
+      }
+    },
+    restore:restoreDetailedOpponent
+  };
+  if (!supportsDetailedOpponent) reportOpponent('unsupported');
+  else reportOpponent('preparing');
 
   const updateCameraTarget = () => {
     const radius = camera.position.distanceTo(boardLookTarget);
@@ -2817,6 +2886,7 @@ function buildArena(
 
   disposeHandlers.push(() => {
     disposed = true;
+    restoreDetailedOpponent({force:true});
     controls.dispose();
     seatedActors.forEach(({ actor, interaction }) => {
       interaction?.dispose();
@@ -2843,6 +2913,7 @@ function buildArena(
     seatAnchors: chairs.map(({ anchor }) => anchor),
     weaponAnchors: chairs.map(({ weaponAnchor }) => weaponAnchor),
     seatedActors,
+    detailedOpponent,
     startCameraState
   };
 }
@@ -4694,7 +4765,11 @@ export default function SnakeBoard3D({
   camera2dTilt = 0.2,
   cameraResetKey = 0,
   onCameraTiltChange,
-  onDiceTap
+  onDiceTap,
+  opponentAppearanceAllowed = false,
+  opponentAppearanceIdle = false,
+  opponentAppearanceCommand = null,
+  onOpponentAppearanceStatus
 }) {
   const [graphicsError, setGraphicsError] = useState(null);
   const [graphicsRevision, setGraphicsRevision] = useState(0);
@@ -4720,6 +4795,9 @@ export default function SnakeBoard3D({
   const mountRef = useRef(null);
   const cameraRef = useRef(null);
   const boardRef = useRef(null);
+  const opponentGate = useRef({ allowed:false, idle:false, status:null });
+  opponentGate.current = {allowed:opponentAppearanceAllowed,idle:opponentAppearanceIdle,status:onOpponentAppearanceStatus};
+  const lastOpponentCommand = useRef(null);
   const fitRef = useRef(() => {});
   const rendererRef = useRef(null);
   const disposeHandlers = useRef([]);
@@ -4889,6 +4967,10 @@ export default function SnakeBoard3D({
         const active = boardRef.current;
         return active?.boardTokensGroup?.children.find(token => token.userData.isSliding)
           ?? active?.diceSet?.[0];
+      },
+      {
+        canSwap:()=>opponentGate.current.allowed&&opponentGate.current.idle,
+        onStatus:(status)=>opponentGate.current.status?.(status)
       }
     );
     const board = buildSnakeBoard(
@@ -4906,6 +4988,7 @@ export default function SnakeBoard3D({
       controls: arena.controls,
       seatAnchors: arena.seatAnchors ?? [],
       seatedActors: arena.seatedActors,
+      detailedOpponent: arena.detailedOpponent,
       venue: arena.venue,
       getSeatHuman: index => arena.seatedActors.get(index)?.interaction,
       startCameraState: arena.startCameraState ?? null,
@@ -5178,6 +5261,16 @@ export default function SnakeBoard3D({
       frameClockRef.current.reset();
     };
   }, [keyForEffect, activePlayerCount]);
+  useEffect(() => {
+    if(!opponentAppearanceAllowed) boardRef.current?.detailedOpponent?.restore({force:true});
+  }, [opponentAppearanceAllowed]);
+  useEffect(() => {
+    if(!opponentAppearanceCommand || lastOpponentCommand.current===opponentAppearanceCommand) return;
+    lastOpponentCommand.current=opponentAppearanceCommand;
+    const api=boardRef.current?.detailedOpponent;
+    if(opponentAppearanceCommand.action==='restore') api?.restore();
+    else if(opponentAppearanceCommand.action==='select'&&opponentGate.current.allowed&&opponentGate.current.idle) void api?.select();
+  }, [opponentAppearanceCommand]);
 
   useEffect(() => {
     const board = boardRef.current;

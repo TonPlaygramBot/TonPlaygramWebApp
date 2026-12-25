@@ -25,6 +25,7 @@ export type LudoDiceHand = {
   rig: DiceRig;
   pinch?: PinchPose;
   radius: number;
+  candidateClearance?: { approach: number; releaseLift: number; releaseRetreat: number; lateFingerCurl?: number; pinchPad?: number };
 };
 
 // Calibrate once in the imported bind pose, exactly as the Checkers hands do.
@@ -57,7 +58,7 @@ export function createLudoDiceContact(binding: LudoDiceHand, dice: THREE.Object3
   const worldSize = size * Math.abs(dice.getWorldScale(V()).x);
   if (!binding.pinch || Math.abs(binding.radius - worldSize / 2) > 1e-6) {
     binding.radius = worldSize / 2;
-    binding.pinch = createPinchPose(rig, binding.radius);
+    binding.pinch = createPinchPose(rig, binding.radius + (binding.candidateClearance?.pinchPad || 0));
   }
   // An incomplete model can still reach with its wrist without inventing joints.
   const anchor = binding.pinch?.anchor.clone() || V();
@@ -94,7 +95,7 @@ export function poseLudoDiceContact(contact: DiceContact, target: THREE.Vector3,
   if (pinch) applyPinchPose(pinch, grip);
   const desiredQ = restQ.clone().slerp(gripQ, reach);
   const aim = rest.clone().lerp(target, reach);
-  aim.y += Math.sin(reach * Math.PI) * size * 1.3;
+  aim.y += Math.sin(reach * Math.PI) * (size * 1.3 + (contact.binding.candidateClearance?.approach || 0));
   const position = () => hand.localToWorld(anchor.clone());
   const orient = () => {
     hand.quaternion.copy(hand.parent!.getWorldQuaternion(Q()).invert().multiply(desiredQ));
@@ -159,7 +160,23 @@ export function updateLudoDiceThrow(action: LudoDiceThrow, elapsedMs: number) {
     const held = sampleLudoDiceThrow(Math.min(elapsedMs, LUDO_DICE_TIMING.release), start, forward, contact.size);
     dice.position.copy(dice.parent.worldToLocal(held.position));
   }
-  poseLudoDiceContact(elapsedMs <= LUDO_DICE_TIMING.reach ? action.approach : contact, frame.position, frame.reach, frame.grip);
+  const handTarget = frame.position.clone();
+  const clearance = contact.binding.candidateClearance;
+  if (clearance && elapsedMs > LUDO_DICE_TIMING.release) {
+    const blend = phase(elapsedMs, LUDO_DICE_TIMING.release, LUDO_DICE_TIMING.release + 80) *
+      (1 - phase(elapsedMs, LUDO_DICE_TIMING.follow, LUDO_DICE_TIMING.end));
+    handTarget.y += blend * clearance.releaseLift;
+    handTarget.addScaledVector(forward, -blend * clearance.releaseRetreat);
+  }
+  poseLudoDiceContact(elapsedMs <= LUDO_DICE_TIMING.reach ? action.approach : contact, handTarget, frame.reach, frame.grip);
+  if (clearance?.lateFingerCurl && elapsedMs > 1360 && elapsedMs < LUDO_DICE_TIMING.end) {
+    const blend = phase(elapsedMs, 1360, 1480) * (1 - phase(elapsedMs, 1520, LUDO_DICE_TIMING.end));
+    const middle = calibrateHandRig(contact.binding.rig).right?.fingers.Middle;
+    middle?.joints.forEach((joint, i) => {
+      joint.bone.quaternion.multiply(Q().setFromAxisAngle(joint.flexAxis, blend * clearance.lateFingerCurl! * [0.48,1,0.65][i]));
+      joint.bone.updateWorldMatrix(false, true);
+    });
+  }
   action.released ||= frame.released;
   return frame;
 }
