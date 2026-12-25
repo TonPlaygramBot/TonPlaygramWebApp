@@ -194,7 +194,8 @@ function LiveAvatarSession({ gameSlug, roomId, previewOnly, children }) {
     displayName,
     enabled: liveMode,
     video: !audioOnly,
-    localOnly: previewOnly
+    localOnly: previewOnly,
+    matchAccountId: new URLSearchParams(search).get('accountId') || ''
   });
 
   // Do not infer a multiplayer seat from a socket's arrival order or display name.
@@ -511,7 +512,7 @@ function LiveAvatarSession({ gameSlug, roomId, previewOnly, children }) {
     }
   } : null;
   const callType = audioOnly ? 'Voice' : 'Video';
-  const callStatus = liveChat.error || (!liveChat.localStream
+  const callStatus = liveChat.error || (liveChat.verifyingAccount ? 'Verifying account…' : !liveChat.localStream
     ? `Starting ${callType.toLowerCase()} call…`
     : previewOnly ? 'Camera preview'
     : !liveChat.isConnected ? 'Joining call…'
@@ -520,7 +521,7 @@ function LiveAvatarSession({ gameSlug, roomId, previewOnly, children }) {
     : remoteHasVideo ? 'Video call'
     : singleRemote?.mediaState?.camera === false ? 'Opponent camera off'
     : 'Remote video not assigned to a verified avatar; audio remains available.');
-  const inlineStatus = liveChat.error ? 'Camera unavailable' : !liveChat.localStream ? 'Starting…' : previewOnly ? '' : !liveChat.isConnected ? 'Joining…' : !liveChat.remotePeers.some(p => p.stream) ? 'Waiting…' : remoteHasVideo ? '' : singleRemote?.mediaState?.camera === false ? 'Camera off' : 'Unassigned';
+  const inlineStatus = liveChat.error ? 'Call unavailable' : liveChat.verifyingAccount ? 'Verifying…' : !liveChat.localStream ? 'Starting…' : previewOnly ? '' : !liveChat.isConnected ? 'Joining…' : !liveChat.remotePeers.some(p => p.stream) ? 'Waiting…' : remoteHasVideo ? '' : singleRemote?.mediaState?.camera === false ? 'Camera off' : 'Unassigned';
 
   return (
     <>
