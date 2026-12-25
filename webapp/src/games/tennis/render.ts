@@ -536,16 +536,18 @@ export class TennisRenderer {
     this.onDetailedAppearanceReadinessChange?.();
   }
   // A private one-source reservation, available only after an explicit
-  // local exhibition choice. Keep the original Turi detached for immediate
-  // restoration (never mount two players in the same seat).
-  async selectDetailedLocalAppearance(manualOptIn:boolean, solo:boolean, saver:boolean, stillAllowed:()=>boolean, id:string=DETAILED_TENNIS_ID) {
+  // local exhibition choice for either seat. Keep the original actor detached
+  // for immediate restoration; never mount two people in the same seat.
+  async selectDetailedLocalAppearance(manualOptIn:boolean, solo:boolean, saver:boolean, stillAllowed:()=>boolean, id:string=DETAILED_TENNIS_ID, target:'player'|'opponent'='player') {
+    if(target!=='player'&&target!=='opponent')return false;
+    const actorSeat:Seat=target==='opponent'?1:this.seat;
     const allowed=()=>!this.disposed&&this.seat===0&&this.quality!=='low'&&
       !(this.renderer instanceof SoftwareRenderer)&&!dataSaverEnabled()&&manualOptIn&&solo&&!saver&&stillAllowed();
     const profile=detailedTennisProfile(id);
-    if(!profile||this.detailedLocalAppearanceAvailability(saver)!=='ready'||!allowed())return false;
-    const actor=this.actors[this.seat];
+    if(!profile||this.detailedLocalAppearanceAvailability(saver,target)!=='ready'||!allowed())return false;
+    const actor=this.actors[actorSeat];
     const original=actor?.model, originalRig=actor?.rig, originalAsset=actor?.asset;
-    if(!original||!originalRig||originalAsset!==athleteUrl(this.seat,this.seat))return false;
+    if(!original||!originalRig||originalAsset!==athleteUrl(actorSeat,this.seat))return false;
     const epoch=this.detailedEpoch;
     const loader=createDetailedTennisLoader({
       parse:async bytes=>(await new GLTFLoader().parseAsync(bytes,'')).scene,
@@ -587,13 +589,14 @@ export class TennisRenderer {
     return !!this.detailedLoader;
   }
 
-  detailedLocalAppearanceAvailability(saver=false){
-    if(this.disposed||this.seat!==0)return 'unavailable';
+  detailedLocalAppearanceAvailability(saver=false,target:'player'|'opponent'='player'){
+    if(this.disposed||this.seat!==0||(target!=='player'&&target!=='opponent'))return 'unavailable';
     if(this.renderer instanceof SoftwareRenderer)return 'graphics';
     if(this.quality==='low'||saver||dataSaverEnabled())return 'saver';
     if(this.detailedLoader)return 'used';
-    const actor=this.actors[this.seat];
-    if(actor?.model&&actor.rig&&actor.asset===athleteUrl(this.seat,this.seat))return 'ready';
+    const actorSeat:Seat=target==='opponent'?1:this.seat;
+    const actor=this.actors[actorSeat];
+    if(actor?.model&&actor.rig&&actor.asset===athleteUrl(actorSeat,this.seat))return 'ready';
     return this.loadError?'unavailable':'loading';
   }
 
@@ -616,12 +619,12 @@ export class TennisRenderer {
       actor.rig = rig;
       actor.root.add(model);
       actor.model = model;
-      if(seat===this.seat)this.onDetailedAppearanceReadinessChange?.();
+      this.onDetailedAppearanceReadinessChange?.();
     } catch (e) {
       if (this.disposed || actor.asset !== asset) return;
       actor.asset = '';
       this.loadError = 'Player model could not load. Reload to retry.';
-      if(seat===this.seat)this.onDetailedAppearanceReadinessChange?.();
+      this.onDetailedAppearanceReadinessChange?.();
       console.error(e);
     }
   }

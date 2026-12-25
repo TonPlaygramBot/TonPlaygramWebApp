@@ -15,7 +15,7 @@ import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {bindTuriAthlete} from './athlete';
 import {createDetailedTennisLoader,discardDetailedTennisModel,detailedTennisProfile,DETAILED_TENNIS_ID,dataSaverEnabled} from './detailedLocalActor.mjs';
 import {TURI_MODEL_URL} from '../../config/playerCharacter.js';
-const athleteUrl=(seat,own)=>TURI_MODEL_URL;
+import {athleteUrl} from './assetLoader';
 class SoftwareRenderer{}
 export class Fixture{disposed=false;seat=0;quality='high';renderer={};actors=[];detailedEpoch=0;${methods}};
 export {SoftwareRenderer,GLTFLoader,TURI_MODEL_URL};
@@ -38,7 +38,7 @@ equal(cat.listArenaCharacters('tennisroyal','sport-local-player').length,3);equa
 equal(cat.listArenaCharacters('tennisroyal','seated').length,0);same(api.detailedTennisAppearances(),[{id:api.DETAILED_TENNIS_ID,name:'Athletic white tee'},{id:api.BROADBUILD_TENNIS_ID,name:'Casual broad build'},{id:api.CASUAL_WOMAN_TENNIS_ID,name:'Casual woman'}]);same(api.detailedTennisAppearance(),{id:api.DETAILED_TENNIS_ID,name:'Athletic white tee'});
 const parse=async b=>(await new GLTFLoader().parseAsync(b,'')).scene;
 const fresh=()=>new Response(buf,{headers:{'Content-Length':String(buf.length)}});
-const setup=()=>{const view=new host.Fixture(),root=new T.Group(),model=new T.Group(),rig={model,contact:{at:1}};root.add(model);const actor={root,model,rig,asset:TURI_MODEL_URL};view.actors=[actor];return {view,actor,root,model,rig}};
+const setup=()=>{const view=new host.Fixture(),root=new T.Group(),model=new T.Group(),rig={model,contact:{at:1}};root.add(model);const actor={root,model,rig,asset:TURI_MODEL_URL};const opponentRoot=new T.Group(),opponentModel=new T.Group(),opponentRig={model:opponentModel,contact:{at:2}};opponentRoot.add(opponentModel);const opponent={root:opponentRoot,model:opponentModel,rig:opponentRig,asset:'/assets/table-tennis/athlete-female.glb'};view.actors=[actor,opponent];return {view,actor,root,model,rig,opponent,opponentRoot,opponentModel,opponentRig}};
 const realFetch=globalThis.fetch;let route;globalThis.fetch=(url,o)=>String(url).startsWith('blob:')||String(url?.url).startsWith('blob:')?realFetch(url,o):route(url,o);let fetches=0;route=async(url,o)=>{fetches++;equal(url,cat.listArenaCharacters('tennisroyal','sport-local-player')[0].url);equal(o.credentials,'same-origin');ok(o.signal instanceof AbortSignal);return fresh();};
 const f=setup(),{view,actor,root,model,rig}=f;const yes=()=>true,no=()=>false;
 equal(await view.selectDetailedLocalAppearance(false,true,false,yes),false);equal(await view.selectDetailedLocalAppearance(true,false,false,yes),false);equal(await view.selectDetailedLocalAppearance(true,true,true,yes),false);equal(await view.selectDetailedLocalAppearance(true,true,false,no),false);equal(fetches,0);equal(view.clearDetailedLocalAppearance(),false);
@@ -91,6 +91,41 @@ let parsed=0,discarded=0;const malformed=api.createDetailedTennisLoader({fetcher
 let releaseParse,enterParse;const parsing=new Promise(r=>enterParse=r);const late=api.createDetailedTennisLoader({fetcher:async()=>fresh(),parse:()=>{enterParse();return new Promise(r=>releaseParse=r)},discard:()=>discarded++});const latePending=late.load({manualOptIn:true,solo:true,saver:false});await parsing;late.cancel();releaseParse(await parse(bytes));equal(await latePending,null);equal(discarded,2);
 const size=api.createDetailedTennisLoader({fetcher:async()=>new Response(buf,{headers:{'Content-Length':'10'}}),parse:async()=>{throw Error('must not parse')},discard:()=>{throw Error('must not discard')}});equal(await size.load({manualOptIn:true,solo:true,saver:false}),null);
 
+// Every admitted detailed source can instead occupy the AI seat, with Turi
+// never detached, and still consumes the original one-source court budget.
+for(const [id,source] of [[api.DETAILED_TENNIS_ID,buf],[api.BROADBUILD_TENNIS_ID,broadBuf],[api.CASUAL_WOMAN_TENNIS_ID,femaleBuf]]){
+  const f=setup();let requests=0;
+  route=async(url,o)=>{requests++;equal(url,api.detailedTennisProfile(id).url);ok(o.signal instanceof AbortSignal);return new Response(source);};
+  equal(f.view.detailedLocalAppearanceAvailability(false,'opponent'),'ready');
+  equal(await f.view.selectDetailedLocalAppearance(false,true,false,yes,id,'opponent'),false);
+  equal(await f.view.selectDetailedLocalAppearance(true,false,false,yes,id,'opponent'),false);
+  equal(await f.view.selectDetailedLocalAppearance(true,true,true,yes,id,'opponent'),false);
+  equal(await f.view.selectDetailedLocalAppearance(true,true,false,no,id,'opponent'),false);
+  f.opponent.rig=null;
+  equal(f.view.detailedLocalAppearanceAvailability(false,'opponent'),'loading');
+  equal(await f.view.selectDetailedLocalAppearance(true,true,false,yes,id,'opponent'),false);
+  f.opponent.rig=f.opponentRig;
+  equal(requests,0);
+  const pending=f.view.selectDetailedLocalAppearance(true,true,false,yes,id,'opponent');
+  equal(f.view.detailedLocalAppearanceAvailability(),'used');
+  equal(await f.view.selectDetailedLocalAppearance(true,true,false,yes,id,'player'),false);
+  equal(f.actor.model,f.model);equal(f.opponent.model,f.opponentModel);
+  equal(await pending,true);
+  equal(f.actor.model,f.model);equal(f.actor.rig,f.rig);equal(f.actor.asset,TURI_MODEL_URL);
+  equal(f.root.children.length,1);equal(f.opponentRoot.children.length,1);
+  equal(f.opponentModel.parent,null);equal(f.opponent.asset,id);ok(f.opponent.rig.grip);
+  const candidate=f.opponent.model;
+  equal(f.view.clearDetailedLocalAppearance(),true);equal(candidate.parent,null);
+  equal(f.opponent.model,f.opponentModel);equal(f.opponent.rig,f.opponentRig);equal(f.opponent.asset,'/assets/table-tennis/athlete-female.glb');
+  equal(f.opponentRoot.children.length,1);equal(f.actor.model,f.model);equal(f.rig.contact.at,1);
+  equal(await f.view.selectDetailedLocalAppearance(true,true,false,yes,id),false);equal(requests,1);
+}
+const staleOpponent=setup();let releaseOpponent;route=()=>new Promise(r=>releaseOpponent=r);
+const waitingOpponent=staleOpponent.view.selectDetailedLocalAppearance(true,true,false,yes,api.DETAILED_TENNIS_ID,'opponent');
+equal(staleOpponent.view.clearDetailedLocalAppearance(),true);releaseOpponent(fresh());equal(await waitingOpponent,false);
+equal(staleOpponent.actor.model,staleOpponent.model);equal(staleOpponent.opponent.model,staleOpponent.opponentModel);
+
+
   }finally{globalThis.fetch=savedFetch;}
 });
 test('scope and visibility gates never persist or weaken gameplay',()=>{
@@ -103,12 +138,14 @@ test('scope and visibility gates never persist or weaken gameplay',()=>{
   assert.match(render,/if\(quality==='low'\)this\.clearDetailedLocalAppearance\(\)/);
   assert.match(render,/setLocalSeat\(seat: Seat\) \{\s*if \(seat === this\.seat\) return;\s*this\.clearDetailedLocalAppearance\(\)/);
   assert.match(render,/dispose\(\) \{\s*this\.disposed = true;\s*this\.clearDetailedLocalAppearance\(\)/);
-  assert.match(game,/view\.detailedLocalAppearanceAvailability\(eco\)!=='ready'/);
-  assert.match(game,/disabled=\{detailStatus!=='default'\|\|detailAvailability!=='ready'\}/);
-  assert.match(game,/detailAvailability==='graphics'\?'Detailed players require WebGL\. Turi is available\.'/);
+  assert.match(game,/view\.detailedLocalAppearanceAvailability\(eco,target\)!=='ready'/);
+  assert.match(game,/disabled=\{detailStatus!=='default'\|\|availability!=='ready'\}/);
+  assert.match(game,/availability==='graphics'\?'Detailed players require WebGL\.'/);
+  assert.match(game,/AI opponent appearance/);
+  assert.match(game,/Restore default opponent/);
   assert.match(game,/view\.onDetailedAppearanceReadinessChange=refreshOverlay/);
   assert.match(game,/view\.onDetailedAppearanceReadinessChange=undefined/);
   assert.match(render,/if\(previousQuality!==quality\)this\.onDetailedAppearanceReadinessChange\?\.\(\)/);
-  assert.match(render,/actor\.model = model;\s*if\(seat===this\.seat\)this\.onDetailedAppearanceReadinessChange\?\.\(\)/);
+  assert.match(render,/actor\.model = model;\s*this\.onDetailedAppearanceReadinessChange\?\.\(\)/);
   assert.doesNotMatch(game,/localStorage\.[^(]*\(.*detail/i);
 });
