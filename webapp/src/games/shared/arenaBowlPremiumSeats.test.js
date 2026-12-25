@@ -25,7 +25,7 @@ test('premium upholstery only for Pool and Snooker; same seat transforms, draw o
     for(const game of ['Pool Royale','Pool Royal','Snooker Royal']){
       const premium=new T.Group(),beforeLoads=loads,b=buildBowl(T,game,premium,[2,4],unit,false);
       assert.deepEqual(b.seats,defaultBowl.seats);assert.equal(premium.children.length,10);
-      assert.equal(totals(premium),30026);assert.equal(loads,beforeLoads+1);
+      assert.equal(totals(premium),32362);assert.equal(loads,beforeLoads+1);
       assert(premium.children.filter(o=>o.name.startsWith('Terrace')).every(o=>o.geometry.getAttribute('arenaSeatDetail')));
       assert(premium.children.every(o=>Array.from(o.geometry.attributes.position.array).every(Number.isFinite)));
       const beforeDisposes=disposes;b.dispose();assert.equal(disposes,beforeDisposes+1);
@@ -74,5 +74,30 @@ test('late decode, failed load and repeated retirement never resurrect or double
     if(scenario==='late')resolve(texture);
     assert.equal(ready.value,0);assert.equal(disposed,1);
     mat.dispose();
+  }
+});
+
+test('premium fascia preserves every printed screen vertex, color, atlas UV, seat origin, and draw object',()=>{
+  const T={...THREE,TextureLoader:class{load(_url,done){const t=new THREE.Texture();done(t);return t;}}};
+  const printed=g=>{const uv=g.attributes.uv.array,pos=g.attributes.position.array,color=g.attributes.color.array,out=[];for(let i=0;i<g.attributes.position.count;i++)if(uv[i*2]>900)out.push([...pos.slice(i*3,i*3+3),...uv.slice(i*2,i*2+2),...color.slice(i*3,i*3+3)]);return out;};
+  for(const live of [false,true]){
+    const base=new T.Group(),a=buildBowl(T,'Chess Battle Royal',base,[2,4],1,live);
+    for(const game of ['Snooker Royal','Pool Royale']){
+      const target=new T.Group(),b=buildBowl(T,game,target,[2,4],1,live);
+      assert.deepEqual(a.seats,b.seats);assert.equal(target.children.length,base.children.length);
+      let metal=0;
+      for(let i=0;i<target.children.length;i++){
+        const x=base.children[i].geometry,y=target.children[i].geometry;
+        if(x.attributes.color)assert.deepEqual(printed(x),printed(y));
+        const detail=y.attributes.arenaSeatDetail?.array,position=y.attributes.position.array;
+        if(detail)for(let j=0;j<detail.length;j+=3)if(detail[j+2]===16384){
+          metal++;
+          const radius=Math.hypot(position[j],position[j+2]);
+          assert(radius>=5.35&&radius<=9.3);
+        }
+      }
+      assert.equal(metal,5504);b.dispose();
+    }
+    a.dispose();
   }
 });

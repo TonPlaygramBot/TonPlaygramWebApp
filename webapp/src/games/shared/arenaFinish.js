@@ -89,8 +89,8 @@ export function arenaFinish(T, tableSize) {
         if(premium) {
           shader.uniforms.arenaSeatFabric={value:seatFabric};
           shader.uniforms.arenaFabricReady=fabricReady;
-          shader.vertexShader='attribute vec3 arenaSeatDetail; varying vec3 vArenaSeatDetail;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n vArenaSeatDetail=arenaSeatDetail;');
-          shader.fragmentShader='uniform sampler2D arenaSeatFabric; uniform float arenaFabricReady; varying vec3 vArenaSeatDetail;\n'+shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+          shader.vertexShader='attribute vec3 arenaSeatDetail; varying vec3 vArenaSeatDetail; varying vec3 vVenueWorldPos;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n vArenaSeatDetail=arenaSeatDetail; vVenueWorldPos=(modelMatrix*vec4(transformed,1.)).xyz;');
+          shader.fragmentShader='uniform sampler2D arenaSeatFabric; uniform float arenaFabricReady; varying vec3 vArenaSeatDetail; varying vec3 vVenueWorldPos;\n'+shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
             if(vArenaSeatDetail.z>.5) {
               vec2 fibres=vArenaSeatDetail.xy*vec2(360.,260.);
               vec2 af=abs(dFdx(fibres))+abs(dFdy(fibres));
@@ -113,6 +113,20 @@ export function arenaFinish(T, tableSize) {
               float edge=min(vArenaSeatDetail.x,1.-vArenaSeatDetail.x);
               float stitch=1.-smoothstep(.008,.018,abs(edge-.036));
               diffuseColor.rgb*=weave*(1.-.16*stitch);
+            } else if(vArenaSeatDetail.z>.1) {
+              // Original directional brushed-anodised finish. Analytic soft
+              // sheen follows the game camera without a render target or map.
+              vec3 eye=normalize(cameraPosition-vVenueWorldPos);
+              vec3 gradient=cross(dFdx(vVenueWorldPos),dFdy(vVenueWorldPos));
+              vec3 normal=gradient*inversesqrt(max(dot(gradient,gradient),1.e-10));
+              if(dot(normal,eye)<0.)normal=-normal;
+              vec3 key=normalize(vec3(.27,.83,.44));
+              float soft=pow(max(0.,dot(reflect(-key,normal),eye)),6.);
+              float rim=pow(1.-max(0.,dot(normal,eye)),2.);
+              float phase=vArenaSeatDetail.y*520.;
+              float detail=1.-smoothstep(.35,.85,fwidth(phase));
+              float brush=sin(phase*6.2831853+sin(vArenaSeatDetail.x*41.)*.15);
+              diffuseColor.rgb*=.88+.32*soft+.14*rim+.035*detail*brush;
             }
           `);
         }
@@ -126,7 +140,7 @@ export function arenaFinish(T, tableSize) {
           `
         );
       };
-      material.customProgramCacheKey=()=>premium?'arena-upholstery-v1':'arena-base-v1';
+      material.customProgramCacheKey=()=>premium?'arena-upholstery-fascia-v2':'arena-base-v1';
       return material;
     },
     update(age) {
