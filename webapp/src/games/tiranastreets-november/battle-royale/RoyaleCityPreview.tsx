@@ -1,3 +1,4 @@
+import {RoyaleEntryStatus} from './RoyaleEntryStatus';
 import {useEffect,useMemo,useRef,useState,type CSSProperties} from 'react';
 import {StreetCareerRuntime,type StreetView} from '../street-career/StreetCareerRuntime';
 import {ROYALE_DEFAULT_LOADOUT,ROYALE_LOADOUT_CHOICES,canPickRoyaleItem,validRoyaleLoadout} from './royaleStarter.mjs';
@@ -114,6 +115,8 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
  };
  const player=view?.state.players.local,car=player?.carId;
  const graphicsError=view?.graphicsError;
+ const entryError=graphicsError||error;
+ const entryLoading=!view?.ready&&!entryError;
  const activeMatch=started&&!!view?.royale&&!gameOver&&!view?.paused&&!view?.royaleReplay&&!graphicsError;
  // Chute controls are live before the on-foot match is created.
  const press=useStreetButtons(started&&view?.ready&&!view.paused&&!gameOver&&!view.royaleReplay&&!graphicsError
@@ -134,19 +137,16 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
    {activeMatch&&view?.ready&&onFoot&&!view.royaleGlide&&<CameraOverlay
     view={streetOpticalView(player,view.body,runtime.current?.simulation?.access)}/>}
   </CameraFrame>
-  <header className="tsc-header"><strong>TIRANA 27 <small>{`BATTLE ROYALE · ${matchMode.toUpperCase()} VS AI${view?.royaleWeather?` · ${view.royaleWeather.toUpperCase()}`:''}`}</small></strong>
+  {!entryLoading&&!entryError&&<header className="tsc-header royale-neutral-header"><strong>TIRANA 27 <small>{`BATTLE ROYALE · ${matchMode.toUpperCase()} VS AI${view?.royaleWeather?` · ${view.royaleWeather.toUpperCase()}`:''}`}</small></strong>
    {activeMatch&&camera&&!view?.royaleGlide&&<button type="button" className="tsc-royale-camera"
     aria-label={`Change ${car?'driving':'walking'} camera view · ${camera}`} aria-keyshortcuts="N"
     {...touchAction(()=>runtime.current?.action('camera'))}>
     <Camera size={16} aria-hidden="true"/>{cameraViewLabel(camera)}
    </button>}
    {activeMatch&&map&&<button type="button" aria-label="Pause and open map" {...touchAction(()=>runtime.current?.pause())}>Map</button>}
-   <button type="button" onClick={onExit}>Leave match</button></header>
-  {!view?.ready&&!error&&!graphicsError&&<div className="tsc-loading" role="status">{message}…</div>}
-  {(error||graphicsError)&&<div className="tsc-error" role="alert">
-   {graphicsError||error}
-   <button type="button" onClick={()=>restart()}>Return to loadout</button>
-  </div>}
+   <button type="button" className="royale-neutral-exit" onClick={onExit}>Leave match</button></header>}
+  {entryLoading&&<RoyaleEntryStatus message={message} mode={matchMode} onExit={onExit}/>}
+  {entryError&&<RoyaleEntryStatus failed message={String(entryError)} mode={matchMode} onRetry={()=>restart()} onExit={onExit}/>}
   {!started&&!queuedKit&&view?.ready&&!error&&!graphicsError&&<section className="tsc-royale-loadout" aria-labelledby="royale-loadout-title">
    <h1 id="royale-loadout-title">Choose your loadout</h1>
    <p>Three different items. Three grenades are included. This kit is free for this match.</p>
@@ -289,3 +289,4 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
   </>}
  </main>;
 }
+
