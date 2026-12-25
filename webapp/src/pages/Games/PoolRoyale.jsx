@@ -19724,6 +19724,11 @@ const shotPowerRef = useRef(0);
           new THREE.Vector3(playerOffsetRef.current, ORBIT_FOCUS_BASE_Y, 0);
 
         activeRenderCameraRef.current = camera;
+        const aiSpectatorCamera = camera.clone();
+        let aiSpectatorWasRendered = false;
+        // Input rays track the view actually displayed until the base frame returns.
+        const getDisplayedInputCamera = () =>
+          aiSpectatorWasRendered ? aiSpectatorCamera : (activeRenderCameraRef.current ?? camera);
 
         const ensureOrbitFocus = () => {
           const store = orbitFocusRef.current;
@@ -23050,7 +23055,7 @@ const shotPowerRef = useRef(0);
           const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
           const ny = -(((clientY - rect.top) / rect.height) * 2 - 1);
           pointer.set(nx, ny);
-          const currentCamera = activeRenderCameraRef.current ?? camera;
+          const currentCamera = getDisplayedInputCamera();
           ray.setFromCamera(pointer, currentCamera);
           const intersects = ray.intersectObjects(meshes, true);
           if (intersects.length === 0) return false;
@@ -23897,6 +23902,9 @@ const shotPowerRef = useRef(0);
       // thin side already faces the cue ball so no extra rotation
       cueStick.visible = false;
       table.add(cueStick);
+      // An AI spectator view is render-only. Never mutate the player's orbit,
+      // the camera used by input projections, or the saved replay camera.
+      const aiSpectatorButt = new THREE.Vector3();
       const cueShadow = ENABLE_CUE_CLOTH_SHADOW
         ? (() => {
             const shadowWidth = Math.max(BALL_R * CUE_SHADOW_WIDTH_RATIO, BALL_R * 0.4);
@@ -24079,7 +24087,7 @@ const shotPowerRef = useRef(0);
         const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
         const ny = -(((clientY - rect.top) / rect.height) * 2 - 1);
         pointer.set(nx, ny);
-        const currentCamera = activeRenderCameraRef.current ?? camera;
+        const currentCamera = getDisplayedInputCamera();
         ray.setFromCamera(pointer, currentCamera);
         const intersects = ray.intersectObjects(racks, true);
         if (intersects.length === 0) return false;
@@ -24113,7 +24121,7 @@ const shotPowerRef = useRef(0);
         const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
         const ny = -(((clientY - rect.top) / rect.height) * 2 - 1);
         pointer.set(nx, ny);
-        const currentCamera = activeRenderCameraRef.current ?? camera;
+        const currentCamera = getDisplayedInputCamera();
         ray.setFromCamera(pointer, currentCamera);
         const groups = cueOptionGroupsRef.current;
         if (!Array.isArray(groups) || groups.length === 0) return true;
@@ -24157,7 +24165,7 @@ const shotPowerRef = useRef(0);
       project = (event) => projectPointerToBallPlane(
         { clientX: event.clientX ?? event.touches?.[0]?.clientX,
           clientY: event.clientY ?? event.touches?.[0]?.clientY },
-        dom.getBoundingClientRect(), activeRenderCameraRef.current ?? camera,
+        dom.getBoundingClientRect(), getDisplayedInputCamera(),
         cue?.mesh?.parent ?? table, BALL_CENTER_Y
       );
 
@@ -24196,7 +24204,7 @@ const shotPowerRef = useRef(0);
         const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
         const ny = -(((clientY - rect.top) / rect.height) * 2 - 1);
         pointer.set(nx, ny);
-        const currentCamera = activeRenderCameraRef.current ?? camera;
+        const currentCamera = getDisplayedInputCamera();
         ray.setFromCamera(pointer, currentCamera);
         const ballsList =
           ballsRef.current?.length > 0 ? ballsRef.current : balls;
@@ -24566,7 +24574,7 @@ const shotPowerRef = useRef(0);
         const { clientX, clientY } = event;
         const rect = dom.getBoundingClientRect();
         const centre = cue.mesh.getWorldPosition(new THREE.Vector3())
-          .project(activeRenderCameraRef.current ?? camera);
+          .project(getDisplayedInputCamera());
         const dx = rect.left + (centre.x + 1) * rect.width / 2 - clientX;
         const dy = rect.top + (1 - centre.y) * rect.height / 2 - clientY;
         // Keep the icon beside the ball. Tapping elsewhere on the cloth puts
@@ -28318,6 +28326,7 @@ const shotPowerRef = useRef(0);
             const frameCamera = updateCamera();
             hideIntersectingCue();
             ballRenderLod.render(renderer, scene, frameCamera ?? camera, balls);
+            aiSpectatorWasRendered = false;
             const finished = elapsed >= duration || elapsed - duration >= REPLAY_TIMEOUT_GRACE_MS;
             if (finished) {
               finishReplayPlayback(playback);
@@ -30352,7 +30361,16 @@ const shotPowerRef = useRef(0);
             });
           }
           // Physics, input and room updates keep their own cadence.
-          if (liveFrames.take(now, frameTiming?.targetMs) !== null) {
+          const spectatorAllowed = () =>
+            isAiTurn && aiOpponentEnabled && !isOnlineMatch &&
+            hudRef.current?.turn === 1 && !hudRef.current?.over &&
+            cueStick.visible && !replayPlaybackRef.current &&
+            !activeShotView && !pocketCameraStateRef.current &&
+            !topViewRef.current && !lookModeRef.current &&
+            !cueGalleryStateRef.current?.active && !inHandPlacementModeRef.current &&
+            !callPocketOpenRef.current;
+          if (liveFrames.take(now, frameTiming?.targetMs) !== null ||
+              (aiSpectatorWasRendered && !spectatorAllowed())) {
             hideIntersectingCue();
             // Final render-time clearance can veto a pose after the aim guide
             // was generated. Never advertise a locally unavailable stroke.
@@ -30367,7 +30385,29 @@ const shotPowerRef = useRef(0);
               cueAfterPower.visible = false;
               if (chalkAreaRef.current) chalkAreaRef.current.visible = false;
             }
-            ballRenderLod.render(renderer, scene, frameCamera ?? camera, balls);
+            const baseFrameCamera = frameCamera ?? camera;
+            let renderCamera = baseFrameCamera;
+            if (spectatorAllowed()) {
+              aiSpectatorButt.copy(cueButtLocal).applyQuaternion(cueStick.quaternion).add(cueStick.position);
+              const rail = resolveRailOverheadReplayCamera({
+                focusOverride: broadcastCamerasRef.current?.defaultFocusWorld,
+                minTargetY: Math.max(baseSurfaceWorldY, BALL_CENTER_Y * worldScaleFactor),
+                preferredRail: aiSpectatorButt.z >= 0 ? 'front' : 'back'
+              });
+              if (rail?.position && rail.target) {
+                aiSpectatorCamera.copy(baseFrameCamera, false);
+                aiSpectatorCamera.up.set(0, 1, 0);
+                aiSpectatorCamera.position.copy(rail.position);
+                aiSpectatorCamera.fov = rail.fov;
+                aiSpectatorCamera.zoom = 1;
+                aiSpectatorCamera.lookAt(rail.target);
+                aiSpectatorCamera.updateProjectionMatrix();
+                aiSpectatorCamera.updateMatrixWorld(true);
+                renderCamera = aiSpectatorCamera;
+              }
+            }
+            ballRenderLod.render(renderer, scene, renderCamera, balls);
+            aiSpectatorWasRendered = renderCamera === aiSpectatorCamera;
             const errorState = renderLoopErrorRef.current;
             if (errorState.count > 0 || errorState.lastAt > 0) {
               errorState.count = 0;
