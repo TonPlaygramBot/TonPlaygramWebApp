@@ -75,6 +75,63 @@ function clampKnobGeometry() {
   return g;
 }
 
+// Analytic box filtering keeps the real 1 mm weave from aliasing when
+// the fibres become subpixel on a moving mobile camera. This is display
+// only: the same binding, post, table dimensions and net rules remain.
+function addFilteredWeave(group: THREE.Group, left: number, right: number) {
+  const y0 = TABLE_HEIGHT + 0.0012, y1 = NET_TOP - NET_TAPE;
+  const width = right - left, height = y1 - y0;
+  const columns = Math.round(width / NET_OPENING);
+  const rows = Math.round(height / NET_OPENING);
+  const material = new THREE.MeshStandardMaterial({
+    color: '#1b2329', roughness: 0.99, side: THREE.DoubleSide,
+    transparent: true, depthWrite: false
+  });
+  // DoubleSide transparent rendering normally issues two passes. This
+  // planar, zero-thickness surface only needs the original one draw.
+  material.forceSinglePass = true;
+  material.customProgramCacheKey = () => 'tt-net-area-filter-v1';
+  material.onBeforeCompile = shader => {
+    shader.uniforms.ttNetCells = { value: new THREE.Vector2(columns, rows) };
+    shader.uniforms.ttNetFibre = { value: new THREE.Vector2(FIBRE * columns / width, FIBRE * rows / height) };
+    shader.vertexShader = 'varying vec2 vTTNetUv;\n' + shader.vertexShader.replace(
+      '#include <uv_vertex>', '#include <uv_vertex>\n vTTNetUv = uv;');
+    shader.fragmentShader = `
+      varying vec2 vTTNetUv;
+      uniform vec2 ttNetCells;
+      uniform vec2 ttNetFibre;
+      // Integral of a periodic stripe centred on integer coordinates.
+      float ttNetIntegral(float t, float w) {
+        float shifted=t+.5*w;
+        return floor(shifted)*w+min(fract(shifted),w);
+      }
+      float ttNetCoverage(float t, float footprint, float w, float count) {
+        float size=max(footprint,.0001);
+        // The original explicit mesh omits the first and last full
+        // boundary fibres; the matching posts and tape cover those edges.
+        float lo=clamp(t-.5*size,.5,count-.5);
+        float hi=clamp(t+.5*size,.5,count-.5);
+        return clamp((ttNetIntegral(hi,w)-ttNetIntegral(lo,w))/size,0.,1.);
+      }
+    ` + shader.fragmentShader.replace('#include <alphamap_fragment>', `
+      #include <alphamap_fragment>
+      vec2 cell=vTTNetUv*ttNetCells;
+      vec2 span=fwidth(cell);
+      vec2 coverage=vec2(
+        ttNetCoverage(cell.x,span.x,ttNetFibre.x,ttNetCells.x),
+        ttNetCoverage(cell.y,span.y,ttNetFibre.y,ttNetCells.y)
+      );
+      diffuseColor.a *= coverage.x+coverage.y-coverage.x*coverage.y;
+    `);
+  };
+  const net = new THREE.Mesh(new THREE.PlaneGeometry(width, height), material);
+  net.name = 'Competition net weave';
+  net.position.set((left + right) / 2, (y0 + y1) / 2, 0);
+  net.receiveShadow = true;
+  net.userData.softwareSeamStroke = false;
+  group.add(net);
+}
+
 function addWeave(group: THREE.Group, left: number, right: number) {
   const y0 = TABLE_HEIGHT + 0.0012, y1 = NET_TOP - NET_TAPE;
   const vertices: number[] = [];
@@ -165,7 +222,7 @@ function tablePaintMaps() {
     roughnessMap: texture(roughPixels, 'Competition table paint grain roughness') };
 }
 
-export function buildCompetitionTable() {
+export function buildCompetitionTable(filteredWeave = false) {
   const group = new THREE.Group();
   group.name = 'Competition table assembly';
   const surface = new THREE.MeshStandardMaterial({
@@ -244,7 +301,8 @@ export function buildCompetitionTable() {
   }
   paint('3 mm doubles centre line', CENTRE_WIDTH, 2 * (HALF_LENGTH - LINE_WIDTH), 0, 0);
   const edge = POST_OUTSIDE - POST_WIDTH;
-  addWeave(group, -edge, edge);
+  if(filteredWeave) addFilteredWeave(group, -edge, edge);
+  else addWeave(group, -edge, edge);
   box('Net top binding', 2 * edge, NET_TAPE, 0.004,
     0, NET_TOP - NET_TAPE / 2, 0, binding, false);
   box('Net bottom binding', 2 * edge, 0.003, 0.003,

@@ -3383,7 +3383,7 @@ function drawCollectorTileLabel(canvas, number, kind) {
   ctx.strokeText(text, size / 2, size / 2);
   ctx.fillStyle = '#fff3d6';
   ctx.fillText(text, size / 2, size / 2);
-  paintSnakeBadge(ctx, size, kind);
+  paintSnakeBadge(ctx, size, kind, true);
 }
 
 function createCollectorTileLabel(number, tileWidth) {

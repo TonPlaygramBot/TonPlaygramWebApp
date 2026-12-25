@@ -5069,7 +5069,7 @@ const LUDO_CAPTURE_FIGHTER_SOUND_URL = '/assets/sounds/race-care-151963.mp3';
 const LUDO_CAPTURE_HELICOPTER_SOUND_URL = '/assets/sounds/dragon-studio-helicopter-sound-8d-372463.mp3';
 const HAHA_SOUND_MAX_DURATION_MS = 6000;
 const TOKEN_STEP_JUMP_HEIGHT = 0.03;
-const TOKEN_STEP_JUMP_PHASE = 0.7;
+const TOKEN_STEP_JUMP_PHASE = 0.12;
 const keyFor = (r, c) => `${r},${c}`;
 const TRACK_KEY_SET = new Set(TRACK_COORDS.map(([r, c]) => keyFor(r, c)));
 const TRACK_INDEX_BY_KEY = new Map(
@@ -9389,24 +9389,44 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
       state?.homeColumnTiles?.forEach((tiles) => tiles.forEach((tile) => updateLudoTileGlow(tile, delta)));
       if (state?.animation?.active) {
         const anim = state.animation;
-        const seg = anim.segments?.[anim.segment];
-        if (!seg) {
-          const done = anim.onComplete;
-          clearAnimationHighlights(anim, true);
-          state.animation = null;
-          if (typeof done === 'function') done();
-          updateTokenStacks();
-        } else {
-          anim.elapsed += delta;
+        // Retain frame carry across steps. Otherwise each landing rounds up
+        // by one rendered frame, especially noticeable on slower phones.
+        let remaining = Number.isFinite(delta) ? Math.max(0, delta) : 0;
+        while (state.animation === anim) {
+          const seg = anim.segments?.[anim.segment];
+          if (!seg) {
+            const done = anim.onComplete;
+            clearAnimationHighlights(anim, true);
+            state.animation = null;
+            if (typeof done === 'function') {
+              const result = done();
+              if (result && typeof result.then === 'function') {
+                result.finally(() => updateTokenStacks());
+              } else {
+                updateTokenStacks();
+              }
+            } else {
+              updateTokenStacks();
+            }
+            break;
+          }
+
           const duration = Math.max(seg.duration, 1e-4);
+          const stepDelta = Math.min(remaining, Math.max(0, duration - anim.elapsed));
+          anim.elapsed += stepDelta;
+          remaining -= stepDelta;
           const t = Math.min(1, anim.elapsed / duration);
           const jumpT =
             t <= TOKEN_STEP_JUMP_PHASE
               ? 0
               : (t - TOKEN_STEP_JUMP_PHASE) / Math.max(1e-4, 1 - TOKEN_STEP_JUMP_PHASE);
-          animTemp.copy(seg.from).lerp(seg.to, jumpT);
-          const jumpLift = Math.sin(jumpT * Math.PI) * TOKEN_STEP_JUMP_HEIGHT;
-          animTemp.y = THREE.MathUtils.lerp(seg.from.y, seg.to.y, jumpT) + jumpLift;
+          // Short anticipation, gently accelerate the piece and slow into the
+          // ceramic tile. Preserve its exact footprint, height and endpoint.
+          const travelT = jumpT * jumpT * (3 - 2 * jumpT);
+          animTemp.copy(seg.from).lerp(seg.to, travelT);
+          const liftWave = Math.sin(jumpT * Math.PI);
+          const jumpLift = liftWave * liftWave * TOKEN_STEP_JUMP_HEIGHT;
+          animTemp.y = THREE.MathUtils.lerp(seg.from.y, seg.to.y, travelT) + jumpLift;
           anim.token.position.copy(animTemp);
           animDir.copy(seg.to).sub(seg.from);
           animDir.y = 0;
@@ -9415,28 +9435,16 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
             animLook.copy(anim.token.position).add(animDir);
             anim.token.lookAt(animLook);
           }
-          if (t >= 0.999) {
-            anim.token.position.copy(seg.to);
-            updateAnimationHighlight(anim, anim.segment);
-            playTokenStepSound();
-            anim.segment += 1;
-            anim.elapsed = 0;
-            if (anim.segment >= anim.segments.length) {
-              const done = anim.onComplete;
-              clearAnimationHighlights(anim, true);
-              state.animation = null;
-              if (typeof done === 'function') {
-                const result = done();
-                if (result && typeof result.then === 'function') {
-                  result.finally(() => updateTokenStacks());
-                } else {
-                  updateTokenStacks();
-                }
-              } else {
-                updateTokenStacks();
-              }
-            }
-          }
+          if (t < 1 - 1e-9) break;
+
+          anim.token.position.copy(seg.to);
+          updateAnimationHighlight(anim, anim.segment);
+          playTokenStepSound();
+          anim.segment += 1;
+          anim.elapsed = 0;
+          // The next loop iteration finalizes exactly once even when the
+          // final landing consumed the entire frame's remaining time.
+          if (anim.segment < anim.segments.length && remaining <= 1e-9) break;
         }
       }
 

@@ -190,7 +190,7 @@ export class TableTennisRenderer {
     tableCamera(this.camera, w, h);
   }
   private table() {
-    const equipment = buildCompetitionTable();
+    const equipment = buildCompetitionTable(this.renderer instanceof THREE.WebGLRenderer);
     this.stage.add(this.renderer instanceof THREE.WebGLRenderer
       ? instanceCompetitionEquipment(equipment) : equipment);
   }

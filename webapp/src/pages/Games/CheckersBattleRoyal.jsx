@@ -3045,9 +3045,21 @@ export default function CheckersBattleRoyal() {
             </button>
           </div>
           {configOpen && (
-            <div id="checkers-settings" className="pointer-events-auto mt-2 w-72 max-w-[80vw] rounded-2xl border border-white/15 bg-black/80 p-4 text-xs text-white shadow-2xl backdrop-blur max-h-[60dvh] overflow-y-auto pr-1">
-              <div className="mb-2 text-xs font-semibold uppercase tracking-[0.22em] text-white/80">
-                Checkers Battle Royal
+            <div id="checkers-settings" role="region" aria-label="Checkers settings"
+              className="pointer-events-auto fixed w-72 max-w-[80vw] rounded-2xl border border-white/15 bg-black/80 p-4 text-xs text-white shadow-2xl backdrop-blur overflow-y-auto overscroll-contain touch-pan-y pr-1"
+              style={{
+                top: 'max(calc(env(safe-area-inset-top, 0px) + 12px), min(200px, 26dvh))',
+                bottom: 'max(12px, calc(env(safe-area-inset-bottom, 0px) + 8px))',
+                right: 'max(16px, env(safe-area-inset-right, 0px))',
+                maxWidth: 'min(80vw, calc(100vw - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px) - 32px))'
+              }}>
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <div className="text-xs font-semibold uppercase tracking-[0.22em] text-white/80">Checkers Battle Royal</div>
+                <button type="button" onClick={() => setConfigOpen(false)}
+                  aria-label="Close Checkers settings"
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-white/80 focus-visible:ring-2 focus-visible:ring-cyan-300">
+                  <span aria-hidden="true" className="text-xl leading-none">×</span>
+                </button>
               </div>
               <div className="mb-3 rounded-xl border border-white/15 p-3">
                 <label htmlFor="checkers-human-character" className="mb-2 block font-semibold">Human character</label>

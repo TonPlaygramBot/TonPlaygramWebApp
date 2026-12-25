@@ -17,6 +17,12 @@ const floorVertex = /* glsl */ `
 const floorFragment = /* glsl */ `
   varying vec2 impact, sight;
   uniform sampler2D parquet;
+#ifdef ARENA_FLOOR_REPEAT_DETAIL
+  uniform sampler2D parquetRepeat;
+  uniform float repeatEnabled;
+  vec3 floorEncode(vec3 c){return mix(12.92*c,1.055*pow(max(c,vec3(0.)),vec3(1./2.4))-.055,step(vec3(.0031308),c));}
+  vec3 floorDecode(vec3 c){return mix(c/12.92,pow((max(c,vec3(0.))+.055)/1.055,vec3(2.4)),step(vec3(.04045),c));}
+#endif
   uniform vec2 tableHalf;
   uniform vec3 celebration;
   // Blur hard luminaire edges into broad, low-contrast reflections. The
@@ -26,7 +32,17 @@ const floorFragment = /* glsl */ `
     return 1./(1.+d*d);
   }
   void main() {
-    vec3 base=texture2D(parquet,vec2(.5)+vec2(impact.x,-impact.y)/11.2).rgb;
+    vec2 uv=vec2(.5)+vec2(impact.x,-impact.y)/11.2;
+    vec4 overlay=texture2D(parquet,uv);
+    vec3 base=overlay.rgb;
+#ifdef ARENA_FLOOR_REPEAT_DETAIL
+    if(repeatEnabled>.5){
+      vec3 scan=texture2D(parquetRepeat,uv*4.).rgb;
+      // Canvas2D blends the original floor in sRGB, not linear lighting
+      // space. Reproduce that blend before the existing finish shader.
+      base=floorDecode(mix(floorEncode(scan),floorEncode(overlay.rgb),overlay.a));
+    }
+#endif
     vec2 ceiling=impact+6.75*sight;
     float reach=length(ceiling);
     vec2 axis=ceiling/max(.01,reach);
@@ -64,9 +80,12 @@ export function arenaFinish(T, tableSize) {
     dispose(){if(retired)return;retired=true;fabricReady.value=0;seatFabric?.dispose();seatFabric=null;},
     floor(map) {
       if(!map)return new T.MeshBasicMaterial({toneMapped:false,fog:false,color:0x172335});
+      const detail=map.userData?.floorRepeatDetail;
       return new T.ShaderMaterial({
         name:'Arena · satin sports floor',toneMapped:false,fog:false,
-        uniforms:{parquet:{value:map},tableHalf:{value:new T.Vector2(size[0]*.5,size[1]*.5)},celebration},
+        defines:detail?{ARENA_FLOOR_REPEAT_DETAIL:1}:{},
+        uniforms:{parquet:{value:map},tableHalf:{value:new T.Vector2(size[0]*.5,size[1]*.5)},celebration,
+          ...(detail?{parquetRepeat:detail.texture,repeatEnabled:detail.enabled}:{})},
         vertexShader:floorVertex,fragmentShader:floorFragment
       });
     },
