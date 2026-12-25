@@ -92,3 +92,63 @@ export function createBoardHoleRims(geometry, material, rows, cols, worldFromCel
   rims.computeBoundingSphere();
   return rims;
 }
+
+
+/** The board is a tabletop game, not a floor-standing rack. Keep its
+ * playfield and channel fixed while supporting both side posts on long
+ * skids. A thin darker sole sits exactly on the authored playing surface. */
+export function createGroundedBoardSupport({
+  boardWidth, boardHeight, boardBottomY, tableHeight, frameThickness,
+  sideWidth, frameDepth, visualScale, railMaterial, soleMaterial
+}) {
+  const group = new THREE.Group();
+  group.name = 'grounded-four-in-row-support';
+  const geometries = [];
+  const add = (geometry, material, name, x, y, z = 0) => {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.name = name;
+    mesh.position.set(x, y, z);
+    // Only the two long skids add a contact-shadow caster. The remaining
+    // support receives the arena's existing shadows without extra passes.
+    mesh.castShadow = name === 'stabilizer skid';
+    mesh.receiveShadow = true;
+    group.add(mesh);
+    return mesh;
+  };
+  const box = (w, h, d) => {
+    const geometry = createRoundedBoardFrameGeometry(w, h, d);
+    geometries.push(geometry);
+    return geometry;
+  };
+  const sideOffset = boardWidth / 2 + sideWidth / 2;
+  const soleHeight = 0.018 * visualScale;
+  const railBottom = tableHeight + soleHeight;
+  const bottomHeight = boardBottomY - railBottom;
+  const sideTop = boardBottomY + boardHeight + frameThickness;
+  // Unlike the former short feet, these extend forward and backward from
+  // the channel to provide an actual stable footprint for the upright board.
+  const footWidth = 0.54 * visualScale;
+  const footDepth = Math.max(frameDepth * 2.5, boardHeight * 0.36);
+  const footHeight = 0.065 * visualScale;
+  add(box(boardWidth + sideWidth * 2, bottomHeight, frameDepth),
+    railMaterial, 'bottom crossrail', 0, railBottom + bottomHeight / 2);
+  const sideGeometry = box(sideWidth, sideTop - railBottom, frameDepth);
+  const footGeometry = box(footWidth, footHeight, footDepth);
+  const soleGeometry = box(footWidth * 0.93, soleHeight, footDepth * 0.96);
+  for (const side of [-1, 1]) {
+    const x = side * sideOffset;
+    add(sideGeometry, railMaterial, 'side post', x, railBottom + (sideTop - railBottom) / 2);
+    add(footGeometry, railMaterial, 'stabilizer skid', x, railBottom + footHeight / 2);
+    add(soleGeometry, soleMaterial, 'table contact sole', x, tableHeight + soleHeight / 2);
+  }
+  let disposed = false;
+  return {
+    group,
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      geometries.forEach(geometry => geometry.dispose());
+      group.removeFromParent();
+    }
+  };
+}
