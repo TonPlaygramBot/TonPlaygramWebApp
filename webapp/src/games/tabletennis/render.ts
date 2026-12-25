@@ -5,7 +5,7 @@ import { SoftwareRenderer } from './software';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { loadCharacter } from './assetLoader';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { DETAILED_TT_ID, DETAILED_TT_FIT, createDetailedLocalLoader, dataSaverEnabled } from './detailedLocalActor.mjs';
+import { DETAILED_TT_ID, CASUAL_WOMAN_TT_ID, isDetailedTTId, correctCasualWomanDepth, detailedTTProfile, createDetailedLocalLoader, dataSaverEnabled } from './detailedLocalActor.mjs';
 import { buildArena, FRONT_ROW_RADIUS } from './arena';
 import { buildCompetitionTable } from './competitionTable';
 import { createTableBallPresentation, updateTableBallShadow } from './ballPresentation.mjs';
@@ -202,19 +202,20 @@ export class TableTennisRenderer {
   }
   async appearance(arena: string, characters: string[], detailedLocal = false, onDetailedUnavailable?: () => void) {
     this.arena.setTheme(arena);
-    const wanted = detailedLocal && characters[0] === DETAILED_TT_ID && this.canOfferDetailedLocalAppearance();
+    const detailedSeat = characters[0]===DETAILED_TT_ID ? 0 : characters[1]===CASUAL_WOMAN_TT_ID ? 1 : -1;
+    const wanted = detailedLocal && detailedSeat >= 0 && this.canOfferDetailedLocalAppearance();
     if (!wanted && this.detailedWanted) this.detailedLoader?.cancel();
     this.detailedWanted = wanted;
-    if (characters[0] === DETAILED_TT_ID && detailedLocal && !wanted) onDetailedUnavailable?.();
+    if (detailedSeat >= 0 && detailedLocal && !wanted) onDetailedUnavailable?.();
     await Promise.all([
       ...characters.map(async (requested, n) => {
         const a = this.actors[n];
-        if (requested === DETAILED_TT_ID && n === 0 && wanted) {
-          if (a.id !== DETAILED_TT_ID) await this.mountDetailedLocal(a, onDetailedUnavailable);
+        if (isDetailedTTId(requested) && n === detailedSeat && wanted) {
+          if (a.id !== requested) await this.mountDetailedLocal(a, requested, onDetailedUnavailable);
           return;
         }
         // Unknown or remote requests cannot use the newly admitted local model.
-        const id = requested === DETAILED_TT_ID ? (n === 0 ? TURI_CHARACTER_ID : 'athlete-female') : requested;
+        const id = isDetailedTTId(requested) ? (n === 0 ? TURI_CHARACTER_ID : 'athlete-female') : requested;
         if (a.id === id) return;
         a.id = id;
         try {
@@ -338,20 +339,22 @@ export class TableTennisRenderer {
   }
   // Optional actor is prepared completely off the current model. It is not a
   // gameplay entity, and its geometry/materials/active morphs are not repainted.
-  private async mountDetailedLocal(a: Actor, onUnavailable?: () => void) {
-    a.id = DETAILED_TT_ID; // invalidate a stale regular asset load
+  private async mountDetailedLocal(a: Actor, id:string, onUnavailable?: () => void) {
+    const profile=detailedTTProfile(id);if(!profile){onUnavailable?.();return;}
+    a.id = id; // invalidate a stale regular asset load
     const loader = this.detailedLoader ??= createDetailedLocalLoader({
       parse: async bytes => (await new GLTFLoader().parseAsync(bytes, '')).scene,
       discard: model => this.disposeDetailedObject(model)
     });
-    const model = await loader.load({manualOptIn:true, solo:true, saver:dataSaverEnabled()});
-    if (this.dead || !this.detailedWanted || a.id !== DETAILED_TT_ID) {
+    const model = await loader.load({manualOptIn:true, solo:true, saver:dataSaverEnabled(),id});
+    if (this.dead || !this.detailedWanted || a.id !== id) {
       if (model) this.disposeDetailedObject(model);
       return;
     }
     let parts: Actor['parts'] = [];
     try {
       if (!model) throw Error('Detailed player unavailable');
+      if(id===CASUAL_WOMAN_TT_ID&&!correctCasualWomanDepth(model))throw Error('Detailed opponent material receipt mismatch');
       const box = new THREE.Box3().setFromObject(model);
       const height = box.max.y - box.min.y;
       if (!Number.isFinite(height) || height <= 0) throw Error('Detailed player scale');
@@ -360,8 +363,8 @@ export class TableTennisRenderer {
       model.visible = false;
       a.root.add(model); // synchronous preparation; current actor still visible
       a.root.updateWorldMatrix(true, true);
-      const rig = bindHuman(model, true, DETAILED_TT_FIT);
-      if (!rig.right || !rig.left || !rig.grip || !rig.stance || !rig.detailedSoles) throw Error('Detailed player pose not available');
+      const rig = bindHuman(model, true, profile.fit, id === CASUAL_WOMAN_TT_ID);
+      if (!rig.right || !rig.left || !rig.grip || !rig.stance || !rig.detailedSoles || (id === CASUAL_WOMAN_TT_ID && !rig.femaleFreeArm)) throw Error('Detailed player pose not available');
       model.traverse(o => {
         const mesh = o as THREE.Mesh;
         if (!mesh.isMesh) return;

@@ -3,10 +3,18 @@ import type { CharacterOption } from './options';
 export const DETAILED_TT_ID: 'neutral-detail-athletic-v1';
 export const DETAILED_TT_SHA: string;
 export const DETAILED_TT_FIT: Readonly<{along:number;inward:number;shaft:number;finger:number;thumb:number}>;
-export function detailedLocalAppearance(): CharacterOption|undefined;
+export const CASUAL_WOMAN_TT_ID:'neutral-detail-female-v1';
+export const CASUAL_WOMAN_TT_SHA:string;
+export const CASUAL_WOMAN_TT_FIT: import('../shared/racketGrip').RacketGripFit;
+export function isDetailedTTId(id:string):boolean;
+export function detailedTTProfile(id?:string):{id:string;sha256:string;bytes:number;url:string;fit:import('../shared/racketGrip').RacketGripFit;name:string}|undefined;
+export function detailedLocalAppearance(id?:string): CharacterOption|undefined;
+export function detailedLocalAppearances():CharacterOption[];
 export function dataSaverEnabled(): boolean;
 export function createDetailedLocalLoader(options:{fetcher?:typeof fetch;parse:(bytes:ArrayBuffer)=>Promise<Object3D>;discard:(model:Object3D)=>void;reservation?:ReturnType<typeof import('../../config/arenaCivilianCharacters.mjs').createArenaCivilianReservation>}):{
   pending():boolean;
-  load(options?:{manualOptIn?:boolean;solo?:boolean;saver?:boolean}):Promise<Object3D|null>;
+  load(options?:{manualOptIn?:boolean;solo?:boolean;saver?:boolean;id?:string}):Promise<Object3D|null>;
   cancel():void;
 };
+
+export function correctCasualWomanDepth(model: import("three").Object3D): boolean;

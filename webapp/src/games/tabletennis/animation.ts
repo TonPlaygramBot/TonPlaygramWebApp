@@ -2,6 +2,7 @@
 // The original torso, wrist and two-arm IK curves now use the metre-based table.
 import * as THREE from 'three';
 import { footTransfer, weightTransfer } from '../shared/racketReach';
+import { calibrateHandRig, type HandBoneRig, type HandProfile } from '../chess/anatomicalHand';
 import { bindRacketGrip } from '../shared/racketGrip';
 import { PADDLE_GRIP, RUBBER_FACE } from '../shared/racketEquipment';
 import {
@@ -680,7 +681,8 @@ export function humanPose(s: MatchState, seat: Seat, yaw: number) {
     const withdrawn = servePalmPosition(player).addScaledVector(right, -.1);
     pose.leftHand.lerp(withdrawn, 1 - THREE.MathUtils.smoothstep(age, 0, .08));
   }
-  return { ...pose, action, alignment, transfer, stepTarget };
+  const heldWeight = s.score.server !== seat ? 0 : s.phase === 'serve' ? 1 : s.phase === 'toss' ? 1 - THREE.MathUtils.smoothstep(s.time-s.phaseAt,0,.30) : 0;
+  return { ...pose, action, alignment, transfer, stepTarget, heldWeight, sampleTime:s.time, heldBall:new THREE.Vector3(s.ball.x,s.ball.y,s.ball.z) };
 }
 /** Retain the elbow blend without bringing the shoulder or sleeve into view.
  * Classify each bone and vertex once when a character is loaded. */
@@ -802,7 +804,8 @@ function fitDetailedSoles(soles:NonNullable<ReturnType<typeof bindDetailedSoles>
 }
 
 export type HumanSkeleton = ReturnType<typeof bindHuman>;
-export function bindHuman(model: THREE.Object3D, detailedAthlete = false, fit?: Parameters<typeof bindRacketGrip>[2]) {
+type FemaleFreeArm = {profile:HandProfile; prior?:THREE.Vector3; priorTime?:number};
+export function bindHuman(model: THREE.Object3D, detailedAthlete = false, fit?: Parameters<typeof bindRacketGrip>[2], femaleFit = false) {
   const bones = findHumanBones(model);
   const meshes: THREE.SkinnedMesh[] = [];
   model.traverse((o) => {
@@ -834,15 +837,34 @@ export function bindHuman(model: THREE.Object3D, detailedAthlete = false, fit?: 
   });
   const rest = captureRestPose(bones);
   const stance = bindFootwork(model, rest);
+  const detailedSoles=detailedAthlete ? bindDetailedSoles(model,stance) : undefined;
+  // The exact Casual Woman shoe skin ownership is reversed relative to the
+  // generic local-X inference. Swap complete groups, not the IK solver.
+  if(femaleFit && detailedSoles) {
+    const a=detailedSoles[0],b=detailedSoles[1];
+    [a.points,b.points]=[b.points,a.points];
+    [a.lowest,b.lowest]=[b.lowest,a.lowest];
+  }
+  let femaleFreeArm:FemaleFreeArm|undefined;
+  if(femaleFit && bones.leftHand){
+    const handRig:HandBoneRig={leftHand:bones.leftHand};
+    for(const digit of ['Thumb','Index','Middle','Ring','Pinky'] as const){
+      const chain:THREE.Bone[]=[];
+      let bone=bones.leftHand.children.find(b=>b instanceof THREE.Bone&&b.name.toLowerCase().includes(digit.toLowerCase()));
+      while(bone instanceof THREE.Bone&&chain.length<3){chain.push(bone);bone=bone.children.find(b=>b instanceof THREE.Bone);}
+      handRig[`left${digit}`]=chain;
+    }
+    const profile=calibrateHandRig(handRig).left;if(profile)femaleFreeArm={profile};
+  }
   return {
     bones,
-    detailedAthlete,
+    detailedAthlete, femaleFit, femaleFreeArm,
     fingers,
     grip: bindRacketGrip(bones.rightHand, .013,fit),
     followers,
     rest,
     stance,
-    detailedSoles: detailedAthlete ? bindDetailedSoles(model,stance) : undefined,
+    detailedSoles,
     right: makeArmChain(
       bones.rightShoulder,
       bones.rightUpperArm,
@@ -908,6 +930,8 @@ export function applyHumanPose(
       shift.y = clamp(shift.y,-.37,.08);
       shift.z = clamp(shift.z,-.36,.36);
     }
+    // Keep the held simulated ball outside the exact female shirt without moving the game actor.
+    if(rig.femaleFit)shift.z-=.075*pose.heldWeight;
     stepIntoReturn(rig.stance,root,shift);
   } else if (rig.stance && rig.right && pose.stepTarget) {
     const target = pose.stepTarget.clone();
@@ -989,4 +1013,38 @@ export function applyHumanPose(
     new THREE.Matrix4().makeBasis(xAxis, yAxis, zAxis)
   );
   paddle.position.copy(grip).addScaledVector(yAxis, PADDLE_GRIP);
+  const free=rig.femaleFreeArm;
+  if(free && rig.left && bones.leftHand){
+    const leftWrist=bones.leftHand;
+    root.updateWorldMatrix(true,true);
+    const originalQ=leftWrist.getWorldQuaternion(new THREE.Quaternion());
+    const ballL=root.worldToLocal(world(pose.heldBall));
+    const baseTarget=root.worldToLocal(world(pose.leftHand));
+    const basePole=root.worldToLocal(world(pose.leftElbow));
+    const held=pose.heldWeight;
+    const target=baseTarget.add(new THREE.Vector3(.035,0,.025)).lerp(new THREE.Vector3(ballL.x+.10,1.015,ballL.z+.17),held);
+    const pole=basePole.add(new THREE.Vector3(.025,0,.015)).lerp(new THREE.Vector3(.34,1.12,.22),held);
+    const dt=free.priorTime===undefined?0:pose.sampleTime-free.priorTime;
+    if(free.prior&&dt>=0&&dt<.20&&held<=0){
+      const delta=target.clone().sub(free.prior),limit=2.52*dt;
+      if(delta.length()>limit)target.copy(free.prior).add(delta.setLength(limit));
+    }
+    solveTwoBoneArm(rig.left,root.localToWorld(pole.clone()),root.localToWorld(target.clone()));
+    root.updateWorldMatrix(true,true);
+    if(held>0){
+      const lp=free.profile;
+      const forward=ballL.clone().sub(target).setY(0).normalize();
+      const f=forward.clone().transformDirection(root.matrixWorld);
+      const up=new THREE.Vector3(0,1,0).transformDirection(root.matrixWorld);
+      const q=new THREE.Quaternion().setFromUnitVectors(lp.forward.clone(),f);
+      const palm=lp.inward.clone().applyQuaternion(q).projectOnPlane(f).normalize();
+      const want=up.clone().projectOnPlane(f).normalize();
+      const turn=Math.atan2(f.dot(palm.clone().cross(want)),palm.dot(want));
+      q.premultiply(new THREE.Quaternion().setFromAxisAngle(f,turn));
+      setBoneWorldQuaternion(leftWrist,originalQ.slerp(q,held));
+    }else setBoneWorldQuaternion(leftWrist,originalQ);
+    for(const {bone,source} of rig.followers){bone.quaternion.copy(source.quaternion);bone.position.copy(source.position);bone.scale.copy(source.scale);}
+    root.updateWorldMatrix(true,true);
+    free.prior=root.worldToLocal(getWorldPos(leftWrist));free.priorTime=pose.sampleTime;
+  }
 }
