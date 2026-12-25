@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {shopPlanterClayScan} from './shopPlanterClayScan';
 
 // Smooth only vertices which already meet inside each individual leaf or
 // flower; do not change the mesh, pot, stem or another neighbouring leaf.
@@ -35,13 +36,17 @@ export function smoothShopPlanterFoliage(geometry:T.BufferGeometry){
 }
 
 /** The existing ordinary entrance pot has separate clay, soil, leaves, stems
- * and petals. One opaque instanced draw, no extra images or texture samples.
+ * and petals. One opaque instanced draw; only the clay samples the local scan.
  * Local coordinates repeat consistently at every planted shop, with derivative
  * fading so millimetre-sized pores and veins do not shimmer on distant phones. */
 export function shopPlanterMaterial(){
  const material=new T.MeshStandardMaterial({vertexColors:true,roughness:.87,side:T.DoubleSide});
- material.customProgramCacheKey=()=> 'tirana-shop-planter-finish-v1';
+ const clayScan=shopPlanterClayScan();
+ const retire=()=>{clayScan.dispose();material.removeEventListener('dispose',retire);};
+ material.addEventListener('dispose',retire);
+ material.customProgramCacheKey=()=> 'tirana-shop-planter-finish-v2';
  material.onBeforeCompile=shader=>{
+  shader.uniforms.shopClayScan={value:clayScan};
   const shared='varying vec3 vPlanterLocal; varying vec3 vPlanterFinish;';
   shader.vertexShader=shader.vertexShader.replace('#include <common>',
     '#include <common>\nattribute vec3 planterFinish;\n'+shared)
@@ -58,6 +63,7 @@ export function shopPlanterMaterial(){
     }`);
   shader.fragmentShader=shader.fragmentShader.replace('#include <common>',`#include <common>
     ${shared}
+    uniform sampler2D shopClayScan;
     float planterHash(vec3 p){
       p=fract(p*.1031);
       p+=dot(p,p.yzx+33.33);
@@ -67,22 +73,29 @@ export function shopPlanterMaterial(){
     .replace('#include <color_fragment>',`#include <color_fragment>
       float finish=vPlanterFinish.x;
       vec3 local=vPlanterLocal;
-      vec3 footprint=max(abs(dFdx(local)),abs(dFdy(local)));
+      vec3 gx=dFdx(local),gy=dFdy(local);
+      vec3 footprint=max(abs(gx),abs(gy));
       float px=max(footprint.x,max(footprint.y,footprint.z));
+      float clayRoughness=0.;
       if(finish<1.5 || (finish>2.5&&finish<3.5)){
-        // Burnished terracotta: broad tonal variation, thrown horizontal
-        // courses, a dark base from contact and tiny mineral specks.
-        float coarse=sin(local.x*42.+local.y*17.+sin(local.z*28.))
-          *sin(local.z*36.-local.y*19.);
-        float band=sin(local.y*390.+sin(local.x*75.)*.28);
-        float clay=planterHash(floor(local*185.))-.5;
+        // Match the original turned pot with a scanned clay-only exterior
+        // band; preserve original tint, contact and thrown horizontal relief.
         float broadDetail=1.-smoothstep(.009,.035,px);
         float fineDetail=1.-smoothstep(.0019,.007,px);
+        vec2 clay=vec2(0.);
+        if(broadDetail>0.){
+          // Two mirrored wraps around the pot; explicit angular derivatives
+          // avoid an incorrect coarse mip at the atan branch seam.
+          vec2 angleGradient=vec2(-local.z,local.x)/(max(dot(local.xz,local.xz),.0001)*3.14159265);
+          vec2 clayUv=vec2(atan(local.z,local.x)/3.14159265,1.-local.y/.37);
+          vec2 dx=vec2(dot(angleGradient,gx.xz),-gx.y/.37);
+          vec2 dy=vec2(dot(angleGradient,gy.xz),-gy.y/.37);
+          clay=textureGrad(shopClayScan,clayUv,dx,dy).rg-.5;
+        }
+        float band=sin(local.y*390.+sin(local.x*75.)*.28);
         float contact=mix(.64,1.,smoothstep(.015,.105,local.y));
-        diffuseColor.rgb*=contact*(1.+coarse*.105*broadDetail+band*.035*fineDetail+clay*.20*fineDetail);
-        // Pale dry mineral traces, without painting a false material band.
-        float salt=smoothstep(.84,.97,planterHash(floor(local*82.)))*fineDetail;
-        diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.26,1.35,1.46),salt*.33);
+        diffuseColor.rgb*=contact*(1.+clay.r*(.42*broadDetail+.12*fineDetail)+band*.035*fineDetail);
+        clayRoughness=clay.g*.18*broadDetail;
       }else if(finish<2.5){
         // Packed earth and inner clay stay darker than the exposed lip.
         float soil=planterHash(floor(local*123.));
@@ -108,9 +121,9 @@ export function shopPlanterMaterial(){
     `)
     .replace('#include <lights_physical_pars_fragment>',leafLighting)
     .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
-      if(vPlanterFinish.x<1.5)roughnessFactor=.88;
+      if(vPlanterFinish.x<1.5)roughnessFactor=clamp(.88+clayRoughness,.04,1.);
       else if(vPlanterFinish.x<2.5)roughnessFactor=.98;
-      else if(vPlanterFinish.x<3.5)roughnessFactor=.69;
+      else if(vPlanterFinish.x<3.5)roughnessFactor=clamp(.69+clayRoughness,.04,1.);
       else if(vPlanterFinish.x<4.5)roughnessFactor=.55;
       else if(vPlanterFinish.x<5.5)roughnessFactor=.73;
       else roughnessFactor=.78;
