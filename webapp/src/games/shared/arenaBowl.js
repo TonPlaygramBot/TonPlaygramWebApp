@@ -8,8 +8,8 @@ const polar = (r, a, y) => [Math.sin(a)*r,y,-Math.cos(a)*r];
 
 // Batch the static architecture by sector. Seeing a table from above or
 // orbiting outside its enclosing bowl must never put a wall in the way.
-function batch(T,display) {
-  const vertices=[], colours=[], uvs=[], indices=[];
+function batch(T,display,premium=false) {
+  const vertices=[], colours=[], uvs=[], indices=[], seatDetail=[];
   // Preserve full position precision; the linear palette and atlas UVs
   // are unit values. UNORM16 shifts UVs by < .008 px on the 1024 atlas.
   const pack=value=>Math.round(65535*value);
@@ -24,13 +24,14 @@ function batch(T,display) {
     vertices.push(point[0],point[1],point[2]);
     colours.push(rgb[0],rgb[1],rgb[2]);
   }
-  function quad(a,b,c,d,bottom,top=bottom,strip=-1,start=0,stop=1,right=bottom,topRight=top) {
+  function quad(a,b,c,d,bottom,top=bottom,strip=-1,start=0,stop=1,right=bottom,topRight=top,detail=null) {
     const n=vertices.length/3;
     vertex(a,bottom); vertex(b,right); vertex(c,topRight); vertex(d,top);
     if(display && strip===3) {
       display.start??=indices.length;
       display.end=indices.length+6;
     }
+    if(premium)for(let i=0;i<4;i++)seatDetail.push(pack(detail?.[i]?.[0]||0),pack(detail?.[i]?.[1]||0),detail?65535:0);
     indices.push(n,n+1,n+2,n,n+2,n+3);
     if(strip<0) {
       for(let i=0;i<4;i++) uvs.push(plainU,plainV);
@@ -54,6 +55,7 @@ function batch(T,display) {
     g.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
     g.setAttribute('color',new T.Uint16BufferAttribute(colours,3,true));
     g.setAttribute('uv',new T.Uint16BufferAttribute(uvs,2,true));
+    if(premium)g.setAttribute('arenaSeatDetail',new T.Uint16BufferAttribute(seatDetail,3,true));
     g.setIndex(indices);
     const m=new T.Mesh(g,material);
     m.name=name;
@@ -78,7 +80,7 @@ function batch(T,display) {
 // The cushion is the avatar's origin and +Z faces the playing area. Bake
 // the upholstery, cast-metal brackets and contact shade into the sector
 // rather than adding a scene object (or a material) per chair.
-function chair(quad, seats, seat, variant, unit) {
+function chair(quad, seats, seat, variant, unit, premium = false) {
   seats.push(seat);
   const {x,y,z,yaw}=seat, c=Math.cos(yaw), s=Math.sin(yaw);
   const p=(u,h,v)=>[x+unit*(c*u+s*v),y+unit*h,z+unit*(-s*u+c*v)];
@@ -86,20 +88,41 @@ function chair(quad, seats, seat, variant, unit) {
   const cloth=blue?0x285c83:0x216876, edge=blue?0x5689a4:0x569b9c;
   const dark=blue?0x0e2742:0x113b4c;
   const span=(w,h,v)=>[p(-w,h,v),p(w,h,v)];
-  function face(lo,hi,base,tip) {
-    quad(lo[0],lo[1],hi[1],hi[0],base,tip);
+  function face(lo,hi,base,tip,upholstered = false,bulge = 0) {
+    if(!premium || !upholstered) {
+      quad(lo[0],lo[1],hi[1],hi[0],base,tip);
+      return;
+    }
+    // Preserve all four original edge lines and the avatar contact plane.
+    // Curvature is inward into the padding, never toward the seated body.
+    const stepsU=[0,.5,1], stepsV=[0,.5,1];
+    const point=(u,v)=>{
+      const a=lo[0].map((x,i)=>x+(lo[1][i]-x)*u);
+      const b=hi[0].map((x,i)=>x+(hi[1][i]-x)*u);
+      const offset=unit*bulge*Math.sin(Math.PI*u)*Math.sin(Math.PI*v);
+      return [a[0]+(b[0]-a[0])*v-s*offset,a[1]+(b[1]-a[1])*v,a[2]+(b[2]-a[2])*v-c*offset];
+    };
+    const mixHex=(a,b,t)=>{
+      const channel=shift=>Math.round(((a>>shift)&255)*(1-t)+((b>>shift)&255)*t);
+      return (channel(16)<<16)|(channel(8)<<8)|channel(0);
+    };
+    for(let j=0;j<stepsV.length-1;j++)for(let i=0;i<stepsU.length-1;i++){
+      const u=stepsU[i],w=stepsU[i+1],v=stepsV[j],h=stepsV[j+1];
+      const lower=mixHex(base,tip,v),upper=mixHex(base,tip,h);
+      quad(point(u,v),point(w,v),point(w,h),point(u,h),lower,upper,-1,0,1,lower,upper,[[u,v],[w,v],[w,h],[u,h]]);
+    }
   }
   face(span(.18,-.446,.20),span(.24,-.446,-.23),0x182438,0x090f1c);
   face(span(.145,-.45,.05),span(.118,-.08,.05),0x354253,0x080f18);
   // Rolled waterfall edge, piping, seat pad and lower back.
   const front=span(.235,-.085,.20), lip=span(.24,-.04,.24);
   const pad=span(.23,0,.22), back=span(.234,0,-.19);
-  face(front,lip,dark,cloth);
-  face(lip,pad,cloth,edge);
-  face(pad,back,cloth,dark);
+  face(front,lip,dark,cloth,true,.004);
+  face(lip,pad,cloth,edge,true,.003);
+  face(pad,back,cloth,dark,true,0);
   const shoulder=span(.235,.45,-.249), crest=span(.201,.56,-.26);
-  face(back,shoulder,dark,cloth);
-  face(shoulder,crest,cloth,edge);
+  face(back,shoulder,dark,cloth,true,.012);
+  face(shoulder,crest,cloth,edge,true,.007);
   face(crest,span(.206,.56,-.30),edge,0x9baebb);
   face(span(.225,-.084,-.225),span(.206,.56,-.30),0x08182c,0x274860);
   for(const side of [-1,1]){
@@ -176,8 +199,8 @@ function tierLamp(quad,theta,warm) {
   }
 }
 
-function tribune(T,material,angle,id,seats,unit,display) {
-  const {band,mesh,quad,wash}=batch(T,display);
+function tribune(T,material,angle,id,seats,unit,display,premium=false) {
+  const {band,mesh,quad,wash}=batch(T,display,premium);
   const half=TAU/16, a=angle-half,b=angle+half;
   // Perimeter fascia with a recessed toe kick and two fine LED edges.
   band(5.38,0,.13,a,b,0x081729,0x216065);
@@ -212,7 +235,7 @@ function tribune(T,material,angle,id,seats,unit,display) {
     for(let j=0;j<count;j++){
       const theta=a+edge+arc*(j+.5);
       const [x,y,z]=polar(r,theta,height);
-      chair(quad,seats,{x,y,z,yaw:-theta,sectionAngle:angle},row+j+id,unit);
+      chair(quad,seats,{x,y,z,yaw:-theta,sectionAngle:angle},row+j+id,unit,premium);
     }
   }
 
@@ -279,8 +302,9 @@ function tribune(T,material,angle,id,seats,unit,display) {
 export function buildBowl(T,game,root,tableSize,unit=1,live=false) {
   const art=ribbonMap(T,game), surface=floorMap(T,game,tableSize);
   const readout=live?createArenaReadout(art):null;
+  const premium=game==='Snooker Royal'||game==='Pool Royale'||game==='Pool Royal';
   const finish=arenaFinish(T,tableSize);
-  const material=finish.architecture(art);
+  const material=finish.architecture(art,premium);
   const floor=new T.Mesh(new T.CircleGeometry(5.6,96),finish.floor(surface));
   floor.name='Competition floor';
   floor.rotation.x=-Math.PI/2;
@@ -290,11 +314,11 @@ export function buildBowl(T,game,root,tableSize,unit=1,live=false) {
   for(let i=0;i<8;i++){
     const angle=TAU*i/8;
     const display=readout?{}:null;
-    const section=tribune(T,material,angle,i,seats,unit,display);
+    const section=tribune(T,material,angle,i,seats,unit,display,premium);
     stands.push({section,display,x:Math.sin(angle),z:-Math.cos(angle)});
     root.add(section);
   }
-  const ceiling=batch(T);
+  const ceiling=batch(T,null,premium);
   const {band,quad}=ceiling;
   band(.001,9,0,0,TAU,0x162639,0x060d18,-1,9.6,96);
   for(let i=0;i<24;i++) {
@@ -335,7 +359,7 @@ export function buildBowl(T,game,root,tableSize,unit=1,live=false) {
     return showScore;
   },dispose(){
     for(const piece of pieces)piece.geometry.dispose();
-    material.dispose();floor.material.dispose();
+    material.dispose();floor.material.dispose();finish.dispose();
     art?.dispose();surface?.dispose();
   }};
 }
