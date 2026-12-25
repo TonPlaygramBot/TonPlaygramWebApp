@@ -132,6 +132,7 @@ export function installTonPlayGramArena(scene,renderer,options={}) {
       const material=mesh.material;
       resources.add(material);
       if(material.map)resources.add(material.map);
+      if(material.userData?.arenaSeatFabric)resources.add(material.userData.arenaSeatFabric);
       for(const uniform of Object.values(material.uniforms??{})){
         if(uniform.value?.isTexture)resources.add(uniform.value);
       }
