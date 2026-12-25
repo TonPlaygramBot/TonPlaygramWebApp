@@ -53,7 +53,7 @@ const friendStop = previewCourierStops[0] ?? null;
 const phoneStop = returnStops[0] ?? null;
 import '../city.css';
 import './street-career.css';
-const neutralProfileLabel=(identity:string)=>identity==='Tirana-Civilian-Standard-PBR-Finish-Pilot'?'Civilian male':identity==='TPG-Civilian-Female-Standard'?'Civilian female':identity.replace(/^adult-/,'').replace(/-/g,' ');
+const neutralProfileLabel=(identity:string)=>identity==='Tirana-Civilian-Standard-PBR-Finish-Pilot'?'Civilian male':identity==='TPG-Civilian-Female-Standard'?'Civilian female':identity.replace(/^adult-/,'').replace(/-/g,' ').replace(/^\w/,s=>s.toUpperCase());
 const neutralDetailStageText:Record<string,string>={unavailable:'Unavailable in this mode.',closed:'Detail admission has ended for this session.',mounted:'One detailed civilian is mounted in the scene, not necessarily in view.',unpinned:'Waiting for an eligible ordinary civilian.',failed:'Detail model could not load. Original civilians are retained.',waiting:'Model ready; waiting for a normal civilian mount.',loading:'Model queued or loading.'};
 const storage = () => {
   try {
@@ -577,8 +577,8 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                          return <div className="ts-graphics-control"><label>Detailed civilian <select aria-label="Detailed civilian appearance" value={detail.identity??''} disabled={detail.locked} onChange={e=>{if(humans.setNeutralDetailPreference(e.target.value||null))refreshNeutralPreference(v=>v+1);}}>
                            <option value="">Automatic selection</option>{NEUTRAL_DETAIL_PROFILES.map(profile=><option key={profile.identity} value={profile.identity}>{neutralProfileLabel(profile.identity)}</option>)}
                          </select></label>
-                         <small role="status">{detail.stage==='unpinned'&&view.settings.quality!=='high'?'Select manual High graphics to enable this optional model.':neutralDetailStageText[detail.stage]} {view.paused&&'Resume play for civilian admission to continue.'}</small>
-                         <small>One profile and one ordinary civilian per session. Choice locks when a profile is reserved; start a new session to change it. Turi is unchanged.</small></div>;
+                         <small role="status" style={{display:"block"}}>{detail.stage==='unpinned'&&view.settings.quality!=='high'?'Select manual High graphics to enable this optional model.':neutralDetailStageText[detail.stage]} {view.paused&&'Resume play for civilian admission to continue.'}</small>
+                         <small style={{display:"block",marginTop:4}}>One profile and one ordinary civilian per session. Choice locks when a profile is reserved; start a new session to change it. Turi is unchanged.</small></div>;
                        })()}
                        <p>{view.fps} FPS · {view.metrics.p95} ms frame time (95th percentile)</p>
                       <label>Blood traces <input type="checkbox" checked={view.settings.bloodEffects} onChange={e=>runtime.current?.setSettings({bloodEffects:e.target.checked})}/></label>
