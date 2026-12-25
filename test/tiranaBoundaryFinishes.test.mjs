@@ -227,3 +227,35 @@ test('masonry has staggered mortar joints in every course including the repeat s
     }
   }finally{material.map.dispose();material.dispose();}
 });
+
+test('dry-stone courses use independent dressed edges with a continuous horizontal repeat',()=>{
+  const material=wallFinish('stone');
+  try{
+    const {data,width,height}=material.map.image;
+    assert.equal(data.byteLength,256*128*4);
+    assert.equal(material.map,material.bumpMap);
+    const value=(x,y)=>data[4*(y*width+x)];
+    let varied=0;
+    for(let row=1;row<6;row++){
+      const seam=new Set();
+      for(let x=2;x<width;x+=4){
+        let joint=row*16-3;
+        for(let y=row*16-2;y<=row*16+3;y++)if(value(x,y)<value(x,joint))joint=y;
+        seam.add(joint);
+      }
+      if(seam.size>=3)varied++;
+    }
+    assert.ok(varied>=4,'dry-stone courses should not read as a straight brick grid');
+    let edgeDelta=0,interiorDelta=0,total=0;
+    for(let y=0;y<height;y++){
+      edgeDelta+=Math.abs(value(0,y)-value(width-1,y));
+      for(let x=0;x<width;x++){
+        assert.equal(data[4*(y*width+x)+3],255);
+        total+=value(x,y);
+        if(x)interiorDelta+=Math.abs(value(x,y)-value(x-1,y));
+      }
+    }
+    assert.ok(edgeDelta/height<=interiorDelta/(height*(width-1)), 'atlas seam should not add a visible edge');
+    assert.ok(total/(width*height)>195 && total/(width*height)<225,'retain matte stone brightness');
+  } finally {material.map.dispose();material.dispose();}
+});
