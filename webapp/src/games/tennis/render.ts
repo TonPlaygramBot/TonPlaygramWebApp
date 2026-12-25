@@ -11,6 +11,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { createDetailedTennisLoader, discardDetailedTennisModel, detailedTennisProfile, DETAILED_TENNIS_ID, CASUAL_WOMAN_TENNIS_ID, CASUAL_CITIZEN_TENNIS_ID, dataSaverEnabled } from './detailedLocalActor.mjs';
 import { correctCasualWomanDepth } from '../shared/casualWomanMaterialDepth.mjs';
 import { buildStadium, courtTexture } from './stadium';
+import { createHardSurroundDetailJob } from './hardSurroundDetail';
 import { installCourtBaselineFinish } from './courtBaselineFinish';
 import {
   BALL_RADIUS,
@@ -65,6 +66,9 @@ export class TennisRenderer {
   stadium: ReturnType<typeof buildStadium>;
   surface: Surface | null = null;
   private courtFinish?: ReturnType<typeof installCourtBaselineFinish>;
+  private hardSurroundDetail: THREE.Texture | null = null;
+  private hardSurroundCancel?: () => void;
+  private hardSurroundEpoch = 0;
   surfaceMaps = new Map<
     Surface,
     [THREE.Texture | null, THREE.Texture | null]
@@ -399,6 +403,7 @@ export class TennisRenderer {
     const previousQuality=this.quality;
     if(quality==='low')this.clearDetailedLocalAppearance();
     this.quality = quality;
+    this.syncHardSurroundDetail();
     this.renderer.setPixelRatio(
       Math.min(devicePixelRatio || 1, quality === 'low' ? 1 : 1.65)
     );
@@ -454,6 +459,47 @@ export class TennisRenderer {
     );
   }
 
+  private canUseHardSurroundDetail() {
+    const memory = typeof navigator !== 'undefined'
+      ? Number((navigator as Navigator & {deviceMemory?: number}).deviceMemory) : 0;
+    return !this.disposed && this.surface === 'hard' && this.quality === 'high' &&
+      this.renderer instanceof THREE.WebGLRenderer &&
+      this.renderer.capabilities.maxTextureSize >= 1024 &&
+      Number.isFinite(memory) && memory >= 4 && !dataSaverEnabled();
+  }
+
+  private syncHardSurroundDetail() {
+    const material = this.surround.material as THREE.MeshStandardMaterial;
+    if (!this.canUseHardSurroundDetail()) {
+      this.hardSurroundEpoch++;
+      this.hardSurroundCancel?.();
+      this.hardSurroundCancel = undefined;
+      if (this.hardSurroundDetail) {
+        if (material.map === this.hardSurroundDetail) {
+          material.map = this.surfaceMaps.get('hard')?.[1] ?? null;
+          material.needsUpdate = true;
+        }
+        this.hardSurroundDetail.dispose();
+        this.hardSurroundDetail = null;
+      }
+      return;
+    }
+    if (this.hardSurroundDetail || this.hardSurroundCancel) return;
+    const epoch = ++this.hardSurroundEpoch;
+    // Keep the original complete 512px surface throughout generation.
+    // Native 1K drawing yields between bounded idle slices; dispose any
+    // stale result rather than attaching a map after a mode/quality change.
+    this.hardSurroundCancel = createHardSurroundDetailJob(detail => {
+      if (epoch !== this.hardSurroundEpoch) { detail?.dispose(); return; }
+      this.hardSurroundCancel = undefined;
+      if (!detail) return;
+      if (!this.canUseHardSurroundDetail()) { detail.dispose(); return; }
+      this.hardSurroundDetail = detail;
+      material.map = detail;
+      material.needsUpdate = true;
+    });
+  }
+
   setSurface(surface: Surface) {
     if (this.surface === surface) return;
     this.surface = surface;
@@ -470,6 +516,7 @@ export class TennisRenderer {
       material.roughness = surface === 'hard' ? 0.91 : 1;
       material.needsUpdate = true;
     });
+    this.syncHardSurroundDetail();
   }
   async createActor(seat: Seat) {
     const group = new THREE.Group();
@@ -829,6 +876,7 @@ export class TennisRenderer {
   }
   dispose() {
     this.disposed = true;
+    this.syncHardSurroundDetail();
     this.clearDetailedLocalAppearance();
     this.ballEdge.remove();
     this.resize.disconnect();
