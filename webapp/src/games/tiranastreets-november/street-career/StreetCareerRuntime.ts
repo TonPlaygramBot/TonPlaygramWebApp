@@ -41,6 +41,7 @@ import {
 } from './StreetSimulation.mjs';
 import { captureCheckpoint, restoreCheckpoint, capturePickupState, restorePickupState, rollbackPickupState } from './checkpointCore.mjs';
 import { loadSettings, type StreetSettings } from './settings';
+import {neutralDetailPairPartner} from './neutralDetailPairPolicy.mjs';
 import {beginCityFrame,FramePacer} from '../renderSettings';
 import {waitForInitialLocalDetail,type InitialLocalDetailOutcome} from './initialLocalDetail';
 import {PausedRenderBudget} from './pausedRenderBudget.mjs';
@@ -254,7 +255,11 @@ export class StreetCareerRuntime {
     this.renderer = new StreetRenderer(root);
     // High graphics can reserve a source on the first active frame. Restore
     // the user's visual preference before that frame, without starting a load.
-    if(!storyPreview&&!royalePreview)this.renderer.humans.setNeutralDetailPreference(this.settings.neutralDetailPreference);
+    if(!storyPreview&&!royalePreview){
+      const partner=neutralDetailPairPartner(this.settings.neutralDetailPreference);
+      const pair=this.settings.neutralDetailPair&&this.settings.quality==='high'&&this.settings.neutralDetailPreference&&partner&&this.renderer.humans.setNeutralDetailPair(this.settings.neutralDetailPreference,partner);
+      if(!pair)this.renderer.humans.setNeutralDetailPreference(this.settings.neutralDetailPreference);
+    }
     this.renderer.settings = this.settings;
     this.renderer.vehicleView = this.settings.drivingView;
     this.renderer.setQuality(this.settings.quality);
