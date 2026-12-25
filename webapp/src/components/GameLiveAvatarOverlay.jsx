@@ -580,7 +580,7 @@ function LiveAvatarSession({ gameSlug, roomId, previewOnly, children }) {
             pointerEvents: hasBlockingOverlay ? 'none' : 'auto'
           }}
         >
-          {compactCall ? (
+          {(compactCall || isSnooker) ? (
             <span aria-hidden="true" className="absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full bg-emerald-700 text-[10px] text-white shadow">📹</span>
           ) : null}
         </button>
@@ -601,7 +601,7 @@ function LiveAvatarSession({ gameSlug, roomId, previewOnly, children }) {
             <video ref={node=>{localVideoRef.current=node;if(node)node.srcObject=liveChat.localStream||null;}}
               autoPlay muted playsInline className="block h-full w-full object-cover scale-x-[-1]"
               style={{visibility:localHasVideo?'visible':'hidden'}} />
-            {inlineStatus&&<span role={liveChat.error?'alert':'status'} aria-label={callStatus}
+            {inlineStatus&&<span role={liveChat.error?undefined:'status'} aria-hidden={liveChat.error?true:undefined} aria-label={liveChat.error?undefined:callStatus}
               className="absolute inset-x-0 bottom-0 bg-slate-950/90 px-0.5 py-0.5 text-center text-[8px] font-semibold leading-tight text-white">{inlineStatus}</span>}
           </div>
           {/* The larger presentation is non-interactive. Keep the original
@@ -644,7 +644,7 @@ function LiveAvatarSession({ gameSlug, roomId, previewOnly, children }) {
           }}
           aria-live="polite"
         >
-          {compactCall && liveChat.error ? (
+          {liveChat.error ? (
             <p role="alert" className="max-w-[min(16rem,calc(100vw-24px))] rounded-xl bg-slate-950/95 p-3 text-xs text-white">
               {liveChat.error} {previewOnly ? 'Close the camera preview and tap your avatar to retry.' : isPool
                 ? 'End the call, then choose Voice or Video to retry.'
