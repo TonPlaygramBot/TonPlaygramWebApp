@@ -265,19 +265,48 @@ function tribune(T,material,angle,id,seats,unit,display,premium=false) {
     }
   }
 
-  // A single brushed brass handrail follows each staircase. The rail
-  // has a dark underside and a lit cap, like the trim on the box fronts.
+  // Form a closed six-sided satin brass tube rather than a camera-dependent
+  // flat quad. The original stairs, centre lines, post bases and extents stay
+  // in place, with a small chamfered highlight on the upper face.
   const rail=(r,y,offset=0)=>polar(r,a+offset/r,y);
+  const shades=[0x6b5133,0xb79861,0xe1c89a,0xc6a16e,0x795937,0x403126];
+  function tube(r,y,reach,rise,halfWidth,halfHeight,capStart=false,capEnd=false) {
+      const radial=(k,end)=>{
+        const t=(k+.5)*TAU/6;
+        const bevel=Math.sin(t)*halfHeight;
+        const slope=reach?rise/Math.hypot(reach,rise):1;
+        const vertical=reach?reach/Math.hypot(reach,rise):0;
+        return rail(r+end*reach-bevel*slope,y+end*rise+bevel*vertical,Math.cos(t)*halfWidth);
+      };
+    for(let face=0;face<6;face++){
+      const shade=shades[face],next=shades[(face+1)%6];
+      quad(radial(face,0),radial(face,1),radial(face+1,1),radial(face+1,0),
+        shade,next,-1,0,1,shade,next);
+    }
+    for(const end of [0,1]){
+      if(!(end?capEnd:capStart))continue;
+      quad(radial(0,end),radial(1,end),radial(2,end),radial(3,end),0xb89b70,0xb29468);
+      quad(radial(0,end),radial(3,end),radial(4,end),radial(5,end),0xb89b70,0x8e6c43);
+    }
+  }
   for(let i=0;i<4;i++) {
     const r=5.79+i*.93, y=.27+i*.42;
     quad(rail(r-.068,y+.004,-.073),rail(r-.068,y+.004,.073),rail(r+.068,y+.004,.073),rail(r+.068,y+.004,-.073),0x242731,0x191d25);
     quad(rail(r-.041,y+.01,-.045),rail(r-.041,y+.01,.045),rail(r+.041,y+.01,.045),rail(r+.041,y+.01,-.045),0xd7b785,0x5d4a37);
-    quad(rail(r,y,-.022),rail(r,y,.022),rail(r,y+.82,.022),rail(r,y+.82,-.022),
-      0x473828,0xdec49a,-1,0,1,0x2d2a2c,0x906c43);
-    if(i===3)continue;
-    quad(rail(r,y+.42),rail(r+.93,y+.84),rail(r+.93,y+.868),rail(r,y+.448),0x423627,0xbda77d);
-    quad(rail(r,y+.79),rail(r+.93,y+1.21),rail(r+.93,y+1.256),rail(r,y+.836),0x644933,0xc59358);
-    quad(rail(r,y+.836,-.026),rail(r+.93,y+1.256,-.026),rail(r+.93,y+1.256,.026),rail(r,y+.836,.026),0xf5dfab,0xad895e);
+    if(premium){
+      tube(r,y,0,.82,.0254,.022,false,true);
+      if(i!==3){
+        tube(r,y+.434,.93,.42,.0139,.014,i===0,i===2);
+        tube(r,y+.813,.93,.42,.030,.025,i===0,i===2);
+      }
+    }else{
+      quad(rail(r,y,-.022),rail(r,y,.022),rail(r,y+.82,.022),rail(r,y+.82,-.022),0x473828,0xdec49a,-1,0,1,0x2d2a2c,0x906c43);
+      if(i!==3){
+        quad(rail(r,y+.42),rail(r+.93,y+.84),rail(r+.93,y+.868),rail(r,y+.448),0x423627,0xbda77d);
+        quad(rail(r,y+.79),rail(r+.93,y+1.21),rail(r+.93,y+1.256),rail(r,y+.836),0x644933,0xc59358);
+        quad(rail(r,y+.836,-.026),rail(r+.93,y+1.256,-.026),rail(r+.93,y+1.256,.026),rail(r,y+.836,.026),0xf5dfab,0xad895e);
+      }
+    }
   }
 
   bayNumber(band,a,id);
