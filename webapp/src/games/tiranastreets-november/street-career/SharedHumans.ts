@@ -168,7 +168,23 @@ export class SharedHumans {
     }
     this.neutralSoloScope=neutralSoloScope;const selected=nearbyHumans(npcs,viewer,battery),available=typeof navigator!=='undefined'&&navigator.onLine===false?this.cast.filter(a=>a.url.startsWith('/')):this.cast,keep=new Set(selected.map(n=>n.id));
     if(camera){camera.updateMatrixWorld();this.projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);this.frustum.setFromProjectionMatrix(this.projection);}
-    for(const [id] of this.actors)if(!keep.has(id))this.remove(id);
+    // If the optional neutral source finished after initial citizens mounted,
+    // permit one normal, already-offscreen eviction to try it on a later mount.
+    // No actor is removed early or swapped while retained by the render budget.
+    const pendingDetail=this.neutralDetailReservation.selectedProfile();
+    const readyForReturn=neutralSoloScope&&neutralManualHigh&&!battery&&!!camera&&
+      this.neutralDetailReservation.wantsSource(true)&&!!pendingDetail&&this.sources.has(pendingDetail.asset.url);
+    for(const [id,a] of this.actors)if(!keep.has(id)){
+      if(readyForReturn&&a.placed&&!a.neutralDetail&&a.role==='civilian'&&/^tirana-citizen-[0-7]$/.test(a.asset)&&
+        [1,5].includes(stableActorHash(id)%7)&&Math.hypot(a.root.position.x-viewer.x,a.root.position.z-viewer.z)>4){
+        this.bounds.center.copy(a.root.position);this.bounds.center.y+=1;
+        if(!this.frustum.intersectsSphere(this.bounds)){
+          const n=npcs.find(candidate=>candidate.id===id);
+          if(n&&neutralCivilianPose(n,Math.abs(n.speed||0)))this.neutralDetailReservation.reopenAfterOffscreenCull(id);
+        }
+      }
+      this.remove(id);
+    }
     for(const n of selected){
       const role=actorRole(n.kind);
       const royale=n.kind==='royale-opponent';
