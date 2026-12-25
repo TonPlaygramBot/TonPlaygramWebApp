@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import * as THREE from 'three';
 import { buildBowl } from './arenaBowl.js';
+import { arenaFinish } from './arenaFinish.js';
 
 const asset = readFileSync(new URL('../../../public/assets/arena/seat-fabric084-packed-v1.png', import.meta.url));
 test('packed CC0 fabric resource is the verified 512x512 RGBA texture',()=>{
@@ -54,5 +55,24 @@ test('new upholstery patches keep original edge lines, height and seat bounds, r
         if(u===0||u===1||v===0||v===1)assert(delta.length()<1e-9);
       });
     });
+  }
+});
+
+test('late decode, failed load and repeated retirement never resurrect or double release scan',()=>{
+  for(const scenario of ['late','failure','ready']){
+    let resolve,reject,disposed=0;
+    const T={...THREE,TextureLoader:class{load(_url,ok,_progress,err){resolve=ok;reject=err;const texture=new THREE.Texture();texture.addEventListener('dispose',()=>disposed++);return texture;}}};
+    const finish=arenaFinish(T,[2,4]), mat=finish.architecture(null,true);
+    const texture=mat.userData.arenaSeatFabric;
+    const shader={uniforms:{},vertexShader:'#include <begin_vertex>\n#include <color_vertex>',fragmentShader:'#include <color_fragment>'};
+    mat.onBeforeCompile(shader);
+    const ready=shader.uniforms.arenaFabricReady;
+    assert.equal(ready.value,0);
+    if(scenario==='ready'){resolve(texture);assert.equal(ready.value,1);}
+    if(scenario==='failure'){reject(Error('mock'));assert.equal(ready.value,0);}
+    finish.dispose();finish.dispose();assert.equal(disposed,1);assert.equal(ready.value,0);
+    if(scenario==='late')resolve(texture);
+    assert.equal(ready.value,0);assert.equal(disposed,1);
+    mat.dispose();
   }
 });
