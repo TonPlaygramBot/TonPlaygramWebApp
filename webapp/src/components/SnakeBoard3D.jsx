@@ -1054,6 +1054,39 @@ function scaleChessPieceToToken(piece, targetHeight) {
   piece.position.y -= scaledBox.min.y;
 }
 
+// The physical-layout bank was validated with the largest procedural pawn
+// radius. Verify the actual loaded mesh vertices at the same game scale before
+// admitting any authored piece set to that renderer.
+const collectorPawnFitCache = new WeakMap();
+function collectorPawnFits(prototype) {
+  if (!prototype) return true; // Existing procedural fallback is validated.
+  if (collectorPawnFitCache.has(prototype)) return collectorPawnFitCache.get(prototype);
+  const piece = prototype.clone(true);
+  scaleChessPieceToToken(piece, TOKEN_HEIGHT * CHESS_TOKEN_HEIGHT_SCALE);
+  piece.updateMatrixWorld(true);
+  const vertex = new THREE.Vector3();
+  let valid = true;
+  let count = 0;
+  const maxRadius = TOKEN_RADIUS * 1.65 + 1e-6;
+  piece.traverse(object => {
+    if (!valid || !object.isMesh) return;
+    const positions = object.geometry?.attributes?.position;
+    if (!positions || object.isSkinnedMesh || object.morphTargetInfluences?.some(value => value !== 0)) {
+      valid = false;
+      return;
+    }
+    for (let index = 0; index < positions.count; index++) {
+      vertex.fromBufferAttribute(positions,index).applyMatrix4(object.matrixWorld);
+      count++;
+      if (!Number.isFinite(vertex.lengthSq()) || Math.hypot(vertex.x,vertex.z) > maxRadius ||
+          vertex.y < -1e-6 || vertex.y > TOKEN_HEIGHT + 1e-6) { valid = false; break; }
+    }
+  });
+  valid = valid && count > 0;
+  collectorPawnFitCache.set(prototype, valid);
+  return valid;
+}
+
 function makeHeadMaterial(preset) {
   if (!preset) return null;
   return new THREE.MeshPhysicalMaterial({
@@ -2845,8 +2878,8 @@ function buildArena(
     async select() {
       if (!supportsDetailedOpponent || !classicEntry || !opponentAppearance?.canSwap?.() ||
           detailedLoader.used() || detailedLoader.pending()) return;
-      const saver = typeof navigator !== 'undefined' &&
-        (navigator.connection?.saveData === true || (navigator.deviceMemory && navigator.deviceMemory < 4));
+      const saver = typeof window !== 'undefined' &&
+        (window.navigator?.connection?.saveData === true || (window.navigator?.deviceMemory && window.navigator.deviceMemory < 4));
       if (saver) { reportOpponent('saver'); return; }
       reportOpponent('loading');
       let root = await detailedLoader.load({manualHigh:true,solo:true,saver:false});
@@ -4274,7 +4307,7 @@ function updateTokens(
     const headPreset = player?.headPreset || null;
     const headPresetId = player?.headPresetId || 'current';
     if (
-      token &&
+      token && !token.userData?.isSliding &&
       (token.userData?.shapeId !== desiredShapeId ||
         token.userData?.pieceType !== desiredPieceType ||
         token.userData?.usesPrototype !== Boolean(basePiecePrototype) ||
@@ -5660,7 +5693,18 @@ export default function SnakeBoard3D({
 }) {
   const physicalLayout = useMemo(() => findSnakePhysicalLayout(snakes, ladders), [snakes, ladders]);
   const physicalPlan = useMemo(() => physicalLayout ? {points: physicalSnakeRoutePoints(physicalLayout.id)} : null, [physicalLayout]);
-  const collector = Boolean(physicalPlan?.points);
+  const [collectorTokensFit, setCollectorTokensFit] = useState(true);
+  const presentationBusy = Boolean(slide || rollingIndex != null || diceEvent?.phase === 'pass' || diceEvent?.phase === 'start');
+  const presentationBusyRef = useRef(presentationBusy);
+  presentationBusyRef.current = presentationBusy;
+  const pendingLegacyPieces = useRef(false);
+  const collector = Boolean(physicalPlan?.points) && collectorTokensFit;
+  useEffect(() => {
+    if (!presentationBusy && pendingLegacyPieces.current) {
+      pendingLegacyPieces.current = false;
+      setCollectorTokensFit(false);
+    }
+  }, [presentationBusy]);
   const [graphicsError, setGraphicsError] = useState(null);
   const [graphicsRevision, setGraphicsRevision] = useState(0);
   const [inspected, setInspected] = useState(null);
@@ -5778,6 +5822,14 @@ export default function SnakeBoard3D({
     loadChessPiecePrototypes(rendererRef.current)
       .then((pieces) => {
         if (!active) return;
+        if (collector && pieces && !Object.values(pieces).every(collectorPawnFits)) {
+          // Keep the selected authored pieces. For an unsupported future asset,
+          // wait for the current presentation to finish, then restore the legacy
+          // renderer before installing the pieces from the existing load cache.
+          if (presentationBusyRef.current) pendingLegacyPieces.current = true;
+          else setCollectorTokensFit(false);
+          return;
+        }
         if (boardRef.current) {
           boardRef.current.tokenPrototypes = pieces;
         }

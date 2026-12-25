@@ -65,6 +65,9 @@ test('client selects precomputed controls by canonical authoritative map, legacy
   assert.ok(b.includes('collector ? updateCollectorLadders : updateLadders'));
   assert.ok(b.includes('collector ? updateCollectorSnakes : updateSnakes'));
   assert.ok(b.includes('reducedMotion, collector'));
+  assert.ok(b.includes('Object.values(pieces).every(collectorPawnFits)'));
+  assert.ok(b.includes('pendingLegacyPieces.current = true'));
+  assert.ok(b.includes('token && !token.userData?.isSliding'));
   const http=readFileSync(new URL('../bot/server.js',import.meta.url),'utf8');
   const idx=http.indexOf("app.get('/api/snake/board/:id'");
   assert.ok(http.slice(idx,idx+650).includes('visualLayoutVersion: room.visualLayoutVersion'));
