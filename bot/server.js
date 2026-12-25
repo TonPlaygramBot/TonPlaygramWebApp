@@ -2356,6 +2356,47 @@ function normalizeLiveChatRoomId(roomId) {
   return `livechat:${raw}`;
 }
 
+function parseBilliardLiveRoom(raw) {
+  const match = /^live-(poolroyale|snookerroyale)(?:-(.*))?$/.exec(raw);
+  return match ? { gameType: match[1], tableId: match[2] || '' } : null;
+}
+function billiardLiveAccount(socket, room, tableMap, now = Date.now()) {
+  if (!socket?.connected || !room?.tableId) return null;
+  const auth = socket.data?.socialAuth;
+  const accountId = String(auth?.auth?.accountId || '');
+  const table = tableMap.get(room.tableId);
+  if (!accountId || !(auth?.expiresAt > now) ||
+      String(socket.data?.playerId || '') !== accountId ||
+      !socket.rooms?.has(room.tableId) ||
+      !table || table.gameType !== room.gameType ||
+      !Array.isArray(table.players) ||
+      !table.players.some(player => String(player.id) === accountId)) return null;
+  return accountId;
+}
+function pruneBilliardLiveMembers(rawRoomId, normalizedRoomId, billiardRoom) {
+  const members = liveChatRooms.get(normalizedRoomId);
+  if (!members) return;
+  for (const [sid, detail] of members) {
+    const peer = io.sockets.sockets.get(sid);
+    const account = billiardLiveAccount(peer, billiardRoom, tableMap);
+    if (account && account === detail.accountId) continue;
+    members.delete(sid);
+    peer?.leave(normalizedRoomId);
+    peer?.data?.liveChatRooms?.delete(normalizedRoomId);
+    peer?.emit('liveChat:room-full', { roomId: rawRoomId, message: 'Game call unavailable: verified match seat required.' });
+    sendLiveChatPeers(normalizedRoomId, sid, 'liveChat:peer-left', { roomId: rawRoomId, socketId: sid });
+  }
+  if (members.size === 0) liveChatRooms.delete(normalizedRoomId);
+}
+
+function pruneSocketBilliardLiveMembership(socket) {
+  for (const normalizedRoomId of socket.data?.liveChatRooms || []) {
+    const rawRoomId = normalizedRoomId.replace(/^livechat:/, '');
+    const room = parseBilliardLiveRoom(rawRoomId);
+    if (room) pruneBilliardLiveMembers(rawRoomId, normalizedRoomId, room);
+  }
+}
+
 function ensureLiveChatRoom(roomId) {
   if (!liveChatRooms.has(roomId)) {
     liveChatRooms.set(roomId, new Map());
@@ -2381,6 +2422,15 @@ function removeSocketFromLiveChat(socket) {
   joinedRooms.clear();
 }
 
+const billiardLiveSweep = setInterval(() => {
+  for (const normalizedRoomId of liveChatRooms.keys()) {
+    const rawRoomId = normalizedRoomId.replace(/^livechat:/, '');
+    const room = parseBilliardLiveRoom(rawRoomId);
+    if (room) pruneBilliardLiveMembers(rawRoomId, normalizedRoomId, room);
+  }
+}, 5000);
+billiardLiveSweep.unref();
+
 const poolTournaments = createPoolOnlineTournaments({ io, tableMap, poolStates });
 const poolTournamentCleanup = setInterval(() => poolTournaments.sweep(), 60000);
 poolTournamentCleanup.unref();
@@ -2391,9 +2441,13 @@ io.on('connection', (socket) => {
   socket.on('social:authenticate', async (credentials = {}, cb) => {
     try {
       const user = await authenticateSocialSocket(socket, credentials);
+      pruneSocketBilliardLiveMembership(socket);
       cb?.({ success: true, accountId: String(user.accountId) });
     } catch (error) {
-      if (error.code !== 'authentication_superseded') removeSocialSocket(socket, { endCalls: true });
+      if (error.code !== 'authentication_superseded') {
+        removeSocialSocket(socket, { endCalls: true });
+        pruneSocketBilliardLiveMembership(socket);
+      }
       cb?.({ success: false, error: error.code === 'authentication_superseded' ? error.code : 'reauthentication_required' });
     }
   });
@@ -3684,28 +3738,46 @@ io.on('connection', (socket) => {
         return;
       }
     }
+    const billiardRoom = parseBilliardLiveRoom(String(roomId).trim());
+    let billiardAccount = null;
+    let billiardUser = null;
+    if (billiardRoom) {
+      try {
+        billiardUser = await requireSocialSocket(socket);
+        billiardAccount = billiardLiveAccount(socket, billiardRoom, tableMap);
+        if (!billiardAccount) throw new Error('seat_required');
+      } catch {
+        socket.emit('liveChat:room-full', { roomId: String(roomId), message: 'Game call unavailable: verified match seat required.' });
+        return;
+      }
+      pruneBilliardLiveMembers(String(roomId), normalizedRoomId, billiardRoom);
+    }
     const room = ensureLiveChatRoom(normalizedRoomId);
+    if (billiardAccount && [...room.entries()].some(([sid, details]) => sid !== socket.id && details.accountId === billiardAccount)) {
+      socket.emit('liveChat:room-full', { roomId: String(roomId), message: 'This game call is already open on another device.' });
+      return;
+    }
     if (privateUser && [...room.entries()].some(([sid, details]) => sid !== socket.id && details.accountId === String(privateUser.accountId))) {
       socket.emit('liveChat:room-full', { roomId: String(roomId), message: 'This call is already open on another device.' });
       return;
     }
-    if (!room.has(socket.id) && room.size >= (privateUser ? 2 : 4)) {
+    if (!room.has(socket.id) && room.size >= (privateUser || billiardRoom ? 2 : 4)) {
       socket.emit('liveChat:room-full', {
         roomId: String(roomId),
-        message: 'This live video room already has four players.'
+        message: billiardRoom ? 'This match call already has two players.' : 'This live video room already has four players.'
       });
       return;
     }
     const safeParticipant = {
-      displayName: String(privateUser?.nickname || privateUser?.firstName || participant?.displayName || 'Player').slice(0, 60),
-      ...(privateUser ? { accountId: String(privateUser.accountId) } : {}),
+      displayName: String(privateUser?.nickname || privateUser?.firstName || billiardUser?.nickname || billiardUser?.firstName || (billiardRoom ? 'Player' : participant?.displayName) || 'Player').slice(0, 60),
+      ...(privateUser ? { accountId: String(privateUser.accountId) } : billiardAccount ? { accountId: billiardAccount } : {}),
       mediaState: {
         microphone: participant?.mediaState?.microphone !== false,
         camera: participant?.mediaState?.camera !== false
       }
     };
 
-    const participants = Array.from(room.entries()).map(([socketId, details]) => ({
+    const participants = Array.from(room.entries()).filter(([sid]) => !billiardRoom || sid !== socket.id).map(([socketId, details]) => ({
       socketId,
       displayName: details.displayName,
       mediaState: details.mediaState
@@ -3713,7 +3785,7 @@ io.on('connection', (socket) => {
 
     room.set(socket.id, safeParticipant);
     // Private calls use the verified membership map, never a joinable room.
-    if (!privateUser) socket.join(normalizedRoomId);
+    if (!privateUser && !billiardRoom) socket.join(normalizedRoomId);
     if (!socket.data.liveChatRooms) socket.data.liveChatRooms = new Set();
     socket.data.liveChatRooms.add(normalizedRoomId);
 
@@ -3725,7 +3797,7 @@ io.on('connection', (socket) => {
     sendLiveChatPeers(normalizedRoomId, socket.id, 'liveChat:peer-joined', {
       roomId: String(roomId),
       socketId: socket.id,
-      participant: safeParticipant
+      participant: billiardRoom ? { displayName: safeParticipant.displayName, mediaState: safeParticipant.mediaState } : safeParticipant
     });
   });
 
@@ -3754,6 +3826,11 @@ io.on('connection', (socket) => {
   socket.on('liveChat:media_state', ({ roomId, mediaState } = {}) => {
     const normalizedRoomId = normalizeLiveChatRoomId(roomId);
     if (!normalizedRoomId) return;
+    const billiardRoom = parseBilliardLiveRoom(String(roomId).trim());
+    if (billiardRoom) {
+      pruneBilliardLiveMembers(String(roomId), normalizedRoomId, billiardRoom);
+      if (!billiardLiveAccount(socket, billiardRoom, tableMap)) return;
+    }
     const room = liveChatRooms.get(normalizedRoomId);
     if (!room || !room.has(socket.id)) return;
 
@@ -3777,6 +3854,11 @@ io.on('connection', (socket) => {
   socket.on('liveChat:signal', ({ roomId, targetSocketId, data } = {}) => {
     const normalizedRoomId = normalizeLiveChatRoomId(roomId);
     if (!normalizedRoomId || !targetSocketId || !data) return;
+    const billiardRoom = parseBilliardLiveRoom(String(roomId).trim());
+    if (billiardRoom) {
+      pruneBilliardLiveMembers(String(roomId), normalizedRoomId, billiardRoom);
+      if (!billiardLiveAccount(socket, billiardRoom, tableMap)) return;
+    }
     const room = liveChatRooms.get(normalizedRoomId);
     if (!room || !room.has(socket.id) || !room.has(targetSocketId)) return;
     if (String(roomId).trim().startsWith('friend-call-')) {
@@ -3787,11 +3869,12 @@ io.on('connection', (socket) => {
           privateCalls.get(roomId)?.state !== 'accepted') return;
       if (JSON.stringify(data).length > 128000) return;
     }
+    if (billiardRoom && JSON.stringify(data).length > 128000) return;
 
     emitDirectSocket(io, targetSocketId, 'liveChat:signal', {
       roomId: String(roomId),
       fromSocketId: socket.id,
-      participant: room.get(socket.id),
+      participant: billiardRoom ? { displayName: room.get(socket.id).displayName, mediaState: room.get(socket.id).mediaState } : room.get(socket.id),
       data
     });
   });

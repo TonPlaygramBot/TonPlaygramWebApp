@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { socket } from '../utils/socket.js';
+import { getCurrentSocialCallProof, socket } from '../utils/socket.js';
+import {currentProofMatches, verifyBilliardsCallIdentity} from '../utils/billiardsCallIdentity.js';
 
 const turnUrls = String(import.meta.env.VITE_WEBRTC_TURN_URLS || import.meta.env.VITE_WEBRTC_TURN_URL || '')
   .split(',')
@@ -26,11 +27,13 @@ const RTC_CONFIG = {
 const EMPTY_MEDIA_STATE = Object.freeze({ microphone: true, camera: true });
 const MAX_REMOTE_PEERS = 3;
 
-export default function useLiveVideoChat({ roomId, displayName, enabled, video = true, localOnly = false }) {
+export default function useLiveVideoChat({ roomId, displayName, enabled, video = true, localOnly = false, matchAccountId = '' }) {
   const [isConnected, setIsConnected] = useState(false);
   const [remotePeers, setRemotePeers] = useState([]);
   const [mediaState, setMediaState] = useState(EMPTY_MEDIA_STATE);
   const [error, setError] = useState('');
+  const [verifyingAccount,setVerifyingAccount] = useState(false);
+  const authAbortRef=useRef(null);
   const [localStream, setLocalStream] = useState(null);
   const localStreamRef = useRef(null);
   const peersRef = useRef(new Map());
@@ -38,8 +41,14 @@ export default function useLiveVideoChat({ roomId, displayName, enabled, video =
   const disconnectTimersRef = useRef(new Map());
   const startPromiseRef = useRef(null);
   const sessionGenerationRef = useRef(0);
+  const deniedBilliardRoomRef = useRef(false);
 
   const safeRoomId = useMemo(() => String(roomId || '').trim(), [roomId]);
+
+  const securedBilliardRoom = !localOnly && /^live-(poolroyale|snookerroyale)-/.test(safeRoomId);
+  useEffect(() => {
+    if (!enabled) deniedBilliardRoomRef.current = false;
+  }, [enabled, safeRoomId]);
 
   const upsertRemotePeer = useCallback((socketId, patch = {}) => {
     setRemotePeers((prev) => {
@@ -181,6 +190,9 @@ export default function useLiveVideoChat({ roomId, displayName, enabled, video =
 
   const stopLiveChat = useCallback(() => {
     sessionGenerationRef.current += 1;
+    authAbortRef.current?.abort();
+    authAbortRef.current=null;
+    setVerifyingAccount(false);
     // A cancelled permission sheet may still resolve later. Let a new explicit
     // start proceed; the generation check will dispose of the old capture.
     startPromiseRef.current = null;
@@ -205,7 +217,7 @@ export default function useLiveVideoChat({ roomId, displayName, enabled, video =
   }, [localOnly, safeRoomId]);
 
   const startLiveChat = useCallback(async () => {
-    if (!enabled || (!localOnly && !safeRoomId) || isConnected) return startPromiseRef.current;
+    if (!enabled || (!localOnly && !safeRoomId) || isConnected || (securedBilliardRoom && deniedBilliardRoomRef.current)) return startPromiseRef.current;
     // React StrictMode and fast Telegram WebView renders can invoke this action
     // twice before state updates. Sharing the in-flight request prevents two
     // simultaneous camera captures, which can terminate the Telegram WebView.
@@ -222,7 +234,18 @@ export default function useLiveVideoChat({ roomId, displayName, enabled, video =
           const devices = localOnly ? 'Camera is' : 'Camera and microphone are';
           throw new Error(`${devices} unavailable in this browser. Open TonPlaygram over HTTPS or inside Telegram with media permissions enabled.`);
         }
-        if (!localOnly && !socket.connected) socket.connect();
+        let verifiedProof=null;
+        if (securedBilliardRoom) {
+          setVerifyingAccount(true);
+          const controller=new AbortController();
+          authAbortRef.current=controller;
+          try {
+            verifiedProof=await verifyBilliardsCallIdentity({socket,matchAccountId,readProof:getCurrentSocialCallProof,signal:controller.signal});
+          } finally {
+            if(authAbortRef.current===controller){authAbortRef.current=null;setVerifyingAccount(false);}
+          }
+          if (sessionGeneration!==sessionGenerationRef.current) return;
+        } else if (!localOnly && !socket.connected) socket.connect();
         const stream = await navigator.mediaDevices.getUserMedia({
           audio: !localOnly && {
             echoCancellation: true,
@@ -249,6 +272,10 @@ export default function useLiveVideoChat({ roomId, displayName, enabled, video =
           return;
         }
 
+        if (securedBilliardRoom && (!socket.connected || !currentProofMatches(verifiedProof,getCurrentSocialCallProof()))) {
+          stream.getTracks().forEach(track=>track.stop());
+          throw new Error('Your sign-in or game connection changed. Close and retry the call.');
+        }
         localStreamRef.current = stream;
         setLocalStream(stream);
         const nextMediaState = {
@@ -266,21 +293,23 @@ export default function useLiveVideoChat({ roomId, displayName, enabled, video =
             }
           });
         }
-        setIsConnected(true);
+        if (!securedBilliardRoom) setIsConnected(true);
       } catch (mediaError) {
         if (sessionGeneration !== sessionGenerationRef.current) return;
         const message = mediaError instanceof Error
           ? mediaError.message
           : localOnly ? 'Unable to access the camera.' : 'Unable to access camera and microphone.';
+        if(securedBilliardRoom) deniedBilliardRoomRef.current=true;
         setError(message);
-        console.error('live chat media init failed', mediaError);
+        // Never log a signed credential or auth payload.
+        console.error('live chat startup failed');
       } finally {
         if (startPromiseRef.current === startPromise) startPromiseRef.current = null;
       }
     });
     startPromiseRef.current = startPromise;
     return startPromise;
-  }, [displayName, enabled, isConnected, localOnly, safeRoomId, video]);
+  }, [displayName, enabled, isConnected, localOnly, safeRoomId, securedBilliardRoom, video, matchAccountId]);
 
   const toggleTrack = useCallback((kind) => {
     const stream = localStreamRef.current;
@@ -321,7 +350,10 @@ export default function useLiveVideoChat({ roomId, displayName, enabled, video =
       });
     };
 
-    const handleParticipants = ({ participants = [] } = {}) => {
+    const matchesCurrentRoom = eventRoom => !securedBilliardRoom || (eventRoom === safeRoomId && !deniedBilliardRoomRef.current && !!localStreamRef.current);
+    const handleParticipants = ({ roomId: eventRoom, participants = [] } = {}) => {
+      if (!matchesCurrentRoom(eventRoom)) return;
+      if (securedBilliardRoom) setIsConnected(true);
       participants.forEach((participant) => {
         upsertRemotePeer(participant.socketId, {
           displayName: participant.displayName || 'Player',
@@ -330,12 +362,14 @@ export default function useLiveVideoChat({ roomId, displayName, enabled, video =
       });
     };
 
-    const handlePeerJoined = ({ socketId, participant } = {}) => {
+    const handlePeerJoined = ({ roomId: eventRoom, socketId, participant } = {}) => {
+      if (!matchesCurrentRoom(eventRoom)) return;
       if (!socketId || socketId === socket.id) return;
       createOfferForPeer(socketId, participant || {});
     };
 
-    const handleSignal = async ({ fromSocketId, data, participant } = {}) => {
+    const handleSignal = async ({ roomId: eventRoom, fromSocketId, data, participant } = {}) => {
+      if (!matchesCurrentRoom(eventRoom)) return;
       if (!fromSocketId || !data) return;
       const peerConnection = ensurePeerConnection(fromSocketId, participant || {});
       if (!peerConnection) return;
@@ -364,43 +398,64 @@ export default function useLiveVideoChat({ roomId, displayName, enabled, video =
       }
     };
 
-    const handlePeerLeft = ({ socketId } = {}) => {
+    const handlePeerLeft = ({ roomId: eventRoom, socketId } = {}) => {
+      if (!matchesCurrentRoom(eventRoom)) return;
       if (!socketId) return;
       closePeer(socketId);
     };
 
-    const handleMediaState = ({ socketId, mediaState: nextMediaState } = {}) => {
+    const handleMediaState = ({ roomId: eventRoom, socketId, mediaState: nextMediaState } = {}) => {
+      if (!matchesCurrentRoom(eventRoom)) return;
       if (!socketId) return;
       upsertRemotePeer(socketId, { mediaState: nextMediaState || EMPTY_MEDIA_STATE });
     };
 
-    const handleRoomFull = ({ message } = {}) => {
-      setError(message || 'This live video room already has four players.');
+    const denyBilliardCall = (message) => {
+      deniedBilliardRoomRef.current = true;
+      stopLiveChat();
+      setError(message || 'Game call unavailable. End the call and sign in to retry.');
+    };
+    const handleRoomFull = ({ roomId: eventRoom, message } = {}) => {
+      if (securedBilliardRoom) {
+        if (eventRoom !== safeRoomId) return;
+        denyBilliardCall(message);
+      } else setError(message || 'This live video room already has four players.');
+    };
+    const handleAuthenticationRequired = () => {
+      if (securedBilliardRoom) denyBilliardCall('Game call ended. Sign in again to retry.');
     };
 
+    const handleSocketDisconnect = () => {
+      if (securedBilliardRoom) denyBilliardCall('Game call ended after the connection was lost. Tap to retry.');
+    };
     socket.on('connect', handleSocketConnect);
+    if (securedBilliardRoom) socket.on('disconnect', handleSocketDisconnect);
     socket.on('liveChat:participants', handleParticipants);
     socket.on('liveChat:peer-joined', handlePeerJoined);
     socket.on('liveChat:signal', handleSignal);
     socket.on('liveChat:peer-left', handlePeerLeft);
     socket.on('liveChat:media_state', handleMediaState);
     socket.on('liveChat:room-full', handleRoomFull);
+    if (securedBilliardRoom) socket.on('social:authentication-required', handleAuthenticationRequired);
 
     return () => {
       socket.off('connect', handleSocketConnect);
+      if (securedBilliardRoom) socket.off('disconnect', handleSocketDisconnect);
       socket.off('liveChat:participants', handleParticipants);
       socket.off('liveChat:peer-joined', handlePeerJoined);
       socket.off('liveChat:signal', handleSignal);
       socket.off('liveChat:peer-left', handlePeerLeft);
       socket.off('liveChat:media_state', handleMediaState);
       socket.off('liveChat:room-full', handleRoomFull);
+      if (securedBilliardRoom) socket.off('social:authentication-required', handleAuthenticationRequired);
     };
-  }, [addOrQueueIceCandidate, closePeer, createOfferForPeer, displayName, emitSignal, enabled, ensurePeerConnection, flushIceCandidates, localOnly, mediaState, safeRoomId, upsertRemotePeer]);
+  }, [addOrQueueIceCandidate, closePeer, createOfferForPeer, displayName, emitSignal, enabled, ensurePeerConnection, flushIceCandidates, localOnly, mediaState, safeRoomId, securedBilliardRoom, stopLiveChat, upsertRemotePeer]);
 
   useEffect(() => () => stopLiveChat(), [stopLiveChat]);
 
   return {
     error,
+    verifyingAccount,
     isConnected,
     localStream,
     mediaState,
