@@ -4,6 +4,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Button } from './Button';
 import { TennisRenderer } from './render';
 import { detailedTennisAppearances, detailedTennisOpponentAppearances } from './detailedLocalActor.mjs';
+import { createMatchAiRoster, eligibleArenaAiIdentities } from '../shared/matchAiRoster.mjs';
+import { createAiAppearanceAdmission } from '../shared/aiAppearanceAdmission.mjs';
+import { NEUTRAL_DETAIL_PROFILES } from '../tiranastreets-november/street-career/neutralDetailRoster.mjs';
 import { CAMERA_VIEWS, type CameraView } from './camera';
 import { TennisAudio } from './audio';
 import { launchSpeed, nextSwingId } from './courtRead';
@@ -115,6 +118,10 @@ export default function TennisGame({
     exhibitionLevel = useRef(2),
     nextSwing = useRef(0),
     detailEpoch = useRef(0);
+  const autoAiRoster=useRef(createMatchAiRoster());
+  const autoAiAdmission=useRef(createAiAppearanceAdmission());
+  const autoMatchSerial=useRef(0);
+  const autoSource=useRef<{scene:TennisRenderer;owner:object}|null>(null);
   const [screen, setScreen] = useState<
       'home' | 'career' | 'online' | 'match' | 'help' | 'credits'
     >('home'),
@@ -129,6 +136,8 @@ export default function TennisGame({
     [eco, setEco] = useState(false),
     [detailStatus,setDetailStatus] = useState<'default'|'loading'|'selected'|'unavailable'>('default'),
     [detailTarget,setDetailTarget] = useState<'player'|'opponent'>('player'),
+    [automaticOpponent,setAutomaticOpponent]=useState(''),
+    [automaticRosterApplied,setAutomaticRosterApplied]=useState(false),
     [cameraView, setCameraView] = useState<CameraView>('close'),
     [practicing, setPracticing] = useState(false),
     [replaying, setReplaying] = useState(false),
@@ -155,6 +164,7 @@ export default function TennisGame({
   const detailAvailability=renderer.current?.detailedLocalAppearanceAvailability(eco)??'loading';
   const opponentDetailAvailability=renderer.current?.detailedLocalAppearanceAvailability(eco,'opponent')??'loading';
   const detailHint=(target:'player'|'opponent')=>{
+    if(target==='player'&&automaticOpponent&&detailStatus==='selected')return 'Choosing a detailed player restores the standard AI (one detailed actor).';
     const availability=target==='player'?detailAvailability:opponentDetailAvailability;
     if(detailStatus==='selected')return detailTarget===target?'Optional for this local AI session only':'Only one detailed appearance per court';
     if(detailStatus==='loading')return detailTarget===target?'Loading selected appearance…':'Only one detailed appearance per court';
@@ -169,6 +179,7 @@ export default function TennisGame({
     ['quick','set','full'].includes(modeRef.current)&&frame.current.config.ai&&!frame.current.drill&&frame.current.phase!=='over';
   const resetDetailedAppearance=()=>{
     detailEpoch.current++;
+    setAutomaticOpponent('');
     const used=renderer.current?.clearDetailedLocalAppearance();
     setDetailStatus(used?'unavailable':'default');
   };
@@ -180,6 +191,22 @@ export default function TennisGame({
     setDetailTarget(target);
     setDetailStatus('loading');
     const installed=await view.selectDetailedLocalAppearance(true,true,eco,localExhibition,id,target);
+    if(detailEpoch.current===attempt)setDetailStatus(installed?'selected':'unavailable');
+  };
+  const choosePlayerInsteadOfAutomatic=async(id:string)=>{
+    const scene=renderer.current, previousAuto=autoSource.current;
+    if(!scene||!previousAuto||previousAuto.scene!==scene||!automaticOpponent||
+      detailStatus!=='selected'||detailTarget!=='opponent'||!localExhibition()||eco||
+      !detailedOptions.some(option=>option.id===id))return;
+    // Explicit local player choice wins the single detail slot; restore the
+    // standard AI completely before admitting the selected local character.
+    if(!scene.rearmRetiredAutomaticOpponent()||!autoAiAdmission.current.retire(previousAuto.owner,true))return;
+    autoSource.current=null;
+    setAutomaticOpponent('');
+    const attempt=++detailEpoch.current;
+    setDetailTarget('player');setDetailStatus('loading');
+    let installed=false;
+    try{installed=await scene.selectDetailedLocalAppearance(true,true,eco,localExhibition,id,'player');}catch{}
     if(detailEpoch.current===attempt)setDetailStatus(installed?'selected':'unavailable');
   };
   const clearStroke = () => {
@@ -530,6 +557,7 @@ export default function TennisGame({
   };
   const reset = () => {
     resetDetailedAppearance();
+    setAutomaticRosterApplied(false);
     input.current = { ...neutralInput(), assist };
     clearTouch();
     stats.current = freshStats();
@@ -555,6 +583,13 @@ export default function TennisGame({
       let c = career;
       let task: ArcadeDrill | undefined;
       reset();
+      // Explicit fresh local match: only a previously automatic source may
+      // retire and rearm. Manual player choices never open another slot.
+      const previousAuto=autoSource.current;
+      if(previousAuto&&previousAuto.scene===renderer.current&&['quick','set','full'].includes(mode)&&
+         previousAuto.scene.rearmRetiredAutomaticOpponent()&&autoAiAdmission.current.retire(previousAuto.owner,true)){
+        autoSource.current=null;setDetailStatus('default');
+      }
       modeRef.current = mode;
       if (mode === 'career') {
         const result = await services.startCareer(taskIndex);
@@ -567,6 +602,33 @@ export default function TennisGame({
       if (task) config.surface = TOUR[task.tour].surface;
       if (!task) config.difficulty = exhibitionLevel.current;
       frame.current = createMatch(config, task);
+      // A fresh local match may reserve one automatic ordinary opponent only
+      // while the court's original model is ready and its one-source slot unused.
+      // Keep the simulation stopped until this exact mount attempt settles.
+      const matchKey='tennis-local-'+(++autoMatchSerial.current);
+      const scene=renderer.current, nextFrame=frame.current;
+      if(!inline&&!task&&config.ai&&['quick','set','full'].includes(mode)&&!eco&&scene&&
+        scene.detailedLocalAppearanceAvailability(eco,'opponent')==='ready'){
+        const eligible=eligibleArenaAiIdentities(opponentDetailedOptions,NEUTRAL_DETAIL_PROFILES);
+        const assignment=autoAiRoster.current.begin(matchKey,{eligible,excludedIds:['turi']});
+        const owner={};
+        const ticket=autoAiAdmission.current.claim({matchKey,assignment,scene:owner,ready:true,allowed:true});
+        if(ticket){
+          autoSource.current={scene,owner};
+          running.current=false;
+          const attempt=++detailEpoch.current;
+          const stillAllowed=()=>renderer.current===scene&&frame.current===nextFrame&&
+            detailEpoch.current===attempt&&!scene.disposed&&!running.current&&!roomRef.current;
+          setDetailTarget('opponent');setDetailStatus('loading');
+          let installed=false;
+          try{installed=await scene.selectDetailedLocalAppearance(true,true,eco,stillAllowed,ticket.id,'opponent');}catch{}
+          if(!stillAllowed())return;
+          autoAiAdmission.current.settle(owner,ticket,installed);
+          setDetailStatus(installed?'selected':'unavailable');
+          setAutomaticOpponent(installed?ticket.id:'');
+          setAutomaticRosterApplied(installed);
+        }
+      }
       running.current = true;
       roomRef.current = null;
       setRoom(null);
@@ -1562,22 +1624,24 @@ export default function TennisGame({
               )}
               {detailedOptions.length>0 && !drill && !room && hud.config.ai && ['quick','set','full'].includes(modeRef.current) && (
                 <>
-                  {(['player','opponent'] as const).map(target=>{
+                  {(automaticRosterApplied ? (['player'] as const) : (['player','opponent'] as const)).map(target=>{
                     const isPlayer=target==='player';
                     const availability=isPlayer?detailAvailability:opponentDetailAvailability;
                     const label=isPlayer?'Player appearance':'AI opponent appearance';
+                    const canSwapPlayer=isPlayer&&!!automaticOpponent&&detailStatus==='selected'&&detailTarget==='opponent'&&!eco;
                     const restoreLabel=isPlayer?'Use Turi':'Restore default opponent';
                     return <label key={target}>
                       <span>{label}<small>{detailHint(target)}</small></span>
                       {detailStatus==='selected'&&detailTarget===target?
                         <button type="button" className="tr-appearance-restore" aria-label={restoreLabel} onClick={resetDetailedAppearance}>{restoreLabel}</button> :
-                        <select aria-label={label} value="" onChange={e=>void chooseDetailedAppearance(e.currentTarget.value,target)}
-                          disabled={detailStatus!=='default'||availability!=='ready'}>
-                          <option value="" disabled>{detailStatus==='loading'&&detailTarget===target?'Loading…':detailStatus!=='default'||availability==='used'?'Default':isPlayer?'Choose player':'Choose opponent'}</option>
+                        <select aria-label={label} value="" onChange={e=>void (canSwapPlayer?choosePlayerInsteadOfAutomatic(e.currentTarget.value):chooseDetailedAppearance(e.currentTarget.value,target))}
+                          disabled={!canSwapPlayer&&(detailStatus!=='default'||availability!=='ready')}>
+                          <option value="" disabled>{canSwapPlayer?'Choose player (standard AI)':detailStatus==='loading'&&detailTarget===target?'Loading…':detailStatus!=='default'||availability==='used'?'Default':isPlayer?'Choose player':'Choose opponent'}</option>
                           {(isPlayer?detailedOptions:opponentDetailedOptions).map(option=><option key={option.id} value={option.id}>{option.name}</option>)}
                         </select>}
                     </label>;
                   })}
+                  {automaticRosterApplied && <p role="status">{automaticOpponent?`AI opponent: ${opponentDetailedOptions.find(option=>option.id===automaticOpponent)?.name || 'Randomly selected'} · this match`:'Standard AI opponent · one high-detail actor per court'}</p>}
                 </>
               )}
               <label>
