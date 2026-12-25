@@ -758,13 +758,19 @@ export function verifyNeutralDetailRig(model,profile=NEUTRAL_DETAIL_PROFILES[0])
  return valid&&tris===profile.receipt.triangles&&draws===profile.receipt.draws&&shoe?.geometry?.attributes?.position?.count===profile.receipt.shoeVerts;
 }
 export class NeutralDetailReservation{
- constructor(){this.assigned=null;this.profile=null;this.seen=new Set();this.full=false;}
+ constructor(){this.assigned=null;this.profile=null;this.seen=new Set();this.full=false;this.preferred=null;}
  wantsSource(manualHigh){return manualHigh===true&&!this.full&&this.assigned===null;}
  // Select only one profile before the optional request. Seed is the existing
  // ordinary actor's stable visual hash; no gameplay randomness or identity changes.
+ setPreferred(identity){
+  if(this.full||this.profile!==null||this.assigned!==null)return false;
+  if(identity!==null&&!NEUTRAL_DETAIL_PROFILES.some(p=>p.identity===identity))return false;
+  this.preferred=identity;return true;
+ }
+ preferredIdentity(){return this.preferred;}
  selectProfile(manualHigh,seed){
   if(!this.wantsSource(manualHigh))return null;
-  if(this.profile===null&&Number.isSafeInteger(seed)&&seed>=0)this.profile=NEUTRAL_DETAIL_PROFILES[seed%NEUTRAL_DETAIL_PROFILES.length];
+  if(this.profile===null&&Number.isSafeInteger(seed)&&seed>=0)this.profile=NEUTRAL_DETAIL_PROFILES.find(p=>p.identity===this.preferred)??NEUTRAL_DETAIL_PROFILES[seed%NEUTRAL_DETAIL_PROFILES.length];
   return this.profile;
  }
  selectedProfile(){return this.profile;}
