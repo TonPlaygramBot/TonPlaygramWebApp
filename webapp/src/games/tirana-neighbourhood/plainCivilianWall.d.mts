@@ -5,3 +5,5 @@ export function plainOfficeUpperWall(building:Building,rows:readonly {y:number;h
 export function plainRecordedBrickWall(building:Building):boolean;
 
 export function plainRecordedStoneWall(building:Building):boolean;
+
+export function plainRecordedConcreteWall(building:Building):boolean;
