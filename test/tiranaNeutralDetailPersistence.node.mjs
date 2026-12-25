@@ -79,3 +79,17 @@ test('non-solo or preview host never pins from preference and UI distinguishes c
  assert.match(game,/selection applies on the next visit/);
  assert.match(game,/disabled=\{detail.stage==='unavailable'\}/);
 });
+
+test('pair preference is explicit, only the two budgeted identities can persist it, and reset clears it',()=>{
+ const candidates=['adult-older-formal-dark-suit','adult-fictional-service-formal'];
+ for(const p of all){
+  const s=storage({quality:'high',neutralDetailPreference:p.identity,neutralDetailPair:true});
+  assert.equal(loadSettings(s).neutralDetailPair,candidates.includes(p.identity));
+ }
+ for(const bad of [undefined,null,'true',1,{},[]])assert.equal(loadSettings(storage({quality:'high',neutralDetailPreference:candidates[0],neutralDetailPair:bad})).neutralDetailPair,false);
+ assert.equal(DEFAULT_SETTINGS.neutralDetailPair,false);
+ const s=storage({quality:'high',neutralDetailPreference:candidates[0],neutralDetailPair:true}),h=host(),r=runtimeMock(s,h);
+ r.setSettings({neutralDetailPreference:all[0].identity});assert.equal(loadSettings(s).neutralDetailPair,false);
+ r.setSettings({neutralDetailPreference:candidates[1],neutralDetailPair:true});assert.equal(loadSettings(s).neutralDetailPair,true);
+ r.setSettings({...DEFAULT_SETTINGS});assert.equal(loadSettings(s).neutralDetailPair,false);
+});

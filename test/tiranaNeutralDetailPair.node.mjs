@@ -1,0 +1,52 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {NEUTRAL_DETAIL_PROFILES} from '../webapp/src/games/tiranastreets-november/street-career/neutralDetailRoster.mjs';
+import {NEUTRAL_DETAIL_PAIR_IDENTITIES,neutralDetailPairPartner,neutralDetailPairAllowed} from '../webapp/src/games/tiranastreets-november/street-career/neutralDetailPairPolicy.mjs';
+import {createNeutralPairTextureSources} from '../webapp/src/games/tiranastreets-november/street-career/neutralPairTextureSources.mjs';
+
+const pp=NEUTRAL_DETAIL_PAIR_IDENTITIES.map(id=>NEUTRAL_DETAIL_PROFILES.find(p=>p.identity===id));
+test('only the exact 24 MiB pair is eligible and unknown/low capability is fail-closed',()=>{
+ assert.equal(pp.length,2);assert.notEqual(pp[0],pp[1]);
+ assert.ok(pp.every(p=>p.decodedMipMiB===24));
+ assert.equal(neutralDetailPairPartner(pp[0].identity),pp[1].identity);
+ assert.equal(neutralDetailPairPartner(pp[1].identity),pp[0].identity);
+ for(const p of NEUTRAL_DETAIL_PROFILES.filter(p=>!pp.includes(p)))assert.equal(neutralDetailPairPartner(p.identity),null);
+ for(const identity of [undefined,null,'',false,{},'unapproved'])assert.equal(neutralDetailPairPartner(identity),null);
+ for(const d of [undefined,{}, {memory:4,cores:8},{memory:8,cores:4},{memory:8,cores:8,saveData:true},{memory:Infinity,cores:8},{memory:8,cores:NaN}])assert.equal(neutralDetailPairAllowed(d),false);
+ assert.equal(neutralDetailPairAllowed({memory:8,cores:6,saveData:false}),true);
+ assert.equal(neutralDetailPairAllowed({memory:16,cores:12}),true);
+});
+test('actual pinned pair GLBs issue semantic image receipts, share equivalent Source only, and reject altered or closed tokens',async()=>{
+ const root=new URL('../webapp/public/',import.meta.url);
+ const bytes=pp.map(p=>{const b=fs.readFileSync(new URL(p.asset.url.slice(1),root));return b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength)});
+ const registry=createNeutralPairTextureSources();
+ const a=await registry.token(pp[0],bytes[0]),b=await registry.token(pp[1],bytes[1]);assert.ok(a&&b);
+ assert.equal(await registry.token(pp[0],bytes[1]),null);
+ const bad=bytes[0].slice(0);new Uint8Array(bad)[99]^=1;assert.equal(await registry.token(pp[0],bad),null);
+ const common=a.textures.flatMap((tx,i)=>{const hash=a.images[tx.source];const k=b.textures.findIndex(t=>b.images[t.source]===hash);return k<0?[]:[[i,k]]});
+ assert.ok(common.length>=7);
+ const [ia,ib]=common[0];
+ const tex=(colorSpace='srgb')=>({isTexture:true,colorSpace,source:{data:{width:1024,height:1024}},mipmaps:[]});
+ const scene=(t,index)=>({scene:{traverse(cb){cb({isMesh:true,material:{map:t}})}},parser:{associations:new Map([[t,{textures:index}]])}});
+ const t0=tex(),t1=tex(),t2=tex(''),s0=t0.source,s2=t2.source;
+ assert.equal(registry.share(scene(t0,ia),a),true);
+ assert.equal(registry.share(scene(t1,ib),b),true);assert.equal(t1.source,s0);
+ assert.equal(registry.matches,1);
+ assert.equal(registry.share(scene(tex(),ib),b),false,'receipt cannot be replayed');
+ const c=await registry.token(pp[1],bytes[1]);assert.equal(registry.share(scene(t2,ib),c),true);
+ assert.equal(t2.source,s2,'different color semantics remain independent');
+ registry.clear();assert.equal(registry.count,0);assert.equal(await registry.token(pp[0],bytes[0]),null);
+});
+test('source wiring retains default one profile and only natural second admission',()=>{
+ const read=name=>fs.readFileSync(new URL('../webapp/src/games/tiranastreets-november/street-career/'+name,import.meta.url),'utf8');
+ const host=read('SharedHumans.ts'),runtime=read('StreetCareerRuntime.ts'),renderer=read('StreetRenderer.ts'),settings=read('settings.ts');
+ assert.match(settings,/neutralDetailPair: false/);
+ assert.match(runtime,/this.settings.neutralDetailPair&&this.settings.quality==='high'/);
+ assert.match(host,/neutralDetailPairPartner\(first\)!==second/);
+ assert.match(host,/this.neutralDetailOwner.has\(n.id\)/);
+ assert.match(host,/if\(second&&this.neutralPairBudget&&manualDetail/);
+ assert.match(host,/this.neutralDetailOwner.set\(n.id,chosen\)/);
+ assert.match(host,/if\(!this.neutralPairBudget\)this.closeSecondNeutralDetail\(\)/);
+ assert.match(renderer,/state.mode==='solo',\s*this.qualitySetting==='high'&&this.quality==='high'/);
+});

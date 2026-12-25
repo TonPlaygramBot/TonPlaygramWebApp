@@ -8,6 +8,7 @@ import {firstShiftPrompt} from './firstShiftPrompt.mjs';
 import {MissionReadout} from '../MissionReadout';
 import {GraphicsControl} from '../GraphicsControl';
 import {NEUTRAL_DETAIL_PROFILES} from './neutralDetailRoster.mjs';
+import {neutralDetailPairPartner,browserNeutralDetailPairAllowed} from './neutralDetailPairPolicy.mjs';
 import {MovementStick} from '../MovementStick';
 import {CameraFrame,StreetLook,cameraViewLabel} from '../CameraSurface';
 import {DEFAULT_SETTINGS} from './settings';
@@ -573,12 +574,16 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                       {runtime.current&&(()=>{
                          const humans=runtime.current.renderer.humans;
                          const detail=humans.neutralDetailStatus;
+                         const pair=humans.neutralDetailPairStatus;
+                         const eligiblePair=!!neutralDetailPairPartner(view.settings.neutralDetailPreference)&&view.settings.quality==='high'&&browserNeutralDetailPairAllowed();
                          return <div className="ts-graphics-control"><label>Detailed civilian <select aria-label="Detailed civilian appearance" value={view.settings.neutralDetailPreference??''} disabled={detail.stage==='unavailable'} onChange={e=>runtime.current?.setSettings({neutralDetailPreference:e.target.value||null})}>
                            <option value="">Automatic selection</option>{NEUTRAL_DETAIL_PROFILES.map(profile=><option key={profile.identity} value={profile.identity}>{neutralProfileLabel(profile.identity)}</option>)}
                          </select></label>
-                         {detail.identity&&['loading','waiting','mounted','failed'].includes(detail.stage)&&<small style={{display:'block'}}>Current reserved profile: {neutralProfileLabel(detail.identity)}</small>}
-                         <small role="status" style={{display:"block"}}>{detail.stage==='unpinned'&&view.settings.quality!=='high'?'Select manual High graphics to enable this optional model.':neutralDetailStageText[detail.stage]} {view.paused&&'Resume play for civilian admission to continue.'}</small>
-                         <small style={{display:"block",marginTop:4}}>{detail.locked?'The current profile stays reserved; your selection applies on the next visit when device storage is available.':'Choose before resuming play; the selection can be changed until a profile is reserved.'} One profile and one ordinary civilian per session. Turi is unchanged.{!view.storageOK&&' Device storage is unavailable; the next-visit choice may not be saved.'}</small></div>;
+                         {pair?<div role="status">{pair.map(p=><small key={p.profile} style={{display:'block'}}>{neutralProfileLabel(p.profile??'Automatic')}: {p.stage==='mounted'?'mounted, may be out of view':p.stage==='unpinned'?'waiting for an eligible civilian':p.stage==='waiting'?'model ready, waiting for a normal mount':neutralDetailStageText[p.stage]}</small>)}{view.paused&&<small style={{display:'block'}}>Resume play for civilian admission to continue.</small>}</div>:<>{detail.identity&&['loading','waiting','mounted','failed'].includes(detail.stage)&&<small style={{display:'block'}}>Current reserved profile: {neutralProfileLabel(detail.identity)}</small>}
+                         <small role="status" style={{display:"block"}}>{detail.stage==='unpinned'&&view.settings.quality!=='high'?'Select manual High graphics to enable this optional model.':neutralDetailStageText[detail.stage]} {view.paused&&'Resume play for civilian admission to continue.'}</small></>}
+                         <label style={{display:'flex',alignItems:'center',justifyContent:'space-between'}}>Two detailed civilians (next visit) <input aria-label="Two detailed civilians next visit" type="checkbox" checked={view.settings.neutralDetailPair} disabled={!eligiblePair&&!view.settings.neutralDetailPair} onChange={e=>runtime.current?.setSettings({neutralDetailPair:e.target.checked})}/></label>
+                         {!eligiblePair&&<small style={{display:'block'}}>Two-profile mode requires an eligible formal profile, manual High, reported 8 GB memory and 6 CPU threads without data saver. Otherwise one profile stays available.{view.settings.neutralDetailPair&&' The saved pair choice is not active on this device or quality setting.'}</small>}
+                         <small style={{display:"block",marginTop:4}}>{pair||detail.locked?'The current profile stays reserved; your selection applies on the next visit when device storage is available.':'Choose before resuming play; the selection can be changed until a profile is reserved.'} {pair?'This visit has two bounded ordinary civilian slots.':'One profile and one ordinary civilian per session by default.'} Turi is unchanged.{!view.storageOK&&' Device storage is unavailable; the next-visit choice may not be saved.'}</small></div>;
                        })()}
                        <p>{view.fps} FPS · {view.metrics.p95} ms frame time (95th percentile)</p>
                       <label>Blood traces <input type="checkbox" checked={view.settings.bloodEffects} onChange={e=>runtime.current?.setSettings({bloodEffects:e.target.checked})}/></label>
