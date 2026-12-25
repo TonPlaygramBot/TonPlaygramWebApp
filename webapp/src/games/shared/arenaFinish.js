@@ -57,8 +57,11 @@ export function arenaFinish(T, tableSize) {
   const celebration={value:new T.Vector3()};
   const size=tableSize?.length===2 && tableSize.every(d=>Number.isFinite(d)&&d>0)
     ? tableSize : [1,1];
+  let seatFabric=null, retired=false;
+  const fabricReady={value:0};
   return {
     celebration,
+    dispose(){retired=true;fabricReady.value=0;seatFabric?.dispose();seatFabric=null;},
     floor(map) {
       if(!map)return new T.MeshBasicMaterial({toneMapped:false,fog:false,color:0x172335});
       return new T.ShaderMaterial({
@@ -67,12 +70,52 @@ export function arenaFinish(T, tableSize) {
         vertexShader:floorVertex,fragmentShader:floorFragment
       });
     },
-    architecture(map) {
+    architecture(map,premium=false) {
       const material=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,map,toneMapped:false,fog:false});
+      if(premium){
+        seatFabric=new T.TextureLoader().load('/assets/arena/seat-fabric084-packed-v1.png',texture=>{
+          if(retired){texture.dispose();return;}
+          fabricReady.value=1;
+        },undefined,()=>{});
+        seatFabric.wrapS=seatFabric.wrapT=T.RepeatWrapping;
+        seatFabric.colorSpace=T.NoColorSpace;
+        seatFabric.anisotropy=4;
+        material.userData.arenaSeatFabric=seatFabric;
+      }
       // Tint only unprinted, luminous trim. Keep logos and sponsor
       // ribbons still and preserve the host's table and playing lights.
       material.onBeforeCompile=shader=>{
         shader.uniforms.celebration=celebration;
+        if(premium) {
+          shader.uniforms.arenaSeatFabric={value:seatFabric};
+          shader.uniforms.arenaFabricReady=fabricReady;
+          shader.vertexShader='attribute vec3 arenaSeatDetail; varying vec3 vArenaSeatDetail;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n vArenaSeatDetail=arenaSeatDetail;');
+          shader.fragmentShader='uniform sampler2D arenaSeatFabric; uniform float arenaFabricReady; varying vec3 vArenaSeatDetail;\n'+shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+            if(vArenaSeatDetail.z>.5) {
+              vec2 fibres=vArenaSeatDetail.xy*vec2(360.,260.);
+              vec2 af=abs(dFdx(fibres))+abs(dFdy(fibres));
+              float visible=1.-smoothstep(.35,.75,max(af.x,af.y));
+              float warp=sin(fibres.x*6.2831853),weft=sin(fibres.y*6.2831853);
+              float weave=1.+.055*visible*(warp*weft+.30*(warp+weft));
+              if(arenaFabricReady>.5) {
+                vec4 scanned=texture2D(arenaSeatFabric,vArenaSeatDetail.xy*vec2(1.6,1.5));
+                // The existing atlas contains the arena illumination; add
+                // measured textile albedo and tangent relief, not a second
+                // set of dynamic lights or a change to playing-area lighting.
+                vec2 xy=(scanned.gb*2.-1.)*.70;
+                vec3 normal=normalize(vec3(xy,sqrt(max(.02,1.-dot(xy,xy)))));
+                float fibre=max(0.,dot(normal,normalize(vec3(.40,.64,.82))));
+                float relief=mix(.68,1.28,fibre);
+                float albedo=mix(.65,1.40,scanned.r);
+                float ao=mix(.83,1.03,scanned.a);
+                weave=albedo*relief*ao;
+              }
+              float edge=min(vArenaSeatDetail.x,1.-vArenaSeatDetail.x);
+              float stitch=1.-smoothstep(.008,.018,abs(edge-.036));
+              diffuseColor.rgb*=weave*(1.-.16*stitch);
+            }
+          `);
+        }
         shader.vertexShader='uniform vec3 celebration;\n'+shader.vertexShader.replace(
           '#include <color_vertex>', /* glsl */ `
           #include <color_vertex>
@@ -83,6 +126,7 @@ export function arenaFinish(T, tableSize) {
           `
         );
       };
+      material.customProgramCacheKey=()=>premium?'arena-upholstery-v1':'arena-base-v1';
       return material;
     },
     update(age) {
