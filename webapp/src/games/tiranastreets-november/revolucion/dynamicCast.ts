@@ -734,7 +734,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
           actor.elapsed = actor.credit = 0;
           actor.fresh = true;
           if (actor.skin) actor.skin.material = a.frontRow!=null && !a.helper ? dark : wardrobe.get(a.helper ? 1 : pose.colour)!;
-          if ('seed' in actor.actor) actor.actor.outfit?.assign(a.id,!!a.helper,a.frontRow,a.part,a.id===s.field?.helpers[0]);
+          if ('seed' in actor.actor) actor.actor.outfit?.assign(a.id,!!a.helper,a.frontRow,a.part);
         }
       }
       const cue = pose.street;

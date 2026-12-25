@@ -434,19 +434,21 @@ describe('Marcher wardrobe and aid poses',()=>{
     fabric.dispose();
   });
 
-  it('keeps the short curly volunteer distinct through pool reuse and releases her treatment grip',async()=>{
+  it('uses ordinary volunteer appearance on the first helper and retains the shared pose and pool',async()=>{
     const owned:T.Object3D[]=[];
     const make=crowdWardrobe(await athlete(),owned);
     const a=marcher(make), b=marcher(make);
-    a.outfit.assign(9,true,null,'',true);
+    a.outfit.assign(9,true,null,'');
     b.outfit.assign(11,true);
     const {model,pose}=a.outfit.volunteer!;
-    const locks=model.getObjectByName('Shamikuqet · kaçurrela') as T.Mesh;
-    expect(locks.visible).toBe(true);
-    expect(locks.parent?.name).toBe('Head');
-    expect(model.getObjectByName('Hair_Buns')!.visible).toBe(false);
-    expect(model.scale.x).toBeLessThan(model.scale.y);
-    expect(model.scale.y).toBeLessThan(b.outfit.volunteer!.model.scale.y);
+    const other=b.outfit.volunteer!.model;
+    for (const volunteer of [model,other]) {
+      expect(volunteer.getObjectByName('Shamikuqet · kaçurrela')).toBeUndefined();
+      expect(volunteer.getObjectByName('Hair_Buns')!.visible).toBe(true);
+      expect(volunteer.getObjectByName('Shamikuqet · shami e kuqe')?.parent?.name).toBe('Head');
+      expect(volunteer.getObjectByName('Shamikuqet · lidhëse dore')?.parent?.name).toBe('hand_r');
+      expect(volunteer.scale.toArray()).toEqual([.962,.962,.962]);
+    }
     const finger=model.getObjectByName('index_02_r')!, hand=model.getObjectByName('hand_r')!;
     const height=()=>hand.getWorldPosition(new T.Vector3()).y;
     const rest=finger.quaternion.clone();
@@ -459,9 +461,11 @@ describe('Marcher wardrobe and aid poses',()=>{
     a.outfit.clear();
     a.outfit.assign(12,true);
     expect(a.outfit.volunteer!.model===model).toBe(true);
-    expect(locks.visible).toBe(false);
+    expect(model.getObjectByName('Shamikuqet · kaçurrela')).toBeUndefined();
     expect(model.getObjectByName('Hair_Buns')!.visible).toBe(true);
-    const dispose=vi.spyOn(locks.geometry,'dispose');
+    expect(model.scale.toArray()).toEqual([1,1,1]);
+    const scarf=model.getObjectByName('Shamikuqet · shami e kuqe') as T.Mesh;
+    const dispose=vi.spyOn(scarf.geometry,'dispose');
     releaseModels(owned);
     expect(dispose).toHaveBeenCalledOnce();
   });
