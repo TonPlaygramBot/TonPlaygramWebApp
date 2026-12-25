@@ -24,13 +24,14 @@ type Player = {
 
 type Anchor = { x: number; y: number; depth: number };
 
-export function SeatedGameAvatars({ players, anchors, localIndex, turn, timerPct = 1, keepInView = false, onPlayer }: {
+export function SeatedGameAvatars({ players, anchors, localIndex, turn, timerPct = 1, keepInView = false, localAvatarPlacement = 'center', onPlayer }: {
   players: Player[];
   anchors: ReadonlyMap<number, Anchor>;
   localIndex: number | null;
   turn: number | null;
   timerPct?: number;
   keepInView?: boolean;
+  localAvatarPlacement?: 'center' | 'bottom-left';
   onPlayer?: (index: number) => void;
 }) {
   return (
@@ -40,8 +41,9 @@ export function SeatedGameAvatars({ players, anchors, localIndex, turn, timerPct
         const anchor = anchors.get(seat);
         const local = player.index === localIndex;
         const fallback = fallbackSeats[seat] ?? fallbackSeats[3];
+        const dockedLocal = local && localAvatarPlacement === 'bottom-left';
         const position = local
-          ? { left: '50%', top: '86%' }
+          ? (dockedLocal ? {} : { left: '50%', top: '86%' })
           : anchor ? {
               left: keepInView ? `clamp(1.75rem, ${anchor.x}%, calc(100% - 1.75rem))` : `${anchor.x}%`,
               top: keepInView ? `clamp(3.5rem, ${anchor.y}%, 76%)` : `${anchor.y}%`
@@ -56,8 +58,8 @@ export function SeatedGameAvatars({ players, anchors, localIndex, turn, timerPct
         return (
           <div key={player.index} data-seat-index={seat} data-self-player={!local ? false : undefined}
             aria-label={player.label} aria-current={active ? true : undefined}
-            className="absolute pointer-events-auto flex flex-col items-center"
-            style={{ ...position, transform: 'translate(-50%, -50%)' }}>
+            className={`absolute pointer-events-auto flex flex-col items-center${dockedLocal ? ' seated-game-avatar--bottom-left' : ''}`}
+            style={{ ...position, transform: dockedLocal ? undefined : 'translate(-50%, -50%)' }}>
             {onPlayer && !local ? (
               <button type="button" className="min-h-[44px] min-w-[44px] rounded-full grid place-items-center focus-visible:outline focus-visible:outline-white"
                 aria-label={player.label ?? player.name} onClick={() => onPlayer(player.index)}>
