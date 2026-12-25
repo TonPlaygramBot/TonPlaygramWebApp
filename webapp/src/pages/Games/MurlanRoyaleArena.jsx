@@ -7073,7 +7073,7 @@ function createCardMesh(card, geometry, cache, theme, textureQuality = null) {
     metalness: 0,
     envMapIntensity: 0
   });
-  const edgeMats = [edgeMat, edgeMat.clone(), edgeMat.clone(), edgeMat.clone()];
+  const edgeMats = [edgeMat, edgeMat, edgeMat, edgeMat];
   const frontMat = new THREE.MeshBasicMaterial({
     toneMapped: false,
     color: new THREE.Color(CARD_FRONT_BASE_COLOR)
@@ -7118,7 +7118,7 @@ function applyHandCardLayering(mesh, isHumanCard, stackOrder = 0) {
   mesh.userData.forceHandRenderOrder = shouldForceRenderOrder;
 
   const allMaterials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-  allMaterials.forEach((material) => {
+  new Set(allMaterials).forEach((material) => {
     if (!material) return;
     material.depthTest = !shouldForceRenderOrder;
     material.depthWrite = !shouldForceRenderOrder;
@@ -7136,7 +7136,7 @@ function applyTableCardLayering(mesh, stackOrder = 0, orderBase = 8) {
   mesh.userData.forceTableRenderOrder = shouldForceRenderOrder;
 
   const allMaterials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-  allMaterials.forEach((material) => {
+  new Set(allMaterials).forEach((material) => {
     if (!material) return;
     material.depthTest = !shouldForceRenderOrder;
     material.depthWrite = !shouldForceRenderOrder;
@@ -7633,7 +7633,7 @@ function applyCardThemeMaterials(three, theme, force = false, textureQuality = n
       hiddenMaterial.envMapIntensity = 0;
       hiddenMaterial.needsUpdate = true;
     }
-    edgeMaterials.forEach((mat) => {
+    new Set(edgeMaterials).forEach((mat) => {
       mat.color?.set?.(theme.edgeColor || '#f5f7fb');
       mat.roughness = 0.98;
       mat.metalness = 0;
