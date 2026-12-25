@@ -1214,6 +1214,9 @@ export default function SnakeAndLadder() {
   const [isMultiplayer, setIsMultiplayer] = useState(false);
   const [opponentAppearanceStatus, setOpponentAppearanceStatus] = useState('unsupported');
   const [opponentAppearanceCommand, setOpponentAppearanceCommand] = useState(null);
+  // One automatic attempt per mounted, supported board. The existing scene
+  // reservation remains authoritative and explicit restoration stays final.
+  const opponentAutoIssued = useRef(false);
   const [watchOnly, setWatchOnly] = useState(false);
   const [mpPlayers, setMpPlayers] = useState([]);
   // The server owns online turns. Presence updates can reorder or temporarily
@@ -2947,6 +2950,22 @@ export default function SnakeAndLadder() {
   const opponentAppearanceAllowed = !isMultiplayer && !watchOnly && !waitingForPlayers && ai === 1 && players.length === 2;
   const opponentAppearanceIdle = opponentAppearanceAllowed && currentTurn === 0 && !setupPhase && !gameOver &&
     rollingIndex == null && !moving && !passingDie && !pendingExtraRoll && !playerAutoRolling;
+  useEffect(() => {
+    if (opponentAppearanceStatus === 'preparing') {
+      opponentAutoIssued.current = false;
+      return;
+    }
+    if (opponentAutoIssued.current || opponentAppearanceStatus !== 'ready' ||
+        !opponentAppearanceIdle || frameRateValue < 60 || typeof navigator === 'undefined') return;
+    const { deviceMemory, hardwareConcurrency, connection } = navigator;
+    // Unknown or constrained devices keep the classic opponent by default.
+    // The manual choice remains available with its original safeguards.
+    if (!(deviceMemory >= 8 && hardwareConcurrency >= 6) ||
+        connection?.saveData === true ||
+        (connection?.effectiveType && connection.effectiveType !== '4g')) return;
+    opponentAutoIssued.current = true;
+    setOpponentAppearanceCommand({action:'select'});
+  }, [opponentAppearanceStatus, opponentAppearanceIdle, frameRateValue]);
   const computedIndex = isMultiplayer
     ? mpPlayers.findIndex((p) => samePlayer(p.id, accountId))
     : 0;
