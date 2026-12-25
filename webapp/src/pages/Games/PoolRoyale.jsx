@@ -13435,6 +13435,8 @@ function mountPoolRoyaleExternalTableModel({
       if (
         !visible &&
         (
+          // Rail chalk is a play accessory, not a replaceable table surface.
+          object.userData?.isChalk ||
           (
             object.userData?.externalTableBrandPlateKeepVisible &&
             (!externalTableModelForMount?.useOriginalLayoutSurfaces ||
