@@ -11,8 +11,7 @@ import { CAMERA_VIEWS, type CameraView } from './camera';
 import { TennisAudio } from './audio';
 import { launchSpeed, nextSwingId } from './courtRead';
 import { PrecisionPad } from './PrecisionPad';
-import { Footwork, canRun } from './footwork';
-import { FootworkPad } from './FootworkPad';
+import { automaticStroke, automaticSwipe, forwardSliceDirection } from './automaticStroke';
 import { precisionPower, precisionZone, validHold, type PrecisionHold } from './precision';
 import { ServeSchool } from './ServeSchool';
 import { ServeChallenge } from './serveChallenge';
@@ -20,7 +19,6 @@ import { RallyReplay } from './RallyReplay';
 import { AI_LEVELS, RallyPlayback, RallyRecorder, setExhibitionLevel } from './replay';
 import { LineReview } from './LineReview';
 import {
-  STROKES,
   courtCue,
   scoreMoment,
   freshStats,
@@ -104,7 +102,6 @@ export default function TennisGame({
     roomRef = useRef<RoomSnapshot | null>(null),
     careerId = useRef(''),
     settledId = useRef(''),
-    movement = useRef(new Footwork()),
     pointer = useRef<number | null>(null),
     touches = useRef(new Set<number>()),
     charging = useRef(false),
@@ -132,7 +129,6 @@ export default function TennisGame({
     [notice, setNotice] = useState(''),
     [paused, setPaused] = useState(false),
     [muted, setMuted] = useState(false),
-    [assist, setAssist] = useState(true),
     [hints, setHints] = useState(true),
     [eco, setEco] = useState(false),
     [detailStatus,setDetailStatus] = useState<'default'|'loading'|'selected'|'unavailable'>('default'),
@@ -145,11 +141,9 @@ export default function TennisGame({
     [replayView, setReplayView] = useState<CameraView>('wide'),
     [, setRevision] = useState(0),
     [padOpen, setPadOpen] = useState(false),
-    [strokeMenu, setStrokeMenu] = useState(false),
     [confirmExit, setConfirmExit] = useState(false),
     [surface, setSurface] = useState<Surface>(launch?.surface ?? 'hard'),
     [format, setFormat] = useState(launch?.format ?? 'quick'),
-    [shot, setShot] = useState<Shot>('flat'),
     [aim, setAim] = useState(0),
     [charge, setCharge] = useState(0),
     [career, setCareer] = useState<Career>(freshCareer()),
@@ -222,7 +216,8 @@ export default function TennisGame({
   };
   const clearTouch = () => {
     clearStroke();
-    movement.current.reset(input.current);
+    input.current.assist=true;
+    input.current.moveX=input.current.moveZ=null;
   };
   useEffect(() => {
     if (!ready || !launch || launched.current) return;
@@ -327,7 +322,6 @@ export default function TennisGame({
         raf = requestAnimationFrame(tick);
         return;
       }
-      movement.current.sync(frame.current, roomRef.current?.seat ?? 0, input.current);
       if (running.current && !pausedRef.current && !roomRef.current) {
         setInput(frame.current, 0, input.current);
         acc += dt;
@@ -345,16 +339,18 @@ export default function TennisGame({
         else {
           const power = precisionPower(now - hold.at);
           if (view.guides && hold.placement)
-            view.intent = { ...input.current, direction: null, placement: hold.placement, power };
+            view.intent = { ...input.current, direction: null, placement: hold.placement, power, shot:automaticStroke(frame.current,view.seat,power) };
           if (now - lastHud > 80) setCharge(hold.placement ? power : 0);
         }
       } else if (charging.current && gesture.current) {
         const { power, dx, dy } = readSwipe(gesture.current, now);
+        const automatic=automaticSwipe(frame.current,view.seat,power,dx,dy,gesture.current,gestureViewport.current?.height);
         if (view.guides) {
           const points = gesture.current.samples, finger = points[points.length-1];
           view.intent = {
             ...input.current, aim: dx*side(view.seat), power,
-            direction: view.shotDirection(dx,dy,frame.current),
+            shot:automatic.shot,
+            direction: forwardSliceDirection(view.shotDirection(dx,automatic.dy,frame.current),view.seat,automatic.forwardSlice),
             placement: dx || dy ? null : view.placementAt(finger.x,finger.y)
           };
         }
@@ -469,10 +465,6 @@ export default function TennisGame({
     // This effect owns the renderer and simulation loop for the life of the game.
   }, []);
   useEffect(() => {
-    input.current.assist = assist;
-    movement.current.reset(input.current);
-  }, [assist]);
-  useEffect(() => {
     if (audio.current) audio.current.enabled = !muted;
   }, [muted]);
   useEffect(() => {
@@ -494,7 +486,6 @@ export default function TennisGame({
       failures = 0;
     const sync = async () => {
       try {
-        movement.current.sync(frame.current, room.seat, input.current);
         const next = await services.syncRoom(room.code, input.current);
         if (!live) return;
         roomRef.current = next;
@@ -560,15 +551,13 @@ export default function TennisGame({
   const reset = () => {
     resetDetailedAppearance();
     setAutomaticRosterApplied(false);
-    input.current = { ...neutralInput(), assist };
+    input.current = neutralInput();
     clearTouch();
     stats.current = freshStats();
     recorder.current = new RallyRecorder();
     setPadOpen(false);
-    setStrokeMenu(false);
     setConfirmExit(false);
     nextSwing.current = 0;
-    setShot('flat');
     setAim(0);
     pausedRef.current = false;
     setPaused(false);
@@ -723,14 +712,14 @@ export default function TennisGame({
     if(!next&&detailStatus==='loading')resetDetailedAppearance();
     pausedRef.current = next;
     setPaused(next);
-    setStrokeMenu(false);
     setConfirmExit(false);
     if (!next) unlock();
     clearTouch();
   };
-  const release = (power: number) => {
+  const release = (power: number, shot?:Shot) => {
     charging.current = false;
     input.current.power = power;
+    input.current.shot=shot??automaticStroke(frame.current,own,power);
     nextSwing.current = nextSwingId(frame.current, own, nextSwing.current);
     input.current.swing = nextSwing.current;
     // Keep the released power visible until the next gesture.
@@ -739,11 +728,6 @@ export default function TennisGame({
   const chooseAim = (v: number) => {
     setAim(v);
     input.current.aim = v * side(own);
-  };
-  const chooseShot = (v: Shot) => {
-    setShot(v);
-    input.current.shot = v;
-    setStrokeMenu(false);
   };
   const sameGestureViewport = (element:HTMLDivElement) => {
     const start=gestureViewport.current;
@@ -850,11 +834,12 @@ export default function TennisGame({
         ? renderer.current?.placementAt(e.clientX, e.clientY) ?? null
         : null;
       input.current.placement = placement;
-      input.current.direction =
-        renderer.current?.shotDirection(dx, dy, frame.current, true) ?? null;
+      const automatic=automaticSwipe(frame.current,own,power,dx,dy,gesture.current,gestureViewport.current?.height);
+      input.current.direction = forwardSliceDirection(
+        renderer.current?.shotDirection(dx,automatic.dy,frame.current,true)??null,own,automatic.forwardSlice);
       chooseAim(placement ? placement.x * side(own) / HALF_WIDTH : dx);
       unlock();
-      release(power);
+      release(power,automatic.shot);
     } else {
       charging.current = false;
       setCharge(0);
@@ -910,14 +895,11 @@ export default function TennisGame({
       if (previous?.isConnected) previous.focus();
     };
   }, [paused, confirmExit, screen, hud.phase, reviewActive(hud), replaying, practicing, practice.current?.done, practice.current?.paused]);
-  const manual = !assist && screen === 'match' && !practicing && !replaying &&
-    !reviewActive(hud) && hud.phase !== 'over' && !paused && !confirmExit;
-  const movementReady = manual && (!room || room.joined) && canRun(hud, own);
   return (
     <div
       className={`tr-game ${inline ? 'tr-inline' : ''}`}
       data-screen={practicing ? 'match' : screen}
-      data-pad={(padOpen || manual) && !practicing && !replaying && !reviewActive(hud) && hud.phase !== 'over'}
+      data-pad={padOpen && !practicing && !replaying && !reviewActive(hud) && hud.phase !== 'over'}
       data-practice={practicing}
       data-drill={!!drill}
       data-online={!!room}
@@ -955,7 +937,6 @@ export default function TennisGame({
             return;
           }
           if (pointer.current !== null) return;
-          setStrokeMenu(false);
           pointer.current = e.pointerId;
           gestureViewport.current={width:e.currentTarget.clientWidth,height:e.currentTarget.clientHeight};
           gesture.current = beginSwipe(
@@ -1156,9 +1137,7 @@ export default function TennisGame({
             {speed && <span className="tr-pace">{speed} km/h</span>}
           </div>
           <div className="tr-touch-hud" hidden={reviewActive(hud)}>
-            <div className={manual ? 'tr-manual' : 'tr-auto'} hidden={strokeMenu}>
-              {manual && <FootworkPad state={hud} seat={own} input={input} frame={frame}
-                control={movement.current} hints={hints} enabled={!room || room.joined} />}
+            <div className="tr-auto">
               {padOpen && hud.phase !== 'over' && !paused && !confirmExit ? (
                 <PrecisionPad
                   state={hud}
@@ -1175,7 +1154,6 @@ export default function TennisGame({
                       fault: !!state.fault, placement
                     };
                     unlock();
-                    setStrokeMenu(false);
                     setCharge(precisionPower(0));
                     return true;
                   }}
@@ -1200,53 +1178,13 @@ export default function TennisGame({
                     if (precision.current?.id === id) clearStroke();
                   }}
                 />
-              ) : manual ? (
-                <div className="tr-footwork-copy">
-                  <strong>{movementReady ? 'Tap to run' : 'Get ready'}</strong>
-                  <span>{movementReady ? 'Swipe the court to hit' : 'Move when the pad lights up'}</span>
-                  {hints && <span role="status">{courtCue(hud, own, false)}</span>}
-                </div>
               ) : hints && (
                 <p className="tr-live-cue" role="status">
                   {courtCue(hud, own, true)}
                 </p>
               )}
             </div>
-            {strokeMenu && (
-              <div
-                className="tr-strokes"
-                role="group"
-                aria-label="Choose your stroke and movement"
-              >
-                {STROKES.map((option) => (
-                  <button
-                    type="button"
-                    key={option.value}
-                    aria-pressed={shot === option.value}
-                    onClick={() => chooseShot(option.value)}
-                  >
-                    <b>{option.label}</b>
-                    <small>{option.hint}</small>
-                  </button>
-                ))}
-                <button type="button" className="tr-move-mode" aria-pressed={!assist}
-                  aria-label="Manual movement"
-                  onClick={() => { clearTouch(); setAssist(!assist); setStrokeMenu(false); }}>
-                  <b>Manual movement · {assist ? 'Off' : 'On'}</b>
-                  <small>{assist ? 'Switch to the left move pad' : 'Switch back to automatic movement'}</small>
-                </button>
-              </div>
-            )}
             <div className="tr-touch-state">
-              <button
-                type="button"
-                className="tr-stroke-picker"
-                aria-label={`Shot type: ${shot}. Change stroke or movement`}
-                aria-expanded={strokeMenu}
-                onClick={() => { clearTouch(); setStrokeMenu(!strokeMenu); }}
-              >
-                {shot === 'flat' ? 'Drive' : shot} ▾
-              </button>
               <button
                 type="button"
                 className="tr-quick-hit"
@@ -1264,7 +1202,7 @@ export default function TennisGame({
               <button type="button" className="tr-power-value tr-placement-toggle"
                 aria-pressed={padOpen}
                 aria-label="Precision placement pad"
-                onClick={() => { clearStroke(); setStrokeMenu(false); setPadOpen(!padOpen); }}>
+                onClick={() => { clearStroke(); setPadOpen(!padOpen); }}>
                 <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden
                   stroke="currentColor" fill="none" strokeWidth="2">
                   <circle cx="12" cy="12" r="8"/><path d="M12 1v6m0 10v6M1 12h6m10 0h6"/>
@@ -1284,9 +1222,6 @@ export default function TennisGame({
             >
               <i style={{ width: `${charge * 100}%` }} />
             </div>
-            <p className="tr-control-note" hidden={hints || padOpen || manual}>
-              Auto movement · tap to place or swipe to hit
-            </p>
           </div>
           {reviewActive(hud) && hud.review && (
             <LineReview review={hud.review} time={hud.time} />
@@ -1517,18 +1452,16 @@ export default function TennisGame({
               <p>
                 Swipe toward the opponent and angle your finger left or right to
                 steer. The direction follows your movement, wherever the gesture
-                starts on screen. Tap the stroke badge to choose drive, topspin,
-                slice or lob without changing your swipe direction.
+                starts on screen. Stroke style is automatic: a sideways flick
+                drives, a quick upward flick adds topspin, a long slow upward
+                gesture lobs, and a downward gesture slices forward (angle left
+                or right to steer). The ball situation helps choose the style
+                for taps and short gestures.
               </p>
             </li>
             <li>
-              <b>Manual movement</b>
-              <p>
-                Open the stroke menu and switch off Auto movement. Tap or drag
-                on the left pad to run. White marks your player, lime your
-                destination and blue the bounce. Use your other thumb to swipe
-                or place a shot on the Aim pad.
-              </p>
+              <b>Automatic movement</b>
+              <p>Your player moves to intercept and recover automatically. Focus on the shot direction and pace.</p>
             </li>
             <li>
               <b>Precision placement</b>
@@ -1659,16 +1592,6 @@ export default function TennisGame({
                   {automaticRosterApplied && <p role="status">{automaticOpponent?`AI opponent: ${opponentDetailedOptions.find(option=>option.id===automaticOpponent)?.name || 'Randomly selected'} · this match`:'Standard AI opponent · one high-detail actor per court'}</p>}
                 </>
               )}
-              <label>
-                <span>
-                  Auto movement<small>{assist ? 'Player follows the ball' : 'Run with the left pad'}</small>
-                </span>
-                <input
-                  type="checkbox"
-                  checked={assist}
-                  onChange={(e) => setAssist(e.target.checked)}
-                />
-              </label>
               <label>
                 <span>
                   Coaching hints<small>Blue marks the bounce. Lime shows your aim.</small>
@@ -1877,4 +1800,5 @@ export default function TennisGame({
     </div>
   );
 }
+
 

@@ -40,7 +40,7 @@ export function playerCamera(
   // lens there; portrait and the two other views keep their authored framing.
   const compactFollow = view === 'close' && camera.aspect >= 1.6;
   const vertical = view === 'eyes' ? 72 : view === 'wide' ? 55 : compactFollow ? 56 : 60;
-  const horizontal = view === 'eyes' ? 64 : view === 'wide' ? 41 : 46.7;
+  const horizontal = view === 'eyes' ? 64 : view === 'wide' ? 41 : 49.5;
   const fov = Math.max(vertical, THREE.MathUtils.radToDeg(
     2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(horizontal / 2)) / camera.aspect)
   ));
@@ -57,7 +57,7 @@ export function playerCamera(
   } else {
     // Limit follow lag when sprinting diagonally or resetting after a point.
     const blend = 1 - Math.exp(-dt * 9);
-    const depth = Math.max(7, Math.abs(player.z)) + (compactFollow ? 5.50 : 5.85);
+    const depth = Math.max(7, Math.abs(player.z)) + (compactFollow ? 4.85 : 5.20);
     const x = THREE.MathUtils.clamp(
       THREE.MathUtils.lerp(camera.position.x, player.x, blend),
       player.x - 0.45, player.x + 0.45
@@ -66,10 +66,10 @@ export function playerCamera(
       THREE.MathUtils.lerp(camera.position.z * sign, depth, blend),
       depth - 0.55, depth + 0.55
     );
-    camera.position.set(x, 4.45, z * sign);
+    camera.position.set(x, 3.4, z * sign);
     const focus = 4.5;
     const distance = Math.hypot(x, z + focus);
-    camera.lookAt(x * .20, 4.45 - distance * (4.39 / 15), -sign * focus);
+    camera.lookAt(x * .26, 3.4 - distance * .275, -sign * focus);
   }
   if (camera.fov !== fov) {
     camera.fov = fov;
@@ -152,3 +152,4 @@ export function fingerDirection(
   const length = Math.hypot(x, z);
   return { x: x / length, z: z / length };
 }
+
