@@ -31,7 +31,7 @@ function batch(T,display,premium=false) {
       display.start??=indices.length;
       display.end=indices.length+6;
     }
-    if(premium)for(let i=0;i<4;i++)seatDetail.push(pack(detail?.[i]?.[0]||0),pack(detail?.[i]?.[1]||0),detail?65535:0);
+    if(premium)for(let i=0;i<4;i++)seatDetail.push(pack(detail?.[i]?.[0]||0),pack(detail?.[i]?.[1]||0),detail?pack(detail[i]?.[2]??1):0);
     indices.push(n,n+1,n+2,n,n+2,n+3);
     if(strip<0) {
       for(let i=0;i<4;i++) uvs.push(plainU,plainV);
@@ -43,11 +43,11 @@ function batch(T,display,premium=false) {
       uvs.push(u,low,v,low,v,high,u,high);
     }
   }
-  function band(radius,y,height,a,b,base,tip=base,strip=-1,out=radius,steps=12) {
+  function band(radius,y,height,a,b,base,tip=base,strip=-1,out=radius,steps=12,detailKind=0) {
     for(let i=0;i<steps;i++) {
       const u=i/steps,v=(i+1)/steps;
       const l=a+(b-a)*u,r=a+(b-a)*v;
-      quad(polar(radius,l,y),polar(radius,r,y),polar(out,r,y+height),polar(out,l,y+height),base,tip,strip,u,v);
+      quad(polar(radius,l,y),polar(radius,r,y),polar(out,r,y+height),polar(out,l,y+height),base,tip,strip,u,v,base,tip,detailKind?[[u,0,detailKind],[v,0,detailKind],[v,1,detailKind],[u,1,detailKind]]:null);
     }
   }
   function mesh(material,name){
@@ -203,13 +203,39 @@ function tribune(T,material,angle,id,seats,unit,display,premium=false) {
   const {band,mesh,quad,wash}=batch(T,display,premium);
   const half=TAU/16, a=angle-half,b=angle+half;
   // Perimeter fascia with a recessed toe kick and two fine LED edges.
-  band(5.38,0,.13,a,b,0x081729,0x216065);
-  band(5.38,.13,.025,a,b,0x50ffe4);
-  // Face the upper readout down the main axes. Between them a lower
-  // readout helps angled cameras without placing anything on the table.
+  if(premium){
+    // Recessed broadcast LED wall: graphite enclosure, champagne anodised
+    // bevels and a narrow teal light edge. The original atlas surface and
+    // all score/brand UVs remain exactly in place.
+    band(5.38,0,.095,a,b,0x11151b,0x30383e,-1,5.38,12,.25);
+    band(5.377,.012,.012,a,b,0x9f7c48,0xd8bb82,-1,5.377,12,.25);
+    band(5.38,.095,.017,a,b,0x10171b,0x080c11,-1,5.353,12,.25);
+    band(5.353,.112,.017,a,b,0x30343a,0xa78c63,-1,5.353,12,.25);
+    band(5.353,.129,.013,a,b,0xc2a06c,0xe4c895,-1,5.371,12,.25);
+    band(5.371,.142,.010,a,b,0x36c9c8,0x86f5e6,-1,5.371);
+    band(5.371,.152,.003,a,b,0x0e1821,0x131b23,-1,5.38,12,.25);
+    for(let j=0;j<10;j++){
+      const t=a+(b-a)*(j+.5)/10;
+      band(5.376,.042,.031,t-.007,t+.007,0x0a0d12,0x171c23,-1,5.376,1);
+    }
+  }else{
+    band(5.38,0,.13,a,b,0x081729,0x216065);
+    band(5.38,.13,.025,a,b,0x50ffe4);
+  }
+  // Face the upper readout down the main axes. The original lower
+  // printed screen stays unchanged, including its exact radius and height.
   band(5.38,.155,.52,a,b,0xffffff,0xffffff,display?(id%2?3:1):id%2,5.38);
-  band(5.38,.675,.036,a,b,0x76fbe7);
-  band(5.38,.711,0,a,b,0x537888,0x162333,-1,5.56);
+  if(premium){
+    band(5.38,.675,.012,a,b,0x101a24,0x25343c,-1,5.354,12,.25);
+    band(5.354,.687,.010,a,b,0x259b9c,0x74e9d9,-1,5.354);
+    band(5.354,.697,.014,a,b,0xa88452,0xf0d49b,-1,5.354,12,.25);
+    band(5.354,.711,0,a,b,0xd6bf90,0x30383f,-1,5.56,12,.25);
+    // Narrow panel joints occupy only the unprinted seam gutters.
+    for(const [l,h] of [[a,a+.002],[b-.002,b]])band(5.356,.155,.52,l,h,0x1c2229,0x746348,-1,5.356,1,.25);
+  }else{
+    band(5.38,.675,.036,a,b,0x76fbe7);
+    band(5.38,.711,0,a,b,0x537888,0x162333,-1,5.56);
+  }
   // Visible aisle treads alternate with vertical risers. Each seat has its
   // own curved back, edge piping and a lit cushion over a dark mount.
   for(let row=0;row<4;row++){
@@ -264,9 +290,18 @@ function tribune(T,material,angle,id,seats,unit,display,premium=false) {
     const t=a+(b-a)*n/24;
     band(9.42,1.53,6.03,t,t+.014,0x0a1221,0x1a2e48,-1,9.42,1);
   }
-  band(9.29,3.04,.12,a,b,0x146870,0x8fffee,-1,9.22);
+  if(premium){
+    band(9.29,3.04,.045,a,b,0x1a2229,0x31383d,-1,9.16,12,.25);
+    band(9.16,3.085,.025,a,b,0x9b794b,0xd3b280,-1,9.16,12,.25);
+    band(9.16,3.11,.016,a,b,0x31b8b6,0x79e6d6,-1,9.16);
+    band(9.16,3.126,.034,a,b,0x151e28,0x394651,-1,9.22,12,.25);
+  }else band(9.29,3.04,.12,a,b,0x146870,0x8fffee,-1,9.22);
   band(9.22,3.16,1.04,a,b,0xffffff,0xffffff,display?(id%2?2:3):(id%2?3:2));
-  band(9.22,4.2,.05,a,b,0xffbf6a,0xfff0c4,-1,9.21);
+  if(premium){
+    band(9.22,4.2,.018,a,b,0x151a20,0x423e38,-1,9.16,12,.25);
+    band(9.16,4.218,.032,a,b,0xb48b53,0xf3d9aa,-1,9.21,12,.25);
+    for(const [l,h] of [[a,a+.002],[b-.002,b]])band(9.17,3.16,1.04,l,h,0x1d2229,0x9b805a,-1,9.17,1,.25);
+  }else band(9.22,4.2,.05,a,b,0xffbf6a,0xfff0c4,-1,9.21);
   band(9.21,4.25,1.26,a,b,0x765236,0x0b1526);
   for(let j=0;j<9;j++){
     const t=a+(j+.5)*(b-a)/9;
