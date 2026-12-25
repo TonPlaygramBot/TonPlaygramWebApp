@@ -1,6 +1,6 @@
 import {describe,it,expect,vi} from 'vitest';
-import {createSnakeDetailedOpponentLoader,snakeDetailedOpponentProfile,discardSnakeDetailedModel} from './detailedOpponent.mjs';
-import {BufferGeometry,Mesh,MeshStandardMaterial,Texture,Group} from 'three';
+import {createSnakeDetailedOpponentLoader,snakeDetailedOpponentProfile,discardSnakeDetailedModel,polishSnakeDetailedLashes} from './detailedOpponent.mjs';
+import {BufferGeometry,Mesh,SkinnedMesh,MeshStandardMaterial,Texture,Group,DoubleSide} from 'three';
 const model=new Group();
 const profile=snakeDetailedOpponentProfile();
 const consent={manualHigh:true,solo:true,saver:false};
@@ -51,4 +51,15 @@ describe('Snake local optional civilian source',()=>{
   expect(gDispose).toHaveBeenCalledTimes(1);expect(mDispose).toHaveBeenCalledTimes(1);expect(tDispose).toHaveBeenCalledTimes(1);
   expect(a.parent).toBeNull();expect(b.parent).toBe(world);
  });
+ it('makes only the exact dark lash material matte with original alpha and map intact',()=>{
+  const root=new Group(),map=new Texture(),m=new MeshStandardMaterial({name:'Human.eyelashes01',map,transparent:true,side:DoubleSide,roughness:.5,opacity:1,alphaTest:0,depthWrite:false});
+  const lash=new SkinnedMesh(new BufferGeometry(),m);lash.name='Humaneyelashes01_export';root.add(lash);
+  const hairMat=new MeshStandardMaterial({roughness:.7,transparent:true,side:DoubleSide});
+  const hair=new Mesh(new BufferGeometry(),hairMat);hair.name='Human.short01';root.add(hair);
+  expect(polishSnakeDetailedLashes(root)).toBe(true);expect(lash.material).toBe(m);expect(m.roughness).toBe(1);
+  expect(m.map).toBe(map);expect(m.transparent).toBe(true);expect(m.alphaTest).toBe(0);expect(m.opacity).toBe(1);expect(m.depthWrite).toBe(false);
+  expect(m.side).toBe(DoubleSide);expect(hairMat.roughness).toBe(.7);expect(hairMat.transparent).toBe(true);
+  expect(polishSnakeDetailedLashes(new Group())).toBe(false);
+ });
+
 });

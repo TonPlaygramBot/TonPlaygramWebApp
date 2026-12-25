@@ -47,6 +47,17 @@ export function createSnakeDetailedOpponentLoader({fetcher=(...args)=>fetch(...a
   }};
 }
 
+// This is applied only to the SHA/rig-admitted, scene-owned root. The exact
+// dark lash texture has genuine partial alpha; keep its map, opacity, blend,
+// side and standard material. A matte response removes the tiny bright fringe
+// measured in the actual arena close diagnostic, without touching hair/eyes.
+export function polishSnakeDetailedLashes(root){
+ const lash=root?.getObjectByName?.('Humaneyelashes01_export'),m=lash?.material;
+ if(!lash?.isSkinnedMesh||m?.name!=='Human.eyelashes01'||!m.isMeshStandardMaterial||
+    m.transparent!==true||m.side!==THREE.DoubleSide||!m.map?.isTexture||m.roughness!==.5)return false;
+ m.roughness=1;m.needsUpdate=true;return true;
+}
+
 const V=()=>new THREE.Vector3(), Q=()=>new THREE.Quaternion();
 const point=b=>b.getWorldPosition(V());
 function orient(b,c,target){

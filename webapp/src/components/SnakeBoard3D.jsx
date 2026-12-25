@@ -12,7 +12,7 @@ import {
   LUDO_DICE_PRESENTATION_MS, LUDO_DICE_FLIGHT_MS, LUDO_DICE_TIMING, updateLudoDiceThrow
 } from '../utils/ludoDiceMotion';
 import { createSnakeHumanInteraction } from '../utils/snakeHumanInteraction';
-import { createSnakeDetailedOpponentLoader, discardSnakeDetailedModel, fitSnakeDetailedOpponent } from '../games/snake/detailedOpponent.mjs';
+import { createSnakeDetailedOpponentLoader, discardSnakeDetailedModel, fitSnakeDetailedOpponent, polishSnakeDetailedLashes } from '../games/snake/detailedOpponent.mjs';
 import { TURI_CHARACTER, READY_PLAYER_ME_MODEL_URL } from '../config/playerCharacter.js';
 import { HUMAN_CHARACTER_OPTIONS } from '../config/ludoBattleOptions.js';
 import { createRestoredSeatedHumanActor, loadSeatedHumanTemplate } from '../pages/Games/shared/seatedHumanActors.js';
@@ -2852,6 +2852,7 @@ function buildArena(
       }
       let entry = null;
       try {
+        if(!polishSnakeDetailedLashes(root)) throw Error('Detailed lash material unavailable');
         // Verified root exists only within this scene. Normalization uses the
         // real seated loader but deliberately bypasses its shared Promise cache.
         root = await loadSeatedHumanTemplate({
