@@ -10,6 +10,7 @@ import { dressAthlete, bindTuriAthlete, poseAthlete, disposeAthlete, holdOffset 
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { createDetailedTennisLoader, discardDetailedTennisModel, detailedTennisProfile, DETAILED_TENNIS_ID, CASUAL_WOMAN_TENNIS_ID, dataSaverEnabled } from './detailedLocalActor.mjs';
 import { correctCasualWomanDepth } from '../shared/casualWomanMaterialDepth.mjs';
+import {loadTennisMappedRig} from './mappedRig.mjs';
 import { buildStadium, courtTexture } from './stadium';
 import { createHardSurroundDetailJob } from './hardSurroundDetail';
 import { installCourtBaselineFinish } from './courtBaselineFinish';
@@ -588,10 +589,17 @@ export class TennisRenderer {
        !(model instanceof THREE.Group)){
       discardDetailedTennisModel(model);loader.cancel();return false;
     }
+    // Resolve the opt-in exact profile before scaling/posing. The existing
+    // detailed actor remains on its proven legacy binding if this optional
+    // receipt cannot be verified. Recheck scene ownership after the lazy load.
+    const mapped=await loadTennisMappedRig(model,profile);
+    if(epoch!==this.detailedEpoch||!allowed()||actor.model!==original||actor.rig!==originalRig||actor.asset!==originalAsset){
+      discardDetailedTennisModel(model);loader.cancel();return false;
+    }
     let rig:ReturnType<typeof bindTuriAthlete>;
     try{
       if(target==='opponent'&&id===CASUAL_WOMAN_TENNIS_ID&&!correctCasualWomanDepth(model))throw Error('Detailed opponent material receipt mismatch');
-      rig=bindTuriAthlete(model,profile.fit);
+      rig=bindTuriAthlete(model,profile.fit,mapped);
       if(!rig.grip||!rig.boots||!rig.soles?.l.length||!rig.soles?.r.length)throw Error('Detailed tennis pose unavailable');
     }catch{
       discardDetailedTennisModel(model);loader.cancel();return false;
@@ -894,4 +902,5 @@ export class TennisRenderer {
     this.renderer.domElement.remove();
   }
 }
+
 

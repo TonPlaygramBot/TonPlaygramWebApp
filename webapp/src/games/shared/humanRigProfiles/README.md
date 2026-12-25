@@ -6,4 +6,12 @@ Developer-only, opt-in pose constraint/retargeting utility. These seventeen prof
 
 References: Three.js's existing [CCDIKSolver](https://threejs.org/docs/pages/CCDIKSolver.html) supports chain rotation restrictions; [three-vrm's normalization approach](https://github.com/pixiv/three-vrm/blob/dev/guides/migration-guide-1.0.md) illustrates why raw bone axes cannot be assumed identical. The existing chess `anatomicalHand.ts` already calibrates fingers from rest geometry; this utility extends the same principle to full-body pose constraints without a new dependency or asset download.
 
-Run `node --test test/humanPoseConstraints.node.mjs` from webapp. Tests cover 912 exact mapped joints, 4,624 signed hinge tests, 54,720 random quaternion projections and 31,920 bounded smooth transitions. These are pure pose math checks, not a published full match or physical S25 proof. No runtime integration, game rules, renderer, camera, score, or other platform functionality changes in this package.
+Run `node --test test/humanPoseConstraints.node.mjs` from webapp. Tests cover 912 exact mapped joints, 4,624 signed hinge tests, 54,720 random quaternion projections and 31,920 bounded smooth transitions. These are pure pose math checks, not a published full match or physical S25 proof. The profile/constraint package itself does not change game rules, camera, score or other platform functionality.
+
+
+## Optional verified runtime semantic binding
+
+`humanRuntimeRig.mjs` verifies one parsed source against the byte-verified receipt (exact joint order, names, parent/children, local/world bind TRS and inverse binds) before a game scales or poses it. It exposes a scene-owned semantic-to-bone mapping; it does not mutate the rig, retain a process-wide actor cache, or apply frame constraints. Tennis admits this optional binding only for its existing Casual Citizen SHA and lazily loads only that profile. Unsupported/missing/mismatched receipts retain the known legacy alias path. Turi and all other characters keep their existing path. Actual local actor/rematch lifecycle and deliberate blocked-profile fallback are tested.
+
+`humanMappedLimb.mjs` is developer-only: a constrained proposal inside a two-joint candidate solve must satisfy strict endpoint and elbow continuity or restore the previous established pose. The existing Casual Citizen free-arm paired forearm constraints failed that contact/pole gate in 96/96 probes; proximal-only was numerically identical, not a visible improvement. Neither solver is enabled per frame in Tennis. Each game's contact/prop/skin and visual acceptance is mandatory before using these constraints in a different motion.
+
