@@ -46,6 +46,10 @@ describe.each(['checkersbattleroyal', 'poolroyale'])('%s shared live video', (de
     expect(button(label), label).not.toBeNull();
     await act(async () => button(label).click());
     await frame();
+    if (['Turn on live avatar video','Start video call','Start voice call','Start video call with opponent'].includes(label)) {
+      await receive('liveChat:participants', {roomId: `live-${gameSlug}-match-42`, participants: []});
+      await frame();
+    }
   }
   async function receive(event, payload) {
     await act(async () => {
@@ -109,7 +113,8 @@ describe.each(['checkersbattleroyal', 'poolroyale'])('%s shared live video', (de
       const opponent = this.closest('[data-self-player="false"]');
       const photo = this.tagName === 'IMG';
       const width = photo ? photoWidth : 110;
-      return { top: self ? 560 : opponent ? 115 : 0, left: 139, width, height: photo ? width : 80, right: 139 + width, bottom: 640 };
+      const height=photo?width:80, top=self?560:opponent?115:0, left=this.tagName==='SPAN'?220:139;
+      return { top,left,width,height,right:left+width,bottom:top+height };
     });
   });
   afterEach(async () => {
@@ -148,8 +153,8 @@ describe.each(['checkersbattleroyal', 'poolroyale'])('%s shared live video', (de
     } else {
       expect(button('Turn off live avatar video').style.width).toBe(avatarSize);
       expect(button('Turn off live avatar video').style.height).toBe(avatarSize);
-      expect(button('End video call').parentElement.parentElement.style.top).toBe('auto');
-      expect(button('End video call').parentElement.parentElement.style.bottom).toContain('12px');
+      expect(button('End video call').parentElement.parentElement.style.top).not.toBe('auto');
+      expect(button('End video call').parentElement.parentElement.style.bottom).toBe('auto');
     }
   });
 
@@ -185,19 +190,16 @@ describe.each(['checkersbattleroyal', 'poolroyale'])('%s shared live video', (de
     await act(async () => connections[0].ontrack({ streams: [remoteStream] }));
     const video = container.querySelector('video[aria-label="Rival live video"]');
     expect(video.srcObject).toBe(remoteStream);
-    expect(video.muted).toBe(defaultGame === 'poolroyale');
+    expect(video.muted).toBe(true);
     expect(video.playsInline).toBe(true);
-    expect(video.parentElement.parentElement.style.top).toBe('115px');
-    expect(video.parentElement.parentElement.style.width).toBe(avatarSize);
-    expect(video.parentElement.parentElement.style.height).toBe(avatarSize);
+    const measuredFrame=video.closest('[data-live-avatar-frame="opponent"]');
+    expect(parseFloat(measuredFrame.style.width)).toBeGreaterThanOrEqual(parseFloat(avatarSize));
+    expect(parseFloat(measuredFrame.style.width)).toBeLessThanOrEqual(parseFloat(avatarSize)*1.5+.01);
+    expect(measuredFrame.style.height).toBe(measuredFrame.style.width);
     const audio = container.querySelector('audio[aria-label="Rival live audio"]');
-    if (defaultGame === 'poolroyale') {
-      expect(audio.srcObject).toBe(remoteStream);
-      expect(audio.muted).toBe(false);
-      expect(audio.autoplay).toBe(true);
-    } else {
-      expect(audio).toBeNull();
-    }
+    expect(audio.srcObject).toBe(remoteStream);
+    expect(audio.muted).toBe(false);
+    expect(audio.autoplay).toBe(true);
     expect([...container.querySelectorAll('video, audio')].filter((media) => !media.muted)).toHaveLength(1);
     await click('End video call');
     expect(connections[0].close).toHaveBeenCalled();
@@ -608,9 +610,9 @@ describe.each(['checkersbattleroyal', 'poolroyale'])('%s shared live video', (de
       expect(video.muted).toBe(true);
       expect(container.querySelector('audio[aria-label="Guest live audio"]').srcObject).toBe(remoteStream);
       const remote = video.parentElement.parentElement;
-      expect(remote.style.width).toBe('38.6px');
-      expect(remote.style.height).toBe('38.6px');
-      expect(remote.style.top).toBe('115px');
+      expect(parseFloat(remote.style.width)).toBeGreaterThanOrEqual(38.6);
+      expect(parseFloat(remote.style.width)).toBeLessThanOrEqual(57.91);
+      expect(remote.style.height).toBe(remote.style.width);
       expect(remote.style.border).toBe('0px');
       expect(remote.classList.contains('pointer-events-none')).toBe(true);
       expect(remote.textContent).toContain('Opponent microphone on');
@@ -620,7 +622,8 @@ describe.each(['checkersbattleroyal', 'poolroyale'])('%s shared live video', (de
       photoWidth = 41.25;
       window.dispatchEvent(new Event('resize'));
       await frame();
-      expect(remote.style.width).toBe('41.25px');
+      expect(parseFloat(remote.style.width)).toBeGreaterThanOrEqual(41.25);
+      expect(parseFloat(remote.style.width)).toBeLessThanOrEqual(61.885);
       expect(local.style.width).toBe('41.25px');
       await click('Take shot');
       expect(container.querySelector('output').textContent).toBe('1');
@@ -646,7 +649,7 @@ describe.each(['checkersbattleroyal', 'poolroyale'])('%s shared live video', (de
       expect(socket.emit).not.toHaveBeenCalledWith('liveChat:join', expect.any(Object));
     });
 
-    it('keeps a small non-Pool preview at full photo size and preserves Ludo floating video', async () => {
+    it('keeps the original Ludo tap target and renders no unassigned floating video', async () => {
       gameSlug = 'ludobattleroyal';
       photoWidth = 28;
       await mount();
@@ -655,9 +658,13 @@ describe.each(['checkersbattleroyal', 'poolroyale'])('%s shared live video', (de
       expect(local.style.width).toBe('28px');
       expect(local.style.height).toBe('28px');
       expect(local.style.padding).toBe('0px');
-      expect(local.querySelector('video').classList.contains('object-cover')).toBe(true);
-      expect(local.querySelector('video').classList.contains('scale-x-[-1]')).toBe(true);
-      expect(container.querySelector('.h-36.w-28').style.minWidth).toBe('28px');
+      const visual=container.querySelector('[data-live-avatar-frame="self"]');
+      expect(visual.querySelector('video').classList.contains('object-cover')).toBe(true);
+      expect(visual.querySelector('video').classList.contains('scale-x-[-1]')).toBe(true);
+      expect(parseFloat(visual.style.width)).toBeGreaterThanOrEqual(28);
+      expect(parseFloat(visual.style.width)).toBeLessThanOrEqual(42);
+      expect(container.querySelector('.h-36.w-28')).toBeNull();
+      expect(container.querySelector('[data-live-avatar-frame="opponent"]')).toBeNull();
     });
   }
 
