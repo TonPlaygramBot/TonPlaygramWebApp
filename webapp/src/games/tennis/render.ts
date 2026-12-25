@@ -53,6 +53,7 @@ export class TennisRenderer {
   private snapCamera = true;
   private detailedLoader?:ReturnType<typeof createDetailedTennisLoader>;
   private detailedEpoch=0;
+  private detailedInstalling=false;
   private detailedOriginal?:{actor:Actor;model:THREE.Group;rig:NonNullable<Actor['rig']>;asset:string};
   onDetailedAppearanceReadinessChange?:()=>void;
   renderer: THREE.WebGLRenderer | SoftwareRenderer;
@@ -567,10 +568,12 @@ export class TennisRenderer {
     const allowed=()=>!this.disposed&&this.seat===0&&this.quality!=='low'&&
       !(this.renderer instanceof SoftwareRenderer)&&!dataSaverEnabled()&&manualOptIn&&solo&&!saver&&stillAllowed();
     const profile=detailedTennisProfile(id);
-    if(!profile||this.detailedLocalAppearanceAvailability(saver,target)!=='ready'||!allowed())return false;
+    if(!profile||this.detailedInstalling||this.detailedLocalAppearanceAvailability(saver,target)!=='ready'||!allowed())return false;
     const actor=this.actors[actorSeat];
     const original=actor?.model, originalRig=actor?.rig, originalAsset=actor?.asset;
     if(!original||!originalRig||originalAsset!==athleteUrl(actorSeat,this.seat))return false;
+    this.detailedInstalling=true;
+    try{
     const epoch=this.detailedEpoch;
     const loader=createDetailedTennisLoader({
       parse:async bytes=>(await new GLTFLoader().parseAsync(bytes,'')).scene,
@@ -598,6 +601,7 @@ export class TennisRenderer {
     actor.root.add(model);
     actor.model=model;actor.rig=rig;actor.asset=profile.id;
     return true;
+    }finally{this.detailedInstalling=false;}
   }
   clearDetailedLocalAppearance(){
     this.detailedEpoch++;
@@ -611,6 +615,20 @@ export class TennisRenderer {
       rig.contact=undefined;
     }
     return !!this.detailedLoader;
+  }
+
+  // Only a previously automatic detail source may be retired by the host.
+  // No second source begins until the original seat is restored and all
+  // pending/installation work on the old owner has completed.
+  rearmRetiredAutomaticOpponent(){
+    if(this.disposed||this.seat!==0||this.detailedInstalling||this.detailedLoader?.pending())return false;
+    if(this.detailedOriginal&&this.detailedOriginal.actor!==this.actors[1])return false;
+    this.clearDetailedLocalAppearance();
+    const actor=this.actors[1];
+    if(this.detailedOriginal||this.detailedInstalling||this.detailedLoader?.pending()||
+       !actor?.model||!actor.rig||actor.asset!==athleteUrl(1,this.seat))return false;
+    this.detailedLoader=undefined;
+    return true;
   }
 
   detailedLocalAppearanceAvailability(saver=false,target:'player'|'opponent'='player'){
