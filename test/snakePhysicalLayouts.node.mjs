@@ -68,4 +68,7 @@ test('client selects precomputed controls by canonical authoritative map, legacy
   const http=readFileSync(new URL('../bot/server.js',import.meta.url),'utf8');
   const idx=http.indexOf("app.get('/api/snake/board/:id'");
   assert.ok(http.slice(idx,idx+650).includes('visualLayoutVersion: room.visualLayoutVersion'));
+  assert.ok(http.slice(http.indexOf("socket.on('watchRoom'"),http.indexOf("socket.on('leaveWatch'")).includes('visualLayoutVersion: room.visualLayoutVersion'));
+  const engine=readFileSync(new URL('../bot/gameEngine.js',import.meta.url),'utf8');
+  assert.ok(engine.slice(engine.indexOf('  addPlayer('),engine.indexOf('  removePlayer(')).includes('visualLayoutVersion: this.visualLayoutVersion'));
 });

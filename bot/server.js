@@ -3651,7 +3651,8 @@ io.on('connection', (socket) => {
       const room = await gameManager.getRoom(roomId);
       const board =
         room.gameType === 'snake'
-          ? { snakes: room.snakes, ladders: room.ladders, diceCells: room.diceCells }
+          ? { snakes: room.snakes, ladders: room.ladders, diceCells: room.diceCells,
+              visualLayoutVersion: room.visualLayoutVersion ?? null, visualLayoutId: room.visualLayoutId ?? null }
           : room.gameType === 'checkers'
           ? { board: room.game.board }
           : null;

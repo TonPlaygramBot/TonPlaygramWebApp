@@ -222,7 +222,8 @@ export class GameRoom {
       success: true,
       board:
         this.gameType === 'snake'
-          ? { snakes: this.snakes, ladders: this.ladders, diceCells: this.diceCells }
+          ? { snakes: this.snakes, ladders: this.ladders, diceCells: this.diceCells,
+              visualLayoutVersion: this.visualLayoutVersion ?? null, visualLayoutId: this.visualLayoutId ?? null }
           : this.gameType === 'checkers'
           ? { board: this.game.board }
           : undefined
