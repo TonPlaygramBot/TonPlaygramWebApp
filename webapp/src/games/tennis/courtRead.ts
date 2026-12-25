@@ -1,7 +1,9 @@
 import {
-  BALL_RADIUS, GRAVITY, canQueueSwing, reviewActive, shotPlan, side,
+  BALL_RADIUS, GRAVITY, canQueueSwing, reviewActive, shotPlan, side, returnDelay, TRAINING_GAIN, advance, setInput,
   type Input, type MatchState, type Seat
 } from './engine';
+import { advanceBall } from '../../../../shared/tennis/physics';
+import { predictIntercept } from '../../../../shared/tennis/ai';
 import { NET_HALF_WIDTH, groundTime, lineCall } from '../../../../shared/tennis/court';
 
 export type Point = { x: number; z: number };
@@ -37,7 +39,8 @@ export function placementGuide(state: MatchState, seat: Seat, gesture: Input | n
     (canQueueSwing(state,seat) && gesture) || (p.queued > state.time ? p.queuedInput : null);
   if (!input) return null;
   const approaching = Math.hypot(state.ball.x - p.x, state.ball.z - p.z) > 2;
-  const start = approaching ? { x:p.targetX, z:p.targetZ - side(seat)*.35 } : state.ball;
+  const start = input.direction && !input.placement ? shotContactAnchor(state,seat) :
+    approaching ? { x:p.targetX, z:p.targetZ - side(seat)*.35 } : state.ball;
   const {x,z} = shotPlan(state,seat,input,serving,start);
   if (!Number.isFinite(x + z)) return null;
   return {x,z,inside:lineCall(x,z,seat,serving,p.x).in};
@@ -51,4 +54,55 @@ export function launchSpeed(state: MatchState) {
   const vy=b.vy+GRAVITY*Math.max(0,state.time-state.phaseAt);
   const kmh=Math.round(3.6*Math.hypot(b.vx,b.vz,vy));
   return kmh>0 && Number.isFinite(kmh)?kmh:null;
+}
+
+/** A release direction must originate at the ball, not the player's torso.
+ * For a queued rally return, predict the first reachable contact using the same
+ * ordinary ball response. This is presentation/input only; the server still
+ * decides actual contact and receives the existing normalized direction. */
+export function shotContactAnchor(state: MatchState, seat: Seat) {
+  const p=state.players[seat], sign=side(seat), b=state.ball;
+  const fallback={x:p.x,y:1.2,z:p.z-.35*sign};
+  if(state.score.server===seat && (state.phase==='serve'||state.phase==='toss'))
+    return {x:p.x,y:2.7,z:p.z-.5*sign};
+  if(state.phase!=='rally'||b.last===seat||reviewActive(state))return fallback;
+  const reach=2.05+(seat===0?(state.config.upgrades[2]||0)*TRAINING_GAIN.reach:0);
+  const speed=(7.2+(state.config.upgrades[0]||0)*TRAINING_GAIN.speed)*(.78+p.stamina*.22);
+  const ball={...b};
+  let x=p.x,z=p.z, ended=false;
+  const target=state.inputs[seat].assist?predictIntercept(state,seat,speed):{x:p.targetX,z:p.targetZ};
+  const contact=()=> (ball.bounces>0||!ball.serve)&&ball.z*sign>.7&&ball.y>.22&&ball.y<2.7&&Math.hypot(ball.x-x,ball.z-z)<reach;
+  const result=()=>({x:ball.x,y:ball.y,z:ball.z});
+  if(contact())return result();
+  const step=1/30, horizon=returnDelay(state,seat)+.85;
+  for(let elapsed=step;elapsed<=horizon+1e-8&&!ended;elapsed+=step){
+    advanceBall(ball,step,state.config.surface,{
+      net:()=>{ended=true;return false;},
+      bounce:(impact,_rebound,_elapsed,first)=>{
+        if(!first||!lineCall(impact.x,impact.z,ball.last,ball.serve,ball.serverX??state.players[ball.last].x).in){ended=true;return false;}
+      }
+    });
+    const dx=target.x-x,dz=target.z-z,d=Math.hypot(dx,dz);
+    if(d>.015){const distance=Math.min(d,speed*step);x+=dx/d*distance;z+=dz/d*distance;}
+    if(!ended&&contact())return result();
+  }
+  return fallback;
+}
+
+/** Only release performs the bounded authoritative-step lookahead. The cloned
+ * match never signals, renders, records, rewards or mutates the live game.
+ * A future change of player/network state can still change actual contact. */
+export function shotReleaseContactAnchor(state:MatchState,seat:Seat){
+  const fallback=shotContactAnchor(state,seat);
+  if(state.phase!=='rally'||state.ball.last===seat||reviewActive(state))return fallback;
+  const projected:MatchState=typeof structuredClone==='function'?structuredClone(state):JSON.parse(JSON.stringify(state));
+  const input=projected.inputs[seat];
+  setInput(projected,seat,{...input,moveZ:input.moveZ===null?null:Math.abs(input.moveZ),swing:projected.players[seat].swingId+1});
+  const frames=Math.min(318,Math.ceil((returnDelay(state,seat)+.85)*120));
+  for(let i=0;i<frames;i++){
+    advance(projected,1/120);
+    if(projected.ball.last===seat)return {x:projected.ball.x,y:projected.ball.y,z:projected.ball.z};
+    if(projected.phase!=='rally'||reviewActive(projected))break;
+  }
+  return fallback;
 }

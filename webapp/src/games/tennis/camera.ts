@@ -40,7 +40,7 @@ export function playerCamera(
   // lens there; portrait and the two other views keep their authored framing.
   const compactFollow = view === 'close' && camera.aspect >= 1.6;
   const vertical = view === 'eyes' ? 72 : view === 'wide' ? 55 : compactFollow ? 56 : 60;
-  const horizontal = view === 'eyes' ? 64 : view === 'wide' ? 41 : 46;
+  const horizontal = view === 'eyes' ? 64 : view === 'wide' ? 41 : 46.7;
   const fov = Math.max(vertical, THREE.MathUtils.radToDeg(
     2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(horizontal / 2)) / camera.aspect)
   ));
@@ -57,7 +57,7 @@ export function playerCamera(
   } else {
     // Limit follow lag when sprinting diagonally or resetting after a point.
     const blend = 1 - Math.exp(-dt * 9);
-    const depth = Math.max(7, Math.abs(player.z)) + (compactFollow ? 5.75 : 6.1);
+    const depth = Math.max(7, Math.abs(player.z)) + (compactFollow ? 5.50 : 5.85);
     const x = THREE.MathUtils.clamp(
       THREE.MathUtils.lerp(camera.position.x, player.x, blend),
       player.x - 0.45, player.x + 0.45
@@ -69,7 +69,7 @@ export function playerCamera(
     camera.position.set(x, 4.45, z * sign);
     const focus = 4.5;
     const distance = Math.hypot(x, z + focus);
-    camera.lookAt(0, 4.45 - distance * (4.39 / 15), -sign * focus);
+    camera.lookAt(x * .20, 4.45 - distance * (4.39 / 15), -sign * focus);
   }
   if (camera.fov !== fov) {
     camera.fov = fov;
@@ -114,6 +114,15 @@ export class BallProjection {
     this.angle = Math.atan2(-y, x * camera.aspect);
     return true;
   }
+}
+
+/** A predicted contact may be behind the current camera when the player must
+ * run back, or above the horizontal plane in eye view. Use a visible stable
+ * forward anchor instead of reversing finger directions across the lens. */
+export function swipeProjectionAnchor(camera:THREE.PerspectiveCamera,view:CameraView,seat:Seat,player:{x:number;z:number},contact:{x:number;y:number;z:number}){
+  const local=new THREE.Vector3(contact.x,contact.y,contact.z).applyMatrix4(camera.matrixWorldInverse);
+  if(-local.z>=.75&&contact.y<camera.position.y-.12)return contact;
+  return {x:player.x,y:1.2,z:player.z-(view==='eyes'?2:.35)*side(seat)};
 }
 
 /** Invert the projection's local Jacobian, preserving all four screen directions
