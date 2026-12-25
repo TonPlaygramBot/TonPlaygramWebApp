@@ -1,3 +1,4 @@
+import { disposeOwnedDetailedActor } from '../shared/disposeOwnedDetailedActor.mjs';
 import { TURI_CHARACTER_ID } from '../../config/playerCharacter.js';
 import * as THREE from 'three';
 import { createTableTennisPaddle } from '../shared/racketEquipment';
@@ -67,6 +68,7 @@ export class TableTennisRenderer {
   private currentLab?: ReturnLab | null;
   private detailedWanted = false;
   private detailedLoader?: ReturnType<typeof createDetailedLocalLoader>;
+  private detailedInstalling=false;
 
   constructor(
     private host: HTMLElement,
@@ -200,10 +202,32 @@ export class TableTennisRenderer {
   canOfferDetailedLocalAppearance() {
     return !this.dead && this.renderer instanceof THREE.WebGLRenderer && !dataSaverEnabled();
   }
-  async appearance(arena: string, characters: string[], detailedLocal = false, onDetailedUnavailable?: () => void) {
+  hasMountedDetailedOpponent(id:string){return this.hasMountedDetailedSeat(1,id);}
+  hasMountedDetailedSeat(seat:Seat,id:string){
+    const actor=this.actors[seat];return !this.dead&&this.detailedWanted&&isDetailedTTId(id)&&actor.id===id&&!!actor.model&&actor.rig?.detailedAthlete===true;
+  }
+  automaticOpponentReady(localId:string,opponentId:string){
+    const local=this.actors[0],opponent=this.actors[1];
+    return this.canOfferDetailedLocalAppearance()&&!this.detailedInstalling&&!this.detailedLoader&&
+      local.id===localId&&!!local.model&&!!local.rig&&!local.rig.detailedAthlete&&
+      opponent.id===opponentId&&!!opponent.model&&!!opponent.rig&&!opponent.rig.detailedAthlete;
+  }
+  // The previous automatic source must be fully retired and the ordinary AI
+  // restored before the same court can acquire a new exclusive detail owner.
+  async rearmRetiredAutomaticOpponent(arena:string,localId:string,opponentId:string,stillAllowed:()=>boolean){
+    if(this.dead||!stillAllowed()||this.detailedInstalling||this.detailedLoader?.pending()||this.actors[0].rig?.detailedAthlete)return false;
+    this.detailedWanted=false;this.detailedLoader?.cancel();
+    await this.appearance(arena,[localId,opponentId],false,undefined,stillAllowed);
+    const local=this.actors[0],opponent=this.actors[1];
+    if(this.dead||!stillAllowed()||this.detailedInstalling||this.detailedLoader?.pending()||
+       local.id!==localId||!local.model||!local.rig||local.rig.detailedAthlete||
+       opponent.id!==opponentId||!opponent.model||!opponent.rig||opponent.rig.detailedAthlete)return false;
+    this.detailedLoader=undefined;return true;
+  }
+  async appearance(arena: string, characters: string[], detailedLocal = false, onDetailedUnavailable?: () => void, stillAllowed:()=>boolean=()=>true) {
     this.arena.setTheme(arena);
     const detailedSeat = characters[0]===DETAILED_TT_ID ? 0 : isDetailedTTId(characters[1]) ? 1 : -1;
-    const wanted = detailedLocal && detailedSeat >= 0 && this.canOfferDetailedLocalAppearance();
+    const wanted = detailedLocal && detailedSeat >= 0 && this.canOfferDetailedLocalAppearance() && stillAllowed();
     if (!wanted && this.detailedWanted) this.detailedLoader?.cancel();
     this.detailedWanted = wanted;
     if (detailedSeat >= 0 && detailedLocal && !wanted) onDetailedUnavailable?.();
@@ -211,7 +235,7 @@ export class TableTennisRenderer {
       ...characters.map(async (requested, n) => {
         const a = this.actors[n];
         if (isDetailedTTId(requested) && n === detailedSeat && wanted) {
-          if (a.id !== requested) await this.mountDetailedLocal(a, requested, onDetailedUnavailable, n===1);
+          if (a.id !== requested) await this.mountDetailedLocal(a, requested, onDetailedUnavailable, n===1, stillAllowed);
           return;
         }
         // Unknown or remote requests cannot use the newly admitted local model.
@@ -220,7 +244,8 @@ export class TableTennisRenderer {
         a.id = id;
         try {
           const template = await loadCharacter(id);
-          if (this.dead || a.id !== id) {
+          if (this.dead || a.id !== id || !stillAllowed()) {
+            if(!this.dead&&a.id===id&&!stillAllowed())a.id='';
             this.disposeObject(template);
             return;
           }
@@ -339,7 +364,10 @@ export class TableTennisRenderer {
   }
   // Optional actor is prepared completely off the current model. It is not a
   // gameplay entity, and its geometry/materials/active morphs are not repainted.
-  private async mountDetailedLocal(a: Actor, id:string, onUnavailable?: () => void, opponent=false) {
+  private async mountDetailedLocal(a: Actor, id:string, onUnavailable?: () => void, opponent=false, stillAllowed:()=>boolean=()=>true) {
+    if(this.detailedInstalling||!stillAllowed())return;
+    this.detailedInstalling=true;
+    try{
     const profile=detailedTTProfile(id);if(!profile){onUnavailable?.();return;}
     a.id = id; // invalidate a stale regular asset load
     const loader = this.detailedLoader ??= createDetailedLocalLoader({
@@ -347,7 +375,7 @@ export class TableTennisRenderer {
       discard: model => this.disposeDetailedObject(model)
     });
     const model = await loader.load({manualOptIn:true, solo:true, saver:dataSaverEnabled(),id});
-    if (this.dead || !this.detailedWanted || a.id !== id) {
+    if (this.dead || !this.detailedWanted || a.id !== id || !stillAllowed()) {
       if (model) this.disposeDetailedObject(model);
       return;
     }
@@ -396,6 +424,7 @@ export class TableTennisRenderer {
       onUnavailable?.();
       this.report('High detail player unavailable. Returning to Turi.');
     }
+    }finally{this.detailedInstalling=false;}
   }
   draw(s: MatchState, seat: Seat, playing: boolean, lab?: ReturnLab | null) {
     if (this.dead) return;
@@ -522,12 +551,7 @@ export class TableTennisRenderer {
     );
   }
   private disposeDetailedObject(root: THREE.Object3D) {
-    const skeletons = new Set<THREE.Skeleton>();
-    root.traverse(o => {
-      if((o as THREE.SkinnedMesh).isSkinnedMesh) skeletons.add((o as THREE.SkinnedMesh).skeleton);
-    });
-    for(const skeleton of skeletons) skeleton.dispose();
-    this.disposeObject(root);
+    disposeOwnedDetailedActor(root);
   }
   private disposeObject(root: THREE.Object3D) {
     root.traverse((o) => {
