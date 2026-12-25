@@ -6,10 +6,21 @@ export const DETAILED_TT_FIT = Object.freeze({along:0.8561749507579952,inward:0.
 export const CASUAL_WOMAN_TT_ID='neutral-detail-female-v1';
 export const CASUAL_WOMAN_TT_SHA='7540d6edaeeaab70f3e263db8f7503d3c9a91a4001cf8782a0155567013d0a8a';
 export const CASUAL_WOMAN_TT_FIT=Object.freeze({...Object.freeze({"along":0.8561749507579952,"inward":0.02,"shaft":0,"finger":0.4915418645367027,"thumb":0.9185376248788089}),digits:Object.freeze({Thumb:Object.freeze([0.4421398136764765,0.3142900421167724,0.28263597181066874,0.16696219973023374]),Index:Object.freeze([0.5246885054055601,0.7024363345988095,0.5820799320880324,-0.07937936244998128]),Middle:Object.freeze([0.6332051660865545,0.8097482883720659,0.5220442954450846,-0.1204153364757076]),Ring:Object.freeze([0.3051327843219042,1.0398132294300013,0.27082875082269314,0.008541688616387544]),Pinky:Object.freeze([0.20699575431644918,0.38131543378112837,0.4441181187139591,0.06824411637615413])})});
+export const BROADBUILD_TT_ID='neutral-detail-broadbuild-v1';
+export const BROADBUILD_TT_SHA='195a4aac10ec159a8ecda7bb7855ae86f27ebcdc5de087e32c80e084dcb2dcf4';
+// Exact Broadbuild grip fitted against the generated paddle and all five distal pads.
+export const BROADBUILD_TT_FIT=Object.freeze({...{"along":0.8661749507579952,"inward":0.0228125,"shaft":0.0025,"finger":0.4915418645367027,"thumb":0.9185376248788089},digits:Object.freeze({
+    Thumb:Object.freeze([0.36213981367647646,0.3142900421167724,0.28263597181066874,0.16696219973023374]),
+    Index:Object.freeze([0.5246885054055601,0.7024363345988095,0.5820799320880324,-0.07937936244998128]),
+    Middle:Object.freeze([0.6332051660865545,0.8097482883720659,0.5220442954450846,-0.1204153364757076]),
+    Ring:Object.freeze([0.3051327843219042,1.0398132294300013,0.19082875082269313,0.008541688616387544]),
+    Pinky:Object.freeze([0.20699575431644918,0.38131543378112837,0.4441181187139591,0.06824411637615413])
+})});
 const SLUG = 'tabletennisroyal', ROLE = 'sport-local-player';
 const PROFILES = Object.freeze([
  Object.freeze({id:DETAILED_TT_ID,sha256:DETAILED_TT_SHA,bytes:7753584,url:'/assets/tirana-streets/population/neutral-detail-athletic-ac27945a.glb',fit:DETAILED_TT_FIT}),
- Object.freeze({id:CASUAL_WOMAN_TT_ID,sha256:CASUAL_WOMAN_TT_SHA,bytes:8044904,url:'/assets/tirana-streets/population/neutral-detail-female-7540d6ed.glb',fit:CASUAL_WOMAN_TT_FIT})
+ Object.freeze({id:CASUAL_WOMAN_TT_ID,sha256:CASUAL_WOMAN_TT_SHA,bytes:8044904,url:'/assets/tirana-streets/population/neutral-detail-female-7540d6ed.glb',fit:CASUAL_WOMAN_TT_FIT}),
+ Object.freeze({id:BROADBUILD_TT_ID,sha256:BROADBUILD_TT_SHA,bytes:7567576,url:'/assets/tirana-streets/population/neutral-detail-broadbuild-195a4aac.glb',fit:BROADBUILD_TT_FIT})
 ]);
 export function isDetailedTTId(id) {return PROFILES.some(p=>p.id===id);}
 const matches=(c,p)=>c?.id===p.id&&c.sha256===p.sha256&&c.bytes===p.bytes&&c.url===p.url;
