@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { moveSeq, applyEffect } from '../webapp/src/utils/moveHelpers.js';
+import { playLudoTokenStepSfx } from '../webapp/src/utils/ludoSfx.js';
 import { snakeTreadLink } from '../webapp/src/utils/snakeTreadLink.mjs';
 
 test('sloped links clear both tile footprints even at diagonal approaches', () => {
@@ -42,4 +44,47 @@ test('production links preserve board positions and route data and both local pl
     assert.ok(ctx.includes('muted: isGameMuted()'));
     assert.ok(!ctx.includes('moveSoundRef,'));
   }
+});
+
+test('actual move and slide-completion callbacks play one existing cue on each visible landing, none on completed jumps or mute', () => {
+  const page=readFileSync(new URL('../webapp/src/pages/Games/SnakeAndLadder.jsx',import.meta.url),'utf8');
+  const region=page.slice(page.indexOf('  const requestSlideAnimation = useCallback('),page.indexOf('  const diceReceiverBoardRef'));
+  const state={current:null}, ids={current:0};
+  const {requestSlideAnimation,handleSlideComplete}=new Function('useCallback','slideStateRef','slideIdRef','setSlideAnimation',
+    region+'\nreturn {requestSlideAnimation,handleSlideComplete};')(fn=>fn,state,ids,()=>{});
+  const originalAudio=globalThis.Audio, originalTimeout=globalThis.setTimeout;
+  const queue=[], played=[], landed=[], special=[];
+  let muted=false,volume=.8,done=0;
+  class FakeAudio {
+    paused=true; ended=false;
+    play(){played.push({src:this.src,volume:this.volume});return Promise.resolve();}
+    pause(){this.paused=true;}
+  }
+  globalThis.Audio=FakeAudio;
+  globalThis.setTimeout=fn=>{queue.push(fn);return queue.length;};
+  const flush=()=>{let n=0;while(queue.length){assert.ok(++n<100);queue.shift()();}};
+  const complete=()=>{assert.ok(state.current);const id=state.current.id;handleSlideComplete(id);handleSlideComplete(id);flush();};
+  try {
+    const ctx={
+      updatePosition:p=>landed.push(p),setHighlight:()=>{},setTrail:()=>{},setOffsetPopup:()=>{},
+      onStepSfx:()=>playLudoTokenStepSfx({muted,volume}),
+      currentPosition:0,stepDurationMs:260,
+      startStepAnimation:requestSlideAnimation,startSlide:requestSlideAnimation,
+      snakes:{12:8},ladders:{3:6},FINAL_TILE:50,
+      snakeSoundRef:{current:{play(){special.push('snake');return Promise.resolve();}}},
+      ladderSoundRef:{current:{play(){special.push('ladder');return Promise.resolve();}}}
+    };
+    moveSeq([1,2,3],'normal',ctx,()=>done++);
+    assert.equal(played.length,0);
+    complete();assert.equal(played.length,1);
+    volume=.4;complete();assert.equal(played.length,2);
+    muted=true;complete();assert.equal(played.length,2);
+    assert.deepEqual(landed,[1,2,3]);assert.equal(done,1);
+    assert.deepEqual(played.map(p=>p.src),['/assets/ludo/audio/step.wav','/assets/ludo/audio/step.wav']);
+    assert.ok(Math.abs(played[0].volume-.44)<1e-9);
+    assert.ok(Math.abs(played[1].volume-.22)<1e-9);
+    muted=false;applyEffect(3,ctx,(p,k)=>{assert.equal(p,6);assert.equal(k,'ladder');done++;});flush();complete();
+    applyEffect(12,ctx,(p,k)=>{assert.equal(p,8);assert.equal(k,'snake');done++;});flush();complete();
+    assert.deepEqual(special,['ladder','snake']);assert.equal(played.length,2);assert.equal(done,3);
+  } finally {globalThis.Audio=originalAudio;globalThis.setTimeout=originalTimeout;}
 });
