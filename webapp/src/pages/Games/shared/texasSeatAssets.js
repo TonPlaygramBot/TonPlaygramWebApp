@@ -65,6 +65,23 @@ export function texasStandingShoeProfile(source) {
   return profile;
 }
 
+// The verified Casual Citizen seat needs a modest outward/down knee pole.
+// Keep this seat-only correction separate from the shared city/player rig.
+export function solveTexasSeatedLeg(root,bones,side,target) {
+ if(root.userData.citizenContact!==true)return solveHumanoidLimb(root,bones,side,target,true);
+ const upper=bones.get(side+'upleg'), lower=bones.get(side+'leg'), end=bones.get(side+'foot');
+ if(!upper?.parent||!lower?.parent||!end)return false;
+ const start=upper.getWorldPosition(new THREE.Vector3()),middle=lower.getWorldPosition(new THREE.Vector3()),tip=end.getWorldPosition(new THREE.Vector3());
+ const a=start.distanceTo(middle),b=middle.distanceTo(tip),axis=target.clone().sub(start);
+ if(a<1e-5||b<1e-5||!Number.isFinite(axis.lengthSq()))return false;
+ const length=THREE.MathUtils.clamp(axis.length(),Math.abs(a-b)+.0001,(a+b)*.999);if(axis.lengthSq()<1e-10)axis.set(0,-1,0);else axis.normalize();
+ const rotation=root.getWorldQuaternion(new THREE.Quaternion()),pole=new THREE.Vector3(side==='left'?.2:-.2,-.45,1).applyQuaternion(rotation);pole.addScaledVector(axis,-pole.dot(axis));
+ if(pole.lengthSq()<1e-8){pole.set(1,0,0).applyQuaternion(rotation);pole.addScaledVector(axis,-pole.dot(axis));}pole.normalize();
+ const along=(a*a+length*length-b*b)/(2*length),bend=start.clone().addScaledVector(axis,along).addScaledVector(pole,Math.sqrt(Math.max(0,a*a-along*along))),reachable=start.clone().addScaledVector(axis,length);
+ const rotate=(bone,from,to)=>{if(from.lengthSq()<1e-10||to.lengthSq()<1e-10)return;const q=bone.getWorldQuaternion(new THREE.Quaternion());q.premultiply(new THREE.Quaternion().setFromUnitVectors(from.normalize(),to.normalize()));bone.quaternion.copy(bone.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(q));bone.updateWorldMatrix(false,true);};
+ rotate(upper,middle.clone().sub(start),bend.sub(start));lower.getWorldPosition(middle);end.getWorldPosition(tip);rotate(lower,tip.sub(middle),reachable.sub(middle));return true;
+}
+
 export function plantTexasSeatedShoes(root, bones, chair, profile, floor) {
   if (!profile || !floor) return;
   const unit = root.getWorldScale(new THREE.Vector3()).y / chair.getWorldScale(new THREE.Vector3()).y;
@@ -76,7 +93,7 @@ export function plantTexasSeatedShoes(root, bones, chair, profile, floor) {
     const foot = bones.get(side + 'foot');
     if (!sample || !foot?.parent) continue;
     target.set((side === 'left' ? 1 : -1) * floor.x, floor.y + sample.ankle * unit, floor.z);
-    if (!solveHumanoidLimb(root, bones, side, chair.localToWorld(target), true)) continue;
+    if (!solveTexasSeatedLeg(root, bones, side, chair.localToWorld(target))) continue;
     foot.parent.getWorldQuaternion(rotation).invert();
     foot.quaternion.copy(rotation.multiply(chairRotation).multiply(sample.orientation)).normalize();
     foot.updateWorldMatrix(false, true);
@@ -289,7 +306,7 @@ function createReferenceContactHand(root, bones, side, calibratedPads) {
   const goalWorld = new THREE.Quaternion();
   const contactWorld = new THREE.Quaternion();
   const pitch = new THREE.Quaternion();
-  const wager = calibratedPads ? TURI_WAGER : OPPONENT_WAGER;
+  const wager = root.userData.citizenContact ? {...TURI_WAGER,rise:.0048} : calibratedPads ? TURI_WAGER : OPPONENT_WAGER;
   const acrossTable = new THREE.Vector3(1, 0, 0);
   const alongTable = new THREE.Vector3(0, 0, 1);
   const parentWorld = new THREE.Quaternion();
@@ -308,8 +325,8 @@ function createReferenceContactHand(root, bones, side, calibratedPads) {
   // fitted pose is retained between actions, without running IK at idle.
   const relaxed = { thumb: .12, index: .29, middle: calibratedPads ? .54 : .65,
     ring: calibratedPads ? .49 : .71, pinky: .88, spread: .24 };
-  const thumbLift = calibratedPads ? .16 : .055;
-  const restHeight = calibratedPads && side === 'right' ? .0085 : .012;
+  const thumbLift = root.userData.citizenContact ? .24 : calibratedPads ? .16 : .055;
+  const restHeight = root.userData.citizenContact ? .03 : calibratedPads && side === 'right' ? .0085 : .012;
   const relaxHand = () => {
     flex(0, relaxed);
     if (thumb && thumbTip) thumb.rotateOnAxis(thumbAxis, thumbLift);
@@ -425,10 +442,11 @@ function createReferenceContactHand(root, bones, side, calibratedPads) {
     if (thumb && thumbTip) {
       // Keep the thumb raised until the wrist clears the felt.
       const lift = cards || check ? press : pinch;
-      const raise = cards ? .34 * (1 - pinch) : check || calibratedPads ? .24 :
+      const raise = cards ? .34 * (1 - pinch) : check && root.userData.citizenContact ? .38 : check || calibratedPads ? .24 :
         chip ? .46 + .07 * stroke : .74;
       const baseLift = thumbLift * relax + (support ? .28 * press : raise * lift);
-      thumb.rotateOnAxis(thumbAxis, THREE.MathUtils.lerp(baseLift * (1 - held), wager.liftThumb, push));
+      const citizenRelease = root.userData.citizenContact && chip && !support ? .12 * THREE.MathUtils.smoothstep(age,505,528) * (1-THREE.MathUtils.smoothstep(age,550,600)) : 0;
+      thumb.rotateOnAxis(thumbAxis, THREE.MathUtils.lerp(baseLift * (1 - held), wager.liftThumb, push) + citizenRelease);
     }
     if (support) {
       edge.copy(seat.forward).multiplyScalar(1.96).addScaledVector(seat.right, .285);
@@ -446,6 +464,7 @@ function createReferenceContactHand(root, bones, side, calibratedPads) {
       edge.addScaledVector(seat.right, wager.across);
       edge.addScaledVector(seat.forward, -wager.inward);
       edge.y += wager.rise;
+      if(root.userData.citizenContact) edge.y += .008 * THREE.MathUtils.smoothstep(age,510,535) * (1-THREE.MathUtils.smoothstep(age,555,600));
     }
     if (held) {
       texasCardTouchPoint(seat, age, heldEdge, side === 'right' ? 0 : 1, liftAngle);

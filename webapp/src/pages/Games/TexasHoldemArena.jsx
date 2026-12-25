@@ -590,6 +590,9 @@ const DEFAULT_APPEARANCE = {
   tableShape: Math.max(0, TABLE_SHAPE_OPTIONS.findIndex((option) => option.id === 'hexagonTable'))
 };
 
+// Exact contact fit covers only the default local hexagonal table and Ruby chair.
+const texasCitizenDefaultFit=appearance=>!!appearance&&
+  ['tableTheme','tableCloth','tableFinish','tableBase','tableWood','chairTheme','tableShape','cards'].every(k=>appearance[k]===DEFAULT_APPEARANCE[k]);
 const CUSTOMIZATION_SECTIONS = [
   { key: 'tableTheme', label: 'Table Model', options: TEXAS_TABLE_THEME_OPTIONS },
   { key: 'tableFinish', label: 'Table Finish', options: TEXAS_TABLE_FINISH_OPTIONS },
@@ -2768,6 +2771,7 @@ function TexasHoldemArena({ search, onSceneError }) {
     if (!three) return;
     const normalized = normalizeAppearance(appearance);
     const safe = enforceShapeForPlayers(normalized, effectivePlayerCount);
+    three.opponents?.setDetailedAllowed(texasCitizenDefaultFit(safe));
     const tableTheme = TEXAS_TABLE_THEME_OPTIONS[safe.tableTheme] ?? TEXAS_TABLE_THEME_OPTIONS[0];
     const woodOption = resolveEffectiveWoodOption({
       tableTheme,
@@ -3192,6 +3196,7 @@ function TexasHoldemArena({ search, onSceneError }) {
     });
     const opponents = createTexasOpponents({
       themes: TEXAS_REFERENCE_HUMAN_THEMES,
+      detail:{localAi:searchOptions.mode==='local'&&effectivePlayerCount===2,defaultFit:texasCitizenDefaultFit(initialAppearance),renderer},
       layout: {
         scale: TEXAS_ARENA_UNITS_PER_METRE,
         seatTop: SEAT_THICKNESS,
