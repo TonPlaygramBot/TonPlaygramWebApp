@@ -32,11 +32,17 @@ export const CASUAL_WOMAN_TENNIS_FIT=Object.freeze({
     Pinky:Object.freeze([0,0.3373400010270998,0.3345890008730348,0.037997402883134794])
   })
 });
+// Exact Casual Citizen grip: preserve the measured Broadbuild wrist and four
+// finger profiles, with a separately validated small thumb closure.
+export const CASUAL_CITIZEN_TENNIS_ID='neutral-detail-male-v1';
+export const CASUAL_CITIZEN_TENNIS_SHA='ab894360132bf7eccfec4b2471242a8080cf91b14e0ec1bbcdbe542751061dc0';
+export const CASUAL_CITIZEN_TENNIS_FIT=Object.freeze({...BROADBUILD_TENNIS_FIT,digits:Object.freeze({...BROADBUILD_TENNIS_FIT.digits,Thumb:Object.freeze([0.5293245786428451,0.09584973769728095,0.10174451894126833,0.3082456450728307])})});
 const SLUG = 'tennisroyal', ROLE = 'sport-local-player';
 const PROFILES=Object.freeze([
   Object.freeze({id:DETAILED_TENNIS_ID,sha256:DETAILED_TENNIS_SHA,bytes:7753584,url:'/assets/tirana-streets/population/neutral-detail-athletic-ac27945a.glb',fit:DETAILED_TENNIS_FIT}),
   Object.freeze({id:BROADBUILD_TENNIS_ID,sha256:BROADBUILD_TENNIS_SHA,bytes:7567576,url:'/assets/tirana-streets/population/neutral-detail-broadbuild-195a4aac.glb',fit:BROADBUILD_TENNIS_FIT}),
-  Object.freeze({id:CASUAL_WOMAN_TENNIS_ID,sha256:CASUAL_WOMAN_TENNIS_SHA,bytes:8044904,url:'/assets/tirana-streets/population/neutral-detail-female-7540d6ed.glb',fit:CASUAL_WOMAN_TENNIS_FIT})
+  Object.freeze({id:CASUAL_WOMAN_TENNIS_ID,sha256:CASUAL_WOMAN_TENNIS_SHA,bytes:8044904,url:'/assets/tirana-streets/population/neutral-detail-female-7540d6ed.glb',fit:CASUAL_WOMAN_TENNIS_FIT}),
+  Object.freeze({id:CASUAL_CITIZEN_TENNIS_ID,sha256:CASUAL_CITIZEN_TENNIS_SHA,bytes:7974196,url:'/assets/tirana-streets/population/neutral-detail-male-ab894360.glb',fit:CASUAL_CITIZEN_TENNIS_FIT})
 ]);
 const matches=(c,p)=>c?.id===p.id&&c.sha256===p.sha256&&c.bytes===p.bytes&&c.url===p.url;
 export function detailedTennisProfile(id=DETAILED_TENNIS_ID) {
@@ -50,6 +56,9 @@ export function detailedTennisAppearance() {
   return p?{id:p.id,name:p.name}:undefined;
 }
 export function detailedTennisAppearances() {
+  return detailedTennisOpponentAppearances().filter(p=>p.id!==CASUAL_CITIZEN_TENNIS_ID);
+}
+export function detailedTennisOpponentAppearances() {
   return PROFILES.map(p=>detailedTennisProfile(p.id)).filter(Boolean).map(p=>({id:p.id,name:p.name}));
 }
 export function dataSaverEnabled() {
