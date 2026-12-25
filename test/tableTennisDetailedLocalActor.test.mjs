@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import {createDetailedLocalLoader,detailedLocalAppearance,DETAILED_TT_ID,DETAILED_TT_SHA} from '../webapp/src/games/tabletennis/detailedLocalActor.mjs';
+import {createDetailedLocalLoader,detailedLocalAppearance,DETAILED_TT_ID,DETAILED_TT_SHA,CASUAL_WOMAN_TT_ID,detailedLocalAppearances,isDetailedTTId,correctCasualWomanDepth} from '../webapp/src/games/tabletennis/detailedLocalActor.mjs';
 import {listArenaCharacters} from '../webapp/src/config/arenaCivilianCharacters.mjs';
 const chosen=listArenaCharacters('tabletennisroyal','sport-local-player');
 const asset=chosen.find(c=>c.id===DETAILED_TT_ID);
 const opts={manualOptIn:true,solo:true,saver:false};
-test('only exact one local sport receipt; no online or career admission',()=>{
-  assert.equal(chosen.length,1);
+test('only two exact local sport receipts; no online or career admission',()=>{
+  assert.equal(chosen.length,2);assert.deepEqual(detailedLocalAppearances().map(c=>c.id),[DETAILED_TT_ID,CASUAL_WOMAN_TT_ID]);
   assert.equal(asset.sha256,DETAILED_TT_SHA);
   assert.equal(detailedLocalAppearance().id,DETAILED_TT_ID);
   assert.equal(listArenaCharacters('tabletennisroyal','sport-remote-player').length,0);
@@ -56,9 +56,10 @@ test('host scope: no persistence of detailed ID, local only and old materials sk
   const g=await fs.readFile(new URL('../webapp/src/games/tabletennis/Game.tsx',import.meta.url),'utf8');
   const lobby=await fs.readFile(new URL('../webapp/src/pages/Games/TableTennisRoyalLobby.jsx',import.meta.url),'utf8');
   const route=await fs.readFile(new URL('../webapp/src/pages/Games/TableTennisRoyal.jsx',import.meta.url),'utf8');
-  assert.match(r,/requested === DETAILED_TT_ID && n === 0 && wanted/);
+  assert.match(r,/isDetailedTTId\(requested\) && n === detailedSeat && wanted/);
   assert.match(r,/this\.renderer instanceof THREE\.WebGLRenderer && !dataSaverEnabled\(\)/);
-  assert.match(r,/bindHuman\(model, true, DETAILED_TT_FIT\)/);
+  assert.match(r,/id===CASUAL_WOMAN_TT_ID&&!correctCasualWomanDepth\(model\)/);
+  assert.match(r,/bindHuman\(model, true, profile\.fit, id === CASUAL_WOMAN_TT_ID\)/);
   assert.match(g,/launch\?\.mode === 'ai' && !launch\.returns/);
   assert.match(g,/!room\.current && modeRef\.current === 'ai' && seat === 0/);
   assert.match(g,/setCharacter\(id\);\s*return; \/\/ never persist this session-only opt-in/);
@@ -85,22 +86,49 @@ test('detail selector checks renderer before consuming the one appearance attemp
   saver=true;assert.equal(host.canOfferDetailedLocalAppearance(),false);
   saver=false;host.dead=true;assert.equal(host.canOfferDetailedLocalAppearance(),false);
   host.dead=false;assert.equal(host.canOfferDetailedLocalAppearance(),true);
-  const choiceStart=g.indexOf('if(id === DETAILED_TT_ID) {');
+  const choiceStart=g.indexOf('if(isDetailedTTId(id)) {');
   const choiceEnd=g.indexOf('setCharacter(id);\n                      if (!inline)',choiceStart);
   assert.ok(choiceStart>=0&&choiceEnd>choiceStart);
-  const choose=new Function('id','DETAILED_TT_ID','detailedOption','detailedAttempted','online','modeRef','renderer','setDetailedAttempted','setCharacter',g.slice(choiceStart,choiceEnd));
+  const choose=new Function('id','DETAILED_TT_ID','isDetailedTTId','detailedOptions','detailedAttempted','online','modeRef','renderer','setDetailedAttempted','setCharacter',g.slice(choiceStart,choiceEnd));
   let attempts=0,choices=0;
-  const run=(view,attempted=false,online=false,mode='ai',option={})=>choose(DETAILED_TT_ID,DETAILED_TT_ID,option,attempted,online,{current:mode},{current:view},()=>attempts++,()=>choices++);
+  const run=(view,attempted=false,online=false,mode='ai',option=[{id:DETAILED_TT_ID},{id:CASUAL_WOMAN_TT_ID}],id=DETAILED_TT_ID)=>choose(id,DETAILED_TT_ID,isDetailedTTId,option,attempted,online,{current:mode},{current:view},()=>attempts++,()=>choices++);
   run(null);assert.equal(attempts,0);
   host.renderer=new SoftwareRenderer();run(host);assert.equal(attempts,0);
   host.renderer=new WebGLRenderer();saver=true;run(host);assert.equal(attempts,0);
-  saver=false;run(host,true);run(host,false,true);run(host,false,false,'career');run(host,false,false,'ai',null);assert.equal(attempts,0);assert.equal(choices,0);
+  saver=false;run(host,true);run(host,false,true);run(host,false,false,'career');run(host,false,false,'ai',[]);assert.equal(attempts,0);assert.equal(choices,0);
   run(host);assert.equal(attempts,1);assert.equal(choices,1);
-  run(host,true);assert.equal(attempts,1);assert.equal(choices,1);
+  run(host,true);assert.equal(attempts,1);assert.equal(choices,1);run(host,false,false,'ai',[{id:CASUAL_WOMAN_TT_ID}],CASUAL_WOMAN_TT_ID);assert.equal(attempts,1);assert.equal(choices,1);
   assert.match(g,/const detailedReady = renderer\.current\?\.canOfferDetailedLocalAppearance\(\) === true/);
-  assert.match(g,/disabled=\{c\.id === DETAILED_TT_ID && !detailedReady\}/);
+  assert.match(g,/disabled=\{isDetailedTTId\(c\.id\) && !detailedReady\}/);
   assert.match(g,/' · High detail unavailable'/);
-  assert.match(r,/const wanted = detailedLocal && characters\[0\] === DETAILED_TT_ID && this\.canOfferDetailedLocalAppearance\(\)/);
+  assert.match(g,/aria-label="AI opponent"/);
+  assert.match(r,/characters\[0\]===DETAILED_TT_ID \? 0 : characters\[1\]===CASUAL_WOMAN_TT_ID \? 1 : -1/);
+  assert.match(r,/const wanted = detailedLocal && detailedSeat >= 0 && this\.canOfferDetailedLocalAppearance\(\)/);
   assert.match(r,/if \(!wanted && this\.detailedWanted\) this\.detailedLoader\?\.cancel\(\)/);
-  assert.match(r,/if \(characters\[0\] === DETAILED_TT_ID && detailedLocal && !wanted\) onDetailedUnavailable\?\.\(\)/);
+  assert.match(r,/if \(detailedSeat >= 0 && detailedLocal && !wanted\) onDetailedUnavailable\?\.\(\)/);
+});
+
+test('female exact GLB admitted once with the existing reservation and invalid IDs never fetch',async()=>{
+ const female=chosen.find(c=>c.id===CASUAL_WOMAN_TT_ID);
+ const source=await fs.readFile(new URL('../webapp/public'+female.url,import.meta.url));
+ globalThis.self=globalThis;globalThis.createImageBitmap=async()=>({width:1,height:1,close(){}});globalThis.ProgressEvent??=class{};
+ const {GLTFLoader}=await import('../webapp/node_modules/three/examples/jsm/loaders/GLTFLoader.js');
+ let fetches=0;
+ const loader=createDetailedLocalLoader({fetcher:async(url)=>{fetches++;assert.equal(url,female.url);return new Response(source,{headers:{'Content-Length':String(source.length)}})},parse:async buf=>(await new GLTFLoader().parseAsync(buf,'')).scene,discard:()=>{}});
+ assert.equal(await loader.load({...opts,id:'unknown'}),null);
+ assert.equal(fetches,0);
+ const model=await loader.load({...opts,id:CASUAL_WOMAN_TT_ID});assert.ok(model);
+ const mats=new Map();const meshes=[];model.traverse(o=>{if(o.isMesh){meshes.push([o,o.geometry,o.skeleton,o.morphTargetInfluences?.slice()]);for(const m of Array.isArray(o.material)?o.material:[o.material])mats.set(m.name,{m,map:m.map,normal:m.normalMap,side:m.side,opacity:m.opacity,transparent:m.transparent,depthWrite:m.depthWrite,alpha:m.alphaTest});}});
+ assert.equal(mats.size,8);assert.ok([...mats.values()].every(x=>x.transparent&&x.map));
+ assert.equal(correctCasualWomanDepth(model),true);
+ const opaque=['Human.body','Human.female_casualsuit02','Human.shoes02'],mask=['Human.low-poly','Human.teeth_base'];
+ for(const [name,previous] of mats){const {m}=previous;assert.equal(m.map,previous.map);assert.equal(m.normalMap,previous.normal);assert.equal(m.side,previous.side);assert.equal(m.opacity,previous.opacity);
+   if(opaque.includes(name)||mask.includes(name)){assert.equal(m.transparent,false);assert.equal(m.depthWrite,true);assert.equal(m.alphaTest,mask.includes(name)?.5:0);}
+   else{assert.equal(m.transparent,previous.transparent);assert.equal(m.depthWrite,previous.depthWrite);assert.equal(m.alphaTest,previous.alpha);}
+ }
+ for(const [o,g,sk,morph] of meshes){assert.equal(o.geometry,g);assert.equal(o.skeleton,sk);assert.deepEqual(o.morphTargetInfluences,morph);}
+ assert.equal(correctCasualWomanDepth(model),false); // changed receipt cannot apply twice
+
+ assert.equal(await loader.load({...opts,id:DETAILED_TT_ID}),null);
+ assert.equal(fetches,1);loader.cancel();
 });
