@@ -32,3 +32,15 @@
     min-height: 44px;
   }
 }
+
+/* Opt-in local badge dock: match Murlan's safe-area-aware left edge.
+   Narrow screens leave the central turn/result panel its existing space. */
+.seated-game-avatar--bottom-left {
+  left: calc(0.65rem + env(safe-area-inset-left, 0px));
+  bottom: calc(0.5rem + env(safe-area-inset-bottom, 0px));
+}
+@media (max-width: 520px) {
+  .seated-game-avatar--bottom-left {
+    bottom: calc(5.25rem + env(safe-area-inset-bottom, 0px));
+  }
+}

@@ -3358,7 +3358,7 @@ export default function SnakeAndLadder() {
             const label = `${name}${index === myPlayerIndex ? ' (you)' : ''}, ${finished ? 'finished' : player.position > 0 ? `tile ${player.position} of ${FINAL_TILE}` : 'at start'}${index === visibleTurn ? ', current turn' : ''}${disconnected ? ', reconnecting' : ''}`;
             return { ...player, index, name: index === myPlayerIndex ? 'You' : name, label };
           })}
-          anchors={seatAnchors} localIndex={myPlayerIndex} turn={visibleTurn}
+          anchors={seatAnchors} localIndex={myPlayerIndex} turn={visibleTurn} localAvatarPlacement="bottom-left"
           timerPct={Math.max(0, Math.min(1, timeLeft / TURN_TIME))}
           onPlayer={index => setPlayerPopup({ ...players[index], index, name: getPlayerName(index) })}
         />
