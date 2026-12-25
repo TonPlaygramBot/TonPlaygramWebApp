@@ -77,7 +77,6 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
     [loading, setLoading] = useState('Loading Tirana'),
     [difficulty, setDifficulty] = useState(initialDifficulty);
   const [session, setSession] = useState(0);
-  const [,refreshNeutralPreference]=useState(0);
   const [story,setStory]=useState(()=>storyPreview?readReturnPreview(storage()):readReturnPreview());
   const [storySaved,setStorySaved]=useState(true);
   const [friend,setFriend]=useState(()=>storyPreview?readMissingFriendPreview(storage(),story):null);
@@ -574,11 +573,12 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                       {runtime.current&&(()=>{
                          const humans=runtime.current.renderer.humans;
                          const detail=humans.neutralDetailStatus;
-                         return <div className="ts-graphics-control"><label>Detailed civilian <select aria-label="Detailed civilian appearance" value={detail.identity??''} disabled={detail.locked} onChange={e=>{if(humans.setNeutralDetailPreference(e.target.value||null))refreshNeutralPreference(v=>v+1);}}>
+                         return <div className="ts-graphics-control"><label>Detailed civilian <select aria-label="Detailed civilian appearance" value={view.settings.neutralDetailPreference??''} disabled={detail.stage==='unavailable'} onChange={e=>runtime.current?.setSettings({neutralDetailPreference:e.target.value||null})}>
                            <option value="">Automatic selection</option>{NEUTRAL_DETAIL_PROFILES.map(profile=><option key={profile.identity} value={profile.identity}>{neutralProfileLabel(profile.identity)}</option>)}
                          </select></label>
+                         {detail.identity&&['loading','waiting','mounted','failed'].includes(detail.stage)&&<small style={{display:'block'}}>Current reserved profile: {neutralProfileLabel(detail.identity)}</small>}
                          <small role="status" style={{display:"block"}}>{detail.stage==='unpinned'&&view.settings.quality!=='high'?'Select manual High graphics to enable this optional model.':neutralDetailStageText[detail.stage]} {view.paused&&'Resume play for civilian admission to continue.'}</small>
-                         <small style={{display:"block",marginTop:4}}>One profile and one ordinary civilian per session. Choice locks when a profile is reserved; start a new session to change it. Turi is unchanged.</small></div>;
+                         <small style={{display:"block",marginTop:4}}>{detail.locked?'The current profile stays reserved; your selection applies on the next visit when device storage is available.':'Choose before resuming play; the selection can be changed until a profile is reserved.'} One profile and one ordinary civilian per session. Turi is unchanged.{!view.storageOK&&' Device storage is unavailable; the next-visit choice may not be saved.'}</small></div>;
                        })()}
                        <p>{view.fps} FPS · {view.metrics.p95} ms frame time (95th percentile)</p>
                       <label>Blood traces <input type="checkbox" checked={view.settings.bloodEffects} onChange={e=>runtime.current?.setSettings({bloodEffects:e.target.checked})}/></label>
