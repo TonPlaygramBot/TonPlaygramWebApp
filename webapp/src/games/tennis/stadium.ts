@@ -99,44 +99,78 @@ function horizon() {
   canvas.width=2048;canvas.height=512;
   const g=canvas.getContext('2d');
   if(!g?.createLinearGradient)return;
-  const sky=g.createLinearGradient(0,0,0,384);
-  sky.addColorStop(0,'#151e45');
-  sky.addColorStop(.35,'#344f87');
-  sky.addColorStop(.58,'#9ba8d2');
-  sky.addColorStop(.74,'#ffbf9c');
-  sky.addColorStop(1,'#e4b49c');
+  // Original compact panoramic matte: layered blue-hour atmosphere,
+  // feathered cirrus/haze and distant architecture. All artwork is generated
+  // once in the existing 2048×512 canvas, with wrap-safe cloud edges.
+  const sky=g.createLinearGradient(0,0,0,420);
+  sky.addColorStop(0,'#14243f');
+  sky.addColorStop(.30,'#486580');
+  sky.addColorStop(.56,'#93a9b8');
+  sky.addColorStop(.74,'#d9c3b6');
+  sky.addColorStop(.91,'#e6b79d');
+  sky.addColorStop(1,'#a8a5ab');
   g.fillStyle=sky;g.fillRect(0,0,2048,512);
   let seed=24852;
   const random=()=>(seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296;
-  for(let i=0;i<84;i++){
-    const x=random()*2048,y=141+random()*129;
-    for(let c=0;c<13;c++){
-      g.beginPath();
-      g.ellipse(x+random()*134,y+(random()-.5)*7,random()*47,1+random()*3,.02,0,Math.PI*2);
-      g.fillStyle=c%3?'#d6d6f10d':'#ffdbbf14';g.fill();
+  const cloud=(x:number,y:number,rx:number,ry:number,color:string,alpha:number)=>{
+    // Radial cloud opacity feathered at both panorama ends.
+    for(const shift of [-2048,0,2048]){
+      if(x+shift+rx<0||x+shift-rx>2048)continue;
+      g.save();g.translate(x+shift,y);g.scale(rx,ry);
+      const falloff=g.createRadialGradient(0,0,0,0,0,1);
+      falloff.addColorStop(0,color);falloff.addColorStop(.48,color);
+      falloff.addColorStop(1,'#ffffff00');
+      g.globalAlpha=alpha;g.fillStyle=falloff;
+      g.fillRect(-1,-1,2,2);g.restore();
+    }
+  };
+  for(let band=0;band<5;band++){
+    const base=110+band*35;
+    for(let i=0;i<17;i++){
+      const x=random()*2048,y=base+random()*23-11,rx=45+random()*128,ry=2.8+random()*7;
+      cloud(x,y,rx,ry,band>2?'#efe2da':'#aeb9c9',.10+random()*.16);
+      cloud(x+rx*.08,y+ry*.58,rx*.83,ry*.54,'#62798f',.06+random()*.08);
+      cloud(x-rx*.24,y-ry*.45,rx*.51,ry*.42,'#e8d7cd',.02+random()*.10);
     }
   }
-  // All frequencies complete a full number of cycles across the seam.
+  // Layered ridgelines with atmospheric perspective, continuous at seam.
+  const ranges=[['#9b96a5','#bcb3b8'],['#778292','#a3a4aa'],['#536678','#86919b']];
   for(let layer=0;layer<3;layer++){
     g.beginPath();g.moveTo(0,512);
     for(let x=0;x<=2048;x++){
       const a=x*Math.PI/1024+layer*1.11;
-      const y=261+layer*30+26*Math.cos(5*a)+14*Math.sin(15*a)+
-        6*Math.cos(39*a)+2.4*Math.sin(153*a)+1.4*Math.cos(361*a);
+      const y=258+layer*30+22*Math.cos(5*a)+11*Math.sin(9*a)+6*Math.cos(17*a)+
+        2.8*Math.sin(31*a)+.9*Math.cos(73*a);
       g.lineTo(x,y);
     }
-    g.lineTo(2048,512);g.fillStyle=['#987f94','#646589','#414b6b'][layer];g.fill();
+    g.lineTo(2048,512);
+    const haze=g.createLinearGradient(0,225+layer*30,0,505);
+    haze.addColorStop(0,ranges[layer][0]);haze.addColorStop(1,ranges[layer][1]);
+    g.fillStyle=haze;g.fill();
   }
-  // Local skyline silhouettes and lit office windows. No per-frame drawing.
-  for(let x=0;x<2048;){
-    const w=Math.floor(5+random()*15),y=Math.floor(250+random()*69);
-    g.fillStyle=random()>.5?'#424765':'#383c5b';g.fillRect(x,y,w,99);
-    if(w>13) g.fillRect(x+2,y-3,w-6,3);
-    for(let v=y+3;v<332;v+=4)for(let u=x+1;u<x+w-1;u+=3){
-      if(random()<.37){g.fillStyle=random()<.5?'#fadbb2b5':'#a2b2db80';g.fillRect(u,v,1.6,1.2);}
+  // Distant original skyline: varying setbacks, stepped rooftop services,
+  // contrasting facade planes and sparse warm windows beneath atmospheric haze.
+  for(let layer=0;layer<2;layer++){
+    for(let x=0;x<2048;){
+      const w=Math.floor(7+random()*22),base=349+layer*24;
+      const y=Math.floor(279+random()*56-(layer?0:12));
+      const color=layer?'#3c4e61':'#657283',shade=layer?'#324257':'#586574';
+      const lit=layer?'#657080':'#89929b',depth=Math.max(1.5,w*.24);
+      g.fillStyle=color;g.fillRect(x,y,w,base-y);
+      g.fillStyle=shade;g.fillRect(x+w-depth,y,depth,base-y);
+      g.fillStyle=lit;g.fillRect(x,y,w-depth,1.2);
+      if(w>16){g.fillStyle=shade;g.fillRect(x+w*.27,y-2.5,w*.42,2.5);}
+      if(w>22){g.fillStyle=color;g.fillRect(x+w*.54,y-5,1.3,4);}
+      for(let v=y+4;v<base-2;v+=4.4)for(let u=x+1.9;u<x+w-depth-1;u+=3.8){
+        g.fillStyle=random()<.24?(random()<.72?'#e5c69caa':'#b5c7d599'):'#1c35402c';
+        g.fillRect(u,v,1.35,1.65);
+      }
+      x+=w+Math.floor(1+random()*4);
     }
-    x+=w+1;
   }
+  const mist=g.createLinearGradient(0,291,0,405);
+  mist.addColorStop(0,'#cfced000');mist.addColorStop(.5,'#c1c1c236');mist.addColorStop(1,'#a7b4bd73');
+  g.fillStyle=mist;g.fillRect(0,291,2048,221);
   const map=new THREE.CanvasTexture(canvas);
   map.colorSpace=THREE.SRGBColorSpace;
   const hills=new THREE.Mesh(stadiumSkyGeometry(),
@@ -217,11 +251,16 @@ export function buildStadium(parent: THREE.Group, low = false) {
   const material = (color: number, roughness = 0.85, metalness = 0) =>
     new THREE.MeshStandardMaterial({ color, roughness, metalness });
   const board=low ? null : matchBoard();
-  const concrete = material(0x8293ac),
-    steel = material(0x7086a5, 0.38, 0.6),
-    wall = material(0x0d2343),
+  const concrete = material(0x747b81, .94),
+    steel = material(0x60747a, 0.43, 0.52),
+    wall = material(0x102b36, .72),
     trim = material(0xe6e8d6),
     dark = material(0x121e36);
+  // High-detail pavilion finishes are opaque: no transparent overdraw,
+  // no environment fetch, no extra lights, and no changes to court geometry.
+  const champagne = material(0x9a805d,.48,.47);
+  const smokedGlass = new THREE.MeshStandardMaterial({color:0x385a62,roughness:.24,metalness:0,emissive:0x203b42,emissiveIntensity:.42});
+  const warmGlass = new THREE.MeshStandardMaterial({color:0x7a6752,roughness:.29,metalness:0,emissive:0x654822,emissiveIntensity:.48});
   const lamp = new THREE.MeshStandardMaterial({
     color: 0xf5f8ff, emissive: 0xd9edff, emissiveIntensity: 2.4, roughness: 0.3
   });
@@ -337,15 +376,25 @@ export function buildStadium(parent: THREE.Group, low = false) {
       box(root,width,.72,2.6,wall,0,3.62,5.6);
       box(root,width,.15,3,steel,0,4.03,5.6);
       box(root,width,2.65,.32,wall,0,5.37,6.4);
-      for(let x=-width/2+.48;x<width/2;x+=.95){
+      // Opaque tinted suite panels, each behind the existing mullion and
+      // spandrel. Their color variation represents softly lit rooms rather
+      // than an artificial bright reflection; no new lighting/shadow pass.
+      let bay=0;
+      for(let x=-width/2+.48;x<width/2;x+=.95,bay++){
         box(root,.085,2.65,.1,steel,x,5.37,5.28);
         box(root,.72,.075,.18,lamp,x,6.27,5.87);
         box(root,.84,.4,.2,steel,x,4.68,5.32);
+        const paneWidth=Math.min(.86,width/2-x-.06);
+        if(paneWidth>.14)box(root,paneWidth,1.51,.035,bay%7===2||bay%11===4?warmGlass:smokedGlass,
+          x+paneWidth/2+.044,5.65,5.39);
       }
+      box(root,width,.085,.18,champagne,0,6.43,5.23);
+      box(root,width,.075,.20,champagne,0,4.95,5.22);
       // Roof lip and lower ribs are sloped together. Keep both above the
       // camera cutaway plane so the near grandstand can still disappear.
       box(root,width+.4,.24,8.2,concrete,0,7.38,2.62).rotation.x=.115;
       box(root,width+.5,.55,.18,wall,0,7.68,-1.43);
+      box(root,width+.48,.055,.03,champagne,0,7.85,-1.535);
       box(root,width+.5,.06,.22,lamp,0,7.48,-1.48);
       for(let x=-width/2+.6;x<width/2;x+=2.8){
         box(root,.13,.21,8.1,steel,x,7.12,2.62).rotation.x=.115;
@@ -451,9 +500,14 @@ export function buildStadium(parent: THREE.Group, low = false) {
     for (const z of [-16, 16]) {
       box(stadium, .18, 10.5, .18, steel, x, 5.25, z);
       box(stadium, 2.72, 1.2, .36, dark, x, 10.54, z);
+      // LED lens faces are recessed into the existing dark head rather
+      // than glowing solid cubes. Keep the original 21 lamps per tower,
+      // head footprint, tower position and physical directional lights.
+      const inward = z < 0 ? 1 : -1;
+      if(!low)box(stadium,2.58,.07,.14,steel,x,9.97,z+inward*.16);
       for (let i = -3; i <= 3; i++)
         for (let j = -1; j <= 1; j++)
-          box(stadium,.31,.32,.42,lamp,x+i*.37,10.55+j*.37,z);
+          box(stadium,.31,.32,.035,lamp,x+i*.37,10.55+j*.37,z+inward*.192);
     }
   for(const enclosure of enclosures)batchStructure(enclosure,unitBox);
   batchStructure(stadium,unitBox);
