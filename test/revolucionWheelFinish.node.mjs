@@ -1,0 +1,22 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createFleetWheelFinish } from '../webapp/src/games/tiranastreets-november/revolucion/wheelFinish.mjs';
+test('wheel finish differentiates matte and metal without extra maps or vertex input', () => {
+  const finish = createFleetWheelFinish();
+  const shader = { fragmentShader: '#include <roughnessmap_fragment>\n#include <metalnessmap_fragment>' };
+  finish.onBeforeCompile(shader);
+  assert.equal(finish.vertexColors, true);
+  assert.equal(finish.map, null);
+  assert.equal(finish.roughnessMap, null);
+  assert.equal(finish.metalnessMap, null);
+  assert.equal(finish.customProgramCacheKey(), 'fleet-wheel-finish-v1');
+  assert.match(shader.fragmentShader, /dot\(vColor\.rgb, vec3/);
+  assert.match(shader.fragmentShader, /roughnessFactor = mix\(0\.86, 0\.46, fleetWheelMetal\)/);
+  assert.match(shader.fragmentShader, /metalnessFactor = mix\(0\.02, 0\.34, fleetWheelMetal\)/);
+  assert.equal((shader.fragmentShader.match(/float fleetWheelMetal/g) || []).length, 1);
+  assert.ok(shader.fragmentShader.indexOf('float fleetWheelMetal') < shader.fragmentShader.indexOf('metalnessFactor = mix'));
+  let disposed = 0;
+  finish.addEventListener('dispose', () => disposed++);
+  finish.dispose();
+  assert.equal(disposed, 1);
+});
