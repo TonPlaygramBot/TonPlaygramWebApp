@@ -82,7 +82,7 @@ export function installTonPlayGramArena(scene,renderer,options={}) {
   const seatUnit=unitsPerMetre/scale;
   const readout=options.readout;
   const floorResolution=arenaFloorResolution(renderer,game,options.floorPreset);
-  const bowl=build(T,game,group,footprint,seatUnit,typeof readout==='function',floorResolution);
+  const bowl=build(T,game,group,footprint,seatUnit,typeof readout==='function',floorResolution,floorResolution===2048&&options.floorPreset==='uhd120');
   const crowd=createArenaSpectators(T,bowl.seats,seatUnit,1,bowl.celebration,bowl.eyeLimit);
   group.add(crowd.group);
   group.userData.spectators=bowl.seats.length;

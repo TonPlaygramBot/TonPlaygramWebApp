@@ -6,18 +6,18 @@ class Canvas {
  getContext(){return this.ctx}
 }
 class Texture extends EventTarget{
- constructor(image){super();this.image=image;this.userData={}}
- dispose(){this.dispatchEvent(new Event('dispose'))}
+ constructor(image){super();this.image=image;this.userData={};this.disposals=0}
+ dispose(){this.disposals++;this.dispatchEvent(new Event('dispose'))}
 }
 class FakeImage extends EventTarget{
  static all=[];
  constructor(){super();this.naturalWidth=this.naturalHeight=0;FakeImage.all.push(this)}
  set src(v){this.url=v}
- load(){this.naturalWidth=this.naturalHeight=512;this.dispatchEvent(new Event('load'));this.onload?.()}
+ load(size=512){this.naturalWidth=this.naturalHeight=size;this.dispatchEvent(new Event('load'));this.onload?.()}
  fail(){this.dispatchEvent(new Event('error'));this.onerror?.()}
 }
 globalThis.document={createElement:()=>new Canvas()};globalThis.Image=FakeImage;
-const T={CanvasTexture:Texture,SRGBColorSpace:'srgb'};
+const T={Texture,CanvasTexture:Texture,SRGBColorSpace:'srgb',RepeatWrapping:'repeat',LinearMipmapLinearFilter:'mips'};
 const scan=()=>FakeImage.all.findLast(i=>i.url?.includes('woodfloor070'));
 function create(name){FakeImage.all=[];return floorMap(T,name,[1.42,2.84])}
 test('each billiards host keeps a full fallback then replaces one existing atlas exactly once',()=>{
@@ -42,4 +42,29 @@ test('high res fallback and scanned source keep immutable 2048 dimensions, one s
  for(const game of ['Pool Royale','Snooker Royal']){
   FakeImage.all=[];const t=floorMap(T,game,[1.42,2.84],2048),old=t.image,im=scan();assert.equal(old.width,2048);assert.equal(old.height,2048);im.load();assert.equal(t.image.width,2048);assert.equal(t.image.height,2048);assert.equal(t.image.calls.filter(a=>a[0]===im).length,16);releaseArenaTexture(t);t.dispose();}
  FakeImage.all=[];const t=floorMap(T,'Chess Battle Royal',[1,1],2048);assert.equal(t.image.width,1024);assert.equal(scan(),undefined);t.dispose();
+});
+
+test('Ultra native repeat detail activates only after both verified dimensions load; fallback always remains complete',()=>{
+ const high=()=>FakeImage.all.findLast(i=>i.url?.includes('color-1024-q92'));
+ for(const game of ['Pool Royale','Snooker Royal'])for(const size of [1024,2048])for(const requested of [false,true]){
+  FakeImage.all=[];const t=floorMap(T,game,[1.42,2.84],size,requested),detail=t.userData.floorRepeatDetail;
+  assert.equal(Boolean(detail),size===2048&&requested);assert.equal(high(),undefined);
+  scan().load();const fallback=t.image;
+  if(!detail){assert.equal(high(),undefined);t.dispose();continue;}
+  assert.equal(detail.enabled.value,0);assert.equal(detail.texture.value,t);
+  high().load(1024);assert.equal(t.userData.floorNativeRepeatApplied,true);
+  assert.notEqual(t.image,fallback);assert.equal(t.image.width,2048);assert.equal(t.image.height,2048);
+  const tile=detail.texture.value;assert.equal(detail.enabled.value,1);assert.equal(tile.wrapS,'repeat');assert.equal(tile.wrapT,'repeat');
+  releaseArenaTexture(t);releaseArenaTexture(tile);assert.equal(tile.disposals,1); // GL re-upload, not final retirement
+  t.dispose();assert.equal(tile.disposals,2);
+ }
+});
+test('Ultra tile failure, bad size and final disposal cannot overwrite 2K fallback or leak tile',()=>{
+ for(const mode of ['failure','wrong','disposed','context']) {
+  FakeImage.all=[];const t=floorMap(T,'Pool Royale',[1,2],2048,true);scan().load();const fallback=t.image,detail=t.userData.floorRepeatDetail;
+  const high=FakeImage.all.findLast(i=>i.url?.includes('color-1024-q92'));assert.ok(high);
+  if(mode==='failure')high.fail();else if(mode==='wrong')high.load(512);else if(mode==='disposed'){t.dispose();high.load(1024);}else{releaseArenaTexture(t);high.load(1024);}
+  if(mode==='context'){assert.equal(detail.enabled.value,1);assert.notEqual(t.image,fallback);t.dispose();}
+  else {assert.equal(detail.enabled.value,0);assert.equal(t.image,fallback);assert.equal(detail.texture.value,t);t.dispose();}
+ }
 });
