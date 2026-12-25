@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import {buildEtcRoofSign} from './EtcRoofSign';
 import {WORLD} from '../tiranastreets/shared/world.mjs';
 import {groundHeight} from '../tirana-east/terrainCore.mjs';
 import {polygonContains} from '../tiranastreets/shared/architecture.mjs';
@@ -59,20 +60,7 @@ function makeBridge(road: NonNullable<ReturnType<typeof findEtcWalkBridge>>, off
 }
 
 function makeEtcText(site: NonNullable<ReturnType<typeof etcRoofText>>) {
-  const root = new T.Group(), letters: Part = [], supports: Part = [];
-  const t = 0.23, h = 1.7, w = 1.1, spacing = 1.46, centre = 1.14;
-  const add = (x: number,y: number,ww: number,hh: number) => box(letters,x,centre+y,0.14,ww,hh,0.25);
-  for (const offset of [-spacing,spacing]) {
-    add(offset-w/2+t/2,0,t,h);
-    for (const sign of [-1,1]) add(offset+t/2,sign*(h-t)/2,w-t,t);
-  }
-  add(-spacing+t/2,0,w-t-0.16,t);
-  add(0,(h-t)/2,w,t);
-  add(0,-t/2,t,h-t);
-  for (const x of [-1.50,0,1.50]) box(supports,x,0.22,-0.02,0.12,0.44,0.45);
-  box(supports,0,0.37,-0.03,4.18,0.12,0.18);
-  batch(root,letters,new T.MeshStandardMaterial({color:0xe8e0d5,roughness:0.36,metalness:0.12,emissive:0xa35639,emissiveIntensity:0.22}));
-  batch(root,supports,material(0x323c41));
+  const root = buildEtcRoofSign();
   root.position.set(site.x,site.roof+groundHeight(site.x,site.z),site.z);
   root.rotation.y = site.yaw;
   root.name = 'Galeria ETC · roof identifier';
