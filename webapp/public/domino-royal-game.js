@@ -6293,8 +6293,9 @@ const SHARED_DOMINO_PIP_GEOMETRY = new THREE.SphereGeometry(
   DOMINO_PIP_SEGMENTS,
   DOMINO_PIP_SEGMENTS
 );
+const SHARED_DOMINO_BODY_GEOMETRY = new RoundedBoxGeometry(1, 2, 0.22, DOMINO_BODY_SEGMENTS, 0.06);
 const dominoPipRingGeometryCache = new Map();
-const sharedDominoGeometry = new Set([SHARED_DOMINO_PIP_GEOMETRY]);
+const sharedDominoGeometry = new Set([SHARED_DOMINO_PIP_GEOMETRY, SHARED_DOMINO_BODY_GEOMETRY]);
 
 function getDominoPipRingGeometry(innerRadius, outerRadius) {
   const inner = Number(innerRadius.toFixed(4));
@@ -8532,7 +8533,7 @@ function makeDomino(
   const group = new THREE.Group();
 
   // Body EXACTLY as in your code
-  const bodyGeo = new RoundedBoxGeometry(1, 2, 0.22, DOMINO_BODY_SEGMENTS, 0.06);
+  const bodyGeo = SHARED_DOMINO_BODY_GEOMETRY;
   const bodyMaterial = porcelainMat.clone();
   bodyMaterial.envMapIntensity = porcelainMat.envMapIntensity;
   const body = new THREE.Mesh(bodyGeo, bodyMaterial);
