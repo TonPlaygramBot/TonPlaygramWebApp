@@ -8,6 +8,31 @@ import {fixtureContact,type PavingSource} from '../tirana-neighbourhood/raisedPa
 import {groundHeight} from '../tirana-east/terrainCore.mjs';
 import {localLampStrength,urbanLightLevel,URBAN_NIGHT_LAMPS as night} from './urbanLightingCore.mjs';
 
+export function finishStreetLampLens(material:T.MeshStandardMaterial) {
+ material.onBeforeCompile=shader=>{
+  shader.vertexShader=shader.vertexShader
+   .replace('#include <common>','#include <common>\nvarying vec2 vLampLensUV; varying float vLampLensFace;')
+   .replace('#include <begin_vertex>','#include <begin_vertex>\nvLampLensUV=uv; vLampLensFace=step(.5,-normal.y);');
+  shader.fragmentShader=shader.fragmentShader
+   .replace('#include <common>','#include <common>\nvarying vec2 vLampLensUV; varying float vLampLensFace;')
+   .replace('#include <color_fragment>',`#include <color_fragment>
+    vec2 lampCell=vLampLensUV*vec2(6.,3.);
+    vec2 lampPixel=fwidth(lampCell);
+    float lampFootprint=max(lampPixel.x,lampPixel.y);
+    float lampDetail=vLampLensFace*(1.-smoothstep(.12,.48,lampFootprint));
+    float lampAA=clamp(lampFootprint*.55,.003,.24);
+    float lampRadius=length(fract(lampCell)-.5);
+    float lampOptic=1.-smoothstep(.38-lampAA,.38+lampAA,lampRadius);
+    float lampCore=1.-smoothstep(.25-lampAA,.25+lampAA,lampRadius);
+    vec3 lampTint=mix(vec3(.55,.64,.68),vec3(.92,.99,1.02),lampOptic);
+    lampTint+=vec3(.11,.075,.035)*lampCore;
+    diffuseColor.rgb*=mix(vec3(1.),lampTint,lampDetail);`)
+   .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
+    totalEmissiveRadiance *= 1.+lampDetail*(.32*lampCore-.063);`);
+ };
+ material.customProgramCacheKey=()=>'tirana-streetlamp-lens-v1';
+}
+
 // Two reusable close-up kits. All parts share a single metal material.
 // Head coordinates are relative to the existing pole top and bulb centre.
 function lampMetalwork(base:boolean) {
@@ -157,6 +182,7 @@ export class UrbanLighting {
   this.near=nearbyIndex(blocked?LAMPS.filter(p=>!blocked(p.x,p.z,.15)):LAMPS);
   this.group.name='Tirana:street-and-business-lighting';
   this.group.userData={lampCount:LAMPS.length,placement:'Map nodes first; estimated road lighting retained where not mapped',maxLocalLights:10};
+  finishStreetLampLens(this.bulb);
   this.bulb.userData.environmentLight='street';this.bulb.userData.nightIntensity=3.2;
   this.collars.name='Lamp pedestals';this.curvedArms.name='Curved LED street arms';
   this.collars.receiveShadow=true;this.curvedArms.receiveShadow=true;
