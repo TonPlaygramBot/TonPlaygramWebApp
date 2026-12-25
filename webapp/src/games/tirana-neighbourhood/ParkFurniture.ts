@@ -5,7 +5,7 @@ import type {StreetDetailOptions} from '../tirana-street-detail/StreetDetailLaye
 import {nearbyIndex} from '../tirana-street-life/streetModels.mjs';
 import type {PavingSource} from './raisedPaving';
 import {BenchSupport} from './BenchSupport';
-import {benchDepth,benchSurface} from './BenchSurface';
+import {BENCH_SCAN_URL,benchDepth,benchSurface} from './BenchSurface';
 import {BENCHES} from './benchSites.mjs';
 import {benchKit,BENCH_FINISHES,BENCH_WIDTH} from './BenchKits';
 
@@ -44,6 +44,9 @@ export class ParkFurniture {
   private originZ=Infinity;
   private candidates:{bench:Bench;distance:number;support?:BenchSupport}[]=[];
   private material=benchSurface();
+  private scannedMaterial?:T.MeshStandardMaterial;
+  private scanTexture?:T.Texture;
+  private scanAttempted=false;
   private depth=benchDepth();
   private paving?:PavingSource;
   private dead=false;
@@ -59,10 +62,38 @@ export class ParkFurniture {
     this.group.userData={sites:eligible.length,source:'OpenStreetMap contributors',orientation:'Fitted to rows and adjacent paths'};
   }
 
+  private displayMaterial(style:number,battery:boolean){
+    // Stone remains exactly procedural; only existing timber/metal seats
+    // receive the source scans, and battery mode keeps the original shader.
+    return !battery&&(style<2||style>=4)&&this.scannedMaterial
+      ? this.scannedMaterial : this.material;
+  }
+
+  private refreshMaterials(battery:boolean){
+    for(const [style,{mesh}] of this.batches)mesh.material=this.displayMaterial(style,battery);
+  }
+
+  private maybeScan(){
+    if(this.scanAttempted||this.dead||typeof Image==='undefined')return;
+    this.scanAttempted=true;
+    void new T.TextureLoader().loadAsync(BENCH_SCAN_URL).then(texture=>{
+      if(this.dead){texture.dispose();return;}
+      texture.colorSpace=T.NoColorSpace;
+      texture.wrapS=texture.wrapT=T.RepeatWrapping;
+      texture.minFilter=T.LinearMipmapLinearFilter;
+      texture.magFilter=T.LinearFilter;
+      texture.anisotropy=2;
+      texture.needsUpdate=true;
+      this.scanTexture=texture;
+      this.scannedMaterial=benchSurface(texture);
+      this.refreshMaterials(!!this.lastBattery);
+    }).catch(()=>{/* Retain original procedural mats on offline/error. */});
+  }
+
   private kit(style:number){
     const existing=this.batches.get(style);
     if(existing)return existing;
-    const mesh=new T.InstancedMesh(benchKit(style),this.material,48);
+    const mesh=new T.InstancedMesh(benchKit(style),this.displayMaterial(style,!!this.lastBattery),48);
     mesh.name='Mapped bench · '+BENCH_FINISHES[style];
     mesh.count=0;mesh.frustumCulled=false;mesh.receiveShadow=true;
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
@@ -124,7 +155,9 @@ export class ParkFurniture {
       this.originX=x;this.originZ=z;
       this.candidates=this.near(viewer,radius+padding,sites.length).map(bench=>({bench,distance:0}));
     }
+    const batteryChanged=this.lastBattery!==battery;
     this.lastX=x;this.lastZ=z;this.lastBattery=battery;
+    if(batteryChanged)this.refreshMaterials(battery);
     if(!stationary)for(const row of this.candidates)row.distance=Math.hypot(row.bench.x-x,row.bench.z-z);
     // The spatial query already sorted a freshly loaded circle.
     if(!refresh&&!stationary)this.candidates.sort((a,b)=>a.distance-b.distance||a.bench.order-b.bench.order);
@@ -133,6 +166,7 @@ export class ParkFurniture {
     for(let i=0;i<limit&&i<this.candidates.length;i++){
       const {bench:p,distance}=this.candidates[i];
       if(distance>=radius)break;
+      if(!battery&&distance<16&&(p.style<2||p.style>=4))this.maybeScan();
       const fit=this.candidates[i].support??=new BenchSupport(p);
       fit.sample(this.paving);
       this.kit(p.style).selected.set(p,fit);
@@ -152,6 +186,8 @@ export class ParkFurniture {
     this.dead=true;
     for(const {mesh} of this.batches.values()){mesh.geometry.dispose();mesh.dispose();}
     this.material.dispose();this.depth.dispose();
+    this.scannedMaterial?.dispose();this.scanTexture?.dispose();
+    this.scannedMaterial=undefined;this.scanTexture=undefined;
     this.candidates.length=0;this.seats.length=0;
     this.batches.clear();this.group.clear();this.group.removeFromParent();
   }

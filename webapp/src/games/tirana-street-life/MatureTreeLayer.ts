@@ -1,3 +1,4 @@
+import {decodeTreeBarkScan} from './treeBarkScan.mjs';
 import {CrownFoliage,softenCanopySun,canopyTint,foldLeafCards,lightLeafCards} from './CrownFoliage';
 import {keepSquareTree} from '../tirana-environment/publicRealmCore.mjs';
 import {withKavajeCanopy} from './kavajeCanopy.mjs';
@@ -360,6 +361,7 @@ function treeWood(height:number,centres:number[][],detail:boolean){
 // species and their detail levels, mipmapped to avoid grain shimmer in motion.
 function barkGrain(){
  const width=64,height=128,bytes=new Uint8Array(width*height*4);
+ const measured=decodeTreeBarkScan();
  // Elongated, peeling plates with broken narrow seams. Each octave wraps
  // both ways so the texture meets at the trunk UV seam and up the limbs.
  const seed=Float32Array.from({length:256},(_,i)=>hash(i));
@@ -382,8 +384,11 @@ function barkGrain(){
   const crack=Math.max(0,1-16*Math.abs(edge));
   const rim=Math.max(0,1-15*Math.abs(edge-.08));
   const fissure=Math.pow(Math.max(0,1-13*Math.abs(fibre-.45)),2);
+  // Relative measured bark grain adds real irregularity without replacing
+  // the shared generic tree hue, plate pattern or repeat scale.
+  const photo=(measured[3*(y*width+x)]-128)/127;
   const shade=T.MathUtils.clamp(.665+.20*plate+.11*grain+.105*rim-.23*crack
-    +.14*(longGrain-.5)-.21*fissure+.075*(hash(y*width+x)-.5),.2,1);
+    +.14*(longGrain-.5)-.21*fissure+.040*(hash(y*width+x)-.5)+.25*photo,.2,1);
   const i=4*(y*width+x);
   bytes[i]=Math.round(255*shade);bytes[i+1]=Math.round((225+28*chip)*shade);
   bytes[i+2]=Math.round((192+46*chip)*shade);bytes[i+3]=255;
@@ -400,15 +405,23 @@ function barkGrain(){
 function barkSurfaceNormal(source:T.DataTexture){
  const {data,width,height}=source.image;
  const texels=new Uint8Array(width*height*4);
+ const measured=decodeTreeBarkScan();
  const red=(x:number,y:number)=>data[4*(((y+height)%height)*width+(x+width)%width)]/255;
  for(let y=0;y<height;y++)for(let x=0;x<width;x++){
   // The bark's longitudinal ridges are more pronounced across than along
   // the fibre. Central differences explicitly include the wrapped seam.
   const dx=(red(x+1,y)-red(x-1,y))*2.1,dy=(red(x,y+1)-red(x,y-1))*1.35;
   const inv=1/Math.hypot(dx,dy,1),i=4*(y*width+x);
-  texels[i]=Math.round(127.5*(1-dx*inv));
-  texels[i+1]=Math.round(127.5*(1-dy*inv));
-  texels[i+2]=Math.round(127.5*(1+inv));texels[i+3]=255;
+  // Blend the correctly oriented, feathered OpenGL source tangent XY into
+  // the existing normal height response; normalize to the same +Z hemisphere.
+  const j=3*(y*width+x);
+  const nx=(measured[j+1]-128)/127,ny=(measured[j+2]-128)/127;
+  const nz=Math.sqrt(Math.max(0,1-nx*nx-ny*ny));
+  const mx=-dx*inv*.58+nx*.42,my=-dy*inv*.58+ny*.42,mz=inv*.58+nz*.42;
+  const norm=1/Math.hypot(mx,my,mz);
+  texels[i]=Math.round(127.5*(1+mx*norm));
+  texels[i+1]=Math.round(127.5*(1+my*norm));
+  texels[i+2]=Math.round(127.5*(1+mz*norm));texels[i+3]=255;
  }
  const texture=new T.DataTexture(texels,width,height);
  texture.wrapS=texture.wrapT=T.RepeatWrapping;

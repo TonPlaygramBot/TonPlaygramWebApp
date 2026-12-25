@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {installTerracottaRoofPhoto} from './terracottaRoofPhoto';
 import {roofFitting,appendGlazing} from './yardRoofGlazing.mjs';
 import {hipCentre} from './yardRoofForms.mjs';
 import {groundHeight} from '../tirana-east/terrainCore.mjs';
@@ -157,7 +158,7 @@ function appendVent(a:number[],b:number[],peak:number[],seed:number,x0:number,z0
 
 /** Local metre UVs keep individual clay tiles at a consistent scale. */
 export function roofGeometry(sites:RoofSite[],x0:number,z0:number,near=false) {
-  const points:number[]=[],uv:number[]=[],colors:number[]=[];
+  const points:number[]=[],uv:number[]=[],colors:number[]=[],slopeVertices:number[]=[];
   const c=new T.Color();
   for (const [b,seed,gate] of sites) {
     const roof=yardRoofFor(b,seed,gate);
@@ -191,6 +192,7 @@ export function roofGeometry(sites:RoofSite[],x0:number,z0:number,near=false) {
         const shade=(p===a||p===f) ? .85 : 1.12;
         points.push(p[0]-x0,p[1],p[2]-z0);
         uv.push(u/1.84,Math.hypot(h,p[1]-a[1])/2.48);
+        slopeVertices.push(points.length/3-1);
         colors.push(c.r*shade,c.g*shade,c.b*shade);
       };
       const triangle=(p:number[],q:number[],r:number[])=>{
@@ -267,11 +269,14 @@ export function roofGeometry(sites:RoofSite[],x0:number,z0:number,near=false) {
   geo.setAttribute('position',new T.Float32BufferAttribute(points,3));
   geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
   geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+  const slopeMask=new Uint8Array(points.length/3);
+  for(const vertex of slopeVertices)slopeMask[vertex]=1;
+  geo.setAttribute('terracottaSlope',new T.Uint8BufferAttribute(slopeMask,1));
   geo.computeVertexNormals();
   return geo;
 }
 
-export function terracotta() {
+export function terracotta(loadPhoto=true) {
   const edge=128;
   const pixels=new Uint8Array(edge*edge*4);
   for (let y=0;y<edge;y++) for (let x=0;x<edge;x++) {
@@ -296,5 +301,6 @@ export function terracotta() {
   map.minFilter=T.LinearMipmapLinearFilter;
   map.magFilter=T.LinearFilter;
   map.generateMipmaps=map.needsUpdate=true;
-  return new T.MeshStandardMaterial({map,bumpMap:map,bumpScale:.012,roughness:.91,vertexColors:true});
+  const material=new T.MeshStandardMaterial({map,bumpMap:map,bumpScale:.012,roughness:.91,vertexColors:true});
+  return loadPhoto?installTerracottaRoofPhoto(material):material;
 }

@@ -36,13 +36,17 @@ export function finishStreetLampLens(material:T.MeshStandardMaterial) {
 // Two reusable close-up kits. All parts share a single metal material.
 // Head coordinates are relative to the existing pole top and bulb centre.
 function lampMetalwork(base:boolean) {
- const positions:number[]=[],normals:number[]=[],colours:number[]=[],indices:number[]=[];
+ const positions:number[]=[],normals:number[]=[],colours:number[]=[],uvs:number[]=[],indices:number[]=[];
  function add(g:T.BufferGeometry,tint:number){
-  const p=g.getAttribute('position'),n=g.getAttribute('normal'),c=new T.Color(tint);
+  const p=g.getAttribute('position'),n=g.getAttribute('normal'),uv=g.getAttribute('uv'),c=new T.Color(tint);
+  g.computeBoundingBox();
+  const size=g.boundingBox!.getSize(new T.Vector3()),center=g.boundingBox!.getCenter(new T.Vector3());
+  const scale=.4+Math.max(size.x,size.y,size.z)/.55;
   const start=positions.length/3;
   for(let i=0;i<p.count;i++){
    positions.push(p.getX(i),p.getY(i),p.getZ(i));
    normals.push(n.getX(i),n.getY(i),n.getZ(i));
+   uvs.push(uv.getX(i)*scale+center.x,uv.getY(i)*scale+center.y);
    const light=.9+n.getY(i)*.1;
    colours.push(c.r*light,c.g*light,c.b*light);
   }
@@ -89,10 +93,12 @@ function lampMetalwork(base:boolean) {
  geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
  geometry.setAttribute('normal',new T.Float32BufferAttribute(normals,3));
  geometry.setAttribute('color',new T.Float32BufferAttribute(colours,3));
+ geometry.setAttribute('uv',new T.Float32BufferAttribute(uvs,2));
  geometry.setIndex(indices);
  return geometry;
 }
 
+import {finishStreetLampPaint} from './streetLampPaintScan';
 import {AerialStreetLights} from './AerialStreetLights';
 
 type Lamp=(typeof LAMPS)[number];
@@ -154,6 +160,7 @@ export class UrbanLighting {
  private poles=new T.InstancedMesh(this.unit,this.steel,560);
  private bulbs=new T.InstancedMesh(this.unit,this.bulb,280);
  private trimMetal=new T.MeshStandardMaterial({vertexColors:true,metalness:.5,roughness:.47});
+ private trimScan=finishStreetLampPaint(this.trimMetal);
  private collars=new T.InstancedMesh(lampMetalwork(true),this.trimMetal,32);
  private curvedArms=new T.InstancedMesh(lampMetalwork(false),this.trimMetal,32);
  private crownSteel=new T.MeshStandardMaterial({color:0x9aa5a8,metalness:.68,roughness:.42});
@@ -326,7 +333,7 @@ export class UrbanLighting {
   this.heights.clear();this.emitters.length=0;this.mounted.length=0;this.paving=undefined;
   for(const batch of [this.stems,this.bases,this.closeArms,this.farArms,this.crowns])batch.clear();
   for(const mesh of [this.collars,this.curvedArms,this.shafts,this.poles,this.bulbs,this.crownShafts,this.crownArms,this.crownHeads,this.crownBulbs])mesh.dispose();
-  this.curvedArms.geometry.dispose();this.collars.geometry.dispose();this.trimMetal.dispose();this.crownHeads.geometry.dispose();this.crownSteel.dispose();
+  this.curvedArms.geometry.dispose();this.collars.geometry.dispose();this.trimScan.dispose();this.trimMetal.dispose();this.crownHeads.geometry.dispose();this.crownSteel.dispose();
   this.unit.dispose();this.tapered.dispose();this.steel.dispose();this.bulb.dispose();this.group.removeFromParent();this.group.clear();
  }
 }
