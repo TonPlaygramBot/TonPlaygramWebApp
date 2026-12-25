@@ -63,6 +63,7 @@ const withinBudget = c => c.bytes <= ARENA_CIVILIAN_LIMITS.bytes &&
 // validation receipt today. Never reinterpret walk proof as player/seat proof.
 // Hosts can extend this code-owned table only after their actual validation.
 const ADMISSIONS = Object.freeze([
+  Object.freeze({slug:'texasholdem',role:'board-local-opponent',id:'neutral-detail-male-v1',sha256:'ab894360132bf7eccfec4b2471242a8080cf91b14e0ec1bbcdbe542751061dc0'}),
   ...ARENA_CIVILIAN_CHARACTERS.map(c=>Object.freeze({
     slug:'tiranastreets', role:'neutral-city-npc', id:c.id, sha256:c.sha256
   })),
