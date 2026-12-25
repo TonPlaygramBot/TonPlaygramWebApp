@@ -130,7 +130,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
   const panelScanReady={value:0};
   const oldCompile = material.onBeforeCompile;
   const oldKey = material.customProgramCacheKey;
-  material.customProgramCacheKey = () => oldKey.call(material) + (modeledGlass?':civilian-facade-response-bays-v26:':':civilian-facade-response-bays-v25:') + Number(reviewedPaintResponse) + ':' + modeledGlass + (reviewedPaintResponse?':ordinary-upper-trim-v1':'') + (coatingSupported?':licensed-coating-macro-v1':'')+':ordinary-plinth-scan-v1:ordinary-fired-scan-v1:ordinary-panel-scan-v1:ordinary-brick-face-v1';
+  material.customProgramCacheKey = () => oldKey.call(material) + (modeledGlass?':civilian-facade-response-bays-v26:':':civilian-facade-response-bays-v25:') + Number(reviewedPaintResponse) + ':' + modeledGlass + (reviewedPaintResponse?':ordinary-upper-trim-v1':'') + (coatingSupported?':licensed-coating-macro-v1':'')+':ordinary-plinth-scan-v1:ordinary-fired-scan-v1:ordinary-panel-scan-v1:ordinary-brick-face-v1:ordinary-office-concrete-v1';
   material.onBeforeCompile = (shader, renderer) => {
     const ordinaryCoatingMacro=coatingSupported;
     const upperReliefSource=ordinaryCoatingMacro?upperWallReliefGLSL
@@ -155,7 +155,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
     shader.uniforms.cityOrdinaryPanelReady=panelScanReady;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float cityFacadeClass;\nattribute vec4 cityWindow;\nvarying vec4 vCityFacade;\nvarying vec4 vCityWindow;\nvarying vec2 vCityWindowSize;\nvarying float vCityWallWeather;\nvarying float vCityPlasterMode;')
-      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvCityFacade = vec4(uv, mod(cityFacadeClass,16.), step(2.5,cityWindow.y * 128.)+2.*mod(floor(cityFacadeClass/16.),4.));\nvCityWallWeather = mod(cityFacadeClass,16.)==9. || mod(cityFacadeClass,16.)==1. ? 0. : step(63.5,cityFacadeClass);\nvCityPlasterMode = floor(cityFacadeClass/64.);\nfloat cityMeta = floor(cityWindow.z*65535.+.5);\nvCityWindow = vec4(cityWindow.xy * vec2(24.,128.) - vec2(0.,2.),floor(cityMeta/512.),mod(cityMeta,512.));\nfloat baySize = floor(cityWindow.w * 65535. + .5);\nvCityWindowSize = vec2(floor(baySize / 256.), mod(baySize, 256.)) / 510.;');
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvCityFacade = vec4(uv, mod(cityFacadeClass,16.), step(2.5,cityWindow.y * 128.)+2.*mod(floor(cityFacadeClass/16.),4.));\nvCityWallWeather = mod(cityFacadeClass,16.)==9. || mod(cityFacadeClass,16.)==1. ? 0. : step(63.5,cityFacadeClass)*(mod(cityFacadeClass,16.)==5. ? 0. : 1.);\nvCityPlasterMode = floor(cityFacadeClass/64.);\nfloat cityMeta = floor(cityWindow.z*65535.+.5);\nvCityWindow = vec4(cityWindow.xy * vec2(24.,128.) - vec2(0.,2.),floor(cityMeta/512.),mod(cityMeta,512.));\nfloat baySize = floor(cityWindow.w * 65535. + .5);\nvCityWindowSize = vec2(floor(baySize / 256.), mod(baySize, 256.)) / 510.;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform sampler2D cityFacadeAtlas;\nuniform float cityFacadeAtlasReady;\nuniform sampler2D cityFacadeResponse;\nuniform float cityFacadeResponseReady;\nuniform sampler2D cityOrdinaryPlasterColor;\nuniform sampler2D cityOrdinaryPlasterResponse;\nuniform float cityOrdinaryPlasterReady;\nuniform float cityOrdinaryPlasterAtlasHeight;\nuniform float cityOrdinaryPlinthReady;\nuniform float cityOrdinaryFiredReady;\nuniform float cityOrdinaryPanelReady;\nvarying vec4 vCityFacade;\nvarying vec4 vCityWindow;\nvarying vec2 vCityWindowSize;\nvarying float vCityWallWeather;\nvarying float vCityPlasterMode;\n' + (modeledGlass ? '#define TIRANA_STREET_GLASS\n' : '') + (ordinaryCoatingMacro?'uniform float cityOrdinaryCoatingEnabled;\n':'') + upperPaneGLSL + lowRiseReliefGLSL + upperReliefSource + officeUpperReliefGLSL + (reviewedPaintResponse?ordinaryUpperWallHeightGLSL:""))
       .replace('#include <map_fragment>', `
@@ -420,6 +420,37 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
             if(abs(sourceFinish-5.)<.5 && vCityFacade.w>3.5 && finish>=160. && finish<192.) {
               vec3 office=officeUpperRelief(diffuseColor.rgb,vCityWindow.xy,vCityWindowSize,aa,mod(finish,16.));
               diffuseColor.rgb = mix(diffuseColor.rgb,office,closeDetail*(1.-coverage));
+              if(cityOrdinaryPanelReady>.5 && abs(vCityPlasterMode-1.)<.5 && !roomsOn && !entryFace){
+                // This spare mode is assigned only by the existing strict
+                // anonymous ordinary-office owner gate. Sample the same
+                // verified CC0 cement scan used by the sage panel, but at
+                // actual metre-scale repeat, without replacing office paint.
+                vec2 officeCell=fract(vCityWindow.xy)-.5;
+                vec2 outside=abs(officeCell)-vCityWindowSize;
+                float clearance=max(outside.x,outside.y);
+                float away=smoothstep(.004,.034,clearance);
+                float spandrel=trimStrip(.5-abs(officeCell.y),.100,aa.y)*away;
+                float pier=trimStrip(.5-abs(officeCell.x),.058,aa.x)*away;
+                float floorJoint=officeJoint(.5-abs(officeCell.y)-.072,.006,aa.y);
+                float panelJoint=officeJoint(.5-abs(officeCell.x)-.019,.004,aa.x);
+                float headJoint=trimStrip(outside.y-.034,.012,aa.y)*(1.-smoothstep(.012,.058,outside.x));
+                float jamb=trimStrip(clearance-.025,.017,max(aa.x,aa.y));
+                float sill=trimStrip(officeCell.y+vCityWindowSize.y+.045,.014,aa.y)*(1.-smoothstep(.035,.070,outside.x));
+                float shadow=trimStrip(officeCell.y+vCityWindowSize.y+.073,.012,aa.y)*(1.-smoothstep(.04,.075,outside.x));
+                float protect=max(max(floorJoint,panelJoint),max(max(headJoint,jamb),max(sill,shadow)));
+                float frameClear=smoothstep(.065,.105,clearance);
+                vec2 concreteRepeat=vec2(4./.647,4./.464);
+                vec2 concreteUv=vCityFacade.xy*concreteRepeat;
+                panelDx=wallDx*concreteRepeat;panelDy=wallDy*concreteRepeat;
+                float concreteFootprint=224.*max(length(panelDx),length(panelDy));
+                panelWeight=closeDetail*max(spandrel,pier*.62)*frameClear*
+                  (1.-protect)*(1.-smoothstep(.001,.06,coverage))*
+                  (1.-smoothstep(6.,16.,concreteFootprint))*(1.-smoothstep(14.,44.,length(vViewPosition)));
+                panelSlot=1.;
+                vec2 cycle=mod(concreteUv,2.);
+                panelFlip=1.-2.*step(vec2(1.),cycle);
+                panelUv=1.-abs(cycle-1.);
+              }
             }else{
               vec3 upper = upperWallRelief(diffuseColor.rgb,vCityWindow.xy,vCityFacade.w-(vCityFacade.w>=4.?4.:2.),vCityWindow.z,vCityWindowSize,aa,mod(finish,16.)${ordinaryCoatingMacro?',coatingAccentMask':''});
               diffuseColor.rgb = mix(diffuseColor.rgb,upper,closeDetail*(1.-coverage));

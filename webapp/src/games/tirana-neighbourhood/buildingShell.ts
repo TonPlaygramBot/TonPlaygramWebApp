@@ -156,6 +156,7 @@ export function appendBuildingShell(b:any,positions:number[],colors:number[],fac
  const finish=facadeFinish(b,character,rows[0]) || (windows && rows.length===1 ? lowRiseFinish(b,rows) : 0);
  const officeUpper=reviewedStreetPanels&&!!batch&&!!facades&&!!windows&&wallFacade===5&&character?.id==='city-retail'&&
    !CIVIC_EXTERIORS.has(String(b.id))&&plainOfficeUpperWall(b,rows);
+ const officeScanBit=officeUpper?64:0;
  const articulated=finish && rows.length>1 && upperWallEligible(b)
    ? (finish&16) && streetLevelFit(b) ? UPPER_WALL : UPPER_ONLY
    : officeUpper ? UPPER_ONLY : 0;
@@ -210,7 +211,7 @@ export function appendBuildingShell(b:any,positions:number[],colors:number[],fac
    const panel=hasAliPanels&&index===0&&(i===5||i===6);
    const ochre=reviewedStreetPanels&&!!facades&&index===0&&durresRetailStreetWall(b,i);
    const edgeColor=panel?ALI_MATTE_PANEL:ochre?DURRES_PLASTER:wallColor;
-   const edgeClass=isRing&&index===0?RING_CURTAIN_CLASS:(panel||ochre)?SOURCE_REVIEWED_PAINT:wallFacade+weatherBits;
+   const edgeClass=isRing&&index===0?RING_CURTAIN_CLASS:(panel||ochre)?SOURCE_REVIEWED_PAINT:wallFacade+weatherBits+officeScanBit;
    const facade=edgeClass+(span&&index===0 ? articulated : 0);
    if(modular&&batch&&facades&&windows&&uv&&index===0&&split===low){
     appendModularWall(a,c,base,low,high,reverse,modular,facade,uv,edgeColor,positions,colors,facades,windows,batch);
