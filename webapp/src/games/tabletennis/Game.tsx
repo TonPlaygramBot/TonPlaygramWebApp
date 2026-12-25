@@ -28,7 +28,7 @@ import {
   TOUR
 } from './career';
 import { CHARACTERS, ARENAS, type AppearanceChoices } from './options';
-import { DETAILED_TT_ID, CASUAL_WOMAN_TT_ID, isDetailedTTId, detailedLocalAppearances, dataSaverEnabled } from './detailedLocalActor.mjs';
+import { DETAILED_TT_ID, isDetailedTTId, detailedLocalAppearances, dataSaverEnabled } from './detailedLocalActor.mjs';
 import { TAP_POWER } from '../../../../shared/tabletennis/swipe';
 import { TableTouches, touchShot, type TouchResult } from './touch';
 import {
@@ -67,7 +67,7 @@ export default function TableTennisGame({
   const characterChoices = appearanceChoices?.characters || CHARACTERS;
   const arenaChoices = appearanceChoices?.arenas || ARENAS;
   const [detailedAttempted,setDetailedAttempted] = useState(false);
-  const [detailedOpponent,setDetailedOpponent] = useState(false);
+  const [detailedOpponent,setDetailedOpponent] = useState<string>('');
   // Appearance pilot is an explicit local AI session choice, not a saved
   // preference or a room/network character. Existing launch choice is untouched.
   const detailedOptions = !inline && launch?.mode === 'ai' && !launch.returns && !dataSaverEnabled()
@@ -461,15 +461,15 @@ export default function TableTennisGame({
   const actor1 = room.current
     ? room.current.players?.[1]?.character ||
       (seat === 1 ? character : 'athlete-female')
-    : detailedOpponent ? CASUAL_WOMAN_TT_ID : character === 'athlete-female'
+    : detailedOpponent || (character === 'athlete-female'
       ? 'athlete-male-gold'
-      : 'athlete-female';
+      : 'athlete-female');
   const detailedReady = renderer.current?.canOfferDetailedLocalAppearance() === true;
-  const allowDetailedLocal = Boolean(detailedOptions.some(c=>c.id===actor0 || c.id===actor1) && detailedAttempted && (actor0===DETAILED_TT_ID || actor1===CASUAL_WOMAN_TT_ID) &&
+  const allowDetailedLocal = Boolean(detailedOptions.some(c=>c.id===actor0 || c.id===actor1) && detailedAttempted && (actor0===DETAILED_TT_ID || isDetailedTTId(actor1)) &&
     !room.current && modeRef.current === 'ai' && seat === 0 && view === 'match');
   useEffect(() => {
     void renderer.current?.appearance(arena, [actor0, actor1], allowDetailedLocal,
-      () => {setCharacter(previous => isDetailedTTId(previous) ? 'turi' : previous);setDetailedOpponent(false);});
+      () => {setCharacter(previous => isDetailedTTId(previous) ? 'turi' : previous);setDetailedOpponent('');});
   }, [arena, actor0, actor1, graphics, allowDetailedLocal]);
   useEffect(() => {
     let alive = true;
@@ -1073,16 +1073,16 @@ export default function TableTennisGame({
                     ))}
                   </select>
                 </label>
-                {modeRef.current === 'ai' && (detailedOpponent || !detailedAttempted) && detailedOptions.some(c=>c.id===CASUAL_WOMAN_TT_ID) && (
+                {modeRef.current === 'ai' && (detailedOpponent || !detailedAttempted) && detailedOptions.length>0 && (
                   <label>
                     AI opponent
-                    <select aria-label="AI opponent" value={detailedOpponent ? CASUAL_WOMAN_TT_ID : 'default'} onChange={e=>{
-                      if(e.target.value==='default'){setDetailedOpponent(false);return;}
-                      if(e.target.value!==CASUAL_WOMAN_TT_ID || detailedAttempted || !detailedReady || !renderer.current?.canOfferDetailedLocalAppearance())return;
-                      setDetailedAttempted(true);setDetailedOpponent(true);
+                    <select aria-label="AI opponent" value={detailedOpponent || 'default'} onChange={e=>{
+                      if(e.target.value==='default'){setDetailedOpponent('');return;}
+                      if(!detailedOptions.some(c=>c.id===e.target.value) || detailedAttempted || !detailedReady || !renderer.current?.canOfferDetailedLocalAppearance())return;
+                      setDetailedAttempted(true);setDetailedOpponent(e.target.value);
                     }}>
                       <option value="default">Default opponent</option>
-                      <option value={CASUAL_WOMAN_TT_ID} disabled={!detailedReady}>Casual Woman · High detail (this match)</option>
+                      {detailedOptions.map(c=><option key={c.id} value={c.id} disabled={!detailedReady}>{c.name} · High detail (this match)</option>)}
                     </select>
                   </label>
                 )}

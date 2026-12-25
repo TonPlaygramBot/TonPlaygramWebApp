@@ -59,7 +59,7 @@ test('host scope: no persistence of detailed ID, local only and old materials sk
   assert.match(r,/isDetailedTTId\(requested\) && n === detailedSeat && wanted/);
   assert.match(r,/this\.renderer instanceof THREE\.WebGLRenderer && !dataSaverEnabled\(\)/);
   assert.match(r,/id===CASUAL_WOMAN_TT_ID&&!correctCasualWomanDepth\(model\)/);
-  assert.match(r,/bindHuman\(model, true, profile\.fit, id === CASUAL_WOMAN_TT_ID\)/);
+  assert.match(r,/bindHuman\(model, true, profile\.fit, id === CASUAL_WOMAN_TT_ID, opponent && id===DETAILED_TT_ID\)/);
   assert.match(g,/launch\?\.mode === 'ai' && !launch\.returns/);
   assert.match(g,/!room\.current && modeRef\.current === 'ai' && seat === 0/);
   assert.match(g,/setCharacter\(id\);\s*return; \/\/ never persist this session-only opt-in/);
@@ -102,7 +102,17 @@ test('detail selector checks renderer before consuming the one appearance attemp
   assert.match(g,/disabled=\{isDetailedTTId\(c\.id\) && !detailedReady\}/);
   assert.match(g,/' · High detail unavailable'/);
   assert.match(g,/aria-label="AI opponent"/);
-  assert.match(r,/characters\[0\]===DETAILED_TT_ID \? 0 : characters\[1\]===CASUAL_WOMAN_TT_ID \? 1 : -1/);
+  const opStart=g.indexOf("if(e.target.value==='default'){setDetailedOpponent('');return;}");
+  const opEnd=g.indexOf('                    }}>',opStart);
+  assert.ok(opStart>=0&&opEnd>opStart);
+  const chooseOpponent=new Function('e','detailedOptions','detailedAttempted','detailedReady','renderer','setDetailedAttempted','setDetailedOpponent',g.slice(opStart,opEnd));
+  let restored='',attemptsOpponent=0;
+  const op=(id,used=false,ready=true,view=host)=>chooseOpponent({target:{value:id}},[{id:DETAILED_TT_ID},{id:CASUAL_WOMAN_TT_ID}],used,ready,{current:view},()=>attemptsOpponent++,id=>restored=id);
+  op('unknown');op(DETAILED_TT_ID,true);op(CASUAL_WOMAN_TT_ID,false,false);op(DETAILED_TT_ID,false,true,null);
+  assert.equal(attemptsOpponent,0);op(DETAILED_TT_ID);assert.equal(restored,DETAILED_TT_ID);op('default',true);assert.equal(restored,'');
+  op(CASUAL_WOMAN_TT_ID);assert.equal(restored,CASUAL_WOMAN_TT_ID);assert.equal(attemptsOpponent,2);
+  assert.match(g,/detailedOptions\.map\(c=><option key=\{c\.id\}/);
+  assert.match(r,/characters\[0\]===DETAILED_TT_ID \? 0 : isDetailedTTId\(characters\[1\]\) \? 1 : -1/);
   assert.match(r,/const wanted = detailedLocal && detailedSeat >= 0 && this\.canOfferDetailedLocalAppearance\(\)/);
   assert.match(r,/if \(!wanted && this\.detailedWanted\) this\.detailedLoader\?\.cancel\(\)/);
   assert.match(r,/if \(detailedSeat >= 0 && detailedLocal && !wanted\) onDetailedUnavailable\?\.\(\)/);

@@ -202,7 +202,7 @@ export class TableTennisRenderer {
   }
   async appearance(arena: string, characters: string[], detailedLocal = false, onDetailedUnavailable?: () => void) {
     this.arena.setTheme(arena);
-    const detailedSeat = characters[0]===DETAILED_TT_ID ? 0 : characters[1]===CASUAL_WOMAN_TT_ID ? 1 : -1;
+    const detailedSeat = characters[0]===DETAILED_TT_ID ? 0 : isDetailedTTId(characters[1]) ? 1 : -1;
     const wanted = detailedLocal && detailedSeat >= 0 && this.canOfferDetailedLocalAppearance();
     if (!wanted && this.detailedWanted) this.detailedLoader?.cancel();
     this.detailedWanted = wanted;
@@ -211,7 +211,7 @@ export class TableTennisRenderer {
       ...characters.map(async (requested, n) => {
         const a = this.actors[n];
         if (isDetailedTTId(requested) && n === detailedSeat && wanted) {
-          if (a.id !== requested) await this.mountDetailedLocal(a, requested, onDetailedUnavailable);
+          if (a.id !== requested) await this.mountDetailedLocal(a, requested, onDetailedUnavailable, n===1);
           return;
         }
         // Unknown or remote requests cannot use the newly admitted local model.
@@ -339,7 +339,7 @@ export class TableTennisRenderer {
   }
   // Optional actor is prepared completely off the current model. It is not a
   // gameplay entity, and its geometry/materials/active morphs are not repainted.
-  private async mountDetailedLocal(a: Actor, id:string, onUnavailable?: () => void) {
+  private async mountDetailedLocal(a: Actor, id:string, onUnavailable?: () => void, opponent=false) {
     const profile=detailedTTProfile(id);if(!profile){onUnavailable?.();return;}
     a.id = id; // invalidate a stale regular asset load
     const loader = this.detailedLoader ??= createDetailedLocalLoader({
@@ -363,8 +363,8 @@ export class TableTennisRenderer {
       model.visible = false;
       a.root.add(model); // synchronous preparation; current actor still visible
       a.root.updateWorldMatrix(true, true);
-      const rig = bindHuman(model, true, profile.fit, id === CASUAL_WOMAN_TT_ID);
-      if (!rig.right || !rig.left || !rig.grip || !rig.stance || !rig.detailedSoles || (id === CASUAL_WOMAN_TT_ID && !rig.femaleFreeArm)) throw Error('Detailed player pose not available');
+      const rig = bindHuman(model, true, profile.fit, id === CASUAL_WOMAN_TT_ID, opponent && id===DETAILED_TT_ID);
+      if (!rig.right || !rig.left || !rig.grip || !rig.stance || !rig.detailedSoles || ((id === CASUAL_WOMAN_TT_ID || (opponent&&id===DETAILED_TT_ID)) && !rig.femaleFreeArm)) throw Error('Detailed player pose not available');
       model.traverse(o => {
         const mesh = o as THREE.Mesh;
         if (!mesh.isMesh) return;
