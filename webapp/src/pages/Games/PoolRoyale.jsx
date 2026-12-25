@@ -8,6 +8,7 @@ import React, {
   useState
 } from 'react';
 import * as THREE from 'three';
+import {createPocketGrainPixels} from './poolPocketGrain.js';
 import { royalAimView, royalCameraBlendFromDrag, captureRoyalPlayerView } from './shared/royalCameraControls.ts';
 import { poolRoyalHudLayout, POOL_SPIN_DIAMETER_PX, POOL_AVATAR_SIZE_PX, poolRoyalUiScale, poolRoyalSpinHudBottom } from './poolRoyalHudLayout.js';
 import { PoolRoyalPocketLights } from './shared/poolRoyalPocketLights.ts';
@@ -3093,66 +3094,28 @@ const ensurePocketLeatherTextures = (textureId = POCKET_LEATHER_TEXTURE_ID) => {
 const pocketPlasticTextureCache = new Map();
 const pocketPlasticConsumers = new Set();
 
-const createProceduralPocketPlasticTextures = ({
-  size = getRuntimePocketTextureSize(),
-  seed = 1337,
-  repeat = POCKET_PLASTIC_TEXTURE_REPEAT
-} = {}) => {
-  if (typeof document === 'undefined') {
-    return { map: null, normal: null, roughness: null };
+let canonicalPocketGrainTile=null;
+function createProceduralPocketPlasticTextures({size=getRuntimePocketTextureSize(),seed=1337,repeat=POCKET_PLASTIC_TEXTURE_REPEAT}={}) {
+ if(typeof document==='undefined')return {map:null,normal:null,roughness:null};
+ const tileSize=Math.min(512,size),canonical=tileSize===512&&seed===1337;
+ let tile=canonical?canonicalPocketGrainTile:null;
+ if(!tile){
+  const pixels=createPocketGrainPixels(tileSize,seed);
+  tile={};
+  for(const slot of ['map','normal','roughness']){
+   const canvas=document.createElement('canvas');canvas.width=canvas.height=tileSize;
+   const ctx=canvas.getContext('2d');if(!ctx){tile[slot]=null;continue;}
+   const image=ctx.createImageData(tileSize,tileSize);image.data.set(pixels[slot]);ctx.putImageData(image,0,0);
+   tile[slot]=new THREE.CanvasTexture(canvas);
   }
-  let state = seed >>> 0;
-  const rand = () => {
-    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
-    return state / 0xffffffff;
-  };
-  const createTexture = (draw, { isColor = false } = {}) => {
-    const canvas = document.createElement('canvas');
-    canvas.width = size;
-    canvas.height = size;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return null;
-    draw(ctx, size, rand);
-    const tex = new THREE.CanvasTexture(canvas);
-    applyPocketPlasticTextureDefaults(tex, { isColor, repeat });
-    return tex;
-  };
-  const map = createTexture((ctx, texSize, noise) => {
-    const img = ctx.createImageData(texSize, texSize);
-    for (let i = 0; i < img.data.length; i += 4) {
-      const grain = Math.floor(18 + noise() * 26);
-      img.data[i] = grain;
-      img.data[i + 1] = grain;
-      img.data[i + 2] = grain;
-      img.data[i + 3] = 255;
-    }
-    ctx.putImageData(img, 0, 0);
-  }, { isColor: true });
-  const normal = createTexture((ctx, texSize, noise) => {
-    const img = ctx.createImageData(texSize, texSize);
-    for (let i = 0; i < img.data.length; i += 4) {
-      const nx = 128 + Math.floor((noise() - 0.5) * 30);
-      const ny = 128 + Math.floor((noise() - 0.5) * 30);
-      img.data[i] = nx;
-      img.data[i + 1] = ny;
-      img.data[i + 2] = 255;
-      img.data[i + 3] = 255;
-    }
-    ctx.putImageData(img, 0, 0);
-  });
-  const roughness = createTexture((ctx, texSize, noise) => {
-    const img = ctx.createImageData(texSize, texSize);
-    for (let i = 0; i < img.data.length; i += 4) {
-      const r = Math.floor(145 + noise() * 70);
-      img.data[i] = r;
-      img.data[i + 1] = r;
-      img.data[i + 2] = r;
-      img.data[i + 3] = 255;
-    }
-    ctx.putImageData(img, 0, 0);
-  });
-  return { map, normal, roughness };
-};
+  if(canonical&&tile.map&&tile.normal&&tile.roughness)canonicalPocketGrainTile=tile;
+ }
+ return Object.fromEntries(['map','normal','roughness'].map(slot=>{
+  const tex=tile[slot]?.clone()??null;
+  if(tex){tex.userData.poolPocketGrainRepeatScale=size/tileSize;applyPocketPlasticTextureDefaults(tex,{isColor:slot==='map',repeat});}
+  return [slot,tex];
+ }));
+}
 
 const registerPocketPlasticConsumer = (materials = []) => {
   materials.forEach((material) => {
@@ -3169,7 +3132,8 @@ const applyPocketPlasticTextureDefaults = (
   texture.wrapT = THREE.RepeatWrapping;
   const repeatX = repeat?.x ?? POCKET_PLASTIC_TEXTURE_REPEAT.x;
   const repeatY = repeat?.y ?? POCKET_PLASTIC_TEXTURE_REPEAT.y;
-  texture.repeat.set(repeatX, repeatY);
+  const grainScale=texture.userData?.poolPocketGrainRepeatScale??1;
+  texture.repeat.set(repeatX*grainScale, repeatY*grainScale);
   texture.anisotropy = resolveTextureAnisotropy(POCKET_PLASTIC_TEXTURE_ANISOTROPY);
   texture.minFilter = THREE.LinearMipmapLinearFilter;
   texture.magFilter = THREE.LinearFilter;
