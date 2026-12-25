@@ -1,4 +1,6 @@
 import { ludoChairBearing, ludoLocalChairInset } from '../../utils/ludoSeatLayout.js';
+import { createLudoPremiumTileGeometry, applyLudoPremiumTileMaterial, applyLudoCenterUV, createLudoPremiumBoardCarrier, acquireLudoGlaze, releaseLudoGlaze, createLudoGoldCellInlay, paintLudoHomeEmblem, paintLudoSafeSeal, paintLudoGoBacking } from '../../utils/ludoPremiumBoardSurface.ts';
+import { chooseDistinctLudoAiFlags } from '../../utils/ludoAiPresentation.js';
 import { acquireBoardSurfaceFinish, releaseBoardSurfaceFinish } from '../../utils/boardSurfaceFinish.js';
 import { createLudoSeatCamera } from '../../utils/ludoSeatCamera';
 import { bindDiceBoardGestures, zoomDiceBoard, recenterDiceBoardYaw } from '../../utils/diceBoardGestures.mjs';
@@ -4894,7 +4896,7 @@ const PLAYFIELD_HEIGHT = 0.018;
 const BOARD_GROUP_SURFACE_OFFSET = -0.0025;
 const TILE_HALF_HEIGHT = PLAYFIELD_HEIGHT / 2;
 const MARKER_SURFACE_OFFSET = 0.002;
-const STAR_MARKER_SURFACE_INSET = 0.001;
+const STAR_MARKER_SURFACE_OFFSET = 0.00045;
 const CENTER_HOME_BASE_OFFSET = -0.0045;
 // Align the Ludo board quadrants with the token rails that sit on the table edges.
 const BOARD_ROTATION_Y = -Math.PI / 2;
@@ -5317,7 +5319,9 @@ function getMarkerTexture({
   const labelColor =
     textColor || baseColor.clone().lerp(new THREE.Color(0x1f2937), 0.2).getStyle();
 
-  if (!skipBackground) {
+  if (!skipBackground && label === 'GO') {
+    paintLudoGoBacking(ctx,size);
+  } else if (!skipBackground) {
     ctx.fillStyle = bgColor;
     ctx.globalAlpha = 0.92;
     ctx.fillRect(0, 0, size, size);
@@ -5354,12 +5358,13 @@ function getMarkerTexture({
   const texture = new THREE.CanvasTexture(canvas);
   texture.anisotropy = 8;
   texture.needsUpdate = true;
+  texture.colorSpace = THREE.SRGBColorSpace;
   markerTextureCache.set(key, texture);
   return texture;
 }
 
 const MARKER_HEIGHT_OFFSET = TILE_HALF_HEIGHT + MARKER_SURFACE_OFFSET;
-const STAR_MARKER_HEIGHT_OFFSET = TILE_HALF_HEIGHT - STAR_MARKER_SURFACE_INSET;
+const STAR_MARKER_HEIGHT_OFFSET = TILE_HALF_HEIGHT + STAR_MARKER_SURFACE_OFFSET;
 
 function createMarkerMesh({
   label,
@@ -5375,7 +5380,7 @@ function createMarkerMesh({
   const texture = getMarkerTexture({ label, color, arrow, backgroundColor, textColor, arrowColor });
   if (!texture) return null;
   const geometry = new THREE.PlaneGeometry(size, size);
-  const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true, side: THREE.DoubleSide });
+  const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true, side: THREE.DoubleSide, toneMapped: false });
   const mesh = new THREE.Mesh(geometry, material);
   mesh.position.copy(position);
   mesh.position.y += MARKER_HEIGHT_OFFSET;
@@ -5398,35 +5403,7 @@ function getStarMarkerTexture(color) {
     return null;
   }
 
-  ctx.fillStyle = '#fef9ef';
-  ctx.globalAlpha = 0.62;
-  ctx.fillRect(0, 0, size, size);
-  ctx.globalAlpha = 1;
-
-  ctx.strokeStyle = '#d1a15d';
-  ctx.lineWidth = size * 0.06;
-  ctx.strokeRect(size * 0.08, size * 0.08, size * 0.84, size * 0.84);
-
-  const outerRadius = size * 0.32;
-  const innerRadius = outerRadius * 0.45;
-  const cx = size / 2;
-  const cy = size / 2;
-  const points = 5;
-  ctx.fillStyle = new THREE.Color(color).getStyle();
-  ctx.beginPath();
-  for (let i = 0; i < points * 2; i++) {
-    const angle = (Math.PI / points) * i - Math.PI / 2;
-    const radius = i % 2 === 0 ? outerRadius : innerRadius;
-    const x = cx + Math.cos(angle) * radius;
-    const y = cy + Math.sin(angle) * radius;
-    if (i === 0) {
-      ctx.moveTo(x, y);
-    } else {
-      ctx.lineTo(x, y);
-    }
-  }
-  ctx.closePath();
-  ctx.fill();
+  paintLudoSafeSeal(ctx,size,color);
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.anisotropy = 8;
@@ -5442,7 +5419,7 @@ function createStarMarkerMesh({ color, position, size = LUDO_TILE * 0.82 }) {
   const texture = getStarMarkerTexture(color);
   if (!texture) return null;
   const geometry = new THREE.PlaneGeometry(size, size);
-  const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true });
+  const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true, toneMapped: false });
   const mesh = new THREE.Mesh(geometry, material);
   mesh.position.copy(position);
   mesh.position.y += STAR_MARKER_HEIGHT_OFFSET;
@@ -5464,18 +5441,7 @@ function getHomeLabelTexture() {
     return null;
   }
 
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, size, size);
-
-  ctx.strokeStyle = '#b45309';
-  ctx.lineWidth = size * 0.08;
-  ctx.strokeRect(size * 0.08, size * 0.08, size * 0.84, size * 0.84);
-
-  ctx.fillStyle = '#b91c1c';
-  ctx.font = `bold ${size * 0.24}px Inter, Arial, sans-serif`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('HOME', size / 2, size / 2);
+  paintLudoHomeEmblem(ctx,size);
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.anisotropy = 8;
@@ -5491,14 +5457,14 @@ function createHomeLabelMesh(size) {
   const texture = getHomeLabelTexture();
   if (!texture) return null;
   const geometry = new THREE.PlaneGeometry(size, size);
-  const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true });
+  const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true, toneMapped: false });
   const mesh = new THREE.Mesh(geometry, material);
   mesh.rotation.x = -Math.PI / 2;
   mesh.renderOrder = 14;
   return mesh;
 }
 
-function addCenterHome(scene, playerColors = DEFAULT_PLAYER_COLORS) {
+function addCenterHome(scene, playerColors = DEFAULT_PLAYER_COLORS, glaze = null, normalMap = null) {
   const size = LUDO_TILE * 3;
   const half = size / 2;
   const baseHeight = PLAYFIELD_HEIGHT + CENTER_HOME_BASE_OFFSET;
@@ -5581,10 +5547,15 @@ function addCenterHome(scene, playerColors = DEFAULT_PLAYER_COLORS) {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
     geometry.computeVertexNormals();
+    applyLudoCenterUV(geometry,size);
     const material = new THREE.MeshStandardMaterial({
       color,
-      roughness: 0.74,
-      metalness: 0.06,
+      roughness: .44,
+      metalness: .015,
+      envMapIntensity: .48,
+      map: glaze,
+      normalMap,
+      normalScale: new THREE.Vector2(.25,.25),
       side: THREE.DoubleSide
     });
     const mesh = new THREE.Mesh(geometry, material);
@@ -5615,7 +5586,7 @@ function getTrackDirectionAngle(index) {
   return getArrowAngle(dx, dz);
 }
 
-function addBoardMarkers(scene, cellToWorld, playerColors = DEFAULT_PLAYER_COLORS) {
+function addBoardMarkers(scene, cellToWorld, playerColors = DEFAULT_PLAYER_COLORS, playerCount = DEFAULT_PLAYER_COUNT) {
   if (typeof document === 'undefined') return;
   const group = new THREE.Group();
   scene.add(group);
@@ -5650,7 +5621,7 @@ function addBoardMarkers(scene, cellToWorld, playerColors = DEFAULT_PLAYER_COLOR
       color: baseColor,
       position,
       angle,
-      size: LUDO_TILE * 0.98,
+      size: LUDO_TILE * .84,
       arrow: true,
       backgroundColor: '#ffffff',
       textColor: resolveColorStyle(baseColor),
@@ -5672,7 +5643,7 @@ function addBoardMarkers(scene, cellToWorld, playerColors = DEFAULT_PLAYER_COLOR
 
   });
 
-  HOME_COLUMN_COORDS.forEach((coords, playerIdx) => {
+  HOME_COLUMN_COORDS.slice(0,playerCount).forEach((coords, playerIdx) => {
     const isHorizontal = coords.every(([row]) => row === coords[0][0]);
     coords.forEach(([homeR, homeC]) => {
       const homePos = cellToWorld(homeR, homeC).clone();
@@ -5680,6 +5651,8 @@ function addBoardMarkers(scene, cellToWorld, playerColors = DEFAULT_PLAYER_COLOR
       if (isHorizontal) {
         arrowAngle = -arrowAngle;
       }
+      const arrowTint = new THREE.Color(playerColors[playerIdx]);
+      const bright = .2126*arrowTint.r + .7152*arrowTint.g + .0722*arrowTint.b > .32;
       const arrowMarker = createMarkerMesh({
         label: '',
         color: playerColors[playerIdx],
@@ -5688,7 +5661,7 @@ function addBoardMarkers(scene, cellToWorld, playerColors = DEFAULT_PLAYER_COLOR
         size: LUDO_TILE * 0.88,
         arrow: true,
         backgroundColor: 'transparent',
-        arrowColor: playerColors[playerIdx]
+        arrowColor: bright ? '#18222f' : '#f5f4ee'
       });
       if (arrowMarker) group.add(arrowMarker);
     });
@@ -6960,12 +6933,14 @@ const areColorArraysEqual = (a = [], b = []) => {
 function disposeBoardGroup(group) {
   if (!group) return;
   releaseBoardSurfaceFinish(group);
+  releaseLudoGlaze(group);
   group.traverse((node) => {
     if (node.isMesh) {
+      if (node.isInstancedMesh) node.dispose?.();
       node.geometry?.dispose?.();
       const mats = Array.isArray(node.material) ? node.material : [node.material];
       mats.forEach((mat) => {
-        if (mat?.map) mat.map.dispose?.();
+        if (mat?.map && !mat.map.userData?.ludoSharedGlaze) mat.map.dispose?.();
         mat?.dispose?.();
       });
     }
@@ -7380,14 +7355,10 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
     [activePlayerCount, playerColors]
   );
 
-  const aiFlags = useMemo(() => {
-    const base = Array.isArray(aiFlagOverrides) ? aiFlagOverrides.filter(Boolean) : [];
-    const pool = [...base];
-    while (pool.length < aiOpponentCount) {
-      pool.push(FLAG_EMOJIS[Math.floor(Math.random() * FLAG_EMOJIS.length)]);
-    }
-    return pool.slice(0, aiOpponentCount);
-  }, [aiFlagOverrides, aiOpponentCount]);
+  const aiFlags = useMemo(
+    () => chooseDistinctLudoAiFlags(aiFlagOverrides, FLAG_EMOJIS, aiOpponentCount, avatarToName),
+    [aiFlagOverrides, aiOpponentCount]
+  );
   const aiLoadoutByPlayer = useMemo(() => createAiUniqueLoadout(activePlayerCount), [activePlayerCount]);
 
   const userPhotoUrl = avatar || '/assets/icons/profile.svg';
@@ -7511,7 +7482,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         };
       }
       const flag = aiFlags[index - 1] || '🏁';
-      const name = avatarToName(flag) || 'AI Player';
+      const name = avatarToName(flag) || `AI Player ${index}`;
       return {
         index,
         photoUrl: flag,
@@ -12610,6 +12581,8 @@ async function buildLudoBoard(
     tokenStyleOption?.typeSequence?.length ? tokenStyleOption.typeSequence : TOKEN_TYPE_SEQUENCE;
   const abgPrototypes = await getAbgAssets(renderer);
   const { normalMap } = acquireBoardSurfaceFinish(scene);
+  const glaze = acquireLudoGlaze(scene);
+  scene.add(createLudoPremiumBoardCarrier(LUDO_GRID,LUDO_TILE));
   const lightBoardMat = cloneBoardMaterial(null, 0xfef9ef, normalMap);
   const darkBoardMat = cloneBoardMaterial(null, 0xdccfb0, normalMap);
 
@@ -12623,6 +12596,8 @@ async function buildLudoBoard(
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     const mat = mesh.material;
+    applyLudoPremiumTileMaterial(mat,normalMap);
+    mat.map = glaze;
     const baseEmissive = mat?.emissive?.clone?.() ?? new THREE.Color(0x000000);
     const baseIntensity = mat?.emissiveIntensity ?? 0;
     const baseColor = mat?.color?.clone?.() ?? new THREE.Color(0xffffff);
@@ -12668,7 +12643,7 @@ async function buildLudoBoard(
   });
 
   const tileSize = LUDO_TILE * 0.92;
-  const tileGeo = new THREE.BoxGeometry(tileSize, PLAYFIELD_HEIGHT, tileSize);
+  const tileGeo = createLudoPremiumTileGeometry(tileSize,PLAYFIELD_HEIGHT);
   for (let r = 0; r < LUDO_GRID; r++) {
     for (let c = 0; c < LUDO_GRID; c++) {
       const pos = cellToWorld(r, c);
@@ -12715,8 +12690,10 @@ async function buildLudoBoard(
     }
   }
 
-  addCenterHome(scene, playerColors);
-  addBoardMarkers(scene, cellToWorld, playerColors);
+  const tilePositions = [...trackTileMeshes, ...homeColumnTiles.flat()].filter(Boolean).map(tile => tile.position);
+  scene.add(createLudoGoldCellInlay(tilePositions,tileSize,PLAYFIELD_HEIGHT));
+  addCenterHome(scene, playerColors,glaze,normalMap);
+  addBoardMarkers(scene, cellToWorld, playerColors,playerCount);
 
   const tokens = playerColors.slice(0, playerCount).map((color, playerIdx) => {
     const playerTokenPieceOption = Array.isArray(tokenPieceByPlayer)

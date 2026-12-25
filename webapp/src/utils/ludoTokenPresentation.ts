@@ -93,6 +93,7 @@ type Glow = {
   baseColor: THREE.Color;
   baseEmissive: THREE.Color;
   baseIntensity: number;
+  baseRoughness: number;
   layers: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>[];
 };
 const glows = new WeakMap<Tile, Glow>();
@@ -103,7 +104,8 @@ function createGlow(tile: Tile): Glow {
   const bounds = tile.geometry.boundingBox!;
   const size = bounds.getSize(new THREE.Vector3());
   const center = bounds.getCenter(new THREE.Vector3());
-  const layers = [1.035, 1.14, 1.28].map((scale, index) => {
+  // Two inset rings only: the landing stays within its own ceramic tile.
+  const layers = [0.98, 0.91].map((scale, index) => {
     const x = size.x / 2, z = size.z / 2;
     const shape = new THREE.Shape();
     shape.moveTo(-x * scale, -z * scale);
@@ -112,14 +114,14 @@ function createGlow(tile: Tile): Glow {
     shape.lineTo(-x * scale, z * scale);
     shape.closePath();
     const hole = new THREE.Path();
-    hole.moveTo(-x * .95, -z * .95);
-    hole.lineTo(-x * .95, z * .95);
-    hole.lineTo(x * .95, z * .95);
-    hole.lineTo(x * .95, -z * .95);
+    hole.moveTo(-x * (scale - .055), -z * (scale - .055));
+    hole.lineTo(-x * (scale - .055), z * (scale - .055));
+    hole.lineTo(x * (scale - .055), z * (scale - .055));
+    hole.lineTo(x * (scale - .055), -z * (scale - .055));
     hole.closePath();
     shape.holes.push(hole);
     const ring = new THREE.Mesh(new THREE.ShapeGeometry(shape), new THREE.MeshBasicMaterial({
-      transparent: true, opacity: 0, depthWrite: false, toneMapped: false, side: THREE.DoubleSide
+      transparent: true, opacity: 0, depthWrite: false, toneMapped: true, side: THREE.FrontSide
     }));
     ring.name = 'LudoTileLandingGlow';
     ring.rotation.x = -Math.PI / 2;
@@ -130,18 +132,22 @@ function createGlow(tile: Tile): Glow {
     return ring;
   });
   return { age: LUDO_TILE_GLOW_SECONDS, color: new THREE.Color(), baseColor: tile.material.color.clone(),
-    baseEmissive: tile.material.emissive.clone(), baseIntensity: tile.material.emissiveIntensity, layers };
+    baseEmissive: tile.material.emissive.clone(), baseIntensity: tile.material.emissiveIntensity, baseRoughness: tile.material.roughness, layers };
 }
 
 function paintGlow(tile: Tile, glow: Glow) {
   const strength = Math.pow(Math.max(0, 1 - glow.age / LUDO_TILE_GLOW_SECONDS), 1.5);
+  // Retain the printed tile identity while the contact pulse rolls across its glaze.
   tile.material.color.copy(glow.baseColor).lerp(glow.color, strength);
   tile.material.emissive.copy(glow.baseEmissive).lerp(glow.color, strength);
-  tile.material.emissiveIntensity = glow.baseIntensity + .85 * strength;
+  tile.material.emissiveIntensity = glow.baseIntensity + .34 * strength;
+  tile.material.roughness = glow.baseRoughness + .10 * strength;
   glow.layers.forEach((layer, index) => {
     layer.visible = strength > 0;
     layer.material.color.copy(glow.color);
-    layer.material.opacity = [.85, .25, .08][index] * strength;
+    layer.material.opacity = [.76, .24][index] * strength;
+    // Inset outward motion, never larger than the original tile footprint.
+    layer.scale.setScalar(.93 + .07 * (1 - strength));
   });
   tile.userData.boardTile.isHighlighted = strength > 0;
 }
@@ -162,3 +168,4 @@ export function updateLudoTileGlow(tile: Tile | null, deltaSeconds: number) {
   glow.age = Math.min(LUDO_TILE_GLOW_SECONDS, glow.age + Math.max(0, deltaSeconds));
   paintGlow(tile, glow);
 }
+
