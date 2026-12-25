@@ -771,9 +771,16 @@ export class NeutralDetailReservation{
  isClosed(){return this.full;}
  endScope(){const id=this.assigned;this.assigned=null;this.full=true;return id;}
  markOriginal(id){if(this.seen.size>=4096){this.full=true;return;}this.seen.add(id);}
+ // Existing renderer eviction is unchanged. Only a confirmed offscreen normal
+ // civilian eviction can make its original visual identity eligible for one later
+ // mount, after the already selected optional profile has loaded.
+ reopenAfterOffscreenCull(id){
+  if(this.full||this.assigned!==null||this.profile===null||typeof id!=='string')return false;
+  return this.seen.delete(id);
+ }
  choose(n,baseAsset,manualHigh,sourceReady,seed){
   if(this.profile===null||!n||n.kind!=='civilian'||!/^tirana-citizen-[0-7]$/.test(baseAsset?.id??''))return false;
-  if(this.assigned!==null)return this.assigned===n.id&&sourceReady===true;
+  if(this.assigned!==null)return this.assigned===n.id&&sourceReady===true&&neutralCivilianPose(n,Math.abs(n.speed||0));
   if(manualHigh!==true||sourceReady!==true||this.full||this.seen.has(n.id)||!neutralCivilianPose(n,Math.abs(n.speed||0))||![1,5].includes(seed%7))return false;
   this.assigned=n.id;return true;
  }
