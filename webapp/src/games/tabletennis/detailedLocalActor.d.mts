@@ -18,3 +18,7 @@ export function createDetailedLocalLoader(options:{fetcher?:typeof fetch;parse:(
 };
 
 export { correctCasualWomanDepth } from "../shared/casualWomanMaterialDepth.mjs";
+
+export const BROADBUILD_TT_ID: 'neutral-detail-broadbuild-v1';
+export const BROADBUILD_TT_SHA: string;
+export const BROADBUILD_TT_FIT: import('../shared/racketGrip').RacketGripFit;
