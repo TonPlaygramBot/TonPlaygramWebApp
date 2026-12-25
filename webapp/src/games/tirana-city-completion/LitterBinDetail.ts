@@ -2,7 +2,7 @@ import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 
 export const LITTER_BIN_URL='/assets/tirana-streets/city-realism/litter-bin-detail.glb';
-export const DUMPSTER_BIN_URL='/assets/tirana-streets/city-realism/dumpster-detail-blue-v1.glb';
+export const DUMPSTER_BIN_URL='/assets/tirana-streets/city-realism/dumpster-detail-blue-scan-v2.glb';
 type BinDetailOptions={url:string;name:string;capacity:number;radius:number;envelope?:readonly [number,number,number]};
 const SMALL:BinDetailOptions={url:LITTER_BIN_URL,name:'Tirana:mapped-litter-bins-detail',capacity:24,radius:48};
 export const DUMPSTER_DETAIL:BinDetailOptions={url:DUMPSTER_BIN_URL,name:'Tirana:mapped-waste-containers-detail',capacity:16,radius:42,envelope:[1.56,1.285,.99]};

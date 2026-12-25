@@ -2,7 +2,7 @@ import {NEIGHBOURHOOD} from '../tirana-neighbourhood/data.mjs';
 import {DUMPSTER_DETAIL,LitterBinDetail} from './LitterBinDetail';
 
 const recyclingIds=new Set<string>(NEIGHBOURHOOD.places.filter(p=>p.tags?.amenity==='recycling'&&p.tags?.recycling_type==='container').map(p=>p.id));
-export const RECYCLING_DETAIL={...DUMPSTER_DETAIL,url:'/assets/tirana-streets/city-realism/dumpster-detail-blue-recycling-v1.glb',name:'Tirana:mapped-recycling-containers-detail',capacity:2};
+export const RECYCLING_DETAIL={...DUMPSTER_DETAIL,url:'/assets/tirana-streets/city-realism/dumpster-detail-blue-recycling-scan-v2.glb',name:'Tirana:mapped-recycling-containers-detail',capacity:2};
 type WastePoint={x:number;z:number;kind?:string;id?:string;y?:number;yaw?:number;scale?:number};
 export const isMappedRecycling=(p:WastePoint)=>p.kind==='waste_container'&&!!p.id&&recyclingIds.has(p.id);
 
