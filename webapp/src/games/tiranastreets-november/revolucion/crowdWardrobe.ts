@@ -61,48 +61,6 @@ function faceScarf() {
   return finish();
 }
 
-// One silhouette belongs to the first volunteer, regardless of which pooled
-// body she borrows. A scalloped crown and curled locks use one vertex palette.
-function goldenCurls() {
-  const {panel,append,finish}=accessory('Shamikuqet · kaçurrela');
-  const shades=[0xb67b3a,0xe6b268,0xc98e46,0xf3cb85,0xd99d52];
-  function crown(angle:number,v:number):[number,number,number] {
-    const front=smoothstep(cos(angle),.4,.96);
-    const low=-.95+1.3*front;
-    const phi=lerp(low,PI/2,v);
-    const ripple=.005*cos(13*angle+3*sin(8*v))+.003*sin(25*angle);
-    return [(.109+ripple)*sin(angle)*cos(phi),.112+.127*sin(phi),
-      (.129+ripple)*cos(angle)*cos(phi)-.006];
-  }
-  panel(42,12,0xa56833,(u,v)=>crown(2*PI*u,v));
-  for(let i=0;i<32;i++) {
-    const a=i*2*PI/32;
-    const front=smoothstep(cos(a),.47,.94);
-    const length=(1-front)*(.088+.062*cos(8*i));
-    const nodes:T.Vector3[]=[];
-    for(let j=0;j<=24;j++) {
-      const v=j/24,phase=i*2.4+v*(16+7*sin(i));
-      const [x,y,z]=crown(a+.25*(1-v),.89*(1-v));
-      const curl=.013*(1-front*.57)*(.58+.42*v);
-      nodes.push(new T.Vector3(x+curl*cos(phase)+.012*sin(a)*v,y-length*v*v,
-        z+curl*sin(phase)+.009*cos(a)*v));
-    }
-    const path=new T.CatmullRomCurve3(nodes);
-    const strand=new T.TubeGeometry(path,24,.0125+.004*cos(a*3),5,false);
-    const p=strand.attributes.position,tip=new T.Vector3();
-    for(let row=20;row<=24;row++) {
-      const centre=path.getPointAt(row/24);
-      for(let j=0;j<6;j++) {
-        const k=row*6+j;
-        tip.fromBufferAttribute(p,k).lerp(centre,(row-20)/4);
-        p.setXYZ(k,tip.x,tip.y,tip.z);
-      }
-    }
-    append(strand,shades[i%5]);
-  }
-  return finish();
-}
-
 function wristRibbon() {
   const {panel,append,finish}=accessory('Shamikuqet · lidhëse dore');
   panel(14,5,red,(u,v)=>[.041*sin(u*2*PI),-.065+.075*v+.004*cos(4*PI*u),.038*cos(u*2*PI)]);
@@ -384,7 +342,7 @@ export async function loadVolunteer(signal:AbortSignal) {
 }
 
 type Rescue = {aiding?:number; injury?:number; eyeSting?:number};
-function volunteer(source:T.Group,face:T.Mesh,ribbon:T.Mesh,curls:T.Mesh) {
+function volunteer(source:T.Group,face:T.Mesh,ribbon:T.Mesh) {
   const model=clone(source);
   model.name='Shamikuqet';
   model.rotation.y=PI;
@@ -393,13 +351,10 @@ function volunteer(source:T.Group,face:T.Mesh,ribbon:T.Mesh,curls:T.Mesh) {
   bones.get('head')!.add(face.clone());
   const wrist=bones.get('righthand')!;
   wrist.add(ribbon.clone());
-  const locks=curls.clone(), buns=model.getObjectByName('Hair_Buns');
-  bones.get('head')!.add(locks);
-  function fit(id:number,blonde:boolean) {
-    locks.visible=blonde;
-    if (buns) buns.visible=!blonde;
-    if (blonde) model.scale.set(.835,.907,.866);
-    else model.scale.setScalar(id%2?.962:1);
+  const buns=model.getObjectByName('Hair_Buns');
+  function fit(id:number) {
+    if (buns) buns.visible=true;
+    model.scale.setScalar(id%2?.962:1);
   }
   const hips=bones.get('hips')!, head=bones.get('head')!, back=bones.get('spine1')!;
   const origin=hips.position.clone();
@@ -504,7 +459,6 @@ export function crowdWardrobe(source:T.Group|undefined, owned:T.Object3D[]) {
   band.name='Marcher · light band';
   owned.push(hood,collar,band);
   const pool:ReturnType<typeof volunteer>[]=[];
-  let curls:T.Mesh|undefined;
   owned.push(face,ribbon);
   if (source) {uniform(source); owned.push(source);}
   function outfitFor(group:T.Group,frame:T.Group,bones:JointMap,storyTone?:number) {
@@ -573,16 +527,15 @@ export function crowdWardrobe(source:T.Group|undefined, owned:T.Object3D[]) {
       }
       if(story) storyClothes();
     }
-    function assign(id:number, isHelper:boolean, frontRow?:number|null, part?:string, blonde=false) {
+    function assign(id:number, isHelper:boolean, frontRow?:number|null, part?:string) {
       clear();
       if (isHelper && source) {
         helper=pool.pop();
         if (!helper) {
-          curls ??= goldenCurls();
-          helper=volunteer(source,face,ribbon,curls);
+          helper=volunteer(source,face,ribbon);
           owned.push(helper.model);
         }
-        helper.fit(id,blonde);
+        helper.fit(id);
         group.add(helper.model);
         frame.visible=false;
         return;
