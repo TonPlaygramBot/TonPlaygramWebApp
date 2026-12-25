@@ -15,6 +15,7 @@ import {
 } from '../../components/SeatedGameHud';
 import { resolveSnakeRoll, SNAKE_FINAL_TILE } from "../../../../lib/snakeRules.js";
 import SnakeBoard3D from "../../components/SnakeBoard3D.jsx";
+import SnakeOpponentAppearanceControl from "../../components/SnakeOpponentAppearanceControl.jsx";
 import { AVATARS } from "../../components/AvatarPickerModal.jsx";
 import { FLAG_EMOJIS } from "../../utils/flagEmojis.js";
 import { getAvatarUrl, saveAvatar, loadAvatar, avatarToName } from "../../utils/avatarUtils.js";
@@ -1204,6 +1205,8 @@ export default function SnakeAndLadder() {
   const [waitingForPlayers, setWaitingForPlayers] = useState(false);
   const [playersNeeded, setPlayersNeeded] = useState(0);
   const [isMultiplayer, setIsMultiplayer] = useState(false);
+  const [opponentAppearanceStatus, setOpponentAppearanceStatus] = useState('unsupported');
+  const [opponentAppearanceCommand, setOpponentAppearanceCommand] = useState(null);
   const [watchOnly, setWatchOnly] = useState(false);
   const [mpPlayers, setMpPlayers] = useState([]);
   // The server owns online turns. Presence updates can reorder or temporarily
@@ -2935,6 +2938,9 @@ export default function SnakeAndLadder() {
         }))
       ];
 
+  const opponentAppearanceAllowed = !isMultiplayer && !watchOnly && !waitingForPlayers && ai === 1 && players.length === 2;
+  const opponentAppearanceIdle = opponentAppearanceAllowed && currentTurn === 0 && !setupPhase && !gameOver &&
+    rollingIndex == null && !moving && !passingDie && !pendingExtraRoll && !playerAutoRolling;
   const computedIndex = isMultiplayer
     ? mpPlayers.findIndex((p) => samePlayer(p.id, accountId))
     : 0;
@@ -3196,6 +3202,10 @@ export default function SnakeAndLadder() {
           slide={slideAnimation}
           onSlideComplete={handleSlideComplete}
           diceEvent={diceBoardEvent}
+          opponentAppearanceAllowed={opponentAppearanceAllowed}
+          opponentAppearanceIdle={opponentAppearanceIdle}
+          opponentAppearanceCommand={opponentAppearanceCommand}
+          onOpponentAppearanceStatus={setOpponentAppearanceStatus}
           appearance={resolvedAppearance}
           appearanceKey={appearanceKey}
           frameRate={frameRateValue}
@@ -3226,6 +3236,8 @@ export default function SnakeAndLadder() {
           setShowConfig(true);
         }}>
               <div className="mt-4 flex-1 space-y-3 touch-pan-y overscroll-contain">
+                <SnakeOpponentAppearanceControl allowed={opponentAppearanceAllowed} idle={opponentAppearanceIdle}
+                  status={opponentAppearanceStatus} onCommand={action=>setOpponentAppearanceCommand({action})} />
                 <div className="rounded-xl border border-white/10 bg-white/5 p-3">
                   <p className="text-[10px] uppercase tracking-[0.35em] text-white/70">Personalize Arena</p>
                   <p className="mt-1 text-[0.7rem] text-white/60">Table surfaces, tokens, and seating.</p>
