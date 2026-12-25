@@ -64,9 +64,9 @@ it('smooths only each existing leaf and flower face while retaining its original
  }finally{geometry.dispose();before.dispose();}
 });
 
-it('uses physically distinct clay/soil/green/petal roughness with derivative-faded detail and no texture resource',()=>{
+it('uses physically distinct clay/soil/green/petal roughness with derivative-faded clay scan and one owned texture resource',()=>{
  const m=shopPlanterMaterial();
- const shader={vertexShader:'#include <common>\n#include <begin_vertex>',fragmentShader:'#include <common>\n#include <color_fragment>\n#include <roughnessmap_fragment>\n#include <lights_physical_pars_fragment>'};
+ const shader={uniforms:{},vertexShader:'#include <common>\n#include <begin_vertex>',fragmentShader:'#include <common>\n#include <color_fragment>\n#include <roughnessmap_fragment>\n#include <lights_physical_pars_fragment>'};
  try{
   m.onBeforeCompile(shader as any,{} as any);
   expect(shader.vertexShader).toContain('attribute vec3 planterFinish');
@@ -75,8 +75,11 @@ it('uses physically distinct clay/soil/green/petal roughness with derivative-fad
   expect(shader.fragmentShader).toContain('roughnessFactor=.55');
   expect(shader.fragmentShader).toContain('transmitted*directLight.color*planterLambert');
   expect(shader.fragmentShader).toContain('smoothstep(.0019,.007,px)');
-  const sampling=/texture2D\(|texture\(/g;
-  expect(shader.fragmentShader.match(sampling)?.length??0).toBe(T.ShaderChunk.lights_physical_pars_fragment.match(sampling)?.length??0);
+  const sampling=/texture2D\(|texture\(|textureGrad\(/g;
+  expect(shader.fragmentShader.match(sampling)?.length??0).toBe((T.ShaderChunk.lights_physical_pars_fragment.match(sampling)?.length??0)+1);
+  const tex=(shader.uniforms as any).shopClayScan.value as T.DataTexture;
+  expect(tex.image.width).toBe(128);expect(tex.image.height).toBe(64);
+  expect(shader.fragmentShader).toContain('textureGrad(shopClayScan,clayUv,dx,dy)');
   expect(m.map).toBeNull();expect(m.normalMap).toBeNull();expect(m.side).toBe(T.DoubleSide);
  }finally{m.dispose();}
 });
@@ -93,6 +96,6 @@ it('keeps the original shared mapped planter instancing and mobile battery budge
   }
   expect(seen.size).toBe(SHOP_PLANTERS.length);
   expect(pots.geometry.attributes.position.count).toBe(1452);
-  expect((pots.material as T.Material).customProgramCacheKey()).toBe('tirana-shop-planter-finish-v1');
+  expect((pots.material as T.Material).customProgramCacheKey()).toBe('tirana-shop-planter-finish-v2');
  }finally{layer.dispose();}
 });

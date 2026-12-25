@@ -15,9 +15,12 @@ export function supportShader(source:string){
 // Surface classes are explicit and travel with the merged seat geometry.
 // The grain follows the board rather than the camera or the road, and
 // fine details fade before reaching sub-pixel size on the racing camera.
-export function benchSurface(){
+export const BENCH_SCAN_URL='/assets/tirana-streets/city-realism/bench-cc0-scans-512.png';
+
+/** Optional local scan; defaults to the original procedural material exactly. */
+export function benchSurface(scan?:T.Texture){
   const material=new T.MeshStandardMaterial({vertexColors:true,roughness:.77});
-  material.customProgramCacheKey=()=> 'tirana-bench-surface-v2-stone';
+  material.customProgramCacheKey=()=> scan ? 'tirana-bench-surface-v3-cc0-scan' : 'tirana-bench-surface-v2-stone';
   material.onBeforeCompile=shader=>{
     const io='varying vec4 vSeat; varying float vSeatSeed;\n';
     shader.vertexShader=io+supportShader(shader.vertexShader).replace('#include <uv_vertex>',`
@@ -25,7 +28,8 @@ export function benchSurface(){
       vSeat=vec4(position,benchFinish);
       vSeatSeed=fract(dot(instanceMatrix[3].xz,vec2(.217,.137)));
     `);
-    shader.fragmentShader=io+shader.fragmentShader
+    if(scan)shader.uniforms.uBenchScan={value:scan};
+    shader.fragmentShader=(scan?'uniform sampler2D uBenchScan;\n':'')+io+shader.fragmentShader
       .replace('#include <color_fragment>',`
       #include <color_fragment>
       vec3 p=vSeat.xyz;
@@ -76,6 +80,24 @@ export function benchSurface(){
       }else if(vSeat.w>2.5){
         coat=.33;metal=.58;
       }
+      ${scan?`
+      // Source: Poly Haven CC0 fine_grained_wood + metal_plate_02.
+      // R/B are relative linear luminance, G/A are scanned roughness.
+      // The timber grain runs along local X (source grain runs vertically).
+      // Fade before sub-pixel size; the original procedural finish remains
+      // underneath, including the same vertex tone, screws and shadows.
+      if(nearBench>.001 && (vSeat.w<1.5 || vSeat.w>2.5)){
+        bool timber=abs(vSeat.w-1.)<.5;
+        vec2 boardUV=vec2((p.y+p.z)/.6+vSeatSeed,p.x/.6+.37*vSeatSeed);
+        vec2 metalUV=vec2(p.x+.31*p.z,p.y+.43*p.z)*1.5+vSeatSeed;
+        vec4 measured=texture2D(uBenchScan,timber?boardUV:metalUV);
+        float tone=timber?measured.r:measured.b;
+        float scannedCoat=timber?measured.g:measured.a;
+        diffuseColor.rgb*=mix(1.,.62+.76*tone,nearBench*.85);
+        coat=mix(coat,clamp(scannedCoat,.24,.94),nearBench*.64);
+        grain*=1.-nearBench*.55;
+      }
+      `:' '}
       // The pair of countersunk screws follow the scaled cross rails.
       if(nearBench>0. && (abs(vSeat.w-1.)<.5 || vSeat.w>2.5) && p.y>.477 && p.y<.48){
         float pitch=vSeat.w<1.5 ? .11 : .06875;

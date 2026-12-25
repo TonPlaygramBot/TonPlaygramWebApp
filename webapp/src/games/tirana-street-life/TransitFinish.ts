@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {transitSeatWoodScan} from './transitSeatWoodScan';
 
 // Tags are explicit. A shop fitting with the same dimensions as a seat must
 // never inherit wood grain or platform markings. Use the existing box draw.
@@ -9,24 +10,33 @@ export function transitFinish(mesh:T.InstancedMesh, base:T.MeshStandardMaterial,
   mesh.geometry.setAttribute('transitFinish',tags);
   const material=base.clone();
   mesh.material=material;
+  const seatScan=transitSeatWoodScan();
+  // Both owning layers already dispose their cloned TransitFinish material.
+  const retireSeatScan=()=>{seatScan.dispose();material.removeEventListener('dispose',retireSeatScan);};
+  material.addEventListener('dispose',retireSeatScan);
   if(shelterLamps){
     material.emissive.set('#ffe2b4');
     material.emissiveIntensity=0;
     material.userData.environmentLight='street';
     material.userData.nightIntensity=.88;
   }
-  material.customProgramCacheKey=()=> shelterLamps?'tirana-transit-lit-boxes':'tirana-transit-boxes';
+  material.customProgramCacheKey=()=> shelterLamps?'tirana-transit-lit-boxes-seat-scan-v1':'tirana-transit-boxes-seat-scan-v1';
   material.onBeforeCompile=shader=>{
-    const varyings='varying vec3 vUnit; varying vec3 vExtent; varying float vFinish;\n';
+    shader.uniforms.transitSeatScan={value:seatScan};
+    const varyings='varying vec3 vUnit; varying vec3 vExtent; varying float vFinish; varying float vGrainSeed;\n';
     shader.vertexShader=varyings+'attribute float transitFinish;\n'+shader.vertexShader.replace(
       '#include <begin_vertex>',`
       #include <begin_vertex>
       vUnit=position;
       vExtent=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
       vFinish=transitFinish;
+      // Per-instance phase avoids identical texture starts across the slats.
+      vGrainSeed=fract(dot(instanceMatrix[3].xyz,vec3(.183,.729,.371)));
     `);
-    shader.fragmentShader=varyings+shader.fragmentShader.replace('#include <color_fragment>',`
+    shader.fragmentShader='uniform sampler2D transitSeatScan;\n'+varyings+shader.fragmentShader.replace('#include <color_fragment>',`
       #include <color_fragment>
+      float scannedSeatRoughness=0.;
+      float scannedSeatDetail=0.;
       if(vFinish>.5) {
         vec3 m=vUnit*vExtent;
         vec3 aa=max(fwidth(m),vec3(.0003));
@@ -57,8 +67,13 @@ export function transitFinish(mesh:T.InstancedMesh, base:T.MeshStandardMaterial,
         } else if(vFinish<3.5) {
           float front=abs(vUnit.z)>.4999 ? 1. : 0.;
           float t=mix(m.z,m.y,front);
-          float fiber=t*376.+1.4*sin(m.x*9.+t*29.)+.67*sin(m.x*19.);
-          float grain=.073*sin(fiber)+.049*sin(fiber*2.1)+.032*sin(fiber*3.7);
+          // Measured source grain is vertical (V); map physical slat length
+          // into that axis, across-grain into U. Fade at the original pixel LOD.
+          vec2 wood=vec2(0.);
+          if(detail>0.)wood=texture2D(transitSeatScan,vec2(t,m.x)/.6+vec2(vGrainSeed,vGrainSeed*.71)).rg-.5;
+          float grain=wood.r*.55;
+          scannedSeatRoughness=detail*wood.g*.24;
+          scannedSeatDetail=detail;
           float bevel=smoothstep(.43,.5,abs(mix(vUnit.z,vUnit.y,front)));
           diffuseColor.rgb*=1.+detail*(grain+.23*bevel);
           float bolt=length(vec2(abs(m.x)-(vExtent.x>2.?.94:.612),t));
@@ -82,6 +97,11 @@ export function transitFinish(mesh:T.InstancedMesh, base:T.MeshStandardMaterial,
         }
       }
     `);
+    shader.fragmentShader=shader.fragmentShader
+      .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+        if(scannedSeatDetail>0.)roughnessFactor=clamp(roughnessFactor+scannedSeatRoughness,.04,1.);`)
+      .replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>
+        metalnessFactor*=1.-scannedSeatDetail;`);
     // Only the two physical diffusers at explicitly lit stops can emit.
     // Keep frames, benches, litter bins and sign posts dark on this draw.
     if(shelterLamps)shader.fragmentShader=shader.fragmentShader.replace(
