@@ -9678,6 +9678,8 @@ function Table3D(
     const mesh = new THREE.Mesh(chalkGeometry, createChalkMaterials());
     const chalkRestHeight = slot.height ?? chalkHeight;
     const chalkRestY = railsTopY + chalkRestHeight / 2;
+    // Keep rotated chalk seated at its actual height on every rail nudge.
+    slot.basePosition.y = chalkRestY;
     mesh.position
       .copy(slot.basePosition)
       .addScaledVector(slot.tangent, slot.defaultOffset ?? 0);
