@@ -52,7 +52,7 @@ function applyLogo(texture, ctx, marks) {
 // Branding and architectural finishes are baked once per scene. The offset
 // white corner of the atlas stays unprinted for untextured vertex colours.
 const tau = 2 * Math.PI;
-function drawMap(T, width, height, draw, scannedFloorURL) {
+function drawMap(T, width, height, draw, scannedFloorURL, detailURL) {
   let canvas = typeof document !== 'undefined' && document.createElement('canvas');
   let ctx = canvas && canvas.getContext('2d');
   if (!ctx || !ctx.createRadialGradient) return null;
@@ -87,6 +87,56 @@ function drawMap(T, width, height, draw, scannedFloorURL) {
   texture.colorSpace = T.SRGBColorSpace;
   texture.anisotropy = 4;
   let cancelLogo = applyLogo(texture, ctx, marks);
+  const detail=detailURL?{texture:{value:texture},enabled:{value:0}}:null;
+  if(detail)texture.userData.floorRepeatDetail=detail;
+  // The existing 2K low-frequency atlas is retained until the native tile
+  // and correctly composited overlay are both ready. Never resize it.
+  function refineNativeTile(){
+    if(!detail || typeof Image==='undefined')return;
+    const tileImage=new Image();
+    let retired=false, tileTexture=null;
+    function retire(){
+      if(reuploading.has(texture))return;
+      retired=true;
+      tileImage.onload=tileImage.onerror=null;
+      tileTexture?.dispose();
+      tileTexture=null;
+      texture.removeEventListener('dispose',retire);
+    }
+    texture.addEventListener('dispose',retire);
+    tileImage.onerror=retire;
+    tileImage.onload=()=>{
+      if(retired || tileImage.naturalWidth!==1024 || tileImage.naturalHeight!==1024){retire();return;}
+      const next=document.createElement('canvas');
+      next.width=width;next.height=height;
+      const nextCtx=next.getContext('2d');
+      if(!nextCtx){retire();return;}
+      const oldCanvas=canvas,oldCtx=ctx,oldMarks=marks;
+      canvas=next;ctx=nextCtx;marks=[];
+      try{
+        draw(ctx,emblem,null,true);
+        tileTexture=new T.Texture(tileImage);
+        tileTexture.colorSpace=T.SRGBColorSpace;
+        tileTexture.wrapS=tileTexture.wrapT=T.RepeatWrapping;
+        tileTexture.anisotropy=4;
+        tileTexture.minFilter=T.LinearMipmapLinearFilter;
+        tileTexture.generateMipmaps=true;
+        tileTexture.needsUpdate=true;
+      }catch{
+        canvas=oldCanvas;ctx=oldCtx;marks=oldMarks;retire();return;
+      }
+      cancelLogo?.();
+      texture.image=canvas;
+      cancelLogo=applyLogo(texture,ctx,marks);
+      detail.texture.value=tileTexture;
+      detail.enabled.value=1;
+      texture.userData.floorNativeRepeatApplied=true;
+      texture.needsUpdate=true;
+      tileImage.onload=tileImage.onerror=null;
+    };
+    tileImage.decoding='async';
+    tileImage.src=detailURL;
+  }
   if (scannedFloorURL && typeof Image !== 'undefined') {
     // Keep the original complete floor as the first frame; this optional
     // local image replaces only the atlas paint, never the GPU texture.
@@ -124,6 +174,7 @@ function drawMap(T, width, height, draw, scannedFloorURL) {
       texture.userData.floorScanApplied=true;
       texture.needsUpdate=true;
       retire();
+      refineNativeTile();
     };
     image.decoding = 'async';
     image.src = scannedFloorURL;
@@ -196,19 +247,35 @@ export function ribbonMap(T,game) {
     c.fillStyle='#fff';c.fillRect(0,0,11,11);
   });
 }
-export function floorMap(T,game,tableSize) {
-  return drawMap(T,1024,1024,(c,emblem,scan)=>{
+// Select once per venue: resizing an uploaded WebGL2 canvas texture can
+// invalidate immutable storage. A higher atlas preserves all existing art and
+// maps each licensed 512-square wood tile at native resolution.
+export function arenaFloorResolution(renderer,game,preset,device=globalThis.navigator) {
+  const billiards=game==='Pool Royale'||game==='Snooker Royal';
+  return billiards && (preset==='qhd90'||preset==='uhd120') &&
+    renderer?.isWebGLRenderer && renderer.capabilities?.isWebGL2===true &&
+    renderer.capabilities.maxTextureSize>=2048 &&
+    Number.isFinite(device?.deviceMemory) && device.deviceMemory>=8 &&
+    device.connection?.saveData!==true ? 2048 : 1024;
+}
+export function floorMap(T,game,tableSize,resolution=1024,nativeRepeat=false) {
+  const high=resolution===2048 && (game==='Pool Royale'||game==='Snooker Royal');
+  function paint(size) {
+    const scale=size/1024;
+    return drawMap(T,size,size,(c,emblem,scan,overlay=false)=>{
+    if(scale!==1)c.scale(scale,scale);
     c.translate(512,512);
     const g=c.createRadialGradient(-30,-42,25,0,0,512);
     for(const [v,t] of [[0,'#243447'],[.36,'#37485b'],[.76,'#293c4f'],[.88,'#1d3041'],[1,'#091725']])g.addColorStop(v,t);
-    c.fillStyle=g;c.fillRect(-512,-512,1024,1024);
-    if (scan) {
+    c.save();if(overlay)c.globalAlpha=.10;
+    c.fillStyle=g;c.fillRect(-512,-512,1024,1024);c.restore();
+    if (scan || overlay) {
       // ambientCG WoodFloor070, photometric stereo, CC0.
       // Four 2.8 m repeating tiles across the fixed 11.2 m floor;
       // 10 parquet blocks per tile give approximately 28 cm blocks.
       c.save();
       c.globalAlpha=.90;
-      for(let y=-512;y<512;y+=256)for(let x=-512;x<512;x+=256)
+      if(scan)for(let y=-512;y<512;y+=256)for(let x=-512;x<512;x+=256)
         c.drawImage(scan,x,y,256,256);
       c.restore();
       // Cool shadow tint matches the existing competition lighting while
@@ -262,7 +329,7 @@ export function floorMap(T,game,tableSize) {
       c.restore();
     }
     // A tiled grain avoids tens of thousands of canvas calls on entry.
-    if(!scan){
+    if(!scan&&!overlay){
     const grain=document.createElement('canvas');
     grain.width=grain.height=128;
     const gc=grain.getContext('2d');
@@ -296,7 +363,7 @@ export function floorMap(T,game,tableSize) {
     }
     c.globalAlpha=1;
     ring(489,28,'#071122');
-    c.shadowBlur=20;c.shadowColor='#36dec8';
+    c.shadowBlur=20*scale;c.shadowColor='#36dec8';
     ring(474,3,'#56decc');
     c.shadowBlur=0;
     for(let i=0;i<96;i++){
@@ -304,5 +371,9 @@ export function floorMap(T,game,tableSize) {
       c.fillRect(444,0,i%12?6:12,i%12?1:4);
     }
   },game==='Pool Royale'||game==='Snooker Royal'
-    ? '/assets/arena/woodfloor070-color-512.jpg' : undefined);
+    ? '/assets/arena/woodfloor070-color-512.jpg' : undefined,
+    nativeRepeat&&size===2048 ? '/assets/arena/woodfloor070-color-1024-q92.jpg' : undefined);
+  }
+  if(high){try {const texture=paint(2048);if(texture)return texture;}catch {/* 1K remains available */}}
+  return paint(1024);
 }

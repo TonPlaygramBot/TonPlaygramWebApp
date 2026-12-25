@@ -56,7 +56,7 @@ export function detailedTennisAppearance() {
   return p?{id:p.id,name:p.name}:undefined;
 }
 export function detailedTennisAppearances() {
-  return detailedTennisOpponentAppearances().filter(p=>p.id!==CASUAL_CITIZEN_TENNIS_ID);
+  return detailedTennisOpponentAppearances();
 }
 export function detailedTennisOpponentAppearances() {
   return PROFILES.map(p=>detailedTennisProfile(p.id)).filter(Boolean).map(p=>({id:p.id,name:p.name}));

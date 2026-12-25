@@ -10603,6 +10603,8 @@ export function Table3D(
     const mesh = new THREE.Mesh(chalkGeometry, createChalkMaterials());
     const chalkRestHeight = slot.height ?? chalkHeight;
     const chalkRestY = railsTopY + CHALK_RAIL_SURFACE_LIFT + chalkRestHeight / 2;
+    // Keep rotated chalk seated at its actual height on every rail nudge.
+    slot.basePosition.y = chalkRestY;
     mesh.position
       .copy(slot.basePosition)
       .addScaledVector(slot.tangent, slot.defaultOffset ?? 0);
@@ -13435,6 +13437,8 @@ function mountPoolRoyaleExternalTableModel({
       if (
         !visible &&
         (
+          // Rail chalk is a play accessory, not a replaceable table surface.
+          object.userData?.isChalk ||
           (
             object.userData?.externalTableBrandPlateKeepVisible &&
             (!externalTableModelForMount?.useOriginalLayoutSurfaces ||
@@ -19490,6 +19494,7 @@ const shotPowerRef = useRef(0);
           activeVariantRef.current?.id === 'albanian61', replayPlaybackRef.current,
           isTraining && trainingModeRef.current === 'solo'),
         game: 'Pool Royale',
+        floorPreset: frameQualityRef.current.id,
         radius: roomDepth / 2,
         unitsPerMetre: (TABLE_Y - floorY) / 0.78,
         tableSize: [TABLE.W, TABLE.H],
@@ -32317,6 +32322,8 @@ const shotPowerRef = useRef(0);
 
         <div
           ref={leftControlsRef}
+          inert={(replayActive || shotBroadcastActive) ? '' : undefined}
+          aria-hidden={(replayActive || shotBroadcastActive) ? true : undefined}
           className={`pointer-events-none absolute z-50 flex flex-col gap-2.5 ${(replayActive || shotBroadcastActive) ? 'opacity-0' : 'opacity-100'} transition-opacity duration-200`}
         style={{
           left: `${rightHudShiftPx}px`,

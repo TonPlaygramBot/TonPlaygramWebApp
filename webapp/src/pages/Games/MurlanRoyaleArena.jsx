@@ -60,9 +60,9 @@ import { MURLAN_OUTFIT_THEMES as OUTFIT_THEMES } from '../../config/murlanThemes
 import {
   BATTLE_ROYALE_SHARED_CHAIR_THEME_OPTIONS as STOOL_THEMES,
   BATTLE_ROYALE_SHARED_TABLE_CLOTH_OPTIONS as MURLAN_TABLE_CLOTHS,
-  BATTLE_ROYALE_SHARED_TABLE_FINISH_OPTIONS as MURLAN_TABLE_FINISHES,
   BATTLE_ROYALE_SHARED_TABLE_THEME_OPTIONS as TABLE_THEMES
 } from '../../config/battleRoyaleSharedInventory.js';
+import { MURLAN_TABLE_FINISH_OPTIONS as MURLAN_TABLE_FINISHES, MURLAN_COLLECTOR_FINISH_ID } from '../../config/murlanInventoryConfig.js';
 import { MURLAN_CHARACTER_THEMES, DEFAULT_MURLAN_CHARACTER_INDEX } from '../../config/murlanCharacterThemes.js';
 import { getAvatarUrl } from '../../utils/avatarUtils.js';
 import { getGameVolume, isGameMuted } from '../../utils/sound.js';
@@ -79,7 +79,7 @@ import {
   resolveMurlanLanguageKey
 } from '../../utils/murlanRoyaleCommentary.js';
 
-const DEFAULT_TABLE_FINISH_ID = 'peelingPaintWeathered';
+const DEFAULT_TABLE_FINISH_ID = MURLAN_COLLECTOR_FINISH_ID;
 const DEFAULT_TABLE_CLOTH_ID = 'emerald';
 const DEFAULT_STOOL_ID = 'dining_chair_02';
 const DEFAULT_TABLE_SHAPE_ID = 'classicOctagon';
@@ -2806,7 +2806,7 @@ function createProceduralChair(theme) {
   const widthScale = CHAIR_VISUAL_SCALE;
   const floorY = 0;
   const heightScale = CHAIR_VISUAL_SCALE * 1.08;
-  return buildArenaChair({
+  const chair = buildArenaChair({
     style: arenaChairStyle(theme?.id ?? theme?.chairId),
     width: 0.74 * unit / widthScale,
     depth: 0.65 * unit / widthScale,
@@ -2816,6 +2816,12 @@ function createProceduralChair(theme) {
     seatColor: theme?.seatColor,
     legColor: theme?.legColor
   });
+  // Upholstery is a dielectric, not a metallic painted surface. Keep every
+  // existing chair color, shape, scale and cushion coordinate intact.
+  chair.materials.seat.metalness = 0;
+  chair.materials.seat.roughness = 0.58;
+  chair.materials.leg.roughness = 0.43;
+  return chair;
 }
 
 async function buildChairTemplate(theme, renderer = null, textureOptions = {}) {
@@ -4481,11 +4487,24 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
         tableHeight: TABLE_HEIGHT,
         flushPlayingSurface: true,
         pedestalHeightScale: 0.76,
+        // The same slim physical tabletop profile as Snake & Ladder; the
+        // authoritative card surface and horizontal radius remain unchanged.
+        topThicknessScale: 0.58,
         includeBase: true,
         shapeOption,
         woodOption: finish?.woodOption || undefined,
         clothOption: cloth || undefined
       });
+      if (finish?.id && finish.id === MURLAN_COLLECTOR_FINISH_ID) {
+        // Real varnished wood is dielectric, not metallic. Respect the
+        // selected CC0 roughness and normal maps with a soft satin coat.
+        for (const material of [procedural.materials.topWoodMat, procedural.materials.rimWoodMat]) {
+          material.metalness = 0;
+          material.roughness = 0.58;
+          material.clearcoat = 0.27;
+          material.clearcoatRoughness = 0.38;
+        }
+      }
       const tableInfo = { ...procedural, themeId: theme?.id || 'murlan-default' };
       centerObjectOnArenaXZ(tableInfo.group);
       groundObjectToY(tableInfo.group, ARENA_GROUND_Y);

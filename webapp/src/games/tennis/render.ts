@@ -8,9 +8,10 @@ import { SoftwareRenderer } from './software';
 import { athleteUrl, loadAthlete } from './assetLoader';
 import { dressAthlete, bindTuriAthlete, poseAthlete, disposeAthlete, holdOffset } from './athlete';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { createDetailedTennisLoader, discardDetailedTennisModel, detailedTennisProfile, DETAILED_TENNIS_ID, CASUAL_WOMAN_TENNIS_ID, CASUAL_CITIZEN_TENNIS_ID, dataSaverEnabled } from './detailedLocalActor.mjs';
+import { createDetailedTennisLoader, discardDetailedTennisModel, detailedTennisProfile, DETAILED_TENNIS_ID, CASUAL_WOMAN_TENNIS_ID, dataSaverEnabled } from './detailedLocalActor.mjs';
 import { correctCasualWomanDepth } from '../shared/casualWomanMaterialDepth.mjs';
 import { buildStadium, courtTexture } from './stadium';
+import { createHardSurroundDetailJob } from './hardSurroundDetail';
 import { installCourtBaselineFinish } from './courtBaselineFinish';
 import {
   BALL_RADIUS,
@@ -29,6 +30,7 @@ import { drillTarget } from './career';
 import { BallVisualMotion, visibleBallFloor } from './ballVisualMotion';
 import { placeHeldServeBall } from './heldServeBall';
 import { createTennisBall } from './ballFelt';
+import { createTennisNetWeave } from './netWeave';
 
 export const decode = (data: string) =>
   Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
@@ -65,6 +67,9 @@ export class TennisRenderer {
   stadium: ReturnType<typeof buildStadium>;
   surface: Surface | null = null;
   private courtFinish?: ReturnType<typeof installCourtBaselineFinish>;
+  private hardSurroundDetail: THREE.Texture | null = null;
+  private hardSurroundCancel?: () => void;
+  private hardSurroundEpoch = 0;
   surfaceMaps = new Map<
     Surface,
     [THREE.Texture | null, THREE.Texture | null]
@@ -317,33 +322,7 @@ export class TennisRenderer {
       const p = box(0.12, 1.14, 0.12, 0x152129, x, 0.57, 0);
       p.castShadow = true;
     }
-    // Every strand follows the tape. A flat top row would poke through its
-    // centre and a dense opaque grid hides the incoming ball on small screens.
-    const netPts: number[] = [];
-    const strand=(x:number,ratio:number)=>
-      .055 + (.84 + .12 * (x/5.6)**2)*ratio;
-    for (let col=0;col<=100;col++) {
-      const x=col*.112-5.6;
-      netPts.push(x,.055,0,x,strand(x,1),0);
-    }
-    for(let row=0;row<10;row++){
-      for(let col=0;col<20;col++){
-        const x=col*.56-5.6;
-        netPts.push(x,strand(x,row/10),0,x+.56,strand(x+.56,row/10),0);
-      }
-    }
-    const ng = new THREE.BufferGeometry();
-    ng.setAttribute('position', new THREE.Float32BufferAttribute(netPts, 3));
-    const net = new THREE.LineSegments(
-      ng,
-      new THREE.LineBasicMaterial({
-        color: 0x04101e,
-        transparent: true,
-        depthWrite: false,
-        opacity: .41
-      })
-    );
-    this.root.add(net);
+    this.root.add(createTennisNetWeave(this.renderer instanceof THREE.WebGLRenderer));
     const tape = new THREE.CatmullRomCurve3([
       new THREE.Vector3(-5.65, 1.05, 0),
       new THREE.Vector3(0, 0.93, 0),
@@ -399,6 +378,7 @@ export class TennisRenderer {
     const previousQuality=this.quality;
     if(quality==='low')this.clearDetailedLocalAppearance();
     this.quality = quality;
+    this.syncHardSurroundDetail();
     this.renderer.setPixelRatio(
       Math.min(devicePixelRatio || 1, quality === 'low' ? 1 : 1.65)
     );
@@ -454,6 +434,47 @@ export class TennisRenderer {
     );
   }
 
+  private canUseHardSurroundDetail() {
+    const memory = typeof navigator !== 'undefined'
+      ? Number((navigator as Navigator & {deviceMemory?: number}).deviceMemory) : 0;
+    return !this.disposed && this.surface === 'hard' && this.quality === 'high' &&
+      this.renderer instanceof THREE.WebGLRenderer &&
+      this.renderer.capabilities.maxTextureSize >= 1024 &&
+      Number.isFinite(memory) && memory >= 4 && !dataSaverEnabled();
+  }
+
+  private syncHardSurroundDetail() {
+    const material = this.surround.material as THREE.MeshStandardMaterial;
+    if (!this.canUseHardSurroundDetail()) {
+      this.hardSurroundEpoch++;
+      this.hardSurroundCancel?.();
+      this.hardSurroundCancel = undefined;
+      if (this.hardSurroundDetail) {
+        if (material.map === this.hardSurroundDetail) {
+          material.map = this.surfaceMaps.get('hard')?.[1] ?? null;
+          material.needsUpdate = true;
+        }
+        this.hardSurroundDetail.dispose();
+        this.hardSurroundDetail = null;
+      }
+      return;
+    }
+    if (this.hardSurroundDetail || this.hardSurroundCancel) return;
+    const epoch = ++this.hardSurroundEpoch;
+    // Keep the original complete 512px surface throughout generation.
+    // Native 1K drawing yields between bounded idle slices; dispose any
+    // stale result rather than attaching a map after a mode/quality change.
+    this.hardSurroundCancel = createHardSurroundDetailJob(detail => {
+      if (epoch !== this.hardSurroundEpoch) { detail?.dispose(); return; }
+      this.hardSurroundCancel = undefined;
+      if (!detail) return;
+      if (!this.canUseHardSurroundDetail()) { detail.dispose(); return; }
+      this.hardSurroundDetail = detail;
+      material.map = detail;
+      material.needsUpdate = true;
+    });
+  }
+
   setSurface(surface: Surface) {
     if (this.surface === surface) return;
     this.surface = surface;
@@ -470,6 +491,7 @@ export class TennisRenderer {
       material.roughness = surface === 'hard' ? 0.91 : 1;
       material.needsUpdate = true;
     });
+    this.syncHardSurroundDetail();
   }
   async createActor(seat: Seat) {
     const group = new THREE.Group();
@@ -541,7 +563,6 @@ export class TennisRenderer {
   // for immediate restoration; never mount two people in the same seat.
   async selectDetailedLocalAppearance(manualOptIn:boolean, solo:boolean, saver:boolean, stillAllowed:()=>boolean, id:string=DETAILED_TENNIS_ID, target:'player'|'opponent'='player') {
     if(target!=='player'&&target!=='opponent')return false;
-    if(target==='player'&&id===CASUAL_CITIZEN_TENNIS_ID)return false;
     const actorSeat:Seat=target==='opponent'?1:this.seat;
     const allowed=()=>!this.disposed&&this.seat===0&&this.quality!=='low'&&
       !(this.renderer instanceof SoftwareRenderer)&&!dataSaverEnabled()&&manualOptIn&&solo&&!saver&&stillAllowed();
@@ -829,6 +850,7 @@ export class TennisRenderer {
   }
   dispose() {
     this.disposed = true;
+    this.syncHardSurroundDetail();
     this.clearDetailedLocalAppearance();
     this.ballEdge.remove();
     this.resize.disconnect();

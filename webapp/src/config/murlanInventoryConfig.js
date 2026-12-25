@@ -5,9 +5,20 @@ import {
   BATTLE_ROYALE_SHARED_CHAIR_THEME_OPTIONS as MURLAN_STOOL_THEMES,
   BATTLE_ROYALE_SHARED_HDRI_VARIANTS as MURLAN_HDRI_OPTIONS,
   BATTLE_ROYALE_SHARED_TABLE_CLOTH_OPTIONS as MURLAN_TABLE_CLOTH_OPTIONS,
-  BATTLE_ROYALE_SHARED_TABLE_FINISH_OPTIONS as MURLAN_TABLE_FINISH_OPTIONS,
+  BATTLE_ROYALE_SHARED_TABLE_FINISH_OPTIONS,
   BATTLE_ROYALE_SHARED_TABLE_THEME_OPTIONS as MURLAN_TABLE_THEMES
 } from './battleRoyaleSharedInventory.js';
+import { swatchThumbnail } from './storeThumbnails.js';
+
+// Append, never renumber previously saved appearance choices.
+export const MURLAN_COLLECTOR_FINISH_ID = 'murlanRoyalWalnut';
+export const MURLAN_TABLE_FINISH_OPTIONS = Object.freeze([
+  ...BATTLE_ROYALE_SHARED_TABLE_FINISH_OPTIONS,
+  Object.freeze({ id: MURLAN_COLLECTOR_FINISH_ID, label: 'Royal Walnut Satin', price: 0,
+    description: 'Warm satin walnut for the original Murlan arena.',
+    swatches: ['#765840', '#b39a79'], thumbnail: swatchThumbnail(['#765840', '#b39a79']),
+    woodOption: Object.freeze({ id: MURLAN_COLLECTOR_FINISH_ID, label: 'Royal Walnut Satin', presetId: 'walnut', grainId: 'wood_table_001' }) })
+]);
 
 const mapLabels = (options) =>
   Object.freeze(
@@ -21,7 +32,7 @@ const DEFAULT_MURLAN_SHARED_IDS = Object.freeze({
   stool: 'dining_chair_02',
   table: 'murlan-default',
   tableCloth: 'emerald',
-  tableFinish: 'peelingPaintWeathered'
+  tableFinish: MURLAN_COLLECTOR_FINISH_ID
 });
 
 
@@ -37,7 +48,7 @@ export const MURLAN_ROYALE_DEFAULT_UNLOCKS = Object.freeze({
   stools: [DEFAULT_MURLAN_SHARED_IDS.stool],
   tables: [DEFAULT_MURLAN_SHARED_IDS.table],
   tableCloth: [DEFAULT_MURLAN_SHARED_IDS.tableCloth],
-  tableFinish: [DEFAULT_MURLAN_SHARED_IDS.tableFinish],
+  tableFinish: [DEFAULT_MURLAN_SHARED_IDS.tableFinish, 'peelingPaintWeathered'],
   characters: DEFAULT_UNLOCKED_CHARACTER_IDS,
   environmentHdri: MURLAN_HDRI_OPTIONS.map((variant) => variant.id)
 });
@@ -59,7 +70,7 @@ export const MURLAN_ROYALE_OPTION_LABELS = Object.freeze({
 });
 
 export const MURLAN_ROYALE_STORE_ITEMS = [
-  ...MURLAN_TABLE_FINISH_OPTIONS.map((finish, idx) => ({
+  ...BATTLE_ROYALE_SHARED_TABLE_FINISH_OPTIONS.map((finish, idx) => ({
     id: `table-finish-${finish.id}`,
     type: 'tableFinish',
     optionId: finish.id,
@@ -149,3 +160,4 @@ export const MURLAN_ROYALE_DEFAULT_LOADOUT = [
     label: (MURLAN_TABLE_FINISH_OPTIONS.find((option) => option.id === DEFAULT_MURLAN_SHARED_IDS.tableFinish) || MURLAN_TABLE_FINISH_OPTIONS[0]).label
   }
 ];
+

@@ -35,11 +35,15 @@ export const snakeGuideColors = {
 
 // Paint the cue in the existing label texture. No extra meshes, lights or
 // transparent layers per square. Distinguish the direction even in grayscale.
-export function paintSnakeBadge(ctx: CanvasRenderingContext2D, size: number, kind: SquareGuide['kind']) {
+export function paintSnakeBadge(ctx: CanvasRenderingContext2D, size: number, kind: SquareGuide['kind'], compact = false) {
   if (kind === 'tile' || kind === 'finish') return;
-  const x = size * .81;
-  const y = size * .19;
-  const r = size * .18;
+  // Collector badge fits the unused texture corner; keep the original
+  // high-contrast symbol close to its old size and avoid masking digits.
+  const x = size * (compact ? .869 : .81);
+  const y = size * (compact ? .131 : .19);
+  const r = size * (compact ? .12 : .18);
+  const arrowRadius = size * (compact ? .16 : .18);
+  const diceRadius = size * .18;
   ctx.beginPath();
   if (kind === 'bonus') ctx.rect(x - r, y - r, r * 2, r * 2);
   else ctx.arc(x, y, r, 0, 2 * Math.PI);
@@ -53,17 +57,18 @@ export function paintSnakeBadge(ctx: CanvasRenderingContext2D, size: number, kin
     for (const dx of [-1, 1]) {
       for (const dy of [-1, 1]) {
         ctx.beginPath();
-        ctx.arc(x + dx * r * .42, y + dy * r * .42, r * .21, 0, 2 * Math.PI);
+        ctx.arc(x + dx * diceRadius * .42, y + dy * diceRadius * .42, diceRadius * .21, 0, 2 * Math.PI);
         ctx.fill();
       }
     }
   } else {
     const sign = kind === 'snake' ? 1 : -1;
     ctx.beginPath();
-    ctx.moveTo(x, y + sign * r * .67);
-    ctx.lineTo(x + .7 * r, y - sign * r * .47);
-    ctx.lineTo(x - .7 * r, y - sign * r * .47);
+    ctx.moveTo(x, y + sign * arrowRadius * .67);
+    ctx.lineTo(x + .7 * arrowRadius, y - sign * arrowRadius * .47);
+    ctx.lineTo(x - .7 * arrowRadius, y - sign * arrowRadius * .47);
     ctx.closePath();
     ctx.fill();
   }
 }
+
