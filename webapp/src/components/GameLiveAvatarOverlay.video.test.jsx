@@ -597,7 +597,11 @@ describe.each(['checkersbattleroyal', 'poolroyale'])('%s shared live video', (de
       const snookerRoom = 'live-snookerroyale-match-42';
       photoWidth = 38.6;
       await mount();
+      expect(getUserMedia).not.toHaveBeenCalled();
+      expect(button('Turn on live avatar video').textContent).toContain('📹');
+      expect(socket.emit).not.toHaveBeenCalledWith('liveChat:join', expect.anything());
       await click('Turn on live avatar video');
+      expect(getUserMedia).toHaveBeenCalledTimes(1);
       const local = button('Turn off live avatar video');
       expect(local.style.width).toBe('38.6px');
       expect(local.style.padding).toBe('0px');
