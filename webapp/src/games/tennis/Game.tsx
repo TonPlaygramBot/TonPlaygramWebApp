@@ -128,6 +128,7 @@ export default function TennisGame({
     [hints, setHints] = useState(true),
     [eco, setEco] = useState(false),
     [detailStatus,setDetailStatus] = useState<'default'|'loading'|'selected'|'unavailable'>('default'),
+    [detailTarget,setDetailTarget] = useState<'player'|'opponent'>('player'),
     [cameraView, setCameraView] = useState<CameraView>('close'),
     [practicing, setPracticing] = useState(false),
     [replaying, setReplaying] = useState(false),
@@ -151,13 +152,18 @@ export default function TennisGame({
   const refreshOverlay = () => setRevision(n => n + 1);
   const detailedOptions=detailedTennisAppearances();
   const detailAvailability=renderer.current?.detailedLocalAppearanceAvailability(eco)??'loading';
-  const detailHint=detailStatus==='selected'||detailStatus==='loading'?'Optional for this local AI session only':
-    detailStatus==='unavailable'||detailAvailability==='used'?'Turi retained for this court.':
-    detailAvailability==='graphics'?'Detailed players require WebGL. Turi is available.':
-    detailAvailability==='saver'?'Turn off battery saver and data saver to enable detailed players.':
-    detailAvailability==='loading'?'Waiting for the original player to load.':
-    detailAvailability==='unavailable'?'Detailed player unavailable. Turi is retained.':
-    'Optional for this local AI session only';
+  const opponentDetailAvailability=renderer.current?.detailedLocalAppearanceAvailability(eco,'opponent')??'loading';
+  const detailHint=(target:'player'|'opponent')=>{
+    const availability=target==='player'?detailAvailability:opponentDetailAvailability;
+    if(detailStatus==='selected')return detailTarget===target?'Optional for this local AI session only':'Only one detailed appearance per court';
+    if(detailStatus==='loading')return detailTarget===target?'Loading selected appearance…':'Only one detailed appearance per court';
+    return detailStatus==='unavailable'||availability==='used'?'Default player retained for this court.':
+      availability==='graphics'?'Detailed players require WebGL.':
+      availability==='saver'?'Turn off battery saver and data saver to enable detailed players.':
+      availability==='loading'?'Waiting for the original player to load.':
+      availability==='unavailable'?'Detailed player unavailable. Default retained.':
+      'Optional for this local AI session only';
+  };
   const localExhibition=()=>running.current&&pausedRef.current&&!roomRef.current&&!practice.current&&!playback.current&&
     ['quick','set','full'].includes(modeRef.current)&&frame.current.config.ai&&!frame.current.drill&&frame.current.phase!=='over';
   const resetDetailedAppearance=()=>{
@@ -165,13 +171,14 @@ export default function TennisGame({
     const used=renderer.current?.clearDetailedLocalAppearance();
     setDetailStatus(used?'unavailable':'default');
   };
-  const chooseDetailedAppearance=async(id:string)=>{
+  const chooseDetailedAppearance=async(id:string,target:'player'|'opponent')=>{
     const view=renderer.current;
     if(!view||!detailedOptions.some(option=>option.id===id)||detailStatus!=='default'||!localExhibition()||
-      view.detailedLocalAppearanceAvailability(eco)!=='ready')return;
+      view.detailedLocalAppearanceAvailability(eco,target)!=='ready')return;
     const attempt=++detailEpoch.current;
+    setDetailTarget(target);
     setDetailStatus('loading');
-    const installed=await view.selectDetailedLocalAppearance(true,true,eco,localExhibition,id);
+    const installed=await view.selectDetailedLocalAppearance(true,true,eco,localExhibition,id,target);
     if(detailEpoch.current===attempt)setDetailStatus(installed?'selected':'unavailable');
   };
   const clearStroke = () => {
@@ -1553,15 +1560,24 @@ export default function TennisGame({
                 </label>
               )}
               {detailedOptions.length>0 && !drill && !room && hud.config.ai && ['quick','set','full'].includes(modeRef.current) && (
-                <label>
-                  <span>Player appearance<small>{detailHint}</small></span>
-                  {detailStatus==='selected' ? <button type="button" className="tr-appearance-restore" aria-label="Use Turi" onClick={resetDetailedAppearance}>Use Turi</button> :
-                    <select aria-label="Player appearance" value="" onChange={e=>void chooseDetailedAppearance(e.currentTarget.value)}
-                      disabled={detailStatus!=='default'||detailAvailability!=='ready'}>
-                      <option value="" disabled>{detailStatus==='loading'?'Loading…':detailStatus==='unavailable'||detailAvailability==='used'?'Turi retained':'Choose player'}</option>
-                      {detailedOptions.map(option=><option key={option.id} value={option.id}>{option.name}</option>)}
-                    </select>}
-                </label>
+                <>
+                  {(['player','opponent'] as const).map(target=>{
+                    const isPlayer=target==='player';
+                    const availability=isPlayer?detailAvailability:opponentDetailAvailability;
+                    const label=isPlayer?'Player appearance':'AI opponent appearance';
+                    const restoreLabel=isPlayer?'Use Turi':'Restore default opponent';
+                    return <label key={target}>
+                      <span>{label}<small>{detailHint(target)}</small></span>
+                      {detailStatus==='selected'&&detailTarget===target?
+                        <button type="button" className="tr-appearance-restore" aria-label={restoreLabel} onClick={resetDetailedAppearance}>{restoreLabel}</button> :
+                        <select aria-label={label} value="" onChange={e=>void chooseDetailedAppearance(e.currentTarget.value,target)}
+                          disabled={detailStatus!=='default'||availability!=='ready'}>
+                          <option value="" disabled>{detailStatus==='loading'&&detailTarget===target?'Loading…':detailStatus!=='default'||availability==='used'?'Default retained':isPlayer?'Choose player':'Choose opponent'}</option>
+                          {detailedOptions.map(option=><option key={option.id} value={option.id}>{option.name}</option>)}
+                        </select>}
+                    </label>;
+                  })}
+                </>
               )}
               <label>
                 <span>
