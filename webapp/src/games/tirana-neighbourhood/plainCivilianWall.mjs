@@ -32,6 +32,12 @@ export function plainRecordedBrickWall(b) {
  return t?.['building:material']==='brick'&&plainWallOwner(b,true);
 }
 
+// Same protected-owner gate for the original explicit uncolored stone class.
+export function plainRecordedStoneWall(b) {
+ const t=b.tags;
+ return t?.['building:material']==='stone'&&plainWallOwner(b,true);
+}
+
 export function plainCivilianWall(b) {
   const type=b.tags?.building;
   return (type==='yes'||type==='residential'||type==='apartments')&&plainWallOwner(b);

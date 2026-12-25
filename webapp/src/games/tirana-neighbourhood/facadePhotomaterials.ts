@@ -52,6 +52,15 @@ export function ordinaryBareBrickScanEligible(b:SurfaceBuilding){
    t['building:colour']==null&&t['building:color']==null&&
    !['entrance','shop','office','tourism','leisure','healthcare','religion','worship','building:use'].some(k=>t[k]!=null);
 }
+// Explicit stone class 12 is otherwise an authored tone with no matched
+// surface response. Keep every named, reviewed, painted or protected owner.
+export function ordinaryBareStoneScanEligible(b:SurfaceBuilding){
+ const t=b.tags??{};
+ return !!b.neighbourhood&&recordedOrdinaryMasonryEligible(b)&&
+   t['building:material']==='stone'&&t.building!=='dormitory'&&
+   t['building:colour']==null&&t['building:color']==null&&
+   !['entrance','shop','office','tourism','leisure','healthcare','religion','worship','building:use'].some(k=>t[k]!=null);
+}
 export function sourceSurfaceClass(b:SurfaceBuilding,roof=false){
  if(!b.neighbourhood||!b.tags)return 0;
  const material=b.tags[roof?'roof:material':'building:material'];
@@ -130,7 +139,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
   const panelScanReady={value:0};
   const oldCompile = material.onBeforeCompile;
   const oldKey = material.customProgramCacheKey;
-  material.customProgramCacheKey = () => oldKey.call(material) + (modeledGlass?':civilian-facade-response-bays-v26:':':civilian-facade-response-bays-v25:') + Number(reviewedPaintResponse) + ':' + modeledGlass + (reviewedPaintResponse?':ordinary-upper-trim-v1':'') + (coatingSupported?':licensed-coating-macro-v1':'')+':ordinary-plinth-scan-v1:ordinary-fired-scan-v1:ordinary-panel-scan-v1:ordinary-brick-face-v1:ordinary-office-concrete-v1';
+  material.customProgramCacheKey = () => oldKey.call(material) + (modeledGlass?':civilian-facade-response-bays-v26:':':civilian-facade-response-bays-v25:') + Number(reviewedPaintResponse) + ':' + modeledGlass + (reviewedPaintResponse?':ordinary-upper-trim-v1':'') + (coatingSupported?':licensed-coating-macro-v1':'')+':ordinary-plinth-scan-v1:ordinary-fired-scan-v1:ordinary-panel-scan-v1:ordinary-brick-face-v1:ordinary-office-concrete-v1:ordinary-stone-microdetail-v1';
   material.onBeforeCompile = (shader, renderer) => {
     const ordinaryCoatingMacro=coatingSupported;
     const upperReliefSource=ordinaryCoatingMacro?upperWallReliefGLSL
@@ -155,7 +164,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
     shader.uniforms.cityOrdinaryPanelReady=panelScanReady;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float cityFacadeClass;\nattribute vec4 cityWindow;\nvarying vec4 vCityFacade;\nvarying vec4 vCityWindow;\nvarying vec2 vCityWindowSize;\nvarying float vCityWallWeather;\nvarying float vCityPlasterMode;')
-      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvCityFacade = vec4(uv, mod(cityFacadeClass,16.), step(2.5,cityWindow.y * 128.)+2.*mod(floor(cityFacadeClass/16.),4.));\nvCityWallWeather = mod(cityFacadeClass,16.)==9. || mod(cityFacadeClass,16.)==1. ? 0. : step(63.5,cityFacadeClass)*(mod(cityFacadeClass,16.)==5. ? 0. : 1.);\nvCityPlasterMode = floor(cityFacadeClass/64.);\nfloat cityMeta = floor(cityWindow.z*65535.+.5);\nvCityWindow = vec4(cityWindow.xy * vec2(24.,128.) - vec2(0.,2.),floor(cityMeta/512.),mod(cityMeta,512.));\nfloat baySize = floor(cityWindow.w * 65535. + .5);\nvCityWindowSize = vec2(floor(baySize / 256.), mod(baySize, 256.)) / 510.;');
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvCityFacade = vec4(uv, mod(cityFacadeClass,16.), step(2.5,cityWindow.y * 128.)+2.*mod(floor(cityFacadeClass/16.),4.));\nvCityWallWeather = mod(cityFacadeClass,16.)==9. || mod(cityFacadeClass,16.)==1. ? 0. : step(63.5,cityFacadeClass)*(mod(cityFacadeClass,16.)==5. ? 0. : 1.)*(mod(cityFacadeClass,16.)==12. ? 0. : 1.);\nvCityPlasterMode = floor(cityFacadeClass/64.);\nfloat cityMeta = floor(cityWindow.z*65535.+.5);\nvCityWindow = vec4(cityWindow.xy * vec2(24.,128.) - vec2(0.,2.),floor(cityMeta/512.),mod(cityMeta,512.));\nfloat baySize = floor(cityWindow.w * 65535. + .5);\nvCityWindowSize = vec2(floor(baySize / 256.), mod(baySize, 256.)) / 510.;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform sampler2D cityFacadeAtlas;\nuniform float cityFacadeAtlasReady;\nuniform sampler2D cityFacadeResponse;\nuniform float cityFacadeResponseReady;\nuniform sampler2D cityOrdinaryPlasterColor;\nuniform sampler2D cityOrdinaryPlasterResponse;\nuniform float cityOrdinaryPlasterReady;\nuniform float cityOrdinaryPlasterAtlasHeight;\nuniform float cityOrdinaryPlinthReady;\nuniform float cityOrdinaryFiredReady;\nuniform float cityOrdinaryPanelReady;\nvarying vec4 vCityFacade;\nvarying vec4 vCityWindow;\nvarying vec2 vCityWindowSize;\nvarying float vCityWallWeather;\nvarying float vCityPlasterMode;\n' + (modeledGlass ? '#define TIRANA_STREET_GLASS\n' : '') + (ordinaryCoatingMacro?'uniform float cityOrdinaryCoatingEnabled;\n':'') + upperPaneGLSL + lowRiseReliefGLSL + upperReliefSource + officeUpperReliefGLSL + (reviewedPaintResponse?ordinaryUpperWallHeightGLSL:""))
       .replace('#include <map_fragment>', `
@@ -226,6 +235,11 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
         vec2 brickMicroDx=wallDx*vec2(4./.17,4./.037),brickMicroDy=wallDy*vec2(4./.17,4./.037);
         vec2 brickMicroFlip=vec2(1.);
         vec3 brickMicroResponse=vec3(.5,.5,.85);
+        float stoneMicroWeight=0.;
+        vec2 stoneMicroUv=vCityFacade.xy*(4./.52734375);
+        vec2 stoneMicroDx=wallDx*(4./.52734375),stoneMicroDy=wallDy*(4./.52734375);
+        vec2 stoneMicroFlip=vec2(1.);
+        vec3 stoneMicroResponse=vec3(.5,.5,.82);
         float wallResolution = useOrdinaryPlasterColor ? 448. * plasterFrequency : 208.;
         float wallSpan = max(dot(wallDx,wallDx),dot(wallDy,wallDy)) * wallResolution * wallResolution;
         float wallDetail = 1.-smoothstep(64.,324.,wallSpan);
@@ -296,6 +310,29 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
               diffuseColor.rgb*=mix(1.,contrast,.85*brickMicroWeight);
               brickMicroResponse=textureGrad(cityOrdinaryPlasterResponse,grainUv,dx,dy).rgb;
             }
+          }
+        }
+        if(abs(sourceFinish-12.)<.5 && abs(vCityPlasterMode-1.)<.5 &&
+           cityOrdinaryPlinthReady>.5 && taggedExterior && !plasterDoor && totalEmissiveRadiance.r<=0.){
+          // Reuse the verified joint-free mineral scan already in the v2
+          // atlas. No invented stone blocks/mortar or changed source color.
+          vec2 stoneBorder=abs(fract(vCityWindow.xy)-.5)-vCityWindowSize;
+          float frameClear=vCityWindow.z>.5?smoothstep(.065,.105,max(stoneBorder.x,stoneBorder.y)):1.;
+          float footprint=224.*max(length(stoneMicroDx),length(stoneMicroDy));
+          stoneMicroWeight=frameClear*(1.-smoothstep(.001,.06,plasterPane))*
+            (1.-smoothstep(6.,16.,footprint))*(1.-smoothstep(18.,50.,length(vViewPosition)));
+          if(stoneMicroWeight>.001){
+            vec2 cycle=mod(stoneMicroUv,2.);
+            stoneMicroFlip=1.-2.*step(vec2(1.),cycle);
+            vec2 interior=1.-abs(cycle-1.);
+            vec2 atlasSize=vec2(1024.,cityOrdinaryPlasterAtlasHeight);
+            vec2 scale=vec2(223.)/atlasSize;
+            vec2 scanUv=(vec2(16.5,528.5)+interior*223.)/atlasSize;
+            vec2 dx=stoneMicroDx*stoneMicroFlip*scale,dy=stoneMicroDy*stoneMicroFlip*scale;
+            vec3 scanned=textureGrad(cityOrdinaryPlasterColor,scanUv,dx,dy).rgb;
+            float grain=dot(scanned,vec3(.2126,.7152,.0722));
+            diffuseColor.rgb*=mix(1.,clamp(grain/.111313,.48,1.60),.80*stoneMicroWeight);
+            stoneMicroResponse=textureGrad(cityOrdinaryPlasterResponse,scanUv,dx,dy).rgb;
           }
         }
         // Low plaster skirt: ground-floor depth cue follows the existing
@@ -679,6 +716,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
         roughnessFactor=mix(roughnessFactor,clamp(firedResponse.b,.59,1.),firedWeight*.65);
         roughnessFactor=mix(roughnessFactor,clamp(panelResponse.b,.40,1.),panelWeight*.85);
         roughnessFactor=mix(roughnessFactor,clamp(brickMicroResponse.b,.59,1.),brickMicroWeight*.8);
+        roughnessFactor=mix(roughnessFactor,clamp(stoneMicroResponse.b,.59,1.),stoneMicroWeight*.75);
         if (wearWeight > .001) roughnessFactor=clamp(roughnessFactor-wear*.35,.04,1.);
         ${ordinaryCoatingMacro?'if(abs(ordinaryCoatingContrast)>.000001) roughnessFactor=clamp(roughnessFactor+ordinaryCoatingContrast*.29,.04,1.);':''}
         roughnessFactor=mix(roughnessFactor,mix(.74,.25,projectedGlaze),projectedPane);
@@ -732,6 +770,13 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
           vec3 u=a*brickMicroDx.x+b*brickMicroDy.x,v=a*brickMicroDx.y+b*brickMicroDy.y;
           float basis=max(dot(u,u),dot(v,v));
           vec2 tilt=(brickMicroResponse.rg*2.-1.)*brickMicroFlip*brickMicroWeight*.55;
+          if(basis>1e-9)normal=normalize(normal+(u*tilt.x+v*tilt.y)*inversesqrt(basis));
+        }
+        if(stoneMicroWeight>.001){
+          vec3 a=cross(q1,normal),b=cross(normal,q0);
+          vec3 u=a*stoneMicroDx.x+b*stoneMicroDy.x,v=a*stoneMicroDx.y+b*stoneMicroDy.y;
+          float basis=max(dot(u,u),dot(v,v));
+          vec2 tilt=(stoneMicroResponse.rg*2.-1.)*stoneMicroFlip*stoneMicroWeight*.46;
           if(basis>1e-9)normal=normalize(normal+(u*tilt.x+v*tilt.y)*inversesqrt(basis));
         }
         if (responseWeight > 0.0) {

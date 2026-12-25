@@ -3,13 +3,13 @@ import {RING_CURTAIN_CLASS,reviewedRingCurtain} from '../tirana-city-source/Ring
 import {coveredTo,firstExposedRow,type PartyWalls} from './partyWalls.mjs';
 import {buildingSurfaceUV} from '../tirana-environment/buildingSurfaceUV.mjs';
 import {UPPER_WALL,UPPER_ONLY,upperWallEligible,streetLevelFit} from './upperWallFinish';
-import {plainCivilianWall,plainOfficeUpperWall,plainRecordedBrickWall} from './plainCivilianWall.mjs';
+import {plainCivilianWall,plainOfficeUpperWall,plainRecordedBrickWall,plainRecordedStoneWall} from './plainCivilianWall.mjs';
 import {CIVIC_EXTERIORS} from '../tirana-city-source/CivicExteriorSites';
 import {lowRiseFinish} from './lowRiseFacade';
 import {facadeFinish} from './upperFacade';
 import {buildingGround} from '../tirana-east/terrainCore.mjs';
 import * as T from 'three';
-import {CITY_FACADE_HILLSIDE_PLASTER,SOURCE_REVIEWED_PAINT,cityBuildingFacadeClass,sourceSurfaceClass,ordinaryPlasterWeatherBits,ordinaryBareBrickScanEligible} from './facadePhotomaterials';
+import {CITY_FACADE_HILLSIDE_PLASTER,SOURCE_REVIEWED_PAINT,cityBuildingFacadeClass,sourceSurfaceClass,ordinaryPlasterWeatherBits,ordinaryBareBrickScanEligible,ordinaryBareStoneScanEligible} from './facadePhotomaterials';
 import {kodraPlasterWall} from './kodraPriftit.mjs';
 import {resolveExterior,sourceBuildingColour,splitRestaurant,windowRows} from './buildingAppearance';
 import {houseFace,houseGrid,housingProfile,mappedHouseRoof} from '../tirana-east/housingCore.mjs';
@@ -147,6 +147,7 @@ export function appendBuildingShell(b:any,positions:number[],colors:number[],fac
    b.reviewedWall==null&&b.reviewedElevation==null&&!t.operator&&!t.official_name&&!t.emergency&&!t.police&&!t.security&&!t.access;
  const weatherBits=weatherWall?(newPlaster?ordinaryPlasterWeatherBits(b.id):64):
    reviewedStreetPanels&&wallFacade===1&&ordinaryBareBrickScanEligible(b)&&plainRecordedBrickWall(b)?64:0;
+ const stoneScanBit=reviewedStreetPanels&&wallFacade===12&&ordinaryBareStoneScanEligible(b)&&plainRecordedStoneWall(b)?64:0;
  const roofFacade=facades ? sourceSurfaceClass(b,true):0;
  const profile=housingProfile(b);
  const grid=windows&&profile?houseGrid(b,profile):null;
@@ -211,7 +212,7 @@ export function appendBuildingShell(b:any,positions:number[],colors:number[],fac
    const panel=hasAliPanels&&index===0&&(i===5||i===6);
    const ochre=reviewedStreetPanels&&!!facades&&index===0&&durresRetailStreetWall(b,i);
    const edgeColor=panel?ALI_MATTE_PANEL:ochre?DURRES_PLASTER:wallColor;
-   const edgeClass=isRing&&index===0?RING_CURTAIN_CLASS:(panel||ochre)?SOURCE_REVIEWED_PAINT:wallFacade+weatherBits+officeScanBit;
+   const edgeClass=isRing&&index===0?RING_CURTAIN_CLASS:(panel||ochre)?SOURCE_REVIEWED_PAINT:wallFacade+weatherBits+officeScanBit+stoneScanBit;
    const facade=edgeClass+(span&&index===0 ? articulated : 0);
    if(modular&&batch&&facades&&windows&&uv&&index===0&&split===low){
     appendModularWall(a,c,base,low,high,reverse,modular,facade,uv,edgeColor,positions,colors,facades,windows,batch);
