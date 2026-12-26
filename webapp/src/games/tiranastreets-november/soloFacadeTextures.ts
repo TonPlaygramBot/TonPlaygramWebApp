@@ -106,6 +106,12 @@ export async function loadSoloFacadeTextures({
           ) && worldTextures.delete(previous)) previous.dispose();
         }
       }
+      if (i === 2 && normalDetail?.enabled()) void requestSoloFacadeNormalDetail({
+        // Both ordinary white-stucco buckets share this actual photo/normal UV.
+        // The bespoke frontage and central-relief shaders are on other slots.
+        surface: 'stucco', color: texture, materials: applicable.filter(m => m.userData.tiranaSoloFacadeOwner===true), worldTextures, maxAnisotropy,
+        enabled: normalDetail.enabled, load: normalDetail.load, isDisposed, signal
+      });
       if (i === 1 && normalDetail?.enabled()) void requestSoloFacadeNormalDetail({
         // The independently reviewed slot 1 shader remains untouched.
         color: texture, materials: applicable.filter(m => m === materials[6] && m.userData.tiranaSoloFacadeOwner===true), worldTextures, maxAnisotropy,
@@ -114,3 +120,4 @@ export async function loadSoloFacadeTextures({
     }
   }
 }
+
