@@ -1,3 +1,4 @@
+import {ASPHALT_SHOULDER_GLSL} from './asphaltShoulder';
 import type { MeshStandardMaterial, WebGLRenderer } from 'three';
 
 type Program = Parameters<MeshStandardMaterial['onBeforeCompile']>[0];
@@ -76,12 +77,16 @@ const paving = `
 // A slight shear avoids perfect reflection pairs at each mirrored boundary.
 const asphalt = `
   const mat2 scanAxes = mat2(.8,.77,-.6,.67);
+  vec2 worldDx = dFdx(vUrbanSurface), worldDy = dFdy(vUrbanSurface);
+  float lateral = vCorridorMaterial.y/127.-1.;
+  vec2 lateralDelta = vec2(dFdx(lateral),dFdy(lateral));
   vec2 scanMetres = scanAxes*vUrbanSurface;
   vec2 scanDx = dFdx(scanMetres), scanDy = dFdy(scanMetres);
   bool mineralRoad = concreteRoad || compactedRoad;
   float scanWeight = vStreetBands > .5 || mineralRoad
     ? closeStreetWeight(scanDx,scanDy)*(1.-.46*blend) : 0.;
   vec2 scanUv = vec2(0.), scanSign = vec2(1.);
+  float polish = 0., sediment = 0.;
   if (scanWeight > 0.) {
     // Use the measured mean of the inset as unity. The existing mineral
     // palettes keep their own colour, broad weathering and joint layout.
@@ -94,8 +99,15 @@ const asphalt = `
     scanDy *= scanSign/metres;
     vec3 stone = textureGrad(map,scanUv,scanDx,scanDy).rgb;
     float grain = dot(stone,vec3(.2126,.7152,.0722)) / .11122;
-    float contrast = concreteRoad ? .43 : compactedRoad ? .93 : .84;
+    // The existing wheel paths and sealed repairs wear down the exposed
+    // aggregate. Carry their finish through to the finer grain and relief.
+    if (vStreetBands > .5) polish = 1.-smoothstep(.83,.98,trafficWear.y);
+    float contrast = concreteRoad ? .43 : compactedRoad ? .93 : .84-.39*polish;
     diffuseColor.rgb *= mix(1.,clamp(grain,.48,1.96),scanWeight*contrast);
+    if (vStreetBands > .5 && abs(lateral) > .70) {
+      sediment = tiranaAsphaltShoulder(vUrbanSurface,worldDx,worldDy,lateral,lateralDelta,
+        grain,scanWeight,diffuseColor.rgb);
+    }
   }
 `;
 
@@ -126,7 +138,9 @@ export function applyCloseStreetScan(
         #endif`)
       .replace('/* close-street-face */', `\n${guard}\n${paving}\n#endif`);
   } else {
-    fragment = fragment.replace('#include <alphatest_fragment>', `$&\n${guard}\n${asphalt}\n#endif`);
+    fragment = fragment
+      .replace('/* asphalt-shoulder */', ASPHALT_SHOULDER_GLSL)
+      .replace('#include <alphatest_fragment>', `$&\n${guard}\n${asphalt}\n#endif`);
   }
   // Modulate the current weather's response. A dry binder stays matte,
   // while rain can still lower both roughness and visible normal relief.
@@ -137,7 +151,7 @@ export function applyCloseStreetScan(
           float sampleRough = textureGrad(roughnessMap,scanUv,scanDx,scanDy).g;
           float response = ${pavement
             ? 'roughness*(.96+(sampleRough-.862)*1.3)'
-            : 'roughnessFactor+roughness*(sampleRough-.76767)*.51'};
+            : 'roughnessFactor+roughness*((sampleRough-.76767)*.51+.14*sediment)'};
           roughnessFactor = mix(roughnessFactor,clamp(response,roughness*.76,roughness),scanWeight);
         }
       #endif`)
@@ -146,7 +160,7 @@ export function applyCloseStreetScan(
         if (scanWeight > 0.) {
           vec2 relief = (textureGrad(normalMap,scanUv,scanDx,scanDy).xy*2.-1.)*scanSign;
           ${pavement ? '' : 'relief = transpose(scanAxes)*relief;'}
-          float strength = ${pavement ? '2.4' : 'concreteRoad ? 1.25 : compactedRoad ? 2.6 : 1.9'};
+          float strength = ${pavement ? '2.4' : 'concreteRoad ? 1.25 : compactedRoad ? 2.6 : 1.9-.78*polish+.50*sediment'};
           vec2 bevel = scanBevel${pavement ? '*vec2(1.,orientation)' : ''};
           normal = normalize(normal + tbn*vec3((relief*normalScale*strength+bevel)*scanWeight,0.));
         }

@@ -62,6 +62,10 @@ test('the asphalt finish preserves the race rain shader, live clock and roughnes
  for(const program of [dry,wet]){
   assert.match(program.vertexShader,/attribute vec2 raceWear;/);
   assert.match(program.fragmentShader,/vec2 trafficWear=tiranaAsphaltWear/);
+  assert.match(program.fragmentShader,/raceSediment=fade\*tiranaAsphaltShoulder\(vRaceAsphalt.xy/);
+  assert.match(program.fragmentShader,/dot\(sampledDiffuseColor.rgb,/);
+  assert.equal(program.fragmentShader.match(/texture2D\(\s*map,/g)?.length,1);
+  assert.match(program.fragmentShader,/dFdx\(vRaceAsphalt.xyz\)[\s\S]*if\(abs\(vRaceAsphalt.z\)>\.70\)/);
   // Check the composed shader against the installed Three.js chunks.
   // The dry relief is evaluated once, even on a wet racing ribbon.
   assert.equal(program.fragmentShader.split('normalScale + asphaltTilt').length,2);
@@ -74,4 +78,16 @@ test('the asphalt finish preserves the race rain shader, live clock and roughnes
  assert.match(wet.fragmentShader,/normalScale \+ asphaltTilt[\s\S]*rrWaterNormal/);
  assert.match(wet.fragmentShader,/roughnessFactor=max[\s\S]*roughnessFactor=mix\(.*rrWater\)/);
  assert.match(wet.fragmentShader,/roughnessFactor\*=trafficWear.y;[\s\S]*roughnessFactor=mix\(.*rrWater\)/);
+ assert.match(wet.fragmentShader,/roughness\*\.14\*raceSediment[\s\S]*roughnessFactor=mix\(.*rrWater\)/);
+});
+
+test('the shoulder material leaves unpaved and regional courses alone',()=>{
+ for(const route of [{...track,surface:'dirt'},{...track,surface:'gravel'},{...track,terrainMode:'regional'}]){
+  const material=new T.MeshStandardMaterial();
+  const compile=material.onBeforeCompile,key=material.customProgramCacheKey();
+  applyRaceAsphalt(route,material);
+  assert.equal(material.onBeforeCompile,compile);
+  assert.equal(material.customProgramCacheKey(),key);
+  material.dispose();
+ }
 });
