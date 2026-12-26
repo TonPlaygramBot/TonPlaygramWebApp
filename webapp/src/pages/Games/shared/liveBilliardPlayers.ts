@@ -129,8 +129,12 @@ export function createLiveBilliardPlayers(table: THREE.Object3D, setup: Table) {
       fail(error);
     }
   }
-  // An explicit opt-in can begin loading alongside the table. This never
-  // blocks the break or waits for either player to finish posing.
+  // Begin loading alongside the table. The opening break never waits on a download.
   if (setup.initialSeat) void load(setup.initialSeat);
-  return { draw, hide, disable, dispose() { disposed = true; disable(); } };
+  return {
+    draw, hide, disable,
+    get players() { return ready && players?.group.visible ? players.players : undefined; },
+    get readyToShoot() { return Boolean(players?.readyToShoot); },
+    dispose() { disposed = true; disable(); }
+  };
 }

@@ -31,6 +31,8 @@ test('the player addresses the cue ball immediately on the aiming turn, independ
   const camera = new PoolRoyalShotCamera(.55);
   const pose = camera.resolve({ eye: players.eyeView, stroke: false, shooting: false, aiming: true, cueBlend: 1, now: 0 });
   assert.equal(pose.blend, 1);
+  assert.equal(camera.resolve({ eye: players.eyeView, stroke: false, shooting: false, cueBlend: 1, now: 0 }), null,
+    "normal orbit stays manual without an explicit aiming view");
   assert.ok(pose.position.distanceTo(eyes) < 1e-8);
   players.update(1 / 60, { ...input, state: 'striking', power: .6 });
   assert.ok(human.modelRoot.position.distanceTo(body) < 1e-7, 'Shoot cannot move the shooter towards the cue ball');
