@@ -1,3 +1,4 @@
+import './checkersSeatHud.css';
 import {native4kFloorLoader} from '../../games/shared/arenaNative4kFloor.mjs';
 import { TURI_CHARACTER } from '../../config/playerCharacter.js';
 import {
@@ -6,7 +7,7 @@ import {
 import { fitCheckersTable } from '../../games/checkers/checkersTableFit.ts';
 import { createSeatedHumanModelLibrary } from '../../games/chess/seatedHumanModel.js';
 import { CHECKER_PIECE_SURFACE_OFFSET_MULTIPLIER, createCheckerMesh, setCrowningProgress } from '../../games/checkers/checkerToken.js';
-import { createCheckersHumanActor, updateCheckersHumanMove, idleCheckersHuman, disposeCheckersHuman, setCheckersHumanView, checkersSeatForSide, checkersPortraitFov, CHECKERS_HUMAN_CAMERA_TARGET_HEIGHT, PHYSICAL_MOVE_DURATION_MS } from '../../games/checkers/checkersHumanActors.ts';
+import { allowCheckersOpponentDetail, createCheckersHumanActor, updateCheckersHumanMove, idleCheckersHuman, disposeCheckersHuman, setCheckersHumanView, checkersSeatForSide, checkersPortraitFov, CHECKERS_HUMAN_CAMERA_TARGET_HEIGHT, PHYSICAL_MOVE_DURATION_MS } from '../../games/checkers/checkersHumanActors.ts';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import * as THREE from 'three';
@@ -1280,6 +1281,7 @@ export default function CheckersBattleRoyal() {
   const loadHumansRef = useRef(() => {});
   const pendingHumanInstallRef = useRef(null);
   const [humanStatus, setHumanStatus] = useState('loading');
+  const [hasDetailedRival, setHasDetailedRival] = useState(false);
   const shadowCatcherRef = useRef(null);
   const venueRef = useRef(null);
   const boardThemeRef = useRef(CHECKERS_BOARD_THEME_OPTIONS[0]);
@@ -1711,6 +1713,9 @@ export default function CheckersBattleRoyal() {
       results.forEach((result, index) => {
         if (result.status !== 'fulfilled') return;
         const seat = index === 0 ? 'bottom' : 'top';
+        // A later character selection or slow base download only refreshes
+        // the local player once this scene has installed its fitted rival.
+        if (seat === 'top' && humanActorsRef.current.some((actor) => actor.settleSeat)) return;
         const entry = createCheckersHumanActor(result.value, {
           seat,
           distance: index === 0 ? BOTTOM_CHAIR_DISTANCE : CHAIR_DISTANCE,
@@ -2336,6 +2341,20 @@ export default function CheckersBattleRoyal() {
     };
 
     void loadHumansRef.current();
+    // Never delay setup or input for an optional local seat. Its source and
+    // clone are both owned by this scene, including while waiting for a move.
+    let opponent, detailedActor;
+    setHasDetailedRival(false);
+    if (allowCheckersOpponentDetail(mode, graphicsProfile.maxFps, navigator)) {
+      void import('../../games/checkers/detailedOpponent.mjs').then(async ({ createCheckersOpponent }) => {
+        if (sceneDisposed) return;
+        opponent = createCheckersOpponent({
+          distance: CHAIR_DISTANCE, height: TABLE_RADIUS * 2.4,
+          tableY: TABLE_HEIGHT, floorY: CHECKERS_TABLE_BASE_FLOOR_Y
+        });
+        detailedActor = await opponent.load();
+      }).catch(() => opponent?.dispose());
+    }
     void buildSceneAssets().catch((error) => {
       if (!sceneDisposed) { console.error('Checkers arena failed:', error); setStatus('Arena could not load. Reload or return to the lobby.'); }
     });
@@ -2379,6 +2398,13 @@ export default function CheckersBattleRoyal() {
         const install = pendingHumanInstallRef.current;
         pendingHumanInstallRef.current = null;
         install();
+      }
+      if (detailedActor && !detailedActor.root.parent && !animations.some((animation) => animation.type === 'move')) {
+        const previous = humanActorsRef.current.find((actor) => actor.seat === 'top');
+        if (previous) disposeCheckersHuman(previous);
+        humanActorsRef.current = [...humanActorsRef.current.filter((actor) => actor.seat !== 'top'), detailedActor];
+        scene.add(detailedActor.root);
+        setHasDetailedRival(true);
       }
       for (const actor of humanActorsRef.current) {
         if (!animations.some((animation) => animation.type === 'move' && animation.humanSeat === actor.seat && now >= animation.startedAt && now < animation.startedAt + animation.duration)) idleCheckersHuman(actor);
@@ -2449,7 +2475,8 @@ export default function CheckersBattleRoyal() {
       humanLoadRequestRef.current += 1;
       tableLoadRequestRef.current += 1;
       pendingHumanInstallRef.current = null;
-      humanActorsRef.current.forEach(disposeCheckersHuman);
+      humanActorsRef.current.filter((actor) => actor !== detailedActor).forEach(disposeCheckersHuman);
+      opponent?.dispose();
       humanActorsRef.current = [];
       sceneRef.current = null;
       chairLoadRequestRef.current += 1;
@@ -2481,7 +2508,7 @@ export default function CheckersBattleRoyal() {
       cameraRef.current = null;
       controlsRef.current = null;
     };
-  }, [graphicsProfile, rebuildChairs, activeBoard, renderHighlights]);
+  }, [graphicsProfile, rebuildChairs, activeBoard, renderHighlights, mode]);
 
   useEffect(() => {
     const isOnlineGame = mode === 'online';
@@ -2998,10 +3025,11 @@ export default function CheckersBattleRoyal() {
   return (
     <div
       className="fixed inset-0 bg-[#050814] text-white"
+      data-checkers-table={viewMode}
       data-live-video-blocking={configOpen || showGift || Boolean(arenaError) || Boolean(gameOver && !isAnimating) ? 'true' : 'false'}
     >
       <div ref={mountRef} className="h-full w-full" aria-label="Checkers board" />
-      <div role="status" aria-live="polite" className="pointer-events-none absolute left-1/2 z-20 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 rounded-xl border border-white/10 bg-slate-950/85 px-3 py-2 text-center text-xs text-white/90" style={{ bottom: 'max(12px, env(safe-area-inset-bottom))' }}>
+      <div role="status" aria-live="polite" className="checkers-turn pointer-events-none absolute left-1/2 z-20 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 rounded-xl border border-white/10 bg-slate-950/85 px-3 py-2 text-center text-xs text-white/90" style={{ bottom: 'max(12px, env(safe-area-inset-bottom))' }}>
         <span className="font-semibold">{gameOver ? 'Match complete' : turn === playerSide ? 'Your turn' : mode === 'online' ? 'Opponent’s turn' : 'AI’s turn'}</span>
         <span className="mx-2 text-white/40">·</span>{status}
       </div>
@@ -3315,8 +3343,10 @@ export default function CheckersBattleRoyal() {
               data-is-user={player.index === 1 ? 'true' : 'false'}
               aria-label={player.index === 1 ? 'You' : player.name}
               style={{
-                left: FALLBACK_SEAT_POSITIONS[player.index].left,
-                top: FALLBACK_SEAT_POSITIONS[player.index].top,
+                left: player.index === 0 && hasDetailedRival && viewMode === '3d'
+                  ? 'min(75%, calc(100% - 90px))'
+                  : 'var(--checkers-seat-x, ' + FALLBACK_SEAT_POSITIONS[player.index].left + ')',
+                top: 'var(--checkers-seat-y, ' + FALLBACK_SEAT_POSITIONS[player.index].top + ')',
                 transform: 'translate(-50%, -50%)'
               }}
             >

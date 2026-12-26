@@ -529,3 +529,27 @@ export function createReferenceHuman(model: THREE.Object3D, options: { reference
   human.modelRoot.visible = human.activeGlb;
   return human;
 }
+
+// The base pose resets the bones on every frame. Only look around while
+// standing, after hand contact and foot planting, never during the stroke.
+export function followIdleBall(human: HumanRig, ball: THREE.Vector3, gaze: THREE.Vector2,
+  dt: number, idle: boolean) {
+  const { head, neck } = human.bones;
+  if (!head) return;
+  if (!idle) {
+    gaze.set(0, 0);
+    return;
+  }
+  const offset = head.getWorldPosition(new THREE.Vector3()).sub(ball).negate();
+  const angle = Math.atan2(-offset.x, -offset.z) - human.yaw;
+  const turn = Math.atan2(Math.sin(angle), Math.cos(angle));
+  const tilt = Math.atan2(offset.y, Math.hypot(offset.x, offset.z));
+  const weight = 1 - human.poseT;
+  gaze.x = dampScalar(gaze.x, THREE.MathUtils.clamp(turn, -0.52, 0.52), 6, dt);
+  gaze.y = dampScalar(gaze.y, THREE.MathUtils.clamp(tilt * 0.65, -0.26, 0.1), 6, dt);
+  const side = offset.set(1, 0, 0).applyAxisAngle(Y_AXIS, human.yaw + gaze.x * weight);
+  twistBone(neck, Y_AXIS, gaze.x * weight * 0.4);
+  twistBone(neck, side, gaze.y * weight * 0.4);
+  twistBone(head, Y_AXIS, gaze.x * weight * 0.6);
+  twistBone(head, side, gaze.y * weight * 0.6);
+}

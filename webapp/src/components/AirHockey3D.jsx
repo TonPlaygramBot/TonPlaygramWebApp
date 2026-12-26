@@ -1104,7 +1104,7 @@ export default function AirHockey3D({
         rinkPlayers = mountRinkPlayers(renderer, world, {
           width: PLAYFIELD.w, length: PLAYFIELD.h, surfaceY: elevatedTableSurfaceY,
           floorY: elevatedTableSurfaceY + arenaTable.floorY, outerLength: arenaTable.outerLength
-        }, you, aiMallet, pieces.gripHeight);
+        }, you, aiMallet, pieces.gripHeight, puck);
       }).catch(() => { /* Keep the playable rink if optional assets are unavailable. */ });
     }
 
@@ -1362,8 +1362,8 @@ export default function AirHockey3D({
     setTableReady(true);
     fitCameraToTable();
 
-    const drawRink = () => {
-      rinkPlayers?.update();
+    const drawRink = (elapsedMs = 0) => {
+      rinkPlayers?.update(elapsedMs);
       renderer.render(scene, camera);
     };
     const frames = createArenaFramePacer();
@@ -1383,7 +1383,8 @@ export default function AirHockey3D({
         physicsAccumulatorRef.current + elapsedMs / 1000
       );
       const targetInterval = renderSettingsRef.current.targetFrameIntervalMs || 16.67;
-      if (frames.take(timestamp, targetInterval) === null) {
+      const drawElapsedMs = frames.take(timestamp, targetInterval);
+      if (drawElapsedMs === null) {
         raf.current = requestAnimationFrame(tick);
         return;
       }
@@ -1495,7 +1496,7 @@ export default function AirHockey3D({
         if (stalledFor >= DEAD_PUCK_SECONDS) reset(puck.position.z > 0);
       }
       relay?.publishHost(timestamp, gameOverRef.current, readState);
-      drawRink();
+      drawRink(elapsedMs > 0 ? drawElapsedMs : 0);
       if (!gameOverRef.current) {
         raf.current = requestAnimationFrame(tick);
       }

@@ -1,0 +1,15 @@
+/* The last row projects to the bottom centre in the 3D landscape camera.
+   Keep every checker reachable, including those under the local avatar. */
+@media (min-aspect-ratio: 4/3) {
+  [data-checkers-table="3d"] [data-self-player="true"] {
+    --checkers-seat-x: max(15%, calc(env(safe-area-inset-left) + 42px));
+    --checkers-seat-y: 47%;
+  }
+
+  [data-checkers-table="3d"] > .checkers-turn {
+    left: max(12px, env(safe-area-inset-left));
+    transform: none;
+    width: calc(30% - max(12px, env(safe-area-inset-left)));
+    text-wrap: pretty;
+  }
+}

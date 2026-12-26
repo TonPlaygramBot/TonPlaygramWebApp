@@ -23,9 +23,9 @@ export class PoolRoyalShotCamera {
     if (this.impactAt === null) this.impactAt = now;
   }
 
-  resolve({ eye, stroke, shooting, cueBlend, now, excluded = false, localTurn = true }: {
+  resolve({ eye, stroke, shooting, cueBlend, now, aiming = false, excluded = false, localTurn = true }: {
     eye: HumanEyeView | null; stroke: boolean; shooting: boolean;
-    cueBlend: number; now: number; excluded?: boolean; localTurn?: boolean;
+    cueBlend: number; now: number; aiming?: boolean; excluded?: boolean; localTurn?: boolean;
   }): HumanEyeView | null {
     if (!localTurn) { this.reset(); return null; }
     if (shooting || stroke) {
@@ -45,6 +45,9 @@ export class PoolRoyalShotCamera {
     }
     this.reset();
     if (excluded || !eye) return null;
+    // An explicit first-person address takes priority over orbit distance.
+    // Gameplay omits this hint so manual zoom still selects the camera.
+    if (aiming) return { ...eye, blend: 1 };
     const weight = THREE.MathUtils.smoothstep(1 - cueBlend, 0.06, 1 - this.eyeLockBlend) * eye.blend;
     return weight > 0 ? { ...eye, blend: weight } : null;
   }

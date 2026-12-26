@@ -64,6 +64,7 @@ const withinBudget = c => c.bytes <= ARENA_CIVILIAN_LIMITS.bytes &&
 // Hosts can extend this code-owned table only after their actual validation.
 const ADMISSIONS = Object.freeze([
   Object.freeze({slug:'airhockey',role:'sport-local-opponent',id:'neutral-detail-athletic-v1',sha256:'ac27945aef775747e676f5be47ccfac0c24298be88e58d91e1e8b6e692c445b6'}),
+  Object.freeze({slug:'airhockey',role:'sport-local-opponent',id:'neutral-detail-female-v1',sha256:'7540d6edaeeaab70f3e263db8f7503d3c9a91a4001cf8782a0155567013d0a8a'}),
   Object.freeze({slug:'texasholdem',role:'board-local-opponent',id:'neutral-detail-male-v1',sha256:'ab894360132bf7eccfec4b2471242a8080cf91b14e0ec1bbcdbe542751061dc0'}),
   ...ARENA_CIVILIAN_CHARACTERS.map(c=>Object.freeze({
     slug:'tiranastreets', role:'neutral-city-npc', id:c.id, sha256:c.sha256
@@ -71,6 +72,7 @@ const ADMISSIONS = Object.freeze([
   Object.freeze({slug:'fourinrowroyale', role:'board-local-opponent', id:'neutral-detail-male-v1', sha256:'ab894360132bf7eccfec4b2471242a8080cf91b14e0ec1bbcdbe542751061dc0'}),
   Object.freeze({slug:'fourinrowroyale', role:'board-local-opponent', id:'neutral-detail-female-v1', sha256:'7540d6edaeeaab70f3e263db8f7503d3c9a91a4001cf8782a0155567013d0a8a'}),
   Object.freeze({slug:'fourinrowroyale', role:'board-local-opponent', id:'neutral-detail-athletic-v1', sha256:'ac27945aef775747e676f5be47ccfac0c24298be88e58d91e1e8b6e692c445b6'}),
+  Object.freeze({slug:'checkersbattleroyal', role:'board-local-opponent', id:'neutral-detail-athletic-v1', sha256:'ac27945aef775747e676f5be47ccfac0c24298be88e58d91e1e8b6e692c445b6'}),
   Object.freeze({slug:'snake', role:'board-local-opponent', id:'neutral-detail-male-v1', sha256:'ab894360132bf7eccfec4b2471242a8080cf91b14e0ec1bbcdbe542751061dc0'}),
   Object.freeze({slug:'snake', role:'board-local-opponent', id:'neutral-detail-female-v1', sha256:'7540d6edaeeaab70f3e263db8f7503d3c9a91a4001cf8782a0155567013d0a8a'}),
   Object.freeze({slug:'snake', role:'board-local-opponent', id:'neutral-detail-athletic-v1', sha256:'ac27945aef775747e676f5be47ccfac0c24298be88e58d91e1e8b6e692c445b6'}),

@@ -1,3 +1,4 @@
+import { createMotionStallGuard } from '../../games/shared/motionStallGuard.ts';
 import { currencyLabel } from '../../utils/currencyDisplay.js';
 import React, {
   Component,
@@ -9,7 +10,7 @@ import React, {
 } from 'react';
 import * as THREE from 'three';
 import { createLiveBilliardPlayers } from './shared/liveBilliardPlayers.ts';
-import { useBilliardPlayers } from './shared/BilliardPlayerSetting.jsx';
+import { isFreeBilliardTable, useBilliardPlayers } from './shared/BilliardPlayerSetting.jsx';
 import {createPocketGrainPixels} from './poolPocketGrain.js';
 import { royalAimView, royalCameraBlendFromDrag, captureRoyalPlayerView } from './shared/royalCameraControls.ts';
 import { poolRoyalHudLayout, POOL_SPIN_DIAMETER_PX, POOL_AVATAR_SIZE_PX, poolRoyalUiScale, poolRoyalSpinHudBottom } from './poolRoyalHudLayout.js';
@@ -16093,9 +16094,10 @@ function PoolRoyaleGame({
   }, [location.search, mode, playType, competitionMatch]);
   const isOnlineMatch = mode === 'online';
   const aiOpponentEnabled = !isOnlineMatch && !isTraining;
-  const humanPlayers = useBilliardPlayers(location.search,
+  const freeLocalTable = isFreeBilliardTable(location.search,
     mode === 'ai' && playType === 'regular' && !competitionMatch && !careerMode &&
-    !tableId && stakeAmount === 0 && !new URLSearchParams(location.search).has('amount'));
+    !tableId && stakeAmount === 0);
+  const humanPlayers = useBilliardPlayers(location.search, freeLocalTable, 'pool');
   const framePlayerAName = localSeat === 'A' ? playerLabel : opponentLabel;
   const framePlayerBName = localSeat === 'A' ? opponentLabel : playerLabel;
   const initialFrame = useMemo(() => {
@@ -16724,11 +16726,13 @@ const shotPowerRef = useRef(0);
   useEffect(() => {
     recomputeAiShotState();
   }, [recomputeAiShotState, hud.turn, shotActive]);
+  const shotPreparationRef = useRef(null);
   const applySliderLock = useCallback(() => {
     const slider = sliderInstanceRef.current;
     if (!slider) return;
     const hudState = hudRef.current;
     const shouldLock =
+      shotPreparationRef.current ||
       breakRollState !== 'done' ||
       hudState?.turn !== 0 ||
       hudState?.over ||
@@ -19059,6 +19063,7 @@ const shotPowerRef = useRef(0);
           : Date.now();
       let shooting = false; // track when a shot is in progress
       let shotStartedAt = 0;
+      const localStall = createMotionStallGuard(STUCK_SHOT_TIMEOUT_MS, PHYSICS_BASE_STEP * 1000);
       let shotRecording = null;
       let replayPlayback = null;
       let pausedPocketDrops = null;
@@ -24938,7 +24943,49 @@ const shotPowerRef = useRef(0);
         }
 
       // Fire (slider triggers on release)
-      const fire = (committedPowerOverride = null) => {
+      // Only an already visible pair can ask for a short address. No model
+      // fetch, AI visit, training or online stroke ever waits for animation.
+      const referencePlayers = freeLocalTable ? livePlayers : null;
+      const isHumanReadyForShot = () => {
+        const actors = referencePlayers?.players;
+        if (!actors || actors.length !== 2) return true;
+        const seat = frameRef.current?.activePlayer;
+        return referencePlayers.readyToShoot &&
+          actors.some(player => player.seat === seat && player.state === 'dragging');
+      };
+      const setShotPreparing = (preparing, cancelled = false) => {
+        if (preparing) sliderInstanceRef.current?.lock();
+        else if (!disposed && hudRef.current?.turn === 0 && !hudRef.current?.over &&
+          !shootingRef.current && breakRollStateRef.current === 'done') {
+          sliderInstanceRef.current?.unlock();
+          // A cancelled release stopped the local display timer, but did not
+          // start a stroke that would normally restart it at the next visit.
+          if (cancelled) setTurnCycle(value => value + 1);
+        }
+      };
+      const processPreparedShot = () => {
+        const request = shotPreparationRef.current;
+        if (!request) return;
+        const cancelled = disposed || !cue?.active || hudRef.current?.over ||
+          shootingRef.current || replayPlaybackRef.current || cueStrokeStateRef.current ||
+          pendingImpactRef.current || frameRef.current?.activePlayer !== request.seat ||
+          cue.pos.distanceTo(request.cuePosition) > BALL_R * 0.001 ||
+          !allStopped(ballsRef.current?.length ? ballsRef.current : balls);
+        if (!cancelled && !isHumanReadyForShot() && performance.now() < request.deadline) return;
+        shotPreparationRef.current = null;
+        if (cancelled) {
+          setShotPreparing(false, true);
+          return;
+        }
+        aimDirRef.current.copy(request.aim);
+        spinRequestRef.current = { ...request.spin };
+        spinRef.current = { ...request.spin };
+        powerRef.current = request.power;
+        const accepted = fire(request.power, true);
+        setShotPreparing(false, accepted === false);
+      };
+      const fire = (committedPowerOverride = null, prepared = false) => {
+        if (shotPreparationRef.current) return false;
         const clampedPower = resolvePoolRoyalReleasePower({
           busy: Boolean(shootingRef.current || cueStrokeStateRef.current || pendingImpactRef.current),
           committedPower: committedPowerOverride, currentPower: powerRef.current,
@@ -24965,6 +25012,17 @@ const shotPowerRef = useRef(0);
         const aimDir = aimDirRef.current.clone();
         if (aimDir.lengthSq() < 1e-6) aimDir.set(0, 1);
         else aimDir.normalize();
+        if (!prepared && committedPowerOverride !== null && currentHud?.turn === 0 &&
+          !currentHud.inHand && !isHumanReadyForShot()) {
+          shotPreparationRef.current = {
+            power: clampedPower, aim: aimDir.clone(), spin: { ...spinRequestRef.current },
+            seat: frameSnapshot.activePlayer, cuePosition: cue.pos.clone(),
+            deadline: performance.now() + 650
+          };
+          clearInterval(timerRef.current);
+          setShotPreparing(true);
+          return true;
+        }
         const shotPull = computePullTargetFromPower(clampedPower);
         const isAiStroke = aiOpponentEnabled && currentHud?.turn === 1;
         let shotClearance = applySpinConstraints(aimDir, true, { pull: shotPull, spin: isAiStroke ? aiSpinRequestRef.current : undefined });
@@ -28231,6 +28289,7 @@ const shotPowerRef = useRef(0);
   const step = (now) => {
     if (disposed) return;
     try {
+      if (shotPreparationRef.current) processPreparedShot();
       const playback = replayPlaybackRef.current;
         if (playback) {
           physicalGuideMemo.clear();
@@ -30154,12 +30213,17 @@ const shotPowerRef = useRef(0);
           // resolve the turn or report a foul before the contact callback fires.
           const waitingForCueContact = cueStrokeStateRef.current && !cueStrokeStateRef.current.shotApplied;
           if (shooting && !waitingForCueContact) {
+            // Pool advances fractional 60 Hz ticks, capped on slow frames.
+            // Loading a rig or resuming a tab must not cost the local player a turn.
+            if (freeLocalTable) localStall.step(shotStartedAt, balls, frameScale);
             const any = balls.some(
               (b) => isPoolRoyalBallMoving(b, BALL_R, STOP_FINAL_EPS)
             );
             if (!any) {
               resolve();
-            } else if (shotStartedAt > 0 && now - shotStartedAt >= STUCK_SHOT_TIMEOUT_MS) {
+            } else if (shotStartedAt > 0 && (freeLocalTable
+              ? localStall.stalled(shotStartedAt)
+              : now - shotStartedAt >= STUCK_SHOT_TIMEOUT_MS)) {
               console.warn('Shot timeout reached; forcing resolve to prevent a stuck frame.');
               balls.forEach((ball) => {
                 if (!ball) return;
@@ -30497,10 +30561,20 @@ const shotPowerRef = useRef(0);
           entry.camera.updateProjectionMatrix();
         });
       };
+      const cancelAddress = () => {
+        if (!shotPreparationRef.current) return;
+        shotPreparationRef.current = null;
+        setShotPreparing(false, true);
+      };
       window.addEventListener('resize', onResize);
+      window.addEventListener('blur', cancelAddress);
+      document.addEventListener('visibilitychange', cancelAddress);
 
       return () => {
         disposed = true;
+        window.removeEventListener('blur', cancelAddress);
+        document.removeEventListener('visibilitychange', cancelAddress);
+        cancelAddress();
         livePlayers.dispose();
         resolveSpinDialRef.current = null;
         arena.dispose();
