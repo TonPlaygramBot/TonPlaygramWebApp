@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { ROAD_SURFACE_Y } from './roadFeel.mjs';
 import type { Racer } from './simulation.mjs';
+import type { StopSignal } from './KartBrakeLamps';
 import type { KartMotion } from './KartMotion';
 
 const maxDrivers = 16;
@@ -71,13 +72,26 @@ export class KartGround {
   private transform=new T.Object3D();
   private tail=0;
   private changed=false;
-  constructor() {
+  readonly brakeSpill?:ReturnType<typeof batch>;
+  constructor(private weather:'dry'|'night'|'rain'='dry') {
+    if(weather!=='dry'){
+      this.brakeSpill=batch(maxDrivers*2,{
+        color:0xff260c,map:contactMap(),blending:T.AdditiveBlending,
+        opacity:weather==='night' ? .37 : .25,toneMapped:false
+      });
+      this.brakeSpill.name='Brake light on asphalt';
+      this.brakeSpill.renderOrder=2;
+    }
     this.shade.name='Kart tyre and chassis contact';
     this.rubber.name='Rear tyre traces';
     this.shade.renderOrder=1;
   }
 
-  begin() {this.shade.count=0;this.changed=false;}
+  begin() {
+    this.shade.count=0;
+    if(this.brakeSpill)this.brakeSpill.count=0;
+    this.changed=false;
+  }
 
   private shadow(x:number,y:number,z:number,yaw:number,pitch:number,roll:number,width:number,length:number) {
     if(this.shade.count>=maxDrivers*5)return;
@@ -90,7 +104,7 @@ export class KartGround {
   }
 
   add(r:Racer,visual:T.Group,axles:ReturnType<typeof fittedAxles>,motion:KartMotion,
-      drawTrace:boolean,lowDetail:boolean,traceEnabled=true){
+      drawTrace:boolean,lowDetail:boolean,traceEnabled=true,signal?:StopSignal){
     const {x,y,z}=visual.position;
     const yaw=visual.rotation.y, s=Math.sin(yaw), c=Math.cos(yaw);
     const airborne=r.airborne || motion.lift>.02 || Math.abs(motion.tumble)>.02;
@@ -110,6 +124,24 @@ export class KartGround {
       const scale=airborne?1/(1+jump*.26):1;
       const height=airborne?0:(fl+fr+rl+rr)*.25;
       this.shadow(x,road+height,z,yaw,pitch,roll,(track+.85)*scale,(base+1.62)*scale);
+    }
+    // Project the fitted bumper positions onto the rear contact plane.
+    // Do not persist a pool after pedal release or when the kart lifts off.
+    const spill=this.brakeSpill;
+    if(spill&&signal&&visual.visible&&r.braking&&!airborne&&!lowDetail&&!r.retired&&!r.disconnected){
+      const wet=this.weather==='rain';
+      const back=signal.z-(wet ? .34 : .17);
+      const planeY=road+(rl+rr)*.5-(back-axles[2].z)*Math.tan(pitch);
+      for(let side=signal.halfSpan?-1:0;side<=1;side+=2){
+        if(spill.count>=maxDrivers*2)break;
+        const across=side*signal.halfSpan;
+        const m=this.transform;
+        m.position.set(x+c*across+s*back,planeY+across*Math.tan(roll),z+c*back-s*across);
+        m.rotation.set(pitch,yaw,roll,'YXZ');
+        m.scale.set(wet ? .43 : .67,1,wet?1.28:.80);
+        m.updateMatrix();
+        spill.setMatrixAt(spill.count++,m.matrix);
+      }
     }
     for(let i=0;i<4;i++){
       const patch=axles[i];
@@ -157,6 +189,7 @@ export class KartGround {
     }
   }
   end(){
+    if(this.brakeSpill?.count)this.brakeSpill.instanceMatrix.needsUpdate=true;
     if(this.shade.count)this.shade.instanceMatrix.needsUpdate=true;
     if(this.changed){
       this.rubber.count=Math.min(trailBudget,this.tail);
