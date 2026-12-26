@@ -173,6 +173,7 @@ export class FirstPersonBody {
   private gait = 0;
   private motion = '';
   private running = false;
+  private neutralRunEpisode = false;
   private moving = false;
   private groundPose?: GroundMotion;
   private activeMotion?: T.AnimationAction;
@@ -267,6 +268,7 @@ export class FirstPersonBody {
     this.motion = '';
     this.activeMotion = undefined;
     this.running = false;
+    this.neutralRunEpisode = false;
     this.moving = false;
     this.groundPose = undefined;
     this.heldStride.set(0,0,0);
@@ -493,6 +495,20 @@ export class FirstPersonBody {
     const travelSpeed=Math.hypot(b.travelX,b.travelZ);
     const strideX=moving&&travelSpeed>.08?(Math.cos(yaw)*b.travelX-Math.sin(yaw)*b.travelZ)/travelSpeed:0;
     const strideZ=moving&&travelSpeed>.08?(Math.sin(yaw)*b.travelX+Math.cos(yaw)*b.travelZ)/travelSpeed:1;
+    // Preserve the entire Run episode, including any intervening Walk fade
+    // during deceleration. It becomes a new walking episode only after Idle
+    // has fully settled. This state never changes the Run cadence or physics.
+    if (this.running || (next && next===actor.run)) this.neutralRunEpisode=true;
+    if (!moving && next===actor.idle && actor.idle?.enabled && actor.idle.isScheduled() &&
+        actor.idle.getEffectiveWeight()>=1-1e-8 &&
+        ![actor.walk,actor.run].some(a=>a?.enabled&&a.isScheduled()&&a.getEffectiveWeight()>1e-8))
+      this.neutralRunEpisode=false;
+    // On a purely walking, ordinary hands-free stop, fade the outgoing
+    // canonical Walk stride at measured low cadence rather than full speed.
+    // The existing real-time fade, motion weights and other clips are unchanged.
+    const neutralIdleFade=!!this.turiLookImpact&&!this.neutralRunEpisode&&!royale&&unarmed&&measuredGround&&!moving&&next===actor.idle&&this.activeMotion===next&&
+      b.interaction==='free'&&!b.action&&!b.guard&&!b.aim&&!b.crouched&&!b.resting&&
+      !car&&!craft&&!glide&&!p.aircraftId&&!p.carId&&!p.arrest&&p.health>0;
     for (const action of this.motionActions) {
       if (!action) continue;
       const clip = action.getClip(), name = clip.name;
@@ -502,8 +518,10 @@ export class FirstPersonBody {
       // poses, and non-walking interactions on their original cadence path.
       const authoredCadence=this.turiLookImpact&&measuredGround&&b.interaction==='free'?
         turiGroundCadence(speed,name,clip.duration):undefined;
+      const outgoingCadence=neutralIdleFade&&action===actor.walk&&!runningClip&&locomotion&&action!==next&&action.enabled&&
+        action.isScheduled()&&action.getEffectiveWeight()>0 ? authoredCadence : undefined;
       action.setEffectiveTimeScale(moving && locomotion ? (unarmed ? authoredCadence ?? groundCadence(speed,runningClip) :
-        T.MathUtils.clamp(speed / (runningClip ? 5.4 : 1.45), .15, 2.3)) : 1);
+        T.MathUtils.clamp(speed / (runningClip ? 5.4 : 1.45), .15, 2.3)) : outgoingCadence ?? 1);
     }
     // Avoid accumulating the previous frame’s procedural offsets on pause.
     if(dt===0)
