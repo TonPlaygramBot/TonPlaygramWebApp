@@ -407,3 +407,68 @@ test('live shooters track a rolling white with their heads without chasing it ac
     players.dispose();
   }
 });
+
+test('Turi holds the raised Pool break cue through the stroke and steadies the rest on his left', async () => {
+  const loader = new HumanModelLoader();
+  loader.register(() => ({ name: 'PoseTestTextures', loadTexture: () => Promise.resolve(null) }));
+  const data = await readFile(new URL('../webapp/public' + TURI_MODEL_URL, import.meta.url));
+  const turi = await loader.parseAsync(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), '');
+  loader.dispose();
+  const m = await readPoolRoyalMetrics();
+  const scene = new THREE.Scene();
+  const players = new PoolRoyalHumanPlayers(scene, {
+    ...m, liveEquipment: 'pool', realisticMovement: true, model: await loadPoseModel(),
+    localPlayer: { seat: 'A', model: turi.scene, modelUrl: TURI_MODEL_URL }
+  });
+  assert.ok(await players.ready);
+  const [player] = players.players;
+  const { bones, rightFingers, leftFingers } = player.human;
+  // Near-rail placement, shaft endpoints and elevation measured on the
+  // local AI table. Convert the table-local shot to the metrics' origin.
+  const ball = new THREE.Vector3(-3.02488, m.ballY, -48.03505);
+  const tip = ball.clone().add(new THREE.Vector3(-.10061, .16889, -2.33545));
+  const back = ball.clone().add(new THREE.Vector3(-2.43064, 13.74947, -56.42397));
+  const axis = tip.clone().sub(back).normalize();
+  const forward = axis.clone().setY(0).normalize();
+  const left = new THREE.Vector3(forward.z, 0, -forward.x);
+  const point = joint => joint.getWorldPosition(new THREE.Vector3());
+  const finger = (list, index) => point(list.find(j => j.name.endsWith('Middle' + index)));
+  let initial, bridge, upper, lower;
+  try {
+    for (const [state, pull] of [['dragging', 0], ['dragging', .5], ['dragging', 1],
+      ['striking', .75], ['striking', .25], ['striking', 0]]) {
+      const cueBack = back.clone().addScaledVector(axis, -pull * m.cuePull);
+      const cueTip = tip.clone().addScaledVector(axis, -pull * m.cuePull);
+      players.update(1/60, { ...frame, state, power: pull, cueBall: ball, cueTip, cueBack,
+        cueRadius: m.cueRadius, aimForward: forward, bridgeRailY: m.clothY + 2.27866,
+        bridgeBounds: { halfWidth: m.playW / 2, halfLength: m.playL / 2 },
+        bridgeObstacles: [{ position: ball, radius: m.ballR }] });
+      scene.updateMatrixWorld(true);
+      assert.ok(player.reachEquipment.group.visible);
+      const support = player.reachEquipment.restPole;
+      const along = new THREE.Vector3(0,1,0).applyQuaternion(support.getWorldQuaternion(new THREE.Quaternion()));
+      const middle = finger(rightFingers, 1);
+      const grip = middle.clone().sub(cueBack);
+      const pad = finger(rightFingers, 4).sub(cueBack);
+      const knuckle = finger(leftFingers, 1);
+      assert.ok(grip.dot(left) < 0 && pad.dot(left) > 0, 'middle finger wraps around the handle');
+      assert.ok(grip.dot(axis) > 0 && grip.dot(axis) < .35 * tip.distanceTo(back), 'on the wooden butt');
+      assert.ok(knuckle.clone().sub(ball).dot(left) > 0, 'rest stays on the bridge side');
+      assert.ok(knuckle.clone().sub(point(support)).cross(along).length() < m.ballR, 'left knuckles near rest pole');
+      const elbow = point(bones.rightLowerArm);
+      const wrist = point(bones.rightHand);
+      const armLength = point(bones.rightUpperArm).distanceTo(elbow);
+      const forearmLength = elbow.distanceTo(wrist);
+      upper ??= armLength;
+      lower ??= forearmLength;
+      initial ??= grip;
+      bridge ??= knuckle;
+      assert.ok(Math.abs(armLength - upper) < .0001 && Math.abs(forearmLength - lower) < .0001);
+      assert.ok(grip.distanceTo(initial) < .02 * m.ballR, 'grip follows actual pullback and strike');
+      assert.ok(knuckle.distanceTo(bridge) < .02 * m.ballR, 'hand stabilises the rest');
+      assert.ok(wrist.clone().sub(elbow).angleTo(middle.sub(wrist)) < Math.PI * .38, 'no folded wrist');
+    }
+  } finally {
+    players.dispose();
+  }
+});
