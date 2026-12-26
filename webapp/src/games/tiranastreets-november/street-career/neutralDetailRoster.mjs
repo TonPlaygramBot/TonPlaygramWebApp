@@ -794,3 +794,23 @@ export class NeutralDetailReservation{
  fail(id){if(this.assigned===id){this.assigned=null;this.full=true;this.markOriginal(id);}}
  asset(base){if(!this.profile)throw Error('No pinned neutral profile');const p=this.profile.asset;return {...base,url:p.url,sourceId:p.sourceId,licence:p.licence,roles:['civilian']};}
 }
+
+// Rotate *on visits*, never mid-scene. A manual preset or a budgeted auto
+// choice remains pinned. Keep no NPC IDs, positions or Career save data.
+const rotationKey='tirana27.civilian.last.v1';
+export function selectVisitingCivilian(reservation,allowed,seed) {
+  if (allowed && !reservation.selectedProfile() && !reservation.preferredIdentity() &&
+      Number.isSafeInteger(seed) && seed >= 0) {
+    try {
+      const last=globalThis.sessionStorage?.getItem(rotationKey);
+      const index=NEUTRAL_DETAIL_PROFILES.findIndex(p=>p.identity===last);
+      if (index>=0) seed=(index+1)%NEUTRAL_DETAIL_PROFILES.length;
+    } catch { /* Storage disabled in this WebView. Retain the visual seed. */ }
+  }
+  return reservation.selectProfile(allowed,seed);
+}
+export function rememberMountedCivilian(reservation) {
+  const p=reservation.selectedProfile();
+  if (!p || reservation.preferredIdentity() || reservation.isClosed()) return;
+  try { globalThis.sessionStorage?.setItem(rotationKey,p.identity); } catch { /* optional */ }
+}

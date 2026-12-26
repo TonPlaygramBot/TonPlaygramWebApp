@@ -16,7 +16,7 @@ import {royaleOpponentPose,type HeldDisplayPose} from './royaleHeldMotion.mjs';
 import {HumanoidAnimation} from './humanoidAnimation.mjs';
 import {humanoidBones} from './humanoidRig.mjs';
 import {VERIFIED_AUTO_IDENTITY,type AutoNeutralState} from './autoNeutralHostPolicy.mjs';
-import {NeutralDetailReservation,neutralDetailProfileForUrl,neutralCivilianPose,verifyNeutralDetailBytes,verifyNeutralDetailRig} from './neutralDetailRoster.mjs';
+import {NeutralDetailReservation,selectVisitingCivilian,rememberMountedCivilian,neutralDetailProfileForUrl,neutralCivilianPose,verifyNeutralDetailBytes,verifyNeutralDetailRig} from './neutralDetailRoster.mjs';
 import {NeutralDetailPose,neutralDetailTravel,shareNeutralSkeletonPalettes} from './neutralDetailPose.mjs';
 import {prepareHumanMaterials} from './humanMaterials.mjs';
 import {createOrdinaryCitizenTextureSources} from './ordinaryCitizenTextureSources.mjs';
@@ -337,7 +337,7 @@ export class SharedHumans {
         }
         if(chosen&&detailedSource){
           this.neutralDetailOwner.set(n.id,chosen);
-          try{a=this.create(n,chosen.asset(asset),detailedSource);}
+          try{a=this.create(n,chosen.asset(asset),detailedSource);if(a.neutralDetail)rememberMountedCivilian(chosen);}
           catch(e){chosen.fail(n.id);this.errors.push('Neutral visual candidate: '+String(e));a=this.create(n,asset,source);this.closeSecondNeutralDetail();}
         }else{a=this.create(n,asset,source);if(n.kind==='civilian')for(const reservation of this.neutralReservations)reservation.markOriginal(n.id);}
       }
@@ -422,7 +422,7 @@ export class SharedHumans {
     this.finishAutoPrimaryRetirement();
     const manualDetail=neutralSoloScope&&detailAllowed&&!this.autoPrimaryRetiring&&!battery&&(neutralAuto==='off'||autoAllowed);
     const firstEligible=manualDetail?selected.find(n=>neutralCivilianPose(n,Math.abs(n.speed||0))&&[1,5].includes(stableActorHash(n.id)%7)):undefined;
-    const detailProfile=this.neutralDetailReservation.selectProfile(manualDetail,firstEligible?stableActorHash(firstEligible.id):undefined);
+    const detailProfile=selectVisitingCivilian(this.neutralDetailReservation,manualDetail,firstEligible?stableActorHash(firstEligible.id):undefined);
     if(detailProfile)this.request(detailProfile.asset);
     // Only after first natural admission succeeded, consider one other ordinary identity.
     const second=this.secondNeutralDetailReservation;

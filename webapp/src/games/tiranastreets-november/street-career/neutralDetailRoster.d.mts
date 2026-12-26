@@ -27,3 +27,5 @@ export class NeutralDetailReservation{
  fail(id:string):void;
  asset<T extends HumanAsset>(base:T):T;
 }
+export function selectVisitingCivilian(reservation:NeutralDetailReservation,allowed:boolean,seed?:number):NeutralDetailProfile|null;
+export function rememberMountedCivilian(reservation:NeutralDetailReservation):void;
