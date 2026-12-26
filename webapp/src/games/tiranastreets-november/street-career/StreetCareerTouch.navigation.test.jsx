@@ -3,6 +3,11 @@ import {createRoot} from 'react-dom/client';
 import {expect,it,vi} from 'vitest';
 import {StreetCareerGame} from './StreetCareerGame';
 import {StreetInput} from './StreetInput';
+import {CITY_VENUES, careerReturnRoute} from './city/venues.mjs';
+
+let localPlayer;
+vi.mock('./city/ClubVisit',()=>({default:({place,initialStation,onClose})=>
+  <button data-table={place.games[initialStation].slug} onClick={onClose}>{place.name}</button>}));
 
 // Exercise the live React HUD and input owner without loading the city or GPU.
 let publish,input,openPanel;
@@ -30,7 +35,12 @@ vi.mock('./StreetCareerRuntime',()=>({
     explore=explore;
     cycleCamera(){action('camera');}
     load(){return Promise.resolve();}
-    resume(){}
+    ready=true;
+    paused=false;
+    canVisit=true;
+    state={phase:'active',players:{local:localPlayer}};
+    pause(){this.paused=true;}
+    resume(){this.paused=false;}
     dispose(){this.input.destroy();}
   }
 }));
@@ -135,6 +145,49 @@ it.each([chapter.id,null,'stale-mission'])('shows direct mission recovery with a
     }
   } finally {
     act(()=>root.unmount());
+    host.remove();
+    delete globalThis.IS_REACT_ACT_ENVIRONMENT;
+  }
+});
+
+it.each([false,true])('enters a hall on foot, preserving the right table on return (%s)',async(returning)=>{
+  globalThis.IS_REACT_ACT_ENVIRONMENT=true;
+  const place=CITY_VENUES.find(v=>v.id==='blloku');
+  const index=returning?1:0;
+  const before=window.location.href;
+  if(returning)window.history.replaceState(null,'',careerReturnRoute(place.id,place.games[index].slug));
+  const host=document.body.appendChild(document.createElement('div'));
+  const root=createRoot(host);
+  localPlayer={x:place.x,z:place.z,speed:0,health:100,cash:0,armor:0,inventory:{}};
+  const show=()=>act(()=>publish({
+    ready:true,body:{stamina:100},economy:{},objective:{title:'Explore'},
+    state:{elapsed:1,players:{local:localPlayer}},settings:{walkingView:'shoulder',drivingView:'chase'},
+    radio:{station:'top-albania',status:'off',volume:.5},actions:[]
+  }));
+  try {
+    await act(async()=>{root.render(<StreetCareerGame onExit={()=>{}}/>);});
+    show();
+    if(!returning){
+      localPlayer.carId='sedan';show();
+      expect(host.querySelector('.tsc-club-entry')).toBeNull();
+      delete localPlayer.carId;show();
+      const button=host.querySelector('.tsc-club-entry');
+      expect(button.textContent).toContain(place.name);
+      localPlayer.x+=100;
+      await act(async()=>button.click());
+      expect(host.querySelector('[data-table]')).toBeNull();
+      localPlayer.x=place.x;
+      await act(async()=>button.click());
+    }
+    const table=host.querySelector('[data-table]');
+    expect(table?.dataset.table).toBe(place.games[index].slug);
+    act(()=>table.click());
+    expect(host.querySelector('[data-table]')).toBeNull();
+    expect(host.querySelector('.tsc-phone-dialog')).toBeNull();
+  } finally {
+    act(()=>root.unmount());
+    window.history.replaceState(null,'',before);
+    localPlayer=undefined;
     host.remove();
     delete globalThis.IS_REACT_ACT_ENVIRONMENT;
   }

@@ -13,6 +13,9 @@
 .tsc-header strong { flex:1; min-width:0; font-size:11px; letter-spacing:.06em; }
 .tsc-header small { display:block; color:#c5d4be; font-size:9px; letter-spacing:.1em; margin-top:2px; }
 .tsc-header button { min-width:48px; padding:8px; font-size:11px; }
+.tsc .tsc-club-entry { display:flex; align-items:center; gap:8px; justify-self:start; pointer-events:auto; max-width:100%; background:#0d2928f2; color:#97f5d6; border-color:#6edab8; font-size:13px; font-weight:700; }
+.tsc .tsc-club-entry span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.tsc .tsc-club-entry svg { flex:none; }
 .tsc-overview { position:absolute; z-index:2; top:var(--hud-top); left:12px; right:12px; display:grid; gap:8px; pointer-events:none; max-width:440px; }
 .tsc-objective { padding:10px 12px; background:linear-gradient(110deg,#102933ef,#10293399); border:1px solid #8ea6a340; border-left:3px solid #d1e59c; border-radius:0 12px 12px 0; }
 .tsc-objective-heading,.tsc-objective-meta { display:flex; align-items:center; justify-content:space-between; gap:8px; }

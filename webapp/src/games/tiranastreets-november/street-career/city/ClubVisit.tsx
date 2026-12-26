@@ -6,18 +6,18 @@ import { createClubInterior } from './ClubInterior';
 import { VenuePanel } from './VenuePanel';
 import './clubVisit.css';
 
-type Props = { place: CityVenue; game: StreetCareerRuntime; onClose: () => void };
+type Props = { place: CityVenue; initialStation?: number; game: StreetCareerRuntime; onClose: () => void };
 
-export default function ClubVisit({ place, game, onClose }: Props) {
+export default function ClubVisit({ place, game, onClose, initialStation = 0 }: Props) {
   const modal = useRef<HTMLDialogElement>(null);
   const room = useRef<ReturnType<typeof createClubInterior> | null>(null);
-  const [station, setStation] = useState(0);
+  const [station, setStation] = useState(() => place.games[initialStation] ? initialStation : 0);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const count = place.games.length;
   const move = (step: number) => setStation((i) => (i + step + count) % count);
   useEffect(() => {
     const d = modal.current!;
-    const interior = createClubInterior(place, setStatus);
+    const interior = createClubInterior(place, setStatus, initialStation);
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
     room.current = interior;
     const release = game.showClub((renderer, dt) => interior.draw(renderer, dt, reduced.matches));
@@ -28,7 +28,7 @@ export default function ClubVisit({ place, game, onClose }: Props) {
       room.current = null;
       interior.dispose();
     };
-  }, [place, game]);
+  }, [place, game, initialStation]);
   useEffect(() => room.current?.select(station), [station]);
   return (
     <dialog

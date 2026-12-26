@@ -56,6 +56,20 @@ export function careerLaunchRoute(game) {
     : game.route;
 }
 
-export function careerReturnRoute(venueId) {
-  return '/games/tiranastreets?mode=ai&activity=street-career&returnVenue=' + encodeURIComponent(venueId);
+export function careerReturnRoute(venueId, slug) {
+  const base = '/games/tiranastreets?mode=ai&activity=street-career&returnVenue=' + encodeURIComponent(venueId);
+  const hall = CITY_VENUES.find(place => place.id === venueId);
+  return hall?.games.some(game => game.slug === slug)
+    ? base + '&returnGame=' + encodeURIComponent(slug)
+    : base;
+}
+
+// Restore only a table that belongs to the player's saved entrance.
+// Never transport the player or open a lobby from a URL.
+export function returningTable(player, params) {
+  const place = nearbyVenue(player);
+  if (!place || place.id !== params.get('returnVenue')) return null;
+  const slug = params.get('returnGame');
+  const index = place.games.findIndex(game => game.slug === slug);
+  return index < 0 ? null : {place, index};
 }
