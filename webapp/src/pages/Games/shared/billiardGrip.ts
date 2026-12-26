@@ -5,6 +5,35 @@ import { bankShootingShoulder, relaxArmRoll, solveArm } from './poolRoyalPlayerP
 type Hand = 'right' | 'left';
 const UP = new THREE.Vector3(0, 1, 0);
 
+// Handle fits sampled on the two skinned hands at 14.25 mm and 10.83 mm
+// radii in body space. Each row is a digit from thumb to pinky, each
+// column a phalanx from base to tip. Angles are absolute in the palm frame,
+// in radians. Only the thumb also spreads along the shaft to oppose the pads.
+const WIDE_RADIUS = .01425 * CFG.humanScale;
+const NARROW_RADIUS = .01083 * CFG.humanScale;
+const shortFingers = {
+  pad: .0203,
+  wide: {
+    spread: [.664, .323, -.759],
+    curl: [[1.443, 1.149, -.247], [.591, 1.562, 2.123], [.716, 1.58, 2.285], [.674, 1.323, 2.057], [.68, 1.276, 1.961]]
+  },
+  narrow: {
+    spread: [.717, .362, -.733],
+    curl: [[1.363, 1.043, -.371], [.455, 1.773, 2.279], [.563, 1.744, 2.469], [.602, 1.543, 2.213], [.576, 1.474, 2.219]]
+  }
+};
+const longFingers = {
+  pad: .0259,
+  wide: {
+    spread: [.542, -.253, -.637],
+    curl: [[1.305, .703, -.179], [.564, 1.733, 2.761], [.681, 1.788, 3.138], [.54, 1.867, 3.097], [.691, 1.308, 2.289]]
+  },
+  narrow: {
+    spread: [.581, -.28, -.599],
+    curl: [[1.273, .62, -.366], [.515, 1.812, 2.916], [.591, 1.871, 3.309], [.469, 1.93, 3.255], [.593, 1.478, 2.497]]
+  }
+};
+
 /** Calibrate from the actual metacarpals while the rig is in its bind pose.
  * The GLBs have different wrist axes. Turi also has the two radial chains
  * labelled in reverse. Store joint rotations once, in parent space. */
@@ -26,52 +55,104 @@ export function fitBilliardGrip(rig: HumanRig, hand: Hand) {
   const down = normal.clone().cross(across).normalize();
   const basis = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(across, down, normal));
   const unbind = basis.clone().invert();
-  const centre = middle.clone().applyQuaternion(unbind).multiplyScalar(wrist.getWorldScale(new THREE.Vector3()).x);
-  const closed = new Map<THREE.Bone, THREE.Quaternion>();
+  const scale = wrist.getWorldScale(new THREE.Vector3()).x;
+  const centre = middle.clone().applyQuaternion(unbind).multiplyScalar(scale);
+  const profile = hand === 'right' ? (chains[2][1].position.length() > .03 ? longFingers : shortFingers) : null;
+  // Grip the butt between the middle and ring knuckles.
+  if (profile) centre.x = (centre.x + chains[3][0].position.dot(across) * scale) * .5;
+  centre.y -= (profile ? .004 : .012) * CFG.humanScale;
+  centre.z += sign * (profile?.pad ?? .012) * CFG.humanScale;
+  const closed: { bone: THREE.Bone; wide: THREE.Quaternion; narrow: THREE.Quaternion }[] = [];
   for (const [index, chain] of chains.entries()) {
-    let parent = new THREE.Quaternion();
+    const wide = new THREE.Quaternion(), narrow = new THREE.Quaternion();
+    const restCurl = chain[1].position.length() > .03 ? [.62, 1.91, 3.03] : [.91, 1.85, 2.7];
+    const thumb = index === 0;
     for (let j = 0; j < 3; j++) {
       const bone = chain[j];
       const rest = rig.restQuats.get(bone)!;
-      const child = chain[j + 1].position.clone().normalize();
-      // The longer proximal phalanges on the opponent need a wider arc.
-      const curl = (chain[1].position.length() > .03 ? [.62, 1.91, 3.03] : [.91, 1.85, 2.7])[j];
-      const desired = index === 0
-        ? new THREE.Vector3([.36, -.03, -.32][j], [.8, .92, .77][j], sign * [.78, .55, -.08][j])
-        : new THREE.Vector3(0, Math.cos(curl), sign * Math.sin(curl));
-      desired.normalize().applyQuaternion(basis).applyQuaternion(parent.clone().invert());
-      const joint = new THREE.Quaternion().setFromUnitVectors(child.applyQuaternion(rest), desired).multiply(rest);
-      closed.set(bone, joint);
-      parent.multiply(joint);
+      const child = chain[j + 1].position.clone().normalize().applyQuaternion(rest);
+      const joint = (parent: THREE.Quaternion, fit?: typeof shortFingers.wide) => {
+        // Keep the existing left hand on the much thinner mechanical rest.
+        const curl = fit?.curl[index][j] ?? restCurl[j];
+        const desired = thumb && !fit
+          ? new THREE.Vector3([.36, -.03, -.32][j], [.8, .92, .77][j], sign * [.78, .55, -.08][j])
+          : new THREE.Vector3(thumb && fit ? Math.tan(fit.spread[j]) : 0, Math.cos(curl), sign * Math.sin(curl));
+        desired.normalize().applyQuaternion(basis).applyQuaternion(parent.clone().invert());
+        const q = new THREE.Quaternion().setFromUnitVectors(child, desired).multiply(rest).normalize();
+        parent.multiply(q);
+        return q;
+      };
+      const base = joint(wide, profile?.wide);
+      closed.push({ bone, wide: base, narrow: profile ? joint(narrow, profile.narrow) : base });
     }
   }
   const joints = [upper, lower, wrist];
   const before = joints.map(() => new THREE.Quaternion());
-  const matrix = new THREE.Matrix4(), rotation = new THREE.Quaternion();
+  const matrix = new THREE.Matrix4(), rotation = new THREE.Quaternion(), parent = new THREE.Quaternion();
   const inside = new THREE.Vector3(), palm = new THREE.Vector3(), axis = new THREE.Vector3();
-  const pole = new THREE.Vector3(), target = new THREE.Vector3();
-  return (grip: THREE.Vector3, direction: THREE.Vector3, radius: number) => {
-    const weight = THREE.MathUtils.smoothstep(rig.poseT, .12, .95);
-    if (!weight || direction.lengthSq() < 1e-8) return;
-    axis.copy(direction).normalize();
+  const pole = new THREE.Vector3(), target = new THREE.Vector3(), socket = new THREE.Vector3();
+  const shoulder = upper.getWorldPosition(new THREE.Vector3());
+  const swing = lower.getWorldPosition(new THREE.Vector3());
+  const armLength = shoulder.distanceTo(swing);
+  const forearmLength = swing.distanceTo(wrist.getWorldPosition(target));
+  // A carried cue is constrained to the closed hand even at poseT = 0.
+  // The caller blends the requested point and direction on the way down.
+  return (grip: THREE.Vector3, direction: THREE.Vector3, radius: number, shootingBlend?: number) => {
+    const weight = shootingBlend === undefined ? THREE.MathUtils.smoothstep(rig.poseT, .12, .95) : 1;
+    const length = direction.length();
+    if (!weight || !Number.isFinite(length) || length < 1e-4) return;
+    axis.copy(direction).divideScalar(length);
     inside.crossVectors(UP, axis);
+    // At vertical the stick cannot define wrist roll. Carry with palm
+    // facing the player's torso, then follow the shot plane at address.
+    if (shootingBlend !== undefined && shootingBlend < 1) {
+      palm.set(-Math.cos(rig.yaw), 0, Math.sin(rig.yaw));
+      palm.addScaledVector(axis, -palm.dot(axis));
+      inside.lerp(palm, 1 - shootingBlend);
+    }
     if (inside.lengthSq() < 1e-8) return;
     inside.normalize();
     palm.crossVectors(inside, axis);
     rotation.setFromRotationMatrix(matrix.makeBasis(axis, palm, inside)).multiply(unbind);
     // The handle runs across the knuckles. Keep space between shaft and
     // finger bones for the skin, even on the thinner mechanical rest.
-    target.copy(grip).addScaledVector(axis, -centre.x)
-      .addScaledVector(palm, .012 * CFG.humanScale - centre.y)
-      .addScaledVector(inside, -centre.z - sign * (radius + .012 * CFG.humanScale));
+    socket.copy(centre);
+    socket.z += sign * radius;
+    socket.applyQuaternion(basis);
+    target.copy(socket).applyQuaternion(rotation).negate().add(grip);
     pole.copy(palm).negate().addScaledVector(inside, -sign * .16).addScaledVector(axis, -.4);
-    joints.forEach((bone, i) => before[i].copy(bone.quaternion).normalize());
+
+    if (shootingBlend !== undefined && shootingBlend > 0 && shootingBlend < 1) {
+      // A straight interpolation can pass through the shoulder as the
+      // player bends. Swing the elbow out and keep the forearm aligned
+      // with the palm mid-turn. Both end poses retain their exact targets.
+      const amount = 4 * shootingBlend * (1 - shootingBlend);
+      upper.getWorldPosition(shoulder);
+      swing.subVectors(target, shoulder).addScaledVector(palm, -forearmLength)
+        .addScaledVector(inside, -.7 * armLength).addScaledVector(axis, -armLength)
+        .setLength(armLength).add(shoulder).addScaledVector(palm, forearmLength);
+      target.lerp(swing, amount);
+      pole.multiplyScalar(1 - amount).addScaledVector(palm, -amount);
+    }
+    if (weight < 1) joints.forEach((bone, i) => before[i].copy(bone.quaternion).normalize());
     solveArm(upper, lower, wrist, target, pole);
-    wrist.quaternion.copy(lower.getWorldQuaternion(new THREE.Quaternion()).normalize().invert().multiply(rotation));
-    relaxArmRoll(rig, upper, lower, wrist);
+    wrist.quaternion.copy(lower.getWorldQuaternion(parent).normalize().invert().multiply(rotation));
+    // The shooting elbow hinges as the cue lifts. Taking its axial roll
+    // at the shoulder keeps the sleeve clear without moving the fingers.
+    relaxArmRoll(rig, upper, lower, wrist, hand === 'left');
     if (weight < 1) joints.forEach((bone, i) => bone.quaternion.slerp(before[i], 1 - weight).normalize());
-    closed.forEach((q, bone) => bone.quaternion.slerp(q, weight).normalize());
+    const narrow = THREE.MathUtils.clamp((WIDE_RADIUS - radius) / (WIDE_RADIUS - NARROW_RADIUS), 0, 1);
+    for (const joint of closed) {
+      rotation.slerpQuaternions(joint.wide, joint.narrow, narrow);
+      joint.bone.quaternion.slerp(rotation, weight).normalize();
+    }
     upper.updateMatrixWorld(true);
+    // For an unreachable point, the prop follows the actual wrist.
+    wrist.getWorldQuaternion(rotation).normalize();
+    return {
+      center: wrist.getWorldPosition(new THREE.Vector3()).add(socket.applyQuaternion(rotation)),
+      axis: across.clone().applyQuaternion(rotation)
+    };
   };
 }
 

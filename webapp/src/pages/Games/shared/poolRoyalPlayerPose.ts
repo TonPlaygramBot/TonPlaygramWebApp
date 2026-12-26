@@ -7,7 +7,7 @@ const clamp = THREE.MathUtils.clamp;
 const samples = new WeakMap<HumanRig, { mesh: THREE.SkinnedMesh; indices: number[] }[]>();
 const bridgeFits = new WeakMap<HumanRig, { key: string; shift: number }>();
 
-export type BridgeCue = { back: THREE.Vector3; tip: THREE.Vector3; radius: number };
+export type BridgeCue = { back: THREE.Vector3; tip: THREE.Vector3; radius: number; bridgeRoll?: number };
 
 function worldQuaternion(bone: THREE.Bone, rotation: THREE.Quaternion) {
   const parent = bone.parent!.getWorldQuaternion(new THREE.Quaternion()).normalize();
@@ -46,9 +46,9 @@ function transferTwist(rig: HumanRig, parent: THREE.Bone, child: THREE.Bone, sha
   child.quaternion.premultiply(delta.invert()).normalize();
 }
 
-export function relaxArmRoll(rig: HumanRig, upper: THREE.Bone, lower: THREE.Bone, hand: THREE.Bone) {
+export function relaxArmRoll(rig: HumanRig, upper: THREE.Bone, lower: THREE.Bone, hand: THREE.Bone, shareElbowRoll = true) {
   transferTwist(rig, lower, hand, false);
-  transferTwist(rig, upper, lower, true);
+  transferTwist(rig, upper, lower, shareElbowRoll);
 }
 
 export function bankShootingShoulder(chest: THREE.Bone, forward: THREE.Vector3, angle: number) {
@@ -98,7 +98,8 @@ function bridgeFingers(human: HumanRig, rotation: THREE.Quaternion,
     return human.leftFingers.filter(bone => bone.name.includes(label)).sort((a, b) => a.name.localeCompare(b.name));
   };
   const spreads = style === 'compact'
-    ? { Index: -0.02, Middle: 0.08, Ring: 0.24, Pinky: 0.34 }
+    // Fan the fingertips away from the ball while keeping the thumb at the shaft.
+    ? { Index: .7, Middle: .94, Ring: 1.15, Pinky: 1.36 }
     : style === 'raised'
       ? { Index: -0.12, Middle: 0.18, Ring: 0.34, Pinky: 0.48 }
       : { Index: -0.035, Middle: 0.02, Ring: 0.20, Pinky: 0.40 };
@@ -187,7 +188,7 @@ function fitBridgeChannel(human: HumanRig, cue: BridgeCue, bridge: THREE.Vector3
   const axis = cue.tip.clone().sub(cue.back).normalize();
   const along = bridge.clone().sub(cue.back).dot(axis);
   const height = cue.back.y + axis.y * along - clothY;
-  const key = `${style}:${height.toFixed(3)}:${axis.y.toFixed(3)}:${cue.radius.toFixed(4)}`;
+  const key = `${style}:${cue.bridgeRoll ?? 0}:${height.toFixed(3)}:${axis.y.toFixed(3)}:${cue.radius.toFixed(4)}`;
   const cached = bridgeFits.get(human);
   if (cached?.key === key) return cached.shift;
   const sections = bridgeCueSections(human, cue);
@@ -214,7 +215,7 @@ function fitBridgeChannel(human: HumanRig, cue: BridgeCue, bridge: THREE.Vector3
 }
 
 export function refinePoolRoyalBridge(human: HumanRig, bridgeTarget: THREE.Vector3,
-  forward: THREE.Vector3, clothY: number, style: 'open' | 'compact' | 'raised' = 'open', cue?: BridgeCue, shoulderLift = 0) {
+  forward: THREE.Vector3, clothY: number, style: 'open' | 'compact' | 'raised' = 'open', cue?: BridgeCue, shoulderLift = 0, surfaceY = clothY) {
   const weight = THREE.MathUtils.smoothstep(human.poseT, 0.1, 0.95);
   if (!weight) return;
   const b = human.bones;
@@ -237,6 +238,8 @@ export function refinePoolRoyalBridge(human: HumanRig, bridgeTarget: THREE.Vecto
   human.modelRoot.updateMatrixWorld(true);
   const side = new THREE.Vector3(forward.z, 0, -forward.x).normalize();
   const channel = palmQuaternion(forward, side);
+  // Roll the little-finger edge up over the cushion for a parallel bridge.
+  if (cue?.bridgeRoll) channel.premultiply(new THREE.Quaternion().setFromAxisAngle(forward, cue.bridgeRoll));
   const rotation = channel.clone();
   // The Turi skin uses a different wrist roll and the two radial finger
   // chains have exchanged labels. Project across the actual knuckles.
@@ -253,20 +256,25 @@ export function refinePoolRoyalBridge(human: HumanRig, bridgeTarget: THREE.Vecto
   // Start from the actual rendered cue axis rather than a fixed ball offset,
   // then place the palm slightly beside it so the thumb/index channel supports
   // the shaft without the wrist floating or intersecting the cue.
+  // For a rail bridge keep the heel behind the cushion. This leaves the
+  // fingertips on its top and keeps the arm in range through the backswing.
   const wrist = bridgeTarget.clone()
     .addScaledVector(side, 0.1 * CFG.humanScale)
-    .addScaledVector(forward, -0.033 * CFG.humanScale)
-    .setY(clothY + 0.031 * CFG.humanScale);
+    .addScaledVector(forward, (surfaceY > clothY ? -.15 : -.033) * CFG.humanScale)
+    .setY(surfaceY + 0.031 * CFG.humanScale);
   const shoulder = point(b.leftUpperArm!);
   const reach = (shoulder.distanceTo(point(b.leftLowerArm!)) + point(b.leftLowerArm!).distanceTo(point(b.leftHand!))) * 0.97;
-  const delta = wrist.clone().sub(shoulder);
-  const along = delta.dot(forward);
-  const perpendicularSq = delta.lengthSq() - along * along;
-  if (delta.length() > reach && perpendicularSq < reach * reach) {
-    // Long shots move the bridge back along the cue line, keeping the arm at
-    // its real length instead of stretching it or hovering above the cloth.
-    wrist.addScaledVector(forward, Math.sqrt(reach * reach - perpendicularSq) - along);
-  }
+  // Move back along the shaft whenever the lateral fit would exceed arm
+  // length. This keeps the wrist on the cue line and the pads on the table.
+  const keepInReach = () => {
+    const delta = wrist.clone().sub(shoulder);
+    const along = delta.dot(forward);
+    const perpendicularSq = delta.lengthSq() - along * along;
+    if (delta.lengthSq() > reach * reach && perpendicularSq < reach * reach) {
+      wrist.addScaledVector(forward, Math.sqrt(reach * reach - perpendicularSq) - along);
+    }
+  };
+  keepInReach();
   // A raised shooting shoulder frees the bridge elbow to trail the palm.
   const pole = shoulderLift
     ? forward.clone().negate().addScaledVector(UP, .15).addScaledVector(side, .1).normalize()
@@ -277,17 +285,20 @@ export function refinePoolRoyalBridge(human: HumanRig, bridgeTarget: THREE.Vecto
     if (shoulderLift) relaxArmRoll(human, b.leftUpperArm!, b.leftLowerArm!, b.leftHand!);
   };
   place(); bridgeFingers(human, channel, style, Boolean(cue));
-  // Lift/lower the wrist until the skinned finger pads meet the cloth; the
-  // correction translates the target and resolves the arm at its real length.
+  // Settle the skinned finger pads onto the cloth or cushion and resolve
+  // the arm at its real length after each correction.
   for (let i = 0; i < 4; i++) {
-    const clearance = clothY + 0.002 * CFG.humanScale - bridgeSkinBounds(human).min.y;
+    const clearance = surfaceY + 0.002 * CFG.humanScale - bridgeSkinBounds(human).min.y;
     if (Math.abs(clearance) < 0.0005) break;
     wrist.y += clearance;
     place();
   }
   if (cue && human.poseT > 0.95) {
-    const shift = fitBridgeChannel(human, cue, bridgeTarget, clothY, style);
+    const shift = fitBridgeChannel(human, cue, bridgeTarget, surfaceY, style);
     wrist.addScaledVector(side, shift);
+    // On a level cue we can still slide the wrist back after fitting it.
+    // On a raised cue sliding now would lose contact with the shaft.
+    if (Math.abs(cue.back.y - cue.tip.y) < .01 * CFG.humanScale) keepInReach();
     place();
   }
   bones.forEach((bone, i) => bone.quaternion.slerpQuaternions(previous[i], bone.quaternion.clone(), weight).normalize());

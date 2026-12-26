@@ -2,8 +2,10 @@ import * as THREE from 'three';
 import meshData from './cueReachMeshes.ts';
 
 const UP = new THREE.Vector3(0, 1, 0);
+const HAND_REACH_METRES = .85;
 
 export type CueReachProfile = {
+  needsRest?: boolean;
   needsExtension: boolean;
   rearRailDistance: number;
   normalReach: number;
@@ -39,10 +41,8 @@ const finitePositive = (value: number, fallback: number) =>
 /**
  * Distance from the cue ball to the short rail behind the shot direction.
  *
- * A mechanical rest is reached from an end of the table, never from whichever
- * side cushion a ray happens to intersect first. Returning zero for a shot
- * perpendicular to the long axis also prevents the extension appearing during
- * ordinary side-rail shots.
+ * This projection sizes the telescopic extension for end-to-end shots.
+ * The bridge decision separately checks all four cushions.
  */
 export function distanceToRearRail(
   cueBall: THREE.Vector3,
@@ -67,17 +67,39 @@ export function distanceToRearRail(
     : THREE.MathUtils.clamp(longSide / 2 - coordinate, 0, longSide);
 }
 
+/**
+ * A rest needs both a white in open cloth and an unreachable hand bridge.
+ * Measure the nearest cushion independently of the first rail behind the
+ * shaft. A player can move to the side for a shot running along a cushion.
+ */
+export function measureBridgeReach(ball: THREE.Vector3, forward: THREE.Vector3,
+  width: number, length: number, unitsPerMetre: number) {
+  const edgeX = width / 2 - Math.abs(ball.x);
+  const edgeZ = length / 2 - Math.abs(ball.z);
+  const rear = (component: number, coordinate: number, size: number) =>
+    Math.abs(component) > 1e-9 ? (size / 2 + Math.sign(component) * coordinate) / Math.abs(component) : Infinity;
+  const rearDistance = Math.min(rear(forward.x, ball.x, width), rear(forward.z, ball.z, length));
+  // Allow a normal bridge behind the ball before comparing the remaining
+  // distance from the cushion with an adult's outstretched reach.
+  const bridge = .30 * unitsPerMetre;
+  const needsRest = Number.isFinite(rearDistance) && Math.min(edgeX, edgeZ) > bridge &&
+    rearDistance - bridge > HAND_REACH_METRES * unitsPerMetre;
+  return { rearDistance, needsRest };
+}
+
 /** Select reach equipment from table geometry, independent of camera or input. */
 export function resolveCueReachProfile({
   cueBall,
   aimForward,
   tableW,
-  tableL
+  tableL,
+  unitsPerMetre
 }: {
   cueBall: THREE.Vector3;
   aimForward: THREE.Vector3;
   tableW: number;
   tableL: number;
+  unitsPerMetre?: number;
 }): CueReachProfile {
   const width = finitePositive(tableW, 1);
   const length = finitePositive(tableL, 1);
@@ -90,17 +112,18 @@ export function resolveCueReachProfile({
     ? Math.abs(width > length ? forward.x : forward.z)
     : 0;
   const rearRailDistance = distanceToRearRail(cueBall, aimForward, tableW, tableL);
-  // An adult can bridge roughly three quarters of the table width from an end
-  // rail. Requiring the cue ball to be beyond the table midpoint models the
-  // explicit short-rail-to-opposite-half situation requested by the game.
+  // Previews without a physical scale estimate reach from the bed width.
+  // Only end-to-end shots past the midpoint may add the rear extension.
   const normalReach = shortSide * 0.74;
   const farSideThreshold = Math.max(normalReach, longSide * 0.55);
   const overreach = Math.max(0, rearRailDistance - normalReach);
-  const needsExtension = longAxisAlignment >= 0.72 && rearRailDistance > farSideThreshold;
+  const { needsRest } = measureBridgeReach(cueBall, forward, width, length, unitsPerMetre ?? normalReach / HAND_REACH_METRES);
+  const needsExtension = needsRest && longAxisAlignment >= 0.72 && rearRailDistance > farSideThreshold;
   const extensionLength = needsExtension
     ? THREE.MathUtils.clamp(overreach * 0.55, shortSide * 0.14, shortSide * 0.34)
     : 0;
   return {
+    needsRest,
     needsExtension,
     rearRailDistance,
     normalReach,
@@ -269,8 +292,9 @@ export function poseCueReachEquipment(
     scale: number;
   }
 ): CueReachPose | null {
-  equipment.group.visible = profile.needsExtension;
-  if (!profile.needsExtension) return null;
+  equipment.group.visible = profile.needsRest ?? profile.needsExtension;
+  equipment.extension.visible = profile.needsExtension;
+  if (!equipment.group.visible) return null;
 
   const cueAxis = cueTip.clone().sub(cueBack);
   if (!Number.isFinite(cueAxis.lengthSq()) || cueAxis.lengthSq() < 1e-8) {

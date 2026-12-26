@@ -2,6 +2,13 @@ import * as THREE from 'three';
 import type { PlayerFrame, PlayerSeat, PoolRoyalHumanPlayers } from './PoolRoyalHumanPlayers.ts';
 import { TURI_MODEL_URL } from '../../../config/playerCharacter.js';
 
+type AddressRequest = {
+  seat: PlayerSeat;
+  deadline: number;
+  last?: { root: THREE.Vector3; yaw: number; weight: number; pose: number };
+  frames?: number;
+};
+
 type Table = {
   game: 'pool' | 'snooker';
   initialSeat?: PlayerSeat;
@@ -104,6 +111,28 @@ export function fitPoolAimRails(lens: THREE.PerspectiveCamera, ball: THREE.Vecto
   lens.updateMatrixWorld(true);
 }
 
+// Open up the automatic aim view during the walk. Rotate the whole
+// camera-to-white ray, including the camera orientation, around the white.
+// The ball keeps its exact touch pixel even with a non-centred mobile lens.
+export function frameBilliardApproach(source: THREE.PerspectiveCamera, lens: THREE.PerspectiveCamera,
+  ball: THREE.Vector3, width: number, weight: number) {
+  if (source !== lens) lens.copy(source, false);
+  const arm = lens.position.sub(ball);
+  const span = arm.length();
+  const horizontal = Math.hypot(arm.x, arm.z);
+  if (horizontal > 1e-6 && span > 0) {
+    const amount = 1 - THREE.MathUtils.smoothstep(weight, .36, 1);
+    const elevation = Math.atan2(arm.y, horizontal);
+    const axis = new THREE.Vector3(-arm.z / horizontal, 0, arm.x / horizontal);
+    const lift = new THREE.Quaternion().setFromAxisAngle(axis, Math.max(0, 1.01 - elevation) * amount);
+    arm.applyQuaternion(lift).setLength(span + Math.max(0, width * 1.86 - span) * amount);
+    lens.quaternion.premultiply(lift);
+  }
+  arm.add(ball);
+  lens.updateMatrixWorld(true);
+  return lens;
+}
+
 /** Render-only attachment. The table, the cue, ball positions and the shot
  * anchor all use table-local coordinates. Never push a pose back into the shot. */
 export function createLiveBilliardPlayers(table: THREE.Object3D, setup: Table) {
@@ -136,7 +165,7 @@ export function createLiveBilliardPlayers(table: THREE.Object3D, setup: Table) {
   }
 
   function hide() {
-    if (players) players.group.visible = false;
+    if (players) { players.group.visible = false; players.releaseCue(); }
     previous = 0;
   }
 
@@ -159,6 +188,7 @@ export function createLiveBilliardPlayers(table: THREE.Object3D, setup: Table) {
         // standing height to the floor-to-cloth ratio of the pool rig.
         targetHeight: game === 'snooker' ? (setup.clothY - setup.floorY) * 1.88 : undefined,
         renderer: setup.renderer, localPlayer: { seat, modelUrl: TURI_MODEL_URL },
+        carryCue: { stick: cueStick, tip: setup.cueTipLocal, butt: setup.cueButtLocal },
         liveEquipment: game, realisticMovement: game === 'pool', exactEyeCamera: true,
         onError: error => console.warn('3D player model unavailable.', error)
       });
@@ -208,12 +238,16 @@ export function createLiveBilliardPlayers(table: THREE.Object3D, setup: Table) {
           state === 'dragging' && (camera as THREE.PerspectiveCamera).isPerspectiveCamera) {
         const shooter = players.players.find(player => player.seat === activeSeat);
         const eyes = shooter?.human.model?.getObjectByName('LeftEye');
-        if (eyes && shooter?.state === 'dragging') {
+        if (eyes && shooter) {
           eyes.getWorldPosition(eye);
           const scale = table.getWorldScale(rear).x;
           corrected = clearPoolSightline(camera as THREE.PerspectiveCamera, lens, target, eye,
             table.localToWorld(rear.copy(back)), ballR * scale,
             shooter?.human.bones.rightLowerArm?.getWorldPosition(elbow));
+          if (!players.atTable && shooter.carry) {
+            corrected = frameBilliardApproach(corrected ?? camera as THREE.PerspectiveCamera,
+              lens, target, setup.tableW * scale, shooter.carry.weight);
+          }
           if (corrected) fitPoolAimRails(corrected, target, table.matrixWorld, setup, rear);
         }
       }
@@ -227,7 +261,26 @@ export function createLiveBilliardPlayers(table: THREE.Object3D, setup: Table) {
   if (setup.initialSeat) void load(setup.initialSeat);
   return {
     draw, hide, disable,
+    // A full walk around the long rail takes more than the short fallback
+    // used when the character stalls. Renew only on actual movement, with a
+    // separate bound for a path that oscillates without ever settling.
+    extendAddress(request: AddressRequest) {
+      const actor = players?.players.find(p => p.seat === request.seat);
+      if (!ready || !players?.group.visible || !actor?.movement || !actor.carry) return;
+      const { root, yaw } = actor.movement;
+      const weight = actor.carry.weight, pose = actor.human.poseT;
+      request.frames = (request.frames ?? 0) + 1;
+      if (request.frames > 900) return;
+      const last = request.last;
+      if (!last || root.distanceToSquared(last.root) > 1e-6 ||
+          Math.abs(yaw - last.yaw) > .002 || Math.abs(weight - last.weight) > .002 ||
+          Math.abs(pose - last.pose) > .002) {
+        request.last = { root: last?.root.copy(root) ?? root.clone(), yaw, weight, pose };
+        request.deadline = performance.now() + 650;
+      }
+    },
     get players() { return ready && players?.group.visible ? players.players : undefined; },
+    get atTable() { return !ready || !players?.group.visible || players.atTable; },
     get readyToShoot() { return Boolean(players?.readyToShoot); },
     dispose() { disposed = true; disable(); }
   };
