@@ -151,6 +151,6 @@ test('Chess extracts real Turi arm triangles for eye view without losing the com
     assert.ok(mesh.geometry.index.count<meshes.body[0].geometry.index.count);
     mesh.geometry.dispose();
   }
-  assert.equal((source.match(/collectChessFirstPersonMeshes\(actor\)/g)||[]).length,3,'initial load and character switch both use weighted arm extraction');
+  assert.equal((source.match(/collectChessFirstPersonMeshes\(actor\)/g)||[]).length,4,'initial load, character switch and asynchronous rival replacement all collect camera meshes');
   assert.ok(source.includes('mesh.visible = localActorEntry.fpvMeshes.armOnly ? fpvEnabled : true;'));
 });

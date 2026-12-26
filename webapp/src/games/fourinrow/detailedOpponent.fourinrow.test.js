@@ -24,6 +24,7 @@ const radius = 3.4 * 0.75 * 0.49 * 0.25 * 0.74 * 1.5 * 1.6 * 1.2 * 1.3;
 const tableY = 1.2 * 0.25 * 0.88 * 0.74 * 1.5 * 1.6 * 1.3;
 const scale = 0.7 * 0.25 * 0.35 * 1.5 * 1.3;
 const thickness = 0.15 * scale * 0.9;
+const opponents = listArenaCharacters('fourinrowroyale', 'board-local-opponent');
 const fetcher = async (path) => new Response(await readFile('public' + path));
 const device = { deviceMemory: 8, hardwareConcurrency: 6, connection: { effectiveType: '4g' } };
 const high = { solo: true, fps: 60, device };
@@ -42,9 +43,7 @@ it('admits only a local high-detail rival on capable hardware', () => {
   ]) {
     expect(allowFourOpponentDetail({ ...high, ...changes })).toBe(false);
   }
-  expect(listArenaCharacters('fourinrowroyale', 'board-local-opponent').map((p) => p.id)).toEqual([
-    'neutral-detail-male-v1', 'neutral-detail-athletic-v1', 'neutral-detail-female-v1'
-  ]);
+  expect(opponents).toHaveLength(15);
   expect(listArenaCharacters('fourinrowroyale', 'board-remote-opponent')).toEqual([]);
 });
 
@@ -81,7 +80,7 @@ it('keeps the original seat on verification failure and cancels late decodes', a
 
 // The published GLB, bind manifest, model fitter and move solver are real.
 // Only bitmap decoding is substituted in the headless geometry test.
-async function exerciseSeat(id) {
+async function exerciseSeat() {
   const parser = new GLTFLoader();
   const image = { width: 512, height: 512, close: vi.fn() };
   parser.register(() => ({ name: 'TEXTURES', loadTexture: async () => new Texture(image) }));
@@ -95,14 +94,17 @@ async function exerciseSeat(id) {
   const actor = await rival.load(high);
   expect(actor?.seat).toBe('top');
   expect(actor.rig.saved.size).toBe(52);
-  expect(actor.rig.characterId).toBe(id);
+  const id = actor.rig.characterId;
+  expect(loadModel.mock.calls[0][0]).toBe(opponents.find(p => p.id === id).url);
   expect(await rival.load(high)).toBeNull();
   expect(loadModel).toHaveBeenCalledOnce();
+  const materials = new Map();
+  actor.actor.traverse(node => {
+    if (node.isMesh) materials.set(node.material.name, node.material);
+  });
+  const skin = materials.get('Human.body');
+  expect(skin.emissiveMap).toBe(skin.map);
   if (id === 'neutral-detail-female-v1') {
-    const materials = new Map();
-    actor.actor.traverse(node => {
-      if (node.isMesh) materials.set(node.material.name, node.material);
-    });
     expect(materials.get('Human.body')).toMatchObject({ transparent: false, depthWrite: true });
     expect(materials.get('Human.low-poly')).toMatchObject({ transparent: false, alphaTest: 0.5 });
     expect(materials.get('Human.ponytail01').transparent).toBe(true);
@@ -218,13 +220,14 @@ async function exerciseSeat(id) {
   rival.dispose();
   expect(actor.root.parent).toBeNull();
   expect(image.close).toHaveBeenCalledOnce();
+  return id;
 }
 
 it('rotates one fitted opponent per table and holds the chip between real fingertips on both layouts', async () => {
   vi.stubGlobal('crypto', webcrypto);
-  for (const id of ['neutral-detail-female-v1', 'neutral-detail-athletic-v1', 'neutral-detail-male-v1']) {
-    await exerciseSeat(id);
-  }
+  const ids = [];
+  for (let i = 0; i < opponents.length; i++) ids.push(await exerciseSeat());
+  expect(new Set(ids)).toEqual(new Set(opponents.map(profile => profile.id)));
   const blocked = vi.fn(async () => new Response(null, { status: 404 }));
   for (let i = 0; i < 2; i++) {
     const rival = createFourOpponent({ radius, tableY, fetcher: blocked });
@@ -232,9 +235,9 @@ it('rotates one fitted opponent per table and holds the chip between real finger
     rival.markSeated();
     rival.dispose();
   }
-  const first = '/assets/tirana-streets/population/neutral-detail-female-7540d6ed.glb';
+  const first = opponents.find(p => p.id === ids[0]).url;
   expect(blocked.mock.calls.map(([url]) => url)).toEqual([first, first]);
-}, 120000);
+}, 300000);
 
 it('retains both pending seat installs through withdrawal in either download order', () => {
   for (const order of [['detailed', 'base'], ['base', 'detailed']]) {

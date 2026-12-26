@@ -8188,6 +8188,7 @@ async function rebuildDominoCharactersForChairs() {
     seatedPlayers = createTablePlayers({
       parent: tableG, chairs: Array.from({length: N}, (_, i) => chairs[visualSeat(i)]),
       human, tableHeight: TABLE_HEIGHT, kind: 'domino',
+      localRivals: !DOMINO_ONLINE_MODE,
       passKnock: dominoPassKnockPoint,
       load: async url => (await new GLTFLoader().loadAsync(url)).scene
     });

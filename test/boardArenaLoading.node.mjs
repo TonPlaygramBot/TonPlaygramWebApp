@@ -1,3 +1,5 @@
+import { releaseBoardSurfaceFinish } from '../webapp/src/utils/boardSurfaceFinish.js';
+import { releaseLudoGlaze } from '../webapp/src/utils/ludoPremiumBoardSurface.ts';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -62,7 +64,7 @@ test('Ludo starts all distinct avatars immediately, shares duplicate models and 
 test('Ludo appearance swap waits for a quiet frame and keeps turn, roll, selection and online position', () => {
   const apply = ludoFunction('applyPendingBoardSkin', {
     setTokenHighlight: ludoFunction('setTokenHighlight', { TOKEN_SELECTION_SCALE: 1.08 }),
-    disposeBoardGroup: ludoFunction('disposeBoardGroup')
+    disposeBoardGroup: ludoFunction('disposeBoardGroup', { releaseBoardSurfaceFinish, releaseLudoGlaze })
   });
   const table = new THREE.Group(), previous = new THREE.Group(), next = new THREE.Group();
   table.add(previous);
@@ -143,9 +145,12 @@ test('Ludo keeps the active scene during a table download and ignores an older l
     textureResolutionStack: [], tableBuildTokenRef: { current: 0 }, DEFAULT_CLOTH_OPTION: {},
     TABLE_HEIGHT: 2, BOARD_GROUP_SURFACE_OFFSET: 0, stripTableBase() {}, groundArenaToFloor() {},
     updateTokenSurfaceOffset() {}, applyBoardGroupScale() {},
-    createPolyhavenInstance: id => id === 'first' ? first.promise : second.promise,
-    disposeObjectResources: obj => discarded.push(obj),
-    fitTableModelToArena: () => ({ surfaceY: 2, radius: 5 })
+    refitLudoLocalChair() {},
+    buildLudoArenaTable: async (parent, renderer, theme) => {
+      const group = await (theme.id === 'first' ? first.promise : second.promise);
+      parent.add(group);
+      return { group, surfaceY: 2, radius: 5, dispose() { group.removeFromParent(); discarded.push(group); } };
+    }
   });
   const select = id => rebuild({ source: 'polyhaven', assetId: id, id }, null);
   const a = select('first'), b = select('second');

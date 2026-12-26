@@ -7,6 +7,7 @@ import { attachSnakeSeatActor, computeDiceThrowLayout, SNAKE_SCENE_DIMENSIONS as
 import { loadSeatedHumanTemplate } from '../../pages/Games/shared/seatedHumanActors.js';
 import { createLudoDiceContact, createLudoDiceThrow, updateLudoDiceThrow } from '../../utils/ludoDiceMotion';
 import { createSnakeDetailedOpponentLoader, prepareSnakeSeat, snakeOpponentPlan, fitSnakeDetailedOpponent, discardSnakeDetailedModel } from './detailedOpponent.mjs';
+import { listArenaCharacters } from '../../config/arenaCivilianCharacters.mjs';
 import { compactSeatedTextures, planSeatedDetails } from '../shared/seatedDetailBudget.mjs';
 
 vi.hoisted(() => {
@@ -18,9 +19,12 @@ vi.hoisted(() => {
   }, { get: (object, key) => object[key] ?? (() => {}) }));
 });
 
+const pool = listArenaCharacters('snake', 'board-local-opponent');
+
 it('keeps seat zero reserved and rejects short, duplicate or over-budget rosters', () => {
   const [a, b, c] = snakeOpponentPlan(3);
-  expect([a.id, b.id, c.id]).toEqual(['neutral-detail-male-v1', 'neutral-detail-female-v1', 'neutral-detail-athletic-v1']);
+  expect(pool).toHaveLength(15);
+  expect([a, b, c]).toEqual(pool.slice(0,3));
   expect(snakeOpponentPlan(2)).toEqual([a,b]);
   for (const size of [0, 4, NaN, 2.5]) expect(snakeOpponentPlan(size)).toEqual([]);
   for (const invalid of [{...b, sha256:a.sha256}, {...b,url:a.url}, {...b,bytes:8500001}, {...b,decodedMipMiB:35}]) {
@@ -28,17 +32,27 @@ it('keeps seat zero reserved and rejects short, duplicate or over-budget rosters
   }
 });
 
+// Request three successive profiles with wraparound in the shrinking pool.
+function drawFrom(start, count) {
+  const remaining = pool.slice();
+  let cursor = start;
+  return snakeOpponentPlan(count, () => {
+    const target = pool[cursor++ % pool.length];
+    const index = remaining.indexOf(target);
+    const sample = (index + .5) / remaining.length;
+    remaining[index] = remaining[0];
+    remaining.shift();
+    return sample;
+  });
+}
+
 it('draws every admitted opponent for every AI seat without duplicates or profile substitution', async () => {
-  const pool = snakeOpponentPlan(3);
-  const draws = new Set();
-  for (const first of [0, .4, .8]) for (const second of [0, .6]) {
-    const random = [first, second];
-    const seats = snakeOpponentPlan(3, () => random.shift());
-    expect(new Set(seats)).toEqual(new Set(pool));
-    draws.add(seats.map(p => p.id).join('/'));
-    expect(snakeOpponentPlan(1, () => first)[0]).toBe(seats[0]);
+  for (let i = 0; i < pool.length; i++) {
+    const seats = drawFrom(i, 3);
+    expect(seats).toEqual([0,1,2].map(offset => pool[(i + offset) % pool.length]));
+    expect(new Set(seats.map(p => p.sha256)).size).toBe(3);
   }
-  expect(draws.size).toBe(6);
+  for (const sample of [-1, 1, Infinity, NaN]) expect(snakeOpponentPlan(3, () => sample)).toEqual([]);
   const fetcher = vi.fn();
   const stale = createSnakeDetailedOpponentLoader({seat:1, profile:{...pool[1]}, fetcher});
   expect(await stale.load({manualHigh:true, solo:true, saver:false})).toBeNull();
@@ -47,13 +61,14 @@ it('draws every admitted opponent for every AI seat without duplicates or profil
 
 // Only image decoding is stubbed. Use the exact published bytes, bind
 // receipts, production seated adapter, board scale and die throw solver.
-it.each([[2, 0], [2, .4], [2, .8], [3, 0], [3, .8], [4, 0], [4, .4], [4, .8]])(
-  'keeps the calibrated %i-player roster grounded and in contact through the throw (draw %f)', async (players, draw) => {
+it.each([[2, 0], [2, 1], [2, 5], [3, 0], [3, 5], ...pool.map((_, i) => [4, i])])(
+  'keeps the calibrated %i-player roster grounded and in contact through the throw (first profile %i)', async (players, start) => {
   vi.stubGlobal('crypto', webcrypto);
   vi.stubGlobal('createImageBitmap', async (_image, options) => ({
     width:options.resizeWidth, height:options.resizeHeight, close:vi.fn()
   }));
-  const seats = snakeOpponentPlan(players-1, () => draw);
+  const seats = drawFrom(start, players - 1);
+  expect(seats).toHaveLength(players - 1);
   const board = new Group();
   try {
     for (const [i, profile] of seats.entries()) {
@@ -94,8 +109,8 @@ it.each([[2, 0], [2, .4], [2, .8], [3, 0], [3, .8], [4, 0], [4, .4], [4, .8]])(
           error = Math.max(error, actual.distanceTo(die.getWorldPosition(new Vector3())) / sizes.diceSize);
         }
       }
-      expect(Math.abs(floor)).toBeLessThan(.004);
-      expect(error).toBeLessThan(.015);
+      expect(Math.abs(floor), profile.id).toBeLessThan(.004);
+      expect(error, profile.id).toBeLessThan(.015);
       entry.interaction.dispose();
       discardSnakeDetailedModel(entry.actor, root);
       loader.cancel();

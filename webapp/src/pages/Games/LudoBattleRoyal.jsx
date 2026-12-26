@@ -1,3 +1,4 @@
+import { loadLocalRivals, detachRival } from '../../games/shared/localRivals.mjs';
 import { createLudoMuzzleFx } from '../../utils/ludoMuzzleFx.ts';
 import { native4kFloorLoader } from '../../games/shared/arenaNative4kFloor.mjs';
 import { ludoChairBearing, ludoLocalChairInset } from '../../utils/ludoSeatLayout.js';
@@ -6716,11 +6717,13 @@ async function loadSeatedHumanTemplate(renderer = null, humanOption = HUMAN_CHAR
   }
 }
 
-function loadLudoSeats(renderer, indices, isCancelled) {
+function loadLudoSeats(renderer, indices, isCancelled, localFallback) {
   // Start each distinct model with the chair. Repeated selections share
   // a cached promise, and Promise.all keeps the physical seat order.
   return Promise.all(indices.map(async (humanIndex, playerIndex) => {
-    const humanOption = HUMAN_CHARACTER_OPTIONS[humanIndex] ?? HUMAN_CHARACTER_OPTIONS[0];
+    const humanOption = playerIndex > 0 && localFallback
+      ? localFallback
+      : HUMAN_CHARACTER_OPTIONS[humanIndex] ?? HUMAN_CHARACTER_OPTIONS[0];
     try {
       const humanTemplate = await loadSeatedHumanTemplate(renderer, humanOption);
       return humanTemplate;
@@ -7864,7 +7867,9 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
       const token = ++tableBuildTokenRef.current;
       const previous = arena.tableInfo;
 
-      const tableInfo = buildLudoArenaTable(arena.arenaGroup, renderer, tableTheme, tableFinish, tableCloth);
+      // Commit in the next microtask. A newer selection or unmount
+      // invalidates the token even if both tables were built synchronously.
+      const tableInfo = await buildLudoArenaTable(arena.arenaGroup, renderer, tableTheme, tableFinish, tableCloth);
 
       if (tableBuildTokenRef.current !== token) {
         tableInfo.dispose?.();
@@ -8851,6 +8856,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
     const raycaster = new THREE.Raycaster();
 
     let cancelled = false;
+    let rivals;
     let onResize = null;
     let hostObserver = null;
 
@@ -9039,9 +9045,16 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
     const seatIndices = Array.from({ length: activePlayerCount }, (_, playerIndex) =>
       playerIndex > 0 ? aiLoadoutByPlayer[playerIndex]?.humanCharacterIndex ?? 0 : initialAppearance.humanCharacter ?? 0
     );
+    if (!onlineContextRef.current) {
+      rivals = loadLocalRivals('ludobattleroyal', seatIndices.slice(1).map((_, i) => i + 1));
+    }
     const [chairBuild, humanTemplates] = await Promise.all([
       buildChairTemplate(stoolTheme, renderer, textureOptions),
-      loadLudoSeats(renderer, seatIndices, () => cancelled)
+      // The same bundled RPM fallback as Chess. An unreachable avatar
+      // host must never leave a chair empty or delay the local GLB swap.
+      loadLudoSeats(renderer, seatIndices, () => cancelled, rivals && {
+        id: 'rpm-local-seat', modelUrls: ['/assets/table-tennis/chess-human.glb'], preserveMaterials: true
+      })
     ]);
     if (cancelled || !chairBuild) {
       disposeChairAssets(chairBuild?.chairTemplate, chairBuild?.materials);
@@ -9476,8 +9489,37 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
       const actors = seatedHumanActorsRef.current;
       if (Array.isArray(actors) && actors.length) {
         actors.forEach((entry) => {
-          const { rig, playerIndex } = entry;
-          if (!rig || entry.propMotion) return;
+          const { playerIndex } = entry;
+          if (!entry.rig || entry.propMotion) return;
+          // Never move a die or item to a different skeleton mid-action.
+          if (!entry.diceMotion && playerIndex !== actorState?.holdPlayer &&
+              playerIndex !== actorState?.throwPlayer && playerIndex !== actorState?.capturePlayer &&
+              !onlineContextRef.current) {
+            const next = rivals?.take(playerIndex);
+            if (next) {
+              const actor = next.root;
+              try {
+                const height = new THREE.Box3().setFromObject(actor, true).getSize(new THREE.Vector3()).y;
+                actor.scale.setScalar(SEATED_HUMAN_TARGET_HEIGHT * SEATED_HUMAN_VISUAL_SCALE_MULTIPLIER / height);
+                actor.position.set(0, SEATED_HUMAN_SEAT_Y_OFFSET, SEATED_HUMAN_SEAT_Z_OFFSET);
+                actor.rotation.set(0, SEATED_HUMAN_FACING_Y, 0);
+                entry.actor.parent.add(actor);
+                const rig = saveBoneRig(actor);
+                const diceHand = createLudoDiceHand(rig);
+                const weaponHands = createLudoWeaponHands(rig);
+                applySeatedHumanPose(rig, 'idle', 1, 0, {}, {}, entry.chairSupportsArmrest);
+                alignSeatedHumanFeetToGroundPlane(actor, rig, LUDO_TABLE_FLOOR_Y + .13 * LUDO_FURNITURE_UNIT);
+                const restHands = restLudoHands(weaponHands);
+                const actionHelpers = createSeatedHumanActionHelpers(actor, rig);
+                detachRival(entry.actor);
+                Object.assign(entry, { actor, rig, diceHand, weaponHands, restHands, actionHelpers, diceReach: null });
+              } catch (error) {
+                console.warn('Keeping standard Ludo seat', error);
+                actor.removeFromParent();
+              }
+            }
+          }
+          const { rig } = entry;
           const diceMotion = entry.diceMotion;
           if (diceMotion) {
             if (!diceMotion.isCurrent()) {
@@ -9756,6 +9798,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
 
     return () => {
       cancelled = true;
+      rivals?.dispose();
       tableBuildTokenRef.current += 1;
       chairBuildTokenRef.current += 1;
       onlinePresentationVersionRef.current += 1;

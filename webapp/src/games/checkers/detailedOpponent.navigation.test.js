@@ -19,6 +19,7 @@ const dimensions = {
   tableY: 0.63 * model + 0.15 * 0.09 * model * 1.02 * scale,
   floorY: -0.44 - 0.012 * model
 };
+const opponents = listArenaCharacters('checkersbattleroyal', 'board-local-opponent');
 const fetcher = async (path) => new Response(await readFile('public' + path));
 afterEach(() => vi.unstubAllGlobals());
 
@@ -31,8 +32,7 @@ it('limits the detailed top seat to offline AI with sufficient render and networ
     {}, { ...device, deviceMemory: 4 }, { ...device, hardwareConcurrency: 4 },
     { ...device, connection: { saveData: true } }, { ...device, connection: { effectiveType: '3g' } }
   ]) expect(allowCheckersOpponentDetail('ai', 60, limited)).toBe(false);
-  expect(listArenaCharacters('checkersbattleroyal', 'board-local-opponent').map(p => p.id))
-    .toEqual(['neutral-detail-athletic-v1']);
+  expect(opponents).toHaveLength(15);
   expect(listArenaCharacters('checkersbattleroyal', 'board-remote-opponent')).toEqual([]);
 });
 
@@ -63,7 +63,8 @@ it('rejects altered bytes before decode and discards a decoded model after teard
   expect(remove).toHaveBeenCalledOnce();
 }, 30000);
 
-it('holds men and kings through diagonal moves, jumps, promotion and withdrawal on both tile sizes', async () => {
+it.each(opponents.map(({id}, index) => [id, (index + 0.5) / opponents.length]))(
+  '%s holds men and kings through diagonal moves, jumps, promotion and withdrawal on both tile sizes', async (id, draw) => {
   vi.stubGlobal('crypto', webcrypto);
   // The actual GLB, bind data and skinned geometry are used. Only headless
   // bitmap decoding is substituted, with one shared image to test disposal.
@@ -72,11 +73,11 @@ it('holds men and kings through diagonal moves, jumps, promotion and withdrawal 
   loader.register(() => ({ name: 'TEXTURES', loadTexture: async () => new Texture(image) }));
   const load = vi.fn(fetcher);
   const rival = createCheckersOpponent({
-    ...dimensions, fetcher: load, parse: async (bytes) => (await loader.parseAsync(bytes, '')).scene
+    ...dimensions, random: () => draw, fetcher: load, parse: async (bytes) => (await loader.parseAsync(bytes, '')).scene
   });
   const entry = await rival.load();
   expect(entry.seat).toBe('top');
-  expect(entry.rig.characterId).toBe('neutral-detail-athletic-v1');
+  expect(entry.rig.characterId).toBe(id);
   expect(entry.rig.saved.size).toBe(52);
   expect(await rival.load()).toBeNull();
   expect(load).toHaveBeenCalledOnce();

@@ -155,7 +155,11 @@ export function updateCheckersHumanMove(entry: CheckersHumanActor | undefined, a
         contact.y += action.gripHeight;
         action.mesh.parent.localToWorld(contact);
         const point = new THREE.Vector3();
-        for (let pass = 0; pass < 6; pass++) {
+        // Shorter forearms need a few more iterations on the far king row.
+        // Stop as soon as the error is below two percent of a checker radius.
+        for (let pass = 0; pass < 12; pass++) {
+          entry.rig.rightHand.localToWorld(point.copy(action.gripAnchorLocal));
+          if (point.distanceToSquared(contact) <= (tile * 0.006) ** 2) break;
           for (const joint of [entry.rig.rightForeArm, entry.rig.rightUpperArm, entry.rig.chest]) {
             if (!joint) continue;
             entry.rig.rightHand.localToWorld(point.copy(action.gripAnchorLocal));

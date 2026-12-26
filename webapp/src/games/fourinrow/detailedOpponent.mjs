@@ -1,4 +1,3 @@
-import { correctCasualWomanDepth } from '../shared/casualWomanMaterialDepth.mjs';
 import { Quaternion, Vector3 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {
@@ -9,7 +8,7 @@ import { allowFourOpponentDetail } from '../../utils/fourGraphicsPreference.mjs'
 import { createSeatedHumanModelLibrary } from '../chess/seatedHumanModel.js';
 import { createSeatedOpponentLoader } from '../shared/seatedOpponentLoader.mjs';
 import { disposeOwnedDetailedActor } from '../shared/disposeOwnedDetailedActor.mjs';
-import { bindVerifiedHumanRig } from '../shared/humanRuntimeRig.mjs';
+import { seatedSoleOffset, prepareSeatedCitizen } from '../shared/seatedCitizenRoster.mjs';
 import { humanoidBones, solveHumanoidLimb } from '../tiranastreets/street-career/humanoidRig.mjs';
 import { createFourInRowHuman, disposeFourInRowHuman } from './humanPresentation.ts';
 
@@ -17,23 +16,8 @@ const slug = 'fourinrowroyale',
   role = 'board-local-opponent';
 // Each local table owns one verified source. Rotate only after installation,
 // never on a failed download, aborted scene, graphics change or a rematch.
-const admitted = listArenaCharacters(slug, role);
-const seats = [
-  {
-    id: 'neutral-detail-female-v1',
-    manifest: () => import('../shared/humanRigProfiles/neutral-detail-female-7540d6ed.rig.json'),
-    prepare: correctCasualWomanDepth
-  },
-  {
-    id: 'neutral-detail-athletic-v1',
-    manifest: () => import('../shared/humanRigProfiles/neutral-detail-athletic-ac27945a.rig.json')
-  },
-  {
-    id: 'neutral-detail-male-v1',
-    manifest: () => import('../shared/humanRigProfiles/neutral-detail-male-ab894360.rig.json')
-  }
-];
-let nextSeat = 0;
+const seats = listArenaCharacters(slug, role);
+let nextSeat = Math.floor(Math.random() * seats.length);
 
 // Keep the same standing height and chip solver as the original opponent.
 // World-space targets are relative to the seat, including in a translated arena.
@@ -50,7 +34,7 @@ function fitOpponent(entry, radius, bindFeet) {
       const sign = side === 'left' ? 1 : -1;
       const foot = bones.get(side + 'foot');
       // The soles retain their authored flat orientation as the hips lean.
-      target.set(sign * 0.64, bind.height - 0.0033, side === 'left' ? 0.68 : 0.61).multiplyScalar(radius);
+      target.set(sign * 0.64, bind.height, side === 'left' ? 0.68 : 0.61).multiplyScalar(radius);
       solveHumanoidLimb(root, bones, side, root.localToWorld(target), true);
       foot.quaternion.copy(foot.parent.getWorldQuaternion(inverse).invert()).multiply(bind.rotation);
       if (idle || side === 'left') {
@@ -60,6 +44,9 @@ function fitOpponent(entry, radius, bindFeet) {
     }
     root.updateMatrixWorld(true);
   };
+  entry.settleSeat(true);
+  const correction = seatedSoleOffset(actor) / radius;
+  for (const foot of bindFeet.values()) foot.height += correction;
   entry.settleSeat(true);
 }
 
@@ -72,8 +59,7 @@ export function createFourOpponent({
   parse = async (bytes) => (await new GLTFLoader().parseAsync(bytes, '')).scene
 }) {
   const index = nextSeat;
-  const seat = seats[index];
-  const profile = admitted.find((candidate) => candidate.id === seat.id);
+  const profile = seats[index];
   const loader = createSeatedOpponentLoader({
     actorId: 'four-local-ai',
     expected: profile,
@@ -104,11 +90,16 @@ export function createFourOpponent({
       }
       source = model;
       try {
-        const { default: manifest } = await seat.manifest();
+        await prepareSeatedCitizen(model, profile);
         if (loader.closed()) return null;
-        const rig = bindVerifiedHumanRig(model, manifest, profile.sha256);
-        if (rig.jointCount !== profile.joints) throw Error('Incorrect four-in-row rig');
-        if (seat.prepare && !seat.prepare(model)) throw Error('Unexpected rival materials');
+        // The upright rack shades the rival. Reuse the same soft fill
+        // as Checkers with the source skin map and no new lights or maps.
+        model.traverse(({ material }) => {
+          if (material?.name === 'Human.body' && material.map) {
+            material.emissiveMap = material.map;
+            material.emissive.setScalar(0.38);
+          }
+        });
         const library = createSeatedHumanModelLibrary({
           targetHeight: radius * 2.4,
           visualScaleMultiplier: 1,

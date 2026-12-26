@@ -33,12 +33,14 @@ function texasCitizen(random) {
  });
 }
 export const TEXAS_CITIZEN = texasCitizen();
-// Only an independently validated local human + AI two-seat geometry. No wallet,
-// rules, chip stack, player identities or online bindings are changed.
+// One detailed rival opposite the local player. Every other seat must also
+// be a local AI, including at the larger tables.
 export function texasCitizenSeatEligible({localAi,players,defaultFit,renderer,environment=globalThis.navigator}={}){
- if(localAi!==true||defaultFit!==true||!Array.isArray(players)||players.length!==2||
-    players[0]?.isHuman!==true||players[0]?.isOnlineRemote===true||
-    players[1]?.isHuman!==false||players[1]?.isOnlineRemote===true)return false;
+ if (localAi !== true || defaultFit !== true || !Array.isArray(players) ||
+     players.length < 2 || players.length > 8) return false;
+ for (const [index, player] of players.entries()) {
+   if (player?.isHuman !== (index === 0) || player.isOnlineRemote === true) return false;
+ }
  if(!renderer?.capabilities?.isWebGL2||renderer.capabilities.maxTextureSize<4096||environment?.connection?.saveData===true)return false;
  if(Number.isFinite(environment?.deviceMemory)&&environment.deviceMemory<4)return false;
  if(Number.isFinite(environment?.hardwareConcurrency)&&environment.hardwareConcurrency<4)return false;
