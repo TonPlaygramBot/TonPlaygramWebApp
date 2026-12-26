@@ -1,11 +1,15 @@
 import type {WalkingView, DrivingView} from './FollowCamera';
 import {graphicsSetting, type GraphicsSetting} from '../graphicsQuality';
 import {targetFps, type TargetFps} from '../renderSettings';
+import {NEUTRAL_DETAIL_PROFILES} from './neutralDetailRoster.mjs';
+import {neutralDetailPairPartner} from './neutralDetailPairPolicy.mjs';
 export type StreetSettings = {
   walkingView: WalkingView;
   drivingView: DrivingView;
   targetFps: TargetFps;
   quality: GraphicsSetting;
+  neutralDetailPreference: string | null;
+  neutralDetailPair: boolean;
   fov: number;
   sensitivity: number;
   headBob: number;
@@ -25,6 +29,8 @@ export const DEFAULT_SETTINGS: StreetSettings = {
   drivingView: 'chase',
   targetFps: 60,
   quality: 'auto',
+  neutralDetailPreference: null,
+  neutralDetailPair: false,
   fov: 74,
   sensitivity: 1,
   headBob: 0,
@@ -76,6 +82,9 @@ export function loadSettings(
     s.drivingView = ['cockpit', 'chase', 'wide'].includes(raw.drivingView) ? raw.drivingView : DEFAULT_SETTINGS.drivingView;
     s.targetFps = targetFps(raw.targetFps);
     s.quality = graphicsSetting(raw.quality);
+    // Persist the user's explicit choice, never the automatic reservation.
+    s.neutralDetailPreference = typeof raw.neutralDetailPreference==='string'&&NEUTRAL_DETAIL_PROFILES.some(p=>p.identity===raw.neutralDetailPreference)?raw.neutralDetailPreference:null;
+    s.neutralDetailPair=raw.neutralDetailPair===true&&neutralDetailPairPartner(s.neutralDetailPreference)!==null;
     s.aimAssist = raw.aimAssist === true;
     s.leftHanded = raw.leftHanded === true;
     s.showPerformance = raw.showPerformance === true;

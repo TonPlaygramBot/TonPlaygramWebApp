@@ -187,3 +187,37 @@ it('streams the original Blender kit with the same glass, day/night hooks and so
     expect(released).toBe(1);
   }finally{layer.dispose();loader.mockRestore();}
 });
+
+it('keeps the ordinary weather bit separate from stable room and planter codes',()=>{
+  const group=new T.Group(),weather={value:new T.Vector2(.96,1)};
+  const layer=new HomeWindows(group,weather);
+  const mesh=new T.InstancedMesh(new T.BoxGeometry(),new T.MeshStandardMaterial(),4),original=mesh.material;
+  const pane=windows.find(p=>p.flat&&!p.flat.sill)!;
+  try{
+    layer.bind(mesh);
+    const code=kitPaneCode(pane);
+    expect(code).toBeGreaterThan(0);
+    layer.include(0,pane,view,false,true);
+    layer.include(1,pane,view,false,false);
+    const generic={...pane,flat:undefined,glazing:{style:pane.flat.style,column:pane.flat.column,row:pane.flat.row}};
+    layer.include(2,generic,view,false,true);
+    layer.include(3,{...pane,flat:undefined},view,false,true);
+    const marks=mesh.geometry.getAttribute('cityBay');
+    expect([0,1,2,3].map(i=>marks.getX(i))).toEqual([code+512,code,kitPaneCode(generic),0]);
+    const material=mesh.material;
+    const shader={...T.ShaderLib.standard,uniforms:{...T.ShaderLib.standard.uniforms}};
+    material.onBeforeCompile(shader as Parameters<typeof material.onBeforeCompile>[0],{} as T.WebGLRenderer);
+    expect(shader.uniforms.tiranaGlassWeather).toBe(weather);
+    expect(shader.fragmentShader).toContain('code=mod(code,512.)');
+    expect(shader.fragmentShader).toContain('metalnessFactor*=smoothstep(38.,82.,length(vViewPosition))');
+    expect(shader.fragmentShader.match(/vec3 tiranaWindowReflection\(/g)).toHaveLength(1);
+    expect(material.customProgramCacheKey()).toBe('tirana-apartment-weather-panes-v2');
+    const aged=roomGlass(new T.MeshStandardMaterial(),'housing',weather);
+    try{
+      const legacy={...T.ShaderLib.standard,uniforms:{...T.ShaderLib.standard.uniforms}};
+      aged.onBeforeCompile(legacy as Parameters<typeof aged.onBeforeCompile>[0],{} as T.WebGLRenderer);
+      expect(legacy.uniforms.tiranaGlassWeather).toBeUndefined();
+      expect(aged.customProgramCacheKey()).toBe('tirana-aged-apartment-panes-v2');
+    }finally{aged.dispose();}
+  }finally{layer.dispose();mesh.dispose();mesh.geometry.dispose();original.dispose();}
+});

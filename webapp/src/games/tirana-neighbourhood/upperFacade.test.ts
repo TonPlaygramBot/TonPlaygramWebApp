@@ -139,3 +139,15 @@ test('opted-in close and projected panes share one live weather uniform, without
   expect(glass.customProgramCacheKey()).toBe(oldProgram);
   atlas.dispose();glass.dispose();wall.dispose();legacy.dispose();
 });
+
+test('only modeled generic residential panes become dielectric, preserving legacy and upper-only glass',()=>{
+  for(const [optedIn,upperOnly,expected] of [[true,false,true],[false,false,false],[true,true,false]] as const){
+    const material=new T.MeshStandardMaterial({metalness:.3});material.userData.tiranaStreetGlass=optedIn;
+    installUpperGlass(material,upperOnly);
+    const shader={...T.ShaderLib.standard,uniforms:{} as Record<string,T.IUniform>};
+    material.onBeforeCompile(shader as Parameters<typeof material.onBeforeCompile>[0],{} as T.WebGLRenderer);
+    expect(shader.fragmentShader.includes('if(residentialStyle==4. || residentialStyle==6.) metalnessFactor=0.;')).toBe(expected);
+    expect(shader.fragmentShader).toContain('totalEmissiveRadiance*=paneMask;');
+    expect(material.metalness).toBe(.3);material.dispose();
+  }
+});

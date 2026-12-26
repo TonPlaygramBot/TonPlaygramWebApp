@@ -408,3 +408,104 @@ test('the table return plants both feet and recovers the imported hips under eit
     assert.ok(rig.stance.hips.position.equals(start));
   }
 });
+
+test('Tennis backhands release the guiding hand continuously before idle recovery', () => {
+  for (const seat of [0, 1]) {
+    const { model } = turiJoints();
+    const rig = bindTuriAthlete(model);
+    const root = new THREE.Group();
+    const { racket } = createTennisRacket(0xdcff47);
+    const sign = seat === 0 ? 1 : -1;
+    root.add(model, racket);
+    root.rotation.y = sign > 0 ? Math.PI : 0;
+    const s = createTennis();
+    s.phase = 'rally';
+    Object.assign(s.players[seat], { x: 0, z: 0, swingAt: 2 });
+    Object.assign(s.ball, { x: -.75 * sign, z: -1 * sign, y: 1.14, serve: false, last: seat });
+    const pose = (at) => {
+      s.time = 2 + at;
+      poseAthlete(rig, root, racket, s, seat, 0, 0);
+      return position(rig.bones.get('hand_l'));
+    };
+    const start = pose(0);
+    assert.equal(rig.contact.wing, 1);
+    assert.ok(start.distanceTo(position(rig.bones.get('hand_r'))) < .45);
+    const before = pose(.549);
+    const after = pose(.551);
+    assert.ok(before.distanceTo(after) < .015, 'backhand recovery snaps by ' + before.distanceTo(after) + ' m');
+  }
+});
+
+test('Turi presents a palm-up serve, retains the actual wrist and releases the toss without changing match state', () => {
+ for(const seat of [0,1]){
+  const {model}=turiJoints(), rig=bindTuriAthlete(model);
+  const root=new THREE.Group(), {racket}=createTennisRacket(0xdcff47), sign=seat===0?1:-1;
+  root.add(model,racket);root.rotation.y=seat===0?Math.PI:0;
+  root.position.set(1.8*sign,0,12.4*sign);
+  const s=createTennis();s.score.server=seat;
+  Object.assign(s.players[seat],{x:root.position.x,z:root.position.z});
+  Object.assign(s.ball,{x:root.position.x,y:1.25,z:root.position.z-.3*sign,last:seat});
+  s.phase='serve';
+  const state=structuredClone(s);poseAthlete(rig,root,racket,s,seat,0,0);
+  assert.deepEqual(s,state);
+  assert.ok(rig.servePalm.normal.y>.65);
+  const wrist=position(rig.bones.get('hand_l'));
+  assert.ok(wrist.distanceTo(root.localToWorld(new THREE.Vector3(.421,1.18,.31)))<.002);
+  assert.ok(rig.servePalm.center.distanceTo(wrist)>.04);
+  s.phase='toss';s.phaseAt=0;
+  let last=rig.bones.get('lowerarm_l').getWorldQuaternion(new THREE.Quaternion());
+  for(let t=0;t<=.55;t+=.005){
+   s.time=t;s.ball.y=1.25+Math.sin(Math.min(1,t/.65)*Math.PI*.65)*1.6;
+   const snapshot=structuredClone(s);poseAthlete(rig,root,racket,s,seat,0,0);
+   assert.deepEqual(s,snapshot);
+   const q=rig.bones.get('lowerarm_l').getWorldQuaternion(new THREE.Quaternion());
+   if (t<=.34) assert.ok(q.angleTo(last)<.30,'forearm rotation jump at '+t+' : '+q.angleTo(last));
+   if (t>=.30) assert.equal(rig.servePalm,undefined);
+   last=q;
+  }
+  s.phase='rally';s.time=.6;poseAthlete(rig,root,racket,s,seat,0,0);
+  assert.equal(rig.servePalm,undefined);
+ }
+});
+
+test('Tennis IK publishes every original Turi joint without eagerly walking finger subtrees during each limb solve', () => {
+  let updates = 0;
+  const source = THREE.Object3D.prototype.updateMatrix;
+  THREE.Object3D.prototype.updateMatrix = function () {
+    updates++;
+    return source.call(this);
+  };
+  try {
+    for (const seat of [0, 1]) {
+      const { model } = turiJoints(), rig = bindTuriAthlete(model);
+      const root = new THREE.Group(), { racket } = createTennisRacket(0xdcff47);
+      root.add(model, racket);
+      const sign = seat === 0 ? 1 : -1;
+      root.rotation.y = seat === 0 ? Math.PI : 0;
+      root.position.set(.6, 0, sign * 10.8);
+      const s = createTennis();
+      s.score.server = seat;
+      Object.assign(s.players[seat], { x: root.position.x, z: root.position.z });
+      for (const [phase, age] of [
+        ['serve', 0], ['toss', .08], ['toss', .29], ['toss', .59],
+        ['rally', 0], ['rally', .2], ['rally', .54], ['rally', .56]
+      ]) {
+        s.phase = phase;
+        s.time = 2 + age;
+        s.phaseAt = 2;
+        s.players[seat].swingAt = phase === 'rally' ? 2 : -100;
+        Object.assign(s.ball, {last:seat, x: root.position.x+.3, y:1.25, z:sign*9.8});
+        updates = 0;
+        poseAthlete(rig, root, racket, s, seat, .8, .7, -.4);
+        const count = updates;
+        const actual = [...rig.rest.keys()].map(bone => bone.matrixWorld.toArray());
+        root.updateWorldMatrix(true, true);
+        assert.deepEqual([...rig.rest.keys()].map(bone => bone.matrixWorld.toArray()), actual,
+          'published bone matrices must already include every final IK transform');
+        assert.ok(count < 700, 'matrix compose budget: ' + count);
+      }
+    }
+  } finally {
+    THREE.Object3D.prototype.updateMatrix = source;
+  }
+});

@@ -45,6 +45,42 @@ describe('Home release information', () => {
     expect(container.textContent).toBe('');
   });
 
+  it('shows an explicit pending Android release on Home without a misleading link', async () => {
+    await act(async () => root.render(<AndroidLauncherDownload showPending />));
+    expect(container.querySelector('#android-apk-download')).toBeTruthy();
+    expect(container.querySelector('[role="status"]').textContent).toContain('being verified');
+    expect(container.querySelector('a')).toBeNull();
+    vi.stubEnv('VITE_LAUNCHER_URL', 'http://example.org/unsafe.apk');
+    vi.stubEnv('VITE_LAUNCHER_SHA256', 'a'.repeat(64));
+    await act(async () => root.render(<AndroidLauncherDownload showPending />));
+    expect(container.querySelector('a')).toBeNull();
+    Capacitor.isNativePlatform.mockReturnValue(true);
+    await act(async () => root.render(<AndroidLauncherDownload showPending />));
+    expect(container.textContent).toBe('');
+  });
+
+  it('opens only the configured APK in Telegram and preserves browser fallback on bridge failure', async () => {
+    const href = 'https://downloads.example.org/official.apk';
+    vi.stubEnv('VITE_LAUNCHER_URL', href);
+    vi.stubEnv('VITE_LAUNCHER_SHA256', 'b'.repeat(64));
+    const previous = window.Telegram;
+    const openLink = vi.fn();
+    window.Telegram = { WebApp: { openLink } };
+    try {
+      await renderLauncher();
+      const event = new MouseEvent('click', { bubbles: true, cancelable: true });
+      container.querySelector('a').dispatchEvent(event);
+      expect(openLink).toHaveBeenCalledOnce();
+      expect(openLink).toHaveBeenCalledWith(href, { try_instant_view: false });
+      expect(event.defaultPrevented).toBe(true);
+      openLink.mockImplementationOnce(() => { throw new Error('bridge not available'); });
+      const fallbackEvent = new MouseEvent('click', { bubbles: true, cancelable: true });
+      container.querySelector('a').dispatchEvent(fallbackEvent);
+      expect(fallbackEvent.defaultPrevented).toBe(false);
+      expect(container.querySelector('a').href).toBe(href);
+    } finally { window.Telegram = previous; }
+  });
+
   it('shows launch requirements and only the configured official channels on the presale page', async () => {
     await act(async () => root.render(<MemoryRouter initialEntries={['/presale?status=open']}><Presale /></MemoryRouter>));
     expect(container.textContent).toContain('Not open');

@@ -14,6 +14,9 @@ export default defineConfig({
   plugins: [localizeExternalAssetPlugin(), react(), socialAppPlugin(), copyPublicAssetsPlugin()],
   build: {
     copyPublicDir: false,
+    // Skip the diagnostic gzip-size report to avoid build-time heap pressure.
+    // Does not change emitted bundles or HTTP compression.
+    reportCompressedSize: false,
     rollupOptions: {
       input: {
         snakeReview: resolve(__dirname, 'snake-player-review.html'),

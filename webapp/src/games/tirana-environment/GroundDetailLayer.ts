@@ -7,11 +7,14 @@ import {squarePavingTexture,squareStonePalette} from './SquarePaving';
 import {ParkGroundCover} from './ParkGroundCover';
 import {CHANNEL_RINGS} from './riverGeometry';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import {clipParkSurfaces,parkTrackCuts} from './parkClip.mjs';
+import {clipParkSurfaces,parkTrackCuts,ownParkSurfaceGeometry} from './parkClip.mjs';
 import {isSquarePavingPolygon,SQUARE_CONTACT_STONE_Y} from './squarePavingContact';
-import {SKENDERBEJ_GREEN_RINGS} from './skenderbejGardenData.mjs';
+import {skenderbejStoneMask,squareGreenSurfaces,squareWaterCuts,europaUnderlayMask,hasCompleteParkSurface,type EuropaUnderlayMask} from './squareGreenSurfaces';
+import {cityRoadMasks} from './cityRoadMasks';
+import {WORLD} from '../tiranastreets/shared/world.mjs';
+import {cutChannels} from './riverGeometry';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
-import {seededParkPoints,roadCorridor,PAVING_REFERENCES} from './surfaceCore.mjs';
+import {seededParkPoints,PAVING_REFERENCES} from './surfaceCore.mjs';
 import {ribbonExclusion} from '../tirana-street-detail/roadDetailCore.mjs';
 import type {StreetDetailOptions} from '../tirana-street-detail/StreetDetailLayer';
 type Polygon=number[][][];
@@ -23,15 +26,23 @@ export class GroundDetailLayer {
   private readonly cover:ParkGroundCover;
   private readonly courts:MappedCourts;
   private readonly median:MedianPlanting;
+  readonly europaUnderlay?:EuropaUnderlayMask;
   private cells:{mesh:T.Object3D;x:number;z:number}[]=[];
   constructor(world:any,options:StreetDetailOptions&ParkGroundOptions={},errors:string[]=[]){
     this.group.name='Tirana:mapped-park-ground-and-stone-paving';this.group.userData={references:PAVING_REFERENCES,accuracy:'Existing OSM area boundaries; authored textures and vegetation infill'};
-    const waterCuts=(world.water||[]).flatMap((w:any)=>Array.isArray(w)?[w]:(w.line||[]).slice(1).map((b:number[],i:number)=>roadCorridor({a:w.line[i],b,w:w.width},.5)).filter(Boolean));
+    const waterCuts=squareWaterCuts(world);
     const racingCuts=parkTrackCuts(options.track);
     const cutRings=[...CHANNEL_RINGS,...waterCuts,...(world.areas||[]),...(world.buildings||[]).map((b:any)=>b.p),...racingCuts];
     // Clip independently on every host. A coincident edge in one park
     // must never discard all the other ground surfaces in the city.
-    const {polygons:parks,failures}=clipParkSurfaces(world.parks||[],cutRings,world.roads);
+    const {polygons:parkCandidates,failures}=clipParkSurfaces(world.parks||[],cutRings,world.roads);
+    // cityBase() gives each renderer its own array but retains static road objects.
+    // Compare every identity: no edited network or race inherits the common mask.
+    const activeRoadMask=options.parkFinish==='leafy-lawn'&&!options.track&&options.profile!=='racing'&&(world.roads===WORLD.roads||Array.isArray(world.roads)&&world.roads.length===WORLD.roads.length&&world.roads.every((r:any,i:number)=>r===WORLD.roads[i]))
+    let roadMaskFailed=false;
+    const parks=activeRoadMask
+      ?parkCandidates.flatMap((p,i)=>{try{return cityRoadMasks().grass(p);}catch(e){roadMaskFailed=true;errors.push('Park pavement mask failed: '+i+' '+String(e));return [p];}})
+      :parkCandidates;
     for(const failure of failures)errors.push(`Park ${failure.index+1} clipping failed: ${failure.message}`);
     const make=(polygon:Polygon,y:number)=>{const shape=new T.Shape(polygon[0].map(p=>new T.Vector2(p[0],-p[1])));for(const h of polygon.slice(1))shape.holes.push(new T.Path(h.map(p=>new T.Vector2(p[0],-p[1]))));const geo=new T.ShapeGeometry(shape).rotateX(-Math.PI/2).translate(0,y,0),pos=geo.getAttribute('position'),uv=geo.getAttribute('uv');for(let i=0;i<pos.count;i++)uv.setXY(i,pos.getX(i)/6,pos.getZ(i)/6);return geo;};
     const grass=new T.MeshStandardMaterial({color:'#83916c',roughness:1,polygonOffset:true,polygonOffsetFactor:-1});
@@ -45,7 +56,9 @@ export class GroundDetailLayer {
     if(parks.length){
       // A numerically recovered park should not cost a draw per fragment.
       const y=options.profile==='racing'?.02:.061;
-      const parts=parks.map(p=>make(p,y));
+      const ownership=activeRoadMask&&!roadMaskFailed?ownParkSurfaceGeometry(parks,p=>make(p,y),hasCompleteParkSurface,g=>g.dispose()):undefined;
+      for(const failure of ownership?.failures??[])errors.push('Park surface ownership held: '+failure.index+' '+failure.message);
+      const parts=ownership?.parts??parks.map(p=>make(p,y));
       const geometry=mergeGeometries(parts);
       for(const part of parts)part.dispose();
       if(geometry){
@@ -66,10 +79,20 @@ export class GroundDetailLayer {
         const material=new T.MeshStandardMaterial({map:tex,roughness:.75,polygonOffset:true,polygonOffsetFactor:-2,
           vertexColors:options.squareStoneFinish===true,
           polygonOffsetUnits:options.squarePavingContact?-2:0});
+        const trim=options.squarePavingContact&&world.origin?.[0]===41.3275&&world.origin?.[1]===19.8188?skenderbejStoneMask(world):undefined;
         for(const p of area){
-          const geometry=make([p],options.squarePavingContact?SQUARE_CONTACT_STONE_Y:.072);
+          // Share the base plaza's at-grade asphalt and water boundaries.
+          // This decorative layer must not expose additional stone before
+          // streamed streets arrive or between road pieces.
+          const visible=trim?cutChannels(p).flatMap(rings=>cityRoadMasks().plaza(rings)).flatMap(trim):[[p]];
+          const parts=visible.map(polygon=>make(polygon,options.squarePavingContact?SQUARE_CONTACT_STONE_Y:.072));
+          if(!parts.length)continue;
+          const geometry=parts.length===1?parts[0]:mergeGeometries(parts);
+          if(parts.length>1)for(const part of parts)part.dispose();
+          if(!geometry)continue;
           if(material.vertexColors)squareStonePalette(geometry);
           const mesh=new T.Mesh(geometry,material);
+          mesh.name='Tirana:Skenderbej-square-stone';
           mesh.receiveShadow=true;
           this.group.add(mesh);
         }
@@ -78,15 +101,10 @@ export class GroundDetailLayer {
     // The large OSM plaza polygon intentionally intersects these separately
     // mapped planting islands. Don't subtract the plaza from this local pass.
     if(square&&world.origin?.[0]===41.3275&&world.origin?.[1]===19.8188){
-      const inPatch=(p:number[][])=>p.some(([x,z])=>x>=-52&&x<=42&&z>=-44&&z<=70)||
-        (Math.min(...p.map(v=>v[0]))<=42&&Math.max(...p.map(v=>v[0]))>=-52&&
-         Math.min(...p.map(v=>v[1]))<=70&&Math.max(...p.map(v=>v[1]))>=-44);
-      const ordinaryCuts=[...waterCuts,...(world.buildings||[]).map((b:any)=>b.p),...(world.roads||[])
-        .filter((r:any)=>!r.tunnel&&!r.bridge&&!r.layer&&inPatch([r.a,r.b]))
-        .map((r:any)=>roadCorridor(r,r.walk?.2:1)).filter(Boolean)].filter(inPatch);
-      const result=clipParkSurfaces(SKENDERBEJ_GREEN_RINGS.map(([,ring])=>ring),[...ordinaryCuts,...racingCuts]);
+      const result=squareGreenSurfaces(world,racingCuts,false,waterCuts);
       for(const failure of result.failures)errors.push('Skenderbej planted island skipped: '+failure.index);
       const parts=result.polygons.map(p=>make(p,.112));
+      const complete=result.polygons.filter((p,i)=>hasCompleteParkSurface(p,parts[i]));
       const geo=parts.length?mergeGeometries(parts):null;
       for(const part of parts)part.dispose();
       if(geo){
@@ -95,6 +113,9 @@ export class GroundDetailLayer {
         mesh.name='Tirana:Skenderbej-mapped-green-islands';
         mesh.receiveShadow=true;
         this.group.add(mesh);
+        // Never carve a lower/fallback lawn unless the real upper surface
+        // has been triangulated, merged and attached successfully.
+        this.europaUnderlay=europaUnderlayMask(complete);
       }
     }
     if(this.group.children.some(o=>o instanceof T.Mesh&&o.material===grass)){

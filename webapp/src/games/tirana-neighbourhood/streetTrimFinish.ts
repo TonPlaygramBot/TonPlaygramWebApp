@@ -3,14 +3,19 @@ import type {MeshStandardMaterial} from 'three';
 // Standard box UVs occupy [0,1]. Only the reviewed front face stores
 // original metre coordinates above 2 (clay), below -2 (shutter),
 // starting at 128 (Don Bosko wall backing, U in reviewed edge order),
-// or below -128 (Selitë olive awning cloth).
+// or below -128 (Selitë olive awning cloth). Bardhyl aggregate and the
+// two molded slot shadows start at 256 and 384, respectively.
 const STREET_WALL_U0=128;
 const AWNING_U0=128;
-export const streetTrimUv=(kind:1|2|3|4,x:number,y:number):[number,number]=>[kind===3 ? STREET_WALL_U0+x : kind===4 ? -AWNING_U0-x : (kind===1?1:-1)*(2+x),y];
+const BAR_BALCONY_U0=256;
+const BAR_RECESS_U0=384;
+export const streetTrimUv=(kind:1|2|3|4|5|6,x:number,y:number):[number,number]=>[
+ kind===6?BAR_RECESS_U0+x:kind===5?BAR_BALCONY_U0+x:
+ kind===3?STREET_WALL_U0+x:kind===4?-AWNING_U0-x:(kind===1?1:-1)*(2+x),y];
 
 export function installStreetTrimFinish(material:MeshStandardMaterial,reviewedPaintResponse=false){
  const previous=material.onBeforeCompile, key=material.customProgramCacheKey;
- material.customProgramCacheKey=()=>key.call(material)+(reviewedPaintResponse?':tirana-trim-relief-v3':':tirana-trim-relief-v1');
+ material.customProgramCacheKey=()=>key.call(material)+(reviewedPaintResponse?':tirana-trim-relief-v5':':tirana-trim-relief-v2');
  material.onBeforeCompile=(shader,renderer)=>{
   previous.call(material,shader,renderer);
   shader.vertexShader=shader.vertexShader
@@ -22,7 +27,28 @@ export function installStreetTrimFinish(material:MeshStandardMaterial,reviewedPa
     vec2 trimMetres=vec2(abs(vCityTrim.x)-2.,vCityTrim.y);
     vec2 trimPixels=max(fwidth(trimMetres),vec2(.0001));
     float trimTone=1., trimRoughness=roughness;
-    ${reviewedPaintResponse?`if(vCityTrim.x>=${STREET_WALL_U0.toFixed(1)}){
+    ${reviewedPaintResponse?`if(vCityTrim.x>=${BAR_RECESS_U0.toFixed(1)}){
+     // Two molded shadow slots on the existing narrow panel accent.
+     // Fade small profile detail before the bands drop below a pixel.
+     vec2 lividaSlot=vec2(vCityTrim.x-${BAR_RECESS_U0.toFixed(1)},vCityTrim.y);
+     vec2 aa=min(trimPixels,vec2(.20));
+     float pair=abs(fract(lividaSlot.x*2.)-.5);
+     float span=1.-smoothstep(.36-aa.x,.43+aa.x,pair);
+     float recess=smoothstep(.10-aa.y,.30+aa.y,lividaSlot.y)*
+      (1.-smoothstep(.63-aa.y,.77+aa.y,lividaSlot.y));
+     float edge=smoothstep(.66-aa.y,.76+aa.y,lividaSlot.y)*
+      (1.-smoothstep(.84-aa.y,.96+aa.y,lividaSlot.y));
+     trimTone=1.+span*(.14*edge-.57*recess)*(1.-smoothstep(.29,.81,trimPixels.y));
+     trimRoughness=.93;
+    }else if(vCityTrim.x>=${BAR_BALCONY_U0.toFixed(1)}){
+     // Procedural grain, not image projection. A higher frequency term
+     // reads as exposed aggregate only when the screen can resolve it.
+     vec2 aggregate=vec2(vCityTrim.x-${BAR_BALCONY_U0.toFixed(1)},vCityTrim.y);
+     float mottling=sin(aggregate.x*13.+sin(aggregate.y*15.))*sin(aggregate.y*17.-aggregate.x*4.6);
+     float grit=sin(aggregate.x*192.+sin(aggregate.y*115.))*sin(aggregate.y*136.-aggregate.x*63.);
+     trimTone=.96+.067*mottling+.105*grit*(1.-smoothstep(.006,.025,max(trimPixels.x,trimPixels.y)));
+     trimRoughness=.94;
+    }else if(vCityTrim.x>=${STREET_WALL_U0.toFixed(1)}){
      vec2 wallMetres=vec2(vCityTrim.x-${STREET_WALL_U0.toFixed(1)},vCityTrim.y);
      // The wide pale fields are interrupted by warm masonry and exposed
      // grey slab lines in the 17 February street frame. Whole bands are
@@ -50,7 +76,10 @@ export function installStreetTrimFinish(material:MeshStandardMaterial,reviewedPa
      vec2 line=min(fract(cell),1.-fract(cell));
      vec2 jointAA=trimPixels/vec2(.225,.086);
      vec2 face=smoothstep(vec2(.035),vec2(.065)+jointAA,line);
-     float detail=1.-smoothstep(.006,.038,trimPixels.y);
+     // Both axes represent metres. Convert the width footprint into
+     // equivalent course height so oblique views fade the cell tint too.
+     float brickCourseFootprint=max(trimPixels.y,trimPixels.x*(.086/.225));
+     float detail=1.-smoothstep(.006,.038,brickCourseFootprint);
      float tone=fract(dot(floor(cell),vec2(.4142,.7321)));
      trimTone=mix(1.,mix(.71,.94+.17*tone,face.x*face.y),detail);
      trimRoughness=mix(roughness,.90,detail);

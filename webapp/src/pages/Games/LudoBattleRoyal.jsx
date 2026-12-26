@@ -1,4 +1,9 @@
 import { createLudoMuzzleFx } from '../../utils/ludoMuzzleFx.ts';
+import { native4kFloorLoader } from '../../games/shared/arenaNative4kFloor.mjs';
+import { ludoChairBearing, ludoLocalChairInset } from '../../utils/ludoSeatLayout.js';
+import { createLudoPremiumTileGeometry, applyLudoPremiumTileMaterial, applyLudoCenterUV, createLudoPremiumBoardCarrier, acquireLudoGlaze, releaseLudoGlaze, createLudoGoldCellInlay, paintLudoHomeEmblem, paintLudoSafeSeal, paintLudoGoBacking } from '../../utils/ludoPremiumBoardSurface.ts';
+import { chooseDistinctLudoAiFlags } from '../../utils/ludoAiPresentation.js';
+import { acquireBoardSurfaceFinish, releaseBoardSurfaceFinish } from '../../utils/boardSurfaceFinish.js';
 import { createLudoSeatCamera } from '../../utils/ludoSeatCamera';
 import { bindDiceBoardGestures, zoomDiceBoard, recenterDiceBoardYaw } from '../../utils/diceBoardGestures.mjs';
 import { ludoParkedWeaponLength } from '../../utils/ludoParkedWeaponScale.js';
@@ -7,7 +12,7 @@ import { applyLudoSeatedHumanPose as applySeatedHumanPose, alignLudoHumanFeet as
 import { applyTuriSeatedPose } from '../../games/shared/turiSeatedPose.js';
 import { TURI_CHARACTER } from '../../config/playerCharacter.js';
 import { SEATED_PLAYER_VIEW, resolveSeatedPlayerEyePosition } from '../../utils/seatedPlayerView';
-import { ludoTableFrame, prepareLudoParkedWeapon, parkLudoWeapon } from '../../utils/ludoTabletopLayout';
+import { ludoTableFrame, prepareLudoParkedWeapon, parkLudoWeapon, parkLudoSideDisplay } from '../../utils/ludoTabletopLayout';
 import {createLudoMissileFx,createLudoExplosionFx,updateLudoExplosionFx} from '../../utils/ludoMissilePresentation';
 import { createLudoBlenderModel } from '../../utils/ludoBlenderMeshes';
 import { createLudoWeaponHands, createLudoWeaponMotion, restLudoHands } from '../../utils/ludoWeaponGrip.ts';
@@ -45,6 +50,7 @@ import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { arenaChairStyle, buildArenaChair } from '../../games/shared/arenaFurniture.js';
 import { installTonPlayGramArena } from '../../games/shared/tonPlayGramArena.js';
+import {readLudoEntryFloorPreset,saveLudoFloorPreference} from '../../utils/ludoFloorPreference.mjs';
 import { createArenaFramePacer } from '../../games/shared/arenaFramePacer.js';
 import { ludoReadout } from '../../games/shared/arenaReadout.js';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -3650,7 +3656,6 @@ const SEAT_THICKNESS = 0.09 * MODEL_SCALE * STOOL_SCALE;
 const BACK_HEIGHT = 0.68 * MODEL_SCALE * STOOL_SCALE;
 const CARD_SCALE = 0.95;
 const CARD_W = 0.4 * MODEL_SCALE * CARD_SCALE;
-const HUMAN_SEAT_ROTATION_OFFSET = Math.PI / 8;
 const AI_CHAIR_GAP = CARD_W * 0.74;
 const CHAIR_BASE_HEIGHT = BASE_TABLE_HEIGHT - SEAT_THICKNESS * 1.1;
 const STOOL_HEIGHT = CHAIR_BASE_HEIGHT + SEAT_THICKNESS;
@@ -3680,12 +3685,6 @@ const clampPlayerCount = (value) =>
     1,
     DEFAULT_PLAYER_COUNT
   );
-const CUSTOM_CHAIR_ANGLES = [
-  THREE.MathUtils.degToRad(90),
-  THREE.MathUtils.degToRad(0),
-  THREE.MathUtils.degToRad(270),
-  THREE.MathUtils.degToRad(180)
-];
 const AI_ROLL_DELAY_MS = 2000;
 const AI_EXTRA_TURN_DELAY_MS = 1600;
 const HUMAN_ROLL_DELAY_MS = 1880;
@@ -3879,9 +3878,6 @@ const PORTRAIT_CAMERA_EXTRA_LIFT = 0.18;
 const CAMERA_PLAYER_CENTER_X_EPSILON = 0.0001;
 const CAMERA_LOOK_YAW_LIMIT = THREE.MathUtils.degToRad(26);
 const CAMERA_LOOK_YAW_DRAG_FACTOR = 0.0055;
-const CAMERA_LOOK_PITCH_LIMIT = THREE.MathUtils.degToRad(12);
-const CAMERA_LOOK_MIN_PITCH = THREE.MathUtils.degToRad(-6);
-const CAMERA_LOOK_PITCH_DRAG_FACTOR = -0.0038;
 const LUDO_CAMERA_CUSTOM_LOOK_ENABLED = true;
 const CAMERA_TOUCH_PULL_FORWARD_FACTOR = 0;
 const CAMERA_TOUCH_PULL_FORWARD_MAX_RATIO = 0;
@@ -4183,8 +4179,11 @@ async function getAbgAssets(renderer) {
   return abgAssetPromise;
 }
 
-function cloneBoardMaterial(base, color) {
-  const mat = base?.clone?.() ?? new THREE.MeshStandardMaterial({ color });
+function cloneBoardMaterial(base, color, normalMap) {
+  const mat = base?.clone?.() ?? new THREE.MeshStandardMaterial({
+    color, roughness: 0.46, metalness: 0.015, envMapIntensity: 0.85,
+    normalMap: normalMap ?? null, normalScale: new THREE.Vector2(0.9, 0.9)
+  });
   if (mat.color) {
     mat.color.set(color);
   }
@@ -4562,6 +4561,23 @@ function applyTextureSetToModel(model, textureSet, fallbackTexture, maxAnisotrop
   });
 }
 
+// Re-check clearance when players swap either furniture theme without
+// rebuilding the arena. The original rail anchor stays fixed.
+function refitLudoLocalChair(chair, tableInfo, chairTemplate) {
+  if (!chair?.group || !tableInfo || !chairTemplate) return;
+  const currentInset = chair.railSeatInset ?? 0;
+  const outward = chair.group.position.clone().setY(0);
+  const radius = outward.length() + currentInset;
+  if (radius <= 0) return;
+  outward.normalize();
+  const chairFront = new THREE.Box3().setFromObject(chairTemplate).max.z;
+  const tableEdge = tableInfo.getOuterRadius?.(outward) ?? tableInfo.radius;
+  const inset = ludoLocalChairInset(0, radius, tableEdge, chairFront);
+  if (inset === currentInset) return;
+  chair.group.position.addScaledVector(outward, currentInset - inset);
+  chair.railSeatInset = inset;
+}
+
 function tableFloorY(tableInfo, chairs) {
   const bounds = new THREE.Box3();
   const include = (group) => {
@@ -4882,7 +4898,7 @@ const PLAYFIELD_HEIGHT = 0.018;
 const BOARD_GROUP_SURFACE_OFFSET = -0.0025;
 const TILE_HALF_HEIGHT = PLAYFIELD_HEIGHT / 2;
 const MARKER_SURFACE_OFFSET = 0.002;
-const STAR_MARKER_SURFACE_INSET = 0.001;
+const STAR_MARKER_SURFACE_OFFSET = 0.00045;
 const CENTER_HOME_BASE_OFFSET = -0.0045;
 // Align the Ludo board quadrants with the token rails that sit on the table edges.
 const BOARD_ROTATION_Y = -Math.PI / 2;
@@ -5055,7 +5071,7 @@ const LUDO_CAPTURE_FIGHTER_SOUND_URL = '/assets/sounds/race-care-151963.mp3';
 const LUDO_CAPTURE_HELICOPTER_SOUND_URL = '/assets/sounds/dragon-studio-helicopter-sound-8d-372463.mp3';
 const HAHA_SOUND_MAX_DURATION_MS = 6000;
 const TOKEN_STEP_JUMP_HEIGHT = 0.03;
-const TOKEN_STEP_JUMP_PHASE = 0.7;
+const TOKEN_STEP_JUMP_PHASE = 0.12;
 const keyFor = (r, c) => `${r},${c}`;
 const TRACK_KEY_SET = new Set(TRACK_COORDS.map(([r, c]) => keyFor(r, c)));
 const TRACK_INDEX_BY_KEY = new Map(
@@ -5305,7 +5321,9 @@ function getMarkerTexture({
   const labelColor =
     textColor || baseColor.clone().lerp(new THREE.Color(0x1f2937), 0.2).getStyle();
 
-  if (!skipBackground) {
+  if (!skipBackground && label === 'GO') {
+    paintLudoGoBacking(ctx,size);
+  } else if (!skipBackground) {
     ctx.fillStyle = bgColor;
     ctx.globalAlpha = 0.92;
     ctx.fillRect(0, 0, size, size);
@@ -5342,12 +5360,13 @@ function getMarkerTexture({
   const texture = new THREE.CanvasTexture(canvas);
   texture.anisotropy = 8;
   texture.needsUpdate = true;
+  texture.colorSpace = THREE.SRGBColorSpace;
   markerTextureCache.set(key, texture);
   return texture;
 }
 
 const MARKER_HEIGHT_OFFSET = TILE_HALF_HEIGHT + MARKER_SURFACE_OFFSET;
-const STAR_MARKER_HEIGHT_OFFSET = TILE_HALF_HEIGHT - STAR_MARKER_SURFACE_INSET;
+const STAR_MARKER_HEIGHT_OFFSET = TILE_HALF_HEIGHT + STAR_MARKER_SURFACE_OFFSET;
 
 function createMarkerMesh({
   label,
@@ -5363,7 +5382,7 @@ function createMarkerMesh({
   const texture = getMarkerTexture({ label, color, arrow, backgroundColor, textColor, arrowColor });
   if (!texture) return null;
   const geometry = new THREE.PlaneGeometry(size, size);
-  const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true, side: THREE.DoubleSide });
+  const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true, side: THREE.DoubleSide, toneMapped: false });
   const mesh = new THREE.Mesh(geometry, material);
   mesh.position.copy(position);
   mesh.position.y += MARKER_HEIGHT_OFFSET;
@@ -5386,35 +5405,7 @@ function getStarMarkerTexture(color) {
     return null;
   }
 
-  ctx.fillStyle = '#fef9ef';
-  ctx.globalAlpha = 0.62;
-  ctx.fillRect(0, 0, size, size);
-  ctx.globalAlpha = 1;
-
-  ctx.strokeStyle = '#d1a15d';
-  ctx.lineWidth = size * 0.06;
-  ctx.strokeRect(size * 0.08, size * 0.08, size * 0.84, size * 0.84);
-
-  const outerRadius = size * 0.32;
-  const innerRadius = outerRadius * 0.45;
-  const cx = size / 2;
-  const cy = size / 2;
-  const points = 5;
-  ctx.fillStyle = new THREE.Color(color).getStyle();
-  ctx.beginPath();
-  for (let i = 0; i < points * 2; i++) {
-    const angle = (Math.PI / points) * i - Math.PI / 2;
-    const radius = i % 2 === 0 ? outerRadius : innerRadius;
-    const x = cx + Math.cos(angle) * radius;
-    const y = cy + Math.sin(angle) * radius;
-    if (i === 0) {
-      ctx.moveTo(x, y);
-    } else {
-      ctx.lineTo(x, y);
-    }
-  }
-  ctx.closePath();
-  ctx.fill();
+  paintLudoSafeSeal(ctx,size,color);
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.anisotropy = 8;
@@ -5430,7 +5421,7 @@ function createStarMarkerMesh({ color, position, size = LUDO_TILE * 0.82 }) {
   const texture = getStarMarkerTexture(color);
   if (!texture) return null;
   const geometry = new THREE.PlaneGeometry(size, size);
-  const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true });
+  const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true, toneMapped: false });
   const mesh = new THREE.Mesh(geometry, material);
   mesh.position.copy(position);
   mesh.position.y += STAR_MARKER_HEIGHT_OFFSET;
@@ -5452,18 +5443,7 @@ function getHomeLabelTexture() {
     return null;
   }
 
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, size, size);
-
-  ctx.strokeStyle = '#b45309';
-  ctx.lineWidth = size * 0.08;
-  ctx.strokeRect(size * 0.08, size * 0.08, size * 0.84, size * 0.84);
-
-  ctx.fillStyle = '#b91c1c';
-  ctx.font = `bold ${size * 0.24}px Inter, Arial, sans-serif`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('HOME', size / 2, size / 2);
+  paintLudoHomeEmblem(ctx,size);
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.anisotropy = 8;
@@ -5479,14 +5459,14 @@ function createHomeLabelMesh(size) {
   const texture = getHomeLabelTexture();
   if (!texture) return null;
   const geometry = new THREE.PlaneGeometry(size, size);
-  const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true });
+  const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true, toneMapped: false });
   const mesh = new THREE.Mesh(geometry, material);
   mesh.rotation.x = -Math.PI / 2;
   mesh.renderOrder = 14;
   return mesh;
 }
 
-function addCenterHome(scene, playerColors = DEFAULT_PLAYER_COLORS) {
+function addCenterHome(scene, playerColors = DEFAULT_PLAYER_COLORS, glaze = null, normalMap = null) {
   const size = LUDO_TILE * 3;
   const half = size / 2;
   const baseHeight = PLAYFIELD_HEIGHT + CENTER_HOME_BASE_OFFSET;
@@ -5569,10 +5549,15 @@ function addCenterHome(scene, playerColors = DEFAULT_PLAYER_COLORS) {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
     geometry.computeVertexNormals();
+    applyLudoCenterUV(geometry,size);
     const material = new THREE.MeshStandardMaterial({
       color,
-      roughness: 0.74,
-      metalness: 0.06,
+      roughness: .44,
+      metalness: .015,
+      envMapIntensity: .48,
+      map: glaze,
+      normalMap,
+      normalScale: new THREE.Vector2(.25,.25),
       side: THREE.DoubleSide
     });
     const mesh = new THREE.Mesh(geometry, material);
@@ -5603,7 +5588,7 @@ function getTrackDirectionAngle(index) {
   return getArrowAngle(dx, dz);
 }
 
-function addBoardMarkers(scene, cellToWorld, playerColors = DEFAULT_PLAYER_COLORS) {
+function addBoardMarkers(scene, cellToWorld, playerColors = DEFAULT_PLAYER_COLORS, playerCount = DEFAULT_PLAYER_COUNT) {
   if (typeof document === 'undefined') return;
   const group = new THREE.Group();
   scene.add(group);
@@ -5638,7 +5623,7 @@ function addBoardMarkers(scene, cellToWorld, playerColors = DEFAULT_PLAYER_COLOR
       color: baseColor,
       position,
       angle,
-      size: LUDO_TILE * 0.98,
+      size: LUDO_TILE * .84,
       arrow: true,
       backgroundColor: '#ffffff',
       textColor: resolveColorStyle(baseColor),
@@ -5660,7 +5645,7 @@ function addBoardMarkers(scene, cellToWorld, playerColors = DEFAULT_PLAYER_COLOR
 
   });
 
-  HOME_COLUMN_COORDS.forEach((coords, playerIdx) => {
+  HOME_COLUMN_COORDS.slice(0,playerCount).forEach((coords, playerIdx) => {
     const isHorizontal = coords.every(([row]) => row === coords[0][0]);
     coords.forEach(([homeR, homeC]) => {
       const homePos = cellToWorld(homeR, homeC).clone();
@@ -5668,6 +5653,8 @@ function addBoardMarkers(scene, cellToWorld, playerColors = DEFAULT_PLAYER_COLOR
       if (isHorizontal) {
         arrowAngle = -arrowAngle;
       }
+      const arrowTint = new THREE.Color(playerColors[playerIdx]);
+      const bright = .2126*arrowTint.r + .7152*arrowTint.g + .0722*arrowTint.b > .32;
       const arrowMarker = createMarkerMesh({
         label: '',
         color: playerColors[playerIdx],
@@ -5676,7 +5663,7 @@ function addBoardMarkers(scene, cellToWorld, playerColors = DEFAULT_PLAYER_COLOR
         size: LUDO_TILE * 0.88,
         arrow: true,
         backgroundColor: 'transparent',
-        arrowColor: playerColors[playerIdx]
+        arrowColor: bright ? '#18222f' : '#f5f4ee'
       });
       if (arrowMarker) group.add(arrowMarker);
     });
@@ -6947,12 +6934,15 @@ const areColorArraysEqual = (a = [], b = []) => {
 
 function disposeBoardGroup(group) {
   if (!group) return;
+  releaseBoardSurfaceFinish(group);
+  releaseLudoGlaze(group);
   group.traverse((node) => {
     if (node.isMesh) {
+      if (node.isInstancedMesh) node.dispose?.();
       node.geometry?.dispose?.();
       const mats = Array.isArray(node.material) ? node.material : [node.material];
       mats.forEach((mat) => {
-        if (mat?.map) mat.map.dispose?.();
+        if (mat?.map && !mat.map.userData?.ludoSharedGlaze) mat.map.dispose?.();
         mat?.dispose?.();
       });
     }
@@ -7173,6 +7163,9 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
     }
     return DEFAULT_FRAME_RATE_ID;
   });
+  // Auto-detected graphics are not explicit floor consent. Snapshot on entry.
+  const [entryFloorPreset] = useState(() => readLudoEntryFloorPreset(frameRateId));
+  const [floorPreferenceSaved,setFloorPreferenceSaved] = useState(null);
   const activeFrameRateOption = useMemo(
     () => FRAME_RATE_OPTIONS.find((opt) => opt.id === frameRateId) ?? DEFAULT_FRAME_RATE_OPTION,
     [frameRateId]
@@ -7367,14 +7360,10 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
     [activePlayerCount, playerColors]
   );
 
-  const aiFlags = useMemo(() => {
-    const base = Array.isArray(aiFlagOverrides) ? aiFlagOverrides.filter(Boolean) : [];
-    const pool = [...base];
-    while (pool.length < aiOpponentCount) {
-      pool.push(FLAG_EMOJIS[Math.floor(Math.random() * FLAG_EMOJIS.length)]);
-    }
-    return pool.slice(0, aiOpponentCount);
-  }, [aiFlagOverrides, aiOpponentCount]);
+  const aiFlags = useMemo(
+    () => chooseDistinctLudoAiFlags(aiFlagOverrides, FLAG_EMOJIS, aiOpponentCount, avatarToName),
+    [aiFlagOverrides, aiOpponentCount]
+  );
   const aiLoadoutByPlayer = useMemo(() => createAiUniqueLoadout(activePlayerCount), [activePlayerCount]);
 
   const userPhotoUrl = avatar || '/assets/icons/profile.svg';
@@ -7387,6 +7376,9 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
 
     if (nextIs2d) {
       cameraTurnStateRef.current.framing?.interrupt();
+      cameraLookStateRef.current.yaw = 0;
+      cameraLookStateRef.current.pitch = 0;
+      cameraLookStateRef.current.active = false;
       if (!saved3dCameraStateRef.current) {
         saved3dCameraStateRef.current = {
           position: camera.position.clone(),
@@ -7495,7 +7487,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         };
       }
       const flag = aiFlags[index - 1] || '🏁';
-      const name = avatarToName(flag) || 'AI Player';
+      const name = avatarToName(flag) || `AI Player ${index}`;
       return {
         index,
         photoUrl: flag,
@@ -7606,11 +7598,11 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
       const optionIndex = playerIndex > 0 ? aiLoadoutByPlayer[playerIndex]?.captureAnimationIndex ?? 0 : humanOptionIndex;
       const selectedCaptureAnimationId =
         CAPTURE_ANIMATION_OPTIONS[optionIndex]?.id ?? CAPTURE_ANIMATION_OPTIONS[0]?.id ?? 'missileJavelin';
-      if (entry?.jet) entry.jet.visible = selectedCaptureAnimationId === 'fighterJetAttack';
-      if (entry?.helicopter) entry.helicopter.visible = selectedCaptureAnimationId === 'helicopterAttack';
-      if (entry?.drone) entry.drone.visible = selectedCaptureAnimationId === 'ukrainianDroneAttack';
-      if (entry?.droneTruck) entry.droneTruck.visible = selectedCaptureAnimationId === 'droneAttack';
-      if (entry?.missile) entry.missile.visible = selectedCaptureAnimationId === 'missileJavelin';
+      if (entry?.jet) entry.jet.visible = entry.jet.userData.ludoParkingAvailable !== false && selectedCaptureAnimationId === 'fighterJetAttack';
+      if (entry?.helicopter) entry.helicopter.visible = entry.helicopter.userData.ludoParkingAvailable !== false && selectedCaptureAnimationId === 'helicopterAttack';
+      if (entry?.drone) entry.drone.visible = entry.drone.userData.ludoParkingAvailable !== false && selectedCaptureAnimationId === 'ukrainianDroneAttack';
+      if (entry?.droneTruck) entry.droneTruck.visible = entry.droneTruck.userData.ludoParkingAvailable !== false && selectedCaptureAnimationId === 'droneAttack';
+      if (entry?.missile) entry.missile.visible = entry.missile.userData.ludoParkingAvailable !== false && selectedCaptureAnimationId === 'missileJavelin';
       if (entry?.weaponRack) {
         const showFirearm = FIREARM_CAPTURE_ANIMATION_IDS.has(selectedCaptureAnimationId);
         const showActionButton =
@@ -7733,6 +7725,21 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         ) ?? arena.boardLookTarget;
       orientFirearmRackTowardBoardCenter(weaponRackFx.root, firearmAimTarget);
       orientWeaponHolderTowardBoardCenter(weaponRackFx, firearmAimTarget);
+      // Each seat shows only one reserve vehicle. Measure its footprint
+      // after orienting, and keep its stored rest position with the display.
+      const frame = arena.boardGroup && ludoTableFrame(arena.boardGroup, arena.seatAnchors[playerIndex], RAW_BOARD_SIZE / 2);
+      const dice = diceRef.current;
+      const dicePositions = (dice?.userData?.railPositions ?? []).map(point => dice.parent.localToWorld(point.clone()));
+      const obstacles = [...(stateRef.current?.tokens ?? []).flat(), weaponRackFx.root];
+      for (const [model, rest] of [
+        [jetFx.root, jetPark], [helicopterFx.root, helicopterPark], [droneFx.root, dronePark],
+        [missileFx.root, missilePark], [droneTruckFx.root, droneTruckPark]
+      ]) {
+        model.userData.ludoParkingAvailable = Boolean(frame && parkLudoSideDisplay({
+          model, frame, table: arena.tableInfo, obstacles, dicePositions
+        }));
+        if (model.userData.ludoParkingAvailable) rest.copy(model.position);
+      }
       arena.scene.add(jetFx.root);
       arena.scene.add(helicopterFx.root);
       arena.scene.add(droneFx.root);
@@ -7878,6 +7885,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
       }
       previous?.dispose?.();
 
+      refitLudoLocalChair(arena.chairs?.[0], tableInfo, arena.chairTemplate);
       groundArenaToFloor({ preserveView: true });
       return tableInfo;
     },
@@ -7936,6 +7944,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         group.add(clone);
         group.userData.chairModel = clone;
       });
+      refitLudoLocalChair(arena.chairs?.[0], arena.tableInfo, chairBuild.chairTemplate);
       groundArenaToFloor({ preserveView: true });
       return true;
     },
@@ -8467,12 +8476,10 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
       const diceShapeLift = isShapedLudoTable(table?.themeId) ? SHAPED_TABLE_DICE_SURFACE_LIFT : 0;
       const heightWorld = heightLocal * scaleWorld.y;
 
-      const fallbackDirs = [
-        new THREE.Vector3(0, 0, 1),
-        new THREE.Vector3(1, 0, 0),
-        new THREE.Vector3(0, 0, -1),
-        new THREE.Vector3(-1, 0, 0)
-      ];
+      const fallbackDirs = Array.from({ length: activePlayerCount }, (_, playerIndex) => {
+        const bearing = ludoChairBearing(playerIndex, activePlayerCount);
+        return new THREE.Vector3(Math.cos(bearing), 0, Math.sin(bearing));
+      });
 
       const rails = [];
       const rolls = [];
@@ -8506,7 +8513,9 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         // Keep token resting rails aligned to the previous wooden rail footprint.
         let restRadius = BOARD_RADIUS + 0.075;
         if (chairGroup) {
-          chairGroup.getWorldPosition(seatWorldPos);
+          // The local chair can sit nearer the table without dragging the
+          // authored dice and resting rails inward with it.
+          chairGroup.localToWorld(seatWorldPos.set(0, 0, -(chairList[i].railSeatInset ?? 0)));
           seatWorldPos.setY(0);
           const seatDistance = seatWorldPos.distanceTo(centerXZ);
           if (Number.isFinite(seatDistance) && seatDistance > 0.2) {
@@ -9047,16 +9056,19 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
     }
 
     const chairs = [];
+    const chairFront = new THREE.Box3().setFromObject(chairTemplate).max.z;
     const chairSupportsArmrest = inferChairSupportsArmrest(stoolTheme);
     for (let i = 0; i < activePlayerCount; i += 1) {
-      const fallbackAngle = Math.PI / 2 - HUMAN_SEAT_ROTATION_OFFSET - (i / activePlayerCount) * Math.PI * 2;
-      const angle = CUSTOM_CHAIR_ANGLES[i] ?? fallbackAngle;
+      const angle = ludoChairBearing(i, activePlayerCount);
       const forward = new THREE.Vector3(Math.cos(angle), 0, Math.sin(angle));
       const seatRadius =
         AI_CHAIR_RADIUS +
         CHAIR_GLOBAL_PUSHBACK +
         (i === 0 ? SELF_BOTTOM_CHAIR_EXTRA_PUSHBACK : 0);
-      const seatPos = forward.clone().multiplyScalar(seatRadius);
+      const railSeatInset = ludoLocalChairInset(
+        i, seatRadius, tableInfo.getOuterRadius?.(forward) ?? tableInfo.radius, chairFront
+      );
+      const seatPos = forward.clone().multiplyScalar(seatRadius - railSeatInset);
       seatPos.y = CHAIR_BASE_HEIGHT;
       const group = new THREE.Group();
       group.position.copy(seatPos);
@@ -9072,7 +9084,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
       group.add(avatarAnchor);
 
       arenaGroup.add(group);
-      chairs.push({ group, anchor: avatarAnchor, supportsArmrest: chairSupportsArmrest });
+      chairs.push({ group, anchor: avatarAnchor, supportsArmrest: chairSupportsArmrest, railSeatInset });
     }
     seatedHumanActorsRef.current = [];
     try {
@@ -9189,6 +9201,8 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         focusObject: () => stateRef.current?.animation?.token ?? diceRef.current,
         readout: show => ludoReadout(show, stateRef.current, GOAL_PROGRESS),
         game: 'Ludo Battle Royal',
+        floorPreset: entryFloorPreset,
+        native4kFloor: entryFloorPreset==='uhd120'?native4kFloorLoader(renderer):undefined,
         radius: TABLE_RADIUS * 2.25,
         unitsPerMetre: LUDO_FURNITURE_UNIT,
         tableSize: [TABLE_RADIUS * 2, TABLE_RADIUS * 2],
@@ -9315,19 +9329,16 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         if (attemptHumanSelection(clientX, clientY)) return;
         attemptDiceRoll(clientX, clientY);
       },
-      look(dx, dy) {
+      look(dx) {
         if (!LUDO_CAMERA_CUSTOM_LOOK_ENABLED) return;
         const look = cameraLookStateRef.current;
-        if (!look.active) framing.takeControl();
         look.active = true;
         look.yaw = clamp(
           look.yaw + dx * CAMERA_LOOK_YAW_DRAG_FACTOR,
           -CAMERA_LOOK_YAW_LIMIT, CAMERA_LOOK_YAW_LIMIT
         );
-        look.pitch = clamp(
-          look.pitch + dy * CAMERA_LOOK_PITCH_DRAG_FACTOR,
-          CAMERA_LOOK_MIN_PITCH, CAMERA_LOOK_PITCH_LIMIT
-        );
+        // Ludo turns its head left/right only; keep the original elevation.
+        look.pitch = 0;
         if (stateRef.current?.turn === 0) preserveUserTurnCameraRef.current = true;
       },
       endLook() {
@@ -9335,7 +9346,11 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
       },
       zoom(scale) {
         if (overheadRef.current) zoomDiceBoard(camera, controls, scale);
-        else framing.zoom(scale);
+        else {
+          cameraLookStateRef.current.yaw = 0;
+          cameraLookStateRef.current.pitch = 0;
+          framing.zoom(scale);
+        }
       }
     });
 
@@ -9348,6 +9363,9 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
     const handContactTarget = new THREE.Vector3();
     const actionPoint = new THREE.Vector3();
     const seatEye = new THREE.Vector3();
+    const morningEye = new THREE.Vector3();
+    const morningLook = new THREE.Vector3();
+    const renderHeadScale = new THREE.Vector3();
 
     const step = (now) => {
       const timing = frameTimingRef.current;
@@ -9378,24 +9396,44 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
       state?.homeColumnTiles?.forEach((tiles) => tiles.forEach((tile) => updateLudoTileGlow(tile, delta)));
       if (state?.animation?.active) {
         const anim = state.animation;
-        const seg = anim.segments?.[anim.segment];
-        if (!seg) {
-          const done = anim.onComplete;
-          clearAnimationHighlights(anim, true);
-          state.animation = null;
-          if (typeof done === 'function') done();
-          updateTokenStacks();
-        } else {
-          anim.elapsed += delta;
+        // Retain frame carry across steps. Otherwise each landing rounds up
+        // by one rendered frame, especially noticeable on slower phones.
+        let remaining = Number.isFinite(delta) ? Math.max(0, delta) : 0;
+        while (state.animation === anim) {
+          const seg = anim.segments?.[anim.segment];
+          if (!seg) {
+            const done = anim.onComplete;
+            clearAnimationHighlights(anim, true);
+            state.animation = null;
+            if (typeof done === 'function') {
+              const result = done();
+              if (result && typeof result.then === 'function') {
+                result.finally(() => updateTokenStacks());
+              } else {
+                updateTokenStacks();
+              }
+            } else {
+              updateTokenStacks();
+            }
+            break;
+          }
+
           const duration = Math.max(seg.duration, 1e-4);
+          const stepDelta = Math.min(remaining, Math.max(0, duration - anim.elapsed));
+          anim.elapsed += stepDelta;
+          remaining -= stepDelta;
           const t = Math.min(1, anim.elapsed / duration);
           const jumpT =
             t <= TOKEN_STEP_JUMP_PHASE
               ? 0
               : (t - TOKEN_STEP_JUMP_PHASE) / Math.max(1e-4, 1 - TOKEN_STEP_JUMP_PHASE);
-          animTemp.copy(seg.from).lerp(seg.to, jumpT);
-          const jumpLift = Math.sin(jumpT * Math.PI) * TOKEN_STEP_JUMP_HEIGHT;
-          animTemp.y = THREE.MathUtils.lerp(seg.from.y, seg.to.y, jumpT) + jumpLift;
+          // Short anticipation, gently accelerate the piece and slow into the
+          // ceramic tile. Preserve its exact footprint, height and endpoint.
+          const travelT = jumpT * jumpT * (3 - 2 * jumpT);
+          animTemp.copy(seg.from).lerp(seg.to, travelT);
+          const liftWave = Math.sin(jumpT * Math.PI);
+          const jumpLift = liftWave * liftWave * TOKEN_STEP_JUMP_HEIGHT;
+          animTemp.y = THREE.MathUtils.lerp(seg.from.y, seg.to.y, travelT) + jumpLift;
           anim.token.position.copy(animTemp);
           animDir.copy(seg.to).sub(seg.from);
           animDir.y = 0;
@@ -9404,28 +9442,16 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
             animLook.copy(anim.token.position).add(animDir);
             anim.token.lookAt(animLook);
           }
-          if (t >= 0.999) {
-            anim.token.position.copy(seg.to);
-            updateAnimationHighlight(anim, anim.segment);
-            playTokenStepSound();
-            anim.segment += 1;
-            anim.elapsed = 0;
-            if (anim.segment >= anim.segments.length) {
-              const done = anim.onComplete;
-              clearAnimationHighlights(anim, true);
-              state.animation = null;
-              if (typeof done === 'function') {
-                const result = done();
-                if (result && typeof result.then === 'function') {
-                  result.finally(() => updateTokenStacks());
-                } else {
-                  updateTokenStacks();
-                }
-              } else {
-                updateTokenStacks();
-              }
-            }
-          }
+          if (t < 1 - 1e-9) break;
+
+          anim.token.position.copy(seg.to);
+          updateAnimationHighlight(anim, anim.segment);
+          playTokenStepSound();
+          anim.segment += 1;
+          anim.elapsed = 0;
+          // The next loop iteration finalizes exactly once even when the
+          // final landing consumed the entire frame's remaining time.
+          if (anim.segment < anim.segments.length && remaining <= 1e-9) break;
         }
       }
 
@@ -9580,25 +9606,62 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
       const look = cameraLookStateRef.current;
       const pose = firearmCinematicCameraPoseRef.current;
       const reduced = !!motionPreference?.matches;
-      const cinematic = !overheadRef.current && framing.shot(
+      if (!look.active && !overheadRef.current) {
+        look.yaw = reduced ? 0 : recenterDiceBoardYaw(look.yaw, delta);
+      }
+      look.pitch = 0;
+      const manualSeatLook = !overheadRef.current && framing.manualYaw(look);
+      const cinematic = !manualSeatLook && !overheadRef.current && framing.shot(
         dynamicFirearmCameraRef.current && !!pose, reduced, look.active
       );
       if (cinematic) {
         applyLudoCinematicPose(camera.position, controls.target, pose, delta);
         camera.lookAt(controls.target);
         camera.updateMatrixWorld();
-      } else if (!overheadRef.current) {
-        if (!look.active) {
-          look.yaw = reduced ? 0 : recenterDiceBoardYaw(look.yaw, delta);
-          look.pitch = reduced ? 0 : recenterDiceBoardYaw(look.pitch, delta);
-        }
-        const eye = resolveSeatedPlayerEyePosition(selfActor?.rig?.head, boardLookTarget, seatEye)
-          ? seatEye : cameraSeatLockPositionRef.current;
+      } else if (!overheadRef.current && !manualSeatLook) {
+        // Initial view may not have a saved pose yet; establish the neutral
+        // seated frame before applying a queued manual yaw on the next frame.
+        const neutralLook = (look.active || look.yaw !== 0)
+          ? { active: false, yaw: 0, pitch: 0 } : look;
+        const hasPlayerEye = resolveSeatedPlayerEyePosition(selfActor?.rig?.head, boardLookTarget, seatEye);
+        const eye = hasPlayerEye ? seatEye : cameraSeatLockPositionRef.current;
         const followed = view.followObject;
         const moving = followed?.parent && (state?.animation?.token === followed || captureFxRef.current);
-        const action = moving ? followed.getWorldPosition(actionPoint) : view.currentTarget;
-        framing.update(eye, boardLookTarget, action, arenaState?.tableInfo?.surfaceY ?? boardLookTarget.y,
-          look, delta, reduced);
+        // Offline and online rolls share the visible die's isRolling flag.
+        // Use its live point for yaw only; the fixed neutral seat/lens stays put.
+        const activeDie = diceRef.current;
+        const rolling = activeDie?.parent && activeDie.visible && activeDie.userData?.isRolling;
+        const waitingSide = !moving && !rolling && (state?.turn === 1 || state?.turn === 3)
+          ? arenaState?.seatAnchors?.[state.turn] : null;
+        // While a side player waits to roll or select a piece, look toward
+        // their actual seat without changing the frozen local eye or lens.
+        // Live dice and token actions always take priority over this cue.
+        const action = moving
+          ? followed.getWorldPosition(actionPoint)
+          : rolling ? activeDie.getWorldPosition(actionPoint)
+            : waitingSide?.isObject3D ? waitingSide.getWorldPosition(actionPoint) : null;
+        const seatInset = arenaState?.chairs?.[0]?.railSeatInset ?? 0;
+        const morningTarget = boardLookTarget;
+        const head = selfActor?.rig?.head;
+        if (hasPlayerEye && head?.isObject3D) {
+          // Rebuild the old eye anchor without moving the already adjusted seat.
+          head.getWorldPosition(morningEye);
+          morningEye.z += seatInset;
+          morningLook.subVectors(boardLookTarget, morningEye).normalize();
+          morningEye.addScaledVector(morningLook, SEATED_PLAYER_VIEW.forward);
+          morningEye.y += SEATED_PLAYER_VIEW.up;
+        }
+        const autoSeatLook = framing.automaticYaw(action, delta, reduced, CAMERA_LOOK_YAW_LIMIT);
+        if (!autoSeatLook) {
+          const morningReady = hasPlayerEye && framing.morning(morningEye, morningTarget, neutralLook);
+          if (!morningReady) {
+            // This also initializes the neutral seat after a resize or a
+            // deliberate cinematic return. Motion never changes its fit.
+            framing.update(eye, boardLookTarget, null, arenaState?.tableInfo?.surfaceY ?? boardLookTarget.y,
+              neutralLook, delta, reduced, hasPlayerEye, seatInset);
+          }
+          framing.rememberSeatedPose();
+        }
       } else {
         camera.updateMatrixWorld();
       }
@@ -9655,7 +9718,21 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         setSeatAnchors([]);
       }
 
-      renderer.render(scene, camera);
+      // First-person presentation hides only the local head while this
+      // frame is drawn. The real rig (and its hand/badge calculations)
+      // always retains its original scale for the next update.
+      const localHead = !overheadRef.current && !cinematic && framing.isPlayerEye()
+        ? selfActor?.rig?.head
+        : null;
+      if (localHead) {
+        renderHeadScale.copy(localHead.scale);
+        localHead.scale.multiplyScalar(0.001);
+      }
+      try {
+        renderer.render(scene, camera);
+      } finally {
+        if (localHead) localHead.scale.copy(renderHeadScale);
+      }
       animationId = requestAnimationFrame(step);
     };
     animationId = requestAnimationFrame(step);
@@ -9741,6 +9818,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         });
         disposeChairAssets(arena.chairTemplate, arena.chairMaterials);
         disposeBoardGroup(arena.pendingBoardSkin?.group);
+        releaseBoardSurfaceFinish(arena.boardGroup);
         arena.venue.dispose();
         arena.tableInfo?.dispose?.();
       }
@@ -10959,9 +11037,8 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
 
           stopCaptureVehicleSounds();
           if (parkedVehicleToRestore?.isObject3D && parkedLaunch?.isVector3) {
-            parkedVehicleToRestore.visible = true;
+            parkedVehicleToRestore.visible = parkedVehicleToRestore.userData.ludoParkingAvailable !== false;
             parkedVehicleToRestore.position.copy(parkedLaunch);
-            parkedVehicleToRestore.position.y = tableSurfaceY + 0.002 + CAPTURE_PARKED_LIFT_OFFSET_Y;
             orientCaptureVehicleTowardBoardCenter(parkedVehicleToRestore, boardLookTargetRef.current ?? new THREE.Vector3());
           }
           if (isDroneAttack && parkedDronePayload?.isObject3D) {
@@ -12342,6 +12419,9 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
                   <h3 className="text-[10px] uppercase tracking-[0.35em] text-sky-100/80">
                     Graphics
                   </h3>
+                  <p className="text-[10px] text-white/60" role="status">
+                    {floorPreferenceSaved === false ? 'Graphics updated. Your device could not save floor detail for the next visit.' : 'On supported devices, sharper floor detail applies when the arena next opens.'}
+                  </p>
                   <div className="mt-2 grid gap-2">
                     {FRAME_RATE_OPTIONS.map((option) => {
                       const active = option.id === frameRateId;
@@ -12349,7 +12429,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
                         <button
                           key={option.id}
                           type="button"
-                          onClick={() => setFrameRateId(option.id)}
+                          onClick={() => {setFloorPreferenceSaved(saveLudoFloorPreference(option.id));setFrameRateId(option.id);}}
                           aria-pressed={active}
                           className={`w-full rounded-2xl border px-4 py-2 text-left transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-300 ${
                             active
@@ -12475,11 +12555,14 @@ async function buildLudoBoard(
 ) {
   const scene = boardGroup;
 
-  const lightBoardMat = cloneBoardMaterial(null, 0xfef9ef);
-  const darkBoardMat = cloneBoardMaterial(null, 0xdccfb0);
   const defaultTokenTypeSequence =
     tokenStyleOption?.typeSequence?.length ? tokenStyleOption.typeSequence : TOKEN_TYPE_SEQUENCE;
   const abgPrototypes = await getAbgAssets(renderer);
+  const { normalMap } = acquireBoardSurfaceFinish(scene);
+  const glaze = acquireLudoGlaze(scene);
+  scene.add(createLudoPremiumBoardCarrier(LUDO_GRID,LUDO_TILE));
+  const lightBoardMat = cloneBoardMaterial(null, 0xfef9ef, normalMap);
+  const darkBoardMat = cloneBoardMaterial(null, 0xdccfb0, normalMap);
 
   const trackTileMeshes = new Array(RING_STEPS).fill(null);
   const homeColumnTiles = Array.from({ length: playerCount }, () =>
@@ -12491,6 +12574,8 @@ async function buildLudoBoard(
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     const mat = mesh.material;
+    applyLudoPremiumTileMaterial(mat,normalMap);
+    mat.map = glaze;
     const baseEmissive = mat?.emissive?.clone?.() ?? new THREE.Color(0x000000);
     const baseIntensity = mat?.emissiveIntensity ?? 0;
     const baseColor = mat?.color?.clone?.() ?? new THREE.Color(0xffffff);
@@ -12536,7 +12621,7 @@ async function buildLudoBoard(
   });
 
   const tileSize = LUDO_TILE * 0.92;
-  const tileGeo = new THREE.BoxGeometry(tileSize, PLAYFIELD_HEIGHT, tileSize);
+  const tileGeo = createLudoPremiumTileGeometry(tileSize,PLAYFIELD_HEIGHT);
   for (let r = 0; r < LUDO_GRID; r++) {
     for (let c = 0; c < LUDO_GRID; c++) {
       const pos = cellToWorld(r, c);
@@ -12583,8 +12668,10 @@ async function buildLudoBoard(
     }
   }
 
-  addCenterHome(scene, playerColors);
-  addBoardMarkers(scene, cellToWorld, playerColors);
+  const tilePositions = [...trackTileMeshes, ...homeColumnTiles.flat()].filter(Boolean).map(tile => tile.position);
+  scene.add(createLudoGoldCellInlay(tilePositions,tileSize,PLAYFIELD_HEIGHT));
+  addCenterHome(scene, playerColors,glaze,normalMap);
+  addBoardMarkers(scene, cellToWorld, playerColors,playerCount);
 
   const tokens = playerColors.slice(0, playerCount).map((color, playerIdx) => {
     const playerTokenPieceOption = Array.isArray(tokenPieceByPlayer)

@@ -8,16 +8,45 @@ import {fixtureContact,type PavingSource} from '../tirana-neighbourhood/raisedPa
 import {groundHeight} from '../tirana-east/terrainCore.mjs';
 import {localLampStrength,urbanLightLevel,URBAN_NIGHT_LAMPS as night} from './urbanLightingCore.mjs';
 
+export function finishStreetLampLens(material:T.MeshStandardMaterial) {
+ material.onBeforeCompile=shader=>{
+  shader.vertexShader=shader.vertexShader
+   .replace('#include <common>','#include <common>\nvarying vec2 vLampLensUV; varying float vLampLensFace;')
+   .replace('#include <begin_vertex>','#include <begin_vertex>\nvLampLensUV=uv; vLampLensFace=step(.5,-normal.y);');
+  shader.fragmentShader=shader.fragmentShader
+   .replace('#include <common>','#include <common>\nvarying vec2 vLampLensUV; varying float vLampLensFace;')
+   .replace('#include <color_fragment>',`#include <color_fragment>
+    vec2 lampCell=vLampLensUV*vec2(6.,3.);
+    vec2 lampPixel=fwidth(lampCell);
+    float lampFootprint=max(lampPixel.x,lampPixel.y);
+    float lampDetail=vLampLensFace*(1.-smoothstep(.12,.48,lampFootprint));
+    float lampAA=clamp(lampFootprint*.55,.003,.24);
+    float lampRadius=length(fract(lampCell)-.5);
+    float lampOptic=1.-smoothstep(.38-lampAA,.38+lampAA,lampRadius);
+    float lampCore=1.-smoothstep(.25-lampAA,.25+lampAA,lampRadius);
+    vec3 lampTint=mix(vec3(.55,.64,.68),vec3(.92,.99,1.02),lampOptic);
+    lampTint+=vec3(.11,.075,.035)*lampCore;
+    diffuseColor.rgb*=mix(vec3(1.),lampTint,lampDetail);`)
+   .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
+    totalEmissiveRadiance *= 1.+lampDetail*(.32*lampCore-.063);`);
+ };
+ material.customProgramCacheKey=()=>'tirana-streetlamp-lens-v1';
+}
+
 // Two reusable close-up kits. All parts share a single metal material.
 // Head coordinates are relative to the existing pole top and bulb centre.
 function lampMetalwork(base:boolean) {
- const positions:number[]=[],normals:number[]=[],colours:number[]=[],indices:number[]=[];
+ const positions:number[]=[],normals:number[]=[],colours:number[]=[],uvs:number[]=[],indices:number[]=[];
  function add(g:T.BufferGeometry,tint:number){
-  const p=g.getAttribute('position'),n=g.getAttribute('normal'),c=new T.Color(tint);
+  const p=g.getAttribute('position'),n=g.getAttribute('normal'),uv=g.getAttribute('uv'),c=new T.Color(tint);
+  g.computeBoundingBox();
+  const size=g.boundingBox!.getSize(new T.Vector3()),center=g.boundingBox!.getCenter(new T.Vector3());
+  const scale=.4+Math.max(size.x,size.y,size.z)/.55;
   const start=positions.length/3;
   for(let i=0;i<p.count;i++){
    positions.push(p.getX(i),p.getY(i),p.getZ(i));
    normals.push(n.getX(i),n.getY(i),n.getZ(i));
+   uvs.push(uv.getX(i)*scale+center.x,uv.getY(i)*scale+center.y);
    const light=.9+n.getY(i)*.1;
    colours.push(c.r*light,c.g*light,c.b*light);
   }
@@ -64,9 +93,13 @@ function lampMetalwork(base:boolean) {
  geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
  geometry.setAttribute('normal',new T.Float32BufferAttribute(normals,3));
  geometry.setAttribute('color',new T.Float32BufferAttribute(colours,3));
+ geometry.setAttribute('uv',new T.Float32BufferAttribute(uvs,2));
  geometry.setIndex(indices);
  return geometry;
 }
+
+import {finishStreetLampPaint} from './streetLampPaintScan';
+import {AerialStreetLights} from './AerialStreetLights';
 
 type Lamp=(typeof LAMPS)[number];
 const crownCapacity=Math.min(24,LAMPS.filter(p=>p.style==='lana-boulevard-crown').length);
@@ -127,6 +160,7 @@ export class UrbanLighting {
  private poles=new T.InstancedMesh(this.unit,this.steel,560);
  private bulbs=new T.InstancedMesh(this.unit,this.bulb,280);
  private trimMetal=new T.MeshStandardMaterial({vertexColors:true,metalness:.5,roughness:.47});
+ private trimScan=finishStreetLampPaint(this.trimMetal);
  private collars=new T.InstancedMesh(lampMetalwork(true),this.trimMetal,32);
  private curvedArms=new T.InstancedMesh(lampMetalwork(false),this.trimMetal,32);
  private crownSteel=new T.MeshStandardMaterial({color:0x9aa5a8,metalness:.68,roughness:.42});
@@ -150,10 +184,12 @@ export class UrbanLighting {
  private lastX=Infinity;private lastZ=Infinity;private lastBattery?:boolean;
  private emitters:Lamp[]=[];
  private heights=new Map<Lamp,number>();
+ private aerial?:AerialStreetLights;
  constructor(blocked?: (x:number,z:number,pad:number)=>boolean){
   this.near=nearbyIndex(blocked?LAMPS.filter(p=>!blocked(p.x,p.z,.15)):LAMPS);
   this.group.name='Tirana:street-and-business-lighting';
   this.group.userData={lampCount:LAMPS.length,placement:'Map nodes first; estimated road lighting retained where not mapped',maxLocalLights:10};
+  finishStreetLampLens(this.bulb);
   this.bulb.userData.environmentLight='street';this.bulb.userData.nightIntensity=3.2;
   this.collars.name='Lamp pedestals';this.curvedArms.name='Curved LED street arms';
   this.collars.receiveShadow=true;this.curvedArms.receiveShadow=true;
@@ -162,6 +198,14 @@ export class UrbanLighting {
   this.shafts.castShadow=true;this.shafts.receiveShadow=true;this.poles.receiveShadow=true;
   for(const light of this.lights){light.userData.environmentLight='street';light.userData.nightIntensity=night.streetIntensity;this.group.add(light);}
   for(const light of this.shopLights){light.userData.environmentLight='business';light.userData.nightIntensity=night.shopIntensity;this.group.add(light);}
+ }
+ enableAerialLampView(asphalt?:T.MeshStandardMaterial){
+  if(this.aerial||this.dead)return;
+  this.aerial=new AerialStreetLights(this.near,groundHeight,asphalt);
+  this.group.add(this.aerial.points);
+ }
+ updateAerialLampView(camera:T.PerspectiveCamera,seconds:number,battery:boolean,environment:{night?:number;daylight?:number;hour?:number},pixelRatio:number){
+  this.aerial?.update(camera,seconds,battery,urbanLightLevel(environment,'street'),pixelRatio);
  }
  private base(p:Lamp){
   const known=this.heights.get(p);
@@ -285,10 +329,11 @@ export class UrbanLighting {
  dispose(){
   if(this.dead)return;
   this.dead=true;
+  this.aerial?.dispose();this.aerial=undefined;
   this.heights.clear();this.emitters.length=0;this.mounted.length=0;this.paving=undefined;
   for(const batch of [this.stems,this.bases,this.closeArms,this.farArms,this.crowns])batch.clear();
   for(const mesh of [this.collars,this.curvedArms,this.shafts,this.poles,this.bulbs,this.crownShafts,this.crownArms,this.crownHeads,this.crownBulbs])mesh.dispose();
-  this.curvedArms.geometry.dispose();this.collars.geometry.dispose();this.trimMetal.dispose();this.crownHeads.geometry.dispose();this.crownSteel.dispose();
+  this.curvedArms.geometry.dispose();this.collars.geometry.dispose();this.trimScan.dispose();this.trimMetal.dispose();this.crownHeads.geometry.dispose();this.crownSteel.dispose();
   this.unit.dispose();this.tapered.dispose();this.steel.dispose();this.bulb.dispose();this.group.removeFromParent();this.group.clear();
  }
 }

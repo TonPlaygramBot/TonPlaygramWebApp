@@ -1,0 +1,23 @@
+.tpg-career{box-sizing:border-box;color:#f0f6fc;min-height:100dvh;overflow:auto;background:linear-gradient(158deg,#1b2d35,#10151d 62%);padding:calc(env(safe-area-inset-top,0px) + 14px) max(16px,env(safe-area-inset-right,0px)) calc(24px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));font-family:system-ui,sans-serif;text-align:left}
+.tpg-career *{box-sizing:border-box}
+.tpg-career-shell{width:min(100%,620px);margin:auto}
+.tpg-career-head{display:grid;gap:8px;margin-bottom:16px}
+.tpg-career-head h1,.tpg-career-card h2,.tpg-career p{margin:0}
+.tpg-career-head h1{font-size:clamp(1.8rem,7vw,2.7rem);line-height:1.1}
+.tpg-career h2{font-size:1.12rem;line-height:1.25}
+.tpg-career p{font-size:.91rem;color:#d4e0e8;line-height:1.45}
+.tpg-career-tag{letter-spacing:.08em;font-weight:700;font-size:.73rem;text-transform:uppercase;color:#99d8c9}
+.tpg-career progress{height:9px;width:100%;accent-color:#79d2b6}
+.tpg-career button{min-height:46px;border:1px solid #81ccb9;border-radius:8px;background:#8cdbc4;color:#142622;font:700 .9rem/1.2 inherit;font-family:inherit;font-size:.9rem;font-weight:700;padding:8px 14px}
+.tpg-career .tpg-career-back{justify-self:start;background:#1e2933;color:#f0f6fc;border-color:#6c8795;margin-bottom:4px}
+.tpg-career button:focus-visible{outline:3px solid #edcd80;outline-offset:3px}
+.tpg-career button:disabled{background:#263641;color:#b0c2ce;border-color:#49606c;cursor:not-allowed}
+.tpg-career-result,.tpg-career-notice{display:grid;gap:8px;padding:12px;margin:0 0 12px!important;border:1px solid #688f83;border-radius:10px;background:#243a3a;color:#edf8f1;font-size:.9rem;line-height:1.35}
+.tpg-career-notice{background:#3d3527;border-color:#bda572;color:#fff0cf!important}
+.tpg-career-missions{display:grid;gap:10px;list-style:none;margin:0;padding:0}
+.tpg-career-card{display:grid;gap:8px;padding:14px;border-radius:13px;border:1px solid #455762;background:#19272f}
+.tpg-career-card.is-next{border-color:#85ccba;background:#213739}
+.tpg-career-card-top{display:flex;justify-content:space-between;align-items:baseline;gap:10px;color:#c6ddd8;font-weight:700}
+.tpg-career-first,.tpg-career-local{color:#b4c7ce;line-height:1.4}
+.tpg-career-local{display:block;margin-top:14px}
+@media(min-width:560px){.tpg-career-card button{justify-self:start}}

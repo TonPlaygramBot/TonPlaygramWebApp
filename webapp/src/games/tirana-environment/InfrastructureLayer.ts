@@ -1,3 +1,4 @@
+import {reviewedBridgePavingFor} from './reviewedBridgePaving.mjs';
 import {bridgeRailSections,lanaBridgeDeck} from './infrastructureCore.mjs';
 import {CHANNEL_LINER_RUN} from './riverShapeCore.mjs';
 import * as T from 'three';
@@ -10,19 +11,37 @@ import {WATER_PATHS, BED_LEVEL} from './riverGeometry';
 import {segmentDistance} from '../tiranastreets/shared/streetLayout.mjs';
 import {PEDESTRIAN_RAILS} from './pedestrianRailData.mjs';
 
+/** Painted public furniture is dielectric; the existing bright zinc-coloured
+ * collars retain a metal response. No geometry, colour or placement change. */
+function pedestrianCoat(){
+  const material=new T.MeshStandardMaterial({vertexColors:true,metalness:.42,roughness:.53});
+  // Existing palette separates collars from the darker blue-green coat.
+  // Work in linear vertex colour; the neutral cutoff never changes the art.
+  const zinc='step(.32,vColor.r)';
+  material.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader
+      .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+        roughnessFactor=mix(.67,.43,${zinc});`)
+      .replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>
+        metalnessFactor=mix(.09,.62,${zinc});`);
+  };
+  material.customProgramCacheKey=()=> 'tirana-pedestrian-paint-zinc-v1';
+  return material;
+}
+
 // Both LODs stop at the source endpoints. The rail heads, narrow pickets
 // and zinc collars share one vertex-colour draw per level.
-function pedestrianPanel(close:boolean) {
+export function pedestrianPanel(close:boolean) {
   const positions:number[]=[],colors:number[]=[];
   const color=new T.Color();
-  const part=(x:number,y:number,w:number,h:number,d:number,paint:number,axis:'x'|'y')=>{
+  const part=(x:number,y:number,w:number,h:number,d:number,paint:number,axis:'x'|'y',capEnds=false)=>{
     color.setHex(paint);
     const box=new T.BoxGeometry(w,h,d).translate(x,y,0);
     const p=box.attributes.position, n=box.attributes.normal, index=box.index!;
     for(let i=0;i<index.count;i++) {
       const k=index.getX(i);
       // Ends concealed in the frame and feet against paving.
-      if(axis==='x'?n.getX(k)!==0:n.getY(k)<0||n.getY(k)>0&&y+h/2<.99)continue;
+      if(!capEnds&&(axis==='x'?n.getX(k)!==0:n.getY(k)<0||n.getY(k)>0&&y+h/2<.99))continue;
       positions.push(p.getX(k),p.getY(k),p.getZ(k));
       const shade=.77+.23*p.getY(k);
       colors.push(color.r*shade,color.g*shade,color.b*shade);
@@ -32,12 +51,28 @@ function pedestrianPanel(close:boolean) {
   for(const x of [-.481,.481]){
     part(x,.5,.038,1,.073,0x344344,'y');
     if(close) {
-      part(x,.121,.037,.091,.096,0x495457,'y');
-      part(x,.91,.037,.026,.088,0xc3a66f,'y');
+      part(x,.121,.037,.091,.096,0x495457,'y',true);
+      part(x,.91,.037,.026,.088,0xc3a66f,'y',true);
     }
   }
   part(0,.214,.94,.043,.048,0x324345,'x');
-  part(0,.961,.946,.064,.077,0x657977,'x');
+  if(close){
+    // The exposed handrail is folded steel: chamfer its four long edges
+    // within the existing envelope. The hidden ends still meet the same posts.
+    const y=.961,w=.946,h=.064,d=.077,b=.006;
+    const profile=[[-h/2,-d/2+b],[-h/2,d/2-b],[-h/2+b,d/2],[h/2-b,d/2],
+      [h/2,d/2-b],[h/2,-d/2+b],[h/2-b,-d/2],[-h/2+b,-d/2]];
+    color.setHex(0x657977);
+    const point=(x:number,p:number[])=>{
+      positions.push(x,y+p[0],p[1]);
+      const shade=.77+.23*(y+p[0]);colors.push(color.r*shade,color.g*shade,color.b*shade);
+    };
+    for(let i=0;i<profile.length;i++){
+      const a=profile[i],b=profile[(i+1)%profile.length];
+      point(-w/2,a);point(w/2,a);point(w/2,b);
+      point(-w/2,a);point(w/2,b);point(-w/2,b);
+    }
+  }else part(0,.961,.946,.064,.077,0x657977,'x');
   if(close)part(0,.82,.94,.028,.044,0x435354,'x');
   const count=close?9:3;
   for(let i=1;i<=count;i++)
@@ -145,7 +180,7 @@ export class InfrastructureLayer {
   private mappedGuards:T.InstancedMesh;
   private guardGeometry:T.BufferGeometry;
   private guardSteel=new T.MeshStandardMaterial({color:0x8a9292,metalness:.55,roughness:.47});
-  private pedestrianSteel=new T.MeshStandardMaterial({vertexColors:true,metalness:.42,roughness:.53});
+  private pedestrianSteel=pedestrianCoat();
   private pedestrianBays:T.Matrix4[]=[];
   private pedestrianMeshes:T.InstancedMesh[]=[];
   private dead=false;private last=-Infinity;private tick=0;
@@ -153,7 +188,9 @@ export class InfrastructureLayer {
   private pendingBridges=false;
   private railBins=new Map<string,RailPiece[]>();
   private railRows=new Map<T.InstancedMesh,readonly RailRow[]>();
-  constructor(private loadAssets=true, private blocked?: (x:number,z:number,pad:number)=>boolean){
+  private reviewedBridgePaving:ReturnType<typeof reviewedBridgePavingFor>;
+  constructor(private loadAssets=true, private blocked?: (x:number,z:number,pad:number)=>boolean, reviewBridgePaving=false){
+    this.reviewedBridgePaving=reviewedBridgePavingFor(WORLD.roads,reviewBridgePaving);
     this.group.name='Tirana:mapped-bridges-and-roadside-ironwork';
     this.surfaces=new EnvironmentMaterials(loadAssets);
     this.marker.name='Lana · recessed bridge markers';
@@ -252,7 +289,8 @@ export class InfrastructureLayer {
       if(r.walk){
         const finish=deck?.surface??('tags' in r?(r.tags as {surface?:string}|undefined)?.surface:undefined);
         const material=finish==='wood'?wood:finish==='concrete'?concrete:finish==='asphalt'?asphalt:paving;
-        box(material,x,.155,z,r.w,.03,length,yaw);
+        const reviewed=this.reviewedBridgePaving(r);
+        box(material,x+(reviewed?.ox??0),.155,z+(reviewed?.oz??0),reviewed?.width??r.w,.03,length,yaw);
       }
       for(const side of [-1,1]){
         if(!r.walk)box(paving,x+nx*side*(r.w/2+.64),.19,z+nz*side*(r.w/2+.64),1.24,.1,length,yaw);

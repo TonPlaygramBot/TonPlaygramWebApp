@@ -5,7 +5,7 @@ import { parse } from '@babel/parser';
 import * as THREE from '../webapp/node_modules/three/build/three.cjs';
 import { PowerSlider } from '../power-slider.js';
 import { deliverOrQueueSnookerShot } from '../webapp/src/pages/Games/snookerShotRelease.js';
-import { resolvePoolRoyalReleasePower } from '../webapp/src/pages/Games/poolRoyaleShotState.js';
+import { resolvePoolRoyalReleasePower, resolveSnookerRoyalShotPowerScale } from '../webapp/src/pages/Games/poolRoyaleShotState.js';
 import { inspectSnookerDirectContact } from '../webapp/src/utils/snookerVisibility.js';
 import {
   cueStrikeDuration, sampleCueStrokeTimeline,
@@ -66,6 +66,7 @@ function rig() {
     balls: [cue],
     cueStick: new THREE.Object3D(),
     resolvePoolRoyalReleasePower,
+    resolveSnookerRoyalShotPowerScale,
     resolvePoolRoyalCueStrike,
     inspectSnookerDirectContact,
     cueStrikeDuration, sampleCueStrokeTimeline,
@@ -404,7 +405,7 @@ test.each([{x:0,y:.75}, {x:0,y:-.75}, {x:.5,y:-.3}])(
     r.context.fire(.7);
     r.advance(120); r.advance(270);
     const expected = resolvePoolRoyalCueStrike({ spin: offset, direction: {x:0,y:1},
-      speed: 100 * (.1 + .9 * .7), radius: r.context.BALL_R });
+      speed: 73.1875, radius: r.context.BALL_R });
     expect(r.cue.vel.x).toBeCloseTo(expected.velocity.x);
     expect(r.cue.vel.y).toBeCloseTo(expected.velocity.y);
     expect(r.cue.omega.toArray()).toEqual([expected.omega.x, expected.omega.y, expected.omega.z]);
@@ -446,7 +447,7 @@ test('close rear ball reduces low offset; rendered/committed cue uses the same r
   expect(r.context.fire(.65)).toBe(true);
   expect(r.context.spinRef.current).toEqual(solved.spin);
   r.advance(270);
-  const expected=resolvePoolRoyalCueStrike({spin:solved.spin,direction:{x:0,y:1},speed:68.5,radius:r.context.BALL_R});
+  const expected=resolvePoolRoyalCueStrike({spin:solved.spin,direction:{x:0,y:1},speed:68.546875,radius:r.context.BALL_R});
   expect(r.cue.vel.y).toBeCloseTo(expected.velocity.y);
   expect(r.cue.omega.x).toBeCloseTo(expected.omega.x);
 });
@@ -466,7 +467,7 @@ test('near cushion reduces draw before release without blocking a reachable stro
   expect(r.context.fire(.65)).toBe(true);
   expect(r.context.spinRef.current).toEqual(solved.spin);
   r.advance(270);
-  const expected = resolvePoolRoyalCueStrike({spin:solved.spin,direction:{x:0,y:1},speed:68.5,radius:r.context.BALL_R});
+  const expected = resolvePoolRoyalCueStrike({spin:solved.spin,direction:{x:0,y:1},speed:68.546875,radius:r.context.BALL_R});
   expect(r.cue.omega.x).toBeCloseTo(expected.omega.x);
   expect(r.context.playCueHit).toHaveBeenCalledTimes(1);
 });

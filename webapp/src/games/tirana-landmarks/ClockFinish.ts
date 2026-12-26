@@ -3,7 +3,7 @@ import type {ModelData} from './nativeModels.mjs';
 
 // Unequal masonry courses on the lower shaft seen from Sheshi Skënderbej.
 // A repeatable tile covers one side so the joints wrap at the corners.
-export function clockStone() {
+export function clockStone(weathered = false) {
   const n = 256, pixels = new Uint8Array(n*n*4);
   let state = 1822;
   const random = () => (state = (Math.imul(state,1664525)+1013904223)>>>0) / 4294967296;
@@ -17,7 +17,19 @@ export function clockStone() {
       for (let y=start; y<end; y++) for (let x=a; x<b; x++) {
         const i = 4*(y*n + (x+shift)%n);
         const joint = x===a || y===start;
-        const value = joint ? 128+random()*39 : tone + (random()-.5)*26 + 5*Math.sin((x-y)*.8);
+        let value = joint ? 128+random()*39 : tone + (random()-.5)*26 + 5*Math.sin((x-y)*.8);
+        if (weathered) {
+          // Schmitz’s portal close-up shows uneven stone with fine pits, and
+          // Lamaj’s full tower shows little tonal contrast between courses.
+          // Keep the exact existing tile footprint and shade the joints softly.
+          const u = (x+shift)%n * Math.PI*2/n, v = y * Math.PI*2/n;
+          const mottling = 8*Math.sin(9*u+3*v) + 5*Math.sin(7*u-11*v) + 4*Math.sin(23*u+7*v);
+          const chip = Math.sin(39*u+15*v)*Math.sin(31*u-27*v);
+          const rounded = x===a+1 || y===start+1;
+          const grain = value - (joint ? 147 : tone);
+          value = (joint ? 157 : rounded ? 198 : 215) + .45*(tone-205)
+            + .65*grain + mottling - (chip > .78 ? 19*chip : 0);
+        }
         pixels[i] = pixels[i+1] = pixels[i+2] = Math.min(255, value);
         pixels[i+3] = 255;
       }

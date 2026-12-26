@@ -1,4 +1,3 @@
-import useGameOrientation from '../../hooks/useGameOrientation.js';
 import { currencyLabel } from '../../utils/currencyDisplay.js';
 import React, {
   Component,
@@ -9,6 +8,7 @@ import React, {
   useState
 } from 'react';
 import * as THREE from 'three';
+import {createPocketGrainPixels} from './poolPocketGrain.js';
 import { royalAimView, royalCameraBlendFromDrag, captureRoyalPlayerView } from './shared/royalCameraControls.ts';
 import { poolRoyalHudLayout, POOL_SPIN_DIAMETER_PX, POOL_AVATAR_SIZE_PX, poolRoyalUiScale, poolRoyalSpinHudBottom } from './poolRoyalHudLayout.js';
 import { PoolRoyalPocketLights } from './shared/poolRoyalPocketLights.ts';
@@ -28,6 +28,8 @@ import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { installTonPlayGramArena } from '../../games/shared/tonPlayGramArena.js';
 import { createArenaFramePacer } from '../../games/shared/arenaFramePacer.js';
+import { native4kFloorLoader } from '../../games/shared/arenaNative4kFloor.mjs';
+import { readCueArenaEntryNativeFloor, saveCueArenaFloorPreference } from '../../utils/cueArenaFloorPreference.mjs';
 import { cueReadout } from '../../games/shared/arenaReadout.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
@@ -81,8 +83,10 @@ import {
   integrateBallRotation,
   syncBallContactShadow
 } from './shared/billiardBallVisuals.js';
+import { createBilliardBallRenderLod } from './shared/billiardBallRenderLod.js';
 import PoolOnlineTournament from '../../games/pool/PoolOnlineTournament.jsx';
 import { refinePoolRoyalPotPlans, poolRoyalAiAimSpread } from './poolRoyalProAi.js';
+import { createPoolGuideSegmentGeometry, updatePoolGuideSegment } from './poolRoyaleGuideBuffers.js';
 import { selectBilliardsAiPlans, createBilliardsPlanCache } from '../../../../lib/billiardsAiSelection.js';
 import { findBilliardsAiEscape } from './shared/billiardsAiEscape.js';
 import { createCueRackDisplay } from '../../utils/createCueRackDisplay.js';
@@ -144,12 +148,14 @@ import {
   buildPoolSuggestionKey,
   shouldApplyPoolSuggestion
 } from './poolRoyaleAimSuggestion.js';
-import { cueStrokeIsClear } from './shared/cueShotClearance.js';
-import { solvePoolRoyaleCue } from './poolRoyaleCueClearance.js';
+import { poolRoyaleStrokeIsClear } from './poolRoyaleCueStrokeClearance.js';
+import { poolRoyaleCueEnvelope, solvePoolRoyaleCue } from './poolRoyaleCueClearance.js';
+import { createPoolRoyaleRailStrokeCheck } from './poolRoyaleRailStrokeMesh.js';
+import { predictPoolRoyaleRebound, selectPoolRoyaleImpactView, framePoolRoyaleRailFollow, measurePoolRoyaleRailContext } from './poolRoyaleBankCamera.js';
 import { advancePoolRoyalCueStroke, POOL_ROYAL_STROKE, referenceCuePull, cueStrikeDuration } from './poolRoyaleCueStrokeTimeline.js';
 import { PoolRoyalShotCamera } from './shared/poolRoyalShotCamera.ts';
 import { clipGuideTravel } from './shared/billiardsGuideGeometry.js';
-import { poolCueGuideResponse } from './poolRoyaleGuideResponse.js';
+import { billiardsPhysicalGuide, createBilliardsGuideMemo } from './billiardsPhysicalGuide.js';
 import { PoolCompetitionMatch } from '../../games/pool/PoolCompetitionMatch.jsx';
 import { PoolMatchHud } from './PoolMatchHud.jsx';
 import { poolCalledBallOptions, positionPocketCallButton, restorePendingBilliardsLayout } from './shared/billiardsPresentationState.js';
@@ -3088,66 +3094,28 @@ const ensurePocketLeatherTextures = (textureId = POCKET_LEATHER_TEXTURE_ID) => {
 const pocketPlasticTextureCache = new Map();
 const pocketPlasticConsumers = new Set();
 
-const createProceduralPocketPlasticTextures = ({
-  size = getRuntimePocketTextureSize(),
-  seed = 1337,
-  repeat = POCKET_PLASTIC_TEXTURE_REPEAT
-} = {}) => {
-  if (typeof document === 'undefined') {
-    return { map: null, normal: null, roughness: null };
+let canonicalPocketGrainTile=null;
+function createProceduralPocketPlasticTextures({size=getRuntimePocketTextureSize(),seed=1337,repeat=POCKET_PLASTIC_TEXTURE_REPEAT}={}) {
+ if(typeof document==='undefined')return {map:null,normal:null,roughness:null};
+ const tileSize=Math.min(512,size),canonical=tileSize===512&&seed===1337;
+ let tile=canonical?canonicalPocketGrainTile:null;
+ if(!tile){
+  const pixels=createPocketGrainPixels(tileSize,seed);
+  tile={};
+  for(const slot of ['map','normal','roughness']){
+   const canvas=document.createElement('canvas');canvas.width=canvas.height=tileSize;
+   const ctx=canvas.getContext('2d');if(!ctx){tile[slot]=null;continue;}
+   const image=ctx.createImageData(tileSize,tileSize);image.data.set(pixels[slot]);ctx.putImageData(image,0,0);
+   tile[slot]=new THREE.CanvasTexture(canvas);
   }
-  let state = seed >>> 0;
-  const rand = () => {
-    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
-    return state / 0xffffffff;
-  };
-  const createTexture = (draw, { isColor = false } = {}) => {
-    const canvas = document.createElement('canvas');
-    canvas.width = size;
-    canvas.height = size;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return null;
-    draw(ctx, size, rand);
-    const tex = new THREE.CanvasTexture(canvas);
-    applyPocketPlasticTextureDefaults(tex, { isColor, repeat });
-    return tex;
-  };
-  const map = createTexture((ctx, texSize, noise) => {
-    const img = ctx.createImageData(texSize, texSize);
-    for (let i = 0; i < img.data.length; i += 4) {
-      const grain = Math.floor(18 + noise() * 26);
-      img.data[i] = grain;
-      img.data[i + 1] = grain;
-      img.data[i + 2] = grain;
-      img.data[i + 3] = 255;
-    }
-    ctx.putImageData(img, 0, 0);
-  }, { isColor: true });
-  const normal = createTexture((ctx, texSize, noise) => {
-    const img = ctx.createImageData(texSize, texSize);
-    for (let i = 0; i < img.data.length; i += 4) {
-      const nx = 128 + Math.floor((noise() - 0.5) * 30);
-      const ny = 128 + Math.floor((noise() - 0.5) * 30);
-      img.data[i] = nx;
-      img.data[i + 1] = ny;
-      img.data[i + 2] = 255;
-      img.data[i + 3] = 255;
-    }
-    ctx.putImageData(img, 0, 0);
-  });
-  const roughness = createTexture((ctx, texSize, noise) => {
-    const img = ctx.createImageData(texSize, texSize);
-    for (let i = 0; i < img.data.length; i += 4) {
-      const r = Math.floor(145 + noise() * 70);
-      img.data[i] = r;
-      img.data[i + 1] = r;
-      img.data[i + 2] = r;
-      img.data[i + 3] = 255;
-    }
-    ctx.putImageData(img, 0, 0);
-  });
-  return { map, normal, roughness };
-};
+  if(canonical&&tile.map&&tile.normal&&tile.roughness)canonicalPocketGrainTile=tile;
+ }
+ return Object.fromEntries(['map','normal','roughness'].map(slot=>{
+  const tex=tile[slot]?.clone()??null;
+  if(tex){tex.userData.poolPocketGrainRepeatScale=size/tileSize;applyPocketPlasticTextureDefaults(tex,{isColor:slot==='map',repeat});}
+  return [slot,tex];
+ }));
+}
 
 const registerPocketPlasticConsumer = (materials = []) => {
   materials.forEach((material) => {
@@ -3164,7 +3132,8 @@ const applyPocketPlasticTextureDefaults = (
   texture.wrapT = THREE.RepeatWrapping;
   const repeatX = repeat?.x ?? POCKET_PLASTIC_TEXTURE_REPEAT.x;
   const repeatY = repeat?.y ?? POCKET_PLASTIC_TEXTURE_REPEAT.y;
-  texture.repeat.set(repeatX, repeatY);
+  const grainScale=texture.userData?.poolPocketGrainRepeatScale??1;
+  texture.repeat.set(repeatX*grainScale, repeatY*grainScale);
   texture.anisotropy = resolveTextureAnisotropy(POCKET_PLASTIC_TEXTURE_ANISOTROPY);
   texture.minFilter = THREE.LinearMipmapLinearFilter;
   texture.magFilter = THREE.LinearFilter;
@@ -3882,7 +3851,7 @@ const POCKET_LINER_OPTIONS = Object.freeze(
   )
 );
 
-function createPocketLinerMaterials(option) {
+function createPocketLinerMaterials(option, { observe = true } = {}) {
   const selection = option ?? POCKET_LINER_OPTIONS[0];
   const textures = ensurePocketPlasticTextures(selection);
   const baseColor = new THREE.Color(selection?.baseColor ?? '#ffffff');
@@ -3921,7 +3890,7 @@ function createPocketLinerMaterials(option) {
   applyPocketPlasticTextureDefaults(rimMaterial.map, { isColor: true });
   applyPocketPlasticTextureDefaults(rimMaterial.normalMap);
   applyPocketPlasticTextureDefaults(rimMaterial.roughnessMap);
-  registerPocketPlasticConsumer([jawMaterial, rimMaterial]);
+  if (observe) registerPocketPlasticConsumer([jawMaterial, rimMaterial]);
   jawMaterial.needsUpdate = true;
   rimMaterial.needsUpdate = true;
   return { jawMaterial, rimMaterial };
@@ -6849,6 +6818,57 @@ function applyRailImpulse(ball, impact) {
   }
 }
 
+function resolvePhysicalLineGuide(cue, direction, prediction, spin, power, breaking, clearance, memo) {
+  if (!cue || clearance?.blocked || (!prediction.targetDir && !prediction.railNormal)) { memo?.clear(); return null; }
+  // With no pull yet, preview an ordinary middle-strength shot; while pulling
+  // use exactly the existing launch-power mapping and geometry-derived spin.
+  const previewPower = power > 1e-6 ? power : .5;
+  const speed = SHOT_BASE_SPEED * (breaking ? SHOT_BREAK_MULTIPLIER : 1) *
+    (SHOT_MIN_FACTOR + SHOT_POWER_RANGE * resolvePoolRoyaleShotPowerScale(previewPower)) * (clearance?.axialContact ? Math.cos(clearance.elevation) : 1);
+  const compute = () => billiardsPhysicalGuide({
+    incoming: direction, spin, speed, distance: prediction.tHit,
+    targetNormal: prediction.targetDir, railNormal: prediction.railNormal,
+    radius: BALL_R, restitution: PHYSICS_PROFILE.restitution, ballFriction: BALL_BALL_FRICTION,
+    cushionRestitution: CUSHION_RESTITUTION, railFriction: RAIL_FRICTION,
+    dt: SPIN_FIXED_DT, slidingFriction: SPIN_KINETIC_FRICTION,
+    rollingFriction: ROLLING_RESISTANCE, gravity: SPIN_GRAVITY, spinDamping: SPIN_ANGULAR_DAMPING,
+    railResponse: state => {
+      // Call the very same rail motor on an isolated temporary ball. The
+      // mapped Snooker motor can already reflect velocity before the impulse.
+      const ball = {
+        pos: prediction.impact.clone().addScaledVector(direction, BALL_R * .0001),
+        vel: new THREE.Vector2(state.velocity.x,state.velocity.y),
+        omega: new THREE.Vector3(state.omega.x,state.omega.y,state.omega.z)
+      };
+      const impact = reflectRails(ball);
+      if (!impact) return null;
+      applyRailImpulse(ball,impact);
+      return {velocity:{x:ball.vel.x,y:ball.vel.y},omega:{x:ball.omega.x,y:ball.omega.y,z:ball.omega.z}};
+    }
+  });
+  // Active authored mappings replace the segment array/table mapping when
+  // their geometry changes. Nonmapped fallback rails are cheap but depend
+  // on more legacy scene variables, so do not memoize that case.
+  if (!memo || (prediction.railNormal && !CUSHION_SEGMENTS[0]?.mapped)) return compute();
+  const key = [
+    cue.id, cue.pos.x, cue.pos.y, direction.x, direction.y,
+    prediction.tHit, prediction.impact.x, prediction.impact.y,
+    prediction.targetBall?.id, prediction.targetBall?.pos.x, prediction.targetBall?.pos.y,
+    prediction.targetDir?.x, prediction.targetDir?.y, prediction.railNormal?.x, prediction.railNormal?.y,
+    spin?.x, spin?.y, power, speed, breaking, clearance?.axialContact, clearance?.elevation,
+    CUSHION_SEGMENTS, SHOWOOD_GEOMETRY, RAIL_LIMIT_X, RAIL_LIMIT_Y, CUSHION_RESTITUTION,
+    SIDE_POCKET_SPAN, CUSHION_CUT_ANGLE, SIDE_POCKET_PHYSICS_CUT_ANGLE
+  ];
+  return memo.read(key, compute);
+}
+
+function physicalCueLine(response, incoming, power) {
+  const dir = new THREE.Vector3(response?.cue?.direction?.x ?? 0,0,response?.cue?.direction?.y ?? 0);
+  const strength = response?.cue?.strength ?? 0;
+  return {dir, direction:dir, length:BALL_R*(5+23*Math.max(0,power))*strength,
+    backwards:dir.x*incoming.x+dir.z*incoming.y<0};
+}
+
 function resolveSwerveAimDir(
   aimDir,
   _spin,
@@ -6903,8 +6923,7 @@ function updatePowerLinePoints(geom, start, end, powerStrength) {
   if (t <= 0.02) return false;
   const fraction = Math.max(POWER_LINE_MIN_FRACTION, t);
   TMP_VEC3_POWER.copy(end).sub(start).multiplyScalar(fraction).add(start);
-  geom.setFromPoints([start, TMP_VEC3_POWER]);
-  geom.computeBoundingSphere();
+  updatePoolGuideSegment(geom, start, TMP_VEC3_POWER);
   return true;
 }
 
@@ -6945,22 +6964,6 @@ function resolveTargetSpinDeflection(
   return dir;
 }
 
-function resolveCueFollowPreview({ cueDir, aimDir, spin, powerStrength, cuePowerStrength, ballImpact = false }) {
-  const transfer = powerStrength > 1e-5 ? cuePowerStrength / powerStrength : (cueDir ? 1 : 0);
-  const response = poolCueGuideResponse({
-    incoming: { x: aimDir.x, y: aimDir.z },
-    tangent: cueDir ? { x: cueDir.x, y: cueDir.z } : null,
-    transfer,
-    spinY: normalizeSpinInput(spin)?.y ?? 0,
-    ballImpact
-  });
-  const dir = new THREE.Vector3(response.direction.x, 0, response.direction.y);
-  return {
-    dir,
-    length: response.strength > 1e-5 ? BALL_R * (5 + 23 * Math.max(0, powerStrength)) * response.strength : 0,
-    backwards: dir.dot(aimDir) < 0
-  };
-}
 
 function clipPoolGuideEnd(start, direction, maxDistance, balls, ignoreIds) {
   const mapped = CUSHION_SEGMENTS[0]?.mapped;
@@ -10599,6 +10602,8 @@ export function Table3D(
     const mesh = new THREE.Mesh(chalkGeometry, createChalkMaterials());
     const chalkRestHeight = slot.height ?? chalkHeight;
     const chalkRestY = railsTopY + CHALK_RAIL_SURFACE_LIFT + chalkRestHeight / 2;
+    // Keep rotated chalk seated at its actual height on every rail nudge.
+    slot.basePosition.y = chalkRestY;
     mesh.position
       .copy(slot.basePosition)
       .addScaledVector(slot.tangent, slot.defaultOffset ?? 0);
@@ -11436,10 +11441,15 @@ function applyPoolRoyaleShowoodPocketJawMaterial(mat, option, finishInfo = null)
   const linerId = option?.pocketLinerId || DEFAULT_POCKET_LINER_OPTION_ID;
   const linerOption = POCKET_LINER_OPTIONS.find((entry) => entry.id === linerId) ||
     POCKET_LINER_OPTIONS[0];
-  const liners = createPocketLinerMaterials(linerOption);
-  const source = liners?.jawMaterial || finishInfo?.materials?.pocketJaw;
-  copyPoolRoyaleMaterialLook(mat, source);
-  mat.needsUpdate = true;
+  const liners = createPocketLinerMaterials(linerOption, { observe: false });
+  try {
+    const source = liners?.jawMaterial || finishInfo?.materials?.pocketJaw;
+    copyPoolRoyaleMaterialLook(mat, source);
+    mat.needsUpdate = true;
+  } finally {
+    liners.jawMaterial.dispose();
+    liners.rimMaterial.dispose();
+  }
 }
 
 function classifyPoolRoyaleShowoodReferencePart(child, material) {
@@ -13426,6 +13436,8 @@ function mountPoolRoyaleExternalTableModel({
       if (
         !visible &&
         (
+          // Rail chalk is a play accessory, not a replaceable table surface.
+          object.userData?.isChalk ||
           (
             object.userData?.externalTableBrandPlateKeepVisible &&
             (!externalTableModelForMount?.useOriginalLayoutSurfaces ||
@@ -13513,6 +13525,9 @@ function mountPoolRoyaleExternalTableModel({
         })
       : null;
   table.userData.externalTable = externalTable;
+  if (externalTable?.group && table.userData.showoodMapped) {
+    table.userData.railMeshIsClear = createPoolRoyaleRailStrokeCheck(table, externalTable.group, BALL_CENTER_Y - BALL_R);
+  }
   parent.add(table);
 
   const baulkZ = baulkLineZ;
@@ -14451,6 +14466,10 @@ function PoolRoyaleGame({
     }
     return DEFAULT_FRAME_RATE_ID;
   });
+  // A graphics change controls existing rendering immediately; native floor
+  // admission is captured per visit, even if the existing renderer rebuilds.
+  const [entryNative4kFloor] = useState(() => readCueArenaEntryNativeFloor('pool', frameRateId));
+  const [floorPreferenceSaved, setFloorPreferenceSaved] = useState(null);
   const [broadcastSystemId, setBroadcastSystemId] = useState(() => DEFAULT_BROADCAST_SYSTEM_ID);
   const [autoReplayEnabled, setAutoReplayEnabled] = useState(() => {
     if (typeof window !== 'undefined') {
@@ -15475,12 +15494,6 @@ function PoolRoyaleGame({
     }
   }, [isTopDownView, isRailOverheadView]);
 
-  useEffect(() => {
-    if (!isPortrait && isTopDownView) {
-      setIsTopDownView(false);
-      setIsRailOverheadView(false);
-    }
-  }, [isPortrait, isTopDownView]);
   const [activeChalkIndex, setActiveChalkIndex] = useState(null);
   const activeChalkIndexRef = useRef(null);
   const chalkAssistEnabledRef = useRef(false);
@@ -18965,8 +18978,6 @@ const shotPowerRef = useRef(0);
     }
   }, [hud.inHand, replayActive]);
 
-  useGameOrientation('portrait');
-
   useEffect(() => {
     const host = mountRef.current;
     if (!host) return;
@@ -19031,6 +19042,7 @@ const shotPowerRef = useRef(0);
       scene.add(world);
       worldRef.current = world;
       let worldScaleFactor = WORLD_SCALE * (tableSizeRef.current?.scale ?? 1);
+      let railFollowTableContext = null;
       let cue;
       let clothMat;
       let cushionMat;
@@ -19074,7 +19086,9 @@ const shotPowerRef = useRef(0);
           preShotTopViewLockRef.current = topViewLockedRef.current;
           shotCameraHoldTimeoutRef.current = window.setTimeout(() => {
             shotCameraHoldTimeoutRef.current = null;
-            if (!shooting) return;
+            // Rail-first shots already own their overhead framing from the
+            // leather impact. Do not replace that target halfway to the object ball.
+            if (!shooting || shotPrediction?.rebound) return;
             topViewRef.current = true;
             topViewLockedRef.current = true;
             enterTopView(true, { variant: 'rail' });
@@ -19483,6 +19497,8 @@ const shotPowerRef = useRef(0);
           activeVariantRef.current?.id === 'albanian61', replayPlaybackRef.current,
           isTraining && trainingModeRef.current === 'solo'),
         game: 'Pool Royale',
+        floorPreset: entryNative4kFloor ? 'uhd120' : frameQualityRef.current.id,
+        native4kFloor: entryNative4kFloor ? native4kFloorLoader(renderer) : undefined,
         radius: roomDepth / 2,
         unitsPerMetre: (TABLE_Y - floorY) / 0.78,
         tableSize: [TABLE.W, TABLE.H],
@@ -19712,6 +19728,11 @@ const shotPowerRef = useRef(0);
           new THREE.Vector3(playerOffsetRef.current, ORBIT_FOCUS_BASE_Y, 0);
 
         activeRenderCameraRef.current = camera;
+        const aiSpectatorCamera = camera.clone();
+        let aiSpectatorWasRendered = false;
+        // Input rays track the view actually displayed until the base frame returns.
+        const getDisplayedInputCamera = () =>
+          aiSpectatorWasRendered ? aiSpectatorCamera : (activeRenderCameraRef.current ?? camera);
 
         const ensureOrbitFocus = () => {
           const store = orbitFocusRef.current;
@@ -20242,6 +20263,34 @@ const shotPowerRef = useRef(0);
             ? THREE.MathUtils.lerp(fovA ?? fovB, fovB ?? fovA, alpha)
             : fallbackFov;
           return { position: resolvedPosition, target: resolvedTarget, fov: resolvedFov, minTargetY };
+        };
+
+        const resolveRailBankFollow = (rebound, railCamera) => {
+          if (!shooting || !rebound?.broadcastActive || rebound.keepFullTable || rebound.targetId == null) return null;
+          const scale = Number.isFinite(worldScaleFactor) ? worldScaleFactor : WORLD_SCALE;
+          const railSide = railOverheadSideRef.current;
+          if (rebound.broadcastScale !== scale || rebound.broadcastSide !== railSide) {
+            if (!railCamera) return null;
+            rebound.broadcastAnchor = railCamera;
+            rebound.broadcastScale = scale;
+            rebound.broadcastSide = railSide;
+          }
+          const anchor = rebound.broadcastAnchor;
+          if (!anchor) return null;
+          const targetId = firstHit ?? rebound.targetId;
+          if (rebound.followTargetId !== targetId) {
+            rebound.followTargetId = targetId;
+            rebound.followTargetPosition = null;
+          }
+          const liveTarget = balls.find(ball => ball.active && ball.id === targetId);
+          if (liveTarget?.pos) rebound.followTargetPosition = liveTarget.pos.clone();
+          return framePoolRoyaleRailFollow(rebound.points, {
+            anchor, aspect: camera.aspect, radius: BALL_R,
+            scale,
+            cuePoint: cue?.active ? cue.pos : null,
+            targetPoint: rebound.followTargetPosition, contact: firstHit != null,
+            tableContext: railFollowTableContext ?? []
+          });
         };
 
         const updateCamera = () => {
@@ -21052,7 +21101,7 @@ const shotPowerRef = useRef(0);
           const minTargetY = Math.max(baseSurfaceWorldY, BALL_CENTER_Y * scale);
           let overheadApplied = false;
           if (overheadVariant === 'rail') {
-            const overheadCamera = resolveRailOverheadReplayCamera({
+            const railCamera = resolveRailOverheadReplayCamera({
               focusOverride: topFocusTarget,
               minTargetY,
               preferredRail:
@@ -21060,6 +21109,8 @@ const shotPowerRef = useRef(0);
                   ? railOverheadSideRef.current
                   : null
             });
+            const bankCamera = resolveRailBankFollow(shotPrediction?.rebound, railCamera);
+            const overheadCamera = bankCamera ?? railCamera;
             if (overheadCamera?.position) {
               const resolvedTarget = overheadCamera.target ?? topFocusTarget;
               camera.up.set(0, 1, 0);
@@ -21076,10 +21127,10 @@ const shotPowerRef = useRef(0);
               broadcastArgs.targetWorld = resolvedTarget.clone();
               broadcastArgs.orbitWorld = overheadCamera.position.clone();
               broadcastArgs.preferredRail = railOverheadSideRef.current;
-              if (broadcastCamerasRef.current) {
+              if (!bankCamera && broadcastCamerasRef.current) {
                 broadcastCamerasRef.current.defaultFocusWorld = resolvedTarget.clone();
               }
-              broadcastArgs.lerp = 0.12;
+              broadcastArgs.lerp = bankCamera ? 0 : 0.12;
               overheadApplied = true;
             }
           }
@@ -21877,6 +21928,7 @@ const shotPowerRef = useRef(0);
         const dom = renderer.domElement;
         dom.style.touchAction = 'none';
         const balls = [];
+        const ballRenderLod = createBilliardBallRenderLod(BALL_GEOMETRY, BALL_R);
         let project;
         let replayTrail;
 
@@ -21909,7 +21961,9 @@ const shotPowerRef = useRef(0);
           const targetSnapshot = lastCameraTargetRef.current
             ? lastCameraTargetRef.current.clone()
             : broadcastCamerasRef.current?.defaultFocusWorld?.clone?.() ?? null;
-          const railSnapshot = resolveRailOverheadReplayCamera({
+          const bankSnapshot = topViewRef.current && overheadBroadcastVariantRef.current === 'rail'
+            ? resolveRailBankFollow(shotPrediction?.rebound, null) : null;
+          const railSnapshot = bankSnapshot ?? resolveRailOverheadReplayCamera({
             focusOverride: targetSnapshot,
             minTargetY,
             preferredRail: railOverheadSideRef.current
@@ -21917,7 +21971,7 @@ const shotPowerRef = useRef(0);
           const cameraMode =
             pocketCameraStateRef.current && activeShotView?.mode === 'pocket'
               ? `pocket:${activeShotView?.anchorId ?? activeShotView?.pocketId ?? 'active'}`
-              : 'broadcast';
+              : bankSnapshot ? 'bank-broadcast' : 'broadcast';
           const resolvedPosition = railSnapshot?.position?.clone?.() ?? null;
           const resolvedTarget = railSnapshot?.target?.clone?.() ?? targetSnapshot;
           const resolvedFov = Number.isFinite(railSnapshot?.fov)
@@ -22967,8 +23021,8 @@ const shotPowerRef = useRef(0);
           if (!options.previewOnly && result) {
             spinRef.current = result.spin;
             const constrained = result.blocked || result.limited;
-            spinLegalityRef.current = { blocked: constrained, reason: result.blocked ? 'No clear cue stroke' : constrained ? 'Spin limited by obstruction' : '' };
-            if (updateUi) updateSpinDotPosition(result.spin, constrained);
+            spinLegalityRef.current = { blocked: constrained || result.axialContact, reason: result.blocked ? 'No clear cue stroke' : result.raisedContact ? 'Cue contact raised to clear obstruction' : constrained ? 'Spin limited by obstruction' : '' };
+            if (updateUi) updateSpinDotPosition(result.contactIndicator ?? result.spin, constrained || result.axialContact);
             spinAppliedRef.current = { ...result.spin, magnitude: Math.hypot(result.spin.x, result.spin.y), mode: 'standard' };
           }
           return result;
@@ -23005,7 +23059,7 @@ const shotPowerRef = useRef(0);
           const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
           const ny = -(((clientY - rect.top) / rect.height) * 2 - 1);
           pointer.set(nx, ny);
-          const currentCamera = activeRenderCameraRef.current ?? camera;
+          const currentCamera = getDisplayedInputCamera();
           ray.setFromCamera(pointer, currentCamera);
           const intersects = ray.intersectObjects(meshes, true);
           if (intersects.length === 0) return false;
@@ -23508,8 +23562,9 @@ const shotPowerRef = useRef(0);
             });
           }
         }
-        if (changed) {
+        if (changed || railFollowTableContext === null) {
           world.updateMatrixWorld(true);
+          railFollowTableContext = measurePoolRoyaleRailContext(table, nextScale);
         }
         return changed;
       };
@@ -23662,19 +23717,13 @@ const shotPowerRef = useRef(0);
         depthTest: false,
         depthWrite: false
       });
-      const aimGeom = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(),
-        new THREE.Vector3()
-      ]);
+      const aimGeom = createPoolGuideSegmentGeometry();
       const aim = new THREE.Line(aimGeom, aimMat);
       aim.visible = false;
       aim.renderOrder = 8;
       aim.frustumCulled = false;
       table.add(aim);
-      const aimPowerGeom = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(),
-        new THREE.Vector3()
-      ]);
+      const aimPowerGeom = createPoolGuideSegmentGeometry();
       const aimPower = new THREE.Line(
         aimPowerGeom,
         new THREE.LineBasicMaterial({
@@ -23690,10 +23739,7 @@ const shotPowerRef = useRef(0);
       aimPower.renderOrder = 8;
       aimPower.frustumCulled = false;
       table.add(aimPower);
-      const cueAfterGeom = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(),
-        new THREE.Vector3()
-      ]);
+      const cueAfterGeom = createPoolGuideSegmentGeometry(true);
       const cueAfter = new THREE.Line(
         cueAfterGeom,
         new THREE.LineBasicMaterial({
@@ -23709,10 +23755,7 @@ const shotPowerRef = useRef(0);
       cueAfter.renderOrder = 8;
       cueAfter.frustumCulled = false;
       table.add(cueAfter);
-      const cueAfterPowerGeom = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(),
-        new THREE.Vector3()
-      ]);
+      const cueAfterPowerGeom = createPoolGuideSegmentGeometry();
       const cueAfterPower = new THREE.Line(
         cueAfterPowerGeom,
         new THREE.LineBasicMaterial({
@@ -23728,10 +23771,7 @@ const shotPowerRef = useRef(0);
       cueAfterPower.renderOrder = 8;
       cueAfterPower.frustumCulled = false;
       table.add(cueAfterPower);
-      const tickGeom = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(),
-        new THREE.Vector3()
-      ]);
+      const tickGeom = createPoolGuideSegmentGeometry();
       const tick = new THREE.Line(
         tickGeom,
         new THREE.LineBasicMaterial({
@@ -23746,10 +23786,7 @@ const shotPowerRef = useRef(0);
       tick.frustumCulled = false;
       table.add(tick);
 
-      const targetGeom = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(),
-        new THREE.Vector3()
-      ]);
+      const targetGeom = createPoolGuideSegmentGeometry(true);
       const target = new THREE.Line(
         targetGeom,
         new THREE.LineBasicMaterial({
@@ -23765,10 +23802,7 @@ const shotPowerRef = useRef(0);
       target.renderOrder = 8;
       target.frustumCulled = false;
       table.add(target);
-      const targetPowerGeom = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(),
-        new THREE.Vector3()
-      ]);
+      const targetPowerGeom = createPoolGuideSegmentGeometry();
       const targetPower = new THREE.Line(
         targetPowerGeom,
         new THREE.LineBasicMaterial({
@@ -23872,6 +23906,9 @@ const shotPowerRef = useRef(0);
       // thin side already faces the cue ball so no extra rotation
       cueStick.visible = false;
       table.add(cueStick);
+      // An AI spectator view is render-only. Never mutate the player's orbit,
+      // the camera used by input projections, or the saved replay camera.
+      const aiSpectatorButt = new THREE.Vector3();
       const { shadow: cueShadow, sync: syncCueShadow } = createBilliardCueShadow(
         cueStick, cueTipLocal, cueButtLocal, BALL_R, BALL_SHADOW_Y, PLAY_W, PLAY_H
       );
@@ -24011,7 +24048,7 @@ const shotPowerRef = useRef(0);
         const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
         const ny = -(((clientY - rect.top) / rect.height) * 2 - 1);
         pointer.set(nx, ny);
-        const currentCamera = activeRenderCameraRef.current ?? camera;
+        const currentCamera = getDisplayedInputCamera();
         ray.setFromCamera(pointer, currentCamera);
         const intersects = ray.intersectObjects(racks, true);
         if (intersects.length === 0) return false;
@@ -24045,7 +24082,7 @@ const shotPowerRef = useRef(0);
         const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
         const ny = -(((clientY - rect.top) / rect.height) * 2 - 1);
         pointer.set(nx, ny);
-        const currentCamera = activeRenderCameraRef.current ?? camera;
+        const currentCamera = getDisplayedInputCamera();
         ray.setFromCamera(pointer, currentCamera);
         const groups = cueOptionGroupsRef.current;
         if (!Array.isArray(groups) || groups.length === 0) return true;
@@ -24089,7 +24126,7 @@ const shotPowerRef = useRef(0);
       project = (event) => projectPointerToBallPlane(
         { clientX: event.clientX ?? event.touches?.[0]?.clientX,
           clientY: event.clientY ?? event.touches?.[0]?.clientY },
-        dom.getBoundingClientRect(), activeRenderCameraRef.current ?? camera,
+        dom.getBoundingClientRect(), getDisplayedInputCamera(),
         cue?.mesh?.parent ?? table, BALL_CENTER_Y
       );
 
@@ -24128,7 +24165,7 @@ const shotPowerRef = useRef(0);
         const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
         const ny = -(((clientY - rect.top) / rect.height) * 2 - 1);
         pointer.set(nx, ny);
-        const currentCamera = activeRenderCameraRef.current ?? camera;
+        const currentCamera = getDisplayedInputCamera();
         ray.setFromCamera(pointer, currentCamera);
         const ballsList =
           ballsRef.current?.length > 0 ? ballsRef.current : balls;
@@ -24498,7 +24535,7 @@ const shotPowerRef = useRef(0);
         const { clientX, clientY } = event;
         const rect = dom.getBoundingClientRect();
         const centre = cue.mesh.getWorldPosition(new THREE.Vector3())
-          .project(activeRenderCameraRef.current ?? camera);
+          .project(getDisplayedInputCamera());
         const dx = rect.left + (centre.x + 1) * rect.width / 2 - clientX;
         const dy = rect.top + (1 - centre.y) * rect.height / 2 - clientY;
         // Keep the icon beside the ball. Tapping elsewhere on the cloth puts
@@ -24756,6 +24793,13 @@ const shotPowerRef = useRef(0);
         if (!payload || payload.applied) return;
         payload.applied = true;
         humanShotCamera.markImpact(performance.now());
+        // Match the opening break's authored short-rail broadcast at cue
+        // impact, before the cue ball can bounce into a nearby object ball.
+        const impactView = selectPoolRoyaleImpactView(shotPrediction?.rebound, replayPlaybackRef.current);
+        if (impactView === 'rail' && !isPoolRoyalBreak(frameRef.current ?? null)) {
+          shotPrediction.rebound.broadcastActive = true;
+        }
+        if (impactView) enterTopView(true, { variant: impactView });
         const {
           base,
           aimDir,
@@ -24768,7 +24812,7 @@ const shotPowerRef = useRef(0);
           clearPlayerSpin = true
         } = payload;
         const launchSpeed = base?.length?.() ??
-          SHOT_BASE_SPEED * (SHOT_MIN_FACTOR + SHOT_POWER_RANGE * clampedPower);
+          SHOT_BASE_SPEED * (SHOT_MIN_FACTOR + SHOT_POWER_RANGE * resolvePoolRoyaleShotPowerScale(clampedPower));
         const strike = resolvePoolRoyalCueStrike({
           spin: physicsSpin,
           direction: aimDir,
@@ -24824,7 +24868,11 @@ const shotPowerRef = useRef(0);
             boxes: solidBoxes, clothY: BALL_CENTER_Y - BALL_R,
             radius: BALL_R, tipRadius: CUE_TIP_RADIUS, buttRadius: BALL_R * (0.036 / 0.0525),
             length: cueTipLocal.distanceTo(cueButtLocal), baseElevation: buttTilt,
-            maxElevation: Math.PI / 6
+            maxElevation: Math.PI / 6,
+            // The measured Showood playing surface lets us validate the full
+            // near-rail sweep. Other table models keep their existing solver.
+            railBridgeElevation: table.userData.railMeshIsClear ? Math.PI / 3 : undefined,
+            railMeshIsClear: table.userData.railMeshIsClear
           });
           if (cueClearanceCache.size >= 8) cueClearanceCache.delete(cueClearanceCache.keys().next().value);
           cueClearanceCache.set(key, { boxes: solidBoxes, result });
@@ -24833,6 +24881,7 @@ const shotPowerRef = useRef(0);
 
         function posePoolCue(result, pull = result?.pose?.pull) {
           if (!result || result.blocked) return false;
+          cueStick.userData.railPrecisionStroke = result.railPrecision === true;
           // YXZ tilts along the cue's own heading at every camera azimuth.
           const { tip, back } = result.pose;
           const behind = new THREE.Vector3(back.x - tip.x, back.y - tip.y, back.z - tip.z).normalize();
@@ -24842,6 +24891,7 @@ const shotPowerRef = useRef(0);
           return true;
         }
 
+        const railCullCache = { key: null, clear: false };
         // Older clients and replays can supply their original cue transforms.
         // Keep their ball/result data; hide an intersecting stick visually.
         function hideIntersectingCue() {
@@ -24851,14 +24901,26 @@ const shotPowerRef = useRef(0);
           const ballsList = (ballsRef.current?.length > 0 ? ballsRef.current : balls)
             .filter(b => b?.active && b !== cue && b.id !== cue.id && b.pos)
             .map(b => ({ x: b.pos.x, y: BALL_CENTER_Y, z: b.pos.y, radius: BALL_R }));
-          if (!cueStrokeIsClear({ tip, back }, {
+          const pose = { tip, back };
+          const obstacles = {
             balls: ballsList, boxes: table.userData.cueSolidBoxes ?? [],
             clothY: BALL_CENTER_Y - BALL_R,
-            tipRadius: CUE_TIP_RADIUS, buttRadius: BALL_R * (0.036 / 0.0525)
-          })) {
-            cueStick.visible = false;
-            syncCueShadow();
+            tipRadius: CUE_TIP_RADIUS, buttRadius: BALL_R * (0.036 / 0.0525),
+            profile: poolRoyaleCueEnvelope(BALL_R, CUE_TIP_RADIUS, BALL_R * (0.036 / 0.0525))
+          };
+          if (poolRoyaleStrokeIsClear(pose, obstacles)) return;
+          if (cueStick.userData.railPrecisionStroke && !replayPlaybackRef.current &&
+              !remoteShotActiveRef.current && table.userData.railMeshIsClear &&
+              poolRoyaleStrokeIsClear(pose, { ...obstacles, boxes: [] })) {
+            const poseKey = [tip.x, tip.y, tip.z, back.x, back.y, back.z].join(',');
+            if (railCullCache.key !== poseKey) {
+              railCullCache.key = poseKey;
+              railCullCache.clear = table.userData.railMeshIsClear(pose, obstacles.profile);
+            }
+            if (railCullCache.clear) return;
           }
+          cueStick.visible = false;
+          syncCueShadow();
         }
 
       // Fire (slider triggers on release)
@@ -24868,11 +24930,11 @@ const shotPowerRef = useRef(0);
           committedPower: committedPowerOverride, currentPower: powerRef.current,
           minPower: MIN_SHOT_POWER_TO_FIRE
         });
-        if (clampedPower === null) return;
+        if (clampedPower === null) return false;
         const currentHud = hudRef.current;
         const frameSnapshot = frameRef.current ?? frameState;
-        if (currentHud?.inHand && inHandDrag.active) return;
-        if (frameSnapshot?.meta?.state?.pushOutPending) return;
+        if (currentHud?.inHand && inHandDrag.active) return false;
+        if (frameSnapshot?.meta?.state?.pushOutPending) return false;
         const fullTableHandPlacement =
           allowFullTableInHand() && Boolean(frameSnapshot?.meta?.state?.ballInHand);
         const inHandPlacementActive = Boolean(
@@ -24885,7 +24947,7 @@ const shotPowerRef = useRef(0);
           currentHud?.over ||
           replayPlaybackRef.current
         )
-          return;
+          return false;
         const aimDir = aimDirRef.current.clone();
         if (aimDir.lengthSq() < 1e-6) aimDir.set(0, 1);
         else aimDir.normalize();
@@ -24895,7 +24957,7 @@ const shotPowerRef = useRef(0);
         if (!shotClearance || shotClearance.blocked) {
           if (!isAiStroke) {
             showRuleToast('Cue blocked. Change aim or try a higher contact point.');
-            return;
+            return false;
           }
           // An automated player may change line; never silently rotate a human shot.
           const alternate = aimDir.clone();
@@ -24912,7 +24974,7 @@ const shotPowerRef = useRef(0);
               }
             }
           }
-          if (!shotClearance || shotClearance.blocked) return;
+          if (!shotClearance || shotClearance.blocked) return false;
         }
         const appliedSpin = shotClearance.spin;
         if (breakRollStateRef.current !== 'done') {
@@ -24944,6 +25006,7 @@ const shotPowerRef = useRef(0);
           toggleChalkAssist(null);
         }
         const shotStartTime = performance.now();
+        const playerSelectedTopView = topViewLockedRef.current && overheadBroadcastVariantRef.current === 'top';
         // Alignment below changes the orbit, lens and look target. Freeze the
         // selected view first so releasing power cannot stand the player up.
         characterShotShooterRef.current = frameSnapshot?.activePlayer === 'B' ? 'B' : 'A';
@@ -25056,6 +25119,8 @@ const shotPowerRef = useRef(0);
         const isLongShot = predictedTravel > LONG_SHOT_DISTANCE;
         const replayTags = new Set();
         if (isLongShot) replayTags.add('long');
+        const rebound = predictPoolRoyaleRebound(prediction, cue, balls, calcTarget, BALL_R);
+        if (rebound) rebound.keepFullTable = playerSelectedTopView;
         shotPrediction = {
           ballId: prediction.targetBall?.id ?? null,
           dir: prediction.targetDir ? prediction.targetDir.clone() : null,
@@ -25065,6 +25130,7 @@ const shotPowerRef = useRef(0);
           railNormal: prediction.railNormal
             ? prediction.railNormal.clone()
             : null,
+          rebound,
           travel: predictedTravel,
           longShot: isLongShot,
           targetInitialPos: prediction.targetBall
@@ -25102,7 +25168,8 @@ const shotPowerRef = useRef(0);
           const isBreakShot = isPoolRoyalBreak(frameStateCurrent);
           const shotPowerScale = resolvePoolRoyaleShotPowerScale(clampedPower);
           const powerScale = SHOT_MIN_FACTOR + SHOT_POWER_RANGE * shotPowerScale;
-          const speedBase = SHOT_BASE_SPEED * (isBreakShot ? SHOT_BREAK_MULTIPLIER : 1);
+          const bridgeHorizontal = shotClearance.axialContact ? Math.cos(shotClearance.elevation) : 1;
+          const speedBase = SHOT_BASE_SPEED * (isBreakShot ? SHOT_BREAK_MULTIPLIER : 1) * bridgeHorizontal;
           const base = shotAimDir
             .clone()
             .multiplyScalar(speedBase * powerScale);
@@ -25230,7 +25297,10 @@ const shotPowerRef = useRef(0);
             : orbitSnapshot
               ? { orbitSnapshot }
               : null;
-          const actionView = allowLongShotCameraSwitch
+          // A rail-first shot already has a dedicated, impact-timed camera.
+          // Do not schedule the legacy action view, which outranks top-view in
+          // updateCamera and would otherwise render the wrong pose.
+          const actionView = allowLongShotCameraSwitch && !rebound
             ? makeActionCameraView(
                 cue,
                 shotPrediction.ballId,
@@ -25256,7 +25326,6 @@ const shotPowerRef = useRef(0);
           if (shouldForceImmediateRailOverhead) {
             queuedPocketView = null;
             suspendedActionView = actionView ?? null;
-            enterTopView(true, { variant: 'rail' });
           }
           const earlyPocketView =
             !prioritizeRailOverheadCut &&
@@ -25479,6 +25548,7 @@ const shotPowerRef = useRef(0);
               updateCamera();
             }
           }
+          return true;
         };
         let aiThinkingHandle = null;
         const planKey = (plan) =>
@@ -28143,11 +28213,13 @@ const shotPowerRef = useRef(0);
   const liveFrames = createArenaFramePacer();
   let lastLiveSyncSentAt = 0;
   let lastLiveAimSentAt = 0;
+  const physicalGuideMemo = createBilliardsGuideMemo();
   const step = (now) => {
     if (disposed) return;
     try {
       const playback = replayPlaybackRef.current;
         if (playback) {
+          physicalGuideMemo.clear();
           const frameTiming = frameTimingRef.current;
           const targetReplayFrameTime =
             frameTiming && Number.isFinite(frameTiming.targetMs)
@@ -28214,7 +28286,8 @@ const shotPowerRef = useRef(0);
             }
             const frameCamera = updateCamera();
             hideIntersectingCue();
-            renderer.render(scene, frameCamera ?? camera);
+            ballRenderLod.render(renderer, scene, frameCamera ?? camera, balls);
+            aiSpectatorWasRendered = false;
             const finished = elapsed >= duration || elapsed - duration >= REPLAY_TIMEOUT_GRACE_MS;
             if (finished) {
               finishReplayPlayback(playback);
@@ -28433,6 +28506,7 @@ const shotPowerRef = useRef(0);
           currentHud?.turn === 1 &&
           remoteAimFresh;
 
+        if (!canShowCue) physicalGuideMemo.clear();
         sidePocketAimRef.current = false;
         if (canShowCue && (isPlayerTurn || previewingAiShot || aiCueViewActive)) {
           const baseAimDir = new THREE.Vector3(aimDir.x, 0, aimDir.y);
@@ -28454,11 +28528,10 @@ const shotPowerRef = useRef(0);
             swerveActive,
             liftStrength
           );
-          const { impact, targetDir, cueDir, targetBall, railNormal } = calcTarget(
-            cue,
-            guideAimDir2D,
-            balls
-          );
+          const guidePrediction = calcTarget(cue, guideAimDir2D, balls);
+          const { impact, targetDir, cueDir, targetBall, railNormal } = guidePrediction;
+          const physicalGuide = resolvePhysicalLineGuide(cue, guideAimDir2D, guidePrediction,
+            physicsSpin, powerStrength, isPoolRoyalBreak(frameRef.current ?? null), liveClearance, physicalGuideMemo);
           if (isPlayerTurn && !shooting) {
             const pocket = resolveLikelyPocketIntent({ ball: targetBall, direction: targetDir })?.pocketId ?? null;
             const ballId = targetBall?.id ?? null;
@@ -28502,8 +28575,7 @@ const shotPowerRef = useRef(0);
             swerveActive,
             liftStrength
           );
-          aimGeom.setFromPoints(aimPoints);
-          aimGeom.computeBoundingSphere();
+          updatePoolGuideSegment(aimGeom, aimPoints[0], aimPoints[1]);
           aim.visible = true;
           const powerColor = resolvePowerLineColor(powerStrength);
           aimPower.material.color.copy(powerColor);
@@ -28581,11 +28653,10 @@ const shotPowerRef = useRef(0);
           const primaryColor = aimingWrong ? 0xff5c66 : 0xf1fff9;
           aim.material.color.set(primaryColor);
           aim.material.opacity = 0.55 + 0.35 * powerStrength;
-          tickGeom.setFromPoints([
+          updatePoolGuideSegment(tickGeom,
             end.clone().add(perp.clone().multiplyScalar(AIM_TICK_HALF_LENGTH)),
             end.clone().add(perp.clone().multiplyScalar(-AIM_TICK_HALF_LENGTH))
-          ]);
-          tickGeom.computeBoundingSphere();
+          );
           tick.visible = true;
           if (lookModeRef.current) {
             const lookFocus = targetBall
@@ -28595,22 +28666,10 @@ const shotPowerRef = useRef(0);
           } else {
             aimFocusRef.current = null;
           }
-          const cueFollowDir = cueDir
-            ? new THREE.Vector3(cueDir.x, 0, cueDir.y).normalize()
-            : null;
-          const cueFollowPreview = resolveCueFollowPreview({
-            cueDir: cueFollowDir,
-            aimDir: dir,
-            spin: aimPreviewSpin,
-            powerStrength,
-            cuePowerStrength,
-            ballImpact: Boolean(targetBall),
-            liftStrength
-          });
+          const cueFollowPreview = physicalCueLine(physicalGuide, guideAimDir2D, powerStrength);
           const cueFollowLength = cueFollowPreview.length ?? 0;
           const followEnd = clipPoolGuideEnd(end, cueFollowPreview.dir, cueFollowLength, balls, [cue.id, targetBall?.id]);
-          cueAfterGeom.setFromPoints([end, followEnd]);
-          cueAfterGeom.computeBoundingSphere();
+          updatePoolGuideSegment(cueAfterGeom, end, followEnd);
           cueAfter.visible = cueFollowLength > 1e-5 && end.distanceToSquared(followEnd) > 1e-8;
           cueAfterPower.material.color.copy(resolvePowerLineColor(cuePowerStrength));
           cueAfterPower.material.opacity = 0.35 + 0.45 * cuePowerStrength;
@@ -28623,7 +28682,6 @@ const shotPowerRef = useRef(0);
           const cueBackwards = cueFollowPreview.backwards;
           cueAfter.material.color.setHex(cueBackwards ? 0xff3b3b : 0x7ce7ff);
           cueAfter.material.opacity = 0.35 + 0.35 * cuePowerStrength;
-          cueAfter.computeLineDistances();
           if (impactRingEnabled && targetBall) {
             impactRing.visible = true;
             impactRing.position.set(end.x, tableSurfaceY + 0.002, end.z);
@@ -28746,9 +28804,9 @@ const shotPowerRef = useRef(0);
           }
           updateChalkVisibility(visibleChalkIndex);
           cueStick.visible = poseVisible;
-          if (targetDir && targetBall) {
+          if (physicalGuide?.object?.strength > 1e-5 && targetDir && targetBall) {
             const travelScale = BALL_R * (14 + targetPowerStrength * 22);
-            const rawTargetDir = new THREE.Vector3(targetDir.x, 0, targetDir.y);
+            const rawTargetDir = new THREE.Vector3(physicalGuide.object.direction.x, 0, physicalGuide.object.direction.y);
             const tDir =
               rawTargetDir.lengthSq() > 1e-8 ? rawTargetDir.normalize() : dir.clone();
             const targetStart = new THREE.Vector3(
@@ -28758,8 +28816,7 @@ const shotPowerRef = useRef(0);
             );
             const distanceScale = travelScale;
             const tEnd = clipPoolGuideEnd(targetStart, tDir, distanceScale, balls, [cue.id, targetBall.id]);
-            targetGeom.setFromPoints([targetStart, tEnd]);
-            targetGeom.computeBoundingSphere();
+            updatePoolGuideSegment(targetGeom, targetStart, tEnd);
             target.material.color.setHex(0xffd166);
             target.material.opacity = 0.65 + 0.3 * targetPowerStrength;
             target.visible = true;
@@ -28771,15 +28828,13 @@ const shotPowerRef = useRef(0);
               tEnd,
               targetPowerStrength
             );
-            target.computeLineDistances();
-          } else if (railNormal && cueDir) {
+          } else if (railNormal && cueDir && physicalGuide?.cue?.strength > 1e-5) {
             const bounceDir = cueFollowPreview?.dir
               ? cueFollowPreview.dir.clone().normalize()
               : new THREE.Vector3(cueDir.x, 0, cueDir.y).normalize();
             const bounceLength = BALL_R * (12 + powerStrength * 18);
             const bounceEnd = clipPoolGuideEnd(end, bounceDir, bounceLength, balls, [cue.id]);
-            targetGeom.setFromPoints([end, bounceEnd]);
-            targetGeom.computeBoundingSphere();
+            updatePoolGuideSegment(targetGeom, end, bounceEnd);
             target.material.color.setHex(0x7ce7ff);
             target.material.opacity = 0.35 + 0.25 * powerStrength;
             target.visible = true;
@@ -28791,17 +28846,28 @@ const shotPowerRef = useRef(0);
               bounceEnd,
               powerStrength
             );
-            target.computeLineDistances();
           } else {
             const fallbackLength = Math.max(BALL_R * 10, BALL_R * (7 + powerStrength * 8));
             const fallbackEnd = end.clone().add(dir.clone().multiplyScalar(fallbackLength));
-            targetGeom.setFromPoints([end, fallbackEnd]);
-            targetGeom.computeBoundingSphere();
+            updatePoolGuideSegment(targetGeom, end, fallbackEnd);
             target.material.color.setHex(0x9fd8ff);
             target.material.opacity = 0.35 + 0.22 * powerStrength;
             target.visible = false;
             targetPower.visible = false;
-            target.computeLineDistances();
+          }
+          if (!poseVisible) {
+            // A white aim guide and impact ring advertise a playable stroke.
+            // Keep the spin obstruction readout but remove the misleading guide.
+            aim.visible = false;
+            aimPower.visible = false;
+            tick.visible = false;
+            impactRing.visible = false;
+            target.visible = false;
+            targetPower.visible = false;
+            cueAfter.visible = false;
+            cueAfterPower.visible = false;
+            if (precisionArea) precisionArea.visible = false;
+            shouldSlowAim = false;
           }
         } else if (showingRemoteAim) {
           aimFocusRef.current = null;
@@ -28830,11 +28896,8 @@ const shotPowerRef = useRef(0);
             powerStrength,
             remoteSwerveActive
           );
-          const { impact, targetDir, cueDir, targetBall, railNormal } = calcTarget(
-            cue,
-            guideAimDir2D,
-            balls
-          );
+          const guidePrediction = calcTarget(cue, guideAimDir2D, balls);
+          const { impact, targetDir, cueDir, targetBall, railNormal } = guidePrediction;
           const impactDir =
             targetDir && (targetDir.x || targetDir.y)
               ? TMP_VEC3_IMPACT.set(targetDir.x, 0, targetDir.y)
@@ -28855,6 +28918,12 @@ const shotPowerRef = useRef(0);
           let end = new THREE.Vector3(impact.x, BALL_CENTER_Y, impact.y);
           const remoteGuideDir3 = new THREE.Vector3(guideAimDir2D.x, 0, guideAimDir2D.y);
           const remoteGuideDir = remoteGuideDir3.lengthSq() > 1e-8 ? remoteGuideDir3.normalize() : baseDir.clone();
+          const maxPull = CUE_PULL_BASE;
+          const desiredPull = computePullTargetFromPower(powerStrength, maxPull);
+          const remoteClearance = applySpinConstraints(remoteGuideDir, false,
+            { spin: remoteAimState?.spin, pull: desiredPull, previewOnly: true });
+          const physicalGuide = resolvePhysicalLineGuide(cue, guideAimDir2D, guidePrediction,
+            mapSpinForPhysics(remoteClearance?.spin ?? remoteSpinNormalized), powerStrength, isPoolRoyalBreak(frameRef.current ?? null), remoteClearance, physicalGuideMemo);
           const perp = new THREE.Vector3(-remoteGuideDir.z, 0, remoteGuideDir.x);
           if (perp.lengthSq() > 1e-8) perp.normalize();
           if (start.distanceTo(end) < 1e-4) {
@@ -28871,8 +28940,7 @@ const shotPowerRef = useRef(0);
             powerStrength,
             remoteSwerveActive
           );
-          aimGeom.setFromPoints(aimPoints);
-          aimGeom.computeBoundingSphere();
+          updatePoolGuideSegment(aimGeom, aimPoints[0], aimPoints[1]);
           aim.material.color.set(0x7ce7ff);
           aim.material.opacity = 0.55 + 0.35 * powerStrength;
           aim.visible = true;
@@ -28885,28 +28953,15 @@ const shotPowerRef = useRef(0);
             end,
             powerStrength
           );
-          tickGeom.setFromPoints([
+          updatePoolGuideSegment(tickGeom,
             end.clone().add(perp.clone().multiplyScalar(AIM_TICK_HALF_LENGTH)),
             end.clone().add(perp.clone().multiplyScalar(-AIM_TICK_HALF_LENGTH))
-          ]);
-          tickGeom.computeBoundingSphere();
+          );
           tick.visible = true;
-          const cueFollowDir = cueDir
-            ? new THREE.Vector3(cueDir.x, 0, cueDir.y).normalize()
-            : null;
-          const cueFollowPreview = resolveCueFollowPreview({
-            cueDir: cueFollowDir,
-            aimDir: remoteGuideDir,
-            spin: aimPreviewSpin,
-            powerStrength,
-            cuePowerStrength,
-            ballImpact: Boolean(targetBall),
-            liftStrength: 0
-          });
+          const cueFollowPreview = physicalCueLine(physicalGuide, guideAimDir2D, powerStrength);
           const cueFollowLength = cueFollowPreview.length ?? 0;
           const followEnd = clipPoolGuideEnd(end, cueFollowPreview.dir, cueFollowLength, balls, [cue.id, targetBall?.id]);
-          cueAfterGeom.setFromPoints([end, followEnd]);
-          cueAfterGeom.computeBoundingSphere();
+          updatePoolGuideSegment(cueAfterGeom, end, followEnd);
           cueAfter.visible = cueFollowLength > 1e-5 && end.distanceToSquared(followEnd) > 1e-8;
           cueAfterPower.material.color.copy(resolvePowerLineColor(cuePowerStrength));
           cueAfterPower.material.opacity = 0.35 + 0.45 * cuePowerStrength;
@@ -28919,23 +28974,18 @@ const shotPowerRef = useRef(0);
           const cueBackwards = cueFollowPreview.backwards;
           cueAfter.material.color.setHex(cueBackwards ? 0xff3b3b : 0x7ce7ff);
           cueAfter.material.opacity = 0.35 + 0.35 * cuePowerStrength;
-          cueAfter.computeLineDistances();
           impactRing.visible = false;
-          const maxPull = CUE_PULL_BASE;
-          const desiredPull = computePullTargetFromPower(powerStrength, maxPull);
           computeCuePull(desiredPull, maxPull, {
             smoothingOverride: resolveCueStrokeProfile(
               cueStrokeAnimationStyleRef.current ?? DEFAULT_CUE_STROKE_STYLE,
               powerStrength
             ).pullSmoothing
           });
-          const remoteClearance = applySpinConstraints(remoteGuideDir, false,
-            { spin: remoteAimState?.spin, pull: desiredPull, previewOnly: true });
           cueStick.visible = posePoolCue(remoteClearance);
           updateChalkVisibility(null);
-          if (targetDir && targetBall) {
+          if (physicalGuide?.object?.strength > 1e-5 && targetDir && targetBall) {
             const travelScale = BALL_R * (14 + targetPowerStrength * 22);
-            const rawTargetDir = new THREE.Vector3(targetDir.x, 0, targetDir.y);
+            const rawTargetDir = new THREE.Vector3(physicalGuide.object.direction.x, 0, physicalGuide.object.direction.y);
             const tDir =
               rawTargetDir.lengthSq() > 1e-8 ? rawTargetDir.normalize() : baseDir.clone();
             const targetStart = new THREE.Vector3(
@@ -28945,8 +28995,7 @@ const shotPowerRef = useRef(0);
             );
             const distanceScale = travelScale;
             const tEnd = clipPoolGuideEnd(targetStart, tDir, distanceScale, balls, [cue.id, targetBall.id]);
-            targetGeom.setFromPoints([targetStart, tEnd]);
-            targetGeom.computeBoundingSphere();
+            updatePoolGuideSegment(targetGeom, targetStart, tEnd);
             target.material.color.setHex(0xffd166);
             target.material.opacity = 0.65 + 0.3 * targetPowerStrength;
             target.visible = true;
@@ -28958,15 +29007,13 @@ const shotPowerRef = useRef(0);
               tEnd,
               targetPowerStrength
             );
-            target.computeLineDistances();
-          } else if (railNormal && cueDir) {
+          } else if (railNormal && cueDir && physicalGuide?.cue?.strength > 1e-5) {
             const bounceDir = cueFollowPreview?.dir
               ? cueFollowPreview.dir.clone().normalize()
               : new THREE.Vector3(cueDir.x, 0, cueDir.y).normalize();
             const bounceLength = BALL_R * (12 + powerStrength * 18);
             const bounceEnd = clipPoolGuideEnd(end, bounceDir, bounceLength, balls, [cue.id]);
-            targetGeom.setFromPoints([end, bounceEnd]);
-            targetGeom.computeBoundingSphere();
+            updatePoolGuideSegment(targetGeom, end, bounceEnd);
             target.material.color.setHex(0x7ce7ff);
             target.material.opacity = 0.35 + 0.25 * powerStrength;
             target.visible = true;
@@ -28978,19 +29025,20 @@ const shotPowerRef = useRef(0);
               bounceEnd,
               powerStrength
             );
-            target.computeLineDistances();
           } else {
             const fallbackLength = Math.max(BALL_R * 10, BALL_R * (7 + powerStrength * 8));
             const fallbackEnd = end
               .clone()
               .add(remoteGuideDir.clone().multiplyScalar(fallbackLength));
-            targetGeom.setFromPoints([end, fallbackEnd]);
-            targetGeom.computeBoundingSphere();
+            updatePoolGuideSegment(targetGeom, end, fallbackEnd);
             target.material.color.setHex(0x9fd8ff);
             target.material.opacity = 0.35 + 0.22 * powerStrength;
             target.visible = false;
             targetPower.visible = false;
-            target.computeLineDistances();
+          }
+          if (!cueStick.visible) {
+            aim.visible = aimPower.visible = tick.visible = impactRing.visible = false;
+            cueAfter.visible = cueAfterPower.visible = target.visible = targetPower.visible = false;
           }
         } else if (canShowCue && activeAiPlan && !previewingAiShot) {
           aim.visible = false;
@@ -29128,7 +29176,7 @@ const shotPowerRef = useRef(0);
                   activeShotView.activationTravel = 0;
                 }
                 queuedPocketView = null;
-                enterTopView(true, { variant: 'rail' });
+                if (!shotPrediction?.rebound) enterTopView(true, { variant: 'rail' });
               }
             }
             if (railImpact) {
@@ -30274,9 +30322,53 @@ const shotPowerRef = useRef(0);
             });
           }
           // Physics, input and room updates keep their own cadence.
-          if (liveFrames.take(now, frameTiming?.targetMs) !== null) {
+          const spectatorAllowed = () =>
+            isAiTurn && aiOpponentEnabled && !isOnlineMatch &&
+            hudRef.current?.turn === 1 && !hudRef.current?.over &&
+            cueStick.visible && !replayPlaybackRef.current &&
+            !activeShotView && !pocketCameraStateRef.current &&
+            !topViewRef.current && !lookModeRef.current &&
+            !cueGalleryStateRef.current?.active && !inHandPlacementModeRef.current &&
+            !callPocketOpenRef.current;
+          if (liveFrames.take(now, frameTiming?.targetMs) !== null ||
+              (aiSpectatorWasRendered && !spectatorAllowed())) {
             hideIntersectingCue();
-            renderer.render(scene, frameCamera ?? camera);
+            // Final render-time clearance can veto a pose after the aim guide
+            // was generated. Never advertise a locally unavailable stroke.
+            if (canShowCue && isPlayerTurn && !shooting && !cueAnimating && !cueStick.visible) {
+              aim.visible = false;
+              aimPower.visible = false;
+              tick.visible = false;
+              impactRing.visible = false;
+              target.visible = false;
+              targetPower.visible = false;
+              cueAfter.visible = false;
+              cueAfterPower.visible = false;
+              if (chalkAreaRef.current) chalkAreaRef.current.visible = false;
+            }
+            const baseFrameCamera = frameCamera ?? camera;
+            let renderCamera = baseFrameCamera;
+            if (spectatorAllowed()) {
+              aiSpectatorButt.copy(cueButtLocal).applyQuaternion(cueStick.quaternion).add(cueStick.position);
+              const rail = resolveRailOverheadReplayCamera({
+                focusOverride: broadcastCamerasRef.current?.defaultFocusWorld,
+                minTargetY: Math.max(baseSurfaceWorldY, BALL_CENTER_Y * worldScaleFactor),
+                preferredRail: aiSpectatorButt.z >= 0 ? 'front' : 'back'
+              });
+              if (rail?.position && rail.target) {
+                aiSpectatorCamera.copy(baseFrameCamera, false);
+                aiSpectatorCamera.up.set(0, 1, 0);
+                aiSpectatorCamera.position.copy(rail.position);
+                aiSpectatorCamera.fov = rail.fov;
+                aiSpectatorCamera.zoom = 1;
+                aiSpectatorCamera.lookAt(rail.target);
+                aiSpectatorCamera.updateProjectionMatrix();
+                aiSpectatorCamera.updateMatrixWorld(true);
+                renderCamera = aiSpectatorCamera;
+              }
+            }
+            ballRenderLod.render(renderer, scene, renderCamera, balls);
+            aiSpectatorWasRendered = renderCamera === aiSpectatorCamera;
             const errorState = renderLoopErrorRef.current;
             if (errorState.count > 0 || errorState.lastAt > 0) {
               errorState.count = 0;
@@ -30509,6 +30601,7 @@ const shotPowerRef = useRef(0);
         breakDiceAnchorsRef.current = null;
         rollBreakDie3DRef.current = async () => 1;
         sceneRef.current = null;
+        ballRenderLod.dispose();
         renderer.dispose();
         rendererRef.current = null;
       };
@@ -30563,13 +30656,14 @@ const shotPowerRef = useRef(0);
       },
       onCommit: (value) => {
         const committedPower = clampPower(value / 100, 0);
-        shotPowerRef.current = committedPower;
-        powerRef.current = committedPower;
-        fireRef.current?.(committedPower);
+        const accepted = fireRef.current?.(committedPower) === true;
         requestAnimationFrame(() => {
           slider.set(slider.min, { animate: true });
           applyPower(0);
         });
+        // The shared slider otherwise animates and haptically confirms a rejected
+        // release. Leave the selected aim/spin intact for an immediate retry.
+        return accepted;
       }
     });
     sliderInstanceRef.current = slider;
@@ -30578,7 +30672,7 @@ const shotPowerRef = useRef(0);
       sliderInstanceRef.current = null;
       slider.destroy();
     };
-  }, [applySliderLock, applyPower, captureCueStickAnchor, clampPower, showPowerSlider]);
+  }, [applySliderLock, applyPower, captureCueStickAnchor, clampPower, showPowerSlider, isPortrait]);
   useEffect(() => {
     if (shotActive || hud.over || hud.turn !== 0) return;
     const slider = sliderInstanceRef.current;
@@ -30904,6 +30998,12 @@ const shotPowerRef = useRef(0);
   const hideAvatarHudForShot = !isOnlineMatch && (pocketCameraActive || replayActive);
   const controlLayout = poolRoyalHudLayout({ uiScale, portrait: isPortrait,
     bottom: poolRoyalSpinHudBottom(portraitViewport, chromeUiLiftPx) });
+  if (!isPortrait) {
+    const safeRight = 'env(safe-area-inset-right, 0px)';
+    controlLayout.spin.right = `calc(${controlLayout.spin.right}px + ${safeRight})`;
+    controlLayout.avatars.right = `calc(${controlLayout.avatars.right}px + ${safeRight})`;
+    controlLayout.avatars.left = 'calc(8px + env(safe-area-inset-left, 0px))';
+  }
   const avatarStyle = { width: POOL_AVATAR_SIZE_PX, height: POOL_AVATAR_SIZE_PX };
   const avatarSizeClass = 'h-10 w-10';
   const nameWidthClass = usePortraitHudLayout ? 'max-w-[10.5rem]' : 'max-w-[13rem]';
@@ -31761,6 +31861,11 @@ const shotPowerRef = useRef(0);
                   Match the Murlan Royale quality presets for identical FPS and clarity choices.
                 </p>
                 <p className="mt-1 text-[0.7rem] text-white/60">
+                  {floorPreferenceSaved === false
+                    ? 'Graphics updated. Your device could not save floor detail for the next visit.'
+                    : 'Select Ultra for native 4K floor detail on your next visit, on supported devices.'}
+                </p>
+                <p className="mt-1 text-[0.7rem] text-white/60">
                   The graphics preset controls the cloth, balls, table finish and HUD scale.
                 </p>
                 <div className="mt-2 grid gap-2">
@@ -31770,7 +31875,10 @@ const shotPowerRef = useRef(0);
                       <button
                         key={option.id}
                         type="button"
-                        onClick={() => setFrameRateId(option.id)}
+                        onClick={() => {
+                          setFloorPreferenceSaved(saveCueArenaFloorPreference('pool', option.id));
+                          setFrameRateId(option.id);
+                        }}
                         aria-pressed={active}
                         className={`w-full rounded-2xl border px-4 py-2 text-left transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 ${
                           active
@@ -32223,6 +32331,8 @@ const shotPowerRef = useRef(0);
 
         <div
           ref={leftControlsRef}
+          inert={(replayActive || shotBroadcastActive) ? '' : undefined}
+          aria-hidden={(replayActive || shotBroadcastActive) ? true : undefined}
           className={`pointer-events-none absolute z-50 flex flex-col gap-2.5 ${(replayActive || shotBroadcastActive) ? 'opacity-0' : 'opacity-100'} transition-opacity duration-200`}
         style={{
           left: `${rightHudShiftPx}px`,
@@ -32271,7 +32381,6 @@ const shotPowerRef = useRef(0);
             type="button"
             aria-pressed={isTopDownView && !isRailOverheadView}
             onClick={() => {
-              if (!isPortrait) return;
               setIsRailOverheadView(false);
               setIsTopDownView(true);
             }}
@@ -32288,7 +32397,6 @@ const shotPowerRef = useRef(0);
             type="button"
             aria-pressed={isTopDownView && isRailOverheadView}
             onClick={() => {
-              if (!isPortrait) return;
               const isActiveRailView = isTopDownView && isRailOverheadView;
               setIsRailOverheadView(true);
               setIsTopDownView(true);
@@ -32625,7 +32733,7 @@ const shotPowerRef = useRef(0);
       {/* Power Slider */}
       {showPowerSlider && !replayActive && (
         <div
-          className="absolute right-3 top-[56%] -translate-y-1/2"
+          className="pool-royale-power-shell absolute right-3 top-[56%] -translate-y-1/2"
           data-ai-taking-shot={aiTakingShot ? 'true' : 'false'}
           data-player-turn={isPlayerTurn ? 'true' : 'false'}
         >

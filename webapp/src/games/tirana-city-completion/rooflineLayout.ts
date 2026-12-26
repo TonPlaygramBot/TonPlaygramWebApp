@@ -1,7 +1,7 @@
 import {buildingGround} from '../tirana-east/terrainCore.mjs';
 import {housingProfile} from '../tirana-east/housingCore.mjs';
 import {facadeEdges} from '../tirana-city-source/sourceCore.mjs';
-import {windowRows} from '../tirana-neighbourhood/buildingAppearance';
+import {ordinaryRoofTint,windowRows} from '../tirana-neighbourhood/buildingAppearance';
 import {lowRiseFinish,type Building} from '../tirana-neighbourhood/lowRiseFacade';
 import {streetLevelFit} from '../tirana-neighbourhood/upperWallFinish';
 import {regionalWindowBayDimensions} from '../tirana-neighbourhood/wallWindows.mjs';
@@ -15,7 +15,7 @@ type House=Building & {
 type Point={x:number;z:number};
 export type Mount=Point & {yaw:number;y:number;width:number;height:number;tint:number;depth?:number};
 export type Sill=Mount & {design:0|1};
-export type RoofEdge=Mount & {profile:0|1;pipe?:Mount;shades:Mount[];sills:Sill[]};
+export type RoofEdge=Mount & {profile:0|1;ordinarySurface?:boolean;pipe?:Mount;shades:Mount[];sills:Sill[]};
 const iron=[0x323333,0x39524e,0x54423a,0x374757];
 const bloom=[0xe83c40,0xdb455f,0xf0d4c1,0xff785e];
 const clay=[0xcc714f,0xbd5532,0xca734c,0xb26855];
@@ -31,6 +31,8 @@ export function rooflineLayout(b:House,door?:Point,blocked?:Ribbon) {
     !b.tags||Object.keys(b.tags).some(k=>k.startsWith('roof:'))||housingProfile(b))return edges;
   const rows=windowRows(b);
   if(!lowRiseFinish(b,rows)||!streetLevelFit(b))return edges;
+  // Reuse the existing strict anonymous flat-roof gate for material only.
+  const ordinarySurface=ordinaryRoofTint(b)!==null;
   const seed=hash(String(b.id)),mixed=Math.imul(seed^(seed>>>16),0x85ebca6b)>>>0;
   const profile=mixed&1?1:0, tint=(profile?cornice:clay)[(mixed>>>7)&3];
   const datum=buildingGround(b),y=datum+b.h;
@@ -51,7 +53,7 @@ export function rooflineLayout(b:House,door?:Point,blocked?:Ribbon) {
       if(cut)continue;
     }
     const {x,z,yaw}=e;
-    const edge:RoofEdge={x,y,z,yaw,width:e.length-.055,height:1,tint,profile,shades:[],sills:[]};
+    const edge:RoofEdge={x,y,z,yaw,width:e.length-.055,height:1,tint,profile,ordinarySurface,shades:[],sills:[]};
     const shift=(u:number)=>({x:e.a[0]+e.ux*u,z:e.a[1]+e.uz*u});
     const away=(p:Point,r:number)=>!door||Math.hypot(p.x-door.x,p.z-door.z)>=1.59+r;
     // Connect a downpipe to one end of selected gutters. It occupies the

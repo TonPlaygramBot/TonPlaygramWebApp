@@ -232,3 +232,20 @@ test('the exposed chip under the fingers finishes on top of each grouped Texas w
     assert.equal(completed.reduce((sum, value) => sum + value, 0), amount);
   }
 });
+
+test('showdown follows the actual leading chip and settles once on a dropped-frame deadline', t => {
+  const { scene, factory, start, at, completed, options } = fixture(t);
+  let track;
+  factory.animateTransfer(145, {
+    ...options, startAt: at, pauseDuration: 0, toMidDuration: .32, toEndDuration: .42,
+    onTrack: point => { track = point; }
+  });
+  assert.ok(scene.children.some(chip => chip.position === track));
+  const initial = track.clone();
+  factory.update(.001, at + 245);
+  assert.ok(track.distanceTo(initial) > .05);
+  factory.update(.001, at + 1300);
+  factory.update(.001, at + 1400);
+  assert.equal(scene.children.length, 0);
+  assert.equal(completed.reduce((sum, value) => sum + value, 0), 145);
+});

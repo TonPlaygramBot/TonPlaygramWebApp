@@ -28,32 +28,82 @@ export function wallFinish(style:StoneStyle){
   const width=256,height=128, pixels=new Uint8Array(width*height*4);
   const stone=style==='stone', concrete=style==='concrete';
   const course=stone ? 16 : concrete ? 48 : 12;
-  // Eight whole bricks across the tile. The half-block shift must land
-  // on a texel, otherwise every second course loses all vertical joints.
-  const block=stone ? 54 : concrete ? 128 : width/8;
-  const hash=(x:number,y:number)=>((Math.imul(x+71,374761393)^Math.imul(y+49,668265263))>>>8)/16777216;
+  // Integral repeats prevent a broken joint along the horizontal tile seam.
+  const block=stone ? 64 : concrete ? 128 : width/8;
+  const wrap=(n:number,period:number)=>(n%period+period)%period;
+  const hash=(x:number,y:number,period=256)=>{
+    let n=Math.imul(wrap(x,period)+71,374761393)^Math.imul(y+49,668265263);
+    n=Math.imul(n^(n>>>13),1274126177);
+    return ((n^(n>>>16))>>>0)/4294967296;
+  };
+  const noise=(x:number,y:number,period:number)=>{
+    const px=x*period/width,py=y*period/width,ix=Math.floor(px),iy=Math.floor(py);
+    const a=px-ix,b=py-iy,u=a*a*(3-2*a),v=b*b*(3-2*b);
+    const top=hash(ix,iy,period)*(1-u)+hash(ix+1,iy,period)*u;
+    const bottom=hash(ix,iy+1,period)*(1-u)+hash(ix+1,iy+1,period)*u;
+    return top*(1-v)+bottom*v;
+  };
+  // A scene creates each finish lazily, so precompute the periodic
+  // course edges and rain streak strengths once per column. Reuse the
+  // existing broad/grain/fine samples inside the pixel loop.
+  const edges=stone ? Array.from({length:Math.ceil(height/course)+3},(_,i)=>{
+    const r=i-1;
+    return Float32Array.from({length:width},(_,x)=>{
+      const knot=x/16,k=Math.floor(knot),t=knot-k;
+      return r*course+2.9*(T.MathUtils.lerp(hash(k,r+91,16),hash(k+1,r+91,16),t)-.5);
+    });
+  }) : undefined;
+  const wet=stone ? Float32Array.from({length:width},(_,x)=>8+8*noise(x,17,8)+5*noise(x,34,24)) : undefined;
+  const streaks=stone ? Float32Array.from({length:width},(_,x)=>Math.max(0,(noise(x,93,48)-.62)*2.1)) : undefined;
   for(let y=0;y<height;y++)for(let x=0;x<width;x++){
-    const row=Math.floor(y/course);
-    const u=x+(row%2)*block/2+(stone ? Math.floor(15*hash(row,49)) : 0);
-    const col=Math.floor(u/block), dx=u%block, dy=y%course;
-    const mottling=.016*Math.sin(x*.113+y*.52)+.013*Math.cos(x*.39-y*.25);
-    let value=.89+mottling+.095*(hash(x,y)-.5);
+    const broad=noise(x,y,8),grain=noise(x,y,32),fine=hash(x,y);
+    // Each dry-stone course has separately dressed, slightly angular
+    // edges. Linear interpolation at fixed periodic knots avoids a
+    // repeating sine wave while retaining the horizontal atlas seam.
+    let row=Math.floor(y/course),dy=y%course;
+    if(edges) {
+      let lo=edges[row+1][x],hi=edges[row+2][x];
+      if(y<lo){row--;hi=lo;lo=edges[row+1][x];}
+      else if(y>=hi){row++;lo=hi;hi=edges[row+2][x];}
+      dy=course*T.MathUtils.clamp((y-lo)/(hi-lo),0,1);
+    }
+    const cutX=stone ? x+2.1*(grain-.5)+.9*(broad-.5) : x;
+    const u=cutX+(row%2)*block/2+(stone ? Math.floor(15*hash(row,49)) : 0);
+    const col=Math.floor(u/block), dx=wrap(u,block);
+    const mottling=(broad-.5)*.085+(grain-.5)*.07;
+    let value=.89+mottling+.065*(fine-.5);
     if(y<96){
-      value+=(hash(col,row)-.5)*(stone ? .23 : .065);
-      const joint=dx===0||dy===0;
-      if(joint)value*=concrete ? .82 : stone ? .6 : .74;
-      else if(dy===1||dx===1)value+=.065;
+      value+=(hash(col,row,width/block)-.5)*(stone ? .19 : concrete ? .028 : .055);
+      const joint=Math.min(dx,block-dx,dy,course-dy);
+      const mortar=1-T.MathUtils.smoothstep(joint,0,1.35);
+      const shoulder=T.MathUtils.smoothstep(joint,.8,1.6)*(1-T.MathUtils.smoothstep(joint,2.1,3.5));
+      value*=1-(concrete ? .14 : stone ? .34 : .24)*mortar;
+      value+=.043*shoulder;
+      if(stone) {
+        // Uneven mineral grain and shallow pores only on the exposed
+        // stone face, never painted across the mortar. Keep the same map
+        // and bump sampler so the weathering adds no rendering resources.
+        const face=T.MathUtils.smoothstep(joint,1.2,3.1);
+        const mineral=(broad-.5)*.055+(grain-.5)*.038;
+        const pits=Math.max(0,fine-.86)*.24;
+        value+=(mineral-pits)*face;
+      }
       if(concrete && Math.hypot(Math.min(dx,block-dx)-12,Math.min(dy,course-dy)-10)<1.8)value*=.65;
-      // Porous sections wick up moisture to different heights. Thin runnels
-      // under the coping and a rough darker foot keep the centre legible.
-      const damp=11+4*Math.sin(x*Math.PI/32)+3*Math.cos(x*Math.PI/8)+2*hash(x,y);
-      const run=Math.max(0,Math.cos(x*Math.PI/16)+.25*Math.sin(x*Math.PI/4)-.81);
+      // Existing weathering height kept; coherent damp and roughness instead of pixel stripes.
+      const damp=wet ? wet[x] : 11+4*Math.sin(x*Math.PI/32)+3*Math.cos(x*Math.PI/8)+2*broad;
+      const run=streaks ? streaks[x]*(.45+.55*broad) :
+        Math.max(0,Math.cos(x*Math.PI/16)+.25*Math.sin(x*Math.PI/4)-.81);
       value*=1-.18*(1-T.MathUtils.smoothstep(y,damp-5,damp+4))
                 -.28*run*T.MathUtils.smoothstep(y,58,95);
       value*=.78+.22*T.MathUtils.smoothstep(Math.min(y,95-y),0,13);
+    } else if(stone) {
+      // Dressed coping carries small pinholes and subdued mineral flecks,
+      // distinct from the rough wall face but still matte and understated.
+      value+=.035*(broad-.5)+.022*(grain-.5);
+      value-=.018*T.MathUtils.smoothstep(fine,.89,.98);
     }
     const i=4*(y*width+x);
-    pixels[i]=pixels[i+1]=pixels[i+2]=Math.min(255,Math.round(value*255));
+    pixels[i]=pixels[i+1]=pixels[i+2]=Math.max(0,Math.min(255,Math.round(value*255)));
     pixels[i+3]=255;
   }
   const map=new T.DataTexture(pixels,width,height);

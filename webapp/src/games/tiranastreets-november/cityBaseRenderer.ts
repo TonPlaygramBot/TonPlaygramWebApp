@@ -11,10 +11,16 @@ import {cityFacadeCharacter} from '../tirana-neighbourhood/districtFacadeCharact
 import {windowBayDimensions} from '../tirana-neighbourhood/wallWindows.mjs';
 import {facadeEdges} from '../tirana-city-source/sourceCore.mjs';
 import {colorCentralFacade} from '../tirana-neighbourhood/districtFacadeTint';
+import {isTorreDrinExterior,tintTorreDrinWalls,torreDrinUpperPanes} from './torreDrinUpperVisual.mjs';
+import {centralAnonymousRoofEligible,partitionCentralAnonymousRoof} from './centralAnonymousRoofs.mjs';
+import {centralReliefPalette,markCentralRelief} from './centralReliefGrid.mjs';
+import {installCentralRelief} from './centralReliefMaterial';
+import {DEDICATED_ACCESS_BUILDING_IDS} from '../tiranastreets/shared/rooftopSiteConfig.mjs';
 import {StreetBasketVisuals} from './streetBasketVisuals.mjs';
 import {aliDemiFurnitureVisible, buildAliDemiFurniture} from './aliDemiFurniture.mjs';
 import { addClockPortalPhoto } from './clockPortalPhoto';
 import { loadSoloFacadeTextures } from './soloFacadeTextures';
+import {retireSoloFacadeNormalDetail} from './soloFacadeNormalDetail';
 import {updateNavigationLine,navigationLineEnd} from './NavigationLine';
 import {renderPixelRatio} from './renderSettings';
 import {nearestActors} from './shared/frameBudget.mjs';
@@ -25,6 +31,7 @@ import {BikeVisuals} from './BikeVisuals';
 import {createGramenoMemorial} from './GramenoMemorial';
 import {prepareModelWheels,prepareLegacyWheels,collectRollingWheels,rollWheels,type RollingWheel} from './rollingWheels';
 import {prepareVehicleMaterials} from './vehicleMaterials';
+import {CAREER_TURI,loadCareerAppearanceWithin} from './street-career/careerAppearanceGate.mjs';
 import {ORIGINAL_TURI_URL,selectedPlayerUrl} from './playerCatalog.mjs';
 import {prepareTuriWardrobe,selectedTuriOutfit} from './turiWardrobe.mjs';
 import {HumanModelLoader} from './HumanModelLoader';
@@ -38,10 +45,15 @@ import {URBAN_GLAZING} from '../tirana-environment/urbanDaylight.mjs';
 import {CinematicAtmosphere} from '../tirana-environment/CinematicAtmosphere';
 import {EnvironmentMaterials} from '../tirana-environment/EnvironmentMaterials';
 import {isSquarePavingPolygon,squarePathContact,SQUARE_CONTACT_BASE_Y} from '../tirana-environment/squarePavingContact';
+import {skenderbejStoneMask,type EuropaUnderlayMask} from '../tirana-environment/squareGreenSurfaces';
 import {groundCoverGeometry} from '../tirana-environment/groundCoverGeometry';
 import {createWebGLRenderer} from './createWebGLRenderer';
 import {CollectionVehicleVisuals} from './CollectionVehicleVisuals';
+import {canPoseScooterRider,presentScooterRider,restoreScooterRider} from './scooterRiderPose';
 import {UrbanRoadCells} from '../tirana-neighbourhood/UrbanRoadCells';
+import {REVIEWED_TREE_PAVER_FITS} from './treePaverFits.generated';
+import {SidewalkTreeSoil,type TreeSoilSeed,type TreePaverFitCache} from '../tirana-neighbourhood/sidewalkTreeSoil';
+import {makeTreeSoilVeto} from './treeSoilSites';
 import {DriverInterior} from './DriverInterior';
 import {driverEye,driverFov,driverDirection,driverUp} from './shared/driverView.mjs';
 import {AgedHousingLayer} from '../tirana-city-source/AgedHousingLayer';
@@ -73,9 +85,9 @@ import {
 import { ReferenceFacades } from '../tirana-city-source/ReferenceFacades';
 import { REFERENCE_BUILDINGS } from '../tirana-city-source/profiles.mjs';
 import { LANDMARK_REPLACED_IDS } from '../tirana-city-source/landmarkCatalog.mjs';
-import { MAPPED_TREES } from '../tirana-city-source/registry.mjs';
+import { MAPPED_TREES, INSTITUTION_BUILDING_IDS } from '../tirana-city-source/registry.mjs';
 import {keepSquareTree} from '../tirana-environment/publicRealmCore.mjs';
-import {MATURE_TREE_IDS,FUEL_CANOPY_IDS} from '../tirana-street-life/registry.mjs';
+import {MATURE_TREE_IDS,FUEL_CANOPY_IDS,REAL_STOREFRONT_BUILDING_IDS} from '../tirana-street-life/registry.mjs';
 
 const ASSETS = "/assets/tirana-streets/";
 const Y = new THREE.Vector3(0, 1, 0);
@@ -126,6 +138,8 @@ export class CityRenderer {
   readonly atmosphere: CinematicAtmosphere;
   protected readonly streetGlassWeather={value:new THREE.Vector2()};
   private surfaceMaterials=new EnvironmentMaterials(true, true);
+  private readonly centralReliefQuality={value:0};
+  private readonly baseParkMeshes:{mesh:THREE.Mesh;outline:number[][]}[]=[];
   private root: HTMLDivElement;
   private clock = 0;
   private sampleTime = 0;
@@ -159,7 +173,7 @@ export class CityRenderer {
   private lastDriven?:{id:string;heading:number};
   private lastTarget = new THREE.Vector3(SPAWN.x, 0, SPAWN.z);
   private landmarkText: THREE.Sprite[] = [];
-  readonly referenceFacades = new ReferenceFacades(undefined,undefined,{financeFinish:true,etcCurtainFinish:true,operaPorticoFinish:true,mondialLighting:true,internationalHotel:true});
+  readonly referenceFacades = new ReferenceFacades(undefined,undefined,{financeFinish:true,etcCurtainFinish:true,etcDowntownGlassFinish:true,operaPorticoFinish:true,mondialLighting:true,internationalHotel:true,commercialGlassFinish:true});
   readonly agedHousing = new AgedHousingLayer(undefined,true,undefined,true);
   private treePoints: Point[] = [];
   private mappedTreeCells: {group: THREE.Group; x:number; z:number}[] = [];
@@ -297,12 +311,14 @@ export class CityRenderer {
   private buildStreets() {
     const grass=this.surfaceMaterials.create('grass_path_2',0xb2bc9e,true),stone=this.surfaceMaterials.create('concrete_pavement');
     const square = WORLD.landmarks.find(p=>p.id==='square');
+    const trimSquare=skenderbejStoneMask(WORLD);
     for (const [polygons,kind,material] of [[WORLD.parks,'grass',grass],[WORLD.areas,'plaza',stone]] as const)
       for (const p of polygons) {
         const contact = kind==='plaza'&&isSquarePavingPolygon(square,p);
-        const geometry=groundCoverGeometry(p,kind,contact?SQUARE_CONTACT_BASE_Y:undefined);
+        const geometry=groundCoverGeometry(p,kind,contact?SQUARE_CONTACT_BASE_Y:undefined,contact?trimSquare:undefined);
         if(!geometry)continue;
         const mesh=new THREE.Mesh(geometry,material);mesh.receiveShadow=true;this.scene.add(mesh);
+        if(kind==='grass')this.baseParkMeshes.push({mesh,outline:p});
       }
     const white = this.material(0xe9e3c7);
     const paintGeo: THREE.BufferGeometry[] = [];
@@ -326,6 +342,34 @@ export class CityRenderer {
     // Source DEM mountains are owned by WorldEnhancements.
   }
 
+  /** Called only after the actual mapped Europa grass batch attaches.
+   * All other park meshes, stone/contact geometry and materials stay intact. */
+  protected trimEuropaLowerGrass(mask?:EuropaUnderlayMask){
+    const parks=this.baseParkMeshes.splice(0);
+    if(!mask)return;
+    for(const {mesh,outline} of parks){
+      if(!mask.overlaps(outline))continue;
+      let changed=false,seen=false,retained=false;
+      try{
+        const next=groundCoverGeometry(outline,'grass',undefined,polygon=>{
+          seen=true;
+          const pieces=mask.cut(polygon);
+          if(pieces.length!==1||pieces[0]!==polygon)changed=true;
+          if(pieces.length)retained=true;
+          return pieces;
+        });
+        if(!changed){next?.dispose();continue;}
+        if(next){
+          const old=mesh.geometry;mesh.geometry=next;old.dispose();
+        }else if(seen&&!retained){
+          // Entire lower park footprint is inside the verified upper lawn.
+          mesh.removeFromParent();mesh.geometry.dispose();
+        }
+        // If a rebuild failed while exterior fragments remain, retain old.
+      }catch{/* Keep the existing fallback mesh on any failed rebuild. */}
+    }
+  }
+
   private buildBlocks() {
     const colors = [
       0xc9bda7, 0xaebbaf, 0xdfbd9d, 0xe1d2b7, 0x909a96, 0xdab48e, 0xbfa9a6,
@@ -336,6 +380,7 @@ export class CityRenderer {
       { geos: THREE.BufferGeometry[][]; windows: THREE.BufferGeometry[]; group: THREE.Group }
     >();
     const windowGeos: THREE.BufferGeometry[] = [];
+    const anonymousRoofGeos: THREE.BufferGeometry[] = [];
     const upperGlass = () => {
       const glass=this.material(0x506971, URBAN_GLAZING);
       glass.userData.tiranaStreetGlass=true;
@@ -349,6 +394,7 @@ export class CityRenderer {
         cz = b.p.reduce((s, p) => s + p[1], 0) / b.p.length;
       // Eight city shell draws are cheaper on phones than hundreds of tiny chunks.
       const dedicated=ECONOMY_BUILDING_IDS.has(String(b.id));
+      const drinExterior=!dedicated&&isTorreDrinExterior(b);
       const key = dedicated ? String(b.id) : "city";
       if (!buckets.has(key)) {
         const group = new THREE.Group();
@@ -388,17 +434,33 @@ export class CityRenderer {
       }
       const paletteIndex = Number(b.id) % colors.length;
       colorCentralFacade(geo, b, colors[paletteIndex]);
+      if(drinExterior)tintTorreDrinWalls(b,geo);
       if(paletteIndex===BLLOKU_FRONTAGE_PALETTE)markBllokuFrontage(geo,b);
       if(paletteIndex===COKO_FRONTAGE_PALETTE)markCokoFrontage(geo,b);
       if(samiLanaPalette(paletteIndex))markSamiLana(geo,b);
-      buckets.get(key)!.geos[paletteIndex].push(geo);
       const cladding=bllokuCubeCladding(b);
       if(cladding)this.scene.add(cladding);
+      // Shared photogrammetric concrete on existing anonymous upper caps only.
+      // Keep dedicated ownership, reviewed facades and their LODs untouched.
+      const roofEligible=!dedicated&&!cladding&&!DETAIL_IDS.has(b.id)&&!AGED_HOUSING_IDS.has(String(b.id))&&
+        !INSTITUTION_BUILDING_IDS.has(String(b.id))&&!REAL_STOREFRONT_BUILDING_IDS.has(String(b.id))&&
+        !DEDICATED_ACCESS_BUILDING_IDS.has(String(b.id))&&centralAnonymousRoofEligible(b,archetype);
+      // Use the very same existing generic window rows. No relief on named,
+      // reviewed, dedicated, replacement or scaled detail shells.
+      let centralReliefRows:number[]|undefined;
+      if(!this.sceneryOnly&&key==='city'&&centralReliefPalette(paletteIndex)){
+        const halfH=archetype?.halfHeight??.64;
+        centralReliefRows=roofEligible?upperWindowCentres(b,4,b.h-Math.max(1,halfH+.2),3.3):undefined;
+        markCentralRelief(THREE,geo,b,archetype,centralReliefRows??[],halfH,roofEligible);
+      }
+      const cap=roofEligible?partitionCentralAnonymousRoof(THREE,geo):null;
+      if(cap){buckets.get(key)!.geos[paletteIndex].push(cap.shell);anonymousRoofGeos.push(cap.roof);geo.dispose();}
+      else buckets.get(key)!.geos[paletteIndex].push(geo);
       if (DETAIL_IDS.has(b.id)) continue;
       if (AGED_HOUSING_IDS.has(String(b.id))) continue;
       const frontage = archetype;
       const halfH=frontage?.halfHeight??(frontage?.id==='blloku'?.85:.64);
-      const centres=upperWindowCentres(b,4,b.h-Math.max(1,halfH+.2),3.3);
+      const centres=centralReliefRows??upperWindowCentres(b,4,b.h-Math.max(1,halfH+.2),3.3);
       if (frontage) {
         // Replace painted-looking continuous ribbons on these walls, using the
         // same existing glass batch. Only two triangles per outward-facing bay.
@@ -429,6 +491,11 @@ export class CityRenderer {
         }
         continue;
       }
+      // Optional original upper façade treatment: same shell and glass batch.
+      // Fail closed to all previous ribbons if the reviewed identity changes.
+      const drin=drinExterior?torreDrinUpperPanes(THREE,b,facadeEdges(b.p),centres):null;
+      if(drin)windowGeos.push(drin.geometry);
+      const ribbonCentres=drin?.lowerCentres??centres;
       // Window ribbons follow actual facades; geometry is merged, not thousands of draw calls.
       for (let i = 0; i < b.p.length; i++) {
         const a = b.p[i],
@@ -437,7 +504,7 @@ export class CityRenderer {
           dz = c[1] - a[1],
           length = Math.hypot(dx, dz);
         if (length < 6 || length > 120) continue;
-        for (const y of centres) {
+        for (const y of ribbonCentres) {
           const g = new THREE.BoxGeometry(Math.max(1, length - 2), 1.25, 0.16);
           g.setAttribute('uv',new THREE.Uint8BufferAttribute(g.getAttribute('uv').array,2));
           g.setAttribute('cityBay',new THREE.Uint8BufferAttribute(new Uint8Array(g.getAttribute('position').count),1));
@@ -453,12 +520,27 @@ export class CityRenderer {
         if(i===BLLOKU_FRONTAGE_PALETTE)installBllokuFrontage(material);
         if(i===COKO_FRONTAGE_PALETTE)installCokoFrontage(material);
         if(samiLanaPalette(i))installSamiLana(material);
+        if(!this.sceneryOnly&&key==='city'&&centralReliefPalette(i))installCentralRelief(material,this.centralReliefQuality);
         this.shellMaterials.push(material);
-        if (key === "city" && geos.length) this.soloBackgroundMaterials[i] = material;
         const mesh = this.merged(geos, material, bucket.group);
-        if (mesh) mesh.castShadow = true;
+        if (mesh) {
+          mesh.castShadow = true;
+          if (key === "city") {
+            this.soloBackgroundMaterials[i] = material;
+            // The core GLB and licensed photo palette own these UVs/maps.
+            // Do not let the earlier asynchronous generic plaster replace
+            // the actual shell material before the palette can commit.
+            if (!this.sceneryOnly) material.userData.tiranaSoloFacadeOwner = true;
+          }
+        }
       });
       this.merged(bucket.windows,upperGlass(),bucket.group);
+    }
+    // One global extra draw, with the already shared city concrete PBR
+    // source. No new texture URLs, geometry triangles or per-property draw.
+    if(anonymousRoofGeos.length){
+      const roofs=this.surfaceMaterials.create('rough_concrete',0xb9b7af);
+      const mesh=this.merged(anonymousRoofGeos,roofs);if(mesh)mesh.castShadow=true;
     }
     this.merged(
       windowGeos,
@@ -715,7 +797,8 @@ export class CityRenderer {
     this.forces.update(state,viewer,state.elapsed,0,this.quality==='battery');
     this.collectionFleet.update([...state.cars,...state.traffic],viewer,0);
   }
-  async load(onProgress?: (message: string) => void) {
+  protected initialCityVisualsReady():Promise<unknown>|undefined{return undefined;}
+  async load(onProgress?: (message: string) => void, careerAppearance = false) {
     if(this.disposed)return;
     const playerAbort = new AbortController();this.playerAbort = playerAbort;
     const loader = new CityAssetLoader(playerAbort.signal);loader.configure(this.renderer);
@@ -726,7 +809,7 @@ export class CityRenderer {
     let unattachedCity: THREE.Group | undefined;
     const vehicleSources = new Map<string, ReturnType<GLTFLoader['loadAsync']>>();
     try {
-      const chosen=selectedPlayerUrl();this.playerModel=chosen?'local-player':'character';
+      const chosen=careerAppearance?CAREER_TURI.url:selectedPlayerUrl();this.playerModel=chosen?'local-player':'character';
       const files = [
         "character",
         "sedan",
@@ -751,6 +834,19 @@ export class CityRenderer {
           if (!source) {
             source = name === 'local-player'
               ? (async()=>{
+                  if (careerAppearance) {
+                    try {
+                      return await loadCareerAppearanceWithin({
+                        signal:playerAbort.signal,
+                        read:(path: string,signal: AbortSignal)=>loadPlayerModelBytes(path,{signal}),
+                        parse:(bytes: ArrayBuffer,path:string)=>humanLoader.parseAsync(bytes,new URL('.',new URL(path,window.location.href)).href),
+                        disposeLate:(result: Awaited<ReturnType<HumanModelLoader['parseAsync']>>)=>this.disposeObject(result.scene)
+                      }) as Awaited<ReturnType<HumanModelLoader['parseAsync']>>;
+                    } catch(error) {
+                      if (!playerAbort.signal.aborted) discardPlayerModelBytes(url);
+                      throw error;
+                    }
+                  }
                   const load = (path: string) => loadPlayerModelBytes(path,{signal:playerAbort.signal})
                     .then(bytes=>humanLoader.parseAsync(bytes,new URL('.',new URL(path,window.location.href)).href));
                   try { return await load(url); }
@@ -841,7 +937,11 @@ export class CityRenderer {
         worldTextures: this.worldTextures,
         maxAnisotropy: this.renderer.capabilities.getMaxAnisotropy(),
         isDisposed: () => this.disposed,
-        applyAfter: facadeGate,
+        applyAfter: facadeGate, signal: playerAbort.signal,
+        normalDetail: {enabled: () => !this.sceneryOnly && this.qualitySetting === 'high' && this.quality === 'high'
+          && Number((navigator as Navigator & {deviceMemory?:number}).deviceMemory) >= 8
+          && navigator.hardwareConcurrency >= 6
+          && (navigator as Navigator & {connection?:{saveData?:boolean}}).connection?.saveData !== true},
       }));
       const [, city] = await Promise.all([character, cityLoad]);
       if (this.disposed) {
@@ -894,6 +994,11 @@ export class CityRenderer {
       });
       pending.push(furniture);
       await character;
+      // Wait for a mode's bounded visual pair before the existing ready flag
+      // unblocks Play, without changing the core GLB or old atlas readiness.
+      const initialVisuals=this.initialCityVisualsReady();
+      if(initialVisuals)await initialVisuals;
+      if(this.disposed)return;
 
       this.ready = true;
       onProgress?.("City ready");
@@ -974,6 +1079,13 @@ export class CityRenderer {
     this.manualUntil = this.clock + 2.8;
   }
   setFirstPerson(enabled: boolean) { this.firstPerson = enabled; this.pitch = enabled ? 0 : 0.32; }
+  protected enableAerialRoadLighting() {
+    this.landscape.lighting.enableAerialLampView(this.urbanRoads.aerialLightingSurface);
+  }
+  protected enableSidewalkTreeSoil(roots:readonly TreeSoilSeed[],
+    cache:TreePaverFitCache=REVIEWED_TREE_PAVER_FITS,recoverOwner?:(cell:string)=>boolean|'wide'){
+    this.urbanRoads.enableTreeSoil(new SidewalkTreeSoil(roots,makeTreeSoilVeto(),cache,recoverOwner));
+  }
   raisedPavingAt(x: number, z: number) { return this.urbanRoads.raisedPavingAt(x, z); }
   /** Optional local presentation seams; the default renderer keeps its contract. */
   protected presentLocalPlayer(_actor: Actor, _state: State, _id: string, _dt: number) { return false; }
@@ -990,6 +1102,8 @@ export class CityRenderer {
   }
   private applyGraphics(preset: GraphicsPreset) {
     this.quality = preset;
+    this.centralReliefQuality.value=!this.sceneryOnly&&preset!=='battery'?1:0;
+    if (preset !== 'high' || this.qualitySetting !== 'high') retireSoloFacadeNormalDetail(this.soloBackgroundMaterials,this.worldTextures);
     const profile = GRAPHICS_PROFILES[preset];
     this.renderer.shadowMap.enabled = profile.shadows;
     if(this.sunlight.shadow.mapSize.x !== profile.shadowSize) {
@@ -1056,7 +1170,7 @@ export class CityRenderer {
     if (this.ready && state) {
       const active = new Set<string>();
       if(!this.bikeFleet.group.parent)this.scene.add(this.bikeFleet.group);
-      this.bikeFleet.update([...state.cars,...state.traffic,...state.npcs.filter(n=>n.motion==='cycle'&&n.health>0)],p||SPAWN,dt,this.quality==='battery');
+      this.bikeFleet.update([...state.cars,...state.traffic,...state.npcs.filter(n=>n.motion==='cycle'&&n.health>0)],p||SPAWN,dt,this.quality==='battery',canPoseScooterRider(this.models.get('character')),state.traffic);
       this.collectionFleet.update([...state.cars,...state.traffic],p||SPAWN,dt,p?.carId);
       this.racingFleet.update(state.cars.filter(c=>c.racingAsset),p||SPAWN,this.quality==="battery");
       this.forces.update(state, p || SPAWN, state.elapsed, dt, this.quality === "battery");
@@ -1208,6 +1322,8 @@ export class CityRenderer {
         a.group.visible = true;
         a.group.position.set(car.x, groundHeight(car.x,car.z)+(this.bikeFleet.owns(car)?.16:-.25), car.z);
         a.group.rotation.set(0, car.heading + Math.PI, 0);
+        if(car.bikeType==='city-scooter'&&presentScooterRider(a.group,this.bikeFleet.getRoot(car.id)))continue;
+        restoreScooterRider(a.group);
         a.mixer?.update(dt);
         this.seated(a.group, state.elapsed, this.bikeFleet.owns(car));
         a.group.scale.setScalar(0.83);
@@ -1299,9 +1415,11 @@ export class CityRenderer {
     }
     this.facades?.update(target, dt, this.quality === "battery", this.camera);
     this.atmosphere.update(this.clock,this.camera,this.quality === "battery");
+    this.bikeFleet.setLampNight(this.atmosphere.current.night);
     // Shared by the existing ordinary window draws, with no new clock/pass.
     this.streetGlassWeather.value.set(this.atmosphere.current.cloud,this.atmosphere.current.night);
     this.landscape.update(target,this.clock,this.quality === "battery",this.atmosphere.current);
+    this.landscape.lighting.updateAerialLampView(this.camera,this.clock,this.quality === "battery",this.atmosphere.current,this.renderer.getPixelRatio());
     for (const label of this.landmarkText)
       label.visible = label.position.distanceTo(this.camera.position) < 300;
     this.beacon.visible =

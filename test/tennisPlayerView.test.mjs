@@ -83,6 +83,32 @@ test('close player camera keeps both seats visible on narrow and tall phones', (
         }
 });
 
+test('short-wide Close is closer while player, service box and baseline remain readable', () => {
+  for (const aspect of [667 / (375 - 56), 844 / (390 - 56), 932 / (430 - 56)]) {
+    for (const seat of [0, 1]) {
+      for (const x of [-4, 0, 4]) {
+        const sign = side(seat);
+        const player = { x, z: sign * 12.4 };
+        const camera = new THREE.PerspectiveCamera(64, aspect, 0.1, 160);
+        playerCamera(camera, seat, player, 10, 'close');
+        assert.equal(camera.fov, 56);
+        assert.ok(Math.abs(Math.abs(camera.position.z - player.z) - 5.75) < 1e-9);
+        for (const point of [
+          [x, 0, player.z], [x, 1.87, player.z], [0, 0, sign * 11.885],
+          [-4.115, 0, -sign * 11.885], [4.115, 0, -sign * 11.885],
+          [-2, 0.08, -sign * 5.2], [2, 0.08, -sign * 5.2]
+        ]) {
+          const screen = new THREE.Vector3(...point).project(camera);
+          assert.ok(Math.abs(screen.x) < 0.98 && Math.abs(screen.y) < 0.98, `${aspect} ${seat} ${point} ${screen.y}`);
+        }
+        const target = new THREE.Vector3(2, 0, -sign * 5).project(camera);
+        const selected = tapPlacement(camera, seat, (target.x + 1) / 2, (1 - target.y) / 2);
+        assert.ok(Math.abs(selected.x - 2) < 1e-8 && Math.abs(selected.z + sign * 5) < 1e-8);
+      }
+    }
+  }
+});
+
 test('screen vectors retain their angle and sign in all directions, for both seats', () => {
   for (const seat of [0, 1])
     for (const view of Object.keys(CAMERA_VIEWS)) {

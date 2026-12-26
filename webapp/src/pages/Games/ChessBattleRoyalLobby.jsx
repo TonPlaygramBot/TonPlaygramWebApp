@@ -3,7 +3,6 @@ import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import RoomSelector from '../../components/RoomSelector.jsx';
 import FlagPickerModal from '../../components/FlagPickerModal.jsx';
-import useTelegramBackButton from '../../hooks/useTelegramBackButton.js';
 import {
   ensureAccountId,
   getTpcAccountId,
@@ -22,7 +21,6 @@ import { FLAG_EMOJIS } from '../../utils/flagEmojis.js';
 import { socket, refreshSocketAuthIdentity } from '../../utils/socket.js';
 import OptionIcon from '../../components/OptionIcon.jsx';
 import { getLobbyIcon } from '../../config/gameAssets.js';
-import TacticsBoard from '../../games/chess/TacticsBoard.jsx';
 import GameLobbyHeader from '../../components/GameLobbyHeader.jsx';
 
 const DEV_ACCOUNT = import.meta.env.VITE_DEV_ACCOUNT_ID;
@@ -302,9 +300,7 @@ async function ensureSocketRegistered(
 export default function ChessBattleRoyalLobby() {
   const navigate = useNavigate();
   const { search } = useLocation();
-  const [tactics, setTactics] = useState(false);
   const [checkingSeat, setCheckingSeat] = useState(false);
-  useTelegramBackButton(tactics ? () => setTactics(false) : undefined);
   const searchParams = new URLSearchParams(search);
   const { requestedTableId, requestedHostCode, requestedMode } =
     resolveInitialOnlineQueue(searchParams);
@@ -574,7 +570,7 @@ export default function ChessBattleRoyalLobby() {
 
   const startGame = async () => {
     const isOnline = mode === 'online';
-    if (matching || checkingSeat || tactics) return;
+    if (matching || checkingSeat) return;
     let tgId;
     let trackedAccountId;
     if (isOnline) {
@@ -1073,31 +1069,9 @@ export default function ChessBattleRoyalLobby() {
                 </button>
               );
             })}
-            <button
-              type="button"
-              className="lobby-option-card lobby-option-card-inactive"
-              disabled={matching || checkingSeat}
-              aria-haspopup="dialog"
-              onClick={() => setTactics(true)}
-            >
-              <div className="lobby-option-thumb bg-gradient-to-br from-amber-400/40 to-transparent">
-                <div className="lobby-option-thumb-inner">
-                  <OptionIcon
-                    src={getLobbyIcon('chessbattleroyal', 'mode-ai')}
-                    alt=""
-                    fallback="♞"
-                    className="lobby-option-icon"
-                  />
-                </div>
-              </div>
-              <div className="text-center">
-                <p className="lobby-option-label">Tactics</p>
-                <p className="lobby-option-subtitle">12 puzzles</p>
-              </div>
-            </button>
           </div>
           <p className="text-xs text-white/60 text-center">
-            AI matches and tactics are free to play offline. Online matches use your TPG stake.
+            AI matches are free to play offline. Online matches use your TPG stake.
           </p>
         </div>
 
@@ -1272,8 +1246,6 @@ export default function ChessBattleRoyalLobby() {
               : 'Find Online Match'
             : 'Play vs AI'}
         </button>
-
-        {tactics && <TacticsBoard onClose={() => setTactics(false)} />}
 
         <FlagPickerModal
           open={showFlagPicker}

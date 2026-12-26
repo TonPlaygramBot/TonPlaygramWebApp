@@ -1,22 +1,56 @@
 import * as THREE from 'three';
 import { footTransfer, weightTransfer } from '../shared/racketReach';
-import { bindRacketGrip } from '../shared/racketGrip';
+import { bindRacketGrip, type RacketGripFit } from '../shared/racketGrip';
 import { clamp, side, GRAVITY, BALL_RADIUS, type MatchState, type Seat } from './engine';
 import { STRING_CENTRE } from '../shared/racketEquipment';
 
+type BootProfile = { ankleToSole: number; flatOrientation: THREE.Quaternion };
 type Rig = {
   model: THREE.Group;
   bones: Map<string, THREE.Bone>;
   rest: Map<THREE.Bone, THREE.Quaternion>;
   floorY: number;
   authored: boolean;
+  detail?: boolean;
+  verifiedSemantic?: boolean;
+  soles?: Record<'l'|'r', Array<{mesh:THREE.SkinnedMesh,index:number}>>;
   grip?: ReturnType<typeof bindRacketGrip>;
+  servePalm?: { center: THREE.Vector3; normal: THREE.Vector3 };
+  boots?: Record<'l'|'r', BootProfile>;
   contact?: { at:number; wing:number; height:number; spin:number; serve:boolean; across:number; ahead:number };
 };
 const vec = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
+// The authored boot has a deeper sole than the generic athlete's shoe.
+// Measure its actual bind geometry once, including skin and toe weights.
+// Capture the flat authored foot orientation in the model's court space.
+function authoredBootProfiles(model: THREE.Group, bones: Map<string, THREE.Bone>) {
+  const l = bones.get('foot_l'), r = bones.get('foot_r');
+  if (!l || !r) return undefined;
+  const positions = {l:l.getWorldPosition(vec()),r:r.getWorldPosition(vec())};
+  const lowest = {l:Infinity,r:Infinity};
+  const point = vec();
+  model.traverse(o => {
+    const mesh = o as THREE.SkinnedMesh;
+    if (!mesh.isSkinnedMesh) return;
+    const vertices = mesh.geometry.attributes.position;
+    for (let i=0;i<vertices.count;i++) {
+      mesh.getVertexPosition(i,point).applyMatrix4(mesh.matrixWorld);
+      if (point.y>Math.max(positions.l.y,positions.r.y)+.04) continue;
+      const side = Math.abs(point.x-positions.l.x)<Math.abs(point.x-positions.r.x)?'l':'r';
+      lowest[side]=Math.min(lowest[side],point.y);
+    }
+  });
+  const profile = (side:'l'|'r',bone:THREE.Bone) => ({
+    ankleToSole:positions[side].y-lowest[side],
+    flatOrientation:bone.getWorldQuaternion(new THREE.Quaternion())
+  });
+  const result = { l:profile('l',l),r:profile('r',r) };
+  return Object.values(result).every(p=>p.ankleToSole>.035&&p.ankleToSole<.25) ? result : undefined;
+}
+
 /** Bind Mixamo names to the existing court IK without renaming the source rig. */
-export function bindTuriAthlete(model: THREE.Group): Rig {
+export function bindTuriAthlete(model: THREE.Group, fit?: RacketGripFit, mapped?:{bone(semantic:string):THREE.Bone|undefined}): Rig {
   const bounds = new THREE.Box3().setFromObject(model);
   const scale = 1.75 / (bounds.max.y - bounds.min.y);
   model.scale.multiplyScalar(scale);
@@ -58,9 +92,14 @@ export function bindTuriAthlete(model: THREE.Group): Rig {
         aliases[`${finger}_0${joint}_${suffix}`] =
           `${side}Hand${finger[0].toUpperCase()}${finger.slice(1)}${joint}`;
   }
-  for (const [alias, name] of Object.entries(aliases)) {
-    const bone = source.get(`mixamorig${name.toLowerCase()}`);
-    if (bone) bones.set(alias, bone);
+  // Only an exact verified decoded scene may supply semantic aliases. If
+  // any binding is missing or belongs to a different scene, use the entire
+  // established legacy alias path, not a mixed partial rig.
+  const verifiedEntries=new Map(mapped?Object.entries(aliases).map(([alias,semantic])=>[alias,mapped.bone(semantic)] as const):[]);
+  const verifiedSemantic=verifiedEntries.size===Object.keys(aliases).length&&[...verifiedEntries.values()].every(bone=>!!bone&&rest.has(bone));
+  for (const [alias,name] of Object.entries(aliases)) {
+    const bone=verifiedSemantic?verifiedEntries.get(alias):source.get(`mixamorig${name.toLowerCase()}`);
+    if(bone)bones.set(alias,bone);
   }
   for (const required of [
     'upperarm_r',
@@ -71,9 +110,23 @@ export function bindTuriAthlete(model: THREE.Group): Rig {
   ])
     if (!bones.has(required))
       throw Error(`Turi athlete joint missing: ${required}`);
+  const soles: Rig['soles']=fit?{l:[],r:[]}:undefined;
+  if(soles){
+    const left=bones.get('foot_l')!.getWorldPosition(vec()),right=bones.get('foot_r')!.getWorldPosition(vec());
+    const p=vec();
+    model.traverse(o=>{
+      const mesh=o as THREE.SkinnedMesh;
+      if(!mesh.isSkinnedMesh)return;
+      for(let i=0;i<mesh.geometry.attributes.position.count;i++){
+        mesh.getVertexPosition(i,p).applyMatrix4(mesh.matrixWorld);
+        if(p.y<.19)soles[Math.abs(p.x-left.x)<Math.abs(p.x-right.x)?'l':'r'].push({mesh,index:i});
+      }
+    });
+  }
   return {
-    model, bones, rest, floorY: model.position.y, authored: true,
-    grip: bindRacketGrip(bones.get('hand_r'), .022)
+    model, bones, rest, floorY: model.position.y, authored: true, detail: !!fit, verifiedSemantic, soles,
+    boots: authoredBootProfiles(model,bones),
+    grip: bindRacketGrip(bones.get('hand_r'), .022, fit)
   };
 }
 
@@ -274,7 +327,8 @@ function aimBone(
   const bone = rig.bones.get(name),
     child = rig.bones.get(childName);
   if (!bone || !child || !bone.parent) return;
-  bone.updateWorldMatrix(true, true);
+  // The reads refresh their ancestor paths; walking the entire finger/foot
+  // subtree here repeats work before its IK and grip are even finalized.
   const origin = bone.getWorldPosition(vec());
   const from = child.getWorldPosition(vec()).sub(origin).normalize();
   const to = target.clone().sub(origin).normalize();
@@ -285,7 +339,8 @@ function aimBone(
     .getWorldQuaternion(new THREE.Quaternion())
     .invert();
   bone.quaternion.copy(parent.multiply(delta.multiply(world)));
-  bone.updateWorldMatrix(false, true);
+  // The next joint read refreshes this transform, and poseAthlete flushes
+  // the complete hierarchy after all limb and grip adjustments.
 }
 
 /** Two-bone IK keeps elbows and knees articulated and the racket at the hand. */
@@ -320,6 +375,36 @@ function limb(
     .addScaledVector(pole, Math.sqrt(1 - cosine * cosine) * l1);
   aimBone(rig, names[0], names[1], elbow);
   aimBone(rig, names[1], names[2], target);
+}
+
+// Rotate the actual forearm around its longitudinal axis for the underhand
+// toss, instead of twisting the wrist 180 degrees. The wrist position and
+// elbow IK are retained. Palm normal is left-hand anatomical forward × across.
+function servePalmPose(rig: Rig, weight: number) {
+  const elbow = rig.bones.get('lowerarm_l');
+  const wrist = rig.bones.get('hand_l');
+  const index = rig.bones.get('index_01_l');
+  const pinky = rig.bones.get('pinky_01_l');
+  const middle = rig.bones.get('middle_01_l');
+  if (!elbow?.parent || !wrist || !index || !middle || !pinky) return;
+  const origin = wrist.getWorldPosition(vec());
+  const axis = origin.clone().sub(elbow.getWorldPosition(vec())).normalize();
+  const palmCenter = () => middle.getWorldPosition(vec()).lerp(origin,.40);
+  const palmNormal = () => vec().crossVectors(
+    middle.getWorldPosition(vec()).sub(origin),
+    index.getWorldPosition(vec()).sub(pinky.getWorldPosition(vec()))
+  ).normalize();
+  const normal = palmNormal();
+  const from = normal.clone().addScaledVector(axis,-normal.dot(axis)).normalize();
+  const up = vec(0,1,0);
+  const to = up.clone().addScaledVector(axis,-up.dot(axis)).normalize();
+  if (from.lengthSq() < .5 || to.lengthSq() < .5) return;
+  const angle = Math.atan2(axis.dot(vec().crossVectors(from,to)),from.dot(to));
+  const roll = new THREE.Quaternion().setFromAxisAngle(axis,angle*weight);
+  const worldQ = elbow.getWorldQuaternion(new THREE.Quaternion());
+  elbow.quaternion.copy(elbow.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(roll.multiply(worldQ)));
+  elbow.updateWorldMatrix(false,true);
+  rig.servePalm = {center:palmCenter(), normal:palmNormal()};
 }
 
 /** Racket preparation and ball follow the same release from the left hand. */
@@ -514,7 +599,24 @@ export function poseAthlete(
     const offset = footTransfer(shift,sign);
     foot.x += offset.x;
     foot.z += offset.z;
-    const ankle=foot.y+jump;
+    const boot=rig.boots?.[suffix];
+    const raised=foot.y-.105;
+    let supportReach=1;
+    if (boot) {
+      const hip=rig.bones.get(`thigh_${suffix}`), knee=rig.bones.get(`calf_${suffix}`), ankle=rig.bones.get(`foot_${suffix}`);
+      if (hip && knee && ankle) {
+        const origin=hip.getWorldPosition(vec()),mid=knee.getWorldPosition(vec());
+        const reach=origin.distanceTo(mid)+mid.distanceTo(ankle.getWorldPosition(vec()))-.005;
+        // A high reach or service leap may already lift the whole rig.
+        // Preserve its original airborne pose if the support target is
+        // outside the real leg span, rather than flattening a floating boot.
+        const missing=origin.distanceTo(world(foot.x,.015+boot.ankleToSole+raised+jump,foot.z))-reach;
+        supportReach=1-THREE.MathUtils.smoothstep(missing,-.025,.005);
+      }
+    }
+    // Keep the established swing and service jump heights. Only replace
+    // the generic shoe-depth assumption for the original Turi model.
+    const ankle=boot ? THREE.MathUtils.lerp(foot.y+jump,.015+boot.ankleToSole+raised+jump,supportReach) : foot.y+jump;
     limb(
       rig,
       [`thigh_${suffix}`, `calf_${suffix}`, `foot_${suffix}`],
@@ -527,6 +629,37 @@ export function poseAthlete(
       `ball_${suffix}`,
       world(foot.x+foot.toe,ankle-.04,foot.z+.19)
     );
+    if (boot) {
+      const ankleBone=rig.bones.get(`foot_${suffix}`);
+      if (ankleBone?.parent) {
+        // Level the supporting sole using the original boot orientation.
+        // Fade into the old toe rocker for swing, split-step and takeoff.
+        const plant=supportReach*(1-THREE.MathUtils.smoothstep(raised+jump,.015,.065));
+        if (plant>0) {
+          const yaw=new THREE.Quaternion().setFromAxisAngle(vec(0,1,0),Math.atan2(foot.toe,.19));
+          const flat=root.getWorldQuaternion(new THREE.Quaternion()).multiply(yaw).multiply(boot.flatOrientation);
+          const parent=ankleBone.parent.getWorldQuaternion(new THREE.Quaternion()).invert();
+          ankleBone.quaternion.slerp(parent.multiply(flat),plant);
+          ankleBone.updateWorldMatrix(false,true);
+        }
+      }
+    }
+    if(rig.soles){
+      const ankleBone=rig.bones.get(`foot_${suffix}`)!;
+      const target=ankleBone.getWorldPosition(vec());
+      const ankleQ=ankleBone.getWorldQuaternion(new THREE.Quaternion());
+      const measure=()=>{root.updateMatrixWorld(true);let min=Infinity;const p=vec();
+        for(const {mesh,index} of rig.soles![suffix]){
+          mesh.getVertexPosition(index,p).applyMatrix4(mesh.matrixWorld);min=Math.min(min,p.y);
+        }return min;};
+      for(let correction=0;correction<2;correction++){
+        const low=measure();
+        if(low>=.012||!Number.isFinite(low))break;
+        target.y+=Math.min(.05,.012-low);
+        limb(rig,[`thigh_${suffix}`,`calf_${suffix}`,`foot_${suffix}`],target,pole(foot.toe*2.2,0,1));
+        ankleBone.quaternion.copy(ankleBone.parent!.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(ankleQ.clone()));
+      }
+    }
   }
   const palm = rig.grip?.offset(direction.clone().normalize(),vec(0,0,1));
   const wristTarget = palm ? wrist.clone().sub(palm) : wrist;
@@ -536,17 +669,49 @@ export function poseAthlete(
     world(wristTarget.x, wristTarget.y, wristTarget.z),
     pole(-1, -0.5, 0)
   );
+  // On the backhand the left hand guides the handle into the strike,
+  // releases through the follow-through, then balances the recovery step.
+  // A queued ball across the court should not snap the wrist to the grip.
+  const supportWeight =
+    wing <= 0 || contact?.serve
+      ? 0
+      : contact
+        ? 1 - THREE.MathUtils.smoothstep(elapsed, .055, .32)
+        : Math.max(loading, reach);
+  const offHand = vec(
+    .21+follow*.24+loading*.16+shift.x,
+    1.12+step*.06-follow*.17+shift.y,
+    .34+loading*.17+shift.z
+  );
+  if (serving) {
+    const release = toss ? state.time-state.phaseAt : 0;
+    // After the ball leaves the palm, let the lifting hand lag below
+    // the toss rather than overtaking it through the ball.
+    const lag = toss && rig.authored ? .27*THREE.MathUtils.smoothstep(release,.04,.12)*
+      (1-THREE.MathUtils.smoothstep(release,.22,.34)) : 0;
+    offHand.set(.12+holdOffset(state)*.7,1.18+Math.min(.8,lift*1.21)-lag,.31);
+  }
+  else if (rig.detail) offHand.add(vec(.16,0,-.10));
+  else if (supportWeight > 0) offHand.lerp(
+    wrist.clone().addScaledVector(direction, .105),
+    supportWeight
+  );
   limb(
     rig,
     ['upperarm_l', 'lowerarm_l', 'hand_l'],
-    serving
-      ? world(.12+holdOffset(state)*.7,1.18+Math.min(.8,lift*1.21),.31)
-      : wing>0 && (ready || contact && !contact.serve)
-        ? world(wrist.x+direction.x*.105,wrist.y+direction.y*.105,wrist.z+direction.z*.105)
-        : world(.21+follow*.24+loading*.16+shift.x,1.12+step*.06-follow*.17+shift.y,.34+loading*.17+shift.z),
+    world(offHand.x, offHand.y, offHand.z),
     pole(1, -0.4, 0)
   );
   // Wrap the fingers around the grip instead of leaving a flat open hand.
+  rig.servePalm = undefined;
+  if (serving && rig.authored) {
+    const rollWeight = toss ? 1-THREE.MathUtils.smoothstep(state.time-state.phaseAt,.12,.30) : 1;
+    if (rollWeight>0) servePalmPose(rig,rollWeight);
+    // servePalmPose mutates this optional field; TypeScript cannot infer the
+    // assignment across that call after the explicit reset above.
+    const servePalm=rig.servePalm as Rig['servePalm'];
+    if(rig.detail&&servePalm)servePalm.center.addScaledVector(servePalm.normal,-.016);
+  }
   if (rig.grip) rig.grip.close(root);
   else
     for (const finger of ['index', 'middle', 'ring', 'pinky'])
@@ -576,6 +741,16 @@ export function poseAthlete(
       racket.quaternion.slerp(new THREE.Quaternion().setFromRotationMatrix(basis), alignment);
     }
   }
+  if (rig.detail && rig.grip && hand) {
+    const shaft=vec(0,1,0).applyQuaternion(racket.quaternion);
+    const face=vec(0,0,1).applyQuaternion(racket.quaternion);
+    const corrected=rig.grip.offset(shaft,face).clone();
+    const desired=racket.position.clone().sub(corrected);
+    limb(rig,['upperarm_r','lowerarm_r','hand_r'],world(desired.x,desired.y,desired.z),pole(-1,-.5,0));
+    rig.grip.close(root);
+    racket.position.copy(root.worldToLocal(hand.getWorldPosition(vec()))).add(corrected);
+    root.updateWorldMatrix(true,true);
+  }
 }
 
 export function disposeAthlete(model: THREE.Object3D) {
@@ -591,3 +766,4 @@ export function disposeAthlete(model: THREE.Object3D) {
     });
   });
 }
+

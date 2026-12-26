@@ -4,7 +4,21 @@ export const upperWallReliefGLSL = `
 // Cut stone base in running bond, upper drip mould, pale jambs and a
 // shaded underside. Work in the projected grid so the relief stops exactly
 // at the first slab on both short and tall blocks.
-vec3 streetWallRelief(vec3 plaster,vec2 bay,vec2 pane,vec2 aa,float seed) {
+// Integrate the physical mortar width over a pixel footprint when it is
+// too fine to resolve. The old smoothstep paints a dark halo even as the
+// width tends to zero. Keep exact old strokes at resolved distances.
+float ordinaryMortarStrip(float p,float radius,float aa) {
+  float resolved=trimStrip(p,radius,aa);
+  if(aa<=radius)return resolved;
+  // Integrate the existing cubic easing across the symmetric strip.
+  // Keep its smooth spatial profile, but normalize the total coverage
+  // to the physical width instead of broadening tiny joints at distance.
+  float ratio=radius/max(aa,.0001);
+  float t=.5*(1.-ratio);
+  float integral=2.*(.5-t+t*t*t*(1.-.5*t));
+  return resolved*clamp(ratio/max(integral,.0001),0.,1.);
+}
+vec3 streetWallRelief(vec3 plaster,vec2 bay,vec2 pane,vec2 aa,float seed,bool ordinaryMortar) {
   vec2 cell=fract(bay)-.5;
   float skirt=.20+.024*mod(seed,4.);
   float base=1.-smoothstep(skirt-aa.y,skirt+aa.y,bay.y);
@@ -12,7 +26,10 @@ vec3 streetWallRelief(vec3 plaster,vec2 bay,vec2 pane,vec2 aa,float seed) {
   vec2 block=bay*bond;
   block.x+=.5*mod(floor(block.y),2.);
   vec2 seam=.5-abs(fract(block)-.5);
-  float mortar=max(trimStrip(seam.x,.009,aa.x*bond.x),trimStrip(seam.y,.035,aa.y*bond.y));
+  vec2 jointAA=aa*bond;
+  float mortar=ordinaryMortar ?
+    max(ordinaryMortarStrip(seam.x,.009,jointAA.x),ordinaryMortarStrip(seam.y,.035,jointAA.y)) :
+    max(trimStrip(seam.x,.009,jointAA.x),trimStrip(seam.y,.035,jointAA.y));
   float grain=mod(floor(block.x)*3.+floor(block.y)*7.+seed,11.);
   vec3 stone=mix(vec3(.51,.59,.6),vec3(.73,.61,.49),step(2.,mod(seed,4.)));
   vec3 wall=plaster*mix(vec3(1.),stone*(.72+.039*grain-.37*mortar),base);
@@ -107,5 +124,63 @@ vec3 upperWallRelief(vec3 plaster,vec2 bay,float y,float floors,vec2 pane,vec2 a
   wall=mix(wall,plaster*1.19,max(cap,course*.84));
   wall*=1.-.34*underside-.35*ledge-.20*(1.-smoothstep(.10,.28,top));
   return wall;
+}
+`;
+
+// Separate anonymous-office finish: neutral panel edges and banded spandrels
+// follow existing projected bays. No surface displacement, new texture reads,
+// room/infrastructure inference or changed apertures; the earlier residential
+// program remains unchanged, including its coating-macro out parameter.
+export const officeUpperReliefGLSL = `
+float officeJoint(float p,float radius,float aa) {
+  return trimStrip(p,radius,aa)*min(1.,radius/max(aa,.0001));
+}
+vec3 officeUpperRelief(vec3 substrate,vec2 bay,vec2 pane,vec2 aa,float seed) {
+  vec2 cell=fract(bay)-.5;
+  vec2 outside=abs(cell)-pane;
+  float clearance=max(outside.x,outside.y);
+  float away=smoothstep(.004,.034,clearance);
+  float detail=1.-smoothstep(.013,.058,max(aa.x,aa.y));
+  // Retain the licensed concrete substrate/colour. Broad spandrel bands and
+  // side piers share a restrained grey tone, rather than residential pigments.
+  float spandrel=trimStrip(.5-abs(cell.y),.100,aa.y)*away;
+  float pier=trimStrip(.5-abs(cell.x),.058,aa.x)*away;
+  vec3 cooler=mix(vec3(.86,.91,.93),vec3(.91,.93,.92),step(8.,seed));
+  vec3 wall=substrate*mix(vec3(1.),cooler,spandrel*.90+pier*.20*(1.-spandrel));
+  // Narrow clean joints stay outside the original apertures. Their coverage
+  // integrates through a pixel so bands do not thicken into dark moire.
+  float floorJoint=officeJoint(.5-abs(cell.y)-.072,.006,aa.y);
+  float panelJoint=officeJoint(.5-abs(cell.x)-.019,.004,aa.x);
+  float headJoint=trimStrip(outside.y-.034,.012,aa.y)*(1.-smoothstep(.012,.058,outside.x));
+  float jamb=trimStrip(clearance-.025,.017,max(aa.x,aa.y));
+  float sill=trimStrip(cell.y+pane.y+.045,.014,aa.y)*(1.-smoothstep(.035,.070,outside.x));
+  float shadow=trimStrip(cell.y+pane.y+.073,.012,aa.y)*(1.-smoothstep(.04,.075,outside.x));
+  wall*=1.-detail*away*(.27*max(floorJoint,panelJoint)+.17*headJoint+.19*shadow);
+  wall=mix(wall,substrate*1.15,detail*away*max(jamb*.67,sill*.85));
+  return mix(substrate,wall,away);
+}
+`;
+
+// Only the simulated shallow profiles of the existing anonymous upper wall.
+// Heights are metres, never offsets to vertices, openings or collision bounds.
+export const ordinaryUpperWallHeightGLSL = `
+float ordinaryUpperProfile(float offset,float radius,float aa) {
+  // Rounded bevel instead of differentiating the one-pixel painted edge.
+  float bevel=max(radius*.80,aa);
+  return trimStrip(offset,radius,bevel)*min(1.,radius/max(aa,.001));
+}
+float ordinaryUpperWallHeight(vec2 bay,float y,float floors,vec2 pane,vec2 aa) {
+  vec2 cell=fract(bay)-.5;
+  vec2 outside=abs(cell)-pane;
+  float rim=max(outside.x,outside.y);
+  float pixel=max(aa.x,aa.y);
+  float moulding=ordinaryUpperProfile(rim-.032,.031,pixel);
+  float sill=ordinaryUpperProfile(cell.y+pane.y+.056,.019,aa.y)
+    *(1.-smoothstep(.065,.092+aa.x,outside.x));
+  float course=ordinaryUpperProfile(.5-abs(cell.y),.029,aa.y);
+  float cap=ordinaryUpperProfile((1.-y)*floors-.063,.041,aa.y);
+  // The slab and surround already exist in upperWallRelief's albedo.
+  // Below one pixel their metric profile fades rather than broadens.
+  return max(.020*moulding,max(.038*sill,max(.029*course,.034*cap)));
 }
 `;

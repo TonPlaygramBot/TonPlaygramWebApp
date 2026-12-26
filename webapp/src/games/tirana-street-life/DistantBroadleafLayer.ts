@@ -97,7 +97,13 @@ export class DistantBroadleafLayer {
         // Straight alpha levels averaged against clear texels go dark
         // at the outline. Recover the leaf colour at coarse mip levels.
         vec3 leaf=foliage.rgb/max(.33,foliage.a)*${profile.atlas?'.94':'.54'};
-        vec3 shade=mix(treeBase.rgb,leaf,clamp(foliage.a*(1.26-.46*treeBase.a),0.,1.));
+        // The source cutout has black RGB in its transparent texels too.
+        // Normalize filtered coverage, so empty source background cannot
+        // darken a visible spray. Keep the exact existing alpha/depth test.
+        vec3 source=treeBase.rgb/max(.33,treeBase.a);
+        float leafWeight=clamp(foliage.a*(1.26-.46*treeBase.a),0.,1.);
+        float sourceWeight=treeBase.a*(1.-leafWeight);
+        vec3 shade=(source*sourceWeight+leaf*leafWeight)/max(.00001,sourceWeight+leafWeight);
         diffuseColor*=vec4(shade,max(treeBase.a,foliage.a));
        #endif`);
    }
@@ -114,7 +120,7 @@ export class DistantBroadleafLayer {
       if(diffuseColor.a<foliageCutoff)discard;
      #endif`);
   };
-  this.material.customProgramCacheKey=()=>'tirana-tree-card-v4-'+Number(!!profile.atlas)+'-'+Number(!!crown);
+  this.material.customProgramCacheKey=()=>'tirana-tree-card-v'+(crown?'5':'4')+'-'+Number(!!profile.atlas)+'-'+Number(!!crown);
   this.mesh=new T.InstancedMesh(geometry,this.material,profile.capacity);
   this.mesh.name='Tirana:source-'+profile.id+'-distance';
   this.mesh.count=0;this.mesh.frustumCulled=false;

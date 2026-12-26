@@ -1,0 +1,112 @@
+import React, { Component, Suspense, useState } from 'react';
+import './privateRoyaleLobby.css';
+
+const MODES = [
+  { id: 'ai', name: 'VS AI', description: 'Play a full match against a local rival.', icon: '01' },
+  { id: 'career', name: 'Career', description: 'Complete challenges and build your record.', icon: '02' },
+  { id: 'online', name: 'Online', description: 'Match with another player.', icon: '03' }
+];
+
+export const ROYALE_LOBBIES = Object.freeze({
+  'bowling-royale': Object.freeze({
+    id: 'bowling-royale', title: 'Bowling Royale', label: 'TEN-PIN BOWLING',
+    description: 'Find your line. Control the release. Make every frame count.',
+    ai: 'A local ten-pin match. No account or connection required.',
+    detail: '10 FRAMES', art: 'lanes'
+  }),
+});
+
+function Stage() {
+  return (
+    <svg viewBox="0 0 440 228" aria-hidden="true" focusable="false">
+      <defs><linearGradient id="rr-lane" x2="0" y2="1"><stop stopColor="#6a4334"/><stop offset="1" stopColor="#d38a59"/></linearGradient></defs>
+      <path d="M0 32h440M0 72h440M0 114h440M48 0l118 111m226-111L274 111" stroke="#815052" strokeOpacity=".45" fill="none"/>
+      <path d="M35 228l146-139h78l146 139Z" fill="#b0795e" fillOpacity=".22"/>
+      <path d="M49 228l138-139h66l138 139Z" fill="url(#rr-lane)" stroke="#e9b58b" strokeWidth="1.7"/>
+      <path d="m99 228 99-139m-45 139 55-139m-1 139 11-139m44 139-34-139m87 139-77-139m129 139-119-139" stroke="#e6b693" strokeOpacity=".45" fill="none"/>
+      <path d="M117 156h206m-66 17h-74M157 107h126" stroke="#ffd8aa" strokeOpacity=".48" strokeDasharray="2 5"/>
+      <path d="M191 77c8-10 0-14 3-21 2-6 8-6 10 0 3 7-5 11 3 21 8 13 4 23-8 23s-16-10-8-23Zm42 0c8-10 0-14 3-21 2-6 8-6 10 0 3 7-5 11 3 21 8 13 4 23-8 23s-16-10-8-23Z" fill="#d5b6ac"/>
+      <path d="M209 83c9-11 0-17 4-25 2-7 11-7 13 0 4 8-5 14 4 25 10 15 5 28-11 28s-20-13-10-28Z" fill="#fff1e2" stroke="#ffdbaa"/>
+      <path d="M212 67h14m-14 5h14" stroke="#f06760" strokeWidth="2"/>
+      <circle cx="220" cy="169" r="18" fill="#192130" stroke="#f7a87c" strokeWidth="1.8"/>
+      <circle cx="214" cy="161" r="2.8" fill="#eaa47c"/><circle cx="225" cy="162" r="2.8" fill="#eaa47c"/><circle cx="220" cy="168" r="3" fill="#eaa47c"/>
+    </svg>
+  );
+}
+
+class RuntimeBoundary extends Component {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() {
+    return this.state.failed
+      ? <section className="rrl-message" role="alert"><h2>Match couldn’t open</h2><p>Return to the lobby and try again.</p><button type="button" onClick={this.props.onExit}>Back to lobby</button></section>
+      : this.props.children;
+  }
+}
+
+/** An adapter registers only modes that its runtime actually implements.
+ * Render receives {gameId, mode, onExit}. Absence means no start control.
+ */
+function LobbyScreen({ lobby, adapters = {}, onClose, presentation = 'private' }) {
+  const publicLobby = presentation === 'public';
+  const [selection, setSelection] = useState(null);
+  const active = selection && Object.prototype.hasOwnProperty.call(adapters, selection)
+    ? adapters[selection]
+    : null;
+  const onExit = () => setSelection(null);
+  if (typeof active === 'function') {
+    const Active = active;
+    return (
+      <div key={selection} className="rrl-session">
+        <RuntimeBoundary onExit={onExit}>
+          <Suspense fallback={<section className="rrl-message" aria-busy="true"><p role="status">Preparing match…</p><button type="button" onClick={onExit}>Back to lobby</button></section>}>
+            <Active gameId={lobby.id} mode={selection} onExit={onExit} />
+          </Suspense>
+        </RuntimeBoundary>
+      </div>
+    );
+  }
+  return (
+    <main className={'rrl rrl--' + lobby.art} aria-labelledby="rrl-title">
+      <header className="rrl-header">
+        {typeof onClose === 'function' && <button className="rrl-back" type="button" onClick={onClose} aria-label="Back to game selection">‹</button>}
+        <span className="rrl-eyebrow">TONPLAYGRAM <b>ARENA</b></span>
+        {!publicLobby && <span className="rrl-preview">PRIVATE REVIEW</span>}
+      </header>
+      <section className="rrl-hero">
+        <div className="rrl-intro">
+          <span className="rrl-eyebrow rrl-accent">{lobby.label}</span>
+          <h1 id="rrl-title">{lobby.title}</h1>
+          <p>{lobby.description}</p>
+        </div>
+        <div className="rrl-stage"><Stage /><span>{lobby.detail}</span></div>
+      </section>
+      <section className="rrl-modes" aria-labelledby="rrl-mode-heading">
+        <h2 id="rrl-mode-heading">Choose mode</h2>
+        <ul>
+          {MODES.map((mode) => {
+            const unlocked = Object.prototype.hasOwnProperty.call(adapters, mode.id) &&
+              typeof adapters[mode.id] === 'function';
+            return (
+              <li key={mode.id} className={unlocked ? 'rrl-mode rrl-mode--ready' : 'rrl-mode'}>
+                <span className="rrl-index" aria-hidden="true">{mode.icon}</span>
+                <div><h3>{mode.name}</h3><p>{mode.id === 'ai' ? (publicLobby ? 'Play a local ten-pin match with no account. Internet is needed to load the game.' : lobby.ai) : mode.description}</p></div>
+                {unlocked
+                  ? <button type="button" onClick={() => setSelection(mode.id)} aria-label={'Play ' + mode.name}>Play <span aria-hidden="true">›</span></button>
+                  : <span className="rrl-unavailable">Not available</span>}
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+      <footer>{!publicLobby && <span>TEST BUILD</span>}<span>NO STAKES · NO ACCOUNT ACTIONS</span></footer>
+    </main>
+  );
+}
+
+export default function PrivateRoyaleLobby({ gameId, ...props }) {
+  if (!Object.prototype.hasOwnProperty.call(ROYALE_LOBBIES, gameId)) return null;
+  return <LobbyScreen key={gameId} lobby={ROYALE_LOBBIES[gameId]} {...props} />;
+}
+
+export const BowlingRoyaleLobby = (props) => <PrivateRoyaleLobby {...props} gameId="bowling-royale" />;

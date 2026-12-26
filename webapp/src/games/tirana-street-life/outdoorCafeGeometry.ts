@@ -79,6 +79,7 @@ class Surface {
  private colors:number[]=[];
  private rgb=new T.Color();
  private latheBands:[number,number,number,number][]=[];
+ get vertexCount(){return this.positions.length/3;}
  triangle(color:number,a:Point,b:Point,c:Point,r=1,s=r,t=r){
   this.positions.push(...a,...b,...c);
   const rgb=this.rgb.setHex(color);
@@ -487,30 +488,19 @@ export function cafeDeckGeometry(){
 export const planterFoot={radius:.117,sides:12} as const;
 export function shopPlanterGeometry(){
  const pot=new Surface();
+ // Record each authored surface without changing geometry, normals or colour.
+ // Preserve the clay, soil and lip finish bytes; flowers are loaded separately.
+ const finish:number[]=[];
+ const finishThrough=(code:number)=>{
+  while(finish.length/3<pot.vertexCount)finish.push(code,0,0);
+ };
  pot.turned(0x9e553c,0,0,[[planterFoot.radius,0],[.129,.038],[.131,.066],[.168,.306],[.181,.31],[.184,.361],[.158,.37]],planterFoot.sides);
+ finishThrough(1);
  pot.turned(0x643e2c,0,0,[[.158,.37],[.153,.335],[0,.335]],12);
+ finishThrough(2);
  pot.turned(0xcb8d68,0,0,[[.164,.259],[.167,.27]],12);
- for(let i=0;i<44;i++){
-  const a=i*2.3999632,r=.054+.012*(i%16);
-  const edge=.385+.29*(1-r/.248)+.047*Math.sin(i*8);
-  const mid=radial(0,0,.76*r,edge+.058,a);
-  const low=radial(0,0,r*.3,.333,a);
-  const tip=radial(0,0,r,edge,a+.1);
-  const leaf=(side:number)=>radial(mid[0],mid[2],.04,mid[1]-.038,a+side*Math.PI/2);
-  const green=[0x51682d,0x789343,0x3c592d,0x607e3f][i%4];
-  pot.quad(green,low,leaf(-1),tip,mid,.43,.86,.93,1.13);
-  pot.quad(green,low,mid,tip,leaf(1),.45,1,.87,.71);
- }
- for(let i=0;i<8;i++){
-  const a=i*2.3999632,r=.06+.017*i;
-  const p=radial(0,0,r,.685-.14*(r/.19)+.052*Math.sin(i*6.8),a);
-  pot.rail(0x517531,[p[0]*.48,.37,p[2]*.48],p,.005,3);
-  for(let j=0;j<7;j++){
-   const d=j*tau/7;
-   pot.triangle(i%3?0xd34348:0xffbaaa,p,
-    radial(p[0],p[2],.048,p[1]+.033,d-.55),
-    radial(p[0],p[2],.046,p[1]+.021,d+.55),.54,1.1,1);
-  }
- }
- return pot.geometry();
+ finishThrough(3);
+ const geometry=pot.geometry();
+ geometry.setAttribute('planterFinish',new T.Uint8BufferAttribute(finish,3));
+ return geometry;
 }

@@ -6293,8 +6293,9 @@ const SHARED_DOMINO_PIP_GEOMETRY = new THREE.SphereGeometry(
   DOMINO_PIP_SEGMENTS,
   DOMINO_PIP_SEGMENTS
 );
+const SHARED_DOMINO_BODY_GEOMETRY = new RoundedBoxGeometry(1, 2, 0.22, DOMINO_BODY_SEGMENTS, 0.06);
 const dominoPipRingGeometryCache = new Map();
-const sharedDominoGeometry = new Set([SHARED_DOMINO_PIP_GEOMETRY]);
+const sharedDominoGeometry = new Set([SHARED_DOMINO_PIP_GEOMETRY, SHARED_DOMINO_BODY_GEOMETRY]);
 
 function getDominoPipRingGeometry(innerRadius, outerRadius) {
   const inner = Number(innerRadius.toFixed(4));
@@ -8156,6 +8157,27 @@ async function loadDominoSeatCharacterTemplate(seatIndex) {
   return buildDominoFallbackCharacterTemplate();
 }
 
+// Sample the visible table rather than assuming all purchased tables have the
+// same rim height. If the short reach misses, retain the existing pass pose.
+function dominoPassKnockPoint(frame, isLocal) {
+  const point = new THREE.Vector3(-.43, .4, .64);
+  const top = tableThemeG.visible ? tableThemeG : proceduralTableG;
+  top.updateWorldMatrix(true, true);
+  // The folded fingers sit just behind the middle knuckle. Sample that
+  // wider footprint, and reject fixtures whose surfaces are not level.
+  const heights = [[0,0], [.018,-.058], [.028,-.035], [-.018,-.035]].map(([x,z]) => {
+    const sample = frame.localToWorld(point.clone().add(new THREE.Vector3(x,0,z)));
+    const ray = new THREE.Raycaster(sample.clone().setY(sample.y + 1), new THREE.Vector3(0,-1,0));
+    const hit = ray.intersectObject(top,true).find(entry => entry.point.y >= sample.y - .22);
+    return hit ? frame.worldToLocal(hit.point.clone()).y : undefined;
+  });
+  if (heights.some(y => !Number.isFinite(y)) || Math.max(...heights)-Math.min(...heights) > .006) return null;
+  // Measured from the actual bundled Turi and board human skin in the
+  // raised fist pose, in the same normalized chair coordinates.
+  point.y = Math.max(...heights) + (isLocal ? .088 : .078);
+  return point;
+}
+
 async function rebuildDominoCharactersForChairs() {
   // Socket snapshots change hands frequently. Reuse the same skinned actors
   // unless the chair layout or the number of occupied seats really changed.
@@ -8166,6 +8188,7 @@ async function rebuildDominoCharactersForChairs() {
     seatedPlayers = createTablePlayers({
       parent: tableG, chairs: Array.from({length: N}, (_, i) => chairs[visualSeat(i)]),
       human, tableHeight: TABLE_HEIGHT, kind: 'domino',
+      passKnock: dominoPassKnockPoint,
       load: async url => (await new GLTFLoader().loadAsync(url)).scene
     });
     return;
@@ -8510,7 +8533,7 @@ function makeDomino(
   const group = new THREE.Group();
 
   // Body EXACTLY as in your code
-  const bodyGeo = new RoundedBoxGeometry(1, 2, 0.22, DOMINO_BODY_SEGMENTS, 0.06);
+  const bodyGeo = SHARED_DOMINO_BODY_GEOMETRY;
   const bodyMaterial = porcelainMat.clone();
   bodyMaterial.envMapIntensity = porcelainMat.envMapIntensity;
   const body = new THREE.Mesh(bodyGeo, bodyMaterial);

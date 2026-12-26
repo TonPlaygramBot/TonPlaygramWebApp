@@ -44,8 +44,10 @@ export function advanceFourInRowDrop(entry: FourInRowDrop, delta: number) {
   if (entry.phase === 'drop') {
     const t = Math.min(1, entry.elapsed / entry.dropDuration);
     mesh.position.lerpVectors(entry.columnTop, entry.target, t * t);
-    mesh.rotation.x = Math.PI / 2 + Math.sin(t * Math.PI) * 0.008;
-    mesh.rotation.z = Math.sin(t * Math.PI) * 0.11;
+    // The narrow board slot only permits minute lateral tilt. Larger visual
+    // wobble crosses the wooden faces even though the drop path is legal.
+    mesh.rotation.x = Math.PI / 2 + Math.sin(t * Math.PI) * 0.004;
+    mesh.rotation.z = Math.sin(t * Math.PI) * 0.006;
     if (t < 1) return { landed, finished: false };
     entry.elapsed -= entry.dropDuration;
     entry.phase = 'settle';
@@ -57,7 +59,7 @@ export function advanceFourInRowDrop(entry: FourInRowDrop, delta: number) {
   mesh.position.y += entry.bounceHeight * bounce;
   mesh.scale.set(1 + bounce * 0.035, 1 - bounce * 0.04, 1);
   mesh.rotation.x = Math.PI / 2;
-  mesh.rotation.z = Math.sin(t * Math.PI * 2) * (1 - t) * 0.025;
+  mesh.rotation.z = Math.sin(t * Math.PI * 2) * (1 - t) * 0.006;
   if (t < 1) return { landed, finished: false };
   mesh.position.copy(entry.target);
   mesh.rotation.set(Math.PI / 2, 0, 0);

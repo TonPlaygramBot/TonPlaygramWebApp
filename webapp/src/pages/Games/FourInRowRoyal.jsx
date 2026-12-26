@@ -1,10 +1,13 @@
+import { native4kFloorLoader } from '../../games/shared/arenaNative4kFloor.mjs';
 import { bindColumnPointer } from '../../utils/fourInRowPointer.mjs';
+import { readFourGraphicsPreference, writeFourGraphicsPreference, fourFloorPreset } from '../../utils/fourGraphicsPreference.mjs';
 import { TURI_CHARACTER } from '../../config/playerCharacter.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { createArenaArmchair, createArenaTable } from '../../games/shared/arenaLoungeFurniture.mjs';
+import { createMoldedTokenGeometry, createChamferedBoardFaceGeometry, createRoundedBoardFrameGeometry, createBoardHoleRims, createGroundedBoardSupport, createFourInRowRailBrand } from '../../games/fourinrow/boardVisuals.mjs';
 import { installTonPlayGramArena } from '../../games/shared/tonPlayGramArena.js';
 import { duelReadout } from '../../games/shared/arenaReadout.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -28,6 +31,7 @@ import {
 import { MURLAN_TABLE_FINISHES } from '../../config/murlanTableFinishes.js';
 import {
   applyWoodTextures,
+  disposeMaterialWithWood,
   DEFAULT_WOOD_GRAIN_ID,
   WOOD_FINISH_PRESETS,
   WOOD_GRAIN_OPTIONS_BY_ID
@@ -105,7 +109,6 @@ const TABLE_HEIGHT =
 const CHAIR_DISTANCE = TABLE_RADIUS + 0.025 + (TABLE_HEIGHT / 0.76) * 0.08;
 const BOARD_TABLE_CLEARANCE = 0.015 * BOARD_AND_CHIPS_SCALE;
 const BOARD_VERTICAL_LIFT = 0.06 * BOARD_AND_CHIPS_SCALE;
-const BOARD_BASE_THICKNESS = 0.12 * BOARD_AND_CHIPS_SCALE;
 const BOARD_FRAME_THICKNESS = 0.12 * BOARD_AND_CHIPS_SCALE;
 const BOARD_FACE_THICKNESS = 0.028 * BOARD_AND_CHIPS_SCALE;
 const BOARD_SLOT_GAP = 0.15 * BOARD_AND_CHIPS_SCALE;
@@ -115,18 +118,27 @@ const BOARD_FRAME_SIDE_WIDTH = 0.12 * BOARD_AND_CHIPS_SCALE;
 const BOARD_TOP_RAIL_DEPTH = 0.046 * BOARD_AND_CHIPS_SCALE;
 const BOARD_FRAME_CENTER_Z = 0;
 const TOKEN_THICKNESS = BOARD_SLOT_GAP * 0.9;
-const TOKEN_DOME_RADIUS = slotRadius => slotRadius * 0.9 * TOKEN_SIZE_BOOST;
-const TOKEN_RIM_RADIUS_FACTOR = 0.9 * TOKEN_SIZE_BOOST;
-const TOKEN_RIM_TUBE = TOKEN_THICKNESS * 0.1 * TOKEN_SIZE_BOOST;
 const CONNECT4_WOOD = '#4b2b1f';
 const CONNECT4_WOOD_DARK = '#2d170f';
 const CONNECT4_PANEL = '#efe9d5';
 const CONNECT4_RED = '#e3342f';
 const CONNECT4_BLUE = '#2d79d8';
+const applyBoardFinishPresentation = (boardFaceMat, railMat, trimMat, theme, faceFinish, frameFinish) => {
+  // applyWoodTextures resets base color to white. Reapply the user's chosen
+  // theme afterwards, with a restrained satin finish for the new walnut set.
+  boardFaceMat.color.set(theme?.tint || CONNECT4_PANEL);
+  const royalFace = faceFinish?.id === 'royalWalnutSatin';
+  const royalFrame = frameFinish?.id === 'royalWalnutSatin';
+  boardFaceMat.roughness = royalFace ? .57 : .74;
+  boardFaceMat.clearcoat = royalFace ? .24 : .12;
+  railMat.color.set(royalFrame ? '#b9a48e' : '#ffffff');
+  trimMat.color.set(royalFrame ? '#807061' : '#ffffff');
+  railMat.roughness = royalFrame ? .44 : .52;
+  trimMat.roughness = royalFrame ? .49 : .48;
+  railMat.clearcoat = royalFrame ? .35 : .15;
+  trimMat.clearcoat = royalFrame ? .25 : .12;
+};
 const DROP_PREVIEW_DELAY = 0.04;
-const WIN_HIGHLIGHT_SCALE_BASE = 1.04;
-const WIN_HIGHLIGHT_SCALE_PULSE = 0.035;
-const WIN_HIGHLIGHT_BOUNCE = 0.032 * BOARD_AND_CHIPS_SCALE;
 const DRACO_DECODER_PATH = '/vendor/three/examples/jsm/libs/draco/gltf/';
 const BASIS_TRANSCODER_PATH = '/vendor/three/examples/jsm/libs/basis/';
 const FOUR_IN_ROW_MENU_TOP_CLASS = 'four-menu-position';
@@ -239,6 +251,8 @@ let humanModels = createHumanModels();
 
 export default function FourInRowRoyal() {
   useTelegramBackButton();
+  const [entryGraphics] = useState(readFourGraphicsPreference);
+  const [graphicsPreferenceSaved, setGraphicsPreferenceSaved] = useState(null);
   const mountRef = useRef(null);
   const boardHitPlaneRef = useRef(null);
   const piecesGroupRef = useRef(null);
@@ -279,7 +293,7 @@ export default function FourInRowRoyal() {
     holeRimMat: null
   });
   const keyLightRef = useRef(null);
-  const graphicsPresetRef = useRef(getGraphicsPreset(GRAPHICS_PRESETS[1]?.id || GRAPHICS_PRESETS[0].id));
+  const graphicsPresetRef = useRef(getGraphicsPreset(entryGraphics));
   const audioCtxRef = useRef(null);
   const soundTimersRef = useRef(new Set());
   const clearSoundTimers = () => {
@@ -369,7 +383,7 @@ export default function FourInRowRoyal() {
       FOUR_IN_ROW_BATTLE_DEFAULT_LOADOUT.stoneStyle?.[0] ||
       FOUR_IN_ROW_STONE_STYLES[0]?.id,
     humanCharacter: TURI_CHARACTER.id,
-    graphics: GRAPHICS_PRESETS[1]?.id || GRAPHICS_PRESETS[0].id
+    graphics: entryGraphics
   }));
 
   const [board, setBoard] = useState(() => createBoard(rows, cols));
@@ -594,65 +608,28 @@ export default function FourInRowRoyal() {
   };
 
   const createTokenMesh = (token) => {
-    const material = new THREE.MeshStandardMaterial({
+    const material = new THREE.MeshPhysicalMaterial({
       color: token === 'player' ? CONNECT4_RED : CONNECT4_BLUE,
-      roughness: token === 'player' ? 0.35 : 0.3,
-      metalness: 0.03
-    });
-    const rimMat = new THREE.MeshStandardMaterial({
-      color: token === 'player' ? '#ff8c78' : '#8bc8ff',
-      roughness: 0.5,
-      metalness: 0.02
+      roughness: token === 'player' ? 0.31 : 0.30,
+      metalness: 0,
+      clearcoat: 0.42,
+      clearcoatRoughness: 0.24,
+      ior: 1.48,
+      vertexColors: true
     });
     const tokenMesh = new THREE.Group();
-    const highlightMaterials = [material, rimMat].filter(
-      (mat) => mat && 'emissive' in mat
-    );
-    const domeRadius = TOKEN_DOME_RADIUS(slotRadius);
     const body = new THREE.Mesh(
-      new THREE.CylinderGeometry(
-        slotRadius * 0.94 * TOKEN_SIZE_BOOST,
-        slotRadius * 0.94 * TOKEN_SIZE_BOOST,
-        TOKEN_THICKNESS,
-        42
-      ),
+      createMoldedTokenGeometry(slotRadius, TOKEN_THICKNESS, TOKEN_SIZE_BOOST),
       material
     );
-    const domeA = new THREE.Mesh(
-      new THREE.SphereGeometry(
-        domeRadius,
-        36,
-        20,
-        0,
-        Math.PI * 2,
-        0,
-        Math.PI / 2
-      ),
-      material
-    );
-    domeA.scale.y = TOKEN_THICKNESS * 0.035 / domeRadius;
-    domeA.rotation.x = Math.PI;
-    domeA.position.y = -TOKEN_THICKNESS * 0.5;
-    const domeB = domeA.clone();
-    domeB.rotation.x = 0;
-    domeB.position.y = TOKEN_THICKNESS * 0.5;
-    const rim = new THREE.Mesh(
-      new THREE.TorusGeometry(
-        slotRadius * TOKEN_RIM_RADIUS_FACTOR,
-        TOKEN_RIM_TUBE,
-        12,
-        36
-      ),
-      rimMat
-    );
-    rim.rotation.x = Math.PI / 2;
-    tokenMesh.add(body, domeA, domeB, rim);
-    tokenMesh.traverse(node => { if (node.isMesh) { node.castShadow = true; node.receiveShadow = true; } });
+    body.castShadow = true;
+    body.receiveShadow = true;
+    tokenMesh.add(body);
     tokenMesh.rotation.x = Math.PI / 2;
     tokenMesh.userData = {
       baseY: 0,
       highlightPhase: Math.random() * Math.PI * 2,
-      highlightMaterials,
+      highlightMaterials: [material],
       isWinning: false
     };
     return tokenMesh;
@@ -839,6 +816,9 @@ export default function FourInRowRoyal() {
           end === 'player' ? 0 : end === 'ai' ? 1 : end);
       },
       game: 'Four in Row Royal',
+      // Floor detail is chosen only during the normal venue construction.
+      floorPreset: fourFloorPreset(appearance.graphics),
+      native4kFloor: entryGraphics==='uhd120'&&appearance.graphics==='uhd120'?native4kFloorLoader(renderer):undefined,
       radius: TABLE_RADIUS * 2.25 * ARENA_VISUAL_SCALE,
       unitsPerMetre: (TABLE_HEIGHT * ARENA_VISUAL_SCALE) / 0.76,
       tableSize: [TABLE_RADIUS * 2 * ARENA_VISUAL_SCALE, TABLE_RADIUS * 2 * ARENA_VISUAL_SCALE],
@@ -884,21 +864,27 @@ export default function FourInRowRoyal() {
         (item) => item.id === appearance.ringFinish
       ) || FOUR_IN_ROW_RING_FINISH_OPTIONS[0];
 
-    const boardFaceMat = new THREE.MeshStandardMaterial({
+    const boardFaceMat = new THREE.MeshPhysicalMaterial({
       color: selectedBoardTheme?.tint || CONNECT4_PANEL,
-      roughness: 0.74,
-      metalness: 0.02,
+      roughness: 0.62,
+      metalness: 0,
+      clearcoat: 0.24,
+      clearcoatRoughness: 0.4,
       side: THREE.DoubleSide
     });
-    const railMat = new THREE.MeshStandardMaterial({
+    const railMat = new THREE.MeshPhysicalMaterial({
       color: CONNECT4_WOOD,
-      roughness: 0.52,
-      metalness: 0.08
+      roughness: 0.44,
+      metalness: 0,
+      clearcoat: 0.35,
+      clearcoatRoughness: 0.34
     });
-    const trimMat = new THREE.MeshStandardMaterial({
+    const trimMat = new THREE.MeshPhysicalMaterial({
       color: CONNECT4_WOOD_DARK,
-      roughness: 0.48,
-      metalness: 0.1
+      roughness: 0.49,
+      metalness: 0,
+      clearcoat: 0.25,
+      clearcoatRoughness: 0.4
     });
     const holeRimMat = new THREE.MeshStandardMaterial({
       color: selectedRingFinish?.color || '#9a856e',
@@ -950,9 +936,9 @@ export default function FourInRowRoyal() {
     });
     applyWoodFinish(railMat, selectedBoardFrameFinish, 'rail', { x: 1, y: 1 });
     applyWoodFinish(trimMat, selectedBoardFrameFinish, 'frame', { x: 1, y: 1 });
+    applyBoardFinishPresentation(boardFaceMat, railMat, trimMat, selectedBoardTheme, selectedBoardFinish, selectedBoardFrameFinish);
 
     const boardThickness = BOARD_FACE_THICKNESS;
-    const boardBaseY = boardBottomY - BOARD_BASE_THICKNESS / 2;
     const boardShape = new THREE.Shape();
     boardShape.moveTo(-boardWidth / 2, -boardHeight / 2);
     boardShape.lineTo(boardWidth / 2, -boardHeight / 2);
@@ -978,11 +964,7 @@ export default function FourInRowRoyal() {
       }
     }
 
-    const boardFaceGeo = new THREE.ExtrudeGeometry(boardShape, {
-      depth: boardThickness,
-      bevelEnabled: false,
-      curveSegments: 42
-    });
+    const boardFaceGeo = createChamferedBoardFaceGeometry(boardShape, boardThickness);
     const boardFaceFront = new THREE.Mesh(boardFaceGeo, boardFaceMat);
     const boardFaceBack = boardFaceFront.clone();
     boardFaceFront.position.set(
@@ -1004,7 +986,7 @@ export default function FourInRowRoyal() {
     const frameSideWidth = BOARD_FRAME_SIDE_WIDTH;
     const topRailDepth = BOARD_TOP_RAIL_DEPTH;
     const topFrontRail = new THREE.Mesh(
-      new THREE.BoxGeometry(
+      createRoundedBoardFrameGeometry(
         boardWidth + frameSideWidth * 2,
         BOARD_FRAME_THICKNESS,
         topRailDepth
@@ -1019,66 +1001,18 @@ export default function FourInRowRoyal() {
     const topBackRail = topFrontRail.clone();
     topBackRail.position.z = -topFrontRail.position.z;
     boardGroup.add(topFrontRail, topBackRail);
+    const railBrand = createFourInRowRailBrand(boardWidth, BOARD_FRAME_THICKNESS, topRailDepth, topFrontRail, topBackRail);
+    boardGroup.add(railBrand.group);
 
-    const bottomRail = new THREE.Mesh(
-      new THREE.BoxGeometry(
-        boardWidth + frameSideWidth * 2,
-        BOARD_FRAME_THICKNESS,
-        BOARD_FRAME_DEPTH
-      ),
-      railMat
-    );
-    bottomRail.position.set(
-      0,
-      boardCenterY - boardHeight / 2 - BOARD_FRAME_THICKNESS / 2,
-      BOARD_FRAME_CENTER_Z
-    );
-    boardGroup.add(bottomRail);
-
-    const sideOffset = boardWidth / 2 + frameSideWidth / 2;
-    const leftRail = new THREE.Mesh(
-      new THREE.BoxGeometry(
-        frameSideWidth,
-        boardHeight + BOARD_FRAME_THICKNESS * 2,
-        BOARD_FRAME_DEPTH
-      ),
-      railMat
-    );
-    leftRail.position.set(-sideOffset, boardCenterY, BOARD_FRAME_CENTER_Z);
-    const rightRail = leftRail.clone();
-    rightRail.position.x = sideOffset;
-    boardGroup.add(leftRail, rightRail);
-
-    const legHeight = boardHeight * 0.66;
-    const legY = boardBaseY - legHeight / 2 - 0.02 * BOARD_AND_CHIPS_SCALE;
-    const legLeft = new THREE.Mesh(
-      new THREE.BoxGeometry(
-        0.16 * BOARD_AND_CHIPS_SCALE,
-        legHeight,
-        0.2 * BOARD_AND_CHIPS_SCALE
-      ),
-      trimMat
-    );
-    legLeft.position.set(-sideOffset, legY, BOARD_FRAME_CENTER_Z);
-    const legRight = legLeft.clone();
-    legRight.position.x = sideOffset;
-    boardGroup.add(legLeft, legRight);
-
-    const footY = TABLE_HEIGHT + 0.02 * BOARD_AND_CHIPS_SCALE;
-    const footGeo = new THREE.BoxGeometry(
-      0.54 * BOARD_AND_CHIPS_SCALE,
-      0.16 * BOARD_AND_CHIPS_SCALE,
-      0.28 * BOARD_AND_CHIPS_SCALE
-    );
-    const leftFoot = new THREE.Mesh(footGeo, railMat);
-    leftFoot.position.set(
-      -sideOffset - 0.04 * BOARD_AND_CHIPS_SCALE,
-      footY,
-      BOARD_FRAME_CENTER_Z
-    );
-    const rightFoot = leftFoot.clone();
-    rightFoot.position.x = sideOffset + 0.04 * BOARD_AND_CHIPS_SCALE;
-    boardGroup.add(leftFoot, rightFoot);
+    // Ground the display on the same authored tabletop as the reserve
+    // discs. The board playfield, top entry rail and cell centers stay put.
+    const boardSupport = createGroundedBoardSupport({
+      boardWidth, boardHeight, boardBottomY, tableHeight: TABLE_HEIGHT,
+      frameThickness: BOARD_FRAME_THICKNESS, sideWidth: frameSideWidth,
+      frameDepth: BOARD_FRAME_DEPTH, visualScale: BOARD_AND_CHIPS_SCALE,
+      railMaterial: railMat, soleMaterial: trimMat
+    });
+    boardGroup.add(boardSupport.group);
 
     // Keep the board and frame facing the player at the default start camera.
     boardGroup.rotation.y = 0;
@@ -1089,26 +1023,9 @@ export default function FourInRowRoyal() {
       16,
       42
     );
-    for (let r = 0; r < rows; r += 1) {
-      for (let c = 0; c < cols; c += 1) {
-        const [x, y] = worldFromCell(r, c);
-        const frontRim = new THREE.Mesh(holeRimGeo, holeRimMat);
-        frontRim.position.set(
-          x,
-          y,
-          BOARD_SLOT_GAP / 2 +
-            boardThickness +
-            0.0012 * BOARD_AND_CHIPS_SCALE
-        );
-        const backRim = frontRim.clone();
-        backRim.position.z = -(
-          BOARD_SLOT_GAP / 2 +
-          boardThickness +
-          0.0012 * BOARD_AND_CHIPS_SCALE
-        );
-        boardGroup.add(frontRim, backRim);
-      }
-    }
+    const holeRims = createBoardHoleRims(holeRimGeo, holeRimMat, rows, cols, worldFromCell,
+      BOARD_SLOT_GAP / 2 + boardThickness + 0.0012 * BOARD_AND_CHIPS_SCALE);
+    boardGroup.add(holeRims);
 
     const capacity = reserveCapacity(rows, cols);
     for (const token of ['player', 'ai']) {
@@ -1233,14 +1150,11 @@ export default function FourInRowRoyal() {
         if (!token || token.userData.isFalling) return;
         token.userData.isWinning = true;
         const phase = token.userData.highlightPhase || 0;
-        const pulse =
-          WIN_HIGHLIGHT_SCALE_BASE +
-          Math.sin(elapsed * 4 + phase) * WIN_HIGHLIGHT_SCALE_PULSE;
-        token.scale.setScalar(pulse);
-        token.position.y =
-          (token.userData.baseY ?? token.position.y) +
-          Math.max(0, Math.sin(elapsed * 4 + phase)) * WIN_HIGHLIGHT_BOUNCE;
-        token.rotation.z = Math.sin(elapsed * 4 + phase) * 0.08;
+        // Discs are physically captive between the board plates. Keep the
+        // accepted cell pose and pulse only the existing visual highlight.
+        token.scale.setScalar(1);
+        token.position.y = token.userData.baseY ?? token.position.y;
+        token.rotation.z = 0;
         const glow = 0.42 + Math.max(0, Math.sin(elapsed * 4 + phase)) * 0.8;
         token.userData.highlightMaterials?.forEach((mat) => {
           mat.emissive.copy(mat.color).multiplyScalar(glow);
@@ -1303,6 +1217,16 @@ export default function FourInRowRoyal() {
       tableFurnitureRef.current = null;
       chairMeshesRef.current = [];
       controls.dispose();
+      boardSupport.dispose();
+      railBrand.dispose();
+      boardFaceGeo.dispose();
+      topFrontRail.geometry.dispose();
+      disposeMaterialWithWood(boardFaceMat);
+      disposeMaterialWithWood(railMat);
+      disposeMaterialWithWood(trimMat);
+      holeRims.dispose();
+      holeRimGeo.dispose();
+      holeRimMat.dispose();
       piecesGroupRef.current?.children.forEach(disposeTokenMesh);
       piecesMapRef.current.clear();
       fallingPiecesRef.current = [];
@@ -1595,6 +1519,7 @@ export default function FourInRowRoyal() {
     applyFinish(boardFaceMat, boardFinish, 'frame', { x: 0.9, y: 0.9 });
     applyFinish(railMat, boardFrameFinish, 'rail', { x: 1, y: 1 });
     applyFinish(trimMat, boardFrameFinish, 'frame', { x: 1, y: 1 });
+    applyBoardFinishPresentation(boardFaceMat, railMat, trimMat, boardTheme, boardFinish, boardFrameFinish);
   }, [
     appearance.boardTheme,
     appearance.boardFinish,
@@ -1747,18 +1672,27 @@ export default function FourInRowRoyal() {
                   <p className="text-[10px] uppercase tracking-[0.35em] text-white/70">
                     {group.label}
                   </p>
+                  {group.key === 'graphics' && (
+                    <p className="mt-1 text-[10px] text-white/60" role="status">
+                      {graphicsPreferenceSaved === false
+                        ? 'Graphics updated. Your device could not save this choice for the next visit.'
+                        : 'On supported devices, sharper floor detail applies when the arena next opens.'}
+                    </p>
+                  )}
                   <div className="mt-2 grid grid-cols-2 gap-2">
                     {group.options.map((option) => (
                       <button
                         key={option.id}
                         type="button"
                         disabled={isAnimating}
-                        onClick={() =>
+                        onClick={() => {
+                          if (group.key === 'graphics')
+                            setGraphicsPreferenceSaved(writeFourGraphicsPreference(option.id));
                           setAppearance((prev) => ({
                             ...prev,
                             [group.key]: option.id
-                          }))
-                        }
+                          }));
+                        }}
                         className={`rounded-xl border p-2 text-left ${appearance[group.key] === option.id ? 'border-cyan-300/70 bg-cyan-400/20' : 'border-white/15 bg-white/5'}`}
                       >
                         <img

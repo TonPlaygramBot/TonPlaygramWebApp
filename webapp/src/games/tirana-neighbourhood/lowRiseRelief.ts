@@ -79,4 +79,41 @@ vec3 lowRiseRelief(vec3 plaster,vec2 bay,float y,vec2 pane,vec2 aa,float seed) {
   wall *= 1.+.26*trimStrip(y-.933,.012,ay)-.17*trimStrip(y-.913,.007,ay);
   return wall;
 }
+// Bounded render-only relief for existing, ordinary single-storey trims.
+// Height is in scene metres. Use original window grid and plinth cap,
+// never offset the shell, room, opening, roof or collision geometry.
+float ordinaryLowRiseBand(float p, float radius, float aa) {
+  float pixel=max(aa,.001);
+  return trimStrip(p,radius,pixel)*min(1.,radius/pixel);
+}
+float ordinaryLowRiseHeight(vec2 bay,float y,vec2 pane,vec2 aa,float seed) {
+  vec2 cell=fract(bay)-.5;
+  float dx=abs(cell.x)-pane.x,dy=abs(cell.y)-pane.y;
+  float ax=aa.x,ay=aa.y*1.7;
+  float style=mod(seed,4.);
+  // Same painted surround, piers and ground skirt as lowRiseRelief.
+  float jamb=ordinaryLowRiseBand(dx-.021,.019,ax)*(1.-smoothstep(.026,.039+aa.y,dy));
+  float head=ordinaryLowRiseBand(dy-.016,.014,aa.y)*(1.-smoothstep(.036,.049+ax,dx));
+  float surround=max(jamb,head);
+  float sill=ordinaryLowRiseBand(cell.y+pane.y+.028,.024,aa.y)*(1.-smoothstep(.045,.075+ax,dx));
+  float pier=ordinaryLowRiseBand(.5-abs(cell.x),.039,ax);
+  float cap=ordinaryLowRiseBand(y-(.135+.016*style),.009,ay);
+  float skirt=.135+.016*style;
+  float stoneRelief=0.;
+  if(y>0. && y<skirt) {
+    float shift=step(.5,y/skirt);
+    float tile=bay.x*5.+.5*shift;
+    float verticalFootprint=ax*5.;
+    float verticalJoint=1.-smoothstep(max(0.,.016-verticalFootprint),.016+verticalFootprint,abs(fract(tile+.5)-.5));
+    float horizontalJoint=1.-smoothstep(max(0.,.003-ay),.003+ay,abs(y-skirt*.5));
+    float recessed=max(verticalJoint,horizontalJoint);
+    float detail=(1.-smoothstep(.006,.030,ax*5.))*(1.-smoothstep(.002,.012,ay));
+    float edgeFade=smoothstep(0.,.022,y)*(1.-smoothstep(skirt-.014,skirt,y));
+    float block=fract(floor(tile)*.439+shift*.29+seed/15.);
+    stoneRelief=(.008+.006*block)*(1.-recessed)*detail*edgeFade;
+  }
+  float relief=max(stoneRelief,max(.012*surround,max(.025*sill,max(.009*pier,.017*cap))));
+  return relief;
+}
+
 `;

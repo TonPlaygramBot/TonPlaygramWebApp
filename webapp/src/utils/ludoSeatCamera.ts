@@ -4,6 +4,8 @@ type Look = { yaw: number; pitch: number; active: boolean };
 const finite = (p?: Vector3 | null): p is Vector3 =>
   !!p && Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z);
 const clamp = MathUtils.clamp;
+// Match the current Snake & Ladder fixed-lens seated view.
+const SNAKE_STYLE_SEAT_LIFT = 0.18;
 
 /**
  * Keep the bottom seat at +Z. For a point relative to the target, its
@@ -73,7 +75,29 @@ export function createLudoSeatCamera(
   }
   const shotOffset = new Vector3();
   const homeNear = camera.near;
-  const aim = new Vector3(),
+  const homeFov = camera.fov;
+  // Snapshot the last normally rendered seated pose. Manual yaw must not run
+  // the rail-fit solver: that solver changes distance/FOV with look.active.
+  const yawPosition = new Vector3(), yawTarget = new Vector3();
+  const yawDirection = new Vector3(), yawAxis = new Vector3(0, 1, 0);
+  let yawFov = homeFov, yawNear = homeNear, yawZoom = camera.zoom;
+  let yawSeatValid = false, yawLocked = false, yawPlayerEye = false;
+  let autoYaw = 0;
+  const autoDirection = new Vector3(), baseDirection = new Vector3();
+  let eyesActive = false;
+  const setEyeView = (enable: boolean) => {
+    eyesActive = enable;
+    const compact = 1 - MathUtils.smoothstep(camera.aspect, 0.5, 1.14);
+    const fov = enable ? MathUtils.lerp(homeFov, 116, compact) : homeFov;
+    const near = homeNear;
+    if (fov !== camera.fov || near !== camera.near) {
+      camera.fov = fov;
+      camera.near = near;
+      camera.updateProjectionMatrix();
+    }
+  };
+  const desired = new Vector3(),
+    aim = new Vector3(),
     focus = new Vector3();
   const shotPosition = new Vector3(),
     shotTarget = new Vector3();
@@ -97,9 +121,104 @@ export function createLudoSeatCamera(
     takeControl();
     inShot = false;
     returning = 1;
+    yawSeatValid = false;
+    yawLocked = false;
+    autoYaw = 0;
+    setEyeView(false);
+  }
+  function drawYawPose(yaw: number) {
+    eyesActive = yawPlayerEye;
+    if (camera.fov !== yawFov || camera.near !== yawNear || camera.zoom !== yawZoom) {
+      camera.fov = yawFov;
+      camera.near = yawNear;
+      camera.zoom = yawZoom;
+      camera.updateProjectionMatrix();
+    }
+    camera.position.copy(yawPosition);
+    yawDirection.subVectors(yawTarget, yawPosition).applyAxisAngle(yawAxis, -yaw);
+    target.copy(yawPosition).add(yawDirection);
+    camera.lookAt(target);
+    camera.updateMatrixWorld();
   }
   return {
     setRails,
+    /** Called only after the normal seated camera has rendered its pose. */
+    rememberSeatedPose() {
+      if (yawLocked || autoYaw !== 0 || inShot || returning < 1 ||
+          !finite(camera.position) || !finite(target) ||
+          camera.position.distanceToSquared(target) < 1e-10) return;
+      yawPosition.copy(camera.position);
+      yawTarget.copy(target);
+      yawFov = camera.fov;
+      yawNear = camera.near;
+      yawZoom = camera.zoom;
+      yawPlayerEye = eyesActive;
+      yawSeatValid = true;
+    },
+    /** Automatic action tracking uses the same fixed seat and rotates yaw
+     * only. Existing authored cinematic shots remain separate. */
+    automaticYaw(point: Vector3 | null, seconds: number, reduced: boolean, limit: number) {
+      if (!yawSeatValid || inShot || returning < 1 || yawLocked ||
+          !Number.isFinite(limit) || limit < 0) return false;
+      let desiredYaw = 0;
+      if (finite(point) && !reduced) {
+        baseDirection.subVectors(yawTarget, yawPosition);
+        autoDirection.subVectors(point, yawPosition);
+        if (baseDirection.x * baseDirection.x + baseDirection.z * baseDirection.z > 1e-10 &&
+            autoDirection.x * autoDirection.x + autoDirection.z * autoDirection.z > 1e-10) {
+          desiredYaw = clamp(Math.atan2(
+            baseDirection.x * autoDirection.z - baseDirection.z * autoDirection.x,
+            baseDirection.x * autoDirection.x + baseDirection.z * autoDirection.z
+          ), -limit, limit);
+        }
+      }
+      if (!point && autoYaw === 0) return false;
+      autoYaw = reduced ? 0 : MathUtils.lerp(autoYaw, desiredYaw, 1 - Math.exp(-5 * clamp(seconds, 0, 0.1)));
+      if (Math.abs(autoYaw) < 1e-4 && desiredYaw === 0) autoYaw = 0;
+      drawYawPose(autoYaw);
+      return true;
+    },
+    /** Hold the original eye point and lens through the entire drag and
+     * auto-recenter. Rotate a direction, not an orbit radius or fit target. */
+    manualYaw(look: Look) {
+      if (!yawSeatValid || !Number.isFinite(look.yaw)) return false;
+      if (!look.active && look.yaw === 0 && !yawLocked) return false;
+      yawLocked = true;
+      autoYaw = 0;
+      blocked = true;
+      inShot = false;
+      returning = 1;
+      drawYawPose(look.yaw);
+      if (!look.active && look.yaw === 0) yawLocked = false;
+      return true;
+    },
+    isPlayerEye: () => eyesActive && returning >= 1,
+    /** The original fixed lens, with the raised seated angle used by Snake.
+     * Keep the modern fit for explicit pinch, unavailable eye and shot return. */
+    morning(eye: Vector3 | null, turnTarget: Vector3, look: Look) {
+      if (!finite(eye) || !finite(turnTarget) || inShot || returning < 1 ||
+          Math.abs(scale - 1) > 1e-6) return false;
+      const reach = desired.subVectors(turnTarget, eye);
+      reach.y -= SNAKE_STYLE_SEAT_LIFT;
+      if (reach.lengthSq() < 1e-6) return false;
+      setEyeView(false);
+      aim.copy(turnTarget);
+      aim.x -= reach.z * Math.tan(look.yaw);
+      aim.z += reach.x * Math.tan(look.yaw);
+      aim.y += reach.length() * Math.tan(look.pitch);
+      camera.position.copy(eye);
+      camera.position.y += SNAKE_STYLE_SEAT_LIFT;
+      camera.lookAt(aim);
+      camera.updateMatrixWorld();
+      // Match Snake's fixed seated lens. A rolling or remote die may leave the
+      // current sightline; it must not force the whole table to zoom out.
+      // Explicit pinch and overhead still use the rail-fit solver.
+      target.copy(aim);
+      focus.copy(turnTarget);
+      initialized = false;
+      eyesActive = true;
+      return true;
+    },
     /** The overhead orbit is fixed at yaw zero. Keep the bottom row above
      * the local avatar at 86% height, including on a landscape phone. */
     overheadFit(polar: number) {
@@ -133,6 +252,10 @@ export function createLudoSeatCamera(
     },
     zoom(factor: number) {
       if (!(factor > 0) || !Number.isFinite(factor)) return;
+      // Explicit pinch remains separate from one-finger yaw.
+      yawSeatValid = false;
+      yawLocked = false;
+      autoYaw = 0;
       // A pinch during a shot takes control without teleporting to the seat.
       takeControl();
       // Reverse a pinch immediately, even if the previous move hit a rail.
@@ -149,6 +272,8 @@ export function createLudoSeatCamera(
       else if (gesture) blocked = true;
       if (!active || blocked || reduced || gesture) return false;
       inShot = true;
+      autoYaw = 0;
+      if (eyesActive) setEyeView(false);
       if (camera.near > 0.025) {
         camera.near = 0.025;
         camera.updateProjectionMatrix();
@@ -162,7 +287,9 @@ export function createLudoSeatCamera(
       surface: number,
       look: Look,
       seconds: number,
-      reduced: boolean
+      reduced: boolean,
+      playerEye = false,
+      localSeatInset = 0
     ) {
       const dt = clamp(seconds, 0, 0.1);
       if (inShot) {
@@ -172,16 +299,31 @@ export function createLudoSeatCamera(
         inShot = false;
         restoreNear();
       }
+      // Default Ludo POV uses the actual local eyes; stay in the fit solver
+      // to keep the board, home lanes and projected die reachable.
+      setEyeView(playerEye && finite(eye));
       // Follow the local seat height without inheriting hand/throw jitter.
-      const elevation = finite(eye) ? Math.atan2(eye.y - surface, Math.max(0.01, eye.z - home.z)) : 0.78;
+      // Moving the seat inward must not tilt the familiar player view down.
+      const seatInset = eyesActive ? clamp(localSeatInset, 0, 0.07) : 0;
+      const elevation = finite(eye)
+        ? Math.atan2(eye.y - surface, Math.max(0.01, eye.z + seatInset - home.z))
+        : 0.78;
       const portrait = clamp((1.1 - camera.aspect) / 0.65, 0, 1);
       // The front brim of a seated avatar can cover the die in a wide,
       // shallow view, especially when pinching back from the rail.
       const seatTilt = 0.64 + portrait * 0.2;
-      const minTilt = rails.length
-        ? Math.max(0.75, seatTilt) + Math.max(0, scale - 1) * 0.36
+      // Use the player's lower sightline at the normal wide seat. Reintroduce
+      // the brim clearance gradually at the ends of the pinch range.
+      const wideSeatTilt = MathUtils.lerp(
+        0.67, 0.75, MathUtils.smoothstep(Math.abs(scale - 1), 0, 0.30)
+      );
+      const playerTilt = rails.length && camera.aspect > 1
+        ? Math.max(wideSeatTilt, seatTilt)
         : seatTilt;
-      const nextTilt = reduced ? minTilt : clamp(elevation, minTilt, 0.98);
+      const minTilt = playerTilt + (rails.length ? Math.max(0, scale - 1) * 0.36 : 0);
+      const nextTilt = eyesActive
+        ? clamp(elevation, 0.36, 0.76)
+        : reduced ? minTilt : clamp(elevation, minTilt, 0.98);
       const instant = !initialized || reduced;
       tilt = MathUtils.lerp(tilt, nextTilt, instant ? 1 : 1 - Math.exp(-5 * dt));
       const follow = !reduced && !look.active && finite(action) ? action : home;
@@ -203,6 +345,11 @@ export function createLudoSeatCamera(
       );
       const sin = Math.sin(tilt),
         cos = Math.cos(tilt);
+      // Keep the authored player-eye sightline, but use a little of the
+      // spare framing at the normal seat. Don't add it to a pinch or pan.
+      const closerSeat = eyesActive && rails.length > 0 && !look.active && returning >= 1
+        ? 0.105 * (1 - MathUtils.smoothstep(Math.abs(scale - 1), 0, 0.10))
+        : 0;
       if (rails.length) {
         const vertical = Math.tan(MathUtils.degToRad(camera.fov / 2)) / camera.zoom;
         const horizontal = vertical * Math.max(0.05, camera.aspect);
@@ -210,6 +357,15 @@ export function createLudoSeatCamera(
         // would zoom out for empty corners and shrink the four home rows.
         const above = surface + die * 2.2 - focus.y,
           below = focus.y - surface;
+        // Restore the original seat framing at the standard portrait zoom.
+        // Keep the extra roll clearance only as the player pinches toward the
+        // rail or uses a short/wide viewport.
+        const localReserve = Math.max(
+          MathUtils.smoothstep(camera.aspect, 0.55, 1.05),
+          1 - MathUtils.smoothstep(scale, 0.68, 1)
+        );
+        const localMinimum = MathUtils.lerp(0.92, 0.52, localReserve);
+        const localFrame = MathUtils.lerp(0.78, 0.48, localReserve);
         let minimum = 0;
         for (const point of rails) {
           const z = point.z - focus.z;
@@ -229,17 +385,17 @@ export function createLudoSeatCamera(
           minimum = Math.max(
             minimum,
             nearTop + right / 0.985,
-            nearBottom + bottom / (local ? 0.52 : 0.92),
+            nearBottom + bottom / (local ? localMinimum : 0.92),
             farTop + top / 0.92
           );
           distance = Math.max(
             distance,
             nearTop + right / 0.94,
-            nearBottom + bottom / (local ? 0.48 : 0.78),
+            nearBottom + bottom / (local ? localFrame : 0.78),
             farTop + top / 0.78
           );
         }
-        if (dice?.parent && scale < 1) {
+        if (dice?.parent && (scale < 1 || closerSeat > 0)) {
           // Users can inspect a detail without losing the only roll target.
           // Fit a sphere around the rotating die against each frustum plane.
           dice.getWorldPosition(live).sub(focus);
@@ -258,7 +414,25 @@ export function createLudoSeatCamera(
         }
         zoomFloor = clamp(minimum / distance, 0.68, 1);
       }
-      distance *= Math.max(zoomFloor, scale);
+      if (eyesActive && finite(eye)) {
+        // Do not push the lens forward into the player's own face.
+        distance = Math.max(distance, eye.distanceTo(focus));
+      }
+      const normalDistance = distance * Math.max(zoomFloor, scale);
+      // Reuse the rail solver (including the live die) as the hard limit.
+      // Reducing reach on the existing axis keeps the same viewing angle.
+      if (closerSeat > 0 && finite(eye)) {
+        distance = Math.min(normalDistance, Math.max(
+          Math.max(
+            distance * zoomFloor,
+            distance * (scale - closerSeat) -
+              seatInset * 0.72 * (closerSeat / 0.105)
+          ),
+          eye.distanceTo(focus)
+        ));
+      } else {
+        distance = normalDistance;
+      }
       let lookWeight = 1;
       if (returning < 1) {
         returning = reduced ? 1 : Math.min(1, returning + dt / 0.48);

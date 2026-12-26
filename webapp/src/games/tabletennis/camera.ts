@@ -9,22 +9,27 @@ export function tableCamera(
   height: number,
   player = { x: 0, z: 1.7 }
 ) {
-  camera.aspect = width / height;
+  const aspect = width / height;
   // Eye height remains human-sized. Widen the vertical lens on portrait screens
   // instead of moving the player several metres away from their table.
-  camera.fov = THREE.MathUtils.radToDeg(
+  const fov = THREE.MathUtils.radToDeg(
     2 *
       Math.atan(
-        Math.tan(THREE.MathUtils.degToRad(58 / 2)) / Math.min(1, camera.aspect)
+        Math.tan(THREE.MathUtils.degToRad(58 / 2)) / Math.min(1, aspect)
       )
   );
   camera.up.set(0, 1, 0);
-  camera.near = 0.06;
+  const lensChanged = camera.aspect !== aspect || camera.fov !== fov || camera.near !== 0.06;
+  if (lensChanged) {
+    camera.aspect = aspect;
+    camera.fov = fov;
+    camera.near = 0.06;
+    camera.updateProjectionMatrix();
+  }
   // Keep the elbow crop outside the portrait frame in the ready pose.
   // The same camera projects the ball and unprojects screen touches.
   camera.position.set(player.x, 1.62, player.z + 0.21);
   camera.lookAt(player.x * 0.22, 0.92, -0.4);
-  camera.updateProjectionMatrix();
   camera.updateMatrixWorld();
 }
 export function tableFingerDirection(

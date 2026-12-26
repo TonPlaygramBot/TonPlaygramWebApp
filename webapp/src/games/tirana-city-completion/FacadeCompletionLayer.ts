@@ -19,6 +19,8 @@ import {Roofline} from './Roofline';
 import {WindowSills} from './WindowSills';
 import {rooflineLayout,type RoofEdge} from './rooflineLayout';
 import {HomeWindows} from './homeWindows';
+import {plainCivilianWall} from '../tirana-neighbourhood/plainCivilianWall.mjs';
+import type {StreetGlassWeather} from '../tirana-neighbourhood/upperFacade';
 import {facadeModules} from './facadeCore.mjs';
 import {bakedParts,bakedMaterial} from './bakedGeometry';
 import {bounds,spatialIndex,nearestFacadeBuildings} from './placementCore.mjs';
@@ -42,7 +44,8 @@ export class FacadeCompletionLayer {
  private shades=new UpperShades(this.group);
  private apartmentTrim=new ApartmentTrim(this.group);
  private balconies=new BalconyLife(this.group);
- private windows=new HomeWindows(this.group);
+ private windows:HomeWindows;
+ private ordinaryWindowWeather=new WeakSet<ReturnType<typeof facadeModules>[number]>();
  private trim=new DoorTrim(this.group);
  private plaques=new AddressPlaques(this.group);
  private paints=new WeakMap<ReturnType<typeof facadeModules>[number],number>();
@@ -55,7 +58,8 @@ export class FacadeCompletionLayer {
  private kitRequested=false;
  private form=new T.Matrix4();
  private dummy=new T.Object3D();private last=-Infinity;private dead=false;
- constructor(buildings:any[]=NEIGHBOURHOOD.buildings,activeBuildings?:readonly any[],private raceRibbon?:Ribbon,private readonly overlapsShop?:ShopOpening){
+ constructor(buildings:any[]=NEIGHBOURHOOD.buildings,activeBuildings?:readonly any[],private raceRibbon?:Ribbon,private readonly overlapsShop?:ShopOpening,streetGlassWeather?:StreetGlassWeather){
+  this.windows=new HomeWindows(this.group,streetGlassWeather);
   // World overlays can replace a fallback height without replacing its source
   // polygon. Read those resolved heights, but do not mount new feature IDs.
   this.civic=new CivicExteriorLayer(this.group,activeBuildings??buildings,raceRibbon);
@@ -131,6 +135,13 @@ export class FacadeCompletionLayer {
       const publicShell=CIVIC_EXTERIORS.has(String(b.id));
       bays=facadeModules(b,{allowEstimatedHeight:true,publicShell,overlapsShop:this.overlapsShop,partyWalls:this.partyWalls});
       this.cache.set(b.id,bays);
+      // Mirror the ordinary apartment ownership gate; never retint a named,
+      // reviewed, civic, retail or otherwise specifically owned facade.
+      if(!publicShell&&['apartments','residential'].includes(b.tags?.building)&&
+        !Object.keys(b.tags||{}).some(k=>k.startsWith('addr:')||
+          ['amenity','emergency','police','security','military','government','healthcare','historic','operator','brand','access'].includes(k))&&
+        b.reviewedElevation==null&&!b.reviewedCentralRelation&&plainCivilianWall(b))
+        for(const bay of bays)if(bay.flat&&bay.model==='window_bay')this.ordinaryWindowWeather.add(bay);
       this.apartmentTrim.register(b,bays,this.shades.register);
       const door=bays.find(p=>p.model==='entrance_bay');
       if(publicShell){
@@ -161,7 +172,7 @@ export class FacadeCompletionLayer {
   this.batches.forEach(meshes=>meshes.forEach(m=>m.count=0));
   for(const p of modules){const batch=this.batches.get(p.model)!;if(!batch.length)continue;
    const capacity=Math.min(batch[0].instanceMatrix.count,battery?(p.model==='window_bay'?320:50):Infinity);if(batch[0].count>=capacity)continue;
-   if(p.model==='window_bay')this.windows.include(batch[0].count,p,viewer,battery);
+   if(p.model==='window_bay')this.windows.include(batch[0].count,p,viewer,battery,this.ordinaryWindowWeather.has(p));
    if(p.model==='balcony_bay')this.balconies.include(p,viewer,battery);
    this.dummy.position.set(p.x,p.y,p.z);this.dummy.rotation.set(0,p.yaw,0);this.dummy.scale.set(p.scaleX??1,p.scaleY??1,1);this.dummy.updateMatrix();
    if(p.model==='window_bay'||p.model==='balcony_bay')this.apartmentTrim.include(p,this.dummy.matrix,viewer,battery);

@@ -11,6 +11,14 @@ export function arenaTableMetrics(field) {
   };
 }
 
+// One texel-space conversion keeps physical circles and holes round even
+// when the existing decal atlas and the simulation field have different ratios.
+export function rinkDecalMetrics(field, width, height) {
+  const yPerX = (field.w / field.h) * (height / width);
+  const columnPitch = width / 47;
+  return { yPerX, columnPitch, rowPitch: columnPitch * yPerX };
+}
+
 // Authored TonPlayGram geometry. The deck is Y=0; rail and goal interior
 // faces are aligned to the exact lines the fixed-step simulation uses.
 export function buildAirHockeyArenaTable(field, goalMaterial) {
@@ -25,7 +33,7 @@ export function buildAirHockeyArenaTable(field, goalMaterial) {
   const shadow = new THREE.MeshStandardMaterial({ color: 0x091321, roughness: 0.86 });
   const north = new THREE.MeshStandardMaterial({ color: 0x4ec9ef, emissive: 0x077eaa, emissiveIntensity: 0.72 });
   const south = new THREE.MeshStandardMaterial({ color: 0xffa68e, emissive: 0xad3122, emissiveIntensity: 0.56 });
-  const rink = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.58 });
+  const rink = new THREE.MeshStandardMaterial({ color: 0xe2e8ec, roughness: 0.46 });
   const ownedMaterials = [carbon, frame, bumper, trim, shadow, north, south, rink];
   const boxes = new Map();
   function box(name, width, height, length, radius, x, y, z, material) {
@@ -49,16 +57,22 @@ export function buildAirHockeyArenaTable(field, goalMaterial) {
     if (ctx) {
       const W = canvas.width, H = canvas.height;
       const base = ctx.createLinearGradient(0, 0, 0, H);
-      base.addColorStop(0, '#c4dcea');
-      base.addColorStop(0.5, '#eef3f2');
-      base.addColorStop(1, '#f1dacf');
+      base.addColorStop(0, '#c6dce7');
+      base.addColorStop(0.17, '#e0e8ed');
+      base.addColorStop(0.5, '#eef1ef');
+      base.addColorStop(0.83, '#eee5df');
+      base.addColorStop(1, '#e9d4ca');
       ctx.fillStyle = base;
       ctx.fillRect(0, 0, W, H);
-      ctx.fillStyle = '#17344d18';
-      for (let y = 8; y < H; y += 18)
-        for (let x = 8; x < W; x += 18) ctx.fillRect(x, y, 2, 2);
-      ctx.lineWidth = 4;
-      for (const [home, ink] of [[false, '#197397'], [true, '#ab4d40']]) {
+      const { yPerX, columnPitch, rowPitch } = rinkDecalMetrics(field, W, H);
+      const circle = (x, y, r) => ctx.ellipse(x, y, r, r * yPerX, 0, 0, Math.PI * 2);
+      // Hairline edge gasket sits inside the painted court, not in the
+      // collision mesh. It softens the perfectly white deck/bumper edge.
+      ctx.strokeStyle = '#273d5680';
+      ctx.lineWidth = 5;
+      ctx.strokeRect(3, 3, W - 6, H - 6);
+      ctx.lineWidth = 6;
+      for (const [home, ink] of [[false, '#1a5777'], [true, '#994e43']]) {
         const edge = home ? H : 0, direction = home ? -1 : 1;
         ctx.strokeStyle = ink;
         ctx.strokeRect(23, home ? H / 2 + 15 : 23, W - 46, H / 2 - 38);
@@ -67,7 +81,7 @@ export function buildAirHockeyArenaTable(field, goalMaterial) {
         ctx.stroke();
         for (const x of [W * .24, W * .76]) {
           ctx.beginPath();
-          ctx.arc(x, edge + 292 * direction, 39, 0, Math.PI * 2);
+          circle(x, edge + 292 * direction, 39);
           ctx.stroke();
           ctx.fillStyle = ink;
           ctx.fillRect(x - 4, edge + 292 * direction - 4, 8, 8);
@@ -77,8 +91,8 @@ export function buildAirHockeyArenaTable(field, goalMaterial) {
       ctx.beginPath();
       ctx.moveTo(0, H / 2); ctx.lineTo(W, H / 2); ctx.stroke();
       ctx.fillStyle = '#e3ecec';
-      ctx.beginPath(); ctx.arc(W / 2, H / 2, 119, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      ctx.beginPath(); ctx.arc(W / 2, H / 2, 109, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); circle(W / 2, H / 2, 119); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); circle(W / 2, H / 2, 109); ctx.stroke();
       ctx.textAlign = 'center';
       ctx.fillStyle = '#193d50';
       ctx.font = '800 58px sans-serif';
@@ -89,6 +103,25 @@ export function buildAirHockeyArenaTable(field, goalMaterial) {
       ctx.fillText('TONPLAYGRAM ARENA', W / 2, 178);
       ctx.save(); ctx.translate(W / 2, H - 178); ctx.rotate(Math.PI);
       ctx.fillText('TONPLAYGRAM ARENA', 0, 0); ctx.restore();
+
+      // A regular matrix of recessed air outlets across the full laminate,
+      // including over the painted lines. Bake recessed rim + bore in the
+      // existing decal (no added meshes, shaders, texture or runtime updates).
+      for (const [ink, r, offset] of [
+        ['#ffffff6b', 2.05, 0.35],
+        ['#34536842', 1.55, -0.2],
+        ['#20384962', 0.88, 0]
+      ]) {
+        ctx.fillStyle = ink;
+        ctx.beginPath();
+        for (let y = rowPitch / 2; y < H - 4; y += rowPitch) {
+          for (let x = columnPitch / 2; x < W - 4; x += columnPitch) {
+            ctx.moveTo(x + r, y + offset);
+            circle(x, y + offset, r);
+          }
+        }
+        ctx.fill();
+      }
       decal = new THREE.CanvasTexture(canvas);
       decal.colorSpace = THREE.SRGBColorSpace;
       decal.anisotropy = 4;

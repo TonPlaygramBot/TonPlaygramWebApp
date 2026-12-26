@@ -3,7 +3,31 @@ import type {facadeModules} from './facadeCore.mjs';
 
 type Bay = ReturnType<typeof facadeModules>[number];
 type V = [number,number,number];
-type Template = ReturnType<typeof makeTemplate>;
+type RawTemplate={positions:Float32Array;normals:Float32Array;colors:Float32Array;flutter:Float32Array};
+type Template=RawTemplate&{indices:Uint16Array|Uint32Array};
+
+// Pack only byte-identical full vertices, including the cloth animation
+// weight. The original triangle stream and all seams/poses are preserved.
+export function compactBalconyTemplate(source:RawTemplate):Template{
+ const attrs=[source.positions,source.normals,source.colors,source.flutter];
+ const stride=[3,3,3,1],bits=attrs.map(a=>new Uint32Array(a.buffer,a.byteOffset,a.length));
+ const unique:number[]=[],indices:number[]=[],seen=new Map<string,number>();
+ for(let i=0;i<source.flutter.length;i++){
+  const j=i*3,p=bits[0],n=bits[1],c=bits[2];
+  const key=p[j]+':'+p[j+1]+':'+p[j+2]+':'+n[j]+':'+n[j+1]+':'+n[j+2]+':'+c[j]+':'+c[j+1]+':'+c[j+2]+':'+bits[3][i];
+  let vertex=seen.get(key);
+  if(vertex===undefined){vertex=unique.length;seen.set(key,vertex);unique.push(i);}
+  indices.push(vertex);
+ }
+ const packed=bits.map((a,j)=>{
+  const output=new Float32Array(unique.length*stride[j]),outputBits=new Uint32Array(output.buffer);
+  const width=stride[j];
+  for(let d=0;d<unique.length;d++)for(let k=0;k<width;k++)outputBits[d*width+k]=a[unique[d]*width+k];
+  return output;
+ });
+ return {positions:packed[0],normals:packed[1],colors:packed[2],flutter:packed[3],
+  indices:unique.length<=65536?new Uint16Array(indices):new Uint32Array(indices)};
+}
 const linen = [0xe7e0c8,0xb65036,0x306477,0xf3eee5,0xcb9741,0x467879,0x8e3540,0x99b3bd];
 const iron = 0x494e4b;
 const fullLimit = 56, lowLimit = 16;
@@ -11,7 +35,7 @@ const fullLimit = 56, lowLimit = 16;
 // Coordinates are local to the two existing balcony_bay meshes (Blender
 // and baked fallback). The floor is at -.92, the handrail at +.072, the
 // outer slab edge at +1.04. Never shift a host to fit a decoration.
-function makeTemplate(variant:number) {
+export function makeTemplate(variant:number) {
   const points:number[] = [], normals:number[] = [], colors:number[] = [], flutter:number[] = [];
   const rgb = new T.Color(), normal = new T.Vector3(), cross = new T.Vector3();
   function tri(a:V,b:V,c:V,paint:number,fa=0,fb=0,fc=0) {
@@ -132,8 +156,9 @@ export function balconyVariant(b:Bay) {
 }
 
 function buildPool(){
-  const templates=Array.from({length:16},(_,i)=>makeTemplate(i));
+  const templates=Array.from({length:16},(_,i)=>compactBalconyTemplate(makeTemplate(i)));
   const max=fullLimit*Math.max(...templates.map(t=>t.flutter.length));
+  const maxIndices=fullLimit*Math.max(...templates.map(t=>t.indices.length));
   const geometry=new T.BufferGeometry();
   const attribute=(name:string,size:number)=>{
     const buffer=new T.BufferAttribute(new Float32Array(max*size),size);
@@ -143,6 +168,8 @@ function buildPool(){
   };
   const pos=attribute('position',3),normal=attribute('normal',3);
   const color=attribute('color',3),weight=attribute('cloth',1);
+  const index=new T.BufferAttribute(max<=65536?new Uint16Array(maxIndices):new Uint32Array(maxIndices),1);
+  index.setUsage(T.DynamicDrawUsage);geometry.setIndex(index);
   const time={value:0},sway={value:0};
   const material=new T.MeshStandardMaterial({vertexColors:true,roughness:.84,side:T.DoubleSide});
   material.onBeforeCompile=shader=>{
@@ -161,7 +188,7 @@ function buildPool(){
   mesh.visible=false;
   mesh.frustumCulled=false;
   mesh.receiveShadow=true;
-  function write(b:Bay,t:Template,start:number){
+  function write(b:Bay,t:Template,start:number,indexStart:number){
     const c=Math.cos(b.yaw),s=Math.sin(b.yaw);
     const p=t.positions,n=t.normals;
     for(let j=0,i=start;j<p.length;j+=3,i++){
@@ -170,11 +197,13 @@ function buildPool(){
     }
     color.set(t.colors,start*3);
     weight.set(t.flutter,start);
+    for(let j=0;j<t.indices.length;j++)index.array[indexStart+j]=start+t.indices[j];
   }
-  function commit(n:number){
-    geometry.setDrawRange(0,n);
+  function commit(n:number,indexCount:number){
+    geometry.setDrawRange(0,indexCount);
     mesh.visible=n>0;
     if(!n)return;
+    index.clearUpdateRanges();index.addUpdateRange(0,indexCount);index.needsUpdate=true;
     for(const attr of [pos,normal,weight,color]){
       attr.clearUpdateRanges();
       attr.addUpdateRange(0,n*attr.itemSize);
@@ -211,13 +240,13 @@ export class BalconyLife {
       this.group.add(this.pool.mesh);
       this.clock(seconds,battery);
     }
-    let n=0;
+    let n=0,indexCount=0;
     for(const b of fresh){
       const template=this.pool.templates[balconyVariant(b)];
-      this.pool.write(b,template,n);
-      n+=template.flutter.length;
+      this.pool.write(b,template,n,indexCount);
+      n+=template.flutter.length;indexCount+=template.indices.length;
     }
-    this.pool.commit(n);
+    this.pool.commit(n,indexCount);
     this.pool.mesh.userData.balconies=fresh.length;
     this.next=old;old.length=0;
     this.visible=fresh;

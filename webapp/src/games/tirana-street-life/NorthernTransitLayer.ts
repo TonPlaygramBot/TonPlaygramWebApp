@@ -1,4 +1,5 @@
 import { finish, transitFinish } from './TransitFinish';
+import { transitRodFinish } from './TransitRodFinish';
 import type {PublicSeat} from './SeatedResidents';
 import * as T from 'three';
 import { bicycleFinish, cityBicycleGeometry } from './CityBicycle';
@@ -153,6 +154,7 @@ export class NorthernTransitLayer {
   private surfaces = transitFinish(this.boxes,this.matte,{shelterLamps:true});
   private panes = this.batch('Shelter glazing', new T.BoxGeometry(), this.glazing, signLimit * 4);
   private rods = this.batch('Cycle stands and frames', new T.CylinderGeometry(1, 1, 1, 6), this.matte, 512);
+  private rodSurface = transitRodFinish(this.rods,this.matte);
   private enamel = bicycleFinish();
   private bikes = this.batch('Parked city bicycles', cityBicycleGeometry(), this.enamel, rackLimit * 2);
   private panels = this.batch('Mapped stops and line references', new T.PlaneGeometry(), this.print, signLimit*4);
@@ -425,6 +427,7 @@ export class NorthernTransitLayer {
     this.dummy.scale.set(width,this.dir.length(),width);
     this.dummy.position.set((a+x)*.5,(b+y)*.5,(c+z)*.5);
     this.dummy.quaternion.setFromUnitVectors(this.axis, this.dir.normalize());
+    this.rodSurface.tags.setX(this.rods.count,color===stainless?1:0);
     this.put(this.rods,color);
   }
   private rack(row: SiteRow, distance: number, battery: boolean) {
@@ -512,6 +515,7 @@ export class NorthernTransitLayer {
       this.surfaces.tags.addUpdateRange(0,this.boxes.count);
       this.surfaces.tags.needsUpdate=true;
     }
+    this.rodSurface.update(battery,viewer);
     this.boxes.castShadow=!battery;
     for (const mesh of this.batches) {
       mesh.visible = !!mesh.count;
@@ -525,7 +529,7 @@ export class NorthernTransitLayer {
     if(!this.group.children.length)return;
     this.retire(); this.taxis.dispose(); this.group.removeFromParent();
     for (const mesh of this.batches) { mesh.geometry.dispose(); mesh.dispose(); }
-    this.surfaces.material.dispose(); this.enamel.dispose(); this.glazing.dispose(); this.print.dispose(); this.matte.dispose(); this.texture?.dispose();
+    this.rodSurface.dispose(); this.surfaces.material.dispose(); this.enamel.dispose(); this.glazing.dispose(); this.print.dispose(); this.matte.dispose(); this.texture?.dispose();
     this.group.clear();
   }
 }

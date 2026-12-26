@@ -1,3 +1,4 @@
+import { resolveLocalChessInitialSet } from '../../games/chess/localChessInitialSet.mjs';
 import SceneStartupError from '../../components/SceneStartupError.jsx';
 import { TURI_CHARACTER_ID } from '../../config/playerCharacter.js';
 import { createFirstPersonArms } from '../../games/checkers/checkersHumanActors.ts';
@@ -7827,6 +7828,9 @@ function Chess3D({
         disposePieceMaterials(pieceMaterials);
       });
       const pieceSetPromise = loadPieceSet(RAW_BOARD_SIZE);
+      const waitForLocalOpening = !onlineRef.current.enabled;
+      let localOpeningReady = !waitForLocalOpening;
+      const buildOpeningFallback = () => cancelled ? null : buildBeautifulGameFallback(RAW_BOARD_SIZE);
       const playAudio = (audioRef, options = {}) => {
         if (!audioRef?.current || !settingsRef.current.soundEnabled) return;
         const { maxDurationMs = null, volume = 1, playbackRate = 1 } = options;
@@ -9013,13 +9017,26 @@ function Chess3D({
       if (currentBoardCleanup) currentBoardCleanup();
     });
 
-    pieceSetPromise
+    const initialPieceSet = waitForLocalOpening
+      ? resolveLocalChessInitialSet(pieceSetPromise, buildOpeningFallback)
+      : pieceSetPromise;
+    const initialSetApplied = initialPieceSet
       .then((assets) => {
-        if (cancelled) return;
+        if (cancelled) return false;
         applyPieceSetAssets(assets, initialPieceSetId, pieceStyleOption);
+        if (!waitForLocalOpening) return true;
+        if (allPieceMeshes.length !== 32) {
+          applyPieceSetAssets(buildOpeningFallback(), initialPieceSetId, pieceStyleOption);
+        }
+        if (allPieceMeshes.length !== 32) {
+          throw new Error('The opening chess set is incomplete');
+        }
+        return true;
       })
       .catch((error) => {
         console.error('Chess Battle Royal: failed to resolve chess set', error);
+        if (waitForLocalOpening && !cancelled) setSceneFailed(true);
+        return false;
       });
 
     if (typeof window !== 'undefined' && import.meta?.env?.DEV) {
@@ -9712,7 +9729,7 @@ function Chess3D({
     let moveHighlightMesh = null;
     let moveHighlightEndMs = 0;
     const getMoveLockRemainingMs = () => Math.max(0, moveLockUntilMs - performance.now());
-    const isMoveInteractionLocked = () => getMoveLockRemainingMs() > 0;
+    const isMoveInteractionLocked = () => !localOpeningReady || getMoveLockRemainingMs() > 0;
     const lockMoveInteraction = (durationMs) => {
       const nowMs = performance.now();
       moveLockUntilMs = Math.max(moveLockUntilMs, nowMs + Math.max(0, durationMs));
@@ -10261,13 +10278,33 @@ function Chess3D({
     window.addEventListener('resize', onResize);
 
     onlineRef.current.applyRemoteMove = syncBoardFromState;
-    if (onlineRef.current.pendingState) {
-      syncBoardFromState(onlineRef.current.pendingState);
-      onlineRef.current.pendingState = null;
-    } else startTimer(uiRef.current.turnWhite);
-    onlineRef.current.requestSync?.();
-    if (shouldTriggerAiMove(true)) {
-      scheduleMoveEffect(aiMove, 220);
+    if (waitForLocalOpening) {
+      const loadingUi = { ...uiRef.current, status: 'Loading chess pieces…' };
+      uiRef.current = loadingUi;
+      setUi(loadingUi);
+      initialSetApplied.then((ready) => {
+        if (!ready || cancelled) return;
+        localOpeningReady = true;
+        const nextUi = {
+          ...uiRef.current,
+          status: uiRef.current.turnWhite ? 'White to move' : 'Black to move'
+        };
+        uiRef.current = nextUi;
+        setUi(nextUi);
+        startTimer(nextUi.turnWhite);
+        if (shouldTriggerAiMove(nextUi.turnWhite)) {
+          scheduleMoveEffect(aiMove, 220);
+        }
+      });
+    } else {
+      if (onlineRef.current.pendingState) {
+        syncBoardFromState(onlineRef.current.pendingState);
+        onlineRef.current.pendingState = null;
+      } else startTimer(uiRef.current.turnWhite);
+      onlineRef.current.requestSync?.();
+      if (shouldTriggerAiMove(true)) {
+        scheduleMoveEffect(aiMove, 220);
+      }
     }
   };
 
@@ -10373,6 +10410,7 @@ function Chess3D({
             onClick={() => setConfigOpen((open) => !open)}
             aria-expanded={configOpen}
             aria-label={configOpen ? 'Close game menu' : 'Open game menu'}
+            aria-controls={configOpen ? 'chess-game-settings' : undefined}
             className="pointer-events-auto flex items-center gap-2 rounded-full border border-white/15 bg-black/60 px-3 py-2 text-xs font-semibold uppercase tracking-[0.3em] text-gray-100 shadow-[0_6px_18px_rgba(2,6,23,0.45)] transition hover:border-white/30 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
           >
             <span className="text-base leading-none" aria-hidden="true">☰</span>
@@ -10443,7 +10481,14 @@ function Chess3D({
             </button>
           </div>
           {configOpen && (
-            <div className="pointer-events-auto mt-2 w-72 max-w-[80vw] rounded-2xl border border-white/15 bg-black/80 p-4 text-xs text-white shadow-2xl backdrop-blur max-h-[80vh] overflow-y-auto pr-1">
+            <div id="chess-game-settings" role="region" aria-label="Chess Settings"
+              className="pointer-events-auto fixed w-72 max-w-[80vw] rounded-2xl border border-white/15 bg-black/80 p-4 text-xs text-white shadow-2xl backdrop-blur overflow-y-auto overscroll-contain touch-pan-y pr-1"
+              style={{
+                top: 'max(calc(env(safe-area-inset-top, 0px) + 12px), min(244px, 26dvh))',
+                bottom: 'max(12px, calc(env(safe-area-inset-bottom, 0px) + 8px))',
+                right: 'max(16px, env(safe-area-inset-right, 0px))',
+                maxWidth: 'min(80vw, calc(100vw - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px) - 32px))'
+              }}>
                 <div className="flex items-center justify-between gap-3">
                   <div>
                     <p className="text-[10px] uppercase tracking-[0.4em] text-sky-200/80">Chess Settings</p>
@@ -10454,7 +10499,7 @@ function Chess3D({
                 <button
                   type="button"
                   onClick={() => setConfigOpen(false)}
-                  className="rounded-full p-1 text-white/70 transition hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-300"
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-white/70 transition hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-300"
                   aria-label="Close settings"
                 >
                   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-4 w-4">

@@ -24,6 +24,9 @@ export class MappedNeighbourhood {
  readonly heroFallbacks=new Map<string,T.Mesh>();
  private cells:Cell[]=[];
  private buildingCells:MappedBuildingCells;
+ get ordinaryPlasterReady(){return this.buildingCells.ordinaryPlasterReady;}
+ prepareInitialLocalDetail(viewer:{x:number;z:number},battery:boolean){return this.buildingCells.prepareInitialLocalDetail(viewer,battery);}
+ setOrdinaryCoating(supported:boolean,high:boolean,manualHigh=false){this.buildingCells.setOrdinaryCoating(supported,high,manualHigh);}
  private textures=new Set<T.Texture>();
  private dead=false;
  private materials:T.Material[]=[];

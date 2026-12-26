@@ -59,4 +59,19 @@ public class LauncherRoutesTest {
         assertFalse(LauncherRoutes.useNetwork("GET", "/api-mirror/users", media));
         assertFalse(LauncherRoutes.useNetwork("GET", null, media));
     }
+
+    @Test
+    public void fullBundleStillUsesLiveApiAndSocketButKeepsAllMediaLocal() {
+        Set<String> bundled = Collections.emptySet();
+        assertTrue(LauncherRoutes.useNetwork("GET", "/api/health", bundled));
+        assertTrue(LauncherRoutes.useNetwork("POST", "/api/profile", bundled));
+        assertTrue(LauncherRoutes.useNetwork("GET", "/socket.io/", bundled));
+        assertTrue(LauncherRoutes.useNetwork("POST", "/colyseus/matchmake/joinOrCreate/chess", bundled));
+        assertFalse(LauncherRoutes.useNetwork("POST", "/colyseus-lookalike/matchmake", bundled));
+        assertFalse(LauncherRoutes.useNetwork("POST", "/colyseus/../index.html", bundled));
+        assertFalse(LauncherRoutes.useNetwork("GET", image, bundled));
+        assertFalse(LauncherRoutes.useNetwork("GET", "/games/poolroyale", bundled));
+        assertFalse(LauncherRoutes.useNetwork("GET", "/index.html", bundled));
+        assertFalse(LauncherRoutes.useNetwork("GET", "/api/../index.html", bundled));
+    }
 }

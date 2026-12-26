@@ -72,8 +72,17 @@ export function westernFacadeDetails(p:ReferenceProfile,edges:FacadeEdge[],heigh
      const y=(i+.55)*floor;
      if(painted&&j%2===0&&(i+j)%3!==0)arrow(add,e,u,y-.83,Math.min(2.4,pitch*.73),((i+j)%4===0?.45:0));
      if(balcony){
-      wall(e,p.trim,u,y-floor*.36,pitch*.92,.21,.56,.31);
-      wall(e,0x525955,u,y-floor*.19,pitch*.84,.09,.14,.63);
+      const slabY=y-floor*.36,railY=y-floor*.19;
+      wall(e,p.trim,u,slabY,pitch*.92,.21,.56,.31);
+      // Keep the original outer cap face (.70m); give it thickness
+      // toward the slab so the cap actually touches its new apron.
+      wall(e,0x525955,u,railY,pitch*.84,.09,.22,.59);
+      // The archived Kavajës street photographs show solid balcony
+      // aprons. Seat the existing cap on an opaque apron inside the
+      // slab edge, rather than leaving a visibly floating ribbon.
+      const apronBottom=slabY+.105-.015,apronTop=railY-.045+.012;
+      if(apronTop>apronBottom)wall(e,0xb4b3aa,u,(apronBottom+apronTop)/2,
+       pitch*.84,apronTop-apronBottom,.22,.47);
       wall(e,0xb4b3aa,u,y+floor*.04,pitch*.96,floor*.75,.055,.1);
      }
      wall(e,0xc6c8b8,u,y,pitch*(balcony?.7:.51),floor*.51,.055,.155);
@@ -117,8 +126,17 @@ export function westernFacadeDetails(p:ReferenceProfile,edges:FacadeEdge[],heigh
      if(j%3===0)wall(e,0xa78367,u,Math.min(y,height-floor*.47),pitch*.9,floor*.92,.045,.075);
      wall(e,0x576462,u,y,pitch*.68,floor*.59,.054,.14);
      wall(e,GLASS,u,y,pitch*.61,floor*.53,.045,.19);
-     wall(e,p.trim,u,y-floor*.36,pitch*.91,.18,.55,.3);
-     wall(e,p.trim,u,y-floor*.18,pitch*.91,.065,.09,.6);
+     const slabY=y-floor*.36, railY=y-floor*.18;
+     const slabTop=slabY+.09, railBottom=railY-.0325;
+     wall(e,p.trim,u,slabY,pitch*.91,.18,.55,.3);
+     // Kristal's pale railing sits on its slab, not in front of empty space.
+     // Keep the original ribbon and add shallow supports in the same batch.
+     // Reference: ITE Group's Kristal Center portfolio photograph.
+     wall(e,p.trim,u,railY,pitch*.91,.065,.09,.50);
+     for(const support of [-.39,-.13,.13,.39]){
+      const bottom=slabTop-.025,top=railBottom;
+      if(top>bottom)wall(e,p.trim,u+pitch*support,(bottom+top)/2,.046,top-bottom,.045,.5225);
+     }
     }
    }
   }

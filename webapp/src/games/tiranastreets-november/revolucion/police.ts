@@ -11,6 +11,7 @@ import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { loadCityAssetBytes } from '../cityAssetBytes.mjs';
 import { applyForceLOD, loadForceLOD, type ForceLOD } from '../forceLOD';
 import { prepareForceUniform } from '../forceUniformMaterials';
+import { attachFictionalBackCode, FictionalBackCodes } from '../fictionalBackCode';
 import { FORCE_ASSET_BY_ID } from '../shared/albanianForces.mjs';
 import { prepareHumanMaterials } from '../street-career/humanMaterials.mjs';
 import { prepareVehicleMaterials } from '../vehicleMaterials';
@@ -184,8 +185,14 @@ export async function loadPolice(signal = new AbortController().signal) {
   const instances = new Map<THREE.Group, THREE.AnimationMixer | null>();
   const materials: (() => void)[] = [];
   const lods: ForceLOD[] = [];
+  const backCodes = new FictionalBackCodes();
+  const backReleases = new Map<THREE.Group,()=>void>();
+  let visualSerial = 0;
 
   function dispose() {
+    for (const release of backReleases.values()) release();
+    backReleases.clear();
+    backCodes.dispose();
     for (const [group, mixer] of instances) {
       mixer?.stopAllAction();
       mixer?.uncacheRoot(group);
@@ -295,6 +302,11 @@ export async function loadPolice(signal = new AbortController().signal) {
       if (lod) applyForceLOD(group, lod, true);
       dress(group,unit);
       prepareOfficerRig(group);
+      // Fictional costume art only. Instances have scene-local visual lifetimes.
+      if (unit === 'fnsh') {
+        const release = attachFictionalBackCode(group, backCodes.codeFor('costume-' + (++visualSerial)));
+        if (release) backReleases.set(group, release);
+      }
       return {group, idle, walk};
     }
 

@@ -1,3 +1,4 @@
+import {native4kFloorLoader} from '../../games/shared/arenaNative4kFloor.mjs';
 import React, {
   useCallback,
   useEffect,
@@ -9,8 +10,13 @@ import * as THREE from 'three';
 import MurlanPlayAssist from './shared/MurlanPlayAssist.jsx';
 import { bindHandStroke, createMurlanHand, poseMurlanPlay } from './shared/murlanHand.js';
 import { createTurnSeatFocus } from './shared/turnSeatFocus.js';
-import { createTablePlayers, fitSeatModel, TABLE_CARD_RELEASE } from './shared/tablePlayers.js';
+import { createTablePlayers, fitSeatModel } from './shared/tablePlayers.js';
 import { murlanSeatGrip } from './shared/murlanSeatGrip.js';
+import {
+  MURLAN_LAND_READ_MS, MURLAN_OPPONENT_HEIGHT, MURLAN_ANKLE_ADVANCE,
+  murlanCameraBlend, murlanCameraZoom, murlanUnderlay, murlanPileLayout,
+  murlanSamePublicPlay, murlanReadingPlay
+} from './shared/murlanPresentation.js';
 import { applyTuriSeatedPose } from '../../games/shared/turiSeatedPose.js';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -21,6 +27,7 @@ import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { arenaChairStyle, buildArenaChair } from '../../games/shared/arenaFurniture.js';
 import { installTonPlayGramArena } from '../../games/shared/tonPlayGramArena.js';
+import { readMurlanEntryFloorPreset, saveMurlanFloorPreference } from '../../utils/murlanFloorPreference.mjs';
 import { createArenaFramePacer } from '../../games/shared/arenaFramePacer.js';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { applyRendererSRGB, applySRGBColorSpace } from '../../utils/colorSpace.js';
@@ -55,9 +62,9 @@ import { MURLAN_OUTFIT_THEMES as OUTFIT_THEMES } from '../../config/murlanThemes
 import {
   BATTLE_ROYALE_SHARED_CHAIR_THEME_OPTIONS as STOOL_THEMES,
   BATTLE_ROYALE_SHARED_TABLE_CLOTH_OPTIONS as MURLAN_TABLE_CLOTHS,
-  BATTLE_ROYALE_SHARED_TABLE_FINISH_OPTIONS as MURLAN_TABLE_FINISHES,
   BATTLE_ROYALE_SHARED_TABLE_THEME_OPTIONS as TABLE_THEMES
 } from '../../config/battleRoyaleSharedInventory.js';
+import { MURLAN_TABLE_FINISH_OPTIONS as MURLAN_TABLE_FINISHES, MURLAN_COLLECTOR_FINISH_ID } from '../../config/murlanInventoryConfig.js';
 import { MURLAN_CHARACTER_THEMES, DEFAULT_MURLAN_CHARACTER_INDEX } from '../../config/murlanCharacterThemes.js';
 import { getAvatarUrl } from '../../utils/avatarUtils.js';
 import { getGameVolume, isGameMuted } from '../../utils/sound.js';
@@ -74,7 +81,7 @@ import {
   resolveMurlanLanguageKey
 } from '../../utils/murlanRoyaleCommentary.js';
 
-const DEFAULT_TABLE_FINISH_ID = 'peelingPaintWeathered';
+const DEFAULT_TABLE_FINISH_ID = MURLAN_COLLECTOR_FINISH_ID;
 const DEFAULT_TABLE_CLOTH_ID = 'emerald';
 const DEFAULT_STOOL_ID = 'dining_chair_02';
 const DEFAULT_TABLE_SHAPE_ID = 'classicOctagon';
@@ -2801,7 +2808,7 @@ function createProceduralChair(theme) {
   const widthScale = CHAIR_VISUAL_SCALE;
   const floorY = 0;
   const heightScale = CHAIR_VISUAL_SCALE * 1.08;
-  return buildArenaChair({
+  const chair = buildArenaChair({
     style: arenaChairStyle(theme?.id ?? theme?.chairId),
     width: 0.74 * unit / widthScale,
     depth: 0.65 * unit / widthScale,
@@ -2811,6 +2818,12 @@ function createProceduralChair(theme) {
     seatColor: theme?.seatColor,
     legColor: theme?.legColor
   });
+  // Upholstery is a dielectric, not a metallic painted surface. Keep every
+  // existing chair color, shape, scale and cushion coordinate intact.
+  chair.materials.seat.metalness = 0;
+  chair.materials.seat.roughness = 0.58;
+  chair.materials.leg.roughness = 0.43;
+  return chair;
 }
 
 async function buildChairTemplate(theme, renderer = null, textureOptions = {}) {
@@ -2849,11 +2862,9 @@ const CARD_D = 0.01 * MODEL_SCALE * CARD_SCALE; // Extra-trimmed thickness to av
 const CARD_SURFACE_OFFSET = CARD_D * 3;
 const DISCARD_PILE_OFFSET = Object.freeze({
   x: 0,
-  y: CARD_H * 1.14,
+  y: CARD_D * .09,
   z: -TABLE_RADIUS * 0.18
 });
-const DISCARD_PILE_FORWARD_SHIFT = -CARD_H * 0.14;
-const DISCARD_PILE_RIGHT_SHIFT = 0;
 const SEAT_DEPTH = 0.95 * MODEL_SCALE * STOOL_SCALE;
 const SEAT_THICKNESS = 0.09 * MODEL_SCALE * STOOL_SCALE;
 const BASE_TABLE_HEIGHT = 0.94 * MODEL_SCALE;
@@ -2903,8 +2914,10 @@ const AI_HAND_TABLE_EDGE_MARGIN = CARD_H * 0.2;
 const HAND_CARDS_INWARD_BIAS = 0.18 * MODEL_SCALE;
 const COMMUNITY_CARD_TOP_TILT = 0;
 const COMMUNITY_CARD_SCALE = 1.14;
-const COMMUNITY_CARD_SPACING = HUMAN_HAND_CARD_SPACING * 0.2;
-const COMMUNITY_CARD_MAX_SPREAD = COMMUNITY_CARD_SPACING * 12;
+// The public combo uses the printed index width, not the much tighter held fan.
+const COMMUNITY_CARD_SPACING = CARD_W * COMMUNITY_CARD_SCALE * 0.22;
+// 3 through A is the longest legal straight (12 cards); keep its index spacing.
+const COMMUNITY_CARD_MAX_SPREAD = COMMUNITY_CARD_SPACING * 11;
 const COMMUNITY_CARD_CLOSER_TO_HUMAN = -0.08 * MODEL_SCALE;
 const COMMUNITY_CARD_LEFT_SHIFT = 0;
 const COMMUNITY_CARD_SIDE_ORIENTATION_YAW = 0;
@@ -3337,6 +3350,10 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
     }
     return DEFAULT_FRAME_RATE_ID || DEFAULT_FRAME_RATE_OPTION.id;
   });
+  // Keep floor choice fixed for this page session, even if existing graphics
+  // effects recreate the scene. Only the next entry uses a new selection.
+  const [entryFloorPreset] = useState(() => readMurlanEntryFloorPreset(frameRateId));
+  const [floorPreferenceSaved, setFloorPreferenceSaved] = useState(null);
   const cardActionAnimationRef = useRef(DEFAULT_CARD_ACTION_ANIMATION_ID);
   useEffect(() => {
     cardActionAnimationRef.current = DEFAULT_CARD_ACTION_ANIMATION_ID;
@@ -4180,6 +4197,13 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
     // The commentary effect has already advanced prevStateRef by this point.
     // Compare against the last hand actually displayed in this scene.
     const previous = three.renderedState;
+    const samePublicPlay = murlanSamePublicPlay(previous, state);
+    if (immediate || !murlanReadingPlay(three.cardFocus, state, performance.now())) {
+      three.cardFocus = null;
+    }
+    const underlay = murlanUnderlay(previous, state, three.trickUnderlay);
+    three.trickUnderlay = underlay;
+    const underlayIds = new Set(underlay.map(({ id }) => id));
     three.renderedState = state;
     const selectionSet = new Set(selection);
     const handsVisible = new Set();
@@ -4261,8 +4285,25 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
       tableAnchor.addScaledVector(humanSeat.forward, COMMUNITY_CARD_CLOSER_TO_HUMAN);
       tableLookBase.addScaledVector(humanSeat.forward, COMMUNITY_CARD_CLOSER_TO_HUMAN);
     }
+    three.publicPlayAnchor = tableCount ? tableAnchor : null;
     const communityLookTarget = humanSeat?.focus?.clone().addScaledVector(humanSeat.forward, 2.4 * MODEL_SCALE)
       ?? tableLookBase.clone();
+    // Leave the old trick centered beneath the newest combo rather than
+    // sweeping it to the discard side while the next combo is being read.
+    const stackStep = CARD_D * COMMUNITY_CARD_SCALE;
+    underlay.forEach((card, index) => {
+      const mesh = cardMap.get(card.id)?.mesh;
+      if (!mesh) return;
+      mesh.visible = true;
+      applyTableCardLayering(mesh, index, 8);
+      mesh.scale.setScalar(COMMUNITY_CARD_SCALE);
+      updateCardFace(mesh, 'front');
+      setCommunityCardLegibility(mesh, false);
+      const target = tableAnchor.clone();
+      target.y = tableAnchor.y - CARD_SURFACE_OFFSET + stackStep * (index + 0.5);
+      setMeshPosition(mesh, target, communityLookTarget,
+        { face: 'front', flat: true }, immediate, three.animations);
+    });
     const orderedTableCards = [...state.tableCards].reverse();
     const actionPlayerIndex = Number.isInteger(state.lastAction?.playerIndex) ? state.lastAction.playerIndex : null;
     const actionPlayer = actionPlayerIndex != null ? state.players[actionPlayerIndex] : null;
@@ -4276,11 +4317,13 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
       if (!entry) return;
       const mesh = entry.mesh;
       mesh.visible = true;
-      // A selection-only React render must not restart a flight that is in progress.
-      if (!immediate && mesh.userData.animation?.played && previous?.lastActionId === state.lastActionId) return;
+      // Selection and a fast PASS may rerender the same public cards
+      // before they land. Keep the original hand-contact/landing animation.
+      if (!immediate && samePublicPlay && mesh.userData.animation?.played &&
+          !mesh.userData.animation.cancelled) return;
       const tableLayerIndex = tableCount - 1 - idx;
       updateCardFace(mesh, 'front');
-      applyTableCardLayering(mesh, tableLayerIndex, 8);
+      applyTableCardLayering(mesh, underlay.length + tableLayerIndex, 8);
       const handScale = mesh.scale.x;
       mesh.scale.setScalar(COMMUNITY_CARD_SCALE);
       setCommunityCardLegibility(mesh, true);
@@ -4293,7 +4336,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
       } else {
         target.x += lateralOffset + COMMUNITY_CARD_LEFT_SHIFT;
       }
-      target.y = tableAnchor.y - CARD_SURFACE_OFFSET + CARD_D * COMMUNITY_CARD_SCALE * (0.5 + tableLayerIndex);
+      target.y = tableAnchor.y - CARD_SURFACE_OFFSET + stackStep * (0.5 + underlay.length + tableLayerIndex);
       const wasInAnyHand = previous?.players?.some((prevPlayer) =>
         prevPlayer?.hand?.some((prevCard) => prevCard.id === card.id)
       );
@@ -4323,7 +4366,9 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
       );
       const animation = mesh.userData.animation;
       if (shouldPrecisionPlacePlayedCard && animation) {
-        three.turnFocus?.hold(actionPlayerIndex, playStart + PRECISE_CARD_PLACE_DURATION_MS * TABLE_CARD_RELEASE);
+        const until = playStart + PRECISE_CARD_PLACE_DURATION_MS + MURLAN_LAND_READ_MS;
+        three.cardFocus = { actionId: state.lastActionId, until, anchor: tableAnchor, cards: state.tableCards };
+        three.turnFocus?.hold(actionPlayerIndex, until);
         animation.played = true;
         animation.move = move;
         animation.start = playStart;
@@ -4351,18 +4396,21 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
 
     const pileRightAxis = humanSeat?.right?.clone()?.normalize?.() ?? new THREE.Vector3(1, 0, 0);
     const pileForwardAxis = humanSeat?.forward?.clone()?.normalize?.() ?? new THREE.Vector3(0, 0, 1);
+    const pile = murlanPileLayout(CARD_W, CARD_H, CARD_D, COMMUNITY_CARD_SCALE, MODEL_SCALE);
+    const feltY = tableAnchor.y - CARD_SURFACE_OFFSET;
     const discardAnchor = tableAnchor
       .clone()
-      .addScaledVector(pileForwardAxis, DISCARD_PILE_FORWARD_SHIFT)
-      .addScaledVector(pileRightAxis, DISCARD_PILE_RIGHT_SHIFT)
-      .add(new THREE.Vector3(0, DISCARD_PILE_OFFSET.y, 0));
-    state.discardPile.forEach((card, idx) => {
+      .addScaledVector(pileForwardAxis, -pile.setback)
+      .addScaledVector(pileRightAxis, pile.side);
+    discardAnchor.y = feltY + pile.height(0);
+    three.discardAnchor.copy(discardAnchor);
+    state.discardPile.filter(({ id }) => !underlayIds.has(id)).forEach((card, idx) => {
       const entry = cardMap.get(card.id);
       if (!entry) return;
       const mesh = entry.mesh;
       mesh.visible = true;
       applyTableCardLayering(mesh, idx, 6);
-      mesh.scale.setScalar(1);
+      mesh.scale.set(1, 1, pile.depthScale);
       updateCardFace(mesh, 'front');
       setCommunityCardLegibility(mesh, true);
       const target = discardAnchor.clone();
@@ -4370,14 +4418,13 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
       const scatterZ = (cardIdNoise(card.id, 7) - 0.5) * CARD_H * 0.04;
       target.addScaledVector(pileRightAxis, scatterX);
       target.addScaledVector(pileForwardAxis, scatterZ);
-      target.y += idx * 0.0022;
+      target.y = feltY + pile.height(idx);
       const discardYaw = (cardIdNoise(card.id, 13) - 0.5) * THREE.MathUtils.degToRad(2);
-      const discardTilt = (cardIdNoise(card.id, 17) - 0.5) * THREE.MathUtils.degToRad(0.8);
       setMeshPosition(
         mesh,
         target,
         tableLookBase,
-        { face: 'front', flat: true, flatTiltX: COMMUNITY_CARD_TOP_TILT + discardTilt, flatYawY: discardYaw },
+        { face: 'front', flat: true, flatTiltX: COMMUNITY_CARD_TOP_TILT, flatRollZ: discardYaw },
         immediate,
         three.animations
       );
@@ -4388,11 +4435,13 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
       if (!entry) return;
       const mesh = entry.mesh;
       mesh.visible = true;
-      mesh.scale.setScalar(1);
+      applyTableCardLayering(mesh, idx, 6);
+      mesh.scale.set(1, 1, pile.depthScale);
       updateCardFace(mesh, 'back');
       setBackLogoOrientation(mesh, 'top');
-      const target = tableAnchor.clone().addScaledVector(pileRightAxis, -0.72 * MODEL_SCALE);
-      target.y += 0.052 * MODEL_SCALE + idx * 0.0022;
+      const target = tableAnchor.clone().addScaledVector(pileRightAxis, -pile.side)
+        .addScaledVector(pileForwardAxis, -pile.setback);
+      target.y = feltY + pile.height(idx);
       setMeshPosition(
         mesh,
         target,
@@ -4444,11 +4493,24 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
         tableHeight: TABLE_HEIGHT,
         flushPlayingSurface: true,
         pedestalHeightScale: 0.76,
+        // The same slim physical tabletop profile as Snake & Ladder; the
+        // authoritative card surface and horizontal radius remain unchanged.
+        topThicknessScale: 0.58,
         includeBase: true,
         shapeOption,
         woodOption: finish?.woodOption || undefined,
         clothOption: cloth || undefined
       });
+      if (finish?.id && finish.id === MURLAN_COLLECTOR_FINISH_ID) {
+        // Real varnished wood is dielectric, not metallic. Respect the
+        // selected CC0 roughness and normal maps with a soft satin coat.
+        for (const material of [procedural.materials.topWoodMat, procedural.materials.rimWoodMat]) {
+          material.metalness = 0;
+          material.roughness = 0.58;
+          material.clearcoat = 0.27;
+          material.clearcoatRoughness = 0.38;
+        }
+      }
       const tableInfo = { ...procedural, themeId: theme?.id || 'murlan-default' };
       centerObjectOnArenaXZ(tableInfo.group);
       groundObjectToY(tableInfo.group, ARENA_GROUND_Y);
@@ -5019,7 +5081,9 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
     const store = threeStateRef.current;
     const now = performance.now();
     store.people?.gesture(action.playerIndex, action.type, now, gameState.activePlayer);
-    if (action.type === 'PASS') store.turnFocus?.hold(action.playerIndex, now + 420);
+    if (action.type === 'PASS' && !murlanReadingPlay(store.cardFocus, gameState, now)) {
+      store.turnFocus?.hold(action.playerIndex, now + 420);
+    }
     const rig = store.characterRigs?.get(action.playerIndex);
     if (!rig) return;
     runCharacterAction(store, rig, action);
@@ -5171,6 +5235,8 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
           if (current?.hand) show(state.status === 'ENDED' ? 'WIN' : 'TURN', turn + 1, 'CARDS', current.hand.length, 0);
         },
         game: 'Murlan Royale', radius: innerHalfWidth * 1.1, floorY: ARENA_GROUND_Y,
+        floorPreset: entryFloorPreset,
+      native4kFloor: entryFloorPreset==='uhd120'?native4kFloorLoader(renderer):undefined,
         unitsPerMetre: TABLE_HEIGHT / 0.76,
         tableSize: [TABLE_RADIUS * 2, TABLE_RADIUS * 2]
       });
@@ -5333,7 +5399,8 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
 
       threeStateRef.current.people = createTablePlayers({
         kind: 'murlan', parent: arenaGroup, chairs: seatConfigs.map(seat => seat.chair),
-        human: humanSeatIndex, tableHeight: TABLE_HEIGHT, handStyle: murlanSeatGrip
+        human: humanSeatIndex, tableHeight: TABLE_HEIGHT, handStyle: murlanSeatGrip,
+        opponentHeight: MURLAN_OPPONENT_HEIGHT, opponentAnkleAdvance: MURLAN_ANKLE_ADVANCE
       });
       let initialCharacterRoster = [];
       if (ENABLE_LEGACY_CHARACTER_SKINS && characterTheme) {
@@ -5396,115 +5463,117 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
       spotTarget.position.set(0, TABLE_HEIGHT + 0.2 * MODEL_SCALE, 0);
       spot.target.updateMatrixWorld();
 
-      const isPortrait = mount.clientHeight > mount.clientWidth;
+      let isPortrait = mount.clientHeight > mount.clientWidth;
       camera = new THREE.PerspectiveCamera(
         camConfig.fov,
         mount.clientWidth / mount.clientHeight,
         camConfig.near,
         camConfig.far
       );
-      const targetScreenDownShift = isPortrait
-        ? CAMERA_SCREEN_DOWN_SHIFT.portrait
-        : CAMERA_SCREEN_DOWN_SHIFT.landscape;
-      const targetHeightOffset = CAMERA_TARGET_LIFT + 0.03 * MODEL_SCALE + targetScreenDownShift;
-      let target = new THREE.Vector3(0, TABLE_HEIGHT + targetHeightOffset, 0);
-      let initialCameraPosition;
-      if (humanSeatConfig) {
-        const humanSeatAngle = Math.atan2(humanSeatConfig.forward.z, humanSeatConfig.forward.x);
-        const stoolAnchor = humanSeatConfig.stoolPosition?.clone() ??
-          new THREE.Vector3(
-            Math.cos(humanSeatAngle) * chairRadius,
-            TABLE_HEIGHT,
-            Math.sin(humanSeatAngle) * chairRadius
-          );
-        const stoolHeight = humanSeatConfig.stoolHeight ?? TABLE_HEIGHT + seatThickness / 2;
-        const retreatOffset = isPortrait
-          ? CAMERA_SEATED_RETREAT_OFFSETS.portrait
-          : CAMERA_SEATED_RETREAT_OFFSETS.landscape;
-        const lateralOffset = isPortrait
-          ? CAMERA_SEATED_LATERAL_OFFSETS.portrait
-          : CAMERA_SEATED_LATERAL_OFFSETS.landscape;
-        const elevation = isPortrait
-          ? CAMERA_SEATED_ELEVATION_OFFSETS.portrait
-          : CAMERA_SEATED_ELEVATION_OFFSETS.landscape;
-        initialCameraPosition = stoolAnchor
-          .addScaledVector(humanSeatConfig.forward, -retreatOffset)
-          .addScaledVector(humanSeatConfig.right, lateralOffset);
-        initialCameraPosition.y = stoolHeight + elevation;
-        target = new THREE.Vector3(0, TABLE_HEIGHT + targetHeightOffset + CAMERA_FOCUS_CENTER_LIFT, 0)
-          .addScaledVector(humanSeatConfig.forward, -CAMERA_TARGET_TOP_PLAYER_BIAS);
-      } else {
-        const humanSeatAngle = Math.PI / 2;
-        const cameraBackOffset = isPortrait ? 2.05 : 1.18;
-        const cameraForwardOffset = isPortrait ? 0.18 : 0.35;
-        const cameraHeightOffset = isPortrait ? 1.06 : 0.88;
-        initialCameraPosition = new THREE.Vector3(
-          Math.cos(humanSeatAngle) * (chairRadius + cameraBackOffset - cameraForwardOffset),
-          TABLE_HEIGHT + cameraHeightOffset,
-          Math.sin(humanSeatAngle) * (chairRadius + cameraBackOffset - cameraForwardOffset)
-        );
-      }
-      const initialOffset = initialCameraPosition.clone().sub(target);
-      const spherical = new THREE.Spherical().setFromVector3(initialOffset);
-      const safeHorizontalReach = Math.max(2.6 * MODEL_SCALE, cameraBoundRadius);
-      const maxOrbitRadius = Math.max(3.6 * MODEL_SCALE, safeHorizontalReach / Math.sin(ARENA_CAMERA_DEFAULTS.phiMax));
-      const minOrbitRadius = Math.max(2.4 * MODEL_SCALE, maxOrbitRadius * 0.58);
-      const desiredRadius = Math.min(maxOrbitRadius, minOrbitRadius * 1.1) * CAMERA_INWARD_RADIUS_FACTOR * 0.86;
-      spherical.radius = desiredRadius;
-      spherical.phi = THREE.MathUtils.clamp(
-        spherical.phi,
-        ARENA_CAMERA_DEFAULTS.phiMin,
-        ARENA_CAMERA_DEFAULTS.phiMax
-      );
-      const nextPosition = new THREE.Vector3().setFromSpherical(spherical).add(target);
-      camera.position.copy(nextPosition);
-      camera.lookAt(target);
-
       controls = new OrbitControls(camera, renderer.domElement);
       controls.enableDamping = true;
       controls.enablePan = false;
       controls.enableZoom = false;
       controls.enableRotate = true;
-      controls.minPolarAngle = ARENA_CAMERA_DEFAULTS.phiMin;
-      controls.maxPolarAngle = ARENA_CAMERA_DEFAULTS.phiMax;
-      const cameraOffset = camera.position.clone().sub(target);
-      const cameraSpherical = new THREE.Spherical().setFromVector3(cameraOffset);
-      const horizontalSwing = THREE.MathUtils.degToRad(isPortrait ? 32 : 27);
-      const lockedPolarAngle = THREE.MathUtils.clamp(
-        cameraSpherical.phi,
-        ARENA_CAMERA_DEFAULTS.phiMin,
-        ARENA_CAMERA_DEFAULTS.phiMax
-      );
-      const verticalAllowance = isPortrait
-        ? CAMERA_LOOK_VERTICAL_ALLOWANCE.portrait
-        : CAMERA_LOOK_VERTICAL_ALLOWANCE.landscape;
-      controls.minPolarAngle = THREE.MathUtils.clamp(
-        lockedPolarAngle - verticalAllowance.up,
-        ARENA_CAMERA_DEFAULTS.phiMin,
-        ARENA_CAMERA_DEFAULTS.phiMax
-      );
-      controls.maxPolarAngle = THREE.MathUtils.clamp(
-        lockedPolarAngle + verticalAllowance.down,
-        ARENA_CAMERA_DEFAULTS.phiMin,
-        ARENA_CAMERA_DEFAULTS.phiMax
-      );
-      controls.minAzimuthAngle = cameraSpherical.theta - horizontalSwing;
-      controls.maxAzimuthAngle = cameraSpherical.theta + horizontalSwing;
-      controls.minDistance = desiredRadius;
-      controls.maxDistance = desiredRadius;
-      controls.rotateSpeed = 0.68;
-      controls.target.copy(target);
-      controls.update();
-      cameraLockedPositionRef.current.copy(camera.position);
-      cameraLockedBasePositionRef.current.copy(camera.position);
-      cameraOrbitSphericalRef.current = {
-        phi: cameraSpherical.phi,
-        phiMin: controls.minPolarAngle,
-        phiMax: controls.maxPolarAngle
+      let targetDistance = 1;
+      const configureSeatedCamera = (isPortrait) => {
+        const targetScreenDownShift = isPortrait
+          ? CAMERA_SCREEN_DOWN_SHIFT.portrait
+          : CAMERA_SCREEN_DOWN_SHIFT.landscape;
+        const targetHeightOffset = CAMERA_TARGET_LIFT + 0.03 * MODEL_SCALE + targetScreenDownShift;
+        let target = new THREE.Vector3(0, TABLE_HEIGHT + targetHeightOffset, 0);
+        let initialCameraPosition;
+        if (humanSeatConfig) {
+          const humanSeatAngle = Math.atan2(humanSeatConfig.forward.z, humanSeatConfig.forward.x);
+          const stoolAnchor = humanSeatConfig.stoolPosition?.clone() ??
+            new THREE.Vector3(
+              Math.cos(humanSeatAngle) * chairRadius,
+              TABLE_HEIGHT,
+              Math.sin(humanSeatAngle) * chairRadius
+            );
+          const stoolHeight = humanSeatConfig.stoolHeight ?? TABLE_HEIGHT + seatThickness / 2;
+          const retreatOffset = isPortrait
+            ? CAMERA_SEATED_RETREAT_OFFSETS.portrait
+            : CAMERA_SEATED_RETREAT_OFFSETS.landscape;
+          const lateralOffset = isPortrait
+            ? CAMERA_SEATED_LATERAL_OFFSETS.portrait
+            : CAMERA_SEATED_LATERAL_OFFSETS.landscape;
+          const elevation = isPortrait
+            ? CAMERA_SEATED_ELEVATION_OFFSETS.portrait
+            : CAMERA_SEATED_ELEVATION_OFFSETS.landscape;
+          initialCameraPosition = stoolAnchor
+            .addScaledVector(humanSeatConfig.forward, -retreatOffset)
+            .addScaledVector(humanSeatConfig.right, lateralOffset);
+          initialCameraPosition.y = stoolHeight + elevation;
+          target = new THREE.Vector3(0, TABLE_HEIGHT + targetHeightOffset + CAMERA_FOCUS_CENTER_LIFT, 0)
+            .addScaledVector(humanSeatConfig.forward, -CAMERA_TARGET_TOP_PLAYER_BIAS);
+        } else {
+          const humanSeatAngle = Math.PI / 2;
+          const cameraBackOffset = isPortrait ? 2.05 : 1.18;
+          const cameraForwardOffset = isPortrait ? 0.18 : 0.35;
+          const cameraHeightOffset = isPortrait ? 1.06 : 0.88;
+          initialCameraPosition = new THREE.Vector3(
+            Math.cos(humanSeatAngle) * (chairRadius + cameraBackOffset - cameraForwardOffset),
+            TABLE_HEIGHT + cameraHeightOffset,
+            Math.sin(humanSeatAngle) * (chairRadius + cameraBackOffset - cameraForwardOffset)
+          );
+        }
+        const initialOffset = initialCameraPosition.clone().sub(target);
+        const spherical = new THREE.Spherical().setFromVector3(initialOffset);
+        const safeHorizontalReach = Math.max(2.6 * MODEL_SCALE, cameraBoundRadius);
+        const maxOrbitRadius = Math.max(3.6 * MODEL_SCALE, safeHorizontalReach / Math.sin(ARENA_CAMERA_DEFAULTS.phiMax));
+        const minOrbitRadius = Math.max(2.4 * MODEL_SCALE, maxOrbitRadius * 0.58);
+        const desiredRadius = Math.min(maxOrbitRadius, minOrbitRadius * 1.1) * CAMERA_INWARD_RADIUS_FACTOR * 0.86;
+        spherical.radius = desiredRadius;
+        spherical.phi = THREE.MathUtils.clamp(
+          spherical.phi,
+          ARENA_CAMERA_DEFAULTS.phiMin,
+          ARENA_CAMERA_DEFAULTS.phiMax
+        );
+        const nextPosition = new THREE.Vector3().setFromSpherical(spherical).add(target);
+        camera.position.copy(nextPosition);
+        camera.lookAt(target);
+
+        const cameraOffset = camera.position.clone().sub(target);
+        const cameraSpherical = new THREE.Spherical().setFromVector3(cameraOffset);
+        const horizontalSwing = THREE.MathUtils.degToRad(isPortrait ? 32 : 27);
+        const lockedPolarAngle = THREE.MathUtils.clamp(
+          cameraSpherical.phi,
+          ARENA_CAMERA_DEFAULTS.phiMin,
+          ARENA_CAMERA_DEFAULTS.phiMax
+        );
+        const verticalAllowance = isPortrait
+          ? CAMERA_LOOK_VERTICAL_ALLOWANCE.portrait
+          : CAMERA_LOOK_VERTICAL_ALLOWANCE.landscape;
+        controls.minPolarAngle = THREE.MathUtils.clamp(
+          lockedPolarAngle - verticalAllowance.up,
+          ARENA_CAMERA_DEFAULTS.phiMin,
+          ARENA_CAMERA_DEFAULTS.phiMax
+        );
+        controls.maxPolarAngle = THREE.MathUtils.clamp(
+          lockedPolarAngle + verticalAllowance.down,
+          ARENA_CAMERA_DEFAULTS.phiMin,
+          ARENA_CAMERA_DEFAULTS.phiMax
+        );
+        controls.minAzimuthAngle = cameraSpherical.theta - horizontalSwing;
+        controls.maxAzimuthAngle = cameraSpherical.theta + horizontalSwing;
+        controls.minDistance = desiredRadius;
+        controls.maxDistance = desiredRadius;
+        controls.rotateSpeed = 0.68;
+        controls.target.copy(target);
+        controls.update();
+        cameraLockedPositionRef.current.copy(camera.position);
+        cameraLockedBasePositionRef.current.copy(camera.position);
+        cameraOrbitSphericalRef.current = {
+          phi: cameraSpherical.phi,
+          phiMin: controls.minPolarAngle,
+          phiMax: controls.maxPolarAngle
+        };
+        cameraDefaultTargetRef.current.copy(target);
+        targetDistance = Math.max(0.1, controls.target.distanceTo(camera.position));
+        cameraTargetDistanceRef.current = targetDistance;
       };
-      cameraDefaultTargetRef.current.copy(target);
-      const targetDistance = Math.max(0.1, controls.target.distanceTo(camera.position));
-      cameraTargetDistanceRef.current = targetDistance;
+      configureSeatedCamera(isPortrait);
 
       const fan = createMurlanHand(CARD_W, CARD_H, 1.08);
       threeStateRef.current.fan = fan;
@@ -5512,7 +5581,15 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
         removeHandStroke?.cancel();
         applyRendererQuality();
         const { clientWidth, clientHeight } = mount;
-        const aspect = clientHeight > 0 ? clientWidth / clientHeight : 1;
+        if (clientWidth <= 0 || clientHeight <= 0) return;
+        const nextPortrait = clientHeight > clientWidth;
+        if (nextPortrait !== isPortrait) {
+          isPortrait = nextPortrait;
+          // Reapply only the matching camera profile. The scene, authoritative
+          // turn, dealt meshes and hand selection survive the orientation change.
+          configureSeatedCamera(nextPortrait);
+        }
+        const aspect = clientWidth / clientHeight;
         const inset = parseFloat(getComputedStyle(mount).scrollPaddingBottom) || 0;
         const handClearance = fan.resize(clientWidth, clientHeight, inset);
         mount.parentElement?.style.setProperty('--murlan-hand-clearance', handClearance + 'px');
@@ -5607,6 +5684,9 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
       controls.addEventListener('change', () => { if (orbiting) turnFocus.manual(); });
       controls.addEventListener('end', () => { orbiting = false; });
       const aim = new THREE.Vector3();
+      const reduced = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
+      let previousCameraTime = 0;
+      let wideTrickOffset = 0;
       const renderFrame = () => renderer.render(scene, camera);
       const heldCard = card => threeStateRef.current.cardMap.get(card.id)?.mesh;
       const animate = (time) => {
@@ -5615,19 +5695,50 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
           stepAnimations(time);
           const state = gameStateRef.current;
           const focus = turnFocus.step(state.status === 'PLAYING' ? state.activePlayer : null, time);
-          if (focus && !orbiting) {
+          const follow = Boolean(focus) && !orbiting;
+          const { cardFocus, publicPlayAnchor } = threeStateRef.current;
+          const readingCards = follow && !reduced?.matches && murlanReadingPlay(cardFocus, state, time);
+          const blend = murlanCameraBlend(previousCameraTime || time, time, reduced?.matches);
+          previousCameraTime = time;
+          const readWideTrick = follow && camera.aspect > 1 && publicPlayAnchor &&
+            (readingCards || state.players[state.activePlayer]?.isHuman);
+          let focusKind = 'default';
+          if (follow) {
             const seat = seatConfigs[focus.seat];
-            if (seat && !state.players[focus.seat]?.isHuman) {
+            if (readingCards || readWideTrick) {
+              aim.copy(readWideTrick ? publicPlayAnchor : cardFocus.anchor);
+              focusKind = 'cards';
+            } else if (seat && !state.players[focus.seat]?.isHuman) {
               aim.copy(seat.focus);
               aim.y += .15 * MODEL_SCALE;
+              focusKind = 'opponent';
             } else aim.copy(cameraDefaultTargetRef.current);
-            // Change only the sightline. Keep the touch fan and the eye
-            // point at the local chair, including on a remote player's pass.
+            // Only the sightline and lens change. The seated eye and the
+            // screen-space touch fan keep their original position and size.
             aim.sub(camera.position).setLength(targetDistance).add(camera.position);
-            controls.target.lerp(aim, focus.weight);
+            controls.target.lerp(aim, blend);
+          }
+          const zoom = readWideTrick ? .86 : murlanCameraZoom(focusKind, reduced?.matches, camera.aspect < 1);
+          if (Math.abs(zoom - camera.zoom) > 1e-4) {
+            camera.zoom += (zoom - camera.zoom) * blend;
+            camera.updateProjectionMatrix();
+          }
+          // A short landscape screen leaves the bottom half for the real touch
+          // hand. Put the public play above those cards by vertically shifting
+          // the lens, without moving the hand, HUD, world or OrbitControls.
+          const desiredOffset = readWideTrick ? mount.clientHeight * .19 : 0;
+          wideTrickOffset += (desiredOffset - wideTrickOffset) * blend;
+          if (camera.aspect <= 1 || wideTrickOffset < .15) {
+            wideTrickOffset = 0;
+            if (camera.view?.enabled) camera.clearViewOffset();
+          } else if (mount.clientWidth > 0 && mount.clientHeight > 0 &&
+            (!camera.view?.enabled || Math.abs(camera.view.offsetY - wideTrickOffset) >= .15 ||
+              camera.view.fullWidth !== mount.clientWidth || camera.view.fullHeight !== mount.clientHeight)) {
+            camera.setViewOffset(mount.clientWidth, mount.clientHeight, 0, wideTrickOffset,
+              mount.clientWidth, mount.clientHeight);
           }
           controls.update();
-          enforceRotationOnlyCamera(Boolean(focus) && !orbiting);
+          enforceRotationOnlyCamera(follow);
           const settled = fan.update(camera, arenaGroup, time);
           if (settled && threeStateRef.current.dealing) {
             threeStateRef.current.dealing = false;
@@ -6156,6 +6267,11 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
                   </div>
                   <div className="rounded-xl border border-white/10 bg-white/5 p-3 space-y-2">
                     <p className="text-[10px] uppercase tracking-[0.35em] text-white/70">Graphics</p>
+                    <p className="text-[10px] text-white/60" role="status">
+                      {floorPreferenceSaved === false
+                        ? 'Graphics updated. Your device could not save floor detail for the next visit.'
+                        : 'On supported devices, sharper floor detail applies when the arena next opens.'}
+                    </p>
                     <div className="space-y-2">
                       <p className="text-[10px] uppercase tracking-[0.2em] text-white/50">
                         TonPlayGram Arena · {activeFrameRateOption.label}
@@ -6168,7 +6284,10 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
                           <button
                             key={option.id}
                             type="button"
-                            onClick={() => setFrameRateId(option.id)}
+                            onClick={() => {
+                              setFloorPreferenceSaved(saveMurlanFloorPreference(option.id));
+                              setFrameRateId(option.id);
+                            }}
                             aria-pressed={active}
                             className={`w-full rounded-2xl border px-3 py-2 text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-300 ${
                               active
@@ -6908,9 +7027,9 @@ function setMeshPosition(mesh, target, lookTarget, orientation, immediate, anima
 }
 
 function orientMesh(mesh, lookTarget, options = {}) {
-  const { face = 'front', flat = false, flatTiltX = 0, flatYawY = 0, yawY = 0, pitchX = 0, rollZ = 0 } = options;
+  const { face = 'front', flat = false, flatTiltX = 0, flatYawY = 0, flatRollZ = 0, yawY = 0, pitchX = 0, rollZ = 0 } = options;
   if (flat) {
-    mesh.rotation.set(-Math.PI / 2 + flatTiltX, (face === 'back' ? Math.PI : 0) + flatYawY, 0);
+    mesh.rotation.set(-Math.PI / 2 + flatTiltX, (face === 'back' ? Math.PI : 0) + flatYawY, flatRollZ);
     return;
   }
   mesh.up.set(0, 1, 0);
@@ -6989,7 +7108,7 @@ function createCardMesh(card, geometry, cache, theme, textureQuality = null) {
     metalness: 0,
     envMapIntensity: 0
   });
-  const edgeMats = [edgeMat, edgeMat.clone(), edgeMat.clone(), edgeMat.clone()];
+  const edgeMats = [edgeMat, edgeMat, edgeMat, edgeMat];
   const frontMat = new THREE.MeshBasicMaterial({
     toneMapped: false,
     color: new THREE.Color(CARD_FRONT_BASE_COLOR)
@@ -7034,7 +7153,7 @@ function applyHandCardLayering(mesh, isHumanCard, stackOrder = 0) {
   mesh.userData.forceHandRenderOrder = shouldForceRenderOrder;
 
   const allMaterials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-  allMaterials.forEach((material) => {
+  new Set(allMaterials).forEach((material) => {
     if (!material) return;
     material.depthTest = !shouldForceRenderOrder;
     material.depthWrite = !shouldForceRenderOrder;
@@ -7052,7 +7171,7 @@ function applyTableCardLayering(mesh, stackOrder = 0, orderBase = 8) {
   mesh.userData.forceTableRenderOrder = shouldForceRenderOrder;
 
   const allMaterials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-  allMaterials.forEach((material) => {
+  new Set(allMaterials).forEach((material) => {
     if (!material) return;
     material.depthTest = !shouldForceRenderOrder;
     material.depthWrite = !shouldForceRenderOrder;
@@ -7549,7 +7668,7 @@ function applyCardThemeMaterials(three, theme, force = false, textureQuality = n
       hiddenMaterial.envMapIntensity = 0;
       hiddenMaterial.needsUpdate = true;
     }
-    edgeMaterials.forEach((mat) => {
+    new Set(edgeMaterials).forEach((mat) => {
       mat.color?.set?.(theme.edgeColor || '#f5f7fb');
       mat.roughness = 0.98;
       mat.metalness = 0;

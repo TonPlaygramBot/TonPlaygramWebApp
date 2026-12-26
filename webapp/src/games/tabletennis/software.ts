@@ -6,6 +6,7 @@ type Face = {
   color: string;
   alpha: number;
   line: boolean;
+  seamStroke: boolean;
 };
 /** CPU projection of the same meshes and skeletal animations when WebGL is unavailable. */
 export class SoftwareRenderer {
@@ -301,7 +302,8 @@ export class SoftwareRenderer {
               order: o.renderOrder,
               color: color.getStyle(),
               alpha,
-              line
+              line,
+              seamStroke: o.userData.softwareSeamStroke !== false
             });
           }
         }
@@ -322,7 +324,7 @@ export class SoftwareRenderer {
         c.fillStyle = f.color;
         c.fill();
         // Cover canvas antialiasing seams between opaque skin triangles.
-        if (f.alpha === 1) {
+        if (f.alpha === 1 && f.seamStroke) {
           c.strokeStyle = f.color;
           c.stroke();
         }

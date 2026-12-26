@@ -8,6 +8,7 @@ const aborted = () => new DOMException('City asset loading was cancelled.', 'Abo
 export function createCityAssetByteCache({maxBytes = 40 * MiB, maxEntries = 6, maxActive = 3,
   ttl = 90000, now = Date.now, fetcher = (...args) => fetch(...args)} = {}) {
   const ready = new Map(), pending = new Map(), queue = [];
+  const rejectedParses = new Set();
   let retained = 0, active = 0;
   const drop = key => {
     const item = ready.get(key);
@@ -30,6 +31,7 @@ export function createCityAssetByteCache({maxBytes = 40 * MiB, maxEntries = 6, m
     if (header.getUint32(0, true) !== 0x46546c67 || header.getUint32(4, true) !== 2 || header.getUint32(8, true) !== bytes.byteLength)
       throw Error('City asset is not a complete GLB 2.0 model.');
     remember(item.key, bytes);
+    if (item.reload) rejectedParses.delete(item.key);
     return bytes;
   }
   function pump() {
@@ -46,6 +48,11 @@ export function createCityAssetByteCache({maxBytes = 40 * MiB, maxEntries = 6, m
   function load(url, {signal, reload = false, priority = false} = {}) {
     if (signal?.aborted) return Promise.reject(aborted());
     const key = String(url), cached = ready.get(key);
+    const rejected = rejectedParses.has(key);
+    // A speculative warm-up must not repeat a known bad core-model download.
+    // The next user-started priority load can make one normal bounded reload.
+    if (rejected && !priority && !reload) return Promise.reject(Error('City model needs an explicit retry.'));
+    reload = reload || rejected;
     if (reload || cached?.expires <= now()) drop(key);
     else if (cached) {ready.delete(key);ready.set(key,cached);return Promise.resolve(cached.bytes);}
     let request = pending.get(key);
@@ -86,7 +93,17 @@ export function createCityAssetByteCache({maxBytes = 40 * MiB, maxEntries = 6, m
     });
     pump();return result;
   }
-  return {load,evict:drop,clear(){
+  function rejectParsedBytes(url, bytes) {
+    const key = String(url);
+    // Never evict fresh bytes installed by a concurrent successful download.
+    if (ready.get(key)?.bytes !== bytes) return false;
+    drop(key);
+    rejectedParses.add(key);
+    while (rejectedParses.size > Math.max(1,maxEntries)) rejectedParses.delete(rejectedParses.values().next().value);
+    return true;
+  }
+  return {load,evict:drop,rejectParsedBytes,clear(){
+    rejectedParses.clear();
     for(const key of ready.keys())drop(key);
     for(const item of pending.values())item.controller.abort();
     pending.clear();pump();

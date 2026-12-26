@@ -24,7 +24,7 @@ The two white Career police vans have separate bays behind the line. One stays a
 
 ### First aid and ambulance
 
-A sustained cloud blurs unprotected vision for up to 2.6 seconds. Clear air, eyewear and treatment shorten the effect. The same plume cannot restart it continuously. Slow down near a red-scarf volunteer to receive the rinse. The spray starts after the bottle is raised, follows the face and stops if contact breaks. One volunteer has a shorter build and blonde curls. The visual effects follow the fixed clock and respect reduced motion.
+A sustained cloud blurs unprotected vision for up to 2.6 seconds. Clear air, eyewear and treatment shorten the effect. The same plume cannot restart it continuously. Slow down near a red-scarf volunteer to receive the rinse. The spray starts after the bottle is raised, follows the face and stops if contact breaks. The visual effects follow the fixed clock and respect reduced motion.
 
 A direct rubber round or canister hit that penetrates protection can bring Turi or a marcher down. A cloud by itself cannot trigger transport. Volunteers approach, other marchers give way, and a crew collects one patient at a time after first aid. If no volunteer can reach the patient, the crew can respond independently. If the ambulance has no clear route, the patient recovers on site. The stretcher sequence temporarily takes over the camera. After transport Turi returns at the same gathering entrance with his inventory and brief immunity. Restart clears the queue.
 

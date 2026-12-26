@@ -21,7 +21,7 @@ export default function PwaDownloadFrame() {
   return <AppDownloadPanel app={app} />;
 }
 
-export function AppDownloadPanel({ app }) {
+export function AppDownloadPanel({ app, showAndroidLauncher = true }) {
   const location = useLocation();
   const sectionRef = useRef(null);
   const [installMessage, setInstallMessage] = useState('');
@@ -173,7 +173,7 @@ export function AppDownloadPanel({ app }) {
           </div>
         )}
 
-        <AndroidLauncherDownload />
+        {showAndroidLauncher && <AndroidLauncherDownload />}
 
         <p className="text-sm leading-5 text-slate-400">Saved files reduce repeat loading. Game performance depends on your device. Online matches, accounts and live content still need internet.</p>
         <details className="border-t border-white/10 pt-3 text-sm text-slate-400">

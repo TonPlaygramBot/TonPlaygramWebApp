@@ -3,7 +3,7 @@ import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {DRACOLoader} from 'three/examples/jsm/loaders/DRACOLoader.js';
 import {KTX2Loader} from 'three/examples/jsm/loaders/KTX2Loader.js';
 import {MeshoptDecoder} from 'three/examples/jsm/libs/meshopt_decoder.module.js';
-import {loadCityAssetBytes} from './cityAssetBytes.mjs';
+import {cityAssetBytes,loadCityAssetBytes} from './cityAssetBytes.mjs';
 
 /** Original glTF scenes share one bounded codec pool per streaming owner. */
 export class CityAssetLoader extends GLTFLoader {
@@ -26,7 +26,14 @@ export class CityAssetLoader extends GLTFLoader {
     const bytes=await loadCityAssetBytes(resolved.href,{signal:this.owner,priority:resolved.pathname.endsWith('/city.glb')});
     // The owner can exit while a ready-cache promise is awaiting its turn.
     if(this.owner?.aborted)throw new DOMException('City scene closed','AbortError');
-    return this.parseAsync(bytes,this.resourcePath||new URL('.',resolved).href);
+    try {
+      return await this.parseAsync(bytes,this.resourcePath||new URL('.',resolved).href);
+    } catch (error) {
+      if (!this.owner?.aborted && error instanceof SyntaxError && resolved.pathname==='/assets/tirana-streets/city.glb') {
+        cityAssetBytes.rejectParsedBytes(resolved.href,bytes);
+      }
+      throw error;
+    }
   }
   dispose() { this.draco.dispose(); this.basis.dispose(); }
 }

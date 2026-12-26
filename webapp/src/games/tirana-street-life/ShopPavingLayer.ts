@@ -1,6 +1,8 @@
 import * as T from 'three';
 import {pavementHeight,SIDEWALK_HEIGHT} from '../tiranastreets/shared/streetLayout.mjs';
 import {planterFoot,shopPlanterGeometry} from './outdoorCafeGeometry';
+import {shopPlanterMaterial} from './shopPlanterFinish';
+import {ShopPlanterFlowers} from './ShopPlanterFlowers';
 import {nearbyIndex} from './streetModels.mjs';
 import {SHOP_LANDINGS,SHOP_PLANTERS,type Joint} from './shopPavingData.mjs';
 import {shopPavingRows as allRows} from './barrikadaPaving.mjs';
@@ -86,8 +88,8 @@ export class ShopPavingLayer {
  private readonly indices=new T.BufferAttribute(new Uint16Array(MAX_INDICES),1).setUsage(T.DynamicDrawUsage);
  readonly mesh=new T.Mesh(this.geometry,limestone());
  private readonly near:ReturnType<typeof nearbyIndex<Site>>;
- private readonly pots=new T.InstancedMesh(shopPlanterGeometry(),
-  new T.MeshStandardMaterial({vertexColors:true,roughness:.87,side:T.DoubleSide}),24);
+ private readonly pots=new T.InstancedMesh(shopPlanterGeometry(),shopPlanterMaterial(),24);
+ private readonly flowers=new ShopPlanterFlowers(this.mesh,this.pots);
  private readonly shape=new T.Object3D();
  private lastX=Infinity;
  private lastZ=Infinity;
@@ -200,6 +202,7 @@ export class ShopPavingLayer {
   if(this.pots.visible){
    this.pots.instanceMatrix.needsUpdate=true;this.pots.computeBoundingSphere();
   }
+  this.flowers.sync(battery);
   this.geometry.setDrawRange(0,count);this.mesh.visible=count>0;
   if(count)for(const a of [this.position,this.uv,this.finish,this.indices]){
    a.clearUpdateRanges();a.addUpdateRange(0,a===this.indices?count:vertices*a.itemSize);
@@ -209,6 +212,7 @@ export class ShopPavingLayer {
  dispose(){
   if(this.disposed)return;
   this.disposed=true;this.mesh.removeFromParent();this.mesh.visible=false;
+  this.flowers.dispose();
   this.pots.dispose();this.pots.geometry.dispose();this.pots.material.dispose();this.pots.removeFromParent();
   this.geometry.dispose();this.mesh.material.dispose();
  }

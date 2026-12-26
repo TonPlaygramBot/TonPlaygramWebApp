@@ -28,9 +28,18 @@ export function fitEastShop(site:Site,model:Model,paint?:ShopPaint){
     if(!chemist&&paint.id!=='arterial/node/11678989435'&&paint.id!=='arterial/node/12104265632')return;
     for(const part of model.parts){
       if(part.shape!=='box'||part.shopGlass)continue;
-      if(part.p[1]===.51&&chemist){
+      const [x,y]=part.p;
+      if(y===.51&&chemist){
         part.color=0x285848;part.s[1]=.33;part.p[1]=.55;
-      }else if(part.p[1]===1.30||part.p[1]===2.366||part.p[1]===1.34)part.color=0x404d50;
+      }else if(chemist&&y===.29&&x!==0){
+        // The corridor profile adds lower casing below the display panels.
+        // Keep the photographed continuous green base, rather than a beige
+        // break between it and the glass. Do not recolor the door.
+        part.color=0x285848;
+      }else if(y===1.30||y===2.366||y===1.34||
+        (chemist&&((y===.16&&x===0)||(x!==0&&y>=1.98&&y<=2.29&&part.s[1]===.05)))){
+        part.color=0x404d50;
+      }
     }
     return;
   }

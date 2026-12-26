@@ -8,6 +8,8 @@ export interface ArenaOptions {
   focusObject?: () => THREE.Object3D | null | undefined;
   game?: string;
   layout?: 'bowl' | 'gallery';
+  /** Venue floor quality is chosen once when the arena opens. */
+  floorPreset?: 'fhd60' | 'qhd90' | 'uhd120';
   /** Minimum horizontal distance from the play centre to the first row. */
   radius?: number;
   /** Local scene units per metre, e.g. fitted surface height / real height. */

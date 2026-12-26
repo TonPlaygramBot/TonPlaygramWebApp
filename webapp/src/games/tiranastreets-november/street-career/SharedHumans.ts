@@ -15,9 +15,15 @@ import {SHARED_GAME_CAST} from './SharedGameCast';
 import {royaleOpponentPose,type HeldDisplayPose} from './royaleHeldMotion.mjs';
 import {HumanoidAnimation} from './humanoidAnimation.mjs';
 import {humanoidBones} from './humanoidRig.mjs';
+import {VERIFIED_AUTO_IDENTITY,type AutoNeutralState} from './autoNeutralHostPolicy.mjs';
+import {NeutralDetailReservation,neutralDetailProfileForUrl,neutralCivilianPose,verifyNeutralDetailBytes,verifyNeutralDetailRig} from './neutralDetailRoster.mjs';
+import {NeutralDetailPose,neutralDetailTravel,shareNeutralSkeletonPalettes} from './neutralDetailPose.mjs';
 import {prepareHumanMaterials} from './humanMaterials.mjs';
+import {createOrdinaryCitizenTextureSources} from './ordinaryCitizenTextureSources.mjs';
+import {createNeutralPairTextureSources} from './neutralPairTextureSources.mjs';
+import {neutralDetailPairPartner,browserNeutralDetailPairAllowed} from './neutralDetailPairPolicy.mjs';
 
-type Actor={releaseKit?:()=>void;root:T.Group;model:T.Object3D;asset:string;role:string;animation:HumanoidAnimation;gaitSpeed:number;royaleCrouch:number;royaleStanceOffset:number;weightTransfer:{pitch:number;roll:number};poseTime:number;heldAim?:number;heldId?:string;placed:boolean;shadow:boolean;deathAt?:number;label:T.Sprite};
+type Actor={neutralDetail?:NeutralDetailPose;releaseKit?:()=>void;root:T.Group;model:T.Object3D;asset:string;role:string;animation:HumanoidAnimation;gaitSpeed:number;royaleCrouch:number;royaleStanceOffset:number;weightTransfer:{pitch:number;roll:number};poseTime:number;heldAim?:number;heldId?:string;placed:boolean;shadow:boolean;deathAt?:number;label:T.Sprite};
 function disposeResources(root:T.Object3D) {
   const geometries=new Set<T.BufferGeometry>(),materials=new Set<T.Material>(),textures=new Set<T.Texture>(),skeletons=new Set<T.Skeleton>();
   root.traverse(o=>{if(o instanceof T.SkinnedMesh)skeletons.add(o.skeleton);if(o instanceof T.Mesh||o instanceof T.Sprite){if(o instanceof T.Mesh)geometries.add(o.geometry);for(const m of Array.isArray(o.material)?o.material:[o.material]){materials.add(m);for(const t of Object.values(m))if(t instanceof T.Texture)textures.add(t);}}});
@@ -28,6 +34,87 @@ function disposeResources(root:T.Object3D) {
 export class SharedHumans {
   readonly group=new T.Group(); readonly errors:string[]=[];
   private sources=new Map<string,GLTF>(); private requested=new Set<string>();
+  private ordinaryTextureSources=createOrdinaryCitizenTextureSources();
+  private ordinaryTextureTokens=new WeakMap<GLTF,object>();
+  private detailTextureSources=createNeutralPairTextureSources();
+  private detailTextureTokens=new WeakMap<GLTF,object>();
+  get neutralPairTextureMatches(){return this.detailTextureSources.matches;}
+  private neutralDetailReservation=new NeutralDetailReservation(); private neutralSoloScope:boolean|undefined;
+  private secondNeutralDetailReservation:NeutralDetailReservation|undefined;
+  private neutralPairBudget=true;
+  private secondNeutralDetailClosed=false;
+  private neutralDetailOwner=new Map<string,NeutralDetailReservation>();
+  private readonly neutralReservations=[this.neutralDetailReservation];
+  private autoPrimary=false;
+  private autoPrimaryRetiring=false;
+  private autoPrimaryPreference:string|null=null;
+  private neutralSourceEpoch=new Map<string,number>();
+  private neutralQueueEpoch=new WeakMap<SharedAsset,number>();
+  private neutralInFlight=new Set<string>();
+  private neutralSourceAbort=new Map<string,AbortController>();
+  private invalidateNeutralSource(url:string){
+    this.neutralSourceEpoch.set(url,(this.neutralSourceEpoch.get(url)??0)+1);
+    this.queue=this.queue.filter(asset=>asset.url!==url);
+    this.requested.delete(url);this.neutralSourceAbort.get(url)?.abort();
+  }
+  private syncAutoPrimary(state:AutoNeutralState,manualHigh:boolean){
+    if(this.secondNeutralDetailReservation)return;
+    const r=this.neutralDetailReservation;
+    if(state==='off'&&manualHigh&&this.autoPrimary&&!this.autoPrimaryRetiring){this.autoPrimary=false;return;}
+    if(this.autoPrimaryRetiring)return;
+    if(state==='admitted'&&!this.autoPrimary&&!r.selectedProfile()&&!r.isClosed()){
+      this.autoPrimaryPreference=r.preferredIdentity();
+      if(r.setPreferred(VERIFIED_AUTO_IDENTITY))this.autoPrimary=true;
+    }
+    const hasManualOwner=!this.autoPrimary&&!!r.selectedProfile();
+    if((this.autoPrimary&&(state==='retired'||state==='off'))||(hasManualOwner&&state!=='off'&&state!=='suspended')){
+      this.autoPrimaryRetiring=true;if(!this.autoPrimary)this.autoPrimaryPreference=r.preferredIdentity();
+      const url=r.selectedProfile()?.asset.url;if(url)this.invalidateNeutralSource(url);
+    }
+  }
+  private finishAutoPrimaryRetirement(){
+    if(!this.autoPrimaryRetiring)return;
+    const r=this.neutralDetailReservation;
+    if([...this.neutralDetailOwner].some(([id,owner])=>owner===r&&!!this.actors.get(id)?.neutralDetail))return;
+    r.endScope();for(const [id,owner] of this.neutralDetailOwner)if(owner===r)this.neutralDetailOwner.delete(id);
+    const url=r.selectedProfile()?.asset.url;
+    if(url){const source=this.sources.get(url);if(source){this.sourceMaterials.get(url)?.();this.sourceMaterials.delete(url);disposeResources(source.scene);this.sources.delete(url);}this.failed.delete(url);}
+    this.neutralDetailReservation=new NeutralDetailReservation();
+    this.neutralDetailReservation.setPreferred(this.autoPrimaryPreference);
+    this.neutralReservations[0]=this.neutralDetailReservation;
+    this.autoPrimary=false;this.autoPrimaryRetiring=false;
+  }
+  /** The user explicitly opted into both lowest-memory profiles for this visit.
+   * No asset or actor is requested here and the default remains a single slot. */
+  setNeutralDetailPair(first:string,second:string){
+    if(this.dead||this.autoPrimary||this.autoPrimaryRetiring||this.neutralSoloScope===false||this.secondNeutralDetailReservation||!browserNeutralDetailPairAllowed()||neutralDetailPairPartner(first)!==second||!this.neutralDetailReservation.setPreferred(first))return false;
+    const reservation=new NeutralDetailReservation();if(!reservation.setPreferred(second))return false;
+    this.secondNeutralDetailReservation=reservation;this.neutralReservations.push(reservation);return true;
+  }
+  get neutralDetailPairStatus(){
+    if(!this.secondNeutralDetailReservation)return null;
+    return this.neutralReservations.map(r=>{
+      const p=r.selectedProfile(),url=p?.asset.url;
+      const mounted=[...this.neutralDetailOwner].some(([id,owner])=>owner===r&&!!this.actors.get(id)?.neutralDetail);
+      const stage=mounted?'mounted':r.isClosed()?'closed':!url?'unpinned':this.failed.has(url)?'failed':this.sources.has(url)?'waiting':'loading';
+      return {profile:p?.identity??r.preferredIdentity(),stage,loaded:!!url&&this.sources.has(url),mounted};
+    });
+  }
+  private closeSecondNeutralDetail(){
+    const second=this.secondNeutralDetailReservation;
+    if(!second||this.secondNeutralDetailClosed)return;
+    // Do not replace a retained/visible person. This is called only after
+    // natural removal (or before that slot ever mounted).
+    if([...this.neutralDetailOwner].some(([id,owner])=>owner===second&&!!this.actors.get(id)?.neutralDetail))return;
+    second.endScope();this.secondNeutralDetailClosed=true;
+    const url=second.selectedProfile()?.asset.url;
+    if(url){
+      this.queue=this.queue.filter(asset=>asset.url!==url);
+      const g=this.sources.get(url);
+      if(g){this.sourceMaterials.get(url)?.();this.sourceMaterials.delete(url);disposeResources(g.scene);this.sources.delete(url);}
+    }
+    this.detailTextureSources.clear();
+  }
   private sourceMaterials=new Map<string,()=>void>();
   private failed=new Set<string>();
   private actors=new Map<string,Actor>(); private queue:SharedAsset[]=[];private loading=0;
@@ -60,28 +147,53 @@ export class SharedHumans {
   }
   has(id:string){return this.actors.has(id);}
   get loadedCount(){return this.actors.size;}
+  setNeutralDetailPreference(identity:string|null){return !this.dead&&!this.secondNeutralDetailReservation&&this.neutralSoloScope!==false&&this.neutralDetailReservation.setPreferred(identity);}
+  get neutralAutoIdentity(){return this.neutralDetailReservation.selectedProfile()?.identity??this.neutralDetailReservation.preferredIdentity();}
+  get neutralAutoHasPair(){return !!this.secondNeutralDetailReservation;}
+  get neutralDetailStatus(){
+    const reservation=this.neutralDetailReservation;
+    const profile=reservation.selectedProfile();
+    const url=profile?.asset.url;
+    const locked=this.dead||this.neutralSoloScope===false||reservation.isClosed()||!!profile;
+    const mounted=this.secondNeutralDetailReservation?[...this.neutralDetailOwner].some(([id,owner])=>owner===reservation&&!!this.actors.get(id)?.neutralDetail):Array.from(this.actors.values()).some(a=>!!a.neutralDetail);
+    const stage=this.dead||this.neutralSoloScope===false?'unavailable':mounted?'mounted':reservation.isClosed()?'closed':!url?'unpinned':this.failed.has(url)?'failed':this.sources.has(url)?'waiting':'loading';
+    return {identity:profile?.identity??reservation.preferredIdentity(),locked,stage};
+  }
   private request(asset:SharedAsset){
-    if(this.requested.has(asset.url)||this.dead)return;
+    if(this.requested.has(asset.url)||this.dead||this.neutralInFlight.has(asset.url))return;
+    if(neutralDetailProfileForUrl(asset.url)){
+      asset={...asset};const generation=(this.neutralSourceEpoch.get(asset.url)??0)+1;
+      this.neutralSourceEpoch.set(asset.url,generation);this.neutralQueueEpoch.set(asset,generation);
+    }
     this.requested.add(asset.url);this.queue.push(asset);this.pump();
   }
   private pump(){
     while(!this.dead&&this.loading<2&&this.queue.length){
-      const asset=this.queue.shift()!;this.loading++;
+      const asset=this.queue.shift()!;
+      const generation=this.neutralQueueEpoch.get(asset);
+      const current=()=>generation===undefined||this.neutralSourceEpoch.get(asset.url)===generation;
+      if(!current())continue;
+      if(generation!==undefined)this.neutralInFlight.add(asset.url);
+      this.loading++;
       this.loadCatalogAsset(asset).then(g=>{
-        if(this.dead){disposeResources(g.scene);return;}
+        const detailProfile=neutralDetailProfileForUrl(asset.url);
+        if(this.dead||!current()||detailProfile&&(this.neutralSoloScope===false||!this.neutralReservations.some(r=>r.selectedProfile()===detailProfile&&!r.isClosed()))){disposeResources(g.scene);return;}
         const box=new T.Box3().setFromObject(g.scene),height=box.max.y-box.min.y;
         let skinned=false;g.scene.traverse(o=>{if(o instanceof T.SkinnedMesh)skinned=true;});
         if(!skinned||!Number.isFinite(height)||height<.01){disposeResources(g.scene);throw Error('Not a usable rigged full-body human');}
+        if(detailProfile&&!verifyNeutralDetailRig(g.scene,detailProfile)){disposeResources(g.scene);throw Error('Pinned neutral civilian rig mismatch');}
+        if(this.neutralSoloScope===true)this.ordinaryTextureSources.share(g,this.ordinaryTextureTokens.get(g)??null);
+        if(detailProfile&&this.secondNeutralDetailReservation)this.detailTextureSources.share(g,this.detailTextureTokens.get(g)??null);
         this.sourceMaterials.set(asset.url,prepareHumanMaterials(g.scene,{maxAnisotropy:this.maxAnisotropy}));
         this.failed.delete(asset.url);this.sources.set(asset.url,g);
-      }).catch(e=>{if(!this.dead){this.failed.add(asset.url);this.errors.push(`${asset.label}: ${String(e)}. Compatible loaded human or existing actor is retained.`);}}).finally(()=>{this.loading--;this.pump();});
+      }).catch(e=>{if(!this.dead&&current()){this.failed.add(asset.url);this.errors.push(`${asset.label}: ${String(e)}. Compatible loaded human or existing actor is retained.`);}}).finally(()=>{if(generation!==undefined)this.neutralInFlight.delete(asset.url);this.loading--;this.pump();});
     }
   }
   private async loadCatalogAsset(asset:SharedAsset):Promise<GLTF>{
     const urls=asset.urls||[asset.url];let last:unknown;
     for(const url of urls){
       if(this.dead)throw Error('Disposed');
-      const abort=new AbortController();this.aborts.add(abort);const timer=setTimeout(()=>abort.abort(),10000);
+      const abort=new AbortController();this.aborts.add(abort);if(neutralDetailProfileForUrl(asset.url))this.neutralSourceAbort.set(asset.url,abort);const timer=setTimeout(()=>abort.abort(),10000);
       try{
         const absolute=new URL(url,window.location.href);
         const response=await fetch(absolute,{signal:abort.signal,credentials:'omit'});
@@ -96,8 +208,15 @@ export class SharedHumans {
           const combined=new Uint8Array(size);let offset=0;for(const chunk of chunks){combined.set(chunk,offset);offset+=chunk.byteLength;}bytes=combined.buffer;
         }else bytes=await response.arrayBuffer();
         if(bytes.byteLength>16*1024*1024||bytes.byteLength<12||new DataView(bytes).getUint32(0,true)!==0x46546c67)throw Error('Invalid/budget-exceeding GLB');
-        return await this.loader.parseAsync(bytes,new URL('.',absolute).href);
-      }catch(e){last=e;}finally{clearTimeout(timer);this.aborts.delete(abort);}
+        const detailProfile=neutralDetailProfileForUrl(asset.url);
+        if(detailProfile&&!await verifyNeutralDetailBytes(bytes,detailProfile))throw Error('Pinned neutral civilian bytes mismatch');
+        const token=this.neutralSoloScope===true?await this.ordinaryTextureSources.verify(asset.id,url,bytes):null;
+        const detailToken=detailProfile&&this.secondNeutralDetailReservation?await this.detailTextureSources.token(detailProfile,bytes):null;
+        const g=await this.loader.parseAsync(bytes,new URL('.',absolute).href);
+        if(token)this.ordinaryTextureTokens.set(g,token);
+        if(detailToken)this.detailTextureTokens.set(g,detailToken);
+        return g;
+      }catch(e){last=e;}finally{clearTimeout(timer);this.aborts.delete(abort);if(this.neutralSourceAbort.get(asset.url)===abort)this.neutralSourceAbort.delete(asset.url);}
     }
     throw last||Error('No catalog source');
   }
@@ -132,7 +251,10 @@ export class SharedHumans {
       const band=new T.Mesh(new T.BoxGeometry(.12,.11,.04),new T.MeshStandardMaterial({color,roughness:.8}));
       band.name='role-armband';band.position.set(.28,1.24,.03);root.add(band);
     }
-    const actor:Actor={root,model,asset:asset.id,role,animation:new HumanoidAnimation(root,model,g.animations,stableActorHash(n.id)),gaitSpeed:0,royaleCrouch:0,royaleStanceOffset:.06,weightTransfer:{pitch:0,roll:0},poseTime:0,placed:false,shadow:true,label};
+    const detailProfile=neutralDetailProfileForUrl(asset.url);
+    const neutralDetail=detailProfile?new NeutralDetailPose(root,normalizer,model,bones,detailProfile):undefined;
+    if(neutralDetail)shareNeutralSkeletonPalettes(model,g.scene);
+    const actor:Actor={neutralDetail,root,model,asset:asset.id,role,animation:new HumanoidAnimation(root,model,g.animations,detailProfile?.visualSeed??stableActorHash(n.id)),gaitSpeed:0,royaleCrouch:0,royaleStanceOffset:.06,weightTransfer:{pitch:0,roll:0},poseTime:0,placed:false,shadow:true,label};
     if(n.kind==='royale-opponent'){
       const seed=stableActorHash(n.id);
       actor.releaseKit=fitRoyaleWardrobe(root,model,asset.id,seed,n.role==='duo-ally');
@@ -141,18 +263,57 @@ export class SharedHumans {
     this.actors.set(n.id,actor);this.group.add(root);return actor;
   }
   private pose(a:Actor,n:NPC,time:number,dt:number,held?:HeldDisplayPose){
+    a.neutralDetail?.begin(dt);
     a.animation.update(n,time,dt,a.gaitSpeed,n.kind==='royale-opponent'?a.royaleCrouch:undefined,held);
+    a.neutralDetail?.apply(n,a.gaitSpeed,dt);
   }
-  update(npcs:readonly NPC[],viewer:Point,time:number,dt:number,battery=false,camera?:T.Camera){
-    if(this.dead)return;const selected=nearbyHumans(npcs,viewer,battery),available=typeof navigator!=='undefined'&&navigator.onLine===false?this.cast.filter(a=>a.url.startsWith('/')):this.cast,keep=new Set(selected.map(n=>n.id));
+  update(npcs:readonly NPC[],viewer:Point,time:number,dt:number,battery=false,camera?:T.Camera,neutralManualHigh=false,neutralSoloScope=true,neutralPairQuality=true,neutralAuto:AutoNeutralState='off'){
+    if(this.dead)return;
+    // Pausing at High is not a quality downgrade. The explicit renderer
+    // budget is independent of the active-frame admission gate.
+    this.syncAutoPrimary(neutralAuto,neutralPairQuality&&!battery);
+    const autoAllowed=neutralAuto==='admitted'&&this.autoPrimary&&!this.autoPrimaryRetiring&&!this.secondNeutralDetailReservation;
+    const detailAllowed=neutralManualHigh||autoAllowed;
+    this.neutralPairBudget=neutralPairQuality&&!battery&&(!this.secondNeutralDetailReservation||browserNeutralDetailPairAllowed());
+    if(!this.neutralPairBudget)this.closeSecondNeutralDetail();
+    if(neutralSoloScope===false&&this.neutralSoloScope!==false){
+      // A deliberate game-mode/session boundary is not a quality downgrade.
+      // Keep all non-solo modes on their original visuals and reject late loads.
+      this.ordinaryTextureSources.clear();this.detailTextureSources.clear();
+      for(const reservation of this.neutralReservations){
+        const id=reservation.endScope();
+        if(id!==null&&this.actors.get(id)?.neutralDetail)this.remove(id);
+        const url=reservation.selectedProfile()?.asset.url;
+        const g=url?this.sources.get(url):undefined;
+        if(url&&g){this.sourceMaterials.get(url)?.();this.sourceMaterials.delete(url);disposeResources(g.scene);this.sources.delete(url);}
+      }
+      this.neutralDetailOwner.clear();this.secondNeutralDetailClosed=true;
+    }
+    this.neutralSoloScope=neutralSoloScope;const selected=nearbyHumans(npcs,viewer,battery),available=typeof navigator!=='undefined'&&navigator.onLine===false?this.cast.filter(a=>a.url.startsWith('/')):this.cast,keep=new Set(selected.map(n=>n.id));
     if(camera){camera.updateMatrixWorld();this.projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);this.frustum.setFromProjectionMatrix(this.projection);}
-    for(const [id] of this.actors)if(!keep.has(id))this.remove(id);
+    // If the optional neutral source finished after initial citizens mounted,
+    // permit one normal, already-offscreen eviction to try it on a later mount.
+    // No actor is removed early or swapped while retained by the render budget.
+    const readyForReturn=neutralSoloScope&&detailAllowed&&!this.autoPrimaryRetiring&&!battery&&!!camera?this.neutralReservations.filter(r=>{const p=r.selectedProfile();return (r===this.neutralDetailReservation||this.neutralPairBudget)&&r.wantsSource(true)&&!!p&&this.sources.has(p.asset.url)}):[];
+    for(const [id,a] of this.actors)if(!keep.has(id)){
+      if(readyForReturn.length&&!this.neutralDetailOwner.has(id)&&a.placed&&!a.neutralDetail&&a.role==='civilian'&&/^tirana-citizen-[0-7]$/.test(a.asset)&&
+        [1,5].includes(stableActorHash(id)%7)&&Math.hypot(a.root.position.x-viewer.x,a.root.position.z-viewer.z)>4){
+        this.bounds.center.copy(a.root.position);this.bounds.center.y+=1;
+        if(!this.frustum.intersectsSphere(this.bounds)){
+          const n=npcs.find(candidate=>candidate.id===id);
+          if(n&&neutralCivilianPose(n,Math.abs(n.speed||0)))for(const reservation of readyForReturn)reservation.reopenAfterOffscreenCull(id);
+        }
+      }
+      this.remove(id);
+    }
+    if(!this.neutralPairBudget)this.closeSecondNeutralDetail();
     for(const n of selected){
       const role=actorRole(n.kind);
       const royale=n.kind==='royale-opponent';
       let asset=royale?(ROYALE_CATALOGUE.find(a=>a.id===n.avatarId)??ROYALE_HUMANS[stableActorHash(n.id)%ROYALE_HUMANS.length]):n.kind==='civilian'||n.kind==='dealer'||n.kind==='gang'
         ? this.cast.find(a=>a.id===`tirana-citizen-${stableActorHash(n.id)%8}`)||chooseSharedHuman(n,available)
         : chooseSharedHuman(n,available);
+      const requestedVisualAssetId=asset.id;
       this.request(asset);
       const shown=this.actors.get(n.id);
       // Keep a loaded actor during a slow request, but allow the requested
@@ -165,7 +326,21 @@ export class SharedHumans {
       }
       const source=this.sources.get(asset.url);if(!source)continue;
       let a=this.actors.get(n.id);if(a&&(a.asset!==asset.id||a.role!==actorRole(n.kind))){this.remove(n.id);a=undefined;}
-      a ||= this.create(n,asset,source);
+      if(!a){
+        const owner=this.neutralDetailOwner.get(n.id);
+        const candidates=owner?[owner]:this.neutralReservations;
+        let chosen:NeutralDetailReservation|undefined,detailedSource:GLTF|undefined;
+        if(asset.id===requestedVisualAssetId)for(const reservation of candidates){
+          if(reservation===this.secondNeutralDetailReservation&&!this.neutralPairBudget)continue;
+          const profile=reservation.selectedProfile(),source=profile?this.sources.get(profile.asset.url):undefined;
+          if(source&&reservation.choose(n,asset,neutralSoloScope&&detailAllowed&&!battery,true,stableActorHash(n.id),reservation!==this.neutralDetailReservation||!this.autoPrimaryRetiring&&(neutralAuto==='off'||autoAllowed))){chosen=reservation;detailedSource=source;break;}
+        }
+        if(chosen&&detailedSource){
+          this.neutralDetailOwner.set(n.id,chosen);
+          try{a=this.create(n,chosen.asset(asset),detailedSource);}
+          catch(e){chosen.fail(n.id);this.errors.push('Neutral visual candidate: '+String(e));a=this.create(n,asset,source);this.closeSecondNeutralDetail();}
+        }else{a=this.create(n,asset,source);if(n.kind==='civilian')for(const reservation of this.neutralReservations)reservation.markOriginal(n.id);}
+      }
       const first=!a.placed,distance=Math.hypot(n.x-viewer.x,n.z-viewer.z);
       const shadow=distance<(battery?24:48);
       if(a.shadow!==shadow){a.shadow=shadow;a.model.traverse(o=>{if(o instanceof T.Mesh)o.castShadow=shadow;});}
@@ -178,8 +353,9 @@ export class SharedHumans {
       // A teleport/resume is placement, never a half-second sprint animation.
       const travelled=Math.hypot(a.root.position.x-previousX,a.root.position.z-previousZ);
       const measured=n.health<=0?0:discontinuity?Math.min(10,Math.abs(n.speed||0)):elapsed>0?Math.min(10,travelled/elapsed):a.gaitSpeed;
-      if(n.kind==='civilian')a.animation.pedestrianTravel(elapsed>0?travelled:0,discontinuity,this.calm?.matches);
-      a.gaitSpeed+=(measured-a.gaitSpeed)*(discontinuity?1:1-Math.exp(-elapsed*18));a.placed=true;
+      const nextGaitSpeed=a.gaitSpeed+(measured-a.gaitSpeed)*(discontinuity?1:1-Math.exp(-elapsed*18));
+      if(n.kind==='civilian'){const visualTravel=elapsed>0?travelled:0;a.animation.pedestrianTravel(a.neutralDetail?neutralDetailTravel(a.animation,n,nextGaitSpeed,visualTravel,elapsed,discontinuity):visualTravel,discontinuity,this.calm?.matches);}
+      a.gaitSpeed=nextGaitSpeed;a.placed=true;
       if(royale)a.royaleCrouch=stepRoyaleGroundMotion(a.royaleCrouch,n.anim,elapsed,discontinuity);
       const floor=n.y??groundHeight(a.root.position.x,a.root.position.z);
       const oldOffset=royale?a.royaleStanceOffset:0;
@@ -224,7 +400,7 @@ export class SharedHumans {
         this.pose(a,n,time,a.poseTime);
         a.poseTime=0;
       }
-      const shouldPose=n.health>0&&(first||onScreen&&(reacting||distance<35||royale&&a.royaleCrouch>0&&a.royaleCrouch<1||a.poseTime>=(distance<90?.05:.1)));
+      const shouldPose=n.health>0&&(first||!!a.neutralDetail&&neutralCivilianPose(n,a.gaitSpeed)||onScreen&&(reacting||distance<35||royale&&a.royaleCrouch>0&&a.royaleCrouch<1||a.poseTime>=(distance<90?.05:.1)));
       if(shouldPose){
         let held:HeldDisplayPose|undefined;
         if(royale&&n.weapon){
@@ -242,6 +418,19 @@ export class SharedHumans {
     // Queue fallback sources after the visible cast, never during construction
     // while the player's own model and city are still loading.
     if(!this.started){this.started=true;this.primeLocalHumans();}
+    // Optional source is last in the existing queue; never blocks ordinary actors.
+    this.finishAutoPrimaryRetirement();
+    const manualDetail=neutralSoloScope&&detailAllowed&&!this.autoPrimaryRetiring&&!battery&&(neutralAuto==='off'||autoAllowed);
+    const firstEligible=manualDetail?selected.find(n=>neutralCivilianPose(n,Math.abs(n.speed||0))&&[1,5].includes(stableActorHash(n.id)%7)):undefined;
+    const detailProfile=this.neutralDetailReservation.selectProfile(manualDetail,firstEligible?stableActorHash(firstEligible.id):undefined);
+    if(detailProfile)this.request(detailProfile.asset);
+    // Only after first natural admission succeeded, consider one other ordinary identity.
+    const second=this.secondNeutralDetailReservation;
+    if(second&&this.neutralPairBudget&&manualDetail&&!this.neutralDetailReservation.isClosed()&&[...this.neutralDetailOwner].some(([id,owner])=>owner===this.neutralDetailReservation&&!!this.actors.get(id)?.neutralDetail)){
+      const next=selected.find(n=>!this.neutralDetailOwner.has(n.id)&&neutralCivilianPose(n,Math.abs(n.speed||0))&&[1,5].includes(stableActorHash(n.id)%7));
+      const profile=second.selectProfile(true,next?stableActorHash(next.id):undefined);
+      if(profile)this.request(profile.asset);
+    }
   }
   private remove(id:string){
     const a=this.actors.get(id);if(!a)return;
@@ -253,8 +442,9 @@ export class SharedHumans {
   dispose(){
     if(this.dead)return;this.dead=true;this.queue=[];for(const abort of this.aborts)abort.abort();this.aborts.clear();
     for(const id of [...this.actors.keys()])this.remove(id);
+    this.neutralDetailOwner.clear();this.neutralSourceEpoch.clear();this.neutralSourceAbort.clear();
     this.held.dispose();this.sourceMaterials.forEach(release=>release());this.sourceMaterials.clear();
-    for(const g of this.sources.values())disposeResources(g.scene);this.sources.clear();
+    for(const g of this.sources.values())disposeResources(g.scene);this.sources.clear();this.ordinaryTextureSources.clear();this.detailTextureSources.clear();
     for(const m of this.signs.values()){m.map?.dispose();m.dispose();}this.signs.clear();this.failed.clear();this.requested.clear();this.loader.dispose();this.group.removeFromParent();
   }
 }

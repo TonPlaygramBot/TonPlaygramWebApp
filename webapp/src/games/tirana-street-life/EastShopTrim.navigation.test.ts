@@ -65,3 +65,26 @@ it('locks Ali Demi finishes to their own hosts without adding to the arterial tr
     expect(other.parts).toEqual(before.parts);
   }
 });
+
+it('keeps the Ali Demi Rossmann lower surround green and its sill and transoms charcoal',()=>{
+  const site=reviewedRetailSites(ARTERIAL_FRONTAGES).find(s=>s.id==='arterial/node/9128749877')!;
+  const before=arterialFrontageModel(site),actual=arterialFrontageModel(site);
+  finishShop(site,actual);
+  const changed=[...actual.parts].map((part,i)=>({part,before:before.parts[i]}));
+  const indices=(y:number)=>changed.filter(x=>x.before.p[1]===y);
+  expect(indices(.29)).toHaveLength(2);
+  expect(indices(.29).every(({part})=>part.color===0x285848)).toBe(true);
+  expect(indices(.16)).toHaveLength(1);
+  expect(indices(.16)[0].part.color).toBe(0x404d50);
+  const transoms=changed.filter(x=>x.before.p[0]!==0&&x.before.p[1]>=1.98&&x.before.p[1]<=2.29&&x.before.s[1]===.05);
+  expect(transoms).toHaveLength(2);
+  for(const {part,before} of [...indices(.29),...indices(.16),...transoms]){
+    expect(part.p).toEqual(before.p);
+    expect(part.s).toEqual(before.s);
+    expect(part.color).not.toBe(before.color);
+  }
+  expect(transoms.every(({part})=>part.color===0x404d50)).toBe(true);
+  const other=arterialFrontageModel(site);
+  finishShop({...site,z:site.z+.01},other);
+  expect(other.parts).toEqual(before.parts);
+});

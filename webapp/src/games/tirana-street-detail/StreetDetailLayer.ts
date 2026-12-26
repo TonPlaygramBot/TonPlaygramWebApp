@@ -263,7 +263,7 @@ export class StreetDetailLayer {
     root.traverse(o=>{
       if(!(o instanceof T.Mesh)||o instanceof T.InstancedMesh||o instanceof T.SkinnedMesh||this.upgraded.has(o)||Array.isArray(o.material))return;
       // Restrict replacement to original untextured architectural shells.
-      const old=o.material;if(!(old instanceof T.MeshStandardMaterial)||old.map||old.transparent||old.metalness>.1)return;
+      const old=o.material;if(!(old instanceof T.MeshStandardMaterial)||old.map||old.transparent||old.metalness>.1||old.userData.tiranaSoloFacadeOwner===true)return;
       let parent:T.Object3D|null=o;
       while(parent&&parent!==root){if(excluded.includes(parent)||parent===this.group||parent.position.lengthSq()>1e-10||parent.quaternion.angleTo(new T.Quaternion())>1e-8||parent.scale.distanceTo(new T.Vector3(1,1,1))>1e-8)return;parent=parent.parent;}
       const geo=o.geometry,pos=geo.getAttribute('position'),normal=geo.getAttribute('normal');if(!pos||!normal||pos.count<24)return;

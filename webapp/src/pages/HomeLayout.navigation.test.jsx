@@ -50,6 +50,25 @@ it('shows the original introduction, favourites and wallet in order, with the in
   }
 });
 
+it('exposes one prominent Android section on Home and links only to a configured signed release', async () => {
+  vi.stubEnv('VITE_LAUNCHER_URL', '');
+  vi.stubEnv('VITE_LAUNCHER_SHA256', '');
+  try {
+    await render();
+    let section = host.querySelector('#android-apk-download');
+    expect(host.querySelectorAll('#android-apk-download')).toHaveLength(1);
+    expect(section.querySelector('a')).toBeNull();
+    expect(section.textContent).toContain('being verified');
+    expect(section.compareDocumentPosition(host.querySelector('.home-intro')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    vi.stubEnv('VITE_LAUNCHER_URL', 'https://downloads.example.org/tonplaygram.apk');
+    vi.stubEnv('VITE_LAUNCHER_SHA256', 'a'.repeat(64));
+    await render();
+    section = host.querySelector('#android-apk-download');
+    expect(section.querySelector('a').href).toBe('https://downloads.example.org/tonplaygram.apk');
+    expect(section.querySelector('a').textContent).toContain('Download Android APK');
+  } finally { vi.unstubAllEnvs(); }
+});
+
 it('focuses the deep-linked account and keeps a saved address distinct from a live connection', async () => {
   const refreshTpcBalance = vi.fn();
   const refreshExternalBalances = vi.fn();

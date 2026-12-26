@@ -7,13 +7,16 @@ import {RadioControls} from '../radio/RadioControls';
 import {firstShiftPrompt} from './firstShiftPrompt.mjs';
 import {MissionReadout} from '../MissionReadout';
 import {GraphicsControl} from '../GraphicsControl';
+import {NEUTRAL_DETAIL_PROFILES} from './neutralDetailRoster.mjs';
+import {neutralDetailPairPartner,browserNeutralDetailPairAllowed} from './neutralDetailPairPolicy.mjs';
 import {MovementStick} from '../MovementStick';
 import {CameraFrame,StreetLook,cameraViewLabel} from '../CameraSurface';
 import {DEFAULT_SETTINGS} from './settings';
 import {CityStatusHud} from './CityStatusHud';
-import {ArrowDown, ArrowUp, Crosshair, Hand, Map as MapIcon, Menu as MenuIcon, RotateCw, Shield, Zap} from 'lucide-react';
+import {ArrowDown, ArrowUp, Crosshair, Hand, Map as MapIcon, Smartphone, BriefcaseBusiness, Settings as SettingsIcon, LayoutGrid, ChevronLeft, RotateCw, Shield, Zap} from 'lucide-react';
 import {CameraOverlay} from '../OpticalSight';
 import {touchAction} from '../touchActions';
+import {menuClickAction} from '../menuClickAction';
 import {useStreetButtons} from './useStreetButtons';
 import {
   useEffect,
@@ -51,6 +54,8 @@ const friendStop = previewCourierStops[0] ?? null;
 const phoneStop = returnStops[0] ?? null;
 import '../city.css';
 import './street-career.css';
+const neutralProfileLabel=(identity:string)=>identity==='Tirana-Civilian-Standard-PBR-Finish-Pilot'?'Civilian male':identity==='TPG-Civilian-Female-Standard'?'Civilian female':identity.replace(/^adult-/,'').replace(/-/g,' ').replace(/^\w/,s=>s.toUpperCase());
+const neutralDetailStageText:Record<string,string>={unavailable:'Unavailable in this mode.',closed:'Detail admission has ended for this session.',mounted:'One detailed civilian is mounted in the scene, not necessarily in view.',unpinned:'Waiting for an eligible ordinary civilian.',failed:'Detail model could not load. Original civilians are retained.',waiting:'Model ready; waiting for a normal civilian mount.',loading:'Model queued or loading.'};
 const storage = () => {
   try {
     return window.localStorage;
@@ -63,7 +68,7 @@ const actionIcons: Record<string, typeof ArrowUp> = {
   jump: ArrowUp, rest: ArrowDown, rise: ArrowUp, crouch: ArrowDown, vault: ArrowUp, interact: Hand,
   aim: Crosshair, guard: Shield, reload: RotateCw, kick: Zap, holster: Hand
 };
-export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='normal', storyPreview=false }: { onExit: () => void; initialOperation?:string; initialDifficulty?:string; storyPreview?:boolean }) {
+export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='normal', storyPreview=false, careerAppearance=false }: { onExit: () => void; initialOperation?:string; initialDifficulty?:string; storyPreview?:boolean; careerAppearance?:boolean }) {
   const root = useRef<HTMLDivElement>(null),
     runtime = useRef<StreetCareerRuntime>(),
     modal = useRef<HTMLDialogElement>(null);
@@ -114,7 +119,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
     const stop=phone?phone.stage==='travel'?phoneStop:null:friend?friend.stage==='drive'?friendStop:null:story.stage==='drive'?returnStops[story.stop]:null;
     runtime.current?.setDestination(stop?{...stop,name:phone?'Pika e zarfit':friend?'Pika e kujtimeve':story.stop===0?'Pika e takimit':'Pika e shënimit'}:null);
   },[storyPreview,view?.ready,story.stage,story.stop,friend?.stage,phone?.stage,session]);
-  const [journalPage, setJournalPage] = useState<'jobs' | 'operations' | 'settings'>('jobs');
+  const [journalPage, setJournalPage] = useState<'home' | 'jobs' | 'operations' | 'settings'>('home');
   useEffect(() => {
     setError('');
     setView(null);
@@ -139,7 +144,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
         void g
           .load((m) => {
             if (!cancelled) setLoading(m);
-          })
+          }, careerAppearance)
           .then(() => {
             if (!cancelled) {
               if (document.hidden) setPanel('journal');
@@ -174,7 +179,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
       g?.dispose();
       runtime.current = undefined;
     };
-  }, [session,initialOperation,initialDifficulty,storyPreview]);
+  }, [session,initialOperation,initialDifficulty,storyPreview,careerAppearance]);
   useEffect(() => {
     const d = modal.current;
     if (panel && d && !d.open) d.showModal();
@@ -183,11 +188,18 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
       d?.close();
     };
   }, [panel]);
+  // The launcher unmounts when an app opens. Restore keyboard/screen-reader
+  // focus to the app heading, not to the game underneath the native modal.
+  useEffect(() => {
+    const d = modal.current;
+    if (panel === 'journal' && d?.open && d.classList.contains('tsc-phone-dialog'))
+      d.querySelector<HTMLElement>('h2')?.focus();
+  }, [panel, journalPage]);
   const reset = () => runtime.current?.input.releaseAll();
   const open = (p: Panel) => {
     runtime.current?.pause();
     reset();
-    if (p === 'journal') setJournalPage('jobs');
+    if (p === 'journal') setJournalPage('home');
     setPanel(p);
   };
   const resume = () => {
@@ -281,8 +293,8 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
       <header className="tsc-header">
         <strong>TIRANA 27<small>{storyPreview?'STORY PREVIEW':mission?.operation?'CITY OPERATION':'CITY CAMPAIGN'}</small></strong>
         <nav className="tsc-header-actions" aria-label="City controls">
-          <button type="button" className="tsc-map-button" aria-label="Open city map" {...touchAction(() => open('map'))}><MapIcon size={16} aria-hidden="true"/><span>MAP</span></button>
-          <button type="button" className="tsc-menu-button" {...touchAction(() => open('journal'))}><MenuIcon size={16} aria-hidden="true"/><span>MENU</span></button>
+          <button type="button" className="tsc-map-button" aria-label="Open city map" {...menuClickAction(() => open('map'))}><MapIcon size={16} aria-hidden="true"/><span>MAP</span></button>
+          <button type="button" className="tsc-menu-button tsc-phone-button" aria-label="Open game phone" {...menuClickAction(() => open('journal'))}><Smartphone size={21} aria-hidden="true"/></button>
         </nav>
       </header>
       {failure && (
@@ -385,7 +397,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
           </div>
           {(driving||riding) && <output className="tsc-speedometer" aria-label="Vehicle speed"><strong>{Math.round(Math.abs(p.speed)*3.6)}</strong><span>km/h</span><small>{p.speed<-.5?'R':Math.abs(p.speed)<.5?'N':'D'}</small></output>}
           <nav className="tsc-tools" aria-label="Camera controls">
-            {!riding&&<button type="button" aria-keyshortcuts="N" aria-label={flying?'Change aircraft camera view':driving?'Change driving camera view':'Change walking camera view'} {...touchAction(()=>runtime.current?.cycleCamera())}>
+            {!riding&&<button type="button" aria-keyshortcuts="N" aria-label={flying?'Change aircraft camera view':driving?'Change driving camera view':'Change walking camera view'} {...menuClickAction(()=>runtime.current?.cycleCamera())}>
               CAMERA · {cameraViewLabel(flying?runtime.current?.simulation.flight.view||'pilot':driving?view.settings.drivingView:view.settings.walkingView)}
             </button>}
           </nav>
@@ -482,11 +494,11 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
       {panel && !failure && (
         <dialog
           ref={modal}
-          className="tsc-dialog"
+          className={`tsc-dialog${panel === 'journal' && !recovery && !storyPreview ? ' tsc-phone-dialog' : ''}`}
           aria-label={
             recovery ? 'Career mission recovery' :
             panel === 'journal'
-              ? 'Career journal'
+              ? (storyPreview ? 'Career journal' : 'Tirana game phone')
               : panel === 'arsenal'
                 ? 'Street arsenal'
                 : panel === 'economy'
@@ -498,10 +510,11 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
             resume();
           }}
         >
+          {panel==='journal' && !recovery && !storyPreview && <div className="tsc-phone-status" aria-hidden="true"><span>TPG · GAME PHONE</span><i/><span>● ▰</span></div>}
           <header>
-            <h2>
+            <h2 tabIndex={panel==='journal' && !recovery && !storyPreview ? -1 : undefined}>
               {recovery ? 'Mission ended' : panel === 'journal'
-                ? 'Your name in Tirana'
+                ? (storyPreview ? 'Your name in Tirana' : journalPage==='home' ? 'Tirana 27' : journalPage==='jobs' ? 'Jobs & progress' : journalPage==='settings' ? 'Settings' : 'Operations')
                 : panel === 'arsenal'
                   ? 'Arben · Arsenal'
                   : panel === 'economy'
@@ -547,21 +560,36 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                   </section>
                 ) : panel === 'journal' ? (
                   <>
-                    <nav className="tsc-journal-tabs" aria-label="Career menu">
-                      <button aria-pressed={journalPage === 'jobs'} onClick={() => setJournalPage('jobs')}>JOBS & PROGRESS</button>
-                      <button aria-pressed={journalPage === 'operations'} onClick={() => setJournalPage('operations')}>OPERATIONS</button>
-                      <button aria-pressed={journalPage === 'settings'} onClick={() => setJournalPage('settings')}>SETTINGS</button>
-                    </nav>
+                    <div className="tsc-phone-app" key={journalPage}>
+                    {journalPage === 'home' && <nav className="tsc-journal-tabs tsc-phone-grid" aria-label="Career menu">
+                      <button onClick={() => setJournalPage('jobs')}><BriefcaseBusiness aria-hidden="true"/><span>JOBS & PROGRESS</span></button>
+                      <button onClick={() => setJournalPage('operations')}><LayoutGrid aria-hidden="true"/><span>OPERATIONS</span></button>
+                      <button onClick={() => setJournalPage('settings')}><SettingsIcon aria-hidden="true"/><span>SETTINGS</span></button>
+                    </nav>}
                     {journalPage === 'settings' && <section aria-label="Graphics and performance">
                       <a href="/assets/tirana-streets/environment/tirana-clock-portal-credits.html" target="_blank" rel="noopener noreferrer">Tirana photo credits</a>
                       <h3>Graphics & performance</h3>
                       <FrameRateControl value={view.settings.targetFps} onChange={targetFps => runtime.current?.setSettings({targetFps})}/>
                       <GraphicsControl value={view.settings.quality} resolved={runtime.current?.renderer.quality} onChange={quality=>runtime.current?.setSettings({quality})} />
-                      <p>{view.fps} FPS · {view.metrics.p95} ms frame time (95th percentile)</p>
+                      {runtime.current&&(()=>{
+                         const humans=runtime.current.renderer.humans;
+                         const detail=humans.neutralDetailStatus;
+                         const pair=humans.neutralDetailPairStatus;
+                         const eligiblePair=!!neutralDetailPairPartner(view.settings.neutralDetailPreference)&&view.settings.quality==='high'&&browserNeutralDetailPairAllowed();
+                         return <div className="ts-graphics-control"><label>Detailed civilian <select aria-label="Detailed civilian appearance" value={view.settings.neutralDetailPreference??''} disabled={detail.stage==='unavailable'} onChange={e=>runtime.current?.setSettings({neutralDetailPreference:e.target.value||null})}>
+                           <option value="">Automatic selection</option>{NEUTRAL_DETAIL_PROFILES.map(profile=><option key={profile.identity} value={profile.identity}>{neutralProfileLabel(profile.identity)}</option>)}
+                         </select></label>
+                         {pair?<div role="status">{pair.map(p=><small key={p.profile} style={{display:'block'}}>{neutralProfileLabel(p.profile??'Automatic')}: {p.stage==='mounted'?'mounted, may be out of view':p.stage==='unpinned'?'waiting for an eligible civilian':p.stage==='waiting'?'model ready, waiting for a normal mount':neutralDetailStageText[p.stage]}</small>)}{view.paused&&<small style={{display:'block'}}>Resume play for civilian admission to continue.</small>}</div>:<>{detail.identity&&['loading','waiting','mounted','failed'].includes(detail.stage)&&<small style={{display:'block'}}>Current reserved profile: {neutralProfileLabel(detail.identity)}</small>}
+                         <small role="status" style={{display:"block"}}>{detail.stage==='unpinned'&&view.settings.quality!=='high'?'Select manual High graphics to enable this optional model.':neutralDetailStageText[detail.stage]} {view.paused&&'Resume play for civilian admission to continue.'}</small></>}
+                         <label style={{display:'flex',alignItems:'center',justifyContent:'space-between'}}>Two detailed civilians (next visit) <input aria-label="Two detailed civilians next visit" type="checkbox" checked={view.settings.neutralDetailPair} disabled={!eligiblePair&&!view.settings.neutralDetailPair} onChange={e=>runtime.current?.setSettings({neutralDetailPair:e.target.checked})}/></label>
+                         {!eligiblePair&&<small style={{display:'block'}}>Two-profile mode requires an eligible formal profile, manual High, reported 8 GB memory and 6 CPU threads without data saver. Otherwise one profile stays available.{view.settings.neutralDetailPair&&' The saved pair choice is not active on this device or quality setting.'}</small>}
+                         <small style={{display:"block",marginTop:4}}>{pair||detail.locked?'The current profile stays reserved; your selection applies on the next visit when device storage is available.':'Choose before resuming play; the selection can be changed until a profile is reserved.'} {pair?'This visit has two bounded ordinary civilian slots.':'One profile and one ordinary civilian per session by default.'} Turi is unchanged.{!view.storageOK&&' Device storage is unavailable; the next-visit choice may not be saved.'}</small></div>;
+                       })()}
+                       <p>{view.fps} FPS · {view.metrics.p95} ms frame time (95th percentile)</p>
                       <label>Blood traces <input type="checkbox" checked={view.settings.bloodEffects} onChange={e=>runtime.current?.setSettings({bloodEffects:e.target.checked})}/></label>
                       <label>Show performance <input type="checkbox" checked={view.settings.showPerformance} onChange={e=>runtime.current?.setSettings({showPerformance:e.target.checked})}/></label>
                     </section>}
-                    {journalPage !== 'settings' && <>
+                    {journalPage !== 'settings' && journalPage !== 'home' && <>
                     {mission && <section className="tsc-briefing" aria-label="Mission briefing">
                       <small>CURRENT JOB · {mission.title}</small>
                       <h3>{objective.title}</h3>
@@ -759,6 +787,12 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                         />
                       </label>
                     </section>}
+                    </div>
+                    <nav className="tsc-phone-nav" aria-label="Phone navigation">
+                      <button type="button" aria-label="Back to phone home" disabled={journalPage==='home'} onClick={()=>setJournalPage('home')}><ChevronLeft aria-hidden="true"/></button>
+                      <button type="button" aria-label="Phone home" onClick={()=>setJournalPage('home')}><span className="tsc-phone-home-glyph" aria-hidden="true"/></button>
+                      <button type="button" aria-label="Close game phone" disabled={!view.ready || view.state.phase === 'finished'} onClick={resume}><Smartphone aria-hidden="true"/></button>
+                    </nav>
                   </>
                 ) : !storyPreview && panel === 'arsenal' ? (
                   <StreetArsenal

@@ -57,6 +57,7 @@ export function landmarkDetails(profile:ReferenceProfile,edges:FacadeEdge[],heig
  }
  if(!['grand','mangalem','delijorgji','studenti','studenti-renovated','teg','qtu','ring','toptani','sky','sheraton','stadium','plaza','congress'].includes(style))return false;
  const glass=0x365867,white=profile.trim;
+ const broadToptaniEdge=style==='toptani'?edges.reduce<FacadeEdge|undefined>((best,e)=>!best||e.length>best.length?e:best,undefined):undefined;
  for(const e of edges){
   wall(e,white,e.length/2,height-.14,e.length,.28,.36,.09);
   if(e.length<1)continue;
@@ -97,9 +98,29 @@ export function landmarkDetails(profile:ReferenceProfile,edges:FacadeEdge[],heig
       // Trim only the last partial bay. Full sills previously crossed the
       // next wall on the short, curved return towards Xhorxh Bush.
       const width=Math.min(4.4,e.length-(u-2.2)-.08),scale=width/4.4,centre=u-2.2+width/2;
-      wall(e,glass,centre,y+1.2,3.8*scale,4.3,.14,.15);
-      wall(e,white,centre,y-.95,width,.23,.8,.4);
-      for(let i=0;i<3;i++)wall(e,0xbac5c0,centre+(-1.4+i*1.25)*scale,y+1.2,.5*scale,4.3,.12,.29);
+      // Ground glazing on the broad existing commercial frontage only:
+      // tall panes, slim seam and stone apron are exterior design details,
+      // not a surveyed doorway or a new access point. Preserve the shell.
+      // Short/angled returns and all upper bays retain the existing treatment.
+      if(y===2&&e.length>=16&&e===broadToptaniEdge){
+       const pane=3.8*scale,base=.35,top=5.35,paneH=top-base,paneY=(top+base)/2;
+       wall(e,glass,centre,paneY,pane,paneH,.14,.15);
+       wall(e,white,centre,.19,width,.26,.18,.4);
+       // Existing pale panel colour, with the broad fins replaced by slim
+       // applied jambs and one vertical meeting rail. No new material batch.
+       for(const side of [-1,1]){
+        wall(e,0xbac5c0,centre+side*(pane/2-.08*scale),paneY-.065,.16*scale,paneH-.13,.12,.29);
+       }
+       wall(e,0xbac5c0,centre,paneY-.065,.075*scale,paneH-.13,.12,.29);
+       wall(e,0xbac5c0,centre,top-.065,pane,.13,.12,.29);
+       // Transom segments terminate at jambs and centre mullion.
+       const inner=pane/2-.1975*scale;
+       for(const side of [-1,1])wall(e,0xbac5c0,centre+side*(.0375*scale+inner/2),3.12,inner,.095,.12,.29);
+      }else{
+       wall(e,glass,centre,y+1.2,3.8*scale,4.3,.14,.15);
+       wall(e,white,centre,y-.95,width,.23,.8,.4);
+       for(let i=0;i<3;i++)wall(e,0xbac5c0,centre+(-1.4+i*1.25)*scale,y+1.2,.5*scale,4.3,.12,.29);
+      }
      }
     }else{
      wall(e,0x55595b,e.length/2,y,e.length,.55,.12,.1);
@@ -141,6 +162,37 @@ export function landmarkDetails(profile:ReferenceProfile,edges:FacadeEdge[],heig
   const pitch=style==='plaza'?2.8:style==='mangalem'?3.6:3.8;
   const count=Math.max(1,Math.floor(e.length/pitch));
   for(let y=1.8;y<height-.9;y+=floor){
+   if(style==='plaza'&&y>4&&e.length>=4){
+    // TID Tower's architect describes an approximately half-open,
+    // half-closed rough skin. Interpret the alternating angled stone
+    // and glazed cells on the unchanged upper shell, not the entry level.
+    // Panel pitch and relief are artistic estimates, not a facade survey.
+    const inset=.52,span=e.length-2*inset;
+    const columns=Math.max(2,Math.round(span/1.85)),cell=span/columns;
+    const lower=y-floor/2+.06,upper=Math.min(y+floor/2-.06,height-.29);
+    const h=upper-lower,level=Math.round((y-1.8)/floor);
+    if(h>0)for(let i=0;i<columns;i++){
+     const u=inset+(i+.5)*cell,w=cell-.08;
+     if((level+i)%2===0){
+      // Solid angled exterior slab; its maximum projection is less
+      // than the existing boxed sill envelope. Four fitted corners keep
+      // the prism within the current edge, clear of angled returns.
+      const left=u-w/2,right=u+w/2,high=.69,low=.32;
+      const a=i%2?high:low,b=i%2?low:high;
+      const corners=[[left,.08],[right,.08],[right,b],[left,a]];
+      const panel=new T.Shape(corners.map(([v,d])=>new T.Vector2(
+       e.a[0]+e.ux*v+e.nx*d,-(e.a[1]+e.uz*v+e.nz*d))));
+      add(white,new T.ExtrudeGeometry(panel,{depth:h,bevelEnabled:false,steps:1})
+       .rotateX(-Math.PI/2).translate(0,lower,0));
+     }else{
+      // Tall reflectant pane stays opaque-backed like the existing model.
+      // Reuse the existing weather-aware commercial glass material.
+      wall(e,glass,u,(lower+upper)/2,w,h,.08,.24);
+      wall(e,white,u,(lower+upper)/2,.045,h,.08,.30);
+     }
+    }
+    continue;
+   }
    if(['grand','delijorgji','sheraton'].includes(style))wall(e,white,e.length/2,y-1.2,e.length,.35,.24,.22);
    for(let i=0;i<count;i++){
     const u=(i+.5)*e.length/count,w=Math.min(1.85,e.length/count-.45);

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, type ReactNode, type MouseEvent } from 'react';
 import AvatarTimer from './AvatarTimer.jsx';
 import BottomLeftIcons from './BottomLeftIcons.jsx';
+import './SeatedGameHud.css';
 
 export const seatedGameClassName = 'fixed inset-0 bg-[#0c1020] text-white touch-pan-y select-none';
 
@@ -23,13 +24,14 @@ type Player = {
 
 type Anchor = { x: number; y: number; depth: number };
 
-export function SeatedGameAvatars({ players, anchors, localIndex, turn, timerPct = 1, keepInView = false, onPlayer }: {
+export function SeatedGameAvatars({ players, anchors, localIndex, turn, timerPct = 1, keepInView = false, localAvatarPlacement = 'center', onPlayer }: {
   players: Player[];
   anchors: ReadonlyMap<number, Anchor>;
   localIndex: number | null;
   turn: number | null;
   timerPct?: number;
   keepInView?: boolean;
+  localAvatarPlacement?: 'center' | 'bottom-left';
   onPlayer?: (index: number) => void;
 }) {
   return (
@@ -39,8 +41,9 @@ export function SeatedGameAvatars({ players, anchors, localIndex, turn, timerPct
         const anchor = anchors.get(seat);
         const local = player.index === localIndex;
         const fallback = fallbackSeats[seat] ?? fallbackSeats[3];
+        const dockedLocal = local && localAvatarPlacement === 'bottom-left';
         const position = local
-          ? { left: '50%', top: '86%' }
+          ? (dockedLocal ? {} : { left: '50%', top: '86%' })
           : anchor ? {
               left: keepInView ? `clamp(1.75rem, ${anchor.x}%, calc(100% - 1.75rem))` : `${anchor.x}%`,
               top: keepInView ? `clamp(3.5rem, ${anchor.y}%, 76%)` : `${anchor.y}%`
@@ -55,8 +58,8 @@ export function SeatedGameAvatars({ players, anchors, localIndex, turn, timerPct
         return (
           <div key={player.index} data-seat-index={seat} data-self-player={!local ? false : undefined}
             aria-label={player.label} aria-current={active ? true : undefined}
-            className="absolute pointer-events-auto flex flex-col items-center"
-            style={{ ...position, transform: 'translate(-50%, -50%)' }}>
+            className={`absolute pointer-events-auto flex flex-col items-center${dockedLocal ? ' seated-game-avatar--bottom-left' : ''}`}
+            style={{ ...position, transform: dockedLocal ? undefined : 'translate(-50%, -50%)' }}>
             {onPlayer && !local ? (
               <button type="button" className="min-h-[44px] min-w-[44px] rounded-full grid place-items-center focus-visible:outline focus-visible:outline-white"
                 aria-label={player.label ?? player.name} onClick={() => onPlayer(player.index)}>
@@ -155,25 +158,25 @@ export function SeatedGameActions({ overhead, onCamera, onGift, onWeapon, weapon
   weaponOpen?: boolean;
 }) {
   return (
-    <>
+    <div className="seated-game-actions">
       {onWeapon && (
         <button type="button" onClick={onWeapon} aria-label="Open quick weapon swap" aria-expanded={weaponOpen}
-          className="pointer-events-auto absolute bottom-[8.15rem] right-3 z-20 flex h-9 w-9 items-center justify-center rounded-full border border-amber-200/40 bg-black/65 text-base text-amber-100 shadow-[0_8px_22px_rgba(15,23,42,0.55)] transition hover:border-amber-100/70 hover:bg-black/80">
+          className="seated-game-action seated-game-action--compact pointer-events-auto absolute bottom-[8.15rem] right-3 z-20 flex h-9 w-9 items-center justify-center rounded-full border border-amber-200/40 bg-black/65 text-base text-amber-100 shadow-[0_8px_22px_rgba(15,23,42,0.55)] transition hover:border-amber-100/70 hover:bg-black/80">
           ⇄
         </button>
       )}
-      <BottomLeftIcons className="absolute right-4 top-[5.2rem] z-20 pointer-events-auto"
+      <BottomLeftIcons className="seated-game-action absolute right-4 top-[5.2rem] z-20 pointer-events-auto"
         showInfo={false} showGift={false} order={['mute']}
         buttonClassName={roundButton} iconClassName="h-5 w-5" labelClassName="sr-only"
         muteIconOn={<SoundIcon muted />} muteIconOff={<SoundIcon />} />
-      <BottomLeftIcons className="absolute right-4 top-[8.7rem] z-20 pointer-events-auto"
+      <BottomLeftIcons className="seated-game-action absolute right-4 top-[8.7rem] z-20 pointer-events-auto"
         showInfo={false} showGift={false} showMute={false} showCamera2d
         camera2dActive={overhead} onCamera2d={onCamera} order={['camera2d']}
         buttonClassName={roundButton} iconClassName="h-5 w-5" labelClassName="sr-only" />
-      <BottomLeftIcons className="absolute bottom-14 right-3 z-20 pointer-events-auto"
+      <BottomLeftIcons className="seated-game-action absolute bottom-14 right-3 z-20 pointer-events-auto"
         onGift={onGift} showInfo={false} showMute={false} order={['gift']}
         buttonClassName={socialButton} iconClassName="text-[1.35rem] leading-none"
         labelClassName="text-[0.6rem] font-extrabold uppercase tracking-[0.08em] leading-none" />
-    </>
+    </div>
   );
 }

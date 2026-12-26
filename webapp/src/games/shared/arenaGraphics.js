@@ -46,18 +46,19 @@ function applyLogo(texture, ctx, marks) {
     icon.decoding = 'async';
     icon.src = TPG_ICON;
   }
+  return detach;
 }
 
 // Branding and architectural finishes are baked once per scene. The offset
 // white corner of the atlas stays unprinted for untextured vertex colours.
 const tau = 2 * Math.PI;
-function drawMap(T, width, height, draw) {
-  const canvas = typeof document !== 'undefined' && document.createElement('canvas');
-  const ctx = canvas && canvas.getContext('2d');
+function drawMap(T, width, height, draw, scannedFloorURL, detailURL, detailDimension=1024, native4k) {
+  let canvas = typeof document !== 'undefined' && document.createElement('canvas');
+  let ctx = canvas && canvas.getContext('2d');
   if (!ctx || !ctx.createRadialGradient) return null;
   canvas.width = width;
   canvas.height = height;
-  const marks = [];
+  let marks = [];
   function emblem(x, y, size) {
     ctx.save();
     ctx.translate(x, y);
@@ -85,7 +86,98 @@ function drawMap(T, width, height, draw) {
   const texture = new T.CanvasTexture(canvas);
   texture.colorSpace = T.SRGBColorSpace;
   texture.anisotropy = 4;
-  applyLogo(texture, ctx, marks);
+  let cancelLogo = applyLogo(texture, ctx, marks);
+  const detail=detailURL?{texture:{value:texture},enabled:{value:0}}:null;
+  if(detail)texture.userData.floorRepeatDetail=detail;
+  // The existing 2K low-frequency atlas is retained until the native tile
+  // and correctly composited overlay are both ready. Never resize it.
+  function applyNativeTile(tileTexture){
+    const next=document.createElement('canvas');next.width=width;next.height=height;
+    const nextCtx=next.getContext('2d');if(!nextCtx)return false;
+    const oldCanvas=canvas,oldCtx=ctx,oldMarks=marks;
+    canvas=next;ctx=nextCtx;marks=[];
+    try{
+      draw(ctx,emblem,null,true);
+      tileTexture.colorSpace=T.SRGBColorSpace;
+      tileTexture.wrapS=tileTexture.wrapT=T.RepeatWrapping;
+      tileTexture.anisotropy=4;
+      tileTexture.minFilter=T.LinearMipmapLinearFilter;
+      tileTexture.needsUpdate=true;
+    }catch{canvas=oldCanvas;ctx=oldCtx;marks=oldMarks;return false;}
+    cancelLogo?.();texture.image=canvas;cancelLogo=applyLogo(texture,ctx,marks);
+    detail.texture.value=tileTexture;detail.enabled.value=1;
+    texture.userData.floorNativeRepeatApplied=true;texture.needsUpdate=true;return true;
+  }
+  function refineNativeTile(){
+    if(!detail || typeof Image==='undefined')return;
+    if(!native4k){refineLegacyTile();return;}
+    const controller=new AbortController();let retired=false,tileTexture=null;
+    function retire(){
+      if(reuploading.has(texture)||retired)return;retired=true;controller.abort();tileTexture?.dispose();tileTexture=null;texture.removeEventListener('dispose',retire);
+    }
+    texture.addEventListener('dispose',retire);
+    native4k.load(controller.signal).then(candidate=>{
+      if(retired||!native4k.active()){candidate.dispose();retire();return;}
+      tileTexture=candidate;
+      if(!applyNativeTile(tileTexture)){retire();if(native4k.active())refineLegacyTile();}
+    }).catch(()=>{if(!retired){retire();if(native4k.active())refineLegacyTile();}});
+  }
+  function refineLegacyTile(){
+    const tileImage=new Image();let retired=false,tileTexture=null;
+    function retire(){
+      if(reuploading.has(texture))return;retired=true;tileImage.onload=tileImage.onerror=null;tileTexture?.dispose();tileTexture=null;texture.removeEventListener('dispose',retire);
+    }
+    texture.addEventListener('dispose',retire);tileImage.onerror=retire;
+    tileImage.onload=()=>{
+      if(retired||tileImage.naturalWidth!==detailDimension||tileImage.naturalHeight!==detailDimension){retire();return;}
+      tileTexture=new T.Texture(tileImage);tileTexture.generateMipmaps=true;
+      if(!applyNativeTile(tileTexture)){retire();return;}
+      tileImage.onload=tileImage.onerror=null;
+    };
+    tileImage.decoding='async';tileImage.src=detailURL;
+  }
+  if (scannedFloorURL && typeof Image !== 'undefined') {
+    // Keep the original complete floor as the first frame; this optional
+    // local image replaces only the atlas paint, never the GPU texture.
+    const image = new Image();
+    let retired = false;
+    function retire() {
+      if (reuploading.has(texture)) return;
+      retired = true;
+      image.onload = image.onerror = null;
+      texture.removeEventListener('dispose', retire);
+    }
+    texture.addEventListener('dispose', retire);
+    image.onerror = retire;
+    image.onload = () => {
+      if (retired || !image.naturalWidth || !image.naturalHeight) return;
+      // The source is same-origin and immutable; Canvas2D remains the
+      // fallback when unavailable. Paint into a fresh canvas first so a
+      // failed refinement cannot erase the active atlas.
+      const next = document.createElement('canvas');
+      next.width = width; next.height = height;
+      const nextCtx = next.getContext('2d');
+      if (!nextCtx) { retire(); return; }
+      const oldCanvas=canvas, oldCtx=ctx, oldMarks=marks;
+      canvas=next; ctx=nextCtx; marks=[];
+      try {
+        draw(ctx, emblem, image);
+      } catch {
+        canvas=oldCanvas; ctx=oldCtx; marks=oldMarks;
+        retire();
+        return;
+      }
+      cancelLogo?.();
+      texture.image=canvas;
+      cancelLogo=applyLogo(texture,ctx,marks);
+      texture.userData.floorScanApplied=true;
+      texture.needsUpdate=true;
+      retire();
+      refineNativeTile();
+    };
+    image.decoding = 'async';
+    image.src = scannedFloorURL;
+  }
   return texture;
 }
 
@@ -154,12 +246,55 @@ export function ribbonMap(T,game) {
     c.fillStyle='#fff';c.fillRect(0,0,11,11);
   });
 }
-export function floorMap(T,game,tableSize) {
-  return drawMap(T,1024,1024,(c,emblem)=>{
+// Select once per venue: resizing an uploaded WebGL2 canvas texture can
+// invalidate immutable storage. A higher atlas preserves all existing art and
+// maps each licensed 512-square wood tile at native resolution.
+export function arenaFloorResolution(renderer,game,preset,device=globalThis.navigator) {
+  const billiards=game==='Pool Royale'||game==='Snooker Royal';
+  return billiards && (preset==='qhd90'||preset==='uhd120') &&
+    renderer?.isWebGLRenderer && renderer.capabilities?.isWebGL2===true &&
+    renderer.capabilities.maxTextureSize>=2048 &&
+    Number.isFinite(device?.deviceMemory) && device.deviceMemory>=8 &&
+    device.connection?.saveData!==true ? 2048 : 1024;
+}
+const scannedBoardFloorGames=new Set(['Snake & Ladder','Four in Row Royal','Murlan Royale','Texas Hold’em','Checkers Battle Royal','Ludo Battle Royal']);
+// Keep board markings on the original 1K atlas. Qualify only explicit venue
+// presets; the board default never allocates an extra detail texture.
+export function arenaFloorRepeatResolution(renderer,game,preset,device=globalThis.navigator) {
+  if (arenaFloorResolution(renderer,game,preset,device)===2048 && preset==='uhd120') return 1024;
+  return scannedBoardFloorGames.has(game) && (preset==='qhd90'||preset==='uhd120') &&
+    renderer?.isWebGLRenderer && renderer.capabilities?.isWebGL2===true &&
+    renderer.capabilities.maxTextureSize>=1024 &&
+    Number.isFinite(device?.deviceMemory) && device.deviceMemory>=8 &&
+    device.connection?.saveData!==true ? (preset==='uhd120'?1024:512) : 0;
+}
+export function floorMap(T,game,tableSize,resolution=1024,nativeRepeat=false,native4k) {
+  const boardWood=scannedBoardFloorGames.has(game);
+  const high=resolution===2048 && (game==='Pool Royale'||game==='Snooker Royal');
+  const detailSize=boardWood?(nativeRepeat===512||nativeRepeat===1024?nativeRepeat:0):(nativeRepeat&&high?1024:0);
+  function paint(size) {
+    const scale=size/1024;
+    return drawMap(T,size,size,(c,emblem,scan,overlay=false)=>{
+    if(scale!==1)c.scale(scale,scale);
     c.translate(512,512);
     const g=c.createRadialGradient(-30,-42,25,0,0,512);
     for(const [v,t] of [[0,'#243447'],[.36,'#37485b'],[.76,'#293c4f'],[.88,'#1d3041'],[1,'#091725']])g.addColorStop(v,t);
-    c.fillStyle=g;c.fillRect(-512,-512,1024,1024);
+    c.save();if(overlay)c.globalAlpha=boardWood?.22:.10;
+    c.fillStyle=g;c.fillRect(-512,-512,1024,1024);c.restore();
+    if (scan || overlay) {
+      // ambientCG WoodFloor070, photometric stereo, CC0.
+      // Four 2.8 m repeating tiles across the fixed 11.2 m floor;
+      // 10 parquet blocks per tile give approximately 28 cm blocks.
+      c.save();
+      c.globalAlpha=boardWood ? .78 : .90;
+      if(scan)for(let y=-512;y<512;y+=256)for(let x=-512;x<512;x+=256)
+        c.drawImage(scan,x,y,256,256);
+      c.restore();
+      // Cool shadow tint matches the existing competition lighting while
+      // retaining real wood colour, individual grain and block seams.
+      c.fillStyle=boardWood?'#17283a63':'#18273342';
+      c.fillRect(-512,-512,1024,1024);
+    } else {
     // Smoked timber sports flooring under a satin varnish. Stagger the
     // boards and keep seams quiet at portrait resolution.
     const tones=['#56371d23','#dfc29d0d','#49372918','#f4ece311','#070b1612'];
@@ -175,6 +310,7 @@ export function floorMap(T,game,tableSize) {
         c.fillStyle='#e0c2a114';
         c.fillRect(x,y+1,160,1);
       }
+    }
     }
     // Pools of light beneath the two suspended rings and amber stair lamps.
     // Remain part of the competition floor even without dynamic shadows.
@@ -205,6 +341,7 @@ export function floorMap(T,game,tableSize) {
       c.restore();
     }
     // A tiled grain avoids tens of thousands of canvas calls on entry.
+    if(!scan&&!overlay){
     const grain=document.createElement('canvas');
     grain.width=grain.height=128;
     const gc=grain.getContext('2d');
@@ -216,6 +353,7 @@ export function floorMap(T,game,tableSize) {
     }
     c.fillStyle=c.createPattern(grain,'repeat');
     c.fillRect(-512,-512,1024,1024);
+    }
     function ring(r,line,colour,span=tau) {
       c.strokeStyle=colour;c.lineWidth=line;
       c.beginPath();c.arc(0,0,r,0,span);c.stroke();
@@ -237,12 +375,19 @@ export function floorMap(T,game,tableSize) {
     }
     c.globalAlpha=1;
     ring(489,28,'#071122');
-    c.shadowBlur=20;c.shadowColor='#36dec8';
+    c.shadowBlur=20*scale;c.shadowColor='#36dec8';
     ring(474,3,'#56decc');
     c.shadowBlur=0;
     for(let i=0;i<96;i++){
       c.rotate(tau/96);c.fillStyle=i%12?'#496574':'#ffcc80';
       c.fillRect(444,0,i%12?6:12,i%12?1:4);
     }
-  });
+  },game==='Pool Royale'||game==='Snooker Royal'||boardWood
+    ? '/assets/arena/woodfloor070-color-512.jpg' : undefined,
+    detailSize===512 ? '/assets/arena/woodfloor070-color-512.jpg' :
+    detailSize===1024 && (boardWood||size===2048) ? '/assets/arena/woodfloor070-color-1024-q92.jpg' : undefined,
+    detailSize||1024, detailSize===1024?native4k:undefined);
+  }
+  if(high){try {const texture=paint(2048);if(texture)return texture;}catch {/* 1K remains available */}}
+  return paint(1024);
 }

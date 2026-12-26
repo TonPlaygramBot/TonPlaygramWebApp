@@ -53,7 +53,11 @@ export class CityRelief {
       original.call(this,shader,renderer);
       const source=shader.vertexShader;
       if(source.includes('#include <project_vertex>')){
-        shader.vertexShader=header+source.replace('#include <project_vertex>',project).replace('#include <worldpos_vertex>',world);
+        const donor=this.userData.tiranaDonorRelief===true;
+        const projected=donor?project.replace('mvPosition = modelViewMatrix * mvPosition;',
+          'tiranaOffset += tiranaDonorReliefCorrection; mvPosition = modelViewMatrix * mvPosition;'):project;
+        shader.vertexShader=(donor?'attribute float tiranaDonorReliefCorrection;\n':'')+header+
+          source.replace('#include <project_vertex>',projected).replace('#include <worldpos_vertex>',world);
       }else if(source.includes(sprite)){
         shader.vertexShader=header+source.replace(sprite,sprite+'\n mvPosition.xyz += viewMatrix[1].xyz * tiranaLift(modelMatrix[3].xz);');
       }else return;
@@ -70,7 +74,7 @@ export class CityRelief {
       key=function(this:T.Material){
         const wrapped=this.onBeforeCompile;
         this.onBeforeCompile=originals.get(wrapped)??wrapped;
-        try{return original.call(this)+':tirana-relief-v1';}
+        try{return original.call(this)+':tirana-relief-v1'+(this.userData.tiranaDonorRelief===true?':donor':'');}
         finally{this.onBeforeCompile=wrapped;}
       };
       this.keys.set(original,key);

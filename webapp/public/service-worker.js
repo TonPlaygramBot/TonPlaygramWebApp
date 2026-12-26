@@ -222,6 +222,92 @@ const cacheResponse = async (cacheName, request, response) => {
   await cache.put(request, response.clone());
 };
 
+// CacheStorage can throw during eviction, transient database outages or
+// restrictive browsing sessions. An unavailable cache is a miss, not a
+// failed navigation or model request.
+const readCached = async (cacheName, request) => {
+  try {
+    const cache = await caches.open(cacheName);
+    return await cache.match(request);
+  } catch {
+    return undefined;
+  }
+};
+
+// These two public paths are the early Tirana startup bottleneck. Retain at
+// most one background body of each kind; never queue a second copy.
+const TIRANA_STARTUP_MODEL = '/assets/tirana-streets/players/turi-b-hija-c99d2b79.glb';
+const TIRANA_STARTUP_PAGE = /^\/games\/tiranastreets(?:\/lobby)?\/?$/;
+const TIRANA_MODEL_MAX = 16 * 1024 * 1024;
+const TIRANA_PAGE_MAX = 512 * 1024;
+const startupWrites = new Set();
+
+const startupCacheContext = (request, url) => {
+  if (url.origin !== self.location.origin || request.headers.has('range')) return null;
+  if (request.mode === 'navigate' && TIRANA_STARTUP_PAGE.test(url.pathname)) return { kind: 'page' };
+  if (url.pathname === TIRANA_STARTUP_MODEL && request.mode !== 'navigate') return { kind: 'model' };
+  return null;
+};
+
+const boundedStartupPage = async response => {
+  const reader = response.body?.getReader();
+  if (!reader) return null;
+  const chunks = [];
+  let bytes = 0;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > TIRANA_PAGE_MAX) {
+        // A tee cancellation may wait on the client branch. Do not hold it.
+        void reader.cancel().catch(() => {});
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  // The Fetch body is already decoded, even when the origin sent Brotli.
+  const headers = new Headers(response.headers);
+  headers.delete('Content-Encoding');
+  headers.set('Content-Length', String(bytes));
+  return new Response(new Blob(chunks), { status: response.status, statusText: response.statusText, headers });
+};
+
+const saveStartupResponse = (context, request, response) => {
+  if (!context) return cacheResponse(RUNTIME_CACHE, request, response).catch(() => {});
+  const { kind } = context;
+  if (response.status !== 200 || response.type === 'opaque') return;
+  if (response.redirected || (response.url && response.url !== request.url)) {
+    return cacheResponse(RUNTIME_CACHE, request, response).catch(() => {});
+  }
+  if (kind === 'model') {
+    const bytes = Number(response.headers.get('Content-Length'));
+    const encoding = response.headers.get('Content-Encoding');
+    // The deployed original GLB is an identity response with a known size.
+    // Retain legacy cache behavior if the deployment changes that contract.
+    if (!Number.isSafeInteger(bytes) || bytes < 1 || bytes > TIRANA_MODEL_MAX || (encoding && encoding !== 'identity')) {
+      return cacheResponse(RUNTIME_CACHE, request, response).catch(() => {});
+    }
+  }
+  if (startupWrites.has(kind)) return;
+  let copy;
+  try { copy = response.clone(); } catch { return; }
+  startupWrites.add(kind);
+  context.write = (async () => {
+    const entry = kind === 'page' ? await boundedStartupPage(copy) : copy;
+    if (!entry) return;
+    try {
+      const cache = await caches.open(RUNTIME_CACHE);
+      await cache.put(request, entry);
+    } catch {
+      if (entry.body && !entry.body.locked) void entry.body.cancel().catch(() => {});
+    }
+  })().catch(() => {}).finally(() => startupWrites.delete(kind));
+};
+
 const navigationPreloadResponse = async event => {
   try {
     return await event.preloadResponse;
@@ -230,37 +316,39 @@ const navigationPreloadResponse = async event => {
   }
 };
 
-const networkFirst = async (event, request) => {
+const networkFirst = async (event, request, startup) => {
   const preloadResponse = await navigationPreloadResponse(event);
   if (preloadResponse) return preloadResponse;
 
   try {
     const freshResponse = await fetch(request, { cache: 'no-store' });
-    await cacheResponse(RUNTIME_CACHE, request, freshResponse);
-    return freshResponse.clone();
+    await saveStartupResponse(startup, request, freshResponse);
+    return freshResponse;
   } catch (err) {
     const cached =
-      (await (await caches.open(RUNTIME_CACHE)).match(request)) ||
-      (await (await caches.open(STATIC_CACHE)).match('/index.html')) ||
-      (await (await caches.open(STATIC_CACHE)).match(OFFLINE_FALLBACK));
+      (await readCached(RUNTIME_CACHE, request)) ||
+      (await readCached(STATIC_CACHE, '/index.html')) ||
+      (await readCached(STATIC_CACHE, OFFLINE_FALLBACK));
     if (cached) return cached;
     throw err;
   }
 };
 
-const staleWhileRevalidate = async request => {
-  const cache = await caches.open(RUNTIME_CACHE);
-  const cached = await cache.match(request);
+const staleWhileRevalidate = async (request, startup) => {
+  const cached = await readCached(RUNTIME_CACHE, request);
   const fetchPromise = fetch(request)
     .then(async response => {
-      await cacheResponse(RUNTIME_CACHE, request, response);
-      return response.clone();
+      // CacheStorage is optional: quarantine a quota/storage failure rather
+      // than replacing a successful asset transfer with a network error.
+      await saveStartupResponse(startup, request, response);
+      return response;
     })
     .catch(error => {
       if (cached) return cached;
       throw error;
     });
 
+  if (startup && cached) startup.refresh = fetchPromise;
   if (cached) {
     fetchPromise.catch(() => {});
     return cached;
@@ -384,17 +472,24 @@ self.addEventListener('fetch', event => {
   }
   const isSameOrigin = url.origin === self.location.origin;
 
-  event.respondWith((async () => {
+  const startup = startupCacheContext(request, url);
+  const response = (async () => {
     try {
       const downloaded = await downloadedResponse(request);
       if (downloaded) return downloaded;
     } catch { /* Fall back normally when the browser has evicted storage. */ }
-    if (request.mode === 'navigate') return networkFirst(event, request);
+    if (request.mode === 'navigate') return networkFirst(event, request, startup);
     const destinations = ['script', 'style', 'font', 'image', 'audio', 'video', 'model'];
     if ((isSameOrigin && (destinations.includes(request.destination) || GLTF_EXTENSIONS.test(url.pathname))) ||
         (!isSameOrigin && (REMOTE_CACHEABLE_DESTINATIONS.includes(request.destination) || REMOTE_CACHEABLE_HOSTS.has(url.host)))) {
-      return staleWhileRevalidate(request);
+      return staleWhileRevalidate(request, startup);
     }
     return fetch(request);
-  })().catch(() => Response.error()));
+  })().catch(() => Response.error());
+  event.respondWith(response);
+  if (startup) {
+    // Register synchronously. The response is independent of persistence;
+    // a cached response may also start a background network refresh.
+    event.waitUntil(response.then(() => startup.refresh).then(() => startup.write).catch(() => {}));
+  }
 });

@@ -192,8 +192,33 @@ function installBackButtonHandler() {
   });
 }
 
+const NATIVE_STARTUP_DEADLINE_MS = 1200;
+
+function hasTelegramWebApp() {
+  const app = window.Telegram?.WebApp;
+  return Boolean(app?.initData || app?.initDataUnsafe);
+}
+
+// Some WebViews never resolve a plugin callback. Read optional native metadata
+// once within a bounded startup window, without applying late results.
+async function readBeforeStartupDeadline<T>(read: () => Promise<T>): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      Promise.resolve().then(read),
+      new Promise<undefined>(resolve => {
+        timer = setTimeout(() => resolve(undefined), NATIVE_STARTUP_DEADLINE_MS);
+      })
+    ]);
+  } catch {
+    return undefined;
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 function createTelegramShim(user?: BridgeUser, startParam?: string) {
-  if (window.Telegram?.WebApp?.initDataUnsafe) return; // Do not override real Telegram
+  if (hasTelegramWebApp()) return; // Do not override real Telegram
 
   const initDataUnsafe: Record<string, unknown> = {
     user,
@@ -270,26 +295,27 @@ export async function initNativeBridge() {
   if (!Capacitor.isNativePlatform()) return;
   // Hardware Back is required even if a Telegram object already exists.
   installBackButtonHandler();
-  if (window.Telegram?.WebApp?.initDataUnsafe) return;
+  if (hasTelegramWebApp()) return;
 
-  const [storedUser, storedStart] = await Promise.all([loadStoredUser(), loadStoredStartParam()]);
+  const [storedUser, storedStart, launchUrl] = await Promise.all([
+    readBeforeStartupDeadline(loadStoredUser),
+    readBeforeStartupDeadline(loadStoredStartParam),
+    readBeforeStartupDeadline(async () => CapacitorApp.getLaunchUrl?.())
+  ]);
+  // The genuine SDK may have appeared during asynchronous native reads.
+  if (hasTelegramWebApp()) return;
   createTelegramShim(storedUser, storedStart);
   if (storedUser || storedStart) bridgeState.source = 'storage';
 
-  try {
-    const launchUrl = (CapacitorApp as any)?.getLaunchUrl ? await (CapacitorApp as any).getLaunchUrl() : undefined;
-    if (launchUrl?.url) {
-      await applyInitialUrl(launchUrl.url as string);
-    } else {
-      await applyInitialUrl(window?.location?.href);
-    }
-  } catch {
-    await applyInitialUrl(window?.location?.href);
-  }
+  // Persistence is not needed to paint the home screen. Reuse the result of
+  // the bounded initial lookup; a late plugin response cannot change identity.
+  void applyInitialUrl(launchUrl?.url || window.location.href).catch(() => {
+    console.warn('Native launch metadata unavailable');
+  });
 
   void CapacitorApp.addListener('appUrlOpen', async (event) => {
     await applyInitialUrl(event.url);
-  });
+  }).catch(() => { console.warn('Could not install the native link handler'); });
 }
 
 export function getNativeBridgeHeaders() {

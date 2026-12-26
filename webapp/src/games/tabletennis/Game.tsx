@@ -28,6 +28,10 @@ import {
   TOUR
 } from './career';
 import { CHARACTERS, ARENAS, type AppearanceChoices } from './options';
+import { DETAILED_TT_ID, isDetailedTTId, detailedLocalAppearances, dataSaverEnabled } from './detailedLocalActor.mjs';
+import { createMatchAiRoster, eligibleArenaAiIdentities } from '../shared/matchAiRoster.mjs';
+import { createAiAppearanceAdmission } from '../shared/aiAppearanceAdmission.mjs';
+import { NEUTRAL_DETAIL_PROFILES } from '../tiranastreets-november/street-career/neutralDetailRoster.mjs';
 import { TAP_POWER } from '../../../../shared/tabletennis/swipe';
 import { TableTouches, touchShot, type TouchResult } from './touch';
 import {
@@ -65,6 +69,18 @@ export default function TableTennisGame({
 }) {
   const characterChoices = appearanceChoices?.characters || CHARACTERS;
   const arenaChoices = appearanceChoices?.arenas || ARENAS;
+  const [detailedAttempted,setDetailedAttempted] = useState(false);
+  const [detailedOpponent,setDetailedOpponent] = useState<string>('');
+  const [automaticOpponent,setAutomaticOpponent]=useState('');
+  const [automaticRosterApplied,setAutomaticRosterApplied]=useState(false);
+  const [autoSwitching,setAutoSwitching]=useState(false);
+  const autoSource=useRef<{scene:TableTennisRenderer;owner:object}|null>(null);
+  const autoAiRoster=useRef(createMatchAiRoster());
+  const autoAiAdmission=useRef(createAiAppearanceAdmission());
+  // Appearance pilot is an explicit local AI session choice, not a saved
+  // preference or a room/network character. Existing launch choice is untouched.
+  const detailedOptions = !inline && launch?.mode === 'ai' && !launch.returns && !dataSaverEnabled()
+    ? detailedLocalAppearances() : [];
   const court = useRef<HTMLDivElement>(null),
     resumeButton = useRef<HTMLButtonElement>(null),
     host = useRef<HTMLDivElement>(null),
@@ -186,6 +202,21 @@ export default function TableTennisGame({
         setSaveStatus('error');
     }
   }
+  async function chooseLocalDetailInsteadOfAutomatic(id:string){
+    const scene=renderer.current,previous=autoSource.current,generation=epoch.current;
+    const current=()=>mounted.current&&generation===epoch.current&&renderer.current===scene&&pauseRef.current&&!room.current;
+    if(!scene||!previous||previous.scene!==scene||!automaticOpponent||autoSwitching||id!==DETAILED_TT_ID||!current()||dataSaverEnabled())return;
+    setAutoSwitching(true);
+    try{
+      if(!await scene.rearmRetiredAutomaticOpponent(arena,character,'athlete-female',current)||!autoAiAdmission.current.retire(previous.owner,true))return;
+      autoSource.current=null;
+      let unavailable=false;
+      try{await scene.appearance(arena,[id,'athlete-female'],true,()=>{unavailable=true;},current);}catch{unavailable=true;}
+      if(!mounted.current||generation!==epoch.current||renderer.current!==scene)return;
+      const installed=current()&&!unavailable&&scene.hasMountedDetailedSeat(0,id);
+      setCharacter(installed?id:character);setDetailedAttempted(true);setDetailedOpponent('');setAutomaticOpponent('');
+    }finally{if(mounted.current&&generation===epoch.current)setAutoSwitching(false);}
+  }
   function retrySave() {
     saveStarted.current = false;
     void saveCareer();
@@ -250,6 +281,43 @@ export default function TableTennisGame({
         power,
         autoHit: !lab.current && !drill && auto
       };
+      // Preserve the existing single-source/detail budget and actual
+      // original local Turi. Start only after ordinary base actors are ready.
+      const scene=renderer.current;
+      if(!inline&&launch?.mode==='ai'&&!launch.returns&&mode==='ai'&&character==='turi'&&scene?.canOfferDetailedLocalAppearance()&&!dataSaverEnabled()){
+        active.current=false;
+        const current=()=>mounted.current&&generation===epoch.current&&renderer.current===scene&&!room.current;
+        const previous=autoSource.current;
+        let slotAvailable=!detailedAttempted;
+        if(previous?.scene===scene&&await scene.rearmRetiredAutomaticOpponent(arena,character,'athlete-female',current)&&autoAiAdmission.current.retire(previous.owner,true)){
+          autoSource.current=null;slotAvailable=true;
+        }
+        if(!current())return;
+        if(slotAvailable){
+          // The normal appearance effect may still be loading the first court.
+          const deadline=performance.now()+8000;
+          while(current()&&!scene.automaticOpponentReady(character,'athlete-female')&&performance.now()<deadline)
+            await new Promise(resolve=>setTimeout(resolve,50));
+          if(!current())return;
+          if(scene.automaticOpponentReady(character,'athlete-female')){
+            const matchKey='table-tennis-local-'+generation;
+            const eligible=eligibleArenaAiIdentities(detailedOptions,NEUTRAL_DETAIL_PROFILES);
+            const assignment=autoAiRoster.current.begin(matchKey,{eligible,excludedIds:[character]});
+            const owner={};
+            const ticket=autoAiAdmission.current.claim({matchKey,assignment,scene:owner,ready:true,allowed:true});
+            if(ticket){
+              autoSource.current={scene,owner};
+              let unavailable=false;
+              try{await scene.appearance(arena,[character,ticket.id],true,()=>{unavailable=true;},current);}catch{unavailable=true;}
+              if(!current())return;
+              const installed=!unavailable&&scene.hasMountedDetailedOpponent(ticket.id);
+              autoAiAdmission.current.settle(owner,ticket,installed);
+              setDetailedAttempted(true);setDetailedOpponent(installed?ticket.id:'');
+              setAutomaticOpponent(installed?ticket.id:'');setAutomaticRosterApplied(installed);
+            }
+          }else{setDetailedOpponent('');setAutomaticOpponent('');setAutomaticRosterApplied(false);}
+        }
+      }else if(!autoSource.current){setAutomaticRosterApplied(false);}
       active.current = true;
       setScore({ ...frame.current });
       if (view === 'match') court.current?.focus({ preventScroll: true });
@@ -454,12 +522,17 @@ export default function TableTennisGame({
   const actor1 = room.current
     ? room.current.players?.[1]?.character ||
       (seat === 1 ? character : 'athlete-female')
-    : character === 'athlete-female'
+    : detailedOpponent || (character === 'athlete-female'
       ? 'athlete-male-gold'
-      : 'athlete-female';
+      : 'athlete-female');
+  const detailedReady = renderer.current?.canOfferDetailedLocalAppearance() === true;
+  const allowDetailedLocal = Boolean(detailedOptions.some(c=>c.id===actor0 || c.id===actor1) && detailedAttempted && (actor0===DETAILED_TT_ID || isDetailedTTId(actor1)) &&
+    !room.current && modeRef.current === 'ai' && seat === 0 && view === 'match');
   useEffect(() => {
-    void renderer.current?.appearance(arena, [actor0, actor1]);
-  }, [arena, actor0, actor1, graphics]);
+    if(automaticOpponent&&view==='match'&&!allowDetailedLocal){setDetailedOpponent('');setAutomaticOpponent('');}
+    void renderer.current?.appearance(arena, [actor0, actor1], allowDetailedLocal,
+      () => {setCharacter(previous => isDetailedTTId(previous) ? 'turi' : previous);setDetailedOpponent('');setAutomaticOpponent('');});
+  }, [arena, actor0, actor1, graphics, allowDetailedLocal]);
   useEffect(() => {
     let alive = true;
     if (launch?.mode === 'career') {
@@ -1033,27 +1106,51 @@ export default function TableTennisGame({
                   Player
                   <select
                     aria-label="Human player"
+                    disabled={autoSwitching}
                     value={character}
                     onChange={(e) => {
-                      setCharacter(e.target.value);
+                      const id = e.target.value;
+                      if(isDetailedTTId(id)) {
+                        if(automaticOpponent){void chooseLocalDetailInsteadOfAutomatic(id);return;}
+                        if(id!==DETAILED_TT_ID || !detailedOptions.some(c=>c.id===id) || detailedAttempted || online || modeRef.current !== 'ai' ||
+                          !renderer.current?.canOfferDetailedLocalAppearance()) return;
+                        setDetailedAttempted(true);
+                        setCharacter(id);
+                        return; // never persist this session-only opt-in
+                      }
+                      setCharacter(id);
                       if (!inline)
                         try {
                           localStorage.setItem(
                             'tableTennisSelectedHumanCharacter',
-                            e.target.value
+                            id
                           );
                         } catch {
                           /* Session choice still works. */
                         }
                     }}
                   >
-                    {characterChoices.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
+                    {[...characterChoices, ...(modeRef.current === 'ai' ? detailedOptions.filter(c=>c.id===DETAILED_TT_ID&&(!detailedAttempted || c.id===character || !!automaticOpponent)) : [])].map((c) => (
+                      <option key={c.id} value={c.id} disabled={isDetailedTTId(c.id) && (!detailedReady || autoSwitching)}>
+                        {isDetailedTTId(c.id) ? c.name + (detailedReady ? ' · High detail (this match)' : ' · High detail unavailable') : c.name}
                       </option>
                     ))}
                   </select>
                 </label>
+                {modeRef.current === 'ai' && automaticRosterApplied && <p role="status">{automaticOpponent?`AI opponent: ${detailedOptions.find(option=>option.id===automaticOpponent)?.name || 'Randomly selected'} · this match`:'Standard AI opponent · one high-detail actor per court'}</p>}
+                {modeRef.current === 'ai' && !automaticRosterApplied && (detailedOpponent || !detailedAttempted) && detailedOptions.length>0 && (
+                  <label>
+                    AI opponent
+                    <select aria-label="AI opponent" value={detailedOpponent || 'default'} onChange={e=>{
+                      if(e.target.value==='default'){setDetailedOpponent('');return;}
+                      if(!detailedOptions.some(c=>c.id===e.target.value) || detailedAttempted || !detailedReady || !renderer.current?.canOfferDetailedLocalAppearance())return;
+                      setDetailedAttempted(true);setDetailedOpponent(e.target.value);
+                    }}>
+                      <option value="default">Default opponent</option>
+                      {detailedOptions.map(c=><option key={c.id} value={c.id} disabled={!detailedReady}>{c.name} · High detail (this match)</option>)}
+                    </select>
+                  </label>
+                )}
                 <label>
                   Arena
                   <select

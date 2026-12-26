@@ -77,6 +77,13 @@ function buildSocketAuthPayload() {
   };
 }
 
+// Read only the current proof; do not change cached account/handshake identity.
+export function getCurrentSocialCallProof() {
+  const initData=getTelegramInitData();
+  const googleIdToken=loadGoogleCredential();
+  return {...(initData?{initData}:{}),...(googleIdToken?{googleIdToken}:{})};
+}
+
 function isSameIdentity(currentAuth, nextAuth) {
   const currentAccountId = String(currentAuth?.accountId || '');
   const nextAccountId = String(nextAuth?.accountId || '');

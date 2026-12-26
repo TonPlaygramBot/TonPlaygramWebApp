@@ -66,7 +66,10 @@ test('indexed close panes keep winding, UVs, shade and lighting codes, with metr
    for(const j of [i+1,i+2]){
     const length=Math.hypot(p.getX(i)-p.getX(j),p.getY(i)-p.getY(j),p.getZ(i)-p.getZ(j));
     const tiles=Math.hypot(uv.getX(i)-uv.getX(j),uv.getY(i)-uv.getY(j));
-    assert.ok(Math.abs(tiles*3-length)<.00001);
+    // The anonymous concrete cap now uses the scan's physical 1.2 m width.
+    // Existing separately generated coping keeps its original 3 m UV pitch.
+    const isCap=Math.abs(p.getY(i)-(b.h+.018))<.00001;
+    assert.ok(Math.abs(tiles*(isCap?1.2:3)-length)<.00002);
     if(length>29)spans++;
    }
   }
@@ -98,16 +101,24 @@ test('projected glass moves with the close pane at either footprint winding',()=
  assert.equal(directions.size,2);
 });
 
-test('mobile facade texture sampling preserves gradients at mirrored edges, with no additional samplers',()=>{
+test('mobile facade texture sampling preserves both gradient paths and the bounded atlas uniform budget',()=>{
  const wall=new T.MeshStandardMaterial(),layer=installFacadePhotomaterials(wall,undefined,false);
  try{
   const shader={...T.ShaderLib.standard,uniforms:{}};
   wall.onBeforeCompile(shader as Parameters<typeof wall.onBeforeCompile>[0],{} as T.WebGLRenderer);
   assert.match(shader.fragmentShader,/textureGrad\(cityFacadeAtlas,atlasUv,wallDx\*gradient,wallDy\*gradient\)/);
-  assert.match(shader.fragmentShader,/cityFacadeAtlasReady > 0.5 && wallDetail > 0./);
+  assert.match(shader.fragmentShader,/\(useOrdinaryPlasterColor \|\| cityFacadeAtlasReady > 0\.5\) && wallDetail > 0\./);
+ assert.match(shader.fragmentShader,/bool useOrdinaryPlasterColor=useOrdinaryPlaster&&plasterPane<\.5;/);
+ assert.match(shader.fragmentShader,/textureGrad\(cityOrdinaryPlasterColor,plasterUv,wallDx\*plasterGradient,wallDy\*plasterGradient\)/);
+ assert.match(shader.fragmentShader,/textureGrad\(cityOrdinaryPlasterResponse,plasterUv,atlasDx,atlasDy\)/);
   assert.match(shader.fragmentShader,/if\(reversePane\)paneUv.x=1.-paneUv.x/);
   assert.match(shader.fragmentShader,/mix\(normal,surfaceNormal,projectedPane\)/);
-  assert.equal(Object.keys(shader.uniforms).length,4);
+  // The existing PBR plaster path adds two samplers and shares one readiness
+ // flag. Keep the legacy path and explicitly bound the combined uniform set.
+ assert.deepEqual(Object.keys(shader.uniforms).sort(),[
+  'cityFacadeAtlas','cityFacadeAtlasReady','cityFacadeResponse','cityFacadeResponseReady',
+  'cityOrdinaryPlasterColor','cityOrdinaryPlasterReady','cityOrdinaryPlasterResponse'
+ ]);
  }finally{layer.dispose();wall.dispose();}
 });
 

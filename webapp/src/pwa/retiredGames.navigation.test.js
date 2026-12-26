@@ -6,7 +6,7 @@ import gamesCatalog, { inviteGamesCatalog } from '../config/gamesCatalog.js';
 import { GAME_PACK_DEFINITIONS } from './gamePackDefinitions.js';
 import { generateGamePackManifests } from '../../scripts/generate-game-pack-manifests.mjs';
 
-const retiredSlugs = ['jetskiroyal', 'blackwater'];
+const retiredSlugs = ['jetskiroyal', 'blackwater', 'bowling-royale'];
 const LOCAL_TIRANA_SLUG = 'tiranastreets';
 
 afterEach(() => {

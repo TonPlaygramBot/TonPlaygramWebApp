@@ -2,12 +2,18 @@ import * as THREE from 'three';
 import { createTennisRacket } from '../shared/racketEquipment';
 import { BULL, OUTER, type ServeChallenge } from './serveChallenge';
 import type { RallyPlayback } from './replay';
-import { incomingBounce, placementGuide } from './courtRead';
+import { incomingBounce, placementGuide, shotContactAnchor, shotReleaseContactAnchor } from './courtRead';
 import type { Input } from './engine';
 import { SoftwareRenderer } from './software';
 import { athleteUrl, loadAthlete } from './assetLoader';
-import { dressAthlete, poseAthlete, disposeAthlete, holdOffset } from './athlete';
+import { dressAthlete, bindTuriAthlete, poseAthlete, disposeAthlete, holdOffset } from './athlete';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { createDetailedTennisLoader, discardDetailedTennisModel, detailedTennisProfile, DETAILED_TENNIS_ID, CASUAL_WOMAN_TENNIS_ID, dataSaverEnabled } from './detailedLocalActor.mjs';
+import { correctCasualWomanDepth } from '../shared/casualWomanMaterialDepth.mjs';
+import {loadTennisMappedRig} from './mappedRig.mjs';
 import { buildStadium, courtTexture } from './stadium';
+import { createHardSurroundDetailJob } from './hardSurroundDetail';
+import { installCourtBaselineFinish } from './courtBaselineFinish';
 import {
   BALL_RADIUS,
   HALF_WIDTH,
@@ -20,8 +26,12 @@ import {
   CONTACT_RADIUS
 } from './engine';
 import { reviewBall, CENTRE_LINE_HALF } from '../../../../shared/tennis/court';
-import { BallProjection, playerCamera, fingerDirection, tapPlacement, type CameraView } from './camera';
+import { BallProjection, playerCamera, fingerDirection, swipeProjectionAnchor, tapPlacement, type CameraView } from './camera';
 import { drillTarget } from './career';
+import { BallVisualMotion, visibleBallFloor } from './ballVisualMotion';
+import { placeHeldServeBall } from './heldServeBall';
+import { createTennisBall } from './ballFelt';
+import { createTennisNetWeave } from './netWeave';
 
 export const decode = (data: string) =>
   Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
@@ -42,6 +52,11 @@ export class TennisRenderer {
   camera = new THREE.PerspectiveCamera(39, 1, 0.1, 160);
   cameraView: CameraView = 'close';
   private snapCamera = true;
+  private detailedLoader?:ReturnType<typeof createDetailedTennisLoader>;
+  private detailedEpoch=0;
+  private detailedInstalling=false;
+  private detailedOriginal?:{actor:Actor;model:THREE.Group;rig:NonNullable<Actor['rig']>;asset:string};
+  onDetailedAppearanceReadinessChange?:()=>void;
   renderer: THREE.WebGLRenderer | SoftwareRenderer;
   root = new THREE.Group();
   clock = 0;
@@ -53,6 +68,10 @@ export class TennisRenderer {
   surround: THREE.Mesh;
   stadium: ReturnType<typeof buildStadium>;
   surface: Surface | null = null;
+  private courtFinish?: ReturnType<typeof installCourtBaselineFinish>;
+  private hardSurroundDetail: THREE.Texture | null = null;
+  private hardSurroundCancel?: () => void;
+  private hardSurroundEpoch = 0;
   surfaceMaps = new Map<
     Surface,
     [THREE.Texture | null, THREE.Texture | null]
@@ -66,6 +85,7 @@ export class TennisRenderer {
   private readonly landing = this.guide('Incoming bounce',0x73faff);
   private readonly aim = this.guide('Your placement',0xe8ff56);
   private readonly renderPosition = new THREE.Vector3();
+  private readonly ballMotion = new BallVisualMotion();
   private readonly viewport = new THREE.Vector2(1, 1);
   private readonly ballProjection = new BallProjection();
   private readonly ballEdge = document.createElement('span');
@@ -284,6 +304,8 @@ export class TennisRenderer {
     };
     this.surround = box(23, 0.22, 38, 0xffffff, 0, -0.099, 0);
     this.court = box(10.97, 0.03, 23.77, 0xffffff, 0, 0, 0);
+    if(this.renderer instanceof THREE.WebGLRenderer)
+      this.courtFinish=installCourtBaselineFinish(this.court.material as THREE.MeshStandardMaterial);
     this.setSurface('hard');
     this.surround.renderOrder = -100;
     this.court.renderOrder = -99;
@@ -302,33 +324,7 @@ export class TennisRenderer {
       const p = box(0.12, 1.14, 0.12, 0x152129, x, 0.57, 0);
       p.castShadow = true;
     }
-    // Every strand follows the tape. A flat top row would poke through its
-    // centre and a dense opaque grid hides the incoming ball on small screens.
-    const netPts: number[] = [];
-    const strand=(x:number,ratio:number)=>
-      .055 + (.84 + .12 * (x/5.6)**2)*ratio;
-    for (let col=0;col<=100;col++) {
-      const x=col*.112-5.6;
-      netPts.push(x,.055,0,x,strand(x,1),0);
-    }
-    for(let row=0;row<10;row++){
-      for(let col=0;col<20;col++){
-        const x=col*.56-5.6;
-        netPts.push(x,strand(x,row/10),0,x+.56,strand(x+.56,row/10),0);
-      }
-    }
-    const ng = new THREE.BufferGeometry();
-    ng.setAttribute('position', new THREE.Float32BufferAttribute(netPts, 3));
-    const net = new THREE.LineSegments(
-      ng,
-      new THREE.LineBasicMaterial({
-        color: 0x04101e,
-        transparent: true,
-        depthWrite: false,
-        opacity: .41
-      })
-    );
-    this.root.add(net);
+    this.root.add(createTennisNetWeave(this.renderer instanceof THREE.WebGLRenderer));
     const tape = new THREE.CatmullRomCurve3([
       new THREE.Vector3(-5.65, 1.05, 0),
       new THREE.Vector3(0, 0.93, 0),
@@ -346,38 +342,7 @@ export class TennisRenderer {
     );
     const centreStrap = box(0.045, 0.91, 0.05, 0xf3f1df, 0, 0.46, 0.008);
     centreStrap.castShadow = true;
-    const ballMat = new THREE.MeshStandardMaterial({
-      color: 0xdcff36,
-      roughness: 0.72,
-      emissive: 0x7c8a0b,
-      emissiveIntensity: 0.18
-    });
-    this.ball = new THREE.Mesh(
-      new THREE.SphereGeometry(BALL_RADIUS, 16, 12),
-      ballMat
-    );
-    this.ball.castShadow = true;
-    const seam = Array.from({ length: 65 }, (_, i) => {
-      const t = (i / 64) * Math.PI * 2,
-        bend = Math.sin(t * 2) * 0.7;
-      return new THREE.Vector3(
-        Math.sin(t),
-        Math.cos(t) * Math.cos(bend),
-        Math.cos(t) * Math.sin(bend)
-      ).multiplyScalar(BALL_RADIUS * 1.005);
-    });
-    this.ball.add(
-      new THREE.Mesh(
-        new THREE.TubeGeometry(
-          new THREE.CatmullRomCurve3(seam, true),
-          64,
-          0.006,
-          3,
-          true
-        ),
-        new THREE.MeshStandardMaterial({ color: 0xf3f5d7, roughness: 1 })
-      )
-    );
+    this.ball = createTennisBall();
     this.root.add(this.ball);
     this.ballShadow = new THREE.Mesh(
       new THREE.CircleGeometry(0.24, 20),
@@ -412,7 +377,10 @@ export class TennisRenderer {
     this.resizeToFit();
   }
   setQuality(quality: 'low' | 'high') {
+    const previousQuality=this.quality;
+    if(quality==='low')this.clearDetailedLocalAppearance();
     this.quality = quality;
+    this.syncHardSurroundDetail();
     this.renderer.setPixelRatio(
       Math.min(devicePixelRatio || 1, quality === 'low' ? 1 : 1.65)
     );
@@ -432,6 +400,7 @@ export class TennisRenderer {
       this.mount.clientHeight,
       false
     );
+    if(previousQuality!==quality)this.onDetailedAppearanceReadinessChange?.();
   }
   resizeToFit() {
     const w = this.mount.clientWidth,
@@ -449,10 +418,12 @@ export class TennisRenderer {
     this.cameraView = view;
     this.snapCamera = true;
   }
-  shotDirection(dx: number, dy: number, s: MatchState) {
-    const p = this.actors[this.seat]?.root.position ?? s.players[this.seat];
-    const z = this.cameraView === 'eyes' ? p.z - 2 * side(this.seat) : p.z;
-    return fingerDirection(this.camera, { x: p.x, y: 1.2, z }, dx, dy);
+  shotDirection(dx: number, dy: number, s: MatchState, release=false) {
+    if(Math.hypot(dx,dy)<.001)return null;
+    const p=this.actors[this.seat]?.root.position??s.players[this.seat];
+    const contact=release?shotReleaseContactAnchor(s,this.seat):shotContactAnchor(s,this.seat);
+    const anchor=swipeProjectionAnchor(this.camera,this.cameraView,this.seat,p,contact);
+    return fingerDirection(this.camera,anchor,dx,dy);
   }
 
   placementAt(clientX: number, clientY: number) {
@@ -467,12 +438,54 @@ export class TennisRenderer {
     );
   }
 
+  private canUseHardSurroundDetail() {
+    const memory = typeof navigator !== 'undefined'
+      ? Number((navigator as Navigator & {deviceMemory?: number}).deviceMemory) : 0;
+    return !this.disposed && this.surface === 'hard' && this.quality === 'high' &&
+      this.renderer instanceof THREE.WebGLRenderer &&
+      this.renderer.capabilities.maxTextureSize >= 1024 &&
+      Number.isFinite(memory) && memory >= 4 && !dataSaverEnabled();
+  }
+
+  private syncHardSurroundDetail() {
+    const material = this.surround.material as THREE.MeshStandardMaterial;
+    if (!this.canUseHardSurroundDetail()) {
+      this.hardSurroundEpoch++;
+      this.hardSurroundCancel?.();
+      this.hardSurroundCancel = undefined;
+      if (this.hardSurroundDetail) {
+        if (material.map === this.hardSurroundDetail) {
+          material.map = this.surfaceMaps.get('hard')?.[1] ?? null;
+          material.needsUpdate = true;
+        }
+        this.hardSurroundDetail.dispose();
+        this.hardSurroundDetail = null;
+      }
+      return;
+    }
+    if (this.hardSurroundDetail || this.hardSurroundCancel) return;
+    const epoch = ++this.hardSurroundEpoch;
+    // Keep the original complete 512px surface throughout generation.
+    // Native 1K drawing yields between bounded idle slices; dispose any
+    // stale result rather than attaching a map after a mode/quality change.
+    this.hardSurroundCancel = createHardSurroundDetailJob(detail => {
+      if (epoch !== this.hardSurroundEpoch) { detail?.dispose(); return; }
+      this.hardSurroundCancel = undefined;
+      if (!detail) return;
+      if (!this.canUseHardSurroundDetail()) { detail.dispose(); return; }
+      this.hardSurroundDetail = detail;
+      material.map = detail;
+      material.needsUpdate = true;
+    });
+  }
+
   setSurface(surface: Surface) {
     if (this.surface === surface) return;
     this.surface = surface;
+    this.courtFinish?.select(surface);
     let maps = this.surfaceMaps.get(surface);
     if (!maps) {
-      maps = [courtTexture(surface), courtTexture(surface, true)];
+      maps = [courtTexture(surface, false, !this.courtFinish), courtTexture(surface, true)];
       this.surfaceMaps.set(surface, maps);
     }
     [this.court, this.surround].forEach((mesh, i) => {
@@ -482,6 +495,7 @@ export class TennisRenderer {
       material.roughness = surface === 'hard' ? 0.91 : 1;
       material.needsUpdate = true;
     });
+    this.syncHardSurroundDetail();
   }
   async createActor(seat: Seat) {
     const group = new THREE.Group();
@@ -519,6 +533,7 @@ export class TennisRenderer {
   }
   setLocalSeat(seat: Seat) {
     if (seat === this.seat) return;
+    this.clearDetailedLocalAppearance();
     // The online assignment arrives after loading the court. Move Turi's
     // already decoded rig across the net instead of loading the GLB again.
     const previous = this.actors[this.seat], local = this.actors[seat];
@@ -545,7 +560,98 @@ export class TennisRenderer {
       );
       void this.loadActorModel(actor, n as Seat);
     });
+    this.onDetailedAppearanceReadinessChange?.();
   }
+  // A private one-source reservation, available only after an explicit
+  // local exhibition choice for either seat. Keep the original actor detached
+  // for immediate restoration; never mount two people in the same seat.
+  async selectDetailedLocalAppearance(manualOptIn:boolean, solo:boolean, saver:boolean, stillAllowed:()=>boolean, id:string=DETAILED_TENNIS_ID, target:'player'|'opponent'='player') {
+    if(target!=='player'&&target!=='opponent')return false;
+    const actorSeat:Seat=target==='opponent'?1:this.seat;
+    const allowed=()=>!this.disposed&&this.seat===0&&this.quality!=='low'&&
+      !(this.renderer instanceof SoftwareRenderer)&&!dataSaverEnabled()&&manualOptIn&&solo&&!saver&&stillAllowed();
+    const profile=detailedTennisProfile(id);
+    if(!profile||this.detailedInstalling||this.detailedLocalAppearanceAvailability(saver,target)!=='ready'||!allowed())return false;
+    const actor=this.actors[actorSeat];
+    const original=actor?.model, originalRig=actor?.rig, originalAsset=actor?.asset;
+    if(!original||!originalRig||originalAsset!==athleteUrl(actorSeat,this.seat))return false;
+    this.detailedInstalling=true;
+    try{
+    const epoch=this.detailedEpoch;
+    const loader=createDetailedTennisLoader({
+      parse:async bytes=>(await new GLTFLoader().parseAsync(bytes,'')).scene,
+      discard:discardDetailedTennisModel
+    });
+    this.detailedLoader=loader;
+    const model=await loader.load({manualOptIn,solo,saver,id:profile.id});
+    if(!model)return false;
+    if(epoch!==this.detailedEpoch||!allowed()||actor.model!==original||actor.rig!==originalRig||actor.asset!==originalAsset||
+       !(model instanceof THREE.Group)){
+      discardDetailedTennisModel(model);loader.cancel();return false;
+    }
+    // Resolve the opt-in exact profile before scaling/posing. The existing
+    // detailed actor remains on its proven legacy binding if this optional
+    // receipt cannot be verified. Recheck scene ownership after the lazy load.
+    const mapped=await loadTennisMappedRig(model,profile);
+    if(epoch!==this.detailedEpoch||!allowed()||actor.model!==original||actor.rig!==originalRig||actor.asset!==originalAsset){
+      discardDetailedTennisModel(model);loader.cancel();return false;
+    }
+    let rig:ReturnType<typeof bindTuriAthlete>;
+    try{
+      if(target==='opponent'&&id===CASUAL_WOMAN_TENNIS_ID&&!correctCasualWomanDepth(model))throw Error('Detailed opponent material receipt mismatch');
+      rig=bindTuriAthlete(model,profile.fit,mapped);
+      if(!rig.grip||!rig.boots||!rig.soles?.l.length||!rig.soles?.r.length)throw Error('Detailed tennis pose unavailable');
+    }catch{
+      discardDetailedTennisModel(model);loader.cancel();return false;
+    }
+    // No await between validating ownership, detaching the fallback, and
+    // installing the candidate, so the render loop cannot see both.
+    this.detailedOriginal={actor,model:original,rig:originalRig,asset:originalAsset};
+    actor.root.remove(original);
+    actor.root.add(model);
+    actor.model=model;actor.rig=rig;actor.asset=profile.id;
+    return true;
+    }finally{this.detailedInstalling=false;}
+  }
+  clearDetailedLocalAppearance(){
+    this.detailedEpoch++;
+    this.detailedLoader?.cancel();
+    const previous=this.detailedOriginal;
+    this.detailedOriginal=undefined;
+    if(previous){
+      const {actor,model,rig,asset}=previous;
+      if(actor.model&&actor.model!==model)discardDetailedTennisModel(actor.model);
+      actor.root.add(model);actor.model=model;actor.rig=rig;actor.asset=asset;
+      rig.contact=undefined;
+    }
+    return !!this.detailedLoader;
+  }
+
+  // Only a previously automatic detail source may be retired by the host.
+  // No second source begins until the original seat is restored and all
+  // pending/installation work on the old owner has completed.
+  rearmRetiredAutomaticOpponent(){
+    if(this.disposed||this.seat!==0||this.detailedInstalling||this.detailedLoader?.pending())return false;
+    if(this.detailedOriginal&&this.detailedOriginal.actor!==this.actors[1])return false;
+    this.clearDetailedLocalAppearance();
+    const actor=this.actors[1];
+    if(this.detailedOriginal||this.detailedInstalling||this.detailedLoader?.pending()||
+       !actor?.model||!actor.rig||actor.asset!==athleteUrl(1,this.seat))return false;
+    this.detailedLoader=undefined;
+    return true;
+  }
+
+  detailedLocalAppearanceAvailability(saver=false,target:'player'|'opponent'='player'){
+    if(this.disposed||this.seat!==0||(target!=='player'&&target!=='opponent'))return 'unavailable';
+    if(this.renderer instanceof SoftwareRenderer)return 'graphics';
+    if(this.quality==='low'||saver||dataSaverEnabled())return 'saver';
+    if(this.detailedLoader)return 'used';
+    const actorSeat:Seat=target==='opponent'?1:this.seat;
+    const actor=this.actors[actorSeat];
+    if(actor?.model&&actor.rig&&actor.asset===athleteUrl(actorSeat,this.seat))return 'ready';
+    return this.loadError?'unavailable':'loading';
+  }
+
   private async loadActorModel(actor: Actor, seat: Seat) {
     const localSeat = this.seat;
     const asset = athleteUrl(seat, localSeat);
@@ -565,10 +671,12 @@ export class TennisRenderer {
       actor.rig = rig;
       actor.root.add(model);
       actor.model = model;
+      this.onDetailedAppearanceReadinessChange?.();
     } catch (e) {
       if (this.disposed || actor.asset !== asset) return;
       actor.asset = '';
       this.loadError = 'Player model could not load. Reload to retry.';
+      this.onDetailedAppearanceReadinessChange?.();
       console.error(e);
     }
   }
@@ -598,6 +706,7 @@ export class TennisRenderer {
     else if (this.practiceBull) this.practiceBull.visible = false;
     this.stadium.group.visible = !review;
     if (review) {
+      this.ballMotion.reset();
       this.ballEdge.hidden = true;
       const elapsed = s.time - review.startedAt;
       const points: number[] = [];
@@ -725,31 +834,25 @@ export class TennisRenderer {
       this.cameraView
     );
     this.snapCamera = this.reviewing = false;
-    if (smooth && s.phase === 'rally')
-      this.ball.position.lerp(
-        this.renderPosition.set(s.ball.x, s.ball.y, s.ball.z),
-        1 - Math.exp(-dt * 22)
-      );
-    else this.ball.position.set(s.ball.x, s.ball.y, s.ball.z);
+    this.ballMotion.place(s, dt, smooth, this.ball.position);
     // Keep the held ball visible beside the body, then converge on the
     // simulation's toss before the racket contacts it.
     this.ball.position.x -= side(s.score.server)*holdOffset(s);
-    this.ball.rotation.z += s.ball.vx * dt;
-    this.ball.rotation.x += s.ball.vz * dt;
+    const server = this.actors[s.score.server];
+    placeHeldServeBall(this.ball.position,this.renderPosition,server?.rig?.servePalm,
+      server?.asset,this.ball.scale.x,s);
+    this.ballMotion.turn(this.ball, s);
     const shown = this.ball.position;
     this.ballShadow.position.set(shown.x, 0.045, shown.z);
     this.ballShadow.scale.setScalar((0.7 + s.ball.y * 0.17)*this.ball.scale.x);
     (this.ballShadow.material as THREE.MeshBasicMaterial).opacity =
       0.48 / (1 + s.ball.y * 0.18);
     this.trackRallyBall(s, !replay && !practice);
+    this.ballMotion.observe(shown);
     this.trail.forEach((t, i) => {
-      const lag = (i + 1) * 0.012;
-      t.position.set(
-        shown.x - s.ball.vx * lag,
-        shown.y - s.ball.vy * lag,
-        shown.z - s.ball.vz * lag
-      );
-      t.visible = !this.reducedMotion && s.phase === 'rally' && t.position.y > BALL_RADIUS && lag <= s.time-s.phaseAt;
+      t.visible = !this.reducedMotion && !replay && s.phase === 'rally' &&
+        this.ballMotion.past((i + 1) * .012, t.position) &&
+        t.position.y > BALL_RADIUS;
     });
     this.renderer.render(this.scene, this.camera);
   }
@@ -760,10 +863,12 @@ export class TennisRenderer {
       return;
     }
     const point = this.ballProjection;
+    point.outside(this.camera, this.ball.position, this.viewport.x, this.viewport.y);
+    this.ball.scale.setScalar(point.scale);
+    visibleBallFloor(this.ball.position, this.ball.scale.x);
     const outside = point.outside(
       this.camera, this.ball.position, this.viewport.x, this.viewport.y
     );
-    this.ball.scale.setScalar(point.scale);
     const show = outside && live && this.guides && s.ball.last !== this.seat;
     if (show) {
       marker.style.transform =
@@ -773,6 +878,8 @@ export class TennisRenderer {
   }
   dispose() {
     this.disposed = true;
+    this.syncHardSurroundDetail();
+    this.clearDetailedLocalAppearance();
     this.ballEdge.remove();
     this.resize.disconnect();
     this.stadium.fans?.dispose();
@@ -795,3 +902,5 @@ export class TennisRenderer {
     this.renderer.domElement.remove();
   }
 }
+
+

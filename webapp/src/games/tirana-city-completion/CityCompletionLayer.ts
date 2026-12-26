@@ -4,9 +4,11 @@ import {keepInferredTree,keepLampCollider} from '../tirana-environment/fixturePl
 import {keepStaticFixture} from '../tirana-environment/urbanLampRegistry.mjs';
 import {dressFixture,signalOptics,SIGNAL_MOUNT,SIGN_MOUNT} from './StreetOptics';
 import {LitterBinDetail,DUMPSTER_DETAIL} from './LitterBinDetail';
+import {RECYCLING_DETAIL,updateWasteDetails} from './recyclingDetail';
 import {todiWasteRestorations} from './todiWasteRestorations.mjs';
 import {pointInUrbanBounds} from '../tiranastreets/shared/urbanBounds.mjs';
 import * as T from 'three';
+import {applyDecorativeUrbanFinish} from '../tirana-environment/decorativeUrbanFinish';
 import {CITY_COMPLETION,type Fixture} from './data.mjs';
 import type {CanopyTree} from '../tirana-street-life/canopyRegistry.mjs';
 import {bakedParts,bakedMaterial} from './bakedGeometry';
@@ -49,6 +51,8 @@ export class CityCompletionLayer {
  readonly trees:MatureTreeLayer;
  private readonly litterDetail=new LitterBinDetail();
  private readonly dumpsterDetail=new LitterBinDetail(DUMPSTER_DETAIL);
+ private readonly recyclingDetail=new LitterBinDetail(RECYCLING_DETAIL);
+ private readonly recyclingEnabled:boolean;
  private batches=new Map<string,Batch>();private materials=new Map<string,T.Material>();
  private last=-Infinity;private dead=false;private disposed=false;private dummy=new T.Object3D();
  private signs:T.InstancedMesh;private signTexture:T.CanvasTexture;private glyphs=new Map<string,number>();
@@ -62,8 +66,9 @@ export class CityCompletionLayer {
  constructor(options:TreeLayerOptions & {standalone?:boolean;paving?:PavingSource}={},data=CITY_COMPLETION,private readonly controls?:SoloSignalPresentation, readTree?:(tree:CanopyTree)=>CanopyTree,
    private readonly hedges?:HedgeOwner){
   this.paving=options.paving;
+  this.recyclingEnabled=data===CITY_COMPLETION;
   this.group.name='Tirana:mapped-city-completion';
-  this.group.add(this.litterDetail.group,this.dumpsterDetail.group);
+  this.group.add(this.litterDetail.group,this.dumpsterDetail.group,this.recyclingDetail.group);
   const trackExclusion=options.track?ribbonExclusion(options.track):()=>false;
   const exclusion=(x:number,z:number,r:number)=>!pointInUrbanBounds({x,z},r)||trackExclusion(x,z,r);
   const controlPoints=controls?.fixtures||[];
@@ -82,12 +87,17 @@ export class CityCompletionLayer {
   for(const name of new Set(fixtures.map(p=>model(p.kind)).concat('shrub'))){
    const capacity=name==='shrub'?220:name==='traffic_signals'?signalLimit:96;
    const meshes=bakedParts(name).map(p=>{
-    if(!this.materials.has(p.material))this.materials.set(p.material,bakedMaterial(p.material));
+    const paintBin=name==='waste_container'&&p.material==='green';
+    const materialKey=paintBin?'waste_container:blue-painted-steel':p.material;
+    if(!this.materials.has(materialKey)){
+     const m=bakedMaterial(p.material);
+     this.materials.set(materialKey,paintBin?applyDecorativeUrbanFinish(m,'blue-painted-steel'):m);
+    }
     if(name==='shrub'){
      prepareShrub(p.geometry);
-     this.materials.get(p.material)!.vertexColors=true;
+     this.materials.get(materialKey)!.vertexColors=true;
     }
-    const mesh=new T.InstancedMesh(dressFixture(name,p.material,p.geometry),this.materials.get(p.material)!,capacity);mesh.count=0;mesh.frustumCulled=false;mesh.receiveShadow=true;mesh.castShadow=name!=='shrub';mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);this.group.add(mesh);return mesh;
+    const mesh=new T.InstancedMesh(dressFixture(name,p.material,p.geometry),this.materials.get(materialKey)!,capacity);mesh.count=0;mesh.frustumCulled=false;mesh.receiveShadow=true;mesh.castShadow=name!=='shrub';mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);this.group.add(mesh);return mesh;
    });
    this.batches.set(name,{meshes,capacity,near:nearbyIndex(name==='shrub'?data.shrubs.filter(p=>!exclusion(p.x,p.z,1)):fixtures.filter(p=>model(p.kind)===name))});
   }
@@ -155,8 +165,7 @@ export class CityCompletionLayer {
    const points=b.near(viewer,radius,owner?Infinity:isBoard?Math.min(limit,boards):limit);let n=0;
    if(isBoard)boards-=points.length;
    if(name!=='shrub')for(const p of points)mounted.set(p,fixtureBase(this.paving,p.x,p.z,p.y??.065));
-   const detail=name==='litter_bin'?this.litterDetail:name==='waste_container'?this.dumpsterDetail:undefined;
-   const upgraded=detail?.update(points,viewer,battery,mounted);
+   const upgraded=name==='waste_container'?updateWasteDetails(points,viewer,battery,this.recyclingEnabled,this.dumpsterDetail,this.recyclingDetail,mounted):name==='litter_bin'?this.litterDetail.update(points,viewer,battery,mounted):undefined;
    // Baked small bins start at +8 cm. Both wheeled meshes start at +1.5 cm.
    const toe=name==='litter_bin' ? .08 : name==='waste_container' ? .015 : 0;
    for(const p of points){
@@ -213,7 +222,7 @@ export class CityCompletionLayer {
  retire(){this.dead=true;this.trees.retire();}
  dispose(){
   if(this.disposed)return;
-  this.disposed=true;this.retire();this.trees.dispose();this.litterDetail.dispose();this.dumpsterDetail.dispose();
+  this.disposed=true;this.retire();this.trees.dispose();this.litterDetail.dispose();this.dumpsterDetail.dispose();this.recyclingDetail.dispose();
   for(const b of this.batches.values())for(const m of b.meshes){m.dispose();m.geometry.dispose();}
   this.materials.forEach(m=>m.dispose());
   this.lenses.material.map?.dispose();

@@ -150,3 +150,28 @@ it('accepts one clean touch, cancels on drags in either view, interruption, chan
     canvas.remove();
   }
 });
+
+it('does not select a reprojected checker when the canvas changes size mid-touch', () => {
+  const canvas = document.createElement('canvas');
+  document.body.append(canvas);
+  let bounds = {left:0, top:0, right:390, bottom:844};
+  vi.spyOn(canvas, 'getBoundingClientRect').mockImplementation(() => bounds);
+  const board = createInitialBoard(), tap = vi.fn(), look = vi.fn();
+  const dispose = bindCheckersPointer(canvas, {
+    activeBoard: () => board, surface: () => origin, view: () => '3d', look, tap
+  });
+  const send = type => {
+    const event = new MouseEvent(type, {bubbles:true, clientX:90, clientY:130, button:0});
+    Object.assign(event,{pointerId:1,pointerType:'touch',isPrimary:true});
+    canvas.dispatchEvent(event);
+  };
+  try {
+    send('pointerdown');
+    bounds = {left:0, top:0, right:844, bottom:390};
+    send('pointerup');
+    expect(tap).not.toHaveBeenCalled();
+    expect(look).not.toHaveBeenCalled();
+    send('pointerdown');send('pointerup');
+    expect(tap).toHaveBeenCalledOnce();
+  } finally { dispose();canvas.remove();vi.restoreAllMocks(); }
+});

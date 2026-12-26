@@ -1,9 +1,16 @@
 import * as THREE from 'three';
 import { calibrateHandRig, type HandBoneRig } from '../chess/anatomicalHand';
 
+export type RacketGripFit = {
+  along:number; inward:number; shaft:number; finger:number; thumb:number;
+  // Optional precomputed anatomical closure for an exact validated model.
+  // Angles are [MCP, PIP, DIP, base spread/opposition], in radians.
+  digits?: Partial<Record<'Thumb'|'Index'|'Middle'|'Ring'|'Pinky', readonly [number,number,number,number]>>;
+};
+
 // Bind once on the imported hand, in its resting pose. The terminal marker on
 // each Mixamo chain describes the pad position and is not another joint.
-export function bindRacketGrip(hand: THREE.Bone | undefined, radius: number) {
+export function bindRacketGrip(hand: THREE.Bone | undefined, radius: number, fit:RacketGripFit={along: .89,inward:0,shaft:0,finger:1,thumb:1}) {
   if (!hand?.parent) return;
   const wrist = hand, forearm = hand.parent;
   const rig: HandBoneRig = { rightHand: hand };
@@ -41,17 +48,27 @@ export function bindRacketGrip(hand: THREE.Bone | undefined, radius: number) {
   const length =
     rig.rightMiddle![0].position.length() *
     hand.getWorldScale(new THREE.Vector3()).x;
-  const curl = Object.values(fingers).flatMap((finger) =>
+  const curl = Object.entries(fingers).flatMap(([name,finger]) =>
     finger.joints.map((j, i) => {
       const angles = finger.thumb ? [0.35, 0.37, 0.19] : [0.68, 1.08, 0.67];
       const q = j.bind.clone();
-      if (finger.thumb && !i)
+      const digit = fit.digits?.[name as keyof NonNullable<RacketGripFit['digits']>];
+      if (digit) {
+        if (!i) {
+          const axis=finger.thumb?j.oppositionAxis:j.spreadAxis;
+          const angle=THREE.MathUtils.clamp(digit[3],finger.thumb?0:-j.maxSpread,finger.thumb?j.maxOpposition:j.maxSpread);
+          q.multiply(new THREE.Quaternion().setFromAxisAngle(axis,angle));
+        }
+        q.multiply(new THREE.Quaternion().setFromAxisAngle(j.flexAxis,THREE.MathUtils.clamp(digit[i],0,j.maxFlex)));
+      } else {
+        if (finger.thumb && !i)
+          q.multiply(
+            new THREE.Quaternion().setFromAxisAngle(j.oppositionAxis, 0.39)
+          );
         q.multiply(
-          new THREE.Quaternion().setFromAxisAngle(j.oppositionAxis, 0.39)
+          new THREE.Quaternion().setFromAxisAngle(j.flexAxis, angles[i]*(finger.thumb?fit.thumb:fit.finger))
         );
-      q.multiply(
-        new THREE.Quaternion().setFromAxisAngle(j.flexAxis, angles[i])
-      );
+      }
       return { bone: j.bone, q };
     })
   );
@@ -75,8 +92,8 @@ export function bindRacketGrip(hand: THREE.Bone | undefined, radius: number) {
         .multiply(basis);
       return offset
         .copy(along)
-        .multiplyScalar(length * 0.89)
-        .addScaledVector(inward, radius + length * 0.105);
+        .multiplyScalar(length * fit.along)
+        .addScaledVector(inward, radius + length * 0.105 + fit.inward).addScaledVector(shaft,fit.shaft);
     },
     close(space: THREE.Object3D) {
       forearm.getWorldQuaternion(parent).invert();

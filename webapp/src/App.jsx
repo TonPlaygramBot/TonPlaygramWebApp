@@ -224,6 +224,15 @@ export default function App() {
                 element={<MiningTransactions />}
               />
               <Route path="/games" element={<Games />} />
+              {/* Explicit lobby routes outrank the generic /games/:game/lobby route. */}
+              <Route path="/games/bowling-royale/lobby" element={<Navigate to="/games" replace />} />
+              <Route path="/games/bowling-royale/*" element={<Navigate to="/games" replace />} />
+              <Route path="/games/bowlingroyale/lobby" element={<Navigate to="/games" replace />} />
+              <Route path="/games/bowlingroyale/*" element={<Navigate to="/games" replace />} />
+              <Route path="/games/bowlingroyal/lobby" element={<Navigate to="/games" replace />} />
+              <Route path="/games/bowlingroyal/*" element={<Navigate to="/games" replace />} />
+              <Route path="/games/bowling/lobby" element={<Navigate to="/games" replace />} />
+              <Route path="/games/bowling/*" element={<Navigate to="/games" replace />} />
               <Route path="/games/*" element={<Navigate to="/games" replace />} />
               <Route
                 path="/games/transactions"

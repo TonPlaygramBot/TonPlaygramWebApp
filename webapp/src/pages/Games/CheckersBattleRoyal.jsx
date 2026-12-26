@@ -1,3 +1,4 @@
+import {native4kFloorLoader} from '../../games/shared/arenaNative4kFloor.mjs';
 import { TURI_CHARACTER } from '../../config/playerCharacter.js';
 import {
   addCheckersHints, bindCheckersPointer, checkersSurfaceY, pickCheckerCell
@@ -16,6 +17,7 @@ import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { arenaChairStyle, buildArenaChair } from '../../games/shared/arenaFurniture.js';
 import { createArenaFramePacer } from '../../games/shared/arenaFramePacer.js';
 import { installTonPlayGramArena } from '../../games/shared/tonPlayGramArena.js';
+import { readCheckersEntryFloorPreset, saveCheckersFloorPreference } from '../../utils/checkersFloorPreference.mjs';
 import { duelReadout } from '../../games/shared/arenaReadout.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import {
@@ -1302,6 +1304,9 @@ export default function CheckersBattleRoyal() {
       CHECKERS_DEFAULT_GRAPHICS_PROFILE_ID
     );
   });
+  // Floor stays fixed for this page entry, including existing scene rebuilds.
+  const [entryFloorPreset] = useState(() => readCheckersEntryFloorPreset(graphicsProfileId));
+  const [floorPreferenceSaved, setFloorPreferenceSaved] = useState(null);
   const [showGift, setShowGift] = useState(false);
   const boardCoveredRef = useRef(false);
   boardCoveredRef.current = configOpen || showGift;
@@ -1966,6 +1971,8 @@ export default function CheckersBattleRoyal() {
           end === 'light' ? 0 : end === 'dark' ? 1 : end);
       },
       game: 'Checkers Battle Royal',
+      floorPreset: entryFloorPreset,
+      native4kFloor: entryFloorPreset==='uhd120'?native4kFloorLoader(renderer):undefined,
       radius: TABLE_RADIUS * 2.15,
       unitsPerMetre: (TABLE_HEIGHT - CHECKERS_TABLE_BASE_FLOOR_Y) / 0.76,
       tableSize: [TABLE_RADIUS * 2, TABLE_RADIUS * 2],
@@ -3045,9 +3052,21 @@ export default function CheckersBattleRoyal() {
             </button>
           </div>
           {configOpen && (
-            <div id="checkers-settings" className="pointer-events-auto mt-2 w-72 max-w-[80vw] rounded-2xl border border-white/15 bg-black/80 p-4 text-xs text-white shadow-2xl backdrop-blur max-h-[60dvh] overflow-y-auto pr-1">
-              <div className="mb-2 text-xs font-semibold uppercase tracking-[0.22em] text-white/80">
-                Checkers Battle Royal
+            <div id="checkers-settings" role="region" aria-label="Checkers settings"
+              className="pointer-events-auto fixed w-72 max-w-[80vw] rounded-2xl border border-white/15 bg-black/80 p-4 text-xs text-white shadow-2xl backdrop-blur overflow-y-auto overscroll-contain touch-pan-y pr-1"
+              style={{
+                top: 'max(calc(env(safe-area-inset-top, 0px) + 12px), min(200px, 26dvh))',
+                bottom: 'max(12px, calc(env(safe-area-inset-bottom, 0px) + 8px))',
+                right: 'max(16px, env(safe-area-inset-right, 0px))',
+                maxWidth: 'min(80vw, calc(100vw - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px) - 32px))'
+              }}>
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <div className="text-xs font-semibold uppercase tracking-[0.22em] text-white/80">Checkers Battle Royal</div>
+                <button type="button" onClick={() => setConfigOpen(false)}
+                  aria-label="Close Checkers settings"
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-white/80 focus-visible:ring-2 focus-visible:ring-cyan-300">
+                  <span aria-hidden="true" className="text-xl leading-none">×</span>
+                </button>
               </div>
               <div className="mb-3 rounded-xl border border-white/15 p-3">
                 <label htmlFor="checkers-human-character" className="mb-2 block font-semibold">Human character</label>
@@ -3214,11 +3233,19 @@ export default function CheckersBattleRoyal() {
                 <div className="mb-2 text-[11px] uppercase tracking-[0.2em] text-white/70">
                   Graphics & FPS
                 </div>
+                <p className="mb-2 text-[10px] text-white/60" role="status">
+                  {floorPreferenceSaved === false
+                    ? 'Graphics updated. Your device could not save floor detail for the next visit.'
+                    : 'On supported devices, sharper repeated floor detail (up to 4K) applies when the arena next opens.'}
+                </p>
                 <div className="mb-3 grid gap-2">
                   {CHECKERS_GRAPHICS_PROFILES.map((profile) => (
                     <button
                       key={profile.id}
-                      onClick={() => setGraphicsProfileId(profile.id)}
+                      onClick={() => {
+                        setFloorPreferenceSaved(saveCheckersFloorPreference(profile.id));
+                        setGraphicsProfileId(profile.id);
+                      }}
                       className={`rounded-xl border px-2 py-2 text-left text-[11px] ${
                         graphicsProfileId === profile.id
                           ? 'border-cyan-300 bg-cyan-500/20 text-cyan-100'

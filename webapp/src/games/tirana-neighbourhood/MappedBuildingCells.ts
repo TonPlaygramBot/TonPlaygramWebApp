@@ -11,14 +11,15 @@ import {buildingGround} from '../tirana-east/terrainCore.mjs';
 import * as T from 'three';
 import {CellWorkQueue} from './cellWorkQueue.mjs';
 import {sourceSurfaceClass,installFacadePhotomaterials} from './facadePhotomaterials';
-import {appendBuildingShell,shellGeometry,type ShellBatch} from './buildingShell';
+import {appendBuildingShell,shellGeometry,type ShellBatch,type OrdinaryShellBudget} from './buildingShell';
 import {hasSelimGable} from './selimGable';
-import {allRoof,resolveExterior,sourceBuildingColour,splitRestaurant,windowRows,taggedRoofColour} from './buildingAppearance';
+import {allRoof,resolveExterior,sourceBuildingColour,splitRestaurant,windowRows,taggedRoofColour,ordinaryRoofTint} from './buildingAppearance';
 import {reviewedFrontage} from './reviewedFrontage.mjs';
 import {installStreetTrimFinish,streetTrimUv} from './streetTrimFinish';
 import {gorenjeBalconyParts} from './gorenjeBalconyParts.mjs';
 import {regionalWindowBayDimensions,regionalWindowHeight} from './wallWindows.mjs';
 import {cityFacadeCharacter} from './districtFacadeCharacter.mjs';
+import {bareLowRiseEdge,narrowFacadeBay,ordinarySillEligible,ordinarySurroundPaneCount,reserveOrdinarySurround,ORDINARY_SURROUND_CELL_PANES,type OrdinarySurroundBudget} from './narrowFacadeBay';
 import {EnvironmentMaterials} from '../tirana-environment/EnvironmentMaterials';
 import {surfaceGeometry} from '../tirana-environment/riverGeometry';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -32,6 +33,11 @@ type Front={bucket:Bucket;a:number[];b:number[]};
 type Footprint={building:any;bounds:number[];order:number};
 type District={key:string;buildings:Footprint[];bounds:number[];root?:T.Group;ready?:boolean;used:number};
 const SHELL_RADIUS=2200, RETAIN_RADIUS=2700, DISTRICT_CACHE=64;
+// Bounded original modular shell pilot: at most eight owned district
+// reservations, one whole near ordinary building in each. Far and scenery
+// representations retain their previous topology.
+const MODULAR_DISTRICT_LIMIT=8;
+const MODULAR_FALLBACK_CELL_BYTES=256*1024, MODULAR_FALLBACK_TOTAL_BYTES=1024*1024;
 const SHELL_SHADOW_RANGE=125, SHELL_SHADOW_RESAMPLE=12, SHELL_SHADOW_BATCHES=4, SHELL_SHADOW_TRIANGLES=6000;
 const FRONT_RANGE=28, FRONT_RECHECK=4, FRONT_CELL_LIMIT=190;
 const viewerDistance=(viewer:Point,p:Point)=>(p.x-viewer.x)**2+(p.z-viewer.z)**2;
@@ -136,6 +142,37 @@ function streetTrim(edge:FacadeEdge,base:number,parts:ReturnType<typeof reviewed
   .setAttribute('uv',new T.BufferAttribute(uv,2));
 }
 
+
+type NarrowSillEntry={edge:FacadeEdge;base:number;parts:ReturnType<typeof reviewedFrontage>};
+// Battery work slices keep the same stone sill vertices and material, but
+// write their ordinary rectangular geometry directly into one buffer. Avoid
+// allocating and immediately merging/discarding one typed buffer per facade.
+function narrowSillBatch(entries:readonly NarrowSillEntry[]){
+ const template=copingCorners??=copingTemplate(),count=template.length*entries.reduce((n,entry)=>n+entry.parts.length,0);
+ const positions=new Float32Array(count*3),normals=new Float32Array(count*3);
+ const colors=new Float32Array(count*3),uv=new Float32Array(count*2);
+ const tint=new T.Color();
+ let i=0,j=0;
+ for(const {edge,base,parts} of entries){
+  const {nx,nz}=edge;
+  for(const part of parts){
+   tint.setHex(part.color);
+   const cx=edge.a[0]+edge.ux*part.u+nx*part.z,cz=edge.a[1]+edge.uz*part.u+nz*part.z;
+   for(const v of template){
+    const x=v.x*part.w,y=v.y*part.h,z=v.z*part.d;
+    positions[i]=cx+nz*x+nx*z;positions[i+1]=base+part.y+y;positions[i+2]=cz-nx*x+nz*z;
+    normals[i]=nz*v.nx+nx*v.nz;normals[i+1]=v.ny;normals[i+2]=-nx*v.nx+nz*v.nz;
+    colors[i]=tint.r;colors[i+1]=tint.g;colors[i+2]=tint.b;
+    uv[j++]=v.u;uv[j++]=v.v;i+=3;
+   }
+  }
+ }
+ return new T.BufferGeometry().setAttribute('position',new T.BufferAttribute(positions,3))
+  .setAttribute('normal',new T.BufferAttribute(normals,3))
+  .setAttribute('color',new T.BufferAttribute(colors,3))
+  .setAttribute('uv',new T.BufferAttribute(uv,2));
+}
+
 function combine(parts:T.BufferGeometry[]){
  if(parts.length===1)return parts[0];
  const geometry=mergeGeometries(parts,false);
@@ -157,17 +194,44 @@ export class MappedBuildingCells {
  private nearbyShells:District[]=[];
  private detailTurn=0;
  private districtCache=new Set<District>();private selectedDistricts=new Set<District>();
+ private modularDistricts=new Set<District>();
+ private modularShellHigh=false;
+ private modularFallbackBytes=0;
+ private modularFallbacks=new Map<District,{mesh:T.Mesh;geometry:T.BufferGeometry;bytes:number}>();
  private lookup=new Map<string,Bucket>();private cached=new Set<Bucket>();private selected=new Set<Bucket>();
- private fronts:Front[]=[];private priority?:Bucket;private frontViewer={x:Infinity,z:Infinity};
+ private fronts:Front[]=[];private priority?:Bucket;private authoredPriority?:Bucket;private frontViewer={x:Infinity,z:Infinity};
  private jobs=new CellWorkQueue();private viewer={x:Infinity,z:Infinity};private battery?:boolean;private dead=false;
  private finish:EnvironmentMaterials;
  private roof:T.MeshStandardMaterial;
  private facadeAtlas?: ReturnType<typeof installFacadePhotomaterials>;
+ get ordinaryPlasterReady(){return this.facadeAtlas?.readyPlaster;}
+ setOrdinaryCoating(supported:boolean,high:boolean,manualHigh=false){
+  this.facadeAtlas?.setOrdinaryCoating(supported,high);
+  // The existing CityRenderer forwards support only for its playable host
+  // (never sceneryOnly) and the resolved High tier. A separate explicit manual High opt-in
+  // defaults false, including callers in Auto that resolve to High.
+  const enabled=supported&&high&&manualHigh&&this.photoFacades&&this.reviewedPaintResponse;
+  if(this.modularShellHigh&&!enabled)
+   for(const d of this.modularFallbacks.keys())this.releaseModularFallback(d,true);
+  this.modularShellHigh=enabled;
+ }
+ private releaseModularFallback(d:District,restore=false){
+  const fallback=this.modularFallbacks.get(d);
+  if(fallback){
+   if(restore){
+    const detailed=fallback.mesh.geometry;
+    fallback.mesh.geometry=fallback.geometry;detailed.dispose();
+    this.shadowCastersDirty=true;
+   }else fallback.geometry.dispose();
+   this.modularFallbackBytes-=fallback.bytes;this.modularFallbacks.delete(d);
+  }
+  this.modularDistricts.delete(d);
+ }
  constructor(buildings:any[],private wall:T.MeshStandardMaterial,private glass:T.MeshStandardMaterial,private aged:boolean,loadTextures=true,private photoFacades=true,private reviewedPaintResponse=false){
   this.balconyMaterial=installStreetTrimFinish(new T.MeshStandardMaterial({vertexColors:true,roughness:.82}),reviewedPaintResponse);
   if(photoFacades)installUpperGlass(this.glass);
   if(photoFacades)this.facadeAtlas=installFacadePhotomaterials(this.wall,undefined,loadTextures,undefined,reviewedPaintResponse);
-  this.finish=new EnvironmentMaterials(loadTextures,true);this.roof=this.finish.create('rough_concrete',0xa5a396);
+  this.finish=new EnvironmentMaterials(loadTextures,true);this.roof=this.finish.create('rough_concrete',0xa5a396);this.roof.vertexColors=true;
   // These observed residential shells are owned by mapped cells, not the
   // base renderer. Resolve before bucketing so silhouettes and close details
   // use the same source height as collision, without changing other buildings.
@@ -248,6 +312,8 @@ export class MappedBuildingCells {
   // Freeze the anchor per job: changing camera position must not reorder or
   // duplicate an in-progress batch. Never split the polygon or its courtyard.
   const footprints=shellOrder(d,this.viewer);
+  const panelBudget:OrdinaryShellBudget|undefined=this.modularShellHigh&&this.modularDistricts.size<MODULAR_DISTRICT_LIMIT?{remaining:1}:undefined;
+  if(panelBudget)this.modularDistricts.add(d);
   try{
    // Same maximum geometry size and completed draw count as before. Publish
    // each finished batch now, rather than leaving the whole district empty
@@ -256,16 +322,58 @@ export class MappedBuildingCells {
     const positions:number[]=[],colors:number[]=[],facades=this.photoFacades?[]:undefined,windows=this.photoFacades?[]:undefined;
     // Keep isolated singletons on the direct path.
     const batch:ShellBatch|undefined=footprints.length-start>1?{indices:[],normals:[],uv:[]}:undefined;
+    const panelBefore=panelBudget?.remaining;
     for(let i=start;i<Math.min(start+128,footprints.length);i++){
-     appendBuildingShell(footprints[i].building,positions,colors,facades,windows,this.partyWalls,batch,undefined,this.reviewedPaintResponse);if((i-start)%8===7)yield;
+     appendBuildingShell(footprints[i].building,positions,colors,facades,windows,this.partyWalls,batch,undefined,this.reviewedPaintResponse,this.modularShellHigh&&footprints[i].distance<=330?panelBudget:undefined);if((i-start)%8===7)yield;
     }
-    const mesh=new T.Mesh(shellGeometry(positions,colors,facades,windows,batch),this.wall);mesh.receiveShadow=true;mesh.geometry.computeBoundingBox();root.add(mesh);
+    let geometry:T.BufferGeometry|undefined,fallback:T.BufferGeometry|undefined,fallbackBytes=0;
+    if(batch&&panelBefore===1&&panelBudget?.remaining===0){
+     // Keep the original batch as a bounded inactive CPU fallback so a
+     // downgrade swaps the *same* mesh immediately, without missing walls.
+     // Never widen a whole batch to Uint32 for this visual pilot.
+     const upperBytes=positions.length/3*41+batch.indices.length*2;
+     const retain=this.modularShellHigh&&!batch.indices.some(i=>i>=65535)&&
+       upperBytes<=MODULAR_FALLBACK_CELL_BYTES&&this.modularFallbackBytes+upperBytes<=MODULAR_FALLBACK_TOTAL_BYTES;
+     if(!retain){
+      // Reject this whole district pilot; rebuild the old representation
+      // using the same incremental cadence and existing buffers.
+      positions.length=colors.length=batch.indices.length=batch.normals.length=batch.uv.length=0;
+      if(facades)facades.length=0;if(windows)windows.length=0;
+      panelBudget.remaining=-1;
+      for(let i=start;i<Math.min(start+128,footprints.length);i++){
+       appendBuildingShell(footprints[i].building,positions,colors,facades,windows,this.partyWalls,batch,undefined,this.reviewedPaintResponse);
+       if((i-start)%8===7)yield;
+      }
+     }else{
+      const p:number[]=[],c:number[]=[],f=facades?[]:undefined,w=windows?[]:undefined;
+      const plainBatch:ShellBatch={indices:[],normals:[],uv:[]};
+      for(let i=start;i<Math.min(start+128,footprints.length);i++){
+       appendBuildingShell(footprints[i].building,p,c,f,w,this.partyWalls,plainBatch,undefined,this.reviewedPaintResponse);
+       if((i-start)%8===7)yield;
+      }
+      const plain=shellGeometry(p,c,f,w,plainBatch);
+      fallbackBytes=Object.values(plain.attributes).reduce((sum,a)=>sum+a.array.byteLength,0)+(plain.index?.array.byteLength??0);
+      // Other generators or a tier transition may have run between yields.
+      if(this.modularShellHigh&&fallbackBytes<=MODULAR_FALLBACK_CELL_BYTES&&this.modularFallbackBytes+fallbackBytes<=MODULAR_FALLBACK_TOTAL_BYTES){
+       plain.computeBoundingBox();fallback=plain;
+      }else{panelBudget.remaining=-1;geometry=plain;}
+     }
+    }
+    const mesh=new T.Mesh(geometry??shellGeometry(positions,colors,facades,windows,batch),this.wall);
+    if(fallback){
+     this.modularFallbacks.set(d,{mesh,geometry:fallback,bytes:fallbackBytes});
+     this.modularFallbackBytes+=fallbackBytes;
+    }
+    mesh.receiveShadow=true;mesh.geometry.computeBoundingBox();root.add(mesh);
     this.shadowCastersDirty=true;
     if(!d.root){d.root=root;root.visible=this.selectedDistricts.has(d);this.group.add(root);this.districtCache.add(d);}
     yield;
    }
    d.ready=true;this.trimDistrictCache();
-  }finally{if(!d.ready){if(d.root===root)this.releaseDistrict(d);else this.release(root);}}
+  }finally{
+   if(panelBudget?.remaining||!d.ready)this.modularDistricts.delete(d);
+   if(!d.ready){if(d.root===root)this.releaseDistrict(d);else{this.releaseModularFallback(d);this.release(root);}}
+  }
  }
  private selectDistricts(viewer:{x:number;z:number},detailRadius:number){
   const selected=this.districts.filter(d=>distanceToBounds(viewer,d.bounds)<=SHELL_RADIUS)
@@ -286,10 +394,11 @@ export class MappedBuildingCells {
   const stale=[...this.districtCache].filter(d=>!this.selectedDistricts.has(d)).sort((a,b)=>a.used-b.used);
   while(this.districtCache.size>DISTRICT_CACHE&&stale.length)this.releaseDistrict(stale.shift()!);
  }
- private releaseDistrict(d:District){if(d.root)this.release(d.root);d.root=undefined;d.ready=false;this.districtCache.delete(d);}
- build(buildings:any[],detailOnly=false,indexGlass=false){
+ private releaseDistrict(d:District){this.releaseModularFallback(d);if(d.root)this.release(d.root);d.root=undefined;d.ready=false;this.districtCache.delete(d);}
+ build(buildings:any[],detailOnly=false,indexGlass=false,surroundBudget:OrdinarySurroundBudget={remaining:0}){
   const group=new T.Group(),shells:T.BufferGeometry[]=[],windows:T.BufferGeometry[]=[],roofs:T.BufferGeometry[]=[],balconyTrim:T.BufferGeometry[]=[];
   const siteParts:T.BufferGeometry[]=[];
+  const stoneSillEntries:NarrowSillEntry[]=[];
   const copingPositions:number[]=[],copingNormals:number[]=[],copingUvs:number[]=[];
   const indices:number[]=[],pane=indexGlass?indexedPane:expandedPane;
   const windowPositions:number[]=[],windowNormals:number[]=[],windowUvs:number[]=[],bayCodes:number[]=[];
@@ -322,7 +431,7 @@ export class MappedBuildingCells {
    for(const h of b.holes??[])shape.holes.push(new T.Path(h.map((p:number[])=>new T.Vector2(p[0],-p[1]))));
    const geo=new T.ExtrudeGeometry(shape,{depth:Math.max(.1,b.h-(b.minHeight||0)),bevelEnabled:false,steps:1}).rotateX(-Math.PI/2).translate(0,b.minHeight||0,0);
    const pos=geo.getAttribute('position'),normal=geo.getAttribute('normal'),uv=geo.getAttribute('uv');
-   const wallColor=sourceBuildingColour(b),roofColor=sourceBuildingColour(b,false);
+   const wallColor=sourceBuildingColour(b),roofColor=sourceBuildingColour(original,false);
    const colors=new Float32Array(pos.count*3);
    for(let i=0;i<pos.count;i++){
     uv.setXY(i,...buildingSurfaceUV(pos.getX(i),pos.getY(i),pos.getZ(i),normal.getX(i),normal.getY(i),normal.getZ(i)));
@@ -354,8 +463,18 @@ export class MappedBuildingCells {
    // A generic concrete overlay used to hide the source-coloured cap at
    // close range. Keep the cap itself visible for explicitly tagged roofs.
    if(!gabled&&!taggedRoofColour(original)){
-    const roof=surfaceGeometry([b.p,...(b.holes??[])],b.h+.018,3);
-    roofs.push(roof.toNonIndexed());roof.dispose();
+    const tint=ordinaryRoofTint(original);
+    // Rough concrete is a 1.2 m-wide CC0 photographic scan, not a 3 m slab.
+    // Restore pore scale solely on the existing anonymous flat-roof gate;
+    // keep authored/civic/nonordinary caps, parapets, and coarse shells intact.
+    const roof=surfaceGeometry([b.p,...(b.holes??[])],b.h+.018,tint?1.2:3);
+    const cap=roof.toNonIndexed();roof.dispose();
+    if(tint){
+     const rgb=new Uint8Array(cap.getAttribute('position').count*3);
+     for(let i=0;i<rgb.length;i+=3)rgb.set(tint,i);
+     cap.setAttribute('color',new T.Uint8BufferAttribute(rgb,3,true));
+    }
+    roofs.push(cap);
    }
    const coping=this.photoFacades && upperWallEligible(original);
    const shapeTag=b.tags?.['roof:shape']||b.roofShape;
@@ -368,10 +487,13 @@ export class MappedBuildingCells {
    if(housingProfile(b)||this.aged&&AGED_HOUSING_IDS.has(String(b.id)))continue;
    const character=cityFacadeCharacter(original);
    const storeys=windowRows(original);
+   const bareEdge=this.photoFacades&&storeys.length===1?bareLowRiseEdge(original,storeys,character):-1;
    const finish=this.photoFacades ? facadeFinish(original,character,storeys[0]) || lowRiseFinish(original,storeys) : 0;
    const street=coping && storeys.length>1 && (finish&16) && streetLevelFit(original);
+   const ordinarySills=this.photoFacades&&ordinarySillEligible(original,storeys,edges.map(edge=>edge.length),character);
+   const ordinarySurrounds=ordinarySills&&reserveOrdinarySurround(surroundBudget,ordinarySurroundPaneCount(original,storeys,edges.map(edge=>edge.length),character));
    for(const edge of edges){
-    const details:ReturnType<typeof reviewedFrontage> = original.reviewedWall!=null?reviewedFrontage(original,edge,storeys):gorenjeBalconyParts(original,edge,storeys,this.reviewedPaintResponse);
+    const details:ReturnType<typeof reviewedFrontage> = original.reviewedWall!=null?reviewedFrontage(original,edge,storeys,this.reviewedPaintResponse):gorenjeBalconyParts(original,edge,storeys,this.reviewedPaintResponse);
     if(details.length&&original.reviewedElevation!=null){
      balconyTrim.push(streetTrim(edge,base,details,this.reviewedPaintResponse));
      // Keep observed glazing inside its physical frame. Do not light trim,
@@ -386,13 +508,25 @@ export class MappedBuildingCells {
     }else for(const part of details){
      const box=new T.BoxGeometry(part.w,part.h,part.d);
      const trim=box.toNonIndexed();box.dispose();
+     if(part.surface===1||part.surface===5||part.surface===6){
+      const uv=trim.getAttribute('uv'),normal=trim.getAttribute('normal');
+      for(let i=0;i<uv.count;i++)if(normal.getZ(i)>.9){
+       const u=uv.getX(i),v=uv.getY(i);
+       uv.setXY(i,...streetTrimUv(part.surface,part.surface!==6?part.w*u:u,part.surface!==6?part.h*v:v));
+      }
+     }
      trim.rotateY(edge.yaw).translate(edge.a[0]+edge.ux*part.u+edge.nx*part.z,base+part.y,edge.a[1]+edge.uz*part.u+edge.nz*part.z);
      const color=new T.Color(part.color),rgb=new Float32Array(trim.getAttribute('position').count*3);
      for(let i=0;i<rgb.length;i+=3){rgb[i]=color.r;rgb[i+1]=color.g;rgb[i+2]=color.b;}
      trim.setAttribute('color',new T.BufferAttribute(rgb,3));balconyTrim.push(trim);
     }
-    const {columns,glassWidth}=regionalWindowBayDimensions(edge.length,character);if(!columns)continue;
-    const first=firstExposedRow(storeys,coveredTo(this.partyWalls.get(edge.a),base));
+    const ordinary=regionalWindowBayDimensions(edge.length,character);
+    const narrow=this.photoFacades&&!details.length&&!ordinary.columns?
+     narrowFacadeBay(original,storeys,edge.length,character,original.p.indexOf(edge.a)===bareEdge&&bareEdge>=0):null;
+    const {columns,glassWidth}=narrow??ordinary;if(!columns)continue;
+    const stoneSills:ReturnType<typeof reviewedFrontage>=[];
+    const covered=coveredTo(this.partyWalls.get(edge.a),base);
+    const first=firstExposedRow(storeys,covered);
     // Custom street elevations supply all upper openings only on the
     // observed edge. Retain the ground-floor glass and every other side.
     const end=original.reviewedElevation!=null&&details.length&&!details[0].keepPanes?1:storeys.length;
@@ -402,14 +536,40 @@ export class MappedBuildingCells {
      const u=(j+.5)*edge.length/columns;
      const x=edge.a[0]+edge.ux*u+edge.nx*.055,z=edge.a[1]+edge.uz*u+edge.nz*.055,y=base+row.y,halfW=glassWidth/2,halfH=regionalWindowHeight(row.height,character)/2;
      putGlass(edge,x,y,z,halfW,halfH,code);
+     // Shallow stone lip below the already projected pane, in the existing
+     // merged trim batch. It neither adds a collider nor covers the glass.
+     const ordinarySill=ordinarySills&&!narrow&&!details.length&&ordinary.columns>0&&row.y-halfH>2.2&&row.y-halfH-.0765>covered+.02;
+     if((narrow&&row.y-halfH>.14)||ordinarySill)stoneSills.push({u,y:row.y-halfH-.039,z:.065,w:glassWidth+.16,h:.075,d:.15,color:0xc6bcac});
+     // Three outside edges, no overlap with the existing pane (including
+     // its shader-authored rim). The pane is .055m forward of the wall and
+     // the external rim projects to .105m, so this creates a physical reveal.
+     // Use the same sill batch/material; no new draw or texture allocation.
+     if(ordinarySill&&ordinarySurrounds&&glassWidth>=.6&&halfH>=.3){
+      const w=.06,z=.05,d=.11,color=0xc6bcac;
+      // Finish the two jambs exactly on the sill top and lintel underside.
+      const bottom=row.y-halfH-.0015,top=row.y+halfH;
+      for(const sign of [-1,1])stoneSills.push({u:u+sign*(halfW+w/2),y:(bottom+top)/2,z,w,h:top-bottom,d,color});
+      stoneSills.push({u,y:top+w/2,z,w:glassWidth+2*w,h:w,d,color});
+     }
+    }
+    if(stoneSills.length){
+     if(this.battery===true||ordinarySills&&!narrow)stoneSillEntries.push({edge,base,parts:stoneSills});
+     else balconyTrim.push(streetTrim(edge,base,stoneSills,this.reviewedPaintResponse));
     }
    }
   }
+  if(stoneSillEntries.length)balconyTrim.push(narrowSillBatch(stoneSillEntries));
   if(copingPositions.length)roofs.push(new T.BufferGeometry()
    .setAttribute('position',new T.Float32BufferAttribute(copingPositions,3))
    .setAttribute('normal',new T.Float32BufferAttribute(copingNormals,3))
    .setAttribute('uv',new T.Float32BufferAttribute(copingUvs,2)));
   if(windowPositions.length)windows.push(new T.BufferGeometry().setIndex(indexGlass?indices:null).setAttribute('position',new T.Float32BufferAttribute(windowPositions,3)).setAttribute('normal',new T.Float32BufferAttribute(windowNormals,3)).setAttribute('uv',new T.Uint8BufferAttribute(windowUvs,2)).setAttribute('cityBay',new T.Uint8BufferAttribute(bayCodes,1)));
+  // Untouched parapets, caps and explicit/non-ordinary roofs stay neutral
+  // under the same material. Merge requires identical normalized attributes.
+  for(const roof of roofs)if(!roof.getAttribute('color')){
+   const rgb=new Uint8Array(roof.getAttribute('position').count*3).fill(255);
+   roof.setAttribute('color',new T.Uint8BufferAttribute(rgb,3,true));
+  }
   for(const [parts,material,detail] of [[shells,this.wall,false],[windows,this.glass,true],[roofs,this.roof,false]] as const){
    if(!parts.length)continue;const geo=combine(parts);
    const mesh=new T.Mesh(geo,material);mesh.castShadow=!detail;mesh.receiveShadow=true;mesh.userData.windows=detail;group.add(mesh);
@@ -432,12 +592,19 @@ export class MappedBuildingCells {
   // Each sub-batch limits work and bounds allocations to a few building walls.
   const root=new T.Group();
   try{
-   for(let i=0;i<bucket.buildings.length;i+=3){root.add(this.build(bucket.buildings.slice(i,i+3),true,true));yield;}
+   // One bounded visual budget across all incremental slices. Allocation is
+   // source-order deterministic, independent of Battery/High cache settings.
+   const surroundBudget={remaining:ORDINARY_SURROUND_CELL_PANES};
+   for(let i=0;i<bucket.buildings.length;i+=3){root.add(this.build(bucket.buildings.slice(i,i+3),true,true,surroundBudget));yield;}
    const batches=new Map<T.Material,T.BufferGeometry[]>();
    root.traverse(o=>{if(o instanceof T.Mesh){const material=o.material as T.Material;if(!batches.has(material))batches.set(material,[]);batches.get(material)!.push(o.geometry);}});
    root.clear();
+   // The visibility/shadow pass ran before this generator advanced. Apply
+   // the same anchored policy now so stationary users see the completed
+   // detail's intended shadows without waiting for a later camera move.
+   const castDetailShadow=this.battery===false&&viewerDistance(this.viewer,bucket)<240**2;
    for(const [material,parts] of batches){
-    const mesh=new T.Mesh(combine(parts),material);mesh.receiveShadow=true;root.add(mesh);
+    const mesh=new T.Mesh(combine(parts),material);mesh.castShadow=castDetailShadow;mesh.receiveShadow=true;root.add(mesh);
    }
    bucket.detail=root;bucket.root?.add(root);
   }finally{if(bucket.detail!==root)this.release(root);}
@@ -454,6 +621,16 @@ export class MappedBuildingCells {
   }
   return near;
  }
+ private pickContainingDetail(viewer:Point,detailRadius:number){
+  // In Battery, a 240 m cell corner is outside the normal 150 m job radius.
+  // Reuse only the current visible cell and the existing shell dependency.
+  const key=Math.floor(viewer.x/240)*240+120+':'+(Math.floor(viewer.z/240)*240+120);
+  const b=this.lookup.get(key);
+  if(!b||!this.selected.has(b)||!b.root?.visible||b.detail||
+     viewerDistance(this.viewer,b)<detailRadius**2||viewerDistance(viewer,b)>=240**2)return undefined;
+  const districtKey=Math.floor(b.x/960)+':'+Math.floor(b.z/960);
+  return this.nearbyShells.some(d=>d.key===districtKey)?b:undefined;
+ }
  private syncDetailJobs(detailRadius:number){
   const tasks:{key:string;create:()=>Generator<void,void>}[]=[];
   const enqueue=(b:Bucket)=>tasks.push({key:b.x+":"+b.z+":detail",create:()=>this.details(b)});
@@ -467,7 +644,7 @@ export class MappedBuildingCells {
   const detailRadius=battery?150:330;
   if(settingsChanged||battery&&viewerDistance(viewer,this.frontViewer)>=FRONT_RECHECK**2){
    this.frontViewer={x:viewer.x,z:viewer.z};
-   this.priority=battery?this.pickFront(viewer):undefined;
+   this.authoredPriority=battery?this.pickFront(viewer):undefined;
   }
   if(settingsChanged||viewerDistance(viewer,this.viewer)>45**2){
    this.viewer={x:viewer.x,z:viewer.z};this.battery=battery;this.frame++;
@@ -478,13 +655,17 @@ export class MappedBuildingCells {
    }
    selected.sort((a,b)=>distance(a)-distance(b));this.selected=new Set(selected);
    for(const b of selected){b.used=this.frame;if(!b.root&&distance(b)<(battery?240:420)**2)this.coarse(b).next();}
+   this.priority=this.authoredPriority??(battery?this.pickContainingDetail(viewer,detailRadius):undefined);
    this.syncDetailJobs(detailRadius);
    for(const b of this.cached){b.root!.visible=this.selected.has(b);if(b.detail)b.detail.traverse(o=>{if(o instanceof T.Mesh)o.castShadow=!battery&&distance(b)<240**2;});if(b.detail)b.detail.visible=distance(b)<(battery?240:420)**2;}
    const stale=[...this.cached].filter(b=>!this.selected.has(b)).sort((a,b)=>a.used-b.used);
    while(this.cached.size>(battery?CITY_CACHE.battery:CITY_CACHE.high)&&stale.length){const b=stale.shift()!;this.release(b.root!);b.root=undefined;b.detail=undefined;this.cached.delete(b);}
    // Close detail has a separate cache; distant shells retain no window meshes.
    for(const b of this.cached)if(b.detail&&distance(b)>600**2){this.release(b.detail);b.detail=undefined;}
-  }else if(this.priority!==previousPriority)this.syncDetailJobs(detailRadius);
+  }else{
+   this.priority=this.authoredPriority??(battery?this.pickContainingDetail(viewer,detailRadius):undefined);
+   if(this.priority!==previousPriority)this.syncDetailJobs(detailRadius);
+  }
   // Spend at most one in five streaming slices on nearby detail while
   // distant districts load. Both queues still share one frame allowance.
   const detail=!this.districtJobs.length||
@@ -500,6 +681,16 @@ export class MappedBuildingCells {
    cachedDistricts:this.districtCache.size,loadedDistricts,pendingDistricts:this.selectedDistricts.size-loadedDistricts,
    ready:loadedDistricts===this.selectedDistricts.size,radius:SHELL_RADIUS};
  }
+ /** Startup reuses only the existing eligible containing cell. */
+ prepareInitialLocalDetail(viewer:Point,battery:boolean):'pending'|'ready'|'not-needed'{
+  if(this.dead)return 'not-needed';
+  this.update(viewer,battery);
+  const key=Math.floor(viewer.x/240)*240+120+':'+(Math.floor(viewer.z/240)*240+120);
+  const b=this.lookup.get(key);
+  if(!b||!this.selected.has(b)||!b.root?.visible)return 'not-needed';
+  if(b.detail)return 'ready';
+  return b===this.priority||viewerDistance(this.viewer,b)<(battery?150:330)**2?'pending':'not-needed';
+ }
  private release(root:T.Group){root.traverse(o=>{if(o instanceof T.Mesh)o.geometry.dispose();});root.clear();root.removeFromParent();}
  dispose(){
   if(this.dead)return;
@@ -508,7 +699,8 @@ export class MappedBuildingCells {
   for(const mesh of this.shellCasters)mesh.castShadow=false;this.shellCasters.clear();
   this.nearbyShells=[];this.districtJobs.dispose();this.jobs.dispose();this.finish.dispose();
   for(const d of this.districtCache)this.releaseDistrict(d);
-  this.districts=[];this.selectedDistricts.clear();
+  this.districts=[];this.selectedDistricts.clear();this.modularDistricts.clear();
+  this.modularFallbacks.clear();this.modularFallbackBytes=0;this.modularShellHigh=false;
   for(const b of this.buckets)if(b.root)this.release(b.root);
   this.buckets=[];this.fronts=[];this.priority=undefined;this.cached.clear();this.selected.clear();this.lookup.clear();
   this.partyWalls=new WeakMap();

@@ -1,0 +1,61 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { webcrypto } = require('node:crypto');
+const { pathToFileURL } = require('node:url');
+const root=path.resolve(__dirname,'..','webapp');
+const mod=import(pathToFileURL(path.join(root,'src/games/tiranastreets-november/street-career/neutralDetailRoster.mjs')).href);
+const npc=id=>({id,kind:'civilian',health:100,motion:'walk',anim:'walk',speed:1.4});
+const asset={id:'tirana-citizen-0',url:'/assets/tirana-streets/population/citizen-0.glb',sourceId:'citizen0',roles:['civilian']};
+
+test('15 distinct inventoried assets; 15 individually admitted per-session profile receipts',async()=>{
+ const m=await mod; assert.equal(m.NEUTRAL_CIVILIAN_ROSTER_V2.length,15);
+ assert.equal(new Set(m.NEUTRAL_CIVILIAN_ROSTER_V2.map(x=>x.sha256)).size,15);
+ assert.equal(m.NEUTRAL_CIVILIAN_ROSTER_V2.filter(x=>x.state==='eligible-one-per-session').length,15);
+ assert.equal(m.NEUTRAL_DETAIL_PROFILES.length,15);
+ assert.equal(new Set(m.NEUTRAL_DETAIL_PROFILES.map(p=>p.receipt.sha256)).size,15);
+ assert.equal(new Set(m.NEUTRAL_DETAIL_PROFILES.map(p=>p.asset.url)).size,15);
+ for(const p of m.NEUTRAL_DETAIL_PROFILES){assert.equal(m.neutralDetailProfileForUrl(p.asset.url),p);assert.ok(m.NEUTRAL_CIVILIAN_ROSTER_V2.some(r=>r.sha256===p.sourceIdentitySha&&r.state==='eligible-one-per-session'));assert.ok(p.receipt.bytes<16*1024*1024);assert.ok(p.receipt.triangles<=46766);assert.equal(p.receipt.draws,8);assert.equal(p.receipt.joints,52);assert.ok(p.proxy.every(i=>Number.isInteger(i)&&i>=0&&i<p.receipt.shoeVerts));}
+ assert.equal(m.neutralDetailProfileForUrl('/unapproved.glb'),undefined);
+});
+test('manual High picks a single stable profile and one actor; explicit mode boundary closes',async()=>{
+ const m=await mod;
+ for(let k=0;k<15;k++){
+  const r=new m.NeutralDetailReservation();
+  assert.equal(r.selectProfile(false,k),null);
+  assert.equal(r.choose(npc('a'),asset,false,true,1),false);
+  r.markOriginal('a');const p=r.selectProfile(true,k);assert.equal(p,m.NEUTRAL_DETAIL_PROFILES[k]);
+  assert.equal(r.selectProfile(true,k+1),p);assert.equal(r.selectedProfile(),p);
+  assert.equal(r.choose(npc('a'),asset,true,true,1),false);
+  assert.equal(r.choose(npc('b'),asset,true,false,1),false);
+  assert.equal(r.choose(npc('b'),asset,true,true,1),true);
+  assert.equal(r.choose(npc('c'),asset,true,true,1),false);
+  assert.equal(r.choose(npc('b'),asset,false,true,1),true);
+  assert.equal(r.asset(asset).id,asset.id);assert.equal(r.asset(asset).url,p.asset.url);
+  assert.equal(r.selectProfile(false,k+1),null);
+  assert.equal(r.endScope(),'b');assert.equal(r.isClosed(),true);
+  assert.equal(r.choose(npc('b'),asset,true,true,1),false);assert.equal(r.wantsSource(true),false);
+ }
+ assert.equal(m.neutralCivilianPose(npc('d'),3.100000000000004),true);
+ assert.equal(m.neutralCivilianPose(npc('d'),3.10001),false);
+});
+test('15 pinned assets are packaged; cross-profile, bit-flipped, truncated bytes fail closed',async()=>{
+ const m=await mod,ps=m.NEUTRAL_DETAIL_PROFILES;
+ const ab=b=>b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength);
+ for(let i=0;i<ps.length;i++){const p=ps[i],bytes=fs.readFileSync(path.join(root,'public',p.asset.url));
+  assert.equal(bytes.byteLength,p.receipt.bytes);
+  assert.equal(await m.verifyNeutralDetailBytes(ab(bytes),p,webcrypto.subtle),true);
+  assert.equal(await m.verifyNeutralDetailBytes(ab(bytes),ps[(i+1)%ps.length],webcrypto.subtle),false);
+  const bad=Buffer.from(bytes);bad[99]^=1;assert.equal(await m.verifyNeutralDetailBytes(ab(bad),p,webcrypto.subtle),false);
+  assert.equal(await m.verifyNeutralDetailBytes(ab(bytes.subarray(1)),p,webcrypto.subtle),false);
+ }
+});
+
+test('Racing shared city optional pack excludes every detailed neutral profile, existing city entries preserved',async()=>{
+ const m=await mod;const {GAME_PACK_DEFINITIONS}=await import(pathToFileURL(path.join(root,'src/pwa/gamePackDefinitions.js')).href);
+ const shared=GAME_PACK_DEFINITIONS.find(p=>p.id==='shared-tirana-city');assert.ok(shared);
+ assert.ok(shared.roots.includes('assets/tirana-streets'));assert.ok(shared.excludeRoots.includes('assets/tirana-streets/vehicle-collection'));
+ for(const p of m.NEUTRAL_DETAIL_PROFILES)assert.ok(shared.excludeFiles.includes(p.asset.url.slice(1)),p.asset.url);
+ for(const name of ['leafy-grass-diff.webp','leafy-grass-nor_gl.webp','leafy-grass-rough.webp'])assert.ok(shared.excludeFiles.includes('assets/tirana-streets/materials/'+name));
+});

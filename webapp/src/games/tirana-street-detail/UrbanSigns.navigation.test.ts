@@ -74,6 +74,9 @@ it('tracks street lighting once for all four kinds and limits its response to pr
  skin.onBeforeCompile(shader,{} as T.WebGLRenderer);
  expect(shader.fragmentShader).toContain('totalEmissiveRadiance*=diffuseColor.rgb*enamel');
  expect(shader.fragmentShader).toContain('step(0.015625,abs(vMapUv.x-0.5))');
+ expect(shader.fragmentShader).toContain('roughnessFactor=mix(roughnessFactor,.72,');
+ expect(shader.fragmentShader).toContain('metalnessFactor=mix(metalnessFactor,.36,');
+ expect(skin.customProgramCacheKey()).toBe('tirana-regulatory-enamel-metal-v2');
  for(const {geometry} of batches){
   const p=geometry.getAttribute('position'),uv=geometry.getAttribute('uv'),n=geometry.getAttribute('normal');
   const mismatches=[];

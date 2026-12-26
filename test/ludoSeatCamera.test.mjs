@@ -1,6 +1,6 @@
 import vm from 'node:vm';
 import { recenterDiceBoardYaw } from '../webapp/src/utils/diceBoardGestures.mjs';
-import { resolveSeatedPlayerEyePosition } from '../webapp/src/utils/seatedPlayerView.ts';
+import { resolveSeatedPlayerEyePosition, SEATED_PLAYER_VIEW } from '../webapp/src/utils/seatedPlayerView.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
@@ -282,7 +282,7 @@ test('camera integration has one render-time pose writer and cleans up the viewp
     new URL('../webapp/src/pages/Games/LudoBattleRoyal.jsx', import.meta.url),
     'utf8'
   );
-  const start = src.indexOf('const cinematic = !overheadRef.current && framing.shot(');
+  const start = src.indexOf('const cinematic = !manualSeatLook && !overheadRef.current && framing.shot(');
   const end = src.indexOf('renderer.render(scene, camera);', start);
   assert.ok(start > 0 && end > start);
   const beforeDraw = src.slice(start, end);
@@ -293,7 +293,8 @@ test('camera integration has one render-time pose writer and cleans up the viewp
   assert.match(src, /hostObserver\?\.disconnect\(\)/);
 });
 
-test('the live render loop follows a token, releases it on removal and respects overhead mode', () => {
+for (const [w,h] of [[320,900],[360,800],[390,844],[430,932],[667,375],[844,390],[1024,768]])
+  test('the live render loop follows die and token by yaw only at '+w+'×'+h, () => {
   const src = readFileSync(
     new URL('../webapp/src/pages/Games/LudoBattleRoyal.jsx', import.meta.url),
     'utf8'
@@ -301,23 +302,31 @@ test('the live render loop follows a token, releases it on removal and respects 
   const end = src.indexOf('// Project badges and cast tap rays');
   const start = src.lastIndexOf('const arenaState = arenaRef.current;', end);
   assert.ok(start > 0 && end > start);
-  const { camera, home, seat, target } = setup();
+  const { camera, home, seat, target } = setup(w,h);
   const layer = new Group(),
     token = new Group(),
+    dice = new Group(),
     head = new Group();
-  layer.add(token);
+  layer.add(token, dice);
+  dice.userData.isRolling = false;
   token.position.set(-0.45, 0.12, 0.35);
   head.position.set(0, 0.52, 0.98);
   const ref = (current) => ({ current });
   const flags = { active: false, yaw: 0, pitch: 0 };
   const overheadRef = ref(false);
   const cameraTurnStateRef = ref({ followObject: token, currentTarget: home });
+  const liveState = { animation: { token } };
+  const seats = Array.from({length:4},()=>new Group());
+  seats[1].position.set(.95,.1,0);
+  seats[3].position.set(-.95,.1,0);
   const step = vm.runInNewContext('()=>{' + src.slice(start, end) + '}', {
     camera,
+    diceRef: ref(dice),
     controls: { target },
-    arenaRef: ref({ tableInfo: { surfaceY: 0.074 } }),
+    arenaRef: ref({ tableInfo: { surfaceY: 0.074 }, seatAnchors: seats }),
     seatedHumanActorsRef: ref([{ playerIndex: 0, rig: { head } }]),
     cameraTurnStateRef,
+    CAMERA_LOOK_YAW_LIMIT: 26 * Math.PI/180,
     cameraLookStateRef: ref(flags),
     cameraSeatLockPositionRef: ref(null),
     dynamicFirearmCameraRef: ref(false),
@@ -329,19 +338,92 @@ test('the live render loop follows a token, releases it on removal and respects 
     resolveSeatedPlayerEyePosition,
     boardLookTarget: home,
     seatEye: new Vector3(),
+    morningEye: new Vector3(),
+    morningLook: new Vector3(),
+    SEATED_PLAYER_VIEW,
     actionPoint: new Vector3(),
-    state: { animation: { token } },
+    state: liveState,
     captureFxRef: ref(null),
     recenterDiceBoardYaw,
     applyLudoCinematicPose
   });
-  step();
+  step(); // establish normal seat before the automatic look begins
+  const fixed = camera.position.clone(), lens = camera.fov;
+  for (let i = 0; i < 32; i++) {
+    step();
+    assert.ok(camera.position.equals(fixed));
+    assert.equal(camera.fov, lens);
+  }
   assert.ok(target.x < 0);
-  checkVisible(camera, 'token focus');
+  dice.position.set(.628,.22,0);
+  dice.userData.isRolling = true;
+  for (let i = 0; i < 30; i++) step();
+  assert.ok(target.x < 0, 'the currently followed token has precedence');
+  dice.userData.isRolling = false;
   token.position.x = 0.45;
-  for (let i = 0; i < 32; i++) step();
+  for (let i = 0; i < 32; i++) {
+    step();
+    assert.ok(camera.position.equals(fixed));
+    assert.equal(camera.fov, lens);
+  }
   assert.ok(target.x > 0);
   layer.remove(token);
+  for (let i = 0; i < 180; i++) step();
+  assert.ok(Math.abs(target.x) < 1e-5);
+  const neutralDirection = camera.getWorldDirection(new Vector3());
+  for (const side of [1,3]) {
+    liveState.turn=side;
+    for(let i=0;i<90;i++) { step(); assert.ok(camera.position.equals(fixed)); assert.equal(camera.fov,lens); assert.equal(camera.zoom,1); }
+    assert.equal(Math.sign(target.x),side===1?1:-1,'look at waiting side player before dice move');
+    // The actual roll can move in the opposite direction and takes priority.
+    dice.position.set(side===1?-.628:.628,.22,0);dice.userData.isRolling=true;
+    for(let i=0;i<90;i++) step();
+    assert.equal(Math.sign(target.x),side===1?-1:1);
+    assert.ok(camera.position.equals(fixed));assert.equal(camera.fov,lens);
+    dice.userData.isRolling=false;
+  }
+  liveState.turn=0;
+  for(let i=0;i<180;i++)step();
+  assert.ok(camera.position.equals(fixed));assert.equal(camera.fov,lens);
+  assert.ok(camera.getWorldDirection(new Vector3()).distanceTo(neutralDirection)<1e-10);
+  // The same isRolling flag is used in offline and online roll presentation.
+  for (const [x,z] of [[0,.60], [.628,0], [0,-.60], [-.628,0]]) {
+    dice.userData.isRolling = true;
+    for (const phase of [0,.5,1]) {
+      dice.position.set(x * (1-phase*.5),.22+Math.sin(phase*Math.PI)*.24,z*(1-phase*.5));
+      for (let i = 0; i < 60; i++) {
+        step();
+        assert.ok(camera.position.equals(fixed));
+        assert.equal(camera.fov,lens);
+        assert.equal(camera.zoom,1);
+        assert.ok(Math.abs(camera.getWorldDirection(new Vector3()).y-neutralDirection.y)<1e-12);
+      }
+      if (x) assert.equal(Math.sign(target.x),Math.sign(x));
+      else assert.ok(Math.abs(target.x)<1e-5);
+    }
+    dice.userData.isRolling = false;
+    for (let i = 0; i < 180; i++) step();
+    assert.ok(camera.getWorldDirection(new Vector3()).distanceTo(neutralDirection)<1e-10);
+  }
+  // A hidden or detached object may retain stale rolling metadata.
+  dice.position.set(.628,.22,0);
+  dice.visible = false;
+  dice.userData.isRolling = true;
+  for (let i = 0; i < 30; i++) step();
+  assert.ok(Math.abs(target.x)<1e-5);
+  layer.remove(dice);
+  dice.visible = true;
+  for (let i = 0; i < 30; i++) step();
+  assert.ok(Math.abs(target.x)<1e-5);
+  layer.add(dice);
+  flags.active = true;
+  flags.yaw = -.2;
+  step();
+  assert.ok(target.x < 0, 'manual look overrides a die rolling to the right');
+  assert.ok(camera.position.equals(fixed));
+  assert.equal(camera.fov,lens);
+  dice.userData.isRolling = false;
+  flags.active = false;
   flags.yaw = 0.3;
   flags.pitch = 0.12;
   for (let i = 0; i < 180; i++) step();
@@ -526,4 +608,277 @@ test('reduced motion holds a steady board when the seated rig gestures', () => {
   );
   seat.shot(false, false, false);
   assert.equal(seat.shot(true, false, false), true);
+});
+
+test('normal Ludo uses the lower player seat without moving the roll target on rotation', () => {
+  const { camera, draw, seat, target } = setup();
+  const { dice, stops } = bindTable(seat);
+  dice.position.copy(stops[0]);
+  seat.transition(0);
+  draw(null, 1 / 60, true);
+  const portrait = camera.position.clone();
+  // The pre-overhead-refit Ludo seat pose for this actual table/rail fixture.
+  assert.ok(portrait.distanceTo(new Vector3(0, 1.5942299441734256, 1.3388230292351073)) < 1e-9);
+  camera.aspect = 844 / 390;
+  camera.updateProjectionMatrix();
+  draw(null, 1 / 60, true);
+  const tilt = Math.atan2(camera.position.y - target.y, camera.position.z - target.z);
+  assert.ok(Math.abs(tilt - 0.67) < 1e-9, 'wide default is player perspective, not the raised zoom-out view');
+  const die = dice.getWorldPosition(new Vector3());
+  const pick = die.clone().project(camera);
+  assert.ok(pick.y > -0.52 && Math.abs(pick.x) < 0.97);
+  const ray = new Raycaster();
+  ray.setFromCamera(new Vector2(pick.x, pick.y), camera);
+  assert.ok(ray.ray.intersectPlane(new Plane(new Vector3(0, 1, 0), -die.y), new Vector3()).distanceTo(die) < 1e-8);
+  camera.aspect = 390 / 844;
+  camera.updateProjectionMatrix();
+  draw(null, 1 / 60, true);
+  assert.ok(camera.position.distanceTo(portrait) < 1e-9, 'restored identical portrait framing');
+});
+
+test('actual eye mode keeps dice touchable and restores lens for board view', () => {
+  for (const [w, h] of [[360, 800], [390, 844], [430, 932], [667, 375], [844, 390]]) {
+    const { camera, seat, home } = setup(w,h);
+    const { dice, stops } = bindTable(seat);
+    const eye = new Vector3(0, 0.50, 0.90);
+    dice.position.copy(stops[0]);
+    const draw = () => seat.update(eye, home, null, 0.074, neutral, 1/60, true, true);
+    draw();
+    assert.ok(seat.isPlayerEye());
+    assert.ok(camera.position.y < 1.15, 'behind-head portrait fitting must not replace the player viewpoint');
+    const point = dice.getWorldPosition(new Vector3());
+    const p = point.clone().project(camera);
+    assert.ok(Math.abs(p.x) < 0.9 && p.y > -0.52 && p.y < 0.9 && p.z < 1);
+    const ray = new Raycaster();
+    ray.setFromCamera(new Vector2(p.x,p.y), camera);
+    assert.ok(ray.ray.intersectPlane(new Plane(new Vector3(0,1,0), -point.y),new Vector3()).distanceTo(point) < 1e-8);
+    seat.interrupt();
+    assert.equal(camera.fov, 78);
+    assert.equal(seat.isPlayerEye(), false);
+    assert.ok(Number.isFinite(seat.overheadFit(2 * Math.PI/180).minimum));
+    draw();
+    assert.ok(seat.isPlayerEye());
+  }
+});
+
+test('only the local Ludo head is hidden during the rendered player view', () => {
+  const source = readFileSync(new URL('../webapp/src/pages/Games/LudoBattleRoyal.jsx', import.meta.url), 'utf8');
+  assert.match(source, /const selfActor = seatedHumanActorsRef.current\?\.find\(\(entry\) => entry.playerIndex === 0\)/);
+  assert.match(source, /const localHead = !overheadRef.current && !cinematic && framing.isPlayerEye\(\)/);
+  assert.match(source, /renderer\.render\(scene, camera\);\s*\} finally \{\s*if \(localHead\) localHead\.scale\.copy\(renderHeadScale\)/);
+});
+
+test('slightly closer player view retains the reference sightline and legal die ray', () => {
+  const oldReach = [
+    [320, 900, 1.588637600679928, 0.5421034148671868],
+    [360, 800, 1.372252864150476, 0.4962388681305867],
+    [390, 844, 1.3509472900921917, 0.4909240237012476],
+    [430, 932, 1.3521714133622984, 0.49123395118989566],
+    [667, 375, 1.3457567485427033, 0.25302566702484747],
+    [844, 390, 1.3457567485427033, 0.20796071647132258]
+  ];
+  for (const [w, h, reach, oldEdge] of oldReach) {
+    const { camera, target, home, seat } = setup(w, h);
+    const { dice, stops } = bindTable(seat);
+    const eye = new Vector3(0, 0.50, 0.90);
+    dice.position.copy(stops[0]);
+    seat.update(eye, home, null, 0.074, neutral, 1 / 60, true, true);
+    const delta = camera.position.clone().sub(target);
+    const fraction = delta.length() / reach;
+    assert.ok(fraction >= 0.895 - 1e-10 && fraction < (w < h ? 0.925 : 0.97), String(w));
+    assert.ok(Math.abs(Math.atan2(delta.y, delta.z) -
+      Math.atan2(eye.y - 0.074, eye.z - home.z)) < 1e-9, 'same seat angle');
+    assert.ok(new Vector3(radius, 0.074, 0).project(camera).x > oldEdge * 1.04);
+    const point = dice.getWorldPosition(new Vector3());
+    const projected = point.clone().project(camera);
+    assert.ok(projected.y > -0.52 && Math.abs(projected.x) < 0.94);
+    const ray = new Raycaster();
+    ray.setFromCamera(new Vector2(projected.x, projected.y), camera);
+    assert.ok(ray.ray.intersectPlane(new Plane(new Vector3(0, 1, 0), -point.y), new Vector3())
+      .distanceTo(point) < 1e-8);
+    seat.interrupt();
+    assert.equal(camera.fov, 78);
+  }
+});
+
+test('the closer local chair carries the camera toward the table without moving the die', () => {
+  for (const [w,h] of [[390,844],[667,375],[844,390]]) {
+    const renderAt = (inset) => {
+      const { camera, home, seat } = setup(w,h);
+      const { dice, stops } = bindTable(seat);
+      dice.position.copy(stops[0]);
+      const eye = new Vector3(0, .50, .90 - inset);
+      seat.update(eye, home, null, .074, neutral, 1/60, true, true, inset);
+      const diePoint = dice.getWorldPosition(new Vector3());
+      return { camera, diePoint };
+    };
+    const before = renderAt(0);
+    const firstCloser = renderAt(.04);
+    const after = renderAt(.07);
+    assert.ok(after.camera.position.z <= before.camera.position.z + 1e-9);
+    if (w < h) assert.ok(after.camera.position.z < firstCloser.camera.position.z - .01);
+    const a = before.camera.getWorldDirection(new Vector3());
+    const b = after.camera.getWorldDirection(new Vector3());
+    assert.ok(a.distanceTo(b) < 1e-9, 'same sightline at the new chair position');
+    assert.ok(before.diePoint.distanceTo(after.diePoint) < 1e-12);
+    assert.ok(after.diePoint.clone().project(after.camera).y > -.52);
+  }
+});
+
+test('the Snake-style view uses the raised seat and original 78° lens', () => {
+  for (const [w,h] of [[390,844],[844,390]]) {
+    const { camera, target, home, seat } = setup(w,h);
+    const {dice,stops} = bindTable(seat);
+    dice.position.copy(stops[0]);
+    const eye = new Vector3(0,.50,.96);
+    seat.update(eye, home, null, .074, neutral, 1/60, true, true);
+    assert.equal(seat.morning(eye,home,neutral), true);
+    assert.equal(seat.isPlayerEye(), true);
+    assert.equal(camera.fov, 78);
+    assert.ok(camera.position.distanceTo(eye.clone().add(new Vector3(0, .18, 0))) < 1e-12);
+    assert.ok(target.distanceTo(home) < 1e-12);
+    assert.ok(dice.getWorldPosition(new Vector3()).project(camera).y > -.72);
+    seat.zoom(.86);
+    assert.equal(seat.morning(eye,home,neutral), false);
+    seat.center();
+    assert.equal(seat.morning(eye,home,neutral), true);
+  }
+});
+
+test('the Snake-style morning view never zooms out to follow a remote or rolling die', () => {
+  for (const [w,h] of [[320,900],[360,800],[390,844],[430,932],[667,375],[844,390],[1024,768]]) {
+    for (const eye of [new Vector3(0,.50,.96),new Vector3(0,.50,.90),new Vector3(.02,.58,.92)]) {
+      const { camera, target, home, seat } = setup(w,h);
+      const { dice, stops } = bindTable(seat);
+      dice.position.copy(stops[0]);
+      assert.equal(seat.morning(eye,home,neutral), true);
+      const fixed = camera.position.clone(), direction = camera.getWorldDirection(new Vector3());
+      const localDie = dice.getWorldPosition(new Vector3()).project(camera);
+      assert.ok(Math.abs(localDie.x)<.94 && localDie.y>-.72 && localDie.y<.92 && Math.abs(localDie.z)<1);
+      for (const stop of [...stops, stops[0].clone().add(new Vector3(0,0,2)), stops[0]]) {
+        dice.position.copy(stop);
+        assert.equal(seat.morning(eye,home,neutral), true);
+        assert.ok(camera.position.equals(fixed));
+        assert.ok(camera.getWorldDirection(new Vector3()).distanceTo(direction)<1e-10);
+        assert.ok(target.equals(home));
+        assert.equal(camera.fov,78);
+        assert.equal(camera.zoom,1);
+      }
+      assert.ok(dice.getWorldPosition(new Vector3()).project(camera).distanceTo(localDie)<1e-10);
+      // Explicit user zoom is still separate and can use the full rail fit.
+      seat.zoom(.86);
+      assert.equal(seat.morning(eye,home,neutral),false);
+      seat.update(eye,home,null,.074,neutral,1/60,true,true);
+      seat.center();
+      assert.equal(seat.morning(eye,home,neutral),true);
+      assert.ok(camera.position.equals(fixed));
+    }
+  }
+});
+
+
+test('manual lateral drag preserves approved eye point, pitch, lens and ray at all player views', () => {
+  for (const [w,h] of [[320,900],[360,800],[390,844],[430,932],[667,375],[844,390],[1024,768]]) {
+    for (const mode of ['morning','fit']) {
+      const { camera, target, home, seat } = setup(w,h);
+      const { dice, stops } = bindTable(seat);
+      dice.position.copy(stops[0]);
+      const eye = new Vector3(0,.50,.96);
+      seat.update(eye,home,null,.074,neutral,1/60,true,true,.04);
+      if (mode === 'morning' && !seat.morning(eye,home,neutral)) continue;
+      seat.rememberSeatedPose();
+      const fixed = camera.position.clone(), direction = camera.getWorldDirection(new Vector3());
+      const diePoint = dice.getWorldPosition(new Vector3());
+      const dieBefore = diePoint.clone().project(camera);
+      assert.ok(Math.abs(dieBefore.x)<.94 && dieBefore.y>-.72 && dieBefore.y<.92 && Math.abs(dieBefore.z)<1);
+      const fov = camera.fov, near = camera.near, zoom = camera.zoom;
+      for (const angle of [-26,-15,-5,0,5,15,26]) {
+        assert.equal(seat.manualYaw({active:true,yaw:angle*Math.PI/180,pitch:.12}),true);
+        const next = camera.getWorldDirection(new Vector3());
+        assert.ok(camera.position.equals(fixed), mode+' '+w+' fixed eye');
+        assert.ok(next.distanceTo(direction.clone().applyAxisAngle(new Vector3(0,1,0),-angle*Math.PI/180)) < 1e-10);
+        assert.equal(camera.fov,fov); assert.equal(camera.near,near); assert.equal(camera.zoom,zoom);
+        // Same current camera both renders and raycasts. An intentional
+        // lateral look may crop the opposite edge without zooming out.
+        const point=camera.position.clone().addScaledVector(next,.8);
+        const projected=point.clone().project(camera);
+        const ray=new Raycaster();
+        ray.setFromCamera(new Vector2(projected.x,projected.y),camera);
+        assert.ok(ray.ray.distanceToPoint(point)<1e-9);
+      }
+      let yaw=26*Math.PI/180;
+      for (let i=0;i<181;i++) {
+        yaw=recenterDiceBoardYaw(yaw,1/60);
+        seat.manualYaw({active:false,yaw,pitch:0});
+        assert.ok(camera.position.equals(fixed));
+        assert.equal(camera.fov,fov);
+      }
+      assert.equal(yaw,0);
+      assert.ok(camera.getWorldDirection(new Vector3()).distanceTo(direction)<1e-10);
+      const dieAfter=dice.getWorldPosition(new Vector3()).project(camera);
+      assert.ok(dieAfter.distanceTo(dieBefore)<1e-10, 'exact original die screen position after recenter');
+      const dieRay = new Raycaster();
+      dieRay.setFromCamera(new Vector2(dieAfter.x,dieAfter.y),camera);
+      assert.ok(dieRay.ray.intersectPlane(new Plane(new Vector3(0,1,0),-diePoint.y),new Vector3()).distanceTo(diePoint)<1e-9);
+      // Explicit pinch is retained; old snapshot cannot override that view.
+      seat.zoom(.9);
+      assert.equal(seat.manualYaw({active:true,yaw:.1,pitch:0}),false);
+      seat.interrupt();
+      assert.equal(seat.manualYaw({active:true,yaw:.2,pitch:0}),false);
+    }
+  }
+});
+
+test('automatic tracking and recenter hold seat and lens, and reduced motion stays neutral', () => {
+  for (const [w,h] of [[390,844],[844,390]]) {
+    const { camera, target, home, seat } = setup(w,h);
+    const {dice,stops}=bindTable(seat); dice.position.copy(stops[0]);
+    const eye=new Vector3(0,.50,.96);
+    seat.update(eye,home,null,.074,neutral,1/60,true,true);
+    seat.rememberSeatedPose();
+    const fixed=camera.position.clone(), base=camera.getWorldDirection(new Vector3()), lens=camera.fov;
+    for (const x of [-.8,.8]) {
+      for(let i=0;i<60;i++) {
+        assert.ok(seat.automaticYaw(new Vector3(x,.12,.1),1/60,false,26*Math.PI/180));
+        assert.ok(camera.position.equals(fixed)); assert.equal(camera.fov,lens);
+        assert.ok(Math.abs(camera.getWorldDirection(new Vector3()).y-base.y)<1e-12);
+      }
+      assert.ok(Math.sign(camera.getWorldDirection(new Vector3()).x-base.x)===Math.sign(x));
+    }
+    for(let i=0;i<180;i++) {
+      seat.automaticYaw(null,1/60,false,26*Math.PI/180);
+      assert.ok(camera.position.equals(fixed)); assert.equal(camera.fov,lens);
+    }
+    assert.ok(camera.getWorldDirection(new Vector3()).distanceTo(base)<1e-10);
+    assert.ok(seat.automaticYaw(new Vector3(.7,.3,.2),1/60,true,26*Math.PI/180));
+    assert.ok(camera.getWorldDirection(new Vector3()).distanceTo(base)<1e-10);
+  }
+});
+
+
+test('production Ludo gesture callback accepts horizontal yaw only and preserves separate zoom controls', () => {
+  const src=readFileSync(new URL('../webapp/src/pages/Games/LudoBattleRoyal.jsx',import.meta.url),'utf8');
+  const start=src.indexOf('      look(dx) {');
+  const end=src.indexOf('    });',start);
+  assert.ok(start>0&&end>start);
+  const flags={active:false,yaw:0,pitch:0}, ref=current=>({current});
+  const calls=[];
+  const overheadRef=ref(false);
+  const api=vm.runInNewContext('({'+src.slice(start,end)+'})',{
+    LUDO_CAMERA_CUSTOM_LOOK_ENABLED:true,
+    CAMERA_LOOK_YAW_DRAG_FACTOR:.0055,CAMERA_LOOK_YAW_LIMIT:26*Math.PI/180,
+    clamp:(x,min,max)=>Math.max(min,Math.min(max,x)),
+    cameraLookStateRef:ref(flags),stateRef:ref({turn:0}),
+    preserveUserTurnCameraRef:ref(false),
+    framing:{zoom:x=>calls.push(['seatZoom',x]),interrupt:()=>calls.push(['unexpectedInterrupt'])},
+    overheadRef,camera:{},controls:{},zoomDiceBoard:(_c,_o,x)=>calls.push(['overheadZoom',x])
+  });
+  api.look(0,90);
+  assert.equal(flags.yaw,0); assert.equal(flags.pitch,0);
+  api.look(1000,-1000); assert.equal(flags.yaw,26*Math.PI/180); assert.equal(flags.pitch,0);
+  api.look(-1000,1000); assert.equal(flags.yaw,-26*Math.PI/180); assert.equal(flags.pitch,0);
+  api.endLook(); assert.equal(flags.active,false); assert.deepEqual(calls,[]);
+  api.zoom(.9); assert.equal(flags.yaw,0); assert.deepEqual(calls,[['seatZoom',.9]]);
+  overheadRef.current=true; api.zoom(1.1);
+  assert.deepEqual(calls,[['seatZoom',.9],['overheadZoom',1.1]]);
 });

@@ -14,6 +14,25 @@ type BusActor={
  doors:T.Object3D[];wheels:RollingWheel[];
 };
 const assets='/assets/tirana-streets/population/';
+// The original authored transit panes are homogeneous 24% alpha glazing.
+ // They should not cast a solid rectangle into the visible cabin. Keep every
+ // opaque or mixed-material mesh in the original shadow pass.
+ function isOriginalBusGlazing(material:T.Material){
+  return material instanceof T.MeshStandardMaterial&&
+   material.name==='Tinted transparent safety glazing'&&material.transparent&&
+   material.blending===T.NormalBlending&&material.alphaTest===0&&
+   Math.abs(material.opacity-.24)<1e-5&&!material.map&&!material.alphaMap&&
+   Math.abs(material.color.r-.12)<1e-5&&Math.abs(material.color.g-.24)<1e-5&&
+   Math.abs(material.color.b-.27)<1e-5;
+ }
+ function prepareBusShadows(root:T.Object3D){
+  root.traverse(o=>{
+   if(!(o instanceof T.Mesh))return;
+   const slots=Array.isArray(o.material)?o.material:[o.material];
+   o.receiveShadow=true;
+   o.castShadow=!(slots.length&&slots.every(isOriginalBusGlazing));
+  });
+ }
 export class BusVisuals {
  readonly group=new T.Group();
  private source?:T.Group;
@@ -37,7 +56,7 @@ export class BusVisuals {
   this.ready=Promise.all([
    load('tirana-articulated-bus',root=>{
     this.source=root;
-    root.traverse(o=>{if(o instanceof T.Mesh)o.castShadow=o.receiveShadow=true;});
+    prepareBusShadows(root);
    }),
    load('bus-occupants',root=>{this.models=new CabinModels(root);})
   ]).then(()=>{});

@@ -22,7 +22,13 @@ async function bootstrap() {
   if (await enforceRequiredGamePackRoute()) return;
 
   if (isNative) {
-    await initNativeBridge();
+    try {
+      await initNativeBridge();
+    } catch {
+      // Optional native metadata must not prevent the local application from
+      // opening. Authentication still requires a valid provider credential.
+      console.warn('Native bridge unavailable during startup');
+    }
   }
 
   // Prevent Telegram in-app browser swipe-down from closing the game

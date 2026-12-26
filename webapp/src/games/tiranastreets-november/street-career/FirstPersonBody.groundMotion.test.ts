@@ -266,3 +266,93 @@ test('Hija bends both knees, sits and reclines, then reverses without drifting d
     mixer.uncacheRoot(group);
   }
 });
+
+test.each([[MOTOR.walk,'Walk'],[MOTOR.run,'Run']] as const)(
+  'Hija %s %s ordinary measured stop changes only the outgoing Walk cadence',async (velocity,name)=>{
+    const gltf=await loadHija();
+    const group=normalizePlayableHuman(gltf.scene);
+    const mixer=new T.AnimationMixer(group);
+    const clips=Object.fromEntries(gltf.animations.map(clip=>[clip.name,mixer.clipAction(clip)]));
+    const actor={model:'local-player',group,mixer,clips,idle:clips.Idle,walk:clips.Walk,run:clips.Run} as Actor;
+    const player={x:0,z:0,speed:0,health:100,lastDamage:-100,weapon:'',nextShot:0} as Player;
+    const body=createBody(),rig=new FirstPersonBody(new T.Scene());
+    const hz=60,dt=1/hz;
+    let time=0;
+    const frame=(reported:number,travel:number)=>{
+      player.speed=reported;body.travelZ=-travel;
+      player.z-=travel*dt;time+=dt;
+      rig.update(actor,player,body,time,dt,undefined,false);
+    };
+    const weight=(a:T.AnimationAction)=>a.enabled&&a.isScheduled()?a.getEffectiveWeight():0;
+    try{
+      for(let i=0;i<18;i++)frame(0,0);
+      for(let i=0;i<60;i++)frame(velocity,velocity);
+      const outgoing=(name==='Walk'?actor.walk:actor.run)!;
+      expect(weight(outgoing)).toBeCloseTo(1,6);
+      const duration=outgoing.getClip().duration;
+      expect(duration).toBeCloseTo(name==='Walk'?31/30:19/30,5);
+      const movingRate=outgoing.getEffectiveTimeScale();
+      expect(movingRate).toBeGreaterThan(.9);
+      const stoppedPosition=group.position.clone(),stoppedZ=player.z;
+      let live=0,phaseAdvance=0;
+      for(let i=0;i<13;i++){
+        const prior=outgoing.time;
+        // Report is stale, but measured travel is zero (normal blocked stop).
+        frame(velocity,0);
+        const w=weight(outgoing),sum=[actor.idle!,actor.walk!,actor.run!].reduce((a,b)=>a+weight(b),0);
+        expect(sum).toBeCloseTo(1,6);
+        if(w>1e-6){
+          live++;
+          const rate=name==='Walk'?.12:1;
+          expect(outgoing.getEffectiveTimeScale()).toBeCloseTo(rate,6);
+          const advance=(outgoing.time-prior+duration)%duration;
+          expect(advance).toBeCloseTo(rate*dt,5);
+          phaseAdvance+=advance;
+        }
+        expect(player.z).toBe(stoppedZ);
+        expect(group.position.distanceTo(stoppedPosition)).toBeLessThan(1e-8);
+      }
+      expect(live).toBeGreaterThan(0);
+      expect(phaseAdvance).toBeLessThanOrEqual((name==='Walk'?.12:1)*.18+1e-6);
+      expect(weight(actor.idle!)).toBeCloseTo(1,6);
+      expect(weight(outgoing)).toBeCloseTo(0,6);
+      for(let i=0;i<30;i++)frame(velocity,velocity);
+      expect(weight(outgoing)).toBeCloseTo(1,6);
+      expect(outgoing.getEffectiveTimeScale()).toBeCloseTo(movingRate,2);
+    }finally{rig.dispose();mixer.stopAllAction();mixer.uncacheRoot(group);}
+  },20000);
+
+test('Hija ordinary Walk stop resets only after a complete idle between interrupted Run episodes',async ()=>{
+  const gltf=await loadHija();
+  const group=normalizePlayableHuman(gltf.scene);
+  const mixer=new T.AnimationMixer(group);
+  const clips=Object.fromEntries(gltf.animations.map(clip=>[clip.name,mixer.clipAction(clip)]));
+  const actor={model:'local-player',group,mixer,clips,idle:clips.Idle,walk:clips.Walk,run:clips.Run} as Actor;
+  const player={x:0,z:0,speed:0,health:100,weapon:'',nextShot:0} as Player;
+  const body=createBody(),rig=new FirstPersonBody(new T.Scene());
+  const dt=1/60;let time=0;
+  const frame=(travel:number)=>{
+    player.speed=travel;body.travelZ=-travel;player.z-=travel*dt;time+=dt;
+    rig.update(actor,player,body,time,dt,undefined,false);
+  };
+  const weight=(a:T.AnimationAction)=>a.enabled&&a.isScheduled()?a.getEffectiveWeight():0;
+  const move=(speed:number,n:number)=>{for(let i=0;i<n;i++)frame(speed)};
+  const stop=(rate:number,n:number)=>{let live=0;for(let i=0;i<n;i++){
+    frame(0);
+    if(weight(actor.walk!)>1e-6){live++;expect(actor.walk!.getEffectiveTimeScale()).toBeCloseTo(rate,6);}
+    expect([actor.idle!,actor.walk!,actor.run!].reduce((sum,a)=>sum+weight(a),0)).toBeCloseTo(1,6);
+  }expect(live).toBeGreaterThan(0);};
+  try{
+    move(0,18);move(MOTOR.walk,60);expect(weight(actor.walk!)).toBeCloseTo(1,6);
+    stop(.12,4); // Interrupt a natural Walk→Idle fade before it finishes.
+    move(MOTOR.run,60);expect(weight(actor.run!)).toBeCloseTo(1,6);
+    move(MOTOR.walk,60);expect(weight(actor.walk!)).toBeCloseTo(1,6);
+    // A Run episode has not yet reached a fully settled Idle. Its later
+    // outgoing Walk cadence must remain precisely the original rate.
+    stop(1,13);expect(weight(actor.idle!)).toBeCloseTo(1,6);
+    move(0,18);
+    move(MOTOR.walk,60);expect(weight(actor.walk!)).toBeCloseTo(1,6);
+    // The complete Idle resets the earlier Run episode.
+    stop(.12,13);expect(weight(actor.idle!)).toBeCloseTo(1,6);
+  }finally{rig.dispose();mixer.stopAllAction();mixer.uncacheRoot(group);}
+});

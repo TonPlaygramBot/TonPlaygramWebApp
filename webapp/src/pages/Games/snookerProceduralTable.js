@@ -94,15 +94,28 @@ function releaseModel(scene) {
 // One compact request contains all twenty-two surface profiles and a first
 // mip of every map. Mesh names and transforms are used by the existing bed
 // fitting and cushion contact code, including the eight adjustable feet.
-export async function buildSnookerProfile(bytes, decode = decodeImage) {
+function disposableBaizeImages(recipe, replaceBaize) {
+  if (!replaceBaize) return new Set();
+  const baize = recipe.materials.filter(m => m.name === 'Baize');
+  if (baize.length !== 1) return new Set();
+  const parts = recipe.parts.filter(p => p.material === 'Baize');
+  if (parts.length !== 2 || !['Object_82','Object_107'].every(n => parts.some(p => p.name === n))) return new Set();
+  const ids = [baize[0].albedo, baize[0].surface, baize[0].normal];
+  if (new Set(ids).size !== 3 || ids.some(i => !Number.isInteger(i) || i < 0 || i >= recipe.images.length) ||
+     recipe.materials.some(m => m !== baize[0] && [m.albedo,m.surface,m.normal].some(i => ids.includes(i)))) return new Set();
+  return new Set(ids);
+}
+
+export async function buildSnookerProfile(bytes, decode = decodeImage, { replaceBaize = false } = {}) {
   const length = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(0, true);
   const recipe = JSON.parse(new TextDecoder().decode(bytes.subarray(4, 4 + length)));
   if (recipe.format !== 'snooker-v1') throw new Error('Unsupported snooker profile');
+  const skipped = disposableBaizeImages(recipe, replaceBaize);
   const origin = (length + 7) & ~3;
   const slice = ([offset, size]) => bytes.subarray(origin + offset, origin + offset + size);
   const scene = new THREE.Group();
-  const images = await Promise.allSettled(recipe.images.map(image =>
-    decode(new Blob([slice(image.mip)], { type: 'image/webp' }))
+  const images = await Promise.allSettled(recipe.images.map((image, index) =>
+    skipped.has(index) ? Promise.resolve(null) : decode(new Blob([slice(image.mip)], { type: 'image/webp' }))
   ));
   const failure = images.find(result => result.status === 'rejected');
   if (failure) {
@@ -110,6 +123,7 @@ export async function buildSnookerProfile(bytes, decode = decodeImage) {
     throw failure.reason;
   }
   const maps = images.map(({ value }, index) => {
+    if (skipped.has(index)) return null;
     const texture = new THREE.Texture(value);
     texture.flipY = false;
     texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
@@ -128,7 +142,7 @@ export async function buildSnookerProfile(bytes, decode = decodeImage) {
       scene.add(mesh);
     }
   } catch (error) {
-    for (const map of maps) map.image.close?.();
+    for (const map of maps) map?.image?.close?.();
     throw error;
   }
 
@@ -171,14 +185,14 @@ export async function buildSnookerProfile(bytes, decode = decodeImage) {
       }
     }
   }
-  return { scene, refine, dispose: () => releaseModel(scene) };
+  return { scene, refine, omittedBaize: skipped.size === 3, dispose: () => releaseModel(scene) };
 }
 
-export async function loadSnookerTable(signal) {
+export async function loadSnookerTable(signal, options = {}) {
   try {
     const response = await fetch(SNOOKER_PROFILE_URL, { signal, priority: 'high' });
     if (!response.ok) throw new Error(`Table profile HTTP ${response.status}`);
-    return await buildSnookerProfile(new Uint8Array(await response.arrayBuffer()));
+    return await buildSnookerProfile(new Uint8Array(await response.arrayBuffer()), decodeImage, options);
   } catch (error) {
     if (signal.aborted) throw error;
     // A previously installed offline pack may contain only the original GLB.

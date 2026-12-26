@@ -36,8 +36,11 @@ export function playerCamera(
   // A fixed vertical field narrows the playable width as phones get taller.
   // Set a horizontal floor per view. Keep the lens fixed throughout a rally,
   // so a sidestep or an approaching ball never zooms under a moving finger.
-  const vertical = view === 'eyes' ? 72 : view === 'wide' ? 55 : 60;
-  const horizontal = view === 'eyes' ? 64 : view === 'wide' ? 41 : 46;
+  // A short, wide court leaves extra side room. Tighten only the follow
+  // lens there; portrait and the two other views keep their authored framing.
+  const compactFollow = view === 'close' && camera.aspect >= 1.6;
+  const vertical = view === 'eyes' ? 72 : view === 'wide' ? 55 : compactFollow ? 56 : 60;
+  const horizontal = view === 'eyes' ? 64 : view === 'wide' ? 41 : 49.5;
   const fov = Math.max(vertical, THREE.MathUtils.radToDeg(
     2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(horizontal / 2)) / camera.aspect)
   ));
@@ -54,7 +57,7 @@ export function playerCamera(
   } else {
     // Limit follow lag when sprinting diagonally or resetting after a point.
     const blend = 1 - Math.exp(-dt * 9);
-    const depth = Math.max(7, Math.abs(player.z)) + 6.1;
+    const depth = Math.max(7, Math.abs(player.z)) + (compactFollow ? 4.85 : 5.20);
     const x = THREE.MathUtils.clamp(
       THREE.MathUtils.lerp(camera.position.x, player.x, blend),
       player.x - 0.45, player.x + 0.45
@@ -63,10 +66,10 @@ export function playerCamera(
       THREE.MathUtils.lerp(camera.position.z * sign, depth, blend),
       depth - 0.55, depth + 0.55
     );
-    camera.position.set(x, 4.45, z * sign);
+    camera.position.set(x, 3.4, z * sign);
     const focus = 4.5;
     const distance = Math.hypot(x, z + focus);
-    camera.lookAt(0, 4.45 - distance * (4.39 / 15), -sign * focus);
+    camera.lookAt(x * .26, 3.4 - distance * .275, -sign * focus);
   }
   if (camera.fov !== fov) {
     camera.fov = fov;
@@ -113,6 +116,15 @@ export class BallProjection {
   }
 }
 
+/** A predicted contact may be behind the current camera when the player must
+ * run back, or above the horizontal plane in eye view. Use a visible stable
+ * forward anchor instead of reversing finger directions across the lens. */
+export function swipeProjectionAnchor(camera:THREE.PerspectiveCamera,view:CameraView,seat:Seat,player:{x:number;z:number},contact:{x:number;y:number;z:number}){
+  const local=new THREE.Vector3(contact.x,contact.y,contact.z).applyMatrix4(camera.matrixWorldInverse);
+  if(-local.z>=.75&&contact.y<camera.position.y-.12)return contact;
+  return {x:player.x,y:1.2,z:player.z-(view==='eyes'?2:.35)*side(seat)};
+}
+
 /** Invert the projection's local Jacobian, preserving all four screen directions
  * and diagonal angles. Pixels are normalized uniformly, not per-axis. */
 export function fingerDirection(
@@ -140,3 +152,4 @@ export function fingerDirection(
   const length = Math.hypot(x, z);
   return { x: x / length, z: z / length };
 }
+

@@ -5,3 +5,4 @@ export function clipParkSurfaces(parkRings: number[][][], cutRings: number[][][]
   failures: Array<{index: number; message: string}>;
   retries: number;
 };
+export function ownParkSurfaceGeometry<T>(polygons:number[][][][],make:(polygon:number[][][])=>T,complete:(polygon:number[][][],geometry:T)=>boolean,dispose:(geometry:T)=>void):{parts:T[];failures:Array<{index:number;message:string}>};

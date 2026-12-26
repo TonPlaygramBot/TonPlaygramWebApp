@@ -33,3 +33,42 @@ describe('local wet tyre splash',()=>{
   smoke.dispose();reduced.dispose();
  });
 });
+
+describe('ordinary landing over wet and dry wheel patches',()=>{
+  function land(sampleWater?:(x:number,z:number)=>number,reduced=false,speed=18){
+    const smoke=new TyreSmoke(reduced);
+    const approach={...kart,speed,airborne:true,racing:true};
+    smoke.update(1/60,[approach],sampleWater);
+    smoke.update(1/60,[{...approach,airborne:false,landingImpact:.9}],sampleWater);
+    return smoke;
+  }
+  function contactDust(smoke:TyreSmoke){
+    const {kind,position,opacity}=smoke.mesh.geometry.attributes;
+    const dust=[];
+    for(let i=0;i<kind.count;i++)if(kind.getX(i)===0&&opacity.getX(i)>0)
+      dust.push({i,x:position.getX(i)});
+    return dust;
+  }
+  it('suppresses wet-side dry smoke only; preserves dry-side dust and original splash slots',()=>{
+    const dry=land(()=>0),split=land(x=>x<0?1:0),wet=land(()=>1),noRain=land();
+    try{
+      expect(contactDust(dry)).toEqual(contactDust(noRain));
+      expect(contactDust(dry).length).toBe(6);
+      expect(contactDust(split)).toEqual(contactDust(dry).filter(p=>p.x>0));
+      expect(contactDust(wet)).toEqual([]);
+      expect(getSplash(split)).toEqual(getSplash(wet).filter(p=>p.x<0));
+      expect(getSplash(split)).toHaveLength(2);
+      expect(getSplash(wet)).toHaveLength(4);
+      split.update(1/60,[{...kart,airborne:false,landingImpact:.9}],x=>x<0?1:0);
+      expect(contactDust(split)).toHaveLength(3);
+    }finally{for(const smoke of [dry,split,wet,noRain])smoke.dispose();}
+  });
+  it('keeps low-speed wet landing clear and honors reduced motion',()=>{
+    const slow=land(()=>1,false,5),reduced=land(()=>0,true),dry=land(()=>0,false,5);
+    try{
+      expect(contactDust(slow)).toEqual([]);
+      expect(contactDust(reduced)).toEqual([]);
+      expect(contactDust(dry)).toHaveLength(6);
+    }finally{slow.dispose();reduced.dispose();dry.dispose();}
+  });
+});

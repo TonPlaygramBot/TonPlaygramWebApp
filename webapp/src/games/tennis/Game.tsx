@@ -3,12 +3,15 @@ import { ArcadeCareer } from '../ArcadeCareer';
 import React, { useEffect, useRef, useState } from 'react';
 import { Button } from './Button';
 import { TennisRenderer } from './render';
+import { detailedTennisAppearances, detailedTennisOpponentAppearances } from './detailedLocalActor.mjs';
+import { createMatchAiRoster, eligibleArenaAiIdentities } from '../shared/matchAiRoster.mjs';
+import { createAiAppearanceAdmission } from '../shared/aiAppearanceAdmission.mjs';
+import { NEUTRAL_DETAIL_PROFILES } from '../tiranastreets-november/street-career/neutralDetailRoster.mjs';
 import { CAMERA_VIEWS, type CameraView } from './camera';
 import { TennisAudio } from './audio';
 import { launchSpeed, nextSwingId } from './courtRead';
 import { PrecisionPad } from './PrecisionPad';
-import { Footwork, canRun } from './footwork';
-import { FootworkPad } from './FootworkPad';
+import { automaticStroke, automaticSwipe, forwardSliceDirection } from './automaticStroke';
 import { precisionPower, precisionZone, validHold, type PrecisionHold } from './precision';
 import { ServeSchool } from './ServeSchool';
 import { ServeChallenge } from './serveChallenge';
@@ -16,7 +19,6 @@ import { RallyReplay } from './RallyReplay';
 import { AI_LEVELS, RallyPlayback, RallyRecorder, setExhibitionLevel } from './replay';
 import { LineReview } from './LineReview';
 import {
-  STROKES,
   courtCue,
   scoreMoment,
   freshStats,
@@ -100,11 +102,11 @@ export default function TennisGame({
     roomRef = useRef<RoomSnapshot | null>(null),
     careerId = useRef(''),
     settledId = useRef(''),
-    movement = useRef(new Footwork()),
     pointer = useRef<number | null>(null),
     touches = useRef(new Set<number>()),
     charging = useRef(false),
     gesture = useRef<Swipe | null>(null),
+    gestureViewport = useRef<{width:number;height:number}|null>(null),
     precision = useRef<PrecisionHold | null>(null),
     stats = useRef(freshStats()),
     recorder = useRef(new RallyRecorder()),
@@ -112,7 +114,12 @@ export default function TennisGame({
     practice = useRef<ServeChallenge | null>(null),
     bestServes = useRef<Record<Surface,number>>({hard:0,clay:0,grass:0}),
     exhibitionLevel = useRef(2),
-    nextSwing = useRef(0);
+    nextSwing = useRef(0),
+    detailEpoch = useRef(0);
+  const autoAiRoster=useRef(createMatchAiRoster());
+  const autoAiAdmission=useRef(createAiAppearanceAdmission());
+  const autoMatchSerial=useRef(0);
+  const autoSource=useRef<{scene:TennisRenderer;owner:object}|null>(null);
   const [screen, setScreen] = useState<
       'home' | 'career' | 'online' | 'match' | 'help' | 'credits'
     >('home'),
@@ -122,20 +129,21 @@ export default function TennisGame({
     [notice, setNotice] = useState(''),
     [paused, setPaused] = useState(false),
     [muted, setMuted] = useState(false),
-    [assist, setAssist] = useState(true),
     [hints, setHints] = useState(true),
     [eco, setEco] = useState(false),
+    [detailStatus,setDetailStatus] = useState<'default'|'loading'|'selected'|'unavailable'>('default'),
+    [detailTarget,setDetailTarget] = useState<'player'|'opponent'>('player'),
+    [automaticOpponent,setAutomaticOpponent]=useState(''),
+    [automaticRosterApplied,setAutomaticRosterApplied]=useState(false),
     [cameraView, setCameraView] = useState<CameraView>('close'),
     [practicing, setPracticing] = useState(false),
     [replaying, setReplaying] = useState(false),
     [replayView, setReplayView] = useState<CameraView>('wide'),
     [, setRevision] = useState(0),
     [padOpen, setPadOpen] = useState(false),
-    [strokeMenu, setStrokeMenu] = useState(false),
     [confirmExit, setConfirmExit] = useState(false),
     [surface, setSurface] = useState<Surface>(launch?.surface ?? 'hard'),
     [format, setFormat] = useState(launch?.format ?? 'quick'),
-    [shot, setShot] = useState<Shot>('flat'),
     [aim, setAim] = useState(0),
     [charge, setCharge] = useState(0),
     [career, setCareer] = useState<Career>(freshCareer()),
@@ -146,18 +154,70 @@ export default function TennisGame({
     [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle');
   const launched = useRef(false);
   const refreshOverlay = () => setRevision(n => n + 1);
+  const detailedOptions=detailedTennisAppearances();
+  const opponentDetailedOptions=detailedTennisOpponentAppearances();
+  const detailAvailability=renderer.current?.detailedLocalAppearanceAvailability(eco)??'loading';
+  const opponentDetailAvailability=renderer.current?.detailedLocalAppearanceAvailability(eco,'opponent')??'loading';
+  const detailHint=(target:'player'|'opponent')=>{
+    if(target==='player'&&automaticOpponent&&detailStatus==='selected')return 'Choosing a detailed player restores the standard AI (one detailed actor).';
+    const availability=target==='player'?detailAvailability:opponentDetailAvailability;
+    if(detailStatus==='selected')return detailTarget===target?'Optional for this local AI session only':'Only one detailed appearance per court';
+    if(detailStatus==='loading')return detailTarget===target?'Loading selected appearance…':'Only one detailed appearance per court';
+    return detailStatus==='unavailable'||availability==='used'?'Default appearance retained for this court.':
+      availability==='graphics'?'Detailed players require WebGL.':
+      availability==='saver'?'Turn off battery saver and data saver to enable detailed players.':
+      availability==='loading'?'Waiting for the original player to load.':
+      availability==='unavailable'?'Detailed player unavailable. Default retained.':
+      'Optional for this local AI session only';
+  };
+  const localExhibition=()=>running.current&&pausedRef.current&&!roomRef.current&&!practice.current&&!playback.current&&
+    ['quick','set','full'].includes(modeRef.current)&&frame.current.config.ai&&!frame.current.drill&&frame.current.phase!=='over';
+  const resetDetailedAppearance=()=>{
+    detailEpoch.current++;
+    setAutomaticOpponent('');
+    const used=renderer.current?.clearDetailedLocalAppearance();
+    setDetailStatus(used?'unavailable':'default');
+  };
+  const chooseDetailedAppearance=async(id:string,target:'player'|'opponent')=>{
+    const view=renderer.current;
+    if(!view||!(target==='player'?detailedOptions:opponentDetailedOptions).some(option=>option.id===id)||detailStatus!=='default'||!localExhibition()||
+      view.detailedLocalAppearanceAvailability(eco,target)!=='ready')return;
+    const attempt=++detailEpoch.current;
+    setDetailTarget(target);
+    setDetailStatus('loading');
+    const installed=await view.selectDetailedLocalAppearance(true,true,eco,localExhibition,id,target);
+    if(detailEpoch.current===attempt)setDetailStatus(installed?'selected':'unavailable');
+  };
+  const choosePlayerInsteadOfAutomatic=async(id:string)=>{
+    const scene=renderer.current, previousAuto=autoSource.current;
+    if(!scene||!previousAuto||previousAuto.scene!==scene||!automaticOpponent||
+      detailStatus!=='selected'||detailTarget!=='opponent'||!localExhibition()||eco||
+      !detailedOptions.some(option=>option.id===id))return;
+    // Explicit local player choice wins the single detail slot; restore the
+    // standard AI completely before admitting the selected local character.
+    if(!scene.rearmRetiredAutomaticOpponent()||!autoAiAdmission.current.retire(previousAuto.owner,true))return;
+    autoSource.current=null;
+    setAutomaticOpponent('');
+    const attempt=++detailEpoch.current;
+    setDetailTarget('player');setDetailStatus('loading');
+    let installed=false;
+    try{installed=await scene.selectDetailedLocalAppearance(true,true,eco,localExhibition,id,'player');}catch{}
+    if(detailEpoch.current===attempt)setDetailStatus(installed?'selected':'unavailable');
+  };
   const clearStroke = () => {
     precision.current = null;
     charging.current = false;
     pointer.current = null;
     gesture.current = null;
+    gestureViewport.current = null;
     touches.current.clear();
     if (renderer.current) renderer.current.intent = null;
     setCharge(0);
   };
   const clearTouch = () => {
     clearStroke();
-    movement.current.reset(input.current);
+    input.current.assist=true;
+    input.current.moveX=input.current.moveZ=null;
   };
   useEffect(() => {
     if (!ready || !launch || launched.current) return;
@@ -206,6 +266,7 @@ export default function TennisGame({
     try {
       view = new TennisRenderer(canvas.current, 0);
       renderer.current = view;
+      view.onDetailedAppearanceReadinessChange=refreshOverlay;
       audio.current = new TennisAudio();
       view.ready.then(() => {
         if (!view.disposed) setReady(!view.loadError);
@@ -261,7 +322,6 @@ export default function TennisGame({
         raf = requestAnimationFrame(tick);
         return;
       }
-      movement.current.sync(frame.current, roomRef.current?.seat ?? 0, input.current);
       if (running.current && !pausedRef.current && !roomRef.current) {
         setInput(frame.current, 0, input.current);
         acc += dt;
@@ -279,16 +339,18 @@ export default function TennisGame({
         else {
           const power = precisionPower(now - hold.at);
           if (view.guides && hold.placement)
-            view.intent = { ...input.current, direction: null, placement: hold.placement, power };
+            view.intent = { ...input.current, direction: null, placement: hold.placement, power, shot:automaticStroke(frame.current,view.seat,power) };
           if (now - lastHud > 80) setCharge(hold.placement ? power : 0);
         }
       } else if (charging.current && gesture.current) {
         const { power, dx, dy } = readSwipe(gesture.current, now);
+        const automatic=automaticSwipe(frame.current,view.seat,power,dx,dy,gesture.current,gestureViewport.current?.height);
         if (view.guides) {
           const points = gesture.current.samples, finger = points[points.length-1];
           view.intent = {
             ...input.current, aim: dx*side(view.seat), power,
-            direction: view.shotDirection(dx,dy,frame.current),
+            shot:automatic.shot,
+            direction: forwardSliceDirection(view.shotDirection(dx,automatic.dy,frame.current),view.seat,automatic.forwardSlice),
             placement: dx || dy ? null : view.placementAt(finger.x,finger.y)
           };
         }
@@ -380,8 +442,13 @@ export default function TennisGame({
     );
     window.addEventListener('blur', blur);
     document.addEventListener('visibilitychange', hidden);
+    const connection=(navigator as Navigator & {connection?:EventTarget}).connection;
+    connection?.addEventListener?.('change',refreshOverlay);
     return () => {
       cancelAnimationFrame(raf);
+      view.onDetailedAppearanceReadinessChange=undefined;
+      connection?.removeEventListener?.('change',refreshOverlay);
+      detailEpoch.current++;
       view.dispose();
       audio.current?.dispose();
       window.removeEventListener('blur', blur);
@@ -397,10 +464,6 @@ export default function TennisGame({
     };
     // This effect owns the renderer and simulation loop for the life of the game.
   }, []);
-  useEffect(() => {
-    input.current.assist = assist;
-    movement.current.reset(input.current);
-  }, [assist]);
   useEffect(() => {
     if (audio.current) audio.current.enabled = !muted;
   }, [muted]);
@@ -423,7 +486,6 @@ export default function TennisGame({
       failures = 0;
     const sync = async () => {
       try {
-        movement.current.sync(frame.current, room.seat, input.current);
         const next = await services.syncRoom(room.code, input.current);
         if (!live) return;
         roomRef.current = next;
@@ -487,15 +549,15 @@ export default function TennisGame({
     audio.current?.unlock().catch(() => {});
   };
   const reset = () => {
-    input.current = { ...neutralInput(), assist };
+    resetDetailedAppearance();
+    setAutomaticRosterApplied(false);
+    input.current = neutralInput();
     clearTouch();
     stats.current = freshStats();
     recorder.current = new RallyRecorder();
     setPadOpen(false);
-    setStrokeMenu(false);
     setConfirmExit(false);
     nextSwing.current = 0;
-    setShot('flat');
     setAim(0);
     pausedRef.current = false;
     setPaused(false);
@@ -512,6 +574,13 @@ export default function TennisGame({
       let c = career;
       let task: ArcadeDrill | undefined;
       reset();
+      // Explicit fresh local match: only a previously automatic source may
+      // retire and rearm. Manual player choices never open another slot.
+      const previousAuto=autoSource.current;
+      if(previousAuto&&previousAuto.scene===renderer.current&&['quick','set','full'].includes(mode)&&
+         previousAuto.scene.rearmRetiredAutomaticOpponent()&&autoAiAdmission.current.retire(previousAuto.owner,true)){
+        autoSource.current=null;setDetailStatus('default');
+      }
       modeRef.current = mode;
       if (mode === 'career') {
         const result = await services.startCareer(taskIndex);
@@ -524,6 +593,33 @@ export default function TennisGame({
       if (task) config.surface = TOUR[task.tour].surface;
       if (!task) config.difficulty = exhibitionLevel.current;
       frame.current = createMatch(config, task);
+      // A fresh local match may reserve one automatic ordinary opponent only
+      // while the court's original model is ready and its one-source slot unused.
+      // Keep the simulation stopped until this exact mount attempt settles.
+      const matchKey='tennis-local-'+(++autoMatchSerial.current);
+      const scene=renderer.current, nextFrame=frame.current;
+      if(!inline&&!task&&config.ai&&['quick','set','full'].includes(mode)&&!eco&&scene&&
+        scene.detailedLocalAppearanceAvailability(eco,'opponent')==='ready'){
+        const eligible=eligibleArenaAiIdentities(opponentDetailedOptions,NEUTRAL_DETAIL_PROFILES);
+        const assignment=autoAiRoster.current.begin(matchKey,{eligible,excludedIds:['turi']});
+        const owner={};
+        const ticket=autoAiAdmission.current.claim({matchKey,assignment,scene:owner,ready:true,allowed:true});
+        if(ticket){
+          autoSource.current={scene,owner};
+          running.current=false;
+          const attempt=++detailEpoch.current;
+          const stillAllowed=()=>renderer.current===scene&&frame.current===nextFrame&&
+            detailEpoch.current===attempt&&!scene.disposed&&!running.current&&!roomRef.current;
+          setDetailTarget('opponent');setDetailStatus('loading');
+          let installed=false;
+          try{installed=await scene.selectDetailedLocalAppearance(true,true,eco,stillAllowed,ticket.id,'opponent');}catch{}
+          if(!stillAllowed())return;
+          autoAiAdmission.current.settle(owner,ticket,installed);
+          setDetailStatus(installed?'selected':'unavailable');
+          setAutomaticOpponent(installed?ticket.id:'');
+          setAutomaticRosterApplied(installed);
+        }
+      }
       running.current = true;
       roomRef.current = null;
       setRoom(null);
@@ -554,6 +650,7 @@ export default function TennisGame({
         (running.current && !pausedRef.current && frame.current.phase !== 'over')) return;
     clearTouch();
     unlock();
+    resetDetailedAppearance();
     const surfaceForPractice = screen === 'match' ? frame.current.config.surface : surface;
     practice.current = new ServeChallenge(surfaceForPractice, kind => {
       const a = audio.current;
@@ -594,6 +691,7 @@ export default function TennisGame({
   const openReplay = () => {
     const clip = recorder.current.best;
     if (!clip || (!pausedRef.current && frame.current.phase !== 'over')) return;
+    resetDetailedAppearance();
     clearTouch();
     if (renderer.current) renderer.current.guides = false;
     playback.current = new RallyPlayback(clip);
@@ -611,16 +709,17 @@ export default function TennisGame({
   const pause = () => {
     if (roomRef.current || frame.current.phase === 'over') return;
     const next = !pausedRef.current;
+    if(!next&&detailStatus==='loading')resetDetailedAppearance();
     pausedRef.current = next;
     setPaused(next);
-    setStrokeMenu(false);
     setConfirmExit(false);
     if (!next) unlock();
     clearTouch();
   };
-  const release = (power: number) => {
+  const release = (power: number, shot?:Shot) => {
     charging.current = false;
     input.current.power = power;
+    input.current.shot=shot??automaticStroke(frame.current,own,power);
     nextSwing.current = nextSwingId(frame.current, own, nextSwing.current);
     input.current.swing = nextSwing.current;
     // Keep the released power visible until the next gesture.
@@ -630,14 +729,14 @@ export default function TennisGame({
     setAim(v);
     input.current.aim = v * side(own);
   };
-  const chooseShot = (v: Shot) => {
-    setShot(v);
-    input.current.shot = v;
-    setStrokeMenu(false);
+  const sameGestureViewport = (element:HTMLDivElement) => {
+    const start=gestureViewport.current;
+    return !!start && start.width===element.clientWidth && start.height===element.clientHeight;
   };
   const move = (e: React.PointerEvent<HTMLDivElement>) => {
     if (pointer.current !== e.pointerId) return;
     if (gesture.current) {
+      if(!sameGestureViewport(e.currentTarget)){clearStroke();return;}
       const coalesced = e.nativeEvent.getCoalescedEvents?.() || [];
       for (const point of coalesced)
         sampleSwipe(
@@ -650,6 +749,7 @@ export default function TennisGame({
     }
   };
   const openRoom = async (join: boolean) => {
+    resetDetailedAppearance();
     setBusy(true);
     setError('');
     unlock();
@@ -722,6 +822,11 @@ export default function TennisGame({
   const finishCourtTouch = (e: React.PointerEvent<HTMLDivElement>) => {
     touches.current.delete(e.pointerId);
     if (pointer.current !== e.pointerId || !gesture.current) return;
+    if(!sameGestureViewport(e.currentTarget)){
+      clearStroke();
+      if(e.currentTarget.hasPointerCapture?.(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);
+      return;
+    }
     sampleSwipe(gesture.current, e.clientX, e.clientY, e.timeStamp);
     const { power, dx, dy } = readSwipe(gesture.current);
     if (canHit()) {
@@ -729,17 +834,19 @@ export default function TennisGame({
         ? renderer.current?.placementAt(e.clientX, e.clientY) ?? null
         : null;
       input.current.placement = placement;
-      input.current.direction =
-        renderer.current?.shotDirection(dx, dy, frame.current) ?? null;
+      const automatic=automaticSwipe(frame.current,own,power,dx,dy,gesture.current,gestureViewport.current?.height);
+      input.current.direction = forwardSliceDirection(
+        renderer.current?.shotDirection(dx,automatic.dy,frame.current,true)??null,own,automatic.forwardSlice);
       chooseAim(placement ? placement.x * side(own) / HALF_WIDTH : dx);
       unlock();
-      release(power);
+      release(power,automatic.shot);
     } else {
       charging.current = false;
       setCharge(0);
     }
     pointer.current = null;
     gesture.current = null;
+    gestureViewport.current = null;
     if (e.currentTarget.hasPointerCapture?.(e.pointerId))
       e.currentTarget.releasePointerCapture(e.pointerId);
   };
@@ -788,14 +895,11 @@ export default function TennisGame({
       if (previous?.isConnected) previous.focus();
     };
   }, [paused, confirmExit, screen, hud.phase, reviewActive(hud), replaying, practicing, practice.current?.done, practice.current?.paused]);
-  const manual = !assist && screen === 'match' && !practicing && !replaying &&
-    !reviewActive(hud) && hud.phase !== 'over' && !paused && !confirmExit;
-  const movementReady = manual && (!room || room.joined) && canRun(hud, own);
   return (
     <div
       className={`tr-game ${inline ? 'tr-inline' : ''}`}
       data-screen={practicing ? 'match' : screen}
-      data-pad={(padOpen || manual) && !practicing && !replaying && !reviewActive(hud) && hud.phase !== 'over'}
+      data-pad={padOpen && !practicing && !replaying && !reviewActive(hud) && hud.phase !== 'over'}
       data-practice={practicing}
       data-drill={!!drill}
       data-online={!!room}
@@ -827,13 +931,14 @@ export default function TennisGame({
           if (touches.current.size > 1) {
             pointer.current = null;
             gesture.current = null;
+            gestureViewport.current = null;
             charging.current = false;
             setCharge(0);
             return;
           }
           if (pointer.current !== null) return;
-          setStrokeMenu(false);
           pointer.current = e.pointerId;
+          gestureViewport.current={width:e.currentTarget.clientWidth,height:e.currentTarget.clientHeight};
           gesture.current = beginSwipe(
             e.clientX,
             e.clientY,
@@ -1032,9 +1137,7 @@ export default function TennisGame({
             {speed && <span className="tr-pace">{speed} km/h</span>}
           </div>
           <div className="tr-touch-hud" hidden={reviewActive(hud)}>
-            <div className={manual ? 'tr-manual' : 'tr-auto'} hidden={strokeMenu}>
-              {manual && <FootworkPad state={hud} seat={own} input={input} frame={frame}
-                control={movement.current} hints={hints} enabled={!room || room.joined} />}
+            <div className="tr-auto">
               {padOpen && hud.phase !== 'over' && !paused && !confirmExit ? (
                 <PrecisionPad
                   state={hud}
@@ -1051,7 +1154,6 @@ export default function TennisGame({
                       fault: !!state.fault, placement
                     };
                     unlock();
-                    setStrokeMenu(false);
                     setCharge(precisionPower(0));
                     return true;
                   }}
@@ -1076,53 +1178,13 @@ export default function TennisGame({
                     if (precision.current?.id === id) clearStroke();
                   }}
                 />
-              ) : manual ? (
-                <div className="tr-footwork-copy">
-                  <strong>{movementReady ? 'Tap to run' : 'Get ready'}</strong>
-                  <span>{movementReady ? 'Swipe the court to hit' : 'Move when the pad lights up'}</span>
-                  {hints && <span role="status">{courtCue(hud, own, false)}</span>}
-                </div>
               ) : hints && (
                 <p className="tr-live-cue" role="status">
                   {courtCue(hud, own, true)}
                 </p>
               )}
             </div>
-            {strokeMenu && (
-              <div
-                className="tr-strokes"
-                role="group"
-                aria-label="Choose your stroke and movement"
-              >
-                {STROKES.map((option) => (
-                  <button
-                    type="button"
-                    key={option.value}
-                    aria-pressed={shot === option.value}
-                    onClick={() => chooseShot(option.value)}
-                  >
-                    <b>{option.label}</b>
-                    <small>{option.hint}</small>
-                  </button>
-                ))}
-                <button type="button" className="tr-move-mode" aria-pressed={!assist}
-                  aria-label="Manual movement"
-                  onClick={() => { clearTouch(); setAssist(!assist); setStrokeMenu(false); }}>
-                  <b>Manual movement · {assist ? 'Off' : 'On'}</b>
-                  <small>{assist ? 'Switch to the left move pad' : 'Switch back to automatic movement'}</small>
-                </button>
-              </div>
-            )}
             <div className="tr-touch-state">
-              <button
-                type="button"
-                className="tr-stroke-picker"
-                aria-label={`Shot type: ${shot}. Change stroke or movement`}
-                aria-expanded={strokeMenu}
-                onClick={() => { clearTouch(); setStrokeMenu(!strokeMenu); }}
-              >
-                {shot === 'flat' ? 'Drive' : shot} ▾
-              </button>
               <button
                 type="button"
                 className="tr-quick-hit"
@@ -1140,7 +1202,7 @@ export default function TennisGame({
               <button type="button" className="tr-power-value tr-placement-toggle"
                 aria-pressed={padOpen}
                 aria-label="Precision placement pad"
-                onClick={() => { clearStroke(); setStrokeMenu(false); setPadOpen(!padOpen); }}>
+                onClick={() => { clearStroke(); setPadOpen(!padOpen); }}>
                 <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden
                   stroke="currentColor" fill="none" strokeWidth="2">
                   <circle cx="12" cy="12" r="8"/><path d="M12 1v6m0 10v6M1 12h6m10 0h6"/>
@@ -1160,9 +1222,6 @@ export default function TennisGame({
             >
               <i style={{ width: `${charge * 100}%` }} />
             </div>
-            <p className="tr-control-note" hidden={hints || padOpen || manual}>
-              Auto movement · tap to place or swipe to hit
-            </p>
           </div>
           {reviewActive(hud) && hud.review && (
             <LineReview review={hud.review} time={hud.time} />
@@ -1393,18 +1452,16 @@ export default function TennisGame({
               <p>
                 Swipe toward the opponent and angle your finger left or right to
                 steer. The direction follows your movement, wherever the gesture
-                starts on screen. Tap the stroke badge to choose drive, topspin,
-                slice or lob without changing your swipe direction.
+                starts on screen. Stroke style is automatic: a sideways flick
+                drives, a quick upward flick adds topspin, a long slow upward
+                gesture lobs, and a downward gesture slices forward (angle left
+                or right to steer). The ball situation helps choose the style
+                for taps and short gestures.
               </p>
             </li>
             <li>
-              <b>Manual movement</b>
-              <p>
-                Open the stroke menu and switch off Auto movement. Tap or drag
-                on the left pad to run. White marks your player, lime your
-                destination and blue the bounce. Use your other thumb to swipe
-                or place a shot on the Aim pad.
-              </p>
+              <b>Automatic movement</b>
+              <p>Your player moves to intercept and recover automatically. Focus on the shot direction and pace.</p>
             </li>
             <li>
               <b>Precision placement</b>
@@ -1513,16 +1570,28 @@ export default function TennisGame({
                   </select>
                 </label>
               )}
-              <label>
-                <span>
-                  Auto movement<small>{assist ? 'Player follows the ball' : 'Run with the left pad'}</small>
-                </span>
-                <input
-                  type="checkbox"
-                  checked={assist}
-                  onChange={(e) => setAssist(e.target.checked)}
-                />
-              </label>
+              {detailedOptions.length>0 && !drill && !room && hud.config.ai && ['quick','set','full'].includes(modeRef.current) && (
+                <>
+                  {(automaticRosterApplied ? (['player'] as const) : (['player','opponent'] as const)).map(target=>{
+                    const isPlayer=target==='player';
+                    const availability=isPlayer?detailAvailability:opponentDetailAvailability;
+                    const label=isPlayer?'Player appearance':'AI opponent appearance';
+                    const canSwapPlayer=isPlayer&&!!automaticOpponent&&detailStatus==='selected'&&detailTarget==='opponent'&&!eco;
+                    const restoreLabel=isPlayer?'Use Turi':'Restore default opponent';
+                    return <label key={target}>
+                      <span>{label}<small>{detailHint(target)}</small></span>
+                      {detailStatus==='selected'&&detailTarget===target?
+                        <button type="button" className="tr-appearance-restore" aria-label={restoreLabel} onClick={resetDetailedAppearance}>{restoreLabel}</button> :
+                        <select aria-label={label} value="" onChange={e=>void (canSwapPlayer?choosePlayerInsteadOfAutomatic(e.currentTarget.value):chooseDetailedAppearance(e.currentTarget.value,target))}
+                          disabled={!canSwapPlayer&&(detailStatus!=='default'||availability!=='ready')}>
+                          <option value="" disabled>{canSwapPlayer?'Choose player (standard AI)':detailStatus==='loading'&&detailTarget===target?'Loading…':detailStatus!=='default'||availability==='used'?'Default':isPlayer?'Choose player':'Choose opponent'}</option>
+                          {(isPlayer?detailedOptions:opponentDetailedOptions).map(option=><option key={option.id} value={option.id}>{option.name}</option>)}
+                        </select>}
+                    </label>;
+                  })}
+                  {automaticRosterApplied && <p role="status">{automaticOpponent?`AI opponent: ${opponentDetailedOptions.find(option=>option.id===automaticOpponent)?.name || 'Randomly selected'} · this match`:'Standard AI opponent · one high-detail actor per court'}</p>}
+                </>
+              )}
               <label>
                 <span>
                   Coaching hints<small>Blue marks the bounce. Lime shows your aim.</small>
@@ -1540,7 +1609,7 @@ export default function TennisGame({
                 <input
                   type="checkbox"
                   checked={eco}
-                  onChange={(e) => setEco(e.target.checked)}
+                  onChange={(e) => { if(e.target.checked)resetDetailedAppearance();setEco(e.target.checked); }}
                 />
               </label>
               <label>
@@ -1731,3 +1800,5 @@ export default function TennisGame({
     </div>
   );
 }
+
+

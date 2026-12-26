@@ -68,7 +68,7 @@ export class LandscapeVisuals {
     const mapped=WORLD.waterAreas?.filter((area):area is typeof area & {id:string}=>
       'id' in area && typeof area.id==='string');
     this.lakes=new MappedLakes(mapped,blocked);this.group.add(this.lakes.group);
-    this.infrastructure=new InfrastructureLayer(loadTextures,blocked).useLandscapeMaterials(this.materials);
+    this.infrastructure=new InfrastructureLayer(loadTextures,blocked,true).useLandscapeMaterials(this.materials);
     this.lighting=new UrbanLighting(blocked);
     this.group.add(this.infrastructure.group,this.lighting.group);
     if(loadTextures){this.watercraft=new LanaWatercraft();this.group.add(this.watercraft.group);}

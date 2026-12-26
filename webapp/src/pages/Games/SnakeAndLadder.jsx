@@ -2,6 +2,7 @@ import { currencyLabel } from '../../utils/currencyDisplay.js';
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import coinConfetti from "../../utils/coinConfetti";
 import { snakeDiceReceiver } from '../../utils/snakeDiceReceiver';
+import { chooseSnakePhysicalLayout } from '../../../../lib/snakePhysicalLayoutCatalog.mjs';
 import { balanceLocalRoutes } from '../../utils/snakeRoutes.mjs';
 import { LUDO_DICE_PRESENTATION_MS, LUDO_DICE_TIMING } from '../../utils/ludoDiceMotion';
 import { SNAKE_DICE_PASS_MS } from '../../utils/snakeDicePass';
@@ -15,6 +16,7 @@ import {
 } from '../../components/SeatedGameHud';
 import { resolveSnakeRoll, SNAKE_FINAL_TILE } from "../../../../lib/snakeRules.js";
 import SnakeBoard3D from "../../components/SnakeBoard3D.jsx";
+import SnakeOpponentAppearanceControl from "../../components/SnakeOpponentAppearanceControl.jsx";
 import { AVATARS } from "../../components/AvatarPickerModal.jsx";
 import { FLAG_EMOJIS } from "../../utils/flagEmojis.js";
 import { getAvatarUrl, saveAvatar, loadAvatar, avatarToName } from "../../utils/avatarUtils.js";
@@ -938,6 +940,7 @@ function sanitizeJumpMaps(snakesInput = {}, laddersInput = {}, { maxSnakes = 8, 
   return { snakes, ladders };
 }
 
+const lastLocalLayoutByCount = new Map();
 function generateBoardLocal() {
   const boardSize = FINAL_TILE - 1;
   const snakeCount = 6 + Math.floor(Math.random() * 3);
@@ -981,8 +984,13 @@ function generateBoardLocal() {
   }
 
   balanceLocalRoutes(snakes, ladders);
-  const diceCells = generateDiceCellsLocal(snakes, ladders);
-  return { snakes, ladders, diceCells };
+  const snakeCountActual = Object.keys(snakes).length;
+  const ladderCountActual = Object.keys(ladders).length;
+  const countKey = snakeCountActual + ',' + ladderCountActual;
+  const layout = chooseSnakePhysicalLayout(snakeCountActual, ladderCountActual, 'local', Math.random, lastLocalLayoutByCount.get(countKey));
+  if (!layout) return { snakes, ladders, diceCells: generateDiceCellsLocal(snakes, ladders) };
+  lastLocalLayoutByCount.set(countKey, layout.visualLayoutId);
+  return { ...layout, diceCells: generateDiceCellsLocal(layout.snakes, layout.ladders) };
 }
 
 function normalizeDiceCells(cells = {}) {
@@ -1204,6 +1212,11 @@ export default function SnakeAndLadder() {
   const [waitingForPlayers, setWaitingForPlayers] = useState(false);
   const [playersNeeded, setPlayersNeeded] = useState(0);
   const [isMultiplayer, setIsMultiplayer] = useState(false);
+  const [opponentAppearanceStatus, setOpponentAppearanceStatus] = useState('unsupported');
+  const [opponentAppearanceCommand, setOpponentAppearanceCommand] = useState(null);
+  // One automatic attempt per mounted, supported board. The existing scene
+  // reservation remains authoritative and explicit restoration stays final.
+  const opponentAutoIssued = useRef(false);
   const [watchOnly, setWatchOnly] = useState(false);
   const [mpPlayers, setMpPlayers] = useState([]);
   // The server owns online turns. Presence updates can reorder or temporarily
@@ -2447,7 +2460,6 @@ export default function SnakeAndLadder() {
         updatePosition: (p) => setPos(p),
         setHighlight,
         setTrail,
-        moveSoundRef,
         hahaSoundRef,
         snakes,
         ladders,
@@ -2459,7 +2471,7 @@ export default function SnakeAndLadder() {
         muted,
         onStepSfx: () =>
           playLudoTokenStepSfx({
-            muted,
+            muted: isGameMuted(),
             volume: getGameVolume()
           }),
         FINAL_TILE,
@@ -2648,7 +2660,6 @@ export default function SnakeAndLadder() {
       },
       setHighlight,
       setTrail,
-      moveSoundRef,
       hahaSoundRef,
       snakes,
       ladders,
@@ -2659,6 +2670,7 @@ export default function SnakeAndLadder() {
       badLuckSoundRef,
       muted,
       FINAL_TILE,
+      onStepSfx: () => playLudoTokenStepSfx({ muted: isGameMuted(), volume: getGameVolume() }),
       playerIndex: index,
       currentPosition: current,
       stepDurationMs: 260,
@@ -2935,6 +2947,25 @@ export default function SnakeAndLadder() {
         }))
       ];
 
+  const opponentAppearanceAllowed = !isMultiplayer && !watchOnly && !waitingForPlayers && ai === 1 && players.length === 2;
+  const opponentAppearanceIdle = opponentAppearanceAllowed && currentTurn === 0 && !setupPhase && !gameOver &&
+    rollingIndex == null && !moving && !passingDie && !pendingExtraRoll && !playerAutoRolling;
+  useEffect(() => {
+    if (opponentAppearanceStatus === 'preparing') {
+      opponentAutoIssued.current = false;
+      return;
+    }
+    if (opponentAutoIssued.current || opponentAppearanceStatus !== 'ready' ||
+        !opponentAppearanceIdle || frameRateValue < 60 || typeof navigator === 'undefined') return;
+    const { deviceMemory, hardwareConcurrency, connection } = navigator;
+    // Unknown or constrained devices keep the classic opponent by default.
+    // The manual choice remains available with its original safeguards.
+    if (!(deviceMemory >= 8 && hardwareConcurrency >= 6) ||
+        connection?.saveData === true ||
+        (connection?.effectiveType && connection.effectiveType !== '4g')) return;
+    opponentAutoIssued.current = true;
+    setOpponentAppearanceCommand({action:'select'});
+  }, [opponentAppearanceStatus, opponentAppearanceIdle, frameRateValue]);
   const computedIndex = isMultiplayer
     ? mpPlayers.findIndex((p) => samePlayer(p.id, accountId))
     : 0;
@@ -3196,6 +3227,10 @@ export default function SnakeAndLadder() {
           slide={slideAnimation}
           onSlideComplete={handleSlideComplete}
           diceEvent={diceBoardEvent}
+          opponentAppearanceAllowed={opponentAppearanceAllowed}
+          opponentAppearanceIdle={opponentAppearanceIdle}
+          opponentAppearanceCommand={opponentAppearanceCommand}
+          onOpponentAppearanceStatus={setOpponentAppearanceStatus}
           appearance={resolvedAppearance}
           appearanceKey={appearanceKey}
           frameRate={frameRateValue}
@@ -3226,6 +3261,8 @@ export default function SnakeAndLadder() {
           setShowConfig(true);
         }}>
               <div className="mt-4 flex-1 space-y-3 touch-pan-y overscroll-contain">
+                <SnakeOpponentAppearanceControl allowed={opponentAppearanceAllowed} idle={opponentAppearanceIdle}
+                  status={opponentAppearanceStatus} onCommand={action=>setOpponentAppearanceCommand({action})} />
                 <div className="rounded-xl border border-white/10 bg-white/5 p-3">
                   <p className="text-[10px] uppercase tracking-[0.35em] text-white/70">Personalize Arena</p>
                   <p className="mt-1 text-[0.7rem] text-white/60">Table surfaces, tokens, and seating.</p>
@@ -3358,7 +3395,7 @@ export default function SnakeAndLadder() {
             const label = `${name}${index === myPlayerIndex ? ' (you)' : ''}, ${finished ? 'finished' : player.position > 0 ? `tile ${player.position} of ${FINAL_TILE}` : 'at start'}${index === visibleTurn ? ', current turn' : ''}${disconnected ? ', reconnecting' : ''}`;
             return { ...player, index, name: index === myPlayerIndex ? 'You' : name, label };
           })}
-          anchors={seatAnchors} localIndex={myPlayerIndex} turn={visibleTurn}
+          anchors={seatAnchors} localIndex={myPlayerIndex} turn={visibleTurn} localAvatarPlacement="bottom-left"
           timerPct={Math.max(0, Math.min(1, timeLeft / TURN_TIME))}
           onPlayer={index => setPlayerPopup({ ...players[index], index, name: getPlayerName(index) })}
         />
