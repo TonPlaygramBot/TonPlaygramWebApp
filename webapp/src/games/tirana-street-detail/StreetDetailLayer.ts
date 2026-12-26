@@ -7,6 +7,7 @@ import {UrbanSigns} from './UrbanSigns';
 import {JunctionNames} from './JunctionNames';
 import * as T from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
+import {streetTexturePng} from './streetTexturePng';
 import {buildFinishGltf,finishSVG,bicycleSVG,surfaceUV} from './finishAssets.mjs';
 import {cycleClearMount,ribbonExclusion,streetDetailProfile,type RoadDetails,type Decal,type Post} from './roadDetailCore.mjs';
 export type StreetDetailOptions={profile?:'fps'|'street'|'racing';textureSize?:1024|2048; stableParkSurfaces?:boolean; tabakeveArchFinish?:boolean; myslymCycleFinish?:boolean; useBasePaving?:boolean;track?:{points:readonly any[];width:number}};
@@ -166,7 +167,21 @@ function rasterize(svg:string):Promise<string>{
   return new Promise((resolve,reject)=>{const blob=new Blob([svg],{type:'image/svg+xml'}),url=URL.createObjectURL(blob),image=new Image();let done=false;
     const finish=(error?:unknown)=>{if(done)return;done=true;clearTimeout(timer);URL.revokeObjectURL(url);if(error)reject(error);};
     const timer=setTimeout(()=>finish(Error('Local material rasterisation timed out')),8000);
-    image.onload=()=>{if(done)return;try{const c=document.createElement('canvas');c.width=image.naturalWidth;c.height=image.naturalHeight;const ctx=c.getContext('2d');if(!ctx)throw Error('2D texture canvas unavailable');ctx.drawImage(image,0,0);const png=c.toDataURL('image/png');finish();resolve(png);}catch(e){finish(e);}};
+    image.onload=()=>{
+      if(done)return;
+      try {
+        const canvas=document.createElement('canvas');
+        canvas.width=image.naturalWidth;
+        canvas.height=image.naturalHeight;
+        const ctx=canvas.getContext('2d');
+        if(!ctx)throw Error('2D texture canvas unavailable');
+        ctx.drawImage(image,0,0);
+        // The canvas owns the pixels now. Release the SVG and its decode
+        // timeout before a busy renderer can delay the encoder callback.
+        finish();
+        resolve(streetTexturePng(canvas));
+      } catch (error) {finish(error);}
+    };
     image.onerror=()=>finish(Error('Local texture could not decode'));image.src=url;
   });
 }
