@@ -77,6 +77,7 @@ function shotRig(world = new THREE.Group()) {
     cue: { active: true }, ballsRef: ref([]), balls: [], allStopped: () => true,
     isPlayerTurn: true, remoteShotActive: false, previewingAiShot: false, aiCueViewActive: false,
     shootingRef: ref(false), cueStrokeStateRef: ref(null), pendingImpactRef: ref(null),
+    shotPreparationRef: ref(null), referencePlayers: null,
     powerRef: ref(0), replayPlaybackRef: ref(null), allowFullTableInHand: () => true,
     aiOpponentEnabled: false, chalkAssistEnabledRef: ref(false), activeChalkIndexRef: ref(null),
     aiShotCueViewRef: ref(false), aiCueViewBlendRef: ref(.5), aimDirRef: ref(new THREE.Vector2(0, 1)),
@@ -103,6 +104,7 @@ function shotRig(world = new THREE.Group()) {
     }
   };
   installClearTable(c);
+  c.isHumanReadyForShot = evaluate(variable('isHumanReadyForShot').init, c);
   c.setShootingState = evaluate(variable('setShootingState').init, c);
   c.fire = vm.runInNewContext(`(${release})`, c);
   c.resolve = evaluate(variable('resolveActiveHumanEyePose').init, c);

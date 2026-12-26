@@ -15,6 +15,7 @@ function block(start, end) {
   return source.slice(a, b);
 }
 const install = [
+  block('const aiSpectatorCamera = camera.clone()', 'const ensureOrbitFocus ='),
   block('const exitTopView = (immediate', 'topViewControlsRef.current = {'),
   block('const drag = { on: false', 'const attemptChalkPress ='),
   block('const attemptCueLiftPress =', 'const keyRot ='),

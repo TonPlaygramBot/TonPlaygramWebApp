@@ -77,10 +77,16 @@ const weave = {
   sparkleScale: 1.08, strayScale: 1.06
 };
 test('first-frame weave samples the full cloth at the same coordinates, including row-wise fallback', () => {
-  // Original 248a837 Table3D colour buffer at the same coordinates.
-  const original = new Uint8ClampedArray(128 * 128 * 4);
-  fillPoolCloth(original, 128, weave);
-  assert.equal(createHash('sha256').update(original).digest('hex'), '961d929b78625a5db6896615e1b82983c4b2193f17359a8589a3a64cc9460892');
+  // 1418f104 introduced periodic edge bands. Check the whole tile against
+  // that release and its untouched centre against the pre-blend generator.
+  const tile = new Uint8ClampedArray(128 * 128 * 4);
+  fillPoolCloth(tile, 128, weave);
+  const centre = tile.filter((_, i) => {
+    const x = Math.floor(i / 4) % 128, y = Math.floor(i / 512);
+    return x >= 36 && x < 92 && y >= 36 && y < 92;
+  });
+  assert.equal(createHash('sha256').update(tile).digest('hex'), '0dbe9df029d9cdb27d4421ce022d0a9cec6d4e410f86d4ce3575f771303c7176');
+  assert.equal(createHash('sha256').update(centre).digest('hex'), '693de30f80e69cca0124e04be8423146cb01e655c2e92e0852904c5b9af3093a');
   const preview = new Uint8ClampedArray(8 * 8 * 4);
   const complete = new Uint8ClampedArray(64 * 64 * 4);
   fillPoolCloth(preview, 8, weave, 8);

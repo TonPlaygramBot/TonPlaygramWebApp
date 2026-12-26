@@ -6,6 +6,14 @@ import samples from './turiJumpSamples.mjs';
 const clamp = value => MathUtils.clamp(value,0,1);
 const smooth = t => clamp(t)**2*(3-2*clamp(t));
 const stable = samples.land.frames.at(-1);
+const up=new Vector3(0,1,0);
+
+// Heel, ball and toe extrema from both the original Walk and the Royale
+// stride after leg IK. Indices only apply to the verified Hija mesh.
+const walkSupport={
+  left:[89842,89872,90147,90160,90163,90164,90539,90568,90569,90571,90572,90592,90594,90779,90781,90783,90800,90802,91144,91153,91350],
+  right:[67592,67620,68678,68923,69187,69188,69202,69205,69413,69414,69429,69432,69433,69602,69603,69631,69633,69634,69900,69902,69977]
+};
 
 // Lowest vertices of each Hija boot across the stationary scan, including
 // the transition from landing. Only used after the exact skin check below.
@@ -87,6 +95,7 @@ export class TuriJumpPresentation {
     this.goals=new Map(restFeet);
     this.offset=new Vector3();this.target=new Vector3();this.airStart=new Vector3();
     this.hinge=new Vector3();this.parent=new Quaternion();this.rotation=new Quaternion();
+    this.ankleStart=new Quaternion();this.toeStart=new Quaternion();
     this.lastStep=[];
     for(const side of this.goals.keys())for(const part of ['upleg','leg','foot']){
       const joint=bones.get(side+part);
@@ -132,6 +141,47 @@ export class TuriJumpPresentation {
       toe.quaternion.slerp(neutral,weight);
     }
   }
+  bootDepth(indices,floor){
+    let min=Infinity;
+    for(const i of indices){
+      this.bootMesh.getVertexPosition(i,this.bootPoint).applyMatrix4(this.bootMesh.matrixWorld);
+      min=Math.min(min,this.bootPoint.y);
+    }
+    return floor+.001-min;
+  }
+  walkFeet(floor,weight){
+    if(!this.bootMesh||weight<=0)return;
+    this.pose.root.updateMatrixWorld(true);
+    for(const {side,foot,toe,neutral} of this.toes){
+      const sole=this.pose.soles.get(side);
+      if(!sole||foot.getWorldPosition(this.target).y-floor>.31)continue;
+      let depth=this.bootDepth(walkSupport[side],floor);
+      if(!(depth>0))continue;
+      // Tilt the sole normal towards world up without twisting the boot
+      // or moving the ankle, knee or hip from the authored stride.
+      const current=foot.getWorldQuaternion(this.parent);
+      this.hinge.copy(up).applyQuaternion(this.rotation.copy(sole).invert().premultiply(current));
+      const level=this.rotation.setFromUnitVectors(this.hinge,up).multiply(current);
+      level.premultiply(foot.parent.getWorldQuaternion(this.parent).invert());
+      this.ankleStart.copy(foot.quaternion);
+      this.toeStart.copy(toe.quaternion);
+      // Find just enough rotation to clear the ground. The lowest vertex
+      // changes as the toe unrolls, so recheck the skin at each trial.
+      let low=0,high=1,clearance=0;
+      for(let i=0;i<5;i++){
+        const mid=(low+high)*.5;
+        foot.quaternion.slerpQuaternions(this.ankleStart,level,mid);
+        toe.quaternion.slerpQuaternions(this.toeStart,neutral,mid);
+        foot.updateWorldMatrix(false,true);
+        const d=this.bootDepth(walkSupport[side],floor);
+        if(d>0){low=mid;depth=d;}
+        else {high=mid;clearance=-d;}
+      }
+      const blend=weight*MathUtils.lerp(low,high,depth/(depth+clearance));
+      foot.quaternion.slerpQuaternions(this.ankleStart,level,blend);
+      toe.quaternion.slerpQuaternions(this.toeStart,neutral,blend);
+    }
+  }
   settleFeet(floor,weight){
     if(!this.bootMesh||weight<=0)return;
     // Relax the toe curl as the Idle clip takes over. Measure each sole
@@ -140,12 +190,7 @@ export class TuriJumpPresentation {
     const root=this.pose.root;
     root.updateMatrixWorld(true);
     for(const {side,foot} of this.toes){
-      let sole=Infinity;
-      for(const i of idleSupport[side]){
-        this.bootMesh.getVertexPosition(i,this.bootPoint).applyMatrix4(this.bootMesh.matrixWorld);
-        sole=Math.min(sole,this.bootPoint.y);
-      }
-      const lift=weight*MathUtils.clamp(floor+.001-sole,-.006,.016);
+      const lift=weight*MathUtils.clamp(this.bootDepth(idleSupport[side],floor),-.006,.016);
       if(Math.abs(lift)<1e-6||!Number.isFinite(lift))continue;
       // Keep the horizontal contact, boot angle and live knee direction.
       // The root, hips and camera remain on the original clip.
@@ -156,9 +201,10 @@ export class TuriJumpPresentation {
       }
     }
   }
-  rememberStride(floor,speed,idleWeight){
+  rememberStride(floor,speed,idleWeight,walkWeight){
     if(Number.isFinite(floor)&&speed>3.1)this.rollFeet(floor,speed);
     else if(Number.isFinite(floor)&&idleWeight>0)this.settleFeet(floor,MathUtils.smoothstep(idleWeight,.35,1));
+    if(Number.isFinite(floor)&&walkWeight>0)this.walkFeet(floor,walkWeight);
     for(const {joint,previous} of this.lastStep)previous.copy(joint.quaternion);
     this.approach=this.pose.leadingFoot();
   }
@@ -169,13 +215,15 @@ export class TuriJumpPresentation {
       .applyQuaternion(bone.parent.getWorldQuaternion(this.parent).invert());
     bone.quaternion.premultiply(this.rotation.setFromAxisAngle(this.hinge,angle)).normalize();
   }
-  update(enabled,grounded,vy,dt,speed=0,standingY,idleWeight=0){
+  update(enabled,grounded,vy,dt,speed=0,standingY,idleWeight=0,walking=false){
     if(!enabled){this.clock.reset();return;}
     if(!grounded&&!this.clock.air)this.lead=this.approach;
     const motion=this.clock.update(grounded,vy,dt,speed);
     if(this.goals.size!==2||this.lastStep.length!==6)return;
     if(!motion){
-      if(grounded)this.rememberStride(standingY,speed,idleWeight);
+      // Depth is measured on the already blended stride. Scaling it by the
+      // Walk clip weight again would let the toe sink through a stop.
+      if(grounded)this.rememberStride(standingY,speed,idleWeight,walking?1:0);
       return;
     }
     if(!grounded&&motion.weight<1){
@@ -247,6 +295,9 @@ export class TuriJumpPresentation {
       this.absorb('spine',1.2*drop);
       this.absorb('neck',-.78*drop);
     }
-    if(grounded)this.rememberStride(standingY,speed,idleWeight*smooth((motion.time-.8)/.12));
+    if(grounded){
+      const release=smooth((motion.time-.8)/.12);
+      this.rememberStride(standingY,speed,idleWeight*release,walking?release:0);
+    }
   }
 }

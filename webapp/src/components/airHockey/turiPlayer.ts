@@ -25,6 +25,10 @@ export class AirHockeyPlayer {
   private readonly leftNormal = new THREE.Vector3(0, 1, 0);
   private readonly ankles = new Map<THREE.Bone, THREE.Quaternion>();
   private readonly parentRotation = new THREE.Quaternion();
+  private readonly neckBind = new THREE.Quaternion();
+  private readonly gaze = new THREE.Euler(0, 0, 0, 'YXZ');
+  private tracking = false;
+  private minPitch = 0;
   private readonly unit: number;
   private readonly releaseMaterials: () => void;
   private readonly rail: number;
@@ -35,12 +39,12 @@ export class AirHockeyPlayer {
   private disposed = false;
 
   constructor(readonly model: THREE.Object3D, private readonly dimensions: RinkDimensions,
-    maxAnisotropy = 4, rival = false, mapped?: Map<string, THREE.Bone>) {
+    maxAnisotropy = 4, rival?: string, mapped?: Map<string, THREE.Bone>) {
     this.side = rival ? -1 : 1;
     this.along.z = -this.side;
     this.root = normalizePlayableHuman(model, rival ? 1.76 : 1.78);
-    this.root.name = rival ? 'air-hockey-athletic-opponent' : 'air-hockey-turi-player';
-    this.root.userData.characterId = rival ? 'neutral-detail-athletic-v1' : 'turi';
+    this.root.name = rival ? 'air-hockey-' + rival + '-opponent' : 'air-hockey-turi-player';
+    this.root.userData.characterId = rival ?? 'turi';
     this.unit = dimensions.width / 1.2;
     this.rail = (dimensions.outerLength ?? dimensions.length) / 2;
     this.root.scale.setScalar(this.unit);
@@ -49,6 +53,8 @@ export class AirHockeyPlayer {
       this.side * (this.rail + (rival ? .01 : .083) * this.unit));
     this.root.updateMatrixWorld(true);
     this.bones = mapped ?? humanoidBones(this.root);
+    this.bones.get('neck')?.getWorldQuaternion(this.neckBind);
+    this.neckBind.premultiply(this.root.quaternion.clone().invert());
     for (const bone of this.bones.values()) this.rests.set(bone, {
       position: bone.position.clone(), quaternion: bone.quaternion.clone()
     });
@@ -98,6 +104,7 @@ export class AirHockeyPlayer {
       hips.position.copy(hips.parent.worldToLocal(this.hip));
     }
     const flex = .67 + .805 * reach;
+    this.minPitch = Math.max(.34, flex - .78);
     hips?.rotateX(flex * .68);
     this.bones.get('spine')?.rotateX(flex * .22);
     this.bones.get('spine1')?.rotateX(flex * .10);
@@ -134,6 +141,25 @@ export class AirHockeyPlayer {
       }
     }
     this.root.updateMatrixWorld(true);
+  }
+
+  // Follow the puck even when the mallet stops. Update only the neck
+  // branch and preserve each skin's measured bind orientation and head roll.
+  followPuck(puck: THREE.Vector3, elapsedMs = 0) {
+    const neck = this.bones.get('neck');
+    if (!neck?.parent || this.disposed) return;
+    const delta = neck.getWorldPosition(this.target).sub(puck);
+    const forward = Math.max(this.unit * .18, this.side * delta.z);
+    const yaw = THREE.MathUtils.clamp(Math.atan2(this.side * delta.x, forward), -.68, .68);
+    const pitch = THREE.MathUtils.clamp(Math.atan2(delta.y, Math.hypot(delta.x, forward)), this.minPitch, 1.08);
+    const blend = this.tracking ? 1 - Math.exp(-elapsedMs / 95) : 1;
+    this.tracking = true;
+    this.gaze.x += (pitch - this.gaze.x) * blend;
+    this.gaze.y += (yaw - this.gaze.y) * blend;
+    const inverse = neck.parent.getWorldQuaternion(this.parentRotation).invert();
+    neck.quaternion.setFromEuler(this.gaze).multiply(this.neckBind)
+      .premultiply(this.root.quaternion).premultiply(inverse);
+    neck.updateWorldMatrix(false, true);
   }
 
   dispose() {

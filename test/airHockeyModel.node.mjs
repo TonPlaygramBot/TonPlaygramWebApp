@@ -77,9 +77,17 @@ test('all four corners rebound; no invisible pool pockets reset a rally', () => 
 test('only a puck that fits completely through an end goal scores', () => {
   for (const sign of [-1, 1]) {
     assert.equal(resolveAirHockeyRails({ x: 0, z: sign * field.h / 2 }, { x: 0, z: sign * 5 }, field, radius), sign < 0 ? 'north-goal' : 'south-goal');
-    const point = { x: field.goalW / 2 - radius + .01, z: sign * field.h / 2 }, velocity = { x: 0, z: sign * 5 };
-    assert.equal(resolveAirHockeyRails(point, velocity, field, radius), 'rail');
-    assert.equal(velocity.z, -sign * 5);
+    // The goal collar has a distinct sound cue but the same rebound as
+    // the rail. Check both edges of the real fitted opening at both ends.
+    for (const side of [-1, 1]) {
+      for (const [offset, cue] of [[-radius + .01, 'post'], [radius, 'rail']]) {
+        const x = side * (field.goalW / 2 + offset);
+        const point = { x, z: sign * field.h / 2 }, velocity = { x: 0, z: sign * 5 };
+        assert.equal(resolveAirHockeyRails(point, velocity, field, radius), cue);
+        assert.deepEqual(velocity, { x: 0, z: -sign * 5 });
+        assert.deepEqual(point, { x, z: sign * (field.h / 2 - radius) });
+      }
+    }
   }
 });
 test('midfield motion is not changed by a rail check', () => {

@@ -4,7 +4,7 @@ import { TURI_MODEL_URL } from '../../../config/playerCharacter.js';
 import { BILLIARDS_REFERENCE_HEIGHT, addTuriBilliardsEyeSockets } from './poolRoyalTuri.ts';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import {
-  CFG, HUMAN_URL, createCue, createReferenceHuman,
+  CFG, followIdleBall, HUMAN_URL, createCue, createReferenceHuman,
   cuePoseFromGrip, setCuePose, updateHumanPose,
   type HumanRig, type ShotState
 } from './poolRoyalReferenceHuman.ts';
@@ -58,6 +58,7 @@ type Player = {
   state: ShotState;
   shotBall: THREE.Vector3;
   shotAim: THREE.Vector3;
+  gaze: THREE.Vector2;
   headMeshes: THREE.Object3D[];
   firstPerson?: PoolRoyalFirstPerson;
   reachEquipment?: CueReachEquipment;
@@ -263,7 +264,7 @@ export class PoolRoyalHumanPlayers {
         if (cue) this.group.add(cue.group);
         if (reachEquipment) this.group.add(reachEquipment.group);
         this.players.push({ seat, human, cue, initialized: false, state: 'idle',
-          shotBall: new THREE.Vector3(), shotAim: new THREE.Vector3(), headMeshes, firstPerson, reachEquipment, feet, planted: true, handClear: true });
+          gaze: new THREE.Vector2(), shotBall: new THREE.Vector3(), shotAim: new THREE.Vector3(), headMeshes, firstPerson, reachEquipment, feet, planted: true, handClear: true });
       }
       if (this.cueAppearance) this.setCueAppearance(this.cueAppearance.body, this.cueAppearance.tip, this.cueAppearance.butt);
       return true;
@@ -390,7 +391,9 @@ export class PoolRoyalHumanPlayers {
         if (this.options.realisticMovement) player.movement = createPoolRoyalMovement(rootTarget, yaw);
       }
       // A moving ball must not drag the standing shooter around the perimeter.
-      if (player.movement && active && state === 'idle') rootTarget.copy(player.movement.root);
+      if (active && state === "idle" && (player.movement || this.options.liveEquipment)) {
+        rootTarget.copy(player.movement?.root ?? human.root.position);
+      }
       const motion = player.movement ? advancePoolRoyalMovement(player.movement, rootTarget, yaw,
         tableW, tableL, dt, human.poseT, state === 'striking') : undefined;
       if (player.movement && state === 'dragging' && !player.movement.settled) state = 'idle';
@@ -532,6 +535,7 @@ export class PoolRoyalHumanPlayers {
         const wrist = (rearGrip ?? idleRight).clone().sub(CFG.rightHandCueSocketLocal.clone().applyQuaternion(wristRotation));
         settlePoolRoyalRearGrip(human, wrist, aim);
       }
+      if (this.options.liveEquipment) followIdleBall(human, ball, player.gaze, dt, state === "idle");
       this.group.add(human.modelRoot);
       if (player.cue) {
         setCuePose(player.cue, back, tip);

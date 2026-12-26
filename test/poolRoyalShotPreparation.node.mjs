@@ -202,3 +202,18 @@ for (const [label, players] of [
     assert.deepEqual(game.preparationStates, [false]);
   });
 }
+
+test('a stalled stance cannot postpone a confirmed local shot indefinitely', () => {
+  const game = harness();
+  const before = performance.now();
+  assert.equal(game.request(0.6), true);
+  const request = game.scope.shotPreparationRef.current;
+  assert.ok(request.deadline >= before + 650);
+  assert.ok(request.deadline <= performance.now() + 650);
+  request.deadline = 0;
+  game.process();
+  game.process();
+  assert.equal(game.fireCalls.length, 1);
+  assert.equal(game.fireCalls[0].power, 0.6);
+  assert.equal(game.scope.shotPreparationRef.current, null);
+});

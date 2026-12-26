@@ -381,3 +381,29 @@ test('Turi supports the actual Snooker shaft on the cloth at different elevation
     players.dispose();
   }
 });
+
+test('live shooters track a rolling white with their heads without chasing it across the table', async () => {
+  const model = await loadPoseModel();
+  for (const game of ['snooker', 'pool']) {
+    const players = new PoolRoyalHumanPlayers(new THREE.Group(), {
+      ...options, model, liveEquipment: game, realisticMovement: game === 'pool'
+    });
+    assert.equal(await players.ready, true);
+    players.update(1/30, frame);
+    const shooter = players.players[0];
+    const start = shooter.human.root.position.clone();
+    const looks = [];
+    for (const side of [-1, 1]) {
+      const rolling = { ...frame, state: 'idle', cueBall: new THREE.Vector3(8*side,4.3,6) };
+      for (let i = 0; i < 45; ++i) players.update(1/30, rolling);
+      assert.ok(shooter.human.root.position.distanceTo(start) < 1e-6);
+      assert.ok(Math.abs(shooter.gaze.x) <= 0.52 && Math.abs(shooter.gaze.y) <= 0.26);
+      assert.ok(shooter.gaze.x * side < 0);
+      looks.push(shooter.human.bones.head.quaternion.clone());
+    }
+    assert.ok(looks[0].angleTo(looks[1]) > 0.08);
+    players.update(1/30, { ...frame, state: 'striking' });
+    assert.equal(shooter.gaze.length(), 0);
+    players.dispose();
+  }
+});

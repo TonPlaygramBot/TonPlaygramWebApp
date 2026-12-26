@@ -12,6 +12,8 @@ export function addTuriBilliardsEyeSockets(human: HumanRig) {
   const head = human.bones.head;
   if (!head || !human.model || human.model.getObjectByName('LeftEye')) return;
   human.modelRoot.updateMatrixWorld(true);
+  const toHead = head.matrixWorld.clone().invert();
+  const vertex = new THREE.Vector3();
   const headBones = new Set<THREE.Object3D>();
   head.traverse(bone => headBones.add(bone));
   const bounds = new THREE.Box3();
@@ -23,8 +25,8 @@ export function addTuriBilliardsEyeSockets(human: HumanRig) {
       let weight = 0;
       for (let j = 0; j < 4; j++)
         if (headBones.has(mesh.skeleton.bones[skinIndex.getComponent(i, j)])) weight += skinWeight.getComponent(i, j);
-      if (weight > 0.8) bounds.expandByPoint(head.worldToLocal(
-        mesh.getVertexPosition(i, new THREE.Vector3()).applyMatrix4(mesh.matrixWorld)));
+      if (weight > 0.8) bounds.expandByPoint(
+        mesh.getVertexPosition(i, vertex).applyMatrix4(mesh.matrixWorld).applyMatrix4(toHead));
     }
   });
   if (bounds.isEmpty()) throw new Error('Turi head skin is missing; eye view cannot be fitted.');
