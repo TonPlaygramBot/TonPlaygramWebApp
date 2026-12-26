@@ -31,3 +31,30 @@ test('warm and live loaders share one cold network request, and warm reuse start
 test('optional warmup failure resolves false and does not block core error handling', async () => {
   assert.equal(await warmSoloCity({load:()=>{throw Error('synthetic network unavailable');}}),false);
 });
+
+test('slow startup still reuses the warmed city and restores the normal cache lifetime on play', async () => {
+  const bytes = new ArrayBuffer(20), header = new DataView(bytes);
+  header.setUint32(0,0x46546c67,true);header.setUint32(4,2,true);header.setUint32(8,20,true);
+  let count=0, time=0;
+  const cache=createCityAssetByteCache({now:()=>time,fetcher:async()=>{
+    count++;
+    return {ok:true,arrayBuffer:async()=>bytes};
+  }});
+  const play=()=>cache.load(SOLO_CITY_PATH,{priority:true});
+  assert.equal(await warmSoloCity({load:cache.load}),true);
+  time=146000;
+  await play();
+  assert.equal(count,1);
+  time+=89000;
+  await play();
+  assert.equal(count,1);
+  time+=2000;
+  await play();
+  assert.equal(count,2);
+  cache.clear();
+  await warmSoloCity({load:cache.load});
+  time+=181000;
+  await play();
+  assert.equal(count,4);
+  cache.clear();
+});
