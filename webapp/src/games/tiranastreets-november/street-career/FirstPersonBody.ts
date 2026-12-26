@@ -622,7 +622,9 @@ export class FirstPersonBody {
     }
     const landingFloor=plant && !firstPerson && unarmed && !b.guard && !b.aim && !b.resting &&
       crouchBlend<.001 && !p.arrest && replayImpactAge===undefined ? b.y : undefined;
-    this.turiJump?.update(useAuthoredJump,b.grounded,b.vy,dt,travelSpeed,landingFloor);
+    const idleContact=landingFloor!==undefined && !moving && actor.idle?.enabled &&
+      actor.idle.isScheduled() ? actor.idle.getEffectiveWeight() : 0;
+    this.turiJump?.update(useAuthoredJump,b.grounded,b.vy,dt,travelSpeed,landingFloor,idleContact);
     const traversal=royale&&!!this.turiLookImpact&&!car&&!craft&&!down&&!seated&&p.health>0&&(!!glide||b.interaction==='free')&&!b.action;
     const landing=this.royaleLanding.sample({enabled:traversal,time,dt,grounded:b.grounded,gliding:!!glide,landUntil:b.landUntil});
     const athletic=this.royaleAthletic.sample({enabled:traversal,time,grounded:b.grounded,
