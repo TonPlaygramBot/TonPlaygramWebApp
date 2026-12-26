@@ -25,8 +25,11 @@ export class TuriLookImpact {
     this.posture=createTuriPosture(root);
     this.neck=bones.get('neck');
     this.head=bones.get('head');
+    this.front=bones.get('headfront');
     this.chest=bones.get('spine2')||bones.get('spine1');
     this.look=0;
+    this.pitch=0;
+    this.pitchAxis=new Vector3();
     this.rootBasis=new Quaternion();
     this.inverseParent=new Quaternion();
     this.offset=new Quaternion();
@@ -47,7 +50,22 @@ export class TuriLookImpact {
     bone.quaternion.premultiply(this.offset.setFromAxisAngle(this.axis,angle));
   }
 
-  update({enabled,glanceOnly=false,bodyYaw,lookYaw,time,lastDamage,dt,gesture,
+  tilt() {
+    // The idle clip looks over either shoulder. Pitch across the face's
+    // actual lateral axis so looking up during that scan never rolls the head.
+    this.head.getWorldQuaternion(this.offset);
+    const front=this.pitchAxis.copy(this.front.position).applyQuaternion(this.offset)
+      .applyQuaternion(this.inverseParent.copy(this.rootBasis).invert()).normalize();
+    const level=Math.hypot(front.x,front.z);
+    if(level<1e-5)return;
+    const elevation=Math.atan2(front.y,level);
+    const amount=MathUtils.clamp(this.pitch,Math.min(0,-.56-elevation),Math.max(0,.52-elevation));
+    this.pitchAxis.set(-front.z/level,0,front.x/level);
+    this.add(this.neck,this.pitchAxis,amount*.34);
+    this.add(this.head,this.pitchAxis,amount*.66);
+  }
+
+  update({enabled,glanceOnly=false,bodyYaw,lookYaw,lookPitch,time,lastDamage,dt,gesture,
           health,onFoot,groundY,replayImpactAge}) {
     if(Number.isFinite(health)){
       const previous=time<this.time ? undefined : this.health;
@@ -58,7 +76,7 @@ export class TuriLookImpact {
       }
       this.time=time;
       if(health<=0){
-        this.look=0;
+        this.look=this.pitch=0;
         if(onFoot){
           // A paused result may be the only frame the player ever sees.
           // Replay uses the recorded tail even while simulation time stops.
@@ -78,9 +96,12 @@ export class TuriLookImpact {
         this.hitAt=time;
       }
     }
-    if(!enabled || !this.head) { this.look=0; return; }
+    if(!enabled || !this.head) { this.look=this.pitch=0; return; }
     const delta=lookYaw-bodyYaw;
-    const requested=Number.isFinite(delta)?Math.atan2(Math.sin(delta),Math.cos(delta)):0;
+    let requested=Number.isFinite(delta)?Math.atan2(Math.sin(delta),Math.cos(delta)):0;
+    // A backward stride can straddle the ±π seam for several frames.
+    // Keep the chosen shoulder until the view moves clearly past it.
+    if(Math.abs(requested)>Math.PI-.18 && requested*this.look<0)requested=-requested;
     const elapsed=MathUtils.clamp(Number.isFinite(dt)?dt:0,0,.1);
     const hitAt=Math.max(this.hitAt,lastDamage??-Infinity);
     const age=hitAt>this.recoveredAt ? time-hitAt : Infinity;
@@ -102,7 +123,11 @@ export class TuriLookImpact {
     const follow=(gesture?.right?1:-1)*accent;
     const target=MathUtils.clamp(requested,-LOOK_LIMIT,LOOK_LIMIT)*(1-.38*impact-.24*accent);
     this.look=MathUtils.damp(this.look,target,17,elapsed);
-    if(Math.max(Math.abs(this.look),impact,accent,recovery)<1e-5) {
+    if(this.front?.parent===this.head && this.neck && !glanceOnly && Number.isFinite(lookPitch)){
+      const tilt=.32*Math.tanh(lookPitch*1.65)*(1-.65*impact-.5*recovery);
+      this.pitch=MathUtils.damp(this.pitch,tilt,11,elapsed);
+    }else this.pitch=0;
+    if(Math.max(Math.abs(this.look),Math.abs(this.pitch),impact,accent,recovery)<1e-5) {
       this.posture?.settleNeck();
       return;
     }
@@ -115,5 +140,6 @@ export class TuriLookImpact {
     this.add(this.head,Y,this.look*(1-chestWeight-neckWeight)-.06*follow);
     this.add(this.head,X,.115*impact+.08*recovery);
     this.posture?.settleNeck();
+    if(Math.abs(this.pitch)>1e-5)this.tilt();
   }
 }

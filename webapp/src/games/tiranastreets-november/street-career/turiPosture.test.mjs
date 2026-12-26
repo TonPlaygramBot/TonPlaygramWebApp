@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readFile} from 'node:fs/promises';
-import {AnimationMixer,Bone,MeshStandardMaterial,Quaternion,Vector3} from 'three';
+import {AnimationMixer,Bone,Group,MeshStandardMaterial,Quaternion,Vector3} from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 import {clone} from 'three/addons/utils/SkeletonUtils.js';
@@ -28,6 +28,31 @@ const skull=body=>twist(body.head.quaternion.clone().multiply(body.headRestInver
 const chest=body=>twist(body.chest.getWorldQuaternion(new Quaternion()).multiply(body.chestRestInverse));
 const turns=body=>twist(body.neckRestInverse.clone().multiply(body.neck.quaternion)
   .multiply(body.head.quaternion).multiply(body.headRestInverse));
+
+test('a backward stride holds one shoulder across the yaw seam and releases the gaze on a cut',()=>{
+  for(const sign of [-1,1])for(const hz of [30,60,120]){
+    const root=new Group(),neck=new Bone(),head=new Bone(),front=new Bone();
+    root.add(neck);neck.add(head);head.add(front);
+    front.position.z=.12;
+    const look=new TuriLookImpact(root,new Map([['neck',neck],['head',head],['headfront',front]]));
+    const sample=(yaw,enabled=true)=>{
+      head.quaternion.identity();neck.quaternion.identity();
+      look.update({enabled,bodyYaw:0,lookYaw:yaw,lookPitch:1.3,time:1,dt:1/hz,lastDamage:-10});
+      const forward=world(front).sub(world(head)).normalize();
+      return {yaw:Math.atan2(forward.x,forward.z),pitch:Math.asin(forward.y)};
+    };
+    for(let i=0;i<hz;i++){
+      const frame=sample(sign*(Math.PI+(i%2?.02:-.02)));
+      if(i>hz/2){
+        assert.ok(frame.yaw*sign>.91);
+        assert.ok(frame.pitch>.30&&frame.pitch<.32);
+      }
+    }
+    for(let i=0;i<hz/2;i++)sample(-2.6*sign);
+    assert.ok(sample(-2.6*sign).yaw*sign<-.91);
+    assert.deepEqual(sample(0,false),{yaw:0,pitch:0});
+  }
+});
 
 for(const file of ['turi-b-hija-c99d2b79','turi'])test(file+' maps the actual skeleton and eases the extreme Idle scan',async()=>{
   const {scene,animations}=await player(file);
