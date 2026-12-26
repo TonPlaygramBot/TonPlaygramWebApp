@@ -39,8 +39,13 @@ const tangentResponse = ShaderChunk.normal_fragment_maps.replace(
     // The weathered concrete diffuse already contains very dark cracks.
     // Lift only those pits towards the mean mineral tone, preserving the
     // original lighting, edge tint and projected window contact shadows.
-    float fill = mix(soloScan.w * closeWall, .87, stone);
-    float lift = clamp(soloScan.y / max(.06, scanLuminance) - 1., -.24 * stone, 2. + 2. * stone);
+    // A concrete scan includes shadows from the capture. Roll off that
+    // darkest tail so broad faces do not repeat black cavities under the
+    // current sun. Keep raised profiles, caps and other finishes unchanged.
+    float cavity = (1. - smoothstep(.045, .21, scanLuminance)) * closeWall * soloScan.w;
+    mapN.xy *= 1. - .76 * cavity;
+    float fill = mix(soloScan.w * closeWall + .72 * cavity, .87, stone);
+    float lift = clamp(soloScan.y / max(.06, scanLuminance) - 1., -.24 * stone, 2. + 2. * stone + 4. * cavity);
     diffuseColor.rgb *= 1. + fill * lift;
     float accent = (grain * .85 - pore * .12) * (1. - 2. * soloScan.w * closeWall);
     diffuseColor.rgb *= 1. + closeWall * (accent * (1. - stone) - .14 * footing - .24 * contact);

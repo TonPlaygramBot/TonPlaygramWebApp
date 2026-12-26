@@ -144,9 +144,24 @@ vec4 tiranaPane(vec2 uvPane, vec2 pixel, float style, float seed, vec3 glassBase
   float draw = fract(seed*.28125);
   float curtain = 0.;
   if (!slim && draw > .26) {
+    #if defined(TIRANA_STREET_GLASS) && defined(TIRANA_REFLECT_SKY)
+    // The folds are on the recessed track. Give each side a slightly
+    // different gather and let the weave disappear before it aliases.
+    float pleat = (room.x-.5) * (10.+3.*draw) * (.91+.09*room.y);
+    float weave = fract(pleat);
+    float crest = smoothstep(.04,.39,weave) * (1.-smoothstep(.4,.98,weave));
+    float folds = .75 + (crest-.5)*.71*(1.-smoothstep(.012,.052,aa));
+    #else
     float folds = .75 + (abs(fract(room.x*12.)-.5)-.25)*(1.-smoothstep(.02,.07,aa));
+    #endif
     float fabric = .5-abs(room.x-.5+.083*(draw-.5));
     curtain = 1.-smoothstep(.17-aa,.17+aa,fabric + .065*room.y - .13*draw);
+    #if defined(TIRANA_STREET_GLASS) && defined(TIRANA_REFLECT_SKY)
+    // Filter the inner hem separately so it does not turn into stripes
+    // on the background LOD.
+    float hem = smoothstep(.015,.083,fabric + .065*room.y - .13*draw);
+    folds *= 1.-.28*nearby*hem;
+    #endif
     tint = mix(tint, vec3(.312,.274,.213)*folds,curtain*.67);
   }
   // Short privacy curtain on selected lower panes. Its rod, hem and
@@ -189,6 +204,20 @@ vec4 tiranaPane(vec2 uvPane, vec2 pixel, float style, float seed, vec3 glassBase
   tint *= contact*(.53 + .47*smoothstep(.045,.175,min(edge.x,1.-uvPane.y)));
   framePaint *= .64+.36*smoothstep(.004,.038,gap);
   framePaint *= 1.+.31*(1.-smoothstep(.0,rim,uvPane.y));
+  #if defined(TIRANA_STREET_GLASS) && defined(TIRANA_REFLECT_SKY) && !defined(FLAT_SHADED)
+    // Recessed rubber seal at the boundary between sash and glass.
+    // Resolve it analytically using the same pixel footprint as the frame.
+    float trim = (1.-smoothstep(.011,.038,aa)) * float(!paneEconomy);
+    if (trim > .001) {
+      float joint = min(gap-rim,crossbar-.018);
+      float seal = 1.-smoothstep(.001,.008+aa,abs(joint));
+      float bevel = smoothstep(-.022-aa,-.012+aa,joint) * (1.-smoothstep(-.012,-.003+aa,joint));
+      float upper = step(.5,uvPane.y);
+      float highlight = mix(.29,-.27,upper)*bevel*(1.-tiranaGlassWeather.y);
+      framePaint *= 1.+trim*(highlight-.78*seal);
+      tint *= 1.-trim*.5*seal;
+    }
+  #endif
   return vec4(mix(framePaint,tint,openGlass),openGlass*exposed*(1.-shade)*(1.-.46*curtain)*contact);
 }
 `;
@@ -203,7 +232,7 @@ export function installUpperGlass(material: MeshStandardMaterial, lightUpperOnly
   if (lightUpperOnly) material.userData.environmentWindow = true;
   const modeledGlass = material.userData.tiranaStreetGlass === true;
   const previous = material.onBeforeCompile, key = material.customProgramCacheKey();
-  material.customProgramCacheKey = () => key + (modeledGlass ? ':tirana-upper-glass-v9:' : ':tirana-upper-glass-v8:') + lightUpperOnly + ':' + modeledGlass + (modeledGlass ? streetSkyKey(streetGlassWeatherUniform(material)) : '');
+  material.customProgramCacheKey = () => key + (modeledGlass ? ':tirana-upper-glass-v10:' : ':tirana-upper-glass-v8:') + lightUpperOnly + ':' + modeledGlass + (modeledGlass ? streetSkyKey(streetGlassWeatherUniform(material)) : '');
   material.onBeforeCompile = (shader, renderer) => {
     previous.call(material, shader, renderer);
     if(modeledGlass){
