@@ -564,7 +564,11 @@ export class PoolRoyalHumanPlayers {
         const end = support?.extensionRear
           ? this.toReference(support.extensionRear)
           : back.clone().addScaledVector(axis, -extension);
-        const hold = end.addScaledVector(axis, Math.min(length * .26, .3 * CFG.humanScale));
+        // Move the hand toward the butt when the Pool cue climbs over
+        // the rail. Otherwise the wrist folds up against the shoulder.
+        const lift = this.options.liveEquipment === 'pool'
+          ? THREE.MathUtils.smoothstep(slope, .07, .22) : 0;
+        const hold = end.addScaledVector(axis, Math.min(length * .26, (.3 - .08 * lift) * CFG.humanScale));
         // Same rear cylinder radius as createPoolRoyalCue, scaled to
         // the host ball. The tip radius is smaller than the handle.
         const shaftRadius = (frame.cueBall.y - this.options.clothY) * (.025 / .0525) / this.referenceScale;

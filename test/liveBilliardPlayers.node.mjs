@@ -37,6 +37,33 @@ test('an obstructed local Pool sightline clears the head and raised butt without
   }
 });
 
+test('near-rail portrait aim also clears the shooting elbow with the head off-axis', () => {
+  // In the captured frame the head cleared the white but the raised
+  // elbow covered it. Preserve that same screen-space touch ray.
+  const ball = new THREE.Vector3(-1.0484, 1.8976, -16.6485);
+  const camera = new THREE.PerspectiveCamera(66, 390 / 844, .04, 4000);
+  camera.position.set(-1.791568, 13.706268, -33.900247);
+  camera.lookAt(camera.position.clone().add(new THREE.Vector3(.034241, -.60582, .794864)));
+  camera.updateMatrixWorld(true);
+  const pixel = ball.clone().project(camera);
+  const eye = new THREE.Vector3(1.99, 8.7, -29.4);
+  const rear = new THREE.Vector3(-1.89, 6.663, -36.205);
+  const radius = .4924;
+  const lens = camera.clone();
+  const elbow = new THREE.Vector3(-2.03, 11.59, -30.57);
+  const ray = new THREE.Ray(camera.position.clone(), ball.clone().sub(camera.position).normalize());
+  assert.ok(ray.distanceToPoint(elbow) < 2 * radius);
+  assert.equal(clearPoolSightline(camera, lens, ball, eye, rear, radius, elbow), lens);
+  ray.set(lens.position, ball.clone().sub(lens.position).normalize());
+  assert.ok(ray.distanceToPoint(elbow) > 2.5 * radius);
+  const held = ball.clone().project(lens);
+  assert.ok(Math.hypot(held.x - pixel.x, held.y - pixel.y) < .0001);
+  const without = camera.clone(), away = camera.clone();
+  clearPoolSightline(camera, without, ball, eye, rear, radius);
+  clearPoolSightline(camera, away, ball, eye, rear, radius, elbow.setX(12));
+  assert.ok(away.matrixWorld.equals(without.matrixWorld), 'an elbow away from the shot has no effect');
+});
+
 test('landscape Pool fits the rack and both far corners around the same white-ball ray', async () => {
   // Lifted lens, direction and scale recorded at 844 x 390 on the free AI
   // route. The white was centred horizontally at y=173 in the capture.
