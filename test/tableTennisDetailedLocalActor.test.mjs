@@ -71,7 +71,7 @@ test('host scope: no persistence of detailed ID, local only and old materials sk
 test('detail selector checks renderer before consuming the one appearance attempt',async()=>{
   const r=await fs.readFile(new URL('../webapp/src/games/tabletennis/render.ts',import.meta.url),'utf8');
   const g=await fs.readFile(new URL('../webapp/src/games/tabletennis/Game.tsx',import.meta.url),'utf8');
-  const begin=r.indexOf('  canOfferDetailedLocalAppearance() {'),end=r.indexOf('  async appearance(',begin);
+  const begin=r.indexOf('  canOfferDetailedLocalAppearance() {'),end=r.indexOf('\n  }',begin)+4;
   assert.ok(begin>=0&&end>begin);
   // Execute the exact production predicate with controlled renderer capabilities.
   class WebGLRenderer {}
@@ -89,9 +89,9 @@ test('detail selector checks renderer before consuming the one appearance attemp
   const choiceStart=g.indexOf('if(isDetailedTTId(id)) {');
   const choiceEnd=g.indexOf('setCharacter(id);\n                      if (!inline)',choiceStart);
   assert.ok(choiceStart>=0&&choiceEnd>choiceStart);
-  const choose=new Function('id','DETAILED_TT_ID','isDetailedTTId','detailedOptions','detailedAttempted','online','modeRef','renderer','setDetailedAttempted','setCharacter',g.slice(choiceStart,choiceEnd));
+  const choose=new Function('automaticOpponent','id','DETAILED_TT_ID','isDetailedTTId','detailedOptions','detailedAttempted','online','modeRef','renderer','setDetailedAttempted','setCharacter',g.slice(choiceStart,choiceEnd));
   let attempts=0,choices=0;
-  const run=(view,attempted=false,online=false,mode='ai',option=[{id:DETAILED_TT_ID},{id:CASUAL_WOMAN_TT_ID}],id=DETAILED_TT_ID)=>choose(id,DETAILED_TT_ID,isDetailedTTId,option,attempted,online,{current:mode},{current:view},()=>attempts++,()=>choices++);
+  const run=(view,attempted=false,online=false,mode='ai',option=[{id:DETAILED_TT_ID},{id:CASUAL_WOMAN_TT_ID}],id=DETAILED_TT_ID)=>choose(false,id,DETAILED_TT_ID,isDetailedTTId,option,attempted,online,{current:mode},{current:view},()=>attempts++,()=>choices++);
   run(null);assert.equal(attempts,0);
   host.renderer=new SoftwareRenderer();run(host);assert.equal(attempts,0);
   host.renderer=new WebGLRenderer();saver=true;run(host);assert.equal(attempts,0);
@@ -99,7 +99,7 @@ test('detail selector checks renderer before consuming the one appearance attemp
   run(host);assert.equal(attempts,1);assert.equal(choices,1);
   run(host,true);assert.equal(attempts,1);assert.equal(choices,1);run(host,false,false,'ai',[{id:CASUAL_WOMAN_TT_ID}],CASUAL_WOMAN_TT_ID);run(host,false,false,'ai',[{id:BROADBUILD_TT_ID}],BROADBUILD_TT_ID);run(host,false,false,'ai',[{id:CASUAL_CITIZEN_TT_ID}],CASUAL_CITIZEN_TT_ID);assert.equal(attempts,1);assert.equal(choices,1);
   assert.match(g,/const detailedReady = renderer\.current\?\.canOfferDetailedLocalAppearance\(\) === true/);
-  assert.match(g,/disabled=\{isDetailedTTId\(c\.id\) && !detailedReady\}/);
+  assert.match(g,/disabled=\{isDetailedTTId\(c\.id\) && \(!detailedReady \|\| autoSwitching\)\}/);
   assert.match(g,/' · High detail unavailable'/);
   assert.match(g,/aria-label="AI opponent"/);
   const opStart=g.indexOf("if(e.target.value==='default'){setDetailedOpponent('');return;}");

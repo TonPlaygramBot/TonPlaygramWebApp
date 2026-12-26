@@ -13,6 +13,7 @@ const {outputFiles}=await build({stdin:{contents:`
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {bindTuriAthlete} from './athlete';
+import {loadTennisMappedRig} from './mappedRig.mjs';
 import {createDetailedTennisLoader,discardDetailedTennisModel,detailedTennisProfile,DETAILED_TENNIS_ID,CASUAL_WOMAN_TENNIS_ID,CASUAL_CITIZEN_TENNIS_ID,dataSaverEnabled} from './detailedLocalActor.mjs';
 import {TURI_MODEL_URL} from '../../config/playerCharacter.js';
 import {athleteUrl} from './assetLoader';
@@ -162,9 +163,10 @@ test('scope and visibility gates never persist or weaken gameplay',()=>{
   assert.match(game,/detailEpoch\.current\+\+;\s*view\.dispose\(\)/);
   assert.match(render,/if\(quality==='low'\)this\.clearDetailedLocalAppearance\(\)/);
   assert.match(render,/setLocalSeat\(seat: Seat\) \{\s*if \(seat === this\.seat\) return;\s*this\.clearDetailedLocalAppearance\(\)/);
-  assert.match(render,/dispose\(\) \{\s*this\.disposed = true;\s*this\.clearDetailedLocalAppearance\(\)/);
+  assert.match(render,/dispose\(\) \{\s*this\.disposed = true;\s*this\.syncHardSurroundDetail\(\);\s*this\.clearDetailedLocalAppearance\(\)/);
   assert.match(game,/view\.detailedLocalAppearanceAvailability\(eco,target\)!=='ready'/);
-  assert.match(game,/disabled=\{detailStatus!=='default'\|\|availability!=='ready'\}/);
+  assert.match(game,/const canSwapPlayer=isPlayer&&!!automaticOpponent&&detailStatus==='selected'&&detailTarget==='opponent'&&!eco/);
+  assert.match(game,/disabled=\{!canSwapPlayer&&\(detailStatus!=='default'\|\|availability!=='ready'\)\}/);
   assert.match(game,/availability==='graphics'\?'Detailed players require WebGL\.'/);
   assert.match(game,/AI opponent appearance/);
   assert.match(game,/opponentDetailedOptions=detailedTennisOpponentAppearances\(\);/);
