@@ -1,14 +1,16 @@
 import * as THREE from 'three';
-import { HumanModelLoader } from '../../games/tiranastreets/HumanModelLoader';
+import { disposeOwnedDetailedActor } from '../../games/shared/disposeOwnedDetailedActor.mjs';
 import { humanoidBones, normalizePlayableHuman, solveHumanoidLimb } from '../../games/tiranastreets/street-career/humanoidRig.mjs';
 import { solveHumanoidGrip } from '../../games/tiranastreets/street-career/humanoidHands.mjs';
 import { prepareHumanMaterials } from '../../games/tiranastreets/street-career/humanMaterials.mjs';
-import { TURI_MODEL_URL } from '../../config/playerCharacter.js';
-import { PoolRoyalFirstPerson } from '../../pages/Games/shared/poolRoyalFirstPerson';
 
 // The original Air Hockey arena uses its own world scale. All contacts below
 // are expressed in that arena; the original avatar remains 1.78 metres tall.
-export class AirHockeyTuriPlayer {
+export type RinkDimensions = {
+  width: number; length: number; surfaceY: number; floorY?: number; outerLength?: number;
+};
+
+export class AirHockeyPlayer {
   readonly root: THREE.Group;
   readonly bones: Map<string, THREE.Bone>;
   private readonly rests = new Map<THREE.Bone, { position: THREE.Vector3; quaternion: THREE.Quaternion }>();
@@ -19,29 +21,43 @@ export class AirHockeyTuriPlayer {
   private readonly legUpper = new THREE.Vector3();
   private readonly along = new THREE.Vector3(0, 0, -1);
   private readonly normal = new THREE.Vector3(0, -1, 0);
+  // The cross product of the left metacarpals faces the opposite direction.
+  private readonly leftNormal = new THREE.Vector3(0, 1, 0);
+  private readonly ankles = new Map<THREE.Bone, THREE.Quaternion>();
+  private readonly parentRotation = new THREE.Quaternion();
   private readonly unit: number;
   private readonly releaseMaterials: () => void;
-  private readonly firstPerson: PoolRoyalFirstPerson;
+  private readonly rail: number;
+  private readonly side: number;
+  private lastX = NaN;
+  private lastZ = NaN;
+  private lastY = NaN;
   private disposed = false;
 
-  constructor(readonly model: THREE.Object3D, private readonly dimensions: {
-    width: number; length: number; surfaceY: number;
-  }, maxAnisotropy = 4) {
-    this.root = normalizePlayableHuman(model, 1.78);
-    this.root.name = 'air-hockey-turi-player';
-    this.root.userData.characterId = 'turi';
+  constructor(readonly model: THREE.Object3D, private readonly dimensions: RinkDimensions,
+    maxAnisotropy = 4, rival = false, mapped?: Map<string, THREE.Bone>) {
+    this.side = rival ? -1 : 1;
+    this.along.z = -this.side;
+    this.root = normalizePlayableHuman(model, rival ? 1.76 : 1.78);
+    this.root.name = rival ? 'air-hockey-athletic-opponent' : 'air-hockey-turi-player';
+    this.root.userData.characterId = rival ? 'neutral-detail-athletic-v1' : 'turi';
     this.unit = dimensions.width / 1.2;
+    this.rail = (dimensions.outerLength ?? dimensions.length) / 2;
     this.root.scale.setScalar(this.unit);
-    this.root.rotation.y = Math.PI;
-    this.root.position.set(0, dimensions.surfaceY - .90 * this.unit, dimensions.length / 2 + .03 * this.unit);
+    this.root.rotation.y = rival ? 0 : Math.PI;
+    this.root.position.set(0, dimensions.floorY ?? dimensions.surfaceY - .90 * this.unit,
+      this.side * (this.rail + (rival ? .01 : .083) * this.unit));
     this.root.updateMatrixWorld(true);
-    this.bones = humanoidBones(this.root);
+    this.bones = mapped ?? humanoidBones(this.root);
     for (const bone of this.bones.values()) this.rests.set(bone, {
       position: bone.position.clone(), quaternion: bone.quaternion.clone()
     });
     for (const side of ['left', 'right'] as const) {
       const foot = this.bones.get(side + 'foot');
-      if (foot) this.feet.set(side, this.root.worldToLocal(foot.getWorldPosition(new THREE.Vector3())));
+      if (foot) {
+        this.feet.set(side, this.root.worldToLocal(foot.getWorldPosition(new THREE.Vector3())));
+        this.ankles.set(foot, foot.getWorldQuaternion(new THREE.Quaternion()));
+      }
       const thigh = this.bones.get(side + 'upleg'), knee = this.bones.get(side + 'leg');
       if (foot && thigh && knee) {
         const a = thigh.getWorldPosition(new THREE.Vector3()), b = knee.getWorldPosition(new THREE.Vector3());
@@ -49,38 +65,43 @@ export class AirHockeyTuriPlayer {
       }
     }
     this.releaseMaterials = prepareHumanMaterials(model, { maxAnisotropy });
-    this.firstPerson = new PoolRoyalFirstPerson({ model, bones: { head: this.bones.get('head') } });
     model.traverse(node => {
       if ((node as THREE.Mesh).isMesh) { node.frustumCulled = false; (node as THREE.Mesh).castShadow = true; }
     });
   }
 
-  setCamera(camera: THREE.Camera, topView: boolean) {
-    this.firstPerson.setCamera(camera, !topView);
-  }
-
   update(mallet: THREE.Object3D, knobHeight: number) {
     if (this.disposed) return;
+    mallet.getWorldPosition(this.target);
+    this.target.y += Math.max(0, knobHeight);
+    if (this.lastX === this.target.x && this.lastY === this.target.y && this.lastZ === this.target.z) return;
+    this.lastX = this.target.x; this.lastY = this.target.y; this.lastZ = this.target.z;
     for (const [bone, rest] of this.rests) {
       bone.position.copy(rest.position); bone.quaternion.copy(rest.quaternion);
     }
-    mallet.getWorldPosition(this.target);
-    this.target.y += Math.max(0, knobHeight);
-    // Side steps follow the mallet. A forward lean adds reach without changing
-    // the touch controls, mallet position, collision bodies or puck physics.
-    this.root.position.x = THREE.MathUtils.clamp(this.target.x, -this.dimensions.width * .44, this.dimensions.width * .44);
+    // Move the stance only after using the arm's lateral reach. The hips
+    // stay behind the rail for short returns. Bend at the waist for lunges.
+    const {side, unit, rail} = this;
+    const depth = (rail - side * this.target.z) / unit;
+    const reach = THREE.MathUtils.clamp((depth - .14) / 1.05, 0, 1);
+    // A wider local ready stance keeps the mallet clear of the near
+    // shoulder in the over-table camera. Square up for a full lunge.
+    this.root.position.x = side > 0
+      ? this.target.x - (.19 + .21 * (1 - reach)) * unit
+      : (this.target.x + .185 * unit) * (.84 + .16 * reach);
     this.root.updateMatrixWorld(true);
-    const depth = Math.max(0, this.dimensions.length / 2 - this.target.z) / this.unit;
-    const lean = THREE.MathUtils.clamp(depth * .65, 0, .68);
     const hips = this.bones.get('hips');
     if (hips?.parent) {
       hips.getWorldPosition(this.hip);
-      this.hip.z -= lean * this.unit;
-      this.hip.y -= (.08 + lean * .14) * this.unit;
+      this.hip.z = side * (rail + (.20 - .50 * reach) * unit);
+      this.hip.y = this.dimensions.surfaceY + .184 * unit;
       hips.position.copy(hips.parent.worldToLocal(this.hip));
     }
-    const spine = this.bones.get('spine');
-    if (spine) spine.rotateX(.14 + lean * .25);
+    const flex = .67 + .805 * reach;
+    hips?.rotateX(flex * .68);
+    this.bones.get('spine')?.rotateX(flex * .22);
+    this.bones.get('spine1')?.rotateX(flex * .10);
+    this.bones.get('neck')?.rotateX(.1 - .72 * reach);
     this.root.updateMatrixWorld(true);
     // Lower the pelvis as he leans so both planted feet stay inside the
     // measured leg reach. A sideways step moves the whole stance together.
@@ -100,12 +121,17 @@ export class AirHockeyTuriPlayer {
       this.root.updateMatrixWorld(true);
     }
     solveHumanoidGrip(this.root, this.bones, 'right', this.target, this.along, this.normal, .65);
-    this.target.set(this.root.position.x - .22 * this.unit,
-      this.dimensions.surfaceY + .045 * this.unit, this.dimensions.length / 2);
-    solveHumanoidGrip(this.root, this.bones, 'left', this.target, this.along, this.normal, .1);
+    this.target.set(THREE.MathUtils.clamp(this.root.position.x - side * .22 * unit, -.56 * unit, .56 * unit),
+      this.dimensions.surfaceY + .065 * unit, side * (rail - (.036 + .38 * reach * reach) * unit));
+    solveHumanoidGrip(this.root, this.bones, 'left', this.target, this.along, this.leftNormal, 0);
     for (const [side, local] of this.feet) {
       this.target.copy(local); this.root.localToWorld(this.target);
       solveHumanoidLimb(this.root, this.bones, side, this.target, true);
+      const foot = this.bones.get(side + 'foot');
+      if (foot?.parent) {
+        const inverse = foot.parent.getWorldQuaternion(this.parentRotation).invert();
+        foot.quaternion.copy(inverse).multiply(this.ankles.get(foot)!);
+      }
     }
     this.root.updateMatrixWorld(true);
   }
@@ -113,37 +139,10 @@ export class AirHockeyTuriPlayer {
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
-    this.root.removeFromParent(); this.firstPerson.dispose(); this.releaseMaterials();
-    disposeTuriModel(this.model);
+    this.root.removeFromParent(); this.releaseMaterials();
+    disposeOwnedDetailedActor(this.model);
   }
 }
 
-function disposeTuriModel(model: THREE.Object3D) {
-  const resources = new Set<{ dispose: () => void }>();
-  model.traverse(node => {
-    const mesh = node as THREE.SkinnedMesh;
-    if (!mesh.isMesh) return;
-    resources.add(mesh.geometry);
-    if (mesh.skeleton) resources.add(mesh.skeleton);
-    for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
-      resources.add(material);
-      for (const value of Object.values(material)) if ((value as THREE.Texture)?.isTexture) resources.add(value as THREE.Texture);
-    }
-  });
-  resources.forEach(resource => resource.dispose());
-}
-
-export function loadAirHockeyTuri(renderer: THREE.WebGLRenderer,
-  dimensions: { width: number; length: number; surfaceY: number },
-  onLoaded: (actor: AirHockeyTuriPlayer) => void, onError: (error: unknown) => void) {
-  const loader = new HumanModelLoader(); loader.configure(renderer);
-  let cancelled = false;
-  loader.loadAsync(TURI_MODEL_URL).then(gltf => {
-    if (cancelled) { disposeTuriModel(gltf.scene); return; }
-    let actor: AirHockeyTuriPlayer;
-    try { actor = new AirHockeyTuriPlayer(gltf.scene, dimensions, renderer.capabilities.getMaxAnisotropy()); }
-    catch (error) { disposeTuriModel(gltf.scene); throw error; }
-    onLoaded(actor);
-  }).catch(error => { if (!cancelled) onError(error); }).finally(() => loader.dispose());
-  return () => { cancelled = true; };
-}
+// Keep the original one-seat integration available to existing callers.
+export { AirHockeyPlayer as AirHockeyTuriPlayer };

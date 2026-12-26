@@ -8,6 +8,8 @@ import React, {
   useState
 } from 'react';
 import * as THREE from 'three';
+import { createLiveBilliardPlayers } from './shared/liveBilliardPlayers.ts';
+import { useBilliardPlayers } from './shared/BilliardPlayerSetting.jsx';
 import {createPocketGrainPixels} from './poolPocketGrain.js';
 import { royalAimView, royalCameraBlendFromDrag, captureRoyalPlayerView } from './shared/royalCameraControls.ts';
 import { poolRoyalHudLayout, POOL_SPIN_DIAMETER_PX, POOL_AVATAR_SIZE_PX, poolRoyalUiScale, poolRoyalSpinHudBottom } from './poolRoyalHudLayout.js';
@@ -16091,6 +16093,9 @@ function PoolRoyaleGame({
   }, [location.search, mode, playType, competitionMatch]);
   const isOnlineMatch = mode === 'online';
   const aiOpponentEnabled = !isOnlineMatch && !isTraining;
+  const humanPlayers = useBilliardPlayers(location.search,
+    mode === 'ai' && playType === 'regular' && !competitionMatch && !careerMode &&
+    !tableId && stakeAmount === 0 && !new URLSearchParams(location.search).has('amount'));
   const framePlayerAName = localSeat === 'A' ? playerLabel : opponentLabel;
   const framePlayerBName = localSeat === 'A' ? opponentLabel : playerLabel;
   const initialFrame = useMemo(() => {
@@ -23914,6 +23919,15 @@ const shotPowerRef = useRef(0);
       );
       table.add(cueShadow);
       cueStick.userData.shadow = cueShadow;
+      const livePlayers = createLiveBilliardPlayers(table, {
+        game: 'pool', renderer, cueStick, cueTipLocal, cueButtLocal,
+        floorY: FLOOR_Y - TABLE_Y, clothY: BALL_CENTER_Y - BALL_R,
+        railY: table.userData.cushionTopLocal ?? TABLE_RAIL_TOP_Y,
+        tableW: Math.max(TABLE.W, PLAY_W), tableL: Math.max(TABLE.H, PLAY_H),
+        playW: PLAY_W, playL: PLAY_H,
+        ballY: BALL_CENTER_Y, ballR: BALL_R, cueRadius: CUE_TIP_RADIUS,
+        initialSeat: humanPlayers.enabled.current ? localSeatRef.current : undefined
+      });
       applySelectedCueStyle(cueStyleIndexRef.current ?? cueStyleIndex);
 
       const closeCueGallery = () => {
@@ -28286,6 +28300,7 @@ const shotPowerRef = useRef(0);
             }
             const frameCamera = updateCamera();
             hideIntersectingCue();
+            livePlayers.hide();
             ballRenderLod.render(renderer, scene, frameCamera ?? camera, balls);
             aiSpectatorWasRendered = false;
             const finished = elapsed >= duration || elapsed - duration >= REPLAY_TIMEOUT_GRACE_MS;
@@ -30367,6 +30382,16 @@ const shotPowerRef = useRef(0);
                 renderCamera = aiSpectatorCamera;
               }
             }
+            if (humanPlayers.enabled.current) {
+              livePlayers.draw({
+                now, camera: renderCamera, cue, balls, striking: cueAnimating,
+                localSeat: localSeatRef.current, power: powerRef.current ?? 0,
+                activeSeat: cueAnimating ? characterShotShooterRef.current : frameRef.current?.activePlayer,
+                anchor: cueStickAnchorRef.current,
+                placing: inHandPlacementModeRef.current,
+                hidden: Boolean(cueGalleryStateRef.current?.active || replayPlaybackRef.current || hudRef.current?.over)
+              });
+            } else livePlayers.disable();
             ballRenderLod.render(renderer, scene, renderCamera, balls);
             aiSpectatorWasRendered = renderCamera === aiSpectatorCamera;
             const errorState = renderLoopErrorRef.current;
@@ -30476,6 +30501,7 @@ const shotPowerRef = useRef(0);
 
       return () => {
         disposed = true;
+        livePlayers.dispose();
         resolveSpinDialRef.current = null;
         arena.dispose();
         cancelCameraBlendTween();
@@ -31857,6 +31883,7 @@ const shotPowerRef = useRef(0);
                 <h3 className="text-[10px] uppercase tracking-[0.35em] text-emerald-100/70">
                   Graphics
                 </h3>
+                {humanPlayers.button}
                 <p className="mt-1 text-[0.7rem] text-white/70">
                   Match the Murlan Royale quality presets for identical FPS and clarity choices.
                 </p>

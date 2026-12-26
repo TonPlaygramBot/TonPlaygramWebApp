@@ -79,7 +79,7 @@ function releaseModel(scene) {
   scene.traverse(mesh => {
     if (!mesh.isMesh) return;
     mesh.geometry.dispose();
-    materials.add(mesh.material);
+    for (const m of [mesh.material].flat()) materials.add(m);
   });
   for (const material of materials) {
     for (const value of Object.values(material)) if (value?.isTexture) maps.add(value);
@@ -157,7 +157,7 @@ export async function buildSnookerProfile(bytes, decode = decodeImage, { replace
     // or resurrect its detached 4K maps. Raw profile viewers retain all maps.
     const attached = new Set();
     scene.traverse(({ material }) => {
-      if (material) for (const value of Object.values(material)) {
+      if (material) for (const m of [material].flat()) for (const value of Object.values(m)) {
         if (value?.isTexture) attached.add(value);
       }
     });

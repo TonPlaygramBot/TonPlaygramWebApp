@@ -8,7 +8,10 @@ import {
   resolvePoolRoyalRearGrip
 } from '../webapp/src/pages/Games/shared/PoolRoyalHumanPlayers.ts';
 import { CFG, updateHumanPose } from '../webapp/src/pages/Games/shared/poolRoyalReferenceHuman.ts';
-import { bridgeSkinBounds } from '../webapp/src/pages/Games/shared/poolRoyalPlayerPose.ts';
+import { HumanModelLoader } from '../webapp/src/games/tiranastreets/HumanModelLoader.ts';
+import { TURI_MODEL_URL } from '../webapp/src/config/playerCharacter.js';
+import { readSnookerViewMetrics } from '../scripts/read-snooker-view-metrics.mjs';
+import { bridgeCueClearance, bridgeSkinBounds } from '../webapp/src/pages/Games/shared/poolRoyalPlayerPose.ts';
 import { readPoolRoyalMetrics } from '../scripts/read-pool-royal-metrics.mjs';
 import { boneSnapshot, loadPoseModel, sampleReferenceTrace } from './fixtures/poolRoyalPoseTrace.mjs';
 
@@ -295,4 +298,86 @@ test('live bridge pose keeps the obstacle correction after cue alignment', async
     'an object ball under the bridge must change the actual posed wrist, not only an unused target');
   assert.ok(Number.isFinite(correctedHand.y));
   players.dispose();
+});
+
+test('live Pool and Snooker keep the gameplay cue and consume only their own reach equipment', async () => {
+  const model = await loadPoseModel();
+  const cueTip = new THREE.Vector3(0, 4.3, 8.4);
+  const cueBack = new THREE.Vector3(0, 4.9, 23);
+  const support = {
+    restGrip: new THREE.Vector3(-1.2, 5.5, 14),
+    restDirection: new THREE.Vector3(0, -0.2, -1),
+    extensionRear: new THREE.Vector3(0, 5, 25)
+  };
+  const snapshot = JSON.stringify({ cueTip, cueBack, support });
+  for (const game of ['pool', 'snooker']) {
+    const parent = new THREE.Group();
+    parent.position.set(4, 8, -2);
+    parent.scale.setScalar(.6);
+    const players = new PoolRoyalHumanPlayers(parent, { ...options, model, liveEquipment: game });
+    assert.equal(await players.ready, true);
+    for (const player of players.players) {
+      assert.equal(player.cue, undefined);
+      assert.equal(Boolean(player.reachEquipment), game === 'pool');
+    }
+    const live = { ...frame, cueTip, cueBack };
+    const shooter = players.players[0];
+    players.update(1 / 30, live);
+    assert.equal(shooter.human.poseT, 1, 'a model loaded mid-address is already at the cue');
+    for (let i = 1; i < 20; i++) players.update(1 / 30, live);
+    const openHand = shooter.human.bones.leftHand.quaternion.clone();
+    if (game === 'snooker') {
+      for (let i = 0; i < 20; i++) players.update(1 / 30, { ...live, support });
+      assert.ok(openHand.angleTo(shooter.human.bones.leftHand.quaternion) > .1,
+        'the rest changes the bridge wrist orientation');
+      assert.equal(players.group.children.length, 2, 'no second rest or cue was attached');
+    }
+    players.update(1 / 30, { ...live, activeSeat: 'B', state: 'striking' });
+    assert.equal(players.players[1].state, 'striking');
+    assert.equal(shooter.state, 'idle');
+    assert.equal(JSON.stringify({ cueTip, cueBack, support }), snapshot);
+    players.dispose();
+    assert.equal(parent.children.length, 0);
+  }
+});
+
+
+test('Turi supports the actual Snooker shaft on the cloth at different elevations', async () => {
+  const loader = new HumanModelLoader();
+  loader.register(() => ({ name: 'PoseTestTextures', loadTexture: () => Promise.resolve(null) }));
+  const data = await readFile(new URL('../webapp/public' + TURI_MODEL_URL, import.meta.url));
+  const turi = await loader.parseAsync(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), '');
+  const m = await readSnookerViewMetrics();
+  const scene = new THREE.Scene();
+  const players = new PoolRoyalHumanPlayers(scene, {
+    ...m, model: await loadPoseModel(), liveEquipment: 'snooker',
+    localPlayer: { seat: 'A', model: turi.scene, modelUrl: TURI_MODEL_URL },
+    targetHeight: (m.clothY - m.floorY) * 1.88
+  });
+  assert.ok(await players.ready);
+  const human = players.players[0].human;
+  const cueBall = new THREE.Vector3(0, m.ballY, m.playL * .295);
+  const cueRadius = m.ballR * .2;
+  try {
+    for (const pitch of [0, .025, .05]) {
+      const cueTip = cueBall.clone().addScaledVector(frame.aimForward, -m.ballR);
+      const cueBack = cueTip.clone().addScaledVector(frame.aimForward, -m.cueLength);
+      cueBack.y += m.cueLength * pitch;
+      players.update(1/60, {
+        ...frame, cueBall, cueTip, cueBack, cueRadius, power: .1,
+        bridgeBounds: { halfWidth: m.playW / 2, halfLength: m.playL / 2 },
+        bridgeObstacles: [{ position: cueBall, radius: m.ballR }]
+      });
+      scene.updateMatrixWorld(true);
+      const skin = bridgeSkinBounds(human);
+      const lift = skin.min.y - m.clothY;
+      assert.ok(skin.min.z - cueBall.z > 2 * m.ballR, 'fingers stay behind the cue ball');
+      const gap = bridgeCueClearance(human, { back: cueBack, tip: cueTip, radius: cueRadius });
+      assert.ok(lift >= 0 && lift < .15 * m.ballR, 'finger pads touch the cloth');
+      assert.ok(gap >= 0 && gap < .06 * m.ballR, 'the shaft is supported without crossing the hand');
+      assert.ok(Math.abs(human.bones.leftHand.quaternion.length() - 1) < 1e-6);
+    }
+  } finally {
+    players.dispose();
+  }
 });

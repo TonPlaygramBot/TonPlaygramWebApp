@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import * as THREE from '../webapp/node_modules/three/build/three.module.js';
 import { AIR_HOCKEY_DIMENSIONS, SOURCE_FIELD } from '../webapp/src/components/airHockey/model.ts';
+import { createLocalPlayClock } from '../webapp/src/components/airHockey/localPlayClock.mjs';
 import { createMalletMotion, resolveAirHockeyRails } from '../webapp/src/components/airHockey/collisions.ts';
 
 // Run the game's actual input handlers, opponent and fixed-step loop with
@@ -29,7 +30,7 @@ const body = [
 function game(online = true) {
   let hits = 0, goal = null;
   const state = {
-    THREE, AIR_HOCKEY_DIMENSIONS, SOURCE_FIELD, createMalletMotion, resolveAirHockeyRails,
+    THREE, AIR_HOCKEY_DIMENSIONS, SOURCE_FIELD, createMalletMotion, resolveAirHockeyRails, createLocalPlayClock,
     online, seatIndex: 0, modelLoaded: true, relay: null,
     you: new THREE.Group(), aiMallet: new THREE.Group(), puck: new THREE.Group(),
     scoreRef: { current: { left: 0, right: 0 } }, malletDimensionsRef: {},

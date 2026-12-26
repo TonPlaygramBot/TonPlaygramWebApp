@@ -54,7 +54,8 @@ function rig({ overhead = false, capture = true, width = 390, height = 844, baul
   liftedRoot.add(cue.mesh);
   const c = vm.createContext({
     THREE, dom, cue, table, balls: [cue], camera: new THREE.PerspectiveCamera(),
-    activeRenderCameraRef: ref(camera), projectPointerToBallPlane, findClearPoolBallPosition, trackCuePointer,
+    activeRenderCameraRef: ref(camera), getDisplayedInputCamera: () => c.activeRenderCameraRef.current,
+    projectPointerToBallPlane, findClearPoolBallPosition, trackCuePointer,
     PLAY_W: 100, PLAY_H: 200, BALL_R: 1, BALL_CENTER_Y: 1, CUE_Y: .82, baulkZ: -50,
     frameRef: ref({ meta: { variant: 'american', state: { mustPlayFromBaulk: baulk } } }),
     hudRef: ref({ inHand: true, turn: 0, over: false }), cueStrokeStateRef: ref(null),

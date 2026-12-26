@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { separateSnookerLips } from './snookerPocketLip.js';
 import geometry from './snookerUploadedTableGeometry.json';
 
 type Point = { x: number; y: number };
@@ -7,6 +8,7 @@ export const SNOOKER_CAMERA_BASELINE = 'b2842f3400f2031bb81bbdcac670c60dfa27b9f4
 
 /** Keep authored maps and colour spaces; sharpen grazing-angle table views. */
 export function configureUploadedSnookerTextures(model: THREE.Object3D, maxAnisotropy = 1) {
+  separateSnookerLips(model);
   const anisotropy = Number.isFinite(maxAnisotropy) ? Math.max(1, maxAnisotropy) : 1;
   const seen = new Set<THREE.Texture>();
   model.traverse(node => {

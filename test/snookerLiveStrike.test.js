@@ -311,9 +311,11 @@ function rig() {
   };
 }
 
-test.each([10, 50, 100])(
+// Independent samples of the established shot curve. The top 40% of
+// the slider adds a quadratic boost, reaching 3% at full power.
+test.each([[10, 19], [50, 55], [60, 64], [80, 82.75], [100, 103]])(
   'production slider release at %i%% launches the ball once',
-  (power) => {
+  (power, expectedSpeed) => {
     const r = rig();
     r.slider.value = power;
     r.slider._pointerUp({ type: 'pointerup', pointerId: 7 });
@@ -323,7 +325,7 @@ test.each([10, 50, 100])(
     r.context.powerRef.current = 0;
     r.advance(120);
     r.advance(270);
-    expect(r.cue.vel.y).toBeCloseTo(100 * (0.1 + (0.9 * power) / 100));
+    expect(r.cue.vel.y).toBeCloseTo(expectedSpeed);
     expect(r.cue.vel.x).toBeCloseTo(0);
     expect(r.context.playCueHit).toHaveBeenCalledTimes(1);
     r.advance(300);

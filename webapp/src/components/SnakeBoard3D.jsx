@@ -15,7 +15,7 @@ import {
   LUDO_DICE_PRESENTATION_MS, LUDO_DICE_FLIGHT_MS, LUDO_DICE_TIMING, updateLudoDiceThrow
 } from '../utils/ludoDiceMotion';
 import { createSnakeHumanInteraction } from '../utils/snakeHumanInteraction';
-import { createSnakeDetailedOpponentLoader, discardSnakeDetailedModel, fitSnakeDetailedOpponent, polishSnakeDetailedLashes } from '../games/snake/detailedOpponent.mjs';
+import { createSnakeDetailedOpponentLoader, discardSnakeDetailedModel, fitSnakeDetailedOpponent, prepareSnakeSeat, snakeOpponentPlan } from '../games/snake/detailedOpponent.mjs';
 import { TURI_CHARACTER, READY_PLAYER_ME_MODEL_URL } from '../config/playerCharacter.js';
 import { HUMAN_CHARACTER_OPTIONS } from '../config/ludoBattleOptions.js';
 import { createRestoredSeatedHumanActor, loadSeatedHumanTemplate } from '../pages/Games/shared/seatedHumanActors.js';
@@ -2823,13 +2823,17 @@ function buildArena(
   }
 
   const seatedActors = new Map();
-  const supportsDetailedOpponent = activePlayerCount === 2 && tableTheme?.source !== 'polyhaven' &&
+  const seatProfiles = snakeOpponentPlan(activePlayerCount - 1);
+  const supportsDetailedOpponent = seatProfiles.length > 0 && tableTheme?.source !== 'polyhaven' &&
     chairTheme.source !== 'polyhaven' && arenaChairStyle(chairTheme.id) === 'club';
-  let detailedEntry = null, detailedSource = null, classicEntry = null;
+  const classicSeats = new Map();
+  const detailedSeats = new Map();
+  let mounted = false;
   const reportOpponent = status => { if (!disposed) opponentAppearance?.onStatus?.(status); };
-  const detailedLoader = supportsDetailedOpponent ? createSnakeDetailedOpponentLoader({
+  const loaders = supportsDetailedOpponent ? seatProfiles.map((_, i) => createSnakeDetailedOpponentLoader({
+    seat: i + 1,
     parse: async bytes => (await createConfiguredGLTFLoader(renderer).parseAsync(bytes, '')).scene
-  }) : null;
+  })) : [];
   const loadAvatar = option => loadSeatedHumanTemplate({
     option, renderer, targetHeight: SEATED_HUMAN_TARGET_HEIGHT,
     visualScaleMultiplier: SEATED_HUMAN_VISUAL_SCALE_MULTIPLIER,
@@ -2848,7 +2852,7 @@ function buildArena(
         if (disposed || !model) return;
         const entry = attachSnakeSeatActor(model, group, index);
         if (entry) {
-          if (index === 0 && supportsDetailedOpponent && model.userData?.playerCharacterId === TURI_CHARACTER.id) {
+          if (index === 0 && activePlayerCount === 2 && supportsDetailedOpponent && model.userData?.playerCharacterId === TURI_CHARACTER.id) {
             const bodyMeshes = [];
             entry.actor.traverse(node => { if (node.isSkinnedMesh) bodyMeshes.push(node); });
             const exactRig = bodyMeshes.length === 3 &&
@@ -2859,9 +2863,9 @@ function buildArena(
             if (exactRig) entry.diceHand.snakeAnatomicalRoll = true;
           }
           seatedActors.set(index, entry);
-          if (index === 1 && supportsDetailedOpponent) {
-            classicEntry = entry;
-            reportOpponent('ready');
+          if (index > 0 && supportsDetailedOpponent) {
+            classicSeats.set(index, entry);
+            if (classicSeats.size === seatProfiles.length) reportOpponent('ready');
           }
         }
       }).catch(error => {
@@ -2871,53 +2875,75 @@ function buildArena(
   }
 
   const restoreDetailedOpponent = ({force=false}={}) => {
-    if (!detailedLoader?.used() || (!force && detailedEntry && !opponentAppearance?.canSwap?.())) return;
-    detailedLoader.cancel();
-    if (detailedEntry) {
-      detailedEntry.interaction?.dispose();
-      discardSnakeDetailedModel(detailedEntry.actor, detailedSource);
-      detailedEntry = null; detailedSource = null;
-      if (classicEntry) {
-        chairs[1].group.add(classicEntry.actor);
-        seatedActors.set(1, classicEntry);
+    if (!loaders[0]?.used() || (!force && mounted && !opponentAppearance?.canSwap?.())) return;
+    for (const loader of loaders) loader.cancel();
+    for (const [seat, {entry, root}] of detailedSeats) {
+      entry.interaction?.dispose();
+      discardSnakeDetailedModel(entry.actor, root);
+      if (mounted) {
+        const classic = classicSeats.get(seat);
+        chairs[seat].group.add(classic.actor);
+        seatedActors.set(seat, classic);
       }
     }
+    mounted = false;
+    detailedSeats.clear();
     reportOpponent('restored');
   };
+  // Keep the original actors live until the full roster is fitted. If a
+  // throw began during the download, publish on the next safe local turn.
+  const commitSeats = () => {
+    if (disposed || mounted || !supportsDetailedOpponent ||
+        detailedSeats.size !== loaders.length || !opponentAppearance?.canSwap?.()) return;
+    for (const [seat, {entry}] of detailedSeats) {
+      classicSeats.get(seat).actor.removeFromParent();
+      chairs[seat].group.add(entry.actor);
+      entry.actor.updateWorldMatrix(true, true);
+      seatedActors.set(seat, entry);
+    }
+    mounted = true;
+    reportOpponent('detailed');
+  };
   const detailedOpponent = {
+    commit: commitSeats,
     async select() {
-      if (!supportsDetailedOpponent || !classicEntry || !opponentAppearance?.canSwap?.() ||
-          detailedLoader.used() || detailedLoader.pending()) return;
-      const saver = typeof window !== 'undefined' &&
-        (window.navigator?.connection?.saveData === true || (window.navigator?.deviceMemory && window.navigator.deviceMemory < 4));
-      if (saver) { reportOpponent('saver'); return; }
+      if (!supportsDetailedOpponent || classicSeats.size !== loaders.length ||
+          !opponentAppearance?.canSwap?.() || loaders[0].used()) return;
+      const device = window.navigator;
+      if (device.connection?.saveData || (device.deviceMemory && device.deviceMemory < 4) ||
+          (loaders.length > 1 && (!window.createImageBitmap || (device.deviceMemory && device.deviceMemory < 8)))) {
+        reportOpponent('saver');
+        return;
+      }
       reportOpponent('loading');
-      let root = await detailedLoader.load({manualHigh:true,solo:true,saver:false});
-      if (!root) { reportOpponent('restored'); return; }
-      if (disposed || detailedLoader.closed() || !opponentAppearance?.canSwap?.() || !classicEntry) {
-        discardSnakeDetailedModel(root); detailedLoader.cancel(); reportOpponent('restored'); return;
+      for (const [i, loader] of loaders.entries()) {
+        const seat = i + 1;
+        const profile = seatProfiles[i];
+        let root, entry;
+        try {
+          root = await loader.load({manualHigh:true,solo:true,saver:false});
+          if (!root || disposed || loader.closed()) throw Error('Scene changed');
+          await prepareSnakeSeat(root, profile, loaders.length);
+          if (disposed || loader.closed()) throw Error('Scene changed');
+          root = await loadSeatedHumanTemplate({
+            option:profile, renderer, targetHeight:SEATED_HUMAN_TARGET_HEIGHT,
+            visualScaleMultiplier:SEATED_HUMAN_VISUAL_SCALE_MULTIPLIER,
+            maxAnisotropy:Math.min(8,renderer.capabilities.getMaxAnisotropy()), cacheTemplate:false,
+            createLoader:()=>({loadAsync:async()=>({scene:root})})
+          });
+          if (disposed || loader.closed()) throw Error('Scene changed');
+          entry = attachSnakeSeatActor(root, chairs[seat].group, seat);
+          if (!entry || !fitSnakeDetailedOpponent(entry)) throw Error('Unusable detailed seated fit');
+          entry.actor.removeFromParent();
+          detailedSeats.set(seat, {entry, root});
+        } catch {
+          entry?.interaction?.dispose();
+          discardSnakeDetailedModel(entry?.actor, root);
+          restoreDetailedOpponent({force:true});
+          return;
+        }
       }
-      let entry = null;
-      try {
-        if(!polishSnakeDetailedLashes(root)) throw Error('Detailed lash material unavailable');
-        // Verified root exists only within this scene. Normalization uses the
-        // real seated loader but deliberately bypasses its shared Promise cache.
-        root = await loadSeatedHumanTemplate({
-          option: {id:'neutral-detail-male-v1',modelUrls:['/assets/tirana-streets/population/neutral-detail-male-ab894360.glb'],preserveMaterials:true},
-          renderer,targetHeight:SEATED_HUMAN_TARGET_HEIGHT,visualScaleMultiplier:SEATED_HUMAN_VISUAL_SCALE_MULTIPLIER,
-          maxAnisotropy:Math.min(8,renderer.capabilities.getMaxAnisotropy()),cacheTemplate:false,
-          createLoader:()=>({loadAsync:async()=>({scene:root})})
-        });
-        if (disposed || detailedLoader.closed() || !opponentAppearance?.canSwap?.()) throw Error('Scene changed');
-        entry = attachSnakeSeatActor(root, chairs[1].group, 1);
-        if (!entry || !fitSnakeDetailedOpponent(entry)) throw Error('Unusable detailed seated fit');
-        classicEntry.actor.removeFromParent();
-        detailedEntry=entry; detailedSource=root; seatedActors.set(1,entry);
-        reportOpponent('detailed');
-      } catch {
-        entry?.interaction?.dispose();
-        discardSnakeDetailedModel(entry?.actor,root); detailedLoader.cancel(); reportOpponent('restored');
-      }
+      commitSeats();
     },
     restore:restoreDetailedOpponent
   };
@@ -6216,7 +6242,8 @@ export default function SnakeBoard3D({
   }, [keyForEffect, activePlayerCount]);
   useEffect(() => {
     if(!opponentAppearanceAllowed) boardRef.current?.detailedOpponent?.restore({force:true});
-  }, [opponentAppearanceAllowed]);
+    else if (opponentAppearanceIdle) boardRef.current?.detailedOpponent?.commit();
+  }, [opponentAppearanceAllowed, opponentAppearanceIdle]);
   useEffect(() => {
     if(!opponentAppearanceCommand || lastOpponentCommand.current===opponentAppearanceCommand) return;
     lastOpponentCommand.current=opponentAppearanceCommand;
