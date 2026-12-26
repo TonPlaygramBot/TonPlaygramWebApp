@@ -4,7 +4,6 @@ import { ChevronRight, MapPin } from 'lucide-react';
 import { getGameThumbnail } from '../../../../config/gameAssets.js';
 import type { MallGame } from '../../../tirana-mall/mallCatalog.mjs';
 import { careerLaunchRoute, type CityVenue } from './venues.mjs';
-import './venue.css';
 
 type Props = {
   venue: CityVenue;

@@ -1,7 +1,8 @@
 import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {transform} from 'esbuild';
+import {build, transform} from 'esbuild';
+import {fileURLToPath} from 'node:url';
 const filename=new URL('../webapp/src/games/tiranastreets-november/street-career/StreetCareerGame.tsx',import.meta.url);
 const source=readFileSync(filename,'utf8');
 const css=readFileSync(new URL('../webapp/src/games/tiranastreets-november/street-career/street-career.css',import.meta.url),'utf8');
@@ -50,4 +51,25 @@ test('analytic S25 silhouette fits eight portrait/landscape viewport sizes inclu
    assert.ok(width>=190&&width<=sides&&height<=room);
    assert.ok(height-(land?14:20)-8-20-44-44>50, 'usable app body');
  }
+});
+
+test('Career loads Tirana Live and its shared hall styles before the phone opens',async()=>{
+  const panels=['TiranaLive','VenuePanel','CityCheckout','ClubVisit','CareerConnections'];
+  const {metafile}=await build({
+    absWorkingDir:fileURLToPath(new URL('.',filename)),
+    entryPoints:['StreetCareerGame.tsx', ...panels.map(name=>'city/'+name+'.tsx')],
+    outdir:'check',write:false,metafile:true,format:'esm',bundle:true,external:['*']
+  });
+  const imports=file=>metafile.inputs[file+'.tsx'].imports;
+  const eagerly=(file,path)=>assert.ok(imports(file).some(i=>i.path===path&&i.kind==='import-statement'),
+    file+' must load '+path+' before the phone is opened');
+  eagerly('StreetCareerGame','./city/TiranaLive');
+  eagerly('city/TiranaLive','./VenuePanel');
+  eagerly('city/TiranaLive','./CityCheckout');
+  for(const css of ['venue','tiranaLive','clubVisit','careerConnections'])
+    eagerly('StreetCareerGame','./city/'+css+'.css');
+  eagerly('StreetCareerGame','../../tirana-social/explore.css');
+  for(const name of panels)
+    assert.deepEqual(imports('city/'+name).filter(i=>i.path.endsWith('.css')),[],
+      'No extra '+name+' stylesheet should be fetched when opening a panel');
 });

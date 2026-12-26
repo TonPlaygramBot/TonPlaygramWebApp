@@ -61,7 +61,7 @@ export function direct(session, request, dt) {
   // event clock still runs and the march continues from the same spot.
   if (junction) d.target.z = Math.max(toptaniFocus, Math.min(-40, d.target.z));
   else if (free) d.target.z = Math.min(openingFocus(district,free), d.target.z);
-  if (session.calling) return change;
+  if (session.calling || session.holdOpening) return change;
   const dx = d.target.x - d.focus.x, dz = d.target.z - d.focus.z;
   const ratio = Math.min(1, 1.65 * dt / Math.max(.001, Math.hypot(dx, dz)));
   d.focus.x += dx * ratio;

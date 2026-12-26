@@ -1,22 +1,14 @@
 import { useEffect, useId, useRef, useState, type ReactNode, type PointerEvent } from 'react';
-import { ArrowLeftRight, Backpack, CircleDot, Flame, Footprints, Gem, Hand, Heart, Shield, PartyPopper, Trophy, X } from 'lucide-react';
+import { ArrowLeftRight, Backpack, Footprints, Heart, Shield, Trophy, X } from 'lucide-react';
 import { touchAction } from '../touchActions';
 import { captureCityPointer } from '../captureCityPointer';
 import { arcadeCamera, chainWindow, kits, novaPulses, type Kit, type startArcade } from './arcade.mjs';
 import { dragScale } from './SessionLook';
 import { statusLabel } from './streetStatus.mjs';
-import { PebbleIcon } from './PebbleIcon';
+import { items, swapOrder } from './arcadeItems';
 import './arcadeBar.css';
 
-export const items = {
-  pad: { title: 'Doreza', name: 'Foam pad', icon: Hand, key: 'Z' },
-  chalk: { title: 'Guri', name: 'Chalk', icon: CircleDot, key: 'X' },
-  ink: { title: 'Llastiqe', name: 'Llastiqe', icon: PebbleIcon, key: 'C' },
-  bloom: { title: 'Kristali', name: 'Bloom', icon: Gem, key: 'G' },
-  nova: { title: 'Fishekzjarrë', name: 'Fishekzjarrë', icon: PartyPopper, key: 'Y' },
-  flare: { title: 'Flaka', name: 'Flaka', icon: Flame, key: 'N' }
-};
-const swapOrder: Kit[] = ['chalk', 'ink', 'nova', 'flare', 'bloom', 'pad'];
+export {items} from './arcadeItems';
 export type ArcadeCommand =
   | { type: 'select'; kind: Kit | null }
   | { type: 'down' | 'up' | 'cancel' | 'guardOn' | 'guardOff' | 'dodge' }

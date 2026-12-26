@@ -217,6 +217,11 @@
   min-height:48px; min-width:48px; white-space:nowrap; pointer-events:auto;
 }
 .tsc-header button { display:inline-flex; gap:6px; align-items:center; justify-content:center; backdrop-filter:none; }
+.tsc > .tsc-header .tsc-header-actions .tsc-map-button span { display:none; }
+.tsc > .tsc-header .tsc-menu-button {
+  padding:0; background:#28313d; border-color:#bfcbe4;
+  color:#f1f5ff; box-shadow:0 2px 6px #0006;
+}
 .tsc-city-status {
   position:absolute; z-index:2; top:calc(65px + env(safe-area-inset-top,0px));
   left:max(12px,env(safe-area-inset-left,0px)); right:max(12px,env(safe-area-inset-right,0px));
@@ -404,14 +409,6 @@
 
 /* Game-only handset. The physical silhouette uses the base S25 aspect,
    without device OS calls, network, account data or extra scene assets. */
-.tsc > .tsc-header .tsc-header-actions {
-  display:grid; grid-template-columns:48px 48px 48px; gap:6px;
-}
-.tsc > .tsc-header .tsc-header-actions .tsc-map-button span { display:none; }
-.tsc > .tsc-header .tsc-phone-button {
-  padding:0; background:#28313d; border-color:#bfcbe4;
-  color:#f1f5ff; box-shadow:0 2px 6px #0006;
-}
 .tsc-dialog.tsc-phone-dialog {
   --phone-room:calc(100dvh - 24px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));
   width:min(94vw,calc(var(--phone-room) * .479918),400px);
@@ -488,3 +485,6 @@
   inset:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);
   margin:auto;
 }
+.tsc-app-recovery {display:flex; flex-wrap:wrap; justify-content:center; gap:8px; text-align:center}
+.tsc-app-recovery p {width:100%; margin:0 0 6px}
+.tsc-app-recovery button {min-height:44px}

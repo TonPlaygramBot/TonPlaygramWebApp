@@ -432,7 +432,7 @@ export class MarchAudio {
   }
 
   // Called from a user gesture. Audio can be unavailable in embedded browsers.
-  enable(on: boolean) {
+  enable(on: boolean, volume = 1) {
     if (!on) {
       this.arcade();
       this.enabled = false;
@@ -469,7 +469,7 @@ export class MarchAudio {
           if (!signal.aborted) this.shoeBank=buffer;
         });
       }
-      this.master!.gain.value = 0.55;
+      this.master!.gain.value = 0.55 * Math.max(0, Math.min(1, volume));
       this.enabled = true;
       void this.ctx.resume().catch(() => {});
     } catch {

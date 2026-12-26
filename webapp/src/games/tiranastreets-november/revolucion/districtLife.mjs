@@ -109,7 +109,7 @@ export function resumeGathering(next, record) {
 // contact. This off-lane sample keeps the real crowd solver and spatial grid.
 const absent = Object.freeze({ x:0, z:50, vx:0, vz:0 });
 const dry = Object.freeze([]);
-function advance(record, time, delta, visitor, driving) {
+export function advanceDistrict(record, time, delta, visitor, driving) {
   const { crowd, director, trucks } = record;
   moveTrucks(trucks,delta);
   if (record.patrolAge>=0) record.patrolAge += delta;
@@ -169,7 +169,7 @@ export function stepDistricts(s, dt) {
       visitor.dx = -Math.sin(yaw);
       visitor.dz = -Math.cos(yaw);
     }
-    advance(record,s.elapsed,record.pending,visitor,driving);
+    advanceDistrict(record,s.elapsed,record.pending,visitor,driving);
     record.pending = 0;
   }
 }
@@ -197,14 +197,12 @@ export function visibleDistricts(s) {
   return visible.sort((a,b)=>a.distance-b.distance || a.index-b.index);
 }
 
-function aroundBody(t, index, from, p, kart, body, halfWidth, halfDepth) {
+export function slideBay(prev, p, margin, body, halfWidth, halfDepth) {
   const c = Math.cos(body.yaw), s = Math.sin(body.yaw);
-  const margin = kart ? .78 : .34;
   const side = halfWidth + margin, end = halfDepth + margin;
   const dx = p.x-body.x, dz = p.z-body.z;
   let x = c*dx - s*dz, z = s*dx + c*dz;
   if (Math.abs(x)>=side || Math.abs(z)>=end) return;
-  const prev = toLocal(index,toWorld(t.district,from));
   const px = prev.x-body.x, pz = prev.z-body.z;
   const u = c*px-s*pz, v = s*px+c*pz;
   // Slide along the rotated body, keeping the tangent of the input step.
@@ -214,6 +212,12 @@ function aroundBody(t, index, from, p, kart, body, halfWidth, halfDepth) {
   else return;
   p.x = body.x + c*x + s*z;
   p.z = body.z - s*x + c*z;
+  return true;
+}
+
+function aroundBody(t, index, from, p, kart, body, halfWidth, halfDepth) {
+  const prev = toLocal(index,toWorld(t.district,from));
+  if (!slideBay(prev,p,kart ? .78 : .34,body,halfWidth,halfDepth)) return;
   return walkCity(t.district,from,toLocal(t.district,toWorld(index,p)),true);
 }
 

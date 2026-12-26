@@ -24,7 +24,7 @@ import {RoyaleRelayMarker} from '../battle-royale/RoyaleRelayMarker';
 import type {RoyaleRelayView} from '../battle-royale/royaleRelay.mjs';
 import type {RoyaleSupplyView} from '../battle-royale/royaleSupply.mjs';
 import type { Actor } from '../cityBaseRenderer';
-import { FirstPersonBody } from './FirstPersonBody';
+import { FirstPersonBody, type MarchPose } from './FirstPersonBody';
 import {poseVehicleDoors,poseVehicleTransfer,sampleVehicleTransfer} from './vehicleTransfer.mjs';
 import type { StreetSimulation } from './StreetSimulation.mjs';
 import { DEFAULT_SETTINGS, type StreetSettings } from './settings';
@@ -44,6 +44,7 @@ import {pilotView,angleDifference} from './flightView.mjs';
 /** Unified street campaign presentation: full-body combat, driving and the
  * streamed city share one camera, effects budget and rendering lifecycle. */
 export class StreetRenderer extends CityRenderer {
+  marchPose?:MarchPose;
   private vehicleTransfer?:ReturnType<typeof sampleVehicleTransfer>;
   private royaleWeather?:RoyaleWeatherCondition;
   get royaleWeatherName(){return this.royaleWeather?.name;}
@@ -261,8 +262,11 @@ export class StreetRenderer extends CityRenderer {
     // Keep the motor and camera on their committed view. Only a visible
     // third-person avatar needs the seated pose as an animation endpoint.
     const transfer=!firstPerson&&!glide&&actor.importedRig?.bones.has('hips')?this.vehicleTransfer:undefined;
-    this.bodyRig.update(actor, p, pose, state.elapsed, dt, transfer?.car??car,
-      firstPerson,undefined,glide?chute:undefined,state.mode==='royale-local-3d',this.royalePickupTimes.get(state));
+    // Career keeps its actual loadout. Only the local skin borrows the
+    // district's grip layer, and only while on foot.
+    const march = !car && !glide ? this.marchPose : undefined;
+    this.bodyRig.update(actor, march?{...p,weapon:''}:p, march?{...pose,guard:march.guard}:pose, state.elapsed, dt, transfer?.car??car,
+      firstPerson,undefined,glide?chute:undefined,state.mode==='royale-local-3d',this.royalePickupTimes.get(state),undefined,march);
     if(transfer&&actor.importedRig)poseVehicleTransfer(actor.group,actor.importedRig.bones,transfer,
       {x:p.x,y:pose.y,z:p.z},pose.yaw);
     const sight=streetOpticalView(p,sim.body,sim.access,!!car);

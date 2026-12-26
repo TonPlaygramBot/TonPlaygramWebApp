@@ -175,7 +175,7 @@ function advanceObjective(s, u, dt) {
   }
 }
 
-export function stepSession(s, input, dt, effects) {
+export function stepSession(s, input, dt, effects, streetMotor = false) {
   const u = s.session;
   const { camera, director: d } = u;
   const spectator = camera.kind === 'spectator';
@@ -194,12 +194,12 @@ export function stepSession(s, input, dt, effects) {
     focus: d.focus, event: d.event, tension: u.tension, time: s.elapsed,
     camera: spectator ? camera : s.player
   }, dt);
-  keepInLane(s.player, s.stage, s.trucks);
+  if (!streetMotor) keepInLane(s.player, s.stage, s.trucks);
   if (u.field) {
-    keepByVan(s.player);
+    if (!streetMotor) keepByVan(s.player);
     keepBySupportKarts(s.player,u.field);
   }
-  s.player.z = Math.max(-72, Math.min(3, s.player.z));
+  if (!streetMotor) s.player.z = Math.max(-72, Math.min(3, s.player.z));
   if (hasRails(s)) slideRails(s.player,x,z);
   if (u.field) stepEquipment(s,dt,clearPath);
   const cue = stepInteraction(u.item, frame, !!input.use && !spectator && !s.stagger, dt);

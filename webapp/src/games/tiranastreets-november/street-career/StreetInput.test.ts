@@ -130,3 +130,22 @@ test('X requests a contextual vault once and does not trigger inside a drop sele
     expect(actions).toEqual(['vault']);
   }finally{select.remove();input.destroy();}
 });
+
+test('district fire edges preserve quick taps and cancel only the last captured contact',()=>{
+  const events:string[]=[];
+  const input=new StreetInput(()=>{},()=>{},edge=>events.push(edge));
+  try {
+    input.pointerDown(1,'fire',0,0);
+    input.pointerUp(1,'fire');
+    input.pointerUp(1,'fire',true); // implicit lostpointercapture after pointerup
+    expect(events).toEqual(['down']);
+    input.pointerDown(2,'fire',0,0);
+    input.pointerDown(3,'fire',0,0);
+    input.pointerUp(3,'fire',true);
+    expect(input.touch.fire).toBe(true);
+    expect(events).toEqual(['down','down']);
+    input.pointerUp(2,'fire',true);
+    expect(events).toEqual(['down','down','cancel']);
+    expect(input.touch.fire).toBe(false);
+  } finally {input.destroy();}
+});

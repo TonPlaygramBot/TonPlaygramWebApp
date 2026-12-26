@@ -122,6 +122,12 @@ export function maskHead(root: T.Object3D) {
   };
 }
 const armPose = solveHumanoidLimb;
+type Palm = {right:number;height:number;forward:number};
+export type MarchPose = {
+  guard:boolean; fall:number; health:number;
+  hands?:{right:Palm;left?:Palm;open:boolean};
+};
+
 export class FirstPersonBody {
   private readonly carry = new AvatarCarry();
   private readonly foreground = new ForegroundFrame();
@@ -429,7 +435,8 @@ export class FirstPersonBody {
     glide?:{steer?:number;brake?:number},
     royale=false,
     pickupAt?:number,
-    replayImpactAge?:number
+    replayImpactAge?:number,
+    march?:MarchPose
   ) {
     this.bind(actor, firstPerson);
     // Resuming a backgrounded tab should not fast-forward a stride or a blend.
@@ -443,10 +450,10 @@ export class FirstPersonBody {
     const facingGuard=!!this.stance&&unarmed&&(b.guard||gesture);
     const measuredGround=unarmed&&b.grounded&&!car&&(b.interaction==='free'||p.arrest?.phase==='escort')&&(!b.action||gesture);
     this.groundPose=groundMotion(this.groundPose,{speed:p.speed,travelX:b.travelX,travelZ:b.travelZ,free:measuredGround,dt});
-    const travelYaw=!firstPerson&&!facingGuard&&this.groundPose.moving
+    const travelYaw=!march&&!firstPerson&&!facingGuard&&this.groundPose.moving
       ? Math.atan2(-b.travelX,-b.travelZ) : b.yaw;
     const targetYaw = travelYaw + Math.PI;
-    const yaw = firstPerson || this.previousYaw === undefined ? targetYaw :
+    const yaw = march || firstPerson || this.previousYaw === undefined ? targetYaw :
       this.previousYaw + Math.atan2(Math.sin(targetYaw-this.previousYaw), Math.cos(targetYaw-this.previousYaw))*(1-Math.exp(-dt*20));
     root.rotation.set(0, yaw, 0);
     this.previousYaw = yaw;
@@ -868,7 +875,7 @@ export class FirstPersonBody {
     // With hands free, the supplied idle/walk/run clips already have a natural
     // arm swing. Do not force their wrists into a fixed camera-space stance,
     // which crosses them into the torso while the body turns toward travel.
-    const freeArms = !glide && !p.weapon && !car && !b.guard && !a && (!p.arrest || p.arrest.phase === 'pursuit') && !b.crouched;
+    const freeArms = !march && !glide && !p.weapon && !car && !b.guard && !a && (!p.arrest || p.arrest.phase === 'pursuit') && !b.crouched;
     const authoredArms = freeArms && !!this.activeMotion && this.freeArmClips.has(this.activeMotion);
     if (freeArms && !authoredArms) {
       // For a static skin, use the avatar's body-facing basis, independently
@@ -964,7 +971,15 @@ export class FirstPersonBody {
         target.y+=pickup.y;
       }
       let solved=false;
-      if(car){
+      const palm=march?.hands?.[side];
+      if (palm) {
+        const sn=Math.sin(b.yaw), cs=Math.cos(b.yaw);
+        target.set(p.x+cs*palm.right-sn*palm.forward,b.y+palm.height,
+          p.z-sn*palm.right-cs*palm.forward);
+        solved=solveHumanoidGrip(root,this.bones,side,target,
+          new T.Vector3(-sn,0,-cs),new T.Vector3(side==='left'?cs:-cs,0,side==='left'?-sn:sn),
+          march?.hands?.open ? .13 : .74);
+      }else if(car){
         const origin=carPoint(car,{x:0,y:0,z:0}),forwardPoint=carPoint(car,{x:0,y:0,z:-1});
         const along=new T.Vector3(forwardPoint.x-origin.x,forwardPoint.y-origin.y,forwardPoint.z-origin.z);
         const inward=new T.Vector3(side==='left'?1:-1,0,0).applyAxisAngle(new T.Vector3(STEERING_WHEEL_AXIS.x,STEERING_WHEEL_AXIS.y,STEERING_WHEEL_AXIS.z),steeringWheelAngle(car));
@@ -1017,6 +1032,10 @@ export class FirstPersonBody {
     // During a vault the motor clears travelX/Z and retains the entry speed.
     if((royale||!firstPerson)&&a?.kind==='vault'&&!car&&!craft&&!glide&&!p.aircraftId&&!down&&!seated&&p.health>0)
       this.turiVault?.update(a,time,unarmed,p.speed);
+    // Reuse Turi's grounded collapse in reverse for the recovery. Changes
+    // are visual only and never written into the Career character's health.
+    const falling=march && march.fall>0 && !firstPerson && b.grounded;
+    if (falling) replayImpactAge=Math.max(0,Math.min(1.3-march.fall, march.fall*.75));
     this.turiLookImpact?.update({
       enabled: !firstPerson && !car && !p.aircraftId && p.health > 0 && !down && !seated &&
         !b.aim && (!a || (unarmed && a.kind === 'punch')) && !b.guard &&
@@ -1028,7 +1047,7 @@ export class FirstPersonBody {
         !pickup && replayImpactAge===undefined ? b.pitch : undefined,
       time,
       lastDamage: p.lastDamage,
-      health: p.health,
+      health: falling ? 0 : march?.health ?? p.health,
       groundY: b.y,
       replayImpactAge,
       onFoot: !firstPerson && !car && !craft && !p.aircraftId && !glide && b.grounded &&
@@ -1039,7 +1058,8 @@ export class FirstPersonBody {
     if(this.turiArms){
       const onFoot=!car && !craft && !glide && !p.aircraftId && b.grounded && p.health>0 &&
           (!p.arrest || p.arrest.phase==='pursuit') && a?.kind!=='vault' && replayImpactAge===undefined;
-      if(firstPerson && onFoot && !b.aim && !reload && b.recoil<.02 && (!armed || solveProp)){
+      if(march?.hands) this.turiArms.reset();
+      else if(firstPerson && onFoot && !b.aim && !reload && b.recoil<.02 && (!armed || solveProp)){
         // Let the mixer blend strides and the existing carry curves own
         // attached-hand actions. Ease the switch to a different hand pose,
         // including the Royale pickup that temporarily replaces a free arm.

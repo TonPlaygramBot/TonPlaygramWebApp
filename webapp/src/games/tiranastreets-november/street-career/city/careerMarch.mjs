@@ -1,0 +1,215 @@
+import { begin, step } from '../../revolucion/campaign.mjs';
+import { preset } from '../../revolucion/session.mjs';
+import { districts, toLocal, toWorld } from '../../revolucion/cityWalk.mjs';
+import { advanceDistrict, leaveGathering, slideBay } from '../../revolucion/districtLife.mjs';
+import { mediaBay } from '../../revolucion/newsroom.mjs';
+import { vanPose, custodyBayFor } from '../../revolucion/parkedVan.mjs';
+import { hasRails, slideRails } from '../../revolucion/railCollision.mjs';
+import { commandArcade, cancelArcade, kits } from '../../revolucion/arcade.mjs';
+import { arcadeGrip, inkGesture, novaFrame } from '../../revolucion/arcadeGrip.mjs';
+import { createResponse, strideScale } from '../../revolucion/playerResponse.mjs';
+import { resetLiveContact } from '../../revolucion/contact.mjs';
+import { resetObstacles } from '../../revolucion/streetObstacles.mjs';
+import { ringRadius } from '../../revolucion/rallyGuide.mjs';
+import { groundHeight } from '../../../tirana-east/terrainCore.mjs';
+import { meters } from './events.mjs';
+
+// This adapter owns only a district encounter. The same Career player,
+// inventory, vehicle, camera, clock and collision world survive every visit.
+export class CareerMarch {
+  constructor(event, count = 60) {
+    this.event = event;
+    const s = this.state = begin(0, false, { ...preset('free'), count,
+      district:event.district, seed:event.serial });
+    this.joined = false;
+    this.kit = 'chalk';
+    this.pending = 0;
+    this.ambient = { ...s.session, index:event.district, trucks:s.trucks, van:s.duel.van, patrolAge:-1 };
+    this.action = this.tap = this.guard = this.fire = false;
+    this.retarget();
+  }
+  retarget() {
+    const u = this.state.session;
+    u.target.x = u.director.focus.x + [-1.5,2.6,0][u.rounds % 3];
+    u.target.z = u.director.focus.z + 2.4;
+  }
+  // A free street has fixtures which standalone rally lanes do not know
+  // about. Move only an obstructed spawn, before the first visible frame.
+  fitStreet(world) {
+    const {district}=this.event;
+    const actors=this.state.session.crowd.agents;
+    const clear=local=>{
+      const p=toWorld(district,local);
+      p.y=groundHeight(p.x,p.z)+.08;
+      return world.clearance(p,1.78,.32);
+    };
+    for (const a of actors) {
+      if (clear(a)) continue;
+      search: for (let r=.4;r<=2.01;r+=.4) {
+        for (let i=0;i<12;i++) {
+          const angle=i*Math.PI/6;
+          const p={x:a.x+r*Math.cos(angle),z:a.z+r*Math.sin(angle)};
+          if (actors.some(b=>b!==a && meters(b,p)<.65) || !clear(p)) continue;
+          a.x=p.x;
+          a.z=p.z;
+          break search;
+        }
+      }
+    }
+  }
+  target() {
+    return { ...toWorld(this.event.district,this.state.session.target),
+      id:'march-target-' + this.event.serial, name:'Revolucion · ' + this.event.name };
+  }
+  join(position, yaw, pitch) {
+    const s = this.state, u = s.session;
+    if (this.joined || this.event.phase !== 'riot' || this.owner || s.outcome) return false;
+    const local = toLocal(this.event.district,position);
+    Object.assign(s.player, {x:local.x,z:local.z,vx:0,vz:0});
+    s.duel.player.prevX = s.duel.player.prevZ = undefined;
+    u.near = meters(s.player,u.target)<=ringRadius;
+    u.arrival = u.near ? 2.5 : 0;
+    this.joined = true;
+    this.pending = 0;
+    this.select(this.kit);
+    this.face(yaw,pitch);
+    return true;
+  }
+  get owner() { return this.state.tour.contest.zones[this.event.district].owner; }
+  face(yaw,pitch) {
+    // The district's -Z is forward. The cameras measure yaw oppositely.
+    const {session,duel} = this.state;
+    const delta = districts[this.event.district].yaw - yaw;
+    session.camera.yaw = duel.player.facing = Math.atan2(Math.sin(delta),Math.cos(delta));
+    session.playerYaw = -session.camera.yaw;
+    session.camera.pitch = duel.player.pitch = pitch;
+  }
+  select(kind) {
+    if (!this.joined || !Object.hasOwn(kits,kind)) return false;
+    const action = this.state.duel.player.action;
+    if (action && action.phase !== 'wind') return false;
+    commandArcade(this.state,{type:'select',kind});
+    this.kit = kind;
+    return true;
+  }
+  input(key,held) {
+    if (!this.joined) return;
+    if (key==='action') {
+      if (held && !this.action) this.tap = true;
+      this.action = held;
+    } else if (key==='guard') this.guard = held;
+    else if (key==='fire' && this.fire!==held) {
+      commandArcade(this.state,{type:held?'down':'up'});
+      this.fire = held;
+    }
+  }
+  cancelFire() {
+    if (!this.joined || !this.fire) return;
+    this.fire = false;
+    commandArcade(this.state,{type:'cancel'});
+  }
+  pause() {
+    this.action = this.tap = this.guard = this.fire = false;
+    const s = this.state, u = s.session;
+    u.guard = u.push = u.calling = u.action = s.chanting = false;
+    cancelArcade(s);
+    if (this.joined && !s.duel.player.selected) this.select(this.kit);
+  }
+  leave() {
+    if (!this.joined) return;
+    this.joined = false;
+    this.pause();
+    const s = this.state, {duel,session:u} = s;
+    resetLiveContact(s);
+    leaveGathering(s);
+    this.ambient = s.tour.life.records[this.event.district];
+    // Keep actor identities, ammunition, pickups, rounds and health.
+    // Transient grips and hazards can't follow a bystander into normal Career.
+    duel.player.selected = duel.player.action = s.player.custodyPose = null;
+    duel.player.fall = duel.player.stun = duel.player.reaction = duel.player.rest = 0;
+    duel.shots.length = duel.effects.length = duel.zones.length = s.hazards.length = 0;
+    s.events.length = 0;
+    resetObstacles(s);
+    s.slip.age = -1;
+    s.feedback = createResponse();
+    s.stagger = s.blur = u.impact = u.arrival = 0;
+    u.near = false;
+  }
+
+  // A passer-by can see the real crowd without triggering contact or scoring.
+  observe(dt, position, driving) {
+    const s = this.state, visitor = toLocal(this.event.district,position);
+    s.player.x = visitor.x;
+    s.player.z = visitor.z;
+    this.pending += dt;
+    const hz = Math.abs(visitor.x)<32 && visitor.z<24 && visitor.z>-96 ? 15 : 5;
+    if (this.pending+1e-8 < 1/hz) return;
+    const yaw = (position.heading || 0) - districts[this.event.district].yaw;
+    visitor.dx = -Math.sin(yaw);
+    visitor.dz = -Math.cos(yaw);
+    s.elapsed += this.pending;
+    if (this.event.phase!=='riot') {
+      this.ambient.director.event = this.event.phase==='recovery' ? 'disperse' : 'gather';
+      this.ambient.director.age = 0;
+    }
+    this.ambient.holdOpening = !s.session.rounds;
+    advanceDistrict(this.ambient,s.elapsed,this.pending,visitor,driving);
+    this.pending = 0;
+    this.retarget();
+  }
+
+  get pace() {
+    const s=this.state, p=s.duel.player;
+    if (p.fall || p.stun || s.session.field.player.rescue) return 0;
+    return strideScale(s) * (s.stagger ? .28 : this.guard ? .47 : p.action ? .52 : this.action ? .72 : 1);
+  }
+
+  // Original 60 Hz gameplay, already inside the host fixed step.
+  play(dt, position, motion, firstPerson) {
+    const s = this.state, u = s.session, local = toLocal(this.event.district,position);
+    this.face(motion.yaw,motion.pitch);
+    u.camera.kind = firstPerson ? 'first' : 'follow';
+    Object.assign(s.player,{x:local.x,z:local.z,vx:0,vz:0});
+    u.holdOpening = !u.rounds;
+    step(s,{x:motion.x,y:motion.y,sprint:motion.fast,action:this.action || this.tap,
+      actionTap:this.tap,guard:this.guard,resistHeld:this.guard},dt,true);
+    this.tap = false;
+    // Equipping normally levels the standalone camera. Keep the Career view.
+    this.face(motion.yaw,motion.pitch);
+    if (s.duel.player.selected) this.kit = s.duel.player.selected;
+  }
+
+  // Share rotated truck/van bodies and Toptani panels, without walkCity's
+  // projection onto a second road network.
+  contact(previous, position, margin=.34) {
+    const {state:s,event:{district}} = this;
+    const from = toLocal(district,previous);
+    const p = this.joined ? {...s.player} : toLocal(district,position);
+    if (hasRails(s)) slideRails(p,from.x,from.z,undefined,margin);
+    for (const truck of s.trucks) {
+      if (truck.visible!==false && !truck.offStreet && truck.state!=='refill')
+        slideBay(from,p,margin,truck,1.38,3.5);
+    }
+    const van = vanPose(s.duel.van,district), transfer = custodyBayFor(district);
+    slideBay(from,p,margin,mediaBay,mediaBay.halfWidth,mediaBay.halfDepth);
+    slideBay(from,p,margin,van,van.halfWidth,van.halfDepth);
+    slideBay(from,p,margin,transfer,transfer.halfWidth,transfer.halfDepth);
+    return toWorld(district,p);
+  }
+
+  // Same pose clock and palm centres as the emitted projectile and held prop.
+  hands() {
+    const v = this.state.duel.player;
+    if (!this.joined || v.guard || v.fall) return;
+    const kind = v.action?.kind ?? v.selected;
+    const right = arcadeGrip(v);
+    let left;
+    if (kind==='ink') left = inkGesture(v).anchor;
+    if (kind==='nova') {
+      const barrel = novaFrame(v);
+      left = {right:right.right+.32*barrel.right, height:right.height+.32*barrel.height,
+        forward:right.forward+.32*barrel.forward};
+    }
+    return {right,left,open:!!v.action?.spent && kind!=='nova' && kind!=='pad'};
+  }
+}
