@@ -6,7 +6,7 @@ const clamp = value => MathUtils.clamp(value,0,1);
 const smooth = t => clamp(t)**2*(3-2*clamp(t));
 const stable = samples.land.frames.at(-1);
 
-const TURI_BOOT_SUPPORT=Object.freeze([68678,68923,68947,69186,69187,69188,69202,69205,69365,69375,69413,69433,69602,69902,69978,70078,89842,89872,90160,90163,90164,90539,90568,90572,90592,90594,90783,90800,91153]);
+const TURI_BOOT_SUPPORT=Object.freeze([67264,67594,67916,68678,68923,68947,69186,69187,69188,69202,69205,69365,69375,69413,69433,69602,69603,69756,69874,69902,69957,69978,70078,89842,89872,90160,90163,90164,90539,90568,90572,90573,90592,90594,90783,90800,90802,91153,91490]);
 function canonicalBootMesh(root){
   let chosen;
   root.traverse(mesh=>{
@@ -84,9 +84,48 @@ export class TuriJumpPresentation {
       const joint=bones.get(side+part);
       if(joint)this.lastStep.push({joint,previous:joint.quaternion.clone()});
     }
+    // The run clip curls the toes even while the ankle is held by IK.
+    // Read the boot's neutral toe rotation from the skin, since the jump
+    // module can finish loading in the middle of an animated stride.
+    this.toes=[];
+    if(this.bootMesh){
+      const {bones:joints,boneInverses}=this.bootMesh.skeleton;
+      for(const side of this.goals.keys()){
+        const foot=bones.get(side+'foot'),toe=bones.get(side+'toebase');
+        const ankleInverse=boneInverses[joints.indexOf(foot)],toeInverse=boneInverses[joints.indexOf(toe)];
+        if(!ankleInverse||!toeInverse||toe.parent!==foot)continue;
+        const neutral=new Quaternion().setFromRotationMatrix(ankleInverse).normalize()
+          .multiply(new Quaternion().setFromRotationMatrix(toeInverse).normalize().invert());
+        this.toes.push({side,foot,toe,neutral});
+      }
+    }
     this.lead=this.approach='right';
   }
-  rememberStride(){
+  // After IK the stride still carries the donor clip's ankle pitch. Limit
+  // its swing close to the ground using the canonical boot's lever length.
+  // Reorient the foot in world space, leaving the knee and ankle in place.
+  rollFeet(floor,speed){
+    const root=this.pose.root;
+    for(const {side,foot,toe,neutral} of this.toes){
+      const sole=this.pose.soles.get(side);
+      const above=foot.getWorldPosition(this.target).y-floor;
+      if(!sole||above>=.32)continue;
+      const level=root.getWorldQuaternion(this.rotation).multiply(sole);
+      const current=foot.getWorldQuaternion(this.parent);
+      const angle=current.angleTo(level);
+      // Calibrated on Hija in metres. The sole sits 15 cm below the
+      // ankle and the toe has about 15 cm of forward reach.
+      const limit=Math.max(0,above-.15)/.15;
+      const weight=smooth((speed-3.1)/1.2)*(1-smooth((above-.245)/.075));
+      if(angle>limit){
+        current.slerp(level,weight*(1-limit/angle));
+        foot.quaternion.multiplyQuaternions(foot.parent.getWorldQuaternion(this.rotation).invert(),current);
+      }
+      toe.quaternion.slerp(neutral,weight);
+    }
+  }
+  rememberStride(floor,speed){
+    if(Number.isFinite(floor)&&speed>3.1)this.rollFeet(floor,speed);
     for(const {joint,previous} of this.lastStep)previous.copy(joint.quaternion);
     this.approach=this.pose.leadingFoot();
   }
@@ -103,7 +142,7 @@ export class TuriJumpPresentation {
     const motion=this.clock.update(grounded,vy,dt,speed);
     if(this.goals.size!==2||this.lastStep.length!==6)return;
     if(!motion){
-      if(grounded)this.rememberStride();
+      if(grounded)this.rememberStride(standingY,speed);
       return;
     }
     if(!grounded&&motion.weight<1){
@@ -115,6 +154,13 @@ export class TuriJumpPresentation {
     // Only the free third-person rig provides its visual floor. The motor,
     // camera and collision capsule never move with this compression.
     const flex=grounded&&Number.isFinite(standingY)?motion.flex:0;
+    // Hold the support through the first part of compression. Otherwise
+    // the outgoing stride lifts the ankle while the pelvis is still falling.
+    // The same weighted drop drives both boots and the subsequent release.
+    const contact=grounded&&Number.isFinite(standingY)&&this.bootMesh&&this.clock.descent>1.35;
+    const weight=contact?1-smooth((motion.time-.4)/.6):motion.weight;
+    const lift=contact&&weight>0?flex*motion.weight/weight:flex;
+    if(contact)for(const {toe,neutral} of this.toes)toe.quaternion.slerp(neutral,weight);
     for(const [side,rest] of this.goals){
       const lead=side===this.lead;
       const donor=lead?'right':'left';
@@ -137,13 +183,12 @@ export class TuriJumpPresentation {
       const tuck=offset.y*(.74+.45*run)+(lead ? .10*run : 0);
       this.target.set(
         rest.x+offset.x*.65*swing-sign*run*.025,
-        // IK already blends by motion.weight. Offset the unweighted target
-        // once, so the ankles compensate for the drop as the knees fold.
-        rest.y+MathUtils.lerp(contactY,tuck,swing)+flex,
+        // Compensate for the weighted drop exactly once as the knees fold.
+        rest.y+MathUtils.lerp(contactY,tuck,swing)+lift,
         rest.z+MathUtils.lerp(stride*landing-(lead?compression*.09:0),offset.z*(.78+.62*run),swing)
       );
       const pitch=lead ? .09*swing : MathUtils.lerp(.25*run*landing,.34+.25*run,swing);
-      this.pose.solve(side,true,this.target,motion.weight,pitch);
+      this.pose.solve(side,true,this.target,weight,pitch);
     }
     if(flex>0){
       // Blending the joint angles follows an arc. Measure the available
@@ -151,20 +196,24 @@ export class TuriJumpPresentation {
       const root=this.pose.root,foot=this.pose.bones.get(this.lead+'foot');
       const clearance=root.worldToLocal(foot.getWorldPosition(this.target)).y-this.goals.get(this.lead).y;
       let drop=MathUtils.clamp(clearance,0,flex*motion.weight);
-      // Exact matching canonical skin only. Keep both physical and visual fallback paths unchanged otherwise.
-      // Measure boot surface after IK rather than using ankle pivot height as sole clearance.
+      // Limit the visual drop to the clearance of the actual skinned soles.
+      // A fixed cap here leaves the boots floating above the pavement.
       if(this.bootMesh){
         root.updateMatrixWorld(true);this.bootMesh.skeleton.update();let min=Infinity;
         for(const i of TURI_BOOT_SUPPORT){
           this.bootMesh.getVertexPosition(i,this.bootPoint).applyMatrix4(this.bootMesh.matrixWorld);
           min=Math.min(min,this.bootPoint.y);
         }
-        if(Number.isFinite(min))drop=Math.min(drop,.026,Math.max(0,min-standingY-.002));
+        // A curling toe may already be below the floor before the visual
+        // drop. Permit up to 1 cm of upward correction during release,
+        // tapering back to the underlying clip before the handoff.
+        const correction=.01*(1-smooth((motion.time-.86)/.14));
+        if(Number.isFinite(min))drop=Math.min(drop,Math.max(-correction,min-standingY-.001));
       }
       root.position.y=standingY-drop;
       this.absorb('spine',1.2*drop);
       this.absorb('neck',-.78*drop);
     }
-    if(grounded)this.rememberStride();
+    if(grounded)this.rememberStride(standingY,speed);
   }
 }

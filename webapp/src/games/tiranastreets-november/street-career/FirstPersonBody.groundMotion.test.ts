@@ -192,12 +192,41 @@ test.each([[false,0],[false,MOTOR.run],[true,0],[true,MOTOR.run]] as const)(
     expect(contact-bent).toBeGreaterThan(.05);
     expect(contact-bent).toBeLessThan(.13);
     expect(Math.abs(height(support)-ankle)).toBeLessThan(.008);
+    // Check the complete deformed boot surface independently of the small
+    // runtime support sample. A stable ankle can still leave the toes buried.
+    const vertex=new T.Vector3();
+    const clearance=()=>{
+      let sole=Infinity;
+      group.updateMatrixWorld(true);
+      group.traverse(mesh=>{
+        if(!(mesh instanceof T.SkinnedMesh))return;
+        mesh.skeleton.update();
+        const positions=mesh.geometry.getAttribute('position');
+        for(let i=0;i<positions.count;i++){
+          if(positions.getY(i)>.2)continue;
+          mesh.getVertexPosition(i,vertex).applyMatrix4(mesh.matrixWorld);
+          sole=Math.min(sole,vertex.y-body.y);
+        }
+      });
+      return sole;
+    };
+    const sole=clearance();
+    expect(sole).toBeGreaterThanOrEqual(0);
+    expect(sole).toBeLessThan(.006);
     for(let i=0;i<6;i++)frame(0);
     expect(height('hips')).toBeCloseTo(bent,5);
-    for(let i=0;i<8;i++)frame();
+    for(let i=0;i<8;i++){
+      frame();
+      if(exitSpeed||i<4)expect(clearance()).toBeGreaterThanOrEqual(0);
+    }
     expect(group.position.toArray()).toEqual([5,2,-3]);
     expect(body.y).toBe(2);
     expect(player.speed).toBe(exitSpeed);
+    // Check the next support change too, after the jump layer has faded.
+    if(exitSpeed)for(let i=0;i<24;i++){
+      frame();
+      expect(clearance()).toBeGreaterThanOrEqual(0);
+    }
   }finally{rig.dispose();mixer.stopAllAction();}
 },20000);
 
