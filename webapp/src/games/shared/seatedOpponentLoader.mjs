@@ -77,6 +77,10 @@ export function createSeatedOpponentLoader({
           signal,
           profile.bytes
         );
+        // This timeout bounds the fetch. Once the exact body is in memory,
+        // a busy GPU or slow image decoder must not invalidate a local model.
+        // Scene disposal still cancels the lease during verification/parse.
+        clearTimeout(timeout);
         if (closed || signal.aborted || !(await reservation.verifyBytes(bytes)))
           throw Error('Character verification failed');
         if (closed || signal.aborted) throw Error('Cancelled');
