@@ -44,6 +44,7 @@ import '../../../../pool-royale-power-slider.css';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { SnookerCareerMatch, SnookerTournamentMatch } from '../../games/snooker/SnookerCareer';
 import { resolveSnookerLaunchOptions } from '../../games/snooker/launchOptions';
+import { snookerLocalAiRailScope, snookerLocalAiRailAllowed, snookerDisplayedCamera, snookerRailFrameDue, snookerAutomaticStrokeRail } from '../../games/snooker/localAiRailBroadcast.mjs';
 import { consumeSnookerPhysicsTime, SNOOKER_PHYSICS_STEP_SCALE } from '../../games/snooker/physicsClock';
 import { clampBallInHand, projectPointerToSnookerTable } from '../../games/snooker/ballInHand';
 import { findSnookerRespotPosition, SNOOKER_RESPOT_ORDER } from '../../games/snooker/respot';
@@ -12445,6 +12446,9 @@ function SnookerRoyalGame({
     () => (typeof window === 'undefined' ? true : window.innerHeight >= window.innerWidth)
   );
   const [isTopDownView, setIsTopDownView] = useState(false);
+  // Timed shot coverage mutates only the camera refs; this React state is the explicit view choice.
+  const aiRailManualTopRef=useRef(false);
+  aiRailManualTopRef.current=isTopDownView;
   const [isRailOverheadView, setIsRailOverheadView] = useState(false);
   const [railOverheadSide, setRailOverheadSide] = useState('back');
   const [isLookMode, setIsLookMode] = useState(false);
@@ -13087,6 +13091,9 @@ function SnookerRoyalGame({
   }, [careerMatch, location.search]);
   const isOnlineMatch = mode === 'online';
   const aiOpponentEnabled = !isOnlineMatch;
+  const localAiRailScopeRef = useRef(false);
+  localAiRailScopeRef.current = snookerLocalAiRailScope({mode,playType,career:Boolean(careerMatch),tournament:tournamentMode,tableId,stakeAmount,
+    hasStakeParam:new URLSearchParams(location.search).has('amount')});
   const framePlayerAName = localSeat === 'A' ? playerLabel : opponentLabel;
   const framePlayerBName = localSeat === 'A' ? opponentLabel : playerLabel;
   const initialFrame = useMemo(() => {
@@ -15798,6 +15805,9 @@ const shotPowerRef = useRef(0);
           new THREE.Vector3(playerOffsetRef.current, ORBIT_FOCUS_BASE_Y, 0);
 
         activeRenderCameraRef.current = camera;
+        const aiSpectatorCamera = camera.clone();
+        let aiSpectatorWasRendered = false;
+        const getDisplayedInputCamera = () => snookerDisplayedCamera(aiSpectatorWasRendered,aiSpectatorCamera,activeRenderCameraRef.current,camera);
 
         const ensureOrbitFocus = () => {
           const store = orbitFocusRef.current;
@@ -18875,7 +18885,7 @@ const shotPowerRef = useRef(0);
           const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
           const ny = -(((clientY - rect.top) / rect.height) * 2 - 1);
           pointer.set(nx, ny);
-          const currentCamera = activeRenderCameraRef.current ?? camera;
+          const currentCamera = getDisplayedInputCamera();
           ray.setFromCamera(pointer, currentCamera);
           const intersects = ray.intersectObjects(meshes, true);
           if (intersects.length === 0) return false;
@@ -18908,7 +18918,7 @@ const shotPowerRef = useRef(0);
           const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
           const ny = -(((clientY - rect.top) / rect.height) * 2 - 1);
           pointer.set(nx, ny);
-          const currentCamera = activeRenderCameraRef.current ?? camera;
+          const currentCamera = getDisplayedInputCamera();
           ray.setFromCamera(pointer, currentCamera);
           const intersects = ray.intersectObject(cueStick, true);
           if (intersects.length === 0) return false;
@@ -19773,6 +19783,37 @@ const shotPowerRef = useRef(0);
       // thin side already faces the cue ball so no extra rotation
       cueStick.visible = false;
       table.add(cueStick);
+      // Like Pool Royale, this camera exists only at the final live render.
+      // It never owns the saved orbit, shot/replay state or cue presentation.
+      const aiSpectatorButt = new THREE.Vector3();
+      const resolveAiSpectatorCamera = baseCamera => {
+        if(!baseCamera?.isPerspectiveCamera)return null;
+        aiSpectatorButt.copy(cueButtLocal).applyQuaternion(cueStick.quaternion).add(cueStick.position);
+        const target=world.localToWorld(new THREE.Vector3(0,tableSurfaceY,0));
+        const rail=resolveRailOverheadReplayCamera({
+          focusOverride:target,minTargetY:target.y,
+          preferredRail:aiSpectatorButt.z>=0?'front':'back'
+        });
+        if(!isFiniteVector3(rail?.position)||!isFiniteVector3(target)||!Number.isFinite(rail.fov))return null;
+        // Use the existing Snooker-specific full-table framing calculation,
+        // not Pool's table dimensions or the user's selected rail-side state.
+        const offset=rail.position.clone().sub(target);
+        const distance=offset.length();
+        if(!Number.isFinite(distance)||distance<1e-6)return null;
+        const railDepth=Math.abs(offset.z/distance)*Math.max(TABLE.H,PLAY_H)*worldScaleFactor/2;
+        const fitDistance=computeTopViewBroadcastDistance(baseCamera.aspect,rail.fov)*worldScaleFactor;
+        if(!Number.isFinite(fitDistance)||fitDistance<=0)return null;
+        offset.setLength(Math.max(distance,fitDistance+railDepth));
+        aiSpectatorCamera.copy(baseCamera,false);
+        aiSpectatorCamera.up.set(0,1,0);
+        aiSpectatorCamera.position.copy(target).add(offset);
+        aiSpectatorCamera.fov=rail.fov;
+        aiSpectatorCamera.zoom=1;
+        aiSpectatorCamera.lookAt(target);
+        aiSpectatorCamera.updateProjectionMatrix();
+        aiSpectatorCamera.updateMatrixWorld(true);
+        return aiSpectatorCamera;
+      };
       // Independent visual sibling in the table's exact local coordinates.
       // No accessory meshes participate in ray/shot clearance or ball physics.
       const cueReach = createSnookerReachPresentation({
@@ -19927,7 +19968,7 @@ const shotPowerRef = useRef(0);
         const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
         const ny = -(((clientY - rect.top) / rect.height) * 2 - 1);
         pointer.set(nx, ny);
-        const currentCamera = activeRenderCameraRef.current ?? camera;
+        const currentCamera = getDisplayedInputCamera();
         ray.setFromCamera(pointer, currentCamera);
         const intersects = ray.intersectObjects(racks, true);
         if (intersects.length === 0) return false;
@@ -19961,7 +20002,7 @@ const shotPowerRef = useRef(0);
         const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
         const ny = -(((clientY - rect.top) / rect.height) * 2 - 1);
         pointer.set(nx, ny);
-        const currentCamera = activeRenderCameraRef.current ?? camera;
+        const currentCamera = getDisplayedInputCamera();
         ray.setFromCamera(pointer, currentCamera);
         const groups = cueOptionGroupsRef.current;
         if (!Array.isArray(groups) || groups.length === 0) return true;
@@ -20004,7 +20045,7 @@ const shotPowerRef = useRef(0);
         return projectPointerToSnookerTable(
           { clientX: ev.clientX ?? ev.touches?.[0]?.clientX,
             clientY: ev.clientY ?? ev.touches?.[0]?.clientY },
-          dom.getBoundingClientRect(), activeRenderCameraRef.current ?? camera,
+          dom.getBoundingClientRect(), getDisplayedInputCamera(),
           table, BALL_CENTER_Y
         );
       };
@@ -20044,7 +20085,7 @@ const shotPowerRef = useRef(0);
         const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
         const ny = -(((clientY - rect.top) / rect.height) * 2 - 1);
         pointer.set(nx, ny);
-        const currentCamera = activeRenderCameraRef.current ?? camera;
+        const currentCamera = getDisplayedInputCamera();
         ray.setFromCamera(pointer, currentCamera);
         const ballsList =
           ballsRef.current?.length > 0 ? ballsRef.current : balls;
@@ -20408,7 +20449,7 @@ const shotPowerRef = useRef(0);
         // from it places at the touched point instead of silently doing nothing.
         const rect = dom.getBoundingClientRect();
         const screen = cue.mesh.getWorldPosition(new THREE.Vector3())
-          .project(activeRenderCameraRef.current ?? camera);
+          .project(getDisplayedInputCamera());
         const distancePx = Math.hypot(
           e.clientX - (rect.left + (screen.x + 1) * rect.width / 2),
           e.clientY - (rect.top + (1 - screen.y) * rect.height / 2)
@@ -23785,6 +23826,7 @@ const shotPowerRef = useRef(0);
             const frameCamera = updateCamera();
             cueReach.hide(); // replay does not record accessory state yet
             ballRenderLod.render(renderer, scene, frameCamera ?? camera, balls);
+            aiSpectatorWasRendered = false;
             const finished = elapsed >= duration || elapsed - duration >= REPLAY_TIMEOUT_GRACE_MS;
             if (finished) {
               finishReplayPlayback(playback);
@@ -25220,11 +25262,26 @@ const shotPowerRef = useRef(0);
             fit(1 + edge * 0.08);
           }
           const frameCamera = updateCamera();
-          const renderCamera = frameCamera ?? camera;
-          // Physics, input and room updates keep their own cadence.
-          if (liveFrames.take(now, frameTiming?.targetMs) !== null) {
-            syncCueReach(renderCamera);
+          const baseRenderCamera = frameCamera ?? camera;
+          const spectatorAllowed = () => snookerLocalAiRailAllowed({
+            scope:localAiRailScopeRef.current,isAiTurn,aiEnabled:aiOpponentEnabled,online:isOnlineMatch,
+            hudTurn:hudRef.current?.turn,hudOver:hudRef.current?.over,
+            framePlayer:frameRef.current?.activePlayer,localSeat:localSeatRef.current,frameOver:frameRef.current?.frameOver,
+            cueVisible:cueStick.visible,replay:replayPlaybackRef.current,activeShot:activeShotView,
+            pocket:pocketCameraStateRef.current,remote:remoteShotActiveRef.current,
+            top:topViewRef.current,manualTop:aiRailManualTopRef.current,
+            autoStrokeRail:snookerAutomaticStrokeRail({shooting,cueAnimating,visible:cueStick.visible,preShotTop:preShotTopViewRef.current,manualTop:aiRailManualTopRef.current,variant:overheadBroadcastVariantRef.current}),
+            look:lookModeRef.current,gallery:cueGalleryStateRef.current?.active,
+            inHand:inHandPlacementModeRef.current
+          });
+          // Physics, input and room updates retain their own cadence. A stale
+          // spectator image must hand back immediately when the local turn or
+          // any explicitly chosen/existing camera takes ownership.
+          if (snookerRailFrameDue(liveFrames.take(now, frameTiming?.targetMs) !== null,aiSpectatorWasRendered,spectatorAllowed())) {
+            syncCueReach(baseRenderCamera);
+            const renderCamera=(spectatorAllowed()?resolveAiSpectatorCamera(baseRenderCamera):null)??baseRenderCamera;
             ballRenderLod.render(renderer, scene, renderCamera, balls);
+            aiSpectatorWasRendered=renderCamera===aiSpectatorCamera;
           }
           const shouldStreamAim =
             isOnlineMatch &&
@@ -26817,6 +26874,7 @@ const shotPowerRef = useRef(0);
             type="button"
             aria-pressed={isTopDownView && !isRailOverheadView}
             onClick={() => {
+              aiRailManualTopRef.current=true;
               setIsRailOverheadView(false);
               setIsTopDownView(true);
             }}
@@ -26833,6 +26891,7 @@ const shotPowerRef = useRef(0);
             type="button"
             aria-pressed={isTopDownView && isRailOverheadView}
             onClick={() => {
+              aiRailManualTopRef.current=true;
               const isActiveRailView = isTopDownView && isRailOverheadView;
               setIsRailOverheadView(true);
               setIsTopDownView(true);
