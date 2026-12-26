@@ -43,11 +43,11 @@ function closeShader(pavement: boolean, capabilities=capable, treeRim=false) {
 it('samples the three resident channels together with signed derivatives, without adding a sampler',()=>{
  for(const pavement of [false,true]) {
   const {fragment,uniforms,key,range} = closeShader(pavement);
-  expect(key).toContain('close-scan-v1');
+  expect(key).toContain('close-scan-v2');
   expect(uniforms.closeStreetRange).toBe(range);
   expect(fragment).toContain('#if defined(USE_MAP) && defined(USE_NORMALMAP_TANGENTSPACE) && defined(USE_ROUGHNESSMAP)');
   for(const channel of ['map','roughnessMap','normalMap'])
-   expect(fragment).toContain('textureGrad('+channel+',scanUv,scanDx,scanDy)');
+   expect(fragment.split('textureGrad('+channel+',scanUv,scanDx,scanDy)')).toHaveLength(2);
   const fallback = closeShader(pavement,{...capable,maxTextures:8});
   const samplers = (code:string) => code.match(/uniform sampler2D [^;]+;/g);
   expect(samplers(fragment)).toEqual(samplers(fallback.fragment));
@@ -57,10 +57,35 @@ it('samples the three resident channels together with signed derivatives, withou
    expect(fragment).toContain('scanSign*span/scanTile');
    expect(fragment).toContain('curbFace?curbSampleUv:vMapUv');
   } else {
-   expect(fragment).toContain('vStreetBands > .5 && !concreteRoad && !compactedRoad');
+   expect(fragment).toContain('vStreetBands > .5 || mineralRoad');
    expect(fragment).toContain('transpose(scanAxes)*relief');
    expect(fragment).toContain('mapN.xy * normalScale + asphaltTilt');
   }
+ }
+});
+
+it('uses only the inset aggregate on mineral roads and keeps their base palette and relief independent of the cracked tile',()=>{
+ const {fragment} = closeShader(false);
+ expect(fragment).toContain('bool mineralRoad = concreteRoad || compactedRoad;');
+ expect(fragment).toContain('diffuseColor.rgb=diffuse*bed*richness;');
+ expect(fragment).toContain('if(concreteRoad||compactedRoad)normal=asphaltUp;');
+ expect(fragment).toContain('scanUv = vec2(.21+.25*(1.-abs(phase-1.)),fine.y)');
+ expect(fragment).toContain('scanDx *= scanSign/metres;');
+ expect(fragment).toContain('scanDy *= scanSign/metres;');
+ expect(fragment.indexOf('normal=asphaltUp;')).toBeLessThan(fragment.indexOf('textureGrad(normalMap,scanUv'));
+});
+
+it('tracks the two raised courses, suppresses the baked grid on mapped walks and bevels concrete in metres',()=>{
+ const {fragment} = closeShader(true);
+ expect(fragment).toContain('if (attached && lateral < .352)');
+ expect(fragment).toContain('coping ? vec2(.96,.195) : vec2(.205,.157)');
+ expect(fragment).toContain('scanSign *= flip;');
+ expect(fragment).toContain('if (mappedWalk) normal = mix(normal,pavementUp,scanWeight);');
+ expect(fragment).not.toContain('/* close-street-');
+ for (const shader of [fragment,closeShader(false).fragment]) {
+  expect(shader).toContain('vec2 gap = (fract(uv+.5)-.5)*tile;');
+  expect(shader).toContain('line = mix(line,cut,weight);');
+  expect(shader).not.toContain('/* close-street-concrete */');
  }
 });
 
