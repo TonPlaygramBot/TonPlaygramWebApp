@@ -27,3 +27,15 @@ while avoiding an over-dark appearance in the existing city lighting. No
 procedural surface content or location-specific photographic image is introduced.
 Original darker derivative retained unchanged. New file SHA-256
 `ad594d93190aa1516fdacd07e6f2fc9eb9494175c28d070d11121b0090d1c088`, 65,883 bytes.
+
+The matching optional GL normal map `solo-concrete-tile-normal-512.webp` uses
+that same CC0 Concrete Tile Facade material (Charlotte Baglioni). Verified
+official 1K GL normal JPEG MD5 `1433f810643d6bcbf50abdaf98fe9022` (936,569 bytes).
+Resized Lanczos to 512, normalized vectors, quantized to four code-value steps
+and encoded losslessly as WebP. Angular quantization error against the
+unquantized 512 derivative: 99th percentile 1.32°, maximum 1.56°.
+SHA-256 `55e5d4c86190b74b7bd9b6a46c36d842bc2aa414ef1547867ef245df9f1048c5`,
+244,650 bytes. Loaded only in supported manual High upon successful matching
+photo ownership for the ordinary palette slot, using identical UV transform;
+retired when leaving High. It adds one bounded linear texture (about 1.33 MiB
+with mipmaps), not a fabricated height or 4K detail layer.

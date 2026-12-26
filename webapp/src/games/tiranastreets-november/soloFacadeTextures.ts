@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {requestSoloFacadeNormalDetail} from './soloFacadeNormalDetail';
 
 const assetRoot = '/assets/tirana-streets/environment/';
 
@@ -23,11 +24,12 @@ type FacadeContext = {
   budgetMs?: number;
   lateBudgetMs?: number;
   signal?: AbortSignal;
+  normalDetail?: { enabled: () => boolean; load?: (url: string) => Promise<THREE.Texture> };
 };
 
 export async function loadSoloFacadeTextures({
   materials, worldTextures, maxAnisotropy, isDisposed,
-  load = url => new THREE.TextureLoader().loadAsync(url), applyAfter, budgetMs = 2200, lateBudgetMs = 4500, signal
+  load = url => new THREE.TextureLoader().loadAsync(url), applyAfter, budgetMs = 2200, lateBudgetMs = 4500, signal, normalDetail
 }: FacadeContext) {
   if (signal?.aborted || isDisposed() || !materials.length) return;
   // Keep the existing opening palette and deadline. The same four downloads
@@ -104,6 +106,11 @@ export async function loadSoloFacadeTextures({
           ) && worldTextures.delete(previous)) previous.dispose();
         }
       }
+      if (i === 1 && normalDetail?.enabled()) void requestSoloFacadeNormalDetail({
+        // The independently reviewed slot 1 shader remains untouched.
+        color: texture, materials: applicable.filter(m => m === materials[6] && m.userData.tiranaSoloFacadeOwner===true), worldTextures, maxAnisotropy,
+        enabled: normalDetail.enabled, load: normalDetail.load, isDisposed, signal
+      });
     }
   }
 }
