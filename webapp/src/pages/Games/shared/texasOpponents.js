@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import {TEXAS_CITIZEN,createTexasCitizenLease,texasCitizenSeatEligible} from './texasCitizenLease.mjs';
+import { prepareSeatedCitizen } from '../../../games/shared/seatedCitizenRoster.mjs';
+import {createTexasCitizenLease,texasCitizenSeatEligible} from './texasCitizenLease.mjs';
 import { startTexasRegrip } from './texasSurface.js';
 import { tableHandBones } from './tableHandPose.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -53,7 +54,7 @@ function outfit(mesh, theme) {
   mesh.material = new THREE.MeshStandardMaterial({vertexColors:true,roughness:.84});
 }
 
-// Private candidate only: measure virtual distal contact points on the original weighted skin.
+// Use the actual skinned fingertips of each admitted profile for its contact pads.
 function measureCitizenEndMarkers(root,bones){
  const mesh=[];root.traverse(o=>{if(o.isSkinnedMesh&&o.material?.name==='Human.body')mesh.push(o);});
  if(mesh.length!==1)throw Error('Exact candidate body missing');
@@ -77,7 +78,7 @@ export function createOpponent(source,theme,layout,onRoot) {
   root.name = 'Texas · ' + theme.id;
   root.updateMatrixWorld(true);
   const bones = tableHandBones(humanoidBones(root));
-  if(theme.id==='neutral-detail-male-v1'){measureCitizenEndMarkers(root,bones);root.userData.citizenContact=true;}
+  if(theme.measuredFingers){measureCitizenEndMarkers(root,bones);root.userData.citizenContact=true;}
   const hips = bones.get('hips'), head = bones.get('head'), spine = bones.get('spine');
   if (!hips || !head || !spine) throw new Error('Missing opponent skeleton');
   root.traverse(obj => {
@@ -168,7 +169,7 @@ export function createTexasOpponents({themes, layout, load, detail}) {
   const reduced = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
   let disposed = false, lastFrame = -1, slowIdle = false;
   let detailAllowed=detail?.defaultFit===true,livePlayers=[];
-  const lease=detail?.localAi===true?createTexasCitizenLease(detail.leaseOptions):null;
+  const lease=detail?.localAi===true?createTexasCitizenLease({random:Math.random, ...detail.leaseOptions}):null;
   const desired=entry=>!!lease&&candidateLayout!==null&&entry?.seat?.index===1&&texasCitizenSeatEligible({
     localAi:detail?.localAi,players:livePlayers,defaultFit:detailAllowed,renderer:detail?.renderer
   });
@@ -201,8 +202,13 @@ export function createTexasOpponents({themes, layout, load, detail}) {
         const source=await lease.load(true);
         if(source){
           try{
-            if(disposed||!desired(entry))throw Error('Detailed seat changed before admission');
-            const actor=createOpponent(source,TEXAS_CITIZEN.theme,candidateLayout,root=>{
+            await prepareSeatedCitizen(source, lease.citizen);
+            if(disposed||!lease.active()||!desired(entry))throw Error('Detailed seat changed before admission');
+            // Seat the shorter-armed rig farther forward on its cushion. The
+            // arm lengths, shoe targets, cards and chip positions stay fixed.
+            const fitLayout = lease.citizen.id === 'neutral-detail-female-v1'
+              ? {...candidateLayout, inward:.08} : candidateLayout;
+            const actor=createOpponent(source,lease.citizen.theme,fitLayout,root=>{
               if(!lease.adopt(root))throw Error('Detailed seat ownership unavailable');
             });
             entry.detail=true;entry.actor=actor;entry.y=actor.root.position.y;

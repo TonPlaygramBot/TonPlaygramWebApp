@@ -55,6 +55,14 @@ for (const [width, height, inset] of [
       camera.lookAt(target);
       frameTexasSeat(camera, camera.position, camera.quaternion, seat, width, height, inset);
       checkPlayArea(camera, width, height, inset);
+      if (!portrait) {
+        frameTexasSeat(camera, camera.position, camera.quaternion, seat, width, height, inset, true);
+        checkPlayArea(camera, width, height, inset);
+        for (const radius of [3.0343, 3.31]) {
+          const crown = new T.Vector3(0,3.1,-radius).project(camera);
+          assert.ok(crown.y < .99 && crown.y > 0, 'two-seat rival stays visible above the table');
+        }
+      }
       camera.fov = 52;
       for (const zoom of [1, .82, 1.1]) {
         const y = frameTexasOverhead(camera, width, height, inset, zoom);

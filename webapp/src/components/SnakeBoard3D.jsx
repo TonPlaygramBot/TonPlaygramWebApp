@@ -2823,14 +2823,15 @@ function buildArena(
   }
 
   const seatedActors = new Map();
-  const seatProfiles = snakeOpponentPlan(activePlayerCount - 1);
+  const seatProfiles = snakeOpponentPlan(activePlayerCount - 1, Math.random);
   const supportsDetailedOpponent = seatProfiles.length > 0 && tableTheme?.source !== 'polyhaven' &&
     chairTheme.source !== 'polyhaven' && arenaChairStyle(chairTheme.id) === 'club';
   const classicSeats = new Map();
   const detailedSeats = new Map();
   let mounted = false;
   const reportOpponent = status => { if (!disposed) opponentAppearance?.onStatus?.(status); };
-  const loaders = supportsDetailedOpponent ? seatProfiles.map((_, i) => createSnakeDetailedOpponentLoader({
+  const loaders = supportsDetailedOpponent ? seatProfiles.map((profile, i) => createSnakeDetailedOpponentLoader({
+    profile,
     seat: i + 1,
     parse: async bytes => (await createConfiguredGLTFLoader(renderer).parseAsync(bytes, '')).scene
   })) : [];
