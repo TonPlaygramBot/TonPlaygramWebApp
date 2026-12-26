@@ -49,7 +49,7 @@ export function CareerGameVisit({ children }) {
     (!poker || new URLSearchParams(search).get('practice') === 'career');
   const slug = inGame || pendingDownload ? game.slug : null;
   const venueId = slug ? hall.id : null;
-  const route = venueId ? careerReturnRoute(venueId) : null;
+  const route = venueId ? careerReturnRoute(venueId, slug) : null;
   const checkDownload = import.meta.env.VITE_REQUIRE_GAME_PACKS === 'true' &&
     inGame && state?.careerGame === slug && game.offlinePack !== false && key !== approvedEntry;
 

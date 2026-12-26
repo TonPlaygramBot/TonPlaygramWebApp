@@ -1,6 +1,7 @@
 import {ringCurtainGLSL} from '../tirana-city-source/RingCurtainGlass';
 import {upperWallReliefGLSL,officeUpperReliefGLSL,ordinaryUpperWallHeightGLSL} from './upperWallRelief';
 import {lowRiseReliefGLSL} from './lowRiseRelief';
+import {bindStreetSky, streetSkyKey} from './streetSky';
 import {streetGlassWeatherUniform,upperPaneGLSL} from './upperFacade';
 import * as T from 'three';
 import {civilianBuildingType} from './wallWindows.mjs';
@@ -148,7 +149,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
   const panelScanReady={value:0};
   const oldCompile = material.onBeforeCompile;
   const oldKey = material.customProgramCacheKey;
-  material.customProgramCacheKey = () => oldKey.call(material) + (modeledGlass?':civilian-facade-response-bays-v26:':':civilian-facade-response-bays-v25:') + Number(reviewedPaintResponse) + ':' + modeledGlass + (reviewedPaintResponse?':ordinary-upper-trim-v1':'') + (coatingSupported?':licensed-coating-macro-v1':'')+':ordinary-plinth-scan-v1:ordinary-fired-scan-v1:ordinary-panel-scan-v1:ordinary-brick-face-v1:ordinary-office-concrete-v1:ordinary-stone-microdetail-v1:ordinary-concrete-microdetail-v1';
+  material.customProgramCacheKey = () => oldKey.call(material) + (modeledGlass?':civilian-facade-response-bays-v26:':':civilian-facade-response-bays-v25:') + Number(reviewedPaintResponse) + ':' + modeledGlass + (reviewedPaintResponse?':ordinary-upper-trim-v1':'') + (coatingSupported?':licensed-coating-macro-v1':'')+':ordinary-plinth-scan-v1:ordinary-fired-scan-v1:ordinary-panel-scan-v1:ordinary-brick-face-v1:ordinary-office-concrete-v1:ordinary-stone-microdetail-v1:ordinary-concrete-microdetail-v1' + (modeledGlass ? streetSkyKey(streetGlassWeatherUniform(material)) : '');
   material.onBeforeCompile = (shader, renderer) => {
     const ordinaryCoatingMacro=coatingSupported;
     const upperReliefSource=ordinaryCoatingMacro?upperWallReliefGLSL
@@ -159,7 +160,11 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
 
     if(ordinaryCoatingMacro)shader.uniforms.cityOrdinaryCoatingEnabled=coatingEnabled;
     oldCompile.call(material, shader, renderer);
-    if(modeledGlass)shader.uniforms.tiranaGlassWeather=streetGlassWeatherUniform(material);
+    if(modeledGlass){
+      const weather=streetGlassWeatherUniform(material);
+      shader.uniforms.tiranaGlassWeather=weather;
+      bindStreetSky(shader,weather);
+    }
     shader.uniforms.cityFacadeAtlas = atlas;
     shader.uniforms.cityFacadeAtlasReady = atlasReady;
     shader.uniforms.cityFacadeResponse = responseAtlas;

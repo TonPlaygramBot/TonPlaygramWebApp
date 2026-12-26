@@ -17,4 +17,8 @@ export function nearbyVenue(player: {
   aircraftId?: string | null;
 } | null | undefined): CityVenue | null;
 export function careerLaunchRoute(game: MallGame): string;
-export function careerReturnRoute(venueId: string): string;
+export function careerReturnRoute(venueId: string, slug?: string): string;
+export function returningTable(player: Parameters<typeof nearbyVenue>[0], params: URLSearchParams): {
+  place: CityVenue;
+  index: number;
+} | null;

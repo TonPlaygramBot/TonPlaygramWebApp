@@ -68,13 +68,10 @@ export async function loadGameFloor(
       const snooker = slug === 'snookerroyale';
       let table: T.Group;
       if (snooker) {
-        const { loadSnookerTable } = await import('../../../../pages/Games/snookerProceduralTable.js');
-        const model = await loadSnookerTable(signal);
+        const { clubSnooker } = await import('./clubSnooker');
+        const model = await clubSnooker(signal);
         table = model.scene;
-        detach = () => {
-          table.removeFromParent();
-          model.dispose();
-        };
+        detach = model.dispose;
       } else {
         const { createShowoodTemplate } = await import('../../../../pages/Games/poolRoyaleShowoodTable.js');
         table = createShowoodTemplate();

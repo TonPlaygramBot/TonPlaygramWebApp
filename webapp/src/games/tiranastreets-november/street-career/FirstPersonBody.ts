@@ -1019,6 +1019,8 @@ export class FirstPersonBody {
       glanceOnly: !unarmed,
       bodyYaw: yaw,
       lookYaw: b.yaw + Math.PI,
+      lookPitch: unarmed && !a && !craft && !glide && !b.resting && !crouch && !landing &&
+        !pickup && replayImpactAge===undefined ? b.pitch : undefined,
       time,
       lastDamage: p.lastDamage,
       health: p.health,

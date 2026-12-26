@@ -3,6 +3,7 @@ import {expect,test} from 'vitest';
 import * as T from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import {clone} from 'three/examples/jsm/utils/SkeletonUtils.js';
 import {FirstPersonBody} from './FirstPersonBody';
 import {humanoidBones,normalizePlayableHuman} from './humanoidRig.mjs';
 import {createBody,MOTOR} from './playerCore.mjs';
@@ -46,6 +47,52 @@ async function loadHija(){
   loader.register(()=>({name:'EXT_texture_webp',loadTexture:async()=>new T.Texture()}));
   return loader.parseAsync(data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength),'');
 }
+
+test('Hija looks up and down across the turned face without moving hands, feet or body on the same clip',async()=>{
+  const gltf=await loadHija();
+  function make(){
+    const group=normalizePlayableHuman(clone(gltf.scene));
+    const mixer=new T.AnimationMixer(group),rig=new FirstPersonBody(new T.Scene());
+    const clips=Object.fromEntries(gltf.animations.map(clip=>[clip.name,mixer.clipAction(clip)]));
+    const actor={model:'local-player',group,mixer,clips,idle:clips.Idle,walk:clips.Walk,run:clips.Run} as Actor;
+    const player={x:3,z:-7,speed:MOTOR.walk,health:100,lastDamage:-100,weapon:'',nextShot:0} as Player;
+    const body=createBody(.82),bones=humanoidBones(group);
+    const point=(id:string)=>bones.get(id)!.getWorldPosition(new T.Vector3());
+    let time=0;
+    return {
+      frame(pitch:number,dt=1/60){
+        body.pitch=pitch;body.travelZ=-player.speed;time+=dt;
+        rig.update(actor,player,body,time,dt,undefined,false);
+        const front=point('headfront').sub(point('head')).normalize();
+        return {pitch:Math.asin(front.y),yaw:Math.atan2(front.x,front.z),
+          points:['hips','spine2','lefthand','righthand','leftfoot','rightfoot'].map(point)};
+      },
+      dispose(){rig.dispose();mixer.stopAllAction();mixer.uncacheRoot(group);}
+    };
+  }
+  const flat=make(),tilted=make();
+  try{
+    for(const pitch of [1.3,-1.48,0]){
+      for(let i=0;i<42;i++){
+        const rest=flat.frame(0),look=tilted.frame(pitch);
+        expect(look.yaw).toBeCloseTo(rest.yaw,5);
+        look.points.forEach((p,j)=>expect(p.distanceTo(rest.points[j])).toBeLessThan(1e-5));
+        if(i===41){
+          const delta=look.pitch-rest.pitch;
+          expect(Math.abs(delta)).toBeLessThan(.321);
+          if(pitch)expect(delta*Math.sign(pitch)).toBeGreaterThan(.29);
+          else expect(Math.abs(delta)).toBeLessThan(.001);
+          for(let j=0;j<5;j++){
+            flat.frame(0,0);
+            const paused=tilted.frame(-pitch,0);
+            expect(paused.pitch).toBeCloseTo(look.pitch,5);
+            expect(paused.yaw).toBeCloseTo(look.yaw,5);
+          }
+        }
+      }
+    }
+  }finally{flat.dispose();tilted.dispose();}
+},20000);
 
 test('Career and Royale Turi keep the live stride during an interrupted walk, run, pause and reversal',async()=>{
   const gltf=await loadHija();

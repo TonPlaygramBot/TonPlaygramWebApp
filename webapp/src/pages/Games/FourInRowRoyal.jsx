@@ -1,6 +1,6 @@
 import { native4kFloorLoader } from '../../games/shared/arenaNative4kFloor.mjs';
 import { bindColumnPointer } from '../../utils/fourInRowPointer.mjs';
-import { readFourGraphicsPreference, writeFourGraphicsPreference, fourFloorPreset } from '../../utils/fourGraphicsPreference.mjs';
+import { readFourGraphicsPreference, writeFourGraphicsPreference, fourFloorPreset, allowFourOpponentDetail } from '../../utils/fourGraphicsPreference.mjs';
 import { TURI_CHARACTER } from '../../config/playerCharacter.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -57,7 +57,7 @@ import { consumeFourInRowFrame, getFourInRowDropDuration } from '../../utils/fou
 import { createSeatedHumanModelLibrary } from '../../games/chess/seatedHumanModel.js';
 import { CHESS_HUMAN_CHARACTER_OPTIONS } from '../../config/chessBattleInventoryConfig.js';
 import { getChessBattleInventory } from '../../utils/chessBattleInventory.js';
-import { createFourInRowHuman, idleFourInRowHuman, disposeFourInRowHuman, reserveCapacity, reserveCount, reservePosition, createReserveInstances, advanceHumanPlacement, playerEyePosition, portraitBoardFov } from '../../games/fourinrow/humanPresentation';
+import { scheduleFourSeat, createFourInRowHuman, idleFourInRowHuman, disposeFourInRowHuman, reserveCapacity, reserveCount, reservePosition, createReserveInstances, advanceHumanPlacement, playerEyePosition, portraitBoardFov } from '../../games/fourinrow/humanPresentation';
 import MatchReview from '../../games/fourinrow/MatchReview.jsx';
 import { recordPosition } from '../../games/fourinrow/matchReview.js';
 import '../../games/fourinrow/four-in-row.css';
@@ -257,6 +257,7 @@ export default function FourInRowRoyal() {
   const boardHitPlaneRef = useRef(null);
   const piecesGroupRef = useRef(null);
   const humanActorsRef = useRef([]);
+  const detailedRivalRef = useRef(null);
   const reserveRef = useRef({});
   const humanRequestRef = useRef(0);
   const pendingHumansRef = useRef(null);
@@ -318,6 +319,7 @@ export default function FourInRowRoyal() {
   const accountId = params.get('accountId') || '';
   const onlineTableId = params.get('tableId') || '';
   const onlineMode = params.get('mode') === 'online';
+  const localOpponent = !onlineMode && !onlineTableId;
   const avatar = params.get('avatar') || getTelegramPhotoUrl();
   const username = params.get('username') || getTelegramUsername() || 'Player';
 
@@ -697,7 +699,6 @@ export default function FourInRowRoyal() {
     if (!arena || !rendererRef.current) return;
     if (humanStatus === 'error') humanModels = createHumanModels();
     const request = ++humanRequestRef.current;
-    pendingHumansRef.current = null;
     setHumanStatus('loading');
     const selected = humanOptions.find(option => option.id === appearance.humanCharacter) || humanOptions[0];
     const results = await Promise.allSettled([selected, CHESS_HUMAN_CHARACTER_OPTIONS[0]].map(option => humanModels.loadSeatedHumanTemplate(option, rendererRef.current, 2)));
@@ -705,6 +706,8 @@ export default function FourInRowRoyal() {
       if (request !== humanRequestRef.current || arena !== arenaRootRef.current) return;
       results.forEach((result, index) => {
         if (result.status !== 'fulfilled') return;
+        // A local appearance change must leave an installed rival intact.
+        if (index === 1 && detailedRivalRef.current) return;
         const token = index === 0 ? 'player' : 'ai';
         const actor = createFourInRowHuman(result.value, token, TABLE_RADIUS, TABLE_HEIGHT);
         const previous = humanActorsRef.current.find(entry => entry.seat === actor.seat);
@@ -716,8 +719,7 @@ export default function FourInRowRoyal() {
       setHumanStatus(results.every(result => result.status === 'fulfilled') ? 'ready' : 'error');
     };
     if (request !== humanRequestRef.current || arena !== arenaRootRef.current) return;
-    if (fallingPiecesRef.current.length) pendingHumansRef.current = install;
-    else install();
+    scheduleFourSeat(pendingHumansRef, fallingPiecesRef.current.length, install);
   };
 
   useEffect(() => { void loadHumansRef.current(); }, [appearance.humanCharacter, rows, cols]);
@@ -1092,6 +1094,30 @@ export default function FourInRowRoyal() {
     void loadHumansRef.current();
     animationClockRef.current.start();
 
+    // This optional actor never blocks the two normal seats or a first move.
+    const rivalOptions = () => ({ solo: localOpponent, fps: graphicsPresetRef.current.fps, device: navigator });
+    let rival;
+    if (allowFourOpponentDetail(rivalOptions())) {
+      void import('../../games/fourinrow/detailedOpponent.mjs').then(async ({ createFourOpponent }) => {
+        if (arenaRoot !== arenaRootRef.current) return;
+        rival = createFourOpponent({ radius: TABLE_RADIUS, tableY: TABLE_HEIGHT });
+        const candidate = await rival.load(rivalOptions());
+        if (!candidate || arenaRoot !== arenaRootRef.current) return;
+        const installRival = () => {
+          if (!allowFourOpponentDetail(rivalOptions())) {
+            rival.dispose();
+            return;
+          }
+          const previous = humanActorsRef.current.find(entry => entry.seat === 'top');
+          if (previous) disposeFourInRowHuman(previous);
+          humanActorsRef.current = [...humanActorsRef.current.filter(entry => entry !== previous), candidate];
+          detailedRivalRef.current = candidate;
+          arenaRoot.add(candidate.root);
+        };
+        scheduleFourSeat(pendingHumansRef, fallingPiecesRef.current.length, installRival);
+      }).catch(() => rival?.dispose());
+    }
+
     const applyCameraLookTarget = () => {
       const baseTarget = cameraBaseTargetRef.current;
       const lockedPosition = cameraLockedPositionRef.current;
@@ -1204,7 +1230,9 @@ export default function FourInRowRoyal() {
       resizeObserver.disconnect();
       humanRequestRef.current += 1;
       pendingHumansRef.current = null;
-      humanActorsRef.current.forEach(disposeFourInRowHuman);
+      rival?.dispose();
+      humanActorsRef.current.filter(entry => entry !== detailedRivalRef.current).forEach(disposeFourInRowHuman);
+      detailedRivalRef.current = null;
       humanActorsRef.current = [];
       Object.values(reserveRef.current).forEach(reserve => disposeTokenMesh(reserve.group));
       reserveRef.current = {};
@@ -1247,7 +1275,8 @@ export default function FourInRowRoyal() {
     boardCenterY,
     slotRadius,
     xStep,
-    yStep
+    yStep,
+    localOpponent
   ]);
 
   useEffect(() => {

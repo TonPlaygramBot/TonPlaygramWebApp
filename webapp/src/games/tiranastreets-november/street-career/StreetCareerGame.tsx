@@ -1,7 +1,7 @@
 import {lazy, Suspense, useCallback} from 'react';
 import {MessagesSquare, RadioTower} from 'lucide-react';
 import type {CareerPeer} from './city/CareerConnections';
-import {nearbyVenue,type CityVenue} from './city/venues.mjs';
+import {nearbyVenue,returningTable,type CityVenue} from './city/venues.mjs';
 import {TerrainCredit} from '../../tirana-east/TerrainMap';
 import {DispatchBoard,DispatchStatus,DispatchResult} from './DispatchBoard';
 import {armorCapacity} from '../shared/equipment.mjs';
@@ -132,7 +132,8 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
   const [gathering,setGathering] = useState<Gathering|null>(null);
   const result = useRef<(Gathering & {owner:string})|null>(null);
   const [connections,setConnections] = useState<'off'|'open'|'dock'>('off');
-  const [club,setClub] = useState<CityVenue|null>(null);
+  type Visit = {place:CityVenue; index:number; fromStreet?:boolean};
+  const [club,setClub] = useState<Visit|null>(null);
   const requestRead=useRef(false);
   const peers=useCallback((posts:CareerPeer[])=>runtime.current?.renderer.peers.receive(posts),[]);
   useEffect(() => {
@@ -174,9 +175,13 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
               requestRead.current = true;
               if (entered && g && params.has('returnVenue') &&
                   nearbyVenue(g.state.players.local)?.id===params.get('returnVenue')) {
+                const table = g.canVisit && returningTable(g.state.players.local, params);
                 g.pause();
-                setJournalPage('live');
-                setPanel('journal');
+                if (table) setClub({...table,fromStreet:true});
+                else {
+                  setJournalPage('live');
+                  setPanel('journal');
+                }
               } else if (entered && /^[a-f0-9]{24}$/i.test(params.get('careerGroup')||'')) {
                 g?.pause();
                 setConnections('open');
@@ -301,8 +306,17 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
     mode: driving ? 'driving' : flying ? 'flying' : 'walking',
     learned: view.body.tutorial
   });
+  const entrance = !gearDisabled && !club && !mission && !p?.arrest && !dispatchTask && !marketTask
+    ? nearbyVenue(p) : null;
+  const enterFromStreet = () => {
+    const g = runtime.current;
+    if (!g?.canVisit || g.paused || !entrance || nearbyVenue(g.state.players.local) !== entrance) return;
+    g.pause();
+    setClub({place:entrance,index:0,fromStreet:true});
+  };
   const leaveClub = () => {
     setClub(null);
+    if (club?.fromStreet) { resume(); return; }
     setJournalPage('live');
     setPanel('journal');
   };
@@ -337,7 +351,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
       </Suspense>}
       {club && runtime.current && !failure &&
         <Suspense fallback={<button className="tsc-loading" onClick={leaveClub}>Opening club · Back</button>}>
-          <ClubVisit place={club} game={runtime.current} onClose={leaveClub}/>
+          <ClubVisit place={club.place} initialStation={club.index} game={runtime.current} onClose={leaveClub}/>
         </Suspense>}
       <CameraFrame mount={root}>
         {view?.ready&&!view.paused&&!panel&&!failure&&view.arcadeCue&&
@@ -453,6 +467,11 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
               <strong>{marketTask.phase==='park'?(driving?'Parko dhe dil nga makina':'Gjej një makinë'):'Dorëzo porosinë në këmbë'}</strong>
               <span>{Math.round(Math.hypot(p.x-marketTask.point.x,p.z-marketTask.point.z))} m deri te pika</span>
             </section>}
+            {entrance && runtime.current?.canVisit && (
+              <button type="button" className="tsc-club-entry" {...menuClickAction(enterFromStreet)}>
+                <LayoutGrid size={18} aria-hidden="true"/><span>Enter {entrance.name}</span>
+              </button>
+            )}
             {notice && <p className="tsc-notice" role="status">{notice}</p>}
           </div>
           {(driving||riding) && <output className="tsc-speedometer" aria-label="Vehicle speed"><strong>{Math.round(Math.abs(p.speed)*3.6)}</strong><span>km/h</span><small>{p.speed<-.5?'R':Math.abs(p.speed)<.5?'N':'D'}</small></output>}
@@ -629,7 +648,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                       <button onClick={() => setJournalPage('settings')}><SettingsIcon aria-hidden="true"/><span>SETTINGS</span></button>
                     </nav>}
                     {journalPage==='live' && runtime.current && <Suspense fallback={<p role="status">Opening Tirana Live…</p>}>
-                      <TiranaLive game={runtime.current} onResume={resume} onJoin={setGathering} onEnter={v=>{setPanel(null);setClub(v);}} onConnect={connect}/>
+                      <TiranaLive game={runtime.current} onResume={resume} onJoin={setGathering} onEnter={v=>{setPanel(null);setClub({place:v,index:0});}} onConnect={connect}/>
                     </Suspense>}
                     {journalPage === 'settings' && <section aria-label="Graphics and performance">
                       <a href="/assets/tirana-streets/environment/tirana-clock-portal-credits.html" target="_blank" rel="noopener noreferrer">Tirana photo credits</a>

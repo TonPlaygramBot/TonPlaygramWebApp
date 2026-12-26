@@ -5,7 +5,8 @@ import { loadGameFloor, releaseTree } from './gameFloor';
 
 export function createClubInterior(
   place: CityVenue,
-  onStatus?: (status: 'loading' | 'ready' | 'error') => void
+  onStatus?: (status: 'loading' | 'ready' | 'error') => void,
+  initialStation = 0
 ) {
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(54, 1, 0.05, 35);
@@ -119,7 +120,7 @@ export function createClubInterior(
         if (!signal.aborted) onStatus?.('error');
       });
   }
-  select(0);
+  select(place.games[initialStation] ? initialStation : 0);
   return {
     select,
     draw(renderer: T.WebGLRenderer, _dt: number, _reduced: boolean) {

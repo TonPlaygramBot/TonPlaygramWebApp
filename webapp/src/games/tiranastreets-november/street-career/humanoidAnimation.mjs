@@ -31,6 +31,7 @@ export class HumanoidAnimation {
     this.ambientSeed=ambientSeed>>>0;this.ambientPhase=ambientIdlePhase(ambientSeed);
     this.walkPhase=(this.ambientSeed%997)/997;
     this.walkStride=1.03+.12*this.walkPhase;this.walkBlend=0;
+    this.turnLead=0;this.walkYaw=undefined;
     this.shoeRotation=new T.Quaternion();this.shoeParent=new T.Quaternion();
     this.wave=0;this.glanceYaw=0;this.nodPitch=0;this.glanceRotation=new T.Quaternion();
     this.rests=new Map();
@@ -54,12 +55,13 @@ export class HumanoidAnimation {
       const head=bones.get('head');
       const worldToHead=head?.getWorldQuaternion(new T.Quaternion()).invert();
       const rootRotation=root.getWorldQuaternion(new T.Quaternion());
-      const glanceAxis=worldToHead?new T.Vector3(0,1,0).applyQuaternion(worldToHead):undefined;
+      const glanceAxis=worldToHead?new T.Vector3(0,1,0).applyQuaternion(rootRotation).applyQuaternion(worldToHead):undefined;
       const nodAxis=worldToHead?new T.Vector3(1,0,0).applyQuaternion(rootRotation).applyQuaternion(worldToHead):undefined;
       const chest=bones.get('spine1');
-      const chestAxis=chest?new T.Vector3(0,1,0).applyQuaternion(rootRotation)
-        .applyQuaternion(chest.getWorldQuaternion(new T.Quaternion()).invert()):undefined;
-      return {bones,hips,feet,hands,head,glanceAxis,nodAxis,chest,chestAxis,handTargets:new Map(),footTarget:new T.Vector3(),stanceOffset:new T.Vector3(),handTarget:new T.Vector3(),offset:new T.Vector3(),hipTarget:new T.Vector3(),gripJoint:name=>gripJoints.get(name)};
+      const worldToChest=chest?.getWorldQuaternion(new T.Quaternion()).invert();
+      const chestAxis=chest?new T.Vector3(0,1,0).applyQuaternion(rootRotation).applyQuaternion(worldToChest):undefined;
+      const breathAxis=chest?new T.Vector3(1,0,0).applyQuaternion(rootRotation).applyQuaternion(worldToChest):undefined;
+      return {bones,hips,feet,hands,head,glanceAxis,nodAxis,chest,chestAxis,breathAxis,handTargets:new Map(),footTarget:new T.Vector3(),stanceOffset:new T.Vector3(),handTarget:new T.Vector3(),offset:new T.Vector3(),hipTarget:new T.Vector3(),gripJoint:name=>gripJoints.get(name)};
     });
   }
 
@@ -82,7 +84,10 @@ export class HumanoidAnimation {
     // variation. A discontinuity places the actor without a catch-up step.
     this.walkDistance=snap?0:(this.walkDistance??0)+distance/this.root.scale.x;
     this.calm=calm;
-    if(snap)this.walkBlend=0;
+    if(snap){
+      this.walkBlend=0;this.walkYaw=undefined;this.turnLead=0;
+      for(const rig of this.rigs)rig.handTargets.clear();
+    }
   }
 
   reset(){for(const [bone,rest] of this.rests){bone.quaternion.copy(rest.q);bone.position.copy(rest.p);bone.scale.copy(rest.s);}}
@@ -142,17 +147,39 @@ export class HumanoidAnimation {
     const walking=ambient&&!clip&&!running;
     const phase=walking?this.walkPhase:this.gait/(Math.PI*2);
     const speaking=walking&&!this.calm?this.nodPitch*7:0;
+    // Read the displayed turn, including the renderer's heading interpolation.
+    // The eyes lead into a corner and settle once the body has caught up.
+    const natural=walking&&!this.calm;
+    if(!natural||dt>.2){
+      this.walkYaw=undefined;this.turnLead=0;
+    }else if(dt>0){
+      const yaw=this.root.rotation.y;
+      const delta=yaw-(this.walkYaw??yaw);
+      const rate=Math.atan2(Math.sin(delta),Math.cos(delta))/dt;
+      this.turnLead=T.MathUtils.damp(this.turnLead,clamp(rate*.09,-.32,.32),12,dt);
+      this.walkYaw=yaw;
+    }
+    const restWeight=natural?1-this.walkBlend:0;
+    const idleTime=time/2.5+this.ambientPhase;
+    const idlePhase=this.ambientPhase*2*Math.PI;
+    const breath=restWeight>.001 ? .021*restWeight*Math.sin(time*(1.45+.35*this.ambientPhase)+idlePhase) : 0;
+    const shift=restWeight>.001 ? .012*restWeight*Math.sin(time*.86+idlePhase) : 0;
+    const shoulderSwing=natural ? .105*Math.cos(phase*2*Math.PI)*this.walkBlend : 0;
     const recoil=clamp(1-(time-(n.firedAt??-10))/.18,0,1),reload=n.anim==='reload';
     const grips=n.weapon?(heldDisplayPose??npcWeaponPose(n)):undefined;
     for(const rig of this.rigs){
       if(heldDisplayPose?.authored)applyRoyaleAuthoredMotion(this.root,rig.bones,heldDisplayPose.authored);
       if(royaleCrouch!==undefined&&n.avatarId==='royale-operator'&&cover&&!moving&&n.health>0)
         applyRoyaleTraversalAccent(this.root,rig.bones,'crouch',royaleCrouchPhase(time),royaleCrouch);
-      if(rig.head&&Math.abs(this.glanceYaw)>1e-5){
-        rig.head.quaternion.multiply(this.glanceRotation.setFromAxisAngle(rig.glanceAxis,this.glanceYaw));
+      // Counter the rhythmic shoulder swing so a straight walk keeps a
+      // steady gaze. Share deliberate turns between the chest and head.
+      const gaze=this.glanceYaw+.72*this.turnLead-(rig.chest ? .8*shoulderSwing : 0);
+      if(rig.head&&Math.abs(gaze)>1e-5){
+        rig.head.quaternion.multiply(this.glanceRotation.setFromAxisAngle(rig.glanceAxis,gaze));
       }
-      if(rig.head&&Math.abs(this.nodPitch)>1e-5){
-        rig.head.quaternion.multiply(this.glanceRotation.setFromAxisAngle(rig.nodAxis,this.nodPitch));
+      const nod=this.nodPitch-(rig.chest ? .75*breath : 0);
+      if(rig.head&&Math.abs(nod)>1e-5){
+        rig.head.quaternion.multiply(this.glanceRotation.setFromAxisAngle(rig.nodAxis,nod));
       }
       if(clip&&rig.hips){
         // Root motion belongs to the simulation, not to an imported walk track.
@@ -164,12 +191,13 @@ export class HumanoidAnimation {
       if(walking&&rig.hips){
         const hip=rig.bones.get('hips'),p=rig.hipTarget.copy(rig.hips);
         // Settle the pelvis at heel strike to keep both shoes in reach.
-        p.y-=(.039+.021*Math.cos(phase*4*Math.PI))*this.walkBlend;
-        p.x+=.014*Math.sin(phase*2*Math.PI)*this.walkBlend;
+        p.y-=(.039+.021*Math.cos(phase*4*Math.PI))*this.walkBlend+.004*restWeight;
+        p.x+=.014*Math.sin(phase*2*Math.PI)*this.walkBlend+shift;
         hip.position.copy(hip.parent.worldToLocal(this.root.localToWorld(p)));
         if(rig.chest&&!this.calm){
-          const turn=.105*Math.cos(phase*2*Math.PI)*this.walkBlend+(n.cafeReply?-.14:.14)*speaking;
+          const turn=shoulderSwing+.28*this.turnLead+(n.cafeReply?-.14:.14)*speaking;
           rig.chest.quaternion.multiply(this.glanceRotation.setFromAxisAngle(rig.chestAxis,turn));
+          if(breath)rig.chest.quaternion.multiply(this.glanceRotation.setFromAxisAngle(rig.breathAxis,breath));
         }
       }
       // Independent foot controls in the Operator GLB already have tracks.
@@ -229,7 +257,16 @@ export class HumanoidAnimation {
         const swing=this.gait+(side==='left'?Math.PI:0),hand=rig.handTarget.copy(arm.shoulder);
         hand.y-=arm.length*.92;hand.z+=.06+Math.sin(swing)*stride*.7;
         hand.x+=(side==='left'?1:-1)*.025;
-        sampleHumanoidMotion(authored,moving?phase:time/2.5+(ambient?this.ambientPhase:0),side+'hand',hand);
+        if(walking&&this.walkBlend<.999){
+          // The authors recorded standing and walking with different arm
+          // positions. Match the pelvis fade through starts and blocked stops.
+          sampleHumanoidMotion('idle',idleTime,side+'hand',hand);
+          hand.x+=shift;
+          if(this.walkBlend>.001){
+            sampleHumanoidMotion('walk',phase,side+'hand',rig.offset);
+            hand.lerp(rig.offset,this.walkBlend);
+          }
+        }else sampleHumanoidMotion(authored,moving?phase:time/2.5+(ambient?this.ambientPhase:0),side+'hand',hand);
         // Source jogging shoulders rotate with its torso. Retain that stride
         // without pushing narrower target forearms sideways away from the body.
         if(running&&!grips)hand.x=arm.shoulder.x+(side==='left'?1:-1)*.035;
@@ -278,7 +315,10 @@ export class HumanoidAnimation {
           hand.z+=(arm.shoulder.z+arm.length*.44-hand.z)*w;
         }
         const previous=rig.handTargets.get(side);
-        if(previous){previous.lerp(hand,dt?1-Math.exp(-dt*22):1);hand.copy(previous);}
+        if(previous){
+          if(dt>0||!walking)previous.lerp(hand,dt?1-Math.exp(-dt*22):1);
+          hand.copy(previous);
+        }
         else rig.handTargets.set(side,hand.clone());
         solveHumanoidLimb(this.root,rig.bones,side,this.root.localToWorld(hand));
         if(grips)poseHumanoidHandGrip(this.root,rig.gripJoint,alreadyReset,side==='left'?'L':'R',grips.pitch,1);

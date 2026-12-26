@@ -73,14 +73,14 @@ it.each(['blloku', 'ali'])('returns to the exact hall at %s after play and a har
   open(id);
   click('.tsc-venue-game');
   expect(location.pathname).toBe('/games/poolroyale/lobby');
-  expect(host.querySelector('a').getAttribute('href')).toBe(city + '&returnVenue=' + id);
+  expect(host.querySelector('a').getAttribute('href')).toBe(city + '&returnVenue=' + id + '&returnGame=poolroyale');
   act(() => go('/games/poolroyale?mode=ai'));
   expect(host.querySelector('a')).toBeNull();
   act(() => root.unmount());
   root = createRoot(host);
   open(id, '/games/poolroyale/lobby?winner=1');
   click('a');
-  expect(location.pathname + location.search).toBe(city + '&returnVenue=' + id);
+  expect(location.pathname + location.search).toBe(city + '&returnVenue=' + id + '&returnGame=poolroyale');
   expect(save).toHaveBeenCalledOnce();
   expect(sessionStorage.length).toBe(0);
 });
@@ -92,7 +92,7 @@ it('a station in a mixed hall offers only the selected game and returns to its o
   expect(save).toHaveBeenCalledWith('ludobattleroyal', 'skenderbej');
   expect(location.pathname).toBe('/games/ludobattleroyal/lobby');
   click('a');
-  expect(location.pathname + location.search).toBe(city + '&returnVenue=skenderbej');
+  expect(location.pathname + location.search).toBe(city + '&returnVenue=skenderbej&returnGame=ludobattleroyal');
 });
 
 it('rejects unavailable stations and invalid game/venue combinations', () => {
@@ -108,7 +108,7 @@ it('social invitations without a specific hall keep the home club return path', 
   open('ali');
   act(() => go('/games/snake/lobby', { state: { careerGame: 'snake' } }));
   click('a');
-  expect(location.pathname + location.search).toBe(city + '&returnVenue=piramida');
+  expect(location.pathname + location.search).toBe(city + '&returnVenue=piramida&returnGame=snake');
 });
 
 it('forgets the visit when leaving for Games and ignores other titles', () => {
@@ -131,7 +131,7 @@ it('respects the Native Lite installation requirement and preserves the return t
   expect(destination).toBe('/games/poolroyale/lobby');
   act(() => go(destination));
   click('a');
-  expect(location.pathname + location.search).toBe(city + '&returnVenue=lapraka');
+  expect(location.pathname + location.search).toBe(city + '&returnVenue=lapraka&returnGame=poolroyale');
 });
 
 it('offers a return from the garage without overlaying the race', () => {
@@ -142,7 +142,7 @@ it('offers a return from the garage without overlaying the race', () => {
   expect(host.querySelector('a')).toBeNull();
   expect(host.querySelector('button').textContent).toBe('Back to Tirana 27');
   click('button');
-  expect(location.pathname + location.search).toBe(city + '&returnVenue=astir');
+  expect(location.pathname + location.search).toBe(city + '&returnVenue=astir&returnGame=kartroyale');
 });
 
 it('keeps Career poker local with virtual points and leaves standard poker untouched', () => {
@@ -157,7 +157,7 @@ it('keeps Career poker local with virtual points and leaves standard poker untou
   expect(useOnlineRoomSync).toHaveBeenLastCalledWith(local, 'Poker Player');
   expect(host.querySelector('output').textContent).toBe(local);
   click('a');
-  expect(location.pathname + location.search).toBe(city + '&returnVenue=sauk');
+  expect(location.pathname + location.search).toBe(city + '&returnVenue=sauk&returnGame=texasholdem');
   act(() => go('/games/texasholdem' + online));
   expect(host.querySelector('a')).toBeNull();
   expect(useOnlineRoomSync).toHaveBeenLastCalledWith(online, 'Poker Player');

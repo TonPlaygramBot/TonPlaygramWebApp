@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import gamesCatalog from '../../../../config/gamesCatalog.js';
-import { CITY_VENUES, nearbyVenue, careerLaunchRoute, careerReturnRoute } from './venues.mjs';
+import { CITY_VENUES, nearbyVenue, careerLaunchRoute, careerReturnRoute, returningTable } from './venues.mjs';
 
 test('all Games entries except the city have exactly one home club', () => {
   const outside = gamesCatalog.filter(game => game.slug !== 'tiranastreets');
@@ -71,5 +71,24 @@ test('each entrance has pedestrian clearance and is reachable from the Career sp
     assert.equal(world.clearance({...place, y}, 1.9, place.home ? 1.4 : 0.34), true, place.name);
     const drive = findMapRoute(roads, SPAWN, place);
     assert.ok(drive.reachable && drive.accessDistance <= (place.home ? 42 : 90), place.name);
+  }
+});
+
+test('every catalog station can resume at its own saved entrance without teleporting or relaunching', () => {
+  for (const place of CITY_VENUES) {
+    const previous = new URL(careerReturnRoute(place.id), 'https://local.test');
+    assert.equal(returningTable(place, previous.searchParams), null);
+    assert.equal(careerReturnRoute(place.id, 'unknown'), careerReturnRoute(place.id));
+    for (const [index,game] of place.games.entries()) {
+      const url = new URL(careerReturnRoute(place.id, game.slug), 'https://local.test');
+      assert.equal(url.pathname, '/games/tiranastreets');
+      assert.equal(url.searchParams.get('returnGame'), game.slug);
+      assert.deepEqual(returningTable(place, url.searchParams), {place, index});
+      assert.equal(returningTable({...place, carId:'car'}, url.searchParams), null);
+      assert.equal(returningTable({...place, x:place.x+place.radius+.5}, url.searchParams), null);
+      assert.equal(returningTable(CITY_VENUES.find(v=>v!==place), url.searchParams), null);
+      url.searchParams.set('returnGame', '../games');
+      assert.equal(returningTable(place,url.searchParams), null);
+    }
   }
 });

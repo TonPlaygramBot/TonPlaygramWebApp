@@ -10,6 +10,22 @@ export function closeStreetRange(preset: 'high' | 'balanced' | 'battery') {
 
 const guard = '#if defined(USE_MAP) && defined(USE_NORMALMAP_TANGENTSPACE) && defined(USE_ROUGHNESSMAP)';
 
+// Keep the existing concrete grid but use a metric recess, not a percentage
+// of the slab. Tilt its two lips in opposite directions in the same UV frame.
+const concreteSeam = `
+  if (abs(vCorridorMaterial.x-19.) < .5 && closeStreetRange > 0.) {
+    float weight = closeStreetWeight(metresAA,vec2(0.));
+    if (weight > 0.) {
+      vec2 gap = (fract(uv+.5)-.5)*tile;
+      vec2 spread = .5*metresAA;
+      vec2 cut = 1.-smoothstep(.003-spread,.006+spread,abs(gap));
+      line = mix(line,cut,weight);
+      vec2 lip = 1.-smoothstep(.001-spread,.005+spread,abs(abs(gap)-.009));
+      scanBevel = -.36*sign(gap)*lip*(1.-smoothstep(vec2(.004),vec2(.018),metresAA));
+    }
+  }
+`;
+
 // The Poly Haven concrete_pavement scan has 3 by 6 staggered blocks. Sample
 // one inset face per existing stone, preserving the corridor's bond, bevels
 // and colour. Use the smooth metric derivatives, never the atlas jump, for LOD.
@@ -17,46 +33,69 @@ const paving = `
   vec2 scanMetres = vPaving.xy;
   vec2 scanDx = dFdx(scanMetres), scanDy = dFdy(scanMetres);
   vec2 scanSign = vec2(1.,orientation);
-  bool scannedBlock = slab || (surfaceId > 26.5 && surfaceId < 28.5);
-  float scanWeight = scannedBlock && vCorridorMaterial.y > 17.5 && scanTile.x > 0.
+  bool mappedWalk = abs(surfaceId-19.) < .5 || abs(surfaceId-21.) < .5;
+  bool scannedBlock = slab || pavers || mappedWalk;
+  float scanWeight = scannedBlock && scanTile.x > 0.
     ? closeStreetWeight(scanDx,scanDy) : 0.;
   vec2 scanUv = vec2(0.);
   if (scanWeight > 0.) {
+    // Match the two existing courses in tiranaPavingEdge, including the
+    // shorter setts behind the coping. Never stamp a kerb on a free path.
+    float lateral = vCorridorMaterial.y/48.;
+    if (attached && lateral < .352) {
+      bool coping = lateral < .195;
+      scanTile = coping ? vec2(.96,.195) : vec2(.205,.157);
+      scanBond = vec2(vPaving.x,lateral-(coping ? 0. : .195))/scanTile;
+    }
     vec2 cell = floor(scanBond);
     float row = mod(cell.y + 2.*cell.x,6.);
     float column = mod(cell.x + cell.y,3.) + .5*mod(row,2.);
-    vec2 inset = vec2(.05,.06);
-    vec2 span = (1.-2.*inset)/vec2(3.,6.);
-    scanUv = (vec2(column,row)+inset)/vec2(3.,6.) + fract(scanBond)*span;
+    // Use less of the face on narrow blocks so the aggregate stays at
+    // walking scale. Flip both gradients and tangent slopes with the face.
+    vec2 seed = fract(mat2(.317,.713,-.159,.437)*cell);
+    vec2 flip = 1.-2.*step(vec2(.5),seed);
+    vec2 extent = min(vec2(.90,.88),scanTile/vec2(.71,.40));
+    vec2 inset = vec2(.05,.06)+(vec2(.90,.88)-extent)*seed;
+    vec2 span = extent/vec2(3.,6.);
+    vec2 face = .5+flip*(fract(scanBond)-.5);
+    scanUv = (vec2(column,row)+inset)/vec2(3.,6.) + face*span;
+    scanSign *= flip;
     scanDx *= scanSign*span/scanTile;
     scanDy *= scanSign*span/scanTile;
     vec3 stone = textureGrad(map,scanUv,scanDx,scanDy).rgb;
     float grain = clamp(dot(stone,vec3(.2126,.7152,.0722)) / .18491,.40,1.82);
-    vec3 base = diffuse*vec3(.315,.294,.267)*(1.+(grain-1.)*1.42);
+    // Match the measured mean of the existing 23% lightened mapped finish.
+    vec3 neutral = mappedWalk ? vec3(.397,.367,.335) : vec3(.315,.294,.267);
+    vec3 base = diffuse*neutral*(1.+(grain-1.)*1.42);
     diffuseColor.rgb = mix(diffuseColor.rgb,base,scanWeight);
   }
 `;
 
-// The existing five-metre road scan supplies broad cracks. A second, finer
-// projection uses only the uninterrupted binder between them (21% to 55% of
-// the scan width). Mirror across X and rotate the gradient and normal with it.
+// The five-metre asphalt tile also contains a hairline fissure around 50%
+// of its width. Only use the clean aggregate at 21–46% for close detail.
+// A slight shear avoids perfect reflection pairs at each mirrored boundary.
 const asphalt = `
-  const mat2 scanAxes = mat2(.8,.6,-.6,.8);
+  const mat2 scanAxes = mat2(.8,.77,-.6,.67);
   vec2 scanMetres = scanAxes*vUrbanSurface;
   vec2 scanDx = dFdx(scanMetres), scanDy = dFdy(scanMetres);
-  float scanWeight = vStreetBands > .5 && !concreteRoad && !compactedRoad
-    ? closeStreetWeight(scanDx,scanDy)*(1.-blend) : 0.;
+  bool mineralRoad = concreteRoad || compactedRoad;
+  float scanWeight = vStreetBands > .5 || mineralRoad
+    ? closeStreetWeight(scanDx,scanDy)*(1.-.46*blend) : 0.;
   vec2 scanUv = vec2(0.), scanSign = vec2(1.);
   if (scanWeight > 0.) {
-    vec2 fine = scanMetres/1.85;
-    float phase = mod(fine.x/.34,2.);
+    // Use the measured mean of the inset as unity. The existing mineral
+    // palettes keep their own colour, broad weathering and joint layout.
+    float metres = concreteRoad ? 1.53 : compactedRoad ? 3.15 : 1.85;
+    vec2 fine = scanMetres/metres;
+    float phase = mod(fine.x/.25,2.);
     scanSign.x = 1.-2.*step(1.,phase);
-    scanUv = vec2(.21+.34*(1.-abs(phase-1.)),fine.y);
-    scanDx *= scanSign/1.85;
-    scanDy *= scanSign/1.85;
+    scanUv = vec2(.21+.25*(1.-abs(phase-1.)),fine.y);
+    scanDx *= scanSign/metres;
+    scanDy *= scanSign/metres;
     vec3 stone = textureGrad(map,scanUv,scanDx,scanDy).rgb;
-    float grain = dot(stone,vec3(.2126,.7152,.0722)) / .11024;
-    diffuseColor.rgb *= mix(1.,clamp(grain,.48,1.96),scanWeight*.84);
+    float grain = dot(stone,vec3(.2126,.7152,.0722)) / .11122;
+    float contrast = concreteRoad ? .43 : compactedRoad ? .93 : .84;
+    diffuseColor.rgb *= mix(1.,clamp(grain,.48,1.96),scanWeight*contrast);
   }
 `;
 
@@ -69,16 +108,22 @@ export function applyCloseStreetScan(
   shader.uniforms.closeStreetRange = range;
   let fragment = shader.fragmentShader.replace('#include <common>', `#include <common>
     uniform float closeStreetRange;
+    vec2 scanBevel = vec2(0.);
     ${pavement ? 'vec2 scanTile=vec2(0.), scanBond=vec2(0.);' : ''}
     float closeStreetWeight(vec2 dx,vec2 dy) {
       if (closeStreetRange <= 0.) return 0.;
       float footprint = max(length(dx),length(dy));
       float distanceFade = 1.-smoothstep(closeStreetRange*.42,closeStreetRange,length(vViewPosition));
       return distanceFade*(1.-smoothstep(.006,.034,footprint));
-    }`);
+    }`).replace('/* close-street-concrete */', `\n${guard}\n${concreteSeam}\n#endif`);
   if (pavement) {
     fragment = fragment
       .replace('/* close-street-bond */', 'scanTile=tile; scanBond=uv;')
+      .replace('/* close-street-walk-normal */', `
+        ${guard}
+          // Remove the old atlas joints along with their diffuse image.
+          if (mappedWalk) normal = mix(normal,pavementUp,scanWeight);
+        #endif`)
       .replace('/* close-street-face */', `\n${guard}\n${paving}\n#endif`);
   } else {
     fragment = fragment.replace('#include <alphatest_fragment>', `$&\n${guard}\n${asphalt}\n#endif`);
@@ -92,7 +137,7 @@ export function applyCloseStreetScan(
           float sampleRough = textureGrad(roughnessMap,scanUv,scanDx,scanDy).g;
           float response = ${pavement
             ? 'roughness*(.96+(sampleRough-.862)*1.3)'
-            : 'roughnessFactor+roughness*(sampleRough-.769)*.51'};
+            : 'roughnessFactor+roughness*(sampleRough-.76767)*.51'};
           roughnessFactor = mix(roughnessFactor,clamp(response,roughness*.76,roughness),scanWeight);
         }
       #endif`)
@@ -101,7 +146,9 @@ export function applyCloseStreetScan(
         if (scanWeight > 0.) {
           vec2 relief = (textureGrad(normalMap,scanUv,scanDx,scanDy).xy*2.-1.)*scanSign;
           ${pavement ? '' : 'relief = transpose(scanAxes)*relief;'}
-          normal = normalize(normal + tbn*vec3(relief*normalScale*scanWeight*${pavement ? '2.4' : '1.9'},0.));
+          float strength = ${pavement ? '2.4' : 'concreteRoad ? 1.25 : compactedRoad ? 2.6 : 1.9'};
+          vec2 bevel = scanBevel${pavement ? '*vec2(1.,orientation)' : ''};
+          normal = normalize(normal + tbn*vec3((relief*normalScale*strength+bevel)*scanWeight,0.));
         }
       #endif
       #include <clearcoat_normal_fragment_begin>`);

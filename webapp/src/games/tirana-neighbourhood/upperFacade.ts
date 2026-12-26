@@ -1,3 +1,4 @@
+import {bindStreetSky, streetSkyGLSL, streetSkyKey} from './streetSky';
 import { Vector2, type MeshStandardMaterial } from 'three';
 
 export type StreetGlassWeather={value:Vector2};
@@ -40,7 +41,8 @@ vec3 tiranaRoomLight(float bay) {
 `;
 
 // Reuse the same world-facing sky and street reflection in the close kit.
-export const windowReflectionGLSL = `// World-facing horizon proxy: no per-building reflection pass, no new map.
+export const windowReflectionGLSL = `${streetSkyGLSL}
+// World-facing horizon proxy: no per-building reflection pass, no new map.
 // A pane seen from below reflects sky; from above, darker street mass.
 // Angular softening stands in for imperfect exterior glazing, not a mirror.
 vec3 tiranaWindowReflection(vec3 ray, float cosine, vec3 room, float coverage) {
@@ -67,6 +69,9 @@ vec3 tiranaWindowReflection(vec3 ray, float cosine, vec3 room, float coverage) {
   // This keeps oblique panes reflective without showing a bright day sky.
   vec3 nightSky = mix(vec3(.025,.031,.043),vec3(.009,.015,.027),smoothstep(.17,.93,ray.y));
   sky = mix(sky,nightSky,night);
+  #ifdef TIRANA_REFLECT_SKY
+    sky = reflectedStreetSky(ray,sky,coverage*visibleSky,tiranaGlassWeather.x,night);
+  #endif
   vec3 exterior = mix(skyline,sky,visibleSky);
   float strength = coverage*(.24+.62*fresnel);
   return mix(room,exterior,strength);
@@ -191,10 +196,14 @@ export function installUpperGlass(material: MeshStandardMaterial, lightUpperOnly
   if (lightUpperOnly) material.userData.environmentWindow = true;
   const modeledGlass = material.userData.tiranaStreetGlass === true;
   const previous = material.onBeforeCompile, key = material.customProgramCacheKey();
-  material.customProgramCacheKey = () => key + (modeledGlass ? ':tirana-upper-glass-v9:' : ':tirana-upper-glass-v8:') + lightUpperOnly + ':' + modeledGlass;
+  material.customProgramCacheKey = () => key + (modeledGlass ? ':tirana-upper-glass-v9:' : ':tirana-upper-glass-v8:') + lightUpperOnly + ':' + modeledGlass + (modeledGlass ? streetSkyKey(streetGlassWeatherUniform(material)) : '');
   material.onBeforeCompile = (shader, renderer) => {
     previous.call(material, shader, renderer);
-    if(modeledGlass)shader.uniforms.tiranaGlassWeather=streetGlassWeatherUniform(material);
+    if(modeledGlass){
+      const weather=streetGlassWeatherUniform(material);
+      shader.uniforms.tiranaGlassWeather=weather;
+      bindStreetSky(shader,weather);
+    }
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float cityBay;\nvarying vec3 vTiranaPane;')
       .replace('#include <uv_vertex>', `#include <uv_vertex>
