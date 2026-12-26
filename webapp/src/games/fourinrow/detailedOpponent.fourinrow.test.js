@@ -3,6 +3,7 @@ import { webcrypto } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Box3, Group, Texture, Vector3 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { tipPosition } from '../chess/anatomicalHand.ts';
 import { listArenaCharacters } from '../../config/arenaCivilianCharacters.mjs';
 import { allowFourOpponentDetail } from '../../utils/fourGraphicsPreference.mjs';
 import { createFourOpponent } from './detailedOpponent.mjs';
@@ -37,7 +38,7 @@ it('admits only a local high-detail rival on capable hardware', () => {
     expect(allowFourOpponentDetail({ ...high, ...changes })).toBe(false);
   }
   expect(listArenaCharacters('fourinrowroyale', 'board-local-opponent').map((p) => p.id)).toEqual([
-    'neutral-detail-male-v1'
+    'neutral-detail-male-v1', 'neutral-detail-athletic-v1', 'neutral-detail-female-v1'
   ]);
   expect(listArenaCharacters('fourinrowroyale', 'board-remote-opponent')).toEqual([]);
 });
@@ -75,31 +76,43 @@ it('keeps the original seat on verification failure and cancels late decodes', a
 
 // The published GLB, bind manifest, model fitter and move solver are real.
 // Only bitmap decoding is substituted in the headless geometry test.
-it('plants the fitted feet and follows real chips from all stacks to every column', async () => {
-  vi.stubGlobal('crypto', webcrypto);
+async function exerciseSeat(id) {
   const parser = new GLTFLoader();
   const image = { width: 512, height: 512, close: vi.fn() };
   parser.register(() => ({ name: 'TEXTURES', loadTexture: async () => new Texture(image) }));
+  const loadModel = vi.fn(fetcher);
   const rival = createFourOpponent({
     radius,
     tableY,
-    fetcher,
+    fetcher: loadModel,
     parse: async (bytes) => (await parser.parseAsync(bytes, '')).scene
   });
   const actor = await rival.load(high);
   expect(actor?.seat).toBe('top');
   expect(actor.rig.saved.size).toBe(52);
-  expect(actor.rig.characterId).toBe('neutral-detail-male-v1');
+  expect(actor.rig.characterId).toBe(id);
+  expect(await rival.load(high)).toBeNull();
+  expect(loadModel).toHaveBeenCalledOnce();
+  if (id === 'neutral-detail-female-v1') {
+    const materials = new Map();
+    actor.actor.traverse(node => {
+      if (node.isMesh) materials.set(node.material.name, node.material);
+    });
+    expect(materials.get('Human.body')).toMatchObject({ transparent: false, depthWrite: true });
+    expect(materials.get('Human.low-poly')).toMatchObject({ transparent: false, alphaTest: 0.5 });
+    expect(materials.get('Human.ponytail01').transparent).toBe(true);
+  }
   const arena = new Group();
   arena.position.y = 1.23;
   arena.add(actor.root);
+  rival.markSeated();
   arena.updateMatrixWorld(true);
   const floor = new Box3().setFromObject(actor.actor, true).min.y - arena.position.y;
   expect(Math.abs(floor)).toBeLessThan(0.004);
   const feet = [actor.rig.leftFoot, actor.rig.rightFoot];
   const planted = feet.map((foot) => foot.getWorldPosition(new Vector3()));
-  let worst = 0,
-    drift = 0;
+  let worst = 0, worstTips = 0, drift = 0;
+  let firstGrip;
   for (const [rows, cols] of [
     [6, 7],
     [7, 8]
@@ -148,24 +161,58 @@ it('plants the fitted feet and follows real chips from all stacks to every colum
             .applyAxisAngle(new Vector3(1, 0, 0), sample.angle)
             .add(sample.position);
           const actual = actor.rig.rightHand.localToWorld(action.pinch.anchor.clone());
-          worst = Math.max(worst, actual.distanceTo(arena.localToWorld(contact)) / chipRadius);
+          const target = arena.localToWorld(contact);
+          worst = Math.max(worst, actual.distanceTo(target) / chipRadius);
+          if (time <= 1.56) {
+            const middle = tipPosition(actor.rig.rightThumb).lerp(tipPosition(actor.rig.rightIndex), 0.5);
+            worstTips = Math.max(worstTips, middle.distanceTo(target) / chipRadius);
+          }
           feet.forEach((foot, i) => {
             drift = Math.max(drift, foot.getWorldPosition(new Vector3()).distanceTo(planted[i]));
           });
         }
       }
+      firstGrip ??= action.pinch;
+      expect(action.pinch).toBe(firstGrip);
       expect(landed).toBe(1);
       expect(finished).toBe(true);
       mesh.removeFromParent();
     }
   }
-  console.log({ floor, worstGripErrorInRadii: worst, maxFootDrift: drift });
+  console.log({ id, floor, worstGripErrorInRadii: worst, worstTips, maxFootDrift: drift });
+  expect(worstTips).toBeLessThan(0.05);
   expect(worst).toBeLessThan(0.05);
   expect(drift).toBeLessThan(0.001);
+  // A changed thickness must trigger a fresh finger calibration.
+  const resized = {
+    actor, mesh: new Group(), token: 'ai', from: new Vector3(0, tableY, -radius / 2),
+    columnTop: new Vector3(0, tableY + 0.5, 0), motionTime: 0,
+    chipRadius: 0.02, chipThickness: thickness * 1.1
+  };
+  arena.add(resized.mesh);
+  advanceHumanPlacement(resized, 1 / 30);
+  expect(resized.pinch).toBeDefined();
+  expect(resized.pinch).not.toBe(firstGrip);
   rival.dispose();
   rival.dispose();
   expect(actor.root.parent).toBeNull();
   expect(image.close).toHaveBeenCalledOnce();
+}
+
+it('rotates one fitted opponent per table and holds the chip between real fingertips on both layouts', async () => {
+  vi.stubGlobal('crypto', webcrypto);
+  for (const id of ['neutral-detail-female-v1', 'neutral-detail-athletic-v1', 'neutral-detail-male-v1']) {
+    await exerciseSeat(id);
+  }
+  const blocked = vi.fn(async () => new Response(null, { status: 404 }));
+  for (let i = 0; i < 2; i++) {
+    const rival = createFourOpponent({ radius, tableY, fetcher: blocked });
+    expect(await rival.load(high)).toBeNull();
+    rival.markSeated();
+    rival.dispose();
+  }
+  const first = '/assets/tirana-streets/population/neutral-detail-female-7540d6ed.glb';
+  expect(blocked.mock.calls.map(([url]) => url)).toEqual([first, first]);
 }, 120000);
 
 it('retains both pending seat installs through withdrawal in either download order', () => {

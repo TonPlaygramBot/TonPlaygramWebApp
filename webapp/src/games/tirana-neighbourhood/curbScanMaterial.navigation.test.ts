@@ -3,6 +3,8 @@ import {expect,it} from 'vitest';
 import * as T from 'three';
 import {applyStreetWeathering,UrbanRoadCells} from './UrbanRoadCells';
 import {closeStreetRange} from './closeStreetScan';
+import {streetProjection} from './streetCorridorMaterial.mjs';
+import {streetWearBands} from '../tirana-environment/asphaltWear.mjs';
 function shaderFor(pavement:boolean,treeRim=false){
  const m=new T.MeshStandardMaterial();
  applyStreetWeathering(m,.22,pavement,false,treeRim);
@@ -43,7 +45,7 @@ function closeShader(pavement: boolean, capabilities=capable, treeRim=false) {
 it('samples the three resident channels together with signed derivatives, without adding a sampler',()=>{
  for(const pavement of [false,true]) {
   const {fragment,uniforms,key,range} = closeShader(pavement);
-  expect(key).toContain('close-scan-v2');
+  expect(key).toContain(pavement?'close-scan-v2':'close-scan-v3');
   expect(uniforms.closeStreetRange).toBe(range);
   expect(fragment).toContain('#if defined(USE_MAP) && defined(USE_NORMALMAP_TANGENTSPACE) && defined(USE_ROUGHNESSMAP)');
   for(const channel of ['map','roughnessMap','normalMap'])
@@ -60,6 +62,46 @@ it('samples the three resident channels together with signed derivatives, withou
    expect(fragment).toContain('vStreetBands > .5 || mineralRoad');
    expect(fragment).toContain('transpose(scanAxes)*relief');
    expect(fragment).toContain('mapN.xy * normalScale + asphaltTilt');
+  }
+ }
+});
+
+it('confines edge deposits to the asphalt wear mask and reuses its sampled aggregate',()=>{
+ const {fragment}=closeShader(false);
+ const edge=fragment.indexOf('if (vStreetBands > .5 && abs(lateral) > .70)');
+ const derivatives=fragment.indexOf('vec2 lateralDelta = vec2(dFdx(lateral),dFdy(lateral))');
+ const scan=fragment.indexOf('if (scanWeight > 0.)');
+ expect(derivatives).toBeGreaterThan(0);
+ expect(scan).toBeGreaterThan(derivatives);
+ expect(edge).toBeGreaterThan(scan);
+ expect(fragment).toContain('sediment = tiranaAsphaltShoulder(vUrbanSurface,worldDx,worldDy,lateral,lateralDelta,');
+ expect(fragment).toContain('length(lateralDelta.x*worldDy-lateralDelta.y*worldDx)');
+ expect(fragment).toContain('float margin = (1.-abs(lateral))*halfWidth;');
+ expect(fragment).toContain('smoothstep(.83,.98,trafficWear.y)');
+ expect(fragment).toContain('+.14*sediment');
+ expect(fragment).toContain('-.78*polish+.50*sediment');
+ expect(closeShader(true).fragment).not.toContain('float margin =');
+ const road={a:[100,100],b:[124,132],w:6.2,tags:{surface:'asphalt'}};
+ expect(streetWearBands(road,0)).toBe(2);
+ for(const extra of [{bridge:true},{walk:true},{tunnel:true},{cycle:true},{tags:{surface:'concrete'}},{tags:{surface:'gravel'}},{tags:{}}]){
+  expect(streetWearBands({...road,...extra},0)).toBe(0);
+ }
+});
+
+it('converts the signed road projection to the same physical margin on both sides and oblique camera views',()=>{
+ const a=[100,100],b=[124,132];
+ for (const w of [3.1,6.2,18.6]) for(const reverse of [false,true]) {
+  const projection=streetProjection(reverse?{a:b,b:a,w}:{a,b,w},0)!;
+  const {x,z,bias}=projection;
+  // Different world-space XZ steps per screen pixel, including a reflected view.
+  for(const [ax,az,bx,bz] of [[.004,0,0,.003],[.002,.003,.009,-.011],[-.001,.004,.012,.003]]) {
+   const dx=ax*x+az*z,dy=bx*x+bz*z;
+   const halfWidth=Math.abs(ax*bz-az*bx)/Math.hypot(dx*bx-dy*ax,dx*bz-dy*az);
+   for(const sign of [-1,1]) {
+    const side=sign*(w*.5-.12);
+    const lateral=(112-.8*side)*x+(116+.6*side)*z+bias;
+    expect((1-Math.abs(lateral))*halfWidth).toBeCloseTo(.12,6);
+   }
   }
  }
 });

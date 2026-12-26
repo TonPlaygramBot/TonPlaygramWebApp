@@ -14,12 +14,15 @@ export function createCityAssetByteCache({maxBytes = 40 * MiB, maxEntries = 6, m
     const item = ready.get(key);
     if (item) {retained -= item.bytes.byteLength; clearTimeout(item.timer); ready.delete(key);}
   };
-  const remember = (key, bytes) => {
+  const remember = (key, bytes, warming = false) => {
     if (bytes.byteLength > maxBytes || maxEntries < 1) return;
     drop(key);
     while (ready.size >= maxEntries || retained + bytes.byteLength > maxBytes) drop(ready.keys().next().value);
-    const timer = setTimeout(() => drop(key), ttl); timer.unref?.();
-    ready.set(key, {bytes, expires: now() + ttl, timer}); retained += bytes.byteLength;
+    // A cold city module can take longer than one cache window to initialise.
+    // Allow one extra window for the handoff, without reserving an LRU slot.
+    const lifetime = warming ? ttl * 2 : ttl;
+    const timer = setTimeout(() => drop(key), lifetime); timer.unref?.();
+    ready.set(key, {bytes, expires: now() + lifetime, timer, warming}); retained += bytes.byteLength;
   };
   async function download(item) {
     const response = await fetcher(item.key, {signal:item.controller.signal, cache:item.reload?'reload':'default'});
@@ -30,7 +33,7 @@ export function createCityAssetByteCache({maxBytes = 40 * MiB, maxEntries = 6, m
     const header = new DataView(bytes);
     if (header.getUint32(0, true) !== 0x46546c67 || header.getUint32(4, true) !== 2 || header.getUint32(8, true) !== bytes.byteLength)
       throw Error('City asset is not a complete GLB 2.0 model.');
-    remember(item.key, bytes);
+    remember(item.key, bytes, item.warming);
     if (item.reload) rejectedParses.delete(item.key);
     return bytes;
   }
@@ -45,7 +48,7 @@ export function createCityAssetByteCache({maxBytes = 40 * MiB, maxEntries = 6, m
       });
     }
   }
-  function load(url, {signal, reload = false, priority = false} = {}) {
+  function load(url, {signal, reload = false, priority = false, warming = false} = {}) {
     if (signal?.aborted) return Promise.reject(aborted());
     const key = String(url), cached = ready.get(key);
     const rejected = rejectedParses.has(key);
@@ -54,10 +57,14 @@ export function createCityAssetByteCache({maxBytes = 40 * MiB, maxEntries = 6, m
     if (rejected && !priority && !reload) return Promise.reject(Error('City model needs an explicit retry.'));
     reload = reload || rejected;
     if (reload || cached?.expires <= now()) drop(key);
-    else if (cached) {ready.delete(key);ready.set(key,cached);return Promise.resolve(cached.bytes);}
+    else if (cached) {
+      if (cached.warming && priority) remember(key, cached.bytes);
+      else {ready.delete(key);ready.set(key,cached);}
+      return Promise.resolve(cached.bytes);
+    }
     let request = pending.get(key);
     if (!request) {
-      request = {key,reload,controller:new AbortController(),users:0,settled:false};
+      request = {key,reload,warming,controller:new AbortController(),users:0,settled:false};
       const item = request;
       item.promise = new Promise((resolve,reject) => {item.resolve=resolve;item.reject=reject;}).finally(() => {
         item.settled=true;if(pending.get(key)===item)pending.delete(key);
@@ -66,6 +73,7 @@ export function createCityAssetByteCache({maxBytes = 40 * MiB, maxEntries = 6, m
     }
     // A Play request can promote an already queued warm-up. Do not interrupt
     // active transfers, and retain FIFO ordering within both priority bands.
+    if(priority) request.warming=false;
     if(priority&&!request.priority){
       const position=queue.indexOf(request);
       if(position>=0){

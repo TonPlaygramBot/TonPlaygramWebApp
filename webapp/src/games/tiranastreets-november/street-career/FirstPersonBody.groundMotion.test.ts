@@ -195,8 +195,9 @@ test.each([[false,0],[false,MOTOR.run],[true,0],[true,MOTOR.run]] as const)(
     // Check the complete deformed boot surface independently of the small
     // runtime support sample. A stable ankle can still leave the toes buried.
     const vertex=new T.Vector3();
+    const soles=[Infinity,Infinity];
     const clearance=()=>{
-      let sole=Infinity;
+      soles.fill(Infinity);
       group.updateMatrixWorld(true);
       group.traverse(mesh=>{
         if(!(mesh instanceof T.SkinnedMesh))return;
@@ -205,10 +206,11 @@ test.each([[false,0],[false,MOTOR.run],[true,0],[true,MOTOR.run]] as const)(
         for(let i=0;i<positions.count;i++){
           if(positions.getY(i)>.2)continue;
           mesh.getVertexPosition(i,vertex).applyMatrix4(mesh.matrixWorld);
-          sole=Math.min(sole,vertex.y-body.y);
+          const side=positions.getX(i)>0?0:1;
+          soles[side]=Math.min(soles[side],vertex.y-body.y);
         }
       });
-      return sole;
+      return Math.min(...soles);
     };
     const sole=clearance();
     expect(sole).toBeGreaterThanOrEqual(0);
@@ -217,7 +219,7 @@ test.each([[false,0],[false,MOTOR.run],[true,0],[true,MOTOR.run]] as const)(
     expect(height('hips')).toBeCloseTo(bent,5);
     for(let i=0;i<8;i++){
       frame();
-      if(exitSpeed||i<4)expect(clearance()).toBeGreaterThanOrEqual(0);
+      expect(clearance()).toBeGreaterThanOrEqual(0);
     }
     expect(group.position.toArray()).toEqual([5,2,-3]);
     expect(body.y).toBe(2);
@@ -226,6 +228,38 @@ test.each([[false,0],[false,MOTOR.run],[true,0],[true,MOTOR.run]] as const)(
     if(exitSpeed)for(let i=0;i<24;i++){
       frame();
       expect(clearance()).toBeGreaterThanOrEqual(0);
+    }
+    if(!exitSpeed){
+      // Compare to the same private Idle clip at the identical time, with
+      // no IK, to catch a translated pelvis or a knee pulled out of its pose.
+      const reference=clone(group),raw=humanoidBones(reference);
+      const original=new T.AnimationMixer(reference);
+      original.clipAction(actor.idle!.getClip()).play();
+      const point=(name:string,rig=bones)=>rig.get(name)!.getWorldPosition(new T.Vector3());
+      for(let i=13;i<=88;i++){
+        frame();
+        if(i%10===0||i===61){
+          expect(clearance()).toBeGreaterThanOrEqual(0);
+          expect(Math.max(...soles)).toBeLessThan(.003);
+        }
+        if(i<32)continue; // Let the airborne pose finish fading away.
+        original.setTime(actor.idle!.time);
+        expect(group.position.toArray()).toEqual([5,2,-3]);
+        expect(point('hips').distanceTo(point('hips',raw))).toBeLessThan(1e-5);
+        for(const side of ['left','right']){
+          const shift=point(side+'foot').sub(point(side+'foot',raw));
+          expect(Math.hypot(shift.x,shift.z)).toBeLessThan(1e-5);
+          expect(point(side+'leg').distanceTo(point(side+'leg',raw))).toBeLessThan(.014);
+        }
+        if(i===61){
+          const keys=['hips','leftleg','rightleg','leftfoot','rightfoot','lefttoebase','righttoebase'];
+          const frozen=keys.map(key=>point(key));
+          for(let j=0;j<8;j++)frame(0);
+          keys.forEach((key,j)=>expect(point(key).distanceTo(frozen[j])).toBeLessThan(1e-5));
+        }
+      }
+      original.stopAllAction();
+      original.uncacheRoot(reference);
     }
   }finally{rig.dispose();mixer.stopAllAction();}
 },20000);

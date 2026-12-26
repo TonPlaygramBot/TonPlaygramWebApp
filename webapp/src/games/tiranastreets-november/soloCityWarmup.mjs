@@ -7,5 +7,5 @@ export const SOLO_CITY_PATH = '/assets/tirana-streets/city.glb';
 export async function warmSoloCity({signal, connection, load = loadCityAssetBytes} = {}) {
   if (signal?.aborted || connection?.saveData || /^(slow-)?2g$/i.test(connection?.effectiveType ?? ''))
     return false;
-  try { await load(SOLO_CITY_PATH, {signal}); return true; } catch { return false; }
+  try { await load(SOLO_CITY_PATH, {signal, warming:true}); return true; } catch { return false; }
 }

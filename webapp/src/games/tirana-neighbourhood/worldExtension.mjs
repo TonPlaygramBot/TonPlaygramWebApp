@@ -2,16 +2,37 @@
  * complete duplicated road segment proves the shared endpoint correspondence.
  * Never join coincident crossings or nearby endpoints by distance. */
 export function extendNeighbourhood(core,region){
- const pointKey=p=>`${p[0]},${p[1]}`;
  // Index the smaller set: the second extension compares 675 roads against
  // ~100k. Bucket by the smaller X and require all four coordinates to match.
  // Keep every repeated record within the new region, exactly as in the archive.
  const duplicates=overlapWithCore(core.roads,region.roads);
- const nodes=core.graph.nodes.map(p=>[...p]),edges=core.graph.edges.map(e=>[...e]),directions=edges.map((_,i)=>core.graph.directions?.[i]??0);
- const oldNodes=new Map();nodes.forEach((p,i)=>{const k=pointKey(p);if(!oldNodes.has(k))oldNodes.set(k,[]);oldNodes.get(k).push(i);});
+ // Only core nodes at duplicate endpoints can establish a seam.
+ // Index their X coordinates, then check the exact pair and reject ties.
+ const nodes=core.graph.nodes.slice(),edges=core.graph.edges.slice();
+ const directions=edges.map((_,i)=>core.graph.directions?.[i]??0);
+ const oldNodes=new Map();
+ for(const road of duplicates){
+  if(road.walk||road.bridge||road.tunnel||road.layer)continue;
+  oldNodes.set(road.a[0],[]);
+  oldNodes.set(road.b[0],[]);
+ }
+ for(let i=0;i<nodes.length;i++)oldNodes.get(nodes[i][0])?.push(i);
  const proven=new Map(),conflicts=new Set();
- for(const r of region.roads){if(r.walk||r.bridge||r.tunnel||r.layer||!duplicates.has(r))continue;
-  for(const [id,p] of [[r.nodeA,r.a],[r.nodeB,r.b]]){const hits=oldNodes.get(pointKey(p));if(hits?.length!==1)continue;if(proven.has(id)&&proven.get(id)!==hits[0])conflicts.add(id);else proven.set(id,hits[0]);}
+ function prove(id,p){
+  let hit;
+  for(const i of oldNodes.get(p[0])){
+   if(!equal(nodes[i],p))continue;
+   if(hit!==undefined)return;
+   hit=i;
+  }
+  if(hit===undefined)return;
+  if(proven.has(id)&&proven.get(id)!==hit)conflicts.add(id);
+  else proven.set(id,hit);
+ }
+ for(const r of duplicates){
+  if(r.walk||r.bridge||r.tunnel||r.layer)continue;
+  prove(r.nodeA,r.a);
+  prove(r.nodeB,r.b);
  }
  for(const id of conflicts)proven.delete(id);
  const inverse=new Map();for(const [id,index] of proven){if(!inverse.has(index))inverse.set(index,[]);inverse.get(index).push(id);}
@@ -23,28 +44,77 @@ export function extendNeighbourhood(core,region){
  const aliasReverse=new Map();for(const [id,key] of aliasCandidates){if(!aliasReverse.has(key))aliasReverse.set(key,[]);aliasReverse.get(key).push(id);}
  for(const ids of aliasReverse.values())if(ids.length>1)for(const id of ids)ambiguous.add(id);
  const sourceNodeAliases=Object.fromEntries([...aliasCandidates].filter(([id])=>!ambiguous.has(id)));
- const nodeIds=new Map(proven),edgeKeys=new Set(edges.map(([a,b])=>a<b?`${a}:${b}`:`${b}:${a}`));
+ // Node indices are bounded by the core and two endpoints per road.
+ // Keep a string fallback beyond exact integer range.
+ const stride=nodes.length+2*region.roads.length+1;
+ const edgeKey=(a,b)=>stride<=2**26?Math.min(a,b)*stride+Math.max(a,b):
+  a<b?`${a}:${b}`:`${b}:${a}`;
+ const edgeKeys=new Set();
+ for(const [a,b] of edges)edgeKeys.add(edgeKey(a,b));
+ const nodeIds=new Map(proven);
+ function index(id,point){
+  let i=nodeIds.get(id);
+  if(i===undefined){i=nodes.length;nodeIds.set(id,i);nodes.push(point);}
+  return i;
+ }
  const routable=r=>!r.walk&&!r.cycle&&!r.tunnel&&!r.bridge&&r.layer===0&&!['private','no'].includes(r.access)&&!['private','no'].includes(r.motorVehicle)&&!['track','steps'].includes(r.highway);
  for(const r of region.roads){
   if(!routable(r))continue;
-  const ids=[[r.nodeA,r.a],[r.nodeB,r.b]].map(([id,p])=>{if(!nodeIds.has(id)){nodeIds.set(id,nodes.length);nodes.push([...p]);}return nodeIds.get(id);});
-  const key=ids[0]<ids[1]?ids.join(':'):[...ids].reverse().join(':');if(!edgeKeys.has(key)){edgeKeys.add(key);edges.push(ids);directions.push(r.oneway===-1?-1:r.oneway===true||r.oneway===1?1:0);}
+  const a=index(r.nodeA,r.a),b=index(r.nodeB,r.b);
+  const key=edgeKey(a,b);
+  if(edgeKeys.has(key))continue;
+  edgeKeys.add(key);
+  edges.push([a,b]);
+  directions.push(r.oneway===-1?-1:r.oneway===true||r.oneway===1?1:0);
  }
- // Traffic and mission routing remain on the connected component containing
- // the original city; disconnected private/grade-separated data still renders.
- const adj=nodes.map(()=>[]);for(const [a,b] of edges){adj[a].push(b);adj[b].push(a);}
- const connected=new Set([0]),queue=[0];for(let i=0;i<queue.length;i++)for(const n of adj[queue[i]])if(!connected.has(n)){connected.add(n);queue.push(n);}
- const remap=new Map([...connected].sort((a,b)=>a-b).map((id,i)=>[id,i]));
+ const graph=connectedComponent(nodes,edges,directions);
  const newRoads=region.roads.filter(r=>!duplicates.has(r));
  return {...core,bounds:region.bounds,roads:[...core.roads,...newRoads],buildings:[...core.buildings,...region.buildings],
   water:[...(core.water??[]),...(region.water??[]).filter(w=>w.line)],
   waterAreas:[...(core.waterAreas??[]),...(region.water??[]).filter(w=>w.polygons)],
   sourceNodeAliases:{...(core.sourceNodeAliases||{}),...sourceNodeAliases},
-  graph:{nodes:[...remap.keys()].map(i=>nodes[i]),edges:edges.filter(([a,b])=>remap.has(a)&&remap.has(b)).map(([a,b])=>[remap.get(a),remap.get(b)]),directions:directions.filter((_,i)=>remap.has(edges[i][0])&&remap.has(edges[i][1]))},
+  graph,
   regionalSource:region.source,regionalCoverage:{sourceRoads:region.roads.length,addedRoads:newRoads.length,addedBuildings:region.buildings.length,provenSeamNodes:proven.size},
   attribution:core.attribution,source:core.source,sourceSha256:core.sourceSha256};
 }
 
+
+// At this step only undirected membership matters. Union by size avoids
+// constructing adjacency lists and sorting visited IDs. The subsequent
+// directed pass still checks both ways of every return trip.
+function connectedComponent(points,pairs,signs){
+ const parent=new Int32Array(points.length).fill(-1);
+ function root(i){
+  while(parent[i]>=0){
+   const next=parent[i];
+   if(parent[next]>=0)parent[i]=parent[next];
+   i=next;
+  }
+  return i;
+ }
+ for(const [a,b] of pairs){
+  let u=root(a),v=root(b);
+  if(u===v)continue;
+  if(parent[u]>parent[v]){const swap=u;u=v;v=swap;}
+  parent[u]+=parent[v];
+  parent[v]=u;
+ }
+ const centre=root(0),remap=new Int32Array(points.length).fill(-1);
+ const nodes=[],edges=[],directions=[];
+ // Preserve archive order and independent point arrays for each consumer.
+ for(let i=0;i<points.length;i++){
+  if(root(i)!==centre)continue;
+  remap[i]=nodes.length;
+  nodes.push(points[i].slice());
+ }
+ for(let i=0;i<pairs.length;i++){
+  const [a,b]=pairs[i];
+  if(remap[a]<0)continue;
+  edges.push([remap[a],remap[b]]);
+  directions.push(signs[i]);
+ }
+ return {nodes,edges,directions};
+}
 
 function overlapWithCore(core, incoming) {
  const reversed = incoming.length < core.length;

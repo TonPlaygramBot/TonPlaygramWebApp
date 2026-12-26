@@ -3,6 +3,7 @@ import type {Track} from './simulation.mjs';
 import {circuitSides} from './trackEdges.mjs';
 import {ROAD_SURFACE_Y} from './roadFeel.mjs';
 import {ASPHALT_WEAR_GLSL,warpAsphaltUV} from '../tirana-environment/asphaltWear.mjs';
+import {ASPHALT_SHOULDER_GLSL,STREET_MOTTLE_GLSL} from '../tirana-neighbourhood/asphaltShoulder';
 import {URBAN_ASPHALT} from '../tirana-environment/urbanDaylight.mjs';
 import {surfaceHeight} from './racingSurface.mjs';
 
@@ -58,15 +59,34 @@ export function applyRaceAsphalt(track:Track,material:T.MeshStandardMaterial){
     shader.fragmentShader=shader.fragmentShader
       .replace('#include <common>',`#include <common>
         varying vec4 vRaceAsphalt;
+        #if defined(USE_MAP) && defined(HIGH_PRECISION)
+          ${STREET_MOTTLE_GLSL}
+          ${ASPHALT_SHOULDER_GLSL}
+        #endif
         ${ASPHALT_WEAR_GLSL}`)
       .replace('#include <color_fragment>',`#include <color_fragment>
         vec2 asphaltTilt;
         vec2 trafficWear=tiranaAsphaltWear(vRaceAsphalt.xy,vRaceAsphalt.z,vRaceAsphalt.w,asphaltTilt);
-        diffuseColor.rgb*=trafficWear.x;`)
+        diffuseColor.rgb*=trafficWear.x;
+        float raceSediment=0.;
+        #if defined(USE_MAP) && defined(HIGH_PRECISION)
+          vec3 roadDx=dFdx(vRaceAsphalt.xyz),roadDy=dFdy(vRaceAsphalt.xyz);
+          if(abs(vRaceAsphalt.z)>.70){
+            float pixel=max(length(roadDx.xy),length(roadDy.xy));
+            float fade=1.-smoothstep(.006,.034,pixel);
+            if(fade>0.){
+              // Use the full resident asphalt tile's mean linear luminance.
+              float grain=dot(sampledDiffuseColor.rgb,vec3(.2126,.7152,.0722))/.10995;
+              raceSediment=fade*tiranaAsphaltShoulder(vRaceAsphalt.xy,roadDx.xy,roadDy.xy,
+                vRaceAsphalt.z,vec2(roadDx.z,roadDy.z),grain,fade,diffuseColor.rgb);
+            }
+          }
+        #endif`)
       .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
         roughnessFactor*=trafficWear.y;
-        roughnessFactor=max(roughnessFactor,roughness*.74);`);
+        roughnessFactor=max(roughnessFactor,roughness*.74);
+        if(raceSediment>0.)roughnessFactor=min(roughness,roughnessFactor+roughness*.14*raceSediment);`);
     shader.fragmentShader=warpAsphaltUV(shader.fragmentShader,T.ShaderChunk,'vRaceAsphalt.xy','vRaceAsphalt.w');
   };
-  material.customProgramCacheKey=()=>key+'-tirana-traffic-v2';
+  material.customProgramCacheKey=()=>key+'-tirana-traffic-v3';
 }

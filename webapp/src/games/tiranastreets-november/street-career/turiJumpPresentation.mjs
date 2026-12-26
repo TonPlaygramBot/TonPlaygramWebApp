@@ -1,10 +1,18 @@
 import {Quaternion, Vector3, MathUtils} from 'three';
 import {approachRun,TuriTraversalPose} from './turiTraversalPose.mjs';
+import {solveHumanoidLimb} from './humanoidRig.mjs';
 import samples from './turiJumpSamples.mjs';
 
 const clamp = value => MathUtils.clamp(value,0,1);
 const smooth = t => clamp(t)**2*(3-2*clamp(t));
 const stable = samples.land.frames.at(-1);
+
+// Lowest vertices of each Hija boot across the stationary scan, including
+// the transition from landing. Only used after the exact skin check below.
+const idleSupport={
+  left:[89219,89872,89951,90164,90573,90592],
+  right:[67264,67594,67619,67916,67987,68923,69098,69101,69362,69364,69365,69375,69572,69602,69603,69758,69759,69781,69876]
+};
 
 const TURI_BOOT_SUPPORT=Object.freeze([67264,67594,67916,68678,68923,68947,69186,69187,69188,69202,69205,69365,69375,69413,69433,69602,69603,69756,69874,69902,69957,69978,70078,89842,89872,90160,90163,90164,90539,90568,90572,90573,90592,90594,90783,90800,90802,91153,91490]);
 function canonicalBootMesh(root){
@@ -124,8 +132,33 @@ export class TuriJumpPresentation {
       toe.quaternion.slerp(neutral,weight);
     }
   }
-  rememberStride(floor,speed){
+  settleFeet(floor,weight){
+    if(!this.bootMesh||weight<=0)return;
+    // Relax the toe curl as the Idle clip takes over. Measure each sole
+    // separately since the back heel lifts during the over-shoulder scan.
+    for(const {toe,neutral} of this.toes)toe.quaternion.slerp(neutral,.55*weight);
+    const root=this.pose.root;
+    root.updateMatrixWorld(true);
+    for(const {side,foot} of this.toes){
+      let sole=Infinity;
+      for(const i of idleSupport[side]){
+        this.bootMesh.getVertexPosition(i,this.bootPoint).applyMatrix4(this.bootMesh.matrixWorld);
+        sole=Math.min(sole,this.bootPoint.y);
+      }
+      const lift=weight*MathUtils.clamp(floor+.001-sole,-.006,.016);
+      if(Math.abs(lift)<1e-6||!Number.isFinite(lift))continue;
+      // Keep the horizontal contact, boot angle and live knee direction.
+      // The root, hips and camera remain on the original clip.
+      foot.getWorldPosition(this.target).y+=lift;
+      foot.getWorldQuaternion(this.rotation);
+      if(solveHumanoidLimb(root,this.pose.bones,side,this.target,true,true)){
+        foot.quaternion.multiplyQuaternions(foot.parent.getWorldQuaternion(this.parent).invert(),this.rotation).normalize();
+      }
+    }
+  }
+  rememberStride(floor,speed,idleWeight){
     if(Number.isFinite(floor)&&speed>3.1)this.rollFeet(floor,speed);
+    else if(Number.isFinite(floor)&&idleWeight>0)this.settleFeet(floor,MathUtils.smoothstep(idleWeight,.35,1));
     for(const {joint,previous} of this.lastStep)previous.copy(joint.quaternion);
     this.approach=this.pose.leadingFoot();
   }
@@ -136,13 +169,13 @@ export class TuriJumpPresentation {
       .applyQuaternion(bone.parent.getWorldQuaternion(this.parent).invert());
     bone.quaternion.premultiply(this.rotation.setFromAxisAngle(this.hinge,angle)).normalize();
   }
-  update(enabled,grounded,vy,dt,speed=0,standingY){
+  update(enabled,grounded,vy,dt,speed=0,standingY,idleWeight=0){
     if(!enabled){this.clock.reset();return;}
     if(!grounded&&!this.clock.air)this.lead=this.approach;
     const motion=this.clock.update(grounded,vy,dt,speed);
     if(this.goals.size!==2||this.lastStep.length!==6)return;
     if(!motion){
-      if(grounded)this.rememberStride(standingY,speed);
+      if(grounded)this.rememberStride(standingY,speed,idleWeight);
       return;
     }
     if(!grounded&&motion.weight<1){
@@ -214,6 +247,6 @@ export class TuriJumpPresentation {
       this.absorb('spine',1.2*drop);
       this.absorb('neck',-.78*drop);
     }
-    if(grounded)this.rememberStride(standingY,speed);
+    if(grounded)this.rememberStride(standingY,speed,idleWeight*smooth((motion.time-.8)/.12));
   }
 }

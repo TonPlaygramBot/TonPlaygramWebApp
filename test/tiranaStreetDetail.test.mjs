@@ -99,3 +99,19 @@ test('turning off concrete posts preserves markings and creates no collision poi
  const original=buildRoadDetails(world),removed=buildRoadDetails(world,{includePosts:false});
  assert.ok(original.posts.length>0);assert.equal(removed.posts.length,0);assert.deepEqual(removed.decals,original.decals);
 });
+
+test('clearance crosses grid boundaries, keeps small gaps and retains posts on unpainted roads',()=>{
+  const lane={...road,a:[-64,0],b:[64,0],name:'Local'};
+  const line=buildings=>buildRoadDetails({roads:[lane],buildings},{includePosts:false}).decals.filter(d=>d.kind==='edge');
+  const footprints=offset=>[-32,32].map(x=>({p:[[x-1,offset],[x+1,offset],[x+1,2],[x-1,2]]}));
+  assert.deepEqual(line(footprints(.31)),line([]));
+  const clipped=line(footprints(.29));
+  assert.ok(clipped.length);
+  for(const x of [-32,32]){
+    assert.ok(line([]).some(d=>Math.abs(x-d.x)<d.d/2));
+    assert.ok(clipped.every(d=>Math.abs(x-d.x)>=d.d/2));
+  }
+  const unpainted=buildRoadDetails({roads:[{...lane,tags:{lane_markings:'no'}}]});
+  assert.ok(unpainted.posts.length>0);
+  assert.equal(unpainted.decals.length,0);
+});

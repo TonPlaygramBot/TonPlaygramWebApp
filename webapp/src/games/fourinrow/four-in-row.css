@@ -2,7 +2,18 @@
 .four-in-row-game::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, #080f20df 0%, transparent 28%, transparent 63%, #070e1ae8 100%); }
 .four-match-header { position: absolute; inset: max(18px, env(safe-area-inset-top)) 16px auto; z-index: 22; pointer-events: none; }
 .four-brand { display: flex; gap: 10px; align-items: center; }
-.four-brand-mark { color: #9bccff; font-size: 36px; line-height: 1; }
+.four-brand-mark {
+  display: grid;
+  place-items: center;
+  width: 1.5em;
+  height: 1.5em;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  color: #9bccff;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1;
+}
 .four-brand h1 { margin: 0; color: #f5f7ff; font-size: 23px; line-height: 1.1; font-weight: 750; letter-spacing: -.7px; }
 .four-brand div > span { display: block; margin-top: 5px; font-size: 11px; letter-spacing: .14em; color: #a6b7d1; }
 .four-players { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 20px; }
@@ -46,7 +57,7 @@
     left: max(12px, env(safe-area-inset-left));
     right: max(12px, env(safe-area-inset-right));
   }
-  .four-brand-mark { font-size: 28px; }
+  .four-brand-mark { font-size: 18px; }
   .four-brand h1 { font-size: 19px; }
   .four-brand div > span { margin-top: 3px; }
   .four-players { margin-top: 8px; max-width: 340px; gap: 6px; }
@@ -69,8 +80,12 @@
   .four-controls > p {
     position: fixed;
     top: max(10px, env(safe-area-inset-top));
-    left: 50%;
-    transform: translateX(-50%);
-    max-width: calc(100% - 340px);
+    /* Leave the centre clear for the seated rival and the right edge for Menu. */
+    --menu-space: max(clamp(120px, 16vw, 148px), calc(108px + env(safe-area-inset-right)));
+    right: var(--menu-space);
+    max-width: calc(100% - var(--menu-space) - max(360px, 348px + env(safe-area-inset-left), 50% + 10dvh));
+    font-size: clamp(12px, 1.8vw, 14px);
+    line-height: clamp(15px, 2.2vw, 20px);
+    overflow-wrap: anywhere;
   }
 }

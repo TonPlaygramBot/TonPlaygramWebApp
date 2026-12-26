@@ -1,4 +1,4 @@
-import manifest from '../shared/humanRigProfiles/neutral-detail-male-ab894360.rig.json';
+import { correctCasualWomanDepth } from '../shared/casualWomanMaterialDepth.mjs';
 import { Quaternion, Vector3 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {
@@ -15,7 +15,25 @@ import { createFourInRowHuman, disposeFourInRowHuman } from './humanPresentation
 
 const slug = 'fourinrowroyale',
   role = 'board-local-opponent';
-const profile = listArenaCharacters(slug, role).find((c) => c.sha256 === manifest.sha256);
+// Each local table owns one verified source. Rotate only after installation,
+// never on a failed download, aborted scene, graphics change or a rematch.
+const admitted = listArenaCharacters(slug, role);
+const seats = [
+  {
+    id: 'neutral-detail-female-v1',
+    manifest: () => import('../shared/humanRigProfiles/neutral-detail-female-7540d6ed.rig.json'),
+    prepare: correctCasualWomanDepth
+  },
+  {
+    id: 'neutral-detail-athletic-v1',
+    manifest: () => import('../shared/humanRigProfiles/neutral-detail-athletic-ac27945a.rig.json')
+  },
+  {
+    id: 'neutral-detail-male-v1',
+    manifest: () => import('../shared/humanRigProfiles/neutral-detail-male-ab894360.rig.json')
+  }
+];
+let nextSeat = 0;
 
 // Keep the same standing height and chip solver as the original opponent.
 // World-space targets are relative to the seat, including in a translated arena.
@@ -53,6 +71,9 @@ export function createFourOpponent({
   fetcher,
   parse = async (bytes) => (await new GLTFLoader().parseAsync(bytes, '')).scene
 }) {
+  const index = nextSeat;
+  const seat = seats[index];
+  const profile = admitted.find((candidate) => candidate.id === seat.id);
   const loader = createSeatedOpponentLoader({
     actorId: 'four-local-ai',
     expected: profile,
@@ -71,6 +92,9 @@ export function createFourOpponent({
   }
   return {
     dispose,
+    markSeated() {
+      if (actor?.root.parent) nextSeat = (index + 1) % seats.length;
+    },
     async load(options = {}) {
       if (!allowFourOpponentDetail(options)) return null;
       const model = await loader.load({ manualHigh: true, solo: true, saver: false });
@@ -80,8 +104,11 @@ export function createFourOpponent({
       }
       source = model;
       try {
+        const { default: manifest } = await seat.manifest();
+        if (loader.closed()) return null;
         const rig = bindVerifiedHumanRig(model, manifest, profile.sha256);
         if (rig.jointCount !== profile.joints) throw Error('Incorrect four-in-row rig');
+        if (seat.prepare && !seat.prepare(model)) throw Error('Unexpected rival materials');
         const library = createSeatedHumanModelLibrary({
           targetHeight: radius * 2.4,
           visualScaleMultiplier: 1,

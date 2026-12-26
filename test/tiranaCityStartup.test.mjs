@@ -45,3 +45,15 @@ test('both scenes use the same byte pool and visible loads promote queued warmup
   assert.equal(bytes[2],bytes[3]);
   cache.clear();
 });
+
+test('ambiguous seams keep distinct endpoints and the original connected component keeps its order',()=>{
+  const core={roads:[{a:[0,0],b:[1,0]}],buildings:[],graph:{
+    nodes:[[0,0],[1,0],[0,0],[0,2],[7,8],[6,8]],edges:[[0,1],[1,3],[4,5]],directions:[1,-1,0]
+  }};
+  const reverse={a:[1,0],b:[0,0],nodeA:10,nodeB:11,layer:0,oneway:-1};
+  const region={roads:[reverse],buildings:[]},before=structuredClone({core,region});
+  const {graph}=extendNeighbourhood(core,region);
+  assert.deepEqual(graph,{nodes:[[0,0],[1,0],[0,2],[0,0]],edges:[[0,1],[1,2],[1,3]],directions:[1,-1,-1]});
+  graph.nodes[0][0]=graph.nodes[3][0]=graph.edges[0][0]=12;
+  assert.deepEqual({core,region},before);
+});

@@ -1,3 +1,4 @@
+import {STREET_MOTTLE_GLSL} from './asphaltShoulder';
 import {applyCloseStreetScan,closeStreetRange} from './closeStreetScan';
 import {SidewalkTreeSoil,isTreeSoilPavement} from './sidewalkTreeSoil';
 import {DURRES_RETAIL_SURFACE_WEIGHT_GLSL} from './durresRetailFinish';
@@ -335,14 +336,8 @@ export function applyStreetWeathering(material:T.MeshStandardMaterial,amount:num
      }
      return tone*finish;`}
     }
-    // Three staggered triangular waves. No extra texture taps or trig.
-    float urbanMottle(vec2 p) {
-     vec3 v=abs(fract(vec3(dot(p,vec2(.034,.011)),
-                          dot(p,vec2(-.014,.083)),
-                          dot(p,vec2(.132,-.061)))+vec3(.31,.47,.73))*2.0-1.0);
-     v=v*v*(3.0-2.0*v);
-     return dot(v,vec3(.54,.30,.16));
-    }`)
+    ${STREET_MOTTLE_GLSL}
+    ${pavement?'':'/* asphalt-shoulder */'}`)
    .replace('#include <color_fragment>',`#include <color_fragment>
     // Keep the original fine relief. For tagged stone/concrete, damp the
     // baked asphalt fissures or old grid before laying the new joint pattern.
@@ -544,7 +539,7 @@ export function applyStreetWeathering(material:T.MeshStandardMaterial,amount:num
   }
   if(closeRange&&!treeRim)applyCloseStreetScan(shader,renderer,pavement,closeRange);
  };
- material.customProgramCacheKey=()=> `tirana-shared-street-weathering-${pavement?'v20-curb-relief':'v18'}-${pavement?'pavement':'asphalt'}-${Number(reviewStreetFinish)}-${Number(treeRim)}${pavement&&!treeRim&&pathScan?'-shared-asphalt-path-v1':''}${closeRange?'-close-scan-v2':''}`;
+ material.customProgramCacheKey=()=> `tirana-shared-street-weathering-${pavement?'v20-curb-relief':'v18'}-${pavement?'pavement':'asphalt'}-${Number(reviewStreetFinish)}-${Number(treeRim)}${pavement&&!treeRim&&pathScan?'-shared-asphalt-path-v1':''}${closeRange?(pavement?'-close-scan-v2':'-close-scan-v3'):''}`;
 }
 
 /** One surface owner for the complete city. Cheap asphalt reaches the horizon;

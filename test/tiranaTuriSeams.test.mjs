@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import * as T from '../webapp/node_modules/three/build/three.module.js';
 import {GLTFLoader} from '../webapp/node_modules/three/examples/jsm/loaders/GLTFLoader.js';
+import {MeshoptDecoder} from '../webapp/node_modules/three/examples/jsm/libs/meshopt_decoder.module.js';
+import {turiSurfaceSeams as liveSeams} from '../webapp/src/games/tiranastreets-november/street-career/turiSurfaceContinuity.mjs';
 import {turiSurfaceSeams,repairTuriAtlasPixels,prepareTuriSurfaceContinuity} from '../webapp/src/games/tiranastreets/street-career/turiSurfaceContinuity.mjs';
 import {weaponHandFrame} from '../webapp/src/games/tiranastreets/street-career/weaponPose.mjs';
 
@@ -82,4 +84,25 @@ test('browser atlas preparation uploads a new texture source and never mutates t
     assert.equal(source.data,sourceImage);assert.equal(texture.userData.turiSeamsRepaired,true);
     release();assert.equal(mesh.geometry,geometry);
   }finally{if(originalDocument===undefined)delete globalThis.document;else globalThis.document=originalDocument;}
+});
+
+test('live atlas retains ordered edges and excludes non-manifold joins',()=>{
+  const geometry=seamFixture();
+  assert.deepEqual(liveSeams(geometry),turiSurfaceSeams(geometry));
+  geometry.setIndex([0,1,2,3,4,5,1,0,2]);
+  assert.deepEqual(liveSeams(geometry),turiSurfaceSeams(geometry));
+  assert.equal(liveSeams(geometry).edges.length,0);
+});
+
+test('live Hija skin retains the exact seam and normal blending order',async()=>{
+  const data=await readFile(new URL('../webapp/public/assets/tirana-streets/players/turi-b-hija-c99d2b79.glb',import.meta.url));
+  const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  loader.register(()=>({name:'EXT_texture_webp',loadTexture:async()=>new T.Texture()}));
+  const gltf=await loader.parseAsync(data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength),'');
+  let head;
+  gltf.scene.traverse(mesh=>{if(mesh.material?.name==='Turi multi-view head')head=mesh;});
+  assert.ok(head);
+  const expected=turiSurfaceSeams(head.geometry);
+  assert.ok(expected.edges.length>1000);
+  assert.deepEqual(liveSeams(head.geometry),expected);
 });

@@ -11,31 +11,49 @@ export function turiSurfaceSeams(geometry) {
   const position = geometry.getAttribute('position'), uv = geometry.getAttribute('uv'),
     normal = geometry.getAttribute('normal'), index = geometry.getIndex();
   if (!position || !uv || !normal) return {edges: [], groups: []};
+  // Assign a representative to each rounded position. Only a split
+  // position can have different UVs. Most edges need no seam bookkeeping.
   const keys = [], vertices = new Map(), edges = new Map();
+  const representative = new Uint32Array(position.count);
+  const split = new Uint8Array(position.count);
   for (let i = 0; i < position.count; i++) {
-    const key = keyFor(position, i); keys.push(key);
-    if (!vertices.has(key)) vertices.set(key, []);
-    vertices.get(key).push(i);
+    const key = keyFor(position, i);
+    let group = vertices.get(key);
+    if (!group) {
+      group = [i];
+      vertices.set(key, group);
+      keys[i] = key;
+    } else {
+      group.push(i);
+      split[group[0]] = 1;
+    }
+    representative[i] = group[0];
   }
   const at = i => index ? index.getX(i) : i;
   const count = index?.count || position.count;
-  for (let triangle = 0; triangle < count; triangle += 3) {
-    const ids = [at(triangle), at(triangle + 1), at(triangle + 2)];
-    for (let j = 0; j < 3; j++) {
-      let a = ids[j], b = ids[(j + 1) % 3];
-      if (keys[a] === keys[b]) continue;
-      if (keys[a] > keys[b]) [a, b] = [b, a];
-      const key = `${keys[a]}|${keys[b]}`;
-      const edge = {a, b, inner: ids[(j + 2) % 3]};
-      if (!edges.has(key)) edges.set(key, []);
-      edges.get(key).push(edge);
-    }
+  // Store the first corner offset until a second triangle shares this
+  // edge. Reconstruct in the original atlas order for identical blending.
+  function side(corner) {
+    const start = corner - corner % 3;
+    const a = at(corner), b = at(start + (corner + 1) % 3);
+    const inner = at(start + (corner + 2) % 3);
+    return keys[representative[a]] < keys[representative[b]] ? {a, b, inner} : {a:b, b:a, inner};
+  }
+  for (let i = 0; i < count; i++) {
+    const a = representative[at(i)], b = representative[at(i%3===2 ? i-2 : i+1)];
+    if (a === b || !(split[a] || split[b])) continue;
+    const lo = Math.min(a, b), hi = Math.max(a, b);
+    const key = position.count <= 2**26 ? lo * position.count + hi : `${lo}:${hi}`;
+    const seen = edges.get(key);
+    if (seen === undefined) edges.set(key, i);
+    else if (typeof seen === 'number') edges.set(key, [side(seen), side(i)]);
+    else edges.set(key, null); // Non-manifold, as in the source mesh.
   }
   const dot = (a, b) => normal.getX(a) * normal.getX(b) + normal.getY(a) * normal.getY(b) + normal.getZ(a) * normal.getZ(b);
   const uvDistance = (a, b) => Math.hypot(uv.getX(a) - uv.getX(b), uv.getY(a) - uv.getY(b));
   const result = [];
   for (const pair of edges.values()) {
-    if (pair.length !== 2) continue;
+    if (!Array.isArray(pair)) continue;
     const [a, b] = pair;
     if (uvDistance(a.a, b.a) + uvDistance(a.b, b.b) < 1e-4) continue;
     if (dot(a.a, b.a) < .8 || dot(a.b, b.b) < .8) continue;
