@@ -168,8 +168,14 @@ const userSchema = new mongoose.Schema({
   // Persist Air Hockey unlocks server-side for cross-device sync
   airHockeyInventory: { type: Object, default: undefined },
 
-  // Historical purchases from the retired game remain stored with the account.
+  // Legacy weapons and packs keep their original inventory format.
   tiranaStreetsInventory: { type: Object, default: undefined },
+  // Career checkout writes only catalog-listed district and residence IDs.
+  tiranaCityBusinesses: {
+    type: Map,
+    of: { type: Number, enum: [1, 2, 3] },
+    default: undefined
+  },
 
 });
 

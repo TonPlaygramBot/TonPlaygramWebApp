@@ -8,6 +8,8 @@ import { MongoMemoryServer } from 'mongodb-memory-server';
 import { careerStore } from '../routes/careerStore.js';
 import User from '../models/User.js';
 import { CAREER_PRODUCTS } from '../../webapp/src/games/tiranastreets-november/careerProducts.mjs';
+import { CITY_PRODUCTS } from '../../webapp/src/games/tiranastreets-november/cityProducts.mjs';
+import { ECONOMY_PROPERTIES } from '../../webapp/src/games/tiranastreets-november/street-career/cityEconomyDefinitions.mjs';
 
 const offers = [...CAREER_PRODUCTS.values()];
 const item = offers.find(
@@ -32,6 +34,21 @@ test('all digital products have distinct safe prices and quantities', () => {
         o.rounds >= 0
     )
   );
+});
+test('Career catalog has three upgrades per district and one unlock per home', () => {
+  assert.equal(CITY_PRODUCTS.size, 18 + ECONOMY_PROPERTIES.length);
+  for (const district of ['blloku','pazari','liqeni','piramida','lounge','racing']) {
+    for (const [index, priceTPG] of [240,420,750].entries()) {
+      const level = index + 1;
+      const id = `city-${district}-${level}`;
+      assert.deepEqual(CITY_PRODUCTS.get(id), {id,district,level,priceTPG});
+      assert.equal(CAREER_PRODUCTS.has(id), false);
+    }
+  }
+  for (const home of ECONOMY_PROPERTIES) {
+    const id = `city-${home.id}-1`;
+    assert.deepEqual(CITY_PRODUCTS.get(id), {id,district:home.id,level:1,priceTPG:home.price});
+  }
 });
 test('Career checkout uses one signed wallet and atomically records delivery', async (t) => {
   const db = await MongoMemoryServer.create();
@@ -155,4 +172,48 @@ test('Career checkout uses one signed wallet and atomically records delivery', a
       );
     }
   );
+  await t.test('business upgrades and homes require signed ownership, exact prices and funds', async () => {
+    const first = CITY_PRODUCTS.get('city-blloku-1');
+    assert.deepEqual((await call('inventory')).cityBusinesses, {});
+    assert.equal((await buy(order(first))).error, 'insufficient_balance');
+    assert.equal((await call('checkout', order(first), 'none')).status, 401);
+    assert.equal((await buy({...order(first),accountId:'other'})).error, 'account_mismatch');
+    assert.equal((await buy({...order(first),expectedPrice:0})).error, 'price_changed');
+    assert.equal((await buy(order(CITY_PRODUCTS.get('city-blloku-2')))).error, 'level_required');
+    for (const itemId of ['city-blloku-0','city-blloku-4','city-home-lana-flat-2','city-$set-1']) {
+      assert.equal((await buy({...order(first),itemId})).error, 'invalid_order');
+    }
+    assert.equal((await get()).transactions.length,3);
+  });
+  await t.test('one-level checkout debits once across retries, races and stale client snapshots', async () => {
+    const first = CITY_PRODUCTS.get('city-blloku-1');
+    const second = CITY_PRODUCTS.get('city-blloku-2');
+    const third = CITY_PRODUCTS.get('city-blloku-3');
+    const home = CITY_PRODUCTS.get('city-home-lana-flat-1');
+    const budget = first.priceTPG + second.priceTPG + third.priceTPG + home.priceTPG;
+    await User.updateOne({_id:user._id}, {$set:{balance:budget}});
+    const request = {...order(first),level:3,district:'racing',balanceTPG:1e9,cityBusinesses:{racing:3}};
+    const replies = await Promise.all(Array.from({length:6},()=>buy(request)));
+    assert.ok(replies.every(r=>r.status===200&&r.balanceTPG===budget-first.priceTPG));
+    assert.equal(new Set(replies.map(r=>r.receiptId)).size,1);
+    assert.deepEqual((await call('inventory')).cityBusinesses,{blloku:1});
+    assert.equal((await buy(order(first))).error,'already_owned');
+    assert.equal((await buy(order(third))).error,'level_required');
+    assert.equal((await buy({...order(home),idempotencyKey:request.idempotencyKey})).error,'key_conflict');
+    const race = await Promise.all([buy(order(second)),buy(order(second))]);
+    assert.equal(race.filter(r=>r.status===200).length,1);
+    assert.deepEqual((await buy(order(third))).cityBusinesses,{blloku:3});
+    const house = order(home);
+    const unlocked = await buy(house);
+    assert.deepEqual(unlocked.cityBusinesses, {blloku:3,'home-lana-flat':1});
+    assert.equal(unlocked.balanceTPG,0);
+    assert.equal((await buy(house)).receiptId,unlocked.receiptId);
+    assert.equal((await buy(order(home))).error,'already_owned');
+    assert.deepEqual((await buy(request)).cityBusinesses,unlocked.cityBusinesses);
+    const saved = await get();
+    assert.equal(saved.transactions.length,7);
+    assert.equal(saved.transactions.slice(3).reduce((n,tx)=>n+tx.amount,budget),0);
+    assert.equal(JSON.parse(saved.transactions.at(-1).items[0]).optionId,home.id);
+    assert.deepEqual((await call('inventory')).ownedWeaponIds,[item.weaponId]);
+  });
 });

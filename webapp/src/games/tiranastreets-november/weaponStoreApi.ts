@@ -43,12 +43,14 @@ export type WeaponStoreAccount = {
   accountId: string;
   balanceTPG: number;
   ownedWeaponIds: string[];
+  cityBusinesses?: Record<string, number>;
   pendingPack: PackReceipt | null;
 };
 const store = '/api/store/tirana-streets';
 const errors: Record<string, string> = {
   price_changed: 'Price changed. Refresh the store before buying.',
   wallet_changed: 'Wallet changed. Refresh before buying.',
+  level_required: 'Get the previous level first.',
   already_owned: 'Already in your account. Refresh to restore it.',
   insufficient_balance: 'Not enough TPG in this wallet.',
   pack_pending: 'Collect the previous refill before buying another one.',
@@ -97,7 +99,7 @@ export async function loadWeaponStoreAccount(): Promise<WeaponStoreAccount> {
   const session = accountSession();
   return parseAccount(await get(store + '/inventory'), session);
 }
-export async function purchaseWeapon(
+export async function purchaseCareerProduct(
   itemId: string,
   idempotencyKey: string,
   accountId: string,
@@ -123,9 +125,16 @@ export async function purchaseWeapon(
     throw new Error(
       'This order is complete. Refresh to check the next refill.'
     );
+  if (itemId.startsWith('city-')) {
+    const district = itemId.slice(5, -2);
+    const level = account.cityBusinesses?.[district] ?? 0;
+    if (!Number.isSafeInteger(level) || level < Number(itemId.slice(-1)) || level > 3)
+      throw new Error('Missing upgrade. Refresh to verify.');
+  }
   window.dispatchEvent(new Event('tpgBalanceUpdated'));
   return account;
 }
+export const purchaseWeapon = purchaseCareerProduct;
 export async function confirmCareerPack(accountId: string, receiptId: string) {
   const session = accountSession();
   const response = await post(store + '/received', { accountId, receiptId });
