@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { saveBoneRig, applySeatedBoardPose } from '../chess/seatedHumanRig.ts';
-import { PHYSICAL_MOVE_DURATION_MS, samplePhysicalMove, updatePhysicalPieceMove, normalizeRigBoneName } from '../chess/physicalPieceMove.ts';
+import { PHYSICAL_MOVE_DURATION_MS, samplePhysicalMove, updatePhysicalPieceMove, rotateJointToTarget, normalizeRigBoneName } from '../chess/physicalPieceMove.ts';
 import type { PhysicalMoveAction } from '../chess/physicalPieceMove.ts';
 
 export { PHYSICAL_MOVE_DURATION_MS };
@@ -10,7 +10,22 @@ export const CHECKERS_HUMAN_CAMERA_TARGET_HEIGHT = 0.8;
 export function checkersPortraitFov(aspect: number, baseFov = 52) {
   return THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(baseFov / 2)) * Math.max(1, (9 / 14) / Math.max(aspect, 0.1))));
 }
-export type CheckersHumanActor = ReturnType<typeof createCheckersHumanActor>;
+export type CheckersHumanActor = ReturnType<typeof createCheckersHumanActor> & {
+  settleSeat?: (idle: boolean) => void;
+  prepareReach?: (reach: number, forward: number) => void;
+  cachedGrip?: { tile: number; pose: NonNullable<PhysicalMoveAction['pinchPose']> };
+};
+
+export function allowCheckersOpponentDetail(mode: string, fps: number, device: {
+  deviceMemory?: number; hardwareConcurrency?: number;
+  connection?: { saveData?: boolean; effectiveType?: string };
+}) {
+  const network = device?.connection;
+  return mode === 'ai' && fps >= 60 && (device?.deviceMemory ?? 0) >= 8 &&
+    (device?.hardwareConcurrency ?? 0) >= 6 && !network?.saveData &&
+    (!network?.effectiveType || network.effectiveType === '4g');
+}
+
 export type CheckersHumanMove = PhysicalMoveAction & {
   fromCell: { r: number; c: number };
   toCell: { r: number; c: number };
@@ -117,9 +132,39 @@ export function updateCheckersHumanMove(entry: CheckersHumanActor | undefined, a
     const forwardReach = entry.seat === 'bottom' ? 1 - row / 7 : row / 7;
     const sideReach = ((action.fromCell.c + action.toCell.c) / 2 - 3.5) / 3.5;
     applySeatedBoardPose(entry.rig, 'reachPiece', frame.reach, frame.grip, { forwardReach, sideReach });
+    if (entry.settleSeat) {
+      entry.prepareReach?.(frame.reach, forwardReach);
+      // Every token at a given tile size shares the same rim. Keep the
+      // finger fit but measure the individual token height, including kings.
+      if (!action.gripAnchorLocal && entry.cachedGrip?.tile === tile) {
+        action.pinchPose = entry.cachedGrip.pose;
+        action.gripAnchorLocal = action.pinchPose.anchor.clone();
+      }
+    }
     // The same calibrated thumb/index/middle contact solver as Chess. Checker
     // grip dimensions come from the actual chip, not the taller chess pieces.
     updatePhysicalPieceMove(entry.rig, action, u, clearance);
+    if (entry.settleSeat) {
+      if (action.pinchPose && entry.cachedGrip?.pose !== action.pinchPose) {
+        entry.cachedGrip = { tile, pose: action.pinchPose };
+      }
+      // The framed board has very small tokens. Refine the shared solver's
+      // absolute tolerance at full grip, while leaving the token path intact.
+      if (frame.grip === 1 && action.mesh.parent && action.gripAnchorLocal && action.gripHeight !== undefined) {
+        const contact = frame.position.clone();
+        contact.y += action.gripHeight;
+        action.mesh.parent.localToWorld(contact);
+        const point = new THREE.Vector3();
+        for (let pass = 0; pass < 6; pass++) {
+          for (const joint of [entry.rig.rightForeArm, entry.rig.rightUpperArm, entry.rig.chest]) {
+            if (!joint) continue;
+            entry.rig.rightHand.localToWorld(point.copy(action.gripAnchorLocal));
+            rotateJointToTarget(joint, point, contact, joint === entry.rig.chest ? 0.35 : 1);
+          }
+        }
+      }
+      entry.settleSeat(false);
+    }
   } else {
     action.mesh.position.copy(frame.position);
   }
@@ -128,6 +173,7 @@ export function updateCheckersHumanMove(entry: CheckersHumanActor | undefined, a
 
 export function idleCheckersHuman(entry: CheckersHumanActor) {
   applySeatedBoardPose(entry.rig, 'idle', 1, 0);
+  entry.settleSeat?.(true);
 }
 
 export function disposeCheckersHuman(entry: CheckersHumanActor) {
