@@ -23,7 +23,7 @@ export class NeutralDetailReservation{
  endScope():string|null;
  markOriginal(id:string):void;
  reopenAfterOffscreenCull(id:string):boolean;
- choose(n:NeutralNPC,baseAsset:HumanAsset,manualHigh:boolean,sourceReady:boolean,seed:number):boolean;
+ choose(n:NeutralNPC,baseAsset:HumanAsset,manualHigh:boolean,sourceReady:boolean,seed:number,reentryAllowed?:boolean):boolean;
  fail(id:string):void;
  asset<T extends HumanAsset>(base:T):T;
 }

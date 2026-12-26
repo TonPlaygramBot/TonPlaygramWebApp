@@ -32,7 +32,7 @@ const end=src.indexOf('    for(const n of selected)',start);
 assert.ok(start>=0&&end>start);
 // Execute the actual host eviction loop (not a duplicate helper). All
 // coordinates are arbitrary local fixtures, not the city or a real street.
-const evict=new Function('npcs','viewer','camera','neutralSoloScope','neutralManualHigh','battery','keep','stableActorHash','neutralCivilianPose',src.slice(start,end));
+const evict=new Function('npcs','viewer','camera','neutralSoloScope','detailAllowed','battery','keep','stableActorHash','neutralCivilianPose',src.slice(start,end));
 const camera=new T.PerspectiveCamera(58,.46,.1,150);
 camera.position.set(0,1.6,0);camera.lookAt(0,1.6,10);camera.updateProjectionMatrix();camera.updateMatrixWorld(true);
 const frustum=new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
@@ -42,10 +42,10 @@ const fixture=(opts={})=>{
  const root=new T.Group();root.position.set(opts.x??0,0,opts.z??-25);
  const a={placed:opts.placed??true,neutralDetail:opts.neutralDetail,role:opts.role??'civilian',asset:opts.asset??'tirana-citizen-0',root};
  const actors=new Map([[id,a]]),removed=[],sources=new Map(opts.ready===false?[]:[[profile.asset.url,{}]]);
- const context={neutralDetailReservation:reserve,neutralReservations:[reserve],neutralPairBudget:true,neutralDetailOwner:new Map(),sources,bounds:new T.Sphere(new T.Vector3(),2.4),frustum,actors,
+ const context={autoPrimaryRetiring:!!opts.retiring,neutralDetailReservation:reserve,neutralReservations:[reserve],neutralPairBudget:true,neutralDetailOwner:new Map(),sources,bounds:new T.Sphere(new T.Vector3(),2.4),frustum,actors,
   remove(id){removed.push(id);actors.delete(id)}};
  const current=npc(id,opts.npc??{}),initialRoot=root.position.clone(),keep=new Set(opts.keep?[id]:[]);
- evict.call(context,opts.npcMissing?[]:[current],{x:0,z:0},opts.noCamera?null:camera,opts.scope!==false,opts.manual!==false,!!opts.battery,keep,stableActorHash,neutralCivilianPose);
+ evict.call(context,opts.npcMissing?[]:[current],{x:0,z:0},opts.noCamera?null:camera,opts.scope!==false,opts.manual!==false||opts.autoAdmitted===true,!!opts.battery,keep,stableActorHash,neutralCivilianPose);
  assert.deepEqual(removed,opts.keep?[]:[id]);
  assert.ok(root.position.equals(initialRoot));
  return reserve.choose(current,baseAsset,true,true,stableActorHash(id));
@@ -54,7 +54,7 @@ test('actual host removal: only natural offscreen neutral cull may reopen the or
  for(const [name,opts,expected] of [
   ['offscreen ordinary naturally evicted',{},true],['visible eviction',{z:25},false],
   ['near behind',{z:-3},false],['not evicted',{keep:true},false],['source not ready',{ready:false},false],
-  ['battery',{battery:true},false],['automatic quality',{manual:false},false],
+  ['battery',{battery:true},false],['automatic quality without admission',{manual:false},false],['admitted automatic ordinary offscreen',{manual:false,autoAdmitted:true},true],['retiring automatic profile',{manual:false,autoAdmitted:true,retiring:true},false],
   ['outside solo',{scope:false},false],['camera absent',{noCamera:true},false],
   ['unmounted actor',{placed:false},false],['already detailed',{neutralDetail:{}},false],
   ['non-neutral role',{role:'dealer',npc:{kind:'dealer'}},false],
