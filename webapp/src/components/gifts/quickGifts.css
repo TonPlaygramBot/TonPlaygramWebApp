@@ -191,8 +191,8 @@
 @media (min-height: 600px) {
   /* Reserve both lines of the active tool hint so selecting an item keeps
      the recipient buttons under the same touch coordinates. */
-  .qg-send > p:first-child {
-    min-height: 2.8em;
+  .qg-hint {
+    min-height: 44px;
   }
   .qg-send {
     min-height: 120px;
@@ -357,4 +357,53 @@
 .qg-grid button:focus-visible {
   outline: 2px solid white;
   outline-offset: -3px;
+}
+.quick-gifts > [hidden] {
+  display: none;
+}
+.qg-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.qg-hint p {
+  flex: 1;
+  margin: 0;
+  font-size: 12px;
+}
+.qg-hint p span {
+  display: block;
+}
+.qg-trial {
+  overflow: auto;
+  border-top: 1px solid #2b4258;
+}
+.qg-trial > button,
+.quick-gifts .qg-send .qg-try {
+  width: auto;
+  background: #1e3645;
+  color: #9aefde;
+  box-shadow: inset 0 0 0 1px #46667a;
+  border: 0;
+  border-radius: 11px;
+  min-height: 44px;
+  font-weight: 650;
+  padding: 6px 11px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.qg-trial > button {
+  display: block;
+  width: calc(100% - 28px);
+  margin: 12px auto;
+}
+@media (max-height: 500px) {
+  .qg-hint p span {
+    display: none;
+  }
+  .quick-gifts .qg-send .qg-try {
+    min-height: 34px;
+  }
 }

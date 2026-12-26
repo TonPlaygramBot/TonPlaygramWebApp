@@ -16,6 +16,8 @@ The picker, delivery animation and collection crop square previews from the same
 
 Regenerate the strips after changing geometry, color or ID order. With Playwright Chromium and the root and webapp dependencies installed, run `node webapp/scripts/render-game-gifts.mjs` from the repository root. Set `CHROMIUM_PATH` to use a local Chromium executable. Add one family name, for example `cards`, to regenerate just that strip. Commit the updated files in `webapp/public/assets/gifts/game/` alongside the code. Production builds do not run the generator.
 
+Use **Try tool** to test a design inside the picker before sending. This trial never charges the account or changes the equipped tool.
+
 ## Using a gift
 
 From the match gift menu, tap **My tools**, then tap an owned design to equip it or **Remove** to turn it off. Equipping is free. Copies of the same design share one row, with the equipped copy preferred. The account collection still lists each copy separately and lets you select one with **Equip for games**. One tool is active per account on this device, including in future matches.

@@ -320,3 +320,76 @@ it('uses local game renders without a canvas and falls back to the same token if
   await tap('.qg-grid button');
   expect(query('.qg-grid img').getAttribute('src')).toBe(first.getAttribute('src'));
 });
+
+function gesture(element, type, pointerId, clientX, clientY) {
+  element.dispatchEvent(
+    Object.assign(new MouseEvent(type, { bubbles: true, clientX, clientY }), { pointerId })
+  );
+}
+
+it('previews the real trail in local coordinates and returns to the same uncharged selection', async () => {
+  await render(popup());
+  await tap('.qg-grid button');
+  const grid = query('.qg-grid');
+  grid.scrollTop = 122;
+  await tap('.qg-try');
+  expect(grid.hidden).toBe(true);
+  expect(query('.qg-send').hidden).toBe(true);
+  const pad = query('.tpg-gesture-pad');
+  pad.setPointerCapture = vi.fn();
+  pad.getBoundingClientRect = () => ({ left: 50, top: 120, width: 220 });
+  gesture(pad, 'pointerdown', 9, 51, 193);
+  expect(pad.setPointerCapture).toHaveBeenCalledWith(9);
+  for (let i = 0; i < 140; i++) gesture(pad, 'pointermove', 9, 51 + i, 193);
+  const points = pad.querySelector('polyline').getAttribute('points').split(' ');
+  expect(points[0]).toBe('1,73');
+  expect(points.at(-1)).toBe('140,73');
+  expect(points.length).toBeLessThanOrEqual(37);
+  gesture(pad, 'lostpointercapture', 9, 190, 193);
+  expect(pad.querySelector('svg').childElementCount).toBe(0);
+  await tap('.qg-paid');
+  expect(ensureAccountId).not.toHaveBeenCalled();
+  await tap('.qg-trial > button');
+  expect(grid.scrollTop).toBe(122);
+  expect(grid.hidden).toBe(false);
+  expect(query('.qg-grid button').getAttribute('aria-pressed')).toBe('true');
+  expect(pad.childElementCount).toBe(0);
+  expect(selectedGear('me')).toBeNull();
+  expect(sendGift).not.toHaveBeenCalled();
+  expect(getAccountInfo).not.toHaveBeenCalled();
+});
+
+it('ends a trial and clears the order if the intended recipient changes', async () => {
+  await render(popup());
+  await tap('.qg-grid button');
+  await tap('.qg-try');
+  await render(popup({ players: [seats[0], { id: 'elsewhere', name: 'Bee' }] }));
+  expect(query('.tpg-gesture-pad')).toBeNull();
+  expect(query('.qg-paid').disabled).toBe(true);
+  expect(sendGift).not.toHaveBeenCalled();
+});
+
+it('only measures the touches inside the collection trial, and stops the clock on exit', async () => {
+  vi.useFakeTimers();
+  getAccountInfo.mockResolvedValue({ gifts: [{ gift: 'laugh_bomb', _id: 'my-clock', price: 300 }] });
+  await render(<NftGiftCard accountId="me" />);
+  await tap('.gift-shelf-items button');
+  await tap('.gift-view-modes button:nth-child(3)');
+  const pad = query('.tpg-gesture-pad');
+  gesture(document.body, 'pointerdown', 1, 55, 55);
+  expect(pad.querySelector('text')).toBeNull();
+  gesture(pad, 'pointerdown', 2, 80, 73);
+  vi.advanceTimersByTime(600);
+  gesture(pad, 'pointerdown', 3, 144, 75);
+  vi.advanceTimersByTime(700);
+  const timers = Array.from(pad.querySelectorAll('text'), el => el.textContent);
+  expect(timers).toEqual(['1.3s', '0.7s']);
+  gesture(pad, 'pointerup', 3, 144, 75);
+  vi.advanceTimersByTime(300);
+  expect(pad.querySelector('text').textContent).toBe('1.6s');
+  await tap('.gift-view-modes button:first-child');
+  expect(pad.childElementCount).toBe(0);
+  expect(vi.getTimerCount()).toBe(0);
+  expect(convertGifts).not.toHaveBeenCalled();
+  expect(sendGift).not.toHaveBeenCalled();
+});
