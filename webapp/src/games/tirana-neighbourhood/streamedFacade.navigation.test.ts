@@ -113,12 +113,17 @@ test('mobile facade texture sampling preserves both gradient paths and the bound
  assert.match(shader.fragmentShader,/textureGrad\(cityOrdinaryPlasterResponse,plasterUv,atlasDx,atlasDy\)/);
   assert.match(shader.fragmentShader,/if\(reversePane\)paneUv.x=1.-paneUv.x/);
   assert.match(shader.fragmentShader,/mix\(normal,surfaceNormal,projectedPane\)/);
-  // The existing PBR plaster path adds two samplers and shares one readiness
- // flag. Keep the legacy path and explicitly bound the combined uniform set.
- assert.deepEqual(Object.keys(shader.uniforms).sort(),[
-  'cityFacadeAtlas','cityFacadeAtlasReady','cityFacadeResponse','cityFacadeResponseReady',
-  'cityOrdinaryPlasterColor','cityOrdinaryPlasterReady','cityOrdinaryPlasterResponse'
- ]);
+  // Plinth, fired brick and panel scans share the existing four maps.
+  // Check sampler count independently of scalar readiness flags.
+  const samplers=[...shader.fragmentShader.matchAll(/uniform sampler2D (city\w+);/g)].map(m=>m[1]).sort();
+  assert.deepEqual(samplers,[
+    'cityFacadeAtlas','cityFacadeResponse','cityOrdinaryPlasterColor','cityOrdinaryPlasterResponse'
+  ]);
+  assert.deepEqual(Object.keys(shader.uniforms).sort(),[
+    'cityFacadeAtlas','cityFacadeAtlasReady','cityFacadeResponse','cityFacadeResponseReady',
+    'cityOrdinaryFiredReady','cityOrdinaryPanelReady','cityOrdinaryPlasterAtlasHeight',
+    'cityOrdinaryPlasterColor','cityOrdinaryPlasterReady','cityOrdinaryPlasterResponse','cityOrdinaryPlinthReady'
+  ]);
  }finally{layer.dispose();wall.dispose();}
 });
 

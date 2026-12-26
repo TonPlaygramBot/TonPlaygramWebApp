@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {setRacingWindowLight} from '../tirana-environment/windowLighting';
+import {bindStreetSky,streetSkyKey} from '../tirana-neighbourhood/streetSky';
 import {facadeFinish,paneCode,roomLightGLSL,windowReflectionGLSL,type StreetGlassWeather} from '../tirana-neighbourhood/upperFacade';
 import type {facadeModules} from './facadeCore.mjs';
 
@@ -167,9 +168,12 @@ export function roomGlass(m:T.MeshStandardMaterial,layout:'kit'|'housing',weathe
   m.name=merged?'Tirana:aged-apartment-panes':'Tirana:apartment-panes';
   m.userData.environmentWindow=true;
   const weatherGlass=!merged&&!!weather;
-  m.customProgramCacheKey=()=>merged?'tirana-aged-apartment-panes-v2':weatherGlass?'tirana-apartment-weather-panes-v2':'tirana-apartment-panes-v4';
+  m.customProgramCacheKey=()=>merged?'tirana-aged-apartment-panes-v2':weatherGlass?'tirana-apartment-weather-panes-v2'+streetSkyKey(weather):'tirana-apartment-panes-v4';
   m.onBeforeCompile=shader=>{
-    if(weatherGlass)shader.uniforms.tiranaGlassWeather=weather!;
+    if(weatherGlass){
+      shader.uniforms.tiranaGlassWeather=weather;
+      bindStreetSky(shader,weather);
+    }
     shader.vertexShader=shader.vertexShader
       .replace('#include <common>',`#include <common>
         attribute float cityBay;

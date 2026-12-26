@@ -70,6 +70,8 @@ export class CinematicAtmosphere {
     this.group.name='Tirana:cinematic-weather-and-time';this.group.add(this.sky,this.rain,this.puddles.group);scene.add(this.group);
     scene.fog=new T.FogExp2(0xb9c4c5,.0006);
   }
+  /** Read by window materials. The dome controls lifetime and time updates. */
+  get skyUniforms(){return this.sky.material.uniforms;}
   /** Optional visual profile for an individual game mode, not a shared setting. */
   setPresentation(presentation?: (base:ReturnType<typeof environmentAt>)=>ReturnType<typeof environmentAt>){
     this.presentation=presentation;this.surfaceAt=-Infinity;this.shadowAt=-Infinity;
