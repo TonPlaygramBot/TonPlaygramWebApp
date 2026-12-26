@@ -71,6 +71,49 @@ export function cyclingSide(r,river=[]){
   }
   return side?{sides:[side],evidence:'authored-lana-corridor',width:1.4}:null;
 }
+// Boolean clearance queries are made at two-metre intervals. Stop at
+// the first hit without allocating a Set and an array for every sample.
+// Only pure predicates use this path; a shape can cross several cells.
+function clearanceTest(items,bounds,hit){
+  const bins=new Map(),cell=32;
+  for(const item of items){
+    const [x0,z0,x1,z1]=bounds(item);
+    for(let x=Math.floor(x0/cell);x<=Math.floor(x1/cell);x++){
+      let row=bins.get(x);
+      if(!row)bins.set(x,row=new Map());
+      for(let z=Math.floor(z0/cell);z<=Math.floor(z1/cell);z++){
+        const bin=row.get(z);
+        if(bin)bin.push(item);else row.set(z,[item]);
+      }
+    }
+  }
+  return (x,z,pad=0)=>{
+    for(let i=Math.floor((x-pad)/cell);i<=Math.floor((x+pad)/cell);i++){
+      const row=bins.get(i);
+      if(!row)continue;
+      for(let j=Math.floor((z-pad)/cell);j<=Math.floor((z+pad)/cell);j++){
+        const bin=row.get(j);
+        if(!bin)continue;
+        for(const item of bin)if(hit(item,x,z,pad))return true;
+      }
+    }
+    return false;
+  };
+}
+function footprintBounds({p}){
+  let x0=Infinity,z0=Infinity,x1=-Infinity,z1=-Infinity;
+  for(const [x,z] of p){
+    x0=Math.min(x0,x);z0=Math.min(z0,z);
+    x1=Math.max(x1,x);z1=Math.max(z1,z);
+  }
+  return {p,x0,z0,x1,z1};
+}
+function nearFootprint({p,x0,z0,x1,z1},x,z,pad){
+  if(x<x0-pad||x>x1+pad||z<z0-pad||z>z1+pad)return false;
+  if(inside(x,z,p))return true;
+  for(let i=0;i<p.length;i++)if(segmentDistance(x,z,p[i],p[(i+1)%p.length])<pad)return true;
+  return false;
+}
 function gridIndex(items,bounds,cell=32){
   const bins=new Map();
   for(const item of items){const b=bounds(item);if(!b.every(finite))continue;
@@ -124,11 +167,11 @@ export function buildRoadDetails(world,{signals=[],river=[],exclude=()=>false,in
   const roads=(world.roads||[]).filter(r=>point(r.a)&&point(r.b)&&finite(r.w)&&r.w>0&&r.w<=80&&Math.hypot(r.b[0]-r.a[0],r.b[1]-r.a[1])<10000);
   const buildings=(world.buildings||[]).filter(b=>Array.isArray(b.p)&&b.p.length>=3&&b.p.every(point));
   const masks=signals.filter(s=>[s.x,s.z,s.yaw,s.width].every(finite)&&s.width>1);
-  const signalNear=gridIndex(masks,s=>[s.x-s.width/2-10,s.z-s.width/2-10,s.x+s.width/2+10,s.z+s.width/2+10]);
-  const buildingNear=gridIndex(buildings,b=>[Math.min(...b.p.map(p=>p[0]))-2,Math.min(...b.p.map(p=>p[1]))-2,Math.max(...b.p.map(p=>p[0]))+2,Math.max(...b.p.map(p=>p[1]))+2]);
+  const blocked=clearanceTest(masks,s=>[s.x-s.width/2-10,s.z-s.width/2-10,s.x+s.width/2+10,s.z+s.width/2+10],
+    (s,x,z,pad)=>Math.hypot(s.x-x,s.z-z)<s.width/2+5+pad);
+  const nearBuilding=clearanceTest(buildings.map(footprintBounds),b=>[b.x0-2,b.z0-2,b.x1+2,b.z1+2],nearFootprint);
+  const occupied=(x,z,pad=.3)=>nearBuilding(x,z,pad);
   const roadNear=gridIndex(roads,r=>[Math.min(r.a[0],r.b[0])-r.w/2-2,Math.min(r.a[1],r.b[1])-r.w/2-2,Math.max(r.a[0],r.b[0])+r.w/2+2,Math.max(r.a[1],r.b[1])+r.w/2+2]);
-  const blocked=(x,z,pad=0)=>signalNear(x,z,pad).some(s=>Math.hypot(s.x-x,s.z-z)<s.width/2+5+pad);
-  const occupied=(x,z,pad=.3)=>buildingNear(x,z,pad).some(b=>inside(x,z,b.p)||b.p.some((a,i)=>segmentDistance(x,z,a,b.p[(i+1)%b.p.length])<pad));
   const decals=[],posts=[],keys=new Set(),cycles=[];
   const add=(kind,x,z,w,d,yaw,extra={})=>{if(![x,z,w,d,yaw].every(finite)||w<=0||d<=0||exclude(x,z,Math.hypot(w,d)/2))return;decals.push({kind,x,z,w,d,yaw,...extra});};
   // Preserve the exact existing SIGNALS crosswalk layout in the two city modes.
@@ -196,6 +239,9 @@ export function buildRoadDetails(world,{signals=[],river=[],exclude=()=>false,in
     const ux=dx/length,uz=dz/length,rx=-uz,rz=ux,yaw=Math.atan2(dx,dz),cycle=includeCycling?cyclingSide(r,river):null;
     if(cycle)for(const side of cycle.sides)cycles.push({a:[...r.a],b:[...r.b],width:cycle.width,side,evidence:cycle.evidence,name:r.name||''});
     const paint=!r.walk&&r.w>=6&&r.tags?.lane_markings!=='no';
+    // The street renderer supplies its own cycle tracks and no posts.
+    // Unmarked footpaths need no repeated clearance probes in that case.
+    if(!paint&&!cycle&&(!includePosts||r.walk||r.w<8||length<18))continue;
     const from=paint&&edgeEnds(roadNear,r,true,ux,uz),to=paint&&edgeEnds(roadNear,r,false,ux,uz);
     const zebra=paint&&marked.ends.get(r);
     const owned=paint&&cycleSides(r);
