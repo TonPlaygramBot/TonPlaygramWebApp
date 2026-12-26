@@ -2848,6 +2848,16 @@ function buildArena(
         if (disposed || !model) return;
         const entry = attachSnakeSeatActor(model, group, index);
         if (entry) {
+          if (index === 0 && supportsDetailedOpponent && model.userData?.playerCharacterId === TURI_CHARACTER.id) {
+            const bodyMeshes = [];
+            entry.actor.traverse(node => { if (node.isSkinnedMesh) bodyMeshes.push(node); });
+            const exactRig = bodyMeshes.length === 3 &&
+              bodyMeshes.some(node => node.name === 'model_1' && node.geometry?.attributes?.position?.count === 46515) &&
+              bodyMeshes.some(node => node.name === 'model_2' && node.geometry?.attributes?.position?.count === 45062) &&
+              bodyMeshes.some(node => node.name === 'model_3' && node.geometry?.attributes?.position?.count === 12588) &&
+              entry.rig.rightHand?.parent === entry.rig.rightForeArm;
+            if (exactRig) entry.diceHand.snakeAnatomicalRoll = true;
+          }
           seatedActors.set(index, entry);
           if (index === 1 && supportsDetailedOpponent) {
             classicEntry = entry;
