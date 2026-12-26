@@ -24,8 +24,36 @@ type Frame = {
   placing?: boolean;
   power: number;
   hidden: boolean;
+  protectAim?: boolean;
   support?: PlayerFrame['support'];
 };
+
+// A shallow player lens can end up behind the back of Turi's head or
+// directly in the butt of a raised cue. Lift only the displayed camera.
+// Rotate by the change in pitch to leave the white at the same screen height.
+export function clearPoolSightline(source: THREE.PerspectiveCamera, lens: THREE.PerspectiveCamera,
+  ball: THREE.Vector3, eye: THREE.Vector3, rear: THREE.Vector3, radius: number) {
+  const dx = source.position.x - ball.x, dz = source.position.z - ball.z;
+  const distance = Math.hypot(dx, dz);
+  if (distance < 6 * radius || source.position.y < ball.y) return null;
+  const along = (p: THREE.Vector3) => ((p.x - ball.x) * dx + (p.z - ball.z) * dz) / distance;
+  const across = (p: THREE.Vector3) => Math.abs((p.x - ball.x) * dz - (p.z - ball.z) * dx) / distance;
+  const shaft = along(rear);
+  if (shaft < 6 * radius || across(rear) > 3 * radius || distance > 2.2 * shaft) return null;
+  const head = along(eye), height = source.position.y - ball.y;
+  const clearance = (p: THREE.Vector3, depth: number, margin: number) =>
+    (p.y - ball.y + margin) * distance / depth + .22 * Math.max(0, distance - depth);
+  let required = clearance(rear, shaft, 2.5 * radius);
+  if (head > 6 * radius && head < distance + 4 * radius && across(eye) < 5 * radius) {
+    required = Math.max(required, clearance(eye, head, 5 * radius));
+  }
+  if (!(required > height)) return null;
+  lens.copy(source, false);
+  lens.position.y = ball.y + required;
+  lens.rotateX(Math.atan2(height, distance) - Math.atan2(required, distance));
+  lens.updateMatrixWorld(true);
+  return lens;
+}
 
 /** Render-only attachment. The table, the cue, ball positions and the shot
  * anchor all use table-local coordinates. Never push a pose back into the shot. */
@@ -40,6 +68,7 @@ export function createLiveBilliardPlayers(table: THREE.Object3D, setup: Table) {
   const bounds = { halfWidth: setup.playW / 2, halfLength: setup.playL / 2 };
   const ball = new THREE.Vector3(), tip = new THREE.Vector3(), back = new THREE.Vector3();
   const direction = new THREE.Vector3(), target = new THREE.Vector3();
+  const eye = new THREE.Vector3(), rear = new THREE.Vector3(), lens = new THREE.PerspectiveCamera();
 
   // Reuse active obstacle records across strokes on the same table.
   const obstacles: NonNullable<PlayerFrame['bridgeObstacles']> = [];
@@ -124,7 +153,21 @@ export function createLiveBilliardPlayers(table: THREE.Object3D, setup: Table) {
         bridgeBounds: bounds, bridgeRailY: setup.railY,
         bridgeObstacles: obstacles
       });
-      players.updateCameraVisibility(camera, table.localToWorld(target.copy(ball)), frame.localSeat);
+      table.localToWorld(target.copy(ball));
+      let corrected: THREE.PerspectiveCamera | null = null;
+      if (game === 'pool' && frame.protectAim && activeSeat === frame.localSeat &&
+          state === 'dragging' && (camera as THREE.PerspectiveCamera).isPerspectiveCamera) {
+        const shooter = players.players.find(player => player.seat === activeSeat);
+        const eyes = shooter?.human.model?.getObjectByName('LeftEye');
+        if (eyes && shooter?.state === 'dragging') {
+          eyes.getWorldPosition(eye);
+          const scale = table.getWorldScale(rear).x;
+          corrected = clearPoolSightline(camera as THREE.PerspectiveCamera, lens, target, eye,
+            table.localToWorld(rear.copy(back)), ballR * scale);
+        }
+      }
+      players.updateCameraVisibility(corrected ?? camera, target, frame.localSeat);
+      return corrected;
     } catch (error) {
       fail(error);
     }

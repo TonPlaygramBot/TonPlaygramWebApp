@@ -30447,14 +30447,22 @@ const shotPowerRef = useRef(0);
               }
             }
             if (humanPlayers.enabled.current) {
-              livePlayers.draw({
+              const sightlineCamera = livePlayers.draw({
                 now, camera: renderCamera, cue, balls, striking: cueAnimating,
+                protectAim: frameRef.current?.activePlayer === localSeatRef.current &&
+                  !shootingRef.current && !topViewRef.current && !lookModeRef.current &&
+                  !pocketCameraStateRef.current && renderCamera !== aiSpectatorCamera,
                 localSeat: localSeatRef.current, power: powerRef.current ?? 0,
                 activeSeat: cueAnimating ? characterShotShooterRef.current : frameRef.current?.activePlayer,
                 anchor: cueStickAnchorRef.current,
                 placing: inHandPlacementModeRef.current,
                 hidden: Boolean(cueGalleryStateRef.current?.active || replayPlaybackRef.current || hudRef.current?.over)
               });
+              if (sightlineCamera) {
+                renderCamera = sightlineCamera;
+                activeRenderCameraRef.current = renderCamera;
+                renderCamera.getWorldDirection(lastCameraTargetRef.current).add(renderCamera.position);
+              }
             } else livePlayers.disable();
             ballRenderLod.render(renderer, scene, renderCamera, balls);
             aiSpectatorWasRendered = renderCamera === aiSpectatorCamera;
