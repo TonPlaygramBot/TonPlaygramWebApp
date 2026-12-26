@@ -152,6 +152,8 @@ try {
       const wrist = point(rig.bones[side + 'Hand']);
       const elbow = point(rig.bones[side + 'LowerArm']);
       check(wrist.clone().sub(elbow).angleTo(middle(side).sub(wrist)) < Math.PI / 3, 'no folded wrists');
+      const joint = rig.bones[side + 'Hand'];
+      check(joint.quaternion.angleTo(rig.restQuats.get(joint)) < Math.PI * .4, 'no axial flip on the rest or extension');
     }
   }
 } finally {

@@ -11,7 +11,7 @@ import { CFG, updateHumanPose } from '../webapp/src/pages/Games/shared/poolRoyal
 import { HumanModelLoader } from '../webapp/src/games/tiranastreets/HumanModelLoader.ts';
 import { TURI_MODEL_URL } from '../webapp/src/config/playerCharacter.js';
 import { readSnookerViewMetrics } from '../scripts/read-snooker-view-metrics.mjs';
-import { bridgeCueClearance, bridgeSkinBounds } from '../webapp/src/pages/Games/shared/poolRoyalPlayerPose.ts';
+import { bridgeCueClearance, bridgeSkinBounds, relaxArmRoll } from '../webapp/src/pages/Games/shared/poolRoyalPlayerPose.ts';
 import { readPoolRoyalMetrics } from '../scripts/read-pool-royal-metrics.mjs';
 import { boneSnapshot, loadPoseModel, sampleReferenceTrace } from './fixtures/poolRoyalPoseTrace.mjs';
 
@@ -466,9 +466,86 @@ test('Turi holds the raised Pool break cue through the stroke and steadies the r
       assert.ok(Math.abs(armLength - upper) < .0001 && Math.abs(forearmLength - lower) < .0001);
       assert.ok(grip.distanceTo(initial) < .02 * m.ballR, 'grip follows actual pullback and strike');
       assert.ok(knuckle.distanceTo(bridge) < .02 * m.ballR, 'hand stabilises the rest');
-      assert.ok(wrist.clone().sub(elbow).angleTo(middle.sub(wrist)) < Math.PI * .38, 'no folded wrist');
+      assert.ok(wrist.clone().sub(elbow).angleTo(middle.sub(wrist)) < THREE.MathUtils.degToRad(55), 'no folded wrist');
     }
   } finally {
     players.dispose();
+  }
+});
+
+test('Turi opens on the short Snooker cue without folding his shooting arm or twisting the bridge wrist', async t => {
+  const loader = new HumanModelLoader();
+  loader.register(() => ({ name: 'PoseTestTextures', loadTexture: () => Promise.resolve(null) }));
+  t.after(() => loader.dispose());
+  const data = await readFile(new URL('../webapp/public' + TURI_MODEL_URL, import.meta.url));
+  const turi = await loader.parseAsync(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), '');
+  const m = await readSnookerViewMetrics();
+  const scene = new THREE.Scene();
+  const players = new PoolRoyalHumanPlayers(scene, {
+    ...m, model: await loadPoseModel(), liveEquipment: 'snooker',
+    localPlayer: { seat: 'A', model: turi.scene, modelUrl: TURI_MODEL_URL },
+    targetHeight: (m.clothY - m.floorY) * 1.88
+  });
+  t.after(() => players.dispose());
+  assert.ok(await players.ready);
+  const { bones, rightFingers, leftFingers, restQuats } = players.players[0].human;
+  // Actual opening after placing the white in local AI. Rebase the shaft
+  // to the metrics' cloth rather than the translated scene.
+  const ball = new THREE.Vector3(2.62943, m.ballY, -51.27565);
+  const tip = ball.clone().add(new THREE.Vector3(.00071, .07703, -1.37972));
+  const back = ball.clone().add(new THREE.Vector3(.02560, 1.96017, -49.81386));
+  const axis = tip.clone().sub(back).normalize();
+  const point = joint => joint.getWorldPosition(new THREE.Vector3());
+  const middle = fingers => point(fingers.find(bone => bone.name.endsWith('Middle1')));
+  const degrees = THREE.MathUtils.radToDeg;
+  let initial;
+  for (const [state, power] of [['dragging', 0], ['dragging', .5], ['dragging', 1],
+    ['striking', .75], ['striking', .25], ['striking', 0]]) {
+    const cueTip = tip.clone().addScaledVector(axis, -9.2 * power);
+    const cueBack = back.clone().addScaledVector(axis, -9.2 * power);
+    players.update(1 / 60, { ...frame, power, state, cueBall: ball, cueBack, cueTip,
+      aimForward: axis.clone().setY(0).normalize(), cueRadius: .21151, bridgeRailY: m.clothY + 1.94005,
+      bridgeBounds: { halfWidth: m.playW / 2, halfLength: m.playL / 2 },
+      bridgeObstacles: [{ position: ball, radius: m.ballR }] });
+    scene.updateMatrixWorld(true);
+    const elbow = point(bones.rightLowerArm);
+    const hand = point(bones.rightHand);
+    const bridge = point(bones.leftHand);
+    const offset = middle(rightFingers).sub(cueBack);
+    initial ??= offset;
+    assert.ok(offset.distanceTo(initial) < .02 * m.ballR, 'knuckles follow the butt through impact');
+    assert.ok(offset.dot(axis) > 0 && offset.dot(axis) < .25 * tip.distanceTo(back));
+    assert.ok(degrees(point(bones.rightUpperArm).sub(elbow).angleTo(hand.clone().sub(elbow))) > 50);
+    assert.ok(degrees(hand.clone().sub(elbow).angleTo(middle(rightFingers).sub(hand))) < 55);
+    assert.ok(degrees(bridge.clone().sub(point(bones.leftLowerArm)).angleTo(middle(leftFingers).sub(bridge))) < 35);
+    for (const wrist of [bones.leftHand, bones.rightHand]) {
+      assert.ok(degrees(wrist.quaternion.angleTo(restQuats.get(wrist))) < 55, 'no wrist flip');
+    }
+  }
+});
+
+test('moving wrist roll up a bent arm preserves the exact fingertip transform on both sides', () => {
+  for (const side of [-1, 1]) {
+    const [arm, elbow, hand, pad] = Array.from({ length: 4 }, () => new THREE.Bone());
+    arm.add(elbow);
+    elbow.add(hand);
+    hand.add(pad);
+    arm.position.set(.2 * side, 1.55, -.1);
+    elbow.position.set(.25 * side, -.05, .03);
+    hand.position.set(.2 * side, .04, .01);
+    pad.position.set(.07 * side, -.03, .04);
+    arm.rotation.set(.1, .8 * side, -.05);
+    elbow.rotation.set(-.18, .09, .22 * side);
+    hand.rotation.set(.2, -.3 * side, .01);
+    const restQuats = new Map([arm, elbow, hand].map(bone => [bone, bone.quaternion.clone()]));
+    elbow.rotateZ(side * 1.4);
+    const twist = new THREE.Quaternion().setFromAxisAngle(hand.position.clone().normalize(), side * 2.8);
+    hand.quaternion.premultiply(twist);
+    arm.updateMatrixWorld(true);
+    const contact = pad.matrixWorld.clone();
+    relaxArmRoll({ restQuats }, arm, elbow, hand);
+    arm.updateMatrixWorld(true);
+    assert.ok(hand.quaternion.angleTo(restQuats.get(hand)) < 1e-6);
+    assert.ok(contact.elements.every((v, i) => Math.abs(v - pad.matrixWorld.elements[i]) < 1e-7));
   }
 });

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CFG, type HumanRig } from './poolRoyalReferenceHuman.ts';
-import { solveArm } from './poolRoyalPlayerPose.ts';
+import { bankShootingShoulder, relaxArmRoll, solveArm } from './poolRoyalPlayerPose.ts';
 
 type Hand = 'right' | 'left';
 const UP = new THREE.Vector3(0, 1, 0);
@@ -68,6 +68,7 @@ export function fitBilliardGrip(rig: HumanRig, hand: Hand) {
     joints.forEach((bone, i) => before[i].copy(bone.quaternion).normalize());
     solveArm(upper, lower, wrist, target, pole);
     wrist.quaternion.copy(lower.getWorldQuaternion(new THREE.Quaternion()).normalize().invert().multiply(rotation));
+    relaxArmRoll(rig, upper, lower, wrist);
     if (weight < 1) joints.forEach((bone, i) => bone.quaternion.slerp(before[i], 1 - weight).normalize());
     closed.forEach((q, bone) => bone.quaternion.slerp(q, weight).normalize());
     upper.updateMatrixWorld(true);
@@ -77,15 +78,16 @@ export function fitBilliardGrip(rig: HumanRig, hand: Hand) {
 // A steep cue needs room below the shooting shoulder. Raise the upper
 // body over the rest while retaining the player's gaze and planted feet.
 export function clearRaisedHandle(rig: HumanRig, aim: THREE.Vector3, slope: number) {
-  const { spine, head } = rig.bones;
+  const { spine, head, chest } = rig.bones;
   if (!spine || !head) return;
-  const amount = THREE.MathUtils.clamp(.22 + slope * 2.1, .22, .82)
-    * THREE.MathUtils.smoothstep(rig.poseT, .1, 1);
+  const weight = THREE.MathUtils.smoothstep(rig.poseT, .1, 1);
+  const amount = THREE.MathUtils.clamp(.52 + slope * 1.15, .52, .86) * weight;
   const gaze = head.getWorldQuaternion(new THREE.Quaternion()).normalize();
   const turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(-aim.z, 0, aim.x), amount);
   const parent = spine.parent!.getWorldQuaternion(new THREE.Quaternion()).normalize();
   spine.quaternion.premultiply(parent.clone().invert().multiply(turn).multiply(parent)).normalize();
   spine.updateMatrixWorld(true);
+  if (chest) bankShootingShoulder(chest, aim, .55 * THREE.MathUtils.smoothstep(slope, .04, .23) * weight);
   head.quaternion.copy(head.parent!.getWorldQuaternion(parent).normalize().invert().multiply(gaze));
   head.updateMatrixWorld(true);
 }
