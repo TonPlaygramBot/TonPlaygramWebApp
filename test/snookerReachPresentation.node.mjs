@@ -1,3 +1,8 @@
+import { HumanModelLoader } from '../webapp/src/games/tiranastreets/HumanModelLoader.ts';
+import { TURI_MODEL_URL } from '../webapp/src/config/playerCharacter.js';
+import { PoolRoyalHumanPlayers } from '../webapp/src/pages/Games/shared/PoolRoyalHumanPlayers.ts';
+import { readSnookerViewMetrics } from '../scripts/read-snooker-view-metrics.mjs';
+import { loadPoseModel } from './fixtures/poolRoyalPoseTrace.mjs';
 import * as THREE from '../webapp/node_modules/three/build/three.module.js';
 import {GLTFLoader} from '../webapp/node_modules/three/examples/jsm/loaders/GLTFLoader.js';
 
@@ -96,6 +101,63 @@ const crowded=[...props.balls];for(const z of [.32,.36,.40])crowded.push({x:0,y:
 check(resolveSnookerReachPlacement({...props,balls:crowded})===null,'occupied cross head denied visually');
 check(resolveSnookerReachPlacement({...props,boxes:[]})===null,'unready collision boxes denied');
 poseCue(sol,0);const pose=ctl.pose(props);check(pose!=null,'visible centre reach');
+// Mount the same rig at the actual long shot. Switching actors on must
+// invalidate a cached opposite-side plan without moving the real cue.
+check(source.includes('preferLeftGrip: humanPlayers.enabled.current'), 'live table requests the bridge side');
+const supported = ctl.pose({ ...props, preferLeftGrip: true });
+check(supported.restGrip.x > 0 && pose.restGrip.x < 0, 're-plan for the left hand');
+check(supported.extensionRear.equals(pose.extensionRear), 'unchanged extension');
+check(resolveSnookerReachPlacement({ ...props, preferLeftGrip: true, balls: crowded }) === null,
+  'the preferred side still rejects an occupied head');
+const loader = new HumanModelLoader();
+loader.register(() => ({ name: 'SnookerGripTest', loadTexture: () => Promise.resolve(null) }));
+const avatar = fs.readFileSync(path('public' + TURI_MODEL_URL));
+const turi = await loader.parseAsync(avatar.buffer.slice(avatar.byteOffset, avatar.byteOffset + avatar.byteLength), '');
+loader.dispose();
+const metrics = await readSnookerViewMetrics();
+const floorY = metrics.floorY - metrics.clothY;
+const players = new PoolRoyalHumanPlayers(table, {
+  tableW: metrics.tableW, tableL: metrics.tableL, floorY, clothY: 0,
+  model: await loadPoseModel(), liveEquipment: 'snooker', targetHeight: -floorY * 1.88,
+  localPlayer: { seat: 'A', model: turi.scene, modelUrl: TURI_MODEL_URL }
+});
+try {
+  check(await players.ready, 'loaded both skinned players');
+  const rig = players.players[0].human;
+  const point = bone => bone.getWorldPosition(new THREE.Vector3());
+  let fixedHand, movingGrip;
+  for (const pull of [0, sol.pull / 2, sol.pull, 0, -sol.follow]) {
+    poseCue(sol, pull);
+    const support = ctl.pose({ ...props, preferLeftGrip: true, followingThrough: pull < 0 });
+    const cueEnd = local => local.clone().applyQuaternion(cueStick.quaternion).add(cueStick.position);
+    players.update(1 / 60, {
+      state: pull < 0 ? 'striking' : 'dragging', power: .6, nowMs: 1, activeSeat: 'A', support,
+      cueBall: props.cueBall, cueTip: cueEnd(cueTipLocal), cueBack: cueEnd(cueButtLocal),
+      aimForward: plan.forward, cueRadius: CUE_TIP_RADIUS,
+      bridgeBounds: { halfWidth: W / 2, halfLength: L / 2 },
+      bridgeObstacles: [{ position: props.cueBall, radius: BALL_R }]
+    });
+    table.updateMatrixWorld(true);
+    const middle = side => point(rig[side + 'Fingers'].find(b => b.name.endsWith('Middle1')));
+    const left = middle('left'), right = middle('right');
+    const offset = right.clone().sub(support.extensionRear);
+    fixedHand ??= left;
+    movingGrip ??= offset;
+    check(left.distanceTo(fixedHand) < .001 * u, 'rest stays planted');
+    check(left.clone().sub(support.restGrip).length() < .035 * u, 'left knuckle at actual pole');
+    check(offset.distanceTo(movingGrip) < .001 * u, 'rear hand tracks the sliding extension');
+    check(offset.dot(plan.axis) > 0 && offset.dot(plan.axis) < plan.extension, 'hand on the extension');
+    check(offset.clone().cross(plan.axis).length() < .035 * u, 'right knuckle near handle');
+    for (const side of ['left', 'right']) {
+      const wrist = point(rig.bones[side + 'Hand']);
+      const elbow = point(rig.bones[side + 'LowerArm']);
+      check(wrist.clone().sub(elbow).angleTo(middle(side).sub(wrist)) < Math.PI / 3, 'no folded wrists');
+    }
+  }
+} finally {
+  players.dispose();
+}
+poseCue(sol, 0);
 const eye=pose.extensionRear.clone().lerp(cueStick.position,.2);
 const guarded=ctl.pose({...props,eye});check(guarded?.extensionRear==null,'camera obstruction guard');
 // Exact-value memo: new identity every rendered frame, same full-precision

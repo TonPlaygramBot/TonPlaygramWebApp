@@ -20652,6 +20652,7 @@ const shotPowerRef = useRef(0);
             tableW: field ? 2 * Math.min(-field.minX, field.maxX) : PLAY_W,
             tableL: field ? 2 * Math.min(-field.minY, field.maxY) : PLAY_H,
             clothY: BALL_CENTER_Y - BALL_R,
+            preferLeftGrip: humanPlayers.enabled.current,
             boxes, balls: reachObstacles, eye: reachEye, aimTarget, eyeTarget, followingThrough
           });
         } catch (error) {
