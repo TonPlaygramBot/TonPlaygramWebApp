@@ -26,6 +26,7 @@ import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { arenaChairStyle, buildArenaChair } from '../../games/shared/arenaFurniture.js';
 import { installTonPlayGramArena } from '../../games/shared/tonPlayGramArena.js';
+import { readMurlanEntryFloorPreset, saveMurlanFloorPreference } from '../../utils/murlanFloorPreference.mjs';
 import { createArenaFramePacer } from '../../games/shared/arenaFramePacer.js';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { applyRendererSRGB, applySRGBColorSpace } from '../../utils/colorSpace.js';
@@ -3348,6 +3349,10 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
     }
     return DEFAULT_FRAME_RATE_ID || DEFAULT_FRAME_RATE_OPTION.id;
   });
+  // Keep floor choice fixed for this page session, even if existing graphics
+  // effects recreate the scene. Only the next entry uses a new selection.
+  const [entryFloorPreset] = useState(() => readMurlanEntryFloorPreset(frameRateId));
+  const [floorPreferenceSaved, setFloorPreferenceSaved] = useState(null);
   const cardActionAnimationRef = useRef(DEFAULT_CARD_ACTION_ANIMATION_ID);
   useEffect(() => {
     cardActionAnimationRef.current = DEFAULT_CARD_ACTION_ANIMATION_ID;
@@ -5229,6 +5234,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
           if (current?.hand) show(state.status === 'ENDED' ? 'WIN' : 'TURN', turn + 1, 'CARDS', current.hand.length, 0);
         },
         game: 'Murlan Royale', radius: innerHalfWidth * 1.1, floorY: ARENA_GROUND_Y,
+        floorPreset: entryFloorPreset,
         unitsPerMetre: TABLE_HEIGHT / 0.76,
         tableSize: [TABLE_RADIUS * 2, TABLE_RADIUS * 2]
       });
@@ -6259,6 +6265,11 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
                   </div>
                   <div className="rounded-xl border border-white/10 bg-white/5 p-3 space-y-2">
                     <p className="text-[10px] uppercase tracking-[0.35em] text-white/70">Graphics</p>
+                    <p className="text-[10px] text-white/60" role="status">
+                      {floorPreferenceSaved === false
+                        ? 'Graphics updated. Your device could not save floor detail for the next visit.'
+                        : 'On supported devices, sharper floor detail applies when the arena next opens.'}
+                    </p>
                     <div className="space-y-2">
                       <p className="text-[10px] uppercase tracking-[0.2em] text-white/50">
                         TonPlayGram Arena · {activeFrameRateOption.label}
@@ -6271,7 +6282,10 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
                           <button
                             key={option.id}
                             type="button"
-                            onClick={() => setFrameRateId(option.id)}
+                            onClick={() => {
+                              setFloorPreferenceSaved(saveMurlanFloorPreference(option.id));
+                              setFrameRateId(option.id);
+                            }}
                             aria-pressed={active}
                             className={`w-full rounded-2xl border px-3 py-2 text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-300 ${
                               active
