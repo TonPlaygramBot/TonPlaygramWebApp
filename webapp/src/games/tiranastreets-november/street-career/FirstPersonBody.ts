@@ -528,8 +528,9 @@ export class FirstPersonBody {
       for(const [bone,pose] of this.clipPose)bone.quaternion.copy(pose);
     actor.mixer?.update(dt);
     for(const [bone,pose] of this.clipPose)pose.copy(bone.quaternion);
-    if(this.turiArms && actor.walk?.enabled && actor.walk.isScheduled())
-      correctTuriWalkFingers(this.bones,actor.walk.getEffectiveWeight());
+    const walkWeight=this.turiArms && actor.walk?.enabled && actor.walk.isScheduled()
+      ? actor.walk.getEffectiveWeight() : 0;
+    if(walkWeight>0)correctTuriWalkFingers(this.bones,walkWeight);
     if(firstPerson && !car && !craft && !glide && !seated && !down && b.grounded && b.interaction==='free')
       this.turiLookImpact?.posture?.steadyTorso(actor.idle?.getEffectiveWeight()??0);
     // Imported player skins may ship only a static pose: use their own bind
@@ -624,7 +625,7 @@ export class FirstPersonBody {
       crouchBlend<.001 && !p.arrest && replayImpactAge===undefined ? b.y : undefined;
     const idleContact=landingFloor!==undefined && !moving && actor.idle?.enabled &&
       actor.idle.isScheduled() ? actor.idle.getEffectiveWeight() : 0;
-    this.turiJump?.update(useAuthoredJump,b.grounded,b.vy,dt,travelSpeed,landingFloor,idleContact);
+    this.turiJump?.update(useAuthoredJump,b.grounded,b.vy,dt,travelSpeed,landingFloor,idleContact,walkWeight>0);
     const traversal=royale&&!!this.turiLookImpact&&!car&&!craft&&!down&&!seated&&p.health>0&&(!!glide||b.interaction==='free')&&!b.action;
     const landing=this.royaleLanding.sample({enabled:traversal,time,dt,grounded:b.grounded,gliding:!!glide,landUntil:b.landUntil});
     const athletic=this.royaleAthletic.sample({enabled:traversal,time,grounded:b.grounded,

@@ -48,6 +48,76 @@ async function loadHija(){
   return loader.parseAsync(data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength),'');
 }
 
+// Check the entire deformed boot surface independently of the small runtime
+// support sample. A stable ankle can still leave the toes buried.
+function measureBoots(group:T.Object3D,floor:number,soles:number[]){
+  const vertex=new T.Vector3();
+  soles.fill(Infinity);
+  group.updateMatrixWorld(true);
+  group.traverse(mesh=>{
+    if(!(mesh instanceof T.SkinnedMesh))return;
+    mesh.skeleton.update();
+    const positions=mesh.geometry.getAttribute('position');
+    for(let i=0;i<positions.count;i++){
+      if(positions.getY(i)>.2)continue;
+      mesh.getVertexPosition(i,vertex).applyMatrix4(mesh.matrixWorld);
+      const side=positions.getX(i)>0?0:1;
+      soles[side]=Math.min(soles[side],vertex.y-floor);
+    }
+  });
+  return Math.min(...soles);
+}
+
+test.each([false,true])('Hija rolls over both boots without digging into the street on Walk (Royale %s)',async royale=>{
+  const gltf=await loadHija();
+  const group=normalizePlayableHuman(gltf.scene);
+  const mixer=new T.AnimationMixer(group),rig=new FirstPersonBody(new T.Scene());
+  const clips=Object.fromEntries(gltf.animations.map(clip=>[clip.name,mixer.clipAction(clip)]));
+  const actor={model:'local-player',group,mixer,clips,idle:clips.Idle,walk:clips.Walk,run:clips.Run} as Actor;
+  const player={x:5,z:-3,speed:MOTOR.walk,health:100,lastDamage:-100,weapon:'',nextShot:0} as Player;
+  const body=createBody(),bones=humanoidBones(group);
+  body.travelZ=-MOTOR.walk;
+  body.y=2;
+  let time=0;
+  const frame=(dt=1/60)=>{
+    time+=dt;
+    player.z+=body.travelZ*dt;
+    rig.update(actor,player,body,time,dt,undefined,false,undefined,undefined,royale);
+  };
+  try{
+    frame();
+    await import('./turiJumpPresentation.mjs');
+    for(let i=0;i<24;i++)frame();
+    const soles=[0,0],lift=[0,0],plant=[Infinity,Infinity];
+    for(let i=0;i<40;i++){
+      frame();
+      expect(group.position.toArray()).toEqual([player.x,body.y,player.z]);
+      const contact=measureBoots(group,body.y,soles);
+      expect(contact).toBeGreaterThanOrEqual(0);
+      expect(contact).toBeLessThan(.014);
+      for(let j=0;j<2;j++){
+        lift[j]=Math.max(lift[j],soles[j]);
+        plant[j]=Math.min(plant[j],soles[j]);
+      }
+      if(i===19){
+        const toes=['lefttoebase','righttoebase'].map(key=>bones.get(key)!);
+        const paused=toes.map(toe=>toe.getWorldPosition(new T.Vector3()));
+        for(let j=0;j<6;j++)frame(0);
+        toes.forEach((toe,j)=>expect(toe.getWorldPosition(new T.Vector3()).distanceTo(paused[j])).toBeLessThan(1e-5));
+      }
+    }
+    expect(Math.min(...lift)).toBeGreaterThan(.02);
+    expect(Math.max(...plant)).toBeLessThan(.002);
+    expect(body.travelZ).toBe(-MOTOR.walk);
+    player.speed=body.travelZ=0;
+    for(let i=0;i<13;i++){
+      frame();
+      expect(measureBoots(group,body.y,soles)).toBeGreaterThanOrEqual(0);
+    }
+    expect(body.y).toBe(2);
+  }finally{rig.dispose();mixer.stopAllAction();}
+},20000);
+
 test('Hija looks up and down across the turned face without moving hands, feet or body on the same clip',async()=>{
   const gltf=await loadHija();
   function make(){
@@ -192,26 +262,8 @@ test.each([[false,0],[false,MOTOR.run],[true,0],[true,MOTOR.run]] as const)(
     expect(contact-bent).toBeGreaterThan(.05);
     expect(contact-bent).toBeLessThan(.13);
     expect(Math.abs(height(support)-ankle)).toBeLessThan(.008);
-    // Check the complete deformed boot surface independently of the small
-    // runtime support sample. A stable ankle can still leave the toes buried.
-    const vertex=new T.Vector3();
     const soles=[Infinity,Infinity];
-    const clearance=()=>{
-      soles.fill(Infinity);
-      group.updateMatrixWorld(true);
-      group.traverse(mesh=>{
-        if(!(mesh instanceof T.SkinnedMesh))return;
-        mesh.skeleton.update();
-        const positions=mesh.geometry.getAttribute('position');
-        for(let i=0;i<positions.count;i++){
-          if(positions.getY(i)>.2)continue;
-          mesh.getVertexPosition(i,vertex).applyMatrix4(mesh.matrixWorld);
-          const side=positions.getX(i)>0?0:1;
-          soles[side]=Math.min(soles[side],vertex.y-body.y);
-        }
-      });
-      return Math.min(...soles);
-    };
+    const clearance=()=>measureBoots(group,body.y,soles);
     const sole=clearance();
     expect(sole).toBeGreaterThanOrEqual(0);
     expect(sole).toBeLessThan(.006);
