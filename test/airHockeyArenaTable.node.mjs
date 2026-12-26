@@ -36,7 +36,8 @@ test('authored table aligns with the simulation surface, end openings, side rail
     near(right.min.x, field.goalW / 2);
     near(end > 0 ? left.min.z : left.max.z, end * field.h / 2);
     assert.equal(resolveAirHockeyRails({ x: right.min.x - radius - .03, z: end * field.h / 2 }, { x: 0, z: end * 4 }, field, radius), end > 0 ? 'south-goal' : 'north-goal');
-    assert.equal(resolveAirHockeyRails({ x: right.min.x - radius + .03, z: end * field.h / 2 }, { x: 0, z: end * 4 }, field, radius), 'rail');
+    assert.equal(resolveAirHockeyRails({ x: right.min.x - radius + .03, z: end * field.h / 2 }, { x: 0, z: end * 4 }, field, radius), 'post');
+    assert.equal(resolveAirHockeyRails({ x: right.min.x + radius + .03, z: end * field.h / 2 }, { x: 0, z: end * 4 }, field, radius), 'rail');
     const returnBed = find('dark goal return bed').find((m) => Math.sign(m.position.z) === end);
     const returnBounds = bounds(returnBed);
     near(end > 0 ? returnBounds.min.z : returnBounds.max.z, end * field.h / 2);

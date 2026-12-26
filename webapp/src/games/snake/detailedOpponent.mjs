@@ -2,13 +2,37 @@ import * as THREE from 'three';
 import { createArenaCivilianReservation, listArenaCharacters } from '../../config/arenaCivilianCharacters.mjs';
 import { createSnakeHumanInteraction } from '../../utils/snakeHumanInteraction.ts';
 
-const SLUG='snake', ROLE='board-local-opponent', ID='neutral-detail-male-v1';
-const SHA='ab894360132bf7eccfec4b2471242a8080cf91b14e0ec1bbcdbe542751061dc0';
-const BYTES=7974196, URL='/assets/tirana-streets/population/neutral-detail-male-ab894360.glb';
-const matches=c=>c?.id===ID&&c.sha256===SHA&&c.bytes===BYTES&&c.url===URL;
-export function snakeDetailedOpponentProfile(){ return listArenaCharacters(SLUG,ROLE).find(matches); }
+import { compactSeatedTextures, planSeatedDetails } from '../shared/seatedDetailBudget.mjs';
+import { correctCasualWomanDepth } from '../shared/casualWomanMaterialDepth.mjs';
 
-async function readBounded(response,signal){
+const SLUG='snake', ROLE='board-local-opponent', ID='neutral-detail-male-v1';
+const receipts = {
+  [ID]: () => import('../shared/humanRigProfiles/neutral-detail-male-ab894360.rig.json'),
+  'neutral-detail-female-v1': () => import('../shared/humanRigProfiles/neutral-detail-female-7540d6ed.rig.json'),
+  'neutral-detail-athletic-v1': () => import('../shared/humanRigProfiles/neutral-detail-athletic-ac27945a.rig.json')
+};
+export function snakeOpponentPlan(count) {
+  const admitted = listArenaCharacters(SLUG, ROLE);
+  return planSeatedDetails(Object.keys(receipts).map(id => admitted.find(p => p.id === id)), count);
+}
+
+// Verify bind axes before any chair scaling or IK. These actors have the
+// same semantic layout, but distinct arm lengths, leg proportions and binds.
+export async function prepareSnakeSeat(root, profile, count) {
+  if (count > 1) {
+    const [{bindVerifiedHumanRig}, {default: manifest}] = await Promise.all([
+      import('../shared/humanRuntimeRig.mjs'), receipts[profile.id]()
+    ]);
+    const mapping = bindVerifiedHumanRig(root, manifest, profile.sha256);
+    if (mapping.jointCount !== profile.joints) throw Error('Incomplete seated rig');
+    if (profile.id === 'neutral-detail-female-v1' && !correctCasualWomanDepth(root)) throw Error('Invalid material layout');
+    await compactSeatedTextures(root, count);
+  }
+  if (!polishSnakeDetailedLashes(root)) throw Error('Detailed lash material unavailable');
+}
+export function snakeDetailedOpponentProfile() { return snakeOpponentPlan(1)[0]; }
+
+async function readBounded(response,signal,BYTES){
  if(!response.ok||!response.body){await response.body?.cancel().catch(()=>{});throw Error('Unavailable');}
  const declared=response.headers.get('Content-Length'),encoding=response.headers.get('Content-Encoding');
  if(declared!==null&&(!encoding||encoding==='identity')&&Number(declared)!==BYTES){await response.body.cancel().catch(()=>{});throw Error('Unexpected character size');}
@@ -27,21 +51,22 @@ export function discardSnakeDetailedModel(...models){
  textures.forEach(t=>{if(typeof t.source?.data?.close==='function')images.add(t.source.data);t.dispose();});
  geometries.forEach(g=>g?.dispose());materials.forEach(m=>m.dispose());skeletons.forEach(s=>s.dispose());images.forEach(im=>im.close());
 }
-export function createSnakeDetailedOpponentLoader({fetcher=(...args)=>fetch(...args),parse,reservation=createArenaCivilianReservation(SLUG,ROLE),discard=discardSnakeDetailedModel}){
+export function createSnakeDetailedOpponentLoader({seat=1,fetcher=(...args)=>fetch(...args),parse,reservation=createArenaCivilianReservation(SLUG,ROLE),discard=discardSnakeDetailedModel}){
+ const expected = snakeOpponentPlan(seat)[seat-1];
  let closed=false,used=false,pending=false,controller;
  const cancel=()=>{closed=true;controller?.abort();reservation.close();};
  return {cancel,pending:()=>pending,used:()=>used,closed:()=>closed,
   async load({manualHigh=false,solo=false,saver=true}={}){
-   if(closed||used||pending||!manualHigh||!solo||saver||!snakeDetailedOpponentProfile())return null;
-   used=true;const profile=reservation.request(ID,{manualHigh:true,solo:true,batterySaver:false});
-   if(!matches(profile)){cancel();return null;}
+   if(closed||used||pending||!manualHigh||!solo||saver||!expected)return null;
+   used=true;const profile=reservation.request(expected.id,{manualHigh:true,solo:true,batterySaver:false});
+   if(profile!==expected){cancel();return null;}
    pending=true;controller=new AbortController();const signal=controller.signal;
    let model;const timeout=setTimeout(cancel,20000);
-   try{const bytes=await readBounded(await fetcher(URL,{signal,credentials:'same-origin'}),signal);
+   try{const bytes=await readBounded(await fetcher(profile.url,{signal,credentials:'same-origin'}),signal,profile.bytes);
     if(closed||signal.aborted||!await reservation.verifyBytes(bytes))throw Error('Character verification failed');
     if(closed||signal.aborted)throw Error('Cancelled');
     model=await parse(bytes);
-    if(closed||signal.aborted||!reservation.claim(model,'snake-local-ai-seat-1'))throw Error('Character rig unavailable');
+    if(closed||signal.aborted||!reservation.claim(model,'snake-local-ai-seat-'+seat))throw Error('Character rig unavailable');
     return model;
    }catch{if(model)discard(model);cancel();return null;}finally{clearTimeout(timeout);pending=false;}
   }};
@@ -66,7 +91,7 @@ function orient(b,c,target){
  b.quaternion.copy(b.parent.getWorldQuaternion(Q()).invert().multiply(world));b.updateWorldMatrix(false,true);
 }
 // Exact held neutral chair/dice contact fit. Call only for the verified source,
-// two-player opposite seat, and the procedural club chair/table dimensions.
+// chair-local coordinates and the procedural club chair/table dimensions.
 export function fitSnakeDetailedOpponent(entry){
  const {actor,rig,interaction}=entry||{};
  if(!actor||!rig||!interaction?.arms?.right||!interaction?.arms?.left)return false;

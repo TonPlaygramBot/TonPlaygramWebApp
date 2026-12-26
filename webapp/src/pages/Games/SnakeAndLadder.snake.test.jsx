@@ -256,8 +256,9 @@ it('keeps the local live-video photo and gift targets attached to the correct on
   const localSeat = host.querySelector('[data-player-index="1"]').closest('[data-seat-index]');
   expect(localSeat.textContent).toContain('You');
   expect(localSeat.getAttribute('data-seat-index')).toBe('0');
-  expect(localSeat.style.left).toBe('50%');
-  expect(localSeat.style.top).toBe('86%');
+  expect(localSeat.classList.contains('seated-game-avatar--bottom-left')).toBe(true);
+  expect(localSeat.style.left).toBe('');
+  expect(localSeat.style.top).toBe('');
   await act(async () => testState.board.onSeatPositionsChange([{ index: 1, x: 64, y: 38, depth: 3 }]));
   const opponentSeat = host.querySelector('[data-player-index="0"]').closest('[data-seat-index]');
   expect(opponentSeat.style.left).toContain('64%');
@@ -594,3 +595,34 @@ it('keeps a pending roll locked when a duplicate turn or lobby refresh arrives',
   await act(async () => vi.advanceTimersByTimeAsync(LUDO_DICE_PRESENTATION_MS + SNAKE_DICE_READ_MS + 1));
   expect(rollButton().disabled).toBe(false);
 });
+
+it.each([2,3])('offers different high-detail seats in a free local game with %i opponents', async ai => {
+  window.history.replaceState({}, '', '/games/snake?ai='+ai+'&amount=0');
+  await act(async () => root.render(<BrowserRouter><SnakeAndLadder /></BrowserRouter>));
+  expect(testState.board.players).toHaveLength(ai+1);
+  expect(testState.board.opponentAppearanceAllowed).toBe(true);
+  await act(async () => testState.board.onOpponentAppearanceStatus('ready'));
+  expect(testState.board.opponentAppearanceCommand).toBeNull();
+});
+
+it.each(['table=snake-4&capacity=4', 'ai=3&watch=1'])('keeps the optional local roster off for %s', async params => {
+  window.history.replaceState({}, '', '/games/snake?'+params);
+  await act(async () => root.render(<BrowserRouter><SnakeAndLadder /></BrowserRouter>));
+  expect(testState.board.opponentAppearanceAllowed).toBe(false);
+});
+
+it('rolls for the first AI even after an automatic first local throw', async () => {
+  window.history.replaceState({}, '', '/games/snake?ai=3&amount=0');
+  await act(async () => root.render(<BrowserRouter><SnakeAndLadder /></BrowserRouter>));
+  vi.spyOn(crypto, 'getRandomValues').mockImplementation(array => { array[0]=1; return array; });
+  const advance = ms => act(async () => vi.advanceTimersByTimeAsync(ms));
+  await advance(15100);
+  await advance(5);
+  expect(testState.board.diceEvent).toMatchObject({phase:'start', seatIndex:0, values:[2]});
+  await advance(LUDO_DICE_PRESENTATION_MS + SNAKE_DICE_READ_MS + 10);
+  expect(testState.board.diceEvent).toMatchObject({phase:'pass', toSeat:3});
+  await advance(SNAKE_DICE_PASS_MS);
+  await advance(1400);
+  await advance(5);
+  expect(testState.board.diceEvent).toMatchObject({phase:'start', seatIndex:3, values:[2]});
+}, 20000);

@@ -2947,7 +2947,7 @@ export default function SnakeAndLadder() {
         }))
       ];
 
-  const opponentAppearanceAllowed = !isMultiplayer && !watchOnly && !waitingForPlayers && ai === 1 && players.length === 2;
+  const opponentAppearanceAllowed = !isMultiplayer && !watchOnly && !waitingForPlayers && ai >= 1 && ai <= 3 && players.length === ai + 1;
   const opponentAppearanceIdle = opponentAppearanceAllowed && currentTurn === 0 && !setupPhase && !gameOver &&
     rollingIndex == null && !moving && !passingDie && !pendingExtraRoll && !playerAutoRolling;
   useEffect(() => {
@@ -3261,7 +3261,7 @@ export default function SnakeAndLadder() {
           setShowConfig(true);
         }}>
               <div className="mt-4 flex-1 space-y-3 touch-pan-y overscroll-contain">
-                <SnakeOpponentAppearanceControl allowed={opponentAppearanceAllowed} idle={opponentAppearanceIdle}
+                <SnakeOpponentAppearanceControl count={ai} allowed={opponentAppearanceAllowed} idle={opponentAppearanceIdle}
                   status={opponentAppearanceStatus} onCommand={action=>setOpponentAppearanceCommand({action})} />
                 <div className="rounded-xl border border-white/10 bg-white/5 p-3">
                   <p className="text-[10px] uppercase tracking-[0.35em] text-white/70">Personalize Arena</p>
@@ -3509,7 +3509,9 @@ export default function SnakeAndLadder() {
             durationMs={LUDO_DICE_PRESENTATION_MS}
             triggerDelayMs={0}
             renderVisual={false}
-            trigger={aiRollingIndex != null ? aiRollTrigger : playerAutoRolling ? playerRollTrigger : undefined}
+            // Automatic local throws and AI throws have independent counters.
+            // A missed first turn and the first opponent both issue number one.
+            trigger={aiRollingIndex != null ? `ai-${aiRollTrigger}` : playerAutoRolling ? `local-${playerRollTrigger}` : undefined}
             showButton={false}
             muted
             fixedSoundVolume={1}

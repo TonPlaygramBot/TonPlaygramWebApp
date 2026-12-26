@@ -1096,6 +1096,18 @@ export default function AirHockey3D({
       z: tableCenterZ
     });
 
+    let rinkPlayers;
+    let retired = false;
+    if (!online) {
+      void import('./airHockey/livePlayers').then(({mountRinkPlayers}) => {
+        if (retired) return;
+        rinkPlayers = mountRinkPlayers(renderer, world, {
+          width: PLAYFIELD.w, length: PLAYFIELD.h, surfaceY: elevatedTableSurfaceY,
+          floorY: elevatedTableSurfaceY + arenaTable.floorY, outerLength: arenaTable.outerLength
+        }, you, aiMallet, pieces.gripHeight);
+      }).catch(() => { /* Keep the playable rink if optional assets are unavailable. */ });
+    }
+
     const playerRailZ = PLAYFIELD.h / 2 + railThickness / 2;
     const cameraFocus = new THREE.Vector3(
       0,
@@ -1104,8 +1116,10 @@ export default function AirHockey3D({
     );
     const standingCameraAnchor = new THREE.Vector3(
       0,
-      elevatedTableSurfaceY + TABLE.h * 0.31,
-      tableCenterZ + playerRailZ + TABLE.w * 0.12
+      // Local play looks over Turi's shoulder high enough to see the puck.
+      // The network camera retains its existing seat projection.
+      elevatedTableSurfaceY + TABLE.h * (online ? 0.31 : 1.02),
+      tableCenterZ + playerRailZ + TABLE.w * (online ? 0.12 : 0.52)
     );
     const resolveCameraAnchor = () => {
       const anchor = standingCameraAnchor.clone();
@@ -1125,7 +1139,7 @@ export default function AirHockey3D({
       const verticalTan = Math.tan(Math.max(verticalFov / 2, 1e-3));
       const horizontalTan = Math.max(verticalTan * camera.aspect, 1e-3);
       const halfWidth = (TABLE.w * TOP_VIEW_MARGIN) / 2;
-      const halfLength = (TABLE.h * TOP_VIEW_MARGIN) / 2;
+      const halfLength = online ? TABLE.h * TOP_VIEW_MARGIN / 2 : arenaTable.outerLength * .68;
       const distance =
         Math.max(halfLength / verticalTan, halfWidth / horizontalTan) *
         AIR_HOCKEY_TOP_VIEW_CAMERA_DISTANCE_SCALE;
@@ -1156,7 +1170,8 @@ export default function AirHockey3D({
       camera.lookAt(cameraFocus);
       camera.updateProjectionMatrix();
       updateRendererSettings();
-      for (let i = 0; i < 20; i++) {
+      for (let i = 0; i < (online ? 20 : 40); i++) {
+        if (!online) camera.updateMatrixWorld();
         const needsRetreat = tableCorners.some((corner) => {
           const sample = corner.clone();
           const ndc = sample.project(camera);
@@ -1347,6 +1362,10 @@ export default function AirHockey3D({
     setTableReady(true);
     fitCameraToTable();
 
+    const drawRink = () => {
+      rinkPlayers?.update();
+      renderer.render(scene, camera);
+    };
     const frames = createArenaFramePacer();
     const tick = (timestamp) => {
       if (lastFrameTimeRef.current === 0) {
@@ -1370,7 +1389,7 @@ export default function AirHockey3D({
       }
 
       if (suspended) {
-        renderer.render(scene, camera);
+        drawRink();
         if (!gameOverRef.current) raf.current = requestAnimationFrame(tick);
         return;
       }
@@ -1406,7 +1425,7 @@ export default function AirHockey3D({
           }
         }
         if (!gameOverRef.current) relay?.flushGuestMove(timestamp);
-        renderer.render(scene, camera);
+        drawRink();
         if (!gameOverRef.current) raf.current = requestAnimationFrame(tick);
         return;
       }
@@ -1476,7 +1495,7 @@ export default function AirHockey3D({
         if (stalledFor >= DEAD_PUCK_SECONDS) reset(puck.position.z > 0);
       }
       relay?.publishHost(timestamp, gameOverRef.current, readState);
-      renderer.render(scene, camera);
+      drawRink();
       if (!gameOverRef.current) {
         raf.current = requestAnimationFrame(tick);
       }
@@ -1502,6 +1521,8 @@ export default function AirHockey3D({
     return () => {
       tableSounds.stop();
       if (tableSoundsRef.current === tableSounds) tableSoundsRef.current = null;
+      retired = true;
+      rinkPlayers?.dispose();
       arenaTable.dispose();
       pieces.dispose();
       drag.dispose();
@@ -1630,7 +1651,7 @@ export default function AirHockey3D({
           map: texture,
           transparent: true,
           depthWrite: false,
-          depthTest: false,
+          depthTest: !online,
           side: THREE.DoubleSide
         });
         const geometry = new THREE.CircleGeometry(dims.knobRadius, 64);
