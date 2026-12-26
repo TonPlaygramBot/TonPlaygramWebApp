@@ -63,7 +63,7 @@ export function createPoolRoyalMovement(root: THREE.Vector3, yaw: number): PoolR
 }
 
 export function advancePoolRoyalMovement(movement: PoolRoyalMovement, target: THREE.Vector3,
-  targetYaw: number, tableW: number, tableL: number, dt: number, poseT: number, striking: boolean): HumanMotionFrame {
+  targetYaw: number, tableW: number, tableL: number, dt: number, poseT: number, striking: boolean, pace = 1): HumanMotionFrame {
   const before = movement.root.clone();
   const seconds = clamp(dt, 0, 0.05);
   const remaining = target.distanceTo(movement.root);
@@ -73,7 +73,7 @@ export function advancePoolRoyalMovement(movement: PoolRoyalMovement, target: TH
   // Stand before a substantial walk. Small corrections may settle in the stance.
   const canWalk = !striking && (poseT < 0.12 || remaining < 0.07 * CFG.humanScale);
   const desiredSpeed = moving && canWalk && route.length
-    ? Math.min(1.1 * CFG.scale, Math.sqrt(2 * 3.5 * CFG.scale * remaining)) : 0;
+    ? Math.min(1.1 * CFG.scale * pace, Math.sqrt(2 * 3.5 * CFG.scale * pace * remaining)) : 0;
   movement.speed = THREE.MathUtils.damp(movement.speed, desiredSpeed, desiredSpeed ? 9 : 16, seconds);
   if (striking) movement.speed = 0;
   let travel = canWalk ? movement.speed * seconds : 0;
@@ -90,7 +90,8 @@ export function advancePoolRoyalMovement(movement: PoolRoyalMovement, target: TH
   movement.velocity.copy(movement.root).sub(before).divideScalar(seconds || 1);
   const walkingYaw = direction && remaining > 0.16 * CFG.humanScale
     ? Math.atan2(-direction.x, -direction.z) : targetYaw;
-  if (!striking) movement.yaw += clamp(shortestPoolRoyalTurn(movement.yaw, walkingYaw), -2.8 * seconds, 2.8 * seconds);
+  const turn = 2.8 * seconds * pace;
+  if (!striking) movement.yaw += clamp(shortestPoolRoyalTurn(movement.yaw, walkingYaw), -turn, turn);
   movement.settled = remaining <= 0.025 * CFG.humanScale && Math.abs(shortestPoolRoyalTurn(movement.yaw, targetYaw)) < 0.045;
   return { root: movement.root, yaw: movement.yaw, distance: movement.root.distanceTo(before), speed: movement.velocity.length(), pelvisDrop: 0.065 * CFG.humanScale };
 }
@@ -101,6 +102,7 @@ type Foot = {
   restRotation: THREE.Quaternion; rotation: THREE.Quaternion;
   yaw: number; fromYaw: number; toYaw: number; progress: number;
   ankleHeight: number;
+  support: { mesh: THREE.SkinnedMesh; vertex: number }[];
 };
 export type PoolRoyalFeet = { feet: Foot[]; next: number; initialized: boolean };
 
@@ -115,6 +117,11 @@ export function createPoolRoyalFeet(human: HumanRig): PoolRoyalFeet {
     const footBones = new Set<THREE.Bone>();
     ankle.traverse(bone => { if ((bone as THREE.Bone).isBone) footBones.add(bone as THREE.Bone); });
     let soleY = Infinity;
+    // Reuse the ankle calibration scan to find heel, ball and toe contacts
+    // for the animated boot as it rolls. No mesh-specific index constants.
+    const samples = human.model!.userData.playerCharacterId === 'turi'
+      ? [-1, -.35, 0, .35, 1].flatMap(z => [-.25, .25].map(x =>
+          ({ x, z, min: Infinity, hit: undefined as Foot['support'][number] | undefined }))) : [];
     const vertex = new THREE.Vector3();
     human.model!.traverse(object => {
       const mesh = object as THREE.SkinnedMesh;
@@ -126,11 +133,18 @@ export function createPoolRoyalFeet(human: HumanRig): PoolRoyalFeet {
         if (weight < 0.8) continue;
         mesh.getVertexPosition(i, vertex).applyMatrix4(mesh.matrixWorld);
         soleY = Math.min(soleY, vertex.y);
+        for (const sample of samples) {
+          const depth = vertex.y + vertex.x * sample.x + vertex.z * sample.z;
+          if (depth >= sample.min) continue;
+          sample.min = depth;
+          sample.hit = { mesh, vertex: i };
+        }
       }
     });
     return { upper, lower, ankle, point, from: point.clone(), to: point.clone(),
       restRotation: ankle.getWorldQuaternion(new THREE.Quaternion()).normalize(), rotation: new THREE.Quaternion(),
       yaw: 0, fromYaw: 0, toYaw: 0, progress: 1,
+      support: samples.flatMap(sample => sample.hit ?? []),
       ankleHeight: Number.isFinite(soleY) ? point.y - soleY + 0.001 * CFG.humanScale : point.y };
   });
   return { feet, next: 0, initialized: false };

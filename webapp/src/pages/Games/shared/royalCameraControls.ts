@@ -61,3 +61,42 @@ export function royalAimView(
   const centre = world.worldToLocal(cue.mesh.getWorldPosition(new THREE.Vector3()));
   return royalCueLineView(centre, new THREE.Vector3(aim.x, 0, aim.y), length, radius);
 }
+
+/** The final grip and spine solve moves the eyes in table space. Apply it
+ * to a dedicated render lens and leave the user's orbit intact. */
+export function applyBilliardPlayerView(
+  source: THREE.PerspectiveCamera, lens: THREE.PerspectiveCamera,
+  table: THREE.Object3D, view: HumanEyeView, standing: number,
+  ball?: THREE.Vector3, forward?: THREE.Vector3, address = 0
+) {
+  const amount = THREE.MathUtils.smoothstep(standing, 0, 1);
+  const position = view.position.clone();
+  const target = view.target.clone();
+  if (!(position.distanceToSquared(target) > 1e-10) || amount === 1) return source;
+  // The bridge is off-centre on a right-handed stance. As the cue comes
+  // down, sight along its axis at the player's actual eye height and range.
+  // Rotating both points about the white preserves its screen pixel.
+  if (ball && forward && address > 0) {
+    const dx = ball.x - position.x, dz = ball.z - position.z;
+    const turn = Math.atan2(dz * forward.x - dx * forward.z, dx * forward.x + dz * forward.z) * address;
+    const c = Math.cos(turn), s = Math.sin(turn);
+    const tx = target.x - ball.x, tz = target.z - ball.z;
+    position.x = ball.x - dx * c - dz * s;
+    position.z = ball.z + dx * s - dz * c;
+    target.x = ball.x + tx * c + tz * s;
+    target.z = ball.z - tx * s + tz * c;
+  }
+  lens.copy(source, false);
+  lens.position.copy(table.localToWorld(position));
+  lens.up.set(0, 1, 0);
+  lens.lookAt(table.localToWorld(target));
+  if (amount > 0) {
+    lens.position.lerp(source.position, amount);
+    lens.quaternion.slerp(source.quaternion, amount);
+  }
+  lens.fov = THREE.MathUtils.lerp(view.fov ?? ROYAL_PLAYER_SHOT_FOV, source.fov, amount);
+  lens.zoom = THREE.MathUtils.lerp(view.zoom ?? 1, source.zoom, amount);
+  lens.updateProjectionMatrix();
+  lens.updateMatrixWorld(true);
+  return lens;
+}

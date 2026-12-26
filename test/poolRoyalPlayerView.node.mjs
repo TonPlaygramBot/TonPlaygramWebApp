@@ -303,3 +303,18 @@ test('actual spin pointer handlers keep fixed bounds and preserve screen directi
   }
   cleanup(); assert.equal(handlers.size, 0);
 });
+
+test('a bank broadcast prepared at impact waits for visible human contact before taking over', () => {
+  const c = shotRig();
+  const origin = c.activeRenderCameraRef.current.position.set(2, 6, 8).clone();
+  c.fire(.4);
+  c.cueStrokeStateRef.current = { phase: 'hold', keepPlayerView: true };
+  c.humanShotCamera.markImpact(c.now);
+  c.topViewRef.current = true;
+  assert.ok(c.resolve().position.distanceTo(origin) < 1e-8);
+  c.lookModeRef.current = true;
+  assert.equal(c.resolve(), null);
+  c.lookModeRef.current = false;
+  c.cueStrokeStateRef.current = null;
+  assert.equal(c.resolve(), null);
+});

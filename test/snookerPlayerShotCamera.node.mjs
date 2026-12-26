@@ -72,7 +72,7 @@ function liveRig(localSeat = 'A') {
   sideCamera.position.set(100, 10, 0);
   const c = {
     THREE, world, cue, cueLen: 30, BALL_R: 1,
-    humanShotCamera: new SnookerRoyalShotCamera(), snookerRoyalFallbackEye, captureRoyalPlayerView,
+    humanShotCamera: new SnookerRoyalShotCamera(), snookerRoyalFallbackEye, captureRoyalPlayerView, selectedShotView: null,
     aimDirRef: { current: new THREE.Vector2(0, 1) },
     activeRenderCameraRef: { current: sideCamera }, lastCameraTargetRef: { current: new THREE.Vector3() },
     topViewRef: { current: false }, lookModeRef: { current: false }, replayPlaybackRef: { current: false },
@@ -221,4 +221,21 @@ test('Snooker and Pool share identical stroke, contact, broadcast and next-turn 
     assert.equal(snooker.isHoldingShot, false, 'AI or remote ownership clears the local anchor');
     step(11002, { stroke: false, shooting: false, cueBlend: .4 });
   }
+});
+
+test('Snooker preserves the selected live lens through the stroke and contact',()=>{
+  const r=liveRig();
+  r.selectedShotView={position:new THREE.Vector3(.2,4,12),target:new THREE.Vector3(1,3,0),fov:65,zoom:1,blend:1};
+  const expected=r.world.localToWorld(r.selectedShotView.position.clone());
+  r.begin();
+  r.selectedShotView.position.set(20,20,20);
+  const held=r.resolve();
+  assert.deepEqual(held.position,expected);
+  assert.equal(held.fov,65);
+  r.humanShotCamera.markImpact(250);
+  r.cueAnimating=r.shotImpactPending=false;
+  r.now=1149;
+  assert.deepEqual(r.resolve(),held);
+  r.now=1150;
+  assert.equal(r.resolve(),null);
 });

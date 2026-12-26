@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { HumanModelLoader } from '../../../games/tiranastreets/HumanModelLoader.ts';
-import { TURI_MODEL_URL } from '../../../config/playerCharacter.js';
-import { BILLIARDS_REFERENCE_HEIGHT, addTuriBilliardsEyeSockets } from './poolRoyalTuri.ts';
+import { ORIGINAL_TURI_URL, selectedPlayerUrl } from '../../../games/tiranastreets-november/playerCatalog.mjs';
+import { BILLIARDS_REFERENCE_HEIGHT, addTuriBilliardsEyeSockets, createBilliardTuriWalk } from './poolRoyalTuri.ts';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import {
   CFG, followIdleBall, HUMAN_URL, createCue, createReferenceHuman,
@@ -69,6 +69,7 @@ type Player = {
   restHand?: ReturnType<typeof fitBilliardGrip>;
   movement?: PoolRoyalMovement;
   feet?: PoolRoyalFeet;
+  walk?: ReturnType<typeof createBilliardTuriWalk>;
   planted: boolean;
   handClear: boolean;
   carry?: BilliardCarry;
@@ -228,7 +229,11 @@ export class PoolRoyalHumanPlayers {
       : loader.loadAsync(options.modelUrl ?? HUMAN_URL).then(gltf => gltf.scene);
     const localLoad = options.localPlayer
       ? options.localPlayer.model ? Promise.resolve(options.localPlayer.model)
-        : loader.loadAsync(options.localPlayer.modelUrl).then(gltf => gltf.scene)
+        : loader.loadAsync(options.localPlayer.modelUrl).then(({ scene, animations }) => {
+          // GLTFLoader stores clips on the parsed GLTF, not the scene.
+          scene.animations = animations;
+          return scene;
+        })
       : load;
     this.ready = Promise.allSettled([load, localLoad]).then(([standard, local]) => {
       if (standard.status === 'rejected' || local.status === 'rejected') {
@@ -246,7 +251,8 @@ export class PoolRoyalHumanPlayers {
       }
       for (const seat of ['A', 'B'] as const) {
         const isLocal = options.localPlayer?.seat === seat;
-        const isTuri = isLocal && options.localPlayer?.modelUrl === TURI_MODEL_URL;
+        const localUrl = options.localPlayer?.modelUrl;
+        const isTuri = isLocal && (localUrl === selectedPlayerUrl() || localUrl === ORIGINAL_TURI_URL);
         // Object3D.clone alone shares bone references between skinned players.
         const human = createReferenceHuman(cloneSkeleton(isLocal ? localModel : model), isTuri
           ? { referenceHeight: BILLIARDS_REFERENCE_HEIGHT, preserveMaterials: true } : {});
@@ -268,6 +274,8 @@ export class PoolRoyalHumanPlayers {
           if ((object as THREE.Mesh).isMesh && /^(EyeLeft|EyeRight|Wolf3D_(Head|Teeth|Beard|Headwear))$/.test(object.name)) headMeshes.push(object);
         });
         const feet = options.realisticMovement || options.carryCue ? createPoolRoyalFeet(human) : undefined;
+        const walk = isTuri && options.liveEquipment && options.carryCue && feet
+          ? createBilliardTuriWalk(human, feet) : undefined;
         const firstPerson = options.realisticMovement || options.exactEyeCamera
           ? new PoolRoyalFirstPerson(human) : undefined;
         const grip = options.liveEquipment ? fitBilliardGrip(human, 'right') : undefined;
@@ -275,7 +283,7 @@ export class PoolRoyalHumanPlayers {
         this.group.add(human.modelRoot);
         if (cue) this.group.add(cue.group);
         if (reachEquipment) this.group.add(reachEquipment.group);
-        this.players.push({ seat, human, cue, initialized: false, state: 'idle',
+        this.players.push({ seat, human, cue, walk, initialized: false, state: 'idle',
           carry: options.carryCue ? new BilliardCarry() : undefined,
           gaze: new THREE.Vector2(), shotBall: new THREE.Vector3(), shotAim: new THREE.Vector3(), headMeshes, firstPerson, reachEquipment, grip, restHand, feet, planted: true, handClear: true });
       }
@@ -451,7 +459,7 @@ export class PoolRoyalHumanPlayers {
         Math.abs(shortestPoolRoyalTurn(player.movement.yaw, yaw)) < .12;
       const pickingUp = !!player.carry && human.poseT > .12 && !adjusting;
       const motion = player.movement ? advancePoolRoyalMovement(player.movement, rootTarget, yaw,
-        tableW, tableL, dt, human.poseT, state === 'striking' || pickingUp) : undefined;
+        tableW, tableL, dt, human.poseT, state === 'striking' || pickingUp, player.walk ? 1.2 : 1) : undefined;
       if (player.movement && state === 'dragging' && !player.movement.settled && !adjusting) state = 'idle';
       // Snooker keeps its existing address height, independent of foot placement.
       if (motion && this.options.liveEquipment === 'snooker') motion.pelvisDrop = 0;
@@ -594,6 +602,7 @@ export class PoolRoyalHumanPlayers {
           onRail && this.options.liveEquipment ? contactScene.railY : clothY);
         if (player.feet && player.movement) player.planted = plantPoolRoyalFeet(human, player.feet, player.movement, dt, false);
         if (player.movement) relaxPoolRoyalFreeArm(human, player.movement);
+        if (motion && player.walk) player.walk.update(motion, Math.min(dt, .05));
       }
       player.handClear = true;
       // Snooker's table-owned rest has already cleared the rails and balls.

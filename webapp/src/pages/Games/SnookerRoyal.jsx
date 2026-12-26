@@ -11,7 +11,7 @@ import React, {
 import * as THREE from 'three';
 import { createLiveBilliardPlayers } from './shared/liveBilliardPlayers.ts';
 import { isFreeBilliardTable, useBilliardPlayers } from './shared/BilliardPlayerSetting.jsx';
-import { royalAimView, royalCameraBlendFromDrag } from './shared/royalCameraControls.ts';
+import { royalAimView, royalCameraBlendFromDrag, captureRoyalPlayerView } from './shared/royalCameraControls.ts';
 import polygonClipping from 'polygon-clipping';
 import * as BufferGeometryUtils from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -13865,6 +13865,9 @@ const shotPowerRef = useRef(0);
   const pocketSwitchIntentRef = useRef(null);
   const lastPocketBallRef = useRef(null);
   const cameraBlendRef = useRef(ACTION_CAMERA_START_BLEND);
+  // Only a local gesture should raise the player view. The AI director
+  // drives cameraBlendRef during a broadcast.
+  const playerHeightRef = useRef(0);
   const activeHumanCueViewRef = useRef(null);
   const lowViewSlideRef = useRef(0);
   const initialCuePhi = THREE.MathUtils.clamp(
@@ -15923,7 +15926,12 @@ const shotPowerRef = useRef(0);
           }
         };
 
-        const applyCameraBlend = (nextBlend) => {
+        const applyCameraBlend = (nextBlend, gesture) => {
+          if (gesture && humanPlayers.enabled.current) {
+            nextBlend = playerHeightRef.current = gesture.dy !== undefined
+              ? royalCameraBlendFromDrag(playerHeightRef.current, gesture.dy, gesture.height)
+              : THREE.MathUtils.clamp(playerHeightRef.current - gesture.delta, 0, 1);
+          }
           const bounds = cameraBoundsRef.current;
           if (!bounds) return;
           const { standing, cueShot } = bounds;
@@ -19091,9 +19099,8 @@ const shotPowerRef = useRef(0);
                 : 1;
             const precisionScale = basePrecisionScale * slowScale;
             sph.theta -= dx * 0.0026 * precisionScale;
-            applyCameraBlend(royalCameraBlendFromDrag(
-              cameraBlendRef.current, dy, dom.getBoundingClientRect().height
-            ));
+            const height = dom.getBoundingClientRect().height;
+            applyCameraBlend(royalCameraBlendFromDrag(cameraBlendRef.current, dy, height), {dy,height});
             updateCamera();
             registerInteraction();
           }
@@ -19164,7 +19171,7 @@ const shotPowerRef = useRef(0);
             const dir = e.code === 'ArrowUp' ? -1 : 1;
             const blendDelta =
               phiRange > 1e-5 ? (step * dir) / phiRange : 0;
-            applyCameraBlend(cameraBlendRef.current - blendDelta);
+            applyCameraBlend(cameraBlendRef.current - blendDelta, {delta:blendDelta});
           } else return;
           registerInteraction();
           updateCamera();
@@ -20831,6 +20838,11 @@ const shotPowerRef = useRef(0);
           aiTurnShotCountRef.current += 1;
         }
         const shotStartTime = performance.now();
+        const selectedShotView = humanPlayers.enabled.current && livePlayers.players &&
+          frameSnapshot?.activePlayer === localSeatRef.current &&
+          !topViewRef.current && !lookModeRef.current && !inHandPlacementModeRef.current
+          ? captureRoyalPlayerView(activeRenderCameraRef.current, lastCameraTargetRef.current, world, null)
+          : null;
         const forcedCueView = aiShotCueViewRef.current;
         setAiShotCueViewActive(false);
         setAiShotPreviewActive(false);
@@ -20880,7 +20892,7 @@ const shotPowerRef = useRef(0);
         const isOpponentShot = characterShotShooter !== localSeatRef.current;
         shotImpactPending = ENABLE_CUE_STROKE_ANIMATION;
         humanShotCamera.beginShot(
-          null,
+          selectedShotView,
           snookerRoyalFallbackEye(
             world.worldToLocal(cue.mesh.getWorldPosition(new THREE.Vector3())),
             new THREE.Vector3(aimDirRef.current.x, 0, aimDirRef.current.y),
@@ -25193,6 +25205,7 @@ const shotPowerRef = useRef(0);
             let renderCamera=(spectatorAllowed()?resolveAiSpectatorCamera(baseRenderCamera):null)??baseRenderCamera;
             if (humanPlayers.enabled.current) {
               const sightlineCamera = livePlayers.draw({
+                playerHeight: playerHeightRef.current,
                 now, camera: renderCamera, cue, balls, striking: cueAnimating,
                 protectAim: frameRef.current?.activePlayer === localSeatRef.current &&
                   !shootingRef.current && !topViewRef.current && !lookModeRef.current &&
@@ -25209,6 +25222,7 @@ const shotPowerRef = useRef(0);
                 // the user's orbit preference or the AI rail broadcast.
                 renderCamera = sightlineCamera;
                 activeRenderCameraRef.current = renderCamera;
+                renderCamera.getWorldDirection(lastCameraTargetRef.current).add(renderCamera.position);
               }
             } else livePlayers.disable();
             ballRenderLod.render(renderer, scene, renderCamera, balls);

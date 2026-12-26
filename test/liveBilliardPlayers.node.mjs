@@ -163,6 +163,7 @@ test('local and AI shots use the original table cue with real skinned models in 
   const loaded = [];
   t.mock.method(HumanModelLoader.prototype, 'loadAsync', async function(url) {
     this.register(() => ({ name: 'TestImages', loadTexture: () => Promise.resolve(null) }));
+    this.register(() => ({ name: 'EXT_texture_webp', loadTexture: async () => new THREE.Texture() }));
     const data = await readFile(new URL('../webapp/public' + url, import.meta.url));
     const gltf = await this.parseAsync(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), '');
     loaded.push(url);
@@ -205,6 +206,8 @@ test('local and AI shots use the original table cue with real skinned models in 
       frame.now += 33;
       aimCamera = players.draw({ ...frame, protectAim: true });
     }
+    assert.ok(players.players[0].walk, game + ' keeps the city walk clip through GLTF loading');
+    assert.equal(players.players[1].walk, undefined, 'the opponent retains its own rig');
     assert.ok(aimCamera && aimCamera !== camera, game + ' clears the raised cue in local aim');
     assert.ok(Math.abs(focus.clone().project(aimCamera).y - startY) < 1e-8);
     assert.ok(aimCamera.position.y > camera.position.y);
@@ -303,6 +306,8 @@ test('local and AI shots use the original table cue with real skinned models in 
     assert.deepEqual(table.children, [cueStick]);
   }
   assert.equal(loaded.length, 4);
+  const { selectedPlayerUrl } = await import('../webapp/src/games/tiranastreets-november/playerCatalog.mjs');
+  assert.equal(loaded.filter(url => url === selectedPlayerUrl()).length, 2);
 });
 
 test('live route callbacks keep the shooter on the anchored stroke and respect the opt-in switch', async () => {
@@ -318,6 +323,7 @@ test('live route callbacks keep the shooter on the anchored stroke and respect t
     const context = {
       now: 10, cue: {}, balls: [], renderCamera: {}, support,
       humanPlayers: { enabled: { current: false } },
+      playerHeightRef: { current: 0 },
       livePlayers: { draw(data) { frame = data; }, disable() { frame = null; } },
       cueAnimating: false, localSeatRef: { current: 'A' }, powerRef: { current: .6 }, displayedPower: .74,
       frameRef: { current: { activePlayer: 'B' } }, characterShotShooter: 'A',
@@ -336,6 +342,10 @@ test('live route callbacks keep the shooter on the anchored stroke and respect t
     assert.equal(frame.activeSeat, 'B');
     assert.equal(frame.camera, context.renderCamera);
     assert.equal(frame.localSeat, 'A');
+    assert.equal(frame.playerHeight, 0);
+    context.playerHeightRef.current = 1;
+    tick();
+    assert.equal(frame.playerHeight, 1);
     if (game === 'PoolRoyale') assert.equal(frame.power, context.displayedPower);
     if (game === 'SnookerRoyal') assert.equal(frame.support, support);
     context.cueAnimating = true;
