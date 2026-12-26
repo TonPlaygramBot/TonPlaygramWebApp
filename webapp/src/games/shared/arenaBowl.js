@@ -363,8 +363,8 @@ function tribune(T,material,angle,id,seats,unit,display,premium=false) {
   return mesh(material,'Terrace '+(id+1));
 }
 
-export function buildBowl(T,game,root,tableSize,unit=1,live=false,floorResolution=1024,nativeRepeat=false) {
-  const art=ribbonMap(T,game), surface=floorMap(T,game,tableSize,floorResolution,nativeRepeat);
+export function buildBowl(T,game,root,tableSize,unit=1,live=false,floorResolution=1024,nativeRepeat=false,native4k) {
+  const art=ribbonMap(T,game), surface=floorMap(T,game,tableSize,floorResolution,nativeRepeat,native4k);
   const readout=live?createArenaReadout(art):null;
   const premium=game==='Snooker Royal'||game==='Pool Royale'||game==='Pool Royal';
   const finish=arenaFinish(T,tableSize);
