@@ -116,3 +116,25 @@ test('native board opacity composes original scan and gradient (analytic sRGB, n
   assert(Math.abs(composed-original)<1e-9);
  }
 });
+
+function deferred4k(){
+ let resolve,reject,signal,active=true;const promise=new Promise((r,j)=>{resolve=r;reject=j});
+ return {loader:{active:()=>active,load:s=>{signal=s;return promise}},resolve,reject,signal:()=>signal,lose:()=>{active=false}};
+}
+const tick=()=>new Promise(resolve=>setImmediate(resolve));
+function begin4k(d){FakeImage.all=[];const t=floorMap(T,'Four in Row Royal',[1,2],1024,1024,d.loader);const base=scan();base.load();return {t,base,detail:t.userData.floorRepeatDetail};}
+test('compressed floor waits on complete base without requesting legacy native tile',async()=>{
+ const d=deferred4k(),{t,base,detail}=begin4k(d),candidate=new Texture({width:4096,height:4096});const complete=t.image;
+ assert.equal(scan(),base);assert.equal(detail.enabled.value,0);assert(!d.signal().aborted);
+ releaseArenaTexture(t);d.resolve(candidate);await tick();assert.equal(detail.enabled.value,1);assert.equal(detail.texture.value,candidate);assert.notEqual(t.image,complete);assert.equal(t.image.width,1024);assert.equal(scan(),base);
+ releaseArenaTexture(t);assert.equal(candidate.disposals,0);t.dispose();assert.equal(candidate.disposals,1);assert(d.signal().aborted);
+});
+test('late compressed floor after final scene retirement is disposed once without fallback',async()=>{
+ const d=deferred4k(),{t,base,detail}=begin4k(d),candidate=new Texture({width:4096,height:4096});t.dispose();assert(d.signal().aborted);d.resolve(candidate);await tick();assert.equal(candidate.disposals,1);assert.equal(scan(),base);assert.equal(detail.enabled.value,0);
+});
+test('failed compressed detail alone starts existing 1K fallback',async()=>{
+ const d=deferred4k(),{t,base,detail}=begin4k(d);d.reject(Error('unavailable'));await tick();const img=scan();assert.notEqual(img,base);assert(img.url.includes('color-1024-q92'));assert.equal(detail.enabled.value,0);img.load(1024);assert.equal(detail.texture.value.image,img);assert.equal(detail.enabled.value,1);t.dispose();
+});
+test('context loss before candidate completion keeps full base and retires candidate',async()=>{
+ const d=deferred4k(),{t,base,detail}=begin4k(d),candidate=new Texture({width:4096,height:4096});const complete=t.image;d.lose();d.resolve(candidate);await tick();assert.equal(candidate.disposals,1);assert.equal(scan(),base);assert.equal(t.image,complete);assert.equal(detail.enabled.value,0);t.dispose();
+});

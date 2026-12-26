@@ -52,7 +52,7 @@ function applyLogo(texture, ctx, marks) {
 // Branding and architectural finishes are baked once per scene. The offset
 // white corner of the atlas stays unprinted for untextured vertex colours.
 const tau = 2 * Math.PI;
-function drawMap(T, width, height, draw, scannedFloorURL, detailURL, detailDimension=1024) {
+function drawMap(T, width, height, draw, scannedFloorURL, detailURL, detailDimension=1024, native4k) {
   let canvas = typeof document !== 'undefined' && document.createElement('canvas');
   let ctx = canvas && canvas.getContext('2d');
   if (!ctx || !ctx.createRadialGradient) return null;
@@ -91,51 +91,50 @@ function drawMap(T, width, height, draw, scannedFloorURL, detailURL, detailDimen
   if(detail)texture.userData.floorRepeatDetail=detail;
   // The existing 2K low-frequency atlas is retained until the native tile
   // and correctly composited overlay are both ready. Never resize it.
+  function applyNativeTile(tileTexture){
+    const next=document.createElement('canvas');next.width=width;next.height=height;
+    const nextCtx=next.getContext('2d');if(!nextCtx)return false;
+    const oldCanvas=canvas,oldCtx=ctx,oldMarks=marks;
+    canvas=next;ctx=nextCtx;marks=[];
+    try{
+      draw(ctx,emblem,null,true);
+      tileTexture.colorSpace=T.SRGBColorSpace;
+      tileTexture.wrapS=tileTexture.wrapT=T.RepeatWrapping;
+      tileTexture.anisotropy=4;
+      tileTexture.minFilter=T.LinearMipmapLinearFilter;
+      tileTexture.needsUpdate=true;
+    }catch{canvas=oldCanvas;ctx=oldCtx;marks=oldMarks;return false;}
+    cancelLogo?.();texture.image=canvas;cancelLogo=applyLogo(texture,ctx,marks);
+    detail.texture.value=tileTexture;detail.enabled.value=1;
+    texture.userData.floorNativeRepeatApplied=true;texture.needsUpdate=true;return true;
+  }
   function refineNativeTile(){
     if(!detail || typeof Image==='undefined')return;
-    const tileImage=new Image();
-    let retired=false, tileTexture=null;
+    if(!native4k){refineLegacyTile();return;}
+    const controller=new AbortController();let retired=false,tileTexture=null;
     function retire(){
-      if(reuploading.has(texture))return;
-      retired=true;
-      tileImage.onload=tileImage.onerror=null;
-      tileTexture?.dispose();
-      tileTexture=null;
-      texture.removeEventListener('dispose',retire);
+      if(reuploading.has(texture)||retired)return;retired=true;controller.abort();tileTexture?.dispose();tileTexture=null;texture.removeEventListener('dispose',retire);
     }
     texture.addEventListener('dispose',retire);
-    tileImage.onerror=retire;
+    native4k.load(controller.signal).then(candidate=>{
+      if(retired||!native4k.active()){candidate.dispose();retire();return;}
+      tileTexture=candidate;
+      if(!applyNativeTile(tileTexture)){retire();if(native4k.active())refineLegacyTile();}
+    }).catch(()=>{if(!retired){retire();if(native4k.active())refineLegacyTile();}});
+  }
+  function refineLegacyTile(){
+    const tileImage=new Image();let retired=false,tileTexture=null;
+    function retire(){
+      if(reuploading.has(texture))return;retired=true;tileImage.onload=tileImage.onerror=null;tileTexture?.dispose();tileTexture=null;texture.removeEventListener('dispose',retire);
+    }
+    texture.addEventListener('dispose',retire);tileImage.onerror=retire;
     tileImage.onload=()=>{
-      if(retired || tileImage.naturalWidth!==detailDimension || tileImage.naturalHeight!==detailDimension){retire();return;}
-      const next=document.createElement('canvas');
-      next.width=width;next.height=height;
-      const nextCtx=next.getContext('2d');
-      if(!nextCtx){retire();return;}
-      const oldCanvas=canvas,oldCtx=ctx,oldMarks=marks;
-      canvas=next;ctx=nextCtx;marks=[];
-      try{
-        draw(ctx,emblem,null,true);
-        tileTexture=new T.Texture(tileImage);
-        tileTexture.colorSpace=T.SRGBColorSpace;
-        tileTexture.wrapS=tileTexture.wrapT=T.RepeatWrapping;
-        tileTexture.anisotropy=4;
-        tileTexture.minFilter=T.LinearMipmapLinearFilter;
-        tileTexture.generateMipmaps=true;
-        tileTexture.needsUpdate=true;
-      }catch{
-        canvas=oldCanvas;ctx=oldCtx;marks=oldMarks;retire();return;
-      }
-      cancelLogo?.();
-      texture.image=canvas;
-      cancelLogo=applyLogo(texture,ctx,marks);
-      detail.texture.value=tileTexture;
-      detail.enabled.value=1;
-      texture.userData.floorNativeRepeatApplied=true;
-      texture.needsUpdate=true;
+      if(retired||tileImage.naturalWidth!==detailDimension||tileImage.naturalHeight!==detailDimension){retire();return;}
+      tileTexture=new T.Texture(tileImage);tileTexture.generateMipmaps=true;
+      if(!applyNativeTile(tileTexture)){retire();return;}
       tileImage.onload=tileImage.onerror=null;
     };
-    tileImage.decoding='async';
-    tileImage.src=detailURL;
+    tileImage.decoding='async';tileImage.src=detailURL;
   }
   if (scannedFloorURL && typeof Image !== 'undefined') {
     // Keep the original complete floor as the first frame; this optional
@@ -269,7 +268,7 @@ export function arenaFloorRepeatResolution(renderer,game,preset,device=globalThi
     Number.isFinite(device?.deviceMemory) && device.deviceMemory>=8 &&
     device.connection?.saveData!==true ? (preset==='uhd120'?1024:512) : 0;
 }
-export function floorMap(T,game,tableSize,resolution=1024,nativeRepeat=false) {
+export function floorMap(T,game,tableSize,resolution=1024,nativeRepeat=false,native4k) {
   const boardWood=scannedBoardFloorGames.has(game);
   const high=resolution===2048 && (game==='Pool Royale'||game==='Snooker Royal');
   const detailSize=boardWood?(nativeRepeat===512||nativeRepeat===1024?nativeRepeat:0):(nativeRepeat&&high?1024:0);
@@ -387,7 +386,7 @@ export function floorMap(T,game,tableSize,resolution=1024,nativeRepeat=false) {
     ? '/assets/arena/woodfloor070-color-512.jpg' : undefined,
     detailSize===512 ? '/assets/arena/woodfloor070-color-512.jpg' :
     detailSize===1024 && (boardWood||size===2048) ? '/assets/arena/woodfloor070-color-1024-q92.jpg' : undefined,
-    detailSize||1024);
+    detailSize||1024, detailSize===1024?native4k:undefined);
   }
   if(high){try {const texture=paint(2048);if(texture)return texture;}catch {/* 1K remains available */}}
   return paint(1024);
