@@ -106,6 +106,13 @@ export async function loadSoloFacadeTextures({
           ) && worldTextures.delete(previous)) previous.dispose();
         }
       }
+      if (i === 0 && normalDetail?.enabled()) void requestSoloFacadeNormalDetail({
+        // Only ordinary slot 2 has the generic central-relief shader without
+        // a bespoke frontage chain. The matching scan is mild on top of it.
+        surface: 'preconcrete', color: texture,
+        materials: applicable.filter(m => m === materials[2] && m.userData.tiranaSoloFacadeOwner===true && m.userData.centralRelief===true),
+        worldTextures, maxAnisotropy, enabled: normalDetail.enabled, load: normalDetail.load, isDisposed, signal
+      });
       if (i === 2 && normalDetail?.enabled()) void requestSoloFacadeNormalDetail({
         // Both ordinary white-stucco buckets share this actual photo/normal UV.
         // The bespoke frontage and central-relief shaders are on other slots.
