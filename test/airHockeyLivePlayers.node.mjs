@@ -17,34 +17,36 @@ const dir = await mkdtemp(join(webapp, '.air-hockey-players-'));
 after(() => rm(dir, {recursive:true,force:true}));
 await build({entryPoints:[join(webapp,'src/components/airHockey/livePlayers.ts')],outfile:join(dir,'players.mjs'),
   bundle:true,format:'esm',platform:'node',external:['three','three/*'],logLevel:'silent'});
-const {verifyRinkAsset,createRinkPlayer} = await import(pathToFileURL(join(dir,'players.mjs')));
+const {verifyRinkAsset,createRinkPlayer,mountRinkPlayers} = await import(pathToFileURL(join(dir,'players.mjs')));
 const {playfieldWidth:width,playfieldHeight:length,surfaceY} = AIR_HOCKEY_DIMENSIONS;
 const {floorY,outerLength} = arenaTableMetrics({w:width,h:length});
 const dimensions = {width,length,surfaceY,outerLength,floorY:surfaceY+floorY};
-const opponent = listArenaCharacters('airhockey','sport-local-opponent')
-  .find(c => c.id === 'neutral-detail-athletic-v1');
+const opponents = listArenaCharacters('airhockey','sport-local-opponent');
 
-test('the two admitted skinned players reach their own mallets across the live rink', async () => {
-  assert.ok(opponent);
-  assert.notEqual(opponent.modelUrl,TURI_CHARACTER.modelUrl);
+test('Turi and both local rivals track the puck without losing their mallet grips', async () => {
+  assert.deepEqual(opponents.map(c => c.id).sort(), ['neutral-detail-athletic-v1','neutral-detail-female-v1']);
   const scene = new T.Scene(), table = new T.Group();
   table.position.y = surfaceY;
   scene.add(table);
   const actors = [];
   const gripHeight = width*.072*.94;
-  for (const [away,source] of [[false,TURI_CHARACTER],[true,opponent]]) {
+  for (const source of [TURI_CHARACTER,...opponents]) {
+    const away = source !== TURI_CHARACTER;
     const file = await readFile(join(webapp,'public',source.modelUrl));
     const bytes = file.buffer.slice(file.byteOffset,file.byteOffset+file.byteLength);
-    assert.equal(await verifyRinkAsset(bytes,away),true);
+    assert.equal(await verifyRinkAsset(bytes,away,source.id),true);
     assert.equal(await verifyRinkAsset(bytes,!away),false);
+    const other = opponents.find(c => c.id !== source.id);
+    assert.equal(await verifyRinkAsset(bytes,true,other.id),false);
     const corrupt = bytes.slice(0);
     new Uint8Array(corrupt)[128] ^= 1;
-    assert.equal(await verifyRinkAsset(corrupt,away),false);
+    assert.equal(await verifyRinkAsset(corrupt,away,source.id),false);
     const loader = new GLTFLoader();
     loader.register(()=>({name:'HEADLESS_TEXTURES',loadTexture:async()=>new T.Texture()}));
     const {scene:model} = await loader.parseAsync(bytes,'');
     assert.throws(()=>createRinkPlayer(model,dimensions,!away,2));
-    const actor = createRinkPlayer(model,dimensions,away,2);
+    assert.throws(()=>createRinkPlayer(model,dimensions,true,2,other.id));
+    const actor = createRinkPlayer(model,dimensions,away,2,source.id);
     actors.push(actor);
     scene.add(actor.root);
     assert.equal(actor.root.userData.characterId,source.id);
@@ -68,6 +70,21 @@ test('the two admitted skinned players reach their own mallets across the live r
         assert.ok(mallet.position.equals(start));
         actor.update(mallet,gripHeight);
         assert.ok(contact.equals(humanoidPalmPoint(actor.bones,'right')));
+        const puck = new T.Vector3(-width/2,surfaceY,0);
+        const look = () => new T.Vector3(0,0,1)
+          .applyQuaternion(actor.bones.get('head').getWorldQuaternion(new T.Quaternion()));
+        actor.followPuck(puck,1000);
+        const left = look();
+        puck.x = width/2;
+        actor.followPuck(puck,0);
+        assert.ok(left.distanceTo(look()) < 1e-6);
+        actor.followPuck(puck,16);
+        const between = look();
+        actor.followPuck(puck,1000);
+        const right = look();
+        assert.ok(left.x < between.x && between.x < right.x, source.id+' looks toward the puck');
+        assert.ok(right.y < 0 && right.z * side < 0);
+        assert.ok(contact.equals(humanoidPalmPoint(actor.bones,'right')));
         assert.ok(feet.every((b,i)=>Math.abs(b.getWorldPosition(new T.Vector3()).y-ground[i])<.1));
         for (const bone of actor.bones.values()) assert.ok(bone.matrixWorld.elements.every(Number.isFinite));
       }
@@ -83,4 +100,45 @@ test('the two admitted skinned players reach their own mallets across the live r
     assert.equal(releases,1);
     assert.equal(actor.root.parent,null);
   }
+});
+
+test('a blocked storage API and a failed seat do not consume the local rival rotation', async t => {
+  const storage = Object.getOwnPropertyDescriptor(globalThis,'sessionStorage');
+  Object.defineProperty(globalThis,'sessionStorage',{configurable:true,get(){ throw Error('Storage denied'); }});
+  t.after(() => {
+    if (storage) Object.defineProperty(globalThis,'sessionStorage',storage);
+    else delete globalThis.sessionStorage;
+  });
+  const parse = GLTFLoader.prototype.parseAsync;
+  t.mock.method(GLTFLoader.prototype,'parseAsync',function(bytes,path) {
+    this.register(()=>({name:'HEADLESS_TEXTURES',loadTexture:async()=>new T.Texture()}));
+    return parse.call(this,bytes,path);
+  });
+  const requests = [];
+  let missing = true;
+  t.mock.method(globalThis,'fetch',async url => {
+    requests.push(url);
+    if (missing || url === TURI_CHARACTER.modelUrl) return new Response(null,{status:404});
+    return new Response(await readFile(join(webapp,'public',url)));
+  });
+  const renderer = {extensions:{has:()=>false},capabilities:{getMaxAnisotropy:()=>2}};
+  const parent = new T.Group(), puck = new T.Group();
+  const start = () => mountRinkPlayers(renderer,parent,dimensions,new T.Group(),new T.Group(),width*.072*.94,puck);
+  const failed = start();
+  await new Promise(resolve=>setImmediate(resolve));
+  failed.update(16);
+  assert.equal(parent.children.length,0);
+  failed.dispose();
+  missing = false;
+  for (const id of ['neutral-detail-female-v1','neutral-detail-athletic-v1']) {
+    const scene = start();
+    await t.waitFor(()=>assert.equal(parent.children.length,1),{timeout:15000});
+    assert.equal(parent.children[0].userData.characterId,id);
+    scene.update(16);
+    scene.dispose();
+    assert.equal(parent.children.length,0);
+  }
+  const {modelUrl:female} = opponents.find(c=>c.id==='neutral-detail-female-v1');
+  const {modelUrl:athletic} = opponents.find(c=>c.id==='neutral-detail-athletic-v1');
+  assert.deepEqual(requests,[female,female,athletic].flatMap(r=>[TURI_CHARACTER.modelUrl,r]));
 });

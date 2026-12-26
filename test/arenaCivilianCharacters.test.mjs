@@ -20,7 +20,7 @@ test('single shared neutral roster, existing assets and no accidental preload',(
     assert.equal(c.preserveMaterials,true);
   }
 });
-test('only neutral city and two validated opt-in racket sports roles are admitted; saved defaults and invalid IDs fall back',()=>{
+test('neutral city and opt-in racket sports roles are admitted; saved defaults and invalid IDs fall back',()=>{
   assert.equal(listArenaCharacters('tiranastreets','neutral-city-npc').length,15);
   for(const {slug} of gamesCatalog)for(const role of ['player','seated','sport','cue','spectator','unknown']){
     assert.deepEqual(listArenaCharacters(slug,role),[]);
@@ -54,5 +54,15 @@ test('optional source budget and pinned bytes, fail closed after corrupt asset o
     r.close();
     assert.equal(r.current(),null);
     assert.equal(r.request(c.id,high),null);
+  }
+});
+
+test('only calibrated opponents are admitted for Air Hockey and Checkers',()=>{
+  for(const [slug, role, ids] of [
+    ['airhockey','sport-local-opponent',['neutral-detail-athletic-v1','neutral-detail-female-v1']],
+    ['checkersbattleroyal','board-local-opponent',['neutral-detail-athletic-v1']]
+  ]){
+    assert.deepEqual(listArenaCharacters(slug,role).map(c=>c.id),ids);
+    assert.equal(resolveArenaCharacter(slug,role,'neutral-detail-male-v1'),TURI_CHARACTER);
   }
 });
