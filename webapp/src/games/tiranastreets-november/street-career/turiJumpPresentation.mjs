@@ -84,6 +84,21 @@ export class TuriJumpPresentation {
       const joint=bones.get(side+part);
       if(joint)this.lastStep.push({joint,previous:joint.quaternion.clone()});
     }
+    // The run clip curls the toes even while the ankle is held by IK.
+    // Read the boot's neutral toe rotation from the skin, since the jump
+    // module can finish loading in the middle of an animated stride.
+    this.toes=[];
+    if(this.bootMesh){
+      const {bones:joints,boneInverses}=this.bootMesh.skeleton;
+      for(const side of this.goals.keys()){
+        const foot=bones.get(side+'foot'),toe=bones.get(side+'toebase');
+        const ankleInverse=boneInverses[joints.indexOf(foot)],toeInverse=boneInverses[joints.indexOf(toe)];
+        if(!ankleInverse||!toeInverse||toe.parent!==foot)continue;
+        const neutral=new Quaternion().setFromRotationMatrix(ankleInverse).normalize()
+          .multiply(new Quaternion().setFromRotationMatrix(toeInverse).normalize().invert());
+        this.toes.push({toe,neutral});
+      }
+    }
     this.lead=this.approach='right';
   }
   rememberStride(){
@@ -115,6 +130,13 @@ export class TuriJumpPresentation {
     // Only the free third-person rig provides its visual floor. The motor,
     // camera and collision capsule never move with this compression.
     const flex=grounded&&Number.isFinite(standingY)?motion.flex:0;
+    // Hold the support through the first part of compression. Otherwise
+    // the outgoing stride lifts the ankle while the pelvis is still falling.
+    // The same weighted drop drives both boots and the subsequent release.
+    const contact=grounded&&Number.isFinite(standingY)&&this.bootMesh&&this.clock.descent>1.35;
+    const weight=contact?1-smooth((motion.time-.4)/.6):motion.weight;
+    const lift=contact&&weight>0?flex*motion.weight/weight:flex;
+    if(contact)for(const {toe,neutral} of this.toes)toe.quaternion.slerp(neutral,weight);
     for(const [side,rest] of this.goals){
       const lead=side===this.lead;
       const donor=lead?'right':'left';
@@ -137,13 +159,12 @@ export class TuriJumpPresentation {
       const tuck=offset.y*(.74+.45*run)+(lead ? .10*run : 0);
       this.target.set(
         rest.x+offset.x*.65*swing-sign*run*.025,
-        // IK already blends by motion.weight. Offset the unweighted target
-        // once, so the ankles compensate for the drop as the knees fold.
-        rest.y+MathUtils.lerp(contactY,tuck,swing)+flex,
+        // Compensate for the weighted drop exactly once as the knees fold.
+        rest.y+MathUtils.lerp(contactY,tuck,swing)+lift,
         rest.z+MathUtils.lerp(stride*landing-(lead?compression*.09:0),offset.z*(.78+.62*run),swing)
       );
       const pitch=lead ? .09*swing : MathUtils.lerp(.25*run*landing,.34+.25*run,swing);
-      this.pose.solve(side,true,this.target,motion.weight,pitch);
+      this.pose.solve(side,true,this.target,weight,pitch);
     }
     if(flex>0){
       // Blending the joint angles follows an arc. Measure the available
@@ -151,15 +172,15 @@ export class TuriJumpPresentation {
       const root=this.pose.root,foot=this.pose.bones.get(this.lead+'foot');
       const clearance=root.worldToLocal(foot.getWorldPosition(this.target)).y-this.goals.get(this.lead).y;
       let drop=MathUtils.clamp(clearance,0,flex*motion.weight);
-      // Exact matching canonical skin only. Keep both physical and visual fallback paths unchanged otherwise.
-      // Measure boot surface after IK rather than using ankle pivot height as sole clearance.
+      // Limit the visual drop to the clearance of the actual skinned soles.
+      // A fixed cap here leaves the boots floating above the pavement.
       if(this.bootMesh){
         root.updateMatrixWorld(true);this.bootMesh.skeleton.update();let min=Infinity;
         for(const i of TURI_BOOT_SUPPORT){
           this.bootMesh.getVertexPosition(i,this.bootPoint).applyMatrix4(this.bootMesh.matrixWorld);
           min=Math.min(min,this.bootPoint.y);
         }
-        if(Number.isFinite(min))drop=Math.min(drop,.026,Math.max(0,min-standingY-.002));
+        if(Number.isFinite(min))drop=Math.min(drop,Math.max(0,min-standingY-.002));
       }
       root.position.y=standingY-drop;
       this.absorb('spine',1.2*drop);
