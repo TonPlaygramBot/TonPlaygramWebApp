@@ -49,6 +49,7 @@ import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { arenaChairStyle, buildArenaChair } from '../../games/shared/arenaFurniture.js';
 import { installTonPlayGramArena } from '../../games/shared/tonPlayGramArena.js';
+import {readLudoEntryFloorPreset,saveLudoFloorPreference} from '../../utils/ludoFloorPreference.mjs';
 import { createArenaFramePacer } from '../../games/shared/arenaFramePacer.js';
 import { ludoReadout } from '../../games/shared/arenaReadout.js';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -7161,6 +7162,9 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
     }
     return DEFAULT_FRAME_RATE_ID;
   });
+  // Auto-detected graphics are not explicit floor consent. Snapshot on entry.
+  const [entryFloorPreset] = useState(() => readLudoEntryFloorPreset(frameRateId));
+  const [floorPreferenceSaved,setFloorPreferenceSaved] = useState(null);
   const activeFrameRateOption = useMemo(
     () => FRAME_RATE_OPTIONS.find((opt) => opt.id === frameRateId) ?? DEFAULT_FRAME_RATE_OPTION,
     [frameRateId]
@@ -9196,6 +9200,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         focusObject: () => stateRef.current?.animation?.token ?? diceRef.current,
         readout: show => ludoReadout(show, stateRef.current, GOAL_PROGRESS),
         game: 'Ludo Battle Royal',
+        floorPreset: entryFloorPreset,
         radius: TABLE_RADIUS * 2.25,
         unitsPerMetre: LUDO_FURNITURE_UNIT,
         tableSize: [TABLE_RADIUS * 2, TABLE_RADIUS * 2],
@@ -12458,6 +12463,9 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
                   <h3 className="text-[10px] uppercase tracking-[0.35em] text-sky-100/80">
                     Graphics
                   </h3>
+                  <p className="text-[10px] text-white/60" role="status">
+                    {floorPreferenceSaved === false ? 'Graphics updated. Your device could not save floor detail for the next visit.' : 'On supported devices, sharper floor detail applies when the arena next opens.'}
+                  </p>
                   <div className="mt-2 grid gap-2">
                     {FRAME_RATE_OPTIONS.map((option) => {
                       const active = option.id === frameRateId;
@@ -12465,7 +12473,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
                         <button
                           key={option.id}
                           type="button"
-                          onClick={() => setFrameRateId(option.id)}
+                          onClick={() => {setFloorPreferenceSaved(saveLudoFloorPreference(option.id));setFrameRateId(option.id);}}
                           aria-pressed={active}
                           className={`w-full rounded-2xl border px-4 py-2 text-left transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-300 ${
                             active
