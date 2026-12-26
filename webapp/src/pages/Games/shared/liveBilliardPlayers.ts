@@ -1,6 +1,7 @@
+import { applyBilliardPlayerView } from './royalCameraControls.ts';
 import * as THREE from 'three';
 import type { PlayerFrame, PlayerSeat, PoolRoyalHumanPlayers } from './PoolRoyalHumanPlayers.ts';
-import { TURI_MODEL_URL } from '../../../config/playerCharacter.js';
+import { selectedPlayerUrl } from '../../../games/tiranastreets-november/playerCatalog.mjs';
 
 type AddressRequest = {
   seat: PlayerSeat;
@@ -32,6 +33,7 @@ type Frame = {
   power: number;
   hidden: boolean;
   protectAim?: boolean;
+  playerHeight?: number;
   support?: PlayerFrame['support'];
 };
 
@@ -148,6 +150,8 @@ export function createLiveBilliardPlayers(table: THREE.Object3D, setup: Table) {
   const direction = new THREE.Vector3(), target = new THREE.Vector3();
   const eye = new THREE.Vector3(), rear = new THREE.Vector3(), elbow = new THREE.Vector3(), lens = new THREE.PerspectiveCamera();
 
+  const playerLens = new THREE.PerspectiveCamera();
+
   // Reuse active obstacle records across strokes on the same table.
   const obstacles: NonNullable<PlayerFrame['bridgeObstacles']> = [];
 
@@ -187,7 +191,7 @@ export function createLiveBilliardPlayers(table: THREE.Object3D, setup: Table) {
         // The longer snooker bed should not stretch its players. Match the
         // standing height to the floor-to-cloth ratio of the pool rig.
         targetHeight: game === 'snooker' ? (setup.clothY - setup.floorY) * 1.88 : undefined,
-        renderer: setup.renderer, localPlayer: { seat, modelUrl: TURI_MODEL_URL },
+        renderer: setup.renderer, localPlayer: { seat, modelUrl: selectedPlayerUrl() },
         carryCue: { stick: cueStick, tip: setup.cueTipLocal, butt: setup.cueButtLocal },
         liveEquipment: game, realisticMovement: game === 'pool', exactEyeCamera: true,
         onError: error => console.warn('3D player model unavailable.', error)
@@ -239,16 +243,22 @@ export function createLiveBilliardPlayers(table: THREE.Object3D, setup: Table) {
         const shooter = players.players.find(player => player.seat === activeSeat);
         const eyes = shooter?.human.model?.getObjectByName('LeftEye');
         if (eyes && shooter) {
-          eyes.getWorldPosition(eye);
-          const scale = table.getWorldScale(rear).x;
-          corrected = clearPoolSightline(camera as THREE.PerspectiveCamera, lens, target, eye,
-            table.localToWorld(rear.copy(back)), ballR * scale,
-            shooter?.human.bones.rightLowerArm?.getWorldPosition(elbow));
-          if (!players.atTable && shooter.carry) {
-            corrected = frameBilliardApproach(corrected ?? camera as THREE.PerspectiveCamera,
-              lens, target, setup.tableW * scale, shooter.carry.weight);
+          if (!players.eyeView || frame.playerHeight !== 0) {
+            eyes.getWorldPosition(eye);
+            const scale = table.getWorldScale(rear).x;
+            corrected = clearPoolSightline(camera as THREE.PerspectiveCamera, lens, target, eye,
+              table.localToWorld(rear.copy(back)), ballR * scale,
+              shooter?.human.bones.rightLowerArm?.getWorldPosition(elbow));
+            if (!players.atTable && shooter.carry) {
+              corrected = frameBilliardApproach(corrected ?? camera as THREE.PerspectiveCamera,
+                lens, target, setup.tableW * scale, shooter.carry.weight);
+            }
+            if (corrected) fitPoolAimRails(corrected, target, table.matrixWorld, setup, rear);
           }
-          if (corrected) fitPoolAimRails(corrected, target, table.matrixWorld, setup, rear);
+          if (players.eyeView && frame.playerHeight !== undefined && frame.playerHeight < 1) {
+            corrected = applyBilliardPlayerView(corrected ?? camera as THREE.PerspectiveCamera,
+              playerLens, table, players.eyeView, frame.playerHeight, ball, direction, shooter.carry?.weight);
+          }
         }
       }
       players.updateCameraVisibility(corrected ?? camera, target, frame.localSeat);

@@ -16806,6 +16806,9 @@ const shotPowerRef = useRef(0);
   const pocketSwitchIntentRef = useRef(null);
   const lastPocketBallRef = useRef(null);
   const cameraBlendRef = useRef(ACTION_CAMERA_START_BLEND);
+  // Only a local gesture should raise the player view. The AI director
+  // drives cameraBlendRef during a broadcast.
+  const playerHeightRef = useRef(0);
   const activeHumanCueViewRef = useRef(null);
   const lowViewSlideRef = useRef(0);
   const initialCuePhi = THREE.MathUtils.clamp(
@@ -19851,7 +19854,12 @@ const shotPowerRef = useRef(0);
           }
         };
 
-        const applyCameraBlend = (nextBlend) => {
+        const applyCameraBlend = (nextBlend, gesture) => {
+          if (gesture && humanPlayers.enabled.current) {
+            nextBlend = playerHeightRef.current = gesture.dy !== undefined
+              ? royalCameraBlendFromDrag(playerHeightRef.current, gesture.dy, gesture.height)
+              : THREE.MathUtils.clamp(playerHeightRef.current - gesture.delta, 0, 1);
+          }
           const bounds = cameraBoundsRef.current;
           if (!bounds) return;
           const { standing, cueShot } = bounds;
@@ -20055,7 +20063,9 @@ const shotPowerRef = useRef(0);
               : frameRef.current?.activePlayer ?? 'A') === localSeatRef.current,
             stroke: Boolean(cueStrokeStateRef.current), shooting: shootingRef.current,
             cueBlend: cameraBlendRef.current ?? 1, now: performance.now(),
-            excluded: Boolean(topViewRef.current || lookModeRef.current || replayPlaybackRef.current || cueGalleryStateRef.current?.active)
+            // Hold the drawn stroke until the cue clears contact, even when the bank broadcast starts.
+            excluded: Boolean((topViewRef.current && !cueStrokeStateRef.current?.keepPlayerView) ||
+              lookModeRef.current || replayPlaybackRef.current || cueGalleryStateRef.current?.active)
           });
           return pose ? { ...pose, position: world.localToWorld(pose.position.clone()),
             target: world.localToWorld(pose.target.clone()) } : null;
@@ -23238,9 +23248,8 @@ const shotPowerRef = useRef(0);
                 : 1;
             const precisionScale = basePrecisionScale * slowScale;
             sph.theta -= dx * 0.0026 * precisionScale;
-            applyCameraBlend(royalCameraBlendFromDrag(
-              cameraBlendRef.current, dy, dom.getBoundingClientRect().height
-            ));
+            const height = dom.getBoundingClientRect().height;
+            applyCameraBlend(royalCameraBlendFromDrag(cameraBlendRef.current, dy, height), {dy,height});
             updateCamera();
             registerInteraction();
           }
@@ -23375,7 +23384,7 @@ const shotPowerRef = useRef(0);
             const dir = e.code === 'ArrowUp' ? -1 : 1;
             const blendDelta =
               phiRange > 1e-5 ? (step * dir) / phiRange : 0;
-            applyCameraBlend(cameraBlendRef.current - blendDelta);
+            applyCameraBlend(cameraBlendRef.current - blendDelta, {delta:blendDelta});
           } else return;
           registerInteraction();
           updateCamera();
@@ -25609,6 +25618,7 @@ const shotPowerRef = useRef(0);
               hitArmRatio: POOL_ROYAL_STROKE.hitArmRatio,
               // Hold the contact pose against the frozen shot anchor; never chase the ball.
               forwardOnly: Boolean(strokeProfile.forwardOnly),
+              keepPlayerView: Boolean(selectedShotView && humanPlayers.enabled.current && livePlayers.players),
               onImpact: () => applyShotImpactOnce(),
               animationStyle: strokeStyle,
               motionTechnique: strokeProfile.motion ?? strokeStyle,
@@ -30468,6 +30478,7 @@ const shotPowerRef = useRef(0);
             }
             if (humanPlayers.enabled.current) {
               const sightlineCamera = livePlayers.draw({
+                playerHeight: playerHeightRef.current,
                 now, camera: renderCamera, cue, balls, striking: cueAnimating,
                 protectAim: frameRef.current?.activePlayer === localSeatRef.current &&
                   !shootingRef.current && !topViewRef.current && !lookModeRef.current &&

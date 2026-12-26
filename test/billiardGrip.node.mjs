@@ -4,7 +4,10 @@ import test from 'node:test';
 import * as THREE from '../webapp/node_modules/three/build/three.module.js';
 import { readPoolRoyalMetrics } from '../scripts/read-pool-royal-metrics.mjs';
 import { readSnookerViewMetrics } from '../scripts/read-snooker-view-metrics.mjs';
-import { TURI_MODEL_URL } from '../webapp/src/config/playerCharacter.js';
+import { selectedPlayerUrl } from '../webapp/src/games/tiranastreets-november/playerCatalog.mjs';
+import { turiGroundCadence } from '../webapp/src/games/tiranastreets-november/street-career/groundMotion.mjs';
+import { MOTOR } from '../webapp/src/games/tiranastreets-november/street-career/playerCore.mjs';
+import { BILLIARDS_REFERENCE_HEIGHT } from '../webapp/src/pages/Games/shared/poolRoyalTuri.ts';
 import { HumanModelLoader } from '../webapp/src/games/tiranastreets/HumanModelLoader.ts';
 import { createPoolRoyalCue } from '../webapp/src/pages/Games/shared/createPoolRoyalCue.ts';
 import { PoolRoyalHumanPlayers } from '../webapp/src/pages/Games/shared/PoolRoyalHumanPlayers.ts';
@@ -45,8 +48,10 @@ test('both live skeletons carry Pool and Snooker cues with closed fingers and a 
   const loader = new HumanModelLoader();
   t.after(() => loader.dispose());
   loader.register(() => ({ name: 'TestTextures', loadTexture: () => Promise.resolve(null) }));
-  const data = await readFile(new URL('../webapp/public' + TURI_MODEL_URL, import.meta.url));
+  loader.register(() => ({ name: 'EXT_texture_webp', loadTexture: async () => new THREE.Texture() }));
+  const data = await readFile(new URL('../webapp/public' + selectedPlayerUrl(), import.meta.url));
   const turi = await loader.parseAsync(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), '');
+  turi.scene.animations = turi.animations;
   const model = await loadPoseModel();
   for (const game of ['pool', 'snooker']) {
     const snooker = game === 'snooker';
@@ -58,7 +63,7 @@ test('both live skeletons carry Pool and Snooker cues with closed fingers and a 
     const players = new PoolRoyalHumanPlayers(scene, {
       ...m, liveEquipment: game, realisticMovement: true, model,
       targetHeight: snooker ? (m.clothY - m.floorY) * 1.88 : undefined,
-      localPlayer: { seat: 'A', modelUrl: TURI_MODEL_URL, model: turi.scene },
+      localPlayer: { seat: 'A', modelUrl: selectedPlayerUrl(), model: turi.scene },
       carryCue: { stick, tip: wood.tipLocal, butt: wood.buttLocal }
     });
     t.after(() => players.dispose());
@@ -77,6 +82,29 @@ test('both live skeletons carry Pool and Snooker cues with closed fingers and a 
     }
     scene.updateMatrixWorld(true);
     assert.ok(players.walking);
+    const local = players.players[0];
+    assert.ok(local.walk, 'the Turi carry layer uses the authored Walk');
+    assert.equal(players.players[1].walk, undefined);
+    const walk = turi.animations.find(clip => clip.name === 'Walk');
+    assert.ok(local.walk.weight > .93, game + ' local walk blended in');
+    const sample = walk.tracks.find(track => track.name === 'mixamorigLeftLeg.quaternion')
+      .InterpolantFactoryMethodLinear();
+    const actual = local.human.bones.leftLowerLeg.quaternion;
+    const expected = new THREE.Quaternion().fromArray(sample.evaluate(local.walk.time)).normalize();
+    assert.ok(actual.angleTo(expected) < .07, 'knee follows the authored clip');
+    assert.ok(local.movement.velocity.length() > 1.1 * CFG.scale,
+      'faster than the previous live approach cap');
+    const units = CFG.humanScale * BILLIARDS_REFERENCE_HEIGHT / MOTOR.standing;
+    const initialTime = local.walk.time;
+    players.update(1 / 60, { ...frame, nowMs: 350 });
+    scene.updateMatrixWorld(true);
+    const speed = local.movement.velocity.length() / units;
+    assert.ok(Math.abs(local.walk.time - initialTime -
+      turiGroundCadence(speed, walk.name, walk.duration) / 60) < 1e-7);
+    const pointOnSole = new THREE.Vector3();
+    const supportHeight = Math.min(...local.feet.feet.flatMap(f => f.support.map(({mesh,vertex}) =>
+      mesh.getVertexPosition(vertex, pointOnSole).applyMatrix4(mesh.matrixWorld).y)));
+    assert.ok(Math.abs(supportHeight - m.floorY) < .01 * unit, 'boots meet the floor');
     for (const { seat, human, grip } of players.players) {
       const cue = players.group.getObjectByName('BilliardCueInHand-' + seat);
       assert.ok(cue.visible);

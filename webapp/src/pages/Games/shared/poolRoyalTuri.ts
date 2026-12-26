@@ -1,5 +1,8 @@
 import * as THREE from 'three';
-import type { HumanRig } from './poolRoyalReferenceHuman.ts';
+import { turiGroundCadence } from '../../../games/tiranastreets-november/street-career/groundMotion.mjs';
+import { MOTOR } from '../../../games/tiranastreets-november/street-career/playerCore.mjs';
+import { CFG, type HumanMotionFrame, type HumanRig } from './poolRoyalReferenceHuman.ts';
+import type { PoolRoyalFeet } from './poolRoyalHumanMovement.ts';
 
 // Height of the original billiards reference GLB, before its scene scale.
 // Both seats must use the same solver space even when their models differ.
@@ -40,4 +43,63 @@ export function addTuriBilliardsEyeSockets(human: HumanRig) {
     head.add(socket);
   }
   human.modelRoot.updateMatrixWorld(true);
+}
+
+/** Drive the same Walk tracks as Tirana 27, in the detached billiard solver's
+ * units. The path owns horizontal translation. The right arm and fingers stay
+ * entirely under the cue grip solver, even at full stride. */
+export function createBilliardTuriWalk(human: HumanRig, feet: PoolRoyalFeet) {
+  const clip = human.model?.animations.find(a => a.name === 'Walk');
+  if (!clip || turiGroundCadence(1, clip.name, clip.duration) === undefined) return;
+  const tracks = clip.tracks.flatMap(track => {
+    const [name, channel] = track.name.split('.');
+    if (channel !== 'quaternion' ||
+        !/^mixamorig(Hips|Spine[12]?|Neck|Head|Left(Shoulder|Arm|ForeArm|Hand)|(Left|Right)(UpLeg|Leg|Foot|ToeBase))$/.test(name)) return [];
+    const bone = human.model!.getObjectByName(name) as THREE.Bone | undefined;
+    if (!bone?.isBone) return [];
+    // Restore toes and shoulders too before the next procedural shot pose.
+    if (!human.restQuats.has(bone)) human.restQuats.set(bone, bone.quaternion.clone());
+    return [{ bone, sample: track.InterpolantFactoryMethodLinear() }];
+  });
+  if (!tracks.some(t => t.bone === human.bones.hips)) return;
+  const support = feet.feet.flatMap(f => f.support);
+  const units = CFG.humanScale * BILLIARDS_REFERENCE_HEIGHT / MOTOR.standing;
+  const rotation = new THREE.Quaternion(), vertex = new THREE.Vector3();
+  let time = 0, weight = 0;
+  return {
+    get time() { return time; },
+    get weight() { return weight; },
+    update(motion: HumanMotionFrame, dt: number) {
+      if (dt > 0) {
+        const speed = motion.distance / (dt * units);
+        // Never march in place while the player pivots or waits for a shot.
+        if (speed > 0) {
+          const cadence = turiGroundCadence(speed, clip.name, clip.duration)!;
+          time = (time + cadence * dt) % clip.duration;
+        }
+        const moving = THREE.MathUtils.smoothstep(speed, .08, .76) *
+          (1 - THREE.MathUtils.smoothstep(human.poseT, 0, .18));
+        weight = THREE.MathUtils.damp(weight, moving, moving > weight ? 16 : 24, dt);
+      }
+      if (human.poseT >= .18 || weight < .001) { weight = 0; return; }
+      for (const { bone, sample } of tracks) {
+        bone.quaternion.slerp(rotation.fromArray(sample.evaluate(time)).normalize(), weight).normalize();
+      }
+      // A single floor offset preserves the clip's stride and knee flexion.
+      // The original foot IK takes over again as Turi comes to a stop.
+      human.modelRoot.updateMatrixWorld(true);
+      let floor = Infinity;
+      for (const { mesh, vertex: index } of support) {
+        mesh.getVertexPosition(index, vertex).applyMatrix4(mesh.matrixWorld);
+        floor = Math.min(floor, vertex.y);
+      }
+      if (Number.isFinite(floor)) {
+        human.modelRoot.position.y += (.001 * units - floor) * weight;
+        human.modelRoot.updateMatrixWorld(true);
+      }
+      // One gentle grip swing per authored cycle, including the same phase
+      // when leaving and returning to the playing rail.
+      human.walkT = time / clip.duration * (Math.PI * 2 / 6.2);
+    }
+  };
 }
