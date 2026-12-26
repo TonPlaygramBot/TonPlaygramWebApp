@@ -8,8 +8,14 @@ import { rotateJointToTarget } from '../chess/physicalPieceMove.ts';
 import { advanceFourInRowDrop } from '../../utils/fourInRowMotion.ts';
 import type { FourInRowDrop } from '../../utils/fourInRowMotion.ts';
 
-export { idleCheckersHuman as idleFourInRowHuman, disposeCheckersHuman as disposeFourInRowHuman };
-export type FourInRowHuman = CheckersHumanActor;
+export { disposeCheckersHuman as disposeFourInRowHuman };
+export type FourInRowHuman = CheckersHumanActor & {
+  settleSeat?: (idle: boolean) => void;
+};
+export function idleFourInRowHuman(actor: FourInRowHuman) {
+  idleCheckersHuman(actor);
+  actor.settleSeat?.(true);
+}
 export type PlayerToken = 'player' | 'ai';
 export const PICKUP_END = 0.52;
 export const RELEASE_TIME = 1.62;
@@ -105,6 +111,11 @@ function poseHand(entry: HumanPlacement, frame: ReturnType<typeof sampleHumanPla
   if (!actor?.rig.rightHand || !entry.mesh.parent) return;
   const { rig } = actor;
   const hand = rig.rightHand!;
+  // Capture the fitted resting grip before the generic reach pose resets it.
+  if (actor.settleSeat && !entry.restHand) {
+    entry.pinch = createPinchPose(rig, entry.chipThickness * 0.45);
+    if (entry.pinch) entry.restHand = hand.localToWorld(entry.pinch.anchor.clone());
+  }
   applySeatedBoardPose(rig, 'reachPiece', frame.reach, frame.grip,
     { forwardReach: 0.65, sideReach: frame.position.x / Math.max(entry.chipRadius * 12, 0.01) * (actor.seat === 'bottom' ? 1 : -1) });
   const chain = [rig.rightForeArm, rig.rightUpperArm, rig.rightUpperArm?.parent, rig.chest, rig.chest?.parent, rig.spine, rig.hips]
@@ -140,6 +151,7 @@ function poseHand(entry: HumanPlacement, frame: ReturnType<typeof sampleHumanPla
     if (rig.spine && rig.spine !== rig.chest) rotateJointToTarget(rig.spine, pinchPosition(), contact, 0.16);
     if (rig.hips) rotateJointToTarget(rig.hips, pinchPosition(), contact, 0.08);
   }
+  actor.settleSeat?.(false);
   entry.pose ||= new Map();
   for (const bone of chain) entry.pose.set(bone, bone.quaternion.clone());
 }
@@ -164,7 +176,7 @@ export function advanceHumanPlacement(entry: HumanPlacement, delta: number) {
     }
   }
   const finished = Boolean(entry.dropFinished && entry.motionTime >= WITHDRAW_END);
-  if (finished && entry.actor) idleCheckersHuman(entry.actor);
+  if (finished && entry.actor) idleFourInRowHuman(entry.actor);
   return { landed, finished };
 }
 
@@ -181,4 +193,17 @@ export function playerEyePosition(actor: FourInRowHuman, arena: THREE.Object3D) 
 
 export function portraitBoardFov(aspect: number, boardWidth: number, distance: number) {
   return Math.max(48, THREE.MathUtils.radToDeg(2 * Math.atan((boardWidth * 0.65) / (Math.max(0.1, distance) * Math.max(0.2, aspect)))));
+}
+
+// Both the fallback seats and the detailed rival may finish loading while a
+// hand is over the rack. Drain both in order, even when the GLB finishes first.
+// The base seat installer checks its request id again on withdrawal.
+export function scheduleFourSeat(
+  pending: { current: (() => void) | null },
+  moving: number,
+  install: () => void
+) {
+  if (!moving) return install();
+  const earlier = pending.current;
+  pending.current = earlier ? () => { earlier(); install(); } : install;
 }

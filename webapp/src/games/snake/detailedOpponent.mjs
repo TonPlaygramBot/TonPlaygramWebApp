@@ -1,3 +1,4 @@
+import { createSeatedOpponentLoader } from '../shared/seatedOpponentLoader.mjs';
 import * as THREE from 'three';
 import { createArenaCivilianReservation, listArenaCharacters } from '../../config/arenaCivilianCharacters.mjs';
 import { createSnakeHumanInteraction } from '../../utils/snakeHumanInteraction.ts';
@@ -32,16 +33,6 @@ export async function prepareSnakeSeat(root, profile, count) {
 }
 export function snakeDetailedOpponentProfile() { return snakeOpponentPlan(1)[0]; }
 
-async function readBounded(response,signal,BYTES){
- if(!response.ok||!response.body){await response.body?.cancel().catch(()=>{});throw Error('Unavailable');}
- const declared=response.headers.get('Content-Length'),encoding=response.headers.get('Content-Encoding');
- if(declared!==null&&(!encoding||encoding==='identity')&&Number(declared)!==BYTES){await response.body.cancel().catch(()=>{});throw Error('Unexpected character size');}
- const bytes=new Uint8Array(BYTES),reader=response.body.getReader();let offset=0,complete=false;
- try{while(true){if(signal.aborted)throw Error('Cancelled');const {done,value}=await reader.read();if(done)break;
-  if(!value||offset+value.byteLength>BYTES)throw Error('Unexpected character size');bytes.set(value,offset);offset+=value.byteLength;}
-  if(offset!==BYTES)throw Error('Unexpected character size');complete=true;return bytes.buffer;
- }finally{if(!complete)await reader.cancel().catch(()=>{});reader.releaseLock();}
-}
 export function discardSnakeDetailedModel(...models){
  const geometries=new Set(),materials=new Set(),textures=new Set(),skeletons=new Set(),images=new Set();
  for(const model of models){model?.traverse(o=>{
@@ -53,23 +44,7 @@ export function discardSnakeDetailedModel(...models){
 }
 export function createSnakeDetailedOpponentLoader({seat=1,fetcher=(...args)=>fetch(...args),parse,reservation=createArenaCivilianReservation(SLUG,ROLE),discard=discardSnakeDetailedModel}){
  const expected = snakeOpponentPlan(seat)[seat-1];
- let closed=false,used=false,pending=false,controller;
- const cancel=()=>{closed=true;controller?.abort();reservation.close();};
- return {cancel,pending:()=>pending,used:()=>used,closed:()=>closed,
-  async load({manualHigh=false,solo=false,saver=true}={}){
-   if(closed||used||pending||!manualHigh||!solo||saver||!expected)return null;
-   used=true;const profile=reservation.request(expected.id,{manualHigh:true,solo:true,batterySaver:false});
-   if(profile!==expected){cancel();return null;}
-   pending=true;controller=new AbortController();const signal=controller.signal;
-   let model;const timeout=setTimeout(cancel,20000);
-   try{const bytes=await readBounded(await fetcher(profile.url,{signal,credentials:'same-origin'}),signal,profile.bytes);
-    if(closed||signal.aborted||!await reservation.verifyBytes(bytes))throw Error('Character verification failed');
-    if(closed||signal.aborted)throw Error('Cancelled');
-    model=await parse(bytes);
-    if(closed||signal.aborted||!reservation.claim(model,'snake-local-ai-seat-'+seat))throw Error('Character rig unavailable');
-    return model;
-   }catch{if(model)discard(model);cancel();return null;}finally{clearTimeout(timeout);pending=false;}
-  }};
+ return createSeatedOpponentLoader({ expected, actorId:'snake-local-ai-seat-'+seat, reservation, fetcher, parse, discard });
 }
 
 // This is applied only to the SHA/rig-admitted, scene-owned root. The exact

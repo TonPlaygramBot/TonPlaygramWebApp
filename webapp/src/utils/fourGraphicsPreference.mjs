@@ -23,3 +23,11 @@ export function writeFourGraphicsPreference(value,storage) {
 export function fourFloorPreset(value) {
   return value==='qhd90'||value==='uhd120'?value:undefined;
 }
+
+// Match Snake's automatic local-seat budget. Unknown hardware, low frame
+// rates, data saving and slower connections retain the existing opponent.
+export function allowFourOpponentDetail({ solo, fps, device }) {
+  const connection = device?.connection;
+  return solo === true && fps >= 60 && device?.deviceMemory >= 8 && device?.hardwareConcurrency >= 6 &&
+    !connection?.saveData && (!connection?.effectiveType || connection.effectiveType === '4g');
+}
