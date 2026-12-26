@@ -28,7 +28,7 @@ import {
   TOUR
 } from './career';
 import { CHARACTERS, ARENAS, type AppearanceChoices } from './options';
-import { DETAILED_TT_ID, isDetailedTTId, detailedLocalAppearances, dataSaverEnabled } from './detailedLocalActor.mjs';
+import { isDetailedTTId, detailedLocalAppearances, dataSaverEnabled } from './detailedLocalActor.mjs';
 import { createMatchAiRoster, eligibleArenaAiIdentities } from '../shared/matchAiRoster.mjs';
 import { createAiAppearanceAdmission } from '../shared/aiAppearanceAdmission.mjs';
 import { NEUTRAL_DETAIL_PROFILES } from '../tiranastreets-november/street-career/neutralDetailRoster.mjs';
@@ -74,6 +74,7 @@ export default function TableTennisGame({
   const [automaticOpponent,setAutomaticOpponent]=useState('');
   const [automaticRosterApplied,setAutomaticRosterApplied]=useState(false);
   const [autoSwitching,setAutoSwitching]=useState(false);
+  const preparingLocalCourt=useRef(false);
   const autoSource=useRef<{scene:TableTennisRenderer;owner:object}|null>(null);
   const autoAiRoster=useRef(createMatchAiRoster());
   const autoAiAdmission=useRef(createAiAppearanceAdmission());
@@ -204,8 +205,10 @@ export default function TableTennisGame({
   }
   async function chooseLocalDetailInsteadOfAutomatic(id:string){
     const scene=renderer.current,previous=autoSource.current,generation=epoch.current;
-    const current=()=>mounted.current&&generation===epoch.current&&renderer.current===scene&&pauseRef.current&&!room.current;
-    if(!scene||!previous||previous.scene!==scene||!automaticOpponent||autoSwitching||id!==DETAILED_TT_ID||!current()||dataSaverEnabled())return;
+    // The user can resume while the two sequential loads are in flight.
+    // Keep the appearance request alive until this particular AI match ends.
+    const current=()=>mounted.current&&generation===epoch.current&&renderer.current===scene&&modeRef.current==='ai'&&!room.current;
+    if(!pauseRef.current||!scene||!previous||previous.scene!==scene||!automaticOpponent||autoSwitching||!detailedOptions.some(c=>c.id===id)||!current()||dataSaverEnabled())return;
     setAutoSwitching(true);
     try{
       if(!await scene.rearmRetiredAutomaticOpponent(arena,character,'athlete-female',current)||!autoAiAdmission.current.retire(previous.owner,true))return;
@@ -286,6 +289,7 @@ export default function TableTennisGame({
       const scene=renderer.current;
       if(!inline&&launch?.mode==='ai'&&!launch.returns&&mode==='ai'&&character==='turi'&&scene?.canOfferDetailedLocalAppearance()&&!dataSaverEnabled()){
         active.current=false;
+        preparingLocalCourt.current=true;
         const current=()=>mounted.current&&generation===epoch.current&&renderer.current===scene&&!room.current;
         const previous=autoSource.current;
         let slotAvailable=!detailedAttempted;
@@ -325,6 +329,7 @@ export default function TableTennisGame({
     } catch (e) {
       setError((e as Error).message);
     } finally {
+      if(generation===epoch.current) preparingLocalCourt.current=false;
       if (mounted.current) setBusy(false);
     }
   }
@@ -338,6 +343,7 @@ export default function TableTennisGame({
     cancelGesture();
     epoch.current++;
     active.current = false;
+    preparingLocalCourt.current=false;
     lab.current = null;
     pauseRef.current = false;
     setPaused(false);
@@ -476,11 +482,14 @@ export default function TableTennisGame({
         )
           void saveCareer();
       }
-      renderer.current?.draw(
+      // Leave the previous frame in place under the pause sheet while GLBs
+      // are decoded. The match clock and online sync stay independent.
+      if (!preparingLocalCourt.current) renderer.current?.draw(
         frame.current,
         room.current?.seat ?? 0,
         active.current,
-        lab.current
+        lab.current,
+        pauseRef.current
       );
       if (t - ui > 100) {
         ui = t;
@@ -526,7 +535,7 @@ export default function TableTennisGame({
       ? 'athlete-male-gold'
       : 'athlete-female');
   const detailedReady = renderer.current?.canOfferDetailedLocalAppearance() === true;
-  const allowDetailedLocal = Boolean(detailedOptions.some(c=>c.id===actor0 || c.id===actor1) && detailedAttempted && (actor0===DETAILED_TT_ID || isDetailedTTId(actor1)) &&
+  const allowDetailedLocal = Boolean(detailedOptions.some(c=>c.id===actor0 || c.id===actor1) && detailedAttempted &&
     !room.current && modeRef.current === 'ai' && seat === 0 && view === 'match');
   useEffect(() => {
     if(automaticOpponent&&view==='match'&&!allowDetailedLocal){setDetailedOpponent('');setAutomaticOpponent('');}
@@ -802,7 +811,7 @@ export default function TableTennisGame({
               disabled={busy || !graphics}
               onClick={() => start()}
             >
-              PLAY VS AI <span>↗</span>
+              {busy && launch?.mode==='ai' ? <span role="status">Preparing court…</span> : <>PLAY VS AI <span>↗</span></>}
             </button>
             <div className="tt-two">
               <button
@@ -1112,7 +1121,7 @@ export default function TableTennisGame({
                       const id = e.target.value;
                       if(isDetailedTTId(id)) {
                         if(automaticOpponent){void chooseLocalDetailInsteadOfAutomatic(id);return;}
-                        if(id!==DETAILED_TT_ID || !detailedOptions.some(c=>c.id===id) || detailedAttempted || online || modeRef.current !== 'ai' ||
+                        if(!detailedOptions.some(c=>c.id===id) || detailedAttempted || online || modeRef.current !== 'ai' ||
                           !renderer.current?.canOfferDetailedLocalAppearance()) return;
                         setDetailedAttempted(true);
                         setCharacter(id);
@@ -1130,14 +1139,14 @@ export default function TableTennisGame({
                         }
                     }}
                   >
-                    {[...characterChoices, ...(modeRef.current === 'ai' ? detailedOptions.filter(c=>c.id===DETAILED_TT_ID&&(!detailedAttempted || c.id===character || !!automaticOpponent)) : [])].map((c) => (
+                    {[...characterChoices, ...(modeRef.current === 'ai' ? detailedOptions.filter(c=>!detailedAttempted || c.id===character || !!automaticOpponent) : [])].map((c) => (
                       <option key={c.id} value={c.id} disabled={isDetailedTTId(c.id) && (!detailedReady || autoSwitching)}>
                         {isDetailedTTId(c.id) ? c.name + (detailedReady ? ' · High detail (this match)' : ' · High detail unavailable') : c.name}
                       </option>
                     ))}
                   </select>
                 </label>
-                {modeRef.current === 'ai' && automaticRosterApplied && <p role="status">{automaticOpponent?`AI opponent: ${detailedOptions.find(option=>option.id===automaticOpponent)?.name || 'Randomly selected'} · this match`:'Standard AI opponent · one high-detail actor per court'}</p>}
+                {modeRef.current === 'ai' && automaticRosterApplied && <p role="status">{autoSwitching?'Loading player…':automaticOpponent?`AI opponent: ${detailedOptions.find(option=>option.id===automaticOpponent)?.name || 'Randomly selected'} · this match`:'Standard AI opponent · one high-detail actor per court'}</p>}
                 {modeRef.current === 'ai' && !automaticRosterApplied && (detailedOpponent || !detailedAttempted) && detailedOptions.length>0 && (
                   <label>
                     AI opponent
@@ -1155,6 +1164,7 @@ export default function TableTennisGame({
                   Arena
                   <select
                     aria-label="Arena"
+                    disabled={autoSwitching}
                     value={arena}
                     onChange={(e) => {
                       setArena(e.target.value);

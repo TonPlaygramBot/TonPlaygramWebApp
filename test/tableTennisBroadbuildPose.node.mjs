@@ -4,6 +4,8 @@ const {T,GLTFLoader,anim,eng,eq,SCENE_SCALE,DETAILED_TT_FIT,CASUAL_WOMAN_TT_FIT,
 globalThis.self=globalThis;globalThis.createImageBitmap=async()=>({width:1,height:1,close(){}});globalThis.ProgressEvent=class{};
 // The same measured contact and motion thresholds apply independently to every exact model.
 for(const [name,bytes,sha,fit] of [
+ ['neutral-detail-athletic-ac27945a.glb',7753584,'ac27945aef775747e676f5be47ccfac0c24298be88e58d91e1e8b6e692c445b6',DETAILED_TT_FIT],
+ ['neutral-detail-female-7540d6ed.glb',8044904,'7540d6edaeeaab70f3e263db8f7503d3c9a91a4001cf8782a0155567013d0a8a',CASUAL_WOMAN_TT_FIT],
  ['neutral-detail-broadbuild-195a4aac.glb',7567576,'195a4aac10ec159a8ecda7bb7855ae86f27ebcdc5de087e32c80e084dcb2dcf4',BROADBUILD_TT_FIT],
  ['neutral-detail-male-ab894360.glb',7974196,'ab894360132bf7eccfec4b2471242a8080cf91b14e0ec1bbcdbe542751061dc0',CASUAL_CITIZEN_TT_FIT]
 ]){
@@ -11,7 +13,20 @@ const b=fs.readFileSync(new URL('../webapp/public/assets/tirana-streets/populati
 const {scene:model}=await new GLTFLoader().parseAsync(b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength),'');
 const stage=new T.Group(), root=new T.Group(),paddle=eq.createTableTennisPaddle();stage.add(root,paddle);
 const box=new T.Box3().setFromObject(model),height=box.max.y-box.min.y;model.scale.multiplyScalar(SCENE_SCALE.playerHeight/height);model.position.y=-box.min.y*SCENE_SCALE.playerHeight/height;root.add(model);root.updateWorldMatrix(true,true);
-const rig=anim.bindHuman(model,true,fit,false,true);assert.ok(rig.left&&rig.right&&rig.grip&&rig.stance&&rig.detailedSoles);
+const female=fit===CASUAL_WOMAN_TT_FIT;
+const rig=anim.bindHuman(model,true,fit,female,!female);assert.ok(rig.left&&rig.right&&rig.grip&&rig.stance&&rig.detailedSoles);
+for(const {chain,points} of rig.detailedSoles){
+  const side=chain.hand.name.match(/Left|Right/)[0];
+  for(const {mesh,index} of points){
+    const {skinIndex,skinWeight}=mesh.geometry.attributes;
+    let owned=0;
+    for(let k=0;k<4;k++){
+      const bone=mesh.skeleton.bones[skinIndex.array[index*4+k]];
+      if(bone.name.includes(side)) owned+=skinWeight.array[index*4+k];
+    }
+    assert.ok(owned>.5, name+' sole belongs to '+side+' ankle');
+  }
+}
 const v=new T.Vector3(),cp=new T.Vector3(),normal=new T.Vector3(),tmp=new T.Vector3();
 const meshes=[],right=[],left=[],shirts=[],names=['Thumb','Index','Middle','Ring','Pinky'],pads=Object.fromEntries(names.map(d=>[d,[]])),groups=Object.fromEntries(names.map(d=>[d,[]])),palm=[];
 const handRig={rightHand:rig.bones.rightHand};for(const d of names){let bone=rig.bones.rightHand.children.find(b=>b.isBone&&b.name.toLowerCase().includes(d.toLowerCase()));handRig['right'+d]=[];while(bone?.isBone&&handRig['right'+d].length<3){handRig['right'+d].push(bone);bone=bone.children.find(b=>b.isBone);}}
@@ -43,7 +58,15 @@ const pose=anim.humanPose(s,seat,yaw);anim.applyHumanPose(rig,pose,stage,root,pa
 out.actions.add(pose.action);out.phases.add(s.phase);
 const wrist=root.worldToLocal(rig.bones.leftHand.getWorldPosition(new T.Vector3()));if(previous)out.maxLeftWristJump=Math.max(out.maxLeftWristJump,wrist.distanceTo(previous)*1000);previous=wrist;
 for(const sole of rig.detailedSoles)for(const {mesh,index} of sole.points){mesh.getVertexPosition(index,v).applyMatrix4(mesh.matrixWorld);out.soleMin=Math.min(out.soleMin,v.y*1000);}
-if(i%30===0){for(const r of left)out.leftPen=Math.max(out.leftPen,-fast(pos(r))*1000);for(const d of names){let near=0,pen=0,gap=Infinity;for(const r of groups[d])pen=Math.max(pen,-paddleDistance(pos(r))*1000);for(const r of pads[d]){const v=Math.abs(paddleDistance(pos(r)))*1000;gap=Math.min(gap,v);if(v<4)near++;}out.pads[d].minNear=Math.min(out.pads[d].minNear,near);out.pads[d].maxPen=Math.max(out.pads[d].maxPen,pen);out.pads[d].minGap=Math.min(out.pads[d].minGap,gap);}let near=Infinity;for(const r of right){const d=paddleDistance(pos(r));out.maxRightPen=Math.max(out.maxRightPen,-d*1000);near=Math.min(near,Math.abs(d)*1000);}out.minRacketGap=Math.min(out.minRacketGap,near);
+if(i%30===0){
+const cache=new Map();
+function gripDistance([mesh,index]){
+  if(!cache.has(mesh))cache.set(mesh,new Map());
+  const points=cache.get(mesh);
+  if(!points.has(index))points.set(index,paddleDistance(pos([mesh,index])));
+  return points.get(index);
+}
+for(const r of left)out.leftPen=Math.max(out.leftPen,-fast(pos(r))*1000);for(const d of names){let near=0,pen=0,gap=Infinity;for(const r of groups[d])pen=Math.max(pen,-gripDistance(r)*1000);for(const r of pads[d]){const v=Math.abs(gripDistance(r))*1000;gap=Math.min(gap,v);if(v<4)near++;}out.pads[d].minNear=Math.min(out.pads[d].minNear,near);out.pads[d].maxPen=Math.max(out.pads[d].maxPen,pen);out.pads[d].minGap=Math.min(out.pads[d].minGap,gap);}let near=Infinity;for(const r of right){const d=gripDistance(r);out.maxRightPen=Math.max(out.maxRightPen,-d*1000);near=Math.min(near,Math.abs(d)*1000);}out.minRacketGap=Math.min(out.minRacketGap,near);
 for(const m of meshes)for(let j=0;j<m.geometry.attributes.position.count;j++){m.getVertexPosition(j,v).applyMatrix4(m.matrixWorld);assert.ok(Number.isFinite(v.x)&&Number.isFinite(v.y)&&Number.isFinite(v.z));out.finite++;}}
 if(s.phase==='serve'&&s.score.server===seat){const ball=stage.localToWorld(new T.Vector3(s.ball.x,s.ball.y,s.ball.z));let gap=Infinity;
 for(const m of shirts){const pts=[];for(let j=0;j<m.geometry.attributes.position.count;j++)pts.push(m.getVertexPosition(j,new T.Vector3()).applyMatrix4(m.matrixWorld));const idx=m.geometry.index,list=[];for(let j=0;j<idx.count;j+=3){let t=new T.Triangle(...[0,1,2].map(k=>pts[idx.getX(j+k)]));if(t.getArea()>1e-10)list.push(t);}gap=Math.min(gap,nearest(ball,list)*1000);}

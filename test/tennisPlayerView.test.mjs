@@ -92,7 +92,8 @@ test('short-wide Close is closer while player, service box and baseline remain r
         const camera = new THREE.PerspectiveCamera(64, aspect, 0.1, 160);
         playerCamera(camera, seat, player, 10, 'close');
         assert.equal(camera.fov, 56);
-        assert.ok(Math.abs(Math.abs(camera.position.z - player.z) - 5.75) < 1e-9);
+        // #26981 shortened the compact follow boom from 5.50 m by 0.65 m.
+        assert.ok(Math.abs(Math.abs(camera.position.z - player.z) - 4.85) < 1e-9);
         for (const point of [
           [x, 0, player.z], [x, 1.87, player.z], [0, 0, sign * 11.885],
           [-4.115, 0, -sign * 11.885], [4.115, 0, -sign * 11.885],

@@ -598,7 +598,7 @@ export class TennisRenderer {
     }
     let rig:ReturnType<typeof bindTuriAthlete>;
     try{
-      if(target==='opponent'&&id===CASUAL_WOMAN_TENNIS_ID&&!correctCasualWomanDepth(model))throw Error('Detailed opponent material receipt mismatch');
+      if(id===CASUAL_WOMAN_TENNIS_ID&&!correctCasualWomanDepth(model))throw Error('Detailed player material receipt mismatch');
       rig=bindTuriAthlete(model,profile.fit,mapped);
       if(!rig.grip||!rig.boots||!rig.soles?.l.length||!rig.soles?.r.length)throw Error('Detailed tennis pose unavailable');
     }catch{

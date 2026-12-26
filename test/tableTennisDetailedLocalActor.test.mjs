@@ -89,15 +89,26 @@ test('detail selector checks renderer before consuming the one appearance attemp
   const choiceStart=g.indexOf('if(isDetailedTTId(id)) {');
   const choiceEnd=g.indexOf('setCharacter(id);\n                      if (!inline)',choiceStart);
   assert.ok(choiceStart>=0&&choiceEnd>choiceStart);
-  const choose=new Function('automaticOpponent','id','DETAILED_TT_ID','isDetailedTTId','detailedOptions','detailedAttempted','online','modeRef','renderer','setDetailedAttempted','setCharacter',g.slice(choiceStart,choiceEnd));
+  const choose=new Function('automaticOpponent','id','isDetailedTTId','detailedOptions','detailedAttempted','online','modeRef','renderer','setDetailedAttempted','setCharacter',g.slice(choiceStart,choiceEnd));
   let attempts=0,choices=0;
-  const run=(view,attempted=false,online=false,mode='ai',option=[{id:DETAILED_TT_ID},{id:CASUAL_WOMAN_TT_ID}],id=DETAILED_TT_ID)=>choose(false,id,DETAILED_TT_ID,isDetailedTTId,option,attempted,online,{current:mode},{current:view},()=>attempts++,()=>choices++);
+  const run=(view,attempted=false,online=false,mode='ai',option=[{id:DETAILED_TT_ID},{id:CASUAL_WOMAN_TT_ID}],id=DETAILED_TT_ID)=>choose(false,id,isDetailedTTId,option,attempted,online,{current:mode},{current:view},()=>attempts++,()=>choices++);
   run(null);assert.equal(attempts,0);
   host.renderer=new SoftwareRenderer();run(host);assert.equal(attempts,0);
   host.renderer=new WebGLRenderer();saver=true;run(host);assert.equal(attempts,0);
   saver=false;run(host,true);run(host,false,true);run(host,false,false,'career');run(host,false,false,'ai',[]);assert.equal(attempts,0);assert.equal(choices,0);
   run(host);assert.equal(attempts,1);assert.equal(choices,1);
-  run(host,true);assert.equal(attempts,1);assert.equal(choices,1);run(host,false,false,'ai',[{id:CASUAL_WOMAN_TT_ID}],CASUAL_WOMAN_TT_ID);run(host,false,false,'ai',[{id:BROADBUILD_TT_ID}],BROADBUILD_TT_ID);run(host,false,false,'ai',[{id:CASUAL_CITIZEN_TT_ID}],CASUAL_CITIZEN_TT_ID);assert.equal(attempts,1);assert.equal(choices,1);
+  run(host,true);assert.equal(attempts,1);assert.equal(choices,1);
+  for(const id of [CASUAL_WOMAN_TT_ID,BROADBUILD_TT_ID,CASUAL_CITIZEN_TT_ID]){
+    const before=attempts;
+    run(host,false,true,'ai',[{id}],id);
+    run(host,true,false,'ai',[{id}],id);
+    run(host,false,false,'career',[{id}],id);
+    run(host,false,false,'ai',[],id);
+    assert.equal(attempts,before);assert.equal(choices,before);
+    run(host,false,false,'ai',[{id}],id);
+    assert.equal(attempts,before+1);assert.equal(choices,before+1);
+  }
+  assert.match(g,/detailedOptions\.filter\(c=>!detailedAttempted \|\| c\.id===character \|\| !!automaticOpponent\)/);
   assert.match(g,/const detailedReady = renderer\.current\?\.canOfferDetailedLocalAppearance\(\) === true/);
   assert.match(g,/disabled=\{isDetailedTTId\(c\.id\) && \(!detailedReady \|\| autoSwitching\)\}/);
   assert.match(g,/' · High detail unavailable'/);
@@ -112,7 +123,7 @@ test('detail selector checks renderer before consuming the one appearance attemp
   assert.equal(attemptsOpponent,0);op(DETAILED_TT_ID);assert.equal(restored,DETAILED_TT_ID);op('default',true);assert.equal(restored,'');
   op(CASUAL_WOMAN_TT_ID);assert.equal(restored,CASUAL_WOMAN_TT_ID);op(BROADBUILD_TT_ID);assert.equal(restored,BROADBUILD_TT_ID);op(CASUAL_CITIZEN_TT_ID);assert.equal(restored,CASUAL_CITIZEN_TT_ID);assert.equal(attemptsOpponent,4);
   assert.match(g,/detailedOptions\.map\(c=><option key=\{c\.id\}/);
-  assert.match(r,/characters\[0\]===DETAILED_TT_ID \? 0 : isDetailedTTId\(characters\[1\]\) \? 1 : -1/);
+  assert.match(r,/isDetailedTTId\(characters\[0\]\) \? 0 : isDetailedTTId\(characters\[1\]\) \? 1 : -1/);
   assert.match(r,/const wanted = detailedLocal && detailedSeat >= 0 && this\.canOfferDetailedLocalAppearance\(\)/);
   assert.match(r,/if \(!wanted && this\.detailedWanted\) this\.detailedLoader\?\.cancel\(\)/);
   assert.match(r,/if \(detailedSeat >= 0 && detailedLocal && !wanted\) onDetailedUnavailable\?\.\(\)/);

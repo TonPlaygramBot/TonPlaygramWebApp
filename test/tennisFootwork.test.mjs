@@ -10,11 +10,11 @@ import { beginSwipe, readSwipe, sampleSwipe } from '../shared/tennis/swipe.js';
 
 const dir = new URL('../webapp/src/games/tennis/', import.meta.url);
 const bundled = await build({
-  stdin: { contents: "export * from './footwork'; export {FootworkPad} from './FootworkPad'; export {nextSwingId} from './courtRead';",
+  stdin: { contents: "export * from './footwork'; export * from './automaticStroke'; export {FootworkPad} from './FootworkPad'; export {nextSwingId} from './courtRead';",
     resolveDir: fileURLToPath(dir) },
   platform: 'node', bundle: true, format: 'esm', write: false, define: { 'process.env.NODE_ENV': '"production"' }
 });
-const { Footwork, FootworkPad, runLocation, runTarget, nextSwingId, canRun } =
+const { automaticStroke, automaticSwipe, forwardSliceDirection, Footwork, FootworkPad, runLocation, runTarget, nextSwingId, canRun } =
   await import('data:text/javascript;base64,' + Buffer.from(bundled.outputFiles[0].text).toString('base64'));
 const jsx = readFileSync(new URL('Game.tsx', dir), 'utf8');
 const ref = current => ({ current });
@@ -28,8 +28,7 @@ function fragment(first, after) {
 // Execute the real stroke callbacks alongside the left-thumb control.
 const callbacks = ts.transpileModule(
   fragment('  const clearStroke = () =>', '  const clearTouch = () =>') +
-  fragment('  const release = (power:', '  const chooseShot =') +
-  fragment('  const move = (e:', '  const openRoom =') +
+  fragment('  const release = (power:', '  const openRoom =') +
   fragment('  const finishCourtTouch =', '  useEffect(') +
   '\nglobalThis.fire = finishCourtTouch; globalThis.strokeMove = move; globalThis.abort = cancelCourtTouch;',
   { compilerOptions: { target: ts.ScriptTarget.ES2022 } }
@@ -46,13 +45,14 @@ function rig(seat, width = 390) {
   const pad = FootworkPad({ state, frame, input, control, seat, enabled: true, hints: true }).props;
   const rect = { left: 14, top: 590, width: (width - 38) / 2.15, height: 120 };
   const currentTarget = {
-    getBoundingClientRect: () => rect, setPointerCapture() {}, hasPointerCapture: () => false
+    clientWidth: width, clientHeight: 650, getBoundingClientRect: () => rect, setPointerCapture() {}, hasPointerCapture: () => false
   };
   const event = (u, v, pointerId = 7) => ({
     pointerId, button: 0, clientX: rect.left + rect.width * u, clientY: rect.top + rect.height * v,
     timeStamp: 90, nativeEvent: {}, currentTarget, preventDefault() {}
   });
   const context = { input, frame, own: seat, side, nextSwingId, nextSwing: ref(0),
+    automaticStroke, automaticSwipe, forwardSliceDirection, gestureViewport:ref({width,height:650}),
     precision: ref(null), charging: ref(true), canHit: () => true, touches: ref(new Set([8])),
     pointer: ref(8), gesture: ref(beginSwipe(170, 490, 0, width)),
     sampleSwipe, readSwipe, setCharge() {}, setAim() {}, unlock() {},

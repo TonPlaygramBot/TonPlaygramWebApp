@@ -9,7 +9,18 @@ import TableTennisGame from './Game';
 const display = vi.hoisted(() => ({ state:null }));
 vi.mock('./render', () => ({ TableTennisRenderer:class {
   draw(state) { display.state = state; }
-  appearance() {} cheer() {} dispose() {}
+  canOfferDetailedLocalAppearance() { return true; }
+  automaticOpponentReady() { return true; }
+  appearance(arena, seats, detailed) { display.seats = seats; display.detailed = detailed; }
+  hasMountedDetailedOpponent(id) { return this.hasMountedDetailedSeat(1, id); }
+  hasMountedDetailedSeat(seat, id) { return display.detailed && display.seats[seat] === id; }
+  async rearmRetiredAutomaticOpponent(arena, local, opponent, current) {
+    await display.release;
+    if (!current()) return false;
+    this.appearance(arena, [local, opponent], false);
+    return true;
+  }
+  cheer() {} dispose() {}
   tapPoint() { return { x: 0.25, z: 0.6 }; }
   shotDirection() { return null; }
 } }));
@@ -90,6 +101,30 @@ it('reports a partial game on retirement without awarding it as a win',async()=>
   expect(host.querySelectorAll('[data-won="true"]')).toHaveLength(1);
   expect(matchTotals(state).totals).toEqual([11,7]);
   expect(state.score.history).toEqual([[11,0]]);
+});
+
+it.each(['female', 'broadbuild', 'male'])('hands the one detailed seat to %s across resume without saving it', async profile => {
+  const id = 'neutral-detail-' + profile + '-v1';
+  const saved = localStorage.getItem('tableTennisSelectedHumanCharacter');
+  await render(<TableTennisGame launch={{mode:'ai',format:'quick'}} services={{}}/>);
+  await frame(220);
+  expect(display.seats).toEqual(['turi', expect.stringMatching(/^neutral-detail-/)]);
+  await act(async () => host.querySelector('.tt-match-menu').click());
+  const players = host.querySelector('[aria-label="Human player"]');
+  expect([...players.options].filter(o => o.value.startsWith('neutral-detail-'))).toHaveLength(4);
+  let finish;
+  display.release = new Promise(resolve => { finish = resolve; });
+  await act(async () => {
+    players.value = id;
+    players.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  expect(players.disabled).toBe(true);
+  await act(async () => button('RESUME').click());
+  await act(async () => { finish(); });
+  await frame(440);
+  expect(display.seats).toEqual([id, 'athlete-female']);
+  expect(display.detailed).toBe(true);
+  expect(localStorage.getItem('tableTennisSelectedHumanCharacter')).toBe(saved);
 });
 
 it('offers explicit rematch and lobby controls after an exhibition',async()=>{

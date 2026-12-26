@@ -155,10 +155,13 @@ test('online seat assignment moves the decoded Turi rig, disposes the previous o
   for(const actor of actors)actor.root.add(actor.model);
   const local=actors[0].model, old=actors[1].model, originalRig=actors[0].rig;
   const loads=[];
-  const view={seat:0,actors,loadActorModel(actor,n){
+  const view={seat:0,actors,detailedEpoch:0,
+    clearDetailedLocalAppearance:TennisRenderer.prototype.clearDetailedLocalAppearance,
+    loadActorModel(actor,n){
     if(actor.asset!==athleteUrl(n,this.seat))loads.push(n);
   }};
   TennisRenderer.prototype.setLocalSeat.call(view,1);
+  assert.equal(view.detailedEpoch,1);
   assert.equal(actors[1].model,local);
   assert.equal(actors[1].rig,originalRig);
   assert.equal(actors[1].rig.contact,undefined);

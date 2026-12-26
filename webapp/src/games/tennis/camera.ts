@@ -69,7 +69,14 @@ export function playerCamera(
     camera.position.set(x, 3.4, z * sign);
     const focus = 4.5;
     const distance = Math.hypot(x, z + focus);
-    camera.lookAt(x * .26, 3.4 - distance * .275, -sign * focus);
+    // In portrait at the net, keep the far player's outside arm in frame
+    // on a wide chase. Use the smoothed follow position so the lens and
+    // touch projection stay continuous through the turn.
+    const sideline = THREE.MathUtils.smoothstep(Math.abs(x), 3.2, 5.2);
+    const nearNet = 1 - THREE.MathUtils.smoothstep(z, 12.75, 16.5);
+    const portrait = 1 - THREE.MathUtils.smoothstep(camera.aspect, .75, 1);
+    const aimX = x * (.26 - .08 * sideline * nearNet * portrait);
+    camera.lookAt(aimX, 3.4 - distance * .275, -sign * focus);
   }
   if (camera.fov !== fov) {
     camera.fov = fov;
