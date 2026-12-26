@@ -24943,8 +24943,7 @@ const shotPowerRef = useRef(0);
         }
 
       // Fire (slider triggers on release)
-      // Only an already visible pair can ask for a short address. No model
-      // fetch, AI visit, training or online stroke ever waits for animation.
+      // Only a loaded pair in free local play can delay the stroke.
       const referencePlayers = freeLocalTable ? livePlayers : null;
       const isHumanReadyForShot = () => {
         const actors = referencePlayers?.players;
@@ -24969,11 +24968,16 @@ const shotPowerRef = useRef(0);
         const cancelled = disposed || !cue?.active || hudRef.current?.over ||
           shootingRef.current || replayPlaybackRef.current || cueStrokeStateRef.current ||
           pendingImpactRef.current || frameRef.current?.activePlayer !== request.seat ||
+          hudRef.current?.turn !== request.turn ||
           cue.pos.distanceTo(request.cuePosition) > BALL_R * 0.001 ||
           !allStopped(ballsRef.current?.length ? ballsRef.current : balls);
-        if (!cancelled && !isHumanReadyForShot() && performance.now() < request.deadline) return;
+        if (!cancelled && !isHumanReadyForShot()) {
+          referencePlayers?.extendAddress?.(request);
+          if (performance.now() < request.deadline) return;
+        }
         shotPreparationRef.current = null;
         if (cancelled) {
+          if (!disposed && request.turn === 1 && replayPlaybackRef.current) aiShoot.current();
           setShotPreparing(false, true);
           return;
         }
@@ -24986,6 +24990,11 @@ const shotPowerRef = useRef(0);
         setShotPreparing(false, accepted === false);
       };
       const fire = (committedPowerOverride = null, prepared = false) => {
+        // The replay can also start between scheduling the AI and release.
+        if (committedPowerOverride === null && hudRef.current?.turn === 1 && replayPlaybackRef.current) {
+          aiShoot.current();
+          return false;
+        }
         if (shotPreparationRef.current) return false;
         const clampedPower = resolvePoolRoyalReleasePower({
           busy: Boolean(shootingRef.current || cueStrokeStateRef.current || pendingImpactRef.current),
@@ -25013,10 +25022,10 @@ const shotPowerRef = useRef(0);
         const aimDir = aimDirRef.current.clone();
         if (aimDir.lengthSq() < 1e-6) aimDir.set(0, 1);
         else aimDir.normalize();
-        if (!prepared && committedPowerOverride !== null && currentHud?.turn === 0 &&
-          !currentHud.inHand && !isHumanReadyForShot()) {
+        if (!prepared && (committedPowerOverride !== null || currentHud?.turn === 1) &&
+          (!currentHud.inHand || cueBallPlacedFromHandRef.current) && !isHumanReadyForShot()) {
           shotPreparationRef.current = {
-            power: clampedPower, aim: aimDir.clone(), spin: { ...spinRequestRef.current },
+            turn: currentHud.turn, power: clampedPower, aim: aimDir.clone(), spin: { ...spinRequestRef.current },
             seat: frameSnapshot.activePlayer, cuePosition: cue.pos.clone(),
             deadline: performance.now() + 650
           };
@@ -27385,14 +27394,17 @@ const shotPowerRef = useRef(0);
         };
 
         aiShoot.current = () => {
-          if (!aiOpponentEnabled || frameRef.current?.meta?.state?.pushOutPending) return;
+          if (disposed || !aiOpponentEnabled || hudRef.current?.turn !== 1 || hudRef.current?.over ||
+              frameRef.current?.meta?.state?.pushOutPending) return;
           if (aiRetryTimeoutRef.current) {
             clearTimeout(aiRetryTimeoutRef.current);
             aiRetryTimeoutRef.current = null;
           }
           const ballsList =
             ballsRef.current?.length > 0 ? ballsRef.current : balls;
-          if (!allStopped(ballsList)) {
+          // Replay frames can be stationary. They are not the live layout
+          // and the cue belongs to playback until postState is restored.
+          if (replayPlaybackRef.current || !allStopped(ballsList)) {
             aiRetryTimeoutRef.current = window.setTimeout(() => {
               aiRetryTimeoutRef.current = null;
               aiShoot.current();
@@ -27573,6 +27585,7 @@ const shotPowerRef = useRef(0);
               const remaining = Math.max(0, shotDelay - dropDelay);
               aiShotTimeoutRef.current = window.setTimeout(() => {
                 aiShotTimeoutRef.current = null;
+                if (disposed || hudRef.current?.turn !== 1 || hudRef.current?.over || shootingRef.current) return;
                 // Start from the same suggested line flow as user aim-assist,
                 // then finish on the AI-adjusted final pot line.
                 if (previewAimDir.lengthSq() > 1e-6) {
@@ -28539,6 +28552,11 @@ const shotPowerRef = useRef(0);
               }
             }
           }
+        }
+        const address = shotPreparationRef.current;
+        if (address) {
+          aimDir.copy(address.aim);
+          spinRequestRef.current = { ...address.spin };
         }
         const isSettledCue = !shooting && !cueAnimating && cue?.active && allStopped(balls) && isPlayerTurn;
         // The slider animates back to zero immediately after release. Keep
@@ -30572,7 +30590,7 @@ const shotPowerRef = useRef(0);
         });
       };
       const cancelAddress = () => {
-        if (!shotPreparationRef.current) return;
+        if (!shotPreparationRef.current || (shotPreparationRef.current.turn === 1 && !disposed)) return;
         shotPreparationRef.current = null;
         setShotPreparing(false, true);
       };

@@ -37,7 +37,8 @@ function harness({ players = { readyToShoot: false, players: [
   const objectBall = { id: 'ball_1', active: true, pos: new THREE.Vector2(5, 6), vel: new THREE.Vector2() };
   const balls = [cue, objectBall];
   const scope = {
-    THREE, referencePlayers: players, disposed, cue, balls,
+    aiShoot: { current: () => scope.retries++ }, retries: 0,
+    THREE, referencePlayers: players, disposed, cue, balls, inHandDrag: { active: false },
     BALL_R: 1, MIN_SHOT_POWER_TO_FIRE: 0.02, resolvePoolRoyalReleasePower,
     ballsRef: { current: balls },
     frameRef: { current: { activePlayer: 'A', meta: { state: {} } } },
@@ -70,7 +71,7 @@ function harness({ players = { readyToShoot: false, players: [
   const prepare = (power = 0.74) => {
     scope.shotPreparationRef.current = {
       power, aim: new THREE.Vector2(0.6, 0.8), spin: { x: 0.2, y: -0.4 },
-      seat: 'A', cuePosition: cue.pos.clone()
+      seat: 'A', turn: 0, cuePosition: cue.pos.clone()
     };
     return scope.shotPreparationRef.current;
   };
@@ -182,6 +183,7 @@ test('prepared shot waits, restores captured controls and fires exactly once whe
 
 for (const [reason, invalidate] of [
   ['turn changed', game => { game.scope.frameRef.current.activePlayer = 'B'; }],
+  ['HUD ownership changed', game => { game.scope.hudRef.current.turn = 1; }],
   ['cue position changed', game => { game.scope.cue.pos.x += 0.01; }],
   ['another ball started moving', game => { game.objectBall.vel.x = 0.1; }],
   ['another shot started', game => { game.scope.shootingRef.current = true; }],
@@ -249,4 +251,35 @@ test('a stalled stance cannot postpone a confirmed local shot indefinitely', () 
   assert.equal(game.fireCalls.length, 1);
   assert.equal(game.fireCalls[0].power, 0.6);
   assert.equal(game.scope.shotPreparationRef.current, null);
+});
+
+for (const turn of [0, 1]) test(`placed cue and a long approach wait for seat ${turn} without losing the release`, () => {
+  const game = harness();
+  const { scope } = game;
+  scope.hudRef.current = { turn, inHand: turn === 0 };
+  scope.frameRef.current.activePlayer = turn ? 'B' : 'A';
+  scope.referencePlayers.extendAddress = request => { request.deadline = performance.now() + 650; };
+  scope.powerRef.current = .5;
+  assert.equal(game.request(turn ? null : .5), true);
+  scope.shotPreparationRef.current.deadline = 0;
+  game.process();
+  assert.equal(game.fireCalls.length, 0);
+  game.ready();
+  game.process();
+  game.process();
+  assert.equal(game.fireCalls.length, 1);
+  assert.equal(game.fireCalls[0].power, .5);
+});
+
+test('a replay during an AI walk requests a fresh visit instead of losing the turn', () => {
+  const game = harness();
+  const { scope } = game;
+  scope.hudRef.current.turn = 1;
+  scope.frameRef.current.activePlayer = 'B';
+  assert.equal(game.request(null), true);
+  scope.replayPlaybackRef.current = {};
+  game.process();
+  game.process();
+  assert.equal(scope.retries, 1);
+  assert.equal(game.fireCalls.length, 0);
 });

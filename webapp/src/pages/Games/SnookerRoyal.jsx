@@ -20752,8 +20752,45 @@ const shotPowerRef = useRef(0);
         applyLegalSpin(solveCue(aimDirRef.current, requested, powerRef.current ?? 0, resolveUserCueLift()));
       };
 
+      // Hold a committed local shot while the visible shooter walks to it.
+      // No asset download, remote match or replay ever waits on the rig.
+      let pendingAddress = null;
+      const needsAddress = seat => humanPlayers.enabled.current &&
+        livePlayers.players?.length === 2 && !(livePlayers.readyToShoot &&
+          livePlayers.players.some(player => player.seat === seat && player.state === 'dragging'));
+      const processAddress = () => {
+        const request = pendingAddress;
+        if (!request) return;
+        const hud = hudRef.current;
+        const cancelled = disposed || !cue?.active || hud?.over || hud?.inHand ||
+          hud?.turn !== request.turn || frameRef.current?.activePlayer !== request.seat ||
+          cue.pos.distanceTo(request.position) > BALL_R * .001 || replayPlaybackRef.current ||
+          shootingRef.current || cueAnimating || shotImpactPending || !allStopped(balls);
+        if (!cancelled) {
+          aimDirRef.current.copy(request.aim);
+          spinRequestRef.current = { ...request.spin };
+          powerRef.current = request.power;
+          if (needsAddress(request.seat)) {
+            livePlayers.extendAddress(request);
+            if (performance.now() < request.deadline) return;
+          }
+        }
+        pendingAddress = null;
+        if (cancelled || !fire(request.power, true)) {
+          powerRef.current = 0;
+          if (!disposed && request.turn === 1 && replayPlaybackRef.current) aiShoot.current();
+          else if (!disposed && !hud?.over && !shootingRef.current) setTurnCycle(value => value + 1);
+        }
+        if (!disposed) applySliderLock();
+      };
       // Fire (slider triggers on release)
-      const fire = (committedPowerOverride = null) => {
+      const fire = (committedPowerOverride = null, prepared = false) => {
+        // The replay can also start between scheduling the AI and release.
+        if (committedPowerOverride === null && hudRef.current?.turn === 1 && replayPlaybackRef.current) {
+          aiShoot.current();
+          return false;
+        }
+        if (pendingAddress) return false;
         if (table.userData.uploadedTable && table.userData.loadState !== 'ready') return false;
         // The slider resets as soon as the release is committed. Capture the
         // released value instead of relying on powerRef, which can already be
@@ -20766,7 +20803,7 @@ const shotPowerRef = useRef(0);
         });
         if (clampedPower === null || clampedPower <= 0) return false;
         const currentHud = hudRef.current;
-        if (Number.isFinite(committedPowerOverride) && currentHud?.turn !== 0) return false;
+        if (!prepared && Number.isFinite(committedPowerOverride) && currentHud?.turn !== 0) return false;
         const frameSnapshot = frameRef.current ?? frameState;
         if (
           frameSnapshot?.meta?.decidingBlackChoice ||
@@ -20780,6 +20817,16 @@ const shotPowerRef = useRef(0);
         const clearedShot = solveCue(aimDirRef.current, spinRequestRef.current, clampedPower, resolveUserCueLift());
         applyLegalSpin(clearedShot);
         if (clearedShot.blocked) return false;
+        if (!prepared && needsAddress(frameSnapshot.activePlayer)) {
+          pendingAddress = {
+            seat: frameSnapshot.activePlayer, turn: currentHud.turn, position: cue.pos.clone(),
+            power: clampedPower, aim: aimDirRef.current.clone(), spin: { ...spinRequestRef.current },
+            deadline: performance.now() + 650
+          };
+          clearInterval(timerRef.current);
+          sliderInstanceRef.current?.lock();
+          return true;
+        }
         if (aiOpponentEnabled && currentHud?.turn === 1) {
           aiTurnShotCountRef.current += 1;
         }
@@ -22885,7 +22932,9 @@ const shotPowerRef = useRef(0);
           }
           const ballsList =
             ballsRef.current?.length > 0 ? ballsRef.current : balls;
-          if (!allStopped(ballsList)) {
+          // Replay frames can be stationary. They are not the live layout
+          // and the cue belongs to playback until postState is restored.
+          if (replayPlaybackRef.current || !allStopped(ballsList)) {
             aiRetryTimeoutRef.current = window.setTimeout(() => {
               aiRetryTimeoutRef.current = null;
               aiShoot.current();
@@ -23612,6 +23661,7 @@ const shotPowerRef = useRef(0);
   const step = (now) => {
     if (disposed) return;
     try {
+      if (pendingAddress) processAddress();
       const playback = replayPlaybackRef.current;
         if (playback) {
           physicalGuideMemo.clear();
@@ -23764,6 +23814,7 @@ const shotPowerRef = useRef(0);
           aimDir.lerp(tmpAim, timeAdjustedAimLerp);
           if (aimDir.lengthSq() > 1e-8) aimDir.normalize();
         }
+        if (pendingAddress) aimDir.copy(pendingAddress.aim);
         const liftStrength = normalizeCueLift(resolveUserCueLift());
         const newCollisions = new Set();
         let shouldSlowAim = false;
@@ -25152,6 +25203,7 @@ const shotPowerRef = useRef(0);
                 placing: inHandPlacementModeRef.current,
                 hidden: Boolean(cueGalleryStateRef.current?.active || replayPlaybackRef.current || hudRef.current?.over)
               });
+              if (livePlayers.atTable === false) cueReach.suspend();
               if (sightlineCamera) {
                 // Match the displayed lens for touch picking without changing
                 // the user's orbit preference or the AI rail broadcast.
@@ -25251,9 +25303,21 @@ const shotPowerRef = useRef(0);
           entry.camera.updateProjectionMatrix();
         });
       };
+      const cancelAddress = () => {
+        if (!pendingAddress || pendingAddress.turn !== 0) return;
+        pendingAddress = null;
+        powerRef.current = 0;
+        applySliderLock();
+        setTurnCycle(value => value + 1);
+      };
       window.addEventListener('resize', onResize);
+      window.addEventListener('blur', cancelAddress);
+      document.addEventListener('visibilitychange', cancelAddress);
 
       return () => {
+        window.removeEventListener('blur', cancelAddress);
+        document.removeEventListener('visibilitychange', cancelAddress);
+        pendingAddress = null;
         disposed = true;
         disposeTable?.();
         arena.dispose();
