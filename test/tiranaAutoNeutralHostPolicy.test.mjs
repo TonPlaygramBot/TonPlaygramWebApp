@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {AutoNeutralHostPolicy} from '../webapp/src/games/tiranastreets-november/street-career/autoNeutralHostPolicy.mjs';
+import {GameplayFrameStats} from '../webapp/src/games/tiranastreets-november/street-career/gameplayFrameStats.mjs';
+const base={setting:'auto',effective:'balanced',targetFps:60,memory:8,cores:6,saveData:false,pair:false,contextReady:true,resolution:1,preference:null,solo:true,active:true,visible:true};
+const good={fps:60,p95:17,longestMs:21,samples:120},bad={fps:26,p95:44,longestMs:70,samples:52};
+const sample=(p,i,at,s=good)=>p.update(i,{at,sample:s},at);
+function ready(p,i=base,start=0){for(let n=0;n<9;n++)sample(p,i,start+n*500);return sample(p,i,start+4000);}
+test('one complete window only counted once, 9 distinct reports required',()=>{const p=new AutoNeutralHostPolicy;for(let i=0;i<300;i++)assert.equal(sample(p,base,0),'waiting');for(let i=1;i<8;i++)assert.equal(sample(p,base,i*500),'waiting');assert.equal(sample(p,base,4000),'admitted');});
+test('ordinary budget may not raise quality, saver or profile choice',()=>{for(const patch of [{effective:'battery'},{effective:'high'},{memory:4},{cores:4},{targetFps:30},{pair:true},{saveData:true},{resolution:.8},{preference:'other'}])assert.equal(ready(new AutoNeutralHostPolicy,{...base,...patch}),'waiting');});
+test('pause suspends then fresh sustained window; two complete bad reports retire',()=>{const p=new AutoNeutralHostPolicy;assert.equal(ready(p),'admitted');assert.equal(sample(p,{...base,active:false},4500),'suspended');assert.equal(sample(p,base,5000),'suspended');for(let i=1;i<8;i++)assert.equal(sample(p,base,5000+i*500),'suspended');assert.equal(sample(p,base,9000),'admitted');assert.equal(sample(p,base,9500,bad),'admitted');assert.equal(sample(p,base,10000,bad),'retired');assert.equal(sample(p,base,10500),'retired');});
+test('manual and foreground resets do not accrue prior timing',()=>{const p=new AutoNeutralHostPolicy;assert.equal(ready(p),'admitted');assert.equal(sample(p,{...base,setting:'high'},5000),'off');assert.equal(sample(p,base,5500),'suspended');assert.equal(sample(p,{...base,saveData:true},6000),'retired');});
+test('actual stat observer complete samples from simulated cadence only',()=>{const p=new AutoNeutralHostPolicy,s=new GameplayFrameStats;let last=null,current;for(let t=0;t<=6500;t+=1000/60){const result=s.record(t,true);if(result)last={at:t,sample:result};current=p.update(base,last,t);}assert.equal(current,'admitted');s.suspend();p.suspend();assert.equal(p.update(base,null,7000),'suspended');});
+test('inactive null lobby state does not retire, active non-solo does',()=>{const p=new AutoNeutralHostPolicy;assert.equal(ready(p),'admitted');assert.equal(sample(p,{...base,solo:false,active:false},4500),'suspended');assert.equal(sample(p,{...base,solo:false,active:true},5000),'retired');});

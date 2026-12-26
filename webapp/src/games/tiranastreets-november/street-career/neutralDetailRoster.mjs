@@ -784,7 +784,8 @@ export class NeutralDetailReservation{
   if(this.full||this.assigned!==null||this.profile===null||typeof id!=='string')return false;
   return this.seen.delete(id);
  }
- choose(n,baseAsset,manualHigh,sourceReady,seed){
+ choose(n,baseAsset,manualHigh,sourceReady,seed,reentryAllowed=true){
+  if(!reentryAllowed)return false;
   if(this.profile===null||!n||n.kind!=='civilian'||!/^tirana-citizen-[0-7]$/.test(baseAsset?.id??''))return false;
   if(this.assigned!==null)return this.assigned===n.id&&sourceReady===true&&neutralCivilianPose(n,Math.abs(n.speed||0));
   if(manualHigh!==true||sourceReady!==true||this.full||this.seen.has(n.id)||!neutralCivilianPose(n,Math.abs(n.speed||0))||![1,5].includes(seed%7))return false;

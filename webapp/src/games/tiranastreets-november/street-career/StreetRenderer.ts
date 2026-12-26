@@ -2,6 +2,7 @@ import {royaleWeatherForRound,withRoyaleWeather,type RoyaleWeatherCondition} fro
 import {isRoyaleCanopy,royaleParachuteCameraRadius} from '../battle-royale/royaleParachutePose.mjs';
 import type {RoyaleInsertionSample} from '../battle-royale/royaleInsertion.mjs';
 import {LANA_SKI_Y} from './lanaJetSki.mjs';
+import { AutoNeutralHostPolicy } from './autoNeutralHostPolicy.mjs';
 import { GameplayFrameStats } from './gameplayFrameStats.mjs';
 import {DispatchMarker} from './DispatchMarker';
 import {AliDemiPitchLayer} from './AliDemiPitchLayer';
@@ -179,8 +180,11 @@ export class StreetRenderer extends CityRenderer {
   simulation?: StreetSimulation;
   settings: StreetSettings = { ...DEFAULT_SETTINGS };
   private gameplayFrameStats = new GameplayFrameStats();
+  private autoNeutralStats=new GameplayFrameStats();
+  private autoNeutralPolicy=new AutoNeutralHostPolicy();
+  private autoNeutralReceipt:{at:number;sample:{fps:number;p95:number;longestMs:number;samples:number}}|null=null;
   observedFps = 0;
-  suspendGameplayTiming() { this.gameplayFrameStats.suspend(); }
+  suspendGameplayTiming() { this.gameplayFrameStats.suspend();this.autoNeutralStats.suspend();this.autoNeutralReceipt=null;this.autoNeutralPolicy.suspend(); }
   private lootAt = -Infinity;
   metrics = { p95: 0, drawCalls: 0, triangles: 0, geometries: 0, textures: 0 };
   readonly details: ReturnType<typeof attachEnhancements>;
@@ -483,6 +487,14 @@ export class StreetRenderer extends CityRenderer {
     // selecting it again for a force-only render list did duplicate sorting.
     const civilians:State['npcs']=[],forces:State['npcs']=[];
     if(state)for(const npc of state.npcs)(forceCharacterFor(npc)?forces:civilians).push(npc);
+    const autoNav=navigator as Navigator&{deviceMemory?:number;connection?:{saveData?:boolean}};
+    const autoActive=!!state&&!!p&&state.phase==='active'&&dt>0&&!lobby&&!replay&&!this.royaleInsertion;
+    const autoVisible=!document.hidden;
+    const autoContext=!this.renderer.getContext().isContextLost();
+    const autoObserve=this.qualitySetting==='auto'&&this.quality==='balanced'&&state?.mode==='solo'&&autoActive&&autoVisible&&autoContext&&this.targetFps>=60&&Number(autoNav.deviceMemory)>=8&&autoNav.hardwareConcurrency>=6&&!autoNav.connection?.saveData&&!this.humans.neutralAutoHasPair&&this.scene.userData.resolutionScale>=.99;
+    if(!autoObserve){this.autoNeutralStats.suspend();this.autoNeutralReceipt=null;}
+    const autoState=this.autoNeutralPolicy.update({setting:this.qualitySetting,effective:this.quality,solo:state?.mode==='solo',active:autoActive,visible:autoVisible,contextReady:autoContext,targetFps:this.targetFps,
+      resolution:this.scene.userData.resolutionScale,memory:autoNav.deviceMemory,cores:autoNav.hardwareConcurrency,saveData:autoNav.connection?.saveData,pair:this.humans.neutralAutoHasPair,preference:this.humans.neutralAutoIdentity},this.autoNeutralReceipt,performance.now());
     if (state && p)
       this.humans.update(
         civilians,
@@ -493,7 +505,7 @@ export class StreetRenderer extends CityRenderer {
         this.camera,
         state.mode==='solo'&&state.phase==='active'&&dt>0&&!lobby&&!replay&&this.qualitySetting==='high'&&this.quality==='high',
         state.mode==='solo',
-        this.qualitySetting==='high'&&this.quality==='high'
+        this.qualitySetting==='high'&&this.quality==='high',autoState
       );
     this.details.update(
       state?.elapsed || 0,
@@ -519,7 +531,10 @@ export class StreetRenderer extends CityRenderer {
     );
     // Wall time between completed active render calls includes stalls that the
     // clamped simulation step hides. Pause/lobby/hidden do not enter samples.
-    const sample = this.gameplayFrameStats.record(performance.now(),
+    const completedAt=performance.now();
+    const autoSample=this.autoNeutralStats.record(completedAt,autoObserve);
+    if(autoSample)this.autoNeutralReceipt={at:completedAt,sample:autoSample};
+    const sample = this.gameplayFrameStats.record(completedAt,
       !!state && dt > 0 && !lobby && !document.hidden && !this.renderer.getContext().isContextLost());
     if (sample) {
       this.observedFps = sample.fps;
