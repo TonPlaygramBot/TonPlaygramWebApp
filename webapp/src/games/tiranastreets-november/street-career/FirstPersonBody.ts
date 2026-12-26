@@ -621,11 +621,13 @@ export class FirstPersonBody {
         if(!this.dead&&this.actor===actor)this.turiJump=new TuriJumpPresentation(actor.group,bones,feet);
       }).catch(()=>{/* The existing procedural jump remains available. */});
     }
-    const landingFloor=plant && !firstPerson && unarmed && !b.guard && !b.aim && !b.resting &&
+    // Carry and aimed strafing use the same skinned feet as ordinary walking.
+    // The visible sole correction is separate from the unarmed landing dip.
+    const strideFloor=plant && !firstPerson && !b.guard && (!unarmed || !b.aim) && !b.resting &&
       crouchBlend<.001 && !p.arrest && replayImpactAge===undefined ? b.y : undefined;
-    const idleContact=landingFloor!==undefined && !moving && actor.idle?.enabled &&
+    const idleContact=strideFloor!==undefined && !moving && actor.idle?.enabled &&
       actor.idle.isScheduled() ? actor.idle.getEffectiveWeight() : 0;
-    this.turiJump?.update(useAuthoredJump,b.grounded,b.vy,dt,travelSpeed,landingFloor,idleContact,walkWeight>0);
+    this.turiJump?.update(useAuthoredJump,b.grounded,b.vy,dt,travelSpeed,strideFloor,idleContact,walkWeight>0,!unarmed);
     const traversal=royale&&!!this.turiLookImpact&&!car&&!craft&&!down&&!seated&&p.health>0&&(!!glide||b.interaction==='free')&&!b.action;
     const landing=this.royaleLanding.sample({enabled:traversal,time,dt,grounded:b.grounded,gliding:!!glide,landUntil:b.landUntil});
     const athletic=this.royaleAthletic.sample({enabled:traversal,time,grounded:b.grounded,
