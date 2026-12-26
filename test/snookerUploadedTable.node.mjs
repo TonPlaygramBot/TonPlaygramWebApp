@@ -283,6 +283,49 @@ test('Royal cloth follows the slate and cushions, keeps the baulk D and spots, a
   assert.equal(closed.length, 21);
 });
 
+test('Snooker shades the six actual noses and pocket lips without darkening open cloth', async t => {
+  mockImageData(t);
+  const table = await buildSnookerProfile(profile, decodeImage);
+  const bed = new THREE.MeshStandardMaterial();
+  const cloth = bindSnookerCloth(table.scene, mapping, bed, new THREE.MeshStandardMaterial(),
+    { textureSize: 128, bumpScaleMultiplier: 1 });
+  cloth.setFinish();
+  const mask = bed.aoMap;
+  const { data, width, height } = mask.image;
+  assert.equal(mask.channel, 2);
+  assert.equal(mask.format, THREE.RedFormat);
+  assert.ok(data.byteLength <= 128 * 1024);
+  const slate = table.scene.getObjectByName('Object_107');
+  const { position, uv2 } = slate.geometry.attributes;
+  const { field, cushionHeight, centerX, centerZ, scale } = mapping;
+  const density = width / (field.maxX - field.minX + 4 * cushionHeight);
+  for (let i = 0; i < position.count; i++) {
+    const p = new THREE.Vector3().fromBufferAttribute(position, i).applyMatrix4(slate.matrixWorld);
+    assert.ok(Math.abs((uv2.getX(i) - 0.5) * width - (centerX - p.x) * scale * density) < 1e-4);
+    assert.ok(Math.abs((uv2.getY(i) - 0.5) * height - (centerZ - p.z) * scale * density) < 1e-4);
+  }
+  const sample = ({ x, y }) => data[Math.floor(height / 2 + y * density) * width + Math.floor(width / 2 + x * density)];
+  const noses = mapping.segments.filter(({ start, end, normal }) =>
+    start.distanceTo(end) > radius * 10 && normal.dot(start) < 0);
+  assert.equal(noses.length, 6);
+  for (const { start, end, normal } of noses) {
+    const p = start.clone().lerp(end, 0.5);
+    const contact = sample(p);
+    const feather = sample(p.addScaledVector(normal, cushionHeight * 0.65));
+    assert.ok(contact < 125 && feather > contact && feather < 255);
+    assert.equal(sample(p.addScaledVector(normal, cushionHeight * 2)), 255);
+  }
+  for (const { lip } of mapping.pockets) assert.ok(sample(lip[Math.floor(lip.length / 2)]) < 195);
+  assert.equal(sample(new THREE.Vector2()), 255);
+  cloth.setFinish({ clothTextureKey: SNOOKER_ROYALE_CLOTH_VARIANTS[0].id });
+  assert.equal(bed.aoMap, mask);
+  let disposals = 0;
+  mask.addEventListener('dispose', () => { disposals++; });
+  cloth.dispose();
+  table.dispose();
+  assert.equal(disposals, 1);
+});
+
 test('all six unfolded Snooker cushion noses preserve the bed thread density on the profile and the GLB', async () => {
   const table = await buildSnookerProfile(profile, decodeImage);
   for (const scene of [table.scene, gltf.scene.clone(true)]) {
