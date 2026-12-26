@@ -6,7 +6,7 @@ const clamp = value => MathUtils.clamp(value,0,1);
 const smooth = t => clamp(t)**2*(3-2*clamp(t));
 const stable = samples.land.frames.at(-1);
 
-const TURI_BOOT_SUPPORT=Object.freeze([68678,68923,68947,69186,69187,69188,69202,69205,69365,69375,69413,69433,69602,69902,69978,70078,89842,89872,90160,90163,90164,90539,90568,90572,90592,90594,90783,90800,91153]);
+const TURI_BOOT_SUPPORT=Object.freeze([67264,67594,67916,68678,68923,68947,69186,69187,69188,69202,69205,69365,69375,69413,69433,69602,69603,69756,69874,69902,69957,69978,70078,89842,89872,90160,90163,90164,90539,90568,90572,90573,90592,90594,90783,90800,90802,91153,91490]);
 function canonicalBootMesh(root){
   let chosen;
   root.traverse(mesh=>{
@@ -96,12 +96,36 @@ export class TuriJumpPresentation {
         if(!ankleInverse||!toeInverse||toe.parent!==foot)continue;
         const neutral=new Quaternion().setFromRotationMatrix(ankleInverse).normalize()
           .multiply(new Quaternion().setFromRotationMatrix(toeInverse).normalize().invert());
-        this.toes.push({toe,neutral});
+        this.toes.push({side,foot,toe,neutral});
       }
     }
     this.lead=this.approach='right';
   }
-  rememberStride(){
+  // After IK the stride still carries the donor clip's ankle pitch. Limit
+  // its swing close to the ground using the canonical boot's lever length.
+  // Reorient the foot in world space, leaving the knee and ankle in place.
+  rollFeet(floor,speed){
+    const root=this.pose.root;
+    for(const {side,foot,toe,neutral} of this.toes){
+      const sole=this.pose.soles.get(side);
+      const above=foot.getWorldPosition(this.target).y-floor;
+      if(!sole||above>=.32)continue;
+      const level=root.getWorldQuaternion(this.rotation).multiply(sole);
+      const current=foot.getWorldQuaternion(this.parent);
+      const angle=current.angleTo(level);
+      // Calibrated on Hija in metres. The sole sits 15 cm below the
+      // ankle and the toe has about 15 cm of forward reach.
+      const limit=Math.max(0,above-.15)/.15;
+      const weight=smooth((speed-3.1)/1.2)*(1-smooth((above-.245)/.075));
+      if(angle>limit){
+        current.slerp(level,weight*(1-limit/angle));
+        foot.quaternion.multiplyQuaternions(foot.parent.getWorldQuaternion(this.rotation).invert(),current);
+      }
+      toe.quaternion.slerp(neutral,weight);
+    }
+  }
+  rememberStride(floor,speed){
+    if(Number.isFinite(floor)&&speed>3.1)this.rollFeet(floor,speed);
     for(const {joint,previous} of this.lastStep)previous.copy(joint.quaternion);
     this.approach=this.pose.leadingFoot();
   }
@@ -118,7 +142,7 @@ export class TuriJumpPresentation {
     const motion=this.clock.update(grounded,vy,dt,speed);
     if(this.goals.size!==2||this.lastStep.length!==6)return;
     if(!motion){
-      if(grounded)this.rememberStride();
+      if(grounded)this.rememberStride(standingY,speed);
       return;
     }
     if(!grounded&&motion.weight<1){
@@ -180,12 +204,16 @@ export class TuriJumpPresentation {
           this.bootMesh.getVertexPosition(i,this.bootPoint).applyMatrix4(this.bootMesh.matrixWorld);
           min=Math.min(min,this.bootPoint.y);
         }
-        if(Number.isFinite(min))drop=Math.min(drop,Math.max(0,min-standingY-.002));
+        // A curling toe may already be below the floor before the visual
+        // drop. Permit up to 1 cm of upward correction during release,
+        // tapering back to the underlying clip before the handoff.
+        const correction=.01*(1-smooth((motion.time-.86)/.14));
+        if(Number.isFinite(min))drop=Math.min(drop,Math.max(-correction,min-standingY-.001));
       }
       root.position.y=standingY-drop;
       this.absorb('spine',1.2*drop);
       this.absorb('neck',-.78*drop);
     }
-    if(grounded)this.rememberStride();
+    if(grounded)this.rememberStride(standingY,speed);
   }
 }
