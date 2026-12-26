@@ -179,9 +179,11 @@ function ResistanceButton({ input, progress }: { input: { tap: boolean, held: bo
   </button>;
 }
 
-export default function Revolucion({ onExit }: { onExit: () => void }) {
-  const [setup, setSetup] = useState<SessionConfig>(() => ({ ...preset('free'), count:100, district:1 }));
-  const [run, setRun] = useState<(SessionConfig & {relay?:boolean}) | null>(null);
+export default function Revolucion({ onExit, career }: { onExit: () => void; career?: {
+  district:number; seed:number; leave:(owner:string)=>void;
+} }) {
+  const [setup, setSetup] = useState<SessionConfig>(() => ({ ...preset('free'), count:career ? 60 : 100, district:career?.district ?? 1, seed:career?.seed ?? 2027 }));
+  const [run, setRun] = useState<(SessionConfig & {relay?:boolean}) | null>(career ? setup : null);
   const controls = useRef<{guard?: boolean, dodge?: boolean, use?: boolean, stamp?: boolean, streetItem?: Motif, mark?:boolean, event?: EventKey}>({});
   const relayHeld = useRef(false);
   const [relayClosed, setRelayClosed] = useState(false);
@@ -198,7 +200,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   const [demo, setDemo] = useState<TankReading[]>([]);
   const [loading, setLoading] = useState('Po ngarkohen Turi dhe harta e Tiranës');
   const [reload, setReload] = useState(0);
-  const afterLoad = useRef<Phase>('briefing');
+  const afterLoad = useRef<Phase>(career?'paused':'briefing');
   const [muted, setMuted] = useState(false);
   const [motion,setMotion] = useState({ bob:false, shake:false });
   const [quality, setQuality] = useState(readStreetQuality);
@@ -788,7 +790,9 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
     onClick={() => { audio.enable(playing && !browsing && muted); setMuted(!muted); }}>
     {muted ? <VolumeX size={20} /> : <Volume2 size={20} />}
   </button>;
-  const lobby = <button className="rv-back" onClick={onExit} aria-label="Tirana 27 lobby">
+  const lobby = career ? <button className="rv-back" onClick={()=>career.leave(
+    march.tour?.contest?.zones[career.district]?.owner || ''
+  )}><ArrowLeft size={17}/>Back to Career</button> : <button className="rv-back" onClick={onExit} aria-label="Tirana 27 lobby">
     <ArrowLeft size={17} /><span>Tirana 27 lobby</span>
   </button>;
   const surrender = view.contact.surrenderTime > 0;
@@ -1001,7 +1005,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
           <Footprints size={17}/> Vazhdo në qytet
         </button>}
         <button className={phase === 'paused' || board ? 'rv-back' : 'rv-primary'} onClick={() => launch(!!relay)}><RotateCcw size={16}/>Rifillo lojën</button>
-        <button className="rv-back" onClick={briefing}><ArrowLeft size={16}/>Tubim i lirë</button>
+        {!career && <button className="rv-back" onClick={briefing}><ArrowLeft size={16}/>Tubim i lirë</button>}
         {lobby}
       </div>
     </section>}

@@ -2,8 +2,12 @@ import gamesCatalog from '../../config/gamesCatalog.js';
 
 /** Same live catalogue as Games: no stale list of retired games or guessed URLs.
  * Kept dependency-free so the invitation server can use it as an allowlist. */
-export const MALL_GAMES = Object.freeze(gamesCatalog.map((game, index) => Object.freeze({
+// Exclude the host city itself. A hall must open a game, never another city.
+const halls = gamesCatalog.filter(game => game.slug !== 'tiranastreets');
+export const MALL_GAMES = Object.freeze(halls.map((game, index) => Object.freeze({
   slug: game.slug,
+  careerVenue: game.careerVenue ?? 'piramida',
+  offlinePack: game.offlinePack,
   name: game.name,
   route: game.route,
   image: game.image,

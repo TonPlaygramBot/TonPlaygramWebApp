@@ -243,7 +243,7 @@ export class SharedHumans {
     root.name=`shared-npc:${n.id}`;root.userData={sourceId:asset.sourceId,modelURL:asset.url,role,rigPoseOwner:'shared-human'};root.add(normalizer);
     if(asset.id.startsWith('tirana-citizen-')){const h=stableActorHash(n.id);root.scale.setScalar(.94+(h%7)*.019);}
     model.traverse(o=>{if(o instanceof T.Mesh){o.castShadow=true;o.receiveShadow=true;}});
-    const label=new T.Sprite(this.sign(role==='police'?'POLICE':role==='soldier'?'MILITARY':role==='dealer'?'ARBEN':asset.label.toUpperCase()));
+    const label=new T.Sprite(this.sign(n.role==='visitor'?'LIVE':role==='police'?'POLICE':role==='soldier'?'MILITARY':role==='dealer'?'ARBEN':asset.label.toUpperCase()));
     label.position.y=2.05;label.scale.set(.95,.238,1);root.add(label);
     // Role markings are separate authored accessories; never recolour skin/PBR maps.
     if(role==='police'||asset.id.endsWith('gold')||asset.id.endsWith('violet')){
@@ -386,7 +386,7 @@ export class SharedHumans {
       const strength=movingPose?1-.68*a.royaleCrouch:0;
       a.root.rotation.set(-Math.PI/2*fall*fall*(3-2*fall)+strength*a.weightTransfer.pitch,
         yaw,strength*a.weightTransfer.roll,movingPose?'YXZ':'XYZ');
-      a.label.visible=n.kind==='dealer'&&n.health>0&&distance<18;
+      a.label.visible=(n.kind==='dealer'||n.role==='visitor')&&n.health>0&&distance<18;
       this.bounds.center.copy(a.root.position);this.bounds.center.y+=1;
       // The host updates the eye camera later in this frame. Use its previous
       // frustum only to budget animation, never to hide a newly revealed person.

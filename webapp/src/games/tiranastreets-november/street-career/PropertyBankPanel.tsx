@@ -1,10 +1,13 @@
+import {wantedStars} from '../shared/cityLife.mjs';
+import {CityCheckout} from './city/CityCheckout';
+import type {StreetCareerRuntime} from './StreetCareerRuntime';
 import {useState} from 'react';
 import {WEAPON_BY_ID} from '../shared/weapons.mjs';
 import {reserveCapacity} from '../shared/ammunition.mjs';
 import type {CityEconomySimulation,EconomyAction} from './CityEconomySimulation.mjs';
 import './property-bank.css';
-type Props={economy:CityEconomySimulation;onAction:(action:EconomyAction,id:string,amount?:number,weapon?:string)=>boolean;onWallet:()=>void;onClose:()=>void};
-export function PropertyBankPanel({economy,onAction,onWallet,onClose}:Props){
+type Props={game?:StreetCareerRuntime;economy:CityEconomySimulation;onAction:(action:EconomyAction,id:string,amount?:number,weapon?:string)=>boolean;onWallet:()=>void;onClose:()=>void};
+export function PropertyBankPanel({game,economy,onAction,onWallet,onClose}:Props){
  const [amount,setAmount]=useState('100'),[notice,setNotice]=useState(''),[confirmRob,setConfirmRob]=useState(false),[,refresh]=useState(0);
  const player=economy.sim.player,site=economy.selected;
  const choices=Object.keys(player.inventory).filter(id=>{const w=WEAPON_BY_ID.get(id);return w&&w.category!=='melee';});
@@ -18,23 +21,22 @@ export function PropertyBankPanel({economy,onAction,onWallet,onClose}:Props){
  const blocked=economy.blockedReason;
  return <section className="tsc-economy" aria-label={bank?'Bank services':'Property services'}>
   <div className="tsc-economy-heading"><div><small>{bank?'CITY BANK':owned?'YOUR HOME':'PROPERTY FOR SALE'}</small><h2>{site.name}</h2></div><button aria-label="Close services" onClick={onClose}>×</button></div>
-  <p className="tsc-economy-money">Pocket: <strong>{Math.floor(player.cash).toLocaleString()}</strong> street cash {bank&&<> · Bank: <strong>{economy.data.bank.toLocaleString()}</strong></>}</p>
-  <p className="tsc-economy-note">Street cash is fictional game money. Your TPG wallet is separate.</p>
+  <p className="tsc-economy-money">WebApp wallet · <strong>{game?.wallet?.balanceTPG.toLocaleString() ?? '—'} TPG</strong></p>
+  {bank&&<p className="tsc-economy-note">Mission points · {player.cash.toLocaleString()} available · {economy.data.bank.toLocaleString()} saved. Points have no TPG value.</p>}
   {blocked&&<p role="status">{blocked}</p>}
   {bank?<>
-   <label>Street cash amount<input inputMode="numeric" type="number" min="1" step="1" value={amount} onChange={e=>setAmount(e.target.value)}/></label>
+   <label>Local points<input inputMode="numeric" type="number" min="1" step="1" value={amount} onChange={e=>setAmount(e.target.value)}/></label>
    <div className="tsc-economy-row"><button disabled={!!blocked} onClick={()=>request('deposit')}>Deposit</button><button disabled={!!blocked} onClick={()=>request('withdraw')}>Withdraw</button></div>
-   <div className="tsc-economy-row"><button disabled={!!blocked||player.cash<1} onClick={()=>request('deposit',Math.floor(player.cash))}>Deposit all cash</button><button disabled={!!blocked||economy.data.bank<1} onClick={()=>request('withdraw',economy.data.bank)}>Withdraw saved cash</button></div>
+   <div className="tsc-economy-row"><button disabled={!!blocked||player.cash<1} onClick={()=>request('deposit',Math.floor(player.cash))}>Deposit all points</button><button disabled={!!blocked||economy.data.bank<1} onClick={()=>request('withdraw',economy.data.bank)}>Withdraw points</button></div>
    <button className="tsc-economy-wallet" onClick={onWallet}>Open TPG wallet ↗</button>
-   <p className="tsc-economy-note">TPG transfers use your existing account wallet. Bank jobs only award street cash.</p>
+   <p className="tsc-economy-note">TPG transfers use your existing account wallet. Bank jobs only award local points.</p>
    <details className="tsc-economy-job"><summary>Fictional bank job</summary><p>Trigger the alarm, hold the teller zone for 18 seconds, then escape 100 m and lose your wanted stars. Death or arrest cancels the reward.</p>
     {economy.data.cooldowns[site.id]>0?<p>Branch recovery: {Math.ceil(economy.data.cooldowns[site.id]/60)} min</p>:confirmRob?<div className="tsc-economy-row"><button disabled={!!blocked} onClick={()=>request('rob')}>Start alarm and job</button><button onClick={()=>setConfirmRob(false)}>Cancel</button></div>:<button disabled={!!blocked} onClick={()=>setConfirmRob(true)}>Prepare bank job</button>}
    </details>
   </>:!owned?<>
    <p>{site.kind[0].toUpperCase()+site.kind.slice(1)} · {site.stashMagazines} spare magazines per firearm in home storage.</p>
-   <p className="tsc-economy-price">{site.price?.toLocaleString()} street cash</p>
-   <button disabled={!!blocked||player.cash<(site.price||0)} onClick={()=>request('purchase')}>Buy this {site.kind}</button>
-   <p className="tsc-economy-note">Ownership is saved with your career. Enter your home after purchase to store spare ammunition.</p>
+   {wantedStars(player.wanted)>0 ? <p role="status">Lose your wanted stars before buying a home.</p> : game && <CityCheckout key={site.id} game={game} district={site.id} level={1} label={site.name} blocked={!!blocked || !game.canVisit}/>}
+   <p className="tsc-economy-note">Your account keeps this property. Ammo storage uses this device’s save.</p>
   </>:<>
    <p>Store reserve ammunition here, then collect it before your next drive. Loaded magazines stay with you.</p>
    <label>Weapon<select value={weapon} onChange={e=>setWeapon(e.target.value)}>{choices.map(id=><option key={id} value={id}>{WEAPON_BY_ID.get(id)?.label}</option>)}</select></label>

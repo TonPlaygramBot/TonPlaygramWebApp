@@ -1,0 +1,38 @@
+.tsc-venue {
+  display: grid;
+  gap: 10px;
+  color: #eff6ee;
+}
+.tsc-venue h2,
+.tsc .tsc-venue-game {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+}
+.tsc-venue svg {
+  flex-shrink: 0;
+  color: #79e6c5;
+}
+.tsc-venue .tsc-venue-game {
+  border-color: #4a6971;
+  background: #183843;
+}
+.tsc-venue-game span {
+  flex: 1;
+  min-width: 0;
+}
+.tsc-venue-game small {
+  display: block;
+  margin-top: 3px;
+  color: #79e6c5;
+}
+.tsc-venue-game img {
+  width: 54px;
+  height: 54px;
+  border-radius: 10px;
+  object-fit: cover;
+}
+.tsc-venue p[role="alert"] {
+  color: #ffb09b;
+}

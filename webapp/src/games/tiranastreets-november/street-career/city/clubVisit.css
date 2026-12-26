@@ -1,0 +1,20 @@
+.tsc.is-club > :not(.tsc-camera-frame,.tl-club,.tsc-loading),
+.tsc.is-club .tsc-camera-frame > :not(.tsc-world) {visibility:hidden}
+.tsc .tl-club::backdrop {background:none}
+.tsc .tl-club[open] {
+  position:fixed; inset:0; margin:0; width:100%; height:100%; max-width:none; max-height:none;
+  color:#fff; border:0; padding:max(14px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) max(14px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left));
+  background:linear-gradient(#071122ce,transparent 21%,transparent 65%,#071122ee);
+  display:flex; flex-direction:column; justify-content:space-between; align-items:center;
+}
+.tsc .tl-club header,.tsc .tl-club nav,.tsc .tl-club button {display:flex;align-items:center;gap:8px}
+.tsc .tl-club header,.tsc .tl-club nav {width:100%;justify-content:space-between}
+.tsc .tl-club header {text-align:right;text-shadow:0 1px 4px #000}
+.tsc .tl-club nav {position:absolute;top:44%;padding:0 max(14px,env(safe-area-inset-left))}
+.tsc .tl-club button {background:#111d2ee8;border:1px solid #fff4;justify-content:center}
+.tsc .tl-club footer {width:min(100%,370px);text-align:center;overflow:auto;max-height:36vh}
+.tsc .tl-club [role=status] {text-transform:uppercase;letter-spacing:.15em;font-weight:700;font-size:11px;margin-bottom:10px}
+.tsc .tl-club .tsc-venue h2,.tsc .tl-club .tsc-venue p:not([role=alert]),.tsc .tl-club .tsc-venue>button:last-child {display:none}
+.tsc .tl-club .tsc-venue-game {background:#9cf5d7;color:#09221e;font-size:16px;font-weight:800}
+.tsc .tl-club .tsc-venue-game small,.tsc .tl-club .tsc-venue-game svg {color:#204f44}
+@media (max-height:500px){.tsc .tl-club .tsc-venue-game img{width:35px;height:35px}.tsc .tl-club [role=status]{margin-bottom:4px}}

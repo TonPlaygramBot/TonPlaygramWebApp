@@ -1,3 +1,8 @@
+import {ECONOMY_PROPERTIES} from './cityEconomyCatalog.mjs';
+import {CityMarkers} from './city/CityMarkers';
+import {cityEvents, applyCityTraffic, updateHosts, meters} from './city/events.mjs';
+import {actInCity, hosts, resolveEvent} from './city/careerCity.mjs';
+import {CITY_VENUES, nearbyVenue} from './city/venues.mjs';
 import {applyRoyaleStarter,RoyaleGrenades} from '../battle-royale/royaleStarter.mjs';
 import {newRoyaleWeeklyRun,settleRoyaleWeekly} from '../battle-royale/royaleWeekly.mjs';
 import {RoyaleSupplySequence,type RoyaleSupplyView} from '../battle-royale/royaleSupply.mjs';
@@ -25,7 +30,7 @@ import {
   type NPC
 } from '../shared/engine.mjs';
 import { WEAPONS, WEAPON_BY_ID, STARTER_WEAPON, ensureStarterWeapons } from '../shared/weapons.mjs';
-import {loadWeaponStoreAccount,type PackReceipt} from '../weaponStoreApi';
+import {loadWeaponStoreAccount,type WeaponStoreAccount,type PackReceipt} from '../weaponStoreApi';
 import {saveCareerPack} from './packDelivery.mjs';
 import {careerStorage,matchesCareerAccount,selectedCareerAccount} from './careerStorage.mjs';
 import {applyStartingLoadout,selectedStartingLoadout,DEFAULT_LOADOUT} from '../startingLoadout.mjs';
@@ -102,6 +107,15 @@ export class StreetCareerRuntime {
   private renderPacer = new FramePacer();
   private pausedRenderBudget = new PausedRenderBudget();
   private renderDelta = 0;
+  private clubDraw?: (renderer:StreetRenderer['renderer'], dt:number)=>void;
+  showClub(draw:NonNullable<StreetCareerRuntime['clubDraw']>) {
+    this.clubDraw=draw;
+    return ()=>{
+      if(this.clubDraw!==draw)return;
+      this.clubDraw=undefined;
+      this.pausedRenderBudget.invalidate(performance.now());
+    };
+  }
   private arcadeCue?: { kind: string; id: number; until: number };
   private arcadeCueSequence = 0;
   readonly renderer: StreetRenderer;
@@ -309,10 +323,12 @@ export class StreetCareerRuntime {
     this.raf = requestAnimationFrame(this.loop);
   }
   async load(progress: (message: string) => void, careerAppearance = false) {
-    if (this.owner) void loadWeaponStoreAccount().then(a=>{
-      // The signed endpoint returns explicit account unlocks only.
-      this.grantWeapons(a.ownedWeaponIds,a.accountId);
-    }).catch(()=>{});
+    if (this.owner) {
+      window.addEventListener('tpgBalanceUpdated',this.refreshWallet);
+      window.addEventListener('focus',this.refreshWallet);
+      document.addEventListener('visibilitychange',this.refreshWallet);
+      this.refreshWallet();
+    }
     const prepareDetails=!this.storyPreview&&!this.royalePreview;
     const rendererProgress=prepareDetails?(message:string)=>progress(message==='City ready'?'Preparing local visuals':message):progress;
     await Promise.all([this.renderer.load(rendererProgress, careerAppearance), this.renderer.bodyRig.prepare(this.state.players.local.weapon)]);
@@ -729,8 +745,99 @@ export class StreetCareerRuntime {
     this.pausedRenderBudget.invalidate(performance.now());
     this.emit();
   }
+  private walletVersion=0;
+  wallet?:WeaponStoreAccount;
+  private refreshWallet = () => {
+    if (this.disposed || document.hidden) return;
+    const version=++this.walletVersion;
+    if (this.owner) void loadWeaponStoreAccount().then(account=>{
+      if (version===this.walletVersion) this.syncWallet(account);
+    }).catch(()=>{
+      if (!this.disposed && version===this.walletVersion) {
+        this.wallet=undefined;
+        this.emit();
+      }
+    });
+  };
+  syncWallet(account:WeaponStoreAccount) {
+    if (this.disposed || !matchesCareerAccount(this.storage,this.owner,account.accountId)) return;
+    this.walletVersion++;
+    this.wallet=account;
+    const data=this.simulation.economy.data;
+    for (const site of ECONOMY_PROPERTIES) {
+      if (account.cityBusinesses?.[site.id]===1 && !data.owned.includes(site.id)) {
+        data.owned.push(site.id);
+        data.stash[site.id]={};
+      }
+    }
+    this.grantWeapons(account.ownedWeaponIds,account.accountId);
+  }
+  private cityMarkers?:CityMarkers;
+  private cityAt = -Infinity;
+  private cityState?:State;
+  private updateDistricts() {
+    if (this.royalePreview || this.storyPreview) return;
+    if (this.state.missionId !== FREE_ROAM.id) {
+      if (this.cityMarkers) this.cityMarkers.group.visible = false;
+      if (this.cityState) applyCityTraffic(this.cityState, []);
+      this.cityState = undefined;
+      return;
+    }
+    if (this.cityState === this.state && this.state.elapsed < this.cityAt) return;
+    this.cityAt = this.state.elapsed + .75;
+    this.cityState = this.state;
+    const now = Date.now(), events = cityEvents(now, this.profile.city.last);
+    applyCityTraffic(this.state, events);
+    updateHosts(this.state, CITY_VENUES, now, events, hosts);
+    if (!this.cityMarkers) {
+      this.cityMarkers = new CityMarkers();
+      this.renderer.scene.add(this.cityMarkers.group);
+    }
+    this.cityMarkers.group.visible = true;
+    this.cityMarkers.update(this.state.players.local,events);
+  }
+  get canSaveCity() { return this.storageOK; }
+  get canVisit() {
+    const sim = this.simulation, p = this.state.players.local;
+    return this.ready && !this.disposed && !this.storyPreview && !this.royalePreview &&
+      !this.profile.active && this.state.missionId === FREE_ROAM.id && this.state.phase === 'active' &&
+      !sim.economy.blockedReason && !sim.economy.robbery && !sim.lanaSki?.current &&
+      sim.body.grounded && Math.abs(sim.body.y-groundHeight(p.x,p.z)) < 1.5 &&
+      selectedCareerAccount(this.storage)===this.owner;
+  }
+  saveVisit(id:string) {
+    if (!this.canVisit || !this.paused || nearbyVenue(this.state.players.local)?.id !== id) return false;
+    this.persist();
+    return !!this.profile.explore && this.storageOK;
+  }
+  cityAction(id:string, action:string) {
+    if (!this.canVisit || !this.paused) return false;
+    const p=this.state.players.local, venue=nearbyVenue(p);
+    if (!venue || venue.id!==id) return false;
+    const host=this.state.npcs.find(n=>n.id==='city-host-'+id);
+    if (host && host.health<=0) return false;
+    if (!actInCity(this.profile.city,p,venue,CITY_VENUES,action,Date.now(),this.wallet?.cityBusinesses)) return false;
+    this.persist();
+    this.emit();
+    return true;
+  }
+  joinDistrict(serial:number) {
+    const event = cityEvents(Date.now(),this.profile.city.last).find(e=>e.serial===serial);
+    if (!event || event.phase!=='riot' || !this.canVisit || !this.paused ||
+        meters(this.state.players.local,event)>24) return null;
+    this.persist();
+    return this.storageOK && this.profile.explore ? {...event,account:this.owner} : null;
+  }
+  reportDistrict(result:{serial:number,district:number,owner:string,account?:string}) {
+    if (this.storyPreview || this.royalePreview || result.account!==this.owner || !this.ready) return;
+    if (resolveEvent(this.profile.city, result)) {
+      this.persist();
+      this.emit();
+    }
+  }
   private stepSimulation(dt: number) {
     const p = this.state.players.local;
+    this.updateDistricts();
     this.simulation.step(dt);
     if(this.royalePreview){
       if(!this.royaleMatch&&this.royaleAnchor&&this.simulation.body.grounded&&!this.simulation.access.parachute.open){
@@ -873,11 +980,12 @@ export class StreetCareerRuntime {
     this.renderDelta = Math.min(.15, this.renderDelta + dt);
     if (this.ready && !document.hidden && !this.graphicsError) {
       const canvas = this.renderer.renderer.domElement;
-      const fps = this.paused&&(!this.royaleInsertion||this.royaleInsertion.suspended)&&!this.renderer.royaleReplay
+      const fps = this.clubDraw ? 30 : this.paused&&(!this.royaleInsertion||this.royaleInsertion.suspended)&&!this.renderer.royaleReplay
         ? this.pausedRenderBudget.rate(now, canvas.width, canvas.height)
         : this.settings.targetFps;
       if (this.renderPacer.shouldRender(now, fps)) {
-        this.renderer.render(this.state, 'local', this.paused ? 0 : this.renderDelta, false);
+        if(this.clubDraw && this.paused) this.clubDraw(this.renderer.renderer, this.renderDelta);
+        else this.renderer.render(this.state, 'local', this.paused ? 0 : this.renderDelta, false);
         this.renderDelta = 0;
       }
     }
@@ -951,9 +1059,13 @@ export class StreetCareerRuntime {
       'webglcontextlost',
       this.contextLost
     );
+    window.removeEventListener('tpgBalanceUpdated',this.refreshWallet);
+    window.removeEventListener('focus',this.refreshWallet);
+    document.removeEventListener('visibilitychange',this.refreshWallet);
     this.input.destroy();
     this.audio.destroy();
     this.radio.dispose();
+    this.cityMarkers?.dispose();
     this.renderer.destroy();
   }
 }

@@ -26,7 +26,7 @@ test('phone source and CSS parse; neutral modal still uses original game pause o
   assert.match(source,/onCancel=\{\(e\) => \{\s*e.preventDefault\(\);\s*resume\(\);/);
 });
 test('launcher stays in existing journal, retains all three pages, and keeps native focus and close behavior',()=>{
-  assert.match(source,/aria-label="Open game phone"[^\n]+touchAction\(\(\) => open\('journal'\)\)/);
+  assert.match(source,/aria-label="Open game phone"[^\n]+menuClickAction\(\(\) => open\('journal'\)\)/);
   for (const page of ['jobs','operations','settings']) assert.match(source,new RegExp("onClick=\\{\\(\\) => setJournalPage\\('"+page+"'\\)\\}"));
   assert.match(source,/journalPage !== 'settings' && journalPage !== 'home'/);
   assert.match(source,/className="tsc-phone-app" key=\{journalPage\}/);

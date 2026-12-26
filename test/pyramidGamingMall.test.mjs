@@ -5,9 +5,10 @@ import {MALL_GAMES,mallGameFor,mallHallPosition} from '../webapp/src/games/tiran
 import {WORLD} from '../webapp/src/games/tiranastreets/shared/world.mjs';
 import {PYRAMID_MALL,isNearPyramid,distanceToPyramid} from '../webapp/src/games/tirana-mall/mallLocation.mjs';
 
-test('the mall launches every active Games page entry exactly once, with no retired routes',()=>{
-  assert.deepEqual(MALL_GAMES.map(g=>[g.slug,g.route]),games.map(g=>[g.slug,g.route]));
-  assert.equal(new Set(MALL_GAMES.map(g=>g.slug)).size,games.length);
+test('the mall launches every active game outside the host city exactly once',()=>{
+  const visitors = games.filter(game=>game.slug!=='tiranastreets');
+  assert.deepEqual(MALL_GAMES.map(g=>[g.slug,g.route]),visitors.map(g=>[g.slug,g.route]));
+  assert.equal(new Set(MALL_GAMES.map(g=>g.slug)).size,visitors.length);
   for(const game of MALL_GAMES){assert.match(game.route,/^\/games\/[a-z0-9-]+\/lobby$/);assert.equal(mallGameFor(game.slug),game);}
   assert.equal(mallGameFor('tiranastreets'),null);assert.equal(mallGameFor('javascript:alert(1)'),null);
 });

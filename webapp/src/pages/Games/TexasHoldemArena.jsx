@@ -680,6 +680,7 @@ function clampPlayerCount(value) {
 
 function parseSearch(search) {
   const params = new URLSearchParams(search);
+  const pointsOnly = params.get('practice') === 'career';
   const username = params.get('username') || 'You';
   const avatar = params.get('avatar') || '';
   const amount = Number.parseInt(params.get('amount') || '1000', 10);
@@ -702,7 +703,7 @@ function parseSearch(search) {
       onlinePlayers = JSON.parse(window.sessionStorage?.getItem(`texasHoldemOnlineMatch:${tableId}`) || 'null')?.players || [];
     } catch {}
   }
-  return { username, avatar, stake, token, playerCount, flags, mode, tableId, accountId, onlinePlayers };
+  return { username, avatar, stake, token, playerCount, flags, mode, tableId, accountId, onlinePlayers, pointsOnly };
 }
 
 function buildPlayers(searchOrOptions) {
@@ -1496,7 +1497,7 @@ function createSeatLayout(count, tableInfo) {
   });
 }
 
-function makeNameplate(name, chips, renderer, avatar) {
+function makeNameplate(name, chips, renderer, avatar, pointsOnly) {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 256;
@@ -1621,7 +1622,7 @@ function makeNameplate(name, chips, renderer, avatar) {
       ctx.restore();
       ctx.fillText(`${stack} TPG`, textX + iconSize + 16, balanceY);
     } else {
-      ctx.fillText(`${stack} TPG`, textX, balanceY);
+      ctx.fillText(`${stack} ${pointsOnly ? 'PTS' : 'TPG'}`, textX, balanceY);
     }
 
     if (status) {
@@ -1696,7 +1697,7 @@ function makeNameplate(name, chips, renderer, avatar) {
     draw(lastName, lastStack, lastHighlight, lastStatus, avatarState.flag || avatarState.image, lastTimer, lastTimerProgress);
     texture.needsUpdate = true;
   };
-  tpcIcon.src = '/assets/icons/file_00000000362481f7978631c42572193f.png';
+  if (!pointsOnly) tpcIcon.src = '/assets/icons/file_00000000362481f7978631c42572193f.png';
 
   const texture = new THREE.CanvasTexture(canvas);
   applySRGBColorSpace(texture);
@@ -1766,11 +1767,11 @@ function createRailTextSprite(initialLines = [], options = {}) {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     const amountLabel = `${lastPayload.amount.toLocaleString()} ${currencyLabel(lastPayload.token)}`;
     const totalPotLabel = 'TOTAL POT';
-    const iconSize = 154 * resolutionScale;
+    const iconSize = lastPayload.token === 'PTS' ? 0 : 154 * resolutionScale;
     const iconY = canvas.height / 2 + 75 * resolutionScale - iconSize / 2;
     const amountFont = `900 ${134 * resolutionScale}px "Inter", system-ui, sans-serif`;
     const totalPotFont = `800 ${98 * resolutionScale}px "Inter", system-ui, sans-serif`;
-    const iconGap = 34 * resolutionScale;
+    const iconGap = iconSize ? 34 * resolutionScale : 0;
     const amountBaseY = canvas.height / 2 + 75 * resolutionScale;
     const totalPotY = canvas.height / 2 - 98 * resolutionScale;
     ctx.font = amountFont;
@@ -1817,7 +1818,7 @@ function createRailTextSprite(initialLines = [], options = {}) {
     draw(lastPayload);
     texture.needsUpdate = true;
   };
-  tpcIcon.src = '/assets/icons/file_00000000362481f7978631c42572193f.png';
+  if (lastPayload.token !== 'PTS') tpcIcon.src = '/assets/icons/file_00000000362481f7978631c42572193f.png';
 
   draw(initialLines);
   const texture = new THREE.CanvasTexture(canvas);
@@ -2426,6 +2427,7 @@ function TexasHoldemArena({ search, onSceneError }) {
   });
   const hoverTargetRef = useRef(null);
   const searchOptions = useMemo(() => parseSearch(search), [search]);
+  const { pointsOnly } = searchOptions;
   const onlineContext = useMemo(() => ({
     enabled: searchOptions.mode === 'online' && Boolean(searchOptions.tableId && searchOptions.accountId),
     tableId: searchOptions.tableId,
@@ -3522,7 +3524,7 @@ function TexasHoldemArena({ search, onSceneError }) {
         arenaGroup.add(hoverChip);
 
         const seatAvatar = seat.player?.isHuman ? seat.player?.avatar : seat.player?.flag || seat.player?.avatar;
-        const nameplate = makeNameplate(`Player ${seatIndex + 1}`, 1000, renderer, seatAvatar);
+        const nameplate = makeNameplate(`Player ${seatIndex + 1}`, 1000, renderer, seatAvatar, pointsOnly);
         nameplate.position.copy(seat.chipRailAnchor.clone().add(new THREE.Vector3(0, SEAT_THICKNESS + LABEL_BASE_HEIGHT, 0)));
         const nameplateFacing = seat.forward.clone().negate().setY(0).normalize();
         nameplate.lookAt(nameplate.position.clone().add(nameplateFacing));
@@ -3655,7 +3657,7 @@ function TexasHoldemArena({ search, onSceneError }) {
         return pile;
       });
       const foldPileAnchor = potAnchor.clone().addScaledVector(potForward, -0.42).addScaledVector(potRight, 0.68);
-      const potLabel = createRailTextSprite({ amount: 0, token: 'TPG' }, {
+      const potLabel = createRailTextSprite({ amount: 0, token: searchOptions.token }, {
         width: 0.85, height: 0.325
       });
       potLabel.position.copy(potAnchor).addScaledVector(potForward, -0.42);
@@ -4702,6 +4704,7 @@ function TexasHoldemArena({ search, onSceneError }) {
   }, [gameState, onlineContext]);
 
   const handleTopUp = useCallback(async () => {
+    if (pointsOnly) return;
     const amount = Math.max(1, Math.round(Number(topUpAmount) || 0));
     const accountId = onlineContext.accountId || resolvedAccountId;
     if (!accountId || topUpBusy) return;
@@ -4726,7 +4729,7 @@ function TexasHoldemArena({ search, onSceneError }) {
     } finally {
       setTopUpBusy(false);
     }
-  }, [onlineContext, resolvedAccountId, topUpAmount, topUpBusy]);
+  }, [onlineContext, pointsOnly, resolvedAccountId, topUpAmount, topUpBusy]);
 
   const humanPlayer = useMemo(() => gameState.players.find((p) => p.isHuman), [gameState.players]);
   const humanPlayerIndex = useMemo(
@@ -4948,7 +4951,7 @@ function TexasHoldemArena({ search, onSceneError }) {
   return (
     <div className="relative w-full h-full">
       <div ref={mountRef} className="texas-viewport absolute inset-0" />
-      {showTopUp ? (
+      {!pointsOnly && showTopUp ? (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-4 pb-[calc(env(safe-area-inset-bottom,0px)+1rem)]" role="dialog" aria-modal="true" aria-label="Top up table chips">
           <div className="w-full max-w-sm rounded-3xl border border-emerald-300/30 bg-slate-950 p-5 text-white shadow-2xl">
             <div className="flex items-center justify-between"><h2 className="text-lg font-bold">Top up from TPG account</h2><button type="button" onClick={() => setShowTopUp(false)} aria-label="Close top up">✕</button></div>
@@ -5117,8 +5120,8 @@ function TexasHoldemArena({ search, onSceneError }) {
           setSliderValue(Math.max(0, Math.min(sliderMax, value)));
         }}
         onVideo={triggerLiveAvatarVideo}
-        onGift={() => setShowGift(true)}
-        onTopUp={() => setShowTopUp(true)}
+        onGift={pointsOnly ? undefined : () => setShowGift(true)}
+        onTopUp={pointsOnly ? undefined : () => setShowTopUp(true)}
       />
       <div className="pointer-events-auto">
         <InfoPopup
@@ -5131,7 +5134,7 @@ function TexasHoldemArena({ search, onSceneError }) {
       <div className="pointer-events-auto">
       </div>
       <div className="pointer-events-auto">
-        <GiftPopup
+        {!pointsOnly && <GiftPopup
           open={showGift}
           onClose={() => setShowGift(false)}
           players={gameState.players.map((player, index) => ({
@@ -5142,7 +5145,7 @@ function TexasHoldemArena({ search, onSceneError }) {
           }))}
           senderIndex={humanPlayerIndex >= 0 ? humanPlayerIndex : 0}
           seatFlight muted={muted}
-        />
+        />}
       </div>
     </div>
   );

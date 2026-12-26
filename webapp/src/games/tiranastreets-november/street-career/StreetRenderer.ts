@@ -1,3 +1,4 @@
+import {PeerStream} from './city/PeerStream';
 import {royaleWeatherForRound,withRoyaleWeather,type RoyaleWeatherCondition} from '../battle-royale/royaleWeather.mjs';
 import {isRoyaleCanopy,royaleParachuteCameraRadius} from '../battle-royale/royaleParachutePose.mjs';
 import type {RoyaleInsertionSample} from '../battle-royale/royaleInsertion.mjs';
@@ -142,6 +143,7 @@ export class StreetRenderer extends CityRenderer {
   royaleInsertion?:RoyaleInsertionSample;
   private flightHeading?:number;
   private flightId?:string;
+  readonly peers=new PeerStream();
   readonly humans = new SharedHumans();
   private readonly aliDemiPitches: AliDemiPitchLayer;
   readonly bodyRig: FirstPersonBody;
@@ -487,6 +489,7 @@ export class StreetRenderer extends CityRenderer {
     // selecting it again for a force-only render list did duplicate sorting.
     const civilians:State['npcs']=[],forces:State['npcs']=[];
     if(state)for(const npc of state.npcs)(forceCharacterFor(npc)?forces:civilians).push(npc);
+    if(state && !replay)this.peers.append(civilians,dt);
     const autoNav=navigator as Navigator&{deviceMemory?:number;connection?:{saveData?:boolean}};
     const autoActive=!!state&&!!p&&state.phase==='active'&&dt>0&&!lobby&&!replay&&!this.royaleInsertion;
     const autoVisible=!document.hidden;

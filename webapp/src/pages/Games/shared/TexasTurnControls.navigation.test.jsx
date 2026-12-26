@@ -52,6 +52,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it('hides gifts and TPG top-ups when the local points table omits wallet actions', () => {
+  act(() => root.render(<TexasTurnControls player={base.players[0]} unit="PTS" turn={null} />));
+  expect(host.textContent).toContain('100 PTS');
+  expect(host.textContent).not.toMatch(/Gift|TPG/);
+  expect(button('funds')).toBeNull();
+});
+
 it('accepts only the first tap in the React batch and stays locked during the 1500ms reveal', () => {
   mount();
   const check = button('call'), fold = button('fold'), oldSubmit = submit;

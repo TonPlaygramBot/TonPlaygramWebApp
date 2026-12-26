@@ -27,6 +27,7 @@ import LegalPage from './pages/LegalPage.jsx';
 import DeleteAccount from './pages/DeleteAccount.jsx';
 import Layout from './components/Layout.jsx';
 import GameRouteBoundary, { MissingPage } from './components/GameRouteBoundary.jsx';
+import { CareerGameVisit } from './games/tiranastreets-november/street-career/city/CareerGameVisit.jsx';
 import BackNavigationProvider from './components/BackNavigationProvider.jsx';
 import TonConnectSync from './components/TonConnectSync.jsx';
 import GameGiftTool from './components/gifts/GameGiftTool.jsx';
@@ -207,6 +208,7 @@ export default function App() {
       >
         <TonConnectSync />
         <Layout>
+          <CareerGameVisit>
           <GameRouteBoundary>
             <Routes>
               <Route path="/" element={<Home />} />
@@ -510,6 +512,7 @@ export default function App() {
               <Route path="*" element={<MissingPage />} />
             </Routes>
           </GameRouteBoundary>
+          </CareerGameVisit>
         </Layout>
       </TonConnectUIProvider>
       </BackNavigationProvider>

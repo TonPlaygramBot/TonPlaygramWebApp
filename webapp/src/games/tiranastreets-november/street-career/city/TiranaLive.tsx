@@ -1,0 +1,133 @@
+import {CityCheckout} from './CityCheckout';
+import { useState } from 'react';
+import { ArrowUpRight, ChevronRight, MapPin, MessagesSquare, Navigation, Trophy } from 'lucide-react';
+import { CITY_VENUES, nearbyVenue, type CityVenue } from './venues.mjs';
+import { cityEvents, meters } from './events.mjs';
+import { contactAt, offer, periods } from './careerCity.mjs';
+import type { StreetCareerRuntime } from '../StreetCareerRuntime';
+import { VenuePanel } from './VenuePanel';
+import './tiranaLive.css';
+
+type Props = {
+  game:StreetCareerRuntime; onResume:()=>void; onConnect:()=>void;
+  onEnter:(place:CityVenue)=>void;
+  onJoin:(event:NonNullable<ReturnType<StreetCareerRuntime['joinDistrict']>>)=>void;
+};
+const tabs = ['Live','Clubs','People','Cup'] as const;
+const distance = (a:{x:number,z:number},b:{x:number,z:number}) => {
+  const d = meters(a,b);
+  return d < 1000 ? Math.ceil(d)+' m' : (d/1000).toFixed(1)+' km';
+};
+type Stop = {name:string,x:number,z:number};
+const calls = {gathering:'Gathering', riot:'Revolucion', recovery:'Recovery'};
+
+export default function TiranaLive({game,onResume,onConnect,onJoin,onEnter}:Props) {
+  const city = game.profile.city, player = game.state.players.local;
+  const here = game.canVisit ? nearbyVenue(player) : null;
+  const [tab,setTab] = useState<typeof tabs[number]>(here?'Clubs':'Live');
+  const [error,setError] = useState('');
+  const now = Date.now();
+  const events = cityEvents(now,city.last);
+  const active = events.find(e=>e.phase==='riot');
+  const clubs = [...CITY_VENUES].sort((a,b)=>meters(player,a)-meters(player,b));
+  const venue = (id:string) => CITY_VENUES.find(v=>v.id===id)!;
+  const route = (v:Stop) => {
+    game.setDestination({name:v.name,x:v.x,z:v.z});
+    onResume();
+  };
+  const navigate = (place:Stop) => <button className="tl-route" onClick={()=>route(place)}>
+    <Navigation size={14}/> Route · {distance(player,place)}
+  </button>;
+  function act(place:CityVenue,action:string) {
+    const ok = game.cityAction(place.id,action);
+    setError(ok?'':'This host is unavailable. Return on foot when the area is clear.');
+    if (ok && action==='accept' && game.profile.city.job) route(venue(game.profile.city.job.to));
+  }
+  const eventCard = active && <article className="tl-feature">
+    <div className="tl-kicker">City event · optional</div>
+    <h3>{active.name}</h3>
+    <p>Revolucion · {Math.ceil((active.until-now)/60000)} min left</p>
+    {meters(player,active)<=24 && game.canVisit ?
+      <button onClick={()=>{
+        const event=game.joinDistrict(active.serial);
+        if (event) onJoin(event);
+        else setError('Unable to save your position or this gathering has ended.');
+      }}>Join Revolucion <ArrowUpRight size={16}/></button> : navigate(active)}
+  </article>;
+  function person(v:CityVenue) {
+    const h=contactAt(city,v,now), level=game.wallet?.cityBusinesses?.[v.id] ?? 0;
+    const next=offer(city,v,CITY_VENUES,now);
+    return <article key={v.id} className="tl-block">
+      <div className="tl-line"><span className="tl-face">{h.name[0]}</span>
+        <div><strong>{h.name} · {h.role}</strong><p>{h.routine} · {h.mood}</p></div></div>
+      <p>{h.character} · Lives in {h.home}</p>
+      {h.met && <p>{h.trust>=5?'Friend':'Contact'} · {h.trust} trust · {h.deliveries} deliveries</p>}
+      {here!==v ? <><p>{v.name}</p>{navigate(v)}</> : !h.met ?
+        <button onClick={()=>act(v,'meet')}>Meet {h.name}</button> : <>
+        {!city.job && <><p>“Can you take {next.item.toLowerCase()} to {h.next.name} at {next.to.name}?”</p>
+          <button onClick={()=>act(v,'accept')}>Take job · {next.pay} XP <ChevronRight size={14}/></button></>}
+        <details><summary>{h.business} · {level?'Level '+level:'Invest'}</summary>
+          <p>Bring guests by completing local deliveries. Earn {12*Math.max(1,level)} XP per guest.</p>
+          {level>0 && <p>{h.customers} guests · {h.income} XP earned</p>}
+          {h.trust<2 ? <p>Reach 2 trust by helping {h.name}.</p> : level<3 &&
+            <CityCheckout game={game} district={v.id} label={h.business+' level '+(level+1)} level={level+1}/>}
+          {level>0 && (h.promo?<p>Ad active · {h.promo} visits left</p>:
+            <button onClick={()=>act(v,'promote')}>Post local ad · 3 visits</button>)}
+        </details></>}
+    </article>;
+  }
+  return <section className="tl" aria-label="Tirana Live">
+    <div className="tl-line tl-summary"><button aria-label="Open TPG wallet" onClick={()=>game.openWallet()}>{game.wallet?.balanceTPG.toLocaleString() ?? '—'} TPG ↗</button>
+      <span>{city.xp} XP</span>
+      <button onClick={onConnect}><MessagesSquare size={16}/> Chat</button></div>
+    <nav aria-label="Tirana Live sections">{tabs.map(t=><button key={t} aria-pressed={tab===t}
+      onClick={()=>{setTab(t);setError('');}}>{t}</button>)}</nav>
+    <div key={tab} className="tl-stream">
+      {error && <p role="alert">{error}</p>}
+      {!game.canSaveCity && <p role="alert">Device save unavailable. Keep this session open.</p>}
+      {!game.canVisit && <p>Visit in free roam. Stop on foot at street level to enter.</p>}
+      {city.job && <article className="tl-block">
+        <div className="tl-kicker">Delivery · +{offer(city,venue(city.job.from),CITY_VENUES,now).pay} XP</div>
+        <strong>{venue(city.job.to).name}</strong>
+        {city.job.to===here?.id && here ?
+          <button onClick={()=>act(here,'deliver')}>Hand over to {contactAt(city,here,now).name}</button> : navigate(venue(city.job.to))}
+      </article>}
+      {tab==='Live' && <>
+        {eventCard}
+        {events.filter(e=>e!==active).map(e=><div key={e.id} className="tl-block">
+          <div className="tl-kicker">{calls[e.phase as keyof typeof calls]}</div>
+          <strong>{e.name}</strong><p>{e.phase==='recovery'?'Traffic is returning. Nearby deliveries pay extra.':'A crowd is forming. Expect slower traffic.'}</p>
+          {navigate(e)}
+        </div>)}
+        <div className="tl-kicker">Your city · local news</div>
+        {game.lastResult && <p>{game.lastResult.title} complete</p>}
+        {city.news.length===0 && <button onClick={()=>setTab('People')}>Meet your first contact <ChevronRight size={16}/></button>}
+        {city.news.map((n:string,i:number)=><div className="tl-news" key={i}>{n}</div>)}
+      </>}
+      {tab==='Clubs' && <>
+        {here && <>
+          <button className="tl-enter" onClick={()=>onEnter(here)}>Enter 3D hall <ArrowUpRight size={16}/></button>
+          <VenuePanel venue={here} onClose={onResume} onLaunch={(_,id)=>game.saveVisit(id)}/>
+          {!here.home && person(here)}
+        </>}
+        {clubs.filter(v=>v!==here).map(v=><article className="tl-block" key={v.id}>
+          <strong><MapPin size={14}/> {v.name}</strong>
+          <p>{v.games.map(g=>g.name).join(' · ')}</p>
+          {navigate(v)}
+        </article>)}
+      </>}
+      {tab==='People' && <>{clubs.filter(v=>!v.home).map(person)}</>}
+      {tab==='Cup' && <>
+        <div className="tl-line"><Trophy size={24}/><strong>{city.trophies} trophies · {city.jobs} deliveries</strong></div>
+        <p>Deliver five orders in a week to earn a city trophy. Meet club hosts to find work.</p>
+        <button onClick={()=>setTab('People')}>Find a host <ChevronRight size={16}/></button>
+        <table><caption>Personal records · local Career</caption>
+          <thead><tr><th>Period</th><th>Orders</th><th>Job XP</th></tr></thead>
+          <tbody>{Object.entries(periods(now)).map(([label,key])=>{
+            const record=city.leagues[label]?.period===key?city.leagues[label]:null;
+            return <tr key={label}><td>{label}</td><td>{record?.jobs??'—'}</td><td>{record?.xp??'—'}</td></tr>;
+          })}</tbody></table>
+      </>}
+    </div>
+  </section>;
+}
