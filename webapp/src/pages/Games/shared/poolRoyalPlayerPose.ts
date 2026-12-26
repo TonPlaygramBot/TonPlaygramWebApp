@@ -50,13 +50,19 @@ function palmQuaternion(forward: THREE.Vector3, side: THREE.Vector3) {
 
 function bridgeFingers(human: HumanRig, rotation: THREE.Quaternion,
   style: 'open' | 'compact' | 'raised' = 'open', precise = false) {
+  const chainFor = (digit: string) => {
+    const label = human.model?.userData.playerCharacterId === 'turi'
+      ? digit === 'Thumb' ? 'Index' : digit === 'Index' ? 'Thumb' : digit
+      : digit;
+    return human.leftFingers.filter(bone => bone.name.includes(label)).sort((a, b) => a.name.localeCompare(b.name));
+  };
   const spreads = style === 'compact'
     ? { Index: -0.02, Middle: 0.08, Ring: 0.24, Pinky: 0.34 }
     : style === 'raised'
       ? { Index: -0.12, Middle: 0.18, Ring: 0.34, Pinky: 0.48 }
       : { Index: -0.035, Middle: 0.02, Ring: 0.20, Pinky: 0.40 };
   for (const [name, spread] of Object.entries(spreads)) {
-    const chain = human.leftFingers.filter(bone => bone.name.includes(name)).sort((a, b) => a.name.localeCompare(b.name));
+    const chain = chainFor(name);
     for (let i = 0; i < chain.length - 1; i++) {
       const slope = precise ? [0.13, 0.16, 0.08] : [0.10, 0.20, 0.04];
       const direction = new THREE.Vector3(spread, 1, slope[i] ?? 0.01).normalize().applyQuaternion(rotation);
@@ -64,7 +70,7 @@ function bridgeFingers(human: HumanRig, rotation: THREE.Quaternion,
     }
   }
   // Raise the thumb alongside the index base to form an open cue channel.
-  const thumb = human.leftFingers.filter(bone => bone.name.includes('Thumb')).sort((a, b) => a.name.localeCompare(b.name));
+  const thumb = chainFor('Thumb');
   const directions = precise
     ? [new THREE.Vector3(-0.62, 0.72, 0.30), new THREE.Vector3(0.45, 0.86, 0.03), new THREE.Vector3(0.50, 0.86, -0.015)]
     : [new THREE.Vector3(-0.68, 0.74, 0.30), new THREE.Vector3(-0.45, 0.90, -0.03), new THREE.Vector3(-0.20, 0.98, -0.015)];
@@ -185,7 +191,18 @@ export function refinePoolRoyalBridge(human: HumanRig, bridgeTarget: THREE.Vecto
   torsoBones.forEach((bone, i) => bone.quaternion.slerpQuaternions(torsoBefore[i], bone.quaternion.clone(), weight).normalize());
   human.modelRoot.updateMatrixWorld(true);
   const side = new THREE.Vector3(forward.z, 0, -forward.x).normalize();
-  const rotation = palmQuaternion(forward, side);
+  const channel = palmQuaternion(forward, side);
+  const rotation = channel.clone();
+  // The Turi skin uses a different wrist roll and the two radial finger
+  // chains have exchanged labels. Project across the actual knuckles.
+  if (human.model?.userData.playerCharacterId === 'turi') {
+    const pinky = human.leftFingers.find(f => f.name.endsWith('Pinky1'));
+    const index = human.leftFingers.find(f => f.name.endsWith('Thumb1'));
+    if (pinky && index) {
+      const across = pinky.position.clone().sub(index.position).setY(0).normalize();
+      rotation.multiply(new THREE.Quaternion().setFromUnitVectors(across, new THREE.Vector3(1, 0, 0)));
+    }
+  }
   const bones = [b.leftUpperArm!, b.leftLowerArm!, b.leftHand!, ...human.leftFingers];
   const previous = bones.map(bone => bone.quaternion.clone().normalize());
   // Start from the actual rendered cue axis rather than a fixed ball offset,
@@ -210,7 +227,7 @@ export function refinePoolRoyalBridge(human: HumanRig, bridgeTarget: THREE.Vecto
     solveArm(b.leftUpperArm!, b.leftLowerArm!, b.leftHand!, wrist, pole);
     worldQuaternion(b.leftHand!, rotation);
   };
-  place(); bridgeFingers(human, rotation, style, Boolean(cue));
+  place(); bridgeFingers(human, channel, style, Boolean(cue));
   // Lift/lower the wrist until the skinned finger pads meet the cloth; the
   // correction translates the target and resolves the arm at its real length.
   for (let i = 0; i < 4; i++) {

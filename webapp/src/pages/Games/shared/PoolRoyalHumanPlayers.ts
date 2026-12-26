@@ -430,6 +430,12 @@ export class PoolRoyalHumanPlayers {
         }
       }
       bridge = resolvePoolRoyalBridgeAnchor({ cueBall, aimForward: aim, cueTip: tip, clothY });
+      // Turi's measured reach from the wrist to the extended fingertips
+      // needs a larger gap to the white. Shift along the shaft before the
+      // rail/obstacle checks. The table's rest grip still overrides this.
+      if (this.options.liveEquipment && human.model?.userData.playerCharacterId === 'turi') {
+        bridge.addScaledVector(aim, -0.07 * CFG.humanScale);
+      }
       // Pool's skin-level solver moves along the shaft or selects a rest. The
       // legacy circular footprint can shift sideways and leave the cue unsupported.
       if (active && state !== 'idle' && frame.bridgeBounds && !this.options.realisticMovement) {
@@ -491,7 +497,7 @@ export class PoolRoyalHumanPlayers {
         human.modelRoot.updateMatrixWorld(true);
       } else {
         if (!reachPose) refinePoolRoyalBridge(human, bridge, aim, clothY, bridgeStyle,
-          this.options.realisticMovement && state !== 'idle'
+          (this.options.realisticMovement || this.options.liveEquipment) && state !== 'idle'
             ? { back, tip, radius: (frame.cueRadius ?? (frame.cueBall.y - this.options.clothY) * 0.243) / this.referenceScale }
             : undefined);
         if (player.feet && player.movement) player.planted = plantPoolRoyalFeet(human, player.feet, player.movement, dt, false);
