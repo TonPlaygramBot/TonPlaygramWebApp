@@ -4,27 +4,26 @@ import { ArrowUpRight, ChevronRight, MapPin, MessagesSquare, Navigation, Trophy 
 import { CITY_VENUES, nearbyVenue, type CityVenue } from './venues.mjs';
 import { cityEvents, meters } from './events.mjs';
 import { contactAt, offer, periods } from './careerCity.mjs';
-import type { StreetCareerRuntime } from '../StreetCareerRuntime';
+import type { StreetCareerRuntime, StreetView } from '../StreetCareerRuntime';
 import { VenuePanel } from './VenuePanel';
-import './tiranaLive.css';
 
 type Props = {
   game:StreetCareerRuntime; onResume:()=>void; onConnect:()=>void;
   onEnter:(place:CityVenue)=>void;
-  onJoin:(event:NonNullable<ReturnType<StreetCareerRuntime['joinDistrict']>>)=>void;
+  march?:StreetView['march'];
 };
 const tabs = ['Live','Clubs','People','Cup'] as const;
 const distance = (a:{x:number,z:number},b:{x:number,z:number}) => {
   const d = meters(a,b);
   return d < 1000 ? Math.ceil(d)+' m' : (d/1000).toFixed(1)+' km';
 };
-type Stop = {name:string,x:number,z:number};
+type Stop = {name:string,x:number,z:number,id?:string};
 const calls = {gathering:'Gathering', riot:'Revolucion', recovery:'Recovery'};
 
-export default function TiranaLive({game,onResume,onConnect,onJoin,onEnter}:Props) {
+export default function TiranaLive({game,onResume,onConnect,march,onEnter}:Props) {
   const city = game.profile.city, player = game.state.players.local;
-  const here = game.canVisit ? nearbyVenue(player) : null;
-  const [tab,setTab] = useState<typeof tabs[number]>(here?'Clubs':'Live');
+  const here = !march?.joined && game.canVisit ? nearbyVenue(player) : null;
+  const [tab,setTab] = useState<typeof tabs[number]>(here&&!march?.joined&&!march?.canJoin?'Clubs':'Live');
   const [error,setError] = useState('');
   const now = Date.now();
   const events = cityEvents(now,city.last);
@@ -32,10 +31,10 @@ export default function TiranaLive({game,onResume,onConnect,onJoin,onEnter}:Prop
   const clubs = [...CITY_VENUES].sort((a,b)=>meters(player,a)-meters(player,b));
   const venue = (id:string) => CITY_VENUES.find(v=>v.id===id)!;
   const route = (v:Stop) => {
-    game.setDestination({name:v.name,x:v.x,z:v.z});
+    game.setDestination({name:v.name,x:v.x,z:v.z,...(v.id?.startsWith('march-') ? {id:v.id} : {})});
     onResume();
   };
-  const navigate = (place:Stop) => <button className="tl-route" onClick={()=>route(place)}>
+  const navigate = (place:Stop, label?:string) => <button className="tl-route" aria-label={label} onClick={()=>route(place)}>
     <Navigation size={14}/> Route · {distance(player,place)}
   </button>;
   function act(place:CityVenue,action:string) {
@@ -43,16 +42,23 @@ export default function TiranaLive({game,onResume,onConnect,onJoin,onEnter}:Prop
     setError(ok?'':'This host is unavailable. Return on foot when the area is clear.');
     if (ok && action==='accept' && game.profile.city.job) route(venue(game.profile.city.job.to));
   }
+  const current = march?.serial===active?.serial ? march : undefined;
   const eventCard = active && <article className="tl-feature">
     <div className="tl-kicker">City event · optional</div>
     <h3>{active.name}</h3>
     <p>Revolucion · {Math.ceil((active.until-now)/60000)} min left</p>
-    {meters(player,active)<=24 && game.canVisit ?
-      <button onClick={()=>{
-        const event=game.joinDistrict(active.serial);
-        if (event) onJoin(event);
-        else setError('Unable to save your position or this gathering has ended.');
-      }}>Join Revolucion <ArrowUpRight size={16}/></button> : navigate(active)}
+    {current?.joined ? <>
+      <p>{current.hint}</p>
+      {current.target && !current.near && navigate(current.target, 'Route to rally point')}
+      <button aria-label="Leave Revolucion" onClick={()=>{game.leaveDistrict();onResume();}}>Leave Revolucion</button>
+    </> : current?.canJoin && !current.loading ?
+      <button aria-label="Join Revolucion" onClick={()=>{
+        if (game.joinDistrict(active.serial)) onResume();
+        else setError('This gathering is unavailable. Try again on foot in free roam.');
+      }}>Join Revolucion <ArrowUpRight size={16}/></button> : <>
+        <p>{current?.loading ? 'Resume to see the crowd.' : 'Join on foot or pass by in Career.'}</p>
+        {navigate(active, 'Route to Revolucion')}
+      </>}
   </article>;
   function person(v:CityVenue) {
     const h=contactAt(city,v,now), level=game.wallet?.cityBusinesses?.[v.id] ?? 0;

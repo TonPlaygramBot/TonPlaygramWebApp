@@ -292,7 +292,7 @@ function pressure(s, dt) {
   s.hazards = s.hazards.filter(h => h.age < effects[h.type].life);
 }
 
-function walk(s, input, dt) {
+function walk(s, input, dt, streetMotor = false) {
   const p = s.player, friend = s.companion;
   const magnitude = Math.hypot(input.x, input.y);
   const rising = s.slip.age >= 0 && s.slip.age < 1.1;
@@ -300,6 +300,12 @@ function walk(s, input, dt) {
   // Idle regeneration used to cancel the entire cost of the cloud.
   const recovery = s.feedback.inCloud ? 0 : 14;
   s.stamina = clamp(s.stamina + (s.sprinting && !s.boost ? -27 : recovery) * dt, 0, 100);
+  // Career already integrated this step against city geometry.
+  // Apply the rally's stamina and pickups without a second walk or lane clamp.
+  if (streetMotor) {
+    collectGear(s);
+    return;
+  }
   const care=s.session?.field?.player;
   const limp=care?.injury ? .56 : care?.eyeSting ? .82 : 1;
   const pace = (s.sprinting ? 7.6 : 4.2) * strideScale(s)*Math.min(limp,conditionStride(s.tour?.care));
@@ -471,7 +477,7 @@ function liveActivities(s, input, dt) {
 }
 
 // Mutate one live simulation. Callers pause by not stepping, and drain events after each frame.
-export function step(s, input, dt) {
+export function step(s, input, dt, streetMotor = false) {
   if (s.outcome === 'arrested' && s.player.custodyPose) {
     stepCustody(s,dt);
     return;
@@ -494,7 +500,7 @@ export function step(s, input, dt) {
   s.elapsed += dt;
   // Leaving the lane or boarding a kart must not freeze a drop midair.
   if (s.session?.mode === 'free') moveDrone(s,dt);
-  if (s.tour?.ride && dt>0) {
+  if (!streetMotor && s.tour?.ride && dt>0) {
     stepDeparture(s.tour.traffic,dt);
     stepDistricts(s,dt);
     updateParking(s,dt);
@@ -523,13 +529,13 @@ export function step(s, input, dt) {
   input = prepareArcade(s, input, dt);
   if (s.session) {
     const motion=sessionMove(s,input,dt);
-    if (!s.session.field?.player.rescue) walk(s,motion,dt);
+    if (!s.session.field?.player.rescue) walk(s,motion,dt,streetMotor);
     else input={x:0,y:0};
     if (s.tour?.walking) return;
     input = liveActivities(s, input, dt);
     pressure(s, dt);
     if (s.session.mode === 'free') input = stepLight(s, input, dt);
-    stepSession(s, input, dt, effects);
+    stepSession(s, input, dt, effects, streetMotor);
     liveContact(s, dt);
     finishArcade(s, dt);
     stepResponse(s,dt);

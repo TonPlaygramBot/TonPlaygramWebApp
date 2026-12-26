@@ -1,0 +1,156 @@
+// @vitest-environment node
+import { afterEach, expect, it, vi } from 'vitest';
+import { toWorld } from '../../revolucion/cityWalk.mjs';
+import { CareerDistricts } from './CareerDistricts';
+import { CareerMarch } from './careerMarch.mjs';
+import { cityEvents } from './events.mjs';
+import type { StreetSimulation, StreetIntent } from '../StreetSimulation.mjs';
+
+type Args = ConstructorParameters<typeof CareerDistricts>;
+const now=7*12*60000+60000;
+const event=cityEvents(now,null).find(e=>e.phase==='riot')!;
+const at=(x:number,z=-3)=>toWorld(event.district,{x,z});
+const intent=(fire=false)=>({x:0,y:0,yaw:0,pitch:0,fast:false,fire} as StreetIntent);
+const flush=()=>new Promise(r=>setTimeout(r,0));
+
+function fixture(ready=Promise.resolve(true)) {
+  vi.spyOn(Date,'now').mockReturnValue(now);
+  const renderer={yaw:0,pitch:0,quality:'battery',marchPose:undefined};
+  const update=vi.fn(), dispose=vi.fn(), enable=vi.fn(), stop=vi.fn();
+  class View {
+    ready=ready;
+    update=update;
+    dispose=dispose;
+  }
+  class Audio {
+    enable=enable;
+    dispose=stop;
+    cue=vi.fn();
+    tick=vi.fn();
+    arcade=vi.fn();
+  }
+  const load=vi.fn(async()=>({CareerMarch,CareerMarchView:View,MarchAudio:Audio}));
+  const city=new CareerDistricts(renderer as unknown as Args[0],load as unknown as Args[1]);
+  return {city,load,renderer,update,dispose,enable,stop};
+}
+afterEach(()=>{vi.restoreAllMocks();});
+
+it('streams once near the far end of a march, reuses the cast and releases it outside the exit band',async()=>{
+  const {city,load,update,dispose,stop}=fixture();
+  city.sync([event],at(146));
+  expect(load).not.toHaveBeenCalled();
+  const p=at(5,-70);
+  city.sync([event],p);
+  city.sync([event],p);
+  expect(city.status(p,true)?.loading).toBe(true);
+  expect(city.join(event.serial,p,false,1)).toBe(false);
+  await flush();
+  expect(city.status(p,false)?.canJoin).toBe(false);
+  expect(city.status(p,true)?.canJoin).toBe(true);
+  expect(city.join(event.serial+1,p,false,1)).toBe(false);
+  expect(city.join(event.serial,p,true,1)).toBe(true);
+  const visit=city.active!;
+  city.draw(1/60);
+  expect(update).toHaveBeenCalledWith(visit.state,1/60,true);
+  city.leave();
+  city.sync([event],at(160));
+  expect(city.active).toBe(visit);
+  expect(load).toHaveBeenCalledTimes(1);
+  city.sync([event],at(176));
+  expect(dispose).toHaveBeenCalledTimes(1);
+  expect(stop).toHaveBeenCalledTimes(1);
+  expect(city.active).toBeUndefined();
+  city.sync([event],p);
+  await flush();
+  expect(city.active).toBe(visit);
+  city.dispose();
+  expect(dispose).toHaveBeenCalledTimes(2);
+});
+
+it('does not resurrect a late GLB load after leaving free roam',async()=>{
+  let finish!:(ready:boolean)=>void;
+  const {city,dispose,update}=fixture(new Promise<boolean>(resolve=>{finish=resolve;}));
+  city.sync([event],at(0));
+  await flush();
+  city.dispose();
+  finish(true);
+  await flush();
+  city.draw(.1);
+  expect(dispose).toHaveBeenCalledTimes(1);
+  expect(update).not.toHaveBeenCalled();
+  expect(city.active).toBeUndefined();
+});
+
+it('keeps the city playable during an asset failure and retries after cooldown',async()=>{
+  const {city,load}=fixture();
+  vi.spyOn(console,'warn').mockImplementation(()=>{});
+  load.mockRejectedValueOnce(new Error('network'));
+  city.sync([event],at(0));
+  await flush();
+  expect(city.status(at(0),true)?.hint).toMatch(/retrying/);
+  city.sync([event],at(0));
+  expect(load).toHaveBeenCalledTimes(1);
+  vi.mocked(Date.now).mockReturnValue(now+31000);
+  city.sync([event],at(0));
+  await flush();
+  expect(city.status(at(0),true)?.canJoin).toBe(true);
+  city.dispose();
+});
+
+it('only an active event can be joined and phase changes end participation in the same street',async()=>{
+  const {city,load,enable}=fixture();
+  const p=at(2);
+  city.sync([{...event,phase:'gathering'}],p);
+  await flush();
+  const m=city.active;
+  expect(city.join(event.serial,p,false,1)).toBe(false);
+  city.sync([event],p);
+  expect(city.join(event.serial,p,false,.3)).toBe(true);
+  expect(enable).toHaveBeenLastCalledWith(true,.3);
+  city.pause();
+  expect(enable).toHaveBeenLastCalledWith(false);
+  city.resume(.5);
+  city.sync([{...event,phase:'recovery'}],p);
+  expect(city.active).toBe(m);
+  expect(city.joined).toBe(false);
+  expect(city.status(p,true)?.canJoin).toBe(false);
+  expect(load).toHaveBeenCalledTimes(1);
+  expect(enable).toHaveBeenLastCalledWith(false);
+  city.dispose();
+});
+
+it('captures a short tap, cancels interrupted gestures and cannot leak fire into Career on exit',async()=>{
+  const {city,renderer}=fixture();
+  const p={...at(1),health:90,carId:''};
+  const sim={player:p,intent:intent(),body:{},access:{},state:{cars:[]},world:{move:vi.fn()}} as unknown as StreetSimulation;
+  city.sync([event],p);
+  await flush();
+  expect(city.join(event.serial,p,false,.5)).toBe(true);
+  const m=city.active!;
+  const tick=()=>{city.before(p); city.step(sim,1/60,0);};
+  tick();
+  const ammo=m.state.duel.player.ammo.chalk;
+  city.fireEdge('down');
+  city.fireEdge('cancel');
+  for(let i=0;i<35;i++) tick();
+  expect(m.state.duel.player.ammo.chalk).toBe(ammo);
+  city.fireEdge('down');
+  city.filter(intent());
+  for(let i=0;i<35;i++) tick();
+  expect(m.state.duel.player.ammo.chalk).toBe(ammo-1);
+  city.draw(.01);
+  expect(renderer.marchPose).toBeDefined();
+  p.carId='career-car';
+  tick();
+  expect(city.joined).toBe(false);
+  expect(renderer.marchPose).toBeUndefined();
+  const held=intent(true);
+  city.filter(held);
+  expect(held.fire).toBe(false);
+  city.filter(intent());
+  const next=intent(true);
+  city.filter(next);
+  expect(next.fire).toBe(true);
+  expect(p.health).toBe(90);
+  city.dispose();
+});

@@ -1,4 +1,4 @@
-import {lazy, Suspense, useEffect, useRef, useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {useNavigate} from 'react-router-dom';
 import {MessageCircle, PhoneOff, PictureInPicture2, Users, UserPlus} from 'lucide-react';
@@ -11,10 +11,9 @@ import {EXPLORE_LIMITS} from '../../../tirana-social/socialCore.mjs';
 import {MALL_GAMES} from '../../../tirana-mall/mallCatalog.mjs';
 import type {CareerRoom, ExploreRequest} from '../../../tirana-social/types';
 import VoiceNote from './VoiceNote';
-import '../../../tirana-social/explore.css';
-import './careerConnections.css';
+import {CityAppBoundary, retryableApp} from './CityAppBoundary';
 
-const Messages=lazy(()=>import('../../../../pages/Messages.jsx'));
+const Messages=retryableApp(()=>import('../../../../pages/Messages.jsx'));
 
 export type CareerPeer={id:string;name:string;x:number;z:number;yaw:number};
 interface Props {
@@ -223,9 +222,10 @@ export default function CareerConnections({open, player, onClose, onOpen, onPeer
   if(open&&inbox)return createPortal(<section className="career-inbox" role="dialog" aria-label="Private conversations"
     onKeyDown={e=>{e.stopPropagation();if(e.key==='Escape'&&!e.defaultPrevented)setInbox(false);}}>
     <button onClick={()=>setInbox(false)}>‹ Back to connections</button>
-    <Suspense fallback={<p>Opening private messages…</p>}>
-      <Messages VoiceRecorder={VoiceNote} onBack={()=>setInbox(false)} groupURL={url}/>
-    </Suspense>
+    <CityAppBoundary name="Private messages" inline onBack={()=>setInbox(false)} backLabel="Back to connections">
+      <Messages VoiceRecorder={VoiceNote} onBack={()=>setInbox(false)} groupURL={url}
+        pending={<p>Opening private messages…</p>}/>
+    </CityAppBoundary>
   </section>,document.body);
 
   return <div className="career-connections" onKeyDown={e=>{

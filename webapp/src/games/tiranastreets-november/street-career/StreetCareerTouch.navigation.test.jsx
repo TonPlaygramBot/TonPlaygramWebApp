@@ -3,9 +3,10 @@ import {createRoot} from 'react-dom/client';
 import {expect,it,vi} from 'vitest';
 import {StreetCareerGame} from './StreetCareerGame';
 import {StreetInput} from './StreetInput';
+import {CityAppBoundary, retryableApp} from './city/CityAppBoundary';
 import {CITY_VENUES, careerReturnRoute} from './city/venues.mjs';
 
-let localPlayer;
+let localPlayer, game;
 vi.mock('./city/ClubVisit',()=>({default:({place,initialStation,onClose})=>
   <button data-table={place.games[initialStation].slug} onClick={onClose}>{place.name}</button>}));
 
@@ -25,11 +26,12 @@ vi.mock('./StreetCareerRuntime',()=>({
   campaign:{chapters:[chapter], available:()=>true},
   StreetCareerRuntime:class {
     constructor(_root,show,_storage,showPanel){
+      game=this;
       publish=show;
       openPanel=showPanel;
       input=this.input=new StreetInput(action,turn);
     }
-    simulation={job:{},marketDeliveryTask(){},lanaSkiMapTask(){}};
+    simulation={job:{},marketDeliveryTask(){return {phase:"pickup",point:{x:2,z:4},followStopId:"market"};},lanaSkiMapTask(){}};
     action=action;
     retry=retry;
     explore=explore;
@@ -192,3 +194,223 @@ it.each([false,true])('enters a hall on foot, preserving the right table on retu
     delete globalThis.IS_REACT_ACT_ENVIRONMENT;
   }
 });
+
+const march = {
+  serial:7,name:'Piramida',phase:'riot',distance:14,canJoin:true,joined:false,
+  kit:'chalk',health:78,stamina:32,rounds:0,progress:.45,near:false,
+  ammo:{chalk:12,ink:16,nova:3,flare:6,bloom:5},
+  target:{name:'Rally',id:'march-target-1',x:89,z:511},targetDistance:11
+};
+
+async function cityHud(run) {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);
+  const host=document.body.appendChild(document.createElement('div'));
+  const root=createRoot(host);
+  localPlayer={x:89,z:500,health:100,cash:0,armor:0,inventory:{}};
+  const show=value=>act(()=>publish({
+    ready:true,paused:game.paused,assetErrors:[],body:{stamina:100},economy:{},objective:{title:'Explore'},
+    state:game.state,settings:{walkingView:'shoulder'},actions:[{id:'punch',label:'Punch',enabled:true,visible:true}],
+    march:value
+  }));
+  const dialog=HTMLDialogElement.prototype;
+  const original={showModal:dialog.showModal,close:dialog.close};
+  dialog.showModal=function(){this.open=true;};
+  dialog.close=function(){this.open=false;};
+  try {
+    await act(async()=>{root.render(<StreetCareerGame onExit={vi.fn()}/>);});
+    Object.assign(game,{
+      joinDistrict:vi.fn(()=>true),leaveDistrict:vi.fn(),marchInput:vi.fn(),
+      selectMarchKit:vi.fn(),setDestination:vi.fn(),canSaveCity:true,
+      profile:{city:{last:null,news:[],xp:0}}
+    });
+    await run(host,show,game);
+  } finally {
+    act(()=>root.unmount());
+    host.remove();
+    localPlayer=undefined;
+    for(const [name,method] of Object.entries(original)){
+      if(method)dialog[name]=method;
+      else delete dialog[name];
+    }
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  }
+}
+
+it('joins and leaves on the street with the same camera, joystick, inventory and active runtime',()=>cityHud(async(host,show,runtime)=>{
+  const byLabel=label=>host.querySelector('[aria-label="'+label+'"]');
+  const button=label=>act(()=>byLabel(label).click());
+  const key=(code,type='keydown')=>act(()=>window.dispatchEvent(new KeyboardEvent(type,{code,bubbles:true})));
+  const press=(el,id,type='pointerdown')=>{
+    el.setPointerCapture??=vi.fn();
+    const e=new MouseEvent(type,{bubbles:true,cancelable:true,clientX:50,clientY:10});
+    Object.defineProperties(e,{pointerId:{value:id},pointerType:{value:'touch'}});
+    act(()=>el.dispatchEvent(e));
+  };
+  show(march);
+  const stick=host.querySelector('.tsc-stick'),camera=host.querySelector('.tsc-world');
+  stick.getBoundingClientRect=()=>({left:0,top:0,width:100,height:100});
+  press(stick,1);
+  expect(byLabel('Punch')).toBeTruthy();
+  button('Join Revolucion');
+  expect(runtime.joinDistrict).toHaveBeenCalledWith(march.serial);
+  const joined={...march,joined:true,canJoin:false};
+  show(joined);
+  expect(game).toBe(runtime);
+  expect(host.querySelector('.tsc-world')).toBe(camera);
+  expect(host.querySelectorAll('.tsc-reticle')).toHaveLength(1);
+  expect(host.querySelector('.tsc-stick')).toBe(stick);
+  expect(byLabel('Punch')).toBeNull();
+  expect(byLabel('Manage carried gear')).toBeNull();
+  expect(byLabel('Stamina').value).toBe(32);
+  expect(byLabel('Health').value).toBe(78);
+  expect(byLabel('Rally progress').value).toBe(.45);
+  expect(host.querySelectorAll('[data-kit]')).toHaveLength(6);
+  button('Route to rally point');
+  expect(game.setDestination).toHaveBeenCalledWith(march.target);
+  button('Llastiqe · 16');
+  key('Digit3');
+  expect(game.selectMarchKit.mock.calls).toEqual([['ink'],['nova']]);
+  const guard=byLabel('Guard'),push=byLabel('Push');
+  press(guard,2);
+  key('KeyG');
+  press(guard,2,'pointercancel');
+  press(push,3);
+  show({...joined,near:true});
+  expect(byLabel('Rally')).toBe(push);
+  press(push,3,'lostpointercapture');
+  key('KeyG','keyup');
+  expect(game.marchInput.mock.calls).toEqual([['guard',true],['action',true],['action',false],['guard',false]]);
+  press(host.querySelector('[data-action="march-fire"]'),4);
+  expect(input.touch).toMatchObject({y:1,fire:true});
+  key('KeyT');
+  button('Leave Revolucion');
+  expect(game.leaveDistrict).toHaveBeenCalledOnce();
+  show(march);
+  expect(game.marchInput).toHaveBeenLastCalledWith('action',false);
+  expect(input.touch).toMatchObject({y:1,fire:false});
+  expect(byLabel('Punch')).toBeTruthy();
+  expect(byLabel('Manage carried gear')).toBeTruthy();
+  expect(host.querySelector('.tsc-world')).toBe(camera);
+  expect(game).toBe(runtime);
+  key('KeyT');
+  expect(game.marchInput).toHaveBeenCalledTimes(6);
+}));
+
+it('routes via Tirana Live and resumes the same Career after joining, without reopening on an expired event',()=>cityHud(async(host,show,runtime)=>{
+  vi.spyOn(Date,'now').mockReturnValue(march.serial*720000);
+  const byLabel=label=>host.querySelector('[aria-label="'+label+'"]');
+  const phone=()=>{
+    act(()=>byLabel('Open game phone').click());
+    act(()=>host.querySelector('.tl-launch').click());
+    expect(host.querySelector('.tl')).toBeTruthy();
+    expect(runtime.paused).toBe(true);
+  };
+  show(undefined);
+  phone();
+  act(()=>byLabel('Route to Revolucion').click());
+  expect(game.setDestination).toHaveBeenCalledWith({id:'march-1',x:89,z:500,name:'Piramida'});
+  expect(runtime.paused).toBe(false);
+  show(march);
+  phone();
+  runtime.joinDistrict.mockReturnValueOnce(false);
+  act(()=>byLabel('Join Revolucion').click());
+  expect(runtime.paused).toBe(true);
+  expect(host.querySelector('.tl [role="alert"]')).toBeTruthy();
+  act(()=>byLabel('Join Revolucion').click());
+  expect(runtime.joinDistrict).toHaveBeenCalledWith(march.serial);
+  expect(runtime.paused).toBe(false);
+  expect(host.querySelector('.tsc-phone-dialog')).toBeNull();
+  expect(game).toBe(runtime);
+  show({...march,joined:true,canJoin:false});
+  phone();
+  act(()=>byLabel('Leave Revolucion').click());
+  expect(runtime.leaveDistrict).toHaveBeenCalledOnce();
+  expect(runtime.paused).toBe(false);
+  expect(game).toBe(runtime);
+}));
+
+it('isolates a broken Tirana Live panel, retries and returns to the still-mounted street',()=>cityHud(async(host,show,runtime)=>{
+  vi.spyOn(console,'error').mockImplementation(()=>{});
+  vi.spyOn(Date,'now').mockReturnValue(march.serial*720000);
+  const dispose=vi.spyOn(runtime,'dispose');
+  show(march);
+  let fail=true;
+  Object.defineProperty(runtime.profile.city,'news',{get(){
+    if(fail)throw new Error('Unable to preload CSS for /assets/VenuePanel-2b92aebb.css');
+    return [];
+  }});
+  const open=()=>{
+    act(()=>host.querySelector('[aria-label="Open game phone"]').click());
+    act(()=>host.querySelector('.tl-launch').click());
+    expect(host.querySelector('.tsc-app-recovery').textContent).toContain('Tirana Live');
+    expect(runtime.paused).toBe(true);
+  };
+  const button=label=>act(()=>[...host.querySelectorAll('.tsc-app-recovery button')].find(b=>b.textContent===label).click());
+  open();
+  fail=false;
+  button('Retry');
+  expect(host.querySelector('.tl')).toBeTruthy();
+  act(()=>host.querySelector('[aria-label="Close game phone"]').click());
+  expect(runtime.paused).toBe(false);
+  fail=true;
+  open();
+  button('Back to city');
+  expect(host.querySelector('.tsc-phone-dialog')).toBeNull();
+  expect(runtime.paused).toBe(false);
+  expect(game).toBe(runtime);
+  expect(dispose).not.toHaveBeenCalled();
+}));
+
+it('retries a rejected lazy city module once per user request and keeps the loaded panel on updates',async()=>{
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);
+  vi.spyOn(console,'error').mockImplementation(()=>{});
+  const host=document.body.appendChild(document.createElement('div'));
+  const root=createRoot(host);
+  const load=vi.fn().mockRejectedValueOnce(new Error('Failed to fetch dynamically imported module'))
+    .mockResolvedValue({default:({name})=><p>{name}</p>});
+  const Panel=retryableApp(load);
+  const render=name=>act(async()=>{root.render(<CityAppBoundary name="Game hall" onBack={vi.fn()}>
+    <Panel name={name} pending="Loading"/>
+  </CityAppBoundary>);});
+  try {
+    await render('Blloku');
+    expect(load).toHaveBeenCalledOnce();
+    expect(host.querySelector('[role="alert"]')).toBeTruthy();
+    await act(async()=>host.querySelector('button').click());
+    expect(host.textContent).toBe('Blloku');
+    await render('Piramida');
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(host.textContent).toBe('Piramida');
+  } finally {
+    act(()=>root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  }
+});
+
+it('ends a held guard on WebView backgrounding even without a pointer release',()=>cityHud(async(host,show,runtime)=>{
+  show({...march,joined:true,canJoin:false});
+  const guard=host.querySelector('[aria-label="Guard"]');
+  act(()=>guard.click());
+  expect(guard.getAttribute('aria-pressed')).toBe('true');
+  act(()=>window.dispatchEvent(new Event('pagehide')));
+  expect(guard.getAttribute('aria-pressed')).toBe('false');
+  expect(runtime.marchInput.mock.calls).toEqual([['guard',true],['guard',false]]);
+}));
+
+it('keeps a nearby hall accessible to passers-by during a march',()=>cityHud(async(host,show,runtime)=>{
+  const place=CITY_VENUES.find(v=>v.id==='blloku');
+  Object.assign(runtime.state.players.local,{x:place.x,z:place.z});
+  show(march);
+  const hall=()=>host.querySelector('[aria-label="Enter '+place.name+'"]');
+  expect(hall()).toBeTruthy();
+  expect(host.querySelector('[aria-label="Join Revolucion"]')).toBeTruthy();
+  show({...march,joined:true});
+  expect(hall()).toBeNull();
+  show(march);
+  await act(async()=>hall().click());
+  expect(host.querySelector('[data-table]')?.dataset.table).toBe(place.games[0].slug);
+  expect(runtime.joinDistrict).not.toHaveBeenCalled();
+}));

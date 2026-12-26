@@ -6,7 +6,8 @@ export class StreetInput extends CityInput {
   private active = true;
   constructor(
     private dispatch: (action: string) => void,
-    private look: (dx: number, dy: number) => void
+    private look: (dx: number, dy: number) => void,
+    private onFireEdge?: (edge:'down'|'cancel')=>void
   ) {
     super(dispatch);
     window.addEventListener('keydown', this.extra);
@@ -66,6 +67,9 @@ export class StreetInput extends CityInput {
       (['look', 'move', 'chute-left', 'chute-right'].includes(kind) && [...this.owners.values()].some((v) => v.kind === kind))
     )
       return false;
+    // A tap may start and end between rendered frames. Let fixed-step
+    // activities latch it while the ordinary Career weapons remain polled.
+    if (kind==='fire' && !this.touch.fire) this.onFireEdge?.('down');
     this.owners.set(id, { kind, x, y });
     this.syncHeld();
     return true;
@@ -88,18 +92,19 @@ export class StreetInput extends CityInput {
     owner.x = x;
     owner.y = y;
   }
-  pointerUp(id: number, button?: string) {
+  pointerUp(id: number, button?: string, cancelled = false) {
     const owner = this.owners.get(id);
     if (!owner || (button && owner.kind !== button)) return;
     this.owners.delete(id);
     this.syncHeld();
+    if (cancelled && owner.kind==='fire' && !this.touch.fire) this.onFireEdge?.('cancel');
     if (owner.kind === 'move') {
       this.touch.x = 0;
       this.touch.y = 0;
     }
   }
   releaseButton(kind: string) {
-    for (const [id,owner] of this.owners) if (owner.kind === kind) this.pointerUp(id);
+    for (const [id,owner] of this.owners) if (owner.kind === kind) this.pointerUp(id,kind,true);
   }
   releaseChute() {
     this.releaseButton('chute-left');

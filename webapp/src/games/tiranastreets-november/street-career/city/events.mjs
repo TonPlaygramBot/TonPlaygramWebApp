@@ -76,3 +76,24 @@ export function updateHosts(state, venues, now, events, contacts) {
     host.behavior = phase === 'riot' ? 'watch' : routine < 12 ? 'chat' : 'rest';
   }
 }
+
+// The map pin is one end of a street. Arrive from either end of the gathering.
+export function marchDistance(event, point) {
+  const angle = districts[event.district].yaw;
+  const x = point.x-event.x, z = point.z-event.z;
+  const across = x*Math.cos(angle)-z*Math.sin(angle);
+  const along = x*Math.sin(angle)+z*Math.cos(angle);
+  return Math.hypot(across,Math.max(0,along,-72-along));
+}
+
+export function streamedMarch(events, point, current) {
+  let nearest, best=Infinity;
+  for (const event of events) {
+    const d = marchDistance(event,point);
+    const same = current?.serial===event.serial;
+    if (d > (same ? 175 : 145)) continue;
+    const rank = d - (same ? 10 : 0) - (event.phase==='riot' ? 6 : 0);
+    if (rank<best) { best=rank; nearest=event; }
+  }
+  return nearest;
+}

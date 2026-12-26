@@ -19,20 +19,20 @@ export function useStreetButtons(input: StreetInput | undefined) {
         };
         refs.set(kind,ref);
       }
-      const end = (e:Contact) => input?.pointerUp(e.pointerId,kind);
+      const cancel = (e:Contact) => input?.pointerUp(e.pointerId,kind,true);
       return {
         ref,
         onPointerDown(e:Contact) {
           if (!enabled || !input || (e.pointerType === 'mouse' && e.button !== 0)) return;
           e.preventDefault();
           if (input.pointerDown(e.pointerId,kind,e.clientX,e.clientY))
-            captureCityPointer(e.currentTarget,e.pointerId,id=>input.pointerUp(id,kind));
+            captureCityPointer(e.currentTarget,e.pointerId,id=>input.pointerUp(id,kind,true));
         },
         onPointerMove: (e:Contact) =>
           input?.pointerMove(e.pointerId,e.clientX,e.clientY,false,kind),
-        onPointerUp: end,
-        onPointerCancel: end,
-        onLostPointerCapture: end
+        onPointerUp: (e:Contact)=>input?.pointerUp(e.pointerId,kind),
+        onPointerCancel: cancel,
+        onLostPointerCapture: cancel
       };
     };
   },[input]);

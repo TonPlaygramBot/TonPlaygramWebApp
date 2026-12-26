@@ -1,0 +1,19 @@
+/* Inherit the objective column and quick rail; leave the camera surface draggable. */
+.tsc-march {
+  order:-1; display:flex; align-items:center; gap:6px; padding:4px 4px 4px 10px;
+  background:#0f2130eb; border:1px solid #efbb834d; border-left:3px solid #ffbf80;
+  border-radius:4px 12px 12px 4px; font:500 12px/1.3 system-ui,sans-serif;
+  color:#f4f8f9; font-variant-numeric:tabular-nums;
+}
+.tsc-march>div {min-width:0; flex:1}
+.tsc-march strong {display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; color:#ffce9e}
+.tsc-march>div>span {display:block; font-size:11px}
+.tsc-march progress {display:block; width:100%; height:4px; margin-top:4px; accent-color:#7ae8c9}
+.tsc .tsc-march button {
+  display:grid; justify-items:center; align-content:center; gap:2px; min-width:48px;
+  pointer-events:auto; padding:4px 8px; border-color:#f8fcff52; font-size:12px; font-weight:700;
+}
+.tsc .tsc-march button.tsc-march-join {background:#ffca91; color:#322519; min-width:66px}
+.tsc .tsc-actions [data-action="march-fire"] {display:grid; place-content:center; justify-items:center}
+.tsc .tsc-actions [data-action="march-fire"] small {margin-top:1px; font-size:11px; font-weight:700}
+.tsc .tsc-actions [data-action="march-guard"][aria-pressed="true"] {color:#153239; background:#9de6d4}

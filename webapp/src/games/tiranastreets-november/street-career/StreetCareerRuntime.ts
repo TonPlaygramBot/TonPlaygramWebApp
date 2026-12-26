@@ -1,3 +1,4 @@
+import {CareerDistricts,type MarchStatus} from './city/CareerDistricts';
 import {ECONOMY_PROPERTIES} from './cityEconomyCatalog.mjs';
 import {CityMarkers} from './city/CityMarkers';
 import {cityEvents, applyCityTraffic, updateHosts, meters} from './city/events.mjs';
@@ -62,6 +63,7 @@ import {
 } from './campaignCore.mjs';
 export const campaign = createCampaign(MISSIONS, WEAPONS, STARTER_WEAPON);
 export type StreetView = {
+  march?: MarchStatus;
   economy: CityEconomySimulation;
   radio: RadioSnapshot;
   profile: StreetProfile;
@@ -288,7 +290,8 @@ export class StreetCareerRuntime {
           this.openPanel('arsenal');
         } else this.action(action);
       },
-      (dx, dy) => this.renderer.orbit(dx, dy)
+      (dx, dy) => this.renderer.orbit(dx, dy),
+      edge => this.marches?.fireEdge(edge)
     );
     this.input.setEnabled(false);
     if(!royalePreview){
@@ -408,6 +411,7 @@ export class StreetCareerRuntime {
     return new StreetSimulation(this.state,undefined,{civicWalk:!this.storyPreview&&!this.royalePreview});
   }
   private newRun(id: string, difficulty: string, restore = false) {
+    this.marches?.dispose();
     this.arcadeCue=undefined;
     this.state = createState(
       [{ id: 'local', name: 'You' }],
@@ -449,6 +453,8 @@ export class StreetCareerRuntime {
   }
   private switchMission(id:string,difficulty='normal',completedJob=false) {
     if(!this.simulation.beginMission(id,difficulty,completedJob))return false;
+    this.marches?.clear();
+    this.cityAt=-Infinity;
     this.route=[];this.destination=null;this.followedStop=undefined;this.routeNotice='';this.renderer.setRoute([]);
     this.routeAt=-Infinity;this.routeRefresh.clear();this.input.releaseAll();this.accumulator=0;
     this.trackDispatch();
@@ -538,6 +544,7 @@ export class StreetCareerRuntime {
     this.paused = false;
     this.input.setEnabled(true);
     this.simulation.resume();
+    this.marches?.resume(this.settings.volume);
     this.accumulator = 0;
     this.last = 0;
     void this.audio.unlock().catch(() => {});
@@ -552,6 +559,7 @@ export class StreetCareerRuntime {
     this.paused = true;
     this.renderer.suspendGameplayTiming();
     this.input.setEnabled(false);
+    this.marches?.pause();
     this.simulation.pause();
     this.accumulator = 0;
     this.audio.suspend();
@@ -663,6 +671,7 @@ export class StreetCareerRuntime {
     return !this.storyPreview && !this.royalePreview && this.renderer.thirdPersonOnFoot;
   }
   action(action: string, targetId?: string | null) {
+    if (this.marches?.joined && /^(?:equip:|buy:|aim$|guard$|punch$|kick$|reload$|holster$|fire$)/.test(action)) return false;
     if (this.storyPreview && /^(buy:|equip:)/.test(action)) return false;
     if (this.disposed || !this.ready) return false;
     if(action==='royale-cue-ally'){
@@ -772,6 +781,7 @@ export class StreetCareerRuntime {
     }
     this.grantWeapons(account.ownedWeaponIds,account.accountId);
   }
+  private marches?:CareerDistricts;
   private cityMarkers?:CityMarkers;
   private cityAt = -Infinity;
   private cityState?:State;
@@ -787,6 +797,18 @@ export class StreetCareerRuntime {
     this.cityAt = this.state.elapsed + .75;
     this.cityState = this.state;
     const now = Date.now(), events = cityEvents(now, this.profile.city.last);
+    this.marches ??= new CareerDistricts(this.renderer);
+    this.marches.sync(events,this.state.players.local);
+    if (this.destination?.id?.startsWith('march-')) {
+      const target=this.marches.joined ? this.marches.active?.target() : undefined;
+      if (this.destination.id===target?.id && target) {
+        if (meters(target,this.destination)>1) Object.assign(this.destination,target);
+      } else if (!events.some(event=>event.id===this.destination?.id)) {
+        this.destination=null;
+        this.routeRefresh.clear();
+        this.routeAt=-Infinity;
+      }
+    }
     applyCityTraffic(this.state, events);
     updateHosts(this.state, CITY_VENUES, now, events, hosts);
     if (!this.cityMarkers) {
@@ -821,24 +843,60 @@ export class StreetCareerRuntime {
     this.emit();
     return true;
   }
-  joinDistrict(serial:number) {
-    const event = cityEvents(Date.now(),this.profile.city.last).find(e=>e.serial===serial);
-    if (!event || event.phase!=='riot' || !this.canVisit || !this.paused ||
-        meters(this.state.players.local,event)>24) return null;
-    this.persist();
-    return this.storageOK && this.profile.explore ? {...event,account:this.owner} : null;
+  private get canMarch() {
+    const p=this.state.players.local;
+    return this.canVisit && !p.carId && !p.aircraftId && !p.arrest && p.health>0 &&
+      !this.simulation.body.resting && !this.simulation.access.binoculars;
   }
-  reportDistrict(result:{serial:number,district:number,owner:string,account?:string}) {
-    if (this.storyPreview || this.royalePreview || result.account!==this.owner || !this.ready) return;
-    if (resolveEvent(this.profile.city, result)) {
-      this.persist();
-      this.emit();
-    }
+  joinDistrict(serial:number) {
+    const p=this.state.players.local;
+    if (!this.canMarch ||
+        !this.marches || this.marches.joined ||
+        !cityEvents(Date.now(),this.profile.city.last).some(e=>e.serial===serial && e.phase==='riot') ||
+        !this.marches.join(serial,p,this.paused,this.settings.volume)) return false;
+    this.input.releaseButton('fire');
+    this.simulation.intent.fire=false;
+    this.simulation.body.aim=this.simulation.body.guard=false;
+    if (this.destination?.id===this.marches.active?.event.id && this.destination)
+      this.setDestination(this.marches.active!.target());
+    this.persist();
+    this.emit();
+    return true;
+  }
+  leaveDistrict() {
+    if (!this.marches?.joined) return;
+    this.marches.leave();
+    this.afterDistrict();
+  }
+  private afterDistrict() {
+    this.input.releaseButton('fire');
+    if (this.destination?.id?.startsWith('march-target-')) this.setDestination(null);
+    this.persist();
+    this.emit();
+  }
+  marchInput(key:'action'|'guard', held:boolean) {
+    if (!this.paused && !this.disposed) this.marches?.active?.input(key,held);
+  }
+  selectMarchKit(kind:string) {
+    return !this.paused && !this.disposed && !!this.marches?.active?.select(kind);
   }
   private stepSimulation(dt: number) {
     const p = this.state.players.local;
+    const joined=this.marches?.joined;
     this.updateDistricts();
+    const marches=this.marches;
+    if (marches?.active) marches.before(p);
     this.simulation.step(dt);
+    if (marches?.active) {
+      const height=Math.abs(this.simulation.body.y-groundHeight(p.x,p.z));
+      const result=marches.step(this.simulation,dt,height);
+      if (result && this.owner===selectedCareerAccount(this.storage) &&
+          resolveEvent(this.profile.city,result)) {
+        this.cityAt=-Infinity;
+        this.updateDistricts();
+      }
+    }
+    if (joined && !marches?.joined) this.afterDistrict();
     if(this.royalePreview){
       if(!this.royaleMatch&&this.royaleAnchor&&this.simulation.body.grounded&&!this.simulation.access.parachute.open){
         this.input.releaseChute();
@@ -929,10 +987,10 @@ export class StreetCareerRuntime {
     const p = this.state.players.local;
     if (!this.paused && this.ready) {
       if (this.simulation.body.resting && !this.allowRest) this.simulation.body.resting = false;
-      this.simulation.setIntent(
-        this.input.readStreet(this.renderer.yaw, this.renderer.pitch, !!p.carId,
-          this.royalePreview&&this.simulation.access.parachute.royale===true&&this.simulation.access.parachute.open)
-      );
+      const intent=this.input.readStreet(this.renderer.yaw, this.renderer.pitch, !!p.carId,
+          this.royalePreview&&this.simulation.access.parachute.royale===true&&this.simulation.access.parachute.open);
+      this.marches?.filter(intent);
+      this.simulation.setIntent(intent);
       const budget = fixedStepBudget(this.accumulator, dt);
       this.accumulator = budget.remainder;
       for (let step = 0; step < budget.steps && !this.paused; step++)
@@ -985,7 +1043,11 @@ export class StreetCareerRuntime {
         : this.settings.targetFps;
       if (this.renderPacer.shouldRender(now, fps)) {
         if(this.clubDraw && this.paused) this.clubDraw(this.renderer.renderer, this.renderDelta);
-        else this.renderer.render(this.state, 'local', this.paused ? 0 : this.renderDelta, false);
+        else {
+          const dt=this.paused ? 0 : this.renderDelta;
+          this.marches?.draw(dt);
+          this.renderer.render(this.state,'local',dt,false);
+        }
         this.renderDelta = 0;
       }
     }
@@ -1005,6 +1067,7 @@ export class StreetCareerRuntime {
     const actions=this.simulation.resolve(this.allowRest);
     const match=this.royaleMatch,royale=match?.snapshot();
     this.publish({
+      march:this.marches?.status(this.state.players.local,this.canMarch),
       economy: this.simulation.economy,
       radio: this.radio.snapshot(),
       profile: this.profile,
@@ -1065,6 +1128,7 @@ export class StreetCareerRuntime {
     this.input.destroy();
     this.audio.destroy();
     this.radio.dispose();
+    this.marches?.dispose();
     this.cityMarkers?.dispose();
     this.renderer.destroy();
   }

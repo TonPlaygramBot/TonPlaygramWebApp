@@ -1,6 +1,9 @@
-import {lazy, Suspense, useCallback} from 'react';
+import {useCallback} from 'react';
+import TiranaLive from './city/TiranaLive';
+import {CityAppBoundary, retryableApp} from './city/CityAppBoundary';
 import {MessagesSquare, RadioTower} from 'lucide-react';
 import type {CareerPeer} from './city/CareerConnections';
+import {MarchBanner, MarchControls, MarchGear, MarchPrimary} from './city/MarchHud';
 import {nearbyVenue,returningTable,type CityVenue} from './city/venues.mjs';
 import {TerrainCredit} from '../../tirana-east/TerrainMap';
 import {DispatchBoard,DispatchStatus,DispatchResult} from './DispatchBoard';
@@ -58,6 +61,13 @@ const friendStop = previewCourierStops[0] ?? null;
 const phoneStop = returnStops[0] ?? null;
 import '../city.css';
 import './street-career.css';
+// The phone must open without a second stylesheet request from a cached
+// Career session. Both the hall and the phone render the same VenuePanel.
+import './city/venue.css';
+import './city/tiranaLive.css';
+import './city/clubVisit.css';
+import '../../tirana-social/explore.css';
+import './city/careerConnections.css';
 const neutralProfileLabel=(identity:string)=>identity==='Tirana-Civilian-Standard-PBR-Finish-Pilot'?'Civilian male':identity==='TPG-Civilian-Female-Standard'?'Civilian female':identity.replace(/^adult-/,'').replace(/-/g,' ').replace(/^\w/,s=>s.toUpperCase());
 const neutralDetailStageText:Record<string,string>={unavailable:'Unavailable in this mode.',closed:'Detail admission has ended for this session.',mounted:'One detailed civilian is mounted in the scene, not necessarily in view.',unpinned:'Waiting for an eligible ordinary civilian.',failed:'Detail model could not load. Original civilians are retained.',waiting:'Model ready; waiting for a normal civilian mount.',loading:'Model queued or loading.'};
 const storage = () => {
@@ -67,11 +77,8 @@ const storage = () => {
     return undefined;
   }
 };
-const ClubVisit = lazy(()=>import('./city/ClubVisit'));
-const TiranaLive = lazy(()=>import('./city/TiranaLive'));
-const Connections = lazy(()=>import('./city/CareerConnections'));
-const Revolucion = lazy(()=>import('../revolucion/Revolucion'));
-type Gathering = NonNullable<ReturnType<StreetCareerRuntime['joinDistrict']>>;
+const ClubVisit = retryableApp(()=>import('./city/ClubVisit'));
+const Connections = retryableApp(()=>import('./city/CareerConnections'));
 type Panel = 'journal' | 'arsenal' | 'map' | 'economy' | null;
 const actionIcons: Record<string, typeof ArrowUp> = {
   jump: ArrowUp, rest: ArrowDown, rise: ArrowUp, crouch: ArrowDown, vault: ArrowUp, interact: Hand,
@@ -129,15 +136,12 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
     runtime.current?.setDestination(stop?{...stop,name:phone?'Pika e zarfit':friend?'Pika e kujtimeve':story.stop===0?'Pika e takimit':'Pika e shënimit'}:null);
   },[storyPreview,view?.ready,story.stage,story.stop,friend?.stage,phone?.stage,session]);
   const [journalPage, setJournalPage] = useState<'home' | 'live' | 'jobs' | 'operations' | 'settings'>('home');
-  const [gathering,setGathering] = useState<Gathering|null>(null);
-  const result = useRef<(Gathering & {owner:string})|null>(null);
   const [connections,setConnections] = useState<'off'|'open'|'dock'>('off');
   type Visit = {place:CityVenue; index:number; fromStreet?:boolean};
   const [club,setClub] = useState<Visit|null>(null);
   const requestRead=useRef(false);
   const peers=useCallback((posts:CareerPeer[])=>runtime.current?.renderer.peers.receive(posts),[]);
   useEffect(() => {
-    if (gathering) return;
     setConnections('off');
     setClub(null);
     setError('');
@@ -166,10 +170,6 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
           }, careerAppearance)
           .then(() => {
             if (!cancelled) {
-              if (result.current && g) {
-                g.reportDistrict(result.current);
-                result.current=null;
-              }
               const params = new URLSearchParams(window.location.search);
               const entered = !storyPreview && !requestRead.current;
               requestRead.current = true;
@@ -217,7 +217,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
       g?.dispose();
       runtime.current = undefined;
     };
-  }, [session,initialOperation,initialDifficulty,storyPreview,careerAppearance,gathering]);
+  }, [session,initialOperation,initialDifficulty,storyPreview,careerAppearance]);
   useEffect(() => {
     const d = modal.current;
     if (panel && d && !d.open) d.showModal();
@@ -306,7 +306,14 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
     mode: driving ? 'driving' : flying ? 'flying' : 'walking',
     learned: view.body.tutorial
   });
-  const entrance = !gearDisabled && !club && !mission && !p?.arrest && !dispatchTask && !marketTask
+  const march = !storyPreview && !mission && !view?.paused && !club && !view?.economy.robbery
+    ? view?.march : undefined;
+  const participating = march?.joined && !gearDisabled && !driving && !riding && !flying ? march : undefined;
+  // The map always advertises the market pickup. Only a leg currently
+  // tracked by the HUD occupies the street prompt.
+  const trackingJob = (dispatchTask && view?.destination?.id===dispatchTask.followStopId) ||
+    (marketTask?.point && marketTask.phase!=='pickup' && view?.destination?.id===marketTask.followStopId);
+  const entrance = !participating && !gearDisabled && !club && !mission && !p?.arrest && !trackingJob
     ? nearbyVenue(p) : null;
   const enterFromStreet = () => {
     const g = runtime.current;
@@ -325,15 +332,6 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
     setPanel(null);
     setConnections('open');
   };
-  if (gathering) {
-    const leave = (owner:string) => {
-      result.current=owner?{...gathering,owner}:null;
-      setGathering(null);
-    };
-    return <Suspense fallback={<button onClick={()=>leave('')}>Loading Revolucion · Back to Career</button>}>
-      <Revolucion onExit={()=>leave('')} career={{district:gathering.district,seed:gathering.serial,leave}}/>
-    </Suspense>;
-  }
   return (
     <main
       className={`tsc ${club&&!failure?'is-club ':''}${driving?'is-driving':flying?'is-flying':'is-on-foot'}${view?.settings.leftHanded?' is-left-handed':''}${mission?' has-mission':''}`}
@@ -345,14 +343,17 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
       }
       aria-label="Tirana 27 city campaign"
     >
-      {!storyPreview && p && connections!=='off' && <Suspense fallback={connections==='open'?<button className="tsc-loading" onClick={()=>{setConnections('off');resume();}}>Loading connections · Back</button>:null}>
-        <Connections key={session} open={connections==='open'} player={{x:p.x,z:p.z,yaw:p.heading}} onOpen={connect}
-          onPeers={peers} onClose={()=>{setConnections('dock');resume();}}/>
-      </Suspense>}
+      {!storyPreview && p && connections!=='off' &&
+        <CityAppBoundary name="Connections" docked={connections==='dock'} onBack={()=>{setConnections('off');resume();}}>
+          <Connections key={session} open={connections==='open'} player={{x:p.x,z:p.z,yaw:p.heading}} onOpen={connect}
+            pending={connections==='open'?<button className="tsc-loading" onClick={()=>{setConnections('off');resume();}}>Loading connections · Back</button>:null}
+            onPeers={peers} onClose={()=>{setConnections('dock');resume();}}/>
+        </CityAppBoundary>}
       {club && runtime.current && !failure &&
-        <Suspense fallback={<button className="tsc-loading" onClick={leaveClub}>Opening club · Back</button>}>
-          <ClubVisit place={club.place} initialStation={club.index} game={runtime.current} onClose={leaveClub}/>
-        </Suspense>}
+        <CityAppBoundary name="Game hall" onBack={()=>{setClub(null);resume();}}>
+          <ClubVisit place={club.place} initialStation={club.index} game={runtime.current} onClose={leaveClub}
+            pending={<button className="tsc-loading" onClick={leaveClub}>Opening club · Back</button>}/>
+        </CityAppBoundary>}
       <CameraFrame mount={root}>
         {view?.ready&&!view.paused&&!panel&&!failure&&view.arcadeCue&&
           <span key={view.arcadeCue.id} className={`tsc-arcade-cue tsc-arcade-cue-${view.arcadeCue.kind}`} aria-hidden="true"/>}
@@ -362,13 +363,13 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
             driving?'drive-'+view.settings.drivingView:view.settings.walkingView}
           reset={()=>runtime.current?.levelCamera()}/>}
         {view?.ready&&p&&objective&&!view.paused&&!panel&&!failure&&!riding&&
-          <CameraOverlay view={sight}/>}
+          <CameraOverlay view={participating ? streetOpticalView() : sight}/>}
       </CameraFrame>
       <header className="tsc-header">
         <strong>TIRANA 27<small>{storyPreview?'STORY PREVIEW':mission?.operation?'CITY OPERATION':'CITY CAMPAIGN'}</small></strong>
         <nav className="tsc-header-actions" aria-label="City controls">
           <button type="button" className="tsc-map-button" aria-label="Open city map" {...menuClickAction(() => open('map'))}><MapIcon size={16} aria-hidden="true"/><span>MAP</span></button>
-          <button type="button" className="tsc-menu-button tsc-phone-button" aria-label="Open game phone" {...menuClickAction(() => open('journal'))}><Smartphone size={21} aria-hidden="true"/></button>
+          <button type="button" className="tsc-menu-button" aria-label="Open game phone" {...menuClickAction(() => open('journal'))}><Smartphone size={21} aria-hidden="true"/></button>
         </nav>
       </header>
       {failure && (
@@ -381,7 +382,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
       {!view?.ready && !failure && <div className="tsc-loading" role="status">{loading}…</div>}
       {view?.ready && p && objective && !panel && !failure && (
         <>
-          <CityStatusHud health={p.health} armor={p.armor} maxArmor={armorCapacity(p)}
+          <CityStatusHud health={participating?.health ?? p.health} armor={p.armor} maxArmor={armorCapacity(p)}
             tpg={runtime.current?.wallet?.balanceTPG} pursuit={wantedStars(p.wanted)} />
           <div className="tsc-overview">
             <NavigationGuidance route={view.route} player={p} destination={view.destination}
@@ -467,7 +468,10 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
               <strong>{marketTask.phase==='park'?(driving?'Parko dhe dil nga makina':'Gjej një makinë'):'Dorëzo porosinë në këmbë'}</strong>
               <span>{Math.round(Math.hypot(p.x-marketTask.point.x,p.z-marketTask.point.z))} m deri te pika</span>
             </section>}
-            {entrance && runtime.current?.canVisit && (
+            {march && runtime.current && (participating || !trackingJob) &&
+              <MarchBanner key={march.serial} game={runtime.current} march={march}
+                hall={entrance && runtime.current.canVisit ? {name:entrance.name, enter:enterFromStreet} : undefined}/>}
+            {entrance && !march && runtime.current?.canVisit && (
               <button type="button" className="tsc-club-entry" {...menuClickAction(enterFromStreet)}>
                 <LayoutGrid size={18} aria-hidden="true"/><span>Enter {entrance.name}</span>
               </button>
@@ -483,8 +487,10 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
           {flying&&aircraft&&runtime.current&&<FlightInstruments aircraft={aircraft} lock={runtime.current.simulation.flight.lock}/>}
           {driving && <RadioControls radio={view.radio} onAction={action=>runtime.current?.radioAction(action)}
             onVolume={value=>runtime.current?.setRadioVolume(value)}/>}
-          {!driving&&!flying&&!riding&&<AccessEquipmentControls actions={view.actions} onAction={id=>{runtime.current?.action(id);}}/>}
-          {!driving && !flying && !riding && <CarriedWeaponHud
+          {!participating&&!driving&&!flying&&!riding&&<AccessEquipmentControls actions={view.actions} onAction={id=>{runtime.current?.action(id);}}/>}
+          {participating && runtime.current ?
+            <MarchGear game={runtime.current} march={participating}/> :
+            !driving && !flying && !riding && <CarriedWeaponHud
             status={status} slots={p.carriedSlots || []} active={p.weapon || ''}
             disabled={gearDisabled}
             items={Object.entries(p.inventory).flatMap(([id, ammo]) => {
@@ -532,10 +538,12 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
               </>
             ) : (
               <>
-                {actionButton(p.weapon && p.weapon!=='punch' ? 'aim' : 'guard', 'aim')}
-                {actionButton(p.weapon && p.weapon!=='punch' ? 'reload' : 'kick', 'secondary')}
+                {participating && runtime.current ? <MarchControls key={participating.serial} game={runtime.current} march={participating}/> : <>
+                  {actionButton(p.weapon && p.weapon!=='punch' ? 'aim' : 'guard', 'aim')}
+                  {actionButton(p.weapon && p.weapon!=='punch' ? 'reload' : 'kick', 'secondary')}
+                </>}
                 {actionButton(rest?.id ?? 'jump', 'jump')}
-                {primary && (
+                {participating ? <MarchPrimary march={participating} pointer={pointer}/> : primary && (
                   <button
                     className="tsc-slot-primary"
                     aria-label={primary.label}
@@ -551,16 +559,16 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                 )}
                 {actionButton('crouch', 'crouch')}
 
-                {actionButton(view.actions.some(a=>a.id==='detonate'&&a.visible)?'detonate':view.actions.some(a=>a.id==='vault'&&a.visible)?'vault':'holster', 'vault')}
+                {!participating && actionButton(view.actions.some(a=>a.id==='detonate'&&a.visible)?'detonate':view.actions.some(a=>a.id==='vault'&&a.visible)?'vault':'holster', 'vault')}
               </>
             )}
           </div>
           <footer>
-            {!driving && !flying && <meter min={0} max={100} value={view.body.stamina} aria-label="Stamina"/>}
+            {!driving && !flying && <meter min={0} max={100} value={participating?.stamina ?? view.body.stamina} aria-label="Stamina"/>}
             {view.settings.showPerformance ? <output className="tsc-performance" aria-label="Performance statistics">{view.fps} FPS · p95 {view.metrics.p95} ms · {view.metrics.drawCalls} draws · {Math.round(view.metrics.triangles/1000)}k tris</output> : flying ? `${aircraft?.kind === 'jet' ? 'Fighter jet' : 'Helicopter'} · ${Math.round(aircraft?.y || 0)} m · ${Math.round(p.speed * 3.6)} km/h` : driving
               ? `Steer: ${view.settings.leftHanded?'right':'left'} stick · Pedals: ${view.settings.leftHanded?'left':'right'}`
               : `Move: ${view.settings.leftHanded?'right':'left'} stick · Look: drag the view`}
-            {!driving && !flying && p.weapon && (
+            {!participating && !driving && !flying && p.weapon && (
               <small>
                 {WEAPON_BY_ID.get(p.weapon)?.label} ·{' '}
                 {p.inventory[p.weapon]?.ammo || 0}/
@@ -647,9 +655,9 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                       <button onClick={() => setJournalPage('operations')}><LayoutGrid aria-hidden="true"/><span>OPERATIONS</span></button>
                       <button onClick={() => setJournalPage('settings')}><SettingsIcon aria-hidden="true"/><span>SETTINGS</span></button>
                     </nav>}
-                    {journalPage==='live' && runtime.current && <Suspense fallback={<p role="status">Opening Tirana Live…</p>}>
-                      <TiranaLive game={runtime.current} onResume={resume} onJoin={setGathering} onEnter={v=>{setPanel(null);setClub({place:v,index:0});}} onConnect={connect}/>
-                    </Suspense>}
+                    {journalPage==='live' && runtime.current && <CityAppBoundary name="Tirana Live" inline onBack={resume}>
+                      <TiranaLive game={runtime.current} onResume={resume} march={view.march} onEnter={v=>{setPanel(null);setClub({place:v,index:0});}} onConnect={connect}/>
+                    </CityAppBoundary>}
                     {journalPage === 'settings' && <section aria-label="Graphics and performance">
                       <a href="/assets/tirana-streets/environment/tirana-clock-portal-credits.html" target="_blank" rel="noopener noreferrer">Tirana photo credits</a>
                       <h3>Graphics & performance</h3>
@@ -801,6 +809,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                         Aircraft: steering stick controls direction and speed; UP climbs,
                         DOWN descends. Land and stop to exit and rearm. Drag to aim missiles.
                       </p>
+                      <p>Join Revolucion on foot from the street or Tirana Live. Use 1–6 for gear, F to use it, T to rally or push and G to guard. Leave to return to Career controls.</p>
                       <label>Control layout <select aria-label="Control layout" value={view.settings.leftHanded?'left':'standard'} onChange={e=>runtime.current?.setSettings({leftHanded:e.target.value==='left'})}>
                         <option value="standard">Move left · Actions right</option><option value="left">Move right · Actions left</option>
                       </select></label>

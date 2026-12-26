@@ -4,7 +4,6 @@ import type { StreetCareerRuntime } from '../StreetCareerRuntime';
 import type { CityVenue } from './venues.mjs';
 import { createClubInterior } from './ClubInterior';
 import { VenuePanel } from './VenuePanel';
-import './clubVisit.css';
 
 type Props = { place: CityVenue; initialStation?: number; game: StreetCareerRuntime; onClose: () => void };
 
