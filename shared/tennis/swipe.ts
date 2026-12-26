@@ -6,6 +6,7 @@ export type Swipe = {
   start: Sample;
   samples: Sample[];
   aimOrigin: { x: number; y: number };
+  styleMotion: { x: number; y: number; speedPx: number };
 };
 const WINDOW_MS = 120;
 const AIM_SPAN = 0.1;
@@ -23,7 +24,8 @@ export function beginSwipe(
     width: Math.max(1, width),
     start,
     samples: [start],
-    aimOrigin: { x, y }
+    aimOrigin: { x, y },
+    styleMotion: { x, y, speedPx: 0 }
   };
 }
 
@@ -47,6 +49,12 @@ export function sampleSwipe(swipe: Swipe, x: number, y: number, time: number) {
   // Retain one point before the window so sparse pointer events interpolate.
   while (samples.length > 2 && samples[1].time < time - WINDOW_MS)
     samples.shift();
+  // A stationary release may reduce pace but must not change stroke type.
+  // Accumulate small pointer steps until they exceed normal tap jitter.
+  const motion = swipe.styleMotion;
+  if (Math.hypot(x - motion.x, y - motion.y) > swipe.width * TAP_SLOP) {
+    swipe.styleMotion = { x, y, speedPx: readSwipe(swipe).speed * swipe.width };
+  }
 }
 
 /** Screen widths/second, independent of device pixel ratio and frame rate.
@@ -96,7 +104,7 @@ export function swipeShot(swipe: Swipe): Shot {
   const end = swipe.samples[swipe.samples.length - 1];
   const dy = (end.y - swipe.start.y) / swipe.width;
   // A long, slow upward gesture deliberately lobs; a fast upward flick drives topspin.
-  if (dy < -0.27 && readSwipe(swipe).speed < 1.5) return 'lob';
+  if (dy < -0.27 && swipe.styleMotion.speedPx / swipe.width < 1.5) return 'lob';
   if (dy < -0.07) return 'topspin';
   if (dy > 0.07) return 'slice';
   return 'flat';
