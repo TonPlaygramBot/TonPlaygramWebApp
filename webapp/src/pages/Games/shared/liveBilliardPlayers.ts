@@ -196,7 +196,7 @@ export function createLiveBilliardPlayers(table: THREE.Object3D, setup: Table) {
       });
       table.localToWorld(target.copy(ball));
       let corrected: THREE.PerspectiveCamera | null = null;
-      if (game === 'pool' && frame.protectAim && activeSeat === frame.localSeat &&
+      if (frame.protectAim && activeSeat === frame.localSeat &&
           state === 'dragging' && (camera as THREE.PerspectiveCamera).isPerspectiveCamera) {
         const shooter = players.players.find(player => player.seat === activeSeat);
         const eyes = shooter?.human.model?.getObjectByName('LeftEye');

@@ -64,6 +64,29 @@ test('near-rail portrait aim also clears the shooting elbow with the head off-ax
   assert.ok(away.matrixWorld.equals(without.matrixWorld), 'an elbow away from the shot has no effect');
 });
 
+test('the Snooker opening in landscape clears the arm without taking over an oblique view', () => {
+  // Table-local sample from the first address after rotating 390×844 to 844×390.
+  const camera = new THREE.PerspectiveCamera(66, 844 / 390, .04, 4000);
+  camera.position.set(2.6294, 28.4252, -109.419);
+  camera.lookAt(camera.position.clone().add(new THREE.Vector3(0, -.50622, .862404)));
+  camera.updateMatrixWorld(true);
+  const ball = new THREE.Vector3(2.6294, 1.5037, -51.2756);
+  const eye = new THREE.Vector3(20, 20, -72);
+  const elbow = new THREE.Vector3(3.0497, 22.828, -93.7534);
+  const rear = new THREE.Vector3(4.0504, 3.4638, -101.0692);
+  const radius = 1.2338;
+  const before = ball.clone().project(camera);
+  const ray = new THREE.Ray(camera.position.clone(), ball.clone().sub(camera.position).normalize());
+  assert.ok(ray.distanceToPoint(elbow) < 2 * radius);
+  const lens = new THREE.PerspectiveCamera();
+  assert.equal(clearPoolSightline(camera, lens, ball, eye, rear, radius, elbow), lens);
+  ray.set(lens.position, ball.clone().sub(lens.position).normalize());
+  assert.ok(ray.distanceToPoint(elbow) > 3 * radius);
+  const after = ball.clone().project(lens);
+  assert.ok(Math.hypot(before.x - after.x, before.y - after.y) < .0001);
+  assert.equal(clearPoolSightline(camera, lens, ball, eye, rear.setX(13.138), radius, elbow), null);
+});
+
 test('landscape Pool fits the rack and both far corners around the same white-ball ray', async () => {
   // Lifted lens, direction and scale recorded at 844 x 390 on the free AI
   // route. The white was centred horizontally at y=173 in the capture.
@@ -181,11 +204,10 @@ test('local and AI shots use the original table cue with real skinned models in 
       frame.now += 33;
       aimCamera = players.draw({ ...frame, protectAim: true });
     }
-    if (game === 'pool') {
-      assert.ok(aimCamera && aimCamera !== camera, 'a low cue view behind Turi uses the clear lens');
-      assert.ok(Math.abs(focus.clone().project(aimCamera).y - startY) < 1e-8);
-      assert.ok(aimCamera.position.y > camera.position.y);
-    } else assert.equal(aimCamera, null, 'the separate Snooker view remains unchanged');
+    assert.ok(aimCamera && aimCamera !== camera, game + ' clears the raised cue in local aim');
+    assert.ok(Math.abs(focus.clone().project(aimCamera).y - startY) < 1e-8);
+    assert.ok(aimCamera.position.y > camera.position.y);
+    assert.equal(players.draw({ ...frame, protectAim: true, striking: true }), null, 'do not take over the stroke');
     assert.equal(players.draw({ ...frame, protectAim: false }), null, 'manual camera');
     assert.equal(players.draw({ ...frame, activeSeat: 'B', protectAim: true }), null, 'AI camera');
     for (const activeSeat of ['A', 'B']) {
@@ -254,23 +276,26 @@ test('live route callbacks keep the shooter on the anchored stroke and respect t
     tick();
     assert.equal(frame.activeSeat, 'A');
     assert.equal(frame.anchor, context.cueStickAnchorRef.current);
-    if (game === 'PoolRoyale') {
-      context.cueAnimating = false;
-      context.frameRef.current.activePlayer = 'A';
-      const corrected = new THREE.PerspectiveCamera();
-      context.livePlayers.draw = data => {
-        frame = data;
-        return data.protectAim ? corrected : null;
-      };
+    context.cueAnimating = false;
+    context.frameRef.current.activePlayer = 'A';
+    const corrected = new THREE.PerspectiveCamera();
+    context.livePlayers.draw = data => {
+      frame = data;
+      return data.protectAim ? corrected : null;
+    };
+    tick();
+    assert.equal(context.renderCamera, corrected);
+    assert.equal(context.activeRenderCameraRef.current, corrected);
+    context.renderCamera = context.aiSpectatorCamera;
+    tick();
+    assert.equal(frame.protectAim, false);
+    assert.equal(context.renderCamera, context.aiSpectatorCamera);
+    context.renderCamera = corrected;
+    for (const gate of ['topViewRef', 'lookModeRef', 'shootingRef', 'pocketCameraStateRef']) {
+      context[gate].current = true;
       tick();
-      assert.equal(context.renderCamera, corrected);
-      assert.equal(context.activeRenderCameraRef.current, corrected);
-      for (const gate of ['topViewRef', 'lookModeRef', 'shootingRef', 'pocketCameraStateRef']) {
-        context[gate].current = true;
-        tick();
-        assert.equal(frame.protectAim, false);
-        context[gate].current = false;
-      }
+      assert.equal(frame.protectAim, false);
+      context[gate].current = false;
     }
     context.replayPlaybackRef.current = {};
     tick();
