@@ -10,7 +10,7 @@ import React, {
 } from 'react';
 import * as THREE from 'three';
 import { createLiveBilliardPlayers } from './shared/liveBilliardPlayers.ts';
-import { useBilliardPlayers } from './shared/BilliardPlayerSetting.jsx';
+import { isFreeBilliardTable, useBilliardPlayers } from './shared/BilliardPlayerSetting.jsx';
 import { royalAimView, royalCameraBlendFromDrag } from './shared/royalCameraControls.ts';
 import polygonClipping from 'polygon-clipping';
 import * as BufferGeometryUtils from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -13099,7 +13099,8 @@ function SnookerRoyalGame({
   const localAiRailScopeRef = useRef(false);
   localAiRailScopeRef.current = snookerLocalAiRailScope({mode,playType,career:Boolean(careerMatch),tournament:tournamentMode,tableId,stakeAmount,
     hasStakeParam:new URLSearchParams(location.search).has('amount')});
-  const humanPlayers = useBilliardPlayers(location.search, localAiRailScopeRef.current);
+  const humanPlayers = useBilliardPlayers(location.search,
+    isFreeBilliardTable(location.search, localAiRailScopeRef.current), 'snooker');
   const framePlayerAName = localSeat === 'A' ? playerLabel : opponentLabel;
   const framePlayerBName = localSeat === 'A' ? opponentLabel : playerLabel;
   const initialFrame = useMemo(() => {
