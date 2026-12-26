@@ -11,6 +11,7 @@ import type { FourInRowDrop } from '../../utils/fourInRowMotion.ts';
 export { disposeCheckersHuman as disposeFourInRowHuman };
 export type FourInRowHuman = CheckersHumanActor & {
   settleSeat?: (idle: boolean) => void;
+  chipGrip?: { thickness: number; pose: PinchPose };
 };
 export function idleFourInRowHuman(actor: FourInRowHuman) {
   idleCheckersHuman(actor);
@@ -113,7 +114,13 @@ function poseHand(entry: HumanPlacement, frame: ReturnType<typeof sampleHumanPla
   const hand = rig.rightHand!;
   // Capture the fitted resting grip before the generic reach pose resets it.
   if (actor.settleSeat && !entry.restHand) {
-    entry.pinch = createPinchPose(rig, entry.chipThickness * 0.45);
+    // The finger fit is local to this hand and chip thickness. Reuse it for
+    // later pickups, while computing a fresh world-space target every frame.
+    if (actor.chipGrip?.thickness !== entry.chipThickness) {
+      const pose = createPinchPose(rig, entry.chipThickness * 0.45);
+      actor.chipGrip = pose ? { thickness: entry.chipThickness, pose } : undefined;
+    }
+    entry.pinch = actor.chipGrip?.pose;
     if (entry.pinch) entry.restHand = hand.localToWorld(entry.pinch.anchor.clone());
   }
   applySeatedBoardPose(rig, 'reachPiece', frame.reach, frame.grip,

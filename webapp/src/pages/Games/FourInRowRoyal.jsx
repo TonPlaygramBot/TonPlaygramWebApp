@@ -1113,6 +1113,7 @@ export default function FourInRowRoyal() {
           humanActorsRef.current = [...humanActorsRef.current.filter(entry => entry !== previous), candidate];
           detailedRivalRef.current = candidate;
           arenaRoot.add(candidate.root);
+          rival.markSeated();
         };
         scheduleFourSeat(pendingHumansRef, fallingPiecesRef.current.length, installRival);
       }).catch(() => rival?.dispose());
@@ -1743,7 +1744,7 @@ export default function FourInRowRoyal() {
       </div>
 
       <header className="four-match-header">
-        <div className="four-brand"><span className="four-brand-mark" aria-hidden="true">④</span><div><h1>4 in a row</h1><span>ROYAL TABLE · {cols} × {rows}</span></div></div>
+        <div className="four-brand"><span className="four-brand-mark" aria-hidden="true">4</span><div><h1>4 in a row</h1><span>ROYAL TABLE · {cols} × {rows}</span></div></div>
         <div className="four-players">
           <div data-gift-seat="0" className={`four-player ${turn === 'player' && !winner ? 'is-turn' : ''}`} data-self-player="true">
             <span className="four-player-avatar"><img src={avatar || '/assets/icons/profile.svg'} alt={username} /><span className="four-chip-dot player" /></span><div><strong>{username}</strong><span>{reserveCount(board, 'player')} chips left</span></div><span className="four-player-tag">YOU</span>
