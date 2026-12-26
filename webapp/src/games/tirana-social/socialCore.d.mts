@@ -1,4 +1,5 @@
 export const EXPLORE_VERSION:1;
+export const PROXIMITY_METRES:number;
 export const EXPLORE_LIMITS:Readonly<{players:number;rooms:number;message:number;history:number;idleMs:number;payloadBytes:number}>;
 export const APPEARANCES:readonly string[];
 export const EXPLORE_CHARACTERS:readonly {readonly id:string;readonly label:string}[];

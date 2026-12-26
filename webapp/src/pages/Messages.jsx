@@ -69,12 +69,13 @@ function MessageAttachment({ attachment }) {
   return <div className="hub-file">
     {file.type?.startsWith('image/') && <img src={file.url} alt={file.name || 'Shared image'} loading="lazy" />}
     {file.type?.startsWith('video/') && <video src={file.url} controls playsInline preload="metadata" />}
+    {file.type?.startsWith('audio/') && <audio src={file.url} controls preload="none" style={{maxWidth:'100%'}} />}
     <a href={file.url} download={file.name || 'attachment'}><FileText /><span>{file.name}<small>{Math.max(1, Math.round(file.size / 1024))} KB</small></span><Download /></a>
   </div>;
 }
 
-export default function Messages() {
-  useTelegramBackButton();
+export default function Messages({ VoiceRecorder, onBack, groupURL }) {
+  useTelegramBackButton(onBack);
   const [identityRevision, refreshIdentity] = useState(0);
   const telegramId = getTelegramId();
   const accountId = getPlayerId();
@@ -500,7 +501,7 @@ export default function Messages() {
     <section className="hub-sidebar">
       <header className="hub-topbar"><div><span className="hub-eyebrow">TONPLAYGRAM</span><h1>Social hub<span>.</span></h1><p>Good games. Great company.</p></div><button className="hub-icon hub-plus" aria-label="Start a new chat" onClick={() => { setActiveTab('friends'); setSearch(''); }}><Plus /></button></header>
       <div className="hub-status"><LockKeyhole /><div><strong>Make it a private conversation</strong><small>Encrypted new messages · Your privacy controls</small></div><button className="hub-icon" aria-label="About conversation privacy" onClick={() => setSheet('privacy')}><ChevronRight /></button></div>
-      <nav className="hub-tabs" aria-label="Social hub sections">{TABS.map(({ id, label, Icon }) => <button key={id} className={activeTab === id ? 'active' : ''} aria-current={activeTab === id ? 'page' : undefined} onClick={() => { setActiveTab(id); setSearch(''); }}><Icon /><span>{label}</span>{id === 'notifications' && incomingRequests.length > 0 && <b>{incomingRequests.length}</b>}</button>)}</nav>
+      <nav className="hub-tabs" aria-label="Social hub sections">{TABS.filter(tab => !onBack || tab.id !== 'leaderboard').map(({ id, label, Icon }) => <button key={id} className={activeTab === id ? 'active' : ''} aria-current={activeTab === id ? 'page' : undefined} onClick={() => { setActiveTab(id); setSearch(''); }}><Icon /><span>{label}</span>{id === 'notifications' && incomingRequests.length > 0 && <b>{incomingRequests.length}</b>}</button>)}</nav>
       {activeTab !== 'leaderboard' && <label className="hub-search"><Search /><input aria-label={searchLabel} value={search} onChange={event => setSearch(event.target.value)} placeholder={activeTab === 'friends' || activeTab === 'chats' ? 'Find your people' : searchLabel} />{search && <button className="hub-icon" aria-label="Clear search" onClick={() => setSearch('')}><X /></button>}</label>}
       <div className="hub-list">
         {authRequired && <div className="hub-auth" role="alert"><LockKeyhole /><strong>Verify your identity to continue</strong><p>Sign in again with Google, or reopen TonPlaygram from Telegram. An account number alone cannot unlock conversations.</p><LinkGoogleButton telegramId={null} label="Sign in with Google" onAuthenticated={() => resetSession(false)} onError={({ message }) => setListError(message)} /><a href="https://t.me/TonPlaygramBot?startapp=account" target="_blank" rel="noreferrer">Open in Telegram</a></div>}
@@ -556,8 +557,10 @@ export default function Messages() {
         {replyTo && <div className="hub-compose-preview"><Reply /><span><strong>Replying</strong><small>{replyPreview(replyTo.id)}</small></span><button className="hub-icon" disabled={sending} aria-label="Cancel reply" onClick={() => setReplyTo(null)}><X /></button></div>}
         {attachment && <div className="hub-compose-preview"><Paperclip /><span><strong>{attachment.name}</strong><small>{Math.ceil(attachment.size / 1024)} KB · Encrypted before sending</small></span><button className="hub-icon" disabled={sending} aria-label="Remove attachment" onClick={() => { setAttachment(null); if (fileRef.current) fileRef.current.value = ''; }}><X /></button></div>}
         {emojiOpen && <div className="hub-emoji" aria-label="Choose an emoji">{EMOJI.map(emoji => <button key={emoji} disabled={sending || text.length + emoji.length > MAX_TEXT} onClick={() => setText(value => `${value}${emoji}`)} aria-label={`Add ${emoji}`}>{emoji}</button>)}</div>}
+        {VoiceRecorder && context?.canSend && !sending && !attachment &&
+          <VoiceRecorder key={selectedId} onDraft={setAttachment} />}
         <form className="hub-composer" onSubmit={handleSend}><label className="hub-icon hub-attach" aria-label="Attach a file up to 2 MB"><Paperclip /><input ref={fileRef} type="file" disabled={!context?.canSend || sending} onChange={event => { const file = event.target.files?.[0]; if (!file) return; if (file.size > MAX_ATTACHMENT) { setError('Choose a file of 2 MB or less for encrypted sharing.'); event.target.value = ''; return; } setAttachment(file); setError(''); }} /></label><div><textarea aria-label="Message" rows={1} maxLength={MAX_TEXT} value={text} onChange={event => setText(event.target.value)} placeholder={context?.canSend ? 'Message privately…' : 'Encryption setup required'} disabled={!context?.canSend || sending} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) handleSend(event); }} /><button type="button" className="hub-icon" aria-label="Choose emoji" aria-expanded={emojiOpen} onClick={() => setEmojiOpen(value => !value)}><Smile /></button></div><button className="hub-icon hub-send" type="submit" disabled={!context?.canSend || sending || (!text.trim() && !attachment)} aria-label="Send encrypted message"><Send /></button></form>
-        <div className="hub-compose-bottom"><button onClick={() => { setGroupFriendIds([selectedId]); setSheet('invite'); }}><Gamepad2 /> Invite to a game</button><span>{sending ? 'Encrypting & sending…' : `${text.length}/${MAX_TEXT}`}</span></div>
+        <div className="hub-compose-bottom">{onBack ? groupURL && <button disabled={!context?.canSend || sending || !!text} onClick={() => setText(groupURL)}><Users /> Add group invitation</button> : <button onClick={() => { setGroupFriendIds([selectedId]); setSheet('invite'); }}><Gamepad2 /> Invite to a game</button>}<span>{sending ? 'Encrypting & sending…' : `${text.length}/${MAX_TEXT}`}</span></div>
       </> : <div className="hub-welcome"><span><Send /></span><h2>Your people.<br />Your private space.</h2><p>Choose a friend to chat, call, or jump into a game together.</p><div><LockKeyhole /> Encrypted new messages</div><div><Clock3 /> Choose when messages disappear</div></div>}
     </section>
     {note && <div className="hub-toast" role="status">{note}</div>}

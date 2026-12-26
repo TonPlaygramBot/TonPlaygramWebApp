@@ -179,6 +179,7 @@ export const WORLD: {
   origin: number[];
   bounds: number[];
   roads: {
+    id?: string;
     a: [number,number];
     b: [number,number];
     way?: string;

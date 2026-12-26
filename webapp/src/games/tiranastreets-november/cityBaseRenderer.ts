@@ -19,7 +19,7 @@ import {DEDICATED_ACCESS_BUILDING_IDS} from '../tiranastreets/shared/rooftopSite
 import {StreetBasketVisuals} from './streetBasketVisuals.mjs';
 import {aliDemiFurnitureVisible, buildAliDemiFurniture} from './aliDemiFurniture.mjs';
 import { addClockPortalPhoto } from './clockPortalPhoto';
-import { loadSoloFacadeTextures } from './soloFacadeTextures';
+import { loadSoloFacadeTextures, refreshSoloFacadeNormals } from './soloFacadeTextures';
 import {retireSoloFacadeNormalDetail} from './soloFacadeNormalDetail';
 import {updateNavigationLine,navigationLineEnd} from './NavigationLine';
 import {renderPixelRatio} from './renderSettings';
@@ -932,17 +932,7 @@ export class CityRenderer {
       pending.push(cityLoad);
       // Start this small local image batch while the core GLB and character
       // are in flight. Texture staging is optional and never blocks entry.
-      pending.push(loadSoloFacadeTextures({
-        materials: this.soloBackgroundMaterials,
-        worldTextures: this.worldTextures,
-        maxAnisotropy: this.renderer.capabilities.getMaxAnisotropy(),
-        isDisposed: () => this.disposed,
-        applyAfter: facadeGate, signal: playerAbort.signal,
-        normalDetail: {enabled: () => !this.sceneryOnly && this.qualitySetting === 'high' && this.quality === 'high'
-          && Number((navigator as Navigator & {deviceMemory?:number}).deviceMemory) >= 8
-          && navigator.hardwareConcurrency >= 6
-          && (navigator as Navigator & {connection?:{saveData?:boolean}}).connection?.saveData !== true},
-      }));
+      pending.push(loadSoloFacadeTextures({...this.facadeContext(playerAbort.signal), applyAfter: facadeGate}));
       const [, city] = await Promise.all([character, cityLoad]);
       if (this.disposed) {
         this.disposeObject(city.scene);
@@ -1094,11 +1084,28 @@ export class CityRenderer {
   protected vehicleVisual(id:string){return this.bikeFleet.getRoot(id)||this.collectionFleet.getRoot(id)||this.forces.getRoot(id)||this.racingFleet.getRoot(id)||this.actors.get(id)?.group;}
   protected presentVehicle(_actor: Actor, _state: State, _carId: string, _dt: number) {}
   protected beforeDraw(_state: State | null, _id: string, _dt: number) {}
+  private facadeContext(signal: AbortSignal) {
+    return {
+      materials: this.soloBackgroundMaterials,
+      worldTextures: this.worldTextures,
+      maxAnisotropy: this.renderer.capabilities.getMaxAnisotropy(),
+      isDisposed: () => this.disposed,
+      signal,
+      normalDetail: {enabled: () => !this.sceneryOnly && this.qualitySetting === 'high' && this.quality === 'high'
+        && Number((navigator as Navigator & {deviceMemory?:number}).deviceMemory) >= 8
+        && navigator.hardwareConcurrency >= 6
+        && (navigator as Navigator & {connection?:{saveData?:boolean}}).connection?.saveData !== true},
+    };
+  }
   setQuality(quality: GraphicsSetting) {
+    const wasHigh = this.qualitySetting === 'high';
     this.qualitySetting = graphicsSetting(quality);
     this.automaticGraphics.reset();
     this.dynamicResolution.reset();
     this.applyGraphics(this.qualitySetting === 'auto' ? this.automaticGraphics.preset : this.qualitySetting);
+    if (!wasHigh && this.qualitySetting === 'high' && this.playerAbort) {
+      refreshSoloFacadeNormals(this.facadeContext(this.playerAbort.signal));
+    }
   }
   private applyGraphics(preset: GraphicsPreset) {
     this.quality = preset;
@@ -1116,6 +1123,7 @@ export class CityRenderer {
     this.sunlight.shadow.normalBias = profile.shadowSpan / profile.shadowSize * .28;
     this.sunlight.shadow.needsUpdate = true;
     this.scene.userData.graphicsPreset = preset;
+    this.urbanRoads.setSurfaceDetail(this.sceneryOnly ? 'battery' : preset);
     this.resize();
   }
   private resize() {

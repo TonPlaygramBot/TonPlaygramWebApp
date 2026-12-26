@@ -8,7 +8,7 @@ import {NativeLandmarkLayer} from '../tirana-landmarks/NativeLandmarkLayer';
 import {createMallBrand} from './MallBrand';
 import {mallHallPosition} from './mallCatalog.mjs';
 export type MallDestination={id:string;name:string;route:string;image?:string;description:string;count?:number};
-const MODELS:Record<string,string>={kartroyale:'/assets/kart-royale/karts/apex.glb',airhockey:'/assets/airhockey/air-hockey-table.glb'};
+import {loadGameFloor} from '../tiranastreets-november/street-career/city/gameFloor';
 function disposeTree(root:T.Object3D){
   const materials=new Set<T.Material>(),geometries=new Set<T.BufferGeometry>(),textures=new Set<T.Texture>();
   root.traverse(obj=>{if(obj instanceof T.Mesh){geometries.add(obj.geometry);for(const material of Array.isArray(obj.material)?obj.material:[obj.material])materials.add(material);}});
@@ -23,7 +23,13 @@ export class PyramidMallScene {
   private boards:T.Object3D[]=[];private frame=0;private dead=false;private observer:ResizeObserver;
   private eye=new T.Vector3(0,1.68,24);private look=new T.Vector3(0,1.68,-14);private targetEye=this.eye.clone();private targetLook=this.look.clone();
   private floor=0;private last=0;private generation=0;private selected='';private items:MallDestination[]=[];
-  private models=new Map<string,T.Group>();private requested=new Set<string>();
+  private tableRequest?:AbortController;
+  private table?:Awaited<ReturnType<typeof loadGameFloor>>;
+  private leaveTable(){
+    this.tableRequest?.abort();
+    this.table?.dispose();
+    this.table=undefined;
+  }
   private draco=new DRACOLoader().setDecoderPath('/vendor/three/examples/jsm/libs/draco/gltf/');
   private ktx=new KTX2Loader().setTranscoderPath('/vendor/three/examples/jsm/libs/basis/');private loader:GLTFLoader;
   private wall!:T.MeshStandardMaterial;
@@ -47,7 +53,7 @@ export class PyramidMallScene {
   private box(w:number,h:number,d:number,x:number,y:number,z:number,material:T.Material){const mesh=new T.Mesh(new T.BoxGeometry(w,h,d),material);mesh.position.set(x,y,z);this.halls.add(mesh);return mesh;}
   private label(text:string,width=4,height=.7){const canvas=document.createElement('canvas');canvas.width=768;canvas.height=160;const c=canvas.getContext('2d')!;c.fillStyle='#102125';c.fillRect(0,0,768,160);c.fillStyle='#a8fbe0';c.font='bold 39px system-ui';c.textAlign='center';c.textBaseline='middle';c.fillText(text,384,80,735);const texture=new T.CanvasTexture(canvas);texture.colorSpace=T.SRGBColorSpace;return new T.Mesh(new T.PlaneGeometry(width,height),new T.MeshBasicMaterial({map:texture,side:T.DoubleSide}));}
   setDestinations(items:MallDestination[],shops:boolean){
-    this.generation++;disposeTree(this.halls);this.models.clear();this.requested.clear();this.boards=[];this.items=items;this.floor=shops?4.5:0;this.selected='';
+    this.generation++;this.leaveTable();disposeTree(this.halls);this.boards=[];this.items=items;this.floor=shops?4.5:0;this.selected='';
     // Distinct game halls below and equipment boutiques on the mezzanine.
     this.wall=new T.MeshStandardMaterial({color:shops?'#30333d':'#182b31',roughness:.72});this.white=new T.MeshStandardMaterial({color:'#dedfd6',roughness:.8});
     this.box(45,.2,48,0,this.floor-.12,0,this.white);
@@ -62,13 +68,25 @@ export class PyramidMallScene {
       if(item.image){const generation=this.generation;new T.TextureLoader().load(item.image,texture=>{if(this.dead||generation!==this.generation){texture.dispose();return;}texture.colorSpace=T.SRGBColorSpace;texture.anisotropy=this.renderer.capabilities.getMaxAnisotropy();const board=new T.Mesh(new T.PlaneGeometry(3,1.9),new T.MeshBasicMaterial({map:texture,side:T.DoubleSide}));board.position.set(side*16.6,y+1.3,p.z);board.rotation.y=-side*Math.PI/2;board.userData.destination=item.id;this.halls.add(board);this.boards.push(board);},undefined,()=>{});}
     });this.lobby();
   }
-  lobby(){this.targetEye.set(0,this.floor+1.68,this.floor?20:24);this.targetLook.set(0,this.floor+1.68,-14);this.selected='';}
+  lobby(){this.leaveTable();this.targetEye.set(0,this.floor+1.68,this.floor?20:24);this.targetLook.set(0,this.floor+1.68,-14);this.selected='';}
   visit(id:string){const index=this.items.findIndex(item=>item.id===id);if(index<0)return;this.selected=id;const p=mallHallPosition(index,this.items.length),side=p.x<0?-1:1;this.targetEye.set(side*7,this.floor+1.68,p.z);this.targetLook.set(side*16.5,this.floor+1.55,p.z);
-    if(this.floor===0&&MODELS[id]&&!this.requested.has(id)){
-      this.requested.add(id);const generation=this.generation;void this.loader.loadAsync(MODELS[id]).then(gltf=>{if(this.dead||generation!==this.generation){disposeTree(gltf.scene);return;}const bounds=new T.Box3().setFromObject(gltf.scene),size=bounds.getSize(new T.Vector3()),center=bounds.getCenter(new T.Vector3()),scale=3.5/Math.max(size.x,size.z,.1);gltf.scene.scale.setScalar(scale);gltf.scene.position.set(p.x-center.x*scale,this.floor-bounds.min.y*scale+.08,p.z-center.z*scale);this.halls.add(gltf.scene);this.models.set(id,gltf.scene);}).catch(()=>{if(!this.dead&&generation===this.generation)this.fail('This hall’s display model could not load. Its game lobby is still available.');});
-    }
+    this.leaveTable();
+    if(this.floor!==0)return;
+    this.tableRequest=new AbortController();
+    const {signal}=this.tableRequest;
+    void loadGameFloor(id,signal,()=>{},this.loader).then(next=>{
+      if(signal.aborted){next.dispose();return;}
+      next.root.rotation.y+=Math.PI/2;
+      next.root.position.set(p.x,.06,p.z);
+      this.table=next;
+      this.halls.add(next.root);
+      this.targetEye.set(side*6.35,2.35,p.z);
+      this.targetLook.set(p.x,.92,p.z);
+    }).catch(()=>{
+      if(!signal.aborted)this.fail('The table could not load. Its game lobby is still available.');
+    });
   }
-  walk(direction:number){this.selected='';this.targetEye.set(0,this.floor+1.68,T.MathUtils.clamp(this.targetEye.z-direction*3.5,this.floor?-20:-22,this.floor?20:24));this.targetLook.set(0,this.floor+1.68,this.targetEye.z-12);}
+  walk(direction:number){this.leaveTable();this.selected='';this.targetEye.set(0,this.floor+1.68,T.MathUtils.clamp(this.targetEye.z-direction*3.5,this.floor?-20:-22,this.floor?20:24));this.targetLook.set(0,this.floor+1.68,this.targetEye.z-12);}
   private draw=(now:number)=>{if(this.dead)return;const dt=this.last?Math.min(.05,(now-this.last)/1000):.016;this.last=now;const t=1-Math.exp(-dt*6);this.eye.lerp(this.targetEye,t);this.look.lerp(this.targetLook,t);this.camera.position.copy(this.eye);this.camera.lookAt(this.look);this.renderer.render(this.scene,this.camera);this.frame=requestAnimationFrame(this.draw);};
-  dispose(){if(this.dead)return;this.dead=true;this.generation++;cancelAnimationFrame(this.frame);this.observer.disconnect();this.renderer.domElement.removeEventListener('pointerdown',this.pointerDown);this.renderer.domElement.removeEventListener('pointerup',this.pointerUp);this.renderer.domElement.removeEventListener('webglcontextlost',this.contextLost);this.native.dispose();disposeTree(this.scene);this.draco.dispose();this.ktx.dispose();this.models.clear();this.renderer.dispose();this.renderer.domElement.remove();}
+  dispose(){if(this.dead)return;this.dead=true;this.generation++;cancelAnimationFrame(this.frame);this.observer.disconnect();this.renderer.domElement.removeEventListener('pointerdown',this.pointerDown);this.renderer.domElement.removeEventListener('pointerup',this.pointerUp);this.renderer.domElement.removeEventListener('webglcontextlost',this.contextLost);this.native.dispose();this.leaveTable();disposeTree(this.scene);this.draco.dispose();this.ktx.dispose();this.renderer.dispose();this.renderer.domElement.remove();}
 }

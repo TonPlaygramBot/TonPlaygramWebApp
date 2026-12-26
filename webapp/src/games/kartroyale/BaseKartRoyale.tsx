@@ -91,6 +91,7 @@ type Mode = 'ai' | 'online';
 interface Props {
   getSocket?: () => Promise<Socket>;
   onExit?: () => void;
+  exitLabel?: string;
   onCareer?: () => void;
   playerName?: string;
   renderOnlineLobby?: (props: {
@@ -173,6 +174,7 @@ function SprintMap({frame}:{frame:Frame|null}){
 export default function KartRoyale({
   getSocket,
   onExit,
+  exitLabel,
   onCareer,
   playerName = 'Racer',
   renderOnlineLobby
@@ -991,10 +993,10 @@ export default function KartRoyale({
             <button
               className="kr-brand"
               onClick={onExit || (() => setMode('ai'))}
-              aria-label="Return to games"
+              aria-label={exitLabel ?? 'Return to games'}
             >
               <ArrowLeft size={18} aria-hidden/>
-              <span>RACING <em>ROYAL</em><small>TONPLAYGRAM · TIRANA</small></span>
+              {exitLabel ? <span>{exitLabel}</span> : <span>RACING <em>ROYAL</em><small>TONPLAYGRAM · TIRANA</small></span>}
             </button>
             <div className="kr-header-actions">
               <span className="kr-wallet">

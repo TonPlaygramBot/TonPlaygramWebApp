@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
+import {hasImageSize} from '../tirana-environment/textureDimensions';
 
 const ASSET='/assets/tirana-streets/urban-flora/gazania-h-photographic-512.glb';
 const CAP=24;
@@ -50,7 +51,7 @@ export class ShopPlanterFlowers {
     const mesh=meshes[0],material=mesh?.material;
     if(meshes.length!==1||!(material instanceof T.MeshStandardMaterial)||
       mesh.geometry.index?.count!==10620||material.transparent||material.alphaTest!==.5||
-      [material.map,material.normalMap,material.roughnessMap].some(t=>t?.image?.width!==512||t.image.height!==512))return;
+      [material.map,material.normalMap,material.roughnessMap].some(t=>!hasImageSize(t?.image,512,512)))return;
     geometry=mesh.geometry.clone();geometry.applyMatrix4(mesh.matrixWorld);geometry.computeBoundingBox();
     const box=geometry.boundingBox!;
     if(!box||box.min.x<-.234||box.max.x>.203||box.min.y<.3349||box.max.y>.704||box.min.z<-.220||box.max.z>.209)return;

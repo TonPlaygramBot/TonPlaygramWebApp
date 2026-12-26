@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import {hasImageSize} from '../tirana-environment/textureDimensions';
+import {installSoloFacadeResponse, retireSoloFacadeResponse} from './soloFacadeResponse';
 
 const root='/assets/tirana-streets/environment/';
 const scans={tile:{file:'solo-concrete-tile-normal-512.webp',owner:'soloConcreteTileScanNormal',strength:.45},stucco:{file:'solo-white-stucco-normal-512.webp',owner:'soloWhiteStuccoScanNormal',strength:.45},preconcrete:{file:'solo-preconcrete-wall-001-normal-512.webp',owner:'soloPreconcreteWallScanNormal',strength:.20}} as const;
@@ -25,8 +27,7 @@ export function requestSoloFacadeNormalDetail(o:DetailOptions):Promise<boolean>{
    timer=setTimeout(cancel,budgetMs);
    Promise.resolve().then(()=>{if(!active||signal?.aborted||isDisposed()||!enabled())throw new Error('detail retired');return load(root+file);}).then(map=>{
      if(!active||signal?.aborted||isDisposed()||!enabled()) {map.dispose();finish(false);return;}
-     const image=map.image;
-     if(image?.width!==512||image?.height!==512){map.dispose();finish(false);return;}
+     if(!hasImageSize(map.image,512,512)){map.dispose();finish(false);return;}
      const targets=materials.filter(m=>m?.map===color&&!m.normalMap);
      if(!targets.length){map.dispose();finish(false);return;}
      map.colorSpace=THREE.NoColorSpace;
@@ -34,7 +35,11 @@ export function requestSoloFacadeNormalDetail(o:DetailOptions):Promise<boolean>{
      map.anisotropy=Math.max(1,Math.min(4,maxAnisotropy));
      map.userData[owner]=true;map.needsUpdate=true;
      worldTextures.add(map);
-     for(const m of targets){m.userData[owner]=m.normalScale.toArray();m.normalMap=map;m.normalScale.set(strength,strength);m.needsUpdate=true;}
+     for(const m of targets){
+       m.userData[owner]=m.normalScale.toArray();m.normalMap=map;m.normalScale.set(strength,strength);
+       installSoloFacadeResponse(m,o.surface??'tile');
+       m.needsUpdate=true;
+     }
      finish(true);
    },()=>finish(false));
  });
@@ -46,6 +51,7 @@ export function retireSoloFacadeNormalDetail(materials:readonly THREE.MeshStanda
  for(const m of materials){
   if(!m)continue;
   const owned=m.normalMap;const owner=owners.find(key=>owned?.userData[key]===true);if(!owned||!owner)continue;
+  retireSoloFacadeResponse(m);
   m.normalMap=null;const before=m.userData[owner];if(Array.isArray(before))m.normalScale.fromArray(before);delete m.userData[owner];m.needsUpdate=true;maps.add(owned);
  }
  for(const map of maps)if(!materials.some(m=>m&&(m.map===map||m.normalMap===map||m.roughnessMap===map))&&worldTextures.delete(map))map.dispose();

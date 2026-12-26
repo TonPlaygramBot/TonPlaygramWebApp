@@ -149,7 +149,7 @@ export class MatureTreeLayer {
   const woodDetail=this.crown&&options.leafLight?wood.clone():wood;
   if(woodDetail!==wood){
    this.barkNormal=barkSurfaceNormal(this.bark);
-   woodDetail.normalMap=this.barkNormal;
+   woodDetail.normalMap=this.barkNormal??null;
    woodDetail.normalScale.set(.65,.65);
    this.materials.push(woodDetail);
   }
@@ -404,6 +404,7 @@ function barkGrain(){
  * outward hemisphere. No position, UV, colour or instance changes. */
 function barkSurfaceNormal(source:T.DataTexture){
  const {data,width,height}=source.image;
+ if(!data)return;
  const texels=new Uint8Array(width*height*4);
  const measured=decodeTreeBarkScan();
  const red=(x:number,y:number)=>data[4*(((y+height)%height)*width+(x+width)%width)]/255;

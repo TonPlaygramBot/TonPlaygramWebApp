@@ -11,9 +11,10 @@ import {
 } from '../utils/selfBalanceIdentity.js';
 import { resolveAccountBalance } from '../utils/userUtils.js';
 import { CAREER_PRODUCTS } from '../../webapp/src/games/tiranastreets-november/careerProducts.mjs';
+import { CITY_PRODUCTS } from '../../webapp/src/games/tiranastreets-november/cityProducts.mjs';
 
 const fields =
-  'accountId balance isBanned transactions.amount transactions.transactionId transactions.category tiranaStreetsInventory';
+  'accountId balance isBanned transactions.amount transactions.transactionId transactions.category tiranaStreetsInventory tiranaCityBusinesses';
 const ownedPath = 'tiranaStreetsInventory.ownedWeaponIds';
 const pendingPath = 'tiranaStreetsInventory.pendingPack';
 const keyPattern = /^[a-zA-Z0-9_-]{16,80}$/;
@@ -27,10 +28,15 @@ const fail = (res, error, status = 409) => res.status(status).json({ error });
 function statement(user) {
   const inv = user.tiranaStreetsInventory;
   const ids = Array.isArray(inv?.ownedWeaponIds) ? inv.ownedWeaponIds : [];
+  const cityBusinesses = {};
+  for (const { district, level } of CITY_PRODUCTS.values()) {
+    if (user.tiranaCityBusinesses?.[district] === level) cityBusinesses[district] = level;
+  }
   return {
     accountId: user.accountId,
     balanceTPG: resolveAccountBalance(user),
     ownedWeaponIds: ids.filter((id) => CAREER_PRODUCTS.has('tirana-' + id)),
+    cityBusinesses,
     pendingPack: inv?.pendingPack || null
   };
 }
@@ -79,7 +85,8 @@ export function careerStore({
   );
   router.post('/checkout', async (req, res, next) => {
     const { itemId, expectedPrice, idempotencyKey } = req.body || {};
-    const offer = CAREER_PRODUCTS.get(itemId);
+    const city = CITY_PRODUCTS.get(itemId);
+    const offer = city || CAREER_PRODUCTS.get(itemId);
     if (
       !offer ||
       typeof idempotencyKey !== 'string' ||
@@ -102,8 +109,12 @@ export function careerStore({
     try {
       if (replay(user)) return;
       if (expectedPrice !== offer.priceTPG) return fail(res, 'price_changed');
-      const { ownedWeaponIds, balanceTPG, pendingPack } = statement(user);
-      if (!offer.rounds && ownedWeaponIds.includes(offer.weaponId))
+      const { ownedWeaponIds, balanceTPG, pendingPack, cityBusinesses } = statement(user);
+      if (city) {
+        const current = cityBusinesses[city.district] || 0;
+        if (current >= city.level) return fail(res, 'already_owned');
+        if (current + 1 !== city.level) return fail(res, 'level_required');
+      } else if (!offer.rounds && ownedWeaponIds.includes(offer.weaponId))
         return fail(res, 'already_owned');
       if (offer.rounds && pendingPack) return fail(res, 'pack_pending');
       if (!Number.isFinite(balanceTPG) || balanceTPG < offer.priceTPG)
@@ -116,12 +127,12 @@ export function careerStore({
         status: 'delivered',
         date: new Date(),
         type: 'storefront',
-        detail: 'Tirana 27 · Career · ' + (offer.rounds ? 'Refill' : 'Unlock'),
+        detail: 'Tirana 27 · Career · ' + (city ? city.id : offer.rounds ? 'Refill' : 'Unlock'),
         category: itemId,
         items: [
           JSON.stringify({
             slug: 'tiranastreets',
-            type: offer.rounds ? 'refill' : 'unlock',
+            type: city ? 'city' : offer.rounds ? 'refill' : 'unlock',
             optionId: itemId,
             price: offer.priceTPG
           })
@@ -136,7 +147,7 @@ export function careerStore({
         $expr: {
           $eq: [
             { $size: { $ifNull: ['$transactions', []] } },
-            user.transactions.length
+            user.transactions?.length ?? 0
           ]
         }
       };
@@ -144,7 +155,12 @@ export function careerStore({
         $set: { balance: balanceTPG - offer.priceTPG },
         $push: { transactions: tx }
       };
-      if (offer.rounds) {
+      if (city) {
+        // Both the path and next level come exclusively from the shared catalog.
+        const path = 'tiranaCityBusinesses.' + city.district;
+        filter[path] = city.level === 1 ? null : city.level - 1;
+        change.$set[path] = city.level;
+      } else if (offer.rounds) {
         filter[pendingPath] = null;
         change.$set[pendingPath] = {
           receiptId: txid,

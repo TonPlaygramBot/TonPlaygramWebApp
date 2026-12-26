@@ -1,3 +1,4 @@
+import {normalizeCity} from './city/careerCity.mjs';
 import {normalizeDispatch} from './districtDispatch.mjs';
 import {normalizeCarriedSlots} from '../shared/carriedLoadout.mjs';
 import {ACTION_CHAPTER_IDS} from './actionChapters.mjs';
@@ -52,7 +53,7 @@ export function createCampaign(missions, weapons, starter) {
     const holsteredWeapon=carriedSlots.includes(raw?.holsteredWeapon)?raw.holsteredWeapon:weapon;
     return {cash: Math.floor(number(raw?.cash, 750, 10000000)), inventory, weapon, holsteredWeapon, carriedSlots};
   }
-  function fresh() { return {version: 1, completed: [], dispatch:normalizeDispatch(null), best: {}, records: {}, loadout: loadout(null), active: null, explore:null, economy:normalizeCityEconomy(null),worldPickups:normalizePickupState(null)}; }
+  function fresh() { return {version: 1, city:normalizeCity(null), completed: [], dispatch:normalizeDispatch(null), best: {}, records: {}, loadout: loadout(null), active: null, explore:null, economy:normalizeCityEconomy(null),worldPickups:normalizePickupState(null)}; }
   function normalize(raw) {
     const p = fresh();
     if (!plain(raw) || raw.version !== 1) return p;
@@ -69,6 +70,7 @@ export function createCampaign(missions, weapons, starter) {
     p.dispatch=normalizeDispatch(raw.dispatch);
     p.loadout = loadout(raw.loadout);
     p.economy = normalizeCityEconomy(raw.economy);
+    p.city = normalizeCity(raw.city);
     p.worldPickups = normalizePickupState(raw.worldPickups || raw.active?.phase || raw.explore);
     p.explore=normalizeCheckpoint(raw.explore,loadout,1);
     const a = raw.active;

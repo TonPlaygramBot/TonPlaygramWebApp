@@ -20,7 +20,7 @@ export function squareGreenSurfaces(world:World,racingCuts:Ring[]=[],europaOnly=
   if(world.origin?.[0]!==41.3275||world.origin?.[1]!==19.8188)return {polygons:[],failures:[],retries:0};
   const ordinaryCuts=[...waterCuts,...(world.buildings||[]).map(b=>b.p),...(world.roads||[])
     .filter(r=>!r.tunnel&&!r.bridge&&!r.layer&&inSquarePatch([r.a,r.b]))
-    .map(r=>roadCorridor(r,r.walk?.2:1)).filter(Boolean)].filter(inSquarePatch);
+    .map(r=>roadCorridor(r,r.walk?.2:1)).filter((ring):ring is Ring=>ring!==null)].filter(inSquarePatch);
   const beds=SKENDERBEJ_GREEN_RINGS.filter(([id])=>!europaOnly||europaIds.has(id)).map(([,ring])=>ring);
   return clipParkSurfaces(beds,[...ordinaryCuts,...racingCuts]);
 }

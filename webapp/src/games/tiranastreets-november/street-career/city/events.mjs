@@ -1,0 +1,78 @@
+import { rememberPedestrianThreat } from "../../shared/pedestrianBehavior.mjs";
+// One timetable, seven existing Revolucion locations, including while offline.
+// The calendar is for local gameplay only. It grants no currency or server rank.
+import { districts } from '../../revolucion/districtLocations.mjs';
+
+const minute = 60_000;
+const slot = 12 * minute;
+export const eventSites = districts.map(({ short, x, z }, district) => ({
+  district, name: short, x, z, id: 'march-' + district
+}));
+export const meters = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+const order = [1, 4, 0, 2, 6, 5, 3];
+
+export function cityEvents(now, last) {
+  const index = Math.floor(now / slot);
+  return [-1, 0, 1].flatMap(offset => {
+    const serial = index + offset, start = serial * slot;
+    const elapsed = now - start;
+    if (elapsed < -4 * minute || elapsed >= slot + 4 * minute) return [];
+    const site = eventSites[order[(serial % order.length + order.length) % order.length]];
+    const settled = last?.serial === serial && last.district === site.district;
+    const phase = elapsed < 0 ? 'gathering' : elapsed < slot && !settled ? 'riot' : 'recovery';
+    return [{ ...site, serial, phase, until: start + (phase === 'gathering' ? 0 : phase === 'riot' ? slot : slot + 4 * minute) }];
+  });
+}
+
+export function localEvent(events, point, radius = 145) {
+  let nearest, best = radius;
+  for (const event of events) {
+    const d = meters(event, point);
+    if (d <= best) { best = d; nearest = event; }
+  }
+  return nearest;
+}
+
+export function validResult(result) {
+  return !!result && Number.isSafeInteger(result.serial) && result.serial >= 0 &&
+    order[result.serial % order.length] === result.district &&
+    ['marchers', 'police'].includes(result.owner);
+}
+
+// Select once per simulation update, not per frame or for every city vehicle.
+export function applyCityTraffic(state, events) {
+  for (const car of state.traffic) {
+    const nearby = localEvent(events, car, 100);
+    car.cityPace = nearby ? { gathering: 4, riot: 2, recovery: 5 }[nearby.phase] : undefined;
+  }
+  for (const person of state.npcs) {
+    if (person.kind !== 'civilian' || person.motion !== 'walk') continue;
+    const nearby = localEvent(events, person, 40);
+    if (nearby?.phase === 'riot' && person.health > 0 && !person.cityHost)
+      rememberPedestrianThreat(person, nearby, state.elapsed, 2);
+  }
+}
+
+// Reserve a local face at each entrance, reusing the ordinary pedestrian
+// animation, collision, fear and recovery states. Never spawn a second host.
+export function updateHosts(state, venues, now, events, contacts) {
+  for (const [index, place] of venues.entries()) {
+    const contact = contacts.find(c => c.id === place.id);
+    if (!contact) continue;
+    const id = 'city-host-' + place.id;
+    let host = state.npcs.find(n => n.id === id);
+    if (!host) {
+      const {x,z} = place;
+      host = {id, cityHost:true, kind:'civilian', role:'cafe-guest', motion:'idle', x,z, heading:index, speed:0,
+        health:100, weapon:null, path:[{x,z},{x:x+.01,z}], pathIndex:0, panicUntil:0, downUntil:0};
+      state.npcs.push(host);
+    }
+    if (host.health <= 0 || host.panicUntil > state.elapsed) continue;
+    const player = state.players.local;
+    if (meters(player,host)<8) host.heading = Math.atan2(host.x-player.x,host.z-player.z);
+    const phase = localEvent(events,place,225)?.phase;
+    const time = Math.floor(now / 3600000) + 1;
+    const routine = (time - contact.hour + 24) % 24;
+    host.behavior = phase === 'riot' ? 'watch' : routine < 12 ? 'chat' : 'rest';
+  }
+}

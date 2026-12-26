@@ -370,6 +370,7 @@ export function updateTraffic(state,dt,onImpact){
     if(refresh){car.awareness=trafficDecision(car,vehicles.near(car.x,car.z,55),nearbyPeople,state.elapsed,true,civilian);car.awarenessAt=state.elapsed+.25;}
     const decision=car.awareness;
     let target=cornerSpeed(turn(desired-car.heading),decision.target),junctionGap=Infinity;
+    if (civilian && car.cityPace !== undefined) target = Math.min(target, car.cityPace);
     if(d<16&&g.links[car.next]?.length>2){
       let reservation=state.junctionReservations[car.next];
       if(!reservation){reservation={id:car.id,until:state.elapsed+8};state.junctionReservations[car.next]=reservation;}

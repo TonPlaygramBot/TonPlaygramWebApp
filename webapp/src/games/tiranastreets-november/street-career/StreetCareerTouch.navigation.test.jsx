@@ -62,6 +62,9 @@ it('renders the ready Career controls and keeps the stick, camera and holds inde
     show();
     press('.tsc-slot-jump',4);
     press('.tsc-tools button',5);
+    expect(action).not.toHaveBeenCalledWith('camera');
+    press('.tsc-tools button',5,'pointerup');
+    press('.tsc-tools button',5,'click');
     press('.tsc-look',2,'pointermove',64,6);
     expect(action.mock.calls.map(args=>args[0])).toEqual(['jump','camera']);
     expect(turn.mock.calls).toEqual([[14,-4]]);

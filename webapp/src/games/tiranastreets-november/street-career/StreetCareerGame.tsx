@@ -1,3 +1,7 @@
+import {lazy, Suspense, useCallback} from 'react';
+import {MessagesSquare, RadioTower} from 'lucide-react';
+import type {CareerPeer} from './city/CareerConnections';
+import {nearbyVenue,type CityVenue} from './city/venues.mjs';
 import {TerrainCredit} from '../../tirana-east/TerrainMap';
 import {DispatchBoard,DispatchStatus,DispatchResult} from './DispatchBoard';
 import {armorCapacity} from '../shared/equipment.mjs';
@@ -63,6 +67,11 @@ const storage = () => {
     return undefined;
   }
 };
+const ClubVisit = lazy(()=>import('./city/ClubVisit'));
+const TiranaLive = lazy(()=>import('./city/TiranaLive'));
+const Connections = lazy(()=>import('./city/CareerConnections'));
+const Revolucion = lazy(()=>import('../revolucion/Revolucion'));
+type Gathering = NonNullable<ReturnType<StreetCareerRuntime['joinDistrict']>>;
 type Panel = 'journal' | 'arsenal' | 'map' | 'economy' | null;
 const actionIcons: Record<string, typeof ArrowUp> = {
   jump: ArrowUp, rest: ArrowDown, rise: ArrowUp, crouch: ArrowDown, vault: ArrowUp, interact: Hand,
@@ -119,8 +128,17 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
     const stop=phone?phone.stage==='travel'?phoneStop:null:friend?friend.stage==='drive'?friendStop:null:story.stage==='drive'?returnStops[story.stop]:null;
     runtime.current?.setDestination(stop?{...stop,name:phone?'Pika e zarfit':friend?'Pika e kujtimeve':story.stop===0?'Pika e takimit':'Pika e shënimit'}:null);
   },[storyPreview,view?.ready,story.stage,story.stop,friend?.stage,phone?.stage,session]);
-  const [journalPage, setJournalPage] = useState<'home' | 'jobs' | 'operations' | 'settings'>('home');
+  const [journalPage, setJournalPage] = useState<'home' | 'live' | 'jobs' | 'operations' | 'settings'>('home');
+  const [gathering,setGathering] = useState<Gathering|null>(null);
+  const result = useRef<(Gathering & {owner:string})|null>(null);
+  const [connections,setConnections] = useState<'off'|'open'|'dock'>('off');
+  const [club,setClub] = useState<CityVenue|null>(null);
+  const requestRead=useRef(false);
+  const peers=useCallback((posts:CareerPeer[])=>runtime.current?.renderer.peers.receive(posts),[]);
   useEffect(() => {
+    if (gathering) return;
+    setConnections('off');
+    setClub(null);
     setError('');
     setView(null);
     setPanel(null);
@@ -147,8 +165,23 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
           }, careerAppearance)
           .then(() => {
             if (!cancelled) {
-              if (document.hidden) setPanel('journal');
-              else { if(!storyPreview && initialOperation && !g?.profile.active)g?.start(initialOperation,initialDifficulty);g?.resume();setPanel(null); }
+              if (result.current && g) {
+                g.reportDistrict(result.current);
+                result.current=null;
+              }
+              const params = new URLSearchParams(window.location.search);
+              const entered = !storyPreview && !requestRead.current;
+              requestRead.current = true;
+              if (entered && g && params.has('returnVenue') &&
+                  nearbyVenue(g.state.players.local)?.id===params.get('returnVenue')) {
+                g.pause();
+                setJournalPage('live');
+                setPanel('journal');
+              } else if (entered && /^[a-f0-9]{24}$/i.test(params.get('careerGroup')||'')) {
+                g?.pause();
+                setConnections('open');
+              } else if (document.hidden) setPanel('journal');
+              else { if(entered && initialOperation && !g?.profile.active)g?.start(initialOperation,initialDifficulty);g?.resume();setPanel(null); }
             }
           })
           .catch((e) => {
@@ -179,7 +212,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
       g?.dispose();
       runtime.current = undefined;
     };
-  }, [session,initialOperation,initialDifficulty,storyPreview,careerAppearance]);
+  }, [session,initialOperation,initialDifficulty,storyPreview,careerAppearance,gathering]);
   useEffect(() => {
     const d = modal.current;
     if (panel && d && !d.open) d.showModal();
@@ -187,7 +220,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
     return () => {
       d?.close();
     };
-  }, [panel]);
+  }, [panel,club,connections]);
   // The launcher unmounts when an app opens. Restore keyboard/screen-reader
   // focus to the app heading, not to the game underneath the native modal.
   useEffect(() => {
@@ -268,9 +301,28 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
     mode: driving ? 'driving' : flying ? 'flying' : 'walking',
     learned: view.body.tutorial
   });
+  const leaveClub = () => {
+    setClub(null);
+    setJournalPage('live');
+    setPanel('journal');
+  };
+  const connect = () => {
+    runtime.current?.pause();
+    setPanel(null);
+    setConnections('open');
+  };
+  if (gathering) {
+    const leave = (owner:string) => {
+      result.current=owner?{...gathering,owner}:null;
+      setGathering(null);
+    };
+    return <Suspense fallback={<button onClick={()=>leave('')}>Loading Revolucion · Back to Career</button>}>
+      <Revolucion onExit={()=>leave('')} career={{district:gathering.district,seed:gathering.serial,leave}}/>
+    </Suspense>;
+  }
   return (
     <main
-      className={`tsc ${driving?'is-driving':flying?'is-flying':'is-on-foot'}${view?.settings.leftHanded?' is-left-handed':''}${mission?' has-mission':''}`}
+      className={`tsc ${club&&!failure?'is-club ':''}${driving?'is-driving':flying?'is-flying':'is-on-foot'}${view?.settings.leftHanded?' is-left-handed':''}${mission?' has-mission':''}`}
       style={
         {
           '--action-size': `${view?.settings.buttonSize || 54}px`,
@@ -279,6 +331,14 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
       }
       aria-label="Tirana 27 city campaign"
     >
+      {!storyPreview && p && connections!=='off' && <Suspense fallback={connections==='open'?<button className="tsc-loading" onClick={()=>{setConnections('off');resume();}}>Loading connections · Back</button>:null}>
+        <Connections key={session} open={connections==='open'} player={{x:p.x,z:p.z,yaw:p.heading}} onOpen={connect}
+          onPeers={peers} onClose={()=>{setConnections('dock');resume();}}/>
+      </Suspense>}
+      {club && runtime.current && !failure &&
+        <Suspense fallback={<button className="tsc-loading" onClick={leaveClub}>Opening club · Back</button>}>
+          <ClubVisit place={club} game={runtime.current} onClose={leaveClub}/>
+        </Suspense>}
       <CameraFrame mount={root}>
         {view?.ready&&!view.paused&&!panel&&!failure&&view.arcadeCue&&
           <span key={view.arcadeCue.id} className={`tsc-arcade-cue tsc-arcade-cue-${view.arcadeCue.kind}`} aria-hidden="true"/>}
@@ -308,7 +368,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
       {view?.ready && p && objective && !panel && !failure && (
         <>
           <CityStatusHud health={p.health} armor={p.armor} maxArmor={armorCapacity(p)}
-            cash={p.cash} pursuit={wantedStars(p.wanted)} />
+            tpg={runtime.current?.wallet?.balanceTPG} pursuit={wantedStars(p.wanted)} />
           <div className="tsc-overview">
             <NavigationGuidance route={view.route} player={p} destination={view.destination}
               onClear={storyRouteLocked?undefined:() => runtime.current?.setDestination(null)}/>
@@ -491,7 +551,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
           </footer>
         </>
       )}
-      {panel && !failure && (
+      {panel && !failure && !club && connections!=='open' && (
         <dialog
           ref={modal}
           className={`tsc-dialog${panel === 'journal' && !recovery && !storyPreview ? ' tsc-phone-dialog' : ''}`}
@@ -514,7 +574,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
           <header>
             <h2 tabIndex={panel==='journal' && !recovery && !storyPreview ? -1 : undefined}>
               {recovery ? 'Mission ended' : panel === 'journal'
-                ? (storyPreview ? 'Your name in Tirana' : journalPage==='home' ? 'Tirana 27' : journalPage==='jobs' ? 'Jobs & progress' : journalPage==='settings' ? 'Settings' : 'Operations')
+                ? (storyPreview ? 'Your name in Tirana' : journalPage==='live' ? 'Tirana Live' : journalPage==='home' ? 'Tirana 27' : journalPage==='jobs' ? 'Jobs & progress' : journalPage==='settings' ? 'Settings' : 'Operations')
                 : panel === 'arsenal'
                   ? 'Arben · Arsenal'
                   : panel === 'economy'
@@ -562,10 +622,15 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                   <>
                     <div className="tsc-phone-app" key={journalPage}>
                     {journalPage === 'home' && <nav className="tsc-journal-tabs tsc-phone-grid" aria-label="Career menu">
+                      <button className="tl-launch" onClick={()=>setJournalPage('live')}><RadioTower aria-hidden="true"/><span>TIRANA LIVE</span></button>
+                      <button className="tl-connect" onClick={connect}><MessagesSquare aria-hidden="true"/><span>CONNECTIONS</span></button>
                       <button onClick={() => setJournalPage('jobs')}><BriefcaseBusiness aria-hidden="true"/><span>JOBS & PROGRESS</span></button>
                       <button onClick={() => setJournalPage('operations')}><LayoutGrid aria-hidden="true"/><span>OPERATIONS</span></button>
                       <button onClick={() => setJournalPage('settings')}><SettingsIcon aria-hidden="true"/><span>SETTINGS</span></button>
                     </nav>}
+                    {journalPage==='live' && runtime.current && <Suspense fallback={<p role="status">Opening Tirana Live…</p>}>
+                      <TiranaLive game={runtime.current} onResume={resume} onJoin={setGathering} onEnter={v=>{setPanel(null);setClub(v);}} onConnect={connect}/>
+                    </Suspense>}
                     {journalPage === 'settings' && <section aria-label="Graphics and performance">
                       <a href="/assets/tirana-streets/environment/tirana-clock-portal-credits.html" target="_blank" rel="noopener noreferrer">Tirana photo credits</a>
                       <h3>Graphics & performance</h3>
@@ -589,7 +654,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                       <label>Blood traces <input type="checkbox" checked={view.settings.bloodEffects} onChange={e=>runtime.current?.setSettings({bloodEffects:e.target.checked})}/></label>
                       <label>Show performance <input type="checkbox" checked={view.settings.showPerformance} onChange={e=>runtime.current?.setSettings({showPerformance:e.target.checked})}/></label>
                     </section>}
-                    {journalPage !== 'settings' && journalPage !== 'home' && <>
+                    {journalPage !== 'settings' && journalPage !== 'home' && journalPage !== 'live' && <>
                     {mission && <section className="tsc-briefing" aria-label="Mission briefing">
                       <small>CURRENT JOB · {mission.title}</small>
                       <h3>{objective.title}</h3>
@@ -612,7 +677,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                         {view.profile.completed.length}/
                         {campaign.chapters.length} jobs & operations
                       </strong>{' '}
-                      · ${p.cash} street cash · Saved on this device, not TPG.
+                      · {runtime.current?.wallet?.balanceTPG.toLocaleString() ?? '—'} TPG · {p.cash} local mission points
                     </p>
                     {journalPage==='jobs'&&<LegacyStoryHistory history={legacyHistory}/>}
                     {view.state.phase === 'finished' && (
@@ -805,7 +870,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                     canSave={view.storageOK&&!view.profile.active&&view.state.missionId===FREE_ROAM.id}
                   />
                 ) : !storyPreview && panel === 'economy' ? (
-                  <PropertyBankPanel economy={view.economy}
+                  <PropertyBankPanel game={runtime.current} economy={view.economy}
                     onAction={(action,id,amount,weapon) => runtime.current?.economyAction(action,id,amount,weapon) || false}
                     onWallet={() => runtime.current?.openWallet()} onClose={resume}/>
                 ) : (
