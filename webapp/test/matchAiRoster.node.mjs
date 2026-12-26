@@ -7,12 +7,12 @@ import {NEUTRAL_DETAIL_PROFILES} from '../src/games/tiranastreets-november/stree
 
 test('exact admitted Tennis identities only: distinct and exclude canonical local identity',()=>{
  const eligible=eligibleArenaAiIdentities(detailedTennisOpponentAppearances(),NEUTRAL_DETAIL_PROFILES);
- assert.equal(eligible.length,4);
- assert.equal(new Set(eligible.map(c=>c.identity)).size,4);
+ assert.equal(eligible.length,15);
+ assert.equal(new Set(eligible.map(c=>c.identity)).size,15);
  const owner=createMatchAiRoster(()=>0);
- const assignment=owner.begin('first',{eligible,excludedIds:[eligible[0].id],count:3});
+ const assignment=owner.begin('first',{eligible,excludedIds:[eligible[0].id],count:14});
  assert.equal(assignment.status,'assigned');
- assert.equal(new Set(assignment.seats.map(c=>c.identity)).size,3);
+ assert.equal(new Set(assignment.seats.map(c=>c.identity)).size,14);
  assert.ok(!assignment.seats.some(c=>c.identity===eligible[0].identity));
 });
 

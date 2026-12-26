@@ -1,12 +1,13 @@
-import { createArenaCivilianReservation, listArenaCharacters } from '../../config/arenaCivilianCharacters.mjs';
+import { createArenaCivilianReservation } from '../../config/arenaCivilianCharacters.mjs';
+import { RACKET_SHA, gripFit, racketProfiles } from '../tennis/racketProfiles.mjs';
 
 export const DETAILED_TT_ID = 'neutral-detail-athletic-v1';
-export const DETAILED_TT_SHA = 'ac27945aef775747e676f5be47ccfac0c24298be88e58d91e1e8b6e692c445b6';
+export const DETAILED_TT_SHA = RACKET_SHA.athletic;
 export const CASUAL_WOMAN_TT_ID='neutral-detail-female-v1';
-export const CASUAL_WOMAN_TT_SHA='7540d6edaeeaab70f3e263db8f7503d3c9a91a4001cf8782a0155567013d0a8a';
+export const CASUAL_WOMAN_TT_SHA=RACKET_SHA.female;
 export const CASUAL_WOMAN_TT_FIT=Object.freeze({...Object.freeze({"along":0.8561749507579952,"inward":0.02,"shaft":0,"finger":0.4915418645367027,"thumb":0.9185376248788089}),digits:Object.freeze({Thumb:Object.freeze([0.4421398136764765,0.3142900421167724,0.28263597181066874,0.16696219973023374]),Index:Object.freeze([0.5246885054055601,0.7024363345988095,0.5820799320880324,-0.07937936244998128]),Middle:Object.freeze([0.6332051660865545,0.8097482883720659,0.5220442954450846,-0.1204153364757076]),Ring:Object.freeze([0.3051327843219042,1.0398132294300013,0.27082875082269314,0.008541688616387544]),Pinky:Object.freeze([0.20699575431644918,0.38131543378112837,0.4441181187139591,0.06824411637615413])})});
 export const BROADBUILD_TT_ID='neutral-detail-broadbuild-v1';
-export const BROADBUILD_TT_SHA='195a4aac10ec159a8ecda7bb7855ae86f27ebcdc5de087e32c80e084dcb2dcf4';
+export const BROADBUILD_TT_SHA=RACKET_SHA.broadbuild;
 // Exact Broadbuild grip fitted against the generated paddle and all five distal pads.
 export const BROADBUILD_TT_FIT=Object.freeze({...{"along":0.8661749507579952,"inward":0.0228125,"shaft":0.0025,"finger":0.4915418645367027,"thumb":0.9185376248788089},digits:Object.freeze({
     Thumb:Object.freeze([0.36213981367647646,0.3142900421167724,0.28263597181066874,0.16696219973023374]),
@@ -26,22 +27,49 @@ export const DETAILED_TT_FIT = Object.freeze({
   })
 });
 export const CASUAL_CITIZEN_TT_ID='neutral-detail-male-v1';
-export const CASUAL_CITIZEN_TT_SHA='ab894360132bf7eccfec4b2471242a8080cf91b14e0ec1bbcdbe542751061dc0';
+export const CASUAL_CITIZEN_TT_SHA=RACKET_SHA.male;
 // Independent exact-source contact measurements validate the same immutable hand and serve fit.
 export const CASUAL_CITIZEN_TT_FIT=BROADBUILD_TT_FIT;
 const SLUG = 'tabletennisroyal', ROLE = 'sport-local-player';
-const PROFILES = Object.freeze([
- Object.freeze({id:DETAILED_TT_ID,sha256:DETAILED_TT_SHA,bytes:7753584,url:'/assets/tirana-streets/population/neutral-detail-athletic-ac27945a.glb',fit:DETAILED_TT_FIT}),
- Object.freeze({id:CASUAL_WOMAN_TT_ID,sha256:CASUAL_WOMAN_TT_SHA,bytes:8044904,url:'/assets/tirana-streets/population/neutral-detail-female-7540d6ed.glb',fit:CASUAL_WOMAN_TT_FIT}),
- Object.freeze({id:BROADBUILD_TT_ID,sha256:BROADBUILD_TT_SHA,bytes:7567576,url:'/assets/tirana-streets/population/neutral-detail-broadbuild-195a4aac.glb',fit:BROADBUILD_TT_FIT}),
- Object.freeze({id:CASUAL_CITIZEN_TT_ID,sha256:CASUAL_CITIZEN_TT_SHA,bytes:7974196,url:'/assets/tirana-streets/population/neutral-detail-male-ab894360.glb',fit:CASUAL_CITIZEN_TT_FIT})
-]);
+// Body-space wrist target and torso setback while holding the serve ball.
+// The simulated ball and both players' match positions remain unchanged.
+const pose = (fit, reach, setback = .075, lateral = .1) => ({
+  fit, serve: Object.freeze({ reach, setback, lateral })
+});
+const palm = BROADBUILD_TT_FIT;
+const PROFILES = racketProfiles(SLUG, {
+  athletic: pose(DETAILED_TT_FIT, .181, .075, .106),
+  female: pose(CASUAL_WOMAN_TT_FIT, .17),
+  broadbuild: pose(palm, .181, .075, .106),
+  male: pose(CASUAL_CITIZEN_TT_FIT, .181, .075, .106),
+  formal: pose(gripFit(palm, .02175), .175, .09),
+  olderformal: pose(gripFit(palm, .02, 0, {
+    Thumb: [.01], Index: [-.02], Middle: [-.02], Ring: [-.02], Pinky: [-.02]
+  }), .17, .09),
+  workwear: pose(gripFit(palm, .02075, 0, {
+    Index: [-.01], Middle: [-.01], Ring: [-.01], Pinky: [-.01]
+  }), .175),
+  darkbob: pose(gripFit(palm, .01975, 0, {
+    Thumb: [.01, -.06], Index: [-.02, .02], Middle: [.01, -.02], Ring: [.02], Pinky: [-.01]
+  }), .17),
+  elegantcurls: pose(gripFit(palm, .01925, .005, {
+    Thumb: [-.01], Middle: [.01, -.02], Ring: [.01], Pinky: [-.02]
+  }), .175),
+  olderjacket: pose(gripFit(palm, .02025, 0, {
+    Index: [-.04], Middle: [-.04], Ring: [-.04], Pinky: [-.04]
+  }), .16, .09),
+  longhair: pose(gripFit(palm, .02, -.005, { Middle: [-.01], Ring: [.02] }), .175),
+  sportbob: pose(CASUAL_WOMAN_TT_FIT, .17),
+  workwearcurls: pose(gripFit(palm, .021, .01, { Index: [.02], Middle: [.01], Ring: [.01] }), .181, .075, .106),
+  burgundy: pose(gripFit(palm, .0215, 0, {
+    Index: [-.02], Middle: [-.02], Ring: [-.02], Pinky: [-.02]
+  }), .17, .09),
+  elegantbob: pose(gripFit(palm, .02025, -.005, { Thumb: [-.03], Ring: [.02] }), .175)
+});
 export function isDetailedTTId(id) {return PROFILES.some(p=>p.id===id);}
 const matches=(c,p)=>c?.id===p.id&&c.sha256===p.sha256&&c.bytes===p.bytes&&c.url===p.url;
 export function detailedTTProfile(id=DETAILED_TT_ID) {
- const p=PROFILES.find(p=>p.id===id);if(!p)return;
- const c=listArenaCharacters(SLUG,ROLE).find(c=>matches(c,p));
- return c?{...p,name:c.name}:undefined;
+  return PROFILES.find(profile => profile.id === id);
 }
 export function detailedLocalAppearance(id=DETAILED_TT_ID) {
  const c=detailedTTProfile(id);

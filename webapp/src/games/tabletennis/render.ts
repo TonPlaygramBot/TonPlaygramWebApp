@@ -6,7 +6,7 @@ import { SoftwareRenderer } from './software';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { loadCharacter } from './assetLoader';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { DETAILED_TT_ID, CASUAL_WOMAN_TT_ID, BROADBUILD_TT_ID, CASUAL_CITIZEN_TT_ID, isDetailedTTId, correctCasualWomanDepth, detailedTTProfile, createDetailedLocalLoader, dataSaverEnabled } from './detailedLocalActor.mjs';
+import { CASUAL_WOMAN_TT_ID, isDetailedTTId, correctCasualWomanDepth, detailedTTProfile, createDetailedLocalLoader, dataSaverEnabled } from './detailedLocalActor.mjs';
 import { buildArena, FRONT_ROW_RADIUS } from './arena';
 import { buildCompetitionTable } from './competitionTable';
 import { createTableBallPresentation, updateTableBallShadow } from './ballPresentation.mjs';
@@ -393,16 +393,15 @@ export class TableTennisRenderer {
       a.root.updateWorldMatrix(true, true);
       // The held-ball IK is computed in body space, so the same measured
       // palm offset applies on either side of the table.
-      const opponentServeFit=id===DETAILED_TT_ID||id===BROADBUILD_TT_ID||id===CASUAL_CITIZEN_TT_ID;
-      const rig = bindHuman(model, true, profile.fit, id === CASUAL_WOMAN_TT_ID, opponentServeFit);
-      if (!rig.right || !rig.left || !rig.grip || !rig.stance || !rig.detailedSoles || ((id === CASUAL_WOMAN_TT_ID || opponentServeFit) && !rig.femaleFreeArm)) throw Error('Detailed player pose not available');
+      const rig = bindHuman(model, profile);
+      if (!rig.right || !rig.left || !rig.grip || !rig.stance || !rig.detailedSoles || !rig.freeArm) throw Error('Detailed player pose not available');
       model.traverse(o => {
         const mesh = o as THREE.Mesh;
         if (!mesh.isMesh) return;
         mesh.castShadow = true; mesh.receiveShadow = true;
         mesh.frustumCulled = false; mesh.renderOrder = 1;
         const full = mesh.geometry;
-        const indices = (mesh as THREE.SkinnedMesh).isSkinnedMesh ? firstPersonArmIndices(mesh as THREE.SkinnedMesh) : [];
+        const indices = (mesh as THREE.SkinnedMesh).isSkinnedMesh ? firstPersonArmIndices(mesh as THREE.SkinnedMesh, true) : [];
         const arms = indices.length ? full.clone() : null;
         if (arms) {arms.setIndex(indices); arms.clearGroups();}
         parts.push({mesh, full, arms});

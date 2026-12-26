@@ -1,10 +1,10 @@
-import { createArenaCivilianReservation, listArenaCharacters } from '../../config/arenaCivilianCharacters.mjs';
+import { createArenaCivilianReservation } from '../../config/arenaCivilianCharacters.mjs';
+import { RACKET_SHA, gripFit, racketProfiles } from './racketProfiles.mjs';
 
 export const DETAILED_TENNIS_ID = 'neutral-detail-athletic-v1';
-export const DETAILED_TENNIS_SHA = 'ac27945aef775747e676f5be47ccfac0c24298be88e58d91e1e8b6e692c445b6';
-export const DETAILED_TENNIS_FIT = Object.freeze({"along":0.9008110632374883,"inward":0.014165857654064895,"shaft":-0.037982474477030334,"finger":0.2008634771686047,"thumb":0.7599022296257318});
+export const DETAILED_TENNIS_SHA = RACKET_SHA.athletic;
 export const BROADBUILD_TENNIS_ID='neutral-detail-broadbuild-v1';
-export const BROADBUILD_TENNIS_SHA='195a4aac10ec159a8ecda7bb7855ae86f27ebcdc5de087e32c80e084dcb2dcf4';
+export const BROADBUILD_TENNIS_SHA=RACKET_SHA.broadbuild;
 // Exact Broadbuild pose validated against its SHA and measured grip geometry.
 // Precomputed per-digit closure, never a runtime solver or a default Turi edit.
 export const BROADBUILD_TENNIS_FIT=Object.freeze({
@@ -18,9 +18,9 @@ export const BROADBUILD_TENNIS_FIT=Object.freeze({
     Pinky: Object.freeze([0, 0.4178307767786086, 0.4751561602618173, -0.065]),
   })
 });
-// Casual Woman alone has a separately validated exact grip and held-ball clearance.
+// The Casual Woman grip provides a base for narrower hands.
 export const CASUAL_WOMAN_TENNIS_ID='neutral-detail-female-v1';
-export const CASUAL_WOMAN_TENNIS_SHA='7540d6edaeeaab70f3e263db8f7503d3c9a91a4001cf8782a0155567013d0a8a';
+export const CASUAL_WOMAN_TENNIS_SHA=RACKET_SHA.female;
 export const CASUAL_WOMAN_TENNIS_FIT=Object.freeze({
   along:0.9008110632374883,inward:0.014165857654064895,shaft:-0.037982474477030334,
   finger:0.2008634771686047,thumb:0.7599022296257318,
@@ -35,21 +35,46 @@ export const CASUAL_WOMAN_TENNIS_FIT=Object.freeze({
 // Exact Casual Citizen grip: preserve the measured Broadbuild wrist and four
 // finger profiles, with a separately validated small thumb closure.
 export const CASUAL_CITIZEN_TENNIS_ID='neutral-detail-male-v1';
-export const CASUAL_CITIZEN_TENNIS_SHA='ab894360132bf7eccfec4b2471242a8080cf91b14e0ec1bbcdbe542751061dc0';
+export const CASUAL_CITIZEN_TENNIS_SHA=RACKET_SHA.male;
 export const CASUAL_CITIZEN_TENNIS_FIT=Object.freeze({...BROADBUILD_TENNIS_FIT,digits:Object.freeze({...BROADBUILD_TENNIS_FIT.digits,Thumb:Object.freeze([0.5293245786428451,0.09584973769728095,0.10174451894126833,0.3082456450728307])})});
+// The uniform curl left three fingertips open on the Athletic model.
+export const DETAILED_TENNIS_FIT = gripFit(CASUAL_CITIZEN_TENNIS_FIT, .01125);
 const SLUG = 'tennisroyal', ROLE = 'sport-local-player';
-const PROFILES=Object.freeze([
-  Object.freeze({id:DETAILED_TENNIS_ID,sha256:DETAILED_TENNIS_SHA,bytes:7753584,url:'/assets/tirana-streets/population/neutral-detail-athletic-ac27945a.glb',fit:DETAILED_TENNIS_FIT}),
-  Object.freeze({id:BROADBUILD_TENNIS_ID,sha256:BROADBUILD_TENNIS_SHA,bytes:7567576,url:'/assets/tirana-streets/population/neutral-detail-broadbuild-195a4aac.glb',fit:BROADBUILD_TENNIS_FIT}),
-  Object.freeze({id:CASUAL_WOMAN_TENNIS_ID,sha256:CASUAL_WOMAN_TENNIS_SHA,bytes:8044904,url:'/assets/tirana-streets/population/neutral-detail-female-7540d6ed.glb',fit:CASUAL_WOMAN_TENNIS_FIT}),
-  Object.freeze({id:CASUAL_CITIZEN_TENNIS_ID,sha256:CASUAL_CITIZEN_TENNIS_SHA,bytes:7974196,url:'/assets/tirana-streets/population/neutral-detail-male-ab894360.glb',fit:CASUAL_CITIZEN_TENNIS_FIT})
-]);
+const slim = CASUAL_WOMAN_TENNIS_FIT;
+const PROFILES = racketProfiles(SLUG, {
+  athletic: { fit: DETAILED_TENNIS_FIT },
+  broadbuild: { fit: BROADBUILD_TENNIS_FIT },
+  female: { fit: CASUAL_WOMAN_TENNIS_FIT, clearance: .0475 },
+  male: { fit: CASUAL_CITIZEN_TENNIS_FIT },
+  formal: { fit: gripFit(CASUAL_CITIZEN_TENNIS_FIT, .013, -.01) },
+  olderformal: {
+    fit: gripFit(slim, .0135, -.005, {
+      Thumb: [.01], Index: [.01, .01], Middle: [.02], Ring: [.01], Pinky: [0, -.01]
+    }), clearance: .047
+  },
+  workwear: { fit: gripFit(slim, .01525) },
+  darkbob: { fit: gripFit(slim, .01325, 0, { Thumb: [.01] }), clearance: .047 },
+  elegantcurls: { fit: gripFit(slim, .01325), clearance: .047 },
+  olderjacket: {
+    fit: Object.freeze({
+      ...gripFit(slim, .0135, -.005, {
+        Thumb: [.01], Middle: [-.01], Ring: [-.01], Pinky: [0, -.04]
+      }),
+      servePalmAdvance: .02
+    }),
+    clearance: .047
+  },
+  longhair: { fit: gripFit(slim, .0145) },
+  sportbob: { fit: gripFit(slim, .01375), clearance: .047 },
+  workwearcurls: {
+    fit: gripFit(slim, .01475, .005, { Index: [0, .03], Middle: [.04, .01], Ring: [.01] })
+  },
+  burgundy: { fit: gripFit(slim, .016) },
+  elegantbob: { fit: gripFit(slim, .015) }
+});
 const matches=(c,p)=>c?.id===p.id&&c.sha256===p.sha256&&c.bytes===p.bytes&&c.url===p.url;
 export function detailedTennisProfile(id=DETAILED_TENNIS_ID) {
-  const p=PROFILES.find(profile=>profile.id===id);
-  if(!p)return;
-  const c=listArenaCharacters(SLUG,ROLE).find(c=>matches(c,p));
-  return c?{...p,name:c.name}:undefined;
+  return PROFILES.find(profile => profile.id === id);
 }
 export function detailedTennisAppearance() {
   const p=detailedTennisProfile();
@@ -59,7 +84,7 @@ export function detailedTennisAppearances() {
   return detailedTennisOpponentAppearances();
 }
 export function detailedTennisOpponentAppearances() {
-  return PROFILES.map(p=>detailedTennisProfile(p.id)).filter(Boolean).map(p=>({id:p.id,name:p.name}));
+  return PROFILES.map(({ id, name }) => ({ id, name }));
 }
 export function dataSaverEnabled() {
   return typeof navigator !== 'undefined' && navigator.connection?.saveData === true;

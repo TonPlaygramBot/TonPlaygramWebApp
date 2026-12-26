@@ -15,6 +15,7 @@ type Rig = {
   verifiedSemantic?: boolean;
   soles?: Record<'l'|'r', Array<{mesh:THREE.SkinnedMesh,index:number}>>;
   grip?: ReturnType<typeof bindRacketGrip>;
+  servePalmAdvance?: number;
   servePalm?: { center: THREE.Vector3; normal: THREE.Vector3 };
   boots?: Record<'l'|'r', BootProfile>;
   contact?: { at:number; wing:number; height:number; spin:number; serve:boolean; across:number; ahead:number };
@@ -50,7 +51,7 @@ function authoredBootProfiles(model: THREE.Group, bones: Map<string, THREE.Bone>
 }
 
 /** Bind Mixamo names to the existing court IK without renaming the source rig. */
-export function bindTuriAthlete(model: THREE.Group, fit?: RacketGripFit, mapped?:{bone(semantic:string):THREE.Bone|undefined}): Rig {
+export function bindTuriAthlete(model: THREE.Group, fit?: RacketGripFit & { servePalmAdvance?: number }, mapped?:{bone(semantic:string):THREE.Bone|undefined}): Rig {
   const bounds = new THREE.Box3().setFromObject(model);
   const scale = 1.75 / (bounds.max.y - bounds.min.y);
   model.scale.multiplyScalar(scale);
@@ -126,6 +127,7 @@ export function bindTuriAthlete(model: THREE.Group, fit?: RacketGripFit, mapped?
   return {
     model, bones, rest, floorY: model.position.y, authored: true, detail: !!fit, verifiedSemantic, soles,
     boots: authoredBootProfiles(model,bones),
+    servePalmAdvance: fit?.servePalmAdvance,
     grip: bindRacketGrip(bones.get('hand_r'), .022, fit)
   };
 }
@@ -404,7 +406,12 @@ function servePalmPose(rig: Rig, weight: number) {
   const worldQ = elbow.getWorldQuaternion(new THREE.Quaternion());
   elbow.quaternion.copy(elbow.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(roll.multiply(worldQ)));
   elbow.updateWorldMatrix(false,true);
-  rig.servePalm = {center:palmCenter(), normal:palmNormal()};
+  const center = palmCenter();
+  // A long cuff needs the held ball farther along the palm toward the fingers.
+  if (rig.servePalmAdvance) {
+    center.addScaledVector(center.clone().sub(origin).normalize(), rig.servePalmAdvance);
+  }
+  rig.servePalm = {center, normal:palmNormal()};
 }
 
 /** Racket preparation and ball follow the same release from the left hand. */
