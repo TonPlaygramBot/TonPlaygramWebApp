@@ -1,3 +1,4 @@
+import { loadLocalRivals } from '../shared/localRivals.mjs';
 import {fitBrakeLamps, type StopSignal} from './KartBrakeLamps';
 import { makeCupTrack } from './tiranaCupTracks.mjs';
 import { CUP_STAGES, CUP_GRID, CUP_NAMES, cupGrid, type Round } from './tiranaCup.mjs';
@@ -323,6 +324,7 @@ export class KartRenderer {
   private environment?: T.WebGLRenderTarget;
   private raceSky?: RaceSky;
   private visuals = new Map<string, T.Group>();
+  private raceGuest?: ReturnType<typeof loadLocalRivals>;
   private track = makeTrack();
   private racers: Racer[] = [];
   private state = 'garage';
@@ -933,6 +935,8 @@ export class KartRenderer {
       this.release(v, false);
     }
     this.visuals.clear();
+    this.raceGuest?.dispose();
+    this.raceGuest = undefined;
     this.scenery?.dispose();
     this.scenery = null;
     this.itemEffects?.dispose();this.itemEffects=null;
@@ -1115,6 +1119,49 @@ export class KartRenderer {
       this.world.add(v);
       this.visuals.set(r.id, v);
     }
+    // Upgrade just the closest grid rival. Keep the standard helmet driver
+    // until the selected skin is proven and fitted on this very grid.
+    if (this.network || this.quality === 'performance' || this.presentation?.battery) return;
+    const player = this.racers.find(r => r.id === this.me);
+    if (!player) return;
+    const rival = this.racers.filter(r => r.id !== this.me).sort((a,b) =>
+      Math.hypot(a.x-player.x,a.z-player.z) - Math.hypot(b.x-player.x,b.z-player.z))[0];
+    if (!rival) return;
+    const gridKart = this.visuals.get(rival.id);
+    if (!gridKart || !(this.rigs.get(gridKart)?.driver instanceof KartDriver)) return;
+    const guest = this.raceGuest = loadLocalRivals('kartroyale', [rival.id]);
+    if (!guest) return;
+    void guest.ready.then(() => {
+      if (this.disposed || this.raceGuest !== guest || this.network ||
+          this.quality === 'performance' || this.presentation.battery) {
+        guest.dispose();
+        return;
+      }
+      const next = guest.take(rival.id);
+      const visual = this.visuals.get(rival.id);
+      const rig = visual && this.rigs.get(visual);
+      if (!next || !visual || !rig || !(rig.driver instanceof KartDriver)) {
+        guest.dispose();
+        return;
+      }
+      const previous = rig.driver.root;
+      const driver = new TuriKartDriver(next.root, rival.color, visual.userData.kartId === 'oopi');
+      // Pose before changing the live column. A bad skin leaves the grid
+      // driver and steering assembly exactly as the local race created them.
+      try {
+        driver.update(rival, this.motionTime, false, this.reducedMotion);
+        driver.mount(rig.body, rig.steeringWheel);
+      } catch (error) {
+        driver.root.removeFromParent();
+        this.release(driver.root, false);
+        throw error;
+      }
+      rig.driver = driver;
+      previous.removeFromParent();
+      this.release(previous, false);
+    }).catch(() => {
+      guest.dispose();
+    });
   }
   startLocal(id: string, _difficulty: string, freeRoam=false, timeTrial=false, careerLoadout?: {driver?:string;ammo?:string;shield?:string}, captainDuel=false, battleCareerMission?: Result['battleCareerMission'], nightBoulevard=false) {
     this.streetDriver = careerLoadout?.driver === "helmet";
@@ -2227,6 +2274,7 @@ export class KartRenderer {
     if (!this.world.parent) this.release(this.world,true);
     if (!this.garage.parent) this.release(this.garage,true);
     this.release(this.scene, true);
+    this.raceGuest?.dispose();
     this.releaseTuriSurface?.();
     this.driverModels.forEach((model) => this.release(model, true));
     this.cockpitModels.forEach((model) => this.release(model, true));
