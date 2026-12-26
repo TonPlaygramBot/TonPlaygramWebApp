@@ -15,6 +15,47 @@ function worldQuaternion(bone: THREE.Bone, rotation: THREE.Quaternion) {
   bone.updateMatrixWorld(true);
 }
 
+// Transfer only axial twist upstream. The child lies on the twist axis,
+// so its world position and orientation (including all digits) stay fixed.
+// Reuse scratch storage in the iterative bridge fit.
+const rollAxis = new THREE.Vector3();
+const rollDelta = new THREE.Quaternion();
+const rollParent = new THREE.Quaternion();
+
+function transferTwist(rig: HumanRig, parent: THREE.Bone, child: THREE.Bone, share: boolean) {
+  const rest = rig.restQuats.get(child);
+  if (!rest || child.parent !== parent || child.position.lengthSq() < 1e-10) return;
+  const axis = rollAxis.copy(child.position).normalize();
+  const delta = rollDelta.copy(child.quaternion).multiply(rollParent.copy(rest).invert()).normalize();
+  const dot = axis.x * delta.x + axis.y * delta.y + axis.z * delta.z;
+  const neutral = rig.restQuats.get(parent);
+  if (share && neutral) {
+    // Split roll between shoulder and elbow by maximising the sum of
+    // squared quaternion dots with their bind rotations.
+    const up = rollParent.copy(neutral).invert().multiply(parent.quaternion).normalize();
+    const projection = axis.x * up.x + axis.y * up.y + axis.z * up.z;
+    const sin = 2 * (delta.w * dot - up.w * projection);
+    const cos = delta.w ** 2 - dot ** 2 + up.w ** 2 - projection ** 2;
+    if (sin * sin + cos * cos < 1e-10) return;
+    delta.setFromAxisAngle(axis, Math.atan2(sin, cos));
+  } else {
+    if (dot * dot + delta.w * delta.w < 1e-8) return;
+    delta.set(axis.x * dot, axis.y * dot, axis.z * dot, delta.w).normalize();
+  }
+  parent.quaternion.multiply(delta).normalize();
+  child.quaternion.premultiply(delta.invert()).normalize();
+}
+
+export function relaxArmRoll(rig: HumanRig, upper: THREE.Bone, lower: THREE.Bone, hand: THREE.Bone) {
+  transferTwist(rig, lower, hand, false);
+  transferTwist(rig, upper, lower, true);
+}
+
+export function bankShootingShoulder(chest: THREE.Bone, forward: THREE.Vector3, angle: number) {
+  const bank = new THREE.Quaternion().setFromAxisAngle(forward, -angle);
+  worldQuaternion(chest, bank.multiply(chest.getWorldQuaternion(new THREE.Quaternion())));
+}
+
 function aimBone(bone: THREE.Bone, child: THREE.Bone, target: THREE.Vector3) {
   const origin = point(bone);
   const from = point(child).sub(origin).normalize();
@@ -188,6 +229,10 @@ export function refinePoolRoyalBridge(human: HumanRig, bridgeTarget: THREE.Vecto
     aimBone(b.spine!, b.head!, headTarget);
     worldQuaternion(b.head!, headRotation);
   }
+  if (shoulderLift) {
+    bankShootingShoulder(b.chest!, forward, .5);
+    worldQuaternion(b.head!, headRotation);
+  }
   torsoBones.forEach((bone, i) => bone.quaternion.slerpQuaternions(torsoBefore[i], bone.quaternion.clone(), weight).normalize());
   human.modelRoot.updateMatrixWorld(true);
   const side = new THREE.Vector3(forward.z, 0, -forward.x).normalize();
@@ -222,10 +267,14 @@ export function refinePoolRoyalBridge(human: HumanRig, bridgeTarget: THREE.Vecto
     // its real length instead of stretching it or hovering above the cloth.
     wrist.addScaledVector(forward, Math.sqrt(reach * reach - perpendicularSq) - along);
   }
-  const pole = side.clone().addScaledVector(UP, 0.16).addScaledVector(forward, -0.3).normalize();
+  // A raised shooting shoulder frees the bridge elbow to trail the palm.
+  const pole = shoulderLift
+    ? forward.clone().negate().addScaledVector(UP, .15).addScaledVector(side, .1).normalize()
+    : side.clone().addScaledVector(UP, .16).addScaledVector(forward, -.3).normalize();
   const place = () => {
     solveArm(b.leftUpperArm!, b.leftLowerArm!, b.leftHand!, wrist, pole);
     worldQuaternion(b.leftHand!, rotation);
+    if (shoulderLift) relaxArmRoll(human, b.leftUpperArm!, b.leftLowerArm!, b.leftHand!);
   };
   place(); bridgeFingers(human, channel, style, Boolean(cue));
   // Lift/lower the wrist until the skinned finger pads meet the cloth; the

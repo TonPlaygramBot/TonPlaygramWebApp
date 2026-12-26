@@ -734,7 +734,8 @@ test('Domino · only the actual end plates, not their outlines, can commit a mov
 
 test('Domino · a physical tile outranks adjacent touch padding in upright and flat views', () => {
   const { makeDomino, pick } = new Function('THREE', 'RoundedBoxGeometry', `
-    const DOMINO_WORLD_SCALE = 1, DOMINO_BODY_SEGMENTS = 2;
+    const DOMINO_WORLD_SCALE = 1;
+    ${domino.match(/const (?:DOMINO_BODY_SEGMENTS|SHARED_DOMINO_BODY_GEOMETRY) = [^;]+;/g).join('\n')}
     const porcelainMat = new THREE.MeshStandardMaterial(), accentMat = porcelainMat, dominoStyleProfile = {};
     ${['isValidTile', 'canonTile', 'roundedRectAbs', 'addAccentPerimeter', 'makeDomino', 'findPickRoot', 'pickDominoTarget']
       .map(name => source(domino, name)).join('\n')}

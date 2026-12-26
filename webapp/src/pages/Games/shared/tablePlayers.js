@@ -411,6 +411,9 @@ function poseActor(entry, tile) {
       braceGrip.wristRoll = T.MathUtils.lerp(braceGrip.wristRoll, edgeRoll, supportWeight);
     }
     braceGrip.opposition = edgeGrip ? (tile ? .82 : .96) * supportWeight : 0;
+    // As the rack slides outward the support forearm turns with it. Roll
+    // around the measured pad axis instead of bending the wrist sideways.
+    if (edgeGrip && tile) braceGrip.wristRoll -= .83 * step(Math.abs(support.x), .04, .22);
     braceHand(rest.add(support), braceAxis, braceGrip.support, braceGrip, edgeGrip);
     rest.set(leftHanded ? span : -rightSpan, height, leftHanded ? leftSlot : slot);
     point.copy(rest);
@@ -580,7 +583,12 @@ function poseActor(entry, tile) {
       const clear = step(phase, .56, .78) * (1 - step(phase, .9, 1));
       point.x -= sign * (tile ? .104 : .153) * (leave + clear) * (knock ? 1 - knockWeight : 1);
     }
-    activeHand(point, dir, curl, pinch, surface, palmRest * restWeight);
+    // Release the rack's pickup roll as the elbow extends, before the
+    // surface solver aligns the thumb and index on the moving piece.
+    const carryRoll = play && surface && !entry.isLocal && !still
+      ? (tile ? .8 : .38) * step(phase, .16, .34) * (1 - step(phase, release - .02, .61))
+      : 0;
+    activeHand(point, dir, curl, pinch, surface, palmRest * restWeight + carryRoll);
     if (phase >= 1) entry.action = null;
   };
 }

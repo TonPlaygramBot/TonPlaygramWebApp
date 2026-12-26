@@ -305,3 +305,26 @@ test('live route callbacks keep the shooter on the anchored stroke and respect t
     assert.equal(frame, null);
   }
 });
+
+test('portrait Snooker keeps the white clear of the raised elbow while the shaft leads the camera', () => {
+  // Captured at first address. Positions relative to the white in ball radii.
+  const ball = new THREE.Vector3();
+  const camera = new THREE.PerspectiveCamera(66, 390 / 844, .04, 4000);
+  camera.position.set(0, 30.76, -62.37);
+  camera.lookAt(camera.position.clone().add(new THREE.Vector3(0, -.50622, .862404)));
+  camera.updateMatrixWorld(true);
+  const lens = new THREE.PerspectiveCamera();
+  const eye = new THREE.Vector3(13.65, 14.86, -13.6);
+  const elbow = new THREE.Vector3(1.992, 17.72, -36.552);
+  const butt = new THREE.Vector3(4.385, 1.589, -40.137);
+  const ray = c => new THREE.Ray(c.position.clone(), ball.clone().sub(c.position).normalize());
+  assert.ok(ray(camera).distanceToPoint(elbow) < 2.1);
+  const pixel = ball.clone().project(camera);
+  assert.equal(clearPoolSightline(camera, lens, ball, eye, butt, 1, elbow), lens);
+  assert.ok(ray(lens).distanceToPoint(elbow) > 4);
+  const held = ball.clone().project(lens);
+  assert.ok(Math.hypot(held.x - pixel.x, held.y - pixel.y) < 1e-6);
+  assert.equal(clearPoolSightline(camera, lens, ball, eye, butt, 1), null);
+  assert.equal(clearPoolSightline(camera, lens, ball, eye, butt, 1, elbow.clone().setX(9)), null);
+  assert.equal(clearPoolSightline(camera, lens, ball, eye, butt.clone().setX(8), 1, elbow), null);
+});

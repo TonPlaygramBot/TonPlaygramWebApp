@@ -39,12 +39,17 @@ export function clearPoolSightline(source: THREE.PerspectiveCamera, lens: THREE.
   const along = (p: THREE.Vector3) => ((p.x - ball.x) * dx + (p.z - ball.z) * dz) / distance;
   const across = (p: THREE.Vector3) => Math.abs((p.x - ball.x) * dz - (p.z - ball.z) * dx) / distance;
   const shaft = along(rear);
-  if (shaft < 6 * radius || across(rear) > 3 * radius || distance > 2.2 * shaft) return null;
+  const offset = across(rear) / radius;
+  // During the first aim and quick turns the cue can lead the camera.
+  // Outside the normal shaft corridor only the actual elbow may lift
+  // the view. Fade that protection out before an oblique user view.
+  const aligned = offset <= 3;
+  if (shaft < 6 * radius || distance > 2.2 * shaft || (!aligned && (!elbow || offset >= 7))) return null;
   const head = along(eye), height = source.position.y - ball.y;
   const clearance = (p: THREE.Vector3, depth: number, margin: number) =>
     (p.y - ball.y + margin) * distance / depth + .22 * Math.max(0, distance - depth);
-  let required = clearance(rear, shaft, 2.5 * radius);
-  if (head > 6 * radius && head < distance + 4 * radius && across(eye) < 5 * radius) {
+  let required = aligned ? clearance(rear, shaft, 2.5 * radius) : height;
+  if (aligned && head > 6 * radius && head < distance + 4 * radius && across(eye) < 5 * radius) {
     required = Math.max(required, clearance(eye, head, 5 * radius));
   }
   // On a steep break the head sits off-axis but the shooting elbow can
@@ -52,7 +57,10 @@ export function clearPoolSightline(source: THREE.PerspectiveCamera, lens: THREE.
   // a fixed eye margin would lift even an unobstructed side-on view.
   if (elbow) {
     const depth = along(elbow);
-    const proximity = THREE.MathUtils.smoothstep(across(elbow) / radius, 2.5, 4);
+    const proximity = Math.max(
+      THREE.MathUtils.smoothstep(across(elbow) / radius, 2.5, 4),
+      THREE.MathUtils.smoothstep(offset, 5, 7)
+    );
     if (depth > 6 * radius && depth < distance + 4 * radius && proximity < 1) {
       const arm = clearance(elbow, depth, 4 * radius);
       required = THREE.MathUtils.lerp(Math.max(required, arm), required, proximity);

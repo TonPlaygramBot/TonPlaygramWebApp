@@ -119,7 +119,7 @@ function disposeResources(root: THREE.Object3D) {
   textures.forEach(texture => texture.dispose());
 }
 
-export function choosePoolRoyalStance(ball: THREE.Vector3, forward: THREE.Vector3, tableW: number, tableL: number, nearRail = false) {
+export function choosePoolRoyalStance(ball: THREE.Vector3, forward: THREE.Vector3, tableW: number, tableL: number, nearRail = false, minimum = CFG.desiredShootDistance) {
   // Keep the hips outside the walking perimeter AND leave room for the full
   // forward lean. The rail margin alone lets the eyes pass the cue ball when
   // addressing a shot near the cushion, even though the feet are outside it.
@@ -129,7 +129,7 @@ export function choosePoolRoyalStance(ball: THREE.Vector3, forward: THREE.Vector
   const z = Math.abs(forward.z) > 1e-6
     ? (tableL / 2 + margin + Math.sign(forward.z) * ball.z) / Math.abs(forward.z) : Infinity;
   const distance = Math.min(x, z);
-  return ball.clone().addScaledVector(forward, -Math.max(distance, CFG.desiredShootDistance)).setY(0);
+  return ball.clone().addScaledVector(forward, -Math.max(distance, minimum)).setY(0);
 }
 
 /**
@@ -381,7 +381,8 @@ export class PoolRoyalHumanPlayers {
         ? cueBall.clone().addScaledVector(new THREE.Vector3(aim.z, 0, -aim.x), .215 * CFG.humanScale)
         : cueBall;
       const rootTarget = active
-        ? choosePoolRoyalStance(stanceBall, aim, tableW, tableL, Boolean(this.options.realisticMovement))
+        ? choosePoolRoyalStance(stanceBall, aim, tableW, tableL, Boolean(this.options.realisticMovement),
+          this.options.liveEquipment === 'snooker' ? .98 * CFG.humanScale : CFG.desiredShootDistance)
         : new THREE.Vector3(
           (player.seat === 'A' ? -1 : 1) * (tableW / 2 + CFG.edgeMargin * 2),
           0, (player.seat === 'A' ? 1 : -1) * tableL * 0.36
@@ -568,7 +569,11 @@ export class PoolRoyalHumanPlayers {
         // the rail. Otherwise the wrist folds up against the shoulder.
         const lift = this.options.liveEquipment === 'pool'
           ? THREE.MathUtils.smoothstep(slope, .07, .22) : 0;
-        const hold = end.addScaledVector(axis, Math.min(length * .26, (.3 - .08 * lift) * CFG.humanScale));
+        // The unextended Snooker shaft ends closer to the ball. Gripping
+        // too far up this handle forces the forearm back onto the biceps.
+        const shortHandle = this.options.liveEquipment === 'snooker' && !support?.extensionRear;
+        const inset = shortHandle ? .14 : .3 - .08 * lift;
+        const hold = end.addScaledVector(axis, Math.min(length * .26, inset * CFG.humanScale));
         // Same rear cylinder radius as createPoolRoyalCue, scaled to
         // the host ball. The tip radius is smaller than the handle.
         const shaftRadius = (frame.cueBall.y - this.options.clothY) * (.025 / .0525) / this.referenceScale;

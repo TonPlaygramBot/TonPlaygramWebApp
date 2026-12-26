@@ -3,12 +3,17 @@ import { webcrypto } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Box3, Group, Texture, Vector3 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { TURI_CHARACTER } from '../../config/playerCharacter.js';
+import { createSeatedHumanModelLibrary } from '../chess/seatedHumanModel.js';
 import { tipPosition } from '../chess/anatomicalHand.ts';
 import { listArenaCharacters } from '../../config/arenaCivilianCharacters.mjs';
 import { allowFourOpponentDetail } from '../../utils/fourGraphicsPreference.mjs';
 import { createFourOpponent } from './detailedOpponent.mjs';
 import {
   advanceHumanPlacement,
+  createFourInRowHuman,
+  disposeFourInRowHuman,
+  playerEyePosition,
   scheduleFourSeat,
   reserveCapacity,
   reservePosition,
@@ -112,6 +117,8 @@ async function exerciseSeat(id) {
   const feet = [actor.rig.leftFoot, actor.rig.rightFoot];
   const planted = feet.map((foot) => foot.getWorldPosition(new Vector3()));
   let worst = 0, worstTips = 0, drift = 0;
+  const tracked = [actor.rig.rightForeArm, actor.rig.rightHand, actor.rig.head];
+  let worstTransition = 0, worstStep = 0;
   let firstGrip;
   for (const [rows, cols] of [
     [6, 7],
@@ -146,8 +153,20 @@ async function exerciseSeat(id) {
       };
       let landed = 0,
         finished = false;
-      for (let frame = 0; frame < 70; frame++) {
-        const outcome = advanceHumanPlacement(action, 1 / 30);
+      const hz = rows === 6 ? 30 : 60;
+      const previous = tracked.map(bone => bone.getWorldPosition(new Vector3()));
+      const position = new Vector3();
+      for (let frame = 0; frame < hz * 3; frame++) {
+        const outcome = advanceHumanPlacement(action, 1 / hz);
+        tracked.forEach((bone, i) => {
+          bone.getWorldPosition(position);
+          const step = previous[i].distanceTo(position);
+          // A different static solve on the first or last frame used to
+          // displace the elbow by almost a third of the table radius.
+          if (!frame || outcome.finished) worstTransition = Math.max(worstTransition, step);
+          worstStep = Math.max(worstStep, step * hz / 60);
+          previous[i].copy(position);
+        });
         landed += Number(outcome.landed);
         if (outcome.finished) {
           finished = true;
@@ -179,7 +198,9 @@ async function exerciseSeat(id) {
       mesh.removeFromParent();
     }
   }
-  console.log({ id, floor, worstGripErrorInRadii: worst, worstTips, maxFootDrift: drift });
+  console.log({ id, floor, worstGripErrorInRadii: worst, worstTips, maxFootDrift: drift, worstTransition, worstStep });
+  expect(worstTransition).toBeLessThan(radius * 0.035);
+  expect(worstStep).toBeLessThan(radius * 0.105);
   expect(worstTips).toBeLessThan(0.05);
   expect(worst).toBeLessThan(0.05);
   expect(drift).toBeLessThan(0.001);
@@ -229,3 +250,49 @@ it('retains both pending seat installs through withdrawal in either download ord
     expect(pending.current).toBeNull();
   }
 });
+
+it('keeps Turi gripping his chip across a resize and reuses the finger fit on the next turn', async () => {
+  const parser = new GLTFLoader();
+  parser.register(() => ({ name: 'TEXTURES', loadTexture: async () => new Texture({ width: 512, height: 512 }) }));
+  const library = createSeatedHumanModelLibrary({
+    targetHeight: radius * 2.4,
+    visualScaleMultiplier: 1,
+    createLoader: () => ({
+      setCrossOrigin() {},
+      loadAsync: async path => parser.parseAsync(await (await fetcher(path)).arrayBuffer(), '')
+    })
+  });
+  const template = await library.loadSeatedHumanTemplate(TURI_CHARACTER, null, 2);
+  const actor = createFourInRowHuman(template, 'player', radius, tableY);
+  expect(actor.rig.characterId).toBe('turi');
+  const arena = new Group();
+  arena.position.y = 1.23;
+  arena.add(actor.root);
+  const eye = playerEyePosition(actor, arena);
+  const chipRadius = 0.02;
+  let firstGrip;
+  for (const index of [20, 19]) {
+    const action = {
+      actor, token: 'player', mesh: new Group(), motionTime: 0, chipRadius, chipThickness: thickness,
+      from: reservePosition(index, 'player', 21, chipRadius, thickness * 1.16, tableY, radius),
+      columnTop: new Vector3(0, tableY + 0.53, 0), target: new Vector3(0, tableY + 0.06, 0),
+      elapsed: 0, phase: 'preview', previewDuration: 0, dropDuration: 0.5, bounceHeight: 0.01
+    };
+    arena.add(action.mesh);
+    for (let frame = 0; frame < 66; frame++) advanceHumanPlacement(action, 1 / 60);
+    firstGrip ??= action.pinch;
+    expect(action.pinch).toBeDefined();
+    expect(action.pinch).toBe(firstGrip);
+    const fingers = [actor.rig.rightIndex, actor.rig.rightThumb];
+    const before = fingers.map(finger => tipPosition(finger));
+    const contact = new Vector3(0, thickness * 0.45, -chipRadius * 0.82);
+    const mid = before[0].clone().lerp(before[1], 0.5);
+    expect(mid.distanceTo(action.mesh.localToWorld(contact))).toBeLessThan(chipRadius * 0.05);
+    expect(playerEyePosition(actor, arena).distanceTo(eye)).toBeLessThan(1e-6);
+    fingers.forEach((finger, i) => expect(tipPosition(finger).distanceTo(before[i])).toBeLessThan(1e-6));
+    expect(advanceHumanPlacement(action, 1.5).finished).toBe(true);
+    action.mesh.removeFromParent();
+  }
+  disposeFourInRowHuman(actor);
+  expect(actor.root.parent).toBeNull();
+}, 30000);

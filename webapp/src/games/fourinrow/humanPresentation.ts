@@ -8,15 +8,12 @@ import { rotateJointToTarget } from '../chess/physicalPieceMove.ts';
 import { advanceFourInRowDrop } from '../../utils/fourInRowMotion.ts';
 import type { FourInRowDrop } from '../../utils/fourInRowMotion.ts';
 
-export { disposeCheckersHuman as disposeFourInRowHuman };
+export { disposeCheckersHuman as disposeFourInRowHuman, idleCheckersHuman as idleFourInRowHuman };
 export type FourInRowHuman = CheckersHumanActor & {
   settleSeat?: (idle: boolean) => void;
+  seatedEye?: THREE.Vector3;
   chipGrip?: { thickness: number; pose: PinchPose };
 };
-export function idleFourInRowHuman(actor: FourInRowHuman) {
-  idleCheckersHuman(actor);
-  actor.settleSeat?.(true);
-}
 export type PlayerToken = 'player' | 'ai';
 export const PICKUP_END = 0.52;
 export const RELEASE_TIME = 1.62;
@@ -28,7 +25,7 @@ const smooth = (time: number, start: number, end: number) => {
 
 export function createFourInRowHuman(template: THREE.Object3D, token: PlayerToken, tableRadius: number, tableY: number) {
   const height = tableRadius * 2.4;
-  const entry = createCheckersHumanActor(template, {
+  const entry: FourInRowHuman = createCheckersHumanActor(template, {
     seat: token === 'player' ? 'bottom' : 'top',
     distance: tableRadius + height * 0.17 + 0.025,
     seatY: tableY - height * 0.08,
@@ -36,6 +33,7 @@ export function createFourInRowHuman(template: THREE.Object3D, token: PlayerToke
   });
   entry.root.name = `four-in-row-human-${token}`;
   setCheckersHumanView(entry, '3d');
+  if (token === 'player') entry.seatedEye = entry.root.worldToLocal(eyeWorldPosition(entry));
   return entry;
 }
 
@@ -87,6 +85,7 @@ export type HumanPlacement = FourInRowDrop & {
   actor?: FourInRowHuman;
   pinch?: PinchPose | null;
   restHand?: THREE.Vector3;
+  restPose?: Map<THREE.Bone, THREE.Quaternion>;
   released?: boolean;
   dropFinished?: boolean;
   pose?: Map<THREE.Bone, THREE.Quaternion>;
@@ -113,7 +112,14 @@ function poseHand(entry: HumanPlacement, frame: ReturnType<typeof sampleHumanPla
   const { rig } = actor;
   const hand = rig.rightHand!;
   // Capture the fitted resting grip before the generic reach pose resets it.
-  if (actor.settleSeat && !entry.restHand) {
+  const previousPose = entry.pose;
+  if (!entry.pose) {
+    const chain = [rig.rightForeArm, rig.rightUpperArm, rig.rightUpperArm?.parent, rig.chest, rig.chest?.parent, rig.spine, rig.hips]
+      .filter((bone): bone is THREE.Bone => Boolean(bone && (bone as THREE.Bone).isBone));
+    entry.pose = new Map(chain.map(bone => [bone, new THREE.Quaternion()]));
+    if (actor.settleSeat) {
+      entry.restPose = new Map([...chain, hand].map(bone => [bone, bone.quaternion.clone().normalize()]));
+    }
     // The finger fit is local to this hand and chip thickness. Reuse it for
     // later pickups, while computing a fresh world-space target every frame.
     if (actor.chipGrip?.thickness !== entry.chipThickness) {
@@ -125,21 +131,23 @@ function poseHand(entry: HumanPlacement, frame: ReturnType<typeof sampleHumanPla
   }
   applySeatedBoardPose(rig, 'reachPiece', frame.reach, frame.grip,
     { forwardReach: 0.65, sideReach: frame.position.x / Math.max(entry.chipRadius * 12, 0.01) * (actor.seat === 'bottom' ? 1 : -1) });
-  const chain = [rig.rightForeArm, rig.rightUpperArm, rig.rightUpperArm?.parent, rig.chest, rig.chest?.parent, rig.spine, rig.hips]
-    .filter((bone): bone is THREE.Bone => Boolean(bone && (bone as THREE.Bone).isBone));
   // Warm-start CCD from the previous frame to preserve continuous shoulders and
   // converge on distant slots without spending every frame on a fresh solve.
-  for (const bone of chain) {
-    const previous = entry.pose?.get(bone);
-    if (previous) bone.quaternion.slerp(previous, frame.reach * 0.98);
+  if (previousPose) {
+    for (const [bone, previous] of previousPose) bone.quaternion.slerp(previous, frame.reach * 0.98);
+  }
+  // Start CCD from the fitted seat between idle and pickup or withdrawal.
+  // The warm-start is fully retained throughout the actual pinch and carry.
+  if (entry.restPose && frame.reach < 1) {
+    for (const [bone, rest] of entry.restPose) bone.quaternion.slerp(rest, 1 - frame.reach).normalize();
   }
   actor.root.updateWorldMatrix(true, true);
-  if (!entry.pinch) entry.pinch = createPinchPose(rig, entry.chipThickness * 0.45);
   applyHandGrip(rig, 'right', frame.grip);
   if (entry.pinch) applyPinchPose(entry.pinch, frame.grip);
   const anchor = entry.pinch?.anchor || new THREE.Vector3();
-  const pinchPosition = () => hand.localToWorld(anchor.clone());
-  if (!entry.restHand) entry.restHand = pinchPosition();
+  const tip = new THREE.Vector3();
+  const pinchPosition = () => hand.localToWorld(tip.copy(anchor));
+  if (!entry.restHand) entry.restHand = pinchPosition().clone();
   // Pinch the upper edge as the chip turns upright, then keep the open hand at
   // the slot during release. The falling chip is no longer attached to the hand.
   const contact = new THREE.Vector3(0, entry.chipThickness * 0.45, -entry.chipRadius * 0.82)
@@ -147,8 +155,9 @@ function poseHand(entry: HumanPlacement, frame: ReturnType<typeof sampleHumanPla
   entry.mesh.parent.localToWorld(contact);
   contact.lerpVectors(entry.restHand, contact, frame.reach);
   const tolerance = entry.chipRadius * 0.025;
+  const arm = [rig.rightForeArm, rig.rightUpperArm];
   for (let iteration = 0; iteration < 128; iteration++) {
-    for (const joint of [rig.rightForeArm, rig.rightUpperArm]) if (joint) rotateJointToTarget(joint, pinchPosition(), contact);
+    for (const joint of arm) if (joint) rotateJointToTarget(joint, pinchPosition(), contact);
     if (pinchPosition().distanceTo(contact) <= tolerance) break;
     const shoulder = rig.rightUpperArm?.parent;
     if (shoulder && (shoulder as THREE.Bone).isBone && shoulder !== rig.chest) rotateJointToTarget(shoulder as THREE.Bone, pinchPosition(), contact, 0.45);
@@ -158,9 +167,8 @@ function poseHand(entry: HumanPlacement, frame: ReturnType<typeof sampleHumanPla
     if (rig.spine && rig.spine !== rig.chest) rotateJointToTarget(rig.spine, pinchPosition(), contact, 0.16);
     if (rig.hips) rotateJointToTarget(rig.hips, pinchPosition(), contact, 0.08);
   }
+  for (const [bone, last] of entry.pose) last.copy(bone.quaternion);
   actor.settleSeat?.(false);
-  entry.pose ||= new Map();
-  for (const bone of chain) entry.pose.set(bone, bone.quaternion.clone());
 }
 
 export function advanceHumanPlacement(entry: HumanPlacement, delta: number) {
@@ -183,19 +191,23 @@ export function advanceHumanPlacement(entry: HumanPlacement, delta: number) {
     }
   }
   const finished = Boolean(entry.dropFinished && entry.motionTime >= WITHDRAW_END);
-  if (finished && entry.actor) idleFourInRowHuman(entry.actor);
+  if (finished && entry.actor) idleCheckersHuman(entry.actor);
   return { landed, finished };
 }
 
-export function playerEyePosition(actor: FourInRowHuman, arena: THREE.Object3D) {
-  idleCheckersHuman(actor);
-  actor.root.updateWorldMatrix(true, true);
+function eyeWorldPosition(actor: FourInRowHuman) {
   const { leftEye, rightEye, head } = actor.rig;
-  const position = leftEye && rightEye
+  return leftEye && rightEye
     ? leftEye.getWorldPosition(new THREE.Vector3()).lerp(rightEye.getWorldPosition(new THREE.Vector3()), 0.5)
     : (head?.getWorldPosition(new THREE.Vector3()) || actor.root.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 1, 0)))
       .add(new THREE.Vector3(0, 0.08, -0.04));
-  return arena.worldToLocal(position);
+}
+
+// A resize can happen while Turi is holding a chip. Frame from the seated eye
+// without mutating the live skeleton or following the temporary reach pose.
+export function playerEyePosition(actor: FourInRowHuman, arena: THREE.Object3D) {
+  const eye = actor.seatedEye ? actor.root.localToWorld(actor.seatedEye.clone()) : eyeWorldPosition(actor);
+  return arena.worldToLocal(eye);
 }
 
 export function portraitBoardFov(aspect: number, boardWidth: number, distance: number) {
