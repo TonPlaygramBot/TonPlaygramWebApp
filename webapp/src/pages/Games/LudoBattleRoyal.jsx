@@ -9624,9 +9624,15 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         // Use its live point for yaw only; the fixed neutral seat/lens stays put.
         const activeDie = diceRef.current;
         const rolling = activeDie?.parent && activeDie.visible && activeDie.userData?.isRolling;
+        const waitingSide = !moving && !rolling && (state?.turn === 1 || state?.turn === 3)
+          ? arenaState?.seatAnchors?.[state.turn] : null;
+        // While a side player waits to roll or select a piece, look toward
+        // their actual seat without changing the frozen local eye or lens.
+        // Live dice and token actions always take priority over this cue.
         const action = moving
           ? followed.getWorldPosition(actionPoint)
-          : rolling ? activeDie.getWorldPosition(actionPoint) : view.currentTarget;
+          : rolling ? activeDie.getWorldPosition(actionPoint)
+            : waitingSide?.isObject3D ? waitingSide.getWorldPosition(actionPoint) : null;
         const seatInset = arenaState?.chairs?.[0]?.railSeatInset ?? 0;
         const morningTarget = boardLookTarget;
         const head = selfActor?.rig?.head;
@@ -9638,7 +9644,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
           morningEye.addScaledVector(morningLook, SEATED_PLAYER_VIEW.forward);
           morningEye.y += SEATED_PLAYER_VIEW.up;
         }
-        const autoSeatLook = framing.automaticYaw(moving || rolling ? action : null, delta, reduced, CAMERA_LOOK_YAW_LIMIT);
+        const autoSeatLook = framing.automaticYaw(action, delta, reduced, CAMERA_LOOK_YAW_LIMIT);
         if (!autoSeatLook) {
           const morningReady = hasPlayerEye && framing.morning(morningEye, morningTarget, neutralLook);
           if (!morningReady) {
