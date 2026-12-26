@@ -16,6 +16,7 @@ import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { arenaChairStyle, buildArenaChair } from '../../games/shared/arenaFurniture.js';
 import { createArenaFramePacer } from '../../games/shared/arenaFramePacer.js';
 import { installTonPlayGramArena } from '../../games/shared/tonPlayGramArena.js';
+import { readCheckersEntryFloorPreset, saveCheckersFloorPreference } from '../../utils/checkersFloorPreference.mjs';
 import { duelReadout } from '../../games/shared/arenaReadout.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import {
@@ -1302,6 +1303,9 @@ export default function CheckersBattleRoyal() {
       CHECKERS_DEFAULT_GRAPHICS_PROFILE_ID
     );
   });
+  // Floor stays fixed for this page entry, including existing scene rebuilds.
+  const [entryFloorPreset] = useState(() => readCheckersEntryFloorPreset(graphicsProfileId));
+  const [floorPreferenceSaved, setFloorPreferenceSaved] = useState(null);
   const [showGift, setShowGift] = useState(false);
   const boardCoveredRef = useRef(false);
   boardCoveredRef.current = configOpen || showGift;
@@ -1966,6 +1970,7 @@ export default function CheckersBattleRoyal() {
           end === 'light' ? 0 : end === 'dark' ? 1 : end);
       },
       game: 'Checkers Battle Royal',
+      floorPreset: entryFloorPreset,
       radius: TABLE_RADIUS * 2.15,
       unitsPerMetre: (TABLE_HEIGHT - CHECKERS_TABLE_BASE_FLOOR_Y) / 0.76,
       tableSize: [TABLE_RADIUS * 2, TABLE_RADIUS * 2],
@@ -3226,11 +3231,19 @@ export default function CheckersBattleRoyal() {
                 <div className="mb-2 text-[11px] uppercase tracking-[0.2em] text-white/70">
                   Graphics & FPS
                 </div>
+                <p className="mb-2 text-[10px] text-white/60" role="status">
+                  {floorPreferenceSaved === false
+                    ? 'Graphics updated. Your device could not save floor detail for the next visit.'
+                    : 'On supported devices, sharper repeated floor detail (up to 4K) applies when the arena next opens.'}
+                </p>
                 <div className="mb-3 grid gap-2">
                   {CHECKERS_GRAPHICS_PROFILES.map((profile) => (
                     <button
                       key={profile.id}
-                      onClick={() => setGraphicsProfileId(profile.id)}
+                      onClick={() => {
+                        setFloorPreferenceSaved(saveCheckersFloorPreference(profile.id));
+                        setGraphicsProfileId(profile.id);
+                      }}
                       className={`rounded-xl border px-2 py-2 text-left text-[11px] ${
                         graphicsProfileId === profile.id
                           ? 'border-cyan-300 bg-cyan-500/20 text-cyan-100'
