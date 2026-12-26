@@ -20,6 +20,7 @@ import {StreetBasketVisuals} from './streetBasketVisuals.mjs';
 import {aliDemiFurnitureVisible, buildAliDemiFurniture} from './aliDemiFurniture.mjs';
 import { addClockPortalPhoto } from './clockPortalPhoto';
 import { loadSoloFacadeTextures } from './soloFacadeTextures';
+import {retireSoloFacadeNormalDetail} from './soloFacadeNormalDetail';
 import {updateNavigationLine,navigationLineEnd} from './NavigationLine';
 import {renderPixelRatio} from './renderSettings';
 import {nearestActors} from './shared/frameBudget.mjs';
@@ -937,6 +938,10 @@ export class CityRenderer {
         maxAnisotropy: this.renderer.capabilities.getMaxAnisotropy(),
         isDisposed: () => this.disposed,
         applyAfter: facadeGate, signal: playerAbort.signal,
+        normalDetail: {enabled: () => !this.sceneryOnly && this.qualitySetting === 'high' && this.quality === 'high'
+          && Number((navigator as Navigator & {deviceMemory?:number}).deviceMemory) >= 8
+          && navigator.hardwareConcurrency >= 6
+          && (navigator as Navigator & {connection?:{saveData?:boolean}}).connection?.saveData !== true},
       }));
       const [, city] = await Promise.all([character, cityLoad]);
       if (this.disposed) {
@@ -1098,6 +1103,7 @@ export class CityRenderer {
   private applyGraphics(preset: GraphicsPreset) {
     this.quality = preset;
     this.centralReliefQuality.value=!this.sceneryOnly&&preset!=='battery'?1:0;
+    if (preset !== 'high' || this.qualitySetting !== 'high') retireSoloFacadeNormalDetail(this.soloBackgroundMaterials,this.worldTextures);
     const profile = GRAPHICS_PROFILES[preset];
     this.renderer.shadowMap.enabled = profile.shadows;
     if(this.sunlight.shadow.mapSize.x !== profile.shadowSize) {
