@@ -38,7 +38,7 @@ export function installCentralRelief(material:MeshStandardMaterial,quality:Centr
        vec2 caa=max(abs(cdx)+abs(cdy),vec2(.003));
        float rowFade=smoothstep(0.,.06,cbay.y)*(1.-smoothstep(crows-.06,crows,cbay.y));
        vec3 wall=centralNeutralWallRelief(diffuseColor.rgb,cbay,cpane,caa,7.);
-       diffuseColor.rgb=mix(diffuseColor.rgb,wall,rowFade*(1.-smoothstep(65.,120.,length(vViewPosition))));
+
        // Shallow authored surface response: no displaced surface, no new
        // physical sill or opening. Keep it outside existing glass and fade
        // as the projected features become subpixel.
@@ -49,6 +49,20 @@ export function installCentralRelief(material:MeshStandardMaterial,quality:Centr
        float rim=smoothstep(.004,.018,clear)*(1.-smoothstep(.045,.074,clear));
        float sill=(1.-smoothstep(.015,.039,abs(cell.y+cpane.y+.048)))*(1.-smoothstep(.055,.095,outside.x))*smoothstep(.002,.018,clear);
        float course=(1.-smoothstep(.023,.060,abs(abs(cell.y)-.45)))*smoothstep(.008,.050,clear);
+       // Contact just under the existing sill and along the inner edge.
+       // Work in bay space so the shadow never crosses into the next floor.
+       float below=-cell.y-cpane.y-.064;
+       float ledgeWidth=1.-smoothstep(.040,.083+caa.x,outside.x);
+       float shade=ledgeWidth*smoothstep(-.007-caa.y,.006+caa.y,below)
+         *(1.-smoothstep(.008,.075+caa.y,below));
+       float seam=smoothstep(-.006,.003,clear)*(1.-smoothstep(.004,.022+aa,clear));
+       float runoff=(1.-smoothstep(.001,.020+caa.x,abs(outside.x-.046)))
+         *smoothstep(.008,.024,below)*(1.-smoothstep(.036,.164,below));
+       float micro=detail*rowFade*(1.-smoothstep(28.,68.,length(vViewPosition)));
+       // The existing plaster scan shows through the pale stone edge.
+       // Limit contrast at shallow angles instead of widening dark seams.
+       wall*=1.+micro*(.25*sill-.34*shade-.27*seam-.115*runoff);
+       diffuseColor.rgb=mix(diffuseColor.rgb,wall,rowFade*(1.-smoothstep(65.,120.,length(vViewPosition))));
        centralReliefHeight=rowFade*detail*(1.-smoothstep(55.,110.,length(vViewPosition)))*(.065*rim+.055*sill+.028*course);
      }`)
    .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>

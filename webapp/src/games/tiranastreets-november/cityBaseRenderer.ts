@@ -13,7 +13,8 @@ import {facadeEdges} from '../tirana-city-source/sourceCore.mjs';
 import {colorCentralFacade} from '../tirana-neighbourhood/districtFacadeTint';
 import {isTorreDrinExterior,tintTorreDrinWalls,torreDrinUpperPanes} from './torreDrinUpperVisual.mjs';
 import {centralAnonymousRoofEligible,partitionCentralAnonymousRoof} from './centralAnonymousRoofs.mjs';
-import {centralReliefPalette,markCentralRelief} from './centralReliefGrid.mjs';
+import {linkStreetSky} from '../tirana-neighbourhood/streetSky';
+import {centralReliefPalette,markCentralRelief,indexCentralWalls} from './centralReliefGrid.mjs';
 import {installCentralRelief} from './centralReliefMaterial';
 import {DEDICATED_ACCESS_BUILDING_IDS} from '../tiranastreets/shared/rooftopSiteConfig.mjs';
 import {StreetBasketVisuals} from './streetBasketVisuals.mjs';
@@ -211,6 +212,7 @@ export class CityRenderer {
     this.landscape.lighting.paving=this.urbanRoads;
     this.scene.add(this.landscape.group);
     this.atmosphere=new CinematicAtmosphere(this.scene,this.renderer,undefined,true);
+    if(this.renderer.capabilities.maxTextures>=16)linkStreetSky(this.streetGlassWeather,this.atmosphere.skyUniforms);
     this.outdoorEnvironment=new OutdoorEnvironment(this.scene,this.renderer);
     this.forces.configure(this.renderer);
     this.racingFleet.configure(this.renderer);
@@ -523,6 +525,7 @@ export class CityRenderer {
         if(!this.sceneryOnly&&key==='city'&&centralReliefPalette(i))installCentralRelief(material,this.centralReliefQuality);
         this.shellMaterials.push(material);
         const mesh = this.merged(geos, material, bucket.group);
+        if (mesh && material.userData.centralRelief) indexCentralWalls(THREE,mesh.geometry);
         if (mesh) {
           mesh.castShadow = true;
           if (key === "city") {

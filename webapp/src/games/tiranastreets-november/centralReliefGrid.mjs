@@ -2,7 +2,7 @@
 // surface relief only, not new windows, floor layouts or geometry.
 import {windowBayDimensions,windowVertex} from '../tirana-neighbourhood/wallWindows.mjs';
 import {facadeEdges} from '../tirana-city-source/sourceCore.mjs';
-export const centralReliefPalette=index=>index===0||index===2||index===5;
+export const centralReliefPalette=index=>index===0||index===2||index===5||index===3||index===7||index===6;
 
 export function markCentralRelief(T,geo,b,character,centres,halfHeight,eligible=false) {
  const position=geo.getAttribute('position'),normal=geo.getAttribute('normal');
@@ -42,4 +42,45 @@ export function markCentralRelief(T,geo,b,character,centres,halfHeight,eligible=
   }
  }
  return marked;
+}
+
+// ExtrudeGeometry emits two triangles per wall with a shared diagonal.
+// Reuse only exact vertex tuples. Seams, opposing normals, authored colours
+// and differing window markers must all survive. Keep the draw order and
+// group ranges verbatim. Run once on merged static city batches before upload.
+export function indexCentralWalls(T, geo) {
+ const pos=geo.getAttribute('position'), n=geo.getAttribute('normal');
+ if(!pos || !n || geo.index || geo.groups.length || Object.keys(geo.morphAttributes).length ||
+    pos.count<6 || pos.count%3 || pos.count>65535)return;
+ const attrs=Object.values(geo.attributes);
+ if(attrs.some(a=>a.isInterleavedBufferAttribute||a.isInstancedBufferAttribute||a.count!==pos.count))return;
+ const stride=attrs.reduce((bytes,a)=>bytes+a.itemSize*a.array.BYTES_PER_ELEMENT,0);
+ const indices=new Uint16Array(pos.count),keep=new Uint16Array(pos.count);
+ function same(i,j){
+   for(const a of attrs){
+     const k=a.itemSize;
+     for(let c=0;c<k;c++)if(a.array[i*k+c]!==a.array[j*k+c])return false;
+   }
+   return true;
+ }
+ let count=0;
+ for(let i=0;i<pos.count;){
+   if(i+5<pos.count && Math.abs(n.getY(i))<.01 && same(i+1,i+3) && same(i+2,i+5)){
+     indices[i]=count;keep[count++]=i;
+     indices[i+1]=indices[i+3]=count;keep[count++]=i+1;
+     indices[i+2]=indices[i+5]=count;keep[count++]=i+2;
+     indices[i+4]=count;keep[count++]=i+4;
+     i+=6;
+   }else{
+     indices[i]=count;keep[count++]=i++;
+   }
+ }
+ if(count*stride+indices.byteLength>=pos.count*stride)return;
+ for(const [key,attr] of Object.entries(geo.attributes)){
+   const k=attr.itemSize, data=new attr.array.constructor(count*k);
+   for(let i=0;i<count;i++)
+     for(let j=0;j<k;j++)data[i*k+j]=attr.array[keep[i]*k+j];
+   geo.setAttribute(key,new T.BufferAttribute(data,k,attr.normalized));
+ }
+ geo.setIndex(new T.BufferAttribute(indices,1));
 }

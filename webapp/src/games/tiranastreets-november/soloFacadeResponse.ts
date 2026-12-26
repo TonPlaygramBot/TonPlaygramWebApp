@@ -1,11 +1,11 @@
-import {ShaderChunk, Vector3, type MeshStandardMaterial} from 'three';
+import {ShaderChunk, Vector4, type MeshStandardMaterial} from 'three';
 
 // Normal strength up close, average linear luminance of the CC0 albedo,
-// and a dry roughness estimate. The scans supply all spatial detail.
+// and a dry roughness estimate and the substrate fill. The scans supply all spatial detail.
 const finishes = {
-  tile: new Vector3(.8, .416, .68),
-  stucco: new Vector3(.94, .427, .83),
-  preconcrete: new Vector3(.91, .367, .74)
+  tile: new Vector4(.8, .416, .68, 0),
+  stucco: new Vector4(.94, .427, .83, 0),
+  preconcrete: new Vector4(.58, .367, .74, .48)
 };
 const restore = new WeakMap<MeshStandardMaterial, () => void>();
 
@@ -29,7 +29,13 @@ const tangentResponse = ShaderChunk.normal_fragment_maps.replace(
     float footing = 1. - smoothstep(.06, .62 + .38 * pore, grade);
     float contact = 1. - smoothstep(.04, .24, grade);
     roughnessFactor = mix(roughnessFactor, clamp(soloScan.z + .21 * pore - grain * .45, .56, .96), closeWall);
-    diffuseColor.rgb *= 1. + closeWall * (grain * .85 - pore * .12 - .14 * footing - .24 * contact);
+    // The weathered concrete diffuse already contains very dark cracks.
+    // Lift only those pits towards the mean mineral tone, preserving the
+    // original lighting, edge tint and projected window contact shadows.
+    float fill = soloScan.w * closeWall;
+    float lift = clamp(soloScan.y / max(.06, scanLuminance) - 1., 0., 2.);
+    diffuseColor.rgb *= 1. + fill * lift;
+    diffuseColor.rgb *= 1. + closeWall * ((grain * .85 - pore * .12) * (1. - 2. * fill) - .14 * footing - .24 * contact);
     mapN.xy *= mix(normalScale, vec2(soloScan.x), closeWall);
   #else
     mapN.xy *= normalScale;
@@ -46,7 +52,7 @@ export function installSoloFacadeResponse(material:MeshStandardMaterial, surface
     previous.call(material,shader,renderer);
     shader.uniforms.soloScan = {value: finishes[surface]};
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec3 soloScan;')
+      .replace('#include <common>', '#include <common>\nuniform vec4 soloScan;')
       .replace('#include <normal_fragment_maps>', tangentResponse);
   };
   restore.set(material, () => {
