@@ -1,3 +1,4 @@
+import { fitTuriHandUVs } from './turiHands.js';
 import * as THREE from 'three';
 import { humanoidBones, solveHumanoidLimb } from '../tiranastreets/street-career/humanoidRig.mjs';
 
@@ -12,6 +13,7 @@ export function applyTuriSeatedPose(root, { arms = true } = {}) {
   if (!rig) {
     const bones = humanoidBones(root);
     if (!['hips', 'leftarm', 'rightarm', 'leftupleg', 'rightupleg'].every((name) => bones.has(name))) return;
+    fitTuriHandUVs(root);
     rig = { bones, point: new THREE.Vector3(), targets: new Map(), lengths: new Map() };
     root.updateWorldMatrix(true, true);
     const position = (name) => root.worldToLocal(bones.get(name).getWorldPosition(new THREE.Vector3()));

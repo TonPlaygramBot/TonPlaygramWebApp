@@ -1,3 +1,4 @@
+import { fitTuriHandUVs } from '../../../games/shared/turiHands.js';
 import * as T from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { TURI_MODEL_URL } from '../../../config/playerCharacter.js';
@@ -645,6 +646,7 @@ export function createTablePlayers({
         releaseModel(source);
         return null;
       }
+      if (url === TURI_MODEL_URL) fitTuriHandUVs(source);
       sources.add(source);
       standingFits.set(source, measureStandingActor(source));
       return source;
