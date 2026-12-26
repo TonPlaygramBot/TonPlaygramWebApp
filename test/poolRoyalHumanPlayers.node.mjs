@@ -296,3 +296,44 @@ test('live bridge pose keeps the obstacle correction after cue alignment', async
   assert.ok(Number.isFinite(correctedHand.y));
   players.dispose();
 });
+
+test('live Pool and Snooker keep the gameplay cue and consume only their own reach equipment', async () => {
+  const model = await loadPoseModel();
+  const cueTip = new THREE.Vector3(0, 4.3, 8.4);
+  const cueBack = new THREE.Vector3(0, 4.9, 23);
+  const support = {
+    restGrip: new THREE.Vector3(-1.2, 5.5, 14),
+    restDirection: new THREE.Vector3(0, -0.2, -1),
+    extensionRear: new THREE.Vector3(0, 5, 25)
+  };
+  const snapshot = JSON.stringify({ cueTip, cueBack, support });
+  for (const game of ['pool', 'snooker']) {
+    const parent = new THREE.Group();
+    parent.position.set(4, 8, -2);
+    parent.scale.setScalar(.6);
+    const players = new PoolRoyalHumanPlayers(parent, { ...options, model, liveEquipment: game });
+    assert.equal(await players.ready, true);
+    for (const player of players.players) {
+      assert.equal(player.cue, undefined);
+      assert.equal(Boolean(player.reachEquipment), game === 'pool');
+    }
+    const live = { ...frame, cueTip, cueBack };
+    const shooter = players.players[0];
+    players.update(1 / 30, live);
+    assert.equal(shooter.human.poseT, 1, 'a model loaded mid-address is already at the cue');
+    for (let i = 1; i < 20; i++) players.update(1 / 30, live);
+    const openHand = shooter.human.bones.leftHand.quaternion.clone();
+    if (game === 'snooker') {
+      for (let i = 0; i < 20; i++) players.update(1 / 30, { ...live, support });
+      assert.ok(openHand.angleTo(shooter.human.bones.leftHand.quaternion) > .1,
+        'the rest changes the bridge wrist orientation');
+      assert.equal(players.group.children.length, 2, 'no second rest or cue was attached');
+    }
+    players.update(1 / 30, { ...live, activeSeat: 'B', state: 'striking' });
+    assert.equal(players.players[1].state, 'striking');
+    assert.equal(shooter.state, 'idle');
+    assert.equal(JSON.stringify({ cueTip, cueBack, support }), snapshot);
+    players.dispose();
+    assert.equal(parent.children.length, 0);
+  }
+});

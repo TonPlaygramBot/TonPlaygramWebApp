@@ -43,18 +43,24 @@ export type PlayerFrame = {
   bridgeObstacles?: BridgeObstacle[];
   bridgeBounds?: BridgeBounds;
   bridgeRailY?: number;
+  /** Existing table-owned rest, in the same space as the live shot. */
+  support?: {
+    restGrip: THREE.Vector3 | null;
+    restDirection: THREE.Vector3 | null;
+    extensionRear: THREE.Vector3 | null;
+  } | null;
 };
 type Player = {
   seat: PlayerSeat;
   human: HumanRig;
-  cue: ReturnType<typeof createCue>;
+  cue?: ReturnType<typeof createCue>;
   initialized: boolean;
   state: ShotState;
   shotBall: THREE.Vector3;
   shotAim: THREE.Vector3;
   headMeshes: THREE.Object3D[];
   firstPerson?: PoolRoyalFirstPerson;
-  reachEquipment: CueReachEquipment;
+  reachEquipment?: CueReachEquipment;
   cueModel?: THREE.Object3D;
   movement?: PoolRoyalMovement;
   feet?: PoolRoyalFeet;
@@ -81,6 +87,8 @@ type Options = {
   realisticMovement?: boolean;
   /** Anchor the lens to the eye bones independently of locomotion style. */
   exactEyeCamera?: boolean;
+  /** Gameplay owns one cue. Snooker also owns its collision-tested rest. */
+  liveEquipment?: 'pool' | 'snooker';
   onError?: (error: unknown) => void;
 };
 
@@ -182,6 +190,7 @@ export class PoolRoyalHumanPlayers {
   private scale = 1;
   get referenceScale() { return this.scale; }
   private readonly solverScene = new THREE.Scene();
+  private readonly obstacles: BridgeObstacle[] = [];
   private disposed = false;
   private readonly options: Options;
   private cueAppearance: { body: THREE.Object3D; tip: THREE.Vector3; butt: THREE.Vector3 } | null = null;
@@ -241,8 +250,8 @@ export class PoolRoyalHumanPlayers {
           this.scale = this.humanHeight / height;
           this.group.scale.setScalar(this.scale);
         }
-        const cue = createCue();
-        const reachEquipment = createCueReachEquipment();
+        const cue = options.liveEquipment ? undefined : createCue();
+        const reachEquipment = options.liveEquipment === 'snooker' ? undefined : createCueReachEquipment();
         const headMeshes: THREE.Object3D[] = [];
         human.model!.traverse(object => {
           if ((object as THREE.Mesh).isMesh && /^(EyeLeft|EyeRight|Wolf3D_(Head|Teeth|Beard|Headwear))$/.test(object.name)) headMeshes.push(object);
@@ -250,7 +259,9 @@ export class PoolRoyalHumanPlayers {
         const feet = options.realisticMovement ? createPoolRoyalFeet(human) : undefined;
         const firstPerson = options.realisticMovement || options.exactEyeCamera
           ? new PoolRoyalFirstPerson(human) : undefined;
-        this.group.add(human.modelRoot, cue.group, reachEquipment.group);
+        this.group.add(human.modelRoot);
+        if (cue) this.group.add(cue.group);
+        if (reachEquipment) this.group.add(reachEquipment.group);
         this.players.push({ seat, human, cue, initialized: false, state: 'idle',
           shotBall: new THREE.Vector3(), shotAim: new THREE.Vector3(), headMeshes, firstPerson, reachEquipment, feet, planted: true, handClear: true });
       }
@@ -263,9 +274,8 @@ export class PoolRoyalHumanPlayers {
     }).finally(() => loader.dispose());
   }
 
-  toReference(point: THREE.Vector3) {
-    return point.clone().sub(new THREE.Vector3(0, this.options.floorY, 0))
-      .divideScalar(this.referenceScale);
+  toReference(point: THREE.Vector3, target = new THREE.Vector3()) {
+    return target.set(point.x, point.y - this.options.floorY, point.z).divideScalar(this.referenceScale);
   }
 
   setFirstPerson(enabled: boolean, seat: PlayerSeat) {
@@ -276,6 +286,7 @@ export class PoolRoyalHumanPlayers {
 
   /** Clones share the selected gameplay finish, so switching a cue updates every holder. */
   setCueAppearance(body: THREE.Object3D, tip: THREE.Vector3, butt: THREE.Vector3) {
+    if (this.options.liveEquipment) return;
     this.cueAppearance = { body, tip: tip.clone(), butt: butt.clone() };
     for (const player of this.players) {
       player.cueModel?.removeFromParent();
@@ -320,12 +331,20 @@ export class PoolRoyalHumanPlayers {
     const tableW = this.options.tableW / this.referenceScale;
     const tableL = this.options.tableL / this.referenceScale;
     const clothY = (this.options.clothY - this.options.floorY) / this.referenceScale;
+    const count = frame.bridgeBounds ? frame.bridgeObstacles?.length ?? 0 : 0;
+    for (let i = 0; i < count; i++) {
+      const source = frame.bridgeObstacles![i];
+      const obstacle = this.obstacles[i] ??= { position: new THREE.Vector3(), radius: 0 };
+      this.toReference(source.position, obstacle.position);
+      obstacle.radius = source.radius / this.referenceScale;
+    }
+    this.obstacles.length = count;
     const contactScene: HandContactScene | null = this.options.realisticMovement && frame.bridgeBounds ? {
       clothY,
       railY: frame.bridgeRailY === undefined ? clothY + CFG.scale * 0.09 : (frame.bridgeRailY - this.options.floorY) / this.referenceScale,
       inner: { halfWidth: frame.bridgeBounds.halfWidth / this.referenceScale, halfLength: frame.bridgeBounds.halfLength / this.referenceScale },
       outer: { halfWidth: tableW / 2, halfLength: tableL / 2 },
-      balls: (frame.bridgeObstacles ?? []).map(ball => ({ position: this.toReference(ball.position), radius: ball.radius / this.referenceScale }))
+      balls: this.obstacles
     } : null;
     const power = THREE.MathUtils.clamp(frame.power, 0, 1);
     for (const player of this.players) {
@@ -335,7 +354,7 @@ export class PoolRoyalHumanPlayers {
       if (state === 'striking' && player.state !== 'striking') {
         player.shotBall.copy(ball);
         player.shotAim.copy(forward);
-        if (this.options.realisticMovement) {
+        if (this.options.realisticMovement && (!this.options.liveEquipment || player.initialized)) {
           const bones = new Map<THREE.Bone, THREE.Quaternion>();
           human.modelRoot.traverse(object => {
             if ((object as THREE.Bone).isBone && !/right(arm|forearm|hand)/i.test(object.name)) bones.set(object as THREE.Bone, object.quaternion.clone());
@@ -359,6 +378,12 @@ export class PoolRoyalHumanPlayers {
       if (!active) aim.copy(rootTarget).negate().setY(0).normalize();
       const yaw = Math.atan2(-aim.x, -aim.z);
       if (!player.initialized) {
+        // A local GLB may arrive after the cue has already been addressed.
+        // Start at that pose instead of showing a standing rig beside a floating cue.
+        if (this.options.liveEquipment && state !== 'idle') {
+          human.poseT = 1;
+          human.settleT = 1;
+        }
         human.root.position.copy(rootTarget);
         human.yaw = yaw;
         player.initialized = true;
@@ -411,10 +436,7 @@ export class PoolRoyalHumanPlayers {
         const safety = resolveSafeBridgeAnchor(
           bridge,
           aim,
-          (frame.bridgeObstacles ?? []).map(obstacle => ({
-            position: this.toReference(obstacle.position),
-            radius: obstacle.radius / this.referenceScale
-          })),
+          this.obstacles,
           {
             halfWidth: frame.bridgeBounds.halfWidth / this.referenceScale,
             halfLength: frame.bridgeBounds.halfLength / this.referenceScale
@@ -433,9 +455,11 @@ export class PoolRoyalHumanPlayers {
       // The captured stroke pose includes the bridge/rest grip. Keep its support
       // equipment for the entire stroke, even when the ordinary reach is short.
       if (player.safetyRest) { reachProfile.needsExtension = true; reachProfile.extensionLength = 0; }
-      player.reachEquipment.extension.visible = !player.safetyRest;
-      let reachPose = active && state !== 'idle'
-        ? poseCueReachEquipment(player.reachEquipment, {
+      const equipment = player.reachEquipment;
+      if (equipment) equipment.extension.visible = !player.safetyRest;
+      const support = active && state !== 'idle' ? frame.support : null;
+      let reachPose = equipment && active && state !== 'idle'
+        ? poseCueReachEquipment(equipment, {
           cueBack: back,
           cueTip: tip,
           cueBall,
@@ -445,11 +469,16 @@ export class PoolRoyalHumanPlayers {
           profile: reachProfile,
           scale: CFG.scale
         })
-        : null;
-      if (!reachPose) hideCueReachEquipment(player.reachEquipment);
+        : support?.restGrip && support.restDirection
+          ? { restGrip: this.toReference(support.restGrip), restDirection: support.restDirection.clone().normalize() }
+          : null;
+      if (!reachPose && equipment) hideCueReachEquipment(equipment);
       const supportMode = reachPose ? 'mechanical-rest' : 'hand';
       if (reachPose) bridge = reachPose.restGrip;
-      const rearGripOffset = reachPose ? reachProfile.extensionLength * 0.32 : 0;
+      const extension = support?.extensionRear && frame.cueBack
+        ? frame.cueBack.distanceTo(support.extensionRear) / this.referenceScale
+        : equipment && reachPose ? reachProfile.extensionLength : 0;
+      const rearGripOffset = extension * 0.32;
       const rearGrip = state === 'idle' ? undefined : resolvePoolRoyalRearGrip(back, tip, rearGripOffset);
       this.solverScene.add(human.modelRoot);
       this.solverScene.updateMatrixWorld(true);
@@ -474,14 +503,14 @@ export class PoolRoyalHumanPlayers {
         const shaftGap = !reachPose && !player.strokePose && human.poseT > 0.95 && state !== 'idle'
           ? bridgeCueClearance(human, { back, tip, radius: (frame.cueRadius ?? (frame.cueBall.y - this.options.clothY) * 0.243) / this.referenceScale }) : 0;
         const unsupported = shaftGap < -0.001 * CFG.humanScale || shaftGap > 0.006 * CFG.humanScale;
-        if ((!player.handClear || unsupported) && !player.strokePose && !reachPose && state !== 'idle') {
+        if (equipment && (!player.handClear || unsupported) && !player.strokePose && !reachPose && state !== 'idle') {
           // A rail/crowded layout or steep cue that cannot fit the hand uses a rest.
           // Do not force a palm through the cushion or move any gameplay ball.
-          reachPose = poseCueReachEquipment(player.reachEquipment, {
+          reachPose = poseCueReachEquipment(equipment, {
             cueBack: back, cueTip: tip, cueBall, aimForward: aim, rootTarget, clothY,
             profile: { ...reachProfile, needsExtension: true, extensionLength: 0 }, scale: CFG.scale
           });
-          player.reachEquipment.extension.visible = false;
+          equipment.extension.visible = false;
           if (reachPose) {
             player.safetyRest = { ball: cueBall.clone(), aim: aim.clone() };
             updateHumanPose(human, 0, state, rootTarget, aim, reachPose.restGrip,
@@ -498,14 +527,16 @@ export class PoolRoyalHumanPlayers {
         settlePoolRoyalRearGrip(human, wrist, aim);
       }
       this.group.add(human.modelRoot);
-      setCuePose(player.cue, back, tip);
-      // While aiming, the gameplay cue is the visible cue; the parked player
-      // continues to hold the original upright reference cue.
-      player.cue.group.visible = state === 'idle' || !(frame.cueBack && frame.cueTip);
-      if (player.cueModel && this.cueAppearance) {
-        posePoolRoyalCue(player.cueModel, back, tip, this.cueAppearance.tip, this.cueAppearance.butt);
-        player.cueModel.visible = player.cue.group.visible;
-        player.cue.group.visible = false;
+      if (player.cue) {
+        setCuePose(player.cue, back, tip);
+        // While aiming, the gameplay cue is the visible cue; the parked player
+        // continues to hold the original upright reference cue.
+        player.cue.group.visible = state === 'idle' || !(frame.cueBack && frame.cueTip);
+        if (player.cueModel && this.cueAppearance) {
+          posePoolRoyalCue(player.cueModel, back, tip, this.cueAppearance.tip, this.cueAppearance.butt);
+          player.cueModel.visible = player.cue.group.visible;
+          player.cue.group.visible = false;
+        }
       }
       player.state = state;
     }

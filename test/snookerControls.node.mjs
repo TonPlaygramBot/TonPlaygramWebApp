@@ -7,6 +7,8 @@ import * as THREE from '../webapp/node_modules/three/build/three.module.js';
 import { clampBallInHand, projectPointerToSnookerTable } from '../webapp/src/games/snooker/ballInHand.ts';
 import { normalizeSpinInput, mapSpinForPhysics } from '../webapp/src/pages/Games/snookerRoyalSpinUtils.js';
 
+import { snookerDisplayedCamera } from '../webapp/src/games/snooker/localAiRailBroadcast.mjs';
+
 const source = await readFile(new URL('../webapp/src/pages/Games/SnookerRoyal.jsx', import.meta.url), 'utf8');
 const definitions = new Map();
 let preparePlacementView;
@@ -128,12 +130,13 @@ function placementRig() {
     replayPlaybackRef: { current: false }, inHandPlacementModeRef: { current: true },
     cueBallPlacedFromHandRef: { current: false }, autoAimRequestRef: { current: false },
     activeRenderCameraRef: { current: r.camera },
+    snookerDisplayedCamera, aiSpectatorWasRendered: false, aiSpectatorCamera: null,
     dom: { getBoundingClientRect: () => r.rect, setPointerCapture() {}, releasePointerCapture() {} },
     setHud(value) { c.hudRef.current = value; }, setInHandPlacementMode(value) { c.inHandPlacementModeRef.current = value; },
     project: e => projectPointerToSnookerTable(e, r.rect, r.camera, r.table, 1) };
   vm.createContext(c);
   c.inHandDrag = vm.runInContext(`(${definitions.get('inHandDrag')})`, c);
-  for (const name of ['isSpotFree', 'clampInHandPosition', 'updateCuePlacement', 'resolveNearestFreeInHandSpot',
+  for (const name of ['getDisplayedInputCamera', 'isSpotFree', 'clampInHandPosition', 'updateCuePlacement', 'resolveNearestFreeInHandSpot',
     'tryUpdatePlacement', 'handleInHandDown', 'handleInHandMove', 'endInHandDrag']) install(c, name);
   const event = (point, type = 'pointerdown', pointerId = 1) => ({ ...r.screen(point), type, pointerId, isPrimary: true, button: 0, preventDefault() {} });
   return { c, cue, event };

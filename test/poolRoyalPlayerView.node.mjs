@@ -1,3 +1,5 @@
+import { referenceCuePull } from '../webapp/src/pages/Games/poolRoyaleCueStrokeTimeline.js';
+import { solvePoolRoyaleCue } from '../webapp/src/pages/Games/poolRoyaleCueClearance.js';
 import { bindRoyalSpinDial } from '../webapp/src/pages/Games/royalCuePointer.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -39,6 +41,28 @@ const strokeStart = fire.body.body.find(node => node.type === 'ExpressionStateme
   text(node.expression) === 'setShootingState(true)');
 const release = source.slice(fire.start, strokeStart.end) + '}';
 const canShowCue = variable('canShowCue').init;
+// Run the production pull, clearance, and spin commit path against a clear table.
+const dimensions = await readPoolRoyalMetrics();
+function installClearTable(c) {
+  const m = dimensions;
+  Object.assign(c, {
+    BALL_R: m.ballR, BALL_CENTER_Y: m.ballY, CUE_TIP_RADIUS: m.cueRadius, CUE_TIP_GAP: m.cueGap,
+    referenceCuePull, solvePoolRoyaleCue, table: { userData: { cueSolidBoxes: [] } },
+    cueClearanceCache: new Map(), cueTipLocal: new THREE.Vector3(0, 0, -m.cueLength / 2),
+    cueButtLocal: new THREE.Vector3(0, 0, m.cueLength / 2), buttTilt: 0,
+    spinRef: ref(null), spinLegalityRef: ref(null), spinAppliedRef: ref(null),
+    disposed: false, cueAnimating: false, updateSpinDotPosition() {}
+  });
+  c.cue.pos = new THREE.Vector2();
+  c.CUE_PULL_BASE = evaluate(variable('CUE_PULL_BASE').init, c);
+  c.computePullTargetFromPower = evaluate(variable('computePullTargetFromPower').init, c);
+  c.resolvePoolCuePose = evaluate(nodes.find(node =>
+    node.type === 'FunctionDeclaration' && node.id?.name === 'resolvePoolCuePose'), c);
+  c.applySpinConstraints = evaluate(variable('applySpinConstraints').init, c);
+  const dial = nodes.find(node => node.type === 'AssignmentExpression' &&
+    text(node.left) === 'resolveSpinDialRef.current' && node.right.type === 'ArrowFunctionExpression');
+  c.resolveSpinDialRef = ref(evaluate(dial.right, c));
+}
 function shotRig(world = new THREE.Group()) {
   const hud = { inHand: true, over: false, turn: 0 };
   const c = {
@@ -78,6 +102,7 @@ function shotRig(world = new THREE.Group()) {
       assert.equal(c.shootingRef.current, value, 'the shot is visible before React updates');
     }
   };
+  installClearTable(c);
   c.setShootingState = evaluate(variable('setShootingState').init, c);
   c.fire = vm.runInNewContext(`(${release})`, c);
   c.resolve = evaluate(variable('resolveActiveHumanEyePose').init, c);
@@ -250,11 +275,11 @@ test('actual spin pointer handlers keep fixed bounds and preserve screen directi
   const box = { style, getBoundingClientRect: () => rect,
     addEventListener: (name, fn) => handlers.set(name, fn), removeEventListener: name => handlers.delete(name),
     setPointerCapture: value => captured = value, releasePointerCapture: () => captured = null };
-  const spinRef = ref(null), spinRequestRef = ref(null);
+  const { spinRef, spinRequestRef, spinLegalityRef, resolveSpinDialRef } = shotRig();
   const cleanup = evaluate(effect.arguments[0], { bindRoyalSpinDial, showSpinController: true, showPlayerControls: true,
     document: { getElementById: name => name === 'spinBox' ? box : {} },
     spinDotElRef: ref(null), resetSpinRef: ref(null), spinRef, spinRequestRef,
-    spinLegalityRef: ref(null), shootingRef: ref(false), cueStrokeStateRef: ref(null),
+    spinLegalityRef, resolveSpinDialRef, shootingRef: ref(false), cueStrokeStateRef: ref(null),
     normalizeSpinInput, spinFromScreenPoint, smoothDamp, updateSpinDotPosition() {},
     window: { setTimeout: () => 1 }, clearTimeout() {},
     requestAnimationFrame: cb => { frames.set(++id, cb); return id; }, cancelAnimationFrame: key => frames.delete(key)

@@ -77,3 +77,30 @@ test('live Snooker strike initializes shared angular momentum and does not suppr
   assert.match(snooker.source, /cue\.omega\?\.set\(strike\.omega\.x, strike\.omega\.y, strike\.omega\.z\)/);
   assert.doesNotMatch(snooker.source, /cueSpinSuppressed|applySpinController\(|applyRailSpinResponse\(/);
 });
+
+import { consumeSnookerPhysicsTime, createShotStallGuard } from '../webapp/src/games/snooker/physicsClock.ts';
+test('identical legal centre strike reaches the target after a slow-render watchdog would have reported no contact', () => {
+  function trace(frameMs, legacy = false) {
+    const clock = { remainderMs: 0 }, guard = createShotStallGuard(4500);
+    const b = ball({ x: 0, y: 0 }, .3);
+    const red = new THREE.Vector2(.6, .8).multiplyScalar(16);
+    let tick = 0, ms = 0;
+    while (tick < 1500) {
+      ms += frameMs;
+      const {steps, stepScale} = consumeSnookerPhysicsTime(clock, frameMs);
+      for (let step = 0; step < steps; step++) {
+        tick++;
+        snooker.step(b, stepScale);
+        guard.step(1, [b]);
+        if (b.pos.distanceTo(red) <= 2 * snooker.scope.BALL_R) return { contact: true, tick };
+      }
+      if (snooker.stopped([b]) || (legacy ? ms >= 4500 : guard.stalled(1))) break;
+    }
+    return { contact: false, tick };
+  }
+  const expected = trace(1000 / 60);
+  assert.deepEqual(trace(650, true), { contact:false, tick:84 });
+  assert.ok(expected.contact && expected.tick > 84, JSON.stringify(expected));
+  assert.deepEqual(trace(650), expected);
+  assert.deepEqual(trace(1000 / 144), expected);
+});

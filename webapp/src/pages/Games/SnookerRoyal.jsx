@@ -9,6 +9,8 @@ import React, {
   useState
 } from 'react';
 import * as THREE from 'three';
+import { createLiveBilliardPlayers } from './shared/liveBilliardPlayers.ts';
+import { useBilliardPlayers } from './shared/BilliardPlayerSetting.jsx';
 import { royalAimView, royalCameraBlendFromDrag } from './shared/royalCameraControls.ts';
 import polygonClipping from 'polygon-clipping';
 import * as BufferGeometryUtils from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -45,7 +47,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { SnookerCareerMatch, SnookerTournamentMatch } from '../../games/snooker/SnookerCareer';
 import { resolveSnookerLaunchOptions } from '../../games/snooker/launchOptions';
 import { snookerLocalAiRailScope, snookerLocalAiRailAllowed, snookerDisplayedCamera, snookerRailFrameDue, snookerAutomaticStrokeRail } from '../../games/snooker/localAiRailBroadcast.mjs';
-import { consumeSnookerPhysicsTime, SNOOKER_PHYSICS_STEP_SCALE } from '../../games/snooker/physicsClock';
+import { createShotStallGuard, consumeSnookerPhysicsTime, SNOOKER_PHYSICS_STEP_SCALE } from '../../games/snooker/physicsClock';
 import { clampBallInHand, projectPointerToSnookerTable } from '../../games/snooker/ballInHand';
 import { findSnookerRespotPosition, SNOOKER_RESPOT_ORDER } from '../../games/snooker/respot';
 import {
@@ -13096,6 +13098,7 @@ function SnookerRoyalGame({
   const localAiRailScopeRef = useRef(false);
   localAiRailScopeRef.current = snookerLocalAiRailScope({mode,playType,career:Boolean(careerMatch),tournament:tournamentMode,tableId,stakeAmount,
     hasStakeParam:new URLSearchParams(location.search).has('amount')});
+  const humanPlayers = useBilliardPlayers(location.search, localAiRailScopeRef.current);
   const framePlayerAName = localSeat === 'A' ? playerLabel : opponentLabel;
   const framePlayerBName = localSeat === 'A' ? opponentLabel : playerLabel;
   const initialFrame = useMemo(() => {
@@ -19610,6 +19613,15 @@ const shotPowerRef = useRef(0);
       );
       table.add(cueShadow);
       cueStick.userData.shadow = cueShadow;
+      const livePlayers = createLiveBilliardPlayers(table, {
+        game: 'snooker', renderer, cueStick, cueTipLocal, cueButtLocal,
+        floorY: FLOOR_Y - TABLE_Y, clothY: BALL_CENTER_Y - BALL_R,
+        railY: table.userData.cushionTopLocal ?? TABLE_RAIL_TOP_Y,
+        tableW: Math.max(TABLE.W, PLAY_W), tableL: Math.max(TABLE.H, PLAY_H),
+        playW: PLAY_W, playL: PLAY_H,
+        ballY: BALL_CENTER_Y, ballR: BALL_R, cueRadius: CUE_TIP_RADIUS,
+        initialSeat: humanPlayers.enabled.current ? localSeatRef.current : undefined
+      });
       // Like Pool Royale, this camera exists only at the final live render.
       // It never owns the saved orbit, shot/replay state or cue presentation.
       const aiSpectatorButt = new THREE.Vector3();
@@ -20633,7 +20645,7 @@ const shotPowerRef = useRef(0);
             ? reachAimTarget.fromBufferAttribute(aimPosition, aimPosition.count - 1) : null;
           const eyeTarget = cue?.active
             ? reachEyeTarget.set(cue.pos.x, BALL_CENTER_Y + (cue.lift ?? 0), cue.pos.y) : reachBall;
-          cueReach.pose({
+          return cueReach.pose({
             solution: reachSolution, cueBall: reachBall,
             tableW: field ? 2 * Math.min(-field.minX, field.maxX) : PLAY_W,
             tableL: field ? 2 * Math.min(-field.minY, field.maxY) : PLAY_H,
@@ -23588,6 +23600,7 @@ const shotPowerRef = useRef(0);
   // Loop
   let lastStepTime = performance.now();
   const physicsClock = { remainderMs: 0 };
+  const stallGuard = createShotStallGuard(STUCK_SHOT_TIMEOUT_MS);
   const replayFrames = createArenaFramePacer();
   const liveFrames = createArenaFramePacer();
   let lastLiveSyncSentAt = 0;
@@ -23660,6 +23673,7 @@ const shotPowerRef = useRef(0);
               replayFrameCameraRef.current = null;
             }
             const frameCamera = updateCamera();
+            livePlayers.hide();
             syncCueShadow();
             cueReach.hide(); // replay does not record accessory state yet
             ballRenderLod.render(renderer, scene, frameCamera ?? camera, balls);
@@ -24448,6 +24462,9 @@ const shotPowerRef = useRef(0);
                 }
               }
             }
+          if (localAiRailScopeRef.current && shooting && !shotImpactPending) {
+            stallGuard.step(shotStartedAt, balls);
+          }
         }
         // Present the final contact-corrected coordinates once per frame.
         for (const ball of balls) {
@@ -25010,7 +25027,9 @@ const shotPowerRef = useRef(0);
             );
             if (!any) {
               resolve();
-            } else if (shotStartedAt > 0 && now - shotStartedAt >= STUCK_SHOT_TIMEOUT_MS) {
+            } else if (shotStartedAt > 0 && (localAiRailScopeRef.current
+              ? stallGuard.stalled(shotStartedAt)
+              : now - shotStartedAt >= STUCK_SHOT_TIMEOUT_MS)) {
               console.warn('Shot timeout reached; forcing resolve to prevent a stuck frame.');
               balls.forEach((ball) => {
                 if (!ball) return;
@@ -25116,8 +25135,18 @@ const shotPowerRef = useRef(0);
           // any explicitly chosen/existing camera takes ownership.
           if (snookerRailFrameDue(liveFrames.take(now, frameTiming?.targetMs) !== null,aiSpectatorWasRendered,spectatorAllowed())) {
             syncCueShadow();
-            syncCueReach(baseRenderCamera);
+            const support = syncCueReach(baseRenderCamera);
             const renderCamera=(spectatorAllowed()?resolveAiSpectatorCamera(baseRenderCamera):null)??baseRenderCamera;
+            if (humanPlayers.enabled.current) {
+              livePlayers.draw({
+                now, camera: renderCamera, cue, balls, striking: cueAnimating,
+                localSeat: localSeatRef.current, power: powerRef.current ?? 0,
+                activeSeat: cueAnimating ? characterShotShooter : frameRef.current?.activePlayer,
+                anchor: cueStickAnchorRef.current, support,
+                placing: inHandPlacementModeRef.current,
+                hidden: Boolean(cueGalleryStateRef.current?.active || replayPlaybackRef.current || hudRef.current?.over)
+              });
+            } else livePlayers.disable();
             ballRenderLod.render(renderer, scene, renderCamera, balls);
             aiSpectatorWasRendered=renderCamera===aiSpectatorCamera;
           }
@@ -25251,6 +25280,7 @@ const shotPowerRef = useRef(0);
         lightingRigRef.current = null;
         worldRef.current = null;
         activeRenderCameraRef.current = null;
+        livePlayers.dispose();
         cueReach.dispose();
         cueBodyRef.current = null;
         resolveSpinDialRef.current = null;
@@ -26464,6 +26494,7 @@ const shotPowerRef = useRef(0);
                 <h3 className="text-[10px] uppercase tracking-[0.35em] text-emerald-100/70">
                   Graphics
                 </h3>
+                {humanPlayers.button}
                 <p className="mt-1 text-[0.7rem] text-white/70">
                   Match the Murlan Royale quality presets for identical FPS and clarity choices.
                 </p>

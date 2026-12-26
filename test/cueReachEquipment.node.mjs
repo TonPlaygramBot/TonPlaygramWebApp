@@ -114,8 +114,14 @@ test('Snooker Royal starts physics at rendered tip contact and waits before shot
   const liveEnd = source.indexOf('const shouldStreamAim =', live);
   assert.ok(live > 0 && liveEnd > live);
   const draw = source.slice(live, liveEnd);
-  assert.match(draw, /syncCueShadow\(\);\s*syncCueReach\(baseRenderCamera\);/);
-  assert.match(draw, /syncCueReach\(baseRenderCamera\);\s*const renderCamera\s*=\s*\(spectatorAllowed\(\)\s*\?\s*resolveAiSpectatorCamera\(baseRenderCamera\)\s*:\s*null\)\s*\?\?\s*baseRenderCamera;\s*ballRenderLod\.render\(renderer, scene, renderCamera, balls\);/);
+  assert.match(draw, /syncCueShadow\(\);\s*const support = syncCueReach\(baseRenderCamera\);/);
+  assert.match(draw, /const renderCamera\s*=\s*\(spectatorAllowed\(\)\s*\?\s*resolveAiSpectatorCamera\(baseRenderCamera\)\s*:\s*null\)\s*\?\?\s*baseRenderCamera;/);
+  const camera = draw.indexOf('const renderCamera');
+  const players = draw.indexOf('livePlayers.draw({');
+  const render = draw.indexOf('ballRenderLod.render(renderer, scene, renderCamera, balls);');
+  assert.ok(camera > draw.indexOf('syncCueReach(') && players > camera && render > players);
+  assert.match(draw.slice(players, render), /camera: renderCamera,[\s\S]+anchor: cueStickAnchorRef\.current, support,/);
+  assert.match(source, /return cueReach\.pose\(\{/);
   assert.match(source, /syncCueShadow\(\);\s*cueReach\.hide\(\);[^\n]*\s*ballRenderLod\.render\(renderer, scene, frameCamera \?\? camera, balls\);/);
 });
 
