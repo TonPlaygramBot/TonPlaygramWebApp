@@ -41,7 +41,7 @@ export function treeSoilOnPairedMedian(roads:readonly Road[],x:number,z:number){
   a.ux*b.ux+a.uz*b.uz<-.93&&a.side*b.side>0&&Math.abs(a.side)+Math.abs(b.side)<=a.r.w/2+b.r.w/2+9));
 }
 export function makeTreeSoilVeto(){
- const parks=spatialIndex(WORLD.parks,bounds,64);
+ const parks:(x:number,z:number,pad:number)=>typeof WORLD.parks=spatialIndex(WORLD.parks,bounds,64);
  return (tree:TreeSoilSeed,h:number,placement?:TreeSoilPlacement)=>{
   const p=placement??{x:tree.x,z:tree.z,angle:0}, {x,z}=p;
   const c=Math.cos(p.angle),s=Math.sin(p.angle),extent=h*(Math.abs(c)+Math.abs(s));

@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
+import {hasImageSize} from './textureDimensions';
 
 const ASSET='/assets/tirana-streets/urban-flora/gazania-h-photographic-512.glb';
 const MAX_TROUGHS=4, OFFSETS=[-.39,0,.39], RANGE=30;
@@ -110,7 +111,7 @@ export class BoulevardPhotoFlowers{
     const meshes:T.Mesh[]=[];scene.traverse(o=>{if(o instanceof T.Mesh)meshes.push(o);});
     const mesh=meshes[0],m=mesh?.material;
     if(meshes.length!==1||!(m instanceof T.MeshStandardMaterial)||mesh.geometry.index?.count!==10620||
-      m.transparent||m.alphaTest!==.5||[m.map,m.normalMap,m.roughnessMap].some(t=>t?.image?.width!==512||t.image.height!==512))return;
+      m.transparent||m.alphaTest!==.5||[m.map,m.normalMap,m.roughnessMap].some(t=>!hasImageSize(t?.image,512,512)))return;
     geometry=fitSource(mesh);
     if(!geometry)return;
     const flowers=new T.InstancedMesh(geometry,m,MAX_TROUGHS*OFFSETS.length);

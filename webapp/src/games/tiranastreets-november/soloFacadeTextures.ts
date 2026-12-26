@@ -106,25 +106,40 @@ export async function loadSoloFacadeTextures({
           ) && worldTextures.delete(previous)) previous.dispose();
         }
       }
-      if (i === 0 && normalDetail?.enabled()) void requestSoloFacadeNormalDetail({
-        // Only ordinary slot 2 has the generic central-relief shader without
-        // a bespoke frontage chain. The matching scan is mild on top of it.
-        surface: 'preconcrete', color: texture,
-        materials: applicable.filter(m => m === materials[2] && m.userData.tiranaSoloFacadeOwner===true && m.userData.centralRelief===true),
-        worldTextures, maxAnisotropy, enabled: normalDetail.enabled, load: normalDetail.load, isDisposed, signal
-      });
-      if (i === 2 && normalDetail?.enabled()) void requestSoloFacadeNormalDetail({
-        // Both ordinary white-stucco buckets share this actual photo/normal UV.
-        // The bespoke frontage and central-relief shaders are on other slots.
-        surface: 'stucco', color: texture, materials: applicable.filter(m => m.userData.tiranaSoloFacadeOwner===true), worldTextures, maxAnisotropy,
-        enabled: normalDetail.enabled, load: normalDetail.load, isDisposed, signal
-      });
-      if (i === 1 && normalDetail?.enabled()) void requestSoloFacadeNormalDetail({
-        // The independently reviewed slot 1 shader remains untouched.
-        color: texture, materials: applicable.filter(m => m === materials[6] && m.userData.tiranaSoloFacadeOwner===true), worldTextures, maxAnisotropy,
-        enabled: normalDetail.enabled, load: normalDetail.load, isDisposed, signal
-      });
+      paintFamilies.set(texture, i);
+      if (normalDetail?.enabled()) {
+        refreshSoloFacadeNormals({materials, worldTextures, maxAnisotropy, isDisposed, normalDetail, signal}, texture);
+      }
     }
   }
 }
 
+// Only the original, successfully staged albedos can opt into their matching
+// normals. A graphics switch can happen during initial or late image staging.
+const paintFamilies = new WeakMap<THREE.Texture, number>();
+const pending = new WeakSet<THREE.Texture>();
+const surfaces = [
+  {paint: 0, surface: 'preconcrete', slots: [2]},
+  {paint: 1, surface: 'tile', slots: [6]},
+  {paint: 2, surface: 'stucco', slots: [3, 7]}
+] as const;
+
+export function refreshSoloFacadeNormals({
+  materials, worldTextures, maxAnisotropy, isDisposed, normalDetail, signal
+}: FacadeContext, fresh?: THREE.Texture) {
+  if (!normalDetail?.enabled() || isDisposed() || signal?.aborted) return;
+  for (const {paint, surface, slots} of surfaces) {
+    const targets = slots.map(i => materials[i]).filter(m =>
+      m?.userData.tiranaSoloFacadeOwner === true && !m.normalMap && m.map &&
+      paintFamilies.get(m.map) === paint && (!fresh || m.map === fresh) &&
+      (surface !== 'preconcrete' || m.userData.centralRelief === true)
+    );
+    const color = targets[0]?.map;
+    if (!color || pending.has(color) || !worldTextures.has(color)) continue;
+    pending.add(color);
+    void requestSoloFacadeNormalDetail({
+      surface, color, materials: targets, worldTextures, maxAnisotropy,
+      enabled: normalDetail.enabled, load: normalDetail.load, isDisposed, signal
+    }).finally(() => pending.delete(color));
+  }
+}

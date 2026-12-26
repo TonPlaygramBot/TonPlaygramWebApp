@@ -1,3 +1,4 @@
+import {applyCloseStreetScan,closeStreetRange} from './closeStreetScan';
 import {SidewalkTreeSoil,isTreeSoilPavement} from './sidewalkTreeSoil';
 import {DURRES_RETAIL_SURFACE_WEIGHT_GLSL} from './durresRetailFinish';
 import {reviewedBridgePavingFor} from '../tirana-environment/reviewedBridgePaving.mjs';
@@ -43,7 +44,7 @@ function settlePathAsphaltScan(scan:PathAsphaltScan,key:'map'|'normalMap'|'rough
  scan[key].value=texture;
  scan.ready.value=scan.map.value&&scan.normalMap.value&&scan.roughnessMap.value?1:0;
 }
-export function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pavement=false,reviewStreetFinish=false,treeRim=false,pathScan?:PathAsphaltScan){
+export function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pavement=false,reviewStreetFinish=false,treeRim=false,pathScan?:PathAsphaltScan,closeRange?:{value:number}){
  material.onBeforeCompile=(shader,renderer)=>{
   // A known asphalt walkway must not inherit a concrete paving map. Reuse
   // the already resident road scan only on renderers with ample sampler space.
@@ -91,6 +92,7 @@ export function applyStreetWeathering(material:T.MeshStandardMaterial,amount:num
      vec2 uv=metres/tile;
      vec2 aa=clamp(metresAA/tile,.001,.45);
      uv.x+=stagger*mod(floor(uv.y),2.0);
+     /* close-street-bond */
      vec2 line=1.0-smoothstep(vec2(.012),vec2(.012)+aa,abs(fract(uv+.5)-.5));
      vec2 cell=fract(floor(uv)*vec2(.1031,.1379));
      float variation=vCorridorMaterial.x>.5&&vCorridorMaterial.x<18.5
@@ -393,6 +395,7 @@ export function applyStreetWeathering(material:T.MeshStandardMaterial,amount:num
       if(curbFace)diffuseColor.rgb*=vec3(1.28,1.40,1.55);
       float coverage=curbFace?.50:untiled?1.:surfaceId>25.5?.79:slab?.84:.39*step(.5,vPaving.z);
       diffuseColor.rgb=mix(diffuseColor.rgb,diffuse*vec3(.315,.294,.267),coverage);
+      /* close-street-face */
     #endif`:
     'vec3 tone=urbanCorridorTone(vUrbanSurface);'}
     ${reviewStreetFinish?`
@@ -539,8 +542,9 @@ export function applyStreetWeathering(material:T.MeshStandardMaterial,amount:num
      roughnessFactor=roughness*(concreteRoad?.92:1.);`);
    shader.fragmentShader=warpAsphaltUV(shader.fragmentShader,T.ShaderChunk,'vUrbanSurface','vStreetBands');
   }
+  if(closeRange&&!treeRim)applyCloseStreetScan(shader,renderer,pavement,closeRange);
  };
- material.customProgramCacheKey=()=> `tirana-shared-street-weathering-${pavement?'v20-curb-relief':'v18'}-${pavement?'pavement':'asphalt'}-${Number(reviewStreetFinish)}-${Number(treeRim)}${pavement&&!treeRim&&pathScan?'-shared-asphalt-path-v1':''}`;
+ material.customProgramCacheKey=()=> `tirana-shared-street-weathering-${pavement?'v20-curb-relief':'v18'}-${pavement?'pavement':'asphalt'}-${Number(reviewStreetFinish)}-${Number(treeRim)}${pavement&&!treeRim&&pathScan?'-shared-asphalt-path-v1':''}${closeRange?'-close-scan-v1':''}`;
 }
 
 /** One surface owner for the complete city. Cheap asphalt reaches the horizon;
@@ -573,6 +577,10 @@ export class UrbanRoadCells {
  private slopes?:CrossingSlopes;
  private opening?:{district:District;mesh:T.Mesh};
  private readonly pathAsphaltScan=createPathAsphaltScan();
+ private readonly closeRange={value:0};
+ setSurfaceDetail(preset:'battery'|'balanced'|'high'){
+  if(!this.dead)this.closeRange.value=closeStreetRange(preset);
+ }
  private asphalt=new T.MeshStandardMaterial({color:0x777b78,roughness:URBAN_ASPHALT.roughness,metalness:URBAN_ASPHALT.metalness});
  get aerialLightingSurface(){return this.asphalt;}
  private pavement=new T.MeshStandardMaterial({color:0xb5afa3,roughness:.92});
@@ -582,7 +590,9 @@ export class UrbanRoadCells {
   this.reviewedBridgePaving=reviewedBridgePavingFor(WORLD.roads,reviewStreetFinish);
   this.materials=new EnvironmentMaterials(loadTextures, true);this.materials.apply(this.pavement,'concrete_pavement');this.asphalt.userData.environmentSurface=true;
   this.asphalt.userData.environmentRoad=true;this.asphalt.normalScale.setScalar(URBAN_ASPHALT.normalStrength);
-  applyStreetWeathering(this.asphalt,.31,false,reviewStreetFinish);applyStreetWeathering(this.pavement,.22,true,reviewStreetFinish,false,loadTextures?this.pathAsphaltScan:undefined);
+  const range=loadTextures&&reviewStreetFinish?this.closeRange:undefined;
+  applyStreetWeathering(this.asphalt,.31,false,reviewStreetFinish,false,undefined,range);
+  applyStreetWeathering(this.pavement,.22,true,reviewStreetFinish,false,loadTextures?this.pathAsphaltScan:undefined,range);
   this.cells=splitRoadCells(WORLD.roads,240,this.bends);this.group.name='Tirana:streamed-road-cells';
   // Index source records only. Tessellating every road in the region here used
   // hundreds of MB before the loading UI could paint on a phone.
@@ -918,5 +928,5 @@ export class UrbanRoadCells {
    ready:loadedDistricts===this.selectedDistricts.size,radius:SURFACE_RADIUS};
  }
  private release(c:Cell){this.treeSoil?.evict(c.key);c.root?.traverse(o=>{if(o instanceof T.Mesh)o.geometry.dispose();});c.root?.removeFromParent();c.root=undefined;c.paving=undefined;this.cache.delete(c);}
- dispose(){if(this.dead)return;this.dead=true;this.pathAsphaltScan.ready.value=0;this.pathAsphaltScan.map.value=this.pathAsphaltScan.normalMap.value=this.pathAsphaltScan.roughnessMap.value=null;this.treeSoil?.dispose();this.treeSoil=undefined;this.releaseOpening();this.districtJobs.dispose();this.jobs.dispose();this.slopes=undefined;this.materials.dispose();for(const d of this.districtCache)this.releaseDistrict(d);this.districts=[];this.selectedDistricts.clear();for(const c of this.cache)this.release(c);this.textures.forEach(t=>t.dispose());this.asphalt.dispose();this.pavement.dispose();this.group.clear();this.group.removeFromParent();}
+ dispose(){if(this.dead)return;this.dead=true;this.closeRange.value=0;this.pathAsphaltScan.ready.value=0;this.pathAsphaltScan.map.value=this.pathAsphaltScan.normalMap.value=this.pathAsphaltScan.roughnessMap.value=null;this.treeSoil?.dispose();this.treeSoil=undefined;this.releaseOpening();this.districtJobs.dispose();this.jobs.dispose();this.slopes=undefined;this.materials.dispose();for(const d of this.districtCache)this.releaseDistrict(d);this.districts=[];this.selectedDistricts.clear();for(const c of this.cache)this.release(c);this.textures.forEach(t=>t.dispose());this.asphalt.dispose();this.pavement.dispose();this.group.clear();this.group.removeFromParent();}
 }

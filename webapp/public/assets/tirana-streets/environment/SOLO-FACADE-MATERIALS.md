@@ -48,3 +48,18 @@ with mipmaps), not a fabricated height or 4K detail layer.
 ## Optional matching Preconcrete Wall 001 relief
 
 `solo-preconcrete-wall-001-normal-512.webp` uses the same generic [Preconcrete Wall 001](https://polyhaven.com/a/preconcrete_wall_001) CC0 scan by Dimitrios Savva and Rico Cilliers. Official 1K GL normal JPEG MD5 `ec832c882c79b349f5163f43dd638b34` (178,759 bytes), SHA-256 `bed16af476b3fdbb50392c135ea22cf645d4541b03c3d197cfc112136ea2787e`. Matched official diffuse JPEG MD5 `f61addd99f2d1943c1caf5781ada3974` (208,699 bytes); current repo diffuse direct Lanczos grayscale correlation 0.97497, flip/rotate alternatives near zero. The 512 linear signed normal vectors were periodically padded, Lanczos resized, renormalized and encoded losslessly, preserving OpenGL Y+ orientation. The output is 250,090 bytes, SHA-256 `27b9940bb9ea87361b3a234d8ce911111e64aadc3407b97a37e886b58f1fab1a`; max unit length quantization residual 0.005782. It is offered only to the exact owned ordinary palette slot 2 with the generic central-relief marker on supported manual High, mild tangent strength 0.20. Existing slots 0, 1, 5 and other authored shaders, diffuse maps, geometry, collisions, locations and default graphics are unchanged; existing tile/white-stucco 0.45 and retirement behavior are retained. Adds one bounded approximately 1.33 MiB mipmapped linear texture. Not a 4K or location-specific photo layer.
+
+## Near-wall response on manual High
+
+On supported devices, the three matching CC0 normals above drive close-up
+shading for ordinary concrete, tile and stucco walls. Tangent strength reaches
+0.91, 0.80 and 0.94 respectively within 12 metres, easing back to the
+original 0.20, 0.45 and 0.45 at 56 metres. The shader estimates local dry
+roughness and pore shading from the filtered albedo and normal samples.
+A soft contact shade falls away above the base of each wall. These are
+lighting approximations. No measured roughness map, extra texture lookup,
+geometry or full-screen pass is involved.
+
+The existing device and data-saver limits apply. Entering High after loading
+can now restore the matched maps to their original colour slots. Leaving
+High releases them and restores the original material shader chain.
