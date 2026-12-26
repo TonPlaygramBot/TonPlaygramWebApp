@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 const root='/assets/tirana-streets/environment/';
-const scans={tile:{file:'solo-concrete-tile-normal-512.webp',owner:'soloConcreteTileScanNormal'},stucco:{file:'solo-white-stucco-normal-512.webp',owner:'soloWhiteStuccoScanNormal'}} as const;
+const scans={tile:{file:'solo-concrete-tile-normal-512.webp',owner:'soloConcreteTileScanNormal',strength:.45},stucco:{file:'solo-white-stucco-normal-512.webp',owner:'soloWhiteStuccoScanNormal',strength:.45},preconcrete:{file:'solo-preconcrete-wall-001-normal-512.webp',owner:'soloPreconcreteWallScanNormal',strength:.20}} as const;
 const owners=Object.values(scans).map(scan=>scan.owner);
 export type DetailOptions={
   color:THREE.Texture;materials:readonly THREE.MeshStandardMaterial[];
@@ -14,7 +14,7 @@ export type DetailOptions={
  * the first city palette; ownership remains with the existing scene. */
 export function requestSoloFacadeNormalDetail(o:DetailOptions):Promise<boolean>{
  const {color,materials,worldTextures,maxAnisotropy,enabled,isDisposed,signal,load=(url=>new THREE.TextureLoader().loadAsync(url)),budgetMs=4500}=o;
- const {file,owner}=scans[o.surface??'tile'];
+ const {file,owner,strength}=scans[o.surface??'tile'];
  if(signal?.aborted||isDisposed()||!enabled()||!materials.some(m=>m?.map===color&&!m.normalMap))return Promise.resolve(false);
  return new Promise(resolve=>{
    let active=true;
@@ -34,7 +34,7 @@ export function requestSoloFacadeNormalDetail(o:DetailOptions):Promise<boolean>{
      map.anisotropy=Math.max(1,Math.min(4,maxAnisotropy));
      map.userData[owner]=true;map.needsUpdate=true;
      worldTextures.add(map);
-     for(const m of targets){m.userData[owner]=m.normalScale.toArray();m.normalMap=map;m.normalScale.set(.45,.45);m.needsUpdate=true;}
+     for(const m of targets){m.userData[owner]=m.normalScale.toArray();m.normalMap=map;m.normalScale.set(strength,strength);m.needsUpdate=true;}
      finish(true);
    },()=>finish(false));
  });

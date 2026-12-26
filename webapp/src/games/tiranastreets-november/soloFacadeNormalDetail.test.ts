@@ -36,3 +36,27 @@ it('the white stucco request rejects a late changed preference or a nonmatching 
  const ready=requestSoloFacadeNormalDetail({...o,surface:'stucco',enabled:()=>enabled,load:()=>new Promise(done=>resolve=done)});
  await wait();enabled=false;resolve(t.t);assert.equal(await ready,false);assert.equal(t.count(),1);assert.equal(o.worldTextures.size,1);
 });
+
+it('matching Preconcrete scan is confined to the existing owned slot 2 and retains the generic central-relief owner',async()=>{
+ const materials=Array.from({length:8},()=>new T.MeshStandardMaterial()),textures=new Set<T.Texture>();
+ for(const i of [0,2,5]){materials[i].userData.tiranaSoloFacadeOwner=true;materials[i].userData.centralRelief=true;}
+ materials[2].normalScale.set(.62,.71);const scan=source(),urls:string[]=[];
+ await loadSoloFacadeTextures({materials,worldTextures:textures,maxAnisotropy:4,isDisposed:()=>false,load:async()=>new T.Texture(),normalDetail:{enabled:()=>true,load:async url=>{urls.push(url);return scan.t}}});
+ await wait();assert.deepEqual(urls,['/assets/tirana-streets/environment/solo-preconcrete-wall-001-normal-512.webp']);
+ assert.equal(textures.size,5);assert.equal(materials[2].normalMap,scan.t);
+ for(const i of [0,1,3,4,5,6,7])assert.equal(materials[i].normalMap,null);
+ assert.equal(materials[2].map,materials[0].map);assert.equal(materials[2].map,materials[5].map);
+ assert.deepEqual(scan.t.repeat.toArray(),[5/4,5/4]);assert.equal(scan.t.colorSpace,T.NoColorSpace);
+ assert.deepEqual(materials[2].normalScale.toArray(),[.2,.2]);
+ assert.equal(materials[2].userData.centralRelief,true);
+ retireSoloFacadeNormalDetail(materials,textures);assert.equal(scan.count(),1);assert.equal(textures.size,4);
+ assert.deepEqual(materials[2].normalScale.toArray(),[.62,.71]);assert.ok(materials.every(m=>m.normalMap===null));
+});
+it('Preconcrete scan is not requested for a missing real owner, missing generic shader, or disabled High gate',async()=>{
+ for(const [owned,marked,enabled] of [[false,true,true],[true,false,true],[true,true,false]]){
+ const materials=Array.from({length:8},()=>new T.MeshStandardMaterial()),textures=new Set<T.Texture>();
+ materials[2].userData.tiranaSoloFacadeOwner=owned;materials[2].userData.centralRelief=marked;let calls=0;
+ await loadSoloFacadeTextures({materials,worldTextures:textures,maxAnisotropy:4,isDisposed:()=>false,load:async()=>new T.Texture(),normalDetail:{enabled:()=>enabled,load:async()=>{calls++;return source().t}}});
+ await wait();assert.equal(calls,0);assert.equal(textures.size,4);assert.ok(materials.every(m=>m.normalMap===null));
+ }
+});
