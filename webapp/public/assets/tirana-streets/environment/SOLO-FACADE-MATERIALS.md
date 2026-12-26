@@ -53,7 +53,7 @@ with mipmaps), not a fabricated height or 4K detail layer.
 
 On supported devices, the three matching CC0 normals above drive close-up
 shading for ordinary concrete, tile and stucco walls. Tangent strength reaches
-0.91, 0.80 and 0.94 respectively within 12 metres, easing back to the
+0.58, 0.80 and 0.94 respectively within 12 metres, easing back to the
 original 0.20, 0.45 and 0.45 at 56 metres. The shader estimates local dry
 roughness and pore shading from the filtered albedo and normal samples.
 A soft contact shade falls away above the base of each wall. These are
@@ -63,3 +63,18 @@ geometry or full-screen pass is involved.
 The existing device and data-saver limits apply. Entering High after loading
 can now restore the matched maps to their original colour slots. Leaving
 High releases them and restores the original material shader chain.
+
+
+## Sunlight on frames and raised trim
+
+The existing apartment and street glass shaders project their frame widths
+onto recessed curtains using the sky direction and weather. This fades
+at distance, under cloud and at dusk. The economy path skips it. The
+outdoor reflection and interior light keep their own brightness.
+
+On eligible central panels and streamed plaster, the sun direction and
+wall gradients determine how far the sill and horizontal trim shade the
+direct light. This fades out by 64 metres. On manual High the central
+stone edging also attenuates the underlying wall grain and deep joints
+using the same filtered scan samples. No new images, lights, mesh draws,
+storefronts, openings or building heights are required.

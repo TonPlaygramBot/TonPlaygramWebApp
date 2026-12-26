@@ -159,6 +159,35 @@ vec3 officeUpperRelief(vec3 substrate,vec2 bay,vec2 pane,vec2 aa,float seed) {
   wall=mix(wall,substrate*1.15,detail*away*max(jamb*.67,sill*.85));
   return mix(substrate,wall,away);
 }
+
+// The central and streamed renderers share this projection. Recover the
+// sun's travel in bay units per metre of wall depth using both screen
+// gradients so opposite windings and different floor pitches agree.
+float projectedTrimShade(vec3 toward,vec3 q0,vec3 q1,vec2 bay,vec2 pane,vec2 dx,vec2 dy,bool panel) {
+  vec3 plane=cross(q0,q1);
+  float area=length(plane);
+  vec3 outward=plane/max(area,1e-10);
+  float facing=dot(outward,toward);
+  vec2 projection=vec2(dot(cross(toward,q1),outward),
+                       dot(cross(q0,toward),outward));
+  vec2 reach=(dx*projection.x+dy*projection.y)/max(area*max(.22,facing),1e-10);
+  vec2 cell=fract(bay)-.5;
+  vec2 blur=abs(dx)+abs(dy)+.004;
+  float below=-cell.y-pane.y-(panel ? .064 : .075);
+  // Intersect the ray with the underside of the projecting stone
+  // sill. Clip both ends of the ledge and soften its outer edge.
+  float reachY=clamp(.17*reach.y,0.,.20);
+  float side=cell.x+reach.x*max(0.,below)/max(reach.y,.01);
+  float endFade=1.-smoothstep(.047-blur.x,.067+blur.x,abs(side)-pane.x-(panel ? 0. : .022));
+  float sillShadow=endFade*smoothstep(-blur.y,blur.y,below)
+    *(1.-smoothstep(reachY-blur.y,reachY+blur.y,below));
+  float courseGap=(panel ? .423 : .47)-cell.y;
+  float courseShadow=smoothstep(-blur.y,blur.y,courseGap)
+    *(1.-smoothstep(.38*reachY-blur.y,.38*reachY+blur.y,courseGap));
+  float strength=smoothstep(.04,.32,facing)*smoothstep(.004,.038,reachY)
+    *(1.-smoothstep(.012,.034,max(blur.x,blur.y)))*(1.-smoothstep(32.,64.,length(vViewPosition)));
+  return strength*max(.91*sillShadow,.73*courseShadow);
+}
 `;
 
 // Only the simulated shallow profiles of the existing anonymous upper wall.

@@ -19,6 +19,13 @@ const tangentResponse = ShaderChunk.normal_fragment_maps.replace(
     float closeWall = (1. - step(.5, facingUp)) * (1. - smoothstep(12., 56., length(vViewPosition)));
     float scanLuminance = dot(sampledDiffuseColor.rgb, vec3(.2126, .7152, .0722));
     float grain = clamp(scanLuminance - soloScan.y, -.22, .18);
+    // The raised stone trim covers the tile joints or concrete pits
+    // underneath. Keep a fraction of the filtered grain on the stone.
+    float stone = 0.;
+    #ifdef TIRANA_CENTRAL_TRIM
+      stone = closeWall * smoothstep(.006,.047,centralReliefHeight);
+    #endif
+    mapN.xy *= 1. - .78 * stone;
     float slope = dot(mapN.xy, mapN.xy);
     // Dark pits scatter more light than polished aggregate. Fade subtleties
     // before they alias as the camera recedes down the street.
@@ -32,10 +39,12 @@ const tangentResponse = ShaderChunk.normal_fragment_maps.replace(
     // The weathered concrete diffuse already contains very dark cracks.
     // Lift only those pits towards the mean mineral tone, preserving the
     // original lighting, edge tint and projected window contact shadows.
-    float fill = soloScan.w * closeWall;
-    float lift = clamp(soloScan.y / max(.06, scanLuminance) - 1., 0., 2.);
+    float fill = mix(soloScan.w * closeWall, .87, stone);
+    float lift = clamp(soloScan.y / max(.06, scanLuminance) - 1., -.24 * stone, 2. + 2. * stone);
     diffuseColor.rgb *= 1. + fill * lift;
-    diffuseColor.rgb *= 1. + closeWall * ((grain * .85 - pore * .12) * (1. - 2. * fill) - .14 * footing - .24 * contact);
+    float accent = (grain * .85 - pore * .12) * (1. - 2. * soloScan.w * closeWall);
+    diffuseColor.rgb *= 1. + closeWall * (accent * (1. - stone) - .14 * footing - .24 * contact);
+    roughnessFactor = mix(roughnessFactor, .72, stone);
     mapN.xy *= mix(normalScale, vec2(soloScan.x), closeWall);
   #else
     mapN.xy *= normalScale;
