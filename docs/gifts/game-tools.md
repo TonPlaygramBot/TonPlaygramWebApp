@@ -10,6 +10,14 @@ The game has priority in the menu. All 86 catalog IDs have game titles and artwo
 
 In your collection or the shop, open a gift and choose **Game 3D** to inspect its game piece. Drag to rotate, pinch to zoom or tap **Reset view**. **Original** still shows the original collectible. The menu starts with the icon so opening it does not start a 3D renderer. If WebGL is unavailable, the artwork stays available.
 
+## Game artwork
+
+The picker, delivery animation and collection crop square previews from the same artwork. Each game loads one local WebP strip of five or six transparent 192 px frames. These are offline renders of the project's own Three.js models. The order of the IDs in `GAME_SETS` determines the frame, independently of the price sort. A device without WebGL can still display the render. A failed image request falls back to the local SVG.
+
+Regenerate the strips after changing geometry, color or ID order. With Playwright Chromium and the root and webapp dependencies installed, run `node webapp/scripts/render-game-gifts.mjs` from the repository root. Set `CHROMIUM_PATH` to use a local Chromium executable. Add one family name, for example `cards`, to regenerate just that strip. Commit the updated files in `webapp/public/assets/gifts/game/` alongside the code. Production builds do not run the generator.
+
+Use **Try tool** to test a design inside the picker before sending. This trial never charges the account or changes the equipped tool.
+
 ## Using a gift
 
 From the match gift menu, tap **My tools**, then tap an owned design to equip it or **Remove** to turn it off. Equipping is free. Copies of the same design share one row, with the equipped copy preferred. The account collection still lists each copy separately and lets you select one with **Equip for games**. One tool is active per account on this device, including in future matches.
@@ -38,6 +46,6 @@ Run from the repository root with MongoDB binaries available for the isolated te
 
 ```sh
 node --experimental-test-module-mocks --test bot/tests/accountGifts.test.js bot/tests/accountIdentitySecurity.test.js
-node --test test/giftCatalog.node.mjs test/giftArtworkAssets.node.mjs test/dominoRoyalLifecycle.node.mjs test/snakeGiftAudio.node.mjs test/chessGiftAudio.node.mjs
-npm run test:navigation --prefix webapp -- QuickGifts GiftFlight GiftIcon.navigation Nfts.navigation WalletBalance gameTextChat --maxWorkers=1
+node --test test/giftCatalog.node.mjs test/giftArtworkAssets.node.mjs test/gameGiftThumbnails.node.mjs test/dominoRoyalLifecycle.node.mjs test/snakeGiftAudio.node.mjs test/chessGiftAudio.node.mjs
+npm run test:navigation --prefix webapp -- QuickGifts GiftFlight GameSculpture GiftIcon.navigation Nfts.navigation WalletBalance gameTextChat --maxWorkers=1
 ```

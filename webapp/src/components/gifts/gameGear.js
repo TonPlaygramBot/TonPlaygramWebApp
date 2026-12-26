@@ -112,6 +112,8 @@ for (const [slug, [game, model, ids, titles]] of Object.entries(GAME_SETS)) {
     const tool = ['tap', 'drag', 'hold'][index % 3];
     profiles.set(id, {
       slug,
+      variant: index,
+      designs: names.length,
       game,
       model,
       title: names[index],

@@ -108,3 +108,19 @@ export function gameTokenUrl(gift) {
   art.set(gift.id, url);
   return url;
 }
+
+// One transparent horizontal strip per game. A square crop shows a single
+// collectible at the same camera angle as the 3D viewer, even without WebGL.
+export function gameThumbnail(gift) {
+  const profile = gearFor(gift?.id);
+  if (!profile) return null;
+  return {
+    src: '/assets/gifts/game/' + profile.model + '.webp',
+    position: (100 * profile.variant) / Math.max(1, profile.designs - 1) + '% 50%'
+  };
+}
+
+export function fallbackToken(img, gift) {
+  const url = gameTokenUrl(gift);
+  if (url && img.getAttribute('src') !== url) img.src = url;
+}

@@ -73,8 +73,7 @@ export function createLudoSeatCamera(
       if (finite(point)) rails.push(point.clone().applyMatrix4(group.matrixWorld));
     }
   }
-  const shotOffset = new Vector3(),
-    seatOffset = new Vector3();
+  const shotOffset = new Vector3();
   const homeNear = camera.near;
   const homeFov = camera.fov;
   // Snapshot the last normally rendered seated pose. Manual yaw must not run
@@ -114,14 +113,17 @@ export function createLudoSeatCamera(
     camera.near = homeNear;
     camera.updateProjectionMatrix();
   };
+  function takeControl() {
+    blocked = true;
+    restoreNear();
+  }
   function interrupt() {
+    takeControl();
+    inShot = false;
+    returning = 1;
     yawSeatValid = false;
     yawLocked = false;
     autoYaw = 0;
-    blocked = true;
-    inShot = false;
-    returning = 1;
-    restoreNear();
     setEyeView(false);
   }
   function drawYawPose(yaw: number) {
@@ -243,6 +245,7 @@ export function createLudoSeatCamera(
       return { targetZ, minimum: depth + height * cos + (front - targetZ) * sin };
     },
     interrupt,
+    takeControl,
     center() {
       interrupt();
       scale = 1;
@@ -254,8 +257,7 @@ export function createLudoSeatCamera(
       yawLocked = false;
       autoYaw = 0;
       // A pinch during a shot takes control without teleporting to the seat.
-      blocked = true;
-      restoreNear();
+      takeControl();
       // Reverse a pinch immediately, even if the previous move hit a rail.
       const from = factor > 1 ? Math.max(scale, zoomFloor) : scale;
       scale = clamp(from * factor, 0.68, 1.34);
@@ -431,40 +433,46 @@ export function createLudoSeatCamera(
       } else {
         distance = normalDistance;
       }
-      desired.set(focus.x, focus.y + Math.sin(tilt) * distance, focus.z + Math.cos(tilt) * distance);
-      aim.copy(focus);
-      // Rotate the sightline, never the board or the selected token.
-      aim.x += Math.tan(look.yaw) * distance * Math.cos(tilt);
-      aim.y += Math.tan(look.pitch) * distance;
+      let lookWeight = 1;
       if (returning < 1) {
-        returning = reduced || look.active ? 1 : Math.min(1, returning + dt / 0.48);
+        returning = reduced ? 1 : Math.min(1, returning + dt / 0.48);
         const progress = MathUtils.smoothstep(returning, 0, 1);
-        target.lerpVectors(shotTarget, aim, progress);
+        target.lerpVectors(shotTarget, focus, progress);
+        lookWeight = progress;
         // A straight lerp from the opposite side can cross the look-at axis,
         // spinning the whole board by 180° in one frame. Arc around the action
         // along the shortest yaw instead, with the same eased end points.
         shotOffset.subVectors(shotPosition, shotTarget);
-        seatOffset.subVectors(desired, aim);
         const from = Math.atan2(shotOffset.x, shotOffset.z);
-        const turn = Math.atan2(seatOffset.x, seatOffset.z) - from;
-        const yaw = from + Math.atan2(Math.sin(turn), Math.cos(turn)) * progress;
+        const yaw = from * (1 - progress);
         const reach = MathUtils.lerp(
           Math.hypot(shotOffset.x, shotOffset.z),
-          Math.hypot(seatOffset.x, seatOffset.z),
+          distance * cos,
           progress
         );
         camera.position
           .set(
             Math.sin(yaw) * reach,
-            MathUtils.lerp(shotOffset.y, seatOffset.y, progress),
+            MathUtils.lerp(shotOffset.y, distance * sin, progress),
             Math.cos(yaw) * reach
           )
           .add(target);
         // Clear the pieces as the view returns from the impact.
         camera.position.y += Math.sin(progress * Math.PI) * radius * 0.22;
       } else {
-        camera.position.copy(desired);
-        target.copy(aim);
+        camera.position.set(focus.x, focus.y + sin * distance, focus.z + cos * distance);
+        target.copy(focus);
+      }
+      // Turn the sightline in camera space after computing the return arc.
+      // Dragging across center during a reverse shot must not switch which
+      // side of the table the camera passes on.
+      if (look.yaw || look.pitch) {
+        const horizontal = Math.tan(look.yaw) * lookWeight;
+        const vertical = Math.tan(look.pitch) * lookWeight * camera.position.distanceTo(target);
+        const dx = camera.position.x - target.x;
+        target.x += horizontal * (camera.position.z - target.z);
+        target.z -= horizontal * dx;
+        target.y += vertical;
       }
       camera.lookAt(target);
       camera.updateMatrixWorld();

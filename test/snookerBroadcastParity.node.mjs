@@ -161,6 +161,7 @@ function shotFixture(game, manualTop = false) {
   const calls = [];
   const context = fixture({
     shooting: false, shootingRef: { current: false }, shotStartedAt: 0, disposed: false,
+    shotPrediction: null,
     getNow: () => 100, shotImpactPending: true, shotImpactFallbackTimer: null,
     maxPowerLiftTriggered: false, cueImpactCameraRef: { current: null },
     preShotTopViewRef: { current: false }, preShotTopViewLockRef: { current: false },
@@ -199,6 +200,24 @@ test('both shot lifecycles hand off at 2600 ms and preserve the pre-shot manual 
       assert.equal(pending.size, 0);
     }
   }
+});
+
+test('Pool keeps its rail-first camera when the delayed broadcast timer fires', () => {
+  const { context, pending, calls, set } = shotFixture(games[0]);
+  set(true);
+  const [{ callback }] = pending.values();
+  // Impact has already framed the predicted rebound and locked the view.
+  context.shotPrediction = { rebound: { broadcastActive: true } };
+  context.topViewRef.current = true;
+  context.topViewLockedRef.current = true;
+  pending.clear();
+  callback();
+  assert.equal(context.shotCameraHoldTimeoutRef.current, null);
+  assert.equal(context.topViewRef.current, true);
+  assert.equal(context.topViewLockedRef.current, true);
+  assert.deepEqual(calls, [['active', true]], 'the timer must not replace the rebound camera');
+  set(false);
+  assert.equal(context.topViewRef.current, false);
 });
 
 test('ending a shot cancels its pending broadcast timer and a stale callback cannot change the view', () => {

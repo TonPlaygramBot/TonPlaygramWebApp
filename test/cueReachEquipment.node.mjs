@@ -108,7 +108,15 @@ test('Snooker Royal starts physics at rendered tip contact and waits before shot
   assert.match(source, /deliverOrQueueSnookerShot\(\{/);
   assert.match(source, /shotImpactFallbackTimer = window\.setTimeout/);
   assert.match(source, /createSnookerReachPresentation\(\{/);
-  assert.match(source, /syncCueReach\(renderCamera\);\s*renderer\.render\(scene, renderCamera\);/);
+  // Position the rest against the player's camera before the optional
+  // spectator camera takes over for the final draw.
+  const live = source.indexOf('if (snookerRailFrameDue(');
+  const liveEnd = source.indexOf('const shouldStreamAim =', live);
+  assert.ok(live > 0 && liveEnd > live);
+  const draw = source.slice(live, liveEnd);
+  assert.match(draw, /syncCueShadow\(\);\s*syncCueReach\(baseRenderCamera\);/);
+  assert.match(draw, /syncCueReach\(baseRenderCamera\);\s*const renderCamera\s*=\s*\(spectatorAllowed\(\)\s*\?\s*resolveAiSpectatorCamera\(baseRenderCamera\)\s*:\s*null\)\s*\?\?\s*baseRenderCamera;\s*ballRenderLod\.render\(renderer, scene, renderCamera, balls\);/);
+  assert.match(source, /syncCueShadow\(\);\s*cueReach\.hide\(\);[^\n]*\s*ballRenderLod\.render\(renderer, scene, frameCamera \?\? camera, balls\);/);
 });
 
 test('rest feet touch the cloth and the grip lies on the shaft at different reach lengths', () => {

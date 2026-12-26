@@ -159,6 +159,7 @@ import { billiardsPhysicalGuide, createBilliardsGuideMemo } from './billiardsPhy
 import { PoolCompetitionMatch } from '../../games/pool/PoolCompetitionMatch.jsx';
 import { PoolMatchHud } from './PoolMatchHud.jsx';
 import { poolCalledBallOptions, positionPocketCallButton, restorePendingBilliardsLayout } from './shared/billiardsPresentationState.js';
+import { createBilliardCueShadow } from './shared/billiardCueShadow.js';
 import { createPoolRoyalCue } from './shared/createPoolRoyalCue.ts';
 import { isPoolRoyalBreak, poolRoyalBallInHand, poolRoyalBallNumber, recordPoolRoyalRail, findPoolRoyalSpot, poolRoyalBallsToSpot, withPoolRoyalActivePlayer, lowestPoolRoyalBall, ALBANIAN_61_RACK } from './poolRoyaleShotLifecycle.js';
 import { isAlbanian61Variant, ALBANIAN_61_RULES } from '../../config/poolRoyaleVariants.js';
@@ -1474,13 +1475,10 @@ const BALL_R = BALL_DIAMETER / 2;
 const SHOWOOD_GEOMETRY = createShowoodTableGeometry({ playWidth: PLAY_W, playLength: PLAY_H, ballRadius: BALL_R });
 const RACK_VERTICAL_SCREEN_LIFT = BALL_R * 0.86; // nudge the rack farther upward on screen so object balls sit visibly higher
 const ENABLE_BALL_FLOOR_SHADOWS = true;
-const ENABLE_CUE_CLOTH_SHADOW = true;
 const ENABLE_TABLE_FLOOR_SHADOW = false;
 const ENABLE_POCKET_NETS_AND_HOLDERS = false; // hide net, chrome ring, holder bars, and leather strap while preserving original table bounds
 const ENABLE_POCKET_UNDERBALLS = false; // potted balls disappear into the procedural pockets instead of resting/rendering under them
 const BALL_SHADOW_LIFT = BALL_R * 0.006;
-const CUE_SHADOW_OPACITY = 0.18;
-const CUE_SHADOW_WIDTH_RATIO = 0.62;
 const TABLE_FLOOR_SHADOW_OPACITY = 0.2;
 const TABLE_FLOOR_SHADOW_MARGIN = TABLE.WALL * 1.1;
 const SIDE_POCKET_EXTRA_SHIFT = TABLE.THICK * 0.17; // push middle pocket centres a bit farther outside from table center
@@ -5896,7 +5894,6 @@ const TMP_VEC2_LATERAL = new THREE.Vector2();
 const TMP_VEC2_LIMIT = new THREE.Vector2();
 const TMP_VEC2_AXIS = new THREE.Vector2();
 const TMP_VEC2_VIEW = new THREE.Vector2();
-const TMP_CUE_SHADOW_DIR = new THREE.Vector3();
 const TMP_EULER_A = new THREE.Euler();
 const TMP_VEC3_A = new THREE.Vector3();
 const TMP_VEC3_B = new THREE.Vector3();
@@ -23912,55 +23909,12 @@ const shotPowerRef = useRef(0);
       // An AI spectator view is render-only. Never mutate the player's orbit,
       // the camera used by input projections, or the saved replay camera.
       const aiSpectatorButt = new THREE.Vector3();
-      const cueShadow = ENABLE_CUE_CLOTH_SHADOW
-        ? (() => {
-            const shadowWidth = Math.max(BALL_R * CUE_SHADOW_WIDTH_RATIO, BALL_R * 0.4);
-            const shadowGeo = new THREE.PlaneGeometry(cueLen * 1.05, shadowWidth);
-            shadowGeo.rotateX(-Math.PI / 2);
-            const shadowMat = new THREE.MeshBasicMaterial({
-              color: 0x000000,
-              transparent: true,
-              opacity: CUE_SHADOW_OPACITY,
-              depthWrite: false,
-              side: THREE.DoubleSide
-            });
-            shadowMat.polygonOffset = true;
-            shadowMat.polygonOffsetFactor = -0.4;
-            shadowMat.polygonOffsetUnits = -0.4;
-            const shadow = new THREE.Mesh(shadowGeo, shadowMat);
-            shadow.visible = false;
-            shadow.renderOrder = cueStick.renderOrder - 0.5;
-            shadow.name = 'cueStickShadow';
-            table.add(shadow);
-            return shadow;
-          })()
-        : null;
+      const { shadow: cueShadow, sync: syncCueShadow } = createBilliardCueShadow(
+        cueStick, cueTipLocal, cueButtLocal, BALL_R, BALL_SHADOW_Y, PLAY_W, PLAY_H
+      );
+      table.add(cueShadow);
       cueStick.userData.shadow = cueShadow;
       applySelectedCueStyle(cueStyleIndexRef.current ?? cueStyleIndex);
-      const syncCueShadow = () => {
-        if (!cueStick || !cueShadow) return;
-        cueShadow.visible = cueStick.visible;
-        if (cueShadow.visible) {
-          cueShadow.position.set(
-            cueStick.position.x,
-            BALL_SHADOW_Y,
-            cueStick.position.z
-          );
-          const shadowForward = TMP_CUE_SHADOW_DIR
-            .set(0, 0, 1)
-            .applyQuaternion(cueStick.quaternion);
-          shadowForward.y = 0;
-          if (shadowForward.lengthSq() > 1e-8) {
-            shadowForward.normalize();
-            cueShadow.rotation.y = Math.atan2(shadowForward.x, shadowForward.z) + Math.PI / 2;
-          } else {
-            cueShadow.rotation.y = cueStick.rotation.y + Math.PI / 2;
-          }
-          if (cueShadow.material) {
-            cueShadow.material.opacity = CUE_SHADOW_OPACITY;
-          }
-        }
-      };
 
       const closeCueGallery = () => {
         if (!ENABLE_CUE_GALLERY) return;

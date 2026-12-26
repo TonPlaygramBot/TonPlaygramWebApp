@@ -76,6 +76,7 @@ test('switching Ludo views during a turn cancels touch, restores the seat and re
   controls.update();
   const position = camera.position.clone();
   const target = controls.target.clone();
+  const cameraLookStateRef = {current:{yaw:0.4, pitch:0, active:true}};
   const overheadRef = {current: false};
   const ui = [];
   let releases = 0;
@@ -93,7 +94,7 @@ test('switching Ludo views during a turn cancels touch, restores the seat and re
   framing.setRails(dice, rails, []);
   const [toggle, fit] = vm.runInNewContext(source + '\n[handleToggleCamera2d, applyCameraViewMode]', {
     ...Object.fromEntries(constants.map(key => [key, ludo.get(key)])),
-    THREE, useCallback: fn => fn, overheadRef, setIsCamera2d: value => ui.push(value),
+    THREE, useCallback: fn => fn, overheadRef, cameraLookStateRef, setIsCamera2d: value => ui.push(value),
     cameraRef: {current: camera}, controlsRef: {current: controls}, boardLookTargetRef: {current: target},
     cameraSeatLockPositionRef: {}, arenaRef: {current: {tableInfo: {surfaceY: 0.58}}},
     boardGesturesRef: {current: {cancel: () => releases++}}, saved3dCameraStateRef: {},
@@ -101,6 +102,7 @@ test('switching Ludo views during a turn cancels touch, restores the seat and re
   });
   toggle();
   assert.equal(overheadRef.current, true);
+  assert.deepEqual(cameraLookStateRef.current, {yaw:0, pitch:0, active:false});
   assert.ok(camera.position.y > position.y);
   assert.ok(controls.getPolarAngle() < 0.1);
   zoomDiceBoard(camera, controls, 0.1);

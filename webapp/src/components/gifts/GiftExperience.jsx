@@ -4,6 +4,7 @@ import { sendGift } from '../../utils/api.js';
 import { GameToken } from './QuickGifts.jsx';
 import {gearFor} from './gameGear.js';
 import GiftDialog from './GiftDialog.jsx';
+import GiftToolPreview from './GiftToolPreview.jsx';
 import { createGiftCheckout, formatGiftPrice } from './giftCheckout.js';
 const GiftViewer = lazy(() => import('./GiftViewer.tsx'));
 class ViewerBoundary extends React.Component {
@@ -16,12 +17,12 @@ export function GiftInspection({ gift }) {
   const gear = gearFor(gift.id);
   const icon = <div className="gift-detail-art"><GameToken gift={gift} alt={gear?.title || gift.name}/></div>;
   return <div className="gift-inspection" style={{ '--gift-color': gift.color, '--gift-accent': gift.accent }}>
-    {mode === 'icon' ? icon :
+    {mode === 'icon' ? icon : mode==='try' ? <GiftToolPreview gift={gift}/> :
       <ViewerBoundary key={gift.id + mode}><Suspense fallback={icon}>
         <GiftViewer gift={gift} original={mode==='original'}/>
       </Suspense></ViewerBoundary>}
-    <div className="gift-view-modes" role="group" aria-label="Gift view">
-      {[['icon','Icon'],['piece','Game 3D'],['original','Original']].map(([key,label]) =>
+    <div className="gift-view-modes gift-has-trial" role="group" aria-label="Gift view">
+      {[['icon','Icon'],['piece','Game 3D'],['try','Try tool'],['original','Original']].map(([key,label]) =>
         <button key={key} type="button" aria-pressed={mode===key} onClick={()=>setMode(key)}>{label}</button>)}
     </div>
   </div>;

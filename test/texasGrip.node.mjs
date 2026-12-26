@@ -5,6 +5,7 @@ import * as T from '../webapp/node_modules/three/build/three.module.js';
 import { GLTFLoader } from '../webapp/node_modules/three/examples/jsm/loaders/GLTFLoader.js';
 import { TURI_MODEL_URL } from '../webapp/src/config/playerCharacter.js';
 import { createChipFactory } from '../webapp/src/utils/chips3d.js';
+import { texasChipStyle } from '../webapp/src/pages/Games/shared/texasChips.js';
 import { createOpponent, runTexasCharacterPoseAction, texasModels } from '../webapp/src/pages/Games/shared/texasOpponents.js';
 import { createTexasTuriSeat } from '../webapp/src/pages/Games/shared/texasTuriSeat.js';
 import { advanceTexasContactSound, queueTexasContactSound, releaseModel } from '../webapp/src/pages/Games/shared/texasSeatAssets.js';
@@ -30,7 +31,7 @@ function chipFactory(t) {
   Object.defineProperty(globalThis, 'document', {
     configurable: true, value: { createElement: () => ({ getContext: () => context }) }
   });
-  const factory = createChipFactory(null, { cardWidth: CARD_W });
+  const factory = createChipFactory(null, { cardWidth: CARD_W, style: texasChipStyle });
   t.after(() => {
     factory.dispose();
     if (document) Object.defineProperty(globalThis, 'document', document);

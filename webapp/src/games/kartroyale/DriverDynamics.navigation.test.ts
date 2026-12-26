@@ -146,3 +146,20 @@ it('loads Turi into the harness under real braking, then releases the shoulders 
  expect(reduced.torsoPitch).toBe(0);
  expect(reduced.legs.l.pedal).toBe(1);
 });
+
+it('loads both shoulders in a slide or over a crest and softens the release at any frame rate', () => {
+  const slide=Object.freeze(racer({steering:.85,yawRate:1.5,drifting:true,velocityYaw:-.43}));
+  const crest=racer({suspension:{velocity:1.8} as Racer['suspension']});
+  for (const fps of [30,60,120]) {
+    const d=new DriverDynamics();
+    d.sample(racer(),0);
+    for (let i=1;i<=fps/5;i++) d.sample(slide,i/fps);
+    const pose=d.sample(slide,.2);
+    expect(pose.shoulderBrace).toBeCloseTo(.6615,2);
+    expect(d.sample(slide,.2)).toEqual(pose);
+    expect(d.sample(crest,.3).shoulderBrace).toBeGreaterThan(.78);
+    expect(d.sample(racer(),.4).shoulderBrace).toBeCloseTo(.32,2);
+    expect(d.sample(crest,.5,true).shoulderBrace).toBe(0);
+    expect(d.sample(racer(),0).shoulderBrace).toBe(0);
+  }
+});

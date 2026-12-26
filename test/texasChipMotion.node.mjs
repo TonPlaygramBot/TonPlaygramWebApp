@@ -2,12 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from '../webapp/node_modules/three/build/three.module.js';
 import { createChipFactory } from '../webapp/src/utils/chips3d.js';
+import { texasChipStyle } from '../webapp/src/pages/Games/shared/texasChips.js';
 import {
   CARD_W, CHIP_PITCH, seatSurface, texasChipReleasePoint, TEXAS_CHIP_TIMING
 } from '../webapp/src/pages/Games/shared/texasSurface.js';
 import { texasActionPhase } from '../webapp/src/pages/Games/shared/texasSeatAssets.js';
 
-function fixture(t) {
+function fixture(t, style) {
   const noop = () => {};
   const context = { createRadialGradient: () => ({ addColorStop: noop }),
     beginPath: noop, arc: noop, fill: noop, fillRect: noop, stroke: noop, fillText: noop };
@@ -20,7 +21,7 @@ function fixture(t) {
     else delete globalThis.document;
   });
   const scene = new T.Group();
-  const factory = createChipFactory(null, { cardWidth: .285 });
+  const factory = createChipFactory(null, { cardWidth: CARD_W, style });
   t.after(() => factory.dispose());
   const seat = seatSurface(2, 5);
   const start = seat.chipAnchor;
@@ -33,6 +34,47 @@ function fixture(t) {
     onComplete: value => completed.push(value) };
   return { scene, factory, start, mid, end, at, completed, options };
 }
+
+test('Texas inlays wrap one beveled mesh without moving grip, felt or stack contacts', t => {
+  const { factory, scene, options, at } = fixture(t, texasChipStyle);
+  const stack = factory.createStack(2000);
+  const [first, second] = stack.children;
+  const { geometry } = first;
+  assert.deepEqual(geometry.groups, [{ start: 0, count: geometry.index.count, materialIndex: 0 }]);
+  assert.equal(first.material.length, 1);
+  const texture = first.material[0].map;
+  assert.ok(texture.isCanvasTexture);
+  assert.equal(second.material[0].map, texture);
+  const bounds = new T.Box3().setFromObject(stack, true);
+  assert.ok(Math.abs(bounds.min.y) < 1e-7);
+  assert.ok(Math.abs(bounds.max.y - 2 * factory.chipHeight) < 1e-7);
+  let grip;
+  factory.animateTransfer(1000, { ...options, compactCarry: true,
+    contactTiming: { ...TEXAS_CHIP_TIMING, startedAt: at }, onGrip: next => { grip = next; } });
+  const [moving] = scene.children;
+  assert.equal(moving.geometry, geometry);
+  assert.equal(moving.material[0].map, texture);
+  const { position, uv } = geometry.attributes;
+  let edge = 0, face = 0;
+  for (let i = 0; i < position.count; ++i) {
+    const x = position.getX(i), z = position.getZ(i);
+    const r = Math.hypot(x, z);
+    edge = Math.max(edge, r);
+    if (Math.abs(position.getY(i)) > grip.height / 2 - 1e-7) face = Math.max(face, r);
+    // A radial inlay should never shear as it rounds the upper edge.
+    if (position.getY(i) > 0) {
+      assert.ok(Math.abs(x * (uv.getY(i) - .5) + z * (uv.getX(i) - .5)) < 1e-7);
+    }
+  }
+  assert.ok(Math.abs(edge - grip.radius) < 1e-7);
+  assert.ok(face < edge && face > edge * .95);
+  let disposed = 0;
+  texture.addEventListener('dispose', () => { disposed++; });
+  factory.disposeStack(stack);
+  factory.cancelTransfers();
+  assert.equal(disposed, 0);
+  t.after(() => assert.equal(disposed, 1));
+});
 
 test('wagers wait for the right wrist, carry to its release point, and settle once even after a frame gap', t => {
   const { scene, factory, start, mid, end, at, completed, options } = fixture(t);

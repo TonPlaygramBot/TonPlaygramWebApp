@@ -1,5 +1,5 @@
 import { gearFor } from './gameGear.js';
-import { gameTokenUrl } from './gameToken.js';
+import { gameThumbnail, fallbackToken } from './gameToken.js';
 import './giftFlight.css';
 
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
@@ -64,7 +64,10 @@ export function flyGift({ from, to, gift, name, practice }) {
   root.setAttribute('role', 'status');
   root.style.setProperty('--token-edge', gift.accent);
   const icon = document.createElement('img');
-  icon.src = gameTokenUrl(gift);
+  const thumbnail = gameThumbnail(gift);
+  icon.style.objectPosition = thumbnail.position;
+  icon.addEventListener('error', () => fallbackToken(icon, gift), { once: true });
+  icon.src = thumbnail.src;
   icon.alt = '';
   icon.draggable = false;
   const caption = document.createElement('span');
@@ -91,7 +94,8 @@ export function flyGift({ from, to, gift, name, practice }) {
   endFlight = finish;
   function receipt() {
     root.classList.add('tpg-flight-receipt');
-    icon.style.cssText = '';
+    icon.style.removeProperty('transform');
+    icon.style.removeProperty('opacity');
     window.clearTimeout(timeout);
     timeout = window.setTimeout(finish, 1050);
   }

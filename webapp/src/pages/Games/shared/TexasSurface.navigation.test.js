@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { createChipFactory } from '../../../utils/chips3d.js';
+import { texasChipStyle } from './texasChips.js';
 vi.hoisted(() => {
   // This suite uses untextured geometry, so the wood module can use its
   // built-in no-canvas fallback when creating preview swatches.
@@ -24,7 +25,7 @@ function factory() {
     createRadialGradient: () => ({ addColorStop() {} }),
     beginPath() {}, arc() {}, fill() {}, fillRect() {}, stroke() {}, fillText() {}
   });
-  return createChipFactory(null, { cardWidth: CARD_W });
+  return createChipFactory(null, { cardWidth: CARD_W, style: texasChipStyle });
 }
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
