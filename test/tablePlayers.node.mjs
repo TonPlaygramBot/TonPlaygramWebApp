@@ -970,6 +970,17 @@ for (const kind of ['domino', 'murlan']) {
     const held = { hand: pieces(7) };
     const players = [null, held];
     const tip = name => parent.worldToLocal(actor.bones.get(name).getWorldPosition(vector()));
+    // Opposing pads can still mask a folded wrist. Measure the forearm
+    // against the palm's middle metacarpal on the posed GLB, on both sides.
+    const checkWrists = phase => {
+      for (const side of ['left', 'right']) {
+        const wrist = tip(side + 'hand');
+        const forearm = wrist.clone().sub(tip(side + 'forearm'));
+        const palm = tip(side + 'handmiddle1').sub(wrist);
+        const bend = T.MathUtils.radToDeg(forearm.angleTo(palm));
+        assert.ok(bend < (tile ? 60 : 46), side + ' wrist bent ' + bend + '° at ' + phase);
+      }
+    };
     const check = (now, ...sides) => {
       controller.update(now, null, 1, false, players, mesh => mesh);
       parent.updateMatrixWorld(true);
@@ -1022,7 +1033,11 @@ for (const kind of ['domino', 'murlan']) {
         }
       });
     }
-    check(1480, tile ? 'right' : 'left');
+    for (const phase of [.24, .28, .32, .36, .4, .44, move.release]) {
+      check(1000 + phase * 1000, tile ? 'right' : 'left');
+      checkWrists(phase);
+      contact(throwing, tile, controller.place(move, phase, vector()), edge);
+    }
     for (const phase of [.51, .52, .53, .54, .56, .59]) {
       check(1000 + phase * 1000);
       const turn = T.MathUtils.smoothstep(phase, move.release, move.land);
@@ -1056,6 +1071,7 @@ for (const kind of ['domino', 'murlan']) {
       piece.quaternion.slerpQuaternions(initial, landing, turn);
       piece.scale.setScalar(T.MathUtils.lerp(size, tile ? .131 : 1.14, turn));
       if (phase <= final.release) {
+        if (phase >= final.grip) checkWrists(phase);
         contact('left', tile, piece.position, piece);
         assert.ok(Math.abs(aperture() - heldGap) < .001, 'steady pinch through ' + phase);
       } else {
