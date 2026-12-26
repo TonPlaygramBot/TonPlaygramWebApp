@@ -14,6 +14,7 @@ export function neutralCivilianPose(n:NeutralNPC,speed:number):boolean;
 export function verifyNeutralDetailBytes(bytes:ArrayBuffer,profile?:NeutralDetailProfile,subtle?:SubtleCrypto):Promise<boolean>;
 export function verifyNeutralDetailRig(model:import('three').Object3D,profile?:NeutralDetailProfile):boolean;
 export class NeutralDetailReservation{
+ automaticIdentity(reference:string):string|null;
  wantsSource(manualHigh:boolean):boolean;
  setPreferred(identity:string|null):boolean;
  preferredIdentity():string|null;
@@ -28,4 +29,4 @@ export class NeutralDetailReservation{
  asset<T extends HumanAsset>(base:T):T;
 }
 export function selectVisitingCivilian(reservation:NeutralDetailReservation,allowed:boolean,seed?:number):NeutralDetailProfile|null;
-export function rememberMountedCivilian(reservation:NeutralDetailReservation):void;
+export function rememberMountedCivilian(reservation:NeutralDetailReservation,automatic?:boolean):void;
