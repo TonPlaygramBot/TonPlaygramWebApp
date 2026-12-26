@@ -45,3 +45,35 @@ it('race clearance considers the far corner of a skewed cycle marking',()=>{
   const batches=paintBatches([p],[],(_x,_z,radius)=>radius>1.8);
   expect(batches.has('cycle-bed')).toBe(false);
 });
+
+it('measures paint erosion in metres and leaves the mitres open in every shared view',()=>{
+  const bars:Decal[]=[
+    {kind:'edge',x:-2,z:2,w:.11,d:2,yaw:.4,startSlope:.3},
+    {kind:'node-zebra',x:3,z:5,w:.48,d:2.6,yaw:.7,node:1},
+    {kind:'crossing-bed',x:2,z:3,w:5.8,d:2.7,yaw:.9,signal:1},
+  ];
+  for(const profile of ['street','fps','racing'] as const){
+    const layer=new StreetDetailLayer({roads:[],buildings:[]},{decals:bars,cycles:[],posts:[],accuracy:'test'},[],{profile});
+    try{
+      layer.update(1,{x:0,z:0},true);
+      const keys=new Set<string>();
+      for(const [i,kind] of ['edge','mapped-zebra','crossing-bed'].entries()){
+        const mesh=layer.group.getObjectByName('Street paint:'+kind) as T.InstancedMesh<T.BufferGeometry,T.MeshStandardMaterial>;
+        expect(mesh.count).toBe(1);
+        expect(mesh.geometry.getAttribute('position').count).toBe(4);
+        const matrix=new T.Matrix4();mesh.getMatrixAt(0,matrix);
+        expect(new T.Vector3().setFromMatrixColumn(matrix,0).length()).toBeCloseTo(bars[i].w);
+        expect(new T.Vector3().setFromMatrixColumn(matrix,2).length()).toBeCloseTo(bars[i].d);
+        expect(mesh.material.map).toBeNull();
+        keys.add(mesh.material.customProgramCacheKey());
+        const shader={vertexShader:T.ShaderLib.standard.vertexShader,fragmentShader:T.ShaderLib.standard.fragmentShader};
+        mesh.material.onBeforeCompile(shader as Parameters<typeof mesh.material.onBeforeCompile>[0],{} as T.WebGLRenderer);
+        expect(shader.vertexShader).toContain('position.xz*sizeMetres');
+        expect(shader.fragmentShader).toContain('vPaintBounds.zw-abs(vPaintBounds.xy)');
+        expect(shader.fragmentShader.includes('min(gap.x,gap.y)')).toBe(kind!=='edge');
+        expect(shader.fragmentShader).toContain('smoothstep(.004,.035,pixel)');
+      }
+      expect(keys.size).toBe(3);
+    }finally{layer.dispose();}
+  }
+});
