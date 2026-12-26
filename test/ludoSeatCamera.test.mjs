@@ -211,11 +211,15 @@ for (const [w,h] of [[320,900],[360,800],[390,844],[430,932],[667,375],[844,390]
   const flags = { active: false, yaw: 0, pitch: 0 };
   const overheadRef = ref(false);
   const cameraTurnStateRef = ref({ followObject: token, currentTarget: home });
+  const liveState = { animation: { token } };
+  const seats = Array.from({length:4},()=>new Group());
+  seats[1].position.set(.95,.1,0);
+  seats[3].position.set(-.95,.1,0);
   const step = vm.runInNewContext('()=>{' + src.slice(start, end) + '}', {
     camera,
     diceRef: ref(dice),
     controls: { target },
-    arenaRef: ref({ tableInfo: { surfaceY: 0.074 } }),
+    arenaRef: ref({ tableInfo: { surfaceY: 0.074 }, seatAnchors: seats }),
     seatedHumanActorsRef: ref([{ playerIndex: 0, rig: { head } }]),
     cameraTurnStateRef,
     CAMERA_LOOK_YAW_LIMIT: 26 * Math.PI/180,
@@ -234,7 +238,7 @@ for (const [w,h] of [[320,900],[360,800],[390,844],[430,932],[667,375],[844,390]
     morningLook: new Vector3(),
     SEATED_PLAYER_VIEW,
     actionPoint: new Vector3(),
-    state: { animation: { token } },
+    state: liveState,
     captureFxRef: ref(null),
     recenterDiceBoardYaw,
     applyLudoCinematicPose
@@ -263,6 +267,21 @@ for (const [w,h] of [[320,900],[360,800],[390,844],[430,932],[667,375],[844,390]
   for (let i = 0; i < 180; i++) step();
   assert.ok(Math.abs(target.x) < 1e-5);
   const neutralDirection = camera.getWorldDirection(new Vector3());
+  for (const side of [1,3]) {
+    liveState.turn=side;
+    for(let i=0;i<90;i++) { step(); assert.ok(camera.position.equals(fixed)); assert.equal(camera.fov,lens); assert.equal(camera.zoom,1); }
+    assert.equal(Math.sign(target.x),side===1?1:-1,'look at waiting side player before dice move');
+    // The actual roll can move in the opposite direction and takes priority.
+    dice.position.set(side===1?-.628:.628,.22,0);dice.userData.isRolling=true;
+    for(let i=0;i<90;i++) step();
+    assert.equal(Math.sign(target.x),side===1?-1:1);
+    assert.ok(camera.position.equals(fixed));assert.equal(camera.fov,lens);
+    dice.userData.isRolling=false;
+  }
+  liveState.turn=0;
+  for(let i=0;i<180;i++)step();
+  assert.ok(camera.position.equals(fixed));assert.equal(camera.fov,lens);
+  assert.ok(camera.getWorldDirection(new Vector3()).distanceTo(neutralDirection)<1e-10);
   // The same isRolling flag is used in offline and online roll presentation.
   for (const [x,z] of [[0,.60], [.628,0], [0,-.60], [-.628,0]]) {
     dice.userData.isRolling = true;
