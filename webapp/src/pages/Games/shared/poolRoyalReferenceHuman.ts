@@ -295,10 +295,10 @@ function setBoneWorldQuaternion(bone?: THREE.Bone, q?: THREE.Quaternion) {
 function firstBoneChild(bone?: THREE.Bone) {
   return bone?.children.find((child) => (child as THREE.Bone).isBone) as THREE.Bone | undefined;
 }
-function rotateBoneToward(bone: THREE.Bone | undefined, target: THREE.Vector3, strength = 1, fallbackDir = UP) {
+function rotateBoneToward(bone: THREE.Bone | undefined, target: THREE.Vector3, strength = 1, fallbackDir = UP, child = firstBoneChild(bone)) {
   if (!bone || strength <= 0) return;
   const bonePos = bone.getWorldPosition(new THREE.Vector3());
-  const childPos = firstBoneChild(bone)?.getWorldPosition(new THREE.Vector3()) || bonePos.clone().addScaledVector(fallbackDir.clone().normalize(), 0.25 * CFG.scale);
+  const childPos = child?.getWorldPosition(new THREE.Vector3()) || bonePos.clone().addScaledVector(fallbackDir.clone().normalize(), 0.25 * CFG.scale);
   const current = childPos.sub(bonePos).normalize();
   const desired = target.clone().sub(bonePos);
   if (desired.lengthSq() < 1e-6 || current.lengthSq() < 1e-6) return;
@@ -375,13 +375,14 @@ function driveHuman(human: HumanRig, frame: HumanFrame) {
     if (b.hips) b.hips.rotation.z -= c * 0.014 * w;
   }
   if (ik >= 0.025) {
-    rotateBoneToward(b.hips, frame.torsoCenterWorld, (0.12 + 0.35 * ik) * ik, frame.forward);
+    // Some skeletons list legs and shoulders before the torso children.
+    rotateBoneToward(b.hips, frame.torsoCenterWorld, (0.12 + 0.35 * ik) * ik, frame.forward, b.spine);
     twistBone(b.hips, frame.side, -0.045 * ik);
     twistBone(b.hips, frame.forward, -0.025 * ik);
     rotateBoneToward(b.spine, frame.chestCenterWorld, (0.34 + 0.34 * ik) * ik, frame.forward);
     twistBone(b.spine, frame.side, -0.2 * ik);
     twistBone(b.spine, frame.forward, -0.04 * ik);
-    rotateBoneToward(b.chest, frame.neckWorld, (0.5 + 0.28 * ik) * ik, frame.forward);
+    rotateBoneToward(b.chest, frame.neckWorld, (0.5 + 0.28 * ik) * ik, frame.forward, b.neck);
     twistBone(b.chest, frame.side, -0.32 * ik);
     twistBone(b.chest, frame.forward, -0.025 * ik);
     rotateBoneToward(b.neck, frame.headCenterWorld, 0.64 * ik, frame.forward);

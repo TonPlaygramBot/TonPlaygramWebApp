@@ -11,6 +11,9 @@ import { BILLIARDS_REFERENCE_HEIGHT } from '../webapp/src/pages/Games/shared/poo
 import { HumanModelLoader } from '../webapp/src/games/tiranastreets/HumanModelLoader.ts';
 import { createPoolRoyalCue } from '../webapp/src/pages/Games/shared/createPoolRoyalCue.ts';
 import { PoolRoyalHumanPlayers } from '../webapp/src/pages/Games/shared/PoolRoyalHumanPlayers.ts';
+import { bridgeCueClearance } from '../webapp/src/pages/Games/shared/poolRoyalPlayerPose.ts';
+import { listArenaCharacters } from '../webapp/src/config/arenaCivilianCharacters.mjs';
+import { createBilliardOpponent } from '../webapp/src/pages/Games/shared/billiardOpponent.mjs';
 import { CFG } from '../webapp/src/pages/Games/shared/poolRoyalReferenceHuman.ts';
 import { loadPoseModel } from './fixtures/poolRoyalPoseTrace.mjs';
 
@@ -44,7 +47,7 @@ function checkGripSkin(human, origin, axis, radius, unit) {
   for (const [bone, gap] of gaps) assert.ok(gap < .001, bone.name + ' touches the handle');
 }
 
-test('both live skeletons carry Pool and Snooker cues with closed fingers and a relaxed wrist', async t => {
+async function loadTuri(t) {
   const loader = new HumanModelLoader();
   t.after(() => loader.dispose());
   loader.register(() => ({ name: 'TestTextures', loadTexture: () => Promise.resolve(null) }));
@@ -52,6 +55,11 @@ test('both live skeletons carry Pool and Snooker cues with closed fingers and a 
   const data = await readFile(new URL('../webapp/public' + selectedPlayerUrl(), import.meta.url));
   const turi = await loader.parseAsync(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), '');
   turi.scene.animations = turi.animations;
+  return turi;
+}
+
+test('both live skeletons carry Pool and Snooker cues with closed fingers and a relaxed wrist', async t => {
+  const turi = await loadTuri(t);
   const model = await loadPoseModel();
   for (const game of ['pool', 'snooker']) {
     const snooker = game === 'snooker';
@@ -135,4 +143,137 @@ test('both live skeletons carry Pool and Snooker cues with closed fingers and a 
       players.group.add(human.modelRoot);
     }
   }
+});
+
+test('all 15 opponents grip and strike on each live table with Turi in either seat', async t => {
+  const turi = await loadTuri(t);
+  const stored = new Map();
+  const storage = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+  Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: {
+    getItem: key => stored.get(key), setItem: (key, value) => stored.set(key, value)
+  }});
+  t.after(() => {
+    if (storage) Object.defineProperty(globalThis, 'sessionStorage', storage);
+    else delete globalThis.sessionStorage;
+  });
+  const parse = HumanModelLoader.prototype.parseAsync;
+  const decoder = t.mock.method(HumanModelLoader.prototype, 'parseAsync', function(data, path) {
+    this.register(() => ({ name: 'TestImages', loadTexture: async () => new THREE.Texture() }));
+    return parse.call(this, data, path);
+  });
+  const requests = [];
+  const fetcher = t.mock.method(globalThis, 'fetch', async url => {
+    requests.push(url);
+    return new Response(await readFile(new URL('../webapp/public' + url, import.meta.url)));
+  });
+  for (const game of ['pool', 'snooker']) {
+    const profiles = listArenaCharacters(game + 'royale', 'sport-local-opponent');
+    const remaining = new Set(profiles.map(p => p.id));
+    assert.equal(remaining.size, 15);
+    const snooker = game === 'snooker';
+    const m = snooker ? await readSnookerViewMetrics() : await readPoolRoyalMetrics();
+    const cueRadius = m.ballR * .009 / .0525;
+    const wood = createPoolRoyalCue({ ballRadius: m.ballR, length: m.cueLength, tipRadius: cueRadius, snooker });
+    const stick = new THREE.Group();
+    stick.add(wood.body);
+    stick.position.set(0, m.ballY, m.playL / 4 - wood.tipLocal.z + m.ballR);
+    const scene = new THREE.Scene();
+    scene.add(stick);
+    for (let i = 0; i < profiles.length; i++) {
+      const local = i % 2, activeSeat = local ? 'A' : 'B';
+      const players = new PoolRoyalHumanPlayers(scene, {
+        ...m, liveEquipment: game, realisticMovement: !snooker, exactEyeCamera: true,
+        targetHeight: snooker ? (m.clothY - m.floorY) * 1.88 : undefined,
+        localPlayer: { seat: local ? 'B' : 'A', modelUrl: selectedPlayerUrl(), model: turi.scene },
+        carryCue: { stick, tip: wood.tipLocal, butt: wood.buttLocal }, detailedOpponent: true
+      });
+      assert.ok(await players.ready);
+      assert.ok(players.players[local].walk);
+      assert.equal(players.players[local].human.model.userData.playerCharacterId, 'turi');
+      const ai = players.players[1 - local];
+      const id = ai.human.model.userData.playerCharacterId;
+      assert.ok(remaining.delete(id), game + ' rotates through the full roster without repeats');
+      assert.equal(requests.at(-1), profiles.find(p => p.id === id).url);
+      assert.ok(ai.grip && ai.restHand && ai.feet && ai.carry);
+      const cueBack = stick.localToWorld(wood.buttLocal.clone());
+      const cueTip = stick.localToWorld(wood.tipLocal.clone());
+      const frame = {
+        activeSeat, state: 'dragging', cueBall: new THREE.Vector3(0, m.ballY, m.playL / 4),
+        aimForward: new THREE.Vector3(0, 0, -1), power: .3, nowMs: 10, cueBack, cueTip, cueRadius,
+        bridgeBounds: { halfWidth: m.playW / 2, halfLength: m.playL / 2 }, bridgeRailY: m.clothY + m.railH
+      };
+      const unit = players.referenceScale * CFG.humanScale;
+      const radius = m.ballR * .025 / .0525;
+      players.update(.033, frame);
+      scene.updateMatrixWorld(true);
+      assert.ok(players.readyToShoot && ai.handClear, id);
+      for (const foot of ai.feet.feet) {
+        const sole = point(foot.ankle).y - foot.ankleHeight * players.referenceScale;
+        assert.ok(Math.abs(sole - m.floorY) < .002 * unit, game + ' planted stance ' + id);
+      }
+      checkGripSkin(ai.human, cueBack, frame.aimForward, radius, unit);
+      const gap = bridgeCueClearance(ai.human, { back: cueBack, tip: cueTip, radius: cueRadius }) / unit;
+      assert.ok(gap >= 0 && gap < .001, game + ' bridge channel ' + id);
+      players.update(.033, { ...frame, state: 'striking', nowMs: 43 });
+      assert.equal(wood.body.userData.cueOwner, activeSeat);
+      assert.ok(stick.localToWorld(wood.tipLocal.clone()).equals(cueTip));
+      players.update(.033, { ...frame, state: 'idle', nowMs: 76 });
+      scene.updateMatrixWorld(true);
+      const carried = players.group.getObjectByName('BilliardCueInHand-' + activeSeat);
+      assert.ok(carried.visible);
+      const back = carried.localToWorld(wood.buttLocal.clone());
+      const axis = carried.localToWorld(wood.tipLocal.clone()).sub(back).normalize();
+      checkGripSkin(ai.human, back, axis, radius, unit);
+      players.dispose();
+      decoder.mock.resetCalls();
+      fetcher.mock.resetCalls();
+      assert.deepEqual(scene.children, [stick]);
+    }
+    assert.equal(remaining.size, 0);
+  }
+  assert.equal(requests.length, 30);
+});
+
+test('a bad opponent receipt consumes one request and leaves the original opponent available', async t => {
+  const model = await loadPoseModel();
+  const turi = await loadTuri(t);
+  const fetcher = t.mock.method(globalThis, 'fetch', async url => {
+    const profile = listArenaCharacters('poolroyale', 'sport-local-opponent').find(p => p.url === url);
+    return new Response(new Uint8Array(profile.bytes));
+  });
+  const parsed = t.mock.method(HumanModelLoader.prototype, 'parseAsync', async () => ({ scene: model }));
+  const fallback = t.mock.method(HumanModelLoader.prototype, 'loadAsync', async () => ({ scene: model }));
+  const scene = new THREE.Scene();
+  const pair = new PoolRoyalHumanPlayers(scene, {
+    floorY: 0, clothY: 1, tableW: 1.4, tableL: 2.8, detailedOpponent: true, liveEquipment: 'pool',
+    localPlayer: { seat: 'B', modelUrl: selectedPlayerUrl(), model: turi.scene }
+  });
+  assert.ok(await pair.ready);
+  assert.equal(pair.players[0].human.model.userData.playerCharacterId, undefined);
+  assert.equal(pair.players[1].human.model.userData.playerCharacterId, 'turi');
+  assert.equal(fetcher.mock.callCount(), 1);
+  assert.equal(fallback.mock.callCount(), 1);
+  assert.equal(parsed.mock.callCount(), 0, 'bad bytes were rejected before parsing');
+  pair.dispose();
+});
+
+test('no request on data saver, and a disposed table cannot retry a pending profile', async t => {
+  const device = globalThis.navigator;
+  const previous = Object.getOwnPropertyDescriptor(device, 'connection');
+  Object.defineProperty(device, 'connection', { configurable: true, value: { saveData: true } });
+  t.after(() => {
+    if (previous) Object.defineProperty(device, 'connection', previous);
+    else delete device.connection;
+  });
+  const fetcher = t.mock.method(globalThis, 'fetch', (url, { signal }) => new Promise((resolve, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+  }));
+  assert.equal(createBilliardOpponent('snooker'), undefined);
+  device.connection.saveData = false;
+  const rival = createBilliardOpponent('snooker');
+  const pending = rival.load();
+  rival.cancel();
+  assert.equal(await pending, null);
+  assert.equal(await rival.load(), null);
+  assert.equal(fetcher.mock.callCount(), 1);
 });

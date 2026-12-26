@@ -102,6 +102,7 @@ type Foot = {
   restRotation: THREE.Quaternion; rotation: THREE.Quaternion;
   yaw: number; fromYaw: number; toYaw: number; progress: number;
   ankleHeight: number;
+  reach: number;
   support: { mesh: THREE.SkinnedMesh; vertex: number }[];
 };
 export type PoolRoyalFeet = { feet: Foot[]; next: number; initialized: boolean };
@@ -114,6 +115,8 @@ export function createPoolRoyalFeet(human: HumanRig): PoolRoyalFeet {
     const lower = human.bones[`${side}LowerLeg` as 'leftLowerLeg']!;
     const ankle = human.bones[`${side}Foot` as 'leftFoot']!;
     const point = ankle.getWorldPosition(new THREE.Vector3());
+    const knee = lower.getWorldPosition(new THREE.Vector3());
+    const reach = .998 * (upper.getWorldPosition(new THREE.Vector3()).distanceTo(knee) + knee.distanceTo(point));
     const footBones = new Set<THREE.Bone>();
     ankle.traverse(bone => { if ((bone as THREE.Bone).isBone) footBones.add(bone as THREE.Bone); });
     let soleY = Infinity;
@@ -141,7 +144,7 @@ export function createPoolRoyalFeet(human: HumanRig): PoolRoyalFeet {
         }
       }
     });
-    return { upper, lower, ankle, point, from: point.clone(), to: point.clone(),
+    return { upper, lower, ankle, point, reach, from: point.clone(), to: point.clone(),
       restRotation: ankle.getWorldQuaternion(new THREE.Quaternion()).normalize(), rotation: new THREE.Quaternion(),
       yaw: 0, fromYaw: 0, toYaw: 0, progress: 1,
       support: samples.flatMap(sample => sample.hit ?? []),
@@ -184,7 +187,19 @@ export function plantPoolRoyalFeet(human: HumanRig, feet: PoolRoyalFeet, movemen
       foot.yaw = foot.fromYaw + shortestPoolRoyalTurn(foot.fromYaw, foot.toYaw) * t;
     }
     const pole = new THREE.Vector3(0, 0, -1).applyQuaternion(rotation);
-    solveArm(foot.upper, foot.lower, foot.ankle, foot.point, pole);
+    // The 52-joint rigs have different leg lengths even after fitting the
+    // standing height. Shorten an unreachable step on the floor plane
+    // instead of letting the forward shoe hang above it at address.
+    let target = foot.point;
+    if (human.model?.userData.arenaDetail) {
+      const hip = foot.upper.getWorldPosition(new THREE.Vector3());
+      if (hip.distanceToSquared(target) > foot.reach ** 2) {
+        const span = Math.sqrt(Math.max(0, foot.reach ** 2 - (hip.y - target.y) ** 2));
+        hip.y = target.y;
+        target = target.clone().sub(hip).setLength(span).add(hip);
+      }
+    }
+    solveArm(foot.upper, foot.lower, foot.ankle, target, pole);
     foot.rotation.copy(foot.restRotation).premultiply(new THREE.Quaternion().setFromAxisAngle(UP, foot.yaw));
     const parent = foot.ankle.parent!.getWorldQuaternion(new THREE.Quaternion()).normalize().invert();
     foot.ankle.quaternion.copy(parent.multiply(foot.rotation)).normalize();

@@ -10,6 +10,7 @@ import {
 } from './poolRoyalReferenceHuman.ts';
 import { refinePoolRoyalBridge, poolRoyalEyeView, type HumanEyeView } from './poolRoyalPlayerPose.ts';
 import { BilliardCarry, createBilliardHolders } from './billiardCarry.ts';
+import { createBilliardOpponent } from './billiardOpponent.mjs';
 import { posePoolRoyalCue } from './createPoolRoyalCue.ts';
 import { clearRaisedHandle, fitBilliardGrip } from './billiardGrip.ts';
 import { addPoolRoyalHandDetails } from './poolRoyalHandDetails.ts';
@@ -88,7 +89,8 @@ type Options = {
   targetHeight?: number;
   modelUrl?: string;
   model?: THREE.Object3D;
-  /** The local player uses Turi; the other seat retains its current character. */
+  /** Only an opted-in free table can replace the reference opponent. */
+  detailedOpponent?: boolean;
   localPlayer?: { seat: PlayerSeat; modelUrl: string; model?: THREE.Object3D };
   renderer?: THREE.WebGLRenderer;
   /** Keep the game's original stance calibration independently of travel. */
@@ -204,6 +206,7 @@ export class PoolRoyalHumanPlayers {
   private readonly solverScene = new THREE.Scene();
   private readonly obstacles: BridgeObstacle[] = [];
   private disposed = false;
+  private opponent?: ReturnType<typeof createBilliardOpponent>;
   private readonly options: Options;
   private cueAppearance: { body: THREE.Object3D; tip: THREE.Vector3; butt: THREE.Vector3 } | null = null;
 
@@ -224,9 +227,18 @@ export class PoolRoyalHumanPlayers {
     parent.add(this.group);
     const loader = new HumanModelLoader();
     if (options.renderer) loader.configure(options.renderer);
-    const load = options.model
-      ? Promise.resolve(options.model)
-      : loader.loadAsync(options.modelUrl ?? HUMAN_URL).then(gltf => gltf.scene);
+    const loadOpponent = async () => {
+      if (this.disposed) throw Error('Table closed');
+      if (options.model) return options.model;
+      if (options.detailedOpponent && options.localPlayer && options.liveEquipment) {
+        this.opponent = createBilliardOpponent(options.liveEquipment, loader, disposeResources);
+        const model = await this.opponent?.load();
+        if (model) return model;
+        if (this.disposed) throw Error('Table closed');
+        this.opponent = undefined;
+      }
+      return (await loader.loadAsync(options.modelUrl ?? HUMAN_URL)).scene;
+    };
     const localLoad = options.localPlayer
       ? options.localPlayer.model ? Promise.resolve(options.localPlayer.model)
         : loader.loadAsync(options.localPlayer.modelUrl).then(({ scene, animations }) => {
@@ -234,8 +246,12 @@ export class PoolRoyalHumanPlayers {
           scene.animations = animations;
           return scene;
         })
-      : load;
-    this.ready = Promise.allSettled([load, localLoad]).then(([standard, local]) => {
+      : undefined;
+    // Let the table finish its synchronous setup and decode Turi first.
+    // This keeps startup work out of the optional source's network timeout
+    // and avoids decoding two avatars at once on a phone.
+    const load = options.detailedOpponent && localLoad ? localLoad.then(loadOpponent) : loadOpponent();
+    this.ready = Promise.allSettled([load, localLoad ?? load]).then(([standard, local]) => {
       if (standard.status === 'rejected' || local.status === 'rejected') {
         const owned = new Set<THREE.Object3D>();
         if (standard.status === 'fulfilled' && !options.model) owned.add(standard.value);
@@ -253,15 +269,16 @@ export class PoolRoyalHumanPlayers {
         const isLocal = options.localPlayer?.seat === seat;
         const localUrl = options.localPlayer?.modelUrl;
         const isTuri = isLocal && (localUrl === selectedPlayerUrl() || localUrl === ORIGINAL_TURI_URL);
+        const detailed = !isLocal && !!this.opponent;
         // Object3D.clone alone shares bone references between skinned players.
-        const human = createReferenceHuman(cloneSkeleton(isLocal ? localModel : model), isTuri
+        const human = createReferenceHuman(cloneSkeleton(isLocal ? localModel : model), isTuri || detailed
           ? { referenceHeight: BILLIARDS_REFERENCE_HEIGHT, preserveMaterials: true } : {});
         if (isTuri) {
           human.model!.userData.playerCharacterId = 'turi';
           addTuriBilliardsEyeSockets(human);
         }
         if (!human.activeGlb) throw new Error('The reference character skeleton is incomplete.');
-        if (options.realisticMovement && !isTuri) addPoolRoyalHandDetails(human);
+        if (options.realisticMovement && !isTuri && !detailed) addPoolRoyalHandDetails(human);
         if (!this.players.length) {
           const height = new THREE.Box3().setFromObject(human.modelRoot).getSize(new THREE.Vector3()).y;
           this.scale = this.humanHeight / height;
@@ -276,7 +293,7 @@ export class PoolRoyalHumanPlayers {
         const feet = options.realisticMovement || options.carryCue ? createPoolRoyalFeet(human) : undefined;
         const walk = isTuri && options.liveEquipment && options.carryCue && feet
           ? createBilliardTuriWalk(human, feet) : undefined;
-        const firstPerson = options.realisticMovement || options.exactEyeCamera
+        const firstPerson = !detailed && (options.realisticMovement || options.exactEyeCamera)
           ? new PoolRoyalFirstPerson(human) : undefined;
         const grip = options.liveEquipment ? fitBilliardGrip(human, 'right') : undefined;
         const restHand = options.liveEquipment ? fitBilliardGrip(human, 'left') : undefined;
@@ -292,6 +309,7 @@ export class PoolRoyalHumanPlayers {
         this.holders = createBilliardHolders(this.group, stick, tip, butt, options.localPlayer.seat);
       }
       if (this.cueAppearance) this.setCueAppearance(this.cueAppearance.body, this.cueAppearance.tip, this.cueAppearance.butt);
+      this.opponent?.mounted();
       return true;
     }).catch(error => {
       if (!this.disposed) options.onError?.(error);
@@ -461,8 +479,11 @@ export class PoolRoyalHumanPlayers {
       const motion = player.movement ? advancePoolRoyalMovement(player.movement, rootTarget, yaw,
         tableW, tableL, dt, human.poseT, state === 'striking' || pickingUp, player.walk ? 1.2 : 1) : undefined;
       if (player.movement && state === 'dragging' && !player.movement.settled && !adjusting) state = 'idle';
-      // Snooker keeps its existing address height, independent of foot placement.
-      if (motion && this.options.liveEquipment === 'snooker') motion.pelvisDrop = 0;
+      // The 52-joint rigs need the usual knee bend on both tables to keep
+      // their soles planted. Preserve Snooker's original player and camera.
+      if (motion && this.options.liveEquipment === 'snooker' && !human.model?.userData.arenaDetail) {
+        motion.pelvisDrop = 0;
+      }
       if (motion && player.carry) {
         // A new shot may be on the opposite side. Lift with the previous
         // orientation before following the new walk route.
@@ -680,6 +701,7 @@ export class PoolRoyalHumanPlayers {
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    this.opponent?.cancel();
     this.eyeView = null;
     this.readyToShoot = false;
     this.walking = false;

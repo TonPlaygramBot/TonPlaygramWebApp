@@ -56,9 +56,9 @@ export function bankShootingShoulder(chest: THREE.Bone, forward: THREE.Vector3, 
   worldQuaternion(chest, bank.multiply(chest.getWorldQuaternion(new THREE.Quaternion())));
 }
 
-function aimBone(bone: THREE.Bone, child: THREE.Bone, target: THREE.Vector3) {
+function aimBone(bone: THREE.Bone, child: THREE.Bone | undefined, target: THREE.Vector3) {
   const origin = point(bone);
-  const from = point(child).sub(origin).normalize();
+  const from = child ? point(child).sub(origin).normalize() : UP.clone().transformDirection(bone.matrixWorld);
   const to = target.clone().sub(origin).normalize();
   const rotation = new THREE.Quaternion().setFromUnitVectors(from, to);
   worldQuaternion(bone, rotation.multiply(bone.getWorldQuaternion(new THREE.Quaternion()).normalize()));
@@ -105,7 +105,7 @@ function bridgeFingers(human: HumanRig, rotation: THREE.Quaternion,
       : { Index: -0.035, Middle: 0.02, Ring: 0.20, Pinky: 0.40 };
   for (const [name, spread] of Object.entries(spreads)) {
     const chain = chainFor(name);
-    for (let i = 0; i < chain.length - 1; i++) {
+    for (let i = 0; i < Math.min(3, chain.length); i++) {
       const slope = precise ? [0.13, 0.16, 0.08] : [0.10, 0.20, 0.04];
       const direction = new THREE.Vector3(spread, 1, slope[i] ?? 0.01).normalize().applyQuaternion(rotation);
       aimBone(chain[i], chain[i + 1], point(chain[i]).add(direction));
@@ -116,7 +116,7 @@ function bridgeFingers(human: HumanRig, rotation: THREE.Quaternion,
   const directions = precise
     ? [new THREE.Vector3(-0.62, 0.72, 0.30), new THREE.Vector3(0.45, 0.86, 0.03), new THREE.Vector3(0.50, 0.86, -0.015)]
     : [new THREE.Vector3(-0.68, 0.74, 0.30), new THREE.Vector3(-0.45, 0.90, -0.03), new THREE.Vector3(-0.20, 0.98, -0.015)];
-  for (let i = 0; i < thumb.length - 1; i++) aimBone(thumb[i], thumb[i + 1], point(thumb[i]).add(directions[i].clone().normalize().applyQuaternion(rotation)));
+  for (let i = 0; i < Math.min(3, thumb.length); i++) aimBone(thumb[i], thumb[i + 1], point(thumb[i]).add(directions[i].clone().normalize().applyQuaternion(rotation)));
 }
 
 /** Skin vertices are cached once; contact uses the visible palm/fingers, not joint centres. */
@@ -241,11 +241,12 @@ export function refinePoolRoyalBridge(human: HumanRig, bridgeTarget: THREE.Vecto
   // Roll the little-finger edge up over the cushion for a parallel bridge.
   if (cue?.bridgeRoll) channel.premultiply(new THREE.Quaternion().setFromAxisAngle(forward, cue.bridgeRoll));
   const rotation = channel.clone();
-  // The Turi skin uses a different wrist roll and the two radial finger
-  // chains have exchanged labels. Project across the actual knuckles.
-  if (human.model?.userData.playerCharacterId === 'turi') {
+  // Project the wrist roll across the authored knuckles. Only Turi has
+  // exchanged labels on the two radial fingers.
+  const turi = human.model?.userData.playerCharacterId === 'turi';
+  if (turi || human.leftFingers.length === 15) {
     const pinky = human.leftFingers.find(f => f.name.endsWith('Pinky1'));
-    const index = human.leftFingers.find(f => f.name.endsWith('Thumb1'));
+    const index = human.leftFingers.find(f => f.name.endsWith(turi ? 'Thumb1' : 'Index1'));
     if (pinky && index) {
       const across = pinky.position.clone().sub(index.position).setY(0).normalize();
       rotation.multiply(new THREE.Quaternion().setFromUnitVectors(across, new THREE.Vector3(1, 0, 0)));
