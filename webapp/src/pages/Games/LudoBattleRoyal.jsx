@@ -1,3 +1,4 @@
+import { native4kFloorLoader } from '../../games/shared/arenaNative4kFloor.mjs';
 import { ludoChairBearing, ludoLocalChairInset } from '../../utils/ludoSeatLayout.js';
 import { createLudoPremiumTileGeometry, applyLudoPremiumTileMaterial, applyLudoCenterUV, createLudoPremiumBoardCarrier, acquireLudoGlaze, releaseLudoGlaze, createLudoGoldCellInlay, paintLudoHomeEmblem, paintLudoSafeSeal, paintLudoGoBacking } from '../../utils/ludoPremiumBoardSurface.ts';
 import { chooseDistinctLudoAiFlags } from '../../utils/ludoAiPresentation.js';
@@ -9201,6 +9202,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         readout: show => ludoReadout(show, stateRef.current, GOAL_PROGRESS),
         game: 'Ludo Battle Royal',
         floorPreset: entryFloorPreset,
+        native4kFloor: entryFloorPreset==='uhd120'?native4kFloorLoader(renderer):undefined,
         radius: TABLE_RADIUS * 2.25,
         unitsPerMetre: LUDO_FURNITURE_UNIT,
         tableSize: [TABLE_RADIUS * 2, TABLE_RADIUS * 2],
