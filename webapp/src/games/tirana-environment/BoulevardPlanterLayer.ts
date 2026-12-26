@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {BoulevardPhotoFlowers} from './BoulevardPhotoFlowers';
 import {applyDecorativeUrbanFinish} from './decorativeUrbanFinish';
 import {EnvironmentMaterials} from './EnvironmentMaterials';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -120,6 +121,8 @@ export class BoulevardPlanterLayer {
   private troughSurface?:EnvironmentMaterials;
   private basePlanting?:T.BufferGeometry;
   private highPlanting?:T.BufferGeometry;
+  private photoFlowers?:BoulevardPhotoFlowers;
+  private manualHighDetail=false;
   constructor(world:typeof WORLD,options:StreetDetailOptions={}) {
     this.group.name='Tirana: Dëshmorët e Kombit flower troughs';
     const entries=boulevardPlanterPlacements(world.roads,MAPPED_CYCLING.segments,
@@ -146,9 +149,12 @@ export class BoulevardPlanterLayer {
       batch.instanceMatrix.needsUpdate=true;batch.computeBoundingSphere();
       batch.receiveShadow=true;this.meshes.push(batch);this.group.add(batch);
     }
+    this.photoFlowers=new BoulevardPhotoFlowers(this.group,this.meshes[0],this.meshes[1]);
   }
   setManualHighDetail(enabled:boolean){
     if(this.retired||!this.basePlanting||this.meshes.length!==2)return;
+    this.manualHighDetail=enabled;
+    if(!enabled)this.photoFlowers?.sync(undefined,false);
     if(enabled&&!this.highPlanting)this.highPlanting=detailedFoliage()??undefined;
     const geometry=enabled?this.highPlanting:this.basePlanting;
     const batch=this.meshes[1];
@@ -164,8 +170,9 @@ export class BoulevardPlanterLayer {
   update(viewer?:{x:number;z:number},battery=false) {
     if(this.retired||!viewer||!this.meshes.length)return;
     this.group.visible=Math.hypot(viewer.x-63,viewer.z-321)<(battery?85:145);
+    this.photoFlowers?.sync(viewer,this.manualHighDetail&&!battery&&this.group.visible);
   }
-  retire(){this.retired=true;this.group.visible=false;}
+  retire(){this.retired=true;this.group.visible=false;this.photoFlowers?.dispose();this.photoFlowers=undefined;}
   dispose(){
     this.retire();
     const geometries=new Set(this.meshes.map(mesh=>mesh.geometry));
