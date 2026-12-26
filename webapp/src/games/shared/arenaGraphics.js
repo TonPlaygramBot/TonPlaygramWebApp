@@ -258,7 +258,7 @@ export function arenaFloorResolution(renderer,game,preset,device=globalThis.navi
     Number.isFinite(device?.deviceMemory) && device.deviceMemory>=8 &&
     device.connection?.saveData!==true ? 2048 : 1024;
 }
-const scannedBoardFloorGames=new Set(['Snake & Ladder','Four in Row Royal','Murlan Royale','Texas Hold’em','Checkers Battle Royal']);
+const scannedBoardFloorGames=new Set(['Snake & Ladder','Four in Row Royal','Murlan Royale','Texas Hold’em','Checkers Battle Royal','Ludo Battle Royal']);
 export function floorMap(T,game,tableSize,resolution=1024,nativeRepeat=false) {
   const boardWood=scannedBoardFloorGames.has(game);
   const high=resolution===2048 && (game==='Pool Royale'||game==='Snooker Royal');
