@@ -14,3 +14,25 @@ it('unsupported, incorrect image size or a changed color never hide the existing
 });
 it('abort disposes a late result without attaching it',async()=>{const o=context(),s=source(),ctrl=new AbortController();let done!:(value:T.Texture)=>void;const p=requestSoloFacadeNormalDetail({...o,signal:ctrl.signal,load:()=>new Promise(resolve=>done=resolve)});await wait();ctrl.abort();assert.equal(await p,false);done(s.t);await wait();assert.equal(s.count(),1);assert.equal(o.worldTextures.size,1);assert.ok(o.materials.every(m=>m.normalMap===null));});
 it('the ordinary photo slot alone receives the matching normal without delaying opening',async()=>{const materials=Array.from({length:8},()=>new T.MeshStandardMaterial());materials[6].userData.tiranaSoloFacadeOwner=true;const textures=new Set<T.Texture>();let finish!:(value:T.Texture)=>void;const s=source();await loadSoloFacadeTextures({materials,worldTextures:textures,maxAnisotropy:4,isDisposed:()=>false,load:async()=>new T.Texture(),normalDetail:{enabled:()=>true,load:()=>new Promise(resolve=>finish=resolve)}});assert.equal(textures.size,4);assert.ok(materials.every(m=>m.normalMap===null));finish(s.t);await wait();assert.equal(textures.size,5);assert.equal(materials[6].normalMap,s.t);assert.equal(materials[1].normalMap,null);});
+
+
+it('white stucco shares one distinct matching map across only owned slots, with tile retirement unchanged',async()=>{
+ const materials=Array.from({length:8},()=>new T.MeshStandardMaterial());
+ for(const i of [0,1,2,3,5,6,7])materials[i].userData.tiranaSoloFacadeOwner=true;
+ const textures=new Set<T.Texture>();const tile=source(),stucco=source(),urls:string[]=[];
+ await loadSoloFacadeTextures({materials,worldTextures:textures,maxAnisotropy:4,isDisposed:()=>false,load:async()=>new T.Texture(),normalDetail:{enabled:()=>true,load:async(url)=>{urls.push(url);return url.includes('stucco')?stucco.t:tile.t}}});
+ await wait();
+ assert.deepEqual(urls.sort(),['/assets/tirana-streets/environment/solo-concrete-tile-normal-512.webp','/assets/tirana-streets/environment/solo-white-stucco-normal-512.webp']);
+ assert.equal(textures.size,6);
+ for(const i of [0,1,2,4,5])assert.equal(materials[i].normalMap,null);
+ assert.equal(materials[6].normalMap,tile.t);
+ for(const i of [3,7]){assert.equal(materials[i].normalMap,stucco.t);assert.deepEqual(stucco.t.repeat.toArray(),materials[i].map!.repeat.toArray());}
+ retireSoloFacadeNormalDetail(materials,textures);
+ assert.equal(textures.size,4);assert.equal(stucco.count(),1);assert.equal(tile.count(),1);
+ assert.ok(materials.every(m=>m.normalMap===null));
+});
+it('the white stucco request rejects a late changed preference or a nonmatching owner',async()=>{
+ const o=context(),t=source();let enabled=true;let resolve!:(map:T.Texture)=>void;
+ const ready=requestSoloFacadeNormalDetail({...o,surface:'stucco',enabled:()=>enabled,load:()=>new Promise(done=>resolve=done)});
+ await wait();enabled=false;resolve(t.t);assert.equal(await ready,false);assert.equal(t.count(),1);assert.equal(o.worldTextures.size,1);
+});

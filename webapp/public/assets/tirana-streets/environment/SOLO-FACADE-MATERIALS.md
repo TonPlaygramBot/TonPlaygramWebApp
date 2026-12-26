@@ -39,3 +39,8 @@ SHA-256 `55e5d4c86190b74b7bd9b6a46c36d842bc2aa414ef1547867ef245df9f1048c5`,
 photo ownership for the ordinary palette slot, using identical UV transform;
 retired when leaving High. It adds one bounded linear texture (about 1.33 MiB
 with mipmaps), not a fabricated height or 4K detail layer.
+
+## Optional scanned white stucco relief
+
+`solo-white-stucco-normal-512.webp` derives from Dimitrios Savva's [White Stucco 02](https://polyhaven.com/a/white_stucco_02) ([CC0](https://polyhaven.com/license)). The official 1K GL normal JPEG MD5 is `07670dfc9f6198642f621ad1aa5e3e08` (1,223,733 bytes). Resized using Lanczos to 512, renormalized vectors, quantized to four code-value steps and encoded losslessly as WebP. Angular error against unquantized normalized 512 source: p99 1.413°, maximum 1.858°. SHA-256 `42e32dd64cb44e17f0cacf1b10bdcc42e0809fc2b960cfa5f2551631dd2a0a22`, 314,604 bytes. It is shared only across the two ordinary, owned white-stucco color slots (3 and 7) using identical UV transforms under the existing supported manual High policy; retirement removes it with the already owned concrete normal. Adds one bounded linear texture (estimated 1.33 MiB mipmapped RGBA), no new geometry or location-specific imagery. The other palette shaders, default graphics and original color maps remain unchanged.
+
