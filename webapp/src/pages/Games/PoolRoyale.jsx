@@ -24982,6 +24982,7 @@ const shotPowerRef = useRef(0);
         spinRef.current = { ...request.spin };
         powerRef.current = request.power;
         const accepted = fire(request.power, true);
+        if (accepted === false) powerRef.current = 0;
         setShotPreparing(false, accepted === false);
       };
       const fire = (committedPowerOverride = null, prepared = false) => {
@@ -28540,7 +28541,12 @@ const shotPowerRef = useRef(0);
           }
         }
         const isSettledCue = !shooting && !cueAnimating && cue?.active && allStopped(balls) && isPlayerTurn;
-        const liveClearance = isSettledCue ? applySpinConstraints(aimDir, true) : null;
+        // The slider animates back to zero immediately after release. Keep
+        // the cue, guide and hands on the committed pull until the rig settles.
+        const displayedPower = shotPreparationRef.current?.power ?? powerRef.current ?? 0;
+        const liveClearance = isSettledCue ? applySpinConstraints(aimDir, true, {
+          pull: computePullTargetFromPower(displayedPower)
+        }) : null;
         const appliedSpin = liveClearance?.spin ?? spinRef.current;
         const aimPreviewSpin = resolveAimPreviewSpin(appliedSpin);
         const liftStrength = normalizeCueLift(resolveUserCueLift());
@@ -28588,11 +28594,7 @@ const shotPowerRef = useRef(0);
           else baseAimDir.normalize();
           const basePerp = new THREE.Vector3(-baseAimDir.z, 0, baseAimDir.x);
           if (basePerp.lengthSq() > 1e-8) basePerp.normalize();
-          const powerStrength = THREE.MathUtils.clamp(
-            powerRef.current ?? 0,
-            0,
-            1
-          );
+          const powerStrength = THREE.MathUtils.clamp(displayedPower, 0, 1);
           const swerveActive = false;
           const aimDir2D = new THREE.Vector2(baseAimDir.x, baseAimDir.z);
           const guideAimDir2D = resolveSwerveAimDir(
@@ -28771,13 +28773,13 @@ const shotPowerRef = useRef(0);
           const maxPull = CUE_PULL_BASE;
           const pullProfile = resolveCueStrokeProfile(
             cueStrokeAnimationStyleRef.current ?? DEFAULT_CUE_STROKE_STYLE,
-            powerRef.current ?? 0
+            displayedPower
           );
           const aiPullReady =
             !isAiTurn ||
             (aiCueViewActive && now >= (aiCuePullReadyAtRef.current ?? 0));
           const desiredPull = aiPullReady
-            ? computePullTargetFromPower(powerRef.current, maxPull)
+            ? computePullTargetFromPower(displayedPower, maxPull)
             : 0;
           computeCuePull(desiredPull, maxPull, {
             instant:
@@ -30452,7 +30454,7 @@ const shotPowerRef = useRef(0);
                 protectAim: frameRef.current?.activePlayer === localSeatRef.current &&
                   !shootingRef.current && !topViewRef.current && !lookModeRef.current &&
                   !pocketCameraStateRef.current && renderCamera !== aiSpectatorCamera,
-                localSeat: localSeatRef.current, power: powerRef.current ?? 0,
+                localSeat: localSeatRef.current, power: displayedPower,
                 activeSeat: cueAnimating ? characterShotShooterRef.current : frameRef.current?.activePlayer,
                 anchor: cueStickAnchorRef.current,
                 placing: inHandPlacementModeRef.current,

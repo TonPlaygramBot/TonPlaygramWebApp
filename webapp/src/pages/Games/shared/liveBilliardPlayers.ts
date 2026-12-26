@@ -55,6 +55,36 @@ export function clearPoolSightline(source: THREE.PerspectiveCamera, lens: THREE.
   return lens;
 }
 
+// Lifting a shallow shot can put the far rail above a short landscape
+// viewport. Dolly along the white's ray so the contact pixel, angle and
+// projection survive captureRoyalPlayerView and the release camera handoff.
+export function fitPoolAimRails(lens: THREE.PerspectiveCamera, ball: THREE.Vector3,
+  tableWorld: THREE.Matrix4, size: Pick<Table, 'tableW' | 'tableL' | 'playW' | 'playL' | 'railY' | 'ballY' | 'ballR'>,
+  point = new THREE.Vector3()) {
+  if (lens.aspect <= 1 || lens.view?.enabled) return;
+  // On the seven-foot table tableL stops at the cushion, unlike tableW.
+  const rim = Math.max(0, size.tableW - size.playW);
+  const halfLength = Math.max(size.tableL, size.playL + rim) / 2;
+  const height = Math.max(size.railY, size.ballY + size.ballR);
+  // In view space, y * focal + z * limit is positive above the top
+  // margin (4%). This plane test works even on corners behind the lens.
+  const focal = lens.projectionMatrix.elements[5], limit = .92;
+  let excess = 0;
+  for (let corner = 0; corner < 4; corner++) {
+    point.set(corner & 1 ? size.tableW / 2 : -size.tableW / 2, height,
+      corner & 2 ? halfLength : -halfLength)
+      .applyMatrix4(tableWorld).applyMatrix4(lens.matrixWorldInverse);
+    excess = Math.max(excess, point.y * focal + point.z * limit);
+  }
+  if (excess <= 0) return;
+  point.copy(ball).applyMatrix4(lens.matrixWorldInverse);
+  const room = -(point.y * focal + point.z * limit);
+  if (room <= 0) return;
+  // Limit the pullback so an unusually close aim still leaves a playable ball.
+  lens.position.lerp(ball, -Math.min(.9, excess / room));
+  lens.updateMatrixWorld(true);
+}
+
 /** Render-only attachment. The table, the cue, ball positions and the shot
  * anchor all use table-local coordinates. Never push a pose back into the shot. */
 export function createLiveBilliardPlayers(table: THREE.Object3D, setup: Table) {
@@ -164,6 +194,7 @@ export function createLiveBilliardPlayers(table: THREE.Object3D, setup: Table) {
           const scale = table.getWorldScale(rear).x;
           corrected = clearPoolSightline(camera as THREE.PerspectiveCamera, lens, target, eye,
             table.localToWorld(rear.copy(back)), ballR * scale);
+          if (corrected) fitPoolAimRails(corrected, target, table.matrixWorld, setup, rear);
         }
       }
       players.updateCameraVisibility(corrected ?? camera, target, frame.localSeat);

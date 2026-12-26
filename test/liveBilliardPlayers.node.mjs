@@ -3,7 +3,9 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import * as THREE from '../webapp/node_modules/three/build/three.module.js';
 import { HumanModelLoader } from '../webapp/src/games/tiranastreets/HumanModelLoader.ts';
-import { clearPoolSightline, createLiveBilliardPlayers } from '../webapp/src/pages/Games/shared/liveBilliardPlayers.ts';
+import { clearPoolSightline, createLiveBilliardPlayers, fitPoolAimRails } from '../webapp/src/pages/Games/shared/liveBilliardPlayers.ts';
+import { captureRoyalPlayerView } from '../webapp/src/pages/Games/shared/royalCameraControls.ts';
+import { PoolRoyalShotCamera } from '../webapp/src/pages/Games/shared/poolRoyalShotCamera.ts';
 import { createPoolRoyalCue } from '../webapp/src/pages/Games/shared/createPoolRoyalCue.ts';
 import { readPoolRoyalMetrics } from '../scripts/read-pool-royal-metrics.mjs';
 import { readSnookerViewMetrics } from '../scripts/read-snooker-view-metrics.mjs';
@@ -33,6 +35,78 @@ test('an obstructed local Pool sightline clears the head and raised butt without
     assert.equal(clearPoolSightline(camera, lens, ball, eye, project(40, 1), 1), lens, 'head alone');
     assert.equal(clearPoolSightline(camera, lens, ball, project(-25, 4), butt, 1), lens, 'butt alone');
   }
+});
+
+test('landscape Pool fits the rack and both far corners around the same white-ball ray', async () => {
+  // Lifted lens, direction and scale recorded at 844 x 390 on the free AI
+  // route. The white was centred horizontally at y=173 in the capture.
+  const m = await readPoolRoyalMetrics();
+  const table = new THREE.Group();
+  table.scale.setScalar(.346590475);
+  table.updateMatrixWorld(true);
+  const world = (x, y, z) => table.localToWorld(new THREE.Vector3(x, y, z));
+  const camera = new THREE.PerspectiveCamera(66, 844 / 390, .04, 4000);
+  camera.position.set(-1.575759, 15.329863, -28.890542);
+  camera.lookAt(camera.position.clone().add(new THREE.Vector3(.026611, -.785936, .617735)));
+  camera.updateMatrixWorld(true);
+  const ray = new THREE.Raycaster();
+  const screen = new THREE.Vector2(0, 1 - 2 * 173 / 390);
+  ray.setFromCamera(screen, camera);
+  const white = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0),
+    -m.ballY * table.scale.y), new THREE.Vector3());
+  const size = { ...m, railY: m.clothY + m.railH };
+  const far = [1, -1].map(sign => world(sign * m.tableW / 2, size.railY,
+    (m.playL + m.tableW - m.playW) / 2));
+  const rack = world(0, m.ballY + m.ballR, m.playL / 4 + 4 * m.ballR);
+  assert.ok(rack.clone().project(camera).y > 1);
+  for (const p of far) assert.ok(p.clone().project(camera).y > 1);
+  for (const aspect of [844 / 390, 800 / 360, 932 / 430]) {
+    const lens = camera.clone();
+    lens.aspect = aspect;
+    lens.updateProjectionMatrix();
+    const target = white.clone();
+    if (aspect !== camera.aspect) target.x += .8; // off-axis touch target
+    const pixel = target.clone().project(lens);
+    const projection = lens.projectionMatrix.clone();
+    fitPoolAimRails(lens, target, table.matrixWorld, size);
+    assert.ok(lens.quaternion.equals(camera.quaternion), 'no rotation');
+    assert.ok(projection.equals(lens.projectionMatrix), 'no change to the projection');
+    for (const p of [...far, rack]) {
+      const projected = p.clone().project(lens);
+      assert.ok(Math.abs(projected.y) <= .920001 && Math.abs(projected.x) < 1);
+    }
+    const fitted = target.clone().project(lens);
+    assert.ok(Math.hypot(fitted.x - pixel.x, fitted.y - pixel.y) < 1e-8);
+    ray.setFromCamera(pixel, lens);
+    assert.ok(ray.ray.distanceToPoint(target) < 1e-8, 'touch still selects the white');
+    const look = lens.getWorldDirection(new THREE.Vector3()).add(lens.position);
+    const shot = new PoolRoyalShotCamera();
+    shot.beginShot(captureRoyalPlayerView(lens, look, table, null));
+    const held = shot.resolve({ eye: null, stroke: true, shooting: true, cueBlend: 1, now: 10 });
+    const released = new THREE.PerspectiveCamera(held.fov, aspect, lens.near, lens.far);
+    released.zoom = held.zoom;
+    released.updateProjectionMatrix();
+    released.position.copy(table.localToWorld(held.position.clone()));
+    released.lookAt(table.localToWorld(held.target.clone()));
+    released.updateMatrixWorld(true);
+    for (const p of [...far, rack, target]) {
+      assert.ok(p.clone().project(released).distanceTo(p.clone().project(lens)) < 1e-8,
+        'no jump when the shot camera takes over');
+    }
+  }
+  for (const aspect of [390 / 844, 844 / 390]) {
+    const other = camera.clone();
+    other.aspect = aspect;
+    if (aspect > 1) other.zoom = .5; // already fits
+    other.updateProjectionMatrix();
+    const before = other.matrixWorld.clone();
+    fitPoolAimRails(other, white, table.matrixWorld, size);
+    assert.ok(before.equals(other.matrixWorld));
+  }
+  camera.setViewOffset(844, 390, 4, -5, 844, 390);
+  const customPosition = camera.position.clone();
+  fitPoolAimRails(camera, white, table.matrixWorld, size);
+  assert.ok(customPosition.equals(camera.position));
 });
 
 test('local and AI shots use the original table cue with real skinned models in both games', async t => {
@@ -130,7 +204,7 @@ test('live route callbacks keep the shooter on the anchored stroke and respect t
       now: 10, cue: {}, balls: [], renderCamera: {}, support,
       humanPlayers: { enabled: { current: false } },
       livePlayers: { draw(data) { frame = data; }, disable() { frame = null; } },
-      cueAnimating: false, localSeatRef: { current: 'A' }, powerRef: { current: .6 },
+      cueAnimating: false, localSeatRef: { current: 'A' }, powerRef: { current: .6 }, displayedPower: .74,
       frameRef: { current: { activePlayer: 'B' } }, characterShotShooter: 'A',
       characterShotShooterRef: { current: 'A' }, cueStickAnchorRef: { current: new THREE.Vector3() },
       cueGalleryStateRef: { current: null }, inHandPlacementModeRef: { current: false },
@@ -147,6 +221,7 @@ test('live route callbacks keep the shooter on the anchored stroke and respect t
     assert.equal(frame.activeSeat, 'B');
     assert.equal(frame.camera, context.renderCamera);
     assert.equal(frame.localSeat, 'A');
+    if (game === 'PoolRoyale') assert.equal(frame.power, context.displayedPower);
     if (game === 'SnookerRoyal') assert.equal(frame.support, support);
     context.cueAnimating = true;
     tick();

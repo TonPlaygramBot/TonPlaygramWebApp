@@ -12,7 +12,7 @@ const nodes = new Map();
 function visit(node) {
   if (!node || typeof node !== 'object') return;
   if ((node.type === 'VariableDeclarator' || node.type === 'FunctionDeclaration') &&
-      ['isHumanReadyForShot', 'processPreparedShot', 'fire'].includes(node.id?.name)) {
+      ['isHumanReadyForShot', 'processPreparedShot', 'fire', 'displayedPower', 'liveClearance'].includes(node.id?.name)) {
     nodes.set(node.id.name, node.type === 'VariableDeclarator' ? node.init : node);
   }
   for (const value of Object.values(node)) {
@@ -119,6 +119,39 @@ test('live release captures power, direction and spin before the player is ready
   assert.deepEqual(captured.aim.toArray(), [0.6, 0.8]);
   assert.deepEqual(captured.spin, { x: 0.2, y: -0.4 });
   assert.deepEqual(game.preparationStates, [true]);
+});
+
+test('a returning slider cannot unwind the preview before the queued stroke', () => {
+  const game = harness();
+  game.request(.74);
+  for (const slider of [.74, .3, .14, 0]) {
+    game.scope.powerRef.current = slider;
+    game.process();
+    const displayedPower = load('displayedPower', game.scope);
+    assert.equal(displayedPower, .74);
+    const clearance = load('liveClearance', {
+      displayedPower, isSettledCue: true, aimDir: game.scope.aimDirRef.current,
+      computePullTargetFromPower: power => power * 10,
+      applySpinConstraints: (aim, update, options) => options
+    });
+    assert.equal(clearance.pull, 7.4);
+  }
+  game.scope.cue.active = false;
+  game.process();
+  assert.equal(load('displayedPower', game.scope), 0);
+  assert.equal(game.fireCalls.length, 0);
+});
+
+test('a blocked deferred strike releases its captured power for the retry', () => {
+  const game = harness();
+  game.request(.74);
+  game.scope.powerRef.current = 0;
+  game.ready();
+  const process = load('processPreparedShot', { ...game.scope, fire: () => false });
+  process();
+  assert.equal(game.scope.shotPreparationRef.current, null);
+  assert.equal(load('displayedPower', game.scope), 0);
+  assert.deepEqual(game.preparationStates, [true, false]);
 });
 
 test('prepared shot waits, restores captured controls and fires exactly once when the human is ready', () => {
