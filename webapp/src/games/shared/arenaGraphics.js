@@ -258,7 +258,9 @@ export function arenaFloorResolution(renderer,game,preset,device=globalThis.navi
     Number.isFinite(device?.deviceMemory) && device.deviceMemory>=8 &&
     device.connection?.saveData!==true ? 2048 : 1024;
 }
+const scannedBoardFloorGames=new Set(['Snake & Ladder','Four in Row Royal','Murlan Royale','Texas Hold’em','Checkers Battle Royal']);
 export function floorMap(T,game,tableSize,resolution=1024,nativeRepeat=false) {
+  const boardWood=scannedBoardFloorGames.has(game);
   const high=resolution===2048 && (game==='Pool Royale'||game==='Snooker Royal');
   function paint(size) {
     const scale=size/1024;
@@ -274,13 +276,13 @@ export function floorMap(T,game,tableSize,resolution=1024,nativeRepeat=false) {
       // Four 2.8 m repeating tiles across the fixed 11.2 m floor;
       // 10 parquet blocks per tile give approximately 28 cm blocks.
       c.save();
-      c.globalAlpha=.90;
+      c.globalAlpha=boardWood ? .78 : .90;
       if(scan)for(let y=-512;y<512;y+=256)for(let x=-512;x<512;x+=256)
         c.drawImage(scan,x,y,256,256);
       c.restore();
       // Cool shadow tint matches the existing competition lighting while
       // retaining real wood colour, individual grain and block seams.
-      c.fillStyle='#18273342';
+      c.fillStyle=boardWood?'#17283a63':'#18273342';
       c.fillRect(-512,-512,1024,1024);
     } else {
     // Smoked timber sports flooring under a satin varnish. Stagger the
@@ -370,7 +372,7 @@ export function floorMap(T,game,tableSize,resolution=1024,nativeRepeat=false) {
       c.rotate(tau/96);c.fillStyle=i%12?'#496574':'#ffcc80';
       c.fillRect(444,0,i%12?6:12,i%12?1:4);
     }
-  },game==='Pool Royale'||game==='Snooker Royal'
+  },game==='Pool Royale'||game==='Snooker Royal'||boardWood
     ? '/assets/arena/woodfloor070-color-512.jpg' : undefined,
     nativeRepeat&&size===2048 ? '/assets/arena/woodfloor070-color-1024-q92.jpg' : undefined);
   }
