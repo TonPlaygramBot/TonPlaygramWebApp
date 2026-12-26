@@ -10,6 +10,7 @@ export type HumanMotionFrame = {
   distance: number;
   speed: number;
   pelvisDrop?: number;
+  addressPhase?: number;
 };
 type BoneKey =
   | "hips" | "spine" | "chest" | "neck" | "head"
@@ -424,7 +425,7 @@ function driveHuman(human: HumanRig, frame: HumanFrame) {
   setHandBasis(b.rightFoot, frame.side, frame.up, frame.forward, 0.02 * ik, CFG.footLockStrength * ik);
 }
 export function updateHumanPose(human: HumanRig, dt: number, state: ShotState, rootTarget: THREE.Vector3, aimForward: THREE.Vector3, bridgeTarget: THREE.Vector3, idleRight: THREE.Vector3, idleLeft: THREE.Vector3, cueBack: THREE.Vector3, cueTip: THREE.Vector3, power: number, clothY = CFG.tableTopY, supportMode: "hand" | "mechanical-rest" = "hand", supportDirection?: THREE.Vector3, rearGripOffset = 0, rearGripTarget?: THREE.Vector3, motion?: HumanMotionFrame) {
-  human.poseT = dampScalar(human.poseT, state === "idle" ? 0 : 1, CFG.poseLambda, dt);
+  human.poseT = motion?.addressPhase ?? dampScalar(human.poseT, state === "idle" ? 0 : 1, CFG.poseLambda, dt);
   human.breathT += dt * (state === "idle" ? 1.05 : 0.5);
   human.settleT = dampScalar(human.settleT, state === "dragging" ? 1 : 0, 5.5, dt);
   if (state === "striking") {

@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import * as THREE from '../webapp/node_modules/three/build/three.module.js';
 import { HumanModelLoader } from '../webapp/src/games/tiranastreets/HumanModelLoader.ts';
-import { clearPoolSightline, createLiveBilliardPlayers, fitPoolAimRails } from '../webapp/src/pages/Games/shared/liveBilliardPlayers.ts';
+import { frameBilliardApproach, clearPoolSightline, createLiveBilliardPlayers, fitPoolAimRails } from '../webapp/src/pages/Games/shared/liveBilliardPlayers.ts';
 import { captureRoyalPlayerView } from '../webapp/src/pages/Games/shared/royalCameraControls.ts';
 import { PoolRoyalShotCamera } from '../webapp/src/pages/Games/shared/poolRoyalShotCamera.ts';
 import { createPoolRoyalCue } from '../webapp/src/pages/Games/shared/createPoolRoyalCue.ts';
@@ -178,6 +178,7 @@ test('local and AI shots use the original table cue with real skinned models in 
     const cueRadius = m.ballR / .0525 * .009;
     const wood = createPoolRoyalCue({ ballRadius: m.ballR, length: m.cueLength, tipRadius: cueRadius, snooker: game === 'snooker' });
     cueStick.add(wood.body);
+    cueStick.userData.shadow = new THREE.Group();
     cueStick.position.set(0, m.ballY, cue.pos.y - wood.tipLocal.z + m.ballR);
     table.add(cueStick);
     const players = createLiveBilliardPlayers(table, { ...m, game, cueStick, cueRadius, cueTipLocal: wood.tipLocal,
@@ -229,11 +230,76 @@ test('local and AI shots use the original table cue with real skinned models in 
       assert.equal(JSON.stringify([cue, anchor, cueStick.position, cueStick.quaternion]), shot);
       console.log({ game, activeSeat, skins, turi, cues });
     }
+    const carried = seat => table.getObjectByName('BilliardCueInHand-' + seat);
+    const cueStripe = body => body.children.find(mesh => mesh.userData.isCueStripe);
+    const originalMaterial = wood.stripeMaterial;
+    const used = [];
+    wood.body.children[0].geometry.addEventListener('dispose', () => used.push('host'));
+    cueStripe(carried('B')).material.addEventListener('dispose', () => used.push('trim'));
+    assert.notEqual(cueStripe(carried('B')).material, originalMaterial);
+    assert.equal(cueStripe(carried('A')).material, originalMaterial);
+    assert.equal(carried('B').children[0].geometry, wood.body.children[0].geometry);
+
+    // End the visit. As the white rolls the two owners keep their cues
+    // and the standing shooter does not follow the white around the rail.
+    cueStick.visible = false;
+    const old = players.players[0].movement.root.clone();
+    const y = cue.pos.y;
+    for (let i = 0; i < 12; i++) {
+      cue.pos.y -= m.ballR;
+      frame.now += 50;
+      players.draw(frame);
+      assert.ok(carried('A').visible && carried('B').visible);
+      assert.equal(wood.body.visible, false);
+      assert.ok(old.distanceTo(players.players[0].movement.root) < 1e-5);
+    }
+    cue.pos.y = y;
+    cueStick.visible = true;
+    const pending = { seat: 'B', deadline: 0 };
+    let walking = 0, lowering = 0, previousWeight = 0;
+    for (let i = 0; i < 300; i++) {
+      frame.now += 50;
+      players.draw({ ...frame, activeSeat: 'B' });
+      const actor = players.players.find(p => p.seat === 'B');
+      if (players.atTable) {
+        assert.equal(wood.body.userData.cueOwner, 'B');
+        assert.equal(cueStripe(wood.body).material, cueStripe(carried('B')).material);
+        assert.equal(carried('B').visible, false);
+        assert.ok(carried('A').visible);
+        assert.ok(actor.movement.settled);
+        if (players.readyToShoot) break;
+        continue;
+      }
+      players.extendAddress(pending);
+      assert.ok(pending.deadline > 0);
+      assert.ok(carried('B').visible && carried('A').visible);
+      assert.equal(wood.body.visible, false);
+      assert.equal(cueStick.userData.shadow.visible, false);
+      assert.ok(actor.carry.weight >= previousWeight);
+      previousWeight = actor.carry.weight;
+      const model = carried('B');
+      model.updateMatrix();
+      for (const [local, expected] of [[wood.tipLocal, actor.carry.tip], [wood.buttLocal, actor.carry.back]]) {
+        assert.ok(local.clone().applyMatrix4(model.matrix).distanceTo(expected) < 1e-5);
+      }
+      if (actor.movement.velocity.lengthSq() > .01) walking++;
+      if (actor.carry.weight > 0) {
+        assert.ok(actor.movement.settled);
+        lowering++;
+      }
+    }
+    assert.ok(walking > 4 && lowering > 4, game + ' must walk and lower the cue');
+    assert.equal(players.readyToShoot, true, game + ' AI settles before striking');
+    players.draw({ ...frame, activeSeat: 'B', striking: true });
+    assert.equal(JSON.stringify([cue, anchor, cueStick.position, cueStick.quaternion]), shot);
     players.hide();
+    assert.ok(wood.body.visible);
+    assert.equal(cueStripe(wood.body).material, originalMaterial);
     assert.equal(find().visible, false);
     players.disable();
     assert.equal(find(), undefined);
     players.dispose();
+    assert.deepEqual(used, ['trim'], 'release only owned materials, never the original cue');
     assert.deepEqual(table.children, [cueStick]);
   }
   assert.equal(loaded.length, 4);
@@ -327,4 +393,29 @@ test('portrait Snooker keeps the white clear of the raised elbow while the shaft
   assert.equal(clearPoolSightline(camera, lens, ball, eye, butt, 1), null);
   assert.equal(clearPoolSightline(camera, lens, ball, eye, butt, 1, elbow.clone().setX(9)), null);
   assert.equal(clearPoolSightline(camera, lens, ball, eye, butt.clone().setX(8), 1, elbow), null);
+});
+
+test('follow the approach without moving the white touch pixel or overwriting the manual camera', () => {
+  const ball = new THREE.Vector3(-8, 1.7, 2);
+  for (const aspect of [430 / 932, 932 / 430]) {
+    const camera = new THREE.PerspectiveCamera(65, aspect, .02, 400);
+    camera.position.set(-18, 7, -11);
+    camera.lookAt(ball);
+    camera.rotateX(.16);
+    camera.rotateY(.045);
+    camera.updateMatrixWorld(true);
+    const matrix = camera.matrixWorld.clone();
+    const target = ball.clone().project(camera);
+    let distance = Infinity;
+    for (let i = 0; i <= 16; i++) {
+      const lens = frameBilliardApproach(camera, new THREE.PerspectiveCamera(), ball, 19, i / 16);
+      assert.ok(lens.position.distanceTo(ball) <= distance + 1e-6);
+      distance = lens.position.distanceTo(ball);
+      const after = ball.clone().project(lens);
+      assert.ok(Math.hypot(after.x - target.x, after.y - target.y) < 1e-8);
+      assert.ok(camera.matrixWorld.equals(matrix));
+      if (!i) assert.ok(distance > camera.position.distanceTo(ball));
+      if (i === 16) assert.ok(camera.position.distanceTo(lens.position) < 1e-7);
+    }
+  }
 });

@@ -85,8 +85,7 @@ export function poolRoyalHandContact(human: HumanRig, scene: HandContactScene) {
 }
 
 /** Keep fingers and heel out of geometry even during the blend into the stance.
- * Prefer a nearby bridge along the shaft. If no cloth position fits, the host
- * can use the mechanical rest instead of squeezing a hand through an obstacle. */
+ * Prefer a nearby bridge along the shaft and lift the hand over a crowded rail. */
 export function protectPoolRoyalBridge(human: HumanRig, scene: HandContactScene,
   forward: THREE.Vector3, allowSlide = true) {
   const b = human.bones;
@@ -101,12 +100,12 @@ export function protectPoolRoyalBridge(human: HumanRig, scene: HandContactScene,
   let contact = poolRoyalHandContact(human, scene);
   if (contact.clear) return true;
   if (allowSlide && human.poseT > 0.95) {
-    for (const offset of [-0.04, -0.08, -0.12, -0.18, 0.04, 0.08]) {
+    for (const offset of [-0.04, -0.08, -0.12, -0.19, 0.04, 0.08, -0.24, -0.30, -0.36, -0.42, -0.48]) {
       place(original.clone().addScaledVector(forward, offset * CFG.humanScale));
       if (poolRoyalHandContact(human, scene).clear) return true;
     }
     place(original);
-    return false;
+    contact = poolRoyalHandContact(human, scene);
   }
   // Transitions/recovery use clearance before the hand reaches its final bridge.
   for (let iteration = 0; iteration < 4 && !contact.clear; iteration++) {

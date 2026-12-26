@@ -408,7 +408,7 @@ test('live shooters track a rolling white with their heads without chasing it ac
   }
 });
 
-test('Turi holds the raised Pool break cue through the stroke and steadies the rest on his left', async () => {
+test('Turi holds the raised Pool break cue through the stroke with his left hand on the rail', async () => {
   const loader = new HumanModelLoader();
   loader.register(() => ({ name: 'PoseTestTextures', loadTexture: () => Promise.resolve(null) }));
   const data = await readFile(new URL('../webapp/public' + TURI_MODEL_URL, import.meta.url));
@@ -444,17 +444,21 @@ test('Turi holds the raised Pool break cue through the stroke and steadies the r
         bridgeBounds: { halfWidth: m.playW / 2, halfLength: m.playL / 2 },
         bridgeObstacles: [{ position: ball, radius: m.ballR }] });
       scene.updateMatrixWorld(true);
-      assert.ok(player.reachEquipment.group.visible);
-      const support = player.reachEquipment.restPole;
-      const along = new THREE.Vector3(0,1,0).applyQuaternion(support.getWorldQuaternion(new THREE.Quaternion()));
+      // The steep opening cue clears the end rail. The hand must bridge
+      // on that rail without summoning a rest for a reachable white.
+      assert.equal(player.reachEquipment.group.visible, false);
+      assert.ok(players.readyToShoot);
+      const padHeight = bridgeSkinBounds(player.human).min.y - (m.clothY + 2.27866);
+      assert.ok(padHeight >= 0 && padHeight < .1 * m.ballR, 'bridge rests on the cushion');
+      const gap = bridgeCueClearance(player.human, { back: cueBack, tip: cueTip, radius: m.cueRadius });
+      assert.ok(gap >= 0 && gap < .06 * m.ballR, 'cue slides against the hand without piercing it');
       const middle = finger(rightFingers, 1);
       const grip = middle.clone().sub(cueBack);
       const pad = finger(rightFingers, 4).sub(cueBack);
       const knuckle = finger(leftFingers, 1);
       assert.ok(grip.dot(left) < 0 && pad.dot(left) > 0, 'middle finger wraps around the handle');
       assert.ok(grip.dot(axis) > 0 && grip.dot(axis) < .35 * tip.distanceTo(back), 'on the wooden butt');
-      assert.ok(knuckle.clone().sub(ball).dot(left) > 0, 'rest stays on the bridge side');
-      assert.ok(knuckle.clone().sub(point(support)).cross(along).length() < m.ballR, 'left knuckles near rest pole');
+      assert.ok(knuckle.clone().sub(ball).dot(left) > 0, 'hand stays on the bridge side');
       const elbow = point(bones.rightLowerArm);
       const wrist = point(bones.rightHand);
       const armLength = point(bones.rightUpperArm).distanceTo(elbow);
@@ -465,7 +469,7 @@ test('Turi holds the raised Pool break cue through the stroke and steadies the r
       bridge ??= knuckle;
       assert.ok(Math.abs(armLength - upper) < .0001 && Math.abs(forearmLength - lower) < .0001);
       assert.ok(grip.distanceTo(initial) < .02 * m.ballR, 'grip follows actual pullback and strike');
-      assert.ok(knuckle.distanceTo(bridge) < .02 * m.ballR, 'hand stabilises the rest');
+      assert.ok(knuckle.distanceTo(bridge) < .02 * m.ballR, 'bridge hand stays planted');
       assert.ok(wrist.clone().sub(elbow).angleTo(middle.sub(wrist)) < THREE.MathUtils.degToRad(55), 'no folded wrist');
     }
   } finally {

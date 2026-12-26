@@ -1,11 +1,8 @@
 import * as THREE from 'three';
-import { createCueReachEquipment } from './shared/cueReachEquipment.ts';
+import { createCueReachEquipment, measureBridgeReach } from './shared/cueReachEquipment.ts';
 import { cueStrokeIsClear } from './shared/cueShotClearance.js';
 
-// Visual equipment only. A geometric adult-reach proxy is used until the
-// optional Snooker character has a verified rig/hand-contact integration.
-// Dimensions below are design estimates in metres, not a rulebook tolerance.
-const NORMAL_REACH_M = .85;
+// Dimensions below are visual estimates in metres.
 const REST_MAX_M = 2.65;
 const EXTENSION_MAX_M = 1.48;
 const SUPPORT_BACK_M = [.32, .36, .40];
@@ -51,11 +48,6 @@ function clearStaticSegment(a,b,r,obstacles,clothY) {
  const boxes=obstacles.boxes.filter(k=>k.max.x>=x0&&k.min.x<=x1&&k.max.y>=y0&&k.min.y<=y1&&k.max.z>=z0&&k.min.z<=z1);
  const balls=obstacles.balls.filter(k=>k.x+k.radius>=x0&&k.x-k.radius<=x1&&k.y+k.radius>=y0&&k.y-k.radius<=y1&&k.z+k.radius>=z0&&k.z-k.radius<=z1);
  return cueStrokeIsClear({tip:a,back:b}, {balls,boxes,clothY,tipRadius:r,buttRadius:r});
-}
-function minRearDistance(p,f,w,l) {
- const x=Math.abs(f.x)>1e-9?(f.x>0?p.x+w/2:w/2-p.x)/Math.abs(f.x):Infinity;
- const z=Math.abs(f.z)>1e-9?(f.z>0?p.z+l/2:l/2-p.z)/Math.abs(f.z):Infinity;
- return Math.min(x,z);
 }
 function headEnvelope(center,sx,sy,sz,forward,side) {
  const dx=Math.abs(side.x)*HEAD.maxX*sx+Math.abs(forward.x)*HEAD.maxZ*sz;
@@ -110,8 +102,8 @@ export function resolveSnookerReachPlacement({solution,cueBall,tableW,tableL,clo
  const flat=axis.clone().setY(0), horizontal=flat.length();
  if(horizontal<.85||axis.y>.001)return null;
  const forward=flat.normalize(),side=new THREE.Vector3(forward.z,0,-forward.x);
- const rearDistance=minRearDistance(cueBall,forward,tableW,tableL);
- if(!finite(rearDistance)||rearDistance<=NORMAL_REACH_M*u)return null;
+ const {rearDistance,needsRest}=measureBridgeReach(cueBall,forward,tableW,tableL,u);
+ if(!needsRest)return null;
  // Bring the existing cue butt toward the reachable edge; do not stretch
  // the shaft, change the cue tip or extend physics. A truly longer cue is
  // a separate item; suppress beyond this bounded telescopic model.
@@ -292,7 +284,7 @@ export function createSnookerReachPresentation({table,cueStick,cueTipLocal,cueBu
   return {restGrip:restVisible?plan.restGrip.clone():null,restDirection:restVisible?plan.restDirection.clone():null,
     extensionRear:extensionVisible?far:null};
  };
- return {pose,hide:hideAndReset,dispose(){
+ return {pose,suspend:hide,hide:hideAndReset,dispose(){
   hideAndReset();if(!equipment)return;
   const mats=new Set(),geos=new Set(),textures=new Set();
   equipment.group.traverse(o=>{if(o.geometry)geos.add(o.geometry);if(o.material)for(const m of Array.isArray(o.material)?o.material:[o.material])mats.add(m)});
