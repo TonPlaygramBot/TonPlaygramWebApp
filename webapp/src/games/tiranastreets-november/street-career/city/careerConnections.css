@@ -1,0 +1,93 @@
+.career-connections-bg {
+  position: absolute;
+  inset: 0;
+  z-index: 75;
+  background: #031119b8;
+}
+.career-connections .te-panel {
+  inset: calc(12px + env(safe-area-inset-top,0px)) 10px calc(12px + env(safe-area-inset-bottom,0px));
+  max-width: min(510px, calc(100vw - 20px));
+  max-height: calc(100dvh - 24px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));
+  height: fit-content;
+  overflow: auto;
+  color: #f3f5ec;
+  border-color: #84adac69;
+  background: #112933fa;
+  box-shadow: 0 14px 50px #04101766;
+  touch-action: pan-y;
+}
+.career-connections .te-panel p { margin: 10px 0; line-height: 1.5; }
+.career-connections .te-panel button { min-height: 44px; font-weight: 650; }
+.career-connections .te-panel .te-social-heading button { min-width: 44px; }
+.career-connections .te-panel .te-social-tabs button { padding: 5px; font-size: 11px; }
+.career-connections .te-social-heading h1 { font-size: 22px; }
+.career-connections .te-chat p strong { color: #cff1aa; margin-right: 6px; }
+.career-connections .te-panel input { font-size: 16px; }
+.career-connections .te-panel input[readonly] { font-size: 12px; }
+.career-connections .te-panel input[type="checkbox"] { display: inline-block; width: 19px; min-height: 19px; vertical-align: middle; accent-color: #cff1aa; }
+.career-connections .te-panel .career-connect-option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 54px;
+  width: 100%;
+  margin-block: 10px;
+  text-align: left;
+  background: #224550;
+  border-color: #77a49c77;
+}
+.career-connect-option svg { color: #cff1aa; flex: none; }
+.career-privacy { padding: 10px 0; font-size: 13px; }
+.career-privacy summary { padding: 10px 0; color: #b6dec9; cursor: pointer; }
+.career-connections .te-panel .te-leave { display: block; margin: 12px 0; color: #ffc7b5; border-color: #c7806d; }
+.career-call, .career-call-alert {
+  z-index: 8;
+  position: absolute;
+  top: calc(75px + env(safe-area-inset-top,0px));
+  right: max(10px,env(safe-area-inset-right,0px));
+  width: min(220px, 56vw);
+  border-radius: 12px;
+  color: #f9fffa;
+  background: #0c2431e8;
+  overflow: hidden;
+  box-shadow: 0 3px 14px #06161e55;
+}
+.career-call .te-call-dock { position: static; }
+.career-call .te-call-tiles { display: flex; }
+.career-call .te-call-tile { flex: 1 1 0; height: 76px; }
+.career-call .te-call-avatar { padding-bottom: 25px; }
+.career-call>div, .career-call-alert { display: flex; align-items: center; }
+.career-connections .career-call button, .career-connections .career-call-alert button {
+  display: flex;
+  flex: 1 0 auto;
+  justify-content: center;
+  align-items: center;
+  min-height: 40px;
+  min-width: 40px;
+  padding: 5px 4px;
+  font-size: 11px;
+  border: 0;
+  background: transparent;
+}
+.career-connections .career-call .te-call-heading button { flex: none; color: #cff1aa; }
+.career-connections .career-call button[aria-label="End call"] { background: #9b3b3c; }
+.career-connections .career-call-alert button:first-child { flex: 1 1 auto; overflow-wrap: anywhere; }
+.career-connections .te-audio-unlock { z-index: 80; max-width: 260px; margin: auto; }
+.career-inbox {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: #0b0f19;
+  color: #f1f5fb;
+  padding-top: env(safe-area-inset-top,0px);
+}
+.career-inbox>button { color: #ccebbb; min-height: 44px; padding-inline: 15px; }
+.career-inbox .hub-v2.messages-app { height: var(--hub-keyboard-height,calc(100dvh - 44px - env(safe-area-inset-top,0px))); }
+.career-inbox .hub-tabs { grid-template-columns: repeat(4,minmax(0,1fr)); }
+.career-note { display: flex; align-items: center; padding-inline: 12px; gap: 12px; font-size: 12px; background: #111825; }
+.career-note button { min-height: 44px; color: #c3acff; }
+@media (max-height: 500px) {
+  .career-call { top: max(5px,env(safe-area-inset-top,0px)); width: min(210px,36vw); }
+  .career-call .te-call-tile { height: 54px; }
+  .career-call .te-call-avatar { font-size: 17px; }
+}

@@ -1,5 +1,6 @@
 /** Wire contract for a free, non-combat shared Tirana instance. */
 export const EXPLORE_VERSION = 1;
+export const PROXIMITY_METRES = 35;
 export const EXPLORE_LIMITS = Object.freeze({players:4, rooms:128, message:280, history:60, idleMs:60000, payloadBytes:40000});
 export const APPEARANCES = Object.freeze(['turi','rpm-current','rpm-67d411-domino','rpm-67f433-domino','rpm-67e1b5-domino','athlete-male','athlete-female']);
 export const EXPLORE_CHARACTERS = Object.freeze([

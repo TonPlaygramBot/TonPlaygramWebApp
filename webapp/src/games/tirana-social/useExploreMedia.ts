@@ -1,10 +1,10 @@
 import {useEffect,useRef,useState} from 'react';
 import {socket} from '../../utils/socket.js';
 import {createCaptureGuard} from './captureGuard.mjs';
-import type {ExploreRequest,ExploreSnapshot} from './types';
+import type {ExploreRequest,SocialSnapshot} from './types';
 /** Same WebRTC mesh size as the other Royal games, but with Explore membership,
  * mutual live opt-in and server-issued epochs guarding every signal. */
-export function useExploreMedia(snapshot:ExploreSnapshot|null,request:ExploreRequest){
+export function useExploreMedia(snapshot:SocialSnapshot|null,request:ExploreRequest){
   const [local,setLocal]=useState<MediaStream|null>(null),[remote,setRemote]=useState<Record<string,MediaStream>>({}),[error,setError]=useState(''),[starting,setStarting]=useState(false),[changing,setChanging]=useState(false);
   const ref=useRef(snapshot);ref.current=snapshot;
   const req=useRef(request);req.current=request;
@@ -13,16 +13,19 @@ export function useExploreMedia(snapshot:ExploreSnapshot|null,request:ExploreReq
   function closePeer(id:string){const p=state.current.peers.get(id);if(!p)return;p.pc.close();state.current.peers.delete(id);setRemote(old=>{const next={...old};delete next[id];return next;});}
   function releaseLocal(){const s=state.current;s.generation++;s.pending=false;s.stream?.getTracks().forEach(t=>t.stop());s.stream=null;s.epoch='';for(const id of [...s.peers.keys()])closePeer(id);setLocal(null);setStarting(false);}
   async function stop(){capture.current.cancel();releaseLocal();setStarting(capture.current.busy);if(ref.current)await req.current('media',{media:{camera:false,microphone:false}}).catch(()=>{});}
-  async function start(camera:boolean){
+  async function start(camera:boolean,nearby=false){
     if(!ref.current)return;const ticket=capture.current.begin();if(ticket===null)return;
+    const keepMuted=state.current.stream?.getAudioTracks().every(track=>!track.enabled);
     releaseLocal();const s=state.current,generation=s.generation;s.pending=true;setStarting(true);setError('');
     try{
       await req.current('media',{media:{camera:false,microphone:false}});
       if(s.dead||!capture.current.current(ticket)||s.generation!==generation)return;
       if(!navigator.mediaDevices?.getUserMedia)throw Error('Live media needs HTTPS and camera/microphone permission.');
+      if('career' in ref.current&&typeof RTCPeerConnection==='undefined')throw Error('Calls require a browser with WebRTC support.');
       const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,channelCount:1},video:camera?{width:{ideal:320,max:480},height:{ideal:320,max:480},frameRate:{ideal:15,max:20},facingMode:'user'}:false});
       if(s.dead||!capture.current.adopt(ticket,stream)||s.generation!==generation){stream.getTracks().forEach(t=>t.stop());return;}
-      s.stream=stream;const reply=await req.current('prepare-media');
+      if(keepMuted)stream.getAudioTracks().forEach(track=>{track.enabled=false;});
+      s.stream=stream;const reply=await req.current('prepare-media',nearby?{nearby:true}:undefined);
       if(s.dead||!capture.current.adopt(ticket,stream)||s.generation!==generation){stream.getTracks().forEach(t=>t.stop());return;}
       s.epoch=reply.epoch;const flags={camera:stream.getVideoTracks().some(t=>t.readyState==='live'&&t.enabled),microphone:stream.getAudioTracks().some(t=>t.readyState==='live'&&t.enabled)};if(!flags.camera&&!flags.microphone)throw Error('Media capture ended before the call joined.');await req.current('media',{epoch:s.epoch,media:flags});
       if(s.dead||!capture.current.adopt(ticket,stream)||s.generation!==generation){stream.getTracks().forEach(t=>t.stop());return;}
@@ -35,7 +38,7 @@ export function useExploreMedia(snapshot:ExploreSnapshot|null,request:ExploreReq
     const s=state.current;s.dead=false;
     const signal=async(packet:any)=>{
       const snap=ref.current,member=snap?.members.find(m=>m.id===packet.from);
-      if(!snap||packet.roomId!==snap.id||!member||!s.stream||packet.toEpoch!==s.epoch||member.mediaEpoch!==packet.epoch)return;
+      if(!snap||packet.roomId!==snap.id||!member?.callJoined||!s.stream||!s.epoch||packet.toEpoch!==s.epoch||member.mediaEpoch!==packet.epoch)return;
       const peer=ensure(member.id,member.mediaEpoch);if(!peer)return;
       try{const data=packet.data;
         if(data.type==='offer'){await peer.pc.setRemoteDescription(data.sdp);for(const ice of peer.queue.splice(0))await peer.pc.addIceCandidate(ice);const answer=await peer.pc.createAnswer();await peer.pc.setLocalDescription(answer);await send(member.id,member.mediaEpoch,{type:'answer',sdp:answer});}
@@ -56,8 +59,27 @@ export function useExploreMedia(snapshot:ExploreSnapshot|null,request:ExploreReq
     const peer={pc,epoch,queue:[] as RTCIceCandidateInit[]};s.peers.set(id,peer);
     for(const track of s.stream.getTracks())pc.addTrack(track,s.stream);
     pc.onicecandidate=e=>{if(e.candidate)void send(id,epoch,{type:'ice',candidate:e.candidate.toJSON()}).catch(()=>{});};
-    pc.ontrack=e=>{if(s.peers.get(id)!==peer)return;setRemote(old=>{const stream=e.streams[0]||old[id]||new MediaStream();if(!e.streams[0]&&!stream.getTracks().includes(e.track))stream.addTrack(e.track);return {...old,[id]:stream};});};
-    pc.onconnectionstatechange=()=>{if(['failed','closed'].includes(pc.connectionState)&&s.peers.get(id)===peer)closePeer(id);};return peer;
+    pc.ontrack=e=>{
+      // Receiving a description alone doesn't mean any media has arrived.
+      const publish=()=>{
+        if(s.peers.get(id)!==peer)return;
+        setRemote(old=>{
+          const stream=e.streams[0]||old[id]||new MediaStream();
+          if(!e.streams[0]&&!stream.getTracks().includes(e.track))stream.addTrack(e.track);
+          return {...old,[id]:stream};
+        });
+      };
+      if(e.track.muted)e.track.addEventListener('unmute',publish,{once:true});else publish();
+    };
+    pc.onicegatheringstatechange=()=>{
+      if(pc.iceGatheringState==='complete'&&!pc.localDescription?.sdp.includes('a=candidate:')&&s.peers.get(id)===peer)
+        setError('No call connection available. Check your network and rejoin.');
+    };
+    pc.onconnectionstatechange=()=>{
+      if(s.peers.get(id)!==peer)return;
+      if(pc.connectionState==='failed')setError('Call connection failed. Check your network and rejoin.');
+      if(['failed','closed'].includes(pc.connectionState))closePeer(id);
+    };return peer;
   }
   useEffect(()=>{
     const s=state.current;if(!snapshot||!s.stream||!s.epoch)return;
