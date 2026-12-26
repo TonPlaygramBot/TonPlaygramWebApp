@@ -173,7 +173,7 @@ function fitBridgeChannel(human: HumanRig, cue: BridgeCue, bridge: THREE.Vector3
 }
 
 export function refinePoolRoyalBridge(human: HumanRig, bridgeTarget: THREE.Vector3,
-  forward: THREE.Vector3, clothY: number, style: 'open' | 'compact' | 'raised' = 'open', cue?: BridgeCue) {
+  forward: THREE.Vector3, clothY: number, style: 'open' | 'compact' | 'raised' = 'open', cue?: BridgeCue, shoulderLift = 0) {
   const weight = THREE.MathUtils.smoothstep(human.poseT, 0.1, 0.95);
   if (!weight) return;
   const b = human.bones;
@@ -182,7 +182,7 @@ export function refinePoolRoyalBridge(human: HumanRig, bridgeTarget: THREE.Vecto
   const torsoBones = [b.spine!, b.chest!, b.neck!, b.head!];
   const torsoBefore = torsoBones.map(bone => bone.quaternion.clone().normalize());
   const headRotation = b.head!.getWorldQuaternion(new THREE.Quaternion()).normalize();
-  const headTarget = point(b.head!).setY(clothY + 0.065 * CFG.humanScale);
+  const headTarget = point(b.head!).setY(clothY + (0.065 + shoulderLift) * CFG.humanScale);
   for (let i = 0; i < 3; i++) {
     aimBone(b.chest!, b.head!, headTarget);
     aimBone(b.spine!, b.head!, headTarget);

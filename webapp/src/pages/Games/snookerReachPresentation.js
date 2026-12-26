@@ -96,7 +96,7 @@ function restClearsCue(a,b,r,solution,axis,dimensions,extension) {
  return true;
 }
 
-export function resolveSnookerReachPlacement({solution,cueBall,tableW,tableL,clothY,unitsPerMetre,dimensions,boxes,balls}) {
+export function resolveSnookerReachPlacement({solution,cueBall,tableW,tableL,clothY,unitsPerMetre,dimensions,boxes,balls,preferLeftGrip=false}) {
  const u=unitsPerMetre;
  if(solution?.blocked||!isVector(solution?.tip)||!isVector(solution?.back)||!isVector(cueBall)||
    ![tableW,tableL,u,clothY].every(finite)||[tableW,tableL,u].some(x=>x<=0)||
@@ -155,7 +155,13 @@ export function resolveSnookerReachPlacement({solution,cueBall,tableW,tableL,clo
      balls.some(b=>!sphereClearBox(headBox,b))||
      boxes.some(b=>b.max.x>=headBox.min.x&&b.min.x<=headBox.max.x&&b.max.y>=headBox.min.y&&b.min.y<=headBox.max.y&&b.max.z>=headBox.min.z&&b.min.z<=headBox.max.z))continue;
   const socket=headCenter.clone().addScaledVector(UP,HEAD.socketY*sy);
-  for(const lateral of [-.18,.18,-.27,.27,-.40,.40,-.48,.48]) {
+  // Positive side is the bridge hand of the two right-handed rigs.
+  // Search that side first. Every candidate must still clear the cue,
+  // rails and balls. Keep the original order for tables without players.
+  const offsets = preferLeftGrip
+   ? [.18,.27,.40,.48,-.18,-.27,-.40,-.48]
+   : [-.18,.18,-.27,.27,-.40,.40,-.48,.48];
+  for(const lateral of offsets) {
    const handle=cueBall.clone().addScaledVector(forward,-rearDistance-.18*u).addScaledVector(side,lateral*u);
    handle.y=Math.max(clothY+.125*u,railTop+.04*u);
    const length=handle.distanceTo(socket);
@@ -199,7 +205,7 @@ export function createSnookerReachPresentation({table,cueStick,cueTipLocal,cueBu
  const hide=()=>{if(equipment)equipment.group.visible=false};
  const hideAndReset=()=>{hide();lastKey=null;lastBoxes=null;plan=null;lastStrokeSolution=null;restRemoved=false;extensionRemoved=false};
  const pose = ({solution,cueBall,tableW,tableL,clothY,boxes,balls,eye,aimTarget,eyeTarget,
-  followingThrough=false}) => {
+  followingThrough=false,preferLeftGrip=false}) => {
   if(!solution||!cueStick.visible||!isVector(solution.tip)||!isVector(solution.back)||
      !isVector(cueBall)||!Array.isArray(balls)){
    hideAndReset();return null
@@ -209,9 +215,9 @@ export function createSnookerReachPresentation({table,cueStick,cueTipLocal,cueBu
    // pre-impact rest and rear extension until the original animation ends.
    if(lastStrokeSolution!==solution||!plan){hide();return null}
   } else {
-   const key=reachKey(solution,cueBall,tableW,tableL,clothY,balls);
+   const key=reachKey(solution,cueBall,tableW,tableL,clothY,balls)+(preferLeftGrip?'|left':'');
    if(key!==lastKey||lastBoxes!==boxes){
-    plan=resolveSnookerReachPlacement({solution,cueBall,tableW,tableL,clothY,unitsPerMetre:unitScale,dimensions,boxes,balls});
+    plan=resolveSnookerReachPlacement({solution,cueBall,tableW,tableL,clothY,unitsPerMetre:unitScale,dimensions,boxes,balls,preferLeftGrip});
     lastKey=key;lastBoxes=boxes;
    }
    lastStrokeSolution=solution;

@@ -15,6 +15,13 @@ const walkSupport={
   right:[67592,67620,68678,68923,69187,69188,69202,69205,69413,69414,69429,69432,69433,69602,69603,69631,69633,69634,69900,69902,69977]
 };
 
+// Carrying turns the upper body separately from travel. Strafe and
+// backpedal can put the outside tread below the ordinary Walk samples.
+const carrySupport={
+  left:[...walkSupport.left,88886,89223,89256,89621,90776,90950,90951,90952,91289,91465,91489,91677,91678,91679,91706,91708,91878,91880],
+  right:[...walkSupport.right,67234,67236,67594,68835,68836,68837,69098,69102,69103,69128,69131,69362,69364,69365,69375,69571,69572,69755,69756,69758,69863,69928,69949,69959,69997,70078,70084,70106]
+};
+
 // Lowest vertices of each Hija boot across the stationary scan, including
 // the transition from landing. Only used after the exact skin check below.
 const idleSupport={
@@ -149,13 +156,13 @@ export class TuriJumpPresentation {
     }
     return floor+.001-min;
   }
-  walkFeet(floor,weight){
+  walkFeet(floor,weight,support=walkSupport){
     if(!this.bootMesh||weight<=0)return;
     this.pose.root.updateMatrixWorld(true);
     for(const {side,foot,toe,neutral} of this.toes){
       const sole=this.pose.soles.get(side);
       if(!sole||foot.getWorldPosition(this.target).y-floor>.31)continue;
-      let depth=this.bootDepth(walkSupport[side],floor);
+      let depth=this.bootDepth(support[side],floor);
       if(!(depth>0))continue;
       // Tilt the sole normal towards world up without twisting the boot
       // or moving the ankle, knee or hip from the authored stride.
@@ -173,7 +180,7 @@ export class TuriJumpPresentation {
         foot.quaternion.slerpQuaternions(this.ankleStart,level,mid);
         toe.quaternion.slerpQuaternions(this.toeStart,neutral,mid);
         foot.updateWorldMatrix(false,true);
-        const d=this.bootDepth(walkSupport[side],floor);
+        const d=this.bootDepth(support[side],floor);
         if(d>0){low=mid;depth=d;}
         else {high=mid;clearance=-d;}
       }
@@ -201,10 +208,20 @@ export class TuriJumpPresentation {
       }
     }
   }
-  rememberStride(floor,speed,idleWeight,walkWeight){
-    if(Number.isFinite(floor)&&speed>3.1)this.rollFeet(floor,speed);
-    else if(Number.isFinite(floor)&&idleWeight>0)this.settleFeet(floor,MathUtils.smoothstep(idleWeight,.35,1));
-    if(Number.isFinite(floor)&&walkWeight>0)this.walkFeet(floor,walkWeight);
+  rememberStride(floor,speed,idleWeight,walkWeight,carrying=false){
+    if(Number.isFinite(floor)){
+      if(carrying){
+        // During the initial Idle fade the ankle itself can be too low.
+        // Once moving, preserve the redirected shin and correct only the
+        // roll of the boot that touches the surface, at any clip speed.
+        if(idleWeight>0)this.settleFeet(floor,1);
+        this.walkFeet(floor,1,carrySupport);
+      }else{
+        if(speed>3.1)this.rollFeet(floor,speed);
+        else if(idleWeight>0)this.settleFeet(floor,MathUtils.smoothstep(idleWeight,.35,1));
+        if(walkWeight>0)this.walkFeet(floor,walkWeight);
+      }
+    }
     for(const {joint,previous} of this.lastStep)previous.copy(joint.quaternion);
     this.approach=this.pose.leadingFoot();
   }
@@ -215,7 +232,7 @@ export class TuriJumpPresentation {
       .applyQuaternion(bone.parent.getWorldQuaternion(this.parent).invert());
     bone.quaternion.premultiply(this.rotation.setFromAxisAngle(this.hinge,angle)).normalize();
   }
-  update(enabled,grounded,vy,dt,speed=0,standingY,idleWeight=0,walking=false){
+  update(enabled,grounded,vy,dt,speed=0,strideFloor,idleWeight=0,walking=false,carrying=false){
     if(!enabled){this.clock.reset();return;}
     if(!grounded&&!this.clock.air)this.lead=this.approach;
     const motion=this.clock.update(grounded,vy,dt,speed);
@@ -223,7 +240,7 @@ export class TuriJumpPresentation {
     if(!motion){
       // Depth is measured on the already blended stride. Scaling it by the
       // Walk clip weight again would let the toe sink through a stop.
-      if(grounded)this.rememberStride(standingY,speed,idleWeight,walking?1:0);
+      if(grounded)this.rememberStride(strideFloor,speed,idleWeight,walking?1:0,carrying);
       return;
     }
     if(!grounded&&motion.weight<1){
@@ -234,6 +251,7 @@ export class TuriJumpPresentation {
     const run=this.clock.run;
     // Only the free third-person rig provides its visual floor. The motor,
     // camera and collision capsule never move with this compression.
+    const standingY=carrying?undefined:strideFloor;
     const flex=grounded&&Number.isFinite(standingY)?motion.flex:0;
     // Hold the support through the first part of compression. Otherwise
     // the outgoing stride lifts the ankle while the pelvis is still falling.

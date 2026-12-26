@@ -22,7 +22,8 @@ export class AirHockeyPlayer {
   private readonly along = new THREE.Vector3(0, 0, -1);
   private readonly normal = new THREE.Vector3(0, -1, 0);
   // The cross product of the left metacarpals faces the opposite direction.
-  private readonly leftNormal = new THREE.Vector3(0, 1, 0);
+  private readonly leftNormal = new THREE.Vector3();
+  private readonly leftAlong = new THREE.Vector3();
   private readonly ankles = new Map<THREE.Bone, THREE.Quaternion>();
   private readonly parentRotation = new THREE.Quaternion();
   private readonly neckBind = new THREE.Quaternion();
@@ -33,6 +34,7 @@ export class AirHockeyPlayer {
   private readonly releaseMaterials: () => void;
   private readonly rail: number;
   private readonly side: number;
+  private readonly stanceZ: number;
   private lastX = NaN;
   private lastZ = NaN;
   private lastY = NaN;
@@ -49,8 +51,8 @@ export class AirHockeyPlayer {
     this.rail = (dimensions.outerLength ?? dimensions.length) / 2;
     this.root.scale.setScalar(this.unit);
     this.root.rotation.y = rival ? 0 : Math.PI;
-    this.root.position.set(0, dimensions.floorY ?? dimensions.surfaceY - .90 * this.unit,
-      this.side * (this.rail + (rival ? .01 : .083) * this.unit));
+    this.stanceZ = this.side * (this.rail + (rival ? .01 : .083) * this.unit);
+    this.root.position.set(0, dimensions.floorY ?? dimensions.surfaceY - .90 * this.unit, this.stanceZ);
     this.root.updateMatrixWorld(true);
     this.bones = mapped ?? humanoidBones(this.root);
     this.bones.get('neck')?.getWorldQuaternion(this.neckBind);
@@ -95,12 +97,18 @@ export class AirHockeyPlayer {
     this.root.position.x = side > 0
       ? this.target.x - (.19 + .21 * (1 - reach)) * unit
       : (this.target.x + .185 * unit) * (.84 + .16 * reach);
+    // Squat and step back for near-rail saves so the hand doesn't fold
+    // against a vertical forearm. Local touch can reach the centre line,
+    // another mallet radius beyond the ordinary full-body reach.
+    const retraction = .19 * (1 - reach) ** 2;
+    const lunge = THREE.MathUtils.clamp(depth - 1.19, 0, .09);
+    this.root.position.z = this.stanceZ + side * retraction * unit;
     this.root.updateMatrixWorld(true);
     const hips = this.bones.get('hips');
     if (hips?.parent) {
       hips.getWorldPosition(this.hip);
-      this.hip.z = side * (rail + (.20 - .50 * reach) * unit);
-      this.hip.y = this.dimensions.surfaceY + .184 * unit;
+      this.hip.z = side * (rail + (.20 + retraction - .50 * reach - .8 * lunge) * unit);
+      this.hip.y = this.dimensions.surfaceY + (.184 - .45 * retraction) * unit;
       hips.position.copy(hips.parent.worldToLocal(this.hip));
     }
     const flex = .67 + .805 * reach;
@@ -128,9 +136,19 @@ export class AirHockeyPlayer {
       this.root.updateMatrixWorld(true);
     }
     solveHumanoidGrip(this.root, this.bones, 'right', this.target, this.along, this.normal, .65);
-    this.target.set(THREE.MathUtils.clamp(this.root.position.x - side * .22 * unit, -.56 * unit, .56 * unit),
-      this.dimensions.surfaceY + .065 * unit, side * (rail - (.036 + .38 * reach * reach) * unit));
-    solveHumanoidGrip(this.root, this.bones, 'left', this.target, this.along, this.leftNormal, 0);
+    // Balance from the free shoulder. A fixed palm on the end rail turns
+    // the wrist backwards as the shoulder crosses it. Fan the arm out and
+    // raise the hand through the lunge, curling the fingers towards the body.
+    const shoulder = this.bones.get('leftarm');
+    if (shoulder) {
+      shoulder.getWorldPosition(this.target);
+      this.target.x -= side * (.09 + .29 * reach ** 2) * unit;
+      this.target.y -= (.30 - .25 * reach - .12 * reach ** 3) * unit;
+      this.target.z -= side * (.26 + .04 * reach) * unit;
+      this.leftAlong.set(side * (.15 - .69 * reach), .66 * reach, -side);
+      this.leftNormal.set(-side, 0, 0);
+      solveHumanoidGrip(this.root, this.bones, 'left', this.target, this.leftAlong, this.leftNormal, .5);
+    }
     for (const [side, local] of this.feet) {
       this.target.copy(local); this.root.localToWorld(this.target);
       solveHumanoidLimb(this.root, this.bones, side, this.target, true);

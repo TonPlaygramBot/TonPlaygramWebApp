@@ -1,5 +1,5 @@
 import {readFile} from 'node:fs/promises';
-import {expect,test} from 'vitest';
+import {expect,test,vi} from 'vitest';
 import * as T from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/examples/jsm/libs/meshopt_decoder.module.js';
@@ -7,6 +7,7 @@ import {clone} from 'three/examples/jsm/utils/SkeletonUtils.js';
 import {FirstPersonBody} from './FirstPersonBody';
 import {humanoidBones,normalizePlayableHuman} from './humanoidRig.mjs';
 import {createBody,MOTOR} from './playerCore.mjs';
+import {DEFAULT_LOADOUT} from '../startingLoadout.mjs';
 import type {Actor} from '../cityBaseRenderer';
 import type {Player} from '../shared/engine.mjs';
 
@@ -117,6 +118,51 @@ test.each([false,true])('Hija rolls over both boots without digging into the str
     expect(body.y).toBe(2);
   }finally{rig.dispose();mixer.stopAllAction();}
 },20000);
+
+test.each([false,true])('Hija keeps both boots above the street during carry, aimed strafe and retreat (Royale %s)',async royale=>{
+  const gltf=await loadHija();
+  const group=normalizePlayableHuman(gltf.scene),bones=humanoidBones(group);
+  const mixer=new T.AnimationMixer(group),rig=new FirstPersonBody(new T.Scene());
+  const clips=Object.fromEntries(gltf.animations.map(clip=>[clip.name,mixer.clipAction(clip)]));
+  const actor={model:'local-player',group,mixer,clips,idle:clips.Idle,walk:clips.Walk,run:clips.Run} as Actor;
+  const player={x:3,z:-6,speed:0,health:100,lastDamage:-100,weapon:DEFAULT_LOADOUT[0],nextShot:0} as Player;
+  // Only the character skin is measured. Keep the item in cache to avoid a network request.
+  (rig as unknown as {models:Map<string,T.Group>}).models.set(player.weapon,new T.Group());
+  const body=createBody(),soles=[0,0];
+  body.y=2;
+  let time=0;
+  const step=(dt=1/60)=>{
+    time+=dt;
+    player.x+=body.travelX*dt;
+    player.z+=body.travelZ*dt;
+    rig.update(actor,player,body,time,dt,undefined,false,undefined,undefined,royale);
+  };
+  const point=(key:string)=>bones.get(key)!.getWorldPosition(new T.Vector3());
+  try{
+    step();
+    await vi.waitFor(()=>expect(rig).toHaveProperty('turiJump.bootMesh'),{timeout:5000});
+    for(const [dx,dz,aim] of [[0,0,false],[0,-MOTOR.walk,false],[MOTOR.walk,0,true],[0,MOTOR.run,true]] as const){
+      player.speed=Math.hypot(dx,dz);
+      body.travelX=dx;body.travelZ=dz;body.aim=aim;
+      let closest=Infinity;
+      for(let i=0;i<38;i++){
+        step();
+        expect(group.position.toArray()).toEqual([player.x,body.y,player.z]);
+        if(i%2===0){
+          const height=measureBoots(group,body.y,soles);
+          expect(height,`Travel (${dx},${dz}) frame ${i}`).toBeGreaterThanOrEqual(0);
+          closest=Math.min(closest,height);
+        }
+      }
+      expect(closest).toBeLessThan(.004);
+      const joints=['lefttoebase','righttoebase','lefthand','righthand','head'];
+      const before=joints.map(point),weapon=rig.weapon.position.clone();
+      for(let i=0;i<4;i++)step(0);
+      joints.forEach((key,i)=>expect(point(key).distanceTo(before[i])).toBeLessThan(1e-5));
+      expect(rig.weapon.position.distanceTo(weapon)).toBeLessThan(1e-5);
+    }
+  }finally{rig.dispose();mixer.stopAllAction();mixer.uncacheRoot(group);}
+},30000);
 
 test('Hija looks up and down across the turned face without moving hands, feet or body on the same clip',async()=>{
   const gltf=await loadHija();

@@ -20652,6 +20652,7 @@ const shotPowerRef = useRef(0);
             tableW: field ? 2 * Math.min(-field.minX, field.maxX) : PLAY_W,
             tableL: field ? 2 * Math.min(-field.minY, field.maxY) : PLAY_H,
             clothY: BALL_CENTER_Y - BALL_R,
+            preferLeftGrip: humanPlayers.enabled.current,
             boxes, balls: reachObstacles, eye: reachEye, aimTarget, eyeTarget, followingThrough
           });
         } catch (error) {
@@ -25138,16 +25139,25 @@ const shotPowerRef = useRef(0);
           if (snookerRailFrameDue(liveFrames.take(now, frameTiming?.targetMs) !== null,aiSpectatorWasRendered,spectatorAllowed())) {
             syncCueShadow();
             const support = syncCueReach(baseRenderCamera);
-            const renderCamera=(spectatorAllowed()?resolveAiSpectatorCamera(baseRenderCamera):null)??baseRenderCamera;
+            let renderCamera=(spectatorAllowed()?resolveAiSpectatorCamera(baseRenderCamera):null)??baseRenderCamera;
             if (humanPlayers.enabled.current) {
-              livePlayers.draw({
+              const sightlineCamera = livePlayers.draw({
                 now, camera: renderCamera, cue, balls, striking: cueAnimating,
+                protectAim: frameRef.current?.activePlayer === localSeatRef.current &&
+                  !shootingRef.current && !topViewRef.current && !lookModeRef.current &&
+                  !pocketCameraStateRef.current && renderCamera !== aiSpectatorCamera,
                 localSeat: localSeatRef.current, power: powerRef.current ?? 0,
                 activeSeat: cueAnimating ? characterShotShooter : frameRef.current?.activePlayer,
                 anchor: cueStickAnchorRef.current, support,
                 placing: inHandPlacementModeRef.current,
                 hidden: Boolean(cueGalleryStateRef.current?.active || replayPlaybackRef.current || hudRef.current?.over)
               });
+              if (sightlineCamera) {
+                // Match the displayed lens for touch picking without changing
+                // the user's orbit preference or the AI rail broadcast.
+                renderCamera = sightlineCamera;
+                activeRenderCameraRef.current = renderCamera;
+              }
             } else livePlayers.disable();
             ballRenderLod.render(renderer, scene, renderCamera, balls);
             aiSpectatorWasRendered=renderCamera===aiSpectatorCamera;

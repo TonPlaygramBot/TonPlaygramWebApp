@@ -58,8 +58,17 @@ test('Turi and both local rivals track the puck without losing their mallet grip
     const feet = ['leftfoot','rightfoot'].map(name=>actor.bones.get(name));
     const ground = feet.map(bone=>bone.getWorldPosition(new T.Vector3()).y);
     const radius = width*.072;
+    const unit = width / 1.2;
+    const bonePoint = name => actor.bones.get(name).getWorldPosition(new T.Vector3());
+    // Measure wrist flexion from the authored forearm and metacarpal.
+    // Joint-local Euler angles are not interchangeable across these GLBs.
+    const flexion = hand => {
+      const wrist = bonePoint(hand+'hand');
+      const forearm = wrist.clone().sub(bonePoint(hand+'forearm'));
+      return T.MathUtils.radToDeg(forearm.angleTo(bonePoint(hand+'handmiddle1').sub(wrist)));
+    };
     for (const x of [-width/2+radius,0,width/2-radius]) {
-      for (const z of [radius,9,15,25,35,45,length/2-radius]){
+      for (const z of [0,radius,9,15,25,35,45,length/2-radius]){
         mallet.position.set(x,0,z*side);
         const start = mallet.position.clone();
         actor.update(mallet,gripHeight);
@@ -68,6 +77,11 @@ test('Turi and both local rivals track the puck without losing their mallet grip
         const contact = humanoidPalmPoint(actor.bones,'right');
         assert.ok(contact.distanceTo(grip)<.1,source.id+' at '+x+','+z+' missed by '+contact.distanceTo(grip));
         assert.ok(mallet.position.equals(start));
+        assert.ok(flexion('left') < 25, source.id+' folds the free wrist at '+x+','+z);
+        assert.ok(flexion('right') < 55, source.id+' folds the grip at '+x+','+z);
+        for (const bone of ['leftforearm','lefthand']) {
+          assert.ok(bonePoint(bone).y > surfaceY + .095*unit, source.id+' lowers '+bone+' into the rink');
+        }
         actor.update(mallet,gripHeight);
         assert.ok(contact.equals(humanoidPalmPoint(actor.bones,'right')));
         const puck = new T.Vector3(-width/2,surfaceY,0);
@@ -88,6 +102,21 @@ test('Turi and both local rivals track the puck without losing their mallet grip
         assert.ok(feet.every((b,i)=>Math.abs(b.getWorldPosition(new T.Vector3()).y-ground[i])<.1));
         for (const bone of actor.bones.values()) assert.ok(bone.matrixWorld.elements.every(Number.isFinite));
       }
+    }
+    // Sweep the lunge continuously and catch sudden wrist flips or loss
+    // of contact between the stationary samples, including the last radius.
+    const wrists = ['lefthand','righthand'].map(name => actor.bones.get(name));
+    const previous = wrists.map(bone => bone.quaternion.clone());
+    for (let step = 0; step <= 64; step++) {
+      mallet.position.set(0,0,side * (length/2-radius) * step/64);
+      actor.update(mallet,gripHeight);
+      const target = mallet.getWorldPosition(new T.Vector3());
+      target.y += gripHeight;
+      assert.ok(humanoidPalmPoint(actor.bones,'right').distanceTo(target) < .001*unit);
+      wrists.forEach((bone,index) => {
+        if (step) assert.ok(previous[index].angleTo(bone.quaternion) < T.MathUtils.degToRad(10));
+        previous[index].copy(bone.quaternion);
+      });
     }
   }
   assert.notEqual(actors[0].bones.get('hips'),actors[1].bones.get('hips'));
