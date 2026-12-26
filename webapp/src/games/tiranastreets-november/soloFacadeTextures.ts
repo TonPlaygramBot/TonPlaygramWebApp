@@ -6,7 +6,7 @@ const assetRoot = '/assets/tirana-streets/environment/';
 // warm/cool variation independently of the four shared texture allocations.
 const paints = [
   { file: 'solo-myslym-facade-concrete-diff.webp', metres: 4, slots: [0, 2, 5] },
-  { file: 'solo-racing-facade-modern-concrete.jpg', metres: 2.09, slots: [1, 6] },
+  { file: 'solo-racing-facade-modern-concrete-midgray.jpg', metres: 2.09, slots: [1, 6] },
   { file: 'solo-racing-facade-light-stucco.jpg', metres: 1.8, slots: [3, 7] },
   // Surface-only crop from JoraK's 2018 Durrës/Mihal Duri photo. This is
   // a representative cool plaster, not a location-specific building wrap.

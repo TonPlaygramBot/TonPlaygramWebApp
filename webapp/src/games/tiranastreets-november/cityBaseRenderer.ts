@@ -521,9 +521,17 @@ export class CityRenderer {
         if(samiLanaPalette(i))installSamiLana(material);
         if(!this.sceneryOnly&&key==='city'&&centralReliefPalette(i))installCentralRelief(material,this.centralReliefQuality);
         this.shellMaterials.push(material);
-        if (key === "city" && geos.length) this.soloBackgroundMaterials[i] = material;
         const mesh = this.merged(geos, material, bucket.group);
-        if (mesh) mesh.castShadow = true;
+        if (mesh) {
+          mesh.castShadow = true;
+          if (key === "city") {
+            this.soloBackgroundMaterials[i] = material;
+            // The core GLB and licensed photo palette own these UVs/maps.
+            // Do not let the earlier asynchronous generic plaster replace
+            // the actual shell material before the palette can commit.
+            if (!this.sceneryOnly) material.userData.tiranaSoloFacadeOwner = true;
+          }
+        }
       });
       this.merged(bucket.windows,upperGlass(),bucket.group);
     }

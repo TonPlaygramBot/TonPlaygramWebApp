@@ -12,3 +12,18 @@ These generic photo-scanned surfaces supplement the modeled Tirana city and pres
 ccf2496384c27613186c0d5ec8836f95c26d6e0f2f9238be4608834f79ffb0c8  solo-myslym-facade-concrete-diff.webp
 248347f1b04b1d85fb01fa903a5859bd82be8332e80cee696ab7aa15ab01c20b  solo-racing-facade-light-stucco.jpg
 a0bb55a736c8e4d3cf7ec717e83e4aec6da042d5d18378ba793678a2984aad5e  solo-racing-facade-modern-concrete.jpg
+
+## Ordinary city shell presentation calibration
+
+The existing dark concrete-tile photo source is also used for the local derivative
+`solo-racing-facade-modern-concrete-midgray.jpg`. It represents a generic
+mid-gray concrete finish, not a photographed building. Its 1K color source is
+Charlotte Baglioni's [Concrete Tile Facade](https://polyhaven.com/a/concrete_tile_facade)
+([CC0](https://polyhaven.com/license)), official original JPEG MD5
+`73a90c8d921e477164100855aad21bc6`. Resized to 512px with Lanczos, then
+linear-luminance calibration `L'=0.85*(20L)/(0.85+20L)` with original chromatic
+ratios and JPEG 92, no chroma subsampling. This preserves sampled surface detail
+while avoiding an over-dark appearance in the existing city lighting. No
+procedural surface content or location-specific photographic image is introduced.
+Original darker derivative retained unchanged. New file SHA-256
+`ad594d93190aa1516fdacd07e6f2fc9eb9494175c28d070d11121b0090d1c088`, 65,883 bytes.
