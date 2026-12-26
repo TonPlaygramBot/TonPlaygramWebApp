@@ -1,3 +1,4 @@
+import {native4kFloorLoader} from '../../games/shared/arenaNative4kFloor.mjs';
 import React, {
   useCallback,
   useEffect,
@@ -5235,6 +5236,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
         },
         game: 'Murlan Royale', radius: innerHalfWidth * 1.1, floorY: ARENA_GROUND_Y,
         floorPreset: entryFloorPreset,
+      native4kFloor: entryFloorPreset==='uhd120'?native4kFloorLoader(renderer):undefined,
         unitsPerMetre: TABLE_HEIGHT / 0.76,
         tableSize: [TABLE_RADIUS * 2, TABLE_RADIUS * 2]
       });

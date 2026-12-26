@@ -1,3 +1,4 @@
+import {native4kFloorLoader} from '../../games/shared/arenaNative4kFloor.mjs';
 import { TURI_CHARACTER } from '../../config/playerCharacter.js';
 import {
   addCheckersHints, bindCheckersPointer, checkersSurfaceY, pickCheckerCell
@@ -1971,6 +1972,7 @@ export default function CheckersBattleRoyal() {
       },
       game: 'Checkers Battle Royal',
       floorPreset: entryFloorPreset,
+      native4kFloor: entryFloorPreset==='uhd120'?native4kFloorLoader(renderer):undefined,
       radius: TABLE_RADIUS * 2.15,
       unitsPerMetre: (TABLE_HEIGHT - CHECKERS_TABLE_BASE_FLOOR_Y) / 0.76,
       tableSize: [TABLE_RADIUS * 2, TABLE_RADIUS * 2],
