@@ -115,11 +115,15 @@ test('Snooker Royal starts physics at rendered tip contact and waits before shot
   assert.ok(live > 0 && liveEnd > live);
   const draw = source.slice(live, liveEnd);
   assert.match(draw, /syncCueShadow\(\);\s*const support = syncCueReach\(baseRenderCamera\);/);
-  assert.match(draw, /const renderCamera\s*=\s*\(spectatorAllowed\(\)\s*\?\s*resolveAiSpectatorCamera\(baseRenderCamera\)\s*:\s*null\)\s*\?\?\s*baseRenderCamera;/);
-  const camera = draw.indexOf('const renderCamera');
+  assert.match(draw, /let renderCamera\s*=\s*\(spectatorAllowed\(\)\s*\?\s*resolveAiSpectatorCamera\(baseRenderCamera\)\s*:\s*null\)\s*\?\?\s*baseRenderCamera;/);
+  const camera = draw.indexOf('let renderCamera');
   const players = draw.indexOf('livePlayers.draw({');
+  const correction = draw.indexOf('if (sightlineCamera)');
   const render = draw.indexOf('ballRenderLod.render(renderer, scene, renderCamera, balls);');
-  assert.ok(camera > draw.indexOf('syncCueReach(') && players > camera && render > players);
+  assert.ok(camera > draw.indexOf('syncCueReach(') && players > camera && correction > players && render > correction);
+  // The local aim correction runs after rest placement and cannot replace the AI rail view.
+  assert.match(draw.slice(players, correction), /protectAim:[\s\S]+renderCamera !== aiSpectatorCamera/);
+  assert.match(draw.slice(correction, render), /renderCamera = sightlineCamera;\s*activeRenderCameraRef\.current = renderCamera;/);
   assert.match(draw.slice(players, render), /camera: renderCamera,[\s\S]+anchor: cueStickAnchorRef\.current, support,/);
   assert.match(source, /return cueReach\.pose\(\{/);
   assert.match(source, /syncCueShadow\(\);\s*cueReach\.hide\(\);[^\n]*\s*ballRenderLod\.render\(renderer, scene, frameCamera \?\? camera, balls\);/);
