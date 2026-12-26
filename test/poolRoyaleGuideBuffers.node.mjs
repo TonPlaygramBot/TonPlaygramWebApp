@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
-import * as THREE from 'three';
+import * as THREE from '../webapp/node_modules/three/build/three.module.js';
 import { WebGLAttributes } from '../webapp/node_modules/three/src/renderers/webgl/WebGLAttributes.js';
 import { createPoolGuideSegmentGeometry, updatePoolGuideSegment } from '../webapp/src/pages/Games/poolRoyaleGuideBuffers.js';
 
