@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { floorMap, releaseArenaTexture, arenaFloorResolution } from './arenaGraphics.js';
+import { floorMap, releaseArenaTexture, arenaFloorResolution, arenaFloorRepeatResolution } from './arenaGraphics.js';
 class Canvas {
  constructor(){this.calls=[];this.ctx={canvas:this,createRadialGradient:()=>({addColorStop(){}}),createLinearGradient:()=>({addColorStop(){}}),createPattern:()=>({}),getTransform:()=>({}),drawImage:(...a)=>this.calls.push(a)};for(const k of ['save','restore','fillRect','fillText','translate','scale','rotate','beginPath','arc','stroke','fill','setTransform'])this.ctx[k]=()=>{};}
  getContext(){return this.ctx}
@@ -67,5 +67,52 @@ test('Ultra tile failure, bad size and final disposal cannot overwrite 2K fallba
   if(mode==='failure')high.fail();else if(mode==='wrong')high.load(512);else if(mode==='disposed'){t.dispose();high.load(1024);}else{releaseArenaTexture(t);high.load(1024);}
   if(mode==='context'){assert.equal(detail.enabled.value,1);assert.notEqual(t.image,fallback);t.dispose();}
   else {assert.equal(detail.enabled.value,0);assert.equal(t.image,fallback);assert.equal(detail.texture.value,t);t.dispose();}
+ }
+});
+
+test('qualified explicit board High and Ultra repeat only existing native tiles with 1K markings',()=>{
+ const yes={isWebGLRenderer:true,capabilities:{isWebGL2:true,maxTextureSize:4096}};
+ const boards=['Snake & Ladder','Four in Row Royal','Murlan Royale','Texas Hold’em','Checkers Battle Royal','Ludo Battle Royal'];
+ for(const game of boards)for(const preset of ['fhd60','qhd90','uhd120',undefined])for(const memory of [undefined,4,8,16])for(const saver of [undefined,false,true])for(const renderer of [yes,{...yes,capabilities:{...yes.capabilities,isWebGL2:false}},{...yes,capabilities:{...yes.capabilities,maxTextureSize:512}},undefined]){
+  const expected=(preset==='qhd90'||preset==='uhd120')&&memory>=8&&saver!==true&&renderer===yes?(preset==='uhd120'?1024:512):0;
+  assert.equal(arenaFloorResolution(renderer,game,preset,{deviceMemory:memory,connection:{saveData:saver}}),1024);
+  assert.equal(arenaFloorRepeatResolution(renderer,game,preset,{deviceMemory:memory,connection:{saveData:saver}}),expected);
+ }
+ for(const game of ['Pool Royale','Snooker Royal','Chess Battle Royal','Air Hockey'])for(const preset of ['fhd60','qhd90','uhd120',undefined]){
+  assert.equal(arenaFloorRepeatResolution(yes,game,preset,{deviceMemory:8}),((game==='Pool Royale'||game==='Snooker Royal')&&preset==='uhd120')?1024:0);
+ }
+});
+
+test('board repeat retains default and checks native decode, fallback, context restore, teardown',()=>{
+ for(const game of ['Snake & Ladder','Four in Row Royal','Murlan Royale','Texas Hold’em','Checkers Battle Royal','Ludo Battle Royal'])for(const size of [512,1024])for(const mode of ['valid','wrong','failure','disposed','context']){
+  FakeImage.all=[];const t=floorMap(T,game,[1,2],1024,size);const detail=t.userData.floorRepeatDetail;
+  const low=scan(); assert.ok(detail);assert.equal(detail.enabled.value,0);low.load();const fallback=t.image;
+  const tile=scan();assert.notEqual(low,tile);assert.ok(tile.url.includes(size===512?'color-512':'color-1024-q92'));
+  if(mode==='wrong')tile.load(size===512?1024:512);
+  else if(mode==='failure')tile.fail();
+  else if(mode==='disposed'){t.dispose();tile.load(size);}
+  else{if(mode==='context')releaseArenaTexture(t);tile.load(size);}
+  assert.equal(t.image.width,1024);assert.equal(t.image.height,1024);
+  if(mode==='valid'||mode==='context'){
+   assert.equal(t.userData.floorNativeRepeatApplied,true);assert.equal(detail.enabled.value,1);
+   assert.notEqual(t.image,fallback);const native=detail.texture.value;assert.equal(native.image,tile);
+   releaseArenaTexture(t);releaseArenaTexture(native);assert.equal(native.disposals,1);
+   t.dispose();assert.equal(native.disposals,2);
+  }else{assert.equal(detail.enabled.value,0);assert.equal(t.image,fallback);t.dispose();}
+ }
+});
+
+test('native board opacity composes original scan and gradient (analytic sRGB, not raster)',async()=>{
+ const {readFileSync}=await import('node:fs');
+ const src=readFileSync(new URL('./arenaGraphics.js',import.meta.url),'utf8');
+ assert.match(src,/if\(overlay\)c\.globalAlpha=boardWood\?\.22:\.10/);
+ assert.match(src,/c\.globalAlpha=boardWood \? \.78 : \.90/);
+ for(const alpha of [.78,.90])for(let g=0;g<=255;g+=17)for(let s=0;s<=255;s+=17)for(let t=0;t<=255;t+=17){
+  const tint=.39;
+  const original=(g*(1-alpha)+s*alpha)*(1-tint)+t*tint;
+  const overlayAlpha=(1-alpha)*(1-tint)+tint;
+  const overlay=(g*(1-alpha)*(1-tint)+t*tint)/overlayAlpha;
+  const composed=overlay*overlayAlpha+s*(1-overlayAlpha);
+  assert(Math.abs(composed-original)<1e-9);
  }
 });

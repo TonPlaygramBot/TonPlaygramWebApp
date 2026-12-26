@@ -52,7 +52,7 @@ function applyLogo(texture, ctx, marks) {
 // Branding and architectural finishes are baked once per scene. The offset
 // white corner of the atlas stays unprinted for untextured vertex colours.
 const tau = 2 * Math.PI;
-function drawMap(T, width, height, draw, scannedFloorURL, detailURL) {
+function drawMap(T, width, height, draw, scannedFloorURL, detailURL, detailDimension=1024) {
   let canvas = typeof document !== 'undefined' && document.createElement('canvas');
   let ctx = canvas && canvas.getContext('2d');
   if (!ctx || !ctx.createRadialGradient) return null;
@@ -106,7 +106,7 @@ function drawMap(T, width, height, draw, scannedFloorURL, detailURL) {
     texture.addEventListener('dispose',retire);
     tileImage.onerror=retire;
     tileImage.onload=()=>{
-      if(retired || tileImage.naturalWidth!==1024 || tileImage.naturalHeight!==1024){retire();return;}
+      if(retired || tileImage.naturalWidth!==detailDimension || tileImage.naturalHeight!==detailDimension){retire();return;}
       const next=document.createElement('canvas');
       next.width=width;next.height=height;
       const nextCtx=next.getContext('2d');
@@ -259,9 +259,20 @@ export function arenaFloorResolution(renderer,game,preset,device=globalThis.navi
     device.connection?.saveData!==true ? 2048 : 1024;
 }
 const scannedBoardFloorGames=new Set(['Snake & Ladder','Four in Row Royal','Murlan Royale','Texas Hold’em','Checkers Battle Royal','Ludo Battle Royal']);
+// Keep board markings on the original 1K atlas. Qualify only explicit venue
+// presets; the board default never allocates an extra detail texture.
+export function arenaFloorRepeatResolution(renderer,game,preset,device=globalThis.navigator) {
+  if (arenaFloorResolution(renderer,game,preset,device)===2048 && preset==='uhd120') return 1024;
+  return scannedBoardFloorGames.has(game) && (preset==='qhd90'||preset==='uhd120') &&
+    renderer?.isWebGLRenderer && renderer.capabilities?.isWebGL2===true &&
+    renderer.capabilities.maxTextureSize>=1024 &&
+    Number.isFinite(device?.deviceMemory) && device.deviceMemory>=8 &&
+    device.connection?.saveData!==true ? (preset==='uhd120'?1024:512) : 0;
+}
 export function floorMap(T,game,tableSize,resolution=1024,nativeRepeat=false) {
   const boardWood=scannedBoardFloorGames.has(game);
   const high=resolution===2048 && (game==='Pool Royale'||game==='Snooker Royal');
+  const detailSize=boardWood?(nativeRepeat===512||nativeRepeat===1024?nativeRepeat:0):(nativeRepeat&&high?1024:0);
   function paint(size) {
     const scale=size/1024;
     return drawMap(T,size,size,(c,emblem,scan,overlay=false)=>{
@@ -269,7 +280,7 @@ export function floorMap(T,game,tableSize,resolution=1024,nativeRepeat=false) {
     c.translate(512,512);
     const g=c.createRadialGradient(-30,-42,25,0,0,512);
     for(const [v,t] of [[0,'#243447'],[.36,'#37485b'],[.76,'#293c4f'],[.88,'#1d3041'],[1,'#091725']])g.addColorStop(v,t);
-    c.save();if(overlay)c.globalAlpha=.10;
+    c.save();if(overlay)c.globalAlpha=boardWood?.22:.10;
     c.fillStyle=g;c.fillRect(-512,-512,1024,1024);c.restore();
     if (scan || overlay) {
       // ambientCG WoodFloor070, photometric stereo, CC0.
@@ -374,7 +385,9 @@ export function floorMap(T,game,tableSize,resolution=1024,nativeRepeat=false) {
     }
   },game==='Pool Royale'||game==='Snooker Royal'||boardWood
     ? '/assets/arena/woodfloor070-color-512.jpg' : undefined,
-    nativeRepeat&&size===2048 ? '/assets/arena/woodfloor070-color-1024-q92.jpg' : undefined);
+    detailSize===512 ? '/assets/arena/woodfloor070-color-512.jpg' :
+    detailSize===1024 && (boardWood||size===2048) ? '/assets/arena/woodfloor070-color-1024-q92.jpg' : undefined,
+    detailSize||1024);
   }
   if(high){try {const texture=paint(2048);if(texture)return texture;}catch {/* 1K remains available */}}
   return paint(1024);

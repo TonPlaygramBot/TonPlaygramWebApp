@@ -1,4 +1,5 @@
 import { bindColumnPointer } from '../../utils/fourInRowPointer.mjs';
+import { readFourGraphicsPreference, writeFourGraphicsPreference, fourFloorPreset } from '../../utils/fourGraphicsPreference.mjs';
 import { TURI_CHARACTER } from '../../config/playerCharacter.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -249,6 +250,8 @@ let humanModels = createHumanModels();
 
 export default function FourInRowRoyal() {
   useTelegramBackButton();
+  const [entryGraphics] = useState(readFourGraphicsPreference);
+  const [graphicsPreferenceSaved, setGraphicsPreferenceSaved] = useState(null);
   const mountRef = useRef(null);
   const boardHitPlaneRef = useRef(null);
   const piecesGroupRef = useRef(null);
@@ -289,7 +292,7 @@ export default function FourInRowRoyal() {
     holeRimMat: null
   });
   const keyLightRef = useRef(null);
-  const graphicsPresetRef = useRef(getGraphicsPreset(GRAPHICS_PRESETS[1]?.id || GRAPHICS_PRESETS[0].id));
+  const graphicsPresetRef = useRef(getGraphicsPreset(entryGraphics));
   const audioCtxRef = useRef(null);
   const soundTimersRef = useRef(new Set());
   const clearSoundTimers = () => {
@@ -379,7 +382,7 @@ export default function FourInRowRoyal() {
       FOUR_IN_ROW_BATTLE_DEFAULT_LOADOUT.stoneStyle?.[0] ||
       FOUR_IN_ROW_STONE_STYLES[0]?.id,
     humanCharacter: TURI_CHARACTER.id,
-    graphics: GRAPHICS_PRESETS[1]?.id || GRAPHICS_PRESETS[0].id
+    graphics: entryGraphics
   }));
 
   const [board, setBoard] = useState(() => createBoard(rows, cols));
@@ -812,6 +815,8 @@ export default function FourInRowRoyal() {
           end === 'player' ? 0 : end === 'ai' ? 1 : end);
       },
       game: 'Four in Row Royal',
+      // Floor detail is chosen only during the normal venue construction.
+      floorPreset: fourFloorPreset(appearance.graphics),
       radius: TABLE_RADIUS * 2.25 * ARENA_VISUAL_SCALE,
       unitsPerMetre: (TABLE_HEIGHT * ARENA_VISUAL_SCALE) / 0.76,
       tableSize: [TABLE_RADIUS * 2 * ARENA_VISUAL_SCALE, TABLE_RADIUS * 2 * ARENA_VISUAL_SCALE],
@@ -1665,18 +1670,27 @@ export default function FourInRowRoyal() {
                   <p className="text-[10px] uppercase tracking-[0.35em] text-white/70">
                     {group.label}
                   </p>
+                  {group.key === 'graphics' && (
+                    <p className="mt-1 text-[10px] text-white/60" role="status">
+                      {graphicsPreferenceSaved === false
+                        ? 'Graphics updated. Your device could not save this choice for the next visit.'
+                        : 'On supported devices, sharper floor detail applies when the arena next opens.'}
+                    </p>
+                  )}
                   <div className="mt-2 grid grid-cols-2 gap-2">
                     {group.options.map((option) => (
                       <button
                         key={option.id}
                         type="button"
                         disabled={isAnimating}
-                        onClick={() =>
+                        onClick={() => {
+                          if (group.key === 'graphics')
+                            setGraphicsPreferenceSaved(writeFourGraphicsPreference(option.id));
                           setAppearance((prev) => ({
                             ...prev,
                             [group.key]: option.id
-                          }))
-                        }
+                          }));
+                        }}
                         className={`rounded-xl border p-2 text-left ${appearance[group.key] === option.id ? 'border-cyan-300/70 bg-cyan-400/20' : 'border-white/15 bg-white/5'}`}
                       >
                         <img
