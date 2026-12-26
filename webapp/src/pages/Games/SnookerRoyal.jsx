@@ -28,6 +28,8 @@ import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { installTonPlayGramArena } from '../../games/shared/tonPlayGramArena.js';
 import { createArenaFramePacer } from '../../games/shared/arenaFramePacer.js';
+import { native4kFloorLoader } from '../../games/shared/arenaNative4kFloor.mjs';
+import { readCueArenaEntryNativeFloor, saveCueArenaFloorPreference } from '../../utils/cueArenaFloorPreference.mjs';
 import { cueReadout } from '../../games/shared/arenaReadout.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import {
@@ -12098,6 +12100,10 @@ function SnookerRoyalGame({
     }
     return DEFAULT_FRAME_RATE_ID;
   });
+  // A graphics change controls existing rendering immediately; native floor
+  // admission is captured per visit, even if the existing renderer rebuilds.
+  const [entryNative4kFloor] = useState(() => readCueArenaEntryNativeFloor('snooker', frameRateId));
+  const [floorPreferenceSaved, setFloorPreferenceSaved] = useState(null);
   const [broadcastSystemId, setBroadcastSystemId] = useState(() => DEFAULT_BROADCAST_SYSTEM_ID);
   const activeFrameRateOption = useMemo(
     () =>
@@ -15561,7 +15567,8 @@ const shotPowerRef = useRef(0);
           true, replayPlaybackRef.current,
           isTraining && trainingModeRef.current === 'solo'),
         game: 'Snooker Royal',
-        floorPreset: frameQualityRef.current.id,
+        floorPreset: entryNative4kFloor ? 'uhd120' : frameQualityRef.current.id,
+        native4kFloor: entryNative4kFloor ? native4kFloorLoader(renderer) : undefined,
         radius: roomDepth / 2,
         unitsPerMetre: (TABLE_Y - floorY) / 0.84,
         tableSize: [TABLE.W, TABLE.H],
@@ -26565,6 +26572,11 @@ const shotPowerRef = useRef(0);
                 <p className="mt-1 text-[0.7rem] text-white/70">
                   Match the Murlan Royale quality presets for identical FPS and clarity choices.
                 </p>
+                <p className="mt-1 text-[0.7rem] text-white/60">
+                  {floorPreferenceSaved === false
+                    ? 'Graphics updated. Your device could not save floor detail for the next visit.'
+                    : 'Select Ultra for native 4K floor detail on your next visit, on supported devices.'}
+                </p>
                 <div className="mt-2 grid gap-2">
                   {FRAME_RATE_OPTIONS.map((option) => {
                     const active = option.id === frameRateId;
@@ -26572,7 +26584,10 @@ const shotPowerRef = useRef(0);
                       <button
                         key={option.id}
                         type="button"
-                        onClick={() => setFrameRateId(option.id)}
+                        onClick={() => {
+                          setFloorPreferenceSaved(saveCueArenaFloorPreference('snooker', option.id));
+                          setFrameRateId(option.id);
+                        }}
                         aria-pressed={active}
                         className={`w-full rounded-2xl border px-4 py-2 text-left transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 ${
                           active
