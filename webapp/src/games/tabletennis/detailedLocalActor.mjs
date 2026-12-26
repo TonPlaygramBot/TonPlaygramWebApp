@@ -2,7 +2,6 @@ import { createArenaCivilianReservation, listArenaCharacters } from '../../confi
 
 export const DETAILED_TT_ID = 'neutral-detail-athletic-v1';
 export const DETAILED_TT_SHA = 'ac27945aef775747e676f5be47ccfac0c24298be88e58d91e1e8b6e692c445b6';
-export const DETAILED_TT_FIT = Object.freeze({along:0.8561749507579952,inward:0.013270600042305887,shaft:0.011307447805069384,finger:0.4915418645367027,thumb:0.9185376248788089});
 export const CASUAL_WOMAN_TT_ID='neutral-detail-female-v1';
 export const CASUAL_WOMAN_TT_SHA='7540d6edaeeaab70f3e263db8f7503d3c9a91a4001cf8782a0155567013d0a8a';
 export const CASUAL_WOMAN_TT_FIT=Object.freeze({...Object.freeze({"along":0.8561749507579952,"inward":0.02,"shaft":0,"finger":0.4915418645367027,"thumb":0.9185376248788089}),digits:Object.freeze({Thumb:Object.freeze([0.4421398136764765,0.3142900421167724,0.28263597181066874,0.16696219973023374]),Index:Object.freeze([0.5246885054055601,0.7024363345988095,0.5820799320880324,-0.07937936244998128]),Middle:Object.freeze([0.6332051660865545,0.8097482883720659,0.5220442954450846,-0.1204153364757076]),Ring:Object.freeze([0.3051327843219042,1.0398132294300013,0.27082875082269314,0.008541688616387544]),Pinky:Object.freeze([0.20699575431644918,0.38131543378112837,0.4441181187139591,0.06824411637615413])})});
@@ -16,6 +15,16 @@ export const BROADBUILD_TT_FIT=Object.freeze({...{"along":0.8661749507579952,"in
     Ring:Object.freeze([0.3051327843219042,1.0398132294300013,0.19082875082269313,0.008541688616387544]),
     Pinky:Object.freeze([0.20699575431644918,0.38131543378112837,0.4441181187139591,0.06824411637615413])
 })});
+// The Athletic hand shares four measured finger closures. Its narrower
+// palm needs a different handle offset and greater thumb flexion.
+export const DETAILED_TT_FIT = Object.freeze({
+  ...BROADBUILD_TT_FIT,
+  inward: .0224,
+  digits: Object.freeze({
+    ...BROADBUILD_TT_FIT.digits,
+    Thumb: Object.freeze([.48, ...BROADBUILD_TT_FIT.digits.Thumb.slice(1)])
+  })
+});
 export const CASUAL_CITIZEN_TT_ID='neutral-detail-male-v1';
 export const CASUAL_CITIZEN_TT_SHA='ab894360132bf7eccfec4b2471242a8080cf91b14e0ec1bbcdbe542751061dc0';
 // Independent exact-source contact measurements validate the same immutable hand and serve fit.

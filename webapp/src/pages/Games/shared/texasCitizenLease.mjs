@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { seatedCitizenRoster } from '../../../games/shared/seatedCitizenRoster.mjs';
 import {createArenaCivilianReservation} from '../../../config/arenaCivilianCharacters.mjs';
 // Dedicated to an exclusively-owned parsed detail actor; never use on shared base/cached objects.
 const retired=new WeakSet();
@@ -23,11 +24,15 @@ function disposeOwnedDetailedActor(model){
  for(const s of skeletons)s.dispose();
  for(const image of images)image.close();
 }
-export const TEXAS_CITIZEN=Object.freeze({
- id:'neutral-detail-male-v1',url:'/assets/tirana-streets/population/neutral-detail-male-ab894360.glb',
- sha256:'ab894360132bf7eccfec4b2471242a8080cf91b14e0ec1bbcdbe542751061dc0',bytes:7974196,
- theme:Object.freeze({id:'neutral-detail-male-v1',model:'chess',build:1,preserveMaterials:true})
-});
+function texasCitizen(random) {
+ const [profile] = seatedCitizenRoster('texasholdem', 1, random);
+ if (!profile) return null;
+ return Object.freeze({
+   ...profile,
+   theme: Object.freeze({id:profile.id,model:'chess',build:1,preserveMaterials:true,measuredFingers:true})
+ });
+}
+export const TEXAS_CITIZEN = texasCitizen();
 // Only an independently validated local human + AI two-seat geometry. No wallet,
 // rules, chip stack, player identities or online bindings are changed.
 export function texasCitizenSeatEligible({localAi,players,defaultFit,renderer,environment=globalThis.navigator}={}){
@@ -50,12 +55,13 @@ async function readExact(response,expected,signal){
  }if(offset!==expected)throw Error('Seat source size mismatch');complete=true;return bytes.buffer;}
  finally{if(!complete)await reader.cancel().catch(()=>{});reader.releaseLock();}
 }
-const exact=p=>p?.id===TEXAS_CITIZEN.id&&p.url===TEXAS_CITIZEN.url&&p.sha256===TEXAS_CITIZEN.sha256&&p.bytes===TEXAS_CITIZEN.bytes;
+const exact=(p,c)=>p?.id===c.id&&p.url===c.url&&p.sha256===c.sha256&&p.bytes===c.bytes;
 export function createTexasCitizenLease({
  reservation=createArenaCivilianReservation('texasholdem','board-local-opponent'),
  fetcher=(...args)=>fetch(...args),parse=bytes=>new GLTFLoader().parseAsync(bytes,'').then(g=>g.scene),
- discard=disposeOwnedDetailedActor,timeoutMs=20000
+ discard=disposeOwnedDetailedActor,timeoutMs=20000,random
 }={}){
+ const citizen=texasCitizen(random);
  let used=false,closed=false,source=null,actor=null,controller;
  function release(){
   // Source+clone share immutable geometry and textures. A single owned
@@ -81,10 +87,11 @@ export function createTexasCitizenLease({
   });
  }
  return Object.freeze({
+  citizen,
   async load(allowed){
-   if(closed||used||allowed!==true)return null;used=true;
-   const profile=reservation.request(TEXAS_CITIZEN.id,{manualHigh:true,solo:true,batterySaver:false});
-   if(!exact(profile)){close();return null;}
+   if(closed||used||allowed!==true||!citizen)return null;used=true;
+   const profile=reservation.request(citizen.id,{manualHigh:true,solo:true,batterySaver:false});
+   if(!exact(profile,citizen)){close();return null;}
    controller=new AbortController();const signal=controller.signal,timeout=setTimeout(close,timeoutMs);
    try{const response=await fetcher(profile.url,{signal,credentials:'same-origin'});const bytes=await readExact(response,profile.bytes,signal);
     if(closed||signal.aborted||!await reservation.verifyBytes(bytes))throw Error('Seat source verification failed');

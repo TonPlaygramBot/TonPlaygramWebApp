@@ -3355,7 +3355,8 @@ function TexasHoldemArena({ search, onSceneError }) {
       const lookMatrix = new THREE.Matrix4();
       lookMatrix.lookAt(position, focus, WORLD_UP);
       const targetQuaternion = new THREE.Quaternion().setFromRotationMatrix(lookMatrix);
-      frameTexasSeat(camera, position, targetQuaternion, humanSeat, width, height, controlsInset());
+      frameTexasSeat(camera, position, targetQuaternion, humanSeat, width, height, controlsInset(),
+        searchOptions.mode === 'local' && effectivePlayerCount === 2);
       const targetUp = WORLD_UP.clone().applyQuaternion(targetQuaternion).normalize();
       const targetForward = focus.clone().sub(position).normalize();
       const targetRight = new THREE.Vector3().crossVectors(targetForward, targetUp).normalize();

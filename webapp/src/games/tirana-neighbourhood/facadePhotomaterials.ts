@@ -422,6 +422,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
         // before branching, keeping row and column IDs in source order.
         bool reversePane = wallDx.x*bayDx.x + wallDy.x*bayDy.x > 0.;
         float projectedPane = 0.;
+        bool ordinaryUpperTrim = false;
         float packedFinish = floor(vCityWindow.w+.5);
         bool entryFace = packedFinish > .5 && packedFinish < 12.5;
         bool doorway = entryFace && vCityWindow.y < 1. && floor(vCityWindow.x)+1. == packedFinish;
@@ -626,6 +627,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
               if(useOrdinaryPlaster && (abs(sourceFinish-4.)<.5 || abs(sourceFinish-6.)<.5)){
                 float trimInset=max(d.x-vCityWindowSize.x,d.y-vCityWindowSize.y);
                 float trimClearance=smoothstep(.003,.026,trimInset);
+                ordinaryUpperTrim = coverage<.001 && !entryFace;
                 ordinaryWallReliefHeight=ordinaryUpperWallHeight(vCityWindow.xy,vCityFacade.w-(vCityFacade.w>=4.?4.:2.),vCityWindow.z,vCityWindowSize,aa)*closeDetail*trimClearance;
                 ordinaryWallReliefMask=closeDetail*(1.-smoothstep(.001,.10,coverage))*trimClearance;
               }` :''}
@@ -843,7 +845,17 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
           vec2 tilt = (responseTexel.rg * 2.0 - 1.0) * detailFlip * responseWeight * (paintedPlaster ? .60 : .44);
           if (basis > 0.000000001) normal = normalize(normal + (u * tilt.x + v * tilt.y) * inversesqrt(basis));
         }
-      `);
+      `)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        #if defined(TIRANA_REFLECT_SKY) && NUM_DIR_LIGHTS == 1
+          float wallSun=smoothstep(.65,2.55,directionalLights[0].color.r);
+          if(ordinaryUpperTrim && !paneEconomy && wallSun>0. && length(vViewPosition)<64.){
+            float shade=projectedTrimShade(directionalLights[0].direction,q0,q1,
+                                           vCityWindow.xy,vCityWindowSize,bayDx,bayDy,false);
+            reflectedLight.directDiffuse*=1.-wallSun*shade;
+            reflectedLight.directSpecular*=1.-wallSun*shade;
+          }
+        #endif`);
   };
   material.needsUpdate = true;
   const ready = loadTextures ? loadPhotograph(CITY_FACADE_ATLAS).then(texture => {

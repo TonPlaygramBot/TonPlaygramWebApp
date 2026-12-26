@@ -8,6 +8,7 @@ const neutralRelief=officeUpperReliefGLSL
  .replaceAll('officeJoint','centralNeutralJoint')
  .replaceAll('trimStrip','centralTrimStrip');
 const reliefGLSL=`
+#define TIRANA_CENTRAL_TRIM
 float centralTrimStrip(float p,float radius,float aa){return 1.-smoothstep(radius-aa,radius+aa,abs(p));}
 ${neutralRelief}
 `;
@@ -77,7 +78,18 @@ export function installCentralRelief(material:MeshStandardMaterial,quality:Centr
          gradient*=min(1.,.65/max(length(gradient),1e-8));
          normal=normalize(normal-gradient);
        }
-     }`);
+     }`)
+   .replace('#include <lights_fragment_end>',`#include <lights_fragment_end>
+     #if NUM_DIR_LIGHTS == 1
+       float cSun=smoothstep(.65,2.55,directionalLights[0].color.r);
+       if(centralReliefActive && cSun>0. && length(vViewPosition)<64.){
+         float shade=projectedTrimShade(directionalLights[0].direction,centralQ0,centralQ1,
+                                        cbay,cpane,cdx,cdy,true);
+         // Ambient bounce, room emission and original contact shade stay intact.
+         reflectedLight.directDiffuse*=1.-cSun*shade;
+         reflectedLight.directSpecular*=1.-cSun*shade;
+       }
+     #endif`);
  };
  material.needsUpdate=true;
  return material;

@@ -838,13 +838,8 @@ export function bindHuman(model: THREE.Object3D, detailedAthlete = false, fit?: 
   const rest = captureRestPose(bones);
   const stance = bindFootwork(model, rest);
   const detailedSoles=detailedAthlete ? bindDetailedSoles(model,stance) : undefined;
-  // The exact Casual Woman shoe skin ownership is reversed relative to the
-  // generic local-X inference. Swap complete groups, not the IK solver.
-  if(femaleFit && detailedSoles) {
-    const a=detailedSoles[0],b=detailedSoles[1];
-    [a.points,b.points]=[b.points,a.points];
-    [a.lowest,b.lowest]=[b.lowest,a.lowest];
-  }
+  // The rest-space shoe groups already match each ankle's skin weights
+  // on all four admitted bodies, including the Casual Woman.
   let femaleFreeArm:FemaleFreeArm|undefined;
   if((femaleFit||opponentServeFit) && bones.leftHand){
     const handRig:HandBoneRig={leftHand:bones.leftHand};

@@ -177,6 +177,13 @@ vec4 tiranaPane(vec2 uvPane, vec2 pixel, float style, float seed, vec3 glassBase
     tint = mix(tint,slats*(1.+.34*ridge),shade);
   }
   #ifdef TIRANA_STREET_GLASS
+    #if defined(TIRANA_REFLECT_SKY) && !defined(FLAT_SHADED)
+      if (openGlass * exposed * (1.-shade) > .001) {
+        vec2 receiver = mix(inset,room,curtain);
+        vec2 depth = vec2((slim ? .036 : .061) + .11*curtain);
+        tint *= mix(1.,frameSunlight(reflectionRay,receiver,depth,rim,vec2(.5,.753),vec2(.018),aa),1.-shade);
+      }
+    #endif
     tint = tiranaWindowReflection(reflectionRay,sight.z,tint,exposed*(1.-shade)*(1.-.30*curtain));
   #endif
   tint *= contact*(.53 + .47*smoothstep(.045,.175,min(edge.x,1.-uvPane.y)));

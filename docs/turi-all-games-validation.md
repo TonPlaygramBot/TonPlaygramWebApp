@@ -1,7 +1,7 @@
 # Turi across the Games page
 
 The existing Tirana Streets player at `/assets/tirana-streets/players/turi.glb`
-is reused across every other entry in `gamesCatalog.js`. The binary is unchanged;
+is reused in character-enabled games. The binary is unchanged;
 the original photographic face, lean build, black clothing and UÇK atlas remain.
 No new model licence or replacement avatar is introduced.
 
@@ -18,7 +18,7 @@ No new model licence or replacement avatar is introduced.
 | Domino Royal 3D | Turi follows the actual local seat, including online seats 1–4. |
 | Murlan Royale | Free default/selection with existing card/knock actions. |
 | Texas Hold’em | Local seated Turi with existing card/table actions. |
-| Air Hockey | Original Turi body with mallet palm contact, rail support, planted feet and camera head masking. |
+| Air Hockey | Classic mallets in local and online play. Spectators remain in the arena. The rink rig is tested separately and is excluded from the playable route. |
 | Tennis Royal | Local online/offline seat uses Turi with mapped Mixamo joints and existing racket IK. |
 | Table Tennis Royal | Free default/selection, paddle animation and server character allowlist. |
 | Racing Royal | Turi in the local kart and garage, seated steering/pedal IK and camera head masking. |
@@ -29,8 +29,8 @@ are retained by appending Turi and migrating previous defaults explicitly. Playe
 names, profile avatars, matchmaking and stakes are separate from the 3D model.
 
 The hidden `shared-player-character` download pack contains the same Turi URL.
-Every Games-page pack depends on it; another game does not need the Tirana city
-pack to obtain its player. The model remains included in native builds.
+Air Hockey does not depend on this pack. Games that use it can fetch the player
+without downloading a city pack. The model remains included in native builds.
 
 ## Validation
 

@@ -80,3 +80,19 @@ it('keeps central trim and reuses the standard tangent normal sample without ano
   const reads = (s:string)=>s.match(/texture(?:2D|Cube)?\s*\(/g)?.length;
   expect(reads(source)).toBe(reads(baseline));
 });
+
+it('keeps the sun shadow confined to active relief and leaves ambient and night light alone',()=>{
+  const m=new T.MeshStandardMaterial(), quality={value:1};
+  installCentralRelief(m,quality);
+  const shader={...T.ShaderLib.standard, uniforms:{} as Record<string,T.IUniform>};
+  m.onBeforeCompile(shader as T.WebGLProgramParametersWithUniforms,{} as T.WebGLRenderer);
+  const source=shader.fragmentShader;
+  const pass=source.slice(source.indexOf('#include <lights_fragment_end>'),source.indexOf('#include <aomap_fragment>'));
+  expect(shader.uniforms.centralReliefEnabled).toBe(quality);
+  expect(pass).toContain('#if NUM_DIR_LIGHTS == 1');
+  expect(pass).toContain('centralReliefActive && cSun>0.');
+  expect(pass).toContain('projectedTrimShade(directionalLights[0].direction,centralQ0,centralQ1');
+  expect(pass).toContain('reflectedLight.directDiffuse*=');
+  expect(pass).not.toMatch(/reflectedLight.indirect|totalEmissiveRadiance|texture/);
+  m.dispose();
+});

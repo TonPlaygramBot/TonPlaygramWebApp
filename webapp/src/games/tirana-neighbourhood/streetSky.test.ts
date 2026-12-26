@@ -59,3 +59,42 @@ it('keeps the original sky fallback in other worlds sharing the same Three runti
   expect(glass.customProgramCacheKey()).not.toContain('street-sky-v1');
   glass.dispose();
 });
+
+it('projects the existing bars in front of the room and keeps sky, blinds and emission separate',()=>{
+  const weather={value:new T.Vector2(.12,0)};
+  const sky={time:{value:0},economy:{value:false},densityMap:{value:cloudMap()},
+    sunDirection:{value:new T.Vector3(-.6,.8,0)},twilight:{value:0},
+    top:{value:new T.Color()},horizon:{value:new T.Color()}};
+  linkStreetSky(weather,sky);
+  const window=new T.MeshStandardMaterial(),wall=new T.MeshStandardMaterial(),kit=new T.MeshStandardMaterial();
+  for (const m of [window,wall]) {
+    m.userData.tiranaStreetGlass=true;
+    m.userData.streetGlassWeather=weather;
+  }
+  installUpperGlass(window,true);
+  const atlas=installFacadePhotomaterials(wall,undefined,false,undefined,true,true);
+  roomGlass(kit,'kit',weather);
+  try{
+    for(const m of [window,wall,kit]) {
+      const {fragmentShader:src,uniforms}=compile(m);
+      expect(src.match(/float frameSunlight\(/g)).toHaveLength(1);
+      expect(src).toContain('paneEconomy || aa >= .046 || paneSun.y <= .12');
+      expect(src).toContain('1.-tiranaGlassWeather.y');
+      const receiver=src.indexOf('frameSunlight(reflectionRay,');
+      expect(receiver).toBeGreaterThan(0);
+      expect(src.indexOf('tiranaWindowReflection(reflectionRay,')).toBeGreaterThan(receiver);
+      expect(src.slice(receiver,receiver+180)).toContain('1.-shade');
+      expect(uniforms.paneSun).toBe(sky.sunDirection);
+      expect(uniforms.paneEconomy).toBe(sky.economy);
+    }
+    const projected=compile(wall).fragmentShader;
+    expect(projected).toContain('ordinaryUpperTrim = coverage<.001 && !entryFace');
+    expect(projected).toContain('ordinaryUpperTrim && !paneEconomy');
+    expect(projected.indexOf('float shade=projectedTrimShade(')).toBeGreaterThan(projected.indexOf('#include <lights_fragment_end>'));
+    expect(compile(kit).fragmentShader).toContain('vec2(.0275,.0175)/size');
+  }finally{
+    atlas.dispose();
+    for(const m of [window,wall,kit])m.dispose();
+    sky.densityMap.value.dispose();
+  }
+});

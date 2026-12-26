@@ -1,34 +1,19 @@
 import { createSeatedOpponentLoader } from '../shared/seatedOpponentLoader.mjs';
 import * as THREE from 'three';
-import { createArenaCivilianReservation, listArenaCharacters } from '../../config/arenaCivilianCharacters.mjs';
+import { createArenaCivilianReservation } from '../../config/arenaCivilianCharacters.mjs';
 import { createSnakeHumanInteraction } from '../../utils/snakeHumanInteraction.ts';
 
-import { compactSeatedTextures, planSeatedDetails } from '../shared/seatedDetailBudget.mjs';
-import { correctCasualWomanDepth } from '../shared/casualWomanMaterialDepth.mjs';
+import { compactSeatedTextures } from '../shared/seatedDetailBudget.mjs';
+import { seatedCitizenRoster, prepareSeatedCitizen } from '../shared/seatedCitizenRoster.mjs';
 
-const SLUG='snake', ROLE='board-local-opponent', ID='neutral-detail-male-v1';
-const receipts = {
-  [ID]: () => import('../shared/humanRigProfiles/neutral-detail-male-ab894360.rig.json'),
-  'neutral-detail-female-v1': () => import('../shared/humanRigProfiles/neutral-detail-female-7540d6ed.rig.json'),
-  'neutral-detail-athletic-v1': () => import('../shared/humanRigProfiles/neutral-detail-athletic-ac27945a.rig.json')
-};
-export function snakeOpponentPlan(count) {
-  const admitted = listArenaCharacters(SLUG, ROLE);
-  return planSeatedDetails(Object.keys(receipts).map(id => admitted.find(p => p.id === id)), count);
+const SLUG='snake', ROLE='board-local-opponent';
+export function snakeOpponentPlan(count, random) {
+  return seatedCitizenRoster(SLUG, count, random);
 }
 
-// Verify bind axes before any chair scaling or IK. These actors have the
-// same semantic layout, but distinct arm lengths, leg proportions and binds.
 export async function prepareSnakeSeat(root, profile, count) {
-  if (count > 1) {
-    const [{bindVerifiedHumanRig}, {default: manifest}] = await Promise.all([
-      import('../shared/humanRuntimeRig.mjs'), receipts[profile.id]()
-    ]);
-    const mapping = bindVerifiedHumanRig(root, manifest, profile.sha256);
-    if (mapping.jointCount !== profile.joints) throw Error('Incomplete seated rig');
-    if (profile.id === 'neutral-detail-female-v1' && !correctCasualWomanDepth(root)) throw Error('Invalid material layout');
-    await compactSeatedTextures(root, count);
-  }
+  await prepareSeatedCitizen(root, profile);
+  await compactSeatedTextures(root, count);
   if (!polishSnakeDetailedLashes(root)) throw Error('Detailed lash material unavailable');
 }
 export function snakeDetailedOpponentProfile() { return snakeOpponentPlan(1)[0]; }
@@ -42,8 +27,10 @@ export function discardSnakeDetailedModel(...models){
  textures.forEach(t=>{if(typeof t.source?.data?.close==='function')images.add(t.source.data);t.dispose();});
  geometries.forEach(g=>g?.dispose());materials.forEach(m=>m.dispose());skeletons.forEach(s=>s.dispose());images.forEach(im=>im.close());
 }
-export function createSnakeDetailedOpponentLoader({seat=1,fetcher=(...args)=>fetch(...args),parse,reservation=createArenaCivilianReservation(SLUG,ROLE),discard=discardSnakeDetailedModel}){
- const expected = snakeOpponentPlan(seat)[seat-1];
+export function createSnakeDetailedOpponentLoader({seat=1,profile,fetcher=(...args)=>fetch(...args),parse,reservation=createArenaCivilianReservation(SLUG,ROLE),discard=discardSnakeDetailedModel}){
+ // The shared loader checks object identity against the slug's reservation.
+ const expected = Number.isInteger(seat) && seat >= 1 && seat <= 3
+   ? profile ?? snakeOpponentPlan(seat)[seat-1] : null;
  return createSeatedOpponentLoader({ expected, actorId:'snake-local-ai-seat-'+seat, reservation, fetcher, parse, discard });
 }
 

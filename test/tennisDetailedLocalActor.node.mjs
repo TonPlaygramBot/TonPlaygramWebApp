@@ -77,6 +77,14 @@ const female=setup();let femaleFetches=0;route=async(url,o)=>{
   ok(o.signal instanceof AbortSignal);return new Response(femaleBuf);
 };
 equal(await female.view.selectDetailedLocalAppearance(true,true,false,yes,api.CASUAL_WOMAN_TENNIS_ID),true);
+function checkFemaleMaterials(candidate){
+    const mats=new Map();candidate.traverse(o=>{if(o.isMesh)for(const m of Array.isArray(o.material)?o.material:[o.material])mats.set(m.name,m);});
+    equal(mats.size,8);
+    for(const name of ['Human.body','Human.female_casualsuit02','Human.shoes02']){equal(mats.get(name).transparent,false);equal(mats.get(name).depthWrite,true);equal(mats.get(name).alphaTest,0);}
+    for(const name of ['Human.low-poly','Human.teeth_base']){equal(mats.get(name).transparent,false);equal(mats.get(name).depthWrite,true);equal(mats.get(name).alphaTest,.5);}
+    for(const name of ['Human.eyebrow001','Human.eyelashes01','Human.ponytail01'])equal(mats.get(name).transparent,true);
+}
+checkFemaleMaterials(female.actor.model);
 equal(female.actor.asset,api.CASUAL_WOMAN_TENNIS_ID);equal(female.root.children.length,1);equal(female.model.parent,null);ok(female.actor.rig.grip);
 equal(await female.view.selectDetailedLocalAppearance(true,true,false,yes,api.BROADBUILD_TENNIS_ID),false);
 equal(female.view.clearDetailedLocalAppearance(),true);equal(female.actor.model,female.model);equal(female.actor.rig,female.rig);equal(female.actor.asset,TURI_MODEL_URL);
@@ -118,11 +126,7 @@ for(const [id,source] of [[api.DETAILED_TENNIS_ID,buf],[api.BROADBUILD_TENNIS_ID
   equal(f.opponentModel.parent,null);equal(f.opponent.asset,id);ok(f.opponent.rig.grip);
   const candidate=f.opponent.model;
   if(id===api.CASUAL_WOMAN_TENNIS_ID){
-    const mats=new Map();candidate.traverse(o=>{if(o.isMesh)for(const m of Array.isArray(o.material)?o.material:[o.material])mats.set(m.name,m);});
-    equal(mats.size,8);
-    for(const name of ['Human.body','Human.female_casualsuit02','Human.shoes02']){equal(mats.get(name).transparent,false);equal(mats.get(name).depthWrite,true);equal(mats.get(name).alphaTest,0);}
-    for(const name of ['Human.low-poly','Human.teeth_base']){equal(mats.get(name).transparent,false);equal(mats.get(name).depthWrite,true);equal(mats.get(name).alphaTest,.5);}
-    for(const name of ['Human.eyebrow001','Human.eyelashes01','Human.ponytail01'])equal(mats.get(name).transparent,true);
+    checkFemaleMaterials(candidate);
   }
   equal(f.view.clearDetailedLocalAppearance(),true);equal(candidate.parent,null);
   equal(f.opponent.model,f.opponentModel);equal(f.opponent.rig,f.opponentRig);equal(f.opponent.asset,'/assets/table-tennis/athlete-female.glb');
@@ -170,7 +174,7 @@ test('scope and visibility gates never persist or weaken gameplay',()=>{
   assert.match(game,/availability==='graphics'\?'Detailed players require WebGL\.'/);
   assert.match(game,/AI opponent appearance/);
   assert.match(game,/opponentDetailedOptions=detailedTennisOpponentAppearances\(\);/);
-  assert.match(render,/target==='opponent'&&id===CASUAL_WOMAN_TENNIS_ID&&!correctCasualWomanDepth\(model\)/);
+  assert.match(render,/if\(id===CASUAL_WOMAN_TENNIS_ID&&!correctCasualWomanDepth\(model\)/);
   assert.match(game,/Restore default opponent/);
   assert.match(game,/view\.onDetailedAppearanceReadinessChange=refreshOverlay/);
   assert.match(game,/view\.onDetailedAppearanceReadinessChange=undefined/);

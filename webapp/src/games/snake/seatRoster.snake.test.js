@@ -28,14 +28,32 @@ it('keeps seat zero reserved and rejects short, duplicate or over-budget rosters
   }
 });
 
+it('draws every admitted opponent for every AI seat without duplicates or profile substitution', async () => {
+  const pool = snakeOpponentPlan(3);
+  const draws = new Set();
+  for (const first of [0, .4, .8]) for (const second of [0, .6]) {
+    const random = [first, second];
+    const seats = snakeOpponentPlan(3, () => random.shift());
+    expect(new Set(seats)).toEqual(new Set(pool));
+    draws.add(seats.map(p => p.id).join('/'));
+    expect(snakeOpponentPlan(1, () => first)[0]).toBe(seats[0]);
+  }
+  expect(draws.size).toBe(6);
+  const fetcher = vi.fn();
+  const stale = createSnakeDetailedOpponentLoader({seat:1, profile:{...pool[1]}, fetcher});
+  expect(await stale.load({manualHigh:true, solo:true, saver:false})).toBeNull();
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
 // Only image decoding is stubbed. Use the exact published bytes, bind
 // receipts, production seated adapter, board scale and die throw solver.
-it.each([3, 4])('keeps the calibrated %i-player roster grounded and in contact through the throw', async players => {
+it.each([[2, 0], [2, .4], [2, .8], [3, 0], [3, .8], [4, 0], [4, .4], [4, .8]])(
+  'keeps the calibrated %i-player roster grounded and in contact through the throw (draw %f)', async (players, draw) => {
   vi.stubGlobal('crypto', webcrypto);
   vi.stubGlobal('createImageBitmap', async (_image, options) => ({
     width:options.resizeWidth, height:options.resizeHeight, close:vi.fn()
   }));
-  const seats = snakeOpponentPlan(players-1);
+  const seats = snakeOpponentPlan(players-1, () => draw);
   const board = new Group();
   try {
     for (const [i, profile] of seats.entries()) {
@@ -43,7 +61,7 @@ it.each([3, 4])('keeps the calibrated %i-player roster grounded and in contact t
       const parser = new GLTFLoader();
       parser.register(() => ({name:'TEST_TEXTURES',loadTexture:async () => new Texture({width:512,height:512,close:vi.fn()})}));
       const loader = createSnakeDetailedOpponentLoader({
-        seat, fetcher:async path => new Response(await readFile('public'+path)),
+        seat, profile, fetcher:async path => new Response(await readFile('public'+path)),
         parse:async bytes => (await parser.parseAsync(bytes,'')).scene
       });
       const root = await loader.load({solo:true, manualHigh:true, saver:false});

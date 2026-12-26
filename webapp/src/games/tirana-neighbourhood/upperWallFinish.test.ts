@@ -66,7 +66,23 @@ test('close wall relief reuses the standard shader without adding textures or va
   expect(shader.fragmentShader).toContain('vCityWindow.y>1. && closeDetail>0. && coverage<1.');
   expect(shader.fragmentShader).toContain('vec3 upper = upperWallRelief(');
   expect(shader.vertexShader).toContain('mod(cityFacadeClass,16.)');
-  expect(Object.keys(shader.uniforms)).toHaveLength(4);
+  // Count actual texture slots separately from the existing readiness
+  // flags and atlas height. None of the trim lighting needs a new slot.
+  const samplers=['cityFacadeAtlas','cityFacadeResponse','cityOrdinaryPlasterColor','cityOrdinaryPlasterResponse'];
+  const declarations=(source:string,pattern:RegExp)=>Array.from(source.matchAll(pattern),m=>m[1]);
+  // The stock physical shader and conditional sky chunk declare other
+  // samplers even when their feature defines are off. Check the bindings
+  // actually installed by this material.
+  const declared=declarations(shader.fragmentShader,/uniform sampler2D (\w+);/g);
+  expect(declared.filter(name=>Object.hasOwn(shader.uniforms,name))).toEqual(samplers);
+  expect(Object.keys(shader.uniforms).sort()).toEqual([...samplers,
+    'cityFacadeAtlasReady','cityFacadeResponseReady','cityOrdinaryPlasterReady','cityOrdinaryPlasterAtlasHeight',
+    'cityOrdinaryPlinthReady','cityOrdinaryFiredReady','cityOrdinaryPanelReady'].sort());
+  for(const source of [shader.vertexShader,shader.fragmentShader]){
+    expect(declarations(source,/varying \w+ (vCity\w+);/g)).toEqual([
+      'vCityFacade','vCityWindow','vCityWindowSize','vCityWallWeather','vCityPlasterMode'
+    ]);
+  }
   release.dispose();material.dispose();
 });
 

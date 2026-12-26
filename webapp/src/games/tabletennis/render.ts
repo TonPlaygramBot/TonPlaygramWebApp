@@ -226,7 +226,7 @@ export class TableTennisRenderer {
   }
   async appearance(arena: string, characters: string[], detailedLocal = false, onDetailedUnavailable?: () => void, stillAllowed:()=>boolean=()=>true) {
     this.arena.setTheme(arena);
-    const detailedSeat = characters[0]===DETAILED_TT_ID ? 0 : isDetailedTTId(characters[1]) ? 1 : -1;
+    const detailedSeat = isDetailedTTId(characters[0]) ? 0 : isDetailedTTId(characters[1]) ? 1 : -1;
     const wanted = detailedLocal && detailedSeat >= 0 && this.canOfferDetailedLocalAppearance() && stillAllowed();
     if (!wanted && this.detailedWanted) this.detailedLoader?.cancel();
     this.detailedWanted = wanted;
@@ -235,7 +235,7 @@ export class TableTennisRenderer {
       ...characters.map(async (requested, n) => {
         const a = this.actors[n];
         if (isDetailedTTId(requested) && n === detailedSeat && wanted) {
-          if (a.id !== requested) await this.mountDetailedLocal(a, requested, onDetailedUnavailable, n===1, stillAllowed);
+          if (a.id !== requested) await this.mountDetailedLocal(a, requested, onDetailedUnavailable, stillAllowed);
           return;
         }
         // Unknown or remote requests cannot use the newly admitted local model.
@@ -364,7 +364,7 @@ export class TableTennisRenderer {
   }
   // Optional actor is prepared completely off the current model. It is not a
   // gameplay entity, and its geometry/materials/active morphs are not repainted.
-  private async mountDetailedLocal(a: Actor, id:string, onUnavailable?: () => void, opponent=false, stillAllowed:()=>boolean=()=>true) {
+  private async mountDetailedLocal(a: Actor, id:string, onUnavailable?: () => void, stillAllowed:()=>boolean=()=>true) {
     if(this.detailedInstalling||!stillAllowed())return;
     this.detailedInstalling=true;
     try{
@@ -382,7 +382,7 @@ export class TableTennisRenderer {
     let parts: Actor['parts'] = [];
     try {
       if (!model) throw Error('Detailed player unavailable');
-      if(id===CASUAL_WOMAN_TT_ID&&!correctCasualWomanDepth(model))throw Error('Detailed opponent material receipt mismatch');
+      if(id===CASUAL_WOMAN_TT_ID&&!correctCasualWomanDepth(model))throw Error('Detailed player material receipt mismatch');
       const box = new THREE.Box3().setFromObject(model);
       const height = box.max.y - box.min.y;
       if (!Number.isFinite(height) || height <= 0) throw Error('Detailed player scale');
@@ -391,7 +391,9 @@ export class TableTennisRenderer {
       model.visible = false;
       a.root.add(model); // synchronous preparation; current actor still visible
       a.root.updateWorldMatrix(true, true);
-      const opponentServeFit=opponent&&(id===DETAILED_TT_ID||id===BROADBUILD_TT_ID||id===CASUAL_CITIZEN_TT_ID);
+      // The held-ball IK is computed in body space, so the same measured
+      // palm offset applies on either side of the table.
+      const opponentServeFit=id===DETAILED_TT_ID||id===BROADBUILD_TT_ID||id===CASUAL_CITIZEN_TT_ID;
       const rig = bindHuman(model, true, profile.fit, id === CASUAL_WOMAN_TT_ID, opponentServeFit);
       if (!rig.right || !rig.left || !rig.grip || !rig.stance || !rig.detailedSoles || ((id === CASUAL_WOMAN_TT_ID || opponentServeFit) && !rig.femaleFreeArm)) throw Error('Detailed player pose not available');
       model.traverse(o => {
@@ -426,8 +428,8 @@ export class TableTennisRenderer {
     }
     }finally{this.detailedInstalling=false;}
   }
-  draw(s: MatchState, seat: Seat, playing: boolean, lab?: ReturnLab | null) {
-    if (this.dead) return;
+  draw(s: MatchState, seat: Seat, playing: boolean, lab?: ReturnLab | null, paused = false) {
+    if (this.dead || (paused && this.detailedInstalling)) return;
     this.seat = seat;
     this.currentMatch = s;
     this.currentLab = lab;

@@ -4,7 +4,7 @@ export default function SnakeOpponentAppearanceControl({allowed,idle,status,onCo
  const detailed=status==='detailed',loading=status==='loading';
  const plural=count>1;
  const classic=plural?'Classic opponents':'Classic opponent';
- const label=detailed?(plural?count+' detailed opponents active':'Casual Citizen active'):
+ const label=detailed?(plural?count+' detailed opponents active':'Detailed opponent active'):
    loading?(plural?'Preparing detailed opponents…':'Loading detailed opponent…'):
    status==='restored'?classic+' restored. Enable again in a new match.':
    status==='saver'?'Disabled while data saver or low memory is active.':
@@ -19,7 +19,7 @@ export default function SnakeOpponentAppearanceControl({allowed,idle,status,onCo
     onClick={()=>onCommand(detailed?'restore':'select')}
     className="mt-2 w-full min-h-12 rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-xs text-white disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-sky-300">
     {detailed?'Restore '+classic.toLowerCase():plural?
-      'Enable '+count+' opponents · High detail ('+(count*8)+' MB)':'Enable Casual Citizen · High detail (8 MB)'}
+      'Enable '+count+' opponents · High detail ('+(count*8)+' MB)':'Enable opponent · High detail (8 MB)'}
   </button>
   {loading&&<button className="mt-2 min-h-12 w-full rounded-xl border border-white/20 text-xs text-white" type="button" onClick={()=>onCommand('restore')}>Cancel loading</button>}
  </section>;

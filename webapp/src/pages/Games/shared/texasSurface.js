@@ -52,7 +52,7 @@ export function computePotAnchor({ surfaceY = TABLE_HEIGHT } = {}) {
 // The canvas fills the screen, but only the area above the controls is
 // playable. Frame the resting cards and all three chip rows there without
 // moving the physical objects or turning the seated player's head.
-export function frameTexasSeat(camera, position, orientation, seat, width, height, inset) {
+export function frameTexasSeat(camera, position, orientation, seat, width, height, inset, headToHead = false) {
   if (!width || !height) return;
   const view = new THREE.PerspectiveCamera(camera.fov, width / height, camera.near, camera.far);
   view.position.copy(position);
@@ -71,9 +71,16 @@ export function frameTexasSeat(camera, position, orientation, seat, width, heigh
   const bottom = Math.min(...near.map(p => p.y));
   const span = Math.abs(board[1].x - board[0].x);
   // A very short landscape window also needs headroom for the far seat.
-  const top = seat.forward.clone().multiplyScalar(-TABLE_RADIUS).setY(TABLE_HEIGHT + 1).project(view).y;
+  // The tallest measured seated civilian reaches 3.06 arena units. Leave
+  // headroom above her on the first-person landscape view, even before the
+  // asynchronous actor arrives. Changing zoom during a turn is disorienting.
+  const frameRival = headToHead && width >= height;
+  const top = seat.forward.clone().multiplyScalar(-TABLE_RADIUS)
+    .setY(frameRival ? 3.1 : TABLE_HEIGHT + 1).project(view).y;
   const available = Math.max(height * 0.5, height - inset);
-  camera.zoom = Math.min(1, 1.9 / span, (2 * available) / (height * (top - bottom)));
+  const margin = frameRival ? .06 : 0;
+  camera.zoom = Math.min(1, 1.9 / span, (2 * available / height - margin) / (top - bottom),
+    frameRival && top > 0 ? (1 - margin) / top : 1);
   const offsetX = width < height ? (board[0].x + board[1].x) * width * camera.zoom / 4 : 0;
   const offsetY = Math.max(0, height * (1 - bottom * camera.zoom) / 2 - available);
   camera.setViewOffset(width, height, offsetX, offsetY, width, height);

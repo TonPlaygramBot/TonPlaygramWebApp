@@ -151,9 +151,17 @@ vec4 apartmentInterior(vec2 pane, vec3 eye, float code, vec2 pixel, vec3 base, v
     float edge=1.-clamp(eye.z,0.,1.);
     float strength=(.19+.63*edge*edge*edge)*(1.-shade);
     #ifdef TIRANA_KIT_WEATHER_GLASS
-      if(ordinaryWeather)
+      if(ordinaryWeather){
+        #if defined(TIRANA_REFLECT_SKY) && !defined(FLAT_SHADED)
+          // The kit's pane size, bar widths and centre are in metres.
+          vec2 size=vec2(1.34,1.51);
+          vec2 depth=vec2(.065+.11*fabricCoverage)/size;
+          float sunlight=frameSunlight(reflectionRay,pane-depth*ray,depth,0.,
+            vec2(.5)+vec2(0.,.10)/size,vec2(.0275,.0175)/size,aa);
+          room*=mix(1.,sunlight,1.-shade);
+        #endif
         room=tiranaWindowReflection(reflectionRay,eye.z,room,(1.-shade)*(1.-.30*fabricCoverage))+.054*rim*closeUp;
-      else
+      }else
     #endif
         room=mix(room,reflection,strength)+.054*rim*closeUp;
     light*=1.-.48*strength;

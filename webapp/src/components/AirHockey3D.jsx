@@ -1096,18 +1096,6 @@ export default function AirHockey3D({
       z: tableCenterZ
     });
 
-    let rinkPlayers;
-    let retired = false;
-    if (!online) {
-      void import('./airHockey/livePlayers').then(({mountRinkPlayers}) => {
-        if (retired) return;
-        rinkPlayers = mountRinkPlayers(renderer, world, {
-          width: PLAYFIELD.w, length: PLAYFIELD.h, surfaceY: elevatedTableSurfaceY,
-          floorY: elevatedTableSurfaceY + arenaTable.floorY, outerLength: arenaTable.outerLength
-        }, you, aiMallet, pieces.gripHeight, puck);
-      }).catch(() => { /* Keep the playable rink if optional assets are unavailable. */ });
-    }
-
     const playerRailZ = PLAYFIELD.h / 2 + railThickness / 2;
     const cameraFocus = new THREE.Vector3(
       0,
@@ -1116,10 +1104,8 @@ export default function AirHockey3D({
     );
     const standingCameraAnchor = new THREE.Vector3(
       0,
-      // Local play looks over Turi's shoulder high enough to see the puck.
-      // The network camera retains its existing seat projection.
-      elevatedTableSurfaceY + TABLE.h * (online ? 0.31 : 1.02),
-      tableCenterZ + playerRailZ + TABLE.w * (online ? 0.12 : 0.52)
+      elevatedTableSurfaceY + TABLE.h * 0.31,
+      tableCenterZ + playerRailZ + TABLE.w * 0.12
     );
     const resolveCameraAnchor = () => {
       const anchor = standingCameraAnchor.clone();
@@ -1139,7 +1125,7 @@ export default function AirHockey3D({
       const verticalTan = Math.tan(Math.max(verticalFov / 2, 1e-3));
       const horizontalTan = Math.max(verticalTan * camera.aspect, 1e-3);
       const halfWidth = (TABLE.w * TOP_VIEW_MARGIN) / 2;
-      const halfLength = online ? TABLE.h * TOP_VIEW_MARGIN / 2 : arenaTable.outerLength * .68;
+      const halfLength = (TABLE.h * TOP_VIEW_MARGIN) / 2;
       const distance =
         Math.max(halfLength / verticalTan, halfWidth / horizontalTan) *
         AIR_HOCKEY_TOP_VIEW_CAMERA_DISTANCE_SCALE;
@@ -1170,8 +1156,7 @@ export default function AirHockey3D({
       camera.lookAt(cameraFocus);
       camera.updateProjectionMatrix();
       updateRendererSettings();
-      for (let i = 0; i < (online ? 20 : 40); i++) {
-        if (!online) camera.updateMatrixWorld();
+      for (let i = 0; i < 20; i++) {
         const needsRetreat = tableCorners.some((corner) => {
           const sample = corner.clone();
           const ndc = sample.project(camera);
@@ -1362,10 +1347,6 @@ export default function AirHockey3D({
     setTableReady(true);
     fitCameraToTable();
 
-    const drawRink = (elapsedMs = 0) => {
-      rinkPlayers?.update(elapsedMs);
-      renderer.render(scene, camera);
-    };
     const frames = createArenaFramePacer();
     const tick = (timestamp) => {
       if (lastFrameTimeRef.current === 0) {
@@ -1383,14 +1364,13 @@ export default function AirHockey3D({
         physicsAccumulatorRef.current + elapsedMs / 1000
       );
       const targetInterval = renderSettingsRef.current.targetFrameIntervalMs || 16.67;
-      const drawElapsedMs = frames.take(timestamp, targetInterval);
-      if (drawElapsedMs === null) {
+      if (frames.take(timestamp, targetInterval) === null) {
         raf.current = requestAnimationFrame(tick);
         return;
       }
 
       if (suspended) {
-        drawRink();
+        renderer.render(scene, camera);
         if (!gameOverRef.current) raf.current = requestAnimationFrame(tick);
         return;
       }
@@ -1426,7 +1406,7 @@ export default function AirHockey3D({
           }
         }
         if (!gameOverRef.current) relay?.flushGuestMove(timestamp);
-        drawRink();
+        renderer.render(scene, camera);
         if (!gameOverRef.current) raf.current = requestAnimationFrame(tick);
         return;
       }
@@ -1496,7 +1476,7 @@ export default function AirHockey3D({
         if (stalledFor >= DEAD_PUCK_SECONDS) reset(puck.position.z > 0);
       }
       relay?.publishHost(timestamp, gameOverRef.current, readState);
-      drawRink(elapsedMs > 0 ? drawElapsedMs : 0);
+      renderer.render(scene, camera);
       if (!gameOverRef.current) {
         raf.current = requestAnimationFrame(tick);
       }
@@ -1522,8 +1502,6 @@ export default function AirHockey3D({
     return () => {
       tableSounds.stop();
       if (tableSoundsRef.current === tableSounds) tableSoundsRef.current = null;
-      retired = true;
-      rinkPlayers?.dispose();
       arenaTable.dispose();
       pieces.dispose();
       drag.dispose();
@@ -1652,7 +1630,7 @@ export default function AirHockey3D({
           map: texture,
           transparent: true,
           depthWrite: false,
-          depthTest: !online,
+          depthTest: false,
           side: THREE.DoubleSide
         });
         const geometry = new THREE.CircleGeometry(dims.knobRadius, 64);
