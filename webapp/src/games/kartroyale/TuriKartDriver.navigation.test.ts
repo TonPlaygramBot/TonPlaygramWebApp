@@ -171,6 +171,22 @@ it('mounts Revolución Turi on each fitted seat and keeps both grips fixed to th
     expect(hips.y).toBeGreaterThan(kart === 'oopi' ? .65 : .55);
     expect(left.x).toBeGreaterThan(.18);
     expect(right.x).toBeCloseTo(-left.x, 4);
+    // Test the actual GLB faces. A fixed palm point alone still allows
+    // the thumb, pinky and ring finger bones to pass through the wheel.
+    wheel.updateWorldMatrix(true,true);
+    const ray=new T.Raycaster(), direction=new T.Vector3();
+    for (const side of ['left','right']) {
+      const at=(digit:string)=>driver.bones.get(side+'hand'+digit)!.getWorldPosition(new T.Vector3());
+      for (const digit of ['thumb','index','middle','ring','pinky']) {
+        for (let j=1;j<=3;j++) {
+          const start=at(digit+j);
+          direction.subVectors(at(digit+(j+1)),start);
+          ray.far=direction.length();
+          ray.set(start,direction.normalize());
+          expect(ray.intersectObject(wheel,true),kart+' '+side+' '+digit+j).toHaveLength(0);
+        }
+      }
+    }
     expect(bone('leftleg').x - bone('rightleg').x).toBeGreaterThan(.35);
     const clothes:T.MeshStandardMaterial[] = [];
     driver.root.traverse(o => {
@@ -194,6 +210,18 @@ it('mounts Revolución Turi on each fitted seat and keeps both grips fixed to th
     const pace={steering:0,speed:30,yaw:0,yawRate:0,acceleration:0};
     driver.update(pace as any,2,false);
     const relaxed=bone('head');
+    // Keep all input constant and move just the rendered rack. The
+    // outside arm advances and lifts, then releases on opposite lock.
+    const elevated=bone('leftarm');
+    wheel.rotation.z=.86;
+    driver.update(pace as any,2,false);
+    expect(bone('leftarm').y-elevated.y).toBeGreaterThan(.02);
+    expect(bone('leftarm').z-elevated.z).toBeGreaterThan(.015);
+    wheel.rotation.z=-.86;
+    driver.update(pace as any,2,false);
+    expect(elevated.y-bone('leftarm').y).toBeGreaterThan(.02);
+    expect(grip('right').distanceTo(right)).toBeLessThan(.001);
+    wheel.rotation.z=0;
     for(let i=1;i<=30;i++){
       driver.update({...pace,boosting:true} as any,2+i/60,false);
       expect(hips.distanceTo(bone('hips'))).toBeLessThan(.0001);

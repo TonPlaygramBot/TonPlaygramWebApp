@@ -1,3 +1,4 @@
+import { createLudoMuzzleFx } from '../../utils/ludoMuzzleFx.ts';
 import { native4kFloorLoader } from '../../games/shared/arenaNative4kFloor.mjs';
 import { ludoChairBearing, ludoLocalChairInset } from '../../utils/ludoSeatLayout.js';
 import { createLudoPremiumTileGeometry, applyLudoPremiumTileMaterial, applyLudoCenterUV, createLudoPremiumBoardCarrier, acquireLudoGlaze, releaseLudoGlaze, createLudoGoldCellInlay, paintLudoHomeEmblem, paintLudoSafeSeal, paintLudoGoBacking } from '../../utils/ludoPremiumBoardSurface.ts';
@@ -6,7 +7,7 @@ import { acquireBoardSurfaceFinish, releaseBoardSurfaceFinish } from '../../util
 import { createLudoSeatCamera } from '../../utils/ludoSeatCamera';
 import { bindDiceBoardGestures, zoomDiceBoard, recenterDiceBoardYaw } from '../../utils/diceBoardGestures.mjs';
 import { ludoParkedWeaponLength } from '../../utils/ludoParkedWeaponScale.js';
-import { resolveLudoFirearmCameraPose, applyLudoCinematicPose, resolveLudoDiceCameraTarget, LUDO_CAMERA_PRESENTATION, resolveLudoBroadcastDuration } from '../../utils/ludoCameraPresentation';
+import { resolveLudoVolleyCameraPose, LUDO_IMPACT_PROGRESS, applyLudoCinematicPose, resolveLudoDiceCameraTarget, LUDO_CAMERA_PRESENTATION, resolveLudoBroadcastDuration } from '../../utils/ludoCameraPresentation';
 import { applyLudoSeatedHumanPose as applySeatedHumanPose, alignLudoHumanFeet as alignSeatedHumanFeetToGroundPlane } from '../../utils/ludoSeatedPose.js';
 import { applyTuriSeatedPose } from '../../games/shared/turiSeatedPose.js';
 import { TURI_CHARACTER } from '../../config/playerCharacter.js';
@@ -33,7 +34,6 @@ import {
   createCaliberProjectileFx,
   createCaliberShellCasingFx,
   createBulletAerodynamicRingsFx,
-  createCaptureMuzzleFx,
   createCaptureTargetReticleFx,
   getLudoFirearmTiming,
   getLudoFirearmBallistics,
@@ -10106,7 +10106,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
             ...seatedHumanActionRef.current,
             captureEndMs: volleyStart + durationMs
           };
-          const muzzleFx = createCaptureMuzzleFx();
+          const muzzleFx = createLudoMuzzleFx(mergedBallistics.bulletRadius, cadenceMs);
           const tracers = Array.from({ length: 10 }, () => createCaptureBulletTracerFx('#ffe39a'));
           const shells = Array.from({ length: shots }, () => createCaliberShellCasingFx(mergedBallistics));
           const { pelletsPerShot } = firearmTiming;
@@ -10135,26 +10135,12 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
           let chipDamageDone = false;
           const hideTarget = targetToken?.isObject3D ? targetToken : null;
           const singleShotFirearm = shots <= 1 || FIREARM_MARKSMAN_IDS.has(resolvedCaptureAnimationId);
-          const bulletFollowStartIndex = Math.max(0, projectileCount - (singleShotFirearm || FIREARM_SCATTER_PROJECTILE_IDS.has(resolvedCaptureAnimationId) ? pelletsPerShot : 3));
           const finalProjectileStartIndex = Math.max(0, projectileCount - pelletsPerShot);
           const aerodynamicRings = createBulletAerodynamicRingsFx();
           scene.add(aerodynamicRings);
-          let finalImpactDone = false;
           const cameraWorldUp = new THREE.Vector3(0, 1, 0);
-          const cinematicAimDir = new THREE.Vector3();
-          const cinematicSide = new THREE.Vector3();
-          const cinematicPosition = new THREE.Vector3();
-          const cinematicTarget = new THREE.Vector3();
           const recoilEuler = new THREE.Euler(0, 0, 0, 'XYZ');
           const recoilQuat = new THREE.Quaternion();
-          const setFirearmCinematicPose = (position, target, lerp = 0.34) => {
-            if (!position?.isVector3 || !target?.isVector3) return;
-            firearmCinematicCameraPoseRef.current = {
-              position: position.clone(),
-              target: target.clone(),
-              lerp
-            };
-          };
           const rackLocalStart = new THREE.Vector3();
           const handLocalReady = handWeaponAttachment?.weapon?.position?.clone?.() ?? new THREE.Vector3();
           if (handWeaponAttachment?.rightGrip && handWeaponAttachment.weapon.parent && rackWorld.isVector3) {
@@ -10238,41 +10224,20 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
                 handWeaponAttachment.muzzle.getWorldPosition(muzzleOrigin);
               }
             }
-            cinematicAimDir.copy(muzzleTarget).sub(muzzleOrigin);
-            if (cinematicAimDir.lengthSq() < 1e-7) cinematicAimDir.set(0, 0, -1);
-            cinematicAimDir.normalize();
-            cinematicSide.copy(cameraWorldUp).cross(cinematicAimDir);
-            if (cinematicSide.lengthSq() < 1e-7) cinematicSide.set(1, 0, 0);
-            cinematicSide.normalize();
-            const shoulderPose = resolveLudoFirearmCameraPose({ muzzle: muzzleOrigin, target: muzzleTarget,
-              singleShot: singleShotFirearm, elapsed, preFireLeadMs, pickupLeadMs });
-            setFirearmCinematicPose(shoulderPose.position, shoulderPose.target, shoulderPose.lerp);
-            muzzleFx.root.position.copy(muzzleOrigin);
-            muzzleFx.root.visible = elapsed >= preFireLeadMs && elapsedShooting >= 0 && elapsedShooting < shots * cadenceMs;
+            muzzleFx.update(elapsedShooting, shotIdx, weaponAnimationActive, muzzleOrigin, muzzleTarget, handWeaponAttachment);
             targetReticle.root.position.copy(muzzleTarget);
             targetReticle.root.position.y += 0.003;
-            targetReticle.root.visible = elapsed >= pickupLeadMs + reloadLeadMs && elapsedShooting >= 0 && elapsedShooting < shots * cadenceMs;
+            targetReticle.root.visible = weaponAnimationActive;
             const reticlePulse = 0.86 + Math.sin(elapsed * 0.012) * 0.16;
             targetReticle.ring.scale.setScalar(reticlePulse);
             targetReticle.horizontal.material.opacity = clamp(0.5 + reticlePulse * 0.4, 0, 1);
             targetReticle.vertical.material.opacity = clamp(0.5 + reticlePulse * 0.4, 0, 1);
-            if (elapsed >= preFireLeadMs && elapsedShooting >= 0 && elapsedShooting < shots * cadenceMs) {
-              if (shotIdx !== lastAudibleShot) {
-                lastAudibleShot = shotIdx;
-                playCaptureWeaponSourceSound(resolvedCaptureAnimationId, {
-                  volume: 0.8 * getGameVolume(),
-                  muted: !settingsRef.current.soundEnabled
-                });
-
-              }
-              const pulse = 1 - ((elapsedShooting % cadenceMs) / Math.max(1, cadenceMs));
-              muzzleFx.flash.scale.setScalar(0.76 + pulse * 1.08);
-              muzzleFx.flash.material.opacity = clamp(0.18 + pulse * 0.92, 0, 1);
-              muzzleFx.smoke.scale.setScalar(0.72 + pulse * 0.56);
-              muzzleFx.smoke.material.opacity = clamp(0.14 + pulse * 0.34, 0, 0.6);
-            } else {
-              muzzleFx.root.visible = false;
-              targetReticle.root.visible = false;
+            if (weaponAnimationActive && shotIdx !== lastAudibleShot) {
+              lastAudibleShot = shotIdx;
+              playCaptureWeaponSourceSound(resolvedCaptureAnimationId, {
+                volume: 0.8 * getGameVolume(),
+                muted: !settingsRef.current.soundEnabled
+              });
             }
             tracers.forEach((entry, idx) => {
               const active = weaponAnimationActive && (FIREARM_SCATTER_PROJECTILE_IDS.has(resolvedCaptureAnimationId)
@@ -10292,8 +10257,10 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
               entry.root.position.copy(mid);
               entry.root.quaternion.setFromUnitVectors(MISSILE_FORWARD, dir);
             });
-            let leadBulletPos = null;
-            let leadBulletMesh = null;
+            // Only the slow final round gets a tracking shot. A burst of
+            // short-lived rounds would send the view back to the muzzle
+            // between consecutive shots. Use the first pellet for scatter.
+            let finalRound = null;
             bullets.forEach((bulletMesh, idx) => {
               const spawnAt = Number(bulletMesh.userData?.spawnAt ?? 0);
               const life = elapsed - spawnAt;
@@ -10343,48 +10310,43 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
                   profileScale: 0.38
                 });
               }
-              if (isFinalProjectile && !finalImpactDone && shotProgress >= 0.985) {
-                finalImpactDone = true;
-              }
               if (shotProgress >= 0.995) {
                 bulletMesh.userData.completed = true;
                 bulletMesh.visible = false;
               }
-              if (
-                !leadBulletPos &&
-                idx >= bulletFollowStartIndex &&
-                shotProgress > FIREARM_BROADCAST_PROFILE.bulletFollowStart &&
-                shotProgress < FIREARM_BROADCAST_PROFILE.bulletFollowEnd
-              ) {
-                leadBulletPos = bulletPos.clone();
-                leadBulletMesh = bulletMesh;
+              if (idx === finalProjectileStartIndex) {
+                finalRound = {
+                  muzzle: bulletMesh.userData.launchOrigin,
+                  target: bulletMesh.userData.launchTarget,
+                  projectile: bulletPos,
+                  progress: shotProgress
+                };
               }
             });
-            if (leadBulletPos?.isVector3) {
-              const bulletDir = muzzleTarget.clone().sub(muzzleOrigin);
+            // Keep the impact frame through the rest of the animation,
+            // even if the paced render loop skips the tick that broke the piece.
+            if (!shatterDone) {
+              firearmCinematicCameraPoseRef.current = resolveLudoVolleyCameraPose({
+                muzzle: muzzleOrigin, target: muzzleTarget, singleShot: singleShotFirearm,
+                elapsed, preFireLeadMs, pickupLeadMs
+              }, finalRound, FIREARM_BROADCAST_PROFILE.bulletFollowStart);
+            }
+            const finalImpactDone = finalRound?.progress >= LUDO_IMPACT_PROGRESS;
+            aerodynamicRings.visible = !!finalRound && !finalImpactDone &&
+              finalRound.progress > FIREARM_BROADCAST_PROFILE.bulletFollowStart &&
+              finalRound.progress < FIREARM_BROADCAST_PROFILE.bulletFollowEnd;
+            if (aerodynamicRings.visible) {
+              const bulletDir = finalRound.target.clone().sub(finalRound.muzzle);
               if (bulletDir.lengthSq() < 1e-7) bulletDir.set(0, 0, -1);
               bulletDir.normalize();
-              cinematicSide.copy(cameraWorldUp).cross(bulletDir);
-              if (cinematicSide.lengthSq() < 1e-7) cinematicSide.set(1, 0, 0);
-              cinematicSide.normalize();
-              const projectilePose = resolveLudoFirearmCameraPose({ muzzle: muzzleOrigin, target: muzzleTarget,
-                singleShot: singleShotFirearm, phase: 'projectile', projectile: leadBulletPos });
-              setFirearmCinematicPose(projectilePose.position, projectilePose.target, projectilePose.lerp);
-              if (leadBulletMesh && Number(leadBulletMesh.userData?.shotIndex ?? -1) >= shots - 1) {
-                aerodynamicRings.visible = true;
-                aerodynamicRings.position.copy(leadBulletPos);
-                aerodynamicRings.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), bulletDir);
-                const ringPulse = 0.82 + Math.sin(elapsed * 0.028) * 0.18;
-                aerodynamicRings.userData.rings?.forEach((ring, ringIdx) => {
-                  ring.rotation.z += 0.08 + ringIdx * 0.018;
-                  ring.scale.setScalar(ringPulse + ringIdx * 0.08);
-                  ring.material.opacity = clamp((0.34 - ringIdx * 0.055) * (1 - Math.max(0, (elapsedShooting - shots * cadenceMs) / 420)), 0, 0.42);
-                });
-              } else {
-                aerodynamicRings.visible = false;
-              }
-            } else {
-              aerodynamicRings.visible = false;
+              aerodynamicRings.position.copy(finalRound.projectile);
+              aerodynamicRings.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), bulletDir);
+              const ringPulse = 0.82 + Math.sin(elapsed * 0.028) * 0.18;
+              aerodynamicRings.userData.rings?.forEach((ring, ringIdx) => {
+                ring.rotation.z += 0.08 + ringIdx * 0.018;
+                ring.scale.setScalar(ringPulse + ringIdx * 0.08);
+                ring.material.opacity = clamp((0.34 - ringIdx * 0.055) * (1 - Math.max(0, (elapsedShooting - shots * cadenceMs) / 420)), 0, 0.42);
+              });
             }
             shells.forEach((shell, idx) => {
               const shellState = shellStates[idx];
@@ -10415,7 +10377,6 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
                 playFirearmShellSound();
               } else shell.rotation.set(seconds * 12, seconds * 8, seconds * 10);
             });
-            const impactPhase = clamp((elapsedShooting - shots * cadenceMs * 0.72) / Math.max(140, shots * cadenceMs * 0.28), 0, 1);
             if (!shatterDone && (finalImpactDone || elapsed >= durationMs - 60)) {
               shatterDone = true;
               playGlassShatterSound();
@@ -10429,14 +10390,6 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
                 weaponId: resolvedCaptureAnimationId,
                 tableSurfaceY
               });
-              const impactDir = muzzleTarget.clone().sub(muzzleOrigin);
-              if (impactDir.lengthSq() < 1e-7) impactDir.set(0, 0, -1);
-              impactDir.normalize();
-              cinematicSide.copy(cameraWorldUp).cross(impactDir);
-              if (cinematicSide.lengthSq() < 1e-7) cinematicSide.set(1, 0, 0);
-              cinematicSide.normalize();
-              const impactPose = resolveLudoFirearmCameraPose({ muzzle: muzzleOrigin, target: muzzleTarget, phase: 'impact' });
-              setFirearmCinematicPose(impactPose.position, impactPose.target, impactPose.lerp);
             }
             if (elapsed < durationMs) {
               requestAnimationFrame(tickFirearm);
@@ -10446,6 +10399,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
             [muzzleFx.root, targetReticle.root, aerodynamicRings, ...tracers.map((entry) => entry.root), ...shells, ...bullets].forEach((obj) => {
               obj?.parent?.remove?.(obj);
             });
+            muzzleFx.dispose();
             [...bullets, ...shells].forEach((object) => object?.userData?.dispose?.());
             handWeaponAttachment?.release?.();
             if (attackerEntry?.propMotion === firearmOwner) attackerEntry.propMotion = null;

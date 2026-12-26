@@ -77,7 +77,7 @@ export function applyStreetWeathering(material:T.MeshStandardMaterial,amount:num
     ${scan?'uniform sampler2D pathAsphaltMap; uniform sampler2D pathAsphaltNormal; uniform sampler2D pathAsphaltRough; uniform float pathAsphaltReady;':''}
     ${treeRim?'varying vec2 vTreeBrickUv;':''}
     ${reviewStreetFinish?DURRES_RETAIL_SURFACE_WEIGHT_GLSL:''}
-    ${pavement?'varying vec3 vPaving; vec2 jointTilt=vec2(0.);'+PAVEMENT_FINISH_GLSL:'varying float vStreetBands;'+ASPHALT_WEAR_GLSL}
+    ${pavement?'varying vec3 vPaving; vec2 jointTilt=vec2(0.); float stoneEdge=0.;'+PAVEMENT_FINISH_GLSL:'varying float vStreetBands;'+ASPHALT_WEAR_GLSL}
     varying vec2 vCorridorMaterial;
     vec2 stoneBond(vec2 metres,vec2 metresAA,vec2 tile,float stagger){
     ${treeRim?`
@@ -96,15 +96,9 @@ export function applyStreetWeathering(material:T.MeshStandardMaterial,amount:num
      float variation=vCorridorMaterial.x>.5&&vCorridorMaterial.x<18.5
       ? fract(dot(floor(uv),vec2(.2187,.3413))) : fract(19.19*dot(cell,cell.yx+.33));
      float fade=1.0-smoothstep(.09,.3,max(aa.x,aa.y));
-     ${pavement?`// Use one metric joint profile for the slab colour and its two
-     // opposing bevels. Other finishes have separate joints or no tiles.
-     if(vCorridorMaterial.x<16.5){
-      vec2 gap=(fract(uv+.5)-.5)*tile;
-      vec2 width=clamp(metresAA,vec2(.001),vec2(.03));
-      vec2 shoulder=1.-smoothstep(vec2(.002),vec2(.006)+width,abs(abs(gap)-.009));
-      line=1.-smoothstep(vec2(.002),vec2(.006)+width,abs(gap));
-      float bevelFade=1.-smoothstep(.003,.019,max(width.x,width.y));
-      jointTilt=-sign(gap)*shoulder*.23*bevelFade;
+     ${pavement?`if(vCorridorMaterial.x<16.5||(vCorridorMaterial.x>26.5&&vCorridorMaterial.x<28.5)){
+      line=tiranaStoneJoint(uv,tile,metresAA,jointTilt);
+      stoneEdge=max(line.x,line.y)+length(jointTilt);
      }`:''}
      return vec2(max(line.x,line.y),variation-.5)*fade;`}
     }
@@ -155,12 +149,13 @@ export function applyStreetWeathering(material:T.MeshStandardMaterial,amount:num
       float along=vPaving.x/.96;
       float cut=abs(fract(along+.5)-.5)*.96;
       float spread=clamp(fwidth(vPaving.x),.001,.16);
-      float joint=1.-smoothstep(.004,.015+spread,cut);
-      float rim=1.-smoothstep(.006,.023+spread,abs(cut-.019));
+      vec2 seam=tiranaCurbJoint(cut,spread);
+      jointTilt.x=.39*sign(fract(along)-.5)*seam.y;
+      stoneEdge=seam.x+seam.y;
       float fade=1.-smoothstep(.023,.11,spread);
       float wash=smoothstep(.032,.16,vPaving.y);
       float hue=fract(floor(along)*.38197)-.5;
-      return vec3(1.42,1.43,1.41)*(1.-.42*wash+fade*(.23*hue-.52*joint+.16*rim));
+      return vec3(1.42,1.43,1.41)*((1.-.56*wash)*(1.+fade*.23*hue-.59*seam.x+.09*seam.y));
      }
      if(style>25.5){
       // Surface selection is per clipped side. Asphalt paths and verge
@@ -374,16 +369,18 @@ export function applyStreetWeathering(material:T.MeshStandardMaterial,amount:num
     float orientation=sign(dot(vec2(dFdx(tilePoint.y),dFdy(tilePoint.y)),
                                vec2(dFdx(vPaving.y),dFdy(vPaving.y))));
     bool slab=surfaceId<16.5&&vPaving.z<1.5;
-    if(slab&&vCorridorMaterial.y>17.5)pavementTilt+=jointTilt*vec2(1.,orientation);
-    vec2 footprint=fwidth(tilePoint);
-    if(surfaceId>26.5&&surfaceId<28.5&&vCorridorMaterial.y>17.5){
-     // Edge bevels in the same staggered bond as the diffuse joints.
-     vec2 unit=surfaceId<27.5?vec2(.173,.128):vec2(.28,.14);
-     vec2 uv=tilePoint/unit;
-     uv.x+=.5*mod(floor(uv.y),2.);
-     vec2 edge=fract(uv)-.5;
-     float fade=1.-smoothstep(.005,.025,max(footprint.x,footprint.y));
-     pavementTilt-=sign(edge)*smoothstep(vec2(.408),vec2(.49),abs(edge))*.26*fade;
+    bool pavers=surfaceId>26.5&&surfaceId<28.5;
+    bool curb=surfaceId>30.5;
+    bool attached=vPaving.z>.5&&vPaving.z<1.5;
+    if((curb&&!curbFace)||((slab||pavers)&&(!attached||vCorridorMaterial.y>17.5)))
+     pavementTilt+=jointTilt*vec2(1.,orientation);
+    vec2 delta=fwidth(vPaving.xy);
+    float stonePolish=0.;
+    if(slab||pavers||curb){
+     // Preserve the real curb face height. The road-plane projection
+     // collapses its vertical coordinate and would smear grain down it.
+     float edge=attached&&vCorridorMaterial.y<17.5?abs(pavementTilt.x)*2.:stoneEdge;
+     tone*=tiranaStoneFinish(vPaving.xy,max(delta.x,delta.y),edge,stonePolish);
     }
     #ifdef USE_MAP
       // Suppress the square grid baked into the original slab texture
@@ -469,7 +466,8 @@ export function applyStreetWeathering(material:T.MeshStandardMaterial,amount:num
      }`:''}
     #endif`).replace('#include <roughnessmap_fragment>',`${T.ShaderChunk.roughnessmap_fragment.replaceAll('vRoughnessMapUv','(curbFace?curbSampleUv:vRoughnessMapUv)')}
     if(untiled)roughnessFactor=roughness;
-    else if(slab)roughnessFactor=mix(roughnessFactor,roughness,.76);
+    else if(slab||pavers||curb)
+     roughnessFactor=mix(roughnessFactor,roughness,.76)*(1.-.24*stonePolish);
     ${scan?`
     if(asphaltPathWeight>0.){
      float scannedR=textureGrad(pathAsphaltRough,asphaltPathUv,asphaltPathDx*asphaltPathFlip,asphaltPathDy*asphaltPathFlip).g;

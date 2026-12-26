@@ -81,6 +81,8 @@ import { selectBilliardsAiPlans, createBilliardsPlanCache } from '../../../../li
 import { findBilliardsAiEscape } from './shared/billiardsAiEscape.js';
 import { selectSnookerAiPlans, snookerAiMatchesTarget } from './snookerRoyalAi.js';
 import { restorePendingBilliardsLayout } from './shared/billiardsPresentationState.js';
+import { createBilliardCueShadow } from './shared/billiardCueShadow.js';
+import { createPoolRoyalCue } from './shared/createPoolRoyalCue.ts';
 import { createCueRackDisplay } from '../../utils/createCueRackDisplay.js';
 import { socket } from '../../utils/socket.js';
 import {
@@ -19579,210 +19581,35 @@ const shotPowerRef = useRef(0);
 
       // Cue stick behind cueball
       const cueStick = new THREE.Group();
-      const cueBody = new THREE.Group();
-      cueStick.add(cueBody);
-      cueStick.userData.body = cueBody;
-      cueStick.userData.isCueStick = true;
-      cueBodyRef.current = cueBody;
-      const cueTipLocal = new THREE.Vector3(0, 0, -cueLen / 2);
-      const cueButtLocal = new THREE.Vector3(0, 0, cueLen / 2);
       const paletteLength = CUE_FINISH_PALETTE.length || CUE_FINISH_OPTIONS.length || 1;
       const initialIndexRaw = cueStyleIndexRef.current ?? cueStyleIndex ?? 0;
       const initialIndex =
         ((initialIndexRaw % paletteLength) + paletteLength) % paletteLength;
-      const shaftMaterial = new THREE.MeshPhysicalMaterial({
-        color: 0xffffff,
-        map: null,
-        normalMap: null,
-        roughnessMap: null,
-        bumpScale: 0.02 * SCALE,
-        roughness: 0.4,
-        metalness: 0.0,
-        clearcoat: 0.48,
-        clearcoatRoughness: 0.3
+      const originalCue = createPoolRoyalCue({
+        ballRadius: BALL_R, length: cueLen, tipRadius: CUE_TIP_RADIUS,
+        frontSectionRatio: CUE_FRONT_SECTION_RATIO, styleIndex: initialIndex,
+        color: getCueColorFromIndex(initialIndex), snooker: true
       });
-      shaftMaterial.userData = shaftMaterial.userData || {};
-      shaftMaterial.userData.isCueWood = true;
-      shaftMaterial.userData.cueOptionIndex = initialIndex;
-      shaftMaterial.userData.cueOptionColor = getCueColorFromIndex(initialIndex);
-      cueMaterialsRef.current.shaft = shaftMaterial;
-      cueMaterialsRef.current.buttMaterial = null;
-      cueMaterialsRef.current.buttRingMaterial = null;
-      cueMaterialsRef.current.buttCapMaterial = null;
-      cueMaterialsRef.current.styleIndex = initialIndex;
-      const frontLength = THREE.MathUtils.clamp(
-        cueLen * CUE_FRONT_SECTION_RATIO,
-        cueLen * 0.1,
-        cueLen * 0.5
-      );
-      const rearLength = Math.max(cueLen - frontLength, 1e-4);
-      const rearStart = -rearLength / 2 + frontLength / 2;
-      const buttLength = Math.min(rearLength * 0.45, rearLength);
-      const rearShaftLength = Math.max(rearLength - buttLength, 0);
-      const tipShaftRadius = 0.008 * SCALE;
-      const buttShaftRadius = 0.025 * SCALE;
-      const joinRadius = THREE.MathUtils.lerp(
-        tipShaftRadius,
-        buttShaftRadius,
-        THREE.MathUtils.clamp(frontLength / Math.max(cueLen, 1e-4), 0, 1)
-      );
-
-      if (rearShaftLength > 1e-4) {
-        const rearShaft = new THREE.Mesh(
-          new THREE.CylinderGeometry(joinRadius, buttShaftRadius, rearShaftLength, 32),
-          shaftMaterial
-        );
-        rearShaft.rotation.x = -Math.PI / 2;
-        rearShaft.position.z = rearStart + rearShaftLength / 2;
-        cueBody.add(rearShaft);
-      }
-
-      // group for tip & front shaft so the whole thin end moves for spin
-      const tipGroup = new THREE.Group();
-      tipGroup.position.z = -cueLen / 2;
-      cueBody.add(tipGroup);
-      tipGroupRef.current = tipGroup;
-
-      if (frontLength > 1e-4) {
-        const frontShaft = new THREE.Mesh(
-          new THREE.CylinderGeometry(tipShaftRadius, joinRadius, frontLength, 32),
-          shaftMaterial
-        );
-        frontShaft.rotation.x = -Math.PI / 2;
-        frontShaft.position.z = frontLength / 2;
-        tipGroup.add(frontShaft);
-      }
-
-      // subtle leather-like texture for the tip
-      const tipCanvas = document.createElement('canvas');
-      tipCanvas.width = tipCanvas.height = 64;
-      const tipCtx = tipCanvas.getContext('2d');
-      tipCtx.fillStyle = '#1b3f75';
-      tipCtx.fillRect(0, 0, 64, 64);
-      tipCtx.strokeStyle = 'rgba(255,255,255,0.08)';
-      tipCtx.lineWidth = 2;
-      for (let i = 0; i < 64; i += 8) {
-        tipCtx.beginPath();
-        tipCtx.moveTo(i, 0);
-        tipCtx.lineTo(i, 64);
-        tipCtx.stroke();
-      }
-      tipCtx.globalAlpha = 0.2;
-      tipCtx.fillStyle = 'rgba(12, 24, 60, 0.65)';
-      for (let i = 0; i < 80; i++) {
-        const x = Math.random() * 64;
-        const y = Math.random() * 64;
-        const w = 6 + Math.random() * 10;
-        const h = 2 + Math.random() * 4;
-        tipCtx.beginPath();
-        tipCtx.ellipse(x, y, w, h, Math.random() * Math.PI, 0, Math.PI * 2);
-        tipCtx.fill();
-      }
-      tipCtx.globalAlpha = 1;
-      const tipTex = new THREE.CanvasTexture(tipCanvas);
-
-      const connectorHeight = 0.015 * SCALE;
-      const tipRadius = CUE_TIP_RADIUS;
-      const tipLen = 0.015 * SCALE * 1.5;
-      // The cue transform must track the leather cap surface, not the shaft
-      // endpoint; otherwise the visible tip stops short of the cue ball.
-      cueTipLocal.set(0, 0, -cueLen / 2 - connectorHeight - tipLen);
-      const tipMaterial = new THREE.MeshStandardMaterial({
-        color: 0x1f3f73,
-        roughness: 1,
-        metalness: 0,
-        map: tipTex
-      });
-      const tip = new THREE.Group();
-      const tipBodyLength = Math.max(0, tipLen - tipRadius);
-      if (tipBodyLength > 0) {
-        const tipBody = new THREE.Mesh(
-          new THREE.CylinderGeometry(tipRadius, tipRadius, tipBodyLength, 20),
-          tipMaterial
-        );
-        tipBody.rotation.x = -Math.PI / 2;
-        tipBody.position.z = -(tipBodyLength / 2);
-        tip.add(tipBody);
-      }
-      const tipCapGeometry = new THREE.SphereGeometry(tipRadius, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2);
-      tipCapGeometry.rotateX(Math.PI / 2);
-      const tipCap = new THREE.Mesh(tipCapGeometry, tipMaterial);
-      tipCap.position.z = -tipBodyLength;
-      tip.add(tipCap);
-      tip.position.z = -connectorHeight;
-      tipGroup.add(tip);
-
-      const connector = new THREE.Mesh(
-        new THREE.CylinderGeometry(
-          tipRadius,
-          0.008 * SCALE,
-          connectorHeight,
-          32
-        ),
-        new THREE.MeshPhysicalMaterial({
-          color: 0xcd7f32,
-          metalness: 0.8,
-          roughness: 0.5
-        })
-      );
-      connector.rotation.x = -Math.PI / 2;
-      connector.position.z = -connectorHeight / 2;
-      tipGroup.add(connector);
-
-      const buttMaterial = shaftMaterial;
-      cueMaterialsRef.current.buttMaterial = buttMaterial;
-      if (buttLength > 1e-4) {
-        const butt = new THREE.Mesh(
-          new THREE.CylinderGeometry(buttShaftRadius, buttShaftRadius, buttLength, 48),
-          buttMaterial
-        );
-        butt.rotation.x = -Math.PI / 2;
-        butt.position.z = rearStart + rearShaftLength + buttLength / 2;
-        cueBody.add(butt);
-      }
-
-      const stripeLength = rearLength * 0.42;
-      const stripeCenter = frontLength / 2 + rearLength * 0.32;
-
-      const buttCap = new THREE.Mesh(
-        new THREE.SphereGeometry(0.03 * SCALE, 32, 16),
-        buttMaterial
-      );
-      buttCap.position.z = cueLen / 2;
-      cueBody.add(buttCap);
-      cueMaterialsRef.current.buttCapMaterial = buttCap.material;
-
-      const stripeOverlay = new THREE.Mesh(
-        new THREE.CylinderGeometry(
-          buttShaftRadius * 1.001,
-          buttShaftRadius * 1.001,
-          stripeLength,
-          64,
-          1,
-          true
-        ),
-        new THREE.MeshPhysicalMaterial({
-          transparent: true,
-          roughness: 0.32,
-          metalness: 0.1,
-          clearcoat: 0.12,
-          depthWrite: false,
-          side: THREE.DoubleSide,
-          polygonOffset: true,
-          polygonOffsetFactor: -0.5,
-          polygonOffsetUnits: -0.5
-        })
-      );
-      stripeOverlay.rotation.x = -Math.PI / 2;
-      stripeOverlay.position.z = stripeCenter;
-      stripeOverlay.userData.isCueStripe = true;
-      cueMaterialsRef.current.stripe = stripeOverlay.material;
-      cueBody.add(stripeOverlay);
-
+      const { body: cueBody, tipLocal: cueTipLocal, buttLocal: cueButtLocal } = originalCue;
+      cueStick.add(cueBody);
+      cueStick.userData.body = cueBody;
+      cueStick.userData.isCueStick = true;
+      cueBodyRef.current = cueBody;
+      tipGroupRef.current = originalCue.tipGroup;
+      cueMaterialsRef.current = {
+        shaft: originalCue.shaftMaterial, buttMaterial: originalCue.buttMaterial,
+        buttRingMaterial: null, buttCapMaterial: originalCue.buttCapMaterial,
+        stripe: originalCue.stripeMaterial, styleIndex: initialIndex
+      };
       cueStick.position.set(cue.pos.x, CUE_Y, cue.pos.y + 1.2 * SCALE);
       // thin side already faces the cue ball so no extra rotation
       cueStick.visible = false;
       table.add(cueStick);
+      const { shadow: cueShadow, sync: syncCueShadow } = createBilliardCueShadow(
+        cueStick, cueTipLocal, cueButtLocal, BALL_R, BALL_SHADOW_Y, PLAY_W, PLAY_H
+      );
+      table.add(cueShadow);
+      cueStick.userData.shadow = cueShadow;
       // Like Pool Royale, this camera exists only at the final live render.
       // It never owns the saved orbit, shot/replay state or cue presentation.
       const aiSpectatorButt = new THREE.Vector3();
@@ -19814,13 +19641,22 @@ const shotPowerRef = useRef(0);
         aiSpectatorCamera.updateMatrixWorld(true);
         return aiSpectatorCamera;
       };
+      // Match the shared wooden cue's taper for rest clearance. The tip
+      // projects beyond the shaft by the distance to the leather crown.
+      const frontLength = THREE.MathUtils.clamp(
+        cueLen * CUE_FRONT_SECTION_RATIO, cueLen * 0.1, cueLen * 0.5
+      );
+      const rearShaftLength = (cueLen - frontLength) * 0.55;
+      const tipShaftRadius = 0.008 * SCALE;
+      const buttShaftRadius = 0.025 * SCALE;
+      const joinRadius = THREE.MathUtils.lerp(tipShaftRadius, buttShaftRadius, frontLength / cueLen);
       // Independent visual sibling in the table's exact local coordinates.
       // No accessory meshes participate in ray/shot clearance or ball physics.
       const cueReach = createSnookerReachPresentation({
         table, cueStick, cueTipLocal, cueButtLocal,
         unitScale: OBJECT_MM_TO_UNITS * 1000,
         dimensions: {
-          cueBodyLength: cueLen, tipLead: connectorHeight + tipLen,
+          cueBodyLength: cueLen, tipLead: originalCue.tipGroup.position.z - cueTipLocal.z,
           tipRadius: CUE_TIP_RADIUS, tipShaftRadius, joinRadius, buttShaftRadius,
           buttCapRadius: .03 * SCALE, frontLength, rearShaftLength
         }
@@ -23824,6 +23660,7 @@ const shotPowerRef = useRef(0);
               replayFrameCameraRef.current = null;
             }
             const frameCamera = updateCamera();
+            syncCueShadow();
             cueReach.hide(); // replay does not record accessory state yet
             ballRenderLod.render(renderer, scene, frameCamera ?? camera, balls);
             aiSpectatorWasRendered = false;
@@ -25278,6 +25115,7 @@ const shotPowerRef = useRef(0);
           // spectator image must hand back immediately when the local turn or
           // any explicitly chosen/existing camera takes ownership.
           if (snookerRailFrameDue(liveFrames.take(now, frameTiming?.targetMs) !== null,aiSpectatorWasRendered,spectatorAllowed())) {
+            syncCueShadow();
             syncCueReach(baseRenderCamera);
             const renderCamera=(spectatorAllowed()?resolveAiSpectatorCamera(baseRenderCamera):null)??baseRenderCamera;
             ballRenderLod.render(renderer, scene, renderCamera, balls);

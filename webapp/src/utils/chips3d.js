@@ -53,10 +53,11 @@ export function sampleContactChip(chip, now, height) {
   return now >= startedAt + settle;
 }
 
-export function createChipFactory(renderer, { cardWidth }) {
+export function createChipFactory(renderer, { cardWidth, style }) {
   const radius = cardWidth * 0.18;
   const height = cardWidth * 0.04;
-  const geometry = new THREE.CylinderGeometry(radius, radius, height, 64, 1, false);
+  const geometry = style ? style.createGeometry(radius, height)
+    : new THREE.CylinderGeometry(radius, radius, height, 64, 1, false);
   const cache = new Map();
   const movingChips = [];
   const tmpVector = new THREE.Vector3();
@@ -65,6 +66,11 @@ export function createChipFactory(renderer, { cardWidth }) {
   function getMaterials(denom) {
     const key = denom.value;
     if (cache.has(key)) return cache.get(key);
+    if (style) {
+      const material = style.createMaterial(denom, renderer);
+      cache.set(key, { materials: [material], texture: material.map });
+      return cache.get(key);
+    }
     const topTexture = makeChipTexture(denom.color, denom.value, renderer);
     const topMaterial = new THREE.MeshPhysicalMaterial({
       map: topTexture,

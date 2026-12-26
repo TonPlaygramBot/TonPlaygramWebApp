@@ -1,3 +1,4 @@
+import {fitBrakeLamps, type StopSignal} from './KartBrakeLamps';
 import { makeCupTrack } from './tiranaCupTracks.mjs';
 import { CUP_STAGES, CUP_GRID, CUP_NAMES, cupGrid, type Round } from './tiranaCup.mjs';
 import type {LineCue,LineMode} from './drivingLine.mjs';
@@ -259,6 +260,7 @@ interface KartRig {
   driver?: KartDriver | TuriKartDriver;
   aero?: T.Object3D;
   lights: T.MeshStandardMaterial[];
+  stopSignal?:StopSignal;
   exhaust?: KartExhaust;
   inverseBodyScale: number;
   bodyPosition: T.Vector3;
@@ -699,6 +701,9 @@ export class KartRenderer {
         platform.add(post);
       }
     }
+    if(source?.userData.vehicleFit && KART_ASSETS[kartId]){
+      rig.stopSignal=fitBrakeLamps(rig.body,kartId,source.userData.vehicleFit,rig.lights);
+    }
     if(KART_ASSETS[kartId]) isolateKartWheelContacts(platform,rig.body,rig.wheels,rig.front);
     rig.axles=previous?.axles ?? fittedAxles(rig.wheels);
     // LOD transforms and asset fit are fixed after cloning.
@@ -963,7 +968,8 @@ export class KartRenderer {
     this.itemEffects = new RaceItemEffects(group=>new LudoImpactVisuals(group,3));this.world.add(this.itemEffects.group);
     this.effects = new RaceEffects(this.camera,this.reducedMotion);
     this.world.add(this.effects.group);
-    this.contacts = new KartGround();
+    this.contacts = new KartGround(nightLighting?'night':this.wetRoad?'rain':'dry');
+    if(this.contacts.brakeSpill)this.world.add(this.contacts.brakeSpill);
     this.world.add(this.contacts.shade,this.contacts.rubber);
     if(lampSites.length){
     const posts = new T.InstancedMesh(
@@ -1959,7 +1965,7 @@ export class KartRenderer {
           now,visualRacers
         );
         const rig=this.rigs.get(v);
-        if(rig)this.contacts?.add(r,v,rig.axles,rig.motion,tracing,this.quality==='performance',traceEnabled&&!rejoined);
+        if(rig)this.contacts?.add(r,v,rig.axles,rig.motion,tracing,this.quality==='performance',traceEnabled&&!rejoined,rig.stopSignal);
       }
       this.contacts?.end();
       const me = visualRacers.find((r) => r.id === this.me);

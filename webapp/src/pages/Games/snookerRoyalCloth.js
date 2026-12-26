@@ -18,6 +18,73 @@ const UV_PER_METRE = 8.11358 / 2.03993;
 // The same chart wraps the rubber nose, underside and the curved pocket jaws.
 const CUSHION_ATLAS_PER_METRE = 0.6242 / 1.4552;
 
+// The nose overhangs the cloth. Bake its contact shadow just behind the
+// measured outline, leaving the six pocket openings clear. A single 128 KiB
+// channel covers the slate and survives colour changes and weave refinement.
+function addCushionShade(mesh, material, mapping) {
+  const { field, cushionHeight, segments, pockets, centerX, centerZ, scale } = mapping;
+  const width = 256, height = 512;
+  const texels = width / (field.maxX - field.minX + 4 * cushionHeight);
+  const data = new Uint8Array(width * height).fill(255);
+  function shade(start, end, radius, strength) {
+    const ax = start.x * texels + width / 2 - 0.5;
+    const ay = start.y * texels + height / 2 - 0.5;
+    const bx = end.x * texels + width / 2 - 0.5;
+    const by = end.y * texels + height / 2 - 0.5;
+    const dx = bx - ax, dy = by - ay;
+    const lengthSq = dx * dx + dy * dy;
+    if (!lengthSq) return;
+    // Visit only the strip around this edge. Take the nearest shadow at
+    // curved joins so the number of jaw facets never produces dark dots.
+    const r = radius * texels;
+    const left = Math.max(0, Math.ceil(Math.min(ax, bx) - r));
+    const right = Math.min(width - 1, Math.floor(Math.max(ax, bx) + r));
+    const top = Math.max(0, Math.ceil(Math.min(ay, by) - r));
+    const bottom = Math.min(height - 1, Math.floor(Math.max(ay, by) + r));
+    for (let y = top; y <= bottom; y++) {
+      for (let x = left; x <= right; x++) {
+        const t = THREE.MathUtils.clamp(((x - ax) * dx + (y - ay) * dy) / lengthSq, 0, 1);
+        const u = x - ax - dx * t, v = y - ay - dy * t;
+        const weight = Math.max(0, 1 - (u * u + v * v) / (r * r));
+        const index = y * width + x;
+        data[index] = Math.min(data[index], Math.round(255 * (1 - strength * weight ** 3)));
+      }
+    }
+  }
+  for (const { start, end, normal } of segments) {
+    const inset = -0.48 * cushionHeight;
+    shade(start.clone().addScaledVector(normal, inset), end.clone().addScaledVector(normal, inset),
+      1.95 * cushionHeight, 0.82);
+  }
+  for (const { lip } of pockets) {
+    for (let i = 1; i < lip.length; i++) shade(lip[i - 1], lip[i], 0.86 * cushionHeight, 0.36);
+  }
+
+  const { position } = mesh.geometry.attributes;
+  const uv = new THREE.BufferAttribute(new Float32Array(position.count * 2), 2);
+  const point = new THREE.Vector3();
+  for (let i = 0; i < position.count; i++) {
+    point.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld);
+    uv.setXY(i, 0.5 + (centerX - point.x) * scale * texels / width,
+      0.5 + (centerZ - point.z) * scale * texels / height);
+  }
+  mesh.geometry.setAttribute('uv2', uv);
+  const mask = new THREE.DataTexture(data, width, height, THREE.RedFormat);
+  mask.channel = 2;
+  mask.minFilter = mask.magFilter = THREE.LinearFilter;
+  mask.needsUpdate = true;
+  material.aoMap = mask;
+  // The overhead lamps are directional. Reuse Three's AO sample for their
+  // occluded light too, without shadow maps or another transparent pass.
+  material.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <aomap_fragment>', `
+      #include <aomap_fragment>
+      reflectedLight.directDiffuse *= ambientOcclusion;
+      reflectedLight.directSpecular *= ambientOcclusion;
+    `);
+  };
+}
+
 function addWeaveUV(mesh, mapping, target) {
   // The weave pitch is in pixels. Tile smaller mobile maps more often to
   // retain the same thread size as the standard 2K Pool surface.
@@ -119,6 +186,7 @@ export function bindSnookerCloth(model, mapping, clothMat, cushionMat, quality, 
   for (const [name, material] of [['Object_107', clothMat], ['Object_82', cushionMat]]) {
     const mesh = model.getObjectByName(name);
     addWeaveUV(mesh, mapping, target);
+    if (material === clothMat) addCushionShade(mesh, material, mapping);
     replaced.add(mesh.material);
     material.name = mesh.material.name;
     material.side = THREE.DoubleSide;

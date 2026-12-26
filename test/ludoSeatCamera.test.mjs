@@ -13,9 +13,12 @@ import {
   Plane
 } from '../webapp/node_modules/three/build/three.module.js';
 import { createLudoSeatCamera } from '../webapp/src/utils/ludoSeatCamera.ts';
+import { LUDO_WEAPON_DIRECTOR_BRIDGE } from '../webapp/src/config/ludoWeaponDirectorBridge.js';
 import {
   applyLudoCinematicPose,
-  resolveLudoFirearmCameraPose
+  resolveLudoFirearmCameraPose,
+  resolveLudoVolleyCameraPose,
+  LUDO_IMPACT_PROGRESS
 } from '../webapp/src/utils/ludoCameraPresentation.ts';
 
 const radius = (15 * 0.075 * 3.22 * 0.72 * 0.374) / 2;
@@ -161,7 +164,7 @@ test('manual look cancels the current shot, and reduced motion skips new ones', 
   const { camera, seat, draw, target } = setup();
   draw();
   assert.ok(seat.shot(true, false, false));
-  seat.interrupt();
+  seat.takeControl();
   assert.equal(seat.shot(true, false, false), false);
   assert.equal(camera.near, 0.1);
   draw(null, 1 / 60, false, { yaw: 0.18, pitch: 0.04, active: true });
@@ -172,6 +175,107 @@ test('manual look cancels the current shot, and reduced motion skips new ones', 
   assert.equal(target.x, 0);
   assert.equal(seat.shot(true, false, false), true);
 });
+
+test('the capture loop ignores earlier shots and keeps the impact when a render frame is missed', () => {
+  const src = readFileSync(new URL('../webapp/src/pages/Games/LudoBattleRoyal.jsx', import.meta.url), 'utf8');
+  const start = src.indexOf('let finalRound = null;');
+  const end = src.indexOf('shells.forEach((shell, idx)', start);
+  assert.ok(start > 0 && end > start);
+  const bullets = [0, 120, 240].map((spawnAt) => {
+    const mesh = new Group();
+    mesh.userData.spawnAt = spawnAt;
+    return mesh;
+  });
+  const muzzleOrigin = new Vector3(-0.1, 0.25, -0.57);
+  const muzzleTarget = new Vector3(0, 0.12, 0.2);
+  const pose = {};
+  const step = vm.runInNewContext(
+    '(elapsed, shatterDone = false) => {' + src.slice(start, end) + 'return finalImpactDone; }',
+    {
+      THREE: { Vector3 }, bullets, muzzleOrigin, muzzleTarget,
+      firearmCinematicCameraPoseRef: pose, resolveLudoVolleyCameraPose, LUDO_IMPACT_PROGRESS,
+      FIREARM_BROADCAST_PROFILE: LUDO_WEAPON_DIRECTOR_BRIDGE.firearmBroadcastProfile,
+      FIREARM_SCATTER_PROJECTILE_IDS: new Set(), FIREARM_FINAL_BULLET_SPIN_RATE: 0.02,
+      resolvedCaptureAnimationId: 'ak47VolleyAttack', finalProjectileStartIndex: 2,
+      singleShotFirearm: false, chipDamageDone: true, mergedBallistics: { bulletSpeed: 0.26 },
+      pickupLeadMs: 0, preFireLeadMs: 0, aerodynamicRings: new Group(),
+      clamp: (t, min, max) => Math.min(max, Math.max(min, t)),
+      easeInOutSine01: t => 0.5 - Math.cos(t * Math.PI) * 0.5
+    }
+  );
+  const shoulder = resolveLudoFirearmCameraPose({ muzzle: muzzleOrigin, target: muzzleTarget, elapsed: 50 });
+  for (const ms of [50, 170, 240]) {
+    assert.equal(step(ms), false);
+    assert.deepEqual(pose.current, shoulder);
+  }
+  assert.equal(step(620), false);
+  assert.equal(pose.current.lerp, 0.72);
+  const expected = resolveLudoFirearmCameraPose({ muzzle: muzzleOrigin, target: muzzleTarget, phase: 'impact' });
+  muzzleOrigin.set(-0.3, 0.1, -0.75);
+  assert.equal(step(1020), true);
+  step(1160, true);
+  assert.deepEqual(pose.current, expected);
+});
+
+for (const fps of [30, 60, 120]) {
+  test('dragging across center during a rear close-up keeps one return arc at ' + fps + ' Hz', () => {
+    const { camera, target, seat, draw } = setup();
+    draw();
+    const rest = camera.position.clone();
+    assert.ok(seat.shot(true, false, false));
+    target.set(0, 0.13, 0.2);
+    camera.position.copy(target).add(new Vector3(0.001, 0.14, -0.27));
+    camera.lookAt(target);
+    const look = { yaw: 0, pitch: 0.04, active: true };
+    seat.takeControl();
+    for (let frame = 0; frame < 0.52 * fps; frame++) {
+      const from = camera.position.clone();
+      const q = camera.quaternion.clone();
+      look.yaw = 0.19 - 0.8 * frame / fps;
+      assert.equal(seat.shot(true, false, true), false);
+      draw(null, 1 / fps, false, look);
+      if (!frame) assert.ok(from.distanceTo(camera.position) < 0.05, 'drag teleported');
+      assert.ok(q.angleTo(camera.quaternion) < 12 / fps, 'reversed the arc');
+    }
+    assert.ok(camera.position.distanceTo(rest) < 1e-8);
+    assert.ok(target.x < 0, 'lost the manual look');
+    assert.equal(seat.shot(true, false, false), false, 'replayed a canceled close-up');
+  });
+
+  test('the final round leads smoothly into a stationary impact at ' + fps + ' Hz', () => {
+    const { camera, target } = setup();
+    const muzzle = new Vector3(-0.1, 0.25, -0.57);
+    const piece = new Vector3(0.025, 0.116, 0.19);
+    const shoulder = { muzzle: muzzle.clone(), target: piece, elapsed: 1200, preFireLeadMs: 1020 };
+    const start = LUDO_WEAPON_DIRECTOR_BRIDGE.firearmBroadcastProfile.bulletFollowStart;
+    const rest = resolveLudoVolleyCameraPose(shoulder, null, start);
+    const hit = resolveLudoFirearmCameraPose({ muzzle, target: piece, phase: 'impact' });
+    camera.position.copy(rest.position);
+    target.copy(rest.target);
+    camera.lookAt(target);
+    let travel = 0;
+    for (let frame = 1; frame <= fps; frame++) {
+      const age = frame / fps;
+      const progress = 0.5 - Math.cos(Math.PI * Math.min(1, age / 0.74)) * 0.5;
+      const projectile = muzzle.clone().lerp(piece, progress);
+      if (age > 0.55) shoulder.muzzle.set(0.22, 0.1, -0.8);
+      const pose = resolveLudoVolleyCameraPose(shoulder, { muzzle, target: piece, projectile, progress }, start);
+      if (progress <= start) assert.deepEqual(pose, rest);
+      if (progress >= LUDO_IMPACT_PROGRESS) assert.deepEqual(pose, hit);
+      const from = camera.position.clone();
+      const q = camera.quaternion.clone();
+      applyLudoCinematicPose(camera.position, target, pose, 1 / fps);
+      camera.lookAt(target);
+      const step = camera.position.distanceTo(from);
+      assert.ok(step < 8 / fps, 'jumped to the projectile');
+      assert.ok(q.angleTo(camera.quaternion) < 4 / fps, 'snapped to the impact');
+      travel += step;
+    }
+    assert.ok(travel < 1.2, 'doubled back to the muzzle');
+    assert.ok(camera.position.distanceTo(hit.position) < 1e-7);
+    assert.ok(target.distanceTo(hit.target) < 1e-7);
+  });
+}
 
 test('camera integration has one render-time pose writer and cleans up the viewport observer', () => {
   const src = readFileSync(

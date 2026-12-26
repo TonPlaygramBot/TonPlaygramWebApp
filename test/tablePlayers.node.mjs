@@ -947,7 +947,7 @@ for (const kind of ['domino', 'murlan']) {
 }
 
 for (const kind of ['domino', 'murlan']) {
-  test(kind + ' · both outside grips return to the live rack after playing or passing', async t => {
+  test(kind + ' · the outside grip stays on the lifting piece, clears the throw and returns to the rack', async t => {
     const tile = kind === 'domino';
     const { controller, parent, motion } = table({
       kind, count: 2, deferLocal: true, handStyle: tile ? null : murlanSeatGrip
@@ -955,7 +955,7 @@ for (const kind of ['domino', 'murlan']) {
     const geometry = new RoundedBoxGeometry(.312, .4368, .0078, 2, .003);
     t.after(() => { controller.dispose(); geometry.dispose(); });
     const [, actor] = await controller.ready;
-    const frame = actor.root.parent, { clearance, contact } = fingerSkin(actor);
+    const frame = actor.root.parent, { clearance, contact, crossedPiece } = fingerSkin(actor);
     const pieces = count => Array.from({ length: count }, (_, i) => {
       const mesh = new T.Object3D();
       const slot = controller.slot(1, i, count, mesh.position);
@@ -993,26 +993,83 @@ for (const kind of ['domino', 'murlan']) {
     check(880, 'left', 'right');
     const play = (at, reverse) => {
       const edge = held.hand.at(reverse ? -1 : 0);
-      controller.begin(1, edge.position.clone(), vector().set(.25, .732, .1), at, 1000, 0, {
+      const move = controller.begin(1, edge.position.clone(), vector().set(.25, .732, .1), at, 1000, 0, {
         rotation: edge.quaternion, height: edge.scale.y * (tile ? 2 : .4368)
       });
       // The hosts replace/reflow the row before the first animation frame.
       held.hand = pieces(held.hand.length - 1);
       controller.prepareHand(1, held.hand.length);
+      return { move, edge };
     };
-    play(1000, tile);
-    for (const at of [1200, 1480, 1690, 1780, 1910]) check(at, tile ? 'right' : 'left');
+    const { move, edge } = play(1000, tile);
+    const throwing = tile ? 'left' : 'right';
+    const start = edge.quaternion.clone(), scale = edge.scale.y;
+    const landing = frame.quaternion.clone().multiply(
+      new T.Quaternion().setFromAxisAngle(vector().set(1,0,0), -Math.PI/2));
+    // The throwing hand already held this piece before the host reflow.
+    // Verify rendered skin, not just the finger end markers, on both sides.
+    for (const phase of [0, .025, .065, .1, .14, .175, .2]) {
+      const now = 1000 + phase * 1000;
+      check(now, tile ? 'right' : 'left');
+      controller.place(move, phase, edge.position);
+      contact(throwing, tile, edge.position, edge);
+      controller.renderHands(now, players, mesh => mesh, () => {
+        assert.equal(crossedPiece(throwing, held.hand, tile), null, 'clear neighbours at ' + phase);
+        if (tile) {
+          const neighbour = held.hand.at(-1);
+          const separation = edge.position.clone().sub(neighbour.position).applyQuaternion(start.clone().invert());
+          assert.ok(separation.x >= scale, 'no overlap on rack reflow at ' + phase);
+        }
+      });
+    }
+    check(1480, tile ? 'right' : 'left');
+    for (const phase of [.51, .52, .53, .54, .56, .59]) {
+      check(1000 + phase * 1000);
+      const turn = T.MathUtils.smoothstep(phase, move.release, move.land);
+      controller.place(move, phase, edge.position);
+      edge.quaternion.slerpQuaternions(start, landing, turn);
+      edge.scale.setScalar(T.MathUtils.lerp(scale, tile ? .131 : 1.14, turn));
+      assert.equal(crossedPiece(throwing, [edge], tile), null, 'clear moving face at ' + phase);
+    }
+    for (const at of [1690, 1780, 1910]) check(at, tile ? 'right' : 'left');
     check(2000, 'left', 'right');
     motion.matches = true;
     check(2100, 'left', 'right');
     motion.matches = false;
     held.hand = pieces(1);
     check(2200, 'left');
-    const last = tip('lefthandindex4');
-    play(2300, false);
+    // The left hand already owns the only remaining piece. An attempted
+    // handoff here used to open both grips around a moving card or tile.
+    const before = ['lefthandindex4', 'righthandindex4'].map(tip);
+    const aperture = () => tip('lefthandthumb4').distanceTo(tip('lefthandindex4'));
+    const heldGap = aperture();
+    const { move: final, edge: piece } = play(2300, false);
     check(2300);
-    assert.ok(last.distanceTo(tip('lefthandindex4')) < .002, 'last piece leaves without a snap');
+    for (const [i, side] of ['left', 'right'].entries()) {
+      assert.ok(before[i].distanceTo(tip(side + 'handindex4')) < .002, side + ' starts without a snap');
+    }
+    const initial = piece.quaternion.clone(), size = piece.scale.y;
+    for (const phase of [0, .025, .075, .12, .16, .2, .32, .4, .48, .51, .53, .55, .57]) {
+      check(2300 + phase * 1000);
+      controller.place(final, phase, piece.position);
+      const turn = T.MathUtils.smoothstep(phase, final.release, final.land);
+      piece.quaternion.slerpQuaternions(initial, landing, turn);
+      piece.scale.setScalar(T.MathUtils.lerp(size, tile ? .131 : 1.14, turn));
+      if (phase <= final.release) {
+        contact('left', tile, piece.position, piece);
+        assert.ok(Math.abs(aperture() - heldGap) < .001, 'steady pinch through ' + phase);
+      } else {
+        assert.equal(crossedPiece('left', [piece], tile), null, 'last piece release at ' + phase);
+      }
+      assert.equal(crossedPiece('right', [piece], tile), null, 'free hand clears last piece at ' + phase);
+    }
+    assert.ok(aperture() > heldGap + .02, 'pads open after the last piece leaves');
     check(3300);
+    const settled = ['lefthandindex4', 'righthandindex4'].map(tip);
+    check(3400);
+    for (const [i, side] of ['left', 'right'].entries()) {
+      assert.ok(settled[i].distanceTo(tip(side + 'handindex4')) < .002, side + ' settles without a snap');
+    }
   });
 }
 

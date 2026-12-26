@@ -88,27 +88,57 @@ function nearbySignals(paint:Map<string,Decal[]>){
 }
 // Actual street metres, independent of batch slot, district, time and
 // camera. Avoid a repeated eroded edge on every two-metre paint instance.
-function weatherPaint(material:T.MeshStandardMaterial) {
-  material.customProgramCacheKey=()=> 'tirana-weathered-road-paint-v1';
+function weatherPaint(material:T.MeshStandardMaterial,kind:string) {
+  // Only joined shoulders have open ends. A pigment rim across their
+  // mitres would reveal every instance boundary, especially on bends.
+  const joined=kind==='edge';
+  const bed=kind==='crossing-bed';
+  const stripe=joined||bed||kind==='zebra'||kind==='mapped-zebra'||kind==='center'||kind==='stop';
+  const varyings='varying vec2 vPaintMetres;'+(stripe?' varying vec4 vPaintBounds;':'');
+  material.customProgramCacheKey=()=> 'tirana-weathered-road-paint-v2-'+(joined?'line':bed?'bed':stripe?'stripe':'detail');
   material.onBeforeCompile=shader=>{
     shader.vertexShader=shader.vertexShader
-      .replace('#include <common>','#include <common>\nvarying vec2 vPaintMetres;')
+      .replace('#include <common>','#include <common>\n'+varyings)
       .replace('#include <begin_vertex>',`#include <begin_vertex>
-         vPaintMetres=(instanceMatrix*vec4(transformed,1.)).xz;`);
+         vPaintMetres=(instanceMatrix*vec4(transformed,1.)).xz;
+         ${stripe?`vec2 sizeMetres=vec2(length(instanceMatrix[0].xz),length(instanceMatrix[2].xz));
+         vPaintBounds=vec4(position.xz*sizeMetres,.5*sizeMetres);`:''}`);
     shader.fragmentShader=shader.fragmentShader
-      .replace('#include <common>','#include <common>\nvarying vec2 vPaintMetres;')
+      .replace('#include <common>',`#include <common>
+        ${varyings}
+        // Interpolate a stable random field instead of darkening entire
+        // square texels. No texture allocation or additional samples.
+        float paintNoise(vec2 p){
+          vec2 f=fract(p);
+          f=f*f*(3.-2.*f);
+          vec2 h=fract(mat2(.167,.821,-.713,.369)*floor(p));
+          vec4 x=fract(h.x+vec4(0.,.167,-.713,-.546));
+          vec4 y=fract(h.y+vec4(0.,.821,.369,1.19));
+          vec4 n=fract((x*(y+.423)+y*(x+.423))*17.6);
+          vec2 row=mix(n.xz,n.yw,f.x);
+          return mix(row.x,row.y,f.y);
+        }`)
       .replace('#include <color_fragment>',`#include <color_fragment>
         vec2 px=fwidth(vPaintMetres);
-        float metresPerPixel=max(px.x,px.y);
-        float wear=.16;
-        if(metresPerPixel<.26){
-          vec2 p=vPaintMetres;
-          vec2 paintPatch=abs(fract(vec2(dot(p,vec2(.36,-.19)),dot(p,vec2(.17,.71))))-.5);
-          float grain=fract(dot(fract(floor(p*33.)*.139),vec2(7.19,21.31)));
-          float chip=smoothstep(.77,.94,grain+.24*paintPatch.y)*(1.-smoothstep(.007,.04,metresPerPixel));
-          wear+=((.53-paintPatch.x-paintPatch.y)*.17+.49*chip)*(1.-smoothstep(.1,.26,metresPerPixel));
+        float pixel=max(px.x,px.y);
+        float wear=${bed?'0.':'.16'};
+        if(pixel<.15){
+          vec2 p=mat2(.8,.6,-.6,.8)*vPaintMetres;
+          float stain=paintNoise(p*3.7)-.5;
+          wear+=(.08+.34*stain)*(1.-smoothstep(.04,.15,pixel));
+          if(pixel<.035){
+            float grain=paintNoise(p*39.);
+            float fine=1.-smoothstep(.004,.035,pixel);
+            float chip=smoothstep(.68,.88,grain+.32*stain);
+            ${stripe?`vec2 gap=vPaintBounds.zw-abs(vPaintBounds.xy);
+            float rim=1.-smoothstep(0.,.019+pixel,${joined?'gap.x':'min(gap.x,gap.y)'});
+            chip=max(chip,rim*smoothstep(.14,.6,grain+stain));`:''}
+            wear+=fine*(.58*chip+.21*(grain-.5));
+          }
         }
-        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.105,.1,.095),wear);`);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.042,.044,.045),clamp(wear,0.,1.));`)
+      .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+        roughnessFactor*=.82+.18*smoothstep(.1,.72,wear);`);
   };
 }
 
@@ -188,7 +218,7 @@ export class StreetDetailLayer {
       // Reuse the crossing batches to avoid a second scan of all city paint.
       if(kind==='crossing-bed'||kind==='mapped-zebra'||kind==='stop'||control||band)for(const p of items)crossingPaint.push(p);
       const material=new T.MeshStandardMaterial({color:colors[kind],vertexColors:band,map:map??null,roughness:.92,metalness:0,transparent:kind==='bicycle',alphaTest:control?.32:kind==='bicycle'?.1:0,depthWrite:kind!=='bicycle',polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
-      if(control||band||kind==='zebra'||kind==='mapped-zebra'||kind==='stop'||kind==='edge'||kind==='center')weatherPaint(material);
+      if(control||band||kind==='crossing-bed'||kind==='zebra'||kind==='mapped-zebra'||kind==='stop'||kind==='edge'||kind==='center')weatherPaint(material,kind);
       // A shared plane spans the full width of the broadest crossing.
       // Retain short edge dashes as one quad and the same instance budget.
       let width=1,depth=1;

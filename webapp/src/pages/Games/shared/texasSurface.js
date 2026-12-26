@@ -214,6 +214,74 @@ export function placeCard(mesh, position, facing, { duration = 0, delay = 0, dec
   }, delay, startedAt);
 }
 
+export const TEXAS_BOARD_TIMING = Object.freeze({ turn: 240, settle: 44, stagger: 64 });
+
+// Turn the actual two-sided stock around its long edge, starting in the
+// empty space on the right of the board. Left to right order keeps that
+// space clear as each of the three flop cards follows its neighbour.
+export function createTexasCommunityReveal(meshes) {
+  const { turn, settle, stagger } = TEXAS_BOARD_TIMING;
+  const pending = [];
+  let hand;
+  let count = -1;
+
+  function update(now, reduced) {
+    for (let i = pending.length - 1; i >= 0; i--) {
+      const { mesh, target, flat, across, width, depth, start } = pending[i];
+      const age = Math.max(0, now - start);
+      if (reduced || now >= start + turn + settle) {
+        mesh.position.copy(target);
+        mesh.quaternion.copy(flat);
+        pending.splice(i, 1);
+        continue;
+      }
+      // Leave the felt gently, fall onto the face-up side, then let
+      // the free edge bounce once by just over a degree.
+      const t = age / turn;
+      const bounce = (age - turn) / settle;
+      const angle = age < turn ? Math.PI * (1 - t * t * (2 - t)) : .08 * bounce * (1 - bounce);
+      const cosine = Math.cos(angle);
+      // Rotate the inner rectangle and keep its rounded edge on the felt.
+      mesh.quaternion.copy(flat);
+      mesh.rotateY(angle);
+      mesh.position.copy(target).addScaledVector(across, width * (1 - cosine));
+      mesh.position.y += width * Math.sin(angle) + depth * (Math.abs(cosine) - 1);
+    }
+  }
+
+  function sync({ handId, community, showdown }, axes, now, reduced) {
+    const sameHand = hand === handId;
+    const next = community.length;
+    if (sameHand && next === count && pending.length && !showdown && !reduced) return false;
+    // Join, catch-up and showdown snapshots must be immediately readable.
+    // A faster street also finishes any earlier turn before using its slot.
+    const dealt = sameHand && !showdown &&
+      ((count === 0 && next === 3) || (count >= 3 && next === count + 1));
+    pending.length = 0;
+    meshes.forEach((mesh, index) => {
+      const source = meshes.length - 1 - index;
+      mesh.visible = Boolean(community[source]);
+      if (!mesh.visible) return;
+      const target = computeCommunitySlotPosition(index, axes);
+      placeCard(mesh, target, axes.forward);
+      if (!dealt || reduced || source < count) return;
+      const flat = mesh.quaternion.clone();
+      const across = new THREE.Vector3(1, 0, 0).applyQuaternion(flat);
+      // createCardGeometry rounds the stock by 45% of its thickness.
+      const radius = CARD_D * .45;
+      const width = (CARD_W / 2 - radius) * mesh.scale.x;
+      const depth = (CARD_D / 2 - radius) * mesh.scale.z;
+      pending.push({ mesh, target, flat, across, width, depth, start: now + (source - count) * stagger });
+    });
+    hand = handId;
+    count = next;
+    update(now, reduced);
+    return dealt;
+  }
+
+  return { sync, update };
+}
+
 export function texasHoleCardFace(folded, isHuman, showdown) {
   return !folded && (isHuman || showdown) ? 'front' : 'back';
 }

@@ -1,9 +1,10 @@
 import * as THREE from 'three';
+import { addBilliardCueTip } from './billiardCueTip.ts';
 
 /** Pool Royal's original wooden cue, shared by gameplay, avatars and inspection. */
-export function createPoolRoyalCue({ ballRadius, length, tipRadius: tipRadiusInput,
+export function createPoolRoyalCue({ ballRadius, length, tipRadius, snooker = false,
   frontSectionRatio = 0.28, color = 0xdeb887, styleIndex: initialIndex = 0 }: {
-  ballRadius: number; length: number; tipRadius: number;
+  ballRadius: number; length: number; tipRadius: number; snooker?: boolean;
   frontSectionRatio?: number; color?: number; styleIndex?: number;
 }) {
   const SCALE = ballRadius / 0.0525, cueLen = length;
@@ -43,7 +44,7 @@ export function createPoolRoyalCue({ ballRadius, length, tipRadius: tipRadiusInp
 
   if (rearShaftLength > 1e-4) {
     const rearShaft = new THREE.Mesh(
-      new THREE.CylinderGeometry(joinRadius, buttShaftRadius, rearShaftLength, 32, 24),
+      new THREE.CylinderGeometry(joinRadius, buttShaftRadius, rearShaftLength, 32, snooker ? 1 : 24),
       shaftMaterial
     );
     rearShaft.rotation.x = -Math.PI / 2;
@@ -58,7 +59,7 @@ export function createPoolRoyalCue({ ballRadius, length, tipRadius: tipRadiusInp
 
   if (frontLength > 1e-4) {
     const frontShaft = new THREE.Mesh(
-      new THREE.CylinderGeometry(tipShaftRadius, joinRadius, frontLength, 32, 24),
+      new THREE.CylinderGeometry(tipShaftRadius, joinRadius, frontLength, 32, snooker ? 1 : 24),
       shaftMaterial
     );
     frontShaft.rotation.x = -Math.PI / 2;
@@ -66,85 +67,12 @@ export function createPoolRoyalCue({ ballRadius, length, tipRadius: tipRadiusInp
     tipGroup.add(frontShaft);
   }
 
-  // subtle leather-like texture for the tip
-  const tipCanvas = typeof document === 'undefined' ? null : document.createElement('canvas');
-  if (tipCanvas) tipCanvas.width = tipCanvas.height = 64;
-  const tipCtx = tipCanvas?.getContext('2d');
-  if (tipCtx) {
-  tipCtx.fillStyle = '#1b3f75';
-  tipCtx.fillRect(0, 0, 64, 64);
-  tipCtx.strokeStyle = 'rgba(255,255,255,0.08)';
-  tipCtx.lineWidth = 2;
-  for (let i = 0; i < 64; i += 8) {
-    tipCtx.beginPath();
-    tipCtx.moveTo(i, 0);
-    tipCtx.lineTo(i, 64);
-    tipCtx.stroke();
-  }
-  tipCtx.globalAlpha = 0.2;
-  tipCtx.fillStyle = 'rgba(12, 24, 60, 0.65)';
-  for (let i = 0; i < 80; i++) {
-    const x = Math.random() * 64;
-    const y = Math.random() * 64;
-    const w = 6 + Math.random() * 10;
-    const h = 2 + Math.random() * 4;
-    tipCtx.beginPath();
-    tipCtx.ellipse(x, y, w, h, Math.random() * Math.PI, 0, Math.PI * 2);
-    tipCtx.fill();
-  }
-  tipCtx.globalAlpha = 1;
-  }
-  const tipTex = tipCanvas ? new THREE.CanvasTexture(tipCanvas) : null;
-
-  const connectorHeight = 0.015 * SCALE;
-  const tipRadius = tipRadiusInput;
-  const tipLen = 0.015 * SCALE * 1.5;
-  const tipMaterial = new THREE.MeshStandardMaterial({
-    color: 0x1f3f73,
-    roughness: 1,
-    metalness: 0,
-    map: tipTex
-  });
-  const tip = new THREE.Group();
-  const tipBodyLength = Math.max(0, tipLen - tipRadius);
-  if (tipBodyLength > 0) {
-    const tipBody = new THREE.Mesh(
-      new THREE.CylinderGeometry(tipRadius, tipRadius, tipBodyLength, 20),
-      tipMaterial
-    );
-    tipBody.rotation.x = -Math.PI / 2;
-    tipBody.position.z = -(tipBodyLength / 2);
-    tip.add(tipBody);
-  }
-  const tipCapGeometry = new THREE.SphereGeometry(tipRadius, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2);
-  tipCapGeometry.rotateX(-Math.PI / 2);
-  const tipCap = new THREE.Mesh(tipCapGeometry, tipMaterial);
-  tipCap.position.z = -tipBodyLength;
-  tip.add(tipCap);
-  tip.position.z = -connectorHeight;
-  tipGroup.add(tip);
-
-  const connector = new THREE.Mesh(
-    new THREE.CylinderGeometry(
-      tipRadius,
-      0.008 * SCALE,
-      connectorHeight,
-      32
-    ),
-    new THREE.MeshPhysicalMaterial({
-      color: 0xcd7f32,
-      metalness: 0.8,
-      roughness: 0.5
-    })
-  );
-  connector.rotation.x = -Math.PI / 2;
-  connector.position.z = -connectorHeight / 2;
-  tipGroup.add(connector);
+  const tipReach = addBilliardCueTip(tipGroup, SCALE, tipRadius, snooker);
 
   const buttMaterial = shaftMaterial;
   if (buttLength > 1e-4) {
     const butt = new THREE.Mesh(
-      new THREE.CylinderGeometry(buttShaftRadius, buttShaftRadius, buttLength, 48, 12),
+      new THREE.CylinderGeometry(buttShaftRadius, buttShaftRadius, buttLength, 48, snooker ? 1 : 12),
       buttMaterial
     );
     butt.rotation.x = -Math.PI / 2;
@@ -190,7 +118,7 @@ export function createPoolRoyalCue({ ballRadius, length, tipRadius: tipRadiusInp
 
   return { body: cueBody, tipGroup, shaftMaterial, buttMaterial, buttCapMaterial: buttCap.material,
     stripeMaterial: stripeOverlay.material,
-    tipLocal: new THREE.Vector3(0, 0, -cueLen / 2 - connectorHeight - tipLen),
+    tipLocal: new THREE.Vector3(0, 0, -cueLen / 2 - tipReach),
     buttLocal: new THREE.Vector3(0, 0, cueLen / 2) };
 }
 

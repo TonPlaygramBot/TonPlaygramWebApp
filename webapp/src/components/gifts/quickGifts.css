@@ -2,6 +2,8 @@
   width: 4.5rem;
   height: auto;
   aspect-ratio: 1;
+  object-fit: cover;
+  flex-shrink: 0;
   user-select: none;
   filter: drop-shadow(0 5px 4px #0005);
 }
@@ -69,12 +71,16 @@
   padding: 7px 3px 10px;
   border: 1px solid #304052;
   border-radius: 14px;
+  position: relative;
   background: linear-gradient(160deg, #243244, #131f2e);
+  background:
+    radial-gradient(ellipse at 50% 28%, color-mix(in srgb, var(--qg-tint) 21%, transparent), transparent 65%),
+    #152132;
   line-height: 1.25;
 }
 .quick-gifts .qg-grid button[aria-pressed='true'] {
   border-color: #77ebcc;
-  background: linear-gradient(155deg, #22483f, #122d30);
+  background: radial-gradient(ellipse at 50% 28%, #3a716b, transparent 72%), #142e32;
   box-shadow: inset 0 0 0 1px #77ebcc;
 }
 .qg-grid strong,
@@ -87,6 +93,7 @@
 }
 .qg-grid .game-token {
   width: min(100%, 8.5dvh, 76px);
+  margin-bottom: 3px;
 }
 .qg-grid small {
   color: #afc3d5;
@@ -182,6 +189,11 @@
 }
 /* Keep the second action outside the gift grid, including after a quick double tap. */
 @media (min-height: 600px) {
+  /* Reserve both lines of the active tool hint so selecting an item keeps
+     the recipient buttons under the same touch coordinates. */
+  .qg-hint {
+    min-height: 44px;
+  }
   .qg-send {
     min-height: 120px;
   }
@@ -289,5 +301,109 @@
   .quick-gifts .qg-send button {
     min-height: 42px;
     padding: 5px;
+  }
+}
+
+/* A strip contains 5 or 6 square renders. Keep the crop square in each host. */
+.gift-tile-art img.game-token,
+.gift-shelf-empty img.game-token {
+  height: auto;
+  object-fit: cover;
+}
+.gift-shelf-items img.game-token {
+  object-fit: cover;
+}
+.gift-inspection .gift-detail-art > img.game-token,
+.gift-confirm-art img.game-token {
+  margin-inline: auto;
+  width: min(84%, 29dvh, 260px);
+  height: auto;
+  object-fit: cover;
+}
+.quick-gifts .qg-grid button[aria-pressed='true']::after {
+  content: '✓';
+  position: absolute;
+  display: grid;
+  place-items: center;
+  top: 4px;
+  right: 4px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  font-size: 12px;
+  color: #07302c;
+  background: #77ebcc;
+}
+.quick-gifts .qg-players .qg-cheer {
+  color: #cee4ff;
+  background: #213750;
+  box-shadow: inset 0 0 0 1px #5c7d9c;
+}
+.quick-gifts .qg-players button:disabled {
+  background: #19293c;
+  color: #9cb1c8;
+  box-shadow: inset 0 0 0 1px #304459;
+  cursor: default;
+  opacity: 1;
+}
+.qg-players button strong {
+  max-width: 100%;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.qg-players button:focus-visible,
+.qg-tools button:focus-visible,
+.qg-grid button:focus-visible {
+  outline: 2px solid white;
+  outline-offset: -3px;
+}
+.quick-gifts > [hidden] {
+  display: none;
+}
+.qg-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.qg-hint p {
+  flex: 1;
+  margin: 0;
+  font-size: 12px;
+}
+.qg-hint p span {
+  display: block;
+}
+.qg-trial {
+  overflow: auto;
+  border-top: 1px solid #2b4258;
+}
+.qg-trial > button,
+.quick-gifts .qg-send .qg-try {
+  width: auto;
+  background: #1e3645;
+  color: #9aefde;
+  box-shadow: inset 0 0 0 1px #46667a;
+  border: 0;
+  border-radius: 11px;
+  min-height: 44px;
+  font-weight: 650;
+  padding: 6px 11px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.qg-trial > button {
+  display: block;
+  width: calc(100% - 28px);
+  margin: 12px auto;
+}
+@media (max-height: 500px) {
+  .qg-hint p span {
+    display: none;
+  }
+  .quick-gifts .qg-send .qg-try {
+    min-height: 34px;
   }
 }
