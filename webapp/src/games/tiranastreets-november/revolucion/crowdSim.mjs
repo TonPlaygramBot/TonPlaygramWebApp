@@ -466,7 +466,8 @@ function move(a, frame, dt, free) {
     // Ease into a space behind the moving line without leaving the regular
     // avoidance, street, vehicle and building constraints.
     dx = a.goal.x - a.x;
-    dz = Math.min(0, Math.max(-69.5,frame.focus.z - a.depth - 4.5) - a.z);
+    const rear=frame.focus.z-(frame.ground || 0)-(a.rankGap || 1.75)-a.depth-2.75;
+    dz = Math.min(0, Math.max(-69.5,Math.min(a.regroupGoal.z,rear)) - a.z);
   } else if (!diverted && !light && (a.fallingBack || a.retreating || a.joining && frame.time>=a.joinAt)) {
     dx=a.lineGoal.x-a.x;
     dz=a.lineGoal.z-a.z;
@@ -557,6 +558,8 @@ function move(a, frame, dt, free) {
   const lateral=passing*(yielding ? Math.min(1.95,pace*speed) : Math.min(1.28,gap*step*.72));
   a.vx += (dx * forward + lateral*plan.offsetX + (linked ? contact.stepX : 0) - a.vx) * blend;
   a.vz += (dz * forward + lateral*plan.offsetZ + (linked ? contact.stepZ : 0) - a.vz) * blend;
+  // Drop any remaining forward stride from a rush or passing manoeuvre.
+  if (a.side<0 && (a.relocating || duel?.withdraw)) a.vz=Math.min(0,a.vz);
   // A side-step already in progress needs less room than an idle slot.
   const room=bystander && mobile && !a.helper && !a.injury && !a.eyeSting && !a.careRest &&
     !a.held && !a.distress && !a.scattered && !duel?.yieldTime &&

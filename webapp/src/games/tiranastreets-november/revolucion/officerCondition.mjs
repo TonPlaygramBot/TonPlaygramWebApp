@@ -82,6 +82,7 @@ export function pressureOfficer(s, actor, action, blocked) {
   v.reach = 0;
   v.panelRest = v.withdraw;
   actor.regroup = v.withdraw;
+  actor.regroupGoal.z=Math.max(-69.5,actor.z-3.4);
   return true;
 }
 
