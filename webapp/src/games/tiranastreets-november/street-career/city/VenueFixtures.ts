@@ -1,4 +1,6 @@
 import * as T from 'three';
+import { acquireDistanceTreeTexture } from '../../../tirana-street-life/DistantBroadleafLayer';
+import { squarePavingTexture } from '../../../tirana-environment/SquarePaving';
 import { Parts } from '../../../tirana-environment/parkEquipment';
 import { courtKit } from '../../../tirana-environment/courtEquipment';
 import { courtTexture } from '../../../tirana-environment/courtPaint';
@@ -116,26 +118,59 @@ export function streetFixture(site: VenueSite) {
 
 // A small backdrop for paused game previews. In free roam the surrounding
 // landscape, walking paths and vegetation are already part of the city.
-export function outdoorSetting() {
+export function outdoorSetting(dirty:()=>void) {
   const group = new T.Group();
   const parts = new Parts();
   parts.box([0, -.11, 0], [60, .16, 60], 0x598055);
-  for (let x = -3; x <= 3; x++) for (let z = -3; z <= 3; z++) {
-    parts.box([x * .7, -.015, z * .7], [.694, .03, .694], (x+z)%2 ? 0xb9ada1 : 0xb5a697);
-  }
+  const pavement = typeof document==='undefined' ? null : squarePavingTexture(true);
+  const deck = new T.Mesh(new T.PlaneGeometry(4.9,4.9).rotateX(-Math.PI/2),
+    new T.MeshStandardMaterial({map:pavement,roughness:.87}));
+  group.add(deck);
+  // A stone rim, shaded soil and irregularly sized shrubs in a single batch.
+  const hedge = new T.InstancedMesh(new T.IcosahedronGeometry(1,1),
+    new T.MeshStandardMaterial({roughness:.9}),7*24);
+  const dummy = new T.Object3D();
   for (let i = -3; i <= 3; i++) {
     const x = i * 2.1;
     parts.box([x, .18, -3.15], [2.06, .38, .78], 0x958574);
-    parts.box([x, .52, -3.15], [2, .36, .74], 0x336643);
-    parts.rod([x, 0, -5], [x, 3, -5], .1, 0x684331);
+    parts.box([x, .38, -3.15], [2.09, .07, .82], 0xd2c4b5);
+    parts.box([x, .42, -3.15], [1.92, .02, .67], 0x423127);
+    for(let j=0;j<24;j++){
+      const k=(i+3)*24+j;
+      dummy.position.set(x+(j%8-3.5)*.235,.54+.04*Math.sin(k),-3.15+.22*(Math.floor(j/8)-1));
+      dummy.scale.set(.19,.18+.056*Math.sin(k*2.11),.17);
+      dummy.rotation.set(k,0,k*.56);
+      dummy.updateMatrix();
+      hedge.setMatrixAt(k,dummy.matrix);
+      hedge.setColorAt(k,new T.Color([0x486125,0x34552e,0x527934,0x3f6527][k%4]));
+    }
   }
-  group.add(new T.Mesh(parts.finish(), new T.MeshStandardMaterial({ vertexColors: true })));
-  const leaves = new T.IcosahedronGeometry(1.6, 1);
-  const crowns = new T.InstancedMesh(leaves, new T.MeshStandardMaterial({flatShading:true}), 7);
-  for (let i = 0; i < 7; i++) {
-    crowns.setMatrixAt(i, new T.Matrix4().makeTranslation((i-3) * 2.1, 3 + (i%3)*.3, -5));
-    crowns.setColorAt(i, new T.Color(i % 2 ? 0x527939 : 0x416837));
+  group.add(hedge,new T.Mesh(parts.finish(), new T.MeshStandardMaterial({ vertexColors: true })));
+  // The camera stays on one side of this preview. Reuse the city's
+  // distant tree silhouettes without loading a forest of individual GLBs.
+  const trees = acquireDistanceTreeTexture('/assets/tirana-streets/city-realism/urban-tree-distance-v1.webp');
+  const leaves = new T.MeshBasicMaterial({alphaTest:.42});
+  const grove = new T.InstancedMesh(new T.PlaneGeometry(1,1),leaves,18);
+  grove.visible=false;
+  for(let i=0;i<18;i++){
+    const far=i>=9,h=(far?7:4.2)+.78*Math.sin(i*1.3);
+    dummy.position.set((i%9-4)*(far?4:2.65)+(far?1.4:0),h*.5,far?-10:-5.2);
+    dummy.rotation.set(0,.13,0);
+    dummy.scale.set(h*(.94+.11*Math.sin(i)),h*1.045,1);
+    dummy.updateMatrix();
+    grove.setMatrixAt(i,dummy.matrix);
+    grove.setColorAt(i,new T.Color(far?0xaebeb9:i%2?0xeae8cb:0xffffff));
   }
-  group.add(crowns);
+  group.add(grove);
+  let released=false;
+  leaves.addEventListener('dispose',()=>{released=true;trees.release();});
+  void trees.ready.then(map=>{
+    if(released)return;
+    leaves.map=map;
+    // releaseTree leaves borrowed maps to their owner.
+    grove.userData.borrowedMap=map;
+    grove.visible=true;
+    dirty();
+  }).catch(()=>{}); // The court and plants remain usable without the skyline.
   return group;
 }

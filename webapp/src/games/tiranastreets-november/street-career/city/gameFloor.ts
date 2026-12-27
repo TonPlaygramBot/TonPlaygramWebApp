@@ -13,7 +13,7 @@ export function releaseTree(root: T.Object3D) {
     for (const mat of Array.isArray(node.material) ? node.material : [node.material]) {
       resources.add(mat);
       for (const v of Object.values(mat))
-        if (v instanceof T.Texture && v !== node.userData.backTexture) resources.add(v);
+        if (v instanceof T.Texture && v !== node.userData.backTexture && v !== node.userData.borrowedMap) resources.add(v);
     }
     if (node.userData.hiddenMaterial) resources.add(node.userData.hiddenMaterial);
   });

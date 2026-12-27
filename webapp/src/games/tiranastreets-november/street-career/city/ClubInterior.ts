@@ -114,7 +114,7 @@ export function createClubInterior(
     const outside = place.outdoor || tennis ||
       (slug === 'kartroyale' && (place.id === 'skenderbej' || place.id === 'mother'));
     if (outside && !terrace) {
-      terrace = outdoorSetting();
+      terrace = outdoorSetting(()=>{dirty=true;});
       scene.add(terrace);
     }
     if (terrace) {

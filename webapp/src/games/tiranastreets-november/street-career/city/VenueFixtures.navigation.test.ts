@@ -3,7 +3,7 @@ import * as T from 'three';
 import { expect, it, vi } from 'vitest';
 import { loadGameFloor, releaseTree } from './gameFloor';
 import { VENUE_SITES } from './venueSites.mjs';
-import { streetFixture } from './VenueFixtures';
+import { streetFixture, outdoorSetting } from './VenueFixtures';
 
 it('renders every outdoor station with bounded geometry and frees all batches on departure', () => {
   for (const site of VENUE_SITES) {
@@ -41,4 +41,21 @@ it('shows full-size court tennis and a separate waist-high table for ping pong',
     floor.dispose();
   }
   controller.abort();
+});
+
+it('shares park foliage with another street visit and releases the final lease only once',async()=>{
+  const tree=new T.Texture(),dispose=vi.fn(),changed=vi.fn();
+  tree.addEventListener('dispose',dispose);
+  const load=vi.spyOn(T.TextureLoader.prototype,'loadAsync').mockResolvedValue(tree);
+  try{
+    const a=outdoorSetting(changed),b=outdoorSetting(changed);
+    releaseTree(a);
+    await new Promise(resolve=>setTimeout(resolve,0));
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(dispose).not.toHaveBeenCalled();
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(b.getObjectsByProperty('isMesh',true)).toHaveLength(4);
+    releaseTree(b);
+    expect(dispose).toHaveBeenCalledTimes(1);
+  }finally{load.mockRestore();}
 });
