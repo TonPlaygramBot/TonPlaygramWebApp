@@ -24,6 +24,7 @@ export class TiranaCityScene {
   private disposed = false;
   constructor(loadAssets = true, track?: StreetDetailOptions['track'], racingFoliage = false, private readonly racingNight = false) {
     this.enhancements = new WorldEnhancements({ profile: 'fps', track,
+      parkingAsphalt:()=>this.city.urbanRoads.aerialLightingSurface,
       paving: {raisedPavingAt:(x,z)=>this.city.urbanRoads.raisedPavingAt(x,z)},
       ...(racingFoliage ? { matureTreeFoliage: {
         cullFarTrees:true, bridgeCloseTreeDetail:true, compactTreeTransfer:true, sourceDistantBroadleaf:true,

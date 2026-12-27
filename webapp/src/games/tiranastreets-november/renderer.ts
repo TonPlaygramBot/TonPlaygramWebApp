@@ -73,6 +73,7 @@ export class CityRenderer extends BaseCityRenderer {
     this.scene.add(this.cityStores.group);
     const recreation = aliDemiSurfaces(WORLD.origin);
     this.cityDetails=attachEnhancements(this.scene,undefined,{
+      parkingAsphalt:()=>this.urbanRoads.aerialLightingSurface,
       paving:this, leafLight:true, recordSidewalkRoots:true, riniaWaterFinish:true, riniaSeatFlags:true,
       // The campaign already has a scanned plaza surface on the city mesh.
       useBasePaving: sceneryOnly, squareStoneFinish:true,squarePavingContact:true, tabakeveArchFinish:true, myslymCycleFinish:true, stableParkSurfaces:true, parkFinish:'leafy-lawn', supplementalTrees:sceneryOnly?soloStreetTrees:[...soloStreetTrees,...KAVAJE_21_CURBSIDE_TREES], photoFacades:true, modeledGlass:true, streetGlassWeather:this.streetGlassWeather, reviewedPaintResponse:true, cullFarTrees:true,bridgeCloseTreeDetail:true,compactTreeTransfer:true,sourceDistantBroadleaf:true,
