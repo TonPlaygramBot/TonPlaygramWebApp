@@ -46,11 +46,11 @@ function click(target) {
 }
 
 describe('Tirana 27 lobby', () => {
-  it('opens the new Revolucion campaign from the mode menu', async () => {
+  it('keeps protests in Career without a second launch card', async () => {
     await showMenu();
-    expect([...container.querySelectorAll('h2')].map(x=>x.textContent)).toEqual(['Revolucion','Career','Battle Royale']);
-    click(link('Play Revolucion'));
-    expect(container.querySelector('output').textContent).toBe('/games/tiranastreets?mode=revolucion');
+    expect([...container.querySelectorAll('h2')].map(x=>x.textContent)).toEqual(['Career','Battle Royale']);
+    expect(container.querySelector('a[href*="mode=revolucion"]')).toBeNull();
+    expect(link('Play / Continue Career').closest('article').textContent).toContain('Walk into a protest');
   });
 
   it('enters Career without a cinematic route', async () => {

@@ -30,7 +30,7 @@ describe('retired games and the retained Racing city', () => {
         route: '/games/tiranastreets/lobby',
         multiplayer: false,
         offlinePack: false,
-        modes: ['Local 3D Free Roam', 'Revolucion']
+        modes: ['Career', 'Battle Royale']
       })
     ]);
     expect(inviteGamesCatalog.some(game => game.slug === LOCAL_TIRANA_SLUG)).toBe(false);

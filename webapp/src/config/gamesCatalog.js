@@ -44,9 +44,9 @@ const gamesCatalog = [
     badge: 'Beta',
     multiplayer: false,
     offlinePack: false,
-    modes: ['Local 3D Free Roam', 'Revolucion'],
+    modes: ['Career', 'Battle Royale'],
     launchLabel: 'Explore Tirana',
-    description: 'Career, Battle Royale and Revolucion.'
+    description: 'Explore the city in Career or compete in Battle Royale.'
   },
   {
     name: "Texas Hold'em",
