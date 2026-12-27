@@ -58,6 +58,11 @@ test('normal streets keep moving while vehicles and walkers near either end of e
   applyCityTraffic(state,events);
   assert.deepEqual(state.traffic.map(c=>c.cityPace),[2,2,undefined]);
   assert.deepEqual(state.npcs.map(n=>!!n.fleeMemory),[true,true,false]);
+  for (const [i,street] of [a,b].entries()) {
+    const threat=state.npcs[i].fleeMemory;
+    const side=at(street,0,i-71);
+    assert.ok(Math.hypot(threat.x-side.x,threat.z-side.z)<1e-6);
+  }
   applyCityTraffic(state,[]);
   assert.ok(state.traffic.every(c=>c.cityPace===undefined));
 });
@@ -111,4 +116,99 @@ test('walk in, opt out, walk away and return to the same cast and equipment, acr
     assert.equal(p.health,81);
   }
   assert.equal(casts.size,7);
+});
+
+test('Career hands off the same actors and trucks without blank frames or extra assets', async t=>{
+  t.mock.method(Date,'now',()=>now);
+  const events=openCityEvents(now);
+  const hall=events.find(e=>e.district===5), hotel=events.find(e=>e.district===2);
+  const between={x:30,z:211};
+  let release, loads=0, disposals=0, frames;
+  const ready=new Promise(resolve=>{ release=resolve; });
+  class View {
+    ready=ready;
+    update(state,dt,joined,neighbours){
+      assert.ok(state,'renderer must never receive an empty frame on the boulevard');
+      frames=neighbours.slice();
+    }
+    dispose(){disposals++;}
+  }
+  class Audio {enable(){} dispose(){}}
+  const city=new CareerDistricts({quality:'battery'},async()=>{
+    loads++;
+    return {CareerMarch,CareerMarchView:View,MarchAudio:Audio};
+  });
+  t.after(()=>city.dispose());
+  city.sync(events,at(hotel));
+  await new Promise(r=>setImmediate(r));
+  city.sync(events,between);
+  release(true);
+  await new Promise(r=>setImmediate(r));
+  const original=city.active;
+  assert.equal(original.event.serial,hall.serial);
+  city.draw(1/60);
+  assert.deepEqual(frames.map(r=>r.index),[hotel.district]);
+  const [neighbour]=frames;
+  const actor=neighbour.crowd.agents[0];
+  const c=Math.cos(neighbour.yaw),s=Math.sin(neighbour.yaw);
+  const q=toWorld(hall.district,{
+    x:neighbour.x+actor.x*c+actor.z*s, z:neighbour.z-actor.x*s+actor.z*c,
+    y:neighbour.y
+  });
+  const world=toWorld(hotel.district,actor);
+  assert.ok(Math.hypot(world.x-q.x,world.z-q.z)<1e-6);
+  const sim={player:{...between,health:91},body:{resting:true},access:{}};
+  for(let i=0;i<12;i++) city.step(sim,1/60,0);
+  const next={x:39,z:240};
+  city.sync(events,next);
+  assert.equal(city.active.event.serial,hotel.serial);
+  assert.equal(city.active.state.session.crowd,neighbour.crowd);
+  assert.equal(city.active.state.trucks,neighbour.trucks);
+  assert.ok(Math.abs(city.active.state.elapsed-.2)<1e-6);
+  assert.equal(city.active.joined,false);
+  assert.equal(city.active.state.session.rounds,0);
+  assert.equal(sim.player.health,91);
+  city.draw(.01);
+  assert.equal(frames[0].crowd,original.state.session.crowd);
+  city.sync(events,between);
+  assert.equal(city.active,original);
+  assert.equal(loads,1);
+  assert.equal(disposals,0);
+  // A neighbour can expire even when the foreground serial is unchanged.
+  city.sync([hall],between);
+  city.draw(.02);
+  assert.deepEqual(frames,[]);
+  city.sync(events,{x:3000,z:3000});
+  assert.equal(disposals,1);
+  assert.equal(city.active,undefined);
+});
+
+test('one foreground, bounded distant streets and independent recovery near the square', async t=>{
+  const events=openCityEvents(now);
+  const square=events.find(e=>e.district===0);
+  const position=at(square,0,-60);
+  for(const quality of ['battery','balanced']) {
+    let seen;
+    class View {
+      ready=Promise.resolve(true);
+      update(state,dt,joined,others){seen=others.map(r=>r.index);}
+      dispose(){}
+    }
+    class Audio {enable(){} dispose(){}}
+    const city=new CareerDistricts({quality},async()=>({CareerMarch,CareerMarchView:View,MarchAudio:Audio}));
+    t.after(()=>city.dispose());
+    city.sync(events,position);
+    await new Promise(r=>setImmediate(r));
+    city.draw(.016);
+    assert.equal(seen.length,quality==='battery'?1:2);
+    assert.equal(new Set([...seen,square.district]).size,seen.length+1);
+    const other=events.find(e=>e.district===seen[0]);
+    const updated=events.map(e=>e===other?{...e,phase:'recovery'}:e);
+    city.sync(updated,position);
+    assert.equal(city.active.event.phase,'riot');
+    city.sync(updated,at(other));
+    assert.equal(city.active.event.phase,'recovery');
+    assert.equal(city.status(at(other),true).canJoin,false);
+    city.dispose();
+  }
 });

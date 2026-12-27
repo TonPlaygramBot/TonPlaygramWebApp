@@ -210,6 +210,10 @@ test('two actual rallies settle each district once and preserve Career jobs, con
     assert.equal(phase,'recovery');
     assert.equal(restored.last.owner,'marchers');
     assert.ok(restored.news[0].includes(site.name));
+    // Each of the seven results now survives alongside the previous ones.
+    // Everything outside results, news and last must still match the save.
+    saved.results[site.district] = {serial:site.serial,district:site.district,owner:'marchers'};
+    assert.deepEqual(restored.last, saved.results[site.district]);
     assert.deepEqual({...restored,last:null,news:saved.news},saved);
   }
   assert.equal(city.news.length,sites.length+1);

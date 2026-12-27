@@ -7,6 +7,8 @@ import { loadPolice } from '../../revolucion/police';
 import { createDynamicCast } from '../../revolucion/dynamicCast';
 import { createGearModels } from '../../revolucion/gearModels';
 import { createGearDisplays } from '../../revolucion/gearDisplays';
+import { createDistrictFleet } from '../../revolucion/districtFleet';
+import type { District } from '../../revolucion/districtLife.mjs';
 import { createWaterFleet } from '../../revolucion/waterFleet';
 import { createAmbulanceView } from '../../revolucion/ambulanceView';
 import { createCityKarts } from '../../revolucion/cityKarts';
@@ -73,6 +75,7 @@ export class CareerMarchView {
   private readonly matrix = new T.Matrix4();
   private readonly fleet = createWaterFleet(this.shade);
   private readonly support = createSupportFleet(this.shade);
+  private distantFleet?:ReturnType<typeof createDistrictFleet>;
   private readonly pressSign = pressBadge();
   private readonly media = pressVan(this.pressSign, this.shade);
   private readonly reporters: ReturnType<typeof bindReporter>[] = [];
@@ -161,7 +164,7 @@ export class CareerMarchView {
     return true;
   }
 
-  update(march: March | null, dt: number, joined: boolean) {
+  update(march: March | null, dt: number, joined: boolean, neighbours: readonly District[] = []) {
     if (this.abort.signal.aborted) return;
     const session = march?.session;
     const index = march?.tour?.district ?? -1;
@@ -238,7 +241,7 @@ export class CareerMarchView {
       solveHumanoidLimb(pose.frame,bones,'right',cam.localToWorld(this.grip.set(.085,-.082,.051)));
     }
     if (cast) {
-      cast.draw(march, eye, dt, 0, calm, look);
+      cast.draw(march, eye, dt, 0, calm, look, neighbours);
       if (this.standaloneMarker) this.standaloneMarker.visible = false;
       let count = 0;
       for (const rig of this.rigs) {
@@ -270,6 +273,11 @@ export class CareerMarchView {
     this.fleet.update(elapsed, calm, false, march.trucks, session.hour === 'night' ? 1 : 0, true,
       hazards.find(h => h.type === 'water' && h.age < 0)?.source, hazards);
     this.support.update(march, calm, eye.position);
+    if (neighbours.length && !this.distantFleet) {
+      this.distantFleet=createDistrictFleet(this.fleet,this.support,this.shade,{streetExtras:false});
+      root.add(this.distantFleet.group);
+    }
+    this.distantFleet?.update(neighbours,eye.position,elapsed,calm);
     this.areas.forEach((area, i) => area.update(hazards[i], elapsed, calm, true));
     this.drone.visible = true;
     poseDrone(this.drone, duel.drone, elapsed, calm);
@@ -299,6 +307,7 @@ export class CareerMarchView {
     this.crowd?.dispose();
     this.police?.dispose();
     this.rails?.dispose();
+    this.distantFleet?.dispose();
     this.support.dispose();
     this.fleet.dispose();
     this.fallen.dispose();

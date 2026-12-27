@@ -18,7 +18,7 @@ export function opening(director, index, free=true) {
   if (director.event === 'march') director.target.z = -21;
 }
 
-function district(index, session, trucks) {
+export function district(index, session, trucks) {
   const { crowd, director, config, tension, weather } = session;
   return { index, crowd, director, config, tension, weather, trucks, mode:'free',
     field:session.field ?? createField(crowd),
@@ -174,6 +174,17 @@ export function stepDistricts(s, dt) {
   }
 }
 
+// Transform the street origin only. Every vehicle, person and collider
+// keeps its coordinates in its own street, including during a host swap.
+export function inDistrictFrame(record, host) {
+  const local = toLocal(host, districts[record.index]);
+  record.x = local.x;
+  record.y = local.y;
+  record.z = local.z;
+  record.yaw = districts[record.index].yaw - districts[host].yaw;
+  return record;
+}
+
 // Rotation and translation into the player's current frame. The distance is
 // to the entire avenue, so a crowd is also visible from its far entrance.
 export function visibleDistricts(s) {
@@ -187,12 +198,7 @@ export function visibleDistricts(s) {
     const eye = toLocal(r.index,world);
     r.distance = Math.hypot(eye.x,Math.max(0,eye.z,-70-eye.z));
     if (r.distance>245) continue;
-    const local = toLocal(t.district,districts[r.index]);
-    r.x = local.x;
-    r.y = local.y;
-    r.z = local.z;
-    r.yaw = districts[r.index].yaw - districts[t.district].yaw;
-    visible.push(r);
+    visible.push(inDistrictFrame(r, t.district));
   }
   return visible.sort((a,b)=>a.distance-b.distance || a.index-b.index);
 }
