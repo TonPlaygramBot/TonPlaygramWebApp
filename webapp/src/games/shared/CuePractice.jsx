@@ -21,7 +21,7 @@ export function CareerPractice({ game }) {
   );
 }
 
-export function PracticeReadout({ stats, game, title }) {
+export function PracticeReadout({ stats, game, title, onReview }) {
   const navigate = useNavigate();
   const fromCareer = new URLSearchParams(window.location.search).get('from') === 'career';
   return (
@@ -29,6 +29,12 @@ export function PracticeReadout({ stats, game, title }) {
       <div role="status" className="rounded-xl border border-emerald-300/30 bg-slate-950/85 px-3 py-2">
         {title && <p className="font-semibold text-emerald-200">{title}</p>}
         <p>{stats.pots} potted · Run {stats.run} · Best {stats.best}</p>
+        {onReview && (
+          <button type="button" aria-label="Review last shot" onClick={onReview}
+            className="pointer-events-auto -mb-1 min-h-[44px] rounded-lg px-2 font-semibold text-emerald-200 hover:bg-emerald-300/10">
+            <span aria-hidden="true">▶</span> Review last shot
+          </button>
+        )}
       </div>
       {fromCareer && <button type="button" className="pointer-events-auto min-h-[44px] rounded-xl bg-emerald-950/90 px-3"
         onClick={() => navigate('/games/' + game + '/career', {replace: true})}>‹ Career</button>}

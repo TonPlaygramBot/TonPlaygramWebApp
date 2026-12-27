@@ -1,3 +1,4 @@
+import {FacadeHardware} from './FacadeHardware';
 import {indexPartyWalls,type PartyWalls} from '../tirana-neighbourhood/partyWalls.mjs';
 import * as T from 'three';
 import type {ShopOpening} from '../tirana-regional-detail/layout';
@@ -36,6 +37,7 @@ const capacity=(name:string)=>name==='window_bay'?900:180;
 export class FacadeCompletionLayer {
  readonly group=new T.Group();
  private civic:CivicExteriorLayer;
+ private hardware=new FacadeHardware();
  private roofline=new Roofline(this.group);
  private sills=new WindowSills(this.group);
  private roofCache=new WeakMap<ReturnType<typeof facadeModules>,RoofEdge[]>();
@@ -74,6 +76,7 @@ export class FacadeCompletionLayer {
    this.batches.set(name,bakedParts(name).map(p=>{
     if(!this.materials.has(p.material))this.materials.set(p.material,bakedMaterial(p.material));
     const mesh=new T.InstancedMesh(p.geometry,this.materials.get(p.material)!,capacity(name));
+    this.hardware.bind(mesh,name,p.material,this.form);
     if(name==='window_bay'&&p.material==='glass')this.windows.bind(mesh);
     mesh.count=0;mesh.frustumCulled=false;mesh.receiveShadow=true;mesh.castShadow=false;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);this.group.add(mesh);return mesh;
    }));
@@ -106,6 +109,7 @@ export class FacadeCompletionLayer {
    }
    this.batches.forEach(meshes=>meshes.forEach(m=>{m.removeFromParent();m.dispose();m.geometry.dispose();}));
    this.materials.forEach(m=>m.dispose());this.materials.clear();
+   this.hardware.reset();
    this.kitRoot=scene;
    for(const name of MODELS){
     this.batches.set(name,parts.get(name)!.map(node=>{
@@ -113,6 +117,7 @@ export class FacadeCompletionLayer {
      if(node.name==='window_bay__glass')this.windows.bind(mesh);
      mesh.count=0;mesh.frustumCulled=false;mesh.receiveShadow=true;mesh.castShadow=false;
      mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);this.group.add(mesh);
+     this.hardware.bind(mesh,name,node.name.slice(name.length+2),node.matrixWorld);
      this.kitLocals.set(mesh,node.matrixWorld.clone());return mesh;
     }));
    }
@@ -149,8 +154,8 @@ export class FacadeCompletionLayer {
         const base=buildingGround(b);
         for(const bay of bays)bay.y+=base;
       }else{
-        this.roofCache.set(bays,rooflineLayout(b,door,this.raceRibbon));
-        this.streetCache.set(bays,streetOpenings(b,door,this.raceRibbon,this.overlapsShop));
+        this.roofCache.set(bays,rooflineLayout(b,door,this.raceRibbon,this.partyWalls));
+        this.streetCache.set(bays,streetOpenings(b,door,this.raceRibbon,this.overlapsShop,this.partyWalls));
       }
       if(door&&!publicShell){
         const seed=doorSeed(b,door);
@@ -183,6 +188,7 @@ export class FacadeCompletionLayer {
    }
    for(const mesh of batch){const local=this.kitLocals.get(mesh);mesh.setMatrixAt(mesh.count++,local?this.form.multiplyMatrices(this.dummy.matrix,local):this.dummy.matrix);}
   }
+  this.hardware.update(battery);
   this.balconies.flush(seconds,battery);
   this.windows.flush();
   this.trim.flush();this.plaques.flush();this.apartmentTrim.flush();this.shades.flush();
@@ -191,5 +197,5 @@ export class FacadeCompletionLayer {
   this.group.userData.visibleBuildings=buildings.length;
  }
  retire(){this.dead=true;}
- dispose(){if(this.dead&&this.batches.size===0)return;this.dead=true;this.civic.dispose();this.roofline.dispose();this.sills.dispose();this.street.dispose();this.balconies.dispose();this.apartmentTrim.dispose();this.shades.dispose();this.windows.dispose();this.trim.dispose();this.plaques.dispose();this.group.removeFromParent();this.batches.forEach(ms=>ms.forEach(m=>{m.dispose();if(!this.kitRoot)m.geometry.dispose();}));if(this.kitRoot)this.releaseKit(this.kitRoot);this.kitRoot=null;this.kitLocals.clear();this.materials.forEach(m=>m.dispose());this.batches.clear();this.cache.clear();this.group.clear();}
+ dispose(){if(this.dead&&this.batches.size===0)return;this.dead=true;this.hardware.dispose();this.civic.dispose();this.roofline.dispose();this.sills.dispose();this.street.dispose();this.balconies.dispose();this.apartmentTrim.dispose();this.shades.dispose();this.windows.dispose();this.trim.dispose();this.plaques.dispose();this.group.removeFromParent();this.batches.forEach(ms=>ms.forEach(m=>{m.dispose();if(!this.kitRoot)m.geometry.dispose();}));if(this.kitRoot)this.releaseKit(this.kitRoot);this.kitRoot=null;this.kitLocals.clear();this.materials.forEach(m=>m.dispose());this.batches.clear();this.cache.clear();this.group.clear();}
 }

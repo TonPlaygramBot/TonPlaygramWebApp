@@ -1,3 +1,4 @@
+import {coveredTo,type PartyWalls} from '../tirana-neighbourhood/partyWalls.mjs';
 import * as T from 'three';
 import type {ShopOpening} from '../tirana-regional-detail/layout';
 import {buildingGround} from '../tirana-east/terrainCore.mjs';
@@ -14,15 +15,17 @@ export type Ribbon=(x:number,z:number,pad:number)=>boolean;
 
 /** Fixtures fit the existing merged panes. No new opening, even on a
  * narrow face with a paint-only window. Leave the actual entrance clear. */
-export function streetOpenings(b:any,door?:Point,blocked?:Ribbon,overlapsShop?:ShopOpening) {
+export function streetOpenings(b:any,door?:Point,blocked?:Ribbon,overlapsShop?:ShopOpening,partyWalls?:PartyWalls) {
   const result:Opening[]=[];
   if(!upperWallEligible(b)||!streetLevelFit(b))return result;
   const rows=windowRows(b),profile=cityFacadeCharacter(b);
   const finish=facadeFinish(b,profile,rows[0]);
   if(rows.length<2||!(finish&16))return result;
   const height=regionalWindowHeight(rows[0].height,profile);
-  const y=buildingGround(b)+rows[0].y;
+  const base=buildingGround(b),y=base+rows[0].y;
   for(const [index,e] of facadeEdges(b.p).entries()){
+    // Do not attach a planter, shutter or guard to a hidden ground pane.
+    if(coveredTo(partyWalls?.get(e.a),base)>=rows[0].y-rows[0].height/2-.02)continue;
     const {columns,glassWidth:width}=regionalWindowBayDimensions(e.length,profile);
     for(let j=0;j<columns;j++){
       const u=(j+.5)*e.length/columns;

@@ -1,3 +1,4 @@
+import {coveredTo,type PartyWalls} from '../tirana-neighbourhood/partyWalls.mjs';
 import {buildingGround} from '../tirana-east/terrainCore.mjs';
 import {housingProfile} from '../tirana-east/housingCore.mjs';
 import {facadeEdges} from '../tirana-city-source/sourceCore.mjs';
@@ -25,7 +26,7 @@ const zinc=[0x696668,0x776858,0x6a7270,0x727d86];
 
 /** Fit the flat top already present on short mapped shells. Keep all
  * separately authored roofs and entrances, including the yard roof kit. */
-export function rooflineLayout(b:House,door?:Point,blocked?:Ribbon) {
+export function rooflineLayout(b:House,door?:Point,blocked?:Ribbon,partyWalls?:PartyWalls) {
   const edges:RoofEdge[]=[];
   if(!b.neighbourhood||b.eastern||b.h<3.1||b.h>4.45||b.roofShape||b.roofHeight!=null||
     !b.tags||Object.keys(b.tags).some(k=>k.startsWith('roof:'))||housingProfile(b))return edges;
@@ -40,6 +41,8 @@ export function rooflineLayout(b:House,door?:Point,blocked?:Ribbon) {
   const shadeY=rows[0].y+rows[0].height*.5+.52;
   for(const [i,e] of facadeEdges(b.p).entries()){
     if(e.length<4||e.length>48||eastOwnsWall(b,e))continue;
+    const covered=coveredTo(partyWalls?.get(e.a),datum);
+    if(covered>=b.h-.02)continue;
     // A bounding circle around each short span includes both the front
     // projection and the end caps. The longer edges are divided to avoid
     // excluding the whole street when the course runs parallel to a wall.
@@ -54,11 +57,14 @@ export function rooflineLayout(b:House,door?:Point,blocked?:Ribbon) {
     }
     const {x,z,yaw}=e;
     const edge:RoofEdge={x,y,z,yaw,width:e.length-.055,height:1,tint,profile,ordinarySurface,shades:[],sills:[]};
+    // An exposed roof lip may survive above a lower neighbour. Never run
+    // a downpipe through its roof or decorate the hidden window below.
+    if(covered>=rows[0].y-rows[0].height/2-.02){edges.push(edge);continue;}
     const shift=(u:number)=>({x:e.a[0]+e.ux*u,z:e.a[1]+e.uz*u});
     const away=(p:Point,r:number)=>!door||Math.hypot(p.x-door.x,p.z-door.z)>=1.59+r;
     // Connect a downpipe to one end of selected gutters. It occupies the
     // corner pier, outside the sash, the opening shutters and the doorway.
-    if(e.length>=6&&(mixed+i)%3!==0){
+    if(covered<0&&e.length>=6&&(mixed+i)%3!==0){
       const p=shift(((mixed>>>6)&1) ? .32 : e.length-.32);
       if(away(p,.18))edge.pipe={...p,y,yaw,width:1,height:b.h/3.2,tint:zinc[(mixed>>>5)&3]};
     }

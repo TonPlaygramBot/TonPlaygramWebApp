@@ -323,8 +323,10 @@ export function aiInput(r, track, time, difficulty = 'street', racers = [], opti
   // This limits pedal chatter and helps rivals carry pace out of a bend.
   const accelerating = !braking && r.speed < safeSpeed - .35;
   const recovery=(r.aiStuckTime||0)>3 && time-(r.recoveryAt??-10)>6?aiRecoveryPose(r,n,track,racers):null;
+  // A boost pickup would undermine the same clearance check as nitro.
+  const saveBoost=localCircuit&&role&&r.raceItem==='boost'&&!tactics.boostSafe;
   return {
-    useItem: tactics.shield===true || shouldAIUseRaceItem(r, racers, track, time),
+    useItem: tactics.shield===true || (!saveBoost && shouldAIUseRaceItem(r, racers, track, time)),
     aiLane, aiPassLane:tactics.aiPassLane, aiPassUntil:tactics.aiPassUntil,
     recover:!!recovery, aiRecovery:recovery,
     throttle: accelerating,

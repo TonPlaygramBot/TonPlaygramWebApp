@@ -13,7 +13,7 @@ import { VEHICLE_COLLECTION, roadVehicleFor } from './vehicleCollection.mjs';
 import { FORCE_VEHICLE_BOUNDS } from './albanianForces.mjs';
 import { CITY_POPULATION } from './cityPopulation.mjs';
 import { signalsNear, signalPhase, amberSecondsRemaining, onCarriageway } from './streetLayout.mjs';
-import {actorVelocity, crossingConflict, followingSpeed} from './trafficAwareness.mjs';
+import {actorVelocity, crossingConflict, crossingPadding, DRIVER_SIDE_MARGIN, followingSpeed} from './trafficAwareness.mjs';
 const turn=a=>Math.atan2(Math.sin(a),Math.cos(a));
 const cellKey=(x,z)=>x>=-32768&&x<32768&&z>=-32768&&z<32768?x*65536+z:`${x},${z}`;
 const key=(x,z)=>cellKey(Math.floor(x/32),Math.floor(z/32));
@@ -228,7 +228,7 @@ export function redSignalGap(car,time,civilianAmber=false){
 // Keep the nearest physical gap for the movement clamp, but let an upcoming
 // stop still limit cruise speed behind a moving queue. Only the civilian
 // lane follower opts into this look-ahead.
-export function trafficDecision(car,vehicles,pedestrians,time,civilianAmber=false,anticipateStops=false){
+export function trafficDecision(car,vehicles,pedestrians,time,civilianAmber=false,anticipateStops=false,mode){
   const shape=vehicleSize(car),fx=-Math.sin(car.heading),fz=-Math.cos(car.heading);
   let gap=redSignalGap(car,time,civilianAmber),reason=Number.isFinite(gap)?'signal':'',leaderSpeed=0;
   const roundabout=roundaboutGap(car,time);if(roundabout<gap){gap=roundabout;reason='traffic-officer';}
@@ -249,8 +249,12 @@ export function trafficDecision(car,vehicles,pedestrians,time,civilianAmber=fals
     }
   }
   for(const n of pedestrians){if(n.health<=0||n.carId||n.aircraftId||n.motion==='drive')continue;const dx=n.x-car.x,dz=n.z-car.z,f=dx*fx+dz*fz;
-    if(f>0&&(Math.abs(dx*fz-dz*fx)<shape.width*.5+.7||crossingConflict(car,n,shape.width*.5+.7,shape.length*.5+.8))){
-      const d=f-shape.length*.5-.8;
+    if(f<=0)continue;
+    const bike=mode==='solo'&&n.motion==='cycle'&&n.kind==='civilian'&&vehicleSize(n);
+    const padding=crossingPadding(car.heading,n.heading,bike);
+    const width=shape.width*.5+(padding.side+DRIVER_SIDE_MARGIN);
+    if(Math.abs(dx*fz-dz*fx)<width||crossingConflict(car,n,width,shape.length*.5+padding.front)){
+      const d=f-shape.length*.5-padding.front;
       stopGap=Math.min(stopGap,d);
       if(d<gap){gap=d;reason='pedestrian';leaderSpeed=0;}
     }
@@ -380,7 +384,7 @@ export function updateTraffic(state,dt,onImpact){
     if(through&&link?.bendHeading!=null&&d<3)desired+=turn(link.bendHeading-desired)*(1-d/3);
     const refresh=close||!car.awareness||state.elapsed>=car.awarenessAt;
     const nearbyPeople=refresh?people.near(car.x,car.z,50):[];
-    if(refresh){car.awareness=trafficDecision(car,vehicles.near(car.x,car.z,55),nearbyPeople,state.elapsed,true,civilian);car.awarenessAt=state.elapsed+.25;}
+    if(refresh){car.awareness=trafficDecision(car,vehicles.near(car.x,car.z,55),nearbyPeople,state.elapsed,true,civilian,state.mode);car.awarenessAt=state.elapsed+.25;}
     const decision=car.awareness;
     let target=cornerSpeed(turn(desired-car.heading),decision.target),junctionGap=Infinity;
     if (civilian && car.cityPace !== undefined) target = Math.min(target, car.cityPace);

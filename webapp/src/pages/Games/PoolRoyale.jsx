@@ -11,7 +11,7 @@ import React, {
   useState
 } from 'react';
 import * as THREE from 'three';
-import { createReplayHighlights, prepareReplayTrail } from './shared/billiardReplay.js';
+import { createReplayHighlights, prepareReplayTrail, prepareShotReplay, poseReplayCue } from './shared/billiardReplay.js';
 import BilliardReplaySlate from './shared/BilliardReplaySlate.jsx';
 import { createLiveBilliardPlayers } from './shared/liveBilliardPlayers.ts';
 import { isFreeBilliardTable, useBilliardPlayers } from './shared/BilliardPlayerSetting.jsx';
@@ -5624,14 +5624,8 @@ const PLAYER_CUE_RELEASE_DURATION_MS = 1040;
 const PLAYER_CUE_IMPACT_HOLD_MS = 540;
 const MIN_PULLBACK_GAP = BALL_R * 0.75;
 const REPLAY_CUE_STROKE_SLOWDOWN = 1.35;
-const REPLAY_CUE_STROKE_LEAD_IN_MS = 240; // include visible cue pullback before impact in replay
-const REPLAY_CUE_RELEASE_VISIBILITY_MULTIPLIER = 1; // keep replay release timing unscaled to match Snooker Royal
-const REPLAY_CUE_STARTS_ON_STROKE = false; // replay starts before impact so pullback + push motion are visible
 const RANDOM_BREAK_REVEAL_DELAY_MS = 360;
 const RANDOM_BREAK_RESULT_PAUSE_MS = 480;
-const REPLAY_CUE_MIN_PULLBACK_MS = 220; // guarantee a readable pullback in replay/broadcast clips
-const REPLAY_CUE_MIN_RELEASE_MS = 180; // keep forward stroke visible while still feeling fast
-const MIN_VISIBLE_CUE_PUSH_DISTANCE = BALL_R * 0.12;
 const CUE_STROKE_POST_HIT_CAMERA_HOLD_MS = 140; // hold broadcast cue angle a bit longer so forward push reads clearly
 // Keep the live stroke timing aligned with the reference cue motion:
 // quick push forward and a short hold before snapping back to idle.
@@ -5646,35 +5640,6 @@ const RAIL_OVERHEAD_OPPOSITE_DIRECTION_DOT = 0.45;
 const RAIL_OVERHEAD_CROWD_RADIUS = BALL_DIAMETER * 1.8;
 const RAIL_OVERHEAD_CROWD_BALL_THRESHOLD = 3;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const ensureCueStrokeForwardMotion = ({
-  pullPos,
-  impactPos,
-  fallbackDirection,
-  minDistance = MIN_VISIBLE_CUE_PUSH_DISTANCE
-}) => {
-  if (!pullPos || !impactPos) {
-    return { pullPos, impactPos, direction: fallbackDirection ?? new THREE.Vector3(0, 0, 1) };
-  }
-  const direction = new THREE.Vector3().subVectors(impactPos, pullPos);
-  if (direction.lengthSq() <= 1e-8) {
-    if (fallbackDirection?.lengthSq() > 1e-8) {
-      direction.copy(fallbackDirection);
-    } else {
-      direction.set(0, 0, 1);
-    }
-  }
-  direction.y = 0;
-  if (direction.lengthSq() <= 1e-8) {
-    direction.set(0, 0, 1);
-  }
-  direction.normalize();
-  const separation = pullPos.distanceTo(impactPos);
-  if (separation + 1e-6 >= Math.max(0, minDistance)) {
-    return { pullPos, impactPos, direction };
-  }
-  const adjustedPull = pullPos.clone().addScaledVector(direction, -Math.max(0, minDistance));
-  return { pullPos: adjustedPull, impactPos, direction };
-};
 const BREAK_DIE_SIZE = BALL_R * 2.25;
 const BREAK_DIE_CORNER_RADIUS = BREAK_DIE_SIZE * 0.17;
 const BREAK_DIE_PIP_RADIUS = BREAK_DIE_SIZE * 0.095;
@@ -14675,6 +14640,8 @@ function PoolRoyaleGame({
   ]);
   const isTraining = playType === 'training';
   const [visit, setVisit] = useState(emptyVisit);
+  const [practiceReplay, setPracticeReplay] = useState(null);
+  const reviewShotRef = useRef(null);
   const visitRef = useRef(emptyVisit);
 
   const hasCareerTaskId = Boolean(careerStageId);
@@ -15237,6 +15204,7 @@ function PoolRoyaleGame({
     if (!isFreePractice) return;
     visitRef.current = emptyVisit;
     setVisit(emptyVisit);
+    setPracticeReplay(null);
     const activeLevel = trainingLevelRef.current || trainingLevel || 1;
     setRuleToast(null);
     setPottedBySeat({ A: [], B: [] });
@@ -19084,8 +19052,6 @@ const shotPowerRef = useRef(0);
       const tmpReplayScale = new THREE.Vector3();
       const tmpReplayPos = new THREE.Vector3();
       const tmpReplayCueA = new THREE.Vector3();
-      const tmpReplayCueB = new THREE.Vector3();
-      const tmpReplayCueC = new THREE.Vector3();
       const tmpCueStrokeA = new THREE.Vector3();
       const tmpCueStrokeB = new THREE.Vector3();
       const setShootingState = (value) => {
@@ -22078,7 +22044,7 @@ const shotPowerRef = useRef(0);
           if (shotRecording.startTime == null) {
             shotRecording.startTime = timestamp;
           }
-          const relative = Math.max(0, timestamp - start);
+          const relative = Math.max(shotRecording.frames.at(-1)?.t ?? 0, timestamp - start);
           const snapshot = captureBallSnapshot();
           const cameraSnapshot =
             relative >= REPLAY_CAMERA_START_DELAY_MS
@@ -22171,11 +22137,12 @@ const shotPowerRef = useRef(0);
               } else if (scaleA) {
                 ball.mesh.scale.set(scaleA.x, scaleA.y, scaleA.z);
               }
-              if (meshB.visible != null) {
-                ball.mesh.visible = meshB.visible;
+              if (meshA.visible != null) {
+                ball.mesh.visible = meshA.visible;
               }
             }
-            syncBallContactShadow(ball, BALL_CENTER_Y, BALL_SHADOW_Y, BALL_R, bState.active !== false);
+            ball.active = aState.active !== false;
+            syncBallContactShadow(ball, BALL_CENTER_Y, BALL_SHADOW_Y, BALL_R, ball.active);
           });
           const cueStateA = frameA.cue ?? null;
           const cueStateB = frameB?.cue ?? cueStateA;
@@ -22362,180 +22329,8 @@ const shotPowerRef = useRef(0);
             syncCueShadow();
             return;
           }
-          const idleSnap =
-            normalizeVector3Snapshot(stroke.idle ?? stroke.warmup ?? stroke.start) ??
-            normalizeVector3Snapshot(stroke.start ?? stroke.warmup);
-          const pullSnap = normalizeVector3Snapshot(
-            stroke.pull ?? stroke.start ?? stroke.warmup,
-            idleSnap
-          );
-          const impactSnap = normalizeVector3Snapshot(stroke.impact, pullSnap);
-          const followSnap = normalizeVector3Snapshot(
-            stroke.follow ?? stroke.settle ?? stroke.impact,
-            impactSnap
-          );
-          if (!idleSnap || !pullSnap || !impactSnap || !followSnap) {
-            if (!applyCueSnapshot()) {
-              cueStick.visible = false;
-              cueAnimating = false;
-              syncCueShadow();
-            }
-            return;
-          }
-          const replayScale = REPLAY_CUE_STROKE_SLOWDOWN;
-          let pullback =
-            Math.max(
-              REPLAY_CUE_MIN_PULLBACK_MS,
-              Math.max(0, stroke.pullback ?? stroke.pullbackDuration ?? 0) * replayScale
-            );
-          let release =
-            Math.max(
-              REPLAY_CUE_MIN_RELEASE_MS,
-              Math.max(
-                0,
-                stroke.release ??
-                  stroke.releaseDuration ??
-                  stroke.forward ??
-                  stroke.forwardDuration ??
-                  0
-              ) * replayScale * REPLAY_CUE_RELEASE_VISIBILITY_MULTIPLIER
-            );
-          let followTime =
-            Math.max(
-              0,
-              stroke.followTime ??
-                stroke.followDuration ??
-                stroke.settleTime ??
-                stroke.settleDuration ??
-                0
-            ) * replayScale;
-          let recoverTime =
-            Math.max(
-              0,
-              stroke.recoverTime ??
-                stroke.recoverDuration ??
-                stroke.returnTime ??
-                stroke.returnDuration ??
-                0
-            ) * replayScale;
-          const cueAxis = tmpReplayCueC
-            .set(
-              Number.isFinite(stroke.rotationY) ? Math.sin(stroke.rotationY - Math.PI) : 0,
-              0,
-              Number.isFinite(stroke.rotationY) ? Math.cos(stroke.rotationY - Math.PI) : 1
-            )
-            .normalize();
-          const normalizedStroke = ensureCueStrokeForwardMotion({
-            pullPos: tmpReplayCueB.set(pullSnap.x, pullSnap.y, pullSnap.z),
-            impactPos: tmpReplayCueA.set(impactSnap.x, impactSnap.y, impactSnap.z),
-            fallbackDirection: cueAxis
-          });
-          const resolvedPullSnap = normalizedStroke.pullPos;
-          const resolvedImpactSnap = normalizedStroke.impactPos;
-          const startOffset = Math.max(0, stroke.startOffset ?? 0);
-          // Allow replay lead-in to advance the cue stroke timeline even when
-          // the recorded stroke offset is short, so replays open on visible
-          // cue charging instead of a static idle pose.
-          const localTimeBase =
-            targetTime - (startOffset - REPLAY_CUE_STROKE_LEAD_IN_MS);
-          const playbackWindow = Number.isFinite(playback?.duration)
-            ? Math.max(playback.duration, 1400)
-            : 1400;
-          const replayStrokeBudget = Math.max(1100, playbackWindow * 0.9);
-          const totalReplayStrokeTime = pullback + release + followTime + recoverTime;
-          if (totalReplayStrokeTime > replayStrokeBudget) {
-            const releaseFloor = Math.min(520, replayStrokeBudget * 0.34);
-            const pullFloor = Math.min(320, replayStrokeBudget * 0.22);
-            const baseCore = Math.max(pullFloor + releaseFloor, 1);
-            const remaining = Math.max(0, replayStrokeBudget - baseCore);
-            const tailTotal = Math.max(followTime + recoverTime, 1e-6);
-            pullback = pullFloor;
-            release = releaseFloor;
-            followTime = remaining * (followTime / tailTotal) * 0.6;
-            recoverTime = remaining * (recoverTime / tailTotal) * 0.4;
-          }
-          const pullEnd = pullback;
-          const impactEnd = pullEnd + release;
-          const followEnd = impactEnd + followTime;
-          const recoverEnd = followEnd + recoverTime;
-          const hitAlignOffset = REPLAY_CUE_STARTS_ON_STROKE ? impactEnd : 0;
-          const localTime = Math.max(0, localTimeBase + hitAlignOffset);
-          tmpReplayCueA.set(idleSnap.x, idleSnap.y, idleSnap.z);
-          tmpReplayCueB.copy(resolvedPullSnap);
-          cueStick.rotation.order = stroke.rotationOrder === 'YXZ' ? 'YXZ' : 'XYZ';
-          cueStick.rotation.y = Number.isFinite(stroke.rotationY)
-            ? stroke.rotationY
-            : cueStick.rotation.y;
-          cueStick.rotation.x = Number.isFinite(stroke.rotationX)
-            ? stroke.rotationX
-            : cueStick.rotation.x;
-          cueStick.visible = true;
-          cueAnimating = true;
-          if (localTime <= 0) {
-            cueStick.position.copy(tmpReplayCueA);
-            syncCueShadow();
-            return;
-          }
-          if (localTime <= pullEnd && pullback > 0) {
-            const t = THREE.MathUtils.clamp(localTime / Math.max(pullback, 1e-6), 0, 1);
-            const eased = easeInOutCubic(t);
-            cueStick.position.lerpVectors(tmpReplayCueA, tmpReplayCueB, eased);
-            syncCueShadow();
-            return;
-          }
-          if (localTime <= impactEnd) {
-            const t = THREE.MathUtils.clamp(
-              (localTime - pullEnd) / Math.max(release, 1e-6),
-              0,
-              1
-            );
-            const eased = easeInOutCubic(t);
-            tmpReplayCueA.copy(resolvedPullSnap);
-            tmpReplayCueB.copy(resolvedImpactSnap);
-            cueStick.position.lerpVectors(tmpReplayCueA, tmpReplayCueB, eased);
-            syncCueShadow();
-            return;
-          }
-          if (localTime <= followEnd && followTime > 0) {
-            const t = THREE.MathUtils.clamp(
-              (localTime - impactEnd) / Math.max(followTime, 1e-6),
-              0,
-              1
-            );
-            const eased = easeOutCubic(t);
-            tmpReplayCueA.copy(resolvedImpactSnap);
-            tmpReplayCueB.set(followSnap.x, followSnap.y, followSnap.z);
-            cueStick.visible = true;
-            cueStick.position.lerpVectors(tmpReplayCueA, tmpReplayCueB, eased);
-            syncCueShadow();
-            return;
-          }
-          if (localTime <= recoverEnd && recoverTime > 0) {
-            const t = THREE.MathUtils.clamp(
-              (localTime - followEnd) / Math.max(recoverTime, 1e-6),
-              0,
-              1
-            );
-            const eased = easeInOutCubic(t);
-            tmpReplayCueA.set(followSnap.x, followSnap.y, followSnap.z);
-            tmpReplayCueB.set(idleSnap.x, idleSnap.y, idleSnap.z);
-            cueStick.visible = true;
-            cueStick.position.lerpVectors(tmpReplayCueA, tmpReplayCueB, eased);
-            syncCueShadow();
-            return;
-          }
-          const replayHoldWindow = Number.isFinite(playback?.duration)
-            ? playback.duration
-            : recoverEnd;
-          if (localTime <= replayHoldWindow) {
-            cueStick.visible = true;
-            cueStick.position.set(idleSnap.x, idleSnap.y, idleSnap.z);
-            cueAnimating = true;
-            syncCueShadow();
-            return;
-          }
-          cueStick.visible = false;
-          cueAnimating = false;
+          poseReplayCue(cueStick, stroke, targetTime);
+          cueAnimating = cueStick.visible;
           syncCueShadow();
         };
 
@@ -22582,108 +22377,6 @@ const shotPowerRef = useRef(0);
           return false;
         };
 
-        const trimReplayRecording = (recording) => {
-          const rawFrames = recording?.frames ?? [];
-          const frames = rawFrames
-            .map((frame) => ({ ...frame, t: Number(frame?.t) || 0 }))
-            .sort((a, b) => a.t - b.t);
-          const cuePath = recording?.cuePath ?? [];
-          const cueStrokeRaw = recording?.cueStroke ?? null;
-          const normalizeStrokeVec = (value) =>
-            normalizeVector3Snapshot(value, { x: 0, y: BALL_CENTER_Y, z: 0 });
-          const cueStroke = cueStrokeRaw
-            ? {
-                warmup: normalizeStrokeVec(cueStrokeRaw.warmup ?? cueStrokeRaw.idle),
-                start: normalizeStrokeVec(
-                  cueStrokeRaw.start ?? cueStrokeRaw.pull ?? cueStrokeRaw.warmup
-                ),
-                idle: normalizeStrokeVec(cueStrokeRaw.idle ?? cueStrokeRaw.warmup),
-                pull: normalizeStrokeVec(
-                  cueStrokeRaw.pull ?? cueStrokeRaw.start ?? cueStrokeRaw.warmup
-                ),
-                impact: normalizeStrokeVec(
-                  cueStrokeRaw.impact ?? cueStrokeRaw.follow ?? cueStrokeRaw.start
-                ),
-                follow: normalizeStrokeVec(
-                  cueStrokeRaw.follow ?? cueStrokeRaw.settle ?? cueStrokeRaw.impact
-                ),
-                settle: normalizeStrokeVec(
-                  cueStrokeRaw.settle ?? cueStrokeRaw.follow ?? cueStrokeRaw.impact
-                ),
-                rotationX: Number.isFinite(cueStrokeRaw.rotationX) ? cueStrokeRaw.rotationX : 0,
-                rotationY: Number.isFinite(cueStrokeRaw.rotationY) ? cueStrokeRaw.rotationY : 0,
-                pullback: Math.max(0, cueStrokeRaw.pullbackDuration ?? cueStrokeRaw.pullback ?? 0),
-                forward: Math.max(
-                  0,
-                  cueStrokeRaw.releaseDuration ??
-                    cueStrokeRaw.forwardDuration ??
-                    cueStrokeRaw.release ??
-                    cueStrokeRaw.forward ??
-                    0
-                ),
-                release: Math.max(
-                  0,
-                  cueStrokeRaw.releaseDuration ??
-                    cueStrokeRaw.forwardDuration ??
-                    cueStrokeRaw.release ??
-                    cueStrokeRaw.forward ??
-                    0
-                ),
-                settleTime: Math.max(
-                  0,
-                  cueStrokeRaw.followDuration ??
-                    cueStrokeRaw.settleDuration ??
-                    cueStrokeRaw.followTime ??
-                    cueStrokeRaw.settleTime ??
-                    0
-                ),
-                followDuration: Math.max(
-                  0,
-                  cueStrokeRaw.followDuration ??
-                    cueStrokeRaw.settleDuration ??
-                    cueStrokeRaw.followTime ??
-                    cueStrokeRaw.settleTime ??
-                    0
-                ),
-                recoverTime: Math.max(
-                  0,
-                  cueStrokeRaw.recoverDuration ??
-                    cueStrokeRaw.returnDuration ??
-                    cueStrokeRaw.recoverTime ??
-                    cueStrokeRaw.returnTime ??
-                    0
-                ),
-                recoverDuration: Math.max(
-                  0,
-                  cueStrokeRaw.recoverDuration ??
-                    cueStrokeRaw.returnDuration ??
-                    cueStrokeRaw.recoverTime ??
-                    cueStrokeRaw.returnTime ??
-                    0
-                ),
-                startOffset: Math.max(0, cueStrokeRaw.startOffset ?? 0)
-              }
-            : null;
-          if (frames.length === 0) return { frames, cuePath, duration: 0, cueStroke };
-          let duration = frames[frames.length - 1]?.t ?? 0;
-          if (!Number.isFinite(duration) || duration <= 0) {
-            const frameSeed = frames[frames.length - 1] ?? frames[0];
-            const fallbackDuration = 180;
-            frames.push({
-              ...frameSeed,
-              t: fallbackDuration
-            });
-            duration = fallbackDuration;
-          } else if (frames.length === 1) {
-            frames.push({
-              ...frames[0],
-              t: duration + 16
-            });
-            duration = frames[1].t;
-          }
-          return { frames, cuePath, duration, cueStroke };
-        };
-
         const storeReplayCameraFrame = () => {
           const activeCamera = activeRenderCameraRef.current ?? camera;
           const storedTarget =
@@ -22720,25 +22413,9 @@ const shotPowerRef = useRef(0);
 
         const primeReplayCueStick = (playback) => {
           if (!cueStick) return;
-          const stroke = playback?.cueStroke ?? null;
-          if (stroke) {
-            const warmupSnap =
-              normalizeVector3Snapshot(stroke.warmup, stroke.start) ??
-              normalizeVector3Snapshot(stroke.start);
-            if (warmupSnap) {
-              cueStick.position.set(warmupSnap.x, warmupSnap.y, warmupSnap.z);
-              cueStick.rotation.order = stroke.rotationOrder === 'YXZ' ? 'YXZ' : 'XYZ';
-              if (Number.isFinite(stroke.rotationY)) {
-                cueStick.rotation.y = stroke.rotationY;
-              }
-              if (Number.isFinite(stroke.rotationX)) {
-                cueStick.rotation.x = stroke.rotationX;
-              }
-              cueStick.visible = true;
-              cueAnimating = true;
-              syncCueShadow();
-              return;
-            }
+          if (playback.cueStroke) {
+            applyReplayCueStroke(playback, 0);
+            return;
           }
           const cueSnapshot = playback?.frames?.[0]?.cue ?? null;
           if (cueSnapshot?.position) {
@@ -22799,29 +22476,34 @@ const shotPowerRef = useRef(0);
           ];
         };
 
-        const startShotReplay = (postShotSnapshot) => {
+        const startShotReplay = (postShotSnapshot, practiceClip = null) => {
           if (replayPlaybackRef.current) return;
-          if (!shotRecording) return;
+          const recording = practiceClip ?? shotRecording;
+          if (!recording) return;
           const hasCapturedFrames =
-            Array.isArray(shotRecording.frames) && shotRecording.frames.length > 0;
+            Array.isArray(recording.frames) && recording.frames.length > 0;
           const recordingWithFrames = hasCapturedFrames
-            ? shotRecording
+            ? recording
             : {
-                ...shotRecording,
-                frames: buildSyntheticReplayFrames(shotRecording, postShotSnapshot)
+                ...recording,
+                frames: buildSyntheticReplayFrames(recording, postShotSnapshot)
               };
           if (!recordingWithFrames.frames?.length) return;
-          const trimmed = trimReplayRecording(recordingWithFrames);
+          const trimmed = prepareShotReplay(recordingWithFrames, REPLAY_CUE_STROKE_SLOWDOWN);
           const duration = trimmed.duration;
           if (!Number.isFinite(duration) || duration <= 0) return;
           setReplayActive(true);
-          setReplayFoul(shotRecording?.replayFoul ?? null);
-          overheadBroadcastVariantRef.current = 'replay';
+          setReplayFoul(recording?.replayFoul ?? null);
           storeReplayCameraFrame();
-          resetCameraForReplay();
+          // A manual review borrows the replay camera without changing the
+          // player's aim, orbit or locked top view for the next attempt.
+          if (!practiceClip) {
+            overheadBroadcastVariantRef.current = 'replay';
+            resetCameraForReplay();
+          }
           pocketLighting.clear();
           replayPlayback = {
-            highlights: createReplayHighlights(trimmed.frames, centers, BALL_R, shotRecording.replayFoul),
+            highlights: createReplayHighlights(trimmed.frames, centers, BALL_R, recording.replayFoul),
             frames: trimmed.frames,
             cuePath: trimmed.cuePath,
             cueStroke: trimmed.cueStroke ?? null,
@@ -22829,14 +22511,15 @@ const shotPowerRef = useRef(0);
             startedAt: performance.now(),
             lastIndex: 0,
             postState: postShotSnapshot,
+            preserveView: Boolean(practiceClip),
             pocketDrops: pausedPocketDrops ?? pocketDropRef.current
           };
           pausedPocketDrops = pocketDropRef.current;
           pocketDropRef.current = new Map();
           replayPlaybackRef.current = replayPlayback;
           replayFrames.reset();
-          shotReplayRef.current = shotRecording;
-          applyBallSnapshot(shotRecording.startState ?? []);
+          shotReplayRef.current = recording;
+          applyBallSnapshot(recording.startState ?? []);
           updateReplayTrail(replayPlayback.cuePath, 0);
           primeReplayCueStick(replayPlayback);
           const path = replayPlayback.cuePath ?? [];
@@ -22865,6 +22548,18 @@ const shotPowerRef = useRef(0);
               }
             }
           }
+        };
+
+        // Review the settled shot against a fresh snapshot so any placement
+        // made since the original shot survives playback and Skip.
+        reviewShotRef.current = (clip) => {
+          const hud = hudRef.current;
+          if (disposed || !clip || shooting || replayPlaybackRef.current ||
+              replayBannerTimeoutRef.current || trainingModeRef.current !== 'solo' ||
+              hud?.turn !== 0 || hud.over || hud.inHand || inHandDrag.active ||
+              sliderInstanceRef.current?.dragging || shotPreparationRef.current || cueStrokeStateRef.current ||
+              !allStopped(balls)) return;
+          startShotReplay(captureBallSnapshot(), clip);
         };
 
         const waitMs = (ms = 0) =>
@@ -22907,9 +22602,8 @@ const shotPowerRef = useRef(0);
           }
           cueAnimating = false;
           if (playback.pocketDrops) {
-            const pocketDuration = Number.isFinite(playback.duration)
-              ? playback.duration
-              : 0;
+            // Skip may restore a pocket animation long before the clip ends.
+            const pocketDuration = Math.max(0, performance.now() - playback.startedAt);
             playback.pocketDrops.forEach((entry) => {
               entry.start += pocketDuration;
             });
@@ -22921,7 +22615,7 @@ const shotPowerRef = useRef(0);
           shotReplayRef.current = null;
           replayCameraRef.current = null;
           replayFrameCameraRef.current = null;
-          overheadBroadcastVariantRef.current = 'rail';
+          if (!playback.preserveView) overheadBroadcastVariantRef.current = 'rail';
           setReplayActive(false);
           setReplayFoul(null);
         };
@@ -25246,6 +24940,7 @@ const shotPowerRef = useRef(0);
             .multiplyScalar(speedBase * powerScale);
           const predictedCueSpeed = base.length();
           shotPrediction.speed = predictedCueSpeed;
+          if (isTraining) setPracticeReplay(null);
           if (shouldRecordReplay) {
             const frameTiming = frameTimingRef.current;
             const frameTimeMs =
@@ -25553,23 +25248,22 @@ const shotPowerRef = useRef(0);
           const applyShotImpactOnce = () => {
             if (shotImpactApplied) return;
             shotImpactApplied = true;
+            if (shotRecording?.cueStroke) {
+              shotRecording.cueStroke.firstMotionFrame = shotRecording.frames.length;
+            }
             applyShotAtImpact(shotImpactPayload);
           };
           if (ENABLE_CUE_STROKE_ANIMATION && shotRecording) {
-            const strokeStartOffset = REPLAY_CUE_START_HOLD_MS;
             shotRecording.cueStroke = {
               idle: serializeVector3Snapshot(idlePos),
               pull: serializeVector3Snapshot(releaseStartPos),
               impact: serializeVector3Snapshot(contactPos),
               follow: serializeVector3Snapshot(followPos),
-              rotationX: cueStick.rotation.x,
-              rotationY: cueStick.rotation.y,
-              rotationOrder: 'YXZ',
+              rotation: serializeQuaternionSnapshot(cueStick.quaternion),
               pullbackDuration,
-              releaseDuration: strikeDuration,
+              strikeDuration,
               followDuration: followDurationResolved,
-              recoverDuration,
-              startOffset: strokeStartOffset
+              recoverDuration
             };
           }
           if (ENABLE_CUE_STROKE_ANIMATION) {
@@ -27777,6 +27471,9 @@ const shotPowerRef = useRef(0);
           visitRef.current = stats;
           if (local) saveVisit('poolroyale', isTraining ? 'training' : 'career', stats);
           if (isTraining) setVisit(stats);
+          if (isFreePractice && local && trainingModeRef.current === 'solo' && shotRecording?.frames.length > 1) {
+            setPracticeReplay(shotRecording);
+          }
         }
         if (isTraining) {
           const disableRuleEnding = !trainingRulesRef.current;
@@ -28222,7 +27919,8 @@ const shotPowerRef = useRef(0);
               setReplayBanner(null);
               const slateLead = triggerReplaySlate(replayBannerText, { accent: replayAccent });
               const beginReplay = () => {
-                shotRecording = recordingForReplay;
+                // The player may have begun a new stroke during the slate.
+                if (disposed || shooting || shotRecording !== recordingForReplay) return;
                 if (recordingForReplay) {
                   startShotReplay(postShotSnapshot);
                 } else {
@@ -30647,6 +30345,8 @@ const shotPowerRef = useRef(0);
         pendingLayoutRef.current = competitionMatch ? captureBallSnapshot() : null;
         captureReplayCameraSnapshotRef.current = null;
         skipReplayRef.current = () => {};
+        reviewShotRef.current = null;
+        setPracticeReplay(null);
         pendingRemoteReplayRef.current = null;
         incomingRemoteShotRef.current = null;
         remoteShotActiveRef.current = false;
@@ -32077,7 +31777,9 @@ const shotPowerRef = useRef(0);
             right: 'calc(0.75rem + env(safe-area-inset-right, 0px))'
           }}
         >
-          {isFreePractice && <PracticeReadout game="poolroyale" stats={visit} />}
+          {isFreePractice && <PracticeReadout game="poolroyale" stats={visit}
+            onReview={practiceReplay && showPowerSlider && !hud.inHand && !replayBanner && !replaySlate &&
+              trainingModeState === 'solo' ? () => reviewShotRef.current?.(practiceReplay) : null} />}
           {usesCareerAttempts && showTrainingIntroCard && (
             <div className="pointer-events-none w-60 rounded-2xl border border-emerald-400/50 bg-black/80 p-3 text-sm text-white shadow-[0_24px_48px_rgba(0,0,0,0.6)] backdrop-blur">
               <p className="text-[11px] uppercase tracking-[0.28em] text-emerald-200">Practice start</p>
