@@ -9,7 +9,7 @@ import {
   cuePoseFromGrip, setCuePose, updateHumanPose,
   type HumanRig, type ShotState
 } from './poolRoyalReferenceHuman.ts';
-import { refinePoolRoyalBridge, poolRoyalEyeView, type HumanEyeView } from './poolRoyalPlayerPose.ts';
+import { createBridgeMotion, refinePoolRoyalBridge, poolRoyalEyeView, type BridgeMotion, type HumanEyeView } from './poolRoyalPlayerPose.ts';
 import { BilliardCarry, createBilliardHolders } from './billiardCarry.ts';
 import { createBilliardOpponent } from './billiardOpponent.mjs';
 import { posePoolRoyalCue } from './createPoolRoyalCue.ts';
@@ -75,6 +75,7 @@ type Player = {
   planted: boolean;
   handClear: boolean;
   carry?: BilliardCarry;
+  bridgeMotion?: BridgeMotion;
   lastSlope?: number;
   lastRest?: boolean;
   strokePose?: { position: THREE.Vector3; bones: Map<THREE.Bone, THREE.Quaternion> };
@@ -305,6 +306,7 @@ export class PoolRoyalHumanPlayers {
         if (reachEquipment) this.group.add(reachEquipment.group);
         this.players.push({ seat, human, cue, walk, initialized: false, state: 'idle',
           carry: options.carryCue ? new BilliardCarry() : undefined,
+          bridgeMotion: options.carryCue && options.liveEquipment ? createBridgeMotion(human) : undefined,
           gaze: new THREE.Vector2(), shotBall: new THREE.Vector3(), shotAim: new THREE.Vector3(), headMeshes, firstPerson, reachEquipment, grip, restHand, feet, planted: true, handClear: true });
       }
       if (options.carryCue && options.localPlayer) {
@@ -596,6 +598,9 @@ export class PoolRoyalHumanPlayers {
       const rearGrip = state === 'idle' ? undefined : resolvePoolRoyalRearGrip(back, tip, rearGripOffset);
       this.solverScene.add(human.modelRoot);
       this.solverScene.updateMatrixWorld(true);
+      // Save the corrected contact (including any slide around a ball)
+      // before the base animation resets the skeleton for pickup.
+      if (state === 'idle' && player.state !== 'idle' && human.poseT === 1) player.bridgeMotion?.capture();
       updateHumanPose(human, Math.min(dt, 0.033), state, rootTarget, stanceForward, bridge,
         idleRight, idleLeft, back, tip, active ? power : 0, clothY, supportMode,
         reachPose?.restDirection, rearGripOffset, rearGrip, motion);
@@ -620,14 +625,17 @@ export class PoolRoyalHumanPlayers {
         const heel = .105 * CFG.humanScale;
         const onRail = contactScene && (Math.abs(bridge.x - heel * aim.x) >= contactScene.inner.halfWidth ||
           Math.abs(bridge.z - heel * aim.z) >= contactScene.inner.halfLength);
+        const bridgeMotion = raised ? undefined : player.bridgeMotion;
         if (!raised) refinePoolRoyalBridge(human, bridge, aim, clothY, bridgeStyle,
           (this.options.realisticMovement || this.options.liveEquipment) && state !== 'idle'
             ? { back, tip, bridgeRoll, radius: (frame.cueRadius ?? (frame.cueBall.y - this.options.clothY) * 0.243) / this.referenceScale }
             : undefined,
           this.options.liveEquipment ? THREE.MathUtils.clamp(.115 + slope * 1.5, .115, .52) : 0,
-          onRail && this.options.liveEquipment ? contactScene.railY : clothY);
+          onRail && this.options.liveEquipment ? contactScene.railY : clothY, bridgeMotion);
         if (player.feet && player.movement) player.planted = plantPoolRoyalFeet(human, player.feet, player.movement, dt, false);
-        if (player.movement) relaxPoolRoyalFreeArm(human, player.movement);
+        if (player.movement && (!bridgeMotion || human.poseT < 1)) {
+          relaxPoolRoyalFreeArm(human, player.movement, bridgeMotion);
+        }
         if (motion && player.walk) player.walk.update(motion, Math.min(dt, .05));
       }
       player.handClear = true;

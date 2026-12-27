@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CFG, type HumanMotionFrame, type HumanRig } from './poolRoyalReferenceHuman.ts';
-import { solveArm } from './poolRoyalPlayerPose.ts';
+import { relaxArmRoll, solveArm, type BridgeMotion } from './poolRoyalPlayerPose.ts';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const clamp = THREE.MathUtils.clamp;
@@ -219,23 +219,38 @@ export function settlePoolRoyalRearGrip(human: HumanRig, target: THREE.Vector3, 
 }
 
 /** Let the free hand hang beside the thigh instead of retaining the rig's A-pose. */
-export function relaxPoolRoyalFreeArm(human: HumanRig, movement: PoolRoyalMovement) {
-  const weight = 1 - THREE.MathUtils.smoothstep(human.poseT, 0.02, 0.55);
+export function relaxPoolRoyalFreeArm(human: HumanRig, movement: PoolRoyalMovement,
+  bridge?: BridgeMotion) {
+  const weight = bridge ? 1 : 1 - THREE.MathUtils.smoothstep(human.poseT, 0.02, 0.55);
   if (weight <= 0) return;
   const { leftUpperArm: upper, leftLowerArm: lower, leftHand: hand } = human.bones;
   if (!upper || !lower || !hand) return;
-  const bones = [upper, lower, hand], before = bones.map(bone => bone.quaternion.clone());
+  const bones = [upper, lower, hand], before = weight < 1 ? bones.map(bone => bone.quaternion.clone()) : [];
   const turn = new THREE.Quaternion().setFromAxisAngle(UP, movement.yaw);
   const swing = Math.sin(human.walkT * 6.2) * Math.min(1, movement.velocity.length() / (1.1 * CFG.scale));
   const target = new THREE.Vector3(-0.25 * CFG.humanScale, 1.0 * CFG.humanScale,
     (0.04 + swing * 0.1) * CFG.humanScale).applyQuaternion(turn).add(movement.root);
   const pole = new THREE.Vector3(-1, 0, -0.3).applyQuaternion(turn).normalize();
-  solveArm(upper, lower, hand, target, pole);
   const fingers = new THREE.Vector3(0, -1, 0);
   const across = new THREE.Vector3(0, 0, -1).applyQuaternion(turn);
   const wrist = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(across, fingers,
     across.clone().cross(fingers))).normalize();
+  if (bridge && human.poseT > .1) {
+    // Lift before crossing the rail, then flatten and spread the fingers
+    // before landing. Interpolating joint rotations instead puts the hand
+    // below the edge until collision recovery pops it onto the cushion.
+    const reach = THREE.MathUtils.smoothstep(human.poseT, .1, 1);
+    const open = THREE.MathUtils.smoothstep(human.poseT, .1, .8);
+    target.lerp(bridge.position, reach);
+    target.y += CFG.humanScale * reach * (1 - reach);
+    wrist.slerp(bridge.rotation, open);
+    pole.lerp(new THREE.Vector3(-.1, .15, 1).applyQuaternion(turn).normalize(), reach);
+    human.leftFingers.forEach((joint, i) =>
+      joint.quaternion.slerpQuaternions(human.restQuats.get(joint)!, bridge.fingers[i], open).normalize());
+  }
+  solveArm(upper, lower, hand, target, pole);
   hand.quaternion.copy(hand.parent!.getWorldQuaternion(new THREE.Quaternion()).normalize().invert().multiply(wrist));
-  bones.forEach((bone, index) => bone.quaternion.slerpQuaternions(before[index], bone.quaternion.clone(), weight).normalize());
+  if (bridge) relaxArmRoll(human, upper, lower, hand);
+  if (weight < 1) bones.forEach((bone, index) => bone.quaternion.slerpQuaternions(before[index], bone.quaternion.clone(), weight).normalize());
   human.modelRoot.updateMatrixWorld(true);
 }
