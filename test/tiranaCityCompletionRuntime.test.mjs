@@ -143,3 +143,48 @@ test('the city draws a single pole on Luigj Gurakuqi and the standalone catalogu
   assert.equal(count(catalogue),1);
  } finally {route.dispose();catalogue.dispose();}
 });
+
+test('parking shares asynchronous road scans, respects the streaming cap and does not own the textures',()=>{
+ const road=new T.MeshStandardMaterial();
+ const layer=new CityCompletionLayer({parkingAsphalt:()=>road});
+ const textures=[new T.Texture(),new T.Texture(),new T.Texture()];
+ const lot=C.parking.find(l=>l.id==='way/745154694');
+ let disposed=0;
+ textures.forEach(t=>t.addEventListener('dispose',()=>disposed++));
+ try{
+  layer.update(1,lot.bays[80],false);
+  assert.ok(layer.white.count>90 && layer.white.count<=240);
+  assert.equal(layer.white.material.map,null);
+  [road.map,road.normalMap,road.roughnessMap]=textures;
+  layer.update(2,lot.bays[80],true);
+  assert.equal(layer.white.count,90);
+  assert.equal(layer.group.userData.visible.bays,layer.white.count);
+  for(const key of ['map','normalMap','roughnessMap'])assert.equal(layer.white.material[key],road[key]);
+  const v=layer.white.material.version;
+  layer.update(3,lot.bays[80],true);
+  assert.equal(layer.white.material.version,v);
+  layer.update(4,{x:8000,z:8000});
+  assert.equal(layer.white.count,0);
+  layer.dispose();
+  assert.equal(disposed,0);
+ }finally{layer.dispose();textures.forEach(t=>t.dispose());road.dispose();}
+});
+
+test('the race ribbon still suppresses parking and an isolated bay keeps its full footprint',()=>{
+ const bay={x:0,z:0,w:5,d:2.6,yaw:Math.PI/5};
+ const data={...C,fixtures:[],trees:[],shrubs:[],arrows:[],parking:[{id:'test/row',bays:[bay]}]};
+ const city=new CityCompletionLayer({},data);
+ const race=new CityCompletionLayer({track:{width:5,points:[[-12,0],[12,0]]}},data);
+ try{
+  city.update(1,bay);
+  race.update(1,bay);
+  assert.equal(race.white.count,0);
+  assert.equal(city.white.count,1);
+  assert.equal(city.white.geometry.index.count/3,4);
+  const m=new T.Matrix4();
+  city.white.getMatrixAt(0,m);
+  const scale=new T.Vector3().setFromMatrixScale(m);
+  assert.ok(Math.abs(scale.x-bay.w)<1e-5 && Math.abs(scale.z-bay.d)<1e-5);
+  assert.equal(city.white.material.map,null);
+ }finally{race.dispose();city.dispose();}
+});

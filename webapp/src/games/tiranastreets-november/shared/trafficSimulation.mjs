@@ -15,7 +15,7 @@ import { VEHICLE_COLLECTION, roadVehicleFor } from './vehicleCollection.mjs';
 import { FORCE_VEHICLE_BOUNDS } from './albanianForces.mjs';
 import { CITY_POPULATION } from './cityPopulation.mjs';
 import { signalsNear, signalPhase, amberSecondsRemaining, onCarriageway } from './streetLayout.mjs';
-import {actorVelocity, crossingConflict, crossingPadding, DRIVER_SIDE_MARGIN, followingSpeed} from './trafficAwareness.mjs';
+import {actorVelocity, civilianDriver, crossingConflict, crossingPadding, DRIVER_SIDE_MARGIN, followingSpeed} from './trafficAwareness.mjs';
 const turn=a=>Math.atan2(Math.sin(a),Math.cos(a));
 const cellKey=(x,z)=>x>=-32768&&x<32768&&z>=-32768&&z<32768?x*65536+z:`${x},${z}`;
 const key=(x,z)=>cellKey(Math.floor(x/32),Math.floor(z/32));
@@ -211,7 +211,6 @@ function canClearAmber(speed,frontGap,remaining){
   const secondsToClear=Math.max(0,frontGap+.90)/speed;
   return comfortableStop>frontGap&&secondsToClear+AMBER_HEADROOM<remaining;
 }
-const civilianDriver=car=>car.npcDriver===true&&!car.driver&&!car.service&&!car.forceVehicle&&!car.responsePhase&&car.model!=='police';
 export function redSignalGap(car,time,civilianAmber=false){
   const fx=-Math.sin(car.heading),fz=-Math.cos(car.heading),length=vehicleSize(car).length;
   let gap=Infinity;const seen=new Set();

@@ -176,6 +176,39 @@ async function forEachLocalTable(t, check) {
   }
 }
 
+test('on an inward walk the rounded end of the carried cue stays above the rail', async t => {
+  await forEachLocalTable(t, ({ game, m, players, scene, cueRadius, unit }) => {
+    const actor = players.players[0];
+    const cue = scene.getObjectByName('BilliardCueInHand-A');
+    const cap = cue.children.find(mesh => mesh.geometry?.type === 'SphereGeometry');
+    const railY = m.clothY + m.railH;
+    const aimForward = new THREE.Vector3(1, 0, 0);
+    const cueBall = new THREE.Vector3(.18 * m.playW, m.ballY, .26 * m.playL);
+    const frame = { activeSeat: 'A', state: 'idle', cueBall, aimForward, power: .3, nowMs: 0,
+      bridgeRailY: railY, bridgeBounds: { halfWidth: m.playW / 2, halfLength: m.playL / 2 } };
+    players.update(1 / 30, frame);
+    cueBall.z *= -1;
+    const cueTip = cueBall.clone().addScaledVector(aimForward, -m.ballR);
+    const cueBack = cueTip.clone().addScaledVector(aimForward, -m.cueLength);
+    let crossed = 0, inset;
+    for (let i = 1; i <= 150; i++) {
+      players.update(1 / 30, { ...frame, state: 'dragging', cueTip, cueBack, cueRadius, nowMs: i * 1000 / 30 });
+      if (players.atTable) break;
+      if (actor.carry.weight !== 0 || actor.movement.velocity.lengthSq() < .01) continue;
+      const grip = actor.carry.center.distanceTo(actor.carry.back);
+      inset ??= grip;
+      assert.ok(Math.abs(grip - inset) < 1e-6, game + ' holds the cue without sliding it through the fingers');
+      const center = point(cap);
+      if (Math.abs(center.x) >= m.tableW / 2 || Math.abs(center.z) >= m.tableL / 2) continue;
+      const radius = cap.geometry.parameters.radius * cap.getWorldScale(new THREE.Vector3()).x;
+      assert.ok(center.y - radius > railY, game + ' butt clears the rail');
+      assert.ok(grip * players.referenceScale > .08 * unit, game + ' fingers stay above the butt');
+      crossed++;
+    }
+    assert.ok(crossed > 8 && players.atTable, game + ' crosses the rail, then reaches the shot');
+  });
+});
+
 test('Turi steps back facing the next shot without playing the forward walk', async t => {
   await forEachLocalTable(t, ({ game, m, players, cueRadius }) => {
     const actor = players.players[0];

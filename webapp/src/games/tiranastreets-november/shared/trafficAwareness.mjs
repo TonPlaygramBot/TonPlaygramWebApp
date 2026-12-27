@@ -17,6 +17,8 @@ export function crossingPadding(carHeading, riderHeading, bike) {
 // The driver waits another 10 cm either side of the lane. A person already
 // inside that strip must also be able to finish passing a stopped bumper.
 export const DRIVER_SIDE_MARGIN = .1;
+export const civilianDriver = car => car.npcDriver === true && !car.driver && !car.service &&
+  !car.forceVehicle && !car.responsePhase && car.model !== 'police';
 
 /** Heading uses the same -Z nose convention as vehicles and walking actors. */
 export function actorVelocity(actor) {
@@ -46,6 +48,14 @@ export function vehicleEntryTime(car, actor, velocity, halfWidth, halfLength, ho
     const clearSide = Math.abs(side)>=halfWidth-.2 && side*across>=-1e-7;
     if ((clearFront || clearSide) && vx*vx+vz*vz>.0001)
       return Infinity;
+    // An oblique crossing can approach a stopped bumper slightly yet
+    // clear the driver's entire lane before reaching it. Along the straight
+    // step the smallest front clearance occurs at the far side of the lane.
+    if (civilianDriver(car) && c.x === 0 && c.z === 0 && front > halfLength-.4 &&
+        along < 0 && Math.abs(across) > .01) {
+      const exitTime = (halfWidth + DRIVER_SIDE_MARGIN - Math.sign(across)*side) / Math.abs(across);
+      if (exitTime <= horizon && front + along*exitTime > halfLength-.4) return Infinity;
+    }
   }
   let enter = 0, leave = Math.max(0, horizon);
   for (let i=0;i<2;i++) {

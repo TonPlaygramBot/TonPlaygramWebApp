@@ -5,6 +5,7 @@ import {formatTime} from './career';
 import './raceTelemetry.css';
 import {LivePace,gapLabel} from './RacePace';
 import {RouteReadout} from './RouteReadout';
+import {isFinalLap} from './raceNavigation.mjs';
 import {racePhaseCue, type RacePhase} from './racePhaseCue.mjs';
 
 const phaseLabels: Record<RacePhase, string> = {
@@ -51,7 +52,7 @@ export function RaceTelemetryHud({frame,benchmark}:{frame:Frame|null;benchmark?:
         <small role={frame.rivalRun.cue?'status':undefined}>{frame.rivalRun.cue?('CLEAN PASS · '+frame.rivalRun.cue.toUpperCase()):frame.rivalRun.target?((frame.rivalRun.phase==='draft'?'DRAFT ':frame.rivalRun.phase==='hold'?'HOLD LEAD · ':'PASS ')+frame.rivalRun.target.toUpperCase()):'DRAFT A RIVAL THEN PASS CLEANLY'}</small></strong>
         :timing?.valid===false?<strong className="rr-invalid">RECOVERY · LAP INVALID</strong>:
         pace?<LivePace gap={pace}/>:delta!==undefined&&delta!==null?<strong className={delta<=0?'rr-faster':'rr-slower'}>{delta>0?'+':''}{delta.toFixed(2)}s <small>{split?'VS BEST LAP':'AT LAST SPLIT'}</small></strong>:
-        cornerMessage??<small>{phase?phaseLabels[phase]:frame.timeTrial?'SET YOUR BEST LAP':frame.lap===3?'FINAL LAP':'CHASE THE PODIUM'}</small>}
+        cornerMessage??<small>{phase?phaseLabels[phase]:frame.timeTrial?'SET YOUR BEST LAP':isFinalLap(frame.track,frame.lap)?'FINAL LAP':'CHASE THE PODIUM'}</small>}
       {timing?.valid===false?cornerMessage:(delta!=null||pace)&&
         (cornerMessage??(phase&&phase!=='launch'&&phase!=='middle'&&phase!=='final'&&<small>{phaseLabels[phase]}</small>))}
       {frame.timeTrial&&<small>{frame.online?'Fastest valid lap wins this session':frame.personalBest?`PERSONAL BEST ${formatTime(frame.personalBest)}`:'Your first valid lap creates a ghost'}</small>}

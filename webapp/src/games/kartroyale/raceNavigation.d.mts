@@ -6,4 +6,5 @@ export type RouteCue={
 };
 export function circuitNotes(track:Track):{turns:{at:number;change:number}[];gates:number[]};
 export function recoveryWait(racer?:Pick<Racer,'recoveryAt'>,time?:number):number;
+export function isFinalLap(track:Track,lap:number):boolean;
 export function routeCue(frame:Frame|null):RouteCue|null;

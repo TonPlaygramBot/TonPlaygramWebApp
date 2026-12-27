@@ -81,7 +81,9 @@ export function createPoolRoyalCue({ ballRadius, length, tipRadius, snooker = fa
   }
 
   const stripeLength = rearLength * 0.42;
-  const stripeCenter = frontLength / 2 + rearLength * 0.32;
+  // End the trim at the cap's equator. An open cylinder extending past
+  // the rounded butt can still clip the cushion during an upright carry.
+  const stripeCenter = (cueLen - stripeLength) / 2;
 
   const buttCap = new THREE.Mesh(
     new THREE.SphereGeometry(0.03 * SCALE, 32, 16),

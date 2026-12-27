@@ -1,3 +1,4 @@
+import {parkingSurface,parkingSurfaces,syncParkingScan,type ParkingOptions} from './ParkingSurface';
 import {signMount} from './signMount.mjs';
 import {paintSignAtlas,type Glyph} from './SignArtwork';
 import {groundHeight} from '../tirana-east/terrainCore.mjs';
@@ -59,14 +60,16 @@ export class CityCompletionLayer {
  private batches=new Map<string,Batch>();private materials=new Map<string,T.Material>();
  private last=-Infinity;private dead=false;private disposed=false;private dummy=new T.Object3D();
  private signs:T.InstancedMesh;private signTexture:T.CanvasTexture;private glyphs=new Map<string,Glyph>();
- private lenses=signalOptics(signalLimit);private white:T.InstancedMesh;private arrows:T.InstancedMesh;
+ private lenses=signalOptics(signalLimit);private white=parkingSurface();
+ private readonly parkingAsphalt?:ParkingOptions['parkingAsphalt'];
+ private arrows:T.InstancedMesh;
  private arrowTexture:T.CanvasTexture;
  private bays:Nearby<Point&{yaw:number;w:number;d:number}>;private arrowPoints:Nearby<Point&{yaw:number}>;
  private activeLenses:{id:string;index:number;lit:number;cross:boolean}[]=[];
  private color=new T.Color();
  private readonly paving?:PavingSource;
  private hedgeRevision=-1;
- constructor(options:TreeLayerOptions & {standalone?:boolean;paving?:PavingSource}={},data=CITY_COMPLETION,private readonly controls?:SoloSignalPresentation, readTree?:(tree:CanopyTree)=>CanopyTree,
+ constructor(options:TreeLayerOptions & ParkingOptions & {standalone?:boolean;paving?:PavingSource}={},data=CITY_COMPLETION,private readonly controls?:SoloSignalPresentation, readTree?:(tree:CanopyTree)=>CanopyTree,
    private readonly hedges?:HedgeOwner){
   this.paving=options.paving;
   this.recyclingEnabled=data===CITY_COMPLETION;
@@ -87,7 +90,8 @@ export class CityCompletionLayer {
     .filter(p=>!exclusion(p.x,p.z,p.kind==='waste_container'?1.2:.5));
   const trees=data===CITY_COMPLETION?data.trees.filter(keepInferredTree):data.trees;
   this.trees=new MatureTreeLayer(readTree?trees.map(readTree):trees,options);this.group.add(this.trees.group);
-  this.bays=nearbyIndex(data.parking.flatMap(p=>p.bays).filter(p=>!exclusion(p.x,p.z,Math.hypot(p.w,p.d)/2)));
+  this.bays=nearbyIndex(parkingSurfaces(data.parking,exclusion));
+  this.parkingAsphalt=options.parkingAsphalt;
   this.arrowPoints=nearbyIndex(data.arrows.filter(p=>!exclusion(p.x,p.z,2)));
   const model=(kind:string)=>['speed','stop','give_way','parking'].includes(kind)?'sign_pole':kind==='direction'?'direction_pole':kind;
   for(const name of new Set(fixtures.map(p=>model(p.kind)).concat('shrub'))){
@@ -126,8 +130,7 @@ export class CityCompletionLayer {
   const geo=new T.PlaneGeometry(1,1);geo.setAttribute('instanceAtlas',new T.InstancedBufferAttribute(new Float32Array(128*4),4));
   this.signs=new T.InstancedMesh(geo,material,128);this.signs.count=0;this.signs.frustumCulled=false;this.group.add(this.signs);
   this.group.add(this.lenses);
-  const paint=new T.MeshStandardMaterial({color:0xe7e7df,roughness:.95,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3});
-  this.white=new T.InstancedMesh(new T.PlaneGeometry(1,1).rotateX(-Math.PI/2),paint,1000);this.white.count=0;this.white.frustumCulled=false;this.white.receiveShadow=true;this.group.add(this.white);
+  this.group.add(this.white);
   const arrowCanvas=document.createElement('canvas');arrowCanvas.width=128;arrowCanvas.height=256;const ac=arrowCanvas.getContext('2d')!;ac.fillStyle='#f0eee4';ac.beginPath();ac.moveTo(64,8);ac.lineTo(114,90);ac.lineTo(79,81);ac.lineTo(79,242);ac.lineTo(49,242);ac.lineTo(49,81);ac.lineTo(14,90);ac.closePath();ac.fill();
   this.arrowTexture=new T.CanvasTexture(arrowCanvas);this.arrowTexture.colorSpace=T.SRGBColorSpace;
   this.arrows=new T.InstancedMesh(new T.PlaneGeometry(1,1).rotateX(-Math.PI/2).rotateY(Math.PI),new T.MeshStandardMaterial({map:this.arrowTexture,alphaTest:.4,roughness:.95,polygonOffset:true,polygonOffsetFactor:-3}),160);this.arrows.count=0;this.arrows.frustumCulled=false;this.arrows.receiveShadow=true;this.group.add(this.arrows);
@@ -221,14 +224,14 @@ export class CityCompletionLayer {
   }
   this.updateSignalLenses(seconds);
   this.signs.instanceMatrix.needsUpdate=true;uv.needsUpdate=true;this.lenses.instanceMatrix.needsUpdate=true;
-  this.white.count=0;for(const p of this.bays(viewer,radius,battery?90:240)){
-   const c=Math.cos(p.yaw),s=Math.sin(p.yaw);
-   for(const [x,z,w,d] of [[-p.w/2,0,.10,p.d],[p.w/2,0,.10,p.d],[0,-p.d/2,p.w,.10],[0,p.d/2,p.w,.10]]){
-    if(this.white.count>=1000)break;this.white.setMatrixAt(this.white.count++,this.matrix(p.x+c*x+s*z,.105,p.z-s*x+c*z,p.yaw,w,1,d));
-   }
-  }this.white.instanceMatrix.needsUpdate=true;
+  this.white.count=0;
+  for(const p of this.bays(viewer,radius,battery?90:240)){
+   this.white.setMatrixAt(this.white.count++,this.matrix(p.x,.081,p.z,p.yaw,p.w,1,p.d));
+  }
+  if(this.white.count)syncParkingScan(this.white.material,this.parkingAsphalt?.());
+  this.white.instanceMatrix.needsUpdate=true;
   this.arrows.count=0;for(const p of this.arrowPoints(viewer,radius,battery?55:160))this.arrows.setMatrixAt(this.arrows.count++,this.matrix(p.x,.111,p.z,p.yaw,1.1,1,3.5));this.arrows.instanceMatrix.needsUpdate=true;
-  this.group.userData.visible={fixtures:mounted.size,bays:this.white.count/4,arrows:this.arrows.count};
+  this.group.userData.visible={fixtures:mounted.size,bays:this.white.count,arrows:this.arrows.count};
  }
  retire(){this.dead=true;this.trees.retire();}
  dispose(){
