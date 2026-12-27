@@ -1,3 +1,4 @@
+import { bombSound } from '../../../assets/coreSoundData.js';
 import { FootstepClock, WATER_FOLEY, wetSole } from '../recordedFootsteps.mjs';
 import { recordedStreetClip, STREET_AUDIO_FILES } from '../recordedStreetAudio.mjs';
 import { novaAnswer } from './nova.mjs';
@@ -462,6 +463,11 @@ export class MarchAudio {
         bed.start();
         this.artRequest = new AbortController();
         const {signal} = this.artRequest;
+        // Use the recorded blast on Flaka impacts only. Keep the generated
+        // transient until decoding succeeds and for offline play.
+        void this.loadRecording(ctx,signal,bombSound,3.3).then(buffer=>{
+          if (buffer && !signal.aborted) this.clips.set('flare',buffer);
+        });
         void this.loadRecording(ctx,signal,WATER_FOLEY,6.9).then(buffer=>{
           if (!signal.aborted) this.art=buffer;
         });
@@ -600,7 +606,10 @@ export class MarchAudio {
       };
       this.arcadeVoices.set(source,release);
       source.onended = release;
-      source.start(ctx.currentTime);
+      // Trim lead-in and the long, near-silent tail so a single impact
+      // doesn't occupy a voice for the recording's entire 10.7 seconds.
+      if (texture==='flare' && clip.duration>=3.3) source.start(ctx.currentTime, .095, 3.2);
+      else source.start(ctx.currentTime);
     }
   }
 
