@@ -1,4 +1,4 @@
-import { rememberPedestrianThreat } from "../../shared/pedestrianBehavior.mjs";
+import { cafeHome, rememberPedestrianThreat } from "../../shared/pedestrianBehavior.mjs";
 // One timetable, seven existing Revolucion locations, including while offline.
 // The calendar is for local gameplay only. It grants no currency or server rank.
 import { districts } from '../../revolucion/districtLocations.mjs';
@@ -60,16 +60,21 @@ export function validResult(result) {
     ['marchers', 'police'].includes(result.owner);
 }
 
-// Select once per simulation update, not per frame or for every city vehicle.
+const pace = { gathering: 4, riot: 2, recovery: 5 };
+// Run at the district update rate, independently of frame rate.
 export function applyCityTraffic(state, events) {
   for (const car of state.traffic) {
     const nearby = streetEvent(events, car, 100);
-    car.cityPace = nearby ? { gathering: 4, riot: 2, recovery: 5 }[nearby.phase] : undefined;
+    car.cityPace = nearby ? pace[nearby.phase] : undefined;
   }
   for (const person of state.npcs) {
-    if (person.kind !== 'civilian' || person.motion !== 'walk') continue;
-    const nearby = streetEvent(events, person, 40);
-    if (nearby?.phase === 'riot' && person.health > 0 && !person.cityHost)
+    if (person.kind !== 'civilian' || !(person.health > 0) || person.cityHost) continue;
+    // A café guest waits at the safe end of the pavement until their seat
+    // clears. Measuring from the displaced guest would make them oscillate.
+    const home = person.role === 'cafe-guest' && cafeHome(person);
+    if (!home && person.motion !== 'walk' && person.motion !== 'cycle') continue;
+    const nearby = streetEvent(events, home || person, 40);
+    if (nearby?.phase === 'riot')
       rememberPedestrianThreat(person, nearestMarchPoint(nearby, person), state.elapsed, 2);
   }
 }
@@ -77,10 +82,15 @@ export function applyCityTraffic(state, events) {
 // Traffic and passers-by react along the full street, including the end
 // opposite the map pin. Club neighbourhoods keep their existing radii.
 function streetEvent(events, point, radius) {
-  let nearest;
+  let nearest, best = Infinity;
   for (const e of events) {
     const distance = districts[e.district] ? marchDistance(e,point) : meters(e,point);
-    if (distance <= radius) { nearest=e; radius=distance; }
+    // A recovering street must not hide an active crowd in the same area.
+    if (distance <= radius && (!nearest || pace[e.phase] < pace[nearest.phase] ||
+        (e.phase === nearest.phase && distance < best))) {
+      nearest=e;
+      best=distance;
+    }
   }
   return nearest;
 }
@@ -95,13 +105,11 @@ export function updateHosts(state, venues, now, events, contacts) {
     let host = state.npcs.find(n => n.id === id);
     if (!host) {
       const {x,z} = place;
-      host = {id, cityHost:true, kind:'civilian', role:'cafe-guest', motion:'idle', x,z, heading:index, speed:0,
+      host = {id, cityHost:true, kind:'civilian', role:'cafe-guest', motion:'idle', x,z, heading:index, homeHeading:index, speed:0,
         health:100, weapon:null, path:[{x,z},{x:x+.01,z}], pathIndex:0, panicUntil:0, downUntil:0};
       state.npcs.push(host);
     }
     if (host.health <= 0 || host.panicUntil > state.elapsed) continue;
-    const player = state.players.local;
-    if (meters(player,host)<8) host.heading = Math.atan2(host.x-player.x,host.z-player.z);
     const phase = localEvent(events,place,225)?.phase;
     const time = Math.floor(now / 3600000) + 1;
     const routine = (time - contact.hour + 24) % 24;
