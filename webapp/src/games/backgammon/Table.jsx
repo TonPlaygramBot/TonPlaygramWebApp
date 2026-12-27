@@ -4,7 +4,8 @@ import { createSnakeDie, getDiceOrientationQuaternion } from '../../components/S
 import { createRoyalDiceMotion } from '../../utils/royalDiceMotion.ts';
 import { buildBoard } from './board.js';
 import { createArena } from './arena.js';
-import { BED, DICE, FINISHES, pointAt } from './layout.mjs';
+import { BED, DICE, FINISHES } from './layout.mjs';
+import { BOARD_SCALE, fitCamera, pickPoint } from './perspective.mjs';
 
 export const ROLL_TIME = 900,
   MOVE_TIME = 320;
@@ -24,11 +25,15 @@ function setup(host, props) {
   key.position.set(2, 5, 2.5);
   rim.position.set(-2, 1.5, -3);
   scene.add(key, rim, new T.HemisphereLight(0xfff7ee, 0x978774, 0.92));
-  const board = buildBoard(scene, seat, finish, low);
+  const playfield = new T.Group();
+  playfield.scale.setScalar(BOARD_SCALE);
+  scene.add(playfield);
+  const gaze = new T.Vector3();
+  const board = buildBoard(playfield, seat, finish, low);
   const pair = [0, 1].map(() => {
     const die = createSnakeDie(DICE[dice], { compact: true });
     die.scale.setScalar(0.039 / die.userData.gripHalfExtent);
-    scene.add(die);
+    playfield.add(die);
     return die;
   });
   const palette = FINISHES[finish];
@@ -48,30 +53,12 @@ function setup(host, props) {
     if (!w || !h) return;
     renderer.setSize(w, h, false);
     angle = props.current.angle;
-    const pitch = ([53, 86, 31][angle] * Math.PI) / 180;
-    camera.position.set(0, 3.35 * Math.sin(pitch), 3.35 * Math.cos(pitch));
-    camera.lookAt(0, 0.04, angle === 1 ? 0 : angle === 2 ? -0.28 : -0.105);
-    camera.aspect = w / h;
-    camera.fov = 60;
-    camera.updateMatrixWorld();
-    camera.updateProjectionMatrix();
-    // Fit all four corners even in narrow Telegram windows and split-screen.
-    let bound = 0;
-    for (const x of [-0.713, 0.713])
-      for (const z of [-0.57, 0.57])
-        for (const y of [0, 0.1]) {
-          const v = new T.Vector3(x, y, z).project(camera);
-          bound = Math.max(bound, Math.abs(v.x), Math.abs(v.y));
-        }
-    camera.fov = T.MathUtils.radToDeg(2 * Math.atan((bound * Math.tan(Math.PI / 6)) / 0.965));
-    camera.updateProjectionMatrix();
+    fitCamera(camera, w, h, angle);
   }
   const observer = new ResizeObserver(fit);
   observer.observe(host);
   fit();
-  const ray = new T.Raycaster(),
-    pos = new T.Vector3(),
-    plane = new T.Plane(new T.Vector3(0, 1, 0), -BED - 0.018);
+  const ray = new T.Raycaster();
   function pick(event) {
     const rect = canvas.getBoundingClientRect();
     ray.setFromCamera(
@@ -81,7 +68,7 @@ function setup(host, props) {
       ),
       camera
     );
-    return ray.ray.intersectPlane(plane, pos) ? pointAt(seat, pos.x, pos.z) : null;
+    return pickPoint(ray, seat, props.current.game);
   }
   let pointer = null;
   canvas.onpointerdown = (e) => {
@@ -173,7 +160,7 @@ function setup(host, props) {
       (now - prevTick) / 1000,
       action === 'idle' ? game.turn : actor,
       action,
-      action === 'idle' ? null : target
+      action === 'idle' || !target ? null : gaze.copy(target).multiplyScalar(BOARD_SCALE)
     );
     renderer.render(scene, camera);
     prevTick = now;

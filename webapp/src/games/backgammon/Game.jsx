@@ -256,6 +256,7 @@ function Match({ mode, code }) {
           <button
             className="bgm-icon"
             aria-label="Change camera"
+            title={['Player view', 'Top view', 'Table view'][options.angle]}
             onClick={() => setOption('angle', (options.angle + 1) % 3)}
           >
             <Camera />

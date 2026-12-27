@@ -6,7 +6,11 @@ import {
   loadSeatedHumanTemplate
 } from '../../pages/Games/shared/seatedHumanActors.js';
 import { applyLudoSeatedHumanPose } from '../../utils/ludoSeatedPose.js';
-import { createMurlanStyleTable, makeRoughClothTexture } from '../../utils/murlanTable.js';
+import {
+  createMurlanStyleTable,
+  makeRoughClothTexture,
+  TABLE_SHAPE_OPTIONS
+} from '../../utils/murlanTable.js';
 import { createSnakeHumanInteraction } from '../../utils/snakeHumanInteraction.ts';
 import { applyWoodTextures, WOOD_FINISH_PRESETS } from '../../utils/woodMaterials.js';
 import { buildArenaChair } from '../shared/arenaFurniture.js';
@@ -24,10 +28,28 @@ const OPPONENT = {
   preserveMaterials: true
 };
 
+// Keep the actual octagon and chair spacing. Widen just its fabric inset so
+// the case corners sit on felt even at the two narrow diagonal rails.
+const octagon = TABLE_SHAPE_OPTIONS.find((shape) => shape.id === 'classicOctagon');
+const backgammonTop = {
+  ...octagon,
+  createShapes(options) {
+    const { radius } = options;
+    const outline = (scale) => octagon.createShapes({ ...options, radius: radius * scale }).topShape;
+    return {
+      topShape: outline(1),
+      feltShape: outline(0.91),
+      rimInnerShape: outline(0.88),
+      feltRadius: radius * 0.91
+    };
+  }
+};
+
 function buildTable(arena, tableColor, low) {
   const table = createMurlanStyleTable({
     arena,
     tableRadius: TABLE_RADIUS,
+    shapeOption: backgammonTop,
     tableHeight: 0,
     floorY: FLOOR,
     flushPlayingSurface: true,
