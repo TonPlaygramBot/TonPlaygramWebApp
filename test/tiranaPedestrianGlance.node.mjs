@@ -55,3 +55,22 @@ test('a passerby glances once, releases the mixer pose and ignores passers behin
   assert.ok(sample(2,2,step,true)<1e-6);
  }
 });
+
+test('crossing gaze tracks traffic ahead of the player and eases back on a clear sample',()=>{
+ for(const hz of [15,30,60,120]){
+  const head=new Bone(), glance=new PedestrianGlance(head,11);
+  const sample=(yaw,dt=1/hz,enabled=true)=>{
+   glance.restore();
+   glance.sample(2,1,0,dt,false,enabled,yaw);
+   return head.rotation.y;
+  };
+  for(let i=0;i<hz;i++)sample(-.43);
+  const held=sample(0,0);
+  assert.ok(Math.abs(held+.43)<.00001);
+  assert.equal(sample(.46,0),held);
+  for(let i=0;i<hz;i++)sample(0);
+  assert.ok(Math.abs(head.rotation.y)<.002);
+  assert.equal(sample(.46,1/hz,false),0);
+  assert.ok(sample(undefined)>0);
+ }
+});

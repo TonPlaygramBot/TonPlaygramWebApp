@@ -19,13 +19,19 @@ export class PedestrianGlance {
     this.layered = false;
   }
 
-  sample(dx:number, dz:number, yaw:number, dt:number, reset:boolean, enabled:boolean) {
+  sample(dx:number, dz:number, yaw:number, dt:number, reset:boolean, enabled:boolean, crossingYaw?:number) {
     if (reset || !enabled) {
       this.angle = this.remaining = 0;
       this.armed = true;
       return;
     }
-    if (dt > 0) {
+    if (dt > 0 && crossingYaw!==undefined) {
+      // The traffic observation takes precedence over a nearby player. A
+      // short clear sample eases back to neutral without starting a new look.
+      this.remaining=0;
+      const target=Number.isFinite(crossingYaw) ? Math.max(-.47,Math.min(.47,crossingYaw)) : 0;
+      this.angle += (target-this.angle)*(1-Math.exp(-dt*(target ? 12 : 6)));
+    } else if (dt > 0) {
       const distanceSq = dx*dx + dz*dz;
       const offset = Math.atan2(dx,dz) - yaw;
       const facing = Math.cos(offset);
