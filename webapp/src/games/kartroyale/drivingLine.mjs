@@ -1,5 +1,5 @@
 import {circuitDistance,cornerSpeedLimit,sampleCircuitDistance} from './circuitMetrics.mjs';
-import {circuitNotes} from './raceNavigation.mjs';
+import {circuitNotes,isFinalLap} from './raceNavigation.mjs';
 import {kartPassingRoom} from './racingDimensions.mjs';
 import {roadBumps} from './roadFeel.mjs';
 import {jumpRamps} from './jumpRamps.mjs';
@@ -84,7 +84,7 @@ export function visitDrivingLine(track,racer,mode,visit){
  const {stations,step}=drivingLinePlan(track);
  const {speed}=racer;
  const first=Math.floor(distance/step)+1;
- const finish=racer.lap>=3&&racer.nextGate===0;
+ const finish=racer.nextGate===0&&isFinalLap(track,racer.lap);
  const range=Math.min(finish?track.length-distance:track.length-2,clamp(33+speed*1.55,33,92));
  let cue;
  for(let i=0;i<Math.min(stations.length,MAX_LINE_MARKERS);i++){

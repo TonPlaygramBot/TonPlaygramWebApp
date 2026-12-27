@@ -1,3 +1,5 @@
+import {isFinalLap} from './raceNavigation.mjs';
+
 // Only reflect observed race state. These cues never change physics, standings or rewards.
 export function racePhaseCue(frame) {
   if (!frame || frame.online || frame.timeTrial || frame.freeRoam || frame.combat ||
@@ -6,7 +8,7 @@ export function racePhaseCue(frame) {
   const {lap, lapTime, position} = frame;
   const rivals = (frame.rivals ?? []).filter(rival => !rival.player && !rival.finished);
   if (position < 1 || !rivals.length) return null;
-  if (lap === 3 && lapTime < 4) return 'final';
+  if (isFinalLap(frame.track,lap) && lapTime < 4) return 'final';
   if (lap === 1 && lapTime < 4) return 'launch';
   if (lap === 2 && lapTime < 4) return 'middle';
   if (frame.speed < 5 || frame.airborne || frame.drifting) return null;

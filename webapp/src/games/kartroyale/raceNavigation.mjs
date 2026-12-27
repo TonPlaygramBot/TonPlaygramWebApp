@@ -57,6 +57,12 @@ export function recoveryWait(racer,time){
   return Math.min(3,Math.max(0,racer.recoveryAt+3-time));
 }
 
+// Cup stages run for one lap. A driver crossing the same stripe at the
+// start still has lap zero, even when the HUD already displays lap one.
+export function isFinalLap(track,lap){
+  return lap>=(track?.lapLimit??3);
+}
+
 export function routeCue(frame){
   if(!frame||frame.countdown||frame.retired||frame.combat||frame.nightShowdown==='ahead')return null;
   const racer=frame.racers?.find(r=>r.id===frame.playerId);
@@ -118,7 +124,7 @@ export function routeCue(frame){
   const ahead=bend?Math.max(0,bend.at-distance+(lo===turns.length?length:0)):Infinity;
   const gate=racer.nextGate??0;
   const remaining=wrap(gates[gate]-distance,length);
-  const finish=gate===0&&racer.lap>=3;
+  const finish=gate===0&&isFinalLap(track,racer.lap);
   if(finish&&remaining<=Math.min(190,ahead+3))return {kind:'finish',label:'Finish',metres:remaining};
   if(bend&&ahead<=Math.min(180,Math.max(55,Math.abs(speed)*4.2))){
     const direction=bend.change<0?'Right':'Left';
