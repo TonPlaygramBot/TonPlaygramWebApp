@@ -22552,11 +22552,14 @@ const shotPowerRef = useRef(0);
 
         // Review the settled shot against a fresh snapshot so any placement
         // made since the original shot survives playback and Skip.
+        // A miss can grant ball in hand after the shot has already settled.
+        // Keep the review available between drags. canPlaceCue() also excludes
+        // playback, so the restored position and placement permission agree.
         reviewShotRef.current = (clip) => {
           const hud = hudRef.current;
           if (disposed || !clip || shooting || replayPlaybackRef.current ||
               replayBannerTimeoutRef.current || trainingModeRef.current !== 'solo' ||
-              hud?.turn !== 0 || hud.over || hud.inHand || inHandDrag.active ||
+              hud?.turn !== 0 || hud.over || (hud.inHand && !isFreePractice) || inHandDrag.active ||
               sliderInstanceRef.current?.dragging || shotPreparationRef.current || cueStrokeStateRef.current ||
               !allStopped(balls)) return;
           startShotReplay(captureBallSnapshot(), clip);
@@ -31778,7 +31781,7 @@ const shotPowerRef = useRef(0);
           }}
         >
           {isFreePractice && <PracticeReadout game="poolroyale" stats={visit}
-            onReview={practiceReplay && showPowerSlider && !hud.inHand && !replayBanner && !replaySlate &&
+            onReview={practiceReplay && showPowerSlider && !replayBanner && !replaySlate &&
               trainingModeState === 'solo' ? () => reviewShotRef.current?.(practiceReplay) : null} />}
           {usesCareerAttempts && showTrainingIntroCard && (
             <div className="pointer-events-none w-60 rounded-2xl border border-emerald-400/50 bg-black/80 p-3 text-sm text-white shadow-[0_24px_48px_rgba(0,0,0,0.6)] backdrop-blur">

@@ -117,7 +117,7 @@ for (const game of ['PoolRoyale', 'SnookerRoyal']) {
       BALL_R: 1, centers: [], pocketCaptureCenters: () => [], LOCK_REPLAY_CAMERA: true,
       hudRef: ref({ turn: 0 }), trainingModeRef: ref('solo'), reviewShotRef: ref(null),
       skipReplayRef: ref(null), sliderInstanceRef: ref({ dragging: false }), inHandDrag: {},
-      disposed: false, shooting: false, shotPreparationRef: ref(null), cueStrokeStateRef: ref(null),
+      isFreePractice: false, disposed: false, shooting: false, shotPreparationRef: ref(null), cueStrokeStateRef: ref(null),
       pendingAddress: null, shotImpactPending: false, balls: [], allStopped: () => true,
       replayBannerTimeoutRef: ref(null), replaySlateTimeoutRef: ref(null),
       replayPlaybackRef: ref(null), overheadBroadcastVariantRef: ref('top'),
@@ -143,7 +143,16 @@ for (const game of ['PoolRoyale', 'SnookerRoyal']) {
       assert.equal(scene.replayPlaybackRef.current, null);
       state[key] = original;
     }
+    // On the second review, the practice foul has granted placement.
+    // Block actual movement, including a second finger on the shot button.
     for (let i = 1; i <= 2; ++i) {
+      scene.isFreePractice = true;
+      const placement = game === 'PoolRoyale' && i === 2;
+      scene.hudRef.current.inHand = placement;
+      scene.inHandDrag.active = true;
+      scene.reviewShotRef.current(clip);
+      assert.equal(scene.replayPlaybackRef.current, null);
+      scene.inHandDrag.active = false;
       scene.reviewShotRef.current(clip);
       assert.equal(table, clip.startState);
       const active = scene.replayPlaybackRef.current;
@@ -153,6 +162,7 @@ for (const game of ['PoolRoyale', 'SnookerRoyal']) {
       now += 52;
       scene.skipReplayRef.current();
       assert.equal(table, placed);
+      assert.equal(scene.hudRef.current.inHand, placement);
       assert.equal(scene.overheadBroadcastVariantRef.current, 'top');
       assert.equal(scene.replayPlaybackRef.current, null);
       assert.equal(pocket.start, 30 + 52 * i);
