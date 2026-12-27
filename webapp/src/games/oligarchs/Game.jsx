@@ -283,7 +283,7 @@ function Session({ mode, code, level, leave, again }) {
     online &&
     (!packet ||
       ['waiting', 'closed'].includes(packet.status) ||
-      (packet.status === 'reconnecting' && packet.players.some((p) => !p)))
+      (packet.status === 'reconnecting' && (error || packet.players.some((p) => !p))))
   ) {
     return <Waiting {...{ packet, error, leave }} start={() => client.current?.start()} />;
   }

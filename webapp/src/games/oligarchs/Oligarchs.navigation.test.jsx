@@ -241,3 +241,22 @@ it('keeps quick matchmaking separate from private invitations', () => {
   click('Kthehu në menu');
   expect(fixture.close).toHaveBeenCalledTimes(1);
 });
+
+it('returns an expired reservation to the lobby without a permanent reconnecting indicator', () => {
+  render();
+  click('Online');
+  click('Krijo dhomë');
+  click('Krijo tavolinë');
+  const packet = waiting(0);
+  const players = packet.players.map((p) => p || { name: 'AI', bot: true, connected: false });
+  emit({ ...packet, players, status: 'playing' });
+  emit({ ...packet, players, status: 'reconnecting' });
+  expect(host.textContent).toContain('Po rilidhemi');
+  const fail = fixture.connect.mock.calls[0][3];
+  act(() => fail('Vendi yt nuk është më i lirë.'));
+  expect(host.textContent).not.toContain('Po rilidhemi');
+  expect(host.querySelector('[role=alert]').textContent).toBe('Vendi yt nuk është më i lirë.');
+  click('Kthehu në menu');
+  expect(fixture.close).toHaveBeenCalledTimes(1);
+  expect(vi.getTimerCount()).toBe(0);
+});
