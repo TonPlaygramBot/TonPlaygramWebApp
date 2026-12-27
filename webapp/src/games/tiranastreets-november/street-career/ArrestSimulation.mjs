@@ -52,7 +52,7 @@ export class ArrestSimulation {
     const sim=this.sim,p=sim.player,c=this.current;
     if(c?.reason!=='unarmed'||c.phase!=='pursuit'||p.carId||p.aircraftId||p.health<=0)return null;
     return sim.state.npcs.find(n=>['police','soldier','military'].includes(n.kind)&&n.health>0&&
-      (n.motion!=='drive'||n.deployed)&&distance(n,p)<5&&sim.hooks.life.clear(n,p))||null;
+      (n.motion!=='drive'||n.deployed)&&distance(n,p)<5&&(sim.hooks.life.pursuit?.canReach(n,p)??sim.hooks.life.clear(n,p)))||null;
   }
   canSurrender(){return !!this.surrenderOfficer();}
   accept(n,phase){
@@ -88,13 +88,14 @@ export class ArrestSimulation {
     const sim=this.sim,c=this.current,now=sim.state.elapsed;
     if(n.motion==='drive'&&!n.deployed)return false;
     if(c.phase==='pursuit'){
-      if(env.clear(n,p)){n.lastSeen={x:p.x,z:p.z};n.lastSeenAt=now;}
+      if(!env.pursuit&&env.clear(n,p)){n.lastSeen={x:p.x,z:p.z};n.lastSeenAt=now;}
       const goal=n.lastSeen;
       if(goal&&now-(n.lastSeenAt||0)<15){
-        const path=steerNPC(n,goal,env.clear,now);env.along(n,path,3.8,dt);env.collide(n,.45);n.anim='run';
+        if(env.pursuit)env.pursuit.follow(n,dt,env);
+        else {const path=steerNPC(n,goal,env.clear,now);env.along(n,path,3.8,dt);env.collide(n,.45);n.anim='run';}
         // Leave a readable warning window and a way to surrender without the
         // effect. The game never switches an unarmed custody scene to shooting.
-        if((c.reason!=='unarmed'||now-c.started>=4)&&distance(n,p)<2.3&&env.clear(n,p)&&Math.abs(sim.body.y-groundHeight(n.x,n.z))<1.8&&!p.carId&&!p.aircraftId){
+        if((c.reason!=='unarmed'||now-c.started>=4)&&distance(n,p)<2.3&&(env.pursuit?.canReach(n,p)??env.clear(n,p))&&Math.abs(sim.body.y-groundHeight(n.x,n.z))<1.8&&!p.carId&&!p.aircraftId){
           this.accept(n,'spray');
           sim.combat.emit('pepper-spray',{x:n.x,y:groundHeight(n.x,n.z)+1.35,z:n.z},{toX:p.x,toY:sim.eye().y,toZ:p.z});
         }

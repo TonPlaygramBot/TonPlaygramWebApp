@@ -121,17 +121,21 @@ export function dispatchPolice(state,env) {
   for(const p of targets){
     const q=state.dispatchQueue[p.id]??={at:state.elapsed+POLICE_RESPONSE_DELAY};
     if(state.elapsed<q.at)continue;
+    // Career dispatch receives the incident or a later sighting. Waiting for
+    // backup must never reveal where a hidden suspect moved in the meantime.
+    const report=env.pursuit?.report;
+    if(env.pursuit&&(!report||state.elapsed-report.at>18))continue;
     const assigned=state.units.filter(u=>u.target===p.id&&!u.destroyed),wanted=stars(p);
     if(assigned.length>=Math.min(6,wanted+1))continue;
     // Higher alert requests specialists while retaining the original patrol.
     const needSpecialist=wanted>1&&!assigned.some(u=>level(u.role)===wanted);
     const pool=needSpecialist?state.units.filter(u=>level(u.role)===wanted):state.units;
-    const chosen=nearestAvailableUnit(pool,p,env,wanted)||nearestAvailableUnit(state.units,p,env,wanted);
+    const chosen=nearestAvailableUnit(pool,report||p,env,wanted)||nearestAvailableUnit(state.units,report||p,env,wanted);
     q.at=state.elapsed+4;
     if(!chosen)continue;
     const {unit}=chosen;
     Object.assign(unit,{target:p.id,duty:'responding',responding:true,path:[],pathIndex:0,nextRoute:0,
-      assignedAt:state.elapsed,lastSeen:{x:p.x,z:p.z,heading:p.heading,speed:p.speed},lastSeenAt:state.elapsed});
+      assignedAt:state.elapsed,lastSeen:report?{...report}:{x:p.x,z:p.z,heading:p.heading,speed:p.speed},lastSeenAt:report?.at??state.elapsed});
   }
 }
 
@@ -154,6 +158,10 @@ export function updatePolicePatrols(state,dt,env,grids) {
     const stepDt=scheduledActorStep(u,state.elapsed,dt,close?0:.2);
     if(!stepDt)continue;
     const actual=state.players[u.target];
+    if(actual&&env.pursuit){
+      env.pursuit.drive(u,crew,convoys.get(u.target),stepDt,env);
+      continue;
+    }
     const seen=actual&&distance(u,actual)<85&&env.clear(u,actual);
     if(seen){u.lastSeen={x:actual.x,z:actual.z,heading:actual.heading||0,speed:Math.abs(actual.speed||0)};u.lastSeenAt=state.elapsed;u.duty='responding';}
     else if(u.target&&state.elapsed-u.lastSeenAt>18){u.duty='search';}
