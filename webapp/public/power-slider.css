@@ -229,3 +229,13 @@
 .absolute:has(> button[aria-label="Toggle training menu"]) > div {
   max-width: 100%;
 }
+
+/* In Snooker the camera stack stays on the right during ball placement,
+   when the slider itself is absent. Wrap the instruction before that stack. */
+@media (orientation: portrait) {
+  .absolute:has(> button[aria-label="Toggle training menu"])
+    ~ .absolute.pointer-events-none:has(> div > span.text-left.leading-tight) {
+    max-width: calc(100vw - 100px - env(safe-area-inset-right, 0px));
+    margin-left: -28px;
+  }
+}
