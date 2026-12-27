@@ -81,6 +81,9 @@ export function connectElimination(socket, { count, lives, code }, receive, fail
     socket.connect();
   }
   return {
+    ready() {
+      if (active && accepted && socket.connected) socket.emit('airElimReady', { code });
+    },
     move(point) {
       if (active && accepted && socket.connected)
         socket.volatile.emit('airElimMove', { code, x: point.x, z: point.z });

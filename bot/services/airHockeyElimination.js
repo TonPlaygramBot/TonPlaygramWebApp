@@ -29,6 +29,8 @@ function snapshot(room, member) {
     ok: true,
     code,
     seat: member.seat,
+    ready: member.ready,
+    readyCount: room.readyCount,
     count: state.count,
     lives: state.lives,
     joined,
@@ -82,7 +84,15 @@ export function createAirHockeyElimination({
     if (!room.members.some((m, i) => m && room.state.seats[i].remaining)) {
       return close(room, 'disconnect');
     }
-    if (room.members.every((m, i) => m?.socket || !room.state.seats[i].remaining)) {
+    // Readiness belongs to the reserved seat. A brief loss of transport
+    // removes it from the count, but does not force another confirmation.
+    room.readyCount = room.members.reduce((n, m) => n + (m?.socket && m.ready ? 1 : 0), 0);
+    const waiting = room.status === 'waiting';
+    if (
+      waiting
+        ? room.readyCount === room.state.count
+        : room.members.every((m, i) => m?.socket || !room.state.seats[i].remaining)
+    ) {
       if (room.status === 'waiting') room.expires = time + idleMs;
       if (room.status !== 'playing') room.last = room.next = time;
       settleElimination(room.state);
@@ -142,6 +152,7 @@ export function createAirHockeyElimination({
       state,
       status: 'waiting',
       joined: 0,
+      readyCount: 0,
       expires: now() + 300_000,
       members: Array(count).fill(null),
       targets: state.seats.map(({ x, z }) => ({ x, z }))
@@ -206,7 +217,7 @@ export function createAirHockeyElimination({
         if (resumeKey || room.status !== 'waiting') return fail('room_full');
         const seat = room.members.indexOf(null);
         if (seat < 0) return fail('room_full');
-        member = room.members[seat] = { room, seat, id, key: randomUUID() };
+        member = room.members[seat] = { room, seat, id, ready: false, key: randomUUID() };
       }
       member.socket = socket;
       seats.set(socket, member);
@@ -221,6 +232,7 @@ export function createAirHockeyElimination({
       seats.delete(socket);
       member.socket = null;
       room.joined--;
+      if (member.ready) room.readyCount--;
       const time = now();
       if (time >= room.expires) return close(room, 'expired');
       if (disconnected && room.state.seats[seat].remaining) {
@@ -235,6 +247,21 @@ export function createAirHockeyElimination({
 
     socket.on('airElimCreate', (data, ack) => enter(true, data, ack));
     socket.on('airElimJoin', (data, ack) => enter(false, data, ack));
+    socket.on('airElimReady', (data) => {
+      const member = seats.get(socket);
+      if (
+        !member ||
+        member.ready ||
+        member.room.code !== data?.code ||
+        member.room.status !== 'waiting' ||
+        account(socket) !== member.id
+      )
+        return;
+      const time = now();
+      if (time >= member.room.expires) return close(member.room, 'expired');
+      member.ready = true;
+      updateRoster(member.room, time);
+    });
     socket.on('airElimMove', (data) => {
       const member = seats.get(socket);
       if (!member || member.room.status !== 'playing' || member.room.code !== data?.code) return;

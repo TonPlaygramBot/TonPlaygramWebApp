@@ -53,6 +53,55 @@ function player(service, id) {
   return socket;
 }
 
+function confirmSeats(code, peers) {
+  for (const peer of peers) peer.emit('airElimReady', { code });
+  for (const peer of peers) {
+    assert.equal(peer.frame.status, 'playing');
+    assert.equal(peer.frame.ready, true);
+    assert.equal(peer.frame.readyCount, peers.length);
+  }
+}
+
+test('slow table startup holds all lives and the puck until the last seat confirms once', () => {
+  const service = clock();
+  const a = player(service, 'a'),
+    b = player(service, 'b'),
+    c = player(service, 'c');
+  const { code, resumeKey } = a.request('Create', { count: 3, lives: 1 });
+  assert.equal(a.frame.ready, false);
+  assert.equal(a.frame.readyCount, 0);
+  a.emit('airElimReady', { code, seat: 2 });
+  b.request('Join', { code, ready: true });
+  c.request('Join', { code });
+  a.emit('airElimReady', { code });
+  c.emit('airElimReady', { code: '000000' });
+  player(service, 'outsider').emit('airElimReady', { code });
+  assert.equal(c.frame.readyCount, 1);
+  assert.equal(c.frame.ready, false);
+  assert.equal(a.frame.ready, true);
+  b.emit('airElimReady', { code });
+  a.emit('disconnect');
+  assert.equal(b.frame.readyCount, 1);
+  const resumed = a.request('Join', { code, resumeKey });
+  assert.equal(resumed.ready, true);
+  assert.equal(resumed.readyCount, 2);
+  for (let i = 0; i < 450; i++) {
+    a.emit('airElimMove', { code, x: 0.4, z: 0.8 });
+    service.advance(100);
+  }
+  assert.equal(c.frame.status, 'waiting');
+  assert.deepEqual(c.request('Join', { code }).state, createElimination(3, 1));
+  c.emit('airElimReady', { code });
+  assert.equal(a.frame.status, 'playing');
+  assert.equal(a.frame.readyCount, 3);
+  assert.deepEqual(a.frame.state, createElimination(3, 1));
+  service.advance(100);
+  assert.notEqual(a.frame.state.puck.z, 0);
+  assert.equal(a.frame.state.seats[0].x, 0);
+  service.advance(1500000);
+  assert.equal(service.active(), false);
+});
+
 test('one unranked timeline for 2–6 players, every legal limit, no clients or bots scoring via payloads', () => {
   for (let count = 2; count <= 6; count++) {
     for (const lives of [1, 3, 5]) {
@@ -67,6 +116,7 @@ test('one unranked timeline for 2–6 players, every legal limit, no clients or 
         assert.equal(peers[i].request('Join', { code: code.toLowerCase(), seat: 0 }).seat, i);
       }
       assert.equal(player(service, 'extra').request('Join', { code }).error, 'room_full');
+      confirmSeats(code, peers);
       const expected = createElimination(count, lives);
       const targets = expected.seats.map(({ x, z }) => ({ x, z }));
       const member = peers[0];
@@ -126,6 +176,7 @@ test('resume is private, paused time does not fast-forward and abandoned rooms a
     guest = player(service, 'guest');
   const { code } = host.request('Create', { count: 2 });
   const { resumeKey } = guest.request('Join', { code });
+  confirmSeats(code, [host, guest]);
   service.advance(100);
   const before = host.frame.state;
   guest.emit('disconnect');
@@ -157,6 +208,7 @@ test('concurrent disconnects pause until the last reconnect or deadline, then co
   const group = ['one', 'two', 'three', 'four', 'five'].map((id) => player(service, id));
   const { code } = group[0].request('Create', { count: 5 });
   const tickets = group.map((peer) => peer.request('Join', { code }));
+  confirmSeats(code, group);
   service.advance(100);
   const before = group[0].frame.state;
   group[1].emit('disconnect');
@@ -192,6 +244,7 @@ test('last active player must reconnect to claim a win, and expiry never awards 
       b = player(service, 'two');
     const { code, resumeKey } = a.request('Create', { count: 2 });
     b.request('Join', { code });
+    confirmSeats(code, [a, b]);
     if (expired) service.advance(1499999);
     a.emit('disconnect');
     b.emit('airElimLeave', { code });
@@ -214,6 +267,7 @@ test('an eliminated spectator never wins on simultaneous disconnects', () => {
   const { code } = peers[0].request('Create', { count: 3, lives: 1 });
   peers[1].request('Join', { code });
   peers[2].request('Join', { code });
+  confirmSeats(code, peers);
   for (let i = 0; i < 200 && !peers[0].frame.state.round; i++) service.advance(100);
   const out = peers[0].frame.state.lastGoal;
   assert.notEqual(out, null);
@@ -236,10 +290,12 @@ test('waiting seats can be reused after disconnect, with full lives and no fake 
   host.emit('disconnect');
   service.advance(25000);
   assert.equal(guest.frame.status, 'waiting');
-  assert.equal(player(service, 'new').request('Join', { code }).seat, 0);
-  const next = player(service, 'last').request('Join', { code });
-  assert.equal(next.status, 'playing');
-  assert.deepEqual(next.state, createElimination(3, 5));
+  const replacement = player(service, 'new'),
+    last = player(service, 'last');
+  assert.equal(replacement.request('Join', { code }).seat, 0);
+  assert.equal(last.request('Join', { code }).status, 'waiting');
+  confirmSeats(code, [guest, replacement, last]);
+  assert.deepEqual(last.frame.state, createElimination(3, 5));
   service.advance(1500000);
   assert.equal(guest.frame.reason, 'expired');
   assert.equal(guest.frame.state.winner, null);
@@ -252,6 +308,7 @@ test('a network handoff revokes the stale socket and rotates its private reconne
     b = player(service, 'guest');
   const { code } = a.request('Create', { count: 2 });
   const { resumeKey } = b.request('Join', { code });
+  confirmSeats(code, [a, b]);
   const fresh = player(service, 'guest');
   const ticket = fresh.request('Join', { code, resumeKey });
   assert.equal(ticket.seat, 1);
@@ -294,6 +351,7 @@ test('eliminated spectators can leave without closing a running match or blockin
   const peers = ['red', 'green', 'blue'].map((name) => player(service, name));
   const { code } = peers[0].request('Create', { count: 3, lives: 1 });
   const tickets = peers.map((peer) => peer.request('Join', { code }));
+  confirmSeats(code, peers);
   for (let i = 0; i < 200 && !peers[0].frame.state.round; i++) service.advance(100);
   const out = peers[0].frame.state.lastGoal;
   assert.notEqual(out, null);
@@ -351,6 +409,15 @@ test(
       );
       const result = await b.timeout(8000).emitWithAck('airElimJoin', { code });
       assert.equal(result.seat, 1);
+      assert.equal(result.status, 'waiting');
+      const started = new Promise((resolve) =>
+        a.on('airElimState', (data) => {
+          if (data.status === 'playing') resolve(data);
+        })
+      );
+      a.emit('airElimReady', { code });
+      b.emit('airElimReady', { code });
+      assert.equal((await started).readyCount, 2);
       a.emit('airElimMove', { code, x: 0.42, z: 0.73, winner: 0 });
       const [first, second] = await Promise.all(finished);
       assert.equal(first.state.winner, 1);
@@ -415,7 +482,10 @@ test(
         assert.equal(first.seat, i);
         code = first.code;
       }
-      assert.equal(frames[5].status, 'playing');
+      assert.equal(frames[5].status, 'waiting');
+      const started = until('playing');
+      for (let i = 0; i < 6; i++) controls[i].ready();
+      assert.equal((await started).readyCount, 6);
       assert.equal(frames[5].joined, 6);
       const paused = until('paused');
       peers[2].disconnect();
@@ -446,6 +516,7 @@ test('ongoing play refreshes the private table idle limit', () => {
   const guest = player(service, 'guest');
   const { code } = host.request('Create', { count: 2 });
   guest.request('Join', { code });
+  confirmSeats(code, [host, guest]);
   service.advance(1_499_999);
   guest.emit('airElimMove', { code, x: 0.28, z: -0.52 });
   service.advance(50);

@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
+import EliminationSetup from '../../components/airHockey/EliminationSetup.jsx';
 import RoomSelector from '../../components/RoomSelector.jsx';
 import FlagPickerModal from '../../components/FlagPickerModal.jsx';
 import useTelegramBackButton from '../../hooks/useTelegramBackButton.js';
@@ -13,7 +14,7 @@ import { getAccountBalance, addTransaction } from '../../utils/api.js';
 import { loadAvatar } from '../../utils/avatarUtils.js';
 import { FLAG_EMOJIS } from '../../utils/flagEmojis.js';
 import OptionIcon from '../../components/OptionIcon.jsx';
-import { getLobbyIcon } from '../../config/gameAssets.js';
+import { getLobbyIcon, getGameThumbnail } from '../../config/gameAssets.js';
 import GameLobbyHeader from '../../components/GameLobbyHeader.jsx';
 import { runSimpleOnlineFlow } from '../../utils/simpleOnlineFlow.js';
 import { socket } from '../../utils/socket.js';
@@ -26,6 +27,9 @@ export default function AirHockeyLobby() {
   const { search } = useLocation();
   useTelegramBackButton();
 
+  const [elimination, setElimination] = useState(
+    () => new URLSearchParams(search).get('type') === 'elimination'
+  );
   const [stake, setStake] = useState({ token: 'TPG', amount: 100 });
   const [mode, setMode] = useState('ai');
   const [goal, setGoal] = useState(11);
@@ -165,7 +169,19 @@ export default function AirHockeyLobby() {
     <div className="relative min-h-screen bg-[#070b16] text-text">
       <div className="absolute inset-0 tetris-grid-bg opacity-60" />
       <div className="relative z-10 space-y-4 p-4 pb-8">
-        <GameLobbyHeader slug="airhockey" title="Air Hockey Lobby" badge="Fast load" />
+        {elimination ? (
+          <div className="ahk-heading">
+            <img src={getGameThumbnail('airhockey')} alt="" width={66} height={66} />
+            <h2>Air Hockey<span>FREE ELIMINATION</span></h2>
+          </div>
+        ) : (
+          <GameLobbyHeader slug="airhockey" title="Air Hockey Lobby" badge="Fast load" />
+        )}
+        <div className="ahk-format" role="group" aria-label="Table format">
+          <button type="button" aria-pressed={!elimination} onClick={()=>setElimination(false)}>Classic <small>1 vs 1</small></button>
+          <button type="button" aria-pressed={elimination} disabled={matching} onClick={()=>setElimination(true)}>Elimination <small>2 – 6</small></button>
+        </div>
+        {elimination ? <EliminationSetup/> : <>
 
         <div className="rounded-2xl border border-white/10 bg-gradient-to-br from-[#101828]/80 to-[#0b1324]/90 p-4">
           <p className="text-[11px] uppercase tracking-[0.3em] text-white/60">Player Profile</p>
@@ -456,6 +472,7 @@ export default function AirHockeyLobby() {
           }}
           onClose={() => setShowAiFlagPicker(false)}
         />
+        </>}
       </div>
     </div>
   );
