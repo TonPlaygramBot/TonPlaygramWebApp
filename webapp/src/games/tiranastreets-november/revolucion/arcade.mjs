@@ -46,7 +46,7 @@ export function pose(facing) {
     selected: /** @type {Kit|null} */ (null), action: /** @type {Action|null} */ (null),
     brain: /** @type {import('./arcadeMind.mjs').ArcadeBrain|undefined} */ (undefined),
     surge: /** @type {import('./surgeZone.mjs').Surge | undefined} */ (undefined),
-    withdraw:0, flareCue:0, flareSources:/** @type {number[]} */ ([]), rejoin:0, groupLoad:0, volleyLoad:0,
+    withdraw:0, flareCue:0, flareAge:0, flareSources:/** @type {number[]} */ ([]), rejoin:0, groupLoad:0, volleyLoad:0,
     contactSpan:0, softContact:false, panelHit:0, novaBrace:0, lastRound:0, yieldTime:0, yieldX:0, yieldZ:0,
     painted: false, turn: 0, panelTags: 0, panelRest: 0, guard: 0, panelDown: false, reach: 0, reaction: 0, dx: 0, dz: 0, stun: 0, fall: 0, immunity: 0,
     dash: 0, cooldown: 0, slow: 0, rest: 0, facing, pitch: 0, health: 100, armor: 0, stamina: 100, balance: 100, morale: 80,
@@ -489,7 +489,10 @@ function impact(s, action, c) {
       }
     } else if (!target.fall) {
       const power = kit.points + (action.kind === 'ink' && !pebble ? Math.round(5 * (action.charge ?? 0)) : 0);
-      points = debit(target,power);
+      // Only the first unshielded upper contact from the swept collider
+      // qualifies. Resolve armour once, before the existing rescue takes over.
+      const upper = c.head && stoneFlight(d,action.kind) && canAffect && !a.immune && !a.paired;
+      points = debit(target,upper ? 3*power : power);
       target.balance = clamp(target.balance - kit.balance);
       target.morale = clamp(target.morale - 5);
       if (!target.immunity || !target.health) {
