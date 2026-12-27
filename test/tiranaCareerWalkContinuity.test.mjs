@@ -153,3 +153,67 @@ test('the escape check cannot cross a parked car or wall and a blocked plan rema
   assert.equal(queue.travel,0);
   assert.equal(queue.n.behavior,'yield');
 });
+
+// citizen-46 spawns 54 cm from a waypoint in the middle of a 6.2 m
+// carriageway. Its first visit normally schedules a 3.4 s break.
+const crossingStart=point([74.06466,86.76088]);
+const crossingAt=point([73.95,86.23]),crossingExit=point([70.12,55.24]);
+function crossingScene(mode='solo',far=false){
+  const n={...walker(point([76.68,98.87]),crossingAt),...crossingStart,
+    id:'citizen-46',heading:0,speed:0};
+  const local={id:'local',x:far?574:80,z:74,health:100,wanted:0,inputAt:-10,lastCrime:-100};
+  const state={mode,phase:'active',missionId:FREE_ROAM.id,elapsed:0,players:{local},
+    npcs:[n],traffic:[],units:[],cars:[],effects:[],policeVersion:1,dispatchQueue:{}};
+  return {state,n};
+}
+
+test('a Career walker continues through a mapped crossing when a break is due',()=>{
+  for(const hz of [30,60,120])for(const far of [false,true]){
+    const {state,n}=crossingScene('solo',far);
+    assert.ok(onCarriageway(n.x,n.z));
+    for(let tick=0;tick<4*hz;tick++){
+      stepState(state,1/hz);
+      assert.notEqual(n.behavior,'rest');
+    }
+    assert.equal(n.visits,1);
+    assert.deepEqual(n.path,[crossingAt,crossingExit]);
+    assert.equal(n.anim,'walk');
+    assert.equal(onCarriageway(n.x,n.z,.4),false);
+  }
+});
+
+test('a restored break in the road gives way to traffic checks without a second visit',()=>{
+  const {state:coop}=crossingScene('coop');
+  stepState(coop,1/30);
+  assert.equal(coop.npcs[0].behavior,'rest','other modes retain their original breaks');
+  assert.ok(Math.abs(coop.npcs[0].restUntil-coop.elapsed-3.4)<1e-8);
+  // Resume the same route in Career with a driver stopped across it.
+  const state={...structuredClone(coop),mode:'solo'},n=state.npcs[0];
+  state.cars.push({id:'queue',x:n.x,z:n.z-2.4,heading:Math.PI/2,
+    w:2,d:4,speed:0,npcDriver:true});
+  stepState(state,1/30);
+  assert.equal(n.behavior,'yield');
+  assert.equal(n.speed,0);
+  state.cars.length=0;
+  for(let i=0;i<12;i++)stepState(state,1/30);
+  assert.equal(n.behavior,'walk');
+  assert.ok(n.z<crossingStart.z);
+  assert.equal(n.visits,1);
+  assert.deepEqual(n.path,[crossingAt,crossingExit]);
+});
+
+test('the same Career walker can still pause on a clear mapped pavement',()=>{
+  const {state,n}=crossingScene();
+  Object.assign(n,point([-18,348.1]));
+  n.path=[point([-6.84,354.2]),point([-18,348.1])];
+  Object.assign(state.players.local,{x:-11,z:340});
+  assert.equal(onCarriageway(n.x,n.z,.4),false);
+  for(let i=0;i<90;i++)stepState(state,1/30);
+  assert.equal(n.behavior,'rest');
+  assert.equal(n.visits,1);
+  assert.equal(n.speed,0);
+  for(let i=0;i<18;i++)stepState(state,1/30);
+  assert.equal(n.behavior,'walk');
+  assert.equal(n.visits,1);
+  assert.ok(n.speed>0);
+});
