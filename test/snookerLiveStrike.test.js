@@ -87,6 +87,9 @@ function rig() {
     shooting: false,
     cueAnimating: false,
     shotImpactPending: false,
+    pendingAddress: null,
+    humanPlayers: { enabled: { current: false } },
+    needsAddress: () => false,
     shotImpactFallbackTimer: null,
     camera: new THREE.PerspectiveCamera(),
     world: new THREE.Group(),
@@ -141,6 +144,7 @@ function rig() {
       dir.clone().multiplyScalar(-pull - 0.03),
     resolveCueFollowGuideDir2D: () => new THREE.Vector2(0, 1),
     serializeVector3Snapshot: (v) => ({ x: v.x, y: v.y, z: v.z }),
+    serializeQuaternionSnapshot: (q) => ({ x: q.x, y: q.y, z: q.z, w: q.w }),
     captureBallSnapshot: () => [],
     makeActionCameraView: () => null,
     makePocketCameraView: () => null,
@@ -150,6 +154,9 @@ function rig() {
     playCueHit: jest.fn(),
     careerMatch: null,
     isOnlineMatch: false,
+    isTraining: false,
+    trainingModeRef: { current: 'solo' },
+    setPracticeReplay: jest.fn(),
     skipAllReplaysRef: { current: false }
   };
   for (const key of [
@@ -310,6 +317,21 @@ function rig() {
     }
   };
 }
+
+test('solo practice records contact for manual review with automatic replays disabled', () => {
+  const r = rig();
+  r.context.isTraining = true;
+  r.context.skipAllReplaysRef.current = true;
+  r.context.recordReplayFrame = () => r.context.shotRecording.frames.push({ t: 0 });
+  r.slider._pointerUp({ type: 'pointerup', pointerId: 7 });
+  expect(r.context.setPracticeReplay).toHaveBeenCalledWith(null);
+  const stroke = r.context.shotRecording.cueStroke;
+  expect(stroke.firstMotionFrame).toBeUndefined();
+  r.advance(320);
+  expect(stroke.firstMotionFrame).toEqual(1);
+  expect(r.cue.vel.length()).toBeGreaterThan(0);
+  expect(r.context.playCueHit).toHaveBeenCalledTimes(1);
+});
 
 // Independent samples of the established shot curve. The top 40% of
 // the slider adds a quadratic boost, reaching 3% at full power.
