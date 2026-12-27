@@ -1,6 +1,6 @@
 import { boardSurfaceY, createVeneerTile, mountBoardFinish } from '../../games/chess/boardCraft.ts';
 import { loadLocalRivals, detachRival } from '../../games/shared/localRivals.mjs';
-import { resolveLocalChessInitialSet } from '../../games/chess/localChessInitialSet.mjs';
+import { resolveLocalChessInitialSet, restoreOriginalPieces } from '../../games/chess/localChessInitialSet.mjs';
 import SceneStartupError from '../../components/SceneStartupError.jsx';
 import { TURI_CHARACTER_ID } from '../../config/playerCharacter.js';
 import { createFirstPersonArms } from '../../games/checkers/checkersHumanActors.ts';
@@ -763,6 +763,9 @@ function selectPerformanceProfile(overrideOption = null) {
 }
 
 const BEAUTIFUL_GAME_URLS = [
+  // Same full, two-colour Khronos set as the first mirror, pinned by our
+  // asset build. Also works when the external URL resolver hasn't loaded.
+  '/assets/external/raw.githubusercontent.com/KhronosGroup/glTF-Sample-Models/master/2.0/ABeautifulGame/glTF/ABeautifulGame.gltf',
   'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Models/master/2.0/ABeautifulGame/glTF/ABeautifulGame.gltf',
   'https://cdn.jsdelivr.net/gh/KhronosGroup/glTF-Sample-Models@master/2.0/ABeautifulGame/glTF/ABeautifulGame.gltf',
   'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/ABeautifulGame/glTF/ABeautifulGame.gltf',
@@ -3900,10 +3903,13 @@ function adornPiecePrototypes(piecePrototypes, tileSize = BOARD.tile) {
 async function resolveBeautifulGameBoardStrict(targetBoardSize) {
   const gltf = await loadBeautifulGameSet();
   if (!gltf?.scene) throw new Error('A Beautiful Game board failed to load');
-  return extractBeautifulGameAssets(gltf.scene, targetBoardSize, {
+  const board = extractBeautifulGameAssets(gltf.scene, targetBoardSize, {
     source: 'remote',
     assetScale: 1
   });
+  // Each extractor clones its inputs. Reuse the decoded model, including
+  // both native material sets and the glass child of every pawn.
+  return { ...board, sourceScene: gltf.scene };
 }
 
 function buildLathe(profile, segments = 32) {
@@ -5024,7 +5030,8 @@ async function loadGltfResilient(url, loader) {
   }
 }
 
-async function loadBeautifulGamePiecesOnly(targetBoardSize) {
+async function loadBeautifulGamePiecesOnly(targetBoardSize, sourceScene) {
+  if (sourceScene) return buildBeautifulGameSwapPrototypes(sourceScene, targetBoardSize);
   const loader = createConfiguredGLTFLoader();
   const tried = new Set();
   let lastError = null;
@@ -5057,9 +5064,9 @@ async function resolveBeautifulGameAssets(targetBoardSize) {
   }
 
   try {
-    const swapAssets = await loadBeautifulGamePiecesOnly(targetBoardSize);
+    const swapAssets = await loadBeautifulGamePiecesOnly(targetBoardSize, boardAssets?.sourceScene);
     if (boardAssets) {
-      const { userData: boardUserData, tileSize, pieceYOffset, ...rest } = boardAssets;
+      const { sourceScene, userData: boardUserData, tileSize, pieceYOffset, ...rest } = boardAssets;
       return {
         ...rest,
         boardModel: boardAssets.boardModel,
@@ -6389,6 +6396,8 @@ function Chess3D({
   const [p1QuickIdx, setP1QuickIdx] = useState(2);
   const [p2QuickIdx, setP2QuickIdx] = useState(3);
   const [headQuickIdx, setHeadQuickIdx] = useState(0);
+  const pieceChoices = useRef(null);
+  pieceChoices.current = { p1QuickIdx, p2QuickIdx, headQuickIdx };
   const [boardQuickIdx, setBoardQuickIdx] = useState(0);
   const [whiteTime, setWhiteTime] = useState(60);
   const [blackTime, setBlackTime] = useState(60);
@@ -8863,14 +8872,18 @@ function Chess3D({
         console.warn('Chess Battle Royal: failed to sync remote board', error);
       }
     };
+    // Scale the actual model. Pawn, promoted piece and late-loading
+    // placeholder can each have different native scale and orientation.
+    const instantiatePiece = (prototype, type) => {
+      const piece = cloneWithShadows(prototype);
+      piece.scale.multiplyScalar(PIECE_SCALE_FACTOR);
+      if (PROFILE_VIEW_ROTATION_TYPES.has(type)) piece.rotation.y += PROFILE_VIEW_ROTATION_RADIANS;
+      return piece;
+    };
     const paintPiecesFromPrototypes = (prototypes, styleId = currentPieceSetId) => {
       if (!prototypes) return;
       const colorKey = (p) => (p.w ? 'white' : 'black');
       const build = (p) => prototypes[colorKey(p)]?.[p.t] ?? null;
-      const applyProfileViewRotation = (pieceMesh, pieceType) => {
-        if (!pieceMesh || !PROFILE_VIEW_ROTATION_TYPES.has(pieceType)) return;
-        pieceMesh.rotation.y += PROFILE_VIEW_ROTATION_RADIANS;
-      };
       const yOffset = currentPieceYOffset;
 
       allPieceMeshes.splice(0, allPieceMeshes.length).forEach((m) => {
@@ -8888,9 +8901,7 @@ function Chess3D({
           }
           const proto = build(p);
           if (!proto) continue;
-          const clone = cloneWithShadows(proto);
-          clone.scale.multiplyScalar(PIECE_SCALE_FACTOR);
-          applyProfileViewRotation(clone, p.t);
+          const clone = instantiatePiece(proto, p.t);
           clone.position.set(
             c * tile - half + tile / 2,
             yOffset,
@@ -9040,6 +9051,14 @@ function Chess3D({
     const initialPieceSet = waitForLocalOpening
       ? resolveLocalChessInitialSet(pieceSetPromise, buildOpeningFallback)
       : pieceSetPromise;
+    let lateOriginals = null;
+    if (waitForLocalOpening) {
+      Promise.all([initialPieceSet, pieceSetPromise]).then(([opening, preferred]) => {
+        if (!cancelled && opening !== preferred && preferred?.userData?.preserveOriginalMaterials) {
+          lateOriginals = preferred.piecePrototypes;
+        }
+      }, () => { /* The existing opening remains playable without the asset. */ });
+    }
     const initialSetApplied = initialPieceSet
       .then((assets) => {
         if (cancelled) return false;
@@ -9552,9 +9571,7 @@ function Chess3D({
         const color = board[rr][cc].w ? 'white' : 'black';
         const queenProto = currentPiecePrototypes[color]?.[promotion || 'Q'];
         if (queenProto) {
-          const replacement = cloneWithShadows(queenProto);
-          replacement.scale.copy(m.scale);
-          replacement.quaternion.copy(m.quaternion);
+          const replacement = instantiatePiece(queenProto, promotion || 'Q');
           replacement.position.copy(m.position);
           replacement.userData = {
             ...m.userData,
@@ -10047,6 +10064,25 @@ function Chess3D({
       const animDt = Math.min(0.5, rawDt);
       lastTime = now;
       const arenaState = arenaRef.current;
+      // A slow connection can exceed the local opening deadline. Wait for
+      // an idle frame and change only the art, never the match or the clock.
+      if (lateOriginals && localOpeningReady && arenaState && !sel &&
+          !isMoveInteractionLocked() && !isReplayingRef.current && !promotionCommitRef.current &&
+          !activePieceAnimations.length && !seatedHumanMoveActionsRef.current.size) {
+        const restored = restoreOriginalPieces(allPieceMeshes, lateOriginals, {
+          clone: cloneWithMaterials, swap: swapMaterialsBetweenMeshes, dispose: disposeObject3D
+        });
+        lateOriginals = null;
+        if (restored) {
+          currentPiecePrototypes = restored;
+          arenaState.piecePrototypes = restored;
+          pawnHeadMaterialCacheRef.current.clear();
+          const choices = pieceChoices.current;
+          applySideColorHex('white', QUICK_SIDE_COLORS[choices.p1QuickIdx]?.hex);
+          applySideColorHex('black', QUICK_SIDE_COLORS[choices.p2QuickIdx]?.hex);
+          applyPawnHeadPreset(QUICK_HEAD_PRESETS[choices.headQuickIdx]?.id ?? 'current');
+        }
+      }
       if (seatedHumanActorsRef.current.length) {
         seatedHumanActorsRef.current.forEach((entry) => {
           positionSeatedHumanChestAvatarAnchor(entry?.chair, entry?.actor);
