@@ -123,3 +123,21 @@ it('keeps earth and paving visible on the first frame and shares the final maps 
   expect(lawn.normalMap?.image).toBeInstanceOf(Image);
   park.dispose();sidewalk.dispose();
 });
+
+it('shares scan data while retaining the authored square colour, its repeat and independent disposal',()=>{
+  const queue=delayedImages(),world=new EnvironmentMaterials(),local=new EnvironmentMaterials(true,true);
+  const bridge=world.create('rough_concrete');
+  const map=new T.Texture(),stone=new T.MeshStandardMaterial({map});
+  local.applyGrain(stone,'rough_concrete',3);
+  expect(queue).toHaveLength(3);
+  expect(stone.normalMap).toBeNull();
+  for(const request of queue)request.finish();
+  expect(stone.map).toBe(map);
+  expect(stone.normalMap?.source).toBe(bridge.normalMap?.source);
+  expect(stone.roughnessMap?.source).toBe(bridge.roughnessMap?.source);
+  expect(stone.normalMap?.repeat.toArray()).toEqual([3,3]);
+  expect(bridge.normalMap?.repeat.toArray()).toEqual([1,1]);
+  local.dispose();
+  expect(bridge.normalMap?.image).toBeInstanceOf(Image);
+  world.dispose();stone.dispose();map.dispose();
+});

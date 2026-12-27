@@ -2,7 +2,8 @@ import {grassSurface} from './grassSurface';
 import {deferredSurfaceFinish} from './deferredSurfaceFinish.mjs';
 import * as T from 'three';
 
-type SurfaceSlot = 'map' | 'normalMap' | 'roughnessMap';
+const surfaceSlots=[['diff','map'],['nor_gl','normalMap'],['rough','roughnessMap']] as const;
+type SurfaceSlot = typeof surfaceSlots[number][1];
 
 type Surface = {
   source:T.Texture;
@@ -50,7 +51,7 @@ function surfaceCopy(url:string,slot:SurfaceSlot){
   if(entry.source.image)texture.needsUpdate=true;
   const owners=new Set<T.MeshStandardMaterial>();
   entry.copies.set(texture,owners);
-  return {entry,texture,owners};
+  return {entry,texture,owners,url};
 }
 
 export class EnvironmentMaterials {
@@ -74,15 +75,28 @@ export class EnvironmentMaterials {
     material.userData.environmentSurface = true;
     material.normalScale.set(.35, .35);
     if(asset==='grass_path_2')grassSurface(material);
+    this.bind(material,asset,legacy,surfaceSlots);
+  }
+
+  /** Keep an existing albedo (such as the square's authored mosaic).
+   * A separate sampler view can repeat the fine grain at a different scale
+   * without changing how other meshes using this same scan are tiled. */
+  applyGrain(material:T.MeshStandardMaterial,asset:string,repeat:number) {
+    this.bind(material,asset,false,surfaceSlots.slice(1),repeat);
+  }
+
+  private bind(material:T.MeshStandardMaterial,asset:string,legacy:boolean,slots:readonly (typeof surfaceSlots[number])[],repeat=1){
     if (!this.loadTextures || this.dead) return;
-    const bindFinish=this.finishOnlyWhenReady?this.deferFinish(material):undefined;
+    const bindFinish=this.finishOnlyWhenReady?this.deferFinish(material,slots.length):undefined;
     const base = `/assets/tirana-streets/${legacy ? 'materials' : 'environment'}/`;
-    for (const [suffix, key] of [['diff', 'map'], ['nor_gl', 'normalMap'], ['rough', 'roughnessMap']] as const) {
+    for (const [suffix, key] of slots) {
       const url = `${base}${asset}-${suffix}.jpg`;
-      let copy = this.cache.get(url);
+      const sampler=repeat===1?url:url+'#'+repeat;
+      let copy = this.cache.get(sampler);
       if (!copy) {
         copy=surfaceCopy(url,key);
-        this.cache.set(url,copy);
+        copy.texture.repeat.setScalar(repeat);
+        this.cache.set(sampler,copy);
       }
       copy.owners.add(material);
       if(copy.entry.failed)material.userData.textureError=url;
@@ -100,9 +114,9 @@ export class EnvironmentMaterials {
     material.needsUpdate = true;
   }
 
-  private deferFinish(material:T.MeshStandardMaterial) {
+  private deferFinish(material:T.MeshStandardMaterial,total:number) {
     this.finishes.get(material)?.cancel();
-    const finish=deferredSurfaceFinish<SurfaceSlot,T.Texture>(3,maps=>{
+    const finish=deferredSurfaceFinish<SurfaceSlot,T.Texture>(total,maps=>{
       if(this.dead)return;
       for(const [slot,texture] of maps)material[slot]=texture;
       material.needsUpdate=true;
@@ -117,7 +131,7 @@ export class EnvironmentMaterials {
     this.dead = true;
     for(const finish of this.finishes.values())finish.cancel();
     this.finishes.clear();
-    for(const [url,{entry,texture}] of this.cache){
+    for(const {url,entry,texture} of this.cache.values()){
       entry.copies.delete(texture);
       entry.settledBindings.delete(texture);
       texture.dispose();

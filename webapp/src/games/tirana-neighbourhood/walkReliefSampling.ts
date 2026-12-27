@@ -5,6 +5,9 @@ import {CITY_GRID,cityAltitude} from '../tirana-east/cityTerrain.mjs';
 // triangulations must agree at terrain creases or the lower path can render
 // through its detail surface. Split only the visually suspect flat faces.
 const ERROR=.0015,EPS=1e-9;
+// Slabs, backing and through-paths in the square are only 1 mm apart.
+// Leave room for both adjoining interpolations and Float32 rounding.
+const CONTACT_ERROR=.0002;
 type Point={x:number;z:number;w:number[]};
 const {x:originX,z:originZ,step}=CITY_GRID;
 export const WALK_RELIEF_DIRECT_SPAN=step*7;
@@ -20,7 +23,7 @@ function clip(poly:Point[],distance:(v:Point)=>number){
   return out;
 }
 const area=(a:Point,b:Point,c:Point)=>(b.x-a.x)*(c.z-a.z)-(b.z-a.z)*(c.x-a.x);
-function* piecesSteps(points:Point[]):Generator<void,Point[][]|undefined>{
+function* piecesSteps(points:Point[],tolerance:number):Generator<void,Point[][]|undefined>{
   const minX=Math.min(...points.map(p=>p.x)),maxX=Math.max(...points.map(p=>p.x));
   const minZ=Math.min(...points.map(p=>p.z)),maxZ=Math.max(...points.map(p=>p.z));
   const x0=Math.floor((minX-originX)/step),x1=Math.floor((maxX-originX)/step),z0=Math.floor((minZ-originZ)/step),z1=Math.floor((maxZ-originZ)/step);
@@ -43,7 +46,7 @@ function* piecesSteps(points:Point[]):Generator<void,Point[][]|undefined>{
         const triangle=[part[0],part[i],part[i+1]];
         if(Math.abs(area(...triangle as [Point,Point,Point]))<EPS)continue;
         out.push(triangle);
-        for(const p of triangle){const expected=p.w.reduce((s,w,i)=>s+w*h[i],0);if(Math.abs(cityAltitude(p.x,p.z)-expected)>ERROR)changed=true;}
+        for(const p of triangle){const expected=p.w.reduce((s,w,i)=>s+w*h[i],0);if(Math.abs(cityAltitude(p.x,p.z)-expected)>tolerance)changed=true;}
       }
     }
   }
@@ -52,7 +55,7 @@ function* piecesSteps(points:Point[]):Generator<void,Point[][]|undefined>{
 
 /** Keep the original XZ coverage, local height, UV and material weights.
  * Preserve indexed/nonindexed input; never alter road or terrain meshes. */
-export function* alignWalkReliefSteps(geometry:T.BufferGeometry,level:number):Generator<void,T.BufferGeometry>{
+export function* alignWalkReliefSteps(geometry:T.BufferGeometry,level:number,contactLevel?:number):Generator<void,T.BufferGeometry>{
   const position=geometry.getAttribute('position'),index=geometry.index;
   if(!position)return geometry;
   const attributes=Object.entries(geometry.attributes),count=index?.count??position.count;
@@ -60,10 +63,12 @@ export function* alignWalkReliefSteps(geometry:T.BufferGeometry,level:number):Ge
   for(let i=0;i<count;i+=3){
     if(i&&i%12===0)yield;
     const ids=[0,1,2].map(j=>index?index.getX(i+j):i+j);
-    if(!ids.every(id=>Math.abs(position.getY(id)-level)<.00001))continue;
+    const contact=contactLevel!==undefined&&Math.abs(position.getY(ids[0])-contactLevel)<.00001;
+    const height=contact?contactLevel:level;
+    if(!ids.every(id=>Math.abs(position.getY(id)-height)<.00001))continue;
     const points=ids.map((id,j)=>({x:position.getX(id),z:position.getZ(id),w:[Number(j===0),Number(j===1),Number(j===2)]}));
     if(Math.abs(area(...points as [Point,Point,Point]))<EPS)continue;
-    const parts=yield* piecesSteps(points);if(parts)changes.set(i,parts);
+    const parts=yield* piecesSteps(points,contact?CONTACT_ERROR:ERROR);if(parts)changes.set(i,parts);
   }
   if(!changes.size)return geometry;
   const values:number[][]=[],indices:number[]=[];
@@ -113,16 +118,16 @@ export function* alignWalkReliefSteps(geometry:T.BufferGeometry,level:number):Ge
 
 // Direct review callers use the same deterministic algorithm. Streaming
 // callers advance it through the existing yielding job budget.
-export function alignWalkRelief(geometry:T.BufferGeometry,level:number){
-  const work=alignWalkReliefSteps(geometry,level);let result=work.next();
+export function alignWalkRelief(geometry:T.BufferGeometry,level:number,contactLevel?:number){
+  const work=alignWalkReliefSteps(geometry,level,contactLevel);let result=work.next();
   while(!result.done)result=work.next();
   return result.value;
 }
 
 /** Own the not-yet-published mesh until the visual refinement is complete.
  * Cancellation or failure must never attach a partial mesh or leak it. */
-export function* publishWalkReliefMesh(root:T.Object3D,mesh:T.Mesh,level:number):Generator<void,void>{
+export function* publishWalkReliefMesh(root:T.Object3D,mesh:T.Mesh,level:number,contactLevel?:number):Generator<void,void>{
   let attached=false;
-  try{yield* alignWalkReliefSteps(mesh.geometry,level);root.add(mesh);attached=true;}
+  try{yield* alignWalkReliefSteps(mesh.geometry,level,contactLevel);root.add(mesh);attached=true;}
   finally{if(!attached)mesh.geometry.dispose();}
 }

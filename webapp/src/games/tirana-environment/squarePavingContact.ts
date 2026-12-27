@@ -1,3 +1,6 @@
+import {BufferAttribute,type BufferGeometry} from 'three';
+import {refineSurface} from '../tirana-east/refineSurface';
+import {alignWalkRelief,WALK_RELIEF_DIRECT_SPAN} from '../tirana-neighbourhood/walkReliefSampling';
 import clipping,{type Polygon} from 'polygon-clipping';
 import {insideRing} from './surfaceCore.mjs';
 
@@ -5,6 +8,39 @@ import {insideRing} from './surfaceCore.mjs';
 // on this flat urban surface, while remaining above the terrain plane.
 export const SQUARE_CONTACT_BASE_Y=.003;
 export const SQUARE_CONTACT_STONE_Y=.006;
+
+// CityRelief samples altitude at vertices. A triangle spanning the square
+// can otherwise hide a player even at 6 mm local height. Limit the span of
+// each clip job, then cut along the actual grid edges and diagonals. The
+// renderer remains the sole owner of elevation (including its depth pass).
+export function fitSquareRelief(geometry:BufferGeometry,level:number){
+  alignWalkRelief(refineSurface(geometry,WALK_RELIEF_DIRECT_SPAN),level,level);
+  // This flat layer has planar world UVs and one normal. The clipper keeps
+  // corners separate for mixed street styles, but here an exact XZ match
+  // can share a vertex. Never round across a kerb or a narrow garden gap.
+  const p=geometry.getAttribute('position'),index=geometry.index;
+  const ids=new Map<string,number>(),corners:number[]=[],indices:number[]=[];
+  for(let i=0;i<(index?.count??p.count);i++){
+    const vertex=index?index.getX(i):i;
+    const key=p.getX(vertex)+','+p.getZ(vertex);
+    let id=ids.get(key);
+    if(id===undefined){
+      id=corners.length;
+      corners.push(vertex);
+      ids.set(key,id);
+    }
+    indices.push(id);
+  }
+  for(const [key,attribute] of Object.entries(geometry.attributes)){
+    const n=attribute.itemSize,data=new Float32Array(corners.length*n);
+    for(let i=0;i<corners.length;i++){
+      for(let j=0;j<n;j++)data[i*n+j]=attribute.array[corners[i]*n+j];
+    }
+    geometry.setAttribute(key,new BufferAttribute(data,n));
+  }
+  geometry.setIndex(indices);
+  return geometry;
+}
 
 export function isSquarePavingPolygon(square:{x:number;z:number}|undefined,ring:number[][]){
   return !!square&&insideRing([square.x,square.z],ring);
