@@ -174,7 +174,10 @@ export function fitBilliardGrip(rig: HumanRig, hand: Hand) {
     wrist.getWorldQuaternion(rotation).normalize();
     return {
       center: wrist.getWorldPosition(new THREE.Vector3()).add(socket.applyQuaternion(rotation)),
-      axis: across.clone().applyQuaternion(rotation)
+      axis: across.clone().applyQuaternion(rotation),
+      // The rest is held with a bent elbow above the handle, unlike the
+      // extended cloth bridge. Preserve that bend during pickup as well.
+      restPole: hand === 'left' ? pole.clone().normalize() : undefined
     };
   };
 }

@@ -244,7 +244,10 @@ export function relaxPoolRoyalFreeArm(human: HumanRig, movement: PoolRoyalMoveme
     target.lerp(bridge.position, reach);
     target.y += CFG.humanScale * reach * (1 - reach);
     wrist.slerp(bridge.rotation, open);
-    pole.lerp(new THREE.Vector3(-.1, .15, 1).applyQuaternion(turn).normalize(), reach);
+    pole.lerp(bridge.restPole ?? new THREE.Vector3(-.1, .15, 1).applyQuaternion(turn).normalize(), reach);
+    // A close handle brings the wrist under the shoulder. Swing the elbow
+    // back so the bend direction never passes through the arm axis.
+    if (bridge.restPole) pole.addScaledVector(across, -4 * reach * (1 - reach));
     human.leftFingers.forEach((joint, i) =>
       joint.quaternion.slerpQuaternions(human.restQuats.get(joint)!, bridge.fingers[i], open).normalize());
   }
